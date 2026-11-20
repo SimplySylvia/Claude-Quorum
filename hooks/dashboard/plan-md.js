@@ -1,0 +1,334 @@
+// The plan.md parser every plan view shares: the dashboard imports it, and plan.html inlines it as is in a
+// <script type="module">. So it is dependency-free plain JavaScript: no imports, no type syntax, and no Node or
+// browser globals. Its types are in plan-md.d.ts.
+//
+// Comments in plan.md: a same-line <!-- … --> is removed from a value, and a line inside a multi-line <!-- … -->
+// block is never read as a field, heading, bullet, risk or Changes line. Fenced blocks are read as code only.
+
+// The lines under a "## <heading>" line, up to the next # or ## heading.
+export function section(text, heading) {
+  const lines = text.split('\n')
+  const start = lines.findIndex(l => l.trim() === `## ${heading}`)
+  if (start < 0) return []
+  const end = lines.findIndex((l, i) => i > start && /^#{1,2}\s/.test(l))
+  return lines.slice(start + 1, end < 0 ? undefined : end)
+}
+
+// A markdown table's body rows as trimmed cells, header and separator left out. In a cell, \| is a literal |.
+export function tableRows(lines) {
+  const rows = lines.filter(l => l.trim().startsWith('|'))
+    .map(l => l.trim().replace(/\\\|/g, '\u0001').replace(/^\||\|$/g, '').split('|').map(c => c.replace(/\u0001/g, '|').trim()))
+  return rows.filter((cells, i) => !cells.every(c => /^:?-+:?$/.test(c)) && !(i === 0 && cells[0] === '#'))
+}
+
+// Markdown down to plain text for a one-line label: no emphasis, code ticks, or links.
+export function plain(text) {
+  return text.replace(/\*\*|__|`/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/\s+/g, ' ').trim()
+}
+
+// How many steps plan.md has under "## Steps" (bin/quorum-plan steps).
+export function countPlanSteps(plan) {
+  return section(plan, 'Steps').filter(l => /^\d+\.\s/.test(l)).length
+}
+
+// plan.md's steps, with the lines `quorum-plan show N` prints for each (bin/quorum-plan's steps_section and show awk,
+// rule for rule): the section runs from the line "## Steps" to the next # or ## heading; a step is its numbered line,
+// then each line that repeats its own number or is indented, skipping blank ones, up to the next numbered or
+// unindented line. A number already read is ignored, with its indented lines, since `show N` stops at its first run.
+export function parsePlanSteps(plan) {
+  const lines = plan.split('\n')
+  const start = lines.indexOf('## Steps')
+  if (start < 0) return []
+  const steps = []
+  const seen = new Set()
+  let cur = null
+  for (let i = start + 1; i < lines.length; i++) {
+    const l = lines[i] ?? ''
+    if (/^#{1,2}[ \t]/.test(l)) break
+    const num = /^(\d+)\.[ \t]/.exec(l)?.[1]
+    if (cur && num === cur.num) { cur.step.to = i + 1; continue }
+    if (num !== undefined) {
+      cur = null
+      if (seen.has(num)) continue
+      seen.add(num)
+      const bold = /\*\*(.+?)\*\*/.exec(l)?.[1]
+      const reqs = /·[ \t]*requirements:([^·]*)/.exec(l)?.[1] ?? ''
+      const step = {
+        n: Number(num),
+        title: plain(bold ?? l.replace(/^\d+\.[ \t]+/, '')),
+        requirements: reqs.split(/[,\s]+/).filter(r => /^\d+$/.test(r)).map(Number),
+        from: i + 1,
+        to: i + 1,
+      }
+      steps.push(step)
+      cur = { num, step }
+      continue
+    }
+    if (!cur || /^[ \t]*$/.test(l)) continue
+    if (/^[ \t]/.test(l)) cur.step.to = i + 1
+    else cur = null
+  }
+  return steps
+}
+
+const isFence = l => l.trim().startsWith('```')
+
+// Each line of the plan as the parser reads it, by index: null inside a multi-line comment or when only a comment
+// was on it, else the line with its same-line comments removed. Fenced lines (the fences included) come back as is,
+// with `fenced` true, since a <!-- in code isn't a comment.
+function readLines(text) {
+  const out = []
+  let inComment = false
+  let inFence = false
+  for (const raw of text.split('\n')) {
+    if (inFence) {
+      out.push({ text: raw, fenced: true })
+      if (isFence(raw)) inFence = false
+      continue
+    }
+    let l = raw
+    if (inComment) {
+      const close = l.indexOf('-->')
+      if (close < 0) { out.push({ text: null, fenced: false }); continue }
+      inComment = false
+      l = l.slice(close + 3)
+    } else if (isFence(l)) {
+      inFence = true
+      out.push({ text: raw, fenced: true })
+      continue
+    }
+    const had = l !== raw || l.includes('<!--')
+    l = l.replace(/<!--.*?-->/g, '')
+    const open = l.indexOf('<!--')
+    if (open >= 0) { inComment = true; l = l.slice(0, open) }
+    out.push({ text: had && l.trim() === '' ? null : l.trimEnd(), fenced: false })
+  }
+  return out
+}
+
+// The read lines under a "## <heading>" line outside comments and fences, up to the next # or ## heading.
+function linesUnder(read, heading) {
+  const start = read.findIndex(r => !r.fenced && r.text !== null && r.text.trim() === `## ${heading}`)
+  if (start < 0) return []
+  const out = []
+  for (let i = start + 1; i < read.length; i++) {
+    const r = read[i]
+    if (!r.fenced && r.text !== null && /^#{1,2}\s/.test(r.text)) break
+    out.push(r)
+  }
+  return out
+}
+
+// A section's column-0 bullets, each with the indented lines after it joined on, comments and fences left out.
+function bullets(lines) {
+  const out = []
+  let cur = null
+  for (const r of lines) {
+    if (r.fenced || r.text === null) continue
+    const m = /^-\s+(.*)$/.exec(r.text)
+    if (m) { cur = out.push(m[1].trim()) - 1; continue }
+    if (cur !== null && /^[ \t]+\S/.test(r.text)) out[cur] = `${out[cur]} ${r.text.trim()}`
+    else cur = null
+  }
+  return out
+}
+
+// A table's rows after its header and separator, as trimmed cells.
+function bodyRows(lines) {
+  const rows = lines.filter(r => !r.fenced && r.text !== null && r.text.trim().startsWith('|')).map(r => r.text)
+  return tableRows(rows.length > 1 && tableRows([rows[1]]).length === 0 ? rows.slice(2) : rows)
+}
+
+// The step numbers in "1, 2" or "1 and 2" text.
+const numbers = text => (text.match(/\d+/g) ?? []).map(Number)
+
+const FIELD = /^([ \t]+)- (Why|Depends on|Reuses|Convention|Trade-off|Commit|Kind|Sketch|Diff):(.*)$/
+const KEYS = { Why: 'why', 'Depends on': 'dependsOn', Reuses: 'reuses', Convention: 'convention', 'Trade-off': 'tradeOff', Commit: 'commit', Kind: 'kind' }
+
+// A step's paths: the backticked words after the step line's first " — " and before " · requirements:", as
+// bin/quorum-files' plan join reads them (no blank, no leading -, no trailing /, a :line dropped, .tasks/ left out),
+// each with `deleted` when " (delete)" follows it. A path named twice is listed once, deleted if either marks it.
+function stepFiles(line) {
+  const i = line.indexOf(' — ')
+  if (i < 0) return []
+  let s = line.slice(i + 3)
+  const j = s.indexOf(' · requirements:')
+  if (j >= 0) s = s.slice(0, j)
+  const part = s.split('`')
+  const files = []
+  for (let m = 1; m < part.length - 1; m += 2) {
+    let p = part[m] ?? ''
+    if (p === '' || /[ \t]/.test(p) || p.startsWith('-') || p.endsWith('/')) continue
+    p = p.replace(/:[0-9]+$/, '')
+    if (p === '.tasks' || p.startsWith('.tasks/')) continue
+    const deleted = /^ \(delete\)/.test(part[m + 1] ?? '')
+    const had = files.find(f => f.path === p)
+    if (had) had.deleted = had.deleted || deleted
+    else files.push({ path: p, deleted })
+  }
+  return files
+}
+
+// `Depends on:`'s three forms; anything else is no dependency.
+function dependsOn(value) {
+  if (/^step \d+$/.test(value) || /^steps \d+(, \d+)+$/.test(value)) return numbers(value)
+  return []
+}
+
+// One step's fields, read from its lines from..to (1-based, inclusive). Sketch and Diff each take the next fence.
+function readStep(step, read) {
+  const line = read[step.from - 1]?.text ?? ''
+  const fields = { why: '', dependsOn: '', reuses: '', convention: '', tradeOff: '', commit: '', kind: '' }
+  let sketch = null
+  let diff = null
+  let want = null
+  let fence = null
+  for (let i = step.from; i < step.to; i++) {
+    const r = read[i]
+    if (fence) {
+      if (isFence(r.text)) fence = null
+      else fence.code.push(r.text.startsWith(fence.indent) ? r.text.slice(fence.indent.length) : '')
+      continue
+    }
+    if (r.text === null) continue
+    if (r.fenced) {
+      const lang = r.text.trim().replace(/^`+/, '').trim()
+      const code = []
+      if (want?.field === 'Sketch') sketch = { lang, code }
+      if (want?.field === 'Diff') diff = { path: want.path, lang, code }
+      fence = { indent: /^[ \t]*/.exec(r.text)[0], code }
+      want = null
+      continue
+    }
+    const m = FIELD.exec(r.text)
+    if (!m) continue
+    const depth = m[1].length
+    const parts = [m[3].trim()]
+    for (let k = i + 1; k < step.to; k++) {
+      const next = read[k]
+      if (next.text === null) continue
+      if (next.fenced || FIELD.test(next.text) || next.text.trim() === '' || /^[ \t]*/.exec(next.text)[0].length <= depth) break
+      parts.push(next.text.trim())
+      i = k
+    }
+    const value = parts.filter(v => v !== '').join(' ')
+    if (m[2] === 'Sketch') want = { field: 'Sketch', path: '' }
+    else if (m[2] === 'Diff') want = { field: 'Diff', path: /`([^`]+)`/.exec(value)?.[1] ?? '' }
+    else fields[KEYS[m[2]]] = value
+  }
+  return {
+    ...step,
+    files: stepFiles(line),
+    mechanical: /·\s*mechanical/.test(line),
+    why: fields.why,
+    dependsOn: dependsOn(fields.dependsOn),
+    reuses: fields.reuses,
+    convention: fields.convention,
+    tradeOff: fields.tradeOff,
+    commit: fields.commit,
+    kind: fields.kind.split(',').map(k => k.trim()).filter(k => k !== ''),
+    sketch,
+    diff,
+  }
+}
+
+// A Flow node: its name, then an optional " (kind, new|existing[, step N])".
+function flowNode(text) {
+  const m = /^(.*?)\s*\(([^()]*)\)$/.exec(text)
+  const attrs = m ? m[2].split(',').map(a => a.trim()) : []
+  if (!m || (attrs[1] !== 'new' && attrs[1] !== 'existing')) return { name: text, kind: '', new: false, step: null }
+  const step = /^step (\d+)$/.exec(attrs[2] ?? '')
+  return { name: m[1], kind: attrs[0] ?? '', new: attrs[1] === 'new', step: step ? Number(step[1]) : null }
+}
+
+// The whole plan as structured data. A missing section gives '', [], null or empty strings, and never throws.
+export function parsePlan(text) {
+  const read = readLines(text)
+  const head = []
+  for (const r of read) {
+    if (r.fenced || r.text === null) continue
+    if (/^##\s/.test(r.text)) break
+    head.push(r.text)
+  }
+  const item = name => {
+    const m = head.map(l => new RegExp(`^-\\s+\\*\\*${name}:\\*\\*\\s*(.*)$`).exec(l)).find(Boolean)
+    return m ? m[1].trim() : ''
+  }
+  const title = head.map(l => /^#\s+Plan:\s*(.*)$/.exec(l)).find(Boolean)
+
+  const decide = []
+  for (const b of bullets(linesUnder(read, 'At a glance'))) {
+    const m = /^\*\*Decide:\*\*\s*(.*)$/.exec(b)
+    if (!m || m[1].trim() === 'none') continue
+    const rec = /^(.*?)\s*\(recommended:\s*(.*)\)$/.exec(m[1].trim())
+    decide.push(rec ? { question: rec[1], recommended: rec[2].trim() } : { question: m[1].trim(), recommended: '' })
+  }
+
+  const riskLines = linesUnder(read, 'Risks and open questions')
+  const risks = bullets(riskLines.length ? riskLines : linesUnder(read, 'Risks'))
+    .filter(b => !/^none\.?$/i.test(b))
+    .map(b => ({ text: b, steps: numbers(/\(steps? (\d+(?:, \d+)*)\)\.?$/.exec(b)?.[1] ?? '') }))
+
+  const changes = []
+  read.forEach((r, i) => {
+    const m = !r.fenced && r.text !== null ? /^## Changes in round (\d+)\s*$/.exec(r.text) : null
+    if (!m) return
+    const below = []
+    for (let k = i + 1; k < read.length && (read[k].fenced || read[k].text === null || !/^#{1,2}\s/.test(read[k].text)); k++) below.push(read[k])
+    const lines = bullets(below).map(b => {
+      const answers = /\(answers ([^()]*)\)\.?$/.exec(b)?.[1] ?? ''
+      const tokens = answers.split(/[,\s]+/)
+      return {
+        text: b,
+        steps: numbers(/^Steps? (\d+(?:, \d+)*)[:,]/.exec(b)?.[1] ?? ''),
+        ids: tokens.filter(t => /^[A-Z]\d+$/.test(t)),
+        user: tokens.includes('user'),
+      }
+    })
+    changes.push({ round: Number(m[1]), lines })
+  })
+
+  const nodes = []
+  const edges = []
+  for (const b of bullets(linesUnder(read, 'Flow'))) {
+    const m = /^(.+?)\s+->\s+(.+?):\s+(.*)$/.exec(b)
+    if (!m) continue
+    const from = flowNode(m[1].trim())
+    const to = flowNode(m[2].trim())
+    for (const node of [from, to]) if (!nodes.some(n => n.name === node.name)) nodes.push(node)
+    edges.push({ from: from.name, to: to.name, label: m[3].trim() })
+  }
+
+  const endpoint = { method: '', path: '' }
+  const items = []
+  for (const b of bullets(linesUnder(read, 'Contract'))) {
+    const m = /^\*\*(.+?)(?:\s+\(([^()]*)\))?:\*\*\s*(.*)$/.exec(b)
+    if (!m) continue
+    if (m[1] === 'Endpoint') {
+      const e = /^(\S+)\s*(.*)$/.exec(m[3].trim())
+      endpoint.method = e?.[1] ?? ''
+      endpoint.path = e?.[2] ?? ''
+    } else items.push({ label: m[1], side: m[2] ?? '', text: m[3].trim() })
+  }
+
+  return {
+    title: title ? title[1].trim() : '',
+    slug: item('Slug').replace(/`/g, ''),
+    risk: item('Risk tier'),
+    approach: item('Approach'),
+    decide,
+    steps: parsePlanSteps(text).map(step => readStep(step, read)),
+    tests: bodyRows(linesUnder(read, 'Tests')).map(c => ({ requirement: c[0] ?? '', test: c[1] ?? '', asserts: c[2] ?? '', whyFails: c[3] ?? '' })),
+    coverage: bodyRows(linesUnder(read, 'Requirement coverage')).map(c => ({ requirement: c[0] ?? '', steps: c[1] ?? '', checks: c[2] ?? '' })),
+    docs: bullets(linesUnder(read, 'Docs')),
+    accessibility: bullets(linesUnder(read, 'Accessibility')),
+    lessons: bullets(linesUnder(read, 'Lessons')),
+    checksChanges: bullets(linesUnder(read, 'Checks changes')),
+    security: bullets(linesUnder(read, 'Security')),
+    deviations: bullets(linesUnder(read, 'Deviations')),
+    risks,
+    changes,
+    flow: { nodes, edges },
+    contract: { endpoint, items },
+  }
+}
