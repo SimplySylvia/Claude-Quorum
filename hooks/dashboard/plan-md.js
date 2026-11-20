@@ -75,7 +75,7 @@ const isFence = l => l.trim().startsWith('```')
 
 // Each line of the plan as the parser reads it, by index: null inside a multi-line comment or when only a comment
 // was on it, else the line with its same-line comments removed. Fenced lines (the fences included) come back as is,
-// with `fenced` true, since a <!-- in code isn't a comment.
+// with `fenced` true, since a <!-- in code isn't a comment; an opening fence also has `opens` true.
 function readLines(text) {
   const out = []
   let inComment = false
@@ -94,7 +94,7 @@ function readLines(text) {
       l = l.slice(close + 3)
     } else if (isFence(l)) {
       inFence = true
-      out.push({ text: raw, fenced: true })
+      out.push({ text: raw, fenced: true, opens: true })
       continue
     }
     const had = l !== raw || l.includes('<!--')
@@ -175,7 +175,9 @@ function dependsOn(value) {
   return []
 }
 
-// One step's fields, read from its lines from..to (1-based, inclusive). Sketch and Diff each take the next fence.
+// One step's fields, read from its lines from..to (1-based, inclusive). Sketch and Diff each take the next fence. A
+// fence opens only where readLines opened one, so a step that starts inside an earlier step's unclosed fence skips
+// those fenced lines and its closing fence, and never reads a comment line as code.
 function readStep(step, read) {
   const line = read[step.from - 1]?.text ?? ''
   const fields = { why: '', dependsOn: '', reuses: '', convention: '', tradeOff: '', commit: '', kind: '' }
@@ -192,6 +194,7 @@ function readStep(step, read) {
     }
     if (r.text === null) continue
     if (r.fenced) {
+      if (!r.opens) continue
       const lang = r.text.trim().replace(/^`+/, '').trim()
       const code = []
       if (want?.field === 'Sketch') sketch = { lang, code }

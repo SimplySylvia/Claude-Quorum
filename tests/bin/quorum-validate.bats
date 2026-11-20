@@ -371,16 +371,21 @@ MD
    - Commit: Six
 7. **Seven** — `README.md` · requirements: 3
    - Why: a reason.
-   - Depends on: steps 1, 9
+   - Depends on: steps 8, 9
    - Commit: Seven
+8. **Eight** — `README.md` · requirements: 3
+   - Why: a reason.
+   - Depends on: step 1
+   - Commit: Eight
 MD
   run qv plan
   [ "$status" -eq 1 ]
   has "ERROR: plan.md step 4's Depends on \"steps 1-3\" isn't none, step N, or steps N, M"
   has "ERROR: plan.md step 5's Depends on \"after the API step\" isn't none, step N, or steps N, M"
   has "ERROR: plan.md step 6 depends on step 6, which isn't an earlier step"
+  has "ERROR: plan.md step 7 depends on step 8, which isn't an earlier step"
   has "ERROR: plan.md step 7 depends on step 9, which doesn't exist"
-  [ "$(errs)" -eq 4 ]
+  [ "$(errs)" -eq 5 ]
 
   # At a glance: a Decide line, each with its recommended answer, and none alone.
   new_plan
@@ -434,6 +439,9 @@ MD
 - A risk that names no step
 - A risk on a real step (steps 1, 2)
 
+## Changes in round 0
+- Step 1: below the first revision too (answers user)
+
 ## Changes in round 1
 - Step 1: revisions start in round 2 (answers user)
 
@@ -450,12 +458,13 @@ MD
   run qv plan
   [ "$status" -eq 1 ]
   has "ERROR: plan.md's risk \"A risk on a step the plan doesn't have (step 9)\" names step 9, which doesn't exist"
+  has "ERROR: plan.md has a ## Changes in round 0 heading: revisions start in round 2"
   has "ERROR: plan.md has a ## Changes in round 1 heading: revisions start in round 2"
   has "ERROR: plan.md has two ## Changes in round 2 headings"
   has "ERROR: plan.md's Changes in round 2 line \"Step 9: a step that doesn't exist (answers user)\" names step 9, which doesn't exist"
   has "ERROR: plan.md's Changes in round 2 line \"Step 1: says nothing of what it answers\" doesn't end with (answers …)"
   has "ERROR: plan.md's Changes in round 2 cite L1, which isn't in .tasks/demo/plan-review/round-1/survivors.md"
-  [ "$(errs)" -eq 6 ]
+  [ "$(errs)" -eq 7 ]
   has "WARN: plan.md's risk \"A risk that names no step\" names no step"
   [ "$(printf '%s\n' "$output" | grep -c '^WARN')" -eq 1 ]
 

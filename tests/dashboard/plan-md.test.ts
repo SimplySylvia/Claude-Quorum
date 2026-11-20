@@ -168,4 +168,24 @@ test('parsePlan gives empty new fields for a plan without them', () => {
   const odd = parsePlan('## Steps\n1. **One** — `a.ts` · requirements: 1\n   - Depends on: step one\n2. **Two** — `b.ts` · requirements: 1\n   - Depends on: steps 1 and 2\n')
   expect(odd.steps[0]?.dependsOn).toEqual([])
   expect(odd.steps[1]?.dependsOn).toEqual([])
+
+  // Step 1's Sketch fence is never closed, so the fence line under step 2 closes it and the comment after it is
+  // comment lines, not code.
+  const unclosed = parsePlan([
+    '## Steps',
+    '1. **One** — `a.ts` · requirements: 1',
+    '   - Sketch:',
+    '     ```ts',
+    '     open()',
+    '2. **Two** — `b.ts` · requirements: 1',
+    '   ```',
+    '   <!-- note',
+    '   more -->',
+    '   - Commit: Add two',
+    '',
+  ].join('\n'))
+  expect(unclosed.steps).toHaveLength(2)
+  expect(unclosed.steps[0]?.sketch?.code).toEqual(['open()'])
+  expect(unclosed.steps[1]?.sketch).toBeNull()
+  expect(unclosed.steps[1]?.commit).toBe('Add two')
 })
