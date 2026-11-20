@@ -23,7 +23,9 @@ if [ "${1:-}" = "--task" ]; then task=${2:-}; [ -n "$task" ] || die "--task need
 printf '%s' "$task" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._-]*$' || die "invalid slug: $task"
 PLAN="$("$HERE/quorum-active-task" --root)/.tasks/$task/plan.md"
 
-steps_section() { awk '$0 == "## Steps" { on = 1; next } on && /^#{1,2}[ \t]/ { exit } on { print }' "$PLAN"; }
+# shellcheck disable=SC2016  # awk's $0, for awk to expand, not the shell
+STEPS_AWK='$0 == "## Steps" { sec = 1; next } !sec { next } /^#{1,2}[ \t]/ { exit }'
+steps_section() { awk "$STEPS_AWK"' { print }' "$PLAN"; }
 steps() { steps_section | sed -n 's/^\([0-9][0-9]*\)\.[[:space:]].*/\1/p'; }
 
 cmd=${1:-}
@@ -45,8 +47,10 @@ case "$cmd" in
     exit 1 ;;
   mechanical|show)
     n=${2:-}; printf '%s' "$n" | grep -Eq '^[0-9]+$' || die "$cmd needs a step number"
-    text=$(steps_section | awk -v n="$n" '$0 ~ "^" n "\\.[ \t]" { on = 1; print; next } on && /^[0-9]+\.[ \t]/ { exit } on && /^[ \t]*$/ { next } on && /^[ \t]/ { print } on && /^[^ \t]/ { exit }')
+    # awk reads plan.md itself, with no pipe: under set -o pipefail, a reader that exits early makes the pipe's
+    # writer die of SIGPIPE, and the script exits 141 with no output.
+    text=$(awk -v n="$n" "$STEPS_AWK"' $0 ~ "^" n "\\.[ \t]" { on = 1; print; next } on && /^[0-9]+\.[ \t]/ { exit } on && /^[ \t]*$/ { next } on && /^[ \t]/ { print } on && /^[^ \t]/ { exit }' "$PLAN")
     [ -n "$text" ] || die "plan.md has no step $n"
     if [ "$cmd" = show ]; then printf '%s\n' "$text"
-    else printf '%s\n' "$text" | head -n 1 | grep -Eq '·[[:space:]]*mechanical'; fi ;;
+    else NL=$'\n'; first=${text%%"$NL"*}; grep -Eq '·[[:space:]]*mechanical' <<< "$first"; fi ;;
 esac

@@ -119,3 +119,43 @@ MD
   [ "${#lines[@]}" -eq 14 ]
   [ "$(printf '%s\n' "$output" | grep -c 'Copy the summary test\|test_summary')" -eq 0 ]
 }
+
+@test "show and mechanical read the first step of a large plan" {
+  big_plan() {
+    awk -v mark="$1" 'BEGIN {
+      pad = sprintf("%95s", ""); gsub(/ /, "x", pad)
+      print "# Plan: Big"; print ""; print "1. not a step"; print ""; print "## Steps"
+      print "1. **First** — `a.sh` · requirements: 1" mark
+      print "   - Why: first"
+      for (s = 2; s <= 300; s++) {
+        print s ". **Step " s "** — `b.sh` · requirements: 1"
+        for (i = 1; i <= 40; i++) print "   - " pad
+      }
+      print ""; print "## Tests"; print "301. not a step"
+    }' > .tasks/demo/plan.md
+  }
+  first='1. **First** — `a.sh` · requirements: 1'
+  big_plan ""
+  [ "$(wc -c < .tasks/demo/plan.md)" -gt 1100000 ]
+  for i in $(seq 20); do
+    run qp show 1
+    [ "$status" -eq 0 ]
+    [ "$output" = "$first"$'\n''   - Why: first' ]
+  done
+  QP="$BIN/quorum-plan"
+  run bash -c '"$0" show 301 2>/dev/null' "$QP"
+  [ "$status" -eq 2 ]
+  [ -z "$output" ]
+  for i in 1 2 3 4 5; do run qp mechanical 1; [ "$status" -eq 1 ]; done
+  big_plan " · mechanical"
+  for i in 1 2 3 4 5; do run qp mechanical 1; [ "$status" -eq 0 ]; done
+  awk 'BEGIN {
+    pad = sprintf("%95s", ""); gsub(/ /, "x", pad)
+    print "# Plan: Long step"; print ""; print "## Steps"
+    print "1. **Long** — `a.sh` · requirements: 1 · mechanical"
+    for (i = 1; i <= 2000; i++) print "   - " pad
+    print "2. **Short** — `b.sh` · requirements: 1"
+  }' > .tasks/demo/plan.md
+  run qp mechanical 1
+  [ "$status" -eq 0 ]
+}
