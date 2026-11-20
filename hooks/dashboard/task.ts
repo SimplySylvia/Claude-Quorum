@@ -595,7 +595,7 @@ export function keptFindings(text: string): KeptFinding[] {
     if (/^#/.test(line) || /^(DROP|KEEP|Summary:)/.test(line)) isOpen = false
     if (!isOpen) continue
     if (/^[ \t]*$/.test(line)) { blank = true; continue }
-    if (blank && !/^[ \t]/.test(line) && !/^(Confidence|Mechanism|Why|Fix|Evidence|Pattern Category|Security):/.test(line)) { isOpen = false; blank = false; continue }
+    if (blank && !/^[ \t]/.test(line) && !/^(Confidence|Mechanism|Why|Fix|Evidence|Pattern Category|Security|ID):/.test(line)) { isOpen = false; blank = false; continue }
     blank = false
     const s = /^Security:\s*(.*\S)\s*$/.exec(line)
     if (s && last && last.security === null) last.security = s[1] ?? null
