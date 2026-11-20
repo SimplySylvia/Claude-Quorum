@@ -523,3 +523,18 @@ MD
   [ "$status" -eq 0 ]
   [ "$output" = "WARN: step 1 deletes missing.ts, which isn't at HEAD" ]
 }
+
+@test "plan accepts a plan written in the template format" {
+  sed 's/requirements: 1, 2$/requirements: 1, 2, 3/' "$REPO_ROOT/skills/plan/templates/plan.md" > .tasks/demo/plan.md
+  grep -q 'requirements: 1, 2, 3$' .tasks/demo/plan.md
+  # The new checks run only behind this heading, so the test is worthless without it.
+  grep -qx '## At a glance' .tasks/demo/plan.md
+  run qv plan
+  [ "$status" -eq 0 ]
+  [ "$(errs)" -eq 0 ]
+  # The gate is on: dropping the step's Commit: is an error.
+  sed -i.bak '/^   - Commit:/d' .tasks/demo/plan.md
+  run qv plan
+  [ "$status" -eq 1 ]
+  has "ERROR: plan.md step 1 has no Commit:"
+}
