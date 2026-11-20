@@ -59,3 +59,63 @@ PY
   [ "${#lines[@]}" -eq 3 ]
   run qp show 9; [ "$status" -eq 2 ]
 }
+
+@test "indented fields and fences keep every step" {
+  cat > .tasks/demo/plan.md <<'MD'
+# Plan: Export CSV
+
+## At a glance
+- **Decide:** none
+
+## Steps
+1. **Add write_csv()** — `app/report.py` · requirements: 1
+   - Why: the export needs one writer.
+   - Depends on: none
+   - Reuses: `app/report.py:14` money()
+   - Commit: Add write_csv()
+2. **Add the export command** — `app/report.py`, `app/old_export.py` (delete) · requirements: 1, 2
+   - Why: users run the export from the CLI.
+   - Depends on: step 1
+   - Convention: no broad except
+   - Trade-off: argparse over click, no new dependency
+   - Commit: Add the export command
+   - Kind: backend
+   - Sketch:
+     ```python
+     # the subcommand
+     def export(args):
+     2. not a step
+         write_csv(args.rows)
+     ```
+3. **Copy the summary test for export** — `tests/test_report.py` · requirements: 1 · mechanical
+   - Why: the export needs the summary's coverage.
+   - Depends on: step 2
+   - Commit: Test export
+   - Diff: `tests/test_report.py`
+     ```diff
+      def test_summary():
+     +def test_export():
+     ```
+4. **Document it** — `README.md` · requirements: 3
+   - Why: the README lists every command.
+   - Depends on: steps 2, 3
+   - Commit: Document export
+
+## Tests
+1. not a step
+MD
+  [ "$(qp steps | tr '\n' ' ')" = "1 2 3 4 " ]
+  qp sliced
+  run qp show 2
+  [ "$status" -eq 0 ]
+  [ "${lines[0]}" = '2. **Add the export command** — `app/report.py`, `app/old_export.py` (delete) · requirements: 1, 2' ]
+  [ "${lines[1]}" = '   - Why: users run the export from the CLI.' ]
+  [ "${lines[2]}" = '   - Depends on: step 1' ]
+  [ "${lines[5]}" = '   - Commit: Add the export command' ]
+  [ "${lines[8]}" = '     ```python' ]
+  [ "${lines[9]}" = '     # the subcommand' ]
+  [ "${lines[11]}" = '     2. not a step' ]
+  [ "${lines[13]}" = '     ```' ]
+  [ "${#lines[@]}" -eq 14 ]
+  [ "$(printf '%s\n' "$output" | grep -c 'Copy the summary test\|test_summary')" -eq 0 ]
+}
