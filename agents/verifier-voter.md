@@ -36,6 +36,8 @@ plan says what the finding claims, then check the code it names to see whether t
   accurate, and set its `Confidence:` line to your own after checking (add one if it had none). Keep its
   `Security:` line, if it has one, unchanged.
   Merge duplicates (two reviewers, one bug) into one finding; the merged finding keeps a `Security:` line if any of its duplicates had one.
+  Keep a kept finding's `ID:` line unchanged; a merged finding keeps the ID of the first duplicate it lists. Only
+  plan-review findings carry an `ID:` line, as the first finding in the example below shows.
 - If a kept finding is tagged wrong, retag it (for example a bug that predates the change is `[PRE-EXISTING]`).
 - Copy any `## Needs a human` sections (from the accessibility or docs auditor) through unchanged, after the kept
   findings and before `## Dropped`. Those items are questions for a person, not findings to vote on.
@@ -49,6 +51,7 @@ Summary: 2 IMPORTANT, 0 NIT, 0 PRE-EXISTING
 
 [IMPORTANT] app/report.py:42 — Pattern Category: Unescaped CSV fields
 Confidence: 95
+ID: A1
 Mechanism: "Acme, Inc." is written unquoted, so the row has four columns instead of three.
 
 [IMPORTANT] app/report.py:44 — Pattern Category: CSV formula injection

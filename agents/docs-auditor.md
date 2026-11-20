@@ -54,6 +54,8 @@ Your prompt gives you a **diff range** (or **Mode: plan**) and the task slug.
   requirement and every doc the change will make wrong. A missing one is `[IMPORTANT]`, citing the plan's Docs
   line (or its heading's line) and the doc's `path:line`. Cite the plan by line, exactly like this, so the finding tooling can check it:
   `[IMPORTANT] .tasks/<slug>/plan.md:14 — Pattern Category: ...`.
+- **Finding IDs:** in plan mode each finding gets an `ID: D<n>` line after `Confidence:` (and after `Security:`
+  when there is one), numbered from 1 within your reply: `ID: D1`, `ID: D2`…. Diff mode findings carry no ID.
 
 ## Standalone reviews
 A prompt that says **Standalone review** comes from `/quorum:review`, not a Quorum task: there's no `rd.md`,
