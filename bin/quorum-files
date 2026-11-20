@@ -13,7 +13,9 @@
 #   when that's the current branch, there's no merge-base, or the merge-base is HEAD.
 # - LETTER is M, A, D, or R (OLD_PATH set); a copy is A. Untracked files git doesn't ignore are A. ADDED and
 #   REMOVED are line counts, `bin` for a binary file or an untracked file this user can't read, and `-` for a
-#   file a step names that isn't changed yet. An untracked symlink counts 1 0, as git counts its blob.
+#   file a step names that isn't changed yet. An untracked symlink counts 1 0, as git counts its blob. A file a
+#   step names that isn't changed yet is M when it's at HEAD, else A; but one marked `(delete)` (`path` (delete))
+#   that is a file at HEAD is D, with ADDED 0 and REMOVED its line count at HEAD (`-` `-` for a binary file).
 # - STEPS lists the plan.md steps whose own line names the file in backticks (`path` or `path:line`), after the
 #   line's first " — " and before " · requirements:". FIX is 1 for a file changed since state.md's last round_shas
 #   entry (`since`), and for every untracked file; else 0. With no round_shas, FIX is `-`.
@@ -149,7 +151,8 @@ if [ "$base" != - ]; then
   done < "$scratch/others" >> "$scratch/change"
 fi
 
-# The plan join: planned holds PATH  STEPS, the steps ascending and comma-separated.
+# The plan join: planned holds PATH  STEPS  DELETE, the steps ascending and comma-separated, and DELETE 1 when a
+# step marks the path `(delete)`, else 0.
 : > "$scratch/planned"
 if [ -f "$DIR/plan.md" ]; then
   steps=$("$HERE/quorum-plan" --task "$task" steps 2>/dev/null) || skip "can't read .tasks/$task/plan.md"
@@ -164,21 +167,35 @@ if [ -f "$DIR/plan.md" ]; then
         if (p == "" || p ~ /[ \t]/ || p ~ /^-/ || p ~ /\/$/) continue
         sub(/:[0-9]+$/, "", p)
         if (p == ".tasks" || p ~ /^\.tasks\//) continue
-        print p "\t" n
+        print p "\t" n "\t" (part[m + 1] ~ /^ \(delete\)/ ? 1 : 0)
       }
     }'
-  done | sort -t "$TAB" -k1,1 -k2,2n -u | awk -F '\t' '
-    $1 != p { if (NR > 1) print p "\t" s; p = $1; s = $2; next }
-    { s = s "," $2 }
-    END { if (NR) print p "\t" s }' > "$scratch/planned"
+  done | sort -t "$TAB" -k1,1 -k2,2n | awk -F '\t' '
+    $1 != p { if (NR > 1) print p "\t" s "\t" d; p = $1; s = $2; last = $2; d = $3; next }
+    $2 != last { s = s "," $2; last = $2 }
+    $3 == 1 { d = 1 }
+    END { if (NR) print p "\t" s "\t" d }' > "$scratch/planned"
 fi
 
-# A planned file the change doesn't touch yet: M when it exists at HEAD, else A, with no counts.
-awk -F '\t' 'FILENAME == ARGV[1] { c[$1] = 1; next } !($1 in c) { print $1 }' "$scratch/change" "$scratch/planned" |
-  while IFS= read -r p; do
-    if git -C "$CODE" cat-file -e "HEAD:$p" 2>/dev/null; then l=M; else l=A; fi
-    printf '%s\t%s\t-\t-\t-\t0\n' "$p" "$l"
-  done > "$scratch/unchanged"
+# A planned file the change doesn't touch yet: M when it exists at HEAD, else A, with no counts. One a step marks
+# `(delete)` that is a file (a blob) at HEAD is D, with ADDED 0 and REMOVED its line count at HEAD, from a numstat
+# against the empty tree (`-` `-` for a binary file). A folder or a missing path keeps the M/A rule.
+empty=$(git -C "$CODE" hash-object -t tree /dev/null 2>/dev/null) || skip "$fail"
+awk -F '\t' 'FILENAME == ARGV[1] { c[$1] = 1; next } !($1 in c) { print $1 "\t" $3 }' "$scratch/change" "$scratch/planned" \
+  > "$scratch/untouched"
+while IFS="$TAB" read -r p del; do
+  if [ "$del" = 1 ] && [ "$(git -C "$CODE" cat-file -t "HEAD:$p" 2>/dev/null)" = blob ]; then
+    n=$(git -C "$CODE" diff --no-ext-diff --numstat "$empty" HEAD -- "$p" 2>/dev/null) || skip "$fail"
+    n=${n%%"$TAB"*}
+    case "$n" in
+      -) printf '%s\tD\t-\t-\t-\t0\n' "$p" ;;
+      *) printf '%s' "$n" | grep -Eq '^[0-9]+$' || skip "$fail"; printf '%s\tD\t0\t%s\t-\t0\n' "$p" "$n" ;;
+    esac
+    continue
+  fi
+  if git -C "$CODE" cat-file -e "HEAD:$p" 2>/dev/null; then l=M; else l=A; fi
+  printf '%s\t%s\t-\t-\t-\t0\n' "$p" "$l"
+done < "$scratch/untouched" > "$scratch/unchanged"
 cat "$scratch/unchanged" >> "$scratch/change"
 
 # FIX: the files whose content differs between the last round's sha and the working tree.

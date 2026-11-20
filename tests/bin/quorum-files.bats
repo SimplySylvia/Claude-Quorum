@@ -176,6 +176,27 @@ MD
   [ "$(paths)" = "a.ts " ]
 }
 
+@test "record gives a planned delete letter D" {
+  printf 'a\nb\nc' > old.ts; printf '\0\1' > blob.bin; mkdir legacy; echo x > legacy/x.ts; echo k > kept.ts
+  commit old.ts blob.bin legacy/x.ts kept.ts
+  cat > .tasks/demo/plan.md <<'MD'
+# Plan: demo
+
+## Steps
+1. **Remove the old code** — `old.ts:12`, `old.ts` (delete), `blob.bin` (delete), `legacy` (delete), `gone.ts` (delete), `.tasks/demo/x.md` (delete), `kept.ts`, `new.ts` · requirements: 15
+MD
+
+  record
+  [ "$(row old.ts)" = "$(want D 0 3 old.ts - 1 -)" ]
+  [ "$(row blob.bin)" = "$(want D - - blob.bin - 1 -)" ]
+  [ "$(row legacy)" = "$(want M - - legacy - 1 -)" ]
+  [ "$(row gone.ts)" = "$(want A - - gone.ts - 1 -)" ]
+  [ "$(row kept.ts)" = "$(want M - - kept.ts - 1 -)" ]
+  [ "$(row new.ts)" = "$(want A - - new.ts - 1 -)" ]
+  [ "$(paths)" = "blob.bin gone.ts kept.ts legacy new.ts old.ts " ]
+  [ "$(wc -l < "$LIST" | tr -d ' ')" = 7 ]
+}
+
 @test "record marks files changed since the last round sha" {
   printf 'x\n' > x.txt; printf 'y\n' > y.txt; commit x.txt y.txt
   start_build
