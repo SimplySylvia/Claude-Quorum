@@ -36,8 +36,10 @@ git ls-files --eol | awk '$2 == "w/crlf"' | wc -l   # 0 when every file is LF
 The dashboard (`hooks/dashboard/`) is a hooks module: TypeScript that runs inside Claude Code, with no Node or DOM.
 `task.ts` holds the pure parsing and stage logic, `tree.ts` the file tree's pure model and layout, `map.ts` the
 map's pure parsing, phase and ticket logic, and `run.ts` the pure model of a `/quorum:run` (its marker, next stop,
-state, the band's words, and the texts of its announcements and toasts); `register.tsx` hooks the events and draws. The values it keeps in
-the session are declared in `types/index.d.ts`. To try a change live, start `claude --plugin-dir .` from this repo;
+state, the band's words, and the texts of its announcements and toasts); `register.tsx` hooks the events and draws.
+`plan-md.js` is the shared plan.md parser: dependency-free plain JavaScript, with no imports, type syntax, or Node
+or browser globals, and its types in `plan-md.d.ts`, so the plan.html view still to come can inline it as is. The
+values the dashboard keeps in the session are declared in `types/index.d.ts`. To try a change live, start `claude --plugin-dir .` from this repo;
 it reloads the module when you save.
 
 ## Skills and their steps

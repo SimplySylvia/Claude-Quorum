@@ -22,7 +22,7 @@ decide:
 | The reviewer and helper models | the spec, in that same question, only the first time: the answers are remembered for the repo in `.claude/quorum.json` (`--models` asks again), unless the plugin options set them |
 | The research sub-questions | with `--deep-research`, before the researchers start (with `--yes`, it goes on) |
 | Mockup sign-off | UI tasks, before planning, always |
-| Plan approval, with the plan's open questions | after plan review (with `--yes`, approved when nothing `[IMPORTANT]` survives, except for HIGH) |
+| Plan approval, with the plan's Decide questions | after plan review (with `--yes`, approved when nothing `[IMPORTANT]` survives, except for HIGH) |
 | A halt | the review loop or blind test runs out of rounds, or the Stop hook escalates |
 | Your review | MEDIUM and HIGH tasks end at `AWAITING-HUMAN`, after drafting the PR |
 
@@ -76,6 +76,14 @@ Each stage is also a command of its own, for when you want to stop between them 
 /quorum:blind-test             # MEDIUM/HIGH, after review: security pass, then the user test again, unless skipped
 /quorum:pr-draft               # READY / AWAITING-HUMAN: PR description from the spec and proof
 ```
+
+**What a plan holds.** `plan.md` opens with an `## At a glance` block of `- **Decide:**` lines: each question only
+you can answer, with its recommended answer, or `- **Decide:** none`. Each step lists its files, with a file it
+removes written `` `path` (delete) ``, and under it, indented, a `Why:`, a `Depends on:` (`none`, `step N`, or
+`steps N, M`), and a `Commit:` subject, plus an optional `Sketch:` or `Diff:` of at most 15 lines. Optional `## Flow`
+and `## Contract` sections show a change that crosses components or the frontend/backend boundary. Plan reviewers
+number their findings with an `ID:` line (`ID: A1`), and each revision's `## Changes in round <n>` cites the ones it
+answers, as `(answers A1)`.
 
 ## More than one task at a time
 
