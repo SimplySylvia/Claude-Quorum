@@ -184,6 +184,8 @@ want() {
   [ -z "$(git -C "$T" diff --cached --name-only)" ]
   grep -q -F '1.0.1' "$T.out"
   grep -q -F 'gathered 2 fragments' "$T.out"
+  grep -q -x -F '  changelog.d/a.md' "$T.out"
+  grep -q -x -F '  changelog.d/b note.md' "$T.out"
   grep -q -F 'commit' "$T.out"
   grep -q -F 'tag' "$T.out"
   [ ! -s "$T.err" ]
@@ -193,6 +195,8 @@ want() {
   run rel 1.0.1
   [ "$status" -eq 0 ]
   grep -q -F 'gathered 1 fragment into' "$T.out"
+  grep -q -x -F '  changelog.d/a.md' "$T.out"
+  if grep -q -F 'b note.md' "$T.out"; then return 1; fi
 }
 
 @test "refuses when there is no fragment" {
@@ -218,6 +222,21 @@ want() {
   done
 }
 
+@test "a version with a v in front is refused with the hint to leave the v out" {
+  new_root
+  local v
+  for v in v1.0.1 V1.0.1; do
+    run rel "$v"
+    refused X.Y.Z "$v" 'leave the v out: 1.0.1'
+  done
+  # The hint is only for a version that is right without its v.
+  for v in 1.0 v1.0 vx; do
+    run rel "$v"
+    refused X.Y.Z "$v"
+    if grep -q -F 'leave the v out' "$T.err"; then return 1; fi
+  done
+}
+
 @test "refuses a version that is not higher, and names both" {
   new_root
   local v
@@ -231,6 +250,15 @@ want() {
     run rel "$v"
     refused "$v" 0.12.1 higher
   done
+}
+
+@test "the version plugin.json already has is refused as already there, a lower one is not" {
+  new_root
+  run rel 1.0.0
+  refused 'plugin.json is already at 1.0.0'
+  run rel 0.9.9
+  refused '0.9.9 is not higher than 1.0.0'
+  if grep -q -F 'already at' "$T.err"; then return 1; fi
 }
 
 @test "accepts a higher version in any of the three positions" {
@@ -384,10 +412,12 @@ want() {
   new_root
   run rel
   [ "$status" -eq 2 ]
+  [ "$(head -n 1 "$T.err")" = 'release.sh: expected one argument, the version, and got none' ]
   grep -q -F 'assets/src/release.sh <version>' "$T.err"
   [ ! -s "$T.out" ]
   run rel 1.0.1 1.0.2
   [ "$status" -eq 2 ]
+  [ "$(head -n 1 "$T.err")" = 'release.sh: expected one argument, the version, and got 2' ]
   grep -q -F 'assets/src/release.sh <version>' "$T.err"
   [ ! -s "$T.out" ]
   local flag
@@ -398,6 +428,20 @@ want() {
     grep -q -F 'CHANGELOG.md' "$T.out"
     grep -q -F 'does not commit, tag or push' "$T.out"
     [ ! -s "$T.err" ]
+  done
+  same
+}
+
+@test "usage: an unknown option exits 2 and is named, not read as a version" {
+  new_root
+  local opt
+  for opt in --bogus --hlep -x -1.0.1; do
+    run rel "$opt"
+    [ "$status" -eq 2 ]
+    [ "$(head -n 1 "$T.err")" = "release.sh: unknown option: $opt (the options are -h and --help)" ]
+    grep -q -F 'assets/src/release.sh <version>' "$T.err"
+    if grep -q -F 'X.Y.Z, three numbers' "$T.err"; then return 1; fi
+    [ ! -s "$T.out" ]
   done
   same
 }

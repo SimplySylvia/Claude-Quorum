@@ -177,10 +177,10 @@ from a folder whose path you're happy to publish.
 
 ## Releasing
 
-**Every change gets a changelog fragment.** A change to a skill, an agent, a hook, or a script in `bin/` or
-`libexec/` adds its release notes in a file of its own, `changelog.d/<slug>.md`. `<slug>` is the task's slug; for a
-change made outside a task, pick a short name for the change (`fix-stop-hook.md`). Make the `changelog.d/` folder
-if it isn't there: a release removes it.
+**A change to a skill, an agent, a hook, or a script in `bin/` or `libexec/` gets a changelog fragment.** It adds
+its release notes in a file of its own, `changelog.d/<slug>.md`. `<slug>` is the task's slug; for a change made
+outside a task, pick a short name for the change (`fix-stop-hook.md`). Make the `changelog.d/` folder if it isn't
+there: a release removes it.
 
 **A fragment's format.** Notes under any of three headings, in the wording of
 [`CHANGELOG.md`](CHANGELOG.md):
@@ -192,7 +192,7 @@ if it isn't there: a release removes it.
 
 ### Changed
 
-- **One changelog fragment per task.** A task writes its notes to `changelog.d/<slug>.md`.
+- **Changelog notes in a file per change.** A task writes its notes to `changelog.d/<slug>.md`.
 
 ### Fixed
 
@@ -215,7 +215,8 @@ assets/src/release.sh <version>      # for example: assets/src/release.sh 0.12.2
 - **It writes** a new `## <version> (<today's date>)` section into `CHANGELOG.md`, above the last release: the
   fragments' notes under `### Added`, `### Changed` and `### Fixed`, fragments in the order of their file names.
   It sets the version line of `.claude-plugin/plugin.json` to `<version>` and changes nothing else in that file.
-- **It deletes** the fragments, and `changelog.d/` when that leaves it empty.
+- **It deletes** the fragments, and `changelog.d/` when that leaves it empty. Its output lists each fragment it
+  gathered.
 - **It refuses,** and changes nothing, when there is no fragment; when `<version>` is not `X.Y.Z` or is not
   higher than the current version; when `CHANGELOG.md` already has a section for `<version>`; and when it can't
   place a fragment, naming the file and the line.

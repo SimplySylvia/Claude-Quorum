@@ -13,10 +13,13 @@ set -euo pipefail
 export LC_ALL=C
 
 die() { echo "release.sh: $*" >&2; exit 1; }
+# A wrong command line: the reason in one line, then the usage, and exit 2.
+bad_usage() { echo "release.sh: $*" >&2; echo >&2; usage >&2; exit 2; }
 
 usage() {
   cat <<'EOF'
 usage: assets/src/release.sh <version>
+       assets/src/release.sh -h | --help
 
 Makes release <version> (X.Y.Z, higher than the version in .claude-plugin/plugin.json) from the changelog
 fragments, the files changelog.d/*.md.
@@ -29,7 +32,7 @@ It then deletes the fragments, and changelog.d/ when that leaves it empty.
 
 It refuses, and changes nothing, when:
   - there is no fragment;
-  - <version> is not X.Y.Z, or is not higher than the current version;
+  - <version> is not X.Y.Z (no "v" in front), or is not higher than the current version;
   - CHANGELOG.md already has a "## <version>" section;
   - a fragment has text above its first heading, a heading other than the three, a heading twice, or a heading
     with no note under it (the message names the file and the line);
@@ -39,9 +42,11 @@ It does not commit, tag or push: review the diff, then commit and tag it yoursel
 EOF
 }
 
-if [ $# -ne 1 ]; then usage >&2; exit 2; fi
+if [ $# -eq 0 ]; then bad_usage "expected one argument, the version, and got none"; fi
+if [ $# -ne 1 ]; then bad_usage "expected one argument, the version, and got $#"; fi
 case "$1" in
   -h|--help) usage; exit 0 ;;
+  -*) bad_usage "unknown option: $1 (the options are -h and --help)" ;;
 esac
 version=$1
 
@@ -53,7 +58,12 @@ plugin="$root/.claude-plugin/plugin.json"
 # --- Checks: every one runs before the first byte is written. ---
 
 re='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
-[[ $version =~ $re ]] || die "the version must be X.Y.Z, three numbers without leading zeros: $version"
+if ! [[ $version =~ $re ]]; then
+  hint=""
+  bare=${version#[vV]}
+  if [ "$bare" != "$version" ] && [[ $bare =~ $re ]]; then hint=" (leave the v out: $bare)"; fi
+  die "the version must be X.Y.Z, three numbers without leading zeros: $version$hint"
+fi
 
 [ -f "$changelog" ] || die "CHANGELOG.md is missing"
 [ -f "$plugin" ] || die ".claude-plugin/plugin.json is missing"
@@ -75,6 +85,9 @@ elif [ "$n2" -gt "$c2" ]; then higher=1
 elif [ "$n2" -lt "$c2" ]; then higher=0
 elif [ "$n3" -gt "$c3" ]; then higher=1
 else higher=0
+fi
+if [ "$version" = "$current" ]; then
+  die ".claude-plugin/plugin.json is already at $version: if that release is made, there is nothing to do; a new release needs a higher version"
 fi
 [ "$higher" -eq 1 ] || die "$version is not higher than $current, the version in .claude-plugin/plugin.json"
 
@@ -203,4 +216,6 @@ rmdir "$root/changelog.d" 2>/dev/null || true
 
 if [ "${#frags[@]}" -eq 1 ]; then noun=fragment; else noun=fragments; fi
 echo "Released $version: gathered ${#frags[@]} $noun into CHANGELOG.md and set the version in .claude-plugin/plugin.json."
+echo "Gathered, then deleted:"
+for f in "${frags[@]}"; do echo "  changelog.d/${f##*/}"; done
 echo "Nothing is committed or tagged: review the diff, then commit and tag it yourself."

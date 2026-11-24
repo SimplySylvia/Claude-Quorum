@@ -12,7 +12,7 @@
 
 ### Changed
 
-- **One changelog fragment per task; the version is set at release.** A change to a skill, an agent, a hook, or a
+- **Changelog notes in a file per change; the version is set at release.** A change to a skill, an agent, a hook, or a
   script in `bin/` or `libexec/` now adds its notes in `changelog.d/<slug>.md`, and a task no longer edits
   `CHANGELOG.md` or `version` in `.claude-plugin/plugin.json`, so two unmerged tasks no longer conflict on the top
   of the changelog and the version line. Both are written once, when a release is made. `REVIEW.md` states the two
