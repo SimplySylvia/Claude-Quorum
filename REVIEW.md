@@ -32,7 +32,8 @@ Every finding must be prefixed with exactly one of these tags:
   - Reading outside `.tasks/` or git's own files.
   - A render that doesn't fit the tested pane width.
 - **Docs and release:**
-  - A changed skill, agent, or hook without a `version` bump in `.claude-plugin/plugin.json` and a `CHANGELOG.md` `Unreleased` note (`CONTRIBUTING.md`).
+  - A change to a skill, an agent, a hook, or a script in `bin/` or `libexec/` without a changelog fragment, `changelog.d/<slug>.md` (`CONTRIBUTING.md`, "Releasing").
+  - A task's diff that edits `CHANGELOG.md` or `version` in `.claude-plugin/plugin.json`. The one exception is a release's diff, made by `assets/src/release.sh`.
   - README, `guides/`, or the diagrams in `assets/src/diagrams.py` left describing old stages, agents, or commands.
 
 ## 4. Paths to Skip

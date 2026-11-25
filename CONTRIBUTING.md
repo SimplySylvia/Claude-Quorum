@@ -177,5 +177,66 @@ from a folder whose path you're happy to publish.
 
 ## Releasing
 
-Bump `version` in `.claude-plugin/plugin.json` when you change a skill, agent, or hook, and move the `Unreleased`
-notes in [`CHANGELOG.md`](CHANGELOG.md) under the new version. Users pick it up with `/plugin marketplace update`.
+**A change to a skill, an agent, a hook, or a script in `bin/` or `libexec/` gets a changelog fragment.** It adds
+its release notes in a file of its own, `changelog.d/<slug>.md`. `<slug>` is the task's slug; for a change made
+outside a task, pick a short name for the change (`fix-stop-hook.md`). Make the `changelog.d/` folder if it isn't
+there: a release removes it.
+
+**A fragment's format.** Notes under any of three headings, in the wording of
+[`CHANGELOG.md`](CHANGELOG.md):
+
+```markdown
+### Added
+
+- **A release script.** `assets/src/release.sh <version>` gathers the changelog fragments into `CHANGELOG.md`.
+
+### Changed
+
+- **Changelog notes in a file per change.** A task writes its notes to `changelog.d/<slug>.md`.
+
+### Fixed
+
+- **The Stop hook no longer blocks a finished task.** It read the status before the build recorded it.
+```
+
+Leave out a heading you have no note for. The release script refuses a fragment it can't place, so: only
+`### Added`, `### Changed` and `### Fixed`; no text above the first heading; each heading once, with at least one
+note under it; and no other line that starts with `#` (indent a code example inside a note).
+
+**A task never edits `CHANGELOG.md` or `version` in `.claude-plugin/plugin.json`.** Two unmerged tasks that both
+did would conflict on the same lines. The one exception is a release's own diff.
+
+**Commit the fragments before you release.** The release deletes them, and git can bring back only a file that
+was committed.
+
+**To release,** on the branch the release is made from, run
+
+```bash
+assets/src/release.sh <version>      # for example: assets/src/release.sh 0.12.2
+```
+
+- **It writes** a new `## <version> (<today's date>)` section into `CHANGELOG.md`, above the last release: the
+  fragments' notes under `### Added`, `### Changed` and `### Fixed`, fragments in the order of their file names.
+  It sets the version line of `.claude-plugin/plugin.json` to `<version>` and changes nothing else in that file.
+- **It deletes** the fragments, and `changelog.d/` when that leaves it empty. Its output lists each fragment it
+  gathered.
+- **It refuses,** and changes nothing, when:
+  - there is no fragment;
+  - `<version>` is not `X.Y.Z` (no `v` in front), or is not higher than the current version;
+  - `CHANGELOG.md` already has a `## <version>` section;
+  - a fragment has no heading at all, text above its first heading, a heading other than the three, a heading
+    twice, or a heading with no note under it (the message names the file, and the line where there is one);
+  - `CHANGELOG.md` or `.claude-plugin/plugin.json` is missing, or `plugin.json` has no single version line, or a
+    version there that is not `X.Y.Z`.
+- **It does not commit, tag or push.** Review the diff, then commit and tag it yourself.
+
+**To undo a release you have not committed yet,** run this in the repo root:
+
+```bash
+git checkout HEAD -- CHANGELOG.md .claude-plugin/plugin.json changelog.d
+```
+
+If no fragment was ever committed, leave `changelog.d` out of that command: git has none to bring back. The
+script's output ends with the same command.
+
+`assets/src/release.sh --help` says the same. Users pick a release up with `/plugin marketplace update`.
