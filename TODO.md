@@ -165,7 +165,26 @@ Deep research and `/quorum:research` shipped in 0.10.0. Still to do:
 - **A tracker.** Wayfinder keeps its map on GitHub or Linear issues, so the frontier shows in the tracker's UI. Quorum
   keeps it in `.tasks/`; mirroring tickets to a tracker would let a team see and claim them.
 
-## 13. Later
+## 13. Git is required: say so
+
+Quorum stays on git (decided 2026-11-24, after `/quorum:research` on working without git or with a replacement:
+`.tasks/research-agents-without-git/research.md`). Nothing installable replaces it, and Claude Code's checkpoints
+miss most of what Quorum's agents change. But only `bin/quorum-branch` says a repository is needed; the setup stage
+and the docs don't. Two small follow-ups, the second after the first:
+
+- **One check at the door.** A shared "is this a git repository with a commit" check with one message that says
+  what to do (`git init` and a first commit), run by `/quorum:init-pipeline` and at the start of each stage that
+  needs git, and the requirement stated in README and the guides. Tell "no git on PATH" from "not a repository"
+  from "no commit yet". `quorum-active-task` already works without a repository; keep that for stages with no
+  branch, such as `/quorum:research`.
+- **No silent degrading when git fails mid-task.** The proof gate in `bin/quorum-state` skips its HEAD comparison,
+  `hooks/secret-guard.sh` lets the command through unscanned, `quorum-files record` keeps the earlier list, and
+  the dashboard shows a folder with no `.git` as a normal tree. Each should say so. The Stop hook's "a git error
+  only turns the skip off" is the safe direction: leave it.
+- **Read from the code, not run.** Before either, start a stage in a folder with no repository and with git off
+  PATH, and note what really happens.
+
+## 14. Later
 
 - **The official marketplace.** `/quorum:review` exists now, so the first thing a new user tries works in any repo;
   submit once the worktrees release is out.
