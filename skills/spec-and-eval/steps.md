@@ -60,8 +60,8 @@ this session didn't enter a worktree, ask the user to start the new task from th
 
 **Merged worktrees.** `quorum-branch merged` lists tasks whose work merged while their git worktree is still there.
 If it lists any, ask the user which to remove (AskUserQuestion, one option per task, any number). For each yes, run
-`quorum-branch remove <slug>`; exit 3 means it has uncommitted changes: show them and leave it. Remove nothing
-without a yes.
+`quorum-branch remove <slug>`; exit 3 means it has uncommitted changes: show them and leave it. Any other non-zero
+exit is a refusal: show what it printed and leave the worktree. Remove nothing without a yes.
 
 ## 2. Understand the request
 
