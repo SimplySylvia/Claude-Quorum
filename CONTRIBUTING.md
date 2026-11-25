@@ -22,7 +22,10 @@ shape Claude Code gives. A step that starts an agent whose report is kept names 
 10 seconds for it before saving the reply by hand.
 
 **Windows note.** Run the checks under Git Bash, with `shellcheck` and `jq` installed and on its `PATH`. CI doesn't
-run on Windows, and the bats suites aren't run there. `.gitattributes` keeps every text file LF on every platform,
+run on Windows, and the bats suites aren't run there. The exception is `tests/bin/worktree-link.bats`, which passes
+under Git Bash: its real-junction test runs only where `ln -s` copies the folder, so CI skips it, and a change to
+the link code in `bin/quorum-branch` needs that file run on Windows (`bats tests/bin/worktree-link.bats`).
+`.gitattributes` keeps every text file LF on every platform,
 whatever `core.autocrlf` says, because `shellcheck` and `claude plugin validate` reject CRLF. A clone made before
 `.gitattributes` existed still has CRLF files, so check its files out again once. Commit or stash your work first,
 since the second command discards uncommitted changes to tracked files:
