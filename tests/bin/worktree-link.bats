@@ -366,3 +366,221 @@ linked_and_recorded() {
   grep -q '^## History line$' "$REAL/state.md"
   [ "$(wt_count)" = 2 ]
 }
+
+# quorum-branch remove: it refuses before it touches anything, moves the one folder back, and deletes only the link,
+# an empty .tasks and the worktree.
+
+@test "remove refuses an invalid slug" {
+  local s
+  for s in 'a&b' '../x' 'a b' '-x' 'a;b' $'x&y\nok'; do
+    run --separate-stderr "$BIN/quorum-branch" remove "$s"
+    [ "$status" -eq 1 ]
+    has "$stderr" "quorum-branch: invalid slug"
+  done
+}
+
+@test "remove moves the folder back and keeps the branch" {
+  "$BIN/quorum-branch" start demo --worktree >/dev/null
+  echo later >> "$REAL/state.md"
+  run --separate-stderr "$BIN/quorum-branch" remove demo
+  [ "$status" -eq 0 ]
+  [ "$output" = "removed $WT (the branch stays)" ]
+  main_is_real_folder
+  grep -q -x later "$MAIN_ENTRY/state.md"
+  absent "$WT"
+  [ "$(wt_count)" = 1 ]
+  git show-ref --verify --quiet refs/heads/feat/demo
+  [ -z "$(get worktree)" ]
+}
+
+@test "remove works in a path with a space" {
+  boot "$WORK/sp ace"
+  "$BIN/quorum-branch" start demo --worktree >/dev/null
+  echo later >> "$REAL/state.md"
+  run --separate-stderr "$BIN/quorum-branch" remove demo
+  [ "$status" -eq 0 ]
+  has "$MAIN_ENTRY" "sp ace"
+  main_is_real_folder
+  grep -q -x later "$MAIN_ENTRY/state.md"
+  absent "$WT"
+}
+
+@test "a failed move in remove puts the link back" {
+  "$BIN/quorum-branch" start demo --worktree >/dev/null
+  fake_mv
+  run --separate-stderr env MV_OK=0 PATH="$FAKES/mv:$PATH" "$BIN/quorum-branch" remove demo
+  [ "$status" -eq 1 ]
+  has "$stderr" "could not be moved"
+  [ -L "$MAIN_ENTRY" ]
+  grep -q '^## History line$' "$MAIN_ENTRY/state.md"
+  grep -q '^## History line$' "$REAL/state.md"
+  [ "$(wt_count)" = 2 ]
+}
+
+@test "a failed move and no link: remove names both paths" {
+  "$BIN/quorum-branch" start demo --worktree >/dev/null
+  fake_mv; fake_ln_copy; fake_cmd_fail
+  run --separate-stderr env MV_OK=0 PATH="$FAKES/mv:$FAKES/ln_copy:$FAKES/cmd_fail:$PATH" "$BIN/quorum-branch" remove demo
+  [ "$status" -eq 1 ]
+  has "$stderr" "$MAIN_ENTRY"
+  has "$stderr" "$REAL is the whole folder"
+  grep -q '^## History line$' "$REAL/state.md"
+  absent "$MAIN_ENTRY"
+  [ "$(wt_count)" = 2 ]
+}
+
+@test "a move that left a partial folder: remove deletes nothing" {
+  "$BIN/quorum-branch" start demo --worktree >/dev/null
+  fake_mv_partial
+  run --separate-stderr env PATH="$FAKES/mv_partial:$PATH" "$BIN/quorum-branch" remove demo
+  [ "$status" -eq 1 ]
+  has "$stderr" "$MAIN_ENTRY"
+  has "$stderr" "$REAL was the whole folder before the move"
+  [ "$(cat "$MAIN_ENTRY/marker")" = partial ]
+  grep -q '^## History line$' "$REAL/state.md"
+  [ "$(wt_count)" = 2 ]
+}
+
+@test "after a failed move back and a move by hand, remove finishes the cleanup" {
+  fake_mv; fake_ln_copy; fake_cmd_fail
+  run --separate-stderr env MV_OK=1 PATH="$FAKES/mv:$FAKES/ln_copy:$FAKES/cmd_fail:$PATH" "$BIN/quorum-branch" start demo --worktree
+  [ "$status" -eq 1 ]
+  # what the message says to do
+  mv "$REAL" "$MAIN_ENTRY"
+  [ -z "$(get worktree)" ]
+  run --separate-stderr "$BIN/quorum-branch" remove demo
+  [ "$status" -eq 0 ]
+  [ "$output" = "removed $WT (the branch stays)" ]
+  [ "$(wt_count)" = 1 ]
+  absent "$WT"
+  main_is_real_folder
+  git show-ref --verify --quiet refs/heads/feat/demo
+}
+
+@test "remove refuses when only the worktree holds the folder" {
+  "$BIN/quorum-branch" start demo --worktree >/dev/null
+  rm "$MAIN_ENTRY"
+  run --separate-stderr "$BIN/quorum-branch" remove demo
+  [ "$status" -eq 1 ]
+  has "$stderr" "$REAL is the whole folder"
+  has "$stderr" "mv \"$REAL\" \"$MAIN_ENTRY\""
+  absent "$MAIN_ENTRY"
+  grep -q '^## History line$' "$REAL/state.md"
+  [ "$(wt_count)" = 2 ]
+}
+
+@test "remove refuses when both sides hold a real folder" {
+  "$BIN/quorum-branch" start demo --worktree >/dev/null
+  rm "$MAIN_ENTRY"
+  cp -R "$REAL" "$MAIN_ENTRY"
+  echo main-only > "$MAIN_ENTRY/m.txt"
+  echo wt-only > "$REAL/w.txt"
+  run --separate-stderr "$BIN/quorum-branch" remove demo
+  [ "$status" -eq 1 ]
+  has "$stderr" "$MAIN_ENTRY"
+  has "$stderr" "$REAL"
+  [ "$(cat "$MAIN_ENTRY/m.txt")" = main-only ]
+  [ "$(cat "$REAL/w.txt")" = wt-only ]
+  absent "$MAIN_ENTRY/w.txt"
+  [ "$(wt_count)" = 2 ]
+}
+
+@test "remove refuses extra entries: a folder, a dot file and a two-dot name" {
+  "$BIN/quorum-branch" start demo --worktree >/dev/null
+  mkdir "$WT/.tasks/review-abc"
+  echo keep > "$WT/.tasks/review-abc/state.md"
+  run --separate-stderr "$BIN/quorum-branch" remove demo
+  [ "$status" -eq 1 ]
+  has "$stderr" " review-abc"
+  has "$stderr" "run remove again"
+  [ "$(cat "$WT/.tasks/review-abc/state.md")" = keep ]
+  mv "$WT/.tasks/review-abc" "$WORK/kept"
+  echo demo > "$WT/.tasks/.active"
+  run --separate-stderr "$BIN/quorum-branch" remove demo
+  [ "$status" -eq 1 ]
+  has "$stderr" " .active"
+  [ "$(cat "$WT/.tasks/.active")" = demo ]
+  rm "$WT/.tasks/.active"
+  echo two > "$WT/.tasks/..keep"
+  run --separate-stderr "$BIN/quorum-branch" remove demo
+  [ "$status" -eq 1 ]
+  has "$stderr" " ..keep"
+  [ "$(cat "$WT/.tasks/..keep")" = two ]
+  [ -L "$MAIN_ENTRY" ]
+  grep -q '^## History line$' "$REAL/state.md"
+  [ "$(wt_count)" = 2 ]
+}
+
+@test "remove refuses a dangling link" {
+  "$BIN/quorum-branch" start demo --worktree >/dev/null
+  mv "$REAL" "$WORK/moved-away"
+  run --separate-stderr "$BIN/quorum-branch" remove demo
+  [ "$status" -eq 1 ]
+  has "$stderr" "link target is gone"
+  [ -L "$MAIN_ENTRY" ]
+  [ -d "$WT" ]
+  [ "$(wt_count)" = 2 ]
+  grep -q '^## History line$' "$WORK/moved-away/state.md"
+}
+
+@test "remove refuses a link that leads elsewhere" {
+  "$BIN/quorum-branch" start demo --worktree >/dev/null
+  rm "$MAIN_ENTRY"
+  mkdir other
+  echo other > other/state.md
+  if ln_links; then ln -s "$ROOT_REAL/other" "$MAIN_ENTRY"
+  else (cd .tasks && MSYS2_ARG_CONV_EXCL='*' cmd /c "mklink /J demo ..\\other") >/dev/null
+  fi
+  [ -L "$MAIN_ENTRY" ]
+  run --separate-stderr "$BIN/quorum-branch" remove demo
+  [ "$status" -eq 1 ]
+  has "$stderr" "does not lead to"
+  [ -L "$MAIN_ENTRY" ]
+  [ "$(cat other/state.md)" = other ]
+  grep -q '^## History line$' "$REAL/state.md"
+  [ "$(wt_count)" = 2 ]
+}
+
+@test "the script has one recursive delete, of the main entry" {
+  [ "$(grep -c -E 'rm +-[a-zA-Z]*[rR]' "$BIN/quorum-branch")" = 1 ]
+  has "$(grep -E 'rm +-[a-zA-Z]*[rR]' "$BIN/quorum-branch")" 'rm -rf "$main_entry"'
+}
+
+@test "remove with the worktree folder gone clears worktree" {
+  "$BIN/quorum-state" --task demo set worktree "$WT"
+  run --separate-stderr "$BIN/quorum-branch" remove demo
+  [ "$status" -eq 0 ]
+  [ -z "$(get worktree)" ]
+  main_is_real_folder
+}
+
+@test "remove after the folder was moved back by hand" {
+  "$BIN/quorum-branch" start demo --worktree >/dev/null
+  rm "$MAIN_ENTRY"
+  mv "$REAL" "$MAIN_ENTRY"
+  run --separate-stderr "$BIN/quorum-branch" remove demo
+  [ "$status" -eq 0 ]
+  absent "$WT"
+  [ "$(wt_count)" = 1 ]
+  [ -z "$(get worktree)" ]
+  main_is_real_folder
+}
+
+@test "remove with nothing recorded and no worktree says so" {
+  run --separate-stderr "$BIN/quorum-branch" remove demo
+  [ "$status" -eq 1 ]
+  has "$stderr" "has no worktree"
+  main_is_real_folder
+  [ "$(wt_count)" = 1 ]
+}
+
+@test "remove from inside the worktree says you're in it" {
+  "$BIN/quorum-branch" start demo --worktree >/dev/null
+  cd "$WT"
+  run --separate-stderr "$BIN/quorum-branch" remove demo
+  cd "$ROOT_REAL"
+  [ "$status" -eq 1 ]
+  has "$stderr" "you're in"
+  [ -L "$MAIN_ENTRY" ]
+  [ "$(wt_count)" = 2 ]
+}
