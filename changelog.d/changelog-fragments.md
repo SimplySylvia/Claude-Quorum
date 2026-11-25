@@ -6,9 +6,12 @@
   `.claude-plugin/plugin.json`, and deletes the fragments. It checks everything before it writes, and refuses,
   leaving every file as it was, when there is no fragment, when the version is not `X.Y.Z` or not higher than the
   current one, when `CHANGELOG.md` already has that version, when `CHANGELOG.md` or `plugin.json` is missing or
-  `plugin.json` has no single version line, and when it can't place a fragment (text above the first heading,
-  another heading, a heading twice, a heading with no note), naming the file and the line. It runs no git command:
-  the commit and the tag are left to you.
+  `plugin.json` has no single version line or a version that is not `X.Y.Z`, and when it can't place a fragment
+  (no heading at all, text above the first heading, another heading, a heading twice, a heading with no note),
+  naming the file and the line. It runs no git command: the commit and the tag are left to you. Commit the
+  fragments before a release, since git can bring back only a file that was committed; the output, `--help` and
+  `CONTRIBUTING.md` give the command that undoes a release not yet committed
+  (`git checkout HEAD -- CHANGELOG.md .claude-plugin/plugin.json changelog.d`).
 
 ### Changed
 

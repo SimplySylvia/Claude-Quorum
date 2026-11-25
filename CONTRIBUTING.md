@@ -206,6 +206,9 @@ note under it; and no other line that starts with `#` (indent a code example ins
 **A task never edits `CHANGELOG.md` or `version` in `.claude-plugin/plugin.json`.** Two unmerged tasks that both
 did would conflict on the same lines. The one exception is a release's own diff.
 
+**Commit the fragments before you release.** The release deletes them, and git can bring back only a file that
+was committed.
+
 **To release,** on the branch the release is made from, run
 
 ```bash
@@ -217,9 +220,23 @@ assets/src/release.sh <version>      # for example: assets/src/release.sh 0.12.2
   It sets the version line of `.claude-plugin/plugin.json` to `<version>` and changes nothing else in that file.
 - **It deletes** the fragments, and `changelog.d/` when that leaves it empty. Its output lists each fragment it
   gathered.
-- **It refuses,** and changes nothing, when there is no fragment; when `<version>` is not `X.Y.Z` or is not
-  higher than the current version; when `CHANGELOG.md` already has a section for `<version>`; and when it can't
-  place a fragment, naming the file and the line.
+- **It refuses,** and changes nothing, when:
+  - there is no fragment;
+  - `<version>` is not `X.Y.Z` (no `v` in front), or is not higher than the current version;
+  - `CHANGELOG.md` already has a `## <version>` section;
+  - a fragment has no heading at all, text above its first heading, a heading other than the three, a heading
+    twice, or a heading with no note under it (the message names the file, and the line where there is one);
+  - `CHANGELOG.md` or `.claude-plugin/plugin.json` is missing, or `plugin.json` has no single version line, or a
+    version there that is not `X.Y.Z`.
 - **It does not commit, tag or push.** Review the diff, then commit and tag it yourself.
+
+**To undo a release you have not committed yet,** run this in the repo root:
+
+```bash
+git checkout HEAD -- CHANGELOG.md .claude-plugin/plugin.json changelog.d
+```
+
+If no fragment was ever committed, leave `changelog.d` out of that command: git has none to bring back. The
+script's output ends with the same command.
 
 `assets/src/release.sh --help` says the same. Users pick a release up with `/plugin marketplace update`.

@@ -454,3 +454,52 @@ want() {
   cmp "$T.want" "$T/CHANGELOG.md"
   [ ! -e "$T/changelog.d" ]
 }
+
+@test "the output and --help give the command that undoes an uncommitted release, and it does" {
+  new_root
+  git -C "$T" init -q
+  git -C "$T" config core.autocrlf false
+  git -C "$T" add -A
+  git -C "$T" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false commit -q -m base
+  local undo='git checkout HEAD -- CHANGELOG.md .claude-plugin/plugin.json changelog.d'
+  run rel 1.0.1
+  [ "$status" -eq 0 ]
+  [ ! -e "$T/changelog.d" ]
+  grep -q -F 'To undo this release before you commit it' "$T.out"
+  grep -q -F 'only fragments that were committed' "$T.out"
+  # The command is on a line of its own, and running that line puts all three back.
+  local cmd
+  cmd=$(grep -F 'git checkout' "$T.out" | sed 's/^ *//')
+  [ "$cmd" = "$undo" ]
+  (cd "$T" && eval "$cmd")
+  same
+
+  local flag
+  for flag in -h --help; do
+    run rel "$flag"
+    [ "$status" -eq 0 ]
+    grep -q -F 'Commit the fragments before you release' "$T.out"
+    grep -q -x -F "  $undo" "$T.out"
+  done
+  grep -q -F 'Commit the fragments before you release' "$REPO_ROOT/CONTRIBUTING.md"
+  grep -q -x -F "$undo" "$REPO_ROOT/CONTRIBUTING.md"
+}
+
+@test "CONTRIBUTING.md and --help name the same refusals" {
+  new_root
+  run rel --help
+  [ "$status" -eq 0 ]
+  # Each on one line, without the quoting each one uses.
+  tr -d '`"' < "$T.out" | tr -s ' \n' '  ' > "$T.help"
+  sed -n '/^## Releasing/,$p' "$REPO_ROOT/CONTRIBUTING.md" | tr -d '`"' | tr -s ' \n' '  ' > "$T.doc"
+  local p
+  for p in 'there is no fragment' '<version> is not X.Y.Z' 'no v in front' \
+    'is not higher than the current version' 'CHANGELOG.md already has a ## <version> section' \
+    'no heading at all' 'text above its first heading' 'a heading other than the three' 'a heading twice' \
+    'a heading with no note under it' 'the file, and the line where there is one' \
+    'CHANGELOG.md or .claude-plugin/plugin.json is missing' 'plugin.json has no single version line' \
+    'a version there that is not X.Y.Z'; do
+    grep -q -F -e "$p" "$T.help" || { echo "--help lacks: $p"; return 1; }
+    grep -q -F -e "$p" "$T.doc" || { echo "CONTRIBUTING.md lacks: $p"; return 1; }
+  done
+}
