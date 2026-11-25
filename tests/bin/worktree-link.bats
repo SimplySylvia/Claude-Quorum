@@ -1,0 +1,368 @@
+#!/usr/bin/env bats
+load ../helpers
+bats_require_minimum_version 1.5.0
+
+# quorum-branch start --worktree: the main tree's .tasks/<slug> becomes a link to the task's one folder in the
+# worktree (a symlink or, where `ln -s` copies, a directory junction), or start puts everything back. Each test runs
+# in a scratch repo. Every run of quorum-branch is `run --separate-stderr`: $output is stdout, messages are in $stderr.
+# A fake tool goes on PATH through `env`, for the one command under test, so bats itself keeps the real tools.
+setup() {
+  make_repo
+  boot "$WORK"
+  FAKES="$BATS_TEST_TMPDIR/fakes"
+}
+teardown() {
+  # Unlink first, so no delete goes through a link.
+  local e
+  for e in "$WORK"/.tasks/* "$WORK"/*/.tasks/*; do
+    if [ -L "$e" ]; then rm "$e"; fi
+  done
+  cleanup_repo
+}
+
+# boot DIR: a git repo bootstrapped for Quorum in DIR, with one task, demo, holding a history line. Leaves the shell
+# in it and sets the paths the tests name, in the form `pwd -P` prints.
+boot() {
+  mkdir -p "$1/.claude/hooks"
+  cd "$1"
+  [ -d .git ] || git init -q -b main
+  printf '# Project\n' > CLAUDE.md
+  printf '# Review\n' > REVIEW.md
+  printf '#!/usr/bin/env bash\nexit 0\n' > .claude/hooks/verify-completion.sh
+  echo ".tasks/" > .gitignore
+  git add -A 2>/dev/null && git -c user.name=t -c user.email=t@example.com commit -qm bootstrap
+  "$BIN/quorum-state" --task demo init MEDIUM BUILDING
+  "$BIN/quorum-state" --task demo log "## History line"
+  ROOT_REAL=$(pwd -P)
+  MAIN_ENTRY="$ROOT_REAL/.tasks/demo"
+  WT="$ROOT_REAL/.claude/worktrees/demo"
+  REAL="$WT/.tasks/demo"
+}
+
+# The fakes, each in its own folder under $FAKES so a test picks which go on PATH.
+fake_ln_copy() {
+  mkdir -p "$FAKES/ln_copy"
+  printf '%s\n' '#!/bin/sh' '# ln -s SRC DST, copying as Git Bash does without native symlinks' \
+    'if [ "$1" = "-s" ]; then cp -R "$2" "$3"; else exit 1; fi' > "$FAKES/ln_copy/ln"
+  chmod +x "$FAKES/ln_copy/ln"
+}
+fake_ln_fail() {
+  mkdir -p "$FAKES/ln_fail"
+  printf '%s\n' '#!/bin/sh' 'echo "ln: failed to create symbolic link" >&2' 'exit 1' > "$FAKES/ln_fail/ln"
+  chmod +x "$FAKES/ln_fail/ln"
+}
+fake_cmd_fail() {
+  mkdir -p "$FAKES/cmd_fail"
+  printf '%s\n' '#!/bin/sh' 'echo "cmd: not available here" >&2' 'exit 1' > "$FAKES/cmd_fail/cmd"
+  chmod +x "$FAKES/cmd_fail/cmd"
+}
+# An mv that runs the real mv for its first $MV_OK calls (default 0) and exits 1 on every call after.
+fake_mv() {
+  local real; real=$(command -v mv)
+  mkdir -p "$FAKES/mv"
+  printf '%s\n' '#!/bin/sh' "c=\"$FAKES/mv/count\"" \
+    'n=$(cat "$c" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$c"' \
+    "if [ \"\$n\" -le \"\${MV_OK:-0}\" ]; then exec \"$real\" \"\$@\"; fi" \
+    'echo "mv: cannot move (a file is held open)" >&2' 'exit 1' > "$FAKES/mv/mv"
+  chmod +x "$FAKES/mv/mv"
+}
+# An mv that leaves a partial folder at its destination, says nothing, and fails.
+fake_mv_partial() {
+  mkdir -p "$FAKES/mv_partial"
+  printf '%s\n' '#!/bin/sh' 'for a; do d=$a; done' 'mkdir -p "$d" && echo partial > "$d/marker"' 'exit 1' \
+    > "$FAKES/mv_partial/mv"
+  chmod +x "$FAKES/mv_partial/mv"
+}
+# A cmd that logs where and how it was called, prints a line on stdout as mklink does, and makes a symlink at
+# ./demo to the real folder, with the ln that was on PATH when this fake was written.
+fake_cmd_link() {
+  local real; real=$(command -v ln)
+  CMD_LOG="$FAKES/cmd_link/log"
+  mkdir -p "$FAKES/cmd_link"
+  printf '%s\n' '#!/bin/sh' \
+    "{ printf 'pwd=%s\\n' \"\$(pwd -P)\"; for a; do printf 'arg=%s\\n' \"\$a\"; done; printf 'excl=%s\\n' \"\${MSYS2_ARG_CONV_EXCL-unset}\"; } >> \"$CMD_LOG\"" \
+    'echo "Junction created (fake)"' \
+    "exec \"$real\" -s \"\$(cd ../.claude/worktrees/demo/.tasks/demo && pwd -P)\" \"\$(pwd -P)/demo\"" \
+    > "$FAKES/cmd_link/cmd"
+  chmod +x "$FAKES/cmd_link/cmd"
+}
+# A cmd that leaves a plain folder where the link should be: empty, or holding a file when CMD_FILL=1.
+fake_cmd_mkdir() {
+  mkdir -p "$FAKES/cmd_mkdir"
+  printf '%s\n' '#!/bin/sh' 'mkdir demo' 'if [ "${CMD_FILL:-0}" = 1 ]; then : > demo/left; fi' 'exit "${CMD_EXIT:-0}"' \
+    > "$FAKES/cmd_mkdir/cmd"
+  chmod +x "$FAKES/cmd_mkdir/cmd"
+}
+
+# Does `ln -s` make a link on this machine? (Git Bash without native symlinks copies.)
+ln_links() {
+  local d="$BATS_TEST_TMPDIR/lnprobe"
+  rm -rf "$d"; mkdir -p "$d/target"
+  ln -s "$d/target" "$d/link" 2>/dev/null || true
+  [ -L "$d/link" ]
+}
+
+has() {
+  case "$1" in *"$2"*) return 0 ;; esac
+  printf 'expected to find: %s\nin: %s\n' "$2" "$1" >&2
+  return 1
+}
+lacks() {
+  case "$1" in *"$2"*) printf 'expected not to find: %s\nin: %s\n' "$2" "$1" >&2; return 1 ;; esac
+  return 0
+}
+wt_count() { git worktree list | wc -l | tr -d ' '; }
+get() { "$BIN/quorum-state" --task demo get "$1"; }
+absent() { [ ! -e "$1" ] && [ ! -L "$1" ]; }
+# The main entry is a plain folder that holds the task's history.
+main_is_real_folder() {
+  [ -d "$MAIN_ENTRY" ] && [ ! -L "$MAIN_ENTRY" ]
+  grep -q '^## History line$' "$MAIN_ENTRY/state.md"
+}
+# Requirements 2 and 7: one folder, in the worktree, reached from the main tree through a link.
+linked_and_recorded() {
+  [ -L "$MAIN_ENTRY" ]
+  [ -d "$REAL" ] && [ ! -L "$REAL" ]
+  echo probe >> "$MAIN_ENTRY/state.md"
+  grep -q -x probe "$REAL/state.md"
+  grep -q -E '^base_sha: [0-9a-f]{40}$' "$REAL/state.md"
+  has "$(grep '^worktree: ' "$REAL/state.md")" "$WT"
+  [ -z "$(git status --porcelain)" ]
+  [ -z "$(git -C "$WT" status --porcelain)" ]
+}
+
+@test "start refuses an invalid slug before anything happens" {
+  local s
+  for s in 'a&b' '../x' 'a b' '-x' 'a;b' $'x&y\nok'; do
+    run --separate-stderr "$BIN/quorum-branch" start "$s" --worktree
+    [ "$status" -eq 1 ]
+    has "$stderr" "quorum-branch: invalid slug"
+    run --separate-stderr "$BIN/quorum-branch" start "$s"
+    [ "$status" -eq 1 ]
+    has "$stderr" "quorum-branch: invalid slug"
+  done
+  [ "$(wt_count)" = 1 ]
+  [ "$(ls -A .tasks)" = demo ]
+}
+
+@test "start --worktree makes a junction with the machine's own ln and cmd" {
+  if ln_links; then skip "ln -s links here"; fi
+  run --separate-stderr "$BIN/quorum-branch" start demo --worktree
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf 'feat/demo\n%s' "$WT")" ]
+  linked_and_recorded
+}
+
+@test "start --worktree calls mklink through cmd when ln -s copies" {
+  if ! ln_links; then skip "ln -s copies here"; fi
+  fake_cmd_link; fake_ln_copy
+  run --separate-stderr env PATH="$FAKES/ln_copy:$FAKES/cmd_link:$PATH" "$BIN/quorum-branch" start demo --worktree
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf 'feat/demo\n%s' "$WT")" ]
+  linked_and_recorded
+  # cmd ran once, from the main tree's .tasks, with a relative target and argument conversion off
+  [ "$(grep -c '^pwd=' "$CMD_LOG")" = 1 ]
+  grep -q -x -F "pwd=$ROOT_REAL/.tasks" "$CMD_LOG"
+  [ "$(grep -c '^arg=' "$CMD_LOG")" = 2 ]
+  grep -q -x -F 'arg=/c' "$CMD_LOG"
+  grep -q -x -F 'arg=mklink /J demo ..\.claude\worktrees\demo\.tasks\demo' "$CMD_LOG"
+  grep -q -x -F 'excl=*' "$CMD_LOG"
+  has "$stderr" "Junction created (fake)"
+  lacks "$output" "Junction created"
+}
+
+@test "ln -s fails and a junction is made" {
+  local path
+  fake_ln_fail
+  path="$FAKES/ln_fail:$PATH"
+  # The junction itself: the machine's own cmd where ln -s copies, a cmd that links where there is no mklink.
+  if ln_links; then fake_cmd_link; path="$FAKES/ln_fail:$FAKES/cmd_link:$PATH"; fi
+  run --separate-stderr env PATH="$path" "$BIN/quorum-branch" start demo --worktree
+  [ "$status" -eq 0 ]
+  [ -L "$MAIN_ENTRY" ]
+  grep -q '^## History line$' "$MAIN_ENTRY/state.md"
+  [ -d "$REAL" ] && [ ! -L "$REAL" ]
+}
+
+@test "start --worktree works in a path with a space" {
+  boot "$WORK/sp ace"
+  run --separate-stderr "$BIN/quorum-branch" start demo --worktree
+  [ "$status" -eq 0 ]
+  has "$WT" "sp ace"
+  [ "$output" = "$(printf 'feat/demo\n%s' "$WT")" ]
+  [ -L "$MAIN_ENTRY" ]
+  grep -q '^## History line$' "$WT/.tasks/demo/state.md"
+}
+
+@test "no link: start rolls back and exits 4" {
+  fake_ln_copy; fake_cmd_fail
+  run --separate-stderr env PATH="$FAKES/ln_copy:$FAKES/cmd_fail:$PATH" "$BIN/quorum-branch" start demo --worktree
+  [ "$status" -eq 4 ]
+  [ -z "$output" ]
+  has "$stderr" "no link could be made"
+  has "$stderr" "main working tree"
+  main_is_real_folder
+  absent "$WT"
+  [ "$(wt_count)" = 1 ]
+  [ -z "$(get worktree)" ]
+  [ -z "$(get base_sha)" ]
+  git show-ref --verify --quiet refs/heads/feat/demo
+}
+
+@test "no link: a worktree that was already there is kept" {
+  git worktree add -q -b feat/demo .claude/worktrees/demo main
+  fake_ln_copy; fake_cmd_fail
+  run --separate-stderr env PATH="$FAKES/ln_copy:$FAKES/cmd_fail:$PATH" "$BIN/quorum-branch" start demo --worktree
+  [ "$status" -eq 4 ]
+  [ -d "$WT" ]
+  [ "$(wt_count)" = 2 ]
+  absent "$REAL"
+  main_is_real_folder
+  has "$stderr" "$WT"
+  has "$stderr" "quorum-branch remove demo"
+}
+
+@test "ln -s fails: start rolls back and exits 4" {
+  fake_ln_fail; fake_cmd_fail
+  run --separate-stderr env PATH="$FAKES/ln_fail:$FAKES/cmd_fail:$PATH" "$BIN/quorum-branch" start demo --worktree
+  [ "$status" -eq 4 ]
+  main_is_real_folder
+  absent "$WT"
+  [ -z "$(get worktree)" ]
+}
+
+@test "what cmd left is removed before the folder moves back" {
+  local code
+  fake_ln_copy; fake_cmd_mkdir
+  for code in 0 1; do
+    boot "$WORK/cmd-exit-$code"
+    run --separate-stderr env CMD_EXIT="$code" PATH="$FAKES/ln_copy:$FAKES/cmd_mkdir:$PATH" "$BIN/quorum-branch" start demo --worktree
+    [ "$status" -eq 4 ]
+    main_is_real_folder
+    absent "$MAIN_ENTRY/demo"
+  done
+}
+
+@test "a folder cmd left that can't be removed stops the move back" {
+  fake_ln_copy; fake_cmd_mkdir
+  run --separate-stderr env CMD_FILL=1 CMD_EXIT=1 PATH="$FAKES/ln_copy:$FAKES/cmd_mkdir:$PATH" "$BIN/quorum-branch" start demo --worktree
+  [ "$status" -eq 1 ]
+  has "$stderr" "$MAIN_ENTRY"
+  has "$stderr" "$REAL was the whole folder before the move"
+  [ "$(wt_count)" = 2 ]
+  grep -q '^## History line$' "$REAL/state.md"
+  absent "$MAIN_ENTRY/demo"
+  [ -e "$MAIN_ENTRY/left" ]
+}
+
+@test "a failed move back exits 1, keeps the worktree and names both paths" {
+  fake_mv; fake_ln_copy; fake_cmd_fail
+  run --separate-stderr env MV_OK=1 PATH="$FAKES/mv:$FAKES/ln_copy:$FAKES/cmd_fail:$PATH" "$BIN/quorum-branch" start demo --worktree
+  [ "$status" -eq 1 ]
+  has "$stderr" "$MAIN_ENTRY"
+  has "$stderr" "$REAL is the whole folder"
+  has "$stderr" "quorum-branch remove demo"
+  [ "$(wt_count)" = 2 ]
+  grep -q '^## History line$' "$REAL/state.md"
+  absent "$MAIN_ENTRY"
+}
+
+@test "a failed first move removes the worktree this run added" {
+  fake_mv
+  run --separate-stderr env MV_OK=0 PATH="$FAKES/mv:$PATH" "$BIN/quorum-branch" start demo --worktree
+  [ "$status" -eq 1 ]
+  has "$stderr" "could not move"
+  # no worktree is left to remove, so the message names no such command
+  lacks "$stderr" "quorum-branch remove demo"
+  main_is_real_folder
+  [ "$(wt_count)" = 1 ]
+  [ -z "$(get worktree)" ]
+  [ -z "$(get base_sha)" ]
+}
+
+@test "a failed first move keeps a worktree that was already there" {
+  git worktree add -q -b feat/demo .claude/worktrees/demo main
+  fake_mv
+  run --separate-stderr env MV_OK=0 PATH="$FAKES/mv:$PATH" "$BIN/quorum-branch" start demo --worktree
+  [ "$status" -eq 1 ]
+  [ "$(wt_count)" = 2 ]
+  [ -d "$WT" ]
+  has "$stderr" "quorum-branch remove demo"
+  has "$stderr" "feat/demo"
+  main_is_real_folder
+}
+
+@test "a failed first move in a worktree with other entries is still a clean failure" {
+  git worktree add -q -b feat/demo .claude/worktrees/demo main
+  mkdir -p "$WT/.tasks/review-abc"
+  echo keep > "$WT/.tasks/review-abc/state.md"
+  fake_mv
+  run --separate-stderr env MV_OK=0 PATH="$FAKES/mv:$PATH" "$BIN/quorum-branch" start demo --worktree
+  [ "$status" -eq 1 ]
+  has "$stderr" "could not move"
+  has "$stderr" "quorum-branch remove demo"
+  has "$stderr" "feat/demo"
+  lacks "$stderr" "whole folder"
+  [ "$(wt_count)" = 2 ]
+  [ "$(cat "$WT/.tasks/review-abc/state.md")" = keep ]
+  absent "$REAL"
+  main_is_real_folder
+}
+
+@test "a first move that left something in the worktree keeps the worktree" {
+  fake_mv_partial
+  run --separate-stderr env PATH="$FAKES/mv_partial:$PATH" "$BIN/quorum-branch" start demo --worktree
+  [ "$status" -eq 1 ]
+  has "$stderr" "$REAL"
+  has "$stderr" "$MAIN_ENTRY was the whole folder before the move"
+  # neither side is surely whole now: the message calls the worktree's folder neither, and names no command
+  lacks "$stderr" "$REAL is the whole folder"
+  lacks "$stderr" "$REAL was the whole folder"
+  lacks "$stderr" "mv "
+  [ "$(wt_count)" = 2 ]
+  [ "$(cat "$REAL/marker")" = partial ]
+  main_is_real_folder
+}
+
+@test "a second start --worktree changes nothing" {
+  local first before
+  run --separate-stderr "$BIN/quorum-branch" start demo --worktree
+  [ "$status" -eq 0 ]
+  first=$output
+  before=$(cksum < "$REAL/state.md")
+  run --separate-stderr "$BIN/quorum-branch" start demo --worktree
+  [ "$status" -eq 0 ]
+  [ "$output" = "$first" ]
+  [ "$(cksum < "$REAL/state.md")" = "$before" ]
+  [ -L "$MAIN_ENTRY" ]
+  [ "$(wt_count)" = 2 ]
+}
+
+@test "start refuses when both sides hold a real folder" {
+  "$BIN/quorum-branch" start demo --worktree >/dev/null
+  # what the old code left where ln -s copies: a copy in the main tree beside the folder in the worktree
+  rm "$MAIN_ENTRY"
+  cp -R "$REAL" "$MAIN_ENTRY"
+  echo main-only > "$MAIN_ENTRY/m.txt"
+  echo wt-only > "$REAL/w.txt"
+  run --separate-stderr "$BIN/quorum-branch" start demo --worktree
+  [ "$status" -eq 1 ]
+  has "$stderr" "$MAIN_ENTRY"
+  has "$stderr" "$REAL"
+  [ "$(cat "$MAIN_ENTRY/m.txt")" = main-only ]
+  [ "$(cat "$REAL/w.txt")" = wt-only ]
+  [ ! -L "$MAIN_ENTRY" ]
+  absent "$MAIN_ENTRY/w.txt"
+}
+
+@test "start refuses when only the worktree holds the folder" {
+  "$BIN/quorum-branch" start demo --worktree >/dev/null
+  rm "$MAIN_ENTRY"
+  run --separate-stderr "$BIN/quorum-branch" start demo --worktree
+  [ "$status" -eq 1 ]
+  has "$stderr" "$REAL is the whole folder"
+  has "$stderr" "mv \"$REAL\" \"$MAIN_ENTRY\""
+  absent "$MAIN_ENTRY"
+  grep -q '^## History line$' "$REAL/state.md"
+  [ "$(wt_count)" = 2 ]
+}
