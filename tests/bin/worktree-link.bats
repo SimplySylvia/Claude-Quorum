@@ -119,6 +119,13 @@ main_is_real_folder() {
   [ -d "$MAIN_ENTRY" ] && [ ! -L "$MAIN_ENTRY" ]
   grep -q '^## History line$' "$MAIN_ENTRY/state.md"
 }
+# Where a junction is made, stderr says so before cmd's own output and says the result after; stdout has neither.
+says_junction() {
+  has "$stderr" "quorum-branch: ln -s made no link for .tasks/demo here, so a directory junction is made with mklink"
+  has "$stderr" "mklink's own output follows"
+  has "$stderr" "quorum-branch: .tasks/demo is now linked to $REAL"
+  lacks "$output" "quorum-branch:"
+}
 # Requirements 2 and 7: one folder, in the worktree, reached from the main tree through a link.
 linked_and_recorded() {
   [ -L "$MAIN_ENTRY" ]
@@ -151,6 +158,7 @@ linked_and_recorded() {
   [ "$status" -eq 0 ]
   [ "$output" = "$(printf 'feat/demo\n%s' "$WT")" ]
   linked_and_recorded
+  says_junction
 }
 
 @test "start --worktree calls mklink through cmd when ln -s copies" {
@@ -169,6 +177,10 @@ linked_and_recorded() {
   grep -q -x -F 'excl=*' "$CMD_LOG"
   has "$stderr" "Junction created (fake)"
   lacks "$output" "Junction created"
+  says_junction
+  # cmd's line comes after the one that says what it is, and before the result
+  has "${stderr%%Junction created (fake)*}" "mklink's own output follows"
+  lacks "${stderr%%Junction created (fake)*}" "is now linked"
 }
 
 @test "ln -s fails and a junction is made" {
@@ -182,6 +194,8 @@ linked_and_recorded() {
   [ -L "$MAIN_ENTRY" ]
   grep -q '^## History line$' "$MAIN_ENTRY/state.md"
   [ -d "$REAL" ] && [ ! -L "$REAL" ]
+  [ "$output" = "$(printf 'feat/demo\n%s' "$WT")" ]
+  says_junction
 }
 
 @test "start --worktree works in a path with a space" {

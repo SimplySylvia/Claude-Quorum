@@ -41,7 +41,8 @@
 #
 # The task's folder moves into the worktree's own .tasks/, and the main tree's .tasks/<slug> becomes a link to it (a
 # symlink or, where `ln -s` copies, as in Git Bash on Windows, a directory junction made with mklink /J through cmd): a
-# session Claude Code moves into the worktree may write only inside it. The worktree's .tasks/ and .claude/worktrees/
+# session Claude Code moves into the worktree may write only inside it. Where a junction is made, stderr says so
+# before mklink's own line and says what is linked after it; stdout stays start's two lines. The worktree's .tasks/ and .claude/worktrees/
 # go in the repository's info/exclude, so git never shows or commits them. remove moves the folder back first. Refuses to switch branches with uncommitted changes.
 # Bash 3.2 compatible.
 set -euo pipefail
@@ -147,9 +148,14 @@ make_link() {
   fi
   command -v cmd >/dev/null 2>&1 || return 1
   # From the main tree's .tasks, with the checked slug and a relative target: no absolute or quoted path reaches cmd.
-  # mklink reports on stdout, which here is start's two lines.
+  # mklink reports on stdout, which here is start's two lines: its output goes to stderr, between a line that says
+  # what it is and one that says the result.
+  echo "quorum-branch: ln -s made no link for .tasks/$slug here, so a directory junction is made with mklink (mklink's own output follows):" >&2
   (cd "$main_p/.tasks" && MSYS2_ARG_CONV_EXCL='*' cmd /c "mklink /J $slug ..\\.claude\\worktrees\\$slug\\.tasks\\$slug") >&2 || true
-  if [ -L "$main_entry" ]; then return 0; fi
+  if [ -L "$main_entry" ]; then
+    echo "quorum-branch: .tasks/$slug is now linked to $real" >&2
+    return 0
+  fi
   rm "$main_entry" 2>/dev/null || rmdir "$main_entry" 2>/dev/null || true
   return 1
 }

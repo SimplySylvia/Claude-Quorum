@@ -91,7 +91,8 @@ in the main working tree or in another session.
   the dashboard still find every task in one place. Git never sees either. The dashboard shows the task of the
   worktree you're in, and lists the repo's other unfinished tasks.
   - The link is a symlink, or on Windows, where `ln -s` under Git Bash copies the folder, a directory junction. A
-    junction needs no administrator right and no Developer Mode.
+    junction needs no administrator right and no Developer Mode. Where one is made, `quorum-branch start` says so
+    before Windows' own `Junction created for …` line, and says what is linked after it.
   - The link stops working if the repo folder is moved or renamed. The way round it: remove the worktree with
     `quorum-branch remove <slug>` before you move the repo, and start it again after. Neither command repairs a
     link that is already broken.
