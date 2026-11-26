@@ -57,7 +57,8 @@ build another task here meanwhile.
    bug fix). It prints the branch,
    then the worktree's path, and records both `base_sha` and `worktree`. Exit 3 means `CLAUDE.md`, `REVIEW.md`, or
    the check script isn't committed (a worktree gets committed files only): show what it printed, say the task
-   builds in this working tree instead, and go on below.
+   builds in this working tree instead, and go on below. Exit 4 means no link could be made for the task's folder:
+   show what it printed, say the task builds in this working tree instead, and go on below.
 2. **Set it up.** A new worktree has no installed dependencies. Run the **Setup** command from `CLAUDE.md`'s
    Verification Commands in the worktree: `cd <path> && <setup>`. If `CLAUDE.md` has no Setup line, ask the user
    once what a fresh checkout needs (offer `quorum-detect-stack`'s `setup`, and "nothing"), run it, and offer to add
@@ -68,6 +69,8 @@ build another task here meanwhile.
    is, in one line. If you have no `EnterWorktree` tool (some hosts, such as plugin
    evals, don't offer it), the agents can't follow the task into the worktree: run `quorum-branch remove <slug>`
    (the branch stays), say why in one line, and go on below, which checks that branch out in this working tree.
+   A non-zero exit is a refusal: show what it printed, leave the worktree, and stop (the branch is still checked
+   out there, so it can't be built in this working tree).
 
 **Otherwise,** run `quorum-branch start <slug>` (add `--fix` when `quorum-state get bug` is `true`, or `rd.md`
 describes a bug fix). It creates or

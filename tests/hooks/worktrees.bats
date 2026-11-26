@@ -93,7 +93,6 @@ report_stop() {
 @test "a report for a task linked into its worktree is written through the link" {
   # The main tree's .tasks/demo is a link into the worktree: the path check reads the path as written, so a
   # session in the main tree saves a report for that task.
-  [ -L "$MAIN/.tasks/demo" ] || skip "ln -s made no link here (Git Bash copies the folder)"
   run report_stop "$MAIN" .tasks/demo/review/out.md
   [ "$status" -eq 0 ]; [ -z "$output" ]
   [ "$(cat "$WT/.tasks/demo/review/out.md")" = "the report" ]

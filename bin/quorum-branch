@@ -8,11 +8,28 @@
 #                                         With --worktree, check it out in its own git worktree instead, at
 #                                         .claude/worktrees/SLUG under the root, and leave this working tree as it
 #                                         is: print the branch, then the worktree's path, and record it as the
-#                                         task's `worktree`. Exit 3 if REVIEW.md, CLAUDE.md, or
-#                                         .claude/hooks/verify-completion.sh isn't committed on the branch the
-#                                         worktree starts from (a worktree only gets committed files)
-#   quorum-branch remove SLUG             remove the task's worktree (git worktree remove) and clear `worktree`; the
-#                                         branch stays. Exit 3 if it has uncommitted changes
+#                                         task's `worktree`, once the link below is in place. Exit 3 only if
+#                                         REVIEW.md, CLAUDE.md, or .claude/hooks/verify-completion.sh isn't committed
+#                                         on the branch the worktree starts from (a worktree only gets committed
+#                                         files). Exit 4 means no link could be made: the task's folder was moved
+#                                         back, and the worktree this run added removed, so the task can be built in
+#                                         the main working tree. Exit 1 for every refusal: an invalid slug; a real
+#                                         folder on both sides; a folder left in the worktree with no main entry.
+#                                         Exit 1 too when the folder cannot be moved (into the worktree, or back
+#                                         after a failed link): when it is not surely back in the main tree, the
+#                                         worktree is kept and both paths are printed
+#   quorum-branch remove SLUG             move the task's folder back to the main tree's .tasks/SLUG, remove the
+#                                         task's worktree (git worktree remove) and clear `worktree`; the branch
+#                                         stays. It deletes only the link, an empty .tasks and the worktree. Exit 3
+#                                         only if the worktree has uncommitted changes. Exit 1 for every refusal: an
+#                                         invalid slug; a real folder on both sides; extra entries in the worktree's
+#                                         .tasks; a link whose target is gone or that leads elsewhere; a folder left
+#                                         in the worktree with no main entry. Exit 1 too when the folder cannot be
+#                                         moved back: the link is made again, or both paths are printed, and the
+#                                         worktree is kept. With no `worktree` recorded it still removes a worktree
+#                                         of this repo at .claude/worktrees/SLUG (one a failed `start` left, or one
+#                                         made by hand there); with none recorded and none there, it says the task
+#                                         has no worktree
 #   quorum-branch merged                  tasks whose worktree is still there though their work merged: SLUG<TAB>PATH.
 #                                         Merged means GitHub says the task's `pr` merged (gh), or else that its
 #                                         branch has commits and all of them are on the default branch
@@ -22,13 +39,17 @@
 #                                         then round_shas[-1]..HEAD (convergence Rule 2: new lines only)
 #   quorum-branch record                  push HEAD onto round_shas (call just before each builder run)
 #
-# The task's folder moves into the worktree's own .tasks/, and the main tree's .tasks/<slug> becomes a link to it: a
-# session Claude Code moves into the worktree may write only inside it. The worktree's .tasks/ and .claude/worktrees/
+# The task's folder moves into the worktree's own .tasks/, and the main tree's .tasks/<slug> becomes a link to it (a
+# symlink or, where `ln -s` copies, as in Git Bash on Windows, a directory junction made with mklink /J through cmd): a
+# session Claude Code moves into the worktree may write only inside it. Where a junction is made, stderr says so
+# before mklink's own line and says what is linked after it; stdout stays start's two lines. The worktree's .tasks/ and .claude/worktrees/
 # go in the repository's info/exclude, so git never shows or commits them. remove moves the folder back first. Refuses to switch branches with uncommitted changes.
 # Bash 3.2 compatible.
 set -euo pipefail
 
 die() { echo "quorum-branch: $*" >&2; exit 1; }
+# The whole string, not each line of it: a slug reaches paths, mv, rm and cmd.
+valid_slug() { local LC_ALL=C; case $1 in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*) return 1 ;; esac; }
 HERE=$(cd "$(dirname "$0")" && pwd)
 # Through quorum-git, so a sandbox that hides the real git behind Apple's launcher doesn't break this script.
 git() { "$HERE/quorum-git" "$@"; }
@@ -67,16 +88,98 @@ is_merged() {
     && [ "$(git rev-parse "$branch")" != "$base" ] && git merge-base --is-ancestor "$branch" "$(default_branch)" 2>/dev/null
 }
 
+# The functions below read $slug and the four paths task_paths sets, all in the form `pwd -P` prints: $main_p (the
+# main tree), $main_entry (its .tasks/<slug>), $wt_dir (the task's worktree) and $real (the task's folder in the
+# worktree). $MAIN is as git prints it (C:/... on Windows); messages and the link use the `pwd -P` form.
+task_paths() {
+  main_p=$(cd "$MAIN" && pwd -P)
+  main_entry="$main_p/.tasks/$slug"
+  wt_dir="$main_p/.claude/worktrees/$slug"
+  real="$wt_dir/.tasks/$slug"
+}
+
+# wt_registered: $wt_dir is a linked worktree of this repository, and its top level (not a folder inside another
+# tree). It compares git's output with git's, and `pwd -P` with `pwd -P`, never one path spelling with the other.
+wt_registered() {
+  local common top
+  [ -d "$wt_dir" ] || return 1
+  common=$(git rev-parse --path-format=absolute --git-common-dir)
+  [ "$(git -C "$wt_dir" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" = "$common" ] || return 1
+  [ "$(git -C "$wt_dir" rev-parse --path-format=absolute --git-dir 2>/dev/null)" != "$common" ] || return 1
+  top=$(git -C "$wt_dir" rev-parse --show-toplevel 2>/dev/null) || return 1
+  [ "$(cd "$top" 2>/dev/null && pwd -P)" = "$wt_dir" ]
+}
+
+# two_paths SIDE: say where the task's folder is after a move that failed and could not be undone. SIDE is the side
+# the move started from, `main` or `worktree`. Prints to stderr and deletes nothing; the caller exits 1.
+two_paths() {
+  {
+    echo "quorum-branch: a move of task $slug's folder failed and was not undone; nothing was deleted. The two paths:"
+    echo "  $main_entry"
+    echo "  $real"
+    if [ "$1" = main ]; then
+      echo "$main_entry was the whole folder before the move. What is at $real may be a partial copy, and the move may have failed while copying or while deleting, so neither is surely whole now: compare the two, and delete neither blindly."
+      echo "Once the whole folder is at $main_entry and nothing is at $real, run quorum-branch start $slug --worktree again, or quorum-branch remove $slug to remove the worktree."
+    elif [ -e "$main_entry" ] || [ -L "$main_entry" ]; then
+      echo "$real was the whole folder before the move. What is still at $main_entry is the link, or something the failed move or the link attempt left: compare the two, and delete neither blindly."
+      echo "Once $main_entry is out of the way, move the folder back: mv \"$real\" \"$main_entry\""
+      echo "Then run: quorum-branch remove $slug (it removes the worktree at $wt_dir)"
+    else
+      echo "$real is the whole folder, and nothing is at $main_entry."
+      echo "Move it back: mv \"$real\" \"$main_entry\""
+      echo "Then run: quorum-branch remove $slug (it removes the worktree at $wt_dir)"
+    fi
+  } >&2
+}
+
+# make_link: make $main_entry a link to $real, and return 0 only when it is one. First `ln -s`; where that fails or
+# leaves something that is not a link (Git Bash copies the folder), a directory junction. Whatever an attempt left
+# is removed here and nowhere else. The choice rests on what `ln -s` produced, never on the platform's name.
+make_link() {
+  # Something is already there: not this call's to delete.
+  if [ -e "$main_entry" ] || [ -L "$main_entry" ]; then return 1; fi
+  ln -s "$real" "$main_entry" >&2 || true
+  if [ -L "$main_entry" ]; then return 0; fi
+  if [ -e "$main_entry" ]; then
+    # The copy `ln -s` just made. It goes only while the folder it was copied from is in the worktree.
+    if [ ! -d "$real" ] || [ -L "$real" ]; then return 1; fi
+    rm -rf "$main_entry" || return 1
+    if [ -e "$main_entry" ] || [ -L "$main_entry" ]; then return 1; fi
+  fi
+  command -v cmd >/dev/null 2>&1 || return 1
+  # From the main tree's .tasks, with the checked slug and a relative target: no absolute or quoted path reaches cmd.
+  # mklink reports on stdout, which here is start's two lines: its output goes to stderr, between a line that says
+  # what it is and one that says the result.
+  echo "quorum-branch: ln -s made no link for .tasks/$slug here, so a directory junction is made with mklink (mklink's own output follows):" >&2
+  (cd "$main_p/.tasks" && MSYS2_ARG_CONV_EXCL='*' cmd /c "mklink /J $slug ..\\.claude\\worktrees\\$slug\\.tasks\\$slug") >&2 || true
+  if [ -L "$main_entry" ]; then
+    echo "quorum-branch: .tasks/$slug is now linked to $real" >&2
+    return 0
+  fi
+  rm "$main_entry" 2>/dev/null || rmdir "$main_entry" 2>/dev/null || true
+  return 1
+}
+
 case "${1:-}" in
   default)
     default_branch ;;
 
   start)
     slug=${2:-}; [ -n "$slug" ] || die "start needs a slug"
+    valid_slug "$slug" || die "invalid slug: $slug"
     prefix=feat; wt=0
     for arg in "${@:3}"; do
       case "$arg" in --fix) prefix=fix ;; --worktree) wt=1 ;; *) die "unknown option: $arg" ;; esac
     done
+    if [ "$wt" = 1 ]; then
+      task_paths
+      if [ ! -e "$main_entry" ] && [ ! -L "$main_entry" ] && [ -d "$real" ]; then
+        die "nothing is at $main_entry, and $real is the whole folder (a move was interrupted). Move it back: mv \"$real\" \"$main_entry\"; then run quorum-branch remove $slug, or quorum-branch start $slug --worktree again"
+      fi
+      if [ -d "$main_entry" ] && [ ! -L "$main_entry" ] && { [ -e "$real" ] || [ -L "$real" ]; }; then
+        die "task $slug has a folder in both places, $main_entry and $real (the second may be what an older quorum-branch left where ln -s copies). Nothing was changed. Compare the two, keep the one you want at $main_entry with nothing at $real, then run this again"
+      fi
+    fi
     [ -f "$ROOT/.tasks/$slug/state.md" ] || die "no state file for task $slug (run /quorum:spec-and-eval first)"
     state() { "$HERE/quorum-state" --task "$slug" "$@"; }
     def=$(default_branch)
@@ -86,20 +189,24 @@ case "${1:-}" in
       from=$def; git show-ref --verify --quiet "refs/heads/$branch" && from=$branch
       missing=""
       for f in REVIEW.md CLAUDE.md .claude/hooks/verify-completion.sh; do
-        git cat-file -e "$from:$f" 2>/dev/null || missing="$missing $f"
+        # Branch and path as two arguments: Git Bash rewrites `feat/x:.claude/…` as a Windows path list.
+        [ -n "$(git ls-tree --full-tree --name-only "$from" -- "$f" 2>/dev/null)" ] || missing="$missing $f"
       done
       if [ -n "$missing" ]; then
         echo "quorum-branch: can't make a worktree: not committed on $from:$missing. A worktree only gets committed files; commit them, or build in this working tree." >&2
         exit 3
       fi
       path="$MAIN/.claude/worktrees/$slug"
+      added=0
       common=$(git rev-parse --path-format=absolute --git-common-dir)
       if [ -d "$path" ] && [ "$(git -C "$path" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" = "$common" ]; then
         :
       elif git show-ref --verify --quiet "refs/heads/$branch"; then
         git worktree add -q "$path" "$branch" || die "couldn't check out $branch in a worktree (is it checked out elsewhere?)"
+        added=1
       else
         git worktree add -q -b "$branch" "$path" "$def"
+        added=1
       fi
       mkdir -p "$common/info"
       for pat in /.claude/worktrees/ /.tasks; do
@@ -107,11 +214,41 @@ case "${1:-}" in
       done
       # The path as git and `quorum-active-task --code` print it, with symlinks resolved (macOS /var is /private/var).
       path=$(cd "$path" && pwd -P)
-      if [ ! -L "$MAIN/.tasks/$slug" ]; then
-        [ ! -e "$path/.tasks/$slug" ] || die "$path/.tasks/$slug already exists"
+      real="$path/.tasks/$slug"
+      # Nothing is written to the task's state, or to stdout, until the link is in place.
+      if [ ! -L "$main_entry" ]; then
+        still=" $branch is still checked out in the worktree at $path: run quorum-branch start $slug --worktree again, or quorum-branch remove $slug to remove that worktree."
         mkdir -p "$path/.tasks"
-        mv "$MAIN/.tasks/$slug" "$path/.tasks/$slug"
-        ln -s "$path/.tasks/$slug" "$MAIN/.tasks/$slug"
+        if ! mv "$main_entry" "$real"; then
+          rmdir "$path/.tasks" 2>/dev/null || true
+          if [ -d "$main_entry" ] && [ ! -e "$real" ] && [ ! -L "$real" ]; then
+            # A clean failure: the folder never left. The worktree goes only if this run added it and holds no .tasks.
+            if [ "$added" = 1 ] && [ ! -e "$path/.tasks" ]; then
+              if git worktree remove "$path" >&2; then still=""
+              else echo "quorum-branch: warning: couldn't remove the worktree at $path" >&2
+              fi
+            fi
+            die "could not move $main_entry to $real; the task's folder is where it was.$still"
+          fi
+          two_paths main
+          exit 1
+        fi
+        if ! make_link; then
+          # Back only onto a path that is absent, so the folder is never nested in what an attempt left.
+          if [ -e "$main_entry" ] || [ -L "$main_entry" ] || ! mv "$real" "$main_entry"; then
+            two_paths worktree
+            exit 1
+          fi
+          rmdir "$path/.tasks" 2>/dev/null || true
+          still=" $branch is still checked out in the worktree at $path: quorum-branch remove $slug removes that worktree first."
+          if [ "$added" = 1 ]; then
+            if git worktree remove "$path" >&2; then still=""
+            else echo "quorum-branch: warning: couldn't remove the worktree at $path" >&2
+            fi
+          fi
+          echo "quorum-branch: no link could be made for .tasks/$slug (ln -s made none, and neither did a directory junction). The task's folder is back at $main_entry, and the task can be built in the main working tree.$still" >&2
+          exit 4
+        fi
       fi
       if [ -z "$(state get base_sha)" ]; then
         state set base_sha "$(git -C "$path" merge-base HEAD "$def" 2>/dev/null || git -C "$path" rev-parse HEAD)"
@@ -144,24 +281,65 @@ case "${1:-}" in
 
   remove)
     slug=${2:-}; [ -n "$slug" ] || die "remove needs a slug"
-    path=$("$HERE/quorum-state" --task "$slug" get worktree)
-    [ -n "$path" ] || die "task $slug has no worktree"
-    if [ -d "$path" ]; then
-      [ "$(cd "$path" && pwd -P)" != "$(pwd -P)" ] || die "you're in $slug's worktree; remove it from the main working tree"
-      if [ -n "$(git -C "$path" status --porcelain)" ]; then
+    valid_slug "$slug" || die "invalid slug: $slug"
+    task_paths
+    # Every refusal comes before anything is touched. The first two before the task's state is read: it is behind
+    # the link.
+    if [ -L "$main_entry" ]; then
+      if [ ! -f "$main_entry/state.md" ] || [ ! -r "$main_entry/state.md" ]; then
+        die "the link target is gone: $main_entry is a link, and $main_entry/state.md cannot be read through it. The link should lead to $real. Nothing was changed. If the task's folder was moved, move it back to $real, then run quorum-branch remove $slug again"
+      fi
+      if [ "$(cd "$main_entry" && pwd -P)" != "$(cd "$real" 2>/dev/null && pwd -P)" ]; then
+        die "$main_entry does not lead to $real (it leads to $(cd "$main_entry" && pwd -P)). Nothing was changed. To go on: remove the link alone (rm \"$main_entry\"), move the task's folder to $main_entry, leave nothing at $real, then run quorum-branch remove $slug again"
+      fi
+    elif [ ! -e "$main_entry" ] && [ -d "$real" ]; then
+      die "nothing is at $main_entry, and $real is the whole folder (a move was interrupted). Move it back: mv \"$real\" \"$main_entry\"; then run quorum-branch remove $slug again"
+    elif [ -d "$main_entry" ] && { [ -e "$real" ] || [ -L "$real" ]; }; then
+      die "task $slug has a folder in both places, $main_entry and $real (the second may be what an older quorum-branch left where ln -s copies). Nothing was changed. Compare the two, keep the one you want at $main_entry with nothing at $real, then run quorum-branch remove $slug again"
+    fi
+    recorded=$("$HERE/quorum-state" --task "$slug" get worktree)
+    # Nothing recorded: a worktree of this repo at the task's path is still removed (a failed start left it there
+    # before `worktree` was written, or it was made by hand).
+    if [ -z "$recorded" ] && [ ! -L "$main_entry" ] && ! wt_registered; then die "task $slug has no worktree"; fi
+    if [ -d "$wt_dir" ]; then
+      [ "$(cd "$wt_dir" && pwd -P)" != "$(pwd -P)" ] || die "you're in $slug's worktree; remove it from the main working tree"
+      if [ -n "$(git -C "$wt_dir" status --porcelain)" ]; then
         echo "quorum-branch: $slug's worktree has uncommitted changes; commit or discard them first:" >&2
-        git -C "$path" status --short >&2
+        git -C "$wt_dir" status --short >&2
         exit 3
       fi
-      if [ -L "$MAIN/.tasks/$slug" ] && [ -d "$path/.tasks/$slug" ]; then
-        rm "$MAIN/.tasks/$slug"
-        mv "$path/.tasks/$slug" "$MAIN/.tasks/$slug"
+      # Whatever else is in the worktree's .tasks would go with the worktree: name it and stop.
+      extras=""
+      for e in "$wt_dir/.tasks"/* "$wt_dir/.tasks"/.[!.]* "$wt_dir/.tasks"/..?*; do
+        if [ ! -e "$e" ] && [ ! -L "$e" ]; then continue; fi
+        [ "${e##*/}" != "$slug" ] || continue
+        extras="$extras ${e##*/}"
+      done
+      if [ -n "$extras" ]; then
+        die "$wt_dir/.tasks holds more than task $slug's folder:$extras. Removing the worktree would delete them, so nothing was changed. Move or delete them, then run remove again"
       fi
-      rm -rf "$path/.tasks"
-      git worktree remove "$path"
+      if [ -L "$main_entry" ]; then
+        rm "$main_entry" || true
+        # Back only onto a path that is absent, so the folder is never nested in what is there.
+        if [ -e "$main_entry" ] || [ -L "$main_entry" ]; then
+          two_paths worktree
+          exit 1
+        fi
+        if ! mv "$real" "$main_entry"; then
+          if make_link; then
+            die "task $slug's folder could not be moved back to $main_entry. It is still whole at $real, the link at $main_entry is in place again, and the worktree is kept. Once nothing holds a file in it open, run quorum-branch remove $slug again"
+          fi
+          two_paths worktree
+          exit 1
+        fi
+      fi
+      if [ -e "$wt_dir/.tasks" ] || [ -L "$wt_dir/.tasks" ]; then
+        rmdir "$wt_dir/.tasks" || die "could not remove $wt_dir/.tasks, so the worktree is kept. The task's folder is at $main_entry. Once $wt_dir/.tasks is gone, run quorum-branch remove $slug again"
+      fi
+      git worktree remove "$wt_dir"
     fi
     "$HERE/quorum-state" --task "$slug" clear worktree
-    echo "removed $path (the branch stays)" ;;
+    echo "removed $wt_dir (the branch stays)" ;;
 
   merged)
     "$HERE/quorum-active-task" --list | while IFS="$(printf '\t')" read -r slug _ path; do

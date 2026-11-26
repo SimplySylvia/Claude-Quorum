@@ -90,6 +90,16 @@ in the main working tree or in another session.
   write only inside it. The main working tree's `.tasks/<slug>` becomes a link to it, so you, other sessions, and
   the dashboard still find every task in one place. Git never sees either. The dashboard shows the task of the
   worktree you're in, and lists the repo's other unfinished tasks.
+  - The link is a symlink, or on Windows, where `ln -s` under Git Bash copies the folder, a directory junction. A
+    junction needs no administrator right and no Developer Mode. Where one is made, `quorum-branch start` says so
+    before Windows' own `Junction created for …` line, and says what is linked after it.
+  - The link stops working if the repo folder is moved or renamed. The way round it: remove the worktree with
+    `quorum-branch remove <slug>` before you move the repo, and start it again after. Neither command repairs a
+    link that is already broken.
+  - A file search by glob does not look inside a junction, and neither does a text search that starts in a folder
+    above it. Name a file behind the link by its path, `.tasks/<slug>/state.md`, or search from `.tasks/<slug>`
+    itself.
+  - When no link can be made, the build says so and builds in the main working tree.
 - **Each place has its own active task.** In a worktree, it's the worktree's branch. In the main working tree, it's
   the last task started there. `/quorum:run` with no request asks which unfinished task to continue.
 - **The Stop hook checks the right tree.** It runs the task's worktree's `verify-completion.sh`, and a blind test
@@ -100,6 +110,15 @@ in the main working tree or in another session.
 - **Cleanup asks first.** A task's worktree stays until its PR merges. The next task Quorum starts then offers to
   remove it (`git worktree remove`; the branch stays), and removes nothing without your yes. The task's folder moves
   back into the main working tree first, with its whole history.
+  - `quorum-branch remove <slug>` is the command behind it. It refuses, says why, and changes nothing, for: an
+    invalid slug; a real folder on both sides; extra entries in the worktree's `.tasks`; a link whose target is
+    gone or that leads elsewhere; a folder left in the worktree with no main entry. For extra entries, the
+    message names each one: move or delete them and run it again. For a folder left in the worktree, the message
+    says to move it back by hand and gives the `mv` command.
+  - An empty `.worktrees` folder that a proof left in the worktree's `.tasks` counts as an extra entry. It is safe
+    to delete.
+  - With no worktree recorded for the task, it still removes a worktree of this repo at `.claude/worktrees/<slug>`:
+    one a failed start left, or one made by hand there.
 
 Two tasks' blind tests at once can clash if both start the app on the same port. A lesson
 `/quorum:codify-lesson` writes goes into the main working tree's `REVIEW.md`; a worktree's reviewers see it once
