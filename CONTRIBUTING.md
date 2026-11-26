@@ -28,13 +28,16 @@ shape Claude Code gives. A step that starts an agent whose report is kept names 
 Bats from npm at the version CI's Windows job pins (`npm install -g bats@1.13.0`). One command runs the four files
 that job runs, in its order:
 `bats tests/bin/quorum-branch.bats tests/bin/worktrees.bats tests/bin/worktree-link.bats tests/hooks/worktrees.bats`.
-In the default link mode `ln -s` copies a folder, so one test is skipped ("ln -s copies here", in
-`tests/bin/worktree-link.bats`) and the other 61 run; Bats prints the skipped test as `ok` too, with `# skip` after
-its name. The four files took about 25 minutes on the one machine they were timed on, and between 30 and 35 in a
+In the default link mode `ln -s` copies a folder, so one of the 62 tests is skipped ("ln -s copies here", in
+`tests/bin/worktree-link.bats`). A good run exits 0. With its output piped or saved to a file, as in CI, Bats prints
+`1..62`, then 62 `ok` lines (the skipped test's has `# skip` after its name), no `not ok` line and no summary line;
+in a terminal it prints a `✓` line for each test that passes instead, and ends `62 tests, 0 failures, 1 skipped`.
+The four files took about 25 minutes on the one machine they were timed on, and between 30 and 35 in a
 second run there, on 2026-11-26, when that machine was short of memory. Bats prints one line as each test ends and
-nothing in between, half a minute to a minute apart there, so a pause that long is not a hang. The second mode is
-`MSYS=winsymlinks:nativestrict`, where `ln -s` makes a native symlink; running it locally needs an administrator
-right or Developer Mode. The real-junction test of `tests/bin/worktree-link.bats` runs only where `ln -s` copies:
+nothing in between, half a minute to a minute apart there, so a pause that long is not a hang. That default-mode run is
+the one to make before you push. The second mode, `MSYS=winsymlinks:nativestrict`, where `ln -s` makes a native
+symlink, may be left to CI's second leg: running it locally is optional, and needs an administrator right or
+Developer Mode. The real-junction test of `tests/bin/worktree-link.bats` runs only where `ln -s` copies:
 CI's default leg runs it and its native leg skips it. As of 2026-11-26 the job had not yet run on a runner, and the
 native-symlink mode had not been run anywhere.
 
