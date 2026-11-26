@@ -58,7 +58,8 @@ build another task here meanwhile.
    then the worktree's path, and records both `base_sha` and `worktree`. Exit 3 means `CLAUDE.md`, `REVIEW.md`, or
    the check script isn't committed (a worktree gets committed files only): show what it printed, say the task
    builds in this working tree instead, and go on below. Exit 4 means no link could be made for the task's folder:
-   show what it printed, say the task builds in this working tree instead, and go on below.
+   show what it printed, say the task builds in this working tree instead, and go on below. Any other non-zero exit
+   is a refusal: show what it printed and stop.
 2. **Set it up.** A new worktree has no installed dependencies. Run the **Setup** command from `CLAUDE.md`'s
    Verification Commands in the worktree: `cd <path> && <setup>`. If `CLAUDE.md` has no Setup line, ask the user
    once what a fresh checkout needs (offer `quorum-detect-stack`'s `setup`, and "nothing"), run it, and offer to add

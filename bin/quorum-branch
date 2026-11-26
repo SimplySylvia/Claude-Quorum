@@ -7,17 +7,20 @@
 #                                         branch; record base_sha in the task's state.md; print the branch.
 #                                         With --worktree, check it out in its own git worktree instead, at
 #                                         .claude/worktrees/SLUG under the root, and leave this working tree as it
-#                                         is: print the branch, then the worktree's path, and record it as the
-#                                         task's `worktree`, once the link below is in place. Exit 3 only if
+#                                         is: print the branch, then the worktree's path as git spells it (C:/... on
+#                                         Windows, what `quorum-active-task --code` prints inside it), and record
+#                                         that as the task's `worktree`, once the link below is in place. Exit 3 only if
 #                                         REVIEW.md, CLAUDE.md, or .claude/hooks/verify-completion.sh isn't committed
 #                                         on the branch the worktree starts from (a worktree only gets committed
 #                                         files). Exit 4 means no link could be made: the task's folder was moved
 #                                         back, and the worktree this run added removed, so the task can be built in
 #                                         the main working tree. Exit 1 for every refusal: an invalid slug; a real
-#                                         folder on both sides; a folder left in the worktree with no main entry.
+#                                         folder on both sides; a folder left in the worktree with no main entry; a
+#                                         plain folder at the worktree's path that is not a worktree of its own.
 #                                         Exit 1 too when the folder cannot be moved (into the worktree, or back
 #                                         after a failed link): when it is not surely back in the main tree, the
-#                                         worktree is kept and both paths are printed
+#                                         worktree is kept and both paths are printed; and when git cannot say where
+#                                         the worktree's folder is (the worktree this run added is removed)
 #   quorum-branch remove SLUG             move the task's folder back to the main tree's .tasks/SLUG, remove the
 #                                         task's worktree (git worktree remove) and clear `worktree`; the branch
 #                                         stays. It deletes only the link, an empty .tasks and the worktree. Exit 3
@@ -90,7 +93,8 @@ is_merged() {
 
 # The functions below read $slug and the four paths task_paths sets, all in the form `pwd -P` prints: $main_p (the
 # main tree), $main_entry (its .tasks/<slug>), $wt_dir (the task's worktree) and $real (the task's folder in the
-# worktree). $MAIN is as git prints it (C:/... on Windows); messages and the link use the `pwd -P` form.
+# worktree). $MAIN is as git prints it (C:/... on Windows); messages and the link use the `pwd -P` form. The
+# worktree's path that start records and prints is git's form.
 task_paths() {
   main_p=$(cd "$MAIN" && pwd -P)
   main_entry="$main_p/.tasks/$slug"
@@ -208,16 +212,36 @@ case "${1:-}" in
         git worktree add -q -b "$branch" "$path" "$def"
         added=1
       fi
+      # The `pwd -P` form, with symlinks resolved (macOS /var is /private/var): for messages and the link. The path
+      # recorded and printed is git's ($git_path below), which is what `quorum-active-task --code` prints inside the
+      # worktree; on Linux and macOS the two are the same text.
+      path=$(cd "$path" && pwd -P)
+      still=" $branch is still checked out in the worktree at $path: run quorum-branch start $slug --worktree again, or quorum-branch remove $slug to remove that worktree."
+      # Is $path a worktree of its own? Git is asked, and no path spelling is compared with another (as
+      # wt_registered): --show-prefix is empty only at a working tree's top level. Before anything is moved or written.
+      git_path=""
+      if pfx=$(git -C "$path" rev-parse --show-prefix 2>/dev/null); then
+        if [ -n "$pfx" ]; then
+          die "$path is a plain folder inside a working tree, not a worktree of its own (git places it at $pfx there), so nothing was changed. Move or delete that folder, then run quorum-branch start $slug --worktree again"
+        fi
+        git_path=$(git -C "$path" rev-parse --show-toplevel 2>/dev/null) || git_path=""
+      fi
+      if [ -z "$git_path" ]; then
+        # Git gave no answer. The worktree goes only if this run added it and holds no .tasks.
+        if [ "$added" = 1 ] && [ ! -e "$path/.tasks" ]; then
+          if git worktree remove "$path" >&2; then still=""
+          else echo "quorum-branch: warning: couldn't remove the worktree at $path" >&2
+          fi
+        fi
+        die "git could not say where $path is in its working tree, so this run moved nothing and recorded nothing.$still"
+      fi
       mkdir -p "$common/info"
       for pat in /.claude/worktrees/ /.tasks; do
         grep -qxF -- "$pat" "$common/info/exclude" 2>/dev/null || printf '%s\n' "$pat" >> "$common/info/exclude"
       done
-      # The path as git and `quorum-active-task --code` print it, with symlinks resolved (macOS /var is /private/var).
-      path=$(cd "$path" && pwd -P)
       real="$path/.tasks/$slug"
       # Nothing is written to the task's state, or to stdout, until the link is in place.
       if [ ! -L "$main_entry" ]; then
-        still=" $branch is still checked out in the worktree at $path: run quorum-branch start $slug --worktree again, or quorum-branch remove $slug to remove that worktree."
         mkdir -p "$path/.tasks"
         if ! mv "$main_entry" "$real"; then
           rmdir "$path/.tasks" 2>/dev/null || true
@@ -253,8 +277,8 @@ case "${1:-}" in
       if [ -z "$(state get base_sha)" ]; then
         state set base_sha "$(git -C "$path" merge-base HEAD "$def" 2>/dev/null || git -C "$path" rev-parse HEAD)"
       fi
-      state set worktree "$path"
-      printf '%s\n%s\n' "$branch" "$path"
+      state set worktree "$git_path"
+      printf '%s\n%s\n' "$branch" "$git_path"
       exit 0
     fi
     cur=$(git branch --show-current)
