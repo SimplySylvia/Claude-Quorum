@@ -14,17 +14,34 @@ claude plugin validate --strict .             # manifest, paths, marketplace, th
 claude plugin test .                          # the dashboard's tests in tests/dashboard/, against the engine
 ```
 
-CI runs all four on every push and pull request: bats and shellcheck on Linux and on macOS (system bash 3.2).
+CI runs all four on every pull request and every push to `main`: bats and shellcheck on Linux and on macOS (system
+bash 3.2). A Windows job, on the same two events, runs `tests/bin/quorum-branch.bats`, `tests/bin/worktrees.bats`,
+`tests/bin/worktree-link.bats` and `tests/hooks/worktrees.bats` under Git Bash in both link modes: the default one,
+where `ln -s` copies a folder and a junction is made in its place, and native symlinks.
 
 `hooks/save-report.sh` runs on `SubagentStop` and saves an agent's report to the file the last `Report file:` line
 of its prompt names, under `.tasks/`; `tests/hooks/save-report.bats` feeds it inputs and agent transcripts in the
 shape Claude Code gives. A step that starts an agent whose report is kept names the file that way, and waits up to
 10 seconds for it before saving the reply by hand.
 
-**Windows note.** Run the checks under Git Bash, with `shellcheck` and `jq` installed and on its `PATH`. CI doesn't
-run on Windows, and the bats suites aren't run there. The exception is `tests/bin/worktree-link.bats`, which passes
-under Git Bash: its real-junction test runs only where `ln -s` copies the folder, so CI skips it, and a change to
-the link code in `bin/quorum-branch` needs that file run on Windows (`bats tests/bin/worktree-link.bats`).
+**Windows note.** Run the checks under Git Bash, with `shellcheck` and `jq` installed and on its `PATH`, and with
+Bats from npm at the version CI's Windows job pins (`npm install -g bats@1.13.0`). One command runs the four files
+that job runs, in its order:
+`bats tests/bin/quorum-branch.bats tests/bin/worktrees.bats tests/bin/worktree-link.bats tests/hooks/worktrees.bats`.
+In the default link mode `ln -s` copies a folder, so one test is skipped ("ln -s copies here", in
+`tests/bin/worktree-link.bats`) and the other 61 run. The four files took about 25 minutes on the one machine they
+were timed on. The second mode is `MSYS=winsymlinks:nativestrict`, where `ln -s` makes a native symlink; running it
+locally needs an administrator right or Developer Mode. The real-junction test of `tests/bin/worktree-link.bats`
+runs only where `ln -s` copies: CI's default leg runs it and its native leg skips it. As of 2026-11-26 the job had
+not yet run on a runner, and the native-symlink mode had not been run anywhere.
+
+Every bats file was run once under Git Bash in the default link mode, on one machine, on 2026-11-25: 400 tests in 39
+files. Eight files outside the job had a failing test in that count, so take them as failing on Windows:
+`tests/assets/dashboard-demo.bats`, `tests/assets/run-bats.bats`, `tests/bin/quorum-active-task.bats`,
+`tests/bin/quorum-files.bats`, `tests/bin/quorum-render-review.bats`, `tests/bin/quorum-state.bats`,
+`tests/hooks/protect-checks.bats` and `tests/hooks/stop-verify.bats`. The remaining 27 files passed locally under
+Git Bash on that date and are not run on Windows by CI.
+
 `.gitattributes` keeps every text file LF on every platform,
 whatever `core.autocrlf` says, because `shellcheck` and `claude plugin validate` reject CRLF. A clone made before
 `.gitattributes` existed still has CRLF files, so check its files out again once. Commit or stash your work first,
