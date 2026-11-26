@@ -106,7 +106,6 @@ fake_git_no_prefix() {
   chmod +x "$FAKES/git_no_prefix/git"
 }
 
-
 has() {
   case "$1" in *"$2"*) return 0 ;; esac
   printf 'expected to find: %s\nin: %s\n' "$2" "$1" >&2
