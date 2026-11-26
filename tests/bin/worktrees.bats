@@ -17,7 +17,11 @@ setup() {
   ROOT_REAL=$(pwd -P)
   ROOT_GIT=$(git_root)
 }
-teardown() { cleanup_repo; }
+# The link one test makes to the repo is taken away first, as a link: nothing is deleted through it.
+teardown() {
+  if [ -L "$WORK-link" ]; then rm "$WORK-link" 2>/dev/null || rmdir "$WORK-link"; fi
+  cleanup_repo
+}
 commit_in() { (cd "$1" && echo "$2" >> a.txt && git add a.txt && git -c user.name=t -c user.email=t@example.com commit -qm "$2"); }
 
 @test "start --worktree checks the branch out in .claude/worktrees/<slug> and leaves this working tree alone" {
@@ -131,13 +135,18 @@ commit_in() { (cd "$1" && echo "$2" >> a.txt && git add a.txt && git -c user.nam
 }
 
 @test "the worktree is recorded with symlinks resolved, as --code prints it" {
-  ln -s "$ROOT_REAL" "$WORK-link"
+  # A symlink to the repo where `ln -s` makes one; a directory junction where it copies (Git Bash on Windows).
+  if ln_links; then
+    ln -s "$ROOT_REAL" "$WORK-link"
+  else
+    (cd "$WORK/.." && MSYS2_ARG_CONV_EXCL='*' cmd /c "mklink /J ${WORK##*/}-link ${WORK##*/}") >/dev/null
+  fi
+  [ -L "$WORK-link" ]
   cd "$WORK-link"
   export CLAUDE_PROJECT_DIR="$WORK-link"
   path=$("$BIN/quorum-branch" start demo --worktree | sed -n 2p)
-  [ "$path" = "$ROOT_REAL/.claude/worktrees/demo" ]
+  [ "$path" = "$ROOT_GIT/.claude/worktrees/demo" ]
   [ "$("$BIN/quorum-state" --task demo get worktree)" = "$(cd "$path" && "$BIN/quorum-active-task" --code)" ]
-  rm "$WORK-link"
 }
 
 @test "falling back: remove the new worktree, then start checks the same branch out in place" {
