@@ -1,5 +1,6 @@
 #!/usr/bin/env bats
 load ../helpers
+bats_require_minimum_version 1.5.0
 
 # A task per git worktree: quorum-branch start --worktree, and how the helpers find the task, the root, and the code
 # from inside one.
@@ -14,14 +15,19 @@ setup() {
   "$BIN/quorum-state" --task demo init MEDIUM BUILDING
   "$BIN/quorum-active-task" --set demo
   ROOT_REAL=$(pwd -P)
+  ROOT_GIT=$(git_root)
 }
-teardown() { cleanup_repo; }
+# The link one test makes to the repo is taken away first, as a link: nothing is deleted through it.
+teardown() {
+  if [ -L "$WORK-link" ]; then rm "$WORK-link" 2>/dev/null || rmdir "$WORK-link"; fi
+  cleanup_repo
+}
 commit_in() { (cd "$1" && echo "$2" >> a.txt && git add a.txt && git -c user.name=t -c user.email=t@example.com commit -qm "$2"); }
 
 @test "start --worktree checks the branch out in .claude/worktrees/<slug> and leaves this working tree alone" {
-  run "$BIN/quorum-branch" start demo --worktree
+  run --separate-stderr "$BIN/quorum-branch" start demo --worktree
   [ "$status" -eq 0 ]
-  wt="$ROOT_REAL/.claude/worktrees/demo"
+  wt="$ROOT_GIT/.claude/worktrees/demo"
   [ "$output" = "$(printf 'feat/demo\n%s' "$wt")" ]
   [ "$(git branch --show-current)" = main ]
   [ "$(git -C "$wt" branch --show-current)" = feat/demo ]
@@ -53,26 +59,26 @@ commit_in() { (cd "$1" && echo "$2" >> a.txt && git add a.txt && git -c user.nam
   "$BIN/quorum-branch" start demo --worktree >/dev/null
   "$BIN/quorum-state" --task other init LOW PLANNING
   "$BIN/quorum-active-task" --set other
-  wt="$ROOT_REAL/.claude/worktrees/demo"
+  wt="$ROOT_GIT/.claude/worktrees/demo"
   # The session stays rooted at the main tree (CLAUDE_PROJECT_DIR) while its directory moves into the worktree.
   cd "$wt"
   export CLAUDE_PROJECT_DIR=$ROOT_REAL
   [ "$("$BIN/quorum-active-task")" = demo ]
   [ "$("$BIN/quorum-active-task" --root)" = "$wt" ]
   [ "$("$BIN/quorum-active-task" --code)" = "$wt" ]
-  [ "$("$BIN/quorum-active-task" --main)" = "$ROOT_REAL" ]
+  [ "$("$BIN/quorum-active-task" --main)" = "$CLAUDE_PROJECT_DIR" ]
   # Writes from there stay inside the worktree, and show in the main tree through its link.
   "$BIN/quorum-state" set round 2
   [ "$(cd "$ROOT_REAL" && "$BIN/quorum-state" --task demo get round)" = 2 ]
   # A session started inside the worktree finds the same.
   export CLAUDE_PROJECT_DIR=$wt
   [ "$("$BIN/quorum-active-task" --root)" = "$wt" ]
-  [ "$("$BIN/quorum-active-task" --main)" = "$ROOT_REAL" ]
+  [ "$("$BIN/quorum-active-task" --main)" = "$ROOT_GIT" ]
   [ "$("$BIN/quorum-active-task")" = demo ]
   # The main working tree keeps its own active task.
   cd "$ROOT_REAL"; unset CLAUDE_PROJECT_DIR
   [ "$("$BIN/quorum-active-task")" = other ]
-  [ "$("$BIN/quorum-active-task" --code)" = "$ROOT_REAL" ]
+  [ "$("$BIN/quorum-active-task" --code)" = "$ROOT_GIT" ]
   [ "$("$BIN/quorum-active-task" --list | sort)" = "$(printf 'demo\tBUILDING\t%s\nother\tPLANNING\t' "$wt")" ]
 }
 
@@ -120,7 +126,7 @@ commit_in() { (cd "$1" && echo "$2" >> a.txt && git add a.txt && git -c user.nam
 
 @test "merged lists a worktree whose commits are all on the default branch" {
   "$BIN/quorum-branch" start demo --worktree >/dev/null
-  wt="$ROOT_REAL/.claude/worktrees/demo"
+  wt="$ROOT_GIT/.claude/worktrees/demo"
   [ -z "$("$BIN/quorum-branch" merged)" ]
   commit_in "$wt" one
   [ -z "$("$BIN/quorum-branch" merged)" ]
@@ -129,13 +135,18 @@ commit_in() { (cd "$1" && echo "$2" >> a.txt && git add a.txt && git -c user.nam
 }
 
 @test "the worktree is recorded with symlinks resolved, as --code prints it" {
-  ln -s "$ROOT_REAL" "$WORK-link"
+  # A symlink to the repo where `ln -s` makes one; a directory junction where it copies (Git Bash on Windows).
+  if ln_links; then
+    ln -s "$ROOT_REAL" "$WORK-link"
+  else
+    (cd "$WORK/.." && MSYS2_ARG_CONV_EXCL='*' cmd /c "mklink /J ${WORK##*/}-link ${WORK##*/}") >/dev/null
+  fi
+  [ -L "$WORK-link" ]
   cd "$WORK-link"
   export CLAUDE_PROJECT_DIR="$WORK-link"
   path=$("$BIN/quorum-branch" start demo --worktree | sed -n 2p)
-  [ "$path" = "$ROOT_REAL/.claude/worktrees/demo" ]
+  [ "$path" = "$ROOT_GIT/.claude/worktrees/demo" ]
   [ "$("$BIN/quorum-state" --task demo get worktree)" = "$(cd "$path" && "$BIN/quorum-active-task" --code)" ]
-  rm "$WORK-link"
 }
 
 @test "falling back: remove the new worktree, then start checks the same branch out in place" {

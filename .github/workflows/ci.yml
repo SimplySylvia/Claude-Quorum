@@ -48,3 +48,42 @@ jobs:
         run: claude plugin validate --strict .
       - name: Dashboard tests
         run: claude plugin test .
+
+  windows:
+    name: bats, worktree files (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Bats
+        shell: bash
+        run: npm install -g bats@1.13.0
+      # Each leg first proves its link mode with ln -s on a scratch folder, so it can't pass while testing the other.
+      - name: bats, default link mode (ln -s copies, a junction is made)
+        shell: bash
+        run: |
+          d=$(mktemp -d)
+          mkdir "$d/target"
+          ln -s "$d/target" "$d/link" 2>/dev/null || true
+          if [ -L "$d/link" ]; then
+            echo "expected the default link mode, where ln -s makes no link, but ln -s made one" >&2
+            exit 1
+          fi
+          rm -rf "$d"
+          bats tests/bin/quorum-branch.bats tests/bin/worktrees.bats tests/bin/worktree-link.bats tests/hooks/worktrees.bats
+      - name: bats, native symlinks (MSYS=winsymlinks:nativestrict)
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          MSYS: winsymlinks:nativestrict
+        run: |
+          d=$(mktemp -d)
+          mkdir "$d/target"
+          ln -s "$d/target" "$d/link" 2>/dev/null || true
+          if [ ! -L "$d/link" ]; then
+            echo "expected native symlinks (MSYS=winsymlinks:nativestrict), but ln -s made no link" >&2
+            exit 1
+          fi
+          rm "$d/link"
+          rmdir "$d/target" "$d"
+          bats tests/bin/quorum-branch.bats tests/bin/worktrees.bats tests/bin/worktree-link.bats tests/hooks/worktrees.bats

@@ -21,7 +21,9 @@ teardown() {
 }
 
 # boot DIR: a git repo bootstrapped for Quorum in DIR, with one task, demo, holding a history line. Leaves the shell
-# in it and sets the paths the tests name, in the form `pwd -P` prints.
+# in it and sets the paths the tests name. ROOT_REAL, MAIN_ENTRY, WT and REAL are in the form `pwd -P` prints: the
+# folders themselves, quorum-branch's messages and remove's line. WT_GIT is the worktree as git spells it (git_root):
+# line 2 of start's stdout and the recorded `worktree`.
 boot() {
   mkdir -p "$1/.claude/hooks"
   cd "$1"
@@ -36,6 +38,7 @@ boot() {
   ROOT_REAL=$(pwd -P)
   MAIN_ENTRY="$ROOT_REAL/.tasks/demo"
   WT="$ROOT_REAL/.claude/worktrees/demo"
+  WT_GIT="$(git_root)/.claude/worktrees/demo"
   REAL="$WT/.tasks/demo"
 }
 
@@ -93,13 +96,14 @@ fake_cmd_mkdir() {
     > "$FAKES/cmd_mkdir/cmd"
   chmod +x "$FAKES/cmd_mkdir/cmd"
 }
-
-# Does `ln -s` make a link on this machine? (Git Bash without native symlinks copies.)
-ln_links() {
-  local d="$BATS_TEST_TMPDIR/lnprobe"
-  rm -rf "$d"; mkdir -p "$d/target"
-  ln -s "$d/target" "$d/link" 2>/dev/null || true
-  [ -L "$d/link" ]
+# A git that exits 128 when any argument is --show-prefix, and otherwise runs the git that was on PATH when this fake
+# was written, with all its arguments.
+fake_git_no_prefix() {
+  local real; real=$(command -v git)
+  mkdir -p "$FAKES/git_no_prefix"
+  printf '%s\n' '#!/bin/sh' 'for a; do if [ "$a" = --show-prefix ]; then exit 128; fi; done' "exec \"$real\" \"\$@\"" \
+    > "$FAKES/git_no_prefix/git"
+  chmod +x "$FAKES/git_no_prefix/git"
 }
 
 has() {
@@ -133,7 +137,7 @@ linked_and_recorded() {
   echo probe >> "$MAIN_ENTRY/state.md"
   grep -q -x probe "$REAL/state.md"
   grep -q -E '^base_sha: [0-9a-f]{40}$' "$REAL/state.md"
-  has "$(grep '^worktree: ' "$REAL/state.md")" "$WT"
+  has "$(grep '^worktree: ' "$REAL/state.md")" "$WT_GIT"
   [ -z "$(git status --porcelain)" ]
   [ -z "$(git -C "$WT" status --porcelain)" ]
 }
@@ -156,7 +160,7 @@ linked_and_recorded() {
   if ln_links; then skip "ln -s links here"; fi
   run --separate-stderr "$BIN/quorum-branch" start demo --worktree
   [ "$status" -eq 0 ]
-  [ "$output" = "$(printf 'feat/demo\n%s' "$WT")" ]
+  [ "$output" = "$(printf 'feat/demo\n%s' "$WT_GIT")" ]
   linked_and_recorded
   says_junction
 }
@@ -166,7 +170,7 @@ linked_and_recorded() {
   fake_cmd_link; fake_ln_copy
   run --separate-stderr env PATH="$FAKES/ln_copy:$FAKES/cmd_link:$PATH" "$BIN/quorum-branch" start demo --worktree
   [ "$status" -eq 0 ]
-  [ "$output" = "$(printf 'feat/demo\n%s' "$WT")" ]
+  [ "$output" = "$(printf 'feat/demo\n%s' "$WT_GIT")" ]
   linked_and_recorded
   # cmd ran once, from the main tree's .tasks, with a relative target and argument conversion off
   [ "$(grep -c '^pwd=' "$CMD_LOG")" = 1 ]
@@ -194,7 +198,7 @@ linked_and_recorded() {
   [ -L "$MAIN_ENTRY" ]
   grep -q '^## History line$' "$MAIN_ENTRY/state.md"
   [ -d "$REAL" ] && [ ! -L "$REAL" ]
-  [ "$output" = "$(printf 'feat/demo\n%s' "$WT")" ]
+  [ "$output" = "$(printf 'feat/demo\n%s' "$WT_GIT")" ]
   says_junction
 }
 
@@ -203,7 +207,7 @@ linked_and_recorded() {
   run --separate-stderr "$BIN/quorum-branch" start demo --worktree
   [ "$status" -eq 0 ]
   has "$WT" "sp ace"
-  [ "$output" = "$(printf 'feat/demo\n%s' "$WT")" ]
+  [ "$output" = "$(printf 'feat/demo\n%s' "$WT_GIT")" ]
   [ -L "$MAIN_ENTRY" ]
   grep -q '^## History line$' "$WT/.tasks/demo/state.md"
 }
@@ -597,4 +601,67 @@ linked_and_recorded() {
   has "$stderr" "you're in"
   [ -L "$MAIN_ENTRY" ]
   [ "$(wt_count)" = 2 ]
+}
+
+# The worktree's path as git spells it, and whether the folder is a worktree of its own: git is asked both.
+
+@test "a worktree recorded in the pwd -P spelling: start records git's again, and remove still takes it" {
+  "$BIN/quorum-branch" start demo --worktree >/dev/null
+  "$BIN/quorum-state" --task demo set worktree "$WT"
+  run --separate-stderr "$BIN/quorum-branch" start demo --worktree
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf 'feat/demo\n%s' "$WT_GIT")" ]
+  [ "$(get worktree)" = "$WT_GIT" ]
+  "$BIN/quorum-state" --task demo set worktree "$WT"
+  [ "$(get worktree)" = "$WT" ]
+  run --separate-stderr "$BIN/quorum-branch" remove demo
+  [ "$status" -eq 0 ]
+  [ "$output" = "removed $WT (the branch stays)" ]
+  main_is_real_folder
+  absent "$WT"
+  [ "$(wt_count)" = 1 ]
+  [ -z "$(get worktree)" ]
+}
+
+@test "start refuses a plain folder where the worktree should be, and changes nothing" {
+  mkdir -p .claude/worktrees/demo
+  run --separate-stderr "$BIN/quorum-branch" start demo --worktree
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+  has "$stderr" "$WT is a plain folder inside a working tree, not a worktree of its own"
+  main_is_real_folder
+  absent "$WT/.tasks"
+  [ -d "$WT" ]
+  [ "$(wt_count)" = 1 ]
+  [ -z "$(get worktree)" ]
+  run git show-ref --verify --quiet refs/heads/feat/demo
+  [ "$status" -ne 0 ]
+  run grep -qxF -- /.tasks .git/info/exclude
+  [ "$status" -ne 0 ]
+}
+
+@test "start removes the worktree it added when git cannot place it" {
+  fake_git_no_prefix
+  run --separate-stderr env PATH="$FAKES/git_no_prefix:$PATH" QUORUM_GIT_CANDIDATES="$FAKES/git_no_prefix/git" "$BIN/quorum-branch" start demo --worktree
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+  has "$stderr" "git could not say where $WT is in its working tree"
+  lacks "$stderr" "still checked out"
+  main_is_real_folder
+  absent "$WT"
+  [ "$(wt_count)" = 1 ]
+  [ -z "$(get worktree)" ]
+  git show-ref --verify --quiet refs/heads/feat/demo
+}
+
+@test "start keeps a worktree that was already there when git cannot place it" {
+  git worktree add -q -b feat/demo .claude/worktrees/demo main
+  fake_git_no_prefix
+  run --separate-stderr env PATH="$FAKES/git_no_prefix:$PATH" QUORUM_GIT_CANDIDATES="$FAKES/git_no_prefix/git" "$BIN/quorum-branch" start demo --worktree
+  [ "$status" -eq 1 ]
+  [ -d "$WT" ]
+  [ "$(wt_count)" = 2 ]
+  has "$stderr" "git could not say where $WT is in its working tree"
+  has "$stderr" "quorum-branch remove demo"
+  main_is_real_folder
 }
