@@ -324,3 +324,23 @@ proof() {
   run "$BIN/quorum-state" path
   [ "$output" = "$("$BIN/quorum-active-task" --root)/.tasks/demo/state.md" ]
 }
+
+@test "worktree accepts a path that starts with / or with a drive letter" {
+  "$BIN/quorum-state" --task demo init MEDIUM
+  # git's spelling of a worktree under Git Bash on Windows, then the one Linux and macOS give.
+  "$BIN/quorum-state" set worktree C:/Users/t/repo/.claude/worktrees/demo
+  [ "$("$BIN/quorum-state" get worktree)" = C:/Users/t/repo/.claude/worktrees/demo ]
+  "$BIN/quorum-state" set worktree /tmp/repo/.claude/worktrees/demo
+  [ "$("$BIN/quorum-state" get worktree)" = /tmp/repo/.claude/worktrees/demo ]
+}
+
+@test "worktree refuses a value that is not an absolute path" {
+  "$BIN/quorum-state" --task demo init MEDIUM
+  # A relative path, a drive letter with no slash after the colon, and a backslash path: nothing is recorded.
+  for bad in wt/demo C:demo 'C:\repo'; do
+    run "$BIN/quorum-state" set worktree "$bad"
+    [ "$status" -eq 1 ]
+    [ "$output" = "quorum-state: worktree must be an absolute path" ]
+    [ -z "$("$BIN/quorum-state" get worktree)" ]
+  done
+}
