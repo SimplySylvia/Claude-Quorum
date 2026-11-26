@@ -29,11 +29,20 @@ Bats from npm at the version CI's Windows job pins (`npm install -g bats@1.13.0`
 that job runs, in its order:
 `bats tests/bin/quorum-branch.bats tests/bin/worktrees.bats tests/bin/worktree-link.bats tests/hooks/worktrees.bats`.
 In the default link mode `ln -s` copies a folder, so one test is skipped ("ln -s copies here", in
-`tests/bin/worktree-link.bats`) and the other 61 run. The four files took about 25 minutes on the one machine they
-were timed on. The second mode is `MSYS=winsymlinks:nativestrict`, where `ln -s` makes a native symlink; running it
-locally needs an administrator right or Developer Mode. The real-junction test of `tests/bin/worktree-link.bats`
-runs only where `ln -s` copies: CI's default leg runs it and its native leg skips it. As of 2026-11-26 the job had
-not yet run on a runner, and the native-symlink mode had not been run anywhere.
+`tests/bin/worktree-link.bats`) and the other 61 run; Bats prints the skipped test as `ok` too, with `# skip` after
+its name. The four files took about 25 minutes on the one machine they were timed on, and between 30 and 35 in a
+second run there, on 2026-11-26, when that machine was short of memory. Bats prints one line as each test ends and
+nothing in between, half a minute to a minute apart there, so a pause that long is not a hang. The second mode is
+`MSYS=winsymlinks:nativestrict`, where `ln -s` makes a native symlink; running it locally needs an administrator
+right or Developer Mode. The real-junction test of `tests/bin/worktree-link.bats` runs only where `ln -s` copies:
+CI's default leg runs it and its native leg skips it. As of 2026-11-26 the job had not yet run on a runner, and the
+native-symlink mode had not been run anywhere.
+
+If a test in one of those four files fails, run that file again alone, with nothing heavy running beside it
+(`bats tests/hooks/worktrees.bats`, say). A failure that repeats is real: fix it before you push. One that does not
+repeat points at the machine, not your change: in the second run above one test of `tests/hooks/worktrees.bats` failed
+once, and the file then passed alone three times in a row. A run that was interrupted can be finished the same way,
+one file at a time.
 
 Every bats file was run once under Git Bash in the default link mode, on one machine, on 2026-11-25: 400 tests in 39
 files. Eight files outside the job had a failing test in that count, so take them as failing on Windows:
