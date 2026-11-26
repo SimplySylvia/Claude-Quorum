@@ -13,6 +13,18 @@ make_repo() {
 
 cleanup_repo() { rm -rf "$WORK"; }
 
+# git_root [DIR]: print the root of the working tree DIR (default: the current folder) is in, as git spells it. This
+# is the spelling quorum-active-task prints: C:/… under Git Bash, the text of `pwd -P` on Linux and macOS.
+git_root() { git -C "${1:-.}" rev-parse --show-toplevel; }
+
+# Does `ln -s` make a link on this machine? (Git Bash without native symlinks copies.)
+ln_links() {
+  local d="$BATS_TEST_TMPDIR/lnprobe"
+  rm -rf "$d"; mkdir -p "$d/target"
+  ln -s "$d/target" "$d/link" 2>/dev/null || true
+  [ -L "$d/link" ]
+}
+
 # git_shim DIR: write DIR/git, a counting git that appends its arguments to $GIT_LOG as one line, then runs the git
 # that was on PATH when the shim was made. Put DIR first on PATH (and in QUORUM_GIT_CANDIDATES) to count git calls.
 git_shim() {

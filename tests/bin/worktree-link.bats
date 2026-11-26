@@ -94,13 +94,6 @@ fake_cmd_mkdir() {
   chmod +x "$FAKES/cmd_mkdir/cmd"
 }
 
-# Does `ln -s` make a link on this machine? (Git Bash without native symlinks copies.)
-ln_links() {
-  local d="$BATS_TEST_TMPDIR/lnprobe"
-  rm -rf "$d"; mkdir -p "$d/target"
-  ln -s "$d/target" "$d/link" 2>/dev/null || true
-  [ -L "$d/link" ]
-}
 
 has() {
   case "$1" in *"$2"*) return 0 ;; esac
