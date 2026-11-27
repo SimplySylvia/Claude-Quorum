@@ -1,6 +1,6 @@
 ---
 type: regex
 target: { source: file, path: tests/test_report.py }
-pattern: 'def test_\w+\([\s\S]*\bparse_amount\b'
+pattern: 'def test_\w+\((?:(?!\n\s*def |\n\S)[\s\S])*?\bparse_amount\b'
 weight: 2
 ---

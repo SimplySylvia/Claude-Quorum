@@ -383,9 +383,9 @@ section_line() { section "$1" "$2" | tr '\n' ' ' | tr -s ' '; }
   [ -n "$open" ] && [ "$not" -lt "$open" ] \
     || { echo "agents/builder.md: the Not verified item isn't before Open questions"; return 1; }
   # The build stage shows the item, and its one-line form carries it.
-  report=$(section skills/build/steps.md '## 4. Report')
-  printf '%s\n' "$report" | grep -qF 'Not verified' \
-    || { echo "skills/build/steps.md: 4. Report doesn't name the Not verified item"; return 1; }
-  printf '%s\n' "$report" | grep -qF '; not verified:' \
+  # The sentence itself: the section also says "Not verified" where it gives the line for a reply with no item.
+  [[ "$(section_line skills/build/steps.md '## 4. Report')" == *'show its **Not verified** item by name'* ]] \
+    || { echo "skills/build/steps.md: 4. Report doesn't say to show the Not verified item by name"; return 1; }
+  section skills/build/steps.md '## 4. Report' | grep -qF '; not verified:' \
     || { echo "skills/build/steps.md: 4. Report doesn't give the one-line form '; not verified:'"; return 1; }
 }
