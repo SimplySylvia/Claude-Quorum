@@ -86,15 +86,20 @@ commit_in() { (cd "$1" && echo "$2" >> a.txt && git add a.txt && git -c user.nam
   [ -z "$output" ]
   [ "$stderr" = "$msg" ]
   [ "$(git worktree list | wc -l | tr -d ' ')" = 1 ]
-  [ -d .tasks/demo ] && [ ! -L .tasks/demo ]
+  [ -d .tasks/demo ]
+  [ ! -L .tasks/demo ]
   [ -z "$(git for-each-ref refs/heads/feat/demo)" ]
   [ -z "$("$BIN/quorum-state" --task demo get worktree)" ]
   [ -z "$("$BIN/quorum-state" --task demo get base_sha)" ]
-  # A file .gitignore lists is on disk and not committed too.
+  # A file .gitignore lists is on disk and not committed too. And the branch that counts is the one the worktree
+  # starts from: feat/demo now exists, at the repo's first commit, so REVIEW.md, committed on main, is not on it.
   echo CLAUDE.md >> .gitignore
+  git branch feat/demo "$(git rev-list --max-parents=0 main)"
   run --separate-stderr "$BIN/quorum-branch" start demo --worktree
   [ "$status" -eq 3 ]
-  [ "$stderr" = "$msg" ]
+  [ -z "$output" ]
+  [ "$stderr" = "quorum-branch: can't make a worktree: in this working tree but not committed on feat/demo: REVIEW.md CLAUDE.md. A worktree only gets committed files; commit them on feat/demo, or build in this working tree." ]
+  [ "$(git worktree list | wc -l | tr -d ' ')" = 1 ]
 }
 
 @test "inside a worktree, the task comes from its branch, and the worktree is its root and its code" {
