@@ -2,7 +2,7 @@
 name: run
 description: Take a Quorum task through the whole pipeline in one command, from spec to drafted PR, stopping only where you must decide (the tier, the models, docs, mockup sign-off, plan approval, a halt, and the human review). Starts a new task from a request, or the next ready task of a cleared /quorum:map with --map, or continues the active one from wherever it stopped. With --fast, a LOW task takes the fast path: a short spec, a build, one reviewer, and the proof, with no plan round. Follows the same steps as each stage command, keeps every gate and check, and never pushes, opens, or merges a PR.
 disable-model-invocation: true
-argument-hint: "[<what to build> | --map <map>] [--bug] [--deep-research [quick|standard|deep]] [--fast] [--worktree] [--until spec|plan|build|review|blind|pr] [--yes] [--research | --no-research] [--models]"
+argument-hint: "[<what to build> | --map <map>] [--bug] [--deep-research [quick|standard|deep]] [--fast] [--worktree] [--switch-anyway] [--until spec|plan|build|review|blind|pr] [--yes] [--research | --no-research] [--models]"
 ---
 
 # Run the pipeline
@@ -31,7 +31,8 @@ The stage steps use these. A setting that still reads as `${user_config…}` was
 
 This run's own arguments: `$ARGUMENTS`. They hold an optional request (what to build), and these flags:
 `--until <stage>`, `--yes` (only when the user typed it), `--research` or `--no-research`, `--models`, `--fast`,
-`--worktree`, `--bug`, `--deep-research [quick|standard|deep]`, and `--map <map>`.
+`--worktree`, `--switch-anyway` (only when the user typed it), `--bug`, `--deep-research [quick|standard|deep]`, and
+`--map <map>`.
 
 **`--map <map>`** starts the next ready task of a cleared map (`/quorum:map`) instead of a request: the first task in
 its `tasks.md` whose blockers have merged (`quorum-map --map <map> next-task`). The spec starts from the map's
@@ -47,6 +48,12 @@ first check, and the final proof must show it fixed (`Bug: VERIFIED`).
 
 **`--worktree`** builds the task in its own git worktree (as the `worktrees` setting does for every task): the build
 stage gets it, and the stages after it work there. This working tree stays free for another task meanwhile.
+
+**`--switch-anyway`** lets the build switch this working tree's branch although another task is building, in
+review, in a blind test or escalated here, or a `/quorum:review --fix` is running. Without it the build stops and
+asks: a worktree, switch anyway, or stop. With it, that task's builder and reviewers are on the wrong branch until
+this working tree is switched back. The build stage gets it, only when the user typed it; `--yes` does not
+choose it.
 
 **`--fast`** puts a new LOW task on the fast path: a short spec with no spec reviewers, no mockup, no plan round, a
 build, a review by the Logic & Edge-Case Hunter alone (still with the voter and the round cap), the proof, and the PR
@@ -89,8 +96,8 @@ says stop, after the stage `--until` names, or after 12 stages in one run (then 
 |---|---|---|---|
 | no task | `spec-and-eval` | the request, or with `--map`, `--from-map <map> <n>` for the next ready task; plus `--research`, `--no-research`, `--deep-research`, `--models`, `--yes`, `--fast`, and `--bug` as given | `spec` |
 | `DRAFT-AWAITING-VISUAL-SIGNOFF`, `PLANNING` | `plan` | the slug, plus `--yes` as given unless the risk is HIGH | `plan` |
-| `BUILDING`, `base_sha` not set | `build` | the slug, plus `--worktree` as given | `build` |
-| `BUILDING`, `base_sha` set, and `quorum-plan next` prints a step (a sliced build that stopped partway) | `build` | the slug | `build` |
+| `BUILDING`, `base_sha` not set | `build` | the slug, plus `--worktree` and `--switch-anyway` as given | `build` |
+| `BUILDING`, `base_sha` set, and `quorum-plan next` prints a step (a sliced build that stopped partway) | `build` | the slug, plus `--switch-anyway` as given | `build` |
 | `BUILDING`, `base_sha` set, every step built | first `rm -f .tasks/<slug>/.blind-mode-active` and stop any server a cut-off early blind test left running; then `simplify-diff`; then, for a MEDIUM or HIGH task, `blind-test` (its early blind test: the status is still `BUILDING`); then `review-loop`. A LOW or fast-path task goes from `simplify-diff` to `review-loop` | none | `build` (after `simplify-diff`, before the early blind test) |
 | `IN_REVIEW` | `review-loop` | none | `review` |
 | `CONVERGED` | `blind-test` | none | `blind` |

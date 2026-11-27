@@ -57,7 +57,9 @@ Wherever a decision is the user's, Quorum asks in grilling rounds (`skills/grill
 can be asked now, each with a recommended answer, and nothing the code or an earlier answer already settles. It
 happens at the spec (the proposal, then follow-ups the answers open), after research (the approach and the
 assumptions to confirm), on spec-review findings only the user can settle, at plan approval (the plan's open
-questions), when choosing a redesign, and throughout a map. Building, reviewing, and proving never stop to ask.
+questions), when choosing a redesign, and throughout a map. Building, reviewing, and proving never stop to ask,
+except that the build asks which way to go when the main working tree is busy (`quorum-branch start` exits 5): a
+worktree, switch anyway, or stop.
 
 ## Risk tiers
 

@@ -1,5 +1,6 @@
 #!/usr/bin/env bats
 load ../helpers
+bats_require_minimum_version 1.5.0
 
 setup() { make_repo; mkdir -p .tasks/demo; "$BIN/quorum-active-task" --set demo; }
 teardown() { cleanup_repo; }
@@ -343,4 +344,157 @@ proof() {
     [ "$output" = "quorum-state: worktree must be an absolute path" ]
     [ -z "$("$BIN/quorum-state" get worktree)" ]
   done
+}
+
+# ---------------------------------------------------------------- busy
+TAB=$'\t'
+# holder SLUG STATUS: a task that has started in the main working tree (base_sha set), with the status given.
+holder() {
+  "$BIN/quorum-state" --task "$1" init MEDIUM BUILDING
+  "$BIN/quorum-state" --task "$1" set base_sha "$(git rev-parse HEAD)"
+  case "$2" in
+    BUILDING) ;;
+    # These two need a proof the fixture does not have: the status line is written directly.
+    READY|AWAITING-HUMAN) sed -i.bak "s/^status: .*/status: $2/" ".tasks/$1/state.md"; rm -f ".tasks/$1/state.md.bak" ;;
+    *) "$BIN/quorum-state" --task "$1" set status "$2" ;;
+  esac
+}
+
+@test "busy: a started task in each of the four statuses holds the main working tree" {
+  holder other BUILDING
+  for s in BUILDING IN_REVIEW BLIND-TEST ESCALATED; do
+    "$BIN/quorum-state" --task other set status "$s"
+    run --separate-stderr "$BIN/quorum-state" busy
+    [ "$status" -eq 0 ]
+    [ "$output" = "task${TAB}other${TAB}$s" ]
+  done
+  # It needs no active task.
+  "$BIN/quorum-active-task" --clear
+  run --separate-stderr "$BIN/quorum-state" busy
+  [ "$status" -eq 0 ]
+  [ "$output" = "task${TAB}other${TAB}ESCALATED" ]
+  # From a subfolder.
+  mkdir sub
+  run --separate-stderr bash -c 'cd sub && "$1/quorum-state" busy' _ "$BIN"
+  [ "$status" -eq 0 ]
+  [ "$output" = "task${TAB}other${TAB}ESCALATED" ]
+  # From a linked worktree with a .tasks of its own, which is its own root: the answer is still the main tree's.
+  wt="$BATS_TEST_TMPDIR/wt"
+  git worktree add -q -b side "$wt"
+  mkdir "$wt/.tasks"
+  [ "$(cd "$wt" && "$BIN/quorum-active-task" --root)" != "$(cd "$wt" && "$BIN/quorum-active-task" --main)" ]
+  run --separate-stderr bash -c 'cd "$1" && "$2/quorum-state" busy' _ "$wt" "$BIN"
+  [ "$status" -eq 0 ]
+  [ "$output" = "task${TAB}other${TAB}ESCALATED" ]
+}
+
+@test "busy: the review-fix marker holds the tree, and --except never hides it" {
+  printf '  review-r1 \nsess\n' > .tasks/.review-fix-active
+  run --separate-stderr "$BIN/quorum-state" busy
+  [ "$status" -eq 0 ]
+  [ "$output" = "review-fix${TAB}review-r1" ]
+  run --separate-stderr "$BIN/quorum-state" busy --except other
+  [ "$status" -eq 0 ]
+  [ "$output" = "review-fix${TAB}review-r1" ]
+  # The one value a filter on every line's second field would drop.
+  run --separate-stderr "$BIN/quorum-state" busy --except review-r1
+  [ "$status" -eq 0 ]
+  [ "$output" = "review-fix${TAB}review-r1" ]
+  # An empty first line names no review: free.
+  printf '\nsess\n' > .tasks/.review-fix-active
+  run --separate-stderr "$BIN/quorum-state" busy
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+}
+
+@test "busy: --except leaves a task out, and several holders come in slug order with the review-fix last" {
+  holder b-two BUILDING
+  holder a-one IN_REVIEW
+  holder B-up ESCALATED
+  printf 'review-r1\nsess\n' > .tasks/.review-fix-active
+  run --separate-stderr "$BIN/quorum-state" busy
+  [ "$status" -eq 0 ]
+  [ "$output" = "task${TAB}B-up${TAB}ESCALATED"$'\n'"task${TAB}a-one${TAB}IN_REVIEW"$'\n'"task${TAB}b-two${TAB}BUILDING"$'\n'"review-fix${TAB}review-r1" ]
+  run --separate-stderr "$BIN/quorum-state" busy --except a-one
+  [ "$status" -eq 0 ]
+  [ "$output" = "task${TAB}B-up${TAB}ESCALATED"$'\n'"task${TAB}b-two${TAB}BUILDING"$'\n'"review-fix${TAB}review-r1" ]
+}
+
+@test "busy: not busy for other statuses, a task not started, a task in a worktree, a kind review folder and a folder with no state.md" {
+  # Started tasks in each status that is not a busy one.
+  holder planning PLANNING
+  holder converged CONVERGED
+  holder ready READY
+  holder awaiting AWAITING-HUMAN
+  holder halted HALTED
+  holder draft DRAFT-AWAITING-VISUAL-SIGNOFF
+  # A busy status, but not started: no base_sha.
+  "$BIN/quorum-state" --task approved init MEDIUM BUILDING
+  "$BIN/quorum-state" --task stuck init MEDIUM ESCALATED
+  # Started and BUILDING, in its own worktree.
+  holder elsewhere BUILDING
+  "$BIN/quorum-state" --task elsewhere set worktree /tmp/repo/.claude/worktrees/elsewhere
+  # A standalone review's folder, started and ESCALATED: it counts only through the marker.
+  holder review-r1 ESCALATED
+  "$BIN/quorum-state" --task review-r1 set kind review
+  # setup made .tasks/demo, a folder with no state.md.
+  [ -d .tasks/demo ]
+  [ ! -e .tasks/demo/state.md ]
+  run --separate-stderr "$BIN/quorum-state" busy
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+  # The same fixture answers busy once one task holds the tree.
+  holder other IN_REVIEW
+  run --separate-stderr "$BIN/quorum-state" busy
+  [ "$status" -eq 0 ]
+  [ "$output" = "task${TAB}other${TAB}IN_REVIEW" ]
+}
+
+@test "busy: exits 2 with nothing on stdout when it cannot answer" {
+  # One busy task, so a wrong answer would be exit 0 or 1, never 2.
+  holder other BUILDING
+  run --separate-stderr "$BIN/quorum-state" busy
+  [ "$status" -eq 0 ]
+  [ "$output" = "task${TAB}other${TAB}BUILDING" ]
+  cannot() {
+    [ "$status" -eq 2 ]
+    [ -z "$output" ]
+    [[ "${stderr_lines[0]}" == "quorum-state: "* ]]
+  }
+  run --separate-stderr "$BIN/quorum-state" busy --except;                    cannot
+  run --separate-stderr "$BIN/quorum-state" busy --nope;                      cannot
+  run --separate-stderr "$BIN/quorum-state" --task demo busy;                 cannot
+  run --separate-stderr "$BIN/quorum-state" busy --except 'a b';              cannot
+  run --separate-stderr "$BIN/quorum-state" --task "" busy;                   cannot
+  run --separate-stderr "$BIN/quorum-state" --task demo --root /nope busy;    cannot
+  run --separate-stderr "$BIN/quorum-state" --root . busy;                    cannot
+  # Outside any repository git cannot confirm a main working tree.
+  outside=$(mktemp -d)
+  run git -C "$outside" rev-parse --git-dir
+  [ "$status" -ne 0 ]
+  run --separate-stderr bash -c 'cd "$1" && "$2/quorum-state" busy' _ "$outside" "$BIN"
+  cannot
+  rmdir "$outside"
+  # A tool that fails: sort after the scan, awk inside it (the read of each state file).
+  for tool in sort awk; do
+    shim="$BATS_TEST_TMPDIR/no-$tool"; mkdir -p "$shim"
+    printf '#!/bin/sh\nexit 3\n' > "$shim/$tool"; chmod +x "$shim/$tool"
+    run --separate-stderr env PATH="$shim:$PATH" "$BIN/quorum-state" busy
+    cannot
+  done
+  # An awk that exits 0 and prints nothing: the empty field line is not read as "not busy".
+  shim="$BATS_TEST_TMPDIR/empty-awk"; mkdir -p "$shim"
+  printf '#!/bin/sh\nexit 0\n' > "$shim/awk"; chmod +x "$shim/awk"
+  run --separate-stderr env PATH="$shim:$PATH" "$BIN/quorum-state" busy
+  cannot
+  # busy calls no grep, so a failing one changes nothing: a folder is never skipped because a tool failed.
+  shim="$BATS_TEST_TMPDIR/no-grep"; mkdir -p "$shim"
+  printf '#!/bin/sh\nexit 3\n' > "$shim/grep"; chmod +x "$shim/grep"
+  run --separate-stderr env PATH="$shim:$PATH" "$BIN/quorum-state" busy
+  [ "$status" -eq 0 ]
+  [ "$output" = "task${TAB}other${TAB}BUILDING" ]
+  # The missing-command message lists busy.
+  run "$BIN/quorum-state"
+  [ "$status" -eq 1 ]
+  printf '%s\n' "$output" | grep -q 'missing command (.*busy'
 }

@@ -13,6 +13,12 @@
 #                                                    arguments (with \n read as a newline), else stdin
 #   quorum-state --task SLUG --root DIR CMD ...      any command above, with DIR as the root that holds .tasks/,
 #                                                    instead of asking quorum-active-task (DIR must be a directory)
+#   quorum-state busy [--except SLUG]                what holds the main working tree, a line each: for every started
+#                                                    task there that is building, in review, in a blind test or
+#                                                    escalated, task<TAB>SLUG<TAB>STATUS (in slug order, less SLUG); then
+#                                                    review-fix<TAB>ID while a /quorum:review --fix runs. It takes no
+#                                                    --task or --root and needs no active task: it answers for the main
+#                                                    working tree. Exit 0 busy, 1 free (no output), 2 cannot answer
 #
 # Setting status READY or AWAITING-HUMAN needs a proof: .tasks/<slug>/proof-final.md from the prover, run at the
 # current HEAD, with no failed check ("Result: ALL PASS" or "<n> SKIPPED"), and, when the task has an rd.md, a MET
@@ -42,6 +48,8 @@
 set -euo pipefail
 
 die() { echo "quorum-state: $*" >&2; exit 1; }
+# `busy` exits 2 when it cannot answer: a caller reads exit 1 as "the main working tree is free".
+busy_die() { echo "quorum-state: $*" >&2; exit 2; }
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 # Through quorum-git, so a sandbox that hides the real git behind Apple's launcher doesn't break this script.
@@ -52,10 +60,25 @@ ORDER="slug kind range session risk fast bug map map_task status worktree round 
 LISTS=" round_shas pending_findings unlocked built_steps "
 COUNTERS=" round stop_blocks plan_rounds blind_runs map_task "
 STATUSES=" DRAFT-AWAITING-VISUAL-SIGNOFF PLANNING BUILDING IN_REVIEW CONVERGED BLIND-TEST READY AWAITING-HUMAN HALTED ESCALATED REVIEWING FIXING REVIEWED INTERRUPTED "
+BUSY_STATUSES=" BUILDING IN_REVIEW BLIND-TEST ESCALATED "
 RISKS=" LOW MEDIUM HIGH "
 
 is_in() { case "$2" in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
+# The whole string, not each line of it, and with no process started: it cannot fail and be read as "not a slug".
+valid_slug() { local LC_ALL=C; case $1 in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*) return 1 ;; esac; }
 known_key() { is_in "$1" " $ORDER "; }
+
+# Is the command `busy`? Settled before anything below can exit 1: the command word is the first argument left once
+# each --task or --root is skipped together with the argument after it.
+word=""; skip=0
+for arg in "$@"; do
+  if [ "$skip" = 1 ]; then skip=0; continue; fi
+  case "$arg" in --task|--root) skip=1; continue ;; esac
+  word=$arg; break
+done
+if [ "$word" = busy ] && [ "${1:-}" != busy ]; then
+  busy_die "busy takes no --task or --root: it answers for the main working tree"
+fi
 
 task=""
 ROOT=""
@@ -68,15 +91,18 @@ if [ "${1:-}" = "--task" ]; then
   fi
 fi
 [ "${1:-}" != "--root" ] || die "--root needs --task SLUG before it"
-cmd=${1:-}; [ -n "$cmd" ] || die "missing command (path, init, get, set, incr, push, last, clear, log)"; shift
+cmd=${1:-}; [ -n "$cmd" ] || die "missing command (path, init, get, set, incr, push, last, clear, log, busy)"; shift
 
 quorum_git_probe
-[ -n "$ROOT" ] || ROOT=$("$HERE/quorum-active-task" --root)
-if [ -z "$task" ]; then
-  task=$("$HERE/quorum-active-task") || exit 1
+# busy looks at the main working tree, not at a task: no root and no active task are looked up for it.
+if [ "$cmd" != busy ]; then
+  [ -n "$ROOT" ] || ROOT=$("$HERE/quorum-active-task" --root)
+  if [ -z "$task" ]; then
+    task=$("$HERE/quorum-active-task") || exit 1
+  fi
+  printf '%s' "$task" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._-]*$' || die "invalid slug: $task"
+  FILE="$ROOT/.tasks/$task/state.md"
 fi
-printf '%s' "$task" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._-]*$' || die "invalid slug: $task"
-FILE="$ROOT/.tasks/$task/state.md"
 
 # ---------------------------------------------------------------- parse / render
 # Records, one per line, tab-separated:  S key value | B key (list start) | L key item
@@ -201,7 +227,75 @@ validate_scalar() { # key value
   check_value "$2"
 }
 
+# busy [--except SLUG]: what holds the main working tree. It always exits: 0 with one line per holder, 1 with no
+# output when the scan finished and found none, 2 when it cannot answer. So that a failure is never read as "free":
+# the scan runs in this shell (not in $(...), a subshell or a pipe), no condition in it starts a process, every
+# command that can fail has its own `|| busy_die`, each $(...) holds one command or one pipeline, and the EXIT trap
+# turns any other exit of this shell into 2. It writes no file.
+busy_cmd() {
+  busy_done=0; busy_rc=0
+  trap 'busy_rc=$?; if [ "$busy_done" != 1 ] && [ "$busy_rc" != 2 ]; then echo "quorum-state: busy failed before it could answer (exit $busy_rc)" >&2; exit 2; fi' EXIT
+  local except="" has_except=0 main gd cm d name file fields rest kind st worktree base_sha lines="" sorted id="" out
+  local tab=$'\t' nl=$'\n'
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --except)
+        if [ "$has_except" = 1 ]; then busy_die "busy takes --except once"; fi
+        if [ $# -lt 2 ]; then busy_die "busy --except needs a slug"; fi
+        valid_slug "$2" || busy_die "busy --except: invalid slug: $2"
+        except=$2; has_except=1; shift 2 ;;
+      *) busy_die "busy: unknown argument: $1 (usage: quorum-state busy [--except SLUG])" ;;
+    esac
+  done
+
+  # quorum-active-task answers with the current folder, exit 0, when git gives it nothing: git confirms the answer.
+  main=$("$HERE/quorum-active-task" --main 2>/dev/null) || busy_die "cannot find the main working tree"
+  if [ -z "$main" ] || [ ! -d "$main" ]; then busy_die "cannot find the main working tree"; fi
+  gd=$(git -C "$main" rev-parse --path-format=absolute --git-dir 2>/dev/null) || busy_die "git cannot confirm the main working tree at $main"
+  cm=$(git -C "$main" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || busy_die "git cannot confirm the main working tree at $main"
+  if [ -z "$gd" ] || [ -z "$cm" ]; then busy_die "git cannot confirm the main working tree at $main"; fi
+  if [ "$gd" != "$cm" ]; then busy_die "$main is a linked worktree, not the main working tree"; fi
+
+  for d in "$main"/.tasks/*/; do
+    # Without the trailing slash: with it, -L is false for a link (a task built in its own worktree).
+    d=${d%/}
+    if [ ! -d "$d" ] || [ -L "$d" ]; then continue; fi
+    name=${d##*/}
+    valid_slug "$name" || continue
+    if [ "$has_except" = 1 ] && [ "$name" = "$except" ]; then continue; fi
+    file=$d/state.md
+    if [ ! -f "$file" ] || [ ! -r "$file" ]; then continue; fi
+    # kind, status, worktree and base_sha on one line, with - for one that is unset or null.
+    fields=$(parse "$file" | awk -F '\t' '
+      function f(k) { return (k in v) && v[k] != "" && v[k] != "null" ? v[k] : "-" }
+      $1 == "S" { v[$2] = $3 }
+      END { printf "%s\t%s\t%s\t%s\n", f("kind"), f("status"), f("worktree"), f("base_sha") }
+    ') || busy_die "cannot read $file"
+    if [ -z "$fields" ]; then busy_die "cannot read $file"; fi
+    kind=${fields%%"$tab"*}; rest=${fields#*"$tab"}
+    st=${rest%%"$tab"*}; rest=${rest#*"$tab"}
+    worktree=${rest%%"$tab"*}; base_sha=${rest#*"$tab"}
+    # A standalone review counts only through the marker; a task in its own worktree, or not started, does not count.
+    if [ "$kind" = review ] || [ "$worktree" != - ] || [ "$base_sha" = - ]; then continue; fi
+    if is_in "$st" "$BUSY_STATUSES"; then lines="${lines}task${tab}${name}${tab}${st}${nl}"; fi
+  done
+
+  # A tab sorts before every character of a slug, so the order of the lines is the order of the slugs.
+  sorted=$(printf '%s' "$lines" | LC_ALL=C sort) || busy_die "cannot sort the holders"
+  out=$sorted
+  # After the --except filter, and never compared with its value.
+  if [ -f "$main/.tasks/.review-fix-active" ]; then
+    id=$(sed -n -e '1s/^[[:space:]]*//' -e '1s/[[:space:]]*$//' -e 1p "$main/.tasks/.review-fix-active") || busy_die "cannot read $main/.tasks/.review-fix-active"
+    if [ -n "$id" ]; then out="${out:+$out$nl}review-fix${tab}${id}"; fi
+  fi
+  if [ -z "$out" ]; then busy_done=1; exit 1; fi
+  printf '%s\n' "$out" || busy_die "cannot print the answer"
+  busy_done=1
+  exit 0
+}
+
 # ---------------------------------------------------------------- commands
+if [ "$cmd" = busy ]; then busy_cmd "$@"; fi
 # Scratch files live in .tasks/, which is always writable (Claude Code's Bash sandbox can block the system temp dir).
 mkdir -p "$ROOT/.tasks"
 recs=$(mktemp "$ROOT/.tasks/.quorum-state.XXXXXX"); trap 'rm -f "$recs" "$recs.new"' EXIT
