@@ -104,9 +104,11 @@ in the main working tree or in another session.
   the last task started there. `/quorum:run` with no request asks which unfinished task to continue.
 - **The Stop hook checks the right tree.** It runs the task's worktree's `verify-completion.sh`, and a blind test
   only blinds the sessions working on its own task.
-- **It needs the bootstrap committed.** A worktree gets committed files only, so `CLAUDE.md`, `REVIEW.md`, and
-  `.claude/hooks/verify-completion.sh` must be committed. If they aren't, the build says so and builds in the main
-  working tree.
+- **It needs the bootstrap that exists committed.** A worktree gets committed files only, so each of `CLAUDE.md`,
+  `REVIEW.md`, and `.claude/hooks/verify-completion.sh` that is in the main working tree must be committed on the
+  branch the worktree starts from. A repo without one of them (no `CLAUDE.md`, say) can still use a worktree. If
+  one is there and not committed, the build says so and builds in the main working tree; to get a worktree, commit
+  the file on that branch.
 - **Cleanup asks first.** A task's worktree stays until its PR merges. The next task Quorum starts then offers to
   remove it (`git worktree remove`; the branch stays), and removes nothing without your yes. The task's folder moves
   back into the main working tree first, with its whole history.
