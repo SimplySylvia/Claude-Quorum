@@ -20,4 +20,6 @@
   the two ways on: a worktree (`--worktree`), or `--switch-anyway`, which it says leaves what holds the tree on the
   wrong branch until it is switched back. The check comes before the uncommitted-changes
   check. There is no refusal with `--worktree`, when the tree is already on the task's branch, or from inside a
-  linked worktree. The build then asks which way to go: a worktree, switch anyway, or stop.
+  linked worktree. The build then asks which way to go: a worktree, switch anyway, or stop. A build that removes
+  the worktree it had just made, because the host has no `EnterWorktree`, now also clears the `base_sha` that
+  attempt recorded, so stopping there does not leave the task counted as holding the main working tree.

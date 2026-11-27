@@ -13,7 +13,8 @@ that one file.
 `--switch-anyway` switches this working tree's branch although another task is building, in review, in a blind test
 or escalated here (without it the build asks first). That task's builder and reviewers are then on the wrong branch
 until this working tree is switched back, and `quorum-branch start` says so on stderr once it has switched: show
-that line. It is passed on to `quorum-branch start` only when the user typed it.
+that line. It is passed on to `quorum-branch start` only when the user typed it or chose "switch anyway" at the
+build's question; never on the build's own judgment, and `--yes` does not choose it.
 
 The steps use these values. A setting that still reads as `${user_config…}` wasn't set: use its default.
 

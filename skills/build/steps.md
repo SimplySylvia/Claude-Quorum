@@ -53,7 +53,8 @@ running in another session right now, leave the marker and stop instead: two sta
 a placeholder is off). The task's branch gets its own git worktree, so this working tree stays free: you can spec or
 build another task here meanwhile.
 
-1. `quorum-branch start <slug> --worktree` (add `--fix` when `quorum-state get bug` is `true`, or `rd.md` describes a
+1. Run `quorum-state get base_sha` and keep whether it printed anything (step 3 needs it). Then
+   `quorum-branch start <slug> --worktree` (add `--fix` when `quorum-state get bug` is `true`, or `rd.md` describes a
    bug fix). It prints the branch,
    then the worktree's path, and records both `base_sha` and `worktree`. Exit 3 means `CLAUDE.md`, `REVIEW.md`, or
    the check script is in this working tree but not committed on the branch the worktree starts from (a worktree
@@ -71,9 +72,13 @@ build another task here meanwhile.
    work there, and run one simple command per Bash call from then on (see **Worktree** above). Say where the task
    is, in one line. If you have no `EnterWorktree` tool (some hosts, such as plugin
    evals, don't offer it), the agents can't follow the task into the worktree: run `quorum-branch remove <slug>`
-   (the branch stays), say why in one line, say the task would build in this working tree instead, and go on below.
-   A non-zero exit is a refusal: show what it printed, leave the worktree, and stop (the branch is still checked
-   out there, so it can't be built in this working tree).
+   (the branch stays). A non-zero exit is a refusal: show what it printed, leave the worktree, and stop (the branch
+   is still checked out there, so it can't be built in this working tree). Then, if `base_sha` was not set before
+   step 1, run `quorum-state --task <slug> clear base_sha`, and stop if it fails. `remove` clears only `worktree`,
+   and a task with `base_sha` set and no worktree counts as started in this working tree: it would hold the tree
+   against other tasks though no build ran. With it cleared nothing of the worktree attempt is recorded, and `start`
+   below records `base_sha` again. Say why in one line, say the task would build in this working tree instead, and
+   go on below.
 
 **Otherwise,** run `quorum-branch start <slug>` (add `--fix` when `quorum-state get bug` is `true`, or `rd.md`
 describes a bug fix). It creates or
@@ -92,7 +97,8 @@ what it printed, then ask the user with AskUserQuestion which way to go:
   are then on the wrong branch until this working tree is switched back. Once it has switched, `start` prints one
   line on stderr that names what holds the tree (or says it could not tell): show that line to the user. Stdout is
   still the branch alone.
-- **Stop:** change nothing, say what holds the working tree, and stop.
+- **Stop:** change nothing, say what holds the working tree, and stop. Nothing is left to undo: this `start`
+  recorded nothing, and neither did the worktree path, if it led here (its step 3 cleared what it had recorded).
 
 If you came to this paragraph from the worktree path (`start --worktree` exited 3 or 4, or you have no
 `EnterWorktree` tool), a worktree was already tried: offer only switch anyway or stop, and say in the question why a

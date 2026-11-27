@@ -482,6 +482,11 @@ holder() {
     run --separate-stderr env PATH="$shim:$PATH" "$BIN/quorum-state" busy
     cannot
   done
+  # An awk that exits 0 and prints nothing: the empty field line is not read as "not busy".
+  shim="$BATS_TEST_TMPDIR/empty-awk"; mkdir -p "$shim"
+  printf '#!/bin/sh\nexit 0\n' > "$shim/awk"; chmod +x "$shim/awk"
+  run --separate-stderr env PATH="$shim:$PATH" "$BIN/quorum-state" busy
+  cannot
   # busy calls no grep, so a failing one changes nothing: a folder is never skipped because a tool failed.
   shim="$BATS_TEST_TMPDIR/no-grep"; mkdir -p "$shim"
   printf '#!/bin/sh\nexit 3\n' > "$shim/grep"; chmod +x "$shim/grep"
