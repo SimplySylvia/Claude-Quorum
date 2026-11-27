@@ -31,7 +31,7 @@
 | `source-verifier` | the claims a script couldn't settle, and the pinned versions | Reopens each cited page: supported, unsupported (dropped), wrong version, or unreachable |
 | `spec-reviewer` | `rd.md`, `eval.md`, research, a map's decisions, the code | Feasibility Critic (does the spec match the code?) or Spec Improver (clear, testable, covered?). In decision mode, checks a map's decision against the code and the map |
 | `planner` | `rd.md`, `eval.md`, research, a map's decisions, mockup, the code, plan-review findings | Writes `plan.md` (files, reuse, tests, docs, a11y, security; expand–contract for wide refactors) and revises it |
-| `builder` | spec, plan, checks, `CLAUDE.md`, surviving findings | Builds from `plan.md` and fixes code; one commit per round; notes deviations from the plan. It works from a build checklist (reach: the callers and sibling forms of what it changes; reuse before new code; a test for each piece of new risky logic; moved code keeps its guards) and reports what it did not verify; the build stage shows that **Not verified** line in its report |
+| `builder` | spec, plan, checks, `CLAUDE.md`, surviving findings | Builds from `plan.md` and fixes code; one commit per round; notes deviations from the plan. It works from a build checklist of four rules: **Reach** (the callers and sibling forms of what it changes), **Reuse** (what exists before new code), **Risky logic** (a test for each new branch, loop, parser, piece of money arithmetic or security check) and **Moved code keeps its guards**. It reports what it did not verify, and the build stage shows that **Not verified** line in its report. "The builder's build checklist", under this table, has the rules, what the line holds and where it is shown |
 | `prover` | `eval.md`, `CLAUDE.md` | Runs the eval.md checks its prompt names (the build proof leaves out `Final proof only.` rows; the final proof runs all), fail-before-fix rows in a temporary worktree; reports PASS/FAIL with output |
 | `code-reviewer` | its diff range, the plan, or a map's `tasks.md`; spec, `CLAUDE.md`, `REVIEW.md` | Logic & edge cases; architecture, security & drift; or test adequacy. Flags code that drifts from the plan, and in map mode tasks that aren't real slices or wait on the wrong things |
 | `pattern-auditor` | its diff range, the plan, or a map's `tasks.md`; `CLAUDE.md`, `REVIEW.md`, repo rules, the rest of the repo | Reinvented helpers, broken conventions and repo rules; every finding cites the precedent |
@@ -42,6 +42,43 @@
 | `blind-user` | the user goal and the app's entry point | Uses the running app; blocked from reading source |
 | `friction-triager` | blind report, spec, branch diff | Sorts friction into caused, related, data gap, or unrelated; drafts follow-ups |
 | `pr-writer` | spec, state log, proof, diff, the repo's PR template | Drafts the PR description, ending with its merge danger (a one-way or two-way door, and the blast radius), and lists commits that must not ship |
+
+**The builder's build checklist.** The `builder` follows four rules in every build and every fix round
+(`agents/builder.md`, "Build checklist"):
+
+- **Reach.** Before it changes a function, a command, a flag, a file or output format, or the wording of a rule, it
+  finds the callers (by searching the repo for the name) and the sibling forms: other places that do the same thing
+  in another form, such as a copy of the logic in another script or the same sentence in another file. It changes
+  each one that needs it, or leaves it on purpose.
+- **Reuse.** Before it writes new code the plan does not name, it uses what exists, in this order: what the repo
+  has, then the language's standard library, then a dependency the repo already has installed. It never adds a
+  dependency to avoid writing code.
+- **Risky logic.** Risky logic is one of five kinds: a branch, a loop, a parser, money (arithmetic on money), or
+  security (a security check). Each new piece leaves at least one test that fails when the logic is wrong, even
+  when no `eval.md` row and no plan row names a test. The builder shows the test can fail: it saw it fail before
+  the code existed, or it breaks the logic once, quotes the failure, and puts the line back.
+- **Moved code keeps its guards.** When it moves, extracts, inlines or rewrites code, every check that ran before
+  still runs after: input validation, error handling, permission and security checks, empty and missing-value
+  guards, locks, and cleanup.
+
+The builder's final reply has a **Not verified** item: what it did not check. It names each of these that applies:
+
+- `eval.md` rows it did not run, and why;
+- platforms, shells or modes the change runs on that it did not run;
+- risky logic left with no test;
+- callers and sibling forms it found and did not open.
+
+When there is nothing to name, the item reads `Not verified: nothing`. `/quorum:build` shows the item in one of
+three places:
+
+| Build | Where the item is shown | When the item is `nothing` |
+|---|---|---|
+| One builder (a whole plan, or the fast path) | In the build's report, by name, with the rest of the builder's report | Shown as it is |
+| The same build inside a `/quorum:run`, which keeps one line per stage | On that line, as `; not verified: <the item>` | Left out |
+| A sliced build (one builder per step) | On each step's line, as `; not verified: <the item>` after the commit | Left out |
+
+When a builder's reply has no such item, the build says `the builder gave no Not verified line` in that same place
+and goes on.
 
 </details>
 
