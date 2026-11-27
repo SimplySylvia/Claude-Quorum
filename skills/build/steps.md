@@ -58,8 +58,9 @@ build another task here meanwhile.
    then the worktree's path, and records both `base_sha` and `worktree`. Exit 3 means `CLAUDE.md`, `REVIEW.md`, or
    the check script is in this working tree but not committed on the branch the worktree starts from (a worktree
    gets committed files only; a file the repo does not have does not block): show what it printed, say the task
-   builds in this working tree instead, and go on below. Exit 4 means no link could be made for the task's folder:
-   show what it printed, say the task builds in this working tree instead, and go on below. Any other non-zero exit
+   would build in this working tree instead, and go on below. Exit 4 means no link could be made for the task's
+   folder: show what it printed, say the task would build in this working tree instead, and go on below. Any other
+   non-zero exit
    is a refusal: show what it printed and stop.
 2. **Set it up.** A new worktree has no installed dependencies. Run the **Setup** command from `CLAUDE.md`'s
    Verification Commands in the worktree: `cd <path> && <setup>`. If `CLAUDE.md` has no Setup line, ask the user
@@ -70,7 +71,7 @@ build another task here meanwhile.
    work there, and run one simple command per Bash call from then on (see **Worktree** above). Say where the task
    is, in one line. If you have no `EnterWorktree` tool (some hosts, such as plugin
    evals, don't offer it), the agents can't follow the task into the worktree: run `quorum-branch remove <slug>`
-   (the branch stays), say why in one line, and go on below, which checks that branch out in this working tree.
+   (the branch stays), say why in one line, say the task would build in this working tree instead, and go on below.
    A non-zero exit is a refusal: show what it printed, leave the worktree, and stop (the branch is still checked
    out there, so it can't be built in this working tree).
 
@@ -78,6 +79,22 @@ build another task here meanwhile.
 describes a bug fix). It creates or
 switches to the branch and records `base_sha`. If it refuses because of uncommitted changes, show `git status` and
 ask the user to commit or stash. Never discard their changes.
+
+Add `--switch-anyway` to that command only when `<arguments>` contains `--switch-anyway`, or the user chose "switch
+anyway" at the question below. Never pass it on your own judgment, and `--yes` does not choose it.
+
+**Exit 5 means the main working tree is busy:** another task there is building, in review, in a blind test or
+escalated, or a `/quorum:review --fix` is running, so `start` did not switch the branch and recorded nothing. Show
+what it printed, then ask the user with AskUserQuestion which way to go:
+
+- **A worktree:** build this task in its own worktree. Follow "In its own worktree" above.
+- **Switch anyway:** run `quorum-branch start` again with `--switch-anyway`. The other task's builder and reviewers
+  are then on the wrong branch until this working tree is switched back.
+- **Stop:** change nothing, say what holds the working tree, and stop.
+
+If you came to this paragraph from the worktree path (`start --worktree` exited 3 or 4, or you have no
+`EnterWorktree` tool), a worktree was already tried: offer only switch anyway or stop, and say in the question why a
+worktree is not offered (what `start --worktree` printed, or that this host has no `EnterWorktree`).
 
 ## 3. Run the builder
 

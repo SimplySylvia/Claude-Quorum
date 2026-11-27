@@ -150,7 +150,9 @@ round. That happens:
 - **when choosing a redesign** for a halted task;
 - **throughout a map.**
 
-Building, reviewing, and proving never stop to ask. With `--yes`, Quorum takes its recommended answers and lists
+Building, reviewing, and proving never stop to ask, except that the build asks which way to go when the main working
+tree is busy (`quorum-branch start` exits 5): a worktree, switch anyway, or stop. `--yes` does not answer that
+question. With `--yes`, Quorum takes its recommended answers and lists
 them, except where you must answer (a HIGH tier, and a map's grilling and prototype tickets). The `grilling` skill
 also works on its own: ask Claude to grill you on a plan.
 

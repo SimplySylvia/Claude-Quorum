@@ -99,7 +99,19 @@ in the main working tree or in another session.
   - A file search by glob does not look inside a junction, and neither does a text search that starts in a folder
     above it. Name a file behind the link by its path, `.tasks/<slug>/state.md`, or search from `.tasks/<slug>`
     itself.
-  - When no link can be made, the build says so and builds in the main working tree.
+  - When no link can be made, the build says so and builds in the main working tree, unless another task holds that
+    tree: then it asks whether to switch anyway or stop.
+- **A busy main working tree keeps its branch.** Starting a task does not switch the main working tree's branch
+  while another task there is building, in review, in a blind test or escalated, or while a `/quorum:review --fix`
+  is running. `quorum-branch start` refuses (exit 5), names what holds the tree, and changes nothing. The build
+  shows that and asks which way to go: a worktree, switch anyway, or stop.
+  - The two ways on are `--worktree`, which builds the task in its own worktree and leaves the main working tree
+    alone, and `--switch-anyway` (`/quorum:build --switch-anyway` or `/quorum:run --switch-anyway`), which switches
+    the branch all the same. Only you choose `--switch-anyway`: the build never adds it, and `--yes` does not.
+  - What `--switch-anyway` risks: the other task's builder and reviewers are then on the wrong branch until the tree
+    is switched back.
+  - A task left building or escalated by a session that ended keeps the tree busy until it is finished or halted.
+    The message names it, so you can tell.
 - **Each place has its own active task.** In a worktree, it's the worktree's branch. In the main working tree, it's
   the last task started there. `/quorum:run` with no request asks which unfinished task to continue.
 - **The Stop hook checks the right tree.** It runs the task's worktree's `verify-completion.sh`, and a blind test
@@ -107,8 +119,8 @@ in the main working tree or in another session.
 - **It needs the bootstrap that exists committed.** A worktree gets committed files only, so each of `CLAUDE.md`,
   `REVIEW.md`, and `.claude/hooks/verify-completion.sh` that is in the main working tree must be committed on the
   branch the worktree starts from. A repo without one of them (no `CLAUDE.md`, say) can still use a worktree. If
-  one is there and not committed, the build says so and builds in the main working tree; to get a worktree, commit
-  the file on that branch.
+  one is there and not committed, the build says so and builds in the main working tree, unless another task holds
+  that tree: then it asks whether to switch anyway or stop. To get a worktree, commit the file on that branch.
 - **Cleanup asks first.** A task's worktree stays until its PR merges. The next task Quorum starts then offers to
   remove it (`git worktree remove`; the branch stays), and removes nothing without your yes. The task's folder moves
   back into the main working tree first, with its whole history.
