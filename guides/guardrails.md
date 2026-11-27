@@ -8,8 +8,9 @@
   failures in a row it lets you go and marks the task `ESCALATED`. A stop with nothing changed since the checks
   last passed is skipped, without running them again. A task can't be marked `READY` or `AWAITING-HUMAN` without
   the prover's `proof-final.md`, run at the current commit, with no failed check.
-- **Root cause before fixes.** The builder writes each new test first and shows it failing before the code that
-  makes it pass. When a check fails, it follows the `debugging` skill: reproduce, read the whole error, check what
+- **Root cause before fixes.** The builder writes the test for each check first and shows it failing before the
+  code that makes it pass, and shows that any other test it adds can fail (seen failing before the code, or with
+  the logic broken once). When a check fails, it follows the `debugging` skill: reproduce, read the whole error, check what
   changed, and name the cause with evidence before changing code. It also checks each review finding against the
   code, and disputes a wrong one with evidence; the voter rechecks disputes, and an upheld one becomes a lesson.
 - **Bugs are proven fixed.** With `--bug`, the spec reproduces the bug before anything else, and the task isn't done

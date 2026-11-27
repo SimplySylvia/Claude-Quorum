@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: builder-tests-risky-logic
+description: "The builder, on a fast-path task whose checks name no test, leaves a test for the new parser and one for the new branch, shows a new test can fail, and reports what it did not verify."
+tags: [build]
+context:
+  scaffold_script: scaffold.sh

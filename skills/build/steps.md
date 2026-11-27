@@ -146,7 +146,10 @@ step K (N is the number of `quorum-plan steps`):
 
 2. When it hands back (its SubagentStop hook has made the checks pass), `quorum-state push built_steps K`, then
    `quorum-files record`, and say one line: `▸ Build step K/N: <what it did>, <commit>`, with the line
-   `quorum-files record` printed to stderr appended, if it printed one.
+   `quorum-files record` printed to stderr appended, if it printed one. After `<commit>` and before any
+   `quorum-files record` line, the line gains `; not verified: <the item, joined on one line>` when the step's
+   reply has a **Not verified** item other than `nothing`, `; the builder gave no Not verified line` when the reply
+   has no such item, and nothing when the item is `nothing`.
 
 If a step can't be finished (the checks keep failing and the task escalates), stop and say which step. The next
 `/quorum:build` or `/quorum:run` starts at that step, not at the beginning. When `quorum-plan next` prints
@@ -155,7 +158,13 @@ nothing, every step is built: go on to the proof.
 ## 4. Report
 
 Show the builder's report (changes, commits, check output), and for one builder the line `quorum-files record`
-printed to stderr, if it printed one. Then start `quorum:prover`:
+printed to stderr, if it printed one. For one builder (a whole-plan build or a fast-path build), show its
+**Not verified** item by name with the rest of its report. When that builder's reply has no such item, say so in one
+line, `the builder gave no Not verified line`, and go on. Where this stage's report is cut to one line (a
+`/quorum:run` keeps the chat to one line per stage), that line carries the item in the same three forms as a sliced
+build's per-step line: `; not verified: <the item, joined on one line>`, `; the builder gave no Not verified line`,
+or nothing when the item is `nothing`. A sliced build has said it on each step's line, so none of these three
+sentences applies to it. Then start `quorum:prover`:
 
 > Task `<slug>`. Run `bash .claude/hooks/verify-completion.sh` and every row in `.tasks/<slug>/eval.md` except
 > those whose Passes when starts with `Final proof only.`: the final proof runs those, so report each with Result

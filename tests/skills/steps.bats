@@ -354,3 +354,38 @@ section_line() { section "$1" "$2" | tr '\n' ' ' | tr -s ' '; }
   [[ "$step" == *'At round 0'*'record nothing, so round 1 reviews `base_sha..HEAD`'* ]]
   [[ "$one" == *'the early run or the later one'* ]]
 }
+
+@test "the builder has a build checklist and a Not verified line, and the build report shows it" {
+  agent="$REPO_ROOT/agents/builder.md"
+  # The checklist sits between the work rules and the reply, each heading once.
+  for h in '## Doing the work' '## Build checklist' '## Your final reply'; do
+    [ "$(grep -c -x "$h" "$agent")" -eq 1 ] || { echo "agents/builder.md doesn't have one line: $h"; return 1; }
+  done
+  work=$(grep -n -x '## Doing the work' "$agent" | cut -d: -f1)
+  list=$(grep -n -x '## Build checklist' "$agent" | cut -d: -f1)
+  reply=$(grep -n -x '## Your final reply' "$agent" | cut -d: -f1)
+  [ "$work" -lt "$list" ] && [ "$list" -lt "$reply" ] \
+    || { echo "agents/builder.md: Build checklist isn't between Doing the work and Your final reply"; return 1; }
+  # One bullet for each of the four rules.
+  checklist=$(section agents/builder.md '## Build checklist')
+  for name in 'Reach' 'Reuse' 'Risky logic' 'Moved code'; do
+    [ "$(printf '%s\n' "$checklist" | grep -c "^- \*\*$name")" -eq 1 ] \
+      || { echo "the Build checklist doesn't have one bullet that starts: - **$name"; return 1; }
+  done
+  # The five kinds of risky logic, together on one line.
+  printf '%s\n' "$checklist" | grep -qF 'a branch, a loop, a parser, money, security' \
+    || { echo "the Build checklist doesn't list the five kinds of risky logic on one line"; return 1; }
+  # The reply names what was not checked, before the open questions.
+  items=$(section agents/builder.md '## Your final reply')
+  not=$(printf '%s\n' "$items" | grep -n -m1 -E '^[0-9]+\. \*\*Not verified:\*\*' | cut -d: -f1)
+  open=$(printf '%s\n' "$items" | grep -n -m1 -E '^[0-9]+\. \*\*Open questions\*\*' | cut -d: -f1)
+  [ -n "$not" ] || { echo "agents/builder.md: Your final reply has no numbered **Not verified:** item"; return 1; }
+  [ -n "$open" ] && [ "$not" -lt "$open" ] \
+    || { echo "agents/builder.md: the Not verified item isn't before Open questions"; return 1; }
+  # The build stage shows the item, and its one-line form carries it.
+  report=$(section skills/build/steps.md '## 4. Report')
+  printf '%s\n' "$report" | grep -qF 'Not verified' \
+    || { echo "skills/build/steps.md: 4. Report doesn't name the Not verified item"; return 1; }
+  printf '%s\n' "$report" | grep -qF '; not verified:' \
+    || { echo "skills/build/steps.md: 4. Report doesn't give the one-line form '; not verified:'"; return 1; }
+}

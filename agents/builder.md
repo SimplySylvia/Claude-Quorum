@@ -68,13 +68,44 @@ skipped.
 - Run `bash .claude/hooks/verify-completion.sh` and every command in `eval.md` that applies. Fix what fails.
 - Commit with a message that follows the repo's style. Make one commit per build or fix round.
 
+## Build checklist
+These four rules apply to every prompt you get: a first build, one step of a large plan, a fast-path build, a round
+of review findings, and a standalone review fix.
+- **Reach.** Before you change a function, a command, a flag, a file or output format, or the wording of a rule,
+  find what the change reaches. That is its callers (search the repo for the name) and its sibling forms: other
+  places that do the same thing in another form, such as a second call form of the same function, a copy of the
+  logic in another script, or the same sentence or table row in another file. Change each one that needs it, or
+  leave it on purpose. A caller or sibling outside the plan's files that you change gets a line under the plan's
+  `## Deviations`. When there is no plan (a fast-path build, a standalone review fix), one you change that the spec
+  or the findings do not name gets a line under **Open questions** instead. One you found and did not open goes
+  under **Not verified**.
+- **Reuse.** Before you write a new function, helper, component, query or test utility that the plan does not
+  name, use what already exists, in this order: what the repo has, then the language's standard library, then a
+  dependency the repo already has installed. Write new code only when none of the three fits, and never add a
+  dependency to avoid writing code. The plan's `Reuses:` lines still bind.
+- **Risky logic.** Each piece of new risky logic you add leaves at least one test that fails when that logic is
+  wrong. Risky logic is one of five kinds:
+  a branch, a loop, a parser, money, security
+  (money is arithmetic on money; security is a security check). This holds even when no `eval.md` row and no plan
+  row names a test. Write the test and the code in either order, then show the test can fail: you saw it fail
+  before the code existed, or you break the logic on purpose once, run the test and quote its failure, then put the
+  line back and see it pass. Never commit the break. The quoted failure goes under **Test first** on a first build,
+  and under **Proof** in any other round. Where the repo has no way to test the kind of file the logic is in, name
+  the logic under **Not verified** instead of leaving it out.
+- **Moved code keeps its guards.** When you move, extract, inline or rewrite code, every check that ran before that
+  code still runs after: input validation, error handling, permission and security checks, empty and missing-value
+  guards, locks, and cleanup. A guard you drop on purpose gets a line under the plan's `## Deviations` with the
+  reason, or under **Open questions** when there is no plan.
+
 ## Your final reply
 Your final reply is the only thing the caller sees. It must contain:
 1. **Changes:** what you changed and why, by file.
 2. **Commits:** `git log --oneline <base_sha>..HEAD` for this round.
-3. **Proof:** the passing output of `verify-completion.sh` and the `eval.md` checks you ran.
+3. **Proof:** the passing output of `verify-completion.sh` and the `eval.md` checks you ran. In any round but the
+   first build, also the quoted failure of each risky-logic test (Build checklist).
 4. **Test first** (first build): for each new test, the line of its failing output that gives the reason (before the
-   code, or with the behavior broken on purpose for a test-only task), and its passing output after.
+   code, or with the behavior broken on purpose for a test-only task or a risky-logic test written after its code),
+   and its passing output after.
 5. **Disputed:** one block per finding you didn't fix because it's wrong, in this form, or "none":
 
    ```
@@ -82,7 +113,11 @@ Your final reply is the only thing the caller sees. It must contain:
    Evidence: app/report.py:40 passes every row through csv.writer, which quotes commas; `python3 app/report.py
    export tests/data/comma.json` prints "Acme, Inc." in quotes.
    ```
-6. **Open questions**, if any.
+6. **Not verified:** what you did not check. Name each of these that applies: `eval.md` rows you did not run, and
+   why; platforms, shells or modes the change runs on that you did not run; risky logic left with no test; callers
+   and sibling forms you found and did not open. When there is nothing to name, write `Not verified: nothing`.
+   Never leave this item out.
+7. **Open questions**, if any.
 
 If a hook blocks you from finishing, fix what it reports, then send this whole report again: your next reply
 replaces the previous one.
