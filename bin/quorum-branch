@@ -10,9 +10,11 @@
 #                                         is: print the branch, then the worktree's path as git spells it (C:/... on
 #                                         Windows, what `quorum-active-task --code` prints inside it), and record
 #                                         that as the task's `worktree`, once the link below is in place. Exit 3 only if
-#                                         REVIEW.md, CLAUDE.md, or .claude/hooks/verify-completion.sh isn't committed
-#                                         on the branch the worktree starts from (a worktree only gets committed
-#                                         files). Exit 4 means no link could be made: the task's folder was moved
+#                                         REVIEW.md, CLAUDE.md, or .claude/hooks/verify-completion.sh is in the main
+#                                         working tree and not committed on the branch the worktree starts from (a
+#                                         worktree only gets committed files); a file that exists nowhere does not
+#                                         block, and a worktree that exists is reused without the check. Exit 4
+#                                         means no link could be made: the task's folder was moved
 #                                         back, and the worktree this run added removed, so the task can be built in
 #                                         the main working tree. Exit 1 for every refusal: an invalid slug; a real
 #                                         folder on both sides; a folder left in the worktree with no main entry; a
@@ -191,19 +193,29 @@ case "${1:-}" in
       branch="$prefix/$slug"
       for b in "feat/$slug" "fix/$slug"; do git show-ref --verify --quiet "refs/heads/$b" && { branch=$b; break; }; done
       from=$def; git show-ref --verify --quiet "refs/heads/$branch" && from=$branch
-      missing=""
-      for f in REVIEW.md CLAUDE.md .claude/hooks/verify-completion.sh; do
-        # Branch and path as two arguments: Git Bash rewrites `feat/x:.claude/…` as a Windows path list.
-        [ -n "$(git ls-tree --full-tree --name-only "$from" -- "$f" 2>/dev/null)" ] || missing="$missing $f"
-      done
-      if [ -n "$missing" ]; then
-        echo "quorum-branch: can't make a worktree: not committed on $from:$missing. A worktree only gets committed files; commit them, or build in this working tree." >&2
-        exit 3
-      fi
       path="$MAIN/.claude/worktrees/$slug"
       added=0
       common=$(git rev-parse --path-format=absolute --git-common-dir)
+      exists=0
       if [ -d "$path" ] && [ "$(git -C "$path" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" = "$common" ]; then
+        exists=1
+      fi
+      # A worktree that exists is reused without this check. A new one is refused only for a file it would lose: one
+      # in the main working tree that is not committed on the branch it starts from.
+      if [ "$exists" = 0 ]; then
+        missing=""
+        for f in REVIEW.md CLAUDE.md .claude/hooks/verify-completion.sh; do
+          # Branch and path as two arguments: Git Bash rewrites `feat/x:.claude/…` as a Windows path list.
+          if { [ -e "$MAIN/$f" ] || [ -L "$MAIN/$f" ]; } && [ -z "$(git ls-tree --full-tree --name-only "$from" -- "$f" 2>/dev/null)" ]; then
+            missing="$missing $f"
+          fi
+        done
+        if [ -n "$missing" ]; then
+          echo "quorum-branch: can't make a worktree: in this working tree but not committed on $from:$missing. A worktree only gets committed files; commit them on $from, or build in this working tree." >&2
+          exit 3
+        fi
+      fi
+      if [ "$exists" = 1 ]; then
         :
       elif git show-ref --verify --quiet "refs/heads/$branch"; then
         git worktree add -q "$path" "$branch" || die "couldn't check out $branch in a worktree (is it checked out elsewhere?)"

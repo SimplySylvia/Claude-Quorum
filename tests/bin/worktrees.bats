@@ -55,6 +55,53 @@ commit_in() { (cd "$1" && echo "$2" >> a.txt && git add a.txt && git -c user.nam
   [ "$(git worktree list | wc -l | tr -d ' ')" = 1 ]
 }
 
+@test "start --worktree starts when a bootstrap file exists nowhere, and reuses the worktree after one appears" {
+  # CLAUDE.md: not on disk, not committed. REVIEW.md: committed, deleted on disk.
+  git rm -q CLAUDE.md
+  git -c user.name=t -c user.email=t@example.com commit -qm "no CLAUDE.md"
+  rm REVIEW.md
+  wt="$ROOT_GIT/.claude/worktrees/demo"
+  run --separate-stderr "$BIN/quorum-branch" start demo --worktree
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf 'feat/demo\n%s' "$wt")" ]
+  [ "$(git worktree list | wc -l | tr -d ' ')" = 2 ]
+  [ -L .tasks/demo ]
+  # An uncommitted CLAUDE.md that appears afterwards does not stop the worktree being reused.
+  printf '# Project\n' > CLAUDE.md
+  run --separate-stderr "$BIN/quorum-branch" start demo --worktree
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf 'feat/demo\n%s' "$wt")" ]
+  [ "$(git worktree list | wc -l | tr -d ' ')" = 2 ]
+  [[ "$stderr" != *"can't make a worktree"* ]]
+}
+
+@test "start --worktree refuses a bootstrap file that is on disk and not committed, and names only that file" {
+  # CLAUDE.md: on disk, untracked. The check script: nowhere.
+  git rm -q --cached CLAUDE.md
+  git rm -q .claude/hooks/verify-completion.sh
+  git -c user.name=t -c user.email=t@example.com commit -qm "untrack CLAUDE.md, no check script"
+  msg="quorum-branch: can't make a worktree: in this working tree but not committed on main: CLAUDE.md. A worktree only gets committed files; commit them on main, or build in this working tree."
+  run --separate-stderr "$BIN/quorum-branch" start demo --worktree
+  [ "$status" -eq 3 ]
+  [ -z "$output" ]
+  [ "$stderr" = "$msg" ]
+  [ "$(git worktree list | wc -l | tr -d ' ')" = 1 ]
+  [ -d .tasks/demo ]
+  [ ! -L .tasks/demo ]
+  [ -z "$(git for-each-ref refs/heads/feat/demo)" ]
+  [ -z "$("$BIN/quorum-state" --task demo get worktree)" ]
+  [ -z "$("$BIN/quorum-state" --task demo get base_sha)" ]
+  # A file .gitignore lists is on disk and not committed too. And the branch that counts is the one the worktree
+  # starts from: feat/demo now exists, at the repo's first commit, so REVIEW.md, committed on main, is not on it.
+  echo CLAUDE.md >> .gitignore
+  git branch feat/demo "$(git rev-list --max-parents=0 main)"
+  run --separate-stderr "$BIN/quorum-branch" start demo --worktree
+  [ "$status" -eq 3 ]
+  [ -z "$output" ]
+  [ "$stderr" = "quorum-branch: can't make a worktree: in this working tree but not committed on feat/demo: REVIEW.md CLAUDE.md. A worktree only gets committed files; commit them on feat/demo, or build in this working tree." ]
+  [ "$(git worktree list | wc -l | tr -d ' ')" = 1 ]
+}
+
 @test "inside a worktree, the task comes from its branch, and the worktree is its root and its code" {
   "$BIN/quorum-branch" start demo --worktree >/dev/null
   "$BIN/quorum-state" --task other init LOW PLANNING

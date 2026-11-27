@@ -56,7 +56,8 @@ build another task here meanwhile.
 1. `quorum-branch start <slug> --worktree` (add `--fix` when `quorum-state get bug` is `true`, or `rd.md` describes a
    bug fix). It prints the branch,
    then the worktree's path, and records both `base_sha` and `worktree`. Exit 3 means `CLAUDE.md`, `REVIEW.md`, or
-   the check script isn't committed (a worktree gets committed files only): show what it printed, say the task
+   the check script is in this working tree but not committed on the branch the worktree starts from (a worktree
+   gets committed files only; a file the repo does not have does not block): show what it printed, say the task
    builds in this working tree instead, and go on below. Exit 4 means no link could be made for the task's folder:
    show what it printed, say the task builds in this working tree instead, and go on below. Any other non-zero exit
    is a refusal: show what it printed and stop.
