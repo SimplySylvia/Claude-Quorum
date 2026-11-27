@@ -89,7 +89,7 @@ started() {
 
 @test "start: refuses to switch a busy main working tree (exit 5), before the uncommitted-changes check" {
   started other BUILDING
-  ways="in its own worktree (quorum-branch start demo --worktree, or /quorum:build --worktree), or pass --switch-anyway to switch the branch here anyway."
+  ways="in its own worktree (quorum-branch start demo --worktree, or /quorum:build --worktree), or pass --switch-anyway to switch the branch here anyway, which leaves what holds the tree on the wrong branch until it is switched back."
   # Nothing was switched, made or recorded.
   untouched() {
     [ "$(git branch --show-current)" = main ]
@@ -147,33 +147,54 @@ started() {
 
 @test "start --switch-anyway: switches a busy tree, with --fix on either side, and is accepted with --worktree" {
   started other BUILDING
-  for s in two three four; do "$BIN/quorum-state" --task "$s" init MEDIUM BUILDING; done
-  # It overrides the busy refusal only: uncommitted changes still stop it.
+  for s in two three four five; do "$BIN/quorum-state" --task "$s" init MEDIUM BUILDING; done
+  # It overrides the busy refusal only: uncommitted changes still stop it, and nothing says a switch was made.
   echo dirty >> a.txt
-  run "$BIN/quorum-branch" start demo --switch-anyway
+  run --separate-stderr "$BIN/quorum-branch" start demo --switch-anyway
   [ "$status" -eq 1 ]
-  [[ "$output" == *"uncommitted changes"* ]]
+  [ -z "$output" ]
+  [[ "$stderr" == *"uncommitted changes"* ]]
+  [[ "$stderr" != *"switched"* ]]
   [ "$(git branch --show-current)" = main ]
   git checkout -q a.txt
+  # A busy tree is switched, and one stderr line says over what; stdout is the branch alone.
   run --separate-stderr "$BIN/quorum-branch" start demo --switch-anyway
   [ "$status" -eq 0 ]
   [ "$output" = "feat/demo" ]
+  [ "$stderr" = "quorum-branch: switched the main working tree's branch although it is busy (task other is BUILDING): what holds it is on the wrong branch until this tree is switched back." ]
   [ "$(git branch --show-current)" = feat/demo ]
   git switch -q main
+  # demo has now started too: both holders are named, in the helper's order.
   run --separate-stderr "$BIN/quorum-branch" start two --fix --switch-anyway
   [ "$status" -eq 0 ]
   [ "$output" = "fix/two" ]
+  [ "$stderr" = "quorum-branch: switched the main working tree's branch although it is busy (task demo is BUILDING; task other is BUILDING): what holds it is on the wrong branch until this tree is switched back." ]
   [ "$(git branch --show-current)" = fix/two ]
   git switch -q main
+  # The helper cannot answer (its sort fails): the switch is still made, and the line says so after the helper's own.
+  shim="$BATS_TEST_TMPDIR/no-sort"; mkdir -p "$shim"
+  printf '#!/bin/sh\nexit 3\n' > "$shim/sort"; chmod +x "$shim/sort"
+  run --separate-stderr env PATH="$shim:$PATH" "$BIN/quorum-branch" start five --switch-anyway
+  [ "$status" -eq 0 ]
+  [ "$output" = "feat/five" ]
+  [ "${#stderr_lines[@]}" -ge 2 ]
+  [[ "${stderr_lines[0]}" == "quorum-state: "* ]]
+  [ "${stderr_lines[${#stderr_lines[@]}-1]}" = "quorum-branch: switched the main working tree's branch; could not tell whether it was busy (quorum-state busy exited 2)." ]
+  [ "$(git branch --show-current)" = feat/five ]
+  git switch -q main
+  # A free tree: nothing on stderr.
+  for s in demo other two five; do "$BIN/quorum-state" --task "$s" set status CONVERGED; done
   run --separate-stderr "$BIN/quorum-branch" start three --switch-anyway --fix
   [ "$status" -eq 0 ]
   [ "$output" = "fix/three" ]
+  [ -z "$stderr" ]
   [ "$(git branch --show-current)" = fix/three ]
   git switch -q main
-  # With --worktree there is no switch to override: the flag is accepted and changes nothing.
+  # With --worktree there is no switch to override: the flag is accepted and changes nothing, though three is busy.
   run --separate-stderr "$BIN/quorum-branch" start four --worktree --switch-anyway
   [ "$status" -eq 0 ]
   [ "${lines[0]}" = "feat/four" ]
+  [[ "$stderr" != *"switched the main working tree"* ]]
   [ "$(git branch --show-current)" = main ]
 }
 

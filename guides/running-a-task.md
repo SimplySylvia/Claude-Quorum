@@ -109,7 +109,8 @@ in the main working tree or in another session.
     alone, and `--switch-anyway` (`/quorum:build --switch-anyway` or `/quorum:run --switch-anyway`), which switches
     the branch all the same. Only you choose `--switch-anyway`: the build never adds it, and `--yes` does not.
   - What `--switch-anyway` risks: the other task's builder and reviewers are then on the wrong branch until the tree
-    is switched back.
+    is switched back. The refusal says so, and once `quorum-branch start --switch-anyway` has switched a busy tree it
+    prints one more line that names what holds the tree and says the same.
   - A task left building or escalated by a session that ended keeps the tree busy until it is finished or halted.
     The message names it, so you can tell.
 - **Each place has its own active task.** In a worktree, it's the worktree's branch. In the main working tree, it's

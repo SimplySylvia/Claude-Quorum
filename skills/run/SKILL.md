@@ -51,7 +51,8 @@ stage gets it, and the stages after it work there. This working tree stays free 
 
 **`--switch-anyway`** lets the build switch this working tree's branch although another task is building, in
 review, in a blind test or escalated here, or a `/quorum:review --fix` is running. Without it the build stops and
-asks: a worktree, switch anyway, or stop. The build stage gets it, only when the user typed it; `--yes` does not
+asks: a worktree, switch anyway, or stop. With it, that task's builder and reviewers are on the wrong branch until
+this working tree is switched back. The build stage gets it, only when the user typed it; `--yes` does not
 choose it.
 
 **`--fast`** puts a new LOW task on the fast path: a short spec with no spec reviewers, no mockup, no plan round, a

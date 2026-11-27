@@ -7,7 +7,10 @@
 #                                         branch; record base_sha in the task's state.md; print the branch.
 #                                         Exit 5 means the main working tree is busy (`quorum-state busy`), so its
 #                                         branch was not switched and nothing was recorded: stderr names what holds
-#                                         it. --switch-anyway switches anyway, and overrides only that refusal.
+#                                         it. --switch-anyway switches anyway, and overrides only that refusal: once
+#                                         the switch is made, one stderr line names what holds the tree and says it
+#                                         is on the wrong branch until the tree is switched back (when `quorum-state
+#                                         busy` cannot answer, the line says so instead); stdout is still the branch.
 #                                         Neither applies with --worktree, when already on the task's branch, or
 #                                         from a linked worktree (git's own test, not a comparison of paths).
 #                                         With --worktree, check it out in its own git worktree instead, at
@@ -308,36 +311,43 @@ case "${1:-}" in
     case "$cur" in
       "feat/$slug"|"fix/$slug") branch=$cur ;;
       *)
-        # A switch is about to happen. Not while the main working tree is busy, unless --switch-anyway was given.
-        if [ "$anyway" = 0 ]; then
-          # Git says which tree this is, and no path spelling is compared: the check is skipped only when git
-          # answers that this tree is a linked worktree. A failed or empty answer runs it.
-          gd=$(git rev-parse --path-format=absolute --git-dir 2>/dev/null) || gd=""
-          cm=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || cm=""
-          if [ -z "$gd" ] || [ -z "$cm" ] || [ "$gd" = "$cm" ]; then
-            rc=0
-            holders=$("$HERE/quorum-state" busy --except "$slug") || rc=$?
-            if [ "$rc" = 0 ]; then
-              # One part per line of the answer, in its order, read in this shell with no temporary file.
-              held=""; rest=$holders; tab=$'\t'; nl=$'\n'
-              while [ -n "$rest" ]; do
-                line=${rest%%"$nl"*}
-                case "$rest" in *"$nl"*) rest=${rest#*"$nl"} ;; *) rest="" ;; esac
-                kind=${line%%"$tab"*}; a=${line#*"$tab"}
-                case "$kind" in
-                  task) b=${a#*"$tab"}; a=${a%%"$tab"*}; part="task $a is $b" ;;
-                  review-fix) part="$a is being fixed (/quorum:review --fix)" ;;
-                  *) die "could not read what holds the main working tree (quorum-state busy printed: $line), so its branch was not switched" ;;
-                esac
-                held="${held:+$held; }$part"
-              done
+        # A switch is about to happen. Not while the main working tree is busy, unless --switch-anyway was given;
+        # with the flag the helper is still asked, so that the switch can say what it was made over.
+        # Git says which tree this is, and no path spelling is compared: the check is skipped only when git
+        # answers that this tree is a linked worktree. A failed or empty answer runs it.
+        rc=1; held=""
+        gd=$(git rev-parse --path-format=absolute --git-dir 2>/dev/null) || gd=""
+        cm=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || cm=""
+        if [ -z "$gd" ] || [ -z "$cm" ] || [ "$gd" = "$cm" ]; then
+          rc=0
+          holders=$("$HERE/quorum-state" busy --except "$slug") || rc=$?
+          if [ "$rc" = 0 ]; then
+            # One part per line of the answer, in its order, read in this shell with no temporary file.
+            rest=$holders; tab=$'\t'; nl=$'\n'
+            while [ -n "$rest" ]; do
+              line=${rest%%"$nl"*}
+              case "$rest" in *"$nl"*) rest=${rest#*"$nl"} ;; *) rest="" ;; esac
+              kind=${line%%"$tab"*}; a=${line#*"$tab"}
+              case "$kind" in
+                task) b=${a#*"$tab"}; a=${a%%"$tab"*}; part="task $a is $b" ;;
+                review-fix) part="$a is being fixed (/quorum:review --fix)" ;;
+                *)
+                  if [ "$anyway" = 0 ]; then
+                    die "could not read what holds the main working tree (quorum-state busy printed: $line), so its branch was not switched"
+                  fi
+                  # The flag's switch is not stopped by a line this script cannot read: the line is named as it is.
+                  part=$line ;;
+              esac
+              held="${held:+$held; }$part"
+            done
+            if [ "$anyway" = 0 ]; then
               way="quorum-branch start $slug --worktree"
               if [ "$fixflag" = 1 ]; then way="quorum-branch start $slug --fix --worktree"; fi
-              echo "quorum-branch: the main working tree is busy, so its branch was not switched: $held. Build $slug in its own worktree ($way, or /quorum:build --worktree), or pass --switch-anyway to switch the branch here anyway." >&2
+              echo "quorum-branch: the main working tree is busy, so its branch was not switched: $held. Build $slug in its own worktree ($way, or /quorum:build --worktree), or pass --switch-anyway to switch the branch here anyway, which leaves what holds the tree on the wrong branch until it is switched back." >&2
               exit 5
-            elif [ "$rc" != 1 ]; then
-              die "could not tell whether the main working tree is busy (quorum-state busy exited $rc), so its branch was not switched"
             fi
+          elif [ "$rc" != 1 ] && [ "$anyway" = 0 ]; then
+            die "could not tell whether the main working tree is busy (quorum-state busy exited $rc), so its branch was not switched"
           fi
         fi
         if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
@@ -348,6 +358,13 @@ case "${1:-}" in
           git switch -q "$branch"
         else
           git switch -q -c "$branch" "$def"
+        fi
+        # The switch is made. $rc is 1 unless the helper was asked, and then only --switch-anyway comes this far
+        # with another value: say what the switch was made over.
+        if [ "$rc" = 0 ]; then
+          echo "quorum-branch: switched the main working tree's branch although it is busy ($held): what holds it is on the wrong branch until this tree is switched back." >&2
+        elif [ "$rc" != 1 ]; then
+          echo "quorum-branch: switched the main working tree's branch; could not tell whether it was busy (quorum-state busy exited $rc)." >&2
         fi ;;
     esac
     base=$(state get base_sha)

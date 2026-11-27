@@ -89,7 +89,9 @@ what it printed, then ask the user with AskUserQuestion which way to go:
 
 - **A worktree:** build this task in its own worktree. Follow "In its own worktree" above.
 - **Switch anyway:** run `quorum-branch start` again with `--switch-anyway`. The other task's builder and reviewers
-  are then on the wrong branch until this working tree is switched back.
+  are then on the wrong branch until this working tree is switched back. Once it has switched, `start` prints one
+  line on stderr that names what holds the tree (or says it could not tell): show that line to the user. Stdout is
+  still the branch alone.
 - **Stop:** change nothing, say what holds the working tree, and stop.
 
 If you came to this paragraph from the worktree path (`start --worktree` exited 3 or 4, or you have no
