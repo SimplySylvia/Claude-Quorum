@@ -21,5 +21,7 @@
   wrong branch until it is switched back. The check comes before the uncommitted-changes
   check. There is no refusal with `--worktree`, when the tree is already on the task's branch, or from inside a
   linked worktree. The build then asks which way to go: a worktree, switch anyway, or stop. A build that removes
-  the worktree it had just made, because the host has no `EnterWorktree`, now also clears the `base_sha` that
-  attempt recorded, so stopping there does not leave the task counted as holding the main working tree.
+  the task's worktree, because the host has no `EnterWorktree`, now also clears the task's `base_sha` when its
+  branch has no commit of its own, on a first run and on a retried one, so a task nothing was built for is not
+  left counted as holding the main working tree. A task whose branch has commits keeps its `base_sha` and counts
+  as in the main working tree from then on, and the build says so if it stops at the question.
