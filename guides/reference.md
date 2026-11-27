@@ -23,7 +23,7 @@
 | `/quorum-dashboard` | Shows or hides the dashboard pane | |
 
 <details>
-<summary><b>Agents</b>: what each of the 15 sees and does</summary>
+<summary><b>Agents</b>: what each of the 15 sees and does, and the builder's build checklist</summary>
 
 | Agent | Sees | Job |
 |---|---|---|
@@ -46,8 +46,9 @@
 ### The builder's build checklist
 
 The `builder` follows four rules in every build and every fix round. This passage summarises them: the rules
-themselves are in `agents/builder.md` ("Build checklist" and "Your final reply"), and where the build shows the
-Not verified item is in `skills/build/steps.md`. If this passage and those files differ, the files govern.
+themselves are in [`agents/builder.md`](../agents/builder.md) ("Build checklist" and "Your final reply"), and where
+the build shows the Not verified item is in [`skills/build/steps.md`](../skills/build/steps.md). If this passage and
+those files differ, the files govern.
 
 - **Reach.** Before it changes a function, a command, a flag, a file or output format, or the wording of a rule, it
   finds the callers (by searching the repo for the name) and the sibling forms: other places that do the same thing
@@ -72,16 +73,21 @@ The builder's final reply has a **Not verified** item: what it did not check. It
 - callers and sibling forms it found and did not open.
 
 When there is nothing to name, the item reads `Not verified: nothing`. `/quorum:build` shows the item in one of
-three places. On the two one-line forms (the line a `/quorum:run` keeps, and a sliced build's step line) an item
-that is `nothing` is left out, so a line with no `not verified` note means the builder named nothing unverified.
-That is not the same as a reply with no item at all: for that, the build says
-`the builder gave no Not verified line` in that same place and goes on.
+three places, each of them in its reply on screen, in the chat: the build's report is that reply, not a file. On
+the two one-line forms (the line a `/quorum:run` keeps, and a sliced build's step line) an item that is `nothing`
+is left out, so a line with no `not verified` note means the builder named nothing unverified. That is not the
+same as a reply with no item at all: for that, the build says `the builder gave no Not verified line` in that same
+place and goes on (the table's last column).
 
-| Build | Where the item is shown | When the item is `nothing` |
-|---|---|---|
-| One builder (a whole plan, or the fast path) | In the build's report, by name, with the rest of the builder's report | Shown as it is |
-| The same build inside a `/quorum:run`, which keeps one line per stage | On that line, as `; not verified: <the item>` | Left out |
-| A sliced build (one builder per step) | On each step's line, as `; not verified: <the item>` after the commit | Left out |
+| Build | Where the item is shown | When the item is `nothing` | When the reply has no item |
+|---|---|---|---|
+| One builder (a whole plan, or the fast path) | In the `/quorum:build` reply on screen, by name, with the rest of the builder's report | Shown as it is | One line in that reply: `the builder gave no Not verified line` |
+| The same build inside a `/quorum:run`, which keeps one line per stage | On that line, as `; not verified: <the item>` | Left out | On that line: `; the builder gave no Not verified line` |
+| A sliced build (one builder per step) | On each step's line, as `; not verified: <the item>` after the commit | Left out | On that step's line, after the commit: `; the builder gave no Not verified line` |
+
+A first build's builder reply is not saved to a file, so the reply on screen is the only place its item is shown. A
+fix round's builder reply (in `/quorum:review-loop`) is saved as `.tasks/<slug>/review/builder.md`, each round's over
+the last; the review loop does not show that round's item, so read it there.
 
 </details>
 
