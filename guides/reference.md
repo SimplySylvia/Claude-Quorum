@@ -95,6 +95,9 @@ The `code-reviewer` reads a diff through five detail lenses and a lean lens. Thi
 lenses themselves are in [`agents/code-reviewer.md`](../agents/code-reviewer.md) ("Personas"). If this passage and
 that file differ, the file governs.
 
+Each `code-reviewer` is started with one of three personas: the Logic & Edge-Case Hunter, the Architecture,
+Security & Drift Hunter, or the Test Adequacy Hunter. The Persona column says which one carries each lens.
+
 | Lens | Persona | Runs on | Looks for |
 |---|---|---|---|
 | **Sibling call forms** | Logic & Edge-Case Hunter | every tier, the fast path and a standalone `/quorum:review` | When the diff changes what a function, command, flag or format does or takes: another form of the same thing (another caller, a copy of the logic, another flag or mode) that the change did not update and that now behaves wrongly |
@@ -104,15 +107,17 @@ that file differ, the file governs.
 | **A check weakened inline** | Logic & Edge-Case Hunter | every tier, the fast path and a standalone `/quorum:review` | A change that makes a check pass by loosening it, in the code or in its tests: a relaxed assertion, an added skip, a new lint-ignore comment, a widened tolerance or timeout, an error caught so a test passes |
 | **Lean** | Architecture, Security & Drift Hunter | MEDIUM and HIGH reviews, in a task or a standalone `/quorum:review`; not LOW or the fast path | Over-built code on lines the diff changed: code that does more than the requirement needs, such as an option or parameter nothing uses, an abstraction with one user, handling for a case that cannot happen, or a setting nobody sets |
 
-A lean finding is always a `[NIT]`, never `[IMPORTANT]`: it never blocks, the builder is not asked to fix it, and it
-counts toward the nit cap (`nit_cap`, 2 by default), so it is listed only when it is among the most confident nits
-kept.
+A finding's tag says whether it blocks: an `[IMPORTANT]` finding blocks the task and goes to the builder to fix; a
+`[NIT]` never blocks. A lean finding is always a `[NIT]`, never `[IMPORTANT]`: it never blocks, the builder is not
+asked to fix it, and it counts toward the nit cap (`nit_cap`, 2 by default), so it is listed only when it is among
+the most confident nits kept.
 
-A finding on a lint-ignore line the change added or changed is no longer dropped before the vote. `quorum-findings
-scope` still drops one on a lint-ignore line the change did not touch.
+A finding on a lint-ignore line the change added or changed is kept for the vote. `quorum-findings scope` drops
+one on a lint-ignore line the change did not touch.
 
-The Logic & Edge-Case Hunter says in each finding's Mechanism how it confirmed it: by a read-only command, or by
-tracing the input through the code by reading.
+A finding's `Mechanism:` line states the concrete failure: the input or state, and what goes wrong. The Logic &
+Edge-Case Hunter says in each finding's Mechanism how it confirmed it: by a read-only command, or by tracing the
+input through the code by reading.
 
 The lenses apply to a review of a diff, not to plan mode or map mode.
 
