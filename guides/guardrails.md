@@ -41,8 +41,8 @@
 - **No silent reviewers.** A reviewer that returns nothing, or a reply without a summary, is rerun once. If it fails
   again, the round stops instead of converging without it.
 - **Findings stay on the change.** Before the voter, `quorum-findings scope` drops findings on lines the diff
-  doesn't change, or on a line with a lint-ignore comment. It keeps `[PRE-EXISTING]` ones, and says why for each
-  drop.
+  doesn't change, or on a line with a lint-ignore comment that the diff did not add or change. It keeps
+  `[PRE-EXISTING]` ones, and says why for each drop.
 - **Hard caps.** At most 3 review rounds, then `HALTED` with a post-mortem and two redesign options.
 - **Quiet outside a task.** Apart from the secret guard and the report hook, the hooks do nothing unless a task is
   building, in review, or escalated, a blind test is running, or the session is running `/quorum:run` or working on

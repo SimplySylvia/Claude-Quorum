@@ -113,8 +113,9 @@ Let N = `quorum-state get round` + 1. Stop the loop if N > max_rounds (see step 
    again), `quorum-state log` a block `## Round <N> stopped` naming the reviewer and what came back, and tell the
    user. A round never converges with a reviewer missing.
 5. **Scope, then vote.** In `round-<N>/`, `quorum-findings scope <RANGE> candidates.md > in-scope.md 2> out-of-scope.md`
-   drops the findings whose line the range doesn't change (or that sit on a lint-ignore comment), each with its
-   reason, before the voter spends time on them. If `in-scope.md` holds no findings, there's nothing to vote on:
+   drops the findings whose line the range doesn't change (or that sit on a lint-ignore comment, when the range did
+   not add or change that line), each with its reason, before the voter spends time on them. If `in-scope.md` holds
+   no findings, there's nothing to vote on:
    `quorum-findings summary in-scope.md > survivors.md`, and go to step 6. Otherwise start `quorum:verifier-voter`
    with:
 

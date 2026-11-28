@@ -155,9 +155,10 @@ MD
 @test "scope: keeps findings on or near changed lines, and drops the rest, saying why" {
   make_repo
   mkdir app && seq 1 40 | sed 's/^/x = /' > app/report.py && cp app/report.py app/other.py
+  sed -i.bak '30s/.*/z = 1  # noqa: E501/' app/report.py && rm app/report.py.bak
   git add -A && git -c user.name=t -c user.email=t@example.com commit -qm base
   base=$(git rev-parse HEAD)
-  sed -i.bak '20s/.*/y = parse(row)/; 30s/.*/z = 1  # noqa: E501/' app/report.py && rm app/report.py.bak
+  sed -i.bak '20s/.*/y = parse(row)/; 31s/.*/w = 2/' app/report.py && rm app/report.py.bak
   git -c user.name=t -c user.email=t@example.com commit -qam change
   cat > candidates.md <<'MD'
 ## logic.md
@@ -198,14 +199,16 @@ MD
   cleanup_repo
 }
 
-# scope_repo: in the current repo, commit app/x.py and app/other.py (40 lines each) as the base, then change line 3
-# and give line 30 a noqa comment in app/x.py. Sets SBASE to the base commit. The [[ ]] checks in the scope tests end
-# in `|| return 1` because bash 3.2 doesn't stop a test on a failed [[ ]] that isn't its last command.
+# scope_repo: in the current repo, commit app/x.py and app/other.py (40 lines each) as the base, with a noqa comment
+# on line 30 of app/x.py, then change lines 3 and 31 of app/x.py: line 30 is untouched, one line from a change. Sets
+# SBASE to the base commit. The [[ ]] checks in the scope tests end in `|| return 1` because bash 3.2 doesn't stop a
+# test on a failed [[ ]] that isn't its last command.
 scope_repo() {
   mkdir -p app && seq 1 40 | sed 's/^/x = /' > app/x.py && cp app/x.py app/other.py
+  sed -i.bak '30s/.*/z = 1  # noqa: E501/' app/x.py && rm app/x.py.bak
   git add -A && git -c user.name=t -c user.email=t@example.com commit -qm base
   SBASE=$(git rev-parse HEAD)
-  sed -i.bak '3s/.*/y = parse(row)/; 30s/.*/z = 1  # noqa: E501/' app/x.py && rm app/x.py.bak
+  sed -i.bak '3s/.*/y = parse(row)/; 31s/.*/w = 2/' app/x.py && rm app/x.py.bak
   git -c user.name=t -c user.email=t@example.com commit -qam change
 }
 
@@ -307,5 +310,83 @@ MD
   [[ "$output" != *"app/x.py:30"* ]] || return 1
   [[ "$stderr" == *"DROP [NIT] app/x.py:30 — long line — out of scope: line 30 has a lint-ignore comment"* ]] || return 1
   cd "$WORK"
+  cleanup_repo
+}
+
+@test "scope keeps a finding on a lint-ignore line the range added, in each of the 11 forms" {
+  make_repo
+  mkdir app && seq 1 5 | sed 's/^/x = /' > app/x.py
+  git add -A && git -c user.name=t -c user.email=t@example.com commit -qm base
+  base=$(git rev-parse HEAD)
+  forms=('# noqa' '// eslint-disable-line' '//nolint' '// @ts-ignore' '// @ts-expect-error' '#[allow(dead_code)]'
+    '// NOSONAR' '# pylint: disable=invalid-name' '# rubocop: disable Style/For' '# type: ignore' '# nosec')
+  # The range appends one line per form, lines 6 to 16, and each gets a finding.
+  : > "$BATS_TEST_TMPDIR/added.md"
+  for i in "${!forms[@]}"; do
+    printf 'y = %s  %s\n' "$i" "${forms[$i]}" >> app/x.py
+    printf '[NIT] app/x.py:%s — added line, form %s\nConfidence: 70\n\n' "$((i + 6))" "$i" >> "$BATS_TEST_TMPDIR/added.md"
+  done
+  git -c user.name=t -c user.email=t@example.com commit -qam change
+  run --separate-stderr "$BIN/quorum-findings" scope "$base..HEAD" "$BATS_TEST_TMPDIR/added.md"
+  [ "$status" -eq 0 ]
+  dropped=$(printf '%s\n' "$stderr" | grep -c -F 'has a lint-ignore comment' || true)
+  for i in "${!forms[@]}"; do
+    [[ "$output" == *"[NIT] app/x.py:$((i + 6)) — added line, form $i"* ]] \
+      || { echo "form ${forms[$i]} (line $((i + 6))) not kept; $dropped 'has a lint-ignore comment' lines on stderr"; return 1; }
+  done
+  [ "$dropped" -eq 0 ] || { echo "$dropped 'has a lint-ignore comment' lines on stderr"; return 1; }
+  cleanup_repo
+}
+
+@test "scope keeps a finding on a lint-ignore line the range changed" {
+  make_repo
+  mkdir app && seq 1 12 | sed 's/^/x = /' > app/x.py
+  sed -i.bak '10s/.*/j = 10  # noqa/' app/x.py && rm app/x.py.bak
+  git add -A && git -c user.name=t -c user.email=t@example.com commit -qm base
+  base=$(git rev-parse HEAD)
+  sed -i.bak '10s/.*/j = 100  # noqa/' app/x.py && rm app/x.py.bak
+  git -c user.name=t -c user.email=t@example.com commit -qam change
+  printf '%s\n' '[NIT] app/x.py:10 — changed lint-ignore line' 'Confidence: 61' > "$BATS_TEST_TMPDIR/changed.md"
+  run --separate-stderr "$BIN/quorum-findings" scope "$base..HEAD" "$BATS_TEST_TMPDIR/changed.md"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"[NIT] app/x.py:10 — changed lint-ignore line"* ]] || { echo "not kept; stderr: $stderr"; return 1; }
+  [[ "$output" == *"Confidence: 61"* ]] || { echo "no Confidence line in: $output"; return 1; }
+  cleanup_repo
+}
+
+@test "scope drops a finding on an untouched lint-ignore line near a change" {
+  make_repo
+  mkdir app && seq 1 8 | sed 's/^/x = /' > app/x.py && cp app/x.py app/y.py
+  sed -i.bak '2s/.*/b = 2  # noqa/' app/x.py && rm app/x.py.bak
+  git add -A && git -c user.name=t -c user.email=t@example.com commit -qm base
+  base=$(git rev-parse HEAD)
+  # Line 2 of app/x.py is untouched and one line from the change at line 3; another file's hunk covers line number 2.
+  sed -i.bak '3s/.*/c = 33/' app/x.py && rm app/x.py.bak
+  sed -i.bak '2s/.*/b = 22/' app/y.py && rm app/y.py.bak
+  git -c user.name=t -c user.email=t@example.com commit -qam change
+  printf '%s\n' '[NIT] app/x.py:2 — untouched lint-ignore line' 'Confidence: 70' > "$BATS_TEST_TMPDIR/near.md"
+  run --separate-stderr "$BIN/quorum-findings" scope "$base..HEAD" "$BATS_TEST_TMPDIR/near.md"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"app/x.py:2"* ]] || { echo "kept: $output"; return 1; }
+  printf '%s\n' "$stderr" | grep -qxF 'DROP [NIT] app/x.py:2 — untouched lint-ignore line — out of scope: line 2 has a lint-ignore comment' \
+    || { echo "no DROP line; stderr: $stderr"; return 1; }
+  cleanup_repo
+}
+
+@test "scope drops a finding on an untouched lint-ignore line directly above a deleted line" {
+  make_repo
+  mkdir app && seq 1 8 | sed 's/^/x = /' > app/x.py
+  sed -i.bak '5s/.*/t = 20  # nosec/' app/x.py && rm app/x.py.bak
+  git add -A && git -c user.name=t -c user.email=t@example.com commit -qm base
+  base=$(git rev-parse HEAD)
+  # The range only deletes the line under the nosec line, so its one hunk has no line of its own.
+  sed -i.bak '6d' app/x.py && rm app/x.py.bak
+  git -c user.name=t -c user.email=t@example.com commit -qam change
+  printf '%s\n' '[NIT] app/x.py:5 — lint-ignore line above a deletion' 'Confidence: 70' > "$BATS_TEST_TMPDIR/above.md"
+  run --separate-stderr "$BIN/quorum-findings" scope "$base..HEAD" "$BATS_TEST_TMPDIR/above.md"
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"app/x.py:5"* ]] || { echo "kept: $output"; return 1; }
+  printf '%s\n' "$stderr" | grep -qxF 'DROP [NIT] app/x.py:5 — lint-ignore line above a deletion — out of scope: line 5 has a lint-ignore comment' \
+    || { echo "no DROP line; stderr: $stderr"; return 1; }
   cleanup_repo
 }
