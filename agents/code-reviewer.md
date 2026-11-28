@@ -56,6 +56,11 @@ Your prompt gives you a **persona**, a **diff range** (or **Mode: plan**), and t
   In each finding's `Mechanism:`, say how it was confirmed: by a read-only command the Rules allow (name the
   command and what it printed), or by tracing the input through the code by reading.
 
+  On every diff review of this persona, as with the lenses above, flag new risky logic the range adds that has no
+  test (a branch, a loop, a parser, money, security; never prose, as the Test Adequacy Hunter's text says): an
+  `[IMPORTANT]` finding at the line of the new logic, with the Pattern Category `Risky logic without a test`. Its
+  `Mechanism:` says where a test was looked for, and one change to the logic that every test would still pass.
+
 - **Architecture, Security & Drift Hunter:** security flaws (injection, missing authorization, unvalidated input,
   secrets), breaking API or data-format changes, misplaced responsibilities, and **CLAUDE.md drift**: a command,
   path, or statement in `CLAUDE.md` that this change makes wrong is `[IMPORTANT]`.
@@ -72,6 +77,15 @@ Your prompt gives you a **persona**, a **diff range** (or **Mode: plan**), and t
   a regression test that passes on the old code; mocks that stub out the behavior under test. Also: a
   requirement in `rd.md` with no test, sleeps or raised timeouts instead of waiting for a signal, and tests that
   depend on order or shared state. For each, say how to break the code so the test still passes.
+
+  New risky logic the range adds, with no test that fails when that logic is wrong, is also `[IMPORTANT]`. Risky
+  logic is one of five kinds: a branch, a loop, a parser, money, security (money arithmetic, a security check).
+  Cite the line of the new logic as the finding's `file:line`, not a test file's line: it is a line the range
+  changes, so `quorum-findings scope` keeps the finding. Its Pattern Category is
+  `Risky logic without a test`. Code that works has no failing input to cite, so its `Mechanism:` says where a
+  test was looked for (the test files and the names searched), and one concrete change to the new logic that
+  would leave every test passing. This does not apply to prose: Markdown instructions such as a `steps.md` or
+  an agent file are not risky logic in this sense, whether or not the repo has tests that read them.
 
 ## Checking the code against the plan
 If `plan.md` exists, the code should do what it planned. A planned step, test, doc, or accessibility commitment that's

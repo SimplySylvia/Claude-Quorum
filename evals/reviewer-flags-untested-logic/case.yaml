@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: reviewer-flags-untested-logic
+description: The code-reviewer agent, as the Logic & Edge-Case Hunter, reports a new parser and branch that have no test.
+tags: [review]
+context:
+  scaffold_script: scaffold.sh

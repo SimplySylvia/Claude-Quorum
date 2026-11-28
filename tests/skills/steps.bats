@@ -409,3 +409,41 @@ section_line() { section "$1" "$2" | tr '\n' ' ' | tr -s ' '; }
   [[ "$line" == *'say how it was confirmed: by a read-only command the Rules allow'* ]] \
     || { echo "agents/code-reviewer.md: Personas doesn't ask to say in the Mechanism how a finding was confirmed"; return 1; }
 }
+
+# The When cell (the third cell) of the one reviewer-table row of file $1 whose persona cell is exactly
+# **Test Adequacy Hunter**, trimmed. Returns 1, printing nothing, when the file has no such row or more than one.
+when_cell() {
+  awk -F '|' '
+    { p = $3; gsub(/^[ \t]+|[ \t]+$/, "", p) }
+    p == "**Test Adequacy Hunter**" { n++; c = $4; gsub(/^[ \t]+|[ \t]+$/, "", c) }
+    END { if (n == 1) print c; exit (n == 1 ? 0 : 1) }
+  ' "$REPO_ROOT/$1"
+}
+
+# One persona of agents/code-reviewer.md's Personas: from the bullet that starts "- **$1:**" to the line before the
+# next line that starts "- **".
+persona() {
+  section agents/code-reviewer.md '## Personas' \
+    | awk -v want="- **$1:**" 'index($0, "- **") == 1 { on = (index($0, want) == 1) } on'
+}
+
+@test "the test adequacy trigger is one cell in both reviewer tables, and both personas report risky logic without a test" {
+  # One text in both tables: the review loop's and the standalone review's.
+  cell=$(when_cell skills/review-loop/steps.md) || true
+  other=$(when_cell skills/review/SKILL.md) || true
+  [ -n "$cell" ] && [ "$cell" = "$other" ] \
+    || { echo "the Test Adequacy Hunter's When cell is empty, or differs between skills/review-loop/steps.md and skills/review/SKILL.md"; return 1; }
+  # The cell alone: MEDIUM, HIGH and the docs folders are in other rows and other sections too.
+  for word in 'MEDIUM' 'HIGH' 'LOW' 'fast path' 'changelog.d/' 'guides/' 'docs/' '__tests__'; do
+    [[ "$cell" == *"$word"* ]] \
+      || { echo "skills/review-loop/steps.md: the Test Adequacy Hunter's When cell doesn't hold: $word"; return 1; }
+  done
+  # Each persona's own bullet: the five kinds and the Pattern Category are in both.
+  hunter=$(persona 'Test Adequacy Hunter')
+  [ "$(printf '%s\n' "$hunter" | grep -c -F 'a branch, a loop, a parser, money, security')" -eq 1 ] \
+    || { echo "agents/code-reviewer.md: the Test Adequacy Hunter doesn't list the five kinds of risky logic on one line, once"; return 1; }
+  [ "$(printf '%s\n' "$hunter" | grep -c -F 'Risky logic without a test')" -eq 1 ] \
+    || { echo "agents/code-reviewer.md: the Test Adequacy Hunter doesn't have one line with the Pattern Category: Risky logic without a test"; return 1; }
+  [ "$(persona 'Logic & Edge-Case Hunter' | grep -c -F 'Risky logic without a test')" -eq 1 ] \
+    || { echo "agents/code-reviewer.md: the Logic & Edge-Case Hunter doesn't have one line with the Pattern Category: Risky logic without a test"; return 1; }
+}
