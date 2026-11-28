@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: reviewer-lens-weakened-check
+description: The code-reviewer agent reports a test assertion the change loosened, in a finding at the test file.
+tags: [review]
+context:
+  scaffold_script: scaffold.sh

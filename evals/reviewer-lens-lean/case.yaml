@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: reviewer-lens-lean
+description: The code-reviewer agent reports a parameter nothing uses as a [NIT], with no [IMPORTANT] at that file.
+tags: [review]
+context:
+  scaffold_script: scaffold.sh
