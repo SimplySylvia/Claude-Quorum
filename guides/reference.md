@@ -23,7 +23,7 @@
 | `/quorum-dashboard` | Shows or hides the dashboard pane | |
 
 <details>
-<summary><b>Agents</b>: what each of the 15 sees and does</summary>
+<summary><b>Agents</b>: what each of the 15 sees and does, and the builder's build checklist</summary>
 
 | Agent | Sees | Job |
 |---|---|---|
@@ -31,7 +31,7 @@
 | `source-verifier` | the claims a script couldn't settle, and the pinned versions | Reopens each cited page: supported, unsupported (dropped), wrong version, or unreachable |
 | `spec-reviewer` | `rd.md`, `eval.md`, research, a map's decisions, the code | Feasibility Critic (does the spec match the code?) or Spec Improver (clear, testable, covered?). In decision mode, checks a map's decision against the code and the map |
 | `planner` | `rd.md`, `eval.md`, research, a map's decisions, mockup, the code, plan-review findings | Writes `plan.md` (files, reuse, tests, docs, a11y, security; expand–contract for wide refactors) and revises it |
-| `builder` | spec, plan, checks, `CLAUDE.md`, surviving findings | Builds from `plan.md` and fixes code; one commit per round; notes deviations from the plan |
+| `builder` | spec, plan, checks, `CLAUDE.md`, surviving findings | Builds from `plan.md` and fixes code; one commit per round; notes deviations from the plan. It works from a build checklist of four rules (reach, reuse, a test for risky logic, moved code keeps its guards) and reports what it did not verify; the build stage shows that **Not verified** line in its report. See [The builder's build checklist](#the-builders-build-checklist), under this table |
 | `prover` | `eval.md`, `CLAUDE.md` | Runs the eval.md checks its prompt names (the build proof leaves out `Final proof only.` rows; the final proof runs all), fail-before-fix rows in a temporary worktree; reports PASS/FAIL with output |
 | `code-reviewer` | its diff range, the plan, or a map's `tasks.md`; spec, `CLAUDE.md`, `REVIEW.md` | Logic & edge cases; architecture, security & drift; or test adequacy. Flags code that drifts from the plan, and in map mode tasks that aren't real slices or wait on the wrong things |
 | `pattern-auditor` | its diff range, the plan, or a map's `tasks.md`; `CLAUDE.md`, `REVIEW.md`, repo rules, the rest of the repo | Reinvented helpers, broken conventions and repo rules; every finding cites the precedent |
@@ -42,6 +42,52 @@
 | `blind-user` | the user goal and the app's entry point | Uses the running app; blocked from reading source |
 | `friction-triager` | blind report, spec, branch diff | Sorts friction into caused, related, data gap, or unrelated; drafts follow-ups |
 | `pr-writer` | spec, state log, proof, diff, the repo's PR template | Drafts the PR description, ending with its merge danger (a one-way or two-way door, and the blast radius), and lists commits that must not ship |
+
+### The builder's build checklist
+
+The `builder` follows four rules in every build and every fix round. This passage summarises them: the rules
+themselves are in [`agents/builder.md`](../agents/builder.md) ("Build checklist" and "Your final reply"), and where
+the build shows the Not verified item is in [`skills/build/steps.md`](../skills/build/steps.md). If this passage and
+those files differ, the files govern.
+
+- **Reach.** Before it changes a function, a command, a flag, a file or output format, or the wording of a rule, it
+  finds the callers (by searching the repo for the name) and the sibling forms: other places that do the same thing
+  in another form, such as a copy of the logic in another script or the same sentence in another file. It changes
+  each one that needs it, or leaves it on purpose.
+- **Reuse.** Before it writes new code the plan does not name, it uses what exists, in this order: what the repo
+  has, then the language's standard library, then a dependency the repo already has installed. It never adds a
+  dependency to avoid writing code.
+- **Risky logic.** Risky logic is one of five kinds: a branch, a loop, a parser, money (arithmetic on money), or
+  security (a security check). Each new piece leaves at least one test that fails when the logic is wrong, even
+  when no `eval.md` row and no plan row names a test. The builder shows the test can fail: it saw it fail before
+  the code existed, or it breaks the logic once, quotes the failure, and puts the line back.
+- **Moved code keeps its guards.** When it moves, extracts, inlines or rewrites code, every check that ran before
+  still runs after: input validation, error handling, permission and security checks, empty and missing-value
+  guards, locks, and cleanup.
+
+The builder's final reply has a **Not verified** item: what it did not check. It names each of these that applies:
+
+- `eval.md` rows it did not run, and why;
+- platforms, shells or modes the change runs on that it did not run;
+- risky logic left with no test;
+- callers and sibling forms it found and did not open.
+
+When there is nothing to name, the item reads `Not verified: nothing`. `/quorum:build` shows the item in one of
+three places, each of them in its reply on screen, in the chat: the build's report is that reply, not a file. On
+the two one-line forms (the line a `/quorum:run` keeps, and a sliced build's step line) an item that is `nothing`
+is left out, so a line with no `not verified` note means the builder named nothing unverified. That is not the
+same as a reply with no item at all: for that, the build says `the builder gave no Not verified line` in that same
+place and goes on (the table's last column).
+
+| Build | Where the item is shown | When the item is `nothing` | When the reply has no item |
+|---|---|---|---|
+| One builder (a whole plan, or the fast path) | In the `/quorum:build` reply on screen, by name, with the rest of the builder's report | Shown as it is | One line in that reply: `the builder gave no Not verified line` |
+| The same build inside a `/quorum:run`, which keeps one line per stage | On that line, as `; not verified: <the item>` | Left out | On that line: `; the builder gave no Not verified line` |
+| A sliced build (one builder per step) | On each step's line, as `; not verified: <the item>` after the commit | Left out | On that step's line, after the commit: `; the builder gave no Not verified line` |
+
+A first build's builder reply is not saved to a file, so the reply on screen is the only place its item is shown. A
+fix round's builder reply (in `/quorum:review-loop`) is saved as `.tasks/<slug>/review/builder.md`, each round's over
+the last; the review loop does not show that round's item, so read it there.
 
 </details>
 
