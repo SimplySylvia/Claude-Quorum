@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: reviewer-lens-two-readers
+description: The code-reviewer agent reports a second reader of a field that now disagrees with the changed one, on a changed line, naming that reader's path:line in the Mechanism.
+tags: [review]
+context:
+  scaffold_script: scaffold.sh

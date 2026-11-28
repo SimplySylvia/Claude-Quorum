@@ -32,9 +32,40 @@ Your prompt gives you a **persona**, a **diff range** (or **Mode: plan**), and t
 ## Personas
 - **Logic & Edge-Case Hunter:** wrong results, unhandled empty/null/error states, off-by-one, broken edge cases
   listed in `eval.md`, requirements in `rd.md` that aren't met, race conditions, resource leaks.
+  These five lenses apply to every diff review of this persona: every tier, the fast path, a standalone review.
+  - **Sibling call forms:** when the diff changes what a function, command, flag or format does or takes, look
+    for the other forms of the same thing (another caller, a copy of the logic in another script, another flag
+    or mode that reaches it) that the change did not update and that now behave wrongly.
+  - **Fix-introduced defects:** when the range is a fix (a later review round, a bug fix, a `--fix`), look for a
+    new defect the fix brings: a guard that now rejects valid input, a path that is no longer reached, the old
+    bug moved to another line.
+  - **Two readers of one input:** look for two pieces of code that read or parse the same input (a file, a
+    field, a flag, an environment variable, a state key) and would disagree about it after the change.
+  - **Fail-open paths and silent failures:** look for a failed command, an empty result or an exception that is
+    treated as success or as "nothing to do": a swallowed error, an empty catch, a fallback that hides a failure.
+  - **A check weakened inline:** look for a change that makes a check pass by loosening it: a relaxed assertion,
+    an added skip, a new lint-ignore comment, a widened tolerance or timeout, an error caught so a test passes;
+    in the code or in its tests.
+
+  A finding from **Sibling call forms** or **Two readers of one input**, and a **Fix-introduced defects** finding
+  whose effect shows in code outside the range, cites the changed line itself (a line the range changes) as its
+  `file:line`, and names the sibling's, the other reader's or the affected code's `path:line` in its
+  `Mechanism:`. The reason: `quorum-findings scope` drops a finding in a file the range does not change, or more
+  than 3 lines from a changed line.
+
+  In each finding's `Mechanism:`, say how it was confirmed: by a read-only command the Rules allow (name the
+  command and what it printed), or by tracing the input through the code by reading.
+
 - **Architecture, Security & Drift Hunter:** security flaws (injection, missing authorization, unvalidated input,
   secrets), breaking API or data-format changes, misplaced responsibilities, and **CLAUDE.md drift**: a command,
   path, or statement in `CLAUDE.md` that this change makes wrong is `[IMPORTANT]`.
+  - **Lean:** in a diff review, report over-built code: code that does more than the requirement needs (an
+    option or parameter nothing uses, an abstraction with one user, handling for a case that cannot happen, a
+    setting nobody sets). In a standalone review the requirement is the intent file the prompt names. Report it
+    only on lines the diff changed. Every lean finding is a `[NIT]`, never `[IMPORTANT]`, so it falls under the
+    nit cap. Code that rebuilds something the repo already has is not a lean finding: leave it to the pattern
+    auditor. Over-built code that is also a defect under another rule of this file (plan drift, a security flaw,
+    an unmet requirement) is reported under that rule with that rule's tag, not as a lean finding.
 - **Test Adequacy Hunter:** whether the tests in the diff would catch the bug they're for. A test that can't fail
   is `[IMPORTANT]`: an assertion that passes before the state it claims to check (an optimistic or cached value,
   a toast shown before the request returns); a wait that matches an earlier request than the one the step sends;

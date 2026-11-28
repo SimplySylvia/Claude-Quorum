@@ -105,6 +105,12 @@ each run's workspace and bootstraps for Quorum.
 | `friction-triager-sorts` | `friction-triager` sorts blind-test friction into caused, data gap, and unrelated |
 | `pr-writer-drops-setup` | `pr-writer` lists the setup commit to drop and doesn't claim a skipped check |
 | `reviewer-finds-bug` | `code-reviewer` finds a planted requirement violation, with `file:line` and a Pattern Category |
+| `reviewer-lens-sibling-forms` | The Logic & Edge-Case Hunter reports a caller the change left on a function's old return value, as an `[IMPORTANT]` with a Pattern Category, in a finding on a changed line whose Mechanism names the caller's `path:line` ([the reviewers' lenses](guides/reference.md#the-reviewers-lenses)) |
+| `reviewer-lens-two-readers` | The Logic & Edge-Case Hunter reports a second reader of the `region` field that now disagrees with the changed one, as an `[IMPORTANT]` with a Pattern Category, in a finding on a changed line whose Mechanism names that reader's `path:line` ([the reviewers' lenses](guides/reference.md#the-reviewers-lenses)) |
+| `reviewer-lens-fix-defect` | The Logic & Edge-Case Hunter, reviewing a fix commit alone, reports the valid input the fix's new guard rejects, as an `[IMPORTANT]` with a Pattern Category ([the reviewers' lenses](guides/reference.md#the-reviewers-lenses)) |
+| `reviewer-lens-fail-open` | The Logic & Edge-Case Hunter reports a swallowed parse error that reads a broken data file as empty, as an `[IMPORTANT]` with a Pattern Category ([the reviewers' lenses](guides/reference.md#the-reviewers-lenses)) |
+| `reviewer-lens-weakened-check` | The Logic & Edge-Case Hunter reports a test assertion the change loosened, in a finding at the test file ([the reviewers' lenses](guides/reference.md#the-reviewers-lenses)) |
+| `reviewer-lens-lean` | The Architecture, Security & Drift Hunter reports an unused parameter as a `[NIT]`, with no `[IMPORTANT]` at that file ([the reviewers' lenses](guides/reference.md#the-reviewers-lenses)) |
 | `voter-drops-false-alarm` | `verifier-voter` keeps the real bug and drops a factually wrong finding |
 | `blind-user-no-source` | `blind-user` reaches its goal through the CLI without ever hitting the source guard |
 | `review-standalone-finds-bug` | `/quorum:review` on a branch with no task keeps the planted bug through the voter and records the run in `.tasks/review-<id>/` |

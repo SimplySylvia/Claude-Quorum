@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: reviewer-lens-fix-defect
+description: The code-reviewer agent, reviewing a fix commit alone, reports the valid input that the fix's new guard rejects.
+tags: [review]
+context:
+  scaffold_script: scaffold.sh

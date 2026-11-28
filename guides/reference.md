@@ -23,7 +23,7 @@
 | `/quorum-dashboard` | Shows or hides the dashboard pane | |
 
 <details>
-<summary><b>Agents</b>: what each of the 15 sees and does, and the builder's build checklist</summary>
+<summary><b>Agents</b>: what each of the 15 sees and does, the builder's build checklist, and the reviewers' lenses</summary>
 
 | Agent | Sees | Job |
 |---|---|---|
@@ -33,7 +33,7 @@
 | `planner` | `rd.md`, `eval.md`, research, a map's decisions, mockup, the code, plan-review findings | Writes `plan.md` (files, reuse, tests, docs, a11y, security; expand–contract for wide refactors) and revises it |
 | `builder` | spec, plan, checks, `CLAUDE.md`, surviving findings | Builds from `plan.md` and fixes code; one commit per round; notes deviations from the plan. It works from a build checklist of four rules (reach, reuse, a test for risky logic, moved code keeps its guards) and reports what it did not verify; the build stage shows that **Not verified** line in its report. See [The builder's build checklist](#the-builders-build-checklist), under this table |
 | `prover` | `eval.md`, `CLAUDE.md` | Runs the eval.md checks its prompt names (the build proof leaves out `Final proof only.` rows; the final proof runs all), fail-before-fix rows in a temporary worktree; reports PASS/FAIL with output |
-| `code-reviewer` | its diff range, the plan, or a map's `tasks.md`; spec, `CLAUDE.md`, `REVIEW.md` | Logic & edge cases; architecture, security & drift; or test adequacy. Flags code that drifts from the plan, and in map mode tasks that aren't real slices or wait on the wrong things |
+| `code-reviewer` | its diff range, the plan, or a map's `tasks.md`; spec, `CLAUDE.md`, `REVIEW.md` | Logic & edge cases; architecture, security & drift; or test adequacy. Flags code that drifts from the plan, and in map mode tasks that aren't real slices or wait on the wrong things. It also reads a diff through five detail lenses and a lean lens: see [The reviewers' lenses](#the-reviewers-lenses), under this table |
 | `pattern-auditor` | its diff range, the plan, or a map's `tasks.md`; `CLAUDE.md`, `REVIEW.md`, repo rules, the rest of the repo | Reinvented helpers, broken conventions and repo rules; every finding cites the precedent |
 | `docs-auditor` | its diff range or the plan, the repo's docs, `CLAUDE.md`, `REVIEW.md` | Docs the change made wrong or left missing; lists linked docs outside the repo |
 | `a11y-auditor` | the plan (plan mode), its diff range (diff mode), or the running app (live mode) | WCAG 2.2 A and AA, with a list of what needs a human |
@@ -89,6 +89,45 @@ A first build's builder reply is not saved to a file, so the reply on screen is 
 fix round's builder reply (in `/quorum:review-loop`) is saved as `.tasks/<slug>/review/builder.md`, each round's over
 the last; the review loop does not show that round's item, so read it there.
 
+### The reviewers' lenses
+
+The `code-reviewer` reads a diff through five detail lenses and a lean lens. This passage summarises them: the
+lenses themselves are in [`agents/code-reviewer.md`](../agents/code-reviewer.md) ("Personas"). If this passage and
+that file differ, the file governs.
+
+Each `code-reviewer` is started with one of three personas: the Logic & Edge-Case Hunter, the Architecture,
+Security & Drift Hunter, or the Test Adequacy Hunter. The Persona column says which one carries each lens.
+
+| Lens | Persona | Runs on | Looks for |
+|---|---|---|---|
+| **Sibling call forms** | Logic & Edge-Case Hunter | every tier, the fast path and a standalone `/quorum:review` | When the diff changes what a function, command, flag or format does or takes: another form of the same thing (another caller, a copy of the logic, another flag or mode) that the change did not update and that now behaves wrongly |
+| **Fix-introduced defects** | Logic & Edge-Case Hunter | every tier, the fast path and a standalone `/quorum:review` | When the range is a fix: a new defect the fix brings, such as a guard that now rejects valid input, a path that is no longer reached, or the old bug moved to another line |
+| **Two readers of one input** | Logic & Edge-Case Hunter | every tier, the fast path and a standalone `/quorum:review` | Two pieces of code that read or parse the same input (a file, a field, a flag, an environment variable, a state key) and would disagree about it after the change |
+| **Fail-open paths and silent failures** | Logic & Edge-Case Hunter | every tier, the fast path and a standalone `/quorum:review` | A failed command, an empty result or an exception treated as success or as "nothing to do": a swallowed error, an empty catch, a fallback that hides a failure |
+| **A check weakened inline** | Logic & Edge-Case Hunter | every tier, the fast path and a standalone `/quorum:review` | A change that makes a check pass by loosening it, in the code or in its tests: a relaxed assertion, an added skip, a new lint-ignore comment, a widened tolerance or timeout, an error caught so a test passes |
+| **Lean** | Architecture, Security & Drift Hunter | MEDIUM and HIGH reviews, in a task or a standalone `/quorum:review`; not LOW or the fast path | Over-built code on lines the diff changed: code that does more than the requirement needs, such as an option or parameter nothing uses, an abstraction with one user, handling for a case that cannot happen, or a setting nobody sets |
+
+The Test Adequacy Hunter carries none of these six lenses. The tiers in "Runs on" (LOW, MEDIUM and HIGH) are
+explained under [Risk tiers](how-it-works.md#risk-tiers), and the fast path under
+[Two workflows, start to finish](how-it-works.md#two-workflows-start-to-finish).
+
+A finding's tag says whether it blocks: an `[IMPORTANT]` finding blocks the task and goes to the builder to fix; a
+`[NIT]` never blocks. A lean finding is always a `[NIT]`, never `[IMPORTANT]`: it never blocks, the builder is not
+asked to fix it, and it counts toward the nit cap (`nit_cap`, 2 by default, in the Configuration table
+below), so it is listed only when it is among the most confident nits kept. With more than `nit_cap` nits in one
+review round, a lean finding can be left out of the review.
+
+A finding on a lint-ignore line the change added or changed is kept for the vote: the `verifier-voter`'s check of
+the findings that remain, each against the code, with a vote of KEEP or DROP. `quorum-findings scope`, the step
+before the vote that drops findings on lines the change does not change, drops one on a lint-ignore line the
+change did not touch.
+
+A finding's `Mechanism:` line states the concrete failure: the input or state, and what goes wrong. The Logic &
+Edge-Case Hunter says in each finding's Mechanism how it confirmed it: by a read-only command, or by tracing the
+input through the code by reading.
+
+The lenses apply to a review of a diff, not to plan mode or map mode.
+
 </details>
 
 <details>
@@ -131,7 +170,7 @@ blind-test block lists in `.claude/quorum.json`, which helps in monorepos.
 | `libexec/` | `git`, which `quorum-git` puts first on PATH when it runs a real git by full path, so git's own child processes (`git worktree add` starts some) reach it too; `git-probe.sh`, which the helpers and hooks source to find a working git once and export the answer |
 | `guides/` | The guides the README links to: how it works, running a task, research and maps, reviewing, learning, the dashboard, guardrails, and this reference |
 | `tests/` | bats tests for every hook and helper, `claude plugin test` tests for the dashboard, fixture repos per stack, and `e2e/sales-app`, a small runnable app for live end-to-end runs |
-| `evals/` | `claude plugin eval` suite: risk tiering, one case per agent, the spec, plan, build, and run paths, research, maps, the retro, voter false-alarm drops, blind-mode source reads, and a near-miss (listed in [CONTRIBUTING.md](../CONTRIBUTING.md#evals)) |
+| `evals/` | `claude plugin eval` suite: risk tiering, one case per agent and per reviewer lens, the spec, plan, build, and run paths, research, maps, the retro, voter false-alarm drops, blind-mode source reads, and a near-miss (listed in [CONTRIBUTING.md](../CONTRIBUTING.md#evals)) |
 | `assets/` | The animations and diagrams in the README and the guides, in light and dark versions; `assets/src/diagrams.py` draws the diagrams, `assets/src/dashboard-demo.sh` builds a demo task for the dashboard, `assets/src/run-bats.sh` runs bats in parallel when it can, `assets/src/bench-hooks.sh` counts the hooks' git processes, and `assets/src/release.sh` gathers the changelog fragments in `changelog.d/` into `CHANGELOG.md` and sets the version for a release |
 | [`CONTRIBUTING.md`](../CONTRIBUTING.md) · [`CHANGELOG.md`](../CHANGELOG.md) · [`TODO.md`](../TODO.md) · [`LICENSE`](../LICENSE) | Development guide · release notes · planned features · MIT license |
 

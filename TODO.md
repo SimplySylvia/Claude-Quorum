@@ -94,8 +94,6 @@ cheaper model. Still to do:
 The peers' reviewer lists cover kinds of defect Quorum's six don't name. Add them as lenses that a reviewer turns on
 when the diff calls for them, not as new agents, since agent count is what peers' users complain about most.
 
-- **Silent failures:** swallowed errors, empty catches, fallbacks that hide a failure (Anthropic's and ECC's
-  `silent-failure-hunter`), in the Logic & Edge-Case Hunter.
 - **Data migrations, API contracts, and performance and concurrency** (Compound Engineering's conditional reviewers),
   in the Architecture, Security & Drift Hunter, turned on by migrations, public API files, or hot paths in the diff.
 - **A second opinion from another vendor's model** for HIGH tasks, as an option: an adversarial pass through Codex or
