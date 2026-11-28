@@ -109,13 +109,25 @@ Security & Drift Hunter, or the Test Adequacy Hunter. The Persona column says wh
 
 The Test Adequacy Hunter carries none of these six lenses. Two kinds of path decide when it runs, a docs path (a root
 `.md` file, or anything under the root's `changelog.d/`, `guides/` or `docs/`) and a test path (one with `test`, `spec`,
-`__tests__`, `e2e` or `cypress` in it): on MEDIUM and HIGH it runs when the change touches a test path or any path that
-is not a docs path, on LOW when it touches a test path, and never on the fast path. It and the Logic & Edge-Case Hunter
-both report new risky logic with no test (a branch, a loop, a parser, money, security) as a blocking `[IMPORTANT]`.
+`__tests__`, `e2e` or `cypress` in it): on MEDIUM and HIGH it runs when the range changes a test path or any path that
+is not a docs path, on LOW when it changes a test path, and never on the fast path. It and the Logic & Edge-Case Hunter
+both report new risky logic with no test (a branch, a loop, a parser, money, security) as an `[IMPORTANT]` finding.
+
+The range is the diff range of one review round: the whole branch in round 1, then only the lines added since. The rule
+is applied to each round's range, so a later round whose range changes only docs paths, none of them a test path, does
+not start the Test Adequacy Hunter, and on MEDIUM and HIGH one whose range changes code does. A `.md` file in a
+subfolder outside `changelog.d/`, `guides/` and `docs/`, such as `skills/review/SKILL.md`, is not a docs path. A test
+path is one that contains one of its five words anywhere, inside a longer word too: `app/contest.py` is a test path. A
+path that is both kinds, such as `guides/testing.md`, counts as a test path.
+
+An `[IMPORTANT]` finding blocks the task and goes to the builder to fix. A finding of risky logic with no test sits at
+the line of the new logic, not at a test file's line, and its Pattern Category, the name a finding gives to its kind of
+problem, is `Risky logic without a test`. When both personas report the same logic, the `verifier-voter` merges the two
+into one finding, so the builder gets one.
 
 That rule is the same in a task's review loop and in a standalone `/quorum:review`, which has no fast path: the reviewer
 table in [`skills/review/SKILL.md`](../skills/review/SKILL.md) has the same row. Where the Test Adequacy Hunter does not
-run (the fast path, and a LOW review that touches no test path), the Logic & Edge-Case Hunter, which runs on every
+run (the fast path, and a LOW review that changes no test path), the Logic & Edge-Case Hunter, which runs on every
 review, still reports untested risky logic. Prose is not risky logic: neither persona reports Markdown instructions,
 such as a `steps.md` or an agent file, as logic with no test, whether or not the repo has tests that read them. Such a
 file is not a docs path, though, so on a MEDIUM or HIGH review a change to one still starts the Test Adequacy Hunter.
