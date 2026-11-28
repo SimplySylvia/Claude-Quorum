@@ -114,10 +114,13 @@ explained under [Risk tiers](how-it-works.md#risk-tiers), and the fast path unde
 A finding's tag says whether it blocks: an `[IMPORTANT]` finding blocks the task and goes to the builder to fix; a
 `[NIT]` never blocks. A lean finding is always a `[NIT]`, never `[IMPORTANT]`: it never blocks, the builder is not
 asked to fix it, and it counts toward the nit cap (`nit_cap`, 2 by default, in the Configuration table
-below), so it is listed only when it is among the most confident nits kept.
+below), so it is listed only when it is among the most confident nits kept. With more than `nit_cap` nits in one
+review round, a lean finding can be left out of the review.
 
-A finding on a lint-ignore line the change added or changed is kept for the vote. `quorum-findings scope` drops
-one on a lint-ignore line the change did not touch.
+A finding on a lint-ignore line the change added or changed is kept for the vote: the `verifier-voter`'s check of
+the findings that remain, each against the code, with a vote of KEEP or DROP. `quorum-findings scope`, the step
+before the vote that drops findings on lines the change does not change, drops one on a lint-ignore line the
+change did not touch.
 
 A finding's `Mechanism:` line states the concrete failure: the input or state, and what goes wrong. The Logic &
 Edge-Case Hunter says in each finding's Mechanism how it confirmed it: by a read-only command, or by tracing the
