@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: reviewer-lens-sibling-forms
+description: The code-reviewer agent reports a caller the change left on a function's old return value, on a changed line, naming the caller's path:line in the Mechanism.
+tags: [review]
+context:
+  scaffold_script: scaffold.sh
