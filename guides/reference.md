@@ -107,11 +107,18 @@ Security & Drift Hunter, or the Test Adequacy Hunter. The Persona column says wh
 | **A check weakened inline** | Logic & Edge-Case Hunter | every tier, the fast path and a standalone `/quorum:review` | A change that makes a check pass by loosening it, in the code or in its tests: a relaxed assertion, an added skip, a new lint-ignore comment, a widened tolerance or timeout, an error caught so a test passes |
 | **Lean** | Architecture, Security & Drift Hunter | MEDIUM and HIGH reviews, in a task or a standalone `/quorum:review`; not LOW or the fast path | Over-built code on lines the diff changed: code that does more than the requirement needs, such as an option or parameter nothing uses, an abstraction with one user, handling for a case that cannot happen, or a setting nobody sets |
 
-The Test Adequacy Hunter carries none of these six lenses. It runs on a MEDIUM or HIGH review when the change touches a
-test path (a path with `test`, `spec`, `__tests__`, `e2e` or `cypress`), or any other path that is not a docs path (a
-root `.md` file, or the root's `changelog.d/`, `guides/` or `docs/`); on a LOW review when it touches a test path; and
-never on the fast path. It and the Logic & Edge-Case Hunter both report new risky logic with no test (a branch, a loop,
-a parser, money, security) as an `[IMPORTANT]` finding, which blocks the task.
+The Test Adequacy Hunter carries none of these six lenses. Two kinds of path decide when it runs, a docs path (a root
+`.md` file, or anything under the root's `changelog.d/`, `guides/` or `docs/`) and a test path (one with `test`, `spec`,
+`__tests__`, `e2e` or `cypress` in it): on MEDIUM and HIGH it runs when the change touches a test path or any path that
+is not a docs path, on LOW when it touches a test path, and never on the fast path. It and the Logic & Edge-Case Hunter
+both report new risky logic with no test (a branch, a loop, a parser, money, security) as a blocking `[IMPORTANT]`.
+
+That rule is the same in a task's review loop and in a standalone `/quorum:review`, which has no fast path: the reviewer
+table in [`skills/review/SKILL.md`](../skills/review/SKILL.md) has the same row. Where the Test Adequacy Hunter does not
+run (the fast path, and a LOW review that touches no test path), the Logic & Edge-Case Hunter, which runs on every
+review, still reports untested risky logic. Prose is not risky logic: neither persona reports Markdown instructions,
+such as a `steps.md` or an agent file, as logic with no test, whether or not the repo has tests that read them. Such a
+file is not a docs path, though, so on a MEDIUM or HIGH review a change to one still starts the Test Adequacy Hunter.
 
 The tiers in "Runs on" (LOW, MEDIUM and HIGH) are explained under [Risk tiers](how-it-works.md#risk-tiers), and the fast
 path under [Two workflows, start to finish](how-it-works.md#two-workflows-start-to-finish). The rule for when the Test
