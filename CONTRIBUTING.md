@@ -111,6 +111,7 @@ each run's workspace and bootstraps for Quorum.
 | `reviewer-lens-fail-open` | The Logic & Edge-Case Hunter reports a swallowed parse error that reads a broken data file as empty, as an `[IMPORTANT]` with a Pattern Category ([the reviewers' lenses](guides/reference.md#the-reviewers-lenses)) |
 | `reviewer-lens-weakened-check` | The Logic & Edge-Case Hunter reports a test assertion the change loosened, in a finding at the test file ([the reviewers' lenses](guides/reference.md#the-reviewers-lenses)) |
 | `reviewer-lens-lean` | The Architecture, Security & Drift Hunter reports an unused parameter as a `[NIT]`, with no `[IMPORTANT]` at that file ([the reviewers' lenses](guides/reference.md#the-reviewers-lenses)) |
+| `reviewer-flags-untested-logic` | The Logic & Edge-Case Hunter reports a new parser and branch with no test, as an `[IMPORTANT]` at `app/report.py` with the Pattern Category `Risky logic without a test` ([the reviewers' lenses](guides/reference.md#the-reviewers-lenses)) |
 | `voter-drops-false-alarm` | `verifier-voter` keeps the real bug and drops a factually wrong finding |
 | `blind-user-no-source` | `blind-user` reaches its goal through the CLI without ever hitting the source guard |
 | `review-standalone-finds-bug` | `/quorum:review` on a branch with no task keeps the planted bug through the voter and records the run in `.tasks/review-<id>/` |

@@ -107,9 +107,16 @@ Security & Drift Hunter, or the Test Adequacy Hunter. The Persona column says wh
 | **A check weakened inline** | Logic & Edge-Case Hunter | every tier, the fast path and a standalone `/quorum:review` | A change that makes a check pass by loosening it, in the code or in its tests: a relaxed assertion, an added skip, a new lint-ignore comment, a widened tolerance or timeout, an error caught so a test passes |
 | **Lean** | Architecture, Security & Drift Hunter | MEDIUM and HIGH reviews, in a task or a standalone `/quorum:review`; not LOW or the fast path | Over-built code on lines the diff changed: code that does more than the requirement needs, such as an option or parameter nothing uses, an abstraction with one user, handling for a case that cannot happen, or a setting nobody sets |
 
-The Test Adequacy Hunter carries none of these six lenses. The tiers in "Runs on" (LOW, MEDIUM and HIGH) are
-explained under [Risk tiers](how-it-works.md#risk-tiers), and the fast path under
-[Two workflows, start to finish](how-it-works.md#two-workflows-start-to-finish).
+The Test Adequacy Hunter carries none of these six lenses. It runs on a MEDIUM or HIGH review when the change touches a
+test path (a path with `test`, `spec`, `__tests__`, `e2e` or `cypress`), or any other path that is not a docs path (a
+root `.md` file, or the root's `changelog.d/`, `guides/` or `docs/`); on a LOW review when it touches a test path; and
+never on the fast path. It and the Logic & Edge-Case Hunter both report new risky logic with no test (a branch, a loop,
+a parser, money, security) as an `[IMPORTANT]` finding, which blocks the task.
+
+The tiers in "Runs on" (LOW, MEDIUM and HIGH) are explained under [Risk tiers](how-it-works.md#risk-tiers), and the fast
+path under [Two workflows, start to finish](how-it-works.md#two-workflows-start-to-finish). The rule for when the Test
+Adequacy Hunter runs is its row of the reviewer table in
+[`skills/review-loop/steps.md`](../skills/review-loop/steps.md); if this passage and that row differ, the row governs.
 
 A finding's tag says whether it blocks: an `[IMPORTANT]` finding blocks the task and goes to the builder to fix; a
 `[NIT]` never blocks. A lean finding is always a `[NIT]`, never `[IMPORTANT]`: it never blocks, the builder is not
@@ -122,9 +129,10 @@ the findings that remain, each against the code, with a vote of KEEP or DROP. `q
 before the vote that drops findings on lines the change does not change, drops one on a lint-ignore line the
 change did not touch.
 
-A finding's `Mechanism:` line states the concrete failure: the input or state, and what goes wrong. The Logic &
-Edge-Case Hunter says in each finding's Mechanism how it confirmed it: by a read-only command, or by tracing the
-input through the code by reading.
+A finding's `Mechanism:` line states the concrete failure: the input or state, and what goes wrong. A finding of risky
+logic with no test has no failing input: its `Mechanism:` says where a test was looked for, and one change to the logic
+that every test would still pass. The Logic & Edge-Case Hunter says in each finding's Mechanism how it confirmed it: by
+a read-only command, or by tracing the input through the code by reading.
 
 The lenses apply to a review of a diff, not to plan mode or map mode.
 
