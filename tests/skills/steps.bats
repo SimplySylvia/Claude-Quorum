@@ -389,3 +389,23 @@ section_line() { section "$1" "$2" | tr '\n' ' ' | tr -s ' '; }
   section skills/build/steps.md '## 4. Report' | grep -qF '; not verified:' \
     || { echo "skills/build/steps.md: 4. Report doesn't give the one-line form '; not verified:'"; return 1; }
 }
+
+@test "the reviewer lenses are in the code reviewer's personas, with Lean a nit and the path:line rule" {
+  personas=$(section agents/code-reviewer.md '## Personas')
+  # One sub-bullet line for each of the five detail lenses, and one for the lean lens.
+  for name in 'Sibling call forms' 'Fix-introduced defects' 'Two readers of one input' \
+    'Fail-open paths and silent failures' 'A check weakened inline' 'Lean'; do
+    [ "$(printf '%s\n' "$personas" | grep -c -F -- "  - **$name:**")" -eq 1 ] \
+      || { echo "agents/code-reviewer.md: Personas doesn't have one sub-bullet line:   - **$name:**"; return 1; }
+  done
+  # The Lean sub-bullet alone, up to the next persona bullet: [NIT] is elsewhere in the file too.
+  printf '%s\n' "$personas" | awk '/^  - \*\*Lean/ { on = 1 } on && /^- \*\*/ { on = 0 } on' | grep -qF '[NIT]' \
+    || { echo "agents/code-reviewer.md: the Lean sub-bullet doesn't say a lean finding is a [NIT]"; return 1; }
+  # The two sentences themselves, wrapped anywhere: path:line is also in Plan mode and Map mode, which aren't read.
+  line=$(section_line agents/code-reviewer.md '## Personas')
+  cite="names the sibling's, the other reader's or the affected code's \`path:line\` in its \`Mechanism:\`"
+  [[ "$line" == *"$cite"* ]] \
+    || { echo "agents/code-reviewer.md: Personas doesn't say the sibling or other reader is named by path:line in the Mechanism"; return 1; }
+  [[ "$line" == *'say how it was confirmed: by a read-only command the Rules allow'* ]] \
+    || { echo "agents/code-reviewer.md: Personas doesn't ask to say in the Mechanism how a finding was confirmed"; return 1; }
+}
