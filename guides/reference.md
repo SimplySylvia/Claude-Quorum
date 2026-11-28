@@ -107,41 +107,42 @@ Security & Drift Hunter, or the Test Adequacy Hunter. The Persona column says wh
 | **A check weakened inline** | Logic & Edge-Case Hunter | every tier, the fast path and a standalone `/quorum:review` | A change that makes a check pass by loosening it, in the code or in its tests: a relaxed assertion, an added skip, a new lint-ignore comment, a widened tolerance or timeout, an error caught so a test passes |
 | **Lean** | Architecture, Security & Drift Hunter | MEDIUM and HIGH reviews, in a task or a standalone `/quorum:review`; not LOW or the fast path | Over-built code on lines the diff changed: code that does more than the requirement needs, such as an option or parameter nothing uses, an abstraction with one user, handling for a case that cannot happen, or a setting nobody sets |
 
-The Test Adequacy Hunter carries none of these six lenses. Two kinds of path decide when it runs, a docs path (a root
-`.md` file, or anything under the root's `changelog.d/`, `guides/` or `docs/`) and a test path (one with `test`, `spec`,
-`__tests__`, `e2e` or `cypress` in it): on MEDIUM and HIGH it runs when the range changes a test path or any path that
-is not a docs path, on LOW when it changes a test path, and never on the fast path. It and the Logic & Edge-Case Hunter
+The Test Adequacy Hunter carries none of these six lenses. The paths the range changes decide when it runs: a test path
+(one with `test`, `spec`, `__tests__`, `e2e` or `cypress` in it) starts it on LOW, MEDIUM and HIGH, even when it is also
+a docs path (a root `.md` file, or anything under the root's `changelog.d/`, `guides/` or `docs/`), and on MEDIUM and
+HIGH so does any other path that is not a docs path; it never runs on the fast path. It and the Logic & Edge-Case Hunter
 both report new risky logic with no test (a branch, a loop, a parser, money, security) as an `[IMPORTANT]` finding.
 
-The range is the diff range of one review round: the whole branch in round 1, then only the lines added since. The rule
-is applied to each round's range, so a later round whose range changes only docs paths, none of them a test path, does
-not start the Test Adequacy Hunter, and on MEDIUM and HIGH one whose range changes code does. A `.md` file in a
-subfolder outside `changelog.d/`, `guides/` and `docs/`, such as `skills/review/SKILL.md`, is not a docs path. A test
-path is one that contains one of its five words anywhere, inside a longer word too: `app/contest.py` is a test path. A
-path that is both kinds, such as `guides/testing.md`, counts as a test path.
+The range is the diff range of one review round (the whole branch in round 1, then only the lines added since) or, in a
+standalone `/quorum:review`, the branch, the pull request or the range it was given. The rule is applied to each round's
+range, so a later round whose range changes only docs paths, none of them a test path, does not start the Test Adequacy
+Hunter, and on MEDIUM and HIGH one whose range changes code does. A `.md` file in a subfolder outside `changelog.d/`,
+`guides/` and `docs/`, such as `skills/review/SKILL.md`, is not a docs path. A test path is one that contains one of its
+five words anywhere, inside a longer word too: `app/contest.py` is a test path, and so is `guides/testing.md`.
 
-An `[IMPORTANT]` finding blocks the task and goes to the builder to fix. A finding of risky logic with no test sits at
-the line of the new logic, not at a test file's line, and its Pattern Category, the name a finding gives to its kind of
-problem, is `Risky logic without a test`. When both personas report the same logic, the `verifier-voter` merges the two
-into one finding, so the builder gets one.
+A finding's tag says whether it blocks: in a task, an `[IMPORTANT]` finding blocks the task and goes to the builder to
+fix (a standalone `/quorum:review` only reports it, unless it was given `--fix`); a `[NIT]` never blocks. A finding of
+risky logic with no test sits at the line of the new logic, not at a test file's line, and its Pattern Category, the
+name a finding gives to its kind of problem, is `Risky logic without a test`. When both personas report the same logic,
+the `verifier-voter` merges the two into one finding, so the builder gets one.
 
-That rule is the same in a task's review loop and in a standalone `/quorum:review`, which has no fast path: the reviewer
-table in [`skills/review/SKILL.md`](../skills/review/SKILL.md) has the same row. Where the Test Adequacy Hunter does not
-run (the fast path, and a LOW review that changes no test path), the Logic & Edge-Case Hunter, which runs on every
-review, still reports untested risky logic. Prose is not risky logic: neither persona reports Markdown instructions,
-such as a `steps.md` or an agent file, as logic with no test, whether or not the repo has tests that read them. Such a
-file is not a docs path, though, so on a MEDIUM or HIGH review a change to one still starts the Test Adequacy Hunter.
+The rule for when it runs is the same in a task's review loop and in a standalone `/quorum:review`, which has no fast
+path: the reviewer table in [`skills/review/SKILL.md`](../skills/review/SKILL.md) has the same row. Where the Test
+Adequacy Hunter does not run (the fast path, and a LOW review that changes no test path), the Logic & Edge-Case Hunter,
+which runs on every review, still reports untested risky logic. Prose is not risky logic: neither persona reports
+Markdown instructions, such as a `steps.md` or an agent file, as logic with no test, whether or not the repo has tests
+that read them. Such a file is not a docs path, though, so on a MEDIUM or HIGH review a change to one still starts the
+Test Adequacy Hunter.
 
 The tiers in "Runs on" (LOW, MEDIUM and HIGH) are explained under [Risk tiers](how-it-works.md#risk-tiers), and the fast
 path under [Two workflows, start to finish](how-it-works.md#two-workflows-start-to-finish). The rule for when the Test
 Adequacy Hunter runs is its row of the reviewer table in
 [`skills/review-loop/steps.md`](../skills/review-loop/steps.md); if this passage and that row differ, the row governs.
 
-A finding's tag says whether it blocks: an `[IMPORTANT]` finding blocks the task and goes to the builder to fix; a
-`[NIT]` never blocks. A lean finding is always a `[NIT]`, never `[IMPORTANT]`: it never blocks, the builder is not
-asked to fix it, and it counts toward the nit cap (`nit_cap`, 2 by default, in the Configuration table
-below), so it is listed only when it is among the most confident nits kept. With more than `nit_cap` nits in one
-review round, a lean finding can be left out of the review.
+A lean finding is always a `[NIT]`, never `[IMPORTANT]`: it never blocks, the builder is not asked to fix it, and it
+counts toward the nit cap (`nit_cap`, 2 by default, in the Configuration table below), so it is listed only when it is
+among the most confident nits kept. With more than `nit_cap` nits in one review round, a lean finding can be left out of
+the review.
 
 A finding on a lint-ignore line the change added or changed is kept for the vote: the `verifier-voter`'s check of
 the findings that remain, each against the code, with a vote of KEEP or DROP. `quorum-findings scope`, the step
