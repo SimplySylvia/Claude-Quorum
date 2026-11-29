@@ -14,6 +14,18 @@
   check fails, it follows the `debugging` skill: reproduce, read the whole error, check what
   changed, and name the cause with evidence before changing code. It also checks each review finding against the
   code, and disputes a wrong one with evidence; the voter rechecks disputes, and an upheld one becomes a lesson.
+- <a id="simplify-keep-list"></a>**A simplify pass keeps the guards.** `/quorum:simplify-diff` never removes or weakens
+  the six kinds of code on its keep-list, or rewrites code so that one is gone: validation at a boundary (a check on
+  input where it enters), error handling, security checks, accessibility code (labels, roles, alt text, focus and
+  keyboard handling), tests, and what is deliberate (code a requirement asks for, or a comment says is there on
+  purpose). Before it keeps new code, it looks for what already does the same: the repo's own code, then the standard
+  library, then an installed dependency. The first that fits replaces the new code, only when the behavior stays the
+  same and the checks still pass. When nothing fits, the new code stays. It never adds a dependency. Both rules apply
+  only to lines the task added or changed. [`skills/simplify-diff/steps.md`](../skills/simplify-diff/steps.md) governs,
+  in "The keep-list" and "The reuse ladder". The keep-list wins over the reuse ladder: a replacement that would drop
+  something on the keep-list is not made. Outside the lines the task added or changed, the only line the pass may add
+  is an import line a replacement needs, in a changed file. What the last pass kept and replaced is in
+  `.tasks/<slug>/simplify.md`.
 - **Bugs are proven fixed.** With `--bug`, the spec reproduces the bug before anything else, and the task isn't done
   until the final proof shows the reproduction passing and failing without the fix (`Bug: VERIFIED`).
 - **Every requirement gets a verdict.** The final proof marks each requirement in `rd.md` as MET, PARTIAL,

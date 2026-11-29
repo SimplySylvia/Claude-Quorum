@@ -11,7 +11,7 @@
 | `/quorum:spec-and-eval <request>` | Stage 1: the tier, research, `rd.md`, `eval.md`, and the spec review | `--bug`, `--research`, `--no-research`, `--deep-research [...]`, `--from-research <slug> [<n>]`, `--from-map <map> <n>`, `--redesign <slug>`, `--models` |
 | `/quorum:plan` | Stage 2: `plan.md`, reviewed and approved | `--yes`, `--models` |
 | `/quorum:build` | Stage 3: the build, on `feat/<slug>` or `fix/<slug>` | `--worktree`, `--switch-anyway` |
-| `/quorum:simplify-diff` | Strips debug code and needless abstractions, and reruns the checks | |
+| `/quorum:simplify-diff` | Strips debug code and needless abstractions, and reruns the checks. It keeps what is on its keep-list and reuses existing code before it keeps new code: [A simplify pass keeps the guards](guardrails.md#simplify-keep-list) names the six kinds of code it never removes | |
 | `/quorum:review-loop` | Stages 4–5: the reviewers, the voter, and the builder, up to 3 rounds | `--models` |
 | `/quorum:blind-test` | Stage 6, MEDIUM/HIGH: the security pass, the blind user, live accessibility checks. It also runs before review round 1, as the early blind test: the blind user and the friction triage only. After a clean early run, with nothing but test files changed since and no UI change, the later blind user is skipped | `--models` |
 | `/quorum:pr-draft` | Stage 8: the PR description from the spec and the proof | `--models` |

@@ -1,6 +1,6 @@
 ---
 name: simplify-diff
-description: Shrink the active Quorum task's diff before review. Removes debug output, dead code, commented-out code, unused imports, needless abstractions, and changes unrelated to rd.md, then re-runs the checks and commits. Run after /quorum:build and before /quorum:review-loop.
+description: Shrink the active Quorum task's diff before review. Removes debug output, dead code, commented-out code, unused imports, needless abstractions, and changes unrelated to rd.md, then re-runs the checks and commits. It keeps what is on its keep-list and reuses existing code before it keeps new code. Run after /quorum:build and before /quorum:review-loop.
 disable-model-invocation: true
 ---
 
