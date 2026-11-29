@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: simplify-keeps-guard
+description: /quorum:simplify-diff removes a debug line, keeps a validation check on the data file that no requirement or test names, and records it as kept.
+tags: [simplify]
+context:
+  scaffold_script: scaffold.sh

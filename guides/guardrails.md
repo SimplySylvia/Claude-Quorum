@@ -14,6 +14,14 @@
   check fails, it follows the `debugging` skill: reproduce, read the whole error, check what
   changed, and name the cause with evidence before changing code. It also checks each review finding against the
   code, and disputes a wrong one with evidence; the voter rechecks disputes, and an upheld one becomes a lesson.
+- **A simplify pass keeps the guards.** `/quorum:simplify-diff` shrinks a task's diff before review, and never
+  removes, weakens or rewrites away six kinds of code, its keep-list: validation at a boundary (a check on input
+  where it enters), error handling, security checks, accessibility, tests, and what is deliberate (code a
+  requirement asks for, or a comment says is there on purpose). Before it keeps new code the task added, it uses
+  what already does the same: the repo's own code, then the standard library, then a dependency already
+  installed; it never adds one. Both rules apply only to lines the task changed. What its last pass kept and
+  replaced is in `.tasks/<slug>/simplify.md`. [`skills/simplify-diff/steps.md`](../skills/simplify-diff/steps.md)
+  governs if this bullet and that file differ.
 - **Bugs are proven fixed.** With `--bug`, the spec reproduces the bug before anything else, and the task isn't done
   until the final proof shows the reproduction passing and failing without the fix (`Bug: VERIFIED`).
 - **Every requirement gets a verdict.** The final proof marks each requirement in `rd.md` as MET, PARTIAL,

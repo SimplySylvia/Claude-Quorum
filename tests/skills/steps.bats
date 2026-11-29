@@ -252,7 +252,7 @@ section_line() { section "$1" "$2" | tr '\n' ' ' | tr -s ' '; }
   marker='**A left-over blind marker.** If `.tasks/<slug>/.blind-mode-active` is there, a blind test of this task was cut off: `rm -f .tasks/<slug>/.blind-mode-active`, stop any server it left running, and say so in one line. While it is there the source guard keeps this session and its agents from reading the code. If you know a blind test of this task is running in another session right now, leave the marker and stop instead: two stages can'"'"'t work on one task at once.'
   [[ "$(section_line skills/build/steps.md '## 1. Check the status')" == *"$marker"* ]] || { echo "build's status check doesn't remove a left-over marker"; return 1; }
   [[ "$(section_line skills/review-loop/steps.md '## 0. Preconditions')" == *"$marker"* ]] || { echo "review-loop's preconditions don't remove a left-over marker"; return 1; }
-  # simplify-diff has no sections: the words sit in step 1, before the step that reads the change.
+  # simplify-diff's five steps are under no heading: the words sit in step 1, before the step that reads the change.
   simplify=$(awk '/^1\. / { f = 1 } /^2\. / { f = 0 } f' "$REPO_ROOT/skills/simplify-diff/steps.md" | tr '\n' ' ' | tr -s ' ')
   [[ "$simplify" == *"$marker"* ]] || { echo "simplify-diff's step 1 doesn't remove a left-over marker"; return 1; }
   # The early run removes it before it turns blind mode on again (section 2), in its first sub-step.
@@ -446,4 +446,32 @@ persona() {
     || { echo "agents/code-reviewer.md: the Test Adequacy Hunter doesn't have one line with the Pattern Category: Risky logic without a test"; return 1; }
   [ "$(persona 'Logic & Edge-Case Hunter' | grep -c -F 'Risky logic without a test')" -eq 1 ] \
     || { echo "agents/code-reviewer.md: the Logic & Edge-Case Hunter doesn't have one line with the Pattern Category: Risky logic without a test"; return 1; }
+}
+
+@test "the simplify keep-list has its six kinds, the reuse ladder its three rungs in order, and step 3 names both" {
+  keep=$(section skills/simplify-diff/steps.md '## The keep-list')
+  ladder=$(section skills/simplify-diff/steps.md '## The reuse ladder')
+  step3=$(awk '/^3\. / { f = 1 } /^4\. / { f = 0 } f' "$REPO_ROOT/skills/simplify-diff/steps.md" | tr '\n' ' ' | tr -s ' ')
+  # The keep-list's own section: one bullet line for each of the six kinds.
+  for name in 'Validation at a boundary' 'Error handling' 'Security checks' 'Accessibility' 'Tests' \
+    'What is deliberate'; do
+    [ "$(printf '%s\n' "$keep" | grep -c -F -- "- **$name**")" -eq 1 ] \
+      || { echo "skills/simplify-diff/steps.md: The keep-list doesn't have one bullet line: - **$name**"; return 1; }
+  done
+  # `section` runs to the end of the file, so $ladder also holds the closing line, which has none of the three
+  # phrases. Each rung's first line number in the section, then their order.
+  at=''
+  for p in 'the repo already has' 'standard library' 'already installed'; do
+    n=$(printf '%s\n' "$ladder" | grep -n -m1 -F -- "$p" | cut -d: -f1)
+    [ -n "$n" ] || { echo "skills/simplify-diff/steps.md: The reuse ladder doesn't hold the rung: $p"; return 1; }
+    at="$at $n"
+  done
+  set -- $at
+  [ "$1" -lt "$2" ] && [ "$2" -lt "$3" ] \
+    || { echo "skills/simplify-diff/steps.md: the reuse ladder's three rungs are not in this order: the repo already has, standard library, already installed (lines$at)"; return 1; }
+  # Step 3 alone: both words are in step 5 and in the two sections too.
+  [[ "$step3" == *'Nothing on the keep-list'* ]] \
+    || { echo "skills/simplify-diff/steps.md: step 3 doesn't say: Nothing on the keep-list"; return 1; }
+  [[ "$step3" == *'reuse ladder'* ]] \
+    || { echo "skills/simplify-diff/steps.md: step 3 doesn't name the reuse ladder"; return 1; }
 }
