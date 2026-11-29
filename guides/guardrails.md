@@ -26,6 +26,19 @@
   something on the keep-list is not made. Outside the lines the task added or changed, the only line the pass may add
   is an import line a replacement needs, in a changed file. What the last pass kept and replaced is in
   `.tasks/<slug>/simplify.md`.
+- <a id="simplify-any-branch"></a>**A simplify pass outside a task undoes itself.** `/quorum:simplify` works on the
+  commits of the current branch that the default branch does not have, with no task. It refuses on the default
+  branch, on a branch with no commits of its own, in a linked worktree (a second working tree of the repo), with
+  uncommitted changes, with no check script (`.claude/hooks/verify-completion.sh`), and while the main working
+  tree is busy (a task there is building, in review, in a blind test or escalated, or a `/quorum:review --fix`
+  runs). The checks must pass before its first edit. It leaves its edits uncommitted, and never commits or creates
+  a file. It never edits the check script, a check config, a settings file, a test, or a file a `protected_paths`
+  glob names. A script, `quorum-simplify`, checks this after the pass, and puts every file back when one of them
+  changed or the checks fail afterwards. [`skills/simplify/SKILL.md`](../skills/simplify/SKILL.md) governs. What
+  the pass keeps: [A simplify pass keeps the guards](#simplify-keep-list).
+  `.claude/settings.local.json` is the exception: Claude Code itself writes it during a session, so the script
+  reports a change to it and leaves the file and the pass's edits as they are.
+  `git diff` shows its edits; `git restore .` drops them.
 - **Bugs are proven fixed.** With `--bug`, the spec reproduces the bug before anything else, and the task isn't done
   until the final proof shows the reproduction passing and failing without the fix (`Bug: VERIFIED`).
 - **Every requirement gets a verdict.** The final proof marks each requirement in `rd.md` as MET, PARTIAL,
