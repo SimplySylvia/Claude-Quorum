@@ -474,4 +474,10 @@ persona() {
     || { echo "skills/simplify-diff/steps.md: step 3 doesn't say: Nothing on the keep-list"; return 1; }
   [[ "$step3" == *'reuse ladder'* ]] \
     || { echo "skills/simplify-diff/steps.md: step 3 doesn't name the reuse ladder"; return 1; }
+  # Step 5 alone: the record's file and the two line starts that evals/simplify-keeps-guard's grader parses.
+  step5=$(awk '/^5\. / { f = 1 } /^## The keep-list$/ { f = 0 } f' "$REPO_ROOT/skills/simplify-diff/steps.md" | tr '\n' ' ' | tr -s ' ')
+  for p in 'simplify.md' '`kept: ' '`replaced: '; do
+    [[ "$step5" == *"$p"* ]] \
+      || { echo "skills/simplify-diff/steps.md: step 5 doesn't hold: $p"; return 1; }
+  done
 }

@@ -22,8 +22,10 @@
   library, then an installed dependency. The first that fits replaces the new code, only when the behavior stays the
   same and the checks still pass. When nothing fits, the new code stays. It never adds a dependency. Both rules apply
   only to lines the task added or changed. [`skills/simplify-diff/steps.md`](../skills/simplify-diff/steps.md) governs,
-  in "The keep-list" and "The reuse ladder". Outside those lines the pass may add one line: an import line a
-  replacement needs, in a changed file. What the last pass kept and replaced is in `.tasks/<slug>/simplify.md`.
+  in "The keep-list" and "The reuse ladder". The keep-list wins over the reuse ladder: a replacement that would drop
+  something on the keep-list is not made. Outside the lines the task added or changed, the only line the pass may add
+  is an import line a replacement needs, in a changed file. What the last pass kept and replaced is in
+  `.tasks/<slug>/simplify.md`.
 - **Bugs are proven fixed.** With `--bug`, the spec reproduces the bug before anything else, and the task isn't done
   until the final proof shows the reproduction passing and failing without the fix (`Bug: VERIFIED`).
 - **Every requirement gets a verdict.** The final proof marks each requirement in `rd.md` as MET, PARTIAL,
