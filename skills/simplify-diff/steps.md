@@ -60,7 +60,7 @@ A simplify pass never removes, weakens or rewrites away any of these six kinds o
 - **Accessibility**: labels, roles, alt text, focus and keyboard handling.
 - **Tests**: a test, an assertion, a fixture a test reads.
 - **What is deliberate**: code a requirement asks for, or code a comment says is there on purpose. Where there
-  is no `rd.md`, a comment is what marks code as deliberate.
+  is no `rd.md` (the task's spec file), a comment is what marks code as deliberate.
 
 An item on the list stays even when it looks unused, repeated or unrelated to what the change is for. When you
 cannot tell whether code is on the list, keep it and say so in your reply.
