@@ -1,0 +1,222 @@
+#!/usr/bin/env bash
+# Guard a simplify pass that runs with no task (/quorum:simplify), on the current branch's own commits.
+#
+#   quorum-simplify start    check the preconditions, write the record, and print the range: <base>..<head>, two full
+#                            SHAs, the commits of the current branch that the default branch does not have
+#   quorum-simplify guard    after the pass: print the paths it changed, or, on a hit, say each hit path and why,
+#                            and put every file back
+#   quorum-simplify undo     put the tree back as start found it, and remove the record
+#   quorum-simplify finish   remove the record, and change nothing else (exit 0 with no record too)
+#
+# stdout holds only what a caller reads, one item per line: the range (start) or the changed paths (guard). Every
+# refusal, hit and reason goes to stderr, one line each.
+# Exit codes: 0 done; 1 start refuses, or guard found a hit and put every file back; 2 a usage error (no
+# subcommand, an unknown one, or any extra argument), or it cannot tell. Every command of its own that fails is
+# "cannot tell": a failure is never read as an empty answer.
+#
+# start refuses (exit 1) outside a git repo, in a linked worktree, when a record exists, while the main working tree
+# is busy (quorum-state busy), with no check script, with uncommitted changes, on a detached HEAD, on the default
+# branch, and on a branch with no commits of its own. It exits 2 when the helpers it asks answer for another repo
+# than the one git finds, when quorum-state busy cannot tell, and when git finds no merge base with the default
+# branch. A call that refuses writes nothing.
+#
+# The record is the folder .tasks/.simplify-active at git's top level. Its files, in the order start writes them:
+#   fixed        three lines, present<TAB>PATH or absent<TAB>PATH, for the three fixed files: the check script,
+#                .claude/settings.json and .claude/quorum.json (often untracked, so git cannot show an edit)
+#   files/N      a copy of the Nth fixed file, when it was present
+#   local        present or absent: .claude/settings.local.json, which Claude Code itself writes during a session,
+#                so guard reports a change to it and never counts it as a hit, restores it or removes it
+#   files/local  a copy of it, when it was present
+#   globs        the protected_paths globs in force, one per line, as written: from QUORUM_PROTECTED_PATHS
+#                (comma-separated; a value that starts with ${, an unfilled placeholder, counts as empty) and from
+#                .claude/quorum.json. A helper started from a skill does not get the hooks' option variables.
+#   range        <base>..<head>
+#   branch       the current branch's name
+#   head         the head SHA, written last: a record without it is not whole
+# guard and undo read the globs and the copies from the record, not from the working tree, so a pass that edits
+# .claude/quorum.json cannot change what is protected.
+#
+# It never deletes a file outside the record, never commits and never changes branch. Bash 3.2 compatible.
+set -euo pipefail
+
+USAGE="usage: quorum-simplify start | guard | undo | finish"
+sub=${1:-}
+
+# A failure is never an answer. The script leaves by one of these three, each of which sets `answered` first; the
+# EXIT trap turns any other exit of this shell into 2. So every command that can fail has its own `|| cannot`, each
+# $(...) holds one command, and no check runs in a subshell or a pipe, where an exit would not be this shell's.
+answered=0
+ok() { answered=1; exit 0; }
+refuse() { answered=1; echo "quorum-simplify: $*" >&2; exit 1; }
+cannot() { answered=1; echo "quorum-simplify: $*" >&2 || true; exit 2; }
+trap 'rc=$?; if [ "$answered" != 1 ]; then echo "quorum-simplify: ${sub:-the call} failed before it could answer (exit $rc)" >&2; exit 2; fi' EXIT
+
+if [ $# -eq 0 ]; then cannot "no subcommand given ($USAGE)"; fi
+case "$sub" in
+  start|finish) ;;
+  *) cannot "unknown subcommand: $sub ($USAGE)" ;;
+esac
+if [ $# -gt 1 ]; then cannot "$sub takes no arguments, and got: $2 ($USAGE)"; fi
+
+HERE=$(cd "$(dirname "$0")" && pwd)
+# Through quorum-git, so a sandbox that hides the real git behind Apple's launcher doesn't break this script.
+git() { "$HERE/quorum-git" "$@"; }
+# shellcheck source=libexec/git-probe.sh
+. "$HERE/../libexec/git-probe.sh"
+quorum_git_probe
+# The protected check files, QUORUM_PROTECTED_GLOBS, and glob_match: the one list, which hooks/protect-checks.sh
+# reads too.
+# shellcheck source=libexec/protected-globs.sh
+. "$HERE/../libexec/protected-globs.sh"
+
+# The three fixed files, in the order of the record's `fixed` lines and of its files/1 to files/3.
+FIXED=(.claude/hooks/verify-completion.sh .claude/settings.json .claude/quorum.json)
+# The local settings file.
+LOCAL=.claude/settings.local.json
+
+in_work_tree() {
+  local inside
+  inside=$(git rev-parse --is-inside-work-tree 2>/dev/null) && [ "$inside" = true ]
+}
+
+# find_top: set `top` to git's top level and REC to the record's path, and move to the top, so every later path is
+# relative to it. The record is at git's top level on purpose, and not where quorum-active-task keeps .tasks/: it
+# guards the files of the working tree git names, and start refuses unless that tree is also the one
+# `quorum-active-task --main` names.
+find_top() {
+  top=$(git rev-parse --show-toplevel 2>/dev/null) || cannot "git cannot name the top of the working tree"
+  if [ -z "$top" ]; then cannot "git cannot name the top of the working tree"; fi
+  cd "$top" || cannot "cannot enter $top"
+  REC="$top/.tasks/.simplify-active"
+}
+
+# The one place the record is removed: finish, a start that failed while writing it, and undo all call this.
+remove_record() {
+  if [ ! -e "$REC" ] && [ ! -L "$REC" ]; then return 0; fi
+  rm -rf -- "$REC" || cannot "cannot remove the record at $REC"
+}
+
+# A failure while the record is written: no record is left, and the answer is "cannot tell".
+start_failed() { remove_record; cannot "$1"; }
+
+# read_globs: set GLOBS to the protected_paths globs in force, one per line. They are split on commas and
+# whitespace, as hooks/protect-checks.sh splits them, with `set -f` on, so a glob is kept as written and never
+# expanded against the files here.
+read_globs() {
+  local raw=${QUORUM_PROTECTED_PATHS:-} more g old_ifs=$IFS
+  case "$raw" in \$\{*) raw="" ;; esac
+  if [ -f .claude/quorum.json ]; then
+    more=$(jq -r '.protected_paths // empty' .claude/quorum.json 2>/dev/null) || cannot "jq cannot read .claude/quorum.json, so the protected_paths globs are not known"
+    raw="$raw,$more"
+  fi
+  GLOBS=""
+  set -f; IFS=$', \t\n\r'
+  for g in $raw; do
+    if [ -n "$g" ]; then GLOBS="$GLOBS$g"$'\n'; fi
+  done
+  IFS=$old_ifs; set +f
+}
+
+# ignore_tasks: make sure git ignores .tasks/, where the record goes, so the record never shows as a change.
+ignore_tasks() {
+  local rc=0 exclude
+  git check-ignore -q .tasks/ || rc=$?
+  if [ "$rc" = 0 ]; then return 0; fi
+  if [ "$rc" != 1 ]; then cannot "git check-ignore failed (exit $rc), so it is not known whether .tasks/ is ignored"; fi
+  exclude=$(git rev-parse --git-path info/exclude 2>/dev/null) || cannot "git cannot name its info/exclude file"
+  if [ -z "$exclude" ]; then cannot "git cannot name its info/exclude file"; fi
+  mkdir -p "${exclude%/*}" || cannot "cannot make the folder of $exclude"
+  printf '%s\n' ".tasks/" >> "$exclude" || cannot "cannot write $exclude"
+  echo "quorum-simplify: git did not ignore .tasks/, where the record goes, so the line .tasks/ was added to $exclude" >&2
+}
+
+# copy_aside PATH NAME: set `state` to present or absent for PATH, and copy a present one to the record's files/NAME.
+copy_aside() {
+  state=absent
+  if [ ! -e "$1" ] && [ ! -L "$1" ]; then return 0; fi
+  if [ ! -f "$1" ]; then start_failed "$1 is there but is not a regular file, so no copy of it can be kept"; fi
+  cp -p "$1" "$REC/files/$2" || start_failed "cannot copy $1 into the record"
+  state=present
+}
+
+# write_record BASE HEAD BRANCH. `head` is written last: a record is whole only when `head` is not empty, `fixed`
+# has three lines and `local` is there.
+write_record() {
+  local n=0 path
+  mkdir -p "$top/.tasks" || cannot "cannot make $top/.tasks"
+  mkdir "$REC" || cannot "cannot make the record at $REC"
+  mkdir "$REC/files" || start_failed "cannot make $REC/files"
+  for path in "${FIXED[@]}"; do
+    n=$((n + 1))
+    copy_aside "$path" "$n"
+    printf '%s\t%s\n' "$state" "$path" >> "$REC/fixed" || start_failed "cannot write $REC/fixed"
+  done
+  copy_aside "$LOCAL" local
+  printf '%s\n' "$state" > "$REC/local" || start_failed "cannot write $REC/local"
+  printf '%s' "$GLOBS" > "$REC/globs" || start_failed "cannot write $REC/globs"
+  printf '%s\n' "$1..$2" > "$REC/range" || start_failed "cannot write $REC/range"
+  printf '%s\n' "$3" > "$REC/branch" || start_failed "cannot write $REC/branch"
+  printf '%s\n' "$2" > "$REC/head" || start_failed "cannot write $REC/head"
+}
+
+start_cmd() {
+  local gd cm main main_p top_p rc holders dirty branch default base head
+  in_work_tree || refuse "not inside a git repo: a simplify pass works on a branch of a repo, from its main working tree"
+  find_top
+  gd=$(git rev-parse --path-format=absolute --git-dir 2>/dev/null) || cannot "git cannot say which working tree $top is"
+  cm=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || cannot "git cannot say which working tree $top is"
+  if [ -z "$gd" ] || [ -z "$cm" ]; then cannot "git cannot say which working tree $top is"; fi
+  if [ "$gd" != "$cm" ]; then refuse "$top is a linked worktree, not the main working tree: a task's worktree is its task's, so run the pass in the main working tree"; fi
+  if [ -e "$REC" ] || [ -L "$REC" ]; then
+    refuse "a record of an earlier pass is at $REC: \`quorum-simplify undo\` puts the tree back as that pass found it"
+  fi
+
+  # Each side through `cd ... && pwd -P`, so two spellings of one folder (C:/ and /c/ under Git Bash) compare equal.
+  main=$("$HERE/quorum-active-task" --main 2>/dev/null) || cannot "quorum-active-task --main failed, so the helpers may answer for another repo than $top"
+  main_p=$(cd "$main" 2>/dev/null && pwd -P) || cannot "the helpers answer for another repo: git finds $top from here, and quorum-active-task --main names $main, which cannot be entered"
+  top_p=$(cd "$top" 2>/dev/null && pwd -P) || cannot "cannot enter $top"
+  if [ "$main_p" != "$top_p" ]; then
+    cannot "the helpers answer for another repo: git finds $top from here, and quorum-active-task --main names $main (CLAUDE_PROJECT_DIR may name another folder)"
+  fi
+
+  rc=0
+  holders=$("$HERE/quorum-state" busy) || rc=$?
+  if [ "$rc" = 0 ]; then refuse "the main working tree is busy, so no pass starts here. What holds it:"$'\n'"$holders"; fi
+  if [ "$rc" != 1 ]; then cannot "cannot tell whether the main working tree is busy (quorum-state busy exited $rc)"; fi
+
+  if [ ! -f .claude/hooks/verify-completion.sh ]; then
+    refuse "no check script (.claude/hooks/verify-completion.sh): run /quorum:init-pipeline first, since the pass is kept only when the checks pass"
+  fi
+  dirty=$(git status --porcelain --untracked-files=no 2>/dev/null) || cannot "git status failed, so it is not known whether the working tree is clean"
+  if [ -n "$dirty" ]; then refuse "uncommitted changes in the working tree: commit them or set them aside first, so the pass's edits are the only ones"; fi
+  branch=$(git symbolic-ref --quiet --short HEAD 2>/dev/null) || refuse "HEAD is detached: check out the branch to simplify"
+  default=$("$HERE/quorum-branch" default) || cannot "quorum-branch default failed, so the default branch is not known"
+  if [ -z "$default" ]; then cannot "quorum-branch default gave no answer, so the default branch is not known"; fi
+  if [ "$branch" = "$default" ]; then refuse "$branch is the default branch: the pass works on a branch's own commits against it"; fi
+  base=$(git merge-base HEAD "$default" 2>/dev/null) || cannot "git merge-base HEAD $default failed: no common commit with the default branch, $default, was found"
+  head=$(git rev-parse HEAD 2>/dev/null) || cannot "git cannot name HEAD's commit"
+  if [ -z "$base" ] || [ -z "$head" ]; then cannot "git gave no commit for the range against $default"; fi
+  rc=0
+  git diff --quiet "$base" "$head" || rc=$?
+  if [ "$rc" = 0 ]; then refuse "$branch has no commits of its own: nothing differs from $default, so there is nothing to simplify"; fi
+  if [ "$rc" != 1 ]; then cannot "git diff $base $head failed (exit $rc), so it is not known whether $branch has commits of its own"; fi
+
+  # The globs are read before the record is made, so a failure here leaves nothing behind.
+  read_globs
+  ignore_tasks
+  write_record "$base" "$head" "$branch"
+  printf '%s\n' "$base..$head" || start_failed "cannot print the range"
+  ok
+}
+
+finish_cmd() {
+  in_work_tree || cannot "not inside a git repo, so there is no record to remove"
+  find_top
+  remove_record
+  ok
+}
+
+case "$sub" in
+  start) start_cmd ;;
+  finish) finish_cmd ;;
+esac
