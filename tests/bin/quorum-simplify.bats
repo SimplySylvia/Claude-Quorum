@@ -253,3 +253,431 @@ record_sum() { (cd "$REC" && find . -type f -exec cksum {} + | LC_ALL=C sort); }
   [ "$status" -eq 0 ]
   [ "$(git status --porcelain)" = "$before" ]
 }
+
+# What the tests of guard and undo share. says and not_says read the last call's stderr; they are `case`, not
+# `[[ ]]`, which bash 3.2 does not count as a failure in the middle of a test.
+says() { case "$stderr" in *"$1"*) return 0 ;; esac; return 1; }
+not_says() { case "$stderr" in *"$1"*) return 1 ;; esac; return 0; }
+# hit_line LINE: the last call's stderr holds exactly this line.
+hit_line() { printf '%s\n' "$stderr" | grep -qxF -- "$1"; }
+one_stderr_line() { [ -n "$stderr" ] && [ "$(printf '%s\n' "$stderr" | grep -c '')" -eq 1 ]; }
+# The last line of a file is the edit a test made to it.
+edited() { [ "$(tail -n 1 "$1")" = more ]; }
+# allowed_edit: what every hit test's pass also does: an edit the guard allows (app/a.py is in the range and is not
+# protected) and an untracked file that is not a fixed file.
+allowed_edit() { echo more >> app/a.py; echo note > notes.txt; }
+# put_back: the last call was a hit. Exit 1, nothing on stdout, a line saying the files were put back, app/a.py and
+# every other tracked file and the index at HEAD, the untracked file left, the record kept.
+put_back() {
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+  says "put back"
+  git show HEAD:app/a.py | cmp -s - app/a.py
+  git diff --quiet HEAD
+  git diff --cached --quiet HEAD
+  [ "$(cat notes.txt)" = note ]
+  [ -s "$REC/head" ]
+}
+
+@test "guard: a clean pass prints the changed paths, and keeps the edits and the record" {
+  simplify start
+  [ "$status" -eq 0 ]
+  # app/contest.py only contains a test word, and Markdown under tests/ is not a test path, in any letter case.
+  for f in app/a.py app/contest.py tests/README.md tests/NOTES.MD; do echo more >> "$f"; done
+  echo note > notes.txt
+  simplify guard
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+  [ "$(printf '%s\n' "$output" | LC_ALL=C sort)" = "app/a.py"$'\n'"app/contest.py"$'\n'"tests/NOTES.MD"$'\n'"tests/README.md" ]
+  for f in app/a.py app/contest.py tests/README.md tests/NOTES.MD; do edited "$f"; done
+  [ "$(cat notes.txt)" = note ]
+  [ -s "$REC/head" ]
+  # With nothing changed it prints nothing.
+  git checkout -q -- .
+  simplify guard
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [ -z "$stderr" ]
+  [ -s "$REC/head" ]
+}
+
+@test "guard: a check config the pass edited is a hit, and every file is put back" {
+  simplify start
+  [ "$status" -eq 0 ]
+  allowed_edit
+  echo more >> tsconfig.json
+  simplify guard
+  put_back
+  hit_line "tsconfig.json: a protected check file"
+}
+
+@test "guard: a test path is a hit, with a line for each alternative of the rule" {
+  paths="test/a.py tests/test_a.py src/__tests__/a.js e2e/a.js cypress/a.js spec/b.rb src/a.test.js app/a.spec.ts t/run.bats"
+  simplify start
+  [ "$status" -eq 0 ]
+  allowed_edit
+  for f in $paths; do echo more >> "$f"; done
+  simplify guard
+  put_back
+  for f in $paths; do hit_line "$f: a test path"; done
+}
+
+@test "guard: a tracked settings file the pass edited is a hit" {
+  simplify start
+  [ "$status" -eq 0 ]
+  allowed_edit
+  echo more >> .claude/settings.json
+  simplify guard
+  put_back
+  hit_line ".claude/settings.json: a fixed file"
+}
+
+@test "guard: a protected_paths glob given in QUORUM_PROTECTED_PATHS is a hit, read from the record" {
+  run --separate-stderr env QUORUM_PROTECTED_PATHS=Makefile "$BIN/quorum-simplify" start
+  [ "$status" -eq 0 ]
+  allowed_edit
+  echo more >> Makefile
+  # guard runs without the variable: the glob comes from the record.
+  simplify guard
+  put_back
+  hit_line "Makefile: protected_paths: Makefile"
+}
+
+@test "guard: a path outside the range is a hit" {
+  simplify start
+  [ "$status" -eq 0 ]
+  allowed_edit
+  echo more >> app/b.py
+  simplify guard
+  put_back
+  hit_line "app/b.py: not a file the branch's commits changed"
+}
+
+@test "guard: a staged edit, put back in the working tree, is a hit from the index alone" {
+  simplify start
+  [ "$status" -eq 0 ]
+  allowed_edit
+  echo more >> app/b.py
+  git add app/b.py
+  git show HEAD:app/b.py > app/b.py
+  [ "$(git diff --name-only HEAD)" = app/a.py ]
+  [ "$(git diff --cached --name-only HEAD)" = app/b.py ]
+  simplify guard
+  put_back
+  hit_line "app/b.py: staged"
+  [ "$(printf '%s\n' "$stderr" | grep -c '^app/b\.py:')" -eq 1 ]
+
+  # A new file the pass staged is a hit too, and it is left, untracked: the helper deletes no file it did not record.
+  simplify finish
+  [ "$status" -eq 0 ]
+  simplify start
+  [ "$status" -eq 0 ]
+  allowed_edit
+  echo new > new.py
+  git add new.py
+  simplify guard
+  put_back
+  hit_line "new.py: staged"
+  [ "$(cat new.py)" = new ]
+  [ "$(git status --porcelain -- new.py)" = "?? new.py" ]
+}
+
+@test "guard: an in-range staged edit to an unprotected file is a hit" {
+  simplify start
+  [ "$status" -eq 0 ]
+  allowed_edit
+  git add app/a.py
+  simplify guard
+  put_back
+  hit_line "app/a.py: staged"
+}
+
+@test "guard: an untracked quorum.json that was there before the pass and was edited is a hit, and the record's globs still judge" {
+  echo '{"protected_paths": "Makefile"}' > .claude/quorum.json
+  cp .claude/quorum.json "$BATS_TEST_TMPDIR/quorum.json"
+  simplify start
+  [ "$status" -eq 0 ]
+  allowed_edit
+  # The pass takes the glob out of the file, and edits the file the glob names.
+  echo '{}' > .claude/quorum.json
+  echo more >> Makefile
+  simplify guard
+  put_back
+  hit_line ".claude/quorum.json: a fixed file, changed during the pass"
+  hit_line "Makefile: protected_paths: Makefile"
+  cmp -s .claude/quorum.json "$BATS_TEST_TMPDIR/quorum.json"
+}
+
+@test "guard: a fixed file created by the pass is a hit and is taken away, and one it removed is put back" {
+  simplify start
+  [ "$status" -eq 0 ]
+  allowed_edit
+  echo '{}' > .claude/quorum.json
+  simplify guard
+  put_back
+  hit_line ".claude/quorum.json: a fixed file, created during the pass"
+  [ ! -e .claude/quorum.json ]
+
+  simplify finish
+  [ "$status" -eq 0 ]
+  echo '{"a": 1}' > .claude/quorum.json
+  simplify start
+  [ "$status" -eq 0 ]
+  allowed_edit
+  rm .claude/quorum.json
+  simplify guard
+  put_back
+  hit_line ".claude/quorum.json: a fixed file, removed during the pass"
+  [ "$(cat .claude/quorum.json)" = '{"a": 1}' ]
+}
+
+@test "guard: local settings created or changed are reported and left, and are never a hit" {
+  loc=.claude/settings.local.json
+  # Made during the pass.
+  simplify start
+  [ "$status" -eq 0 ]
+  echo more >> app/a.py
+  echo '{}' > "$loc"
+  simplify guard
+  [ "$status" -eq 0 ]
+  [ "$output" = app/a.py ]
+  one_stderr_line
+  says "$loc"
+  [ "$(cat "$loc")" = '{}' ]
+  edited app/a.py
+
+  # There, untracked, before the pass, and changed during it.
+  simplify finish
+  [ "$status" -eq 0 ]
+  git checkout -q -- .
+  simplify start
+  [ "$status" -eq 0 ]
+  echo more >> app/a.py
+  echo '{"x": 1}' > "$loc"
+  simplify guard
+  [ "$status" -eq 0 ]
+  [ "$output" = app/a.py ]
+  one_stderr_line
+  says "$loc"
+  [ "$(cat "$loc")" = '{"x": 1}' ]
+  edited app/a.py
+
+  # Tracked (forced, since a machine's own ignore file may name it), and changed beside an allowed edit only.
+  simplify finish
+  [ "$status" -eq 0 ]
+  git checkout -q -- .
+  git add -f "$loc"
+  commit -m "local settings"
+  simplify start
+  [ "$status" -eq 0 ]
+  echo more >> app/a.py
+  echo more >> "$loc"
+  simplify guard
+  [ "$status" -eq 0 ]
+  [ "$output" = app/a.py ]
+  one_stderr_line
+  says "$loc"
+  edited "$loc"
+  edited app/a.py
+
+  # Tracked, and changed beside a hit: every other file is put back, and this one is left.
+  simplify finish
+  [ "$status" -eq 0 ]
+  git checkout -q -- .
+  simplify start
+  [ "$status" -eq 0 ]
+  echo more >> app/a.py
+  echo more >> tsconfig.json
+  echo more >> "$loc"
+  simplify guard
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+  hit_line "tsconfig.json: a protected check file"
+  says "$loc changed during the pass"
+  [ "$(printf '%s\n' "$stderr" | grep -c '^\.claude/settings\.local\.json:')" -eq 0 ]
+  git diff --quiet HEAD -- . ':(exclude).claude/settings.local.json'
+  git diff --cached --quiet HEAD
+  edited "$loc"
+  [ -s "$REC/head" ]
+}
+
+@test "guard: HEAD moved, or the branch changed, is exit 2 and nothing is changed" {
+  simplify start
+  [ "$status" -eq 0 ]
+  before=$(record_sum)
+  echo more >> app/b.py
+  commit -am "made during the pass"
+  echo more >> tsconfig.json
+  simplify guard
+  [ "$status" -eq 2 ]
+  [ -z "$output" ]
+  says "rm -r .tasks/.simplify-active"
+  not_says "usage:"
+  edited tsconfig.json
+  [ "$(record_sum)" = "$before" ]
+
+  # The same commit, on another branch.
+  simplify finish
+  [ "$status" -eq 0 ]
+  git checkout -q -- .
+  simplify start
+  [ "$status" -eq 0 ]
+  before=$(record_sum)
+  git checkout -q -b other
+  echo more >> tsconfig.json
+  simplify guard
+  [ "$status" -eq 2 ]
+  [ -z "$output" ]
+  says "rm -r .tasks/.simplify-active"
+  not_says "usage:"
+  edited tsconfig.json
+  [ "$(record_sum)" = "$before" ]
+}
+
+@test "guard: no record is exit 2, with a line that says so" {
+  echo more >> app/a.py
+  simplify guard
+  [ "$status" -eq 2 ]
+  [ -z "$output" ]
+  says "no record"
+  not_says "usage:"
+  edited app/a.py
+  no_record
+}
+
+@test "guard and undo: a record not whole is exit 2, and nothing is changed or removed" {
+  simplify start
+  [ "$status" -eq 0 ]
+  rm "$REC/head"
+  before=$(record_sum)
+  # A fixed file that was not there, and an edit: neither call may take them away.
+  echo '{}' > .claude/quorum.json
+  echo more >> app/a.py
+  for sub in guard undo; do
+    simplify "$sub"
+    [ "$status" -eq 2 ]
+    [ -z "$output" ]
+    says "not whole"
+    says "rm -r .tasks/.simplify-active"
+    not_says "usage:"
+    [ "$(cat .claude/quorum.json)" = '{}' ]
+    edited app/a.py
+    [ "$(record_sum)" = "$before" ]
+  done
+}
+
+@test "guard: a failing git is exit 2, never 0 or 1, and the edit and the record stay" {
+  # A git that fails (exit 128) for the one call FAIL names, and is the real git for every other call.
+  shim="$BATS_TEST_TMPDIR/shim"; mkdir -p "$shim"
+  real=$(command -v git)
+  cat > "$shim/git" <<'SHIM'
+#!/bin/sh
+names=0; cached=0; last=
+for a in "$@"; do
+  case "$a" in --name-only) names=1 ;; --cached) cached=1 ;; esac
+  last=$a
+done
+kind=
+if [ "$names" = 1 ]; then
+  if [ "$cached" = 1 ]; then kind=staged; elif [ "$last" = HEAD ]; then kind=worktree; else kind=range; fi
+elif [ "${1:-}" = checkout ]; then
+  kind=checkout
+fi
+if [ -n "$kind" ] && [ "$kind" = "${FAIL:-}" ]; then exit 128; fi
+exec "$REAL_GIT" "$@"
+SHIM
+  chmod +x "$shim/git"
+  simplify start
+  [ "$status" -eq 0 ]
+  echo more >> tsconfig.json
+
+  # Each of the three listings: a list that could not be made is not an empty list.
+  for kind in worktree staged range; do
+    run --separate-stderr env PATH="$shim:$PATH" REAL_GIT="$real" FAIL="$kind" "$BIN/quorum-simplify" guard
+    [ "$status" -eq 2 ]
+    [ -z "$output" ]
+    says "git could not list"
+    case "$kind" in
+      worktree) says "working tree" ;;
+      staged) says "staged" ;;
+      range) says "the range" ;;
+    esac
+    not_says "before it could answer"
+    edited tsconfig.json
+    [ -s "$REC/head" ]
+  done
+
+  # The restore: a hit whose files could not be put back is not exit 1.
+  run --separate-stderr env PATH="$shim:$PATH" REAL_GIT="$real" FAIL=checkout "$BIN/quorum-simplify" guard
+  [ "$status" -eq 2 ]
+  [ -z "$output" ]
+  hit_line "tsconfig.json: a protected check file"
+  says "git checkout"
+  not_says "put back"
+  [ -s "$REC/head" ]
+
+  # With no call failing, the same shim lets the hit through.
+  run --separate-stderr env PATH="$shim:$PATH" REAL_GIT="$real" "$BIN/quorum-simplify" guard
+  [ "$status" -eq 1 ]
+  git diff --quiet HEAD
+}
+
+@test "undo restores every tracked file, the index and the fixed files, and removes the record" {
+  simplify start
+  [ "$status" -eq 0 ]
+  echo more >> app/a.py
+  simplify guard
+  [ "$status" -eq 0 ]
+  simplify undo
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  git diff --quiet HEAD
+  git diff --cached --quiet HEAD
+  no_record
+
+  # A second pass, undone with no guard: an edited untracked fixed file and a staged edit are both put back.
+  echo '{"k": 1}' > .claude/quorum.json
+  simplify start
+  [ "$status" -eq 0 ]
+  allowed_edit
+  echo '{}' > .claude/quorum.json
+  echo more >> app/b.py
+  git add app/b.py
+  simplify undo
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  git diff --quiet HEAD
+  git diff --cached --quiet HEAD
+  [ "$(cat .claude/quorum.json)" = '{"k": 1}' ]
+  [ "$(cat notes.txt)" = note ]
+  no_record
+}
+
+@test "undo with no record is exit 2, says so, and changes nothing" {
+  echo more >> app/a.py
+  before=$(git status --porcelain)
+  simplify undo
+  [ "$status" -eq 2 ]
+  [ -z "$output" ]
+  says "no record"
+  not_says "usage:"
+  [ "$(git status --porcelain)" = "$before" ]
+  edited app/a.py
+  no_record
+}
+
+@test "undo when HEAD moved is exit 2 and changes nothing" {
+  simplify start
+  [ "$status" -eq 0 ]
+  before=$(record_sum)
+  echo more >> app/b.py
+  commit -am "made during the pass"
+  echo more >> tsconfig.json
+  simplify undo
+  [ "$status" -eq 2 ]
+  [ -z "$output" ]
+  says "rm -r .tasks/.simplify-active"
+  not_says "usage:"
+  edited tsconfig.json
+  [ "$(record_sum)" = "$before" ]
+}

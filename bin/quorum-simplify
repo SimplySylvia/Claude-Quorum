@@ -33,6 +33,7 @@
 #   range        <base>..<head>
 #   branch       the current branch's name
 #   head         the head SHA, written last: a record without it is not whole
+#   scan/        git's lists of changed paths, which each guard writes there and then reads
 # guard and undo read the globs and the copies from the record, not from the working tree, so a pass that edits
 # .claude/quorum.json cannot change what is protected.
 #
@@ -53,7 +54,7 @@ trap 'rc=$?; if [ "$answered" != 1 ]; then echo "quorum-simplify: ${sub:-the cal
 
 if [ $# -eq 0 ]; then cannot "no subcommand given ($USAGE)"; fi
 case "$sub" in
-  start|finish) ;;
+  start|guard|undo|finish) ;;
   *) cannot "unknown subcommand: $sub ($USAGE)" ;;
 esac
 if [ $# -gt 1 ]; then cannot "$sub takes no arguments, and got: $2 ($USAGE)"; fi
@@ -216,7 +217,227 @@ finish_cmd() {
   ok
 }
 
+# What a person can run when a record cannot be used. guard and undo never remove such a record themselves.
+BY_HAND="rm -r .tasks/.simplify-active"
+NL=$'\n'
+
+there() { [ -e "$1" ] || [ -L "$1" ]; }
+
+not_whole() {
+  cannot "the record at $REC is not whole (a start that was cut off, or a file of it is gone), so nothing was changed. It can be removed by hand: $BY_HAND"
+}
+
+# need_record: exit 2 unless a whole record is here, changing and removing nothing. Then load it: REC_HEAD,
+# REC_BRANCH, REC_RANGE, REC_GLOBS, LSTATE (present or absent, the local settings file) and FSTATE (present or absent
+# for each of FIXED, in its order: only the first word of each `fixed` line is read, never its path).
+need_record() {
+  local st n=0 f
+  in_work_tree || cannot "not inside a git repo, so there is no record: nothing to check or undo"
+  find_top
+  if ! there "$REC"; then cannot "no record: nothing to check or undo (\`quorum-simplify start\` writes one)"; fi
+  REC_HEAD=""; LSTATE=""; FSTATE=()
+  for f in head local fixed branch range globs; do
+    if [ ! -f "$REC/$f" ]; then not_whole; fi
+  done
+  IFS= read -r REC_HEAD < "$REC/head" || not_whole
+  IFS= read -r LSTATE < "$REC/local" || not_whole
+  while IFS=$'\t' read -r st _; do
+    FSTATE[${#FSTATE[@]}]=$st
+  done < "$REC/fixed" || not_whole
+  if [ -z "$REC_HEAD" ] || [ "${#FSTATE[@]}" -ne 3 ]; then not_whole; fi
+  for st in "${FSTATE[@]}"; do
+    n=$((n + 1))
+    case "$st" in
+      present) if [ ! -f "$REC/files/$n" ]; then not_whole; fi ;;
+      absent) ;;
+      *) not_whole ;;
+    esac
+  done
+  case "$LSTATE" in
+    present) if [ ! -f "$REC/files/local" ]; then not_whole; fi ;;
+    absent) ;;
+    *) not_whole ;;
+  esac
+  IFS= read -r REC_BRANCH < "$REC/branch" || not_whole
+  IFS= read -r REC_RANGE < "$REC/range" || not_whole
+  REC_GLOBS=$(cat "$REC/globs") || cannot "cannot read $REC/globs"
+}
+
+# same_tree: exit 2, changing nothing, unless HEAD and the branch are the ones start recorded: the helper never
+# restores a tree it did not see clean.
+same_tree() {
+  local now_head now_branch="" rc=0
+  now_head=$(git rev-parse HEAD 2>/dev/null) || cannot "git cannot name HEAD's commit, so nothing was changed"
+  now_branch=$(git symbolic-ref --quiet --short HEAD 2>/dev/null) || rc=$?
+  if [ "$rc" -gt 1 ]; then cannot "git cannot name the current branch (git symbolic-ref exited $rc), so nothing was changed"; fi
+  if [ "$rc" = 1 ]; then now_branch=""; fi
+  if [ "$now_head" != "$REC_HEAD" ] || [ "$now_branch" != "$REC_BRANCH" ]; then
+    cannot "something else moved the tree during the pass: the record holds $REC_BRANCH at $REC_HEAD, and HEAD is now ${now_branch:-detached} at $now_head. Nothing was changed. The record can be removed by hand: $BY_HAND"
+  fi
+}
+
+# same_as_copy PATH COPY: 0 when the two files hold the same bytes, 1 when they differ; a cmp that fails is exit 2.
+same_as_copy() {
+  local rc=0
+  cmp -s "$1" "$2" || rc=$?
+  if [ "$rc" -gt 1 ]; then cannot "cmp could not compare $1 with its copy in the record"; fi
+  return "$rc"
+}
+
+# restore_tree: the index back to HEAD, then every tracked file but the local settings file. Not `git reset --hard`
+# and not `git restore --staged --worktree`: both delete a file the pass staged, and the helper deletes no file it
+# did not record. A file the pass staged stays, untracked. The one definition; guard and undo both call it.
+restore_tree() {
+  git reset -q HEAD > /dev/null 2>&1 || cannot "git reset failed, so the index is not back at HEAD. The record is kept"
+  git checkout -q -- . ":(exclude)$LOCAL" > /dev/null 2>&1 || cannot "git checkout failed, so not every tracked file is back as HEAD has it. The record is kept"
+  git diff --quiet HEAD -- . ":(exclude)$LOCAL" || cannot "after git checkout a tracked file still differs from HEAD, or git diff failed. The record is kept"
+  git diff --cached --quiet HEAD || cannot "after git reset the index still differs from HEAD, or git diff failed. The record is kept"
+}
+
+# restore_fixed: each fixed file as start found it: a present one copied back from the record unless it is the same,
+# an absent one removed. The paths are FIXED's, never the record's text, and the local settings file is not among
+# them. The one definition; guard and undo both call it.
+restore_fixed() {
+  local path n=0
+  for path in "${FIXED[@]}"; do
+    n=$((n + 1))
+    if [ "${FSTATE[$((n - 1))]}" = present ]; then
+      if there "$path" && same_as_copy "$path" "$REC/files/$n"; then continue; fi
+      mkdir -p "${path%/*}" || cannot "cannot make the folder of $path. The record is kept"
+      cp -p "$REC/files/$n" "$path" || cannot "cannot copy $path back from the record. The record is kept"
+    elif there "$path"; then
+      rm -f -- "$path" || cannot "cannot remove $path, which was not there at start. The record is kept"
+    fi
+  done
+}
+
+# is_test_path PATH: the rule of skills/blind-test/steps.md, "Skipping the blind user": a test path has a directory
+# named test, tests, __tests__, e2e, cypress or spec, or a file whose name holds .test. or .spec. or ends in .bats;
+# Markdown (in any letter case) is never a test path. A name that only contains one of the words is not one.
+is_test_path() {
+  case "$1" in *.[mM][dD]|*.[mM][aA][rR][kK][dD][oO][wW][nN]) return 1 ;; esac
+  case "/$1" in */test/*|*/tests/*|*/__tests__/*|*/e2e/*|*/cypress/*|*/spec/*) return 0 ;; esac
+  case "${1##*/}" in *.test.*|*.spec.*|*.bats) return 0 ;; esac
+  return 1
+}
+
+# why PATH: set `reason` to why a path the pass changed in the working tree is a hit, by the first rule that
+# applies, or to nothing. The globs are matched with `set -f` on, as hooks/protect-checks.sh matches them.
+why() {
+  local p=$1 f g rc=0
+  reason=""
+  for f in "${FIXED[@]}"; do
+    if [ "$p" = "$f" ]; then reason="a fixed file"; return 0; fi
+  done
+  set -f
+  for g in $QUORUM_PROTECTED_GLOBS; do
+    if glob_match "$p" "$g"; then set +f; reason="a protected check file"; return 0; fi
+  done
+  for g in $REC_GLOBS; do
+    if glob_match "$p" "$g"; then set +f; reason="protected_paths: $g"; return 0; fi
+  done
+  set +f
+  if is_test_path "$p"; then reason="a test path"; return 0; fi
+  grep -qxF -- "$p" "$SCAN/range" || rc=$?
+  if [ "$rc" -gt 1 ]; then cannot "grep could not read $SCAN/range, so $p was not checked and nothing was changed"; fi
+  if [ "$rc" = 1 ]; then reason="not a file the branch's commits changed"; fi
+}
+
+# hit PATH REASON: one more line for stderr. A newline in a name is shown as ?, so a hit is one line.
+hit() { HITS="$HITS${1//$NL/?}: $2$NL"; }
+
+# list_to NAME WHAT GIT-ARGUMENTS: write one of git's lists to the record's scan/NAME. Each list goes to a file with
+# its own failure branch and is read from the file, as bin/quorum-files does: never through a pipe or a process
+# substitution, where a git that failed reads as an empty list.
+list_to() {
+  local name=$1 what=$2
+  shift 2
+  git "$@" > "$SCAN/$name" 2>/dev/null || cannot "git could not list $what (git $1 failed), so nothing was checked or changed"
+}
+
+guard_cmd() {
+  local p path n=0 base head changed="" local_changed=0
+  need_record
+  same_tree
+  base=${REC_RANGE%%..*}; head=${REC_RANGE##*..}
+  if [ -z "$base" ] || [ -z "$head" ] || [ "$base..$head" != "$REC_RANGE" ]; then not_whole; fi
+  SCAN="$REC/scan"; HITS=""
+  mkdir -p "$SCAN" || cannot "cannot make $SCAN"
+  # --no-renames, so a move lists both of its names.
+  list_to worktree "the working tree's changes" diff --name-only --no-renames -z HEAD
+  list_to staged "the staged changes" diff --cached --name-only --no-renames -z HEAD
+  list_to range.z "the files of the range $REC_RANGE" diff --name-only --no-renames -z "$base" "$head"
+
+  # The range's files, a name per line for grep. A name with a newline is left out: as a changed path it is a hit.
+  while IFS= read -r -d '' p; do
+    case "$p" in
+      *"$NL"*) ;;
+      *) printf '%s\n' "$p" || cannot "cannot write $SCAN/range" ;;
+    esac
+  done < "$SCAN/range.z" > "$SCAN/range" || cannot "cannot read $SCAN/range.z or write $SCAN/range"
+
+  # Every staged path is a hit, whatever the path: the pass never stages.
+  while IFS= read -r -d '' p; do
+    hit "$p" "staged"
+  done < "$SCAN/staged" || cannot "cannot read $SCAN/staged"
+
+  while IFS= read -r -d '' p; do
+    if [ "$p" = "$LOCAL" ]; then continue; fi
+    case "$p" in *"$NL"*) hit "$p" "a name with a newline cannot be checked"; continue ;; esac
+    changed="$changed$p$NL"
+    why "$p"
+    if [ -n "$reason" ]; then hit "$p" "$reason"; fi
+  done < "$SCAN/worktree" || cannot "cannot read $SCAN/worktree"
+
+  # Each fixed file against the record: git cannot show an edit to one that is untracked.
+  for path in "${FIXED[@]}"; do
+    n=$((n + 1))
+    if [ "${FSTATE[$((n - 1))]}" = present ]; then
+      if ! there "$path"; then
+        hit "$path" "a fixed file, removed during the pass"
+      elif ! same_as_copy "$path" "$REC/files/$n"; then
+        hit "$path" "a fixed file, changed during the pass"
+      fi
+    elif there "$path"; then
+      hit "$path" "a fixed file, created during the pass"
+    fi
+  done
+
+  # The local settings file is Claude Code's to write: a change to it is said, and is never a hit.
+  if [ "$LSTATE" = present ]; then
+    if ! there "$LOCAL"; then
+      local_changed=1
+    elif ! same_as_copy "$LOCAL" "$REC/files/local"; then
+      local_changed=1
+    fi
+  elif there "$LOCAL"; then
+    local_changed=1
+  fi
+  if [ "$local_changed" = 1 ]; then echo "quorum-simplify: $LOCAL changed during the pass: left as it is" >&2; fi
+
+  if [ -z "$HITS" ]; then
+    printf '%s' "$changed" || cannot "cannot print the changed paths"
+    ok
+  fi
+  printf '%s' "$HITS" >&2
+  # Exit 1 only after both restores returned: each of their commands that fails is exit 2.
+  restore_tree
+  restore_fixed
+  refuse "the pass is undone: every tracked file and the index were put back as HEAD has them, and the fixed files as start found them. $LOCAL and every other untracked file are left as they are. The record is kept: \`quorum-simplify finish\` removes it"
+}
+
+undo_cmd() {
+  need_record
+  same_tree
+  restore_tree
+  restore_fixed
+  remove_record
+  ok
+}
+
 case "$sub" in
   start) start_cmd ;;
+  guard) guard_cmd ;;
+  undo) undo_cmd ;;
   finish) finish_cmd ;;
 esac
