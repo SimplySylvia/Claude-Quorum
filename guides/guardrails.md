@@ -56,9 +56,11 @@
     and the pass's edits as they are. Git normally ignores this file. When a repo tracks it, a change to it is an
     uncommitted change like any other: the pass does not start until it is committed or dropped, and
     `git restore .` reverts it.
-  - **A pass that was cut off:** you do not run the script: `/quorum:simplify` does. The exception is a pass that was
+  - **A pass that was cut off:** `/quorum:simplify` runs the script, so you run it by hand only after a pass that was
     cut off. The next run then refuses and names `quorum-simplify undo`, which puts the tree back as the pass found
-    it. `quorum-simplify finish` keeps the edits and removes only the pass's record.
+    it. `quorum-simplify finish` keeps the edits and removes only the pass's record. Run either one in the Claude
+    Code session, by asking Claude to run it: the script is on the session's Bash PATH while the plugin is enabled,
+    and not on the PATH of your own terminal.
 - **Bugs are proven fixed.** With `--bug`, the spec reproduces the bug before anything else, and the task isn't done
   until the final proof shows the reproduction passing and failing without the fix (`Bug: VERIFIED`).
 - **Every requirement gets a verdict.** The final proof marks each requirement in `rd.md` as MET, PARTIAL,
