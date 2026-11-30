@@ -39,14 +39,11 @@
   - **What it needs first:** untracked files do not stop it. A linked worktree is a second working tree of the repo.
     The main working tree is busy while a task there is building, in review, in a blind test or escalated, or while a
     `/quorum:review --fix` runs. When the checks fail before the first edit, the command stops and says the checks
-    must pass first. By then it has edited no file of yours; it may have added the line `.tasks/` to git's
+    must pass first. By then the pass has edited no file; the command may have added the line `.tasks/` to git's
     `info/exclude`.
-  - **What you see when it undoes:** the put-back happens when a tracked file the pass may not edit differs from the
-    last commit after the pass, whoever changed it. That is the pass going out of bounds, or something else that
-    rewrites a tracked file while the pass runs: an editor, or the check script, which runs during the pass and may
-    format files or update a lockfile or a snapshot. Either way the script's lines name each such file and why, and
-    the command repeats them and says every file was put back. A put-back that repeats points at the check script.
-    When the checks fail afterwards, the command puts every file back and says which check failed.
+  - **What you see when it undoes:** the script's lines name each file that made it undo the pass and why, and the
+    command repeats them and says every file was put back. When the checks fail afterwards, the command puts every
+    file back and says which check failed.
   - **What a check config and a settings file are:** a check config is a CI config, a commit hook, or a test, lint,
     type-check or format config. A settings file is `.claude/settings.json` or `.claude/quorum.json`.
   - **Keeping or dropping the edits:** `git diff` shows them. To keep them, read that diff and commit them yourself.
