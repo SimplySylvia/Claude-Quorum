@@ -26,16 +26,16 @@
   something on the keep-list is not made. Outside the lines the task added or changed, the only line the pass may add
   is an import line a replacement needs, in a changed file. What the last pass kept and replaced is in
   `.tasks/<slug>/simplify.md`.
-- <a id="simplify-any-branch"></a>**A simplify pass outside a task undoes itself.** Only when it has to: its edits
-  stay, uncommitted. A script, `quorum-simplify`, checks the tree after the pass, and puts every file back only when a
-  file the pass never edits changed or the checks fail afterwards. `/quorum:simplify` works on the commits of the
-  current branch that the default branch does not have, with no task. It refuses on the default branch, on a branch
-  with no commits of its own, in a linked worktree, with uncommitted changes to tracked files, with no check script,
-  and while the main working tree is busy. The checks are a run of `bash .claude/hooks/verify-completion.sh`, the
-  check script, which `/quorum:init-pipeline` writes. They must pass before the first edit. The pass never commits or
-  creates a file. It never edits the check script, a check config, a settings file, a test, or a file a
-  `protected_paths` glob names. [`skills/simplify/SKILL.md`](../skills/simplify/SKILL.md) governs. What the pass
-  keeps: [A simplify pass keeps the guards](#simplify-keep-list).
+- <a id="simplify-any-branch"></a>**A simplify pass outside a task undoes itself.** A script, `quorum-simplify`,
+  checks after the pass and puts every file back when a file the pass never edits changed, anything is staged, or the
+  checks fail afterwards. `/quorum:simplify` works on the commits of the current branch that the default branch does
+  not have. It refuses on the default branch, on a branch with no commits of its own, in a linked worktree, with
+  uncommitted changes to tracked files, with no check script, and while the main working tree is busy. The checks must
+  pass before the first edit: a run of `bash .claude/hooks/verify-completion.sh`, the check script
+  `/quorum:init-pipeline` writes. The pass leaves its edits uncommitted: it never commits, stages or creates a file.
+  It never edits the check script, a check config, a settings file, a test, a file a `protected_paths` glob names, or
+  a file the branch's commits did not change. [`skills/simplify/SKILL.md`](../skills/simplify/SKILL.md) governs. What
+  the pass keeps: [A simplify pass keeps the guards](#simplify-keep-list).
   Before it starts: untracked files do not stop it. A linked worktree is a second working tree of the repo. The main
   working tree is busy while a task there is building, in review, in a blind test or escalated, or while a
   `/quorum:review --fix` runs.

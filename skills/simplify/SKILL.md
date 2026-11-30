@@ -23,6 +23,9 @@ changed:
 - a test path. A test path has a directory named `test`, `tests`, `__tests__`, `e2e`, `cypress` or `spec`, or a
   file whose name holds `.test.` or `.spec.` or ends in `.bats`; Markdown is never a test path.
 
+It undoes the whole pass too when a changed file is not one the range's commits changed, and when anything is
+staged, whatever the path.
+
 `.claude/settings.local.json` is Claude Code's to write during a session, so the script leaves it as it is. You
 never edit it either.
 
