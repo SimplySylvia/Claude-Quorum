@@ -72,6 +72,7 @@ pushes or opens the PR.
 | A small change no user can reach: copy, docs, a test | `/quorum:run --fast <what to build>` |
 | A bug | `/quorum:run --bug <what's broken>`: reproduced first, done when proven fixed |
 | A branch or pull request to review, with no setup | `/quorum:review` or `/quorum:review 123` |
+| A branch you wrote by hand, with no task, to tidy before review | `/quorum:simplify`, once `/quorum:init-pipeline` has written the check script it needs: its edits stay uncommitted (`git diff` shows them, `git restore .` drops them) |
 | A question: is it worth doing, and which way? | `/quorum:research <question>` |
 | An effort too big for one task | `/quorum:map <the problem>` |
 | A finished task to learn from | `/quorum:retro` |
@@ -104,6 +105,7 @@ Every command is user-only: Claude never starts one on its own.
 | `/quorum:run [<request>]` | Takes a task through every stage, or continues the active one |
 | `/quorum:spec-and-eval`, `plan`, `build`, `simplify-diff`, `review-loop`, `blind-test`, `pr-draft` | Each stage on its own |
 | `/quorum:review [<PR> \| <range>]` | Reviews any diff, with no task |
+| `/quorum:simplify` | Simplifies the current branch's own commits, with no task, and leaves its edits uncommitted. A task has its own simplify stage, in the stages row above; this command is for a branch without one. It needs the check script `/quorum:init-pipeline` writes: [what else it needs first and what it never edits](guides/guardrails.md#simplify-any-branch) |
 | `/quorum:research <question>` | Researches whether and how, creating no task |
 | `/quorum:map <problem> \| <map>` | Charts a large effort as decisions, then hands it off as tasks |
 | `/quorum:codify-lesson`, `/quorum:retro` | Turns mistakes into checks and rules |

@@ -62,30 +62,17 @@ CODE=$TASK_CODE; [ -n "$CODE" ] || exit 0
 
 SPEC=""
 [ -z "$(task_state "$task" get base_sha 2>/dev/null)" ] || SPEC=".tasks/$task/rd.md .tasks/$task/eval.md"
-PROTECTED="$SPEC .claude/hooks/verify-completion.sh .claude/settings.json .claude/settings.local.json .claude/quorum.json
-.github/workflows/* .gitlab-ci.yml .circleci/* .buildkite/* .husky/* .pre-commit-config.yaml lefthook.yml .lefthook.yml
-tsconfig*.json jsconfig.json .eslintrc .eslintrc.* eslint.config.* .eslintignore .prettierrc .prettierrc.* prettier.config.*
-.prettierignore biome.json biome.jsonc .stylelintrc .stylelintrc.* stylelint.config.* jest.config.* vitest.config.*
-vitest.workspace.* playwright.config.* cypress.config.* karma.conf.* .mocharc .mocharc.* pytest.ini tox.ini setup.cfg
-mypy.ini .mypy.ini ruff.toml .ruff.toml .flake8 .pylintrc pylintrc pyrightconfig.json noxfile.py .golangci.yml
-.golangci.yaml .golangci.toml .golangci.json clippy.toml .clippy.toml rustfmt.toml .rustfmt.toml deny.toml
-checkstyle*.xml detekt.yml .swiftlint.yml .rubocop.yml phpunit.xml phpunit.xml.dist phpstan.neon"
+# The protected globs and glob_match are in libexec/protected-globs.sh, which bin/quorum-simplify reads too. A file
+# that can't be read is a failure to tell, so the hook exits 0, as its header says.
+# shellcheck source=libexec/protected-globs.sh
+. "$HERE/../libexec/protected-globs.sh" || exit 0
+PROTECTED="$SPEC ${QUORUM_PROTECTED_GLOBS:-}"
 extra=${CLAUDE_PLUGIN_OPTION_PROTECTED_PATHS:-}
 if [ -f "$CODE/.claude/quorum.json" ]; then
   x=$(jq -r '.protected_paths // empty' "$CODE/.claude/quorum.json" 2>/dev/null); [ -z "$x" ] || extra="$extra,$x"
 fi
 PROTECTED="$PROTECTED $(printf '%s' "$extra" | tr ',' ' ')"
 unlocked=$(task_state "$task" get unlocked 2>/dev/null || true)
-
-# glob_match PATH GLOB: a glob with a / matches the whole relative path; one without matches the file name.
-# shellcheck disable=SC2254  # the glob is meant to match as a glob
-glob_match() {
-  case "$2" in
-    */*) case "$1" in $2) return 0 ;; esac ;;
-    *) case "${1##*/}" in $2) return 0 ;; esac ;;
-  esac
-  return 1
-}
 
 # protected PATH: prints PATH relative to the code if it's protected and not unlocked.
 protected() {
