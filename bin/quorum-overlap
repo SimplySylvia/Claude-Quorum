@@ -1,0 +1,150 @@
+#!/usr/bin/env bash
+# Say whether merging two commits would conflict, and in which files.
+#
+#   quorum-overlap conflict REF REF    try the merge of the two commits, in the current directory's repo
+#
+# conflict compares the two commits REF and REF name (a branch, a tag, a SHA): it asks git what merging them would
+# give, with no checkout. Every word after `conflict` is a ref, whatever it spells, and exactly two are needed.
+# It reads no task and writes no file.
+#
+# Left out, always: CHANGELOG.md, .claude-plugin/plugin.json, every path under changelog.d/ and every path under
+# .tasks/. A left-out path is never printed, and a merge that conflicts only in left-out paths reads as clean.
+#
+# stdout holds the paths the merge conflicts in, one per line, as git prints them with -z (no quoting), and nothing
+# else. A conflicting path whose name holds a tab or a newline is not printed: it gets one stderr line, and still
+# counts as a conflict. Everything else it says is one line on stderr that starts `quorum-overlap:`.
+#
+# Exit codes: 0 the merge is clean (nothing printed); 1 it conflicts (the paths); 2 a usage error (no subcommand, an
+# unknown one, fewer or more than two refs), a ref that does not name a commit, or git failed; 3 the conflict check
+# was skipped, because git is older than 2.38 (stderr names the version found). A failure is never read as "clean".
+#
+# The merge is tried inside git's own object store: git keeps some unreachable objects there, which `git gc`
+# prunes. No branch, index or working tree changes. Bash 3.2 compatible.
+set -euo pipefail
+export LC_ALL=C
+
+USAGE="usage: quorum-overlap conflict REF REF"
+cmd=""
+
+# A failure is never an answer. The script leaves by one of these three, each of which sets `answered` first; the
+# EXIT trap turns any other exit of this shell into exit 2 with one stderr line.
+answered=0
+leave() { answered=1; exit "$1"; }
+cannot() { answered=1; echo "quorum-overlap: $*" >&2 || true; exit 2; }
+usage() { cannot "$USAGE"; }
+trap 'rc=$?; if [ "$answered" != 1 ]; then echo "quorum-overlap: ${cmd:-the call} failed before it could answer (exit $rc)" >&2; exit 2; fi' EXIT
+
+HERE=$(cd "$(dirname "$0")" && pwd)
+# Through quorum-git, so a sandbox that hides the real git behind Apple's launcher doesn't break this script.
+git() { "$HERE/quorum-git" "$@"; }
+# shellcheck source=libexec/git-probe.sh
+. "$HERE/../libexec/git-probe.sh"
+TAB=$'\t' NL=$'\n'
+
+# left_out PATH: is this one of the paths that are never compared, printed or written?
+left_out() {
+  case "$1" in
+    CHANGELOG.md|.claude-plugin/plugin.json|changelog.d/*|.tasks/*) return 0 ;;
+  esac
+  return 1
+}
+
+# z_lines: read NUL-separated records on stdin and print one line each. An empty record is ignored. A record that
+# holds a tab or a newline prints a line that is one tab alone, never the record: the "bad path" marker, which no
+# kept path can equal. Use it as `out=$(git ... -z | z_lines)`: with pipefail, git's exit status is the pipeline's,
+# so a failed git is never an empty list.
+z_lines() {
+  local rec
+  while IFS= read -r -d '' rec; do
+    case "$rec" in
+      '') ;;
+      *"$TAB"*|*"$NL"*) printf '\t\n' ;;
+      *) printf '%s\n' "$rec" ;;
+    esac
+  done
+}
+
+# git_version: once per run, set GIT_VERSION to the word after `git version ` in `git --version`, and GIT_OLD to 1
+# when its major.minor is below 2.38, else 0. A version it cannot parse counts as not old.
+GIT_VERSION="" GIT_OLD=""
+git_version() {
+  local v major minor
+  if [ -n "$GIT_OLD" ]; then return 0; fi
+  GIT_OLD=0
+  v=$(git --version 2>/dev/null) || v=""
+  v=${v#git version }
+  GIT_VERSION=${v%%[[:space:]]*}
+  major=${GIT_VERSION%%.*}
+  minor=${GIT_VERSION#*.}
+  minor=${minor%%.*}
+  case "$major" in ''|*[!0-9]*) return 0 ;; esac
+  case "$minor" in ''|*[!0-9]*) return 0 ;; esac
+  if [ "$major" -lt 2 ] || { [ "$major" -eq 2 ] && [ "$minor" -lt 38 ]; }; then GIT_OLD=1; fi
+}
+
+# merge_paths A B: try the merge of the commits A and B, the one place in this file that does. It sets MERGE_RC:
+#   0  the merge is clean
+#   1  it conflicts; MERGE_PATHS holds the paths, one per line, each line ended by a newline, left-out paths
+#      removed (a line that is one tab alone stands for a path with a tab or newline in its name)
+#   2  git failed, so nothing is known
+#   3  git is older than 2.38, and the merge was not tried
+# With -z, git prints the merged tree's id as the first record and then the conflicting paths, and exits 1 for a
+# conflict. It also exits 1, with no tree id, for an argument it cannot merge: that is a failure (2), not a conflict.
+MERGE_RC=2 MERGE_PATHS=""
+merge_paths() {
+  local out rc first rest p
+  MERGE_RC=2 MERGE_PATHS=""
+  git_version
+  if [ "$GIT_OLD" = 1 ]; then MERGE_RC=3; return 0; fi
+  if out=$(git merge-tree --write-tree --name-only --no-messages -z "$1" "$2" 2>/dev/null | z_lines); then rc=0; else rc=$?; fi
+  if [ "$rc" = 0 ]; then MERGE_RC=0; return 0; fi
+  if [ "$rc" != 1 ]; then return 0; fi
+  first=${out%%"$NL"*}
+  case "$first" in ''|*[!0-9a-f]*) return 0 ;; esac
+  MERGE_RC=1
+  rest=${out#"$first"}
+  rest=${rest#"$NL"}
+  while [ -n "$rest" ]; do
+    p=${rest%%"$NL"*}
+    if [ "$p" = "$rest" ]; then rest=""; else rest=${rest#*"$NL"}; fi
+    if left_out "$p"; then continue; fi
+    MERGE_PATHS="$MERGE_PATHS$p$NL"
+  done
+}
+
+# Once `conflict` is seen, the words after it are refs: none is matched against a subcommand or an option.
+if [ $# -eq 0 ]; then usage; fi
+case "$1" in
+  conflict) cmd=conflict; shift ;;
+  *) usage ;;
+esac
+if [ $# -ne 2 ]; then usage; fi
+
+quorum_git_probe
+
+# Only the resolved SHAs reach the merge, and a ref that could read as an option reaches no git command.
+for ref in "$1" "$2"; do
+  case "$ref" in -*) cannot "not a commit: $ref" ;; esac
+done
+a=$(git rev-parse --verify --quiet "$1^{commit}" 2>/dev/null) || cannot "not a commit: $1"
+b=$(git rev-parse --verify --quiet "$2^{commit}" 2>/dev/null) || cannot "not a commit: $2"
+
+merge_paths "$a" "$b"
+case "$MERGE_RC" in
+  3) echo "quorum-overlap: conflict check skipped: git $GIT_VERSION is older than 2.38" >&2 || true; leave 3 ;;
+  2) cannot "git could not try the merge of $1 and $2" ;;
+esac
+
+found=0 bad=0 rest=$MERGE_PATHS
+while [ -n "$rest" ]; do
+  p=${rest%%"$NL"*}
+  rest=${rest#*"$NL"}
+  if [ "$p" = "$TAB" ]; then bad=$((bad + 1)); continue; fi
+  printf '%s\n' "$p"
+  found=1
+done
+if [ "$bad" -gt 0 ]; then
+  echo "quorum-overlap: $bad conflicting path(s) with a tab or newline in the name are not printed" >&2 || true
+fi
+if [ "$found" = 1 ] || [ "$bad" -gt 0 ]; then leave 1; fi
+leave 0
