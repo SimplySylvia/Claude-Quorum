@@ -36,18 +36,26 @@
   It never edits the check script, a check config, a settings file, a test, a file a `protected_paths` glob names, or
   a file the branch's commits did not change. [`skills/simplify/SKILL.md`](../skills/simplify/SKILL.md) governs. What
   the pass keeps: [A simplify pass keeps the guards](#simplify-keep-list).
-  Before it starts: untracked files do not stop it. A linked worktree is a second working tree of the repo. The main
-  working tree is busy while a task there is building, in review, in a blind test or escalated, or while a
-  `/quorum:review --fix` runs.
-  After the pass: `git diff` shows the edits. To keep them, read that diff and commit them yourself. To drop them, run
-  `git restore .`. A second run refuses until you have done one or the other.
-  `.claude/settings.local.json` is the exception to the put-back: Claude Code itself writes it during a session. The
-  script reports a change to it, and leaves the file and the pass's edits as they are. Git normally ignores this file.
-  When a repo tracks it, a change to it is an uncommitted change like any other: the pass does not start until it is
-  committed or dropped, and `git restore .` reverts it.
-  You do not run the script: `/quorum:simplify` does. The exception is a pass that was cut off. The next run then
-  refuses and names `quorum-simplify undo`, which puts the tree back as the pass found it. `quorum-simplify finish`
-  keeps the edits and removes only the pass's record.
+  - **What it needs first:** untracked files do not stop it. A linked worktree is a second working tree of the repo.
+    The main working tree is busy while a task there is building, in review, in a blind test or escalated, or while a
+    `/quorum:review --fix` runs. When the checks fail before the first edit, the command stops and says the checks
+    must pass first. It has changed nothing.
+  - **What you see when it undoes:** a file the pass never edits changes only when the pass itself goes out of
+    bounds. The script's lines then name each such file and why, and the command repeats them and says every file
+    was put back. When the checks fail afterwards, the command puts every file back and says which check failed.
+  - **What a check config and a settings file are:** a check config is a CI config, a commit hook, or a test, lint,
+    type-check or format config. A settings file is `.claude/settings.json` or `.claude/quorum.json`.
+  - **Keeping or dropping the edits:** `git diff` shows them. To keep them, read that diff and commit them yourself.
+    To drop them, run `git restore .`. It drops only the pass's edits, because the pass does not start with
+    uncommitted changes to tracked files. A second run refuses until you have done one or the other.
+  - **The local settings file:** `.claude/settings.local.json` is the exception to the put-back. Claude Code itself
+    writes it during a session, and the pass never edits it. The script reports a change to it, and leaves the file
+    and the pass's edits as they are. Git normally ignores this file. When a repo tracks it, a change to it is an
+    uncommitted change like any other: the pass does not start until it is committed or dropped, and
+    `git restore .` reverts it.
+  - **A pass that was cut off:** you do not run the script: `/quorum:simplify` does. The exception is a pass that was
+    cut off. The next run then refuses and names `quorum-simplify undo`, which puts the tree back as the pass found
+    it. `quorum-simplify finish` keeps the edits and removes only the pass's record.
 - **Bugs are proven fixed.** With `--bug`, the spec reproduces the bug before anything else, and the task isn't done
   until the final proof shows the reproduction passing and failing without the fix (`Bug: VERIFIED`).
 - **Every requirement gets a verdict.** The final proof marks each requirement in `rd.md` as MET, PARTIAL,
