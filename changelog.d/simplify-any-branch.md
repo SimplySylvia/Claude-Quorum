@@ -3,9 +3,10 @@
 - **`/quorum:simplify` runs a simplify pass on the current branch, with no task.** It works on the commits of the
   current branch that the default branch does not have, removes what `/quorum:simplify-diff` removes, keeps what is
   on its keep-list, and leaves its edits uncommitted: `git diff` shows them, and `git restore .` drops them. It
-  never commits. A new helper, `bin/quorum-simplify`, does the guarding, with four subcommands. `start` checks the
-  preconditions and writes a record: it refuses outside a git repo, in a linked worktree, when a record exists,
-  while the main working tree is busy, with no check script, with uncommitted changes, on a detached `HEAD`, on the
+  never commits: to keep the edits, commit them yourself. A new helper, `bin/quorum-simplify`, does the guarding,
+  with four subcommands. `start` checks the preconditions and writes a record: it refuses outside a git repo, in a
+  linked worktree, when a record exists, while the main working tree is busy, with no check script
+  (`/quorum:init-pipeline` writes it), with uncommitted changes to tracked files, on a detached `HEAD`, on the
   default branch, and on a branch with no commits of its own. `guard` runs after the pass and, on a hit, says each
   hit path and why and puts every file back; a hit is a changed protected path (the check script, a check config,
   `.claude/settings.json`, `.claude/quorum.json`, a test path, or a file a `protected_paths` glob names), a changed
