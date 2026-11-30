@@ -39,15 +39,21 @@
   - **What it needs first:** untracked files do not stop it. A linked worktree is a second working tree of the repo.
     The main working tree is busy while a task there is building, in review, in a blind test or escalated, or while a
     `/quorum:review --fix` runs. When the checks fail before the first edit, the command stops and says the checks
-    must pass first. It has changed nothing.
-  - **What you see when it undoes:** a file the pass never edits changes only when the pass itself goes out of
-    bounds. The script's lines then name each such file and why, and the command repeats them and says every file
-    was put back. When the checks fail afterwards, the command puts every file back and says which check failed.
+    must pass first. By then it has edited no file of yours; it may have added the line `.tasks/` to git's
+    `info/exclude`.
+  - **What you see when it undoes:** the put-back happens when a tracked file the pass may not edit differs from the
+    last commit after the pass, whoever changed it. That is the pass going out of bounds, or something else that
+    rewrites a tracked file while the pass runs: an editor, or the check script, which runs during the pass and may
+    format files or update a lockfile or a snapshot. Either way the script's lines name each such file and why, and
+    the command repeats them and says every file was put back. A put-back that repeats points at the check script.
+    When the checks fail afterwards, the command puts every file back and says which check failed.
   - **What a check config and a settings file are:** a check config is a CI config, a commit hook, or a test, lint,
     type-check or format config. A settings file is `.claude/settings.json` or `.claude/quorum.json`.
   - **Keeping or dropping the edits:** `git diff` shows them. To keep them, read that diff and commit them yourself.
-    To drop them, run `git restore .`. It drops only the pass's edits, because the pass does not start with
-    uncommitted changes to tracked files. A second run refuses until you have done one or the other.
+    To drop them, run `git restore .`. It drops the pass's edits and any other change to a tracked file made since
+    the pass started, a tracked `.claude/settings.local.json` among them. Nothing from before is lost, because the
+    pass does not start with uncommitted changes to tracked files. A second run refuses until you have done one or
+    the other.
   - **The local settings file:** `.claude/settings.local.json` is the exception to the put-back. Claude Code itself
     writes it during a session, and the pass never edits it. The script reports a change to it, and leaves the file
     and the pass's edits as they are. Git normally ignores this file. When a repo tracks it, a change to it is an
