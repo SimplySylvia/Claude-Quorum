@@ -528,3 +528,206 @@ LISTED="overlap: the files are listed in .tasks/mine/overlap.tsv"
   [ "${lines[0]}" = "overlap: other (feat/other) changes files this branch changes: 1 shared, 0 in conflict" ]
   [ "${lines[1]}" = "$LISTED" ]
 }
+
+# out_is LINE...: the last call's stdout is exactly these lines.
+out_is() {
+  local want; want=$(printf '%s\n' "$@")
+  if [ "$output" = "$want" ]; then return 0; fi
+  printf 'stdout was:\n%s\nwanted:\n%s\n' "$output" "$want"
+  return 1
+}
+# out_has LINE / out_lacks TEXT: one stdout line is LINE; no stdout line holds TEXT.
+out_has() { case "$NL$output$NL" in *"$NL$1$NL"*) return 0 ;; esac; printf 'no line "%s" in:\n%s\n' "$1" "$output"; return 1; }
+out_lacks() { case "$output" in *"$1"*) printf '"%s" is in:\n%s\n' "$1" "$output"; return 1 ;; esac; return 0; }
+NL=$'\n'
+# odd_edit REF NAME TEXT: commit on REF a tree that is REF's with the top-level file NAME set to TEXT (and a newline),
+# then move REF there. It goes through git's object store alone (ls-tree, mktree, commit-tree), so NAME may hold a
+# tab that no file system here is asked to hold. When a git call fails it says which in ODD_FAILED and returns 1.
+ODD_FAILED=""
+odd_edit() {
+  local blob tree c
+  blob=$(printf '%s\n' "$3" | git hash-object -w --stdin) || { ODD_FAILED="hash-object"; return 1; }
+  tree=$( { git ls-tree -z "$1" | while IFS= read -r -d '' rec; do
+              case "$rec" in *"	$2") ;; *) printf '%s\0' "$rec" ;; esac
+            done
+            printf '100644 blob %s\t%s\0' "$blob" "$2"; } | git mktree -z) || { ODD_FAILED="mktree -z"; return 1; }
+  c=$(git commit-tree -p "$1" -m "$1: $2" "$tree") || { ODD_FAILED="commit-tree"; return 1; }
+  git update-ref "refs/heads/$1" "$c" || { ODD_FAILED="update-ref"; return 1; }
+}
+# odd_failed: after a failed odd_edit, skip on Git for Windows (as the odd-names test does), and fail elsewhere.
+odd_failed() {
+  case "$(uname -s)" in MINGW*|MSYS*) skip "git cannot hold a path with a tab here ($ODD_FAILED failed)" ;; esac
+  echo "git $ODD_FAILED failed"
+  return 1
+}
+
+@test "base mode: not moved" {
+  task mine
+  branch_edit feat/mine main f.txt 1 mine
+  before=$(git status --porcelain)
+
+  ov --task mine base main
+  [ "$status" -eq 0 ]
+  out_is "branch: feat/mine" "base: not moved"
+  [ -z "$stderr" ]
+  [ ! -e .tasks/mine/overlap.tsv ]
+  [ "$(git status --porcelain)" = "$before" ]
+  [ "$(git branch --show-current)" = main ]
+}
+
+@test "base mode: moved, nothing shared" {
+  task mine
+  branch_edit feat/mine main f.txt 1 mine
+  branch_edit main main g.txt 1 main
+
+  ov --task mine base main
+  [ "$status" -eq 0 ]
+  out_is "branch: feat/mine" "base: moved"
+  [ -z "$stderr" ]
+}
+
+@test "base mode: moved, shared files" {
+  printf '%s\n' 1 2 3 4 5 6 7 8 9 > CHANGELOG.md
+  git add CHANGELOG.md && git commit -qm changelog
+  task mine
+  # g.txt first on the branch, so the order of the lines is the sort's, not the commits'.
+  branch_edit feat/mine main g.txt 1 mine
+  branch_edit feat/mine main f.txt 1 mine
+  branch_edit feat/mine main CHANGELOG.md 1 mine
+  branch_edit main main f.txt 9 main
+  branch_edit main main g.txt 9 main
+  branch_edit main main CHANGELOG.md 9 main
+
+  ov --task mine base main
+  [ "$status" -eq 0 ]
+  out_is "branch: feat/mine" "base: moved" "shared: f.txt" "shared: g.txt"
+  [ -z "$stderr" ]
+}
+
+@test "base mode: conflict" {
+  printf '%s\n' a b c d e f g h i > h.txt
+  git add h.txt && git commit -qm h
+  task mine
+  # Both change line 1 of f.txt, and both rename h.txt, each to its own name.
+  branch_edit feat/mine main f.txt 1 mine
+  git checkout -q feat/mine
+  git mv h.txt x.txt
+  git commit -qm "feat/mine: h.txt is x.txt"
+  git checkout -q main
+  branch_edit main main f.txt 1 main
+  git mv h.txt y.txt
+  git commit -qm "main: h.txt is y.txt"
+
+  ov --task mine base main
+  [ "$status" -eq 1 ]
+  [ "${lines[0]}" = "branch: feat/mine" ]
+  [ "${lines[1]}" = "base: moved" ]
+  out_has "shared: f.txt"
+  out_has "conflict: f.txt"
+  # y.txt is a path only the base changed: a conflict, and not a shared file.
+  out_has "conflict: y.txt"
+  out_lacks "shared: y.txt"
+  [ -z "$stderr" ]
+}
+
+@test "base mode: conflict only in left-out paths" {
+  printf '%s\n' 1 2 3 4 5 6 7 8 9 > CHANGELOG.md
+  git add CHANGELOG.md && git commit -qm changelog
+  task mine
+  branch_edit feat/mine main CHANGELOG.md 1 mine
+  branch_edit feat/mine main f.txt 1 mine
+  branch_edit main main CHANGELOG.md 1 main
+  branch_edit main main f.txt 9 main
+  # The merge does conflict, in CHANGELOG.md alone.
+  run git merge-tree --write-tree --name-only feat/mine main
+  [ "$status" -eq 1 ]
+
+  ov --task mine base main
+  [ "$status" -eq 0 ]
+  out_is "branch: feat/mine" "base: moved" "shared: f.txt"
+  [ -z "$stderr" ]
+}
+
+@test "base mode: older git" {
+  task mine
+  branch_edit feat/mine main f.txt 1 mine
+  branch_edit main main f.txt 1 main
+  shim="$BATS_TEST_TMPDIR/old-git"; old_git "$shim"
+  export GIT_LOG="$BATS_TEST_TMPDIR/git.log"
+
+  run --separate-stderr env PATH="$shim:$PATH" "$BIN/quorum-overlap" --task mine base main
+  [ "$status" -eq 3 ]
+  out_is "branch: feat/mine" "base: moved" "shared: f.txt"
+  one_stderr_line
+  says "2.37.0"
+  if grep -q 'merge-tree' "$GIT_LOG"; then echo "the merge was tried: $(grep 'merge-tree' "$GIT_LOG")"; return 1; fi
+}
+
+@test "base mode: a tab-named shared file that merges cleanly" {
+  task mine
+  name=$(printf 't\tab.txt')
+  odd_edit main "$name" "$(printf '%s\n' 1 2 3 4 5 6 7 8 9)" || odd_failed
+  git branch feat/mine main
+  odd_edit feat/mine "$name" "$(printf '%s\n' mine 2 3 4 5 6 7 8 9)" || odd_failed
+  odd_edit main "$name" "$(printf '%s\n' 1 2 3 4 5 6 7 8 main)" || odd_failed
+
+  ov --task mine base main
+  [ "$status" -eq 0 ]
+  out_is "branch: feat/mine" "base: moved"
+  one_stderr_line
+  says "tab or newline"
+}
+
+@test "base mode: a tab-named file in conflict" {
+  task mine
+  name=$(printf 't\tab.txt')
+  odd_edit main "$name" "$(printf '%s\n' 1 2 3 4 5 6 7 8 9)" || odd_failed
+  git branch feat/mine main
+  odd_edit feat/mine "$name" "$(printf '%s\n' mine 2 3 4 5 6 7 8 9)" || odd_failed
+  odd_edit main "$name" "$(printf '%s\n' main 2 3 4 5 6 7 8 9)" || odd_failed
+
+  ov --task mine base main
+  [ "$status" -eq 1 ]
+  out_is "branch: feat/mine" "base: moved"
+  one_stderr_line
+  says "tab or newline"
+}
+
+@test "base mode: errors" {
+  task mine nob orphan
+  branch_edit feat/mine main f.txt 1 mine
+  git checkout -q --orphan feat/orphan
+  git commit -qm orphan
+  git checkout -q main
+  run git merge-base feat/orphan main
+  [ "$status" -ne 0 ]
+
+  for args in "base main" "--task mine base" "--task mine base main main"; do
+    # shellcheck disable=SC2086
+    ov $args
+    [ "$status" -eq 2 ]
+    [ -z "$output" ]
+    one_stderr_line
+    says "usage: quorum-overlap"
+  done
+  ov --task ../x base main
+  [ "$status" -eq 2 ]
+  [ -z "$output" ]
+  [ "$stderr" = "quorum-overlap: invalid slug: ../x" ]
+  ov --task mine base -x
+  [ "$status" -eq 2 ]
+  [ -z "$output" ]
+  [ "$stderr" = "quorum-overlap: not a commit: -x" ]
+  ov --task mine base nope
+  [ "$status" -eq 2 ]
+  [ -z "$output" ]
+  [ "$stderr" = "quorum-overlap: not a commit: nope" ]
+  ov --task nob base main
+  [ "$status" -eq 2 ]
+  [ -z "$output" ]
+  [ "$stderr" = "quorum-overlap: task nob has no branch" ]
+  ov --task orphan base main
+  [ "$status" -eq 2 ]
+  [ -z "$output" ]
+  [ "$stderr" = "quorum-overlap: no merge-base between feat/orphan and main" ]
+}
