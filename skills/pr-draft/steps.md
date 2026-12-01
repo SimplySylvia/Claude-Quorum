@@ -9,7 +9,8 @@ as `quorum-git`, on your PATH, with the same arguments. Quorum's own helpers alr
 Use the slug in `<arguments>`, or `quorum-active-task`. If neither gives one, use the newest task under `.tasks/`
 whose status is `READY` or `AWAITING-HUMAN`, and say which. Work from the repo root.
 
-Don't run git commands that change the working tree, index, or history here, and don't push or create the PR.
+Don't run git commands that change the working tree, index, or history here, and don't push or create the PR. The
+fetch in step 2 is the one exception: it changes only `refs/remotes/origin/<def>`.
 
 **Worktree.** If `quorum-state --task <slug> get worktree` prints a path and `quorum-active-task --code` prints
 another, the task's branch is checked out in its own git worktree: call `EnterWorktree` with that `path` first, so
@@ -31,27 +32,104 @@ and wait the same way.
 
 1. **Check the status.** `quorum-state --task <slug> get status` must be `READY` or `AWAITING-HUMAN`. Otherwise
    say which command comes next (`pipeline-laws` has the stage map) and stop.
-2. **Check the proof.** `.tasks/<slug>/proof-final.md` must exist with no failed check: `Result: ALL PASS`, or
-   only skipped checks (`Result: <n> SKIPPED`), the same rule `quorum-state` applies to `READY`. If it's missing or
-   anything failed, say so and stop: a PR shouldn't claim checks that didn't pass. With skipped checks, tell the
-   writer which ones and why (from the proof), so the PR names them as not run rather than passing.
+2. **Find the base.** The default branch, `<def>` below, is what `quorum-branch default` prints. When `git remote`
+   lists `origin`, fetch it with
+   `GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never GIT_SSH_COMMAND='ssh -o BatchMode=yes' git fetch origin <def>`,
+   so no credential or passphrase prompt can hang the stage. The base ref is `refs/remotes/origin/<def>` when that
+   fetch succeeded and `git rev-parse --verify --quiet refs/remotes/origin/<def>` finds it; otherwise (no `origin`,
+   or the fetch failed or would have prompted) it is `refs/heads/<def>`. Say in one line which base ref you use and
+   why. Then compute the task's merge-base once, `git merge-base HEAD <the base ref>`: the re-proof and the writer
+   both use it. If it fails, use `quorum-state --task <slug> get base_sha` in its place, and say so.
+3. **Check the proof.** Run `quorum-state --task <slug> proof-check`. A PR shouldn't claim checks that didn't pass.
+   - Exit 0: the proof holds; go on.
+   - Exit 4: the proof is of an older commit (its stderr line names both). Start `quorum:prover` with Stage 8's
+     final-proof prompt (`<plugin root>/skills/blind-test/steps.md`), with the task's merge-base as its base commit:
+
+     > Final proof. Task `<slug>`. Base commit `<the task's merge-base>`. Run
+     > `bash .claude/hooks/verify-completion.sh` and every row in `.tasks/<slug>/eval.md`, then give each
+     > requirement in `.tasks/<slug>/rd.md` a verdict. Read `CLAUDE.md` first.
+
+     Report file: `.tasks/<slug>/proof-final.md`, and show it. Then run `proof-check` again and go on only at exit
+     0. Stage 8's text after its prompt (pending findings, the status) does not apply here.
+   - Any other exit, or a re-proof after which `proof-check` does not exit 0: stop, and show why (its stderr line,
+     or the proof's failures). Say the task's proof no longer holds, and give the two commands that fix it, for the
+     user to run: `quorum-state --task <slug> set status IN_REVIEW`, then `/quorum:review-loop`. This step changes
+     no status.
+
+   With skipped checks (`Result: <n> SKIPPED`), tell the writer which ones and why (from the proof), so the PR
+   names them as not run rather than passing.
    If the branch already has a PR (`gh pr view --json url --jq .url` prints one), record it with
    `quorum-state --task <slug> set pr <url>` and say you're drafting a new description for it.
-3. **Run the writer.** First run `quorum-overlap --task <slug> branch`, with the slug this stage works on, and show
+4. **Check the base.** First `rm -f .tasks/<slug>/proof-merge.md`, so no report from an earlier run is read as this
+   one's. Then run `quorum-overlap --task <slug> base <the base ref>`, and keep its stdout lines, its stderr line
+   and its exit code:
+   - Exit 1: a merge of the task's branch and the base ref conflicts. Stop here, before the writer: show the
+     `conflict:` lines, and say the user merges the default branch into the task's branch or rebases onto it
+     (Quorum never does), then runs `/quorum:pr-draft` again. Nothing else is changed.
+   - Exit 0 and `base: not moved`: go on.
+   - Exit 0, `base: moved` and no `shared:` line: go on; the writer is told the base moved.
+   - Exit 0, `base: moved` and at least one `shared:` line: the default branch changed files the task changed too.
+     Run the merged-base check below.
+   - Exit 3: git is too old to try the merge. Go on; the writer is told the conflict check was skipped, with the
+     stderr line that names the version.
+   - Exit 2, or any other exit: go on; the writer is told the base could not be checked, with the stderr line.
+
+   **The merged-base check.** First tell the user, in one line, that it runs the setup and the check script
+   committed at the merge of the task's branch and the base ref, so code that came from the default branch runs.
+   Then start `quorum:prover` with:
+
+   > Merged-base check. Task `<slug>`. Branch `<the branch the branch: line names>`. Base ref `<the base ref>`.
+
+   Report file: `.tasks/<slug>/proof-merge.md`. Count its lines that start with `Merged-base check: `
+   (`grep -c '^Merged-base check: ' .tasks/<slug>/proof-merge.md`): exactly one, whose value is `PASS`, `FAIL` or
+   `NOT CHECKED (<reason>)`, is the result. None, more than one, one with any other value, or no file is "no single
+   result".
+   - `PASS`: go on; the writer is told the merged result was checked.
+   - `FAIL`: stop here, before the writer. Show the failing output from the report, and give the two commands that
+     fix it, for the user to run: `quorum-state --task <slug> set status IN_REVIEW`, then `/quorum:review-loop`.
+   - `NOT CHECKED (<reason>)`: go on; the writer is told the merged result was not checked, and why.
+   - No single result: go on; the writer is told the merged result was not checked, because the prover gave no
+     single result.
+
+   The blind test is not run again after a merge, and this step changes no status.
+5. **Run the writer.** First run `quorum-overlap --task <slug> branch`, with the slug this stage works on, and show
    the lines it printed to stdout (its stderr lines are not shown). The report only warns: the stage goes on
    whatever it prints, and nothing is asked. With no line printed, say nothing about overlap. Then resolve the
    task's helper model as in
    `<plugin root>/skills/pipeline-laws/models.md` (configured defaults: `reviewer_model` = <reviewer_model>, `helper_model` = <helper_model>) (`--models` in
    `<arguments>` asks again), then start `quorum:pr-writer` with `helper_model` and:
 
-   > Task `<slug>`. Base commit `<quorum-state get base_sha>`. Draft the PR title and description, and list any
+   > Task `<slug>`. Base commit `<the task's merge-base>`. Draft the PR title and description, and list any
    > commits that must not ship. Read `CLAUDE.md`, `.tasks/<slug>/rd.md`, `state.md`, `proof-final.md`, and
    > `.tasks/<slug>/blind/` if it exists. Files named `blind/early-*` are from the early blind test, which ran
    > before review: its blockers were fixed before round 1, so cite it as an early check, not as a test of the final
    > code. If `state.md` logs `## Blind test skipped`, there is no blind-user report on the final code: say so.
    > <With skipped checks: "These checks were skipped, not passed: <ids and reasons>. List them as not run.">
+   > Base ref: `<the base ref>`, <why, as step 2 said>.
+   > Base: <base>.
+   > Conflict check: <conflict check>.
+   > Merged result: <merged result>.
+   > <When Base is `moved`: "The blind test ran before that merge.">
 
-4. **Save and show.** Report file: `.tasks/<slug>/pr.md`. Make the description alone (everything after the `---`
+   When step 2 fell back to `base_sha`, the base commit reads
+   "`<quorum-state get base_sha>` (the merge-base could not be computed)". The last three lines take their values
+   from what step 4 found (exit 1 and `FAIL` stopped before this step):
+   - Exit 0, `base: not moved`: Base `not moved`; Conflict check `none`; Merged result
+     `not needed, the base did not move`.
+   - Exit 0, `base: moved`, no `shared:` line: Base `moved`; Conflict check `none`; Merged result
+     `not needed, no shared files`.
+   - Exit 0, `shared:` lines, `PASS`: Base `moved`; Conflict check `none`; Merged result
+     `checked and passed, see .tasks/<slug>/proof-merge.md`.
+   - Exit 0, `shared:` lines, `NOT CHECKED (<reason>)`: Base `moved`; Conflict check `none`; Merged result
+     `not checked: <reason>`.
+   - Exit 0, `shared:` lines, no single result: Base `moved`; Conflict check `none`; Merged result
+     `not checked: the prover gave no single result`.
+   - Exit 3, with or without `shared:` lines: Base `moved`; Conflict check `skipped: <the stderr version line>`;
+     Merged result `not checked: the conflict check was skipped`.
+   - Exit 2, or any other exit: Base `could not be checked: <stderr line>`; Conflict check
+     `could not run: <stderr line>`; Merged result `not checked: the base could not be checked`.
+
+6. **Save and show.** Report file: `.tasks/<slug>/pr.md`. Make the description alone (everything after the `---`
    line) from that saved file with a command, not from the reply:
    `sed '1,/^---$/d' .tasks/<slug>/pr.md > .tasks/<slug>/pr-body.md`.
    Check that both are there and not empty (`test -s .tasks/<slug>/pr.md`, then `test -s .tasks/<slug>/pr-body.md`)
@@ -59,7 +137,7 @@ and wait the same way.
    or no such line): don't go on with an empty description, since `gh pr create --body-file` would open a PR without
    one. Ask the PR writer again for its format, with `---` alone on the line before the description (remove `pr.md`
    first, as **Reports.** says), and run the command again. Show the reply.
-5. **Next steps for the user,** without running them:
+7. **Next steps for the user,** without running them:
    - If commits are listed under "Drop before merging", give the exact command to remove them (for example
      `git rebase --onto <sha> <sha>^`, or an interactive rebase they run themselves), and say to rerun the fast
      checks afterwards.
