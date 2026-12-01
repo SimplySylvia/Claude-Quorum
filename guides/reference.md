@@ -14,7 +14,7 @@
 | `/quorum:simplify-diff` | Strips debug code and needless abstractions, and reruns the checks. It keeps what is on its keep-list and reuses existing code before it keeps new code: [A simplify pass keeps the guards](guardrails.md#simplify-keep-list) names the six kinds of code it never removes | |
 | `/quorum:review-loop` | Stages 4–5: the reviewers, the voter, and the builder, up to 3 rounds | `--models` |
 | `/quorum:blind-test` | Stage 6, MEDIUM/HIGH: the security pass, the blind user, live accessibility checks. It also runs before review round 1, as the early blind test: the blind user and the friction triage only. After a clean early run, with nothing but test files changed since and no UI change, the later blind user is skipped | `--models` |
-| `/quorum:pr-draft` | Stage 8: the PR description from the spec and the proof. It shows [the overlap report](#overlap-report) before the description is written | `--models` |
+| `/quorum:pr-draft` | Stage 8: the PR description from the spec and the proof. Before the description is written, it re-proves a stale proof and [checks the base](#overlap-report): the default branch, fetched from `origin` when there is one. It stops on a conflict. It shows [the overlap report](#overlap-report) before the description is written | `--models` |
 | `/quorum:review [<PR> \| <range>]` | Reviews any diff, with no task | `--comment`, `--fix`, `--tier LOW\|MEDIUM\|HIGH`, `--yes`, `--models` |
 | `/quorum:simplify` | Simplifies the current branch's own commits against the default branch, with no task, and leaves its edits uncommitted. A task's own pass is `/quorum:simplify-diff`. It needs the check script `/quorum:init-pipeline` writes: [its guardrail](guardrails.md#simplify-any-branch) says what else it needs first, what it never edits, when it puts every file back, and how to keep or drop its edits | |
 | `/quorum:research <question>` | Researches whether and how, creating no task | `--effort quick\|standard\|deep`, `--yes` |
@@ -36,12 +36,16 @@ When Quorum shows it, and what it compares:
   other unmerged task's changed files.
 - **At the PR draft** (`/quorum:pr-draft`, before the description is written): the same as at the end of the build,
   for the task the PR draft works on.
+- **The base check at the PR draft** (`/quorum:pr-draft`, before the overlap report and the writer): the task's
+  branch with the default branch. See [the base check at the PR draft](#base-check), below.
 
 The commands:
 
 - `quorum-overlap plan` and `quorum-overlap branch` print it, for the active task, or for another with
   `--task <slug>`. The helper is on the Bash PATH of the Claude Code session while the plugin is enabled, not on the
   PATH of your own terminal: to run it by hand, ask Claude to run it.
+- `quorum-overlap --task <slug> base <ref>` compares the task's branch with `<ref>`, the commit the default branch is
+  at. The PR draft runs it for the base check.
 
 Which files a branch changes:
 
@@ -67,8 +71,8 @@ The states each shared file gets:
 - `clean`: neither of those.
 - `unchecked`: on a git older than 2.38, which cannot try the merge, so it is not tried.
 
-A conflict is looked for in shared files only: a path the merge conflicts in that is not a shared file is not
-listed.
+In `plan` and `branch`, a conflict is looked for in shared files only: a path the merge conflicts in that is not a
+shared file is not listed.
 
 What it prints:
 
@@ -91,10 +95,10 @@ Where the full list is:
 
 What it changes:
 
-- Nothing about the stage: it warns, and never blocks, asks anything or changes a task's status. When it cannot run
-  (for example with no `files.tsv`, or no branch yet), or cannot compare one other task, it says why in one line on
-  stderr, which the stage does not show. So a stage that says nothing about overlap found no shared file, or could
-  not run the report.
+- In `plan` and `branch`, nothing about the stage: the report warns, and never blocks, asks anything or changes a
+  task's status. When it cannot run (for example with no `files.tsv`, or no branch yet), or cannot compare one
+  other task, it says why in one line on stderr, which the stage does not show. So a stage that says nothing about
+  overlap found no shared file, or could not run the report.
 - The conflict check tries the merge inside git's object store, so git keeps some unreachable objects there, which
   `git gc` prunes. No branch, index or working tree changes, and the only file written in the working tree or the
   task's folder is `overlap.tsv` (through a temporary file moved into place).
@@ -107,8 +111,75 @@ What it does not catch:
 - A squash-merged task reads as merged only through `gh`, from the PR recorded in its state; without `gh`, or with
   no PR recorded, it is still compared.
 
+<a id="base-check"></a>**The base check at the PR draft.** Before the description is written, `/quorum:pr-draft`
+checks the task's branch against the default branch. Its base ref is the default branch fetched from `origin` when
+the repo has that remote; when there is no `origin`, or the fetch fails, it is the local default branch.
+
+A stale proof:
+
+- When `proof-final.md` has no failed check but is of another commit than HEAD (`quorum-state proof-check` exits
+  4), the prover runs the final proof again. Its base commit is the task's merge-base with the base ref, or the
+  task's `base_sha` when that cannot be computed. The PR draft goes on only when `proof-check` then exits 0.
+- When `proof-check` refuses the proof for any other reason, or exits non-zero after the re-proof, the PR draft
+  stops. It gives you two commands to run: `quorum-state --task <slug> set status IN_REVIEW`, then
+  `/quorum:review-loop`.
+
+What `quorum-overlap --task <slug> base <ref>` prints on stdout, in this order:
+
+- `branch: <the task's branch>`.
+- `base: not moved` when `<ref>` is an ancestor of the task's branch, and nothing more.
+- `base: moved` otherwise, then the lines below.
+- `shared: <path>`: one per file both the branch and `<ref>` changed since their merge-base, in byte order.
+- `conflict: <path>`: one per path the merge of the branch and `<ref>` conflicts in, shared or not.
+
+Left-out paths are never printed. A path with a tab or newline is not printed either: such paths get one stderr
+line, and a conflicting one still makes the exit 1.
+
+Its exit codes:
+
+- 0: no conflict.
+- 1: at least one conflicting path.
+- 2: a usage error, an invalid slug or ref, no branch, no merge-base, or git failed. Exit 2 is never "clean".
+- 3: git is older than 2.38, so no merge was tried after the `shared:` lines (stderr names the version).
+
+`base` writes no file, reads no `files.tsv` and never fetches.
+
+What the PR draft does with each answer:
+
+- Exit 1: it stops before the writer and shows the `conflict:` lines. You merge the default branch into the task's
+  branch, or rebase onto it, then run `/quorum:pr-draft` again.
+- Exit 0 and `base: not moved`: it goes on.
+- Exit 0, `base: moved` and no `shared:` line: it goes on, and the writer is told the base moved.
+- Exit 0 and at least one `shared:` line: it runs the merged-base check, below.
+- Exit 3: it goes on, and the writer is told the conflict check was skipped.
+- Exit 2, or any other exit: it goes on, and the writer is told the base could not be checked.
+
+The merged-base check is the check script run on a temporary merge. The prover makes a temporary worktree of the
+task's branch, `.tasks/.worktrees/merge-<slug>`, and merges the base ref into it with no commit. There it runs the
+setup that worktree's `CLAUDE.md` names, if any, then `.claude/hooks/verify-completion.sh`, and no `eval.md` row.
+It removes the worktree afterwards. Before the check, the PR draft tells you that it runs code that came from the
+default branch. Its answer, in `.tasks/<slug>/proof-merge.md`:
+
+- `PASS`: the PR draft goes on, and the writer is told the merged result was checked.
+- `FAIL`: it stops before the writer, shows the failing output, and gives the same two commands as a proof that
+  does not hold.
+- `NOT CHECKED (<reason>)`, for example when the merge cannot be made or `CLAUDE.md` is not committed: it goes on,
+  and the writer is told the merged result was not checked, and why.
+- No single result: it goes on, and the writer is told the merged result was not checked.
+
+What Quorum never does at the PR draft:
+
+- Merge the default branch into the task's branch, or rebase it: you do. The merged-base check's merge stays in its
+  temporary worktree.
+- Run the blind test again after a merge, or change the task's status in the proof and base checks.
+
+What the PR description says: when the PR draft tells the writer so, that the default branch moved, whether the
+merged result was checked, that the conflict check was skipped or could not run, and that the blind test ran before
+that merge.
+
 This section summarises the header of [`bin/quorum-overlap`](../bin/quorum-overlap). If they differ, the header
-governs.
+governs. What the PR draft does with each answer is set by [`skills/pr-draft/steps.md`](../skills/pr-draft/steps.md):
+if they differ, that file governs.
 
 <details>
 <summary><b>Agents</b>: what each of the 15 sees and does, the builder's build checklist, and the reviewers' lenses</summary>
@@ -120,7 +191,7 @@ governs.
 | `spec-reviewer` | `rd.md`, `eval.md`, research, a map's decisions, the code | Feasibility Critic (does the spec match the code?) or Spec Improver (clear, testable, covered?). In decision mode, checks a map's decision against the code and the map |
 | `planner` | `rd.md`, `eval.md`, research, a map's decisions, mockup, the code, plan-review findings | Writes `plan.md` (files, reuse, tests, docs, a11y, security; expand–contract for wide refactors) and revises it |
 | `builder` | spec, plan, checks, `CLAUDE.md`, surviving findings | Builds from `plan.md` and fixes code; one commit per round; notes deviations from the plan. It works from a build checklist of four rules (reach, reuse, a test for risky logic, moved code keeps its guards) and reports what it did not verify; the build stage shows that **Not verified** line in its report. See [The builder's build checklist](#the-builders-build-checklist), under this table |
-| `prover` | `eval.md`, `CLAUDE.md` | Runs the eval.md checks its prompt names (the build proof leaves out `Final proof only.` rows; the final proof runs all), fail-before-fix rows in a temporary worktree; reports PASS/FAIL with output |
+| `prover` | `eval.md`, `CLAUDE.md` | Runs the eval.md checks its prompt names (the build proof leaves out `Final proof only.` rows; the final proof runs all), fail-before-fix rows in a temporary worktree; reports PASS/FAIL with output; and, for the PR draft, the merged-base check on a temporary merge |
 | `code-reviewer` | its diff range, the plan, or a map's `tasks.md`; spec, `CLAUDE.md`, `REVIEW.md` | Logic & edge cases; architecture, security & drift; or test adequacy. Flags code that drifts from the plan, and in map mode tasks that aren't real slices or wait on the wrong things. It also reads a diff through five detail lenses and a lean lens: see [The reviewers' lenses](#the-reviewers-lenses), under this table |
 | `pattern-auditor` | its diff range, the plan, or a map's `tasks.md`; `CLAUDE.md`, `REVIEW.md`, repo rules, the rest of the repo | Reinvented helpers, broken conventions and repo rules; every finding cites the precedent |
 | `docs-auditor` | its diff range or the plan, the repo's docs, `CLAUDE.md`, `REVIEW.md` | Docs the change made wrong or left missing; lists linked docs outside the repo |
