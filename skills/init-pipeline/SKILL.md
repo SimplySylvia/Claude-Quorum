@@ -31,6 +31,9 @@ Templates live in `${CLAUDE_PLUGIN_ROOT}/skills/init-pipeline/templates/`. The `
   doesn't. It's the same rule `quorum-branch` uses for worktrees, so don't judge it by reading the file. Exit 2 means
   the file couldn't be read: say so and stop. With no `CLAUDE.md`, don't run it: the `CLAUDE.md` this skill creates
   imports `AGENTS.md` when there is one. A symlinked `CLAUDE.md` goes through step 3's symlink question.
+- Note the **title** for any `CLAUDE.md` this skill creates (steps 3 and 4): the text after `# ` on `AGENTS.md`'s
+  first line that starts with `# `, when there is an `AGENTS.md` with such a line; otherwise the repo root folder's
+  name (`basename "$(git rev-parse --show-toplevel)"`). It's the same with or without `--yes`.
 - If both `REVIEW.md` and `.claude/hooks/verify-completion.sh` exist, the repo is already bootstrapped. Say so, and
   offer to re-detect the commands and update the Verification Commands section and the check script. Never rewrite an
   existing `REVIEW.md` (step 4) without the user asking.
@@ -65,7 +68,7 @@ setup, build, typecheck, lint, test, dev: the command and where it came from (`s
   Say why: the Write tool refuses to, and clones on Windows without `core.symlinks` get a one-line file holding the
   target's path.
   - If the target is missing, or resolves outside the repo root, say so and stop: there's nothing to offer.
-  - Otherwise offer to replace the link with a regular `CLAUDE.md`: a `# <repo name>` title, a
+  - Otherwise offer to replace the link with a regular `CLAUDE.md`: a `# <title>` title (step 1), a
     `@<link target, relative to the repo root>` line, then Quorum's section, or, when the target is `AGENTS.md` and
     the section goes there, a `@REVIEW.md` line instead of the section.
   - For a target other than `AGENTS.md`, the section goes in `CLAUDE.md`. When `AGENTS.md` exists, also say that
@@ -104,14 +107,14 @@ Write drafts to a temporary folder first.
    - If it has a `## Verification Commands` section, replace that section and the
      `## Code Review & Verification Standards` section that follows it. Keep everything else byte for byte.
    - Otherwise append the rendered section to the end.
-   - **Section in `CLAUDE.md`.** With no `CLAUDE.md`, create one: a `# <repo name>` title, a `## Tech Stack` section
-     of 2–4 lines from the detection and the top-level folders (`ls`), then the rendered section. Don't invent
+   - **Section in `CLAUDE.md`.** With no `CLAUDE.md`, create one: a `# <title>` title (step 1), a `## Tech Stack`
+     section of 2–4 lines from the detection and the top-level folders (`ls`), then the rendered section. Don't invent
      architecture you haven't read. When `AGENTS.md` exists, leave out `## Tech Stack` since `AGENTS.md` describes it:
      the new file is the title, a `@AGENTS.md` line, then the rendered section. An accepted import adds `@AGENTS.md`
      as the first line after a leading `# ` title.
-   - **Section in `AGENTS.md`.** With no `CLAUDE.md`, create one holding a `# <repo name>` title, a `@AGENTS.md` line
-     and a `@REVIEW.md` line, and nothing else. Otherwise add a `@REVIEW.md` line right after the `@AGENTS.md` line,
-     unless `CLAUDE.md` already has a `@REVIEW.md` line, and change nothing else in it.
+   - **Section in `AGENTS.md`.** With no `CLAUDE.md`, create one holding a `# <title>` title (step 1), a
+     `@AGENTS.md` line and a `@REVIEW.md` line, and nothing else. Otherwise add a `@REVIEW.md` line right after the
+     `@AGENTS.md` line, unless `CLAUDE.md` already has a `@REVIEW.md` line, and change nothing else in it.
    - **A replaced symlink.** Draft the new `CLAUDE.md` as step 3 offered it.
    - Keep a new file under 100 lines. If an existing file goes over 100, say so but don't trim the user's content.
 2. **`REVIEW.md`** (only if it doesn't exist): `quorum-detect-stack | quorum-render-review --from-detect`.
