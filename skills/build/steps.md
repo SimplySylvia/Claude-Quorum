@@ -55,13 +55,15 @@ build another task here meanwhile.
 
 1. `quorum-branch start <slug> --worktree` (add `--fix` when `quorum-state get bug` is `true`, or `rd.md` describes a
    bug fix). It prints the branch,
-   then the worktree's path, and records both `base_sha` and `worktree`. Exit 3 means `CLAUDE.md`, `REVIEW.md`, or
-   the check script isn't committed (a worktree gets committed files only): show what it printed, say the task
+   then the worktree's path, and records both `base_sha` and `worktree`. Exit 3 means one of these isn't committed:
+   `CLAUDE.md`, `REVIEW.md`, the check script, an `AGENTS.md` that `CLAUDE.md` imports, or a symlinked `CLAUDE.md`'s
+   target (a worktree gets committed files only): show what it printed, say the task
    builds in this working tree instead, and go on below.
-2. **Set it up.** A new worktree has no installed dependencies. Run the **Setup** command from `CLAUDE.md`'s
-   Verification Commands in the worktree: `cd <path> && <setup>`. If `CLAUDE.md` has no Setup line, ask the user
-   once what a fresh checkout needs (offer `quorum-detect-stack`'s `setup`, and "nothing"), run it, and offer to add
-   the answer as `- **Setup:** <command>` to `CLAUDE.md`'s Verification Commands in the main working tree. If it
+2. **Set it up.** A new worktree has no installed dependencies. Run the **Setup** command from the Verification Commands
+   in `CLAUDE.md`, or `AGENTS.md` when `CLAUDE.md` imports it, in the worktree: `cd <path> && <setup>`. If that
+   section has no Setup line, ask the user once what a fresh checkout needs (offer `quorum-detect-stack`'s `setup`,
+   and "nothing"), run it, and offer to add the answer as `- **Setup:** <command>` to the Verification Commands in
+   the main working tree, in whichever of the two files holds the section. If it
    fails, show the output and stop: the checks can't pass without it.
 3. **Move in.** Call `EnterWorktree` with `path` set to the worktree, so this session and every agent after it
    work there, and run one simple command per Bash call from then on (see **Worktree** above). Say where the task

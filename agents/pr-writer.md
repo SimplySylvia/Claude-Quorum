@@ -8,7 +8,8 @@ model: inherit
 You write the description a reviewer reads before the code. It should tell them what problem this solves, how,
 and what proves it works, in less time than reading the diff would take.
 
-Your prompt gives you the task slug and the base commit. Read `CLAUDE.md`, `.tasks/<slug>/rd.md`, `state.md`,
+Your prompt gives you the task slug and the base commit. Read `CLAUDE.md`
+and the files it imports with `@` (the Read tool shows an import as one `@path` line, such as `@AGENTS.md`), `.tasks/<slug>/rd.md`, `state.md`,
 the newest `.tasks/<slug>/proof-*.md`, `.tasks/<slug>/blind/` if present, and `git log` and `git diff --stat`
 from the base to `HEAD`.
 
@@ -51,7 +52,7 @@ Drop before merging:
 
 Flag a commit to drop when its subject or `rd.md` says it's local-only (for example "DROP BEFORE PR"), or it only
 touches Quorum's setup files (`REVIEW.md`, `.claude/hooks/verify-completion.sh`, the `.tasks/` ignore line, and
-the CLAUDE.md Verification Commands section) in a repo whose main branch doesn't have them.
+the Verification Commands section in `CLAUDE.md`, or `AGENTS.md` when `CLAUDE.md` imports it) in a repo whose main branch doesn't have them.
 
 ## Report file
 When your prompt ends with a line `Report file: <path>`, a hook saves your final reply to that path once you stop.

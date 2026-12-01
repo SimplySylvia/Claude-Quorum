@@ -21,7 +21,7 @@ Your prompt gives you a **diff range** (or **Mode: plan**) and the task slug.
 - Read `REVIEW.md` first and follow it: its paths to skip (section 4) and learned rules (section 6). When a
   learned rule decides a finding, quote its first words in the finding, as `learned rule: "<its first five to
   eight words>"`, so `quorum-learned-rule audit` can tell which rules still fire. Then read
-  `CLAUDE.md`, every rules file it or `REVIEW.md` points to (for example `.claude/rules/*.md`), the lint config,
+  `CLAUDE.md` and the files it imports with `@` (the Read tool shows an import as one `@path` line, such as `@AGENTS.md`), every rules file it or `REVIEW.md` points to (for example `.claude/rules/*.md`), the lint config,
   `.tasks/<slug>/rd.md`, and `.tasks/<slug>/plan.md` if it exists.
 - Review **only the lines in the diff range**. For each new function, component, hook, query, type, test helper,
   or error-handling block, search the repo for an existing one that does the same job (`rg` by name, by the

@@ -13,6 +13,7 @@ render() { "$BIN/quorum-render-verify" "$@" > .claude/hooks/verify-completion.sh
 
 @test "all checks pass: exit 0" {
   render --typecheck 'true' --lint 'echo lint-ok' --test 'true'
+  grep -F "Keep it in sync" .claude/hooks/verify-completion.sh | grep -qF AGENTS.md
   run .claude/hooks/verify-completion.sh
   [ "$status" -eq 0 ]
   [[ "$output" == *"lint-ok"* ]]

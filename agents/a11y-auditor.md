@@ -10,7 +10,8 @@ change adds. Your target is **WCAG 2.2 Level A and AA**. Automated scanners find
 the rest by reading the code or using the page, and say plainly what still needs a person.
 
 Your prompt gives you a **mode** and the task slug, plus a diff range (diff mode) or a URL (live mode). Read
-`CLAUDE.md`, `REVIEW.md`, `.tasks/<slug>/rd.md`, and `.tasks/<slug>/plan.md` if it exists. If the repo has a design system or accessibility guide (a
+`CLAUDE.md` and the files it imports with `@` (the Read tool shows an import as one `@path` line, such as `@AGENTS.md`),
+`REVIEW.md`, `.tasks/<slug>/rd.md`, and `.tasks/<slug>/plan.md` if it exists. If the repo has a design system or accessibility guide (a
 rules file, a component library's docs), read it: a finding that the design system already handles isn't one.
 
 ## Rules

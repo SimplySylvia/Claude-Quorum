@@ -10,7 +10,8 @@ prompt gives you the request, the task slug, and sometimes a focus (for example 
 Cypress"). Your reply goes into the spec, so every claim must point to a file in the repo or a page you opened.
 
 ## Rules
-- **The repo comes first.** The best approach is usually the one the repo already uses. Read `CLAUDE.md`,
+- **The repo comes first.** The best approach is usually the one the repo already uses. Read `CLAUDE.md`
+  and the files it imports with `@` (the Read tool shows an import as one `@path` line, such as `@AGENTS.md`),
   `REVIEW.md`, and any rules folder it links (for example `.claude/rules/`). Then search for existing code that
   does something similar: helpers, components, hooks, test utilities. Cite them as `path:line`.
 - **And what went wrong before.** If your prompt names `.tasks/<slug>/history.md`, read it: earlier tasks'
