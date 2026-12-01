@@ -71,15 +71,15 @@ setup, build, typecheck, lint, test, dev: the command and where it came from (`s
     `@<link target, relative to the repo root>` line, then Quorum's section, or, when the target is `AGENTS.md` and
     the section goes there, a `@REVIEW.md` line instead of the section.
   - For a target other than `AGENTS.md`, the section goes in `CLAUDE.md`. When `AGENTS.md` exists, also say that
-    Claude Code isn't loading it, as the import question does. If the target holds a Verification Commands section,
-    leave the target as it is and say that it holds an older section for the user to delete.
+    Claude Code isn't loading it, as the import question does. If step 1 found a Verification Commands section in the
+    target, leave the target as it is and say that it holds an older section for the user to delete.
   - Replace the link only on a yes. On a no to replacing the link, or with `--yes`, write no file, say what to do by
     hand, and stop.
 - **Where an existing section lives**, settled after that reply. No `CLAUDE.md` (the one this skill creates imports
   `AGENTS.md`), or a yes to the import, or to replacing a `CLAUDE.md -> AGENTS.md` link, makes `CLAUDE.md` import
-  `AGENTS.md`, so a Verification Commands section in `AGENTS.md` is then the one to update (a created or replacement
-  `CLAUDE.md` then gets `@REVIEW.md` instead of a section).
-  Update an existing section where it is, without asking where it goes.
+  `AGENTS.md`, so a Verification Commands section step 1 found in `AGENTS.md` is then the one to update (a created
+  or replacement `CLAUDE.md` then gets `@REVIEW.md` instead of a section).
+  An existing section is one step 1 found; update it where it is, without asking where it goes.
   - If both files hold one, say so and ask which to keep updating (with `--yes`, `CLAUDE.md`). Leave the other
     unchanged.
   - If `AGENTS.md` holds one but `CLAUDE.md` doesn't import it, say so and leave that section unchanged: Claude Code
@@ -103,8 +103,9 @@ Write drafts to a temporary folder first.
 1. **The instructions files.** Render `templates/CLAUDE.section.md` for a section in `CLAUDE.md`, or
    `templates/AGENTS.section.md` for one in `AGENTS.md`, replacing each `{{…}}` with the confirmed command in
    backticks, or `none`. In the file that gets the section:
-   - If it has a `## Verification Commands` section, replace that section and the
-     `## Code Review & Verification Standards` section that follows it. Keep everything else byte for byte.
+   - If step 1 found a `## Verification Commands` section in it, replace that section, from that heading line, and
+     the `## Code Review & Verification Standards` section that follows it. Keep everything else byte for byte,
+     including any such heading inside a fence.
    - Otherwise append the rendered section to the end.
    - **Section in `CLAUDE.md`.** With no `CLAUDE.md`, create one: a `# <title>` title (step 1), a `## Tech Stack`
      section of 2–4 lines from the detection and the top-level folders (`ls`), then the rendered section. Don't invent
