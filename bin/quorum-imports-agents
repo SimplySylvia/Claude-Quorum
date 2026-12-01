@@ -4,7 +4,7 @@
 #   quorum-imports-agents [FILE]    read FILE, or stdin with no argument
 #
 # Exit 0 when it imports AGENTS.md, 1 when it doesn't, and 2, with a usage message on stderr, when FILE can't be read
-# or there are extra arguments. "Imports" is rd.md's definition (.tasks/agents-md-support): an @AGENTS.md or
+# or there are extra arguments. "Imports" means what Claude Code imports: an @AGENTS.md or
 # @./AGENTS.md token outside a fenced code block or an inline code span, at a line start or after whitespace, and
 # followed by whitespace, trailing punctuation, a CR, or the line end. Fences and code spans are read as CommonMark
 # reads them. Uses no git and no task state, so it works on any file in any repo. Bash 3.2 compatible.
