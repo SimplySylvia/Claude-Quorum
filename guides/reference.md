@@ -111,29 +111,29 @@ What it does not catch:
 - A squash-merged task reads as merged only through `gh`, from the PR recorded in its state; without `gh`, or with
   no PR recorded, it is still compared.
 
-<a id="base-check"></a>**The base check at the PR draft.** Before the description is written, `/quorum:pr-draft`
-checks the task's branch against the default branch, which may have moved since the task started. Quorum never
-merges the default branch into the task's branch or rebases it: you do. It uses the default branch fetched from
-`origin` when the repo has that remote; when there is no `origin`, or the fetch fails, it uses the local default
-branch, and it says which. The fetch turns off git's credential prompts, and it keeps the ssh command git would
-run, in git's own order: an exported `GIT_SSH_COMMAND`, else `core.sshCommand`, else `ssh`, with ssh's batch mode
-added so ssh can't ask for a passphrase either. When neither of those two is set and only `GIT_SSH` is, Quorum adds
-nothing to that program, so it can still prompt: use an ssh agent, or `GIT_SSH_COMMAND` in its place, to avoid it.
+### The base check at the PR draft <a id="base-check"></a>
 
-When the proof is of an older commit:
+Before the description is written, `/quorum:pr-draft` checks the task's branch against the default branch, which
+may have moved since the task started. Quorum never merges the default branch into the task's branch or rebases
+it: you do. It uses the default branch fetched from `origin` when the repo has that remote. When there is no
+`origin`, or the fetch fails, it uses the local default branch. It says which. How it fetches is
+[at the end of this section](#base-check-fetch).
+
+When the proof is of an older commit (the re-proof):
 
 - When the final proof has no failed check but was made on another commit than the one you are on, the prover runs
-  the final proof again, judging the task's changes since its merge-base with the default branch. The PR draft goes
-  on only when the new proof holds.
-- When the proof does not hold for any other reason, or still does not hold after it is run again, the PR draft
+  the final proof again: this is the re-proof. It judges the task's changes since its merge-base with the default
+  branch. The PR draft goes on only when the new proof holds.
+- When the proof does not hold for any other reason, or still does not hold after the re-proof, the PR draft
   stops and says the task's proof no longer holds.
 
 What the PR draft does, by what it finds:
 
 - **A conflict:** merging the task's branch and the default branch conflicts, even in a file the task did not
-  change (the never-compared files above aside). It stops before the
-  description is written and lists the conflicting files. You merge the default branch into the task's branch, or
-  rebase onto it, then run `/quorum:pr-draft` again.
+  change. A conflict only in `CHANGELOG.md`, `.claude-plugin/plugin.json`, a path under `changelog.d/` or a path
+  under `.tasks/` does not count: those files are never compared. It stops before the description is written and
+  lists the conflicting files. You merge the default branch into the task's branch, or rebase onto it, then run
+  `/quorum:pr-draft` again.
 - **The default branch has not moved:** it goes on.
 - **The default branch moved, but changed none of the task's files:** it goes on, and the PR description says the
   default branch moved.
@@ -155,6 +155,16 @@ reaches your branch. What the PR draft does with its answer:
 - **Not checked**, for example when the merge cannot be made or `CLAUDE.md` is not committed: it goes on, and the
   PR description says the merged result was not checked, and why.
 - **No single answer from the prover:** it goes on, and the PR description says the merged result was not checked.
+
+The re-proof and the merged-base check are not the same. The re-proof runs the full final proof, `eval.md` rows included, on your branch, when the
+proof is of an older commit. The merged-base check runs only the setup and `verify-completion.sh`, on a temporary
+merge, when the default branch changed files the task changed too.
+
+<a id="base-check-fetch"></a>How it fetches the default branch: the fetch turns off git's credential prompts, and it
+keeps the ssh command git would run, in git's own order: an exported `GIT_SSH_COMMAND`, else `core.sshCommand`, else
+`ssh`, with ssh's batch mode added so ssh can't ask for a passphrase either. When neither of those two is set and
+only `GIT_SSH` is, Quorum adds nothing to that program, so it can still prompt: use an ssh agent, or
+`GIT_SSH_COMMAND` in its place, to avoid it.
 
 The task's status: Quorum never changes it at these checks. When it stops on a proof that does not hold, or on a
 failed merged-base check, it gives you two commands to run yourself: `quorum-state --task <slug> set status
@@ -179,7 +189,7 @@ For reference, the helpers behind these checks:
 - The merged-base check's worktree is `.tasks/.worktrees/merge-<slug>`, and its answer (`Merged-base check: PASS`,
   `FAIL` or `NOT CHECKED (<reason>)`) is in `.tasks/<slug>/proof-merge.md`.
 
-This section summarises the header of [`bin/quorum-overlap`](../bin/quorum-overlap). If they differ, the header
+This section and the overlap report above summarise the header of [`bin/quorum-overlap`](../bin/quorum-overlap). If they differ, the header
 governs. What the PR draft does with each answer is set by [`skills/pr-draft/steps.md`](../skills/pr-draft/steps.md):
 if they differ, that file governs.
 

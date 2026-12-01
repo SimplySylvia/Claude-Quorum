@@ -101,7 +101,7 @@ sees the conversation that produced the code.
 | `blind-test`, after review | `security-reviewer`, `blind-user`, `a11y-auditor`, `friction-triager` | `blind/security-<n>.md`, `blind-<n>.md`, `a11y-<n>.md`, `triage-<n>.md`; when the blind user is skipped, only `blind/security-skipped.md`, where a security pass is due |
 | | `prover` | `proof-final.md` |
 | `pr-draft` | `pr-writer` | `pr.md`, `pr-body.md` |
-| | `prover` (a stale proof, or the default branch changed the task's files) | `proof-final.md` (a re-proof), `proof-merge.md` (the merged-base check) |
+| | `prover` (a stale proof, or the default branch changed the task's files) | `proof-final.md` (a re-proof), `proof-merge.md` (the merged-base check); see [the base check at the PR draft](reference.md#base-check) |
 | `research` (no task) | `researcher` per lens, `source-verifier` | `.tasks/research-<slug>/`: `question.md`, `evidence.md`, `research/*.md`, `research.md` |
 | `map` (no task) | `researcher`, `spec-reviewer` (decision mode) | `.tasks/map-<slug>/`: `research/<NN>.md`, `research/<NN>-facts.md`, `research-<NN>/` for deep research, `review/<NN>-feasibility.md` |
 | | map-mode reviewers and `verifier-voter` | `.tasks/map-<slug>/tasks-review/round-<n>/*.md`, `votes.md`, `survivors.md` |
