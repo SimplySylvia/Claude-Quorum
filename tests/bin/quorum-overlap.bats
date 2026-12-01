@@ -1,0 +1,530 @@
+#!/usr/bin/env bats
+load ../helpers
+bats_require_minimum_version 1.5.0
+
+setup() {
+  make_repo
+  git config user.name t; git config user.email t@example.com
+  printf '%s\n' 1 2 3 4 5 6 7 8 9 > f.txt
+  printf '%s\n' 1 2 3 4 5 6 7 8 9 > g.txt
+  git add f.txt g.txt && git commit -qm files
+  echo ".tasks/" >> .git/info/exclude
+}
+teardown() { cleanup_repo; }
+
+# ov ARGS: run the helper; its stdout is $output and its stderr is $stderr.
+ov() { run --separate-stderr "$BIN/quorum-overlap" "$@"; }
+# says and not_says read the last call's stderr; they are `case`, not `[[ ]]`, which bash 3.2 does not count as a
+# failure in the middle of a test.
+says() { case "$stderr" in *"$1"*) return 0 ;; esac; return 1; }
+not_says() { case "$stderr" in *"$1"*) return 1 ;; esac; return 0; }
+one_stderr_line() { [ -n "$stderr" ] && [ "$(printf '%s\n' "$stderr" | grep -c '')" -eq 1 ]; }
+# branch_edit BRANCH FROM FILE LINE TEXT: on BRANCH (made from FROM when it does not exist), replace line LINE of
+# FILE with TEXT and commit; then back to main.
+branch_edit() {
+  if git show-ref --verify --quiet "refs/heads/$1"; then git checkout -q "$1" || return 1
+  else git checkout -q -b "$1" "$2" || return 1
+  fi
+  awk -v n="$4" -v t="$5" 'NR == n { print t; next } { print }' "$3" > "$3.new" || return 1
+  mv "$3.new" "$3" || return 1
+  git commit -qam "$1: line $4 of $3" || return 1
+  git checkout -q main
+}
+# old_git DIR: write DIR/git, a git that says it is 2.37.0. It appends its arguments to $GIT_LOG as one line (as
+# git_shim does), answers --version itself, and runs the git that was on PATH for everything else.
+old_git() {
+  local real; real=$(command -v git)
+  mkdir -p "$1"
+  printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "${GIT_LOG:-/dev/null}"\nif [ "${1:-}" = --version ]; then echo "git version 2.37.0"; exit 0; fi\nexec "%s" "$@"\n' "$real" > "$1/git"
+  chmod +x "$1/git"
+}
+# task SLUG...: a task folder with a state file, for each slug.
+task() { local s; for s in "$@"; do "$BIN/quorum-state" --task "$s" init MEDIUM BUILDING || return 1; done; }
+# row N SLUG: line N of the task's overlap.tsv. rows SLUG: how many lines it has.
+row() { sed -n "${1}p" ".tasks/$2/overlap.tsv"; }
+rows() { grep -c '' ".tasks/$1/overlap.tsv"; }
+# header MODE SLUG: line 1 of the task's overlap.tsv is the header for MODE.
+header() { row 1 "$2" | grep -q -E "^# quorum-overlap 1 mode=$1 recorded=[0-9]+\$"; }
+# header_alone SLUG: the task's overlap.tsv is the branch mode's header and nothing else.
+header_alone() { header branch "$1" && [ "$(rows "$1")" -eq 1 ]; }
+# ends WORDS: the last call's first stdout line ends with WORDS.
+ends() { case "${lines[0]}" in *"$1") return 0 ;; esac; echo "line 1 is: ${lines[0]:-}"; return 1; }
+LISTED="overlap: the files are listed in .tasks/mine/overlap.tsv"
+
+@test "conflict mode: exit 0 clean, 1 with the paths, 2 for a bad ref" {
+  branch_edit feat/a main f.txt 1 a
+  branch_edit feat/b main f.txt 1 b
+  branch_edit feat/c main f.txt 9 c
+  before=$(git status --porcelain)
+
+  # Line 1 against line 9: a clean merge.
+  ov conflict feat/a feat/c
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [ -z "$stderr" ]
+
+  # Line 1 on both sides: the path, and nothing else.
+  ov conflict feat/a feat/b
+  [ "$status" -eq 1 ]
+  [ "$output" = "f.txt" ]
+  [ -z "$stderr" ]
+
+  # A ref that names no commit.
+  ov conflict feat/a nope
+  [ "$status" -eq 2 ]
+  [ -z "$output" ]
+  one_stderr_line
+  says "quorum-overlap: not a commit: nope"
+
+  # After `conflict` every word is a ref, also one spelled like a subcommand or an option.
+  ov conflict plan branch
+  [ "$status" -eq 2 ]
+  [ -z "$output" ]
+  says "not a commit: plan"
+  not_says "usage"
+  ov conflict --task feat/a
+  [ "$status" -eq 2 ]
+  [ -z "$output" ]
+  says "not a commit: --task"
+
+  # A merge that conflicts in a left-out path alone reads as clean.
+  printf '%s\n' 1 2 3 > CHANGELOG.md
+  git add CHANGELOG.md && git commit -qm changelog
+  branch_edit feat/d main CHANGELOG.md 1 d
+  branch_edit feat/e main CHANGELOG.md 1 e
+  ov conflict feat/d feat/e
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [ -z "$stderr" ]
+
+  # Fewer or more than two refs, and an option before the subcommand.
+  ov conflict HEAD
+  [ "$status" -eq 2 ]
+  [ -z "$output" ]
+  one_stderr_line
+  says "usage: quorum-overlap"
+  ov conflict HEAD HEAD HEAD
+  [ "$status" -eq 2 ]
+  says "usage: quorum-overlap"
+  ov --task demo conflict HEAD HEAD
+  [ "$status" -eq 2 ]
+  [ -z "$output" ]
+  one_stderr_line
+  says "usage: quorum-overlap"
+
+  # It reads no task and writes no file.
+  [ "$(git status --porcelain)" = "$before" ]
+  [ "$(git branch --show-current)" = main ]
+  [ ! -e .tasks ]
+}
+
+@test "older git: shared files are unchecked and the merge is not tried" {
+  branch_edit feat/a main f.txt 1 a
+  branch_edit feat/b main f.txt 1 b
+  shim="$BATS_TEST_TMPDIR/old-git"; old_git "$shim"
+  export GIT_LOG="$BATS_TEST_TMPDIR/git.log"
+
+  # These two conflict (the test above), so only the version stops the merge.
+  run --separate-stderr env PATH="$shim:$PATH" "$BIN/quorum-overlap" conflict feat/a feat/b
+  [ "$status" -eq 3 ]
+  [ -z "$output" ]
+  one_stderr_line
+  says "skipped"
+  says "2.37.0"
+  grep -q -e '--version' "$GIT_LOG"
+  if grep -q 'merge-tree' "$GIT_LOG"; then echo "the merge was tried: $(grep 'merge-tree' "$GIT_LOG")"; return 1; fi
+
+  # branch mode: the shared file is a row, its state is unchecked, and the line says why.
+  task a b
+  : > "$GIT_LOG"
+  run --separate-stderr env PATH="$shim:$PATH" "$BIN/quorum-overlap" --task a branch
+  [ "$status" -eq 0 ]
+  [ "$(rows a)" -eq 2 ]
+  [ "$(row 2 a)" = "$(printf 'b\tfeat/b\tf.txt\tunchecked')" ]
+  [ "${lines[0]}" = "overlap: b (feat/b) changes files this branch changes: 1 shared, conflict check skipped (git 2.37.0 is older than 2.38)" ]
+  [ "${lines[1]}" = "overlap: the files are listed in .tasks/a/overlap.tsv" ]
+  [ "${#lines[@]}" -eq 2 ]
+  [ -z "$stderr" ]
+  grep -q -e 'diff' "$GIT_LOG"
+  if grep -q 'merge-tree' "$GIT_LOG"; then echo "the merge was tried: $(grep 'merge-tree' "$GIT_LOG")"; return 1; fi
+}
+
+@test "overlap: two task branches change one file in different places" {
+  task mine other
+  branch_edit feat/mine main f.txt 1 mine
+  branch_edit feat/other main f.txt 9 other
+
+  ov --task mine branch
+  [ "$status" -eq 0 ]
+  header branch mine
+  [ "$(row 2 mine)" = "$(printf 'other\tfeat/other\tf.txt\tclean')" ]
+  [ "$(rows mine)" -eq 2 ]
+  [ "$output" = "$(printf '%s\n%s' "overlap: other (feat/other) changes files this branch changes: 1 shared, 0 in conflict" "$LISTED")" ]
+  [ -z "$stderr" ]
+}
+
+@test "conflict: two task branches change the same lines" {
+  task mine other
+  # feat/other starts at the first commit; main then changes line 1 of g.txt; feat/mine starts after that.
+  branch_edit feat/other main f.txt 1 other
+  branch_edit feat/other main g.txt 1 other
+  branch_edit main main g.txt 1 main
+  branch_edit feat/mine main f.txt 1 mine
+
+  # The merge conflicts in both files, and feat/mine changes only f.txt.
+  ov conflict feat/mine feat/other
+  [ "$status" -eq 1 ]
+  [ "$output" = "$(printf 'f.txt\ng.txt')" ]
+
+  ov --task mine branch
+  [ "$status" -eq 0 ]
+  header branch mine
+  [ "$(row 2 mine)" = "$(printf 'other\tfeat/other\tf.txt\tconflict')" ]
+  [ "$(rows mine)" -eq 2 ]
+  if grep -q -F 'g.txt' .tasks/mine/overlap.tsv; then echo "g.txt is a row"; return 1; fi
+  [ "${lines[0]}" = "overlap: other (feat/other) changes files this branch changes: 1 shared, 1 in conflict" ]
+  [ "${lines[1]}" = "$LISTED" ]
+  [ "${#lines[@]}" -eq 2 ]
+  [ -z "$stderr" ]
+}
+
+@test "renamed: the other branch renames a file this branch changes" {
+  task mine other third
+  # feat/other renames f.txt and changes its line 1; feat/third renames g.txt and changes its line 9.
+  git checkout -q -b feat/other main
+  git mv f.txt h.txt
+  awk 'NR == 1 { print "other"; next } { print }' h.txt > h.new && mv h.new h.txt
+  git commit -qam "feat/other: f.txt is h.txt"
+  git checkout -q main
+  git checkout -q -b feat/third main
+  git mv g.txt k.txt
+  awk 'NR == 9 { print "third"; next } { print }' k.txt > k.new && mv k.new k.txt
+  git commit -qam "feat/third: g.txt is k.txt"
+  git checkout -q main
+  branch_edit feat/mine main f.txt 1 mine
+  branch_edit feat/mine main g.txt 1 mine
+
+  # Git follows the rename of g.txt and merges line 1 with line 9: the g.txt row below is not the merge's doing.
+  ov conflict feat/mine feat/third
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+
+  ov --task mine branch
+  [ "$status" -eq 0 ]
+  [ "$(rows mine)" -eq 3 ]
+  [ "$(row 2 mine)" = "$(printf 'other\tfeat/other\tf.txt\tconflict')" ]
+  [ "$(row 3 mine)" = "$(printf 'third\tfeat/third\tg.txt\tconflict')" ]
+  if grep -q -E 'h\.txt|k\.txt' .tasks/mine/overlap.tsv; then echo "a new name is a row"; return 1; fi
+  [ "${lines[0]}" = "overlap: other (feat/other) changes files this branch changes: 1 shared, 1 in conflict" ]
+  [ "${lines[1]}" = "overlap: third (feat/third) changes files this branch changes: 1 shared, 1 in conflict" ]
+  [ "${lines[2]}" = "$LISTED" ]
+  [ -z "$stderr" ]
+
+  # The same pair from the other side: the file is gone from this task's own tip.
+  ov --task other branch
+  [ "$status" -eq 0 ]
+  [ "$(rows other)" -eq 2 ]
+  [ "$(row 2 other)" = "$(printf 'mine\tfeat/mine\tf.txt\tconflict')" ]
+}
+
+@test "odd names: a space and a non-ASCII letter are a row, a newline is skipped" {
+  task mine other
+  # A space and a two-byte letter, written as bytes so this file stays ASCII.
+  name=$(printf 'sp ace \303\251.txt')
+  printf '%s\n' 1 2 3 4 5 6 7 8 9 > "$name"
+  git add "$name" && git commit -qm odd
+  branch_edit feat/mine main "$name" 1 mine
+  branch_edit feat/mine main g.txt 1 mine
+  branch_edit feat/other main "$name" 9 other
+
+  ov --task mine branch
+  [ "$status" -eq 0 ]
+  [ "$(rows mine)" -eq 2 ]
+  [ "$(row 2 mine)" = "$(printf 'other\tfeat/other\t%s\tclean' "$name")" ]
+  ends "1 shared, 0 in conflict"
+  [ -z "$stderr" ]
+
+  # feat/other gains two paths no file system is asked to hold: `x<NL>A<NL>g.txt` and `t<TAB>ab.txt`. Printed as
+  # they are, the first would read as two changed files, `x` and `g.txt`, and feat/mine changes g.txt.
+  built=1
+  blob=$(printf 'x\n' | git hash-object -w --stdin) || built="hash-object"
+  if [ "$built" = 1 ]; then
+    tree=$( { git ls-tree -z feat/other; printf '100644 blob %s\tx\nA\ng.txt\0' "$blob"; printf '100644 blob %s\tt\tab.txt\0' "$blob"; } | git mktree -z) || built="mktree -z"
+  fi
+  if [ "$built" = 1 ]; then c=$(git commit-tree -p feat/other -m nl "$tree") || built="commit-tree"; fi
+  if [ "$built" = 1 ]; then git update-ref refs/heads/feat/other "$c" || built="update-ref"; fi
+  if [ "$built" != 1 ]; then
+    case "$(uname -s)" in MINGW*|MSYS*) skip 'git cannot hold a path with a newline or a tab here' ;; esac
+    echo "git $built failed"
+    return 1
+  fi
+
+  ov --task mine branch
+  [ "$status" -eq 0 ]
+  [ "$(rows mine)" -eq 2 ]
+  [ "$(row 2 mine)" = "$(printf 'other\tfeat/other\t%s\tclean' "$name")" ]
+  if grep -q -F 'g.txt' .tasks/mine/overlap.tsv; then echo "g.txt is a row"; return 1; fi
+  one_stderr_line
+  says "skipped 2 path(s)"
+  says "tab or newline"
+}
+
+@test "no overlap: two task branches change different files" {
+  task mine other idle
+  branch_edit feat/mine main f.txt 1 mine
+  branch_edit feat/other main g.txt 1 other
+  # A task whose branch has no commit of its own shares nothing.
+  git branch feat/idle main
+
+  ov --task mine branch
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [ -z "$stderr" ]
+  header_alone mine
+}
+
+@test "two other tasks: rows and lines are sorted by slug" {
+  task mine zed abe
+  branch_edit feat/mine main f.txt 1 mine
+  branch_edit feat/mine main g.txt 1 mine
+  branch_edit feat/zed main g.txt 9 zed
+  branch_edit feat/abe main g.txt 5 abe
+  branch_edit feat/abe main f.txt 9 abe
+
+  ov --task mine branch
+  [ "$status" -eq 0 ]
+  [ "$(rows mine)" -eq 4 ]
+  [ "$(row 2 mine)" = "$(printf 'abe\tfeat/abe\tf.txt\tclean')" ]
+  [ "$(row 3 mine)" = "$(printf 'abe\tfeat/abe\tg.txt\tclean')" ]
+  [ "$(row 4 mine)" = "$(printf 'zed\tfeat/zed\tg.txt\tclean')" ]
+  [ "${lines[0]}" = "overlap: abe (feat/abe) changes files this branch changes: 2 shared, 0 in conflict" ]
+  [ "${lines[1]}" = "overlap: zed (feat/zed) changes files this branch changes: 1 shared, 0 in conflict" ]
+  [ "${lines[2]}" = "$LISTED" ]
+  [ "${#lines[@]}" -eq 3 ]
+  [ -z "$stderr" ]
+}
+
+@test "merged: gh decides whether a squash-merged task is compared" {
+  task mine other
+  "$BIN/quorum-state" --task other set pr https://example.com/o/r/pull/12
+  branch_edit feat/mine main f.txt 1 mine
+  branch_edit feat/other main f.txt 9 other
+  # A squash merge: the branch is not an ancestor of the default branch.
+  run git merge-base --is-ancestor feat/other main
+  [ "$status" -ne 0 ]
+  shim="$BATS_TEST_TMPDIR/gh"; mkdir -p "$shim"
+
+  printf '#!/bin/sh\necho MERGED\n' > "$shim/gh"; chmod +x "$shim/gh"
+  run --separate-stderr env PATH="$shim:$PATH" "$BIN/quorum-overlap" --task mine branch
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [ -z "$stderr" ]
+  header_alone mine
+
+  printf '#!/bin/sh\necho OPEN\n' > "$shim/gh"
+  run --separate-stderr env PATH="$shim:$PATH" "$BIN/quorum-overlap" --task mine branch
+  [ "$status" -eq 0 ]
+  [ "$(rows mine)" -eq 2 ]
+  [ "$(row 2 mine)" = "$(printf 'other\tfeat/other\tf.txt\tclean')" ]
+  ends "1 shared, 0 in conflict"
+}
+
+@test "left out: the changelog, the manifest, changelog.d and .tasks are never shared" {
+  mkdir -p .claude-plugin changelog.d .tasks
+  for f in CHANGELOG.md .claude-plugin/plugin.json changelog.d/x.md .tasks/note.md; do printf '%s\n' 1 2 3 > "$f"; done
+  git add CHANGELOG.md .claude-plugin/plugin.json changelog.d/x.md
+  git add -f .tasks/note.md
+  git commit -qm "the left-out paths"
+  task mine other
+  for f in CHANGELOG.md .claude-plugin/plugin.json changelog.d/x.md .tasks/note.md; do
+    branch_edit feat/mine main "$f" 1 mine
+    branch_edit feat/other main "$f" 3 other
+  done
+  # Both branches change all four.
+  [ "$(git diff --name-only main feat/mine | grep -c '')" -eq 4 ]
+  [ "$(git diff --name-only main feat/mine)" = "$(git diff --name-only main feat/other)" ]
+
+  ov --task mine branch
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [ -z "$stderr" ]
+  header_alone mine
+}
+
+@test "plan mode: the files come from files.tsv rows that name a step" {
+  task mine other
+  # f.txt is a file a step names; g.txt is a changed file no step names.
+  printf '# quorum-files 1 head=x base=- since=- recorded=1\nM\t-\t-\tf.txt\t-\t1\t-\nM\t1\t1\tg.txt\t-\t-\t-\n' > .tasks/mine/files.tsv
+  branch_edit feat/other main f.txt 1 other
+  branch_edit feat/other main g.txt 1 other
+  [ ! -e .tasks/mine/plan.md ]
+  run git show-ref --verify --quiet refs/heads/feat/mine
+  [ "$status" -ne 0 ]
+
+  ov --task mine plan
+  [ "$status" -eq 0 ]
+  header plan mine
+  [ "$(row 2 mine)" = "$(printf 'other\tfeat/other\tf.txt\tshared')" ]
+  [ "$(rows mine)" -eq 2 ]
+  [ "$output" = "$(printf '%s\n%s' "overlap: other (feat/other) changes files this plan names: 1 shared" "$LISTED")" ]
+  [ -z "$stderr" ]
+
+  # With no files.tsv there are no plan files: it says so and writes nothing.
+  rm .tasks/mine/files.tsv .tasks/mine/overlap.tsv
+  ov --task mine plan
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  one_stderr_line
+  says "no files.tsv for task mine"
+  [ ! -e .tasks/mine/overlap.tsv ]
+}
+
+@test "fix branch: a task on fix/<slug> with no bug key is compared" {
+  task mine other
+  branch_edit feat/mine main f.txt 1 mine
+  branch_edit fix/other main f.txt 9 other
+  [ "$("$BIN/quorum-state" --task other get bug)" != true ]
+
+  ov --task mine branch
+  [ "$status" -eq 0 ]
+  [ "$(rows mine)" -eq 2 ]
+  [ "$(row 2 mine)" = "$(printf 'other\tfix/other\tf.txt\tclean')" ]
+  [ "${lines[0]}" = "overlap: other (fix/other) changes files this branch changes: 1 shared, 0 in conflict" ]
+}
+
+@test "from a worktree: the other task is found and the list is in this task's folder" {
+  task mine other
+  branch_edit feat/other main f.txt 9 other
+  # Where a junction is made, start's stderr has lines: only its stdout is read.
+  run --separate-stderr "$BIN/quorum-branch" start mine --worktree
+  [ "$status" -eq 0 ]
+  [ "${lines[0]}" = "feat/mine" ]
+  wt=${lines[1]}
+  awk 'NR == 1 { print "mine"; next } { print }' "$wt/f.txt" > "$wt/f.new" && mv "$wt/f.new" "$wt/f.txt"
+  git -C "$wt" commit -qam "feat/mine: line 1 of f.txt"
+
+  # Inside the worktree, with no --task: the task is the worktree's own.
+  run --separate-stderr bash -c 'cd "$1" && shift && "$@"' _ "$wt" "$BIN/quorum-overlap" branch
+  [ "$status" -eq 0 ]
+  [ -f "$wt/.tasks/mine/overlap.tsv" ]
+  [ "$(sed -n 2p "$wt/.tasks/mine/overlap.tsv")" = "$(printf 'other\tfeat/other\tf.txt\tclean')" ]
+  [ "$(grep -c '' "$wt/.tasks/mine/overlap.tsv")" -eq 2 ]
+  [ "${lines[0]}" = "overlap: other (feat/other) changes files this branch changes: 1 shared, 0 in conflict" ]
+  [ "${lines[1]}" = "$LISTED" ]
+  [ "${#lines[@]}" -eq 2 ]
+  [ -z "$stderr" ]
+}
+
+@test "never blocks: plan and branch exit 0 when they cannot report" {
+  # Outside any git repo.
+  mkdir "$BATS_TEST_TMPDIR/norepo"
+  for mode in plan branch; do
+    run --separate-stderr env GIT_CEILING_DIRECTORIES="$BATS_TEST_TMPDIR" bash -c 'cd "$1" && shift && "$@"' _ "$BATS_TEST_TMPDIR/norepo" "$BIN/quorum-overlap" "$mode"
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+    one_stderr_line
+    says "quorum-overlap: "
+  done
+
+  # A task with no branch yet: branch mode writes nothing.
+  task mine other
+  ov --task mine branch
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  one_stderr_line
+  says "task mine has no branch yet"
+  [ ! -e .tasks/mine/overlap.tsv ]
+
+  # A fixture on which neither mode leaves early: a files.tsv row that names a step, a branch for this task, and a
+  # shared file. Without the shim, plan replaces an earlier overlap.tsv.
+  printf '# quorum-files 1 head=x base=- since=- recorded=1\nM\t1\t1\tf.txt\t-\t1\t-\n' > .tasks/mine/files.tsv
+  branch_edit feat/mine main f.txt 1 mine
+  branch_edit feat/other main f.txt 9 other
+  old="$BATS_TEST_TMPDIR/old.tsv"
+  echo old > "$old"
+  cp "$old" .tasks/mine/overlap.tsv
+  ov --task mine plan
+  [ "$status" -eq 0 ]
+  header plan mine
+  cp "$old" .tasks/mine/overlap.tsv
+
+  # The move into place fails: one line, exit 0, the earlier file as it was, and no temporary file left.
+  shim="$BATS_TEST_TMPDIR/no-mv"; mkdir -p "$shim"
+  printf '#!/bin/sh\nexit 1\n' > "$shim/mv"; chmod +x "$shim/mv"
+  for mode in plan branch; do
+    run --separate-stderr env PATH="$shim:$PATH" "$BIN/quorum-overlap" --task mine "$mode"
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+    one_stderr_line
+    says "can't write .tasks/mine/overlap.tsv"
+    cmp "$old" .tasks/mine/overlap.tsv
+    [ "$(ls -A .tasks/mine | grep -c -F '.overlap.tsv.' || true)" -eq 0 ]
+  done
+
+  # Only a usage error exits 2.
+  ov frobnicate
+  [ "$status" -eq 2 ]
+  one_stderr_line
+  says "usage: quorum-overlap"
+  ov
+  [ "$status" -eq 2 ]
+  one_stderr_line
+  says "usage: quorum-overlap"
+  ov plan branch
+  [ "$status" -eq 2 ]
+  says "usage: quorum-overlap"
+  ov branch extra
+  [ "$status" -eq 2 ]
+  says "usage: quorum-overlap"
+  ov plan --task
+  [ "$status" -eq 2 ]
+  says "usage: quorum-overlap"
+  ov --task 'bad slug' plan
+  [ "$status" -eq 2 ]
+  [ -z "$output" ]
+  [ "$stderr" = "quorum-overlap: invalid slug: bad slug" ]
+  cmp "$old" .tasks/mine/overlap.tsv
+}
+
+@test "writes nothing else: the tree, the branch and the state file are as before" {
+  task mine other
+  branch_edit feat/mine main f.txt 1 mine
+  branch_edit feat/other main f.txt 1 other
+  status_before=$(git status --porcelain)
+  sums_before=$(cksum .tasks/mine/state.md .tasks/other/state.md)
+  refs_before=$(git for-each-ref)
+  folder_before=$(ls -A .tasks/mine)
+
+  ov --task mine branch
+  [ "$status" -eq 0 ]
+  [ "$(row 2 mine)" = "$(printf 'other\tfeat/other\tf.txt\tconflict')" ]
+
+  [ "$(git status --porcelain)" = "$status_before" ]
+  [ "$(git branch --show-current)" = main ]
+  [ "$(cksum .tasks/mine/state.md .tasks/other/state.md)" = "$sums_before" ]
+  [ "$(git for-each-ref)" = "$refs_before" ]
+  # The task's folder gained overlap.tsv and nothing else; the other task's folder gained nothing.
+  [ "$(ls -A .tasks/mine | sort)" = "$( { printf '%s\n' "$folder_before"; echo overlap.tsv; } | sort)" ]
+  [ ! -e .tasks/other/overlap.tsv ]
+}
+
+@test "one skipped task: a branch with no merge-base is named and the rest are reported" {
+  task mine other orphan
+  branch_edit feat/mine main f.txt 1 mine
+  branch_edit feat/other main f.txt 9 other
+  # A branch with a history of its own, which changes f.txt too.
+  git checkout -q --orphan feat/orphan
+  git commit -qm orphan
+  git checkout -q main
+  run git merge-base feat/orphan main
+  [ "$status" -ne 0 ]
+
+  ov --task mine branch
+  [ "$status" -eq 0 ]
+  one_stderr_line
+  says "quorum-overlap: skipped task orphan (feat/orphan)"
+  [ "$(rows mine)" -eq 2 ]
+  [ "$(row 2 mine)" = "$(printf 'other\tfeat/other\tf.txt\tclean')" ]
+  [ "${lines[0]}" = "overlap: other (feat/other) changes files this branch changes: 1 shared, 0 in conflict" ]
+  [ "${lines[1]}" = "$LISTED" ]
+}

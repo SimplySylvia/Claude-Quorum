@@ -1,0 +1,347 @@
+#!/usr/bin/env bash
+# The overlap report: the files a task shares with the other unmerged tasks, and whether merging them would conflict.
+#
+#   quorum-overlap [--task SLUG] plan      compare the files the task's plan names with the other tasks' branches
+#   quorum-overlap [--task SLUG] branch    compare the task's branch with the other tasks' branches, and try each merge
+#   quorum-overlap conflict REF REF        try the merge of two commits, in the current directory's repo
+#
+# plan and branch compare this task's files with the changed files of each other unmerged task's branch. Without
+# --task, the task is the one quorum-active-task prints. The other tasks are those of the main working tree's
+# .tasks/ that `quorum-branch branches` lists (a branch that is no task's is never compared), less the tasks
+# `quorum-branch is-merged` says have merged, which is asked only for a task with a shared file. A branch's changed
+# files are those of `git diff --no-renames` from its merge-base with the default branch (quorum-branch default) to
+# its tip, so a renamed file is listed under both names. A shared file is a path in both lists, byte for byte.
+# - plan: this task's files are the PATH of each row of .tasks/<slug>/files.tsv whose STEPS is not `-`, the files the
+#   plan's steps name (quorum-files record writes them). The state of every shared file is `shared`.
+# - branch: this task's files are its branch's changed files. For each other task with a shared file, the merge of
+#   the two branches is tried once, and each shared file is `conflict` when the merge conflicts in that path, or when
+#   only one of the two branch tips has the file (one task removed or renamed it and the other changed it; this
+#   holds also when the merge itself is clean), else `clean`. On a git older than 2.38 no merge is tried and every
+#   shared file is `unchecked`. A path the merge conflicts in that is not a shared file is not listed.
+# - conflict compares the two commits REF and REF name (a branch, a tag, a SHA), with no checkout. Every word after
+#   `conflict` is a ref, whatever it spells, and exactly two are needed. It reads no task and writes no file.
+#
+# Left out, always: CHANGELOG.md, .claude-plugin/plugin.json, every path under changelog.d/ and every path under
+# .tasks/. A left-out path is never compared, printed or written, and a merge that conflicts only in left-out paths
+# reads as clean.
+#
+# plan and branch write .tasks/<slug>/overlap.tsv, through a temporary file moved into place: a header line,
+# `# quorum-overlap 1 mode=<plan|branch> recorded=<unix seconds>`, then one row per shared file, tab-separated,
+# sorted by the other task's slug and then by path, in byte order (the header alone with no shared file):
+#
+#   SLUG  BRANCH  PATH  STATE
+#
+# stdout holds one line per other task with a row, in the file's order, then one line that names the file:
+#
+#   overlap: <slug> (<branch>) changes files this plan names: <N> shared
+#   overlap: <slug> (<branch>) changes files this branch changes: <N> shared, <M> in conflict
+#   overlap: <slug> (<branch>) changes files this branch changes: <N> shared, conflict check skipped (git <version> is older than 2.38)
+#   overlap: the files are listed in .tasks/<slug>/overlap.tsv
+#
+# With no shared file stdout is empty. conflict prints the paths the merge conflicts in, one per line, as git prints
+# them with -z (no quoting), and nothing else. Everything else is one line on stderr that starts `quorum-overlap:`.
+# A path with a tab or a newline in its name is never a row and is never printed: the skipped paths get one stderr
+# line, and in conflict mode such a path still counts as a conflict. Another task whose files cannot be listed (no
+# merge-base with the default branch), or whose merge git cannot try, is skipped with one stderr line that names it.
+#
+# The report warns and never blocks: plan and branch exit 0 whatever they find and whatever fails. When they cannot
+# report (no git repo, no task, no files.tsv, no branch yet, an unwritable folder), they print one stderr line,
+# leave any earlier overlap.tsv as it was, and exit 0. They change no task's state.
+# Exit codes: plan and branch 0, and 2 only for a usage error or an invalid slug. conflict: 0 the merge is clean
+# (nothing printed); 1 it conflicts (the paths); 2 a usage error, a ref that does not name a commit, or git failed;
+# 3 the conflict check was skipped, because git is older than 2.38 (stderr names the version found). In conflict
+# mode a failure is never read as "clean".
+#
+# The merge is tried inside git's own object store: git keeps some unreachable objects there, which `git gc`
+# prunes. No branch, index or working tree changes, and the only file written in the working tree or the task's
+# folder is overlap.tsv (with its temporary file). Bash 3.2 compatible.
+set -euo pipefail
+export LC_ALL=C
+
+USAGE="usage: quorum-overlap [--task SLUG] plan | branch, or quorum-overlap conflict REF REF"
+task="" cmd="" tmp=""
+
+# The script leaves by one of these, each of which sets `answered` first. The EXIT trap turns any other exit of
+# this shell into one stderr line, and exit 0 in plan and branch (the report never stops a stage) or exit 2 in
+# conflict (a failure is never an answer). The trap is also the one place the temporary file is removed.
+answered=0
+leave() { answered=1; exit "$1"; }
+cannot() { answered=1; echo "quorum-overlap: $*" >&2 || true; exit 2; }
+usage() { cannot "$USAGE"; }
+skip() { answered=1; echo "quorum-overlap: $*" >&2 || true; exit 0; }
+note() { echo "quorum-overlap: $*" >&2 || true; }
+trap 'rc=$?
+  if [ -n "$tmp" ]; then rm -f "$tmp" || true; fi
+  if [ "$answered" != 1 ]; then
+    case "$cmd" in plan|branch) note "$cmd failed before it could report (exit $rc)"; exit 0 ;; esac
+    note "${cmd:-the call} failed before it could answer (exit $rc)"
+    exit 2
+  fi' EXIT
+
+HERE=$(cd "$(dirname "$0")" && pwd)
+# Through quorum-git, so a sandbox that hides the real git behind Apple's launcher doesn't break this script.
+git() { "$HERE/quorum-git" "$@"; }
+# shellcheck source=libexec/git-probe.sh
+. "$HERE/../libexec/git-probe.sh"
+TAB=$'\t' NL=$'\n'
+
+# left_out PATH: is this one of the paths that are never compared, printed or written?
+left_out() {
+  case "$1" in
+    CHANGELOG.md|.claude-plugin/plugin.json|changelog.d/*|.tasks/*) return 0 ;;
+  esac
+  return 1
+}
+
+# z_lines: read NUL-separated records on stdin and print one line each. An empty record is ignored. A record that
+# holds a tab or a newline prints a line that is one tab alone, never the record: the "bad path" marker, which no
+# kept path can equal. Use it as `out=$(git ... -z | z_lines)`: with pipefail, git's exit status is the pipeline's,
+# so a failed git is never an empty list.
+z_lines() {
+  local rec
+  while IFS= read -r -d '' rec; do
+    case "$rec" in
+      '') ;;
+      *"$TAB"*|*"$NL"*) printf '\t\n' ;;
+      *) printf '%s\n' "$rec" ;;
+    esac
+  done
+}
+
+# git_version: once per run, set GIT_VERSION to the word after `git version ` in `git --version`, and GIT_OLD to 1
+# when its major.minor is below 2.38, else 0. A version it cannot parse counts as not old.
+GIT_VERSION="" GIT_OLD=""
+git_version() {
+  local v major minor
+  if [ -n "$GIT_OLD" ]; then return 0; fi
+  GIT_OLD=0
+  v=$(git --version 2>/dev/null) || v=""
+  v=${v#git version }
+  GIT_VERSION=${v%%[[:space:]]*}
+  major=${GIT_VERSION%%.*}
+  minor=${GIT_VERSION#*.}
+  minor=${minor%%.*}
+  case "$major" in ''|*[!0-9]*) return 0 ;; esac
+  case "$minor" in ''|*[!0-9]*) return 0 ;; esac
+  if [ "$major" -lt 2 ] || { [ "$major" -eq 2 ] && [ "$minor" -lt 38 ]; }; then GIT_OLD=1; fi
+}
+
+# merge_paths A B: try the merge of the commits A and B, the one place in this file that does. It sets MERGE_RC:
+#   0  the merge is clean
+#   1  it conflicts; MERGE_PATHS holds the paths, one per line, each line ended by a newline, left-out paths
+#      removed (a line that is one tab alone stands for a path with a tab or newline in its name)
+#   2  git failed, so nothing is known
+#   3  git is older than 2.38, and the merge was not tried
+# With -z, git prints the merged tree's id as the first record and then the conflicting paths, and exits 1 for a
+# conflict. It also exits 1, with no tree id, for an argument it cannot merge: that is a failure (2), not a conflict.
+MERGE_RC=2 MERGE_PATHS=""
+merge_paths() {
+  local out rc first rest p
+  MERGE_RC=2 MERGE_PATHS=""
+  git_version
+  if [ "$GIT_OLD" = 1 ]; then MERGE_RC=3; return 0; fi
+  if out=$(git merge-tree --write-tree --name-only --no-messages -z "$1" "$2" 2>/dev/null | z_lines); then rc=0; else rc=$?; fi
+  if [ "$rc" = 0 ]; then MERGE_RC=0; return 0; fi
+  if [ "$rc" != 1 ]; then return 0; fi
+  first=${out%%"$NL"*}
+  case "$first" in ''|*[!0-9a-f]*) return 0 ;; esac
+  MERGE_RC=1
+  rest=${out#"$first"}
+  rest=${rest#"$NL"}
+  while [ -n "$rest" ]; do
+    p=${rest%%"$NL"*}
+    if [ "$p" = "$rest" ]; then rest=""; else rest=${rest#*"$NL"}; fi
+    if left_out "$p"; then continue; fi
+    MERGE_PATHS="$MERGE_PATHS$p$NL"
+  done
+}
+
+# has LIST PATH: is PATH one of LIST's lines, whole and byte for byte? A path is data: it is only ever compared.
+has() {
+  case "$NL$1$NL" in *"$NL$2$NL"*) return 0 ;; esac
+  return 1
+}
+
+# changed BRANCH: list the files BRANCH changed since its merge-base with the default branch. It sets CHANGED to
+# every path and GONE to those the branch removed, one per line, left-out paths dropped, and adds the paths with a
+# tab or newline in the name to `bad`; it returns 1 when there is no merge-base or git fails. Call it in this shell,
+# never inside $(...), or the three are lost. With --no-renames the -z records alternate, a status letter and then
+# its path, and a renamed file is a D for the old name and an A for the new one. So a path in CHANGED is absent
+# from the branch's tip exactly when its letter is D (A, M and T all mean the tip has it): GONE says whether a file
+# is at a tip with no further git call.
+CHANGED="" GONE="" bad=0 def=""
+changed() {
+  local mb out rest letter p
+  CHANGED="" GONE=""
+  mb=$(git merge-base "refs/heads/$1" "$def" 2>/dev/null) || return 1
+  out=$(git diff --no-ext-diff --name-status --no-renames -z "$mb" "refs/heads/$1" 2>/dev/null | z_lines) || return 1
+  rest=$out
+  while [ -n "$rest" ]; do
+    letter=${rest%%"$NL"*}
+    case "$rest" in *"$NL"*) rest=${rest#*"$NL"} ;; *) return 1 ;; esac
+    p=${rest%%"$NL"*}
+    case "$rest" in *"$NL"*) rest=${rest#*"$NL"} ;; *) rest="" ;; esac
+    if [ "$p" = "$TAB" ]; then bad=$((bad + 1)); continue; fi
+    if left_out "$p"; then continue; fi
+    CHANGED="$CHANGED${CHANGED:+$NL}$p"
+    if [ "$letter" = D ]; then GONE="$GONE${GONE:+$NL}$p"; fi
+  done
+}
+
+# Once `conflict` is seen, the words after it are refs: none is matched against a subcommand or an option.
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --task) if [ -z "${2:-}" ]; then usage; fi; task=$2; shift 2 ;;
+    plan|branch) if [ -n "$cmd" ]; then usage; fi; cmd=$1; shift ;;
+    conflict) if [ -n "$cmd" ] || [ -n "$task" ]; then usage; fi; cmd=conflict; shift; break ;;
+    *) usage ;;
+  esac
+done
+case "$cmd" in
+  '') usage ;;
+  conflict) if [ $# -ne 2 ]; then usage; fi ;;
+esac
+if [ -n "$task" ]; then
+  # The whole string, not each line of it: a slug reaches a path.
+  case $task in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*) cannot "invalid slug: $task" ;; esac
+fi
+
+quorum_git_probe
+
+if [ "$cmd" = conflict ]; then
+  # Only the resolved SHAs reach the merge, and a ref that could read as an option reaches no git command.
+  for ref in "$1" "$2"; do
+    case "$ref" in -*) cannot "not a commit: $ref" ;; esac
+  done
+  a=$(git rev-parse --verify --quiet "$1^{commit}" 2>/dev/null) || cannot "not a commit: $1"
+  b=$(git rev-parse --verify --quiet "$2^{commit}" 2>/dev/null) || cannot "not a commit: $2"
+
+  merge_paths "$a" "$b"
+  case "$MERGE_RC" in
+    3) note "conflict check skipped: git $GIT_VERSION is older than 2.38"; leave 3 ;;
+    2) cannot "git could not try the merge of $1 and $2" ;;
+  esac
+
+  found=0 rest=$MERGE_PATHS
+  while [ -n "$rest" ]; do
+    p=${rest%%"$NL"*}
+    rest=${rest#*"$NL"}
+    if [ "$p" = "$TAB" ]; then bad=$((bad + 1)); continue; fi
+    printf '%s\n' "$p"
+    found=1
+  done
+  if [ "$bad" -gt 0 ]; then note "$bad conflicting path(s) with a tab or newline in the name are not printed"; fi
+  if [ "$found" = 1 ] || [ "$bad" -gt 0 ]; then leave 1; fi
+  leave 0
+fi
+
+# plan and branch. From here on nothing stops a stage: every failure is a `skip`.
+git rev-parse --is-inside-work-tree >/dev/null 2>&1 || skip "not in a git repo"
+if [ -z "$task" ]; then task=$("$HERE/quorum-active-task" 2>/dev/null) || skip "no active task"; fi
+MAIN=$("$HERE/quorum-active-task" --main 2>/dev/null) || skip "can't find the main working tree"
+DIR="$MAIN/.tasks/$task"
+[ -f "$DIR/state.md" ] || skip "no state.md for task $task"
+
+# This task's files: `mine`, and in branch mode `mine_gone`, the ones its branch removed.
+mine="" mine_gone="" branch=""
+if [ "$cmd" = plan ]; then
+  [ -f "$DIR/files.tsv" ] || skip "no files.tsv for task $task, so there are no plan files to compare"
+  named=$(awk -F '\t' 'NR > 1 && $6 != "-" && $6 != "" { print $4 }' "$DIR/files.tsv" 2>/dev/null) || skip "can't read .tasks/$task/files.tsv"
+  rest=$named
+  while [ -n "$rest" ]; do
+    p=${rest%%"$NL"*}
+    case "$rest" in *"$NL"*) rest=${rest#*"$NL"} ;; *) rest="" ;; esac
+    if [ -z "$p" ] || left_out "$p"; then continue; fi
+    mine="$mine${mine:+$NL}$p"
+  done
+fi
+def=$("$HERE/quorum-branch" default 2>/dev/null) || skip "can't find the default branch"
+[ -n "$def" ] || skip "can't find the default branch"
+list=$("$HERE/quorum-branch" branches 2>/dev/null) || skip "can't list the tasks' branches"
+if [ "$cmd" = branch ]; then
+  # This task's branch is its line in the list.
+  case "$NL$list$NL" in
+    *"$NL$task$TAB"*) branch="$NL$list$NL"; branch=${branch#*"$NL$task$TAB"}; branch=${branch%%"$NL"*} ;;
+    *) skip "task $task has no branch yet" ;;
+  esac
+  changed "$branch" || skip "can't list the files of $branch"
+  mine=$CHANGED mine_gone=$GONE
+fi
+
+# The other tasks, in this shell with no temporary file. Each row is SLUG<TAB>BRANCH<TAB>PATH<TAB>STATE.
+out_rows=""
+rest=$list
+while [ -n "$rest" ]; do
+  line=${rest%%"$NL"*}
+  case "$rest" in *"$NL"*) rest=${rest#*"$NL"} ;; *) rest="" ;; esac
+  other=${line%%"$TAB"*}
+  theirs=${line#*"$TAB"}
+  if [ "$other" = "$task" ] || [ -z "$other" ]; then continue; fi
+  if ! changed "$theirs"; then
+    note "skipped task $other ($theirs): no merge-base with $def, or its files could not be listed"
+    continue
+  fi
+  shared=""
+  left=$CHANGED
+  while [ -n "$left" ]; do
+    p=${left%%"$NL"*}
+    case "$left" in *"$NL"*) left=${left#*"$NL"} ;; *) left="" ;; esac
+    if has "$mine" "$p"; then shared="$shared${shared:+$NL}$p"; fi
+  done
+  if [ -z "$shared" ]; then continue; fi
+  # Asked only for a task with a shared file. Exit 0 means merged; any other exit means compared.
+  if "$HERE/quorum-branch" is-merged "$other" >/dev/null 2>&1; then continue; fi
+  if [ "$cmd" = branch ]; then
+    # The full ref names, the commits `changed` listed the files of: a tag of the same name would win a bare one.
+    merge_paths "refs/heads/$branch" "refs/heads/$theirs"
+    if [ "$MERGE_RC" = 2 ]; then
+      note "skipped task $other ($theirs): git could not try the merge with $branch"
+      continue
+    fi
+  fi
+  left=$shared
+  while [ -n "$left" ]; do
+    p=${left%%"$NL"*}
+    case "$left" in *"$NL"*) left=${left#*"$NL"} ;; *) left="" ;; esac
+    if [ "$cmd" = plan ]; then state=shared
+    elif [ "$MERGE_RC" = 3 ]; then state=unchecked
+    else
+      # At the tip of only one of the two branches, or a path the merge conflicts in.
+      state=clean
+      mine_has=1; if has "$mine_gone" "$p"; then mine_has=0; fi
+      theirs_has=1; if has "$GONE" "$p"; then theirs_has=0; fi
+      if [ "$mine_has" != "$theirs_has" ]; then state=conflict
+      elif [ "$MERGE_RC" = 1 ] && has "${MERGE_PATHS%"$NL"}" "$p"; then state=conflict
+      fi
+    fi
+    out_rows="$out_rows$other$TAB$theirs$TAB$p$TAB$state$NL"
+  done
+done
+
+cant="can't write .tasks/$task/overlap.tsv; kept the earlier list"
+tmp=$(mktemp "$DIR/.overlap.tsv.XXXXXX" 2>/dev/null) || skip "$cant"
+{
+  printf '# quorum-overlap 1 mode=%s recorded=%s\n' "$cmd" "$(date +%s)"
+  printf '%s' "$out_rows" | sort -t "$TAB" -k1,1 -k3,3
+} > "$tmp" 2>/dev/null || skip "$cant"
+mv -f "$tmp" "$DIR/overlap.tsv" 2>/dev/null || skip "$cant"
+tmp=""
+
+# The lines, from the file as written: one per other task, in the file's order, then the line that names the file.
+# (An `unchecked` row means the merge was asked for, so the git version is known.)
+awk -F '\t' -v mode="$cmd" -v slug="$task" -v version="$GIT_VERSION" '
+  function line() {
+    if (cur == "") return
+    if (mode == "plan") tail = "this plan names: " n " shared"
+    else if (unchecked) tail = "this branch changes: " n " shared, conflict check skipped (git " version " is older than 2.38)"
+    else tail = "this branch changes: " n " shared, " m " in conflict"
+    print "overlap: " cur " (" br ") changes files " tail
+    printed = 1
+  }
+  NR == 1 { next }
+  $1 != cur { line(); cur = $1; br = $2; n = 0; m = 0; unchecked = 0 }
+  { n++; if ($4 == "conflict") m++; if ($4 == "unchecked") unchecked = 1 }
+  END { line(); if (printed) print "overlap: the files are listed in .tasks/" slug "/overlap.tsv" }
+' "$DIR/overlap.tsv"
+if [ "$bad" -gt 0 ]; then note "skipped $bad path(s) with a tab or newline in the name"; fi
+leave 0

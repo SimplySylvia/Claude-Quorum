@@ -229,3 +229,162 @@ started() {
   [ "$(git -C "$wt" branch --show-current)" = feat/five ]
   [ "$(git branch --show-current)" = main ]
 }
+
+# in_dir DIR ARGS...: run quorum-branch with ARGS from inside DIR, stdout and stderr kept apart.
+in_dir() {
+  local dir=$1; shift
+  run --separate-stderr bash -c 'cd "$1" && shift && "$@"' _ "$dir" "$BIN/quorum-branch" "$@"
+}
+no_ref() { run git show-ref --verify --quiet "refs/heads/$1"; [ "$status" -ne 0 ]; }
+
+@test "branch-of: the worktree's branch, when the worktree key names a folder that exists" {
+  git branch feat/demo
+  wt="$BATS_TEST_TMPDIR/wt"
+  git worktree add -q -b side "$wt" main
+  "$BIN/quorum-state" --task demo set worktree "$(git_root "$wt")"
+  run --separate-stderr "$BIN/quorum-branch" branch-of demo
+  [ "$status" -eq 0 ]
+  [ "$output" = "side" ]
+  [ -z "$stderr" ]
+  # No branch is checked out there: none, and feat/demo is not tried.
+  git -C "$wt" checkout -q --detach
+  run --separate-stderr "$BIN/quorum-branch" branch-of demo
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+  [ -z "$stderr" ]
+}
+
+@test "branch-of: feat/<slug> when that branch exists" {
+  git branch feat/demo
+  git branch fix/demo
+  run --separate-stderr "$BIN/quorum-branch" branch-of demo
+  [ "$status" -eq 0 ]
+  [ "$output" = "feat/demo" ]
+  [ -z "$stderr" ]
+  # A worktree key that names a folder that is gone: the branch is found by name.
+  "$BIN/quorum-state" --task demo set worktree "$BATS_TEST_TMPDIR/gone"
+  [ ! -e "$BATS_TEST_TMPDIR/gone" ]
+  run --separate-stderr "$BIN/quorum-branch" branch-of demo
+  [ "$status" -eq 0 ]
+  [ "$output" = "feat/demo" ]
+  [ -z "$stderr" ]
+}
+
+@test "branch-of: fix/<slug> when only that branch exists" {
+  git branch fix/demo
+  [ "$("$BIN/quorum-state" --task demo get bug)" != true ]
+  run --separate-stderr "$BIN/quorum-branch" branch-of demo
+  [ "$status" -eq 0 ]
+  [ "$output" = "fix/demo" ]
+  [ -z "$stderr" ]
+}
+
+@test "branch-of: no branch, or no state file, prints nothing and exits 1" {
+  run --separate-stderr "$BIN/quorum-branch" branch-of demo
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+  [ -z "$stderr" ]
+  git branch feat/nope
+  run --separate-stderr "$BIN/quorum-branch" branch-of nope
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+  [ -z "$stderr" ]
+  # A missing or invalid slug is a usage error: one line.
+  run --separate-stderr "$BIN/quorum-branch" branch-of
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+  [ "${#stderr_lines[@]}" -eq 1 ]
+  [ "$stderr" = "quorum-branch: branch-of needs a slug" ]
+  run --separate-stderr "$BIN/quorum-branch" branch-of 'bad slug'
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+  [ "${#stderr_lines[@]}" -eq 1 ]
+  [ "$stderr" = "quorum-branch: invalid slug: bad slug" ]
+}
+
+@test "branch-of: the same answer from inside another task's worktree" {
+  "$BIN/quorum-state" --task other init MEDIUM BUILDING
+  git branch fix/other
+  run --separate-stderr "$BIN/quorum-branch" start demo --worktree
+  [ "$status" -eq 0 ]
+  wt=${lines[1]}
+  in_dir "$wt" branch-of other
+  [ "$status" -eq 0 ]
+  [ "$output" = "fix/other" ]
+  [ -z "$stderr" ]
+  in_dir "$wt" branch-of demo
+  [ "$status" -eq 0 ]
+  [ "$output" = "feat/demo" ]
+  [ -z "$stderr" ]
+  run --separate-stderr "$BIN/quorum-branch" branch-of other
+  [ "$status" -eq 0 ]
+  [ "$output" = "fix/other" ]
+  run --separate-stderr "$BIN/quorum-branch" branch-of demo
+  [ "$status" -eq 0 ]
+  [ "$output" = "feat/demo" ]
+}
+
+@test "branches: one line per task with a branch, sorted by slug in byte order" {
+  run --separate-stderr "$BIN/quorum-branch" branches
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [ -z "$stderr" ]
+  for s in Zeta b.c_d idle; do "$BIN/quorum-state" --task "$s" init MEDIUM BUILDING; done
+  git branch feat/demo
+  git branch fix/Zeta
+  git branch feat/b.c_d
+  run --separate-stderr "$BIN/quorum-branch" branches
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf 'Zeta\tfix/Zeta\nb.c_d\tfeat/b.c_d\ndemo\tfeat/demo')" ]
+  [ -z "$stderr" ]
+}
+
+@test "is-merged: a merged task reads as merged from inside another task's worktree" {
+  started other BUILDING
+  started third BUILDING
+  git switch -q feat/third
+  commit third
+  git switch -q feat/other
+  commit other
+  git switch -q main
+  git merge -q --ff-only feat/other
+  run --separate-stderr "$BIN/quorum-branch" start demo --worktree
+  [ "$status" -eq 0 ]
+  wt=${lines[1]}
+  in_dir "$wt" is-merged other
+  [ "$status" -eq 0 ]
+  run "$BIN/quorum-branch" is-merged other
+  [ "$status" -eq 0 ]
+  in_dir "$wt" is-merged third
+  [ "$status" -ne 0 ]
+}
+
+@test "a merged fix/ task with no bug key reads as merged" {
+  "$BIN/quorum-state" --task other init MEDIUM BUILDING
+  git branch fix/other
+  "$BIN/quorum-state" --task other set base_sha "$(git rev-parse HEAD)"
+  git switch -q fix/other
+  commit other
+  git switch -q main
+  git merge -q --ff-only fix/other
+  [ "$("$BIN/quorum-state" --task other get bug)" != true ]
+  run "$BIN/quorum-branch" is-merged other
+  [ "$status" -eq 0 ]
+}
+
+@test "start --worktree: an existing fix/<slug> is used with no --fix" {
+  git branch fix/demo
+  run --separate-stderr "$BIN/quorum-branch" start demo --worktree
+  [ "$status" -eq 0 ]
+  [ "${lines[0]}" = "fix/demo" ]
+  [ "$(git -C "${lines[1]}" branch --show-current)" = "fix/demo" ]
+  no_ref feat/demo
+}
+
+@test "start --worktree --fix: with no branch it creates fix/<slug>" {
+  run --separate-stderr "$BIN/quorum-branch" start demo --fix --worktree
+  [ "$status" -eq 0 ]
+  [ "${lines[0]}" = "fix/demo" ]
+  [ "$(git -C "${lines[1]}" branch --show-current)" = "fix/demo" ]
+  no_ref feat/demo
+}

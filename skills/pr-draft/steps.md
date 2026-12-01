@@ -37,7 +37,10 @@ and wait the same way.
    writer which ones and why (from the proof), so the PR names them as not run rather than passing.
    If the branch already has a PR (`gh pr view --json url --jq .url` prints one), record it with
    `quorum-state --task <slug> set pr <url>` and say you're drafting a new description for it.
-3. **Run the writer.** Resolve the task's helper model as in
+3. **Run the writer.** First run `quorum-overlap --task <slug> branch`, with the slug this stage works on, and show
+   the lines it printed to stdout (its stderr lines are not shown). The report only warns: the stage goes on
+   whatever it prints, and nothing is asked. With no line printed, say nothing about overlap. Then resolve the
+   task's helper model as in
    `<plugin root>/skills/pipeline-laws/models.md` (configured defaults: `reviewer_model` = <reviewer_model>, `helper_model` = <helper_model>) (`--models` in
    `<arguments>` asks again), then start `quorum:pr-writer` with `helper_model` and:
 

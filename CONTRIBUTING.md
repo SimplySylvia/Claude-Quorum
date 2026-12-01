@@ -28,10 +28,10 @@ shape Claude Code gives. A step that starts an agent whose report is kept names 
 Bats from npm at the version CI's Windows job pins (`npm install -g bats@1.13.0`). One command runs the four files
 that job runs, in its order:
 `bats tests/bin/quorum-branch.bats tests/bin/worktrees.bats tests/bin/worktree-link.bats tests/hooks/worktrees.bats`.
-In the default link mode `ln -s` copies a folder, so one of the 67 tests is skipped ("ln -s copies here", in
+In the default link mode `ln -s` copies a folder, so one of the 77 tests is skipped ("ln -s copies here", in
 `tests/bin/worktree-link.bats`). A good run exits 0. With its output piped or saved to a file, as in CI, Bats prints
-`1..67`, then 67 `ok` lines (the skipped test's has `# skip` after its name), no `not ok` line and no summary line;
-in a terminal it prints a `✓` line for each test that passes instead, and ends `67 tests, 0 failures, 1 skipped`.
+`1..77`, then 77 `ok` lines (the skipped test's has `# skip` after its name), no `not ok` line and no summary line;
+in a terminal it prints a `✓` line for each test that passes instead, and ends `77 tests, 0 failures, 1 skipped`.
 The four files took about 25 minutes on the one machine they were timed on, and between 30 and 35 in a
 second run there, on 2026-11-26, when that machine was short of memory. Bats prints one line as each test ends and
 nothing in between, half a minute to a minute apart there, so a pause that long is not a hang. That default-mode run is

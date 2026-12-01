@@ -123,6 +123,11 @@ the voter with `reviewer_model`; the planner runs on the session's model.
 
 ## 6. Approval
 
+First run `quorum-files record`, and show the line it printed to stderr with the plan, if it printed one. Then run
+`quorum-overlap plan`, and show the lines it printed to stdout with the plan (the overlap report's stderr lines are
+not shown). The report only warns: the stage goes on whatever it prints, and nothing is asked. With no line printed,
+say nothing about overlap. With `--yes` the lines are still shown, before the approval is recorded.
+
 Show the user `plan.md` and the non-blocking findings, and ask them to approve it (skip with `--yes`). If the plan's
 `## Risks and open questions` holds a question only the user can answer, ask it in the same round as the approval,
 as the grilling skill says, each with the answer you recommend, rather than leaving it for the builder to guess

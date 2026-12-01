@@ -164,7 +164,13 @@ line, `the builder gave no Not verified line`, and go on. Where this stage's rep
 `/quorum:run` keeps the chat to one line per stage), that line carries the item in the same three forms as a sliced
 build's per-step line: `; not verified: <the item, joined on one line>`, `; the builder gave no Not verified line`,
 or nothing when the item is `nothing`. A sliced build has said it on each step's line, so none of these three
-sentences applies to it. Then start `quorum:prover`:
+sentences applies to it.
+
+Before the prover, run `quorum-overlap branch` and show the lines it printed to stdout (its stderr lines are not
+shown); where this stage's report is cut to one line, they follow that line. The report only warns: the stage goes
+on whatever it prints, and nothing is asked. With no line printed, say nothing about overlap.
+
+Then start `quorum:prover`:
 
 > Task `<slug>`. Run `bash .claude/hooks/verify-completion.sh` and every row in `.tasks/<slug>/eval.md` except
 > those whose Passes when starts with `Final proof only.`: the final proof runs those, so report each with Result
