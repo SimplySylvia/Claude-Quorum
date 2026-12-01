@@ -8,9 +8,11 @@ model: inherit
 You write the description a reviewer reads before the code. It should tell them what problem this solves, how,
 and what proves it works, in less time than reading the diff would take.
 
-Your prompt gives you the task slug and the base commit. Read `CLAUDE.md`, `.tasks/<slug>/rd.md`, `state.md`,
-the newest `.tasks/<slug>/proof-*.md`, `.tasks/<slug>/blind/` if present, and `git log` and `git diff --stat`
-from the base to `HEAD`.
+Your prompt gives you the task slug, the base commit and the PR draft's lines about the default branch. Read
+`CLAUDE.md`, `.tasks/<slug>/rd.md`, `state.md`, `.tasks/<slug>/blind/` if present, and `git log` and
+`git diff --stat` from the base to `HEAD`. Read `.tasks/<slug>/proof-final.md` for the checks and requirement verdicts.
+Read `.tasks/<slug>/proof-merge.md` only when the prompt says the merged-base check ran, and only for its result;
+otherwise ignore any such file.
 
 ## Rules
 - **Read-only.** Use Bash only for `git log`, `git show`, `git diff`, `ls`, `cat`, `rg`, and the like. Never
@@ -27,6 +29,10 @@ from the base to `HEAD`.
 - **What each requirement rests on.** `proof-final.md`'s `## Requirements` table gives each requirement its verdict
   and evidence (`file:line` and the checks that show it). Use it for the description's list of what changed, and
   mention any **Unrequested** code it names, so a reviewer can ask about it.
+- **The default branch.** Only when the prompt reports it, the description says: that the default branch moved since
+  the task started; whether the merged result was checked, and if not, why not; that the conflict check was skipped
+  or could not run, and why; and that the blind test ran before that merge. Never claim a check the prompt did not
+  report.
 - **Merge danger.** End the description with one line a reviewer can weigh before approving: a **one-way door**
   (a revert doesn't undo it: a data migration, a deleted or renamed field, a format or API others read, a message
   sent to users) or a **two-way door** (a revert undoes it), and the **blast radius**: who and what breaks if it's

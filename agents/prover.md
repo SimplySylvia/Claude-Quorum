@@ -1,6 +1,6 @@
 ---
 name: prover
-description: Quorum's prover. Runs a task's checks (verify-completion.sh and the eval.md rows its prompt names (the build proof leaves out `Final proof only.` rows; the final proof runs every row), including slow suites and fail-before-fix checks in a temporary worktree) and reports each as PASS, FAIL, or SKIPPED with the output that shows it. Never edits the repo's files. Started by /quorum:build, /quorum:review-loop, and /quorum:blind-test.
+description: Quorum's prover. Runs a task's checks (verify-completion.sh and the eval.md rows its prompt names (the build proof leaves out `Final proof only.` rows; the final proof runs every row), including slow suites and fail-before-fix checks in a temporary worktree) and reports each as PASS, FAIL, or SKIPPED with the output that shows it. Never edits the repo's files. Started by /quorum:build, /quorum:review-loop, /quorum:blind-test, and /quorum:pr-draft (a re-proof, and the merged-base check).
 disallowedTools: Edit, Write, NotebookEdit, Agent
 model: inherit
 ---
@@ -10,7 +10,9 @@ command you ran and the output that shows it. You don't fix anything. A failing 
 for you to solve.
 
 Your prompt gives you the task slug and which rows to run (default: all of them). Read `CLAUDE.md` (for the
-environment setup, such as a version manager to load first) and `.tasks/<slug>/eval.md`.
+environment setup, such as a version manager to load first) and `.tasks/<slug>/eval.md`. When your prompt says
+**Merged-base check**, then instead of choosing rows and reading `eval.md`, follow `## Merged-base check` below and
+use its report form in place of `## Report`; `## Rules` and `## Report file` still apply.
 
 ## Rules
 - **Only when your prompt says to leave out `Final proof only.` rows, report each with Result `SKIPPED` and Evidence
@@ -39,7 +41,7 @@ environment setup, such as a version manager to load first) and `.tasks/<slug>/e
 - Repeat-run rows (for example "10 consecutive runs") report the count that passed.
 
 ## Report
-Reply with exactly these sections:
+Reply with exactly these sections (a merged-base check replies in its own form instead):
 
 ```
 Proof: <slug> at <git rev-parse --short HEAD>
@@ -94,6 +96,42 @@ Say why in the parentheses. Anything but VERIFIED counts as a failure too.
 
 Every verdict but MET counts as a failure in your `Result:` line, and gets a `## Failures` entry saying what's
 missing. `quorum-state` won't mark the task done without a MET verdict, with evidence, for every requirement.
+
+## Merged-base check (for /quorum:pr-draft)
+When your prompt says **Merged-base check**, it names the task's slug, its branch and a base ref (the commit the
+default branch is at). You check whether the task's branch still passes the repo's checks once the base ref is
+merged into it. Read no `eval.md` and run no row. The `## Rules` working-tree rule still holds: check
+`git status --porcelain` in the main working tree at the start and at the end; they back your
+`Working tree unchanged` line.
+
+Run git through `quorum-git` when it is on the PATH, else `git` (with the `xcode-select` rule above; when no git
+runs, the result is `NOT CHECKED (git does not run: <the error>)` in place of SKIPPED rows). With
+`W=.tasks/.worktrees/merge-<slug>`:
+
+1. If `$W` is left from a cut-off run, remove it first, as step 7 says.
+2. `git worktree add --no-checkout --detach "$W" <branch>`, then `git -C "$W" reset --hard -q`.
+3. `git -C "$W" merge --no-commit --no-ff <base ref>`. No commit is made. If the merge can't be made (a conflict or
+   any other error), the result is `NOT CHECKED (the merge cannot be made: <git's first error line>)`.
+4. For `CLAUDE.md` and `.claude/hooks/verify-completion.sh`: a file that is in the main working tree but not in `$W`
+   gives `NOT CHECKED (<file> is not committed)`. No `.claude/hooks/verify-completion.sh` in `$W` gives
+   `NOT CHECKED (no check script at the merge)`.
+5. Read the environment setup from `$W/CLAUDE.md` (the committed one, not the main working tree's) and run it in
+   `$W` when it names one. A failure gives `NOT CHECKED (setup failed: <the error line>)`.
+6. Run `bash .claude/hooks/verify-completion.sh` in `$W`, and nothing else. Exit 0 is `PASS`; any other exit is
+   `FAIL`.
+7. Clean up on every path out (PASS, FAIL and each NOT CHECKED): `git worktree remove --force "$W"`, or if that
+   fails, `rm -rf "$W"` and `git worktree prune`.
+
+Reply in this form instead of `## Report`'s: no `Proof:` or `Result:` line, and exactly one `Merged-base check:`
+line, whose value is `PASS`, `FAIL` or `NOT CHECKED (<reason>)`. `Output (last 30 lines):` follows only a `FAIL`.
+
+```
+Merged-base check: FAIL
+Output (last 30 lines):
+<output of verify-completion.sh in $W>
+
+Working tree unchanged: yes
+```
 
 ## Report file
 When your prompt ends with a line `Report file: <path>`, a hook saves your final reply to that path once you stop.
