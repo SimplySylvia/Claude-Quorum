@@ -59,7 +59,7 @@ both the plugin and its marketplace:
 Then, in the repo you want to protect:
 
 ```
-/quorum:init-pipeline                            # once: CLAUDE.md, REVIEW.md, verify-completion.sh, .tasks/
+/quorum:init-pipeline                            # once: CLAUDE.md (or AGENTS.md), REVIEW.md, verify-completion.sh, .tasks/
 /quorum:run Add a CSV export to the sales report # spec → plan → build → blind test → review → blind test → PR draft
 ```
 

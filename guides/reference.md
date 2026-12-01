@@ -6,7 +6,7 @@
 
 | Command | What it does | Options |
 |---|---|---|
-| `/quorum:init-pipeline` | Bootstraps a repo: `CLAUDE.md`'s Verification Commands, `REVIEW.md`, `verify-completion.sh`, `.tasks/` | `--yes` |
+| `/quorum:init-pipeline` | Bootstraps a repo: the Verification Commands in `CLAUDE.md`, or in `AGENTS.md` if you choose (keeping `CLAUDE.md` importing `AGENTS.md`), `REVIEW.md`, `verify-completion.sh`, `.tasks/` | `--yes` |
 | `/quorum:run [<request>]` | Takes a task through every stage, or continues the active one | `--fast`, `--bug`, `--worktree`, `--deep-research [quick\|standard\|deep]`, `--research`, `--no-research`, `--map <map>`, `--until <stage>`, `--yes`, `--models` |
 | `/quorum:spec-and-eval <request>` | Stage 1: the tier, research, `rd.md`, `eval.md`, and the spec review | `--bug`, `--research`, `--no-research`, `--deep-research [...]`, `--from-research <slug> [<n>]`, `--from-map <map> <n>`, `--redesign <slug>`, `--models` |
 | `/quorum:plan` | Stage 2: `plan.md`, reviewed and approved | `--yes`, `--models` |

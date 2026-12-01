@@ -3,6 +3,22 @@
 All notable changes to this plugin. Versions match `version` in `.claude-plugin/plugin.json`; update an installed
 copy with `/plugin marketplace update`.
 
+## Unreleased
+
+### Added
+
+- **AGENTS.md support.** init-pipeline asks per repo whether Quorum's section goes in `CLAUDE.md` (the default) or
+  `AGENTS.md`. It offers to add `@AGENTS.md` to an existing `CLAUDE.md`, and to replace a symlinked `CLAUDE.md`.
+  Agents and law 3 follow `@` imports. The worktree check requires an imported `AGENTS.md`, or a symlinked
+  `CLAUDE.md`'s target, to be committed, and `quorum-imports-agents` tells both of them whether a `CLAUDE.md`
+  imports `AGENTS.md`.
+
+### Fixed
+
+- **init-pipeline no longer creates a bare `CLAUDE.md` that stops Claude Code loading an existing `AGENTS.md`.**
+- **The blind user can no longer read `AGENTS.md` or `.claude/CLAUDE.md`,** or `claude.md` and `review.md` on a
+  case-insensitive filesystem.
+
 ## 0.12.1 (2026-11-24)
 
 ### Added
@@ -99,13 +115,7 @@ copy with `/plugin marketplace update`.
   the dashboard shows no Blind test row at the PR handoff. The PR writer is told that `blind/early-*` files are
   an early check, not a test of the final code, and to say so when the later blind user was skipped. No lesson
   is suggested for an early run's blocker, since no reviewer had seen the code.
-
-## 0.12.0 (2026-11-18)
-
-### Added
-
-- **The dashboard's kept findings show as a tree of their files.** On the Now card, the `/quorum:review` card,
-  and a finished review's row, the findings the verifier kept sit under their files, read from the project root,
+ew's row, the findings the verifier kept sit under their files, read from the project root,
   with single-child folders merged and each folder's findings rolled up by mark (`✗` important, `n` nit, `p`
   pre-existing) beside its file count. A key line names the marks shown. A press folds or opens a folder or file,
   and the choice is kept across rounds; a press on a finding shows its full title, its confidence, and a
