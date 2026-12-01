@@ -31,16 +31,15 @@ Templates live in `${CLAUDE_PLUGIN_ROOT}/skills/init-pipeline/templates/`. The `
   doesn't. It's the same rule `quorum-branch` uses for worktrees, so don't judge it by reading the file. Exit 2 means
   the file couldn't be read: say so and stop. With no `CLAUDE.md`, don't run it: the `CLAUDE.md` this skill creates
   imports `AGENTS.md` when there is one. A symlinked `CLAUDE.md` goes through step 3's symlink question.
-- Note the **title** for any `CLAUDE.md` this skill creates (steps 3 and 4): the text after `# ` on `AGENTS.md`'s
-  first line that starts with `# `, when there is an `AGENTS.md` with such a line; otherwise the repo root folder's
-  name (`basename "$(git rev-parse --show-toplevel)"`). It's the same with or without `--yes`.
+- Note the **title** for any `CLAUDE.md` this skill creates (steps 3 and 4): the repo root folder's name
+  (`basename "$(git rev-parse --show-toplevel)"`). It's the same with or without `--yes`.
 - If both `REVIEW.md` and `.claude/hooks/verify-completion.sh` exist, the repo is already bootstrapped. Say so, and
   offer to re-detect the commands and update the Verification Commands section and the check script. Never rewrite an
   existing `REVIEW.md` (step 4) without the user asking.
-- Note which files hold a `## Verification Commands` section: a regular `CLAUDE.md`, `AGENTS.md`, or a symlinked
-  `CLAUDE.md`'s target. A section in `AGENTS.md` is Quorum's when `CLAUDE.md` imports `AGENTS.md` or links to it, or
-  when there is no `CLAUDE.md` (the one this skill creates imports it); step 3 settles which file holds it, after the
-  import or symlink reply.
+- Note which files hold a `## Verification Commands` section, a heading line outside any ```` ``` ```` or `~~~` fence:
+  a regular `CLAUDE.md`, `AGENTS.md`, or a symlinked `CLAUDE.md`'s target. A section in `AGENTS.md` is Quorum's when
+  `CLAUDE.md` imports `AGENTS.md` or links to it, or when there is no `CLAUDE.md` (the one this skill creates imports
+  it); step 3 settles which file holds it, after the import or symlink reply.
 
 ## 2. Detect the stack
 
