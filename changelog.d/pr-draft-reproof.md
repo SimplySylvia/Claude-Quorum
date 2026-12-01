@@ -2,10 +2,10 @@
 
 - **The PR draft checks the base before the description is written.** `/quorum:pr-draft` fetches the default branch
   from `origin` when there is one, else uses the local default branch, and computes the task's merge-base with it.
-  It re-proves a proof of another commit than HEAD, stops on a conflict with the default branch, and runs the
-  merged-base check when the default branch changed files the task also changed. Quorum never merges the default
-  branch into the task's branch or rebases it: you do. The PR description says what was and wasn't checked. See
-  [the overlap report](guides/reference.md#overlap-report).
+  It re-proves a proof of another commit than HEAD, stops on a conflict with the default branch, and runs the check
+  script again on a temporary merge when the default branch changed files the task also changed. Quorum never
+  merges the default branch into the task's branch or rebases it: you do. The PR description says what was and
+  wasn't checked. See [the base check at the PR draft](guides/reference.md#base-check).
 - **`quorum-state proof-check`.** Says whether `proof-final.md` would let the task be set `READY` or
   `AWAITING-HUMAN`, by the checks `set status` uses: exit 0 it would; 4 it is stale (no failed check, but of another
   commit than HEAD; one stderr line names both); any other non-zero for anything else. It writes nothing.
