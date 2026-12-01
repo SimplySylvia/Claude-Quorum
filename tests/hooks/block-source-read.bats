@@ -119,6 +119,22 @@ bash_cmd() { call Bash "$(jq -n --arg c "$1" '{command: $c}')" "${2-quorum:blind
   run call Read '{"file_path":"README.md"}';                               [ "$status" -eq 0 ]
 }
 
+@test "the blind-user agent can't read AGENTS.md or .claude/CLAUDE.md, in any case" {
+  # Path strings only: no App/ or .Tasks/ folder, which on macOS would be app/ and .tasks/.
+  for p in AGENTS.md agents.md .claude/CLAUDE.md ./AGENTS.md claude.md review.md .Tasks/demo/rd.md app/notes.txt; do
+    run call Read "$(jq -n --arg p "$p" '{file_path: $p}')"
+    [ "$status" -eq 2 ] || { echo "not blocked: Read $p"; false; }
+  done
+  run call Read "$(jq -n --arg p '.\AGENTS.md' '{file_path: $p}')";         [ "$status" -eq 2 ]
+  run bash_cmd "cat AGENTS.md";                                             [ "$status" -eq 2 ]
+  run call Read '{"file_path":"App/notes.txt"}';                           [ "$status" -eq 0 ]
+  run call Read '{"file_path":"README.md"}';                               [ "$status" -eq 0 ]
+  touch .tasks/.blind-mode-active
+  run call Read '{"file_path":"AGENTS.md"}' "";                            [ "$status" -eq 0 ]
+  run call Read '{"file_path":"App/notes.txt"}' "";                        [ "$status" -eq 0 ]
+  run call Read '{"file_path":"app/notes.txt"}' "";                        [ "$status" -eq 2 ]
+}
+
 @test "lockfile-only blind mode still lets the orchestrator use .tasks" {
   touch .tasks/.blind-mode-active
   run call Read '{"file_path":".tasks/demo/rd.md"}' "";                    [ "$status" -eq 0 ]
