@@ -33,12 +33,22 @@ and wait the same way.
 1. **Check the status.** `quorum-state --task <slug> get status` must be `READY` or `AWAITING-HUMAN`. Otherwise
    say which command comes next (`pipeline-laws` has the stage map) and stop.
 2. **Find the base.** The default branch, `<def>` below, is what `quorum-branch default` prints. When `git remote`
-   lists `origin`, fetch it with
-   `GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never GIT_SSH_COMMAND='ssh -o BatchMode=yes' git fetch origin <def>`,
-   so no credential or passphrase prompt can hang the stage. The base ref is `refs/remotes/origin/<def>` when that
-   fetch succeeded and `git rev-parse --verify --quiet refs/remotes/origin/<def>` finds it; otherwise (no `origin`,
-   or the fetch failed or would have prompted) it is `refs/heads/<def>`. Say in one line which base ref you use and
-   why. Then compute the task's merge-base once, `git merge-base HEAD <the base ref>`: the re-proof and the writer
+   lists `origin`, fetch it so no credential or passphrase prompt can hang the stage. Keep the user's own ssh
+   command and only add batch mode to it: the ssh command is `git config core.sshCommand`, else an exported
+   `GIT_SSH_COMMAND`, else `ssh`; when `GIT_SSH` is set, leave `GIT_SSH_COMMAND` unset, since git would let it win.
+
+   ```bash
+   if [ -n "${GIT_SSH:-}" ]; then
+     GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never git fetch origin <def>
+   else
+     ssh_cmd=$(git config core.sshCommand || printf '%s' "${GIT_SSH_COMMAND:-ssh}")
+     GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never GIT_SSH_COMMAND="$ssh_cmd -o BatchMode=yes" git fetch origin <def>
+   fi
+   ```
+
+   The base ref is `refs/remotes/origin/<def>` when that fetch succeeded and
+   `git rev-parse --verify --quiet refs/remotes/origin/<def>` finds it; otherwise (no `origin`, or the fetch failed
+   or would have prompted) it is `refs/heads/<def>`. Say in one line which base ref you use and why. Then compute the task's merge-base once, `git merge-base HEAD <the base ref>`: the re-proof and the writer
    both use it. If it fails, use `quorum-state --task <slug> get base_sha` in its place, and say so.
 3. **Check the proof.** Run `quorum-state --task <slug> proof-check`. A PR shouldn't claim checks that didn't pass.
    - Exit 0: the proof holds; go on.

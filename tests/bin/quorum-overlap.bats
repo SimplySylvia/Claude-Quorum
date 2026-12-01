@@ -590,7 +590,8 @@ odd_failed() {
   printf '%s\n' 1 2 3 4 5 6 7 8 9 > CHANGELOG.md
   git add CHANGELOG.md && git commit -qm changelog
   task mine
-  # g.txt first on the branch, so the order of the lines is the sort's, not the commits'.
+  # Two shared files, and CHANGELOG.md, changed on both sides, is left out. g.txt is changed first on the branch;
+  # the lines still come in path order, as git lists them.
   branch_edit feat/mine main g.txt 1 mine
   branch_edit feat/mine main f.txt 1 mine
   branch_edit feat/mine main CHANGELOG.md 1 mine
@@ -675,7 +676,8 @@ odd_failed() {
   [ "$status" -eq 0 ]
   out_is "branch: feat/mine" "base: moved"
   one_stderr_line
-  says "tab or newline"
+  # Both sides changed the one file: it is counted once.
+  says "1 changed and 0 conflicting path(s) with a tab or newline"
 }
 
 @test "base mode: a tab-named file in conflict" {
@@ -690,7 +692,7 @@ odd_failed() {
   [ "$status" -eq 1 ]
   out_is "branch: feat/mine" "base: moved"
   one_stderr_line
-  says "tab or newline"
+  says "1 changed and 1 conflicting path(s) with a tab or newline"
 }
 
 @test "base mode: errors" {

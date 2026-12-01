@@ -527,7 +527,7 @@ pr_step() { awk -v a="$1" -v b="$2" 'index($0, b) == 1 { f = 0 } index($0, a) ==
 @test "the PR draft re-proves a stale proof and checks the base before the writer (re-proof)" {
   f=skills/pr-draft/steps.md
   step2=$(pr_step '2. **Find the base.**' '3. ')
-  for want in 'git fetch origin' 'git merge-base HEAD'; do
+  for want in 'git fetch origin' 'git config core.sshCommand' '-o BatchMode=yes' 'git merge-base HEAD'; do
     holds "$step2" "$want" || { echo "$f: step 2 **Find the base.** doesn't hold: $want"; return 1; }
   done
   step3=$(pr_step '3. **Check the proof.**' '4. ')

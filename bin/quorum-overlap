@@ -218,6 +218,27 @@ changed_range() {
   done
 }
 
+# bad_once FROM TO...: set sbad to the number of paths with a tab or newline in the name that the diffs from FROM
+# to each TO changed, a path counted once however many of them list it. Call it only for ranges `changed_range`
+# has just listed, so git has already answered for each: the names are read whole, NUL to NUL, never as lines.
+bad_once() {
+  local from=$1 to rec i seen n=0
+  local -a names
+  shift
+  for to in "$@"; do
+    while IFS= read -r -d '' rec; do
+      case "$rec" in *"$TAB"*|*"$NL"*) ;; *) continue ;; esac
+      seen=0 i=0
+      while [ "$i" -lt "$n" ]; do
+        if [ "${names[$i]}" = "$rec" ]; then seen=1; break; fi
+        i=$((i + 1))
+      done
+      if [ "$seen" = 0 ]; then names[n]=$rec; n=$((n + 1)); fi
+    done < <(git diff --no-ext-diff --name-only --no-renames -z "$from" "$to" 2>/dev/null)
+  done
+  sbad=$n
+}
+
 # Once `conflict` or `base` is seen, the words after it are refs: none is matched against a subcommand or an option.
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -285,8 +306,8 @@ if [ "$cmd" = base ]; then
   esac
   echo "base: moved"
 
-  # The files both sides changed since the merge-base. `bad` counts the unprintable paths of either side; it is
-  # kept as sbad and reset, so that only the merge's own unprintable paths decide the exit code.
+  # The files both sides changed since the merge-base. sbad counts the unprintable paths of either side, a path
+  # both changed once; `bad` is then reset, so that only the merge's own unprintable paths decide the exit code.
   changed_range "$mb" "$tip" || cannot "can't list the files $br changed"
   mine=$CHANGED
   changed_range "$mb" "$b" || cannot "can't list the files $1 changed"
@@ -299,7 +320,9 @@ if [ "$cmd" = base ]; then
   if [ -n "$shared" ]; then
     printf '%s' "$shared" | sort | while IFS= read -r p; do printf 'shared: %s\n' "$p"; done
   fi
-  sbad=$bad bad=0
+  sbad=0
+  if [ "$bad" -gt 0 ]; then bad_once "$mb" "$tip" "$b"; fi
+  bad=0
 
   merge_paths "$tip" "$b"
   case "$MERGE_RC" in
