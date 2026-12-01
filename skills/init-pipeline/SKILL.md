@@ -154,7 +154,9 @@ Run `bash .claude/hooks/verify-completion.sh` from the repo root and show the re
 ## 8. Wrap up
 
 List the files written, and suggest committing `CLAUDE.md`, `REVIEW.md`, `.claude/hooks/verify-completion.sh`, and
-`.gitignore`, and `AGENTS.md` when it was written or `CLAUDE.md` imports it.
+`.gitignore`, and `AGENTS.md` when it was written or `CLAUDE.md` imports it. When `AGENTS.md` is unchanged, say so,
+and why it's named: a task's worktree gets committed files only and needs the file `CLAUDE.md` imports, so it must be
+committed (if it already is, there's nothing to do for it).
 - Repeat the warning that Claude Code isn't loading `AGENTS.md` when the import was declined or `--yes` skipped it, or
   when a replaced symlinked `CLAUDE.md` imports a target other than `AGENTS.md` while `AGENTS.md` exists.
 - Repeat the note about an older section left in a symlinked `AGENTS.md`'s target, or in a replaced link's target,
