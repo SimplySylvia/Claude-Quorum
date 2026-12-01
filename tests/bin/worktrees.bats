@@ -49,6 +49,56 @@ commit_in() { (cd "$1" && echo "$2" >> a.txt && git add a.txt && git -c user.nam
   [ "$(git worktree list | wc -l | tr -d ' ')" = 1 ]
 }
 
+# commit_claude TEXT: commit CLAUDE.md holding TEXT (printf format) on main.
+commit_claude() {
+  # shellcheck disable=SC2059
+  printf "$1" > CLAUDE.md
+  git add CLAUDE.md && git -c user.name=t -c user.email=t@example.com commit -qm "claude: $1"
+}
+
+@test "start --worktree refuses with exit 3 when CLAUDE.md imports an uncommitted AGENTS.md" {
+  printf '# Agents\n' > AGENTS.md
+  for text in '@AGENTS.md\n' '@./AGENTS.md\r\n' 'Follow @AGENTS.md.\n' '```\ncode\n```\n@AGENTS.md\n'; do
+    commit_claude "$text"
+    run "$BIN/quorum-branch" start demo --worktree
+    [ "$status" -eq 3 ]
+    [[ "$output" == *"not committed on main: AGENTS.md"* ]]
+    [ "$(git worktree list | wc -l | tr -d ' ')" = 1 ]
+  done
+}
+
+@test "start --worktree accepts a CLAUDE.md that imports a committed AGENTS.md" {
+  [ -z "$(git ls-tree main AGENTS.md)" ]
+  n=0
+  for text in '```\n@AGENTS.md\n```\n' '~~~\n@AGENTS.md\n~~~\n' 'Run `cat @AGENTS.md` first\n' '@AGENTS.md.bak\n'; do
+    n=$((n + 1))
+    commit_claude "$text"
+    "$BIN/quorum-state" --task "v$n" init MEDIUM BUILDING
+    run "$BIN/quorum-branch" start "v$n" --worktree
+    [ "$status" -eq 0 ]
+  done
+  printf '# Agents\n' > AGENTS.md
+  git add AGENTS.md
+  commit_claude '@AGENTS.md\n'
+  "$BIN/quorum-state" --task v9 init MEDIUM BUILDING
+  run "$BIN/quorum-branch" start v9 --worktree
+  [ "$status" -eq 0 ]
+}
+
+@test "start --worktree refuses with exit 3 when a symlinked CLAUDE.md has an uncommitted target" {
+  mkdir -p docs
+  printf '# AI\n' > docs/ai.md
+  rm CLAUDE.md && ln -s docs/ai.md CLAUDE.md
+  git add CLAUDE.md && git -c user.name=t -c user.email=t@example.com commit -qm "link CLAUDE.md"
+  [ "$(git ls-tree main CLAUDE.md | cut -c1-6)" = 120000 ]
+  run "$BIN/quorum-branch" start demo --worktree
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"not committed on main: docs/ai.md"* ]]
+  git add docs/ai.md && git -c user.name=t -c user.email=t@example.com commit -qm "add target"
+  run "$BIN/quorum-branch" start demo --worktree
+  [ "$status" -eq 0 ]
+}
+
 @test "inside a worktree, the task comes from its branch, and the worktree is its root and its code" {
   "$BIN/quorum-branch" start demo --worktree >/dev/null
   "$BIN/quorum-state" --task other init LOW PLANNING

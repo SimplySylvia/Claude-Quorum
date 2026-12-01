@@ -8,8 +8,9 @@
 #                                         With --worktree, check it out in its own git worktree instead, at
 #                                         .claude/worktrees/SLUG under the root, and leave this working tree as it
 #                                         is: print the branch, then the worktree's path, and record it as the
-#                                         task's `worktree`. Exit 3 if REVIEW.md, CLAUDE.md, or
-#                                         .claude/hooks/verify-completion.sh isn't committed on the branch the
+#                                         task's `worktree`. Exit 3 if REVIEW.md, CLAUDE.md,
+#                                         .claude/hooks/verify-completion.sh, AGENTS.md when CLAUDE.md imports it,
+#                                         or a symlinked CLAUDE.md's target isn't committed on the branch the
 #                                         worktree starts from (a worktree only gets committed files)
 #   quorum-branch remove SLUG             remove the task's worktree (git worktree remove) and clear `worktree`; the
 #                                         branch stays. Exit 3 if it has uncommitted changes
@@ -88,6 +89,15 @@ case "${1:-}" in
       for f in REVIEW.md CLAUDE.md .claude/hooks/verify-completion.sh; do
         git cat-file -e "$from:$f" 2>/dev/null || missing="$missing $f"
       done
+      # CLAUDE.md's own source: a symlink's target, or the AGENTS.md it imports.
+      mode=$(git ls-tree "$from" CLAUDE.md); mode=${mode%% *}
+      t=""
+      if [ "$mode" = 120000 ]; then
+        NL=$'\n'; t=$(git cat-file -p "$from:CLAUDE.md"); t=${t%%"$NL"*}; t=${t#./}
+      elif [ -n "$mode" ] && git cat-file -p "$from:CLAUDE.md" | "$HERE/quorum-imports-agents"; then
+        t=AGENTS.md
+      fi
+      if [ -n "$t" ]; then git cat-file -e "$from:$t" 2>/dev/null || missing="$missing $t"; fi
       if [ -n "$missing" ]; then
         echo "quorum-branch: can't make a worktree: not committed on $from:$missing. A worktree only gets committed files; commit them, or build in this working tree." >&2
         exit 3
