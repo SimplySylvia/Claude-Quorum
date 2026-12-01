@@ -9,12 +9,12 @@
 | `/quorum:init-pipeline` | Bootstraps a repo: `CLAUDE.md`'s Verification Commands, `REVIEW.md`, `verify-completion.sh`, `.tasks/` | `--yes` |
 | `/quorum:run [<request>]` | Takes a task through every stage, or continues the active one | `--fast`, `--bug`, `--worktree`, `--switch-anyway`, `--deep-research [quick\|standard\|deep]`, `--research`, `--no-research`, `--map <map>`, `--until <stage>`, `--yes`, `--models` |
 | `/quorum:spec-and-eval <request>` | Stage 1: the tier, research, `rd.md`, `eval.md`, and the spec review | `--bug`, `--research`, `--no-research`, `--deep-research [...]`, `--from-research <slug> [<n>]`, `--from-map <map> <n>`, `--redesign <slug>`, `--models` |
-| `/quorum:plan` | Stage 2: `plan.md`, reviewed and approved | `--yes`, `--models` |
-| `/quorum:build` | Stage 3: the build, on `feat/<slug>` or `fix/<slug>` | `--worktree`, `--switch-anyway` |
+| `/quorum:plan` | Stage 2: `plan.md`, reviewed and approved. It shows [the overlap report](#overlap-report) before the approval | `--yes`, `--models` |
+| `/quorum:build` | Stage 3: the build, on `feat/<slug>` or `fix/<slug>`. It shows [the overlap report](#overlap-report) when the build ends | `--worktree`, `--switch-anyway` |
 | `/quorum:simplify-diff` | Strips debug code and needless abstractions, and reruns the checks. It keeps what is on its keep-list and reuses existing code before it keeps new code: [A simplify pass keeps the guards](guardrails.md#simplify-keep-list) names the six kinds of code it never removes | |
 | `/quorum:review-loop` | Stages 4–5: the reviewers, the voter, and the builder, up to 3 rounds | `--models` |
 | `/quorum:blind-test` | Stage 6, MEDIUM/HIGH: the security pass, the blind user, live accessibility checks. It also runs before review round 1, as the early blind test: the blind user and the friction triage only. After a clean early run, with nothing but test files changed since and no UI change, the later blind user is skipped | `--models` |
-| `/quorum:pr-draft` | Stage 8: the PR description from the spec and the proof | `--models` |
+| `/quorum:pr-draft` | Stage 8: the PR description from the spec and the proof. It shows [the overlap report](#overlap-report) before the description is written | `--models` |
 | `/quorum:review [<PR> \| <range>]` | Reviews any diff, with no task | `--comment`, `--fix`, `--tier LOW\|MEDIUM\|HIGH`, `--yes`, `--models` |
 | `/quorum:simplify` | Simplifies the current branch's own commits against the default branch, with no task, and leaves its edits uncommitted. A task's own pass is `/quorum:simplify-diff`. It needs the check script `/quorum:init-pipeline` writes: [its guardrail](guardrails.md#simplify-any-branch) says what else it needs first, what it never edits, when it puts every file back, and how to keep or drop its edits | |
 | `/quorum:research <question>` | Researches whether and how, creating no task | `--effort quick\|standard\|deep`, `--yes` |
@@ -22,6 +22,93 @@
 | `/quorum:codify-lesson [<what went wrong>]` | Turns one lesson into a check or a rule | `--audit [--days N]` |
 | `/quorum:retro [<task> \| <map>]` | Finds what the next build should do differently | `--session [<id>]`, `--since YYYY-MM-DD` |
 | `/quorum-dashboard` | Shows or hides the dashboard pane | |
+
+### The overlap report <a id="overlap-report"></a>
+
+The overlap report lists the files a task shares with the other unmerged tasks, and whether merging them would
+conflict, before a merge shows it.
+
+When Quorum shows it, and what it compares:
+
+- **At plan approval** (`/quorum:plan`, before it shows you the plan): the files the plan's steps name, as
+  `quorum-files record` wrote them to `files.tsv`, with each other unmerged task's changed files.
+- **When the build ends** (`/quorum:build`, before the prover runs): the files this task's branch changes, with each
+  other unmerged task's changed files.
+- **At the PR draft** (`/quorum:pr-draft`, before the description is written): the same as at the end of the build,
+  for the task the PR draft works on.
+
+The commands:
+
+- `quorum-overlap plan` and `quorum-overlap branch` print it, for the active task, or for another with
+  `--task <slug>`. The helper is on the Bash PATH of the Claude Code session while the plugin is enabled, not on the
+  PATH of your own terminal: to run it by hand, ask Claude to run it.
+
+Which files a branch changes:
+
+- Those `git diff --no-renames` lists from the branch's merge-base with the default branch to its tip. A renamed file
+  is listed under both names.
+
+What another unmerged task is:
+
+- A folder under the main working tree's `.tasks/` with a `state.md`, other than this task, that has a branch: when
+  the task has a worktree, the branch checked out there (none on a detached `HEAD`); else `feat/<slug>`, else
+  `fix/<slug>`. A branch that is no task's is never compared.
+- A task with a shared file is left out when `quorum-branch is-merged` says it has merged.
+
+What is never compared:
+
+- `CHANGELOG.md`, `.claude-plugin/plugin.json`, every path under `changelog.d/`, and every path under `.tasks/`.
+
+The states each shared file gets:
+
+- `shared`: in `plan` mode (plan approval), where no merge is tried.
+- `conflict`: the merge of the two branches conflicts in the file, or only one of the two branches still has it (the
+  other removed or renamed it). This holds also when the merge itself is clean.
+- `clean`: neither of those.
+- `unchecked`: on a git older than 2.38, which cannot try the merge, so it is not tried.
+
+A conflict is looked for in shared files only: a path the merge conflicts in that is not a shared file is not
+listed.
+
+What it prints:
+
+- One line per other unmerged task with a shared file, then one line that names the file, for example:
+
+  ```text
+  overlap: other (feat/other) changes files this plan names: 2 shared
+  overlap: other (feat/other) changes files this branch changes: 2 shared, 1 in conflict
+  overlap: the files are listed in .tasks/<slug>/overlap.tsv
+  ```
+
+- On a git older than 2.38 the branch line ends `2 shared, conflict check skipped (git <version> is older than
+  2.38)`.
+
+Where the full list is:
+
+- `.tasks/<slug>/overlap.tsv`: a header line `# quorum-overlap 1 mode=<plan|branch> recorded=<unix seconds>`, then
+  one tab-separated row per shared file, `SLUG BRANCH PATH STATE` (the other task, its branch, the file, the state),
+  sorted by slug and then by path. With no shared file it holds the header alone.
+
+What it changes:
+
+- Nothing about the stage: it warns, and never blocks, asks anything or changes a task's status. When it cannot run
+  (for example with no `files.tsv`, or no branch yet), or cannot compare one other task, it says why in one line on
+  stderr, which the stage does not show. So a stage that says nothing about overlap found no shared file, or could
+  not run the report.
+- The conflict check tries the merge inside git's object store, so git keeps some unreachable objects there, which
+  `git gc` prunes. No branch, index or working tree changes, and the only file written in the working tree or the
+  task's folder is `overlap.tsv` (through a temporary file moved into place).
+
+What it does not catch:
+
+- Two tasks that are both planned and not yet built: the plan report compares a plan with branches, never with
+  another plan, so they are not compared.
+- A fast-path task has no plan, so it has no report at plan approval.
+- A squash-merged task reads as merged only through `gh`, from the PR recorded in its state; without `gh`, or with
+  no PR recorded, it is still compared.
+
+This section summarises the header of [`bin/quorum-overlap`](../bin/quorum-overlap). If they differ, the header
+governs.
 
 <details>
 <summary><b>Agents</b>: what each of the 15 sees and does, the builder's build checklist, and the reviewers' lenses</summary>
@@ -195,7 +282,7 @@ blind-test block lists in `.claude/quorum.json`, which helps in monorepos.
 | `agents/` | `researcher`, `spec-reviewer`, `planner`, `builder`, `prover`, `code-reviewer`, `pattern-auditor`, `docs-auditor`, `a11y-auditor`, `verifier-voter`, `security-reviewer`, `blind-user`, `friction-triager`, `pr-writer`, `source-verifier` |
 | `hooks/` | `hooks.json` plus `session-laws.sh`, `block-source-read.sh`, `protect-checks.sh`, `map-guard.sh`, `run-guard.sh`, `secret-guard.sh` (all three read commands with `shell-words.sh`), `stop-verify.sh`, `save-report.sh` (when an agent stops, it writes the agent's report to the file the last `Report file:` line of its prompt names, under `.tasks/`), `record-pr.sh`, `session-end.sh`, `task-context.sh` (the guards and `stop-verify.sh` source it to resolve the task once per run), and `dashboard/`, the dashboard's hooks module |
 | `types/` | The type contract for the values the dashboard keeps in the session |
-| `bin/` | `quorum-branch`, `quorum-detect-stack`, `quorum-findings`, `quorum-learned-rule`, `quorum-render-review`, `quorum-render-verify`, `quorum-active-task`, `quorum-state`, `quorum-reviews`, `quorum-lessons`, `quorum-secrets`, `quorum-validate`, `quorum-config`, `quorum-plan`, `quorum-map`, `quorum-run`, `quorum-session`, `quorum-research-check`, `quorum-files`, `quorum-simplify` (`/quorum:simplify` runs it; by hand, only `quorum-simplify undo` or `quorum-simplify finish` after a pass that was cut off), `quorum-git`. Each is on the Bash PATH of the Claude Code session while the plugin is enabled, not on the PATH of your own terminal: to run one by hand, ask Claude to run it |
+| `bin/` | `quorum-branch`, `quorum-detect-stack`, `quorum-findings`, `quorum-learned-rule`, `quorum-render-review`, `quorum-render-verify`, `quorum-active-task`, `quorum-state`, `quorum-reviews`, `quorum-lessons`, `quorum-secrets`, `quorum-validate`, `quorum-config`, `quorum-plan`, `quorum-map`, `quorum-run`, `quorum-session`, `quorum-research-check`, `quorum-files`, `quorum-overlap` ([the overlap report](#overlap-report)), `quorum-simplify` (`/quorum:simplify` runs it; by hand, only `quorum-simplify undo` or `quorum-simplify finish` after a pass that was cut off), `quorum-git`. Each is on the Bash PATH of the Claude Code session while the plugin is enabled, not on the PATH of your own terminal: to run one by hand, ask Claude to run it |
 | `libexec/` | `git`, which `quorum-git` puts first on PATH when it runs a real git by full path, so git's own child processes (`git worktree add` starts some) reach it too; `git-probe.sh`, which the helpers and hooks source to find a working git once and export the answer; `protected-globs.sh`, the protected check files `hooks/protect-checks.sh` and `quorum-simplify` both read |
 | `guides/` | The guides the README links to: how it works, running a task, research and maps, reviewing, learning, the dashboard, guardrails, and this reference |
 | `tests/` | bats tests for every hook and helper, `claude plugin test` tests for the dashboard, fixture repos per stack, and `e2e/sales-app`, a small runnable app for live end-to-end runs |
@@ -207,9 +294,9 @@ blind-test block lists in `.claude/quorum.json`, which helps in monorepos.
 tree reads. Each row holds a file's git letter, the lines it adds and removes against the merge-base with the
 default branch, the plan steps whose line names it (a file a step names but the change doesn't touch yet gets a
 planned row), and whether it changed since the last review round. Before the build starts, the list holds only the
-planned rows. The plan records it at the start of each review round, the build after each builder and each built
-step, the review loop at each round's start and after each fix, and the blind test before the blind user and before
-the final proof. A failed record prints one line and never stops the stage.
+planned rows. The plan records it at the start of each review round and before the approval, the build after each
+builder and each built step, the review loop at each round's start and after each fix, and the blind test before
+the blind user and before the final proof. A failed record prints one line and never stops the stage.
 
 </details>
 
