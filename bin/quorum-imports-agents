@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Tell whether a CLAUDE.md imports AGENTS.md.
+#
+#   quorum-imports-agents [FILE]    read FILE, or stdin with no argument
+#
+# Exit 0 when it imports AGENTS.md, 1 when it doesn't, and 2, with a usage message on stderr, when FILE can't be read
+# or there are extra arguments. "Imports" is rd.md's definition (.tasks/agents-md-support): an @AGENTS.md or
+# @./AGENTS.md token outside a fenced code block or an inline code span, at a line start or after whitespace, and
+# followed by whitespace, trailing punctuation, a CR, or the line end. Fences and code spans are read as CommonMark
+# reads them. Uses no git and no task state, so it works on any file in any repo. Bash 3.2 compatible.
+set -euo pipefail
+
+usage() { echo "quorum-imports-agents: $*; usage: quorum-imports-agents [FILE]" >&2; exit 2; }
+[ $# -le 1 ] || usage "too many arguments"
+if [ $# -eq 1 ]; then
+  [ -f "$1" ] && [ -r "$1" ] || usage "can't read $1"
+  exec < "$1"
+fi
+
+# One pass, with no early exit, so a writer piping into it never dies of SIGPIPE. No interval braces ({0,3}), so it
+# runs in BSD awk and mawk.
+exec awk '
+# Inline code spans: a backtick run up to the next run of the same length becomes x; a run with none stays as text.
+function spans(s,   out, a, r, rest, t, used, found) {
+  out = ""
+  while (match(s, /`+/)) {
+    a = RSTART; r = RLENGTH
+    out = out substr(s, 1, a - 1)
+    rest = substr(s, a + r)
+    t = rest; used = 0; found = 0
+    while (match(t, /`+/)) {
+      used += RSTART + RLENGTH - 1
+      if (RLENGTH == r) { found = 1; break }
+      t = substr(t, RSTART + RLENGTH)
+    }
+    if (found) { out = out "x"; s = substr(rest, used + 1) }
+    else { out = out substr(s, a, r); s = rest }
+  }
+  return out s
+}
+# The length of the run of character c that starts s.
+function run(s, c,   n) {
+  n = 0
+  while (substr(s, n + 1, 1) == c) n++
+  return n
+}
+{ sub(/\r$/, "") }
+{
+  # At most 3 spaces of indent before a fence line.
+  match($0, /^ */)
+  body = RLENGTH <= 3 ? substr($0, RLENGTH + 1) : ""
+  c = substr(body, 1, 1)
+  n = (c == "`" || c == "~") ? run(body, c) : 0
+}
+infence {
+  if (c == fc && n >= fn && substr(body, n + 1) ~ /^ *$/) infence = 0
+  next
+}
+n >= 3 && !(c == "`" && index(substr(body, n + 1), "`")) { infence = 1; fc = c; fn = n; next }
+(" " spans($0) " ") ~ /[ \t]@(\.\/)?AGENTS\.md[[:punct:]]*[ \t]/ { found = 1 }
+END { exit found ? 0 : 1 }
+'
