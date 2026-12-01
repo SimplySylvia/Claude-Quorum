@@ -481,3 +481,39 @@ persona() {
       || { echo "skills/simplify-diff/steps.md: step 5 doesn't hold: $p"; return 1; }
   done
 }
+
+# The number of the first line of text $1 that holds $2, or nothing.
+line_of() { printf '%s\n' "$1" | grep -n -m1 -F -- "$2" | cut -d: -f1; }
+
+# True when line $2 of text $1, or one of the two lines after it, holds "warns".
+warns_near() { printf '%s\n' "$1" | awk -v n="$2" 'NR >= n && NR <= n + 2 && /warns/ { f = 1 } END { exit !f }'; }
+
+@test "the overlap report is called at plan approval, before the prover and before the PR writer, and each call says it only warns" {
+  # Plan: in 6. Approval, after the file list is recorded and before the plan is shown.
+  text=$(section skills/plan/steps.md '## 6. Approval')
+  rec=$(line_of "$text" 'quorum-files record')
+  call=$(line_of "$text" 'quorum-overlap plan')
+  show=$(line_of "$text" 'Show the user')
+  [ -n "$call" ] || { echo "skills/plan/steps.md: 6. Approval doesn't run quorum-overlap plan"; return 1; }
+  [ -n "$rec" ] && [ "$rec" -lt "$call" ] \
+    || { echo "skills/plan/steps.md: quorum-overlap plan isn't after a quorum-files record in 6. Approval"; return 1; }
+  [ -n "$show" ] && [ "$call" -lt "$show" ] \
+    || { echo "skills/plan/steps.md: quorum-overlap plan isn't before 'Show the user'"; return 1; }
+  warns_near "$text" "$call" || { echo "skills/plan/steps.md: the overlap call doesn't say it only warns"; return 1; }
+  # Build: in 4. Report, before the prover starts.
+  text=$(section skills/build/steps.md '## 4. Report')
+  call=$(line_of "$text" 'quorum-overlap branch')
+  prover=$(line_of "$text" 'start `quorum:prover`')
+  [ -n "$call" ] || { echo "skills/build/steps.md: 4. Report doesn't run quorum-overlap branch"; return 1; }
+  [ -n "$prover" ] && [ "$call" -lt "$prover" ] \
+    || { echo "skills/build/steps.md: quorum-overlap branch isn't before the prover starts"; return 1; }
+  warns_near "$text" "$call" || { echo "skills/build/steps.md: the overlap call doesn't say it only warns"; return 1; }
+  # PR draft: with the stage's slug, before the PR writer starts.
+  text=$(cat "$REPO_ROOT/skills/pr-draft/steps.md")
+  call=$(line_of "$text" 'quorum-overlap --task <slug> branch')
+  writer=$(line_of "$text" 'start `quorum:pr-writer`')
+  [ -n "$call" ] || { echo "skills/pr-draft/steps.md doesn't run quorum-overlap --task <slug> branch"; return 1; }
+  [ -n "$writer" ] && [ "$call" -lt "$writer" ] \
+    || { echo "skills/pr-draft/steps.md: the overlap call isn't before the PR writer starts"; return 1; }
+  warns_near "$text" "$call" || { echo "skills/pr-draft/steps.md: the overlap call doesn't say it only warns"; return 1; }
+}
