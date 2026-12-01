@@ -62,7 +62,7 @@ commit_claude() {
     commit_claude "$text"
     run "$BIN/quorum-branch" start demo --worktree
     [ "$status" -eq 3 ]
-    [[ "$output" == *"not committed on main: AGENTS.md"* ]]
+    [[ "$output" == *"not committed on main: AGENTS.md"* ]] || return 1   # bash 3.2 ignores a failed [[ ]] mid-test
     [ "$(git worktree list | wc -l | tr -d ' ')" = 1 ]
   done
 }
@@ -93,7 +93,7 @@ commit_claude() {
   [ "$(git ls-tree main CLAUDE.md | cut -c1-6)" = 120000 ]
   run "$BIN/quorum-branch" start demo --worktree
   [ "$status" -eq 3 ]
-  [[ "$output" == *"not committed on main: docs/ai.md"* ]]
+  [[ "$output" == *"not committed on main: docs/ai.md"* ]] || return 1   # bash 3.2 ignores a failed [[ ]] mid-test
   git add docs/ai.md && git -c user.name=t -c user.email=t@example.com commit -qm "add target"
   run "$BIN/quorum-branch" start demo --worktree
   [ "$status" -eq 0 ]

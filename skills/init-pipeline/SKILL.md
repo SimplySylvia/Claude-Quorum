@@ -35,8 +35,9 @@ Templates live in `${CLAUDE_PLUGIN_ROOT}/skills/init-pipeline/templates/`. The `
   offer to re-detect the commands and update the Verification Commands section and the check script. Never rewrite an
   existing `REVIEW.md` (step 4) without the user asking.
 - Note which files hold a `## Verification Commands` section: a regular `CLAUDE.md`, `AGENTS.md`, or a symlinked
-  `CLAUDE.md`'s target. A section in `AGENTS.md` is Quorum's when `CLAUDE.md` imports `AGENTS.md` or links to it; step
-  3 settles which file holds it, after the import or symlink reply.
+  `CLAUDE.md`'s target. A section in `AGENTS.md` is Quorum's when `CLAUDE.md` imports `AGENTS.md` or links to it, or
+  when there is no `CLAUDE.md` (the one this skill creates imports it); step 3 settles which file holds it, after the
+  import or symlink reply.
 
 ## 2. Detect the stack
 
@@ -72,9 +73,10 @@ setup, build, typecheck, lint, test, dev: the command and where it came from (`s
     leave the target as it is and say that it holds an older section for the user to delete.
   - Replace the link only on a yes. On a no to replacing the link, or with `--yes`, write no file, say what to do by
     hand, and stop.
-- **Where an existing section lives**, settled after that reply. A yes to the import, or to replacing a
-  `CLAUDE.md -> AGENTS.md` link, makes `CLAUDE.md` import `AGENTS.md`, so a Verification Commands section in
-  `AGENTS.md` is then the one to update (a replacement `CLAUDE.md` then gets `@REVIEW.md` instead of a section).
+- **Where an existing section lives**, settled after that reply. No `CLAUDE.md` (the one this skill creates imports
+  `AGENTS.md`), or a yes to the import, or to replacing a `CLAUDE.md -> AGENTS.md` link, makes `CLAUDE.md` import
+  `AGENTS.md`, so a Verification Commands section in `AGENTS.md` is then the one to update (a created or replacement
+  `CLAUDE.md` then gets `@REVIEW.md` instead of a section).
   Update an existing section where it is, without asking where it goes.
   - If both files hold one, say so and ask which to keep updating (with `--yes`, `CLAUDE.md`). Leave the other
     unchanged.
@@ -89,7 +91,8 @@ setup, build, typecheck, lint, test, dev: the command and where it came from (`s
   `AGENTS.md` only when it exists and isn't a symlink, and `CLAUDE.md` imports it or will: this skill creates
   `CLAUDE.md`, the import was accepted, or a `CLAUDE.md -> AGENTS.md` link is being replaced. Otherwise the section
   goes in `CLAUDE.md`, and when `AGENTS.md` exists, say in one line why it wasn't offered.
-- With `--yes`, ask none of these: never add the import, only warn; the section goes in `CLAUDE.md`.
+- With `--yes`, ask none of these: never add the import, only warn; a new section goes in `CLAUDE.md`, and an
+  existing one is updated where it is, as above.
 
 ## 4. Draft the files (don't write yet)
 
