@@ -33,16 +33,17 @@ and wait the same way.
 1. **Check the status.** `quorum-state --task <slug> get status` must be `READY` or `AWAITING-HUMAN`. Otherwise
    say which command comes next (`pipeline-laws` has the stage map) and stop.
 2. **Find the base.** The default branch, `<def>` below, is what `quorum-branch default` prints. When `git remote`
-   lists `origin`, fetch it so no credential or passphrase prompt can hang the stage. Keep the user's own ssh
-   command and only add batch mode to it: the ssh command is `git config core.sshCommand`, else an exported
-   `GIT_SSH_COMMAND`, else `ssh`; when `GIT_SSH` is set, leave `GIT_SSH_COMMAND` unset, since git would let it win.
+   lists `origin`, fetch it with git's credential prompts off. Keep the ssh command git would run and only add
+   batch mode to it, in git's own order: an exported `GIT_SSH_COMMAND`, else `git config core.sshCommand`, else
+   `ssh`. Only when neither of the first two is set and `GIT_SSH` is, run the plain fetch: git runs that program,
+   which takes no ssh options, so Quorum adds nothing and it can still prompt.
 
    ```bash
-   if [ -n "${GIT_SSH:-}" ]; then
+   ssh_cmd=${GIT_SSH_COMMAND:-$(git config core.sshCommand || true)}
+   if [ -z "$ssh_cmd" ] && [ -n "${GIT_SSH:-}" ]; then
      GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never git fetch origin <def>
    else
-     ssh_cmd=$(git config core.sshCommand || printf '%s' "${GIT_SSH_COMMAND:-ssh}")
-     GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never GIT_SSH_COMMAND="$ssh_cmd -o BatchMode=yes" git fetch origin <def>
+     GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never GIT_SSH_COMMAND="${ssh_cmd:-ssh} -o BatchMode=yes" git fetch origin <def>
    fi
    ```
 

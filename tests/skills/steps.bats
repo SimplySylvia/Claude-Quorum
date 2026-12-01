@@ -530,6 +530,12 @@ pr_step() { awk -v a="$1" -v b="$2" 'index($0, b) == 1 { f = 0 } index($0, a) ==
   for want in 'git fetch origin' 'git config core.sshCommand' '-o BatchMode=yes' 'git merge-base HEAD'; do
     holds "$step2" "$want" || { echo "$f: step 2 **Find the base.** doesn't hold: $want"; return 1; }
   done
+  # Git's own order (get_ssh_command() in connect.c): an exported GIT_SSH_COMMAND, then core.sshCommand, and
+  # GIT_SSH only when neither is set; batch mode goes on whatever ssh command git would run.
+  for want in 'ssh_cmd=${GIT_SSH_COMMAND:-$(git config core.sshCommand' \
+      'if [ -z "$ssh_cmd" ] && [ -n "${GIT_SSH:-}" ]; then' 'GIT_SSH_COMMAND="${ssh_cmd:-ssh} -o BatchMode=yes"'; do
+    holds "$step2" "$want" || { echo "$f: step 2 **Find the base.** doesn't follow git's ssh order: $want"; return 1; }
+  done
   step3=$(pr_step '3. **Check the proof.**' '4. ')
   for want in 'proof-check' 'set status IN_REVIEW'; do
     holds "$step3" "$want" || { echo "$f: step 3 **Check the proof.** doesn't hold: $want"; return 1; }

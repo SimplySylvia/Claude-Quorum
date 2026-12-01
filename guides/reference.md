@@ -115,8 +115,10 @@ What it does not catch:
 checks the task's branch against the default branch, which may have moved since the task started. Quorum never
 merges the default branch into the task's branch or rebases it: you do. It uses the default branch fetched from
 `origin` when the repo has that remote; when there is no `origin`, or the fetch fails, it uses the local default
-branch, and it says which. The fetch never prompts for a password or passphrase: it keeps your own ssh command
-(`core.sshCommand`, `GIT_SSH_COMMAND` or `GIT_SSH`) and, unless you set `GIT_SSH`, only adds ssh's batch mode to it.
+branch, and it says which. The fetch turns off git's credential prompts, and it keeps the ssh command git would
+run, in git's own order: an exported `GIT_SSH_COMMAND`, else `core.sshCommand`, else `ssh`, with ssh's batch mode
+added so ssh can't ask for a passphrase either. When neither of those two is set and only `GIT_SSH` is, Quorum adds
+nothing to that program, so it can still prompt: use an ssh agent, or `GIT_SSH_COMMAND` in its place, to avoid it.
 
 When the proof is of an older commit:
 

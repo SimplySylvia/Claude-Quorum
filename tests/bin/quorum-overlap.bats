@@ -695,6 +695,25 @@ odd_failed() {
   says "1 changed and 1 conflicting path(s) with a tab or newline"
 }
 
+@test "base mode: two tab-named paths, one changed only on the default branch" {
+  task mine
+  both=$(printf 't\tab.txt')
+  theirs=$(printf 'u\tab.txt')
+  odd_edit main "$both" "$(printf '%s\n' 1 2 3 4 5 6 7 8 9)" || odd_failed
+  odd_edit main "$theirs" "$(printf '%s\n' 1 2 3)" || odd_failed
+  git branch feat/mine main
+  odd_edit feat/mine "$both" "$(printf '%s\n' mine 2 3 4 5 6 7 8 9)" || odd_failed
+  odd_edit main "$both" "$(printf '%s\n' 1 2 3 4 5 6 7 8 main)" || odd_failed
+  odd_edit main "$theirs" "$(printf '%s\n' 1 2 main)" || odd_failed
+
+  ov --task mine base main
+  [ "$status" -eq 0 ]
+  out_is "branch: feat/mine" "base: moved"
+  one_stderr_line
+  # Each side's diff is read: the path only the default branch changed counts, and the shared one counts once.
+  says "2 changed and 0 conflicting path(s) with a tab or newline"
+}
+
 @test "base mode: errors" {
   task mine nob orphan
   branch_edit feat/mine main f.txt 1 mine

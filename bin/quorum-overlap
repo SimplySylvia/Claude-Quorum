@@ -220,13 +220,16 @@ changed_range() {
 
 # bad_once FROM TO...: set sbad to the number of paths with a tab or newline in the name that the diffs from FROM
 # to each TO changed, a path counted once however many of them list it. Call it only for ranges `changed_range`
-# has just listed, so git has already answered for each: the names are read whole, NUL to NUL, never as lines.
+# has just listed, so git has already answered for each: the names are read whole, NUL to NUL, never as lines. A
+# failed git is never an empty list: it adds an empty record, which no name is, and sbad keeps the count `bad`
+# already has.
 bad_once() {
-  local from=$1 to rec i seen n=0
+  local from=$1 to rec i seen n=0 failed=0
   local -a names
   shift
   for to in "$@"; do
     while IFS= read -r -d '' rec; do
+      if [ -z "$rec" ]; then failed=1; continue; fi
       case "$rec" in *"$TAB"*|*"$NL"*) ;; *) continue ;; esac
       seen=0 i=0
       while [ "$i" -lt "$n" ]; do
@@ -234,9 +237,9 @@ bad_once() {
         i=$((i + 1))
       done
       if [ "$seen" = 0 ]; then names[n]=$rec; n=$((n + 1)); fi
-    done < <(git diff --no-ext-diff --name-only --no-renames -z "$from" "$to" 2>/dev/null)
+    done < <(git diff --no-ext-diff --name-only --no-renames -z "$from" "$to" 2>/dev/null || printf '\0')
   done
-  sbad=$n
+  if [ "$failed" = 1 ]; then sbad=$bad; else sbad=$n; fi
 }
 
 # Once `conflict` or `base` is seen, the words after it are refs: none is matched against a subcommand or an option.
