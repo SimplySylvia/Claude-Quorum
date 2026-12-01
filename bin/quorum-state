@@ -13,6 +13,12 @@
 #                                                    arguments (with \n read as a newline), else stdin
 #   quorum-state --task SLUG --root DIR CMD ...      any command above, with DIR as the root that holds .tasks/,
 #                                                    instead of asking quorum-active-task (DIR must be a directory)
+#   quorum-state [--task SLUG] proof-check           would proof-final.md let the task be set READY or AWAITING-HUMAN,
+#                                                    by the checks `set status` uses? Exit 0 it would (nothing
+#                                                    printed); 4 it is stale: no failed check, but of another commit
+#                                                    than HEAD (one stderr line names both; the requirement verdicts
+#                                                    are not judged then); any other non-zero for anything else (why
+#                                                    on stderr). It writes nothing
 #   quorum-state busy [--except SLUG]                what holds the main working tree, a line each: for every started
 #                                                    task there that is building, in review, in a blind test or
 #                                                    escalated, task<TAB>SLUG<TAB>STATUS (in slug order, less SLUG); then
@@ -91,7 +97,7 @@ if [ "${1:-}" = "--task" ]; then
   fi
 fi
 [ "${1:-}" != "--root" ] || die "--root needs --task SLUG before it"
-cmd=${1:-}; [ -n "$cmd" ] || die "missing command (path, init, get, set, incr, push, last, clear, log, busy)"; shift
+cmd=${1:-}; [ -n "$cmd" ] || die "missing command (path, init, get, set, incr, push, last, clear, log, proof-check, busy)"; shift
 
 quorum_git_probe
 # busy looks at the main working tree, not at a task: no root and no active task are looked up for it.
@@ -182,26 +188,59 @@ need_file() { [ -f "$FILE" ] || die "no state file: .tasks/$task/state.md"; }
 check_value() { case "$1" in *$'\t'*|*$'\n'*) die "values may not contain tabs or newlines" ;; esac; }
 
 # A task is finished only with a proof (Law 1): the prover's proof-final.md, for the commit at HEAD, with no FAIL.
-require_proof() { # status
+# proof_state LABEL: the proof checks, in one place, for `set status` and `proof-check`. It always returns 0 and sets
+# PROOF_RC (0 the proof holds, 4 stale: no failed check, but of another commit than HEAD, the verdicts not judged;
+# 1 refused), PROOF_WHY (why, with LABEL as the status named), PROOF_HEAD (the code's HEAD, empty when git can't read
+# it, and then the commit check is skipped) and PROOF_CODE (the folder whose HEAD it read). Call it as a plain
+# statement, never in an `if` or `||`, so `set -e` still stops it, as when quorum-active-task --code fails.
+proof_state() { # label
   quorum_git_probe
-  local proof="$ROOT/.tasks/$task/proof-final.md" result rev head
-  [ -f "$proof" ] || die "can't set $1 without .tasks/$task/proof-final.md: run quorum:prover on every eval.md row and save its reply there"
+  local proof="$ROOT/.tasks/$task/proof-final.md" result rev head code="" unmet
+  PROOF_RC=1; PROOF_WHY=""; PROOF_HEAD=""; PROOF_CODE=""
+  if [ ! -f "$proof" ]; then
+    PROOF_WHY="can't set $1 without .tasks/$task/proof-final.md: run quorum:prover on every eval.md row and save its reply there"; return 0
+  fi
   result=$(sed -n 's/^Result:[[:space:]]*//p' "$proof" | head -n 1)
-  [ -n "$result" ] || die "proof-final.md has no \"Result:\" line; save the prover's reply verbatim"
-  case "$result" in *FAIL*) die "proof-final.md says \"Result: $result\"; fix the failures and run the prover again before $1" ;; esac
+  if [ -z "$result" ]; then PROOF_WHY="proof-final.md has no \"Result:\" line; save the prover's reply verbatim"; return 0; fi
+  case "$result" in *FAIL*) PROOF_WHY="proof-final.md says \"Result: $result\"; fix the failures and run the prover again before $1"; return 0 ;; esac
   rev=$(sed -n 's/^Proof:.* at \([0-9a-fA-F]\{7,40\}\).*/\1/p' "$proof" | head -n 1)
-  [ -n "$rev" ] || die "proof-final.md doesn't name the commit it ran at (\"Proof: <slug> at <sha>\"); run the prover again"
-  local code=""
+  if [ -z "$rev" ]; then PROOF_WHY="proof-final.md doesn't name the commit it ran at (\"Proof: <slug> at <sha>\"); run the prover again"; return 0; fi
   [ -f "$FILE" ] && code=$(parse "$FILE" | awk -F '\t' '$1 == "S" && $2 == "worktree" && $3 != "null" { print $3 }')
   [ -n "$code" ] && [ -d "$code" ] || code=$("$HERE/quorum-active-task" --code)
+  PROOF_CODE=$code
   if head=$(git -C "$code" rev-parse HEAD 2>/dev/null); then
-    case "$head" in "$rev"*) ;; *) die "proof-final.md is for $rev, but HEAD is $(printf '%s' "$head" | cut -c1-12); run the prover again before $1" ;; esac
+    PROOF_HEAD=$head
+    case "$head" in "$rev"*) ;; *)
+      PROOF_RC=4; PROOF_WHY="proof-final.md is for $rev, but HEAD is $(printf '%s' "$head" | cut -c1-12); run the prover again before $1"; return 0 ;;
+    esac
   fi
   if [ -f "$ROOT/.tasks/$task/rd.md" ]; then
-    local unmet
-    unmet=$("$HERE/quorum-validate" --task "$task" proof 2>&1) || die "can't set $1: not every requirement is met:
-$unmet"
+    if ! unmet=$("$HERE/quorum-validate" --task "$task" proof 2>&1); then
+      PROOF_WHY="can't set $1: not every requirement is met:
+$unmet"; return 0
+    fi
   fi
+  PROOF_RC=0
+}
+
+require_proof() { # status
+  proof_state "$1"
+  [ "$PROOF_RC" = 0 ] || die "$PROOF_WHY"
+}
+
+# proof-check: would proof-final.md let the task be set READY or AWAITING-HUMAN? Exit 0 yes, with nothing printed;
+# 4 the proof is stale (one stderr line names both commits); 1 for anything else, HEAD that can't be read included.
+# It runs before the scratch file below is made, so it writes nothing.
+proof_check_cmd() {
+  [ $# -eq 0 ] || die "proof-check takes no arguments"
+  proof_state "READY or AWAITING-HUMAN"
+  case "$PROOF_RC" in
+    0)
+      [ -n "$PROOF_HEAD" ] || die "can't read HEAD in $PROOF_CODE, so whether the proof is of it can't be told"
+      exit 0 ;;
+    4) echo "quorum-state: $PROOF_WHY" >&2; exit 4 ;;
+    *) die "$PROOF_WHY" ;;
+  esac
 }
 
 validate_scalar() { # key value
@@ -296,6 +335,7 @@ busy_cmd() {
 
 # ---------------------------------------------------------------- commands
 if [ "$cmd" = busy ]; then busy_cmd "$@"; fi
+if [ "$cmd" = proof-check ]; then proof_check_cmd "$@"; fi
 # Scratch files live in .tasks/, which is always writable (Claude Code's Bash sandbox can block the system temp dir).
 mkdir -p "$ROOT/.tasks"
 recs=$(mktemp "$ROOT/.tasks/.quorum-state.XXXXXX"); trap 'rm -f "$recs" "$recs.new"' EXIT

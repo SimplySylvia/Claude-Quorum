@@ -170,6 +170,12 @@ proof() {
   printf 'Proof: demo at %s\nResult: %s\n\n| # | Check | Result | Evidence |\n|---|---|---|---|\n' "$rev" "$1" > .tasks/demo/proof-final.md
 }
 
+# out_has TEXT: $output holds TEXT, or say what it missed. A case, not [[ ]], so it counts under bash 3.2.
+out_has() {
+  case "$output" in *"$1"*) return 0 ;; esac
+  echo "output lacks: $1"; echo "output was: $output"; return 1
+}
+
 @test "READY and AWAITING-HUMAN need proof-final.md" {
   "$BIN/quorum-state" --task demo init MEDIUM IN_REVIEW
   for s in READY AWAITING-HUMAN; do
@@ -210,6 +216,142 @@ proof() {
   proof "1 SKIPPED" "$(git rev-parse HEAD)"
   run "$BIN/quorum-state" set status AWAITING-HUMAN; [ "$status" -eq 0 ]
   run "$BIN/quorum-state" get status; [ "$output" = "AWAITING-HUMAN" ]
+}
+
+@test "proof-check: exit 0 for a proof at HEAD, also with only skipped checks" {
+  "$BIN/quorum-state" --task demo init MEDIUM IN_REVIEW
+  proof "ALL PASS"
+  run "$BIN/quorum-state" --task demo proof-check
+  [ "$status" -eq 0 ]; [ -z "$output" ]
+  proof "2 SKIPPED"
+  run "$BIN/quorum-state" --task demo proof-check
+  [ "$status" -eq 0 ]; [ -z "$output" ]
+}
+
+@test "proof-check: exit 4 naming both commits for a proof of an older commit, also with an unmet verdict" {
+  "$BIN/quorum-state" --task demo init MEDIUM IN_REVIEW
+  old=$(git rev-parse --short HEAD)
+  proof "ALL PASS" "$old"
+  git -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m fix
+  head12=$(git rev-parse HEAD | cut -c1-12)
+  run --separate-stderr "$BIN/quorum-state" --task demo proof-check
+  [ "$status" -eq 4 ]; [ -z "$output" ]
+  [ "${#stderr_lines[@]}" -eq 1 ]
+  output=$stderr; out_has "$old"; out_has "$head12"
+  # A re-proof judges the verdicts again, so an unmet one doesn't change the answer.
+  printf '# T\n\n## Requirements\n1. One.\n2. Two.\n' > .tasks/demo/rd.md
+  proof "ALL PASS" "$old"
+  printf '\n## Requirements\n| Req | Verdict | Evidence |\n|---|---|---|\n| 1 | MET | a |\n| 2 | MISSING | none |\n' >> .tasks/demo/proof-final.md
+  run --separate-stderr "$BIN/quorum-state" --task demo proof-check
+  [ "$status" -eq 4 ]; [ -z "$output" ]
+  [ "${#stderr_lines[@]}" -eq 1 ]
+  output=$stderr; out_has "$old"; out_has "$head12"
+}
+
+@test "proof-check: neither 0 nor 4 for no file, a failed check, an unmet requirement, HEAD that cannot be read, a bad slug, root or argument" {
+  "$BIN/quorum-state" --task demo init MEDIUM IN_REVIEW
+  run "$BIN/quorum-state" --task demo proof-check
+  [ "$status" -ne 0 ]; [ "$status" -ne 4 ]; out_has "without .tasks/demo/proof-final.md"
+  proof "1 FAIL"
+  run "$BIN/quorum-state" --task demo proof-check
+  [ "$status" -ne 0 ]; [ "$status" -ne 4 ]; out_has 'says "Result: 1 FAIL"'
+  # An older commit with a failed check: re-proving would not fix the failure.
+  old=$(git rev-parse --short HEAD)
+  git -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m fix
+  proof "1 FAIL" "$old"
+  run "$BIN/quorum-state" --task demo proof-check
+  [ "$status" -ne 0 ]; [ "$status" -ne 4 ]; out_has 'says "Result: 1 FAIL"'
+  printf '# T\n\n## Requirements\n1. One.\n2. Two.\n' > .tasks/demo/rd.md
+  proof "ALL PASS"
+  printf '\n## Requirements\n| Req | Verdict | Evidence |\n|---|---|---|\n| 1 | MET | a |\n| 2 | MISSING | none |\n' >> .tasks/demo/proof-final.md
+  run "$BIN/quorum-state" --task demo proof-check
+  [ "$status" -ne 0 ]; [ "$status" -ne 4 ]; out_has "not every requirement is met"
+  rm .tasks/demo/rd.md
+  # The task's code in a folder whose HEAD git cannot read: a repository with no commit.
+  nohead=$BATS_TEST_TMPDIR/nohead
+  git init -q "$nohead"
+  "$BIN/quorum-state" --task demo set worktree "$nohead"
+  run "$BIN/quorum-state" --task demo proof-check
+  [ "$status" -ne 0 ]; [ "$status" -ne 4 ]; out_has "HEAD"; out_has "$nohead"
+  run "$BIN/quorum-state" --task ../x proof-check
+  [ "$status" -ne 0 ]; [ "$status" -ne 4 ]; out_has "invalid slug: ../x"
+  run "$BIN/quorum-state" --task demo --root "$WORK/nope" proof-check
+  [ "$status" -ne 0 ]; [ "$status" -ne 4 ]; out_has "--root: not a directory"
+  run "$BIN/quorum-state" --task demo proof-check extra
+  [ "$status" -ne 0 ]; [ "$status" -ne 4 ]; out_has "proof-check takes no arguments"
+}
+
+@test "proof-check: the same answer with --task and --root, and nothing written" {
+  "$BIN/quorum-state" --task demo init MEDIUM IN_REVIEW
+  a=$(git rev-parse --short HEAD)
+  # A second root whose proof is of commit A; it has no state.md, so the code folder is still this one.
+  r2=$BATS_TEST_TMPDIR/r2
+  mkdir -p "$r2/.tasks/demo"
+  printf 'Proof: demo at %s\nResult: ALL PASS\n' "$a" > "$r2/.tasks/demo/proof-final.md"
+  git -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m b
+  proof "ALL PASS"
+  before="$(ls -A .tasks .tasks/demo) $(cksum .tasks/demo/state.md)"
+  run "$BIN/quorum-state" proof-check
+  [ "$status" -eq 0 ]
+  run "$BIN/quorum-state" --task demo proof-check
+  [ "$status" -eq 0 ]
+  run "$BIN/quorum-state" --task demo --root "$r2" proof-check
+  [ "$status" -eq 4 ]
+  # A root with no proof: refused, and nothing is created there.
+  empty=$BATS_TEST_TMPDIR/empty
+  mkdir "$empty"
+  run "$BIN/quorum-state" --task demo --root "$empty" proof-check
+  [ "$status" -ne 0 ]; [ "$status" -ne 4 ]; out_has "without .tasks/demo/proof-final.md"
+  [ ! -e "$empty/.tasks" ]
+  [ "$(ls -A "$r2/.tasks" "$r2/.tasks/demo" | tr '\n' ' ')" = "$r2/.tasks: demo  $r2/.tasks/demo: proof-final.md " ]
+  [ "$(ls -A .tasks .tasks/demo) $(cksum .tasks/demo/state.md)" = "$before" ]
+}
+
+@test "proof-check: set status AWAITING-HUMAN refuses a stale proof with the message it gave at the base commit" {
+  "$BIN/quorum-state" --task demo init MEDIUM IN_REVIEW
+  old=$(git rev-parse --short HEAD)
+  proof "ALL PASS" "$old"
+  git -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m fix
+  head12=$(git rev-parse HEAD | cut -c1-12)
+  run "$BIN/quorum-state" set status AWAITING-HUMAN
+  [ "$status" -eq 1 ]
+  [ "$output" = "quorum-state: proof-final.md is for $old, but HEAD is $head12; run the prover again before AWAITING-HUMAN" ]
+  run "$BIN/quorum-state" get status; [ "$output" = "IN_REVIEW" ]
+}
+
+@test "proof-check: set status READY still skips the commit check when HEAD cannot be read, and keeps each full message" {
+  "$BIN/quorum-state" --task demo init MEDIUM IN_REVIEW
+  nohead=$BATS_TEST_TMPDIR/nohead
+  git init -q "$nohead"
+  "$BIN/quorum-state" --task demo set worktree "$nohead"
+  proof "ALL PASS"
+  run "$BIN/quorum-state" set status READY
+  [ "$status" -eq 0 ]
+  run "$BIN/quorum-state" get status; [ "$output" = "READY" ]
+  rm .tasks/demo/state.md .tasks/demo/proof-final.md
+  "$BIN/quorum-state" --task demo init MEDIUM IN_REVIEW
+  run "$BIN/quorum-state" set status READY
+  [ "$status" -eq 1 ]
+  [ "$output" = "quorum-state: can't set READY without .tasks/demo/proof-final.md: run quorum:prover on every eval.md row and save its reply there" ]
+  printf 'Proof: demo at %s\n' "$(git rev-parse --short HEAD)" > .tasks/demo/proof-final.md
+  run "$BIN/quorum-state" set status READY
+  [ "$status" -eq 1 ]
+  [ "$output" = 'quorum-state: proof-final.md has no "Result:" line; save the prover'"'"'s reply verbatim' ]
+  proof "1 FAIL"
+  run "$BIN/quorum-state" set status READY
+  [ "$status" -eq 1 ]
+  [ "$output" = 'quorum-state: proof-final.md says "Result: 1 FAIL"; fix the failures and run the prover again before READY' ]
+  printf 'Result: ALL PASS\n' > .tasks/demo/proof-final.md
+  run "$BIN/quorum-state" set status READY
+  [ "$status" -eq 1 ]
+  [ "$output" = 'quorum-state: proof-final.md doesn'"'"'t name the commit it ran at ("Proof: <slug> at <sha>"); run the prover again' ]
+  printf '# T\n\n## Requirements\n1. One.\n2. Two.\n' > .tasks/demo/rd.md
+  proof "ALL PASS"
+  printf '\n## Requirements\n| Req | Verdict | Evidence |\n|---|---|---|\n| 1 | MET | a |\n| 2 | MISSING | none |\n' >> .tasks/demo/proof-final.md
+  run "$BIN/quorum-state" set status READY
+  [ "$status" -eq 1 ]
+  [ "${lines[0]}" = "quorum-state: can't set READY: not every requirement is met:" ]
+  run "$BIN/quorum-state" get status; [ "$output" = "IN_REVIEW" ]
 }
 
 @test "pr takes a pull request URL" {
