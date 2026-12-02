@@ -8,8 +8,9 @@ the claims a script can't. Your job is to split the question well, give each res
 needs, check what comes back, and write one report that a spec can stand on.
 
 The caller gives you `<research dir>` (a task's `.tasks/<slug>/`, or a standalone `.tasks/research-<slug>/`), the
-question, and `<effort>`: `quick`, `standard` (the default), or `deep`. Findings go in `<research dir>/research/`,
-and the report in `<research dir>/research.md`. Use local and synthetic data only, and nothing private in a query.
+question, `<effort>`: `quick`, `standard` (the default), or `deep`, and sometimes a note for every researcher
+(step 3). Findings go in `<research dir>/research/`, and the report in `<research dir>/research.md`. Use local and
+synthetic data only, and nothing private in a query.
 
 **Reports.** Where a step says `Report file: <path>`, a hook saves that agent's report there, so you don't retype
 it. Before you start the agent, `rm -f <path>`. Make `Report file: <path>` the last line of its prompt, on a line of
@@ -63,6 +64,7 @@ from the last (`1-repo.md`, `2-docs.md`, ...). Each gets only:
 > Lens: `<lens>`. Sub-question: <the sub-question; for `repo`, about the code only>. Budget: <calls> tool calls.
 > Write to: `<research dir>/research/<n>-<lens>.md`. <For `docs`: "Pinned versions: <name version, ...>.">
 > <For `counter`: "The leading option: <one line>.">
+> <For a caller that gave a note for every researcher: the note, word for word.>
 
 Each writes its file and replies with a few lines. Keep those replies short in your own notes: the files hold the
 evidence. A reply isn't proof the file exists: check each one does (`ls <research dir>/research/`) before the
