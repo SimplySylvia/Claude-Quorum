@@ -16,6 +16,8 @@
 # Anything else exits 0 without a word: no jq, input or a transcript it can't read, an empty `agent_type` or a
 # transcript that isn't there (Claude Code fires both beside an agent's own stop), no such line, an empty report.
 # This hook only saves; it never blocks a stop.
+# jq gets --binary, which keeps LF line ends on Windows, only when the jq on PATH accepts it (macOS's /usr/bin/jq
+# doesn't).
 # Bash 3.2 compatible.
 set -uo pipefail
 exec >/dev/null 2>&1
@@ -24,20 +26,23 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 BIN="$HERE/../bin"
 
 command -v jq || exit 0
+# One probe: without --binary jq on Windows writes CRLF line ends, but some jqs reject the option.
+binary=
+jq --binary -n empty && binary=--binary
+jqb() { jq ${binary:+"$binary"} "$@"; }
 input=$(cat || true)
 
-# --binary on every jq call: without it jq on Windows writes CRLF line ends.
-agent_type=$(printf '%s' "$input" | jq --binary -r '.agent_type // empty') || exit 0
+agent_type=$(printf '%s' "$input" | jqb -r '.agent_type // empty') || exit 0
 [ -n "$agent_type" ] || exit 0
-transcript=$(printf '%s' "$input" | jq --binary -r '.agent_transcript_path // empty') || exit 0
+transcript=$(printf '%s' "$input" | jqb -r '.agent_transcript_path // empty') || exit 0
 transcript=${transcript//\\//}  # on Windows a path has backslashes
 [ -f "$transcript" ] || exit 0
-cwd=$(printf '%s' "$input" | jq --binary -r '.cwd // empty') || exit 0
+cwd=$(printf '%s' "$input" | jqb -r '.cwd // empty') || exit 0
 cwd=${cwd//\\//}
 [ -d "$cwd" ] || exit 0
 
 # What follows `Report file: ` on the last line of the prompt that starts with it.
-path=$(jq --binary -rs '
+path=$(jqb -rs '
   [.[] | select(.type == "user")][0].message.content
   | if type == "string" then . else (map(select(.type == "text").text) | join("")) end
   | [split("\n")[] | select(startswith("Report file: "))] | last // empty | .[13:]' "$transcript") || exit 0
@@ -61,7 +66,8 @@ mkdir -p "${target%/*}" || exit 0
 
 # Straight from jq into a file beside the target: a shell variable would drop the newlines a report ends with.
 tmp=$(mktemp "$target.XXXXXX") || exit 0
-{ printf '%s\n' "$input"; cat "$transcript"; } | jq --binary -js '
+# shellcheck disable=SC2016 # $input is a jq variable, not the shell's
+{ printf '%s\n' "$input"; cat "$transcript"; } | jqb -js '
   .[0] as $input
   | [.[1:][] | select(.type == "assistant") | .message.content[]?
      | select(.type == "tool_use" and .name == "SubagentHandback") | .input.message | strings]

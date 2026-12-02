@@ -13,7 +13,7 @@ setup() {
 teardown() { cleanup_repo; }
 
 # entry JSON-FILTER [jq arguments]: add one line to the transcript.
-entry() { local filter=$1; shift; jq --binary -cn "$@" "$filter" >> "$T"; }
+entry() { local filter=$1; shift; jq -cn "$@" "$filter" >> "$T"; }
 
 # handback REPORT: the agent's closing call, and the tool result that ends its turn.
 handback() {
@@ -220,6 +220,23 @@ control() {
   [ "$(written)" = ".tasks/x/out.md" ]
 }
 
+@test "a report is written byte for byte with a jq without --binary" {
+  # A jq that, like macOS's /usr/bin/jq, rejects --binary and -b, and otherwise runs the real one.
+  shim="$BATS_TEST_TMPDIR/nobinary"; mkdir -p "$shim"
+  printf '#!/bin/sh\nfor a; do case "$a" in --binary|-b) echo "jq: Unknown option $a" >&2; exit 2 ;; esac; done\nexec "%s" "$@"\n' \
+    "$(command -v jq)" > "$shim/jq"
+  chmod +x "$shim/jq"
+  run env PATH="$shim:$PATH" jq --binary -n empty
+  [ "$status" -ne 0 ]
+  report=$'Summary: ok\r\nletter \303\251\n\n'
+  printf '%s' "$report" > "$BATS_TEST_TMPDIR/want"
+  transcript $'Review.\nReport file: .tasks/x/out.md' "$report"
+  run bash -c 'PATH="$1:$PATH" "$2/save-report.sh"' _ "$shim" "$HOOKS" < <(stop_input)
+  [ "$status" -eq 0 ]; [ -z "$output" ]
+  cmp "$BATS_TEST_TMPDIR/want" .tasks/x/out.md
+  [ "$(written)" = ".tasks/x/out.md" ]
+}
+
 @test "unreadable input exits 0 and prints nothing" {
   transcript $'Review.\nReport file: .tasks/x/out.md' 'the report'
   run bash -c "echo 'not json' | '$HOOKS/save-report.sh'";  [ "$status" -eq 0 ]; [ -z "$output" ]
@@ -311,9 +328,9 @@ control() {
 }
 
 @test "hooks.json runs it at every SubagentStop, beside the builder's checks" {
-  run jq --binary -r '.hooks.SubagentStop[] | select(any(.hooks[]; .command | endswith("/hooks/save-report.sh"))) | [.matcher, (.hooks | length), .hooks[0].type, .hooks[0].timeout] | @json' "$HOOKS/hooks.json"
+  run jq -r '.hooks.SubagentStop[] | select(any(.hooks[]; .command | endswith("/hooks/save-report.sh"))) | [.matcher, (.hooks | length), .hooks[0].type, .hooks[0].timeout] | @json' "$HOOKS/hooks.json"
   [ "$output" = '[null,1,"command",10]' ]
-  run jq --binary -r '.hooks.SubagentStop[0].matcher, .hooks.SubagentStop[0].hooks[0].command, (.hooks.SubagentStop | length)' "$HOOKS/hooks.json"
+  run jq -r '.hooks.SubagentStop[0].matcher, .hooks.SubagentStop[0].hooks[0].command, (.hooks.SubagentStop | length)' "$HOOKS/hooks.json"
   [ "${lines[0]}" = '^quorum:builder$' ]
   [[ "${lines[1]}" == *"/hooks/stop-verify.sh" ]]
   [ "${lines[2]}" = 2 ]
