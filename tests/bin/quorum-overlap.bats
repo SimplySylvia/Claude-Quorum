@@ -38,6 +38,15 @@ old_git() {
   printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "${GIT_LOG:-/dev/null}"\nif [ "${1:-}" = --version ]; then echo "git version 2.37.0"; exit 0; fi\nexec "%s" "$@"\n' "$real" > "$1/git"
   chmod +x "$1/git"
 }
+# fragments_on_main: commit changelog.d/x.md on main, so the repo keeps release notes as fragments and the three
+# release paths are left out. It leaves main checked out.
+fragments_on_main() {
+  git checkout -q main || return 1
+  mkdir -p changelog.d || return 1
+  echo '### Added' > changelog.d/x.md || return 1
+  git add changelog.d/x.md || return 1
+  git commit -qm "changelog.d on main"
+}
 # task SLUG...: a task folder with a state file, for each slug.
 task() { local s; for s in "$@"; do "$BIN/quorum-state" --task "$s" init MEDIUM BUILDING || return 1; done; }
 # row N SLUG: line N of the task's overlap.tsv. rows SLUG: how many lines it has.
@@ -87,7 +96,8 @@ LISTED="overlap: the files are listed in .tasks/mine/overlap.tsv"
   [ -z "$output" ]
   says "not a commit: --task"
 
-  # A merge that conflicts in a left-out path alone reads as clean.
+  # A merge that conflicts in a left-out path alone reads as clean (main keeps release notes as fragments).
+  fragments_on_main
   printf '%s\n' 1 2 3 > CHANGELOG.md
   git add CHANGELOG.md && git commit -qm changelog
   branch_edit feat/d main CHANGELOG.md 1 d
@@ -587,6 +597,7 @@ odd_failed() {
 }
 
 @test "base mode: moved, shared files" {
+  fragments_on_main
   printf '%s\n' 1 2 3 4 5 6 7 8 9 > CHANGELOG.md
   git add CHANGELOG.md && git commit -qm changelog
   task mine
@@ -632,6 +643,7 @@ odd_failed() {
 }
 
 @test "base mode: conflict only in left-out paths" {
+  fragments_on_main
   printf '%s\n' 1 2 3 4 5 6 7 8 9 > CHANGELOG.md
   git add CHANGELOG.md && git commit -qm changelog
   task mine
@@ -751,4 +763,184 @@ odd_failed() {
   [ "$status" -eq 2 ]
   [ -z "$output" ]
   [ "$stderr" = "quorum-overlap: no merge-base between feat/orphan and main" ]
+}
+
+# The release paths are left out only where the default branch has changelog.d/; in the tests below main has none
+# unless the test commits one. changelog_both MINE MAIN: commit CHANGELOG.md on main, then feat/mine changes its line
+# MINE and main its line MAIN.
+changelog_both() {
+  printf '%s\n' 1 2 3 4 5 6 7 8 9 > CHANGELOG.md || return 1
+  git add CHANGELOG.md || return 1
+  git commit -qm changelog || return 1
+  branch_edit feat/mine main CHANGELOG.md "$1" mine || return 1
+  branch_edit main main CHANGELOG.md "$2" main
+}
+# broken_default: origin/HEAD names origin/nope, which neither refs/heads/ nor refs/remotes/origin/ has.
+broken_default() { git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/nope; }
+# earlier_list: a fixture on which plan and branch mode would write a row (a files.tsv row that names a step, a
+# branch for this task, a shared file), and an earlier overlap.tsv, a copy of $old, to keep.
+earlier_list() {
+  task mine other || return 1
+  printf '# quorum-files 1 head=x base=- since=- recorded=1\nM\t1\t1\tf.txt\t-\t1\t-\n' > .tasks/mine/files.tsv ||
+    return 1
+  branch_edit feat/mine main f.txt 1 mine || return 1
+  branch_edit feat/other main f.txt 9 other || return 1
+  old="$BATS_TEST_TMPDIR/old.tsv"
+  echo old > "$old" || return 1
+  cp "$old" .tasks/mine/overlap.tsv
+}
+
+@test "base mode: with no changelog.d/, a CHANGELOG.md conflict is listed, exit 1" {
+  task mine
+  changelog_both 1 1
+
+  ov --task mine base main
+  [ "$status" -eq 1 ]
+  out_is "branch: feat/mine" "base: moved" "shared: CHANGELOG.md" "conflict: CHANGELOG.md"
+  [ -z "$stderr" ]
+}
+
+@test "branch mode: with no changelog.d/, a shared CHANGELOG.md is a row" {
+  task mine other
+  printf '%s\n' 1 2 3 4 5 6 7 8 9 > CHANGELOG.md
+  git add CHANGELOG.md && git commit -qm changelog
+  branch_edit feat/mine main CHANGELOG.md 1 mine
+  branch_edit feat/other main CHANGELOG.md 9 other
+
+  ov --task mine branch
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+  [ "$(rows mine)" -eq 2 ]
+  [ "$(row 2 mine)" = "$(printf 'other\tfeat/other\tCHANGELOG.md\tclean')" ]
+  out_is "overlap: other (feat/other) changes files this branch changes: 1 shared, 0 in conflict" "$LISTED"
+}
+
+@test "plan mode: with no changelog.d/, a planned CHANGELOG.md another task changed is shared" {
+  task mine other
+  printf '%s\n' 1 2 3 4 5 6 7 8 9 > CHANGELOG.md
+  git add CHANGELOG.md && git commit -qm changelog
+  printf '# quorum-files 1 head=x base=- since=- recorded=1\nM\t1\t1\tCHANGELOG.md\t-\t1\t-\n' > .tasks/mine/files.tsv
+  branch_edit feat/other main CHANGELOG.md 1 other
+
+  ov --task mine plan
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+  [ "$(rows mine)" -eq 2 ]
+  [ "$(row 2 mine)" = "$(printf 'other\tfeat/other\tCHANGELOG.md\tshared')" ]
+  out_is "overlap: other (feat/other) changes files this plan names: 1 shared" "$LISTED"
+}
+
+@test "conflict mode: with no changelog.d/, a CHANGELOG.md-only conflict is exit 1" {
+  changelog_both 1 1
+
+  ov conflict feat/mine main
+  [ "$status" -eq 1 ]
+  [ "$output" = "CHANGELOG.md" ]
+  [ -z "$stderr" ]
+}
+
+@test "conflict mode: the default branch's changelog.d decides, not the checkout's" {
+  changelog_both 1 1
+  mainwas=$(git rev-parse main)
+
+  # (a) main has no changelog.d/; the checkout, side, has one: the CHANGELOG.md conflict counts.
+  git checkout -q -b side main
+  mkdir changelog.d
+  echo '### Added' > changelog.d/x.md
+  git add changelog.d/x.md && git commit -qm "side: changelog.d"
+  [ -d changelog.d ]
+  ov conflict feat/mine "$mainwas"
+  [ "$status" -eq 1 ]
+  [ "$output" = "CHANGELOG.md" ]
+  [ -z "$stderr" ]
+
+  # (b) main has changelog.d/; the checkout, side2, removed it: CHANGELOG.md is left out.
+  fragments_on_main
+  git checkout -q -b side2 main
+  git rm -q -r changelog.d && git commit -qm "side2: no changelog.d"
+  [ ! -e changelog.d ]
+  ov conflict feat/mine "$mainwas"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [ -z "$stderr" ]
+}
+
+@test "conflict mode: the default branch only on origin, with changelog.d, leaves CHANGELOG.md out" {
+  changelog_both 1 1
+  git checkout -q -b tmp main
+  mkdir changelog.d
+  echo '### Added' > changelog.d/x.md
+  git add changelog.d/x.md && git commit -qm "trunk: changelog.d"
+  c=$(git rev-parse HEAD)
+  git checkout -q main
+  git branch -q -D tmp
+  git update-ref refs/remotes/origin/trunk "$c"
+  git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/trunk
+  run git show-ref --verify --quiet refs/heads/trunk
+  [ "$status" -ne 0 ]
+
+  ov conflict feat/mine main
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [ -z "$stderr" ]
+}
+
+@test "base mode: no readable default branch" {
+  task mine
+  changelog_both 1 1
+  broken_default
+
+  ov --task mine base main
+  [ "$status" -eq 2 ]
+  [ -z "$output" ]
+  one_stderr_line
+  says "default branch"
+}
+
+@test "conflict mode: no readable default branch" {
+  changelog_both 1 1
+  broken_default
+
+  ov conflict feat/mine main
+  [ "$status" -eq 2 ]
+  [ -z "$output" ]
+  one_stderr_line
+  says "default branch"
+}
+
+@test "plan mode: no readable default branch" {
+  earlier_list
+  broken_default
+
+  ov --task mine plan
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  one_stderr_line
+  says "default branch"
+  cmp "$old" .tasks/mine/overlap.tsv
+}
+
+@test "branch mode: no readable default branch" {
+  earlier_list
+  broken_default
+
+  ov --task mine branch
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  one_stderr_line
+  says "default branch"
+  cmp "$old" .tasks/mine/overlap.tsv
+}
+
+@test "conflict mode: reads the default branch of the current directory's repo, not CLAUDE_PROJECT_DIR's" {
+  changelog_both 1 1
+  other="$BATS_TEST_TMPDIR/other-repo"
+  git init -q -b main "$other"
+  git -C "$other" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m init
+  git -C "$other" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/nope
+
+  run --separate-stderr env CLAUDE_PROJECT_DIR="$other" "$BIN/quorum-overlap" conflict feat/mine main
+  [ "$status" -eq 1 ]
+  [ "$output" = "CHANGELOG.md" ]
+  [ -z "$stderr" ]
 }
