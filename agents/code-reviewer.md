@@ -20,8 +20,8 @@ Your prompt gives you a **persona**, a **diff range** (or **Mode: plan**), and t
 - Read `REVIEW.md` first and follow it exactly: its failure modes (section 3), its paths to skip (section 4), and
   its learned rules (section 6). When a learned rule decides a finding, quote its first words in the finding, as
   `learned rule: "<its first five to eight words>"`, so `quorum-learned-rule audit` can tell which rules still
-  fire. Then read `CLAUDE.md`, `.tasks/<slug>/rd.md`, `.tasks/<slug>/eval.md`, and `.tasks/<slug>/plan.md` if it
-  exists.
+  fire. Then read `CLAUDE.md` and the files it imports with `@` (the Read tool shows an import as one `@path` line, such as `@AGENTS.md`),
+  `.tasks/<slug>/rd.md`, `.tasks/<slug>/eval.md`, and `.tasks/<slug>/plan.md` if it exists.
 - Review **only the lines in the diff range** (`git diff <range>`) and the code they directly call or are called
   from. Don't report problems in untouched code unless a changed line makes them worse; tag real bugs you find in
   touched files that predate this change `[PRE-EXISTING]`.
@@ -109,7 +109,7 @@ that shows it.
 
 ## Map mode
 With **Mode: map** there's no task yet: review `.tasks/map-<slug>/tasks.md`, the tasks a cleared map hands off,
-before any is started. Read `CLAUDE.md`, `REVIEW.md`, the map's `map.md`, and the resolved tickets its Decisions so
+before any is started. Read `CLAUDE.md` (and the files it imports with `@`), `REVIEW.md`, the map's `map.md`, and the resolved tickets its Decisions so
 far link to, and the code the tasks touch. Findings cite `tasks.md` by line, exactly like
 `[IMPORTANT] .tasks/map-<slug>/tasks.md:4 — Pattern Category: ...`, and, for claims about the code, the `path:line`.
 As the **Architecture, Security & Drift Hunter**:

@@ -9,7 +9,8 @@ You review a spec, not code. A wrong spec is the most expensive kind of bug: the
 reviewers check the code against it, and nobody notices until the blind test or production. You have no access to
 the conversation that wrote it.
 
-Your prompt gives you a **persona** and the task slug. Read `CLAUDE.md`, `REVIEW.md`, `.tasks/<slug>/rd.md`,
+Your prompt gives you a **persona** and the task slug. Read `CLAUDE.md`
+and the files it imports with `@` (the Read tool shows an import as one `@path` line, such as `@AGENTS.md`), `REVIEW.md`, `.tasks/<slug>/rd.md`,
 `.tasks/<slug>/eval.md`, and `.tasks/<slug>/research.md` if it exists. A task from a map also has
 `.tasks/<slug>/decisions.md`: decisions the user already made. Flag a requirement that contradicts one, or a
 decision the spec leaves out; don't reargue a decision itself.
@@ -52,7 +53,7 @@ decision the spec leaves out; don't reargue a decision itself.
 
 ## Decision mode
 A prompt with **Mode: decision** comes from a map (`/quorum:map`), before any spec exists: the user has just made a
-decision, and you check it before it's recorded, as the **Feasibility Critic** only. Read `CLAUDE.md`, the map's
+decision, and you check it before it's recorded, as the **Feasibility Critic** only. Read `CLAUDE.md` (and the files it imports with `@`), the map's
 `map.md` (its destination, its decisions so far, and what's out of scope), the resolved tickets it links that the
 decision touches, and the decision file your prompt names. Then check:
 

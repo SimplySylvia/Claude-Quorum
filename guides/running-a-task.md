@@ -46,9 +46,9 @@ and `state.md` logs `## Blind test skipped`; a security pass that is due still r
 
 **Agents' reports are saved by a hook.** Each stage ends an agent's prompt with a line `Report file: <path>`, and
 when the agent stops, a hook writes its report to that file under `.tasks/`. The stage waits up to 10 seconds for
-the file, and saves the reply itself if it doesn't appear (an older Claude Code, or the hook is off). The agent
-never writes the file: the line before it in the prompt, and every agent's own rules, say the reply is saved for it
-and must be the report alone.
+the file, and saves the reply itself if it doesn't appear (an older Claude Code, or the hook is off). The agent never
+writes the file: the line before it in the prompt, and every agent's own rules, say the reply is saved for it and
+must be the report alone.
 
 - **`--fast`** is for LOW tasks: a short spec with no spec reviewers or mockup, no plan round, the build, a review by
   the Logic & Edge-Case Hunter alone (still with the voter and the round cap), the proof, and the PR draft. It drops
@@ -118,10 +118,11 @@ in the main working tree or in another session.
 - **The Stop hook checks the right tree.** It runs the task's worktree's `verify-completion.sh`, and a blind test
   only blinds the sessions working on its own task.
 - **It needs the bootstrap that exists committed.** A worktree gets committed files only, so each of `CLAUDE.md`,
-  `REVIEW.md`, and `.claude/hooks/verify-completion.sh` that is in the main working tree must be committed on the
-  branch the worktree starts from. A repo without one of them (no `CLAUDE.md`, say) can still use a worktree. If
-  one is there and not committed, the build says so and builds in the main working tree, unless another task holds
-  that tree: then it asks whether to switch anyway or stop. To get a worktree, commit the file on that branch.
+  `AGENTS.md` when `CLAUDE.md` imports it (or the file a symlinked `CLAUDE.md` points to), `REVIEW.md`, and
+  `.claude/hooks/verify-completion.sh` that is in the main working tree must be committed on the branch the worktree
+  starts from. A repo without one of them (no `CLAUDE.md`, say) can still use a worktree. If one is there and not
+  committed, the build says so and builds in the main working tree, unless another task holds that tree: then it
+  asks whether to switch anyway or stop. To get a worktree, commit the file on that branch.
 - **Cleanup asks first.** A task's worktree stays until its PR merges. The next task Quorum starts then offers to
   remove it (`git worktree remove`; the branch stays), and removes nothing without your yes. The task's folder moves
   back into the main working tree first, with its whole history.

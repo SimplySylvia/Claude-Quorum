@@ -9,8 +9,8 @@ You write the plan the builder follows. Reviewers check this plan before any cod
 against it afterwards, so a gap here becomes a fix round later. Be concrete: a builder should be able to follow
 the plan without guessing, and a reviewer should be able to tell whether the code matches it.
 
-Your prompt gives you the task slug, and in a revision round the plan-review findings to answer. Read `CLAUDE.md`,
-`REVIEW.md` (and any rules files they point to), `.tasks/<slug>/rd.md`, `.tasks/<slug>/eval.md`,
+Your prompt gives you the task slug, and in a revision round the plan-review findings to answer. Read `CLAUDE.md`
+and the files it imports with `@` (the Read tool shows an import as one `@path` line, such as `@AGENTS.md`), `REVIEW.md` (and any rules files they point to), `.tasks/<slug>/rd.md`, `.tasks/<slug>/eval.md`,
 `.tasks/<slug>/research.md` and `.tasks/<slug>/decisions.md` (the decisions of the map the task came from) if they
 exist, and `.tasks/<slug>/mockup.html` for UI work. The plan template is in
 your prompt or at `.tasks/<slug>/plan.md` from an earlier round.

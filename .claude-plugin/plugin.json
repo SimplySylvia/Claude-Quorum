@@ -1,6 +1,6 @@
 {
   "name": "quorum",
-  "version": "0.12.2",
+  "version": "0.13.1",
   "description": "Checks Claude Code's work at every stage, with separate agents that have to agree: specs and plans reviewed before any code, fresh-context code review with a verifier vote, a security pass, a blind user test with accessibility checks, and hooks that block \"done\" until the repo's checks pass. Takes a task from spec to pull request, reviews any diff, or maps an effort too big for one task, scales to each task's risk tier, and turns repeated mistakes into checks.",
   "author": { "name": "Sylvia Hart" },
   "license": "MIT",
@@ -13,7 +13,7 @@
     "nit_cap": { "type": "number", "title": "Nit cap", "description": "Most [NIT] findings kept per review pass.", "default": 2, "min": 0, "max": 10 },
     "stop_hook_enabled": { "type": "boolean", "title": "Stop-hook checks", "description": "Run the repo's verify-completion.sh when Claude or the builder finishes during a task.", "default": true },
     "verify_timeout_s": { "type": "number", "title": "Check timeout (seconds)", "description": "Timeout for verify-completion.sh (the hook itself times out at 1800).", "default": 300, "min": 10, "max": 1700 },
-    "worktrees": { "type": "boolean", "title": "A worktree per task", "description": "Build each task in its own git worktree (.claude/worktrees/<slug>), so this working tree stays free for other tasks. Each of CLAUDE.md, REVIEW.md, and the check script that the repo has must be committed; one it does not have is not needed. /quorum:build --worktree does it for one task.", "default": false },
+    "worktrees": { "type": "boolean", "title": "A worktree per task", "description": "Build each task in its own git worktree (.claude/worktrees/<slug>), so this working tree stays free for other tasks. Each of CLAUDE.md (and AGENTS.md when CLAUDE.md imports it, or a symlinked CLAUDE.md's target), REVIEW.md, and the check script that the repo has must be committed; one it does not have is not needed. /quorum:build --worktree does it for one task.", "default": false },
     "security_on_medium": { "type": "boolean", "title": "Security pass for MEDIUM", "description": "Also run the security reviewer for MEDIUM-risk tasks (it always runs for HIGH).", "default": false },
     "reviewer_model": { "type": "string", "title": "Reviewer model", "description": "Model for the spec, plan, and code reviewers, the security reviewer, and the voter: ask (each task asks once), inherit (the session's model), or a model name or ID Claude Code accepts.", "default": "ask" },
     "helper_model": { "type": "string", "title": "Helper model", "description": "Model for the PR writer and the friction triager: ask (each task asks once), inherit (the session's model), or a model name or ID Claude Code accepts.", "default": "ask" },

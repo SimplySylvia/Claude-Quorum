@@ -18,10 +18,12 @@
 #                                         is: print the branch, then the worktree's path as git spells it (C:/... on
 #                                         Windows, what `quorum-active-task --code` prints inside it), and record
 #                                         that as the task's `worktree`, once the link below is in place. Exit 3 only if
-#                                         REVIEW.md, CLAUDE.md, or .claude/hooks/verify-completion.sh is in the main
+#                                         REVIEW.md, CLAUDE.md, .claude/hooks/verify-completion.sh, AGENTS.md when
+#                                         CLAUDE.md imports it, or a symlinked CLAUDE.md's target is in the main
 #                                         working tree and not committed on the branch the worktree starts from (a
-#                                         worktree only gets committed files); a file that exists nowhere does not
-#                                         block, and a worktree that exists is reused without the check. Exit 4
+#                                         worktree only gets committed files), or is a target outside the repo; a
+#                                         file that exists nowhere does not block, and a worktree that exists is
+#                                         reused without the check. Exit 4
 #                                         means no link could be made: the task's folder was moved
 #                                         back, and the worktree this run added removed, so the task can be built in
 #                                         the main working tree. Exit 1 for every refusal: an invalid slug; a real
@@ -240,15 +242,32 @@ case "${1:-}" in
         exists=1
       fi
       # A worktree that exists is reused without this check. A new one is refused only for a file it would lose: one
-      # in the main working tree that is not committed on the branch it starts from.
+      # in the main working tree that is not committed on the branch it starts from. CLAUDE.md's own source counts
+      # too: a symlinked CLAUDE.md's target, or the AGENTS.md it imports, as CLAUDE.md is on that branch.
       if [ "$exists" = 0 ]; then
         missing=""
-        for f in REVIEW.md CLAUDE.md .claude/hooks/verify-completion.sh; do
-          # Branch and path as two arguments: Git Bash rewrites `feat/x:.claude/…` as a Windows path list.
-          if { [ -e "$MAIN/$f" ] || [ -L "$MAIN/$f" ]; } && [ -z "$(git ls-tree --full-tree --name-only "$from" -- "$f" 2>/dev/null)" ]; then
-            missing="$missing $f"
+        # Branch and path as two arguments, never `$from:$f`: Git Bash rewrites `feat/x:.claude/…` as a Windows
+        # path list. CLAUDE.md's blob is read by its id for the same reason.
+        src=""
+        entry=$(git ls-tree --full-tree "$from" -- CLAUDE.md 2>/dev/null) || entry=""
+        TAB=$'\t'; NL=$'\n'
+        mode=${entry%% *}; blob=${entry#* * }; blob=${blob%%"$TAB"*}
+        if [ "$mode" = 120000 ]; then
+          src=$(git cat-file -p "$blob"); src=${src%%"$NL"*}; src=${src#./}
+        elif [ -n "$mode" ] && git cat-file -p "$blob" | "$HERE/quorum-imports-agents"; then
+          src=AGENTS.md
+        fi
+        need() {
+          case "$1" in
+            # A target outside the repo is never in a worktree's tree.
+            /*|[A-Za-z]:*|..|../*|*/..|*/../*) missing="$missing $1"; return ;;
+          esac
+          if { [ -e "$MAIN/$1" ] || [ -L "$MAIN/$1" ]; } && [ -z "$(git ls-tree --full-tree --name-only "$from" -- "$1" 2>/dev/null)" ]; then
+            missing="$missing $1"
           fi
-        done
+        }
+        for f in REVIEW.md CLAUDE.md .claude/hooks/verify-completion.sh; do need "$f"; done
+        if [ -n "$src" ]; then need "$src"; fi
         if [ -n "$missing" ]; then
           echo "quorum-branch: can't make a worktree: in this working tree but not committed on $from:$missing. A worktree only gets committed files; commit them on $from, or build in this working tree." >&2
           exit 3

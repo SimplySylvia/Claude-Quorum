@@ -79,6 +79,9 @@
 - **A run goes through its stages.** In a `/quorum:run` session, a hook blocks the main session from editing files
   outside `.tasks/` or committing until the task's build starts, so a fix it finds while writing the spec goes into
   the spec, and the builder makes it. Quorum's agents aren't affected, and it ends with the run or the session.
+  A run that stops on an escalation lifts it at once, so you can fix the checks by hand. If the Stop hook itself
+  escalated the task as the run's turn ended, it holds until `quorum-run leave <session id>`, or until `/quorum:run`
+  continues the escalated task (see [the dashboard guide](dashboard.md#during-a-quorumrun)).
 - **Maps don't build.** In a `/quorum:map` session, a hook blocks edits to the repo outside `.tasks/`, Bash commands
   that write into it, commits and pushes, and starting a task's branch. It applies only to that session, and ends
   when the session does.
@@ -96,7 +99,8 @@
   a map. The report hook runs when any agent stops, task or no task: if the agent's prompt has a `Report file:`
   line, it writes the agent's report to that one file under `.tasks/`, and does nothing else. It never writes
   `rd.md`, `eval.md`, `state.md`, or a path with a part that starts or ends with a dot, and it never blocks a stop.
-- **Asks before writing** to `CLAUDE.md`, `REVIEW.md`, or your global `~/.claude/CLAUDE.md`, with a diff first.
+- **Asks before writing** to `CLAUDE.md`, `AGENTS.md`, `REVIEW.md`, or your global `~/.claude/CLAUDE.md`, with a
+  diff first.
 - **Local data only.** Blind tests and `eval.md` checks use local, temporary, or synthetic data, never production.
 
 ## Known limits
@@ -109,7 +113,8 @@
 - **The run guard watches edits, not Bash.** It blocks the Edit and Write tools and commits before the build, but a
   Bash write (`sed -i`, a redirect) can still change the code: a run's spec and plan write many files under
   `.tasks/` from Bash, and reading those commands for their targets blocked real work.
-- **The blind guard is a safeguard, not a sandbox.** It blocks reading source, but running a script that reads
+- **The blind guard is a safeguard, not a sandbox.** The blind user can't read `.tasks/`, `CLAUDE.md`, `AGENTS.md`,
+  `.claude/CLAUDE.md` or `REVIEW.md`, in any letter case. It blocks reading source, but running a script that reads
   source gets through, because running code is how a user runs the app.
 - **Agents add up.** A MEDIUM or HIGH round runs 4–6 reviewers, a voter, and a builder, for up to 3 rounds, after
   research, two spec reviewers, and up to 2 plan-review rounds. On a map, a code question adds a facts researcher

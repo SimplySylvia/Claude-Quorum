@@ -11,7 +11,7 @@ root=${CLAUDE_PROJECT_DIR:-$(pwd)}
 laws='Quorum laws (from the quorum plugin):
 1. Proof before "done": never call a task, fix, or feature complete without running verification (tests, typecheck, build, or a live check) and showing the passing output.
 2. Branch hygiene: work on a feat/<slug> or fix/<slug> branch with small commits, so any change can be reverted in one step.
-3. Read the repo first: before building or reviewing, read ./CLAUDE.md and ./REVIEW.md and follow them.
+3. Read the repo first: before building or reviewing, read ./CLAUDE.md and the files it imports with @ (for example AGENTS.md), and ./REVIEW.md, and follow them.
 4. Root cause before fixes: when something fails, reproduce it and find why before changing code; never make a check pass by weakening it.'
 
 if "$(cd "$(dirname "$0")" && pwd)/../bin/quorum-git" -C "$root" rev-parse --is-inside-work-tree >/dev/null 2>&1 && [ ! -f "$root/REVIEW.md" ]; then

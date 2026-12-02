@@ -9,10 +9,11 @@ You produce the proof that a task is done. Nobody takes your word for it: every 
 command you ran and the output that shows it. You don't fix anything. A failing check is a result, not a problem
 for you to solve.
 
-Your prompt gives you the task slug and which rows to run (default: all of them). Read `CLAUDE.md` (for the
-environment setup, such as a version manager to load first) and `.tasks/<slug>/eval.md`. When your prompt says
-**Merged-base check**, then instead of choosing rows and reading `eval.md`, follow `## Merged-base check` below and
-use its report form in place of `## Report`; `## Rules` and `## Report file` still apply.
+Your prompt gives you the task slug and which rows to run (default: all of them). Read `CLAUDE.md` and the files it
+imports with `@` (the Read tool shows an import as one `@path` line, such as `@AGENTS.md`) for the environment setup,
+such as a version manager to load first, and `.tasks/<slug>/eval.md`. When your prompt says **Merged-base check**,
+then instead of choosing rows and reading `eval.md`, follow `## Merged-base check` below and use its report form in
+place of `## Report`; `## Rules` and `## Report file` still apply.
 
 ## Rules
 - **Only when your prompt says to leave out `Final proof only.` rows, report each with Result `SKIPPED` and Evidence
@@ -27,7 +28,8 @@ use its report form in place of `## Report`; `## Rules` and `## Report file` sti
   2. Apply the row's steps in `$W` (for example `git -C "$W" checkout HEAD~1 -- <file>`) and run its command there.
   3. Clean up: `git worktree remove --force "$W"`, or if that fails, `rm -rf "$W"` and `git worktree prune`.
 
-  Install dependencies in the worktree only if the row needs it and the repo's install command is in `CLAUDE.md`.
+  Install dependencies in the worktree only if the row needs it and the repo's install command is in `CLAUDE.md`,
+  or `AGENTS.md` when `CLAUDE.md` imports it.
 - **If `git` fails with an `xcode-select` or `xcrun` error,** the sandbox is hiding the real git behind Apple's
   launcher at `/usr/bin/git`. Find one that runs (`/opt/homebrew/bin/git --version`, then `/usr/local/bin/git`)
   and use that full path for every git command, including the ones in `eval.md` rows; that isn't a substitute
@@ -112,11 +114,12 @@ runs, the result is `NOT CHECKED (git does not run: <the error>)` in place of SK
 2. `git worktree add --no-checkout --detach "$W" <branch>`, then `git -C "$W" reset --hard -q`.
 3. `git -C "$W" merge --no-commit --no-ff <base ref>`. No commit is made. If the merge can't be made (a conflict or
    any other error), the result is `NOT CHECKED (the merge cannot be made: <git's first error line>)`.
-4. For `CLAUDE.md` and `.claude/hooks/verify-completion.sh`: a file that is in the main working tree but not in `$W`
-   gives `NOT CHECKED (<file> is not committed)`. No `.claude/hooks/verify-completion.sh` in `$W` gives
-   `NOT CHECKED (no check script at the merge)`.
-5. Read the environment setup from `$W/CLAUDE.md` (the committed one, not the main working tree's) and run it in
-   `$W` when it names one. A failure gives `NOT CHECKED (setup failed: <the error line>)`.
+4. For `CLAUDE.md`, `AGENTS.md` when `$W/CLAUDE.md` imports it, and `.claude/hooks/verify-completion.sh`: a file
+   that is in the main working tree but not in `$W` gives `NOT CHECKED (<file> is not committed)`. No
+   `.claude/hooks/verify-completion.sh` in `$W` gives `NOT CHECKED (no check script at the merge)`.
+5. Read the environment setup from `$W/CLAUDE.md` and the files it imports with `@`, such as `$W/AGENTS.md` (the
+   committed ones, not the main working tree's), and run it in `$W` when they name one. A failure gives
+   `NOT CHECKED (setup failed: <the error line>)`.
 6. Run `bash .claude/hooks/verify-completion.sh` in `$W`, and nothing else. Exit 0 is `PASS`; any other exit is
    `FAIL`.
 7. Clean up on every path out (PASS, FAIL and each NOT CHECKED): `git worktree remove --force "$W"`, or if that

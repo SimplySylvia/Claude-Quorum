@@ -572,6 +572,7 @@ STEPS = [
     (1, "spec-and-eval: MEDIUM, a new command; research, rd.md, eval.md, two spec reviewers", None),
     (2, "plan: the pattern auditor finds the plan's new loader duplicates load(); revised and approved", None),
     (3, "build: the builder follows plan.md on feat/csv-export; the prover records passing checks", None),
+    (5, "early blind test: a first-time user exports before any review; nothing blocks", None),
     (4, "review round 1: the logic reviewer finds export ignores DATA_FILE; the voter keeps it", 3),
     (3, "the builder fixes every place that ignores DATA_FILE; the checks pass again", None),
     (4, "review round 2 reads only the fix: nothing IMPORTANT left, converged", None),
@@ -802,7 +803,7 @@ FLOW = [
     ]),
     ("4", "Build each task", "/quorum:run --map <slug>", "next ready task, once its blockers merge", [
         ("Spec from decisions", "decisions.md becomes requirements; nothing decided is asked again", "step"),
-        ("The pipeline", "plan, build, review loop, blind test, proof: every gate", "agent"),
+        ("The pipeline", "plan, build, early blind, review, blind test, proof: every gate", "agent"),
         ("PR, then you merge", "it drafts the PR; you review and merge it", "ask"),
     ]),
 ]
@@ -883,7 +884,7 @@ def draw_flow(theme):
                  "decide: tasks.md, vertical slices with a tier, what each waits on, and the decisions behind it; a "
                  "review by the architecture reviewer, the pattern auditor, the security reviewer for HIGH tasks, "
                  "and the voter; then you approve it. 4, build each task with /quorum:run --map: the spec comes from "
-                 "decisions.md; the whole pipeline runs, plan, build, review loop, blind test, proof; it drafts the "
+                 "decisions.md; the whole pipeline runs, plan, build, early blind test, review loop, blind test, proof; it drafts the "
                  "PR and you merge it; then the next task whose blockers have merged. 5, learn with /quorum:retro. "
                  "A map session plans only: a hook blocks it from changing the code.")
 
@@ -910,9 +911,10 @@ FEATURE_STEPS = [
      "Task 1's spec comes from the map's decisions: nothing decided is asked again", "go", None),
     (5, None, "The plan is reviewed before any code exists; you approve it", "ask", None),
     (6, None, "The builder writes each test first, with the checks locked", "go", None),
+    (8, None, "The early blind test: a first-time user tries the build before review", "go", None),
     (7, None, "Round 1: the reviewers find an unescaped CSV field, and the voter keeps it", "back", 6),
     (7, None, "Round 2 converges: nothing IMPORTANT left", "go", None),
-    (8, None, "A first-time user reaches the goal through the CLI, with no source access", "go", None),
+    (8, None, "After review, a first-time user reaches the goal, with no source access", "go", None),
     (9, None, "The proof passes at HEAD and the PR is drafted; you merge it, and task 2 is ready", "ask", None),
 ]
 BUG_STAGES = [("Reproduce", "run"), ("Spec", "run"), ("Build", "run"), ("Review", "run"), ("Proof", "run"),

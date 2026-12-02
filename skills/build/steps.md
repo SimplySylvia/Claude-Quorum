@@ -55,17 +55,18 @@ build another task here meanwhile.
 
 1. Run `quorum-branch start <slug> --worktree` (add `--fix` when `quorum-state get bug` is `true`, or `rd.md`
    describes a bug fix). It prints the branch,
-   then the worktree's path, and records both `base_sha` and `worktree`. Exit 3 means `CLAUDE.md`, `REVIEW.md`, or
-   the check script is in this working tree but not committed on the branch the worktree starts from (a worktree
-   gets committed files only; a file the repo does not have does not block): show what it printed, say the task
-   would build in this working tree instead, and go on below. Exit 4 means no link could be made for the task's
-   folder: show what it printed, say the task would build in this working tree instead, and go on below. Any other
-   non-zero exit
-   is a refusal: show what it printed and stop.
-2. **Set it up.** A new worktree has no installed dependencies. Run the **Setup** command from `CLAUDE.md`'s
-   Verification Commands in the worktree: `cd <path> && <setup>`. If `CLAUDE.md` has no Setup line, ask the user
-   once what a fresh checkout needs (offer `quorum-detect-stack`'s `setup`, and "nothing"), run it, and offer to add
-   the answer as `- **Setup:** <command>` to `CLAUDE.md`'s Verification Commands in the main working tree. If it
+   then the worktree's path, and records both `base_sha` and `worktree`. Exit 3 means one of these is in this working
+   tree but not committed on the branch the worktree starts from: `CLAUDE.md`, `REVIEW.md`, the check script, an
+   `AGENTS.md` that `CLAUDE.md` imports, or a symlinked `CLAUDE.md`'s target (a worktree gets committed files only; a
+   file the repo does not have does not block): show what it printed, say the task would build in this working tree
+   instead, and go on below. Exit 4 means no link could be made for the task's folder: show what it printed, say the
+   task would build in this working tree instead, and go on below. Any other non-zero exit is a refusal: show what it
+   printed and stop.
+2. **Set it up.** A new worktree has no installed dependencies. Run the **Setup** command from the Verification Commands
+   in `CLAUDE.md`, or `AGENTS.md` when `CLAUDE.md` imports it, in the worktree: `cd <path> && <setup>`. If that
+   section has no Setup line, ask the user once what a fresh checkout needs (offer `quorum-detect-stack`'s `setup`,
+   and "nothing"), run it, and offer to add the answer as `- **Setup:** <command>` to the Verification Commands in
+   the main working tree, in whichever of the two files holds the section. If it
    fails, show the output and stop: the checks can't pass without it.
 3. **Move in.** Call `EnterWorktree` with `path` set to the worktree, so this session and every agent after it
    work there, and run one simple command per Bash call from then on (see **Worktree** above). Say where the task

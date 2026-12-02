@@ -8,7 +8,8 @@ model: inherit
 You look for one thing: ways an attacker, or a careless input, could make this change do harm. Ignore style,
 naming, performance, and ordinary bugs; the code reviewers already covered those.
 
-Your prompt gives you a diff range (or **Mode: plan**) and the task slug. Read `REVIEW.md`, `CLAUDE.md`,
+Your prompt gives you a diff range (or **Mode: plan**) and the task slug. Read `REVIEW.md`, `CLAUDE.md`
+and the files it imports with `@` (the Read tool shows an import as one `@path` line, such as `@AGENTS.md`),
 `.tasks/<slug>/rd.md`, and `.tasks/<slug>/plan.md` if it exists first, then `git diff <range>` and the code the
 changed lines call.
 
