@@ -263,9 +263,9 @@ hit_line() { printf '%s\n' "$stderr" | grep -qxF -- "$1"; }
 one_stderr_line() { [ -n "$stderr" ] && [ "$(printf '%s\n' "$stderr" | grep -c '')" -eq 1 ]; }
 # The last line of a file is the edit a test made to it.
 edited() { [ "$(tail -n 1 "$1")" = more ]; }
-# allowed_edit: what every hit test's pass also does: an edit the guard allows (app/a.py is in the range and is not
-# protected) and an untracked file that is not a fixed file.
-allowed_edit() { echo more >> app/a.py; echo note > notes.txt; }
+# allowed_edit: what every hit test's pass also does, after start: an untracked file that is not a fixed file, made
+# before mark so it is kept, then mark, then an edit the guard allows (app/a.py is in the range and is not protected).
+allowed_edit() { echo note > notes.txt; mark_ok; echo more >> app/a.py; }
 # put_back: the last call was a hit. Exit 1, nothing on stdout, a line saying the files were put back, app/a.py and
 # every other tracked file and the index at HEAD, the untracked file left, the record kept.
 put_back() {
@@ -280,6 +280,16 @@ put_back() {
 }
 # mark_ok: mark, which must exit 0.
 mark_ok() { simplify mark; [ "$status" -eq 0 ]; }
+# lines_from PREFIX: how many lines of the last call's stderr start with PREFIX, matched as text, not a pattern.
+lines_from() { printf '%s\n' "$stderr" | awk -v p="$1" 'index($0, p) == 1 { n++ } END { print n + 0 }'; }
+# created_hit PATH: PATH has exactly one hit line, the created-file one, and one removed line, and is gone.
+created_hit() {
+  [ "$(lines_from "$1:")" -eq 1 ] || return 1
+  hit_line "$1: a file the pass created" || return 1
+  [ "$(lines_from "quorum-simplify: removed $1")" -eq 1 ] || return 1
+  hit_line "quorum-simplify: removed $1" || return 1
+  [ ! -e "$1" ]
+}
 
 @test "mark: writes the untracked and ignored lists, made after start, NUL-separated" {
   simplify start
@@ -368,11 +378,11 @@ mark_ok() { simplify mark; [ "$status" -eq 0 ]; }
   [ "$status" -eq 0 ]
   git checkout -q -- .
 
-  # After guard, with the tree clean: only guard's scan/ tells.
+  # After guard, with the tree clean: only guard's scan/ tells. With no list, guard is exit 2 and changes nothing.
   simplify start
   [ "$status" -eq 0 ]
   simplify guard
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 2 ]
   git diff --quiet HEAD
   before=$(record_sum)
   simplify mark
@@ -386,9 +396,10 @@ mark_ok() { simplify mark; [ "$status" -eq 0 ]; }
 @test "guard: a clean pass prints the changed paths, and keeps the edits and the record" {
   simplify start
   [ "$status" -eq 0 ]
+  echo note > notes.txt
+  mark_ok
   # app/contest.py only contains a test word, and Markdown under tests/ is not a test path, in any letter case.
   for f in app/a.py app/contest.py tests/README.md tests/NOTES.MD; do echo more >> "$f"; done
-  echo note > notes.txt
   simplify guard
   [ "$status" -eq 0 ]
   [ -z "$stderr" ]
@@ -471,7 +482,7 @@ mark_ok() { simplify mark; [ "$status" -eq 0 ]; }
   hit_line "app/b.py: staged"
   [ "$(printf '%s\n' "$stderr" | grep -c '^app/b\.py:')" -eq 1 ]
 
-  # A new file the pass staged is a hit too, and it is left, untracked: the helper deletes no file it did not record.
+  # A new file the pass staged is a hit too, and, created since mark, it is removed and named.
   simplify finish
   [ "$status" -eq 0 ]
   simplify start
@@ -482,8 +493,8 @@ mark_ok() { simplify mark; [ "$status" -eq 0 ]; }
   simplify guard
   put_back
   hit_line "new.py: staged"
-  [ "$(cat new.py)" = new ]
-  [ "$(git status --porcelain -- new.py)" = "?? new.py" ]
+  hit_line "quorum-simplify: removed new.py"
+  [ ! -e new.py ]
 }
 
 @test "guard: an in-range staged edit to an unprotected file is a hit" {
@@ -520,6 +531,8 @@ mark_ok() { simplify mark; [ "$status" -eq 0 ]; }
   simplify guard
   put_back
   hit_line ".claude/quorum.json: a fixed file, created during the pass"
+  [ "$(printf '%s\n' "$stderr" | grep -c '^\.claude/quorum\.json:')" -eq 1 ]
+  not_says "removed .claude/quorum.json"
   [ ! -e .claude/quorum.json ]
 
   simplify finish
@@ -540,6 +553,7 @@ mark_ok() { simplify mark; [ "$status" -eq 0 ]; }
   # Made during the pass.
   simplify start
   [ "$status" -eq 0 ]
+  mark_ok
   echo more >> app/a.py
   echo '{}' > "$loc"
   simplify guard
@@ -556,6 +570,7 @@ mark_ok() { simplify mark; [ "$status" -eq 0 ]; }
   git checkout -q -- .
   simplify start
   [ "$status" -eq 0 ]
+  mark_ok
   echo more >> app/a.py
   echo '{"x": 1}' > "$loc"
   simplify guard
@@ -574,6 +589,7 @@ mark_ok() { simplify mark; [ "$status" -eq 0 ]; }
   commit -m "local settings"
   simplify start
   [ "$status" -eq 0 ]
+  mark_ok
   echo more >> app/a.py
   echo more >> "$loc"
   simplify guard
@@ -590,6 +606,7 @@ mark_ok() { simplify mark; [ "$status" -eq 0 ]; }
   git checkout -q -- .
   simplify start
   [ "$status" -eq 0 ]
+  mark_ok
   echo more >> app/a.py
   echo more >> tsconfig.json
   echo more >> "$loc"
@@ -608,6 +625,7 @@ mark_ok() { simplify mark; [ "$status" -eq 0 ]; }
 @test "guard: HEAD moved, or the branch changed, is exit 2 and nothing is changed" {
   simplify start
   [ "$status" -eq 0 ]
+  mark_ok
   before=$(record_sum)
   echo more >> app/b.py
   commit -am "made during the pass"
@@ -626,6 +644,7 @@ mark_ok() { simplify mark; [ "$status" -eq 0 ]; }
   git checkout -q -- .
   simplify start
   [ "$status" -eq 0 ]
+  mark_ok
   before=$(record_sum)
   git checkout -q -b other
   echo more >> tsconfig.json
@@ -693,6 +712,7 @@ SHIM
   chmod +x "$shim/git"
   simplify start
   [ "$status" -eq 0 ]
+  mark_ok
   echo more >> tsconfig.json
 
   # Each of the three listings: a list that could not be made is not an empty list.
@@ -729,6 +749,7 @@ SHIM
 @test "undo restores every tracked file, the index and the fixed files, and removes the record" {
   simplify start
   [ "$status" -eq 0 ]
+  mark_ok
   echo more >> app/a.py
   simplify guard
   [ "$status" -eq 0 ]
@@ -784,4 +805,157 @@ SHIM
   not_says "usage:"
   edited tsconfig.json
   [ "$(record_sum)" = "$before" ]
+}
+
+@test "guard: a created check config, test path and plain file are each a hit, named once, and removed" {
+  simplify start
+  [ "$status" -eq 0 ]
+  allowed_edit
+  printf '[pytest]\n' > pytest.ini
+  echo x > tests/conftest.py
+  echo new > new.txt
+  simplify guard
+  put_back
+  for p in pytest.ini tests/conftest.py new.txt; do created_hit "$p" || return 1; done
+}
+
+@test "guard: a created untracked path with a space is named and removed" {
+  simplify start
+  [ "$status" -eq 0 ]
+  allowed_edit
+  echo spaced > "a b.txt"
+  simplify guard
+  put_back
+  created_hit "a b.txt"
+}
+
+@test "guard: a created file hidden by a new exclude line or a new nested .gitignore is still a hit and removed" {
+  simplify start
+  [ "$status" -eq 0 ]
+  allowed_edit
+  echo pytest.ini >> .git/info/exclude
+  printf '[pytest]\n' > pytest.ini
+  printf '*\n' > tests/.gitignore
+  echo x > tests/conftest.py
+  # Both are ignored now, so a list that honours the ignore rules would not show them.
+  run git check-ignore -q pytest.ini
+  [ "$status" -eq 0 ]
+  run git check-ignore -q tests/conftest.py
+  [ "$status" -eq 0 ]
+  simplify guard
+  put_back
+  for p in pytest.ini tests/.gitignore tests/conftest.py; do created_hit "$p" || return 1; done
+}
+
+@test "guard: a task worktree made under .claude/worktrees after mark is never counted or removed" {
+  simplify start
+  [ "$status" -eq 0 ]
+  mark_ok
+  git worktree add -q -b other .claude/worktrees/other work
+  echo more >> tsconfig.json
+  simplify guard
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+  hit_line "tsconfig.json: a protected check file"
+  # No hit line and no removed line for it; the refusal line names .claude/worktrees/ as left as it is.
+  [ "$(lines_from ".claude/worktrees")" -eq 0 ]
+  [ "$(lines_from "quorum-simplify: removed")" -eq 0 ]
+  [ -f .claude/worktrees/other/app/a.py ]
+  git diff --quiet HEAD
+}
+
+@test "guard: with no untracked list it is exit 2, changes nothing, and a mark after it refuses" {
+  simplify start
+  [ "$status" -eq 0 ]
+  echo more >> app/a.py
+  echo new > new.txt
+  simplify guard
+  [ "$status" -eq 2 ]
+  [ -z "$output" ]
+  one_stderr_line
+  says "quorum-simplify undo"
+  says "git status"
+  edited app/a.py
+  [ "$(cat new.txt)" = new ]
+  [ -s "$REC/head" ]
+  # A mark now could list new.txt as there before the pass: it refuses.
+  git checkout -q -- .
+  simplify mark
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+  says "guard has run"
+  [ ! -e "$REC/untracked" ]
+  [ ! -e "$REC/ignored" ]
+}
+
+@test "guard: an empty untracked list (none at mark) is a list, not missing" {
+  simplify start
+  [ "$status" -eq 0 ]
+  mark_ok
+  [ -f "$REC/untracked" ]
+  [ ! -s "$REC/untracked" ]
+  echo more >> app/a.py
+  simplify guard
+  [ "$status" -eq 0 ]
+  [ "$output" = app/a.py ]
+  [ -z "$stderr" ]
+  edited app/a.py
+}
+
+@test "guard: files untracked or ignored at mark are kept" {
+  simplify start
+  [ "$status" -eq 0 ]
+  # Made after start and before mark: one untracked, one under an exclude pattern.
+  echo keep > before.txt
+  echo 'build/' >> .git/info/exclude
+  mkdir build
+  echo x > build/x
+  mark_ok
+  echo more >> tsconfig.json
+  simplify guard
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+  hit_line "tsconfig.json: a protected check file"
+  not_says "before.txt"
+  not_says "build/x"
+  [ "$(lines_from "quorum-simplify: removed")" -eq 0 ]
+  [ "$(cat before.txt)" = keep ]
+  [ "$(cat build/x)" = x ]
+  git diff --quiet HEAD
+}
+
+@test "undo: removes no untracked file and names each created since mark as left in place" {
+  simplify start
+  [ "$status" -eq 0 ]
+  echo note > notes.txt
+  mark_ok
+  echo new > new.txt
+  echo more >> app/a.py
+  simplify undo
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [ "$(cat new.txt)" = new ]
+  [ "$(cat notes.txt)" = note ]
+  hit_line "quorum-simplify: left in place: new.txt (check and delete)"
+  one_stderr_line
+  not_says "notes.txt"
+  git diff --quiet HEAD
+  git diff --cached --quiet HEAD
+  no_record
+}
+
+@test "undo: with no untracked list exits 0 and removes no untracked file" {
+  simplify start
+  [ "$status" -eq 0 ]
+  echo new > new.txt
+  echo more >> app/a.py
+  simplify undo
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [ "$(cat new.txt)" = new ]
+  one_stderr_line
+  says "tell which"
+  says "git status"
+  git diff --quiet HEAD
+  no_record
 }

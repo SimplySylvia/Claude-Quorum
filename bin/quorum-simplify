@@ -6,14 +6,16 @@
 #   quorum-simplify mark     once, after the first check run and before the pass edits anything: write the record's
 #                            lists of the untracked files and of the untracked, ignored ones
 #   quorum-simplify guard    after the pass: print the paths it changed, or, on a hit, say each hit path and why,
-#                            and put every file back
-#   quorum-simplify undo     put the tree back as start found it, and remove the record
+#                            put every tracked file and the fixed files back, and remove and name each file
+#                            created since mark
+#   quorum-simplify undo     put the tracked files and the fixed files back, remove no untracked file but name each
+#                            one created since mark, and remove the record
 #   quorum-simplify finish   remove the record, and change nothing else (exit 0 with no record too)
 #
 # stdout holds only what a caller reads, one item per line: the range (start) or the changed paths (guard). Every
 # refusal, hit and reason goes to stderr, one line each.
 # Exit codes: 0 done; 1 start or mark refuses, or guard found a hit and put every file back; 2 a usage error (no
-# subcommand, an unknown one, or any extra argument), or it cannot tell. Every command of its own that fails is
+# subcommand, an unknown one, or any extra argument), guard with no list from mark, or it cannot tell. Every command of its own that fails is
 # "cannot tell": a failure is never read as an empty answer.
 #
 # start refuses (exit 1) outside a git repo, in a linked worktree, when a record exists, while the main working tree
@@ -25,6 +27,13 @@
 # mark refuses (exit 1) with no whole record, when it has run already, once guard has run (its scan/ is there), and
 # when a tracked file or the index differs from the record's head (the pass has started). It exits 2, as guard
 # does, when HEAD or the branch moved. A call that refuses writes nothing; start does not write the lists.
+#
+# A file the pass created is an untracked path, ignored now or not, that is in neither `untracked` nor `ignored`,
+# other than .claude/settings.local.json and those under .tasks/ or .claude/worktrees/. guard counts each as a hit,
+# `<path>: a file the pass created` (a fixed file keeps its own line), and, after putting the tree back, removes it
+# and says `quorum-simplify: removed <path>`; a created file the pass staged is removed too. undo removes none: it
+# says `quorum-simplify: left in place: <path> (check and delete)` for each untracked, not ignored one. With no
+# `untracked` (no mark yet, or a record from before mark) guard changes nothing and exits 2, and undo names none.
 #
 # The record is the folder .tasks/.simplify-active at git's top level. Its files, in the order start writes them:
 #   fixed        three lines, present<TAB>PATH or absent<TAB>PATH, for the three fixed files: the check script,
@@ -44,11 +53,13 @@
 #   untracked    written by mark after `ignored`: the untracked files that are not ignored, NUL-separated, empty
 #                when there are none. Both lists leave out .tasks/, .claude/settings.local.json and
 #                .claude/worktrees/, where other sessions make task worktrees
-#   scan/        git's lists of changed paths, which each guard writes there and then reads
+#   scan/        git's lists of changed and created paths, which each guard writes there and then reads, and undo
+#                too, before it removes the record
 # guard and undo read the globs and the copies from the record, not from the working tree, so a pass that edits
 # .claude/quorum.json cannot change what is protected.
 #
-# It never deletes a file outside the record, never commits and never changes branch. Bash 3.2 compatible.
+# It never deletes a file outside the record, except that guard, on a hit, removes each file created since mark. It
+# never commits and never changes branch. Bash 3.2 compatible.
 set -euo pipefail
 
 USAGE="usage: quorum-simplify start | mark | guard | undo | finish"
@@ -303,8 +314,9 @@ same_as_copy() {
 }
 
 # restore_tree: the index back to HEAD, then every tracked file but the local settings file. Not `git reset --hard`
-# and not `git restore --staged --worktree`: both delete a file the pass staged, and the helper deletes no file it
-# did not record. A file the pass staged stays, untracked. The one definition; guard and undo both call it.
+# and not `git restore --staged --worktree`: both delete a file the pass staged, whether or not it was there at mark.
+# A file the pass staged stays, untracked: guard then removes it if it was created since mark, and undo names it. The
+# one definition; guard and undo both call it.
 restore_tree() {
   git reset -q HEAD > /dev/null 2>&1 || cannot "git reset failed, so the index is not back at HEAD. The record is kept"
   git checkout -q -- . ":(exclude)$LOCAL" > /dev/null 2>&1 || cannot "git checkout failed, so not every tracked file is back as HEAD has it. The record is kept"
@@ -364,13 +376,63 @@ why() {
 # hit PATH REASON: one more line for stderr. A newline in a name is shown as ?, so a hit is one line.
 hit() { HITS="$HITS${1//$NL/?}: $2$NL"; }
 
-# list_to NAME WHAT GIT-ARGUMENTS: write one of git's lists to the record's scan/NAME. Each list goes to a file with
-# its own failure branch and is read from the file, as bin/quorum-files does: never through a pipe or a process
-# substitution, where a git that failed reads as an empty list.
+# list_to NAME WHAT [--fail AFTER] GIT-ARGUMENTS: write one of git's lists to the record's scan/NAME. Each list goes to
+# a file with its own failure branch and is read from the file, as bin/quorum-files does: never through a pipe or a
+# process substitution, where a git that failed reads as an empty list. AFTER ends the failure line; it defaults to
+# "so nothing was checked or changed".
 list_to() {
-  local name=$1 what=$2
+  local name=$1 what=$2 after="so nothing was checked or changed"
   shift 2
-  git "$@" > "$SCAN/$name" 2>/dev/null || cannot "git could not list $what (git $1 failed), so nothing was checked or changed"
+  if [ "${1:-}" = --fail ]; then after=$2; shift 2; fi
+  git "$@" > "$SCAN/$name" 2>/dev/null || cannot "git could not list $what (git $1 failed), $after"
+}
+
+# is_fixed PATH: 0 when PATH is one of FIXED.
+is_fixed() {
+  local f
+  for f in "${FIXED[@]}"; do
+    if [ "$1" = "$f" ]; then return 0; fi
+  done
+  return 1
+}
+
+# created_to NAME AFTER BEFORE... -- GIT-ARGUMENTS: the paths git lists now that none of the NUL lists BEFORE... holds,
+# a name per line in scan/NAME, and the names that hold a newline in CREATED_NL. The one definition of "created since
+# mark": guard and undo both call it, and their git arguments end with KEEP_OUT. AFTER ends every failure line. The
+# lists are compared whole-line with LC_ALL=C sort and comm, each step a command of its own, never a pipe.
+created_to() {
+  local name=$1 after=$2 p b f found
+  local -a before now_nl before_nl
+  before=(); now_nl=(); before_nl=(); CREATED_NL=()
+  shift 2
+  while [ "$#" -gt 0 ] && [ "$1" != -- ]; do before[${#before[@]}]=$1; shift; done
+  if [ "$#" -gt 0 ]; then shift; fi
+  list_to "$name.z" "the untracked files" --fail "$after" "$@"
+  while IFS= read -r -d '' p; do
+    case "$p" in
+      *"$NL"*) now_nl[${#now_nl[@]}]=$p ;;
+      *) printf '%s\n' "$p" || cannot "cannot write $SCAN/$name.lines, $after" ;;
+    esac
+  done < "$SCAN/$name.z" > "$SCAN/$name.lines" || cannot "cannot read $SCAN/$name.z or write $SCAN/$name.lines, $after"
+  : > "$SCAN/$name.before" || cannot "cannot write $SCAN/$name.before, $after"
+  for f in ${before[@]+"${before[@]}"}; do
+    while IFS= read -r -d '' p; do
+      case "$p" in
+        *"$NL"*) before_nl[${#before_nl[@]}]=$p ;;
+        *) printf '%s\n' "$p" || cannot "cannot write $SCAN/$name.before, $after" ;;
+      esac
+    done < "$f" >> "$SCAN/$name.before" || cannot "cannot read $f or write $SCAN/$name.before, $after"
+  done
+  LC_ALL=C sort -u -o "$SCAN/$name.lines" "$SCAN/$name.lines" || cannot "sort failed on $SCAN/$name.lines, $after"
+  LC_ALL=C sort -u -o "$SCAN/$name.before" "$SCAN/$name.before" || cannot "sort failed on $SCAN/$name.before, $after"
+  LC_ALL=C comm -23 "$SCAN/$name.lines" "$SCAN/$name.before" > "$SCAN/$name" || cannot "comm failed on $SCAN/$name.lines, $after"
+  for p in ${now_nl[@]+"${now_nl[@]}"}; do
+    found=0
+    for b in ${before_nl[@]+"${before_nl[@]}"}; do
+      if [ "$p" = "$b" ]; then found=1; break; fi
+    done
+    if [ "$found" = 0 ]; then CREATED_NL[${#CREATED_NL[@]}]=$p; fi
+  done
 }
 
 # mark: write the record's lists of the untracked files and of the untracked, ignored ones, once, before the pass
@@ -415,6 +477,12 @@ guard_cmd() {
   if [ -z "$base" ] || [ -z "$head" ] || [ "$base..$head" != "$REC_RANGE" ]; then not_whole; fi
   SCAN="$REC/scan"; HITS=""
   mkdir -p "$SCAN" || cannot "cannot make $SCAN"
+  # With no list from mark, a created file can't be told from one that was there: nothing is changed. scan/ is made
+  # first, so a mark run after this refuses and can't list a created file as one that was there.
+  if ! there "$REC/untracked"; then
+    cannot "no list of the files untracked at mark (\`quorum-simplify mark\` writes it after the first check run), so nothing was checked or changed: run \`quorum-simplify undo\` (it puts the tracked files back and removes no untracked file), check \`git status\` for files the pass created, and start again"
+  fi
+  if ! there "$REC/ignored"; then not_whole; fi
   # --no-renames, so a move lists both of its names.
   list_to worktree "the working tree's changes" diff --name-only --no-renames -z HEAD
   list_to staged "the staged changes" diff --cached --name-only --no-renames -z HEAD
@@ -440,6 +508,16 @@ guard_cmd() {
     why "$p"
     if [ -n "$reason" ]; then hit "$p" "$reason"; fi
   done < "$SCAN/worktree" || cannot "cannot read $SCAN/worktree"
+
+  # Every untracked path, ignored now or not, in neither list mark wrote: a file the pass created, so new ignore rules
+  # can't hide one. A fixed file keeps its own line below, named once.
+  created_to created "so nothing was checked or changed" "$REC/untracked" "$REC/ignored" -- \
+    ls-files --others -z "${KEEP_OUT[@]}"
+  while IFS= read -r p; do
+    if is_fixed "$p"; then continue; fi
+    hit "$p" "a file the pass created"
+  done < "$SCAN/created" || cannot "cannot read $SCAN/created"
+  for p in ${CREATED_NL[@]+"${CREATED_NL[@]}"}; do hit "$p" "a file the pass created"; done
 
   # Each fixed file against the record: git cannot show an edit to one that is untracked.
   for path in "${FIXED[@]}"; do
@@ -475,14 +553,45 @@ guard_cmd() {
   # Exit 1 only after both restores returned: each of their commands that fails is exit 2.
   restore_tree
   restore_fixed
-  refuse "the pass is undone: every tracked file and the index were put back as HEAD has them, and the fixed files as start found them. $LOCAL and every other untracked file are left as they are. The record is kept: \`quorum-simplify finish\` removes it"
+  # Listed again after the restores, so a created file the pass staged, untracked now, is removed too.
+  created_to gone "the tree was put back as HEAD has it; the record is kept" "$REC/untracked" "$REC/ignored" -- \
+    ls-files --others -z "${KEEP_OUT[@]}"
+  while IFS= read -r p; do
+    if is_fixed "$p"; then continue; fi
+    remove_created "$p"
+  done < "$SCAN/gone" || cannot "cannot read $SCAN/gone: the tree was put back as HEAD has it; the record is kept"
+  for p in ${CREATED_NL[@]+"${CREATED_NL[@]}"}; do remove_created "$p"; done
+  refuse "the pass is undone: every tracked file and the index were put back as HEAD has them, the fixed files as start found them, and each file created since \`quorum-simplify mark\` was removed (named above). $LOCAL, .claude/worktrees/ and the files untracked or ignored at mark are left as they are. The record is kept: \`quorum-simplify finish\` removes it"
+}
+
+# remove_created PATH: remove a file the pass created, and name it. Only guard's hit path calls it.
+remove_created() {
+  rm -f -- "$1" || cannot "cannot remove ${1//$NL/?}, a file the pass created: the tree was put back, and the files named above were removed; the record is kept"
+  echo "quorum-simplify: removed ${1//$NL/?}" >&2
 }
 
 undo_cmd() {
+  local p
   need_record
   same_tree
   restore_tree
   restore_fixed
+  # undo removes no untracked file: it names the ones created since mark, untracked and not ignored, for a person
+  # to check.
+  if there "$REC/untracked"; then
+    SCAN="$REC/scan"
+    mkdir -p "$SCAN" || cannot "cannot make $SCAN: the tree was put back as HEAD has it; the record is kept"
+    created_to left "the tree was put back as HEAD has it; the record is kept" "$REC/untracked" -- \
+      ls-files --others --exclude-standard -z "${KEEP_OUT[@]}"
+    while IFS= read -r p; do
+      echo "quorum-simplify: left in place: $p (check and delete)" >&2
+    done < "$SCAN/left" || cannot "cannot read $SCAN/left: the tree was put back as HEAD has it; the record is kept"
+    for p in ${CREATED_NL[@]+"${CREATED_NL[@]}"}; do
+      echo "quorum-simplify: left in place: ${p//$NL/?} (check and delete)" >&2
+    done
+  else
+    echo "quorum-simplify: there is no list from \`quorum-simplify mark\`, so undo can't tell which untracked files the pass created: check \`git status\` and delete the ones it made" >&2
+  fi
   remove_record
   ok
 }
