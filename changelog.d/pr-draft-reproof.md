@@ -15,5 +15,8 @@
   checked (never "clean"), 3 git older than 2.38, so no merge was tried. It writes no file and never fetches.
 - **The merged-base check.** The prover merges the base ref into the task's branch, with no commit, in a temporary
   worktree under `.tasks/.worktrees/`, runs there the setup its `CLAUDE.md` names, if any, and the check script
-  (no `eval.md` row), and removes the worktree. Its one result, `PASS`, `FAIL` or `NOT CHECKED (<reason>)`, goes to
+  (no `eval.md` row), and removes the worktree. Before the check runs, it checks that the files `CLAUDE.md` needs
+  are committed, as `quorum-branch start --worktree` checks them: `CLAUDE.md`, a symlinked `CLAUDE.md`'s target or
+  the `AGENTS.md` it imports, and the check script; one that isn't committed, or a symlink target outside the repo,
+  gives `NOT CHECKED`. Its one result, `PASS`, `FAIL` or `NOT CHECKED (<reason>)`, goes to
   `.tasks/<slug>/proof-merge.md`. A `FAIL` stops the PR draft.
