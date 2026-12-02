@@ -371,6 +371,8 @@ created_hit() {
   [ "$status" -eq 1 ]
   [ -z "$output" ]
   says "differs"
+  says "quorum-simplify finish"
+  not_says "quorum-simplify undo"
   [ "$(record_sum)" = "$before" ]
   [ ! -e "$REC/untracked" ]
   edited app/a.py
@@ -389,6 +391,8 @@ created_hit() {
   [ "$status" -eq 1 ]
   [ -z "$output" ]
   says "guard has run"
+  says "quorum-simplify finish"
+  not_says "quorum-simplify undo"
   [ "$(record_sum)" = "$before" ]
   [ ! -e "$REC/untracked" ]
 }
@@ -829,6 +833,62 @@ SHIM
   created_hit "a b.txt"
 }
 
+# made_nl NAME: NAME, which holds a newline, was made here and git lists it as it is. Where the file system can't hold
+# a newline (Git Bash maps it to another character) the test is skipped there, and fails anywhere else.
+made_nl() {
+  local listed
+  printf 'x\n' > "$1" || return 1
+  listed=$(git ls-files --others -z | tr '\0' '/')
+  case "$listed" in *"$1/"*) return 0 ;; esac
+  case "$(uname -s)" in MINGW*|MSYS*) skip 'the file system here cannot hold a name with a newline' ;; esac
+  echo "git does not list $1 as it is"
+  return 1
+}
+
+@test "guard: a created path whose name holds a newline is a hit and removed" {
+  simplify start
+  [ "$status" -eq 0 ]
+  allowed_edit
+  nl_name=$(printf 'conf\ntest.py')
+  made_nl "$nl_name"
+  simplify guard
+  put_back
+  [ "$(lines_from "conf?test.py:")" -eq 1 ]
+  hit_line "conf?test.py: a file the pass created"
+  hit_line "quorum-simplify: removed conf?test.py"
+  [ ! -e "$nl_name" ]
+}
+
+@test "guard: a created nested repo is a hit and removed whole, and the created files after it are removed too" {
+  simplify start
+  [ "$status" -eq 0 ]
+  allowed_edit
+  git init -q sub
+  echo x > sub/f.txt
+  # Listed after sub/, so a removal that stopped at sub/ would leave it.
+  echo new > zz.txt
+  simplify guard
+  put_back
+  [ "$(lines_from "sub/")" -eq 1 ]
+  hit_line "sub/: a file the pass created"
+  hit_line "quorum-simplify: removed sub/"
+  [ ! -e sub ]
+  created_hit zz.txt
+}
+
+@test "guard: a tracked file the pass unstaged with git rm --cached is a staged hit, not a created one, and is kept" {
+  simplify start
+  [ "$status" -eq 0 ]
+  allowed_edit
+  git rm -q --cached app/b.py
+  simplify guard
+  put_back
+  hit_line "app/b.py: staged"
+  not_says "app/b.py: a file the pass created"
+  not_says "removed app/b.py"
+  [ "$(cat app/b.py)" = one ]
+}
+
 @test "guard: a created file hidden by a new exclude line or a new nested .gitignore is still a hit and removed" {
   simplify start
   [ "$status" -eq 0 ]
@@ -931,16 +991,56 @@ SHIM
   mark_ok
   echo new > new.txt
   echo more >> app/a.py
+  # Ignored, made after mark: untracked but ignored, so undo does not name it.
+  echo 'build/' >> .git/info/exclude
+  mkdir build
+  echo y > build/y
   simplify undo
   [ "$status" -eq 0 ]
   [ -z "$output" ]
   [ "$(cat new.txt)" = new ]
   [ "$(cat notes.txt)" = note ]
+  [ "$(cat build/y)" = y ]
   hit_line "quorum-simplify: left in place: new.txt (check and delete)"
   one_stderr_line
   not_says "notes.txt"
+  not_says "build/y"
   git diff --quiet HEAD
   git diff --cached --quiet HEAD
+  no_record
+}
+
+@test "undo: a file ignored at mark whose ignore rule the pass dropped is not named" {
+  simplify start
+  [ "$status" -eq 0 ]
+  echo 'build/' >> .git/info/exclude
+  mkdir build
+  echo x > build/x
+  mark_ok
+  # The pass drops the rule: build/x is untracked and not ignored now, but it was there at mark.
+  grep -vx 'build/' .git/info/exclude > "$BATS_TEST_TMPDIR/exclude" || true
+  cp "$BATS_TEST_TMPDIR/exclude" .git/info/exclude
+  echo new > new.txt
+  simplify undo
+  [ "$status" -eq 0 ]
+  hit_line "quorum-simplify: left in place: new.txt (check and delete)"
+  one_stderr_line
+  not_says "build/x"
+  [ "$(cat build/x)" = x ]
+  no_record
+}
+
+@test "undo: a created path whose name holds a newline is named as left in place, and kept" {
+  simplify start
+  [ "$status" -eq 0 ]
+  mark_ok
+  nl_name=$(printf 'conf\ntest.py')
+  made_nl "$nl_name"
+  simplify undo
+  [ "$status" -eq 0 ]
+  hit_line "quorum-simplify: left in place: conf?test.py (check and delete)"
+  one_stderr_line
+  [ -e "$nl_name" ]
   no_record
 }
 

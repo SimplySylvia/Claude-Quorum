@@ -31,7 +31,9 @@
 # A file the pass created is an untracked path, ignored now or not, that is in neither `untracked` nor `ignored`,
 # other than .claude/settings.local.json and those under .tasks/ or .claude/worktrees/. guard counts each as a hit,
 # `<path>: a file the pass created` (a fixed file keeps its own line), and, after putting the tree back, removes it
-# and says `quorum-simplify: removed <path>`; a created file the pass staged is removed too. undo removes none: it
+# and says `quorum-simplify: removed <path>`; a created file the pass staged is removed too, and a nested repo, which
+# git lists as `<path>/`, is removed whole. A path it can't remove is named, the rest are still removed, and guard
+# exits 2. A tracked file the pass unstaged (git rm --cached) is a staged hit, not a created one. undo removes none: it
 # says `quorum-simplify: left in place: <path> (check and delete)` for each untracked, not ignored one. With no
 # `untracked` (no mark yet, or a record from before mark) guard changes nothing and exits 2, and undo names none.
 #
@@ -445,12 +447,12 @@ mark_cmd() {
   same_tree
   if there "$REC/untracked"; then refuse "mark has run already: the lists of the files untracked at mark are in $REC"; fi
   if there "$REC/scan"; then
-    refuse "guard has run, so the files made since start can't be told apart: run \`quorum-simplify undo\`"
+    refuse "guard has run, so a file made since start can't be told from one that was there, and nothing was written: run \`quorum-simplify finish\`, check \`git status\` for files made since start, and start again"
   fi
   git diff --quiet "$REC_HEAD" -- . ":(exclude)$LOCAL" || rc=$?
   if [ "$rc" = 0 ]; then git diff --cached --quiet "$REC_HEAD" || rc=$?; fi
   if [ "$rc" = 1 ]; then
-    refuse "a tracked file differs from the record's head: the pass has started, so mark comes too late. Run \`quorum-simplify undo\`"
+    refuse "a tracked file or the index differs from the record's head, so mark comes too late and nothing was written: something changed it after start, the first check run when mark follows it (a rewritten lockfile or snapshot, for example). Run \`quorum-simplify finish\`, commit or drop that change, and start again"
   fi
   if [ "$rc" != 0 ]; then cannot "git diff failed (exit $rc), so it is not known whether the pass has started; nothing was written"; fi
   git ls-files --others --ignored --exclude-standard -z "${KEEP_OUT[@]}" > "$REC/ignored.part" 2>/dev/null \
@@ -511,7 +513,9 @@ guard_cmd() {
 
   # Every untracked path, ignored now or not, in neither list mark wrote: a file the pass created, so new ignore rules
   # can't hide one. A fixed file keeps its own line below, named once.
-  created_to created "so nothing was checked or changed" "$REC/untracked" "$REC/ignored" -- \
+  # A staged path is left out: it is untracked now only when the pass unstaged a tracked file (git rm --cached), and
+  # its staged line says so.
+  created_to created "so nothing was checked or changed" "$REC/untracked" "$REC/ignored" "$SCAN/staged" -- \
     ls-files --others -z "${KEEP_OUT[@]}"
   while IFS= read -r p; do
     if is_fixed "$p"; then continue; fi
@@ -556,22 +560,43 @@ guard_cmd() {
   # Listed again after the restores, so a created file the pass staged, untracked now, is removed too.
   created_to gone "the tree was put back as HEAD has it; the record is kept" "$REC/untracked" "$REC/ignored" -- \
     ls-files --others -z "${KEEP_OUT[@]}"
+  NOT_REMOVED=0
   while IFS= read -r p; do
     if is_fixed "$p"; then continue; fi
     remove_created "$p"
   done < "$SCAN/gone" || cannot "cannot read $SCAN/gone: the tree was put back as HEAD has it; the record is kept"
   for p in ${CREATED_NL[@]+"${CREATED_NL[@]}"}; do remove_created "$p"; done
+  if [ "$NOT_REMOVED" != 0 ]; then
+    cannot "$NOT_REMOVED path(s) the pass created could not be removed (named above): the tree was put back as HEAD has it, and the other created paths were removed; the record is kept"
+  fi
   refuse "the pass is undone: every tracked file and the index were put back as HEAD has them, the fixed files as start found them, and each file created since \`quorum-simplify mark\` was removed (named above). $LOCAL, .claude/worktrees/ and the files untracked or ignored at mark are left as they are. The record is kept: \`quorum-simplify finish\` removes it"
 }
 
-# remove_created PATH: remove a file the pass created, and name it. Only guard's hit path calls it.
+# remove_created PATH: remove a path the pass created, and name it as git listed it. Only guard's hit path calls it.
+# git lists a nested repo (one the pass made with `git init` or `git clone`) as one path that ends in a slash: that
+# folder is removed whole, by its name without the slash, and only when it is a real folder, never a link, so rm
+# never follows a link out of the tree. Any other path is removed as one file. A path that can't be removed is named
+# and counted in NOT_REMOVED, and the next one is still tried.
 remove_created() {
-  rm -f -- "$1" || cannot "cannot remove ${1//$NL/?}, a file the pass created: the tree was put back, and the files named above were removed; the record is kept"
+  local p=$1 rc=0
+  case "$p" in
+    */)
+      p=${p%/}
+      if [ -d "$p" ] && [ ! -L "$p" ]; then rm -rf -- "$p" || rc=$?; else rm -f -- "$p" || rc=$?; fi
+      ;;
+    *) rm -f -- "$p" || rc=$? ;;
+  esac
+  if [ "$rc" != 0 ]; then
+    NOT_REMOVED=$((NOT_REMOVED + 1))
+    echo "quorum-simplify: cannot remove ${1//$NL/?}, a path the pass created" >&2 || true
+    return 0
+  fi
   echo "quorum-simplify: removed ${1//$NL/?}" >&2
 }
 
 undo_cmd() {
   local p
+  local -a before
   need_record
   same_tree
   restore_tree
@@ -581,7 +606,10 @@ undo_cmd() {
   if there "$REC/untracked"; then
     SCAN="$REC/scan"
     mkdir -p "$SCAN" || cannot "cannot make $SCAN: the tree was put back as HEAD has it; the record is kept"
-    created_to left "the tree was put back as HEAD has it; the record is kept" "$REC/untracked" -- \
+    # Both of mark's lists, so a file ignored at mark that the pass unignored is not named as new.
+    before=("$REC/untracked")
+    if there "$REC/ignored"; then before[1]="$REC/ignored"; fi
+    created_to left "the tree was put back as HEAD has it; the record is kept" "${before[@]}" -- \
       ls-files --others --exclude-standard -z "${KEEP_OUT[@]}"
     while IFS= read -r p; do
       echo "quorum-simplify: left in place: $p (check and delete)" >&2

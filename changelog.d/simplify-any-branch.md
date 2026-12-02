@@ -11,7 +11,7 @@
   before the pass edits anything, and adds to the record the lists of the untracked files and of the ignored ones.
   `guard` runs after the pass and, on a hit, says each hit path and why, puts the tracked files and the fixed files
   (the check script, `.claude/settings.json`, `.claude/quorum.json`) back, and removes each file created since
-  `mark`, naming it; a hit is a changed protected path (the check script, a check config, `.claude/settings.json`,
+  `mark` (a nested repo whole), naming it; a hit is a changed protected path (the check script, a check config, `.claude/settings.json`,
   `.claude/quorum.json`, a test path, or a file a `protected_paths` glob names), a changed file the branch's commits
   did not change, a staged change, or a file created since `mark`, ignored or not. With no `mark` yet, `guard`
   changes nothing and exits 2. `undo` puts the tracked files and the fixed files back, removes no untracked file,

@@ -37,7 +37,9 @@ never edit it either.
    `quorum-simplify finish`, say the checks must pass before a simplify pass, and stop. When it passes, run
    `quorum-simplify mark`, still before your first edit: it lists the untracked files there now, the checks' own
    output among them, so guard can tell a file the pass created. If `mark` does not exit 0, run
-   `quorum-simplify finish`, repeat its lines, and stop.
+   `quorum-simplify finish`, repeat its lines, and stop. When its line says a tracked file differs, the first
+   check run changed that file before the pass began: say so, for the user to commit or drop that change before a
+   new pass.
 3. Read `git diff <range>`. Then read two sections of `${CLAUDE_PLUGIN_ROOT}/skills/simplify-diff/steps.md`,
    "The keep-list" and "The reuse ladder", and follow both; they are not repeated here. Remove, only within lines
    the range added or changed, what step 3 of that file lists, except its fourth bullet: there is no `rd.md` here
@@ -51,7 +53,7 @@ never edit it either.
 5. Run `quorum-simplify guard`.
    - **Exit 1:** it found a hit. Each hit is one line, `<path>: <reason>`, and it has put every file back. A file
      created during the pass, including one you made yourself, is a hit, `<path>: a file the pass created`: guard
-     removes it and names it, `quorum-simplify: removed <path>`. Edit nothing more. In your reply, repeat each hit
+     removes it and names it, `quorum-simplify: removed <path>` (a nested repo, `<path>/`, is removed whole). Edit nothing more. In your reply, repeat each hit
      path and why, say every file was put back, and repeat each `removed` line. Run `quorum-simplify finish` and
      stop.
    - **Exit 2:** it could not tell. Usually it changed nothing; when its line says the tree was put back, it was.
