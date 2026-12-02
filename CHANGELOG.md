@@ -115,7 +115,13 @@ copy with `/plugin marketplace update`.
   the dashboard shows no Blind test row at the PR handoff. The PR writer is told that `blind/early-*` files are
   an early check, not a test of the final code, and to say so when the later blind user was skipped. No lesson
   is suggested for an early run's blocker, since no reviewer had seen the code.
-ew's row, the findings the verifier kept sit under their files, read from the project root,
+
+## 0.12.0 (2026-11-18)
+
+### Added
+
+- **The dashboard's kept findings show as a tree of their files.** On the Now card, the `/quorum:review` card,
+  and a finished review's row, the findings the verifier kept sit under their files, read from the project root,
   with single-child folders merged and each folder's findings rolled up by mark (`✗` important, `n` nit, `p`
   pre-existing) beside its file count. A key line names the marks shown. A press folds or opens a folder or file,
   and the choice is kept across rounds; a press on a finding shows its full title, its confidence, and a
