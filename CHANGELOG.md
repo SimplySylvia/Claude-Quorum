@@ -116,6 +116,11 @@ copy with `/plugin marketplace update`.
   an early check, not a test of the final code, and to say so when the later blind user was skipped. No lesson
   is suggested for an early run's blocker, since no reviewer had seen the code.
 
+### Fixed
+
+- **Every text file checks out with LF on every platform** (`.gitattributes`), so the bash hooks and helpers run
+  on a Windows clone with `core.autocrlf` set.
+
 ## 0.12.0 (2026-11-18)
 
 ### Added
