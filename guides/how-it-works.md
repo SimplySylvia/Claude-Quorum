@@ -146,13 +146,15 @@ round. That happens:
 - **after research:** the approach, and each of the research's assumptions to confirm, which never go into a spec
   as fact until you confirm them;
 - **on a spec-review finding only you can settle,** such as what a requirement should mean;
+- **for a task from a ticket, after the spec review:** the requirements drawn from it and the criteria left out,
+  with its saved summary, even with `--yes`;
 - **at plan approval,** for the plan's Decide questions, instead of leaving them for the builder to guess;
 - **when choosing a redesign** for a halted task;
 - **throughout a map.**
 
 Building, reviewing, and proving never stop to ask. With `--yes`, Quorum takes its recommended answers and lists
-them, except where you must answer (a HIGH tier, and a map's grilling and prototype tickets). The `grilling` skill
-also works on its own: ask Claude to grill you on a plan.
+them, except where you must answer (a HIGH tier, the requirements drawn from a ticket, and a map's grilling and
+prototype tickets). The `grilling` skill also works on its own: ask Claude to grill you on a plan.
 
 ## Models
 
@@ -187,8 +189,9 @@ your-repo/
     │   ├── rd.md                  # requirements, non-goals, risk tier, rollback plan
     │   ├── eval.md                # runnable pass/fail checks
     │   ├── plan.md                # files, reuse, tests, docs, a11y, security; approved before building
-    │   ├── research.md            # MEDIUM/HIGH, or with --research
+    │   ├── research.md            # MEDIUM/HIGH (not from a ticket), or with --research
     │   ├── decisions.md           # a task from a map: the decisions it rests on
+    │   ├── ticket.md              # with --from-ticket: a dated, sanitized snapshot of the ticket, quoted data only
     │   ├── mockup.html            # UI tasks only
     │   └── state.md               # status, round, SHAs, pending findings, models, the PR once opened
     ├── map-<slug>/                # a map: map.md, tickets/, research/, review/, tasks.md

@@ -11,7 +11,7 @@ decide:
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/run-dark.svg">
-    <img src="../assets/run-light.svg" alt="/quorum:run: spec, plan, build, simplify, the early blind test (MEDIUM and HIGH tasks), review loop, blind test, and PR draft, in order, with arrows between them. It stops to ask at the spec (one proposal of slug, tier, research, and docs, plus the models the first time in a repo; --yes accepts all but a HIGH tier; then a follow-up round only if your answers open new questions) and at the plan (mockup sign-off for UI work, then plan approval with the plan's open questions; --yes approves a clean plan except for HIGH), and after the PR draft for your review of MEDIUM and HIGH tasks; it never pushes or opens the PR. It stops if the review loop halts after the round cap or the blind test's fixes don't converge. The early blind test's blockers go to the review loop, to be fixed before review round 1, and the later blind test's blockers go back to it. LOW tasks skip both blind tests and end READY. --until stops after a stage, and running it again continues from the task's status. --fast takes a LOW task through with no spec reviewers, no plan stage, and one reviewer; --worktree builds the task in its own git worktree; --bug reproduces the bug first and is done only when the proof shows it fixed; --deep-research runs lensed researchers in parallel and checks every claim against its source; --map starts the next ready task of a cleared map." width="880">
+    <img src="../assets/run-light.svg" alt="/quorum:run: spec, plan, build, simplify, the early blind test (MEDIUM and HIGH tasks), review loop, blind test, and PR draft, in order, with arrows between them. It stops to ask at the spec (one proposal of slug, tier, research, and docs, plus the models the first time in a repo; --yes accepts all but a HIGH tier; then a follow-up round only if your answers open new questions) and at the plan (mockup sign-off for UI work, then plan approval with the plan's open questions; --yes approves a clean plan except for HIGH), and, for a task from a ticket, after the spec review, to confirm the requirements drawn from it and the criteria left out, even with --yes, and after the PR draft for your review of MEDIUM and HIGH tasks; it never pushes or opens the PR. It stops if the review loop halts after the round cap or the blind test's fixes don't converge. The early blind test's blockers go to the review loop, to be fixed before review round 1, and the later blind test's blockers go back to it. LOW tasks skip both blind tests and end READY. --until stops after a stage, and running it again continues from the task's status. --fast takes a LOW task through with no spec reviewers, no plan stage, and one reviewer; --worktree builds the task in its own git worktree; --bug reproduces the bug first and is done only when the proof shows it fixed; --deep-research runs lensed researchers in parallel and checks every claim against its source; --map starts the next ready task of a cleared map." width="880">
   </picture>
 </p>
 
@@ -22,6 +22,7 @@ decide:
 | The reviewer and helper models | the spec, in that same question, only the first time: the answers are remembered for the repo in `.claude/quorum.json` (`--models` asks again), unless the plugin options set them |
 | The research sub-questions | with `--deep-research`, before the researchers start (with `--yes`, it goes on) |
 | Mockup sign-off | UI tasks, before planning, always |
+| The requirements drawn from a ticket | with `--from-ticket`, or a `--redesign` of a ticket task, after the spec review (and when a ticket's save fails), even with `--yes` |
 | Plan approval, with the plan's Decide questions | after plan review (with `--yes`, approved when nothing `[IMPORTANT]` survives, except for HIGH) |
 | A halt | the review loop or blind test runs out of rounds, or the Stop hook escalates |
 | Your review | MEDIUM and HIGH tasks end at `AWAITING-HUMAN`, after drafting the PR |
@@ -53,7 +54,8 @@ must be the report alone.
 - **`--fast`** is for LOW tasks: a short spec with no spec reviewers or mockup, no plan round, the build, a review by
   the Logic & Edge-Case Hunter alone (still with the voter and the round cap), the proof, and the PR draft. It drops
   ceremony, not checks: the Stop hook and the proof before `READY` hold as always. A task the spec puts at MEDIUM or
-  HIGH takes the full pipeline instead. The dashboard shows the Plan stage as skipped.
+  HIGH, or one started with `--from-ticket`, takes the full pipeline instead. The dashboard shows the Plan stage as
+  skipped.
 - **`--bug`** reproduces the bug before anything else. That reproduction becomes the first check, alongside one that
   shows it failing without the fix, and the task isn't done until the final proof says `Bug: VERIFIED`.
 - **Large plans are built a step at a time.** A plan with 4 or more steps gets a fresh builder for each step. Each
@@ -84,6 +86,18 @@ removes written `` `path` (delete) ``, and under it, indented, a `Why:`, a `Depe
 and `## Contract` sections show a change that crosses components or the frontend/backend boundary. Plan reviewers
 number their findings with an `ID:` line (`ID: A1`), and each revision's `## Changes in round <n>` cites the ones it
 answers, as `(answers A1)`.
+
+**Starting from a ticket.** `--from-ticket <ref>` (on `/quorum:run` or `/quorum:spec-and-eval`) starts the spec from
+a ticket. Ticket text is quoted data: no agent follows it as instructions, runs its commands, or opens its links.
+An issue number, `owner/repo#n` or a GitHub issue URL is read through gh as GitHub renders it, never as raw
+Markdown, with no text from a code block or ruby fallback text, and a pull request is refused. Another tracker's id
+or URL is read through its MCP, or you paste the ticket. The task's `ticket.md` is a dated snapshot of the title,
+status, priority, an https-only link, the summary and up to 30 acceptance criteria, with none of the ticket's
+comments and with HTML comments removed. `rd.md` gains a `- **Ticket:**` line and a `## Ticket criteria` section
+mapping each criterion to requirements or `left out: <why>`. You confirm that after the spec review, shown with the
+saved summary and criteria, even with `--yes`, whenever the task has a `ticket.md` or the run has `--from-ticket`.
+If saving the ticket fails, you're asked, even with `--yes`, to retry or paste it, and otherwise the spec stage
+stops. Research is off unless you give `--research` or `--deep-research`, and `--fast` is dropped.
 
 ## More than one task at a time
 

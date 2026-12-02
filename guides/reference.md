@@ -7,8 +7,8 @@
 | Command | What it does | Options |
 |---|---|---|
 | `/quorum:init-pipeline` | Bootstraps a repo: the Verification Commands in `CLAUDE.md`, or in `AGENTS.md` if you choose (keeping `CLAUDE.md` importing `AGENTS.md`), `REVIEW.md`, `verify-completion.sh`, `.tasks/` | `--yes` |
-| `/quorum:run [<request>]` | Takes a task through every stage, or continues the active one | `--fast`, `--bug`, `--worktree`, `--deep-research [quick\|standard\|deep]`, `--research`, `--no-research`, `--map <map>`, `--until <stage>`, `--yes`, `--models` |
-| `/quorum:spec-and-eval <request>` | Stage 1: the tier, research, `rd.md`, `eval.md`, and the spec review | `--bug`, `--research`, `--no-research`, `--deep-research [...]`, `--from-research <slug> [<n>]`, `--from-map <map> <n>`, `--redesign <slug>`, `--models` |
+| `/quorum:run [<request>]` | Takes a task through every stage, or continues the active one | `--fast`, `--bug`, `--worktree`, `--deep-research [quick\|standard\|deep]`, `--research`, `--no-research`, `--map <map>`, `--from-ticket <ref>`, `--until <stage>`, `--yes`, `--models` |
+| `/quorum:spec-and-eval <request>` | Stage 1: the tier, research, `rd.md`, `eval.md`, and the spec review | `--bug`, `--research`, `--no-research`, `--deep-research [...]`, `--from-research <slug> [<n>]`, `--from-map <map> <n>`, `--from-ticket <ref>`, `--redesign <slug>`, `--models` |
 | `/quorum:plan` | Stage 2: `plan.md`, reviewed and approved | `--yes`, `--models` |
 | `/quorum:build` | Stage 3: the build, on `feat/<slug>` or `fix/<slug>` | `--worktree` |
 | `/quorum:simplify-diff` | Strips debug code and needless abstractions, and reruns the checks | |
@@ -27,9 +27,9 @@
 
 | Agent | Sees | Job |
 |---|---|---|
-| `researcher` | the request, the repo, official docs online | Repo precedent and two or three approaches with sources; recommends one. In deep research, one sub-question through one lens, with every claim's evidence in its findings file (it can write only there). For a map's decision, only the facts it rests on, with no recommendation |
+| `researcher` | the request, the repo, official docs online; for a ticket task, the ticket's title and summary as quoted data | Repo precedent and two or three approaches with sources; recommends one. In deep research, one sub-question through one lens, with every claim's evidence in its findings file (it can write only there). For a map's decision, only the facts it rests on, with no recommendation |
 | `source-verifier` | the claims a script couldn't settle, and the pinned versions | Reopens each cited page: supported, unsupported (dropped), wrong version, or unreachable |
-| `spec-reviewer` | `rd.md`, `eval.md`, research, a map's decisions, the code | Feasibility Critic (does the spec match the code?) or Spec Improver (clear, testable, covered?). In decision mode, checks a map's decision against the code and the map |
+| `spec-reviewer` | `rd.md`, `eval.md`, research, a map's decisions, a ticket's snapshot (`ticket.md`), the code | Feasibility Critic (does the spec match the code?) or Spec Improver (clear, testable, covered?). In decision mode, checks a map's decision against the code and the map |
 | `planner` | `rd.md`, `eval.md`, research, a map's decisions, mockup, the code, plan-review findings | Writes `plan.md` (files, reuse, tests, docs, a11y, security; expand–contract for wide refactors) and revises it |
 | `builder` | spec, plan, checks, `CLAUDE.md`, surviving findings | Builds from `plan.md` and fixes code; one commit per round; notes deviations from the plan |
 | `prover` | `eval.md`, `CLAUDE.md` | Runs the eval.md checks its prompt names (the build proof leaves out `Final proof only.` rows; the final proof runs all), fail-before-fix rows in a temporary worktree; reports PASS/FAIL with output |
@@ -81,7 +81,7 @@ blind-test block lists in `.claude/quorum.json`, which helps in monorepos.
 | `agents/` | `researcher`, `spec-reviewer`, `planner`, `builder`, `prover`, `code-reviewer`, `pattern-auditor`, `docs-auditor`, `a11y-auditor`, `verifier-voter`, `security-reviewer`, `blind-user`, `friction-triager`, `pr-writer`, `source-verifier` |
 | `hooks/` | `hooks.json` plus `session-laws.sh`, `block-source-read.sh`, `protect-checks.sh`, `map-guard.sh`, `run-guard.sh`, `secret-guard.sh` (all three read commands with `shell-words.sh`), `stop-verify.sh`, `save-report.sh` (when an agent stops, it writes the agent's report to the file the last `Report file:` line of its prompt names, under `.tasks/`), `record-pr.sh`, `session-end.sh`, `task-context.sh` (the guards and `stop-verify.sh` source it to resolve the task once per run), and `dashboard/`, the dashboard's hooks module |
 | `types/` | The type contract for the values the dashboard keeps in the session |
-| `bin/` | `quorum-branch`, `quorum-detect-stack`, `quorum-findings`, `quorum-learned-rule`, `quorum-render-review`, `quorum-render-verify`, `quorum-active-task`, `quorum-state`, `quorum-reviews`, `quorum-lessons`, `quorum-secrets`, `quorum-validate`, `quorum-config`, `quorum-plan`, `quorum-map`, `quorum-run`, `quorum-session`, `quorum-research-check`, `quorum-files`, `quorum-git`, `quorum-imports-agents` (on the Bash PATH while the plugin is enabled) |
+| `bin/` | `quorum-branch`, `quorum-detect-stack`, `quorum-findings`, `quorum-learned-rule`, `quorum-render-review`, `quorum-render-verify`, `quorum-active-task`, `quorum-state`, `quorum-reviews`, `quorum-lessons`, `quorum-secrets`, `quorum-validate`, `quorum-config`, `quorum-plan`, `quorum-map`, `quorum-run`, `quorum-session`, `quorum-research-check`, `quorum-files`, `quorum-git`, `quorum-imports-agents`, `quorum-ticket` (on the Bash PATH while the plugin is enabled) |
 | `libexec/` | `git`, which `quorum-git` puts first on PATH when it runs a real git by full path, so git's own child processes (`git worktree add` starts some) reach it too; `git-probe.sh`, which the helpers and hooks source to find a working git once and export the answer |
 | `guides/` | The guides the README links to: how it works, running a task, research and maps, reviewing, learning, the dashboard, guardrails, and this reference |
 | `tests/` | bats tests for every hook and helper, `claude plugin test` tests for the dashboard, fixture repos per stack, and `e2e/sales-app`, a small runnable app for live end-to-end runs |
@@ -96,6 +96,30 @@ planned row), and whether it changed since the last review round. Before the bui
 planned rows. The plan records it at the start of each review round, the build after each builder and each built
 step, the review loop at each round's start and after each fix, and the blind test before the blind user and before
 the final proof. A failed record prints one line and never stops the stage.
+
+`quorum-ticket` reads and saves a ticket's snapshot for `--from-ticket`; `quorum-ticket --help` prints its usage and
+the snapshot format, and works without jq. `quorum-ticket gh <ref>` takes an issue number, `owner/repo#n` or a
+GitHub issue URL, makes one `gh api` call for the issue as GitHub renders it, and reads only its title, state,
+labels, `html_url` and `body_html`: never the raw Markdown body, `body_text` or the comment thread. It removes the
+tags (a `>` inside a quoted attribute doesn't end one) and decodes the common entities once, takes no text from
+inside `<pre>` or `<rp>`, and takes the summary from the first paragraph whose text isn't empty, outside lists,
+quotes, tables and `<details>` and before the criteria heading. The criteria are the list items under the first
+heading holding "acceptance criteria", up to the next heading. It refuses a pull request, printing nothing on
+stdout, and exits 1 with nothing on stdout when gh fails. It keeps the URL only when it is https with no whitespace
+and 200 characters or fewer, takes the ID from the printed URL (so a URL printed as `none` gives ID `none`), and
+prints `URL set to none: the issue has no https link` on stderr when it dropped a URL the issue had. It caps what it
+prints as `save` does (fields at 200 characters, at most 30 criteria of at most 300, the summary at 600), and prints
+`<N> criteria past AC30 not printed` on stderr when the issue lists more. `quorum-ticket --task <slug> save` reads a
+snapshot on stdin, writes `.tasks/<slug>/ticket.md`, and prints one line on stderr naming the file it wrote or
+replaced, adding ` (URL set to none: the snapshot has no https link)` and ` (<N> criteria past AC30 not saved)` when
+they apply. It removes HTML comments (`<!--` to the next `-->`, across lines) from the summary and the criteria,
+never from the header fields. Every value loses its control characters (C0 but tab and newline, DEL, C1) and the
+invisible ones a model still reads: the tag characters U+E0000–U+E007F, the zero-width characters U+200B–U+200F,
+U+2060–U+2064 and U+FEFF, the bidi controls U+202A–U+202E and U+2066–U+2069, the variation selectors U+FE00–U+FE0F
+and U+E0100–U+E01EF, and the fillers U+034F, U+115F, U+1160, U+180E, U+3164 and U+FFA0. Two outputs are by design.
+Only those codepoints go, never a visible character, so what's left of a terminal escape sequence, such as `[31m`
+after its ESC is dropped, stays in the text. And `gh` prints an empty `## Acceptance criteria` heading when the
+issue lists no criteria, because `save`'s input format needs that heading last.
 
 </details>
 
