@@ -24,6 +24,37 @@ crits() {
   printf -- '- **URL:** https://github.com/octo/app/issues/12\n- **Title:** T\n\n## Summary\ns\n\n## Acceptance criteria\n'
   for i in $(seq "$1"); do printf -- '- item %s\n' "$i"; done
 }
+# stub_gh: a fake gh first on PATH. It appends its arguments to $GH_LOG one per line, then an --end-- line. When
+# $GH_FAIL is set it prints $GH_FAIL_OUT on stdout (if set), as gh api prints the error body, and $GH_FAIL on stderr,
+# and exits 1; else it prints $GH_JSON.
+stub_gh() {
+  mkdir -p "$BATS_TEST_TMPDIR/stub"
+  cat > "$BATS_TEST_TMPDIR/stub/gh" <<'SH'
+#!/bin/sh
+printf '%s\n' "$@" >> "$GH_LOG"
+printf '%s\n' --end-- >> "$GH_LOG"
+if [ -n "${GH_FAIL:-}" ]; then
+  if [ -n "${GH_FAIL_OUT:-}" ]; then printf '%s\n' "$GH_FAIL_OUT"; fi
+  printf '%s\n' "$GH_FAIL" >&2
+  exit 1
+fi
+printf '%s\n' "$GH_JSON"
+SH
+  chmod +x "$BATS_TEST_TMPDIR/stub/gh"
+  export GH_LOG="$BATS_TEST_TMPDIR/gh.log"
+  : > "$GH_LOG"
+  export PATH="$BATS_TEST_TMPDIR/stub:$PATH"
+}
+# html BODY_HTML: canned issue JSON for octo/app#12 holding BODY_HTML, as gh api prints it with the full+json type.
+html() {
+  jq -nc --arg h "$1" '{number: 12, title: "T", state: "OPEN", labels: [], html_url: "https://github.com/octo/app/issues/12",
+    body_html: $h}'
+}
+# ghrun REF: run quorum-ticket gh REF with stdout and stderr in $(IN out) and $(IN err), its exit status in $st.
+ghrun() { "$BIN/quorum-ticket" gh "$1" > "$(IN out)" 2> "$(IN err)" && st=0 || st=$?; }
+# summary / crit: the summary line and the criteria lines of the last ghrun's snapshot.
+summary() { sed -n '/^## Summary$/{n;p;}' "$(IN out)"; }
+crit() { sed -n '/^## Acceptance criteria$/,$p' "$(IN out)" | sed -n 's/^- //p'; }
 
 @test "save writes ticket.md in the snapshot format and drops other sections" {
   cat > "$(IN in.md)" <<'MD'
@@ -342,6 +373,267 @@ MD
   refute grep -qE 'Secret|hidden|javascript|item' "$(IN err)"
 }
 
+@test "gh asks gh api for the rendered issue for each ref form, and refuses anything else" {
+  stub_gh
+  export GH_JSON; GH_JSON=$(html '<p>text</p>')
+  for pair in '12|repos/{owner}/{repo}/issues/12' 'octo/app#12|repos/octo/app/issues/12' \
+    'https://github.com/octo/app/issues/12|repos/octo/app/issues/12'; do
+    : > "$GH_LOG"
+    ghrun "${pair%%|*}"
+    [ "$st" -eq 0 ]
+    printf '%s\n' api -H 'Accept: application/vnd.github.full+json' "${pair#*|}" --end-- > "$(IN want.log)"
+    diff "$(IN want.log)" "$GH_LOG"
+  done
+
+  : > "$GH_LOG"
+  for ref in octo/app '#12' 'octo/app#12x' 'o;x/app#1' http://github.com/octo/app/issues/12 \
+    https://evil.example/octo/app/issues/12 '12; rm -rf x' "$(printf '12\n13')" ''; do
+    run "$BIN/quorum-ticket" gh "$ref"
+    [ "$status" -eq 2 ]
+    [ "$output" = "quorum-ticket: $ref isn't a GitHub issue reference (a number, owner/repo#n, or https://github.com/owner/repo/issues/n)" ]
+  done
+  [ ! -s "$GH_LOG" ]
+  [ ! -e x ]
+}
+
+@test "gh prints nothing and exits 1 when gh fails" {
+  stub_gh
+  export GH_FAIL GH_FAIL_OUT
+  for pair in 'HTTP 404: Not Found|{"message":"Not Found","status":"404"}' 'HTTP 410: Gone|{"message":"Gone","status":"410"}'; do
+    GH_FAIL=${pair%%|*} GH_FAIL_OUT=${pair#*|}
+    ghrun 12
+    [ "$st" -eq 1 ]
+    [ ! -s "$(IN out)" ]
+    has "$(cat "$(IN err)")" "$GH_FAIL"
+  done
+
+  # gh printing something jq can't read is a failure too, with nothing on stdout.
+  unset GH_FAIL GH_FAIL_OUT
+  export GH_JSON='not json'
+  ghrun 12
+  [ "$st" -eq 1 ]
+  [ ! -s "$(IN out)" ]
+
+  # With no gh on PATH: a PATH holding only what the script needs.
+  mkdir "$BATS_TEST_TMPDIR/nogh"
+  for t in bash jq dirname; do ln -s "$(type -P "$t")" "$BATS_TEST_TMPDIR/nogh/$t"; done
+  PATH="$BATS_TEST_TMPDIR/nogh" "$BIN/quorum-ticket" gh 12 > "$(IN out)" 2> "$(IN err)" && st=0 || st=$?
+  [ "$st" -eq 1 ]
+  [ ! -s "$(IN out)" ]
+  [ "$(cat "$(IN err)")" = "quorum-ticket: gh isn't installed" ]
+}
+
+@test "gh refuses a pull request and takes the ID from html_url" {
+  stub_gh
+  export GH_JSON; GH_JSON=$(jq -nc '{number: 12, title: "Secret", state: "OPEN", labels: [], pull_request: {},
+    html_url: "https://github.com/octo/app/pull/12", body_html: "<p>hidden</p>"}')
+  ghrun 12
+  [ "$st" -eq 2 ]
+  [ ! -s "$(IN out)" ]
+  [ "$(cat "$(IN err)")" = "quorum-ticket: 12 is a pull request, not an issue" ]
+
+  # A transferred issue: asked for octo/app#12, gh answers with the issue where it lives now.
+  GH_JSON=$(jq -nc '{number: 7, title: "T", state: "OPEN", labels: [], html_url: "https://github.com/octo/moved/issues/7",
+    body_html: ""}')
+  ghrun 'octo/app#12'
+  [ "$st" -eq 0 ]
+  grep -qxF -- '- **ID:** octo/moved#7' "$(IN out)"
+  grep -qxF -- '- **URL:** https://github.com/octo/moved/issues/7' "$(IN out)"
+  [ ! -s "$(IN err)" ]
+}
+
+@test "gh cleans every value it prints after decoding entities and prints none for a URL that is not https" {
+  stub_gh
+  # The title, built by jq from codepoints so no invisible character sits in this file: A, ESC, BEL, U+E0041, U+200B,
+  # U+FE0F, B. Entities in a title are never decoded.
+  export GH_JSON; GH_JSON=$(jq -nc '{title: ([65, 27, 7, 917569, 8203, 65039, 66] | implode), state: "OPEN", labels: [],
+    html_url: "https://github.com/octo/app/issues/12",
+    body_html: "<p>x&#27;[31m&#x200B;y&#xE0041;&#233;&#xE9;&#xe9;&nbsp;&quot;&#39;&apos;&#X1B;z</p><h2>Acceptance criteria</h2><ul><li>a&#7;b&#x9B;c</li></ul>"}')
+  ghrun 12
+  [ "$st" -eq 0 ]
+  grep -qxF -- '- **Title:** AB' "$(IN out)"
+  [ "$(summary)" = "x[31myééé \"''z" ]
+  [ "$(crit)" = "abc" ]
+  run bash -c "LC_ALL=C grep -c \"\$(printf '[\\001-\\010\\013-\\037\\177]')\" '$(IN out)'"
+  [ "$output" = "0" ]
+  run bash -c "LC_ALL=C grep -c \"\$(printf '\\302\\233')\" '$(IN out)'"
+  [ "$output" = "0" ]
+  [ ! -s "$(IN err)" ]
+  GH_JSON=$(jq -nc '{title: "Fix &amp; escaping", state: "OPEN", labels: [], html_url: "https://github.com/octo/app/issues/12",
+    body_html: ""}')
+  ghrun 12
+  grep -qxF -- '- **Title:** Fix &amp; escaping' "$(IN out)"
+
+  # Both sides of each bound a decoded codepoint must sit in: 1 is decoded (then cleaned), 0 isn't; U+D7FF and U+E000
+  # are, the surrogates U+D800 and U+DFFF aren't; U+10FFFF is, U+110000 isn't.
+  GH_JSON=$(html '<h2>Acceptance criteria</h2><ul><li>p&#1;q</li><li>a&#xD7FF;b</li><li>a&#xE000;b</li><li>a&#x10FFFF;b</li><li>a&#0;b</li><li>a&#xD800;b</li><li>a&#xDFFF;b</li><li>a&#x110000;b</li></ul>')
+  ghrun 12
+  [ "$st" -eq 0 ]
+  crit > "$(IN got)"
+  jq -nr '"pq", ([97, 55295, 98], [97, 57344, 98], [97, 1114111, 98] | implode), "a&#0;b", "a&#xD800;b", "a&#xDFFF;b",
+    "a&#x110000;b"' > "$(IN want)"
+  diff "$(IN want)" "$(IN got)"
+
+  # The URL follows save's rule: only https, with no whitespace, in 200 characters or fewer; else none. The ID comes
+  # from the printed URL, so a URL printed as none never carries an ID. A URL the issue had, set to none, gets one
+  # stderr line; stdout never holds it.
+  x167=$(printf 'x%.0s' $(seq 167))
+  long="https://github.com/${x167}x/app/issues/12"
+  [ "$(printf '%s' "$long" | wc -c | tr -d ' ')" -eq 201 ]
+  for url in 'javascript:alert(1)' 'http://github.com/octo/app/issues/12' 'https://github.com/octo/app/issues/1 2' \
+    "$long" ''; do
+    GH_JSON=$(jq -nc --arg u "$url" '{title: "T", state: "OPEN", labels: [], html_url: $u, body_html: ""}')
+    ghrun 12
+    [ "$st" -eq 0 ]
+    grep -qxF -- '- **URL:** none' "$(IN out)"
+    grep -qxF -- '- **ID:** none' "$(IN out)"
+    refute grep -q 'URL set to none' "$(IN out)"
+    if [ -n "$url" ]; then
+      [ "$(cat "$(IN err)")" = "quorum-ticket: URL set to none: the issue has no https link" ]
+    else
+      [ ! -s "$(IN err)" ]
+    fi
+  done
+  kept="https://github.com/$x167/app/issues/12"
+  [ "$(printf '%s' "$kept" | wc -c | tr -d ' ')" -eq 200 ]
+  GH_JSON=$(jq -nc --arg u "$kept" '{title: "T", state: "OPEN", labels: [], html_url: $u, body_html: ""}')
+  ghrun 12
+  [ "$st" -eq 0 ]
+  grep -qxF -- "- **URL:** $kept" "$(IN out)"
+  grep -qxF -- "- **ID:** $x167/app#12" "$(IN out)"
+  [ ! -s "$(IN err)" ]
+
+  # Every value is capped as save caps it: fields at 200 characters, at most 30 criteria of at most 300, and the ones
+  # past AC30 are counted on stderr.
+  long_title=$(printf 'é%.0s' $(seq 500))
+  long_status=$(printf 's%.0s' $(seq 400))
+  long_prio="priority$(printf ' %.0s' $(seq 300))p1"
+  long_ac=$(printf 'x%.0s' $(seq 400))
+  body="<h2>Acceptance criteria</h2><ul><li>$long_ac</li>$(for i in $(seq 2 35); do printf '<li>item %s</li>' "$i"; done)</ul>"
+  GH_JSON=$(jq -nc --arg t "$long_title" --arg s "$long_status" --arg p "$long_prio" --arg b "$body" \
+    '{title: $t, state: $s, labels: [{name: $p}], html_url: "https://github.com/octo/app/issues/12", body_html: $b}')
+  ghrun 12
+  [ "$st" -eq 0 ]
+  title=$(sed -n 's/^- \*\*Title:\*\* //p' "$(IN out)")
+  [ "$(printf '%s\n' "$title" | chars)" -eq 200 ]
+  [ "$title" = "$(printf 'é%.0s' $(seq 200))" ]
+  iconv -f UTF-8 -t UTF-8 "$(IN out)" > /dev/null
+  [ "$(sed -n 's/^- \*\*Status:\*\* //p' "$(IN out)" | chars)" -eq 200 ]
+  [ "$(sed -n 's/^- \*\*Priority:\*\* //p' "$(IN out)" | chars)" -eq 200 ]
+  [ "$(crit | wc -l | tr -d ' ')" -eq 30 ]
+  [ "$(crit | chars)" -eq 300 ]
+  crit | grep -qx 'item 30'
+  refute grep -q 'item 31' "$(IN out)"
+  [ "$(cat "$(IN err)")" = "quorum-ticket: 5 criteria past AC30 not printed" ]
+
+  body="<h2>Acceptance criteria</h2><ul>$(for i in $(seq 30); do printf '<li>item %s</li>' "$i"; done)</ul>"
+  GH_JSON=$(html "$body")
+  ghrun 12
+  [ "$st" -eq 0 ]
+  [ "$(crit | wc -l | tr -d ' ')" -eq 30 ]
+  [ ! -s "$(IN err)" ]
+}
+
+@test "gh extracts the priority, summary and acceptance criteria from body_html" {
+  stub_gh
+  w=$(words)
+  # The summary candidate: the 703-character words, with the second word in <code> and the third in a link.
+  para="<p>${w:0:10} <code>${w:11:10}</code> <a href=\"https://example.com/a>b\">${w:22:10}</a>${w:32}</p>"
+  body="<h3>Describe</h3><pre><code>code here</code></pre><blockquote><p>quoted</p></blockquote>"
+  body="$body<ul><li><p>in a list</p></li></ul><table><tr><td><p>in a table</p></td></tr></table>"
+  body="$body<details><p>folded</p></details>$para"
+  body="$body<h3 dir=\"auto\">Acceptance Criteria (proposal)</h3>"
+  body="$body<ul><li><input type=\"checkbox\" disabled> a</li><li>b<ul><li>b1</li></ul></li></ul><p>note</p>"
+  body="$body<ol><li><code>c</code> &amp; d</li><li>&amp;lt;x&amp;gt;</li><li> </li></ol>"
+  body="$body<h3>Next</h3><ul><li>not a criterion</li></ul>"
+  export GH_JSON; GH_JSON=$(jq -nc --arg b "$body" '{number: 12, title: "T", state: "OPEN",
+    labels: [{name: "bug"}, {name: "priority-escalation"}, {name: "Priority: P1"}, {name: "p2"}],
+    html_url: "https://github.com/octo/app/issues/12", body_html: $b}')
+  ghrun 12
+  [ "$st" -eq 0 ]
+  cat > "$(IN want.md)" <<MD
+- **Tracker:** github
+- **ID:** octo/app#12
+- **URL:** https://github.com/octo/app/issues/12
+- **Title:** T
+- **Status:** open
+- **Priority:** Priority: P1
+
+## Summary
+${w:0:593}…
+
+## Acceptance criteria
+- a
+- b
+- b1
+- c & d
+- &lt;x&gt;
+MD
+  diff "$(IN want.md)" "$(IN out)"
+  [ ! -s "$(IN err)" ]
+
+  # The snapshot is what save reads.
+  "$BIN/quorum-ticket" --task demo save < "$(IN out)" 2> /dev/null
+  [ "$(field ID)" = "octo/app#12" ]
+  grep -qxF -- '- AC5: &lt;x&gt;' .tasks/demo/ticket.md
+
+  # An entity name outside the list stays as written.
+  GH_JSON=$(html '<p>&copy; 2026</p>')
+  ghrun 12
+  [ "$(summary)" = "&copy; 2026" ]
+
+  # Any heading level and case.
+  GH_JSON=$(html '<p>s</p><h2>ACCEPTANCE CRITERIA</h2><ul><li>x</li></ul>')
+  ghrun 12
+  [ "$(crit)" = "x" ]
+
+  # No criteria heading: no criteria.
+  GH_JSON=$(html '<p>Just a paragraph.</p><h2>Notes</h2><ul><li>x</li></ul>')
+  ghrun 12
+  [ "$(summary)" = "Just a paragraph." ]
+  [ "$(tail -n 1 "$(IN out)")" = "## Acceptance criteria" ]
+
+  # The criteria heading first, with paragraphs under it and after it: none of them is the summary.
+  GH_JSON=$(html '<h2>Acceptance criteria</h2><p>The page loads fast.</p><ul><li>a</li></ul><h2>Context</h2><p>Later paragraph.</p>')
+  ghrun 12
+  [ "$(summary)" = "" ]
+  [ "$(crit)" = "a" ]
+  refute grep -qE 'loads fast|Later' "$(IN out)"
+
+  # No text from inside <pre> or <rp>: a pre tag leaves a space, rp leaves nothing.
+  GH_JSON=$(html '<p>Fix<ruby>x<rp>(hidden)</rp><rt>y</rt></ruby></p><h2>Acceptance criteria</h2><ul><li>see<pre><code>%% hidden</code></pre>this</li></ul>')
+  ghrun 12
+  [ "$(summary)" = "Fixxy" ]
+  [ "$(crit)" = "see this" ]
+  refute grep -q 'hidden' "$(IN out)"
+
+  # A > inside a quoted attribute doesn't end the tag.
+  GH_JSON=$(html '<p><img alt="a>hidden" src="x">shown</p>')
+  ghrun 12
+  [ "$(summary)" = "shown" ]
+  refute grep -q 'hidden' "$(IN out)"
+
+  # A first paragraph with no text (a screenshot) isn't the summary; the next one is.
+  GH_JSON=$(html '<p><a href="x"><img src="y"></a></p><p>real</p>')
+  ghrun 12
+  [ "$(summary)" = "real" ]
+}
+
+@test "gh gives an empty summary and no criteria when body_html is missing" {
+  stub_gh
+  printf -- '- **Tracker:** github\n- **ID:** octo/app#12\n- **URL:** https://github.com/octo/app/issues/12\n- **Title:** T\n- **Status:** closed\n- **Priority:** none\n\n## Summary\n\n## Acceptance criteria\n' \
+    > "$(IN want.md)"
+  export GH_JSON
+  for b in '{body_html: null}' '{}' '{body_html: ""}'; do
+    GH_JSON=$(jq -nc "{title: \"T\", state: \"CLOSED\", labels: [], html_url: \"https://github.com/octo/app/issues/12\"} + $b")
+    ghrun 12
+    [ "$st" -eq 0 ]
+    diff "$(IN want.md)" "$(IN out)"
+    [ ! -s "$(IN err)" ]
+  done
+  refute grep -nE '[.](body|body_text|comments)([^_a-zA-Z]|$)|comments_url|/comments' "$BIN/quorum-ticket"
+}
+
 @test "help prints the usage and format without jq" {
   # A PATH of only the tools the help needs, so jq isn't found though the system has it. type -P, since command -v
   # printf names the builtin.
@@ -351,10 +643,10 @@ MD
     PATH="$BATS_TEST_TMPDIR/nojq" "$BIN/quorum-ticket" "$flag" > "$(IN out)" 2> "$(IN err)" && st=0 || st=$?
     [ "$st" -eq 0 ]
     [ ! -s "$(IN err)" ]
-    [ "$(head -n 1 "$(IN out)")" = "usage: quorum-ticket --task SLUG save | quorum-ticket --help" ]
+    [ "$(head -n 1 "$(IN out)")" = "usage: quorum-ticket --task SLUG save | quorum-ticket gh REF | quorum-ticket --help" ]
     out=$(cat "$(IN out)")
-    for want in 'quorum-ticket --task SLUG save' '"- **Tracker:**"' '"## Acceptance criteria"' 'Each field is cut to 200' \
-      'HTML comments'; do
+    for want in 'quorum-ticket gh REF' 'quorum-ticket --task SLUG save' '"- **Tracker:**"' '"## Acceptance criteria"' \
+      'Each field is cut to 200' 'HTML comments' 'body_html' 'criteria past AC30 not printed' 'pull request'; do
       has "$out" "$want"
     done
     refute grep -q '^#' "$(IN out)"

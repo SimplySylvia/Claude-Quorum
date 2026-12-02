@@ -1,8 +1,41 @@
 #!/usr/bin/env bash
-# Save a ticket's snapshot as a task's ticket.md: quoted data from the tracker, sanitized and capped.
+# Read a GitHub issue into a snapshot, and save a ticket's snapshot as a task's ticket.md: quoted data from the
+# tracker, sanitized and capped.
 #
 #   quorum-ticket -h | --help        print this help (the usage and the snapshot format) on stdout and exit 0; works
 #                                    without jq. Every other subcommand exits 2 with "needs jq" when jq is missing.
+#   quorum-ticket gh REF             read a GitHub issue as GitHub renders it and print its snapshot (save's input
+#                                    format, below) on stdout. REF is an issue number (in the current repo),
+#                                    owner/repo#N, or https://github.com/owner/repo/issues/N; anything else exits 2
+#                                    and runs nothing. It makes one call, gh api -H 'Accept:
+#                                    application/vnd.github.full+json' repos/OWNER/REPO/issues/N (with
+#                                    repos/{owner}/{repo} as written for a number, which gh fills in), and reads only
+#                                    title, state, labels[].name, html_url, body_html and whether a pull_request key
+#                                    is there: never the Markdown source, the plain-text rendering or the issue's
+#                                    comment thread. A pull request exits 2 with "quorum-ticket: REF is a pull
+#                                    request, not an issue" and prints nothing on stdout. The snapshot holds the
+#                                    tracker (github), the ID, the URL, the title, the state in lower case as the
+#                                    Status, the first label matching "(priority[: /-]*)?(p0-p4|urgent|high|medium|
+#                                    low)" (any case) as the Priority, else "none", the Summary and the criteria.
+#                                    From body_html, the Summary is the text of the first <p> whose text isn't empty,
+#                                    outside any <li>, <blockquote>, <table> or <details> and before the criteria
+#                                    heading. The criteria are the <li> items after the first <h1>-<h6> whose text
+#                                    holds "acceptance criteria" (any case), up to the next heading; an item's text
+#                                    ends where a nested <ul> or <ol> starts, and an empty item is dropped. No text
+#                                    inside <pre> or <rp> is ever taken (a <pre> tag leaves a space). Tags are removed
+#                                    (a ">" inside a quoted attribute doesn't end one), whitespace runs become one
+#                                    space, and then the entities &amp;, &lt;, &gt;, &quot;, &#39;, &apos;, &nbsp; (a
+#                                    space), &#N; and &#xH; are decoded once; any other &name; stays as written. The
+#                                    title and labels are never decoded. Every value it prints is then cleaned and
+#                                    capped as save cleans and caps it: fields at 200 characters, the summary at 600,
+#                                    and at most 30 criteria of at most 300. The URL is html_url under save's URL
+#                                    rule, and the ID is owner/repo#N only when the printed URL is a github.com issue
+#                                    URL, else "none". The "## Acceptance criteria" heading is printed even when no
+#                                    items follow, since save's input needs it. After stdout, stderr gets
+#                                    "quorum-ticket: URL set to none: the issue has no https link" when a URL the
+#                                    issue had prints as none, then "quorum-ticket: N criteria past AC30 not printed"
+#                                    when it lists more than 30; neither holds ticket text. Exits 1, printing nothing
+#                                    on stdout, when gh is missing or fails (gh's error is on stderr).
 #   quorum-ticket --task SLUG save   read a snapshot on stdin and write .tasks/SLUG/ticket.md in the repo root,
 #                                    replacing any earlier one. The snapshot is "- **Tracker:**", "- **ID:**",
 #                                    "- **URL:**", "- **Title:**", "- **Status:**" and "- **Priority:**" lines, then
@@ -50,6 +83,7 @@ def https: if test("^https://\\S+$") and length <= 200 then . else "none" end;
 def cap($n): .[0:$n];
 def wordcap($n): if length <= $n then . else .[0:$n - 1] | (sub("\\s+\\S*$"; "") as $w | if $w == "" then . else $w end) + "…" end;
 def uncomment: gsub("<!--[\\s\\S]*?-->"; "") | sub("<!--[\\s\\S]*"; "");
+def one: clean | gsub("[\t\n]"; " ") | strip;
 JQ
 
 # The snapshot (all of stdin, one string) to a first line holding how many criteria past AC30 weren't saved (0 when
@@ -95,8 +129,86 @@ gsub("\r"; "") | split("\n") as $l
 | join("\n")
 JQ
 
+# A GitHub issue (gh api's full+json response) to a first line holding how many criteria past AC30 weren't printed
+# (0 when none), then a snapshot in save's input format. body_html is read as tokens: an HTML comment, a tag (quoted
+# attribute values may hold ">"), a run of text, or a lone "<" (text). One reduce walks them, keeping the open <li>
+# texts (null for an item that isn't a criterion), the open <p> and heading texts, the <blockquote>/<table>/<details>
+# and <pre>/<rp> depths, and crit: 0 before the criteria heading, 1 in its section, 2 after it.
+IFS= read -r -d '' GH_JSON_JQ <<'JQ' || true
+def hex: explode | reduce .[] as $c (0; . * 16 + (if $c >= 97 then $c - 87 elif $c >= 65 then $c - 55 else $c - 48 end));
+# A codepoint jq 1.6's implode accepts (1.6 aborts on a surrogate or one past U+10FFFF), else null.
+def cp: if . != null and . > 0 and . <= 1114111 and (. < 55296 or . > 57343) then [.] | implode else null end;
+def ent: gsub("&(?<e>#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-z]+);"; .e as $e
+  | ({amp: "&", lt: "<", gt: ">", quot: "\"", apos: "'", nbsp: " "}[$e]
+     // (if $e | test("^#[xX]") then $e[2:] | hex elif $e | startswith("#") then $e[1:] | tonumber else null end | cp)
+     // "&" + $e + ";"));
+def txt: gsub("\\s+"; " ") | strip | ent | one;
+def top: .li[(.li | length) - 1];
+def put($s): (if (.p | type) == "string" then .p += $s else . end)
+  | (if (.h | type) == "string" then .h += $s else . end)
+  | (if (top | type) == "string" then .li[(.li | length) - 1] += $s else . end);
+def emit($t): if ($t | type) == "string" and ($t | txt) != "" then .items += [$t | txt] else . end;
+def down($k): .[$k] = ([.[$k] - 1, 0] | max);
+. as $j
+| reduce ((.body_html // "") | scan("<!--[\\s\\S]*?-->|<(?:[^>\"']|\"[^\"]*\"|'[^']*')*>|[^<]+|<")) as $t
+    ({crit: 0, block: 0, skip: 0, li: [], p: null, h: null, sum: null, items: []};
+    if ($t | length) > 1 and ($t | startswith("<")) then
+      ($t | startswith("</")) as $close
+      | ((($t | capture("^</?(?<g>[A-Za-z][A-Za-z0-9]*)") | .g | ascii_downcase)) // "") as $g
+      | if $g == "p" then
+          if $close then (if (.p | type) == "string" and (.p | txt) != "" then .sum = (.p | txt) else . end) | .p = null
+          elif .sum == null and .crit == 0 and .block == 0 and (.li | length) == 0 then .p = ""
+          else . end
+        elif ($g | test("^h[1-6]$")) then
+          if $close then
+            (if .crit == 0 and (.h | type) == "string" and (.h | txt | ascii_downcase | contains("acceptance criteria"))
+             then .crit = 1 else . end) | .h = null
+          else (if .crit == 1 then .crit = 2 else . end) | .h = "" end
+        elif $g == "li" then
+          if $close then (if (.li | length) > 0 then top as $x | .li = .li[0:-1] | emit($x) else . end)
+          else .li += [if .crit == 1 then "" else null end] end
+        elif $g == "ul" or $g == "ol" then
+          if $close or (top | type) != "string" then . else top as $x | emit($x) | .li[(.li | length) - 1] = null end
+        elif $g == "blockquote" or $g == "table" or $g == "details" then
+          if $close then down("block") else .block += 1 end
+        elif $g == "pre" then put(" ") | if $close then down("skip") else .skip += 1 end
+        elif $g == "rp" then if $close then down("skip") else .skip += 1 end
+        else . end
+    elif .skip == 0 then put($t)
+    else . end)
+| . as $r
+| ($j.html_url // "" | one | https) as $url
+| (($url | capture("^https://github\\.com/(?<o>[A-Za-z0-9_.-]+)/(?<r>[A-Za-z0-9_.-]+)/issues/(?<n>[0-9]+)$")
+   | "\(.o)/\(.r)#\(.n)") // "none") as $id
+| (first(($j.labels // [])[] | (.name // "") | strings
+     | select(test("^(priority[: /-]*)?(p[0-4]|urgent|high|medium|low)$"; "i"))) // "none" | one | cap(200)) as $priority
+| ($r.sum // "" | wordcap(600)) as $summary
+| [([($r.items | length) - 30, 0] | max | tostring),
+   "- **Tracker:** github",
+   "- **ID:** " + $id,
+   "- **URL:** " + $url,
+   "- **Title:** " + ($j.title // "" | one | cap(200)),
+   "- **Status:** " + ($j.state // "" | ascii_downcase | one | cap(200)),
+   "- **Priority:** " + $priority,
+   "",
+   "## Summary"]
+  + (if $summary == "" then [] else [$summary] end)
+  + ["", "## Acceptance criteria"]
+  + ($r.items | .[0:30] | map("- " + cap(300)))
+| join("\n")
+JQ
+
+# True when the issue had a URL (after cleaning) that GH_JSON_JQ prints as none.
+IFS= read -r -d '' GH_LOST_URL_JQ <<'JQ' || true
+(.html_url // "" | one) as $u | $u != "" and ($u | https) == "none"
+JQ
+
 SLUG_RE='^[A-Za-z0-9][A-Za-z0-9._-]*$'
-usage="usage: quorum-ticket --task SLUG save | quorum-ticket --help"
+# The three ref forms gh is given: a number, owner/repo#N, and an issue URL.
+NUM_RE='^[0-9]+$'
+SHORT_RE='^([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)#([0-9]+)$'
+URL_RE='^https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/issues/([0-9]+)$'
+usage="usage: quorum-ticket --task SLUG save | quorum-ticket gh REF | quorum-ticket --help"
 
 case "${1:-}" in
   -h|--help)
@@ -133,6 +245,28 @@ case "${1:-}" in
     [ "$past" -gt 0 ] && note="$note ($past criteria past AC30 not saved)"
     mv "$tmp" "$DIR/ticket.md" || exit 1
     echo "quorum-ticket: $verb .tasks/$task/ticket.md in the repo root$note" >&2
+    ;;
+  gh)
+    [ $# -eq 2 ] || die "$usage"
+    ref=$2
+    if [[ $ref =~ $NUM_RE ]]; then path="repos/{owner}/{repo}/issues/$ref"
+    elif [[ $ref =~ $SHORT_RE ]] || [[ $ref =~ $URL_RE ]]; then
+      path="repos/${BASH_REMATCH[1]}/${BASH_REMATCH[2]}/issues/${BASH_REMATCH[3]}"
+    else
+      die "$ref isn't a GitHub issue reference (a number, owner/repo#n, or https://github.com/owner/repo/issues/n)"
+    fi
+    command -v gh >/dev/null 2>&1 || { echo "quorum-ticket: gh isn't installed" >&2; exit 1; }
+    # On a failure gh api prints the error body on stdout: it goes with json, never read.
+    json=$(gh api -H 'Accept: application/vnd.github.full+json' "$path") || exit 1
+    printf '%s' "$json" | jq -e 'type == "object" and has("pull_request")' >/dev/null 2>&1 \
+      && die "$ref is a pull request, not an issue"
+    out=$(printf '%s' "$json" | jq -r "$JQ_LIB $GH_JSON_JQ") || exit 1
+    past=${out%%$'\n'*}
+    printf '%s\n' "${out#*$'\n'}"
+    if printf '%s' "$json" | jq -e "$JQ_LIB $GH_LOST_URL_JQ" >/dev/null 2>&1; then
+      echo "quorum-ticket: URL set to none: the issue has no https link" >&2
+    fi
+    if [ "$past" -gt 0 ]; then echo "quorum-ticket: $past criteria past AC30 not printed" >&2; fi
     ;;
   *) die "$usage" ;;
 esac
