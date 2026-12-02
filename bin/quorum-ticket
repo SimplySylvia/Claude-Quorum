@@ -49,6 +49,22 @@
 #                                    none and " (N criteria past AC30 not saved)" when more than 30 criteria came in,
 #                                    in that order; nothing on stdout. stderr never holds ticket text.
 #
+# An example snapshot:
+#
+#   - **Tracker:** github
+#   - **ID:** octo/app#12
+#   - **URL:** https://github.com/octo/app/issues/12
+#   - **Title:** Export fails on commas
+#   - **Status:** open
+#   - **Priority:** P1
+#
+#   ## Summary
+#   Exporting a row whose name holds a comma splits it into two columns.
+#
+#   ## Acceptance criteria
+#   - A name with a comma exports as one quoted column
+#   - The export test covers it
+#
 # Every value loses its control characters (C0 but tab and newline, DEL, C1) and the invisible ones a model still
 # reads (tag characters, zero-width characters, U+2060-U+2064, U+FEFF, bidi controls, the variation selectors
 # U+FE00-U+FE0F and U+E0100-U+E01EF, and the fillers U+034F, U+115F, U+1160, U+180E, U+3164 and U+FFA0). Only those
@@ -204,6 +220,7 @@ IFS= read -r -d '' GH_LOST_URL_JQ <<'JQ' || true
 JQ
 
 SLUG_RE='^[A-Za-z0-9][A-Za-z0-9._-]*$'
+SLUG_RULE="a slug is a letter or digit, then letters, digits, '.', '_' or '-'"
 # The three ref forms gh is given: a number, owner/repo#N, and an issue URL.
 NUM_RE='^[0-9]+$'
 SHORT_RE='^([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)#([0-9]+)$'
@@ -223,8 +240,11 @@ task=""
 if [ "${1:-}" = "--task" ]; then task=${2:-}; [ -n "$task" ] || die "--task needs a slug"; shift 2; fi
 case "${1:-}" in
   save)
-    [ -n "$task" ] || die "$usage"
-    [[ $task =~ $SLUG_RE ]] || die "invalid slug: $task"
+    if [ -z "$task" ]; then
+      [ "${2:-}" = "--task" ] && die "--task SLUG goes before save: quorum-ticket --task SLUG save"
+      die "save needs a task: quorum-ticket --task SLUG save"
+    fi
+    [[ $task =~ $SLUG_RE ]] || die "invalid slug: $task ($SLUG_RULE)"
     ROOT=$("$HERE/quorum-active-task" --root)
     DIR="$ROOT/.tasks/$task"
     [ -d "$DIR" ] || die "no task folder .tasks/$task in the repo root"
@@ -247,7 +267,7 @@ case "${1:-}" in
     echo "quorum-ticket: $verb .tasks/$task/ticket.md in the repo root$note" >&2
     ;;
   gh)
-    [ $# -eq 2 ] || die "$usage"
+    [ $# -eq 2 ] || die "gh takes one REF: quorum-ticket gh REF"
     ref=$2
     if [[ $ref =~ $NUM_RE ]]; then path="repos/{owner}/{repo}/issues/$ref"
     elif [[ $ref =~ $SHORT_RE ]] || [[ $ref =~ $URL_RE ]]; then

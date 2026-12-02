@@ -89,6 +89,12 @@ MD
   [ "$status" -eq 1 ]; [[ "$output" == *"no numbered requirements"* ]]
 }
 
+@test "a bad slug says what a slug is" {
+  run "$BIN/quorum-validate" --task ../x spec
+  [ "$status" -eq 2 ]
+  [ "$output" = "quorum-validate: invalid slug: ../x (a slug is a letter or digit, then letters, digits, '.', '_' or '-')" ]
+}
+
 @test "plan: every step names real requirements, and every requirement has a step" {
   cat > .tasks/demo/plan.md <<'MD'
 # Plan

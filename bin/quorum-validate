@@ -46,7 +46,7 @@ what=${1:-}
 case "$what" in spec|plan|proof) ;; *) die "usage: quorum-validate [--task SLUG] spec|plan|proof" ;; esac
 ROOT=$("$HERE/quorum-active-task" --root)
 [ -n "$task" ] || task=$("$HERE/quorum-active-task") || exit 2
-printf '%s' "$task" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._-]*$' || die "invalid slug: $task"
+printf '%s' "$task" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._-]*$' || die "invalid slug: $task (a slug is a letter or digit, then letters, digits, '.', '_' or '-')"
 DIR="$ROOT/.tasks/$task"
 [ -f "$DIR/rd.md" ] || die "no rd.md for task $task"
 

@@ -321,7 +321,7 @@ MD
   mkdir x
   run "$BIN/quorum-ticket" --task ../x save < "$(IN ok.md)"
   [ "$status" -eq 2 ]
-  has "$output" "invalid slug"
+  [ "$output" = "quorum-ticket: invalid slug: ../x (a slug is a letter or digit, then letters, digits, '.', '_' or '-')" ]
   [ ! -e x/ticket.md ]
   rmdir x
 
@@ -343,6 +343,23 @@ MD
   [ ! -e .tasks/x ]
   [ ! -e x ]
   [ -z "$(git status --porcelain --untracked-files=all | grep -v '^?? \.tasks/')" ]
+}
+
+@test "save and gh say what their command line is missing" {
+  printf -- '- **Title:** T\n\n## Summary\n\n## Acceptance criteria\n- a\n' > "$(IN ok.md)"
+  run "$BIN/quorum-ticket" save --task demo < "$(IN ok.md)"
+  [ "$status" -eq 2 ]
+  [ "$output" = "quorum-ticket: --task SLUG goes before save: quorum-ticket --task SLUG save" ]
+  run "$BIN/quorum-ticket" save < "$(IN ok.md)"
+  [ "$status" -eq 2 ]
+  [ "$output" = "quorum-ticket: save needs a task: quorum-ticket --task SLUG save" ]
+  [ ! -e .tasks/demo/ticket.md ]
+  run "$BIN/quorum-ticket" gh
+  [ "$status" -eq 2 ]
+  [ "$output" = "quorum-ticket: gh takes one REF: quorum-ticket gh REF" ]
+  run "$BIN/quorum-ticket" gh 12 13
+  [ "$status" -eq 2 ]
+  [ "$output" = "quorum-ticket: gh takes one REF: quorum-ticket gh REF" ]
 }
 
 @test "save names the file it wrote on stderr, and says when it replaced one or set the URL to none" {
@@ -646,7 +663,7 @@ MD
     [ "$(head -n 1 "$(IN out)")" = "usage: quorum-ticket --task SLUG save | quorum-ticket gh REF | quorum-ticket --help" ]
     out=$(cat "$(IN out)")
     for want in 'quorum-ticket gh REF' 'quorum-ticket --task SLUG save' '"- **Tracker:**"' '"## Acceptance criteria"' \
-      'Each field is cut to 200' 'HTML comments' 'body_html' 'criteria past AC30 not printed' 'pull request'; do
+      'Each field is cut to 200' 'HTML comments' 'body_html' 'criteria past AC30 not printed' 'pull request' 'An example snapshot:'; do
       has "$out" "$want"
     done
     refute grep -q '^#' "$(IN out)"
