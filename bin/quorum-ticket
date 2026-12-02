@@ -4,40 +4,6 @@
 #
 #   quorum-ticket -h | --help        print this help (the usage and the snapshot format) on stdout and exit 0; works
 #                                    without jq. Every other subcommand exits 2 with "needs jq" when jq is missing.
-#   quorum-ticket gh REF             read a GitHub issue as GitHub renders it and print its snapshot (save's input
-#                                    format, below) on stdout. REF is an issue number (in the current repo),
-#                                    owner/repo#N, or https://github.com/owner/repo/issues/N; anything else exits 2
-#                                    and runs nothing. It makes one call, gh api -H 'Accept:
-#                                    application/vnd.github.full+json' repos/OWNER/REPO/issues/N (with
-#                                    repos/{owner}/{repo} as written for a number, which gh fills in), and reads only
-#                                    title, state, labels[].name, html_url, body_html and whether a pull_request key
-#                                    is there: never the Markdown source, the plain-text rendering or the issue's
-#                                    comment thread. A pull request exits 2 with "quorum-ticket: REF is a pull
-#                                    request, not an issue" and prints nothing on stdout. The snapshot holds the
-#                                    tracker (github), the ID, the URL, the title, the state in lower case as the
-#                                    Status, the first label matching "(priority[: /-]*)?(p0-p4|urgent|high|medium|
-#                                    low)" (any case) as the Priority, else "none", the Summary and the criteria.
-#                                    From body_html, the Summary is the text of the first <p> whose text isn't empty,
-#                                    outside any <li>, <blockquote>, <table> or <details> and before the criteria
-#                                    heading. The criteria are the <li> items after the first <h1>-<h6> whose text
-#                                    holds "acceptance criteria" (any case), up to the next heading; an item's text
-#                                    ends where a nested <ul> or <ol> starts, and an empty item is dropped. No text
-#                                    inside <pre> or <rp> is ever taken (a <pre> tag leaves a space). Tags are removed
-#                                    (a ">" inside a quoted attribute doesn't end one), whitespace runs become one
-#                                    space, and then the entities &amp;, &lt;, &gt;, &quot;, &#39;, &apos;, &nbsp; (a
-#                                    space), &#N; and &#xH; are decoded once; any other &name; stays as written. The
-#                                    title and labels are never decoded. Every value it prints is then cleaned and
-#                                    capped as save cleans and caps it: fields at 200 characters, the summary at 600,
-#                                    and at most 30 criteria of at most 300. The URL is html_url under save's URL
-#                                    rule, and the ID is owner/repo#N only when the printed URL is a github.com issue
-#                                    URL, else "none". A summary starting "## " is printed after one space, so save
-#                                    doesn't read it as a heading (save trims the space). The "## Acceptance
-#                                    criteria" heading is printed even when no items follow, since save's input
-#                                    needs it. After stdout, stderr gets
-#                                    "quorum-ticket: URL set to none: the issue has no https link" when a URL the
-#                                    issue had prints as none, then "quorum-ticket: N criteria past AC30 not printed"
-#                                    when it lists more than 30; neither holds ticket text. Exits 1, printing nothing
-#                                    on stdout, when gh is missing or fails (gh's error is on stderr).
 #   quorum-ticket --task SLUG save   read a snapshot on stdin and write .tasks/SLUG/ticket.md in the repo root,
 #                                    replacing any earlier one. The snapshot is "- **Tracker:**", "- **ID:**",
 #                                    "- **URL:**", "- **Title:**", "- **Status:**" and "- **Priority:**" lines, then
@@ -50,6 +16,10 @@
 #                                    " (URL set to none: the snapshot has no https link)" when the URL was set to
 #                                    none and " (N criteria past AC30 not saved)" when more than 30 criteria came in,
 #                                    in that order; nothing on stdout. stderr never holds ticket text.
+#   quorum-ticket gh REF             read a GitHub issue as GitHub renders it and print its snapshot (save's input
+#                                    format) on stdout. REF is an issue number (in the current repo),
+#                                    owner/repo#N, or https://github.com/owner/repo/issues/N; anything else exits 2
+#                                    and runs nothing. How gh reads the issue is after the example.
 #
 # An example snapshot:
 #
@@ -66,6 +36,31 @@
 #   ## Acceptance criteria
 #   - A name with a comma exports as one quoted column
 #   - The export test covers it
+#
+# The Priority is kept as written, cleaned and capped as below: gh prints the matching label as the issue has it
+# (a "Priority: P1" label stays "Priority: P1", a "p1" label stays "p1"), and save keeps whatever the line holds.
+#
+# How gh reads the issue: it makes one call, gh api -H 'Accept: application/vnd.github.full+json'
+# repos/OWNER/REPO/issues/N (with repos/{owner}/{repo} as written for a number, which gh fills in), and reads only
+# title, state, labels[].name, html_url, body_html and whether a pull_request key is there: never the Markdown
+# source, the plain-text rendering or the issue's comment thread. A pull request exits 2 with "quorum-ticket: REF is
+# a pull request, not an issue" and prints nothing on stdout. The snapshot holds the tracker (github), the ID, the
+# URL, the title, the state in lower case as the Status, the first label matching "(priority[: /-]*)?(p0-p4|urgent|
+# high|medium|low)" (any case) as the Priority, else "none", the Summary and the criteria. From body_html, the
+# Summary is the text of the first <p> whose text isn't empty, outside any <li>, <blockquote>, <table> or <details>
+# and before the criteria heading. The criteria are the <li> items after the first <h1>-<h6> whose text holds
+# "acceptance criteria" (any case), up to the next heading; an item's text ends where a nested <ul> or <ol> starts,
+# and an empty item is dropped. No text inside <pre> or <rp> is ever taken (a <pre> tag leaves a space). Tags are
+# removed (a ">" inside a quoted attribute doesn't end one), whitespace runs become one space, and then the entities
+# &amp;, &lt;, &gt;, &quot;, &#39;, &apos;, &nbsp; (a space), &#N; and &#xH; are decoded once; any other &name;
+# stays as written. The title and labels are never decoded. Every value it prints is then cleaned and capped as save
+# cleans and caps it: fields at 200 characters, the summary at 600, and at most 30 criteria of at most 300. The URL
+# is html_url under save's URL rule, and the ID is owner/repo#N only when the printed URL is a github.com issue URL,
+# else "none". A summary starting "## " is printed after one space, so save doesn't read it as a heading (save trims
+# the space). The "## Acceptance criteria" heading is printed even when no items follow, since save's input needs
+# it. After stdout, stderr gets "quorum-ticket: URL set to none: the issue has no https link" when a URL the issue
+# had prints as none, then "quorum-ticket: N criteria past AC30 not printed" when it lists more than 30; neither
+# holds ticket text. Exits 1, printing nothing on stdout, when gh is missing or fails (gh's error is on stderr).
 #
 # Every value loses its control characters (C0 but tab and newline, DEL, C1) and the invisible ones a model still
 # reads (tag characters, zero-width characters, U+2060-U+2064, U+FEFF, bidi controls, the variation selectors
