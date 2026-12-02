@@ -77,6 +77,12 @@ Each stage is also a command of its own, for when you want to stop between them 
 /quorum:pr-draft               # READY / AWAITING-HUMAN: PR description from the spec and proof
 ```
 
+`/quorum:plan`, the end of `/quorum:build` and `/quorum:pr-draft` print
+[the overlap report](reference.md#overlap-report): the files another unmerged task changed too. `/quorum:pr-draft`
+also checks the task against the default branch before the description is written:
+[the base check](reference.md#base-check). For working two tasks at once, see
+[Working two tasks at once](#parallel-work).
+
 ## More than one task at a time
 
 With `--worktree` (`/quorum:build --worktree` or `/quorum:run --worktree`), or the **A worktree per task** option
@@ -101,10 +107,10 @@ in the main working tree or in another session.
     itself.
   - When no link can be made, the build says so and builds in the main working tree, unless another task holds that
     tree: then it asks whether to switch anyway or stop.
-- **A busy main working tree keeps its branch.** Starting a task does not switch the main working tree's branch
-  while another task there is building, in review, in a blind test or escalated, or while a `/quorum:review --fix`
-  is running. `quorum-branch start` refuses (exit 5), names what holds the tree, and changes nothing. The build
-  shows that and asks which way to go: a worktree, switch anyway, or stop.
+- <a id="busy-tree"></a>**A busy main working tree keeps its branch.** Starting a task does not switch the main
+  working tree's branch while another task there is building, in review, in a blind test or escalated, or while a
+  `/quorum:review --fix` is running. `quorum-branch start` refuses (exit 5), names what holds the tree, and changes
+  nothing. The build shows that and asks which way to go: a worktree, switch anyway, or stop.
   - The two ways on are `--worktree`, which builds the task in its own worktree and leaves the main working tree
     alone, and `--switch-anyway` (`/quorum:build --switch-anyway` or `/quorum:run --switch-anyway`), which switches
     the branch all the same. Only you choose `--switch-anyway`: the build never adds it, and `--yes` does not.
@@ -136,6 +142,73 @@ in the main working tree or in another session.
   - With no worktree recorded for the task, it still removes a worktree of this repo at `.claude/worktrees/<slug>`:
     one a failed start left, or one made by hand there.
 
-Two tasks' blind tests at once can clash if both start the app on the same port. A lesson
-`/quorum:codify-lesson` writes goes into the main working tree's `REVIEW.md`; a worktree's reviewers see it once
-it's committed and the task's branch has it.
+### Working two tasks at once <a id="parallel-work"></a>
+
+This sums up, for two tasks side by side, what the bullets [above](#more-than-one-task-at-a-time) give in full, and
+what Quorum leaves to you or to other tools.
+
+- **A worktree per task.** With `--worktree`, each task gets its own:
+  - branch, working files and setup (the **Setup** command runs in the worktree);
+  - Stop hook run: the hook runs the worktree's own `verify-completion.sh`.
+
+  It does not isolate:
+  - `.tasks/`: every task's folder is shared through the link (see
+    [One `.tasks/`](#more-than-one-task-at-a-time)).
+  - The dev server's port. Two tasks' blind tests at once can clash if both start the app on the same port.
+  - Lessons. `/quorum:codify-lesson` writes them into the main working tree's `REVIEW.md`; a worktree's reviewers
+    see one only once it's committed and the task's branch has it.
+- **A busy main working tree.** When a second task would switch the main working tree's branch while another task
+  holds it, `quorum-branch start` refuses (exit 5). The refusal names the task (or the `/quorum:review --fix`) that
+  holds the tree, and changes nothing. The two ways on are `--worktree` and `--switch-anyway`; what each does and
+  risks is in [the busy-tree bullet above](#busy-tree).
+- **The overlap report.** It lists the files another unmerged task changed too. It prints at three stages, and only
+  warns: it never blocks, and nothing is asked. See [the overlap report](reference.md#overlap-report).
+  - At plan approval it compares the files the plan's steps name, and lists the shared files only. There is no
+    branch to merge yet, so it can't say whether they conflict.
+  - At the end of the build and at the PR draft it compares the branch's changed files and tries each merge, so it
+    says whether the two tasks conflict: each shared file is `conflict` or `clean` (or `unchecked` on a git older
+    than 2.38).
+- **The PR draft when the default branch moved.** `/quorum:pr-draft` checks the task's branch against the default
+  branch before the description is written. It re-proves a proof made on an older commit, and it stops on a
+  conflict and names the conflicting files. Quorum never merges or rebases: you do, then run `/quorum:pr-draft`
+  again. See [the base check](reference.md#base-check).
+- **Changelog fragments.** Each task writes its release notes to `changelog.d/<slug>.md` instead of
+  `CHANGELOG.md`, so two tasks don't conflict at the top of `CHANGELOG.md`. See
+  [CONTRIBUTING.md, "Releasing"](../CONTRIBUTING.md#releasing).
+- **Stronger isolation Quorum doesn't build.** Containers (for example a dev container per task) and cloud sessions
+  (each its own clone) give each task separate ports, dependencies and processes, which a worktree does not. Quorum
+  neither builds nor manages them.
+- **One session per task.** Keep one Claude Code session per task. Two sessions in one working tree resolve the
+  same active task (by branch, then `.tasks/.active`), and they clash on:
+  - **The Stop hook's `stop_blocks` count.** It is one counter in the task's `state.md`, and every failed check
+    run of either session, or of their agents, adds to it. The third failure in a row across both lets the stop
+    through and marks the task `ESCALATED`, though neither session failed three times. A pass in either session
+    resets it to 0 and restores the status from before, which clears an escalation the other session hit. The
+    count is read and then set with no lock, so two failures at the same moment can count as one.
+  - **The check-file guard (`hooks/protect-checks.sh`).** It reads the task's status on each call and blocks edits
+    to check files only while the task is `BUILDING` or `IN_REVIEW` (`rd.md` and `eval.md` once the build has
+    started). So it follows the task, not the session: while either session has the task building or in review,
+    the other is blocked too. When either session moves the task out of those statuses (for example the Stop hook
+    marks it `ESCALATED`), the guard lifts for both, even for a session still mid-build. A path on the task's
+    `unlocked` list is unlocked for both sessions.
+  - **The blind-test marker (`.tasks/<slug>/.blind-mode-active`).** While it exists, every session whose
+    directory resolves to the task is blinded: no Read, Edit or Write of source paths, no Grep or Glob outside
+    `.tasks/`, and no reading commands on source in Bash. So the other session can't read or edit the code during
+    the first session's blind test. And a second session can end that blind test:
+    - `/quorum:run` deletes the marker without asking, and stops any server it finds. At `BLIND-TEST`, during the
+      later blind test, it takes the test for one that was cut off, sets `CONVERGED` and starts the blind test
+      again. At `BUILDING` with every step built, during the early blind test, it does so before any stage runs.
+    - `/quorum:build`, `/quorum:simplify-diff`, `/quorum:review-loop` or an early `/quorum:blind-test`, run during
+      the early blind test (the status is still `BUILDING`) by a session that doesn't know a test is running,
+      take the marker for one a cut-off test left: they delete it and stop any server they find. Their steps tell
+      a session that does know to leave the marker and stop. During the later blind test (status `BLIND-TEST`)
+      they stop at their status check first.
+
+    Either way the first session's blind mode ends, and the app its blind user is testing can be stopped.
+  - **Agents' `Report file:` paths.** A stage gives its agents fixed paths for the task, such as
+    `.tasks/<slug>/plan.md`, `.tasks/<slug>/proof-final.md`, and `.tasks/<slug>/review/round-<N>/…` with `<N>` from
+    the shared `state.md`. The report hook writes each report to the path its prompt names, replacing what is there.
+    So when both sessions run the same stage, the agent that stops last overwrites the other's report, and a
+    session can read and act on the other session's plan, votes or proof.
+
+  Quorum adds no lock and no warning for this, and [`TODO.md`](../TODO.md) records it as a known limit.

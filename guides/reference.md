@@ -117,7 +117,7 @@ Before the description is written, `/quorum:pr-draft` checks the task's branch a
 may have moved since the task started. Quorum never merges the default branch into the task's branch or rebases
 it: you do. It uses the default branch fetched from `origin` when the repo has that remote. When there is no
 `origin`, or the fetch fails, it uses the local default branch. It says which. How it fetches is
-[at the end of this section](#base-check-fetch).
+[after the outcomes, below](#base-check-fetch).
 
 When the proof is of an older commit (the re-proof):
 
@@ -156,9 +156,10 @@ reaches your branch. What the PR draft does with its answer:
   PR description says the merged result was not checked, and why.
 - **No single answer from the prover:** it goes on, and the PR description says the merged result was not checked.
 
-The re-proof and the merged-base check are not the same. The re-proof runs the full final proof, `eval.md` rows included, on your branch, when the
-proof is of an older commit. The merged-base check runs only the setup and `verify-completion.sh`, on a temporary
-merge, when the default branch changed files the task changed too.
+The re-proof and the merged-base check are not the same. The re-proof runs the full final proof, `eval.md` rows
+included, on your branch, when the proof is of an older commit. The merged-base check runs only the setup and
+`verify-completion.sh`, on a temporary merge, when the default branch changed files the task changed too and there
+is no conflict. On a git older than 2.38 it is skipped.
 
 <a id="base-check-fetch"></a>How it fetches the default branch: the fetch turns off git's credential prompts, and it
 keeps the ssh command git would run, in git's own order: an exported `GIT_SSH_COMMAND`, else `core.sshCommand`, else
@@ -189,9 +190,9 @@ For reference, the helpers behind these checks:
 - The merged-base check's worktree is `.tasks/.worktrees/merge-<slug>`, and its answer (`Merged-base check: PASS`,
   `FAIL` or `NOT CHECKED (<reason>)`) is in `.tasks/<slug>/proof-merge.md`.
 
-This section and the overlap report above summarise the header of [`bin/quorum-overlap`](../bin/quorum-overlap). If they differ, the header
-governs. What the PR draft does with each answer is set by [`skills/pr-draft/steps.md`](../skills/pr-draft/steps.md):
-if they differ, that file governs.
+This section and the overlap report above summarise the header of [`bin/quorum-overlap`](../bin/quorum-overlap).
+If they differ, the header governs. What the PR draft does with each answer is set by
+[`skills/pr-draft/steps.md`](../skills/pr-draft/steps.md): if they differ, that file governs.
 
 <details>
 <summary><b>Agents</b>: what each of the 15 sees and does, the builder's build checklist, and the reviewers' lenses</summary>

@@ -130,7 +130,7 @@ The full list, and what the guards don't catch, is in [Guardrails and known limi
 | Guide | What's in it |
 |---|---|
 | [How Quorum works](guides/how-it-works.md) | Two workflows start to finish, the stages, the review loop, risk tiers, where Quorum asks you, models, and what it sets up in your repo |
-| [Running a task](guides/running-a-task.md) | `/quorum:run`, where it stops, `--fast`, `--bug`, each stage on its own, and worktrees for tasks side by side |
+| [Running a task](guides/running-a-task.md) | `/quorum:run`, where it stops, `--fast`, `--bug`, each stage on its own, and working two tasks at once: worktrees, the [overlap report](guides/reference.md#overlap-report) and the [base check at the PR draft](guides/reference.md#base-check) |
 | [Research and maps](guides/research-and-maps.md) | `/quorum:research`, and `/quorum:map` for efforts too big for one task |
 | [Reviewing any diff](guides/reviewing-a-diff.md) | `/quorum:review` on a branch, a range, or a pull request |
 | [Learning from mistakes](guides/learning-from-mistakes.md) | `/quorum:codify-lesson` and `/quorum:retro` |
