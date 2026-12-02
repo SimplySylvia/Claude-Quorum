@@ -41,7 +41,7 @@ no_record() { [ ! -e "$REC" ] && [ ! -L "$REC" ]; }
 refused() {
   [ "$status" -eq "$1" ]
   [ -z "$output" ]
-  [[ "$stderr" == *"$2"* ]]
+  [[ "$stderr" == *"$2"* ]] || return 1
   no_record
 }
 # Every file of the record with its checksum, to tell whether a call changed it.
@@ -72,8 +72,8 @@ record_sum() { (cd "$REC" && find . -type f -exec cksum {} + | LC_ALL=C sort); }
   simplify start
   [ "$status" -eq 1 ]
   [ -z "$output" ]
-  [[ "$stderr" == *".tasks/.simplify-active"* ]]
-  [[ "$stderr" == *"quorum-simplify undo"* ]]
+  [[ "$stderr" == *".tasks/.simplify-active"* ]] || return 1
+  [[ "$stderr" == *"quorum-simplify undo"* ]] || return 1
   [ "$(record_sum)" = "$before" ]
 }
 
@@ -85,16 +85,16 @@ record_sum() { (cd "$REC" && find . -type f -exec cksum {} + | LC_ALL=C sort); }
   export CLAUDE_PROJECT_DIR="$other"
   simplify start
   refused 2 "another repo"
-  [[ "$stderr" == *"$top"* ]]
-  [[ "$stderr" == *"$other"* ]]
+  [[ "$stderr" == *"$top"* ]] || return 1
+  [[ "$stderr" == *"$other"* ]] || return 1
   [ ! -e "$other/.tasks" ]
   # A subfolder of this one: the helpers would keep their .tasks/ there.
   mkdir sub
   export CLAUDE_PROJECT_DIR="$WORK/sub"
   simplify start
   refused 2 "another repo"
-  [[ "$stderr" == *"$top"* ]]
-  [[ "$stderr" == *"$WORK/sub"* ]]
+  [[ "$stderr" == *"$top"* ]] || return 1
+  [[ "$stderr" == *"$WORK/sub"* ]] || return 1
   [ ! -e sub/.tasks ]
   unset CLAUDE_PROJECT_DIR
 }
@@ -163,7 +163,7 @@ record_sum() { (cd "$REC" && find . -type f -exec cksum {} + | LC_ALL=C sort); }
   run --separate-stderr env QUORUM_PROTECTED_PATHS='app/*,Makefile' "$BIN/quorum-simplify" start
   [ "$status" -eq 0 ]
   [ "$output" = "$base..$head" ]
-  [[ "$output" =~ ^[0-9a-f]{40}\.\.[0-9a-f]{40}$ ]]
+  [[ "$output" =~ ^[0-9a-f]{40}\.\.[0-9a-f]{40}$ ]] || return 1
   [ "$(cat "$REC/head")" = "$head" ]
   [ "$(cat "$REC/branch")" = work ]
   [ "$(cat "$REC/range")" = "$base..$head" ]
@@ -191,7 +191,7 @@ record_sum() { (cd "$REC" && find . -type f -exec cksum {} + | LC_ALL=C sort); }
   # Ignored by .gitignore: nothing is added and nothing is said.
   simplify start
   [ "$status" -eq 0 ]
-  [[ "$stderr" != *"info/exclude"* ]]
+  [[ "$stderr" != *"info/exclude"* ]] || return 1
   run grep -qxF '.tasks/' .git/info/exclude
   [ "$status" -ne 0 ]
   # A fixed file that is not there is recorded as absent, with no copy.
@@ -205,9 +205,9 @@ record_sum() { (cd "$REC" && find . -type f -exec cksum {} + | LC_ALL=C sort); }
   commit -am "ignore logs only"
   simplify start
   [ "$status" -eq 0 ]
-  [[ "$output" =~ ^[0-9a-f]{40}\.\.[0-9a-f]{40}$ ]]
-  [[ "$stderr" == *".tasks/"* ]]
-  [[ "$stderr" == *"info/exclude"* ]]
+  [[ "$output" =~ ^[0-9a-f]{40}\.\.[0-9a-f]{40}$ ]] || return 1
+  [[ "$stderr" == *".tasks/"* ]] || return 1
+  [[ "$stderr" == *"info/exclude"* ]] || return 1
   grep -qxF '.tasks/' .git/info/exclude
   [ -s "$REC/head" ]
 }
@@ -227,7 +227,7 @@ record_sum() { (cd "$REC" && find . -type f -exec cksum {} + | LC_ALL=C sort); }
   usage="usage: quorum-simplify start | guard | undo | finish"
   simplify start extra
   refused 2 "$usage"
-  [[ "$stderr" == *"extra"* ]]
+  [[ "$stderr" == *"extra"* ]] || return 1
   simplify
   refused 2 "$usage"
   simplify nonsense

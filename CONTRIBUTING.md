@@ -255,7 +255,7 @@ was committed.
 **To release,** on the branch the release is made from, run
 
 ```bash
-assets/src/release.sh <version>      # for example: assets/src/release.sh 0.12.2
+assets/src/release.sh <version>      # for example: assets/src/release.sh 0.14.0
 ```
 
 - **It writes** a new `## <version> (<today's date>)` section into `CHANGELOG.md`, above the last release: the
