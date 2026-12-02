@@ -224,7 +224,7 @@ record_sum() { (cd "$REC" && find . -type f -exec cksum {} + | LC_ALL=C sort); }
 }
 
 @test "start with an extra argument, no subcommand, or an unknown one gets the usage line and exit 2" {
-  usage="usage: quorum-simplify start | guard | undo | finish"
+  usage="usage: quorum-simplify start | mark | guard | undo | finish"
   simplify start extra
   refused 2 "$usage"
   [[ "$stderr" == *"extra"* ]] || return 1
@@ -277,6 +277,110 @@ put_back() {
   git diff --cached --quiet HEAD
   [ "$(cat notes.txt)" = note ]
   [ -s "$REC/head" ]
+}
+# mark_ok: mark, which must exit 0.
+mark_ok() { simplify mark; [ "$status" -eq 0 ]; }
+
+@test "mark: writes the untracked and ignored lists, made after start, NUL-separated" {
+  simplify start
+  [ "$status" -eq 0 ]
+  # Made after start: an untracked file with a space, another, and a file under an exclude pattern.
+  echo spaced > "a b.txt"
+  echo note > notes.txt
+  echo 'build/' >> .git/info/exclude
+  mkdir build
+  echo x > build/x
+  # The same lists, with the same paths kept out, taken just before mark.
+  keep=(-- . ':(exclude).tasks' ':(exclude).claude/settings.local.json' ':(exclude).claude/worktrees')
+  git ls-files --others --exclude-standard -z "${keep[@]}" > "$BATS_TEST_TMPDIR/untracked"
+  git ls-files --others --ignored --exclude-standard -z "${keep[@]}" > "$BATS_TEST_TMPDIR/ignored"
+  mark_ok
+  [ -z "$output" ]
+  cmp -s "$BATS_TEST_TMPDIR/untracked" "$REC/untracked"
+  cmp -s "$BATS_TEST_TMPDIR/ignored" "$REC/ignored"
+  # Neither holds a path of the record, under .tasks/.
+  [ "$(tr '\0' '\n' < "$REC/untracked" | LC_ALL=C sort)" = "a b.txt"$'\n'"notes.txt" ]
+  [ "$(tr '\0' '\n' < "$REC/ignored")" = "build/x" ]
+  [ ! -e "$REC/untracked.part" ]
+  [ ! -e "$REC/ignored.part" ]
+
+  # A fresh pass with no untracked or ignored file outside the kept-out paths: both lists are there, and empty.
+  simplify finish
+  [ "$status" -eq 0 ]
+  rm -rf "a b.txt" notes.txt build
+  simplify start
+  [ "$status" -eq 0 ]
+  mark_ok
+  [ -f "$REC/untracked" ]
+  [ ! -s "$REC/untracked" ]
+  [ -f "$REC/ignored" ]
+  [ ! -s "$REC/ignored" ]
+}
+
+@test "mark: refuses with no record, a record not whole, a second time, after a tracked edit, and after guard, and writes nothing" {
+  # No record.
+  simplify mark
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+  says "no record"
+  no_record
+
+  # A record that is not whole.
+  simplify start
+  [ "$status" -eq 0 ]
+  rm "$REC/head"
+  before=$(record_sum)
+  simplify mark
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+  says "not whole"
+  [ "$(record_sum)" = "$before" ]
+  [ ! -e "$REC/untracked" ]
+  simplify finish
+  [ "$status" -eq 0 ]
+
+  # A second time.
+  simplify start
+  [ "$status" -eq 0 ]
+  mark_ok
+  before=$(record_sum)
+  simplify mark
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+  says "already"
+  [ "$(record_sum)" = "$before" ]
+  simplify finish
+  [ "$status" -eq 0 ]
+
+  # After a tracked edit: the pass has started.
+  simplify start
+  [ "$status" -eq 0 ]
+  before=$(record_sum)
+  echo more >> app/a.py
+  simplify mark
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+  says "differs"
+  [ "$(record_sum)" = "$before" ]
+  [ ! -e "$REC/untracked" ]
+  edited app/a.py
+  simplify finish
+  [ "$status" -eq 0 ]
+  git checkout -q -- .
+
+  # After guard, with the tree clean: only guard's scan/ tells.
+  simplify start
+  [ "$status" -eq 0 ]
+  simplify guard
+  [ "$status" -eq 0 ]
+  git diff --quiet HEAD
+  before=$(record_sum)
+  simplify mark
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+  says "guard has run"
+  [ "$(record_sum)" = "$before" ]
+  [ ! -e "$REC/untracked" ]
 }
 
 @test "guard: a clean pass prints the changed paths, and keeps the edits and the record" {

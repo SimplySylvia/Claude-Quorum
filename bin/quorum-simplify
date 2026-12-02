@@ -3,6 +3,8 @@
 #
 #   quorum-simplify start    check the preconditions, write the record, and print the range: <base>..<head>, two full
 #                            SHAs, the commits of the current branch that the default branch does not have
+#   quorum-simplify mark     once, after the first check run and before the pass edits anything: write the record's
+#                            lists of the untracked files and of the untracked, ignored ones
 #   quorum-simplify guard    after the pass: print the paths it changed, or, on a hit, say each hit path and why,
 #                            and put every file back
 #   quorum-simplify undo     put the tree back as start found it, and remove the record
@@ -10,7 +12,7 @@
 #
 # stdout holds only what a caller reads, one item per line: the range (start) or the changed paths (guard). Every
 # refusal, hit and reason goes to stderr, one line each.
-# Exit codes: 0 done; 1 start refuses, or guard found a hit and put every file back; 2 a usage error (no
+# Exit codes: 0 done; 1 start or mark refuses, or guard found a hit and put every file back; 2 a usage error (no
 # subcommand, an unknown one, or any extra argument), or it cannot tell. Every command of its own that fails is
 # "cannot tell": a failure is never read as an empty answer.
 #
@@ -19,6 +21,10 @@
 # branch, and on a branch with no commits of its own. It exits 2 when the helpers it asks answer for another repo
 # than the one git finds, when quorum-state busy cannot tell, and when git finds no merge base with the default
 # branch. A call that refuses writes nothing.
+#
+# mark refuses (exit 1) with no whole record, when it has run already, once guard has run (its scan/ is there), and
+# when a tracked file or the index differs from the record's head (the pass has started). It exits 2, as guard
+# does, when HEAD or the branch moved. A call that refuses writes nothing; start does not write the lists.
 #
 # The record is the folder .tasks/.simplify-active at git's top level. Its files, in the order start writes them:
 #   fixed        three lines, present<TAB>PATH or absent<TAB>PATH, for the three fixed files: the check script,
@@ -33,6 +39,11 @@
 #   range        <base>..<head>
 #   branch       the current branch's name
 #   head         the head SHA, written last: a record without it is not whole
+#   ignored      written by mark, not start: the untracked, ignored files (git ls-files --others --ignored
+#                --exclude-standard), NUL-separated, empty when there are none
+#   untracked    written by mark after `ignored`: the untracked files that are not ignored, NUL-separated, empty
+#                when there are none. Both lists leave out .tasks/, .claude/settings.local.json and
+#                .claude/worktrees/, where other sessions make task worktrees
 #   scan/        git's lists of changed paths, which each guard writes there and then reads
 # guard and undo read the globs and the copies from the record, not from the working tree, so a pass that edits
 # .claude/quorum.json cannot change what is protected.
@@ -40,7 +51,7 @@
 # It never deletes a file outside the record, never commits and never changes branch. Bash 3.2 compatible.
 set -euo pipefail
 
-USAGE="usage: quorum-simplify start | guard | undo | finish"
+USAGE="usage: quorum-simplify start | mark | guard | undo | finish"
 sub=${1:-}
 
 # A failure is never an answer. The script leaves by one of these three, each of which sets `answered` first; the
@@ -54,7 +65,7 @@ trap 'rc=$?; if [ "$answered" != 1 ]; then echo "quorum-simplify: ${sub:-the cal
 
 if [ $# -eq 0 ]; then cannot "no subcommand given ($USAGE)"; fi
 case "$sub" in
-  start|guard|undo|finish) ;;
+  start|mark|guard|undo|finish) ;;
   *) cannot "unknown subcommand: $sub ($USAGE)" ;;
 esac
 if [ $# -gt 1 ]; then cannot "$sub takes no arguments, and got: $2 ($USAGE)"; fi
@@ -74,6 +85,12 @@ quorum_git_probe
 FIXED=(.claude/hooks/verify-completion.sh .claude/settings.json .claude/quorum.json)
 # The local settings file.
 LOCAL=.claude/settings.local.json
+# The paths no list of untracked or ignored files ever holds: .tasks/ (the record is there), the local settings file,
+# and .claude/worktrees/, where other sessions make task worktrees. The one definition: every `ls-files --others` call
+# ends with it.
+KEEP_OUT=(-- . ':(exclude).tasks' ":(exclude)$LOCAL" ':(exclude).claude/worktrees')
+# What a missing or partial record is: "cannot tell" (exit 2) for guard and undo; mark sets it to refuse (exit 1).
+MISS=cannot
 
 in_work_tree() {
   local inside
@@ -224,17 +241,18 @@ NL=$'\n'
 there() { [ -e "$1" ] || [ -L "$1" ]; }
 
 not_whole() {
-  cannot "the record at $REC is not whole (a start that was cut off, or a file of it is gone), so nothing was changed. It can be removed by hand: $BY_HAND"
+  "$MISS" "the record at $REC is not whole (a start that was cut off, or a file of it is gone), so nothing was changed. It can be removed by hand: $BY_HAND"
 }
 
-# need_record: exit 2 unless a whole record is here, changing and removing nothing. Then load it: REC_HEAD,
-# REC_BRANCH, REC_RANGE, REC_GLOBS, LSTATE (present or absent, the local settings file) and FSTATE (present or absent
-# for each of FIXED, in its order: only the first word of each `fixed` line is read, never its path).
+# need_record: exit 2 (exit 1 for mark, through MISS) unless a whole record is here, changing and removing nothing.
+# Then load it: REC_HEAD, REC_BRANCH, REC_RANGE, REC_GLOBS, LSTATE (present or absent, the local settings file) and
+# FSTATE (present or absent for each of FIXED, in its order: only the first word of each `fixed` line is read, never
+# its path).
 need_record() {
   local st n=0 f
-  in_work_tree || cannot "not inside a git repo, so there is no record: nothing to check or undo"
+  in_work_tree || "$MISS" "not inside a git repo, so there is no record: nothing to check or undo"
   find_top
-  if ! there "$REC"; then cannot "no record: nothing to check or undo (\`quorum-simplify start\` writes one)"; fi
+  if ! there "$REC"; then "$MISS" "no record: nothing to check or undo (\`quorum-simplify start\` writes one)"; fi
   REC_HEAD=""; LSTATE=""; FSTATE=()
   for f in head local fixed branch range globs; do
     if [ ! -f "$REC/$f" ]; then not_whole; fi
@@ -355,6 +373,40 @@ list_to() {
   git "$@" > "$SCAN/$name" 2>/dev/null || cannot "git could not list $what (git $1 failed), so nothing was checked or changed"
 }
 
+# mark: write the record's lists of the untracked files and of the untracked, ignored ones, once, before the pass
+# edits anything. Each goes to a .part file first and is moved into place, `ignored` before `untracked`, so a
+# `untracked` that is there means both lists are whole. A refusal writes nothing.
+mark_cmd() {
+  local rc=0
+  MISS=refuse
+  need_record
+  same_tree
+  if there "$REC/untracked"; then refuse "mark has run already: the lists of the files untracked at mark are in $REC"; fi
+  if there "$REC/scan"; then
+    refuse "guard has run, so the files made since start can't be told apart: run \`quorum-simplify undo\`"
+  fi
+  git diff --quiet "$REC_HEAD" -- . ":(exclude)$LOCAL" || rc=$?
+  if [ "$rc" = 0 ]; then git diff --cached --quiet "$REC_HEAD" || rc=$?; fi
+  if [ "$rc" = 1 ]; then
+    refuse "a tracked file differs from the record's head: the pass has started, so mark comes too late. Run \`quorum-simplify undo\`"
+  fi
+  if [ "$rc" != 0 ]; then cannot "git diff failed (exit $rc), so it is not known whether the pass has started; nothing was written"; fi
+  git ls-files --others --ignored --exclude-standard -z "${KEEP_OUT[@]}" > "$REC/ignored.part" 2>/dev/null \
+    || mark_failed "git could not list the ignored files"
+  mv -f "$REC/ignored.part" "$REC/ignored" || mark_failed "cannot write $REC/ignored"
+  git ls-files --others --exclude-standard -z "${KEEP_OUT[@]}" > "$REC/untracked.part" 2>/dev/null \
+    || mark_failed "git could not list the untracked files"
+  mv -f "$REC/untracked.part" "$REC/untracked" || mark_failed "cannot write $REC/untracked"
+  ok
+}
+
+# mark_failed WHY: a failure while mark writes its lists: none of them is left, and the answer is "cannot tell".
+mark_failed() {
+  rm -f -- "$REC/ignored.part" "$REC/ignored" "$REC/untracked.part" "$REC/untracked" \
+    || cannot "$1, and the partial lists in $REC could not be removed"
+  cannot "$1, so no list was written"
+}
+
 guard_cmd() {
   local p path n=0 base head changed="" local_changed=0
   need_record
@@ -437,6 +489,7 @@ undo_cmd() {
 
 case "$sub" in
   start) start_cmd ;;
+  mark) mark_cmd ;;
   guard) guard_cmd ;;
   undo) undo_cmd ;;
   finish) finish_cmd ;;
