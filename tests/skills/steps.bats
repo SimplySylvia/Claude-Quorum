@@ -202,7 +202,7 @@ SITES
   grep -F 'pr-body.md' "$REPO_ROOT/skills/pr-draft/steps.md" | grep -qF "sed '1,/^---\$/d' .tasks/<slug>/pr.md > .tasks/<slug>/pr-body.md"
   # An empty pr-body.md (a reply with no `---` line) fails the check, and the step says what to do then.
   save=$(grep -n -m1 -F '**Save and show.**' "$REPO_ROOT/skills/pr-draft/steps.md" | cut -d: -f1)
-  save=$(awk -v n="$save" 'NR > n && /^5\. / { exit } NR >= n' "$REPO_ROOT/skills/pr-draft/steps.md" | tr '\n' ' ' | tr -s ' ')
+  save=$(awk -v n="$save" 'NR > n && /^7\. / { exit } NR >= n' "$REPO_ROOT/skills/pr-draft/steps.md" | tr '\n' ' ' | tr -s ' ')
   for want in '`test -s .tasks/<slug>/pr.md`' '`test -s .tasks/<slug>/pr-body.md`' \
     'An empty `pr-body.md` means the saved reply has no line that is `---` alone' "don't go on with an empty description"; do
     [[ "$save" == *"$want"* ]] || { echo "the PR draft's save step doesn't say: $want"; return 1; }
@@ -516,4 +516,59 @@ warns_near() { printf '%s\n' "$1" | awk -v n="$2" 'NR >= n && NR <= n + 2 && /wa
   [ -n "$writer" ] && [ "$call" -lt "$writer" ] \
     || { echo "skills/pr-draft/steps.md: the overlap call isn't before the PR writer starts"; return 1; }
   warns_near "$text" "$call" || { echo "skills/pr-draft/steps.md: the overlap call doesn't say it only warns"; return 1; }
+}
+
+# True when text $1 holds $2.
+holds() { case "$1" in *"$2"*) return 0 ;; esac; return 1; }
+
+# The lines of skills/pr-draft/steps.md from the step that starts with $1 up to the next step, which starts with $2.
+pr_step() { awk -v a="$1" -v b="$2" 'index($0, b) == 1 { f = 0 } index($0, a) == 1 { f = 1 } f' "$REPO_ROOT/skills/pr-draft/steps.md"; }
+
+@test "the PR draft re-proves a stale proof and checks the base before the writer (re-proof)" {
+  f=skills/pr-draft/steps.md
+  step2=$(pr_step '2. **Find the base.**' '3. ')
+  for want in 'git fetch origin' 'git config core.sshCommand' '-o BatchMode=yes' 'git merge-base HEAD'; do
+    holds "$step2" "$want" || { echo "$f: step 2 **Find the base.** doesn't hold: $want"; return 1; }
+  done
+  # Git's own order (get_ssh_command() in connect.c): an exported GIT_SSH_COMMAND, then core.sshCommand, and
+  # GIT_SSH only when neither is set; batch mode goes on whatever ssh command git would run.
+  for want in 'ssh_cmd=${GIT_SSH_COMMAND:-$(git config core.sshCommand' \
+      'if [ -z "$ssh_cmd" ] && [ -n "${GIT_SSH:-}" ]; then' 'GIT_SSH_COMMAND="${ssh_cmd:-ssh} -o BatchMode=yes"'; do
+    holds "$step2" "$want" || { echo "$f: step 2 **Find the base.** doesn't follow git's ssh order: $want"; return 1; }
+  done
+  step3=$(pr_step '3. **Check the proof.**' '4. ')
+  for want in 'proof-check' 'set status IN_REVIEW'; do
+    holds "$step3" "$want" || { echo "$f: step 3 **Check the proof.** doesn't hold: $want"; return 1; }
+  done
+  # Step 4: the old report goes first, then the base check, and all of it before the writer starts.
+  step4=$(pr_step '4. **Check the base.**' '5. ')
+  for want in 'rm -f .tasks/<slug>/proof-merge.md' 'quorum-overlap --task <slug> base'; do
+    holds "$step4" "$want" || { echo "$f: step 4 **Check the base.** doesn't hold: $want"; return 1; }
+  done
+  text=$(cat "$REPO_ROOT/$f")
+  rm=$(line_of "$text" 'rm -f .tasks/<slug>/proof-merge.md')
+  base=$(line_of "$text" 'quorum-overlap --task <slug> base')
+  writer=$(line_of "$text" 'start `quorum:pr-writer`')
+  [ -n "$writer" ] && [ "$rm" -lt "$base" ] && [ "$base" -lt "$writer" ] \
+    || { echo "$f: not in this order: rm -f proof-merge.md, quorum-overlap base, the PR writer starts"; return 1; }
+  holds "$(pr_step '5. ' '6. ')" 'could not run:' || { echo "$f: step 5 doesn't hold: could not run:"; return 1; }
+  # The prover: its section, its intro that keeps ## Rules and ## Report file, and its report lead-in.
+  p="$REPO_ROOT/agents/prover.md"
+  for want in 'Merged-base check' '.tasks/.worktrees/merge-'; do
+    grep -qF -- "$want" "$p" || { echo "agents/prover.md doesn't hold: $want"; return 1; }
+  done
+  intro=$(awk '/default: all of them/ { f = 1 } /^## Rules$/ { f = 0 } f' "$p")
+  for want in 'Merged-base check' '`## Rules`' '`## Report file`'; do
+    holds "$intro" "$want" || { echo "agents/prover.md: the intro doesn't hold: $want"; return 1; }
+  done
+  lead=$(awk '/^## Report$/ { f = 1; next } f && NF { print; exit }' "$p")
+  holds "$lead" 'merged-base' || { echo "agents/prover.md: the ## Report lead-in doesn't name the merged-base check"; return 1; }
+  # The writer: the base moved, which proof it reads for what, and no "newest" proof.
+  w="$REPO_ROOT/agents/pr-writer.md"
+  grep -qF 'moved' "$w" || { echo "agents/pr-writer.md doesn't hold: moved"; return 1; }
+  grep -F '.tasks/<slug>/proof-final.md' "$w" | grep -qF 'requirement verdicts' \
+    || { echo "agents/pr-writer.md has no line reading .tasks/<slug>/proof-final.md for the requirement verdicts"; return 1; }
+  grep -F 'proof-merge.md' "$w" | grep -qF 'only when' \
+    || { echo "agents/pr-writer.md has no line reading proof-merge.md only when"; return 1; }
+  if grep -n -F 'newest' "$w"; then echo "agents/pr-writer.md still says newest"; return 1; fi
 }
