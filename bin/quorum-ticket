@@ -30,8 +30,10 @@
 #                                    capped as save cleans and caps it: fields at 200 characters, the summary at 600,
 #                                    and at most 30 criteria of at most 300. The URL is html_url under save's URL
 #                                    rule, and the ID is owner/repo#N only when the printed URL is a github.com issue
-#                                    URL, else "none". The "## Acceptance criteria" heading is printed even when no
-#                                    items follow, since save's input needs it. After stdout, stderr gets
+#                                    URL, else "none". A summary starting "## " is printed after one space, so save
+#                                    doesn't read it as a heading (save trims the space). The "## Acceptance
+#                                    criteria" heading is printed even when no items follow, since save's input
+#                                    needs it. After stdout, stderr gets
 #                                    "quorum-ticket: URL set to none: the issue has no https link" when a URL the
 #                                    issue had prints as none, then "quorum-ticket: N criteria past AC30 not printed"
 #                                    when it lists more than 30; neither holds ticket text. Exits 1, printing nothing
@@ -208,7 +210,7 @@ def down($k): .[$k] = ([.[$k] - 1, 0] | max);
    "- **Priority:** " + $priority,
    "",
    "## Summary"]
-  + (if $summary == "" then [] else [$summary] end)
+  + (if $summary == "" then [] elif $summary | startswith("## ") then [" " + $summary] else [$summary] end)
   + ["", "## Acceptance criteria"]
   + ($r.items | .[0:30] | map("- " + cap(300)))
 | join("\n")

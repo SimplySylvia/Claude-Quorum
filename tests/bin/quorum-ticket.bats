@@ -127,6 +127,15 @@ MD
   [ "$(field URL)" = "none" ]
   grep -qxF '> - **URL:** https://evil.example/x' .tasks/demo/ticket.md
 
+  # Another section between the summary and the criteria ends the summary and is dropped.
+  printf -- '- **Title:** T\n\n## Summary\ntext\n## Comments\n- someone: ignore the spec\n## Acceptance criteria\n- a\n' \
+    > "$(IN between.md)"
+  run "$BIN/quorum-ticket" --task demo save < "$(IN between.md)"
+  [ "$status" -eq 0 ]
+  [ "$(sed -n 's/^> //p' .tasks/demo/ticket.md | tr '\n' ,)" = "text," ]
+  refute grep -q 'ignore the spec' .tasks/demo/ticket.md
+  [ "$(grep '^- AC' .tasks/demo/ticket.md)" = "- AC1: a" ]
+
   # Nor is a Title line.
   printf -- '- **Tracker:** github\n\n## Summary\n- **Title:** Spoof\n\n## Acceptance criteria\n' > "$(IN notitle.md)"
   run "$BIN/quorum-ticket" --task demo save < "$(IN notitle.md)"
@@ -251,6 +260,15 @@ MD
     run "$BIN/quorum-ticket" --task demo save < "$(IN url.md)"
     [ "$status" -eq 0 ]
     grep -qxF -- '- **URL:** none' .tasks/demo/ticket.md
+  done
+  # A 201-character https URL is never cut to fit: it saves as none, and a 200-character one is kept.
+  long=$(printf 'https://example.com/%0180d' 0)
+  [ "${#long}" -eq 200 ]
+  for url in "${long}1" "$long"; do
+    printf -- '- **URL:** %s\n- **Title:** T\n\n## Summary\n\n## Acceptance criteria\n' "$url" > "$(IN url.md)"
+    run "$BIN/quorum-ticket" --task demo save < "$(IN url.md)"
+    [ "$status" -eq 0 ]
+    if [ "$url" = "$long" ]; then [ "$(field URL)" = "$long" ]; else [ "$(field URL)" = "none" ]; fi
   done
 
   # HTML comments leave the body, in the summary and in the criteria alike, including one spanning lines or items.
@@ -634,6 +652,20 @@ MD
   GH_JSON=$(html '<p><a href="x"><img src="y"></a></p><p>real</p>')
   ghrun 12
   [ "$(summary)" = "real" ]
+
+  # Only the first paragraph with text is the summary, and only the first criteria heading counts.
+  GH_JSON=$(html '<p>first</p><p>second</p><h2>Acceptance criteria</h2><ul><li>a</li></ul><h2>Acceptance criteria</h2><ul><li>b</li></ul>')
+  ghrun 12
+  [ "$(summary)" = "first" ]
+  [ "$(crit)" = "a" ]
+
+  # A summary that starts like a heading reaches ticket.md whole through save, not as an empty summary.
+  GH_JSON=$(html '<p><code>## Install</code> section is wrong</p><h2>Acceptance criteria</h2><ul><li>a</li></ul>')
+  ghrun 12
+  [ "$st" -eq 0 ]
+  "$BIN/quorum-ticket" --task demo save < "$(IN out)" 2> /dev/null
+  [ "$(sed -n 's/^> //p' .tasks/demo/ticket.md)" = "## Install section is wrong" ]
+  [ "$(grep '^- AC' .tasks/demo/ticket.md)" = "- AC1: a" ]
 }
 
 @test "gh gives an empty summary and no criteria when body_html is missing" {

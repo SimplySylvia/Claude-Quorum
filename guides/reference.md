@@ -109,7 +109,8 @@ stdout, and exits 1 with nothing on stdout when gh fails. It keeps the URL only 
 and 200 characters or fewer, takes the ID from the printed URL (so a URL printed as `none` gives ID `none`), and
 prints `URL set to none: the issue has no https link` on stderr when it dropped a URL the issue had. It caps what it
 prints as `save` does (fields at 200 characters, at most 30 criteria of at most 300, the summary at 600), and prints
-`<N> criteria past AC30 not printed` on stderr when the issue lists more. `quorum-ticket --task <slug> save` reads a
+`<N> criteria past AC30 not printed` on stderr when the issue lists more. A summary starting `## ` is printed after
+one space, so `save` doesn't read it as a heading. `quorum-ticket --task <slug> save` reads a
 snapshot on stdin, writes `.tasks/<slug>/ticket.md`, and prints one line on stderr naming the file it wrote or
 replaced, adding ` (URL set to none: the snapshot has no https link)` and ` (<N> criteria past AC30 not saved)` when
 they apply. It removes HTML comments (`<!--` to the next `-->`, across lines) from the summary and the criteria,

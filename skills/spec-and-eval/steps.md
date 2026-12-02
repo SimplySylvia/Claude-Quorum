@@ -335,7 +335,8 @@ is one of the three forms `quorum-ticket gh` reads: an issue number (in the curr
      `- **Tracker:**`, `- **ID:**`, `- **URL:**`, `- **Title:**`, `- **Status:**` and `- **Priority:**` lines,
      then `## Summary`, then `## Acceptance criteria` with one `- ` item per criterion). Always end it with the
      `## Acceptance criteria` section, even an empty one when the ticket lists no criteria, so a heading copied
-     into the summary is never the last one. Then run
+     into the summary is never the last one. Start any summary line that begins `## ` with one space, so `save`
+     keeps it as summary text instead of ending the summary there. Then run
      `quorum-ticket --task <slug> save < .tasks/<slug>/tmp/ticket-input.md`.
    - `save` prints one line on stderr saying what it wrote. Note the count in any `<N> criteria past AC30 not
      saved` it adds, for the step 6 confirmation.
