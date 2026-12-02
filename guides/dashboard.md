@@ -27,9 +27,11 @@ finished with its PR open.</sub>
     the latest voted code review round kept. An important finding awaiting re-review counts as
     `1 awaiting re-review`, as the tree shows it, not as important. It reads `no findings` after a vote that kept
     none, `not reviewed yet` before any vote, and adds `as of a1b2c3d` when the list was recorded at an older commit
-    than the current one. The folded Files row (below) has the same summary. From `CONVERGED` on, while a current
-    proof leaves a requirement unmet, the stepper's Review stage shows `!` in amber instead of `✓`, and the line
-    under the stepper starts `converged with requirement 3 unmet` (or `converged with 2 requirements unmet`).
+    than the current one. A file the plan marks `(delete)` counts as changed, with its lines removed, from the
+    start if it's a text file: the plan records it before the build deletes the file. The folded Files row (below)
+    has the same summary. From `CONVERGED` on, while a current proof leaves a requirement unmet, the stepper's Review
+    stage shows `!` in amber instead of `✓`, and the line under the stepper starts
+    `converged with requirement 3 unmet` (or `converged with 2 requirements unmet`).
   - **Now card:** what the current stage is doing, such as each reviewer's progress and what it found, the voter's
     verdict and the next step, the plan's steps from Plan on, and a
     [tree of the task's changed files](#the-file-tree) with the findings the voter kept under their files. Its
@@ -430,7 +432,9 @@ the file being edited is marked as it happens (see [the file being edited](#the-
   `.tasks/<slug>/plan.md`.
 - **Build:** the same Plan steps list above the tree, without finding marks: `✓` a built step, `●` the step being
   built (the one `quorum-plan next` gives, while a builder runs), and `○` one not built yet. Then a header such as
-  `5 of 9 planned files changed · 1 unplanned`, then the change so far. No findings.
+  `5 of 9 planned files changed · 1 unplanned`, then the change so far. A text file the plan marks `(delete)` counts
+  as changed from the start, with its line count, because the plan records it before the build deletes the file. No
+  findings.
 - **Review:** the same tree, with the findings of the round on show under their files. Before any round has voted,
   it keeps the Build header. HALTED, and ESCALATED during review, show this tree too, unfolded. The plan's steps fold
   to one row above the tree, `▸ Plan steps  3 of 3 built`, the count in the success colour once every step is
@@ -459,10 +463,14 @@ such as `✓ M report.py  +86 −3  s3  ✗1`.
   and `*` changed though no step names it, with the word `unplanned` beside the name. A file several steps name is
   `✓` only when all of them are built and the file has changed; in a build that isn't sliced into steps, every step
   counts as built once the build's proof exists. A task with no plan has no progress column, except for the `●`. A
-  second key line names the ones shown: `✓ built  ○ not yet  ● editing  * unplanned`.
-- **The letter:** `M` modified, `A` added, `D` deleted, `R` renamed. It's dim while the file is only planned.
+  second key line names the ones shown: `✓ built  ○ not yet  ● editing  * unplanned`. A text file the plan
+  marks `(delete)` is `✓` once its step is built, even before the file is gone.
+- **The letter:** `M` modified, `A` added, `D` deleted, `R` renamed. It's dim while the file is only planned. A
+  text file the plan marks `(delete)` shows a bright `D` from the start; a binary one a dim `D`, like any planned
+  file.
 - **Line counts:** `+86 −3`, leaving out a side with no lines, `bin` for a binary file (or a new file you can't
-  read), and nothing while the file is only planned. A folder shows its file count there instead (`4 files`); the change's line totals are on the
+  read), and nothing while the file is only planned. A text file the plan marks `(delete)` shows `−N`, its line
+  count, from the start, and a binary one shows nothing. A folder shows its file count there instead (`4 files`); the change's line totals are on the
   footprint line.
 - **The step:** `s3`, the lowest step that names the file, blank when none does.
 - **Columns line up** across the whole tree, folded rows included, so nothing moves when a folder opens or closes.

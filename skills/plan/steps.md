@@ -101,11 +101,17 @@ the voter with `reviewer_model`; the planner runs on the session's model.
    > code it names, and vote.
 
    Report file: `.tasks/<slug>/plan-review/round-<N>/votes.md`, then `quorum-findings cap <nit_cap> votes.md > survivors.md`
-   (`nit_cap` is `<nit_cap>`, or 2 if that reads as a placeholder).
+   (`nit_cap` is `<nit_cap>`, or 2 if that reads as a placeholder). Run `quorum-findings check survivors.md`; if
+   it fails, ask the voter once to fix the format.
 4. `quorum-state log` a block: `## Plan round <N>`, the `quorum-findings summary` line, and the Pattern Categories,
    plus the line `quorum-files record` printed to stderr, if it printed one.
 
 ## 5. Revise or approve
+
+Whenever you start the planner to revise the plan, here or in step 6, tell it: "Write `## Changes in round
+<plan_rounds + 1>`; if plan.md already has that heading, add your lines under it" (`plan_rounds` from
+`quorum-state get plan_rounds`). It only grows in step 4, so two revisions with no review between them share one
+Changes section. Every planner reply is saved over `plan.md` as the first bullet below says.
 
 - **`[IMPORTANT]` findings survive and N is 1:** start `quorum:planner` again with the task slug and
   `survivors.md` as the findings to answer, and
@@ -113,26 +119,36 @@ the voter with `reviewer_model`; the planner runs on the session's model.
   (`cp .tasks/<slug>/plan.md .tasks/<slug>/plan-prev.md`). When the planner has handed back, the hook has saved the new
   plan if `plan.md` is not empty and differs from the copy (`test -s .tasks/<slug>/plan.md`, and
   `cmp -s .tasks/<slug>/plan.md .tasks/<slug>/plan-prev.md` fails); check about once a second, for up to 10 seconds.
-  If the two are still the same, save the reply over `plan.md` yourself.
-  Then go back to step 4. A later revision (after round 2, or from step 6) is saved the same way.
+  If the two are still the same, save the reply over `plan.md` yourself. Then run
+  `quorum-validate --task <slug> plan`; if it reports an `ERROR`, start the planner once more with those lines as
+  findings, as in step 3, saved the same way. Then go back to step 4. A later revision (after round 2, or from
+  step 6) is saved the same way.
 - **`[IMPORTANT]` findings survive after round 2:** stop revising. Show the user the surviving findings and the
-  planner's open questions, and ask them to decide each one, as a grilling round
+  plan's `- **Decide:**` lines, and ask them to decide each one, as a grilling round
   (`<plugin root>/skills/grilling/SKILL.md`): change the spec (`/quorum:spec-and-eval --redesign`), accept the plan
-  as is, or tell you what to change, with the choice you recommend for each. Revise once more only if they ask.
+  as is, or tell you what to change, with the choice you recommend for each. Revise once more only if they ask;
+  then run `quorum-validate --task <slug> plan` on the saved reply, and on an `ERROR` have the planner rewrite once,
+  as in step 3.
 - **Nothing `[IMPORTANT]` left:** go to step 6.
 
 ## 6. Approval
 
-Show the user `plan.md` and the non-blocking findings, and ask them to approve it (skip with `--yes`). If the plan's
-`## Risks and open questions` holds a question only the user can answer, ask it in the same round as the approval,
-as the grilling skill says, each with the answer you recommend, rather than leaving it for the builder to guess
-(with `--yes`, take your recommended answers and say so). Pass the answers to the planner as findings, and review
-once more only if an answer changes a step.
+Show the user the plan's `## At a glance` Decide lines, one line per step (`N. <title> — depends on <Depends on>`),
+`## Checks changes`, and the non-blocking findings, say the full plan is in `.tasks/<slug>/plan.md`, and ask them to
+approve it (skip with `--yes`). Ask each Decide question that isn't `none`, with its recommended answer, in the same
+round as the approval, as the grilling skill says, rather than leaving it for the builder to guess. With `--yes`,
+take the recommended answers and say so.
+
+Pass the answers to the planner as findings. It replaces each answered Decide line with the decision (or with
+`- **Decide:** none` when none are left), and adds Changes bullets ending `(answers user)` for the steps an answer
+changes. Its reply is saved over `plan.md` as step 5 says; then run `quorum-validate --task <slug> plan`; on an `ERROR`, the planner
+rewrites once, as in step 3. Review once more only if an answer changes a step.
 
 If the plan's `## Checks changes` names any file, show that list on its own and say that approving unlocks those files for the
 build, which otherwise can't touch the checks; `--yes` never approves a plan with Checks changes. On approval:
 `quorum-state push unlocked <path>` for each file there, `quorum-state set plan_approved <today, YYYY-MM-DD>`, then
 `quorum-state set status BUILDING`. If they want changes,
-pass them to the planner as findings and review once more.
+pass them to the planner as findings, with its reply saved over `plan.md` as step 5 says, run `quorum-validate --task <slug> plan` and
+have the planner rewrite once on an `ERROR`, as in step 3, then review once more.
 
 The next step is `/quorum:build`, which builds from this plan. The review loop later checks the code against it.

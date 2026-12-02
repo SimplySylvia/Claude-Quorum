@@ -3,6 +3,46 @@
 All notable changes to this plugin. Versions match `version` in `.claude-plugin/plugin.json`; update an installed
 copy with `/plugin marketplace update`.
 
+## Unreleased
+
+### Added
+
+- **A plan format every plan view can read.** `plan.md` opens with an `## At a glance` block of `- **Decide:**`
+  lines, each question only you can answer with its recommended answer (or `- **Decide:** none`), and the plan
+  skill asks them at approval and shows them with one line per step. Each step carries an indented `Why:`,
+  `Depends on:` (`none`, `step N`, or `steps N, M`), and `Commit:`, and may add `Reuses:`, `Convention:`,
+  `Trade-off:`, `Kind:`, and a `Sketch:` or `Diff:` of at most 15 lines. A file a step removes is written
+  `` `path` (delete) ``, each risk ends with the steps it touches (`(step 2)`), and optional `## Flow` and
+  `## Contract` sections show a change that crosses components or the frontend/backend boundary. The template and
+  the planner write it, and each planner revision is validated and rewritten once on an error.
+- **Plan-review finding IDs.** In plan mode each reviewer's finding carries an `ID:` line after its confidence
+  (`L1`, `A1` and `T1` for the code reviewer's hunters, `P1`, `D1`, `Y1` and `S1` for the pattern, docs, a11y and
+  security reviewers), and the verifier keeps it. `quorum-findings check` accepts the line and refuses a malformed
+  or repeated ID. A revision's `## Changes in round <n>` cites the IDs it answers, as `(answers A1)`, or
+  `(answers user)` for your decisions.
+- **`quorum-validate plan` checks the new format.** For a plan with `## At a glance`, it reports an unindented line
+  inside a step, a fence a step leaves open, a missing or empty `Why:`, `Depends on:` or `Commit:`, a `Depends on`
+  in another form or naming a missing or later step, a missing Decide line or one without a recommended answer, a risk or Changes
+  line naming a missing step, and a cited ID that isn't in the previous round's `survivors.md`; it warns about a
+  `(delete)` path that isn't a file at HEAD. An older plan gets exactly the checks it got before.
+- **One plan parser, `hooks/dashboard/plan-md.js`.** Dependency-free plain JavaScript, so the dashboard imports it
+  and a plan.html view can inline it. `parsePlan` reads every field above into structured data, and the dashboard's
+  step parser and its helpers moved into it unchanged.
+
+### Changed
+
+- **A planned delete is recorded as `D` with its line count.** `quorum-files record` gives an untouched
+  `(delete)` path that is a file at HEAD the letter `D`, with its line count at HEAD as lines removed, so the
+  dashboard's tree counts it as changed from the start, with a bright `D` and `−N`. A binary file records `D - -`
+  and stays a dim planned row; a folder or a path not at HEAD keeps `M` or `A`.
+
+### Fixed
+
+- **`quorum-plan show` and `mechanical` no longer exit 141 on a plan with a large Steps section.** With more than
+  the pipe buffer of plan after the step, the reader exited early and its writer died of SIGPIPE, so `show N` printed
+  nothing: in a sliced build of a large plan the step's builder got no step text, and `quorum-files` kept its
+  earlier file list instead of updating it. A long mechanical step could make `mechanical` exit 141 too.
+
 ## 0.13.1 (2026-12-01)
 
 ### Fixed

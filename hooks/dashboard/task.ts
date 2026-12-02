@@ -3,7 +3,10 @@
 // save in .tasks/<slug>/. No `$` here, so tests can call them directly.
 
 import type { Blind, ChangedFile, Check, FileList, Findings, Frontmatter, KeptFinding, PlanStep, Proof, PullRequest, QuorumAgent, Requirement, Reviewer, Section, Snapshot, Spec, Spend, Stage, Verdict } from '../../types'
+import { plain, section, tableRows } from './plan-md.js'
 import { cellWidth, cutEnd, repoPath, slashes } from './tree'
+
+export { countPlanSteps, parsePlanSteps, section } from './plan-md.js'
 
 export const STAGES = ['Spec', 'Plan', 'Build', 'Review', 'Blind test', 'PR'] as const
 
@@ -145,51 +148,6 @@ export function countFindings(text: string): Findings {
 export function slugFromHead(head: string): string {
   const m = /^ref: refs\/heads\/(?:feat|fix)\/([A-Za-z0-9][A-Za-z0-9._-]*)\s*$/.exec(head.trim())
   return m?.[1] ?? ''
-}
-
-// How many steps plan.md has under "## Steps" (bin/quorum-plan steps).
-export function countPlanSteps(plan: string): number {
-  return section(plan, 'Steps').filter(l => /^\d+\.\s/.test(l)).length
-}
-
-// plan.md's steps, with the lines `quorum-plan show N` prints for each (bin/quorum-plan's steps_section and show awk,
-// rule for rule): the section runs from the line "## Steps" to the next # or ## heading; a step is its numbered line,
-// then each line that repeats its own number or is indented, skipping blank ones, up to the next numbered or
-// unindented line. A number already read is ignored, with its indented lines, since `show N` stops at its first run.
-export function parsePlanSteps(plan: string): PlanStep[] {
-  const lines = plan.split('\n')
-  const start = lines.indexOf('## Steps')
-  if (start < 0) return []
-  const steps: PlanStep[] = []
-  const seen = new Set<string>()
-  let cur: { num: string; step: PlanStep } | null = null
-  for (let i = start + 1; i < lines.length; i++) {
-    const l = lines[i] ?? ''
-    if (/^#{1,2}[ \t]/.test(l)) break
-    const num = /^(\d+)\.[ \t]/.exec(l)?.[1]
-    if (cur && num === cur.num) { cur.step.to = i + 1; continue }
-    if (num !== undefined) {
-      cur = null
-      if (seen.has(num)) continue
-      seen.add(num)
-      const bold = /\*\*(.+?)\*\*/.exec(l)?.[1]
-      const reqs = /·[ \t]*requirements:([^·]*)/.exec(l)?.[1] ?? ''
-      const step = {
-        n: Number(num),
-        title: plain(bold ?? l.replace(/^\d+\.[ \t]+/, '')),
-        requirements: reqs.split(/[,\s]+/).filter(r => /^\d+$/.test(r)).map(Number),
-        from: i + 1,
-        to: i + 1,
-      }
-      steps.push(step)
-      cur = { num, step }
-      continue
-    }
-    if (!cur || /^[ \t]*$/.test(l)) continue
-    if (/^[ \t]/.test(l)) cur.step.to = i + 1
-    else cur = null
-  }
-  return steps
 }
 
 // A plan of this many steps or more is built a step at a time (bin/quorum-plan sliced).
@@ -336,21 +294,6 @@ export function reviewer(role: string, text: string | undefined): Reviewer {
   return text === undefined ? { role, findings: null } : { role, findings: countFindings(text) }
 }
 
-export function section(text: string, heading: string): string[] {
-  const lines = text.split('\n')
-  const start = lines.findIndex(l => l.trim() === `## ${heading}`)
-  if (start < 0) return []
-  const end = lines.findIndex((l, i) => i > start && /^#{1,2}\s/.test(l))
-  return lines.slice(start + 1, end < 0 ? undefined : end)
-}
-
-// A markdown table's body rows as trimmed cells, header and separator left out. In a cell, \| is a literal |.
-function tableRows(lines: string[]): string[][] {
-  const rows = lines.filter(l => l.trim().startsWith('|'))
-    .map(l => l.trim().replace(/\\\|/g, '\u0001').replace(/^\||\|$/g, '').split('|').map(c => c.replace(/\u0001/g, '|').trim()))
-  return rows.filter((cells, i) => !cells.every(c => /^:?-+:?$/.test(c)) && !(i === 0 && cells[0] === '#'))
-}
-
 // The statuses where the Stop hook runs (hooks/stop-verify.sh), so a stop_blocks count still means something.
 export const isHookActive = (status: string) => ['BUILDING', 'IN_REVIEW', 'BLIND-TEST', 'ESCALATED'].includes(status)
 
@@ -369,9 +312,6 @@ export function checksNoteFromLog(stateMd: string): string {
   const last = lines.at(-1) ?? ''
   return last.length > 200 ? `${last.slice(0, 199)}…` : last
 }
-
-// Markdown down to plain text for a one-line label: no emphasis, code ticks, or links.
-const plain = (text: string) => text.replace(/\*\*|__|`/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/\s+/g, ' ').trim()
 
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text)
 
@@ -595,7 +535,7 @@ export function keptFindings(text: string): KeptFinding[] {
     if (/^#/.test(line) || /^(DROP|KEEP|Summary:)/.test(line)) isOpen = false
     if (!isOpen) continue
     if (/^[ \t]*$/.test(line)) { blank = true; continue }
-    if (blank && !/^[ \t]/.test(line) && !/^(Confidence|Mechanism|Why|Fix|Evidence|Pattern Category|Security):/.test(line)) { isOpen = false; blank = false; continue }
+    if (blank && !/^[ \t]/.test(line) && !/^(Confidence|Mechanism|Why|Fix|Evidence|Pattern Category|Security|ID):/.test(line)) { isOpen = false; blank = false; continue }
     blank = false
     const s = /^Security:\s*(.*\S)\s*$/.exec(line)
     if (s && last && last.security === null) last.security = s[1] ?? null

@@ -59,3 +59,103 @@ PY
   [ "${#lines[@]}" -eq 3 ]
   run qp show 9; [ "$status" -eq 2 ]
 }
+
+@test "indented fields and fences keep every step" {
+  cat > .tasks/demo/plan.md <<'MD'
+# Plan: Export CSV
+
+## At a glance
+- **Decide:** none
+
+## Steps
+1. **Add write_csv()** — `app/report.py` · requirements: 1
+   - Why: the export needs one writer.
+   - Depends on: none
+   - Reuses: `app/report.py:14` money()
+   - Commit: Add write_csv()
+2. **Add the export command** — `app/report.py`, `app/old_export.py` (delete) · requirements: 1, 2
+   - Why: users run the export from the CLI.
+   - Depends on: step 1
+   - Convention: no broad except
+   - Trade-off: argparse over click, no new dependency
+   - Commit: Add the export command
+   - Kind: backend
+   - Sketch:
+     ```python
+     # the subcommand
+     def export(args):
+     2. not a step
+         write_csv(args.rows)
+     ```
+3. **Copy the summary test for export** — `tests/test_report.py` · requirements: 1 · mechanical
+   - Why: the export needs the summary's coverage.
+   - Depends on: step 2
+   - Commit: Test export
+   - Diff: `tests/test_report.py`
+     ```diff
+      def test_summary():
+     +def test_export():
+     ```
+4. **Document it** — `README.md` · requirements: 3
+   - Why: the README lists every command.
+   - Depends on: steps 2, 3
+   - Commit: Document export
+
+## Tests
+1. not a step
+MD
+  [ "$(qp steps | tr '\n' ' ')" = "1 2 3 4 " ]
+  qp sliced
+  run qp show 2
+  [ "$status" -eq 0 ]
+  [ "${lines[0]}" = '2. **Add the export command** — `app/report.py`, `app/old_export.py` (delete) · requirements: 1, 2' ]
+  [ "${lines[1]}" = '   - Why: users run the export from the CLI.' ]
+  [ "${lines[2]}" = '   - Depends on: step 1' ]
+  [ "${lines[5]}" = '   - Commit: Add the export command' ]
+  [ "${lines[8]}" = '     ```python' ]
+  [ "${lines[9]}" = '     # the subcommand' ]
+  [ "${lines[11]}" = '     2. not a step' ]
+  [ "${lines[13]}" = '     ```' ]
+  [ "${#lines[@]}" -eq 14 ]
+  [ "$(printf '%s\n' "$output" | grep -c 'Copy the summary test\|test_summary')" -eq 0 ]
+}
+
+@test "show and mechanical read the first step of a large plan" {
+  big_plan() {
+    awk -v mark="$1" 'BEGIN {
+      pad = sprintf("%95s", ""); gsub(/ /, "x", pad)
+      print "# Plan: Big"; print ""; print "1. not a step"; print ""; print "## Steps"
+      print "1. **First** — `a.sh` · requirements: 1" mark
+      print "   - Why: first"
+      for (s = 2; s <= 300; s++) {
+        print s ". **Step " s "** — `b.sh` · requirements: 1"
+        for (i = 1; i <= 40; i++) print "   - " pad
+      }
+      print ""; print "## Tests"; print "301. not a step"
+    }' > .tasks/demo/plan.md
+  }
+  first='1. **First** — `a.sh` · requirements: 1'
+  big_plan ""
+  [ "$(wc -c < .tasks/demo/plan.md)" -gt 1100000 ]
+  for i in $(seq 20); do
+    run qp show 1
+    [ "$status" -eq 0 ]
+    [ "$output" = "$first"$'\n''   - Why: first' ]
+  done
+  QP="$BIN/quorum-plan"
+  run bash -c '"$0" show 301 2>/dev/null' "$QP"
+  [ "$status" -eq 2 ]
+  [ -z "$output" ]
+  for i in 1 2 3 4 5; do run qp mechanical 1; [ "$status" -eq 1 ]; done
+  big_plan " · mechanical"
+  for i in 1 2 3 4 5; do run qp mechanical 1; [ "$status" -eq 0 ]; done
+  awk 'BEGIN {
+    pad = sprintf("%95s", ""); gsub(/ /, "x", pad)
+    print "# Plan: Long step"; print ""; print "## Steps"
+    print "1. **Long** — `a.sh` · requirements: 1 · mechanical"
+    for (i = 1; i <= 2000; i++) print "   - " pad
+    print "2. **Short** — `b.sh` · requirements: 1"
+  }' > .tasks/demo/plan.md
+  run qp mechanical 1
+  [ "$status" -eq 0 ]
+}

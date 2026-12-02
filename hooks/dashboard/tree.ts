@@ -447,7 +447,8 @@ type Progress = '✓' | '○' | '●' | '*' | ''
 
 // A file's progress against the plan: `✓` when every step that names it is built and the file has changed, `○` when
 // one isn't built yet or the file is only planned, `*` when no step names it; blank for a file the list doesn't hold,
-// or a task with no plan.
+// or a task with no plan. A text file the plan marks `(delete)` has counts from the start, so it's `✓` once its steps
+// are built, even before the file is gone; a binary one stays only planned.
 const progressOf = (c: ChangedFile | null, ch: TreeChange | null): Progress =>
   !c || !ch?.hasPlan ? '' : c.steps.length === 0 ? '*'
     : c.added !== null && (ch.allBuilt || c.steps.every(n => ch.built.includes(n))) ? '✓' : '○'
@@ -486,7 +487,8 @@ const lineWords = (added: number, removed: number) =>
 
 const isBinary = (c: ChangedFile) => c.added === 'bin' || c.removed === 'bin'
 
-// A file row's line-count column: `bin`, `+86 −3`, or nothing while only planned.
+// A file row's line-count column: `bin`, `+86 −3`, or nothing while only planned. A text file the plan marks
+// `(delete)` shows `−N` from the start; a binary one shows nothing, like any planned file.
 const countParts = (c: ChangedFile | null): TreePart[] =>
   !c || c.added === null ? [] : isBinary(c) ? [{ text: 'bin' }] : lineParts(lines(c.added), lines(c.removed))
 
@@ -829,7 +831,8 @@ export function treeHeader(view: FindingsView | null, width: number, change?: Tr
 }
 
 // The tree's header in Plan (`4 steps · 9 files, 3 new`: the planned files, and how many are new) and in Build
-// (`5 of 9 planned files changed · 1 unplanned`, or `3 files changed` with no plan).
+// (`5 of 9 planned files changed · 1 unplanned`, or `3 files changed` with no plan). A text file the plan marks
+// `(delete)` counts as changed from the start, as it has counts before the build deletes it.
 export function changeHeader(kind: 'plan' | 'build', change: TreeChange, planSteps: number): string {
   const planned = change.files.filter(f => f.steps.length > 0)
   if (kind === 'plan') {
@@ -853,10 +856,10 @@ export function awaitingFrom(reply: string, view: FindingsView | null, rereview:
 }
 
 // The Task card's footprint line once the build has a base: the files changed and their lines (planned-only rows
-// and binary lines left out), the latest voted round's kept findings by severity (or `no findings`, or `not
-// reviewed yet`), and `as of` the list's commit when HEAD has moved on. `awaiting` of its IMPORTANT findings are
-// awaiting re-review (awaitingOf), and read so, as the tree and key read them. Each item's parts, and its words for
-// a label.
+// and binary lines left out; a text file the plan marks `(delete)` counts from the start, with its lines removed),
+// the latest voted round's kept findings by severity (or `no findings`, or `not reviewed yet`), and `as of` the
+// list's commit when HEAD has moved on. `awaiting` of its IMPORTANT findings are awaiting re-review (awaitingOf), and
+// read so, as the tree and key read them. Each item's parts, and its words for a label.
 export function footprint(list: FileList, rounds: Round[], head: string, awaiting = 0): { files: number; parts: TreePart[][]; words: string[] } | null {
   if (list.base === '') return null
   const rows = list.files.filter(f => f.added !== null)

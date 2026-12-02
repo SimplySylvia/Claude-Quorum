@@ -11,7 +11,9 @@
 #
 # `Confidence:` (0-100, how sure the reviewer is the finding is real) is optional; a finding without one counts
 # as the least confident. `Security: <kind>` (optional, after `Confidence:`), where <kind> is a short free-text name
-# such as injection or secret in log, marks a security finding; check refuses one with no kind.
+# such as injection or secret in log, marks a security finding; check refuses one with no kind. `ID: <capital
+# letter><digits>` (optional, after Confidence and Security; plan-mode findings only, such as A1 or S12) names the
+# finding; check refuses a malformed ID or one two findings share, and important, cap and scope print it with the body.
 #
 #   quorum-findings summary [FILE]          "Summary: 1 IMPORTANT, 2 NIT, 0 PRE-EXISTING"
 #   quorum-findings count TAG [FILE]        number of findings with TAG (IMPORTANT, NIT, PRE-EXISTING)
@@ -19,7 +21,8 @@
 #   quorum-findings categories [FILE]       distinct Pattern Categories of [IMPORTANT] findings, one per line
 #   quorum-findings cap N [FILE]            all findings, keeping only the N most confident [NIT]s (first wins ties)
 #   quorum-findings check [FILE]            exit 1 and list problems: an [IMPORTANT] without file:line or category,
-#                                           a Confidence that isn't a whole number from 0 to 100, or an empty Security:
+#                                           a Confidence that isn't a whole number from 0 to 100, an empty Security:,
+#                                           or an ID: that isn't a capital letter and digits or that two findings share
 #   quorum-findings scope RANGE [FILE]      the findings the voter should see (stdout), and those it needn't (stderr,
 #                                           one "DROP <finding head> — out of scope: <why>" line each): an
 #                                           [IMPORTANT] or [NIT] whose file the range doesn't change, whose line is
@@ -51,7 +54,7 @@ records() {
     /^#/ || /^(DROP|KEEP|Summary:)/ { flush(); next }
     tag != "" {
       if ($0 ~ /^[ \t]*$/) { blank = 1; next }
-      if (blank && $0 !~ /^[ \t]/ && $0 !~ /^(Confidence|Mechanism|Why|Fix|Evidence|Pattern Category|Security):/) { flush(); blank = 0; next }
+      if (blank && $0 !~ /^[ \t]/ && $0 !~ /^(Confidence|Mechanism|Why|Fix|Evidence|Pattern Category|Security|ID):/) { flush(); blank = 0; next }
       blank = 0
       body = (body == "" ? $0 : body "\037" $0)
     }
@@ -117,6 +120,12 @@ case "$cmd" in
           if (v !~ /^[0-9]+$/ || v + 0 > 100) print "Confidence must be 0-100: " h
         }
         for (i = 1; i <= m; i++) if (b[i] ~ /^Security:[ \t]*$/) print "empty Security: " h
+        for (i = 1; i <= m; i++) if (b[i] ~ /^ID:/) {
+          v = b[i]; sub(/^ID:[ \t]*/, "", v); sub(/[ \t]+$/, "", v)
+          if (v !~ /^[A-Z][0-9]+$/) print "ID must be a capital letter and digits: " h
+          else if (v in seen) print "ID " v " is used by two findings: " h
+          else seen[v] = 1
+        }
       }')
     if [ -n "$bad" ]; then printf '%s\n' "$bad" >&2; exit 1; fi ;;
 

@@ -55,6 +55,9 @@ listed under Diff mode. A missing element, or a line that would fail a Level A o
 citing the plan's line and the criterion. Prefer the repo's design system components where they already solve it.
 Cite the plan by line, exactly like this, so the finding tooling can check it:
 `[IMPORTANT] .tasks/<slug>/plan.md:14 — Pattern Category: ...`.
+- **Finding IDs:** in plan mode each finding gets an `ID: Y<n>` line after `Confidence:` (and after `Security:`
+  when there is one), numbered from 1 within your reply: `ID: Y1`, `ID: Y2`…. Diff and live mode findings carry no
+  ID.
 
 ## Live mode
 1. Run axe on each screen in the blind-test goal, limited to tags `wcag2a, wcag2aa, wcag21a, wcag21aa,

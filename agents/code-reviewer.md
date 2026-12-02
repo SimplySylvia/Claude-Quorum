@@ -59,6 +59,10 @@ that shows it.
   the security of the approach, and `CLAUDE.md` statements the plan would make wrong.
 - **Test Adequacy Hunter:** each planned test would fail without the change and can't pass early on optimistic or
   cached state; a bug fix has a test that fails before the fix.
+- **Finding IDs:** in plan mode each finding gets an `ID: <prefix><n>` line after `Confidence:` (and after
+  `Security:` when there is one), numbered from 1 within your reply: `ID: L1`, `ID: L2`… as the Logic & Edge-Case
+  Hunter, `ID: A1`… as the Architecture, Security & Drift Hunter, `ID: T1`… as the Test Adequacy Hunter. Diff and
+  map mode findings carry no ID.
 
 `[IMPORTANT]` means the plan should change before building; `[NIT]` is a suggestion.
 

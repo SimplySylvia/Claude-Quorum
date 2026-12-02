@@ -146,7 +146,7 @@ round. That happens:
 - **after research:** the approach, and each of the research's assumptions to confirm, which never go into a spec
   as fact until you confirm them;
 - **on a spec-review finding only you can settle,** such as what a requirement should mean;
-- **at plan approval,** for the plan's open questions, instead of leaving them for the builder to guess;
+- **at plan approval,** for the plan's Decide questions, instead of leaving them for the builder to guess;
 - **when choosing a redesign** for a halted task;
 - **throughout a map.**
 
