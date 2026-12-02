@@ -172,9 +172,11 @@ what Quorum leaves to you or to other tools.
   branch before the description is written. It re-proves a proof made on an older commit, and it stops on a
   conflict and names the conflicting files. Quorum never merges or rebases: you do, then run `/quorum:pr-draft`
   again. See [the base check](reference.md#base-check).
-- **Changelog fragments.** Each task writes its release notes to `changelog.d/<slug>.md` instead of
-  `CHANGELOG.md`, so two tasks don't conflict at the top of `CHANGELOG.md`. See
-  [CONTRIBUTING.md, "Releasing"](../CONTRIBUTING.md#releasing).
+- **Changelog fragments.** In a repo that keeps release notes as fragments in `changelog.d/`, as Quorum's own does
+  (see [CONTRIBUTING.md, "Releasing"](../CONTRIBUTING.md#releasing)), each task writes its notes to
+  `changelog.d/<slug>.md` instead of `CHANGELOG.md`, so two tasks don't conflict at the top of `CHANGELOG.md`.
+  Quorum doesn't make a task write one. Only in such a repo does the overlap report leave `CHANGELOG.md` and
+  `changelog.d/` out.
 - **Stronger isolation Quorum doesn't build.** Containers (for example a dev container per task) and cloud sessions
   (each its own clone) give each task separate ports, dependencies and processes, which a worktree does not. Quorum
   neither builds nor manages them.
