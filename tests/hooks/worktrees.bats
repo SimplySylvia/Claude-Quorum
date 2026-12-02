@@ -77,8 +77,8 @@ hook() {
 # report_stop CWD PATH: a reviewer whose prompt ends in "Report file: PATH" stops in CWD, having handed back "the report".
 report_stop() {
   local t="$BATS_TEST_TMPDIR/agent.jsonl"
-  jq --binary -cn --arg p "Review the diff."$'\n'"Report file: $2" '{type: "user", message: {role: "user", content: $p}}' > "$t"
-  jq --binary -cn '{type: "assistant", message: {role: "assistant", content: [{type: "tool_use", name: "SubagentHandback", input: {message: "the report"}}]}}' >> "$t"
+  jq -cn --arg p "Review the diff."$'\n'"Report file: $2" '{type: "user", message: {role: "user", content: $p}}' > "$t"
+  jq -cn '{type: "assistant", message: {role: "assistant", content: [{type: "tool_use", name: "SubagentHandback", input: {message: "the report"}}]}}' >> "$t"
   hook save-report.sh SubagentStop "$1" "$(jq -n --arg t "$t" '{agent_type: "quorum:code-reviewer", agent_transcript_path: $t}')"
 }
 

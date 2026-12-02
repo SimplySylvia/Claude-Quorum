@@ -3,6 +3,13 @@
 All notable changes to this plugin. Versions match `version` in `.claude-plugin/plugin.json`; update an installed
 copy with `/plugin marketplace update`.
 
+## Unreleased
+
+### Fixed
+
+- **The report hook saves agents' reports with a jq that lacks `--binary`,** such as macOS's `/usr/bin/jq`: it
+  passes `--binary` only when the jq on PATH accepts it, so stages no longer wait and save the reply by hand there.
+
 ## 0.13.0 (2026-12-01)
 
 ### Added
