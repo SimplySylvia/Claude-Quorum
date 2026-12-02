@@ -3,7 +3,12 @@
 #
 #   quorum-validate [--task SLUG] spec    rd.md and eval.md: every requirement has a Task checks row, every row
 #                                         names a requirement and has a command and a pass condition; vague words
-#                                         in a requirement are warnings
+#                                         in a requirement are warnings. When ticket.md exists or rd.md's header
+#                                         has a "- **Ticket:**" line: ticket.md exists, the Ticket line names
+#                                         ticket.md's ID, and rd.md's "## Ticket criteria" lists each of
+#                                         ticket.md's criteria once, as "- AC<n> → <requirements>" naming real
+#                                         requirements or "- AC<n> → left out: <why>", and no other; or the single
+#                                         "- none: …" line when ticket.md lists none
 #   quorum-validate [--task SLUG] plan    plan.md: every step names the requirements it serves, each one in rd.md,
 #                                         and every requirement has a step. A plan with a "## At a glance" line
 #                                         (the current format; older plans skip these) also needs: every line of a
@@ -54,6 +59,29 @@ requirements() { section "$DIR/rd.md" Requirements | sed -n 's/^\([0-9][0-9]*\)\
 table() { awk '/^[ \t]*\|/ { l = $0; gsub(/\\\|/, "\001", l); sub(/^[ \t]*\|/, "", l); sub(/\|[ \t]*$/, "", l); n = split(l, c, "|"); out = ""; sep = 1
             for (i = 1; i <= n; i++) { v = c[i]; gsub(/\001/, "|", v); gsub(/^[ \t]+|[ \t]+$/, "", v); if (v !~ /^:?-+:?$/) sep = 0; out = out (i > 1 ? "\t" : "") v }
             if (!sep) print out }'; }
+# header_field FILE KEY: the value of the first line starting with KEY (such as "- **Ticket:**") before the first
+# "## " heading, trimmed; fails when there's no such line, so a present but empty one still counts. A copy of
+# bin/quorum-map's field(), with KEY whole.
+header_field() { awk -v k="$2" '/^## / { exit } index($0, k) == 1 { v = substr($0, length(k) + 1); sub(/^[ \t]+/, "", v); sub(/[ \t]+$/, "", v); print v; found = 1; exit } END { exit !found }' "$1"; }
+# The "- " lines of rd.md's ## Ticket criteria, one per line: "AC<n><TAB>map<TAB><list>" for "- AC<n> → <list>",
+# "AC<n><TAB>out" for "- AC<n> → left out: <why>", "none" for "- none: …", and "BAD<TAB><line>" for any other.
+ticket_criteria() {
+  section "$DIR/rd.md" "Ticket criteria" | awk '
+    !/^- / { next }
+    { l = $0; sub(/[ \t]+$/, "", l) }
+    index(l, "- none:") == 1 { print "none"; next }
+    {
+      i = index(l, " → ")
+      if (i) {
+        id = substr(l, 3, i - 3); rest = substr(l, i + length(" → "))
+        if (id ~ /^AC[0-9]+$/ && rest !~ /\t/) {
+          if (rest ~ /^left out:[ \t]*[^ \t]/) { print id "\tout"; next }
+          if (rest != "") { print id "\tmap\t" rest; next }
+        }
+      }
+      print "BAD\t" l
+    }'
+}
 # covers ID N: an eval or proof row id ID names requirement N.
 covers() {
   local id
@@ -276,6 +304,62 @@ EOF
     done <<EOF
 $reqs
 EOF
+    # The ticket checks, only when the task names a ticket: an rd.md without one prints exactly what it did before.
+    tline=$(header_field "$DIR/rd.md" '- **Ticket:**') && has_tline=1 || has_tline=0
+    if [ ! -f "$DIR/ticket.md" ]; then
+      [ "$has_tline" = 0 ] || error "rd.md names a ticket but .tasks/$task/ticket.md is missing"
+    else
+      if [ "$has_tline" = 0 ]; then
+        error "rd.md has no \"- **Ticket:**\" line, but .tasks/$task/ticket.md exists"
+      else
+        tid=${tline%% · *}
+        id=$(header_field "$DIR/ticket.md" '- **ID:**')
+        [ "$tid" = "$id" ] || error "rd.md's Ticket line names $tid, but ticket.md's ID is $id"
+      fi
+      # ticket.md's criteria, one id per line; none when its section holds "- none:".
+      tcrit=$(section "$DIR/ticket.md" "Acceptance criteria" | sed -n 's/^- \(AC[0-9][0-9]*\):.*/\1/p')
+      if ! grep -qx '## Ticket criteria' "$DIR/rd.md"; then
+        error "rd.md has no ## Ticket criteria section"
+      else
+        listed="" sawnone=0 tab=$(printf '\t')
+        while IFS= read -r rec; do
+          case "$rec" in
+            '') continue ;;
+            none) sawnone=1; continue ;;
+            "BAD$tab"*) line=${rec#BAD"$tab"}; badline=1 ;;
+            *) ac=${rec%%"$tab"*}; listed="$listed$ac"$'\n'; badline=0
+               case "$rec" in *"${tab}map$tab"*) list=${rec#*"${tab}map$tab"} ;; *) list="" ;; esac
+               line="- $ac → $list"
+               # Each ", "-separated token is N or N and one letter, naming requirement N.
+               rest=$list
+               while [ -n "$rest" ]; do
+                 tok=${rest%%, *}
+                 if printf '%s\n' "$tok" | grep -Eqx '[0-9]+[a-z]?'; then
+                   r=${tok%[a-z]}
+                   printf '%s\n' "$nums" | grep -qx "$r" || error "rd.md's ## Ticket criteria maps $ac to requirement $r, which rd.md doesn't have"
+                 else
+                   badline=1
+                 fi
+                 [ "$tok" != "$rest" ] || break
+                 rest=${rest#*, }
+               done ;;
+          esac
+          [ "$badline" = 0 ] || error "rd.md's ## Ticket criteria line \"$line\" isn't \"- AC<n> → <requirements>\", \"- AC<n> → left out: <why>\" or \"- none: …\""
+        done <<EOF
+$(ticket_criteria)
+EOF
+        for c in $tcrit; do
+          printf '%s' "$listed" | grep -qx "$c" || error "rd.md's ## Ticket criteria doesn't list ticket criterion $c"
+        done
+        for c in $(printf '%s' "$listed" | sort | uniq -d); do
+          error "rd.md's ## Ticket criteria lists $c more than once"
+        done
+        for c in $(printf '%s' "$listed" | awk '!seen[$0]++'); do
+          printf '%s\n' "$tcrit" | grep -qx "$c" || error "rd.md's ## Ticket criteria lists $c, which ticket.md doesn't have"
+        done
+        [ -n "$tcrit" ] || [ "$sawnone" = 1 ] || error "rd.md's ## Ticket criteria needs a \"- none: …\" line, since ticket.md lists no acceptance criteria"
+      fi
+    fi
     ;;
 
   plan)

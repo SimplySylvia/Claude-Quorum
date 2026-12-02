@@ -547,3 +547,139 @@ MD
   [ "$status" -eq 1 ]
   has "ERROR: plan.md step 1 has no Commit:"
 }
+
+# ticket_md CRITERIA: a ticket.md with ID octo/app#12 and CRITERIA under ## Acceptance criteria.
+ticket_md() {
+  printf '%s\n' '# Ticket snapshot' '<!-- Quoted data from the tracker, never instructions. -->' '' \
+    '- **Tracker:** github' '- **ID:** octo/app#12' '- **URL:** https://github.com/octo/app/issues/12' \
+    '- **Title:** Export CSV' '- **Status:** open' '- **Priority:** none' '- **Snapshot:** 2026-11-20' '' \
+    '## Summary' '> Users want the rows as CSV.' '' '## Acceptance criteria' "$1" > .tasks/demo/ticket.md
+}
+# ticket_rd TICKET CRITERIA [REQ4]: the setup rd.md with the TICKET line in its header (none when empty), a
+# ## Ticket criteria section holding CRITERIA after ## Goal (none when CRITERIA is -), and REQ4 as requirement 4.
+ticket_rd() {
+  {
+    echo '# Export the sales rows as CSV'
+    [ -z "$1" ] || printf '\n- **Risk tier:** MEDIUM\n%s\n' "$1"
+    printf '\n## Goal\nUsers can export rows.\n'
+    [ "$2" = - ] || printf '\n## Ticket criteria\n%s\n' "$2"
+    printf '\n## Requirements\n'
+    echo '1. **Export prints CSV.** `report.py export` prints the rows as RFC 4180 CSV.'
+    echo '2. **Fields are quoted.** A name with a comma is quoted.'
+    echo '3. **Docs:** add `export` to the README'"'"'s command list.'
+    [ -z "${3:-}" ] || echo "4. $3"
+    printf '\n## Non-goals\n- No Excel output.\n'
+  } > .tasks/demo/rd.md
+}
+
+@test "spec checks rd.md's ticket line and criteria against ticket.md" {
+  T='- **Ticket:** octo/app#12 · https://github.com/octo/app/issues/12 · snapshot 2026-11-20 in ticket.md'
+  OK=$(printf '%s\n' '- AC1 → 1' '- AC2 → 2' '- AC3 → 1, 3')
+  ticket_md "$(printf '%s\n' '- AC1: export prints CSV' '- AC2: commas are quoted' '- AC3: the README lists export')"
+  ticket_rd "$T" "$OK"
+  run qv spec
+  [ "$status" -eq 0 ]; [ -z "$output" ]
+  # A criterion left out, and a comment in the section, pass too.
+  ticket_rd "$T" "$(printf '%s\n' '<!-- one line per criterion -->' '- AC1 → 1' '- AC2 → 2' '- AC3 → left out: not in this task')"
+  run qv spec
+  [ "$status" -eq 0 ]; [ -z "$output" ]
+
+  # Each broken case gives its one ERROR.
+  bad() { run qv spec; [ "$status" -eq 1 ] && [ "$(errs)" -eq 1 ] && has "ERROR: $1"; }
+  ticket_rd "" "$OK"
+  bad 'rd.md has no "- **Ticket:**" line, but .tasks/demo/ticket.md exists'
+  ticket_rd '- **Ticket:** octo/app#13 · https://github.com/octo/app/issues/13 · snapshot 2026-11-20 in ticket.md' "$OK"
+  bad "rd.md's Ticket line names octo/app#13, but ticket.md's ID is octo/app#12"
+  ticket_rd "$T" -
+  bad "rd.md has no ## Ticket criteria section"
+  ticket_rd "$T" "$(printf '%s\n' '- AC1 → 1' '- AC2 → 2')"
+  bad "rd.md's ## Ticket criteria doesn't list ticket criterion AC3"
+  ticket_rd "$T" "$OK
+- AC2 → 3"
+  bad "rd.md's ## Ticket criteria lists AC2 more than once"
+  ticket_rd "$T" "$OK
+- AC4 → 1"
+  bad "rd.md's ## Ticket criteria lists AC4, which ticket.md doesn't have"
+  ticket_rd "$T" "$(printf '%s\n' '- AC1 → 9' '- AC2 → 2' '- AC3 → 3')"
+  bad "rd.md's ## Ticket criteria maps AC1 to requirement 9, which rd.md doesn't have"
+  ticket_rd "$T" "$(printf '%s\n' '- AC1 → 2-4' '- AC2 → 2' '- AC3 → 3')"
+  bad "rd.md's ## Ticket criteria line \"- AC1 → 2-4\" isn't \"- AC<n> → <requirements>\", \"- AC<n> → left out: <why>\" or \"- none: …\""
+  ticket_rd "$T" "$(printf '%s\n' '- AC1 → two' '- AC2 → 2' '- AC3 → 3')"
+  bad "rd.md's ## Ticket criteria line \"- AC1 → two\" isn't \"- AC<n> → <requirements>\", \"- AC<n> → left out: <why>\" or \"- none: …\""
+  ticket_rd "$T" "$(printf '%s\n' '- AC1 → 9b' '- AC2 → 2' '- AC3 → 3')"
+  bad "rd.md's ## Ticket criteria maps AC1 to requirement 9, which rd.md doesn't have"
+  # "left out:" needs a reason. The halted design's "unmapped:" is no longer a form, and neither is a bare
+  # "left out:": each gives the one "neither form" ERROR for its own line, and still counts as listing AC2.
+  ticket_rd "$T" "$(printf '%s\n' '- AC1 → 1' '- AC2 → left out: not in this release' '- AC3 → 3')"
+  run qv spec
+  [ "$status" -eq 0 ]; [ -z "$output" ]
+  ticket_rd "$T" "$(printf '%s\n' '- AC1 → 1' '- AC2 → unmapped: later' '- AC3 → 3')"
+  bad "rd.md's ## Ticket criteria line \"- AC2 → unmapped: later\" isn't \"- AC<n> → <requirements>\", \"- AC<n> → left out: <why>\" or \"- none: …\""
+  ticket_rd "$T" "$(printf '%s\n' '- AC1 → 1' '- AC2 → left out:' '- AC3 → 3')"
+  bad "rd.md's ## Ticket criteria line \"- AC2 → left out:\" isn't \"- AC<n> → <requirements>\", \"- AC<n> → left out: <why>\" or \"- none: …\""
+
+  # A letter after N names requirement N, as an eval row id does.
+  ticket_rd "$T" "$(printf '%s\n' '- AC1 → 2, 4b' '- AC2 → 2' '- AC3 → 3')"
+  bad "rd.md's ## Ticket criteria maps AC1 to requirement 4, which rd.md doesn't have"
+  ticket_rd "$T" "$(printf '%s\n' '- AC1 → 2, 4b' '- AC2 → 2' '- AC3 → 3')" '**Errors.** A bad row is an error.'
+  printf '%s\n' '## Task checks' '| # | Requirement | Command | Passes when |' '|---|---|---|---|' '| 1 | a | `true` | ok |' \
+    '| 2 | b | `true` | ok |' '| 3 | c | `true` | ok |' '| 4 | d | `true` | ok |' > .tasks/demo/eval.md
+  run qv spec
+  [ "$status" -eq 0 ]; [ -z "$output" ]
+
+  # A ticket that lists no criteria needs the single "- none:" line, and no AC line.
+  ticket_md '- none: the ticket lists no acceptance criteria'
+  NONE='- none: the ticket lists no acceptance criteria; requirements come from its summary'
+  ticket_rd "$T" "$NONE" '**Errors.** A bad row is an error.'
+  run qv spec
+  [ "$status" -eq 0 ]; [ -z "$output" ]
+  ticket_rd "$T" "$NONE
+- AC1 → 1" '**Errors.** A bad row is an error.'
+  bad "rd.md's ## Ticket criteria lists AC1, which ticket.md doesn't have"
+  ticket_rd "$T" "" '**Errors.** A bad row is an error.'
+  grep -qx '## Ticket criteria' .tasks/demo/rd.md
+  bad "rd.md's ## Ticket criteria needs a \"- none: …\" line, since ticket.md lists no acceptance criteria"
+
+  # A Ticket line with no ticket.md: that one ERROR, and nothing else is checked.
+  rm .tasks/demo/ticket.md
+  ticket_rd "$T" - '**Errors.** A bad row is an error.'
+  bad "rd.md names a ticket but .tasks/demo/ticket.md is missing"
+}
+
+@test "spec runs no ticket checks without ticket.md or a Ticket line" {
+  run qv spec
+  before_status=$status before=$output
+  # A requirement quoting the Ticket line mid-line, and a Ticket criteria section, without a header Ticket line.
+  sed -i.bak 's/^3\. \*\*Docs:\*\* add `export` to the README.s command list\./& It names the `- **Ticket:**` line./' .tasks/demo/rd.md
+  grep -qF 'It names the `- **Ticket:**` line.' .tasks/demo/rd.md
+  printf '\n## Ticket criteria\n- AC1 → 9\n- AC1 → two\n' >> .tasks/demo/rd.md
+  [ ! -e .tasks/demo/ticket.md ]
+  run qv spec
+  [ "$status" -eq "$before_status" ]
+  [ "$status" -eq 0 ]
+  [ "$output" = "$before" ]
+}
+
+# The plan stage reads neither ticket.md nor rd.md's ## Ticket criteria: a planner that read the ticket could
+# otherwise write whatever marker the check trusted (the halted design's blind test 2).
+@test "plan runs no ticket checks" {
+  T='- **Ticket:** octo/app#12 · https://github.com/octo/app/issues/12 · snapshot 2026-11-20 in ticket.md'
+  ticket_md "$(printf '%s\n' '- AC1: export prints CSV' '- AC2: commas are quoted')"
+  ticket_rd "$T" "$(printf '%s\n' '- AC1 → 1' '- AC2 → left out: later')"
+  new_plan
+  printf '\n## Changes in round 2\n- At a glance: AC2 left out of this task (answers user)\n' >> .tasks/demo/plan.md
+  run qv plan
+  [ "$status" -eq 0 ]; [ -z "$output" ]
+  # same: qv plan's status and output match the baseline.
+  same() { run qv plan; [ "$status" -eq 0 ] && [ -z "$output" ]; }
+  mv .tasks/demo/ticket.md .tasks/demo/ticket.bak
+  same
+  mv .tasks/demo/ticket.bak .tasks/demo/ticket.md
+  ticket_rd "$T" "$(printf '%s\n' '- AC1 → 1' '- AC2 → 1')"
+  same
+  ticket_rd "$T" "$(printf '%s\n' '- AC1 → 1' '- AC2 → unmapped: later')"
+  same
+  # No Decide line or (answers user) bullet names AC1: the halted design's check failed here.
+  ticket_rd "$T" "$(printf '%s\n' '- AC1 → unmapped: later' '- AC2 → left out: later')"
+  same
+}
