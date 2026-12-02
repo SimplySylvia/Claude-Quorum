@@ -37,7 +37,7 @@ nothing is left, and `/quorum:run --map <slug>` takes each task through every st
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/workflow-feature-dark.svg">
-    <img src="../assets/workflow-feature-light.svg" alt="Animation: a feature from a map to a merged task. You type /quorum:map with the idea: you name the destination, and it charts 6 decision tickets; two research tickets start at once. Then /quorum:map with the map's slug, one ticket per session: a researcher gathers the code facts, you decide, and the Feasibility Critic checks each decision. With nothing left to decide, it writes tasks.md with 3 slices, reviewed in map mode, and you approve it. Then /quorum:run --map: task 1's spec comes from the map's decisions; you approve the reviewed plan; the builder writes tests first; review round 1 sends an unescaped CSV field back to the builder, and round 2 converges; the blind test passes; the proof passes and the PR is drafted, and once you merge it, task 2 is ready." width="880">
+    <img src="../assets/workflow-feature-light.svg" alt="Animation: a feature from a map to a merged task. You type /quorum:map with the idea: you name the destination, and it charts 6 decision tickets; two research tickets start at once. Then /quorum:map with the map's slug, one ticket per session: a researcher gathers the code facts, you decide, and the Feasibility Critic checks each decision. With nothing left to decide, it writes tasks.md with 3 slices, reviewed in map mode, and you approve it. Then /quorum:run --map: task 1's spec comes from the map's decisions; you approve the reviewed plan; the builder writes tests first; an early blind test tries the build before any review; review round 1 sends an unescaped CSV field back to the builder, and round 2 converges; the later blind test passes; the proof passes and the PR is drafted, and once you merge it, task 2 is ready." width="880">
   </picture>
 </p>
 
@@ -69,7 +69,7 @@ fixture app carries two planted bugs; a red stage is one sending the work back:
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/stages-dark.svg">
-    <img src="../assets/stages-light.svg" alt="Animation: one task moving through the stages. Bootstrap and spec and eval pass; plan review finds the plan duplicates an existing loader, and the revised plan is approved; build passes. Review round 1 finds that export ignores DATA_FILE and sends it back to the builder; round 2 converges. The blind test finds that a comma in a customer name splits a CSV row and sends it back to the review loop, which fixes it; the second blind test passes. The lesson becomes a REVIEW.md rule, and the task waits at the human gate." width="880">
+    <img src="../assets/stages-light.svg" alt="Animation: one task moving through the stages. Bootstrap and spec and eval pass; plan review finds the plan duplicates an existing loader, and the revised plan is approved; build passes, and an early blind test, before any review, finds nothing blocking. Review round 1 finds that export ignores DATA_FILE and sends it back to the builder; round 2 converges. The blind test finds that a comma in a customer name splits a CSV row and sends it back to the review loop, which fixes it; the second blind test passes. The lesson becomes a REVIEW.md rule, and the task waits at the human gate." width="880">
   </picture>
 </p>
 
