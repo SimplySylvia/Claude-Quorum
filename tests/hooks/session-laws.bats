@@ -13,6 +13,7 @@ ctx() { echo '{"hook_event_name":"SessionStart","source":"startup"}' | CLAUDE_PR
   [[ "$output" == *"Proof before \"done\""* ]]
   [[ "$output" == *"Branch hygiene"* ]]
   [[ "$output" == *"REVIEW.md"* ]]
+  [[ "$output" == *"files it imports with @"* ]] || return 1   # bash 3.2 ignores a failed [[ ]] mid-test
   [[ "$output" == *"4. Root cause before fixes"* ]]
 }
 

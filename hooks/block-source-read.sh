@@ -15,10 +15,11 @@
 #     (`python3 app/report.py export | head`) is allowed.
 #
 # A source path is under one of blind_block_dirs or ends in one of blind_block_exts (plugin options, overridable
-# per repo in .claude/quorum.json). For the blind-user agent itself, .tasks/, CLAUDE.md, and REVIEW.md count as
-# source too: they hold review findings with file:line and notes about the code. (Lockfile-only mode still allows
-# .tasks/, which the orchestrator needs.) This is a safeguard, not a sandbox: running a script that reads source
-# (`python3 peek.py`) gets through, because running code is how a user runs the app.
+# per repo in .claude/quorum.json). For the blind-user agent itself, .tasks/, CLAUDE.md, .claude/CLAUDE.md,
+# AGENTS.md, and REVIEW.md count as source too, matched in any letter case (a case-insensitive filesystem opens
+# agents.md as AGENTS.md): they hold review findings with file:line and notes about the code. (Lockfile-only mode
+# still allows .tasks/, which the orchestrator needs.) This is a safeguard, not a sandbox: running a script that
+# reads source (`python3 peek.py`) gets through, because running code is how a user runs the app.
 # Bash 3.2 compatible.
 set -uo pipefail
 
@@ -66,7 +67,8 @@ is_source() {
   while [ "${p#./}" != "$p" ]; do p=${p#./}; done
   [ -n "$p" ] || return 1
   if [ "$strict" -eq 1 ]; then
-    case "$p" in .tasks|.tasks/*|CLAUDE.md|REVIEW.md) return 0 ;; esac
+    local lc; lc=$(printf '%s' "$p" | tr '[:upper:]' '[:lower:]')
+    case "$lc" in .tasks|.tasks/*|claude.md|.claude/claude.md|agents.md|review.md) return 0 ;; esac
   else
     case "$p" in .tasks/*|.tasks) return 1 ;; esac
   fi

@@ -46,7 +46,8 @@ and `state.md` logs `## Blind test skipped`; a security pass that is due still r
 
 **Agents' reports are saved by a hook.** Each stage ends an agent's prompt with a line `Report file: <path>`, and
 when the agent stops, a hook writes its report to that file under `.tasks/`. The stage waits up to 10 seconds for
-the file, and saves the reply itself if it doesn't appear (an older Claude Code, or the hook is off). The agent
+the file, and saves the reply itself if it doesn't appear (an older Claude Code, the hook is off, or a `jq` without
+`--binary`, such as macOS's `/usr/bin/jq`). The agent
 never writes the file: the line before it in the prompt, and every agent's own rules, say the reply is saved for it
 and must be the report alone.
 
@@ -94,9 +95,10 @@ in the main working tree or in another session.
   the last task started there. `/quorum:run` with no request asks which unfinished task to continue.
 - **The Stop hook checks the right tree.** It runs the task's worktree's `verify-completion.sh`, and a blind test
   only blinds the sessions working on its own task.
-- **It needs the bootstrap committed.** A worktree gets committed files only, so `CLAUDE.md`, `REVIEW.md`, and
-  `.claude/hooks/verify-completion.sh` must be committed. If they aren't, the build says so and builds in the main
-  working tree.
+- **It needs the bootstrap committed.** A worktree gets committed files only, so `CLAUDE.md`, and `AGENTS.md` when
+  `CLAUDE.md` imports it (or the file a symlinked `CLAUDE.md` points to), `REVIEW.md`, and
+  `.claude/hooks/verify-completion.sh` must be committed. If they aren't, the build says so and builds in the
+  main working tree.
 - **Cleanup asks first.** A task's worktree stays until its PR merges. The next task Quorum starts then offers to
   remove it (`git worktree remove`; the branch stays), and removes nothing without your yes. The task's folder moves
   back into the main working tree first, with its whole history.

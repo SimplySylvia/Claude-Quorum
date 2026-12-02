@@ -3,6 +3,22 @@
 All notable changes to this plugin. Versions match `version` in `.claude-plugin/plugin.json`; update an installed
 copy with `/plugin marketplace update`.
 
+## Unreleased
+
+### Added
+
+- **AGENTS.md support.** init-pipeline asks per repo whether Quorum's section goes in `CLAUDE.md` (the default) or
+  `AGENTS.md`. It offers to add `@AGENTS.md` to an existing `CLAUDE.md`, and to replace a symlinked `CLAUDE.md`.
+  Agents and law 3 follow `@` imports. The worktree check requires an imported `AGENTS.md`, or a symlinked
+  `CLAUDE.md`'s target, to be committed, and `quorum-imports-agents` tells both of them whether a `CLAUDE.md`
+  imports `AGENTS.md`.
+
+### Fixed
+
+- **init-pipeline no longer creates a bare `CLAUDE.md` that stops Claude Code loading an existing `AGENTS.md`.**
+- **The blind user can no longer read `AGENTS.md` or `.claude/CLAUDE.md`,** or `claude.md` and `review.md` on a
+  case-insensitive filesystem.
+
 ## 0.12.1 (2026-11-24)
 
 ### Added
@@ -99,6 +115,11 @@ copy with `/plugin marketplace update`.
   the dashboard shows no Blind test row at the PR handoff. The PR writer is told that `blind/early-*` files are
   an early check, not a test of the final code, and to say so when the later blind user was skipped. No lesson
   is suggested for an early run's blocker, since no reviewer had seen the code.
+
+### Fixed
+
+- **Every text file checks out with LF on every platform** (`.gitattributes`), so the bash hooks and helpers run
+  on a Windows clone with `core.autocrlf` set.
 
 ## 0.12.0 (2026-11-18)
 

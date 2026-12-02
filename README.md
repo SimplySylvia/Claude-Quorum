@@ -48,8 +48,9 @@ still carries a rollback plan.
 
 ## Quick start
 
-You need [Claude Code](https://code.claude.com/docs) with plugin support, plus `bash`, `git`, and `jq`. This repo is
-both the plugin and its marketplace:
+You need [Claude Code](https://code.claude.com/docs) with plugin support, plus `bash`, `git`, and `jq`. On macOS, use
+Homebrew's `jq` (`brew install jq`): the one in `/usr/bin` lacks `--binary`, so the hook doesn't save agents'
+reports and each stage saves them itself. This repo is both the plugin and its marketplace:
 
 ```
 /plugin marketplace add SimplySylvia/Claude-Quorum
@@ -59,7 +60,7 @@ both the plugin and its marketplace:
 Then, in the repo you want to protect:
 
 ```
-/quorum:init-pipeline                            # once: CLAUDE.md, REVIEW.md, verify-completion.sh, .tasks/
+/quorum:init-pipeline                            # once: CLAUDE.md (or AGENTS.md), REVIEW.md, verify-completion.sh, .tasks/
 /quorum:run Add a CSV export to the sales report # spec → plan → build → blind test → review → blind test → PR draft
 ```
 

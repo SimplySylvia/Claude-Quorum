@@ -1,6 +1,6 @@
 ---
 name: init-pipeline
-description: Bootstrap the current repo for Quorum. Detects the stack and its fast checks, adds a Verification Commands section to CLAUDE.md, writes REVIEW.md from the review template, generates .claude/hooks/verify-completion.sh, dry-runs it, and gitignores .tasks/. Run once per repo before /quorum:spec-and-eval.
+description: Bootstrap the current repo for Quorum. Detects the stack and its fast checks, adds a Verification Commands section to CLAUDE.md or AGENTS.md (keeping CLAUDE.md importing AGENTS.md), writes REVIEW.md from the review template, generates .claude/hooks/verify-completion.sh, dry-runs it, and gitignores .tasks/. Run once per repo before /quorum:spec-and-eval.
 disable-model-invocation: true
 argument-hint: "[--yes]"
 ---
@@ -15,14 +15,31 @@ its existing config other than the files listed below.
 it only when the user typed it.
 
 Templates live in `${CLAUDE_PLUGIN_ROOT}/skills/init-pipeline/templates/`. The `bin/` helpers
-(`quorum-detect-stack`, `quorum-render-review`, `quorum-render-verify`, `quorum-active-task`) are on your PATH.
+(`quorum-detect-stack`, `quorum-render-review`, `quorum-render-verify`, `quorum-active-task`,
+`quorum-imports-agents`) are on your PATH.
 
 ## 1. Check what's already here
 
+- Note whether `CLAUDE.md`, `AGENTS.md`, `REVIEW.md`, and `.gitignore` exist at the repo root, and whether `CLAUDE.md`
+  or `AGENTS.md` is a symlink and to what (`ls -l CLAUDE.md AGENTS.md`, `readlink`).
+  - An `AGENTS.md` that is a symlink to `CLAUDE.md` counts as no `AGENTS.md`: the repo already has one file, so skip
+    everything below that needs `AGENTS.md`. An `AGENTS.md` linked to any other file is never written: it isn't
+    offered for Quorum's section, but the import question (step 3) still applies.
+  - When `CLAUDE.md` is a symlink, record its target, and don't count the target's section as being in `CLAUDE.md`: a
+    section in a target `AGENTS.md` is in `AGENTS.md`, and one in any other target is in that target.
+- On a regular `CLAUDE.md`, run `quorum-imports-agents CLAUDE.md`: exit 0 means it imports `AGENTS.md`, and 1 means it
+  doesn't. It's the same rule `quorum-branch` uses for worktrees, so don't judge it by reading the file. Exit 2 means
+  the file couldn't be read: say so and stop. With no `CLAUDE.md`, don't run it: the `CLAUDE.md` this skill creates
+  imports `AGENTS.md` when there is one. A symlinked `CLAUDE.md` goes through step 3's symlink question.
+- Note the **title** for any `CLAUDE.md` this skill creates (steps 3 and 4): the repo root folder's name
+  (`basename "$(git rev-parse --show-toplevel)"`). It's the same with or without `--yes`.
 - If both `REVIEW.md` and `.claude/hooks/verify-completion.sh` exist, the repo is already bootstrapped. Say so, and
-  offer to re-detect the commands and update `CLAUDE.md` and the check script. Never rewrite an existing `REVIEW.md`
-  (step 4) without the user asking.
-- Note whether `CLAUDE.md`, `REVIEW.md`, and `.gitignore` exist.
+  offer to re-detect the commands and update the Verification Commands section and the check script. Never rewrite an
+  existing `REVIEW.md` (step 4) without the user asking.
+- Note which files hold a `## Verification Commands` section, a heading line outside any ```` ``` ```` or `~~~` fence:
+  a regular `CLAUDE.md`, `AGENTS.md`, or a symlinked `CLAUDE.md`'s target. A section in `AGENTS.md` is Quorum's when
+  `CLAUDE.md` imports `AGENTS.md` or links to it, or when there is no `CLAUDE.md` (the one this skill creates imports
+  it); step 3 settles which file holds it, after the import or symlink reply.
 
 ## 2. Detect the stack
 
@@ -40,19 +57,65 @@ setup, build, typecheck, lint, test, dev: the command and where it came from (`s
   "none" is fine when the checks need nothing installed.
 - The fast checks are **typecheck, lint, and test**. At least one must be set, or the Stop hook has nothing to run;
   if all three are "none", stop and explain.
+- With no `AGENTS.md` (or one linked to `CLAUDE.md`) and a regular `CLAUDE.md`, or none, ask nothing more: the section
+  goes in `CLAUDE.md`, as before.
+- **The import question.** When a regular `CLAUDE.md` doesn't import `AGENTS.md`, say that Claude Code isn't loading
+  `AGENTS.md` by default while a `CLAUDE.md` exists, and offer to add `@AGENTS.md` as the first line after any leading
+  `# ` title. Ask the import question first, in the same message as the commands, and wait for the reply. Add the
+  import only on a yes. On a no, the section goes in `CLAUDE.md`, and step 8 repeats the warning.
+- **The symlink question**, asked instead when `CLAUDE.md` is a symlink: never write through a symlinked `CLAUDE.md`.
+  Say why: the Write tool refuses to, and clones on Windows without `core.symlinks` get a one-line file holding the
+  target's path.
+  - If the target is missing, or resolves outside the repo root, say so and stop: there's nothing to offer.
+  - Otherwise offer to replace the link with a regular `CLAUDE.md`: a `# <title>` title (step 1), a
+    `@<link target, relative to the repo root>` line, then Quorum's section, or, when the target is `AGENTS.md` and
+    the section goes there, a `@REVIEW.md` line instead of the section.
+  - For a target other than `AGENTS.md`, the section goes in `CLAUDE.md`. When `AGENTS.md` exists, also say that
+    Claude Code isn't loading it, as the import question does. If step 1 found a Verification Commands section in the
+    target, leave the target as it is and say that it holds an older section for the user to delete.
+  - Replace the link only on a yes. On a no to replacing the link, or with `--yes`, write no file, say what to do by
+    hand, and stop.
+- **Where an existing section lives**, settled after that reply. No `CLAUDE.md` (the one this skill creates imports
+  `AGENTS.md`), or a yes to the import, or to replacing a `CLAUDE.md -> AGENTS.md` link, makes `CLAUDE.md` import
+  `AGENTS.md`, so a Verification Commands section step 1 found in `AGENTS.md` is then the one to update (a created
+  or replacement `CLAUDE.md` then gets `@REVIEW.md` instead of a section).
+  An existing section is one step 1 found; update it where it is, without asking where it goes.
+  - If both files hold one, say so and ask which to keep updating (with `--yes`, `CLAUDE.md`). Leave the other
+    unchanged.
+  - If `AGENTS.md` holds one but `CLAUDE.md` doesn't import it, say so and leave that section unchanged: Claude Code
+    isn't loading that file. The section then goes in `CLAUDE.md`, and step 5's diff shows it.
+  - If the section is in an `AGENTS.md` that is a symlink, say so and leave it unchanged: a linked `AGENTS.md` is
+    never written. The section then goes in `CLAUDE.md`. Tell the user that the link's target still holds an older
+    section, which Claude Code also loads while `CLAUDE.md` imports `AGENTS.md`, and that they should delete it by
+    hand.
+- **The section question.** With no existing section, after that reply ask in a second message where Quorum's
+  section goes: `CLAUDE.md` (recommended, the default, because it loads in every Claude session) or `AGENTS.md`. Offer
+  `AGENTS.md` only when it exists and isn't a symlink, and `CLAUDE.md` imports it or will: this skill creates
+  `CLAUDE.md`, the import was accepted, or a `CLAUDE.md -> AGENTS.md` link is being replaced. Otherwise the section
+  goes in `CLAUDE.md`, and when `AGENTS.md` exists, say in one line why it wasn't offered.
+- With `--yes`, ask none of these: never add the import, only warn; a new section goes in `CLAUDE.md`, and an
+  existing one is updated where it is, as above.
 
 ## 4. Draft the files (don't write yet)
 
 Write drafts to a temporary folder first.
 
-1. **`CLAUDE.md`.** Render `templates/CLAUDE.section.md`, replacing each `{{…}}` with the confirmed command in
-   backticks, or `none`.
-   - If `CLAUDE.md` has a `## Verification Commands` section, replace that section and the
-     `## Code Review & Verification Standards` section that follows it. Keep everything else byte for byte.
+1. **The instructions files.** Render `templates/CLAUDE.section.md` for a section in `CLAUDE.md`, or
+   `templates/AGENTS.section.md` for one in `AGENTS.md`, replacing each `{{…}}` with the confirmed command in
+   backticks, or `none`. In the file that gets the section:
+   - If step 1 found a `## Verification Commands` section in it, replace that section, from that heading line, and
+     the `## Code Review & Verification Standards` section that follows it. Keep everything else byte for byte,
+     including any such heading inside a fence.
    - Otherwise append the rendered section to the end.
-   - With no `CLAUDE.md`, create one: a `# <repo name>` title, a `## Tech Stack` section of 2–4 lines from the
-     detection and the top-level folders (`ls`), then the rendered section. Don't invent architecture you
-     haven't read.
+   - **Section in `CLAUDE.md`.** With no `CLAUDE.md`, create one: a `# <title>` title (step 1), a `## Tech Stack`
+     section of 2–4 lines from the detection and the top-level folders (`ls`), then the rendered section. Don't invent
+     architecture you haven't read. When `AGENTS.md` exists, leave out `## Tech Stack` since `AGENTS.md` describes it:
+     the new file is the title, a `@AGENTS.md` line, then the rendered section. An accepted import adds `@AGENTS.md`
+     as the first line after a leading `# ` title.
+   - **Section in `AGENTS.md`.** With no `CLAUDE.md`, create one holding a `# <title>` title (step 1), a
+     `@AGENTS.md` line and a `@REVIEW.md` line, and nothing else. Otherwise add a `@REVIEW.md` line right after the
+     `@AGENTS.md` line, unless `CLAUDE.md` already has a `@REVIEW.md` line, and change nothing else in it.
+   - **A replaced symlink.** Draft the new `CLAUDE.md` as step 3 offered it.
    - Keep a new file under 100 lines. If an existing file goes over 100, say so but don't trim the user's content.
 2. **`REVIEW.md`** (only if it doesn't exist): `quorum-detect-stack | quorum-render-review --from-detect`.
    If it exists, leave it unchanged, and never touch its section 6 (Learned Rules).
@@ -62,17 +125,27 @@ Write drafts to a temporary folder first.
 
 ## 5. Show the diff and confirm
 
-Show `diff -u` of each existing file against its draft, and the full text of each new file. Ask the user to
-confirm before writing (skip with `--yes`).
+Show `diff -u` of each existing file against its draft, `AGENTS.md` and an edited `CLAUDE.md` included, and the full
+text of each new file. For a replaced symlinked `CLAUDE.md`, show the link's target, then the new file's full text.
+Ask the user to confirm before writing (skip with `--yes`).
 
 ## 6. Write
 
-Write the files, `chmod +x .claude/hooks/verify-completion.sh`, and `mkdir -p .tasks`. Don't commit; the user decides.
-Say that a task can only get its own git worktree once `CLAUDE.md`, `REVIEW.md`, and
-`.claude/hooks/verify-completion.sh` are committed: a worktree gets committed files only.
-Claude Code treats `.claude/` as a protected folder and asks before writing there; tell the user to expect that
-prompt. If the write is refused, don't write the other files either: a half-set-up repo is worse than none. Say
-what's left to do.
+Write `.claude/hooks/verify-completion.sh` first, and `chmod +x` it. Claude Code treats `.claude/` as a protected
+folder and asks before writing there; tell the user to expect that prompt. If the write is refused, don't write the
+other files either: a half-set-up repo is worse than none, and a symlinked `CLAUDE.md` stays in place. Say what's left
+to do.
+
+Then write the other files and `mkdir -p .tasks`. Just before each write, check the file with `[ -L ]`: never write
+through a symlink, and if one has appeared, stop and say so. Replace a symlinked `CLAUDE.md` last, after every other
+write has succeeded: Write the new text to `.CLAUDE.md.quorum-new` at the repo root, then run
+`mv -f .CLAUDE.md.quorum-new CLAUDE.md`. Both are in one folder, so `mv` is one rename, which replaces the link itself
+and not its target. If the Write is refused, the link is untouched. If `mv` fails, say so and remove
+`.CLAUDE.md.quorum-new`. Never remove the link first.
+
+Don't commit; the user decides. Say that a task can only get its own git worktree once `CLAUDE.md`, `REVIEW.md`, and
+`.claude/hooks/verify-completion.sh` are committed, and `AGENTS.md` too when it was written or `CLAUDE.md` imports
+it: a worktree gets committed files only.
 
 ## 7. Dry-run the checks
 
@@ -87,4 +160,12 @@ Run `bash .claude/hooks/verify-completion.sh` from the repo root and show the re
 ## 8. Wrap up
 
 List the files written, and suggest committing `CLAUDE.md`, `REVIEW.md`, `.claude/hooks/verify-completion.sh`, and
-`.gitignore`. The next step for a new task is `/quorum:spec-and-eval`.
+`.gitignore`, and `AGENTS.md` when it was written or `CLAUDE.md` imports it. When `AGENTS.md` is unchanged, say so,
+and why it's named: a task's worktree gets committed files only and needs the file `CLAUDE.md` imports, so it must be
+committed (if it already is, there's nothing to do for it).
+- Repeat the warning that Claude Code isn't loading `AGENTS.md` when the import was declined or `--yes` skipped it, or
+  when a replaced symlinked `CLAUDE.md` imports a target other than `AGENTS.md` while `AGENTS.md` exists.
+- Repeat the note about an older section left in a symlinked `AGENTS.md`'s target, or in a replaced link's target,
+  for the user to delete by hand.
+
+The next step for a new task is `/quorum:spec-and-eval`.

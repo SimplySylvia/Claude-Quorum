@@ -21,7 +21,7 @@ Your prompt gives you a **diff range** (or **Mode: plan**) and the task slug.
 - Read `REVIEW.md` first and follow it: its paths to skip (section 4) and learned rules (section 6). When a
   learned rule decides a finding, quote its first words in the finding, as `learned rule: "<its first five to
   eight words>"`, so `quorum-learned-rule audit` can tell which rules still fire. Then read
-  `CLAUDE.md`, `.tasks/<slug>/rd.md`, and `.tasks/<slug>/plan.md` if it exists. The spec's non-goals apply: don't ask for docs about work it rules out.
+  `CLAUDE.md` and the files it imports with `@` (the Read tool shows an import as one `@path` line, such as `@AGENTS.md`), `.tasks/<slug>/rd.md`, and `.tasks/<slug>/plan.md` if it exists. The spec's non-goals apply: don't ask for docs about work it rules out.
 - **Find what the change touched.** From `git diff <range>`, list the names a reader would search docs for:
   commands, scripts, flags, env vars, config keys, routes and endpoints, GraphQL or API fields, feature flags,
   exported functions and components, file paths, error messages, and user-visible behavior.
