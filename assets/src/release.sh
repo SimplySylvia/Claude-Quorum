@@ -3,13 +3,14 @@
 #
 #   assets/src/release.sh <version>
 #
-# Gathers every changelog.d/*.md (a fragment: notes under `### Added`, `### Changed` and `### Fixed`) into a new
-# `## <version> (<date>)` section of CHANGELOG.md, placed before the first line that starts with `## `, sets the
-# version line of .claude-plugin/plugin.json to <version>, and deletes the fragments. It checks everything before it
-# writes anything, and on a refusal (exit 1) leaves every file as it was. It runs no git command: the commit and
-# the tag are left to the person running it, and so is undoing a release (the usage and the output give the git
-# command; it brings back only fragments that were committed). The repo root is the folder two levels above this
-# file, whatever the current directory is. Bash 3.2 compatible.
+# Gathers every changelog.d/*.md but changelog.d/README.md (a fragment: notes under `### Added`, `### Changed` and
+# `### Fixed`) into a new `## <version> (<date>)` section of CHANGELOG.md, placed before the first line that starts
+# with `## `, sets the version line of .claude-plugin/plugin.json to <version>, and deletes the fragments; the folder
+# and its README.md stay. It checks everything before it writes anything, and on a refusal (exit 1) leaves every
+# file as it was. It runs no git command: the commit and the tag are left to the person running it, and so is
+# undoing a release (the usage and the output give the git command; it brings back only fragments that were
+# committed). The repo root is the folder two levels above this file, whatever the current directory is. Bash 3.2
+# compatible.
 set -euo pipefail
 export LC_ALL=C
 
@@ -23,13 +24,13 @@ usage: assets/src/release.sh <version>
        assets/src/release.sh -h | --help
 
 Makes release <version> (X.Y.Z, higher than the version in .claude-plugin/plugin.json) from the changelog
-fragments, the files changelog.d/*.md.
+fragments, the files changelog.d/*.md other than changelog.d/README.md.
 
 It writes:
   - CHANGELOG.md: a new "## <version> (<date>)" section above the last release, holding the fragments' notes
     under "### Added", "### Changed" and "### Fixed", fragments in the order of their file names;
   - .claude-plugin/plugin.json: the version line, set to <version>. Nothing else in the file changes.
-It then deletes the fragments, and changelog.d/ when that leaves it empty.
+It then deletes the fragments; changelog.d/ and its README.md stay.
 
 It refuses, and changes nothing, when:
   - there is no fragment;
@@ -45,7 +46,7 @@ It does not commit, tag or push: review the diff, then commit and tag it yoursel
 Commit the fragments before you release. The release deletes them, and git can bring back only a file that was
 committed. To undo a release you have not committed yet, run this in the repo root:
   git checkout HEAD -- CHANGELOG.md .claude-plugin/plugin.json changelog.d
-If no fragment was ever committed, leave changelog.d out of that command: git has none to bring back.
+If nothing in changelog.d was ever committed, leave changelog.d out of that command: git has none to bring back.
 EOF
 }
 
@@ -105,9 +106,10 @@ fi
 
 frags=()
 for f in "$root/changelog.d"/*.md; do
-  if [ -f "$f" ]; then frags[${#frags[@]}]=$f; fi
+  # The folder's README.md says what a fragment is; it is not one.
+  if [ -f "$f" ] && [ "${f##*/}" != README.md ]; then frags[${#frags[@]}]=$f; fi
 done
-[ "${#frags[@]}" -gt 0 ] || die "no fragment to release: there is no changelog.d/*.md file"
+[ "${#frags[@]}" -gt 0 ] || die "no fragment to release: there is no changelog.d/*.md file other than README.md"
 
 # Prints why a fragment can't be placed and exits 1, or prints nothing and exits 0.
 # shellcheck disable=SC2016
@@ -219,7 +221,6 @@ awk -v n="$version_line" -v v="$version" -v final="$final" '
 mv "$tmp_c" "$changelog"
 mv "$tmp_p" "$plugin"
 for f in "${frags[@]}"; do rm -f "$f"; done
-rmdir "$root/changelog.d" 2>/dev/null || true
 
 if [ "${#frags[@]}" -eq 1 ]; then noun=fragment; else noun=fragments; fi
 echo "Released $version: gathered ${#frags[@]} $noun into CHANGELOG.md and set the version in .claude-plugin/plugin.json."
@@ -228,4 +229,4 @@ for f in "${frags[@]}"; do echo "  changelog.d/${f##*/}"; done
 echo "Nothing is committed or tagged: review the diff, then commit and tag it yourself."
 echo "To undo this release before you commit it, run this in the repo root:"
 echo "  git checkout HEAD -- CHANGELOG.md .claude-plugin/plugin.json changelog.d"
-echo "git brings back only fragments that were committed; if none was, leave changelog.d out of that command."
+echo "git brings back only fragments that were committed; if nothing in changelog.d was, leave changelog.d out."
