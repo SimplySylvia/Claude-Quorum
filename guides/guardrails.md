@@ -27,7 +27,8 @@
   is an import line a replacement needs, in a changed file. What the last pass kept and replaced is in
   `.tasks/<slug>/simplify.md`.
 - <a id="simplify-any-branch"></a>**A simplify pass outside a task undoes itself.** A script, `quorum-simplify`,
-  checks after the pass and puts every file back when a file the pass never edits changed, anything is staged, or the
+  checks after the pass and puts every file back when a file the pass never edits changed, anything is staged, a file
+  was created during the pass (yours too: the script can't tell who made it), which it removes and names, or the
   checks fail afterwards. `/quorum:simplify` works on the commits of the current branch that the default branch does
   not have. It refuses on the default branch, on a branch with no commits of its own, in a linked worktree, with
   uncommitted changes to tracked files, with no check script, and while the main working tree is busy. The checks must
@@ -42,8 +43,11 @@
     must pass first. By then the pass has edited no file; the command may have added the line `.tasks/` to git's
     `info/exclude`.
   - **What you see when it undoes:** the script's lines name each file that made it undo the pass and why, and the
-    command repeats them and says every file was put back. When the checks fail afterwards, the command puts every
-    file back and says which check failed.
+    command repeats them and says every file was put back. A file created during the pass is removed, with the line
+    `quorum-simplify: removed <path>`. When the checks fail afterwards, the command puts every tracked file back and
+    says which check failed. The files created since `quorum-simplify mark`, which the command runs right after the
+    first check run, are then left in place, and each one git doesn't ignore is named with
+    `left in place: <path> (check and delete)`.
   - **What a check config and a settings file are:** a check config is a CI config, a commit hook, or a test, lint,
     type-check or format config. A settings file is `.claude/settings.json` or `.claude/quorum.json`.
   - **Keeping or dropping the edits:** `git diff` shows them. To keep them, read that diff and commit them yourself.
@@ -57,8 +61,10 @@
     uncommitted change like any other: the pass does not start until it is committed or dropped, and
     `git restore .` reverts it.
   - **A pass that was cut off:** `/quorum:simplify` runs the script, so you run it by hand only after a pass that was
-    cut off. The next run then refuses and names `quorum-simplify undo`, which puts the tree back as the pass found
-    it. `quorum-simplify finish` keeps the edits and removes only the pass's record. Run either one in the Claude
+    cut off. The next run then refuses and names `quorum-simplify undo`, which puts the tracked files back as the
+    pass found them. It removes no untracked file: it names each one created since `quorum-simplify mark` that git
+    doesn't ignore, for you to check and delete, or says it can't tell which are new when the pass was cut off before
+    `mark`. `quorum-simplify finish` keeps the edits and removes only the pass's record. Run either one in the Claude
     Code session, by asking Claude to run it: the script is on the session's Bash PATH while the plugin is enabled,
     and not on the PATH of your own terminal.
 - **Bugs are proven fixed.** With `--bug`, the spec reproduces the bug before anything else, and the task isn't done
