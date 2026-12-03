@@ -19,11 +19,12 @@ import {
   parseMapMd, parseTaskStates, parseTasksMd, parseTicket, readyTasks, statesOf, taskDots, taskState, ticketOrder, ticketRow, ticketStatus, ticketSummary, wrapWhole,
 } from '../../hooks/dashboard/map'
 import { fitRun, gateNow, nextStop, runForms, runView, stoppedAt, stripControls } from '../../hooks/dashboard/run'
-import type { ChangedFile, FileList, FindingsView, MapStates, MapTaskRun, MapTicket, MapView, TreeFinding } from '../../types'
+import type { ChangedFile, FileList, FindingsView, MapStates, MapTaskRun, MapTicket, MapView, PlanTab, TreeFinding } from '../../types'
 import { DEMO_DONE } from './fixtures/demo-done'
 import { DEMO_MAP, DEMO_MAP_TASKS, DEMO_MAP_TICKETS } from './fixtures/demo-map'
 import { DEMO_PLAN, DEMO_PLAN_SHOW } from './fixtures/demo-plan'
 import { NO_MAP_BASELINE } from './fixtures/no-map-baseline'
+import { FILES_TSV, PLAN_TAB, RD_TICKET, SURVIVORS_1, SURVIVORS_2, TICKET_MD } from './fixtures/plan-tab'
 
 const state = (status: string, extra = '') => `---
 slug: export-csv
@@ -149,11 +150,24 @@ const settle = async () => {
 // answers only when the test calls the resolver pushed to `seen.held`. `seen.toastMs`: each toast's `timeoutMs`,
 // beside `seen.toasts`; `seen.toastFails` makes the toast's hook throw or deny after recording it. `seen.live`: the
 // ids of the agents the engine's own list (`$.agent.list()`) holds, each `running` and a `quorum:code-reviewer` unless `seen.listedAs` gives that id another status or type; `seen.listed`: how often it was asked; `seen.listFails` makes it refuse to answer.
+// Panes: `seen.opened` counts every open, `seen.panes` records each one's id, title and focus, and `seen.closes` each
+// close's id and origin (a refused one too). `seen.up` holds the open ids `ui.panes` lists, an open adding its id at
+// once; a test may write it, as for a pane left up across a reload. An open answers as `seen.paneAnswer` says:
+// `placed`, `unplaced` (`isPlaced: false`), or `held`, pending until the test calls `seen.release()`. The ids in
+// `seen.refused` have their open and close answer `{ deny }`. While `seen.panesHeld` is true each `ui.panes` answer
+// waits for `seen.releasePanes()`. `seen.focusCalls` counts `ui.focus` calls; `seen.fileReads` lists the paths
+// `fs.read` was asked for (`seen.reads` also has the exists, stat and list calls).
 function world(on: On, files: Record<string, string>, root = '/repo', mtimes: Record<string, number> = {}, links: string[] = [], o: { cwd?: string; clock?: false } = {}) {
   const seen = {
     status: [] as (string | undefined)[], toasts: [] as string[], toastMs: [] as (number | undefined)[], notified: [] as string[], session: 'sess-a',
     notify: 'sent' as 'sent' | 'bell' | 'unsent' | 'reject' | 'throw' | 'held', held: [] as ((answer: UiNotifyResult) => void)[], toastFails: '' as '' | 'throw' | 'deny', opened: 0, ticks: 0, live: [] as string[], listedAs: {} as Record<string, { type?: string; status?: AgentStatus }>, listed: 0, listFails: false, copied: [] as string[], filled: [] as string[], draft: '', reads: [] as string[], writes: [] as string[],
+    panes: [] as { id: string; title: string | undefined; focus: true | undefined }[], closes: [] as { id: string; origin: string }[], up: [] as string[], refused: [] as string[],
+    paneAnswer: 'placed' as 'placed' | 'unplaced' | 'held', panesHeld: false, focusCalls: 0, fileReads: [] as string[],
+    release: () => { for (const go of heldOpens.splice(0)) go() },
+    releasePanes: () => { for (const go of heldPanes.splice(0)) go() },
   }
+  const heldOpens: (() => void)[] = []
+  const heldPanes: (() => void)[] = []
   // Paths are relative to `root`, or absolute (a worktree's session reads the main working tree's .tasks/).
   const abs = (path: string) => (path.startsWith('/') ? path : `${root}/${path}`)
   // The path the engine asked for, in the POSIX form `files` is keyed by: on Windows it resolves `/repo/x` to
@@ -199,6 +213,7 @@ function world(on: On, files: Record<string, string>, root = '/repo', mtimes: Re
   on('fs.read', (_, e) => {
     const path = posix(e.path)
     seen.reads.push(path)
+    seen.fileReads.push(path)
     const text = file(path)
     if (text === undefined) throw new Error(`ENOENT: ${e.path}`)
     return { value: text }
@@ -223,7 +238,26 @@ function world(on: On, files: Record<string, string>, root = '/repo', mtimes: Re
     if (seen.notify === 'unsent') return { value: { isSent: false, reason: 'disabled' } }
     return { value: { isSent: true, channel: seen.notify === 'bell' ? 'terminal_bell' : 'kitty' } }
   })
-  on('ui.open', () => { seen.opened++; return { value: { isPlaced: true } } })
+  on('ui.open', (_, e) => {
+    seen.opened++
+    seen.panes.push({ id: e.id, title: e.title, focus: e.focus })
+    if (seen.refused.includes(e.id)) return { deny: 'test' }
+    if (!seen.up.includes(e.id)) seen.up.push(e.id)
+    if (seen.paneAnswer === 'held') return new Promise<{ value: { isPlaced: true } }>(resolve => { heldOpens.push(() => resolve({ value: { isPlaced: true } })) })
+    return { value: seen.paneAnswer === 'unplaced' ? { isPlaced: false as const, reason: 'below 144 columns' } : { isPlaced: true as const } }
+  })
+  on('ui.close', (_, e) => {
+    seen.closes.push({ id: e.id, origin: e.origin.kind })
+    if (seen.refused.includes(e.id)) return { deny: 'test' }
+    seen.up = seen.up.filter(id => id !== e.id)
+    return { value: undefined }
+  })
+  on('ui.panes', () => {
+    const listed = () => ({ value: seen.up.map(id => ({ id, title: id, isShown: true, isFocused: false, isPlaced: true })) })
+    if (seen.panesHeld) return new Promise<ReturnType<typeof listed>>(resolve => { heldPanes.push(() => resolve(listed())) })
+    return listed()
+  })
+  on('ui.focus', () => { seen.focusCalls++; return {} })
   on('command.register', () => ({ value: { command: 'quorum-dashboard' } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('tool.call', () => ({ result: {} }))
@@ -9493,4 +9527,419 @@ test('a run whose agents are still working is going, not waiting', async ($, on)
   expect(seen.notified).toEqual([ESCALATED_TEXT])
   expect(seen.toasts).toEqual([])
   expect((await reads()).band).toBe('run stopped')
+})
+
+// ---- The Plan pane: opened at the plan question and from the Plan card, closed once the plan is done with
+
+const PLAN_ID = 'quorum-plan'
+// The Plan pane as a docked terminal surface draws it, `columns` wide.
+const planPaneAt = (columns = 50) => ({ ...PANE, requestId: PLAN_ID, props: { ...PANE.props, title: 'Plan', bodyColumns: columns }, surface: 'terminal' }) as const
+// Task `slug` at `status` with the plan-tab fixtures: a four-step plan (one Decide line, a Checks changes entry), an
+// rd.md of five requirements with Ticket criteria, a ticket.md, a files.tsv and two plan review rounds.
+const planTask = (slug: string, status: string, plan = PLAN_TAB, extra = ''): Record<string, string> => ({
+  [`.tasks/${slug}/state.md`]: state(status, extra),
+  [`.tasks/${slug}/rd.md`]: RD_TICKET,
+  [`.tasks/${slug}/eval.md`]: EVAL,
+  [`.tasks/${slug}/plan.md`]: plan,
+  [`.tasks/${slug}/ticket.md`]: TICKET_MD,
+  [`.tasks/${slug}/files.tsv`]: FILES_TSV,
+  [`.tasks/${slug}/plan-review/round-1/survivors.md`]: SURVIVORS_1,
+  [`.tasks/${slug}/plan-review/round-2/survivors.md`]: SURVIVORS_2,
+})
+const onBranch = (slug: string) => ({ '.git/HEAD': `ref: refs/heads/feat/${slug}\n` })
+const planRepo = (status = 'PLANNING', plan = PLAN_TAB, extra = ''): Record<string, string> => ({ ...onBranch('export-csv'), ...planTask('export-csv', status, plan, extra) })
+const NO_STEPS = '# Plan: Nothing yet\n\n- **Risk tier:** MEDIUM\n\n## Steps\n'
+// The opens and closes of the Plan pane the world recorded.
+const planOpens = (seen: Seen) => seen.panes.filter(p => p.id === PLAN_ID)
+const planCloses = (seen: Seen) => seen.closes.filter(c => c.id === PLAN_ID).length
+// A Bash command that names a .tasks/ path rereads the task; the Plan pane's own check runs after it, unawaited.
+async function rereadTask($: Engine, command = 'bin/quorum-state get status') {
+  await $.tool.call({ tool: 'Bash', command })
+  await settle()
+  await settle()
+}
+// Press the Plan card's Plan button on the dashboard pane.
+async function pressPlan($: Engine) {
+  const pane = await $.ui.mount(ON_TERMINAL)
+  await pane.press({ key: 'plan-open' })
+  await pane.unmount()
+}
+// The Plan pane's atom as the dashboard last stored it, its shape tag and value: every write is recorded on its way
+// to the engine. Registered before world(), as the folds' writes are.
+function planTabWrites(on: On) {
+  const sets: { shape?: string; value?: PlanTab | null }[] = []
+  const register = on as unknown as (event: string, matcher: unknown, hook: unknown) => void
+  register('state.set', { plugin: 'quorum', key: 'plantab' }, async (_: unknown, e: { value: { shape?: string; value?: PlanTab | null } }, next: (e: unknown) => Promise<unknown>) => {
+    sets.push(e.value)
+    return next(e)
+  })
+  return { last: () => sets[sets.length - 1] }
+}
+
+test('the Plan pane opens as quorum-plan titled Plan and a rejected open never throws', async ($, on) => {
+  const files = planRepo()
+  const seen = world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  expect(planOpens(seen)).toEqual([])
+  await pressPlan($)
+  expect(planOpens(seen)).toEqual([{ id: PLAN_ID, title: 'Plan', focus: true }])
+  expect(seen.up).toContain(PLAN_ID)
+
+  // Another mod holds the id: the open rejects, and the press resolves all the same.
+  seen.up = seen.up.filter(id => id !== PLAN_ID)
+  seen.refused = [PLAN_ID]
+  await pressPlan($)
+  expect(planOpens(seen)).toHaveLength(2)
+  expect(seen.up).not.toContain(PLAN_ID)
+  let pane = await $.ui.mount(ON_TERMINAL)
+  expect(await pane.find({ type: 'Text', text: 'Plan steps' })).toBeDefined()
+  await pane.unmount()
+
+  // Once that open has settled, nothing is left in flight: the pane up past BUILDING is closed, once.
+  seen.refused = []
+  seen.up.push(PLAN_ID)
+  files['.tasks/export-csv/state.md'] = state('IN_REVIEW')
+  await rereadTask($)
+  expect(planCloses(seen)).toBe(1)
+  expect(seen.closes.filter(c => c.id === PLAN_ID)).toEqual([{ id: PLAN_ID, origin: 'plugin' }])
+
+  // A refused close is caught: the refresh resolves and the dashboard still draws.
+  seen.refused = [PLAN_ID]
+  seen.up.push(PLAN_ID)
+  await rereadTask($)
+  expect(planCloses(seen)).toBe(2)
+  expect(seen.up).toContain(PLAN_ID)
+  pane = await $.ui.mount(ON_TERMINAL)
+  expect(await pane.find({ type: 'Text', text: /^ IN_REVIEW $|^Now · / })).toBeDefined()
+  await pane.unmount()
+  seen.refused = []
+})
+
+test('the plan question opens the Plan pane with focus and nothing else when the engine declines', async ($, on) => {
+  const held = heldQuestions(on)
+  const files = planRepo()
+  const seen = world(on, files)
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  expect(planOpens(seen)).toEqual([])
+  // Ask a question, check what opened while it is held, then answer it.
+  const during = async (agentId?: string) => {
+    const before = planOpens(seen).length
+    const asked = ask($, agentId)
+    await settle()
+    await settle()
+    const opened = planOpens(seen).slice(before)
+    held.answer()
+    await asked
+    return opened
+  }
+  const OPENED = [{ id: PLAN_ID, title: 'Plan', focus: true }]
+  expect(await during()).toEqual(OPENED)
+  // Each question opens it again, the round-2 grilling's as well as the approval's.
+  expect(await during()).toEqual(OPENED)
+  // A task started by /quorum:run --map.
+  files['.tasks/export-csv/state.md'] = state('PLANNING', 'map: plan-review\nmap_task: 3\n')
+  await rereadTask($)
+  expect(await during()).toEqual(OPENED)
+  // A subagent's question, a BUILDING task and a plan with no steps open nothing.
+  expect(await during('b1')).toEqual([])
+  files['.tasks/export-csv/state.md'] = state('BUILDING')
+  await rereadTask($)
+  expect(await during()).toEqual([])
+  files['.tasks/export-csv/state.md'] = state('PLANNING')
+  files['.tasks/export-csv/plan.md'] = NO_STEPS
+  await rereadTask($)
+  expect(await during()).toEqual([])
+  files['.tasks/export-csv/plan.md'] = PLAN_TAB
+  await rereadTask($)
+
+  // In a run, the question's own announcement is the only one, whether the engine places the pane or not; an
+  // unplaced open isn't tried again during the question. A turn start ends the run's quiet start.
+  files[RUN_MARKER] = RUN_SINCE
+  await rereadTask($)
+  await startTurn($)
+  const raised = async () => {
+    const was = { notified: seen.notified.length, toasts: seen.toasts.length, opens: planOpens(seen).length }
+    const asked = ask($)
+    for (let i = 0; i < 5; i++) await settle()
+    const out = { notified: seen.notified.slice(was.notified), toasts: seen.toasts.slice(was.toasts), opens: planOpens(seen).length - was.opens }
+    held.answer()
+    await asked
+    return out
+  }
+  const placed = await raised()
+  expect(placed.opens).toBe(1)
+  expect(placed.notified).toHaveLength(1)
+  seen.paneAnswer = 'unplaced'
+  const unplaced = await raised()
+  expect(unplaced).toEqual(placed)
+  seen.paneAnswer = 'placed'
+  delete files[RUN_MARKER]
+  await rereadTask($)
+
+  // The person closes the pane during a question: no open of its own until the next question, though a press opens it.
+  const asked = ask($)
+  await settle()
+  await settle()
+  const opens = planOpens(seen).length
+  // The person's close mark: the engine drops the pane (the test's `$` has no ui.close of its own).
+  seen.up = seen.up.filter(id => id !== PLAN_ID)
+  seen.closes.push({ id: PLAN_ID, origin: 'person' })
+  await rereadTask($)
+  expect(planOpens(seen)).toHaveLength(opens)
+  await pressPlan($)
+  expect(planOpens(seen)).toHaveLength(opens + 1)
+  held.answer()
+  await asked
+  expect(await during()).toEqual(OPENED)
+})
+
+test('the Plan card shows a Plan button that always opens the Plan pane with focus', async ($, on) => {
+  const files = planRepo()
+  const seen = world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  const planButton = async () => {
+    const pane = await $.ui.mount(ON_TERMINAL)
+    const found = await pane.find({ type: 'Button', key: 'plan-open' })
+    await pane.unmount()
+    return found
+  }
+  for (const status of ['PLANNING', 'BUILDING']) {
+    files['.tasks/export-csv/state.md'] = state(status)
+    await rereadTask($)
+    expect((await planButton())?.props.label).toBe('Plan')
+    // One open with focus per press, whether or not the pane is up already.
+    const before = planOpens(seen).length
+    await pressPlan($)
+    expect(seen.up).toContain(PLAN_ID)
+    await pressPlan($)
+    expect(planOpens(seen).slice(before)).toEqual([{ id: PLAN_ID, title: 'Plan', focus: true }, { id: PLAN_ID, title: 'Plan', focus: true }])
+  }
+  expect(seen.focusCalls).toBe(0)
+  // None on the band.
+  const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect((await band.findAll({ type: 'Button' })).map(b => b.props.label)).not.toContain('Plan')
+  await band.unmount()
+
+  // An unplaced open: nothing else happens.
+  files['.tasks/export-csv/state.md'] = state('PLANNING')
+  await rereadTask($)
+  seen.paneAnswer = 'unplaced'
+  const was = { panes: seen.panes.length, closes: seen.closes.length, notified: seen.notified.length, toasts: seen.toasts.length }
+  await pressPlan($)
+  expect({ panes: seen.panes.length, closes: seen.closes.length, notified: seen.notified.length, toasts: seen.toasts.length }).toEqual({ ...was, panes: was.panes + 1 })
+  expect(seen.focusCalls).toBe(0)
+  seen.paneAnswer = 'placed'
+
+  // No button past BUILDING, or for a plan with no steps.
+  files['.tasks/export-csv/state.md'] = state('IN_REVIEW')
+  await rereadTask($)
+  expect(await planButton()).toBeUndefined()
+  files['.tasks/export-csv/state.md'] = state('PLANNING')
+  files['.tasks/export-csv/plan.md'] = NO_STEPS
+  await rereadTask($)
+  expect(await planButton()).toBeUndefined()
+})
+
+test('the Plan pane closes once the task is past BUILDING or no longer on show', async ($, on) => {
+  const written = planTabWrites(on)
+  const files = { ...planRepo(), ...planTask('alpha', 'PLANNING'), ...planTask('beta', 'PLANNING') }
+  const seen = world(on, files)
+  // After a module reload, the pane is up and no slug is recorded: a PLANNING task's refresh keeps it.
+  seen.up = [PLAN_ID]
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await rereadTask($)
+  expect(planCloses(seen)).toBe(0)
+  expect(seen.up).toContain(PLAN_ID)
+  const to = async (status: string) => {
+    files['.tasks/export-csv/state.md'] = state(status)
+    await rereadTask($)
+  }
+  // PLANNING → BUILDING keeps it; BUILDING → IN_REVIEW, PLANNING → HALTED and BUILDING → ESCALATED close it.
+  await to('BUILDING')
+  expect(planCloses(seen)).toBe(0)
+  for (const [from, past] of [['BUILDING', 'IN_REVIEW'], ['PLANNING', 'HALTED'], ['BUILDING', 'ESCALATED']] as const) {
+    await to(from)
+    await pressPlan($)
+    const before = planCloses(seen)
+    await to(past)
+    expect({ past, closes: planCloses(seen) - before }).toEqual({ past, closes: 1 })
+    expect(seen.up).not.toContain(PLAN_ID)
+  }
+  // Found up with the task already at IN_REVIEW and no transition.
+  seen.up.push(PLAN_ID)
+  await to('IN_REVIEW')
+  expect(seen.up).not.toContain(PLAN_ID)
+
+  // Another task on show, or none, closes it.
+  await to('PLANNING')
+  await pressPlan($)
+  Object.assign(files, onBranch('alpha'))
+  await rereadTask($)
+  expect(seen.up).not.toContain(PLAN_ID)
+  await pressPlan($)
+  Object.assign(files, { '.git/HEAD': 'ref: refs/heads/main\n' })
+  await rereadTask($)
+  expect(seen.up).not.toContain(PLAN_ID)
+
+  // A refused close is caught.
+  seen.up.push(PLAN_ID)
+  seen.refused = [PLAN_ID]
+  let before = planCloses(seen)
+  await rereadTask($)
+  expect(planCloses(seen)).toBe(before + 1)
+  seen.refused = []
+  seen.up = seen.up.filter(id => id !== PLAN_ID)
+
+  // Opened for alpha, its close refused while beta came on show at PLANNING: the atom still names alpha.
+  const alphaThenBeta = async () => {
+    Object.assign(files, onBranch('alpha'))
+    await rereadTask($)
+    await pressPlan($)
+    seen.refused = [PLAN_ID]
+    Object.assign(files, onBranch('beta'))
+    await rereadTask($)
+    seen.refused = []
+    expect(seen.up).toContain(PLAN_ID)
+    expect(written.last()?.value?.openedFor).toBe('alpha')
+  }
+  // (a) A press whose open is still pending: a refresh closes nothing; once it settles, IN_REVIEW closes it once.
+  await alphaThenBeta()
+  seen.paneAnswer = 'held'
+  const pane = await $.ui.mount(ON_TERMINAL)
+  const pressed = pane.press({ key: 'plan-open' })
+  await settle()
+  before = planCloses(seen)
+  await rereadTask($)
+  expect(planCloses(seen)).toBe(before)
+  seen.release()
+  await pressed
+  await pane.unmount()
+  seen.paneAnswer = 'placed'
+  files['.tasks/beta/state.md'] = state('IN_REVIEW')
+  await rereadTask($)
+  expect(planCloses(seen)).toBe(before + 1)
+  files['.tasks/beta/state.md'] = state('PLANNING')
+
+  // (b) A press while the refresh waits for the pane list: that refresh closes nothing, and neither does the next.
+  await alphaThenBeta()
+  before = planCloses(seen)
+  seen.panesHeld = true
+  await rereadTask($)
+  await pressPlan($)
+  seen.panesHeld = false
+  seen.releasePanes()
+  await settle()
+  await settle()
+  expect(planCloses(seen)).toBe(before)
+  expect(seen.up).toContain(PLAN_ID)
+  await rereadTask($)
+  expect(planCloses(seen)).toBe(before)
+  expect(written.last()?.value?.openedFor).toBe('beta')
+})
+
+// `/quorum-dashboard` as the person types it at a 120-column terminal.
+const DASHBOARD_COMMAND = { command: 'quorum-dashboard', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 120 } } as const
+
+test('the dashboard command and session start leave the Plan pane alone', async ($, on) => {
+  const files = planRepo()
+  const seen = world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  expect(seen.panes.map(p => p.id)).toEqual(['quorum-dashboard'])
+  const was = { notified: seen.notified.length, toasts: seen.toasts.length }
+  await pressPlan($)
+  expect(seen.up).toEqual(['quorum-dashboard', PLAN_ID])
+  // The command closes only the dashboard, then opens only it.
+  const panes = seen.panes.length
+  await $.command.run(DASHBOARD_COMMAND)
+  expect(seen.closes).toEqual([{ id: 'quorum-dashboard', origin: 'plugin' }])
+  expect(seen.up).toEqual([PLAN_ID])
+  await $.command.run(DASHBOARD_COMMAND)
+  expect(seen.panes.slice(panes).map(p => p.id)).toEqual(['quorum-dashboard'])
+  expect(seen.up).toEqual([PLAN_ID, 'quorum-dashboard'])
+  // Opening and closing the Plan pane raises no announcement.
+  files['.tasks/export-csv/state.md'] = state('IN_REVIEW')
+  await rereadTask($)
+  expect(seen.up).toEqual(['quorum-dashboard'])
+  expect(seen.notified.length).toBe(was.notified)
+  expect(seen.toasts.slice(was.toasts).filter(t => /plan/i.test(t))).toEqual([])
+  // A session start opens only the dashboard.
+  files['.tasks/export-csv/state.md'] = state('PLANNING')
+  const opened = seen.panes.length
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  expect(seen.panes.slice(opened).map(p => p.id)).toEqual(['quorum-dashboard'])
+})
+
+test('the Plan pane rereads the plan when the plan skill waits for the saved file', async ($, on) => {
+  const written = planTabWrites(on)
+  const files = planRepo()
+  const seen = world(on, files)
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  const steps = async () => written.last()?.value?.view?.plan.steps.map(s => s.n)
+  expect(written.last()?.shape).toBe('plantab-1')
+  expect(await steps()).toEqual([1, 2, 3, 4])
+
+  // The hook saves plan.md with no Write event; the skill's wait for it rereads it.
+  const twoSteps = PLAN_TAB.replace(/\n3\. \*\*Name the columns[\s\S]*?(?=\n## Docs)/, '\n')
+  files['.tasks/export-csv/plan.md'] = twoSteps
+  await rereadTask($, 'test -s .tasks/export-csv/plan.md')
+  expect(await steps()).toEqual([1, 2])
+  // A command naming no .tasks/ path doesn't; neither does a planner's end alone.
+  files['.tasks/export-csv/plan.md'] = PLAN_TAB
+  await rereadTask($, 'ls')
+  expect(await steps()).toEqual([1, 2])
+  await endTurn($, 'answer', 'planner-1')
+  await settle()
+  expect(await steps()).toEqual([1, 2])
+  await rereadTask($, 'cmp -s .tasks/export-csv/plan.md .tasks/export-csv/tmp/plan.md')
+  expect(await steps()).toEqual([1, 2, 3, 4])
+
+  // One refresh reads state.md, plan.md, rd.md and ticket.md once each: the view is built from snapshot's own texts.
+  const count = (name: string) => seen.fileReads.filter(p => p === `/repo/.tasks/export-csv/${name}`).length
+  const NAMES = ['state.md', 'plan.md', 'rd.md', 'ticket.md']
+  const before = NAMES.map(count)
+  await rereadTask($, 'test -s .tasks/export-csv/plan.md')
+  expect(NAMES.map((n, i) => [n, count(n) - (before[i] ?? 0)])).toEqual(NAMES.map(n => [n, 1]))
+})
+
+test('the Plan header counts covered requirements and flags open questions and checks changes', async ($, on) => {
+  const files = planRepo()
+  world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  const header = async (columns = 50) => {
+    const pane = await $.ui.mount(planPaneAt(columns))
+    const box = await pane.find({ key: 'plan:header' })
+    const rows = (await pane.findAll({ type: 'Text' })).map(x => x.text)
+    const title = (await pane.findAll({ type: 'Text' })).find(x => x.props.bold === true)?.text
+    await pane.unmount()
+    return { box, rows, title }
+  }
+  let h = await header()
+  expect(h.box?.props.borderStyle).toBe('round')
+  expect(h.title).toBe('Export the report as CSV')
+  expect(h.rows).toContain('MEDIUM · 4 steps')
+  // At 50 columns the items wrap between items, never inside one.
+  const items = h.rows.slice(h.rows.indexOf('MEDIUM · 4 steps') + 1).join(' ')
+  expect(items).toBe('4 of 5 requirements covered · 1 open question · checks change')
+  expect(h.rows.every(r => cellWidth(r) <= 46)).toBe(true)
+  h = await header(120)
+  expect(h.rows).toContain('4 of 5 requirements covered · 1 open question · checks change')
+
+  // Two Decide lines; then neither a Decide line nor a Checks changes entry.
+  files['.tasks/export-csv/plan.md'] = PLAN_TAB.replace('- **Decide:** Ship', '- **Decide:** Keep the old route?\n- **Decide:** Ship')
+  await rereadTask($)
+  expect((await header(120)).rows).toContain('4 of 5 requirements covered · 2 open questions · checks change')
+  files['.tasks/export-csv/plan.md'] = PLAN_TAB.replace(/- \*\*Decide:\*\*.*/, '- **Decide:** none').replace('- `.github/workflows/ci.yml`: runs the new test file.', '- None')
+  await rereadTask($)
+  h = await header(120)
+  expect(h.rows).toContain('4 of 5 requirements covered')
+  expect(h.rows.some(r => /open question|checks change/.test(r))).toBe(false)
+
+  // No plan steps: the one no-plan box.
+  files['.tasks/export-csv/plan.md'] = NO_STEPS
+  await rereadTask($)
+  h = await header()
+  expect(h.box).toBeUndefined()
+  expect(h.rows).toEqual(['No plan to show yet.'])
 })

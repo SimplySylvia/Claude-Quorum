@@ -6,11 +6,13 @@
 // notification, or a toast when it can't be sent). It reads .tasks/, and runs two commands in the
 // background: `gh` for the task's PR, and the plugin's `bin/quorum-map tasks` for the map's task states, which asks
 // git, or GitHub through `gh` when a task records a PR, whether a task merged. The skills and bin/ scripts stay the source of truth.
+// Beside it, the Plan pane shows a PLANNING or BUILDING task's plan: opened at the plan question and from the Plan
+// card's button, closed once the plan is done with.
 
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, Timer } from 'claude-code'
 
-import type { Blind, ChangedFile, Check, FileList, Findings, FindingsView, MapReview, MapTask, MapTaskRun, MapTicket, MapView, Now, OtherTask, PullRequest, QuorumAgent, Review, Reviewer, Round, RoundKept, RunMarker, Section, Snapshot, Stage } from '../../types'
+import type { Blind, ChangedFile, Check, FileList, Findings, FindingsView, MapReview, MapTask, MapTaskRun, MapTicket, MapView, Now, OtherTask, PlanView, PullRequest, QuorumAgent, Review, Reviewer, Round, RoundKept, RunMarker, Section, Snapshot, Stage } from '../../types'
 import {
   GLYPH, ROLE_LABEL, STAGES, branchFromHead, isStaleProof, packedRef, checksNoteFromLog, isPrStage, isReportedPass, parsePr, prDetail, prFromUrl, prNext, count, countFindings, countRequirements, evalRows, expectedProof, isHookActive, joinChecks, parseSpec, requirementState, list, nextStep, parseBlind,
   parseFrontmatter, parseProof, reviewer, roleOf, roundReviewers, scalar, slugFromHead, spendOf, modelMismatches, choiceLabel, normalizePath, isFinished, countPlanSteps, parsePlanSteps, SLICE_AT, stageFor, stages, tokenCount,
@@ -21,9 +23,12 @@ import type { StepLine, TreeChange, TreeEdit, TreePart } from './tree'
 import { isClosed, isFrontier, isHandoffOf, isMapSlug, isSessionId, joinGists, mapPhase, mapStepper, mapWaits, mergedCount, nextStates, nowTicket, parseMapMd, parseTaskStates, parseTasksMd, parseTicket, readyTasks, statesOf, taskDots, taskRow, taskState, ticketOrder, ticketRow, ticketSummary, wrapWhole } from './map'
 import { BUTTON_FRAME, endedText, fitRun, gateNow, parseRunMarker, runCardRows, runCommand, runForms, runToast, runView, stoppedAt, stoppedText, stripControls, waitingText, withSlug } from './run'
 import type { RunTurn } from './run'
+import { planHeader, planViewOf } from './plan-view'
 
 const PANE = 'quorum-dashboard'
 const COMMAND = 'quorum-dashboard'
+// The Plan pane, a second pane beside the dashboard: the plan of a PLANNING or BUILDING task, read-only.
+const PLAN_PANE = 'quorum-plan'
 // Change a tag when its value's fields change: it declines what an earlier version stored.
 const task = atom({ plugin: 'quorum', key: 'task' } as const, null, { shape: 'task-18' })
 const agents = atom({ plugin: 'quorum', key: 'agents' } as const, [], { shape: 'agents-3' })
@@ -41,6 +46,9 @@ const map = atom({ plugin: 'quorum', key: 'map' } as const, null, { shape: 'map-
 const mapStates = atom({ plugin: 'quorum', key: 'mapstates' } as const, null, { shape: 'mapstates-1' })
 // This session's /quorum:run, as its marker reads (`quorum-run enter` writes it, `leave` removes it); null outside a run.
 const run = atom({ plugin: 'quorum', key: 'run' } as const, null, { shape: 'run-1' })
+// The Plan pane's atom: the slug of the task it was last opened for ('' for none recorded, as after a reload), and the plan
+// on show while the task on show is PLANNING or BUILDING, else null. Its own tag, so the task atom's stays.
+const planTab = atom({ plugin: 'quorum', key: 'plantab' } as const, null, { shape: 'plantab-1' })
 // How long a PR lookup stands before the next refresh asks GitHub again.
 const PR_TTL_MS = 2 * 60 * 1000
 // How long a `quorum-map tasks` attempt stands before the next refresh runs it again.
@@ -58,6 +66,10 @@ let selected: { slug: string; n: number } | null = null
 type Edit = { slug: string; path: string; agentId: string | null; at: number }
 let edit: Edit | null = null
 let flash: Timer | null = null
+// The Plan pane's opens in flight, and how many were ever started. A refresh closes no pane while one is in flight,
+// nor after one started since it looked. Memory only; a session start leaves both.
+let planOpening = 0
+let planOpens = 0
 const FLASH_MS = 2500
 // How long an announcement's toast stays. The quiet toasts keep Claude Code's default.
 const ANNOUNCE_TOAST_MS = 15_000
@@ -281,7 +293,9 @@ async function nowFor($: EngineInterface, dir: string, t: Pick<Snapshot, 'stage'
   }
 }
 
-async function snapshot($: EngineInterface, maxRounds: number, previous: Snapshot | null): Promise<Snapshot | null> {
+// `out.view` is set to the Plan pane's view while the task is PLANNING or BUILDING, from the texts read here (only
+// ticket.md is read for it alone), and left as it was otherwise.
+async function snapshot($: EngineInterface, maxRounds: number, previous: Snapshot | null, out: { view: PlanView | null }): Promise<Snapshot | null> {
   const sessionRoot = await $.session.root()
   const { slug, branch, head, tasksRoot: root } = await activeSlug($, sessionRoot)
   if (!slug) return null
@@ -304,6 +318,8 @@ async function snapshot($: EngineInterface, maxRounds: number, previous: Snapsho
 
   const dir = `${root}/.tasks/${slug}`
   const rd = (await readOr($, `${dir}/rd.md`)) ?? ''
+  // Null for an empty or blank rd.md.
+  const spec = parseSpec(rd)
   const evalMd = (await readOr($, `${dir}/eval.md`)) ?? ''
   const plan = (await readOr($, `${dir}/plan.md`)) ?? ''
   // proof-final.md is written after the review loop or blind test, so it is the newer one when both exist.
@@ -314,6 +330,9 @@ async function snapshot($: EngineInterface, maxRounds: number, previous: Snapsho
   const files = parseFileList((await readOr($, `${dir}/files.tsv`)) ?? '')
   const codeView = treeOf(histories.code, histories.roots)
   const rereview = await rereviewOf($, dir, files, codeView)
+  if (status === 'PLANNING' || status === 'BUILDING') {
+    out.view = planViewOf({ slug, plan, rd, ticket: await readOr($, `${dir}/ticket.md`), files: files?.files ?? null, requirements: spec?.requirements ?? [], rounds: histories.plan, current: planRounds, roots: histories.roots })
+  }
 
   return {
     slug,
@@ -345,7 +364,7 @@ async function snapshot($: EngineInterface, maxRounds: number, previous: Snapsho
     planReviewRounds: histories.plan.filter(h => h.exists).map(roundOf),
     next: nextStep(status, risk),
     now: await nowFor($, dir, { stage, risk, round, maxRounds, planRounds, blindRuns, codeView, rereview }, rd, histories),
-    spec: parseSpec(rd),
+    spec,
     checks: joinChecks(evalRows(evalMd), proof),
     proof,
     head,
@@ -676,7 +695,8 @@ const seconds = (a: QuorumAgent, now: number) => `${Math.max(0, Math.round(((a.e
 // `o.died`: the read after a main-session turn that ended on an API error or a refusal, announced here in a run.
 async function refresh($: EngineInterface, maxRounds: number, forcePr = false, o: { isStart?: true; isEnter?: true; died?: 'error' | 'refusal' } = {}): Promise<Snapshot | null> {
   const before = await read($, task)
-  const after = await snapshot($, maxRounds, before)
+  const planned: { view: PlanView | null } = { view: null }
+  const after = await snapshot($, maxRounds, before, planned)
   if (edit && (!after || after.slug !== edit.slug || !EDIT_STATUSES.includes(after.status))) clearEdit()
   const session = await $.session.id().catch(() => '')
   const sessionRoot = await $.session.root()
@@ -748,6 +768,8 @@ async function refresh($: EngineInterface, maxRounds: number, forcePr = false, o
   // While a map session takes the pane, the task on show is listed first under Other tasks.
   const elsewhere = await othersSnapshot($, tasksRoot, after?.slug ?? '', shown?.isSession && after ? after.slug : '')
   await update($, otherTasks, () => elsewhere)
+  await update($, planTab, p => ({ openedFor: p?.openedFor ?? '', view: planned.view }))
+  void syncPlanPane($, after)
   // In the background, so a slow GitHub never holds up the turn; a failed lookup just leaves the last answer.
   if (after) void lookupPr($, after, forcePr).catch(() => undefined)
   // The same for quorum-map, run again at once when the task on show changes status.
@@ -916,6 +938,55 @@ function open($: EngineInterface, focus?: true) {
   return $.ui.open({ id: PANE, title: 'Quorum', ...(focus ? { focus } : {}) })
 }
 
+// Open the Plan pane for task `slug`, with focus, and record the slug. The open comes before any await, so a press's
+// open is the person's, and the slug is written in the same run; the in-flight count drops once both have settled.
+// A refused open or one left unplaced does nothing more. Never awaited by its callers, and never throws.
+async function openPlan($: EngineInterface, slug: string): Promise<void> {
+  planOpening++
+  planOpens++
+  try {
+    const opening = $.ui.open({ id: PLAN_PANE, title: 'Plan', focus: true })
+    const written = update($, planTab, p => ({ openedFor: slug, view: p?.view ?? null }))
+    await Promise.allSettled([opening, written])
+  } catch {
+    // The dashboard only watches: the Plan card's button stays the way in.
+  } finally {
+    planOpening--
+  }
+}
+
+// The plan question: open the Plan pane for a PLANNING task with steps. The mod's only open of its own, so after
+// the person closes it nothing reopens it until the next question. Never awaited by its caller, and never throws.
+async function openPlanAtQuestion($: EngineInterface): Promise<void> {
+  try {
+    const t = await read($, task)
+    if (t && t.status === 'PLANNING' && t.steps.length > 0) await openPlan($, t.slug)
+  } catch {
+    // As openPlan.
+  }
+}
+
+// Close the Plan pane once the plan is done with: when it is up and no task is on show (`t`), the task on show isn't
+// the one it was opened for (none recorded counts as it), or the task is neither PLANNING nor BUILDING. Not while an
+// open is in flight, nor when one started during the awaits: what's judged is read after the last await, and
+// nothing is awaited between that check and the close, so no press lands between them. The recorded slug is
+// cleared only if it is still the one judged, so a press's later write stays. Never awaited, and never throws.
+async function syncPlanPane($: EngineInterface, t: Snapshot | null): Promise<void> {
+  try {
+    if (planOpening > 0) return
+    const gen = planOpens
+    if (!(await $.ui.panes()).some(p => p.id === PLAN_PANE)) return
+    const judged = (await read($, planTab))?.openedFor ?? ''
+    if (planOpening > 0 || planOpens !== gen) return
+    const isDone = !t || (judged !== '' && judged !== t.slug) || (t.status !== 'PLANNING' && t.status !== 'BUILDING')
+    if (!isDone) return
+    await $.ui.close({ id: PLAN_PANE })
+    await update($, planTab, p => (p && p.openedFor === judged ? { ...p, openedFor: '' } : p))
+  } catch {
+    // A refused close leaves the pane up; the next refresh looks again.
+  }
+}
+
 export const register: Register = (on, options) => {
   const maxRounds = Number(options.max_rounds ?? 3) || 3
   // File type icons in the findings tree: only `nerd`, and only on the terminal (iconsOn).
@@ -1079,8 +1150,9 @@ export const register: Register = (on, options) => {
     const turn = turnNo
     runTurn = { ...runTurn, asking: runTurn.asking + 1 }
     redraw($)
-    // Not awaited: the dialog opens without waiting for the announcement.
+    // Not awaited: the dialog opens without waiting for the announcement, or for the Plan pane.
     void announceWaiting($)
+    void openPlanAtQuestion($)
     try {
       return await next(e)
     } finally {
@@ -1197,6 +1269,45 @@ export const register: Register = (on, options) => {
         <Box flexDirection="row" gap={1}>
           {nextCmd ? <Button key="next" variant="primary" label={nextLabel} onPress={() => void fillPrompt($, nextCmd)} /> : null}
           <Button key="open" label="Dashboard" onPress={() => open($, true)} />
+        </Box>
+      </Box>
+    )
+  })
+
+  // The Plan pane: one round box per section, its first row its bold title. Every row is one `planrow:` Box, its
+  // text stripped of control bytes and cut, or wrapped, to the room the box leaves after the row's indent.
+  on('ui.render', { component: 'Pane', requestId: PLAN_PANE }, async ($, e) => {
+    const { Box, Text } = $.ui.resolve(e)
+    const tab = await read($, planTab)
+    await read($, sections) // redraw when a fold of the pane is pressed
+    // The room inside a box's border and padding.
+    const W = Math.max(24, (e.props.bodyColumns ?? 50) - 4)
+    type Look = { bold?: boolean; dimColor?: boolean; color?: string }
+    // A one-line row, cut at its end.
+    const planLine = (key: string, text: string, indent: number, look: Look = {}) => (
+      <Box key={`planrow:${key}`} marginLeft={indent}>
+        <Text bold={look.bold} dimColor={look.dimColor} color={look.color}>{cutEnd(stripControls(text), W - indent)}</Text>
+      </Box>
+    )
+    // Prose: a row per wrapped line, nothing cut.
+    const planProse = (key: string, text: string, indent: number, look: Look = {}) => wrapWhole(stripControls(text), W - indent, W - indent).map((l, j) => (
+      <Box key={`planrow:${key}-${j}`} marginLeft={indent}>
+        <Text bold={look.bold} dimColor={look.dimColor} color={look.color}>{l}</Text>
+      </Box>
+    ))
+    const v = tab?.view ?? null
+    if (!v || v.plan.steps.length === 0) {
+      return <Box key="plan:empty" borderStyle="round" flexDirection="column" paddingX={1}>{planProse('empty', 'No plan to show yet.', 0)}</Box>
+    }
+    // The Header: the plan's title, its risk tier and step count, then its items, wrapped only between items.
+    const head = planHeader(v)
+    const items = head.items.map((item, i) => glue(i === 0 ? item : `· ${item}`)).join(' ')
+    return (
+      <Box flexDirection="column" gap={1}>
+        <Box key="plan:header" borderStyle="round" flexDirection="column" paddingX={1}>
+          {planLine('header:title', v.plan.title || v.slug, 0, { bold: true })}
+          {planLine('header:line', head.line, 0)}
+          {items ? wrap(items, W, W).map((l, j) => planLine(`header:items-${j}`, l, 0)) : null}
         </Box>
       </Box>
     )
@@ -1870,7 +1981,10 @@ export const register: Register = (on, options) => {
       if (!isFolding) {
         return (
           <Box key={`${t.slug}:steps-list`} flexDirection="column">
-            <Text bold>Plan steps</Text>
+            <Box flexDirection="row" gap={2}>
+              <Text bold>Plan steps</Text>
+              <Button key="plan-open" label="Plan" onPress={() => void openPlan($, t.slug)} />
+            </Box>
             {hint}
             {rows}
           </Box>
