@@ -222,8 +222,8 @@ from a folder whose path you're happy to publish.
 
 **A change to a skill, an agent, a hook, or a script in `bin/` or `libexec/` gets a changelog fragment.** It adds
 its release notes in a file of its own, `changelog.d/<slug>.md`. `<slug>` is the task's slug; for a change made
-outside a task, pick a short name for the change (`fix-stop-hook.md`). Make the `changelog.d/` folder if it isn't
-there: a release removes it.
+outside a task, pick a short name for the change (`fix-stop-hook.md`). The `changelog.d/` folder is always there:
+a release keeps it and its `README.md`, which is not a fragment.
 
 **A fragment's format.** Notes under any of three headings, in the wording of
 [`CHANGELOG.md`](CHANGELOG.md):
@@ -255,13 +255,13 @@ was committed.
 **To release,** on the branch the release is made from, run
 
 ```bash
-assets/src/release.sh <version>      # for example: assets/src/release.sh 0.12.2
+assets/src/release.sh <version>      # for example: assets/src/release.sh 0.14.0
 ```
 
 - **It writes** a new `## <version> (<today's date>)` section into `CHANGELOG.md`, above the last release: the
   fragments' notes under `### Added`, `### Changed` and `### Fixed`, fragments in the order of their file names.
   It sets the version line of `.claude-plugin/plugin.json` to `<version>` and changes nothing else in that file.
-- **It deletes** the fragments, and `changelog.d/` when that leaves it empty. Its output lists each fragment it
+- **It deletes** the fragments and keeps `changelog.d/` and its `README.md`. Its output lists each fragment it
   gathered.
 - **It refuses,** and changes nothing, when:
   - there is no fragment;
@@ -279,7 +279,7 @@ assets/src/release.sh <version>      # for example: assets/src/release.sh 0.12.2
 git checkout HEAD -- CHANGELOG.md .claude-plugin/plugin.json changelog.d
 ```
 
-If no fragment was ever committed, leave `changelog.d` out of that command: git has none to bring back. The
-script's output ends with the same command.
+If nothing in `changelog.d/` was ever committed, leave `changelog.d` out of that command: git has none to bring
+back. The script's output ends with the same command.
 
 `assets/src/release.sh --help` says the same. Users pick a release up with `/plugin marketplace update`.

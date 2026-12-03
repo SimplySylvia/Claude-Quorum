@@ -61,7 +61,10 @@ What another unmerged task is:
 
 What is never compared:
 
-- `CHANGELOG.md`, `.claude-plugin/plugin.json`, every path under `changelog.d/`, and every path under `.tasks/`.
+- Every path under `.tasks/`, always.
+- `CHANGELOG.md`, `.claude-plugin/plugin.json` and every path under `changelog.d/`, only in a repo whose default
+  branch has `changelog.d/`: one that keeps release notes as fragments, as Quorum's own does (its release keeps the
+  folder). With no readable default branch, `plan` and `branch` warn and `base` and `conflict` can't check (exit 2).
 
 The states each shared file gets:
 
@@ -129,11 +132,11 @@ When the proof is of an older commit (the re-proof):
 
 What the PR draft does, by what it finds:
 
-- **A conflict:** merging the task's branch and the default branch conflicts, even in a file the task did not
-  change. A conflict only in `CHANGELOG.md`, `.claude-plugin/plugin.json`, a path under `changelog.d/` or a path
-  under `.tasks/` does not count: those files are never compared. It stops before the description is written and
-  lists the conflicting files. You merge the default branch into the task's branch, or rebase onto it, then run
-  `/quorum:pr-draft` again.
+- **A conflict:** merging the task's branch and the default branch conflicts, even in a file the task did not change.
+  In a repo whose default branch has `changelog.d/`, a conflict only in `CHANGELOG.md`, `.claude-plugin/plugin.json`
+  or a path under `changelog.d/` does not count; a conflict in `.tasks/` never counts. It stops before the description
+  is written and lists the conflicting files. You merge the default branch into the task's branch, or rebase onto it,
+  then run `/quorum:pr-draft` again.
 - **The default branch has not moved:** it goes on.
 - **The default branch moved, but changed none of the task's files:** it goes on, and the PR description says the
   default branch moved.
@@ -184,9 +187,9 @@ For reference, the helpers behind these checks:
   per file both changed since their merge-base (byte order) and a `conflict: <path>` line per path their merge
   conflicts in, shared or not. Left-out paths are never printed; a path with a tab or newline is not printed either
   (one stderr line), though a conflicting one still counts. Exit 0 no conflict; 1 a conflict; 2 a usage error, an
-  invalid slug or ref, no branch, no merge-base or a git failure, never "clean"; 3 git older than 2.38, so no merge
-  was tried after the `shared:` lines (stderr names the version). It writes no file, reads no `files.tsv` and never
-  fetches.
+  invalid slug or ref, no branch, no merge-base, no readable default branch or a git failure, never "clean"; 3 git
+  older than 2.38, so no merge was tried after the `shared:` lines (stderr names the version). It writes no file,
+  reads no `files.tsv` and never fetches.
 - The merged-base check's worktree is `.tasks/.worktrees/merge-<slug>`, and its answer (`Merged-base check: PASS`,
   `FAIL` or `NOT CHECKED (<reason>)`) is in `.tasks/<slug>/proof-merge.md`.
 

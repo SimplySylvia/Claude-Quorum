@@ -114,9 +114,20 @@ runs, the result is `NOT CHECKED (git does not run: <the error>)` in place of SK
 2. `git worktree add --no-checkout --detach "$W" <branch>`, then `git -C "$W" reset --hard -q`.
 3. `git -C "$W" merge --no-commit --no-ff <base ref>`. No commit is made. If the merge can't be made (a conflict or
    any other error), the result is `NOT CHECKED (the merge cannot be made: <git's first error line>)`.
-4. For `CLAUDE.md`, `AGENTS.md` when `$W/CLAUDE.md` imports it, and `.claude/hooks/verify-completion.sh`: a file
-   that is in the main working tree but not in `$W` gives `NOT CHECKED (<file> is not committed)`. No
-   `.claude/hooks/verify-completion.sh` in `$W` gives `NOT CHECKED (no check script at the merge)`.
+4. Find the files the merge must hold as `bin/quorum-branch`'s `start --worktree` check does, following the part of
+   its rule for `CLAUDE.md`'s source (`REVIEW.md` is left out: this check runs only the check script). Read
+   `CLAUDE.md`'s mode with `git -C "$W" ls-files -s -- CLAUDE.md`, not from the filesystem: where
+   `core.symlinks=false`, a symlink is checked out as a plain file.
+   - **No line** (no `CLAUDE.md` in `$W`): count neither a target nor `AGENTS.md`, and run no import check.
+   - **Mode `120000`** (a symlink): its target is the first line of `git -C "$W" cat-file -p <blob id>`, less a
+     leading `./`. A target that is absolute, has a drive letter or has a `..` part gives
+     `NOT CHECKED (CLAUDE.md's target <target> is outside the repo)`. Otherwise count the target. Don't run
+     `quorum-imports-agents`.
+   - **Any other mode:** run `quorum-imports-agents "$W/CLAUDE.md"`. Exit 0 counts `AGENTS.md`, exit 1 doesn't, and
+     exit 2 gives `NOT CHECKED (cannot read CLAUDE.md)`.
+   - **Then**, for `CLAUDE.md`, the file counted above and `.claude/hooks/verify-completion.sh`: a file that is in
+     the main working tree but not in `$W` gives `NOT CHECKED (<file> is not committed)`. No
+     `.claude/hooks/verify-completion.sh` in `$W` gives `NOT CHECKED (no check script at the merge)`.
 5. Read the environment setup from `$W/CLAUDE.md` and the files it imports with `@`, such as `$W/AGENTS.md` (the
    committed ones, not the main working tree's), and run it in `$W` when they name one. A failure gives
    `NOT CHECKED (setup failed: <the error line>)`.

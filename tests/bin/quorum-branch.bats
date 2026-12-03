@@ -35,7 +35,7 @@ commit() { echo "$1" >> a.txt; git -c user.name=t -c user.email=t@example.com co
   echo dirty >> a.txt
   run "$BIN/quorum-branch" start demo
   [ "$status" -eq 1 ]
-  [[ "$output" == *"uncommitted changes"* ]]
+  [[ "$output" == *"uncommitted changes"* ]] || return 1
   git checkout -q a.txt
   touch untracked.txt
   run "$BIN/quorum-branch" start demo
@@ -111,7 +111,7 @@ started() {
   run --separate-stderr "$BIN/quorum-branch" start demo
   [ "$status" -eq 5 ]
   [ -z "$output" ]
-  [[ "$stderr" == *"task other is BUILDING; review-r1 is being fixed (/quorum:review --fix). Build demo"* ]]
+  [[ "$stderr" == *"task other is BUILDING; review-r1 is being fixed (/quorum:review --fix). Build demo"* ]] || return 1
   untouched
   rm -f .tasks/.review-fix-active
   git checkout -q a.txt
@@ -120,7 +120,7 @@ started() {
   run --separate-stderr "$BIN/quorum-branch" start demo --fix
   [ "$status" -eq 5 ]
   [ -z "$output" ]
-  [[ "$stderr" == *"(quorum-branch start demo --fix --worktree, or /quorum:build --worktree)"* ]]
+  [[ "$stderr" == *"(quorum-branch start demo --fix --worktree, or /quorum:build --worktree)"* ]] || return 1
   untouched
 
   # The helper cannot answer (its sort fails): start stops with exit 1, after the helper's own line.
@@ -129,7 +129,7 @@ started() {
   run --separate-stderr env PATH="$shim:$PATH" "$BIN/quorum-branch" start demo
   [ "$status" -eq 1 ]
   [ -z "$output" ]
-  [[ "$stderr" == *"could not tell whether the main working tree is busy"* ]]
+  [[ "$stderr" == *"could not tell whether the main working tree is busy"* ]] || return 1
   printf '%s\n' "$stderr" | grep -q '^quorum-state: '
   untouched
 
@@ -153,8 +153,8 @@ started() {
   run --separate-stderr "$BIN/quorum-branch" start demo --switch-anyway
   [ "$status" -eq 1 ]
   [ -z "$output" ]
-  [[ "$stderr" == *"uncommitted changes"* ]]
-  [[ "$stderr" != *"switched"* ]]
+  [[ "$stderr" == *"uncommitted changes"* ]] || return 1
+  [[ "$stderr" != *"switched"* ]] || return 1
   [ "$(git branch --show-current)" = main ]
   git checkout -q a.txt
   # A busy tree is switched, and one stderr line says over what; stdout is the branch alone.
@@ -178,7 +178,7 @@ started() {
   [ "$status" -eq 0 ]
   [ "$output" = "feat/five" ]
   [ "${#stderr_lines[@]}" -ge 2 ]
-  [[ "${stderr_lines[0]}" == "quorum-state: "* ]]
+  [[ "${stderr_lines[0]}" == "quorum-state: "* ]] || return 1
   [ "${stderr_lines[${#stderr_lines[@]}-1]}" = "quorum-branch: switched the main working tree's branch; could not tell whether it was busy (quorum-state busy exited 2)." ]
   [ "$(git branch --show-current)" = feat/five ]
   git switch -q main
@@ -194,7 +194,7 @@ started() {
   run --separate-stderr "$BIN/quorum-branch" start four --worktree --switch-anyway
   [ "$status" -eq 0 ]
   [ "${lines[0]}" = "feat/four" ]
-  [[ "$stderr" != *"switched the main working tree"* ]]
+  [[ "$stderr" != *"switched the main working tree"* ]] || return 1
   [ "$(git branch --show-current)" = main ]
 }
 

@@ -72,7 +72,7 @@ want() {
   [ "$status" -eq 0 ]
   want 1.0.1 > "$T.want"
   cmp "$T.want" "$T/CHANGELOG.md"
-  [ "$(ls -A "$T" | LC_ALL=C sort | tr '\n' ' ')" = ".claude-plugin CHANGELOG.md assets " ]
+  [ "$(ls -A "$T" | LC_ALL=C sort | tr '\n' ' ')" = ".claude-plugin CHANGELOG.md assets changelog.d " ]
   [ "$(ls -A "$T/.claude-plugin")" = "plugin.json" ]
 }
 
@@ -150,11 +150,12 @@ want() {
   cmp "$T.want" "$T/.claude-plugin/plugin.json"
 }
 
-@test "the fragments are deleted, and changelog.d only when that empties it" {
+@test "the fragments are deleted, and changelog.d stays" {
   new_root
   run rel 1.0.1
   [ "$status" -eq 0 ]
-  [ ! -e "$T/changelog.d" ]
+  [ -d "$T/changelog.d" ]
+  [ -z "$(ls -A "$T/changelog.d")" ]
 
   new_root "$BATS_TEST_TMPDIR/keep"
   echo keep > "$T/changelog.d/keep.txt"
@@ -162,6 +163,30 @@ want() {
   [ "$status" -eq 0 ]
   [ "$(ls -A "$T/changelog.d")" = "keep.txt" ]
   [ "$(cat "$T/changelog.d/keep.txt")" = "keep" ]
+}
+
+@test "a README.md in changelog.d is not a fragment: it and the folder stay" {
+  new_root
+  printf '# Changelog fragments\n\nA fragment is changelog.d/<slug>.md.\n' > "$T/changelog.d/README.md"
+  cp "$T/changelog.d/README.md" "$T.readme"
+  run rel 1.0.1
+  [ "$status" -eq 0 ]
+  want 1.0.1 > "$T.want"
+  cmp "$T.want" "$T/CHANGELOG.md"
+  [ -d "$T/changelog.d" ]
+  cmp "$T.readme" "$T/changelog.d/README.md"
+  [ "$(ls -A "$T/changelog.d")" = "README.md" ]
+  grep -q -F 'gathered 2 fragments' "$T.out"
+  if grep -q -F 'README.md' "$T.out"; then return 1; fi
+}
+
+@test "a changelog.d with only README.md is no fragment to release" {
+  new_root
+  rm "$T/changelog.d/a.md" "$T/changelog.d/b note.md"
+  printf '# Changelog fragments\n\nA fragment is changelog.d/<slug>.md.\n' > "$T/changelog.d/README.md"
+  snap
+  run rel 1.0.1
+  refused "no fragment to release" README.md
 }
 
 @test "it runs no git command and says the commit and the tag are yours" {
@@ -452,7 +477,8 @@ want() {
   [ "$status" -eq 0 ]
   want 1.0.1 > "$T.want"
   cmp "$T.want" "$T/CHANGELOG.md"
-  [ ! -e "$T/changelog.d" ]
+  [ -d "$T/changelog.d" ]
+  [ -z "$(ls -A "$T/changelog.d")" ]
 }
 
 @test "the output and --help give the command that undoes an uncommitted release, and it does" {
@@ -464,7 +490,8 @@ want() {
   local undo='git checkout HEAD -- CHANGELOG.md .claude-plugin/plugin.json changelog.d'
   run rel 1.0.1
   [ "$status" -eq 0 ]
-  [ ! -e "$T/changelog.d" ]
+  [ -d "$T/changelog.d" ]
+  [ -z "$(ls -A "$T/changelog.d")" ]
   grep -q -F 'To undo this release before you commit it' "$T.out"
   grep -q -F 'only fragments that were committed' "$T.out"
   # The command is on a line of its own, and running that line puts all three back.

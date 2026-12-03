@@ -1,9 +1,10 @@
 ### Added
 
-- **A release script.** `assets/src/release.sh <version>` gathers the changelog fragments, `changelog.d/*.md`,
-  by section (`### Added`, `### Changed`, `### Fixed`; fragments in the order of their file names) under a new
-  `## <version> (<date>)` heading at the top of `CHANGELOG.md`, changes only the version line of
-  `.claude-plugin/plugin.json`, and deletes the fragments. It checks everything before it writes, and refuses,
+- **A release script.** `assets/src/release.sh <version>` gathers the changelog fragments, every `changelog.d/*.md`
+  but `changelog.d/README.md`, by section (`### Added`, `### Changed`, `### Fixed`; fragments in the order of their
+  file names) under a new `## <version> (<date>)` heading at the top of `CHANGELOG.md`, changes only the version line
+  of `.claude-plugin/plugin.json`, and deletes the fragments. It keeps the folder and its `README.md`, a short note
+  on what a fragment is, so `changelog.d/` is always there. It checks everything before it writes, and refuses,
   leaving every file as it was, when there is no fragment, when the version is not `X.Y.Z` or not higher than the
   current one, when `CHANGELOG.md` already has that version, when `CHANGELOG.md` or `plugin.json` is missing or
   `plugin.json` has no single version line or a version that is not `X.Y.Z`, and when it can't place a fragment

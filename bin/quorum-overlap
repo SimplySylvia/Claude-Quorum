@@ -20,7 +20,9 @@
 #   holds also when the merge itself is clean), else `clean`. On a git older than 2.38 no merge is tried and every
 #   shared file is `unchecked`. A path the merge conflicts in that is not a shared file is not listed.
 # - conflict compares the two commits REF and REF name (a branch, a tag, a SHA), with no checkout. Every word after
-#   `conflict` is a ref, whatever it spells, and exactly two are needed. It reads no task and writes no file.
+#   `conflict` is a ref, whatever it spells, and exactly two are needed. It reads no task and writes no file. It
+#   reads the default branch of the current directory's repo (never CLAUDE_PROJECT_DIR's) to decide what is left
+#   out, and exits 2 when it can't.
 # - base compares the task's branch (quorum-branch branch-of; --task is required) with REF, resolved as in conflict
 #   mode, from their merge-base. It reads no files.tsv, writes no file and never fetches. stdout, in this order:
 #     branch: <the task's branch>
@@ -29,13 +31,17 @@
 #     shared: <path>                   one per file both the branch and REF changed since the merge-base, byte order
 #     conflict: <path>                 one per path the merge of the branch and REF conflicts in, shared or not
 #   Exit codes: 0 no conflict; 1 at least one conflicting path; 2 a usage error, an invalid slug or ref, no branch,
-#   no merge-base, or git failed (stdout may be partial: exit 2 is never "clean"); 3 git is older than 2.38, so after
-#   the `shared:` lines no merge was tried (stderr names the version). A path with a tab or newline is never printed;
-#   such paths, changed or conflicting, get one stderr line, and a conflicting one still makes the exit 1.
+#   no merge-base, no readable default branch, or git failed (stdout may be partial: exit 2 is never "clean"); 3 git
+#   is older than 2.38, so after the `shared:` lines no merge was tried (stderr names the version). A path with a
+#   tab or newline is never printed; such paths, changed or conflicting, get one stderr line, and a conflicting one
+#   still makes the exit 1.
 #
-# Left out, always: CHANGELOG.md, .claude-plugin/plugin.json, every path under changelog.d/ and every path under
-# .tasks/. A left-out path is never compared, printed or written, and a merge that conflicts only in left-out paths
-# reads as clean.
+# Left out: every path under .tasks/, always. CHANGELOG.md, .claude-plugin/plugin.json and every path under
+# changelog.d/ only in a repo that keeps release notes as fragments: one whose default branch (quorum-branch default,
+# read as refs/heads/<name>, else refs/remotes/origin/<name>) has a changelog.d folder, never judged from the
+# checkout. A left-out path is never compared, printed or written, and a merge that conflicts only in left-out paths
+# reads as clean. With no readable default branch (no name, or neither ref), base and conflict exit 2 with one
+# stderr line; plan and branch skip with one stderr line, exit 0 and keep any earlier overlap.tsv.
 #
 # plan and branch write .tasks/<slug>/overlap.tsv, through a temporary file moved into place: a header line,
 # `# quorum-overlap 1 mode=<plan|branch> recorded=<unix seconds>`, then one row per shared file, tab-separated,
@@ -57,13 +63,13 @@
 # merge-base with the default branch), or whose merge git cannot try, is skipped with one stderr line that names it.
 #
 # plan and branch warn and never block: they exit 0 whatever they find and whatever fails. base is the one mode
-# whose result can stop a stage (the PR draft's, on a conflict). When plan and branch cannot
-# report (no git repo, no task, no files.tsv, no branch yet, an unwritable folder), they print one stderr line,
+# whose result can stop a stage (the PR draft's, on a conflict). When plan and branch cannot report (no git repo, no
+# task, no readable default branch, no files.tsv, no branch yet, an unwritable folder), they print one stderr line,
 # leave any earlier overlap.tsv as it was, and exit 0. They change no task's state.
 # Exit codes: plan and branch 0, and 2 only for a usage error or an invalid slug. conflict: 0 the merge is clean
-# (nothing printed); 1 it conflicts (the paths); 2 a usage error, a ref that does not name a commit, or git failed;
-# 3 the conflict check was skipped, because git is older than 2.38 (stderr names the version found). In conflict
-# mode a failure is never read as "clean".
+# (nothing printed); 1 it conflicts (the paths); 2 a usage error, a ref that does not name a commit, no readable
+# default branch, or git failed; 3 the conflict check was skipped, because git is older than 2.38 (stderr names the
+# version found). In conflict mode a failure is never read as "clean".
 #
 # The merge is tried inside git's own object store: git keeps some unreachable objects there, which `git gc`
 # prunes. No branch, index or working tree changes, and the only file written in the working tree or the task's
@@ -98,11 +104,45 @@ git() { "$HERE/quorum-git" "$@"; }
 . "$HERE/../libexec/git-probe.sh"
 TAB=$'\t' NL=$'\n'
 
-# left_out PATH: is this one of the paths that are never compared, printed or written?
+# fragments_rule: does this repo keep release notes as fragments? It sets `def` to the default branch's name
+# (quorum-branch default) and FRAG to 1 when that branch's tree has a changelog.d folder, else 0. The branch is read
+# as refs/heads/<name>, else refs/remotes/origin/<name>, never from the working tree. When it can't tell (no name,
+# neither ref, or git fails) it sets WHY to one line and returns 1. Call it in this shell, never inside $(...). The
+# name comes from origin/HEAD, so it reaches git only after a refs/ prefix, and the SHA and the path are two
+# arguments, never `sha:path`.
+FRAG="" WHY=""
+fragments_rule() {
+  local sha tree
+  FRAG="" WHY=""
+  def=$("$HERE/quorum-branch" default 2>/dev/null) || def=""
+  if [ -z "$def" ]; then
+    WHY="can't tell which paths to leave out: can't find the default branch"
+    return 1
+  fi
+  sha=$(git rev-parse --verify --quiet "refs/heads/$def^{commit}" 2>/dev/null) ||
+    sha=$(git rev-parse --verify --quiet "refs/remotes/origin/$def^{commit}" 2>/dev/null) || sha=""
+  if [ -z "$sha" ]; then
+    WHY="can't tell which paths to leave out: the default branch, $def, is neither a local branch nor origin's"
+    return 1
+  fi
+  if ! tree=$(git ls-tree --full-tree "$sha" -- changelog.d 2>/dev/null); then
+    WHY="can't tell which paths to leave out: git could not read the default branch, $def"
+    return 1
+  fi
+  case "$tree" in "040000 tree "*) FRAG=1 ;; *) FRAG=0 ;; esac
+}
+
+# left_out PATH: is this one of the paths that are never compared, printed or written? .tasks/ always; the release
+# paths only in a repo that keeps release notes as fragments (FRAG=1, set by fragments_rule).
 left_out() {
   case "$1" in
-    CHANGELOG.md|.claude-plugin/plugin.json|changelog.d/*|.tasks/*) return 0 ;;
+    .tasks/*) return 0 ;;
   esac
+  if [ "$FRAG" = 1 ]; then
+    case "$1" in
+      CHANGELOG.md|.claude-plugin/plugin.json|changelog.d/*) return 0 ;;
+    esac
+  fi
   return 1
 }
 
@@ -271,6 +311,9 @@ if [ "$cmd" = conflict ]; then
   done
   a=$(git rev-parse --verify --quiet "$1^{commit}" 2>/dev/null) || cannot "not a commit: $1"
   b=$(git rev-parse --verify --quiet "$2^{commit}" 2>/dev/null) || cannot "not a commit: $2"
+  # This mode reads no task, so the default branch is the current directory's repo's, as the two refs are.
+  unset CLAUDE_PROJECT_DIR
+  fragments_rule || cannot "$WHY"
 
   merge_paths "$a" "$b"
   case "$MERGE_RC" in
@@ -299,6 +342,7 @@ if [ "$cmd" = base ]; then
   [ -n "$br" ] || cannot "task $task has no branch"
   tip=$(git rev-parse --verify --quiet "refs/heads/$br^{commit}" 2>/dev/null) || cannot "can't read the tip of $br"
   mb=$(git merge-base "$tip" "$b" 2>/dev/null) || cannot "no merge-base between $br and $1"
+  fragments_rule || cannot "$WHY"
   # Nothing is on stdout before this line, so every error above leaves stdout empty.
   printf 'branch: %s\n' "$br"
   if git merge-base --is-ancestor "$b" "$tip" 2>/dev/null; then rc=0; else rc=$?; fi
@@ -351,6 +395,8 @@ if [ -z "$task" ]; then task=$("$HERE/quorum-active-task" 2>/dev/null) || skip "
 MAIN=$("$HERE/quorum-active-task" --main 2>/dev/null) || skip "can't find the main working tree"
 DIR="$MAIN/.tasks/$task"
 [ -f "$DIR/state.md" ] || skip "no state.md for task $task"
+# Before files.tsv is read, so that FRAG decides which planned paths are left out. It also sets def.
+fragments_rule || skip "$WHY"
 
 # This task's files: `mine`, and in branch mode `mine_gone`, the ones its branch removed.
 mine="" mine_gone="" branch=""
@@ -365,8 +411,6 @@ if [ "$cmd" = plan ]; then
     mine="$mine${mine:+$NL}$p"
   done
 fi
-def=$("$HERE/quorum-branch" default 2>/dev/null) || skip "can't find the default branch"
-[ -n "$def" ] || skip "can't find the default branch"
 list=$("$HERE/quorum-branch" branches 2>/dev/null) || skip "can't list the tasks' branches"
 if [ "$cmd" = branch ]; then
   # This task's branch is its line in the list.
