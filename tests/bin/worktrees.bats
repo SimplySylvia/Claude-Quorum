@@ -163,38 +163,54 @@ commit_link() {
 }
 
 @test "start --worktree accepts a symlinked CLAUDE.md whose .. cancels a committed folder" {
-  mkdir -p docs/sub
+  mkdir -p docs/sub docs/a/b
   printf '# Agents\n' > AGENTS.md
   printf '# Docs agents\n' > docs/AGENTS.md
   printf 'd\n' > docs/keep.md
   printf 'd\n' > docs/sub/keep.md
-  git add AGENTS.md docs/AGENTS.md docs/keep.md docs/sub/keep.md
+  printf 'd\n' > docs/a/b/keep.md
+  git add AGENTS.md docs/AGENTS.md docs/keep.md docs/sub/keep.md docs/a/b/keep.md
   git -c user.name=t -c user.email=t@example.com commit -qm "agents and docs"
   n=0
-  for target in docs/sub/../AGENTS.md docs/../AGENTS.md ./docs/./../AGENTS.md; do
+  for pair in docs/sub/../AGENTS.md:docs/AGENTS.md docs/../AGENTS.md:AGENTS.md ./docs/./../AGENTS.md:AGENTS.md; do
     n=$((n + 1))
+    target=${pair%%:*}
+    want=${pair#*:}
     commit_link "$target"
     "$BIN/quorum-state" --task "v$n" init MEDIUM BUILDING
     run "$BIN/quorum-branch" start "v$n" --worktree
     [ "$status" -eq 0 ]
-    [ -f "$ROOT_REAL/.claude/worktrees/v$n/AGENTS.md" ]
-    [ -f "$ROOT_REAL/.claude/worktrees/v$n/docs/AGENTS.md" ]
+    # The worktree's CLAUDE.md reads the file the target resolves to. Where `ln -s` copies, git checks the link out
+    # as a text file holding the target, so only a real link is read.
+    wt="$ROOT_REAL/.claude/worktrees/v$n"
+    if [ -L "$wt/CLAUDE.md" ]; then
+      [ "$(cat "$wt/CLAUDE.md")" = "$(cat "$wt/$want")" ]
+    fi
   done
+  # Three parts: docs/a/b/../AGENTS.md is docs/a/AGENTS.md, on disk and not committed, so the committed
+  # docs/AGENTS.md (where a .. that dropped two parts would land) does not let it through.
+  printf '# A agents\n' > docs/a/AGENTS.md
+  commit_link docs/a/b/../AGENTS.md
+  "$BIN/quorum-state" --task v4 init MEDIUM BUILDING
+  run "$BIN/quorum-branch" start v4 --worktree
+  [ "$status" -eq 3 ]
+  # bash 3.2 ignores a failed [[ ]] mid-test
+  [[ "$output" == *"not committed on main: docs/a/b/../AGENTS.md."* ]] || return 1
   # The resolved target is checked like any other bootstrap file: here it is on disk and not committed.
   # docs/sub/../AGENTS.md is docs/AGENTS.md, so the committed AGENTS.md does not let it through.
   git rm -q --cached docs/AGENTS.md
   git -c user.name=t -c user.email=t@example.com commit -qm "untrack docs/AGENTS.md"
   commit_link docs/sub/../AGENTS.md
-  "$BIN/quorum-state" --task v4 init MEDIUM BUILDING
-  run "$BIN/quorum-branch" start v4 --worktree
+  "$BIN/quorum-state" --task v5 init MEDIUM BUILDING
+  run "$BIN/quorum-branch" start v5 --worktree
   [ "$status" -eq 3 ]
   # bash 3.2 ignores a failed [[ ]] mid-test
   [[ "$output" == *"not committed on main: docs/sub/../AGENTS.md."* ]] || return 1
   git rm -q --cached AGENTS.md
   git -c user.name=t -c user.email=t@example.com commit -qm "untrack AGENTS.md"
   commit_link docs/../AGENTS.md
-  "$BIN/quorum-state" --task v5 init MEDIUM BUILDING
-  run "$BIN/quorum-branch" start v5 --worktree
+  "$BIN/quorum-state" --task v6 init MEDIUM BUILDING
+  run "$BIN/quorum-branch" start v6 --worktree
   [ "$status" -eq 3 ]
   # bash 3.2 ignores a failed [[ ]] mid-test
   [[ "$output" == *"not committed on main: docs/../AGENTS.md."* ]] || return 1
