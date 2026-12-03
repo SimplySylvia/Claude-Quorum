@@ -683,7 +683,8 @@ def draw_stages(theme):
 # you and waits) or "halt" (it stops; you decide what next). RUN_TAGS: the small "when it runs" line in a stage's box.
 RUN_STAGES = [
     ("Spec", [("ask", "one proposal: slug, tier, research, docs; models once per repo. --yes: all but HIGH"),
-              ("ask", "a follow-up round only if your answers open new questions")]),
+              ("ask", "a follow-up round only if your answers open new questions"),
+              ("ask", "from a ticket: the requirements drawn from it, after the spec review, even with --yes")]),
     ("Plan", [("ask", "mockup sign-off (UI)"),
               ("ask", "plan approval, with its open questions. --yes approves a clean plan, except HIGH")]),
     ("Build", []),
@@ -773,6 +774,8 @@ def draw_run(theme):
                  "blind test, PR draft, in order. "
                  "It stops to ask at the spec (one proposal of slug, tier, research, and docs, and the models the first time in a repo; --yes accepts all but a HIGH tier; a follow-up round only if your answers open new questions) "
                  "and the plan (mockup sign-off for UI, plan approval with the plan's open questions; --yes approves a clean plan except for HIGH), "
+                 "and, for a task from a ticket, after the spec review, to confirm the requirements drawn from it and "
+                 "the criteria left out, even with --yes, "
                  "and for your review of MEDIUM and HIGH tasks after the PR draft. It stops if the review loop or the "
                  "blind test halts. The early blind test's blockers go to the review loop before round 1, and the later "
                  "blind test's go back to it. LOW tasks skip both blind tests. It never pushes or opens the PR. "

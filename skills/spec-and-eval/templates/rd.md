@@ -2,10 +2,21 @@
 
 - **Slug:** `{{SLUG}}`
 - **Risk tier:** {{RISK}}. {{RISK_REASON}}
+<!-- With --from-ticket, a Ticket line goes here, for example:
+     **Ticket:** octo/app#12 · https://github.com/octo/app/issues/12 · snapshot 2026-11-20 in ticket.md
+     written as a list item like the lines around it, with "no https link" when ticket.md's URL is none. -->
 - **UI change:** {{UI}}
 
 ## Goal
 <!-- One or two sentences: what the user can do after this change that they couldn't before. -->
+
+<!-- With --from-ticket, a `## Ticket criteria` section goes here, with one list item per criterion in ticket.md,
+     in one of two forms:
+       AC1 → 2, 4b
+       AC2 → left out: <why>
+     with a reason that isn't empty, or, when the ticket lists no criteria, the single item:
+       none: the ticket lists no acceptance criteria; requirements come from its summary
+     Requirement numbers are N or N plus one letter, comma-separated, with no ranges or words. -->
 
 ## Requirements
 <!-- Numbered, testable statements. Each one should map to a check in eval.md. For a new feature, docs to create

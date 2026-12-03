@@ -28,6 +28,32 @@ copy with `/plugin marketplace update`.
 - **One plan parser, `hooks/dashboard/plan-md.js`.** Dependency-free plain JavaScript, so the dashboard imports it
   and a plan.html view can inline it. `parsePlan` reads every field above into structured data, and the dashboard's
   step parser and its helpers moved into it unchanged.
+- **Start a spec from a ticket with `--from-ticket <ref>`.** On `/quorum:run` and `/quorum:spec-and-eval`, it
+  reads a GitHub issue (a number, `owner/repo#n`, or an issue URL) with the new `quorum-ticket gh`, another
+  tracker's ticket through its MCP, or a pasted one, and `quorum-ticket save` writes `.tasks/<slug>/ticket.md`: a
+  dated snapshot of the title, status, priority, an https-only link, the summary and up to 30 acceptance criteria,
+  with no comments, every field capped by characters and stripped of control and invisible characters
+  (including the variation selectors and invisible fillers). `gh` reads the issue's rendered HTML (`body_html`)
+  with one `gh api` call, never the raw Markdown, so HTML comments and link reference definitions aren't there; it
+  takes no text from code blocks or ruby fallback text, and other text a browser hides or renders differently (for
+  example TeX in inline math) can still arrive, shown to you in step 6's confirmation. It takes the summary from the
+  first paragraph whose text isn't empty, refuses a pull request, takes the ID from `html_url`, cleans and caps
+  every value it prints as `save` does, prints a `<!--` the issue shows as text as `&lt;!--` so `save` keeps the
+  text after it, and prints on stderr only how many criteria past AC30 it didn't print.
+  `save` removes HTML comments from the summary and the criteria, and names the file it wrote or replaced on
+  stderr, saying when the URL became `none` and how many criteria past AC30 it didn't save. `save` and `gh` turn
+  runs of spaces left by cleaning into one space, with tabs becoming spaces in fields and criteria.
+  `quorum-ticket --help` is short (the usage, the snapshot format and an example, even without jq) and points to
+  `guides/reference.md` for the full rules. `rd.md` gains a `- **Ticket:**` line and a `## Ticket criteria` section mapping each criterion to
+  requirements or `left out: <why>`. Step 6 of the spec shows you the saved summary and criteria to confirm, even
+  with `--yes`, whenever the task has a `ticket.md` or the run has `--from-ticket`; a failed save asks, even with
+  `--yes`, whether to retry or paste, and otherwise stops the spec stage. Ticket text is quoted data that no agent
+  follows. A ticket task skips research unless asked and never takes the fast path.
+- **`quorum-validate` checks a ticket task.** `spec` reports an `rd.md` whose Ticket line or `## Ticket criteria`
+  doesn't match `ticket.md` (a missing or different ID, a criterion missing, listed twice or not in the ticket, a
+  requirement number `rd.md` lacks, a line in neither form, or no `- none:` line when the ticket lists no
+  criteria), and a Ticket line with no `ticket.md`. Every criterion is settled at the spec stage, so `plan`
+  doesn't look at ticket criteria. An `rd.md` with neither gets exactly the checks it got before.
 
 ### Changed
 
