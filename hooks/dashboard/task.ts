@@ -2,11 +2,11 @@
 // the stage rail, count findings the way bin/quorum-findings does, and read the specs, proofs, and reports the skills
 // save in .tasks/<slug>/. No `$` here, so tests can call them directly.
 
-import type { Blind, ChangedFile, Check, FileList, Findings, Frontmatter, KeptFinding, PlanStep, Proof, PullRequest, QuorumAgent, Requirement, Reviewer, Section, Snapshot, Spec, Spend, Stage, Verdict } from '../../types'
+import type { Blind, Check, Findings, Frontmatter, PlanStep, Proof, PullRequest, QuorumAgent, Requirement, Reviewer, Section, Snapshot, Spec, Spend, Stage, Verdict } from '../../types'
 import { plain, section, tableRows } from './plan-md.js'
 import { cellWidth, cutEnd, repoPath, slashes } from './tree'
 
-export { countPlanSteps, parsePlanSteps, section } from './plan-md.js'
+export { countPlanSteps, keptFindings, parseFileList, parsePlanSteps, section } from './plan-md.js'
 
 export const STAGES = ['Spec', 'Plan', 'Build', 'Review', 'Blind test', 'PR'] as const
 
@@ -512,37 +512,6 @@ export function tokenCount(n: number): string {
   return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`
 }
 
-// The findings a voter's survivors.md kept, in order: `[TAG] file:line — Pattern Category: X`, then an optional
-// `Confidence: N` line under it, and an optional `Security: <kind>` line in its body, as bin/quorum-findings reads
-// them. The `file:line` is optional: a finding without one gets `loc: ''`, so the list's length matches
-// countFindings. A Security: line counts only while its finding is open, as records() decides: a `#` heading or a
-// DROP, KEEP or Summary: line closes it, and so does a line after a blank one that isn't indented and isn't a key.
-export function keptFindings(text: string): KeptFinding[] {
-  const out: KeptFinding[] = []
-  let isOpen = false
-  let blank = false
-  for (const line of text.split('\n')) {
-    const m = /^\[(IMPORTANT|NIT|PRE-EXISTING)\]\s+(?:(\S+:\d+)\s*)?(?:[—-]+\s*)?(.*)$/.exec(line)
-    if (m) {
-      const rest = (m[3] ?? '').trim()
-      out.push({ tag: m[1] as KeptFinding['tag'], loc: m[2] ?? '', title: /Pattern Category:\s*(.+)$/.exec(rest)?.[1]?.trim() ?? rest, confidence: null, security: null })
-      isOpen = true
-      continue
-    }
-    const c = /^Confidence:\s*(\d{1,3})\s*$/.exec(line)
-    const last = out[out.length - 1]
-    if (c && last && last.confidence === null) last.confidence = Number(c[1])
-    if (/^#/.test(line) || /^(DROP|KEEP|Summary:)/.test(line)) isOpen = false
-    if (!isOpen) continue
-    if (/^[ \t]*$/.test(line)) { blank = true; continue }
-    if (blank && !/^[ \t]/.test(line) && !/^(Confidence|Mechanism|Why|Fix|Evidence|Pattern Category|Security|ID):/.test(line)) { isOpen = false; blank = false; continue }
-    blank = false
-    const s = /^Security:\s*(.*\S)\s*$/.exec(line)
-    if (s && last && last.security === null) last.security = s[1] ?? null
-  }
-  return out
-}
-
 // The Quorum command in a "next step" text, for the Next button to put in the prompt; null when there's none.
 export function nextCommand(next: string): string | null {
   return /\/quorum:[a-z][a-z-]*/.exec(next)?.[0] ?? null
@@ -655,34 +624,6 @@ export function problemsOf(t: Pick<Snapshot, 'spec' | 'status' | 'proof' | 'chec
     t.isProofStale ? 'proof older than HEAD' : '',
     t.pending > 0 ? `${t.pending} pending` : '',
   ].filter(Boolean)
-}
-
-// .tasks/<slug>/files.tsv (bin/quorum-files record): its header, then one row per file, `LETTER ADDED REMOVED PATH
-// OLD_PATH STEPS FIX` tab-separated, `-` for an empty field. Strict: a bad header or any bad row is no list (null).
-export function parseFileList(text: string): FileList | null {
-  const [first = '', ...rest] = text.split('\n')
-  const h = /^# quorum-files 1 head=([0-9a-f]{40}) base=([0-9a-f]{40}|-) since=([0-9a-f]{4,40}|-) recorded=(\d+)$/.exec(first)
-  if (!h) return null
-  const dash = (v: string) => (v === '-' ? '' : v)
-  const lines = (v: string) => (v === '-' ? null : v === 'bin' ? 'bin' : Number(v))
-  const files: ChangedFile[] = []
-  for (const row of rest) {
-    if (row === '') continue
-    const f = row.split('\t')
-    const [letter = '', added = '', removed = '', path = '', oldPath = '', steps = '', fix = ''] = f
-    if (f.length !== 7 || !/^[MADR]$/.test(letter) || !/^(\d+|bin|-)$/.test(added) || !/^(\d+|bin|-)$/.test(removed)
-      || path === '' || oldPath === '' || !/^(-|\d+(,\d+)*)$/.test(steps) || !/^[01-]$/.test(fix)) return null
-    files.push({
-      letter: letter as ChangedFile['letter'],
-      added: lines(added),
-      removed: lines(removed),
-      path,
-      oldPath: dash(oldPath),
-      steps: steps === '-' ? [] : steps.split(',').map(Number),
-      fix: fix === '-' ? null : fix === '1',
-    })
-  }
-  return { head: h[1] ?? '', base: dash(h[2] ?? ''), since: dash(h[3] ?? ''), recorded: Number(h[4]), files }
 }
 
 // Which plan steps count as built: the ones built_steps lists, or, in a build that isn't sliced (it pushes no

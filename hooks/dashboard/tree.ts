@@ -6,7 +6,10 @@
 // files. No `$` here, so tests can call it directly.
 
 import type { ChangedFile, FileList, Findings, FindingsView, PlanStep, Round, RoundKept, TreeFinding } from '../../types'
-import { isStaleProof, keptFindings, plural } from './task'
+import { findingsInSpan, keptFindings } from './plan-md.js'
+import { isStaleProof, plural } from './task'
+
+export { findingsInSpan } from './plan-md.js'
 
 // A run of text on a row, drawn as its own Text.
 export type TreePart = { text: string; color?: string; dim?: boolean; bold?: boolean }
@@ -345,7 +348,7 @@ export type StepLine = { n: number; title: string; requirements: number[]; mark:
 // The view's open findings on plan.md (`planPath`, repo-relative, as the tree places them) whose line falls in the
 // step's span, both ends included, counted as the tree counts them.
 export function stepFindings(view: FindingsView | null, planPath: string, step: Pick<PlanStep, 'from' | 'to'>, rereview: string[]): StepMarks {
-  const on = (view?.findings ?? []).filter(f => f.path === planPath && f.line !== null && f.line >= step.from && f.line <= step.to)
+  const on = findingsInSpan(view?.findings ?? [], planPath, step.from, step.to)
   const { important, awaiting, nit, preExisting } = countOf(on, rereview)
   return { important, awaiting, nit, preExisting }
 }

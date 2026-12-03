@@ -10,7 +10,8 @@ export type Round = { n: number; findings: Findings | null; candidates: number |
 
 // One finding the voter kept: its tag, `file:line` (or '' when its line has no location), Pattern Category (or the
 // rest of its line), confidence, and the kind its `Security: <kind>` line gives (null without one).
-export type KeptFinding = { tag: 'IMPORTANT' | 'NIT' | 'PRE-EXISTING'; loc: string; title: string; confidence: number | null; security: string | null }
+// `id`: a plan-mode finding's `ID:` line, only when it has one; only the Plan pane's atom carries it.
+export type KeptFinding = { tag: 'IMPORTANT' | 'NIT' | 'PRE-EXISTING'; loc: string; title: string; confidence: number | null; security: string | null; id?: string }
 
 // One review round's (or a standalone review's run's) kept findings, the raw `path:line` of each IMPORTANT finding
 // its disputes.md dropped, and the end of the range it reviewed (runs only; null when unknown).

@@ -8,6 +8,8 @@
 import type { RunMarker, RunStage } from '../../types'
 import { cellWidth, cutEnd } from './tree'
 
+export { stripControls } from './plan-md.js'
+
 // The stages `--until` takes, in the run's order: a stage's index is its place in the run.
 const RUN_STAGES: RunStage[] = ['spec', 'plan', 'build', 'review', 'blind', 'pr']
 
@@ -158,11 +160,6 @@ export function runToast(status: string, risk: string, until: RunStage | ''): st
   if (status === 'READY') return until === 'review' ? 'READY' : 'READY · drafting the PR'
   if (status === 'AWAITING-HUMAN') return until === 'blind' ? 'AWAITING-HUMAN' : 'AWAITING-HUMAN · drafting the PR'
   return null
-}
-
-// `text` without its control characters (C0, DEL and C1), so a message can't carry a terminal's control codes.
-export function stripControls(text: string): string {
-  return text.replace(/[\u0000-\u001f\u007f-\u009f]/g, '')
 }
 
 // The run's own flags as the marker recorded them, `--until <stage>` then `--yes`.

@@ -1,6 +1,11 @@
 import { expect, test } from 'claude-code/testing'
 
+import * as md from '../../hooks/dashboard/plan-md.js'
 import { parsePlan, parsePlanSteps } from '../../hooks/dashboard/plan-md.js'
+import { stripControls } from '../../hooks/dashboard/run'
+import { keptFindings, parseFileList } from '../../hooks/dashboard/task'
+import * as tree from '../../hooks/dashboard/tree'
+import type { FindingsView, TreeFinding } from '../../types'
 import { DEMO_PLAN } from './fixtures/demo-plan'
 import { PLAN_FULL } from './fixtures/plan-full'
 
@@ -188,4 +193,44 @@ test('parsePlan gives empty new fields for a plan without them', () => {
   expect(unclosed.steps[0]?.sketch?.code).toEqual(['open()'])
   expect(unclosed.steps[1]?.sketch).toBeNull()
   expect(unclosed.steps[1]?.commit).toBe('Add two')
+})
+
+test('the moved readers come from plan-md.js and keep their old names', () => {
+  expect(md.parseFileList).toBe(parseFileList)
+  expect(md.keptFindings).toBe(keptFindings)
+  expect(md.findingsInSpan).toBe(tree.findingsInSpan)
+  expect(md.stripControls).toBe(stripControls)
+
+  const finding = (path: string, line: number | null, tag: TreeFinding['tag']): TreeFinding =>
+    ({ path, line, tag, title: 'x', confidence: null, security: null, state: 'open', round: 1, fixedBy: null })
+  const view: FindingsView = { unit: 'round', round: 1, kept: 2, dropped: 0, findings: [finding('.tasks/t/plan.md', 11, 'IMPORTANT'), finding('.tasks/t/plan.md', 20, 'NIT')] }
+  const span = md.findingsInSpan(view.findings, '.tasks/t/plan.md', 10, 14)
+  expect(tree.stepFindings(view, '.tasks/t/plan.md', { from: 10, to: 14 }, [])).toEqual({ important: span.length, awaiting: 0, nit: 0, preExisting: 0 })
+
+  const items = [
+    { path: 'plan.md', line: 10, name: 'first' },
+    { path: 'plan.md', line: 14, name: 'last' },
+    { path: 'plan.md', line: 15, name: 'after' },
+    { path: 'plan.md', line: null, name: 'no line' },
+    { path: 'other.md', line: 12, name: 'other path' },
+  ]
+  expect(md.findingsInSpan(items, 'plan.md', 10, 14).map(i => i.name)).toEqual(['first', 'last'])
+})
+
+test('keptFindings keeps a finding id from its ID line', () => {
+  const kept = md.keptFindings(`Summary: 1 IMPORTANT, 1 NIT, 0 PRE-EXISTING
+
+[IMPORTANT] .tasks/t/plan.md:12 — Pattern Category: Missing step
+Confidence: 90
+ID: L1
+Mechanism: step 2 skips the export.
+
+[NIT] .tasks/t/plan.md:30 — wording
+Confidence: 40
+`)
+  expect(kept).toEqual([
+    { tag: 'IMPORTANT', loc: '.tasks/t/plan.md:12', title: 'Missing step', confidence: 90, security: null, id: 'L1' },
+    { tag: 'NIT', loc: '.tasks/t/plan.md:30', title: 'wording', confidence: 40, security: null },
+  ])
+  expect('id' in (kept[1] ?? {})).toBe(false)
 })

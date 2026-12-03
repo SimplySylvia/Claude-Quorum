@@ -1,6 +1,7 @@
-// The types of plan-md.js, the dependency-free plan.md parser (the module itself is plain JavaScript).
+// The types of plan-md.js, the dependency-free readers of a task's files every plan view shares: plan.md, and the
+// files.tsv and survivors readers beside it (the module itself is plain JavaScript).
 
-import type { PlanStep } from '../../types'
+import type { FileList, KeptFinding, PlanStep } from '../../types'
 
 // A path on a step's line, and whether ` (delete)` follows it.
 export type PlanFile = { path: string; deleted: boolean }
@@ -71,3 +72,7 @@ export function section(text: string, heading: string): string[]
 export function tableRows(lines: string[]): string[][]
 export function plain(text: string): string
 export function parsePlan(text: string): ParsedPlan
+export function stripControls(text: string): string
+export function parseFileList(text: string): FileList | null
+export function keptFindings(text: string): KeptFinding[]
+export function findingsInSpan<T extends { path: string; line: number | null }>(findings: T[], planPath: string, from: number, to: number): T[]
