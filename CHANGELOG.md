@@ -54,6 +54,22 @@ copy with `/plugin marketplace update`.
   requirement number `rd.md` lacks, a line in neither form, or no `- none:` line when the ticket lists no
   criteria), and a Ticket line with no `ticket.md`. Every criterion is settled at the spec stage, so `plan`
   doesn't look at ticket criteria. An `rd.md` with neither gets exactly the checks it got before.
+- **The dashboard's Plan tab.** A read-only pane titled Plan shows a task's whole plan beside the dashboard: a
+  header with the risk, step count, requirements covered and open questions; the ticket, with its link only when
+  it's `https:` and its text drawn as plain text; the approach, the build waves (`wave 2: step 2 ‖ step 3`) and a
+  folded row per step that opens to its fields, files, requirements, Sketch or Diff and the plan review's findings
+  on it; a Criteria table mapping each ticket criterion or requirement to its steps, with `!` on a requirement no
+  step names; the open questions, the top three risks, and folded Files, Docs, Accessibility, Security, Lessons and
+  History. It opens at the plan question when the terminal has room and from the Plan card's `Plan` button, closes
+  once the task is past BUILDING or another task is on show, and remembers its folds for each task. See
+  `guides/dashboard.md`.
+- **New readers in `plan-md.js`.** `parseFileList`, `keptFindings`, `stripControls` and the step-span match
+  `findingsInSpan` moved into it (their old modules re-export them), and it adds `parseTicketMd` for ticket.md,
+  `parseTicketCriteria` for rd.md's `## Ticket criteria`, and `planWaves` for the build waves. `keptFindings` keeps
+  a finding's `id`, `parsePlan` drops placeholder bullets (`None`, `None apply`, `Not applicable …`) from its lists,
+  and a step's `4b` requirement counts as requirement 4.
+- **`assets/src/dashboard-demo.sh --stage plan`** builds a demo task waiting for plan approval, with a ticket, a
+  plan in the new format and a first plan-review round answered.
 
 ### Changed
 
