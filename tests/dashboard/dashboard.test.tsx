@@ -10125,6 +10125,20 @@ test('the Plan header counts covered requirements and flags open questions and c
   expect(h.rows).toContain('4 of 5 requirements covered')
   expect(h.rows.some(r => /open question|checks change/.test(r))).toBe(false)
 
+  // A lettered rd.md item is part of its number, as bin/quorum-validate counts: `2b.` adds no requirement, and a
+  // step naming `2b` covers 2.
+  const RD_LETTERED = '# Lettered\n\n## Requirements\n1. **One.** a\n2. **Two.** b\n2b. **Two b.** c\n'
+  files['.tasks/export-csv/rd.md'] = RD_LETTERED
+  files['.tasks/export-csv/plan.md'] = PLAN_TAB.replace('· requirements: 2\n', '· requirements: 2b\n').replace('· requirements: 3', '· requirements: 1').replace('· requirements: 4b', '· requirements: 1')
+  await rereadTask($)
+  expect((await header(120)).rows).toContain('2 of 2 requirements covered · 1 open question · checks change')
+
+  // One requirement, covered by step 1; steps 2-4 name requirements this rd.md lacks, which count for nothing.
+  files['.tasks/export-csv/rd.md'] = '# One\n\n## Requirements\n1. **One.** a\n'
+  files['.tasks/export-csv/plan.md'] = PLAN_TAB
+  await rereadTask($)
+  expect((await header(120)).rows).toContain('1 of 1 requirement covered · 1 open question · checks change')
+
   // No plan steps: the one no-plan box.
   files['.tasks/export-csv/plan.md'] = NO_STEPS
   await rereadTask($)
