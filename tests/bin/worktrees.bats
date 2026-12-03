@@ -109,6 +109,15 @@ commit_claude() {
   git add CLAUDE.md && git -c user.name=t -c user.email=t@example.com commit -qm "claude: $1"
 }
 
+# commit_link TARGET: commit CLAUDE.md on main as a symlink to TARGET. The link is made in the index (git's mode
+# 120000), so it is a link on every platform, also where `ln -s` copies; CLAUDE.md is left off the disk.
+commit_link() {
+  rm -f CLAUDE.md
+  h=$(printf '%s' "$1" | git hash-object -w --stdin)
+  git update-index --add --cacheinfo "120000,$h,CLAUDE.md"
+  git -c user.name=t -c user.email=t@example.com commit -qm "link CLAUDE.md to $1"
+}
+
 @test "start --worktree refuses with exit 3 when CLAUDE.md imports an uncommitted AGENTS.md" {
   printf '# Agents\n' > AGENTS.md
   for text in '@AGENTS.md\n' '@./AGENTS.md\r\n' 'Follow @AGENTS.md.\n' '```\ncode\n```\n@AGENTS.md\n'; do
@@ -151,6 +160,64 @@ commit_claude() {
   git add docs/ai.md && git -c user.name=t -c user.email=t@example.com commit -qm "add target"
   run "$BIN/quorum-branch" start demo --worktree
   [ "$status" -eq 0 ]
+}
+
+@test "start --worktree accepts a symlinked CLAUDE.md whose .. cancels a committed folder" {
+  mkdir -p docs
+  printf '# Agents\n' > AGENTS.md
+  printf 'd\n' > docs/keep.md
+  git add AGENTS.md docs/keep.md && git -c user.name=t -c user.email=t@example.com commit -qm "agents and docs"
+  n=0
+  for target in docs/../AGENTS.md ./docs/./../AGENTS.md; do
+    n=$((n + 1))
+    commit_link "$target"
+    "$BIN/quorum-state" --task "v$n" init MEDIUM BUILDING
+    run "$BIN/quorum-branch" start "v$n" --worktree
+    [ "$status" -eq 0 ]
+    [ -f "$ROOT_REAL/.claude/worktrees/v$n/AGENTS.md" ]
+  done
+  # The resolved target is checked like any other bootstrap file: here it is on disk and not committed.
+  git rm -q --cached AGENTS.md
+  git -c user.name=t -c user.email=t@example.com commit -qm "untrack AGENTS.md"
+  commit_link docs/../AGENTS.md
+  "$BIN/quorum-state" --task v3 init MEDIUM BUILDING
+  run "$BIN/quorum-branch" start v3 --worktree
+  [ "$status" -eq 3 ]
+  # bash 3.2 ignores a failed [[ ]] mid-test
+  [[ "$output" == *"not committed on main: docs/../AGENTS.md"* ]] || return 1
+  [ "$(git worktree list | wc -l | tr -d ' ')" = 3 ]
+}
+
+@test "start --worktree refuses a .. target through a folder with no committed file" {
+  printf '# Agents\n' > AGENTS.md
+  git add AGENTS.md && git -c user.name=t -c user.email=t@example.com commit -qm "agents"
+  # docs/ is on disk but holds no committed file, so docs/../AGENTS.md would dangle in the worktree.
+  mkdir -p docs
+  for target in docs/../AGENTS.md docs/..; do
+    if [ "$target" = docs/.. ]; then
+      printf 'd\n' > docs/keep.md
+      git add docs/keep.md && git -c user.name=t -c user.email=t@example.com commit -qm "docs"
+    fi
+    commit_link "$target"
+    run "$BIN/quorum-branch" start demo --worktree
+    [ "$status" -eq 3 ]
+    [[ "$output" == *"not committed on main: $target."* ]] || return 1   # bash 3.2 ignores a failed [[ ]] mid-test
+    [ "$(git worktree list | wc -l | tr -d ' ')" = 1 ]
+  done
+}
+
+@test "start --worktree refuses a .. target outside the repo root" {
+  mkdir -p docs
+  printf '# Agents\n' > AGENTS.md
+  printf 'd\n' > docs/keep.md
+  git add AGENTS.md docs/keep.md && git -c user.name=t -c user.email=t@example.com commit -qm "agents and docs"
+  for target in docs/../../AGENTS.md "../$(basename "$ROOT_REAL")/AGENTS.md" "$ROOT_REAL/AGENTS.md" C:/x/AGENTS.md; do
+    commit_link "$target"
+    run "$BIN/quorum-branch" start demo --worktree
+    [ "$status" -eq 3 ]
+    [[ "$output" == *"not committed on main: $target."* ]] || return 1   # bash 3.2 ignores a failed [[ ]] mid-test
+    [ "$(git worktree list | wc -l | tr -d ' ')" = 1 ]
+  done
 }
 
 @test "inside a worktree, the task comes from its branch, and the worktree is its root and its code" {
