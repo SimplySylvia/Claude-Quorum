@@ -510,8 +510,8 @@ MD
   diff "$(IN want)" "$(IN got)"
 
   # The URL follows save's rule: only https, with no whitespace, in 200 characters or fewer; else none. The ID comes
-  # from the printed URL, so a URL printed as none never carries an ID. A URL the issue had, set to none, gets one
-  # stderr line; stdout never holds it.
+  # from the printed URL, so a URL printed as none never carries an ID. gh prints no line of its own for it: save's
+  # notice reports it, so a gh | save pipe says it once.
   x167=$(printf 'x%.0s' $(seq 167))
   long="https://github.com/${x167}x/app/issues/12"
   [ "$(printf '%s' "$long" | wc -c | tr -d ' ')" -eq 201 ]
@@ -522,13 +522,14 @@ MD
     [ "$st" -eq 0 ]
     grep -qxF -- '- **URL:** none' "$(IN out)"
     grep -qxF -- '- **ID:** none' "$(IN out)"
+    [ ! -s "$(IN err)" ]
     refute grep -q 'URL set to none' "$(IN out)"
-    if [ -n "$url" ]; then
-      [ "$(cat "$(IN err)")" = "quorum-ticket: URL set to none: the issue has no https link" ]
-    else
-      [ ! -s "$(IN err)" ]
-    fi
+    refute grep -q 'URL set to none' "$(IN err)"
   done
+  GH_JSON=$(jq -nc '{title: "T", state: "OPEN", labels: [], html_url: "javascript:alert(1)", body_html: ""}')
+  "$BIN/quorum-ticket" gh 12 2> "$(IN e1)" | "$BIN/quorum-ticket" --task demo save 2> "$(IN e2)"
+  [ ! -s "$(IN e1)" ]
+  [ "$(cat "$(IN e2)")" = "quorum-ticket: wrote .tasks/demo/ticket.md in the repo root (URL set to none: the snapshot has no https link)" ]
   kept="https://github.com/$x167/app/issues/12"
   [ "$(printf '%s' "$kept" | wc -c | tr -d ' ')" -eq 200 ]
   GH_JSON=$(jq -nc --arg u "$kept" '{title: "T", state: "OPEN", labels: [], html_url: $u, body_html: ""}')

@@ -58,9 +58,9 @@
 # is html_url under save's URL rule, and the ID is owner/repo#N only when the printed URL is a github.com issue URL,
 # else "none". A summary starting "## " is printed after one space, so save doesn't read it as a heading (save trims
 # the space). The "## Acceptance criteria" heading is printed even when no items follow, since save's input needs
-# it. After stdout, stderr gets "quorum-ticket: URL set to none: the issue has no https link" when a URL the issue
-# had prints as none, then "quorum-ticket: N criteria past AC30 not printed" when it lists more than 30; neither
-# holds ticket text. Exits 1, printing nothing on stdout, when gh is missing or fails (gh's error is on stderr).
+# it. After stdout, stderr gets only "quorum-ticket: N criteria past AC30 not printed" when it lists more than 30 (a
+# URL printed as none shows on stdout as "- **URL:** none", and save's notice reports it); it holds no ticket text.
+# Exits 1, printing nothing on stdout, when gh is missing or fails (gh's error is on stderr).
 #
 # Every value loses its control characters (C0 but tab and newline, DEL, C1) and the invisible ones a model still
 # reads (tag characters, zero-width characters, U+2060-U+2064, U+FEFF, bidi controls, the variation selectors
@@ -211,11 +211,6 @@ def down($k): .[$k] = ([.[$k] - 1, 0] | max);
 | join("\n")
 JQ
 
-# True when the issue had a URL (after cleaning) that GH_JSON_JQ prints as none.
-IFS= read -r -d '' GH_LOST_URL_JQ <<'JQ' || true
-(.html_url // "" | one) as $u | $u != "" and ($u | https) == "none"
-JQ
-
 SLUG_RE='^[A-Za-z0-9][A-Za-z0-9._-]*$'
 SLUG_RULE="a slug is a letter or digit, then letters, digits, '.', '_' or '-'"
 # The three ref forms gh is given: a number, owner/repo#N, and an issue URL.
@@ -280,9 +275,6 @@ case "${1:-}" in
     out=$(printf '%s' "$json" | jq -r "$JQ_LIB $GH_JSON_JQ") || exit 1
     past=${out%%$'\n'*}
     printf '%s\n' "${out#*$'\n'}"
-    if printf '%s' "$json" | jq -e "$JQ_LIB $GH_LOST_URL_JQ" >/dev/null 2>&1; then
-      echo "quorum-ticket: URL set to none: the issue has no https link" >&2
-    fi
     if [ "$past" -gt 0 ]; then echo "quorum-ticket: $past criteria past AC30 not printed" >&2; fi
     ;;
   *) die "$usage" ;;
