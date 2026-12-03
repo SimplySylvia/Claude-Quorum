@@ -261,6 +261,124 @@ export type MapView = {
   isSession: boolean
 }
 
+// ---- plan-md.js's values (hooks/dashboard/plan-md.d.ts re-exports them)
+
+// A path on a step's line, and whether ` (delete)` follows it.
+export type PlanFile = { path: string; deleted: boolean }
+
+// An At a glance `- **Decide:**` line: its question, and its `(recommended: …)` answer, '' without one.
+export type Decide = { question: string; recommended: string }
+
+// A `## Tests` table row and a `## Requirement coverage` table row, as trimmed cells.
+export type TestRow = { requirement: string; test: string; asserts: string; whyFails: string }
+export type CoverageRow = { requirement: string; steps: string; checks: string }
+
+// A risk bullet, whole, and the steps its trailing `(step N)` or `(steps N, M)` names.
+export type Risk = { text: string; steps: number[] }
+
+// A Changes bullet, whole: the steps of its leading `Step N:` or `Steps N, M:` (empty for a section line such as
+// `- Tests:`), and the finding IDs and `user` of its trailing `(answers …)`.
+export type ChangeLine = { text: string; steps: number[]; ids: string[]; user: boolean }
+export type ChangesRound = { round: number; lines: ChangeLine[] }
+
+// A Flow node, from its first appearance (`name (kind, new|existing[, step N])`; kind '' and step null without
+// them), and an edge between two node names.
+export type FlowNode = { name: string; kind: string; new: boolean; step: number | null }
+export type FlowEdge = { from: string; to: string; label: string }
+
+// A Contract item, `- **<label> (<side>):** <text>`; side '' without one.
+export type ContractItem = { label: string; side: string; text: string }
+
+// A step: parsePlanSteps' number, title, requirements and span, and the fields read from those lines. A missing
+// field is '' or [], and a missing Sketch or Diff null. A fence's code has its opening line's indentation removed.
+export type ParsedStep = PlanStep & {
+  files: PlanFile[]
+  mechanical: boolean
+  why: string
+  dependsOn: number[]
+  reuses: string
+  convention: string
+  tradeOff: string
+  commit: string
+  kind: string[]
+  sketch: { lang: string; code: string[] } | null
+  diff: { path: string; lang: string; code: string[] } | null
+}
+
+export type ParsedPlan = {
+  title: string
+  slug: string
+  risk: string
+  approach: string
+  decide: Decide[]
+  steps: ParsedStep[]
+  tests: TestRow[]
+  coverage: CoverageRow[]
+  docs: string[]
+  accessibility: string[]
+  lessons: string[]
+  checksChanges: string[]
+  security: string[]
+  deviations: string[]
+  risks: Risk[]
+  changes: ChangesRound[]
+  flow: { nodes: FlowNode[]; edges: FlowEdge[] }
+  contract: { endpoint: { method: string; path: string }; items: ContractItem[] }
+}
+
+// .tasks/<slug>/ticket.md (bin/quorum-ticket save): the header fields, null for `none` or empty, the URL only as an
+// https link of at most 2,048 characters; the `> `-quoted Summary lines joined with \n; and the AC<n> criteria.
+export type TicketMd = {
+  tracker: string | null
+  id: string | null
+  url: string | null
+  title: string | null
+  status: string | null
+  priority: string | null
+  snapshot: string | null
+  summary: string
+  criteria: { id: string; text: string }[]
+}
+
+// A `## Ticket criteria` line of rd.md (bin/quorum-validate's grammar): mapped to requirements, or left out with why.
+export type TicketCriterion = { id: string; reqs: string[] } | { id: string; leftOut: string }
+
+// A kept finding of the current plan review round, for the Plan pane: its repo-relative path and line (null without
+// one), tag, title and `ID:` (only when it has one).
+export type PlanFinding = { path: string; line: number | null; tag: KeptFinding['tag']; title: string; id?: string }
+
+// The Plan pane's view of a PLANNING or BUILDING task (hooks/dashboard/plan-view.ts): plan.md parsed, rd.md's
+// requirements (control bytes stripped from their titles), ticket.md (null without one), rd.md's Ticket criteria
+// (null without the section), files.tsv's rows (null without the file), the current round's kept findings, and the
+// finding IDs of each plan review round with a survivors.md.
+export type PlanView = {
+  slug: string
+  plan: ParsedPlan
+  requirements: Requirement[]
+  ticket: TicketMd | null
+  criteria: TicketCriterion[] | null
+  files: ChangedFile[] | null
+  findings: PlanFinding[]
+  rounds: { n: number; ids: string[] }[]
+}
+
+// The Plan pane's atom: the task it was opened for ('' for none recorded) and the view.
+export type PlanTab = { openedFor: string; view: PlanView | null }
+
+// A requirement and the plan steps whose `requirements:` name it (a lettered `4b` counts as 4).
+export type PlanCoverage = { n: string; title: string; steps: number[] }
+
+// One row of the Plan pane's Criteria table. A ticket criterion is `✓` (mapped: its requirements, the steps naming
+// them and the steps those wait on) or `−` (left out, with why), with its ticket text; a requirement row has `id` ''
+// and its title as `text`, marked `!` when no step names it.
+export type CriteriaRow = { mark: '✓' | '−' | '!' | ''; id: string; reqs: string[]; steps: number[]; waitsOn: number[]; leftOut: string; text: string }
+
+// A risk of the Plan pane's Top risks: its text without the trailing `(step N)`/`(steps N, M)`, and those steps.
+export type RiskRow = { text: string; steps: number[] }
+
+// A History row: a `Changes in round <n>` title, one of its bullets, or a review round's `Round <n> findings: …`.
+export type HistoryRow = { kind: 'changes' | 'bullet' | 'findings'; text: string }
+
 // The last `quorum-map --map <slug> tasks` result: each task's state by number (null before any success), when it
 // was last tried, the tasks it found ready (null before any success), and whether a task turned ready between two
 // results, which opens the map's task list.
@@ -295,6 +413,9 @@ declare module 'claude-code' {
       mapstates: Shaped<MapStates | null>
       // This session's /quorum:run, as its marker reads; null outside a run.
       run: Shaped<RunMarker | null>
+      // The Plan pane: `openedFor`, the slug of the task it was last opened for ('' for none recorded), and `view`,
+      // the plan on show while the task is PLANNING or BUILDING, else null.
+      plantab: Shaped<PlanTab | null>
     }
   }
 }
