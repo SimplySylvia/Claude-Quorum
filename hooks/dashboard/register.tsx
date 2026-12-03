@@ -23,7 +23,7 @@ import type { StepLine, TreeChange, TreeEdit, TreePart } from './tree'
 import { isClosed, isFrontier, isHandoffOf, isMapSlug, isSessionId, joinGists, mapPhase, mapStepper, mapWaits, mergedCount, nextStates, nowTicket, parseMapMd, parseTaskStates, parseTasksMd, parseTicket, readyTasks, statesOf, taskDots, taskRow, taskState, ticketOrder, ticketRow, ticketSummary, wrapWhole } from './map'
 import { BUTTON_FRAME, endedText, fitRun, gateNow, parseRunMarker, runCardRows, runCommand, runForms, runToast, runView, stoppedAt, stoppedText, stripControls, waitingText, withSlug } from './run'
 import type { RunTurn } from './run'
-import { planHeader, planViewOf } from './plan-view'
+import { coverageOf, criteriaRows, fileMark, planHeader, planViewOf, stepFindings as planStepFindings, waveRows } from './plan-view'
 
 const PANE = 'quorum-dashboard'
 const COMMAND = 'quorum-dashboard'
@@ -1277,9 +1277,9 @@ export const register: Register = (on, options) => {
   // The Plan pane: one round box per section, its first row its bold title. Every row is one `planrow:` Box, its
   // text stripped of control bytes and cut, or wrapped, to the room the box leaves after the row's indent.
   on('ui.render', { component: 'Pane', requestId: PLAN_PANE }, async ($, e) => {
-    const { Box, Text } = $.ui.resolve(e)
+    const { Box, Button, Link, Text } = $.ui.resolve(e)
     const tab = await read($, planTab)
-    await read($, sections) // redraw when a fold of the pane is pressed
+    const folds = await read($, sections)
     // The room inside a box's border and padding.
     const W = Math.max(24, (e.props.bodyColumns ?? 50) - 4)
     type Look = { bold?: boolean; dimColor?: boolean; color?: string }
@@ -1295,12 +1295,127 @@ export const register: Register = (on, options) => {
         <Text bold={look.bold} dimColor={look.dimColor} color={look.color}>{l}</Text>
       </Box>
     ))
+    // A fold row, as the map's `sectionRow` draws one: `▸`/`▾` and its text, cut, labelled with that text and its
+    // state in words, pressing to toggle `sections[key]`.
+    const planFold = (key: string, text: string, isOpen: boolean) => {
+      const shown = stripControls(text)
+      return (
+        <Box key={`planrow:${key}`}>
+          <Button key={key} plain hover={{ color: 'claude' }} label={`${shown}, ${isOpen ? 'open' : 'folded'}`} onPress={() => void update($, sections, f => ({ ...f, [key]: !isOpen }))}>
+            <Text>
+              <Text dimColor>{isOpen ? '▾ ' : '▸ '}</Text>
+              <Text>{cutEnd(shown, W - 2)}</Text>
+            </Text>
+          </Button>
+        </Box>
+      )
+    }
+    // A step's field: its dim label and its prose on one row, wrapped as prose under it.
+    const planField = (key: string, label: string, text: string, indent: number) => wrapWhole(stripControls(`${label}: ${text}`), W - indent, W - indent).map((l, j) => (
+      <Box key={`planrow:${key}-${j}`} marginLeft={indent}>
+        {j === 0 && l.startsWith(`${label}:`) ? [<Text key="label" dimColor>{`${label}:`}</Text>, <Text key="text">{l.slice(label.length + 1)}</Text>] : <Text>{l}</Text>}
+      </Box>
+    ))
+    // `step 3`, `steps 2, 4`, or `no step`.
+    const stepList = (ns: number[]) => (ns.length === 0 ? 'no step' : `${ns.length === 1 ? 'step' : 'steps'} ${ns.join(', ')}`)
     const v = tab?.view ?? null
     if (!v || v.plan.steps.length === 0) {
       return <Box key="plan:empty" borderStyle="round" flexDirection="column" paddingX={1}>{planProse('empty', 'No plan to show yet.', 0)}</Box>
     }
     // The Header: the plan's title, its risk tier and step count, then its items, wrapped only between items.
     const head = planHeader(v)
+    const isOpen = (section: string) => folds[`${v.slug}:plan:${section}`] === true
+    // The Ticket box: its fields, the link only for an https URL, the summary as plain rows, the criteria folded.
+    const tk = v.ticket
+    const ticketBox = tk ? (() => {
+      const facts = [tk.id, tk.status, tk.priority === null ? null : `priority ${tk.priority}`].filter((x): x is string => x !== null).join(' · ')
+      const open = isOpen('ticket')
+      return (
+        <Box key="plan:ticket" borderStyle="round" flexDirection="column" paddingX={1}>
+          {planLine('ticket:title-box', 'Ticket', 0, { bold: true })}
+          {facts ? planLine('ticket:facts', facts, 0) : null}
+          {tk.title ? planProse('ticket:title', tk.title, 0) : null}
+          {tk.url !== null
+            ? <Box key="planrow:ticket:url"><Link href={tk.url} label={cutEnd(tk.url, W)} /></Box>
+            : planLine('ticket:url', 'no https link', 0, { dimColor: true })}
+          {tk.snapshot ? planLine('ticket:snapshot', `snapshot ${tk.snapshot}`, 0, { dimColor: true }) : null}
+          {tk.summary ? tk.summary.split('\n').flatMap((l, i) => planProse(`ticket:summary-${i}`, l, 0)) : null}
+          {tk.criteria.length > 0 ? planFold(`${v.slug}:plan:ticket`, `${tk.criteria.length} acceptance ${tk.criteria.length === 1 ? 'criterion' : 'criteria'}`, open) : null}
+          {open ? tk.criteria.flatMap(c => planProse(`ticket:${c.id}`, `${c.id} ${c.text}`, 2)) : null}
+        </Box>
+      )
+    })() : null
+    // A step's detail: its fields, files with their files.tsv marks, requirements, code and the current round's
+    // findings on its span.
+    const stepDetail = (s: (typeof v.plan.steps)[number]) => {
+      const at = `step:${s.n}`
+      const fields: [string, string][] = [
+        ['Why', s.why],
+        ['Depends on', s.dependsOn.length === 0 ? 'none' : stepList(s.dependsOn)],
+        ['Commit', s.commit],
+        ['Reuses', s.reuses],
+        ['Convention', s.convention],
+        ['Trade-off', s.tradeOff],
+        ['Kind', s.kind.join(', ')],
+      ]
+      // Tabs are expanded before planLine strips the line, as stripControls drops them.
+      const code = (l: string) => l.replace(/\t/g, '    ')
+      const block = s.diff
+        ? [planLine(`${at}:diff`, `Diff: ${s.diff.path}`, 2, { dimColor: true }), ...s.diff.code.map((l, i) => {
+            const line = code(l)
+            const look = line.startsWith('-') ? { color: 'error' } : line.startsWith('+') ? { color: 'success' } : {}
+            return planLine(`${at}:diff-${i}`, /^[-+ ]/.test(line) ? line : ` ${line}`, 4, look)
+          })]
+        : s.sketch
+          ? [planLine(`${at}:sketch`, 'Sketch:', 2, { dimColor: true }), ...s.sketch.code.map((l, i) => planLine(`${at}:sketch-${i}`, ` ${code(l)}`, 4))]
+          : []
+      return [
+        ...fields.filter(([, text]) => text !== '').flatMap(([label, text]) => planField(`${at}:${label}`, label, text, 2)),
+        ...s.files.map(f => planLine(`${at}:file:${f.path}`, [fileMark(f.path, v.files), f.path].filter(Boolean).join(' '), 2)),
+        s.requirements.length > 0 ? planLine(`${at}:reqs`, `Reqs ${s.requirements.join(', ')}`, 2) : null,
+        ...block,
+        ...planStepFindings(v, s).flatMap((f, i) => planProse(`${at}:finding-${i}`, `${f.tag}${f.id ? ` ${f.id}` : ''}: ${f.title}`, 2)),
+      ]
+    }
+    // The plan box: the approach, the build waves under the row that says what ‖ means, and a fold per step.
+    const waves = waveRows(v)
+    const planBox = (
+      <Box key="plan:plan" borderStyle="round" flexDirection="column" paddingX={1}>
+        {planLine('plan:title', 'The plan', 0, { bold: true })}
+        {v.plan.approach ? planProse('plan:approach', v.plan.approach, 0) : null}
+        {waves.length > 0 ? planProse('plan:waves', 'steps in one wave share no files and wait on no step in it', 0, { dimColor: true }) : null}
+        {waves.map((w, i) => planLine(`plan:wave-${i}`, w, 0))}
+        {v.plan.steps.flatMap(s => {
+          const open = isOpen(`step:${s.n}`)
+          return [planFold(`${v.slug}:plan:step:${s.n}`, `${s.n}. ${s.title}`, open), ...(open ? stepDetail(s) : [])]
+        })}
+      </Box>
+    )
+    // The Criteria table: a ticket's criteria with their requirements and steps, or a row per requirement.
+    const crit = criteriaRows(v)
+    const coverage = coverageOf(v)
+    const reqLine = (r: string) => {
+      const steps = coverage.find(c => c.n === /^\d+/.exec(r)?.[0])?.steps ?? []
+      const waits = [...new Set(v.plan.steps.filter(s => steps.includes(s.n)).flatMap(s => s.dependsOn))].sort((a, b) => a - b)
+      return `req ${r} · ${stepList(steps)}${waits.length > 0 ? ` · wait on ${stepList(waits)}` : ''}`
+    }
+    const criteriaBox = crit.length > 0 ? (
+      <Box key="plan:criteria" borderStyle="round" flexDirection="column" paddingX={1}>
+        {planLine('crit:title', 'Criteria', 0, { bold: true })}
+        {crit.flatMap((c, i) => {
+          if (c.mark === '✓') {
+            const open = isOpen(`crit:${c.id}`)
+            return [
+              planFold(`${v.slug}:plan:crit:${c.id}`, `✓ ${c.id}  req ${c.reqs.join(', ')} · ${stepList(c.steps)}`, open),
+              ...(open ? [...(c.text ? planProse(`crit:${c.id}:text`, c.text, 2) : []), ...c.reqs.map(r => planLine(`crit:${c.id}:req:${r}`, reqLine(r), 2))] : []),
+            ]
+          }
+          if (c.mark === '−') return planProse(`crit:${c.id}`, `− ${c.id}  left out: ${c.leftOut}`, 0)
+          const n = c.reqs[0] ?? ''
+          return planProse(`crit:req-${i}`, c.mark === '!' ? `! req ${n} · no step names it · ${c.text}` : `req ${n} · ${stepList(c.steps)} · ${c.text}`, 0)
+        })}
+      </Box>
+    ) : null
     const items = head.items.map((item, i) => glue(i === 0 ? item : `· ${item}`)).join(' ')
     return (
       <Box flexDirection="column" gap={1}>
@@ -1309,6 +1424,9 @@ export const register: Register = (on, options) => {
           {planLine('header:line', head.line, 0)}
           {items ? wrap(items, W, W).map((l, j) => planLine(`header:items-${j}`, l, 0)) : null}
         </Box>
+        {ticketBox}
+        {planBox}
+        {criteriaBox}
       </Box>
     )
   })

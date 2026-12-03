@@ -24,7 +24,7 @@ import { DEMO_DONE } from './fixtures/demo-done'
 import { DEMO_MAP, DEMO_MAP_TASKS, DEMO_MAP_TICKETS } from './fixtures/demo-map'
 import { DEMO_PLAN, DEMO_PLAN_SHOW } from './fixtures/demo-plan'
 import { NO_MAP_BASELINE } from './fixtures/no-map-baseline'
-import { FILES_TSV, PLAN_TAB, RD_TICKET, SURVIVORS_1, SURVIVORS_2, TICKET_MD } from './fixtures/plan-tab'
+import { FILES_TSV, PLAN_TAB, RD_NONE, RD_TICKET, SURVIVORS_1, SURVIVORS_2, TICKET_MD } from './fixtures/plan-tab'
 
 const state = (status: string, extra = '') => `---
 slug: export-csv
@@ -9910,7 +9910,8 @@ test('the Plan header counts covered requirements and flags open questions and c
   const header = async (columns = 50) => {
     const pane = await $.ui.mount(planPaneAt(columns))
     const box = await pane.find({ key: 'plan:header' })
-    const rows = (await pane.findAll({ type: 'Text' })).map(x => x.text)
+    // The header box's own rows, or with no header the whole pane's.
+    const rows = box ? (box.children ?? []).flat(9).filter(isDrawing).map(drawingText) : (await pane.findAll({ type: 'Text' })).map(x => x.text)
     const title = (await pane.findAll({ type: 'Text' })).find(x => x.props.bold === true)?.text
     await pane.unmount()
     return { box, rows, title }
@@ -9942,4 +9943,154 @@ test('the Plan header counts covered requirements and flags open questions and c
   h = await header()
   expect(h.box).toBeUndefined()
   expect(h.rows).toEqual(['No plan to show yet.'])
+})
+
+// The Plan pane at `columns`: each drawn row (a `planrow:` Box) as its text, and the pane itself (unmount it).
+async function planDrawn($: Engine, columns = 50) {
+  const pane = await $.ui.mount(planPaneAt(columns))
+  const rows = (await pane.findAll({ type: 'Box' })).filter(b => b.key?.startsWith('planrow:')).map(drawingText)
+  return { pane, rows }
+}
+// Press a Plan pane fold, by its sections key.
+async function pressPlanFold($: Engine, key: string) {
+  const pane = await $.ui.mount(planPaneAt())
+  await pane.press({ key })
+  await pane.unmount()
+}
+
+test('the Ticket box links only an https URL and draws the summary as plain text', async ($, on) => {
+  const files = planRepo()
+  world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  let { pane, rows } = await planDrawn($)
+  expect((await pane.find({ key: 'plan:ticket' }))?.props.borderStyle).toBe('round')
+  expect(rows).toContain('Ticket')
+  expect(rows).toContain('octo/app#12 · open · priority P2')
+  expect(rows).toContain('snapshot 2026-12-02')
+  expect(rows.slice(rows.indexOf('snapshot 2026-12-02') + 1, rows.indexOf('snapshot 2026-12-02') + 3)).toEqual(['line one', 'line two'])
+  expect((await pane.findAll({ type: 'Link' })).map(l => [l.props.href, l.props.label])).toEqual([['https://github.com/octo/app/issues/12', 'https://github.com/octo/app/issues/12']])
+  expect(await pane.findAll({ type: 'Markdown' })).toEqual([])
+  // The criteria sit behind a folded row, labelled with its drawn text and its state.
+  const fold = await pane.find({ type: 'Button', key: 'export-csv:plan:ticket' })
+  expect(fold?.props.label).toBe('3 acceptance criteria, folded')
+  expect(rows).toContain('▸ 3 acceptance criteria')
+  expect(rows.some(r => r.startsWith('AC1'))).toBe(false)
+  await pane.unmount()
+  await pressPlanFold($, 'export-csv:plan:ticket')
+  ;({ pane, rows } = await planDrawn($))
+  expect((await pane.find({ type: 'Button', key: 'export-csv:plan:ticket' }))?.props.label).toBe('3 acceptance criteria, open')
+  expect(rows).toContain('AC1 The report downloads as a CSV file.')
+  expect(rows).toContain('AC3 The header row names every column.')
+  await pane.unmount()
+
+  // A javascript: URL is text, never a Link, and a title's ESC, BEL and C1 bytes are never drawn.
+  files['.tasks/export-csv/ticket.md'] = TICKET_MD.replace('https://github.com/octo/app/issues/12', 'javascript:alert(1)')
+    .replace('- **Title:** Export the report as CSV', '- **Title:** \u001b[31mA hostile\u0007 title\u009b')
+  await rereadTask($)
+  ;({ pane, rows } = await planDrawn($))
+  expect(rows).toContain('no https link')
+  expect(await pane.findAll({ type: 'Link' })).toEqual([])
+  expect(rows).toContain('[31mA hostile title')
+  expect(rows.some(r => /[\u0000-\u001f\u007f-\u009f]/.test(r))).toBe(false)
+  await pane.unmount()
+
+  // Without ticket.md there is no Ticket box.
+  delete files['.tasks/export-csv/ticket.md']
+  await rereadTask($)
+  ;({ pane, rows } = await planDrawn($))
+  expect(await pane.find({ key: 'plan:ticket' })).toBeUndefined()
+  await pane.unmount()
+})
+
+test('the plan box lists waves and opens a step to its files findings and diff', async ($, on) => {
+  const files = planRepo()
+  // The review rounds' findings, on this task's plan.md.
+  const here = (s: string) => s.replace(/(\/work\/app\/)?\.tasks\/report-csv\//g, '.tasks/export-csv/')
+  files['.tasks/export-csv/plan-review/round-1/survivors.md'] = here(SURVIVORS_1)
+  files['.tasks/export-csv/plan-review/round-2/survivors.md'] = here(SURVIVORS_2)
+  world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  let { pane, rows } = await planDrawn($, 90)
+  expect((await pane.find({ key: 'plan:plan' }))?.props.borderStyle).toBe('round')
+  expect(rows).toContain('The plan')
+  expect(rows).toContain('Four steps. The route comes first, then the writer, the header and the docs.')
+  // The waves, under the dim row that says what ‖ means.
+  const legend = rows.indexOf('steps in one wave share no files and wait on no step in it')
+  expect(legend).toBeGreaterThan(-1)
+  expect(rows.indexOf('wave 1: step 1 ‖ step 3')).toBe(legend + 1)
+  expect(rows.indexOf('wave 2: step 2 ‖ step 4')).toBe(legend + 2)
+  expect((await pane.find({ type: 'Text', text: 'steps in one wave share no files and wait on no step in it' }))?.props.dimColor).toBe(true)
+  // A closed step shows only its title row.
+  expect(rows).toContain('▸ 2. Use the writer')
+  expect((await pane.find({ type: 'Button', key: 'export-csv:plan:step:2' }))?.props.label).toBe('2. Use the writer, folded')
+  expect(rows.some(r => /Why|csv writer|round two finding/.test(r))).toBe(false)
+  await pane.unmount()
+
+  await pressPlanFold($, 'export-csv:plan:step:2')
+  ;({ pane, rows } = await planDrawn($, 90))
+  expect((await pane.find({ type: 'Button', key: 'export-csv:plan:step:2' }))?.props.label).toBe('2. Use the writer, open')
+  for (const r of ['Why: the csv writer quotes commas.', 'Depends on: none', 'Commit: Quote fields with the csv writer', 'Kind: backend, tests']) expect(rows).toContain(r)
+  for (const r of ['M app/report.py', 'A tests/test_report.py', 'D −12 app/legacy.py', '? docs/unlisted.md', 'Reqs 2']) expect(rows).toContain(r)
+  // The Diff keeps its - and +, red and green, a tab drawn as four spaces; any other line starts with a space.
+  expect(rows).toContain(' def export(rows):')
+  expect(await pane.find({ type: 'Text', text: '-    return join(rows)' })).toMatchObject({ props: { color: 'error' } })
+  expect(await pane.find({ type: 'Text', text: '+    if ok:' })).toMatchObject({ props: { color: 'success' } })
+  // The current round's finding on its span, not an earlier round's.
+  expect(rows).toContain('IMPORTANT A3: round two finding')
+  expect(rows.some(r => r.includes('round one finding'))).toBe(false)
+  // Other steps stay closed.
+  expect(rows).not.toContain('Commit: Add the CSV route')
+  await pane.unmount()
+})
+
+test('the Criteria table maps criteria to requirements and steps with or without a ticket', async ($, on) => {
+  const files = planRepo()
+  world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  // The Criteria box's own rows.
+  const criteria = async () => {
+    const { pane } = await planDrawn($, 90)
+    const box = await pane.find({ key: 'plan:criteria' })
+    const rows = (box?.children ?? []).flat(9).filter(isDrawing).map(drawingText)
+    await pane.unmount()
+    return { box, rows }
+  }
+  let c = await criteria()
+  expect(c.box?.props.borderStyle).toBe('round')
+  expect(c.rows).toContain('Criteria')
+  expect(c.rows).toContain('▸ ✓ AC1  req 2, 4b · steps 2, 4')
+  expect(c.rows).toContain('− AC2 left out: not in this release')
+  expect(c.rows).toContain('▸ ✓ AC3  req 3 · step 3')
+  expect(c.rows).toContain('! req 5 · no step names it · Docs')
+  expect(c.rows.some(r => r.includes('The report downloads'))).toBe(false)
+  await pressPlanFold($, 'export-csv:plan:crit:AC1')
+  c = await criteria()
+  expect(c.rows).toContain('The report downloads as a CSV file.')
+  expect(c.rows).toContain('req 2 · step 2')
+  expect(c.rows).toContain('req 4b · step 4 · wait on step 3')
+
+  // Without a ticket, and with a ticket but no Ticket criteria, and with only `- none: …`: a row per requirement,
+  // `!` on an unnamed one's own row, its text in exactly that row.
+  const perRequirement = ['req 1 · step 1 · A CSV route', 'req 2 · step 2 · Quoting', 'req 3 · step 3 · Header row', 'req 4 · step 4 · Encoding', '! req 5 · no step names it · Docs']
+  const noTicket = async () => {
+    c = await criteria()
+    expect(c.rows).toEqual(['Criteria', ...perRequirement])
+    expect(c.rows.filter(r => r.includes('Docs'))).toEqual(['! req 5 · no step names it · Docs'])
+  }
+  delete files['.tasks/export-csv/ticket.md']
+  await rereadTask($)
+  await noTicket()
+  files['.tasks/export-csv/ticket.md'] = TICKET_MD
+  files['.tasks/export-csv/rd.md'] = RD_TICKET.replace(/## Ticket criteria[\s\S]*?(?=## Non-goals)/, '')
+  await rereadTask($)
+  await noTicket()
+  files['.tasks/export-csv/rd.md'] = RD_NONE
+  await rereadTask($)
+  await noTicket()
+
+  // A left-out reason holding ESC and BEL is drawn without them.
+  files['.tasks/export-csv/rd.md'] = RD_TICKET.replace('left out: not in this release', 'left out: not \u001b[1min\u0007 this release')
+  await rereadTask($)
+  c = await criteria()
+  expect(c.rows).toContain('− AC2 left out: not [1min this release')
 })
