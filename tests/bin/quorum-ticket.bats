@@ -240,7 +240,8 @@ MD
   run "$BIN/quorum-ticket" --task demo save < "$(IN invisible.md)"
   [ "$status" -eq 0 ]
   expected=$(jq -nr --arg d "$drop" --arg k "$keep" \
-    "\"<\" + ($cps | map(. as \$c | if \$drop | index([\$c]) != null then \"\" else [\$c] | implode end) | join(\"|\")) + \">\"")
+    "\"<\" + ($cps | map(. as \$c | if \$drop | index([\$c]) != null then \"\" elif \$c == 9 then \" \" else [\$c] | implode end)
+      | join(\"|\")) + \">\"")
   [ "$(field Title)" = "$expected" ]
   # NUL, which a shell variable can't hold, is checked in the bytes; newline (10) stays, so the summary keeps two lines.
   [ "$(tr -cd '\000' < .tasks/demo/ticket.md | wc -c | tr -d ' ')" -eq 0 ]
@@ -292,8 +293,8 @@ c
 MD
   "$BIN/quorum-ticket" --task demo save < "$(IN comments.md)" > "$(IN out)" 2> "$(IN err)"
   refute grep -q 'hidden' .tasks/demo/ticket.md
-  [ "$(sed -n 's/^> //p' .tasks/demo/ticket.md | tr '\n' ,)" = "a  b,,c," ]
-  [ "$(sed -n 's/^- AC[0-9]*: //p' .tasks/demo/ticket.md | tr '\n' ,)" = "x  z,p,a,q," ]
+  [ "$(sed -n 's/^> //p' .tasks/demo/ticket.md | tr '\n' ,)" = "a b,,c," ]
+  [ "$(sed -n 's/^- AC[0-9]*: //p' .tasks/demo/ticket.md | tr '\n' ,)" = "x z,p,a,q," ]
   [ ! -s "$(IN out)" ]
   [ "$(cat "$(IN err)")" = "quorum-ticket: replaced .tasks/demo/ticket.md in the repo root (URL set to none: the snapshot has no https link)" ]
 
@@ -328,6 +329,32 @@ MD
   [ "$(grep '^- AC' .tasks/demo/ticket.md)" = "- AC1: crit" ]
   [ ! -s "$(IN out)" ]
   [ "$(cat "$(IN err)")" = "quorum-ticket: replaced .tasks/demo/ticket.md in the repo root (URL set to none: the snapshot has no https link)" ]
+
+  # Two or more spaces become one in every value, so a removed character or comment between two spaces leaves one.
+  # A tab in a field or criterion becomes a space; a summary line keeps its tabs and loses the spaces at its ends,
+  # here on a middle line the whole-text trim can't reach. One space is kept.
+  printf -- '- **Title:** Fix \007 bell\n\n## Summary\na\n  b  c  \nd\n\n## Acceptance criteria\n- x   y\n- x\ty\n- a b\n' \
+    > "$(IN spaces.md)"
+  run "$BIN/quorum-ticket" --task demo save < "$(IN spaces.md)"
+  [ "$status" -eq 0 ]
+  [ "$(field Title)" = "Fix bell" ]
+  [ "$(grep '^> ' .tasks/demo/ticket.md | tr '\n' ,)" = "> a,> b c,> d," ]
+  [ "$(grep '^- AC' .tasks/demo/ticket.md | tr '\n' ,)" = "- AC1: x y,- AC2: x y,- AC3: a b," ]
+  # A tab starting a middle summary line stays, so only spaces are trimmed there, and so does a tab inside a line.
+  printf -- '- **Title:** a\t\tb\n\n## Summary\na\n\tp\np\tq\nd\n\n## Acceptance criteria\n- c\n' > "$(IN tabs.md)"
+  run "$BIN/quorum-ticket" --task demo save < "$(IN tabs.md)"
+  [ "$status" -eq 0 ]
+  [ "$(field Title)" = "a b" ]
+  [ "$(grep -c '^> ' .tasks/demo/ticket.md)" -eq 4 ]
+  grep -qxF '> a' .tasks/demo/ticket.md
+  grep -qxF "> $(printf '\t')p" .tasks/demo/ticket.md
+  grep -qxF "> p$(printf '\t')q" .tasks/demo/ticket.md
+  grep -qxF '> d' .tasks/demo/ticket.md
+  # Eval row 4's two-line summary.
+  printf -- '- **Title:** T\n\n## Summary\na  b\nc\n\n## Acceptance criteria\n- c\n' > "$(IN two.md)"
+  run "$BIN/quorum-ticket" --task demo save < "$(IN two.md)"
+  [ "$status" -eq 0 ]
+  [ "$(grep '^> ' .tasks/demo/ticket.md | tr '\n' ,)" = "> a b,> c," ]
 }
 
 @test "save refuses a missing task folder or a snapshot without a title" {
@@ -498,6 +525,15 @@ MD
     body_html: ""}')
   ghrun 12
   grep -qxF -- '- **Title:** Fix &amp; escaping' "$(IN out)"
+  # A character removed between two spaces leaves one space, in the title, a criterion and the summary alike.
+  GH_JSON=$(jq -nc '{title: (("Fix " | explode) + [7] + (" bell" | explode) | implode), state: "OPEN", labels: [],
+    html_url: "https://github.com/octo/app/issues/12",
+    body_html: "<p>a &#x200B; b</p><h2>Acceptance criteria</h2><ul><li>a &#7; b</li></ul>"}')
+  ghrun 12
+  [ "$st" -eq 0 ]
+  grep -qxF -- '- **Title:** Fix bell' "$(IN out)"
+  [ "$(summary)" = "a b" ]
+  grep -qxF -- '- a b' "$(IN out)"
 
   # Both sides of each bound a decoded codepoint must sit in: 1 is decoded (then cleaned), 0 isn't; U+D7FF and U+E000
   # are, the surrogates U+D800 and U+DFFF aren't; U+10FFFF is, U+110000 isn't.
@@ -543,7 +579,7 @@ MD
   # past AC30 are counted on stderr.
   long_title=$(printf 'é%.0s' $(seq 500))
   long_status=$(printf 's%.0s' $(seq 400))
-  long_prio="priority$(printf ' %.0s' $(seq 300))p1"
+  long_prio="priority$(printf -- '-%.0s' $(seq 300))p1"
   long_ac=$(printf 'x%.0s' $(seq 400))
   body="<h2>Acceptance criteria</h2><ul><li>$long_ac</li>$(for i in $(seq 2 35); do printf '<li>item %s</li>' "$i"; done)</ul>"
   GH_JSON=$(jq -nc --arg t "$long_title" --arg s "$long_status" --arg p "$long_prio" --arg b "$body" \

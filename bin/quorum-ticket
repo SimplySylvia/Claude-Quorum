@@ -62,16 +62,18 @@
 # URL printed as none shows on stdout as "- **URL:** none", and save's notice reports it); it holds no ticket text.
 # Exits 1, printing nothing on stdout, when gh is missing or fails (gh's error is on stderr).
 #
-# Every value loses its control characters (C0 but tab and newline, DEL, C1) and the invisible ones a model still
-# reads (tag characters, zero-width characters, U+2060-U+2064, U+FEFF, bidi controls, the variation selectors
-# U+FE00-U+FE0F and U+E0100-U+E01EF, and the fillers U+034F, U+115F, U+1160, U+180E, U+3164 and U+FFA0). Only those
-# codepoints go, so what's left of an escape sequence, such as "[31m" after ESC, stays visible. The summary and the
-# criteria, never the header fields, also lose their HTML comments: "<!--" to the next "-->", across lines and items,
-# with an unclosed "<!--" removing the rest of that summary or of those criteria. Other Markdown is kept as written.
-# Each field is cut to 200 characters and reads "none" when empty; the URL is kept only when it is https, holds no
-# whitespace and fits in 200 characters. The summary is cut to 600 characters at a word boundary, with "…" when cut,
-# and quoted with "> ". The criteria become "- AC1: …" lines, at most 30, each cut to 300 characters, or one
-# "- none: the ticket lists no acceptance criteria" line. Caps count characters, not bytes.
+# Every value loses its control characters (C0 but tab and newline, DEL, C1) and the invisible ones a model still reads
+# (tag characters, zero-width characters, U+2060-U+2064, U+FEFF, bidi controls, the variation selectors U+FE00-U+FE0F
+# and U+E0100-U+E01EF, and the fillers U+034F, U+115F, U+1160, U+180E, U+3164 and U+FFA0). Only those codepoints go, so
+# what's left of an escape sequence, such as "[31m" after ESC, stays visible. Then, in each field and criterion, a tab
+# becomes a space, two or more spaces become one and the ends are trimmed; in each summary line, tabs stay, two or more
+# spaces become one and the line's ends are trimmed. The summary and the criteria, never the header fields, also lose
+# their HTML comments: "<!--" to the next "-->", across lines and items, with an unclosed "<!--" removing the rest of
+# that summary or of those criteria. Other Markdown is kept as written. Each field is cut to 200 characters and reads
+# "none" when empty; the URL is kept only when it is https, holds no whitespace and fits in 200 characters. The summary
+# is cut to 600 characters at a word boundary, with "…" when cut, and quoted with "> ". The criteria become "- AC1: …"
+# lines, at most 30, each cut to 300 characters, or one "- none: the ticket lists no acceptance criteria" line. Caps
+# count characters, not bytes.
 #
 # save exits 2 with a message, writing nothing, on a bad slug, no .tasks/SLUG/ in the repo root, or a snapshot with
 # no Title; 1 when jq can't read the snapshot. Ticket text reaches jq only on stdin, never on a command line. Uses
@@ -96,7 +98,8 @@ def https: if test("^https://\\S+$") and length <= 200 then . else "none" end;
 def cap($n): .[0:$n];
 def wordcap($n): if length <= $n then . else .[0:$n - 1] | (sub("\\s+\\S*$"; "") as $w | if $w == "" then . else $w end) + "…" end;
 def uncomment: gsub("<!--[\\s\\S]*?-->"; "") | sub("<!--[\\s\\S]*"; "");
-def one: clean | gsub("[\t\n]"; " ") | strip;
+def squeeze: gsub(" {2,}"; " ");
+def one: clean | gsub("[\t\n]"; " ") | squeeze | strip;
 JQ
 
 # The snapshot (all of stdin, one string) to a first line holding how many criteria past AC30 weren't saved (0 when
@@ -108,7 +111,7 @@ gsub("\r"; "") | split("\n") as $l
 | ([range(0; $n) | select($l[.] == "## Acceptance criteria")] | last) as $crit
 | (first(range(0; $n) | select($l[.] == "## Summary")) // null) as $sum
 | def raw($f): ("- **" + $f + ":**") as $k
-    | (first($l[0:$head][] | select(startswith($k)) | .[($k | length):]) // "") | clean | strip;
+    | (first($l[0:$head][] | select(startswith($k)) | .[($k | length):]) // "") | one;
   def field($f): raw($f) | cap(200) | orNone;
   def after($i): first(range($i + 1; $n) | select($l[.] | startswith("## "))) // $n;
 (raw("Title") | cap(200)) as $title
@@ -116,11 +119,12 @@ gsub("\r"; "") | split("\n") as $l
 | (if $sum == null then []
    else (first(range($sum + 1; $n) | select(. == $crit or ($l[.] | startswith("## ") and . != "## Acceptance criteria")))
          // $n) as $end
-   | $l[$sum + 1:$end] | join("\n") | clean | uncomment | strip | wordcap(600)
+   | $l[$sum + 1:$end] | join("\n") | clean | uncomment
+   | split("\n") | map(squeeze | sub("^ +"; "") | sub(" +$"; "")) | join("\n") | strip | wordcap(600)
    | if . == "" then [] else split("\n") | map("> " + .) end
    end) as $summary
 | (if $crit == null then [] else $l[$crit + 1:after($crit)] | join("\n") | clean | uncomment | split("\n")
-     | map(select(startswith("- ")) | .[2:] | strip | select(. != "")) end) as $all
+     | map(select(startswith("- ")) | .[2:] | one | select(. != "")) end) as $all
 | ($all | .[0:30] | map(cap(300))) as $items
 | (raw("URL") | https) as $url
 | [([($all | length) - 30, 0] | max | tostring),
