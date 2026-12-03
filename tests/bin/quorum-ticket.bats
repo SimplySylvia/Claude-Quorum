@@ -737,6 +737,37 @@ MD
   refute grep -nE '[.](body|body_text|comments)([^_a-zA-Z]|$)|comments_url|/comments' "$BIN/quorum-ticket"
 }
 
+@test "a visible <!-- in an issue reaches ticket.md through gh and save without cutting the text after it" {
+  stub_gh
+  export GH_JSON
+  # A decoded <!-- is printed with its < as &lt;, however the entities spell it, so save never reads it as a comment.
+  for lt in '&lt;!--' '&lt;!&#45;-' '&#60;!&#x2D;&#x2d;' '&lt;!&#x200B;--'; do
+    GH_JSON=$(html "<p>Use <code>${lt}</code> in templates and more</p><h2>Acceptance criteria</h2><ul><li><code>${lt}</code> in a template stays visible</li><li>Second item</li></ul>")
+    ghrun 12
+    [ "$st" -eq 0 ]
+    [ "$(summary)" = "Use &lt;!-- in templates and more" ]
+    [ "$(crit)" = "$(printf '%s\n' '&lt;!-- in a template stays visible' 'Second item')" ]
+    "$BIN/quorum-ticket" gh 12 2> /dev/null | "$BIN/quorum-ticket" --task demo save 2> /dev/null
+    [ "$(sed -n 's/^> //p' .tasks/demo/ticket.md)" = "Use &lt;!-- in templates and more" ]
+    [ "$(grep '^- AC' .tasks/demo/ticket.md)" = "$(printf '%s\n' '- AC1: &lt;!-- in a template stays visible' '- AC2: Second item')" ]
+  done
+}
+
+@test "gh lets the issue-number form's git lookup reach a working git where the PATH git is the broken launcher" {
+  stub_gh
+  # gh fills {owner}/{repo} by running git from PATH: this gh runs it, and fails as gh api does when git fails.
+  printf '#!/bin/sh\ngit remote -v >> "$GH_LOG" || exit 1\nprintf "%%s\\n" "$GH_JSON"\n' > "$BATS_TEST_TMPDIR/stub/gh"
+  mkdir -p "$BATS_TEST_TMPDIR/shim" "$BATS_TEST_TMPDIR/real"
+  printf '#!/bin/sh\necho "xcode-select: Failed to locate '"'"'git'"'"'" >&2\nexit 72\n' > "$BATS_TEST_TMPDIR/shim/git"
+  printf '#!/bin/sh\n[ "$1" = --version ] && { echo "git version 9"; exit 0; }\necho "real git: $*"\n' > "$BATS_TEST_TMPDIR/real/git"
+  chmod +x "$BATS_TEST_TMPDIR/shim/git" "$BATS_TEST_TMPDIR/real/git"
+  export GH_JSON; GH_JSON=$(html '<p>text</p>')
+  PATH="$BATS_TEST_TMPDIR/stub:$BATS_TEST_TMPDIR/shim:$PATH" QUORUM_GIT_CANDIDATES="$BATS_TEST_TMPDIR/real/git" ghrun 12
+  [ "$st" -eq 0 ]
+  [ "$(summary)" = "text" ]
+  [ "$(cat "$GH_LOG")" = "real git: remote -v" ]
+}
+
 @test "help prints the usage and format without jq" {
   # A PATH of only the tools the help needs, so jq isn't found though the system has it. type -P, since command -v
   # printf names the builtin.

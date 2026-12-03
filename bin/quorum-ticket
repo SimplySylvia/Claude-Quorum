@@ -113,7 +113,9 @@ def ent: gsub("&(?<e>#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-z]+);"; .e as $e
   | ({amp: "&", lt: "<", gt: ">", quot: "\"", apos: "'", nbsp: " "}[$e]
      // (if $e | test("^#[xX]") then $e[2:] | hex elif $e | startswith("#") then $e[1:] | tonumber else null end | cp)
      // "&" + $e + ";"));
-def txt: gsub("\\s+"; " ") | strip | ent | one;
+# A decoded "<!--" keeps its "<" as "&lt;", after cleaning (which can join one up), so save, which removes HTML
+# comments, never reads text GitHub showed as a comment opener.
+def txt: gsub("\\s+"; " ") | strip | ent | one | gsub("<!--"; "&lt;!--");
 def top: .li[(.li | length) - 1];
 def put($s): (if (.p | type) == "string" then .p += $s else . end)
   | (if (.h | type) == "string" then .h += $s else . end)
@@ -224,7 +226,14 @@ case "${1:-}" in
   gh)
     [ $# -eq 2 ] || die "gh takes one REF: quorum-ticket gh REF"
     ref=$2
-    if [[ $ref =~ $NUM_RE ]]; then path="repos/{owner}/{repo}/issues/$ref"
+    if [[ $ref =~ $NUM_RE ]]; then
+      path="repos/{owner}/{repo}/issues/$ref"
+      # gh fills {owner}/{repo} by running git from PATH, which a sandbox can make Apple's failing launcher: as
+      # bin/quorum-git does for git's own children, a working candidate goes first on PATH through libexec/git.
+      # shellcheck source=libexec/git-probe.sh
+      . "$HERE/../libexec/git-probe.sh"
+      quorum_git_probe
+      if [ "$QUORUM_GIT_USE" != git ]; then export QUORUM_REAL_GIT="$QUORUM_GIT_USE" PATH="$HERE/../libexec:$PATH"; fi
     elif [[ $ref =~ $SHORT_RE ]] || [[ $ref =~ $URL_RE ]]; then
       path="repos/${BASH_REMATCH[1]}/${BASH_REMATCH[2]}/issues/${BASH_REMATCH[3]}"
     else

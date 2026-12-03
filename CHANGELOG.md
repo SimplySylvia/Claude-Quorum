@@ -38,7 +38,8 @@ copy with `/plugin marketplace update`.
   takes no text from code blocks or ruby fallback text, and other text a browser hides or renders differently (for
   example TeX in inline math) can still arrive, shown to you in step 6's confirmation. It takes the summary from the
   first paragraph whose text isn't empty, refuses a pull request, takes the ID from `html_url`, cleans and caps
-  every value it prints as `save` does, and prints on stderr only how many criteria past AC30 it didn't print.
+  every value it prints as `save` does, prints a `<!--` the issue shows as text as `&lt;!--` so `save` keeps the
+  text after it, and prints on stderr only how many criteria past AC30 it didn't print.
   `save` removes HTML comments from the summary and the criteria, and names the file it wrote or replaced on
   stderr, saying when the URL became `none` and how many criteria past AC30 it didn't save. `save` and `gh` turn
   runs of spaces left by cleaning into one space, with tabs becoming spaces in fields and criteria.
