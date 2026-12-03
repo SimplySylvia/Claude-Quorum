@@ -7,9 +7,11 @@
 #                            lists of the untracked files and of the untracked, ignored ones
 #   quorum-simplify guard    after the pass: print the paths it changed, or, on a hit, say each hit path and why,
 #                            put every tracked file and the fixed files back, and remove and name each file
-#                            created since mark
+#                            created since mark. A mark list that is there but can't be read makes it exit 2 and
+#                            remove no file
 #   quorum-simplify undo     put the tracked files and the fixed files back, remove no untracked file but name each
-#                            one created since mark, and remove the record
+#                            one created since mark, and remove the record. A mark list that is there but can't be
+#                            read makes it exit 2 and name none
 #   quorum-simplify finish   remove the record, and change nothing else (exit 0 with no record too)
 #
 # stdout holds only what a caller reads, one item per line: the range (start) or the changed paths (guard). Every
@@ -37,7 +39,9 @@
 # repo), which is named and kept. A path it can't remove or keeps is named, the rest are still removed, and guard
 # exits 2. A tracked file the pass unstaged (git rm --cached) is a staged hit, not a created one. undo removes none: it
 # says `quorum-simplify: left in place: <path> (check and delete)` for each untracked, not ignored one. With no
-# `untracked` (no mark yet, or a record from before mark) guard changes nothing and exits 2, and undo names none.
+# `untracked` (no mark yet, or a record from before mark) guard changes nothing and exits 2, and undo names none. A
+# mark list that is there but can't be read (not a regular readable file, or a read error) also makes guard exit 2
+# and remove no file, and makes undo exit 2 and name none: a list is never read as empty.
 #
 # The record is the folder .tasks/.simplify-active at git's top level. Its files, in the order start writes them:
 #   fixed        three lines, present<TAB>PATH or absent<TAB>PATH, for the three fixed files: the check script,
@@ -395,9 +399,11 @@ is_fixed() {
 # created_to NAME AFTER BEFORE... -- GIT-ARGUMENTS: the paths git lists now that none of the NUL lists BEFORE... holds,
 # a name per line in scan/NAME, and the names that hold a newline in CREATED_NL. The one definition of "created since
 # mark": guard and undo both call it, and their git arguments end with KEEP_OUT. AFTER ends every failure line. The
-# lists are compared whole-line with LC_ALL=C sort and comm, each step a command of its own, never a pipe.
+# lists are compared whole-line with LC_ALL=C sort and comm, each step a command of its own, never a pipe. A BEFORE
+# list that is not a regular readable file, or that read fails on (read's stderr goes to scan/NAME.readerr, the one
+# sign that tells a read error from the end of the list), is exit 2: it is never read as empty.
 created_to() {
-  local name=$1 after=$2 p b f found
+  local name=$1 after=$2 p b f found unsure="so the files created since mark can't be told apart"
   local -a before now_nl before_nl
   before=(); now_nl=(); before_nl=(); CREATED_NL=()
   shift 2
@@ -412,12 +418,20 @@ created_to() {
   done < "$SCAN/$name.z" > "$SCAN/$name.lines" || cannot "cannot read $SCAN/$name.z or write $SCAN/$name.lines, $after"
   : > "$SCAN/$name.before" || cannot "cannot write $SCAN/$name.before, $after"
   for f in ${before[@]+"${before[@]}"}; do
-    while IFS= read -r -d '' p; do
+    if [ ! -f "$f" ] || [ ! -r "$f" ]; then
+      cannot "mark's list $f is not a regular readable file, $unsure, $after"
+    fi
+    : > "$SCAN/$name.readerr" || cannot "cannot write $SCAN/$name.readerr, $after"
+    # read ends the loop alike at the end of the list and on a read error: only its stderr tells them apart.
+    while IFS= read -r -d '' p 2>>"$SCAN/$name.readerr"; do
       case "$p" in
         *"$NL"*) before_nl[${#before_nl[@]}]=$p ;;
         *) printf '%s\n' "$p" || cannot "cannot write $SCAN/$name.before, $after" ;;
       esac
     done < "$f" >> "$SCAN/$name.before" || cannot "cannot read $f or write $SCAN/$name.before, $after"
+    if [ -s "$SCAN/$name.readerr" ]; then
+      cannot "a read error in mark's list $f, $unsure, $after"
+    fi
   done
   LC_ALL=C sort -u -o "$SCAN/$name.lines" "$SCAN/$name.lines" || cannot "sort failed on $SCAN/$name.lines, $after"
   LC_ALL=C sort -u -o "$SCAN/$name.before" "$SCAN/$name.before" || cannot "sort failed on $SCAN/$name.before, $after"
@@ -594,16 +608,21 @@ remove_created() {
   echo "quorum-simplify: removed ${1//$NL/?}" >&2
 }
 
-# held_at_mark DIR/: true when a path in mark's untracked or ignored list starts with DIR/, or when a list that is
-# there can't be read, so a folder is never removed on a guess.
+# held_at_mark DIR/: true when a path in mark's untracked or ignored list starts with DIR/ (the slash is part of the
+# match, so scratch.txt does not hold scratch/), or when a list that is there can't be wholly read: not a regular
+# readable file, a failed redirect, or a read error, which read's stderr in scan/held.readerr tells from the end of the
+# list. So a folder is never removed on a guess. Each list is read in this shell, never in a $(...).
 held_at_mark() {
   local f e
   for f in "$REC/untracked" "$REC/ignored"; do
     if ! there "$f"; then continue; fi
-    if [ ! -r "$f" ]; then return 0; fi
-    while IFS= read -r -d '' e; do
+    if [ ! -f "$f" ] || [ ! -r "$f" ]; then return 0; fi
+    : > "$SCAN/held.readerr" \
+      || cannot "cannot write $SCAN/held.readerr: the tree was put back as HEAD has it; the record is kept"
+    while IFS= read -r -d '' e 2>>"$SCAN/held.readerr"; do
       case "$e" in "$1"*) return 0 ;; esac
-    done < "$f" || true
+    done < "$f" || return 0
+    [ ! -s "$SCAN/held.readerr" ] || return 0
   done
   return 1
 }

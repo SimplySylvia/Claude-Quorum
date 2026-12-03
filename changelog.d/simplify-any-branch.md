@@ -16,7 +16,8 @@
   exits 2), naming it; a hit is a changed protected path (the check script, a check config, `.claude/settings.json`,
   `.claude/quorum.json`, a test path, or a file a `protected_paths` glob names), a changed file the branch's commits
   did not change, a staged change, or a file created since `mark`, ignored or not. With no `mark` yet, `guard`
-  changes nothing and exits 2. `undo` puts the tracked files and the fixed files back, removes no untracked file,
+  changes nothing and exits 2, and a `mark` list that can't be read also makes `guard` and `undo` exit 2, removing
+  and naming no file. `undo` puts the tracked files and the fixed files back, removes no untracked file,
   and names each one created since `mark` that git doesn't ignore for you to check, and `finish` removes the record.
   The helper reports a change to `.claude/settings.local.json`, which Claude Code itself writes during a session,
   and leaves that file as it is. The `protected_paths` option now also names files the pass never edits. The
