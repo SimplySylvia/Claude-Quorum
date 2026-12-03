@@ -29,6 +29,8 @@ const PANE = 'quorum-dashboard'
 const COMMAND = 'quorum-dashboard'
 // The Plan pane, a second pane beside the dashboard: the plan of a PLANNING or BUILDING task, read-only.
 const PLAN_PANE = 'quorum-plan'
+// The Plan card's hint while the Plan tab is up: the engine adds the tab without showing it, so the person moves to it.
+const PLAN_TAB_HINT = 'Plan tab open: Shift+Tab past ✕ to the Plan tab, then Enter (or click it)'
 // Change a tag when its value's fields change: it declines what an earlier version stored.
 const task = atom({ plugin: 'quorum', key: 'task' } as const, null, { shape: 'task-18' })
 const agents = atom({ plugin: 'quorum', key: 'agents' } as const, [], { shape: 'agents-3' })
@@ -47,8 +49,10 @@ const mapStates = atom({ plugin: 'quorum', key: 'mapstates' } as const, null, { 
 // This session's /quorum:run, as its marker reads (`quorum-run enter` writes it, `leave` removes it); null outside a run.
 const run = atom({ plugin: 'quorum', key: 'run' } as const, null, { shape: 'run-1' })
 // The Plan pane's atom: the slug of the task it was last opened for ('' for none recorded, as after a reload), and the plan
-// on show while the task on show is PLANNING or BUILDING, else null. Its own tag, so the task atom's stays.
-const planTab = atom({ plugin: 'quorum', key: 'plantab' } as const, null, { shape: 'plantab-1' })
+// on show while the task on show is PLANNING or BUILDING, else null, and `isUp`, whether the pane was last seen placed:
+// a placed open or a refresh's placed listing sets it; a refused or unplaced open, any `ui.close` of the pane, or a
+// refresh that doesn't list it placed clears it. Its own tag, so the task atom's stays.
+const planTab = atom({ plugin: 'quorum', key: 'plantab' } as const, null, { shape: 'plantab-2' })
 // How long a PR lookup stands before the next refresh asks GitHub again.
 const PR_TTL_MS = 2 * 60 * 1000
 // How long a `quorum-map tasks` attempt stands before the next refresh runs it again.
@@ -70,6 +74,9 @@ let flash: Timer | null = null
 // nor after one started since it looked. Memory only; a session start leaves both.
 let planOpening = 0
 let planOpens = 0
+// Closes of `quorum-plan` seen: bumped first thing in the `ui.close` hook, which hears the person's and other
+// plugins' closes, and by syncPlanPane as it makes its own, which the mod's own hooks don't hear. Memory only.
+let planShuts = 0
 const FLASH_MS = 2500
 // How long an announcement's toast stays. The quiet toasts keep Claude Code's default.
 const ANNOUNCE_TOAST_MS = 15_000
@@ -768,7 +775,7 @@ async function refresh($: EngineInterface, maxRounds: number, forcePr = false, o
   // While a map session takes the pane, the task on show is listed first under Other tasks.
   const elsewhere = await othersSnapshot($, tasksRoot, after?.slug ?? '', shown?.isSession && after ? after.slug : '')
   await update($, otherTasks, () => elsewhere)
-  await update($, planTab, p => ({ openedFor: p?.openedFor ?? '', view: planned.view }))
+  await update($, planTab, p => ({ openedFor: p?.openedFor ?? '', view: planned.view, isUp: p?.isUp ?? false }))
   void syncPlanPane($, after)
   // In the background, so a slow GitHub never holds up the turn; a failed lookup just leaves the last answer.
   if (after) void lookupPr($, after, forcePr).catch(() => undefined)
@@ -939,15 +946,19 @@ function open($: EngineInterface, focus?: true) {
 }
 
 // Open the Plan pane for task `slug`, with focus, and record the slug. The open comes before any await, so a press's
-// open is the person's, and the slug is written in the same run; the in-flight count drops once both have settled.
-// A refused open or one left unplaced does nothing more. Never awaited by its callers, and never throws.
+// open is the person's, and the slug is written in the same run; the in-flight count drops once the `isUp` mark's
+// write has settled too. A refused or unplaced open clears the mark, and a placed one sets it unless a close of the
+// pane came after the call. It does nothing else. Never awaited by its callers, and never throws.
 async function openPlan($: EngineInterface, slug: string): Promise<void> {
   planOpening++
   planOpens++
   try {
+    const shutsAt = planShuts
     const opening = $.ui.open({ id: PLAN_PANE, title: 'Plan', focus: true })
-    const written = update($, planTab, p => ({ openedFor: slug, view: p?.view ?? null }))
-    await Promise.allSettled([opening, written])
+    const written = update($, planTab, p => ({ openedFor: slug, view: p?.view ?? null, isUp: p?.isUp ?? false }))
+    const [opened] = await Promise.allSettled([opening, written])
+    const isPlaced = opened.status === 'fulfilled' && opened.value.isPlaced
+    await update($, planTab, p => (p === null ? p : !isPlaced ? { ...p, isUp: false } : planShuts === shutsAt ? { ...p, isUp: true } : p))
   } catch {
     // The dashboard only watches: the Plan card's button stays the way in.
   } finally {
@@ -970,18 +981,28 @@ async function openPlanAtQuestion($: EngineInterface): Promise<void> {
 // the one it was opened for (none recorded counts as it), or the task is neither PLANNING nor BUILDING. Not while an
 // open is in flight, nor when one started during the awaits: what's judged is read after the last await, and
 // nothing is awaited between that check and the close, so no press lands between them. The recorded slug is
-// cleared only if it is still the one judged, so a press's later write stays. Never awaited, and never throws.
+// cleared only if it is still the one judged, so a press's later write stays; that close also clears the `isUp` mark.
+// Last, it sets the mark from the latest `ui.panes()` answer (placed sets, absent or unplaced clears), unless an
+// open or a close of the pane happened during its awaits. Never awaited, and never throws.
 async function syncPlanPane($: EngineInterface, t: Snapshot | null): Promise<void> {
   try {
     if (planOpening > 0) return
     const gen = planOpens
-    if (!(await $.ui.panes()).some(p => p.id === PLAN_PANE)) return
-    const judged = (await read($, planTab))?.openedFor ?? ''
-    if (planOpening > 0 || planOpens !== gen) return
-    const isDone = !t || (judged !== '' && judged !== t.slug) || (t.status !== 'PLANNING' && t.status !== 'BUILDING')
-    if (!isDone) return
-    await $.ui.close({ id: PLAN_PANE })
-    await update($, planTab, p => (p && p.openedFor === judged ? { ...p, openedFor: '' } : p))
+    let shut = planShuts
+    let listed = (await $.ui.panes()).find(p => p.id === PLAN_PANE)
+    if (listed) {
+      const judged = (await read($, planTab))?.openedFor ?? ''
+      if (planOpening > 0 || planOpens !== gen) return
+      const isDone = !t || (judged !== '' && judged !== t.slug) || (t.status !== 'PLANNING' && t.status !== 'BUILDING')
+      if (isDone) {
+        planShuts++
+        await $.ui.close({ id: PLAN_PANE })
+        await update($, planTab, p => (p && p.openedFor === judged ? { ...p, openedFor: '', isUp: false } : p))
+        shut = planShuts
+        listed = (await $.ui.panes()).find(p => p.id === PLAN_PANE)
+      }
+    }
+    await update($, planTab, p => (p && planOpening === 0 && planOpens === gen && planShuts === shut ? { ...p, isUp: listed?.isPlaced === true } : p))
   } catch {
     // A refused close leaves the pane up; the next refresh looks again.
   }
@@ -1009,6 +1030,19 @@ export const register: Register = (on, options) => {
     // The band above the prompt says it all, so Quorum keeps no status line; clear one an earlier version set.
     $.ui.status(undefined)
     if ((await refresh($, maxRounds, false, { isStart: true })) || liveReview(await read($, reviews)) || (await read($, map))?.isSession) void open($)
+    return next(e)
+  })
+
+  // A close of the Plan pane, whatever its origin (the person's or another plugin's; the mod's own closes don't reach
+  // its own hooks, so syncPlanPane counts those): count it, clear the `isUp` mark, and pass the close on. A failed
+  // write is caught, so the close is never refused or held past it.
+  on('ui.close', { id: PLAN_PANE }, async ($, e, next) => {
+    planShuts++
+    try {
+      await update($, planTab, p => (p && p.isUp ? { ...p, isUp: false } : p))
+    } catch {
+      // The next refresh reads the pane list again.
+    }
     return next(e)
   })
 
@@ -1483,6 +1517,7 @@ export const register: Register = (on, options) => {
     const folds = await read($, sections)
     const m = await read($, map)
     const ms = await read($, mapStates)
+    const tab = await read($, planTab)
     await read($, clock) // redraw on each tick
     const clockNow = await $.clock.now()
 
@@ -2145,6 +2180,7 @@ export const register: Register = (on, options) => {
               <Text bold>Plan steps</Text>
               <Button key="plan-open" label="Plan" onPress={() => void openPlan($, t.slug)} />
             </Box>
+            {tab?.isUp === true ? wrapWhole(PLAN_TAB_HINT, treeWidth, treeWidth).map((line, j) => <Box key={`plan-tab-hint-${j}`}><Text dimColor>{line}</Text></Box>) : null}
             {hint}
             {rows}
           </Box>

@@ -154,15 +154,17 @@ const settle = async () => {
 // close's id and origin (a refused one too). `seen.up` holds the open ids `ui.panes` lists, an open adding its id at
 // once; a test may write it, as for a pane left up across a reload. An open answers as `seen.paneAnswer` says:
 // `placed`, `unplaced` (`isPlaced: false`), or `held`, pending until the test calls `seen.release()`. The ids in
-// `seen.refused` have their open and close answer `{ deny }`. While `seen.panesHeld` is true each `ui.panes` answer
-// waits for `seen.releasePanes()`. `seen.focusCalls` counts `ui.focus` calls; `seen.fileReads` lists the paths
+// `seen.refused` have their open and close answer `{ deny }`. `seen.unplaced` holds the ids `ui.panes` lists with
+// `isPlaced: false`: an unplaced open adds its id, any other open or close that isn't refused removes it, and a test
+// may write it. While `seen.panesHeld` is true each `ui.panes` answer waits for `seen.releasePanes()`; it is built at
+// that release, or when the call is made if `seen.panesAtCall` is true too. `seen.focusCalls` counts `ui.focus` calls; `seen.fileReads` lists the paths
 // `fs.read` was asked for (`seen.reads` also has the exists, stat and list calls).
 function world(on: On, files: Record<string, string>, root = '/repo', mtimes: Record<string, number> = {}, links: string[] = [], o: { cwd?: string; clock?: false } = {}) {
   const seen = {
     status: [] as (string | undefined)[], toasts: [] as string[], toastMs: [] as (number | undefined)[], notified: [] as string[], session: 'sess-a',
     notify: 'sent' as 'sent' | 'bell' | 'unsent' | 'reject' | 'throw' | 'held', held: [] as ((answer: UiNotifyResult) => void)[], toastFails: '' as '' | 'throw' | 'deny', opened: 0, ticks: 0, live: [] as string[], listedAs: {} as Record<string, { type?: string; status?: AgentStatus }>, listed: 0, listFails: false, copied: [] as string[], filled: [] as string[], draft: '', reads: [] as string[], writes: [] as string[],
     panes: [] as { id: string; title: string | undefined; focus: true | undefined }[], closes: [] as { id: string; origin: string }[], up: [] as string[], refused: [] as string[],
-    paneAnswer: 'placed' as 'placed' | 'unplaced' | 'held', panesHeld: false, focusCalls: 0, fileReads: [] as string[],
+    paneAnswer: 'placed' as 'placed' | 'unplaced' | 'held', panesHeld: false, panesAtCall: false, unplaced: [] as string[], focusCalls: 0, fileReads: [] as string[],
     release: () => { for (const go of heldOpens.splice(0)) go() },
     releasePanes: () => { for (const go of heldPanes.splice(0)) go() },
   }
@@ -243,6 +245,8 @@ function world(on: On, files: Record<string, string>, root = '/repo', mtimes: Re
     seen.panes.push({ id: e.id, title: e.title, focus: e.focus })
     if (seen.refused.includes(e.id)) return { deny: 'test' }
     if (!seen.up.includes(e.id)) seen.up.push(e.id)
+    seen.unplaced = seen.unplaced.filter(id => id !== e.id)
+    if (seen.paneAnswer === 'unplaced') seen.unplaced.push(e.id)
     if (seen.paneAnswer === 'held') return new Promise<{ value: { isPlaced: true } }>(resolve => { heldOpens.push(() => resolve({ value: { isPlaced: true } })) })
     return { value: seen.paneAnswer === 'unplaced' ? { isPlaced: false as const, reason: 'below 144 columns' } : { isPlaced: true as const } }
   })
@@ -250,10 +254,15 @@ function world(on: On, files: Record<string, string>, root = '/repo', mtimes: Re
     seen.closes.push({ id: e.id, origin: e.origin.kind })
     if (seen.refused.includes(e.id)) return { deny: 'test' }
     seen.up = seen.up.filter(id => id !== e.id)
+    seen.unplaced = seen.unplaced.filter(id => id !== e.id)
     return { value: undefined }
   })
   on('ui.panes', () => {
-    const listed = () => ({ value: seen.up.map(id => ({ id, title: id, isShown: true, isFocused: false, isPlaced: true })) })
+    const listed = () => ({ value: seen.up.map(id => ({ id, title: id, isShown: true, isFocused: false, isPlaced: !seen.unplaced.includes(id) })) })
+    if (seen.panesHeld && seen.panesAtCall) {
+      const answer = listed()
+      return new Promise<ReturnType<typeof listed>>(resolve => { heldPanes.push(() => resolve(answer)) })
+    }
     if (seen.panesHeld) return new Promise<ReturnType<typeof listed>>(resolve => { heldPanes.push(() => resolve(listed())) })
     return listed()
   })
@@ -9762,6 +9771,140 @@ test('the Plan card shows a Plan button that always opens the Plan pane with foc
   expect(await planButton()).toBeUndefined()
 })
 
+// The Plan card's hint while the Plan tab is up, as rd.md 10b words it.
+const PLAN_TAB_HINT = 'Plan tab open: Shift+Tab past ✕ to the Plan tab, then Enter (or click it)'
+
+test('the Plan card says where the Plan tab is while it is open', async ($, on) => {
+  const held = heldQuestions(on)
+  const files = { ...planRepo(), ...planTask('alpha', 'PLANNING') }
+  const seen = world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  const was = { toasts: seen.toasts.length, notified: seen.notified.length }
+  // A mount at `columns`: the hint's rows (the Text in each `plan-tab-hint-*` Box), every Text that holds
+  // `Plan tab open`, and the pane's Button keys.
+  const drawn = async (columns = 50) => {
+    const pane = await $.ui.mount(paneAt(columns))
+    const texts = await pane.findAll({ type: 'Text' })
+    const rows = (await pane.findAll({ type: 'Box' })).filter(b => b.key?.startsWith('plan-tab-hint-'))
+    const out = {
+      hint: rows.map(b => ({ text: b.text, props: (b.children.find(isDrawing)?.props ?? {}) as Record<string, unknown> })),
+      holding: texts.filter(x => x.text.includes('Plan tab open')),
+      buttons: (await pane.findAll({ type: 'Button' })).map(b => b.key ?? '').sort(),
+    }
+    await pane.unmount()
+    return out
+  }
+  const isShown = async () => (await drawn()).holding.length > 0
+
+  // A placed press: the next mounts, with no refresh between, draw the hint as dim Text wrapped to the card's room.
+  await pressPlan($)
+  await settle()
+  const shown = { 50: await drawn(50), 90: await drawn(90) }
+  for (const columns of [50, 90] as const) {
+    const { hint } = shown[columns]
+    expect(hint.length).toBeGreaterThan(0)
+    expect(hint.every(x => x.props.dimColor === true)).toBe(true)
+    expect(hint.map(x => x.text).join(' ')).toBe(PLAN_TAB_HINT)
+    for (const x of hint) expect(cellWidth(x.text)).toBeLessThanOrEqual(columns - 4)
+  }
+  expect(shown[50].hint.length).toBeGreaterThan(1)
+
+  // Each clear starts from a drawn row.
+  const placedPress = async () => {
+    seen.refused = []
+    seen.paneAnswer = 'placed'
+    seen.unplaced = []
+    await pressPlan($)
+    await settle()
+    expect(await isShown()).toBe(true)
+  }
+  const isCleared = async (why: string) => expect({ why, holding: (await drawn()).holding.length }).toEqual({ why, holding: 0 })
+  const show = async (slug: string) => {
+    Object.assign(files, onBranch(slug))
+    await rereadTask($)
+  }
+
+  await placedPress()
+  seen.refused = [PLAN_ID]
+  await pressPlan($)
+  await settle()
+  await isCleared('a refused open')
+  // The row is plain Text: the card's buttons are the same with and without it.
+  expect((await drawn()).buttons).toEqual(shown[50].buttons)
+
+  await placedPress()
+  seen.paneAnswer = 'unplaced'
+  await pressPlan($)
+  await settle()
+  await isCleared('an unplaced open')
+
+  await placedPress()
+  seen.up = seen.up.filter(id => id !== PLAN_ID)
+  await rereadTask($)
+  await isCleared('a refresh with the pane absent')
+
+  // Listed but undrawn, with no open.
+  await placedPress()
+  seen.unplaced.push(PLAN_ID)
+  await rereadTask($)
+  await isCleared('a refresh with the pane unplaced')
+
+  await placedPress()
+  seen.paneAnswer = 'unplaced'
+  const asked = ask($)
+  await settle()
+  await settle()
+  await rereadTask($)
+  await isCleared('an unplaced open at the question')
+  held.answer()
+  await asked
+
+  // A refresh whose pane list was read before a close: it lists the pane placed, and another refresh closes the
+  // pane, as alpha comes on show, before that answer arrives.
+  await placedPress()
+  seen.panesHeld = seen.panesAtCall = true
+  await rereadTask($)
+  seen.panesHeld = false
+  seen.panesAtCall = false
+  const closes = planCloses(seen)
+  await show('alpha')
+  expect(planCloses(seen)).toBe(closes + 1)
+  await isCleared('the close of a task no longer on show')
+  seen.releasePanes()
+  await settle()
+  await settle()
+  await isCleared('a pane list read before a close')
+
+  // Each path sets it, from a cleared mark, alpha on show. The question's own open:
+  const clear = async () => {
+    seen.up = seen.up.filter(id => id !== PLAN_ID)
+    await rereadTask($)
+    expect(await isShown()).toBe(false)
+  }
+  seen.paneAnswer = 'placed'
+  const asking = ask($)
+  await settle()
+  await settle()
+  expect(await isShown()).toBe(true)
+  held.answer()
+  await asking
+  await clear()
+  // A refresh that finds the pane up and placed, as after a reload.
+  seen.up = [...seen.up, PLAN_ID]
+  await rereadTask($)
+  expect(await isShown()).toBe(true)
+  await clear()
+  // A press while BUILDING.
+  files['.tasks/alpha/state.md'] = state('BUILDING')
+  await rereadTask($)
+  await pressPlan($)
+  await settle()
+  expect(await isShown()).toBe(true)
+
+  // No toast and no announcement, all along.
+  expect({ toasts: seen.toasts.length, notified: seen.notified.length }).toEqual(was)
+})
+
 test('the Plan pane closes once the task is past BUILDING or no longer on show', async ($, on) => {
   const written = planTabWrites(on)
   const files = { ...planRepo(), ...planTask('alpha', 'PLANNING'), ...planTask('beta', 'PLANNING') }
@@ -9914,7 +10057,7 @@ test('the Plan pane rereads the plan when the plan skill waits for the saved fil
   on('agent.spawn', (_, e) => ({ model: 'claude-opus-5-5', agentId: e.tool_use_id }))
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   const steps = async () => written.last()?.value?.view?.plan.steps.map(s => s.n)
-  expect(written.last()?.shape).toBe('plantab-1')
+  expect(written.last()?.shape).toBe('plantab-2')
   expect(await steps()).toEqual([1, 2, 3, 4])
 
   // The hook saves plan.md with no Write event; the skill's wait for it rereads it.

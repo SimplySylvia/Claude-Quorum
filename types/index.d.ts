@@ -362,8 +362,10 @@ export type PlanView = {
   rounds: { n: number; ids: string[] }[]
 }
 
-// The Plan pane's atom: the task it was opened for ('' for none recorded) and the view.
-export type PlanTab = { openedFor: string; view: PlanView | null }
+// The Plan pane's atom: the task it was opened for ('' for none recorded), the view, and `isUp`, whether the pane was
+// last seen placed. A placed open or a refresh's placed listing sets it. A refused or unplaced open, any `ui.close` of
+// the pane, or a refresh that doesn't list it placed clears it.
+export type PlanTab = { openedFor: string; view: PlanView | null; isUp: boolean }
 
 // A requirement and the plan steps whose `requirements:` name it (a lettered `4b` counts as 4).
 export type PlanCoverage = { n: string; title: string; steps: number[] }
@@ -414,7 +416,7 @@ declare module 'claude-code' {
       // This session's /quorum:run, as its marker reads; null outside a run.
       run: Shaped<RunMarker | null>
       // The Plan pane: `openedFor`, the slug of the task it was last opened for ('' for none recorded), and `view`,
-      // the plan on show while the task is PLANNING or BUILDING, else null.
+      // the plan on show while the task is PLANNING or BUILDING, else null, and `isUp`, whether the pane was last seen placed.
       plantab: Shaped<PlanTab | null>
     }
   }
