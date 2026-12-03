@@ -1,5 +1,5 @@
 // The types of plan-md.js, the dependency-free readers of a task's files every plan view shares: plan.md, and the
-// files.tsv and survivors readers beside it (the module itself is plain JavaScript).
+// files.tsv, survivors, ticket.md and rd.md readers beside it (the module itself is plain JavaScript).
 
 import type { FileList, KeptFinding, PlanStep } from '../../types'
 
@@ -66,6 +66,23 @@ export type ParsedPlan = {
   contract: { endpoint: { method: string; path: string }; items: ContractItem[] }
 }
 
+// .tasks/<slug>/ticket.md (bin/quorum-ticket save): the header fields, null for `none` or empty, the URL only as an
+// https link of at most 2,048 characters; the `> `-quoted Summary lines joined with \n; and the AC<n> criteria.
+export type TicketMd = {
+  tracker: string | null
+  id: string | null
+  url: string | null
+  title: string | null
+  status: string | null
+  priority: string | null
+  snapshot: string | null
+  summary: string
+  criteria: { id: string; text: string }[]
+}
+
+// A `## Ticket criteria` line of rd.md (bin/quorum-validate's grammar): mapped to requirements, or left out with why.
+export type TicketCriterion = { id: string; reqs: string[] } | { id: string; leftOut: string }
+
 export function countPlanSteps(plan: string): number
 export function parsePlanSteps(plan: string): PlanStep[]
 export function section(text: string, heading: string): string[]
@@ -76,3 +93,5 @@ export function stripControls(text: string): string
 export function parseFileList(text: string): FileList | null
 export function keptFindings(text: string): KeptFinding[]
 export function findingsInSpan<T extends { path: string; line: number | null }>(findings: T[], planPath: string, from: number, to: number): T[]
+export function parseTicketMd(text: string): TicketMd | null
+export function parseTicketCriteria(rd: string): TicketCriterion[] | null

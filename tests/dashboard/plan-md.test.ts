@@ -8,6 +8,7 @@ import * as tree from '../../hooks/dashboard/tree'
 import type { FindingsView, TreeFinding } from '../../types'
 import { DEMO_PLAN } from './fixtures/demo-plan'
 import { PLAN_FULL } from './fixtures/plan-full'
+import { RD_TICKET, TICKET_MD } from './fixtures/plan-tab'
 
 // Each assert reads a field through the name plan-md.d.ts declares, so a declared name the module doesn't return
 // fails the type check or the test.
@@ -233,4 +234,60 @@ Confidence: 40
     { tag: 'NIT', loc: '.tasks/t/plan.md:30', title: 'wording', confidence: 40, security: null },
   ])
   expect('id' in (kept[1] ?? {})).toBe(false)
+})
+
+test('parseTicketMd reads every ticket.md field and gates the link', () => {
+  const t = md.parseTicketMd(TICKET_MD)
+  expect(t).toEqual({
+    tracker: 'github',
+    id: 'octo/app#12',
+    url: 'https://github.com/octo/app/issues/12',
+    title: 'Export the report as CSV',
+    status: 'open',
+    priority: 'P2',
+    snapshot: '2026-12-02',
+    summary: 'line one\nline two',
+    criteria: [
+      { id: 'AC1', text: 'The report downloads as a CSV file.' },
+      { id: 'AC2', text: 'Commas in a field are quoted.' },
+      { id: 'AC3', text: 'The header row names every column.' },
+    ],
+  })
+
+  const withUrl = (url: string) => TICKET_MD.replace('https://github.com/octo/app/issues/12', url)
+  for (const bad of ['javascript:alert(1)', 'http://x', 'file:///etc/passwd', 'none'])
+    expect(md.parseTicketMd(withUrl(bad))?.url).toBeNull()
+  const at2048 = 'https://x.example/' + 'a'.repeat(2048 - 'https://x.example/'.length)
+  expect(at2048).toHaveLength(2048)
+  expect(md.parseTicketMd(withUrl(at2048))?.url).toBe(at2048)
+  expect(md.parseTicketMd(withUrl(at2048 + 'a'))?.url).toBeNull()
+
+  const hostile = md.parseTicketMd(TICKET_MD.replace('Export the report', 'Export \u001b[31mthe\u0007 report\u009b'))
+  expect(hostile?.title).toBe('Export [31mthe report as CSV')
+
+  const none = TICKET_MD.replace(/## Acceptance criteria[\s\S]*$/, '## Acceptance criteria\n- none: the ticket lists no acceptance criteria\n')
+  expect(md.parseTicketMd(none)?.criteria).toEqual([])
+  expect(md.parseTicketMd(TICKET_MD.replace('- **Priority:** P2', '- **Priority:** none'))?.priority).toBeNull()
+
+  expect(md.parseTicketMd('')).toBeNull()
+  expect(md.parseTicketMd(' \n\n')).toBeNull()
+})
+
+test('parseTicketCriteria reads mapped and left-out criteria', () => {
+  expect(md.parseTicketCriteria(RD_TICKET)).toEqual([
+    { id: 'AC1', reqs: ['2', '4b'] },
+    { id: 'AC2', leftOut: 'not in this release' },
+    { id: 'AC3', reqs: ['3'] },
+  ])
+
+  const crit = (lines: string) => RD_TICKET.replace(/## Ticket criteria\n[\s\S]*?\n\n/, `## Ticket criteria\n${lines}\n\n`)
+  expect(md.parseTicketCriteria(crit('- none: the task has no ticket criteria'))).toEqual([])
+  expect(md.parseTicketCriteria(crit('- AC1 → 2\n- AC2 → two, 3\n- AC3 → left out:  \n- AC4 2\n- AC5 → 5'))).toEqual([
+    { id: 'AC1', reqs: ['2'] },
+    { id: 'AC5', reqs: ['5'] },
+  ])
+  expect(md.parseTicketCriteria(crit('- AC2 → left out: not \u001bin this\u0007 release'))).toEqual([
+    { id: 'AC2', leftOut: 'not in this release' },
+  ])
+  expect(md.parseTicketCriteria(RD_TICKET.replace('## Ticket criteria', '## Criteria'))).toBeNull()
 })

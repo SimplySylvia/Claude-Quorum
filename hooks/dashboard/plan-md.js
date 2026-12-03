@@ -1,6 +1,7 @@
-// The dependency-free readers of a task's files every plan view shares: plan.md, and the files.tsv and survivors
-// readers beside it. The dashboard imports it, and plan.html inlines it as is in a <script type="module">. So it is
-// plain JavaScript: no imports, no type syntax, and no Node or browser globals. Its types are in plan-md.d.ts.
+// The dependency-free readers of a task's files every plan view shares: plan.md, and the files.tsv, survivors,
+// ticket.md and rd.md readers beside it. The dashboard imports it, and plan.html inlines it as is in a
+// <script type="module">. So it is plain JavaScript: no imports, no type syntax, and no Node or browser globals. Its
+// types are in plan-md.d.ts.
 //
 // Comments in plan.md: a same-line <!-- … --> is removed from a value, and a line inside a multi-line <!-- … -->
 // block is never read as a field, heading, bullet, risk or Changes line. Fenced blocks are read as code only.
@@ -410,4 +411,64 @@ export function keptFindings(text) {
 // included; an item without a line is in no span.
 export function findingsInSpan(findings, planPath, from, to) {
   return findings.filter(f => f.path === planPath && f.line !== null && f.line >= from && f.line <= to)
+}
+
+// .tasks/<slug>/ticket.md, in the format bin/quorum-ticket save writes: the `- **<Field>:** ` lines before the first
+// `## ` line, `none` or empty giving null; `url` only when it is an https link of at most 2,048 characters (the
+// engine's Link href limit); the Summary's `> ` lines joined with \n; and each `- AC<n>: <text>` criterion. Every
+// string is stripped of control characters. An empty or blank text is no ticket (null).
+export function parseTicketMd(text) {
+  if (text.trim() === '') return null
+  const lines = text.split('\n')
+  const end = lines.findIndex(l => l.startsWith('## '))
+  const head = end < 0 ? lines : lines.slice(0, end)
+  const field = name => {
+    const line = head.find(l => l.startsWith(`- **${name}:** `) || l === `- **${name}:**`)
+    const v = line === undefined ? '' : stripControls(line.slice(`- **${name}:**`.length)).trim()
+    return v === '' || v === 'none' ? null : v
+  }
+  const url = field('URL')
+  const summary = section(text, 'Summary').filter(l => l.startsWith('>')).map(l => stripControls(l.replace(/^> ?/, '')))
+  const criteria = []
+  for (const l of section(text, 'Acceptance criteria')) {
+    const m = /^- (AC\d+): (.*)$/.exec(l)
+    if (m) criteria.push({ id: m[1] ?? '', text: stripControls(m[2] ?? '').trim() })
+  }
+  return {
+    tracker: field('Tracker'),
+    id: field('ID'),
+    url: url !== null && /^https:\/\/\S+$/.test(url) && url.length <= 2048 ? url : null,
+    title: field('Title'),
+    status: field('Status'),
+    priority: field('Priority'),
+    snapshot: field('Snapshot'),
+    summary: summary.join('\n'),
+    criteria,
+  }
+}
+
+// rd.md's `## Ticket criteria`, in bin/quorum-validate's ticket_criteria grammar: `- AC<n> → <n>, <n><letter>` maps
+// a criterion to requirements, `- AC<n> → left out: <why>` leaves it out, and `- none: …` and any other line give no
+// entry. Every string is stripped of control characters. No such section is null.
+export function parseTicketCriteria(rd) {
+  if (!rd.split('\n').some(l => l.trim() === '## Ticket criteria')) return null
+  const out = []
+  for (const raw of section(rd, 'Ticket criteria')) {
+    if (!raw.startsWith('- ')) continue
+    const l = stripControls(raw).replace(/[ \t]+$/, '')
+    if (l.startsWith('- none:')) continue
+    const m = /^- (AC\d+) → (.*)$/.exec(l)
+    if (!m) continue
+    const id = m[1] ?? ''
+    const rest = m[2] ?? ''
+    const out1 = /^left out:[ \t]*(.*)$/.exec(rest)
+    if (out1) {
+      const why = (out1[1] ?? '').trim()
+      if (why !== '') out.push({ id, leftOut: why })
+      continue
+    }
+    const reqs = rest.split(', ')
+    if (reqs.every(r => /^\d+[a-z]?$/.test(r))) out.push({ id, reqs })
+  }
+  return out
 }
