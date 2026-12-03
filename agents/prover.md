@@ -119,17 +119,25 @@ runs, the result is `NOT CHECKED (git does not run: <the error>)` in place of SK
    `CLAUDE.md`'s mode with `git -C "$W" ls-files -s -- CLAUDE.md`, not from the filesystem: where
    `core.symlinks=false`, a symlink is checked out as a plain file.
    - **No line** (no `CLAUDE.md` in `$W`): count neither a target nor `AGENTS.md`, and run no import check.
-   - **Mode `120000`** (a symlink): its target is the first line of `git -C "$W" cat-file -p <blob id>`, less a
-     leading `./`. A target that is absolute, has a drive letter or has a `..` part gives
-     `NOT CHECKED (CLAUDE.md's target <target> is outside the repo)`. Otherwise count the target. Don't run
-     `quorum-imports-agents`.
+   - **Mode `120000`** (a symlink): its target is the first line of `git -C "$W" cat-file -p <blob id>`. Resolve it
+     lexically from the link's folder, the repo root, as `quorum-branch`'s `resolve_target` does: split it on `/`
+     only (never glob-expand a part), drop empty and `.` parts, and let each `..` remove the part before it. In the
+     reasons below, `<target>` is the target as the link stores it.
+     - A target that is absolute or has a drive letter, or a `..` with no part before it to remove (it climbs out of
+       the repo), gives `NOT CHECKED (CLAUDE.md's target <target> is outside the repo)`.
+     - An empty result, or a folder a `..` cancels for which `git -C "$W" --literal-pathspecs ls-files -- "<folder>/"`
+       lists nothing (the link would dangle in the merge), gives
+       `NOT CHECKED (CLAUDE.md's target <target> would not resolve in the merge)`.
+     - Otherwise count the resolved target. Don't run `quorum-imports-agents`.
    - **Any other mode:** run `quorum-imports-agents "$W/CLAUDE.md"`. Exit 0 counts `AGENTS.md`, exit 1 doesn't, and
      exit 2 gives `NOT CHECKED (cannot read CLAUDE.md)`.
    - **Then**, for `CLAUDE.md`, the file counted above and `.claude/hooks/verify-completion.sh`: a file that is in
      the main working tree but not in `$W` gives `NOT CHECKED (<file> is not committed)`. No
      `.claude/hooks/verify-completion.sh` in `$W` gives `NOT CHECKED (no check script at the merge)`.
-5. Read the environment setup from `$W/CLAUDE.md` and the files it imports with `@`, such as `$W/AGENTS.md` (the
-   committed ones, not the main working tree's), and run it in `$W` when they name one. A failure gives
+5. Read the environment setup from `$W/<resolved target>` (step 4's rule) when `CLAUDE.md` is mode `120000`, and
+   from `$W/CLAUDE.md` otherwise (where `core.symlinks=false`, a symlinked `CLAUDE.md` holds only its target's
+   path), plus the files it imports with `@`, such as `$W/AGENTS.md` (the committed ones, not the main working
+   tree's), and run it in `$W` when they name one. A failure gives
    `NOT CHECKED (setup failed: <the error line>)`.
 6. Run `bash .claude/hooks/verify-completion.sh` in `$W`, and nothing else. Exit 0 is `PASS`; any other exit is
    `FAIL`.
