@@ -69,7 +69,8 @@ copy with `/plugin marketplace update`.
   a finding's `id`, `parsePlan` drops placeholder bullets (`None`, `None apply`, `Not applicable …`) from its lists,
   and a step's `4b` requirement counts as requirement 4.
 - **`assets/src/dashboard-demo.sh --stage plan`** builds a demo task waiting for plan approval, with a ticket, a
-  plan in the new format and a first plan-review round answered.
+  plan in the new format and a first plan-review round answered. `-h` or `--help` prints the script's help, which
+  names every stage, and the flags may come before or after the folder.
 
 ### Changed
 

@@ -162,7 +162,8 @@ motion, to viewers who ask for reduced motion.
 LOW one building in its own git worktree for the pane's **Other tasks** list, so you
 can see the dashboard and the band above the prompt without running a real task, and screenshot them for the README. It writes
 every file as the skills would have saved it and calls no model. `--map`, with any stage, also writes the map
-`map-csv-everywhere/` and makes csv-export its task 1:
+`map-csv-everywhere/` and makes csv-export its task 1. The flags may come before or after the folder, and `--help`
+prints what each stage holds:
 
 ```bash
 assets/src/dashboard-demo.sh /tmp/quorum-demo --stage plan    # PLANNING with a ticket, plan review round 1 answered

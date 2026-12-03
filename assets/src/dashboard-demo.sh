@@ -3,6 +3,7 @@
 #
 #   assets/src/dashboard-demo.sh DEST [--stage plan|review|blind|done] [--map]
 #
+# The flags may come before or after DEST; -h or --help prints this help.
 # DEST becomes the sales-app fixture, bootstrapped for Quorum, on the branch feat/csv-export (main at the plan stage),
 # with a MEDIUM task "csv-export" whose files are what the skills would have saved by then:
 #   plan    PLANNING after plan review round 1: a ticket, a four-step plan revised to answer round 1's two
@@ -23,17 +24,20 @@ set -euo pipefail
 
 die() { echo "dashboard-demo.sh: $*" >&2; exit 1; }
 
-dest=${1:-}; [ -n "$dest" ] || die "usage: dashboard-demo.sh DEST [--stage plan|review|blind|done] [--map]"
-shift
+usage="usage: dashboard-demo.sh DEST [--stage plan|review|blind|done] [--map] (--help for more)"
+dest=
 stage=review
 map=0
 while [ $# -gt 0 ]; do
   case "$1" in
-    --stage) stage=${2:-}; shift 2 ;;
+    -h|--help) sed -n '2,/^# Bash 3.2/{s/^# \{0,1\}//;p;}' "$0"; exit 0 ;;
+    --stage) stage=${2:-}; shift $(($# > 1 ? 2 : 1)) ;;
     --map) map=1; shift ;;
-    *) die "unknown argument: $1" ;;
+    -*) die "unknown argument: $1" ;;
+    *) [ -z "$dest" ] || die "unknown argument: $1"; dest=$1; shift ;;
   esac
 done
+[ -n "$dest" ] || die "$usage"
 case "$stage" in plan|review|blind|done) ;; *) die "unknown stage: $stage (plan, review, blind, done)" ;; esac
 [ ! -e "$dest" ] || die "$dest already exists"
 

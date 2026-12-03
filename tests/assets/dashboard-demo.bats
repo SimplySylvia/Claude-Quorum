@@ -58,6 +58,25 @@ state() { CLAUDE_PROJECT_DIR="$DEMO/$1" "$BIN/quorum-state" --task csv-export "$
   run "$SCRIPT" "$DEMO/x" --stage shipping;   [ "$status" -eq 1 ]
 }
 
+@test "--help and -h print the help, naming every stage, and build nothing" {
+  for flag in --help -h; do
+    run "$SCRIPT" "$flag"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"dashboard-demo.sh DEST [--stage plan|review|blind|done] [--map]"* ]]
+    [[ "$output" == *"PLANNING after plan review round 1"* ]]
+    [[ "$output" != *"#"* ]]
+    [ ! -e "$flag" ]
+  done
+}
+
+@test "flags may come before DEST" {
+  run "$SCRIPT" --stage plan "$DEMO/plan"
+  [ "$status" -eq 0 ]
+  run state plan get status; [ "$output" = "PLANNING" ]
+  run "$SCRIPT" --stage blind;  [ "$status" -eq 1 ]; [[ "$output" == *"usage:"* ]]
+  run "$SCRIPT" "$DEMO/a" "$DEMO/b"; [ "$status" -eq 1 ]; [[ "$output" == *"unknown argument"* ]]
+}
+
 @test "review: files.tsv lists an unplanned file and a fix awaiting re-review" {
   run "$SCRIPT" "$DEMO/review"
   [ "$status" -eq 0 ]
