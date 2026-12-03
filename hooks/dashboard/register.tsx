@@ -74,8 +74,9 @@ let flash: Timer | null = null
 // nor after one started since it looked. Memory only; a session start leaves both.
 let planOpening = 0
 let planOpens = 0
-// Closes of `quorum-plan` seen: bumped first thing in the `ui.close` hook, which hears the person's and other
-// plugins' closes, and by syncPlanPane as it makes its own, which the mod's own hooks don't hear. Memory only.
+// Closes of `quorum-plan` seen: bumped by the `ui.close` hook, which hears the person's and other plugins' closes,
+// and by syncPlanPane as it makes its own, which the mod's own hooks don't hear; each bumps it once before the close
+// and once after it takes effect, so a check whose pane list straddles the close sees a change. Memory only.
 let planShuts = 0
 const FLASH_MS = 2500
 // How long an announcement's toast stays. The quiet toasts keep Claude Code's default.
@@ -997,6 +998,7 @@ async function syncPlanPane($: EngineInterface, t: Snapshot | null): Promise<voi
       if (isDone) {
         planShuts++
         await $.ui.close({ id: PLAN_PANE })
+        planShuts++
         await update($, planTab, p => (p && p.openedFor === judged ? { ...p, openedFor: '', isUp: false } : p))
         shut = planShuts
         listed = (await $.ui.panes()).find(p => p.id === PLAN_PANE)
@@ -1034,8 +1036,8 @@ export const register: Register = (on, options) => {
   })
 
   // A close of the Plan pane, whatever its origin (the person's or another plugin's; the mod's own closes don't reach
-  // its own hooks, so syncPlanPane counts those): count it, clear the `isUp` mark, and pass the close on. A failed
-  // write is caught, so the close is never refused or held past it.
+  // its own hooks, so syncPlanPane counts those): count it, clear the `isUp` mark, pass the close on, and count it
+  // again once the close has taken effect. A failed write is caught, so the close is never refused or held past it.
   on('ui.close', { id: PLAN_PANE }, async ($, e, next) => {
     planShuts++
     try {
@@ -1043,7 +1045,11 @@ export const register: Register = (on, options) => {
     } catch {
       // The next refresh reads the pane list again.
     }
-    return next(e)
+    try {
+      return await next(e)
+    } finally {
+      planShuts++
+    }
   })
 
   on('command.run', { command: COMMAND }, async $ => {

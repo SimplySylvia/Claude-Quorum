@@ -158,19 +158,22 @@ const settle = async () => {
 // `seen.refused` have their open and close answer `{ deny }`. `seen.unplaced` holds the ids `ui.panes` lists with
 // `isPlaced: false`: an unplaced open adds its id, any other open or close that isn't refused removes it, and a test
 // may write it. While `seen.panesHeld` is true each `ui.panes` answer waits for `seen.releasePanes()`; it is built at
-// that release, or when the call is made if `seen.panesAtCall` is true too. `seen.focusCalls` counts `ui.focus` calls; `seen.fileReads` lists the paths
+// that release, or when the call is made if `seen.panesAtCall` is true too. While `seen.closesHeld` is true a close
+// that isn't refused is recorded at once but takes effect, and answers, only at `seen.releaseCloses()`. `seen.focusCalls` counts `ui.focus` calls; `seen.fileReads` lists the paths
 // `fs.read` was asked for (`seen.reads` also has the exists, stat and list calls).
 function world(on: On, files: Record<string, string>, root = '/repo', mtimes: Record<string, number> = {}, links: string[] = [], o: { cwd?: string; clock?: false } = {}) {
   const seen = {
     status: [] as (string | undefined)[], toasts: [] as string[], toastMs: [] as (number | undefined)[], notified: [] as string[], session: 'sess-a',
     notify: 'sent' as 'sent' | 'bell' | 'unsent' | 'reject' | 'throw' | 'held', held: [] as ((answer: UiNotifyResult) => void)[], toastFails: '' as '' | 'throw' | 'deny', copyFails: '' as '' | 'throw' | 'deny', opened: 0, ticks: 0, live: [] as string[], listedAs: {} as Record<string, { type?: string; status?: AgentStatus }>, listed: 0, listFails: false, copied: [] as string[], filled: [] as string[], draft: '', reads: [] as string[], writes: [] as string[],
     panes: [] as { id: string; title: string | undefined; focus: true | undefined }[], closes: [] as { id: string; origin: string }[], up: [] as string[], refused: [] as string[],
-    paneAnswer: 'placed' as 'placed' | 'unplaced' | 'held', panesHeld: false, panesAtCall: false, unplaced: [] as string[], focusCalls: 0, fileReads: [] as string[],
+    paneAnswer: 'placed' as 'placed' | 'unplaced' | 'held', panesHeld: false, panesAtCall: false, closesHeld: false, unplaced: [] as string[], focusCalls: 0, fileReads: [] as string[],
     release: () => { for (const go of heldOpens.splice(0)) go() },
     releasePanes: () => { for (const go of heldPanes.splice(0)) go() },
+    releaseCloses: () => { for (const go of heldCloses.splice(0)) go() },
   }
   const heldOpens: (() => void)[] = []
   const heldPanes: (() => void)[] = []
+  const heldCloses: (() => void)[] = []
   // Paths are relative to `root`, or absolute (a worktree's session reads the main working tree's .tasks/).
   const abs = (path: string) => (path.startsWith('/') ? path : `${root}/${path}`)
   // The path the engine asked for, in the POSIX form `files` is keyed by: on Windows it resolves `/repo/x` to
@@ -254,9 +257,13 @@ function world(on: On, files: Record<string, string>, root = '/repo', mtimes: Re
   on('ui.close', (_, e) => {
     seen.closes.push({ id: e.id, origin: e.origin.kind })
     if (seen.refused.includes(e.id)) return { deny: 'test' }
-    seen.up = seen.up.filter(id => id !== e.id)
-    seen.unplaced = seen.unplaced.filter(id => id !== e.id)
-    return { value: undefined }
+    const apply = () => {
+      seen.up = seen.up.filter(id => id !== e.id)
+      seen.unplaced = seen.unplaced.filter(id => id !== e.id)
+      return { value: undefined }
+    }
+    if (seen.closesHeld) return new Promise<ReturnType<typeof apply>>(resolve => { heldCloses.push(() => resolve(apply())) })
+    return apply()
   })
   on('ui.panes', () => {
     const listed = () => ({ value: seen.up.map(id => ({ id, title: id, isShown: true, isFocused: false, isPlaced: !seen.unplaced.includes(id) })) })
@@ -9880,6 +9887,27 @@ test('the Plan card says where the Plan tab is while it is open', async ($, on) 
   await settle()
   await settle()
   await isCleared('a pane list read before a close')
+
+  // A refresh that starts during another refresh's close, after that close is counted but before it takes effect:
+  // its pane list, read then, lists the pane placed, and arrives after the close has cleared the mark.
+  await placedPress()
+  seen.closesHeld = true
+  await show('export-csv')
+  expect(planCloses(seen)).toBe(closes + 2)
+  seen.closesHeld = false
+  seen.panesHeld = seen.panesAtCall = true
+  await rereadTask($)
+  seen.panesHeld = false
+  seen.panesAtCall = false
+  seen.releaseCloses()
+  await settle()
+  await settle()
+  await isCleared('the close of the press\'s task, no longer on show')
+  seen.releasePanes()
+  await settle()
+  await settle()
+  await isCleared('a pane list read during a close')
+  await show('alpha')
 
   // Each path sets it, from a cleared mark, alpha on show. The question's own open:
   const clear = async () => {
