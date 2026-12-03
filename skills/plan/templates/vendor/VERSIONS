@@ -1,0 +1,6 @@
+# file	package	version	tarball-url	path-in-tarball	sha256
+marked.umd.js	marked	18.4.0	https://registry.npmjs.org/marked/-/marked-18.4.0.tgz	package/lib/marked.umd.js	ab94b9fb8f0be18b3f0e3e25982653014149e36edde6a16367e327f10e273bdc
+LICENSE.md	marked	18.4.0	https://registry.npmjs.org/marked/-/marked-18.4.0.tgz	package/LICENSE	8e3a3f82f59a60958f56ca08f445647c32a4733dc7ca6c2c46f6eb898471ab9c
+purify.min.js	dompurify	3.5.1	https://registry.npmjs.org/dompurify/-/dompurify-3.5.1.tgz	package/dist/purify.min.js	a13be6d8a4a810f42894a3112b219d642e403146100afee22d923a0ae9476d64
+LICENSE	dompurify	3.5.1	https://registry.npmjs.org/dompurify/-/dompurify-3.5.1.tgz	package/LICENSE	cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+LICENSE-MPL	dompurify	3.5.1	https://registry.npmjs.org/dompurify/-/dompurify-3.5.1.tgz	package/LICENSE-MPL	fab3dd6bdab226f1c08630b1dd917e11fcb4ec5e1e020e2c16f83a0a13863e85

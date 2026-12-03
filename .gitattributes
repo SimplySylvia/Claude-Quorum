@@ -1,2 +1,4 @@
 # Every text file checks out with LF on every platform: shellcheck and `claude plugin validate` reject CRLF.
 * text=auto eol=lf
+# Vendored libraries stay byte for byte as npm published them (pinned by sha256 in vendor/VERSIONS).
+skills/plan/templates/vendor/** -text
