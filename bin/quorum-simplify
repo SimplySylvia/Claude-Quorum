@@ -25,14 +25,16 @@
 # branch. A call that refuses writes nothing.
 #
 # mark refuses (exit 1) with no whole record, when it has run already, once guard has run (its scan/ is there), and
-# when a tracked file or the index differs from the record's head (the pass has started). It exits 2, as guard
-# does, when HEAD or the branch moved. A call that refuses writes nothing; start does not write the lists.
+# when a tracked file or the index differs from the record's head (a change made after start, usually by the first
+# check run). It exits 2, as guard does, when HEAD or the branch moved. A call that refuses writes nothing; start
+# does not write the lists.
 #
 # A file the pass created is an untracked path, ignored now or not, that is in neither `untracked` nor `ignored`,
 # other than .claude/settings.local.json and those under .tasks/ or .claude/worktrees/. guard counts each as a hit,
 # `<path>: a file the pass created` (a fixed file keeps its own line), and, after putting the tree back, removes it
 # and says `quorum-simplify: removed <path>`; a created file the pass staged is removed too, and a nested repo, which
-# git lists as `<path>/`, is removed whole. A path it can't remove is named, the rest are still removed, and guard
+# git lists as `<path>/`, is removed whole, unless it holds a path in mark's lists (a folder there at mark made a
+# repo), which is named and kept. A path it can't remove or keeps is named, the rest are still removed, and guard
 # exits 2. A tracked file the pass unstaged (git rm --cached) is a staged hit, not a created one. undo removes none: it
 # says `quorum-simplify: left in place: <path> (check and delete)` for each untracked, not ignored one. With no
 # `untracked` (no mark yet, or a record from before mark) guard changes nothing and exits 2, and undo names none.
@@ -575,12 +577,18 @@ guard_cmd() {
 # remove_created PATH: remove a path the pass created, and name it as git listed it. Only guard's hit path calls it.
 # git lists a nested repo (one the pass made with `git init` or `git clone`) as one path that ends in a slash: that
 # folder is removed whole, by its name without the slash, and only when it is a real folder, never a link, so rm
-# never follows a link out of the tree. Any other path is removed as one file. A path that can't be removed is named
-# and counted in NOT_REMOVED, and the next one is still tried.
+# never follows a link out of the tree. A folder that held files at mark (one of mark's lists has a path under it,
+# made a repo during the pass) is not removed: it is named and counted. Any other path is removed as one file. A path
+# that can't be removed is named and counted in NOT_REMOVED, and the next one is still tried.
 remove_created() {
   local p=$1 rc=0
   case "$p" in
     */)
+      if held_at_mark "$p"; then
+        NOT_REMOVED=$((NOT_REMOVED + 1))
+        echo "quorum-simplify: cannot remove ${1//$NL/?}: it holds files that were there at mark (check it and delete what the pass made)" >&2 || true
+        return 0
+      fi
       p=${p%/}
       if [ -d "$p" ] && [ ! -L "$p" ]; then rm -rf -- "$p" || rc=$?; else rm -f -- "$p" || rc=$?; fi
       ;;
@@ -592,6 +600,20 @@ remove_created() {
     return 0
   fi
   echo "quorum-simplify: removed ${1//$NL/?}" >&2
+}
+
+# held_at_mark DIR/: true when a path in mark's untracked or ignored list starts with DIR/, or when a list that is
+# there can't be read, so a folder is never removed on a guess.
+held_at_mark() {
+  local f e
+  for f in "$REC/untracked" "$REC/ignored"; do
+    if ! there "$f"; then continue; fi
+    if [ ! -r "$f" ]; then return 0; fi
+    while IFS= read -r -d '' e; do
+      case "$e" in "$1"*) return 0 ;; esac
+    done < "$f" || true
+  done
+  return 1
 }
 
 undo_cmd() {

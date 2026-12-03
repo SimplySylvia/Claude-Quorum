@@ -876,6 +876,69 @@ made_nl() {
   created_hit zz.txt
 }
 
+@test "guard: a folder that held files at mark and was made a repo after it is named and kept, exit 2" {
+  simplify start
+  [ "$status" -eq 0 ]
+  # At mark, scratch/old.txt is untracked and cache/old.bin is ignored.
+  mkdir scratch cache
+  echo old > scratch/old.txt
+  echo cache/ >> .git/info/exclude
+  echo old > cache/old.bin
+  allowed_edit
+  git init -q scratch
+  git init -q cache
+  echo new > zz.txt
+  simplify guard
+  [ "$status" -eq 2 ]
+  [ -z "$output" ]
+  hit_line "scratch/: a file the pass created"
+  hit_line "cache/: a file the pass created"
+  hit_line "quorum-simplify: cannot remove scratch/: it holds files that were there at mark (check it and delete what the pass made)"
+  hit_line "quorum-simplify: cannot remove cache/: it holds files that were there at mark (check it and delete what the pass made)"
+  says "2 path(s) the pass created could not be removed"
+  not_says "removed scratch/"
+  not_says "removed cache/"
+  [ "$(cat scratch/old.txt)" = old ]
+  [ "$(cat cache/old.bin)" = old ]
+  created_hit zz.txt
+  git diff --quiet HEAD
+  git diff --cached --quiet HEAD
+  [ "$(cat notes.txt)" = note ]
+  [ -s "$REC/head" ]
+}
+
+@test "guard: a created path that can't be removed is named, the others are still removed, and guard exits 2" {
+  # An rm that fails for stuck.txt and is the real rm for every other call.
+  shim="$BATS_TEST_TMPDIR/rm-shim"; mkdir -p "$shim"
+  real=$(command -v rm)
+  cat > "$shim/rm" <<'SHIM'
+#!/bin/sh
+for a in "$@"; do
+  case "$a" in stuck.txt) exit 1 ;; esac
+done
+exec "$REAL_RM" "$@"
+SHIM
+  chmod +x "$shim/rm"
+  simplify start
+  [ "$status" -eq 0 ]
+  allowed_edit
+  echo new > stuck.txt
+  echo new > zz.txt
+  run --separate-stderr env PATH="$shim:$PATH" REAL_RM="$real" "$BIN/quorum-simplify" guard
+  [ "$status" -eq 2 ]
+  [ -z "$output" ]
+  hit_line "stuck.txt: a file the pass created"
+  hit_line "quorum-simplify: cannot remove stuck.txt, a path the pass created"
+  says "1 path(s) the pass created could not be removed"
+  not_says "removed stuck.txt"
+  [ -e stuck.txt ]
+  created_hit zz.txt
+  git diff --quiet HEAD
+  git diff --cached --quiet HEAD
+  [ "$(cat notes.txt)" = note ]
+  [ -s "$REC/head" ]
+}
+
 @test "guard: a tracked file the pass unstaged with git rm --cached is a staged hit, not a created one, and is kept" {
   simplify start
   [ "$status" -eq 0 ]

@@ -44,7 +44,7 @@
     `info/exclude`. When the first check run changes a tracked file (a rewritten lockfile or snapshot, for
     example), the command stops before the pass too and says so: commit or drop that change, then run it again.
   - **What you see when it undoes:** the script's lines name each file that made it undo the pass and why, and the
-    command repeats them and says every file was put back. A file created during the pass is removed, a nested repo made with `git init` or `git clone` whole, with the line
+    command repeats them and says every file was put back. A file created during the pass is removed, a nested repo made with `git init` or `git clone` whole (one made from a folder that held files at mark is named and kept, and the script exits 2), with the line
     `quorum-simplify: removed <path>`. When the checks fail afterwards, the command puts every tracked file back and
     says which check failed. The files created since `quorum-simplify mark`, which the command runs right after the
     first check run, are then left in place, and each one git doesn't ignore is named with

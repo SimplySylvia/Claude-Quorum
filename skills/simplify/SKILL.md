@@ -53,7 +53,7 @@ never edit it either.
 5. Run `quorum-simplify guard`.
    - **Exit 1:** it found a hit. Each hit is one line, `<path>: <reason>`, and it has put every file back. A file
      created during the pass, including one you made yourself, is a hit, `<path>: a file the pass created`: guard
-     removes it and names it, `quorum-simplify: removed <path>` (a nested repo, `<path>/`, is removed whole). Edit nothing more. In your reply, repeat each hit
+     removes it and names it, `quorum-simplify: removed <path>` (a nested repo, `<path>/`, is removed whole, unless it held files at mark: then guard keeps it, names it and exits 2). Edit nothing more. In your reply, repeat each hit
      path and why, say every file was put back, and repeat each `removed` line. Run `quorum-simplify finish` and
      stop.
    - **Exit 2:** it could not tell. Usually it changed nothing; when its line says the tree was put back, it was.

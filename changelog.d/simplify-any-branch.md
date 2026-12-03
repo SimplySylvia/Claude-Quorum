@@ -8,10 +8,12 @@
   linked worktree, when a record exists, while the main working tree is busy, with no check script
   (`/quorum:init-pipeline` writes it), with uncommitted changes to tracked files, on a detached `HEAD`, on the
   default branch, and on a branch with no commits of its own. `mark` runs once, after the first check run and
-  before the pass edits anything, and adds to the record the lists of the untracked files and of the ignored ones.
+  before the pass edits anything, and adds to the record the lists of the untracked files and of the ignored ones;
+  it refuses when the first check run changed a tracked file, and the pass stops before it starts.
   `guard` runs after the pass and, on a hit, says each hit path and why, puts the tracked files and the fixed files
   (the check script, `.claude/settings.json`, `.claude/quorum.json`) back, and removes each file created since
-  `mark` (a nested repo whole), naming it; a hit is a changed protected path (the check script, a check config, `.claude/settings.json`,
+  `mark` (a nested repo whole, unless it holds files that were there at `mark`: then it is named, kept, and `guard`
+  exits 2), naming it; a hit is a changed protected path (the check script, a check config, `.claude/settings.json`,
   `.claude/quorum.json`, a test path, or a file a `protected_paths` glob names), a changed file the branch's commits
   did not change, a staged change, or a file created since `mark`, ignored or not. With no `mark` yet, `guard`
   changes nothing and exits 2. `undo` puts the tracked files and the fixed files back, removes no untracked file,
