@@ -58,6 +58,16 @@ state() { CLAUDE_PROJECT_DIR="$DEMO/$1" "$BIN/quorum-state" --task csv-export "$
   run "$SCRIPT" "$DEMO/x" --stage shipping;   [ "$status" -eq 1 ]
 }
 
+@test "a --stage with no value says the value is missing and builds nothing" {
+  run "$SCRIPT" "$DEMO/x" --stage
+  [ "$status" -eq 1 ]
+  [ "$output" = "dashboard-demo.sh: --stage needs a value (plan, review, blind, done)" ]
+  run "$SCRIPT" "$DEMO/x" --stage ""
+  [ "$status" -eq 1 ]
+  [ "$output" = "dashboard-demo.sh: --stage needs a value (plan, review, blind, done)" ]
+  [ ! -e "$DEMO/x" ]
+}
+
 @test "--help and -h print the help, naming every stage, and build nothing" {
   for flag in --help -h; do
     run "$SCRIPT" "$flag"

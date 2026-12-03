@@ -31,7 +31,7 @@ map=0
 while [ $# -gt 0 ]; do
   case "$1" in
     -h|--help) sed -n '2,/^# Bash 3.2/{s/^# \{0,1\}//;p;}' "$0"; exit 0 ;;
-    --stage) stage=${2:-}; shift $(($# > 1 ? 2 : 1)) ;;
+    --stage) [ -n "${2:-}" ] || die "--stage needs a value (plan, review, blind, done)"; stage=$2; shift 2 ;;
     --map) map=1; shift ;;
     -*) die "unknown argument: $1" ;;
     *) [ -z "$dest" ] || die "unknown argument: $1"; dest=$1; shift ;;
