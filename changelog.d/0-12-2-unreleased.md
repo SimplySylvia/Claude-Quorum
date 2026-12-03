@@ -30,7 +30,8 @@
   `.tasks/<slug>` is a symlink or, where `ln -s` copies the folder (Git Bash on Windows), a directory junction made
   with `mklink /J`, which needs no administrator right. Where a junction is made, `start` says so on stderr before
   `mklink`'s own line and says what is linked after it; stdout is still the branch and the worktree's path. When
-  neither can be made, `start` moves the task's folder back, removes the worktree if this run added it, says the task can be built in the main working tree, and exits
+  neither can be made, `start` moves the task's folder back, removes the worktree if this run added it, says the
+  task can be built in the main working tree, and exits
   4; the build then builds there. Exit 3 is still for uncommitted bootstrap files only.
 - **`quorum-branch start` and `remove` refuse before they touch anything.** Each refusal exits 1, says what is
   wrong and changes nothing. `start` refuses: an invalid slug; a real folder on both sides; a folder left
