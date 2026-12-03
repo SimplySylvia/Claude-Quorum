@@ -18,8 +18,9 @@
 # usual test, lint, type-check, and format configs at any depth (tsconfig*.json, eslint, prettier, biome, jest,
 # vitest, playwright, pytest.ini, tox.ini, setup.cfg, mypy, ruff, .flake8, .golangci.*, clippy.toml, rustfmt.toml,
 # ...). The protected_paths plugin option, and `protected_paths` in .claude/quorum.json, add comma-separated
-# globs; a glob without a / matches a file name at any depth. A path in the task's `unlocked` list is allowed: the
-# plan's Checks changes, which /quorum:plan unlocks when the user approves the plan, or one the user unlocked.
+# globs (an unfilled `${...}` option value counts as empty); a glob without a / matches a file name at any depth.
+# A path in the task's `unlocked` list is allowed: the plan's Checks changes, which /quorum:plan unlocks when the
+# user approves the plan, or one the user unlocked.
 #
 # In every session, it also keeps the researcher's Write inside the research folders: a researcher reads untrusted
 # web pages, so it may write only .tasks/<slug>/research/ and .tasks/research-<slug>/, never the repo.
@@ -62,16 +63,15 @@ CODE=$TASK_CODE; [ -n "$CODE" ] || exit 0
 
 SPEC=""
 [ -z "$(task_state "$task" get base_sha 2>/dev/null)" ] || SPEC=".tasks/$task/rd.md .tasks/$task/eval.md"
-# The protected globs and glob_match are in libexec/protected-globs.sh, which bin/quorum-simplify reads too. A file
-# that can't be read is a failure to tell, so the hook exits 0, as its header says.
+# The protected globs, glob_match, and protected_extras (the one reader of the protected_paths extras) are in
+# libexec/protected-globs.sh, which bin/quorum-simplify reads too. A file that can't be read is a failure to tell, so
+# the hook exits 0, as its header says.
 # shellcheck source=libexec/protected-globs.sh
 . "$HERE/../libexec/protected-globs.sh" || exit 0
 PROTECTED="$SPEC ${QUORUM_PROTECTED_GLOBS:-}"
-extra=${CLAUDE_PLUGIN_OPTION_PROTECTED_PATHS:-}
-if [ -f "$CODE/.claude/quorum.json" ]; then
-  x=$(jq -r '.protected_paths // empty' "$CODE/.claude/quorum.json" 2>/dev/null); [ -z "$x" ] || extra="$extra,$x"
-fi
-PROTECTED="$PROTECTED $(printf '%s' "$extra" | tr ',' ' ')"
+# When jq can't read quorum.json, its globs are lost, but the option's globs are still printed and the ones above stay.
+extra=$(protected_extras "${CLAUDE_PLUGIN_OPTION_PROTECTED_PATHS:-}" "$CODE/.claude/quorum.json") || true
+PROTECTED="$PROTECTED $extra"
 unlocked=$(task_state "$task" get unlocked 2>/dev/null || true)
 
 # protected PATH: prints PATH relative to the code if it's protected and not unlocked.

@@ -132,22 +132,14 @@ remove_record() {
 # A failure while the record is written: no record is left, and the answer is "cannot tell".
 start_failed() { remove_record; cannot "$1"; }
 
-# read_globs: set GLOBS to the protected_paths globs in force, one per line. They are split on commas and
-# whitespace, as hooks/protect-checks.sh splits them, with `set -f` on, so a glob is kept as written and never
-# expanded against the files here.
+# read_globs: set GLOBS to the protected_paths globs in force, one per line with a trailing newline. They come from
+# protected_extras in libexec/protected-globs.sh, the reader hooks/protect-checks.sh uses too, which splits them
+# with `set -f` on, so a glob is kept as written and never expanded against the files here. When jq can't read
+# .claude/quorum.json, the globs are not known, so this exits 2.
 read_globs() {
-  local raw=${QUORUM_PROTECTED_PATHS:-} more g old_ifs=$IFS
-  case "$raw" in \$\{*) raw="" ;; esac
-  if [ -f .claude/quorum.json ]; then
-    more=$(jq -r '.protected_paths // empty' .claude/quorum.json 2>/dev/null) || cannot "jq cannot read .claude/quorum.json, so the protected_paths globs are not known"
-    raw="$raw,$more"
-  fi
-  GLOBS=""
-  set -f; IFS=$', \t\n\r'
-  for g in $raw; do
-    if [ -n "$g" ]; then GLOBS="$GLOBS$g"$'\n'; fi
-  done
-  IFS=$old_ifs; set +f
+  GLOBS=$(protected_extras "${QUORUM_PROTECTED_PATHS:-}" .claude/quorum.json) ||
+    cannot "the protected_paths globs are not known: jq cannot read .claude/quorum.json"
+  if [ -n "$GLOBS" ]; then GLOBS="$GLOBS"$'\n'; fi
 }
 
 # ignore_tasks: make sure git ignores .tasks/, where the record goes, so the record never shows as a change.

@@ -215,7 +215,7 @@ record_sum() { (cd "$REC" && find . -type f -exec cksum {} + | LC_ALL=C sort); }
 @test "start: a broken quorum.json is exit 2 and leaves no record" {
   printf '{\n' > .claude/quorum.json
   simplify start
-  refused 2 ".claude/quorum.json"
+  refused 2 "the protected_paths globs are not known: jq cannot read .claude/quorum.json"
   # A fixed path that is there but is not a regular file: the record is begun, then removed.
   rm .claude/quorum.json
   mkdir .claude/quorum.json
