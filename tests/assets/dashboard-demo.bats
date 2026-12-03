@@ -38,10 +38,62 @@ state() { CLAUDE_PROJECT_DIR="$DEMO/$1" "$BIN/quorum-state" --task csv-export "$
   grep -q "^Proof: csv-export at $(git -C "$DEMO/done" rev-parse --short HEAD)" "$DEMO/done/.tasks/csv-export/proof-final.md"
 }
 
+@test "plan: the output names the ticket's place in DEST, not quorum-ticket's 'in the repo root'" {
+  run "$SCRIPT" "$DEMO/plan" --stage plan
+  [ "$status" -eq 0 ]
+  # [ ] rather than [[ ]]: bash 3.2 doesn't stop a test on a failed [[ ]] that isn't its last line
+  [ "${output/repo root/}" = "$output" ]
+  line="Its ticket is at $DEMO/plan/.tasks/csv-export/ticket.md."
+  [ "${output/"$line"/}" != "$output" ]
+}
+
+@test "plan: PLANNING with a ticket, a reviewed round with IDs, and a plan quorum-validate passes" {
+  run "$SCRIPT" "$DEMO/plan" --stage plan
+  [ "$status" -eq 0 ]
+  t="$DEMO/plan/.tasks/csv-export"
+  run state plan get status;      [ "$output" = "PLANNING" ]
+  run state plan get plan_rounds; [ "$output" = "1" ]
+  grep -q '^- AC1: ' "$t/ticket.md"
+  [ "$(awk -F'\t' '$4 == "app/legacy_csv.py" { print $1 " " $3 }' "$t/files.tsv")" = "D 12" ]
+  grep -qx 'ID: L1' "$t/plan-review/round-1/survivors.md"
+  run env CLAUDE_PROJECT_DIR="$DEMO/plan" "$BIN/quorum-validate" --task csv-export plan
+  echo "$output"
+  [ "$status" -eq 0 ]
+}
+
 @test "refuses an existing folder and an unknown stage" {
   mkdir "$DEMO/taken"
   run "$SCRIPT" "$DEMO/taken";                [ "$status" -eq 1 ]
   run "$SCRIPT" "$DEMO/x" --stage shipping;   [ "$status" -eq 1 ]
+}
+
+@test "a --stage with no value says the value is missing and builds nothing" {
+  run "$SCRIPT" "$DEMO/x" --stage
+  [ "$status" -eq 1 ]
+  [ "$output" = "dashboard-demo.sh: --stage needs a value (plan, review, blind, done)" ]
+  run "$SCRIPT" "$DEMO/x" --stage ""
+  [ "$status" -eq 1 ]
+  [ "$output" = "dashboard-demo.sh: --stage needs a value (plan, review, blind, done)" ]
+  [ ! -e "$DEMO/x" ]
+}
+
+@test "--help and -h print the help, naming every stage, and build nothing" {
+  for flag in --help -h; do
+    run "$SCRIPT" "$flag"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"dashboard-demo.sh DEST [--stage plan|review|blind|done] [--map]"* ]]
+    [[ "$output" == *"PLANNING after plan review round 1"* ]]
+    [[ "$output" != *"#"* ]]
+    [ ! -e "$flag" ]
+  done
+}
+
+@test "flags may come before DEST" {
+  run "$SCRIPT" --stage plan "$DEMO/plan"
+  [ "$status" -eq 0 ]
+  run state plan get status; [ "$output" = "PLANNING" ]
+  run "$SCRIPT" --stage blind;  [ "$status" -eq 1 ]; [[ "$output" == *"usage:"* ]]
+  run "$SCRIPT" "$DEMO/a" "$DEMO/b"; [ "$status" -eq 1 ]; [[ "$output" == *"unknown argument"* ]]
 }
 
 @test "review: files.tsv lists an unplanned file and a fix awaiting re-review" {

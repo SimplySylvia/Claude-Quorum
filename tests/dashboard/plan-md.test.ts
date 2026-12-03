@@ -1,8 +1,14 @@
 import { expect, test } from 'claude-code/testing'
 
+import * as md from '../../hooks/dashboard/plan-md.js'
 import { parsePlan, parsePlanSteps } from '../../hooks/dashboard/plan-md.js'
+import { stripControls } from '../../hooks/dashboard/run'
+import { keptFindings, parseFileList } from '../../hooks/dashboard/task'
+import * as tree from '../../hooks/dashboard/tree'
+import type { FindingsView, TreeFinding } from '../../types'
 import { DEMO_PLAN } from './fixtures/demo-plan'
 import { PLAN_FULL } from './fixtures/plan-full'
+import { RD_TICKET, TICKET_MD } from './fixtures/plan-tab'
 
 // Each assert reads a field through the name plan-md.d.ts declares, so a declared name the module doesn't return
 // fails the type check or the test.
@@ -71,9 +77,9 @@ test('parsePlan reads every field of a full plan', () => {
   expect(p.coverage[1]?.checks).toBe('eval 2, 2b')
 
   expect(p.docs).toEqual(['`README.md`: the export command.', '`docs/été.md`: the summer view.'])
-  expect(p.accessibility).toEqual(['Not applicable (no UI change).'])
+  expect(p.accessibility).toEqual([])
   expect(p.lessons).toEqual(['csv-quoting (history.md:4): quote every field.'])
-  expect(p.checksChanges).toEqual(['None'])
+  expect(p.checksChanges).toEqual([])
   expect(p.security).toEqual(['**report path**: read from the command line. - Opened read-only.'])
   expect(p.deviations).toEqual(['Step 1: kept the old reader for one release.'])
 
@@ -188,4 +194,148 @@ test('parsePlan gives empty new fields for a plan without them', () => {
   expect(unclosed.steps[0]?.sketch?.code).toEqual(['open()'])
   expect(unclosed.steps[1]?.sketch).toBeNull()
   expect(unclosed.steps[1]?.commit).toBe('Add two')
+})
+
+test('the moved readers come from plan-md.js and keep their old names', () => {
+  expect(md.parseFileList).toBe(parseFileList)
+  expect(md.keptFindings).toBe(keptFindings)
+  expect(md.findingsInSpan).toBe(tree.findingsInSpan)
+  expect(md.stripControls).toBe(stripControls)
+
+  const finding = (path: string, line: number | null, tag: TreeFinding['tag']): TreeFinding =>
+    ({ path, line, tag, title: 'x', confidence: null, security: null, state: 'open', round: 1, fixedBy: null })
+  const view: FindingsView = { unit: 'round', round: 1, kept: 2, dropped: 0, findings: [finding('.tasks/t/plan.md', 11, 'IMPORTANT'), finding('.tasks/t/plan.md', 20, 'NIT')] }
+  const span = md.findingsInSpan(view.findings, '.tasks/t/plan.md', 10, 14)
+  expect(tree.stepFindings(view, '.tasks/t/plan.md', { from: 10, to: 14 }, [])).toEqual({ important: span.length, awaiting: 0, nit: 0, preExisting: 0 })
+
+  const items = [
+    { path: 'plan.md', line: 10, name: 'first' },
+    { path: 'plan.md', line: 14, name: 'last' },
+    { path: 'plan.md', line: 15, name: 'after' },
+    { path: 'plan.md', line: null, name: 'no line' },
+    { path: 'other.md', line: 12, name: 'other path' },
+  ]
+  expect(md.findingsInSpan(items, 'plan.md', 10, 14).map(i => i.name)).toEqual(['first', 'last'])
+})
+
+test('keptFindings keeps a finding id from its ID line', () => {
+  const kept = md.keptFindings(`Summary: 1 IMPORTANT, 1 NIT, 0 PRE-EXISTING
+
+[IMPORTANT] .tasks/t/plan.md:12 — Pattern Category: Missing step
+Confidence: 90
+ID: L1
+Mechanism: step 2 skips the export.
+
+[NIT] .tasks/t/plan.md:30 — wording
+Confidence: 40
+`)
+  expect(kept).toEqual([
+    { tag: 'IMPORTANT', loc: '.tasks/t/plan.md:12', title: 'Missing step', confidence: 90, security: null, id: 'L1' },
+    { tag: 'NIT', loc: '.tasks/t/plan.md:30', title: 'wording', confidence: 40, security: null },
+  ])
+  expect('id' in (kept[1] ?? {})).toBe(false)
+})
+
+test('parseTicketMd reads every ticket.md field and gates the link', () => {
+  const t = md.parseTicketMd(TICKET_MD)
+  expect(t).toEqual({
+    tracker: 'github',
+    id: 'octo/app#12',
+    url: 'https://github.com/octo/app/issues/12',
+    title: 'Export the report as CSV',
+    status: 'open',
+    priority: 'P2',
+    snapshot: '2026-12-02',
+    summary: 'line one\nline two',
+    criteria: [
+      { id: 'AC1', text: 'The report downloads as a CSV file.' },
+      { id: 'AC2', text: 'Commas in a field are quoted.' },
+      { id: 'AC3', text: 'The header row names every column.' },
+    ],
+  })
+
+  const withUrl = (url: string) => TICKET_MD.replace('https://github.com/octo/app/issues/12', url)
+  for (const bad of ['javascript:alert(1)', 'http://x', 'file:///etc/passwd', 'none'])
+    expect(md.parseTicketMd(withUrl(bad))?.url).toBeNull()
+  const at2048 = 'https://x.example/' + 'a'.repeat(2048 - 'https://x.example/'.length)
+  expect(at2048).toHaveLength(2048)
+  expect(md.parseTicketMd(withUrl(at2048))?.url).toBe(at2048)
+  expect(md.parseTicketMd(withUrl(at2048 + 'a'))?.url).toBeNull()
+
+  const hostile = md.parseTicketMd(TICKET_MD.replace('Export the report', 'Export \u001b[31mthe\u0007 report\u009b'))
+  expect(hostile?.title).toBe('Export [31mthe report as CSV')
+
+  const none = TICKET_MD.replace(/## Acceptance criteria[\s\S]*$/, '## Acceptance criteria\n- none: the ticket lists no acceptance criteria\n')
+  expect(md.parseTicketMd(none)?.criteria).toEqual([])
+  expect(md.parseTicketMd(TICKET_MD.replace('- **Priority:** P2', '- **Priority:** none'))?.priority).toBeNull()
+
+  expect(md.parseTicketMd('')).toBeNull()
+  expect(md.parseTicketMd(' \n\n')).toBeNull()
+})
+
+test('parseTicketCriteria reads mapped and left-out criteria', () => {
+  expect(md.parseTicketCriteria(RD_TICKET)).toEqual([
+    { id: 'AC1', reqs: ['2', '4b'] },
+    { id: 'AC2', leftOut: 'not in this release' },
+    { id: 'AC3', reqs: ['3'] },
+  ])
+
+  const crit = (lines: string) => RD_TICKET.replace(/## Ticket criteria\n[\s\S]*?\n\n/, `## Ticket criteria\n${lines}\n\n`)
+  expect(md.parseTicketCriteria(crit('- none: the task has no ticket criteria'))).toEqual([])
+  expect(md.parseTicketCriteria(crit('- AC1 → 2\n- AC2 → two, 3\n- AC3 → left out:  \n- AC4 2\n- AC5 → 5'))).toEqual([
+    { id: 'AC1', reqs: ['2'] },
+    { id: 'AC5', reqs: ['5'] },
+  ])
+  expect(md.parseTicketCriteria(crit('- AC2 → left out: not \u001bin this\u0007 release'))).toEqual([
+    { id: 'AC2', leftOut: 'not in this release' },
+  ])
+  expect(md.parseTicketCriteria(RD_TICKET.replace('## Ticket criteria', '## Criteria'))).toBeNull()
+})
+
+test('parsePlan drops placeholder bullets from its list fields', () => {
+  const plan = (sections: Record<string, string[]>) =>
+    ['# Plan: Placeholders', '', ...Object.entries(sections).flatMap(([h, bs]) => [`## ${h}`, ...bs, ''])].join('\n')
+  const only = ['- None', '- None apply', '- Not applicable (no UI change)', '- none: nothing to do']
+  const p = parsePlan(plan({ 'Checks changes': only, Docs: only, Accessibility: only, Security: only, Lessons: only }))
+  expect(p.checksChanges).toEqual([])
+  expect(p.docs).toEqual([])
+  expect(p.accessibility).toEqual([])
+  expect(p.security).toEqual([])
+  expect(p.lessons).toEqual([])
+
+  const odd = parsePlan(plan({ Docs: ['- NONE.', '- none (the change is internal)', '- not applicable: no docs', '- Not Applicable.'] }))
+  expect(odd.docs).toEqual([])
+
+  const risks = parsePlan(plan({ 'Risks and open questions': ['- None apply', '- Not applicable (no risk)'] }))
+  expect(risks.risks).toEqual([])
+
+  const mixed = parsePlan(plan({
+    Docs: ['- None', '- `README.md`: the export command.'],
+    Lessons: ['- Nonetheless quote every field.', '- Not applicable'],
+    'Risks and open questions': ['- None apply', '- A large file is slow (step 1).'],
+  }))
+  expect(mixed.docs).toEqual(['`README.md`: the export command.'])
+  expect(mixed.lessons).toEqual(['Nonetheless quote every field.'])
+  expect(mixed.risks).toEqual([{ text: 'A large file is slow (step 1).', steps: [1] }])
+})
+
+test('parsePlanSteps reads a lettered requirement as its number', () => {
+  const steps = parsePlanSteps('## Steps\n1. **One** — `a.ts` · requirements: 2, 4b\n2. **Two** — `b.ts` · requirements: 4, 4b\n3. **Three** — `c.ts` · requirements: 5c, 1, 5\n')
+  expect(steps.map(s => s.requirements)).toEqual([[2, 4], [4], [5, 1]])
+})
+
+test('planWaves puts each step in the earliest wave its dependencies and files allow', () => {
+  const step = (n: number, dependsOn: number[], paths: string[]) =>
+    ({ n, dependsOn, files: paths.map(path => ({ path, deleted: false })) })
+  expect(md.planWaves([
+    step(1, [], ['a.ts']),
+    step(2, [], ['a.ts']),
+    step(3, [], ['c.ts']),
+    step(4, [3], ['d.ts']),
+  ])).toEqual([[1, 3], [2, 4]])
+
+  expect(md.planWaves([step(1, [9], ['a.ts']), step(2, [1, 7], ['b.ts'])])).toEqual([[1], [2]])
+  expect(md.planWaves([step(1, [], ['a.ts']), { n: 2, dependsOn: [], files: [{ path: 'a.ts', deleted: true }] }])).toEqual([[1], [2]])
+  expect(md.planWaves([step(1, [], ['a.ts']), step(2, [], ['a.ts']), step(3, [], ['a.ts']), step(4, [1], ['b.ts'])])).toEqual([[1], [2, 4], [3]])
+  expect(md.planWaves([])).toEqual([])
 })

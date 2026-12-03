@@ -85,6 +85,66 @@ The pane docks beside the chat in a wide fullscreen terminal, and sits above the
 it holds up a turn, and `claude -p`, cloud sessions, and the VS Code chat panel work as before, without it. It shows
 tasks, reviews, and maps; research isn't on the dashboard.
 
+## The Plan tab
+
+While a task's plan waits for you, a second pane titled **Plan** shows the whole plan beside the dashboard, so you
+can read it before you approve. It's read-only: it shows `.tasks/<slug>/plan.md`, `rd.md`, `ticket.md`, `files.tsv`
+and the plan review's rounds, and changes nothing. When the dashboard is open too, Plan is its tab label.
+
+- **It opens at the plan question.** When the task on show is PLANNING with at least one plan step, every question
+  the plan skill asks (its approval and its grilling alike, in a `/quorum:run --map` too) opens the Plan pane with
+  the keyboard in it, when the terminal allows. Claude Code places a pane it wasn't asked for only at 144 columns or
+  more, or at 110 once you've opened it yourself and haven't closed it by hand since, and the question dialog keeps
+  the keyboard while it's up. When the pane doesn't fit, nothing else happens: no toast and no retry. If you close it
+  while a question is waiting, it stays closed until the next question.
+- **The Plan card's `Plan` button adds it** at any width, while the task is PLANNING or BUILDING. The Plan card is
+  the **Plan steps** list at the top of the Now card (see [The file tree](#the-file-tree)), and the button sits
+  beside its title. A press adds the Plan tab but doesn't show it: the dashboard stays in front, with the keyboard on
+  the button, and pressing it again never makes a second tab. While the tab is up, a dim row under the button reads
+  `Plan tab open: Shift+Tab past ✕ to the Plan tab, then Enter (or click it)`. The first Shift+Tab lands on the
+  pane's close mark `✕`, where Enter would close the dashboard; the second lands on the Plan tab, where Enter or a
+  click shows the pane. The row goes as soon as the tab closes, whether you close it (ctrl+x x, or its `✕`) or the
+  dashboard does, and it raises no toast or announcement.
+- **It closes once the plan is done with:** when the task leaves BUILDING (or PLANNING, for a halt), when another
+  task is on show, or when no task is. `/quorum-dashboard` toggles only the dashboard, and a new session doesn't
+  open the Plan pane.
+
+The pane reads the plan again whenever the dashboard refreshes, so a revised plan shows as soon as the planner saves
+it. Each section is a box with its bold title on the first row, in this order:
+
+- **Header:** the plan's title, its risk tier and step count, then `3 of 4 requirements covered` (a requirement is
+  covered when a step names it; one requirement reads `1 of 1 requirement covered`), `1 open question` or `2 open questions` for Decide lines that aren't `none`, and
+  `checks change` when the plan lists Checks changes.
+- **Ticket,** only when the task has a `ticket.md`: the ticket's id, status and priority, its title, its link,
+  `snapshot <date>`, the summary, and a folded `▸ 3 acceptance criteria` row that opens to each criterion's text.
+  Beside the link is a `copy` button, labelled `copy ticket link`, that copies the whole URL; it's the keyboard's way
+  to the link, since a link isn't a focus stop, and a long link's text is cut with `…` to leave it room.
+  Ticket text is drawn as plain text, never as Markdown, and with any terminal control characters removed. Only an
+  `https:` URL is drawn as a link; any other URL (`http:`, `javascript:`, `file:`) shows the text `no https link`.
+- **The plan:** the approach, then the build waves, such as `wave 2: step 2 ‖ step 3`, under the dim row
+  `steps in one wave share no files and wait on no step in it`. A `‖` separates steps of one wave: they touch none
+  of the same files and none waits on another, so they can be built side by side. Then a folded row per step,
+  `▸ 2. Export endpoint`, which opens to its Why, Depends on, Commit, and the Reuses, Convention, Trade-off and Kind
+  it gives; its files, each with its letter from `files.tsv` (`A`, `M`, `D −<lines>` for a delete, `?` for a path
+  the list doesn't hold); its requirements; its Sketch or Diff, with a diff's `-` and `+` lines kept and coloured
+  red and green; and the current plan-review round's findings on the step's lines.
+- **Criteria:** with a ticket and rd.md's `## Ticket criteria`, a folded row per criterion, such as
+  `✓ AC1  req 1, 2 · steps 1, 2`, that opens to its text and each requirement with its steps and the steps those
+  wait on; a criterion left out reads `− AC3  left out: <why>`. Without a ticket or those criteria, a row per
+  requirement, such as `req 1 · step 1 · A CSV route`. A requirement no step names is marked
+  `! req 5 · no step names it · Docs`. The marks `✓`, `−` and `!` carry the meaning, not colour alone.
+- **Decide,** only when an open question is left: each Decide line with its recommended answer.
+- **Top risks,** only when the plan has risks: the first three, each with the steps it names.
+- **More:** folded rows for Files (every planned path with its letter), Docs, Accessibility, Security, Lessons and
+  History (each `## Changes in round <n>` with its bullets, and the finding IDs each plan-review round kept). A row
+  with nothing in it isn't shown.
+
+Every fold is a button whose label, which a screen reader reads, is its text and `, folded` or `, open`; the
+ticket's copy button reads `copy ticket link`. The
+dashboard remembers each fold for each task, apart from the dashboard's own folds, so a refresh or reopening the
+pane keeps them. With no task on show, or a plan with no steps, the pane shows `No plan to show yet.`; a missing
+`rd.md`, `ticket.md`, `files.tsv` or review round leaves out only what comes from it.
+
 ## During a /quorum:run
 
 While this session is in a `/quorum:run`, from the run's start until it ends, the band and the pane say so, and the
@@ -421,8 +481,8 @@ at their save points (see [Repository layout](reference.md) in the reference). T
 the tree needs no git of its own. The tree changes only when a stage records, with one exception: in Build and review,
 the file being edited is marked as it happens (see [the file being edited](#the-file-being-edited)).
 
-- **Plan:** directly under the Now card's title, a **Plan steps** list, one row per step of `plan.md`,
-  such as `○ 2 Export endpoint  ✗1  2 files · req 1, 2`: the step's mark, its number and title, the plan review's
+- **Plan:** directly under the Now card's title, a **Plan steps** list, one row per step of `plan.md`, with a
+  `Plan` button beside its title that adds [the Plan tab](#the-plan-tab), such as `○ 2 Export endpoint  ✗1  2 files · req 1, 2`: the step's mark, its number and title, the plan review's
   findings on the step's lines, how many files the step names, and the requirements it serves. `K files` counts
   every file the step names, changed or not, and is left out until the plan records its list; `req …` is left out
   for a step that names no requirements. A plan finding is counted on the step whose lines hold it, and is still

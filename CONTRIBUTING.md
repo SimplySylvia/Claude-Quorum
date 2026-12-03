@@ -36,10 +36,15 @@ git ls-files --eol | awk '$2 == "w/crlf"' | wc -l   # 0 when every file is LF
 The dashboard (`hooks/dashboard/`) is a hooks module: TypeScript that runs inside Claude Code, with no Node or DOM.
 `task.ts` holds the pure parsing and stage logic, `tree.ts` the file tree's pure model and layout, `map.ts` the
 map's pure parsing, phase and ticket logic, and `run.ts` the pure model of a `/quorum:run` (its marker, next stop,
-state, the band's words, and the texts of its announcements and toasts); `register.tsx` hooks the events and draws.
-`plan-md.js` is the shared plan.md parser: dependency-free plain JavaScript, with no imports, type syntax, or Node
-or browser globals, and its types in `plan-md.d.ts`, so the plan.html view still to come can inline it as is. The
-values the dashboard keeps in the session are declared in `types/index.d.ts`. To try a change live, start `claude --plugin-dir .` from this repo;
+state, the band's words, and the texts of its announcements and toasts), and `plan-view.ts` the Plan tab's pure
+model (each box's counts and rows); `register.tsx` hooks the events and draws. `plan-md.js` holds the readers of a
+task's files: the plan.md parser (`parsePlan`, `parsePlanSteps`), `parseFileList`, `keptFindings`, `findingsInSpan`
+and `stripControls` (task.ts, tree.ts and run.ts re-export them under their old names), `parseTicketMd` for
+ticket.md, `parseTicketCriteria` for rd.md's `## Ticket criteria`, and `planWaves` for the build waves. It's
+dependency-free plain JavaScript, with no imports, type syntax, or Node or browser globals, so the plan.html view
+still to come can inline it as is. Its value types are declared in `types/index.d.ts`, since `claude plugin validate
+--strict` refuses any import in that file, and `plan-md.d.ts` re-exports them under the same names beside the
+functions' signatures. The other values the dashboard keeps in the session are declared in `types/index.d.ts` too. To try a change live, start `claude --plugin-dir .` from this repo;
 it reloads the module when you save.
 
 ## Skills and their steps
@@ -157,9 +162,11 @@ motion, to viewers who ask for reduced motion.
 LOW one building in its own git worktree for the pane's **Other tasks** list, so you
 can see the dashboard and the band above the prompt without running a real task, and screenshot them for the README. It writes
 every file as the skills would have saved it and calls no model. `--map`, with any stage, also writes the map
-`map-csv-everywhere/` and makes csv-export its task 1:
+`map-csv-everywhere/` and makes csv-export its task 1. The flags may come before or after the folder, and `--help`
+prints what each stage holds:
 
 ```bash
+assets/src/dashboard-demo.sh /tmp/quorum-demo --stage plan    # PLANNING with a ticket, plan review round 1 answered
 assets/src/dashboard-demo.sh /tmp/quorum-demo                 # code review round 2, two reviewers in
 assets/src/dashboard-demo.sh /tmp/quorum-demo --stage blind   # blind test run 1 saved
 assets/src/dashboard-demo.sh /tmp/quorum-demo --stage done    # AWAITING-HUMAN, proof at HEAD, PR #42 recorded

@@ -19,11 +19,12 @@ import {
   parseMapMd, parseTaskStates, parseTasksMd, parseTicket, readyTasks, statesOf, taskDots, taskState, ticketOrder, ticketRow, ticketStatus, ticketSummary, wrapWhole,
 } from '../../hooks/dashboard/map'
 import { fitRun, gateNow, nextStop, runForms, runView, stoppedAt, stripControls } from '../../hooks/dashboard/run'
-import type { ChangedFile, FileList, FindingsView, MapStates, MapTaskRun, MapTicket, MapView, TreeFinding } from '../../types'
+import type { ChangedFile, FileList, FindingsView, MapStates, MapTaskRun, MapTicket, MapView, PlanTab, TreeFinding } from '../../types'
 import { DEMO_DONE } from './fixtures/demo-done'
 import { DEMO_MAP, DEMO_MAP_TASKS, DEMO_MAP_TICKETS } from './fixtures/demo-map'
 import { DEMO_PLAN, DEMO_PLAN_SHOW } from './fixtures/demo-plan'
 import { NO_MAP_BASELINE } from './fixtures/no-map-baseline'
+import { FILES_TSV, PLAN_TAB, RD_NONE, RD_TICKET, SURVIVORS_1, SURVIVORS_2, TICKET_MD } from './fixtures/plan-tab'
 
 const state = (status: string, extra = '') => `---
 slug: export-csv
@@ -147,13 +148,32 @@ const settle = async () => {
 // every `$.ui.notify`, answered as `seen.notify` says: `sent` through a channel that shows the text, `bell` through
 // the one that only rings, `unsent`, `reject` (the hook's `{ deny }`), `throw` (the hook throws), or `held`, which
 // answers only when the test calls the resolver pushed to `seen.held`. `seen.toastMs`: each toast's `timeoutMs`,
-// beside `seen.toasts`; `seen.toastFails` makes the toast's hook throw or deny after recording it. `seen.live`: the
+// beside `seen.toasts`; `seen.toastFails` makes the toast's hook throw or deny after recording it, and `seen.copyFails`
+// does the same for `ui.copy`, after `seen.copied` records the text. `seen.live`: the
 // ids of the agents the engine's own list (`$.agent.list()`) holds, each `running` and a `quorum:code-reviewer` unless `seen.listedAs` gives that id another status or type; `seen.listed`: how often it was asked; `seen.listFails` makes it refuse to answer.
+// Panes: `seen.opened` counts every open, `seen.panes` records each one's id, title and focus, and `seen.closes` each
+// close's id and origin (a refused one too). `seen.up` holds the open ids `ui.panes` lists, an open adding its id at
+// once; a test may write it, as for a pane left up across a reload. An open answers as `seen.paneAnswer` says:
+// `placed`, `unplaced` (`isPlaced: false`), or `held`, pending until the test calls `seen.release()`. The ids in
+// `seen.refused` have their open and close answer `{ deny }`. `seen.unplaced` holds the ids `ui.panes` lists with
+// `isPlaced: false`: an unplaced open adds its id, any other open or close that isn't refused removes it, and a test
+// may write it. While `seen.panesHeld` is true each `ui.panes` answer waits for `seen.releasePanes()`; it is built at
+// that release, or when the call is made if `seen.panesAtCall` is true too. While `seen.closesHeld` is true a close
+// that isn't refused is recorded at once but takes effect, and answers, only at `seen.releaseCloses()`. `seen.focusCalls` counts `ui.focus` calls; `seen.fileReads` lists the paths
+// `fs.read` was asked for (`seen.reads` also has the exists, stat and list calls).
 function world(on: On, files: Record<string, string>, root = '/repo', mtimes: Record<string, number> = {}, links: string[] = [], o: { cwd?: string; clock?: false } = {}) {
   const seen = {
     status: [] as (string | undefined)[], toasts: [] as string[], toastMs: [] as (number | undefined)[], notified: [] as string[], session: 'sess-a',
-    notify: 'sent' as 'sent' | 'bell' | 'unsent' | 'reject' | 'throw' | 'held', held: [] as ((answer: UiNotifyResult) => void)[], toastFails: '' as '' | 'throw' | 'deny', opened: 0, ticks: 0, live: [] as string[], listedAs: {} as Record<string, { type?: string; status?: AgentStatus }>, listed: 0, listFails: false, copied: [] as string[], filled: [] as string[], draft: '', reads: [] as string[], writes: [] as string[],
+    notify: 'sent' as 'sent' | 'bell' | 'unsent' | 'reject' | 'throw' | 'held', held: [] as ((answer: UiNotifyResult) => void)[], toastFails: '' as '' | 'throw' | 'deny', copyFails: '' as '' | 'throw' | 'deny', opened: 0, ticks: 0, live: [] as string[], listedAs: {} as Record<string, { type?: string; status?: AgentStatus }>, listed: 0, listFails: false, copied: [] as string[], filled: [] as string[], draft: '', reads: [] as string[], writes: [] as string[],
+    panes: [] as { id: string; title: string | undefined; focus: true | undefined }[], closes: [] as { id: string; origin: string }[], up: [] as string[], refused: [] as string[],
+    paneAnswer: 'placed' as 'placed' | 'unplaced' | 'held', panesHeld: false, panesAtCall: false, closesHeld: false, unplaced: [] as string[], focusCalls: 0, fileReads: [] as string[],
+    release: () => { for (const go of heldOpens.splice(0)) go() },
+    releasePanes: () => { for (const go of heldPanes.splice(0)) go() },
+    releaseCloses: () => { for (const go of heldCloses.splice(0)) go() },
   }
+  const heldOpens: (() => void)[] = []
+  const heldPanes: (() => void)[] = []
+  const heldCloses: (() => void)[] = []
   // Paths are relative to `root`, or absolute (a worktree's session reads the main working tree's .tasks/).
   const abs = (path: string) => (path.startsWith('/') ? path : `${root}/${path}`)
   // The path the engine asked for, in the POSIX form `files` is keyed by: on Windows it resolves `/repo/x` to
@@ -199,6 +219,7 @@ function world(on: On, files: Record<string, string>, root = '/repo', mtimes: Re
   on('fs.read', (_, e) => {
     const path = posix(e.path)
     seen.reads.push(path)
+    seen.fileReads.push(path)
     const text = file(path)
     if (text === undefined) throw new Error(`ENOENT: ${e.path}`)
     return { value: text }
@@ -223,11 +244,46 @@ function world(on: On, files: Record<string, string>, root = '/repo', mtimes: Re
     if (seen.notify === 'unsent') return { value: { isSent: false, reason: 'disabled' } }
     return { value: { isSent: true, channel: seen.notify === 'bell' ? 'terminal_bell' : 'kitty' } }
   })
-  on('ui.open', () => { seen.opened++; return { value: { isPlaced: true } } })
+  on('ui.open', (_, e) => {
+    seen.opened++
+    seen.panes.push({ id: e.id, title: e.title, focus: e.focus })
+    if (seen.refused.includes(e.id)) return { deny: 'test' }
+    if (!seen.up.includes(e.id)) seen.up.push(e.id)
+    seen.unplaced = seen.unplaced.filter(id => id !== e.id)
+    if (seen.paneAnswer === 'unplaced') seen.unplaced.push(e.id)
+    if (seen.paneAnswer === 'held') return new Promise<{ value: { isPlaced: true } }>(resolve => { heldOpens.push(() => resolve({ value: { isPlaced: true } })) })
+    return { value: seen.paneAnswer === 'unplaced' ? { isPlaced: false as const, reason: 'below 144 columns' } : { isPlaced: true as const } }
+  })
+  on('ui.close', (_, e) => {
+    seen.closes.push({ id: e.id, origin: e.origin.kind })
+    if (seen.refused.includes(e.id)) return { deny: 'test' }
+    const apply = () => {
+      seen.up = seen.up.filter(id => id !== e.id)
+      seen.unplaced = seen.unplaced.filter(id => id !== e.id)
+      return { value: undefined }
+    }
+    if (seen.closesHeld) return new Promise<ReturnType<typeof apply>>(resolve => { heldCloses.push(() => resolve(apply())) })
+    return apply()
+  })
+  on('ui.panes', () => {
+    const listed = () => ({ value: seen.up.map(id => ({ id, title: id, isShown: true, isFocused: false, isPlaced: !seen.unplaced.includes(id) })) })
+    if (seen.panesHeld && seen.panesAtCall) {
+      const answer = listed()
+      return new Promise<ReturnType<typeof listed>>(resolve => { heldPanes.push(() => resolve(answer)) })
+    }
+    if (seen.panesHeld) return new Promise<ReturnType<typeof listed>>(resolve => { heldPanes.push(() => resolve(listed())) })
+    return listed()
+  })
+  on('ui.focus', () => { seen.focusCalls++; return {} })
   on('command.register', () => ({ value: { command: 'quorum-dashboard' } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('tool.call', () => ({ result: {} }))
-  on('ui.copy', (_, e) => { seen.copied.push(e.text); return { value: { isCopied: true as const } } })
+  on('ui.copy', (_, e) => {
+    seen.copied.push(e.text)
+    if (seen.copyFails === 'throw') throw new Error('copy: test')
+    if (seen.copyFails === 'deny') return { deny: 'test' }
+    return { value: { isCopied: true as const } }
+  })
   on('prompt.read', () => ({ value: { text: seen.draft, cursor: seen.draft.length } }))
   on('prompt.fill', (_, e) => { seen.filled.push(e.text); return { isFilled: true, origin: e.origin } })
   return seen
@@ -9493,4 +9549,1139 @@ test('a run whose agents are still working is going, not waiting', async ($, on)
   expect(seen.notified).toEqual([ESCALATED_TEXT])
   expect(seen.toasts).toEqual([])
   expect((await reads()).band).toBe('run stopped')
+})
+
+// ---- The Plan pane: opened at the plan question and from the Plan card, closed once the plan is done with
+
+const PLAN_ID = 'quorum-plan'
+// The Plan pane as a terminal surface draws it, `columns` wide, docked or above the prompt.
+const planPaneAt = (columns = 50, placement: 'dock' | 'inline' = 'dock') => ({ ...PANE, requestId: PLAN_ID, props: { ...PANE.props, title: 'Plan', bodyColumns: columns, placement }, surface: 'terminal' }) as const
+// Task `slug` at `status` with the plan-tab fixtures: a four-step plan (one Decide line, a Checks changes entry), an
+// rd.md of five requirements with Ticket criteria, a ticket.md, a files.tsv and two plan review rounds.
+const planTask = (slug: string, status: string, plan = PLAN_TAB, extra = ''): Record<string, string> => ({
+  [`.tasks/${slug}/state.md`]: state(status, extra),
+  [`.tasks/${slug}/rd.md`]: RD_TICKET,
+  [`.tasks/${slug}/eval.md`]: EVAL,
+  [`.tasks/${slug}/plan.md`]: plan,
+  [`.tasks/${slug}/ticket.md`]: TICKET_MD,
+  [`.tasks/${slug}/files.tsv`]: FILES_TSV,
+  [`.tasks/${slug}/plan-review/round-1/survivors.md`]: SURVIVORS_1,
+  [`.tasks/${slug}/plan-review/round-2/survivors.md`]: SURVIVORS_2,
+})
+const onBranch = (slug: string) => ({ '.git/HEAD': `ref: refs/heads/feat/${slug}\n` })
+const planRepo = (status = 'PLANNING', plan = PLAN_TAB, extra = ''): Record<string, string> => ({ ...onBranch('export-csv'), ...planTask('export-csv', status, plan, extra) })
+const NO_STEPS = '# Plan: Nothing yet\n\n- **Risk tier:** MEDIUM\n\n## Steps\n'
+// The opens and closes of the Plan pane the world recorded.
+const planOpens = (seen: Seen) => seen.panes.filter(p => p.id === PLAN_ID)
+const planCloses = (seen: Seen) => seen.closes.filter(c => c.id === PLAN_ID).length
+// A Bash command that names a .tasks/ path rereads the task; the Plan pane's own check runs after it, unawaited.
+async function rereadTask($: Engine, command = 'bin/quorum-state get status') {
+  await $.tool.call({ tool: 'Bash', command })
+  await settle()
+  await settle()
+}
+// Press the Plan card's Plan button on the dashboard pane.
+async function pressPlan($: Engine) {
+  const pane = await $.ui.mount(ON_TERMINAL)
+  await pane.press({ key: 'plan-open' })
+  await pane.unmount()
+}
+// The Plan pane's atom as the dashboard last stored it, its shape tag and value: every write is recorded on its way
+// to the engine. Registered before world(), as the folds' writes are. After `holdWrite(slug)`, a write that records
+// `slug` waits, unstored, for `releaseWrite()`; after `holdRead()`, the next read answers what the engine held then,
+// but only once `releaseRead()` is called.
+function planTabWrites(on: On) {
+  const sets: { shape?: string; value?: PlanTab | null }[] = []
+  let heldSlug: string | null = null
+  const heldWrites: (() => void)[] = []
+  let isReadHeld = false
+  const heldReads: (() => void)[] = []
+  const register = on as unknown as (event: string, matcher: unknown, hook: unknown) => void
+  register('state.set', { plugin: 'quorum', key: 'plantab' }, async (_: unknown, e: { value: { shape?: string; value?: PlanTab | null } }, next: (e: unknown) => Promise<unknown>) => {
+    if (heldSlug !== null && e.value.value?.openedFor === heldSlug) await new Promise<void>(go => { heldWrites.push(go) })
+    sets.push(e.value)
+    return next(e)
+  })
+  register('state.get', { plugin: 'quorum', key: 'plantab' }, async (_: unknown, e: unknown, next: (e: unknown) => Promise<unknown>) => {
+    const got = await next(e)
+    if (isReadHeld) {
+      isReadHeld = false
+      await new Promise<void>(go => { heldReads.push(go) })
+    }
+    return got
+  })
+  return {
+    last: () => sets[sets.length - 1],
+    holdWrite: (slug: string) => { heldSlug = slug },
+    releaseWrite: () => { heldSlug = null; for (const go of heldWrites.splice(0)) go() },
+    holdRead: () => { isReadHeld = true },
+    releaseRead: () => { for (const go of heldReads.splice(0)) go() },
+  }
+}
+
+test('the Plan pane opens as quorum-plan titled Plan and a rejected open never throws', async ($, on) => {
+  const files = planRepo()
+  const seen = world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  expect(planOpens(seen)).toEqual([])
+  await pressPlan($)
+  expect(planOpens(seen)).toEqual([{ id: PLAN_ID, title: 'Plan', focus: true }])
+  expect(seen.up).toContain(PLAN_ID)
+
+  // Another mod holds the id: the open rejects, and the press resolves all the same.
+  seen.up = seen.up.filter(id => id !== PLAN_ID)
+  seen.refused = [PLAN_ID]
+  await pressPlan($)
+  expect(planOpens(seen)).toHaveLength(2)
+  expect(seen.up).not.toContain(PLAN_ID)
+  let pane = await $.ui.mount(ON_TERMINAL)
+  expect(await pane.find({ type: 'Text', text: 'Plan steps' })).toBeDefined()
+  await pane.unmount()
+
+  // Once that open has settled, nothing is left in flight: the pane up past BUILDING is closed, once.
+  seen.refused = []
+  seen.up.push(PLAN_ID)
+  files['.tasks/export-csv/state.md'] = state('IN_REVIEW')
+  await rereadTask($)
+  expect(planCloses(seen)).toBe(1)
+  expect(seen.closes.filter(c => c.id === PLAN_ID)).toEqual([{ id: PLAN_ID, origin: 'plugin' }])
+
+  // A refused close is caught: the refresh resolves and the dashboard still draws.
+  seen.refused = [PLAN_ID]
+  seen.up.push(PLAN_ID)
+  await rereadTask($)
+  expect(planCloses(seen)).toBe(2)
+  expect(seen.up).toContain(PLAN_ID)
+  pane = await $.ui.mount(ON_TERMINAL)
+  expect(await pane.find({ type: 'Text', text: /^ IN_REVIEW $|^Now · / })).toBeDefined()
+  await pane.unmount()
+  seen.refused = []
+})
+
+test('the plan question opens the Plan pane with focus and nothing else when the engine declines', async ($, on) => {
+  const held = heldQuestions(on)
+  const files = planRepo()
+  const seen = world(on, files)
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  expect(planOpens(seen)).toEqual([])
+  // Ask a question, check what opened while it is held, then answer it.
+  const during = async (agentId?: string) => {
+    const before = planOpens(seen).length
+    const asked = ask($, agentId)
+    await settle()
+    await settle()
+    const opened = planOpens(seen).slice(before)
+    held.answer()
+    await asked
+    return opened
+  }
+  const OPENED = [{ id: PLAN_ID, title: 'Plan', focus: true }]
+  expect(await during()).toEqual(OPENED)
+  // Each question opens it again, the round-2 grilling's as well as the approval's.
+  expect(await during()).toEqual(OPENED)
+  // A task started by /quorum:run --map.
+  files['.tasks/export-csv/state.md'] = state('PLANNING', 'map: plan-review\nmap_task: 3\n')
+  await rereadTask($)
+  expect(await during()).toEqual(OPENED)
+  // A subagent's question, a BUILDING task and a plan with no steps open nothing.
+  expect(await during('b1')).toEqual([])
+  files['.tasks/export-csv/state.md'] = state('BUILDING')
+  await rereadTask($)
+  expect(await during()).toEqual([])
+  files['.tasks/export-csv/state.md'] = state('PLANNING')
+  files['.tasks/export-csv/plan.md'] = NO_STEPS
+  await rereadTask($)
+  expect(await during()).toEqual([])
+  files['.tasks/export-csv/plan.md'] = PLAN_TAB
+  await rereadTask($)
+
+  // In a run, the question's own announcement is the only one, whether the engine places the pane or not; an
+  // unplaced open isn't tried again during the question. A turn start ends the run's quiet start.
+  files[RUN_MARKER] = RUN_SINCE
+  await rereadTask($)
+  await startTurn($)
+  const raised = async () => {
+    const was = { notified: seen.notified.length, toasts: seen.toasts.length, opens: planOpens(seen).length }
+    const asked = ask($)
+    for (let i = 0; i < 5; i++) await settle()
+    const out = { notified: seen.notified.slice(was.notified), toasts: seen.toasts.slice(was.toasts), opens: planOpens(seen).length - was.opens }
+    held.answer()
+    await asked
+    return out
+  }
+  const placed = await raised()
+  expect(placed.opens).toBe(1)
+  expect(placed.notified).toHaveLength(1)
+  seen.paneAnswer = 'unplaced'
+  const unplaced = await raised()
+  expect(unplaced).toEqual(placed)
+  seen.paneAnswer = 'placed'
+  delete files[RUN_MARKER]
+  await rereadTask($)
+
+  // The person closes the pane during a question: no open of its own until the next question, though a press opens it.
+  const asked = ask($)
+  await settle()
+  await settle()
+  const opens = planOpens(seen).length
+  // The person's close mark: the engine drops the pane (the test's `$` has no ui.close of its own).
+  seen.up = seen.up.filter(id => id !== PLAN_ID)
+  seen.closes.push({ id: PLAN_ID, origin: 'person' })
+  await rereadTask($)
+  expect(planOpens(seen)).toHaveLength(opens)
+  await pressPlan($)
+  expect(planOpens(seen)).toHaveLength(opens + 1)
+  held.answer()
+  await asked
+  expect(await during()).toEqual(OPENED)
+})
+
+test('the Plan card shows a Plan button that always opens the Plan pane with focus', async ($, on) => {
+  const files = planRepo()
+  const seen = world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  const planButton = async () => {
+    const pane = await $.ui.mount(ON_TERMINAL)
+    const found = await pane.find({ type: 'Button', key: 'plan-open' })
+    await pane.unmount()
+    return found
+  }
+  for (const status of ['PLANNING', 'BUILDING']) {
+    files['.tasks/export-csv/state.md'] = state(status)
+    await rereadTask($)
+    expect((await planButton())?.props.label).toBe('Plan')
+    // One open with focus per press, whether or not the pane is up already.
+    const before = planOpens(seen).length
+    await pressPlan($)
+    expect(seen.up).toContain(PLAN_ID)
+    await pressPlan($)
+    expect(planOpens(seen).slice(before)).toEqual([{ id: PLAN_ID, title: 'Plan', focus: true }, { id: PLAN_ID, title: 'Plan', focus: true }])
+  }
+  expect(seen.focusCalls).toBe(0)
+  // None on the band.
+  const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect((await band.findAll({ type: 'Button' })).map(b => b.props.label)).not.toContain('Plan')
+  await band.unmount()
+
+  // An unplaced open: nothing else happens.
+  files['.tasks/export-csv/state.md'] = state('PLANNING')
+  await rereadTask($)
+  seen.paneAnswer = 'unplaced'
+  const was = { panes: seen.panes.length, closes: seen.closes.length, notified: seen.notified.length, toasts: seen.toasts.length }
+  await pressPlan($)
+  expect({ panes: seen.panes.length, closes: seen.closes.length, notified: seen.notified.length, toasts: seen.toasts.length }).toEqual({ ...was, panes: was.panes + 1 })
+  expect(seen.focusCalls).toBe(0)
+  seen.paneAnswer = 'placed'
+
+  // No button past BUILDING, or for a plan with no steps.
+  files['.tasks/export-csv/state.md'] = state('IN_REVIEW')
+  await rereadTask($)
+  expect(await planButton()).toBeUndefined()
+  files['.tasks/export-csv/state.md'] = state('PLANNING')
+  files['.tasks/export-csv/plan.md'] = NO_STEPS
+  await rereadTask($)
+  expect(await planButton()).toBeUndefined()
+})
+
+// The Plan card's hint while the Plan tab is up, as rd.md 10b words it.
+const PLAN_TAB_HINT = 'Plan tab open: Shift+Tab past ✕ to the Plan tab, then Enter (or click it)'
+
+test('the Plan card says where the Plan tab is while it is open', async ($, on) => {
+  const held = heldQuestions(on)
+  const files = { ...planRepo(), ...planTask('alpha', 'PLANNING') }
+  const seen = world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  const was = { toasts: seen.toasts.length, notified: seen.notified.length }
+  // A mount at `columns`: the hint's rows (the Text in each `plan-tab-hint-*` Box), every Text that holds
+  // `Plan tab open`, and the pane's Button keys.
+  const drawn = async (columns = 50) => {
+    const pane = await $.ui.mount(paneAt(columns))
+    const texts = await pane.findAll({ type: 'Text' })
+    const rows = (await pane.findAll({ type: 'Box' })).filter(b => b.key?.startsWith('plan-tab-hint-'))
+    const out = {
+      hint: rows.map(b => ({ text: b.text, props: (b.children.find(isDrawing)?.props ?? {}) as Record<string, unknown> })),
+      holding: texts.filter(x => x.text.includes('Plan tab open')),
+      buttons: (await pane.findAll({ type: 'Button' })).map(b => b.key ?? '').sort(),
+    }
+    await pane.unmount()
+    return out
+  }
+  const isShown = async () => (await drawn()).holding.length > 0
+
+  // A placed press: the next mounts, with no refresh between, draw the hint as dim Text wrapped to the card's room.
+  await pressPlan($)
+  await settle()
+  const shown = { 50: await drawn(50), 90: await drawn(90) }
+  for (const columns of [50, 90] as const) {
+    const { hint } = shown[columns]
+    expect(hint.length).toBeGreaterThan(0)
+    expect(hint.every(x => x.props.dimColor === true)).toBe(true)
+    expect(hint.map(x => x.text).join(' ')).toBe(PLAN_TAB_HINT)
+    for (const x of hint) expect(cellWidth(x.text)).toBeLessThanOrEqual(columns - 4)
+  }
+  expect(shown[50].hint.length).toBeGreaterThan(1)
+
+  // Each clear starts from a drawn row.
+  const placedPress = async () => {
+    seen.refused = []
+    seen.paneAnswer = 'placed'
+    seen.unplaced = []
+    await pressPlan($)
+    await settle()
+    expect(await isShown()).toBe(true)
+  }
+  const isCleared = async (why: string) => expect({ why, holding: (await drawn()).holding.length }).toEqual({ why, holding: 0 })
+  const show = async (slug: string) => {
+    Object.assign(files, onBranch(slug))
+    await rereadTask($)
+  }
+
+  await placedPress()
+  seen.refused = [PLAN_ID]
+  await pressPlan($)
+  await settle()
+  await isCleared('a refused open')
+  // The row is plain Text: the card's buttons are the same with and without it.
+  expect((await drawn()).buttons).toEqual(shown[50].buttons)
+
+  await placedPress()
+  seen.paneAnswer = 'unplaced'
+  await pressPlan($)
+  await settle()
+  await isCleared('an unplaced open')
+
+  await placedPress()
+  seen.up = seen.up.filter(id => id !== PLAN_ID)
+  await rereadTask($)
+  await isCleared('a refresh with the pane absent')
+
+  // Listed but undrawn, with no open.
+  await placedPress()
+  seen.unplaced.push(PLAN_ID)
+  await rereadTask($)
+  await isCleared('a refresh with the pane unplaced')
+
+  await placedPress()
+  seen.paneAnswer = 'unplaced'
+  const asked = ask($)
+  await settle()
+  await settle()
+  await rereadTask($)
+  await isCleared('an unplaced open at the question')
+  held.answer()
+  await asked
+
+  // A refresh whose pane list was read before a close: it lists the pane placed, and another refresh closes the
+  // pane, as alpha comes on show, before that answer arrives.
+  await placedPress()
+  seen.panesHeld = seen.panesAtCall = true
+  await rereadTask($)
+  seen.panesHeld = false
+  seen.panesAtCall = false
+  const closes = planCloses(seen)
+  await show('alpha')
+  expect(planCloses(seen)).toBe(closes + 1)
+  await isCleared('the close of a task no longer on show')
+  seen.releasePanes()
+  await settle()
+  await settle()
+  await isCleared('a pane list read before a close')
+
+  // A refresh that starts during another refresh's close, after that close is counted but before it takes effect:
+  // its pane list, read then, lists the pane placed, and arrives after the close has cleared the mark.
+  await placedPress()
+  seen.closesHeld = true
+  await show('export-csv')
+  expect(planCloses(seen)).toBe(closes + 2)
+  seen.closesHeld = false
+  seen.panesHeld = seen.panesAtCall = true
+  await rereadTask($)
+  seen.panesHeld = false
+  seen.panesAtCall = false
+  seen.releaseCloses()
+  await settle()
+  await settle()
+  await isCleared('the close of the press\'s task, no longer on show')
+  seen.releasePanes()
+  await settle()
+  await settle()
+  await isCleared('a pane list read during a close')
+  await show('alpha')
+
+  // Each path sets it, from a cleared mark, alpha on show. The question's own open:
+  const clear = async () => {
+    seen.up = seen.up.filter(id => id !== PLAN_ID)
+    await rereadTask($)
+    expect(await isShown()).toBe(false)
+  }
+  seen.paneAnswer = 'placed'
+  const asking = ask($)
+  await settle()
+  await settle()
+  expect(await isShown()).toBe(true)
+  held.answer()
+  await asking
+  await clear()
+  // A refresh that finds the pane up and placed, as after a reload.
+  seen.up = [...seen.up, PLAN_ID]
+  await rereadTask($)
+  expect(await isShown()).toBe(true)
+  await clear()
+  // A press while BUILDING.
+  files['.tasks/alpha/state.md'] = state('BUILDING')
+  await rereadTask($)
+  await pressPlan($)
+  await settle()
+  expect(await isShown()).toBe(true)
+
+  // No toast and no announcement, all along.
+  expect({ toasts: seen.toasts.length, notified: seen.notified.length }).toEqual(was)
+})
+
+test('the Plan pane closes once the task is past BUILDING or no longer on show', async ($, on) => {
+  const written = planTabWrites(on)
+  const files = { ...planRepo(), ...planTask('alpha', 'PLANNING'), ...planTask('beta', 'PLANNING') }
+  const seen = world(on, files)
+  // After a module reload, the pane is up and no slug is recorded: a PLANNING task's refresh keeps it.
+  seen.up = [PLAN_ID]
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await rereadTask($)
+  expect(planCloses(seen)).toBe(0)
+  expect(seen.up).toContain(PLAN_ID)
+  const to = async (status: string) => {
+    files['.tasks/export-csv/state.md'] = state(status)
+    await rereadTask($)
+  }
+  // PLANNING → BUILDING keeps it; BUILDING → IN_REVIEW, PLANNING → HALTED and BUILDING → ESCALATED close it.
+  await to('BUILDING')
+  expect(planCloses(seen)).toBe(0)
+  for (const [from, past] of [['BUILDING', 'IN_REVIEW'], ['PLANNING', 'HALTED'], ['BUILDING', 'ESCALATED']] as const) {
+    await to(from)
+    await pressPlan($)
+    const before = planCloses(seen)
+    await to(past)
+    expect({ past, closes: planCloses(seen) - before }).toEqual({ past, closes: 1 })
+    expect(seen.up).not.toContain(PLAN_ID)
+  }
+  // Found up with the task already at IN_REVIEW and no transition.
+  seen.up.push(PLAN_ID)
+  await to('IN_REVIEW')
+  expect(seen.up).not.toContain(PLAN_ID)
+
+  // Another task on show, or none, closes it.
+  await to('PLANNING')
+  await pressPlan($)
+  Object.assign(files, onBranch('alpha'))
+  await rereadTask($)
+  expect(seen.up).not.toContain(PLAN_ID)
+  await pressPlan($)
+  Object.assign(files, { '.git/HEAD': 'ref: refs/heads/main\n' })
+  await rereadTask($)
+  expect(seen.up).not.toContain(PLAN_ID)
+
+  // A refused close is caught.
+  seen.up.push(PLAN_ID)
+  seen.refused = [PLAN_ID]
+  let before = planCloses(seen)
+  await rereadTask($)
+  expect(planCloses(seen)).toBe(before + 1)
+  seen.refused = []
+  seen.up = seen.up.filter(id => id !== PLAN_ID)
+
+  // Opened for alpha, its close refused while beta came on show at PLANNING: the atom still names alpha.
+  const alphaThenBeta = async () => {
+    Object.assign(files, onBranch('alpha'))
+    await rereadTask($)
+    await pressPlan($)
+    seen.refused = [PLAN_ID]
+    Object.assign(files, onBranch('beta'))
+    await rereadTask($)
+    seen.refused = []
+    expect(seen.up).toContain(PLAN_ID)
+    expect(written.last()?.value?.openedFor).toBe('alpha')
+  }
+  // (a) A press whose open and write are still pending, so the atom still names alpha: a refresh closes nothing;
+  // once they settle, IN_REVIEW closes it once.
+  await alphaThenBeta()
+  seen.paneAnswer = 'held'
+  written.holdWrite('beta')
+  const pane = await $.ui.mount(ON_TERMINAL)
+  const pressed = pane.press({ key: 'plan-open' })
+  await settle()
+  before = planCloses(seen)
+  await rereadTask($)
+  expect(planCloses(seen)).toBe(before)
+  expect(written.last()?.value?.openedFor).toBe('alpha')
+  seen.release()
+  written.releaseWrite()
+  await pressed
+  await pane.unmount()
+  await settle()
+  expect(written.last()?.value?.openedFor).toBe('beta')
+  seen.paneAnswer = 'placed'
+  files['.tasks/beta/state.md'] = state('IN_REVIEW')
+  await rereadTask($)
+  expect(planCloses(seen)).toBe(before + 1)
+  files['.tasks/beta/state.md'] = state('PLANNING')
+
+  // (b) A press while the refresh waits for the pane list, whose write lands, and whose open settles, only after that
+  // refresh read alpha from the atom: that refresh closes nothing, and neither does the next.
+  await alphaThenBeta()
+  before = planCloses(seen)
+  seen.panesHeld = true
+  await rereadTask($)
+  written.holdWrite('beta')
+  await pressPlan($)
+  written.holdRead()
+  seen.panesHeld = false
+  seen.releasePanes()
+  await settle()
+  written.releaseWrite()
+  await settle()
+  await settle()
+  expect(written.last()?.value?.openedFor).toBe('beta')
+  written.releaseRead()
+  await settle()
+  await settle()
+  expect(planCloses(seen)).toBe(before)
+  expect(seen.up).toContain(PLAN_ID)
+  await rereadTask($)
+  expect(planCloses(seen)).toBe(before)
+  expect(written.last()?.value?.openedFor).toBe('beta')
+})
+
+// `/quorum-dashboard` as the person types it at a 120-column terminal.
+const DASHBOARD_COMMAND = { command: 'quorum-dashboard', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 120 } } as const
+
+test('the dashboard command and session start leave the Plan pane alone', async ($, on) => {
+  const files = planRepo()
+  const seen = world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  expect(seen.panes.map(p => p.id)).toEqual(['quorum-dashboard'])
+  const was = { notified: seen.notified.length, toasts: seen.toasts.length }
+  await pressPlan($)
+  expect(seen.up).toEqual(['quorum-dashboard', PLAN_ID])
+  // The command closes only the dashboard, then opens only it.
+  const panes = seen.panes.length
+  await $.command.run(DASHBOARD_COMMAND)
+  expect(seen.closes).toEqual([{ id: 'quorum-dashboard', origin: 'plugin' }])
+  expect(seen.up).toEqual([PLAN_ID])
+  await $.command.run(DASHBOARD_COMMAND)
+  expect(seen.panes.slice(panes).map(p => p.id)).toEqual(['quorum-dashboard'])
+  expect(seen.up).toEqual([PLAN_ID, 'quorum-dashboard'])
+  // Opening and closing the Plan pane raises no announcement.
+  files['.tasks/export-csv/state.md'] = state('IN_REVIEW')
+  await rereadTask($)
+  expect(seen.up).toEqual(['quorum-dashboard'])
+  expect(seen.notified.length).toBe(was.notified)
+  expect(seen.toasts.slice(was.toasts).filter(t => /plan/i.test(t))).toEqual([])
+  // A session start opens only the dashboard.
+  files['.tasks/export-csv/state.md'] = state('PLANNING')
+  const opened = seen.panes.length
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  expect(seen.panes.slice(opened).map(p => p.id)).toEqual(['quorum-dashboard'])
+})
+
+test('the Plan pane rereads the plan when the plan skill waits for the saved file', async ($, on) => {
+  const written = planTabWrites(on)
+  const files = planRepo()
+  const seen = world(on, files)
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  on('agent.spawn', (_, e) => ({ model: 'claude-opus-5-5', agentId: e.tool_use_id }))
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  const steps = async () => written.last()?.value?.view?.plan.steps.map(s => s.n)
+  expect(written.last()?.shape).toBe('plantab-2')
+  expect(await steps()).toEqual([1, 2, 3, 4])
+
+  // The hook saves plan.md with no Write event; the skill's wait for it rereads it.
+  const twoSteps = PLAN_TAB.replace(/\n3\. \*\*Name the columns[\s\S]*?(?=\n## Docs)/, '\n')
+  files['.tasks/export-csv/plan.md'] = twoSteps
+  await rereadTask($, 'test -s .tasks/export-csv/plan.md')
+  expect(await steps()).toEqual([1, 2])
+  // A command naming no .tasks/ path doesn't; neither does a planner's end alone.
+  files['.tasks/export-csv/plan.md'] = PLAN_TAB
+  await rereadTask($, 'ls')
+  expect(await steps()).toEqual([1, 2])
+  // The planner is spawned, so the turn's end reaches its agent branch; no main turn has ended, so no reread is set.
+  await $.agent.spawn({ tool_use_id: 'planner-1', prompt: 'Task: export-csv.', description: 'planner-1', subagentType: 'quorum:planner', parentModel: 'claude-opus-5-5', provider: { plugin: 'quorum', tier: 'user' }, background: false, fork: false })
+  await endTurn($, 'answer', 'planner-1')
+  await settle()
+  expect(await steps()).toEqual([1, 2])
+  await rereadTask($, 'cmp -s .tasks/export-csv/plan.md .tasks/export-csv/tmp/plan.md')
+  expect(await steps()).toEqual([1, 2, 3, 4])
+
+  // One refresh reads state.md, plan.md, rd.md and ticket.md once each: the view is built from snapshot's own texts.
+  const count = (name: string) => seen.fileReads.filter(p => p === `/repo/.tasks/export-csv/${name}`).length
+  const NAMES = ['state.md', 'plan.md', 'rd.md', 'ticket.md']
+  const before = NAMES.map(count)
+  await rereadTask($, 'test -s .tasks/export-csv/plan.md')
+  expect(NAMES.map((n, i) => [n, count(n) - (before[i] ?? 0)])).toEqual(NAMES.map(n => [n, 1]))
+})
+
+test('the Plan header counts covered requirements and flags open questions and checks changes', async ($, on) => {
+  const files = planRepo()
+  world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  const header = async (columns = 50) => {
+    const pane = await $.ui.mount(planPaneAt(columns))
+    const box = await pane.find({ key: 'plan:header' })
+    // The header box's own rows, or with no header the whole pane's.
+    const rows = box ? (box.children ?? []).flat(9).filter(isDrawing).map(drawingText) : (await pane.findAll({ type: 'Text' })).map(x => x.text)
+    const title = (await pane.findAll({ type: 'Text' })).find(x => x.props.bold === true)?.text
+    await pane.unmount()
+    return { box, rows, title }
+  }
+  let h = await header()
+  expect(h.box?.props.borderStyle).toBe('round')
+  expect(h.title).toBe('Export the report as CSV')
+  expect(h.rows).toContain('MEDIUM · 4 steps')
+  // At 50 columns the items wrap between items, never inside one.
+  const items = h.rows.slice(h.rows.indexOf('MEDIUM · 4 steps') + 1).join(' ')
+  expect(items).toBe('4 of 5 requirements covered · 1 open question · checks change')
+  expect(h.rows.every(r => cellWidth(r) <= 46)).toBe(true)
+  h = await header(120)
+  expect(h.rows).toContain('4 of 5 requirements covered · 1 open question · checks change')
+
+  // Two Decide lines; then neither a Decide line nor a Checks changes entry.
+  files['.tasks/export-csv/plan.md'] = PLAN_TAB.replace('- **Decide:** Ship', '- **Decide:** Keep the old route?\n- **Decide:** Ship')
+  await rereadTask($)
+  expect((await header(120)).rows).toContain('4 of 5 requirements covered · 2 open questions · checks change')
+  files['.tasks/export-csv/plan.md'] = PLAN_TAB.replace(/- \*\*Decide:\*\*.*/, '- **Decide:** none').replace('- `.github/workflows/ci.yml`: runs the new test file.', '- None')
+  await rereadTask($)
+  h = await header(120)
+  expect(h.rows).toContain('4 of 5 requirements covered')
+  expect(h.rows.some(r => /open question|checks change/.test(r))).toBe(false)
+
+  // A lettered rd.md item is part of its number, as bin/quorum-validate counts: `2b.` adds no requirement, and a
+  // step naming `2b` covers 2.
+  const RD_LETTERED = '# Lettered\n\n## Requirements\n1. **One.** a\n2. **Two.** b\n2b. **Two b.** c\n'
+  files['.tasks/export-csv/rd.md'] = RD_LETTERED
+  files['.tasks/export-csv/plan.md'] = PLAN_TAB.replace('· requirements: 2\n', '· requirements: 2b\n').replace('· requirements: 3', '· requirements: 1').replace('· requirements: 4b', '· requirements: 1')
+  await rereadTask($)
+  expect((await header(120)).rows).toContain('2 of 2 requirements covered · 1 open question · checks change')
+
+  // One requirement, covered by step 1; steps 2-4 name requirements this rd.md lacks, which count for nothing.
+  files['.tasks/export-csv/rd.md'] = '# One\n\n## Requirements\n1. **One.** a\n'
+  files['.tasks/export-csv/plan.md'] = PLAN_TAB
+  await rereadTask($)
+  expect((await header(120)).rows).toContain('1 of 1 requirement covered · 1 open question · checks change')
+
+  // No plan steps: the one no-plan box.
+  files['.tasks/export-csv/plan.md'] = NO_STEPS
+  await rereadTask($)
+  h = await header()
+  expect(h.box).toBeUndefined()
+  expect(h.rows).toEqual(['No plan to show yet.'])
+})
+
+// The Plan pane at `columns`: each drawn row (a `planrow:` Box) as its text, and the pane itself (unmount it).
+async function planDrawn($: Engine, columns = 50) {
+  const pane = await $.ui.mount(planPaneAt(columns))
+  const rows = (await pane.findAll({ type: 'Box' })).filter(b => b.key?.startsWith('planrow:')).map(drawingText)
+  return { pane, rows }
+}
+// Press a Plan pane fold, by its sections key.
+async function pressPlanFold($: Engine, key: string) {
+  const pane = await $.ui.mount(planPaneAt())
+  await pane.press({ key })
+  await pane.unmount()
+}
+
+test('the Ticket box links only an https URL and draws the summary as plain text', async ($, on) => {
+  const files = planRepo()
+  const seen = world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  let { pane, rows } = await planDrawn($)
+  expect((await pane.find({ key: 'plan:ticket' }))?.props.borderStyle).toBe('round')
+  expect(rows).toContain('Ticket')
+  expect(rows).toContain('octo/app#12 · open · priority P2')
+  expect(rows).toContain('snapshot 2026-12-02')
+  expect(rows.slice(rows.indexOf('snapshot 2026-12-02') + 1, rows.indexOf('snapshot 2026-12-02') + 3)).toEqual(['line one', 'line two'])
+  expect((await pane.findAll({ type: 'Link' })).map(l => [l.props.href, l.props.label])).toEqual([['https://github.com/octo/app/issues/12', 'https://github.com/octo/app/issues/12']])
+  // Beside the Link, in its row, a copy button: a Link is not a focus stop, so the button is the keyboard's way to the URL.
+  const urlRow = await pane.find({ key: 'planrow:ticket:url' })
+  expect(urlRow?.children.filter(isDrawing).map(c => c.props?.key)).toContain('ticket-copy')
+  expect((await pane.find({ type: 'Button', key: 'ticket-copy' }))?.props.label).toBe('copy ticket link')
+  await pane.press({ key: 'ticket-copy' })
+  await settle()
+  expect(seen.copied).toEqual(['https://github.com/octo/app/issues/12'])
+  expect(await pane.findAll({ type: 'Markdown' })).toEqual([])
+  // The criteria sit behind a folded row, labelled with its drawn text and its state.
+  const fold = await pane.find({ type: 'Button', key: 'export-csv:plan:ticket' })
+  expect(fold?.props.label).toBe('3 acceptance criteria, folded')
+  expect(rows).toContain('▸ 3 acceptance criteria')
+  expect(rows.some(r => r.startsWith('AC1'))).toBe(false)
+  await pane.unmount()
+  await pressPlanFold($, 'export-csv:plan:ticket')
+  ;({ pane, rows } = await planDrawn($))
+  expect((await pane.find({ type: 'Button', key: 'export-csv:plan:ticket' }))?.props.label).toBe('3 acceptance criteria, open')
+  expect(rows).toContain('AC1 The report downloads as a CSV file.')
+  expect(rows).toContain('AC3 The header row names every column.')
+  await pane.unmount()
+
+  // A refused copy, denied or thrown, is tried once and leaves the Plan pane drawing its Ticket box.
+  for (const fails of ['deny', 'throw'] as const) {
+    seen.copyFails = fails
+    const tried = seen.copied.length
+    ;({ pane } = await planDrawn($))
+    await pane.press({ key: 'ticket-copy' })
+    await settle()
+    await settle()
+    await pane.unmount()
+    expect(seen.copied.length).toBe(tried + 1)
+    ;({ pane, rows } = await planDrawn($))
+    expect(await pane.find({ key: 'planrow:ticket:url' })).toBeDefined()
+    expect(rows).toContain('Ticket')
+    await pane.unmount()
+  }
+  seen.copyFails = ''
+
+  // A javascript: URL is text, never a Link, and a title's ESC, BEL and C1 bytes are never drawn.
+  files['.tasks/export-csv/ticket.md'] = TICKET_MD.replace('https://github.com/octo/app/issues/12', 'javascript:alert(1)')
+    .replace('- **Title:** Export the report as CSV', '- **Title:** \u001b[31mA hostile\u0007 title\u009b')
+  await rereadTask($)
+  ;({ pane, rows } = await planDrawn($))
+  expect(rows).toContain('no https link')
+  expect(await pane.findAll({ type: 'Link' })).toEqual([])
+  expect((await pane.findAll({ type: 'Button' })).some(b => b.props.label === 'copy ticket link')).toBe(false)
+  expect(rows).toContain('[31mA hostile title')
+  expect(rows.some(r => /[\u0000-\u001f\u007f-\u009f]/.test(r))).toBe(false)
+  await pane.unmount()
+
+  // Without ticket.md there is no Ticket box.
+  delete files['.tasks/export-csv/ticket.md']
+  await rereadTask($)
+  ;({ pane, rows } = await planDrawn($))
+  expect(await pane.find({ key: 'plan:ticket' })).toBeUndefined()
+  await pane.unmount()
+})
+
+test('the plan box lists waves and opens a step to its files findings and diff', async ($, on) => {
+  const files = planRepo()
+  // The review rounds' findings, on this task's plan.md.
+  const here = (s: string) => s.replace(/(\/work\/app\/)?\.tasks\/report-csv\//g, '.tasks/export-csv/')
+  files['.tasks/export-csv/plan-review/round-1/survivors.md'] = here(SURVIVORS_1)
+  files['.tasks/export-csv/plan-review/round-2/survivors.md'] = here(SURVIVORS_2)
+  world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  let { pane, rows } = await planDrawn($, 90)
+  expect((await pane.find({ key: 'plan:plan' }))?.props.borderStyle).toBe('round')
+  expect(rows).toContain('The plan')
+  expect(rows).toContain('Four steps. The route comes first, then the writer, the header and the docs.')
+  // The waves, under the dim row that says what ‖ means.
+  const legend = rows.indexOf('steps in one wave share no files and wait on no step in it')
+  expect(legend).toBeGreaterThan(-1)
+  expect(rows.indexOf('wave 1: step 1 ‖ step 3')).toBe(legend + 1)
+  expect(rows.indexOf('wave 2: step 2 ‖ step 4')).toBe(legend + 2)
+  expect((await pane.find({ type: 'Text', text: 'steps in one wave share no files and wait on no step in it' }))?.props.dimColor).toBe(true)
+  // A closed step shows only its title row.
+  expect(rows).toContain('▸ 2. Use the writer')
+  expect((await pane.find({ type: 'Button', key: 'export-csv:plan:step:2' }))?.props.label).toBe('2. Use the writer, folded')
+  expect(rows.some(r => /Why|csv writer|round two finding/.test(r))).toBe(false)
+  await pane.unmount()
+
+  await pressPlanFold($, 'export-csv:plan:step:2')
+  ;({ pane, rows } = await planDrawn($, 90))
+  expect((await pane.find({ type: 'Button', key: 'export-csv:plan:step:2' }))?.props.label).toBe('2. Use the writer, open')
+  for (const r of ['Why: the csv writer quotes commas.', 'Depends on: none', 'Commit: Quote fields with the csv writer', 'Kind: backend, tests']) expect(rows).toContain(r)
+  for (const r of ['M app/report.py', 'A tests/test_report.py', 'D −12 app/legacy.py', '? docs/unlisted.md', 'Reqs 2']) expect(rows).toContain(r)
+  // The Diff keeps its - and +, red and green, a tab drawn as four spaces; any other line starts with a space.
+  expect(rows).toContain(' def export(rows):')
+  expect(await pane.find({ type: 'Text', text: '-    return join(rows)' })).toMatchObject({ props: { color: 'error' } })
+  expect(await pane.find({ type: 'Text', text: '+    if ok:' })).toMatchObject({ props: { color: 'success' } })
+  // The current round's finding on its span, not an earlier round's.
+  expect(rows).toContain('IMPORTANT A3: round two finding')
+  expect(rows.some(r => r.includes('round one finding'))).toBe(false)
+  // Other steps stay closed.
+  expect(rows).not.toContain('Commit: Add the CSV route')
+  await pane.unmount()
+})
+
+test('the Criteria table maps criteria to requirements and steps with or without a ticket', async ($, on) => {
+  const files = planRepo()
+  world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  // The Criteria box's own rows.
+  const criteria = async () => {
+    const { pane } = await planDrawn($, 90)
+    const box = await pane.find({ key: 'plan:criteria' })
+    const rows = (box?.children ?? []).flat(9).filter(isDrawing).map(drawingText)
+    await pane.unmount()
+    return { box, rows }
+  }
+  let c = await criteria()
+  expect(c.box?.props.borderStyle).toBe('round')
+  expect(c.rows).toContain('Criteria')
+  expect(c.rows).toContain('▸ ✓ AC1  req 2, 4b · steps 2, 4')
+  expect(c.rows).toContain('− AC2 left out: not in this release')
+  expect(c.rows).toContain('▸ ✓ AC3  req 3 · step 3')
+  expect(c.rows).toContain('! req 5 · no step names it · Docs')
+  expect(c.rows.some(r => r.includes('The report downloads'))).toBe(false)
+  await pressPlanFold($, 'export-csv:plan:crit:AC1')
+  c = await criteria()
+  expect(c.rows).toContain('The report downloads as a CSV file.')
+  expect(c.rows).toContain('req 2 · step 2')
+  expect(c.rows).toContain('req 4b · step 4 · wait on step 3')
+
+  // Without a ticket, and with a ticket but no Ticket criteria, and with only `- none: …`: a row per requirement,
+  // `!` on an unnamed one's own row, its text in exactly that row.
+  const perRequirement = ['req 1 · step 1 · A CSV route', 'req 2 · step 2 · Quoting', 'req 3 · step 3 · Header row', 'req 4 · step 4 · Encoding', '! req 5 · no step names it · Docs']
+  const noTicket = async () => {
+    c = await criteria()
+    expect(c.rows).toEqual(['Criteria', ...perRequirement])
+    expect(c.rows.filter(r => r.includes('Docs'))).toEqual(['! req 5 · no step names it · Docs'])
+  }
+  delete files['.tasks/export-csv/ticket.md']
+  await rereadTask($)
+  await noTicket()
+  files['.tasks/export-csv/ticket.md'] = TICKET_MD
+  files['.tasks/export-csv/rd.md'] = RD_TICKET.replace(/## Ticket criteria[\s\S]*?(?=## Non-goals)/, '')
+  await rereadTask($)
+  await noTicket()
+  files['.tasks/export-csv/rd.md'] = RD_NONE
+  await rereadTask($)
+  await noTicket()
+
+  // A left-out reason holding ESC and BEL is drawn without them.
+  files['.tasks/export-csv/rd.md'] = RD_TICKET.replace('left out: not in this release', 'left out: not \u001b[1min\u0007 this release')
+  await rereadTask($)
+  c = await criteria()
+  expect(c.rows).toContain('− AC2 left out: not [1min this release')
+})
+
+// The Plan pane at `columns` and `placement`, walked once down its outermost element: each `planrow:` Box with its
+// total left margin (its own and every ancestor's `marginLeft`), its `gaps` (a numeric `gap` times one less than its
+// drawn children) and its drawn text (a Link's label included), each
+// string leaf with whether a `planrow:` element is among its ancestors, the top-level boxes, and the drawn Texts.
+type PlanRow = { key: string; margin: number; gaps: number; text: string }
+async function planWalk($: Engine, columns = 50, placement: 'dock' | 'inline' = 'dock') {
+  const pane = await $.ui.mount(planPaneAt(columns, placement))
+  const root: unknown = await pane.drawn()
+  const rows: PlanRow[] = []
+  const leaves: { text: string; inRow: boolean }[] = []
+  const labelsOf = (c: unknown): string[] => (isDrawing(c)
+    ? [...((c as { type?: string }).type === 'Link' && typeof c.props?.label === 'string' ? [c.props.label] : []), ...(c.children ?? []).flatMap(labelsOf)]
+    : [])
+  const go = (c: unknown, margin: number, inRow: boolean) => {
+    if (typeof c === 'string') {
+      leaves.push({ text: c, inRow })
+      return
+    }
+    if (!isDrawing(c)) return
+    const key = typeof c.props?.key === 'string' ? c.props.key : ''
+    const left = margin + (typeof c.props?.marginLeft === 'number' ? c.props.marginLeft : 0)
+    const isRow = key.startsWith('planrow:')
+    const gaps = typeof c.props?.gap === 'number' ? c.props.gap * Math.max(0, (c.children ?? []).length - 1) : 0
+    if (isRow) rows.push({ key, margin: left, gaps, text: drawingText(c) + labelsOf(c).join('') })
+    for (const k of c.children ?? []) go(k, left, inRow || isRow)
+  }
+  go(root, 0, false)
+  const top = isDrawing(root) && root.props?.borderStyle === undefined ? (root.children ?? []).filter(isDrawing) : [root].filter(isDrawing)
+  const boxes = top.map(b => ({ key: typeof b.props?.key === 'string' ? b.props.key : '', border: b.props?.borderStyle, first: (b.children ?? []).filter(isDrawing).map(drawingText)[0] ?? '', bold: firstBold(b) }))
+  const texts = await pane.findAll({ type: 'Text' })
+  return { pane, rows, leaves, boxes, texts }
+}
+// Whether a box's first row draws its text bold.
+const firstBold = (b: Drawing): boolean => {
+  const row = (b.children ?? []).filter(isDrawing)[0]
+  const text = (row?.children ?? []).filter(isDrawing)[0]
+  return text?.props?.bold === true
+}
+// The drawn rows whose `planrow:` keys match `keys`, in drawn order.
+const boxRows = (w: { rows: PlanRow[] }, keys: RegExp) => w.rows.filter(r => keys.test(r.key)).map(r => r.text)
+// Press every folded Plan pane fold until none is left folded.
+async function openEveryPlanFold($: Engine) {
+  for (let pass = 0; pass < 20; pass++) {
+    const pane = await $.ui.mount(planPaneAt())
+    const folded = (await pane.findAll({ type: 'Button' })).find(b => typeof b.props.label === 'string' && b.props.label.endsWith(', folded'))
+    if (folded?.key) await pane.press({ key: folded.key })
+    await pane.unmount()
+    if (!folded) return
+  }
+  throw new Error('folds never all opened')
+}
+const PLAN_TITLES = ['Export the report as CSV', 'Ticket', 'The plan', 'Criteria', 'Decide', 'Top risks', 'More']
+
+test('the Plan pane draws its boxes in the page order with no note box', async ($, on) => {
+  const files = planRepo()
+  world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  let w = await planWalk($, 90)
+  expect(w.boxes.map(b => b.first)).toEqual(PLAN_TITLES)
+  expect(w.boxes.map(b => b.key)).toEqual(['plan:header', 'plan:ticket', 'plan:plan', 'plan:criteria', 'plan:decide', 'plan:risks', 'plan:more'])
+  expect(w.boxes.every(b => b.border === 'round' && b.bold)).toBe(true)
+  expect(await w.pane.findAll({ type: 'Input' })).toEqual([])
+  await w.pane.unmount()
+
+  // Without ticket.md there is no Ticket box; with Decide `none` and no risks, no Decide or Top risks box.
+  delete files['.tasks/export-csv/ticket.md']
+  files['.tasks/export-csv/plan.md'] = PLAN_TAB.replace(/- \*\*Decide:\*\*.*/, '- **Decide:** none').replace(/## Risks and open questions\n(- .*\n)+/, '## Risks and open questions\n- none\n')
+  await rereadTask($)
+  w = await planWalk($, 90)
+  expect(w.boxes.map(b => b.first)).toEqual(['Export the report as CSV', 'The plan', 'Criteria', 'More'])
+  expect(w.boxes.every(b => b.border === 'round' && b.bold)).toBe(true)
+  expect(await w.pane.findAll({ type: 'Input' })).toEqual([])
+  await w.pane.unmount()
+})
+
+test('Decide risks and More show their sections and History lists rounds with finding IDs', async ($, on) => {
+  const files = planRepo()
+  world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  let w = await planWalk($, 90)
+  expect(boxRows(w, /^planrow:decide:/)).toEqual(['Decide', 'Ship the route behind a flag? (recommended: yes, off by default)'])
+  // The first three risks, each with the steps its trailing `(step N)`/`(steps N, M)` names, and no others.
+  expect(boxRows(w, /^planrow:risks:/)).toEqual(['Top risks', 'A large report is slow.', 'step 1', 'The docs may drift from the tests', 'steps 2, 3', 'If step 12 ever lands, the route moves.'])
+  expect(w.texts.find(x => x.text === 'steps 2, 3')?.props.dimColor).toBe(true)
+  // More: a fold per section with content; the placeholder-only Accessibility and Lessons have none.
+  expect(boxRows(w, /^planrow:(more:|export-csv:plan:(files|docs|accessibility|security|lessons|history))/)).toEqual(['More', '▸ Files (6)', '▸ Docs', '▸ Security', '▸ History'])
+  await w.pane.unmount()
+
+  for (const s of ['files', 'docs', 'security', 'history']) await pressPlanFold($, `export-csv:plan:${s}`)
+  w = await planWalk($, 90)
+  const more = boxRows(w, /^planrow:(more:|export-csv:plan:(files|docs|security|history))/)
+  for (const r of ['M app/report.py', 'A tests/test_report.py', 'D −12 app/legacy.py', '? docs/unlisted.md', 'M README.md', 'A docs/export.md']) expect(more).toContain(r)
+  expect(more.some(r => r.startsWith('· ') && r.includes('docs/export.md') && r.includes('the CSV route.'))).toBe(true)
+  expect(more.some(r => r.startsWith('· ') && r.includes('written as CSV, never run.'))).toBe(true)
+  const history = more.slice(more.indexOf('▾ History') + 1)
+  expect(history).toEqual(['Changes in round 2', '· Step 2: the writer quotes every field (answers L1)', '· Tests: the empty report is covered', 'Round 1 findings: L1, T2', 'Round 2 findings: A3'])
+  expect(w.texts.find(x => x.text === 'Changes in round 2')?.props.bold).toBe(true)
+  await w.pane.unmount()
+})
+
+test('Plan pane folds keep their state across a refresh and a reopen', async ($, on) => {
+  const files = { ...planRepo(), ...planTask('beta', 'PLANNING') }
+  // Every write of the open folds, as the dashboard stores it, passed on to the engine.
+  const sets: Record<string, boolean>[] = []
+  const register = on as unknown as (event: string, matcher: unknown, hook: unknown) => void
+  register('state.set', { plugin: 'quorum', key: 'sections' }, async (_: unknown, e: { value: { value?: Record<string, boolean> } }, next: (e: unknown) => Promise<unknown>) => {
+    sets.push(e.value.value ?? {})
+    return next(e)
+  })
+  const seen = world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await pressPlan($)
+  await pressPlanFold($, 'export-csv:plan:step:2')
+  await pressPlanFold($, 'export-csv:plan:history')
+  const labels = async () => {
+    const pane = await $.ui.mount(planPaneAt())
+    const out = (await pane.findAll({ type: 'Button' })).map(b => b.props.label)
+    await pane.unmount()
+    return out
+  }
+  const OPEN = ['2. Use the writer, open', 'History, open']
+  for (const l of OPEN) expect(await labels()).toContain(l)
+  // A refresh, then the pane closed and opened again.
+  await rereadTask($)
+  seen.up = seen.up.filter(id => id !== PLAN_ID)
+  await pressPlan($)
+  for (const l of OPEN) expect(await labels()).toContain(l)
+
+  // Another task's folds are its own.
+  files['.git/HEAD'] = 'ref: refs/heads/feat/beta\n'
+  await rereadTask($)
+  let now = await labels()
+  expect(now).toContain('2. Use the writer, folded')
+  expect(now).toContain('History, folded')
+  files['.git/HEAD'] = 'ref: refs/heads/feat/export-csv\n'
+  await rereadTask($)
+  for (const l of OPEN) expect(await labels()).toContain(l)
+
+  // The Plan pane's More → Files leaves the dashboard's own Files fold (`<slug>:files`) as it was.
+  expect(sets[sets.length - 1]).toEqual({ 'export-csv:plan:step:2': true, 'export-csv:plan:history': true })
+  await pressPlanFold($, 'export-csv:plan:files')
+  now = await labels()
+  expect(now).toContain('Files (6), open')
+  expect(sets[sets.length - 1]).toEqual({ 'export-csv:plan:step:2': true, 'export-csv:plan:history': true, 'export-csv:plan:files': true })
+  expect(Object.keys(sets[sets.length - 1] ?? {}).filter(k => !k.includes(':plan:'))).toEqual([])
+})
+
+test('every Plan pane row fits inside the box at 50 and 90 columns docked and inline', async ($, on) => {
+  const LONG_TITLE = Array.from({ length: 60 }, (_, i) => `word${i}`).join(' ').slice(0, 300)
+  const LONG_PATH = `app/${'deep/'.repeat(28)}report.py`.slice(0, 150)
+  const plan = PLAN_TAB.replace('**Add the CSV route** — `app/report.py`', `**${LONG_TITLE}** — \`${LONG_PATH}\``)
+    .replace('     +\tif ok:', `     +\tif ok:\n     +${'x'.repeat(199)}`)
+  const LONG_URL = 'https://github.com/octo/app/issues/' + '1'.repeat(85)
+  const files = planRepo('PLANNING', plan)
+  files['.tasks/export-csv/ticket.md'] = TICKET_MD.replace('> line two', `> ${Array.from({ length: 150 }, (_, i) => `sum${i}`).join(' ').slice(0, 900)}`)
+    .replace('https://github.com/octo/app/issues/12', LONG_URL)
+  const seen = world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  expect(cellWidth(LONG_TITLE)).toBe(300)
+  expect(LONG_PATH).toHaveLength(150)
+  expect(LONG_URL).toHaveLength(120)
+  await openEveryPlanFold($)
+  for (const columns of [50, 90]) {
+    for (const placement of ['dock', 'inline'] as const) {
+      const w = await planWalk($, columns, placement)
+      // Every box is there and every fold is open.
+      expect(w.boxes.map(b => b.first)).toEqual(PLAN_TITLES)
+      expect((await w.pane.findAll({ type: 'Button' })).filter(b => b.key?.includes(':plan:')).every(b => String(b.props.label).endsWith(', open'))).toBe(true)
+      // The long inputs are drawn.
+      expect(w.rows.some(r => r.text.includes('word0'))).toBe(true)
+      expect(w.rows.some(r => r.text.includes('sum0'))).toBe(true)
+      expect(w.rows.some(r => r.text.startsWith('+xxx'))).toBe(true)
+      expect(w.rows.some(r => r.text.includes('app/deep/'))).toBe(true)
+      // The long URL's row holds its copy button, and its Link's label is cut while its target stays whole.
+      const url = w.rows.find(r => r.key === 'planrow:ticket:url')
+      expect(url?.text).toContain('copy')
+      expect((url?.margin ?? 0) + (url?.gaps ?? 0) + cellWidth(url?.text ?? '')).toBeLessThanOrEqual(columns - 4)
+      const links = await w.pane.findAll({ type: 'Link' })
+      expect(links.map(l => l.props.href)).toEqual([LONG_URL])
+      expect(String(links[0]?.props.label).endsWith('…')).toBe(true)
+      expect(String(links[0]?.props.label).length).toBeLessThan(LONG_URL.length)
+      if (columns === 50 && placement === 'dock') {
+        await w.pane.press({ key: 'ticket-copy' })
+        await settle()
+        expect(seen.copied).toEqual([LONG_URL])
+      }
+      // Each whole row, its indent and gaps counted, fits; and no string is drawn outside a `planrow:` Box.
+      const over = w.rows.filter(r => r.margin + r.gaps + cellWidth(r.text) > columns - 4).map(r => `${r.key} (${r.margin}+${r.gaps}+${cellWidth(r.text)}): ${r.text}`)
+      expect(over).toEqual([])
+      expect(w.rows.some(r => r.margin > 0)).toBe(true)
+      expect(w.leaves.filter(l => !l.inRow)).toEqual([])
+      expect(w.leaves.length).toBeGreaterThan(50)
+      await w.pane.unmount()
+    }
+  }
+})
+
+test('the Plan pane shows a no-plan box and survives missing and hostile inputs', async ($, on) => {
+  const files: Record<string, string> = {}
+  world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  // No task on show, then a plan.md with no steps: one box, its only text the no-plan line.
+  const noPlan = async () => {
+    const w = await planWalk($)
+    expect(w.boxes.map(b => b.border)).toEqual(['round'])
+    expect((await w.pane.findAll({ type: 'Box' })).filter(b => b.props.borderStyle !== undefined)).toHaveLength(1)
+    expect(w.texts.map(x => x.text)).toEqual(['No plan to show yet.'])
+    await w.pane.unmount()
+  }
+  await noPlan()
+  Object.assign(files, planRepo('PLANNING', NO_STEPS))
+  await rereadTask($)
+  await noPlan()
+
+  // Each missing input drops only what reads from it.
+  const titles = async () => {
+    const w = await planWalk($, 90)
+    const out = { titles: w.boxes.map(b => b.first), rows: w.rows.map(r => r.text), leaves: w.leaves.map(l => l.text), links: await w.pane.findAll({ type: 'Link' }), labels: (await w.pane.findAll({ type: 'Button' })).map(b => String(b.props.label)) }
+    await w.pane.unmount()
+    return out
+  }
+  Object.assign(files, planRepo())
+  await rereadTask($)
+  await pressPlanFold($, 'export-csv:plan:step:2')
+  await pressPlanFold($, 'export-csv:plan:history')
+  let t = await titles()
+  expect(t.titles).toEqual(PLAN_TITLES)
+  expect(t.rows).toContain('M app/report.py')
+  expect(t.rows).toContain('Round 1 findings: L1, T2')
+  delete files['.tasks/export-csv/rd.md']
+  await rereadTask($)
+  t = await titles()
+  expect(t.titles).toEqual(PLAN_TITLES.filter(x => x !== 'Criteria'))
+  expect(t.rows.some(r => r.includes('requirements covered'))).toBe(false)
+  files['.tasks/export-csv/rd.md'] = RD_TICKET
+  delete files['.tasks/export-csv/ticket.md']
+  await rereadTask($)
+  t = await titles()
+  expect(t.titles).toEqual(PLAN_TITLES.filter(x => x !== 'Ticket'))
+  files['.tasks/export-csv/ticket.md'] = TICKET_MD
+  delete files['.tasks/export-csv/files.tsv']
+  await rereadTask($)
+  t = await titles()
+  expect(t.titles).toEqual(PLAN_TITLES)
+  expect(t.rows).toContain('app/report.py')
+  expect(t.rows).not.toContain('M app/report.py')
+  files['.tasks/export-csv/files.tsv'] = FILES_TSV
+  delete files['.tasks/export-csv/plan-review/round-1/survivors.md']
+  await rereadTask($)
+  t = await titles()
+  expect(t.titles).toEqual(PLAN_TITLES)
+  expect(t.rows.some(r => r.startsWith('Round 1 findings'))).toBe(false)
+  expect(t.rows).toContain('Round 2 findings: A3')
+  files['.tasks/export-csv/plan-review/round-1/survivors.md'] = SURVIVORS_1
+
+  // An empty rd.md at PLANNING: the pane still draws, the Header without a requirement count.
+  files['.tasks/export-csv/rd.md'] = ''
+  await rereadTask($)
+  t = await titles()
+  expect(t.titles[0]).toBe('Export the report as CSV')
+  expect(t.rows).toContain('MEDIUM · 4 steps')
+  expect(t.rows.some(r => r.includes('requirements covered'))).toBe(false)
+  files['.tasks/export-csv/rd.md'] = RD_TICKET
+
+  // javascript:, http: and file: ticket URLs are text.
+  for (const url of ['javascript:alert(1)', 'http://x', 'file:///etc/passwd']) {
+    files['.tasks/export-csv/ticket.md'] = TICKET_MD.replace('https://github.com/octo/app/issues/12', url)
+    await rereadTask($)
+    t = await titles()
+    expect(t.links).toEqual([])
+    expect(t.rows).toContain('no https link')
+  }
+
+  // ESC, BEL and C1 bytes in a ticket title, summary, criterion and left-out reason, a plan title and a step title
+  // never reach a drawn string or a label.
+  const HOSTILE = /[\u0000-\u001f\u007f-\u009f]/
+  files['.tasks/export-csv/ticket.md'] = TICKET_MD.replace('- **Title:** Export the report as CSV', '- **Title:** \u001b[31mA hostile\u0007 title\u009b')
+    .replace('> line one', '> \u001b[2Jsummary\u0007 one\u0085').replace('- AC1: The report', '- AC1: \u001b]0;x\u0007The\u009b report')
+  files['.tasks/export-csv/rd.md'] = RD_TICKET.replace('left out: not in this release', 'left out: not \u001b[1min\u0007 this\u0090 release')
+  files['.tasks/export-csv/plan.md'] = PLAN_TAB.replace('# Plan: Export the report as CSV', '# Plan: \u001b[31mExport\u0007 the report\u009b')
+    .replace('**Use the writer**', '**\u001b[31mUse\u0007 the writer\u009b**')
+  await rereadTask($)
+  await pressPlanFold($, 'export-csv:plan:ticket')
+  t = await titles()
+  expect(t.titles[0]).toBe('[31mExport the report')
+  expect(t.rows).toContain('▾ 2. [31mUse the writer')
+  expect(t.labels).toContain('2. [31mUse the writer, open')
+  expect(t.rows).toContain('[31mA hostile title')
+  expect(t.rows).toContain('[2Jsummary one')
+  expect(t.rows.some(r => r.startsWith('AC1') && r.includes('The report'))).toBe(true)
+  expect(t.rows).toContain('− AC2 left out: not [1min this release')
+  expect(t.leaves.filter(l => HOSTILE.test(l))).toEqual([])
+  expect(t.labels.filter(l => HOSTILE.test(l))).toEqual([])
+})
+
+test('every Plan pane fold has a label naming its row and state and marks carry meaning without colour', async ($, on) => {
+  const files = planRepo()
+  world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  const buttons = async () => {
+    const pane = await $.ui.mount(planPaneAt(90))
+    const out = await pane.findAll({ type: 'Button' })
+    await pane.unmount()
+    return out
+  }
+  let all = await buttons()
+  expect(all.length).toBeGreaterThan(5)
+  expect(all.every(b => typeof b.props.label === 'string' && b.props.label !== '')).toBe(true)
+  expect(all.find(b => b.key === 'export-csv:plan:step:2')?.props.label).toBe('2. Use the writer, folded')
+  expect(all.find(b => b.key === 'export-csv:plan:files')?.props.label).toBe('Files (6), folded')
+  // In the closed pane every Criteria row is one of criteriaRows' rows: a mark, or a requirement it names.
+  let w = await planWalk($, 90)
+  const firsts = w.rows.filter(r => /^planrow:(export-csv:plan:crit:|crit:(?!title).*-0$)/.test(r.key)).map(r => r.text.replace(/^[▸▾] /, ''))
+  expect(firsts.length).toBeGreaterThan(3)
+  for (const r of firsts) expect(/^([✓−!] |req \d)/.test(r)).toBe(true)
+  await w.pane.unmount()
+
+  await pressPlanFold($, 'export-csv:plan:step:2')
+  all = await buttons()
+  expect(all.find(b => b.key === 'export-csv:plan:step:2')?.props.label).toBe('2. Use the writer, open')
+  expect(all.filter(b => b.key?.includes(':plan:')).every(b => typeof b.props.label === 'string' && /, (open|folded)$/.test(b.props.label))).toBe(true)
+  // The Ticket box's copy button says what it copies.
+  expect(all.find(b => b.key === 'ticket-copy')?.props.label).toBe('copy ticket link')
+  // Every Diff row starts with -, + or a space, so the prefix carries the change without its colour.
+  w = await planWalk($, 90)
+  const diff = w.rows.filter(r => /^planrow:step:2:diff-\d+$/.test(r.key)).map(r => r.text)
+  expect(diff.length).toBe(3)
+  for (const r of diff) expect(/^[-+ ]/.test(r)).toBe(true)
+  await w.pane.unmount()
+
+  // The Plan card's button is labelled Plan.
+  const dash = await $.ui.mount(ON_TERMINAL)
+  expect((await dash.find({ type: 'Button', key: 'plan-open' }))?.props.label).toBe('Plan')
+  await dash.unmount()
 })
