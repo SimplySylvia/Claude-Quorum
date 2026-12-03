@@ -148,7 +148,8 @@ const settle = async () => {
 // every `$.ui.notify`, answered as `seen.notify` says: `sent` through a channel that shows the text, `bell` through
 // the one that only rings, `unsent`, `reject` (the hook's `{ deny }`), `throw` (the hook throws), or `held`, which
 // answers only when the test calls the resolver pushed to `seen.held`. `seen.toastMs`: each toast's `timeoutMs`,
-// beside `seen.toasts`; `seen.toastFails` makes the toast's hook throw or deny after recording it. `seen.live`: the
+// beside `seen.toasts`; `seen.toastFails` makes the toast's hook throw or deny after recording it, and `seen.copyFails`
+// does the same for `ui.copy`, after `seen.copied` records the text. `seen.live`: the
 // ids of the agents the engine's own list (`$.agent.list()`) holds, each `running` and a `quorum:code-reviewer` unless `seen.listedAs` gives that id another status or type; `seen.listed`: how often it was asked; `seen.listFails` makes it refuse to answer.
 // Panes: `seen.opened` counts every open, `seen.panes` records each one's id, title and focus, and `seen.closes` each
 // close's id and origin (a refused one too). `seen.up` holds the open ids `ui.panes` lists, an open adding its id at
@@ -162,7 +163,7 @@ const settle = async () => {
 function world(on: On, files: Record<string, string>, root = '/repo', mtimes: Record<string, number> = {}, links: string[] = [], o: { cwd?: string; clock?: false } = {}) {
   const seen = {
     status: [] as (string | undefined)[], toasts: [] as string[], toastMs: [] as (number | undefined)[], notified: [] as string[], session: 'sess-a',
-    notify: 'sent' as 'sent' | 'bell' | 'unsent' | 'reject' | 'throw' | 'held', held: [] as ((answer: UiNotifyResult) => void)[], toastFails: '' as '' | 'throw' | 'deny', opened: 0, ticks: 0, live: [] as string[], listedAs: {} as Record<string, { type?: string; status?: AgentStatus }>, listed: 0, listFails: false, copied: [] as string[], filled: [] as string[], draft: '', reads: [] as string[], writes: [] as string[],
+    notify: 'sent' as 'sent' | 'bell' | 'unsent' | 'reject' | 'throw' | 'held', held: [] as ((answer: UiNotifyResult) => void)[], toastFails: '' as '' | 'throw' | 'deny', copyFails: '' as '' | 'throw' | 'deny', opened: 0, ticks: 0, live: [] as string[], listedAs: {} as Record<string, { type?: string; status?: AgentStatus }>, listed: 0, listFails: false, copied: [] as string[], filled: [] as string[], draft: '', reads: [] as string[], writes: [] as string[],
     panes: [] as { id: string; title: string | undefined; focus: true | undefined }[], closes: [] as { id: string; origin: string }[], up: [] as string[], refused: [] as string[],
     paneAnswer: 'placed' as 'placed' | 'unplaced' | 'held', panesHeld: false, panesAtCall: false, unplaced: [] as string[], focusCalls: 0, fileReads: [] as string[],
     release: () => { for (const go of heldOpens.splice(0)) go() },
@@ -270,7 +271,12 @@ function world(on: On, files: Record<string, string>, root = '/repo', mtimes: Re
   on('command.register', () => ({ value: { command: 'quorum-dashboard' } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('tool.call', () => ({ result: {} }))
-  on('ui.copy', (_, e) => { seen.copied.push(e.text); return { value: { isCopied: true as const } } })
+  on('ui.copy', (_, e) => {
+    seen.copied.push(e.text)
+    if (seen.copyFails === 'throw') throw new Error('copy: test')
+    if (seen.copyFails === 'deny') return { deny: 'test' }
+    return { value: { isCopied: true as const } }
+  })
   on('prompt.read', () => ({ value: { text: seen.draft, cursor: seen.draft.length } }))
   on('prompt.fill', (_, e) => { seen.filled.push(e.text); return { isFilled: true, origin: e.origin } })
   return seen
@@ -10142,7 +10148,7 @@ async function pressPlanFold($: Engine, key: string) {
 
 test('the Ticket box links only an https URL and draws the summary as plain text', async ($, on) => {
   const files = planRepo()
-  world(on, files)
+  const seen = world(on, files)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   let { pane, rows } = await planDrawn($)
   expect((await pane.find({ key: 'plan:ticket' }))?.props.borderStyle).toBe('round')
@@ -10151,6 +10157,13 @@ test('the Ticket box links only an https URL and draws the summary as plain text
   expect(rows).toContain('snapshot 2026-12-02')
   expect(rows.slice(rows.indexOf('snapshot 2026-12-02') + 1, rows.indexOf('snapshot 2026-12-02') + 3)).toEqual(['line one', 'line two'])
   expect((await pane.findAll({ type: 'Link' })).map(l => [l.props.href, l.props.label])).toEqual([['https://github.com/octo/app/issues/12', 'https://github.com/octo/app/issues/12']])
+  // Beside the Link, in its row, a copy button: a Link is not a focus stop, so the button is the keyboard's way to the URL.
+  const urlRow = await pane.find({ key: 'planrow:ticket:url' })
+  expect(urlRow?.children.filter(isDrawing).map(c => c.props?.key)).toContain('ticket-copy')
+  expect((await pane.find({ type: 'Button', key: 'ticket-copy' }))?.props.label).toBe('copy ticket link')
+  await pane.press({ key: 'ticket-copy' })
+  await settle()
+  expect(seen.copied).toEqual(['https://github.com/octo/app/issues/12'])
   expect(await pane.findAll({ type: 'Markdown' })).toEqual([])
   // The criteria sit behind a folded row, labelled with its drawn text and its state.
   const fold = await pane.find({ type: 'Button', key: 'export-csv:plan:ticket' })
@@ -10165,6 +10178,23 @@ test('the Ticket box links only an https URL and draws the summary as plain text
   expect(rows).toContain('AC3 The header row names every column.')
   await pane.unmount()
 
+  // A refused copy, denied or thrown, is tried once and leaves the Plan pane drawing its Ticket box.
+  for (const fails of ['deny', 'throw'] as const) {
+    seen.copyFails = fails
+    const tried = seen.copied.length
+    ;({ pane } = await planDrawn($))
+    await pane.press({ key: 'ticket-copy' })
+    await settle()
+    await settle()
+    await pane.unmount()
+    expect(seen.copied.length).toBe(tried + 1)
+    ;({ pane, rows } = await planDrawn($))
+    expect(await pane.find({ key: 'planrow:ticket:url' })).toBeDefined()
+    expect(rows).toContain('Ticket')
+    await pane.unmount()
+  }
+  seen.copyFails = ''
+
   // A javascript: URL is text, never a Link, and a title's ESC, BEL and C1 bytes are never drawn.
   files['.tasks/export-csv/ticket.md'] = TICKET_MD.replace('https://github.com/octo/app/issues/12', 'javascript:alert(1)')
     .replace('- **Title:** Export the report as CSV', '- **Title:** \u001b[31mA hostile\u0007 title\u009b')
@@ -10172,6 +10202,7 @@ test('the Ticket box links only an https URL and draws the summary as plain text
   ;({ pane, rows } = await planDrawn($))
   expect(rows).toContain('no https link')
   expect(await pane.findAll({ type: 'Link' })).toEqual([])
+  expect((await pane.findAll({ type: 'Button' })).some(b => b.props.label === 'copy ticket link')).toBe(false)
   expect(rows).toContain('[31mA hostile title')
   expect(rows.some(r => /[\u0000-\u001f\u007f-\u009f]/.test(r))).toBe(false)
   await pane.unmount()
@@ -10278,9 +10309,10 @@ test('the Criteria table maps criteria to requirements and steps with or without
 })
 
 // The Plan pane at `columns` and `placement`, walked once down its outermost element: each `planrow:` Box with its
-// total left margin (its own and every ancestor's `marginLeft`) and its drawn text (a Link's label included), each
+// total left margin (its own and every ancestor's `marginLeft`), its `gaps` (a numeric `gap` times one less than its
+// drawn children) and its drawn text (a Link's label included), each
 // string leaf with whether a `planrow:` element is among its ancestors, the top-level boxes, and the drawn Texts.
-type PlanRow = { key: string; margin: number; text: string }
+type PlanRow = { key: string; margin: number; gaps: number; text: string }
 async function planWalk($: Engine, columns = 50, placement: 'dock' | 'inline' = 'dock') {
   const pane = await $.ui.mount(planPaneAt(columns, placement))
   const root: unknown = await pane.drawn()
@@ -10298,7 +10330,8 @@ async function planWalk($: Engine, columns = 50, placement: 'dock' | 'inline' = 
     const key = typeof c.props?.key === 'string' ? c.props.key : ''
     const left = margin + (typeof c.props?.marginLeft === 'number' ? c.props.marginLeft : 0)
     const isRow = key.startsWith('planrow:')
-    if (isRow) rows.push({ key, margin: left, text: drawingText(c) + labelsOf(c).join('') })
+    const gaps = typeof c.props?.gap === 'number' ? c.props.gap * Math.max(0, (c.children ?? []).length - 1) : 0
+    if (isRow) rows.push({ key, margin: left, gaps, text: drawingText(c) + labelsOf(c).join('') })
     for (const k of c.children ?? []) go(k, left, inRow || isRow)
   }
   go(root, 0, false)
@@ -10427,26 +10460,42 @@ test('every Plan pane row fits inside the box at 50 and 90 columns docked and in
   const LONG_PATH = `app/${'deep/'.repeat(28)}report.py`.slice(0, 150)
   const plan = PLAN_TAB.replace('**Add the CSV route** — `app/report.py`', `**${LONG_TITLE}** — \`${LONG_PATH}\``)
     .replace('     +\tif ok:', `     +\tif ok:\n     +${'x'.repeat(199)}`)
+  const LONG_URL = 'https://github.com/octo/app/issues/' + '1'.repeat(85)
   const files = planRepo('PLANNING', plan)
   files['.tasks/export-csv/ticket.md'] = TICKET_MD.replace('> line two', `> ${Array.from({ length: 150 }, (_, i) => `sum${i}`).join(' ').slice(0, 900)}`)
-  world(on, files)
+    .replace('https://github.com/octo/app/issues/12', LONG_URL)
+  const seen = world(on, files)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   expect(cellWidth(LONG_TITLE)).toBe(300)
   expect(LONG_PATH).toHaveLength(150)
+  expect(LONG_URL).toHaveLength(120)
   await openEveryPlanFold($)
   for (const columns of [50, 90]) {
     for (const placement of ['dock', 'inline'] as const) {
       const w = await planWalk($, columns, placement)
       // Every box is there and every fold is open.
       expect(w.boxes.map(b => b.first)).toEqual(PLAN_TITLES)
-      expect((await w.pane.findAll({ type: 'Button' })).every(b => String(b.props.label).endsWith(', open'))).toBe(true)
+      expect((await w.pane.findAll({ type: 'Button' })).filter(b => b.key?.includes(':plan:')).every(b => String(b.props.label).endsWith(', open'))).toBe(true)
       // The long inputs are drawn.
       expect(w.rows.some(r => r.text.includes('word0'))).toBe(true)
       expect(w.rows.some(r => r.text.includes('sum0'))).toBe(true)
       expect(w.rows.some(r => r.text.startsWith('+xxx'))).toBe(true)
       expect(w.rows.some(r => r.text.includes('app/deep/'))).toBe(true)
-      // Each whole row, its indent counted, fits; and no string is drawn outside a `planrow:` Box.
-      const over = w.rows.filter(r => r.margin + cellWidth(r.text) > columns - 4).map(r => `${r.key} (${r.margin}+${cellWidth(r.text)}): ${r.text}`)
+      // The long URL's row holds its copy button, and its Link's label is cut while its target stays whole.
+      const url = w.rows.find(r => r.key === 'planrow:ticket:url')
+      expect(url?.text).toContain('copy')
+      expect((url?.margin ?? 0) + (url?.gaps ?? 0) + cellWidth(url?.text ?? '')).toBeLessThanOrEqual(columns - 4)
+      const links = await w.pane.findAll({ type: 'Link' })
+      expect(links.map(l => l.props.href)).toEqual([LONG_URL])
+      expect(String(links[0]?.props.label).endsWith('…')).toBe(true)
+      expect(String(links[0]?.props.label).length).toBeLessThan(LONG_URL.length)
+      if (columns === 50 && placement === 'dock') {
+        await w.pane.press({ key: 'ticket-copy' })
+        await settle()
+        expect(seen.copied).toEqual([LONG_URL])
+      }
+      // Each whole row, its indent and gaps counted, fits; and no string is drawn outside a `planrow:` Box.
+      const over = w.rows.filter(r => r.margin + r.gaps + cellWidth(r.text) > columns - 4).map(r => `${r.key} (${r.margin}+${r.gaps}+${cellWidth(r.text)}): ${r.text}`)
       expect(over).toEqual([])
       expect(w.rows.some(r => r.margin > 0)).toBe(true)
       expect(w.leaves.filter(l => !l.inRow)).toEqual([])
@@ -10579,7 +10628,9 @@ test('every Plan pane fold has a label naming its row and state and marks carry 
   await pressPlanFold($, 'export-csv:plan:step:2')
   all = await buttons()
   expect(all.find(b => b.key === 'export-csv:plan:step:2')?.props.label).toBe('2. Use the writer, open')
-  expect(all.every(b => typeof b.props.label === 'string' && /, (open|folded)$/.test(b.props.label))).toBe(true)
+  expect(all.filter(b => b.key?.includes(':plan:')).every(b => typeof b.props.label === 'string' && /, (open|folded)$/.test(b.props.label))).toBe(true)
+  // The Ticket box's copy button says what it copies.
+  expect(all.find(b => b.key === 'ticket-copy')?.props.label).toBe('copy ticket link')
   // Every Diff row starts with -, + or a space, so the prefix carries the change without its colour.
   w = await planWalk($, 90)
   const diff = w.rows.filter(r => /^planrow:step:2:diff-\d+$/.test(r.key)).map(r => r.text)

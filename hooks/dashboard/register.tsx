@@ -1359,9 +1359,12 @@ export const register: Register = (on, options) => {
     // The Header: the plan's title, its risk tier and step count, then its items, wrapped only between items.
     const head = planHeader(v)
     const isOpen = (section: string) => folds[`${v.slug}:plan:${section}`] === true
-    // The Ticket box: its fields, the link only for an https URL, the summary as plain rows, the criteria folded.
+    // The Ticket box: its fields, the link only for an https URL with a copy button beside it (a Link is no focus stop,
+    // so the button is the keyboard's way to the URL; the dashboard's `copy` lives in another hook, so it's written out
+    // here), the summary as plain rows, the criteria folded.
     const tk = v.ticket
     const ticketBox = tk ? (() => {
+      const url = tk.url
       const facts = [tk.id, tk.status, tk.priority === null ? null : `priority ${tk.priority}`].filter((x): x is string => x !== null).join(' · ')
       const open = isOpen('ticket')
       return (
@@ -1369,8 +1372,14 @@ export const register: Register = (on, options) => {
           {planLine('ticket:title-box', 'Ticket', 0, { bold: true })}
           {facts ? planLine('ticket:facts', facts, 0) : null}
           {tk.title ? planProse('ticket:title', tk.title, 0) : null}
-          {tk.url !== null
-            ? <Box key="planrow:ticket:url"><Link href={tk.url} label={cutEnd(tk.url, W)} /></Box>
+          {url !== null
+            ? (
+              <Box key="planrow:ticket:url" flexDirection="row" gap={1}>
+                {/* The 5 is `copy` and the gap before it. */}
+                <Link href={url} label={cutEnd(url, W - 5)} />
+                <Button key="ticket-copy" plain dimColor label="copy ticket link" onPress={press => void $.ui.copy({ text: url, surface: press.surface }).catch(() => undefined)}><Text>copy</Text></Button>
+              </Box>
+            )
             : planLine('ticket:url', 'no https link', 0, { dimColor: true })}
           {tk.snapshot ? planLine('ticket:snapshot', `snapshot ${tk.snapshot}`, 0, { dimColor: true }) : null}
           {tk.summary ? tk.summary.split('\n').flatMap((l, i) => planProse(`ticket:summary-${i}`, l, 0)) : null}
