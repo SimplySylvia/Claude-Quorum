@@ -132,11 +132,12 @@ acceptance criteria` when there are none. It prints one line on stderr, `quorum-
 repo root` (`replaced` when one existed), adding ` (URL set to none: the snapshot has no https link)` and ` (<N>
 criteria past AC30 not saved)` when they apply. It removes HTML comments (`<!--` to the next `-->`, across lines, and
 an unclosed `<!--` to the end) from the summary and the criteria, never from the header fields. It exits 2 on a
-missing or bad slug, a missing task folder or a snapshot with no Title, and exits 1 when jq can't read the snapshot
-or the file can't be written. Every value, in gh and in `save`, loses its control characters (C0 but tab and
-newline, DEL, C1) and the invisible ones a model still reads: the tag characters U+E0000–U+E007F, the zero-width
-characters U+200B–U+200F, U+2060–U+2064 and U+FEFF, the bidi controls U+202A–U+202E and U+2066–U+2069, the variation
-selectors U+FE00–U+FE0F and U+E0100–U+E01EF, and the fillers U+034F, U+115F, U+1160, U+180E, U+3164 and U+FFA0.
+missing or bad slug, a missing task folder, empty or blank stdin (`save read no snapshot on stdin`) or a snapshot with
+no Title, and exits 1 when jq can't read the snapshot or the file can't be written. Every value, in gh and in
+`save`, loses its control characters (C0 but tab and newline, DEL, C1) and the invisible ones a model still reads:
+the tag characters U+E0000–U+E007F, the zero-width characters U+200B–U+200F, U+2060–U+2064 and U+FEFF,
+the bidi controls U+202A–U+202E and U+2066–U+2069, the variation selectors U+FE00–U+FE0F and U+E0100–U+E01EF, and the
+fillers U+034F, U+115F, U+1160, U+180E, U+3164 and U+FFA0.
 Then two or more spaces become one, a tab becomes a space in the fields and criteria while a summary's tabs
 stay, and the ends of each value and of each summary line are trimmed. Nothing else is removed, so what's left of a
 terminal escape sequence, such as `[31m` after its ESC is dropped, stays visible in the text.

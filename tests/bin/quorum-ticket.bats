@@ -390,6 +390,23 @@ MD
   [ -z "$(git status --porcelain --untracked-files=all | grep -v '^?? \.tasks/')" ]
 }
 
+@test "save says it read no snapshot when stdin is empty" {
+  run "$BIN/quorum-ticket" --task demo save < /dev/null
+  [ "$status" -eq 2 ]
+  [ "$output" = "quorum-ticket: save read no snapshot on stdin" ]
+  printf ' \n\n\t\n' > "$(IN blank.md)"
+  run "$BIN/quorum-ticket" --task demo save < "$(IN blank.md)"
+  [ "$status" -eq 2 ]
+  [ "$output" = "quorum-ticket: save read no snapshot on stdin" ]
+  [ -z "$(ls .tasks/demo)" ]
+
+  printf -- '- **Status:** open\n' > "$(IN untitled.md)"
+  run "$BIN/quorum-ticket" --task demo save < "$(IN untitled.md)"
+  [ "$status" -eq 2 ]
+  [ "$output" = "quorum-ticket: the snapshot has no Title" ]
+  [ -z "$(ls .tasks/demo)" ]
+}
+
 @test "save and gh say what their command line is missing" {
   printf -- '- **Title:** T\n\n## Summary\n\n## Acceptance criteria\n- a\n' > "$(IN ok.md)"
   run "$BIN/quorum-ticket" save --task demo < "$(IN ok.md)"

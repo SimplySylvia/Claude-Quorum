@@ -56,9 +56,10 @@ def one: clean | gsub("[\t\n]"; " ") | squeeze | strip;
 JQ
 
 # The snapshot (all of stdin, one string) to a first line holding how many criteria past AC30 weren't saved (0 when
-# none), then ticket.md's text.
+# none), then ticket.md's text. Empty or blank stdin is refused before the Title check, so its message says so.
 IFS= read -r -d '' SAVE_JQ <<'JQ' || true
-gsub("\r"; "") | split("\n") as $l
+if test("\\S") then . else "quorum-ticket: save read no snapshot on stdin\n" | halt_error(2) end
+| gsub("\r"; "") | split("\n") as $l
 | ($l | length) as $n
 | (first(range(0; $n) | select($l[.] | startswith("## "))) // $n) as $head
 | ([range(0; $n) | select($l[.] == "## Acceptance criteria")] | last) as $crit
