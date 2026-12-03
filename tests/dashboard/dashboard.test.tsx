@@ -9565,15 +9565,36 @@ async function pressPlan($: Engine) {
   await pane.unmount()
 }
 // The Plan pane's atom as the dashboard last stored it, its shape tag and value: every write is recorded on its way
-// to the engine. Registered before world(), as the folds' writes are.
+// to the engine. Registered before world(), as the folds' writes are. After `holdWrite(slug)`, a write that records
+// `slug` waits, unstored, for `releaseWrite()`; after `holdRead()`, the next read answers what the engine held then,
+// but only once `releaseRead()` is called.
 function planTabWrites(on: On) {
   const sets: { shape?: string; value?: PlanTab | null }[] = []
+  let heldSlug: string | null = null
+  const heldWrites: (() => void)[] = []
+  let isReadHeld = false
+  const heldReads: (() => void)[] = []
   const register = on as unknown as (event: string, matcher: unknown, hook: unknown) => void
   register('state.set', { plugin: 'quorum', key: 'plantab' }, async (_: unknown, e: { value: { shape?: string; value?: PlanTab | null } }, next: (e: unknown) => Promise<unknown>) => {
+    if (heldSlug !== null && e.value.value?.openedFor === heldSlug) await new Promise<void>(go => { heldWrites.push(go) })
     sets.push(e.value)
     return next(e)
   })
-  return { last: () => sets[sets.length - 1] }
+  register('state.get', { plugin: 'quorum', key: 'plantab' }, async (_: unknown, e: unknown, next: (e: unknown) => Promise<unknown>) => {
+    const got = await next(e)
+    if (isReadHeld) {
+      isReadHeld = false
+      await new Promise<void>(go => { heldReads.push(go) })
+    }
+    return got
+  })
+  return {
+    last: () => sets[sets.length - 1],
+    holdWrite: (slug: string) => { heldSlug = slug },
+    releaseWrite: () => { heldSlug = null; for (const go of heldWrites.splice(0)) go() },
+    holdRead: () => { isReadHeld = true },
+    releaseRead: () => { for (const go of heldReads.splice(0)) go() },
+  }
 }
 
 test('the Plan pane opens as quorum-plan titled Plan and a rejected open never throws', async ($, on) => {
@@ -9803,32 +9824,47 @@ test('the Plan pane closes once the task is past BUILDING or no longer on show',
     expect(seen.up).toContain(PLAN_ID)
     expect(written.last()?.value?.openedFor).toBe('alpha')
   }
-  // (a) A press whose open is still pending: a refresh closes nothing; once it settles, IN_REVIEW closes it once.
+  // (a) A press whose open and write are still pending, so the atom still names alpha: a refresh closes nothing;
+  // once they settle, IN_REVIEW closes it once.
   await alphaThenBeta()
   seen.paneAnswer = 'held'
+  written.holdWrite('beta')
   const pane = await $.ui.mount(ON_TERMINAL)
   const pressed = pane.press({ key: 'plan-open' })
   await settle()
   before = planCloses(seen)
   await rereadTask($)
   expect(planCloses(seen)).toBe(before)
+  expect(written.last()?.value?.openedFor).toBe('alpha')
   seen.release()
+  written.releaseWrite()
   await pressed
   await pane.unmount()
+  await settle()
+  expect(written.last()?.value?.openedFor).toBe('beta')
   seen.paneAnswer = 'placed'
   files['.tasks/beta/state.md'] = state('IN_REVIEW')
   await rereadTask($)
   expect(planCloses(seen)).toBe(before + 1)
   files['.tasks/beta/state.md'] = state('PLANNING')
 
-  // (b) A press while the refresh waits for the pane list: that refresh closes nothing, and neither does the next.
+  // (b) A press while the refresh waits for the pane list, whose write lands, and whose open settles, only after that
+  // refresh read alpha from the atom: that refresh closes nothing, and neither does the next.
   await alphaThenBeta()
   before = planCloses(seen)
   seen.panesHeld = true
   await rereadTask($)
+  written.holdWrite('beta')
   await pressPlan($)
+  written.holdRead()
   seen.panesHeld = false
   seen.releasePanes()
+  await settle()
+  written.releaseWrite()
+  await settle()
+  await settle()
+  expect(written.last()?.value?.openedFor).toBe('beta')
+  written.releaseRead()
   await settle()
   await settle()
   expect(planCloses(seen)).toBe(before)
@@ -9875,6 +9911,7 @@ test('the Plan pane rereads the plan when the plan skill waits for the saved fil
   const files = planRepo()
   const seen = world(on, files)
   on('turn.complete', (_, e) => ({ text: e.answer }))
+  on('agent.spawn', (_, e) => ({ model: 'claude-opus-5-5', agentId: e.tool_use_id }))
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   const steps = async () => written.last()?.value?.view?.plan.steps.map(s => s.n)
   expect(written.last()?.shape).toBe('plantab-1')
@@ -9889,6 +9926,8 @@ test('the Plan pane rereads the plan when the plan skill waits for the saved fil
   files['.tasks/export-csv/plan.md'] = PLAN_TAB
   await rereadTask($, 'ls')
   expect(await steps()).toEqual([1, 2])
+  // The planner is spawned, so the turn's end reaches its agent branch; no main turn has ended, so no reread is set.
+  await $.agent.spawn({ tool_use_id: 'planner-1', prompt: 'Task: export-csv.', description: 'planner-1', subagentType: 'quorum:planner', parentModel: 'claude-opus-5-5', provider: { plugin: 'quorum', tier: 'user' }, background: false, fork: false })
   await endTurn($, 'answer', 'planner-1')
   await settle()
   expect(await steps()).toEqual([1, 2])
