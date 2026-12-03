@@ -23,7 +23,7 @@ import type { StepLine, TreeChange, TreeEdit, TreePart } from './tree'
 import { isClosed, isFrontier, isHandoffOf, isMapSlug, isSessionId, joinGists, mapPhase, mapStepper, mapWaits, mergedCount, nextStates, nowTicket, parseMapMd, parseTaskStates, parseTasksMd, parseTicket, readyTasks, statesOf, taskDots, taskRow, taskState, ticketOrder, ticketRow, ticketSummary, wrapWhole } from './map'
 import { BUTTON_FRAME, endedText, fitRun, gateNow, parseRunMarker, runCardRows, runCommand, runForms, runToast, runView, stoppedAt, stoppedText, stripControls, waitingText, withSlug } from './run'
 import type { RunTurn } from './run'
-import { coverageOf, criteriaRows, fileMark, planHeader, planViewOf, stepFindings as planStepFindings, waveRows } from './plan-view'
+import { coverageOf, criteriaRows, fileMark, historyRows, planHeader, plannedFiles, planViewOf, riskRows, stepFindings as planStepFindings, waveRows } from './plan-view'
 
 const PANE = 'quorum-dashboard'
 const COMMAND = 'quorum-dashboard'
@@ -1416,6 +1416,45 @@ export const register: Register = (on, options) => {
         })}
       </Box>
     ) : null
+    // Decide: each open question with its recommended answer, as prose.
+    const decideBox = v.plan.decide.length > 0 ? (
+      <Box key="plan:decide" borderStyle="round" flexDirection="column" paddingX={1}>
+        {planLine('decide:title', 'Decide', 0, { bold: true })}
+        {v.plan.decide.flatMap((d, i) => planProse(`decide:${i}`, d.recommended ? `${d.question} (recommended: ${d.recommended})` : d.question, 0))}
+      </Box>
+    ) : null
+    // Top risks: the first three, each with a dim row naming the steps its trailing `(step N)` names.
+    const risks = riskRows(v)
+    const risksBox = risks.length > 0 ? (
+      <Box key="plan:risks" borderStyle="round" flexDirection="column" paddingX={1}>
+        {planLine('risks:title', 'Top risks', 0, { bold: true })}
+        {risks.flatMap((r, i) => [...planProse(`risks:${i}`, r.text, 0), ...(r.steps.length > 0 ? [planLine(`risks:${i}:steps`, stepList(r.steps), 2, { dimColor: true })] : [])])}
+      </Box>
+    ) : null
+    // More: a fold per section with content, each opening to its rows.
+    const planned = plannedFiles(v)
+    const bullets = (section: string, list: string[]) => () => list.flatMap((t, i) => planProse(`more:${section}-${i}`, `· ${t}`, 2))
+    const history = historyRows(v)
+    const moreFolds: [string, string, boolean, () => ReturnType<typeof planLine>[]][] = [
+      ['files', `Files (${planned.length})`, planned.length > 0, () => planned.map(f => planLine(`more:file:${f.path}`, [fileMark(f.path, v.files), f.path].filter(Boolean).join(' '), 2))],
+      ['docs', 'Docs', v.plan.docs.length > 0, bullets('docs', v.plan.docs)],
+      ['accessibility', 'Accessibility', v.plan.accessibility.length > 0, bullets('accessibility', v.plan.accessibility)],
+      ['security', 'Security', v.plan.security.length > 0, bullets('security', v.plan.security)],
+      ['lessons', 'Lessons', v.plan.lessons.length > 0, bullets('lessons', v.plan.lessons)],
+      ['history', 'History', history.length > 0, () => history.flatMap((h, i) => (h.kind === 'changes'
+        ? [planLine(`more:history-${i}`, h.text, 2, { bold: true })]
+        : planProse(`more:history-${i}`, h.kind === 'bullet' ? `· ${h.text}` : h.text, 2)))],
+    ]
+    const shownFolds = moreFolds.filter(([, , has]) => has)
+    const moreBox = shownFolds.length > 0 ? (
+      <Box key="plan:more" borderStyle="round" flexDirection="column" paddingX={1}>
+        {planLine('more:title', 'More', 0, { bold: true })}
+        {shownFolds.flatMap(([section, title, , rows]) => {
+          const open = isOpen(section)
+          return [planFold(`${v.slug}:plan:${section}`, title, open), ...(open ? rows() : [])]
+        })}
+      </Box>
+    ) : null
     const items = head.items.map((item, i) => glue(i === 0 ? item : `· ${item}`)).join(' ')
     return (
       <Box flexDirection="column" gap={1}>
@@ -1427,6 +1466,9 @@ export const register: Register = (on, options) => {
         {ticketBox}
         {planBox}
         {criteriaBox}
+        {decideBox}
+        {risksBox}
+        {moreBox}
       </Box>
     )
   })
