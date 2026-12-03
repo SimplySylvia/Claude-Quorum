@@ -172,19 +172,21 @@ commit_link() {
   git add AGENTS.md docs/AGENTS.md docs/keep.md docs/sub/keep.md docs/a/b/keep.md
   git -c user.name=t -c user.email=t@example.com commit -qm "agents and docs"
   n=0
-  for pair in docs/sub/../AGENTS.md:docs/AGENTS.md docs/../AGENTS.md:AGENTS.md ./docs/./../AGENTS.md:AGENTS.md; do
+  # Each pair is a link target and the text written above to the file it names.
+  for pair in 'docs/sub/../AGENTS.md:# Docs agents' 'docs/../AGENTS.md:# Agents' './docs/./../AGENTS.md:# Agents'; do
     n=$((n + 1))
     target=${pair%%:*}
-    want=${pair#*:}
+    text=${pair#*:}
     commit_link "$target"
     "$BIN/quorum-state" --task "v$n" init MEDIUM BUILDING
     run "$BIN/quorum-branch" start "v$n" --worktree
     [ "$status" -eq 0 ]
-    # The worktree's CLAUDE.md reads the file the target resolves to. Where `ln -s` copies, git checks the link out
-    # as a text file holding the target, so only a real link is read.
+    # The worktree's CLAUDE.md reads that text, so a missing or wrong file fails. The OS follows the link, not
+    # resolve_target, so this checks the pair, not the resolver: the refuse steps below cover it. Where `ln -s`
+    # copies, git checks the link out as a text file holding the target, so only a real link is read.
     wt="$ROOT_REAL/.claude/worktrees/v$n"
     if [ -L "$wt/CLAUDE.md" ]; then
-      [ "$(cat "$wt/CLAUDE.md")" = "$(cat "$wt/$want")" ]
+      [ "$(cat "$wt/CLAUDE.md")" = "$text" ]
     fi
   done
   # Three parts: docs/a/b/../AGENTS.md is docs/a/AGENTS.md, on disk and not committed, so the committed
