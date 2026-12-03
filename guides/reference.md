@@ -97,30 +97,49 @@ planned rows. The plan records it at the start of each review round, the build a
 step, the review loop at each round's start and after each fix, and the blind test before the blind user and before
 the final proof. A failed record prints one line and never stops the stage.
 
-`quorum-ticket` reads and saves a ticket's snapshot for `--from-ticket`; `quorum-ticket --help` prints its usage and
-the snapshot format, and works without jq. `quorum-ticket gh <ref>` takes an issue number, `owner/repo#n` or a
-GitHub issue URL, makes one `gh api` call for the issue as GitHub renders it, and reads only its title, state,
-labels, `html_url` and `body_html`: never the raw Markdown body, `body_text` or the comment thread. It removes the
-tags (a `>` inside a quoted attribute doesn't end one) and decodes the common entities once, takes no text from
-inside `<pre>` or `<rp>`, and takes the summary from the first paragraph whose text isn't empty, outside lists,
-quotes, tables and `<details>` and before the criteria heading. The criteria are the list items under the first
-heading holding "acceptance criteria", up to the next heading. It refuses a pull request, printing nothing on
-stdout, and exits 1 with nothing on stdout when gh fails. It keeps the URL only when it is https with no whitespace
-and 200 characters or fewer, takes the ID from the printed URL (so a URL printed as `none` gives ID `none`), and
-prints `URL set to none: the issue has no https link` on stderr when it dropped a URL the issue had. It caps what it
-prints as `save` does (fields at 200 characters, at most 30 criteria of at most 300, the summary at 600), and prints
-`<N> criteria past AC30 not printed` on stderr when the issue lists more. A summary starting `## ` is printed after
-one space, so `save` doesn't read it as a heading. `quorum-ticket --task <slug> save` reads a
-snapshot on stdin, writes `.tasks/<slug>/ticket.md`, and prints one line on stderr naming the file it wrote or
-replaced, adding ` (URL set to none: the snapshot has no https link)` and ` (<N> criteria past AC30 not saved)` when
-they apply. It removes HTML comments (`<!--` to the next `-->`, across lines) from the summary and the criteria,
-never from the header fields. Every value loses its control characters (C0 but tab and newline, DEL, C1) and the
-invisible ones a model still reads: the tag characters U+E0000–U+E007F, the zero-width characters U+200B–U+200F,
-U+2060–U+2064 and U+FEFF, the bidi controls U+202A–U+202E and U+2066–U+2069, the variation selectors U+FE00–U+FE0F
-and U+E0100–U+E01EF, and the fillers U+034F, U+115F, U+1160, U+180E, U+3164 and U+FFA0. Two outputs are by design.
-Only those codepoints go, never a visible character, so what's left of a terminal escape sequence, such as `[31m`
-after its ESC is dropped, stays in the text. And `gh` prints an empty `## Acceptance criteria` heading when the
-issue lists no criteria, because `save`'s input format needs that heading last.
+`quorum-ticket` reads and saves a ticket's snapshot for `--from-ticket`. `quorum-ticket --help` prints a short help
+(the usage, the snapshot format, an example and its two stderr lines) and works without jq; this paragraph is the
+full rules it points to. Without jq, every other subcommand exits 2 with `needs jq`. `quorum-ticket gh <ref>` takes
+an issue number (in the current repo), `owner/repo#n` or a `https://github.com/owner/repo/issues/n` URL; any other
+ref exits 2 and runs nothing. It makes one `gh api -H 'Accept: application/vnd.github.full+json'` call and reads only
+`title`, `state`, `labels[].name`, `html_url`, `body_html` and whether a `pull_request` key is there: never the raw
+Markdown body, `body_text` or the comment thread. A pull request exits 2 with nothing on stdout, and gh exits 1 with
+nothing on stdout when gh is missing or fails. Because gh reads the issue's rendered HTML, what GitHub's HTML leaves
+out (HTML comments, link reference definitions) isn't there, and gh takes no text from inside `<pre>` or `<rp>`.
+Other text a browser renders as hidden or as something else (for example TeX in inline math) can still arrive: the
+step 6 confirmation shows it to you in the saved summary and criteria. The Priority is the first label that is
+`p0`–`p4`, `urgent`, `high`, `medium` or `low` in any case, optionally after `priority` and any run of `:`, space,
+`/` or `-`, kept as written (`Priority: P1` stays `Priority: P1`), else `none`; the Status is the issue's state in
+lower case. The summary is the first paragraph whose text isn't empty, outside lists, quotes, tables and `<details>`
+and before the criteria heading. The criteria are the list items, nested ones included, under the first heading
+whose text holds "acceptance criteria" in any case, up to the next heading; an empty item is dropped. Tags are
+removed (a `>` inside a quoted attribute doesn't end one), each run of whitespace in the text becomes one space, and
+the entities `&amp;`, `&lt;`, `&gt;`, `&quot;`, `&#39;`, `&apos;`, `&nbsp;`, `&#N;` and `&#xH;` are decoded once, in
+`body_html` text only, before cleaning; any other entity, such as `&copy;`, stays as written. gh caps what it prints
+as `save` does: the Title, Status and Priority at 200 characters, the summary at 600 (cut at a word, ending in `…`),
+and at most 30 criteria of at most 300 characters each. It keeps the URL only when it is https with no whitespace
+and 200 characters or fewer, else prints `none`, and takes the ID `owner/repo#n` from the printed URL, so a URL
+printed as `none` gives ID `none`. A summary starting `## ` is printed after one space, so `save` doesn't read it as
+a heading, and an issue that lists no criteria gets an empty `## Acceptance criteria` heading, because `save`'s input
+format needs that heading last. A URL set to none shows only on gh's stdout, as `- **URL:** none`, and only `save`
+reports it: gh's one stderr line is `quorum-ticket: <N> criteria past AC30 not printed`, when the issue lists more
+than 30. `quorum-ticket --task <slug> save` reads a snapshot on stdin and writes `.tasks/<slug>/ticket.md` in the
+repo root, with the data comment and today's UTC date as its `Snapshot:` line. It reads the header fields only from
+the lines before the first `## ` line, the first line of each field winning and a missing field becoming `none`; the
+summary from `## Summary` to the last criteria heading or another `## ` heading; and the criteria, one per `- `
+line, from the last `## Acceptance criteria` heading to the next `## ` heading, writing `- none: the ticket lists no
+acceptance criteria` when there are none. It prints one line on stderr, `quorum-ticket: wrote .tasks/<slug>/ticket.md in the
+repo root` (`replaced` when one existed), adding ` (URL set to none: the snapshot has no https link)` and ` (<N>
+criteria past AC30 not saved)` when they apply. It removes HTML comments (`<!--` to the next `-->`, across lines, and
+an unclosed `<!--` to the end) from the summary and the criteria, never from the header fields. It exits 2 on a
+missing or bad slug, a missing task folder or a snapshot with no Title, and exits 1 when jq can't read the snapshot
+or the file can't be written. Every value, in gh and in `save`, loses its control characters (C0 but tab and
+newline, DEL, C1) and the invisible ones a model still reads: the tag characters U+E0000–U+E007F, the zero-width
+characters U+200B–U+200F, U+2060–U+2064 and U+FEFF, the bidi controls U+202A–U+202E and U+2066–U+2069, the variation
+selectors U+FE00–U+FE0F and U+E0100–U+E01EF, and the fillers U+034F, U+115F, U+1160, U+180E, U+3164 and U+FFA0.
+Then two or more spaces become one, a tab becomes a space in the fields and criteria while a summary's tabs
+stay, and the ends of each value and of each summary line are trimmed. Nothing else is removed, so what's left of a
+terminal escape sequence, such as `[31m` after its ESC is dropped, stays visible in the text.
 
 </details>
 
