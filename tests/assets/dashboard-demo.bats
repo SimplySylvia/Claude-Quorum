@@ -38,6 +38,15 @@ state() { CLAUDE_PROJECT_DIR="$DEMO/$1" "$BIN/quorum-state" --task csv-export "$
   grep -q "^Proof: csv-export at $(git -C "$DEMO/done" rev-parse --short HEAD)" "$DEMO/done/.tasks/csv-export/proof-final.md"
 }
 
+@test "plan: the output names the ticket's place in DEST, not quorum-ticket's 'in the repo root'" {
+  run "$SCRIPT" "$DEMO/plan" --stage plan
+  [ "$status" -eq 0 ]
+  # [ ] rather than [[ ]]: bash 3.2 doesn't stop a test on a failed [[ ]] that isn't its last line
+  [ "${output/repo root/}" = "$output" ]
+  line="Its ticket is at $DEMO/plan/.tasks/csv-export/ticket.md."
+  [ "${output/"$line"/}" != "$output" ]
+}
+
 @test "plan: PLANNING with a ticket, a reviewed round with IDs, and a plan quorum-validate passes" {
   run "$SCRIPT" "$DEMO/plan" --stage plan
   [ "$status" -eq 0 ]

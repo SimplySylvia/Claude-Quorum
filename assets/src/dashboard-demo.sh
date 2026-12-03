@@ -144,7 +144,8 @@ def write(rows, out):
     out.write(to_csv(rows))
 PY
   commit "Add the legacy CSV writer"
-  "$bin/quorum-ticket" --task "$slug" save <<'MD'
+  # quorum-ticket's "wrote ... in the repo root" would read as this plugin repo: the summary below names DEST instead
+  err=$("$bin/quorum-ticket" --task "$slug" save 2>&1 >/dev/null <<'MD'
 - **Tracker:** github
 - **ID:** acme/sales-report#12
 - **URL:** https://github.com/acme/sales-report/issues/12
@@ -160,6 +161,7 @@ People copy numbers out of the summary table by hand. A CSV export would let the
 - A customer name with a comma stays one column
 - The export runs every night on its own
 MD
+) || die "quorum-ticket save failed: $err"
   snapshot=$(sed -n 's/^- \*\*Snapshot:\*\* //p' "$task/ticket.md")
   SNAPSHOT=$snapshot python3 - <<'PY'
 import os
@@ -558,4 +560,5 @@ MD
 fi
 
 echo "Demo repo ready at $dest (stage: $stage, status: $(state get status))."
+[ "$stage" != plan ] || echo "Its ticket is at $dest/$task/ticket.md."
 echo "Open it with the dashboard:  cd $dest && claude --plugin-dir $repo"
