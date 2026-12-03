@@ -2,13 +2,15 @@ import { expect, test } from 'claude-code/testing'
 
 import * as md from '../../hooks/dashboard/plan-md.js'
 import { parsePlan, parsePlanSteps } from '../../hooks/dashboard/plan-md.js'
+import * as pv from '../../hooks/dashboard/plan-view'
 import { stripControls } from '../../hooks/dashboard/run'
+import * as task from '../../hooks/dashboard/task'
 import { keptFindings, parseFileList } from '../../hooks/dashboard/task'
 import * as tree from '../../hooks/dashboard/tree'
 import type { FindingsView, TreeFinding } from '../../types'
 import { DEMO_PLAN } from './fixtures/demo-plan'
 import { PLAN_FULL } from './fixtures/plan-full'
-import { RD_TICKET, TICKET_MD } from './fixtures/plan-tab'
+import { FILES_TSV, PLAN_TAB, RD_TICKET, SURVIVORS_1, SURVIVORS_2, TICKET_MD } from './fixtures/plan-tab'
 
 // Each assert reads a field through the name plan-md.d.ts declares, so a declared name the module doesn't return
 // fails the type check or the test.
@@ -216,6 +218,96 @@ test('the moved readers come from plan-md.js and keep their old names', () => {
     { path: 'other.md', line: 12, name: 'other path' },
   ]
   expect(md.findingsInSpan(items, 'plan.md', 10, 14).map(i => i.name)).toEqual(['first', 'last'])
+})
+
+test('the Plan model comes from plan-md.js and keeps its old names', () => {
+  expect(pv.planViewOf).toBe(md.planViewOf)
+  expect(pv.coverageOf).toBe(md.coverageOf)
+  expect(pv.planHeader).toBe(md.planHeader)
+  expect(pv.waveRows).toBe(md.waveRows)
+  expect(pv.plannedFiles).toBe(md.plannedFiles)
+  expect(pv.fileMark).toBe(md.fileMark)
+  expect(pv.stepFindings).toBe(md.planStepFindings)
+  expect(pv.criteriaRows).toBe(md.criteriaRows)
+  expect(pv.criteriaCounts).toBe(md.criteriaCounts)
+  expect(pv.riskRows).toBe(md.riskRows)
+  expect(pv.historyRows).toBe(md.historyRows)
+  expect(task.plural).toBe(md.plural)
+  expect(tree.slashes).toBe(md.slashes)
+  expect(tree.repoPath).toBe(md.repoPath)
+  expect(tree.splitLoc).toBe(md.splitLoc)
+  for (const f of [md.planViewOf, md.coverageOf, md.planHeader, md.plural, md.slashes, md.repoPath, md.splitLoc]) expect(typeof f).toBe('function')
+})
+
+// The plan-tab fixtures at plan review round 2, built only from plan-md.js, as the page builds them.
+const mdView = (over: Partial<Parameters<typeof md.planViewOf>[0]> = {}) => md.planViewOf({
+  slug: 'report-csv',
+  plan: PLAN_TAB,
+  rd: RD_TICKET,
+  ticket: TICKET_MD,
+  files: md.parseFileList(FILES_TSV)?.files ?? null,
+  requirements: md.parseRequirements(RD_TICKET),
+  rounds: [{ n: 1, survivors: SURVIVORS_1 }, { n: 2, survivors: SURVIVORS_2 }, { n: 3, survivors: null }],
+  current: 2,
+  roots: ['/work/app'],
+  ...over,
+})
+
+test("the Plan model's functions keep their contracts when called from plan-md.js", () => {
+  const v = mdView()
+  expect(v.findings.map(f => [f.path, f.id])).toEqual([['.tasks/report-csv/plan.md', 'A3']])
+  expect(v.rounds).toEqual([{ n: 1, ids: ['L1', 'T2'] }, { n: 2, ids: ['A3'] }])
+  expect(md.coverageOf(v).map(c => [c.n, c.steps])).toEqual([['1', [1]], ['2', [2]], ['3', [3]], ['4', [4]], ['5', []]])
+  expect(md.planHeader(v)).toEqual({ line: 'MEDIUM · 4 steps', items: ['4 of 5 requirements covered', '1 open question', 'checks change'] })
+  expect(md.waveRows(v)).toEqual(['wave 1: step 1 ‖ step 3', 'wave 2: step 2 ‖ step 4'])
+  const planned = md.plannedFiles(v)
+  expect(planned.map(f => md.fileMark(f.path, v.files))).toEqual(['M', 'A', 'D −12', '?', 'M', 'A'])
+  expect(md.fileMark('app/report.py', null)).toBe('')
+  const r1 = mdView({ current: 1 })
+  const step2 = r1.plan.steps[1]
+  expect(step2 && md.planStepFindings(r1, step2).map(f => f.id)).toEqual(['L1'])
+  expect(md.criteriaRows(v).map(r => [r.mark, r.id, r.reqs])).toEqual([['✓', 'AC1', ['2', '4b']], ['−', 'AC2', []], ['✓', 'AC3', ['3']], ['!', '', ['5']]])
+  expect(md.riskRows(v).map(r => r.steps)).toEqual([[1], [2, 3], []])
+  expect(md.historyRows(v).map(r => r.kind)).toEqual(['changes', 'bullet', 'bullet', 'findings', 'findings'])
+
+  // The helpers moved with the model.
+  expect(md.plural(1, 'step')).toBe('1 step')
+  expect(md.plural(2, 'step')).toBe('2 steps')
+  expect(md.slashes('a\\b\\c')).toBe('a/b/c')
+  expect(md.repoPath('/work/app/x.py', ['/work/app'])).toBe('x.py')
+  expect(md.repoPath('./D:\\work\\src\\a.ts', ['D:\\work\\'])).toBe('src/a.ts')
+  expect(md.splitLoc('C:/repo/app/x.py:13')).toEqual({ path: 'C:/repo/app/x.py', line: 13 })
+  expect(md.splitLoc('app/x.py')).toEqual({ path: 'app/x.py', line: null })
+})
+
+test('criteriaCounts counts mapped and left-out criteria', () => {
+  expect(md.criteriaCounts(mdView())).toEqual({ mapped: 2, leftOut: 1, total: 3 })
+  expect(md.criteriaCounts(mdView({ ticket: null }))).toEqual({ mapped: 0, leftOut: 0, total: 0 })
+  expect(md.criteriaCounts(mdView({ rd: '', requirements: [] }))).toEqual({ mapped: 0, leftOut: 0, total: 0 })
+})
+
+test('parseRequirements reads rd.md requirements as parseSpec does', () => {
+  const rd = [
+    '# Export',
+    '',
+    '## Requirements',
+    '1. **One shared helper.** Both views call it.',
+    '2. The report downloads as `CSV`.',
+    '2b. A lettered item stays part of requirement 2.',
+    '3. **Docs:** add a section to the guide.',
+    '',
+    '## Non-goals',
+    '- none',
+    '',
+  ].join('\n')
+  const reqs = md.parseRequirements(rd)
+  expect(reqs).toEqual([
+    { n: '1', title: 'One shared helper' },
+    { n: '2', title: 'The report downloads as CSV.' },
+    { n: '3', title: 'Docs: add a section to the guide.' },
+  ])
+  expect(task.parseSpec(rd)?.requirements).toEqual(reqs)
+  expect(md.parseRequirements('')).toEqual([])
 })
 
 test('keptFindings keeps a finding id from its ID line', () => {

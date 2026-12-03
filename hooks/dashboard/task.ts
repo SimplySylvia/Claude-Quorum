@@ -3,10 +3,10 @@
 // save in .tasks/<slug>/. No `$` here, so tests can call them directly.
 
 import type { Blind, Check, Findings, Frontmatter, PlanStep, Proof, PullRequest, QuorumAgent, Requirement, Reviewer, Section, Snapshot, Spec, Spend, Stage, Verdict } from '../../types'
-import { plain, section, tableRows } from './plan-md.js'
-import { cellWidth, cutEnd, repoPath, slashes } from './tree'
+import { clip, parseRequirements, plain, plural, repoPath, section, slashes, tableRows } from './plan-md.js'
+import { cellWidth, cutEnd } from './tree'
 
-export { countPlanSteps, keptFindings, parseFileList, parsePlanSteps, section } from './plan-md.js'
+export { countPlanSteps, keptFindings, parseFileList, parsePlanSteps, plural, section } from './plan-md.js'
 
 export const STAGES = ['Spec', 'Plan', 'Build', 'Review', 'Blind test', 'PR'] as const
 
@@ -313,16 +313,6 @@ export function checksNoteFromLog(stateMd: string): string {
   return last.length > 200 ? `${last.slice(0, 199)}…` : last
 }
 
-const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text)
-
-// A requirement's short name: its bold lead ("**One shared helper.**"), or after a one-word label like
-// "**Docs:** add …", the whole line.
-function requirementTitle(text: string): string {
-  const lead = /^\*\*(.+?)\*\*\s*(.*)$/.exec(text)?.[1]
-  if (lead && !/^\w+:$/.test(lead)) return clip(plain(lead).replace(/[.:]$/, ''), 90)
-  return clip(plain(text), 90)
-}
-
 // What rd.md says the task is: its title, goal, requirements, and non-goals.
 export function parseSpec(rd: string): Spec | null {
   if (!rd.trim()) return null
@@ -331,11 +321,7 @@ export function parseSpec(rd: string): Spec | null {
   const start = goal.findIndex(l => l !== '')
   const end = goal.indexOf('', start)
   const paragraph = start < 0 ? [] : goal.slice(start, end < 0 ? undefined : end)
-  const requirements: Requirement[] = []
-  for (const line of section(rd, 'Requirements')) {
-    const m = /^(\d+)\.\s+(\S.*)$/.exec(line)
-    if (m) requirements.push({ n: m[1] ?? '', title: requirementTitle(m[2] ?? '') })
-  }
+  const requirements = parseRequirements(rd)
   return {
     title: plain(/^#\s+(.+)$/m.exec(rd)?.[1] ?? ''),
     goal: clip(plain(paragraph.join(' ')), 280),
@@ -491,9 +477,6 @@ export function editPath(raw: string, cwd: string, roots: string[]): string | nu
 
 // Statuses a task has once its work is done, or stopped for a redesign.
 export const isFinished = (status: string) => status === 'READY' || status === 'AWAITING-HUMAN' || status === 'HALTED'
-
-// `1 file`, `4 files`.
-export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
 // The voter row's next step, as the pipeline takes it: a code review fixes and re-reviews until `of` rounds, then
 // halts; a plan is revised once, then waits on the person; a standalone review fixes only once it is FIXING; a map's

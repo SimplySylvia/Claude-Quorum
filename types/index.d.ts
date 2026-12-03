@@ -347,7 +347,7 @@ export type TicketCriterion = { id: string; reqs: string[] } | { id: string; lef
 // one), tag, title and `ID:` (only when it has one).
 export type PlanFinding = { path: string; line: number | null; tag: KeptFinding['tag']; title: string; id?: string }
 
-// The Plan pane's view of a PLANNING or BUILDING task (hooks/dashboard/plan-view.ts): plan.md parsed, rd.md's
+// The Plan pane's view of a PLANNING or BUILDING task (hooks/dashboard/plan-md.js's planViewOf): plan.md parsed, rd.md's
 // requirements (control bytes stripped from their titles), ticket.md (null without one), rd.md's Ticket criteria
 // (null without the section), files.tsv's rows (null without the file), the current round's kept findings, and the
 // finding IDs of each plan review round with a survivors.md.

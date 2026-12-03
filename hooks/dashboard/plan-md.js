@@ -1,7 +1,6 @@
-// The dependency-free readers of a task's files every plan view shares: plan.md, and the files.tsv, survivors,
-// ticket.md and rd.md readers beside it. The dashboard imports it, and plan.html inlines it as is in a
-// <script type="module">. So it is plain JavaScript: no imports, no type syntax, and no Node or browser globals. Its
-// types are in plan-md.d.ts.
+// The dependency-free readers of a task's files (plan.md, files.tsv, survivors, ticket.md, rd.md) and the Plan model
+// both plan views share. The dashboard imports it, and plan.html inlines it as is in its module script element. So it
+// is plain JavaScript: no imports, no type syntax, and no Node or browser globals. Its types are in plan-md.d.ts.
 //
 // Comments in plan.md: a same-line <!-- … --> is removed from a value, and a line inside a multi-line <!-- … -->
 // block is never read as a field, heading, bullet, risk or Changes line. Fenced blocks are read as code only.
@@ -508,4 +507,184 @@ export function planWaves(steps) {
     waves[w].push(s)
   }
   return waves.map(wave => wave.map(s => s.n))
+}
+
+// ---- Helpers the Plan model shares with the dashboard (task.ts and tree.ts re-export them)
+
+// `1 file`, `4 files`.
+export const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
+
+export const clip = (text, max) => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text)
+
+// A requirement's short name: its bold lead ("**One shared helper.**"), or after a one-word label like
+// "**Docs:** add …", the whole line.
+export function requirementTitle(text) {
+  const lead = /^\*\*(.+?)\*\*\s*(.*)$/.exec(text)?.[1]
+  if (lead && !/^\w+:$/.test(lead)) return clip(plain(lead).replace(/[.:]$/, ''), 90)
+  return clip(plain(text), 90)
+}
+
+// rd.md's `## Requirements` items, `{ n, title }` each. An item numbered `<n><letter>.` is part of requirement `<n>`,
+// as bin/quorum-validate counts, so it isn't an item of its own.
+export function parseRequirements(rd) {
+  const requirements = []
+  for (const line of section(rd, 'Requirements')) {
+    const m = /^(\d+)\.\s+(\S.*)$/.exec(line)
+    if (m) requirements.push({ n: m[1] ?? '', title: requirementTitle(m[2] ?? '') })
+  }
+  return requirements
+}
+
+export const slashes = text => text.replace(/\\/g, '/')
+
+// A finding's path, repo-relative: backslashes read as `/`, a leading `./` dropped, then the longest root it sits
+// under stripped, only at a `/` boundary. A path under no root stays as written. No `..` is resolved and nothing
+// is read: the path is only displayed.
+export function repoPath(path, roots) {
+  let p = slashes(path)
+  while (p.startsWith('./')) p = p.slice(2)
+  const bases = roots.map(r => slashes(r).replace(/\/+$/, '')).filter(r => r !== '').sort((a, b) => b.length - a.length)
+  for (const base of bases) {
+    if (p === base) return ''
+    if (p.startsWith(`${base}/`)) return p.slice(base.length + 1)
+  }
+  return p
+}
+
+// `path:line` split at its last `:`; a location with no line number is all path.
+export function splitLoc(loc) {
+  const m = /^(.*):(\d+)$/.exec(loc)
+  return m ? { path: m[1] ?? '', line: Number(m[2]) } : { path: loc, line: null }
+}
+
+// ---- The Plan model: join a task's plan.md, rd.md, ticket.md, files.tsv and plan review rounds into one PlanView,
+// then give each part its counts and rows from it, so the header's covered count and the Criteria table's `!` marks
+// come from the same coverage.
+
+// The view of one task. `rounds` are the plan review's rounds as roundHistory reads them; `current` is state.md's
+// `plan_rounds`, whose survivors alone give `findings`; `roots` are the roots a finding's path is made relative to.
+export function planViewOf(input) {
+  const current = input.rounds.find(r => r.n === input.current)?.survivors ?? null
+  const findings = (current === null ? [] : keptFindings(current)).map(f => {
+    const at = splitLoc(f.loc)
+    const finding = { path: repoPath(at.path, input.roots), line: at.line, tag: f.tag, title: f.title }
+    if (f.id !== undefined) finding.id = f.id
+    return finding
+  })
+  const rounds = []
+  for (const r of input.rounds) {
+    if (r.survivors !== null) rounds.push({ n: r.n, ids: keptFindings(r.survivors).flatMap(f => (f.id === undefined ? [] : [f.id])) })
+  }
+  return {
+    slug: input.slug,
+    plan: parsePlan(input.plan),
+    requirements: input.requirements.map(r => ({ n: r.n, title: stripControls(r.title) })),
+    ticket: parseTicketMd(input.ticket ?? ''),
+    criteria: parseTicketCriteria(input.rd),
+    files: input.files,
+    findings,
+    rounds,
+  }
+}
+
+// A requirement token's number: `4b` is requirement 4.
+const reqNumber = r => Number(/^\d+/.exec(r)?.[0] ?? NaN)
+
+// The steps whose `requirements:` hold any of `reqs`, and the steps those wait on (their direct `Depends on`),
+// each ascending and once.
+function stepsFor(v, reqs) {
+  const nums = reqs.map(reqNumber)
+  const named = v.plan.steps.filter(s => s.requirements.some(n => nums.includes(n)))
+  const asc = ns => [...new Set(ns)].sort((a, b) => a - b)
+  return { steps: asc(named.map(s => s.n)), waitsOn: asc(named.flatMap(s => s.dependsOn)) }
+}
+
+// Each rd.md requirement with the steps that name it.
+export function coverageOf(v) {
+  return v.requirements.map(r => ({ n: r.n, title: r.title, steps: stepsFor(v, [r.n]).steps }))
+}
+
+// The Header's line, `<risk> · <N> steps`, and its items: `<N> of <M> requirements covered` when rd.md has
+// requirements, the open questions (Decide lines that aren't `none`), and `checks change` for a non-empty Checks
+// changes.
+export function planHeader(v) {
+  const steps = plural(v.plan.steps.length, 'step')
+  const items = []
+  const coverage = coverageOf(v)
+  if (coverage.length > 0) items.push(`${coverage.filter(c => c.steps.length > 0).length} of ${plural(coverage.length, 'requirement')} covered`)
+  if (v.plan.decide.length > 0) items.push(plural(v.plan.decide.length, 'open question'))
+  if (v.plan.checksChanges.length > 0) items.push('checks change')
+  return { line: v.plan.risk === '' ? steps : `${v.plan.risk} · ${steps}`, items }
+}
+
+// The build waves as rows, `wave <n>: step <a> ‖ step <b>`.
+export function waveRows(v) {
+  return planWaves(v.plan.steps).map((wave, i) => `wave ${i + 1}: ${wave.map(n => `step ${n}`).join(' ‖ ')}`)
+}
+
+// Every path the plan's steps name, once, in plan order; deleted when any step marks it `(delete)`.
+export function plannedFiles(v) {
+  const out = []
+  for (const f of v.plan.steps.flatMap(s => s.files)) {
+    const had = out.find(o => o.path === f.path)
+    if (had) had.deleted = had.deleted || f.deleted
+    else out.push({ path: f.path, deleted: f.deleted })
+  }
+  return out
+}
+
+// A path's mark from files.tsv: its letter, `D −<removed>` for a delete with a line count, `?` for a path it doesn't
+// list, and '' without files.tsv.
+export function fileMark(path, files) {
+  if (files === null) return ''
+  const row = files.find(f => f.path === path)
+  if (!row) return '?'
+  return row.letter === 'D' && typeof row.removed === 'number' ? `D −${row.removed}` : row.letter
+}
+
+// The current round's findings on a step's span of `.tasks/<slug>/plan.md` (plan-view.ts re-exports it as
+// stepFindings; tree.ts has a stepFindings of its own).
+export function planStepFindings(v, step) {
+  return findingsInSpan(v.findings, `.tasks/${v.slug}/plan.md`, step.from, step.to)
+}
+
+// The Criteria table. With a ticket and rd.md's criteria: one `✓`/`−` row per criterion, then one `!` row per
+// requirement no step names. Otherwise (no ticket, no section, or its `- none:` line): one row per requirement,
+// marked `!` when no step names it. [] with neither criteria nor requirements.
+export function criteriaRows(v) {
+  const coverage = coverageOf(v)
+  const reqRow = c => ({ mark: c.steps.length > 0 ? '' : '!', id: '', reqs: [c.n], ...stepsFor(v, [c.n]), leftOut: '', text: c.title })
+  if (v.ticket === null || v.criteria === null || v.criteria.length === 0) return coverage.map(reqRow)
+  const ticket = v.ticket
+  const rows = v.criteria.map(c => {
+    const text = ticket.criteria.find(t => t.id === c.id)?.text ?? ''
+    if ('leftOut' in c) return { mark: '−', id: c.id, reqs: [], steps: [], waitsOn: [], leftOut: c.leftOut, text }
+    return { mark: '✓', id: c.id, reqs: c.reqs, ...stepsFor(v, c.reqs), leftOut: '', text }
+  })
+  return [...rows, ...coverage.filter(c => c.steps.length === 0).map(reqRow)]
+}
+
+// The ticket criteria criteriaRows maps (`✓`) and leaves out (`−`), and their total; all 0 without a ticket or
+// rd.md's Ticket criteria.
+export function criteriaCounts(v) {
+  const rows = criteriaRows(v)
+  const mapped = rows.filter(r => r.mark === '✓').length
+  const leftOut = rows.filter(r => r.mark === '−').length
+  return { mapped, leftOut, total: mapped + leftOut }
+}
+
+// The first three risks, each without its trailing `(step N)` or `(steps N, M)`, and the steps that names.
+export function riskRows(v) {
+  return v.plan.risks.slice(0, 3).map(r => ({ text: r.text.replace(/\s*\(steps? \d+(?:, \d+)*\)(\.?)$/, '$1'), steps: r.steps }))
+}
+
+// History: each `## Changes in round <n>` with its bullets, then each review round's finding IDs, or `none`.
+export function historyRows(v) {
+  const out = []
+  for (const c of v.plan.changes) {
+    out.push({ kind: 'changes', text: `Changes in round ${c.round}` })
+    for (const l of c.lines) out.push({ kind: 'bullet', text: l.text })
+  }
+  for (const r of v.rounds) out.push({ kind: 'findings', text: `Round ${r.n} findings: ${r.ids.length > 0 ? r.ids.join(', ') : 'none'}` })
+  return out
 }
