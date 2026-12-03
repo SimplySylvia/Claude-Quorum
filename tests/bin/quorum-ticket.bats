@@ -730,14 +730,31 @@ MD
     [ "$st" -eq 0 ]
     [ ! -s "$(IN err)" ]
     [ "$(head -n 1 "$(IN out)")" = "usage: quorum-ticket --task SLUG save | quorum-ticket gh REF | quorum-ticket --help" ]
+    [ "$(wc -l < "$(IN out)")" -le 40 ]
+    for cmd in '^  quorum-ticket --task SLUG save' '^  quorum-ticket gh REF' '^  quorum-ticket -h [|] --help'; do
+      [ "$(grep -c -- "$cmd" "$(IN out)")" -eq 1 ]
+    done
     out=$(cat "$(IN out)")
-    for want in 'quorum-ticket gh REF' 'quorum-ticket --task SLUG save' '"- **Tracker:**"' '"## Acceptance criteria"' \
-      'Each field is cut to 200' 'HTML comments' 'body_html' 'criteria past AC30 not printed' 'pull request' 'An example snapshot:'; do
+    for want in '"- **Tracker:**"' '"## Acceptance criteria"' 'An example snapshot:' 'wrote .tasks/' \
+      'criteria past AC30 not printed'; do
       has "$out" "$want"
     done
+    last=$(tail -n 1 "$(IN out)")
+    [[ $last =~ ^Full\ rules:\ /.*/guides/reference\.md\ \(the\ quorum-ticket\ paragraph\)$ ]]
+    ref=${last#Full rules: }
+    [ -f "${ref% (the quorum-ticket paragraph)}" ]
     refute grep -q '^#' "$(IN out)"
-    refute grep -q 'set -uo' "$(IN out)"
+    refute grep -qE 'set -uo|<rp>|&#xH;' "$(IN out)"
   done
+
+  # Through a symlinked copy whose name holds & and \, which ${var//PLUGIN_DIR/$dir} and awk -v would mangle, the last
+  # line names that copy's guides/reference.md.
+  link="$BATS_TEST_TMPDIR"/'plug&\x'
+  ln -s "$REPO_ROOT" "$link"
+  mkdir "$BATS_TEST_TMPDIR/scratch"
+  (cd "$BATS_TEST_TMPDIR/scratch" && PATH="$BATS_TEST_TMPDIR/nojq" "$link/bin/quorum-ticket" --help) > "$(IN out)"
+  [ "$(tail -n 1 "$(IN out)")" = "Full rules: $link/guides/reference.md (the quorum-ticket paragraph)" ]
+  [ -f "$link/guides/reference.md" ]
 
   # Every other subcommand still needs jq.
   PATH="$BATS_TEST_TMPDIR/nojq" "$BIN/quorum-ticket" gh 1 > "$(IN out)" 2> "$(IN err)" && st=0 || st=$?
@@ -749,6 +766,18 @@ MD
   [ "$st" -eq 2 ]
   [ "$(cat "$(IN err)")" = "quorum-ticket: needs jq" ]
   [ ! -e .tasks/demo/ticket.md ]
+}
+
+@test "the header comment is exactly the help text" {
+  "$BIN/quorum-ticket" --help | tail -n +3 > "$(IN help)"
+  refute grep -q '^#' "$(IN help)"
+  last=$(tail -n 1 "$(IN help)")
+  case "$last" in "Full rules: $REPO_ROOT/"*) ;; *) echo "last line: $last" >&2; false ;; esac
+  { sed '$d' "$(IN help)"; printf 'Full rules: PLUGIN_DIR/%s\n' "${last#"Full rules: $REPO_ROOT/"}"; } > "$(IN want)"
+  # Lines 2 on while each is "#" or "# ...": a "#x" line ends the comment, as any other line does.
+  awk 'NR == 1 { next } $0 == "#" { print ""; next } /^# / { print substr($0, 3); next } { exit }' \
+    "$BIN/quorum-ticket" > "$(IN header)"
+  diff "$(IN header)" "$(IN want)"
 }
 
 @test "quorum-ticket uses no jq builtin newer than jq 1.6" {

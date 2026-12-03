@@ -1,25 +1,11 @@
 #!/usr/bin/env bash
-# Read a GitHub issue into a snapshot, and save a ticket's snapshot as a task's ticket.md: quoted data from the
-# tracker, sanitized and capped.
+#   quorum-ticket --task SLUG save   read a snapshot on stdin and write .tasks/SLUG/ticket.md in the repo root
+#   quorum-ticket gh REF             print a GitHub issue's snapshot (REF: N, owner/repo#N or an issue URL)
+#   quorum-ticket -h | --help        print this help, even without jq
 #
-#   quorum-ticket -h | --help        print this help (the usage and the snapshot format) on stdout and exit 0; works
-#                                    without jq. Every other subcommand exits 2 with "needs jq" when jq is missing.
-#   quorum-ticket --task SLUG save   read a snapshot on stdin and write .tasks/SLUG/ticket.md in the repo root,
-#                                    replacing any earlier one. The snapshot is "- **Tracker:**", "- **ID:**",
-#                                    "- **URL:**", "- **Title:**", "- **Status:**" and "- **Priority:**" lines, then
-#                                    "## Summary" (free text) and "## Acceptance criteria" (one "- " item each).
-#                                    Fields are read only before the first "## " line, the first line of each
-#                                    winning. The last line that is exactly "## Acceptance criteria" starts the
-#                                    criteria, so a copy of that heading earlier stays summary text; any other
-#                                    section is dropped. Prints one line on stderr, "quorum-ticket: wrote
-#                                    .tasks/SLUG/ticket.md in the repo root" ("replaced" when one existed), adding
-#                                    " (URL set to none: the snapshot has no https link)" when the URL was set to
-#                                    none and " (N criteria past AC30 not saved)" when more than 30 criteria came in,
-#                                    in that order; nothing on stdout. stderr never holds ticket text.
-#   quorum-ticket gh REF             read a GitHub issue as GitHub renders it and print its snapshot (save's input
-#                                    format) on stdout. REF is an issue number (in the current repo),
-#                                    owner/repo#N, or https://github.com/owner/repo/issues/N; anything else exits 2
-#                                    and runs nothing. How gh reads the issue is after the example.
+# The snapshot, save's input and what gh prints: "- **Tracker:**", "- **ID:**", "- **URL:**", "- **Title:**",
+# "- **Status:**" and "- **Priority:**" lines, then "## Summary" (free text), then "## Acceptance criteria"
+# (one "- " line per criterion).
 #
 # An example snapshot:
 #
@@ -37,54 +23,21 @@
 #   - A name with a comma exports as one quoted column
 #   - The export test covers it
 #
-# The Priority is kept as written, cleaned and capped as below: gh prints the matching label as the issue has it
-# (a "Priority: P1" label stays "Priority: P1", a "p1" label stays "p1"), and save keeps whatever the line holds.
+# save prints one line on stderr, "quorum-ticket: wrote .tasks/SLUG/ticket.md in the repo root" ("replaced" when one existed), adding " (URL set to none: the snapshot has no https link)" and " (N criteria past AC30 not saved)" when they apply.
+# gh prints on stderr only "quorum-ticket: N criteria past AC30 not printed", when the issue lists more than 30.
 #
-# How gh reads the issue: it makes one call, gh api -H 'Accept: application/vnd.github.full+json'
-# repos/OWNER/REPO/issues/N (with repos/{owner}/{repo} as written for a number, which gh fills in), and reads only
-# title, state, labels[].name, html_url, body_html and whether a pull_request key is there: never the Markdown
-# source, the plain-text rendering or the issue's comment thread. A pull request exits 2 with "quorum-ticket: REF is
-# a pull request, not an issue" and prints nothing on stdout. The snapshot holds the tracker (github), the ID, the
-# URL, the title, the state in lower case as the Status, the first label matching "(priority[: /-]*)?(p0-p4|urgent|
-# high|medium|low)" (any case) as the Priority, else "none", the Summary and the criteria. From body_html, the
-# Summary is the text of the first <p> whose text isn't empty, outside any <li>, <blockquote>, <table> or <details>
-# and before the criteria heading. The criteria are the <li> items after the first <h1>-<h6> whose text holds
-# "acceptance criteria" (any case), up to the next heading; an item's text ends where a nested <ul> or <ol> starts,
-# and an empty item is dropped. No text inside <pre> or <rp> is ever taken (a <pre> tag leaves a space). Tags are
-# removed (a ">" inside a quoted attribute doesn't end one), whitespace runs become one space, and then the entities
-# &amp;, &lt;, &gt;, &quot;, &#39;, &apos;, &nbsp; (a space), &#N; and &#xH; are decoded once; any other &name;
-# stays as written. The title and labels are never decoded. Every value it prints is then cleaned and capped as save
-# cleans and caps it: fields at 200 characters, the summary at 600, and at most 30 criteria of at most 300. The URL
-# is html_url under save's URL rule, and the ID is owner/repo#N only when the printed URL is a github.com issue URL,
-# else "none". A summary starting "## " is printed after one space, so save doesn't read it as a heading (save trims
-# the space). The "## Acceptance criteria" heading is printed even when no items follow, since save's input needs
-# it. After stdout, stderr gets only "quorum-ticket: N criteria past AC30 not printed" when it lists more than 30 (a
-# URL printed as none shows on stdout as "- **URL:** none", and save's notice reports it); it holds no ticket text.
-# Exits 1, printing nothing on stdout, when gh is missing or fails (gh's error is on stderr).
-#
-# Every value loses its control characters (C0 but tab and newline, DEL, C1) and the invisible ones a model still reads
-# (tag characters, zero-width characters, U+2060-U+2064, U+FEFF, bidi controls, the variation selectors U+FE00-U+FE0F
-# and U+E0100-U+E01EF, and the fillers U+034F, U+115F, U+1160, U+180E, U+3164 and U+FFA0). Only those codepoints go, so
-# what's left of an escape sequence, such as "[31m" after ESC, stays visible. Then, in each field and criterion, a tab
-# becomes a space, two or more spaces become one and the ends are trimmed; in each summary line, tabs stay, two or more
-# spaces become one and the line's ends are trimmed. The summary and the criteria, never the header fields, also lose
-# their HTML comments: "<!--" to the next "-->", across lines and items, with an unclosed "<!--" removing the rest of
-# that summary or of those criteria. Other Markdown is kept as written. Each field is cut to 200 characters and reads
-# "none" when empty; the URL is kept only when it is https, holds no whitespace and fits in 200 characters. The summary
-# is cut to 600 characters at a word boundary, with "…" when cut, and quoted with "> ". The criteria become "- AC1: …"
-# lines, at most 30, each cut to 300 characters, or one "- none: the ticket lists no acceptance criteria" line. Caps
-# count characters, not bytes.
-#
-# save exits 2 with a message, writing nothing, on a bad slug, no .tasks/SLUG/ in the repo root, or a snapshot with
-# no Title; 1 when jq can't read the snapshot. Ticket text reaches jq only on stdin, never on a command line. Uses
-# only jq 1.6 builtins. Bash 3.2 compatible.
+# Full rules: PLUGIN_DIR/guides/reference.md (the quorum-ticket paragraph)
 set -uo pipefail
+
+# Developer notes. Ticket text reaches jq only on stdin, never on a command line. Only jq 1.6 builtins are used, and
+# the script is bash 3.2 compatible. The -h branch prints the comment above with PLUGIN_DIR filled in. The full rules
+# are guides/reference.md's quorum-ticket paragraph.
 
 die() { echo "quorum-ticket: $*" >&2; exit 2; }
 HERE=$(cd "$(dirname "$0")" && pwd)
 
 # The defs the programs share. strip is a local def, since jq 1.6 has no builtin for it. clean drops the ranges
-# listed above and keeps tab, newline and every other codepoint, so no other visible character is removed.
+# guides/reference.md lists and keeps tab, newline and every other codepoint, so no other visible character is removed.
 # uncomment drops HTML comments, and an unclosed opener takes the rest of the text.
 IFS= read -r -d '' JQ_LIB <<'JQ' || true
 def strip: sub("^\\s+"; "") | sub("\\s+$"; "");
@@ -225,9 +178,14 @@ usage="usage: quorum-ticket --task SLUG save | quorum-ticket gh REF | quorum-tic
 
 case "${1:-}" in
   -h|--help)
-    # The usage, then the header comment above without its "# " marks.
+    # The usage, then the header comment without its "# " marks and with PLUGIN_DIR as the script's folder's parent.
+    # ENVIRON and index/substr, since awk -v expands backslashes and bash 5.2's ${var//…} expands "&" in the path.
     printf '%s\n\n' "$usage"
-    awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0"
+    QT_DIR=$(cd "$HERE/.." && pwd) awk 'NR == 1 { next }
+      /^#/ { sub(/^# ?/, ""); i = index($0, "PLUGIN_DIR")
+             if (i) $0 = substr($0, 1, i - 1) ENVIRON["QT_DIR"] substr($0, i + 10)
+             print; next }
+      { exit }' "$0"
     exit 0 ;;
 esac
 command -v jq >/dev/null 2>&1 || die "needs jq"
