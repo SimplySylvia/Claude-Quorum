@@ -21,12 +21,6 @@
   `CHANGELOG.md` or `version` in `.claude-plugin/plugin.json`, so two unmerged tasks no longer conflict on the top
   of the changelog and the version line. Both are written once, when a release is made. `REVIEW.md` states the two
   rules, and `CONTRIBUTING.md`, "Releasing", has the fragment format and the release steps.
-- **On Windows, `quorum-branch start <slug> --worktree` prints and records the worktree's path as `C:/…`, where it
-  read `/c/…`.** `quorum-state` accepts that form for `worktree`: a value that starts with `/`, or with a drive
-  letter, a colon and a slash. The path column of `quorum-branch merged` and of `quorum-active-task --list` prints
-  the recorded value, so it changes with it. A worktree started before this change keeps `/c/…` in its state until
-  `quorum-branch start <slug> --worktree` is run again for it, which records the new form; `quorum-branch remove
-  <slug>` takes either.
 - **`start --worktree` also refuses a plain folder at `.claude/worktrees/<slug>` that is not a worktree of its
   own.** Like the other refusals it exits 1, says what is wrong and changes nothing. One more exit 1 is not a
   refusal: when git cannot say where the worktree's folder is, `start` says so and that this run moved nothing and
@@ -35,8 +29,8 @@
 - **`quorum-branch start <slug> --worktree` exits 4 when no link can be made.** The main working tree's
   `.tasks/<slug>` is a symlink or, where `ln -s` copies the folder (Git Bash on Windows), a directory junction made
   with `mklink /J`, which needs no administrator right. Where a junction is made, `start` says so on stderr before
-  `mklink`'s own line and says what is linked after it; stdout is still the branch and the worktree's path. When neither can be made, `start` moves the task's folder
-  back, removes the worktree if this run added it, says the task can be built in the main working tree, and exits
+  `mklink`'s own line and says what is linked after it; stdout is still the branch and the worktree's path. When
+  neither can be made, `start` moves the task's folder back, removes the worktree if this run added it, says the task can be built in the main working tree, and exits
   4; the build then builds there. Exit 3 is still for uncommitted bootstrap files only.
 - **`quorum-branch start` and `remove` refuse before they touch anything.** Each refusal exits 1, says what is
   wrong and changes nothing. `start` refuses: an invalid slug; a real folder on both sides; a folder left
@@ -53,7 +47,11 @@
 - **On Windows, a stage inside a task's worktree no longer reads as outside it.** `quorum-branch start --worktree`
   printed and recorded the worktree's path in one spelling (`/c/…`) and `quorum-active-task` printed it in another
   (`C:/…`), and the stage steps compare the two as text. `start --worktree` now prints and records the path as
-  `quorum-active-task` spells it.
+  `quorum-active-task` spells it, `C:/…`, and `quorum-state` accepts that form for `worktree` (a value that starts
+  with `/`, or with a drive letter, a colon and a slash). The path column of `quorum-branch merged` and of
+  `quorum-active-task --list` prints the recorded value, so it changes with it. A worktree started before this
+  change keeps `/c/…` in its state until `quorum-branch start <slug> --worktree` is run again for it;
+  `quorum-branch remove <slug>` takes either.
 - **A task's folder is no longer copied and then deleted where `ln -s` copies.** Under Git Bash on Windows,
   `start --worktree` left a copy of the task's folder in the main working tree in place of a link, and `remove`
   then deleted the live folder in the worktree with everything written since. `start` now makes a real link or
