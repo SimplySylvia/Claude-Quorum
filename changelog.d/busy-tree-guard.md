@@ -4,8 +4,8 @@
   tree's branch although the tree is busy (see Changed). It overrides only that refusal: uncommitted changes still
   stop `start`. Once it has switched a busy tree, `start` prints one line on stderr that names what holds the tree
   and says it is on the wrong branch until the tree is switched back; stdout is still the branch alone, and a free
-  tree gets no such line. Only the user gives it: the build passes it on when it was typed, or when the user chose "switch
-  anyway" at the build's question, and `--yes` does not choose it.
+  tree gets no such line. Only the user gives it: the build passes it on when it was typed, or when the user chose
+  "switch anyway" at the build's question, and `--yes` does not choose it.
 - **`quorum-state busy [--except SLUG]`** says what holds the main working tree, whatever folder it is run from and
   with no active task. It prints `task<TAB><slug><TAB><STATUS>` for each started task there that is `BUILDING`,
   `IN_REVIEW`, `BLIND-TEST` or `ESCALATED` (in slug order, less the `--except` task), then `review-fix<TAB><id>`

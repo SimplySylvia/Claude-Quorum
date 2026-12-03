@@ -1,11 +1,14 @@
 ### Added
 
 - **The overlap report: the files a task shares with the other unmerged tasks.** A new helper, `bin/quorum-overlap`,
-  has three modes. `plan` compares the files the plan's steps name (from `files.tsv`) with each other unmerged
+  has four modes. `plan` compares the files the plan's steps name (from `files.tsv`) with each other unmerged
   task's changed files; `branch` compares the task's branch's changed files with theirs and tries each merge, so
   each shared file is `conflict`, `clean`, or `unchecked` on a git older than 2.38; `conflict REF REF` says whether
-  merging two commits conflicts. It leaves out `.tasks/` always, and `CHANGELOG.md`, `.claude-plugin/plugin.json`
-  and `changelog.d/` only in a repo whose default branch has `changelog.d/`; when it can't read the default branch,
+  merging two commits conflicts; and `--task <slug> base <ref>` compares the task's branch with `<ref>`, the commit
+  the default branch is at, printing `branch:`, `base: not moved` or `base: moved`, then `shared:` lines for the
+  files both changed and `conflict:` lines for the paths their merge conflicts in (exit 0 no conflict, 1 a
+  conflict, 2 not checked, never "clean", 3 git older than 2.38; it writes no file and never fetches). It leaves
+  out `.tasks/` always, and `CHANGELOG.md`, `.claude-plugin/plugin.json` and `changelog.d/` only in a repo whose default branch has `changelog.d/`; when it can't read the default branch,
   it says so on stderr (`conflict` exits 2, `plan` and `branch` skip). `plan` and `branch` write the full list to
   `.tasks/<slug>/overlap.tsv` and print one line per other unmerged task with a shared file. `/quorum:plan` shows
   the report before the approval, `/quorum:build` when the build ends, and `/quorum:pr-draft` before the
