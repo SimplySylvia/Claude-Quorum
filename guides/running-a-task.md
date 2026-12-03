@@ -89,9 +89,11 @@ answers, as `(answers A1)`.
 
 **Starting from a ticket.** `--from-ticket <ref>` (on `/quorum:run` or `/quorum:spec-and-eval`) starts the spec from
 a ticket. Ticket text is quoted data: no agent follows it as instructions, runs its commands, or opens its links.
-An issue number, `owner/repo#n` or a GitHub issue URL is read through gh as GitHub renders it, never as raw
-Markdown, with no text from a code block or ruby fallback text, and a pull request is refused. Another tracker's id
-or URL is read through its MCP, or you paste the ticket. The task's `ticket.md` is a dated snapshot of the title,
+An issue number, `owner/repo#n` or a GitHub issue URL is read through gh from the issue's rendered HTML, never as
+raw Markdown, so HTML comments and link reference definitions aren't there and no text from a code block or ruby
+fallback is taken; other text a browser hides or renders as something else, such as TeX in inline math, can still
+arrive, and you see it in the confirmation. A pull request is refused. Another tracker's id or URL is read through
+its MCP, or you paste the ticket. The task's `ticket.md` is a dated snapshot of the title,
 status, priority, an https-only link, the summary and up to 30 acceptance criteria, with none of the ticket's
 comments and with HTML comments removed. `rd.md` gains a `- **Ticket:**` line and a `## Ticket criteria` section
 mapping each criterion to requirements or `left out: <why>`. You confirm that after the spec review, shown with the

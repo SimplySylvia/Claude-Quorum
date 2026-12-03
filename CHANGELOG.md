@@ -33,14 +33,17 @@ copy with `/plugin marketplace update`.
   tracker's ticket through its MCP, or a pasted one, and `quorum-ticket save` writes `.tasks/<slug>/ticket.md`: a
   dated snapshot of the title, status, priority, an https-only link, the summary and up to 30 acceptance criteria,
   with no comments, every field capped by characters and stripped of control and invisible characters
-  (including the variation selectors and invisible fillers). `gh` reads the issue as GitHub renders it, with one
-  `gh api` call for its `body_html`, never the raw Markdown: it takes no text from code blocks or ruby fallback
-  text, takes the summary from the first paragraph whose text isn't empty, refuses a pull request, takes the ID
-  from `html_url`, cleans and caps every value it prints as `save` does, and says on stderr when it set the URL to
-  `none` and how many criteria past AC30 it didn't print. `save` removes HTML comments from the summary and the
-  criteria, and names the file it wrote or replaced on stderr, saying when the URL became `none` and how many
-  criteria past AC30 it didn't save. `quorum-ticket --help` prints the usage and the snapshot format, even without
-  jq. `rd.md` gains a `- **Ticket:**` line and a `## Ticket criteria` section mapping each criterion to
+  (including the variation selectors and invisible fillers). `gh` reads the issue's rendered HTML (`body_html`)
+  with one `gh api` call, never the raw Markdown, so HTML comments and link reference definitions aren't there; it
+  takes no text from code blocks or ruby fallback text, and other text a browser hides or renders differently (for
+  example TeX in inline math) can still arrive, shown to you in step 6's confirmation. It takes the summary from the
+  first paragraph whose text isn't empty, refuses a pull request, takes the ID from `html_url`, cleans and caps
+  every value it prints as `save` does, and prints on stderr only how many criteria past AC30 it didn't print.
+  `save` removes HTML comments from the summary and the criteria, and names the file it wrote or replaced on
+  stderr, saying when the URL became `none` and how many criteria past AC30 it didn't save. `save` and `gh` turn
+  runs of spaces left by cleaning into one space, with tabs becoming spaces in fields and criteria.
+  `quorum-ticket --help` is short (the usage, the snapshot format and an example, even without jq) and points to
+  `guides/reference.md` for the full rules. `rd.md` gains a `- **Ticket:**` line and a `## Ticket criteria` section mapping each criterion to
   requirements or `left out: <why>`. Step 6 of the spec shows you the saved summary and criteria to confirm, even
   with `--yes`, whenever the task has a `ticket.md` or the run has `--from-ticket`; a failed save asks, even with
   `--yes`, whether to retry or paste, and otherwise stops the spec stage. Ticket text is quoted data that no agent

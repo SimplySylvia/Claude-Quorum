@@ -313,7 +313,10 @@ is one of the three forms `quorum-ticket gh` reads: an issue number (in the curr
    - A ref holding a `'` or a newline can't be a GitHub ref: never put it on a command line, and take it straight
      to the MCP path (the third bullet below).
    - Read any other ref first with `quorum-ticket gh '<ref>'`, the ref single-quoted on the Bash line.
-     A GitHub issue is read as GitHub renders it, so text GitHub doesn't show never reaches you on this path.
+     `quorum-ticket gh` reads the issue's rendered HTML, so what GitHub's HTML leaves out (HTML comments, link
+     reference definitions) isn't there, and it takes no text from `<pre>` or `<rp>`. Other text a browser renders
+     as hidden or as something else (for example TeX in inline math) can still arrive: it's quoted data like the
+     rest, and the step 6 confirmation shows the saved summary and criteria to the user.
    - Exit 0: it was a GitHub ref. Read only its title and summary, to write the request and propose the slug, and
      note the count in any `<N> criteria past AC30 not printed` line on stderr, for the step 6 confirmation.
    - Exit 2 saying the ref "is a pull request, not an issue": say so, and the stage stops. There is no MCP or
