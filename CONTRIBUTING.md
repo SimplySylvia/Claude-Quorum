@@ -160,6 +160,7 @@ every file as the skills would have saved it and calls no model. `--map`, with a
 `map-csv-everywhere/` and makes csv-export its task 1:
 
 ```bash
+assets/src/dashboard-demo.sh /tmp/quorum-demo --stage plan    # PLANNING with a ticket, plan review round 1 answered
 assets/src/dashboard-demo.sh /tmp/quorum-demo                 # code review round 2, two reviewers in
 assets/src/dashboard-demo.sh /tmp/quorum-demo --stage blind   # blind test run 1 saved
 assets/src/dashboard-demo.sh /tmp/quorum-demo --stage done    # AWAITING-HUMAN, proof at HEAD, PR #42 recorded

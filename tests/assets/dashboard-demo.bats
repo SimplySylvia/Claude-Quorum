@@ -38,6 +38,20 @@ state() { CLAUDE_PROJECT_DIR="$DEMO/$1" "$BIN/quorum-state" --task csv-export "$
   grep -q "^Proof: csv-export at $(git -C "$DEMO/done" rev-parse --short HEAD)" "$DEMO/done/.tasks/csv-export/proof-final.md"
 }
 
+@test "plan: PLANNING with a ticket, a reviewed round with IDs, and a plan quorum-validate passes" {
+  run "$SCRIPT" "$DEMO/plan" --stage plan
+  [ "$status" -eq 0 ]
+  t="$DEMO/plan/.tasks/csv-export"
+  run state plan get status;      [ "$output" = "PLANNING" ]
+  run state plan get plan_rounds; [ "$output" = "1" ]
+  grep -q '^- AC1: ' "$t/ticket.md"
+  [ "$(awk -F'\t' '$4 == "app/legacy_csv.py" { print $1 " " $3 }' "$t/files.tsv")" = "D 12" ]
+  grep -qx 'ID: L1' "$t/plan-review/round-1/survivors.md"
+  run env CLAUDE_PROJECT_DIR="$DEMO/plan" "$BIN/quorum-validate" --task csv-export plan
+  echo "$output"
+  [ "$status" -eq 0 ]
+}
+
 @test "refuses an existing folder and an unknown stage" {
   mkdir "$DEMO/taken"
   run "$SCRIPT" "$DEMO/taken";                [ "$status" -eq 1 ]
