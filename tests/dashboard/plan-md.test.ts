@@ -77,9 +77,9 @@ test('parsePlan reads every field of a full plan', () => {
   expect(p.coverage[1]?.checks).toBe('eval 2, 2b')
 
   expect(p.docs).toEqual(['`README.md`: the export command.', '`docs/été.md`: the summer view.'])
-  expect(p.accessibility).toEqual(['Not applicable (no UI change).'])
+  expect(p.accessibility).toEqual([])
   expect(p.lessons).toEqual(['csv-quoting (history.md:4): quote every field.'])
-  expect(p.checksChanges).toEqual(['None'])
+  expect(p.checksChanges).toEqual([])
   expect(p.security).toEqual(['**report path**: read from the command line. - Opened read-only.'])
   expect(p.deviations).toEqual(['Step 1: kept the old reader for one release.'])
 
@@ -290,4 +290,52 @@ test('parseTicketCriteria reads mapped and left-out criteria', () => {
     { id: 'AC2', leftOut: 'not in this release' },
   ])
   expect(md.parseTicketCriteria(RD_TICKET.replace('## Ticket criteria', '## Criteria'))).toBeNull()
+})
+
+test('parsePlan drops placeholder bullets from its list fields', () => {
+  const plan = (sections: Record<string, string[]>) =>
+    ['# Plan: Placeholders', '', ...Object.entries(sections).flatMap(([h, bs]) => [`## ${h}`, ...bs, ''])].join('\n')
+  const only = ['- None', '- None apply', '- Not applicable (no UI change)', '- none: nothing to do']
+  const p = parsePlan(plan({ 'Checks changes': only, Docs: only, Accessibility: only, Security: only, Lessons: only }))
+  expect(p.checksChanges).toEqual([])
+  expect(p.docs).toEqual([])
+  expect(p.accessibility).toEqual([])
+  expect(p.security).toEqual([])
+  expect(p.lessons).toEqual([])
+
+  const odd = parsePlan(plan({ Docs: ['- NONE.', '- none (the change is internal)', '- not applicable: no docs', '- Not Applicable.'] }))
+  expect(odd.docs).toEqual([])
+
+  const risks = parsePlan(plan({ 'Risks and open questions': ['- None apply', '- Not applicable (no risk)'] }))
+  expect(risks.risks).toEqual([])
+
+  const mixed = parsePlan(plan({
+    Docs: ['- None', '- `README.md`: the export command.'],
+    Lessons: ['- Nonetheless quote every field.', '- Not applicable'],
+    'Risks and open questions': ['- None apply', '- A large file is slow (step 1).'],
+  }))
+  expect(mixed.docs).toEqual(['`README.md`: the export command.'])
+  expect(mixed.lessons).toEqual(['Nonetheless quote every field.'])
+  expect(mixed.risks).toEqual([{ text: 'A large file is slow (step 1).', steps: [1] }])
+})
+
+test('parsePlanSteps reads a lettered requirement as its number', () => {
+  const steps = parsePlanSteps('## Steps\n1. **One** — `a.ts` · requirements: 2, 4b\n2. **Two** — `b.ts` · requirements: 4, 4b\n3. **Three** — `c.ts` · requirements: 5c, 1, 5\n')
+  expect(steps.map(s => s.requirements)).toEqual([[2, 4], [4], [5, 1]])
+})
+
+test('planWaves puts each step in the earliest wave its dependencies and files allow', () => {
+  const step = (n: number, dependsOn: number[], paths: string[]) =>
+    ({ n, dependsOn, files: paths.map(path => ({ path, deleted: false })) })
+  expect(md.planWaves([
+    step(1, [], ['a.ts']),
+    step(2, [], ['a.ts']),
+    step(3, [], ['c.ts']),
+    step(4, [3], ['d.ts']),
+  ])).toEqual([[1, 3], [2, 4]])
+
+  expect(md.planWaves([step(1, [9], ['a.ts']), step(2, [1, 7], ['b.ts'])])).toEqual([[1], [2]])
+  expect(md.planWaves([step(1, [], ['a.ts']), { n: 2, dependsOn: [], files: [{ path: 'a.ts', deleted: true }] }])).toEqual([[1], [2]])
+  expect(md.planWaves([step(1, [], ['a.ts']), step(2, [], ['a.ts']), step(3, [], ['a.ts']), step(4, [1], ['b.ts'])])).toEqual([[1], [2, 4], [3]])
+  expect(md.planWaves([])).toEqual([])
 })

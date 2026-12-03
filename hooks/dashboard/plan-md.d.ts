@@ -95,3 +95,6 @@ export function keptFindings(text: string): KeptFinding[]
 export function findingsInSpan<T extends { path: string; line: number | null }>(findings: T[], planPath: string, from: number, to: number): T[]
 export function parseTicketMd(text: string): TicketMd | null
 export function parseTicketCriteria(rd: string): TicketCriterion[] | null
+// The build waves: lists of step numbers, each step one wave past the steps it depends on and past any wave holding
+// a step that shares one of its paths.
+export function planWaves(steps: Pick<ParsedStep, 'n' | 'dependsOn' | 'files'>[]): number[][]

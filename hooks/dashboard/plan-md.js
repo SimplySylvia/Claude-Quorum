@@ -57,7 +57,7 @@ export function parsePlanSteps(plan) {
       const step = {
         n: Number(num),
         title: plain(bold ?? l.replace(/^\d+\.[ \t]+/, '')),
-        requirements: reqs.split(/[,\s]+/).filter(r => /^\d+$/.test(r)).map(Number),
+        requirements: requirementNumbers(reqs),
         from: i + 1,
         to: i + 1,
       }
@@ -118,6 +118,24 @@ function linesUnder(read, heading) {
     out.push(r)
   }
   return out
+}
+
+// A step line's requirements: each token `<n>` or `<n><letter>` as its number n (bin/quorum-validate's
+// `r=${r%[a-z]}`, so `4b` counts as 4), once each, in first-seen order; any other token is skipped.
+function requirementNumbers(list) {
+  const out = []
+  for (const t of list.split(/[,\s]+/)) {
+    const m = /^(\d+)[a-z]?$/.exec(t)
+    if (m && !out.includes(Number(m[1]))) out.push(Number(m[1]))
+  }
+  return out
+}
+
+// A placeholder bullet, with a trailing `.` removed: `None` or `None apply`, alone or with a reason in parentheses or
+// after a colon, or anything starting `Not applicable`, in any case.
+function isPlaceholder(b) {
+  const t = b.replace(/\.$/, '')
+  return /^none( apply)?\s*(\(.*\)|:.*)?$/i.test(t) || /^not applicable\b/i.test(t)
 }
 
 // A section's column-0 bullets, each with the indented lines after it joined on, comments and fences left out.
@@ -270,7 +288,7 @@ export function parsePlan(text) {
 
   const riskLines = linesUnder(read, 'Risks and open questions')
   const risks = bullets(riskLines.length ? riskLines : linesUnder(read, 'Risks'))
-    .filter(b => !/^none\.?$/i.test(b))
+    .filter(b => !isPlaceholder(b))
     .map(b => ({ text: b, steps: numbers(/\(steps? (\d+(?:, \d+)*)\)\.?$/.exec(b)?.[1] ?? '') }))
 
   const changes = []
@@ -324,11 +342,11 @@ export function parsePlan(text) {
     steps: parsePlanSteps(text).map(step => readStep(step, read)),
     tests: bodyRows(linesUnder(read, 'Tests')).map(c => ({ requirement: c[0] ?? '', test: c[1] ?? '', asserts: c[2] ?? '', whyFails: c[3] ?? '' })),
     coverage: bodyRows(linesUnder(read, 'Requirement coverage')).map(c => ({ requirement: c[0] ?? '', steps: c[1] ?? '', checks: c[2] ?? '' })),
-    docs: bullets(linesUnder(read, 'Docs')),
-    accessibility: bullets(linesUnder(read, 'Accessibility')),
-    lessons: bullets(linesUnder(read, 'Lessons')),
-    checksChanges: bullets(linesUnder(read, 'Checks changes')),
-    security: bullets(linesUnder(read, 'Security')),
+    docs: bullets(linesUnder(read, 'Docs')).filter(b => !isPlaceholder(b)),
+    accessibility: bullets(linesUnder(read, 'Accessibility')).filter(b => !isPlaceholder(b)),
+    lessons: bullets(linesUnder(read, 'Lessons')).filter(b => !isPlaceholder(b)),
+    checksChanges: bullets(linesUnder(read, 'Checks changes')).filter(b => !isPlaceholder(b)),
+    security: bullets(linesUnder(read, 'Security')).filter(b => !isPlaceholder(b)),
     deviations: bullets(linesUnder(read, 'Deviations')),
     risks,
     changes,
@@ -471,4 +489,23 @@ export function parseTicketCriteria(rd) {
     if (reqs.every(r => /^\d+[a-z]?$/.test(r))) out.push({ id, reqs })
   }
   return out
+}
+
+// The build waves (research decision 21k): in plan order, a step's wave is one past the highest wave of the steps it
+// depends on that are already placed (0 with none; a number not in the plan, or not placed yet, is ignored, as
+// bin/quorum-validate allows only earlier steps), moved up while that wave holds a step sharing one of its file paths,
+// deleted or not. Each wave lists its step numbers in plan order; no steps give [].
+export function planWaves(steps) {
+  const waves = []
+  const placed = new Map()
+  for (const s of steps) {
+    let w = 0
+    for (const d of s.dependsOn) if (placed.has(d)) w = Math.max(w, placed.get(d) + 1)
+    const paths = s.files.map(f => f.path)
+    while (waves[w]?.some(o => o.files.some(f => paths.includes(f.path)))) w++
+    placed.set(s.n, w)
+    while (waves.length <= w) waves.push([])
+    waves[w].push(s)
+  }
+  return waves.map(wave => wave.map(s => s.n))
 }
