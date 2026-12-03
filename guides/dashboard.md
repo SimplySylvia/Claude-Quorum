@@ -94,12 +94,17 @@ and the plan review's rounds, and changes nothing. When the dashboard is open to
 - **It opens at the plan question.** When the task on show is PLANNING with at least one plan step, every question
   the plan skill asks (its approval and its grilling alike, in a `/quorum:run --map` too) opens the Plan pane with
   the keyboard in it, when the terminal allows. Claude Code places a pane it wasn't asked for only at 144 columns or
-  more, or 110 once you've opened it yourself, and the question dialog keeps the keyboard while it's up. When the
-  pane doesn't fit, nothing else happens: no toast and no retry. If you close it while a question is waiting, it
-  stays closed until the next question.
-- **The Plan card's `Plan` button opens it** at any width, while the task is PLANNING or BUILDING. The Plan card is
+  more, or at 110 once you've opened it yourself and haven't closed it by hand since, and the question dialog keeps
+  the keyboard while it's up. When the pane doesn't fit, nothing else happens: no toast and no retry. If you close it
+  while a question is waiting, it stays closed until the next question.
+- **The Plan card's `Plan` button adds it** at any width, while the task is PLANNING or BUILDING. The Plan card is
   the **Plan steps** list at the top of the Now card (see [The file tree](#the-file-tree)), and the button sits
-  beside its title; pressing it again brings the open pane up rather than opening a second one.
+  beside its title. A press adds the Plan tab but doesn't show it: the dashboard stays in front, with the keyboard on
+  the button, and pressing it again never makes a second tab. While the tab is up, a dim row under the button reads
+  `Plan tab open: Shift+Tab past ✕ to the Plan tab, then Enter (or click it)`. The first Shift+Tab lands on the
+  pane's close mark `✕`, where Enter would close the dashboard; the second lands on the Plan tab, where Enter or a
+  click shows the pane. The row goes as soon as the tab closes, whether you close it (ctrl+x x, or its `✕`) or the
+  dashboard does, and it raises no toast or announcement.
 - **It closes once the plan is done with:** when the task leaves BUILDING (or PLANNING, for a halt), when another
   task is on show, or when no task is. `/quorum-dashboard` toggles only the dashboard, and a new session doesn't
   open the Plan pane.
@@ -108,10 +113,12 @@ The pane reads the plan again whenever the dashboard refreshes, so a revised pla
 it. Each section is a box with its bold title on the first row, in this order:
 
 - **Header:** the plan's title, its risk tier and step count, then `3 of 4 requirements covered` (a requirement is
-  covered when a step names it), `1 open question` or `2 open questions` for Decide lines that aren't `none`, and
+  covered when a step names it; one requirement reads `1 of 1 requirement covered`), `1 open question` or `2 open questions` for Decide lines that aren't `none`, and
   `checks change` when the plan lists Checks changes.
 - **Ticket,** only when the task has a `ticket.md`: the ticket's id, status and priority, its title, its link,
   `snapshot <date>`, the summary, and a folded `▸ 3 acceptance criteria` row that opens to each criterion's text.
+  Beside the link is a `copy` button, labelled `copy ticket link`, that copies the whole URL; it's the keyboard's way
+  to the link, since a link isn't a focus stop, and a long link's text is cut with `…` to leave it room.
   Ticket text is drawn as plain text, never as Markdown, and with any terminal control characters removed. Only an
   `https:` URL is drawn as a link; any other URL (`http:`, `javascript:`, `file:`) shows the text `no https link`.
 - **The plan:** the approach, then the build waves, such as `wave 2: step 2 ‖ step 3`, under the dim row
@@ -132,7 +139,8 @@ it. Each section is a box with its bold title on the first row, in this order:
   History (each `## Changes in round <n>` with its bullets, and the finding IDs each plan-review round kept). A row
   with nothing in it isn't shown.
 
-Every fold is a button whose label, which a screen reader reads, is its text and `, folded` or `, open`. The
+Every fold is a button whose label, which a screen reader reads, is its text and `, folded` or `, open`; the
+ticket's copy button reads `copy ticket link`. The
 dashboard remembers each fold for each task, apart from the dashboard's own folds, so a refresh or reopening the
 pane keeps them. With no task on show, or a plan with no steps, the pane shows `No plan to show yet.`; a missing
 `rd.md`, `ticket.md`, `files.tsv` or review round leaves out only what comes from it.
@@ -474,7 +482,7 @@ the tree needs no git of its own. The tree changes only when a stage records, wi
 the file being edited is marked as it happens (see [the file being edited](#the-file-being-edited)).
 
 - **Plan:** directly under the Now card's title, a **Plan steps** list, one row per step of `plan.md`, with a
-  `Plan` button beside its title that opens [the Plan tab](#the-plan-tab), such as `○ 2 Export endpoint  ✗1  2 files · req 1, 2`: the step's mark, its number and title, the plan review's
+  `Plan` button beside its title that adds [the Plan tab](#the-plan-tab), such as `○ 2 Export endpoint  ✗1  2 files · req 1, 2`: the step's mark, its number and title, the plan review's
   findings on the step's lines, how many files the step names, and the requirements it serves. `K files` counts
   every file the step names, changed or not, and is left out until the plan records its list; `req …` is left out
   for a step that names no requirements. A plan finding is counted on the step whose lines hold it, and is still

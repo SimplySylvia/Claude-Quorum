@@ -61,8 +61,9 @@ copy with `/plugin marketplace update`.
   on it; a Criteria table mapping each ticket criterion or requirement to its steps, with `!` on a requirement no
   step names; the open questions, the top three risks, and folded Files, Docs, Accessibility, Security, Lessons and
   History. It opens at the plan question when the terminal has room and from the Plan card's `Plan` button, closes
-  once the task is past BUILDING or another task is on show, and remembers its folds for each task. See
-  `guides/dashboard.md`.
+  once the task is past BUILDING or another task is on show, and remembers its folds for each task. While the tab
+  is up, the Plan card says how to reach it (Shift+Tab past `✕` to the tab, then Enter), and the ticket link has a
+  `copy` button, the keyboard's way to it. See `guides/dashboard.md`.
 - **New readers in `plan-md.js`.** `parseFileList`, `keptFindings`, `stripControls` and the step-span match
   `findingsInSpan` moved into it (their old modules re-export them), and it adds `parseTicketMd` for ticket.md,
   `parseTicketCriteria` for rd.md's `## Ticket criteria`, and `planWaves` for the build waves. `keptFindings` keeps
