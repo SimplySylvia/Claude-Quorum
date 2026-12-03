@@ -122,7 +122,7 @@ runs, the result is `NOT CHECKED (git does not run: <the error>)` in place of SK
    - **Mode `120000`** (a symlink): its target is the first line of `git -C "$W" cat-file -p <blob id>`. Resolve it
      lexically from the link's folder, the repo root, as `quorum-branch`'s `resolve_target` does: split it on `/`
      only (never glob-expand a part), drop empty and `.` parts, and let each `..` remove the part before it. In the
-     reasons below, `<target>` is the target as the link stores it.
+     reasons below, `<target>` is the target as the link stores it, or `(empty)` when that first line is empty.
      - A target that is absolute or has a drive letter, or a `..` with no part before it to remove (it climbs out of
        the repo), gives `NOT CHECKED (CLAUDE.md's target <target> is outside the repo)`.
      - An empty result, or a folder a `..` cancels for which `git -C "$W" --literal-pathspecs ls-files -- "<folder>/"`

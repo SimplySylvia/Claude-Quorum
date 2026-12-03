@@ -294,9 +294,15 @@ case "${1:-}" in
           fi
         }
         for f in REVIEW.md CLAUDE.md .claude/hooks/verify-completion.sh; do need "$f"; done
-        if [ -n "$src" ] && [ "$mode" = 120000 ]; then
-          # A target resolve_target refuses is never in a worktree's tree; the message names it as the link stores it.
-          if res=$(resolve_target "$src" "$from"); then need "$res" "$src"; else missing="$missing $src"; fi
+        if [ "$mode" = 120000 ]; then
+          # A target resolve_target refuses is never in a worktree's tree; the message names it as the link stores it,
+          # and an empty one (an empty link, or one whose first line is empty) as "CLAUDE.md's target (empty)".
+          if res=$(resolve_target "$src" "$from"); then
+            need "$res" "$src"
+          else
+            [ -n "$src" ] || src="CLAUDE.md's target (empty)"
+            missing="$missing $src"
+          fi
         elif [ -n "$src" ]; then
           need "$src"
         fi
