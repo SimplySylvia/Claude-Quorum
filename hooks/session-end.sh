@@ -29,7 +29,8 @@ if [ -f "$MAIN/.tasks/.map-sessions/$session" ]; then "$BIN/quorum-map" leave "$
 if [ -f "$MAIN/.tasks/.run-sessions/$session" ]; then "$BIN/quorum-run" leave "$session" >/dev/null 2>&1 || true; fi
 rm -f "$MAIN/.tasks/.active-sessions/$session"
 env_id=${CLAUDE_CODE_SESSION_ID:-}
-if [ -n "$env_id" ] && [ "$env_id" != "$session" ] && printf '%s' "$env_id" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9_-]*$'; then
+if [ -n "$env_id" ] && [ "$env_id" != "$session" ] \
+  && printf '%s' "$env_id" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9_-]*$'; then
   rm -f "$MAIN/.tasks/.active-sessions/$env_id"
 fi
 exit 0

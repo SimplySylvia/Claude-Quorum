@@ -434,7 +434,9 @@ idle_beside_demo() {
   printf 'demo\n' > .tasks/.active-sessions/sess-a
   touch .fail
 }
-stop_as() { echo "{\"hook_event_name\":\"Stop\",\"stop_hook_active\":false,\"session_id\":\"$1\"}" | "$HOOKS/stop-verify.sh"; }
+stop_as() {
+  echo "{\"hook_event_name\":\"Stop\",\"stop_hook_active\":false,\"session_id\":\"$1\"}" | "$HOOKS/stop-verify.sh"
+}
 
 @test "session: hook stop-verify: the stdin session_id selects the session's pointer" {
   idle_beside_demo
