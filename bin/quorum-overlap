@@ -1,6 +1,17 @@
 #!/usr/bin/env bash
 # The overlap report: the files a task shares with the other unmerged tasks, and whether merging them would conflict.
 #
+# Start here: `quorum-overlap branch` compares this task's branch with each other unmerged task's branch, and tries
+# each merge. Before the branch has commits, run `quorum-overlap plan`: it compares the files the plan names instead.
+#
+#   quorum-overlap branch                  the active task (the one quorum-active-task prints)
+#   quorum-overlap --task SLUG branch      another task, by its slug
+#   quorum-overlap conflict main HEAD      would merging these two commits conflict? (prints the paths, if so)
+#
+# A shared file is "in conflict" when the merge conflicts in that path, or when one side removed or renamed it and
+# the other changed it.
+#
+# All the modes:
 #   quorum-overlap [--task SLUG] plan      compare the files the task's plan names with the other tasks' branches
 #   quorum-overlap [--task SLUG] branch    compare the task's branch with the other tasks' branches, and try each merge
 #   quorum-overlap conflict REF REF        try the merge of two commits, in the current directory's repo

@@ -1004,6 +1004,19 @@ usage_is() {
   done
 }
 
+@test "explains: help starts with the mode to run first, examples and what in conflict means" {
+  ov --help
+  [ "$status" -eq 0 ]
+  # The start block: from the help's third line (after the first line and a blank one) to the full usage list.
+  start=$(printf '%s\n' "$output" | sed -n '3,/^  quorum-overlap \[--task SLUG\] plan /p')
+  first="Start here: \`quorum-overlap branch\` compares this task's branch with each other unmerged task's branch"
+  [ "$(printf '%s\n' "$start" | sed -n 1p)" = "$first, and tries" ]
+  printf '%s\n' "$start" | grep -q '^  quorum-overlap branch '
+  printf '%s\n' "$start" | grep -q '^  quorum-overlap --task SLUG branch '
+  printf '%s\n' "$start" | grep -q '^  quorum-overlap conflict main HEAD '
+  printf '%s\n' "$start" | grep -q '^A shared file is "in conflict" when the merge conflicts in that path, or when one'
+}
+
 @test "explains: help wins over an unknown word, two commands, a missing command and a bad slug" {
   ov --help
   help=$output
