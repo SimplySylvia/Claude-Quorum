@@ -194,3 +194,14 @@ bash_cmd() { jq -n --arg c "$1" '{hook_event_name: "PreToolUse", tool_name: "Bas
   [[ "$output" == *"BLOCKED BY QUORUM"* ]]
   grep -qx -- --all "$ALL_LOG"
 }
+
+@test "a broken quorum.json still protects the check script" {
+  printf '{\n' > .claude/quorum.json
+  "$BIN/quorum-state" --task demo set base_sha 0123456789abcdef0123456789abcdef01234567
+  run edit .claude/hooks/verify-completion.sh;  [ "$status" -eq 2 ]
+  run edit pytest.ini;                          [ "$status" -eq 2 ]
+  run edit .tasks/demo/eval.md;                 [ "$status" -eq 2 ]
+  run env CLAUDE_PLUGIN_OPTION_PROTECTED_PATHS="*.cfg" \
+    bash -c 'jq -n "{tool_name: \"Edit\", tool_input: {file_path: \"lint.cfg\"}}" | "$1/protect-checks.sh"' _ "$HOOKS"
+  [ "$status" -eq 2 ]
+}

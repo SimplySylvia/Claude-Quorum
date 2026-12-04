@@ -3,11 +3,12 @@
 # it builds or is in review, and that a simplify pass never edits, with the function that matches a path against one
 # of its globs. Not run on its own.
 #
-# It defines exactly two things, and runs nothing:
+# It defines exactly three things, and runs nothing:
 #   QUORUM_PROTECTED_GLOBS  the protected globs, separated by spaces and newlines. A glob with a / matches the whole
 #                           relative path; one without matches a file name at any depth. Split it with `set -f` on, so
 #                           no glob is expanded against the folder the caller is in.
 #   glob_match PATH GLOB    succeeds when PATH matches GLOB by that rule
+#   protected_extras VALUE JSON  the one reader of the repo's extra globs, printed one per line (see below)
 # Bash 3.2 compatible.
 
 # shellcheck disable=SC2034  # read by the files that source this one
@@ -28,4 +29,23 @@ glob_match() {
     *) case "${1##*/}" in $2) return 0 ;; esac ;;
   esac
   return 1
+}
+
+# protected_extras VALUE JSON: print the extra protected globs, one per line. VALUE is the caller's protected_paths
+# option value (one starting `${` is an unfilled placeholder and counts as empty); JSON is the path to quorum.json,
+# whose `protected_paths` is read when the file is there. Globs are split on commas, spaces, tabs, CR and LF with
+# `set -f` on, and blanks are dropped. Returns 2 when jq can't read JSON; VALUE's globs are still printed.
+protected_extras() {
+  local raw=$1 more="" all g rc=0 old_ifs=$IFS
+  case "$raw" in \$\{*) raw="" ;; esac
+  if [ -f "$2" ]; then
+    if ! more=$(jq -r '.protected_paths // empty' "$2" 2>/dev/null); then more=""; rc=2; fi
+  fi
+  all="$raw,$more"
+  set -f; IFS=$', \t\n\r'
+  for g in $all; do
+    if [ -n "$g" ]; then printf '%s\n' "$g"; fi
+  done
+  IFS=$old_ifs; set +f
+  return "$rc"
 }

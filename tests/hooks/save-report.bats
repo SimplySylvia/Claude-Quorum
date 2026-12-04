@@ -221,6 +221,10 @@ control() {
 }
 
 @test "a report is written byte for byte with a jq without --binary" {
+  # The real jq, asked for two lines: a \r between them means it writes CRLF without --binary (Windows).
+  case "$(jq -rn '"x","y"')" in
+    *$'\r'*) skip "jq without --binary writes CRLF line ends here (Windows), so this case can't keep LF" ;;
+  esac
   # A jq that, like macOS's /usr/bin/jq, rejects --binary and -b, and otherwise runs the real one.
   shim="$BATS_TEST_TMPDIR/nobinary"; mkdir -p "$shim"
   printf '#!/bin/sh\nfor a; do case "$a" in --binary|-b) echo "jq: Unknown option $a" >&2; exit 2 ;; esac; done\nexec "%s" "$@"\n' \
@@ -328,11 +332,15 @@ control() {
 }
 
 @test "hooks.json runs it at every SubagentStop, beside the builder's checks" {
-  run jq -r '.hooks.SubagentStop[] | select(any(.hooks[]; .command | endswith("/hooks/save-report.sh"))) | [.matcher, (.hooks | length), .hooks[0].type, .hooks[0].timeout] | @json' "$HOOKS/hooks.json"
-  [ "$output" = '[null,1,"command",10]' ]
-  run jq -r '.hooks.SubagentStop[0].matcher, .hooks.SubagentStop[0].hooks[0].command, (.hooks.SubagentStop | length)' "$HOOKS/hooks.json"
+  # jq on Windows ends each line with \r, so the reads strip it.
+  jq_lf() { run bash -c 'set -o pipefail; jq -r "$1" "$2" | tr -d "\r"' _ "$1" "$HOOKS/hooks.json"; }
+  jq_lf '.hooks.SubagentStop[] | select(any(.hooks[]; .command | endswith("/hooks/save-report.sh")))
+    | [.matcher, (.hooks | length), .hooks[0].type, .hooks[0].timeout] | @json'
+  [ "$status" -eq 0 ]; [ "$output" = '[null,1,"command",10]' ]
+  jq_lf '.hooks.SubagentStop[0].matcher, .hooks.SubagentStop[0].hooks[0].command, (.hooks.SubagentStop | length)'
+  [ "$status" -eq 0 ]
   [ "${lines[0]}" = '^quorum:builder$' ]
-  [[ "${lines[1]}" == *"/hooks/stop-verify.sh" ]]
+  [[ "${lines[1]}" == *"/hooks/stop-verify.sh" ]] || return 1
   [ "${lines[2]}" = 2 ]
   [ -x "$HOOKS/save-report.sh" ]
 }

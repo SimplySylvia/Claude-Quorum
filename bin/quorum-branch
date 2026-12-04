@@ -21,9 +21,12 @@
 #                                         REVIEW.md, CLAUDE.md, .claude/hooks/verify-completion.sh, AGENTS.md when
 #                                         CLAUDE.md imports it, or a symlinked CLAUDE.md's target is in the main
 #                                         working tree and not committed on the branch the worktree starts from (a
-#                                         worktree only gets committed files), or is a target outside the repo; a
-#                                         file that exists nowhere does not block, and a worktree that exists is
-#                                         reused without the check. Exit 4
+#                                         worktree only gets committed files). A symlink target is resolved from the
+#                                         root (`.` parts dropped, each `..` removing the part before it): it is
+#                                         refused when it is absolute, climbs out of the repo, resolves to nothing,
+#                                         or cancels a folder not committed on that branch, and otherwise the
+#                                         resolved file is checked like the others. A file that exists nowhere does
+#                                         not block, and a worktree that exists is reused without the check. Exit 4
 #                                         means no link could be made: the task's folder was moved
 #                                         back, and the worktree this run added removed, so the task can be built in
 #                                         the main working tree. Exit 1 for every refusal: an invalid slug; a real
@@ -93,6 +96,31 @@ default_branch() {
     if git show-ref --verify --quiet "refs/heads/$b"; then printf '%s\n' "$b"; return; fi
   done
   git branch --show-current
+}
+
+# resolve_target TARGET REF: print a symlinked CLAUDE.md's TARGET as a path from the repo root (the link's folder),
+# resolved lexically: empty and `.` parts dropped, each `..` removing the part before it. Return 1, printing nothing,
+# when TARGET is absolute or has a drive letter, a `..` has no part before it (it climbs out of the repo), the result
+# is empty, or a folder a `..` cancels is not a committed folder on REF (the link would dangle in a worktree of REF).
+# It reads git's tree only, never the filesystem; parts are split on `/` alone and never glob-expanded.
+resolve_target() {
+  local rest="$1/" out="" part
+  case "$1" in /*|[A-Za-z]:*) return 1 ;; esac
+  while [ -n "$rest" ]; do
+    part=${rest%%/*}; rest=${rest#*/}
+    case "$part" in
+      ''|.) ;;
+      ..)
+        if [ -z "$out" ]; then return 1; fi
+        if [ -z "$(git --literal-pathspecs ls-tree -d --full-tree --name-only "$2" -- "$out" 2>/dev/null)" ]; then
+          return 1
+        fi
+        case "$out" in */*) out=${out%/*} ;; *) out="" ;; esac ;;
+      *) out=${out:+$out/}$part ;;
+    esac
+  done
+  if [ -z "$out" ]; then return 1; fi
+  printf '%s\n' "$out"
 }
 
 # task_branch SLUG: print the branch task SLUG's code is on and return 0, or print nothing on either stream and
@@ -243,7 +271,9 @@ case "${1:-}" in
       fi
       # A worktree that exists is reused without this check. A new one is refused only for a file it would lose: one
       # in the main working tree that is not committed on the branch it starts from. CLAUDE.md's own source counts
-      # too: a symlinked CLAUDE.md's target, or the AGENTS.md it imports, as CLAUDE.md is on that branch.
+      # too: a symlinked CLAUDE.md's target, or the AGENTS.md it imports, as CLAUDE.md is on that branch. The target
+      # is resolved by resolve_target: one that is absolute, climbs out of the repo, resolves to nothing, or cancels a
+      # folder not committed on that branch is always refused; the resolved file is checked like the others.
       if [ "$exists" = 0 ]; then
         missing=""
         # Branch and path as two arguments, never `$from:$f`: Git Bash rewrites `feat/x:.claude/…` as a Windows
@@ -253,21 +283,29 @@ case "${1:-}" in
         TAB=$'\t'; NL=$'\n'
         mode=${entry%% *}; blob=${entry#* * }; blob=${blob%%"$TAB"*}
         if [ "$mode" = 120000 ]; then
-          src=$(git cat-file -p "$blob"); src=${src%%"$NL"*}; src=${src#./}
+          src=$(git cat-file -p "$blob"); src=${src%%"$NL"*}
         elif [ -n "$mode" ] && git cat-file -p "$blob" | "$HERE/quorum-imports-agents"; then
           src=AGENTS.md
         fi
+        # need PATH [NAME]: add NAME (PATH when not given) to the refusal when PATH would be lost.
         need() {
-          case "$1" in
-            # A target outside the repo is never in a worktree's tree.
-            /*|[A-Za-z]:*|..|../*|*/..|*/../*) missing="$missing $1"; return ;;
-          esac
           if { [ -e "$MAIN/$1" ] || [ -L "$MAIN/$1" ]; } && [ -z "$(git ls-tree --full-tree --name-only "$from" -- "$1" 2>/dev/null)" ]; then
-            missing="$missing $1"
+            missing="$missing ${2:-$1}"
           fi
         }
         for f in REVIEW.md CLAUDE.md .claude/hooks/verify-completion.sh; do need "$f"; done
-        if [ -n "$src" ]; then need "$src"; fi
+        if [ "$mode" = 120000 ]; then
+          # A target resolve_target refuses is never in a worktree's tree; the message names it as the link stores it,
+          # and an empty one (an empty link, or one whose first line is empty) as "CLAUDE.md's target (empty)".
+          if res=$(resolve_target "$src" "$from"); then
+            need "$res" "$src"
+          else
+            [ -n "$src" ] || src="CLAUDE.md's target (empty)"
+            missing="$missing $src"
+          fi
+        elif [ -n "$src" ]; then
+          need "$src"
+        fi
         if [ -n "$missing" ]; then
           echo "quorum-branch: can't make a worktree: in this working tree but not committed on $from:$missing. A worktree only gets committed files; commit them on $from, or build in this working tree." >&2
           exit 3

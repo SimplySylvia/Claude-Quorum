@@ -215,7 +215,7 @@ record_sum() { (cd "$REC" && find . -type f -exec cksum {} + | LC_ALL=C sort); }
 @test "start: a broken quorum.json is exit 2 and leaves no record" {
   printf '{\n' > .claude/quorum.json
   simplify start
-  refused 2 ".claude/quorum.json"
+  refused 2 "the protected_paths globs are not known: jq cannot read .claude/quorum.json"
   # A fixed path that is there but is not a regular file: the record is begun, then removed.
   rm .claude/quorum.json
   mkdir .claude/quorum.json
@@ -905,6 +905,66 @@ made_nl() {
   git diff --cached --quiet HEAD
   [ "$(cat notes.txt)" = note ]
   [ -s "$REC/head" ]
+}
+
+# A list of mark's that is there but can't be read (here a folder in its place) is never read as empty: guard exits 2
+# before it removes anything, and undo before it names anything.
+@test "guard: a folder is kept when mark's list can't be read" {
+  simplify start
+  [ "$status" -eq 0 ]
+  allowed_edit
+  rm "$REC/ignored"
+  mkdir "$REC/ignored"
+  git init -q scratch
+  echo x > scratch/f.txt
+  simplify guard
+  [ "$status" -eq 2 ]
+  says "can't be told apart"
+  not_says "removed scratch/"
+  [ -f scratch/f.txt ]
+}
+
+@test "guard: an ignored file is kept when mark's list can't be read" {
+  simplify start
+  [ "$status" -eq 0 ]
+  # Ignored at mark, so it is in the list that can't be read.
+  echo secret.env >> .git/info/exclude
+  echo s > secret.env
+  allowed_edit
+  rm "$REC/ignored"
+  mkdir "$REC/ignored"
+  # A hit, so guard goes on to put the tree back.
+  echo new > zz.txt
+  simplify guard
+  [ "$status" -eq 2 ]
+  says "can't be told apart"
+  [ "$(cat secret.env)" = s ]
+  [ -e zz.txt ]
+  simplify undo
+  [ "$status" -eq 2 ]
+  says "can't be told apart"
+  not_says "left in place"
+  [ "$(cat secret.env)" = s ]
+}
+
+# held_at_mark matches mark's paths against the folder's name with its slash: scratch.txt and scratch2/x, listed at
+# mark, do not hold scratch/.
+@test "guard: a repo made after mark whose name starts like a sibling listed at mark is removed whole" {
+  simplify start
+  [ "$status" -eq 0 ]
+  echo old > scratch.txt
+  mkdir scratch2
+  echo old > scratch2/x
+  allowed_edit
+  git init -q scratch
+  echo x > scratch/f.txt
+  simplify guard
+  put_back
+  hit_line "scratch/: a file the pass created"
+  hit_line "quorum-simplify: removed scratch/"
+  [ ! -e scratch ]
+  [ "$(cat scratch.txt)" = old ]
+  [ "$(cat scratch2/x)" = old ]
 }
 
 @test "guard: a created path that can't be removed is named, the others are still removed, and guard exits 2" {
