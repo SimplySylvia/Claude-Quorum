@@ -55,7 +55,9 @@ build another task here meanwhile.
    then the worktree's path, and records both `base_sha` and `worktree`. Exit 3 means one of these isn't committed:
    `CLAUDE.md`, `REVIEW.md`, the check script, an `AGENTS.md` that `CLAUDE.md` imports, or a symlinked `CLAUDE.md`'s
    target (a worktree gets committed files only): show what it printed, say the task
-   builds in this working tree instead, and go on below.
+   builds in this working tree instead, and go on below. Do the same when git can't make the worktree at all
+   (`Read-only file system` under `.git/worktrees`, in a sandbox that protects it): say why in one line, and
+   go on below.
 2. **Set it up.** A new worktree has no installed dependencies. Run the **Setup** command from the Verification Commands
    in `CLAUDE.md`, or `AGENTS.md` when `CLAUDE.md` imports it, in the worktree: `cd <path> && <setup>`. If that
    section has no Setup line, ask the user once what a fresh checkout needs (offer `quorum-detect-stack`'s `setup`,

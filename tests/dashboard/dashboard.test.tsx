@@ -949,9 +949,16 @@ test('a model choice matches the model the engine reports by alias, and inherit 
   const agent = (type: string, model: string) =>
     ({ id: type, type, role: type, description: type, model, startedAt: 0, endedAt: 1, tokensIn: 0, tokensCached: 0, tokensOut: 0 })
   const crew = [agent('code-reviewer', 'claude-haiku-5-5'), agent('pr-writer', 'claude-sonnet-5-5'), agent('pr-writer', 'claude-sonnet-5-5'), agent('prover', 'claude-opus-5-5')]
-  expect(modelMismatches(crew, 'haiku', 'haiku')).toEqual(['helpers chose haiku, but 2 ran on claude-sonnet-5-5'])
-  expect(modelMismatches(crew, 'claude-haiku-5-5', 'inherit')).toEqual([])
-  expect(modelMismatches(crew, '', '')).toEqual([])
+  const choices = (lead: string, reviewers: string, workers: string, helpers: string) => ({ lead, reviewers, workers, helpers })
+  expect(modelMismatches(crew, choices('', 'haiku', '', 'haiku'))).toEqual(['helpers chose haiku, but 2 ran on claude-sonnet-5-5'])
+  expect(modelMismatches(crew, choices('inherit', 'claude-haiku-5-5', 'opus', 'inherit'))).toEqual([])
+  expect(modelMismatches(crew, choices('', '', '', ''))).toEqual([])
+  expect(modelMismatches(crew, choices('', '', 'sonnet', ''))).toEqual(['workers chose sonnet, but 1 ran on claude-opus-5-5'])
+  // A builder may run on the lead's model (review round 2 on), so either choice is a match for it.
+  const builder = [agent('builder', 'claude-opus-5-5')]
+  expect(modelMismatches(builder, choices('opus', '', 'sonnet', ''))).toEqual([])
+  expect(modelMismatches(builder, choices('inherit', '', 'sonnet', ''))).toEqual([])
+  expect(modelMismatches(builder, choices('haiku', '', 'sonnet', ''))).toEqual(['workers chose sonnet, but 1 ran on claude-opus-5-5'])
   expect(choiceLabel('inherit')).toBe('session model')
 })
 
@@ -992,13 +999,13 @@ test('the pane shows what the command\'s agents used, from each request, and the
   await pane.press({ key: 'toggle-spend' })
   expect(await pane.find({ type: 'Text', text: /^Since the last command; 1\.2M of the input was cached$/ })).toBeDefined()
   expect(await pane.find({ type: 'Text', text: /^claude-opus-5-5 ×1 · claude-haiku-5-5 ×1$/ })).toBeDefined()
-  expect(await pane.find({ type: 'Text', text: /^Chosen: reviewers not chosen · helpers not chosen$/ })).toBeDefined()
+  expect(await pane.find({ type: 'Text', text: /^Chosen: lead not chosen · reviewers not chosen · workers not chosen · helpers not chosen$/ })).toBeDefined()
   await pane.unmount()
 })
 
 test('an agent on another model than the task chose is flagged, and opens Spend by itself', async ($, on) => {
   const files: Record<string, string> = repo('IN_REVIEW')
-  files['.tasks/export-csv/state.md'] = state('IN_REVIEW', 'reviewer_model: haiku\nhelper_model: inherit\n')
+  files['.tasks/export-csv/state.md'] = state('IN_REVIEW', 'lead_model: haiku\nreviewer_model: haiku\nworker_model: sonnet\nhelper_model: inherit\n')
   world(on, files)
   on('agent.spawn', (_, e) => ({ model: e.subagentType === 'quorum:verifier-voter' ? 'claude-haiku-5-5' : 'claude-opus-5-5', agentId: e.tool_use_id }))
   const spawn = (id: string, subagentType: string, prompt: string) =>
@@ -1010,9 +1017,10 @@ test('an agent on another model than the task chose is flagged, and opens Spend 
 
   const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
   expect(await pane.find({ type: 'Text', text: /^\s*model mismatch$/ })).toBeDefined()
-  expect(await pane.find({ type: 'Text', text: /^Chosen: reviewers haiku · helpers session model$/ })).toBeDefined()
-  // The voter ran on haiku as chosen, and the builder always runs on the session's model.
+  expect(await pane.find({ type: 'Text', text: /^Chosen: lead haiku · reviewers haiku · workers sonnet · helpers session model$/ })).toBeDefined()
+  // The voter ran on haiku as the lead chose; the builder ran on neither the workers' model nor the lead's.
   expect(await pane.find({ type: 'Text', text: /^⚠ reviewers chose haiku, but 1 ran on claude-opus-5-5$/ })).toBeDefined()
+  expect(await pane.find({ type: 'Text', text: /^⚠ workers chose sonnet, but 1 ran on claude-opus-5-5$/ })).toBeDefined()
   await pane.unmount()
 })
 

@@ -329,7 +329,9 @@ async function snapshot($: EngineInterface, maxRounds: number, previous: Snapsho
     builtSteps: list(fm, 'built_steps').length,
     builtList: list(fm, 'built_steps').map(Number).filter(n => Number.isInteger(n) && n > 0),
     hasBuildProof: proofs['proof-build.md'] !== undefined,
+    leadModel: scalar(fm, 'lead_model'),
     reviewerModel: scalar(fm, 'reviewer_model'),
+    workerModel: scalar(fm, 'worker_model'),
     helperModel: scalar(fm, 'helper_model'),
     status,
     stage,
@@ -1366,7 +1368,7 @@ export const register: Register = (on, options) => {
     // A section folds to one row; it opens by itself while it holds a problem, and a click overrides that. With no
     // task, only Reviews can show, and it opens by itself.
     // Spend opens while an agent ran on another model than the task chose.
-    const mismatches = t ? modelMismatches(crew, t.reviewerModel, t.helperModel) : []
+    const mismatches = t ? modelMismatches(crew, { lead: t.leadModel, reviewers: t.reviewerModel, workers: t.workerModel, helpers: t.helperModel }) : []
     const defaults: Record<Section, boolean> = t ? { ...openByDefault(t), spend: mismatches.length > 0 }
       : { tasks: true, requirements: false, checks: false, rounds: false, reviews: true, spend: false, agents: false }
     const scope = t?.slug ?? ''
@@ -2215,7 +2217,7 @@ export const register: Register = (on, options) => {
               <Text key="since" dimColor>Since the last command; {tokenCount(spend.tokensCached)} of the input was cached</Text>,
               <Text key="models" dimColor wrap="truncate-end">{spend.models.map(([m, k]) => `${m} ×${k}`).join(' · ')}</Text>,
               <Text key="chosen" dimColor wrap="truncate-end">
-                Chosen: reviewers {choiceLabel(t.reviewerModel)} · helpers {choiceLabel(t.helperModel)}
+                Chosen: lead {choiceLabel(t.leadModel)} · reviewers {choiceLabel(t.reviewerModel)} · workers {choiceLabel(t.workerModel)} · helpers {choiceLabel(t.helperModel)}
               </Text>,
               ...mismatches.map((m, i) => <Text key={`mismatch-${i}`} color="warning" wrap="truncate-end">⚠ {m}</Text>),
             ])}

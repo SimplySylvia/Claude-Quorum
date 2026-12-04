@@ -25,11 +25,14 @@ setup, such as a version manager to load first, and `.tasks/<slug>/eval.md`.
   `stash` and the like from you unless the command names the worktree.
   1. `git worktree add --no-checkout --detach .tasks/.worktrees/prove-<slug> HEAD`, then
      `git -C .tasks/.worktrees/prove-<slug> reset --hard -q HEAD`. Checking out in a separate step keeps git from
-     starting a second git process, which some sandboxes can't run.
+     starting a second git process, which some sandboxes can't run. If `git worktree add` fails with
+     `Read-only file system` (a sandbox that keeps `.git/worktrees` read-only), use a local clone at the same
+     path instead, and say so in the row's evidence: `git clone -q . .tasks/.worktrees/prove-<slug>`. It holds
+     the committed code and its history, which is all these rows need.
   2. Apply the row's steps there (for example `git -C .tasks/.worktrees/prove-<slug> checkout HEAD~1 -- <file>`)
      and run its command there.
   3. Clean up: `git worktree remove --force .tasks/.worktrees/prove-<slug>`, or if that fails,
-     `rm -rf .tasks/.worktrees/prove-<slug>` and `git worktree prune`.
+     `rm -rf .tasks/.worktrees/prove-<slug>` and `git worktree prune`. A clone is removed with `rm -rf` alone.
 
   Install dependencies in the worktree only if the row needs it and the repo's install command is in `CLAUDE.md`,
   or `AGENTS.md` when `CLAUDE.md` imports it.

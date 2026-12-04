@@ -119,6 +119,12 @@ once it has spent $30; set `QUORUM_EVAL_MAX_COST` to change that (for example `Q
 --case 'review-*'`). The ceiling is checked before each case starts, so a run can end slightly over it. Run them after any change to a
 skill's instructions or an agent's prompt.
 
+**Linux note.** The eval sandbox needs `bubblewrap` and `socat` (`apt install bubblewrap socat`); without them
+every case is refused before it starts. It also denies writes under `/tmp`, so `evals/run.sh` keeps the cases'
+working folders in `~/.cache/quorum-evals` when `TMPDIR` would put them there. The sandbox mounts `.git/worktrees`
+read-only, so `git worktree add` fails inside a sandboxed session: the prover falls back to a local clone, and a
+`--worktree` task is built in the working tree.
+
 **macOS note.** Claude Code's sandbox can't stat Homebrew's files, so PATH lookups fall back to Apple's
 `/usr/bin/git` launcher, which the sandbox can't run either. Every agent that uses git handles this: it calls git by
 full path when the launcher fails. The prover also creates worktrees with `--no-checkout`, so git doesn't start a

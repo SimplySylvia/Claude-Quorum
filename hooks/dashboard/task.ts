@@ -496,32 +496,44 @@ export function spendOf(agents: QuorumAgent[]): Spend {
 }
 
 // Which of the task's model choices an agent runs on (skills/pipeline-laws/models.md); '' for the session's model.
-export function modelGroup(type: string): 'reviewers' | 'helpers' | '' {
-  if (['spec-reviewer', 'code-reviewer', 'pattern-auditor', 'docs-auditor', 'a11y-auditor', 'security-reviewer', 'verifier-voter'].includes(type)) return 'reviewers'
-  if (['friction-triager', 'pr-writer'].includes(type)) return 'helpers'
+export type ModelGroup = 'lead' | 'reviewers' | 'workers' | 'helpers'
+export function modelGroup(type: string): ModelGroup | '' {
+  if (['planner', 'verifier-voter'].includes(type)) return 'lead'
+  if (['spec-reviewer', 'code-reviewer', 'security-reviewer'].includes(type)) return 'reviewers'
+  if (['builder', 'prover', 'pattern-auditor', 'docs-auditor', 'a11y-auditor', 'friction-triager', 'researcher', 'blind-user'].includes(type)) return 'workers'
+  if (['pr-writer', 'source-verifier'].includes(type)) return 'helpers'
   return ''
 }
+
+// The task's four model choices, by group.
+export type ModelChoices = Record<ModelGroup, string>
 
 // How a choice reads: the model, "session model" for inherit, "not chosen" before the spec asks.
 export const choiceLabel = (choice: string) => (choice === 'inherit' ? 'session model' : choice || 'not chosen')
 
 // Agents that ran on another model than the task chose for their group, one line per group and model: a choice that
 // didn't take. A choice is often an alias (`haiku`) of the model the engine reports (`claude-haiku-5-5`), so either
-// containing the other is a match. `inherit` and no choice can't be checked against a model name.
-export function modelMismatches(agents: QuorumAgent[], reviewerModel: string, helperModel: string): string[] {
-  const chosen = { reviewers: reviewerModel, helpers: helperModel }
+// containing the other is a match. `inherit` and no choice can't be checked against a model name. A builder also
+// runs on the lead's model, from review round 2 and for a build step started again, so either choice is a match
+// for it, and a lead on `inherit` leaves it unchecked.
+export function modelMismatches(agents: QuorumAgent[], chosen: ModelChoices): string[] {
+  const same = (want: string, got: string) => got.includes(want) || want.includes(got)
   const off = new Map<string, number>()
   for (const a of agents) {
     const group = modelGroup(a.type)
     const want = group ? chosen[group].toLowerCase() : ''
     const got = a.model.toLowerCase()
-    if (!want || want === 'inherit' || !got || got.includes(want) || want.includes(got)) continue
+    if (!want || want === 'inherit' || !got || same(want, got)) continue
+    if (a.type === 'builder') {
+      const lead = chosen.lead.toLowerCase()
+      if (!lead || lead === 'inherit' || same(lead, got)) continue
+    }
     const key = `${group}\t${a.model}`
     off.set(key, (off.get(key) ?? 0) + 1)
   }
   return [...off].map(([key, n]) => {
     const [group = '', model = ''] = key.split('\t')
-    return `${group} chose ${chosen[group as 'reviewers' | 'helpers']}, but ${n} ran on ${model}`
+    return `${group} chose ${chosen[group as ModelGroup]}, but ${n} ran on ${model}`
   })
 }
 

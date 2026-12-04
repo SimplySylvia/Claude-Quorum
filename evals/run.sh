@@ -13,6 +13,15 @@ export PATH
 max_cost=${QUORUM_EVAL_MAX_COST:-30}
 printf '%s' "$max_cost" | grep -Eq '^[0-9]+([.][0-9]+)?$' || { echo "run.sh: QUORUM_EVAL_MAX_COST must be a number of dollars, got: $max_cost" >&2; exit 2; }
 
+# The eval sandbox denies writes under /tmp, /var/tmp and /dev/shm, and the harness keeps each case's working folder
+# under TMPDIR. On Linux that is /tmp by default, so no case could write a file: use a folder of our own instead.
+case "${TMPDIR:-/tmp}/" in
+  /tmp/*|/var/tmp/*|/dev/shm/*)
+    TMPDIR="${XDG_CACHE_HOME:-$HOME/.cache}/quorum-evals"
+    mkdir -p "$TMPDIR"
+    export TMPDIR ;;
+esac
+
 cd "$root"
 exec claude plugin eval . \
   --scaffold --trust-plugin --ablation none \
