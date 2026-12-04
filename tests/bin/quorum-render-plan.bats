@@ -1295,8 +1295,12 @@ PY
 # ---- The page in a live headless Chrome, driven over the DevTools protocol by node (keys and scrolling, which a
 # --dump-dom run can't do)
 
-# needs_node: skip the case without node.
-needs_node() { command -v node >/dev/null || skip "no node"; }
+# needs_node: skip the case without a node that has the global WebSocket and fetch CDP_JS uses (node 22 and later).
+needs_node() {
+  command -v node >/dev/null || skip "no node"
+  node -e 'process.exit(typeof WebSocket === "function" && typeof fetch === "function" ? 0 : 1)' ||
+    skip "node $(node --version) has no global WebSocket or fetch; the live cases need node 22 or later"
+}
 
 # live MODE: run CDP_JS's MODE checks on $PAGE in a headless Chrome. The script kills Chrome when it ends, and after 60
 # s fails with `chrome timed out`; fd 3 is closed so a left-over process can't hold bats.
@@ -1340,11 +1344,11 @@ const js = async expr => {
   return r.result.value
 }
 const size = (w, h) => send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false })
-const go = async () => {
+const go = async (hash = '') => {
   await send('Page.navigate', { url: 'about:blank' })
   await sleep(100)
   const loaded = new Promise(r => loads.push(r))
-  await send('Page.navigate', { url })
+  await send('Page.navigate', { url: url + hash })
   await loaded
   await sleep(300)
 }
@@ -1384,6 +1388,17 @@ if (mode === 'tab') {
       return { tag: e.localName, name: name.slice(0, 40), inTarget: t !== null && t.contains(e) } })()`)
     if (got.tag === 'body' || got.name === '' || !got.inTarget) fails.push(`${href} focuses ${got.tag} "${got.name}"${got.inTarget ? '' : ', outside its target'}`)
   }
+  // The skip link focuses main itself through the page's own handler, which Chrome's focus on a focusable fragment
+  // target would otherwise hide: Enter on it with the browser's navigation prevented, and the page opened at #main read
+  // at DOMContentLoaded, once the page code has run and before Chrome focuses the target.
+  await js(`addEventListener('click', e => e.preventDefault(), { once: true }); document.querySelector('a.skip').focus(); 0`)
+  await enter()
+  let at = await js('document.activeElement.localName')
+  if (at !== 'main') fails.push(`Enter on the skip link focuses ${at}, not main`)
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: `addEventListener('DOMContentLoaded', () => { window.qReady = document.activeElement.localName })` })
+  await go('#main')
+  at = await js('window.qReady')
+  if (at !== 'main') fails.push(`opening the page at #main focuses ${at}, not main`)
 } else if (mode === 'spy') {
   const current = () => js(`[...document.querySelectorAll('nav a[aria-current="true"]')].map(a => a.getAttribute('href')).join(' ')`)
   for (const [w, h] of [[1280, 800], [320, 640]]) {

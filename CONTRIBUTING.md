@@ -59,7 +59,8 @@ The plan page's template is `skills/plan/templates/plan.html`, and its code `ski
 plain browser JavaScript that builds every section from plan-md.js's results and renders Markdown only through its
 one DOMPurify helper. `bin/quorum-render-plan` inlines both, with plan-md.js and the vendored libraries, into
 `.tasks/<slug>/plan.html`; `tests/bin/quorum-render-plan.bats` covers it, and its DOM cases open the page in
-headless Chrome and skip with `no headless Chrome` where none is found.
+headless Chrome and skip with `no headless Chrome` where none is found. Its two live keyboard and scroll cases drive
+Chrome from node 22 or later (for its global `WebSocket` and `fetch`), and skip on an older node or none.
 
 **Vendored libraries.** marked 18.4.0 (`marked.umd.js`) and DOMPurify 3.5.1 (`purify.min.js`) live in
 `skills/plan/templates/vendor/`, byte for byte as npm published them, with their licenses beside them unmodified:

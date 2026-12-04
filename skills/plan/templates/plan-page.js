@@ -288,11 +288,12 @@ function history(v) {
 
 // ---- The nav: a link per section and step drawn, the folds' buttons, the in-page links and the scroll spy.
 
-// What following a link to a section or step focuses: its first child, a fold's own summary or a section's h2. A
-// tabindex on the details itself would take its summary out of Chrome's Tab order.
-const focusTarget = el => el.firstElementChild
+// What following a link focuses: for a fold or section, its first child, the fold's own summary or the section's h2
+// (a tabindex on the details itself would take its summary out of Chrome's Tab order); for anything else, such as
+// the skip link's `<main tabindex="-1">`, the target itself.
+const focusTarget = el => (el.localName === 'details' || el.localName === 'section' ? el.firstElementChild : el)
 
-// Open `id`'s fold and every fold around it, then focus its summary or heading.
+// Open `id`'s fold and every fold around it, then focus its target: a summary, a heading or main.
 function goTo(id) {
   const el = document.getElementById(id)
   if (el === null) return
