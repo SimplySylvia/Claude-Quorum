@@ -536,3 +536,480 @@ PY
   echo "$output"
   [ "$status" -eq 0 ]
 }
+
+# ---- The page code, read as text
+
+@test "the page code sanitizes Markdown in one helper with the fixed config" {
+  run python3 - "$TEMPLATES/plan-page.js" <<'PY'
+import re, sys
+js = open(sys.argv[1], encoding="utf-8").read()
+def need(cond, msg):
+    if not cond: sys.exit(msg)
+blocks = re.findall(r"^const CONFIG = Object\.freeze\(\{\n(.*?)^\}\)\n", js, re.S | re.M)
+need(len(blocks) == 1, "want one `const CONFIG = Object.freeze({ ... })`, found %d" % len(blocks))
+lines = [l.strip() for l in blocks[0].splitlines() if l.strip()]
+keys = [l.split(":", 1)[0] for l in lines]
+need(keys == ["RETURN_DOM_FRAGMENT", "ALLOWED_TAGS", "ALLOWED_ATTR", "ALLOWED_URI_REGEXP", "SANITIZE_NAMED_PROPS"], "CONFIG's keys: %r" % keys)
+val = {l.split(":", 1)[0]: l.split(":", 1)[1].strip().rstrip(",") for l in lines}
+need(val["RETURN_DOM_FRAGMENT"] == "true", "RETURN_DOM_FRAGMENT: %s" % val["RETURN_DOM_FRAGMENT"])
+need(val["SANITIZE_NAMED_PROPS"] == "true", "SANITIZE_NAMED_PROPS: %s" % val["SANITIZE_NAMED_PROPS"])
+need(val["ALLOWED_URI_REGEXP"] == "/^(?:https?:|mailto:|#)/i", "ALLOWED_URI_REGEXP: %s" % val["ALLOWED_URI_REGEXP"])
+def frozen_list(v):
+    m = re.fullmatch(r"Object\.freeze\(\[(.*)\]\)", v)
+    need(m, "not a frozen list: %s" % v)
+    return [x.strip().strip("'") for x in m.group(1).split(",")]
+tags = ["p", "ul", "ol", "li", "a", "em", "strong", "del", "code", "pre", "blockquote", "hr", "br", "table", "thead", "tbody", "tr", "th", "td"]
+need(frozen_list(val["ALLOWED_TAGS"]) == tags, "ALLOWED_TAGS: %s" % val["ALLOWED_TAGS"])
+need(frozen_list(val["ALLOWED_ATTR"]) == ["href", "title", "align", "start"], "ALLOWED_ATTR: %s" % val["ALLOWED_ATTR"])
+for banned in ("setConfig", "addHook", "IN_PLACE", "SAFE_FOR_TEMPLATES", "CUSTOM_ELEMENT_HANDLING"):
+    need(banned not in js, "the page code names " + banned)
+# The helper: the only place marked and DOMPurify are named, the one CONFIG passed, its fragment put in with
+# replaceChildren.
+helper = re.findall(r"^function markdown\(el, text, label\) \{\n(.*?)^\}\n", js, re.S | re.M)
+need(len(helper) == 1, "want one `function markdown(el, text, label)`, found %d" % len(helper))
+body = helper[0]
+need(js.count("marked.") == 1 and body.count("marked.parse(text)") == 1, "marked.parse is called other than once, in the helper")
+need(js.count("DOMPurify") == 1, "DOMPurify is named other than once")
+need(re.search(r"^  const frag = DOMPurify\.sanitize\(marked\.parse\(text\), CONFIG\)$", body, re.M), "the helper doesn't sanitize marked.parse(text) with CONFIG")
+need(re.search(r"^  el\.replaceChildren\(frag\)$", body, re.M), "the helper doesn't put its fragment in with el.replaceChildren(frag)")
+need(js.count("CONFIG") == 2 and body.count("CONFIG") == 1, "CONFIG is named outside its declaration and the helper")
+PY
+  echo "$output"
+  [ "$status" -eq 0 ]
+}
+
+@test "the page code has no HTML sinks and one sanitize call" {
+  run python3 - "$TEMPLATES/plan-page.js" <<'PY'
+import re, sys
+js = open(sys.argv[1], encoding="utf-8").read()
+found = [s for s in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "DOMParser", "createContextualFragment",
+                     "srcdoc", "eval(", "new Function") if s in js]
+found += re.findall(r"setAttribute\(\s*['\"`]on", js)
+if found:
+    sys.exit("HTML sinks in the page code: %r" % found)
+n = js.count("DOMPurify.sanitize")
+if n != 1:
+    sys.exit("DOMPurify.sanitize appears %d times" % n)
+PY
+  echo "$output"
+  [ "$status" -eq 0 ]
+}
+
+# ---- The page, as headless Chrome draws it
+
+# find_chrome: the path of a headless-capable Chrome, from PATH or the macOS app; fails with none.
+find_chrome() {
+  local n mac="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+  for n in google-chrome chromium chrome-headless-shell; do
+    command -v "$n" && return 0
+  done
+  [ -x "$mac" ] || return 1
+  printf '%s\n' "$mac"
+}
+
+# needs_chrome: skip the case without one; sets CHROME.
+needs_chrome() { CHROME=$(find_chrome) || skip "no headless Chrome"; }
+
+# dump_dom PAGE [#HASH]: the DOM Chrome draws from PAGE, in $DOM, with the plan-data block's text emptied, so a check
+# reads only what the page drew. Chrome runs in the background (bounded_stop's shape in tests/hooks/stop-verify.bats),
+# its output to files and fd 3 closed so a left-over process can't hold bats; still running after 60 s, it is killed
+# and the case fails with `chrome timed out`.
+dump_dom() {
+  local page=$1 hash=${2:-} pid i rc=0
+  local args=(--headless --virtual-time-budget=5000 --no-first-run "--user-data-dir=$BATS_TEST_TMPDIR/chrome-profile")
+  [ "$(id -u)" -ne 0 ] || args+=(--no-sandbox)
+  DOM="$BATS_TEST_TMPDIR/dom.html"
+  "$CHROME" "${args[@]}" --dump-dom "file://$page$hash" > "$DOM" 2> "$BATS_TEST_TMPDIR/chrome.err" 3>&- &
+  pid=$!
+  for i in $(seq 1 600); do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
+  if kill -0 "$pid" 2>/dev/null; then
+    pkill -TERM -P "$pid" 2>/dev/null; kill -TERM "$pid" 2>/dev/null
+    echo "chrome timed out"
+    return 1
+  fi
+  wait "$pid" || rc=$?
+  if [ "$rc" -ne 0 ] || [ ! -s "$DOM" ]; then
+    echo "chrome exited $rc"; tail -5 "$BATS_TEST_TMPDIR/chrome.err"
+    return 1
+  fi
+  python3 - "$DOM" <<'PY'
+import re, sys
+dom = open(sys.argv[1], encoding="utf-8").read()
+dom, n = re.subn(r'(<script type="application/json" id="plan-data">).*?(</script>)', r"\1\2", dom, flags=re.S)
+if n != 1:
+    sys.exit("the dump holds %d plan-data blocks" % n)
+open(sys.argv[1], "w", encoding="utf-8").write(dom)
+PY
+}
+
+# dom_py DUMP: run the python on stdin with the dump parsed into `doc`, a tree of El (tag, attrs, kids, parent), every
+# start tag in TAGS, the raw dump in RAW, and the helpers below.
+DOM_PRELUDE=$(cat <<'PY'
+import sys
+from html.parser import HTMLParser
+VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
+class El:
+    def __init__(self, tag, attrs, parent):
+        self.tag, self.attrs, self.parent, self.kids = tag, dict(attrs), parent, []
+    def text(self):
+        return "".join(k if isinstance(k, str) else k.text() for k in self.kids)
+    def all(self, tag=None):
+        for k in self.kids:
+            if isinstance(k, El):
+                if tag is None or k.tag == tag:
+                    yield k
+                yield from k.all(tag)
+    def els(self, tag=None):
+        return list(self.all(tag))
+    def elkids(self):
+        return [k for k in self.kids if isinstance(k, El)]
+    def within(self, other):
+        e = self.parent
+        while e is not None and e is not other:
+            e = e.parent
+        return e is other
+class Build(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.root = El("#doc", [], None)
+        self.cur = self.root
+        self.tags = []
+    def handle_starttag(self, tag, attrs):
+        self.tags.append((tag, attrs))
+        e = El(tag, attrs, self.cur)
+        self.cur.kids.append(e)
+        if tag not in VOID:
+            self.cur = e
+    def handle_startendtag(self, tag, attrs):
+        self.tags.append((tag, attrs))
+        self.cur.kids.append(El(tag, attrs, self.cur))
+    def handle_endtag(self, tag):
+        e = self.cur
+        while e is not None and e.tag != tag:
+            e = e.parent
+        if e is not None and e.parent is not None:
+            self.cur = e.parent
+    def handle_data(self, data):
+        self.cur.kids.append(data)
+RAW = open(sys.argv[1], encoding="utf-8").read()
+_b = Build()
+_b.feed(RAW)
+_b.close()
+doc, TAGS = _b.root, _b.tags
+def norm(t):
+    return " ".join(t.split())
+def need(cond, msg):
+    if not cond:
+        sys.exit(msg)
+def byid(i):
+    found = [e for e in doc.all() if e.attrs.get("id") == i]
+    need(len(found) == 1, "want one #%s, found %d" % (i, len(found)))
+    return found[0]
+MAIN = byid("main")
+def steps():
+    return [d for d in MAIN.els("details") if d.attrs.get("id", "").startswith("step-")]
+PY
+)
+dom_py() { python3 -c "$DOM_PRELUDE"$'\n'"$(cat)" "$@"; }
+
+@test "the header shows coverage criteria questions and checks changes" {
+  needs_chrome
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  # The fixture's rd.md has four requirements and no step names requirement 4, so planHeader counts 3 of 4.
+  dom_py "$DOM" <<'PY'
+h = byid("top")
+need(h.tag == "header" and not h.within(MAIN), "#top is not the header outside main")
+h1 = h.els("h1")
+need(len(h1) == 1 and norm(h1[0].text()) == "Export the report as CSV", "h1: %r" % [norm(e.text()) for e in h1])
+need("HIGH · 4 steps" in norm(h.text()), "no `HIGH · 4 steps` line: %r" % norm(h.text()))
+pills = [u for u in h.els("ul") if u.attrs.get("aria-label") == "Plan summary"]
+need(len(pills) == 1 and "pills" in pills[0].attrs.get("class", "").split(), "want one ul.pills named Plan summary")
+items = pills[0].elkids()
+need(all(li.tag == "li" for li in items), "a pill that isn't an li")
+got = [norm(li.text()) for li in items]
+want = ["3 of 4 requirements covered", "1 open question", "checks change → Decide", "2 of 3 criteria mapped, 1 left out"]
+need(got == want, "pills %r, want %r" % (got, want))
+label = byid("checks-label")
+need(label.tag == "p" and norm(label.text()) == "Checks changes" and label.within(h), "no Checks changes label in the header")
+lists = [u for u in h.els("ul") if u.attrs.get("aria-labelledby") == "checks-label"]
+need(len(lists) == 1, "no Checks changes list")
+rows = [norm(li.text()) for li in lists[0].elkids()]
+need(rows == [".github/workflows/ci.yml: runs the new test file."], "Checks changes: %r" % rows)
+need(not [e for e in h.all() if e.tag in ("h2", "h3", "h4")], "a heading other than the h1 in the header")
+PY
+  rm "${T:?}/ticket.md"
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<'PY'
+pills = [u for u in byid("top").els("ul") if u.attrs.get("aria-label") == "Plan summary"][0]
+got = [norm(li.text()) for li in pills.elkids()]
+need(got == ["3 of 4 requirements covered", "1 open question", "checks change → Decide"], "pills without a ticket: %r" % got)
+PY
+}
+
+@test "the ticket card starts closed and draws ticket text as text" {
+  needs_chrome
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<'PY'
+t = byid("ticket")
+need(t.tag == "details" and "open" not in t.attrs and t.within(MAIN), "the ticket card is not a closed details in main")
+summary = t.elkids()[0]
+need(summary.tag == "summary", "the card's first child is not its summary")
+need([norm(e.text()) for e in summary.els("h2")] == ["Ticket"], "no Ticket h2 in the summary")
+closed = norm(summary.text())
+for want in ("github", "octo/app#12", "Export the report as CSV", "open", "1 left out"):
+    need(want in closed, "the closed row lacks %r: %r" % (want, closed))
+links = [a for a in doc.all("a") if norm(a.text()) == "Open in github"]
+need(len(links) == 1, "want one Open in github link, found %d" % len(links))
+a = links[0]
+need(a.attrs.get("href") == "https://github.com/octo/app/issues/12", "href %r" % a.attrs.get("href"))
+need(a.attrs.get("rel") == "noopener noreferrer", "rel %r" % a.attrs.get("rel"))
+need(not a.within(t) and a.within(t.parent), "the link is not beside the card's details, outside it")
+body = norm("".join(k if isinstance(k, str) else k.text() for k in t.kids[1:]))
+for want in ("People need the report as a file they can open in a spreadsheet.", "P2", "2026-12-02",
+             "AC1", "The report downloads as a CSV file, with commas quoted.", "AC3", "The file opens in Excel without a prompt."):
+    need(want in body, "the open card lacks %r: %r" % (want, body))
+pre = [e for e in t.all() if "summary" in e.attrs.get("class", "").split()]
+need(len(pre) == 1 and pre[0].text() == "People need the report as a file\nthey can open in a spreadsheet.", "the summary is not one pre-line text")
+PY
+  # Ticket text with HTML and Markdown in it, and a javascript: URL.
+  python3 - "$FIX/ticket.md" "$T/ticket.md" <<'PY'
+import sys
+t = open(sys.argv[1], encoding="utf-8").read()
+t = t.replace("> they can open in a spreadsheet.", "> they can open in a spreadsheet. <b>x</b> **y**")
+t = t.replace("- AC1: The report downloads as a CSV file, with commas quoted.", "- AC1: The report downloads <b>x</b> **y**")
+t = t.replace("- **URL:** https://github.com/octo/app/issues/12", "- **URL:** javascript:alert(1)")
+open(sys.argv[2], "w", encoding="utf-8").write(t)
+PY
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<'PY'
+t = byid("ticket")
+need(not [e for e in t.all() if e.tag in ("b", "strong")], "the ticket card holds a b or strong element")
+text = t.text()
+need("spreadsheet. <b>x</b> **y**" in text and "The report downloads <b>x</b> **y**" in text, "the ticket's HTML isn't shown as text")
+need(not [a for a in doc.all("a") if norm(a.text()).startswith("Open in")], "a javascript: ticket URL drew a link")
+need(not t.parent.els("a"), "the ticket card holds a link")
+PY
+}
+
+@test "a ticketUrl that differs from ticket.md's URL draws no link" {
+  needs_chrome
+  render
+  [ "$status" -eq 0 ]
+  python3 - "$PAGE" <<'PY'
+import json, re, sys
+page = open(sys.argv[1], encoding="utf-8").read()
+m = re.search(r'<script type="application/json" id="plan-data">(.*?)</script>', page, re.S)
+data = json.loads(m.group(1))
+assert data["ticketUrl"] == "https://github.com/octo/app/issues/12", data["ticketUrl"]
+data["ticketUrl"] = "https://example.invalid/other"
+text = json.dumps(data).replace("<", "\\u003c")
+open(sys.argv[1], "w", encoding="utf-8").write(page[:m.start(1)] + text + page[m.end(1):])
+PY
+  [ "$(data_json "$PAGE" | jq -r .ticketUrl)" = https://example.invalid/other ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<'PY'
+byid("ticket")
+need(not [a for a in doc.all("a") if norm(a.text()).startswith("Open in")], "a link was drawn for a ticketUrl ticket.md doesn't hold")
+hrefs = [a.attrs.get("href") for a in doc.all("a")]
+need("https://example.invalid/other" not in hrefs and "https://github.com/octo/app/issues/12" not in hrefs, "a ticket URL link: %r" % hrefs)
+PY
+}
+
+@test "each step card shows its fields files requirements diff and findings" {
+  needs_chrome
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<'PY'
+plan = byid("plan")
+cards = steps()
+need([c.attrs["id"] for c in cards] == ["step-1", "step-2", "step-3", "step-4"], "cards: %r" % [c.attrs["id"] for c in cards])
+need(all(c.within(plan) and "open" not in c.attrs for c in cards), "a step card is open or outside The plan")
+titles = ["1. Add the CSV route", "2. Use the writer", "3. Name the columns", "4. Document the route step-four-control"]
+waits = ["", "after step 1", "", "after step 3"]
+for c, title, wait in zip(cards, titles, waits):
+    s = c.elkids()[0]
+    need(s.tag == "summary", "%s: no summary first" % c.attrs["id"])
+    need([norm(e.text()) for e in s.els("h3")] == [title], "%s: title %r" % (c.attrs["id"], [norm(e.text()) for e in s.els("h3")]))
+    rest = norm(s.text()).replace(title, "", 1).strip()
+    need(rest == wait, "%s: summary says %r, want %r" % (c.attrs["id"], rest, wait))
+def fields(card):
+    dls = card.els("dl")
+    need(len(dls) == 1, "%s: want one dl" % card.attrs["id"])
+    kids = dls[0].elkids()
+    need([k.tag for k in kids] == ["dt", "dd"] * (len(kids) // 2), "%s: the dl isn't dt, dd pairs" % card.attrs["id"])
+    return [(norm(kids[i].text()), kids[i + 1]) for i in range(0, len(kids), 2)]
+f1, f2, f3, f4 = (fields(c) for c in cards)
+need([n for n, _ in f1] == ["Why", "Commit", "Reuses", "Convention", "Trade-off", "Kind", "Files", "Requirements"], "step 1 fields %r" % [n for n, _ in f1])
+need([n for n, _ in f2] == ["Why", "Depends on", "Commit", "Kind", "Files", "Requirements", "Findings"], "step 2 fields %r" % [n for n, _ in f2])
+need([n for n, _ in f4] == ["Why", "Depends on", "Commit", "Kind", "Files", "Requirements"], "step 4 fields %r" % [n for n, _ in f4])
+d1, d2, d3 = dict(f1), dict(f2), dict(f3)
+for got, want in ((d1["Why"], "the report needs a route that answers with a file."), (d1["Commit"], "Add the CSV route"),
+                  (d1["Reuses"], "`app/report.py:12` load(path)"), (d1["Convention"], "the standard library csv module, as research.md recommends."),
+                  (d1["Trade-off"], "slower on large reports, simpler to read."), (d1["Kind"], "backend"),
+                  (d2["Depends on"], "step 1"), (d2["Commit"], "Quote fields with the csv writer"), (d2["Kind"], "backend, tests")):
+    need(norm(got.text()) == want, "a field says %r, want %r" % (norm(got.text()), want))
+def items(dd):
+    uls = dd.elkids()
+    need(len(uls) == 1 and uls[0].tag == "ul" and all(li.tag == "li" for li in uls[0].elkids()), "not one ul of li: %r" % norm(dd.text()))
+    return uls[0].elkids()
+def file_row(li):
+    spans = li.elkids()
+    path = "".join(k for k in li.kids if isinstance(k, str)).strip()
+    if not spans:
+        return ("", "", path)
+    need(len(spans) == 2 and spans[0].attrs.get("aria-hidden") == "true" and spans[1].attrs.get("class") == "sr-only", "a file row's mark and word: %r" % norm(li.text()))
+    return (spans[0].text(), spans[1].text(), path)
+got = [file_row(li) for li in items(d2["Files"])]
+want = [("M", "modified", "app/report.py"), ("A", "added", "tests/test_report.py"), ("D −12", "deleted, 12 lines", "app/legacy.py"),
+        ("D", "deleted", "assets/logo.png"), ("?", "not in files.tsv", "docs/unlisted.md")]
+need(got == want, "step 2 files %r" % got)
+need([file_row(li) for li in items(d1["Files"])] == [("M", "modified", "app/report.py"), ("A", "added", "app/routes.py")], "step 1 files")
+need([file_row(li) for li in items(d3["Files"])] == [("R", "renamed", "app/columns.py")], "step 3 files")
+need([norm(li.text()) for li in items(d2["Requirements"])] == ["2. Quoting"], "step 2 requirements")
+need([norm(li.text()) for li in items(dict(f4)["Requirements"])] == ["3. Header row"], "step 4 requirements")
+need([norm(li.text()) for li in items(d2["Findings"])] == ["[IMPORTANT] L1 Writer named but not used"], "step 2 findings %r" % norm(d2["Findings"].text()))
+need(not [n for c in (f1, f3, f4) for n, _ in c if n == "Findings"], "round 1's T2 (outside every step) was drawn in a card")
+# A Sketch or Diff is a pre region of its own; step 2's Why holds a pre too, in a div region.
+def code(card):
+    return [p for p in card.els("pre") if p.attrs.get("role") == "region"]
+diff = code(cards[1])
+need(len(diff) == 1 and diff[0].attrs.get("aria-label") == "Diff, step 2", "step 2: want one Diff pre")
+lines = diff[0].els("span")
+need([s.text() for s in lines] == [" def export(rows):", "-    return join(rows)", "+    return writer(rows)"], "diff lines %r" % [s.text() for s in lines])
+need([s.attrs.get("class") for s in lines] == ["ctx", "del", "add"], "diff line classes %r" % [s.attrs.get("class") for s in lines])
+sketch = code(cards[0])
+need(len(sketch) == 1 and sketch[0].attrs.get("aria-label") == "Sketch, step 1", "step 1: want one Sketch pre")
+need(sketch[0].els("code") and sketch[0].text() == "def export(rows):\n    return rows", "sketch %r" % sketch[0].text())
+need(not code(cards[2]) and not code(cards[3]), "steps 3 and 4 have no code")
+PY
+}
+
+@test "every http link carries rel noopener noreferrer" {
+  needs_chrome
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<'PY'
+docs = [a for a in byid("plan").all("a") if a.attrs.get("href") == "https://example.com/docs"]
+need(len(docs) == 1 and norm(docs[0].text()) == "docs", "no approach link to https://example.com/docs")
+web = [a for a in doc.all("a") if a.attrs.get("href", "").strip().lower().startswith("http")]
+need(len(web) >= 2, "want the approach's and the ticket's links, found %d" % len(web))
+bad = [a.attrs.get("href") for a in web if a.attrs.get("rel") != "noopener noreferrer"]
+need(not bad, "links without rel noopener noreferrer: %r" % bad)
+PY
+}
+
+@test "a code block or table in Markdown scrolls in its own named region" {
+  needs_chrome
+  # A raw table in the approach too, so the helper's table wrap is drawn by a field this page draws.
+  python3 - "$T/plan.md" <<'PY'
+import sys
+p = open(sys.argv[1], encoding="utf-8").read()
+old = "The writer follows the [docs](https://example.com/docs)."
+assert old in p
+p = p.replace(old, old + " <table><tr><td>t</td></tr></table>", 1)
+open(sys.argv[1], "w", encoding="utf-8").write(p)
+PY
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<'PY'
+def region(name):
+    found = [e for e in doc.all() if e.attrs.get("aria-label") == name]
+    need(len(found) == 1, "want one region named %r, found %d" % (name, len(found)))
+    e = found[0]
+    need(e.attrs.get("role") == "region" and e.attrs.get("tabindex") == "0", "%r: role %r tabindex %r" % (name, e.attrs.get("role"), e.attrs.get("tabindex")))
+    return e
+why = region("Why, step 2, code block 1")
+need(why.tag == "div" and "scroll" in why.attrs.get("class", "").split(), "the code block's region isn't a div.scroll")
+need([k.tag for k in why.elkids()] == ["pre"] and why.text() == "x = 1", "the region doesn't hold the pre: %r" % why.text())
+need(why.within(byid("step-2")), "the code block's region isn't in step 2's card")
+table = region("Approach, table 1")
+need(table.tag == "div" and [k.tag for k in table.elkids()] == ["table"], "the table's region doesn't hold the table")
+need(not [p for p in MAIN.all("pre") if p.parent.attrs.get("role") != "region" and p.attrs.get("role") != "region"], "a pre outside a region")
+need(not [t for t in MAIN.all("table") if t.parent.attrs.get("role") != "region"], "a table outside a region")
+for name in ("Sketch, step 1", "Diff, step 2"):
+    need(region(name).tag == "pre", "%s is not a pre region" % name)
+PY
+}
+
+@test "the page draws with files.tsv rd.md or survivors.md missing" {
+  needs_chrome
+  for gone in files.tsv rd.md plan-review/round-1/survivors.md 'files.tsv rd.md plan-review/round-1/survivors.md'; do
+    rm -rf "${T:?}"; cp -R "$FIX" "$T"
+    for f in $gone; do rm "${T:?}/${f:?}"; done
+    render
+    [ "$status" -eq 0 ]
+    dump_dom "$PAGE"
+    echo "without $gone"
+    dom_py "$DOM" <<'PY'
+need([norm(e.text()) for e in byid("top").els("h1")] == ["Export the report as CSV"], "no h1")
+need("approach-positive-control" in MAIN.text(), "no approach")
+cards = steps()
+need(len(cards) == 4, "%d step cards" % len(cards))
+need("step-four-control" in norm(cards[3].elkids()[0].text()), "step 4's card title lacks step-four-control")
+PY
+  done
+}
+
+@test "hostile input never runs in the page with or without the CSP" {
+  needs_chrome
+  python3 - "$T" <<'PY'
+import sys
+d = sys.argv[1]
+on = "document.body.append('PW'+'NED')"
+payload = ('<img src=x onerror="%s"> <svg onload="%s"></svg> [x](javascript:%s) [y](data:text/html;base64,PHA+eDwvcD4=) '
+           '<iframe srcdoc="<p>x</p>"></iframe> <form action="javascript:%s"><button>go</button></form>') % (on, on, on, on)
+def edit(name, pairs):
+    path = "%s/%s" % (d, name)
+    text = open(path, encoding="utf-8").read()
+    for old, new in pairs:
+        assert text.count(old) == 1, (name, old)
+        text = text.replace(old, new)
+    open(path, "w", encoding="utf-8").write(text)
+edit("plan.md", [
+    ("[docs](https://example.com/docs).", "[docs](https://example.com/docs). ok-approach " + payload),
+    ("answers with a file.", "answers with a file. ok-why " + payload),
+    ("simpler to read.", "simpler to read. ok-tradeoff " + payload),
+    ("flag? (recommended:", "flag? ok-decide %s (recommended:" % payload),
+    ("slow to build", "slow to build ok-risk " + payload),
+    ("the CSV route and its columns.", "the CSV route and its columns. ok-docs " + payload),
+    ("history-positive-control (answers", "history-positive-control ok-history %s (answers" % payload),
+])
+edit("ticket.md", [("> they can open in a spreadsheet.", "> they can open in a spreadsheet. ok-ticket " + payload)])
+PY
+  render
+  [ "$status" -eq 0 ]
+  python3 - "$PAGE" "$T/no-csp.html" <<'PY'
+import re, sys
+page = open(sys.argv[1], encoding="utf-8").read()
+page, n = re.subn(r'<meta http-equiv="Content-Security-Policy" content="[^"]*">\n', "", page)
+assert n == 1, n
+open(sys.argv[2], "w", encoding="utf-8").write(page)
+PY
+  for p in "$PAGE" "$T/no-csp.html"; do
+    dump_dom "$p"
+    echo "page: $p"
+    dom_py "$DOM" <<'PY'
+need("PWNED" not in RAW, "a handler ran: PWNED is in the page")
+bad = [t for t, _ in TAGS if t in ("iframe", "form", "img", "svg")]
+need(not bad, "hostile elements in the page: %r" % bad)
+handlers = [(t, k) for t, attrs in TAGS for k, _ in attrs if k.lower().startswith("on")]
+need(not handlers, "handler attributes: %r" % handlers)
+links = [v for _, attrs in TAGS for k, v in attrs if k == "href" and "".join((v or "").split()).lower().startswith(("javascript:", "data:"))]
+need(not links, "javascript: or data: links: %r" % links)
+text = MAIN.text()
+for word in ("approach-positive-control", "ok-approach", "ok-why", "ok-tradeoff", "ok-ticket"):
+    need(word in text, "the page didn't draw %s" % word)
+PY
+  done
+}
