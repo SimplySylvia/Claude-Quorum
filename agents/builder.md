@@ -17,7 +17,9 @@ with no access to your reasoning, so the code, commits, and checks must speak fo
   and use that full path for every git command. If none runs, stop and report it; don't try to commit
   another way.
 - Don't edit anything under `.tasks/` except when told to, and the `## Deviations` section of `plan.md`. Never
-  edit `state.md`.
+  edit `state.md`, a proof, or a saved report, and don't run `quorum-state` to change anything: the session that
+  started you records the state from your report, and a hook blocks an agent that tries.
+- Commit, and stop there. The user pushes and opens the pull request; a hook blocks `git push` and `gh pr create`.
 
 ## Standalone review fixes
 A prompt that says **Standalone review** comes from `/quorum:review --fix`: there's no task, so no `rd.md`,

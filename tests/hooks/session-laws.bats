@@ -45,3 +45,12 @@ ctx() { echo '{"hook_event_name":"SessionStart","source":"startup"}' | CLAUDE_PR
   [[ "$output" == *"/hooks/session-laws.sh"* ]]
   [ -x "$HOOKS/session-laws.sh" ]
 }
+
+@test "without jq it says the guards are off, in plain text" {
+  dir=$(mktemp -d)
+  for t in cat dirname pwd bash git; do ln -s "$(command -v $t)" "$dir/$t"; done
+  run env PATH="$dir" "$HOOKS/session-laws.sh" <<< '{}'
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"jq is not installed"* ]]; [[ "$output" == *"guard hooks"* ]]
+  rm -rf "$dir"
+}

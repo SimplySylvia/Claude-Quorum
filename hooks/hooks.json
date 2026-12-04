@@ -34,6 +34,16 @@
         ]
       },
       {
+        "matcher": "Read|Grep|Glob|Bash|Edit|Write|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/agent-guard.sh",
+            "timeout": 10
+          }
+        ]
+      },
+      {
         "matcher": "Edit|Write|NotebookEdit|Bash",
         "hooks": [
           {
@@ -64,7 +74,7 @@
         ]
       },
       {
-        "matcher": "Read|Grep|Bash|WebSearch|WebFetch",
+        "matcher": "Read|Grep|Bash|Edit|Write|NotebookEdit|WebSearch|WebFetch",
         "hooks": [
           {
             "type": "command",

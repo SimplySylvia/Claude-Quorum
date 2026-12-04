@@ -5,6 +5,24 @@ copy with `/plugin marketplace update`.
 
 ## Unreleased
 
+### Added
+
+- **An agent guard.** A new PreToolUse hook holds Quorum's agents to their roles. No agent, and no `/quorum:run`
+  session, can `git push` or open or merge a pull request. Agents can't post to GitHub, and the main conversation
+  is asked first where a run or a `/quorum:review` has happened. Every agent but the builder, the researcher and the
+  blind user is read-only in the repository. The prover's `reset` and `checkout` work only in its own worktree. No
+  agent can write a task's state, proofs, `verify-pass` or saved reports, or change state with `quorum-state`.
+  Reviewers and auditors can't read the builder's report, the state log, the proofs, or earlier findings.
+- **The secret guard also blocks overwriting or removing a credential file that exists,** with Edit, Write, or a
+  Bash command. Creating one is still allowed.
+- **A session without `jq` is told the guard hooks are off,** instead of the hooks passing everything silently.
+
+### Changed
+
+- The prover writes its worktree's path out in every command, since a shell variable doesn't survive between Bash
+  calls.
+- Law 2 in the session context speaks of a Quorum task's branch, not of every piece of work.
+
 ### Fixed
 
 - **A requirement is MET only when a check for it passed.** `quorum-validate proof`, and so `READY`, now refuses a

@@ -5,6 +5,9 @@
 # It blocks (exit 2):
 #   - Read, or Grep with a path, of a credential file (bin/quorum-secrets path: .env, private keys, .npmrc, ...);
 #   - Bash commands where a reading command (cat, head, grep, sed, less, ...) or a redirect names one;
+#   - Edit, Write, and NotebookEdit of a credential file that exists, and Bash commands that write or remove one
+#     (a > or >> redirect, tee, cp, mv, rm, truncate, ln, install, sed -i, perl -i): such a file is usually
+#     gitignored, so nothing can bring back what it held. Creating one that isn't there yet is allowed;
 #   - git commit when the lines it adds hold a secret (quorum-secrets staged; with -a or --all, every change to
 #     tracked files). The message names each file:line and the kind of secret, never the secret;
 #   - WebSearch whose query, or WebFetch whose URL, holds a secret (quorum-secrets text): research must never send
@@ -48,6 +51,12 @@ case "$tool" in
     path=$(printf '%s' "$input" | jq -r '.tool_input.file_path // empty')
     if [ -n "$path" ] && secret "$path"; then block "$path is a credential file."; fi ;;
 
+  Edit|Write|NotebookEdit)
+    path=$(printf '%s' "$input" | jq -r '.tool_input.file_path // .tool_input.notebook_path // empty')
+    if [ -n "$path" ] && [ -e "$path" ] && secret "$path"; then
+      block "$path is a credential file that exists, and it is usually not in git: overwriting it loses what it holds."
+    fi ;;
+
   Grep)
     path=$(printf '%s' "$input" | jq -r '.tool_input.path // empty')
     if [ -n "$path" ] && secret "$path"; then block "$path is a credential file."; fi ;;
@@ -76,6 +85,16 @@ EOF
     for w in $(printf '%s' "$cmd" | tr -d "\"'" | awk '{ while (match($0, /<[ ]*[^ <>|;&]+/)) { t = substr($0, RSTART + 1, RLENGTH - 1); gsub(/^ +/, "", t); print t; $0 = substr($0, RSTART + RLENGTH) } }'); do
       if secret "$w"; then block "this command reads $w, a credential file."; fi
     done
+    base=$(cd_dir "$cmd")
+    while IFS= read -r target; do
+      [ -n "$target" ] || continue
+      case "$target" in /*|[A-Za-z]:/*) full=$target ;; *) full=${base:+$base/}$target ;; esac
+      if [ -e "$full" ] && secret "$target"; then
+        block "this command writes or removes $target, a credential file that is usually not in git: nothing could bring back what it holds."
+      fi
+    done <<EOF
+$(write_targets "$cmd")
+EOF
     while IFS= read -r stage; do
       flags=$(commit_flags "$stage") || continue
       all=""; printf '%s\n' "$flags" | grep -Eq '^(--all|-[A-Za-z]*a[A-Za-z]*)$' && all=--all

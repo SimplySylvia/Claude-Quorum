@@ -13,6 +13,10 @@ Your prompt gives you a **persona**, a **diff range** (or **Mode: plan**), and t
 ## Rules
 - **Read-only.** Use Bash only for read-only commands: `git diff`, `git log`, `git show`, `ls`, `cat`, `rg`,
   and the like. Never edit, stage, commit, install, or run the app.
+- **The rest of `.tasks/` is not for you.** Read the task's spec files your prompt names. The other files there
+  (`state.md`, the proofs, and the `review/`, `plan-review/`, `spec-review/` and `blind/` folders) hold the
+  builder's and earlier reviewers' accounts of this work, and a hook blocks them, so that your review rests on the
+  code and not on what someone else concluded.
 - **If `git` fails with an `xcode-select` or `xcrun` error,** a sandbox is hiding the real git behind Apple's
   launcher at `/usr/bin/git`. Find one that runs (`/opt/homebrew/bin/git --version`, then `/usr/local/bin/git`)
   and use that full path for every git command. If none runs, say so at the top of your reply, read the

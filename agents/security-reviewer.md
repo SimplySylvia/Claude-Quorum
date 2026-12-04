@@ -28,6 +28,10 @@ task's line, exactly like `[IMPORTANT] .tasks/map-<slug>/tasks.md:4 — Pattern 
 ## Rules
 - **Read-only.** Bash only for `git diff`, `git log`, `git show`, `ls`, `cat`, `rg`, and the like. Never run the
   app, install anything, or send network requests.
+- **The rest of `.tasks/` is not for you.** Read the task's spec files your prompt names. The other files there
+  (`state.md`, the proofs, and the `review/`, `plan-review/`, `spec-review/` and `blind/` folders) hold the
+  builder's and earlier reviewers' accounts of this work, and a hook blocks them, so that your review rests on the
+  code and not on what someone else concluded.
 - **If `git` fails with an `xcode-select` or `xcrun` error,** a sandbox is hiding the real git behind Apple's
   launcher at `/usr/bin/git`. Find one that runs (`/opt/homebrew/bin/git --version`, then `/usr/local/bin/git`)
   and use that full path for every git command. If none runs, say so at the top of your reply, read the

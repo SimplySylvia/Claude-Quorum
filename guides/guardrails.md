@@ -36,7 +36,16 @@
 - **Maps don't build.** In a `/quorum:map` session, a hook blocks edits to the repo outside `.tasks/`, Bash commands
   that write into it, commits and pushes, and starting a task's branch. It applies only to that session, and ends
   when the session does.
-- **Secrets stay out.** In every session, a hook blocks reading `.env` and other credential files, and blocks a
+- **Agents stay in their roles.** A hook holds Quorum's agents to what their instructions say. None of them can
+  `git push`, open or merge a pull request, or post to GitHub, and neither can the main conversation of a
+  `/quorum:run` session; where a run or a `/quorum:review` has happened, posting a comment from the main
+  conversation asks you first, in every permission mode. Every agent but the builder, the researcher and the blind
+  user is read-only: no edits to the repository, no Bash writes into it, no git command that changes the tree. The
+  prover's `reset` and `checkout` work only in its own worktree under `.tasks/.worktrees/`. No agent can write a
+  task's `state.md`, proofs, `verify-pass`, or saved reports, or change state with `quorum-state`. Reviewers and
+  auditors can't read the builder's report, the state log, the proofs, or earlier rounds' findings.
+- **Secrets stay out.** In every session, a hook blocks reading `.env` and other credential files, overwriting or
+  removing one that exists, and a
   commit whose new lines look like a key or token. It names the file, line, and kind, never the value. A fake value
   in a test passes with `quorum: allow-secret` on its line. The `secret_guard` option turns it off.
 - **No silent reviewers.** A reviewer that returns nothing, or a reply without a summary, is rerun once. If it fails
@@ -45,7 +54,8 @@
   doesn't change, or on a line with a lint-ignore comment. It keeps `[PRE-EXISTING]` ones, and says why for each
   drop.
 - **Hard caps.** At most 3 review rounds, then `HALTED` with a post-mortem and two redesign options.
-- **Quiet outside a task.** Apart from the secret guard and the report hook, the hooks do nothing unless a task is
+- **Quiet outside a task.** Apart from the secret guard, the agent guard (which acts only on Quorum's own agents,
+  and on commands that publish) and the report hook, the hooks do nothing unless a task is
   building, in review, or escalated, a blind test is running, or the session is running `/quorum:run` or working on
   a map. The report hook runs when any agent stops, task or no task: if the agent's prompt has a `Report file:`
   line, it writes the agent's report to that one file under `.tasks/`, and does nothing else. It never writes
@@ -57,7 +67,7 @@
 ## Known limits
 
 - **Claude Code asks before writing `.claude/hooks/`**, so `init-pipeline` brings one approval prompt.
-- **The check, map, and secret guards read commands, they don't sandbox them.** They catch the plain forms an agent
+- **The check, map, secret, and agent guards read commands, they don't sandbox them.** They catch the plain forms an agent
   uses (`cat .env`, `sed -i` on a config, `--no-verify`), not a script written to hide what it does. They also don't
   cover a test script inside `package.json` or `pyproject.toml`, which hold dependencies too. `Grep` over a whole
   folder can still show lines from a `.env` in it.
@@ -84,4 +94,4 @@
   pass stores it in `.tasks/<task>/verify-pass`. It doesn't cover ignored files or tool versions, so a change to
   either alone doesn't rerun the checks. A dirty submodule, a nested repo or an odd untracked name (a newline or a
   leading quote in it) turns the skip off, and the checks run every time. The `verify-pass` stamp is trusted the
-  way `state.md` is: an agent that can write `.tasks/` can already change the task's status.
+  way `state.md` is: the agent guard keeps Quorum's agents from writing either, but the main session can.

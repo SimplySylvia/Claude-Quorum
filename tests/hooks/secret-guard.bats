@@ -50,3 +50,19 @@ fake_key() { printf 'AKIA%s' "$(printf 'Q%.0s' $(seq 16))"; }
   run env CLAUDE_PLUGIN_OPTION_SECRET_GUARD=false bash -c 'jq -n "{tool_name: \"Read\", tool_input: {file_path: \".env\"}}" | "$1/secret-guard.sh"' _ "$HOOKS"
   [ "$status" -eq 0 ]
 }
+
+@test "a credential file that exists can't be overwritten or removed; a new one can be created" {
+  run call Write '{"file_path":".env","content":"X=1"}';        [ "$status" -eq 2 ]
+  [[ "$output" == *"overwriting it loses what it holds"* ]]
+  run call Edit "$(jq -n --arg p "$WORK/.env" '{file_path: $p, old_string: "x", new_string: "y"}')"; [ "$status" -eq 2 ]
+  run bash_cmd "rm .env";                                       [ "$status" -eq 2 ]
+  run bash_cmd "echo X=1 > .env";                               [ "$status" -eq 2 ]
+  run bash_cmd "mv .env.example .env";                          [ "$status" -eq 2 ]
+  run bash_cmd "rm -f build/tmp.txt && truncate -s 0 .env";     [ "$status" -eq 2 ]
+  run call Write '{"file_path":".env.local","content":"X=1"}';  [ "$status" -eq 0 ]
+  run bash_cmd "echo X=1 > config/.env.production";             [ "$status" -eq 0 ]
+  run call Write '{"file_path":".env.example","content":"X="}'; [ "$status" -eq 0 ]
+  run bash_cmd "rm .env.example";                               [ "$status" -eq 0 ]
+  run call Write '{"file_path":"app.py","content":"x"}';        [ "$status" -eq 0 ]
+  CLAUDE_PLUGIN_OPTION_SECRET_GUARD=false run call Write '{"file_path":".env","content":"X=1"}'; [ "$status" -eq 0 ]
+}

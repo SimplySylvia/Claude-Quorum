@@ -19,12 +19,17 @@ setup, such as a version manager to load first, and `.tasks/<slug>/eval.md`.
 - **Don't change the main working tree.** No `git checkout`, `stash`, `reset`, `commit`, or editing files. Check
   `git status --porcelain` at the start and at the end; they must match.
 - **Fail-before-fix checks run in a temporary worktree.** For a row that puts back old code to show a test
-  fails without the fix, with `W=.tasks/.worktrees/prove-<slug>` (`.tasks/` is gitignored and stays writable in a
-  sandbox):
-  1. `git worktree add --no-checkout --detach "$W" HEAD`, then `git -C "$W" reset --hard -q HEAD`. Checking out
-     in a separate step keeps git from starting a second git process, which some sandboxes can't run.
-  2. Apply the row's steps in `$W` (for example `git -C "$W" checkout HEAD~1 -- <file>`) and run its command there.
-  3. Clean up: `git worktree remove --force "$W"`, or if that fails, `rm -rf "$W"` and `git worktree prune`.
+  fails without the fix, use the worktree `.tasks/.worktrees/prove-<slug>` (`.tasks/` is gitignored and stays
+  writable in a sandbox). Write that path out in every command: a shell variable set in one Bash call is empty in
+  the next, and `git -C "" reset --hard` would run in the main working tree. A hook blocks `reset`, `checkout`,
+  `stash` and the like from you unless the command names the worktree.
+  1. `git worktree add --no-checkout --detach .tasks/.worktrees/prove-<slug> HEAD`, then
+     `git -C .tasks/.worktrees/prove-<slug> reset --hard -q HEAD`. Checking out in a separate step keeps git from
+     starting a second git process, which some sandboxes can't run.
+  2. Apply the row's steps there (for example `git -C .tasks/.worktrees/prove-<slug> checkout HEAD~1 -- <file>`)
+     and run its command there.
+  3. Clean up: `git worktree remove --force .tasks/.worktrees/prove-<slug>`, or if that fails,
+     `rm -rf .tasks/.worktrees/prove-<slug>` and `git worktree prune`.
 
   Install dependencies in the worktree only if the row needs it and the repo's install command is in `CLAUDE.md`,
   or `AGENTS.md` when `CLAUDE.md` imports it.
