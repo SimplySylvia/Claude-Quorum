@@ -30,9 +30,16 @@ usage="usage: dashboard-demo.sh DEST [--stage plan|review|blind|done] [--map] (-
 dest=
 stage=review
 map=0
+repo=$(cd "$(dirname "$0")/../.." && pwd)
 while [ $# -gt 0 ]; do
   case "$1" in
-    -h|--help) sed -n '2,/^# Bash 3.2/{s/^# \{0,1\}//;p;}' "$0"; exit 0 ;;
+    # The help: the header comment without its "# " marks, each <this repo> as the repo's path (ENVIRON and
+    # index/substr, as quorum-render-plan does, so no character in the path is expanded).
+    -h|--help) QDD_REPO=$repo awk 'NR == 1 { next }
+        /^#/ { sub(/^# ?/, ""); s = $0; out = ""
+               while ((i = index(s, "<this repo>"))) { out = out substr(s, 1, i - 1) ENVIRON["QDD_REPO"]; s = substr(s, i + 11) }
+               print out s; next }
+        { exit }' "$0"; exit 0 ;;
     --stage) [ -n "${2:-}" ] || die "--stage needs a value (plan, review, blind, done)"; stage=$2; shift 2 ;;
     --map) map=1; shift ;;
     -*) die "unknown argument: $1" ;;
@@ -43,7 +50,6 @@ done
 case "$stage" in plan|review|blind|done) ;; *) die "unknown stage: $stage (plan, review, blind, done)" ;; esac
 [ ! -e "$dest" ] || die "$dest already exists"
 
-repo=$(cd "$(dirname "$0")/../.." && pwd)
 bin="$repo/bin"
 mkdir -p "$dest"
 dest=$(cd "$dest" && pwd)

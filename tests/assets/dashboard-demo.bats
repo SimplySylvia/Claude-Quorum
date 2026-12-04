@@ -70,8 +70,10 @@ state() { CLAUDE_PROJECT_DIR="$DEMO/$1" "$BIN/quorum-state" --task csv-export "$
   run "$SCRIPT" --help
   [ "$status" -eq 0 ]
   [ "${output/plan.html/}" != "$output" ]
-  # The help gives the command that draws it again, run from inside DEST; that command, as given, does.
-  [[ $output == *"cd DEST && <this repo>/bin/quorum-render-plan --task csv-export"* ]]
+  # The help gives the command that draws it again, with this repo's path, run from inside DEST; that command,
+  # as given, does.
+  line="cd DEST && $REPO_ROOT/bin/quorum-render-plan --task csv-export"; [ "${output/"$line"/}" != "$output" ]
+  [ "${output/<this repo>/}" = "$output" ]
   rm "$page"
   run bash -c 'cd "$1" && "$2/bin/quorum-render-plan" --task csv-export' _ "$DEMO/plan" "$REPO_ROOT"
   [ "$status" -eq 0 ]
@@ -98,11 +100,21 @@ state() { CLAUDE_PROJECT_DIR="$DEMO/$1" "$BIN/quorum-state" --task csv-export "$
   for flag in --help -h; do
     run "$SCRIPT" "$flag"
     [ "$status" -eq 0 ]
-    [[ "$output" == *"dashboard-demo.sh DEST [--stage plan|review|blind|done] [--map]"* ]]
-    [[ "$output" == *"PLANNING after plan review round 1"* ]]
-    [[ "$output" != *"#"* ]]
+    line="dashboard-demo.sh DEST [--stage plan|review|blind|done] [--map]"; [ "${output/"$line"/}" != "$output" ]
+    line="PLANNING after plan review round 1"; [ "${output/"$line"/}" != "$output" ]
+    [[ "$output" != *"#"* ]] || return 1
     [ ! -e "$flag" ]
   done
+}
+
+@test "--help prints a repo path holding & and \\ as it is" {
+  d="$DEMO"'/a&b\c'
+  mkdir -p "$d/assets/src"
+  cp "$SCRIPT" "$d/assets/src/"
+  run "$d/assets/src/dashboard-demo.sh" --help
+  [ "$status" -eq 0 ]
+  line="$d/bin/quorum-render-plan --task csv-export"; [ "${output/"$line"/}" != "$output" ]
+  line="claude --plugin-dir $d"; [ "${output/"$line"/}" != "$output" ]
 }
 
 @test "flags may come before DEST" {
