@@ -5,6 +5,8 @@ copy with `/plugin marketplace update`.
 
 ## Unreleased
 
+## 0.14.0 (2026-12-04)
+
 ### Added
 
 - **An agent guard.** A new PreToolUse hook holds Quorum's agents to their roles. No agent, and no `/quorum:run`
@@ -19,6 +21,13 @@ copy with `/plugin marketplace update`.
 
 ### Changed
 
+- **The dashboard shows all four model choices** under Spend, and checks each agent against its group. A builder on
+  the lead's model is not a mismatch.
+- **A sandbox that keeps `.git/worktrees` read-only no longer stops a task.** The prover runs its fail-before-fix
+  rows in a local clone, and a `--worktree` task is built in the working tree, with the reason said.
+- **A map, a standalone research, and a standalone review don't stop to ask about models.** With nothing
+  remembered they use the recommended set and say so; the first task asks.
+- `evals/run.sh` works on Linux: it keeps the cases' folders out of `/tmp`, where the eval sandbox denies writes.
 - **`quorum-report` hands an agent its report file.** `quorum-report prompt <path>` removes an earlier report and
   prints the two lines an agent's prompt ends with, and `quorum-report wait <path>` waits for the hook. The Reports
   paragraph in the nine step files is shorter for it.
