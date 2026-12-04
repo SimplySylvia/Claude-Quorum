@@ -297,8 +297,8 @@ section_line() { section "$1" "$2" | tr '\n' ' ' | tr -s ' '; }
   [ -n "$early" ]
   for want in 'quorum-state set early_blind_sha' 'quorum-state set early_blind clean' 'quorum-state set early_blind blocked' \
     'blind/early-<n>.md' 'blind/early-triage-<n>.md' 'blind/server-early-<n>.log' 'blind/early-[0-9]*.md' \
-    "Don't set \`BLIND-TEST\` and don't touch \`blind_runs\`" 'to `pending_findings`' 'has a `Result:` line' \
-    'every `CAUSED` item of the triage' 'only when nothing was pushed and the blind user returned a report' \
+    "Don't set \`BLIND-TEST\` and don't touch \`blind_runs\`" 'to `pending_findings`' 'has the line `Result: REACHED`' '`Result: NOT REACHED` with no `BLOCKER:` line is a blocker' \
+    'every `CAUSED` item of the triage' 'only when nothing was pushed and the blind user reached the goal' \
     '## Early blind test <n>' 'quorum-state set status IN_REVIEW' '/quorum:review-loop'; do
     [[ "$early" == *"$want"* ]] || { echo "the early run doesn't say: $want"; return 1; }
   done
@@ -353,4 +353,23 @@ section_line() { section "$1" "$2" | tr '\n' ' ' | tr -s ' '; }
   [[ "$step" == *'`quorum-branch record`'*'but only when `quorum-state get round` is above 0'* ]]
   [[ "$step" == *'At round 0'*'record nothing, so round 1 reviews `base_sha..HEAD`'* ]]
   [[ "$one" == *'the early run or the later one'* ]]
+}
+
+@test "a builder the Stop hook let through is not treated as done" {
+  for f in skills/build/steps.md skills/review-loop/steps.md; do
+    grep -qF 'sets the' "$f" && grep -qF '`ESCALATED`' "$f" || { echo "$f doesn't check for ESCALATED"; return 1; }
+    ! grep -qE 'keeps it working until|has made the checks pass|makes it pass `verify-completion.sh`' "$f"
+  done
+  grep -qF 'record nothing and stop' skills/build/steps.md
+}
+
+@test "the later blind test needs a report, and NOT REACHED blocks" {
+  route=$(awk '/^## 4\. Route/ { on = 1 } /^## 5\./ { on = 0 } on' skills/blind-test/steps.md)
+  [[ "$route" == *'must be there with a `Result:` line'* ]]
+  [[ "$route" == *'`Result: NOT REACHED` with no'* ]]
+}
+
+@test "failed build-proof rows go to pending_findings" {
+  grep -qF 'push each one to' skills/build/steps.md
+  grep -qF 'or a failed row of the build proof' skills/review-loop/steps.md
 }

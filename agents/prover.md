@@ -78,7 +78,8 @@ base in your prompt), and give each numbered requirement one verdict, before `Wo
 Unrequested: `app/report.py:70` a --tsv flag no requirement asks for
 ```
 
-- **MET:** its rows pass, and the code that does it exists, is substantive (no stub, TODO, or hard-coded answer that
+- **MET:** its rows pass, at least one of them in this proof (if every row for it was SKIPPED, it is PARTIAL:
+  say that nothing ran, and why), and the code that does it exists, is substantive (no stub, TODO, or hard-coded answer that
   only satisfies the check), and is wired in: reached from where a user or caller starts. Cite each with `file:line`.
 - **PARTIAL:** some of it is met; say what isn't. **MISSING:** not there, or only a stub. **CONTRADICTS:** the code
   does something the requirement rules out, even if a check passes.

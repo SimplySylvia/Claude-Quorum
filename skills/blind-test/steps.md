@@ -85,11 +85,12 @@ works. This run never halts the task and prints no summary.
 4. Run the triage (section 3) on that report: its prompt names `.tasks/<slug>/blind/early-<n>.md` as the blind
    report, and in place of section 3's line, Report file: `.tasks/<slug>/blind/early-triage-<n>.md`.
 5. Push every `BLOCKER:` line of the report and every `CAUSED` item of the triage to `pending_findings`, one line
-   each, in section 4's line format. Nothing else of section 4 applies: a blocked early run never counts toward its
+   each, in section 4's line format. A report that says `Result: NOT REACHED` with no `BLOCKER:` line is a blocker
+   too: push one line for it, with the last step the blind user took. Nothing else of section 4 applies: a blocked early run never counts toward its
    halt.
 6. `quorum-state set early_blind_sha <git rev-parse HEAD>`. Then `quorum-state set early_blind clean` only when
-   nothing was pushed and the blind user returned a report (`blind/early-<n>.md` is there, not empty, and has a
-   `Result:` line); otherwise `quorum-state set early_blind blocked`. A blind user that crashed or returned nothing
+   nothing was pushed and the blind user reached the goal (`blind/early-<n>.md` is there and has the line
+   `Result: REACHED`); otherwise `quorum-state set early_blind blocked`. A blind user that crashed or returned nothing
    gives `blocked` with nothing pushed, so the later blind user runs.
 7. `quorum-state log` a block `## Early blind test <n>` with the result, the blockers and the triage counts, and
    the line `quorum-files record` printed to stderr, if it printed one.
@@ -141,8 +142,14 @@ Report file: `.tasks/<slug>/blind/triage-<run>.md`.
 
 ## 4. Route
 
+**The blind user must have reported.** Unless this run skipped the blind user (section 1), `blind/blind-<run>.md`
+must be there with a `Result:` line. If it isn't, the blind user crashed or returned nothing, and nothing was tested:
+say so, leave the status `BLIND-TEST`, and stop, so the next `/quorum:blind-test` runs it again.
+
 Collect the blocking problems: every `[IMPORTANT]` from the security pass and the accessibility pass, every
-`BLOCKER:` line from the blind test, and every `CAUSED` item from the triage. Other friction doesn't block.
+`BLOCKER:` line from the blind test, and every `CAUSED` item from the triage. `Result: NOT REACHED` with no
+`BLOCKER:` line is one more: the goal wasn't reached, so word it from the last step the blind user took. Other
+friction doesn't block.
 
 - **None:** go to the summary (step 5).
 - **Some, and `blind_runs` is 1:** push each one to `pending_findings` as one line, for example

@@ -9,7 +9,8 @@ remembered or configured:
 | Reviewers | `reviewer_model` | `spec-reviewer`, `code-reviewer`, `pattern-auditor`, `docs-auditor`, `a11y-auditor`, `security-reviewer`, `verifier-voter`, `source-verifier` |
 | Helpers | `helper_model` | `friction-triager`, `pr-writer` |
 
-Every other agent (`researcher`, `planner`, `builder`, `prover`, `blind-user`) always runs on the session's model.
+Every other agent (`researcher`, `planner`, `builder`, `prover`, `blind-user`) runs on the session's model, except that a build step the plan marks mechanical runs the `builder` on
+`mechanical_model` when that option is set.
 
 Each value is `inherit` (the session's model) or a value the Agent tool's `model` parameter accepts.
 Run `quorum-state` with `--task <slug>` when the skill works on a task that isn't the active one.

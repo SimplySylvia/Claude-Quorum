@@ -3,6 +3,21 @@
 All notable changes to this plugin. Versions match `version` in `.claude-plugin/plugin.json`; update an installed
 copy with `/plugin marketplace update`.
 
+## Unreleased
+
+### Fixed
+
+- **A requirement is MET only when a check for it passed.** `quorum-validate proof`, and so `READY`, now refuses a
+  requirement whose every `eval.md` row was skipped or is missing from the proof's checks table.
+- **A blind test that didn't reach its goal blocks.** `Result: NOT REACHED` with no `BLOCKER:` line is a blocker in
+  both runs, an early run is clean only on `Result: REACHED`, and the later run stops when the blind user left no
+  report.
+- **A builder whose checks never passed is not treated as done.** After the builder hands back, `/quorum:build` and
+  `/quorum:review-loop` read the status, and stop on `ESCALATED` instead of recording the step or starting a round.
+- **Failed rows of the build proof go to `pending_findings`,** so the review loop fixes them before round 1.
+- **The fast path's rule says one thing:** only the user chooses it, with `--fast` or in the tier question.
+- The model notes say a mechanical build step runs the builder on `mechanical_model`.
+
 ## 0.13.1 (2026-12-01)
 
 ### Fixed

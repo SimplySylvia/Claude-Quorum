@@ -169,7 +169,8 @@ in `.claude/quorum.json` (`quorum-config`), so later tasks don't ask; commit the
 team. Run any command that starts reviewers or helpers with `--models` to choose again. To set a choice for every
 repo instead, set the `reviewer_model` and `helper_model` plugin options to `inherit` or a model name; a repo's
 remembered choice wins over them. If a recorded model is retired, Quorum asks again. The researcher, planner,
-builder, prover, and blind user always run on your session's model.
+builder, prover, and blind user run on your session's model; a build step the plan marks mechanical uses the
+`mechanical_model` option when it is set.
 
 ## What it sets up in your repo
 

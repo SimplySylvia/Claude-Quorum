@@ -122,6 +122,9 @@ Result: ALL PASS
 | # | Check | Result | Evidence |
 |---|---|---|---|
 | 1 | export | PASS | 12 rows |
+| 2 | quoting | PASS | "Smith, J" is quoted |
+| 3 | README | SKIPPED | no git in the sandbox |
+| 3b | README | **PASS** | README.md:14 |
 
 ## Requirements
 | Req | Verdict | Evidence |
@@ -141,9 +144,39 @@ MD
   [[ "$output" == *"ERROR: proof-final.md gives requirement 3 no verdict"* ]]
 }
 
+@test "proof: a requirement is not MET when every check for it was skipped" {
+  cat > .tasks/demo/proof-final.md <<'MD'
+Proof: demo at abc1234
+Result: 2 SKIPPED
+
+| # | Check | Result | Evidence |
+|---|---|---|---|
+| 1 | export | PASS | 12 rows |
+| 1b | export two | SKIPPED | no fixture |
+| 2 | quoting | SKIPPED | no git in the sandbox |
+| 3 | README | PASS | README.md:14 |
+
+## Requirements
+| Req | Verdict | Evidence |
+|---|---|---|
+| 1 | MET | row 1 passes |
+| 2 | MET | `app/report.py:44` uses csv.writer |
+| 3 | MET | row 3: README.md:14 |
+MD
+  run qv proof
+  [ "$status" -eq 1 ]
+  [ "$output" = "ERROR: requirement 2 is MET, but proof-final.md reports no check for it as PASS" ]
+  sed -i.bak 's/^| 2 | quoting | SKIPPED .*/| 2 | quoting | PASS | "Smith, J" is quoted |/' .tasks/demo/proof-final.md
+  run qv proof; [ "$status" -eq 0 ]; [ -z "$output" ]
+  # with no checks table at all, nothing passed
+  sed -i.bak '/^| [0-9#-]/{/MET/!d;}' .tasks/demo/proof-final.md
+  run qv proof
+  [ "$status" -eq 1 ]; [ "$(printf '%s\n' "$output" | grep -c 'reports no check for it as PASS')" -eq 3 ]
+}
+
 @test "quorum-state refuses READY until every requirement in rd.md has a MET verdict" {
   git -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m head
-  printf 'Proof: demo at %s\nResult: ALL PASS\n\n## Requirements\n| Req | Verdict | Evidence |\n|---|---|---|\n| 1 | MET | row 1 |\n| 2 | MISSING | no quoting in export() |\n| 3 | MET | README.md:14 |\n' \
+  printf 'Proof: demo at %s\nResult: ALL PASS\n\n| # | Check | Result | Evidence |\n|---|---|---|---|\n| 1 | a | PASS | a |\n| 2 | b | PASS | b |\n| 3 | c | PASS | c |\n\n## Requirements\n| Req | Verdict | Evidence |\n|---|---|---|\n| 1 | MET | row 1 |\n| 2 | MISSING | no quoting in export() |\n| 3 | MET | README.md:14 |\n' \
     "$(git rev-parse --short HEAD)" > .tasks/demo/proof-final.md
   run "$BIN/quorum-state" set status READY
   [ "$status" -eq 1 ]
@@ -155,7 +188,7 @@ MD
 
 @test "proof: a bug fix also needs Bug: VERIFIED" {
   "$BIN/quorum-state" --task demo set bug true
-  printf 'Proof: demo at abc1234\nResult: ALL PASS\n\n## Requirements\n| Req | Verdict | Evidence |\n|---|---|---|\n| 1 | MET | a |\n| 2 | MET | b |\n| 3 | MET | c |\n' > .tasks/demo/proof-final.md
+  printf 'Proof: demo at abc1234\nResult: ALL PASS\n\n| # | Check | Result | Evidence |\n|---|---|---|---|\n| 1 | a | PASS | a |\n| 2 | b | PASS | b |\n| 3 | c | PASS | c |\n\n## Requirements\n| Req | Verdict | Evidence |\n|---|---|---|\n| 1 | MET | a |\n| 2 | MET | b |\n| 3 | MET | c |\n' > .tasks/demo/proof-final.md
   run "$BIN/quorum-validate" proof
   [ "$status" -eq 1 ]; [[ "$output" == *'no "Bug:" verdict'* ]]
   printf '\nBug: PARTIAL (passes now; not shown failing on the old code)\n' >> .tasks/demo/proof-final.md
@@ -201,6 +234,8 @@ Result: 1 SKIPPED
 |---|---|---|---|
 | fast | bash .claude/hooks/verify-completion.sh | PASS | "All checks passed." |
 | 1 | export | PASS | 12 rows |
+| 2 | quoting | PASS | "Smith, J" is quoted |
+| 3 | README | PASS | README.md:14 |
 | 2b | bats -r tests/ | SKIPPED | final proof only |
 
 ## Requirements

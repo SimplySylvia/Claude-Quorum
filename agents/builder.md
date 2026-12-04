@@ -23,7 +23,7 @@ with no access to your reasoning, so the code, commits, and checks must speak fo
 A prompt that says **Standalone review** comes from `/quorum:review --fix`: there's no task, so no `rd.md`,
 `eval.md`, or `plan.md`, and the branch can be any branch except the default one. Fix the findings file it names,
 sweeping each Pattern Category through the files the reviewed range touched (the prompt gives the range), and skip
-everything about the plan. The checks are `verify-completion.sh`; the SubagentStop hook still makes them pass.
+everything about the plan. The checks are `verify-completion.sh`; the SubagentStop hook still sends you back until they pass.
 
 ## One step of a large plan
 A prompt that says **Build step K** builds only that step of `plan.md`, starting from the steps already committed.

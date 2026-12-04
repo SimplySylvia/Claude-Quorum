@@ -32,9 +32,10 @@ and wait the same way.
 1. **Check the status.** `quorum-state --task <slug> get status` must be `READY` or `AWAITING-HUMAN`. Otherwise
    say which command comes next (`pipeline-laws` has the stage map) and stop.
 2. **Check the proof.** `.tasks/<slug>/proof-final.md` must exist with no failed check: `Result: ALL PASS`, or
-   only skipped checks (`Result: <n> SKIPPED`), the same rule `quorum-state` applies to `READY`. If it's missing or
+   some skipped checks (`Result: <n> SKIPPED`), the same rule `quorum-state` applies to `READY`. If it's missing or
    anything failed, say so and stop: a PR shouldn't claim checks that didn't pass. With skipped checks, tell the
-   writer which ones and why (from the proof), so the PR names them as not run rather than passing.
+   writer which ones and why (from the proof), so the PR names them as not run rather than passing. A skipped check
+   proves nothing, so `quorum-state` has already refused `READY` for any requirement with no passing check.
    If the branch already has a PR (`gh pr view --json url --jq .url` prints one), record it with
    `quorum-state --task <slug> set pr <url>` and say you're drafting a new description for it.
 3. **Run the writer.** Resolve the task's helper model as in

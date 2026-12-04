@@ -60,7 +60,7 @@ and wait the same way.
 
 ## 1. Pending findings first
 
-If `quorum-state get pending_findings` lists anything (from `/quorum:blind-test`, the early run or the later one),
+If `quorum-state get pending_findings` lists anything (from `/quorum:blind-test`, the early run or the later one, or a failed row of the build proof),
 fix those before reviewing:
 
 1. Write the items, one per block, to `.tasks/<slug>/review/pending-<n>.md`. These come from the running app, so they
@@ -151,9 +151,11 @@ Start `quorum:builder` with:
 
 Report file: `.tasks/<slug>/review/builder.md`; each start of the builder saves over the last one's.
 
-The SubagentStop hook makes it pass `verify-completion.sh` before it hands back, and can send it back to work after a
-first report: the file then holds that earlier report for a moment, so wait until it holds the last one you received.
-Then run `quorum-files record`, and log its commit list with `quorum-state log`, plus the line the record printed to
+The SubagentStop hook sends it back to work until `verify-completion.sh` passes, so it can hand back after a first
+report: the file then holds that earlier report for a moment, so wait until it holds the last one you received.
+After three failures in a row the hook lets the builder stop and sets the status to `ESCALATED`: read
+`quorum-state get status`, and if it says so, the fix didn't pass the checks. Show the last failure and stop; start
+no further round. Otherwise run `quorum-files record`, and log its commit list with `quorum-state log`, plus the line the record printed to
 stderr, if it printed one.
 
 **Disputes.** If the builder's report lists findings under **Disputed**, make `round-<N>/disputed.md` from the saved

@@ -91,8 +91,10 @@ On the fast path, use this prompt instead:
 > `.tasks/<slug>/rd.md`, and `.tasks/<slug>/eval.md`. Make the smallest change that meets the requirements on the
 > current branch, run the checks, and commit. This is the first build; there are no review findings yet.
 
-The builder's SubagentStop hook keeps it working until `.claude/hooks/verify-completion.sh` passes. When it hands
-back, run `quorum-files record`.
+The builder's SubagentStop hook sends it back to work until `.claude/hooks/verify-completion.sh` passes; after three
+failures in a row it lets the builder stop and sets the task's status to `ESCALATED`. So when the builder hands
+back, read `quorum-state get status` first. `ESCALATED` means the checks never passed: show the last failure from
+the builder's report, start no proof, and stop. Otherwise run `quorum-files record`.
 
 **A large plan is built a step at a time.** If `quorum-plan sliced` exits 0 (`plan.md` has 4 or more steps, and
 the task isn't on the fast path), don't start one builder for the whole plan. One agent's context would have to
@@ -108,7 +110,8 @@ step K (N is the number of `quorum-plan steps`):
    > <`quorum-plan show K`>. Leave the repo's checks passing, commit one commit for this step, and note any
    > deviation under the plan's `## Deviations`. There are no review findings yet.
 
-2. When it hands back (its SubagentStop hook has made the checks pass), `quorum-state push built_steps K`, then
+2. When it hands back, read `quorum-state get status`. If it is `ESCALATED`, the checks never passed for this
+   step: record nothing and stop, as below. Otherwise `quorum-state push built_steps K`, then
    `quorum-files record`, and say one line: `▸ Build step K/N: <what it did>, <commit>`, with the line
    `quorum-files record` printed to stderr appended, if it printed one.
 
@@ -125,7 +128,9 @@ printed to stderr, if it printed one. Then start `quorum:prover`:
 > those whose Passes when starts with `Final proof only.`: the final proof runs those, so report each with Result
 > `SKIPPED` and Evidence `final proof only`. Read `CLAUDE.md` first.
 
-Report file: `.tasks/<slug>/proof-build.md`, and show it. If any row fails, say which, and offer to
-start the builder again with the failures.
+Report file: `.tasks/<slug>/proof-build.md`, and show it. If any row fails, say which, and push each one to
+`pending_findings`, so `/quorum:review-loop` has the builder fix it before the first review round instead of the
+final proof finding it after the last, for example
+`quorum-state push pending_findings "[IMPORTANT] eval.md row 2: export quoting — Pattern Category: Failed check — expected \"Smith, J\" quoted; got 3 fields"`.
 
 The next steps are `/quorum:simplify-diff`, then `/quorum:review-loop`; for a MEDIUM or HIGH task the early blind test (`/quorum:blind-test`) comes first, between the two.

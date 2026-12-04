@@ -147,13 +147,28 @@ EOF
     [ -f "$DIR/proof-final.md" ] || die "no proof-final.md for task $task"
     rows=$(section "$DIR/proof-final.md" Requirements | table | tail -n +2 | awk -F '\t' '$1 != ""')
     [ -n "$rows" ] || error "proof-final.md has no ## Requirements table with a verdict for each requirement"
+    # The checks table above the first "## " heading: a requirement is MET only when a row that names it ran and
+    # passed. A skipped check proves nothing.
+    checks=$(awk '/^## / { exit } { print }' "$DIR/proof-final.md" | table)
+    rcol=$(printf '%s\n' "$checks" | head -n 1 | awk -F '\t' '{ for (i = 1; i <= NF; i++) if (tolower($i) == "result") { print i; exit } }')
+    passed=""
+    [ -z "$rcol" ] || passed=$(printf '%s\n' "$checks" | tail -n +2 | awk -F '\t' -v c="$rcol" '{ r = $c; gsub(/[*[:space:]]/, "", r); if (r == "PASS") print $1 }')
+    has_pass() { # requirement number
+      local id
+      for id in $passed; do
+        covers "$id" "$1" && return 0
+      done
+      return 1
+    }
     for n in $nums; do
       row=$(printf '%s\n' "$rows" | awk -F '\t' -v n="$n" '$1 == n || $1 == "R" n')
       if [ -z "$row" ]; then error "proof-final.md gives requirement $n no verdict"; continue; fi
       verdict=$(printf '%s' "$row" | cut -f2 | tr -d '*[:space:]' | tr '[:lower:]' '[:upper:]')
       evidence=$(printf '%s' "$row" | cut -f3- | tr -d '[:space:]')
       case "$verdict" in
-        MET) [ -n "$evidence" ] || error "requirement $n is MET with no evidence" ;;
+        MET)
+          [ -n "$evidence" ] || error "requirement $n is MET with no evidence"
+          has_pass "$n" || error "requirement $n is MET, but proof-final.md reports no check for it as PASS" ;;
         PARTIAL|MISSING|CONTRADICTS) error "requirement $n is $verdict: $(printf '%s' "$row" | cut -f3-)" ;;
         *) error "requirement $n's verdict \"$verdict\" isn't MET, PARTIAL, MISSING, or CONTRADICTS" ;;
       esac
@@ -164,8 +179,6 @@ EOF
       eval_table
       if [ -n "$pcol" ]; then
         finals=$(printf '%s\n' "$body" | awk -F '\t' -v c="$pcol" 'index($c, "Final proof only.") == 1 { print $1 }')
-        checks=$(awk '/^## / { exit } { print }' "$DIR/proof-final.md" | table)
-        rcol=$(printf '%s\n' "$checks" | head -n 1 | awk -F '\t' '{ for (i = 1; i <= NF; i++) if (tolower($i) == "result") { print i; exit } }')
         while IFS= read -r id; do
           [ -n "$id" ] || continue
           row=""
