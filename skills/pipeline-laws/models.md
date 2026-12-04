@@ -34,8 +34,11 @@ task asks once, at its start. For each choice:
 5. **A repo from before the four groups:** `reviewer_model` or `helper_model` is recorded or remembered and
    `lead_model` or `worker_model` is not. Those agents ran on the session's model then, so use `inherit` for the
    missing ones, record them, and say so in one line with "`--models` chooses again".
-6. **Otherwise ask** (below). With `--yes` and nothing recorded, remembered, or configured, use the recommended set
-   without asking, record it for the task, and say so.
+6. **No task** (a map, a standalone research, or a standalone review), or `--yes`, with nothing recorded,
+   remembered, or configured: use the recommended set without asking, record it where there is a task, and say
+   so in the one line below. Don't stop a ticket, a research, or a review to ask about models, and don't
+   remember the set for the repo: the first task asks.
+7. **Otherwise ask** (below).
 
 ## Ask
 

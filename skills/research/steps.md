@@ -62,7 +62,9 @@ from the last (`1-repo.md`, `2-docs.md`, ...). Each gets only:
 > Write to: `<research dir>/research/<n>-<lens>.md`. <For `docs`: "Pinned versions: <name version, ...>.">
 > <For `counter`: "The leading option: <one line>.">
 
-Each writes its file and replies with a few lines. Keep those replies short in your own notes: the files hold the
+Each writes its own file, in the format the claim check reads, and replies with a few lines. Never run
+`quorum-report` for a researcher's file or add a `Report file:` line to its prompt: the hook would save the short
+reply over the findings. Keep those replies short in your own notes: the files hold the
 evidence. A reply isn't proof the file exists: check each one does (`ls <research dir>/research/`) before the
 claims are checked. For a missing file, start that researcher once more with the same prompt; if it's still missing,
 list it under **Remaining gaps** in the report, with the error it gave, and go on without that lens.
