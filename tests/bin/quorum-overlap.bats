@@ -1015,6 +1015,19 @@ usage_is() {
   printf '%s\n' "$start" | grep -q '^  quorum-overlap --task SLUG branch '
   printf '%s\n' "$start" | grep -q '^  quorum-overlap conflict main HEAD '
   printf '%s\n' "$start" | grep -q '^A shared file is "in conflict" when the merge conflicts in that path, or when one'
+  # With no active task, the start block says how to name one.
+  printf '%s\n' "$start" | grep -q 'With no active task, name one with --task SLUG: a task.s slug is the name of its$'
+  printf '%s\n' "$start" | grep -q '^folder under \.tasks/\.$'
+}
+
+@test "explains: with no active task, plan and branch say to name one with --task SLUG" {
+  task mine
+  for mode in branch plan; do
+    ov "$mode"
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+    err_is "quorum-overlap: no active task; name one with --task SLUG, the name of its folder under .tasks/"
+  done
 }
 
 @test "explains: help wins over an unknown word, two commands, a missing command and a bad slug" {
@@ -1113,6 +1126,14 @@ usage_is() {
   out_is "branch: feat/mine" "base: moved" "shared: f.txt" "conflict: f.txt"
   err_is "$MOVED" "quorum-overlap: 1 changed and 1 conflicting path(s) with a tab or newline$UNPRINTED" \
     "quorum-overlap: 2 path(s) conflict between feat/mine and main"
+
+  # On exit 3 no merge is tried: the base-moved line, then the unprintable one, then the one naming the version.
+  shim="$BATS_TEST_TMPDIR/old-git"; old_git "$shim"
+  run --separate-stderr env PATH="$shim:$PATH" "$BIN/quorum-overlap" --task mine base main
+  [ "$status" -eq 3 ]
+  out_is "branch: feat/mine" "base: moved" "shared: f.txt"
+  err_is "$MOVED" "quorum-overlap: 1 changed and 0 conflicting path(s) with a tab or newline$UNPRINTED" \
+    "quorum-overlap: conflict check skipped: git 2.37.0 is older than 2.38"
 }
 
 @test "explains: base moved on exit 0 and 3, first" {

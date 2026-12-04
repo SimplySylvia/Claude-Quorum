@@ -3,6 +3,9 @@
 #
 # Start here: `quorum-overlap branch` compares this task's branch with each other unmerged task's branch, and tries
 # each merge. Before the branch has commits, run `quorum-overlap plan`: it compares the files the plan names instead.
+# This task is the active one: the task whose feat/<slug> or fix/<slug> branch is checked out, or the one
+# `quorum-active-task --set` chose. With no active task, name one with --task SLUG: a task's slug is the name of its
+# folder under .tasks/.
 #
 #   quorum-overlap branch                  the active task (the one quorum-active-task prints)
 #   quorum-overlap --task SLUG branch      another task, by its slug
@@ -22,25 +25,20 @@
 # exit 0, whatever the other words are, and needs no git repo. A usage error is one stderr line,
 # `quorum-overlap: <reason>; run quorum-overlap --help for the usage`, with exit 2.
 #
-# plan and branch compare this task's files with the changed files of each other unmerged task's branch. Without
-# --task, the task is the one quorum-active-task prints. The other tasks are those of the main working tree's
-# .tasks/ that `quorum-branch branches` lists (a branch that is no task's is never compared), less the tasks
-# `quorum-branch is-merged` says have merged, which is asked only for a task with a shared file. A branch's changed
-# files are those of `git diff --no-renames` from its merge-base with the default branch (quorum-branch default) to
-# its tip, so a renamed file is listed under both names. A shared file is a path in both lists, byte for byte.
-# - plan: this task's files are the PATH of each row of .tasks/<slug>/files.tsv whose STEPS is not `-`, the files the
-#   plan's steps name (quorum-files record writes them). The state of every shared file is `shared`.
+# plan and branch compare this task's files with the files each other task's branch changed since it left the
+# default branch (a renamed file counts under both names). The other tasks are those under .tasks/ that have a
+# branch and have not merged. A shared file is a path in both lists, byte for byte.
+# - plan: this task's files are the files its plan's steps name, from .tasks/<slug>/files.tsv (quorum-files record
+#   writes it). The state of every shared file is `shared`.
 # - branch: this task's files are its branch's changed files. For each other task with a shared file, the merge of
 #   the two branches is tried once, and each shared file is `conflict` when the merge conflicts in that path, or when
-#   only one of the two branch tips has the file (one task removed or renamed it and the other changed it; this
-#   holds also when the merge itself is clean), else `clean`. On a git older than 2.38 no merge is tried and every
-#   shared file is `unchecked`. A path the merge conflicts in that is not a shared file is not listed.
-# - conflict compares the two commits REF and REF name (a branch, a tag, a SHA), with no checkout. Every word after
-#   `conflict` is a ref, whatever it spells, and exactly two are needed. It reads no task and writes no file. It
-#   reads the default branch of the current directory's repo (never CLAUDE_PROJECT_DIR's) to decide what is left
-#   out, and exits 2 when it can't.
-# - base compares the task's branch (quorum-branch branch-of; --task is required) with REF, resolved as in conflict
-#   mode, from their merge-base. It reads no files.tsv, writes no file and never fetches. stdout, in this order:
+#   only one of the two branch tips has the file (also when the merge itself is clean), else `clean`. On a git older
+#   than 2.38 no merge is tried and every shared file is `unchecked`.
+# - conflict tries the merge of the two commits REF and REF name (a branch, a tag, a SHA), with no checkout. Every
+#   word after `conflict` is a ref, whatever it spells, and exactly two are needed. It reads no task and writes no
+#   file.
+# - base compares the task's branch (--task is required) with REF, resolved as in conflict mode, from their
+#   merge-base. It reads no files.tsv, writes no file and never fetches. stdout, in this order:
 #     branch: <the task's branch>
 #     base: not moved                  REF is an ancestor of the branch, and nothing more is printed
 #     base: moved                      otherwise, followed by
@@ -52,14 +50,12 @@
 #   tried (stderr names the version). A path with a tab or newline is never printed; such paths, changed or
 #   conflicting, get one stderr line, and a conflicting one still makes the exit 1.
 #
-# Left out: every path under .tasks/, always. CHANGELOG.md, .claude-plugin/plugin.json and every path under
-# changelog.d/ only in a repo that keeps release notes as fragments: one whose default branch (quorum-branch default,
-# read as refs/heads/<name>, else refs/remotes/origin/<name>) has a changelog.d folder, never judged from the
-# checkout. A left-out path is never compared, printed or written, and a merge that conflicts only in left-out paths
-# reads as clean. With no readable default branch (no name, or neither ref), base and conflict exit 2 with one
-# stderr line; plan and branch skip with one stderr line, exit 0 and keep any earlier overlap.tsv.
+# Left out: every path under .tasks/, always; and CHANGELOG.md, .claude-plugin/plugin.json and every path under
+# changelog.d/ in a repo whose default branch has a changelog.d folder (one that keeps release notes as fragments).
+# A left-out path is never compared, printed or written, and a merge that conflicts only in left-out paths reads as
+# clean.
 #
-# plan and branch write .tasks/<slug>/overlap.tsv, through a temporary file moved into place: a header line,
+# plan and branch write .tasks/<slug>/overlap.tsv: a header line,
 # `# quorum-overlap 1 mode=<plan|branch> recorded=<unix seconds>`, then one row per shared file, tab-separated,
 # sorted by the other task's slug and then by path, in byte order (the header alone with no shared file):
 #
@@ -72,14 +68,13 @@
 #   overlap: <slug> (<branch>) changes files this branch changes: <N> shared, conflict check skipped (git <version> is older than 2.38)
 #   overlap: the files are listed in .tasks/<slug>/overlap.tsv
 #
-# With no shared file stdout is empty. conflict prints the paths the merge conflicts in, one per line, as git prints
-# them with -z (no quoting), and nothing else. Everything else goes to stderr, where every line starts
-# `quorum-overlap:`, and each failure or skip is one line. A path with a tab or a newline in its name is never a row
-# and is never printed: the skipped paths get one stderr line, and in conflict mode such a path still counts as a
-# conflict. Another task whose files cannot be listed (no merge-base with the default branch), or whose merge git
-# cannot try, is skipped with one stderr line that names it.
+# With no shared file stdout is empty. conflict prints the paths the merge conflicts in, one per line, unquoted, and
+# nothing else. Everything else goes to stderr, where every line starts `quorum-overlap:`, and each failure or skip
+# is one line. A path with a tab or a newline in its name is never a row and is never printed: such paths get one
+# stderr line, and in conflict mode such a path still counts as a conflict. Another task whose files cannot be
+# listed, or whose merge git cannot try, is skipped with one stderr line that names it.
 #
-# Each result that prints nothing, or only an exit code, also says what happened on stderr:
+# These results, which would otherwise print nothing or leave only an exit code to read, say what happened on stderr:
 # - plan and branch, when overlap.tsv has the header alone, end stderr with one of: `no other task has a branch, so
 #   nothing was compared`; `no file shared with the other tasks' branches (<n> compared)`, <n> counting the other
 #   tasks whose files were compared and that have not merged; or `no other task's branch was compared (each was
@@ -101,10 +96,24 @@
 # because git is older than 2.38 (stderr names the version found). In conflict mode a failure is never read as
 # "clean".
 #
-# The merge is tried inside git's own object store: git keeps some unreachable objects there, which `git gc`
-# prunes. No branch, index or working tree changes, and the only file written in the working tree or the task's
-# folder is overlap.tsv (with its temporary file). Bash 3.2 compatible.
+# No branch, index or working tree changes: the only file written is overlap.tsv (with its temporary file).
 set -euo pipefail
+# Notes for maintainers, after `set -euo pipefail` so that --help leaves them out:
+# - The other tasks are those of the main working tree's .tasks/ that `quorum-branch branches` lists (a branch that
+#   is no task's is never compared), less the tasks `quorum-branch is-merged` says have merged, which is asked only
+#   for a task with a shared file. A branch's changed files are those of `git diff --no-renames` from its merge-base
+#   with the default branch (quorum-branch default) to its tip.
+# - plan's files are the PATH of each files.tsv row whose STEPS is not `-`.
+# - The default branch is quorum-branch default, read as refs/heads/<name>, else refs/remotes/origin/<name>, and the
+#   fragments rule is never judged from the checkout. conflict reads the default branch of the current directory's
+#   repo (never CLAUDE_PROJECT_DIR's). With no readable default branch, base and conflict exit 2 with one stderr line;
+#   plan and branch skip with one stderr line, exit 0 and keep any earlier overlap.tsv.
+# - A path the merge conflicts in that is not a shared file is not a row. conflict prints paths as git prints them
+#   with -z.
+# - overlap.tsv is written through a temporary file moved into place.
+# - The merge is tried inside git's own object store: git keeps some unreachable objects there, which `git gc`
+#   prunes.
+# - Bash 3.2 compatible.
 export LC_ALL=C
 
 task="" cmd="" tmp=""
@@ -456,7 +465,10 @@ fi
 
 # plan and branch. From here on nothing stops a stage: every failure is a `skip`.
 git rev-parse --is-inside-work-tree >/dev/null 2>&1 || skip "not in a git repo"
-if [ -z "$task" ]; then task=$("$HERE/quorum-active-task" 2>/dev/null) || skip "no active task"; fi
+if [ -z "$task" ]; then
+  task=$("$HERE/quorum-active-task" 2>/dev/null) \
+    || skip "no active task; name one with --task SLUG, the name of its folder under .tasks/"
+fi
 MAIN=$("$HERE/quorum-active-task" --main 2>/dev/null) || skip "can't find the main working tree"
 DIR="$MAIN/.tasks/$task"
 [ -f "$DIR/state.md" ] || skip "no state.md for task $task"

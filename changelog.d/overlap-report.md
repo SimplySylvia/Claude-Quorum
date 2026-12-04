@@ -20,7 +20,8 @@
   argument: <word>`, with exit 2. `conflict` and `base` end a conflict (exit 1) with a stderr line that counts the
   conflicting paths, and `base` says on stderr when the base has moved. `plan` and `branch` say on stderr when
   nothing was shared or compared and `overlap.tsv` has the header alone, and `plan` with no `files.tsv` names
-  `quorum-files record --task <slug>`, the command that writes it.
+  `quorum-files record --task <slug>`, the command that writes it. With no active task, `plan` and `branch` say to
+  name one with `--task SLUG`.
 - **`quorum-branch branch-of <slug>` and `quorum-branch branches`.** They print a task's branch, and every task's
   branch, found by one rule: the branch checked out in the task's worktree, else `feat/<slug>`, else `fix/<slug>`.
   `quorum-branch is-merged` and `quorum-branch start --worktree` use the same rule.
