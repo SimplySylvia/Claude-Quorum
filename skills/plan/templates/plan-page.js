@@ -348,31 +348,39 @@ function drawNav(v) {
   })
   window.addEventListener('hashchange', () => goTo(location.hash.slice(1)))
 
-  // The scroll spy, on load and on each scroll, resize or fold toggle: while the target of the last followed link
-  // (or the last section or step holding it) starts in the window, with 2 px of slack for a scroll to a fraction of
-  // a pixel, its link is current, since a section near the end can't scroll to the top; otherwise the current link
-  // is the first one at the top of the page, the last one at its bottom, and in between the last whose target
-  // starts above a line a tenth of the way down the window.
-  const spy = () => {
+  // The scroll spy, on load, after a jump and on each scroll, resize or fold toggle. The target of the last followed
+  // link (or the last section or step holding it) keeps its link current while the jump's scroll leaves it there: its
+  // top at the top of the window, or anywhere in the window with the page at its bottom, since a section near the end
+  // can't scroll to the top (2 px of slack each, for a scroll to a fraction of a pixel). Any later event that finds it
+  // elsewhere, such as the reader scrolling away, releases it for good. Otherwise the current link is the first one at
+  // the top of the page, the last one at its bottom, and in between the last whose target starts above a line a tenth
+  // of the way down the window.
+  const spy = fromEvent => {
     const root = document.documentElement
     const line = window.innerHeight / 10
+    const atEnd = window.scrollY + window.innerHeight >= root.scrollHeight - 2
     let at = 0
     let pinned = -1
     if (followed !== null) targets.forEach((t, i) => { if (t.contains(followed)) pinned = i })
     const top = pinned < 0 ? -1 : targets[pinned].getBoundingClientRect().top
-    if (pinned >= 0 && top > -2 && top < window.innerHeight) at = pinned
-    else if (window.scrollY > 0 && window.scrollY + window.innerHeight >= root.scrollHeight - 2) at = targets.length - 1
+    const held = pinned >= 0 && top > -2 && (top < 2 || (atEnd && top < window.innerHeight))
+    if (fromEvent && !held) followed = null
+    if (held) at = pinned
+    else if (window.scrollY > 0 && atEnd) at = targets.length - 1
     else if (window.scrollY > 0) targets.forEach((t, i) => { if (t.getBoundingClientRect().top <= line) at = i })
     links.forEach((a, i) => {
       if (i === at) a.setAttribute('aria-current', 'true')
       else a.removeAttribute('aria-current')
     })
   }
-  window.addEventListener('scroll', spy, { passive: true })
-  window.addEventListener('resize', spy)
-  document.addEventListener('toggle', spy, true)
-  markCurrent = spy
-  spy()
+  // An event comes after the jump's own scrolls (the focus, then the browser's to the fragment), so only an event can
+  // release the pin; goTo's call, before the fragment scroll, can't.
+  const onEvent = () => spy(true)
+  window.addEventListener('scroll', onEvent, { passive: true })
+  window.addEventListener('resize', onEvent)
+  document.addEventListener('toggle', onEvent, true)
+  markCurrent = () => spy(false)
+  spy(false)
 }
 
 const pageTitle = view.plan.title === '' ? `Plan: ${data.slug}` : view.plan.title

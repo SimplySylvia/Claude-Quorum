@@ -1481,6 +1481,33 @@ if (mode === 'tab') {
     await sleep(300)
     got = await current()
     if (got !== first) fails.push(`${w}: back at the top ${got || 'nothing'} is current, not ${first}`)
+    // A scroll the jump didn't cause releases the followed link: back to the top after following a link whose target
+    // starts in the first screen (at 1280 wide; at 320 the header fills it), and up half a window after following
+    // #step-2, where the link whose target starts above the tenth line is current.
+    const early = await js(`(() => { const a = [...document.querySelectorAll('nav a')].slice(1)
+      .find(a => document.getElementById(a.getAttribute('href').slice(1)).getBoundingClientRect().top < innerHeight)
+      return a === undefined ? '' : a.getAttribute('href') })()`)
+    if (early === '' && w === 1280) fails.push(`${w}: no link but the first has its target in the first screen`)
+    else if (early !== '') {
+      await js(`document.querySelector('nav a[href="${early}"]').focus(); 0`)
+      await enter()
+      await sleep(300)
+      await js('scrollTo(0, 0); 0')
+      await sleep(300)
+      got = await current()
+      if (got !== first) fails.push(`${w}: back at the top after following ${early} ${got || 'nothing'} is current, not ${first}`)
+    }
+    await js(`document.querySelector('nav a[href="#step-2"]').focus(); 0`)
+    await enter()
+    await sleep(300)
+    if (await js('scrollY < innerHeight / 2')) fails.push(`${w}: after following #step-2 the page can't scroll up half a window`)
+    await js('scrollBy(0, -Math.round(innerHeight / 2)); 0')
+    await sleep(300)
+    const above = await js(`(() => { let at = ''; for (const a of document.querySelectorAll('nav a')) {
+      if (document.getElementById(a.getAttribute('href').slice(1)).getBoundingClientRect().top <= innerHeight / 10) at = a.getAttribute('href') }
+      return at })()`)
+    got = await current()
+    if (got !== above || got === '#step-2') fails.push(`${w}: half a window above #step-2 ${got || 'nothing'} is current, not ${above}`)
     // Following any link from the top marks that link, even a section the page cannot scroll to its top.
     for (const href of await js(`[...document.querySelectorAll('nav a')].map(a => a.getAttribute('href'))`)) {
       await js('scrollTo(0, 0); 0')
