@@ -23,10 +23,12 @@ The stage steps use these. A setting that still reads as `${user_config…}` was
 - `<max_rounds>`: ${user_config.max_rounds} (default `3`)
 - `<nit_cap>`: ${user_config.nit_cap} (default `2`)
 - `<security_on_medium>`: ${user_config.security_on_medium} (default `false`)
+- `<lead_model>`: ${user_config.lead_model} (default `ask`)
 - `<reviewer_model>`: ${user_config.reviewer_model} (default `ask`)
+- `<worker_model>`: ${user_config.worker_model} (default `ask`)
 - `<helper_model>`: ${user_config.helper_model} (default `ask`)
 - `<worktrees>`: ${user_config.worktrees} (default `false`)
-- `<mechanical_model>`: ${user_config.mechanical_model} (default empty: the session's model)
+- `<mechanical_model>`: ${user_config.mechanical_model} (default empty: the workers' model)
 - `<arguments>`: what this skill passes to each stage (the **Arguments** column below), not its own.
 
 This run's own arguments: `$ARGUMENTS`. They hold an optional request (what to build), and these flags:

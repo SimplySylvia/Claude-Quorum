@@ -57,7 +57,8 @@ at the gate, with why, and use `quick`; with `--yes`, use the effort's number as
 
 ## 3. Research in parallel
 
-Start the round's researchers **in one message, in parallel**, as `quorum:researcher`, numbering their files on
+Start the round's researchers **in one message, in parallel**, as `quorum:researcher` with `worker_model` (resolved
+as in `<plugin root>/skills/pipeline-laws/models.md`), numbering their files on
 from the last (`1-repo.md`, `2-docs.md`, ...). Each gets only:
 
 > Lens: `<lens>`. Sub-question: <the sub-question; for `repo`, about the code only>. Budget: <calls> tool calls.
@@ -73,7 +74,7 @@ list it under **Remaining gaps** in the report, with the error it gave, and go o
 
 1. `quorum-research-check <research dir>/research/*.md` gives every claim a result. `OK` claims stand. A `MOVED` one
    stands at the line it names. A `DROP` claim is out. An `ERROR` is a claim missing its source: it's out too.
-2. If any claim is `VERIFY`, start `quorum:source-verifier` (with `reviewer_model`, resolved as in
+2. If any claim is `VERIFY`, start `quorum:source-verifier` (with `helper_model`, resolved as in
    `<plugin root>/skills/pipeline-laws/models.md`; a standalone research has no `state.md`, so record nothing
    there, and only `quorum-config` remembers the choice) with:
 

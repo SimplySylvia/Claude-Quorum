@@ -10,6 +10,8 @@ teardown() { cleanup_repo; }
   "$BIN/quorum-config" set helper_model claude-haiku-5-5
   [ "$("$BIN/quorum-config" get reviewer_model)" = inherit ]
   [ "$("$BIN/quorum-config" get helper_model)" = claude-haiku-5-5 ]
+  "$BIN/quorum-config" set lead_model inherit; "$BIN/quorum-config" set worker_model sonnet
+  [ "$("$BIN/quorum-config" get lead_model)" = inherit ]; [ "$("$BIN/quorum-config" get worker_model)" = sonnet ]
   jq -e '.reviewer_model == "inherit"' .claude/quorum.json
 }
 

@@ -156,21 +156,43 @@ also works on its own: ask Claude to grill you on a plan.
 
 ## Models
 
-Models change often, so Quorum doesn't name any. The first task in a repo asks two questions, with the models
-Claude Code offers at that moment as the choices:
+The most capable model is worth its price where a mistake is expensive and the output is small: running the task,
+planning it, and deciding which findings stand. Building an approved plan, searching, and running checks are most
+of a task's tokens and need less. So Quorum's agents are in four groups, each with its own model, and the first
+task in a repo asks once which set to use:
 
-- **Reviewers:** the spec, plan, code, accessibility, and security reviewers, the voter, and the source verifier,
-  in tasks, reviews, research, and maps. The recommended answer is your session's model, since these decide what
-  gets fixed.
-- **Helpers:** the PR writer and the friction triager, which summarize and sort. The fastest model is recommended.
+| Group | Agents | Recommended |
+|---|---|---|
+| Lead | the planner and the voter | your session's model |
+| Reviewers | the code, spec, and security reviewers | `opus` |
+| Workers | the builder, the prover, the pattern, docs and accessibility auditors, the friction triager, the researchers, and the blind user | `sonnet` |
+| Helpers | the PR writer and the source verifier | `haiku` |
+
+The question offers the recommended set, everything on your session's model, or a choice per group from the models
+Claude Code offers at that moment. The names are Claude Code's aliases, which follow the newest model of each
+family, so Quorum names no version. The recommended set assumes your session runs the most capable model you have
+(`/model fable`): the session writes the spec and runs every stage, and Quorum can't choose its model for you. Pick
+"everything on the session's model" if your account can't use one of the recommended models.
+
+A cheaper builder gets one try: when a review round's findings survive it, the next fix runs on the lead's model.
 
 The answers go in the task's `state.md`, and every later command uses them. They're also remembered for the repo
 in `.claude/quorum.json` (`quorum-config`), so later tasks don't ask; commit the file to share the choice with your
-team. Run any command that starts reviewers or helpers with `--models` to choose again. To set a choice for every
-repo instead, set the `reviewer_model` and `helper_model` plugin options to `inherit` or a model name; a repo's
-remembered choice wins over them. If a recorded model is retired, Quorum asks again. The researcher, planner,
-builder, prover, and blind user run on your session's model; a build step the plan marks mechanical uses the
-`mechanical_model` option when it is set.
+team. Run any command that starts agents with `--models` to choose again. To set a choice for every repo instead,
+set the `lead_model`, `reviewer_model`, `worker_model` and `helper_model` plugin options to `inherit` or a model
+name; a repo's remembered choice wins over them. If a recorded model is retired, Quorum asks again. A repo that
+remembered its choices before there were four groups keeps the lead and the workers on the session's model, as
+they were, until you run `--models`. A build step the plan marks mechanical uses the `mechanical_model` option
+when it is set.
+
+**An advisor.** Claude Code can pair a model with a stronger one it consults at hard decisions (`/advisor`, or
+`advisorModel` in your settings). Subagents inherit it, so with the recommended set the workers and helpers can
+consult your session's model when they're unsure. It makes the cheaper tiers safer and costs the advisor's rate
+when used; it does nothing for an agent already on your most capable model, and it isn't available on every
+provider. Quorum can't turn it on for you.
+
+**Effort.** The planner, the voter and the security reviewer run at `high` effort; the other agents use Claude
+Code's default for their model.
 
 ## What it sets up in your repo
 

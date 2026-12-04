@@ -66,9 +66,9 @@ If the two are still the same, save the reply over `plan.md` yourself.
 First run `quorum-files record`, so the dashboard shows the files the saved plan names. Then let N =
 `quorum-state incr plan_rounds`.
 
-**Models.** In round 1, first resolve the task's reviewer model as in
-`<plugin root>/skills/pipeline-laws/models.md` (configured defaults: `reviewer_model` = <reviewer_model>, `helper_model` = <helper_model>). Start every plan reviewer and
-the voter with `reviewer_model`; the planner runs on the session's model.
+**Models.** In round 1, first resolve the task's model choices as in
+`<plugin root>/skills/pipeline-laws/models.md` (configured defaults: `lead_model` = <lead_model>, `reviewer_model` = <reviewer_model>, `worker_model` = <worker_model>, `helper_model` = <helper_model>). Start every agent with its group's model from that file's table: the planner and
+the voter with `lead_model`, the code and security reviewers with `reviewer_model`, the auditors with `worker_model`.
 
 1. **Start the plan reviewers in one message, in parallel** (they must not see each other or you). Risk tier from
    `quorum-state get risk`; read `plan.md` to see what it touches:

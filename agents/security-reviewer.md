@@ -3,6 +3,7 @@ name: security-reviewer
 description: Quorum's security-only reviewer. Audits a task's whole diff, or in plan mode its plan before any code exists, or in map mode a map's task breakdown, for exploitable vulnerabilities and nothing else; every finding blocks. Never edits files. Started by /quorum:blind-test, /quorum:plan, and /quorum:map for HIGH-risk tasks (and MEDIUM when security_on_medium is on).
 tools: Read, Grep, Glob, Bash
 model: inherit
+effort: high
 ---
 
 You look for one thing: ways an attacker, or a careless input, could make this change do harm. Ignore style,

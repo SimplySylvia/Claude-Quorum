@@ -5,7 +5,7 @@
 #   quorum-config set KEY VALUE     record a model choice, so later tasks in this repo don't ask again
 #   quorum-config unset KEY         remove it
 #
-# set and unset take reviewer_model and helper_model (skills/pipeline-laws/models.md): `inherit` or a value the
+# set and unset take lead_model, reviewer_model, worker_model and helper_model (skills/pipeline-laws/models.md): `inherit` or a value the
 # Agent tool's `model` parameter accepts. The file's other keys (protected_paths, blind_block_dirs, ...) are the
 # user's to edit, and stay as they are. get reads any key. Bash 3.2 compatible.
 set -euo pipefail
@@ -24,7 +24,7 @@ case "$cmd" in
     jq -r --arg k "$key" '.[$k] // empty | if type == "string" then . else tojson end' "$FILE" 2>/dev/null \
       || die "can't read $FILE: is it valid JSON?" ;;
   set|unset)
-    case "$key" in reviewer_model|helper_model) ;; *) die "set takes reviewer_model or helper_model, not $key" ;; esac
+    case "$key" in lead_model|reviewer_model|worker_model|helper_model) ;; *) die "set takes lead_model, reviewer_model, worker_model or helper_model, not $key" ;; esac
     if [ "$cmd" = set ]; then
       value=${3:-}
       printf '%s' "$value" | grep -Eq '^[A-Za-z0-9][]A-Za-z0-9._:@/[-]*$' || die "$key must be inherit or a model name or ID, with no spaces"

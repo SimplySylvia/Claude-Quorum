@@ -46,6 +46,12 @@ teardown() { cleanup_repo; }
   "$BIN/quorum-state" --task demo init MEDIUM PLANNING
   run "$BIN/quorum-state" get reviewer_model; [ "$status" -eq 0 ]; [ -z "$output" ]
   run "$BIN/quorum-state" get helper_model;   [ "$status" -eq 0 ]; [ -z "$output" ]
+  for k in lead_model worker_model; do
+    run "$BIN/quorum-state" get "$k";         [ "$status" -eq 0 ]; [ -z "$output" ]
+    "$BIN/quorum-state" set "$k" sonnet
+    run "$BIN/quorum-state" get "$k";         [ "$output" = sonnet ]
+    run "$BIN/quorum-state" set "$k" "two words"; [ "$status" -eq 1 ]
+  done
   "$BIN/quorum-state" set reviewer_model inherit
   "$BIN/quorum-state" set helper_model 'claude-haiku-5-5[1m]'
   run "$BIN/quorum-state" get reviewer_model; [ "$output" = "inherit" ]

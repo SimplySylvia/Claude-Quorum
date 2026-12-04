@@ -9,7 +9,7 @@ FIX="$BATS_TEST_DIRNAME/../fixtures"
   echo "$output" | grep '^## ' > "$BATS_TEST_TMPDIR/h"
   run cat "$BATS_TEST_TMPDIR/h"
   [ "${lines[0]}" = "## 1. Core Review Philosophy" ]
-  [ "${lines[1]}" = "## 2. Severity Tags (Mandatory)" ]
+  [ "${lines[1]}" = "## 2. Severity Tags" ]
   [ "${lines[2]}" = "## 3. What Failure Looks Like in This Repository" ]
   [ "${lines[3]}" = "## 4. Paths to Skip" ]
   [ "${lines[4]}" = "## 5. Convergence & Loop Rules" ]

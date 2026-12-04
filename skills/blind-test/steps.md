@@ -17,10 +17,10 @@ variables in a git command: Claude Code refuses a command it can't show stays in
 Don't run git commands that change the working tree, index, or history here (`stash`, `reset`, `checkout`, `commit`,
 `rebase`); agents make the commits. Read-only git (`diff`, `log`, `status`, `show`) is fine.
 
-**Models.** Before the first agent, resolve both of the task's model choices as in
-`<plugin root>/skills/pipeline-laws/models.md` (configured defaults: `reviewer_model` = <reviewer_model>, `helper_model` = <helper_model>) (`--models` in `<arguments>`
-asks again). Start the security reviewer and the a11y auditor with `reviewer_model` and the friction triager with
-`helper_model`; the blind user and the prover run on the session's model.
+**Models.** Before the first agent, resolve the task's model choices as in
+`<plugin root>/skills/pipeline-laws/models.md` (configured defaults: `lead_model` = <lead_model>, `reviewer_model` = <reviewer_model>, `worker_model` = <worker_model>, `helper_model` = <helper_model>) (`--models` in `<arguments>`
+asks again). Start every agent with its group's model from that file's table: the security reviewer with `reviewer_model`; the a11y
+auditor, the blind user, the friction triager and the prover with `worker_model`.
 
 **Reports.** Where a step says `Report file: <path>`, a hook saves that agent's report there, so you don't retype
 it. Before you start the agent, `rm -f <path>`. Make `Report file: <path>` the last line of its prompt, on a line of

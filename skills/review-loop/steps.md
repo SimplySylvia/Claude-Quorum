@@ -28,10 +28,11 @@ Keep each round's files in `.tasks/<slug>/review/round-<N>/`.
 unfinished as `INTERRUPTED`, and removes a `--fix` marker it left, which would otherwise point this task's builder
 at the review. If it prints ids, mention them in one line.
 
-**Models.** Before the first reviewer, resolve the task's reviewer model as in
-`<plugin root>/skills/pipeline-laws/models.md` (configured defaults: `reviewer_model` = <reviewer_model>, `helper_model` = <helper_model>) (`--models` in
-`<arguments>` asks again). Start every reviewer and the voter with `reviewer_model`; the builder and the prover run on
-the session's model.
+**Models.** Before the first reviewer, resolve the task's model choices as in
+`<plugin root>/skills/pipeline-laws/models.md` (configured defaults: `lead_model` = <lead_model>, `reviewer_model` = <reviewer_model>, `worker_model` = <worker_model>, `helper_model` = <helper_model>) (`--models` in
+`<arguments>` asks again). Start every agent with its group's model from that file's table: the code reviewer with `reviewer_model`, the
+auditors, the builder and the prover with `worker_model`, the voter with `lead_model`. From round 2 on, the builder
+runs on `lead_model`: the workers' model has already had its try at these findings.
 
 **Reports.** Where a step says `Report file: <path>`, a hook saves that agent's report there, so you don't retype
 it. Before you start the agent, `rm -f <path>`. Make `Report file: <path>` the last line of its prompt, on a line of
@@ -161,7 +162,7 @@ stderr, if it printed one.
 
 **Disputes.** If the builder's report lists findings under **Disputed**, make `round-<N>/disputed.md` from the saved
 file, not from the reply: `disputed.md` is the **Disputed** section of `.tasks/<slug>/review/builder.md`. Then start
-`quorum:verifier-voter`, with `reviewer_model`:
+`quorum:verifier-voter`, with `lead_model`:
 
 > Task: `<slug>`. The builder disputes these kept findings, with evidence: `.tasks/<slug>/review/round-<N>/disputed.md`.
 > Read `REVIEW.md` and `.tasks/<slug>/rd.md`, check each finding and the builder's evidence against the code, and

@@ -39,7 +39,7 @@ and wait the same way.
    If the branch already has a PR (`gh pr view --json url --jq .url` prints one), record it with
    `quorum-state --task <slug> set pr <url>` and say you're drafting a new description for it.
 3. **Run the writer.** Resolve the task's helper model as in
-   `<plugin root>/skills/pipeline-laws/models.md` (configured defaults: `reviewer_model` = <reviewer_model>, `helper_model` = <helper_model>) (`--models` in
+   `<plugin root>/skills/pipeline-laws/models.md` (configured defaults: `lead_model` = <lead_model>, `reviewer_model` = <reviewer_model>, `worker_model` = <worker_model>, `helper_model` = <helper_model>) (`--models` in
    `<arguments>` asks again), then start `quorum:pr-writer` with `helper_model` and:
 
    > Task `<slug>`. Base commit `<quorum-state get base_sha>`. Draft the PR title and description, and list any

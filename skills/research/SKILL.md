@@ -43,7 +43,10 @@ Read `${CLAUDE_PLUGIN_ROOT}/skills/research/steps.md` and follow it, with:
 - `<research dir>`: `.tasks/research-<slug>/`
 - `<effort>`: from `$ARGUMENTS`, else `standard`
 - `<plugin root>`: `${CLAUDE_PLUGIN_ROOT}`
+- `<lead_model>`: ${user_config.lead_model} (default `ask`)
 - `<reviewer_model>`: ${user_config.reviewer_model} (default `ask`)
+- `<worker_model>`: ${user_config.worker_model} (default `ask`)
+- `<helper_model>`: ${user_config.helper_model} (default `ask`)
 
 Give every researcher `evidence.md` too, if you wrote one ("Read `.tasks/research-<slug>/evidence.md`: measurements
 from the running app").

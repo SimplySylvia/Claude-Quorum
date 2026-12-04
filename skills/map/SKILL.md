@@ -28,12 +28,17 @@ its Destination, Notes, and Not yet specified.
 set: use its default.
 
 - `<plugin root>`: `${CLAUDE_PLUGIN_ROOT}`
+- `<lead_model>`: ${user_config.lead_model} (default `ask`)
 - `<reviewer_model>`: ${user_config.reviewer_model} (default `ask`)
+- `<worker_model>`: ${user_config.worker_model} (default `ask`)
+- `<helper_model>`: ${user_config.helper_model} (default `ask`)
 - `<nit_cap>`: ${user_config.nit_cap} (default `2`)
 
-**Models.** Before the first reviewer, voter, or source verifier, resolve `reviewer_model` as
+**Models.** Before the first agent, resolve the model choices as
 `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/models.md` says. A map has no `state.md`, so record nothing there: only
-`quorum-config` remembers the choice. The researchers run on the session's model.
+`quorum-config` remembers the choices. Start every agent with its group's model from that file's table: the researchers and auditors with
+`worker_model`, the source verifier with `helper_model`, the spec, code and security reviewers with
+`reviewer_model`, the voter with `lead_model`.
 
 **Reports.** Where a step says `Report file: <path>`, a hook saves that agent's report there, so you don't retype
 it. Before you start the agent, `rm -f <path>`. Make `Report file: <path>` the last line of its prompt, on a line of
@@ -245,7 +250,7 @@ The map is cleared: every ticket is resolved or out of scope, and nothing is lef
    2. <...> · tier: HIGH · blocked by: 1 · decisions: 01, 03
    ```
 3. **Review the breakdown.** Run `quorum-map check` and fix every `ERROR`. Let N be 1 (2 for a second review). Start,
-   **in one message, in parallel**, with `reviewer_model`:
+   **in one message, in parallel**, each with its group's model:
 
    | Reviewer | Persona | When | Saved as |
    |---|---|---|---|

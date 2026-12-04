@@ -8,4 +8,4 @@
 - **Dev / start:** {{DEV}}
 
 ## Code Review & Verification Standards
-All code reviews, subagent audits, and `/quorum:review-loop` passes MUST strictly follow the domain failure modes, severity tags, and learned rules defined in @REVIEW.md.
+Code reviews in this repo follow @REVIEW.md: the failure modes this codebase is prone to, the severity tags the review tooling reads, and the rules learned from earlier reviews. Read it before reviewing.

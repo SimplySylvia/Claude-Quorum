@@ -82,9 +82,11 @@ tests, internal refactors covered by tests). Ask the user to confirm or change i
 
 ## 5. Models
 
-Resolve the reviewer model as in `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/models.md` (configured default:
-`reviewer_model` = ${user_config.reviewer_model}), with `--task <id>`. Only the reviewer choice applies here; the
-builder runs on the session's model.
+Resolve the model choices as in `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/models.md` (configured defaults:
+`lead_model` = ${user_config.lead_model}, `reviewer_model` = ${user_config.reviewer_model}, `worker_model` =
+${user_config.worker_model}, `helper_model` = ${user_config.helper_model}), with `--task <id>`. Start every agent with its group's model from that file's table:
+the code reviewer with `reviewer_model`, the auditors and the builder with `worker_model`, the voter with
+`lead_model`.
 
 ## 6. Review
 
@@ -92,7 +94,7 @@ builder runs on the session's model.
 `${CLAUDE_PLUGIN_ROOT}/skills/init-pipeline/templates/REVIEW.md`, sections 1, 2, and 5 (its sections 3 and 4 are
 placeholders for `/quorum:init-pipeline` to fill in). Call this `<RULES>` below.
 
-1. **Start the reviewers in one message, in parallel**, each with `reviewer_model` (they must not see each other
+1. **Start the reviewers in one message, in parallel**, each with its group's model (they must not see each other
    or you). Changed files from `git diff --name-only <range>`:
 
    | Reviewer | Persona or mode | When | Saved as |
@@ -122,7 +124,7 @@ placeholders for `/quorum:init-pipeline` to fill in). Call this `<RULES>` below.
 3. **Scope, then vote.** In `run-<N>/`, `quorum-findings scope <range> candidates.md > in-scope.md 2> out-of-scope.md`
    drops findings on lines the range doesn't change, each with its reason. If `in-scope.md` holds no findings,
    `quorum-findings summary in-scope.md > survivors.md` and go to step 4: there's nothing to vote on. Otherwise
-   start `quorum:verifier-voter`, with `reviewer_model`:
+   start `quorum:verifier-voter`, with `lead_model`:
 
    > Standalone review. Candidate findings: `.tasks/<id>/run-<N>/in-scope.md`. There's no `rd.md`: the change's
    > intent is in `.tasks/<id>/intent.md`. Read `<RULES>`, check each finding against the code, and vote.

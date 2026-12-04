@@ -91,12 +91,15 @@ Work out everything else yourself, and state it as a proposal the user can corre
   [A bug fix](#a-bug-fix)).
 - **The fast path,** for a LOW task without `--fast`: offer it as an option ("or take the fast path: a short spec,
   no plan round, one reviewer"). Choosing it means the same as `--fast`.
-- **Models:** resolve both as in `<plugin root>/skills/pipeline-laws/models.md` (configured defaults:
-  `reviewer_model` = <reviewer_model>, `helper_model` = <helper_model>). Only a choice nothing resolved needs a
-  question; a repo remembers its last answers.
+- **Models:** resolve the four choices as in `<plugin root>/skills/pipeline-laws/models.md` (configured defaults:
+  `lead_model` = <lead_model>, `reviewer_model` = <reviewer_model>, `worker_model` = <worker_model>,
+  `helper_model` = <helper_model>). Only when nothing resolved them is there a question, and it is one question
+  (the recommended set, the session's model for all, or a choice per group); a repo remembers its last answers.
+  Start every agent with its group's model from that file's table: the researcher with `worker_model`, the spec reviewers with
+  `reviewer_model`, the voter with `lead_model`.
 
 Then ask **once**, with AskUserQuestion where it's offered (otherwise in the same message): one question to
-confirm or change the proposal, plus each open question from step 2 and each unresolved model choice, four at
+confirm or change the proposal, plus each open question from step 2 and the model question when it is open, four at
 most in one call. Never ask the slug, tier, research, or docs one at a time.
 
 With `--yes`, accept the proposal without asking and say what you chose, except a **HIGH** tier, which always needs
@@ -205,7 +208,7 @@ LOW only with `--research`. `--no-research` skips it, and so does the fast path 
 
 ## 6. Review the spec
 
-1. **Models.** Step 3 resolved both; every later command reuses them. (A redesign that reaches this step without
+1. **Models.** Step 3 resolved them; every later command reuses them. (A redesign that reaches this step without
    them resolves them now, as step 3 says.)
 2. Start two `quorum:spec-reviewer`s **in one message, in parallel**, with `reviewer_model`, personas
    **Feasibility Critic** and **Spec Improver**. Each gets only this, and its `Report file:` line (sub-step 3):
@@ -218,7 +221,7 @@ LOW only with `--research`. `--no-research` skips it, and so does the fast path 
    Report file: `.tasks/<slug>/spec-review/improver.md` for the Spec Improver.
 4. **You wrote the spec, so you don't judge the findings on it.** In `spec-review/`,
    `awk 1 feasibility.md improver.md | quorum-findings important > important.md`. If that file holds a finding,
-   start `quorum:verifier-voter`, with `reviewer_model`:
+   start `quorum:verifier-voter`, with `lead_model`:
 
    > Task: `<slug>`. Candidate findings on the spec: `.tasks/<slug>/spec-review/important.md`. Read `REVIEW.md`,
    > `.tasks/<slug>/rd.md` and `.tasks/<slug>/eval.md`, check each finding against the spec and the code or
@@ -301,6 +304,6 @@ handed off. The map already made the decisions this task rests on, so these chan
    user changes it. Then review the new spec as in step 6; write its `quorum-state log` block after the init in step 4.
 4. `quorum-state --task <slug> init <RISK> PLANNING` (this starts with a fresh round count, round SHAs, plan
    rounds, and findings), then `quorum-active-task --set <slug>`. `base_sha` is set again by `/quorum:build`.
-   Carry over the model choices: `quorum-state set` each of `reviewer_model` and `helper_model` that the halted
-   state file recorded.
+   Carry over the model choices: `quorum-state set` each of `lead_model`, `reviewer_model`, `worker_model` and
+   `helper_model` that the halted state file recorded.
 5. The next step is `/quorum:plan`: the old `plan.md` was for the design that halted, so it's planned again.

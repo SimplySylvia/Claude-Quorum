@@ -78,6 +78,11 @@ ask the user to commit or stash. Never discard their changes.
 
 ## 3. Run the builder
 
+**Models.** Resolve the task's model choices as in `<plugin root>/skills/pipeline-laws/models.md` (configured
+defaults: `lead_model` = <lead_model>, `reviewer_model` = <reviewer_model>, `worker_model` = <worker_model>,
+`helper_model` = <helper_model>); the spec stage has usually recorded them. The builder and the prover run on
+`worker_model`: an approved plan says what to build, so building it doesn't need the session's model.
+
 Start the `quorum:builder` agent with this prompt (fill in the slug):
 
 > Build task `<slug>` from its approved plan. Read `CLAUDE.md`, `REVIEW.md`, `.tasks/<slug>/rd.md`,
@@ -101,8 +106,9 @@ the task isn't on the fast path), don't start one builder for the whole plan. On
 hold all of it, and a cut-off build would start again from nothing. Instead, while `quorum-plan next` prints a
 step K (N is the number of `quorum-plan steps`):
 
-1. Start `quorum:builder`, with `<mechanical_model>` as its `model` when `quorum-plan mechanical K` exits 0 and
-   that setting is set (empty, or reading as a placeholder, means the session's model), with:
+1. Start `quorum:builder` with `worker_model`, or with `<mechanical_model>` as its `model` when
+   `quorum-plan mechanical K` exits 0 and that setting is set (empty, or reading as a placeholder, means
+   `worker_model`). A step you start again after its checks failed runs on `lead_model`. Its prompt:
 
    > Build step K of task `<slug>`'s approved plan, and only that step. Read `CLAUDE.md`, `REVIEW.md`,
    > `.tasks/<slug>/rd.md`, `.tasks/<slug>/eval.md`, and `.tasks/<slug>/plan.md`. Steps <`quorum-state get

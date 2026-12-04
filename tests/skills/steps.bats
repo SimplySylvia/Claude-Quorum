@@ -4,7 +4,7 @@ load ../helpers
 # Each stage /quorum:run chains keeps its instructions in steps.md. Placeholders are only filled in inside a
 # SKILL.md, so a value a step uses must be given by the stage's SKILL.md and by run's.
 STAGES="spec-and-eval plan build simplify-diff review-loop blind-test pr-draft"
-VALUES="plugin root|session|arguments|max_rounds|nit_cap|security_on_medium|reviewer_model|helper_model|worktrees|mechanical_model"
+VALUES="plugin root|session|arguments|max_rounds|nit_cap|security_on_medium|lead_model|reviewer_model|worker_model|helper_model|worktrees|mechanical_model"
 
 @test "every stage has a steps.md, and its SKILL.md points to it" {
   for s in $STAGES; do
@@ -385,4 +385,20 @@ section_line() { section "$1" "$2" | tr '\n' ' ' | tr -s ' '; }
   grep -qF 'eval-dry-run.md' agents/spec-reviewer.md
   grep -q '^tools: Read, Grep, Glob, Bash$' agents/verifier-voter.md
   grep -qF 'output you can' agents/verifier-voter.md
+}
+
+@test "every agent is in exactly one model group, and each stage names the four choices" {
+  table=$(awk '/^\| Group/ { on = 1 } on && /^\|/ { print } on && !/^\|/ { exit }' skills/pipeline-laws/models.md)
+  for f in agents/*.md; do
+    a=$(basename "$f" .md)
+    n=$(printf '%s\n' "$table" | grep -o "\`$a\`" | wc -l | tr -d ' ')
+    [ "$n" -eq 1 ] || { echo "$a is in $n model groups"; return 1; }
+  done
+  for s in spec-and-eval plan build review-loop blind-test pr-draft run research map; do
+    for k in lead_model reviewer_model worker_model helper_model; do
+      grep -qF "\${user_config.$k}" "skills/$s/SKILL.md" || { echo "skills/$s/SKILL.md lacks $k"; return 1; }
+    done
+  done
+  for k in lead_model reviewer_model worker_model helper_model; do jq -e --arg k "$k" '.userConfig[$k].default == "ask"' .claude-plugin/plugin.json >/dev/null; done
+  grep -qF 'runs on `lead_model`' skills/review-loop/steps.md
 }

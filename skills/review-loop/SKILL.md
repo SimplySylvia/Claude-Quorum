@@ -17,5 +17,7 @@ The steps use these values. A setting that still reads as `${user_config…}` wa
 - `<arguments>`: `$ARGUMENTS`
 - `<max_rounds>`: ${user_config.max_rounds} (default `3`)
 - `<nit_cap>`: ${user_config.nit_cap} (default `2`)
+- `<lead_model>`: ${user_config.lead_model} (default `ask`)
 - `<reviewer_model>`: ${user_config.reviewer_model} (default `ask`)
+- `<worker_model>`: ${user_config.worker_model} (default `ask`)
 - `<helper_model>`: ${user_config.helper_model} (default `ask`)

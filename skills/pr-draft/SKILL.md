@@ -14,5 +14,7 @@ The steps use these values. A setting that still reads as `${user_config…}` wa
 
 - `<plugin root>`: `${CLAUDE_PLUGIN_ROOT}`
 - `<arguments>`: `$ARGUMENTS`
+- `<lead_model>`: ${user_config.lead_model} (default `ask`)
 - `<reviewer_model>`: ${user_config.reviewer_model} (default `ask`)
+- `<worker_model>`: ${user_config.worker_model} (default `ask`)
 - `<helper_model>`: ${user_config.helper_model} (default `ask`)

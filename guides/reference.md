@@ -58,11 +58,13 @@ blind-test block lists in `.claude/quorum.json`, which helps in monorepos.
 | `stop_hook_enabled` | `true` | Turn the Stop-hook check off for a while |
 | `verify_timeout_s` | `300` | Timeout for `verify-completion.sh` |
 | `security_on_medium` | `false` | Also run the security pass for MEDIUM tasks |
-| `reviewer_model` | `ask` | Model for the spec, plan, code, and security reviewers and the voter: `ask`, `inherit`, or a model name |
-| `helper_model` | `ask` | Model for the PR writer and the friction triager: `ask`, `inherit`, or a model name |
+| `lead_model` | `ask` | Model for the planner and the voter: `ask`, `inherit`, or a model name. Recommended: `inherit` |
+| `reviewer_model` | `ask` | Model for the code, spec, and security reviewers. Recommended: `opus` |
+| `worker_model` | `ask` | Model for the builder, the prover, the auditors, the friction triager, the researchers, and the blind user. Recommended: `sonnet` |
+| `helper_model` | `ask` | Model for the PR writer and the source verifier. Recommended: `haiku` |
 | `secret_guard` | `true` | Block reading credential files and committing lines that look like secrets |
 | `protected_paths` | (none) | More check files a task can't change while it builds or is in review, as comma-separated globs |
-| `mechanical_model` | (none: the session's model) | Model for the steps of a large plan that the plan marks mechanical; a mid-tier model at the least |
+| `mechanical_model` | (none: the worker model) | Model for the steps of a large plan that the plan marks mechanical |
 | `worktrees` | `false` | Build each task in its own git worktree (see [More than one task at a time](running-a-task.md#more-than-one-task-at-a-time)) |
 | `file_icons` | `off` | Icons in the dashboard's file tree: `off` or `nerd`; `nerd` needs a Nerd Font in the terminal |
 | `blind_block_dirs` | `src,app,lib,packages,Source,Content` | Folders the blind user can't read |

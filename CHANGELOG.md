@@ -19,6 +19,22 @@ copy with `/plugin marketplace update`.
 
 ### Changed
 
+- **Four model groups, with a recommended set.** The agents are now in four groups, each with its own choice:
+  lead (`lead_model`: the planner and the voter, recommended the session's model), reviewers (`reviewer_model`: the
+  code, spec and security reviewers, `opus`), workers (`worker_model`: the builder, the prover, the auditors, the
+  friction triager, the researchers and the blind user, `sonnet`) and helpers (`helper_model`: the PR writer and
+  the source verifier, `haiku`). A task asks one question: the recommended set, everything on the session's model,
+  or a choice per group. `--yes` with nothing remembered takes the recommended set. From round 2 of a review, and
+  for a build step started again, the builder runs on the lead's model. A repo that remembered `reviewer_model` or
+  `helper_model` before keeps the lead and the workers on the session's model until `--models`. The friction
+  triager moves from helpers to workers, the source verifier from reviewers to helpers, and the auditors from
+  reviewers to workers. `mechanical_model`, when empty, now means the worker model.
+- The planner, the voter and the security reviewer run at `high` effort.
+- The guides describe pairing a cheaper tier with an advisor.
+- **The generated `REVIEW.md` and the `CLAUDE.md` / `AGENTS.md` section are reworded** to give reasons instead of
+  capitals, and no longer state a nit cap of 2 or a round cap of 3, which are options. Their headings are the same
+  except `## 2. Severity Tags`. A repo bootstrapped earlier keeps its files; copy the new wording from
+  `quorum-render-review` if you want it.
 - **A clean review says what it checked.** A reviewer with no findings adds a `## Covered` section citing the
   `file:line`s it traced; `quorum-findings covered` fails one that doesn't, and the code review and the security
   pass start that reviewer again.
