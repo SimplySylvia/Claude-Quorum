@@ -199,8 +199,161 @@ function thePlan(v) {
     v.plan.steps.map(s => stepCard(v, s)))
 }
 
+// ---- After the step cards: criteria, Decide, risks, files, the rest and history, each drawn only with something to
+// show.
+
+// A fold of its own: a native details, its summary holding the section's h2.
+function fold(id, title, isOpen, ...kids) {
+  return h('details', { id, open: isOpen ? '' : null }, h('summary', null, h('h2', null, title)), kids)
+}
+
+// Each text as Markdown in its own list item, labelled `<label> <i>`.
+function mdList(texts, label) {
+  return h('ul', { class: 'section-list' }, texts.map((t, i) => markdown(h('li'), t, `${label} ${i + 1}`)))
+}
+
+const stepsCell = r => {
+  if (r.mark === '−') return ''
+  if (r.steps.length === 0) return 'no step'
+  return r.waitsOn.length > 0 ? `${stepsText(r.steps)}; waits on ${stepsText(r.waitsOn)}` : stepsText(r.steps)
+}
+
+function criteria(v) {
+  const rows = criteriaRows(v)
+  if (rows.length === 0) return null
+  const ticketed = criteriaCounts(v).total > 0
+  const title = ticketed ? 'Ticket criteria → requirements → steps' : 'Requirements → steps'
+  const caption = ticketed
+    ? 'Each ticket criterion with its requirements and the steps that name them, then each requirement no step names'
+    : 'Each requirement with the steps that name it'
+  const cells = r => [r.mark, r.id, r.reqs.join(', '), stepsCell(r), r.mark === '−' ? `left out: ${r.leftOut}` : r.text]
+  const table = h('table', null,
+    h('caption', { id: 'criteria-caption' }, caption),
+    h('thead', null, h('tr', null, ['Mark', 'Criterion', 'Requirements', 'Steps', 'Text'].map(c => h('th', { scope: 'col' }, c)))),
+    h('tbody', null, rows.map(r => h('tr', null, cells(r).map(c => h('td', null, c))))))
+  return h('section', { id: 'criteria' },
+    h('h2', null, title),
+    h('div', { class: 'scroll', role: 'region', tabindex: '0', 'aria-labelledby': 'criteria-caption' }, table))
+}
+
+function decide(v) {
+  const qs = v.plan.decide
+  if (qs.length === 0) return null
+  return fold('decide', 'What you need to decide', true,
+    mdList(qs.map(d => (d.recommended === '' ? d.question : `${d.question} (recommended: ${d.recommended})`)), 'Decide'))
+}
+
+function risks(v) {
+  const rows = riskRows(v)
+  if (rows.length === 0) return null
+  return fold('risks', 'Top risks', true,
+    h('ul', { class: 'section-list' }, rows.map((r, i) => h('li', null,
+      markdown(h('div', { class: 'md' }), r.text, `Risk ${i + 1}`),
+      r.steps.length > 0 ? h('p', { class: 'muted' }, stepsText(r.steps)) : null))))
+}
+
+function fileChanges(v) {
+  const paths = plannedFiles(v)
+  if (paths.length === 0) return null
+  const legend = v.files === null ? null : h('p', { class: 'muted' }, 'A added · M modified · R renamed · D deleted, with the lines removed · ? not in files.tsv')
+  return fold('files', 'File changes', false, legend, h('ul', { class: 'section-list' }, paths.map(f => fileItem(v, f.path))))
+}
+
+function theRest(v) {
+  const parts = [['Docs', v.plan.docs], ['Accessibility', v.plan.accessibility], ['Security', v.plan.security],
+    ['Lessons', v.plan.lessons], ['Checks changes', v.plan.checksChanges]].filter(([, list]) => list.length > 0)
+  if (parts.length === 0) return null
+  return fold('rest', 'The rest of the plan', false, parts.map(([name, list]) => [h('h3', null, name), mdList(list, name)]))
+}
+
+// Plan history: an h3 per Changes round with its bullets as Markdown, each named `Changes in round <N>, bullet <i>`,
+// then each review round's findings line as text.
+function history(v) {
+  const rows = historyRows(v)
+  if (rows.length === 0) return null
+  const kids = []
+  let list = null
+  let round = ''
+  for (const r of rows) {
+    if (r.kind === 'changes') {
+      round = r.text
+      list = h('ul', { class: 'section-list' })
+      kids.push(h('h3', null, r.text), list)
+    } else if (r.kind === 'bullet' && list !== null) {
+      list.append(markdown(h('li'), r.text, `${round}, bullet ${list.children.length + 1}`))
+    } else {
+      list = null
+      kids.push(h('p', null, r.text))
+    }
+  }
+  return fold('history', 'Plan history', false, kids)
+}
+
+// ---- The nav: a link per section and step drawn, the folds' buttons, the in-page links and the scroll spy.
+
+// Open `id`'s fold and every fold around it, then focus it.
+function goTo(id) {
+  const el = document.getElementById(id)
+  if (el === null) return
+  for (let d = el.closest('details'); d !== null; d = d.parentElement.closest('details')) d.open = true
+  el.focus()
+}
+
+function drawNav(v) {
+  const link = (id, text) => h('a', { href: `#${id}` }, text)
+  const item = (id, text, sub) => (document.getElementById(id) === null ? null : h('li', null, link(id, text), sub))
+  const steps = v.plan.steps.map(s => h('li', null, link(`step-${s.n}`, `${s.n}. ${s.title}`)))
+  const top = [
+    item('ticket', 'Ticket'),
+    item('plan', 'The plan', h('ul', null, item('design', 'Design'), item('waves', 'Build waves'), steps)),
+    item('criteria', document.querySelector('#criteria h2')?.textContent ?? ''),
+    item('decide', 'What you need to decide'),
+    item('risks', 'Top risks'),
+    item('files', 'File changes'),
+    item('rest', 'The rest of the plan'),
+    item('history', 'Plan history'),
+  ]
+  const nav = document.querySelector('nav')
+  nav.prepend(h('ul', null, top))
+  const links = [...nav.querySelectorAll('a')]
+  for (const a of links) document.getElementById(a.getAttribute('href').slice(1)).setAttribute('tabindex', '-1')
+
+  const status = document.getElementById('fold-status')
+  const setAll = (isOpen, said) => {
+    document.querySelectorAll('main details').forEach(d => { d.open = isOpen })
+    status.textContent = said
+  }
+  document.getElementById('expand-all').addEventListener('click', () => setAll(true, 'Every section open'))
+  document.getElementById('collapse-all').addEventListener('click', () => setAll(false, 'Every section closed'))
+
+  // A link to `#id` opens the folds around its target and focuses it. The sanitizer keeps an a whose URL it dropped,
+  // with no href, so a null href is passed over.
+  document.addEventListener('click', e => {
+    const a = e.target instanceof Element ? e.target.closest('a') : null
+    if (a === null) return
+    const href = a.getAttribute('href')
+    if (href !== null && href[0] === '#') goTo(href.slice(1))
+  })
+  window.addEventListener('hashchange', () => goTo(location.hash.slice(1)))
+
+  // The scroll spy: the nav link of the section or step in view is the current one.
+  const spy = new IntersectionObserver(entries => {
+    for (const en of entries) {
+      if (!en.isIntersecting) continue
+      for (const a of links) {
+        if (a.getAttribute('href') === `#${en.target.id}`) a.setAttribute('aria-current', 'true')
+        else a.removeAttribute('aria-current')
+      }
+    }
+  }, { rootMargin: '-10% 0px -80% 0px' })
+  for (const a of links) spy.observe(document.getElementById(a.getAttribute('href').slice(1)))
+}
+
 const pageTitle = view.plan.title === '' ? `Plan: ${data.slug}` : view.plan.title
 document.getElementById('title').textContent = pageTitle
 document.title = pageTitle
 drawHeader(view)
-document.getElementById('main').append(...[ticketCard(view), thePlan(view)].filter(x => x !== null))
+document.getElementById('main').append(...[ticketCard(view), thePlan(view), criteria(view), decide(view), risks(view),
+  fileChanges(view), theRest(view), history(view)].filter(x => x !== null))
+drawNav(view)
+if (location.hash.length > 1) goTo(location.hash.slice(1))

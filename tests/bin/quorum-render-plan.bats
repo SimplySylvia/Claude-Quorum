@@ -935,6 +935,8 @@ need([k.tag for k in why.elkids()] == ["pre"] and why.text() == "x = 1", "the re
 need(why.within(byid("step-2")), "the code block's region isn't in step 2's card")
 table = region("Approach, table 1")
 need(table.tag == "div" and [k.tag for k in table.elkids()] == ["table"], "the table's region doesn't hold the table")
+risk = region("Risk 1, table 1")
+need(risk.tag == "div" and [k.tag for k in risk.elkids()] == ["table"] and risk.within(byid("risks")), "the first risk's table isn't in its region")
 need(not [p for p in MAIN.all("pre") if p.parent.attrs.get("role") != "region" and p.attrs.get("role") != "region"], "a pre outside a region")
 need(not [t for t in MAIN.all("table") if t.parent.attrs.get("role") != "region"], "a table outside a region")
 for name in ("Sketch, step 1", "Diff, step 2"):
@@ -957,6 +959,7 @@ need("approach-positive-control" in MAIN.text(), "no approach")
 cards = steps()
 need(len(cards) == 4, "%d step cards" % len(cards))
 need("step-four-control" in norm(cards[3].elkids()[0].text()), "step 4's card title lacks step-four-control")
+need("history-positive-control" in MAIN.text(), "no history")
 PY
   done
 }
@@ -1008,8 +1011,184 @@ need(not handlers, "handler attributes: %r" % handlers)
 links = [v for _, attrs in TAGS for k, v in attrs if k == "href" and "".join((v or "").split()).lower().startswith(("javascript:", "data:"))]
 need(not links, "javascript: or data: links: %r" % links)
 text = MAIN.text()
-for word in ("approach-positive-control", "ok-approach", "ok-why", "ok-tradeoff", "ok-ticket"):
+for word in ("approach-positive-control", "history-positive-control", "ok-approach", "ok-why", "ok-tradeoff", "ok-decide",
+             "ok-risk", "ok-docs", "ok-history", "ok-ticket"):
     need(word in text, "the page didn't draw %s" % word)
 PY
   done
+}
+
+@test "the page draws its sections in the reviewed order" {
+  needs_chrome
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<'PY'
+heads = [(e.tag, norm(e.text())) for e in doc.all() if e.tag in ("h1", "h2", "h3", "h4", "h5", "h6")]
+want = [("h1", "Export the report as CSV"), ("h2", "Ticket"), ("h2", "The plan"), ("h3", "Design"), ("h3", "Build waves"),
+        ("h3", "1. Add the CSV route"), ("h3", "2. Use the writer"), ("h3", "3. Name the columns"),
+        ("h3", "4. Document the route step-four-control"), ("h2", "Ticket criteria → requirements → steps"),
+        ("h2", "What you need to decide"), ("h2", "Top risks"), ("h2", "File changes"), ("h2", "The rest of the plan"),
+        ("h3", "Docs"), ("h3", "Accessibility"), ("h3", "Security"), ("h3", "Lessons"), ("h3", "Checks changes"),
+        ("h2", "Plan history"), ("h3", "Changes in round 2")]
+need(heads == want, "headings %r" % heads)
+# The sections themselves, in main in that order.
+order = [e.attrs.get("id") for e in MAIN.all() if e.attrs.get("id") in ("ticket", "plan", "criteria", "decide", "risks", "files", "rest", "history")]
+need(order == ["ticket", "plan", "criteria", "decide", "risks", "files", "rest", "history"], "sections %r" % order)
+design = byid("design")
+lists = {u.attrs.get("aria-labelledby"): [norm(li.text()) for li in u.elkids()] for u in design.els("ul")}
+need(lists.get("flow-label") == ["browser → report route: GET /report.csv", "report route → csv writer: writes the rows"], "flow %r" % lists.get("flow-label"))
+need(lists.get("contract-label") == ["Endpoint: GET /report.csv", "Response (backend): the rows as CSV, with a header row"], "contract %r" % lists.get("contract-label"))
+waves = byid("waves").els("ul")
+need(len(waves) == 1 and [norm(li.text()) for li in waves[0].elkids()] == ["wave 1: step 1 ‖ step 3", "wave 2: step 2 ‖ step 4"], "waves")
+PY
+}
+
+@test "the criteria decide risks files rest and history sections show their rows" {
+  needs_chrome
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<'PY'
+crit = byid("criteria")
+need(crit.tag == "section" and crit.within(MAIN), "#criteria is not a section in main")
+need([norm(e.text()) for e in crit.els("h2")] == ["Ticket criteria → requirements → steps"], "criteria heading")
+tables = crit.els("table")
+need(len(tables) == 1, "want one criteria table")
+t = tables[0]
+box = t.parent
+need(box.tag == "div" and box.attrs.get("role") == "region" and box.attrs.get("tabindex") == "0"
+     and box.attrs.get("aria-labelledby") == "criteria-caption" and "scroll" in box.attrs.get("class", "").split(), "the table is not in its named region")
+caps = t.els("caption")
+need(len(caps) == 1 and caps[0].attrs.get("id") == "criteria-caption" and norm(caps[0].text()), "no criteria caption")
+ths = t.els("th")
+need(ths and all(th.attrs.get("scope") == "col" for th in ths), "headers without scope=col")
+need([norm(th.text()) for th in ths] == ["Mark", "Criterion", "Requirements", "Steps", "Text"], "headers %r" % [norm(th.text()) for th in ths])
+rows = [[norm(td.text()) for td in tr.els("td")] for tr in t.els("tr") if tr.els("td")]
+want = [["✓", "AC1", "1, 2", "steps 1, 2; waits on step 1", "The report downloads as a CSV file, with commas quoted."],
+        ["✓", "AC2", "3", "steps 3, 4; waits on step 3", "The header row names every column."],
+        ["−", "AC3", "", "", "left out: not in this release"],
+        ["!", "", "4", "no step", "Encoding"]]
+need(rows == want, "criteria rows %r" % rows)
+dec = byid("decide")
+need(dec.tag == "details" and dec.within(MAIN), "#decide is not a details")
+need([norm(li.text()) for li in dec.els("li")] == ["Ship the route behind a flag? (recommended: yes, off by default)"], "decide %r" % norm(dec.text()))
+risks = byid("risks")
+items = [li for u in risks.els("ul") if u.parent is risks for li in u.elkids()]
+need(len(items) == 3, "want three risks, found %d" % len(items))
+got = [norm(li.text()) for li in items]
+need(got == ["A large report is slow to build ab. step 1", "The docs may drift from the tests. steps 2, 4", "A renamed column breaks old imports. step 3"], "risks %r" % got)
+need("fourth risk" not in risks.text(), "a fourth risk was drawn")
+files = byid("files")
+need("A added · M modified · R renamed · D deleted, with the lines removed · ? not in files.tsv" in norm(files.text()), "no legend")
+fl = [u for u in files.els("ul")]
+need(len(fl) == 1, "want one File changes list")
+got = [norm(li.text()) for li in fl[0].elkids()]
+# Each row is fileItem's: the mark, its hidden word, then the path.
+want = ["Mmodified app/report.py", "Aadded app/routes.py", "Aadded tests/test_report.py", "D −12deleted, 12 lines app/legacy.py",
+        "Ddeleted assets/logo.png", "?not in files.tsv docs/unlisted.md", "Rrenamed app/columns.py", "Aadded docs/export.md"]
+need(got == want, "files %r" % got)
+rest = byid("rest")
+sub = {}
+cur = None
+for e in rest.all():
+    if e.tag == "h3": cur = norm(e.text()); sub[cur] = []
+    elif e.tag == "li" and cur: sub[cur].append(norm(e.text()))
+need(sub == {"Docs": ["docs/export.md: the CSV route and its columns."],
+             "Accessibility": ["The download link is a native link with its file name as its text."],
+             "Security": ["report rows: written as CSV, never run."],
+             "Lessons": ["A writer that joined fields by hand broke on commas (history.md)."],
+             "Checks changes": [".github/workflows/ci.yml: runs the new test file."]}, "rest %r" % sub)
+hist = byid("history")
+need([norm(e.text()) for e in hist.els("h3")] == ["Changes in round 2"], "history rounds")
+need([norm(li.text()) for li in hist.els("li")] == ["Step 2: the writer quotes every field (answers L1)",
+     "Tests: the empty report is covered, history-positive-control (answers T2)"], "history bullets %r" % [norm(li.text()) for li in hist.els("li")])
+need("Round 1 findings: L1, T2" in norm(hist.text()), "no round 1 finding IDs")
+PY
+  # Without a ticket: a row per requirement, the unnamed one marked !.
+  rm "${T:?}/ticket.md"
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<'PY'
+crit = byid("criteria")
+need([norm(e.text()) for e in crit.els("h2")] == ["Requirements → steps"], "no-ticket heading %r" % [norm(e.text()) for e in crit.els("h2")])
+rows = [[norm(td.text()) for td in tr.els("td")] for tr in crit.els("tr") if tr.els("td")]
+want = [["", "", "1", "step 1", "A CSV route"], ["", "", "2", "step 2; waits on step 1", "Quoting"],
+        ["", "", "3", "steps 3, 4; waits on step 3", "Header row"], ["!", "", "4", "no step", "Encoding"]]
+need(rows == want, "no-ticket rows %r" % rows)
+PY
+  # Nothing to show: no Decide, risks or the rest's sections, no rd.md and no ticket. Those sections aren't drawn.
+  rm "${T:?}/rd.md"
+  python3 - "$T/plan.md" <<'PY'
+import re, sys
+p = open(sys.argv[1], encoding="utf-8").read()
+p = p.replace("- **Decide:** Ship the route behind a flag? (recommended: yes, off by default)", "- **Decide:** none")
+p, n = re.subn(r"^## Docs\n.*?(?=^## Flow\n)", "", p, flags=re.S | re.M)
+assert n == 1
+p, n = re.subn(r"^## Risks and open questions\n.*?(?=^## Changes)", "", p, flags=re.S | re.M)
+assert n == 1
+open(sys.argv[1], "w", encoding="utf-8").write(p)
+PY
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<'PY'
+ids = {e.attrs.get("id") for e in doc.all()}
+for gone in ("criteria", "decide", "risks", "rest"):
+    need(gone not in ids, "#%s is drawn with nothing to show" % gone)
+for kept in ("plan", "files", "history"):
+    need(kept in ids, "#%s is missing" % kept)
+nav = [a.attrs.get("href") for a in doc.all("a") if a.within(doc.els("nav")[0])]
+need(not [h for h in nav if h in ("#criteria", "#decide", "#risks", "#rest")], "the nav links a section that isn't drawn: %r" % nav)
+PY
+}
+
+@test "folds start as specified and the nav lists every section and step" {
+  needs_chrome
+  grep -qE '^\.skip:focus-visible \{[^}]*left: ' "$TEMPLATES/plan.html"
+  grep -qE '^\.skip \{[^}]*position: absolute; left: -10000px' "$TEMPLATES/plan.html"
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<'PY'
+body = doc.els("body")[0]
+first = body.elkids()[0]
+need(first.tag == "a" and first.attrs.get("class") == "skip" and first.attrs.get("href") == "#main"
+     and norm(first.text()) == "Skip to the plan", "the body's first element is not the skip link: %r" % first.tag)
+mains = doc.els("main")
+need(len(mains) == 1 and mains[0].attrs.get("id") == "main" and mains[0].attrs.get("tabindex") == "-1", "want one main#main tabindex=-1")
+folds = doc.els("details")
+need(all(d.elkids() and d.elkids()[0].tag == "summary" for d in folds), "a details without its summary first")
+state = {d.attrs.get("id"): "open" in d.attrs for d in folds}
+want = {"ticket": False, "design": True, "waves": True, "step-1": False, "step-2": False, "step-3": False, "step-4": False,
+        "decide": True, "risks": True, "files": False, "rest": False, "history": False}
+need(state == want, "folds %r" % state)
+navs = doc.els("nav")
+need(len(navs) == 1 and navs[0].attrs.get("aria-label") == "Plan sections", "want one nav named Plan sections")
+nav = navs[0]
+hrefs = [a.attrs.get("href") for a in nav.els("a")]
+need(hrefs == ["#ticket", "#plan", "#design", "#waves", "#step-1", "#step-2", "#step-3", "#step-4", "#criteria", "#decide",
+               "#risks", "#files", "#rest", "#history"], "nav links %r" % hrefs)
+for h in hrefs:
+    need(byid(h[1:]).attrs.get("tabindex") == "-1", "%s is not focusable as a target" % h)
+texts = [norm(a.text()) for a in nav.els("a")]
+need(texts[4] == "1. Add the CSV route" and texts[1] == "The plan", "nav link texts %r" % texts)
+buttons = nav.els("button")
+need([(b.attrs.get("type"), norm(b.text())) for b in buttons] == [("button", "Expand all"), ("button", "Collapse all")], "buttons")
+need([e for e in nav.all() if e.attrs.get("role") == "status"], "no status element in the nav")
+levels = [int(e.tag[1]) for e in doc.all() if e.tag in ("h1", "h2", "h3", "h4", "h5", "h6")]
+need(levels[0] == 1 and all(b <= a + 1 for a, b in zip(levels, levels[1:])), "a heading level skips: %r" % levels)
+PY
+  # Opened at #step-3, its card and every fold around it are open; the other cards stay closed.
+  dump_dom "$PAGE" "#step-3"
+  dom_py "$DOM" <<'PY'
+s3 = byid("step-3")
+need("open" in s3.attrs, "#step-3 is closed")
+e = s3.parent
+while e is not None:
+    need(e.tag != "details" or "open" in e.attrs, "a fold around #step-3 is closed")
+    e = e.parent
+need(not ["open" in d.attrs for d in steps() if d is not s3].count(True), "another step card opened")
+PY
 }

@@ -68,13 +68,40 @@ pre .add { color: var(--fg-add); }
 pre .del { color: var(--fg-del); }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 :focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
+.skip { position: absolute; left: -10000px; top: 0; }
+.skip:focus-visible { left: 0.5rem; top: 0.5rem; z-index: 1; padding: 0.25rem 0.75rem; background: var(--bg-card); }
+nav { margin: 0 0 1rem; }
+nav ul { list-style: none; margin: 0; padding: 0; }
+nav ul ul { padding-left: 1rem; }
+nav a { display: block; padding: 0.125rem 0.5rem; border-left: 3px solid var(--bg-page); text-decoration: none; }
+nav a[aria-current="true"] { font-weight: 700; border-left-color: var(--border-focus); }
+.nav-buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.75rem 0 0; }
+button { font: inherit; color: var(--fg-text); background: var(--bg-card); border: 1px solid var(--border-control); border-radius: 6px; padding: 0.25rem 0.75rem; cursor: pointer; }
+table { border-collapse: collapse; }
+caption { color: var(--fg-muted); text-align: left; padding: 0 0 0.25rem; }
+th, td { border: 1px solid var(--border-control); padding: 0.25rem 0.5rem; text-align: left; vertical-align: top; }
+#criteria { margin: 1.5rem 0; }
+#criteria h2 { margin: 0 0 0.5rem; }
+.section-list { margin: 0.5rem 0; padding-left: 1.25rem; }
+.section-list > li > :first-child { margin-top: 0; }
+@media (min-width: 60rem) {
+  body { display: grid; grid-template-columns: 15rem minmax(0, 1fr); column-gap: 2rem; align-items: start; }
+  body > header { grid-column: 2; grid-row: 1; }
+  body > nav { grid-column: 1; grid-row: 1 / 3; position: sticky; top: 0; max-height: 100vh; overflow-y: auto; margin: 0; padding: 0.5rem 0; }
+  body > main { grid-column: 2; grid-row: 2; }
+}
 </style>
 <!-- quorum:scripts -->
 </head>
 <body>
+<a class="skip" href="#main">Skip to the plan</a>
 <header id="top">
 <h1 id="title">Plan</h1>
 </header>
-<main id="main"></main>
+<nav aria-label="Plan sections">
+<div class="nav-buttons"><button type="button" id="expand-all">Expand all</button><button type="button" id="collapse-all">Collapse all</button></div>
+<p class="sr-only" role="status" id="fold-status"></p>
+</nav>
+<main id="main" tabindex="-1"></main>
 </body>
 </html>
