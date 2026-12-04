@@ -243,14 +243,20 @@ FIXTURE_FILES="plan.md rd.md ticket.md files.tsv state.md plan-review"
 @test "--help prints the usage and an unknown argument exits 2" {
   run --separate-stderr "$RP" --help
   [ "$status" -eq 0 ]
-  [[ $output == *"quorum-render-plan [--task SLUG] [--out FILE]"* ]]
+  # Bash 3.2 ignores a failed [[ ]] that isn't a test's last command, so these use [ with a substitution, or
+  # end with || return 1 where the pattern is # (which ${output/#/} would read as an anchor).
+  usage="quorum-render-plan [--task SLUG] [--out FILE]"
+  [ "${output/"$usage"/}" != "$output" ]
   [ -z "$stderr" ]
   # A usage block with an example to run by the script's own path, not the page's internals.
-  [[ $output == *"  cd <repo> && $REPO_ROOT/bin/quorum-render-plan --task report-csv"* ]]
-  [[ $output != *"Content-Security-Policy"* && $output != *"Bash 3.2"* && $output != *"#"* ]]
+  want="  cd <repo> && $REPO_ROOT/bin/quorum-render-plan --task report-csv"
+  [ "${output/"$want"/}" != "$output" ]
+  [ "${output/"Content-Security-Policy"/}" = "$output" ]
+  [ "${output/"Bash 3.2"/}" = "$output" ]
+  [[ $output != *"#"* ]] || return 1
   run --separate-stderr "$RP" -h
   [ "$status" -eq 0 ]
-  [[ $output == *"quorum-render-plan [--task SLUG] [--out FILE]"* ]]
+  [ "${output/"$usage"/}" != "$output" ]
   # A bad argument gives one line naming it and the usage, not the whole help.
   run --separate-stderr "$RP" --bogus
   [ "$status" -eq 2 ]
@@ -269,7 +275,7 @@ FIXTURE_FILES="plan.md rd.md ticket.md files.tsv state.md plan-review"
   for bad in ../x .hidden 'a b' "$(printf 'ok\nbad')" ''; do
     run --separate-stderr "$RP" --task "$bad"
     [ "$status" -eq 2 ]
-    [[ $stderr == "quorum-render-plan: "* ]]
+    [ "${stderr#"quorum-render-plan: "}" != "$stderr" ]
   done
   run --separate-stderr "$RP" --task ../x
   [ "$stderr" = "quorum-render-plan: invalid slug: ../x" ]
@@ -309,8 +315,10 @@ FIXTURE_FILES="plan.md rd.md ticket.md files.tsv state.md plan-review"
   render
   chmod u+w "$T"
   [ "$status" -eq 1 ]
-  [[ $stderr == *"quorum-render-plan: no plan.md for $SLUG"* ]]
-  [[ $stderr == *"quorum-render-plan: could not remove $(root)/.tasks/$SLUG/plan.html"* ]]
+  want="quorum-render-plan: no plan.md for $SLUG"
+  [ "${stderr/"$want"/}" != "$stderr" ]
+  want="quorum-render-plan: could not remove $(root)/.tasks/$SLUG/plan.html"
+  [ "${stderr/"$want"/}" != "$stderr" ]
   [ -e "$PAGE" ]
 }
 
@@ -320,7 +328,7 @@ FIXTURE_FILES="plan.md rd.md ticket.md files.tsv state.md plan-review"
   render
   chmod u+w "$T"
   [ "$status" -eq 1 ]
-  [[ $stderr == "quorum-render-plan: "* ]]
+  [ "${stderr#"quorum-render-plan: "}" != "$stderr" ]
   [ -z "$output" ]
   only_files "$T" $FIXTURE_FILES
 }
@@ -342,7 +350,9 @@ FIXTURE_FILES="plan.md rd.md ticket.md files.tsv state.md plan-review"
   grep -v 'quorum:scripts' "$BATS_TEST_TMPDIR/plan.html" > "$P/skills/plan/templates/plan.html"
   render
   [ "$status" -eq 1 ]
-  [[ $stderr == "quorum-render-plan: "*"plan.html"* ]]
+  rest=${stderr#"quorum-render-plan: "}
+  [ "$rest" != "$stderr" ]
+  [ "${rest/"plan.html"/}" != "$rest" ]
   [ ! -e "$PAGE" ]
   only_files "$T" $FIXTURE_FILES
 }
@@ -1454,6 +1464,13 @@ if (mode === 'tab') {
     got = await current()
     if (got !== first) fails.push(`${w}: back at the top ${got || 'nothing'} is current, not ${first}`)
   }
+} else if (mode === 'reflow') {
+  // At 320 CSS px with every fold open, no element makes the page wider than the viewport (WCAG 1.4.10).
+  await size(320, 640)
+  await go()
+  await js(`document.getElementById('expand-all').click(); 0`)
+  const wide = await js(`[document.documentElement.scrollWidth, innerWidth]`)
+  if (wide[0] > wide[1]) fails.push(`the page is ${wide[0]} px wide at a ${wide[1]} px viewport`)
 } else fails.push(`unknown mode ${mode}`)
 
 end(fails.length > 0 ? 1 : 0, fails.join('\n'))
@@ -1467,6 +1484,20 @@ live() { node --input-type=module -e "$CDP_JS" "$CHROME" "$BATS_TEST_TMPDIR/cdp-
   render
   [ "$status" -eq 0 ]
   run live tab
+  echo "$output"
+  [ "$status" -eq 0 ]
+}
+
+@test "a long unbroken token in the plan's title and a step title wraps at 320 wide, in the header and the nav too" {
+  needs_chrome
+  needs_node
+  long=src/a/very/long/unbroken/path/that/names/one/file/deep/inside/the/report/package/writer.py
+  sed -e "s|^# Plan: Export the report as CSV|# Plan: Export $long|" -e "s|^1\. \*\*Add the CSV route\*\*|1. **Add $long**|" \
+    "$FIX/plan.md" > "$T/plan.md"
+  [ "$(grep -c "$long" "$T/plan.md")" -eq 2 ]
+  render
+  [ "$status" -eq 0 ]
+  run live reflow
   echo "$output"
   [ "$status" -eq 0 ]
 }

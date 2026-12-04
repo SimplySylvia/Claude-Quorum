@@ -10189,6 +10189,17 @@ test('the Plan pane draws a wrapped Approach whole, its continuation line includ
   expect(rows.join(' ')).toBe('Four steps. The route comes first, then the writer, the header and the docs. The wrapped line ends approach-continuation-control.')
 })
 
+test('the Plan pane draws an Approach\'s sub-bullets each on its own row, and its paragraph after a blank line', async ($, on) => {
+  const nested = PLAN_TAB.replace('the header and the docs.', 'the header and the docs.\n  - approach-sub-one\n  - approach-sub-two\n\n  approach-paragraph-two.')
+  expect(nested).not.toBe(PLAN_TAB)
+  world(on, planRepo('PLANNING', nested))
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  const pane = await $.ui.mount(planPaneAt(120))
+  const rows = (await pane.findAll({ type: 'Box' })).filter(b => b.key?.startsWith('planrow:plan:approach-')).map(drawingText)
+  await pane.unmount()
+  expect(rows).toEqual(['Four steps. The route comes first, then the writer, the header and the docs.', '- approach-sub-one', '- approach-sub-two', 'approach-paragraph-two.'])
+})
+
 // The Plan pane at `columns`: each drawn row (a `planrow:` Box) as its text, and the pane itself (unmount it).
 async function planDrawn($: Engine, columns = 50) {
   const pane = await $.ui.mount(planPaneAt(columns))

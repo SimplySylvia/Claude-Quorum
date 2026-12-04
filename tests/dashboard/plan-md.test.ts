@@ -411,7 +411,7 @@ test('parsePlan drops placeholder bullets from its list fields', () => {
   expect(mixed.risks).toEqual([{ text: 'A large file is slow (step 1).', steps: [1] }])
 })
 
-test('parsePlan joins a head field\'s indented continuation lines, as bullets() does', () => {
+test('parsePlan joins a head field\'s indented wrapped lines on to the line before', () => {
   const p = parsePlan([
     '# Plan: Wrapped',
     '',
@@ -423,12 +423,33 @@ test('parsePlan joins a head field\'s indented continuation lines, as bullets() 
     '- **Risk tier:** LOW',
     '  continued tier',
     '',
-    '  after a blank line, not the tier',
+    'not indented after a blank line, so not the tier',
     '## Steps',
   ].join('\n'))
   expect(p.slug).toBe('wrapped')
   expect(p.approach).toBe('Two steps: the reader first, then the page. The end.')
   expect(p.risk).toBe('LOW continued tier')
+})
+
+test('parsePlan keeps a head field\'s indented sub-bullets as list lines, and its paragraph after a blank line', () => {
+  // As this task's own plan.md writes its Approach: a sentence, two indented sub-bullets (the second wrapped), a blank
+  // line, then an indented paragraph, before a blank line and the next column-0 bullet.
+  const p = parsePlan([
+    '# Plan: Nested',
+    '',
+    '- **Approach:** One step:',
+    '  - The demo works out the repo path',
+    '    before it reads its arguments.',
+    '  - Its help prints the real path.',
+    '',
+    '  The halted design still holds.',
+    '  There is no wide refactor.',
+    '',
+    '- **Risk tier:** LOW',
+    '## Steps',
+  ].join('\n'))
+  expect(p.approach).toBe('One step:\n- The demo works out the repo path before it reads its arguments.\n- Its help prints the real path.\n\nThe halted design still holds. There is no wide refactor.')
+  expect(p.risk).toBe('LOW')
 })
 
 test('parsePlanSteps reads a lettered requirement as its number', () => {

@@ -1425,12 +1425,13 @@ export const register: Register = (on, options) => {
         ...planStepFindings(v, s).flatMap((f, i) => planProse(`${at}:finding-${i}`, `${f.tag}${f.id ? ` ${f.id}` : ''}: ${f.title}`, 2)),
       ]
     }
-    // The plan box: the approach, the build waves under the row that says what ‖ means, and a fold per step.
+    // The plan box: the approach (each of its lines, so a sub-bullet or later paragraph starts a row), the build waves
+    // under the row that says what ‖ means, and a fold per step.
     const waves = waveRows(v)
     const planBox = (
       <Box key="plan:plan" borderStyle="round" flexDirection="column" paddingX={1}>
         {planLine('plan:title', 'The plan', 0, { bold: true })}
-        {v.plan.approach ? planProse('plan:approach', v.plan.approach, 0) : null}
+        {v.plan.approach.split('\n').filter(l => l.trim() !== '').flatMap((l, i) => planProse(`plan:approach-${i}`, l, 0))}
         {waves.length > 0 ? planProse('plan:waves', 'steps in one wave share no files and wait on no step in it', 0, { dimColor: true }) : null}
         {waves.map((w, i) => planLine(`plan:wave-${i}`, w, 0))}
         {v.plan.steps.flatMap(s => {

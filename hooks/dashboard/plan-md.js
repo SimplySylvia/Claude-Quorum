@@ -151,6 +151,32 @@ function bullets(lines) {
   return out
 }
 
+// The head's column-0 bullets, joined on as bullets() joins them but keeping each field's Markdown: an indented
+// `-`, `*`, `+` or `<n>.` line starts a line of its own, indented by how far it sits past the field's first
+// indented line, and an indented line after a blank line starts a new paragraph. A line that isn't indented ends it.
+function fieldBullets(lines) {
+  const out = []
+  let cur = null
+  let base = 0
+  let blank = false
+  for (const r of lines) {
+    if (r.fenced || r.text === null) continue
+    const m = /^-\s+(.*)$/.exec(r.text)
+    if (m) { cur = out.push(m[1].trim()) - 1; base = -1; blank = false; continue }
+    if (cur === null) continue
+    if (r.text.trim() === '') { blank = true; continue }
+    const ind = /^[ \t]+/.exec(r.text)
+    if (!ind) { cur = null; continue }
+    if (base < 0) base = ind[0].length
+    const t = r.text.trim()
+    if (blank) out[cur] += `\n\n${t}`
+    else if (/^([-*+]|\d+[.)])\s/.test(t)) out[cur] += `\n${' '.repeat(Math.max(0, ind[0].length - base))}${t}`
+    else out[cur] += ` ${t}`
+    blank = false
+  }
+  return out
+}
+
 // A table's rows after its header and separator, as trimmed cells.
 function bodyRows(lines) {
   const rows = lines.filter(r => !r.fenced && r.text !== null && r.text.trim().startsWith('|')).map(r => r.text)
@@ -271,10 +297,10 @@ export function parsePlan(text) {
     if (/^##\s/.test(r.text)) break
     head.push(r)
   }
-  // A `- **<name>:** ` field, with its indented continuation lines joined on, as bullets() reads any bullet.
-  const fields = bullets(head)
+  // A `- **<name>:** ` field, with its indented continuation lines, sub-bullets and later paragraphs, as Markdown.
+  const fields = fieldBullets(head)
   const item = name => {
-    const m = fields.map(b => new RegExp(`^\\*\\*${name}:\\*\\*\\s*(.*)$`).exec(b)).find(Boolean)
+    const m = fields.map(b => new RegExp(`^\\*\\*${name}:\\*\\*[ \\t]*([\\s\\S]*)$`).exec(b)).find(Boolean)
     return m ? m[1].trim() : ''
   }
   const title = head.map(r => /^#\s+Plan:\s*(.*)$/.exec(r.text)).find(Boolean)

@@ -105,7 +105,8 @@ copy with `/plugin marketplace update`.
 
 - **A wrapped Approach, Slug or Risk tier in plan.md is read whole.** `parsePlan` used to read a head field's
   first line only, so the Plan pane cut an Approach that went on to an indented line after that line. It now
-  joins the field's indented continuation lines, as it reads any other bullet, in the Plan pane and in plan.html.
+  reads the field's indented lines whole, in the Plan pane and in plan.html: a wrapped line joins the one before
+  it, an indented sub-bullet stays a list item, and an indented paragraph after a blank line stays a paragraph.
 
 - **`quorum-plan show` and `mechanical` no longer exit 141 on a plan with a large Steps section.** With more than
   the pipe buffer of plan after the step, the reader exited early and its writer died of SIGPIPE, so `show N` printed
