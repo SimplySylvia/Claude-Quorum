@@ -10,6 +10,8 @@
 #           findings, its plan.html, and the plan question still to come. To draw plan.html again after
 #           editing .tasks/csv-export/plan.md, run it from inside DEST:
 #             cd DEST && <this repo>/bin/quorum-render-plan --task csv-export
+#           or, to write the page to another file (the task is still found from DEST):
+#             cd DEST && <this repo>/bin/quorum-render-plan --task csv-export --out /tmp/csv-export-plan.html
 #   review  (default) code review round 2: two reviewers replied, two to go; round 1 sent two findings back, one of
 #           them a security finding
 #   blind   the review converged and blind test run 1 is in: goal reached, friction triaged

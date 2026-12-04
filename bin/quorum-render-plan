@@ -14,9 +14,14 @@
 #   cd <repo> && PLUGIN_DIR/bin/quorum-render-plan --task report-csv
 #   open .tasks/report-csv/plan.html
 #
+# or, to write the page somewhere else (still run inside the repo, which is where the task is found):
+#
+#   cd <repo> && PLUGIN_DIR/bin/quorum-render-plan --task report-csv --out /tmp/report-csv-plan.html
+#   open /tmp/report-csv-plan.html
+#
 # The page gets the mode a new file gets (0666 less the umask: 0644 under the usual 022), replacing an earlier one.
-# Exits 0 when written, 1 when it can't render (no plan.md, or a page it couldn't write), and 2 on a bad argument,
-# an invalid slug, or no active task, with one quorum-render-plan: line on stderr.
+# Exits 0 when written, 1 when it can't render (no task folder, no plan.md, or a page it couldn't write), and 2 on a
+# bad argument, an invalid slug, or no active task, with one quorum-render-plan: line on stderr.
 
 # How it works. It reads the task's plan.md, and rd.md, ticket.md, files.tsv and plan-review/round-<n>/survivors.md
 # for each round n from 1 to state.md's plan_rounds when they exist, and writes the page through a temporary file
@@ -66,7 +71,8 @@ fi
 [[ $task =~ $SLUG_RE ]] || { say "invalid slug: $task"; exit 2; }
 
 ROOT=$("$HERE/quorum-active-task" --root)
-DIR="$ROOT/.tasks/$task"
+# ${ROOT%/}: run from /, or with a CLAUDE_PROJECT_DIR ending in /, the path has one slash.
+DIR="${ROOT%/}/.tasks/$task"
 STALE="$DIR/plan.html"
 
 # From here, a failure without --out removes the task's earlier page, and every exit removes the temporary file.
@@ -82,7 +88,7 @@ cleanup() {
 trap cleanup EXIT
 
 # Each says where it looked: run outside the repo, the task root is another folder, with no .tasks/ at all.
-[ -d "$DIR" ] || fail "no plan.md for $task: no task folder $DIR; run it inside the repo that holds the task"
+[ -d "$DIR" ] || fail "no task folder $DIR for $task; check the slug, and run it inside the repo that holds the task"
 [ -f "$DIR/plan.md" ] || fail "no plan.md for $task in $DIR"
 [ -s "$DIR/plan.md" ] || fail "no plan.md for $task: $DIR/plan.md is empty"
 

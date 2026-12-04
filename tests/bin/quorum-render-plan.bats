@@ -139,8 +139,23 @@ FIXTURE_FILES="plan.md rd.md ticket.md files.tsv state.md plan-review"
   cd "$BATS_TEST_TMPDIR/elsewhere"
   render
   [ "$status" -eq 1 ]
-  [ "$stderr" = "quorum-render-plan: no plan.md for $SLUG: no task folder $(root)/.tasks/$SLUG; run it inside the repo that holds the task" ]
+  [ "$stderr" = "quorum-render-plan: no task folder $(root)/.tasks/$SLUG for $SLUG; check the slug, and run it inside the repo that holds the task" ]
   [ -z "$(ls -A)" ]
+}
+
+@test "a mistyped slug names the missing task folder, not a missing plan.md" {
+  run --separate-stderr "$RP" --task report-cvs
+  [ "$status" -eq 1 ]
+  [ "$stderr" = "quorum-render-plan: no task folder $(root)/.tasks/report-cvs for report-cvs; check the slug, and run it inside the repo that holds the task" ]
+}
+
+@test "run from / or with a root ending in / the error names the folder with one slash" {
+  run --separate-stderr bash -c 'cd / && "$1" --task "$2"' _ "$RP" "$SLUG"
+  [ "$status" -eq 1 ]
+  [ "$stderr" = "quorum-render-plan: no task folder /.tasks/$SLUG for $SLUG; check the slug, and run it inside the repo that holds the task" ]
+  CLAUDE_PROJECT_DIR="$BATS_TEST_TMPDIR/" run --separate-stderr "$RP" --task "$SLUG"
+  [ "$status" -eq 1 ]
+  [ "$stderr" = "quorum-render-plan: no task folder $BATS_TEST_TMPDIR/.tasks/$SLUG for $SLUG; check the slug, and run it inside the repo that holds the task" ]
 }
 
 @test "optional inputs may be missing" {
@@ -237,6 +252,9 @@ FIXTURE_FILES="plan.md rd.md ticket.md files.tsv state.md plan-review"
   want="the task is still found from the working directory, wherever FILE is"
   [ "${output/"$want"/}" != "$output" ]
   want="0666 less the umask"
+  [ "${output/"$want"/}" != "$output" ]
+  # An example of --task with --out, beside the plain one.
+  want="--task report-csv --out "
   [ "${output/"$want"/}" != "$output" ]
 }
 
@@ -1463,6 +1481,16 @@ if (mode === 'tab') {
     await sleep(300)
     got = await current()
     if (got !== first) fails.push(`${w}: back at the top ${got || 'nothing'} is current, not ${first}`)
+    // Following any link from the top marks that link, even a section the page cannot scroll to its top.
+    for (const href of await js(`[...document.querySelectorAll('nav a')].map(a => a.getAttribute('href'))`)) {
+      await js('scrollTo(0, 0); 0')
+      await sleep(100)
+      await js(`document.querySelector('nav a[href="${href}"]').focus(); 0`)
+      await enter()
+      await sleep(300)
+      got = await current()
+      if (got !== href) fails.push(`${w}: after following ${href} ${got || 'nothing'} is current`)
+    }
   }
 } else if (mode === 'reflow') {
   // At 320 CSS px with every fold open, no element makes the page wider than the viewport (WCAG 1.4.10).

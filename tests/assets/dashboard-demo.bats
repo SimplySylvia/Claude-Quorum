@@ -73,6 +73,8 @@ state() { CLAUDE_PROJECT_DIR="$DEMO/$1" "$BIN/quorum-state" --task csv-export "$
   # The help gives the command that draws it again, with this repo's path, run from inside DEST; that command,
   # as given, does.
   line="cd DEST && $REPO_ROOT/bin/quorum-render-plan --task csv-export"; [ "${output/"$line"/}" != "$output" ]
+  # And beside it, the same with --out, which still finds the task from DEST.
+  line="cd DEST && $REPO_ROOT/bin/quorum-render-plan --task csv-export --out "; [ "${output/"$line"/}" != "$output" ]
   [ "${output/<this repo>/}" = "$output" ]
   rm "$page"
   run bash -c 'cd "$1" && "$2/bin/quorum-render-plan" --task csv-export' _ "$DEMO/plan" "$REPO_ROOT"
