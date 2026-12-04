@@ -1,0 +1,190 @@
+#!/usr/bin/env bash
+# Write a task's plan.html: a read-only, offline page of its plan, to read while the plan is reviewed.
+#
+#   quorum-render-plan [--task SLUG] [--out FILE]
+#
+# Reads the task's .tasks/<slug>/plan.md, and rd.md, ticket.md, files.tsv and plan-review/round-<n>/survivors.md for
+# each round n from 1 to state.md's plan_rounds when they exist, and writes the page to .tasks/<slug>/plan.html (or
+# FILE) through a temporary file beside it and mv. Prints the page's absolute path.
+# The page is skills/plan/templates/plan.html with, in place of its marker lines: a hash-based Content-Security-Policy,
+# the vendored DOMPurify and marked, the inputs as one JSON block whose every < is written \u003c, and
+# hooks/dashboard/plan-md.js and skills/plan/templates/plan-page.js in one module script. The inlined files go in
+# unchanged; any of them holding <script or </script (in any case) is refused. It fetches nothing and has no form.
+# Exit codes: 0 written; 1 no or empty plan.md, a missing or refused template part, no sha256 tool (openssl, shasum
+# or sha256sum), or a page it couldn't write; 2 a bad argument, an invalid slug, or no active task. A render that
+# fails without --out removes an earlier .tasks/<slug>/plan.html, so no stale page stays linked.
+# Without --task, the slug comes from quorum-active-task.
+# Bash 3.2 compatible.
+set -euo pipefail
+
+HERE=$(cd "$(dirname "$0")" && pwd)
+PLUGIN=$(cd "$HERE/.." && pwd)
+TEMPLATES="$PLUGIN/skills/plan/templates"
+SLUG_RE='^[A-Za-z0-9][A-Za-z0-9._-]*$'
+
+usage() { sed -n '2,/^# Bash 3.2/{s/^# \{0,1\}//;p;}' "$0"; }
+say() { echo "quorum-render-plan: $*" >&2; }
+fail() { say "$*"; exit 1; }
+bad_usage() { say "$*"; usage >&2; exit 2; }
+
+task=''
+out=''
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --task) [ $# -ge 2 ] && [ -n "$2" ] || bad_usage "--task needs a slug"; task=$2; shift 2 ;;
+    --out) [ $# -ge 2 ] && [ -n "$2" ] || bad_usage "--out needs a file"; out=$2; shift 2 ;;
+    -h|--help) usage; exit 0 ;;
+    *) bad_usage "unknown argument: $1" ;;
+  esac
+done
+
+if [ -z "$task" ]; then
+  task=$("$HERE/quorum-active-task" 2>/dev/null) || { say "no active task"; exit 2; }
+fi
+[[ $task =~ $SLUG_RE ]] || { say "invalid slug: $task"; exit 2; }
+
+ROOT=$("$HERE/quorum-active-task" --root)
+DIR="$ROOT/.tasks/$task"
+STALE="$DIR/plan.html"
+
+# From here, a failure without --out removes the task's earlier page, and every exit removes the temporary file.
+tmp=''
+cleanup() {
+  local rc=$?
+  if [ -n "$tmp" ]; then rm -f "$tmp"; fi
+  if [ "$rc" -ne 0 ] && [ -z "$out" ]; then
+    rm -f "$STALE" 2>/dev/null || say "could not remove $STALE"
+  fi
+  exit "$rc"
+}
+trap cleanup EXIT
+
+[ -f "$DIR/plan.md" ] && [ -s "$DIR/plan.md" ] || fail "no plan.md for $task"
+
+TEMPLATE="$TEMPLATES/plan.html"
+PURIFY="$TEMPLATES/vendor/purify.min.js"
+MARKED="$TEMPLATES/vendor/marked.umd.js"
+PLAN_MD="$PLUGIN/hooks/dashboard/plan-md.js"
+PAGE_JS="$TEMPLATES/plan-page.js"
+for f in "$TEMPLATE" "$PURIFY" "$MARKED" "$PLAN_MD" "$PAGE_JS"; do
+  [ -f "$f" ] || fail "missing $f"
+done
+# An inlined file must not end its own script element early, nor open one.
+for f in "$PLAN_MD" "$PAGE_JS" "$PURIFY" "$MARKED"; do
+  if LC_ALL=C grep -Eqi '</script' "$f"; then fail "$f contains </script"; fi
+  if LC_ALL=C grep -Eqi '<script' "$f"; then fail "$f contains <script"; fi
+done
+
+# sha256_b64: the base64 sha256 of stdin.
+if command -v openssl >/dev/null 2>&1; then
+  sha256_b64() { openssl dgst -sha256 -binary | openssl base64 -A; }
+else
+  if command -v shasum >/dev/null 2>&1; then
+    sha256_hex() { shasum -a 256 | cut -c 1-64; }
+  elif command -v sha256sum >/dev/null 2>&1; then
+    sha256_hex() { sha256sum | cut -c 1-64; }
+  else
+    fail "no sha256 tool (openssl, shasum or sha256sum)"
+  fi
+  # shellcheck disable=SC2059  # the escapes are the format, built from hex digits only
+  sha256_b64() { printf "$(sha256_hex | sed 's/../\\x&/g')" | base64 | tr -d '\n'; }
+fi
+
+# The template's parts around its marker lines, each alone on its line: part 1 up to the CSP marker, part 2 up to
+# <style>, part 3 the CSS, part 4 from </style> to the scripts marker, part 5 the rest. Each part is printed as is.
+# shellcheck disable=SC2016  # awk's $0, for awk to expand
+PARTS_AWK='
+  { t = $0; sub(/^[ \t]+/, "", t); sub(/[ \t\r]+$/, "", t) }
+  p == 1 && t == "<!-- quorum:csp -->" { p = 2; next }
+  p == 2 && t == "<style>" { p = 3; next }
+  p == 3 && t == "</style>" { p = 4; next }
+  p == 4 && t == "<!-- quorum:scripts -->" { p = 5; next }
+  p == want { print }
+  END { if (want == 0) print p }'
+part() { awk -v p=1 -v want="$1" "$PARTS_AWK" "$TEMPLATE"; }
+[ "$(part 0)" = 5 ] || fail "$TEMPLATE lacks its marker lines (quorum:csp, <style>, </style>, quorum:scripts)"
+
+css=$(part 3)
+
+# state.md's reads: quorum-state get exits 1 without state.md, which must not end the script.
+rounds=$("$HERE/quorum-state" --task "$task" --root "$ROOT" get plan_rounds 2>/dev/null) || rounds=''
+case "$rounds" in
+  ''|*[!0-9]*) current=0 ;;
+  *) current=$((10#$rounds)) ;;
+esac
+worktree=$("$HERE/quorum-state" --task "$task" --root "$ROOT" get worktree 2>/dev/null) || worktree=''
+code=$("$HERE/quorum-active-task" --code 2>/dev/null) || code=''
+
+# ticketUrl: ticket.md's first `- **URL:** ` line before its first `## ` line, trimmed, when it is an https URL of at
+# most 2,048 bytes; else empty (null in the data).
+https_url() (
+  LC_ALL=C
+  re='^https://[^[:space:]]+$'
+  [[ $1 =~ $re ]] && [ "${#1}" -le 2048 ]
+)
+url=''
+if [ -f "$DIR/ticket.md" ]; then
+  # shellcheck disable=SC2016  # awk's $0, for awk to expand
+  url=$(awk 'index($0, "## ") == 1 { exit } index($0, "- **URL:** ") == 1 { print substr($0, 12); exit }' "$DIR/ticket.md")
+  url=$(printf '%s' "$url" | LC_ALL=C sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
+  https_url "$url" || url=''
+fi
+
+args=(--arg slug "$task" --argjson current "$current" --arg root "$ROOT" --arg code "$code" --arg worktree "$worktree"
+  --arg ticketUrl "$url")
+input() { # NAME FILE
+  if [ -f "$2" ]; then args+=(--rawfile "$1" "$2"); else args+=(--argjson "$1" null); fi
+}
+input plan "$DIR/plan.md"
+input rd "$DIR/rd.md"
+input ticket "$DIR/ticket.md"
+input files "$DIR/files.tsv"
+n=1
+while [ "$n" -le "$current" ]; do
+  f="$DIR/plan-review/round-$n/survivors.md"
+  if [ -f "$f" ]; then args+=(--rawfile "s$n" "$f"); fi
+  n=$((n + 1))
+done
+# shellcheck disable=SC2016  # jq's variables, for jq to expand
+data=$(jq -n -r "${args[@]}" '{
+    slug: $slug,
+    current: $current,
+    roots: ([$root, $code, $worktree] | map(select(. != ""))),
+    plan: $plan, rd: $rd, ticket: $ticket, files: $files,
+    survivors: [range(1; $current + 1) as $n | { round: $n, text: ($ARGS.named["s\($n)"] // null) }],
+    ticketUrl: (if $ticketUrl == "" then null else $ticketUrl end)
+  } | tojson | split("<") | join("\\u003c")') || fail "can't read the files of $task"
+
+style_hash=$(printf '%s' "$css" | sha256_b64)
+purify_hash=$(sha256_b64 < "$PURIFY")
+marked_hash=$(sha256_b64 < "$MARKED")
+module_hash=$(cat "$PLAN_MD" "$PAGE_JS" | sha256_b64)
+csp="default-src 'none'; script-src 'sha256-$purify_hash' 'sha256-$marked_hash' 'sha256-$module_hash'; style-src 'sha256-$style_hash'; img-src 'none'; base-uri 'none'; form-action 'none'"
+
+if [ -n "$out" ]; then
+  [ ! -d "$out" ] || fail "$out is a folder"
+  target_dir=$(cd "$(dirname "$out")" 2>/dev/null && pwd) || fail "no folder for $out"
+  target="$target_dir/$(basename "$out")"
+else
+  target_dir=$DIR
+  target=$STALE
+fi
+tmp=$(mktemp "$target_dir/.plan.html.XXXXXX" 2>/dev/null) || { tmp=''; fail "can't write in $target_dir"; }
+
+# No byte between a tag and its text, so each hash above is of exactly the element's text. Under set -e, a command
+# here that fails ends the script, and the EXIT trap removes the temporary file.
+{
+  part 1
+  printf '<meta http-equiv="Content-Security-Policy" content="%s">\n' "$csp"
+  part 2
+  printf '<style>%s</style>\n' "$css"
+  part 4
+  printf '<script>'; cat "$PURIFY"; printf '</script>\n'
+  printf '<script>'; cat "$MARKED"; printf '</script>\n'
+  printf '<script type="application/json" id="plan-data">%s</script>\n' "$data"
+  printf '<script type="module">'; cat "$PLAN_MD" "$PAGE_JS"; printf '</script>\n'
+  part 5
+} > "$tmp"
+mv -f "$tmp" "$target" || fail "can't write $target"
+tmp=''
+printf '%s\n' "$target"

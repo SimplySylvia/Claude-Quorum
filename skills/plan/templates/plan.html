@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- quorum:csp -->
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plan</title>
+<!--
+  The template of a task's plan.html. bin/quorum-render-plan prints it line by line, with the page's
+  CSP meta element in place of the quorum:csp line, this style element with its text unchanged, and in place
+  of the quorum:scripts line: DOMPurify, marked, the task's files as one JSON block (id plan-data) and a module
+  holding hooks/dashboard/plan-md.js then plan-page.js. Each marker, the style tag and its end tag stay alone on
+  their lines. Every colour is a custom property in :root, named --fg-* (text), --bg-* (backgrounds) or --border-*
+  (focus and control borders), so the bats contrast case checks every pair.
+-->
+<style>
+:root {
+  color-scheme: dark;
+  --bg-page: #0f1115;
+  --bg-card: #171a20;
+  --bg-code: #1d2128;
+  --fg-text: #e6e8eb;
+  --fg-muted: #a3aab3;
+  --fg-link: #8ab4f8;
+  --fg-code: #e8c78f;
+  --border-control: #7d8590;
+  --border-focus: #8ab4f8;
+}
+* { box-sizing: border-box; }
+html { background: var(--bg-page); color: var(--fg-text); }
+body { margin: 0 auto; max-width: 90rem; padding: 1.5rem 1rem 3rem; font: 1rem/1.6 -apple-system, system-ui, sans-serif; }
+h1 { font-size: 1.75rem; line-height: 1.25; margin: 0 0 0.75rem; }
+a { color: var(--fg-link); }
+code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.875rem; }
+code { color: var(--fg-code); background: var(--bg-code); border-radius: 4px; padding: 0 0.25rem; }
+pre { background: var(--bg-code); border-radius: 6px; padding: 0.75rem 1rem; overflow-x: auto; }
+pre code { padding: 0; }
+.scroll { overflow-x: auto; }
+:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
+</style>
+<!-- quorum:scripts -->
+</head>
+<body>
+<header id="top">
+<h1 id="title">Plan</h1>
+</header>
+<main id="main"></main>
+</body>
+</html>
