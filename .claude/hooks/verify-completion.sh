@@ -12,7 +12,7 @@ check() {
   if ! bash -c "$2"; then failed="$failed $1"; fi
 }
 
-check typecheck 't=$(mktemp -d); git ls-files -co --exclude-standard | while IFS= read -r f; do [ -e "$f" ] && mkdir -p "$t/$(dirname "$f")" && cp -p "$f" "$t/$f"; done; claude plugin validate --strict "$t"; s=$?; rm -rf "$t"; exit $s'
+check typecheck 't=$(mktemp -d); git ls-files -co --exclude-standard | while IFS= read -r f; do [ -e "$f" ] && mkdir -p "$t/$(dirname "$f")" && cp -p "$f" "$t/$f"; done; assets/src/validate-strict.sh "$t"; s=$?; rm -rf "$t"; exit $s'
 check lint 'shellcheck hooks/*.sh bin/* libexec/* evals/run.sh evals/_fixture/make.sh evals/*/scaffold.sh assets/src/*.sh'
 check test 'claude plugin test .'
 
