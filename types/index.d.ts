@@ -282,6 +282,8 @@ declare module 'claude-code' {
       reviews: Shaped<Review[]>
       // Other unfinished tasks, newest first, a few at most.
       others: Shaped<OtherTask[]>
+      // The tasks other sessions' pointers name, in byte order; empty unless this session has an id and no task.
+      sessiontasks: Shaped<string[]>
       now: number
       // Sections and rows the person opened or closed, by `<slug>:<section>`, `<scope>:tree:<path>`,
       // `<scope>:maptasks` or `<scope>:maptask:<n>` (`<scope>` is the task's slug, the review's id, or

@@ -8,7 +8,7 @@ import {
   requirementState, roleOf,
   roundReviewers, slugFromHead, spendOf, stageOf, stages, tokenCount,
   keptFindings, countPlanSteps, normalizePath, modelMismatches, choiceLabel, nextCommand, openByDefault, problemsOf, splitTicket, ago, isReviewId, latestRun, liveReview, shortRange,
-  plural, voterNext, parseFileList, parsePlanSteps, editPath, unmetNote, checksRow,
+  plural, voterNext, parseFileList, parsePlanSteps, editPath, unmetNote, checksRow, sessionsNote,
 } from '../../hooks/dashboard/task'
 import {
   awaitingFrom, awaitingOf, cellWidth, changeHeader, confidenceRow, cutChain, cutEnd, cutMiddle, disputeDrops, footprint, glue, iconsOn, isBigTree, markText, markWords, repoPath, roundKept, isEditShown, runEnds, splitLoc, stepFindings, stepRows, trackFindings, treeHeader, treeRows, wrap,
@@ -739,6 +739,128 @@ test('a worktree on a branch with no task shows no task, even with .tasks/.activ
   expect(await pane.find({ type: 'Text', text: /^No active Quorum task$/ })).toBeDefined()
   expect(await pane.find({ type: 'Text', text: /^1 unfinished task$/ })).toBeDefined()
   await pane.unmount()
+})
+
+// A task named `slug` in `status`, for the session-pointer tests.
+const slugState = (slug: string, status = 'PLANNING') => `---\nslug: ${slug}\nrisk: LOW\nstatus: ${status}\n---\n`
+// The empty card's rows naming other sessions' tasks, in order.
+const sessionRows = async (d: Drawn) => {
+  const rows: string[] = []
+  for (let i = 0; ; i++) {
+    const text = await boxText(d, `empty:sessions-${i}`)
+    if (text === undefined) return rows
+    rows.push(text)
+  }
+}
+
+test('session: a session id selects its own pointer over .tasks/.active', async ($, on) => {
+  world(on, {
+    '.git/HEAD': 'ref: refs/heads/main\n',
+    '.tasks/.active': 'import-xls\n',
+    '.tasks/.active-sessions/sess-a': 'export-csv\n',
+    '.tasks/export-csv/state.md': state('IN_REVIEW'),
+    '.tasks/export-csv/rd.md': RD,
+    '.tasks/import-xls/state.md': slugState('import-xls'),
+  })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await pane.find({ type: 'Text', text: /^export-csv · $/ })).toBeDefined()
+  expect(await pane.find({ type: 'Text', text: /^import-xls · $/ })).toBeUndefined()
+  await pane.unmount()
+})
+
+test('session: no id falls back to .tasks/.active', async ($, on) => {
+  const seen = world(on, {
+    '.git/HEAD': 'ref: refs/heads/main\n',
+    '.tasks/.active': 'export-csv\n',
+    '.tasks/.active-sessions/sess-a': 'import-xls\n',
+    '.tasks/export-csv/state.md': state('IN_REVIEW'),
+    '.tasks/export-csv/rd.md': RD,
+    '.tasks/import-xls/state.md': slugState('import-xls'),
+  })
+  seen.session = ''
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await pane.find({ type: 'Text', text: /^export-csv · $/ })).toBeDefined()
+  expect(await pane.find({ type: 'Text', text: /No active Quorum task/ })).toBeUndefined()
+  await pane.unmount()
+})
+
+test('session: another session\'s task is named on the empty card', async ($, on) => {
+  world(on, {
+    '.git/HEAD': 'ref: refs/heads/main\n',
+    '.tasks/.active': 'export-csv\n',
+    '.tasks/.active-sessions/sess-b': 'export-csv\n',
+    '.tasks/export-csv/state.md': state('IN_REVIEW'),
+  })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await pane.find({ type: 'Text', text: /^No active Quorum task$/ })).toBeDefined()
+  expect(await sessionRows(pane)).toEqual(['Another session is working on export-csv.'])
+  // The task stays under Other tasks.
+  expect(await pane.find({ type: 'Text', text: /^1 unfinished task$/ })).toBeDefined()
+  await pane.unmount()
+})
+
+test('session: two other sessions are named once each, in byte order', async ($, on) => {
+  world(on, {
+    '.git/HEAD': 'ref: refs/heads/main\n',
+    '.tasks/.active-sessions/sess-b': 'b-task\n',
+    '.tasks/.active-sessions/sess-c': 'a-task\n',
+    '.tasks/.active-sessions/sess-d': 'b-task\n',
+    '.tasks/a-task/state.md': slugState('a-task'),
+    '.tasks/b-task/state.md': slugState('b-task'),
+  })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await pane.find({ type: 'Text', text: /^No active Quorum task$/ })).toBeDefined()
+  expect((await sessionRows(pane)).join(' ')).toBe('Other sessions are working on a-task, b-task.')
+  await pane.unmount()
+})
+
+test('session: three long slugs wrap within the card at the pane width', async ($, on) => {
+  const slugs = ['customer-export-csv-with-totals', 'invoice-import-xls-from-legacy', 'quarterly-report-pdf-rendering']
+  world(on, {
+    '.git/HEAD': 'ref: refs/heads/main\n',
+    ...Object.fromEntries(slugs.flatMap((s, i) => [
+      [`.tasks/.active-sessions/sess-${'bcd'[i]}`, `${s}\n`],
+      [`.tasks/${s}/state.md`, slugState(s)],
+    ])),
+  })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  const rows = await sessionRows(pane)
+  expect(rows.length).toBeGreaterThan(1)
+  for (const row of rows) expect(cellWidth(row)).toBeLessThanOrEqual(PANE.props.bodyColumns - 4)
+  expect(rows.join(' ')).toBe(`Other sessions are working on ${slugs.join(', ')}.`)
+  await pane.unmount()
+})
+
+test('session: a pointer naming a missing task is left out', async ($, on) => {
+  const files: Record<string, string> = {
+    '.git/HEAD': 'ref: refs/heads/main\n',
+    '.tasks/.active-sessions/sess-b': 'gone\n',
+    '.tasks/.active-sessions/sess-c': 'export-csv\n',
+    '.tasks/export-csv/state.md': state('IN_REVIEW'),
+  }
+  world(on, files)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  let pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await sessionRows(pane)).toEqual(['Another session is working on export-csv.'])
+  await pane.unmount()
+  // With only the missing task, the card is as it was.
+  delete files['.tasks/.active-sessions/sess-c']
+  await $.tool.call({ tool: 'Bash', command: 'ls .tasks/.active-sessions' })
+  pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await pane.find({ type: 'Text', text: /^No active Quorum task$/ })).toBeDefined()
+  expect(await pane.find({ type: 'Box', key: 'empty:sessions-0' })).toBeUndefined()
+  await pane.unmount()
+})
+
+test('session: sessionsNote words none, one and more', () => {
+  expect(sessionsNote([])).toBe('')
+  expect(sessionsNote(['export-csv'])).toBe('Another session is working on export-csv.')
+  expect(sessionsNote(['a-task', 'b-task'])).toBe('Other sessions are working on a-task, b-task.')
 })
 
 test('task files are read from the project root, not the working directory', async ($, on) => {
