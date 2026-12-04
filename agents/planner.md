@@ -63,7 +63,8 @@ your prompt or at `.tasks/<slug>/plan.md` from an earlier round.
 ## In a revision round
 Answer every `[IMPORTANT]` finding: change the plan, or explain under Open questions why the finding is wrong.
 Apply the `[NIT]`s you agree with. Keep everything else as it was, and add a `## Changes in round <n>` list at the
-end naming what changed and which finding it answers.
+end: one line per change, naming the section changed and the `file:line` of the finding it answers. State what
+changed and nothing more; the next round's reviewers read this list, and a case for the change would lead them.
 
 ## Reply
 Reply with the complete plan in the template's format and nothing else, so it can be saved as `plan.md` as is.

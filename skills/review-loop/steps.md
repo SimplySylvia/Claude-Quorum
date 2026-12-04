@@ -108,7 +108,8 @@ Let N = `quorum-state get round` + 1. Stop the loop if N > max_rounds (see step 
    `awk 1 <the saved files, in the table's order> > candidates.md` (`awk 1`, not `cat`: a saved report may end without a
    newline).
    **Every reviewer must reply.** A reply that's empty, or has no `Summary:` line, or fails
-   `quorum-findings check <file>`, didn't happen: start that reviewer once more with the same prompt. If it fails
+   `quorum-findings check <file>` or `quorum-findings covered <file>` (a clean summary must list what was checked),
+   didn't happen: start that reviewer once more with the same prompt. If it fails
    again, stop the loop without converging: `quorum-state set round <N - 1>` (so the next run reviews this round
    again), `quorum-state log` a block `## Round <N> stopped` naming the reviewer and what came back, and tell the
    user. A round never converges with a reviewer missing.

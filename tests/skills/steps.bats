@@ -373,3 +373,16 @@ section_line() { section "$1" "$2" | tr '\n' ' ' | tr -s ' '; }
   grep -qF 'push each one to' skills/build/steps.md
   grep -qF 'or a failed row of the build proof' skills/review-loop/steps.md
 }
+
+@test "clean reviews are checked for what they covered, and the voter judges spec findings" {
+  grep -qF 'quorum-findings covered <file>' skills/review-loop/steps.md
+  grep -qF 'quorum-findings covered' skills/review/SKILL.md
+  grep -qF 'quorum-findings covered <file>' skills/blind-test/steps.md
+  for a in code-reviewer security-reviewer pattern-auditor docs-auditor; do grep -qF '## Covered' "agents/$a.md"; done
+  step=$(awk '/^## 6\. Review the spec/ { on = 1 } /^## 7\./ { on = 0 } on' skills/spec-and-eval/steps.md)
+  [[ "$step" == *'quorum:verifier-voter'* ]]; [[ "$step" == *'spec-review/votes.md'* ]]
+  [[ "$step" == *"you don't judge the findings on it"* ]]
+  grep -qF 'eval-dry-run.md' agents/spec-reviewer.md
+  grep -q '^tools: Read, Grep, Glob, Bash$' agents/verifier-voter.md
+  grep -qF 'output you can' agents/verifier-voter.md
+}

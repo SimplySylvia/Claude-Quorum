@@ -196,7 +196,9 @@ LOW only with `--research`. `--no-research` skips it, and so does the fast path 
    Most should fail, since nothing is built yet, but each must *run*: "command not found", "invalid option", a
    syntax error, or a sandbox refusal means the row itself is broken. Fix it now: once the build starts, `rd.md`
    and `eval.md` are locked. Keep temporary files under `.tasks/<slug>/tmp/`, not `mktemp`'s system folder, which a
-   sandbox can block.
+   sandbox can block. Save what you saw to `.tasks/<slug>/eval-dry-run.md`, one line per row: the row's number, the
+   command's exit code, and the first line of its output. The Feasibility Critic reads it, since it may not run the
+   checks itself.
 6. **Lint it.** `quorum-validate --task <slug> spec` checks that every requirement has a Task checks row and every
    row names a requirement and says how it passes, and rejects commands that break on a common machine (`grep -P`). Fix every `ERROR` now, so the reviewers spend their time on
    judgment. Reword a requirement a `WARN` flags as vague, or keep it if the word is precise in context.
@@ -209,16 +211,27 @@ LOW only with `--research`. `--no-research` skips it, and so does the fast path 
    **Feasibility Critic** and **Spec Improver**. Each gets only this, and its `Report file:` line (sub-step 3):
 
    > Persona: <persona>. Task: `<slug>`. Review `.tasks/<slug>/rd.md` and `.tasks/<slug>/eval.md` before any
-   > code is written. Read `CLAUDE.md`, `REVIEW.md`, and `.tasks/<slug>/research.md` and
-   > `.tasks/<slug>/decisions.md` if they exist.
+   > code is written. Read `CLAUDE.md`, `REVIEW.md`, and `.tasks/<slug>/research.md`,
+   > `.tasks/<slug>/decisions.md` and `.tasks/<slug>/eval-dry-run.md` if they exist.
 
 3. Report file: `.tasks/<slug>/spec-review/feasibility.md` for the Feasibility Critic, and
    Report file: `.tasks/<slug>/spec-review/improver.md` for the Spec Improver.
-4. Fix every `[IMPORTANT]` in `rd.md` or `eval.md`, or ask the user about any you think is wrong. Apply the
-   `[NIT]` suggestions you agree with. A finding only the user can settle (what a requirement should mean, whether
-   something is in scope, a trade-off between two requirements) goes to them as one grilling round, with each
-   finding and the fix you recommend, before you change the spec. Run the reviewers once more only if you changed a
-   requirement's meaning.
+4. **You wrote the spec, so you don't judge the findings on it.** In `spec-review/`,
+   `awk 1 feasibility.md improver.md | quorum-findings important > important.md`. If that file holds a finding,
+   start `quorum:verifier-voter`, with `reviewer_model`:
+
+   > Task: `<slug>`. Candidate findings on the spec: `.tasks/<slug>/spec-review/important.md`. Read `REVIEW.md`,
+   > `.tasks/<slug>/rd.md` and `.tasks/<slug>/eval.md`, check each finding against the spec and the code or
+   > command it names, and vote.
+
+   Report file: `.tasks/<slug>/spec-review/votes.md`. Fix every `[IMPORTANT]` the voter kept, in `rd.md` or
+   `eval.md`. Apply the `[NIT]` suggestions you agree with. A finding only the user can settle (what a requirement
+   should mean, whether something is in scope, a trade-off between two requirements) goes to them as one grilling
+   round, with each finding and the fix you recommend, before you change the spec.
+   Then, for each kept `[IMPORTANT]`, `quorum-state log` one line: where the finding pointed, and the `rd.md` or
+   `eval.md` line that now answers it, or "asked the user". Run `quorum-validate --task <slug> spec` again. Start
+   the Feasibility Critic once more if a kept finding was its own (a fix to a false claim about the code is itself
+   a claim about the code), and both reviewers if you changed a requirement's meaning.
 5. Show the user both files, what the reviewers found and what you changed, and ask for corrections before going
    on. `quorum-state log` a short block: the two summary lines and what changed.
 

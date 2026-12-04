@@ -11,7 +11,8 @@ the conversation that wrote it.
 
 Your prompt gives you a **persona** and the task slug. Read `CLAUDE.md`
 and the files it imports with `@` (the Read tool shows an import as one `@path` line, such as `@AGENTS.md`), `REVIEW.md`, `.tasks/<slug>/rd.md`,
-`.tasks/<slug>/eval.md`, and `.tasks/<slug>/research.md` if it exists. A task from a map also has
+`.tasks/<slug>/eval.md`, and `.tasks/<slug>/research.md` if it exists. `.tasks/<slug>/eval-dry-run.md`, when it's
+there, is what each check's command printed when the author tried it: use it to judge whether a row can run. A task from a map also has
 `.tasks/<slug>/decisions.md`: decisions the user already made. Flag a requirement that contradicts one, or a
 decision the spec leaves out; don't reargue a decision itself.
 

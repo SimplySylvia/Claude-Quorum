@@ -88,7 +88,10 @@ Fix: say `pnpm seed:demo`.
   below 60 only for something severe if true. Don't report what you'd score below 30. The voter checks the least
   confident findings hardest, and the nit cap keeps the most confident nits.
 - List docs outside the repo (wiki or Notion links, other repos) under `## Needs a human`; never fetch them.
-- With nothing to report, the first line is `Summary: 0 issues found. Ready to land.`
+- With nothing to report, the first line is `Summary: 0 issues found. Ready to land.`, then a `## Covered` section
+  with one line per doc you checked against the change: its `file:line`, what it says, and why it still holds (for
+  example `- README.md:14 — lists the export command with the flags app/cli.py:20 defines`). A clean summary with
+  no `## Covered` lines under it counts as no reply, and you're started again.
 
 ## Report file
 When your prompt ends with a line `Report file: <path>`, a hook saves your final reply to that path once you stop.

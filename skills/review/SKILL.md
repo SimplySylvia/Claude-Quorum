@@ -115,7 +115,8 @@ placeholders for `/quorum:init-pipeline` to fill in). Call this `<RULES>` below.
 2. Report file: `.tasks/<id>/run-<N>/<file>`, one per reviewer, with `<file>` from the table. When all are saved,
    make `candidates.md` in that folder from the saved files with a command, not from the replies:
    `awk 1 <the saved files, in the table's order> > candidates.md` (`awk 1`, not `cat`: a saved report may end without a
-   newline). A reply that's empty, has no `Summary:` line, or fails `quorum-findings check`
+   newline). A reply that's empty, has no `Summary:` line, or fails `quorum-findings check` or `quorum-findings covered` (a clean summary must list
+   what was checked)
    didn't happen: start that reviewer once more; if it fails again, stop, log `## Run <N> stopped` naming the
    reviewer, set the status `INTERRUPTED`, and tell the user. A run never reports with a reviewer missing.
 3. **Scope, then vote.** In `run-<N>/`, `quorum-findings scope <range> candidates.md > in-scope.md 2> out-of-scope.md`
@@ -182,5 +183,6 @@ Only when `[IMPORTANT]` findings survive.
 3. **Always** remove the marker afterwards, even if the builder failed: `rm -f .tasks/.review-fix-active`.
 4. If the status is now `ESCALATED` (the checks failed 3 times in a row), say so, show the last failure, and stop.
    Otherwise `quorum-state --task <id> set status REVIEWED`, log the builder's commits with
-   `quorum-state --task <id> log`, and show its report: the changes, the commit, and the passing checks.
+   `quorum-state --task <id> log`, and show its report: the changes, the commit, and the passing checks. Say plainly that the fix passed the checks
+   and has not been reviewed.
 5. Offer to review the fix with `/quorum:review <fix commit's parent>..HEAD`. Don't start it yourself.

@@ -105,7 +105,9 @@ placeholder, it's off). Start `quorum:security-reviewer` with:
 > Task `<slug>`. Review the diff range `<base_sha>..HEAD` for exploitable vulnerabilities. Read `REVIEW.md`,
 > `CLAUDE.md`, and `.tasks/<slug>/rd.md` first.
 
-Report file: `.tasks/<slug>/blind/security-<run>.md`. Every finding in it blocks.
+Report file: `.tasks/<slug>/blind/security-<run>.md`. Every finding in it blocks. A report with no `Summary:` line, or
+one that fails `quorum-findings covered <file>` (a clean summary must list what was traced), didn't happen: start
+the reviewer once more, and if it fails again, say so and stop with the status as it is.
 
 ## 2. Blind test
 

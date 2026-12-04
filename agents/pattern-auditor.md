@@ -97,7 +97,17 @@ Mechanism: `exec("git tag " + name)` puts the request's tag name into a shell st
 - Add a `Security: <kind>` line under `Confidence:` to a finding that's an exploitable vulnerability (an input or
   actor, a path from it to the line, and a harm), with `<kind>` a short name such as `injection`, `auth bypass` or
   `secret in log`. Add it to no other finding.
-- With nothing substantive, reply exactly: `Summary: 0 issues found. Ready to land.`
+- With nothing substantive, the first line is `Summary: 0 issues found. Ready to land.`, then say what you
+  checked, so a clean result can be told from a review that didn't happen:
+
+  ```
+  ## Covered
+  - app/report.py:38 — export_csv(): no existing CSV helper (searched `csv.`, `export`); follows load_rows() at :12
+  - app/cli.py:20 — the new subcommand is registered the way `summary` is at :14
+  ```
+
+  One line per new helper, name or structure you compared: its `file:line`, what you checked there, and why it holds. A clean summary with no
+  `## Covered` lines under it counts as no reply, and you're started again.
 
 ## Report file
 When your prompt ends with a line `Report file: <path>`, a hook saves your final reply to that path once you stop.

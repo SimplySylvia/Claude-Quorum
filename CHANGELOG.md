@@ -19,6 +19,17 @@ copy with `/plugin marketplace update`.
 
 ### Changed
 
+- **A clean review says what it checked.** A reviewer with no findings adds a `## Covered` section citing the
+  `file:line`s it traced; `quorum-findings covered` fails one that doesn't, and the code review and the security
+  pass start that reviewer again.
+- **The voter can run commands,** read-only, so it reproduces the output a builder cites in a dispute and looks at
+  the diff before calling a bug pre-existing.
+- **The spec's author no longer judges the findings on it.** The `[IMPORTANT]` findings of the two spec reviewers
+  go to the voter, each kept one is logged with the line that answers it, and the Feasibility Critic runs again
+  after a fix to one of its own findings. The check dry run is saved to `eval-dry-run.md` for it to read.
+- A deviation the builder explained is judged against the requirement it serves, not waved through, and the
+  planner's list of changes in a revision round states what changed without arguing for it.
+- `/quorum:review --fix` says its fix passed the checks and has not been reviewed.
 - The prover writes its worktree's path out in every command, since a shell variable doesn't survive between Bash
   calls.
 - Law 2 in the session context speaks of a Quorum task's branch, not of every piece of work.

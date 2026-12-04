@@ -49,7 +49,9 @@ Your prompt gives you a **persona**, a **diff range** (or **Mode: plan**), and t
 ## Checking the code against the plan
 If `plan.md` exists, the code should do what it planned. A planned step, test, doc, or accessibility commitment that's
 missing or done differently, with no line under the plan's `## Deviations` saying why, is `[IMPORTANT]` with
-Pattern Category "Plan drift". Don't flag a deviation the builder explained unless the explanation is wrong.
+Pattern Category "Plan drift". A deviation the builder noted under `## Deviations` is still a
+difference from the plan the user approved: judge the code as built against the requirement the planned step
+served, and flag it when that requirement is served worse. The note tells you where to look, not what to conclude.
 
 ## Plan mode
 With **Mode: plan** there's no diff yet: review `.tasks/<slug>/plan.md` as your persona, before any code exists.
@@ -117,7 +119,17 @@ Confidence: 70
 - Add a `Security: <kind>` line under `Confidence:` to a finding that's an exploitable vulnerability (an input or
   actor, a path from it to the line, and a harm), with `<kind>` a short name such as `injection`, `auth bypass` or
   `secret in log`. Add it to no other finding.
-- With nothing substantive, reply exactly: `Summary: 0 issues found. Ready to land.`
+- With nothing substantive, the first line is `Summary: 0 issues found. Ready to land.`, then say what you
+  checked, so a clean result can be told from a review that didn't happen:
+
+  ```
+  ## Covered
+  - app/report.py:38-61 — export_csv(): empty input, a comma and a quote in a name; csv.writer quotes each (:44)
+  - tests/test_export.py:12 — the new test fails without :44 (it asserts the quoted field)
+  ```
+
+  One line per changed file or behavior you traced: its `file:line`, what you checked there, and why it holds. A clean summary with no
+  `## Covered` lines under it counts as no reply, and you're started again.
 
 ## Report file
 When your prompt ends with a line `Report file: <path>`, a hook saves your final reply to that path once you stop.

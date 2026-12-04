@@ -309,3 +309,20 @@ MD
   cd "$WORK"
   cleanup_repo
 }
+
+@test "covered: a clean review must cite what it checked; one with findings needn't" {
+  d=$BATS_TEST_TMPDIR
+  printf 'Summary: 0 issues found. Ready to land.\n' > "$d/bare.md"
+  run "$BIN/quorum-findings" covered "$d/bare.md"
+  [ "$status" -eq 1 ]; [[ "$output" == *"doesn't say what it checked"* ]]
+  printf 'Summary: 0 issues found. Ready to land.\n\n## Covered\n- looked at everything\n' > "$d/vague.md"
+  run "$BIN/quorum-findings" covered "$d/vague.md";  [ "$status" -eq 1 ]
+  printf 'Summary: 0 issues found. Ready to land.\n\n## Covered\n- app/report.py:38-61 — export_csv(): csv.writer quotes each field (:44)\n' > "$d/ok.md"
+  run "$BIN/quorum-findings" covered "$d/ok.md";     [ "$status" -eq 0 ]; [ -z "$output" ]
+  run "$BIN/quorum-findings" check "$d/ok.md";       [ "$status" -eq 0 ]
+  [ "$("$BIN/quorum-findings" summary "$d/ok.md")" = "Summary: 0 issues found. Ready to land." ]
+  printf 'Summary: 1 IMPORTANT, 0 NIT, 0 PRE-EXISTING\n\n[IMPORTANT] app/report.py:42 — Pattern Category: Unescaped CSV fields\nConfidence: 90\nMechanism: a comma splits the column.\n' > "$d/found.md"
+  run "$BIN/quorum-findings" covered "$d/found.md";  [ "$status" -eq 0 ]
+  printf '## Needs a human\n- wiki\n\n## Covered\n- README.md:14 — lists export\n' > "$d/two.md"
+  run "$BIN/quorum-findings" covered "$d/two.md";    [ "$status" -eq 0 ]
+}

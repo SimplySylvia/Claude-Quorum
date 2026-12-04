@@ -20,6 +20,9 @@
 #   quorum-findings cap N [FILE]            all findings, keeping only the N most confident [NIT]s (first wins ties)
 #   quorum-findings check [FILE]            exit 1 and list problems: an [IMPORTANT] without file:line or category,
 #                                           a Confidence that isn't a whole number from 0 to 100, or an empty Security:
+#   quorum-findings covered [FILE]          for one reviewer's report: exit 1 when it has no findings and no line
+#                                           under a "## Covered" heading that cites a file:line. A clean review
+#                                           has to say what it checked.
 #   quorum-findings scope RANGE [FILE]      the findings the voter should see (stdout), and those it needn't (stderr,
 #                                           one "DROP <finding head> — out of scope: <why>" line each): an
 #                                           [IMPORTANT] or [NIT] whose file the range doesn't change, whose line is
@@ -119,6 +122,15 @@ case "$cmd" in
         for (i = 1; i <= m; i++) if (b[i] ~ /^Security:[ \t]*$/) print "empty Security: " h
       }')
     if [ -n "$bad" ]; then printf '%s\n' "$bad" >&2; exit 1; fi ;;
+
+  covered)
+    f=$(src "${1:-}")
+    [ -z "$(records "$f")" ] || exit 0
+    if awk '/^## Covered[ \t]*$/ { on = 1; next } /^#/ { on = 0 } on && /^[ \t]*[-*] .*[^ \t:]:[0-9]+/ { found = 1 } END { exit !found }' "${f:--}"; then
+      exit 0
+    fi
+    echo "no findings, and no \"## Covered\" line citing a file:line: the review doesn't say what it checked" >&2
+    exit 1 ;;
 
   scope)
     range=${1:-}; shift || true

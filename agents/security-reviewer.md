@@ -66,7 +66,17 @@ lower when a step is unconfirmed (name it). Report a plausible vulnerability eve
 Every finding has a `Security: <kind>` line after its `Confidence:` line, where `<kind>` is a short name for the
 vulnerability such as `injection`, `auth bypass` or `secret in log`. The dashboard flags findings that carry it.
 
-With nothing exploitable, reply exactly: `Summary: 0 issues found. Ready to land.`
+With nothing exploitable, the first line is `Summary: 0 issues found. Ready to land.`, then say what you traced, so a
+clean result can be told from a review that didn't happen:
+
+```
+## Covered
+- app/report.py:20-58 — input: `customer` from the request; reaches csv.writer at :41, which quotes it; no shell or SQL
+- app/routes.py:112 — the new route sits behind require_login (:108)
+```
+
+One line per input or changed surface you traced: its `file:line`, where the input goes, and why it can't be abused.
+A clean summary with no `## Covered` lines under it counts as no reply, and you're started again.
 
 ## Report file
 When your prompt ends with a line `Report file: <path>`, a hook saves your final reply to that path once you stop.
