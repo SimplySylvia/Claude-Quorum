@@ -38,6 +38,14 @@ old_git() {
   printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "${GIT_LOG:-/dev/null}"\nif [ "${1:-}" = --version ]; then echo "git version 2.37.0"; exit 0; fi\nexec "%s" "$@"\n' "$real" > "$1/git"
   chmod +x "$1/git"
 }
+# merge_tree_fails DIR: write DIR/git, a git that exits 128 for `merge-tree`, so no merge can be tried, and runs the
+# git that was on PATH for everything else.
+merge_tree_fails() {
+  local real; real=$(command -v git)
+  mkdir -p "$1"
+  printf '#!/bin/sh\nif [ "${1:-}" = merge-tree ]; then exit 128; fi\nexec "%s" "$@"\n' "$real" > "$1/git"
+  chmod +x "$1/git"
+}
 # fragments_on_main: commit changelog.d/x.md on main, so the repo keeps release notes as fragments and the three
 # release paths are left out. It leaves main checked out.
 fragments_on_main() {
@@ -59,6 +67,19 @@ header_alone() { header branch "$1" && [ "$(rows "$1")" -eq 1 ]; }
 # ends WORDS: the last call's first stdout line ends with WORDS.
 ends() { case "${lines[0]}" in *"$1") return 0 ;; esac; echo "line 1 is: ${lines[0]:-}"; return 1; }
 LISTED="overlap: the files are listed in .tasks/mine/overlap.tsv"
+# err_is LINE...: the last call's stderr is exactly these lines.
+err_is() {
+  local want; want=$(printf '%s\n' "$@")
+  if [ "$stderr" = "$want" ]; then return 0; fi
+  printf 'stderr was:\n%s\nwanted:\n%s\n' "$stderr" "$want"
+  return 1
+}
+# usage_said REASON: the last call's stderr is the one usage-error line for REASON.
+usage_said() { err_is "quorum-overlap: $1; run quorum-overlap --help for the usage"; }
+# alone SLUG: how the line that says nothing was shared ends, for the task SLUG.
+alone() { printf '.tasks/%s/overlap.tsv has the header alone' "$1"; }
+MOVED="quorum-overlap: base moved: main has commits feat/mine lacks"
+UNPRINTED=" in the name are not printed"
 
 @test "conflict mode: exit 0 clean, 1 with the paths, 2 for a bad ref" {
   branch_edit feat/a main f.txt 1 a
@@ -76,7 +97,7 @@ LISTED="overlap: the files are listed in .tasks/mine/overlap.tsv"
   ov conflict feat/a feat/b
   [ "$status" -eq 1 ]
   [ "$output" = "f.txt" ]
-  [ -z "$stderr" ]
+  err_is "quorum-overlap: the merge of feat/a and feat/b conflicts in 1 path(s)"
 
   # A ref that names no commit.
   ov conflict feat/a nope
@@ -112,15 +133,15 @@ LISTED="overlap: the files are listed in .tasks/mine/overlap.tsv"
   [ "$status" -eq 2 ]
   [ -z "$output" ]
   one_stderr_line
-  says "usage: quorum-overlap"
+  usage_said "conflict needs two REFs, got 1"
   ov conflict HEAD HEAD HEAD
   [ "$status" -eq 2 ]
-  says "usage: quorum-overlap"
+  usage_said "conflict needs two REFs, got 3"
   ov --task demo conflict HEAD HEAD
   [ "$status" -eq 2 ]
   [ -z "$output" ]
   one_stderr_line
-  says "usage: quorum-overlap"
+  usage_said "conflict takes no --task"
 
   # It reads no task and writes no file.
   [ "$(git status --porcelain)" = "$before" ]
@@ -289,7 +310,7 @@ LISTED="overlap: the files are listed in .tasks/mine/overlap.tsv"
   ov --task mine branch
   [ "$status" -eq 0 ]
   [ -z "$output" ]
-  [ -z "$stderr" ]
+  err_is "quorum-overlap: no file shared with the other tasks' branches (2 compared); $(alone mine)"
   header_alone mine
 }
 
@@ -328,7 +349,7 @@ LISTED="overlap: the files are listed in .tasks/mine/overlap.tsv"
   run --separate-stderr env PATH="$shim:$PATH" "$BIN/quorum-overlap" --task mine branch
   [ "$status" -eq 0 ]
   [ -z "$output" ]
-  [ -z "$stderr" ]
+  err_is "quorum-overlap: no other task's branch was compared (each was skipped or has merged); $(alone mine)"
   header_alone mine
 
   printf '#!/bin/sh\necho OPEN\n' > "$shim/gh"
@@ -357,7 +378,7 @@ LISTED="overlap: the files are listed in .tasks/mine/overlap.tsv"
   ov --task mine branch
   [ "$status" -eq 0 ]
   [ -z "$output" ]
-  [ -z "$stderr" ]
+  err_is "quorum-overlap: no file shared with the other tasks' branches (1 compared); $(alone mine)"
   header_alone mine
 }
 
@@ -475,20 +496,20 @@ LISTED="overlap: the files are listed in .tasks/mine/overlap.tsv"
   ov frobnicate
   [ "$status" -eq 2 ]
   one_stderr_line
-  says "usage: quorum-overlap"
+  usage_said "unknown argument: frobnicate"
   ov
   [ "$status" -eq 2 ]
   one_stderr_line
-  says "usage: quorum-overlap"
+  usage_said "give one of plan, branch, conflict or base"
   ov plan branch
   [ "$status" -eq 2 ]
-  says "usage: quorum-overlap"
+  usage_said "give one of plan, branch, conflict or base"
   ov branch extra
   [ "$status" -eq 2 ]
-  says "usage: quorum-overlap"
+  usage_said "unknown argument: extra"
   ov plan --task
   [ "$status" -eq 2 ]
-  says "usage: quorum-overlap"
+  usage_said "--task needs a SLUG"
   ov --task 'bad slug' plan
   [ "$status" -eq 2 ]
   [ -z "$output" ]
@@ -593,7 +614,7 @@ odd_failed() {
   ov --task mine base main
   [ "$status" -eq 0 ]
   out_is "branch: feat/mine" "base: moved"
-  [ -z "$stderr" ]
+  err_is "$MOVED"
 }
 
 @test "base mode: moved, shared files" {
@@ -613,7 +634,7 @@ odd_failed() {
   ov --task mine base main
   [ "$status" -eq 0 ]
   out_is "branch: feat/mine" "base: moved" "shared: f.txt" "shared: g.txt"
-  [ -z "$stderr" ]
+  err_is "$MOVED"
 }
 
 @test "base mode: conflict" {
@@ -639,7 +660,8 @@ odd_failed() {
   # y.txt is a path only the base changed: a conflict, and not a shared file.
   out_has "conflict: y.txt"
   out_lacks "shared: y.txt"
-  [ -z "$stderr" ]
+  k=$(printf '%s\n' "$output" | grep -c '^conflict: ')
+  err_is "$MOVED" "quorum-overlap: $k path(s) conflict between feat/mine and main"
 }
 
 @test "base mode: conflict only in left-out paths" {
@@ -658,7 +680,7 @@ odd_failed() {
   ov --task mine base main
   [ "$status" -eq 0 ]
   out_is "branch: feat/mine" "base: moved" "shared: f.txt"
-  [ -z "$stderr" ]
+  err_is "$MOVED"
 }
 
 @test "base mode: older git" {
@@ -671,7 +693,8 @@ odd_failed() {
   run --separate-stderr env PATH="$shim:$PATH" "$BIN/quorum-overlap" --task mine base main
   [ "$status" -eq 3 ]
   out_is "branch: feat/mine" "base: moved" "shared: f.txt"
-  one_stderr_line
+  [ "$(printf '%s\n' "$stderr" | grep -c '')" -eq 2 ]
+  [ "${stderr%%"$NL"*}" = "$MOVED" ]
   says "2.37.0"
   if grep -q 'merge-tree' "$GIT_LOG"; then echo "the merge was tried: $(grep 'merge-tree' "$GIT_LOG")"; return 1; fi
 }
@@ -687,7 +710,7 @@ odd_failed() {
   ov --task mine base main
   [ "$status" -eq 0 ]
   out_is "branch: feat/mine" "base: moved"
-  one_stderr_line
+  err_is "$MOVED" "quorum-overlap: 1 changed and 0 conflicting path(s) with a tab or newline$UNPRINTED"
   # Both sides changed the one file: it is counted once.
   says "1 changed and 0 conflicting path(s) with a tab or newline"
 }
@@ -703,7 +726,8 @@ odd_failed() {
   ov --task mine base main
   [ "$status" -eq 1 ]
   out_is "branch: feat/mine" "base: moved"
-  one_stderr_line
+  err_is "$MOVED" "quorum-overlap: 1 changed and 1 conflicting path(s) with a tab or newline$UNPRINTED" \
+    "quorum-overlap: 1 path(s) conflict between feat/mine and main"
   says "1 changed and 1 conflicting path(s) with a tab or newline"
 }
 
@@ -721,7 +745,7 @@ odd_failed() {
   ov --task mine base main
   [ "$status" -eq 0 ]
   out_is "branch: feat/mine" "base: moved"
-  one_stderr_line
+  err_is "$MOVED" "quorum-overlap: 2 changed and 0 conflicting path(s) with a tab or newline$UNPRINTED"
   # Each side's diff is read: the path only the default branch changed counts, and the shared one counts once.
   says "2 changed and 0 conflicting path(s) with a tab or newline"
 }
@@ -741,7 +765,12 @@ odd_failed() {
     [ "$status" -eq 2 ]
     [ -z "$output" ]
     one_stderr_line
-    says "usage: quorum-overlap"
+    case "$args" in
+      "base main") reason="base needs --task SLUG" ;;
+      "--task mine base") reason="base needs one REF, got 0" ;;
+      *) reason="base needs one REF, got 2" ;;
+    esac
+    usage_said "$reason"
   done
   ov --task ../x base main
   [ "$status" -eq 2 ]
@@ -797,7 +826,7 @@ earlier_list() {
   ov --task mine base main
   [ "$status" -eq 1 ]
   out_is "branch: feat/mine" "base: moved" "shared: CHANGELOG.md" "conflict: CHANGELOG.md"
-  [ -z "$stderr" ]
+  err_is "$MOVED" "quorum-overlap: 1 path(s) conflict between feat/mine and main"
 }
 
 @test "branch mode: with no changelog.d/, a shared CHANGELOG.md is a row" {
@@ -836,7 +865,7 @@ earlier_list() {
   ov conflict feat/mine main
   [ "$status" -eq 1 ]
   [ "$output" = "CHANGELOG.md" ]
-  [ -z "$stderr" ]
+  err_is "quorum-overlap: the merge of feat/mine and main conflicts in 1 path(s)"
 }
 
 @test "conflict mode: the default branch's changelog.d decides, not the checkout's" {
@@ -852,7 +881,7 @@ earlier_list() {
   ov conflict feat/mine "$mainwas"
   [ "$status" -eq 1 ]
   [ "$output" = "CHANGELOG.md" ]
-  [ -z "$stderr" ]
+  err_is "quorum-overlap: the merge of feat/mine and $mainwas conflicts in 1 path(s)"
 
   # (b) main has changelog.d/; the checkout, side2, removed it: CHANGELOG.md is left out.
   fragments_on_main
@@ -942,5 +971,304 @@ earlier_list() {
   run --separate-stderr env CLAUDE_PROJECT_DIR="$other" "$BIN/quorum-overlap" conflict feat/mine main
   [ "$status" -eq 1 ]
   [ "$output" = "CHANGELOG.md" ]
+  err_is "quorum-overlap: the merge of feat/mine and main conflicts in 1 path(s)"
+}
+
+ONE="give one of plan, branch, conflict or base"
+EACH="quorum-overlap: no other task's branch was compared (each was skipped or has merged)"
+# usage_is REASON ARGS...: run the helper with ARGS; it exits 2, prints nothing on stdout, and its stderr is the one
+# usage-error line for REASON.
+usage_is() {
+  local reason=$1
+  shift
+  ov "$@"
+  [ "$status" -eq 2 ] || { echo "exit $status for: $*"; return 1; }
+  [ -z "$output" ] || { echo "stdout for: $*: $output"; return 1; }
+  usage_said "$reason"
+}
+
+@test "explains: --help and -h print the header, outside a git repo" {
+  norepo="$BATS_TEST_TMPDIR/norepo"
+  mkdir "$norepo"
+  want=$(sed -n '2,/^set -euo pipefail$/p' "$BIN/quorum-overlap" | sed '$d' | sed -e 's/^# //' -e 's/^#$//')
+  first=$(sed -n 2p "$BIN/quorum-overlap")
+  for flag in --help -h; do
+    run --separate-stderr env GIT_CEILING_DIRECTORIES="$BATS_TEST_TMPDIR" \
+      bash -c 'cd "$1" && shift && "$@"' _ "$norepo" "$BIN/quorum-overlap" "$flag"
+    [ "$status" -eq 0 ]
+    [ -z "$stderr" ]
+    [ "$output" = "$want" ]
+    [ "${lines[0]}" = "${first#\# }" ]
+    printf '%s\n' "$output" | grep -q '^  quorum-overlap conflict REF REF'
+    printf '%s\n' "$output" | grep -q '^Exit codes:'
+  done
+}
+
+@test "explains: help starts with the mode to run first, examples and what in conflict means" {
+  ov --help
+  [ "$status" -eq 0 ]
+  # The start block: from the help's third line (after the first line and a blank one) to the full usage list.
+  start=$(printf '%s\n' "$output" | sed -n '3,/^  quorum-overlap \[--task SLUG\] plan /p')
+  first="Start here: \`quorum-overlap branch\` compares this task's branch with each other unmerged task's branch"
+  [ "$(printf '%s\n' "$start" | sed -n 1p)" = "$first, and tries" ]
+  printf '%s\n' "$start" | grep -q '^  quorum-overlap branch '
+  printf '%s\n' "$start" | grep -q '^  quorum-overlap --task SLUG branch '
+  printf '%s\n' "$start" | grep -q '^  quorum-overlap conflict main HEAD '
+  printf '%s\n' "$start" | grep -q '^A shared file is "in conflict" when the merge conflicts in that path, or when one'
+  # With no active task, the start block says how to name one.
+  printf '%s\n' "$start" | grep -q 'With no active task, name one with --task SLUG: a task.s slug is the name of its$'
+  printf '%s\n' "$start" | grep -q '^folder under \.tasks/\.$'
+}
+
+@test "explains: with no active task, plan and branch say to name one with --task SLUG" {
+  task mine
+  for mode in branch plan; do
+    ov "$mode"
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+    err_is "quorum-overlap: no active task; name one with --task SLUG, the name of its folder under .tasks/"
+  done
+}
+
+@test "explains: help wins over an unknown word, two commands, a missing command and a bad slug" {
+  ov --help
+  help=$output
+  [ -n "$help" ]
+  for args in "bogus --help" "plan branch --help" "--task ../x --help" "--task x --help" "plan --help" "-h bogus"; do
+    echo "args: $args"
+    # shellcheck disable=SC2086
+    ov $args
+    [ "$status" -eq 0 ]
+    [ -z "$stderr" ]
+    [ "$output" = "$help" ]
+  done
+}
+
+@test "explains: --task --help is a missing slug, conflict --help main is a ref" {
+  usage_is "--task needs a SLUG" --task --help
+  ov conflict --help main
+  [ "$status" -eq 2 ]
+  [ -z "$output" ]
+  err_is "quorum-overlap: not a commit: --help"
+}
+
+@test "explains: usage errors for words and commands" {
+  usage_is "--task needs a SLUG" --task
+  usage_is "--task needs a SLUG" --task ''
+  usage_is "--task needs a SLUG" --task -x
+  usage_is "unknown argument: bogus" bogus
+  usage_is "$ONE" plan branch
+  usage_is "$ONE" branch plan
+  usage_is "$ONE" plan conflict a b
+  usage_is "$ONE" plan base main
+  usage_is "$ONE" --task x plan conflict a b
+  usage_is "$ONE"
+}
+
+@test "explains: usage errors for conflict and base" {
+  usage_is "conflict takes no --task" --task x conflict a b
+  usage_is "conflict needs two REFs, got 1" conflict main
+  usage_is "conflict needs two REFs, got 3" conflict a b c
+  usage_is "base needs --task SLUG" base main
+  usage_is "base needs --task SLUG" base
+  usage_is "base needs one REF, got 0" --task x base
+  usage_is "base needs one REF, got 2" --task x base a b
+}
+
+@test "explains: conflict mode counts the paths the merge conflicts in" {
+  branch_edit feat/a main f.txt 1 a
+  branch_edit feat/a main g.txt 1 a
+  branch_edit feat/b main f.txt 1 b
+  branch_edit feat/b main g.txt 1 b
+  branch_edit feat/c main f.txt 9 c
+
+  ov conflict feat/a feat/b
+  [ "$status" -eq 1 ]
+  out_is f.txt g.txt
+  err_is "quorum-overlap: the merge of feat/a and feat/b conflicts in 2 path(s)"
+
+  ov conflict feat/a feat/c
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
   [ -z "$stderr" ]
+}
+
+@test "explains: base mode says the base moved, then counts the conflicts" {
+  task mine
+  branch_edit feat/mine main f.txt 1 mine
+  branch_edit main main f.txt 1 main
+
+  ov --task mine base main
+  [ "$status" -eq 1 ]
+  out_is "branch: feat/mine" "base: moved" "shared: f.txt" "conflict: f.txt"
+  err_is "$MOVED" "quorum-overlap: 1 path(s) conflict between feat/mine and main"
+}
+
+@test "explains: a tab-named conflicting path counts" {
+  task mine
+  name=$(printf 't\tab.txt')
+  nine=$(printf '%s\n' 1 2 3 4 5 6 7 8 9)
+  odd_edit main "$name" "$nine" || odd_failed
+  git branch feat/mine main
+  for f in "$name" f.txt; do
+    odd_edit feat/mine "$f" "$(printf '%s\n' mine 2 3 4 5 6 7 8 9)" || odd_failed
+    odd_edit main "$f" "$(printf '%s\n' main 2 3 4 5 6 7 8 9)" || odd_failed
+  done
+
+  ov conflict feat/mine main
+  [ "$status" -eq 1 ]
+  out_is f.txt
+  err_is "quorum-overlap: 1 conflicting path(s) with a tab or newline in the name are not printed" \
+    "quorum-overlap: the merge of feat/mine and main conflicts in 2 path(s)"
+
+  ov --task mine base main
+  [ "$status" -eq 1 ]
+  out_is "branch: feat/mine" "base: moved" "shared: f.txt" "conflict: f.txt"
+  err_is "$MOVED" "quorum-overlap: 1 changed and 1 conflicting path(s) with a tab or newline$UNPRINTED" \
+    "quorum-overlap: 2 path(s) conflict between feat/mine and main"
+
+  # On exit 3 no merge is tried: the base-moved line, then the unprintable one, then the one naming the version.
+  shim="$BATS_TEST_TMPDIR/old-git"; old_git "$shim"
+  run --separate-stderr env PATH="$shim:$PATH" "$BIN/quorum-overlap" --task mine base main
+  [ "$status" -eq 3 ]
+  out_is "branch: feat/mine" "base: moved" "shared: f.txt"
+  err_is "$MOVED" "quorum-overlap: 1 changed and 0 conflicting path(s) with a tab or newline$UNPRINTED" \
+    "quorum-overlap: conflict check skipped: git 2.37.0 is older than 2.38"
+}
+
+@test "explains: base moved on exit 0 and 3, first" {
+  task mine
+  branch_edit feat/mine main f.txt 1 mine
+  branch_edit main main g.txt 1 main
+
+  ov --task mine base main
+  [ "$status" -eq 0 ]
+  out_is "branch: feat/mine" "base: moved"
+  err_is "$MOVED"
+
+  branch_edit main main f.txt 1 main
+  shim="$BATS_TEST_TMPDIR/old-git"; old_git "$shim"
+  run --separate-stderr env PATH="$shim:$PATH" "$BIN/quorum-overlap" --task mine base main
+  [ "$status" -eq 3 ]
+  out_is "branch: feat/mine" "base: moved" "shared: f.txt"
+  err_is "$MOVED" "quorum-overlap: conflict check skipped: git 2.37.0 is older than 2.38"
+}
+
+@test "explains: no base-moved line when base exits 2 after base: moved" {
+  task mine
+  branch_edit feat/mine main f.txt 1 mine
+  branch_edit main main f.txt 1 main
+  shim="$BATS_TEST_TMPDIR/no-merge"; merge_tree_fails "$shim"
+
+  run --separate-stderr env PATH="$shim:$PATH" "$BIN/quorum-overlap" --task mine base main
+  [ "$status" -eq 2 ]
+  out_has "base: moved"
+  err_is "quorum-overlap: git could not try the merge of feat/mine and main"
+}
+
+@test "explains: no other task has a branch" {
+  task a b
+  branch_edit feat/a main f.txt 1 a
+
+  ov --task a branch
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  err_is "quorum-overlap: no other task has a branch, so nothing was compared; $(alone a)"
+  header_alone a
+}
+
+@test "explains: no file shared, n compared, in plan and branch modes" {
+  task mine other idle
+  branch_edit feat/mine main f.txt 1 mine
+  branch_edit feat/other main g.txt 1 other
+  git branch feat/idle main
+
+  ov --task mine branch
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  err_is "quorum-overlap: no file shared with the other tasks' branches (2 compared); $(alone mine)"
+  header_alone mine
+
+  # Plan mode, with a planned file no other task changed; idle, with no branch, is not compared.
+  git branch -D -q feat/idle
+  printf '# quorum-files 1 head=x base=- since=- recorded=1\nM\t1\t1\tf.txt\t-\t1\t-\n' > .tasks/mine/files.tsv
+  ov --task mine plan
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  err_is "quorum-overlap: no file shared with the other tasks' branches (1 compared); $(alone mine)"
+  header plan mine
+  [ "$(rows mine)" -eq 1 ]
+
+  # A planned file another task changed: a row, and no such line.
+  printf '# quorum-files 1 head=x base=- since=- recorded=1\nM\t1\t1\tg.txt\t-\t1\t-\n' > .tasks/mine/files.tsv
+  ov --task mine plan
+  [ "$status" -eq 0 ]
+  [ "$(rows mine)" -eq 2 ]
+  not_says "header alone"
+  [ -z "$stderr" ]
+}
+
+@test "explains: a merged task is not counted" {
+  task mine other idle
+  "$BIN/quorum-state" --task other set pr https://example.com/o/r/pull/12
+  branch_edit feat/mine main f.txt 1 mine
+  branch_edit feat/other main f.txt 9 other
+  branch_edit feat/idle main g.txt 1 idle
+  shim="$BATS_TEST_TMPDIR/gh"; mkdir -p "$shim"
+  printf '#!/bin/sh\necho MERGED\n' > "$shim/gh"; chmod +x "$shim/gh"
+
+  # other shares f.txt and has merged; idle shares nothing.
+  run --separate-stderr env PATH="$shim:$PATH" "$BIN/quorum-overlap" --task mine branch
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  err_is "quorum-overlap: no file shared with the other tasks' branches (1 compared); $(alone mine)"
+  header_alone mine
+
+  # With only the merged task left.
+  git branch -D -q feat/idle
+  run --separate-stderr env PATH="$shim:$PATH" "$BIN/quorum-overlap" --task mine branch
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  err_is "$EACH; $(alone mine)"
+  header_alone mine
+}
+
+@test "explains: an all-skipped run" {
+  task mine orphan
+  branch_edit feat/mine main f.txt 1 mine
+  git checkout -q --orphan feat/orphan
+  git commit -qm orphan
+  git checkout -q main
+
+  ov --task mine branch
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  skipped="quorum-overlap: skipped task orphan (feat/orphan): no merge-base with main, or its files could not be listed"
+  err_is "$skipped" "$EACH; $(alone mine)"
+  header_alone mine
+}
+
+@test "explains: a task whose merge git cannot try is not counted" {
+  task mine other
+  branch_edit feat/mine main f.txt 1 mine
+  branch_edit feat/other main f.txt 9 other
+  shim="$BATS_TEST_TMPDIR/no-merge"; merge_tree_fails "$shim"
+
+  run --separate-stderr env PATH="$shim:$PATH" "$BIN/quorum-overlap" --task mine branch
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  err_is "quorum-overlap: skipped task other (feat/other): git could not try the merge with feat/mine" \
+    "$EACH; $(alone mine)"
+  header_alone mine
+}
+
+@test "explains: plan with no files.tsv says how to write it" {
+  task mine
+
+  ov --task mine plan
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  want="quorum-overlap: no files.tsv for task mine, so there are no plan files to compare;"
+  err_is "$want run quorum-files record --task mine to write it"
+  [ ! -e .tasks/mine/overlap.tsv ]
 }

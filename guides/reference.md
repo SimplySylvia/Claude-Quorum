@@ -46,6 +46,8 @@ The commands:
   PATH of your own terminal: to run it by hand, ask Claude to run it.
 - `quorum-overlap --task <slug> base <ref>` compares the task's branch with `<ref>`, the commit the default branch is
   at. The PR draft runs it for the base check.
+- `quorum-overlap --help` (or `-h`) prints the usage, what each mode prints and the exit codes: the header of
+  `bin/quorum-overlap`.
 
 Which files a branch changes:
 
@@ -190,6 +192,7 @@ For reference, the helpers behind these checks:
   invalid slug or ref, no branch, no merge-base, no readable default branch or a git failure, never "clean"; 3 git
   older than 2.38, so no merge was tried after the `shared:` lines (stderr names the version). It writes no file,
   reads no `files.tsv` and never fetches.
+  On exit 1 a last stderr line counts the conflicting paths (`<k> path(s) conflict between <branch> and <ref>`).
 - The merged-base check's worktree is `.tasks/.worktrees/merge-<slug>`, and its answer (`Merged-base check: PASS`,
   `FAIL` or `NOT CHECKED (<reason>)`) is in `.tasks/<slug>/proof-merge.md`.
 
