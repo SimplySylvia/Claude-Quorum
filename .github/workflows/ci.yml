@@ -45,7 +45,7 @@ jobs:
       - name: Install Claude Code
         run: npm install -g @anthropic-ai/claude-code
       - name: Validate plugin and marketplace
-        run: claude plugin validate --strict .
+        run: assets/src/validate-strict.sh .
       - name: Dashboard tests
         run: claude plugin test .
 

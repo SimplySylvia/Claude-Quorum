@@ -10,7 +10,7 @@ Hooks read JSON on stdin, so tests feed fixture hook input and check the exit co
 bats -r tests/                                # every hook, bin/ helper, and the stage steps
 assets/src/run-bats.sh -r tests/              # bats in parallel when GNU parallel is installed
 shellcheck hooks/*.sh bin/* libexec/* evals/run.sh evals/_fixture/make.sh evals/*/scaffold.sh assets/src/*.sh
-claude plugin validate --strict .             # manifest, paths, marketplace, the dashboard module; warnings fail
+assets/src/validate-strict.sh .               # claude plugin validate --strict; warnings fail but the bin/ one
 claude plugin test .                          # the dashboard's tests in tests/dashboard/, against the engine
 ```
 
