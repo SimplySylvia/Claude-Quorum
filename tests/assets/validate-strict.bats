@@ -5,6 +5,7 @@ load ../helpers
 # a stub `claude` first on PATH that prints canned output and exits with a given status.
 
 BIN_WARN="    ❯ bin: claude.ai refuses a plugin with files in its bin/ folder, though Claude Code loads it."
+FAILED="✘ Validation failed (--strict treats warnings as errors)"
 
 # stub STATUS LINE...: a `claude` that prints each LINE and exits STATUS.
 stub() {
@@ -28,34 +29,34 @@ stub() {
 }
 
 @test "validate-strict passes when the bin/ warning is the only finding" {
-  stub 1 "⚠ Found 1 warning:" "$BIN_WARN" "✘ Validation failed (--strict treats warnings as errors)"
+  stub 1 "⚠ Found 1 warning:" "$BIN_WARN" "$FAILED"
   run "$REPO_ROOT/assets/src/validate-strict.sh" .
   [ "$status" -eq 0 ]
   [[ "$output" == *"the only warning is the bin/ one"* ]] || return 1
 }
 
 @test "validate-strict passes with listing lines marked like findings beside the bin/ warning" {
-  stub 1 "    ❯ skills: quorum:build" "    ❯ bin: quorum-state" "⚠ Found 1 warning:" "$BIN_WARN"     "✘ Validation failed (--strict treats warnings as errors)"
+  stub 1 "    ❯ skills: quorum:build" "    ❯ bin: quorum-state" "⚠ Found 1 warning:" "$BIN_WARN" "$FAILED"
   run "$REPO_ROOT/assets/src/validate-strict.sh" .
   [ "$status" -eq 0 ]
 }
 
 @test "validate-strict fails on any other warning" {
-  stub 1 "⚠ Found 1 warning:" "    ❯ name: something else" "✘ Validation failed (--strict treats warnings as errors)"
+  stub 1 "⚠ Found 1 warning:" "    ❯ name: something else" "$FAILED"
   run "$REPO_ROOT/assets/src/validate-strict.sh" .
   [ "$status" -eq 1 ]
 }
 
 @test "validate-strict fails on the bin/ warning beside another warning" {
   stub 1 "⚠ Found 2 warnings:" "$BIN_WARN" "    ❯ name: something else" \
-    "✘ Validation failed (--strict treats warnings as errors)"
+    "$FAILED"
   run "$REPO_ROOT/assets/src/validate-strict.sh" .
   [ "$status" -eq 1 ]
 }
 
 @test "validate-strict fails on a marketplace warning beside the plugin's bin/ warning" {
   stub 1 "Validating marketplace manifest: x" "⚠ Found 1 warning:" "    ❯ plugins[0]: something else" \
-    "Validating plugin: y" "⚠ Found 1 warning:" "$BIN_WARN" "✘ Validation failed (--strict treats warnings as errors)"
+    "Validating plugin: y" "⚠ Found 1 warning:" "$BIN_WARN" "$FAILED"
   run "$REPO_ROOT/assets/src/validate-strict.sh" .
   [ "$status" -eq 1 ]
 }
