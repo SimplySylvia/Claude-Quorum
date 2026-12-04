@@ -62,8 +62,10 @@ file() { call "$1" "$2" "$(jq -n --arg p "$3" '{file_path: $p}')"; }
 @test "read-only agents can't change the repository; the builder and the blind user can" {
   for a in code-reviewer spec-reviewer security-reviewer pattern-auditor docs-auditor a11y-auditor friction-triager planner pr-writer verifier-voter source-verifier prover; do
     run file "$a" Write app/report.py;                   [ "$status" -eq 2 ]
-    run sh "$a" 'echo x > app/new.py';                   [ "$status" -eq 2 ]
-    run sh "$a" "sed -i s/1/2/ app/report.py";           [ "$status" -eq 2 ]
+    # the prover and the a11y auditor run checks that write their own output; the others never write
+    want=2; case "$a" in prover|a11y-auditor) want=0 ;; esac
+    run sh "$a" 'python3 app/report.py export > app/out.csv'; [ "$status" -eq "$want" ]
+    run sh "$a" "sed -i s/1/2/ app/report.py";           [ "$status" -eq "$want" ]
     run sh "$a" 'git commit -am x';                      [ "$status" -eq 2 ]
     run sh "$a" 'git stash';                             [ "$status" -eq 2 ]
     run sh "$a" 'git diff main...HEAD | head -50';       [ "$status" -eq 0 ]

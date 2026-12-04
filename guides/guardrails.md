@@ -40,7 +40,8 @@
   `git push`, open or merge a pull request, or post to GitHub, and neither can the main conversation of a
   `/quorum:run` session; where a run or a `/quorum:review` has happened, posting a comment from the main
   conversation asks you first, in every permission mode. Every agent but the builder, the researcher and the blind
-  user is read-only: no edits to the repository, no Bash writes into it, no git command that changes the tree. The
+  user is read-only: no edits to the repository, no Bash writes into it (the prover and the accessibility auditor
+  excepted, since the checks they run may write output), no git command that changes the tree. The
   prover's `reset` and `checkout` work only in its own worktree under `.tasks/.worktrees/`. No agent can write a
   task's `state.md`, proofs, `verify-pass`, or saved reports, or change state with `quorum-state`. Reviewers and
   auditors can't read the builder's report, the state log, the proofs, or earlier rounds' findings.

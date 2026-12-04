@@ -12,7 +12,8 @@
 #   2. Read-only agents don't write. For every Quorum agent except the builder, the researcher and the blind user
 #      (who runs the app as a user would): Edit, Write and NotebookEdit of a file in the repository outside .tasks/;
 #      Bash commands that write one; and git commands that change the tree or the history. The prover may run those
-#      git commands only in its own worktree, .tasks/.worktrees/.
+#      git commands only in its own worktree, .tasks/.worktrees/. The prover and the a11y auditor run the repo's
+#      own checks and scans, which may write output files, so their Bash writes aren't read; their edits and git are.
 #   3. No agent writes the files that decide "done". For every Quorum agent: Edit, Write, or a Bash write of a
 #      task's state.md, proof-*.md or verify-pass, or of anything under its review/, plan-review/, spec-review/ or
 #      blind/ folders (the report hook saves reports there without a tool call), and quorum-state set, push, clear,
@@ -282,7 +283,8 @@ EOF
         block "this command writes .tasks/$rel: an agent doesn't write a task's state, proofs, or saved reports." \
           "The pipeline writes these: a hook saves your report from your final reply, and the session that started you records the state."
       fi
-      if [ "$read_only" = 1 ] && rel=$(in_repo "$target" "$base"); then
+      # the prover and the a11y auditor run checks and scans that may write their own output
+      if [ "$read_only" = 1 ] && [ "$role" != prover ] && [ "$role" != a11y-auditor ] && rel=$(in_repo "$target" "$base"); then
         block "this command writes $rel, and $who reads the repository and never changes it." "Report what should change; the builder makes the change."
       fi
     done <<EOF
