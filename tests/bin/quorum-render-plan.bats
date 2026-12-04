@@ -1518,6 +1518,13 @@ if (mode === 'tab') {
       got = await current()
       if (got !== href) fails.push(`${w}: after following ${href} ${got || 'nothing'} is current`)
     }
+    // Opened at a fragment, with the folds as they load, the link to that fragment is current: a step card in a closed fold
+    // and a section near the end.
+    for (const hash of ['#step-2', '#risks']) {
+      await go(hash)
+      got = await current()
+      if (got !== hash) fails.push(`${w}: opened at ${hash} ${got || 'nothing'} is current`)
+    }
   }
 } else if (mode === 'reflow') {
   // At 320 CSS px with every fold open, no element makes the page wider than the viewport (WCAG 1.4.10).
