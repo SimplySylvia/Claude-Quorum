@@ -23,7 +23,7 @@ import type { StepLine, TreeChange, TreeEdit, TreePart } from './tree'
 import { isClosed, isFrontier, isHandoffOf, isMapSlug, isSessionId, joinGists, mapPhase, mapStepper, mapWaits, mergedCount, nextStates, nowTicket, parseMapMd, parseTaskStates, parseTasksMd, parseTicket, readyTasks, statesOf, taskDots, taskRow, taskState, ticketOrder, ticketRow, ticketSummary, wrapWhole } from './map'
 import { BUTTON_FRAME, endedText, fitRun, gateNow, parseRunMarker, runCardRows, runCommand, runForms, runToast, runView, stoppedAt, stoppedText, stripControls, waitingText, withSlug } from './run'
 import type { RunTurn } from './run'
-import { coverageOf, criteriaRows, fileHref, fileMark, historyRows, planHeader, plannedFiles, planViewOf, riskRows, stepFindings as planStepFindings, waveRows } from './plan-view'
+import { coverageOf, criteriaRows, fileHref, fileMark, historyRows, planHeader, plannedFiles, planViewOf, riskRows, stepFindings as planStepFindings, stepList, waveRows } from './plan-view'
 
 const PANE = 'quorum-dashboard'
 const COMMAND = 'quorum-dashboard'
@@ -1357,8 +1357,6 @@ export const register: Register = (on, options) => {
         {j === 0 && l.startsWith(`${label}:`) ? [<Text key="label" dimColor>{`${label}:`}</Text>, <Text key="text">{l.slice(label.length + 1)}</Text>] : <Text>{l}</Text>}
       </Box>
     ))
-    // `step 3`, `steps 2, 4`, or `no step`.
-    const stepList = (ns: number[]) => (ns.length === 0 ? 'no step' : `${ns.length === 1 ? 'step' : 'steps'} ${ns.join(', ')}`)
     const v = tab?.view ?? null
     if (!v || v.plan.steps.length === 0) {
       return <Box key="plan:empty" borderStyle="round" flexDirection="column" paddingX={1}>{planProse('empty', 'No plan to show yet.', 0)}</Box>

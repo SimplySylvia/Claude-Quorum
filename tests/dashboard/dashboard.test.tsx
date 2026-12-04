@@ -10176,6 +10176,19 @@ test('the Plan header counts covered requirements and flags open questions and c
   expect(h.rows).toEqual(['No plan to show yet.'])
 })
 
+test('the Plan pane draws a wrapped Approach whole, its continuation line included', async ($, on) => {
+  // plan.md's Approach goes on to an indented second line; the pane reads it whole, as plan.html does, where a
+  // one-line read of the head stopped at the first line.
+  const wrapped = PLAN_TAB.replace('the header and the docs.', 'the header and the docs.\n  The wrapped line ends approach-continuation-control.')
+  expect(wrapped).not.toBe(PLAN_TAB)
+  world(on, planRepo('PLANNING', wrapped))
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  const pane = await $.ui.mount(planPaneAt(120))
+  const rows = (await pane.findAll({ type: 'Box' })).filter(b => b.key?.startsWith('planrow:plan:approach-')).map(drawingText)
+  await pane.unmount()
+  expect(rows.join(' ')).toBe('Four steps. The route comes first, then the writer, the header and the docs. The wrapped line ends approach-continuation-control.')
+})
+
 // The Plan pane at `columns`: each drawn row (a `planrow:` Box) as its text, and the pane itself (unmount it).
 async function planDrawn($: Engine, columns = 50) {
   const pane = await $.ui.mount(planPaneAt(columns))

@@ -84,7 +84,7 @@ copy with `/plugin marketplace update`.
 - **The Plan tab's model moved into `plan-md.js`,** so the page and the pane count with one model:
   `planViewOf` through `historyRows`, with a new `criteriaCounts` (mapped, left out and total ticket criteria) and
   `parseRequirements` for rd.md's requirements, which `parseSpec` now uses. The old modules re-export them under
-  their old names, and the pane draws what it drew before.
+  their old names, and the pane draws what it drew before, except for a wrapped head field (see Fixed).
 - **New readers in `plan-md.js`.** `parseFileList`, `keptFindings`, `stripControls` and the step-span match
   `findingsInSpan` moved into it (their old modules re-export them), and it adds `parseTicketMd` for ticket.md,
   `parseTicketCriteria` for rd.md's `## Ticket criteria`, and `planWaves` for the build waves. `keptFindings` keeps
@@ -102,6 +102,10 @@ copy with `/plugin marketplace update`.
   and stays a dim planned row; a folder or a path not at HEAD keeps `M` or `A`.
 
 ### Fixed
+
+- **A wrapped Approach, Slug or Risk tier in plan.md is read whole.** `parsePlan` used to read a head field's
+  first line only, so the Plan pane cut an Approach that went on to an indented line after that line. It now
+  joins the field's indented continuation lines, as it reads any other bullet, in the Plan pane and in plan.html.
 
 - **`quorum-plan show` and `mechanical` no longer exit 141 on a plan with a large Steps section.** With more than
   the pipe buffer of plan after the step, the reader exited early and its writer died of SIGPIPE, so `show N` printed

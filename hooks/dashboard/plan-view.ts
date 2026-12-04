@@ -3,7 +3,7 @@
 
 import { slashes } from './plan-md.js'
 
-export { coverageOf, criteriaCounts, criteriaRows, fileMark, historyRows, planHeader, plannedFiles, planStepFindings as stepFindings, planViewOf, riskRows, waveRows } from './plan-md.js'
+export { coverageOf, criteriaCounts, criteriaRows, fileMark, historyRows, planHeader, plannedFiles, planStepFindings as stepFindings, planViewOf, riskRows, stepList, waveRows } from './plan-md.js'
 
 // An absolute path as a file:// URL: backslashes read as `/`, a `/` put before a leading drive letter, then
 // percent-encoded with encodeURI, and `#` and `?`, which encodeURI keeps, escaped too, so neither ends the path.

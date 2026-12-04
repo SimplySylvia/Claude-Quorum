@@ -63,8 +63,6 @@ function markdown(el, text, label) {
   return el
 }
 
-const stepsText = ns => `${ns.length === 1 ? 'step' : 'steps'} ${ns.join(', ')}`
-
 // ---- The header: the title, the risk tier and step count, the pills, and the Checks changes list.
 
 function drawHeader(v) {
@@ -162,7 +160,7 @@ function stepCard(v, s) {
   const text = value => h('dd', null, value)
   const list = items => h('dd', null, h('ul', null, items))
   if (s.why !== '') field('Why', markdown(h('dd'), s.why, `Why, step ${s.n}`))
-  if (s.dependsOn.length > 0) field('Depends on', text(stepsText(s.dependsOn)))
+  if (s.dependsOn.length > 0) field('Depends on', text(stepList(s.dependsOn)))
   if (s.commit !== '') field('Commit', text(s.commit))
   if (s.reuses !== '') field('Reuses', text(s.reuses))
   if (s.convention !== '') field('Convention', text(s.convention))
@@ -184,7 +182,7 @@ function stepCard(v, s) {
     blocks.push(code('Diff', s.n, s.diff.code, true))
   }
   return h('details', { id: `step-${s.n}`, class: 'step' },
-    h('summary', null, h('h3', null, `${s.n}. ${s.title}`), s.dependsOn.length > 0 ? h('span', { class: 'waits' }, `after ${stepsText(s.dependsOn)}`) : null),
+    h('summary', null, h('h3', null, `${s.n}. ${s.title}`), s.dependsOn.length > 0 ? h('span', { class: 'waits' }, `after ${stepList(s.dependsOn)}`) : null),
     fields.length > 0 ? h('dl', null, fields) : null,
     blocks)
 }
@@ -214,8 +212,7 @@ function mdList(texts, label) {
 
 const stepsCell = r => {
   if (r.mark === '−') return ''
-  if (r.steps.length === 0) return 'no step'
-  return r.waitsOn.length > 0 ? `${stepsText(r.steps)}; waits on ${stepsText(r.waitsOn)}` : stepsText(r.steps)
+  return r.waitsOn.length > 0 ? `${stepList(r.steps)}; waits on ${stepList(r.waitsOn)}` : stepList(r.steps)
 }
 
 function criteria(v) {
@@ -249,7 +246,7 @@ function risks(v) {
   return fold('risks', 'Top risks', true,
     h('ul', { class: 'section-list' }, rows.map((r, i) => h('li', null,
       markdown(h('div', { class: 'md' }), r.text, `Risk ${i + 1}`),
-      r.steps.length > 0 ? h('p', { class: 'muted' }, stepsText(r.steps)) : null))))
+      r.steps.length > 0 ? h('p', { class: 'muted' }, stepList(r.steps)) : null))))
 }
 
 function fileChanges(v) {

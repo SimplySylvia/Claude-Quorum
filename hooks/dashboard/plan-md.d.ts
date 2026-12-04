@@ -31,6 +31,7 @@ export function planWaves(steps: Pick<ParsedStep, 'n' | 'dependsOn' | 'files'>[]
 
 // Helpers the Plan model shares with the dashboard.
 export function plural(n: number, word: string): string
+export function stepList(ns: number[]): string
 export function clip(text: string, max: number): string
 export function requirementTitle(text: string): string
 export function parseRequirements(rd: string): Requirement[]

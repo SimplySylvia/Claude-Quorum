@@ -516,6 +516,9 @@ export function planWaves(steps) {
 // `1 file`, `4 files`.
 export const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
 
+// `step 3`, `steps 2, 4`, or `no step`.
+export const stepList = ns => (ns.length === 0 ? 'no step' : `${ns.length === 1 ? 'step' : 'steps'} ${ns.join(', ')}`)
+
 export const clip = (text, max) => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text)
 
 // A requirement's short name: its bold lead ("**One shared helper.**"), or after a one-word label like

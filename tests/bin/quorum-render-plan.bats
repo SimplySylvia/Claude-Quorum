@@ -970,6 +970,65 @@ PY
   done
 }
 
+@test "the page draws with rd.md ticket.md and files.tsv empty" {
+  needs_chrome
+  : > "$T/rd.md"; : > "$T/ticket.md"; : > "$T/files.tsv"
+  render
+  [ "$status" -eq 0 ]
+  # A zero-byte file reaches the page as "", not null as a missing one does.
+  [ "$(data_json "$PAGE" | jq -c '[.rd, .ticket, .files, .ticketUrl]')" = '["","","",null]' ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<'PY'
+need([norm(e.text()) for e in byid("top").els("h1")] == ["Export the report as CSV"], "no h1")
+ids = {e.attrs.get("id") for e in doc.all()}
+need("ticket" not in ids, "a ticket card from an empty ticket.md")
+need("criteria" not in ids, "a criteria section from an empty rd.md")
+need("A added" not in byid("files").text(), "a files.tsv legend from an empty files.tsv")
+need(not [a for a in doc.all("a") if a.attrs.get("href") in ("#ticket", "#criteria")], "the nav links an absent section")
+cards = steps()
+need(len(cards) == 4 and "step-four-control" in norm(cards[3].elkids()[0].text()), "the step cards aren't drawn")
+need("history-positive-control" in MAIN.text(), "no history")
+PY
+}
+
+@test "a 600-line plan and a 900-character ticket summary render" {
+  needs_chrome
+  python3 - "$T" <<'PY'
+import sys
+d = sys.argv[1]
+path = d + "/plan.md"
+plan = open(path, encoding="utf-8").read()
+steps = "".join("%d. **Step %d%s** — `docs/s%d.md` · requirements: 4\n   - Why: step %d of many.\n   - Depends on: none\n"
+                "   - Commit: Step %d\n   - Kind: docs\n   - Trade-off: none.\n"
+                % (n, n, " last-step-control" if n == 95 else "", n, n, n) for n in range(5, 96))
+assert plan.count("\n## Docs\n") == 1
+open(path, "w", encoding="utf-8").write(plan.replace("\n## Docs\n", "\n" + steps + "\n## Docs\n"))
+summary = ("summary-start-control " + "a long ticket summary " * 50)[:879] + "x summary-end-control"
+assert len(summary) == 900
+path = d + "/ticket.md"
+ticket = open(path, encoding="utf-8").read()
+old = "> People need the report as a file\n> they can open in a spreadsheet.\n"
+assert ticket.count(old) == 1
+open(path, "w", encoding="utf-8").write(ticket.replace(old, "> " + summary + "\n"))
+open(d + "/summary.txt", "w", encoding="utf-8").write(summary)
+PY
+  [ "$(wc -l < "$T/plan.md")" -ge 600 ]
+  render
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+  round_trips "$PAGE" "$T"
+  dump_dom "$PAGE"
+  dom_py "$DOM" "$T/summary.txt" <<'PY'
+cards = steps()
+need(len(cards) == 95, "%d step cards" % len(cards))
+need("95. Step 95 last-step-control" in norm(cards[-1].elkids()[0].text()), "the last card is %r" % norm(cards[-1].elkids()[0].text()))
+summary = open(sys.argv[2], encoding="utf-8").read()
+got = [norm(p.text()) for p in byid("ticket").all("p") if p.attrs.get("class") == "summary"]
+need(got == [summary], "the ticket summary is %r" % [len(g) for g in got])
+need("history-positive-control" in MAIN.text(), "no history")
+PY
+}
+
 @test "hostile input never runs in the page with or without the CSP" {
   needs_chrome
   python3 - "$T" <<'PY'
