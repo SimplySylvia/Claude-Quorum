@@ -1,19 +1,29 @@
 #!/usr/bin/env bash
-# Write a task's plan.html: a read-only, offline page of its plan, to read while the plan is reviewed.
+# Write a task's plan.html, a read-only page of its plan that opens in a browser offline, and print its path.
 #
 #   quorum-render-plan [--task SLUG] [--out FILE]
 #
-# Reads the task's .tasks/<slug>/plan.md, and rd.md, ticket.md, files.tsv and plan-review/round-<n>/survivors.md for
-# each round n from 1 to state.md's plan_rounds when they exist, and writes the page to .tasks/<slug>/plan.html (or
-# FILE) through a temporary file beside it and mv. Prints the page's absolute path.
-# The page is skills/plan/templates/plan.html with, in place of its marker lines: a hash-based Content-Security-Policy,
-# the vendored DOMPurify and marked, the inputs as one JSON block whose every < is written \u003c, and
-# hooks/dashboard/plan-md.js and skills/plan/templates/plan-page.js in one module script. The inlined files go in
-# unchanged; any of them holding <script or </script (in any case) is refused. It fetches nothing and has no form.
-# Exit codes: 0 written; 1 no or empty plan.md, a missing or refused template part, no sha256 tool (openssl, shasum
-# or sha256sum), or a page it couldn't write; 2 a bad argument, an invalid slug, or no active task. A render that
-# fails without --out removes an earlier .tasks/<slug>/plan.html, so no stale page stays linked.
-# Without --task, the slug comes from quorum-active-task.
+#   --task SLUG   the task to render (default: the one the feat/SLUG or fix/SLUG branch names, else .tasks/.active)
+#   --out FILE    write the page to FILE instead of .tasks/SLUG/plan.html
+#   -h, --help    print this help
+#
+# Run it from the repo root or anywhere inside it; /quorum:plan runs it after each plan.md and review round. While
+# the plugin is enabled it is on Claude Code's Bash PATH; from a terminal, run it by its path. For example:
+#
+#   cd <repo> && PLUGIN_DIR/bin/quorum-render-plan --task report-csv
+#   open .tasks/report-csv/plan.html
+#
+# Exits 0 when written, 1 when it can't render (no plan.md, or a page it couldn't write), and 2 on a bad argument,
+# an invalid slug, or no active task, with one quorum-render-plan: line on stderr.
+
+# How it works. It reads the task's plan.md, and rd.md, ticket.md, files.tsv and plan-review/round-<n>/survivors.md
+# for each round n from 1 to state.md's plan_rounds when they exist, and writes the page through a temporary file
+# beside it and mv. The page is skills/plan/templates/plan.html with, in place of its marker lines: a hash-based
+# Content-Security-Policy, the vendored DOMPurify and marked, the inputs as one JSON block whose every < is written
+# \u003c, and hooks/dashboard/plan-md.js and skills/plan/templates/plan-page.js in one module script. The inlined files
+# go in unchanged; any of them holding <script or </script (in any case) is refused. It fetches nothing and has no
+# form. Exit 1 also covers a missing or refused template part and no sha256 tool (openssl, shasum or sha256sum). A
+# render that fails without --out removes an earlier .tasks/<slug>/plan.html, so no stale page stays linked.
 # Bash 3.2 compatible.
 set -euo pipefail
 
@@ -22,10 +32,19 @@ PLUGIN=$(cd "$HERE/.." && pwd)
 TEMPLATES="$PLUGIN/skills/plan/templates"
 SLUG_RE='^[A-Za-z0-9][A-Za-z0-9._-]*$'
 
-usage() { sed -n '2,/^# Bash 3.2/{s/^# \{0,1\}//;p;}' "$0"; }
+USAGE="usage: quorum-render-plan [--task SLUG] [--out FILE] (--help for more)"
+# The help: the header comment up to its first blank line, without its "# " marks and with PLUGIN_DIR as the
+# plugin's folder (ENVIRON and index/substr, as quorum-ticket does, so no character in the path is expanded).
+usage() {
+  QRP_DIR=$PLUGIN awk 'NR == 1 { next }
+    /^#/ { sub(/^# ?/, ""); i = index($0, "PLUGIN_DIR")
+           if (i) $0 = substr($0, 1, i - 1) ENVIRON["QRP_DIR"] substr($0, i + 10)
+           print; next }
+    { exit }' "$0"
+}
 say() { echo "quorum-render-plan: $*" >&2; }
 fail() { say "$*"; exit 1; }
-bad_usage() { say "$*"; usage >&2; exit 2; }
+bad_usage() { say "$*; $USAGE"; exit 2; }
 
 task=''
 out=''

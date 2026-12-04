@@ -203,17 +203,23 @@ FIXTURE_FILES="plan.md rd.md ticket.md files.tsv state.md plan-review"
   [ "$status" -eq 0 ]
   [[ $output == *"quorum-render-plan [--task SLUG] [--out FILE]"* ]]
   [ -z "$stderr" ]
+  # A usage block with an example to run by the script's own path, not the page's internals.
+  [[ $output == *"  cd <repo> && $REPO_ROOT/bin/quorum-render-plan --task report-csv"* ]]
+  [[ $output != *"Content-Security-Policy"* && $output != *"Bash 3.2"* && $output != *"#"* ]]
   run --separate-stderr "$RP" -h
   [ "$status" -eq 0 ]
   [[ $output == *"quorum-render-plan [--task SLUG] [--out FILE]"* ]]
+  # A bad argument gives one line naming it and the usage, not the whole help.
   run --separate-stderr "$RP" --bogus
   [ "$status" -eq 2 ]
   [ -z "$output" ]
-  [[ $stderr == *"quorum-render-plan [--task SLUG] [--out FILE]"* ]]
+  [ "$stderr" = "quorum-render-plan: unknown argument: --bogus; usage: quorum-render-plan [--task SLUG] [--out FILE] (--help for more)" ]
   run --separate-stderr "$RP" --task
   [ "$status" -eq 2 ]
+  [ "$stderr" = "quorum-render-plan: --task needs a slug; usage: quorum-render-plan [--task SLUG] [--out FILE] (--help for more)" ]
   run --separate-stderr "$RP" --task "$SLUG" --out
   [ "$status" -eq 2 ]
+  [ "$stderr" = "quorum-render-plan: --out needs a file; usage: quorum-render-plan [--task SLUG] [--out FILE] (--help for more)" ]
   [ ! -e "$PAGE" ]
 }
 
@@ -1041,6 +1047,22 @@ need(lists.get("flow-label") == ["browser → report route: GET /report.csv", "r
 need(lists.get("contract-label") == ["Endpoint: GET /report.csv", "Response (backend): the rows as CSV, with a header row"], "contract %r" % lists.get("contract-label"))
 waves = byid("waves").els("ul")
 need(len(waves) == 1 and [norm(li.text()) for li in waves[0].elkids()] == ["wave 1: step 1 ‖ step 3", "wave 2: step 2 ‖ step 4"], "waves")
+PY
+}
+
+@test "a wrapped Approach is drawn whole, its continuation line included" {
+  needs_chrome
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  # The fixture's Approach goes on to an indented second line; the page draws both lines as one paragraph.
+  dom_py "$DOM" <<'PY'
+plan = byid("plan")
+md = [k for k in plan.elkids() if k.tag == "div" and "md" in k.attrs.get("class", "").split()]
+need(len(md) == 1, "want one approach div.md in #plan, found %d" % len(md))
+want = ("Four steps: the route first, then the writer, the column names and the docs. approach-positive-control. "
+        "The writer follows the docs. The wrapped line ends approach-continuation-control.")
+need(norm(md[0].text()) == want, "approach %r" % norm(md[0].text()))
 PY
 }
 

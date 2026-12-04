@@ -411,6 +411,26 @@ test('parsePlan drops placeholder bullets from its list fields', () => {
   expect(mixed.risks).toEqual([{ text: 'A large file is slow (step 1).', steps: [1] }])
 })
 
+test('parsePlan joins a head field\'s indented continuation lines, as bullets() does', () => {
+  const p = parsePlan([
+    '# Plan: Wrapped',
+    '',
+    '- **Slug:** `wrapped`',
+    '- **Approach:** Two steps: the reader first,',
+    '  then the page. <!-- a note -->',
+    '\tThe end.',
+    'not indented, so not the approach',
+    '- **Risk tier:** LOW',
+    '  continued tier',
+    '',
+    '  after a blank line, not the tier',
+    '## Steps',
+  ].join('\n'))
+  expect(p.slug).toBe('wrapped')
+  expect(p.approach).toBe('Two steps: the reader first, then the page. The end.')
+  expect(p.risk).toBe('LOW continued tier')
+})
+
 test('parsePlanSteps reads a lettered requirement as its number', () => {
   const steps = parsePlanSteps('## Steps\n1. **One** — `a.ts` · requirements: 2, 4b\n2. **Two** — `b.ts` · requirements: 4, 4b\n3. **Three** — `c.ts` · requirements: 5c, 1, 5\n')
   expect(steps.map(s => s.requirements)).toEqual([[2, 4], [4], [5, 1]])

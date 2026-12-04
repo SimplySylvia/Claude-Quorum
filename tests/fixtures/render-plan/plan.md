@@ -2,7 +2,8 @@
 
 - **Slug:** `report-csv`
 - **Risk tier:** HIGH
-- **Approach:** Four steps: the route first, then the writer, the column names and the docs. approach-positive-control. The writer follows the [docs](https://example.com/docs).
+- **Approach:** Four steps: the route first, then the writer, the column names and the docs. approach-positive-control.
+  The writer follows the [docs](https://example.com/docs). The wrapped line ends approach-continuation-control.
 
 ## At a glance
 - **Decide:** Ship the route behind a flag? (recommended: yes, off by default)

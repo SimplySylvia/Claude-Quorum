@@ -7,7 +7,9 @@
 # DEST becomes the sales-app fixture, bootstrapped for Quorum, on the branch feat/csv-export (main at the plan stage),
 # with a MEDIUM task "csv-export" whose files are what the skills would have saved by then:
 #   plan    PLANNING after plan review round 1: a ticket, a four-step plan revised to answer round 1's two
-#           findings, its plan.html, written by bin/quorum-render-plan, and the plan question still to come
+#           findings, its plan.html, and the plan question still to come. To draw plan.html again after
+#           editing .tasks/csv-export/plan.md, run it from inside DEST:
+#             cd DEST && <this repo>/bin/quorum-render-plan --task csv-export
 #   review  (default) code review round 2: two reviewers replied, two to go; round 1 sent two findings back, one of
 #           them a security finding
 #   blind   the review converged and blind test run 1 is in: goal reached, friction triaged

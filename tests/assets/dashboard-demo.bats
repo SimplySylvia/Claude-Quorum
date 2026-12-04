@@ -70,6 +70,12 @@ state() { CLAUDE_PROJECT_DIR="$DEMO/$1" "$BIN/quorum-state" --task csv-export "$
   run "$SCRIPT" --help
   [ "$status" -eq 0 ]
   [ "${output/plan.html/}" != "$output" ]
+  # The help gives the command that draws it again, run from inside DEST; that command, as given, does.
+  [[ $output == *"cd DEST && <this repo>/bin/quorum-render-plan --task csv-export"* ]]
+  rm "$page"
+  run bash -c 'cd "$1" && "$2/bin/quorum-render-plan" --task csv-export' _ "$DEMO/plan" "$REPO_ROOT"
+  [ "$status" -eq 0 ]
+  [ -s "$page" ]
 }
 
 @test "refuses an existing folder and an unknown stage" {

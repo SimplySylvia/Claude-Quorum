@@ -269,13 +269,15 @@ export function parsePlan(text) {
   for (const r of read) {
     if (r.fenced || r.text === null) continue
     if (/^##\s/.test(r.text)) break
-    head.push(r.text)
+    head.push(r)
   }
+  // A `- **<name>:** ` field, with its indented continuation lines joined on, as bullets() reads any bullet.
+  const fields = bullets(head)
   const item = name => {
-    const m = head.map(l => new RegExp(`^-\\s+\\*\\*${name}:\\*\\*\\s*(.*)$`).exec(l)).find(Boolean)
+    const m = fields.map(b => new RegExp(`^\\*\\*${name}:\\*\\*\\s*(.*)$`).exec(b)).find(Boolean)
     return m ? m[1].trim() : ''
   }
-  const title = head.map(l => /^#\s+Plan:\s*(.*)$/.exec(l)).find(Boolean)
+  const title = head.map(r => /^#\s+Plan:\s*(.*)$/.exec(r.text)).find(Boolean)
 
   const decide = []
   for (const b of bullets(linesUnder(read, 'At a glance'))) {
