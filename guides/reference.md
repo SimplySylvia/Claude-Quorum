@@ -105,8 +105,11 @@ to state.md's `plan_rounds` when they exist (a missing one isn't an error), and 
 inputs as one JSON block with every `<` written `\u003c`, then `hooks/dashboard/plan-md.js` and
 `skills/plan/templates/plan-page.js` in one module script, each inlined file copied unchanged. The page fetches
 nothing, has no form and changes nothing; its Markdown goes through DOMPurify, and the ticket's link is drawn only
-for an `https://` URL of at most 2,048 characters. It writes `.tasks/<slug>/plan.html`, or `FILE` with `--out`,
-through a temporary file beside it and `mv`, and prints the page's absolute path. It exits 0 once the page is
+for an `https://` URL of at most 2,048 characters, by the page as it loads, from the data block's `ticketUrl`
+(so in the page file the URL is only in that JSON, not in an `href`). It writes `.tasks/<slug>/plan.html`, or `FILE` with `--out`
+(whose folder must already exist; it isn't created), through a temporary file beside it and `mv`, and prints the
+page's absolute path. Run it inside the repo that holds the task: elsewhere, `no plan.md for <slug>` names the task
+folder it looked for and says so. It exits 0 once the page is
 written; 1 for no or empty `plan.md`, a missing template or vendored file, a template without its marker lines, an inlined file holding `<script` or
 `</script` in any case, no sha256 tool (openssl, shasum or sha256sum), or a page it couldn't write; and 2 for an
 unknown argument (with the usage on stderr), an invalid slug or no active task. Each error is one

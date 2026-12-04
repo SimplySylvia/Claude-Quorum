@@ -124,14 +124,23 @@ FIXTURE_FILES="plan.md rd.md ticket.md files.tsv state.md plan-review"
   rm "$T/plan.md"
   render
   [ "$status" -eq 1 ]
-  [ "$stderr" = "quorum-render-plan: no plan.md for $SLUG" ]
+  [ "$stderr" = "quorum-render-plan: no plan.md for $SLUG in $(root)/.tasks/$SLUG" ]
   [ -z "$output" ]
   [ ! -e "$PAGE" ]
   : > "$T/plan.md"
   render
   [ "$status" -eq 1 ]
-  [ "$stderr" = "quorum-render-plan: no plan.md for $SLUG" ]
+  [ "$stderr" = "quorum-render-plan: no plan.md for $SLUG: $(root)/.tasks/$SLUG/plan.md is empty" ]
   only_files "$T" $FIXTURE_FILES
+}
+
+@test "run outside the repo it names the folder it looked in and says where to run it" {
+  mkdir "$BATS_TEST_TMPDIR/elsewhere"
+  cd "$BATS_TEST_TMPDIR/elsewhere"
+  render
+  [ "$status" -eq 1 ]
+  [ "$stderr" = "quorum-render-plan: no plan.md for $SLUG: no task folder $(root)/.tasks/$SLUG; run it inside the repo that holds the task" ]
+  [ -z "$(ls -A)" ]
 }
 
 @test "optional inputs may be missing" {
@@ -191,6 +200,8 @@ FIXTURE_FILES="plan.md rd.md ticket.md files.tsv state.md plan-review"
   [ "$status" -eq 0 ]
   render --out missing-dir/page.html
   [ "$status" -eq 1 ]
+  [ "$stderr" = "quorum-render-plan: no folder missing-dir for missing-dir/page.html; --out doesn't create one" ]
+  [ ! -e missing-dir ]
   [ -s "$PAGE" ]
   : > "$T/plan.md"
   render --out out/page.html
@@ -234,7 +245,7 @@ FIXTURE_FILES="plan.md rd.md ticket.md files.tsv state.md plan-review"
   # No --task and no active task (the main branch, no .tasks/.active).
   run --separate-stderr "$RP"
   [ "$status" -eq 2 ]
-  [ "$stderr" = "quorum-render-plan: no active task" ]
+  [ "$stderr" = "quorum-render-plan: no active task (pass --task SLUG, or run it on a feat/<slug> or fix/<slug> branch)" ]
   [ ! -e "$PAGE" ]
 }
 
@@ -1251,8 +1262,15 @@ nav = navs[0]
 hrefs = [a.attrs.get("href") for a in nav.els("a")]
 need(hrefs == ["#ticket", "#plan", "#design", "#waves", "#step-1", "#step-2", "#step-3", "#step-4", "#criteria", "#decide",
                "#risks", "#files", "#rest", "#history"], "nav links %r" % hrefs)
+# A link's focus goes to its target's first child: a fold's summary, left in the Tab order (no tabindex on the
+# details), or a section's h2 with tabindex -1.
 for h in hrefs:
-    need(byid(h[1:]).attrs.get("tabindex") == "-1", "%s is not focusable as a target" % h)
+    t = byid(h[1:])
+    f = t.elkids()[0]
+    if t.tag == "details":
+        need("tabindex" not in t.attrs and f.tag == "summary" and "tabindex" not in f.attrs, "%s's summary is out of the Tab order" % h)
+    else:
+        need(f.tag == "h2" and f.attrs.get("tabindex") == "-1", "%s's heading is not focusable as a target" % h)
 texts = [norm(a.text()) for a in nav.els("a")]
 need(texts[4] == "1. Add the CSV route" and texts[1] == "The plan", "nav link texts %r" % texts)
 buttons = nav.els("button")
@@ -1272,4 +1290,147 @@ while e is not None:
     e = e.parent
 need(not ["open" in d.attrs for d in steps() if d is not s3].count(True), "another step card opened")
 PY
+}
+
+# ---- The page in a live headless Chrome, driven over the DevTools protocol by node (keys and scrolling, which a
+# --dump-dom run can't do)
+
+# needs_node: skip the case without node.
+needs_node() { command -v node >/dev/null || skip "no node"; }
+
+# live MODE: run CDP_JS's MODE checks on $PAGE in a headless Chrome. The script kills Chrome when it ends, and after 60
+# s fails with `chrome timed out`; fd 3 is closed so a left-over process can't hold bats.
+CDP_JS=$(cat <<'JS'
+import { spawn } from 'node:child_process'
+import { readFileSync } from 'node:fs'
+const [chrome, profile, url, mode] = process.argv.slice(1)
+const args = ['--headless', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', 'about:blank']
+if (process.getuid?.() === 0) args.push('--no-sandbox')
+const proc = spawn(chrome, args, { stdio: 'ignore' })
+const sleep = ms => new Promise(r => setTimeout(r, ms))
+const end = (code, msg) => { if (msg) console.log(msg); proc.kill('SIGKILL'); process.exit(code) }
+setTimeout(() => end(1, 'chrome timed out'), 60000)
+let port = null
+for (let i = 0; i < 200 && port === null; i++) {
+  try { port = readFileSync(`${profile}/DevToolsActivePort`, 'utf8').split('\n')[0] } catch { await sleep(100) }
+}
+if (port === null) end(1, 'chrome wrote no DevToolsActivePort')
+let page
+for (let i = 0; i < 100 && !page; i++) {
+  try { page = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find(t => t.type === 'page') } catch { await sleep(100) }
+}
+const ws = new WebSocket(page.webSocketDebuggerUrl)
+await new Promise(r => ws.addEventListener('open', r))
+let id = 0
+const pending = new Map()
+const loads = []
+ws.addEventListener('message', ev => {
+  const m = JSON.parse(ev.data)
+  if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id) }
+  else if (m.method === 'Page.loadEventFired') loads.splice(0).forEach(r => r())
+})
+const send = (method, params = {}) => new Promise((res, rej) => {
+  const i = ++id
+  pending.set(i, m => (m.error ? rej(new Error(JSON.stringify(m.error))) : res(m.result)))
+  ws.send(JSON.stringify({ id: i, method, params }))
+})
+const js = async expr => {
+  const r = await send('Runtime.evaluate', { expression: expr, returnByValue: true })
+  if (r.exceptionDetails) end(1, `page threw: ${JSON.stringify(r.exceptionDetails).slice(0, 300)}`)
+  return r.result.value
+}
+const size = (w, h) => send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false })
+const go = async () => {
+  await send('Page.navigate', { url: 'about:blank' })
+  await sleep(100)
+  const loaded = new Promise(r => loads.push(r))
+  await send('Page.navigate', { url })
+  await loaded
+  await sleep(300)
+}
+const key = async (key, code, vk, text) => {
+  await send('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', key, code, windowsVirtualKeyCode: vk, text })
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: vk })
+  await sleep(60)
+}
+const tab = () => key('Tab', 'Tab', 9)
+const enter = () => key('Enter', 'Enter', 13, '\r')
+await send('Page.enable')
+const fails = []
+
+if (mode === 'tab') {
+  await size(1280, 800)
+  await go()
+  const held = await js(`[...document.querySelectorAll('details[tabindex]')].map(d => d.id)`)
+  if (held.length > 0) fails.push(`folds with a tabindex, which takes their summary out of the Tab order: ${held}`)
+  // Tab through the page once, noting each summary that takes focus.
+  await js(`window.qSum = [...document.querySelectorAll('summary')]; window.qSeen = new Set(); 0`)
+  const total = await js('qSum.length')
+  for (let i = 0; i < 300; i++) {
+    await tab()
+    const wrapped = await js(`(() => { const e = document.activeElement; if (qSeen.has(e)) return true; qSeen.add(e); return false })()`)
+    if (wrapped) break
+  }
+  const missed = await js(`qSum.filter(s => !qSeen.has(s)).map(s => s.parentElement.id)`)
+  if (total === 0) fails.push('no summary on the page')
+  if (missed.length > 0) fails.push(`summaries Tab never reaches: ${missed}`)
+  // Following each nav link by keyboard focuses something named, in its target.
+  const hrefs = await js(`[...document.querySelectorAll('nav a')].map(a => a.getAttribute('href'))`)
+  for (const href of hrefs) {
+    await js(`document.querySelector('nav a[href="${href}"]').focus(); 0`)
+    await enter()
+    const got = await js(`(() => { const e = document.activeElement, t = document.getElementById(${JSON.stringify(href.slice(1))})
+      const name = (e.getAttribute('aria-label') || e.textContent || '').trim()
+      return { tag: e.localName, name: name.slice(0, 40), inTarget: t !== null && t.contains(e) } })()`)
+    if (got.tag === 'body' || got.name === '' || !got.inTarget) fails.push(`${href} focuses ${got.tag} "${got.name}"${got.inTarget ? '' : ', outside its target'}`)
+  }
+} else if (mode === 'spy') {
+  const current = () => js(`[...document.querySelectorAll('nav a[aria-current="true"]')].map(a => a.getAttribute('href')).join(' ')`)
+  for (const [w, h] of [[1280, 800], [320, 640]]) {
+    await size(w, h)
+    await go()
+    const [first, last] = await js(`(() => { const a = [...document.querySelectorAll('nav a')]; return [a[0].getAttribute('href'), a[a.length - 1].getAttribute('href')] })()`)
+    let got = await current()
+    if (got !== first) fails.push(`${w}: on load ${got || 'nothing'} is current, not ${first}`)
+    await js(`document.getElementById('expand-all').click(); 0`)
+    if (await js('document.documentElement.scrollHeight <= innerHeight')) fails.push(`${w}: the page doesn't scroll`)
+    await js('scrollTo(0, document.documentElement.scrollHeight); 0')
+    await sleep(300)
+    got = await current()
+    if (got !== last) fails.push(`${w}: at the bottom ${got || 'nothing'} is current, not ${last}`)
+    await js(`document.querySelector('nav a[href="#step-2"]').focus(); 0`)
+    await enter()
+    await sleep(300)
+    got = await current()
+    if (got !== '#step-2') fails.push(`${w}: after following #step-2 ${got || 'nothing'} is current`)
+    await js('scrollTo(0, 0); 0')
+    await sleep(300)
+    got = await current()
+    if (got !== first) fails.push(`${w}: back at the top ${got || 'nothing'} is current, not ${first}`)
+  }
+} else fails.push(`unknown mode ${mode}`)
+
+end(fails.length > 0 ? 1 : 0, fails.join('\n'))
+JS
+)
+live() { node --input-type=module -e "$CDP_JS" "$CHROME" "$BATS_TEST_TMPDIR/cdp-profile" "file://$PAGE" "$1" 3>&-; }
+
+@test "every fold's summary is in the Tab order and each nav link focuses a named target" {
+  needs_chrome
+  needs_node
+  render
+  [ "$status" -eq 0 ]
+  run live tab
+  echo "$output"
+  [ "$status" -eq 0 ]
+}
+
+@test "the nav marks the section in view on load at the bottom after a link and back at the top at 1280 and 320 wide" {
+  needs_chrome
+  needs_node
+  render
+  [ "$status" -eq 0 ]
+  run live spy
+  echo "$output"
+  [ "$status" -eq 0 ]
 }

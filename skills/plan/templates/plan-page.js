@@ -288,12 +288,16 @@ function history(v) {
 
 // ---- The nav: a link per section and step drawn, the folds' buttons, the in-page links and the scroll spy.
 
-// Open `id`'s fold and every fold around it, then focus it.
+// What following a link to a section or step focuses: its first child, a fold's own summary or a section's h2. A
+// tabindex on the details itself would take its summary out of Chrome's Tab order.
+const focusTarget = el => el.firstElementChild
+
+// Open `id`'s fold and every fold around it, then focus its summary or heading.
 function goTo(id) {
   const el = document.getElementById(id)
   if (el === null) return
   for (let d = el.closest('details'); d !== null; d = d.parentElement.closest('details')) d.open = true
-  el.focus()
+  focusTarget(el)?.focus()
 }
 
 function drawNav(v) {
@@ -313,7 +317,11 @@ function drawNav(v) {
   const nav = document.querySelector('nav')
   nav.prepend(h('ul', null, top))
   const links = [...nav.querySelectorAll('a')]
-  for (const a of links) document.getElementById(a.getAttribute('href').slice(1)).setAttribute('tabindex', '-1')
+  const targets = links.map(a => document.getElementById(a.getAttribute('href').slice(1)))
+  for (const t of targets) {
+    const f = focusTarget(t)
+    if (f.localName !== 'summary') f.setAttribute('tabindex', '-1')
+  }
 
   const status = document.getElementById('fold-status')
   const setAll = (isOpen, said) => {
@@ -323,8 +331,8 @@ function drawNav(v) {
   document.getElementById('expand-all').addEventListener('click', () => setAll(true, 'Every section open'))
   document.getElementById('collapse-all').addEventListener('click', () => setAll(false, 'Every section closed'))
 
-  // A link to `#id` opens the folds around its target and focuses it. The sanitizer keeps an a whose URL it dropped,
-  // with no href, so a null href is passed over.
+  // A link to `#id` opens the folds around its target and focuses its summary or heading. The sanitizer keeps an a
+  // whose URL it dropped, with no href, so a null href is passed over.
   document.addEventListener('click', e => {
     const a = e.target instanceof Element ? e.target.closest('a') : null
     if (a === null) return
@@ -333,17 +341,24 @@ function drawNav(v) {
   })
   window.addEventListener('hashchange', () => goTo(location.hash.slice(1)))
 
-  // The scroll spy: the nav link of the section or step in view is the current one.
-  const spy = new IntersectionObserver(entries => {
-    for (const en of entries) {
-      if (!en.isIntersecting) continue
-      for (const a of links) {
-        if (a.getAttribute('href') === `#${en.target.id}`) a.setAttribute('aria-current', 'true')
-        else a.removeAttribute('aria-current')
-      }
-    }
-  }, { rootMargin: '-10% 0px -80% 0px' })
-  for (const a of links) spy.observe(document.getElementById(a.getAttribute('href').slice(1)))
+  // The scroll spy, on load and on each scroll, resize or fold toggle: the current link is the first one at the top
+  // of the page, the last one at its bottom, and otherwise the last whose target starts above a line a tenth of the
+  // way down the window.
+  const spy = () => {
+    const root = document.documentElement
+    const line = window.innerHeight / 10
+    let at = 0
+    if (window.scrollY > 0 && window.scrollY + window.innerHeight >= root.scrollHeight - 2) at = targets.length - 1
+    else if (window.scrollY > 0) targets.forEach((t, i) => { if (t.getBoundingClientRect().top <= line) at = i })
+    links.forEach((a, i) => {
+      if (i === at) a.setAttribute('aria-current', 'true')
+      else a.removeAttribute('aria-current')
+    })
+  }
+  window.addEventListener('scroll', spy, { passive: true })
+  window.addEventListener('resize', spy)
+  document.addEventListener('toggle', spy, true)
+  spy()
 }
 
 const pageTitle = view.plan.title === '' ? `Plan: ${data.slug}` : view.plan.title

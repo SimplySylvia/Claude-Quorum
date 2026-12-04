@@ -4,7 +4,7 @@
 #   quorum-render-plan [--task SLUG] [--out FILE]
 #
 #   --task SLUG   the task to render (default: the one the feat/SLUG or fix/SLUG branch names, else .tasks/.active)
-#   --out FILE    write the page to FILE instead of .tasks/SLUG/plan.html
+#   --out FILE    write the page to FILE instead of .tasks/SLUG/plan.html (FILE's folder must already exist)
 #   -h, --help    print this help
 #
 # Run it from the repo root or anywhere inside it; /quorum:plan runs it after each plan.md and review round. While
@@ -58,7 +58,8 @@ while [ $# -gt 0 ]; do
 done
 
 if [ -z "$task" ]; then
-  task=$("$HERE/quorum-active-task" 2>/dev/null) || { say "no active task"; exit 2; }
+  task=$("$HERE/quorum-active-task" 2>/dev/null) ||
+    { say "no active task (pass --task SLUG, or run it on a feat/<slug> or fix/<slug> branch)"; exit 2; }
 fi
 [[ $task =~ $SLUG_RE ]] || { say "invalid slug: $task"; exit 2; }
 
@@ -78,7 +79,10 @@ cleanup() {
 }
 trap cleanup EXIT
 
-[ -f "$DIR/plan.md" ] && [ -s "$DIR/plan.md" ] || fail "no plan.md for $task"
+# Each says where it looked: run outside the repo, the task root is another folder, with no .tasks/ at all.
+[ -d "$DIR" ] || fail "no plan.md for $task: no task folder $DIR; run it inside the repo that holds the task"
+[ -f "$DIR/plan.md" ] || fail "no plan.md for $task in $DIR"
+[ -s "$DIR/plan.md" ] || fail "no plan.md for $task: $DIR/plan.md is empty"
 
 TEMPLATE="$TEMPLATES/plan.html"
 PURIFY="$TEMPLATES/vendor/purify.min.js"
@@ -182,7 +186,7 @@ csp="default-src 'none'; script-src 'sha256-$purify_hash' 'sha256-$marked_hash' 
 
 if [ -n "$out" ]; then
   [ ! -d "$out" ] || fail "$out is a folder"
-  target_dir=$(cd "$(dirname "$out")" 2>/dev/null && pwd) || fail "no folder for $out"
+  target_dir=$(cd "$(dirname "$out")" 2>/dev/null && pwd) || fail "no folder $(dirname "$out") for $out; --out doesn't create one"
   target="$target_dir/$(basename "$out")"
 else
   target_dir=$DIR
