@@ -61,6 +61,17 @@ state() { CLAUDE_PROJECT_DIR="$DEMO/$1" "$BIN/quorum-state" --task csv-export "$
   [ "$status" -eq 0 ]
 }
 
+@test "plan: the task has a rendered plan.html and --help names it" {
+  run "$SCRIPT" "$DEMO/plan" --stage plan
+  [ "$status" -eq 0 ]
+  page="$DEMO/plan/.tasks/csv-export/plan.html"
+  [ -s "$page" ]
+  grep -qF 'id="plan-data"' "$page"
+  run "$SCRIPT" --help
+  [ "$status" -eq 0 ]
+  [ "${output/plan.html/}" != "$output" ]
+}
+
 @test "refuses an existing folder and an unknown stage" {
   mkdir "$DEMO/taken"
   run "$SCRIPT" "$DEMO/taken";                [ "$status" -eq 1 ]

@@ -7,7 +7,7 @@
 # DEST becomes the sales-app fixture, bootstrapped for Quorum, on the branch feat/csv-export (main at the plan stage),
 # with a MEDIUM task "csv-export" whose files are what the skills would have saved by then:
 #   plan    PLANNING after plan review round 1: a ticket, a four-step plan revised to answer round 1's two
-#           findings, and the plan question still to come
+#           findings, its plan.html, written by bin/quorum-render-plan, and the plan question still to come
 #   review  (default) code review round 2: two reviewers replied, two to go; round 1 sent two findings back, one of
 #           them a security finding
 #   blind   the review converged and blind test run 1 is in: goal reached, friction triaged
@@ -272,6 +272,7 @@ MD
 ## Plan round 1
 Summary: 2 IMPORTANT, 0 NIT, 0 PRE-EXISTING. Ignored argument and Untested quote character: the planner revised steps 1 and 3.
 MD
+  "$bin/quorum-render-plan" --task "$slug" >/dev/null || die "quorum-render-plan failed"
 else
   cat > "$task/plan.md" <<'MD'
 # Plan: csv-export
@@ -561,4 +562,5 @@ fi
 
 echo "Demo repo ready at $dest (stage: $stage, status: $(state get status))."
 [ "$stage" != plan ] || echo "Its ticket is at $dest/$task/ticket.md."
+[ "$stage" != plan ] || echo "Its plan page is at $dest/$task/plan.html."
 echo "Open it with the dashboard:  cd $dest && claude --plugin-dir $repo"
