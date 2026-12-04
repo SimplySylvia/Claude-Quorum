@@ -14,7 +14,8 @@ import type { Blind, ChangedFile, Check, FileList, Findings, FindingsView, MapRe
 import {
   GLYPH, ROLE_LABEL, STAGES, branchFromHead, isStaleProof, packedRef, checksNoteFromLog, isPrStage, isReportedPass, parsePr, prDetail, prFromUrl, prNext, count, countFindings, countRequirements, evalRows, expectedProof, isHookActive, joinChecks, parseSpec, requirementState, list, nextStep, parseBlind,
   parseFrontmatter, parseProof, reviewer, roleOf, roundReviewers, scalar, slugFromHead, spendOf, modelMismatches, choiceLabel, normalizePath, isFinished, countPlanSteps, parsePlanSteps, SLICE_AT, stageFor, stages, tokenCount,
-  nextCommand, openByDefault, problemsOf, splitTicket, ago, isReviewId, isReviewRunning, latestRun, liveReview, shortRange, plural, voterNext, sessionsNote, parseFileList, stepProgress, buildingStep, editPath, unmetNote, unmetNow, unmetWords, checksRow, blindSummary, whoseMove, isStuck,
+  nextCommand, openByDefault, problemsOf, splitTicket, ago, isReviewId, isReviewRunning, latestRun, liveReview, shortRange, plural, voterNext, parseFileList, stepProgress, buildingStep, editPath, unmetNote, unmetNow, unmetWords, checksRow, blindSummary, whoseMove, isStuck,
+  sessionsNote,
 } from './task'
 import { awaitingFrom, awaitingOf, cellWidth, changeHeader, cutEnd, confidenceRow, footprint, glue, iconsOn, isBigTree, isEditShown, markText, markWords, roundKept, runEnds, slashes, stepFindings, stepRows, trackFindings, treeHeader, treeRows, wrap } from './tree'
 import type { StepLine, TreeChange, TreeEdit, TreePart } from './tree'
@@ -159,7 +160,9 @@ async function gitPaths($: EngineInterface, root: string): Promise<{ gitdir: str
 // id, this session's pointer (.tasks/.active-sessions/<id>) and never .tasks/.active, else .tasks/.active. Both
 // belong to the main working tree, so a linked worktree never falls back to them. `root` is the session's project
 // root, which follows the session into a worktree; `session` is the session's id.
-async function activeSlug($: EngineInterface, root: string, session: string): Promise<{ slug: string; branch: string; head: string; tasksRoot: string }> {
+async function activeSlug(
+  $: EngineInterface, root: string, session: string,
+): Promise<{ slug: string; branch: string; head: string; tasksRoot: string }> {
   const { gitdir, tasksRoot, isLinked } = await gitPaths($, root)
   const headFile = (await readOr($, `${gitdir}/HEAD`)) ?? ''
   const branch = branchFromHead(headFile)
@@ -167,7 +170,8 @@ async function activeSlug($: EngineInterface, root: string, session: string): Pr
   const fromBranch = slugFromHead(headFile)
   if (fromBranch && (await $.fs.exists(`${tasksRoot}/.tasks/${fromBranch}/state.md`))) return { slug: fromBranch, branch, head, tasksRoot }
   const pointer = isSessionId(session) ? `.active-sessions/${session}` : '.active'
-  const active = isLinked ? '' : ((await readOr($, `${tasksRoot}/.tasks/${pointer}`)) ?? '').split('\n')[0]?.trim() ?? ''
+  const active = isLinked ? ''
+    : ((await readOr($, `${tasksRoot}/.tasks/${pointer}`)) ?? '').split('\n')[0]?.trim() ?? ''
   return { slug: /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(active) ? active : '', branch, head, tasksRoot }
 }
 
@@ -285,7 +289,9 @@ async function nowFor($: EngineInterface, dir: string, t: Pick<Snapshot, 'stage'
   }
 }
 
-async function snapshot($: EngineInterface, maxRounds: number, previous: Snapshot | null, session: string): Promise<Snapshot | null> {
+async function snapshot(
+  $: EngineInterface, maxRounds: number, previous: Snapshot | null, session: string,
+): Promise<Snapshot | null> {
   const sessionRoot = await $.session.root()
   const { slug, branch, head, tasksRoot: root } = await activeSlug($, sessionRoot, session)
   if (!slug) return null
@@ -466,7 +472,8 @@ async function otherSessionSlugs($: EngineInterface, tasksRoot: string, session:
   const slugs = new Set<string>()
   for (const id of ids) {
     const slug = ((await readOr($, `${dir}/${id}`)) ?? '').split('\n')[0]?.trim() ?? ''
-    if (/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(slug) && (await $.fs.exists(`${tasksRoot}/.tasks/${slug}/state.md`))) slugs.add(slug)
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(slug)) continue
+    if (await $.fs.exists(`${tasksRoot}/.tasks/${slug}/state.md`)) slugs.add(slug)
   }
   return [...slugs].sort()
 }

@@ -558,7 +558,8 @@ export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' :
 // The empty card's line naming the tasks other sessions' pointers hold: '' for none.
 export function sessionsNote(slugs: string[]): string {
   if (slugs.length === 0) return ''
-  return slugs.length === 1 ? `Another session is working on ${slugs[0]}.` : `Other sessions are working on ${slugs.join(', ')}.`
+  if (slugs.length === 1) return `Another session is working on ${slugs[0]}.`
+  return `Other sessions are working on ${slugs.join(', ')}.`
 }
 
 // The voter row's next step, as the pipeline takes it: a code review fixes and re-reviews until `of` rounds, then
