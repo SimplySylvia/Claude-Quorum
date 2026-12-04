@@ -4,7 +4,7 @@ Reviewed at `e7f4515` (Release 0.13.1), 2026-12-04. Read-only review: nothing in
 
 ## Verdict
 
-Quorum is well ahead of most plugins on the things that are hard to retrofit: every agent has a worked output example, reviewers start from fixed prompts that carry only paths, done-gates are enforced by scripts (`quorum-state`, `quorum-validate`, the Stop hook) rather than by wording, and the instruction prose is mostly calm and gives reasons. It falls short in four places. First, a handful of gates can be passed without evidence: a proof with every row `SKIPPED`, a blind test that ends `NOT REACHED` with no `BLOCKER:` line, and a builder the Stop hook let through after three failures while the steps say its checks passed. Second, "read-only" and "never push" are wording, not guards: reviewers have unrestricted Bash, the builder has every tool the session has, and nothing blocks `git push`, a PR comment, or a write to `.env` or to the files that decide "done". Third, the review separation has soft leaks (the builder's saved report sits beside the spec the reviewer is told to read; the voter cannot run the commands the builder offers as dispute evidence). Fourth, the templates the plugin generates for users carry the all-caps style the plugin's own files avoid, and hardcode caps the plugin lets users change. None of this needs a redesign; most fixes are a hook rule or a sentence.
+Quorum is well ahead of most plugins on the things that are hard to retrofit: every agent has an exact output format (about ten of the fifteen with a filled example), reviewers start from fixed prompts that carry only paths, done-gates are enforced by scripts (`quorum-state`, `quorum-validate`, the Stop hook) rather than by wording, and the instruction prose is mostly calm and gives reasons. It falls short in four places. First, a handful of gates can be passed without evidence: a proof with every row `SKIPPED`, a blind test that ends `NOT REACHED` with no `BLOCKER:` line, and a builder the Stop hook let through after three failures while the steps say its checks passed. Second, "read-only" and "never push" are wording, not guards: reviewers have unrestricted Bash, the builder has every tool the session has, and nothing blocks `git push`, a PR comment, or a write to `.env` or to the files that decide "done". Third, the review separation has soft leaks (the builder's saved report sits beside the spec the reviewer is told to read; the voter cannot run the commands the builder offers as dispute evidence). Fourth, the templates the plugin generates for users carry the all-caps style the plugin's own files avoid, and hardcode caps the plugin lets users change. None of this needs a redesign; most fixes are a hook rule or a sentence.
 
 ## Summary
 
@@ -12,7 +12,7 @@ Quorum is well ahead of most plugins on the things that are hard to retrofit: ev
 |---|---|---|---|
 | 1 | Over-steering | partial | The plugin's own files are calm; the generated `REVIEW.md` and `CLAUDE.md` section are not, one paragraph is repeated in nine files, and seven instructions contradict another file. |
 | 2 | Permissions and irreversible actions | partial | Good hook guards for secrets-on-read, check files, and map sessions; no guard on push, PR posting, `.env` writes, or the prover's `reset --hard`; no permission guidance shipped or documented. |
-| 3 | Definition of done | partial | Every agent has an output example and the final gate is scripted, but four gates accept a result with no evidence behind it. |
+| 3 | Definition of done | partial | Every agent has an output format and the final gate is scripted, but four gates accept a result with no evidence behind it. |
 | 4 | Executor and reviewer separation | partial | Separate contexts and artifact-only prompts throughout; leaks through `.tasks/`, `## Deviations`, and a voter without Bash; the spec author judges its own review. |
 | 5 | Model allocation | partial | Nothing is pinned to a named model (deliberate), but the voter is tied to the bulk reviewers' model and a blocking judgment runs on the "fastest" model. |
 
@@ -43,7 +43,7 @@ Rating: **partial**. A search for `IMPORTANT|ALWAYS|NEVER|MANDATORY|CRITICAL|MUS
 
 > All code reviews, subagent audits, and `/quorum:review-loop` passes MUST strictly follow the domain failure modes, severity tags, and learned rules defined in @REVIEW.md.
 
-This line is written into every bootstrapped repo's `CLAUDE.md`, so it loads in every session there, including ones that review nothing. It names one command although `/quorum:review`, `/quorum:plan`, and `/quorum:map` also review.
+`AGENTS.section.md:11` is the same sentence ending "defined in REVIEW.md at the repo root: read it before reviewing." One of the two is written into every bootstrapped repo's `CLAUDE.md`, or into `AGENTS.md` when the user keeps the section there (`skills/init-pipeline/SKILL.md:103-117`), so it loads in every session, including ones that review nothing. It names one command although `/quorum:review`, `/quorum:plan`, and `/quorum:map` also review.
 
 Proposed:
 
@@ -91,7 +91,7 @@ and includes:
 
 > check `test -s <path>` about once a second, for up to 10 seconds.
 
-`tests/skills/steps.bats:144` keeps the nine copies identical, so the duplication is deliberate. The cost shows in `/quorum:run`, which reads up to six `steps.md` files into one context. The paragraph is also procedure (remove, append two exact lines, poll, fall back) that a script does more reliably than prose.
+`tests/skills/steps.bats:144` keeps the nine copies identical, so the duplication is deliberate. The cost shows in `/quorum:run`, which reads up to seven `steps.md` files into one context (eight with `--deep-research`), six of them carrying this paragraph. The paragraph is also procedure (remove, append two exact lines, poll, fall back) that a script does more reliably than prose.
 
 Proposed: a helper, for example `quorum-report prompt <path>` (removes the old file, prints the two lines to append) and `quorum-report wait <path>` (polls, exits non-zero if the file never appears). Each steps file then needs two sentences:
 
@@ -107,17 +107,17 @@ Proposed (once, in the agent file; drop the prompt copy):
 
 > A hook saves your final reply, byte for byte, to the path on that line, and the next stage parses the file. So reply with the report and nothing else: a note about saving, or a code fence around it, ends up in the file.
 
-**1.7 Two different workarounds for one git problem.** Ten agents carry this (for example `agents/builder.md:15-18`):
+**1.7 Two different workarounds for one git problem.** Eleven agents carry this (for example `agents/builder.md:15-18`):
 
 > Find one that runs (`/opt/homebrew/bin/git --version`, then `/usr/local/bin/git`) and use that full path for every git command.
 
-Nine skill files say instead (for example `skills/build/steps.md:6-7`):
+Twelve skill files say instead (nine in these words, for example `skills/build/steps.md:6-7`; `map/SKILL.md:25`, `research/SKILL.md:17`, and `retro/SKILL.md:20` in a shorter form):
 
 > run it as `quorum-git`, on your PATH, with the same arguments.
 
 The docs confirm plugin `bin/` is on the Bash tool's PATH, and `bin/quorum-git` does exactly the probing the agents are told to do by hand. Proposed for the agents: "If `git` fails with an `xcode-select` or `xcrun` error (a macOS sandbox hiding the real git), run `quorum-git` with the same arguments." One line instead of four, on every platform.
 
-**1.8 Smaller repeats.** The "left-over blind marker" paragraph is in `build/steps.md:45-48`, `simplify-diff/steps.md:19-23`, `review-loop/steps.md:55-59`, and `blind-test/steps.md:76-80`; the Worktree paragraph in four steps files; the tier table in `pipeline-laws/SKILL.md:65-69` and `spec-and-eval/steps.md:111-115`; the "Stage 8 summary" in `review-loop/steps.md:192-213` and `blind-test/steps.md:160-183`. A `quorum-active-task --clear-blind` style helper would remove the first; the rest are tolerable.
+**1.8 Smaller repeats.** The "left-over blind marker" paragraph is in `build/steps.md:45-48`, `simplify-diff/steps.md:19-23`, `review-loop/steps.md:55-59`, and `blind-test/steps.md:76-80`; the Worktree paragraph in four steps files, with a reworded variant in `pr-draft/steps.md:14-17`; the tier table in `pipeline-laws/SKILL.md:65-69` and `spec-and-eval/steps.md:111-115`; the "Stage 8 summary" in `review-loop/steps.md:192-213` and `blind-test/steps.md:160-183`. A `quorum-active-task --clear-blind` style helper would remove the first; the rest are tolerable.
 
 ### Micromanagement where a goal would do
 
@@ -127,7 +127,7 @@ The docs confirm plugin `bin/` is on the Bash tool's PATH, and `bin/quorum-git` 
 
 The rest belongs in `guides/guardrails.md`, where most of it already is (lines 30-35).
 
-**1.10 `skills/init-pipeline/SKILL.md:60-97`.** Step 3 is a prose decision tree over symlinks, imports, and where a section lives. The "never write through a symlink" rule is stated at `:26-27`, `:66`, `:87-88`, `:139-140`, and `:144`. The file's own line 31 shows the better pattern: "It's the same rule `quorum-branch` uses for worktrees, so don't judge it by reading the file." Proposed: a `quorum-init-plan` helper that reads the repo and prints the placement decision and the questions still open, leaving the skill to ask them and write.
+**1.10 `skills/init-pipeline/SKILL.md:60-97`.** Step 3 is a prose decision tree over symlinks, imports, and where a section lives. The "never write through a symlink" rule is stated at `:66` and `:139-140`, and again for a linked `AGENTS.md` at `:26-27` and `:87-88`. The file's own line 31 shows the better pattern: "It's the same rule `quorum-branch` uses for worktrees, so don't judge it by reading the file." Proposed: a `quorum-init-plan` helper that reads the repo and prints the placement decision and the questions still open, leaving the skill to ask them and write.
 
 ### Contradictions across files
 
@@ -167,7 +167,7 @@ See 3.3 for the consequence. Proposed wording: "The hook sends the builder back 
 
 `skills/build/steps.md:102` starts the builder "with `<mechanical_model>` as its `model`" for mechanical steps. `guides/how-it-works.md:171-172` repeats the "always". Proposed: add "except a mechanical build step, which uses `mechanical_model` when set".
 
-**1.15 "Stage 8" names two things.** `skills/review-loop/steps.md:192` and `blind-test/steps.md:160` call the pre-review summary "Stage 8 summary"; `guides/reference.md:17` says "Stage 8: the PR description". Nothing defines stage 7. Proposed: call it "Final summary".
+**1.15 "Stage 8" names two things.** `skills/review-loop/steps.md:192` and `blind-test/steps.md:160` call the pre-review summary "Stage 8 summary"; `guides/reference.md:17` says "Stage 8: the PR description". No skill, agent, or guide defines a stage 7, though `CHANGELOG.md:774` calls this same summary the "Stage 7 summary", so "Stage 8" looks like a misnumbering. Proposed: call it "Final summary".
 
 **1.16 Security in the code review.** `skills/pipeline-laws/SKILL.md:69` promises HIGH tasks "plan and code review by 4–7 reviewers, including security". The review-loop table (`skills/review-loop/steps.md:84-91`) has no security reviewer; it runs later, in `blind-test`. Nit: say "plan review including security; a blocking security pass after the code review".
 
@@ -262,7 +262,7 @@ Fix: (1) give each stage skill `allowed-tools` for the `quorum-*` helpers and re
 
 ## 3. Definition of done
 
-Rating: **partial**. The baseline is strong: all fifteen agents have an exact output format, fourteen with a filled example; `quorum-validate spec|plan|proof` and `quorum-findings check` verify shape without a model; and `quorum-state` refuses `READY` without a proof at HEAD (`bin/quorum-state:158-177`). The gaps are places where the shape is checked and the substance is not.
+Rating: **partial**. The baseline is strong: all fifteen agents have an exact output format, about ten with a filled example (`blind-user`, `friction-triager`, `researcher`, and `planner` have placeholders only, and `pr-writer` mostly); `quorum-validate spec|plan|proof` and `quorum-findings check` verify shape without a model; and `quorum-state` refuses `READY` without a proof at HEAD (`bin/quorum-state:158-177`). The gaps are places where the shape is checked and the substance is not.
 
 ### Per stage and agent
 
@@ -303,7 +303,7 @@ Draft criterion (enforce in `quorum-validate proof`): "A requirement is MET only
 
 Draft criterion: "The run is clean only when the report exists and says `Result: REACHED`. `NOT REACHED` with no `BLOCKER:` line is itself a blocker: push `[IMPORTANT] blind test: goal not reached — Pattern Category: User-facing failure — <the last step>`. A missing or empty report is a failed run: stop and say so."
 
-**3.3 A builder whose checks never passed is treated as done.** See 1.13. After three failures `stop-verify.sh:193-200` lets the builder stop and sets `ESCALATED`. `skills/build/steps.md:111` then says to run `quorum-state push built_steps K`, and `review-loop/steps.md:154-157` goes on to the next round. Only `review/SKILL.md:183` checks ("If the status is now `ESCALATED`"). `/quorum:run` catches it one loop later through its status table; the stage commands run alone do not.
+**3.3 A builder whose checks never passed is treated as done.** See 1.13. After three failures `stop-verify.sh:193-200` lets the builder stop and sets `ESCALATED`. `skills/build/steps.md:111` then says to run `quorum-state push built_steps K`, and `review-loop/steps.md:154-157` goes on to the next round. `review/SKILL.md:183` checks the status ("If the status is now `ESCALATED`"). The sliced build has a rule for the case (`build/steps.md:115-116`, "If a step can't be finished (the checks keep failing and the task escalates), stop and say which step") but does not say to read the status to find out, and it sits after the `:111` instruction to record the step. The unsliced build (`:94-95`) and the review loop's fix step have nothing. `/quorum:run` catches it one loop later through its status table; the stage commands run alone may not.
 
 Draft criterion (in `build/steps.md` step 3 and `review-loop/steps.md` section 4): "When the builder hands back, read `quorum-state get status`. If it is `ESCALATED`, the checks did not pass: record nothing as built, show the last failure, and stop."
 
@@ -311,7 +311,7 @@ Draft criterion (in `build/steps.md` step 3 and `review-loop/steps.md` section 4
 
 > With nothing exploitable, reply exactly: `Summary: 0 issues found. Ready to land.`
 
-Same in `code-reviewer.md:116`, `pattern-auditor.md:96`, `spec-reviewer.md:93`. One line passes `quorum-findings check`. On the fast path a single reviewer's one line makes the task `CONVERGED`. The highest-stakes check (the blocking security pass on a HIGH task) has the lowest bar for a pass.
+Same in `code-reviewer.md:116` and `pattern-auditor.md:96`; `spec-reviewer.md:93` has "Ready to build." One line passes `quorum-findings check`. On the fast path a single reviewer's one line makes the task `CONVERGED`. The highest-stakes check (the blocking security pass on a HIGH task) has the lowest bar for a pass.
 
 Draft criterion (the a11y auditor's `## Needs a human` section shows that a trailing section is already tolerated; confirm `quorum-findings check` accepts it):
 
@@ -333,7 +333,7 @@ No record ties a finding to its fix, and the author decides whether its fix need
 
 Draft criterion: "For each `[IMPORTANT]`, log one line: the finding's location, and either the `rd.md` or `eval.md` line that now answers it or 'asked the user'. Run `quorum-validate spec` again. If any `[IMPORTANT]` came from the Feasibility Critic, start it once more on the changed spec: a fix to a false claim about the code is itself a claim about the code."
 
-**3.6 "Try each check once" leaves nothing behind.** `skills/spec-and-eval/steps.md:194-196` has the author run every row and fix those that do not run. Nothing is saved, and the Feasibility Critic is told never to run anything (`spec-reviewer.md:19-20`), so it judges runnability by reading.
+**3.6 "Try each check once" leaves nothing behind.** `skills/spec-and-eval/steps.md:194-196` has the author run every row and fix those that do not run. Nothing is saved, and the Feasibility Critic is told never to "run the app or its tests" (`spec-reviewer.md:19-20`), so it judges runnability by reading.
 
 Draft criterion: "Save the dry run to `.tasks/<slug>/spec-review/dry-run.md`: one line per row with the command, its exit code, and the first line of output. A row whose line shows `command not found`, a usage error, or a sandbox refusal is not done."
 
@@ -383,7 +383,7 @@ Fix (plugin can ship): the plugin already blocks one agent type from one set of 
 
 > Don't flag a deviation the builder explained unless the explanation is wrong.
 
-`agents/builder.md:51-53` tells the builder to add "one line ... saying what you did differently and why; an unexplained difference is a review finding." This is self-assessment reaching the reviewer by design, with the default set to accept. It has a purpose (stopping plan-drift noise), but the builder can pre-empt a finding by explaining it.
+`agents/builder.md:51-52` tells the builder to add "one line ... saying what you did differently and why; an unexplained difference is a review finding." This is self-assessment reaching the reviewer by design, with the default set to accept. It has a purpose (stopping plan-drift noise), but the builder can pre-empt a finding by explaining it.
 
 Fix: keep the section, change the default. "A deviation the builder explained is still a difference from the approved plan. Judge the code as built against the requirement the planned step served, and flag it if the requirement is served worse. Don't weigh the builder's reason; the voter will." Likewise the planner's `## Changes in round <n>` list (`planner.md:65-66`) tells round-2 plan reviewers which finding each change "answers"; save it beside the plan (`plan-review/round-<N>/changes.md`) for the orchestrator's log, not inside the artifact under review.
 
@@ -447,7 +447,7 @@ Fix: widen the helper group to cover the build-stage prover, `source-verifier`, 
 
 **5.4 Hard work on a weak session model.** Nothing sets a floor. A user whose session runs the smallest model gets it for the planner, the builder, the final proof's verdicts, and by default every reviewer. `plugin.json:20` warns about this for one setting only ("Use a mid-tier model at the least; the cheapest take far more turns"). Fix: when the models are resolved, say one line if the session model is the lowest-capability option the Agent tool offers.
 
-**5.5 The orchestrator carries the most context and is not allocatable.** A `/quorum:run` orchestrator loads `run/SKILL.md` plus up to six `steps.md` files and does mostly bookkeeping. It also does real judgment that no agent backs: writing the spec, classifying the tier, reading "Why patches didn't converge" in the post-mortem (`review-loop/steps.md:179-180`). The docs list `context: fork` with `agent` and `model` among skill frontmatter fields, which could move a stage's bookkeeping to a cheaper model; that would be a larger change, because the stage steps ask the user questions. I am noting it, not recommending it yet. Finding 1.5 reduces the cost with no design change.
+**5.5 The orchestrator carries the most context and is not allocatable.** A `/quorum:run` orchestrator loads `run/SKILL.md` plus up to seven `steps.md` files (eight with `--deep-research`) and does mostly bookkeeping. It also does real judgment that no agent backs: writing the spec, classifying the tier, reading "Why patches didn't converge" in the post-mortem (`review-loop/steps.md:179-180`). The docs list `context: fork` with `agent` and `model` among skill frontmatter fields, which could move a stage's bookkeeping to a cheaper model; that would be a larger change, because the stage steps ask the user questions. I am noting it, not recommending it yet. Finding 1.5 reduces the cost with no design change.
 
 ### Would an advisor help?
 
@@ -466,7 +466,7 @@ Recommendation: document it in `guides/how-it-works.md#models` as a supported co
 |---|---|---|---|---|
 | 1 | `quorum-validate proof`: a requirement is MET only with at least one `PASS` row | 3.1 | Closes a path to `READY` with nothing run | Small (one script) |
 | 2 | Blind test: clean requires `Result: REACHED`; handle a missing report in the later run | 3.2 | Closes a path to `AWAITING-HUMAN` with the goal unreached | Small (steps wording, one test) |
-| 3 | Check for `ESCALATED` after every builder hand-back; fix the four "hook makes them pass" sentences | 3.3, 1.13 | Stops recording failed steps as built | Small |
+| 3 | Check for `ESCALATED` after every builder hand-back; fix the four "hook makes them pass" sentences | 3.3, 1.13 | Stops a failed build or fix from being carried forward as done | Small |
 | 4 | Hook: block `git push` and `gh pr create|merge` for `quorum:*` agents and run sessions; `ask` on PR posting | 2.1, 2.6 | Turns the pipeline's main promise into a guard | Small (helpers exist) |
 | 5 | Secret guard: cover Edit, Write, and Bash writes to credential files | 2.5 | Unrecoverable-loss case | Small |
 | 6 | Prover: literal worktree path; hook-limit its mutating git to `.tasks/.worktrees/` | 2.4, 1.12 | Removes a `reset --hard` hazard | Small |
@@ -499,7 +499,7 @@ Recommendation: document it in `guides/how-it-works.md#models` as a supported co
 | How writes under `.claude/` behave per permission mode, and whether `.claude/worktrees/` is exempt | `init-pipeline/SKILL.md:134-135` relies on a prompt; a worktree build edits code under `.claude/worktrees/<slug>/`. | The permissions page's protected-paths section, not reached in the pages read. |
 | Is `${user_config.KEY}` substituted in skill and agent bodies? | About a dozen places hedge with "if that reads as a placeholder". If substitution is reliable the hedges can go. | The plugins reference on `userConfig`. |
 | Does the worktree restriction on `&&` and variables in git commands apply to subagents? | Decides whether 1.12 breaks the prover in a worktree build or is only untidy. | A worktree run of `/quorum:review-loop`. |
-| Does `quorum-findings check` accept a trailing section after a clean summary? | Fix 12 depends on it. | A read of `bin/quorum-findings:95-130` and one test. |
+| Does `quorum-findings check` accept a trailing section after a clean summary? | Fix 12 depends on it. | A read of the `check` subcommand (`bin/quorum-findings:108-121`) and one test. |
 | What context the advisor receives from a calling subagent | The independence caveat in section 5. | The advisor page in full. |
 | `CLAUDE_CODE_SUBAGENT_MODEL` and `_FORCE` | A user who sets either overrides the plugin's allocation; the env-vars page entry was not confirmed. | The env-vars page. |
 | `SubagentHandback`, which `hooks/save-report.sh:72-73` reads from transcripts | I could not find it documented, so I cannot say whether the hook's primary path or its fallback is the live one. | A current agent transcript. |
@@ -513,7 +513,8 @@ Recommendation: document it in `guides/how-it-works.md#models` as a supported co
 
 | File | Result |
 |---|---|
-| `.claude-plugin/plugin.json` | 1.3, 5.3, 5.4, section 4 (description) |
+| `.claude-plugin/plugin.json` | 1.3, 5.4, section 5 table, section 4 (description) |
+| `.claude-plugin/icon.png` | Binary; not reviewed |
 | `.claude-plugin/marketplace.json` | No findings |
 | Plugin `settings.json` | Does not exist |
 | `.claude/settings.json`, `.claude/settings.local.json` | Do not exist |
@@ -541,63 +542,68 @@ Recommendation: document it in `guides/how-it-works.md#models` as a supported co
 
 ### Agents (all read in full)
 
+Finding 1.6 applies to all fifteen and 1.7 to the eleven with Bash or no tool list (all but `verifier-voter`, `source-verifier`, `researcher`, and `blind-user`); the rows below list the rest.
+
 | File | Result |
 |---|---|
-| `agents/builder.md` | 1.6, 1.7, 2.1, 4.2, 4.3 |
-| `agents/planner.md` | 1.6, 1.7, 4.2 |
-| `agents/prover.md` | 1.12, 2.4, 3.1, 3.8, 5.3 |
+| `agents/builder.md` | 1.13, 2.1, 2.3, 3.3, 4.2, 4.3 |
+| `agents/planner.md` | 2.2, 4.2 |
+| `agents/prover.md` | 1.12, 2.2, 2.4, 3.1, 3.8, 5.3 |
 | `agents/code-reviewer.md` | 1.3, 2.2, 3.4, 4.1, 4.2 |
 | `agents/verifier-voter.md` | 4.3, 5.1 |
-| `agents/spec-reviewer.md` | 3.4, 3.6 |
-| `agents/security-reviewer.md` | 3.4, 5.1 |
-| `agents/a11y-auditor.md` | 2.2, row (j) |
+| `agents/spec-reviewer.md` | 2.2, 3.4, 3.6 |
+| `agents/security-reviewer.md` | 2.2, 3.4, 5.1 |
+| `agents/a11y-auditor.md` | 2.2, 2.8, row (j) |
 | `agents/blind-user.md` | 4.6 |
-| `agents/docs-auditor.md`, `agents/pattern-auditor.md` | 1.6, 1.7, 5.3 |
-| `agents/friction-triager.md` | 5.2 |
-| `agents/pr-writer.md` | 1.6, 1.7; otherwise no findings |
-| `agents/researcher.md` | 1.6, 5.3; otherwise no findings |
+| `agents/docs-auditor.md` | 2.2, 5.3 |
+| `agents/pattern-auditor.md` | 2.2, 3.4, 5.3 |
+| `agents/friction-triager.md` | 2.2, 5.2 |
+| `agents/pr-writer.md` | 2.2, 5.2 (note) |
+| `agents/researcher.md` | 5.3, row (j) |
 | `agents/source-verifier.md` | 5.3; otherwise no findings |
 
 ### Skills and templates (all read in full except `mockup.html`)
 
 | File | Result |
 |---|---|
-| `skills/run/SKILL.md` | 1.9, 2.1 |
+| `skills/run/SKILL.md` | 1.7, 1.9, 2.1, 5.5 |
 | `skills/spec-and-eval/SKILL.md` | No findings |
-| `skills/spec-and-eval/steps.md` | 1.5, 1.11, 3.5, 3.6, 4.4 |
+| `skills/spec-and-eval/steps.md` | 1.5, 1.7, 1.8, 1.11, 3.5, 3.6, 4.4 |
 | `skills/spec-and-eval/templates/rd.md`, `eval.md` | No findings |
 | `skills/spec-and-eval/templates/mockup.html` | First 600 bytes read; no findings |
 | `skills/plan/SKILL.md`, `skills/plan/templates/plan.md` | No findings |
-| `skills/plan/steps.md` | 1.5 |
+| `skills/plan/steps.md` | 1.5, 1.7 |
 | `skills/build/SKILL.md` | No findings |
-| `skills/build/steps.md` | 1.5, 1.13, 1.14, 3.3, 3.7 |
-| `skills/simplify-diff/SKILL.md`, `steps.md` | 1.8; row (f) |
+| `skills/build/steps.md` | 1.5, 1.7, 1.8, 1.13, 1.14, 3.3, 3.7 |
+| `skills/simplify-diff/SKILL.md` | No findings |
+| `skills/simplify-diff/steps.md` | 1.7, 1.8; row (f) |
 | `skills/review-loop/SKILL.md` | No findings |
-| `skills/review-loop/steps.md` | 1.5, 1.12, 1.13, 1.15, 3.3, 4.1 |
-| `skills/review/SKILL.md` | 1.5, 2.6, 4.5 |
+| `skills/review-loop/steps.md` | 1.5, 1.7, 1.8, 1.12, 1.13, 1.15, 1.16, 2.7, 3.3, 4.1 |
+| `skills/review/SKILL.md` | 1.5, 1.7, 2.6, 2.7, 3.3, 4.5 |
 | `skills/blind-test/SKILL.md` | No findings |
-| `skills/blind-test/steps.md` | 1.5, 1.15, 3.2 |
+| `skills/blind-test/steps.md` | 1.5, 1.7, 1.8, 1.15, 3.2, 5.2 |
 | `skills/pr-draft/SKILL.md` | No findings |
-| `skills/pr-draft/steps.md` | 1.5, 3.1 |
-| `skills/map/SKILL.md` | 1.5; otherwise no findings |
+| `skills/pr-draft/steps.md` | 1.5, 1.7, 1.8, 3.1 |
+| `skills/map/SKILL.md` | 1.5, 1.7 |
 | `skills/map/templates/map.md` | No findings |
-| `skills/research/SKILL.md` | No findings |
-| `skills/research/steps.md` | 1.5; otherwise no findings |
+| `skills/research/SKILL.md` | 1.7 |
+| `skills/research/steps.md` | 1.5, 5.3 |
 | `skills/init-pipeline/SKILL.md` | 1.10; row (m) |
 | `skills/init-pipeline/templates/CLAUDE.section.md`, `AGENTS.section.md` | 1.1 |
 | `skills/init-pipeline/templates/REVIEW.md` | 1.2, 1.3, 1.4 |
 | `skills/init-pipeline/templates/stacks/generic.md` | Section 4 (thin) |
 | `skills/init-pipeline/templates/stacks/node.md`, `python.md`, `go.md`, `rust.md`, `jvm.md` | No findings |
-| `skills/pipeline-laws/SKILL.md` | 1.16 |
+| `skills/pipeline-laws/SKILL.md` | 1.8, 1.16, 1.18 |
 | `skills/pipeline-laws/models.md` | 1.14, 5.1, 5.2 |
 | `skills/codify-lesson/SKILL.md` | Row (n); otherwise no findings |
-| `skills/retro/SKILL.md`, `skills/debugging/SKILL.md`, `skills/grilling/SKILL.md` | No findings |
+| `skills/retro/SKILL.md` | 1.7 |
+| `skills/debugging/SKILL.md`, `skills/grilling/SKILL.md` | No findings |
 
 ### Helpers
 
 | File | Result |
 |---|---|
-| `bin/quorum-branch` | Read in full. Row (e) |
+| `bin/quorum-branch` | Read in full. 1.18, row (e) |
 | `bin/quorum-state` | Read lines 155-180 and its validation table. 3.1 |
 | `bin/quorum-validate` | Read lines 25-67 and 146-179. 3.1 |
 | `bin/quorum-secrets`, `bin/quorum-git`, `bin/quorum-run`, `bin/quorum-reviews`, `bin/quorum-render-verify` | Read in full. No findings |
@@ -609,11 +615,12 @@ Recommendation: document it in `guides/how-it-works.md#models` as a supported co
 
 | File | Result |
 |---|---|
-| `REVIEW.md` (root) | 1.2 (rendered from the template); section 3 is a good example of tailoring |
+| `REVIEW.md` (root) | 1.2 (rendered from the template), 2.2; section 3 is a good example of tailoring |
 | `guides/guardrails.md`, `guides/reference.md` | Read in full. 1.15, 2.3, 2.7 |
 | `guides/how-it-works.md` | Models section read (lines 157-172); rest searched. 1.14 |
 | `guides/dashboard.md`, `learning-from-mistakes.md`, `research-and-maps.md`, `reviewing-a-diff.md`, `running-a-task.md` | Searched. No findings |
 | `README.md`, `CONTRIBUTING.md`, `TODO.md` | Searched. 2.7 (no permissions guidance) |
-| `CHANGELOG.md`, `LICENSE` | Not reviewed |
+| `CHANGELOG.md` | Not read; searched for stage numbering only (1.15) |
+| `LICENSE` | Not reviewed |
 | `tests/skills/steps.bats` | Test names read; relevant to 1.5 and 1.19 |
 | Rest of `tests/`, `evals/`, `assets/` | Not reviewed: they are not instructions the pipeline or its generated files load |
