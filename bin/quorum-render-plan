@@ -4,7 +4,8 @@
 #   quorum-render-plan [--task SLUG] [--out FILE]
 #
 #   --task SLUG   the task to render (default: the one the feat/SLUG or fix/SLUG branch names, else .tasks/.active)
-#   --out FILE    write the page to FILE instead of .tasks/SLUG/plan.html (FILE's folder must already exist)
+#   --out FILE    write the page to FILE instead of .tasks/SLUG/plan.html (FILE's folder must already exist);
+#                 the task is still found from the working directory, wherever FILE is
 #   -h, --help    print this help
 #
 # Run it from the repo root or anywhere inside it; /quorum:plan runs it after each plan.md and review round. While
@@ -13,6 +14,7 @@
 #   cd <repo> && PLUGIN_DIR/bin/quorum-render-plan --task report-csv
 #   open .tasks/report-csv/plan.html
 #
+# The page gets the mode a new file gets (0666 less the umask: 0644 under the usual 022), replacing an earlier one.
 # Exits 0 when written, 1 when it can't render (no plan.md, or a page it couldn't write), and 2 on a bad argument,
 # an invalid slug, or no active task, with one quorum-render-plan: line on stderr.
 
@@ -208,6 +210,8 @@ tmp=$(mktemp "$target_dir/.plan.html.XXXXXX" 2>/dev/null) || { tmp=''; fail "can
   printf '<script type="module">'; cat "$PLAN_MD" "$PAGE_JS"; printf '</script>\n'
   part 5
 } > "$tmp"
+# mktemp makes the file 0600; give the page the mode a plain redirect would, so it can be shared or served.
+chmod "$(printf '%o' $((0666 & ~$(umask))))" "$tmp" || fail "can't set the mode of $tmp"
 mv -f "$tmp" "$target" || fail "can't write $target"
 tmp=''
 printf '%s\n' "$target"

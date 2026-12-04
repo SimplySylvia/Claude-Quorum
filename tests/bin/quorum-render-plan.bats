@@ -209,6 +209,37 @@ FIXTURE_FILES="plan.md rd.md ticket.md files.tsv state.md plan-review"
   [ -s "$PAGE" ]
 }
 
+@test "the page gets a new file's mode under the umask, with or without --out" {
+  mkdir out
+  # perms FILE: the file's permission string, such as -rw-r--r--.
+  perms() { ls -ld "$1" | cut -c 1-10; }
+  umask 022
+  render
+  [ "$status" -eq 0 ]
+  [ "$(perms "$PAGE")" = "-rw-r--r--" ]
+  render --out out/page.html
+  [ "$status" -eq 0 ]
+  [ "$(perms out/page.html)" = "-rw-r--r--" ]
+  # A re-render under a stricter umask replaces the page with that mode.
+  umask 077
+  render
+  [ "$status" -eq 0 ]
+  [ "$(perms "$PAGE")" = "-rw-------" ]
+  render --out out/page.html
+  [ "$status" -eq 0 ]
+  [ "$(perms out/page.html)" = "-rw-------" ]
+}
+
+@test "--help says --out doesn't change where the task is found, and the page's mode" {
+  run --separate-stderr "$RP" --help
+  [ "$status" -eq 0 ]
+  # Bash 3.2 ignores a failed [[ ]] that isn't a test's last command, so these use [ with a substitution.
+  want="the task is still found from the working directory, wherever FILE is"
+  [ "${output/"$want"/}" != "$output" ]
+  want="0666 less the umask"
+  [ "${output/"$want"/}" != "$output" ]
+}
+
 @test "--help prints the usage and an unknown argument exits 2" {
   run --separate-stderr "$RP" --help
   [ "$status" -eq 0 ]

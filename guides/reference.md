@@ -108,8 +108,10 @@ nothing, has no form and changes nothing; its Markdown goes through DOMPurify, a
 for an `https://` URL of at most 2,048 characters, by the page as it loads, from the data block's `ticketUrl`
 (so in the page file the URL is only in that JSON, not in an `href`). It writes `.tasks/<slug>/plan.html`, or `FILE` with `--out`
 (whose folder must already exist; it isn't created), through a temporary file beside it and `mv`, and prints the
-page's absolute path. Run it inside the repo that holds the task: elsewhere, `no plan.md for <slug>` names the task
-folder it looked for and says so. It exits 0 once the page is
+page's absolute path. The page gets the mode a new file gets, 0666 less the umask (0644 under the usual 022), not
+the temporary file's 0600, so it can be shared or served like any other file. Run it inside the repo that holds the
+task, with or without `--out`: the task is found from the working directory (or `CLAUDE_PROJECT_DIR`), wherever
+`FILE` is. Elsewhere, `no plan.md for <slug>` names the task folder it looked for and says so. It exits 0 once the page is
 written; 1 for no or empty `plan.md`, a missing template or vendored file, a template without its marker lines, an inlined file holding `<script` or
 `</script` in any case, no sha256 tool (openssl, shasum or sha256sum), or a page it couldn't write; and 2 for an
 unknown argument (with the usage on stderr), an invalid slug or no active task. Each error is one
