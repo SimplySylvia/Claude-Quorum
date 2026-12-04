@@ -6,7 +6,7 @@
 // files. No `$` here, so tests can call it directly.
 
 import type { ChangedFile, FileList, Findings, FindingsView, PlanStep, Round, RoundKept, TreeFinding } from '../../types'
-import { findingsInSpan, keptFindings, plural, repoPath, slashes, splitLoc } from './plan-md.js'
+import { findingsInSpan, keptFindings, plural, repoPath, splitLoc } from './plan-md.js'
 import { isStaleProof } from './task'
 
 export { findingsInSpan, repoPath, slashes, splitLoc } from './plan-md.js'
