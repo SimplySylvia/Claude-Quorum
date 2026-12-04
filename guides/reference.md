@@ -81,7 +81,7 @@ blind-test block lists in `.claude/quorum.json`, which helps in monorepos.
 | `agents/` | `researcher`, `spec-reviewer`, `planner`, `builder`, `prover`, `code-reviewer`, `pattern-auditor`, `docs-auditor`, `a11y-auditor`, `verifier-voter`, `security-reviewer`, `blind-user`, `friction-triager`, `pr-writer`, `source-verifier` |
 | `hooks/` | `hooks.json` plus `session-laws.sh`, `block-source-read.sh`, `protect-checks.sh`, `map-guard.sh`, `run-guard.sh`, `secret-guard.sh` (all three read commands with `shell-words.sh`), `stop-verify.sh`, `save-report.sh` (when an agent stops, it writes the agent's report to the file the last `Report file:` line of its prompt names, under `.tasks/`), `record-pr.sh`, `session-end.sh`, `task-context.sh` (the guards and `stop-verify.sh` source it to resolve the task once per run), and `dashboard/`, the dashboard's hooks module |
 | `types/` | The type contract for the values the dashboard keeps in the session |
-| `bin/` | `quorum-branch`, `quorum-detect-stack`, `quorum-findings`, `quorum-learned-rule`, `quorum-render-review`, `quorum-render-verify`, `quorum-active-task`, `quorum-state`, `quorum-reviews`, `quorum-lessons`, `quorum-secrets`, `quorum-validate`, `quorum-config`, `quorum-plan`, `quorum-map`, `quorum-run`, `quorum-session`, `quorum-research-check`, `quorum-files`, `quorum-git`, `quorum-imports-agents`, `quorum-ticket` (on the Bash PATH while the plugin is enabled) |
+| `bin/` | `quorum-branch`, `quorum-detect-stack`, `quorum-findings`, `quorum-learned-rule`, `quorum-render-review`, `quorum-render-verify`, `quorum-render-plan`, `quorum-active-task`, `quorum-state`, `quorum-reviews`, `quorum-lessons`, `quorum-secrets`, `quorum-validate`, `quorum-config`, `quorum-plan`, `quorum-map`, `quorum-run`, `quorum-session`, `quorum-research-check`, `quorum-files`, `quorum-git`, `quorum-imports-agents`, `quorum-ticket` (on the Bash PATH while the plugin is enabled) |
 | `libexec/` | `git`, which `quorum-git` (and `quorum-ticket gh` for an issue number) puts first on PATH when it runs a real git by full path, so git's own child processes (`git worktree add` starts some) reach it too; `git-probe.sh`, which the helpers and hooks source to find a working git once and export the answer |
 | `guides/` | The guides the README links to: how it works, running a task, research and maps, reviewing, learning, the dashboard, guardrails, and this reference |
 | `tests/` | bats tests for every hook and helper, `claude plugin test` tests for the dashboard, fixture repos per stack, and `e2e/sales-app`, a small runnable app for live end-to-end runs |
@@ -96,6 +96,23 @@ planned row), and whether it changed since the last review round. Before the bui
 planned rows. The plan records it at the start of each review round, the build after each builder and each built
 step, the review loop at each round's start and after each fix, and the blind test before the blind user and before
 the final proof. A failed record prints one line and never stops the stage.
+
+`quorum-render-plan [--task SLUG] [--out FILE]` writes a task's `plan.html`, a read-only page of its plan to open in
+a browser while the plan is reviewed. Without `--task`, the slug comes from `quorum-active-task`. It reads the task's
+`plan.md`, and its `rd.md`, `ticket.md`, `files.tsv` and `plan-review/round-<n>/survivors.md` for each round from 1
+to state.md's `plan_rounds` when they exist (a missing one isn't an error), and builds the page from the template
+`skills/plan/templates/plan.html`: a hash-based Content-Security-Policy, the vendored DOMPurify and marked, the
+inputs as one JSON block with every `<` written `\u003c`, then `hooks/dashboard/plan-md.js` and
+`skills/plan/templates/plan-page.js` in one module script, each inlined file copied unchanged. The page fetches
+nothing, has no form and changes nothing; its Markdown goes through DOMPurify, and the ticket's link is drawn only
+for an `https://` URL of at most 2,048 characters. It writes `.tasks/<slug>/plan.html`, or `FILE` with `--out`,
+through a temporary file beside it and `mv`, and prints the page's absolute path. It exits 0 once the page is
+written; 1 for no or empty `plan.md`, a missing template or vendored file, a template without its marker lines, an inlined file holding `<script` or
+`</script` in any case, no sha256 tool (openssl, shasum or sha256sum), or a page it couldn't write; and 2 for an
+unknown argument (with the usage on stderr), an invalid slug or no active task. Each error is one
+`quorum-render-plan: <why>` line on stderr. A render that fails once the slug is known, without `--out`, removes the
+task's earlier `plan.html`, so no stale page stays linked. `-h` or `--help` prints the usage. The plan skill runs it
+each time it saves the plan or a review round's findings.
 
 `quorum-ticket` reads and saves a ticket's snapshot for `--from-ticket`. `quorum-ticket --help` prints a short help
 (the usage, the snapshot format, an example and its two stderr lines) and works without jq; this paragraph is the

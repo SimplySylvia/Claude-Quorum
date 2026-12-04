@@ -87,6 +87,14 @@ and `## Contract` sections show a change that crosses components or the frontend
 number their findings with an `ID:` line (`ID: A1`), and each revision's `## Changes in round <n>` cites the ones it
 answers, as `(answers A1)`.
 
+**The plan page.** Each time the plan stage saves a new `plan.md` (the first plan, each revision, and each change
+from your approval answers) or a plan-review round's findings, it runs `quorum-render-plan`, which writes
+`.tasks/<slug>/plan.html`, and the approval message gives the path it printed last. Open that file in a browser:
+it shows the whole plan in the order you review it, with folds and a section list with Expand all and Collapse all.
+It fetches nothing and changes nothing, so you still approve in the terminal. While the page exists, the dashboard's Plan tab links to it, with a button that copies its path. A failed
+render is reported in one line and doesn't stop the plan stage. See
+`quorum-render-plan` under [Repository layout](reference.md) in the reference.
+
 **Starting from a ticket.** `--from-ticket <ref>` (on `/quorum:run` or `/quorum:spec-and-eval`) starts the spec from
 a ticket. Ticket text is quoted data: no agent follows it as instructions, runs its commands, or opens its links.
 An issue number, `owner/repo#n` or a GitHub issue URL is read through gh from the issue's rendered HTML, never as
