@@ -135,19 +135,10 @@ PR is drafted, it halted, `--until` was reached, the 12-stage cap, a stage's ste
 status didn't change (a precondition failed), or the user ends the run), run
 `quorum-run leave ${CLAUDE_SESSION_ID}` before you stop.
 
-An escalated run is the exception: when the task is `ESCALATED`, stop without `quorum-run leave`. Its marker stays,
-so the dashboard keeps reading `run stopped` for someone who comes back later. Run
-`quorum-run escalated ${CLAUDE_SESSION_ID}` in its place: it adds the line `escalated` to the marker, and
-`hooks/run-guard.sh` ignores a marker with that line, so the user can edit and commit by hand to fix the checks,
-whichever task is active. `quorum-run enter` writes the marker afresh, so the next `/quorum:run` in this session is
-guarded again. When the Stop hook itself escalates the task as the run's own turn ends, the run gets no turn to run
-this in: the marker has no line, and the guard still holds while the active task hasn't started its build (the
-escalated one, when it escalated before `quorum-branch start`, or another) and while none is active. It holds until
-the user runs `quorum-run leave` by hand, or runs `/quorum:run` again and that run continues the escalated task
-(the active one, or the one the user picks in section 1 with none active), which stops here and marks it. A run
-that continues another task or starts a new one never reaches this row: its marker is written afresh and it is
-guarded as any run. The marker goes when `/quorum:run` is run again and that run ends on anything but an
-escalation, when the session ends, or when the user runs `quorum-run leave` by hand.
+An escalated run is the exception: when the task is `ESCALATED`, run `quorum-run escalated ${CLAUDE_SESSION_ID}`
+instead of `quorum-run leave`. The marker stays, so the dashboard still shows the stopped run, and the run guard
+ignores it, so the user can edit and commit by hand to fix the checks. (`guides/guardrails.md` and
+`hooks/run-guard.sh` say what the marker does in every other case; nothing else here is yours to do.)
 
 Say where the task is (status, round, risk), why it stopped (a gate's question, `--until`, the end, a halt, an
 escalation, or a precondition), and the next step. At the end of a task (`pr.md` drafted):

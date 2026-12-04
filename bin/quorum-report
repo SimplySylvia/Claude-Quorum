@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# The two ends of handing an agent a report file: the lines its prompt ends with, and the wait for the hook.
+#
+#   quorum-report prompt [--keep] PATH   remove PATH, then print the two lines an agent's prompt must end with: the
+#                                        note that a hook saves its reply, and `Report file: PATH`. hooks/save-report.sh
+#                                        reads the second when the agent stops. --keep leaves PATH in place, for a
+#                                        report the agent revises (the planner's plan.md).
+#   quorum-report wait PATH [SECONDS]    wait for PATH to be there and not empty, checking once a second for up to
+#                                        SECONDS (default 10): the hook runs a moment after the agent hands back.
+#                                        Exit 1 if it never appears, so the caller saves the reply itself.
+#
+# PATH is relative, under .tasks/ of the folder the session works in, and is one the hook accepts: no spaces, quotes,
+# backticks or `//`, no part that starts or ends with a dot, and not rd.md, eval.md or state.md. Bash 3.2 compatible.
+set -euo pipefail
+
+die() { echo "quorum-report: $*" >&2; exit 1; }
+usage="usage: quorum-report prompt [--keep] PATH | wait PATH [SECONDS]"
+
+NOTE="A hook saves your final reply to the file named on the next line. Don't write that file and don't mention it: reply with the report alone, with no note about saving it and no code fence around the whole report."
+
+check_path() {
+  local p=$1 part rest
+  [ -n "$p" ] || die "$usage"
+  case "$p" in
+    *[[:space:]]*|*'`'*|*'"'*|*"'"*|*'<'*|*'>'*) die "the path must be bare: no spaces, quotes, backticks or <placeholders>: $p" ;;
+    *//*) die "the path has an empty part (//): $p" ;;
+    .tasks/?*) ;;
+    *) die "the path must be relative and under .tasks/: $p" ;;
+  esac
+  case "${p##*/}" in rd.md|eval.md|state.md) die "the report hook never writes ${p##*/}" ;; esac
+  rest=${p#.tasks/}
+  while [ -n "$rest" ]; do
+    part=${rest%%/*}
+    case "$part" in .*|*.) die "the report hook refuses a path with a part that starts or ends with a dot: $p" ;; esac
+    case "$rest" in */*) rest=${rest#*/} ;; *) rest="" ;; esac
+  done
+}
+
+cmd=${1:-}; shift || true
+case "$cmd" in
+  prompt)
+    keep=0
+    if [ "${1:-}" = --keep ]; then keep=1; shift; fi
+    path=${1:-}
+    check_path "$path"
+    [ "$keep" = 1 ] || rm -f -- "$path"
+    printf '%s\nReport file: %s\n' "$NOTE" "$path" ;;
+  wait)
+    path=${1:-}; secs=${2:-10}
+    check_path "$path"
+    printf '%s' "$secs" | grep -Eq '^[0-9]+$' || die "SECONDS must be a whole number"
+    i=0
+    while :; do
+      [ -s "$path" ] && exit 0
+      [ "$i" -lt "$secs" ] || break
+      sleep 1; i=$((i + 1))
+    done
+    echo "quorum-report: $path isn't there after ${secs}s (an older Claude Code, or the report hook is off): save the agent's reply to it verbatim" >&2
+    exit 1 ;;
+  *) die "$usage" ;;
+esac

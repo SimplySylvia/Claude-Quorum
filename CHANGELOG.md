@@ -19,6 +19,15 @@ copy with `/plugin marketplace update`.
 
 ### Changed
 
+- **`quorum-report` hands an agent its report file.** `quorum-report prompt <path>` removes an earlier report and
+  prints the two lines an agent's prompt ends with, and `quorum-report wait <path>` waits for the hook. The Reports
+  paragraph in the nine step files is shorter for it.
+- Agents run git as `quorum-git` when a sandbox hides the real one, as the stage steps already did, instead of
+  looking for a binary.
+- The run skill says what to do on an escalated run in three lines; the marker's full behavior stays in the guides.
+- "Stage 8 summary" is now "Final summary".
+- The guardrails guide has a Permissions section: rules to add to your settings, and how a task behaves in each
+  permission mode.
 - **Four model groups, with a recommended set.** The agents are now in four groups, each with its own choice:
   lead (`lead_model`: the planner and the voter, recommended the session's model), reviewers (`reviewer_model`: the
   code, spec and security reviewers, `opus`), workers (`worker_model`: the builder, the prover, the auditors, the

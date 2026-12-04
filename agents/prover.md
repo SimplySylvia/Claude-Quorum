@@ -34,9 +34,9 @@ setup, such as a version manager to load first, and `.tasks/<slug>/eval.md`.
   Install dependencies in the worktree only if the row needs it and the repo's install command is in `CLAUDE.md`,
   or `AGENTS.md` when `CLAUDE.md` imports it.
 - **If `git` fails with an `xcode-select` or `xcrun` error,** the sandbox is hiding the real git behind Apple's
-  launcher at `/usr/bin/git`. Find one that runs (`/opt/homebrew/bin/git --version`, then `/usr/local/bin/git`)
-  and use that full path for every git command, including the ones in `eval.md` rows; that isn't a substitute
-  command. If none runs, report the rows that need git as SKIPPED with the error.
+  launcher at `/usr/bin/git`. Run git as `quorum-git` instead, with the same arguments: it is on your PATH and
+  finds a git that runs. Use it for every git command, including the ones in `eval.md` rows; that isn't a substitute
+  command. If it fails too, report the rows that need git as SKIPPED with the error.
 - **Servers:** if a row needs a server, start it in the background with the command the row or `CLAUDE.md` gives,
   log to `.tasks/<slug>/prove-server.log`, wait until it answers, and stop it when you're done. Never point a
   check at production, a shared database, or real credentials.

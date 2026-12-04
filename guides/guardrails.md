@@ -64,6 +64,51 @@
   diff first.
 - **Local data only.** Blind tests and `eval.md` checks use local, temporary, or synthetic data, never production.
 
+## Permissions
+
+A plugin can ship hooks but not permission rules, so Quorum's guards are hooks, and the rules below are yours to
+add. A hook's block holds in every permission mode, including `bypassPermissions`; so does a `deny` rule.
+
+**Rules worth adding** to `.claude/settings.json` (project) or `~/.claude/settings.json` (every project). They are
+a second layer under the hooks: a rule is matched by Claude Code itself, and catches forms a hook's reading of the
+command line can miss.
+
+```json
+{
+  "permissions": {
+    "deny": ["Read(./.env)", "Read(./.env.*)", "Edit(./.env)", "Edit(./.env.*)", "Read(./secrets/**)"],
+    "ask": ["Bash(git push *)", "Bash(gh pr create *)", "Bash(gh pr merge *)", "Bash(gh api *)"],
+    "allow": ["Bash(quorum-state *)", "Bash(quorum-findings *)", "Bash(quorum-files *)", "Bash(quorum-plan *)",
+              "Bash(quorum-validate *)", "Bash(quorum-report *)", "Bash(quorum-branch range)",
+              "Bash(quorum-active-task)", "Bash(quorum-config get *)", "Bash(git diff *)", "Bash(git log *)",
+              "Bash(git status *)", "Bash(git show *)"]
+  }
+}
+```
+
+Rules are read deny first, then ask, then allow. A `Bash(git push *)` rule doesn't match a push written another
+way (`git -C . push`); the agent guard reads the subcommand, so the two cover each other. The `allow` list is
+Quorum's bookkeeping helpers and read-only git: without it, the default mode prompts for each of the dozens a task
+runs. An allow rule matches one simple command, so a helper call joined to another with `&&`, or one with a
+`$(...)` inside, still prompts.
+
+**Which mode to run a task in.**
+
+- **Default** (ask for each): works, with many prompts unless you add the allow rules.
+- **Accept edits:** edits stop prompting; Bash still follows your rules.
+- **Auto:** works. The gates that ask you a question still ask. The classifier may stop a command it judges risky
+  (the prover's worktree cleanup, an accessibility scan that loads a script); after three blocks in a row Claude
+  Code goes back to prompting, and the task goes on from there.
+- **Bypass permissions:** everything Quorum's hooks and your `deny` rules don't block runs unasked, and `allow`
+  and `ask` rules do nothing. The hooks still hold: no push from an agent or a run session, no writes from
+  read-only agents, no weakened checks. This is the mode where the `deny` rules above matter most.
+- **Don't ask** and headless runs (`-p`): the gates can't ask, so use `--yes`, which a HIGH task's gates still
+  refuse.
+
+**Runs unprompted:** `.claude/hooks/verify-completion.sh` runs from the Stop hook, outside the permission system,
+each time Claude or the builder finishes during a task. It is your repo's own check script, and a task can't change
+it once it builds; read it once after `/quorum:init-pipeline` writes it.
+
 ## Known limits
 
 - **Claude Code asks before writing `.claude/hooks/`**, so `init-pipeline` brings one approval prompt.

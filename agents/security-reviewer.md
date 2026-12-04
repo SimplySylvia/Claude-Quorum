@@ -34,8 +34,8 @@ task's line, exactly like `[IMPORTANT] .tasks/map-<slug>/tasks.md:4 — Pattern 
   builder's and earlier reviewers' accounts of this work, and a hook blocks them, so that your review rests on the
   code and not on what someone else concluded.
 - **If `git` fails with an `xcode-select` or `xcrun` error,** a sandbox is hiding the real git behind Apple's
-  launcher at `/usr/bin/git`. Find one that runs (`/opt/homebrew/bin/git --version`, then `/usr/local/bin/git`)
-  and use that full path for every git command. If none runs, say so at the top of your reply, read the
+  launcher at `/usr/bin/git`. Run git as `quorum-git` instead, with the same arguments: it is on your PATH and
+  finds a git that runs. Use it for every git command. If it fails too, say so at the top of your reply, read the
   changed files directly, and say which conclusions that leaves unchecked.
 - **Exploitable or nothing.** Every finding names the input or actor, the path from that input to the changed
   line, and the harm. "Could be risky" isn't a finding.

@@ -141,18 +141,22 @@ SITES
   done
 }
 
-@test "the nine files give the same Reports rule: remove the file, name it last, wait up to 10 seconds, then save by hand" {
+@test "the nine files give the same Reports rule: quorum-report writes the prompt's lines and waits, then save by hand" {
   first=$(reports_rule skills/spec-and-eval/steps.md)
   [ -n "$first" ]
-  for want in 'Where a step says `Report file: <path>`' 'Before you start the agent, `rm -f <path>`' \
-    'the last line of its prompt' 'no backticks or quotes' '`test -s <path>`' \
-    'about once a second, for up to 10 seconds' 'save the reply verbatim to that path yourself'; do
+  for want in 'Where a step says `Report file: <path>`' 'run `quorum-report prompt <path>`' \
+    'exactly as printed, at the very end of the agent'"'"'s prompt' '`quorum-report wait <path>`' \
+    'waits up to 10 seconds' 'save the reply verbatim to that path yourself' \
+    'a step that names a prompt'"'"'s `Report file:` line means both'; do
     [[ "$first" == *"$want"* ]] || { echo "the rule doesn't say: $want"; return 1; }
   done
-  # The agent is told the line is not its to act on: a line it puts just before, the same words in every prompt.
-  for want in 'Just before it, on a line of its own, put these words as they are' "$REPORT_NOTE"     'a step that names a prompt'"'"'s `Report file:` line means both'; do
-    [[ "$first" == *"$want"* ]] || { echo "the rule doesn't say: $want"; return 1; }
-  done
+  # The agent is told the line is not its to act on: the helper prints that note just before the line, the same
+  # words in every prompt.
+  cd "$BATS_TEST_TMPDIR" && mkdir -p .tasks/demo && echo old > .tasks/demo/votes.md
+  run "$BIN/quorum-report" prompt .tasks/demo/votes.md
+  [ "$status" -eq 0 ]; [ "${lines[0]}" = "$REPORT_NOTE" ]; [ "${lines[1]}" = "Report file: .tasks/demo/votes.md" ]
+  [ "${#lines[@]}" -eq 2 ]; [ ! -e .tasks/demo/votes.md ]
+  cd "$REPO_ROOT"
   for f in $REPORT_FILES; do
     [ "$(reports_rule "$f")" = "$first" ] || { echo "$f words the Reports rule differently"; return 1; }
     # The rule comes before the first step that uses it.
@@ -342,7 +346,7 @@ section_line() { section "$1" "$2" | tr '\n' ' ' | tr -s ' '; }
   [ "$at" -lt "$set_at" ]
   [ "$at" -lt "$incr_at" ]
   # The summary after a skip takes the early run's report and triage.
-  [[ "$(section_line skills/blind-test/steps.md '## 5. Stage 8 summary')" == *'After a skipped run the blind report is `blind/early-<n>.md` and the triage is `blind/early-triage-<n>.md`'* ]]
+  [[ "$(section_line skills/blind-test/steps.md '## 5. Final summary')" == *'After a skipped run the blind report is `blind/early-<n>.md` and the triage is `blind/early-triage-<n>.md`'* ]]
 }
 
 @test "pending findings record no round while round is 0" {

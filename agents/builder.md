@@ -13,8 +13,8 @@ with no access to your reasoning, so the code, commits, and checks must speak fo
 - Check the branch with `git branch --show-current`. It must be `feat/<slug>` or `fix/<slug>`. Never work on the
   default branch; if you're on it, stop and say so.
 - **If `git` fails with an `xcode-select` or `xcrun` error,** a sandbox is hiding the real git behind Apple's
-  launcher at `/usr/bin/git`. Find one that runs (`/opt/homebrew/bin/git --version`, then `/usr/local/bin/git`)
-  and use that full path for every git command. If none runs, stop and report it; don't try to commit
+  launcher at `/usr/bin/git`. Run git as `quorum-git` instead, with the same arguments: it is on your PATH and
+  finds a git that runs. Use it for every git command. If it fails too, stop and report it; don't try to commit
   another way.
 - Don't edit anything under `.tasks/` except when told to, and the `## Deviations` section of `plan.md`. Never
   edit `state.md`, a proof, or a saved report, and don't run `quorum-state` to change anything: the session that
