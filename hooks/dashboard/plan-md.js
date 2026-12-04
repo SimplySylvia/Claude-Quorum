@@ -562,7 +562,8 @@ export function splitLoc(loc) {
 // come from the same coverage.
 
 // The view of one task. `rounds` are the plan review's rounds as roundHistory reads them; `current` is state.md's
-// `plan_rounds`, whose survivors alone give `findings`; `roots` are the roots a finding's path is made relative to.
+// `plan_rounds`, whose survivors alone give `findings`; `roots` are the roots a finding's path is made relative to;
+// `html` is plan.html's absolute path while the file exists (left out, as the page itself does, it is null).
 export function planViewOf(input) {
   const current = input.rounds.find(r => r.n === input.current)?.survivors ?? null
   const findings = (current === null ? [] : keptFindings(current)).map(f => {
@@ -584,6 +585,7 @@ export function planViewOf(input) {
     files: input.files,
     findings,
     rounds,
+    html: input.html ?? null,
   }
 }
 

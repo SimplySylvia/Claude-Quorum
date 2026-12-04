@@ -349,8 +349,9 @@ export type PlanFinding = { path: string; line: number | null; tag: KeptFinding[
 
 // The Plan pane's view of a PLANNING or BUILDING task (hooks/dashboard/plan-md.js's planViewOf): plan.md parsed, rd.md's
 // requirements (control bytes stripped from their titles), ticket.md (null without one), rd.md's Ticket criteria
-// (null without the section), files.tsv's rows (null without the file), the current round's kept findings, and the
-// finding IDs of each plan review round with a survivors.md.
+// (null without the section), files.tsv's rows (null without the file), the current round's kept findings, the
+// finding IDs of each plan review round with a survivors.md, and plan.html's absolute path while the file exists (null
+// without it, and in the page itself).
 export type PlanView = {
   slug: string
   plan: ParsedPlan
@@ -360,6 +361,7 @@ export type PlanView = {
   files: ChangedFile[] | null
   findings: PlanFinding[]
   rounds: { n: number; ids: string[] }[]
+  html: string | null
 }
 
 // The Plan pane's atom: the task it was opened for ('' for none recorded), the view, and `isUp`, whether the pane was

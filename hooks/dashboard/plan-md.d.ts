@@ -39,7 +39,7 @@ export function repoPath(path: string, roots: string[]): string
 export function splitLoc(loc: string): { path: string; line: number | null }
 
 // The Plan model.
-export function planViewOf(input: { slug: string; plan: string; rd: string; ticket: string | null; files: ChangedFile[] | null; requirements: Requirement[]; rounds: { n: number; survivors: string | null }[]; current: number; roots: string[] }): PlanView
+export function planViewOf(input: { slug: string; plan: string; rd: string; ticket: string | null; files: ChangedFile[] | null; requirements: Requirement[]; rounds: { n: number; survivors: string | null }[]; current: number; roots: string[]; html?: string | null }): PlanView
 export function coverageOf(v: PlanView): PlanCoverage[]
 export function planHeader(v: PlanView): { line: string; items: string[] }
 export function waveRows(v: PlanView): string[]
