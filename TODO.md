@@ -57,10 +57,11 @@ A worktree per task shipped in 0.9.0. A real headless `/quorum:run --worktree` o
   note it in `CLAUDE.md`.
 - **Lessons reach a worktree late.** `/quorum:codify-lesson` writes the main working tree's `REVIEW.md`; a task's
   worktree reads its own committed copy.
-- **One session per task, a known limit.** Two Claude Code sessions that work the same task in one working tree
-  share the Stop hook's `stop_blocks` count, the check-file guard, the blind-test marker and agents' `Report file:`
-  paths. Locks, claims and a per-task session marker were ruled out, so the guide says to keep one session per
-  task: [Working two tasks at once](guides/running-a-task.md#parallel-work).
+- **One session per task, a known limit.** Each Claude Code session now has its own active-task pointer, so the
+  limit applies only when two sessions take the same task in one working tree: they share the Stop hook's
+  `stop_blocks` count, the check-file guard, the blind-test marker and agents' `Report file:` paths. Locks and
+  claims were ruled out, so the guide says to keep one session per task:
+  [Working two tasks at once](guides/running-a-task.md#parallel-work).
 
 ## 4. Proof that Quorum helps: a baseline and a public benchmark
 

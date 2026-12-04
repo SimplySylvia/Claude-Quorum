@@ -403,6 +403,11 @@ the blind user and before the final proof. A failed record prints one line and n
   output when a path holds a newline, and `hooks/task-context.sh` then asks the four single modes instead.
   `quorum-state --root DIR`, given right after `--task SLUG`, takes DIR as the root that holds `.tasks/` instead of
   resolving it again.
+- **The session's own task.** `quorum-active-task` takes `CLAUDE_CODE_SESSION_ID` as the session id. With an id, it
+  resolves the task's branch, then the session's pointer, `.tasks/.active-sessions/<id>`, and never `.tasks/.active`.
+  With no id (a terminal, CI), the branch, then `.tasks/.active`. In a task's worktree, only the branch. The guards,
+  `stop-verify.sh` and `record-pr.sh` export their stdin `session_id` as the variable when it isn't already a valid
+  id, and `session-end.sh` removes the pointer: [One session per task](running-a-task.md#parallel-work).
 - **The stop check skips an unchanged tree.** After a pass, `stop-verify.sh` writes a key for the tree to
   `.tasks/<task>/verify-pass`, and a later stop with the same key exits at once without running the checks. Any
   failure deletes the stamp. What the key covers, and what turns the skip off, is in

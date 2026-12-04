@@ -119,8 +119,11 @@ in the main working tree or in another session.
     prints one more line that names what holds the tree and says the same.
   - A task left building or escalated by a session that ended keeps the tree busy until it is finished or halted.
     The message names it, so you can tell.
-- **Each place has its own active task.** In a worktree, it's the worktree's branch. In the main working tree, it's
-  the last task started there. `/quorum:run` with no request asks which unfinished task to continue.
+- **Each place has its own active task.** In a worktree, it's the worktree's branch. In the main working tree, a
+  Claude Code session has the last task it started or took with `quorum-active-task --set` (its pointer,
+  `.tasks/.active-sessions/<session id>`), and a terminal with no session has the last task started there
+  (`.tasks/.active`); see [One session per task](#parallel-work). `/quorum:run` with no request asks which
+  unfinished task to continue.
 - **The Stop hook checks the right tree.** It runs the task's worktree's `verify-completion.sh`, and a blind test
   only blinds the sessions working on its own task.
 - **It needs the bootstrap that exists committed.** A worktree gets committed files only, so each of `CLAUDE.md`,
@@ -180,8 +183,12 @@ what Quorum leaves to you or to other tools.
 - **Stronger isolation Quorum doesn't build.** Containers (for example a dev container per task) and cloud sessions
   (each its own clone) give each task separate ports, dependencies and processes, which a worktree does not. Quorum
   neither builds nor manages them.
-- **One session per task.** Keep one Claude Code session per task. Two sessions in one working tree resolve the
-  same active task (by branch, then `.tasks/.active`), and they clash on:
+- **One session per task.** Keep one Claude Code session per task. Two sessions in one working tree no longer share
+  the active task through `.tasks/.active`: each session that runs `quorum-active-task --set` (through
+  `/quorum:spec-and-eval` or `/quorum:run`) gets its own pointer, `.tasks/.active-sessions/<session id>`, and
+  resolves the task's branch, then that pointer, never `.tasks/.active`. A session with no task of its own is told
+  which task another session has and the `--set` command that makes it its own. `/clear` and resume start a new
+  session id, so set the task again there. When both sessions take the same task, they still clash on:
   - **The Stop hook's `stop_blocks` count.** It is one counter in the task's `state.md`, and every failed check
     run of either session, or of their agents, adds to it. The third failure in a row across both lets the stop
     through and marks the task `ESCALATED`, though neither session failed three times. A pass in either session
@@ -213,4 +220,6 @@ what Quorum leaves to you or to other tools.
     So when both sessions run the same stage, the agent that stops last overwrites the other's report, and a
     session can read and act on the other session's plan, votes or proof.
 
-  Quorum adds no lock and no warning for this, and [`TODO.md`](../TODO.md) records it as a known limit.
+  Quorum adds no lock for this. `quorum-active-task --set` warns when another session's pointer already names the
+  task (the pointer may be left over from a session that crashed), and [`TODO.md`](../TODO.md) records it as a
+  known limit.

@@ -76,6 +76,10 @@ finished with its PR open.</sub>
   kept findings as the same findings tree, and the builder during `--fix`. It sits under a task's cards, or takes
   the band and pane when there's no task. Finished reviews stay in a **Reviews** section, and an unfinished one is
   flagged as interrupted. A finished review's row opens to its findings tree too.
+- **A session with no task of its own** shows the "No active Quorum task" card with a line naming the tasks other
+  sessions' pointers hold (`.tasks/.active-sessions/<session id>`), such as `Another session is working on
+  <slug>.`, and not their cards. Those tasks stay under Other tasks, and `quorum-active-task --set <slug>` makes one
+  this session's. See [One session per task](running-a-task.md#parallel-work).
 
 The pane docks beside the chat in a wide fullscreen terminal, and sits above the prompt otherwise. The dashboard reads
 `.tasks/`, and runs two commands in the background: `gh`, for the task's PR, and, for a [map](#maps), the plugin's
