@@ -5,6 +5,11 @@
 #   quorum-overlap [--task SLUG] branch    compare the task's branch with the other tasks' branches, and try each merge
 #   quorum-overlap conflict REF REF        try the merge of two commits, in the current directory's repo
 #   quorum-overlap --task SLUG base REF    compare the task's branch with REF, the commit the default branch is at
+#   quorum-overlap --help | -h             print this text
+#
+# --help or -h anywhere before `conflict` or `base`, other than as --task's SLUG, prints this text to stdout with
+# exit 0, whatever the other words are, and needs no git repo. A usage error is one stderr line,
+# `quorum-overlap: <reason>; run quorum-overlap --help for the usage`, with exit 2.
 #
 # plan and branch compare this task's files with the changed files of each other unmerged task's branch. Without
 # --task, the task is the one quorum-active-task prints. The other tasks are those of the main working tree's
@@ -30,11 +35,11 @@
 #     base: moved                      otherwise, followed by
 #     shared: <path>                   one per file both the branch and REF changed since the merge-base, byte order
 #     conflict: <path>                 one per path the merge of the branch and REF conflicts in, shared or not
-#   Exit codes: 0 no conflict; 1 at least one conflicting path; 2 a usage error, an invalid slug or ref, no branch,
-#   no merge-base, no readable default branch, or git failed (stdout may be partial: exit 2 is never "clean"); 3 git
-#   is older than 2.38, so after the `shared:` lines no merge was tried (stderr names the version). A path with a
-#   tab or newline is never printed; such paths, changed or conflicting, get one stderr line, and a conflicting one
-#   still makes the exit 1.
+#   Exit codes: 0 no conflict; 1 at least one conflicting path, and stderr ends with the line that counts them; 2 a
+#   usage error, an invalid slug or ref, no branch, no merge-base, no readable default branch, or git failed (stdout
+#   may be partial: exit 2 is never "clean"); 3 git is older than 2.38, so after the `shared:` lines no merge was
+#   tried (stderr names the version). A path with a tab or newline is never printed; such paths, changed or
+#   conflicting, get one stderr line, and a conflicting one still makes the exit 1.
 #
 # Left out: every path under .tasks/, always. CHANGELOG.md, .claude-plugin/plugin.json and every path under
 # changelog.d/ only in a repo that keeps release notes as fragments: one whose default branch (quorum-branch default,
@@ -57,19 +62,33 @@
 #   overlap: the files are listed in .tasks/<slug>/overlap.tsv
 #
 # With no shared file stdout is empty. conflict prints the paths the merge conflicts in, one per line, as git prints
-# them with -z (no quoting), and nothing else. Everything else is one line on stderr that starts `quorum-overlap:`.
-# A path with a tab or a newline in its name is never a row and is never printed: the skipped paths get one stderr
-# line, and in conflict mode such a path still counts as a conflict. Another task whose files cannot be listed (no
-# merge-base with the default branch), or whose merge git cannot try, is skipped with one stderr line that names it.
+# them with -z (no quoting), and nothing else. Everything else goes to stderr, where every line starts
+# `quorum-overlap:`, and each failure or skip is one line. A path with a tab or a newline in its name is never a row
+# and is never printed: the skipped paths get one stderr line, and in conflict mode such a path still counts as a
+# conflict. Another task whose files cannot be listed (no merge-base with the default branch), or whose merge git
+# cannot try, is skipped with one stderr line that names it.
+#
+# Each result that prints nothing, or only an exit code, also says what happened on stderr:
+# - plan and branch, when overlap.tsv has the header alone, end stderr with one of: `no other task has a branch, so
+#   nothing was compared`; `no file shared with the other tasks' branches (<n> compared)`, <n> counting the other
+#   tasks whose files were compared and that have not merged; or `no other task's branch was compared (each was
+#   skipped or has merged)`; each followed by `; .tasks/<slug>/overlap.tsv has the header alone`.
+# - plan with no files.tsv: `no files.tsv for task <slug>, so there are no plan files to compare; run
+#   quorum-files record --task <slug> to write it`.
+# - conflict, on exit 1, ends stderr with `the merge of <REF> and <REF> conflicts in <k> path(s)`.
+# - base, after `base: moved` and on exit 0, 1 or 3, starts stderr with `base moved: <REF> has commits <branch>
+#   lacks` (never on exit 2, which keeps its one error line), and on exit 1 ends it with `<k> path(s) conflict
+#   between <branch> and <REF>`. <k> counts every conflicting path, printed or not.
 #
 # plan and branch warn and never block: they exit 0 whatever they find and whatever fails. base is the one mode
 # whose result can stop a stage (the PR draft's, on a conflict). When plan and branch cannot report (no git repo, no
 # task, no readable default branch, no files.tsv, no branch yet, an unwritable folder), they print one stderr line,
 # leave any earlier overlap.tsv as it was, and exit 0. They change no task's state.
 # Exit codes: plan and branch 0, and 2 only for a usage error or an invalid slug. conflict: 0 the merge is clean
-# (nothing printed); 1 it conflicts (the paths); 2 a usage error, a ref that does not name a commit, no readable
-# default branch, or git failed; 3 the conflict check was skipped, because git is older than 2.38 (stderr names the
-# version found). In conflict mode a failure is never read as "clean".
+# (nothing printed); 1 it conflicts (the paths, and stderr ends with the line that counts them); 2 a usage error, a
+# ref that does not name a commit, no readable default branch, or git failed; 3 the conflict check was skipped,
+# because git is older than 2.38 (stderr names the version found). In conflict mode a failure is never read as
+# "clean".
 #
 # The merge is tried inside git's own object store: git keeps some unreachable objects there, which `git gc`
 # prunes. No branch, index or working tree changes, and the only file written in the working tree or the task's
@@ -77,7 +96,6 @@
 set -euo pipefail
 export LC_ALL=C
 
-USAGE="usage: quorum-overlap [--task SLUG] plan | branch, quorum-overlap --task SLUG base REF, or quorum-overlap conflict REF REF"
 task="" cmd="" tmp=""
 
 # The script leaves by one of these, each of which sets `answered` first. The EXIT trap turns any other exit of
@@ -86,7 +104,7 @@ task="" cmd="" tmp=""
 answered=0
 leave() { answered=1; exit "$1"; }
 cannot() { answered=1; echo "quorum-overlap: $*" >&2 || true; exit 2; }
-usage() { cannot "$USAGE"; }
+usage_error() { cannot "$1; run quorum-overlap --help for the usage"; }
 skip() { answered=1; echo "quorum-overlap: $*" >&2 || true; exit 0; }
 note() { echo "quorum-overlap: $*" >&2 || true; }
 trap 'rc=$?
@@ -282,20 +300,47 @@ bad_once() {
   if [ "$failed" = 1 ]; then sbad=$bad; else sbad=$n; fi
 }
 
-# Once `conflict` or `base` is seen, the words after it are refs: none is matched against a subcommand or an option.
+# print_help: the header comment above, from its second line to the last line before `set -euo pipefail`, with each
+# line's leading `# ` (or a lone `#`) removed, so the help is the header and the two cannot drift.
+print_help() {
+  awk 'NR == 1 { next } /^set -euo pipefail$/ { exit } $0 == "#" { print ""; next } { sub(/^# /, ""); print }' "$0"
+}
+
+# Help first, before any git call, so it works anywhere: --help or -h before `conflict` or `base`, other than as
+# the word after --task, wins over every other word.
+after_task=0
+for w in "$@"; do
+  if [ "$after_task" = 1 ]; then after_task=0; continue; fi
+  case "$w" in
+    --task) after_task=1 ;;
+    conflict|base) break ;;
+    --help|-h) print_help; leave 0 ;;
+  esac
+done
+
+# The words, left to right; the first rule broken is the one reported. Once `conflict` or `base` is seen, the words
+# after it are refs: none is matched against a subcommand or an option.
+one="give one of plan, branch, conflict or base"
 while [ $# -gt 0 ]; do
   case "$1" in
-    --task) if [ -z "${2:-}" ]; then usage; fi; task=$2; shift 2 ;;
-    plan|branch) if [ -n "$cmd" ]; then usage; fi; cmd=$1; shift ;;
-    conflict) if [ -n "$cmd" ] || [ -n "$task" ]; then usage; fi; cmd=conflict; shift; break ;;
-    base) if [ -n "$cmd" ]; then usage; fi; cmd=base; shift; break ;;
-    *) usage ;;
+    --task)
+      case "${2-}" in ''|-*) usage_error "--task needs a SLUG" ;; esac
+      task=$2; shift 2 ;;
+    plan|branch) if [ -n "$cmd" ]; then usage_error "$one"; fi; cmd=$1; shift ;;
+    conflict)
+      if [ -n "$cmd" ]; then usage_error "$one"; fi
+      if [ -n "$task" ]; then usage_error "conflict takes no --task"; fi
+      cmd=conflict; shift; break ;;
+    base) if [ -n "$cmd" ]; then usage_error "$one"; fi; cmd=base; shift; break ;;
+    *) usage_error "unknown argument: $1" ;;
   esac
 done
 case "$cmd" in
-  '') usage ;;
-  conflict) if [ $# -ne 2 ]; then usage; fi ;;
-  base) if [ -z "$task" ] || [ $# -ne 1 ]; then usage; fi ;;
+  '') usage_error "$one" ;;
+  conflict) if [ $# -ne 2 ]; then usage_error "conflict needs two REFs, got $#"; fi ;;
+  base)
+    if [ -z "$task" ]; then usage_error "base needs --task SLUG"; fi
+    if [ $# -ne 1 ]; then usage_error "base needs one REF, got $#"; fi ;;
 esac
 if [ -n "$task" ]; then
   # The whole string, not each line of it: a slug reaches a path.
@@ -327,10 +372,11 @@ if [ "$cmd" = conflict ]; then
     rest=${rest#*"$NL"}
     if [ "$p" = "$TAB" ]; then bad=$((bad + 1)); continue; fi
     printf '%s\n' "$p"
-    found=1
+    found=$((found + 1))
   done
   if [ "$bad" -gt 0 ]; then note "$bad conflicting path(s) with a tab or newline in the name are not printed"; fi
-  if [ "$found" = 1 ] || [ "$bad" -gt 0 ]; then leave 1; fi
+  k=$((found + bad))
+  if [ "$k" -gt 0 ]; then note "the merge of $1 and $2 conflicts in $k path(s)"; leave 1; fi
   leave 0
 fi
 
@@ -352,6 +398,8 @@ if [ "$cmd" = base ]; then
     *) cannot "git could not tell whether $1 is in $br" ;;
   esac
   echo "base: moved"
+  # The first stderr line of an answer (exit 0, 1 or 3) after `base: moved`; an exit 2 keeps its one error line.
+  moved_note() { note "base moved: $1 has commits $br lacks"; }
 
   # The files both sides changed since the merge-base. sbad counts the unprintable paths of either side, a path
   # both changed once; `bad` is then reset, so that only the merge's own unprintable paths decide the exit code.
@@ -373,7 +421,11 @@ if [ "$cmd" = base ]; then
 
   merge_paths "$tip" "$b"
   case "$MERGE_RC" in
-    3) unprintable; note "conflict check skipped: git $GIT_VERSION is older than 2.38"; leave 3 ;;
+    3)
+      moved_note "$1"
+      unprintable
+      note "conflict check skipped: git $GIT_VERSION is older than 2.38"
+      leave 3 ;;
     2) cannot "git could not try the merge of $br and $1" ;;
   esac
   found=0 rest=$MERGE_PATHS
@@ -382,10 +434,12 @@ if [ "$cmd" = base ]; then
     rest=${rest#*"$NL"}
     if [ "$p" = "$TAB" ]; then bad=$((bad + 1)); continue; fi
     printf 'conflict: %s\n' "$p"
-    found=1
+    found=$((found + 1))
   done
+  moved_note "$1"
   unprintable
-  if [ "$found" = 1 ] || [ "$bad" -gt 0 ]; then leave 1; fi
+  k=$((found + bad))
+  if [ "$k" -gt 0 ]; then note "$k path(s) conflict between $br and $1"; leave 1; fi
   leave 0
 fi
 
@@ -401,7 +455,10 @@ fragments_rule || skip "$WHY"
 # This task's files: `mine`, and in branch mode `mine_gone`, the ones its branch removed.
 mine="" mine_gone="" branch=""
 if [ "$cmd" = plan ]; then
-  [ -f "$DIR/files.tsv" ] || skip "no files.tsv for task $task, so there are no plan files to compare"
+  if [ ! -f "$DIR/files.tsv" ]; then
+    skip "no files.tsv for task $task, so there are no plan files to compare;" \
+      "run quorum-files record --task $task to write it"
+  fi
   named=$(awk -F '\t' 'NR > 1 && $6 != "-" && $6 != "" { print $4 }' "$DIR/files.tsv" 2>/dev/null) || skip "can't read .tasks/$task/files.tsv"
   rest=$named
   while [ -n "$rest" ]; do
@@ -423,7 +480,9 @@ if [ "$cmd" = branch ]; then
 fi
 
 # The other tasks, in this shell with no temporary file. Each row is SLUG<TAB>BRANCH<TAB>PATH<TAB>STATE.
-out_rows=""
+# n_others counts the other tasks listed; n_compared those whose files were compared and that were not left out
+# (skipped with a line of their own, or merged).
+out_rows="" n_others=0 n_compared=0
 rest=$list
 while [ -n "$rest" ]; do
   line=${rest%%"$NL"*}
@@ -431,6 +490,7 @@ while [ -n "$rest" ]; do
   other=${line%%"$TAB"*}
   theirs=${line#*"$TAB"}
   if [ "$other" = "$task" ] || [ -z "$other" ]; then continue; fi
+  n_others=$((n_others + 1))
   if ! changed "$theirs"; then
     note "skipped task $other ($theirs): no merge-base with $def, or its files could not be listed"
     continue
@@ -442,7 +502,7 @@ while [ -n "$rest" ]; do
     case "$left" in *"$NL"*) left=${left#*"$NL"} ;; *) left="" ;; esac
     if has "$mine" "$p"; then shared="$shared${shared:+$NL}$p"; fi
   done
-  if [ -z "$shared" ]; then continue; fi
+  if [ -z "$shared" ]; then n_compared=$((n_compared + 1)); continue; fi
   # Asked only for a task with a shared file. Exit 0 means merged; any other exit means compared.
   if "$HERE/quorum-branch" is-merged "$other" >/dev/null 2>&1; then continue; fi
   if [ "$cmd" = branch ]; then
@@ -453,6 +513,7 @@ while [ -n "$rest" ]; do
       continue
     fi
   fi
+  n_compared=$((n_compared + 1))
   left=$shared
   while [ -n "$left" ]; do
     p=${left%%"$NL"*}
@@ -498,4 +559,15 @@ awk -F '\t' -v mode="$cmd" -v slug="$task" -v version="$GIT_VERSION" '
   END { line(); if (printed) print "overlap: the files are listed in .tasks/" slug "/overlap.tsv" }
 ' "$DIR/overlap.tsv"
 if [ "$bad" -gt 0 ]; then note "skipped $bad path(s) with a tab or newline in the name"; fi
+# With the header alone, the last stderr line says why.
+if [ -z "$out_rows" ]; then
+  alone=".tasks/$task/overlap.tsv has the header alone"
+  if [ "$n_others" = 0 ]; then
+    note "no other task has a branch, so nothing was compared; $alone"
+  elif [ "$n_compared" -gt 0 ]; then
+    note "no file shared with the other tasks' branches ($n_compared compared); $alone"
+  else
+    note "no other task's branch was compared (each was skipped or has merged); $alone"
+  fi
+fi
 leave 0
