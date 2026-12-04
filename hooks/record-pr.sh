@@ -29,7 +29,7 @@ url=$(printf '%s' "$output" | grep -Eo 'https?://[^[:space:]"]+/pull/[0-9]+' | h
 cwd=$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null)
 if [ -n "$cwd" ] && [ -d "$cwd" ]; then cd "$cwd" 2>/dev/null || exit 0; fi
 quorum_git_probe
-task_session "$input"
+task_session "$input" "$BIN"
 task=$("$BIN/quorum-active-task" 2>/dev/null) || exit 0
 "$BIN/quorum-state" --task "$task" set pr "$url" >/dev/null 2>&1 || true
 exit 0

@@ -458,8 +458,7 @@ stop_as() {
 @test "session: hook stop-verify: a stdin session_id with no pointer resolves .tasks/.active" {
   idle_beside_demo
   "$BIN/quorum-active-task" --set demo
-  printf 'idle
-' > .tasks/.active-sessions/sess-b
+  printf 'idle\n' > .tasks/.active-sessions/sess-b
   run stop_as sess-z
   [ "$status" -eq 2 ]
   [[ "$output" == *"'demo'"* ]]

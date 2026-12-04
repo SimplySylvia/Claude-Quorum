@@ -46,7 +46,7 @@ cwd=$(printf '%s' "$input" | jq -r '.cwd // ""' 2>/dev/null || true)
 if [ -n "$cwd" ] && [ -d "$cwd" ]; then cd "$cwd" || exit 0; fi
 orig=${CLAUDE_PROJECT_DIR:-}
 quorum_git_probe
-task_session "$input"
+task_session "$input" "$BIN"
 task_context "$BIN"
 ROOT=${TASK_ROOT:-${CLAUDE_PROJECT_DIR:-$(pwd)}}
 CODE=${TASK_CODE:-$ROOT}
