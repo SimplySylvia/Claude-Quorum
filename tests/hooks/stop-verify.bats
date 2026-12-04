@@ -175,6 +175,7 @@ subagent_stop_in() { echo "{\"hook_event_name\":\"SubagentStop\",\"agent_type\":
   "$BIN/quorum-state" --task review-pr-7 init MEDIUM INTERRUPTED
   "$BIN/quorum-state" --task demo set status BUILDING
   printf 'review-pr-7\nsess-a\n' > .tasks/.review-fix-active
+  mkdir -p .tasks/.active-sessions; printf 'demo\n' > .tasks/.active-sessions/sess-a
   touch .fail
   # The review isn't FIXING: the task's builder is checked against the task.
   run subagent_stop_in sess-a; [ "$status" -eq 2 ]
@@ -188,6 +189,8 @@ subagent_stop_in() { echo "{\"hook_event_name\":\"SubagentStop\",\"agent_type\":
   "$BIN/quorum-state" --task review-pr-7 init MEDIUM FIXING
   "$BIN/quorum-state" --task demo set status BUILDING
   printf 'review-pr-7\nsess-a\n' > .tasks/.review-fix-active
+  mkdir -p .tasks/.active-sessions
+  printf 'demo\n' > .tasks/.active-sessions/sess-a; printf 'demo\n' > .tasks/.active-sessions/sess-b
   touch .fail
   run subagent_stop_in sess-b; [ "$status" -eq 2 ]
   [[ "$output" == *"'demo'"* ]]
@@ -421,4 +424,48 @@ bounded_stop() {
   must_rerun stop_in_sub; must_skip stop_in_sub
   ln -sfn b l
   must_rerun stop_in_sub; must_skip stop_in_sub
+}
+
+# idle_beside_demo: .active names idle (PLANNING); demo (BUILDING) is named only by sess-a's pointer.
+idle_beside_demo() {
+  "$BIN/quorum-state" --task idle init MEDIUM PLANNING >/dev/null
+  "$BIN/quorum-active-task" --set idle
+  mkdir -p .tasks/.active-sessions
+  printf 'demo\n' > .tasks/.active-sessions/sess-a
+  touch .fail
+}
+stop_as() { echo "{\"hook_event_name\":\"Stop\",\"stop_hook_active\":false,\"session_id\":\"$1\"}" | "$HOOKS/stop-verify.sh"; }
+
+@test "session: hook stop-verify: the stdin session_id selects the session's pointer" {
+  idle_beside_demo
+  run stop_as sess-a
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"'demo'"* ]]
+}
+
+@test "session: hook stop-verify: no session_id resolves .tasks/.active" {
+  "$BIN/quorum-state" --task idle init MEDIUM PLANNING >/dev/null
+  mkdir -p .tasks/.active-sessions
+  printf 'idle\n' > .tasks/.active-sessions/sess-a
+  touch .fail
+  run stop
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"'demo'"* ]]
+}
+
+@test "session: hook stop-verify: a valid CLAUDE_CODE_SESSION_ID beats the stdin session_id" {
+  idle_beside_demo
+  printf 'idle\n' > .tasks/.active-sessions/sess-b
+  export CLAUDE_CODE_SESSION_ID=sess-a
+  run stop_as sess-b
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"'demo'"* ]]
+}
+
+@test "session: hook stop-verify: an invalid CLAUDE_CODE_SESSION_ID gives way to the stdin session_id" {
+  idle_beside_demo
+  export CLAUDE_CODE_SESSION_ID=../x
+  run stop_as sess-a
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"'demo'"* ]]
 }

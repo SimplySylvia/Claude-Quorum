@@ -205,3 +205,14 @@ bash_cmd() { jq -n --arg c "$1" '{hook_event_name: "PreToolUse", tool_name: "Bas
     bash -c 'jq -n "{tool_name: \"Edit\", tool_input: {file_path: \"lint.cfg\"}}" | "$1/protect-checks.sh"' _ "$HOOKS"
   [ "$status" -eq 2 ]
 }
+
+@test "session: hook protect-checks: the stdin session_id selects the session's pointer" {
+  "$BIN/quorum-state" --task idle init MEDIUM PLANNING
+  "$BIN/quorum-active-task" --set idle
+  mkdir -p .tasks/.active-sessions
+  printf 'demo\n' > .tasks/.active-sessions/s1
+  run bash -c 'jq -n "{hook_event_name: \"PreToolUse\", tool_name: \"Edit\", session_id: \"s1\",
+    tool_input: {file_path: \".claude/hooks/verify-completion.sh\"}}" | "$1/protect-checks.sh"' _ "$HOOKS"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"BLOCKED BY QUORUM"* ]]
+}

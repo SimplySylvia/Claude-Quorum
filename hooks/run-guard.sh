@@ -45,6 +45,7 @@ printf '%s' "$session" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9_-]*$' || exit 0
 cwd=$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null)
 if [ -n "$cwd" ] && [ -d "$cwd" ]; then cd "$cwd" 2>/dev/null || exit 0; fi
 quorum_git_probe
+task_session "$input"
 task_context "$BIN"
 MAIN=$TASK_MAIN; [ -n "$MAIN" ] || exit 0
 MARKER="$MAIN/.tasks/.run-sessions/$session"

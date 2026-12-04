@@ -1,13 +1,18 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2034  # the TASK_* variables are set for the hooks that source this file
-# Sourced by the guard hooks and stop-verify: resolve the active task's context once per run, and reach its state
-# without resolving the root again. Not run on its own.
+# Sourced by the guard hooks, stop-verify and record-pr: resolve the active task's context once per run, and reach its
+# state without resolving the root again. Not run on its own.
 #
 # task_context BIN   sets TASK_SLUG, TASK_ROOT, TASK_CODE and TASK_MAIN from one `quorum-active-task --all`, read
 #                    line by line with `IFS= read -r` (never eval, never a whitespace IFS, which would drop an empty
 #                    slug). When --all fails (a path holding a newline), it asks the four separate modes instead. A
 #                    value it can't get is left empty, and it always returns 0: each hook tests the empty variable
 #                    where it used to test the call's exit code.
+# task_session JSON
+#                    gives the helpers this hook starts the session in its stdin JSON, so quorum-active-task reads that
+#                    session's pointer (.tasks/.active-sessions/<id>). When CLAUDE_CODE_SESSION_ID already matches
+#                    ^[A-Za-z0-9][A-Za-z0-9_-]*$ it changes nothing (no jq); otherwise it exports the JSON's session_id
+#                    as CLAUDE_CODE_SESSION_ID when that one matches. Call it before task_context. Always returns 0.
 # task_state SLUG ARGS...
 #                    quorum-state --task SLUG --root "$TASK_ROOT" ARGS..., or without --root when TASK_ROOT isn't a
 #                    directory, so quorum-state resolves it as before.
@@ -28,6 +33,14 @@ EOF
     TASK_CODE=$("$TASK_BIN/quorum-active-task" --code 2>/dev/null) || TASK_CODE=''
     TASK_MAIN=$("$TASK_BIN/quorum-active-task" --main 2>/dev/null) || TASK_MAIN=''
   fi
+  return 0
+}
+
+task_session() {
+  local id
+  if printf '%s' "${CLAUDE_CODE_SESSION_ID:-}" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9_-]*$'; then return 0; fi
+  id=$(printf '%s' "$1" | jq -r '.session_id // empty' 2>/dev/null) || id=''
+  if printf '%s' "$id" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9_-]*$'; then export CLAUDE_CODE_SESSION_ID="$id"; fi
   return 0
 }
 
