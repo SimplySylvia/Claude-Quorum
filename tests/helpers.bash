@@ -2,6 +2,7 @@
 REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
 BIN="$REPO_ROOT/bin"
 HOOKS="$REPO_ROOT/hooks"
+unset CLAUDE_CODE_SESSION_ID
 
 make_repo() {
   WORK="$(mktemp -d)"
