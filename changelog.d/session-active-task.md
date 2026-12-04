@@ -10,9 +10,9 @@
   so the task is set again there. Terminals, CI and tests, with no id, use `.tasks/.active` as before, and a task's
   worktree still resolves by its branch alone.
 - **Hooks resolve the task for their own session.** The guards, `stop-verify.sh` and `record-pr.sh` export their
-  stdin `session_id` as `CLAUDE_CODE_SESSION_ID` when the variable isn't already a valid id, so they act on the
-  same task as the session's Bash. SessionEnd removes the ended session's pointer, and the variable's when it is a
-  different valid id.
+  stdin `session_id` as `CLAUDE_CODE_SESSION_ID` when the variable isn't already a valid id and that session
+  has a pointer, so they act on the same task as the session's Bash. With no pointer they use `.tasks/.active`.
+  SessionEnd removes the ended session's pointer, and the variable's when it is a different valid id.
 - **The dashboard follows the session's pointer.** A session with no task of its own shows the "No active Quorum
   task" card with a line naming the tasks other sessions are working on, such as `Another session is working on
   <slug>.`

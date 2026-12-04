@@ -291,6 +291,14 @@ TODAY_LINE='quorum-active-task: no active task (use a feat/<slug> or fix/<slug> 
   [ "$(cat "$WORK/.tasks/.active-sessions/sess-b")" = c2 ]
 }
 
+@test "session: a detached linked worktree ignores the session's own pointer" {
+  mkdir -p .tasks/a; point sess-a a
+  git worktree add -q --detach "$WORK/det"
+  cd "$WORK/det"
+  as sess-a
+  [ "$status" -eq 1 ]; [ -z "$output" ]; [ "$stderr" = "$TODAY_LINE" ]
+}
+
 @test "session: --set makes the folder and writes the pointer and .active" {
   mkdir -p .tasks/a
   as sess-a --set a
