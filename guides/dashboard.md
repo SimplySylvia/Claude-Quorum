@@ -109,8 +109,8 @@ the dashboard is open too, Plan is its tab label.
 - **It closes once the plan is done with:** when the task leaves BUILDING (or PLANNING, for a halt), when another
   task is on show, or when no task is. `/quorum-dashboard` toggles only the dashboard, and a new session doesn't
   open the Plan pane.
-- **Notes go to the planner with Revise.** The plan skill reads the notes when you answer (see
-  [Running a task](running-a-task.md)).
+- **Notes are saved to `.tasks/<slug>/plan-notes.md`**, and go to the planner when you answer `Approve plan` with
+  Revise (see [Running a task](running-a-task.md)).
   - **Where to write:** while the task is PLANNING, each open step ends with a box labelled `Note on step <n>`, and
     a **Notes** box after More shows `no notes yet` (or `✎ 2 notes pending`) above a box labelled
     `Note on the whole plan`.
@@ -121,11 +121,11 @@ the dashboard is open too, Plan is its tab label.
   - **When a save fails:** a row in the error colour directly under the box that failed reads
     `note on step <n> not saved: …` (or `note on the whole plan not saved: …`), and the box keeps your text. The
     row stays until that box saves; another box's save leaves it.
-  - **When you can write:** any time the plan waits, from the Plan card's `Plan` button or the tab a question opens.
-    While the approval question waits, click the Plan tab to write one, since the question dialog keeps the
-    keyboard.
-  - **From the keyboard alone:** type the note as the `Approve plan` question's own free-text answer, naming the
-    step: it goes to the planner as a Revise note.
+  - **When you can write:** before the approval question, while the plan waits: in the tab from the Plan card's
+    `Plan` button, or in the tab an earlier question opened, once you've answered it.
+  - **While the approval question waits:** the question dialog keeps the keyboard and the mouse, so
+    clicking the Plan tab or a note box does nothing, and typing reaches neither. Type the note as the
+    `Approve plan` question's own free-text answer instead, naming the step: it goes to the planner as a Revise note.
   - **Revise with no notes** asks in chat what to change.
 - **The approval summary sits above the plan question.** While the plan skill's `Approve plan` question is up for
   the task on show, the dashboard draws a summary of the plan above it, one row each:
