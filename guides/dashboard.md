@@ -109,25 +109,35 @@ the dashboard is open too, Plan is its tab label.
 - **It closes once the plan is done with:** when the task leaves BUILDING (or PLANNING, for a halt), when another
   task is on show, or when no task is. `/quorum-dashboard` toggles only the dashboard, and a new session doesn't
   open the Plan pane.
-- **Notes go to the planner with Revise.** While the task is PLANNING, each open step ends with a box labelled
-  `Note on step <n>`, and a **Notes** box after More shows `no notes yet` (or `✎ 2 notes pending`) above a box
-  labelled `Note on the whole plan`. Type a note and press Enter (the box's button reads `save note`): the dashboard
-  reads `.tasks/<slug>/plan-notes.md` again first, then saves the note there, and saving a box empty removes its
-  note. A step with a note shows `✎` before its title on its row, and its fold's label ends `, has a note`. When a
-  save fails, a row in the error colour directly under the box that failed reads `note on step <n> not saved: …` (or
-  `note on the whole plan not saved: …`), the box keeps your text, and the row stays until that box saves; another
-  box's save leaves it. You can write notes any time the plan waits, from the Plan card's `Plan` button or the tab a
-  question opens. While the approval question waits, click the Plan tab to write one, since the question dialog
-  keeps the keyboard. From the keyboard alone, type the note as the `Approve plan` question's own free-text answer,
-  naming the step: it goes to the planner as a Revise note. The plan skill reads the notes when you answer (see
-  [Running a task](running-a-task.md)); Revise with no notes asks in chat what to change.
+- **Notes go to the planner with Revise.** The plan skill reads the notes when you answer (see
+  [Running a task](running-a-task.md)).
+  - **Where to write:** while the task is PLANNING, each open step ends with a box labelled `Note on step <n>`, and
+    a **Notes** box after More shows `no notes yet` (or `✎ 2 notes pending`) above a box labelled
+    `Note on the whole plan`.
+  - **Saving:** type a note and press Enter (the box's button reads `save note`). The dashboard reads
+    `.tasks/<slug>/plan-notes.md` again first, then saves the note there. Saving a box empty removes its note.
+  - **What shows:** a step with a note shows `✎` before its title on its row, and its fold's label ends
+    `, has a note`.
+  - **When a save fails:** a row in the error colour directly under the box that failed reads
+    `note on step <n> not saved: …` (or `note on the whole plan not saved: …`), and the box keeps your text. The
+    row stays until that box saves; another box's save leaves it.
+  - **When you can write:** any time the plan waits, from the Plan card's `Plan` button or the tab a question opens.
+    While the approval question waits, click the Plan tab to write one, since the question dialog keeps the
+    keyboard.
+  - **From the keyboard alone:** type the note as the `Approve plan` question's own free-text answer, naming the
+    step: it goes to the planner as a Revise note.
+  - **Revise with no notes** asks in chat what to change.
 - **The approval summary sits above the plan question.** While the plan skill's `Approve plan` question is up for
-  the task on show, the dashboard draws a summary of the plan above it, one row each: the title (`Quorum · plan for
-  <slug>`, the ticket id, the risk tier and the plan round), the Approach (at most two rows), a `!` Checks row per
-  file the plan unlocks, a `?` Decide row per open question with its recommended answer, Scope (steps, files and new
-  files, and the review's important findings and nits), the top Risk, and `✎` Notes with the live note count, such as
-  `2 pending: step 3, whole plan`, which changes as you save a note. On a small terminal the summary must fit 12
-  rows of 40 columns, so while it doesn't, it cuts, one stage at a time:
+  the task on show, the dashboard draws a summary of the plan above it, one row each:
+  - the title (`Quorum · plan for <slug>`, the ticket id, the risk tier and the plan round);
+  - the Approach (at most two rows);
+  - a `!` Checks row per file the plan unlocks;
+  - a `?` Decide row per open question with its recommended answer;
+  - Scope (steps, files and new files, and the review's important findings and nits);
+  - the top Risk;
+  - `✎` Notes with the live note count, such as `2 pending: step 3, whole plan`, which changes as you save a note.
+
+  On a small terminal the summary must fit 12 rows of 40 columns, so while it doesn't, it cuts, one stage at a time:
   1. the Approach to one row;
   2. Scope and Risk merged into one row;
   3. the Notes row dropped;
