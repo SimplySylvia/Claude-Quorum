@@ -954,9 +954,9 @@ need([norm(li.text()) for li in items(d2["Requirements"])] == ["2. Quoting"], "s
 need([norm(li.text()) for li in items(dict(f4)["Requirements"])] == ["3. Header row"], "step 4 requirements")
 need([norm(li.text()) for li in items(d2["Findings"])] == ["[IMPORTANT] L1 Writer named but not used"], "step 2 findings %r" % norm(d2["Findings"].text()))
 need(not [n for c in (f1, f3, f4) for n, _ in c if n == "Findings"], "round 1's T2 (outside every step) was drawn in a card")
-# A Sketch or Diff is a pre region of its own; step 2's Why holds a pre too, in a div region.
+# A Sketch or Diff is a pre region of its own; step 2's Why holds a pre region too, which code() skips by its label.
 def code(card):
-    return [p for p in card.els("pre") if p.attrs.get("role") == "region"]
+    return [p for p in card.els("pre") if p.attrs.get("role") == "region" and ", code block " not in p.attrs.get("aria-label", "")]
 diff = code(cards[1])
 need(len(diff) == 1 and diff[0].attrs.get("aria-label") == "Diff, step 2", "step 2: want one Diff pre")
 lines = diff[0].els("span")
@@ -1006,8 +1006,7 @@ def region(name):
     need(e.attrs.get("role") == "region" and e.attrs.get("tabindex") == "0", "%r: role %r tabindex %r" % (name, e.attrs.get("role"), e.attrs.get("tabindex")))
     return e
 why = region("Why, step 2, code block 1")
-need(why.tag == "div" and "scroll" in why.attrs.get("class", "").split(), "the code block's region isn't a div.scroll")
-need([k.tag for k in why.elkids()] == ["pre"] and why.text() == "x = 1", "the region doesn't hold the pre: %r" % why.text())
+need(why.tag == "pre" and why.text() == "x = 1", "the code block's region isn't the pre itself: %r %r" % (why.tag, why.text()))
 need(why.within(byid("step-2")), "the code block's region isn't in step 2's card")
 table = region("Approach, table 1")
 need(table.tag == "div" and [k.tag for k in table.elkids()] == ["table"], "the table's region doesn't hold the table")
@@ -1667,6 +1666,32 @@ if (mode === 'tab') {
   await js(`document.querySelector('a.skip').focus(); 0`)
   await enter()
   await until(first, L('smoke: after following the skip link to #main'))
+} else if (mode === 'scroll') {
+  // Every named region in main whose content is wider than it is the element that scrolls: nothing inside it scrolls
+  // instead, and with focus on it ArrowRight moves its own scrollLeft.
+  await size(1280, 800)
+  await go()
+  await js(`document.getElementById('expand-all').click(); 0`)
+  const wide = await js(`(() => {
+    const scrolls = e => /auto|scroll/.test(getComputedStyle(e).overflowX) && e.scrollWidth > e.clientWidth
+    return [...document.querySelectorAll('main [role="region"]')].map((r, i) => {
+      r.dataset.q = i
+      const inner = [...r.querySelectorAll('*')].filter(scrolls).map(e => e.tagName.toLowerCase())
+      return { i, name: r.getAttribute('aria-label') || r.getAttribute('aria-labelledby'), self: scrolls(r), inner, over: inner.length > 0 || r.scrollWidth > r.clientWidth }
+    }).filter(r => r.over)
+  })()`)
+  if (!wide.some(r => r.name === 'Why, step 2, code block 1')) fails.push(`no wide region named Why, step 2, code block 1: ${JSON.stringify(wide)}`)
+  for (const r of wide) {
+    if (!r.self || r.inner.length > 0) {
+      fails.push(`${r.name}: the region scrolls ${r.self}, and inside it ${r.inner.join(', ') || 'nothing'} scrolls`)
+      continue
+    }
+    await js(`(() => { const e = document.querySelector('[data-q="${r.i}"]'); e.scrollLeft = 0; e.scrollIntoView({ block: 'center' }); e.focus(); return 0 })()`)
+    for (let k = 0; k < 5; k++) await key('ArrowRight', 'ArrowRight', 39)
+    await sleep(200)
+    const left = await js(`document.querySelector('[data-q="${r.i}"]').scrollLeft`)
+    if (!(left > 0)) fails.push(`${r.name}: ArrowRight with focus on it left its scrollLeft at ${left}`)
+  }
 } else if (mode === 'reflow') {
   // At 320 CSS px with every fold open, no element makes the page wider than the viewport (WCAG 1.4.10).
   await size(320, 640)
@@ -1701,6 +1726,19 @@ live() { node --input-type=module -e "$CDP_JS" "$CHROME" "$BATS_TEST_TMPDIR/cdp-
   render
   [ "$status" -eq 0 ]
   run live reflow
+  echo "$output"
+  [ "$status" -eq 0 ]
+}
+
+@test "a wide code block in Markdown is a named region that scrolls itself by keyboard" {
+  needs_chrome
+  needs_node
+  wide=$(printf 'w%.0s' $(seq 1 400))
+  sed -e "s|<pre><code>x = 1</code></pre>|<pre><code>x = $wide</code></pre>|" "$FIX/plan.md" > "$T/plan.md"
+  [ "$(grep -c "x = $wide" "$T/plan.md")" -eq 1 ]
+  render
+  [ "$status" -eq 0 ]
+  run live scroll
   echo "$output"
   [ "$status" -eq 0 ]
 }

@@ -42,18 +42,23 @@ function h(tag, attrs, ...kids) {
   return e
 }
 
-// Each `tag` element of a sanitized fragment, wrapped in a named region the keyboard can scroll: `<name> <i>`, counted
-// from 1 in that fragment.
+// Each `tag` element of a sanitized fragment made a named region the keyboard can scroll: `<name> <i>`, counted from 1
+// in that fragment. A pre scrolls itself, so it is the region; a table is wrapped in a div.scroll that scrolls it.
 function regions(frag, tag, name) {
   frag.querySelectorAll(tag).forEach((node, i) => {
-    const box = h('div', { class: 'scroll', role: 'region', tabindex: '0', 'aria-label': `${name} ${i + 1}` })
+    const attrs = { role: 'region', tabindex: '0', 'aria-label': `${name} ${i + 1}` }
+    if (tag === 'pre') {
+      for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v)
+      return
+    }
+    const box = h('div', { class: 'scroll', ...attrs })
     node.replaceWith(box)
     box.append(node)
   })
 }
 
 // `text` as Markdown into `el`: parsed, sanitized with the one config above, each link given rel="noopener noreferrer", each code
-// block and table wrapped in a region named after `label` (the field's name, such as `Why, step 2`).
+// block and table made a region named after `label` (the field's name, such as `Why, step 2`).
 function markdown(el, text, label) {
   const frag = DOMPurify.sanitize(marked.parse(text), CONFIG)
   frag.querySelectorAll('a').forEach(a => a.setAttribute('rel', 'noopener noreferrer'))
