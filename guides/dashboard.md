@@ -88,8 +88,9 @@ tasks, reviews, and maps; research isn't on the dashboard.
 ## The Plan tab
 
 While a task's plan waits for you, a second pane titled **Plan** shows the whole plan beside the dashboard, so you
-can read it before you approve. It's read-only: it shows `.tasks/<slug>/plan.md`, `rd.md`, `ticket.md`, `files.tsv`
-and the plan review's rounds, and changes nothing. When the dashboard is open too, Plan is its tab label.
+can read it before you approve. It shows `.tasks/<slug>/plan.md`, `rd.md`, `ticket.md`, `files.tsv` and the plan
+review's rounds, and writes only `.tasks/<slug>/plan-notes.md`, on a note's submit, while the task is PLANNING. When
+the dashboard is open too, Plan is its tab label.
 
 - **It opens at the plan question.** When the task on show is PLANNING with at least one plan step, every question
   the plan skill asks (its approval and its grilling alike, in a `/quorum:run --map` too) opens the Plan pane with
@@ -108,6 +109,32 @@ and the plan review's rounds, and changes nothing. When the dashboard is open to
 - **It closes once the plan is done with:** when the task leaves BUILDING (or PLANNING, for a halt), when another
   task is on show, or when no task is. `/quorum-dashboard` toggles only the dashboard, and a new session doesn't
   open the Plan pane.
+- **Notes go to the planner with Revise.** While the task is PLANNING, each open step ends with a box labelled
+  `Note on step <n>`, and a **Notes** box after More shows `no notes yet` (or `✎ 2 notes pending`) above a box
+  labelled `Note on the whole plan`. Type a note and press Enter (the box's button reads `save note`): the dashboard
+  reads `.tasks/<slug>/plan-notes.md` again first, then saves the note there, and saving a box empty removes its
+  note. A step with a note shows `✎` before its title on its row, and its fold's label ends `, has a note`. When a
+  save fails, a row in the error colour directly under the box that failed reads `note on step <n> not saved: …` (or
+  `note on the whole plan not saved: …`), the box keeps your text, and the row stays until that box saves; another
+  box's save leaves it. You can write notes any time the plan waits, from the Plan card's `Plan` button or the tab a
+  question opens. While the approval question waits, click the Plan tab to write one, since the question dialog
+  keeps the keyboard. From the keyboard alone, type the note as the `Approve plan` question's own free-text answer,
+  naming the step: it goes to the planner as a Revise note. The plan skill reads the notes when you answer (see
+  [Running a task](running-a-task.md)); Revise with no notes asks in chat what to change.
+- **The approval summary sits above the plan question.** While the plan skill's `Approve plan` question is up for
+  the task on show, the dashboard draws a summary of the plan above it, one row each: the title (`Quorum · plan for
+  <slug>`, the ticket id, the risk tier and the plan round), the Approach (at most two rows), a `!` Checks row per
+  file the plan unlocks, a `?` Decide row per open question with its recommended answer, Scope (steps, files and new
+  files, and the review's important findings and nits), the top Risk, and `✎` Notes with the live note count, such as
+  `2 pending: step 3, whole plan`, which changes as you save a note. On a small terminal the summary must fit 12
+  rows of 40 columns, so while it doesn't, it cuts, one stage at a time:
+  1. the Approach to one row;
+  2. Scope and Risk merged into one row;
+  3. the Notes row dropped;
+  4. each row cut to one line, and the Checks rows past the third folded into `and <k> more files`.
+
+  The title, Checks and Decide rows always stay; when even the cut summary doesn't fit, or on another surface the
+  whole summary doesn't, the question shows without it.
 
 The pane reads the plan again whenever the dashboard refreshes, so a revised plan shows as soon as the planner saves
 it, and the `plan.html` link shows as soon as `quorum-render-plan` writes the page (and goes once a failed render
@@ -352,8 +379,8 @@ say what the run does next:
 | `AWAITING-HUMAN` | `csv-export: AWAITING-HUMAN · drafting the PR` | the run was started with `--until blind` |
 
 The status alone means the run stops there, and the run's-end message follows. These toasts stay as long as any
-toast of Claude Code's does. Outside a run the five status toasts read as they always have: `review converged`,
-`HALTED after the round cap; see the post-mortem`, `ESCALATED: the Stop-hook checks failed 3 times`,
+toast of Claude Code's does. Outside a run the five status toasts read: `review converged`,
+`HALTED; see the post-mortem`, `ESCALATED: the Stop-hook checks failed 3 times`,
 `READY for /quorum:pr-draft` and `waiting for your review`.
 
 ### When nothing of the run shows
@@ -500,9 +527,10 @@ the file being edited is marked as it happens (see [the file being edited](#the-
   as changed from the start, with its line count, because the plan records it before the build deletes the file. No
   findings.
 - **Review:** the same tree, with the findings of the round on show under their files. Before any round has voted,
-  it keeps the Build header. HALTED, and ESCALATED during review, show this tree too, unfolded. The plan's steps fold
-  to one row above the tree, `▸ Plan steps  3 of 3 built`, the count in the success colour once every step is
-  built. A press opens the list, with its marks only, and the dashboard remembers the choice for each task. Before
+  it keeps the Build header. A task HALTED after the review loop or the blind test, and one ESCALATED during review,
+  show this tree too, unfolded; a task halted at plan approval stays on the Plan stage and shows the Plan tree. The
+  plan's steps fold to one row above the tree, `▸ Plan steps  3 of 3 built`, the count in the success colour once
+  every step is built. A press opens the list, with its marks only, and the dashboard remembers the choice for each task. Before
   the first review round, the row sits under the Now card's title, and its steps can't be pressed.
 - **Blind test, and after the review loop converges:** one folded row,
   `▸ Files  7 files · +268 −11 · 1 nit · 1 pre`, with the footprint line's summary. A press opens the Review

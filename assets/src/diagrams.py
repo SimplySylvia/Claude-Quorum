@@ -686,7 +686,8 @@ RUN_STAGES = [
               ("ask", "a follow-up round only if your answers open new questions"),
               ("ask", "from a ticket: the requirements drawn from it, after the spec review, even with --yes")]),
     ("Plan", [("ask", "mockup sign-off (UI)"),
-              ("ask", "plan approval, with its open questions. --yes approves a clean plan, except HIGH")]),
+              ("ask", "plan approval, with its open questions. --yes approves a clean plan, except HIGH"),
+              ("halt", "HALTED if you choose Change the spec")]),
     ("Build", []),
     ("Simplify", []),
     ("Early blind", []),
@@ -776,8 +777,8 @@ def draw_run(theme):
                  "and the plan (mockup sign-off for UI, plan approval with the plan's open questions; --yes approves a clean plan except for HIGH), "
                  "and, for a task from a ticket, after the spec review, to confirm the requirements drawn from it and "
                  "the criteria left out, even with --yes, "
-                 "and for your review of MEDIUM and HIGH tasks after the PR draft. It stops if the review loop or the "
-                 "blind test halts. The early blind test's blockers go to the review loop before round 1, and the later "
+                 "and for your review of MEDIUM and HIGH tasks after the PR draft. It stops if you choose Change the spec "
+                 "at plan approval, or the review loop or the blind test halts. The early blind test's blockers go to the review loop before round 1, and the later "
                  "blind test's go back to it. LOW tasks skip both blind tests. It never pushes or opens the PR. "
                  "--fast takes a LOW task through without spec reviewers or a plan stage, with one reviewer; "
                  "--worktree builds the task in its own git worktree; --bug reproduces the bug first and proves it "

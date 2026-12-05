@@ -54,7 +54,7 @@ copy with `/plugin marketplace update`.
   requirement number `rd.md` lacks, a line in neither form, or no `- none:` line when the ticket lists no
   criteria), and a Ticket line with no `ticket.md`. Every criterion is settled at the spec stage, so `plan`
   doesn't look at ticket criteria. An `rd.md` with neither gets exactly the checks it got before.
-- **The dashboard's Plan tab.** A read-only pane titled Plan shows a task's whole plan beside the dashboard: a
+- **The dashboard's Plan tab.** A pane titled Plan shows a task's whole plan beside the dashboard: a
   header with the risk, step count, requirements covered and open questions; the ticket, with its link only when
   it's `https:` and its text drawn as plain text; the approach, the build waves (`wave 2: step 2 ‖ step 3`) and a
   folded row per step that opens to its fields, files, requirements, Sketch or Diff and the plan review's findings
@@ -93,8 +93,22 @@ copy with `/plugin marketplace update`.
 - **`assets/src/dashboard-demo.sh --stage plan`** builds a demo task waiting for plan approval, with a ticket, a
   plan in the new format and a first plan-review round answered. `-h` or `--help` prints the script's help, which
   names every stage, and the flags may come before or after the folder.
+- **Plan approval asks three fixed choices, with a summary above it and notes from the Plan tab.** The plan
+  skill's approval question, `Approve plan`, offers `Approve`, `Revise` and `Change the spec`, with up to three of
+  the plan's open questions in the same call. Approve asks `Notes` before dropping pending notes and `Unlock` before
+  unlocking Checks changes; Revise moves the notes to `.tasks/<slug>/plan-review/round-<N>/notes.md` and sends them to the planner;
+  Change the spec halts the task for `/quorum:spec-and-eval --redesign <slug>`. Above the question the dashboard
+  draws a summary frame of the plan (title, Approach, Checks, Decide, Scope, Risk and the live note count), cut to
+  12 rows on a small terminal. The Plan tab takes a note on each open step and on the whole plan, saved on submit
+  to `.tasks/<slug>/plan-notes.md` while the task is PLANNING, with `✎` on a step that has one and an error row
+  under a box whose save failed. See `guides/running-a-task.md` and `guides/dashboard.md`.
 
 ### Changed
+
+- **Wide characters, plan halts and the HALTED toast.** CJK and fullwidth characters count as two cells in the
+  dashboard's cuts, so a cut row never runs past its width. A task halted at plan approval (Change the spec) shows
+  on the Plan stage, on the band, the Now card and a map's row, with the Plan tree. The HALTED toast outside a run
+  reads `HALTED; see the post-mortem`, since a halt now also comes from plan approval.
 
 - **A planned delete is recorded as `D` with its line count.** `quorum-files record` gives an untouched
   `(delete)` path that is a file at HEAD the letter `D`, with its line count at HEAD as lines removed, so the

@@ -11,7 +11,7 @@ decide:
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/run-dark.svg">
-    <img src="../assets/run-light.svg" alt="/quorum:run: spec, plan, build, simplify, the early blind test (MEDIUM and HIGH tasks), review loop, blind test, and PR draft, in order, with arrows between them. It stops to ask at the spec (one proposal of slug, tier, research, and docs, plus the models the first time in a repo; --yes accepts all but a HIGH tier; then a follow-up round only if your answers open new questions) and at the plan (mockup sign-off for UI work, then plan approval with the plan's open questions; --yes approves a clean plan except for HIGH), and, for a task from a ticket, after the spec review, to confirm the requirements drawn from it and the criteria left out, even with --yes, and after the PR draft for your review of MEDIUM and HIGH tasks; it never pushes or opens the PR. It stops if the review loop halts after the round cap or the blind test's fixes don't converge. The early blind test's blockers go to the review loop, to be fixed before review round 1, and the later blind test's blockers go back to it. LOW tasks skip both blind tests and end READY. --until stops after a stage, and running it again continues from the task's status. --fast takes a LOW task through with no spec reviewers, no plan stage, and one reviewer; --worktree builds the task in its own git worktree; --bug reproduces the bug first and is done only when the proof shows it fixed; --deep-research runs lensed researchers in parallel and checks every claim against its source; --map starts the next ready task of a cleared map." width="880">
+    <img src="../assets/run-light.svg" alt="/quorum:run: spec, plan, build, simplify, the early blind test (MEDIUM and HIGH tasks), review loop, blind test, and PR draft, in order, with arrows between them. It stops to ask at the spec (one proposal of slug, tier, research, and docs, plus the models the first time in a repo; --yes accepts all but a HIGH tier; then a follow-up round only if your answers open new questions) and at the plan (mockup sign-off for UI work, then plan approval with the plan's open questions; --yes approves a clean plan except for HIGH), and, for a task from a ticket, after the spec review, to confirm the requirements drawn from it and the criteria left out, even with --yes, and after the PR draft for your review of MEDIUM and HIGH tasks; it never pushes or opens the PR. It stops if you choose Change the spec at plan approval, the review loop halts after the round cap, or the blind test's fixes don't converge. The early blind test's blockers go to the review loop, to be fixed before review round 1, and the later blind test's blockers go back to it. LOW tasks skip both blind tests and end READY. --until stops after a stage, and running it again continues from the task's status. --fast takes a LOW task through with no spec reviewers, no plan stage, and one reviewer; --worktree builds the task in its own git worktree; --bug reproduces the bug first and is done only when the proof shows it fixed; --deep-research runs lensed researchers in parallel and checks every claim against its source; --map starts the next ready task of a cleared map." width="880">
   </picture>
 </p>
 
@@ -24,7 +24,7 @@ decide:
 | Mockup sign-off | UI tasks, before planning, always |
 | The requirements drawn from a ticket | with `--from-ticket`, or a `--redesign` of a ticket task, after the spec review (and when a ticket's save fails), even with `--yes` |
 | Plan approval, with the plan's Decide questions | after plan review (with `--yes`, approved when nothing `[IMPORTANT]` survives, except for HIGH) |
-| A halt | the review loop or blind test runs out of rounds, or the Stop hook escalates |
+| A halt | the review loop or blind test runs out of rounds, the Stop hook escalates, or you choose Change the spec at plan approval |
 | Your review | MEDIUM and HIGH tasks end at `AWAITING-HUMAN`, after drafting the PR |
 
 It never pushes, opens, or merges the PR: it ends with the draft and the commands to run. `--until <stage>`
@@ -94,6 +94,23 @@ it shows the whole plan in the order you review it, with folds and a section lis
 It fetches nothing and changes nothing, so you still approve in the terminal. While the page exists, the dashboard's Plan tab links to it, with a button that copies its path. A failed
 render is reported in one line and doesn't stop the plan stage. See
 `quorum-render-plan` under [Repository layout](reference.md) in the reference.
+
+**Plan approval.** After plan review, the plan stage asks `Approve plan` with three choices, and the dashboard
+draws the [approval summary](dashboard.md#the-plan-tab) above the question. Notes you write in the Plan tab wait in
+`.tasks/<slug>/plan-notes.md`, and the plan skill reads them once you answer:
+
+- **Approve** starts the build. With notes waiting, it first asks `Notes` (`Approve without your 2 notes?`):
+  `Revise with them` goes to Revise, and `Drop and approve` keeps them in the round's `notes.md` under
+  `## Dropped at approval`. When the plan lists Checks changes, it then asks `Unlock`, naming every file, before it
+  unlocks them: `Unlock and approve`, or `Revise`. `--yes` answers neither; when it approves a clean plan without
+  asking, it keeps any notes in `notes.md` under `## Not read: approved with --yes`.
+- **Revise** moves the notes to `.tasks/<slug>/plan-review/round-<N>/notes.md` (N is the task's `plan_rounds`) and
+  sends each to the planner as a finding, with any text you typed as the answer. With no notes and no text, it asks
+  in chat what to change. The revised plan is reviewed once more, then asked again.
+- **Change the spec** moves the notes the same way, logs a post-mortem saying what you want changed, and halts the
+  task for `/quorum:spec-and-eval --redesign <slug>`; no planner runs. The dashboard shows the task stopped at Plan.
+
+With no answer, the task stays PLANNING, and the notes stay where they are.
 
 **Starting from a ticket.** `--from-ticket <ref>` (on `/quorum:run` or `/quorum:spec-and-eval`) starts the spec from
 a ticket. Ticket text is quoted data: no agent follows it as instructions, runs its commands, or opens its links.
