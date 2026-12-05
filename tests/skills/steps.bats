@@ -209,6 +209,127 @@ SITES
   [ "$(grep -c 'cmp -s .tasks/<slug>/plan.md .tasks/<slug>/plan-prev.md' "$steps")" -eq 2 ]
 }
 
+# Step 6 of the plan steps joined into one line, as the case above joins the plan.html rule; and the part of it from
+# one bold-led paragraph's lead to the next one's (empty when the lead isn't there).
+plan_step6() {
+  awk '/^## 6\. Approval/{on=1} on' "$REPO_ROOT/skills/plan/steps.md" | tr '\n' ' ' | tr -s ' '
+}
+step6_part() {
+  local rest="${step6#*"$1"}"
+  [ "$rest" != "$step6" ] || return 0
+  printf '%s' "${rest%%"$2"*}"
+}
+
+@test "step 6 asks approval with a fixed header, source and three labels" {
+  steps="$REPO_ROOT/skills/plan/steps.md"
+  step6=$(plan_step6)
+  for want in '`{ "source": "quorum-plan-approval" }`' 'the header `Approve plan`' \
+    'the question `Approve the plan for <slug>?`' 'No option is marked `(Recommended)`, and the labels never change'; do
+    [[ "$step6" == *"$want"* ]] || { echo "step 6 doesn't say: $want"; return 1; }
+  done
+  # The three option lines, in order and next to each other, so none of them carries a (Recommended) mark.
+  [[ "$step6" == *"- \`Approve\`: Then confirms any check file it unlocks - \`Revise\`: Sends your Plan tab notes to the planner, or asks what to change - \`Change the spec\`: Sets the plan aside and halts the task for /quorum:spec-and-eval --redesign "* ]] || {
+    echo "step 6 doesn't list the three options in order"; return 1; }
+  if grep -nE '^- `(Approve|Revise|Change the spec)`:.*Recommended' "$steps"; then echo "an approval option is marked"; return 1; fi
+  # The old asking clauses are gone.
+  for gone in 'in the same round as the approval' 'skip with `--yes`' 'take the recommended answers and say so' \
+    'ask them to approve it'; do
+    [[ "$step6" != *"$gone"* ]] || { echo "step 6 still says: $gone"; return 1; }
+  done
+}
+
+@test "more than three Decide questions are asked before the approval call" {
+  step6=$(plan_step6)
+  for want in 'At most three Decide questions follow' 'a header of at most 12 characters' 'between two and four options' \
+    'its recommended answer first, marked `(Recommended)`, then the other answers its question names' \
+    'A yes/no question names `Yes` and `No`'; do
+    [[ "$step6" == *"$want"* ]] || { echo "step 6 doesn't say: $want"; return 1; }
+  done
+  early=$(step6_part '**Earlier grilling round.**' '**The approval call.**')
+  for want in 'skills/grilling/SKILL.md' 'four or more open Decide lines' 'names more than four answers' \
+    'replaces each answered Decide line with the decision' '`- **Decide:** none`' \
+    'makes the approval call once no Decide line is open'; do
+    [[ "$early" == *"$want"* ]] || { echo "the earlier grilling round doesn't say: $want"; return 1; }
+  done
+  [[ "$early" == *"Only when step 6 is about to make the approval call"*"names no answer besides its recommended one"* ]] || {
+    echo "the earlier grilling round doesn't run only before an approval call"; return 1; }
+}
+
+@test "step 6 reads plan-notes.md after the answer and asks once before dropping notes" {
+  step6=$(plan_step6)
+  [[ "$step6" == *"**The approval call.**"*"After the approval call returns, read"* ]] || {
+    echo "the notes aren't read after the call"; return 1; }
+  [ "$(grep -o 'read `.tasks/<slug>/plan-notes.md`' <<< "$step6" | wc -l | tr -d ' ')" -eq 1 ] || {
+    echo "plan-notes.md isn't read exactly once"; return 1; }
+  for want in 'A note is a `## Step <n>: <title>` or `## Whole plan` section' \
+    'a result with `afkTimeoutMs` or `followUp` set' 'writes no state, starts no planner and leaves plan-notes.md in place' \
+    '(`Notes`, `Unlock`, what to change)' 'still PLANNING' "they are in the round's \`notes.md\`" \
+    'A free-text answer to `Approve plan` counts as Revise' "A free-text answer to a Decide question is that question's answer" \
+    'A call-level `response` with no `Approve plan` answer counts as Revise' \
+    'ask `Notes`: `Approve without your <N> notes?`' '`Revise with them`' '`Drop and approve`' \
+    '## Dropped at approval, <YYYY-MM-DD>' 'ending `(answers user)`' 'makes the approval call again instead of approving' \
+    'remove from it each section whose heading and text match one just appended'; do
+    [[ "$step6" == *"$want"* ]] || { echo "step 6 doesn't say: $want"; return 1; }
+  done
+  # The Decide answers come first, said in the paragraph that handles them.
+  first=$(step6_part '**Decide answers first.**' '**Taking the notes.**')
+  [[ "$first" == *'handled before the `Notes` and `Unlock` questions and before any state write'* ]] || {
+    echo "Decide answers first doesn't put them before Notes, Unlock and the state writes"; return 1; }
+  # And Approve sends nothing to the planner after its last state write.
+  approve=$(step6_part '**Approve.**' '**Revise.**')
+  [[ "$approve" == *'quorum-state set status BUILDING'* ]] || { echo "Approve doesn't set BUILDING"; return 1; }
+  after="${approve#*quorum-state set status BUILDING}"
+  [[ "$after" != *Decide* && "$after" != *planner* ]] || { echo "Approve goes on to the planner after BUILDING"; return 1; }
+  # The notes are moved aside before they are appended.
+  take=$(step6_part '**Taking the notes.**' '**Approve.**')
+  [[ "$take" == *'`mv .tasks/<slug>/plan-notes.md '*'cat <notes.pending>; } >>'* ]] || {
+    echo "the notes aren't moved before the append"; return 1; }
+}
+
+@test "approving a plan with Checks changes asks Unlock and --yes never answers it" {
+  step6=$(plan_step6)
+  approve=$(step6_part '**Approve.**' '**Revise.**')
+  for want in 'ask `Unlock`: a question naming every file' '`Revise` (go to Revise)' '`--yes` never answers it'; do
+    [[ "$approve" == *"$want"* ]] || { echo "Approve doesn't say: $want"; return 1; }
+  done
+  [[ "$approve" == *'Unlock and approve'*'Only then'*'push unlocked <path>'*'quorum-state set plan_approved'*'quorum-state set status BUILDING'* ]] || {
+    echo "the state writes don't follow Unlock"; return 1; }
+  yes=$(step6_part '**`--yes`.**' '**Earlier grilling round.**')
+  for want in 'no `[IMPORTANT]` finding left, and nothing in `## Checks changes`' 'makes no call and asks no grilling round' \
+    'however many Decide lines are open' 'reviews once more (step 4)' 'only if no `[IMPORTANT]` finding is left' \
+    '## Not read: approved with --yes, <YYYY-MM-DD>' 'exactly as without `--yes`' '`--yes` answers none of its questions'; do
+    [[ "$yes" == *"$want"* ]] || { echo "the --yes paragraph doesn't say: $want"; return 1; }
+  done
+}
+
+@test "Revise moves the notes to the round folder and sends them as findings" {
+  step6=$(plan_step6)
+  for want in '.tasks/<slug>/plan-review/round-<plan_rounds>/notes.pending' \
+    '>> .tasks/<slug>/plan-review/round-<plan_rounds>/notes.md' 'then `rm` notes.pending'; do
+    [[ "$step6" == *"$want"* ]] || { echo "step 6 doesn't say: $want"; return 1; }
+  done
+  revise=$(step6_part '**Revise.**' '**Change the spec.**')
+  [[ "$revise" == *'## Sent with Revise, <YYYY-MM-DD>'*'Pass each one as `[IMPORTANT] user note'*'Have the reply saved over'* ]] || {
+    echo "Revise doesn't take the notes, then pass them, then save the reply"; return 1; }
+  for want in 'only when Revise comes straight from the approval call' 'in one message, what to change' 'as step 5 says' \
+    'review once more (step 4)'; do
+    [[ "$revise" == *"$want"* ]] || { echo "Revise doesn't say: $want"; return 1; }
+  done
+}
+
+@test "Change the spec logs a post-mortem and halts for a redesign" {
+  step6=$(plan_step6)
+  change=$(step6_part '**Change the spec.**' 'The next step is')
+  [[ "$change" == *'## Sent with Change the spec, <YYYY-MM-DD>'*'`quorum-state log` a `## Post-mortem`'*'quorum-state set status HALTED'* ]] || {
+    echo "Change the spec doesn't take the notes, then log, then halt"; return 1; }
+  for want in 'gives any Decide answers from the call' 'two redesign options' 'the spec changed as asked' \
+    'the spec as it stands with the plan revised instead' '`quorum-active-task --clear`' \
+    '`/quorum:spec-and-eval --redesign <slug>`' 'No planner runs and no other state is written'; do
+    [[ "$change" == *"$want"* ]] || { echo "Change the spec doesn't say: $want"; return 1; }
+  done
+  grep -qF 'halts for a redesign' "$REPO_ROOT/skills/plan/SKILL.md"
+}
+
 @test "files derived from a report are made from the saved file, and a bare prompt keeps its Report file line" {
   for f in skills/review-loop/steps.md skills/plan/steps.md skills/review/SKILL.md skills/map/SKILL.md; do
     grep -E 'candidates\.md' "$REPO_ROOT/$f" | grep -q '`awk 1 ' || { echo "$f doesn't make candidates.md with a command"; return 1; }

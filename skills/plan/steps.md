@@ -138,22 +138,97 @@ Changes section. Every planner reply is saved over `plan.md` as the first bullet
 
 ## 6. Approval
 
-Show the user the plan's `## At a glance` Decide lines, one line per step (`N. <title> — depends on <Depends on>`),
-`## Checks changes`, and the non-blocking findings, say the full plan is in `.tasks/<slug>/plan.md`
-and the page at the path `quorum-render-plan` printed last, and ask them to approve it (skip with `--yes`). Ask each Decide question that isn't `none`, with its recommended answer, in the same
-round as the approval, as the grilling skill says, rather than leaving it for the builder to guess. With `--yes`,
-take the recommended answers and say so.
+**Show.** Show the user the plan's `## At a glance` Decide lines, one line per step
+(`N. <title> — depends on <Depends on>`), `## Checks changes`, and the non-blocking findings, and say the full plan
+is in `.tasks/<slug>/plan.md` and the page at the path `quorum-render-plan` printed last. A user with no dashboard
+reads the plan from this. If `## Checks changes` names any file, show that list on its own and say that approving
+unlocks those files for the build, which otherwise can't touch the checks.
 
-Pass the answers to the planner as findings. It replaces each answered Decide line with the decision (or with
-`- **Decide:** none` when none are left), and adds Changes bullets ending `(answers user)` for the steps an answer
-changes. Its reply is saved over `plan.md` as step 5 says; then run `quorum-validate --task <slug> plan`; on an `ERROR`, the planner
-rewrites once, as in step 3. Review once more only if an answer changes a step.
+**Terms.** Plan notes are `.tasks/<slug>/plan-notes.md`, which the dashboard's Plan tab writes. A note is a
+`## Step <n>: <title>` or `## Whole plan` section of that file with text in it.
 
-If the plan's `## Checks changes` names any file, show that list on its own and say that approving unlocks those files for the
-build, which otherwise can't touch the checks; `--yes` never approves a plan with Checks changes. On approval:
-`quorum-state push unlocked <path>` for each file there, `quorum-state set plan_approved <today, YYYY-MM-DD>`, then
-`quorum-state set status BUILDING`. If they want changes,
-pass them to the planner as findings, with its reply saved over `plan.md` as step 5 says, run `quorum-validate --task <slug> plan` and
-have the planner rewrite once on an `ERROR`, as in step 3, then review once more.
+**No answer.** No answer is a dismissed dialog, a failed call, or a result with `afkTimeoutMs` or `followUp` set
+(an idle auto-resolve or a request for more questions is never an answer). For a question asked in chat, it is a
+reply that says no change. After no answer to the approval call or to any later question
+(`Notes`, `Unlock`, what to change), step 6 writes no state, starts no planner and leaves plan-notes.md in place.
+It stops with the task still PLANNING and says `/quorum:plan` asks again; if notes were already taken, it also says
+they are in the round's `notes.md`.
+
+**`--yes`.** With `--yes`, no `[IMPORTANT]` finding left, and nothing in `## Checks changes`, step 6 makes no call
+and asks no grilling round, however many Decide lines are open and however many answers they name. It sends the
+recommended Decide answers as **Decide answers first** says for Approve, and says so; if a recommended answer
+changes a step, it reviews once more (step 4), and goes on without a call only if no `[IMPORTANT]` finding is left.
+It takes any notes under `## Not read: approved with --yes, <YYYY-MM-DD>` and says so, then approves as
+**Approve** says. Otherwise it makes the approval call exactly as without `--yes`, and `--yes` answers none of its
+questions.
+
+**Earlier grilling round.** Only when step 6 is about to make the approval call (never on a `--yes` run that makes
+none), it first asks every open Decide line in a grilling round (`<plugin root>/skills/grilling/SKILL.md`), as
+step 5's round-2 grilling does, if there are four or more open Decide lines, if a Decide line names more than four
+answers (a question takes at most four options), or if a Decide line names no answer besides its recommended one
+and isn't a yes/no question (a question takes at least two). It passes the answers to the planner as
+**Decide answers first** says for Approve: the planner replaces each answered Decide line with the decision, or
+with `- **Decide:** none` once none are left, and adds Changes bullets ending `(answers user)`. Step 6 makes the
+approval call once no Decide line is open.
+
+**The approval call.** Make one AskUserQuestion call with `metadata` `{ "source": "quorum-plan-approval" }`. Its
+first question has the header `Approve plan` and the question `Approve the plan for <slug>?`, and three options, in
+this order, each a label and its description:
+
+- `Approve`: Then confirms any check file it unlocks
+- `Revise`: Sends your Plan tab notes to the planner, or asks what to change
+- `Change the spec`: Sets the plan aside and halts the task for /quorum:spec-and-eval --redesign
+
+No option is marked `(Recommended)`, and the labels never change. At most three Decide questions follow, one for
+each open Decide line. Each has a header of at most 12 characters and between two and four options: its
+recommended answer first, marked `(Recommended)`, then the other answers its question names. A yes/no question
+names `Yes` and `No`.
+
+**Reading the answer.** After the approval call returns, read `.tasks/<slug>/plan-notes.md` and count the notes (a
+missing file holds none). A free-text answer to `Approve plan` counts as Revise, with the text added as a note. A
+free-text answer to a Decide question is that question's answer. A call-level `response` with no `Approve plan`
+answer counts as Revise, with that text as the free-text answer.
+
+**Decide answers first.** Decide answers are handled before the `Notes` and `Unlock` questions and before any state
+write. They go to the planner as findings, and the planner replaces each answered Decide line with the decision (or
+`- **Decide:** none` once none are left) and adds Changes bullets ending `(answers user)` for the steps an answer
+changes. On Revise straight from the approval call, they go in the same planner run as the notes. On Approve they go
+in a run of their own, its reply saved over `plan.md` as step 5 says and checked with
+`quorum-validate --task <slug> plan` (on an `ERROR`, the planner rewrites once, as in step 3); if an answer changes a
+step, step 6 reviews once more (step 4) and makes the approval call again instead of approving. On Change the spec,
+no planner runs: they are written into the post-mortem as **Change the spec** says.
+
+**Taking the notes.** Where a paragraph below takes the notes under a heading, and plan-notes.md exists, run
+`mkdir -p .tasks/<slug>/plan-review/round-<plan_rounds>`, then
+`mv .tasks/<slug>/plan-notes.md .tasks/<slug>/plan-review/round-<plan_rounds>/notes.pending` (`plan_rounds` from
+`quorum-state get plan_rounds`), and act on the notes in `notes.pending`, not on the earlier read. Append its text
+under the heading with
+`{ printf '\n%s\n\n' '<heading>'; cat <notes.pending>; } >> .tasks/<slug>/plan-review/round-<plan_rounds>/notes.md`,
+which keeps what an earlier append wrote, then `rm` notes.pending. If plan-notes.md exists again (the Plan tab saved
+meanwhile), remove from it each section whose heading and text match one just appended, and remove the file if no
+section is left; a note saved after the move stays for the next approval call.
+
+**Approve.** With at least one note, ask `Notes`: `Approve without your <N> notes?` (`note` when N is 1), with the
+options `Revise with them` (go to Revise) and `Drop and approve`. `Drop and approve` takes the notes under
+`## Dropped at approval, <YYYY-MM-DD>`. When `## Checks changes` names any file, ask `Unlock`: a question naming
+every file it unlocks, with the options `Unlock and approve` and `Revise` (go to Revise); `--yes` never answers it.
+Only then run `quorum-state push unlocked <path>` for each file there,
+`quorum-state set plan_approved <today, YYYY-MM-DD>`, then `quorum-state set status BUILDING`.
+
+**Revise.** First take the notes under `## Sent with Revise, <YYYY-MM-DD>`. Pass each one as
+`[IMPORTANT] user note — <step n: title, or whole plan>` with its text under it, plus any free-text answer. Pass the
+Decide answers too only when Revise comes straight from the approval call: after Approve, then `Revise with them` or
+`Unlock`'s `Revise`, the Approve run of **Decide answers first** has already applied them. With no note and no
+free-text answer, ask in chat, in one message, what to change, and send the answer as the finding. Start
+`quorum:planner` with these findings. Have the reply saved over `plan.md` as step 5 says and run
+`quorum-validate --task <slug> plan`; on an `ERROR`, have the planner rewrite once, as in step 3. Then review once
+more (step 4).
+
+**Change the spec.** First take the notes under `## Sent with Change the spec, <YYYY-MM-DD>`; with no notes, ask in
+chat, in one message, what to change in the spec. Then `quorum-state log` a `## Post-mortem` block: it says that the
+user asked to change the spec at plan approval and what they want changed, gives any Decide answers from the call,
+and offers two redesign options, the spec changed as asked, or the spec as it stands with the plan revised instead.
+Then run `quorum-state set status HALTED` and `quorum-active-task --clear`, and tell the user to run
+`/quorum:spec-and-eval --redesign <slug>`. No planner runs and no other state is written.
 
 The next step is `/quorum:build`, which builds from this plan. The review loop later checks the code against it.

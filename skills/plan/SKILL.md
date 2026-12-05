@@ -1,6 +1,6 @@
 ---
 name: plan
-description: Write and review the implementation plan for the active Quorum task before any code exists. The planner turns rd.md and eval.md into plan.md (files, reuse, tests, docs, accessibility, security); the same reviewers that later check the code check the plan, a voter drops false alarms, and the planner revises, for up to 2 rounds. Ends with your approval and status BUILDING. Run after /quorum:spec-and-eval and before /quorum:build.
+description: Write and review the implementation plan for the active Quorum task before any code exists. The planner turns rd.md and eval.md into plan.md (files, reuse, tests, docs, accessibility, security); the same reviewers that later check the code check the plan, a voter drops false alarms, and the planner revises, for up to 2 rounds. Ends with your approval and status BUILDING, or halts for a redesign if you choose Change the spec. Run after /quorum:spec-and-eval and before /quorum:build.
 disable-model-invocation: true
 argument-hint: "[slug] [--yes] [--models]"
 ---
