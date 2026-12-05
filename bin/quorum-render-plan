@@ -5,7 +5,7 @@
 #
 #   --task SLUG   the task to render (default: the one the feat/SLUG or fix/SLUG branch names, else .tasks/.active)
 #   --out FILE    write the page to FILE instead of .tasks/SLUG/plan.html (FILE's folder must already exist);
-#                 the task is still found from the working directory, wherever FILE is
+#                 the task is still found from the working directory, wherever FILE is, so cd into its repo first
 #   -h, --help    print this help
 #
 # Run it from the repo root or anywhere inside it; /quorum:plan runs it after each plan.md and review round. While
@@ -88,7 +88,7 @@ cleanup() {
 trap cleanup EXIT
 
 # Each says where it looked: run outside the repo, the task root is another folder, with no .tasks/ at all.
-[ -d "$DIR" ] || fail "no task folder $DIR for $task; check the slug, and run it inside the repo that holds the task"
+[ -d "$DIR" ] || fail "no task folder $DIR for $task; check the slug, and cd into the repo that holds the task first: the task is found from the working directory, with or without --out"
 [ -f "$DIR/plan.md" ] || fail "no plan.md for $task in $DIR"
 [ -s "$DIR/plan.md" ] || fail "no plan.md for $task: $DIR/plan.md is empty"
 

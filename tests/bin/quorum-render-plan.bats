@@ -139,23 +139,23 @@ FIXTURE_FILES="plan.md rd.md ticket.md files.tsv state.md plan-review"
   cd "$BATS_TEST_TMPDIR/elsewhere"
   render
   [ "$status" -eq 1 ]
-  [ "$stderr" = "quorum-render-plan: no task folder $(root)/.tasks/$SLUG for $SLUG; check the slug, and run it inside the repo that holds the task" ]
+  [ "$stderr" = "quorum-render-plan: no task folder $(root)/.tasks/$SLUG for $SLUG; check the slug, and cd into the repo that holds the task first: the task is found from the working directory, with or without --out" ]
   [ -z "$(ls -A)" ]
 }
 
 @test "a mistyped slug names the missing task folder, not a missing plan.md" {
   run --separate-stderr "$RP" --task report-cvs
   [ "$status" -eq 1 ]
-  [ "$stderr" = "quorum-render-plan: no task folder $(root)/.tasks/report-cvs for report-cvs; check the slug, and run it inside the repo that holds the task" ]
+  [ "$stderr" = "quorum-render-plan: no task folder $(root)/.tasks/report-cvs for report-cvs; check the slug, and cd into the repo that holds the task first: the task is found from the working directory, with or without --out" ]
 }
 
 @test "run from / or with a root ending in / the error names the folder with one slash" {
   run --separate-stderr bash -c 'cd / && "$1" --task "$2"' _ "$RP" "$SLUG"
   [ "$status" -eq 1 ]
-  [ "$stderr" = "quorum-render-plan: no task folder /.tasks/$SLUG for $SLUG; check the slug, and run it inside the repo that holds the task" ]
+  [ "$stderr" = "quorum-render-plan: no task folder /.tasks/$SLUG for $SLUG; check the slug, and cd into the repo that holds the task first: the task is found from the working directory, with or without --out" ]
   CLAUDE_PROJECT_DIR="$BATS_TEST_TMPDIR/" run --separate-stderr "$RP" --task "$SLUG"
   [ "$status" -eq 1 ]
-  [ "$stderr" = "quorum-render-plan: no task folder $BATS_TEST_TMPDIR/.tasks/$SLUG for $SLUG; check the slug, and run it inside the repo that holds the task" ]
+  [ "$stderr" = "quorum-render-plan: no task folder $BATS_TEST_TMPDIR/.tasks/$SLUG for $SLUG; check the slug, and cd into the repo that holds the task first: the task is found from the working directory, with or without --out" ]
 }
 
 @test "optional inputs may be missing" {
@@ -249,7 +249,7 @@ FIXTURE_FILES="plan.md rd.md ticket.md files.tsv state.md plan-review"
   run --separate-stderr "$RP" --help
   [ "$status" -eq 0 ]
   # Bash 3.2 ignores a failed [[ ]] that isn't a test's last command, so these use [ with a substitution.
-  want="the task is still found from the working directory, wherever FILE is"
+  want="the task is still found from the working directory, wherever FILE is, so cd into its repo first"
   [ "${output/"$want"/}" != "$output" ]
   want="0666 less the umask"
   [ "${output/"$want"/}" != "$output" ]
