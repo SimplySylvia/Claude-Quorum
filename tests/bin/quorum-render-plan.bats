@@ -1361,12 +1361,13 @@ needs_node() {
     skip "node $(node --version) has no global WebSocket or fetch; the live cases need node 22 or later"
 }
 
-# live MODE: run CDP_JS's MODE checks on $PAGE in a headless Chrome. The script kills Chrome when it ends, and after 60
-# s fails with `chrome timed out`; fd 3 is closed so a left-over process can't hold bats.
+# live MODE [ARG]: run CDP_JS's MODE checks on $PAGE in a headless Chrome with its own profile. ARG is the spy mode's
+# width (1280 or 320); tab and reflow ignore it. The script kills Chrome when it ends, and after 60 s fails with
+# `chrome timed out`; fd 3 is closed so a left-over process can't hold bats.
 CDP_JS=$(cat <<'JS'
 import { spawn } from 'node:child_process'
 import { readFileSync } from 'node:fs'
-const [chrome, profile, url, mode] = process.argv.slice(1)
+const [chrome, profile, url, mode, arg] = process.argv.slice(1)
 const args = ['--headless', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', 'about:blank']
 if (process.getuid?.() === 0) args.push('--no-sandbox')
 const proc = spawn(chrome, args, { stdio: 'ignore' })
@@ -1420,6 +1421,28 @@ const tab = () => key('Tab', 'Tab', 9)
 const enter = () => key('Enter', 'Enter', 13, '\r')
 await send('Page.enable')
 const fails = []
+// The nav links marked current, joined, so two marked links never read as one.
+const current = () => js(`[...document.querySelectorAll('nav a[aria-current="true"]')].map(a => a.getAttribute('href')).join(' ')`)
+// until: poll the marked link every 50 ms for up to 3 s; false, with a failure, if it never reads `want`.
+const until = async (want, label) => {
+  let got = ''
+  for (const t0 = Date.now(); Date.now() - t0 < 3000; await sleep(50)) {
+    got = await current()
+    if (got === want) return true
+  }
+  fails.push(`${label}: ${got || 'nothing'} is current, not ${want}`)
+  return false
+}
+// settle: wait until two reads of scrollY 100 ms apart agree, for up to 3 s.
+const settle = async () => {
+  let was = await js('scrollY')
+  for (const t0 = Date.now(); Date.now() - t0 < 3000;) {
+    await sleep(100)
+    const now = await js('scrollY')
+    if (now === was) return
+    was = now
+  }
+}
 
 if (mode === 'tab') {
   await size(1280, 800)
@@ -1437,7 +1460,8 @@ if (mode === 'tab') {
   const missed = await js(`qSum.filter(s => !qSeen.has(s)).map(s => s.parentElement.id)`)
   if (total === 0) fails.push('no summary on the page')
   if (missed.length > 0) fails.push(`summaries Tab never reaches: ${missed}`)
-  // Following each nav link by keyboard focuses something named, in its target.
+  // Following each nav link by keyboard focuses something named, in its target, and marks exactly that link: the
+  // innermost target for the links inside #plan.
   const hrefs = await js(`[...document.querySelectorAll('nav a')].map(a => a.getAttribute('href'))`)
   for (const href of hrefs) {
     await js(`document.querySelector('nav a[href="${href}"]').focus(); 0`)
@@ -1446,6 +1470,7 @@ if (mode === 'tab') {
       const name = (e.getAttribute('aria-label') || e.textContent || '').trim()
       return { tag: e.localName, name: name.slice(0, 40), inTarget: t !== null && t.contains(e) } })()`)
     if (got.tag === 'body' || got.name === '' || !got.inTarget) fails.push(`${href} focuses ${got.tag} "${got.name}"${got.inTarget ? '' : ', outside its target'}`)
+    await until(href, `following ${href} by Enter`)
   }
   // The skip link focuses main itself through the page's own handler, which Chrome's focus on a focusable fragment
   // target would otherwise hide: Enter on it with the browser's navigation prevented, and the page opened at #main read
@@ -1459,73 +1484,189 @@ if (mode === 'tab') {
   at = await js('window.qReady')
   if (at !== 'main') fails.push(`opening the page at #main focuses ${at}, not main`)
 } else if (mode === 'spy') {
-  const current = () => js(`[...document.querySelectorAll('nav a[aria-current="true"]')].map(a => a.getAttribute('href')).join(' ')`)
-  for (const [w, h] of [[1280, 800], [320, 640]]) {
-    await size(w, h)
+  // At one size (ARG), with the folds as they load. A distinguishing check fails unless the Scrolled rule gives a
+  // link other than the followed one; a smoke check is one where both rules agree.
+  const sizes = { 1280: [1280, 800], 320: [320, 640] }
+  if (sizes[arg] === undefined) end(1, `unknown spy size ${arg}`)
+  const [w, h] = sizes[arg]
+  const other = sizes[arg === '1280' ? 320 : 1280]
+  const L = s => `${w}: ${s}`
+  const link = href => `document.querySelector('nav a[href="${href}"]')`
+  // The Scrolled rule, as this test computes it: the first link at the top, the last at the end, else the last whose
+  // target starts at or above a line a tenth of the way down the window.
+  const scrolled = () => js(`(() => { const a = [...document.querySelectorAll('nav a')].map(x => x.getAttribute('href'))
+    if (scrollY === 0) return a[0]
+    if (scrollY + innerHeight >= document.documentElement.scrollHeight - 2) return a[a.length - 1]
+    let at = a[0]
+    for (const x of a) if (document.getElementById(x.slice(1)).getBoundingClientRect().top <= innerHeight / 10) at = x
+    return at })()`)
+  const atEnd = () => js('scrollY + innerHeight >= document.documentElement.scrollHeight - 2')
+  const where = () => js('`scrollY ${scrollY}, innerHeight ${innerHeight}, scrollHeight ${document.documentElement.scrollHeight}`')
+  // hold: add a one-shot listener for `event` (on window, or on document with capture), then run `action`, wait for
+  // the event and one frame after it, and read the marked link once; null, with a failure, if the event never comes.
+  const hold = async (event, onWindow, action, label) => {
+    await js(`window.qFired = false; ${onWindow ? 'window' : 'document'}.addEventListener('${event}', () => requestAnimationFrame(() => { window.qFired = true }), { once: true, capture: ${!onWindow} }); 0`)
+    await action()
+    for (const t0 = Date.now(); !(await js('window.qFired')); await sleep(50)) {
+      if (Date.now() - t0 > 3000) { fails.push(`${label}: no ${event} event`); return null }
+    }
+    return current()
+  }
+  const holds = async (label, got, want) => {
+    if (got !== null && got !== want) fails.push(`${label}: ${got || 'nothing'} is current, not ${want}`)
+  }
+  const distinct = async (label, followed) => {
+    const s = await scrolled()
+    if (s === followed) fails.push(`${label}: the Scrolled rule also gives ${s}, so this check cannot tell the rules apart (${await where()})`)
+  }
+  const followEnter = async href => { await js(`${link(href)}.focus(); 0`); await enter() }
+  const followClick = async href => {
+    const [x, y] = await js(`(() => { const a = ${link(href)}
+      if (a.getBoundingClientRect().top < 0 || a.getBoundingClientRect().bottom > innerHeight) a.scrollIntoView({ block: 'center' })
+      const r = a.getBoundingClientRect()
+      return [r.left + r.width / 2, r.top + r.height / 2] })()`)
+    for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 })
+    await sleep(60)
+  }
+  // fromFiles: a fresh page with #files followed by Enter and the scroll settled, focus on its summary and, when
+  // `end` is set, the page at its end, so the key fires no scroll and only the page itself can redraw the marker.
+  const fromFiles = async (label, end) => {
     await go()
-    const [first, last] = await js(`(() => { const a = [...document.querySelectorAll('nav a')]; return [a[0].getAttribute('href'), a[a.length - 1].getAttribute('href')] })()`)
-    let got = await current()
-    if (got !== first) fails.push(`${w}: on load ${got || 'nothing'} is current, not ${first}`)
-    await js(`document.getElementById('expand-all').click(); 0`)
-    if (await js('document.documentElement.scrollHeight <= innerHeight')) fails.push(`${w}: the page doesn't scroll`)
-    await js('scrollTo(0, document.documentElement.scrollHeight); 0')
-    await sleep(300)
-    got = await current()
-    if (got !== last) fails.push(`${w}: at the bottom ${got || 'nothing'} is current, not ${last}`)
-    await js(`document.querySelector('nav a[href="#step-2"]').focus(); 0`)
-    await enter()
-    await sleep(300)
-    got = await current()
-    if (got !== '#step-2') fails.push(`${w}: after following #step-2 ${got || 'nothing'} is current`)
-    await js('scrollTo(0, 0); 0')
-    await sleep(300)
-    got = await current()
-    if (got !== first) fails.push(`${w}: back at the top ${got || 'nothing'} is current, not ${first}`)
-    // A scroll the jump didn't cause releases the followed link: back to the top after following a link whose target
-    // starts in the first screen (at 1280 wide; at 320 the header fills it), and up half a window after following
-    // #step-2, where the link whose target starts above the tenth line is current.
-    const early = await js(`(() => { const a = [...document.querySelectorAll('nav a')].slice(1)
-      .find(a => document.getElementById(a.getAttribute('href').slice(1)).getBoundingClientRect().top < innerHeight)
-      return a === undefined ? '' : a.getAttribute('href') })()`)
-    if (early === '' && w === 1280) fails.push(`${w}: no link but the first has its target in the first screen`)
-    else if (early !== '') {
-      await js(`document.querySelector('nav a[href="${early}"]').focus(); 0`)
-      await enter()
-      await sleep(300)
-      await js('scrollTo(0, 0); 0')
-      await sleep(300)
-      got = await current()
-      if (got !== first) fails.push(`${w}: back at the top after following ${early} ${got || 'nothing'} is current, not ${first}`)
+    await followEnter('#files')
+    await settle()
+    if (!(await js(`document.activeElement === document.querySelector('#files > summary')`))) {
+      fails.push(`${label}: focus is on ${await js('document.activeElement.localName')}, not the summary of #files`)
+      return false
     }
-    await js(`document.querySelector('nav a[href="#step-2"]').focus(); 0`)
-    await enter()
-    await sleep(300)
-    if (await js('scrollY < innerHeight / 2')) fails.push(`${w}: after following #step-2 the page can't scroll up half a window`)
-    await js('scrollBy(0, -Math.round(innerHeight / 2)); 0')
-    await sleep(300)
-    const above = await js(`(() => { let at = ''; for (const a of document.querySelectorAll('nav a')) {
-      if (document.getElementById(a.getAttribute('href').slice(1)).getBoundingClientRect().top <= innerHeight / 10) at = a.getAttribute('href') }
-      return at })()`)
-    got = await current()
-    if (got !== above || got === '#step-2') fails.push(`${w}: half a window above #step-2 ${got || 'nothing'} is current, not ${above}`)
-    // Following any link from the top marks that link, even a section the page cannot scroll to its top.
-    for (const href of await js(`[...document.querySelectorAll('nav a')].map(a => a.getAttribute('href'))`)) {
-      await js('scrollTo(0, 0); 0')
-      await sleep(100)
-      await js(`document.querySelector('nav a[href="${href}"]').focus(); 0`)
-      await enter()
-      await sleep(300)
-      got = await current()
-      if (got !== href) fails.push(`${w}: after following ${href} ${got || 'nothing'} is current`)
+    if (end && !(await atEnd())) {
+      fails.push(`${label}: following #files does not leave the page at its end (${await where()})`)
+      return false
     }
-    // Opened at a fragment, with the folds as they load, the link to that fragment is current: a step card in a closed fold
-    // and a section near the end.
-    for (const hash of ['#step-2', '#risks']) {
-      await go(hash)
-      got = await current()
-      if (got !== hash) fails.push(`${w}: opened at ${hash} ${got || 'nothing'} is current`)
+    return true
+  }
+
+  await size(w, h)
+  await go()
+  const [first, last] = await js(`(() => { const a = [...document.querySelectorAll('nav a')]; return [a[0].getAttribute('href'), a[a.length - 1].getAttribute('href')] })()`)
+
+  // Distinguishing: opening the page at a fragment, and following its link by Enter and by click, marks that link.
+  for (const hash of ['#files', '#risks', '#rest']) {
+    await go(hash)
+    if (await until(hash, L(`opened at ${hash}`))) await distinct(L(`opened at ${hash}`), hash)
+    await go()
+    await followEnter(hash)
+    if (await until(hash, L(`after following ${hash} by Enter`))) await distinct(L(`after following ${hash} by Enter`), hash)
+    await go()
+    await followClick(hash)
+    if (await until(hash, L(`after following ${hash} by click`))) await distinct(L(`after following ${hash} by click`), hash)
+  }
+  await go()
+  await js(`location.hash = '#rest'; 0`)
+  if (await until('#rest', L('after a bare hashchange to #rest'))) await distinct(L('after a bare hashchange to #rest'), '#rest')
+
+  // Distinguishing holds: after following #files, a fold toggled above it, a resize each way and a scroll to the top
+  // each leave #files marked.
+  await go()
+  await followEnter('#files')
+  if (await until('#files', L('after following #files'))) {
+    if (await js(`document.getElementById('step-1').open`)) fails.push(L('#step-1 is open before the toggle holds'))
+    for (const open of [true, false]) {
+      const label = L(`after following #files and setting #step-1 open to ${open}`)
+      await holds(label, await hold('toggle', false, () => js(`document.getElementById('step-1').open = ${open}; 0`), label), '#files')
+      await distinct(label, '#files')
+    }
+    for (const [sw, sh] of [other, [w, h]]) {
+      const label = L(`after following #files and a resize to ${sw}x${sh}`)
+      await holds(label, await hold('resize', true, () => size(sw, sh), label), '#files')
+      await distinct(label, '#files')
+    }
+    await settle()
+    if (await js('scrollY > 0')) {
+      const label = L('after following #files and scrollTo(0, 0)')
+      await holds(label, await hold('scroll', true, () => js('scrollTo(0, 0); 0'), label), '#files')
+      await distinct(label, '#files')
+    } else fails.push(L(`the page is at the top after following #files, so scrollTo(0, 0) fires no scroll (${await where()})`))
+  }
+
+  // Distinguishing releases, each from a fresh follow of #files by Enter, with #files still marked just before.
+  let label = L('Page Down after following #files')
+  if (await fromFiles(label, true) && await until('#files', `${label}, before the key`)) {
+    await key('PageDown', 'PageDown', 34)
+    if (await until('#history', label)) {
+      const s = await scrolled()
+      if (s !== '#history') fails.push(`${label}: the Scrolled rule gives ${s}, not #history`)
     }
   }
+  label = L('Home after following #files')
+  if (await fromFiles(label, false) && await until('#files', `${label}, before the key`)) {
+    await key('Home', 'Home', 36)
+    if (await until(first, label)) await distinct(label, '#files')
+  }
+  label = L('Space on the summary of #files after following it')
+  if (await fromFiles(label, false) && await until('#files', `${label}, before the key`)) {
+    const was = await js(`document.getElementById('files').open`)
+    await holds(label, await hold('toggle', false, () => key(' ', 'Space', 32, ' '), label), '#files')
+    if (await js(`document.getElementById('files').open`) === was) fails.push(`${label}: the fold of #files did not toggle`)
+    await distinct(label, '#files')
+  }
+  label = L('Space on the body after following #files')
+  if (await fromFiles(label, true)) {
+    await js('document.activeElement.blur(); 0')
+    const on = await js('document.activeElement.localName')
+    if (on !== 'body') fails.push(`${label}: focus is on ${on}, not body`)
+    else if (await until('#files', `${label}, before the key`)) {
+      await key(' ', 'Space', 32, ' ')
+      if (await until('#history', label)) await distinct(label, '#files')
+    }
+  }
+  label = L('a touchmove after following #files')
+  if (await fromFiles(label, false) && await until('#files', `${label}, before the touchmove`)) {
+    await js(`document.querySelector('main').dispatchEvent(new Event('touchmove', { bubbles: true })); 0`)
+    if (await until(await scrolled(), label)) await distinct(label, '#files')
+  }
+  label = L('a hashchange to #nowhere after following #files')
+  if (await fromFiles(label, false) && await until('#files', `${label}, before the hashchange`)) {
+    await js(`location.hash = '#nowhere'; 0`)
+    if (await until(await scrolled(), label)) await distinct(label, '#files')
+  }
+  // A wheel up half a window over main, after following #rest, releases it.
+  label = L('a wheel up half a window after following #rest')
+  await go()
+  await followEnter('#rest')
+  await settle()
+  if (await until('#rest', `${label}, before the wheel`)) {
+    if (await js('scrollY < innerHeight / 2')) fails.push(`${label}: the page cannot scroll up half a window (${await where()})`)
+    else {
+      const [x, y, inMain] = await js(`(() => { const x = document.querySelector('main').getBoundingClientRect().left + 10, y = innerHeight / 2
+        return [x, y, document.querySelector('main').contains(document.elementFromPoint(x, y))] })()`)
+      if (!inMain) fails.push(`${label}: the point ${x},${y} is not inside main`)
+      else {
+        await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: -Math.round(h / 2) })
+        await settle()
+        const s = await scrolled()
+        if (s === '#rest') fails.push(`${label}: the Scrolled rule also gives #rest, so this check cannot tell the rules apart (${await where()})`)
+        else await until(s, label)
+      }
+    }
+  }
+
+  // Smoke checks, where both rules agree.
+  await go()
+  await until(first, L('smoke: on load'))
+  await js(`document.getElementById('expand-all').click(); 0`)
+  if (await js('document.documentElement.scrollHeight <= innerHeight')) fails.push(L('smoke: the page does not scroll with every fold open'))
+  await js('scrollTo(0, document.documentElement.scrollHeight); 0')
+  await until(last, L('smoke: at the bottom with every fold open'))
+  await go('#step-2')
+  await until('#step-2', L('smoke: opened at #step-2'))
+  if (!(await js(`[...document.querySelectorAll('details')].filter(d => d.contains(document.getElementById('step-2'))).every(d => d.open)`))) {
+    fails.push(L('smoke: opened at #step-2, a fold around it is closed'))
+  }
+  await followEnter('#history')
+  await until('#history', L('smoke: after following #history'))
+  await js(`document.querySelector('a.skip').focus(); 0`)
+  await enter()
+  await until(first, L('smoke: after following the skip link to #main'))
 } else if (mode === 'reflow') {
   // At 320 CSS px with every fold open, no element makes the page wider than the viewport (WCAG 1.4.10).
   await size(320, 640)
@@ -1538,7 +1679,7 @@ if (mode === 'tab') {
 end(fails.length > 0 ? 1 : 0, fails.join('\n'))
 JS
 )
-live() { node --input-type=module -e "$CDP_JS" "$CHROME" "$BATS_TEST_TMPDIR/cdp-profile" "file://$PAGE" "$1" 3>&-; }
+live() { node --input-type=module -e "$CDP_JS" "$CHROME" "$BATS_TEST_TMPDIR/cdp-profile-$1${2:+-$2}" "file://$PAGE" "$@" 3>&-; }
 
 @test "every fold's summary is in the Tab order and each nav link focuses a named target" {
   needs_chrome
@@ -1564,12 +1705,15 @@ live() { node --input-type=module -e "$CDP_JS" "$CHROME" "$BATS_TEST_TMPDIR/cdp-
   [ "$status" -eq 0 ]
 }
 
-@test "the nav marks the section in view on load at the bottom after a link and back at the top at 1280 and 320 wide" {
+@test "the nav marks the followed link until the reader scrolls and the section in view otherwise" {
   needs_chrome
   needs_node
   render
   [ "$status" -eq 0 ]
-  run live spy
+  run live spy 1280
+  echo "$output"
+  [ "$status" -eq 0 ]
+  run live spy 320
   echo "$output"
   [ "$status" -eq 0 ]
 }
