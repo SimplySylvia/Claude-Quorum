@@ -6,7 +6,7 @@ import {
   countFindings, countRequirements, evalRows, isReportedPass, isStaleProof, packedRef, joinChecks, nextStep, parseBlind, parseFrontmatter, parsePr,
   parseProof, parseSpec, prDetail, prFromUrl, prNext,
   requirementState, roleOf,
-  roundReviewers, slugFromHead, spendOf, stageOf, stages, tokenCount,
+  roundReviewers, slugFromHead, spendOf, stageFor, stageOf, stages, tokenCount,
   keptFindings, countPlanSteps, normalizePath, modelMismatches, choiceLabel, nextCommand, openByDefault, problemsOf, splitTicket, ago, isReviewId, latestRun, liveReview, shortRange,
   plural, voterNext, parseFileList, parsePlanSteps, editPath, unmetNote, checksRow,
 } from '../../hooks/dashboard/task'
@@ -760,6 +760,51 @@ test('a HALTED or ESCALATED task stays on the stage it stopped at, across a rest
   await pane.unmount()
 })
 
+// A task the plan skill halted at plan approval (Change the spec): HALTED with no review round and no approval.
+const planHalt = (extra = '') => state('HALTED', extra).replace(/^round: 2$/m, 'round: 0').replace('plan_approved: 2026-11-08', 'plan_approved: null')
+const PLAN_HALT = planHalt()
+
+test('a task halted at plan approval sits on the Plan stage, on the band, the Now card and the map row', async ($, on) => {
+  expect(PLAN_HALT).toMatch(/^round: 0$/m)
+  expect(PLAN_HALT).toContain('plan_approved: null')
+  expect(stageFor(parseFrontmatter(PLAN_HALT))).toBe(1)
+  expect(stageFor(parseFrontmatter(state('HALTED')))).toBe(3)
+  expect(voterNext('plan', 1, 2, 2, 'HALTED')).toBe('halted, see the post-mortem')
+  expect(voterNext('plan', 1, 2, 2, 'PLANNING')).toBe('your call')
+  const base = { spec: null, checks: [], proof: null, isProofStale: false, expectedProof: '', stopBlocks: 0, pending: 0 }
+  const t = (extra: object) => ({ ...base, ...extra }) as unknown as Parameters<typeof openByDefault>[0]
+  expect(openByDefault(t({ status: 'HALTED', round: 0 })).rounds).toBe(false)
+  expect(openByDefault(t({ status: 'HALTED', round: 2 })).rounds).toBe(true)
+
+  // A session started on the halted task, with no stage remembered: the band says HALTED on Plan, and the Now card's
+  // voter row says the plan halted rather than waiting on the person.
+  const files: Record<string, string> = { ...planRepo('PLANNING'), '.tasks/export-csv/state.md': PLAN_HALT }
+  world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await band.find({ type: 'Text', text: /^ HALTED $/ })).toBeDefined()
+  expect(await band.find({ type: 'Text', text: /^ Plan$/ })).toBeDefined()
+  await band.unmount()
+  const pane = await $.ui.mount(ON_TERMINAL)
+  const voter = (await pane.find({ type: 'Text', text: /^✗ Verifier vote/ }))?.text ?? ''
+  expect(voter).toContain('→ halted, see the post-mortem')
+  expect(voter).not.toContain('your call')
+  await pane.unmount()
+
+  // A map session listing the halted task as its task 1: the drawn row's stage is Plan, where a review-loop halt's is
+  // Review.
+  const mapTaskStage = async (taskState: string) => {
+    await reload($, files, inSession({}, { '.tasks/csv-export/state.md': taskState }))
+    const d = await $.ui.mount(ON_TERMINAL)
+    const key = `${MAP_SCOPE}:maptask:1`
+    const row = (await d.find({ type: 'Button', key })) ?? (await d.find({ type: 'Box', key }))
+    await d.unmount()
+    return /(\S+)\s*$/.exec(row?.text ?? '')?.[1]
+  }
+  expect(await mapTaskStage(planHalt('map: csv-everywhere\nmap_task: 1\n'))).toBe('Plan')
+  expect(await mapTaskStage(state('HALTED', 'map: csv-everywhere\nmap_task: 1\n'))).toBe('Review')
+})
+
 test('a status change toasts once, and only for statuses worth it', async ($, on) => {
   const files: Record<string, string> = repo('IN_REVIEW')
   const seen = world(on, files)
@@ -879,7 +924,7 @@ test('sections open by themselves only while they hold a problem', () => {
   expect(openByDefault(t({ pending: 1 })).checks).toBe(true)
   expect(openByDefault(t({ stopBlocks: 2, status: 'BUILDING' })).checks).toBe(true)
   expect(openByDefault(t({ stopBlocks: 2, status: 'AWAITING-HUMAN' })).checks).toBe(false)
-  expect(openByDefault(t({ status: 'HALTED' })).rounds).toBe(true)
+  expect(openByDefault(t({ status: 'HALTED', round: 2 })).rounds).toBe(true)
 })
 
 test('the band names what is wrong, briefly', () => {
@@ -8607,7 +8652,7 @@ test("the run's end is announced with the task's status", async ($, on) => {
   seen.session = 'sess-b'
   files[STATE_MD] = calm('HALTED')
   await again()
-  expect(seen.toasts).toEqual(['export-csv: HALTED after the round cap; see the post-mortem'])
+  expect(seen.toasts).toEqual(['export-csv: HALTED; see the post-mortem'])
   expect(seen.toastMs).toEqual([undefined])
   expect(seen.notified).toEqual([])
 
@@ -8832,7 +8877,7 @@ test('outside a run the toasts read as before and nothing is announced', async (
   }
   expect(seen.toasts).toEqual([
     'export-csv: review converged',
-    'export-csv: HALTED after the round cap; see the post-mortem',
+    'export-csv: HALTED; see the post-mortem',
     'export-csv: ESCALATED: the Stop-hook checks failed 3 times',
     'export-csv: READY for /quorum:pr-draft',
     'export-csv: waiting for your review',
@@ -11059,4 +11104,318 @@ test('every Plan pane fold has a label naming its row and state and marks carry 
   const dash = await $.ui.mount(ON_TERMINAL)
   expect((await dash.find({ type: 'Button', key: 'plan-open' }))?.props.label).toBe('Plan')
   await dash.unmount()
+})
+
+// ---- The approval frame: a summary of the plan drawn above the plan skill's approval question
+
+// The plan skill's approval call (requirement 1), as the dialog draws it.
+const APPROVAL_QUESTIONS = [{
+  question: 'Approve the plan for export-csv?',
+  header: 'Approve plan',
+  multiSelect: false,
+  options: [
+    { label: 'Approve', description: 'Then confirms any check file it unlocks' },
+    { label: 'Revise', description: 'Sends your Plan tab notes to the planner, or asks what to change' },
+    { label: 'Change the spec', description: 'Sets the plan aside and halts the task for /quorum:spec-and-eval --redesign' },
+  ],
+}]
+type DialogSurface = 'terminal' | 'desktop'
+// The AskUserQuestion dialog, the approval call unless `o` gives it another source (null for none) or other questions.
+// The kit's mount needs a `plugin` (whose keys its acts press); the hook's `e` for this component carries none.
+const approvalAt = (surface: DialogSurface, o: { source?: string | null; questions?: unknown[] } = {}) => ({
+  plugin: 'quorum',
+  component: 'AskUserQuestion',
+  requestId: 'toolu_approve',
+  surface,
+  props: { tool: 'AskUserQuestion', questions: o.questions ?? APPROVAL_QUESTIONS, ...(o.source === null ? {} : { metadataSource: o.source ?? 'quorum-plan-approval' }) },
+}) as unknown as Parameters<Engine['ui']['mount']>[0]
+type Tree = { type?: string; props?: Record<string, unknown>; children?: unknown[] }
+// Every element of a tree, its root first.
+const elementsOf = (n: unknown): Tree[] => (isDrawing(n) ? [n as Tree, ...((n as Tree).children ?? []).flatMap(elementsOf)] : [])
+// The 40-column lines a row wraps to, as the terminal wraps it: greedily by word, each word's width counted by `cols`,
+// the spaces between two words on one line counted as written (a row's leading spaces with its first word), a break
+// dropping the spaces it falls on, and a word wider than 40 split.
+function lines40(row: string): number {
+  const parts = row.split(/( +)/)
+  let lines = 1
+  let cur = 0
+  let gap = 0
+  for (const [i, part] of parts.entries()) {
+    if (i % 2 === 1) {
+      gap = part.length
+      continue
+    }
+    if (part === '') {
+      if (i === 0) cur = 0
+      continue
+    }
+    const w = cols(part)
+    if (cur + gap + w <= 40) cur += gap + w
+    else if (w <= 40) {
+      lines++
+      cur = w
+    } else {
+      // Too wide for a line: split, its first piece after the gap if any room is left.
+      if (cur + gap >= 40) {
+        lines++
+        cur = 0
+      } else cur += gap
+      for (const c of part) {
+        if (cur + cols(c) > 40) {
+          lines++
+          cur = 0
+        }
+        cur += cols(c)
+      }
+    }
+    gap = 0
+  }
+  return lines
+}
+// A mounted dialog's tree as last drawn: the root, its children, the frame's rows (each child but the engine node,
+// its strings joined), the 40-column lines they take, and how many engine nodes the whole tree holds.
+async function readFrame(d: { drawn: () => Promise<unknown> }) {
+  const root = (await d.drawn()) as Tree
+  const all = elementsOf(root)
+  const kids = root.type === 'engine' ? [] : ((root.children ?? []).filter(isDrawing) as Tree[])
+  const rows = kids.filter(k => k.type !== 'engine').map(drawingText)
+  return { root, all, kids, rows, lines: rows.reduce((n, r) => n + lines40(r), 0), engines: all.filter(e => e.type === 'engine').length }
+}
+async function frameAt($: Engine, surface: DialogSurface, o: { source?: string | null; questions?: unknown[] } = {}) {
+  const d = await $.ui.mount(approvalAt(surface, o))
+  const f = await readFrame(d)
+  await d.unmount()
+  return f
+}
+// A plan for the frame's fixtures: three steps, the Approach, Decide lines, Checks changes paths and first risk given.
+type FrameFix = { approach: string; decide?: string[]; checks?: string[]; risk?: string; ticket?: boolean; files?: boolean }
+const framePlan = (o: FrameFix) => [
+  '# Plan: Export the report as CSV',
+  '',
+  '- **Slug:** `export-csv`',
+  '- **Risk tier:** MEDIUM',
+  `- **Approach:** ${o.approach}`,
+  '',
+  '## At a glance',
+  ...(o.decide ?? ['none']).map(d => `- **Decide:** ${d}`),
+  '',
+  '## Steps',
+  '1. **Add the CSV route** — `app/report.py` · requirements: 1',
+  '   - Why: the report needs a route.',
+  '2. **Use the writer** — `app/report.py`, `tests/test_report.py` · requirements: 2',
+  '   - Why: the csv writer quotes commas.',
+  '3. **Name the columns** — `README.md` · requirements: 3',
+  '   - Why: the first row names the columns.',
+  '',
+  '## Checks changes',
+  ...((o.checks ?? []).length > 0 ? (o.checks ?? []).map(c => `- \`${c}\`: runs the new test file.`) : ['- None']),
+  '',
+  '## Risks and open questions',
+  `- ${o.risk ?? 'A large report is slow (step 1).'}`,
+  '',
+].join('\n')
+// The export-csv task at PLANNING with that plan, plan review round 2's survivors (1 IMPORTANT), and ticket.md and
+// files.tsv unless left out.
+function frameRepo(o: FrameFix): Record<string, string> {
+  const files = planRepo('PLANNING', framePlan(o))
+  if (o.ticket === false) delete files['.tasks/export-csv/ticket.md']
+  if (o.files === false) delete files['.tasks/export-csv/files.tsv']
+  return files
+}
+const SMALL_FRAME: FrameFix = { approach: 'Three steps.', ticket: false }
+const LONG_DECIDE = 'Ship the route behind a feature flag? (recommended: yes)'
+const SHORT_DECIDE = 'Ship it? (recommended: yes)'
+const CHECKS_ROWS = /^! Checks {3}/
+
+test('the approval frame draws only for the plan approval call and holds the dialog once', async ($, on) => {
+  const files = frameRepo(SMALL_FRAME)
+  const seen = world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  const notified = seen.notified.length
+  const toasts = seen.toasts.length
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const f = await frameAt($, surface)
+    // Rows of Text above the engine's dialog, which is the root's last child and the only engine node.
+    expect(f.root.type).toBe('Box')
+    expect(f.rows.length).toBeGreaterThan(3)
+    expect(f.kids.at(-1)?.type).toBe('engine')
+    expect(f.engines).toBe(1)
+    expect(f.kids.slice(0, -1).every(k => k.type === 'Text')).toBe(true)
+    expect(f.all.filter(e => e.props?.position === 'absolute' || (e.props !== undefined && 'blur' in e.props))).toEqual([])
+  }
+  // No source, another source, or another header: the engine's dialog alone.
+  const other = [{ ...APPROVAL_QUESTIONS[0], header: 'Approve' }]
+  for (const o of [{ source: null }, { source: 'quorum-grilling' }, { questions: other }, { questions: ['Approve plan'] }]) {
+    const f = await frameAt($, 'terminal', o)
+    expect(f.root.type).toBe('engine')
+    expect(f.engines).toBe(1)
+  }
+  // A BUILDING task, or a plan with no steps: the engine's dialog alone.
+  files['.tasks/export-csv/state.md'] = state('BUILDING')
+  await rereadTask($)
+  expect((await frameAt($, 'terminal')).root.type).toBe('engine')
+  files['.tasks/export-csv/state.md'] = state('PLANNING')
+  files['.tasks/export-csv/plan.md'] = NO_STEPS
+  await rereadTask($)
+  expect((await frameAt($, 'terminal')).root.type).toBe('engine')
+  // Drawing it raised no notification and no toast.
+  expect(seen.notified.length).toBe(notified)
+  expect(seen.toasts.length).toBe(toasts)
+})
+
+test('the approval frame shows the title, approach, checks, decide, scope, risk and notes rows', async ($, on) => {
+  const files = frameRepo({
+    approach: 'Three steps. The route first, then the writer and the header row.',
+    decide: ['Ship it\u001b behind a flag\u0007? (recommended: yes)'],
+    checks: ['tests/test_report.py'],
+  })
+  world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  let f = await frameAt($, 'desktop')
+  expect(f.rows).toEqual([
+    'Quorum · plan for export-csv · octo/app#12 · MEDIUM · round 2',
+    '  Approach Three steps. The route first,',
+    '           then the writer and the head…',
+    '! Checks   unlocks tests/test_report.py for the build (step 2)',
+    '? Decide   Ship it behind a flag? (recommended: yes)',
+    '  Scope    3 steps · 3 files, 1 new · review: 1 important, 0 nits',
+    '  Risk     A large report is slow. (step 1)',
+    '✎ Notes    none · add notes in the Plan tab',
+  ])
+  // The title is bold, each mark its own Text in its colour, and each label dim.
+  const [title, , , checks, decide, , , notes] = f.kids
+  expect(title?.props?.bold).toBe(true)
+  const part = (row: Tree | undefined, i: number) => (row?.children ?? []).filter(isDrawing)[i] as Tree | undefined
+  expect([part(checks, 0)?.props?.color, drawingText(part(checks, 0))]).toEqual(['error', '!'])
+  expect([part(decide, 0)?.props?.color, drawingText(part(decide, 0))]).toEqual(['warning', '?'])
+  expect([part(notes, 0)?.props?.color, drawingText(part(notes, 0))]).toEqual(['claude', '✎'])
+  expect([part(checks, 1)?.props?.dimColor, drawingText(part(checks, 1))]).toEqual([true, 'Checks   '])
+  // No control byte is drawn, and there is no Changed row.
+  expect(f.rows.filter(r => /[\u0000-\u001f\u007f-\u009f]/.test(r))).toEqual([])
+  expect(f.rows.filter(r => r.includes('Changed'))).toEqual([])
+
+  // Without ticket.md the title has no ticket id; without files.tsv Scope counts no new files.
+  delete files['.tasks/export-csv/ticket.md']
+  delete files['.tasks/export-csv/files.tsv']
+  await rereadTask($)
+  f = await frameAt($, 'desktop')
+  expect(f.rows[0]).toBe('Quorum · plan for export-csv · MEDIUM · round 2')
+  expect(f.rows[5]).toBe('  Scope    3 steps · 3 files · review: 1 important, 0 nits')
+})
+
+test('a note saved while the approval question waits changes the frame count', async ($, on) => {
+  const files = frameRepo(SMALL_FRAME)
+  world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await pressPlanFold($, 'export-csv:plan:step:2')
+  const frame = await $.ui.mount(approvalAt('desktop'))
+  const notesRow = async () => (await readFrame(frame)).rows.at(-1)
+  expect(await notesRow()).toBe('✎ Notes    none · add notes in the Plan tab')
+  // A note on step 2, submitted in the Plan pane while the dialog stays up.
+  await typeNote($, 'note-step-2', 'Quote every field.')
+  expect(files[NOTES_PATH]).toContain('## Step 2: Use the writer')
+  expect(await notesRow()).toBe('✎ Notes    1 pending: step 2 · details in the Plan tab')
+  // The skill takes the notes file away: the next refresh draws none again.
+  delete files[NOTES_PATH]
+  await rereadTask($)
+  expect(await notesRow()).toBe('✎ Notes    none · add notes in the Plan tab')
+  await frame.unmount()
+})
+
+test('the approval frame fits 12 terminal rows counted at 40 columns in the cut order', async ($, on) => {
+  const files = frameRepo(SMALL_FRAME)
+  world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  // Mount the fixture's frame at desktop, where every row is drawn, and at terminal.
+  const both = async (o: FrameFix) => {
+    for (const k of Object.keys(files)) delete files[k]
+    Object.assign(files, frameRepo(o))
+    await rereadTask($)
+    return { desktop: await frameAt($, 'desktop'), terminal: await frameAt($, 'terminal') }
+  }
+  const noMarkdown = (f: { all: Tree[] }) => expect(f.all.filter(e => e.type === 'Markdown')).toEqual([])
+  const fits = (f: { rows: string[]; lines: number }) => {
+    expect(f.lines).toBeLessThanOrEqual(12)
+    expect(f.rows.filter(r => r.trim() === '')).toEqual([])
+  }
+
+  // Big: three Checks files, three Decide lines (one of them CJK), a 300-character Approach half of CJK, and a CJK
+  // first risk.
+  const cjkApproach = 'Export 导出 the rows 数据行列 '.repeat(20).slice(0, 300)
+  const big = await both({
+    approach: cjkApproach,
+    decide: [LONG_DECIDE, 'Write the header row from the column names? (recommended: yes)', '是否把每一个字段都加上引号，而不只是含有逗号的字段？ (recommended: no)'],
+    checks: ['.github/workflows/ci.yml', 'tests/test_report.py', '.claude/hooks/verify-completion.sh'],
+    risk: '大型报表的导出很慢，需要按行分批写出所有数据 (step 1)',
+  })
+  expect(big.desktop.lines).toBeGreaterThan(12)
+  expect(big.desktop.rows.filter(r => r.startsWith('  Approach'))).toHaveLength(1)
+  expect(big.desktop.rows.filter(r => /^ {11}\S/.test(r))).toHaveLength(1)
+  expect(big.desktop.rows.filter(r => r.startsWith('  Risk '))).toHaveLength(1)
+  expect(big.desktop.rows.filter(r => r.startsWith('✎ Notes'))).toHaveLength(1)
+  fits(big.terminal)
+  expect(big.terminal.rows[0]?.startsWith('Quorum · plan for export-csv')).toBe(true)
+  expect(big.terminal.rows.filter(r => /^ {11}\S/.test(r))).toEqual([])
+  expect(big.terminal.rows.filter(r => r.startsWith('  Approach'))).toHaveLength(1)
+  expect(big.terminal.rows.filter(r => r.startsWith('  Risk '))).toEqual([])
+  // Scope and Risk share the Scope row, cut to one line past where the risk starts.
+  expect(big.terminal.rows.filter(r => r.startsWith('  Scope    3 steps · 3 files, 1 new · r') && r.endsWith('…'))).toHaveLength(1)
+  expect(big.terminal.rows.filter(r => r.startsWith('✎ Notes'))).toEqual([])
+  expect(big.terminal.rows.filter(r => CHECKS_ROWS.test(r))).toHaveLength(3)
+  expect(big.terminal.rows.filter(r => r.startsWith('? Decide'))).toHaveLength(3)
+  for (const r of big.terminal.rows) expect(cols(r)).toBeLessThanOrEqual(40)
+  noMarkdown(big.terminal)
+  noMarkdown(big.desktop)
+
+  // Approach only: over 12 with the Approach on two rows; at terminal one Approach row is enough.
+  const approachOnly = await both({ approach: 'Three steps. The route first, then the writer and the header row.', decide: [LONG_DECIDE, LONG_DECIDE], risk: 'Slow.' })
+  expect(approachOnly.desktop.lines).toBeGreaterThan(12)
+  expect(approachOnly.desktop.rows.filter(r => r.startsWith('  Approach'))).toHaveLength(1)
+  expect(approachOnly.desktop.rows.filter(r => /^ {11}\S/.test(r))).toHaveLength(1)
+  fits(approachOnly.terminal)
+  expect(approachOnly.terminal.rows.filter(r => /^ {11}\S/.test(r))).toEqual([])
+  expect(approachOnly.terminal.rows.filter(r => r.startsWith('  Approach'))).toEqual(['  Approach Three steps. The route first…'])
+  expect(approachOnly.terminal.rows.filter(r => r.startsWith('  Risk '))).toHaveLength(1)
+  expect(approachOnly.terminal.rows.filter(r => r.startsWith('✎ Notes'))).toHaveLength(1)
+  noMarkdown(approachOnly.terminal)
+
+  // Merge: still over 12 with the Approach on one row, and within 12 once Scope and Risk share a row.
+  const merge = await both({ approach: 'Three steps. The route first, then the writer and the header row.', decide: [LONG_DECIDE, LONG_DECIDE, SHORT_DECIDE], risk: 'Slow.', files: false })
+  expect(merge.desktop.lines).toBeGreaterThan(13)
+  fits(merge.terminal)
+  expect(merge.terminal.rows.filter(r => r.startsWith('  Scope'))).toEqual(['  Scope    3 steps · 3 files · review: 1 important, 0 nits · risk: Slow.'])
+  expect(merge.terminal.rows.filter(r => r.startsWith('  Risk '))).toEqual([])
+  expect(merge.terminal.rows.filter(r => r.startsWith('✎ Notes'))).toHaveLength(1)
+  noMarkdown(merge.terminal)
+
+  // Many checks: seven Checks files fold past the third into one row.
+  const seven = Array.from({ length: 7 }, (_, i) => `.github/workflows/check-${i + 1}.yml`)
+  const many = await both({ approach: 'Three steps.', decide: [LONG_DECIDE, LONG_DECIDE, SHORT_DECIDE], checks: seven })
+  expect(many.desktop.lines).toBeGreaterThan(12)
+  expect(many.desktop.rows.filter(r => CHECKS_ROWS.test(r))).toHaveLength(7)
+  fits(many.terminal)
+  const checksRows = many.terminal.rows.filter(r => CHECKS_ROWS.test(r))
+  expect(checksRows).toHaveLength(4)
+  expect(checksRows.slice(0, 3)).toEqual(seven.slice(0, 3).map(p => cutEnd(`! Checks   unlocks ${p} for the build`, 40)))
+  expect(checksRows[3]).toBe('! Checks   and 4 more files')
+  for (const r of many.terminal.rows) expect(cols(r)).toBeLessThanOrEqual(40)
+  expect(many.terminal.root.type).toBe('Box')
+  expect(many.terminal.kids.filter(k => k.type === 'Text').length).toBeGreaterThan(0)
+  expect(many.terminal.kids.at(-1)?.type).toBe('engine')
+
+  // Small: within 12 as it is, so every row is kept unchanged.
+  const small = await both(SMALL_FRAME)
+  expect(small.desktop.lines).toBeLessThanOrEqual(12)
+  expect(small.terminal.rows).toEqual(small.desktop.rows)
+  expect(small.terminal.rows.filter(r => r.startsWith('  Risk '))).toHaveLength(1)
+  expect(small.terminal.rows.filter(r => r.startsWith('✎ Notes'))).toHaveLength(1)
+  noMarkdown(small.terminal)
+})
+
+test('frameLines counts a row\'s 40-column lines by display width', () => {
+  expect(pv.frameLines('a'.repeat(40))).toBe(1)
+  expect(pv.frameLines('a'.repeat(41))).toBe(2)
+  expect(pv.frameLines('中'.repeat(20))).toBe(1)
+  expect(pv.frameLines('中'.repeat(21))).toBe(2)
+  expect(pv.frameLines(`${'a'.repeat(39)} abcdef`)).toBe(2)
 })

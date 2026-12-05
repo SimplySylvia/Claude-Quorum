@@ -24,7 +24,7 @@ import type { StepLine, TreeChange, TreeEdit, TreePart } from './tree'
 import { isClosed, isFrontier, isHandoffOf, isMapSlug, isSessionId, joinGists, mapPhase, mapStepper, mapWaits, mergedCount, nextStates, nowTicket, parseMapMd, parseTaskStates, parseTasksMd, parseTicket, readyTasks, statesOf, taskDots, taskRow, taskState, ticketOrder, ticketRow, ticketSummary, wrapWhole } from './map'
 import { BUTTON_FRAME, endedText, fitRun, gateNow, parseRunMarker, runCardRows, runCommand, runForms, runToast, runView, stoppedAt, stoppedText, stripControls, waitingText, withSlug } from './run'
 import type { RunTurn } from './run'
-import { coverageOf, criteriaRows, fileHref, fileMark, historyRows, planHeader, plannedFiles, planViewOf, riskRows, stepFindings as planStepFindings, stepList, waveRows } from './plan-view'
+import { coverageOf, criteriaRows, fileHref, fileMark, fitFrame, FRAME_LABEL_WIDTH, frameRows, historyRows, planHeader, plannedFiles, planViewOf, riskRows, stepFindings as planStepFindings, stepList, waveRows } from './plan-view'
 import { parsePlanNotes, setPlanNote } from './plan-md.js'
 
 const PANE = 'quorum-dashboard'
@@ -32,6 +32,11 @@ const COMMAND = 'quorum-dashboard'
 // The Plan pane, a second pane beside the dashboard: the plan of a PLANNING or BUILDING task. It changes only
 // .tasks/<slug>/plan-notes.md, on a note's submit, while the task is PLANNING.
 const PLAN_PANE = 'quorum-plan'
+// The plan skill's approval call: its `metadata.source` and its first question's header (skills/plan/steps.md).
+const APPROVAL_SOURCE = 'quorum-plan-approval'
+const APPROVAL_HEADER = 'Approve plan'
+// The approval frame's marks: a check file it unlocks, an open question, the notes. The mark carries the meaning.
+const FRAME_MARK_COLOR: Record<string, string> = { '!': 'error', '?': 'warning', '✎': 'claude' }
 // The Plan card's hint while the Plan tab is up: the engine adds the tab without showing it, so the person moves to it.
 const PLAN_TAB_HINT = 'Plan tab open: Shift+Tab past ✕ to the Plan tab, then Enter (or click it)'
 // Change a tag when its value's fields change: it declines what an earlier version stored.
@@ -151,10 +156,11 @@ function clearEdit() {
 }
 
 // Statuses worth interrupting for: the toasts outside a run. In a run `runToast` words three of them (CONVERGED,
-// READY and AWAITING-HUMAN say what the run does next), and a halt or an escalation is announced.
+// READY and AWAITING-HUMAN say what the run does next), and a halt or an escalation is announced. A halt comes from
+// the review loop's round cap, blind test, or Change the spec at plan approval, so its toast names no cause.
 const TOASTS: Record<string, string> = {
   CONVERGED: 'review converged',
-  HALTED: 'HALTED after the round cap; see the post-mortem',
+  HALTED: 'HALTED; see the post-mortem',
   ESCALATED: 'ESCALATED: the Stop-hook checks failed 3 times',
   READY: 'READY for /quorum:pr-draft',
   'AWAITING-HUMAN': 'waiting for your review',
@@ -1360,6 +1366,40 @@ export const register: Register = (on, options) => {
     )
   })
 
+  // The approval frame: above the plan skill's approval question (its source and its first question's header), while
+  // the task on show is PLANNING with a plan of steps, a summary of that plan with the Plan tab's note count, cut to
+  // the terminal's 12 rows (fitFrame); any other dialog draws as the engine draws it. The dialog is the engine's, so
+  // the matcher names every plugin. It reads its atoms here, so a saved note draws it again. No toast or notice: the
+  // band and announceWaiting already say the plan waits for approval.
+  on('ui.render', { component: 'AskUserQuestion', plugin: '*' }, async ($, e, next) => {
+    const first: unknown = e.props.questions[0]
+    const header = typeof first === 'object' && first !== null ? (first as { header?: unknown }).header : undefined
+    if (e.props.metadataSource !== APPROVAL_SOURCE || header !== APPROVAL_HEADER) return next(e)
+    const t = await read($, task)
+    const tab = await read($, planTab)
+    const v = tab?.view ?? null
+    if (!t || t.status !== 'PLANNING' || t.steps.length === 0 || !v || v.slug !== t.slug || v.plan.steps.length === 0) return next(e)
+    const rows = fitFrame(frameRows(v, { slug: t.slug, risk: t.risk, planRounds: t.planRounds }, tab?.notes ?? []), e.surface)
+    if (rows === null) return next(e)
+    const { Box, Text } = $.ui.resolve(e)
+    const dialog = await next(e)
+    return (
+      <Box flexDirection="column">
+        {rows.map((r, i) => (r.kind === 'title'
+          ? <Text key={`frame:${i}`} bold>{r.text}</Text>
+          : (
+            <Text key={`frame:${i}`}>
+              <Text color={FRAME_MARK_COLOR[r.mark]}>{r.mark || ' '}</Text>
+              {' '}
+              <Text dimColor>{r.label.padEnd(FRAME_LABEL_WIDTH)}</Text>
+              {r.text}
+            </Text>
+          )))}
+        {dialog}
+      </Box>
+    )
+  }).catch(($, e, next) => next(e))
+
   // The Plan pane: one round box per section, its first row its bold title. Every row is one `planrow:` Box, its
   // text stripped of control bytes and cut, or wrapped, to the room the box leaves after the row's indent. While the
   // task on show is PLANNING, a note box ends each open step and the Notes box follows More: a submit saves the note
@@ -2172,7 +2212,8 @@ export const register: Register = (on, options) => {
     // The recorded change as the tree joins it: `rows` of it, against the plan's steps. Null without a list.
     const changeOf = (rows: ChangedFile[], rereview: string[]): TreeChange | null =>
       t.files ? { files: rows, hasPlan: t.planSteps > 0, ...stepProgress(t), rereview } : null
-    // Plan: the planned files. Build, Review, and HALTED: the whole change, with the Build header until a round votes.
+    // Plan, and a task halted at plan approval (which sits on Plan): the planned files. Build, Review, and HALTED after
+    // the review loop or blind test: the whole change, with the Build header until a round votes.
     const planChange = changeOf((t.files?.files ?? []).filter(f => f.steps.length > 0), [])
     const codeChange = changeOf(t.files?.files ?? [], t.rereview)
     const buildHeader = codeChange ? changeHeader('build', codeChange, t.planSteps) : undefined

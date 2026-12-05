@@ -38,8 +38,10 @@ The dashboard (`hooks/dashboard/`) is a hooks module: TypeScript that runs insid
 `task.ts` holds the pure parsing and stage logic, `tree.ts` the file tree's pure model and layout, `map.ts` the
 map's pure parsing, phase and ticket logic, and `run.ts` the pure model of a `/quorum:run` (its marker, next stop,
 state, the band's words, and the texts of its announcements and toasts), and `plan-view.ts` re-exports the Plan
-tab's model under its old names and adds `fileHref`, the `file://` link to plan.html; `register.tsx` hooks the
-events and draws. `plan-md.js` holds the readers of a task's files and the Plan tab's model: the plan.md parser
+tab's model under its old names and adds `fileHref`, the `file://` link to plan.html, and the approval frame drawn
+above the plan approval question: its rows (`frameRows`, `frameText`) and their cut to the terminal's 12 rows at 40
+columns (`frameLines`, `fitFrame`); `register.tsx` hooks the events and draws. `plan-md.js` holds the readers of a
+task's files and the Plan tab's model: the plan.md parser
 (`parsePlan`, `parsePlanSteps`), `parseFileList`, `keptFindings`, `findingsInSpan` and `stripControls`,
 `parseTicketMd` for ticket.md, `parseTicketCriteria` for rd.md's `## Ticket criteria`, `parsePlanNotes` and
 `setPlanNote` for the Plan tab's notes in `.tasks/<slug>/plan-notes.md`, `parseRequirements` for rd.md's
