@@ -11223,6 +11223,13 @@ function frameRepo(o: FrameFix): Record<string, string> {
   return files
 }
 const SMALL_FRAME: FrameFix = { approach: 'Three steps.', ticket: false }
+// A NIT kept in plan review round 2, after SURVIVORS_2's IMPORTANT.
+const NIT_SURVIVOR = `
+[NIT] .tasks/export-csv/plan.md:3 — Pattern Category: a nit finding
+Confidence: 70
+ID: N4
+Mechanism: the step's title could be shorter.
+`
 const LONG_DECIDE = 'Ship the route behind a feature flag? (recommended: yes)'
 const SHORT_DECIDE = 'Ship it? (recommended: yes)'
 const CHECKS_ROWS = /^! Checks {3}/
@@ -11264,10 +11271,12 @@ test('the approval frame draws only for the plan approval call and holds the dia
 })
 
 test('the approval frame shows the title, approach, checks, decide, scope, risk and notes rows', async ($, on) => {
+  // ESC, BEL and a C1 byte in the Approach, a Checks path, a Decide line and the first risk: none is drawn.
   const files = frameRepo({
-    approach: 'Three steps. The route first, then the writer and the header row.',
+    approach: 'Three steps.\u001b The route first,\u009b then the writer\u0007 and the header row.',
     decide: ['Ship it\u001b behind a flag\u0007? (recommended: yes)'],
-    checks: ['tests/test_report.py'],
+    checks: ['tests/test_report.py', '.github/workflows/\u001b]0;\u0007ci\u009b.yml'],
+    risk: 'A large\u001b report\u009b is slow\u0007 (step 1).',
   })
   world(on, files)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
@@ -11277,13 +11286,14 @@ test('the approval frame shows the title, approach, checks, decide, scope, risk 
     '  Approach Three steps. The route first,',
     '           then the writer and the head…',
     '! Checks   unlocks tests/test_report.py for the build (step 2)',
+    '! Checks   unlocks .github/workflows/]0;ci.yml for the build',
     '? Decide   Ship it behind a flag? (recommended: yes)',
     '  Scope    3 steps · 3 files, 1 new · review: 1 important, 0 nits',
     '  Risk     A large report is slow. (step 1)',
     '✎ Notes    none · add notes in the Plan tab',
   ])
   // The title is bold, each mark its own Text in its colour, and each label dim.
-  const [title, , , checks, decide, , , notes] = f.kids
+  const [title, , , checks, , decide, , , notes] = f.kids
   expect(title?.props?.bold).toBe(true)
   const part = (row: Tree | undefined, i: number) => (row?.children ?? []).filter(isDrawing)[i] as Tree | undefined
   expect([part(checks, 0)?.props?.color, drawingText(part(checks, 0))]).toEqual(['error', '!'])
@@ -11300,7 +11310,15 @@ test('the approval frame shows the title, approach, checks, decide, scope, risk 
   await rereadTask($)
   f = await frameAt($, 'desktop')
   expect(f.rows[0]).toBe('Quorum · plan for export-csv · MEDIUM · round 2')
-  expect(f.rows[5]).toBe('  Scope    3 steps · 3 files · review: 1 important, 0 nits')
+  expect(f.rows[6]).toBe('  Scope    3 steps · 3 files · review: 1 important, 0 nits')
+
+  // A NIT survivor and notes on step 2 and the whole plan: Scope counts the nit, Notes names both notes in order.
+  files['.tasks/export-csv/plan-review/round-2/survivors.md'] = SURVIVORS_2.replace('0 NIT', '1 NIT') + NIT_SURVIVOR
+  files[NOTES_PATH] = PLAN_NOTES
+  await rereadTask($)
+  f = await frameAt($, 'desktop')
+  expect(f.rows[6]).toBe('  Scope    3 steps · 3 files · review: 1 important, 1 nit')
+  expect(f.rows.at(-1)).toBe('✎ Notes    2 pending: step 2, whole plan · details in the Plan tab')
 })
 
 test('a note saved while the approval question waits changes the frame count', async ($, on) => {
@@ -11388,6 +11406,15 @@ test('the approval frame fits 12 terminal rows counted at 40 columns in the cut 
   expect(merge.terminal.rows.filter(r => r.startsWith('✎ Notes'))).toHaveLength(1)
   noMarkdown(merge.terminal)
 
+  // Notes: still over 12 once Scope and Risk share a row, and within 12 once the Notes row goes, so no row is cut.
+  const notesCut = await both({ approach: 'Three steps. The route first, then the writer and the header row.', decide: [LONG_DECIDE, LONG_DECIDE, SHORT_DECIDE, SHORT_DECIDE], risk: 'Slow.', files: false })
+  fits(notesCut.terminal)
+  expect(notesCut.terminal.rows.filter(r => r.startsWith('  Scope'))).toEqual(['  Scope    3 steps · 3 files · review: 1 important, 0 nits · risk: Slow.'])
+  expect(notesCut.terminal.rows.filter(r => r.startsWith('✎ Notes'))).toEqual([])
+  expect(notesCut.terminal.rows.filter(r => r.startsWith('? Decide'))).toEqual(notesCut.desktop.rows.filter(r => r.startsWith('? Decide')))
+  expect(notesCut.terminal.rows.filter(r => r.startsWith('? Decide') && cols(r) > 40)).toHaveLength(2)
+  noMarkdown(notesCut.terminal)
+
   // Many checks: seven Checks files fold past the third into one row.
   const seven = Array.from({ length: 7 }, (_, i) => `.github/workflows/check-${i + 1}.yml`)
   const many = await both({ approach: 'Three steps.', decide: [LONG_DECIDE, LONG_DECIDE, SHORT_DECIDE], checks: seven })
@@ -11410,6 +11437,21 @@ test('the approval frame fits 12 terminal rows counted at 40 columns in the cut 
   expect(small.terminal.rows.filter(r => r.startsWith('  Risk '))).toHaveLength(1)
   expect(small.terminal.rows.filter(r => r.startsWith('✎ Notes'))).toHaveLength(1)
   noMarkdown(small.terminal)
+
+  // Past 48 lines at desktop: the engine's dialog alone there, while the terminal's cut still fits 12.
+  const many25 = Array.from({ length: 25 }, (_, i) => `.github/workflows/check-${i + 1}.yml`)
+  const huge = await both({ approach: 'Three steps.', checks: many25 })
+  expect(huge.desktop.root.type).toBe('engine')
+  expect(huge.desktop.engines).toBe(1)
+  expect(huge.terminal.root.type).toBe('Box')
+  fits(huge.terminal)
+  expect(huge.terminal.rows.filter(r => CHECKS_ROWS.test(r)).at(-1)).toBe('! Checks   and 22 more files')
+  // fitFrame gives no rows past 48 lines off the terminal, not rows the engine would refuse, and keeps 48 one-line rows
+  // whole.
+  const checksRow = (i: number): pv.FrameRow => ({ kind: 'checks', mark: '!', label: 'Checks', text: `unlocks check-${i + 1}.yml` })
+  const lineRows = (n: number) => Array.from({ length: n }, (_, i) => checksRow(i))
+  expect(pv.fitFrame(lineRows(48), 'desktop')).toEqual(lineRows(48))
+  expect(pv.fitFrame(lineRows(49), 'desktop')).toBeNull()
 })
 
 test('frameLines counts a row\'s 40-column lines by display width', () => {
