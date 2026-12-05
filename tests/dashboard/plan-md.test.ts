@@ -472,3 +472,83 @@ test('planWaves puts each step in the earliest wave its dependencies and files a
   expect(md.planWaves([step(1, [], ['a.ts']), step(2, [], ['a.ts']), step(3, [], ['a.ts']), step(4, [1], ['b.ts'])])).toEqual([[1], [2, 4], [3]])
   expect(md.planWaves([])).toEqual([])
 })
+
+test('parsePlanNotes and setPlanNote keep one section per note and strip control bytes', () => {
+  const at = (key: string, title: string) => ({ slug: 'demo', key, title })
+
+  // From an empty file, the first save writes the header; then each note goes in step order, the whole plan last.
+  const one = md.setPlanNote('', at('step:2', 'Write the parser'), 'check the order\n## Step 9: fake')
+  expect(one).toBe('# Plan notes: demo\n\n## Step 2: Write the parser\n  check the order\n  ## Step 9: fake\n')
+  const two = md.setPlanNote(one, at('whole', ''), 'ship it\n\n')
+  const three = md.setPlanNote(two, at('step:1', 'Add the format'), '\n first\n\n second  \n\n')
+  expect(three).toBe([
+    '# Plan notes: demo',
+    '',
+    '## Step 1: Add the format',
+    '   first',
+    '  ',
+    '   second  ',
+    '',
+    '## Step 2: Write the parser',
+    '  check the order',
+    '  ## Step 9: fake',
+    '',
+    '## Whole plan',
+    '  ship it',
+    '',
+  ].join('\n'))
+  // Every line after the header is a note heading, a blank separator, or indented, so no note line starts a heading.
+  for (const l of three.split('\n').slice(2)) expect(l === '' || l.startsWith('  ') || /^## (Step \d+: |Whole plan$)/.test(l)).toBe(true)
+
+  // The `## Step 9: fake` line stays text; key, step, title and text round-trip with inner newlines kept.
+  expect(md.parsePlanNotes(three)).toEqual([
+    { key: 'step:1', step: 1, title: 'Add the format', text: ' first\n\n second  ' },
+    { key: 'step:2', step: 2, title: 'Write the parser', text: 'check the order\n## Step 9: fake' },
+    { key: 'whole', step: null, title: '', text: 'ship it' },
+  ])
+
+  // ESC, BEL, a C1 byte and \r go from the note and the title; \n stays.
+  const dirty = md.setPlanNote(three, at('step:2', 'Write\u001b the\u0007 parser\r'), 'a\u001b[31mb\u0007c\u0085d\r\ne')
+  expect(md.parsePlanNotes(dirty)[1]).toEqual({ key: 'step:2', step: 2, title: 'Write the parser', text: 'a[31mbcd\ne' })
+  expect(dirty).not.toMatch(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/)
+
+  // A new title rewrites only that section's heading.
+  const retitled = md.setPlanNote(three, at('step:2', 'Parse the notes'), 'check the order\n## Step 9: fake')
+  const changed = retitled.split('\n').map((l, i) => (l === three.split('\n')[i] ? null : [l, three.split('\n')[i]])).filter(Boolean)
+  expect(changed).toEqual([['## Step 2: Parse the notes', '## Step 2: Write the parser']])
+
+  // A note that's empty after trimming removes its section and keeps the others as they were.
+  const removed = md.setPlanNote(three, at('step:1', 'Add the format'), '  \n \n')
+  expect(removed).toBe(two)
+  expect(md.parsePlanNotes(removed).map(n => n.key)).toEqual(['step:2', 'whole'])
+  expect(md.setPlanNote(md.setPlanNote(removed, at('step:2', ''), ''), at('whole', ''), '')).toBe('# Plan notes: demo\n')
+  expect(md.setPlanNote('', at('step:1', 'Add the format'), ' \n')).toBe('')
+
+  // A 4 KB note of 80 lines reads back byte-identical.
+  const big = Array.from({ length: 80 }, (_, i) => `${String(i).padStart(2, '0')} ${'x'.repeat(48)}`).join('\n')
+  expect(big.length).toBeGreaterThan(4096)
+  expect(md.parsePlanNotes(md.setPlanNote('', at('step:4', 'Big'), big))).toEqual([{ key: 'step:4', step: 4, title: 'Big', text: big }])
+
+  // A hand-written file, read directly: the preface is ignored, a column-0 `### other` or `## Step two: x` is
+  // skipped without ending the section, and ESC and \r are dropped from body lines and headings.
+  const hand = [
+    'Notes I keep by hand',
+    '## Step 3: Docs\r',
+    '  first line\u001b[0m\r',
+    '### other',
+    '## Step two: nope',
+    '  second line',
+    '',
+    '## Step 5: Empty',
+    '',
+    '## Whole plan',
+    '  all good',
+  ].join('\n')
+  expect(md.parsePlanNotes(hand)).toEqual([
+    { key: 'step:3', step: 3, title: 'Docs', text: 'first line[0m\nsecond line' },
+    { key: 'whole', step: null, title: '', text: 'all good' },
+  ])
+  // Setting another note keeps a hand-written section's lines byte for byte.
+  const handSet = md.setPlanNote(hand, at('step:4', 'Tests'), 'more')
+  expect(handSet).toBe(`${hand.split('\n').slice(0, 7).join('\n')}\n## Step 4: Tests\n  more\n\n${hand.split('\n').slice(7).join('\n')}\n`)
+})
