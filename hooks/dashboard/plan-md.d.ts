@@ -1,7 +1,10 @@
-// The types of plan-md.js, the dependency-free readers of a task's files every plan view shares: plan.md, and the
-// files.tsv, survivors, ticket.md and rd.md readers beside it (the module itself is plain JavaScript).
+// The types of plan-md.js: the readers of a task's files and the Plan model both plan views share (the module itself
+// is plain JavaScript).
 
-import type { FileList, KeptFinding, ParsedPlan, ParsedStep, PlanStep, TicketCriterion, TicketMd } from '../../types'
+import type {
+  ChangedFile, CriteriaRow, FileList, HistoryRow, KeptFinding, ParsedPlan, ParsedStep, PlanCoverage, PlanFile, PlanFinding, PlanStep, PlanView,
+  Requirement, RiskRow, TicketCriterion, TicketMd,
+} from '../../types'
 
 // The readers' value types are declared in types/index.d.ts, since the plugin's type contract must be self-contained
 // and the Plan pane's atom holds a ParsedPlan; they are re-exported here under the names plan.md readers import.
@@ -25,3 +28,26 @@ export function parseTicketCriteria(rd: string): TicketCriterion[] | null
 // The build waves: lists of step numbers, each step one wave past the steps it depends on and past any wave holding
 // a step that shares one of its paths.
 export function planWaves(steps: Pick<ParsedStep, 'n' | 'dependsOn' | 'files'>[]): number[][]
+
+// Helpers the Plan model shares with the dashboard.
+export function plural(n: number, word: string): string
+export function stepList(ns: number[]): string
+export function clip(text: string, max: number): string
+export function requirementTitle(text: string): string
+export function parseRequirements(rd: string): Requirement[]
+export function slashes(text: string): string
+export function repoPath(path: string, roots: string[]): string
+export function splitLoc(loc: string): { path: string; line: number | null }
+
+// The Plan model.
+export function planViewOf(input: { slug: string; plan: string; rd: string; ticket: string | null; files: ChangedFile[] | null; requirements: Requirement[]; rounds: { n: number; survivors: string | null }[]; current: number; roots: string[]; html?: string | null }): PlanView
+export function coverageOf(v: PlanView): PlanCoverage[]
+export function planHeader(v: PlanView): { line: string; items: string[] }
+export function waveRows(v: PlanView): string[]
+export function plannedFiles(v: PlanView): PlanFile[]
+export function fileMark(path: string, files: ChangedFile[] | null): string
+export function planStepFindings(v: PlanView, step: Pick<ParsedStep, 'from' | 'to'>): PlanFinding[]
+export function criteriaRows(v: PlanView): CriteriaRow[]
+export function criteriaCounts(v: PlanView): { mapped: number; leftOut: number; total: number }
+export function riskRows(v: PlanView): RiskRow[]
+export function historyRows(v: PlanView): HistoryRow[]

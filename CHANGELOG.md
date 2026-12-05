@@ -64,6 +64,27 @@ copy with `/plugin marketplace update`.
   once the task is past BUILDING or another task is on show, and remembers its folds for each task. While the tab
   is up, the Plan card says how to reach it (Shift+Tab past `✕` to the tab, then Enter), and the ticket link has a
   `copy` button, the keyboard's way to it. See `guides/dashboard.md`.
+- **`plan.html`, a read-only page of the plan, and `quorum-render-plan`.** Each time the plan stage saves a new
+  `plan.md` or a plan-review round's findings, it runs `quorum-render-plan --task <slug>`, which writes
+  `.tasks/<slug>/plan.html` and prints its path, and the approval message shows the path. Open it in a browser to
+  read the whole plan in the reviewed order: the header, the ticket card, the approach, Design, the build waves and
+  a closed card per step, the criteria table, the open questions, the top risks, File changes, the rest of the plan
+  and its history, in native folds with a skip link and a sticky section list with Expand all and Collapse all. It
+  fetches nothing, has no form and approves nothing. The script puts the inputs in one JSON block with every `<`
+  written `\u003c`, inlines the libraries, `plan-md.js` and the page code unchanged (refusing any that holds
+  `<script` or `</script`), and sets a hash-based Content-Security-Policy; the page renders Markdown only through
+  DOMPurify and draws the ticket's text as text. A failed render is reported in one line, doesn't stop the plan
+  stage, and removes the task's earlier page. While the page exists, the Plan tab's header links to it, with a
+  `copy` button labelled `copy plan.html path`, and the link shows right after a render. The plan-stage demo
+  (`assets/src/dashboard-demo.sh --stage plan`) renders its page too. See `guides/reference.md`.
+- **Vendored marked 18.4.0 and DOMPurify 3.5.1** in `skills/plan/templates/vendor/`, unmodified and checked
+  against npm's published integrity, with marked's MIT license and DOMPurify's Apache-2.0 `LICENSE` and MPL-2.0
+  `LICENSE-MPL`; `vendor/VERSIONS` pins each file's tarball and sha256, and a bats case checks them. See
+  `CONTRIBUTING.md` for how to update one.
+- **The Plan tab's model moved into `plan-md.js`,** so the page and the pane count with one model:
+  `planViewOf` through `historyRows`, with a new `criteriaCounts` (mapped, left out and total ticket criteria) and
+  `parseRequirements` for rd.md's requirements, which `parseSpec` now uses. The old modules re-export them under
+  their old names, and the pane draws what it drew before, except for a wrapped head field (see Fixed).
 - **New readers in `plan-md.js`.** `parseFileList`, `keptFindings`, `stripControls` and the step-span match
   `findingsInSpan` moved into it (their old modules re-export them), and it adds `parseTicketMd` for ticket.md,
   `parseTicketCriteria` for rd.md's `## Ticket criteria`, and `planWaves` for the build waves. `keptFindings` keeps
@@ -81,6 +102,11 @@ copy with `/plugin marketplace update`.
   and stays a dim planned row; a folder or a path not at HEAD keeps `M` or `A`.
 
 ### Fixed
+
+- **A wrapped Approach, Slug or Risk tier in plan.md is read whole.** `parsePlan` used to read a head field's
+  first line only, so the Plan pane cut an Approach that went on to an indented line after that line. It now
+  reads the field's indented lines whole, in the Plan pane and in plan.html: a wrapped line joins the one before
+  it, an indented sub-bullet stays a list item, and an indented paragraph after a blank line stays a paragraph.
 
 - **`quorum-plan show` and `mechanical` no longer exit 141 on a plan with a large Steps section.** With more than
   the pipe buffer of plan after the step, the reader exited early and its writer died of SIGPIPE, so `show N` printed

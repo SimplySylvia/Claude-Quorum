@@ -195,6 +195,20 @@ SITES
   [ "$(grep -c 'Report file: `.tasks/<slug>/plan.md`' "$steps")" -eq 3 ]
 }
 
+@test "the plan stage renders plan.html after each save of plan.md or survivors.md" {
+  steps="$REPO_ROOT/skills/plan/steps.md"
+  # One standing rule names the render, so the save points are named in one place.
+  [ "$(grep -c 'quorum-render-plan --task' "$steps")" -eq 1 ]
+  rule=$(awk '/^\*\*plan\.html\.\*\*/ { on = 1 } on && /^$/ { exit } on' "$steps" | tr '\n' ' ' | tr -s ' ')
+  for want in 'quorum-render-plan --task' 'Once a new `plan.md` is in place' 'after the wait' 'survivors.md'; do
+    [[ "$rule" == *"$want"* ]] || { echo "the plan.html rule doesn't say: $want"; return 1; }
+  done
+  grep -qiE 'render.*(fail|doesn.t stop)' "$steps"
+  [ "$(grep -c 'the page at the path `quorum-render-plan` printed last' "$steps")" -eq 1 ]
+  # The two copy-and-compare passages stay as they are.
+  [ "$(grep -c 'cmp -s .tasks/<slug>/plan.md .tasks/<slug>/plan-prev.md' "$steps")" -eq 2 ]
+}
+
 @test "files derived from a report are made from the saved file, and a bare prompt keeps its Report file line" {
   for f in skills/review-loop/steps.md skills/plan/steps.md skills/review/SKILL.md skills/map/SKILL.md; do
     grep -E 'candidates\.md' "$REPO_ROOT/$f" | grep -q '`awk 1 ' || { echo "$f doesn't make candidates.md with a command"; return 1; }

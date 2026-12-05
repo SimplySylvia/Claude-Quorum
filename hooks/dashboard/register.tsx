@@ -23,7 +23,7 @@ import type { StepLine, TreeChange, TreeEdit, TreePart } from './tree'
 import { isClosed, isFrontier, isHandoffOf, isMapSlug, isSessionId, joinGists, mapPhase, mapStepper, mapWaits, mergedCount, nextStates, nowTicket, parseMapMd, parseTaskStates, parseTasksMd, parseTicket, readyTasks, statesOf, taskDots, taskRow, taskState, ticketOrder, ticketRow, ticketSummary, wrapWhole } from './map'
 import { BUTTON_FRAME, endedText, fitRun, gateNow, parseRunMarker, runCardRows, runCommand, runForms, runToast, runView, stoppedAt, stoppedText, stripControls, waitingText, withSlug } from './run'
 import type { RunTurn } from './run'
-import { coverageOf, criteriaRows, fileMark, historyRows, planHeader, plannedFiles, planViewOf, riskRows, stepFindings as planStepFindings, waveRows } from './plan-view'
+import { coverageOf, criteriaRows, fileHref, fileMark, historyRows, planHeader, plannedFiles, planViewOf, riskRows, stepFindings as planStepFindings, stepList, waveRows } from './plan-view'
 
 const PANE = 'quorum-dashboard'
 const COMMAND = 'quorum-dashboard'
@@ -52,7 +52,7 @@ const run = atom({ plugin: 'quorum', key: 'run' } as const, null, { shape: 'run-
 // on show while the task on show is PLANNING or BUILDING, else null, and `isUp`, whether the pane was last seen placed:
 // a placed open or a refresh's placed listing sets it; a refused or unplaced open, any `ui.close` of the pane, or a
 // refresh that doesn't list it placed clears it. Its own tag, so the task atom's stays.
-const planTab = atom({ plugin: 'quorum', key: 'plantab' } as const, null, { shape: 'plantab-2' })
+const planTab = atom({ plugin: 'quorum', key: 'plantab' } as const, null, { shape: 'plantab-3' })
 // How long a PR lookup stands before the next refresh asks GitHub again.
 const PR_TTL_MS = 2 * 60 * 1000
 // How long a `quorum-map tasks` attempt stands before the next refresh runs it again.
@@ -339,7 +339,7 @@ async function snapshot($: EngineInterface, maxRounds: number, previous: Snapsho
   const codeView = treeOf(histories.code, histories.roots)
   const rereview = await rereviewOf($, dir, files, codeView)
   if (status === 'PLANNING' || status === 'BUILDING') {
-    out.view = planViewOf({ slug, plan, rd, ticket: await readOr($, `${dir}/ticket.md`), files: files?.files ?? null, requirements: spec?.requirements ?? [], rounds: histories.plan, current: planRounds, roots: histories.roots })
+    out.view = planViewOf({ slug, plan, rd, ticket: await readOr($, `${dir}/ticket.md`), files: files?.files ?? null, requirements: spec?.requirements ?? [], rounds: histories.plan, current: planRounds, roots: histories.roots, html: (await $.fs.exists(`${dir}/plan.html`)) ? `${dir}/plan.html` : null })
   }
 
   return {
@@ -1075,15 +1075,16 @@ export const register: Register = (on, options) => {
   })
 
   // Every status change goes through bin/quorum-state or quorum-active-task, quorum-files records the change, and
-  // quorum-map enters, claims, resolves and leaves a map, and quorum-run enters and leaves a run, so re-read after
-  // those. The dashboard only watches: if one of its hooks fails, the call goes on as if it weren't there.
+  // quorum-map enters, claims, resolves and leaves a map, quorum-run enters and leaves a run, and quorum-render-plan
+  // writes or removes plan.html, which the Plan tab links, so re-read after those. The dashboard only watches: if one
+  // of its hooks fails, the call goes on as if it weren't there.
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
     const ran = await next(e)
     // `gh pr create` or a push can open or change the PR: look it up again now.
     const isPrCommand = /\bgh\s+pr\b|\bgit\s+push\b/.test(e.command)
     // `quorum-run enter` (the run skill's call) enters a run even over a marker that never went.
     const isEnter = /\bquorum-run\s+enter\b/.test(e.command)
-    if (isPrCommand || /quorum-(state|active-task|branch|files|map|run)|\.tasks\//.test(e.command)) await refresh($, maxRounds, isPrCommand, isEnter ? { isEnter: true } : {})
+    if (isPrCommand || /quorum-(state|active-task|branch|files|map|run|render-plan)|\.tasks\//.test(e.command)) await refresh($, maxRounds, isPrCommand, isEnter ? { isEnter: true } : {})
     return ran
   }).catch(($, e, next) => next(e))
 
@@ -1356,8 +1357,6 @@ export const register: Register = (on, options) => {
         {j === 0 && l.startsWith(`${label}:`) ? [<Text key="label" dimColor>{`${label}:`}</Text>, <Text key="text">{l.slice(label.length + 1)}</Text>] : <Text>{l}</Text>}
       </Box>
     ))
-    // `step 3`, `steps 2, 4`, or `no step`.
-    const stepList = (ns: number[]) => (ns.length === 0 ? 'no step' : `${ns.length === 1 ? 'step' : 'steps'} ${ns.join(', ')}`)
     const v = tab?.view ?? null
     if (!v || v.plan.steps.length === 0) {
       return <Box key="plan:empty" borderStyle="round" flexDirection="column" paddingX={1}>{planProse('empty', 'No plan to show yet.', 0)}</Box>
@@ -1426,12 +1425,13 @@ export const register: Register = (on, options) => {
         ...planStepFindings(v, s).flatMap((f, i) => planProse(`${at}:finding-${i}`, `${f.tag}${f.id ? ` ${f.id}` : ''}: ${f.title}`, 2)),
       ]
     }
-    // The plan box: the approach, the build waves under the row that says what ‖ means, and a fold per step.
+    // The plan box: the approach (each of its lines, so a sub-bullet or later paragraph starts a row), the build waves
+    // under the row that says what ‖ means, and a fold per step.
     const waves = waveRows(v)
     const planBox = (
       <Box key="plan:plan" borderStyle="round" flexDirection="column" paddingX={1}>
         {planLine('plan:title', 'The plan', 0, { bold: true })}
-        {v.plan.approach ? planProse('plan:approach', v.plan.approach, 0) : null}
+        {v.plan.approach.split('\n').filter(l => l.trim() !== '').flatMap((l, i) => planProse(`plan:approach-${i}`, l, 0))}
         {waves.length > 0 ? planProse('plan:waves', 'steps in one wave share no files and wait on no step in it', 0, { dimColor: true }) : null}
         {waves.map((w, i) => planLine(`plan:wave-${i}`, w, 0))}
         {v.plan.steps.flatMap(s => {
@@ -1505,12 +1505,24 @@ export const register: Register = (on, options) => {
       </Box>
     ) : null
     const items = head.items.map((item, i) => glue(i === 0 ? item : `· ${item}`)).join(' ')
+    // plan.html's link while the page exists, with a copy button beside it, as the Ticket box's link has (a Link is no
+    // focus stop); the label is the short fixed `plan.html`, so the button is never pushed out of the row.
+    const html = v.html
     return (
       <Box flexDirection="column" gap={1}>
         <Box key="plan:header" borderStyle="round" flexDirection="column" paddingX={1}>
           {planLine('header:title', v.plan.title || v.slug, 0, { bold: true })}
           {planLine('header:line', head.line, 0)}
           {items ? wrap(items, W, W).map((l, j) => planLine(`header:items-${j}`, l, 0)) : null}
+          {html !== null
+            ? (
+              <Box key="planrow:header:html" flexDirection="row" gap={1}>
+                {/* The 5 is `copy` and the gap before it. */}
+                <Link href={fileHref(html)} label={cutEnd('plan.html', W - 5)} />
+                <Button key="plan-html-copy" plain dimColor label="copy plan.html path" onPress={press => void $.ui.copy({ text: html, surface: press.surface }).catch(() => undefined)}><Text>copy</Text></Button>
+              </Box>
+            )
+            : null}
         </Box>
         {ticketBox}
         {planBox}

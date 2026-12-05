@@ -19,6 +19,7 @@ import {
   parseMapMd, parseTaskStates, parseTasksMd, parseTicket, readyTasks, statesOf, taskDots, taskState, ticketOrder, ticketRow, ticketStatus, ticketSummary, wrapWhole,
 } from '../../hooks/dashboard/map'
 import { fitRun, gateNow, nextStop, runForms, runView, stoppedAt, stripControls } from '../../hooks/dashboard/run'
+import * as pv from '../../hooks/dashboard/plan-view'
 import type { ChangedFile, FileList, FindingsView, MapStates, MapTaskRun, MapTicket, MapView, PlanTab, TreeFinding } from '../../types'
 import { DEMO_DONE } from './fixtures/demo-done'
 import { DEMO_MAP, DEMO_MAP_TASKS, DEMO_MAP_TICKETS } from './fixtures/demo-map'
@@ -10091,7 +10092,7 @@ test('the Plan pane rereads the plan when the plan skill waits for the saved fil
   on('agent.spawn', (_, e) => ({ model: 'claude-opus-5-5', agentId: e.tool_use_id }))
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   const steps = async () => written.last()?.value?.view?.plan.steps.map(s => s.n)
-  expect(written.last()?.shape).toBe('plantab-2')
+  expect(written.last()?.shape).toBe('plantab-3')
   expect(await steps()).toEqual([1, 2, 3, 4])
 
   // The hook saves plan.md with no Write event; the skill's wait for it rereads it.
@@ -10175,6 +10176,30 @@ test('the Plan header counts covered requirements and flags open questions and c
   expect(h.rows).toEqual(['No plan to show yet.'])
 })
 
+test('the Plan pane draws a wrapped Approach whole, its continuation line included', async ($, on) => {
+  // plan.md's Approach goes on to an indented second line; the pane reads it whole, as plan.html does, where a
+  // one-line read of the head stopped at the first line.
+  const wrapped = PLAN_TAB.replace('the header and the docs.', 'the header and the docs.\n  The wrapped line ends approach-continuation-control.')
+  expect(wrapped).not.toBe(PLAN_TAB)
+  world(on, planRepo('PLANNING', wrapped))
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  const pane = await $.ui.mount(planPaneAt(120))
+  const rows = (await pane.findAll({ type: 'Box' })).filter(b => b.key?.startsWith('planrow:plan:approach-')).map(drawingText)
+  await pane.unmount()
+  expect(rows.join(' ')).toBe('Four steps. The route comes first, then the writer, the header and the docs. The wrapped line ends approach-continuation-control.')
+})
+
+test('the Plan pane draws an Approach\'s sub-bullets each on its own row, and its paragraph after a blank line', async ($, on) => {
+  const nested = PLAN_TAB.replace('the header and the docs.', 'the header and the docs.\n  - approach-sub-one\n  - approach-sub-two\n\n  approach-paragraph-two.')
+  expect(nested).not.toBe(PLAN_TAB)
+  world(on, planRepo('PLANNING', nested))
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  const pane = await $.ui.mount(planPaneAt(120))
+  const rows = (await pane.findAll({ type: 'Box' })).filter(b => b.key?.startsWith('planrow:plan:approach-')).map(drawingText)
+  await pane.unmount()
+  expect(rows).toEqual(['Four steps. The route comes first, then the writer, the header and the docs.', '- approach-sub-one', '- approach-sub-two', 'approach-paragraph-two.'])
+})
+
 // The Plan pane at `columns`: each drawn row (a `planrow:` Box) as its text, and the pane itself (unmount it).
 async function planDrawn($: Engine, columns = 50) {
   const pane = await $.ui.mount(planPaneAt(columns))
@@ -10254,6 +10279,91 @@ test('the Ticket box links only an https URL and draws the summary as plain text
   await rereadTask($)
   ;({ pane, rows } = await planDrawn($))
   expect(await pane.find({ key: 'plan:ticket' })).toBeUndefined()
+  await pane.unmount()
+})
+
+test('the Plan header links plan.html with a copy button while the page exists', async ($, on) => {
+  const written = planTabWrites(on)
+  const HTML = '.tasks/export-csv/plan.html'
+  const files: Record<string, string> = { ...planRepo(), [HTML]: '<!doctype html>\n' }
+  // The task root holds a space, so the href shows its percent-encoding (%20) while the copy is the path as it is.
+  const seen = world(on, files, '/my repo')
+  await $.session.start({ cwd: '/my repo', surface: 'terminal', isInteractive: true })
+  expect(written.last()?.shape).toBe('plantab-3')
+  expect(written.last()?.value?.view?.html).toBe('/my repo/.tasks/export-csv/plan.html')
+  const fileLinks = async (pane: Awaited<ReturnType<typeof planDrawn>>['pane']) => (await pane.findAll({ type: 'Link' }))
+    .filter(l => String(l.props.href).startsWith('file:')).map(l => [l.props.href, l.props.label])
+  let { pane } = await planDrawn($)
+  // The row is the Header box's last, after its items: a Link labelled plan.html and, beside it, the copy button.
+  const header = await pane.find({ key: 'plan:header' })
+  const last = (header?.children ?? []).flat(9).filter(isDrawing).pop()
+  expect(last?.props?.key).toBe('planrow:header:html')
+  expect(await fileLinks(pane)).toEqual([['file:///my%20repo/.tasks/export-csv/plan.html', 'plan.html']])
+  const row = await pane.find({ key: 'planrow:header:html' })
+  expect(row?.children.filter(isDrawing).map(c => c.props?.key)).toContain('plan-html-copy')
+  const copy = await pane.find({ type: 'Button', key: 'plan-html-copy' })
+  expect(copy?.props.label).toBe('copy plan.html path')
+  await pane.press({ key: 'plan-html-copy' })
+  await settle()
+  expect(seen.copied).toEqual(['/my repo/.tasks/export-csv/plan.html'])
+  await pane.unmount()
+
+  // A refused copy, denied or thrown, is tried once and leaves the row drawn.
+  for (const fails of ['deny', 'throw'] as const) {
+    seen.copyFails = fails
+    const tried = seen.copied.length
+    ;({ pane } = await planDrawn($))
+    await pane.press({ key: 'plan-html-copy' })
+    await settle()
+    await settle()
+    await pane.unmount()
+    expect(seen.copied.length).toBe(tried + 1)
+    ;({ pane } = await planDrawn($))
+    expect(await pane.find({ key: 'planrow:header:html' })).toBeDefined()
+    await pane.unmount()
+  }
+  seen.copyFails = ''
+
+  // The row, its gap and the button's text counted, and every other row fit inside the box at 50 and 90 columns.
+  for (const columns of [50, 90]) {
+    const w = await planWalk($, columns)
+    const html = w.rows.find(r => r.key === 'planrow:header:html')
+    // planWalk counts the button's text, then the Link's label.
+    expect(html?.text).toBe('copyplan.html')
+    const over = w.rows.filter(r => r.margin + r.gaps + cellWidth(r.text) > columns - 4).map(r => `${r.key}: ${r.text}`)
+    expect(over).toEqual([])
+    await w.pane.unmount()
+  }
+
+  // The href is percent-encoded: backslashes read as /, a / before a drive letter, and # and ? escaped too.
+  expect(pv.fileHref('C:\\a b\\p#?.html')).toBe('file:///C:/a%20b/p%23%3F.html')
+  expect(pv.fileHref('/repo/.tasks/t/plan.html')).toBe('file:///repo/.tasks/t/plan.html')
+
+  // Without the file, neither the Link nor the button is drawn.
+  delete files[HTML]
+  await rereadTask($)
+  expect(written.last()?.value?.view?.html).toBeNull()
+  ;({ pane } = await planDrawn($))
+  expect(await fileLinks(pane)).toEqual([])
+  expect(await pane.find({ key: 'planrow:header:html' })).toBeUndefined()
+  expect(await pane.find({ type: 'Button', key: 'plan-html-copy' })).toBeUndefined()
+  await pane.unmount()
+})
+
+test('a quorum-render-plan command refreshes the Plan tab\'s link', async ($, on) => {
+  const files = planRepo()
+  world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  let { pane } = await planDrawn($)
+  expect(await pane.find({ key: 'planrow:header:html' })).toBeUndefined()
+  await pane.unmount()
+  // The render writes plan.html with no Write event; its command alone brings the link in.
+  files['.tasks/export-csv/plan.html'] = '<!doctype html>\n'
+  await $.tool.call({ tool: 'Bash', command: 'quorum-render-plan --task export-csv' })
+  await settle()
+  ;({ pane } = await planDrawn($))
+  expect((await pane.findAll({ type: 'Link' })).map(l => l.props.href)).toContain('file:///repo/.tasks/export-csv/plan.html')
+  expect((await pane.find({ type: 'Button', key: 'plan-html-copy' }))?.props.label).toBe('copy plan.html path')
   await pane.unmount()
 })
 

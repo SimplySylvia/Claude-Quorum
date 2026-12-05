@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- quorum:csp -->
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plan</title>
+<!--
+  The template of a task's plan.html. bin/quorum-render-plan prints it line by line, with the page's
+  CSP meta element in place of the quorum:csp line, this style element with its text unchanged, and in place
+  of the quorum:scripts line: DOMPurify, marked, the task's files as one JSON block (id plan-data) and a module
+  holding hooks/dashboard/plan-md.js then plan-page.js. Each marker, the style tag and its end tag stay alone on
+  their lines. Every colour is a custom property in :root, named --fg-* (text), --bg-* (backgrounds) or --border-*
+  (focus and control borders), so the bats contrast case checks every pair.
+-->
+<style>
+:root {
+  color-scheme: dark;
+  --bg-page: #0f1115;
+  --bg-card: #171a20;
+  --bg-code: #1d2128;
+  --fg-text: #e6e8eb;
+  --fg-muted: #a3aab3;
+  --fg-link: #8ab4f8;
+  --fg-code: #e8c78f;
+  --fg-add: #7ee787;
+  --fg-del: #ffa198;
+  --border-control: #7d8590;
+  --border-focus: #8ab4f8;
+}
+* { box-sizing: border-box; }
+html { background: var(--bg-page); color: var(--fg-text); }
+body { margin: 0 auto; max-width: 90rem; padding: 1.5rem 1rem 3rem; font: 1rem/1.6 -apple-system, system-ui, sans-serif; }
+h1 { font-size: 1.75rem; line-height: 1.25; margin: 0 0 0.75rem; }
+a { color: var(--fg-link); }
+code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.875rem; }
+code { color: var(--fg-code); background: var(--bg-code); border-radius: 4px; padding: 0 0.25rem; }
+pre { background: var(--bg-code); border-radius: 6px; padding: 0.75rem 1rem; overflow-x: auto; }
+pre code { padding: 0; }
+pre { overflow-wrap: normal; }
+.scroll { overflow-x: auto; }
+body { overflow-wrap: anywhere; }
+h2 { font-size: 1.375rem; line-height: 1.3; margin: 0; }
+h3 { font-size: 1.125rem; line-height: 1.35; margin: 0; }
+summary h2, summary h3 { display: inline; }
+summary { cursor: pointer; }
+details { margin: 0.75rem 0; }
+.line { color: var(--fg-muted); margin: 0 0 0.5rem; }
+.label { color: var(--fg-muted); font-weight: 600; margin: 0.75rem 0 0.25rem; }
+.muted { color: var(--fg-muted); }
+.pills { display: flex; flex-wrap: wrap; gap: 0.5rem; list-style: none; margin: 0 0 0.75rem; padding: 0; }
+.pills li { border: 1px solid var(--border-control); border-radius: 999px; padding: 0 0.75rem; }
+.card, .step { background: var(--bg-card); border: 1px solid var(--border-control); border-radius: 8px; padding: 0.75rem 1rem; }
+.ticket-card { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.5rem 1rem; margin: 1rem 0; }
+.ticket-card details { flex: 1 1 20rem; margin: 0; }
+.facts, .waits { color: var(--fg-muted); margin-left: 0.75rem; }
+.summary { white-space: pre-line; }
+#plan { margin: 1.5rem 0; }
+.md > :first-child { margin-top: 0.5rem; }
+dl { display: grid; grid-template-columns: minmax(6rem, max-content) 1fr; gap: 0.25rem 1rem; margin: 0.75rem 0; }
+dt { color: var(--fg-muted); font-weight: 600; }
+dd { margin: 0; min-width: 0; }
+dd > :first-child { margin-top: 0; }
+dd > :last-child { margin-bottom: 0; }
+dd ul { margin: 0; padding-left: 1.25rem; }
+.mark { display: inline-block; min-width: 3.5em; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 600; }
+pre .add { color: var(--fg-add); }
+pre .del { color: var(--fg-del); }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
+.skip { position: absolute; left: -10000px; top: 0; }
+.skip:focus-visible { left: 0.5rem; top: 0.5rem; z-index: 1; padding: 0.25rem 0.75rem; background: var(--bg-card); }
+nav { margin: 0 0 1rem; }
+nav ul { list-style: none; margin: 0; padding: 0; }
+nav ul ul { padding-left: 1rem; }
+nav a { display: block; padding: 0.125rem 0.5rem; border-left: 3px solid var(--bg-page); text-decoration: none; }
+nav a[aria-current="true"] { font-weight: 700; border-left-color: var(--border-focus); }
+.nav-buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.75rem 0 0; }
+button { font: inherit; color: var(--fg-text); background: var(--bg-card); border: 1px solid var(--border-control); border-radius: 6px; padding: 0.25rem 0.75rem; cursor: pointer; }
+table { border-collapse: collapse; }
+caption { color: var(--fg-muted); text-align: left; padding: 0 0 0.25rem; }
+th, td { border: 1px solid var(--border-control); padding: 0.25rem 0.5rem; text-align: left; vertical-align: top; }
+#criteria { margin: 1.5rem 0; }
+#criteria h2 { margin: 0 0 0.5rem; }
+.section-list { margin: 0.5rem 0; padding-left: 1.25rem; }
+.section-list > li > :first-child { margin-top: 0; }
+@media (min-width: 60rem) {
+  body { display: grid; grid-template-columns: 15rem minmax(0, 1fr); column-gap: 2rem; align-items: start; }
+  body > header { grid-column: 2; grid-row: 1; }
+  body > nav { grid-column: 1; grid-row: 1 / 3; position: sticky; top: 0; max-height: 100vh; overflow-y: auto; margin: 0; padding: 0.5rem 0; }
+  body > main { grid-column: 2; grid-row: 2; }
+}
+</style>
+<!-- quorum:scripts -->
+</head>
+<body>
+<a class="skip" href="#main">Skip to the plan</a>
+<header id="top">
+<h1 id="title">Plan</h1>
+</header>
+<nav aria-label="Plan sections">
+<div class="nav-buttons"><button type="button" id="expand-all">Expand all</button><button type="button" id="collapse-all">Collapse all</button></div>
+<p class="sr-only" role="status" id="fold-status"></p>
+</nav>
+<main id="main" tabindex="-1"></main>
+</body>
+</html>

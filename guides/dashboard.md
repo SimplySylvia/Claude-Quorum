@@ -110,11 +110,15 @@ and the plan review's rounds, and changes nothing. When the dashboard is open to
   open the Plan pane.
 
 The pane reads the plan again whenever the dashboard refreshes, so a revised plan shows as soon as the planner saves
-it. Each section is a box with its bold title on the first row, in this order:
+it, and the `plan.html` link shows as soon as `quorum-render-plan` writes the page (and goes once a failed render
+removes it). Each section is a box with its bold title on the first row, in this order:
 
 - **Header:** the plan's title, its risk tier and step count, then `3 of 4 requirements covered` (a requirement is
   covered when a step names it; one requirement reads `1 of 1 requirement covered`), `1 open question` or `2 open questions` for Decide lines that aren't `none`, and
-  `checks change` when the plan lists Checks changes.
+  `checks change` when the plan lists Checks changes. While `.tasks/<slug>/plan.html` exists (the plan skill writes
+  it with `quorum-render-plan`; see [Running a task](running-a-task.md)), a row under them holds a link labelled
+  `plan.html` to `file://` and the page's absolute path, and beside it a `copy` button, labelled
+  `copy plan.html path`, that copies that path; it's the keyboard's way to the page, since a link isn't a focus stop.
 - **Ticket,** only when the task has a `ticket.md`: the ticket's id, status and priority, its title, its link,
   `snapshot <date>`, the summary, and a folded `▸ 3 acceptance criteria` row that opens to each criterion's text.
   Beside the link is a `copy` button, labelled `copy ticket link`, that copies the whole URL; it's the keyboard's way
@@ -140,7 +144,7 @@ it. Each section is a box with its bold title on the first row, in this order:
   with nothing in it isn't shown.
 
 Every fold is a button whose label, which a screen reader reads, is its text and `, folded` or `, open`; the
-ticket's copy button reads `copy ticket link`. The
+ticket's copy button reads `copy ticket link`, and plan.html's reads `copy plan.html path`. The
 dashboard remembers each fold for each task, apart from the dashboard's own folds, so a refresh or reopening the
 pane keeps them. With no task on show, or a plan with no steps, the pane shows `No plan to show yet.`; a missing
 `rd.md`, `ticket.md`, `files.tsv` or review round leaves out only what comes from it.

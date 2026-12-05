@@ -6,10 +6,10 @@
 // files. No `$` here, so tests can call it directly.
 
 import type { ChangedFile, FileList, Findings, FindingsView, PlanStep, Round, RoundKept, TreeFinding } from '../../types'
-import { findingsInSpan, keptFindings } from './plan-md.js'
-import { isStaleProof, plural } from './task'
+import { findingsInSpan, keptFindings, plural, repoPath, splitLoc } from './plan-md.js'
+import { isStaleProof } from './task'
 
-export { findingsInSpan } from './plan-md.js'
+export { findingsInSpan, repoPath, slashes, splitLoc } from './plan-md.js'
 
 // A run of text on a row, drawn as its own Text.
 export type TreePart = { text: string; color?: string; dim?: boolean; bold?: boolean }
@@ -40,28 +40,6 @@ export type TreeEdit = { path: string; isFlash: boolean }
 export type TreeOptions = { scope: string; width: number; icons: boolean; isHigh: boolean; folds: Record<string, boolean>; change?: TreeChange | null; selected?: number | null; edit?: TreeEdit | null }
 
 // ---- Paths
-
-export const slashes = (text: string) => text.replace(/\\/g, '/')
-
-// A finding's path, repo-relative: backslashes read as `/`, a leading `./` dropped, then the longest root it sits
-// under stripped, only at a `/` boundary. A path under no root stays as written. No `..` is resolved and nothing
-// is read: the path is only displayed.
-export function repoPath(path: string, roots: string[]): string {
-  let p = slashes(path)
-  while (p.startsWith('./')) p = p.slice(2)
-  const bases = roots.map(r => slashes(r).replace(/\/+$/, '')).filter(r => r !== '').sort((a, b) => b.length - a.length)
-  for (const base of bases) {
-    if (p === base) return ''
-    if (p.startsWith(`${base}/`)) return p.slice(base.length + 1)
-  }
-  return p
-}
-
-// `path:line` split at its last `:`; a location with no line number is all path.
-export function splitLoc(loc: string): { path: string; line: number | null } {
-  const m = /^(.*):(\d+)$/.exec(loc)
-  return m ? { path: m[1] ?? '', line: Number(m[2]) } : { path: loc, line: null }
-}
 
 // The raw `path:line` of each IMPORTANT finding a voter's disputes.md dropped (`DROP [IMPORTANT] <path:line> — …`).
 export function disputeDrops(text: string): string[] {

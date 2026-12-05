@@ -1,0 +1,1757 @@
+#!/usr/bin/env bats
+load ../helpers
+bats_require_minimum_version 1.5.0
+
+VENDOR="$REPO_ROOT/skills/plan/templates/vendor"
+TEMPLATES="$REPO_ROOT/skills/plan/templates"
+FIX="$REPO_ROOT/tests/fixtures/render-plan"
+SLUG=report-csv
+
+setup() {
+  make_repo
+  T="$WORK/.tasks/$SLUG"
+  mkdir -p "$WORK/.tasks"
+  cp -R "$FIX" "$T"
+  RP="$BIN/quorum-render-plan"
+  PAGE="$T/plan.html"
+}
+
+teardown() {
+  chmod -R u+w "$WORK" 2>/dev/null || true
+  cleanup_repo
+}
+
+# plugin_copy: a temporary plugin tree holding what the script reads (bin/, libexec/, the templates and plan-md.js),
+# for cases that change one of them. Points RP at its script and sets P to its root.
+plugin_copy() {
+  P="$BATS_TEST_TMPDIR/plugin"
+  mkdir -p "$P/skills/plan" "$P/hooks/dashboard"
+  cp -R "$REPO_ROOT/bin" "$REPO_ROOT/libexec" "$P/"
+  cp -R "$TEMPLATES" "$P/skills/plan/"
+  cp "$REPO_ROOT/hooks/dashboard/plan-md.js" "$P/hooks/dashboard/"
+  RP="$P/bin/quorum-render-plan"
+}
+
+# render [ARGS...]: run the script on the fixture task, stdout and stderr apart.
+render() { run --separate-stderr "$RP" --task "$SLUG" "$@"; }
+
+# root: the task root the script resolves, for comparing printed paths and roots.
+root() { "$BIN/quorum-active-task" --root; }
+
+# data_json PAGE: the page's plan-data block parsed as JSON, printed back as JSON. Fails unless the page holds
+# exactly one such block, inside <head>, whose text holds no <.
+data_json() {
+  python3 - "$1" <<'PY'
+import json, re, sys
+page = open(sys.argv[1], "rb").read().decode("utf-8")
+blocks = re.findall(r'<script type="application/json" id="plan-data">(.*?)</script>', page, re.S)
+if len(blocks) != 1 or page.count('id="plan-data"') != 1:
+    sys.exit("want one plan-data block, found %d" % len(blocks))
+# The inlined code may spell out </head> in its own text, so the page's own end tag is the last one.
+head_end = page.rfind("</head>")
+if head_end < 0 or page.find('id="plan-data"') > head_end or page.rfind("<body>") < head_end:
+    sys.exit("the plan-data block is not in <head>")
+if "<" in blocks[0]:
+    sys.exit("the plan-data block holds a <")
+print(json.dumps(json.loads(blocks[0]), ensure_ascii=False))
+PY
+}
+
+# round_trips PAGE DIR: the data block's plan, rd, ticket and files equal DIR's plan.md, rd.md, ticket.md and
+# files.tsv byte for byte (null for a missing file), and each survivors entry its round's survivors.md.
+round_trips() {
+  data_json "$1" > "$BATS_TEST_TMPDIR/data.json" || return 1
+  python3 - "$BATS_TEST_TMPDIR/data.json" "$2" <<'PY'
+import json, os, sys
+data = json.load(open(sys.argv[1], encoding="utf-8"))
+d = sys.argv[2]
+def raw(path):
+    return open(path, "rb").read() if os.path.isfile(path) else None
+def same(name, value, want):
+    got = None if value is None else value.encode("utf-8")
+    if got != want:
+        sys.exit("%s: %r != %r" % (name, got if got is None else got[-80:], want if want is None else want[-80:]))
+for key, name in (("plan", "plan.md"), ("rd", "rd.md"), ("ticket", "ticket.md"), ("files", "files.tsv")):
+    same(key, data[key], raw(os.path.join(d, name)))
+rounds = [s["round"] for s in data["survivors"]]
+if rounds != list(range(1, data["current"] + 1)):
+    sys.exit("survivors rounds %r for current %r" % (rounds, data["current"]))
+for s in data["survivors"]:
+    same("survivors %d" % s["round"], s["text"], raw(os.path.join(d, "plan-review", "round-%d" % s["round"], "survivors.md")))
+PY
+}
+
+# script_closers PAGE: the page's case-insensitive count of </script.
+script_closers() { python3 -c 'import sys; print(open(sys.argv[1], "rb").read().lower().count(b"</script"))' "$1"; }
+
+# only_files DIR NAME...: DIR holds exactly the NAMEs, so no page or temporary file was left in it.
+only_files() {
+  local dir=$1; shift
+  [ "$(cd "$dir" && ls -A | sort | tr '\n' ' ')" = "$(printf '%s\n' "$@" | sort | tr '\n' ' ')" ]
+}
+
+# tools_path DIR [NAME...]: DIR holding a link to every command on PATH but the NAMEs, the first of each name
+# winning as on PATH.
+tools_path() {
+  local dir=$1 d n; shift
+  mkdir -p "$dir"
+  local IFS=:
+  for d in $PATH; do
+    [ -d "$d" ] || continue
+    ln -s "$d"/* "$dir"/ 2>/dev/null || true
+  done
+  for n in "$@"; do rm -f "$dir/$n"; done
+}
+
+FIXTURE_FILES="plan.md rd.md ticket.md files.tsv state.md plan-review"
+
+@test "writes plan.html and prints its absolute path" {
+  render
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(root)/.tasks/$SLUG/plan.html" ]
+  [ -s "$PAGE" ]
+  only_files "$T" $FIXTURE_FILES plan.html
+  # Without --task, the active task: here the one the feat/<slug> branch names.
+  rm "$PAGE"
+  git checkout -q -b "feat/$SLUG"
+  run --separate-stderr "$RP"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(root)/.tasks/$SLUG/plan.html" ]
+  [ -s "$PAGE" ]
+}
+
+@test "no plan.md exits 1 and writes nothing" {
+  rm "$T/plan.md"
+  render
+  [ "$status" -eq 1 ]
+  [ "$stderr" = "quorum-render-plan: no plan.md for $SLUG in $(root)/.tasks/$SLUG" ]
+  [ -z "$output" ]
+  [ ! -e "$PAGE" ]
+  : > "$T/plan.md"
+  render
+  [ "$status" -eq 1 ]
+  [ "$stderr" = "quorum-render-plan: no plan.md for $SLUG: $(root)/.tasks/$SLUG/plan.md is empty" ]
+  only_files "$T" $FIXTURE_FILES
+}
+
+@test "run outside the repo it names the folder it looked in and says where to run it" {
+  mkdir "$BATS_TEST_TMPDIR/elsewhere"
+  cd "$BATS_TEST_TMPDIR/elsewhere"
+  render
+  [ "$status" -eq 1 ]
+  [ "$stderr" = "quorum-render-plan: no task folder $(root)/.tasks/$SLUG for $SLUG; check the slug, and cd into the repo that holds the task first: the task is found from the working directory, with or without --out" ]
+  [ -z "$(ls -A)" ]
+}
+
+@test "a mistyped slug names the missing task folder, not a missing plan.md" {
+  run --separate-stderr "$RP" --task report-cvs
+  [ "$status" -eq 1 ]
+  [ "$stderr" = "quorum-render-plan: no task folder $(root)/.tasks/report-cvs for report-cvs; check the slug, and cd into the repo that holds the task first: the task is found from the working directory, with or without --out" ]
+}
+
+@test "run from / or with a root ending in / the error names the folder with one slash" {
+  run --separate-stderr bash -c 'cd / && "$1" --task "$2"' _ "$RP" "$SLUG"
+  [ "$status" -eq 1 ]
+  [ "$stderr" = "quorum-render-plan: no task folder /.tasks/$SLUG for $SLUG; check the slug, and cd into the repo that holds the task first: the task is found from the working directory, with or without --out" ]
+  CLAUDE_PROJECT_DIR="$BATS_TEST_TMPDIR/" run --separate-stderr "$RP" --task "$SLUG"
+  [ "$status" -eq 1 ]
+  [ "$stderr" = "quorum-render-plan: no task folder $BATS_TEST_TMPDIR/.tasks/$SLUG for $SLUG; check the slug, and cd into the repo that holds the task first: the task is found from the working directory, with or without --out" ]
+}
+
+@test "optional inputs may be missing" {
+  for f in rd.md ticket.md files.tsv plan-review/round-1/survivors.md; do
+    rm -rf "$T"; cp -R "$FIX" "$T"
+    rm "$T/$f"
+    render
+    echo "without $f: $stderr"
+    [ "$status" -eq 0 ]
+    [ -s "$PAGE" ]
+    round_trips "$PAGE" "$T"
+  done
+  rm "$T/rd.md" "$T/ticket.md" "$T/files.tsv"
+  render
+  [ "$status" -eq 0 ]
+  [ "$(data_json "$PAGE" | jq -c '[.rd, .ticket, .files, .survivors, .ticketUrl]')" = '[null,null,null,[{"round":1,"text":null}],null]' ]
+}
+
+@test "no state.md gives current 0 no survivors and no worktree root" {
+  rm "$T/state.md"
+  render
+  [ "$status" -eq 0 ]
+  data_json "$PAGE" > "$BATS_TEST_TMPDIR/d.json"
+  [ "$(jq -c '[.current, .survivors]' "$BATS_TEST_TMPDIR/d.json")" = '[0,[]]' ]
+  [ "$(jq -c .roots "$BATS_TEST_TMPDIR/d.json")" = "$(jq -nc --arg r "$(root)" --arg c "$("$BIN/quorum-active-task" --code)" '[$r, $c]')" ]
+  # A second render replaces the page: the guarded state.md reads never trip the failure cleanup.
+  render
+  [ "$status" -eq 0 ]
+  [ -s "$PAGE" ]
+}
+
+@test "a state.md without plan_rounds gives current 0" {
+  grep -v '^plan_rounds:' "$FIX/state.md" > "$T/state.md"
+  render
+  [ "$status" -eq 0 ]
+  [ "$(data_json "$PAGE" | jq -c '[.current, .survivors]')" = '[0,[]]' ]
+}
+
+@test "state.md's worktree is added to roots" {
+  sed 's|^plan_rounds: 1$|plan_rounds: 1\nworktree: /tmp/wt-x|' "$FIX/state.md" > "$T/state.md"
+  grep -qx 'worktree: /tmp/wt-x' "$T/state.md"
+  render
+  [ "$status" -eq 0 ]
+  [ "$(data_json "$PAGE" | jq -c .roots)" = "$(jq -nc --arg r "$(root)" --arg c "$("$BIN/quorum-active-task" --code)" '[$r, $c, "/tmp/wt-x"]')" ]
+}
+
+@test "--out writes to the given file" {
+  mkdir out
+  render --out out/page.html
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(cd out && pwd)/page.html" ]
+  [ -s out/page.html ]
+  only_files out page.html
+  [ ! -e "$PAGE" ]
+  # A failed --out render leaves the task's own page alone.
+  render
+  [ "$status" -eq 0 ]
+  render --out missing-dir/page.html
+  [ "$status" -eq 1 ]
+  [ "$stderr" = "quorum-render-plan: no folder missing-dir for missing-dir/page.html; --out doesn't create one" ]
+  [ ! -e missing-dir ]
+  [ -s "$PAGE" ]
+  : > "$T/plan.md"
+  render --out out/page.html
+  [ "$status" -eq 1 ]
+  [ -s "$PAGE" ]
+}
+
+@test "the page gets a new file's mode under the umask, with or without --out" {
+  mkdir out
+  # perms FILE: the file's permission string, such as -rw-r--r--.
+  perms() { ls -ld "$1" | cut -c 1-10; }
+  umask 022
+  render
+  [ "$status" -eq 0 ]
+  [ "$(perms "$PAGE")" = "-rw-r--r--" ]
+  render --out out/page.html
+  [ "$status" -eq 0 ]
+  [ "$(perms out/page.html)" = "-rw-r--r--" ]
+  # A re-render under a stricter umask replaces the page with that mode.
+  umask 077
+  render
+  [ "$status" -eq 0 ]
+  [ "$(perms "$PAGE")" = "-rw-------" ]
+  render --out out/page.html
+  [ "$status" -eq 0 ]
+  [ "$(perms out/page.html)" = "-rw-------" ]
+}
+
+@test "--help says --out doesn't change where the task is found, and the page's mode" {
+  run --separate-stderr "$RP" --help
+  [ "$status" -eq 0 ]
+  # Bash 3.2 ignores a failed [[ ]] that isn't a test's last command, so these use [ with a substitution.
+  want="the task is still found from the working directory, wherever FILE is, so cd into its repo first"
+  [ "${output/"$want"/}" != "$output" ]
+  want="0666 less the umask"
+  [ "${output/"$want"/}" != "$output" ]
+  # An example of --task with --out, beside the plain one.
+  want="--task report-csv --out "
+  [ "${output/"$want"/}" != "$output" ]
+}
+
+@test "--help prints the usage and an unknown argument exits 2" {
+  run --separate-stderr "$RP" --help
+  [ "$status" -eq 0 ]
+  # Bash 3.2 ignores a failed [[ ]] that isn't a test's last command, so these use [ with a substitution, or
+  # end with || return 1 where the pattern is # (which ${output/#/} would read as an anchor).
+  usage="quorum-render-plan [--task SLUG] [--out FILE]"
+  [ "${output/"$usage"/}" != "$output" ]
+  [ -z "$stderr" ]
+  # A usage block with an example to run by the script's own path, not the page's internals.
+  want="  cd <repo> && $REPO_ROOT/bin/quorum-render-plan --task report-csv"
+  [ "${output/"$want"/}" != "$output" ]
+  [ "${output/"Content-Security-Policy"/}" = "$output" ]
+  [ "${output/"Bash 3.2"/}" = "$output" ]
+  [[ $output != *"#"* ]] || return 1
+  run --separate-stderr "$RP" -h
+  [ "$status" -eq 0 ]
+  [ "${output/"$usage"/}" != "$output" ]
+  # A bad argument gives one line naming it and the usage, not the whole help.
+  run --separate-stderr "$RP" --bogus
+  [ "$status" -eq 2 ]
+  [ -z "$output" ]
+  [ "$stderr" = "quorum-render-plan: unknown argument: --bogus; usage: quorum-render-plan [--task SLUG] [--out FILE] (--help for more)" ]
+  run --separate-stderr "$RP" --task
+  [ "$status" -eq 2 ]
+  [ "$stderr" = "quorum-render-plan: --task needs a slug; usage: quorum-render-plan [--task SLUG] [--out FILE] (--help for more)" ]
+  run --separate-stderr "$RP" --task "$SLUG" --out
+  [ "$status" -eq 2 ]
+  [ "$stderr" = "quorum-render-plan: --out needs a file; usage: quorum-render-plan [--task SLUG] [--out FILE] (--help for more)" ]
+  [ ! -e "$PAGE" ]
+}
+
+@test "an invalid slug exits 2" {
+  for bad in ../x .hidden 'a b' "$(printf 'ok\nbad')" ''; do
+    run --separate-stderr "$RP" --task "$bad"
+    [ "$status" -eq 2 ]
+    [ "${stderr#"quorum-render-plan: "}" != "$stderr" ]
+  done
+  run --separate-stderr "$RP" --task ../x
+  [ "$stderr" = "quorum-render-plan: invalid slug: ../x" ]
+  # No --task and no active task (the main branch, no .tasks/.active).
+  run --separate-stderr "$RP"
+  [ "$status" -eq 2 ]
+  [ "$stderr" = "quorum-render-plan: no active task (pass --task SLUG, or run it on a feat/<slug> or fix/<slug> branch)" ]
+  [ ! -e "$PAGE" ]
+}
+
+@test "a failed re-render removes the earlier plan.html" {
+  render
+  [ "$status" -eq 0 ]
+  [ -s "$PAGE" ]
+  : > "$T/plan.md"
+  render
+  [ "$status" -eq 1 ]
+  [ ! -e "$PAGE" ]
+  # The same after a failure later on: a missing template part.
+  cp "$FIX/plan.md" "$T/plan.md"
+  plugin_copy
+  render
+  [ "$status" -eq 0 ]
+  rm "$P/skills/plan/templates/plan-page.js"
+  render
+  [ "$status" -eq 1 ]
+  [ ! -e "$PAGE" ]
+  only_files "$T" $FIXTURE_FILES
+}
+
+@test "a stale plan.html it can't remove is reported" {
+  [ "$(id -u)" -ne 0 ] || skip "root writes through any mode"
+  render
+  [ "$status" -eq 0 ]
+  : > "$T/plan.md"
+  chmod a-w "$T"
+  render
+  chmod u+w "$T"
+  [ "$status" -eq 1 ]
+  want="quorum-render-plan: no plan.md for $SLUG"
+  [ "${stderr/"$want"/}" != "$stderr" ]
+  want="quorum-render-plan: could not remove $(root)/.tasks/$SLUG/plan.html"
+  [ "${stderr/"$want"/}" != "$stderr" ]
+  [ -e "$PAGE" ]
+}
+
+@test "an unwritable task folder exits 1 and leaves no file" {
+  [ "$(id -u)" -ne 0 ] || skip "root writes through any mode"
+  chmod a-w "$T"
+  render
+  chmod u+w "$T"
+  [ "$status" -eq 1 ]
+  [ "${stderr#"quorum-render-plan: "}" != "$stderr" ]
+  [ -z "$output" ]
+  only_files "$T" $FIXTURE_FILES
+}
+
+@test "a missing template or vendored file exits 1 and writes nothing" {
+  plugin_copy
+  for f in skills/plan/templates/plan.html skills/plan/templates/vendor/purify.min.js \
+    skills/plan/templates/vendor/marked.umd.js hooks/dashboard/plan-md.js skills/plan/templates/plan-page.js; do
+    mv "$P/$f" "$P/$f.away"
+    render
+    mv "$P/$f.away" "$P/$f"
+    echo "without $f: $stderr"
+    [ "$status" -eq 1 ]
+    [ "$stderr" = "quorum-render-plan: missing $P/$f" ]
+    [ ! -e "$PAGE" ]
+  done
+  # A template without one of its marker lines.
+  cp "$P/skills/plan/templates/plan.html" "$BATS_TEST_TMPDIR/plan.html"
+  grep -v 'quorum:scripts' "$BATS_TEST_TMPDIR/plan.html" > "$P/skills/plan/templates/plan.html"
+  render
+  [ "$status" -eq 1 ]
+  rest=${stderr#"quorum-render-plan: "}
+  [ "$rest" != "$stderr" ]
+  [ "${rest/"plan.html"/}" != "$rest" ]
+  [ ! -e "$PAGE" ]
+  only_files "$T" $FIXTURE_FILES
+}
+
+@test "an inlined file holding a script tag is refused" {
+  plugin_copy
+  for f in hooks/dashboard/plan-md.js skills/plan/templates/plan-page.js skills/plan/templates/vendor/purify.min.js \
+    skills/plan/templates/vendor/marked.umd.js; do
+    cp "$P/$f" "$BATS_TEST_TMPDIR/orig"
+    for s in '<script' '</SCRIPT >' '<!--<script>'; do
+      cp "$BATS_TEST_TMPDIR/orig" "$P/$f"
+      printf '%s\n' "$s" >> "$P/$f"
+      render
+      echo "$f with $s: $status $stderr"
+      [ "$status" -eq 1 ]
+      if [ "$s" = '</SCRIPT >' ]; then
+        [ "$stderr" = "quorum-render-plan: $P/$f contains </script" ]
+      else
+        [ "$stderr" = "quorum-render-plan: $P/$f contains <script" ]
+      fi
+      [ ! -e "$PAGE" ]
+    done
+    cp "$BATS_TEST_TMPDIR/orig" "$P/$f"
+  done
+  render
+  [ "$status" -eq 0 ]
+}
+
+@test "the data block holds no < and round-trips every input" {
+  render
+  [ "$status" -eq 0 ]
+  round_trips "$PAGE" "$T"
+  data_json "$PAGE" > "$BATS_TEST_TMPDIR/d.json"
+  [ "$(jq -c 'keys' "$BATS_TEST_TMPDIR/d.json")" = '["current","files","plan","rd","roots","slug","survivors","ticket","ticketUrl"]' ]
+  [ "$(jq -r .slug "$BATS_TEST_TMPDIR/d.json")" = "$SLUG" ]
+  [ "$(jq -r .current "$BATS_TEST_TMPDIR/d.json")" = 1 ]
+  [ "$(jq -r '.roots[0]' "$BATS_TEST_TMPDIR/d.json")" = "$(root)" ]
+  # The raw text holds < (the fixture's HTML), written as \u003c.
+  grep -qF '\u003cpre>\u003ccode>x = 1\u003c/code>' "$PAGE"
+  # Two rounds, the second without survivors.md: its text is null.
+  sed 's/^plan_rounds: 1$/plan_rounds: 2/' "$FIX/state.md" > "$T/state.md"
+  render
+  [ "$status" -eq 0 ]
+  round_trips "$PAGE" "$T"
+  [ "$(data_json "$PAGE" | jq -c '[.current, [.survivors[] | [.round, (.text | type)]]]')" = '[2,[[1,"string"],[2,"null"]]]' ]
+}
+
+@test "hostile text in each input stays inert" {
+  for f in plan.md rd.md ticket.md files.tsv plan-review/round-1/survivors.md; do
+    for s in '</script>' '</SCRIPT >' '<!--<script>' '<img src=x onerror=alert(1)>' '[x](javascript:alert(1))'; do
+      cp "$FIX/$f" "$T/$f"
+      printf '%s\n' "$s" >> "$T/$f"
+      render
+      echo "$f with $s: $status $stderr"
+      [ "$status" -eq 0 ]
+      [ "$(script_closers "$PAGE")" -eq 4 ]
+      round_trips "$PAGE" "$T"
+    done
+    cp "$FIX/$f" "$T/$f"
+  done
+}
+
+@test "unicode text round-trips" {
+  for f in plan.md rd.md ticket.md files.tsv plan-review/round-1/survivors.md; do
+    printf '🧾 − ‖ مرحبا بالعالم עברית\n' >> "$T/$f"
+  done
+  render
+  [ "$status" -eq 0 ]
+  round_trips "$PAGE" "$T"
+  data_json "$PAGE" | jq -r .plan | grep -qF '🧾 − ‖ مرحبا بالعالم עברית'
+}
+
+@test "invalid UTF-8 becomes U+FFFD" {
+  printf 'bad byte: \377 end\n' >> "$T/plan.md"
+  render
+  [ "$status" -eq 0 ]
+  data_json "$PAGE" > "$BATS_TEST_TMPDIR/d.json"
+  python3 - "$BATS_TEST_TMPDIR/d.json" "$T/plan.md" <<'PY'
+import json, sys
+plan = json.load(open(sys.argv[1], encoding="utf-8"))["plan"]
+want = open(sys.argv[2], "rb").read().decode("utf-8", "replace")
+assert plan == want, (plan[-40:], want[-40:])
+assert plan.endswith("bad byte: \ufffd end\n"), plan[-40:]
+PY
+}
+
+@test "ticketUrl is set only for an https URL of at most 2048 characters" {
+  set_url() { awk -v u="$1" 'index($0, "- **URL:** ") == 1 && !done { print "- **URL:** " u; done = 1; next } { print }' "$FIX/ticket.md" > "$T/ticket.md"; }
+  url_is() { render; [ "$status" -eq 0 ]; [ "$(data_json "$PAGE" | jq -c .ticketUrl)" = "$1" ]; }
+  url_is '"https://github.com/octo/app/issues/12"'
+  set_url '  https://example.com/a?b=c#d  '
+  url_is '"https://example.com/a?b=c#d"'
+  long="https://example.com/$(printf 'a%.0s' $(seq 1 2028))"
+  [ "${#long}" -eq 2048 ]
+  set_url "$long"
+  url_is "\"$long\""
+  set_url "${long}b"
+  url_is null
+  for bad in 'javascript:alert(1)' 'http://example.com/x' 'file:///etc/passwd' 'https://example.com/a b' 'https://' 'none' 'HTTPS://example.com/x'; do
+    set_url "$bad"
+    url_is null
+  done
+  # Only the head's URL line counts, not one under a section.
+  { grep -v '^- \*\*URL:\*\*' "$FIX/ticket.md"; echo '- **URL:** https://example.com/late'; } > "$T/ticket.md"
+  url_is null
+  rm "$T/ticket.md"
+  url_is null
+}
+
+@test "the page inlines the vendored files plan-md.js and the page code byte for byte in order" {
+  render
+  [ "$status" -eq 0 ]
+  python3 - "$PAGE" "$VENDOR" "$REPO_ROOT/hooks/dashboard/plan-md.js" "$TEMPLATES/plan-page.js" <<'PY'
+import os, re, sys
+page = open(sys.argv[1], "rb").read()
+vendor = sys.argv[2]
+purify = open(os.path.join(vendor, "purify.min.js"), "rb").read()
+marked = open(os.path.join(vendor, "marked.umd.js"), "rb").read()
+module = open(sys.argv[3], "rb").read() + open(sys.argv[4], "rb").read()
+assert b'<meta charset="utf-8">' in page[:1024], "no charset meta in the first 1024 bytes"
+scripts = re.findall(rb"<script([^>]*)>(.*?)</script>", page, re.S)
+assert [a for a, _ in scripts] == [b"", b"", b' type="application/json" id="plan-data"', b' type="module"'], [a for a, _ in scripts]
+assert scripts[0][1] == purify, "the first script is not purify.min.js as is"
+assert scripts[1][1] == marked, "the second script is not marked.umd.js as is"
+assert scripts[3][1] == module, "the module is not plan-md.js then plan-page.js as is"
+order = [page.find(b'<meta http-equiv="Content-Security-Policy"'), page.find(b"<style>"), page.find(b"<script>" + purify),
+         page.find(b"<script>" + marked), page.find(b'<script type="application/json" id="plan-data">'),
+         page.find(b'<script type="module">' + module)]
+assert -1 not in order and order == sorted(order), order
+assert page.count(b"<style>") == 1 and page.count(b"<style") == 1
+PY
+}
+
+@test "the CSP meta comes first and hashes every inline script and style" {
+  csp_of() {
+    python3 - "$1" <<'PY'
+import base64, hashlib, re, sys
+page = open(sys.argv[1], "rb").read()
+m = re.search(rb'<meta http-equiv="Content-Security-Policy" content="([^"]*)">', page)
+assert m, "no CSP meta"
+assert m.start() < page.lower().find(b"<script"), "a script comes before the CSP meta"
+assert page.count(b"Content-Security-Policy") == 1
+h = lambda b: "'sha256-%s'" % base64.b64encode(hashlib.sha256(b).digest()).decode()
+scripts = [t for a, t in re.findall(rb"<script([^>]*)>(.*?)</script>", page, re.S) if b"application/json" not in a]
+styles = re.findall(rb"<style>(.*?)</style>", page, re.S)
+assert len(scripts) == 3 and len(styles) == 1, (len(scripts), len(styles))
+want = "default-src 'none'; script-src %s; style-src %s; img-src 'none'; base-uri 'none'; form-action 'none'" % (
+    " ".join(h(s) for s in scripts), h(styles[0]))
+got = m.group(1).decode()
+assert got == want, "\n%s\n%s" % (got, want)
+print(got)
+PY
+  }
+  render
+  [ "$status" -eq 0 ]
+  csp_of "$PAGE" > "$BATS_TEST_TMPDIR/openssl.csp"
+  # Without openssl the script falls back to shasum, then to sha256sum, and the CSP is the same.
+  for gone in openssl 'openssl shasum'; do
+    rm -rf "$BATS_TEST_TMPDIR/path"
+    # shellcheck disable=SC2086
+    tools_path "$BATS_TEST_TMPDIR/path" $gone
+    if [ "$gone" = 'openssl shasum' ] && [ ! -e "$BATS_TEST_TMPDIR/path/sha256sum" ]; then continue; fi
+    rm "$PAGE"
+    PATH="$BATS_TEST_TMPDIR/path" render
+    echo "without $gone: $stderr"
+    [ "$status" -eq 0 ]
+    [ "$(csp_of "$PAGE")" = "$(cat "$BATS_TEST_TMPDIR/openssl.csp")" ]
+  done
+}
+
+@test "no sha256 tool exits 1 and writes nothing" {
+  tools_path "$BATS_TEST_TMPDIR/path" openssl shasum sha256sum
+  PATH="$BATS_TEST_TMPDIR/path" render
+  [ "$status" -eq 1 ]
+  [ "$stderr" = "quorum-render-plan: no sha256 tool (openssl, shasum or sha256sum)" ]
+  [ ! -e "$PAGE" ]
+  only_files "$T" $FIXTURE_FILES
+}
+
+@test "the template colour pairs meet WCAG AA contrast" {
+  run python3 - "$TEMPLATES/plan.html" <<'PY'
+import re, sys
+html = open(sys.argv[1], encoding="utf-8").read()
+css = re.search(r"<style>\n(.*?)</style>", html, re.S).group(1)
+root = re.search(r":root\s*\{(.*?)\}", css, re.S)
+assert root, "no :root rule"
+assert re.search(r"color-scheme:\s*dark", root.group(1)), "the :root rule doesn't declare a dark color-scheme"
+props = dict(re.findall(r"--([a-z0-9-]+):\s*(#[0-9a-fA-F]{6})\s*;", root.group(1)))
+named = re.findall(r"--([a-z0-9-]+):", root.group(1))
+untyped = [n for n in named if n not in props or not re.match(r"(fg|bg|border)-", n)]
+assert not untyped, "colour properties must be --fg-*, --bg-* or --border-* with a #rrggbb value: %r" % untyped
+outside = css[:root.start()] + css[root.end():]
+literal = re.findall(r"#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(", outside)
+assert not literal, "colour literals outside :root: %r" % literal
+def lum(hexv):
+    c = [int(hexv[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    c = [x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in c]
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+def ratio(a, b):
+    la, lb = sorted((lum(a), lum(b)), reverse=True)
+    return (la + 0.05) / (lb + 0.05)
+bgs = [n for n in props if n.startswith("bg-")]
+fgs = [n for n in props if n.startswith("fg-")]
+borders = [n for n in props if n.startswith("border-")]
+assert bgs and fgs and borders, (bgs, fgs, borders)
+bad = []
+for b in bgs:
+    for f in fgs:
+        if ratio(props[f], props[b]) < 4.5: bad.append((f, b, round(ratio(props[f], props[b]), 2)))
+    for f in borders:
+        if ratio(props[f], props[b]) < 3: bad.append((f, b, round(ratio(props[f], props[b]), 2)))
+assert not bad, "pairs under AA: %r" % bad
+print("%d text and %d border colours on %d backgrounds" % (len(fgs), len(borders), len(bgs)))
+PY
+  echo "$output"
+  [ "$status" -eq 0 ]
+}
+
+@test "the vendored files match vendor/VERSIONS" {
+  run python3 - "$VENDOR" <<'PY'
+import hashlib, os, sys
+vendor = sys.argv[1]
+rows = [l.rstrip("\n").split("\t") for l in open(os.path.join(vendor, "VERSIONS"), encoding="utf-8")
+        if l.strip() and not l.startswith("#")]
+bad = [r for r in rows if len(r) != 6]
+if bad:
+    sys.exit("rows without 6 tab-separated fields: %r" % bad)
+for name, pkg, version, url, path, sha in rows:
+    if not url.startswith("https://registry.npmjs.org/%s/-/%s-%s.tgz" % (pkg, pkg, version)):
+        sys.exit("%s: tarball URL %s is not %s %s's" % (name, url, pkg, version))
+    got = hashlib.sha256(open(os.path.join(vendor, name), "rb").read()).hexdigest()
+    if got != sha:
+        sys.exit("%s: sha256 %s, VERSIONS pins %s" % (name, got, sha))
+names = [r[0] for r in rows]
+for want in ("marked.umd.js", "purify.min.js"):
+    if want not in names:
+        sys.exit("VERSIONS has no row for " + want)
+PY
+  echo "$output"
+  [ "$status" -eq 0 ]
+}
+
+# ---- The page code, read as text
+
+@test "the page code sanitizes Markdown in one helper with the fixed config" {
+  run python3 - "$TEMPLATES/plan-page.js" <<'PY'
+import re, sys
+js = open(sys.argv[1], encoding="utf-8").read()
+def need(cond, msg):
+    if not cond: sys.exit(msg)
+blocks = re.findall(r"^const CONFIG = Object\.freeze\(\{\n(.*?)^\}\)\n", js, re.S | re.M)
+need(len(blocks) == 1, "want one `const CONFIG = Object.freeze({ ... })`, found %d" % len(blocks))
+lines = [l.strip() for l in blocks[0].splitlines() if l.strip()]
+keys = [l.split(":", 1)[0] for l in lines]
+need(keys == ["RETURN_DOM_FRAGMENT", "ALLOWED_TAGS", "ALLOWED_ATTR", "ALLOWED_URI_REGEXP", "SANITIZE_NAMED_PROPS"], "CONFIG's keys: %r" % keys)
+val = {l.split(":", 1)[0]: l.split(":", 1)[1].strip().rstrip(",") for l in lines}
+need(val["RETURN_DOM_FRAGMENT"] == "true", "RETURN_DOM_FRAGMENT: %s" % val["RETURN_DOM_FRAGMENT"])
+need(val["SANITIZE_NAMED_PROPS"] == "true", "SANITIZE_NAMED_PROPS: %s" % val["SANITIZE_NAMED_PROPS"])
+need(val["ALLOWED_URI_REGEXP"] == "/^(?:https?:|mailto:|#)/i", "ALLOWED_URI_REGEXP: %s" % val["ALLOWED_URI_REGEXP"])
+def frozen_list(v):
+    m = re.fullmatch(r"Object\.freeze\(\[(.*)\]\)", v)
+    need(m, "not a frozen list: %s" % v)
+    return [x.strip().strip("'") for x in m.group(1).split(",")]
+tags = ["p", "ul", "ol", "li", "a", "em", "strong", "del", "code", "pre", "blockquote", "hr", "br", "table", "thead", "tbody", "tr", "th", "td"]
+need(frozen_list(val["ALLOWED_TAGS"]) == tags, "ALLOWED_TAGS: %s" % val["ALLOWED_TAGS"])
+need(frozen_list(val["ALLOWED_ATTR"]) == ["href", "title", "align", "start"], "ALLOWED_ATTR: %s" % val["ALLOWED_ATTR"])
+for banned in ("setConfig", "addHook", "IN_PLACE", "SAFE_FOR_TEMPLATES", "CUSTOM_ELEMENT_HANDLING"):
+    need(banned not in js, "the page code names " + banned)
+# The helper: the only place marked and DOMPurify are named, the one CONFIG passed, its fragment put in with
+# replaceChildren.
+helper = re.findall(r"^function markdown\(el, text, label\) \{\n(.*?)^\}\n", js, re.S | re.M)
+need(len(helper) == 1, "want one `function markdown(el, text, label)`, found %d" % len(helper))
+body = helper[0]
+need(js.count("marked.") == 1 and body.count("marked.parse(text)") == 1, "marked.parse is called other than once, in the helper")
+need(js.count("DOMPurify") == 1, "DOMPurify is named other than once")
+need(re.search(r"^  const frag = DOMPurify\.sanitize\(marked\.parse\(text\), CONFIG\)$", body, re.M), "the helper doesn't sanitize marked.parse(text) with CONFIG")
+need(re.search(r"^  el\.replaceChildren\(frag\)$", body, re.M), "the helper doesn't put its fragment in with el.replaceChildren(frag)")
+need(js.count("CONFIG") == 2 and body.count("CONFIG") == 1, "CONFIG is named outside its declaration and the helper")
+PY
+  echo "$output"
+  [ "$status" -eq 0 ]
+}
+
+@test "the page code has no HTML sinks and one sanitize call" {
+  run python3 - "$TEMPLATES/plan-page.js" <<'PY'
+import re, sys
+js = open(sys.argv[1], encoding="utf-8").read()
+found = [s for s in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "DOMParser", "createContextualFragment",
+                     "srcdoc", "eval(", "new Function") if s in js]
+found += re.findall(r"setAttribute\(\s*['\"`]on", js)
+if found:
+    sys.exit("HTML sinks in the page code: %r" % found)
+n = js.count("DOMPurify.sanitize")
+if n != 1:
+    sys.exit("DOMPurify.sanitize appears %d times" % n)
+PY
+  echo "$output"
+  [ "$status" -eq 0 ]
+}
+
+# ---- The page, as headless Chrome draws it
+
+# find_chrome: the path of a headless-capable Chrome, from PATH or the macOS app; fails with none.
+find_chrome() {
+  local n mac="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+  for n in google-chrome chromium chrome-headless-shell; do
+    command -v "$n" && return 0
+  done
+  [ -x "$mac" ] || return 1
+  printf '%s\n' "$mac"
+}
+
+# needs_chrome: skip the case without one; sets CHROME.
+needs_chrome() { CHROME=$(find_chrome) || skip "no headless Chrome"; }
+
+# dump_dom PAGE [#HASH]: the DOM Chrome draws from PAGE, in $DOM, with the plan-data block's text emptied, so a check
+# reads only what the page drew. Chrome runs in the background (bounded_stop's shape in tests/hooks/stop-verify.bats),
+# its output to files and fd 3 closed so a left-over process can't hold bats; still running after 60 s, it is killed
+# and the case fails with `chrome timed out`.
+dump_dom() {
+  local page=$1 hash=${2:-} pid i rc=0
+  local args=(--headless --virtual-time-budget=5000 --no-first-run "--user-data-dir=$BATS_TEST_TMPDIR/chrome-profile")
+  [ "$(id -u)" -ne 0 ] || args+=(--no-sandbox)
+  DOM="$BATS_TEST_TMPDIR/dom.html"
+  "$CHROME" "${args[@]}" --dump-dom "file://$page$hash" > "$DOM" 2> "$BATS_TEST_TMPDIR/chrome.err" 3>&- &
+  pid=$!
+  for i in $(seq 1 600); do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
+  if kill -0 "$pid" 2>/dev/null; then
+    pkill -TERM -P "$pid" 2>/dev/null; kill -TERM "$pid" 2>/dev/null
+    echo "chrome timed out"
+    return 1
+  fi
+  wait "$pid" || rc=$?
+  if [ "$rc" -ne 0 ] || [ ! -s "$DOM" ]; then
+    echo "chrome exited $rc"; tail -5 "$BATS_TEST_TMPDIR/chrome.err"
+    return 1
+  fi
+  python3 - "$DOM" <<'PY'
+import re, sys
+dom = open(sys.argv[1], encoding="utf-8").read()
+dom, n = re.subn(r'(<script type="application/json" id="plan-data">).*?(</script>)', r"\1\2", dom, flags=re.S)
+if n != 1:
+    sys.exit("the dump holds %d plan-data blocks" % n)
+open(sys.argv[1], "w", encoding="utf-8").write(dom)
+PY
+}
+
+# dom_py DUMP: run the python on stdin with the dump parsed into `doc`, a tree of El (tag, attrs, kids, parent), every
+# start tag in TAGS, the raw dump in RAW, and the helpers below.
+DOM_PRELUDE=$(cat <<'PY'
+import sys
+from html.parser import HTMLParser
+VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
+class El:
+    def __init__(self, tag, attrs, parent):
+        self.tag, self.attrs, self.parent, self.kids = tag, dict(attrs), parent, []
+    def text(self):
+        return "".join(k if isinstance(k, str) else k.text() for k in self.kids)
+    def all(self, tag=None):
+        for k in self.kids:
+            if isinstance(k, El):
+                if tag is None or k.tag == tag:
+                    yield k
+                yield from k.all(tag)
+    def els(self, tag=None):
+        return list(self.all(tag))
+    def elkids(self):
+        return [k for k in self.kids if isinstance(k, El)]
+    def within(self, other):
+        e = self.parent
+        while e is not None and e is not other:
+            e = e.parent
+        return e is other
+class Build(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.root = El("#doc", [], None)
+        self.cur = self.root
+        self.tags = []
+    def handle_starttag(self, tag, attrs):
+        self.tags.append((tag, attrs))
+        e = El(tag, attrs, self.cur)
+        self.cur.kids.append(e)
+        if tag not in VOID:
+            self.cur = e
+    def handle_startendtag(self, tag, attrs):
+        self.tags.append((tag, attrs))
+        self.cur.kids.append(El(tag, attrs, self.cur))
+    def handle_endtag(self, tag):
+        e = self.cur
+        while e is not None and e.tag != tag:
+            e = e.parent
+        if e is not None and e.parent is not None:
+            self.cur = e.parent
+    def handle_data(self, data):
+        self.cur.kids.append(data)
+RAW = open(sys.argv[1], encoding="utf-8").read()
+_b = Build()
+_b.feed(RAW)
+_b.close()
+doc, TAGS = _b.root, _b.tags
+def norm(t):
+    return " ".join(t.split())
+def need(cond, msg):
+    if not cond:
+        sys.exit(msg)
+def byid(i):
+    found = [e for e in doc.all() if e.attrs.get("id") == i]
+    need(len(found) == 1, "want one #%s, found %d" % (i, len(found)))
+    return found[0]
+MAIN = byid("main")
+def steps():
+    return [d for d in MAIN.els("details") if d.attrs.get("id", "").startswith("step-")]
+PY
+)
+dom_py() { python3 -c "$DOM_PRELUDE"$'\n'"$(cat)" "$@"; }
+
+@test "the header shows coverage criteria questions and checks changes" {
+  needs_chrome
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  # The fixture's rd.md has four requirements and no step names requirement 4, so planHeader counts 3 of 4.
+  dom_py "$DOM" <<'PY'
+h = byid("top")
+need(h.tag == "header" and not h.within(MAIN), "#top is not the header outside main")
+h1 = h.els("h1")
+need(len(h1) == 1 and norm(h1[0].text()) == "Export the report as CSV", "h1: %r" % [norm(e.text()) for e in h1])
+need("HIGH · 4 steps" in norm(h.text()), "no `HIGH · 4 steps` line: %r" % norm(h.text()))
+pills = [u for u in h.els("ul") if u.attrs.get("aria-label") == "Plan summary"]
+need(len(pills) == 1 and "pills" in pills[0].attrs.get("class", "").split(), "want one ul.pills named Plan summary")
+items = pills[0].elkids()
+need(all(li.tag == "li" for li in items), "a pill that isn't an li")
+got = [norm(li.text()) for li in items]
+want = ["3 of 4 requirements covered", "1 open question", "checks change → Decide", "2 of 3 criteria mapped, 1 left out"]
+need(got == want, "pills %r, want %r" % (got, want))
+label = byid("checks-label")
+need(label.tag == "p" and norm(label.text()) == "Checks changes" and label.within(h), "no Checks changes label in the header")
+lists = [u for u in h.els("ul") if u.attrs.get("aria-labelledby") == "checks-label"]
+need(len(lists) == 1, "no Checks changes list")
+rows = [norm(li.text()) for li in lists[0].elkids()]
+need(rows == [".github/workflows/ci.yml: runs the new test file."], "Checks changes: %r" % rows)
+need(not [e for e in h.all() if e.tag in ("h2", "h3", "h4")], "a heading other than the h1 in the header")
+PY
+  rm "${T:?}/ticket.md"
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<'PY'
+pills = [u for u in byid("top").els("ul") if u.attrs.get("aria-label") == "Plan summary"][0]
+got = [norm(li.text()) for li in pills.elkids()]
+need(got == ["3 of 4 requirements covered", "1 open question", "checks change → Decide"], "pills without a ticket: %r" % got)
+PY
+}
+
+@test "the ticket card starts closed and draws ticket text as text" {
+  needs_chrome
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<'PY'
+t = byid("ticket")
+need(t.tag == "details" and "open" not in t.attrs and t.within(MAIN), "the ticket card is not a closed details in main")
+summary = t.elkids()[0]
+need(summary.tag == "summary", "the card's first child is not its summary")
+need([norm(e.text()) for e in summary.els("h2")] == ["Ticket"], "no Ticket h2 in the summary")
+closed = norm(summary.text())
+for want in ("github", "octo/app#12", "Export the report as CSV", "open", "1 left out"):
+    need(want in closed, "the closed row lacks %r: %r" % (want, closed))
+links = [a for a in doc.all("a") if norm(a.text()) == "Open in github"]
+need(len(links) == 1, "want one Open in github link, found %d" % len(links))
+a = links[0]
+need(a.attrs.get("href") == "https://github.com/octo/app/issues/12", "href %r" % a.attrs.get("href"))
+need(a.attrs.get("rel") == "noopener noreferrer", "rel %r" % a.attrs.get("rel"))
+need(not a.within(t) and a.within(t.parent), "the link is not beside the card's details, outside it")
+body = norm("".join(k if isinstance(k, str) else k.text() for k in t.kids[1:]))
+for want in ("People need the report as a file they can open in a spreadsheet.", "P2", "2026-12-02",
+             "AC1", "The report downloads as a CSV file, with commas quoted.", "AC3", "The file opens in Excel without a prompt."):
+    need(want in body, "the open card lacks %r: %r" % (want, body))
+pre = [e for e in t.all() if "summary" in e.attrs.get("class", "").split()]
+need(len(pre) == 1 and pre[0].text() == "People need the report as a file\nthey can open in a spreadsheet.", "the summary is not one pre-line text")
+PY
+  # Ticket text with HTML and Markdown in it, and a javascript: URL.
+  python3 - "$FIX/ticket.md" "$T/ticket.md" <<'PY'
+import sys
+t = open(sys.argv[1], encoding="utf-8").read()
+t = t.replace("> they can open in a spreadsheet.", "> they can open in a spreadsheet. <b>x</b> **y**")
+t = t.replace("- AC1: The report downloads as a CSV file, with commas quoted.", "- AC1: The report downloads <b>x</b> **y**")
+t = t.replace("- **URL:** https://github.com/octo/app/issues/12", "- **URL:** javascript:alert(1)")
+open(sys.argv[2], "w", encoding="utf-8").write(t)
+PY
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<'PY'
+t = byid("ticket")
+need(not [e for e in t.all() if e.tag in ("b", "strong")], "the ticket card holds a b or strong element")
+text = t.text()
+need("spreadsheet. <b>x</b> **y**" in text and "The report downloads <b>x</b> **y**" in text, "the ticket's HTML isn't shown as text")
+need(not [a for a in doc.all("a") if norm(a.text()).startswith("Open in")], "a javascript: ticket URL drew a link")
+need(not t.parent.els("a"), "the ticket card holds a link")
+PY
+}
+
+@test "a ticketUrl that differs from ticket.md's URL draws no link" {
+  needs_chrome
+  render
+  [ "$status" -eq 0 ]
+  python3 - "$PAGE" <<'PY'
+import json, re, sys
+page = open(sys.argv[1], encoding="utf-8").read()
+m = re.search(r'<script type="application/json" id="plan-data">(.*?)</script>', page, re.S)
+data = json.loads(m.group(1))
+assert data["ticketUrl"] == "https://github.com/octo/app/issues/12", data["ticketUrl"]
+data["ticketUrl"] = "https://example.invalid/other"
+text = json.dumps(data).replace("<", "\\u003c")
+open(sys.argv[1], "w", encoding="utf-8").write(page[:m.start(1)] + text + page[m.end(1):])
+PY
+  [ "$(data_json "$PAGE" | jq -r .ticketUrl)" = https://example.invalid/other ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<'PY'
+byid("ticket")
+need(not [a for a in doc.all("a") if norm(a.text()).startswith("Open in")], "a link was drawn for a ticketUrl ticket.md doesn't hold")
+hrefs = [a.attrs.get("href") for a in doc.all("a")]
+need("https://example.invalid/other" not in hrefs and "https://github.com/octo/app/issues/12" not in hrefs, "a ticket URL link: %r" % hrefs)
+PY
+}
+
+@test "each step card shows its fields files requirements diff and findings" {
+  needs_chrome
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<'PY'
+plan = byid("plan")
+cards = steps()
+need([c.attrs["id"] for c in cards] == ["step-1", "step-2", "step-3", "step-4"], "cards: %r" % [c.attrs["id"] for c in cards])
+need(all(c.within(plan) and "open" not in c.attrs for c in cards), "a step card is open or outside The plan")
+titles = ["1. Add the CSV route", "2. Use the writer", "3. Name the columns", "4. Document the route step-four-control"]
+waits = ["", "after step 1", "", "after step 3"]
+for c, title, wait in zip(cards, titles, waits):
+    s = c.elkids()[0]
+    need(s.tag == "summary", "%s: no summary first" % c.attrs["id"])
+    need([norm(e.text()) for e in s.els("h3")] == [title], "%s: title %r" % (c.attrs["id"], [norm(e.text()) for e in s.els("h3")]))
+    rest = norm(s.text()).replace(title, "", 1).strip()
+    need(rest == wait, "%s: summary says %r, want %r" % (c.attrs["id"], rest, wait))
+def fields(card):
+    dls = card.els("dl")
+    need(len(dls) == 1, "%s: want one dl" % card.attrs["id"])
+    kids = dls[0].elkids()
+    need([k.tag for k in kids] == ["dt", "dd"] * (len(kids) // 2), "%s: the dl isn't dt, dd pairs" % card.attrs["id"])
+    return [(norm(kids[i].text()), kids[i + 1]) for i in range(0, len(kids), 2)]
+f1, f2, f3, f4 = (fields(c) for c in cards)
+need([n for n, _ in f1] == ["Why", "Commit", "Reuses", "Convention", "Trade-off", "Kind", "Files", "Requirements"], "step 1 fields %r" % [n for n, _ in f1])
+need([n for n, _ in f2] == ["Why", "Depends on", "Commit", "Kind", "Files", "Requirements", "Findings"], "step 2 fields %r" % [n for n, _ in f2])
+need([n for n, _ in f4] == ["Why", "Depends on", "Commit", "Kind", "Files", "Requirements"], "step 4 fields %r" % [n for n, _ in f4])
+d1, d2, d3 = dict(f1), dict(f2), dict(f3)
+for got, want in ((d1["Why"], "the report needs a route that answers with a file."), (d1["Commit"], "Add the CSV route"),
+                  (d1["Reuses"], "`app/report.py:12` load(path)"), (d1["Convention"], "the standard library csv module, as research.md recommends."),
+                  (d1["Trade-off"], "slower on large reports, simpler to read."), (d1["Kind"], "backend"),
+                  (d2["Depends on"], "step 1"), (d2["Commit"], "Quote fields with the csv writer"), (d2["Kind"], "backend, tests")):
+    need(norm(got.text()) == want, "a field says %r, want %r" % (norm(got.text()), want))
+def items(dd):
+    uls = dd.elkids()
+    need(len(uls) == 1 and uls[0].tag == "ul" and all(li.tag == "li" for li in uls[0].elkids()), "not one ul of li: %r" % norm(dd.text()))
+    return uls[0].elkids()
+def file_row(li):
+    spans = li.elkids()
+    path = "".join(k for k in li.kids if isinstance(k, str)).strip()
+    if not spans:
+        return ("", "", path)
+    need(len(spans) == 2 and spans[0].attrs.get("aria-hidden") == "true" and spans[1].attrs.get("class") == "sr-only", "a file row's mark and word: %r" % norm(li.text()))
+    return (spans[0].text(), spans[1].text(), path)
+got = [file_row(li) for li in items(d2["Files"])]
+want = [("M", "modified", "app/report.py"), ("A", "added", "tests/test_report.py"), ("D −12", "deleted, 12 lines", "app/legacy.py"),
+        ("D", "deleted", "assets/logo.png"), ("?", "not in files.tsv", "docs/unlisted.md")]
+need(got == want, "step 2 files %r" % got)
+need([file_row(li) for li in items(d1["Files"])] == [("M", "modified", "app/report.py"), ("A", "added", "app/routes.py")], "step 1 files")
+need([file_row(li) for li in items(d3["Files"])] == [("R", "renamed", "app/columns.py")], "step 3 files")
+need([norm(li.text()) for li in items(d2["Requirements"])] == ["2. Quoting"], "step 2 requirements")
+need([norm(li.text()) for li in items(dict(f4)["Requirements"])] == ["3. Header row"], "step 4 requirements")
+need([norm(li.text()) for li in items(d2["Findings"])] == ["[IMPORTANT] L1 Writer named but not used"], "step 2 findings %r" % norm(d2["Findings"].text()))
+need(not [n for c in (f1, f3, f4) for n, _ in c if n == "Findings"], "round 1's T2 (outside every step) was drawn in a card")
+# A Sketch or Diff is a pre region of its own; step 2's Why holds a pre region too, which code() skips by its label.
+def code(card):
+    return [p for p in card.els("pre") if p.attrs.get("role") == "region" and ", code block " not in p.attrs.get("aria-label", "")]
+diff = code(cards[1])
+need(len(diff) == 1 and diff[0].attrs.get("aria-label") == "Diff, step 2", "step 2: want one Diff pre")
+lines = diff[0].els("span")
+need([s.text() for s in lines] == [" def export(rows):", "-    return join(rows)", "+    return writer(rows)"], "diff lines %r" % [s.text() for s in lines])
+need([s.attrs.get("class") for s in lines] == ["ctx", "del", "add"], "diff line classes %r" % [s.attrs.get("class") for s in lines])
+sketch = code(cards[0])
+need(len(sketch) == 1 and sketch[0].attrs.get("aria-label") == "Sketch, step 1", "step 1: want one Sketch pre")
+need(sketch[0].els("code") and sketch[0].text() == "def export(rows):\n    return rows", "sketch %r" % sketch[0].text())
+need(not code(cards[2]) and not code(cards[3]), "steps 3 and 4 have no code")
+PY
+}
+
+@test "every http link carries rel noopener noreferrer" {
+  needs_chrome
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<'PY'
+docs = [a for a in byid("plan").all("a") if a.attrs.get("href") == "https://example.com/docs"]
+need(len(docs) == 1 and norm(docs[0].text()) == "docs", "no approach link to https://example.com/docs")
+web = [a for a in doc.all("a") if a.attrs.get("href", "").strip().lower().startswith("http")]
+need(len(web) >= 2, "want the approach's and the ticket's links, found %d" % len(web))
+bad = [a.attrs.get("href") for a in web if a.attrs.get("rel") != "noopener noreferrer"]
+need(not bad, "links without rel noopener noreferrer: %r" % bad)
+PY
+}
+
+@test "a code block or table in Markdown scrolls in its own named region" {
+  needs_chrome
+  # A raw table in the approach too, so the helper's table wrap is drawn by a field this page draws.
+  python3 - "$T/plan.md" <<'PY'
+import sys
+p = open(sys.argv[1], encoding="utf-8").read()
+old = "The writer follows the [docs](https://example.com/docs)."
+assert old in p
+p = p.replace(old, old + " <table><tr><td>t</td></tr></table>", 1)
+open(sys.argv[1], "w", encoding="utf-8").write(p)
+PY
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<'PY'
+def region(name):
+    found = [e for e in doc.all() if e.attrs.get("aria-label") == name]
+    need(len(found) == 1, "want one region named %r, found %d" % (name, len(found)))
+    e = found[0]
+    need(e.attrs.get("role") == "region" and e.attrs.get("tabindex") == "0", "%r: role %r tabindex %r" % (name, e.attrs.get("role"), e.attrs.get("tabindex")))
+    return e
+why = region("Why, step 2, code block 1")
+need(why.tag == "pre" and why.text() == "x = 1", "the code block's region isn't the pre itself: %r %r" % (why.tag, why.text()))
+need(why.within(byid("step-2")), "the code block's region isn't in step 2's card")
+table = region("Approach, table 1")
+need(table.tag == "div" and [k.tag for k in table.elkids()] == ["table"], "the table's region doesn't hold the table")
+risk = region("Risk 1, table 1")
+need(risk.tag == "div" and [k.tag for k in risk.elkids()] == ["table"] and risk.within(byid("risks")), "the first risk's table isn't in its region")
+need(not [p for p in MAIN.all("pre") if p.parent.attrs.get("role") != "region" and p.attrs.get("role") != "region"], "a pre outside a region")
+need(not [t for t in MAIN.all("table") if t.parent.attrs.get("role") != "region"], "a table outside a region")
+for name in ("Sketch, step 1", "Diff, step 2"):
+    need(region(name).tag == "pre", "%s is not a pre region" % name)
+PY
+}
+
+@test "the page draws with files.tsv rd.md or survivors.md missing" {
+  needs_chrome
+  for gone in files.tsv rd.md plan-review/round-1/survivors.md 'files.tsv rd.md plan-review/round-1/survivors.md'; do
+    rm -rf "${T:?}"; cp -R "$FIX" "$T"
+    for f in $gone; do rm "${T:?}/${f:?}"; done
+    render
+    [ "$status" -eq 0 ]
+    dump_dom "$PAGE"
+    echo "without $gone"
+    dom_py "$DOM" <<'PY'
+need([norm(e.text()) for e in byid("top").els("h1")] == ["Export the report as CSV"], "no h1")
+need("approach-positive-control" in MAIN.text(), "no approach")
+cards = steps()
+need(len(cards) == 4, "%d step cards" % len(cards))
+need("step-four-control" in norm(cards[3].elkids()[0].text()), "step 4's card title lacks step-four-control")
+need("history-positive-control" in MAIN.text(), "no history")
+PY
+  done
+}
+
+@test "the page draws with rd.md ticket.md and files.tsv empty" {
+  needs_chrome
+  : > "$T/rd.md"; : > "$T/ticket.md"; : > "$T/files.tsv"
+  render
+  [ "$status" -eq 0 ]
+  # A zero-byte file reaches the page as "", not null as a missing one does.
+  [ "$(data_json "$PAGE" | jq -c '[.rd, .ticket, .files, .ticketUrl]')" = '["","","",null]' ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<'PY'
+need([norm(e.text()) for e in byid("top").els("h1")] == ["Export the report as CSV"], "no h1")
+ids = {e.attrs.get("id") for e in doc.all()}
+need("ticket" not in ids, "a ticket card from an empty ticket.md")
+need("criteria" not in ids, "a criteria section from an empty rd.md")
+need("A added" not in byid("files").text(), "a files.tsv legend from an empty files.tsv")
+need(not [a for a in doc.all("a") if a.attrs.get("href") in ("#ticket", "#criteria")], "the nav links an absent section")
+cards = steps()
+need(len(cards) == 4 and "step-four-control" in norm(cards[3].elkids()[0].text()), "the step cards aren't drawn")
+need("history-positive-control" in MAIN.text(), "no history")
+PY
+}
+
+@test "a 600-line plan and a 900-character ticket summary render" {
+  needs_chrome
+  python3 - "$T" <<'PY'
+import sys
+d = sys.argv[1]
+path = d + "/plan.md"
+plan = open(path, encoding="utf-8").read()
+steps = "".join("%d. **Step %d%s** — `docs/s%d.md` · requirements: 4\n   - Why: step %d of many.\n   - Depends on: none\n"
+                "   - Commit: Step %d\n   - Kind: docs\n   - Trade-off: none.\n"
+                % (n, n, " last-step-control" if n == 95 else "", n, n, n) for n in range(5, 96))
+assert plan.count("\n## Docs\n") == 1
+open(path, "w", encoding="utf-8").write(plan.replace("\n## Docs\n", "\n" + steps + "\n## Docs\n"))
+summary = ("summary-start-control " + "a long ticket summary " * 50)[:879] + "x summary-end-control"
+assert len(summary) == 900
+path = d + "/ticket.md"
+ticket = open(path, encoding="utf-8").read()
+old = "> People need the report as a file\n> they can open in a spreadsheet.\n"
+assert ticket.count(old) == 1
+open(path, "w", encoding="utf-8").write(ticket.replace(old, "> " + summary + "\n"))
+open(d + "/summary.txt", "w", encoding="utf-8").write(summary)
+PY
+  [ "$(wc -l < "$T/plan.md")" -ge 600 ]
+  render
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+  round_trips "$PAGE" "$T"
+  dump_dom "$PAGE"
+  dom_py "$DOM" "$T/summary.txt" <<'PY'
+cards = steps()
+need(len(cards) == 95, "%d step cards" % len(cards))
+need("95. Step 95 last-step-control" in norm(cards[-1].elkids()[0].text()), "the last card is %r" % norm(cards[-1].elkids()[0].text()))
+summary = open(sys.argv[2], encoding="utf-8").read()
+got = [norm(p.text()) for p in byid("ticket").all("p") if p.attrs.get("class") == "summary"]
+need(got == [summary], "the ticket summary is %r" % [len(g) for g in got])
+need("history-positive-control" in MAIN.text(), "no history")
+PY
+}
+
+@test "hostile input never runs in the page with or without the CSP" {
+  needs_chrome
+  python3 - "$T" <<'PY'
+import sys
+d = sys.argv[1]
+on = "document.body.append('PW'+'NED')"
+payload = ('<img src=x onerror="%s"> <svg onload="%s"></svg> [x](javascript:%s) [y](data:text/html;base64,PHA+eDwvcD4=) '
+           '<iframe srcdoc="<p>x</p>"></iframe> <form action="javascript:%s"><button>go</button></form>') % (on, on, on, on)
+def edit(name, pairs):
+    path = "%s/%s" % (d, name)
+    text = open(path, encoding="utf-8").read()
+    for old, new in pairs:
+        assert text.count(old) == 1, (name, old)
+        text = text.replace(old, new)
+    open(path, "w", encoding="utf-8").write(text)
+edit("plan.md", [
+    ("[docs](https://example.com/docs).", "[docs](https://example.com/docs). ok-approach " + payload),
+    ("answers with a file.", "answers with a file. ok-why " + payload),
+    ("simpler to read.", "simpler to read. ok-tradeoff " + payload),
+    ("flag? (recommended:", "flag? ok-decide %s (recommended:" % payload),
+    ("slow to build", "slow to build ok-risk " + payload),
+    ("the CSV route and its columns.", "the CSV route and its columns. ok-docs " + payload),
+    ("history-positive-control (answers", "history-positive-control ok-history %s (answers" % payload),
+])
+edit("ticket.md", [("> they can open in a spreadsheet.", "> they can open in a spreadsheet. ok-ticket " + payload)])
+PY
+  render
+  [ "$status" -eq 0 ]
+  python3 - "$PAGE" "$T/no-csp.html" <<'PY'
+import re, sys
+page = open(sys.argv[1], encoding="utf-8").read()
+page, n = re.subn(r'<meta http-equiv="Content-Security-Policy" content="[^"]*">\n', "", page)
+assert n == 1, n
+open(sys.argv[2], "w", encoding="utf-8").write(page)
+PY
+  for p in "$PAGE" "$T/no-csp.html"; do
+    dump_dom "$p"
+    echo "page: $p"
+    dom_py "$DOM" <<'PY'
+need("PWNED" not in RAW, "a handler ran: PWNED is in the page")
+bad = [t for t, _ in TAGS if t in ("iframe", "form", "img", "svg")]
+need(not bad, "hostile elements in the page: %r" % bad)
+handlers = [(t, k) for t, attrs in TAGS for k, _ in attrs if k.lower().startswith("on")]
+need(not handlers, "handler attributes: %r" % handlers)
+links = [v for _, attrs in TAGS for k, v in attrs if k == "href" and "".join((v or "").split()).lower().startswith(("javascript:", "data:"))]
+need(not links, "javascript: or data: links: %r" % links)
+text = MAIN.text()
+for word in ("approach-positive-control", "history-positive-control", "ok-approach", "ok-why", "ok-tradeoff", "ok-decide",
+             "ok-risk", "ok-docs", "ok-history", "ok-ticket"):
+    need(word in text, "the page didn't draw %s" % word)
+PY
+  done
+}
+
+@test "the page draws its sections in the reviewed order" {
+  needs_chrome
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<'PY'
+heads = [(e.tag, norm(e.text())) for e in doc.all() if e.tag in ("h1", "h2", "h3", "h4", "h5", "h6")]
+want = [("h1", "Export the report as CSV"), ("h2", "Ticket"), ("h2", "The plan"), ("h3", "Design"), ("h3", "Build waves"),
+        ("h3", "1. Add the CSV route"), ("h3", "2. Use the writer"), ("h3", "3. Name the columns"),
+        ("h3", "4. Document the route step-four-control"), ("h2", "Ticket criteria → requirements → steps"),
+        ("h2", "What you need to decide"), ("h2", "Top risks"), ("h2", "File changes"), ("h2", "The rest of the plan"),
+        ("h3", "Docs"), ("h3", "Accessibility"), ("h3", "Security"), ("h3", "Lessons"), ("h3", "Checks changes"),
+        ("h2", "Plan history"), ("h3", "Changes in round 2")]
+need(heads == want, "headings %r" % heads)
+# The sections themselves, in main in that order.
+order = [e.attrs.get("id") for e in MAIN.all() if e.attrs.get("id") in ("ticket", "plan", "criteria", "decide", "risks", "files", "rest", "history")]
+need(order == ["ticket", "plan", "criteria", "decide", "risks", "files", "rest", "history"], "sections %r" % order)
+design = byid("design")
+lists = {u.attrs.get("aria-labelledby"): [norm(li.text()) for li in u.elkids()] for u in design.els("ul")}
+need(lists.get("flow-label") == ["browser → report route: GET /report.csv", "report route → csv writer: writes the rows"], "flow %r" % lists.get("flow-label"))
+need(lists.get("contract-label") == ["Endpoint: GET /report.csv", "Response (backend): the rows as CSV, with a header row"], "contract %r" % lists.get("contract-label"))
+waves = byid("waves").els("ul")
+need(len(waves) == 1 and [norm(li.text()) for li in waves[0].elkids()] == ["wave 1: step 1 ‖ step 3", "wave 2: step 2 ‖ step 4"], "waves")
+PY
+}
+
+@test "a wrapped Approach is drawn whole, its continuation line included" {
+  needs_chrome
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  # The fixture's Approach goes on to an indented second line; the page draws both lines as one paragraph.
+  dom_py "$DOM" <<'PY'
+plan = byid("plan")
+md = [k for k in plan.elkids() if k.tag == "div" and "md" in k.attrs.get("class", "").split()]
+need(len(md) == 1, "want one approach div.md in #plan, found %d" % len(md))
+want = ("Four steps: the route first, then the writer, the column names and the docs. approach-positive-control. "
+        "The writer follows the docs. The wrapped line ends approach-continuation-control.")
+need(norm(md[0].text()) == want, "approach %r" % norm(md[0].text()))
+PY
+}
+
+@test "the criteria decide risks files rest and history sections show their rows" {
+  needs_chrome
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<'PY'
+crit = byid("criteria")
+need(crit.tag == "section" and crit.within(MAIN), "#criteria is not a section in main")
+need([norm(e.text()) for e in crit.els("h2")] == ["Ticket criteria → requirements → steps"], "criteria heading")
+tables = crit.els("table")
+need(len(tables) == 1, "want one criteria table")
+t = tables[0]
+box = t.parent
+need(box.tag == "div" and box.attrs.get("role") == "region" and box.attrs.get("tabindex") == "0"
+     and box.attrs.get("aria-labelledby") == "criteria-caption" and "scroll" in box.attrs.get("class", "").split(), "the table is not in its named region")
+caps = t.els("caption")
+need(len(caps) == 1 and caps[0].attrs.get("id") == "criteria-caption" and norm(caps[0].text()), "no criteria caption")
+ths = t.els("th")
+need(ths and all(th.attrs.get("scope") == "col" for th in ths), "headers without scope=col")
+need([norm(th.text()) for th in ths] == ["Mark", "Criterion", "Requirements", "Steps", "Text"], "headers %r" % [norm(th.text()) for th in ths])
+rows = [[norm(td.text()) for td in tr.els("td")] for tr in t.els("tr") if tr.els("td")]
+want = [["✓", "AC1", "1, 2", "steps 1, 2; waits on step 1", "The report downloads as a CSV file, with commas quoted."],
+        ["✓", "AC2", "3", "steps 3, 4; waits on step 3", "The header row names every column."],
+        ["−", "AC3", "", "", "left out: not in this release"],
+        ["!", "", "4", "no step", "Encoding"]]
+need(rows == want, "criteria rows %r" % rows)
+dec = byid("decide")
+need(dec.tag == "details" and dec.within(MAIN), "#decide is not a details")
+need([norm(li.text()) for li in dec.els("li")] == ["Ship the route behind a flag? (recommended: yes, off by default)"], "decide %r" % norm(dec.text()))
+risks = byid("risks")
+items = [li for u in risks.els("ul") if u.parent is risks for li in u.elkids()]
+need(len(items) == 3, "want three risks, found %d" % len(items))
+got = [norm(li.text()) for li in items]
+need(got == ["A large report is slow to build ab. step 1", "The docs may drift from the tests. steps 2, 4", "A renamed column breaks old imports. step 3"], "risks %r" % got)
+need("fourth risk" not in risks.text(), "a fourth risk was drawn")
+files = byid("files")
+need("A added · M modified · R renamed · D deleted, with the lines removed · ? not in files.tsv" in norm(files.text()), "no legend")
+fl = [u for u in files.els("ul")]
+need(len(fl) == 1, "want one File changes list")
+got = [norm(li.text()) for li in fl[0].elkids()]
+# Each row is fileItem's: the mark, its hidden word, then the path.
+want = ["Mmodified app/report.py", "Aadded app/routes.py", "Aadded tests/test_report.py", "D −12deleted, 12 lines app/legacy.py",
+        "Ddeleted assets/logo.png", "?not in files.tsv docs/unlisted.md", "Rrenamed app/columns.py", "Aadded docs/export.md"]
+need(got == want, "files %r" % got)
+rest = byid("rest")
+sub = {}
+cur = None
+for e in rest.all():
+    if e.tag == "h3": cur = norm(e.text()); sub[cur] = []
+    elif e.tag == "li" and cur: sub[cur].append(norm(e.text()))
+need(sub == {"Docs": ["docs/export.md: the CSV route and its columns."],
+             "Accessibility": ["The download link is a native link with its file name as its text."],
+             "Security": ["report rows: written as CSV, never run."],
+             "Lessons": ["A writer that joined fields by hand broke on commas (history.md)."],
+             "Checks changes": [".github/workflows/ci.yml: runs the new test file."]}, "rest %r" % sub)
+hist = byid("history")
+need([norm(e.text()) for e in hist.els("h3")] == ["Changes in round 2"], "history rounds")
+need([norm(li.text()) for li in hist.els("li")] == ["Step 2: the writer quotes every field (answers L1)",
+     "Tests: the empty report is covered, history-positive-control (answers T2)"], "history bullets %r" % [norm(li.text()) for li in hist.els("li")])
+need("Round 1 findings: L1, T2" in norm(hist.text()), "no round 1 finding IDs")
+PY
+  # Without a ticket: a row per requirement, the unnamed one marked !.
+  rm "${T:?}/ticket.md"
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<'PY'
+crit = byid("criteria")
+need([norm(e.text()) for e in crit.els("h2")] == ["Requirements → steps"], "no-ticket heading %r" % [norm(e.text()) for e in crit.els("h2")])
+rows = [[norm(td.text()) for td in tr.els("td")] for tr in crit.els("tr") if tr.els("td")]
+want = [["", "", "1", "step 1", "A CSV route"], ["", "", "2", "step 2; waits on step 1", "Quoting"],
+        ["", "", "3", "steps 3, 4; waits on step 3", "Header row"], ["!", "", "4", "no step", "Encoding"]]
+need(rows == want, "no-ticket rows %r" % rows)
+PY
+  # Nothing to show: no Decide, risks or the rest's sections, no rd.md and no ticket. Those sections aren't drawn.
+  rm "${T:?}/rd.md"
+  python3 - "$T/plan.md" <<'PY'
+import re, sys
+p = open(sys.argv[1], encoding="utf-8").read()
+p = p.replace("- **Decide:** Ship the route behind a flag? (recommended: yes, off by default)", "- **Decide:** none")
+p, n = re.subn(r"^## Docs\n.*?(?=^## Flow\n)", "", p, flags=re.S | re.M)
+assert n == 1
+p, n = re.subn(r"^## Risks and open questions\n.*?(?=^## Changes)", "", p, flags=re.S | re.M)
+assert n == 1
+open(sys.argv[1], "w", encoding="utf-8").write(p)
+PY
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<'PY'
+ids = {e.attrs.get("id") for e in doc.all()}
+for gone in ("criteria", "decide", "risks", "rest"):
+    need(gone not in ids, "#%s is drawn with nothing to show" % gone)
+for kept in ("plan", "files", "history"):
+    need(kept in ids, "#%s is missing" % kept)
+nav = [a.attrs.get("href") for a in doc.all("a") if a.within(doc.els("nav")[0])]
+need(not [h for h in nav if h in ("#criteria", "#decide", "#risks", "#rest")], "the nav links a section that isn't drawn: %r" % nav)
+PY
+}
+
+@test "folds start as specified and the nav lists every section and step" {
+  needs_chrome
+  grep -qE '^\.skip:focus-visible \{[^}]*left: ' "$TEMPLATES/plan.html"
+  grep -qE '^\.skip \{[^}]*position: absolute; left: -10000px' "$TEMPLATES/plan.html"
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<'PY'
+body = doc.els("body")[0]
+first = body.elkids()[0]
+need(first.tag == "a" and first.attrs.get("class") == "skip" and first.attrs.get("href") == "#main"
+     and norm(first.text()) == "Skip to the plan", "the body's first element is not the skip link: %r" % first.tag)
+mains = doc.els("main")
+need(len(mains) == 1 and mains[0].attrs.get("id") == "main" and mains[0].attrs.get("tabindex") == "-1", "want one main#main tabindex=-1")
+folds = doc.els("details")
+need(all(d.elkids() and d.elkids()[0].tag == "summary" for d in folds), "a details without its summary first")
+state = {d.attrs.get("id"): "open" in d.attrs for d in folds}
+want = {"ticket": False, "design": True, "waves": True, "step-1": False, "step-2": False, "step-3": False, "step-4": False,
+        "decide": True, "risks": True, "files": False, "rest": False, "history": False}
+need(state == want, "folds %r" % state)
+navs = doc.els("nav")
+need(len(navs) == 1 and navs[0].attrs.get("aria-label") == "Plan sections", "want one nav named Plan sections")
+nav = navs[0]
+hrefs = [a.attrs.get("href") for a in nav.els("a")]
+need(hrefs == ["#ticket", "#plan", "#design", "#waves", "#step-1", "#step-2", "#step-3", "#step-4", "#criteria", "#decide",
+               "#risks", "#files", "#rest", "#history"], "nav links %r" % hrefs)
+# A link's focus goes to its target's first child: a fold's summary, left in the Tab order (no tabindex on the
+# details), or a section's h2 with tabindex -1.
+for h in hrefs:
+    t = byid(h[1:])
+    f = t.elkids()[0]
+    if t.tag == "details":
+        need("tabindex" not in t.attrs and f.tag == "summary" and "tabindex" not in f.attrs, "%s's summary is out of the Tab order" % h)
+    else:
+        need(f.tag == "h2" and f.attrs.get("tabindex") == "-1", "%s's heading is not focusable as a target" % h)
+texts = [norm(a.text()) for a in nav.els("a")]
+need(texts[4] == "1. Add the CSV route" and texts[1] == "The plan", "nav link texts %r" % texts)
+buttons = nav.els("button")
+need([(b.attrs.get("type"), norm(b.text())) for b in buttons] == [("button", "Expand all"), ("button", "Collapse all")], "buttons")
+need([e for e in nav.all() if e.attrs.get("role") == "status"], "no status element in the nav")
+levels = [int(e.tag[1]) for e in doc.all() if e.tag in ("h1", "h2", "h3", "h4", "h5", "h6")]
+need(levels[0] == 1 and all(b <= a + 1 for a, b in zip(levels, levels[1:])), "a heading level skips: %r" % levels)
+PY
+  # Opened at #step-3, its card and every fold around it are open; the other cards stay closed.
+  dump_dom "$PAGE" "#step-3"
+  dom_py "$DOM" <<'PY'
+s3 = byid("step-3")
+need("open" in s3.attrs, "#step-3 is closed")
+e = s3.parent
+while e is not None:
+    need(e.tag != "details" or "open" in e.attrs, "a fold around #step-3 is closed")
+    e = e.parent
+need(not ["open" in d.attrs for d in steps() if d is not s3].count(True), "another step card opened")
+PY
+}
+
+# ---- The page in a live headless Chrome, driven over the DevTools protocol by node (keys and scrolling, which a
+# --dump-dom run can't do)
+
+# needs_node: skip the case without a node that has the global WebSocket and fetch CDP_JS uses (node 22 and later).
+needs_node() {
+  command -v node >/dev/null || skip "no node"
+  node -e 'process.exit(typeof WebSocket === "function" && typeof fetch === "function" ? 0 : 1)' ||
+    skip "node $(node --version) has no global WebSocket or fetch; the live cases need node 22 or later"
+}
+
+# live MODE [ARG]: run CDP_JS's MODE checks on $PAGE in a headless Chrome with its own profile. ARG is the spy mode's
+# width (1280 or 320); tab and reflow ignore it. The script kills Chrome when it ends, and after 60 s fails with
+# `chrome timed out`; fd 3 is closed so a left-over process can't hold bats.
+CDP_JS=$(cat <<'JS'
+import { spawn } from 'node:child_process'
+import { readFileSync } from 'node:fs'
+const [chrome, profile, url, mode, arg] = process.argv.slice(1)
+const args = ['--headless', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', 'about:blank']
+if (process.getuid?.() === 0) args.push('--no-sandbox')
+const proc = spawn(chrome, args, { stdio: 'ignore' })
+const sleep = ms => new Promise(r => setTimeout(r, ms))
+const end = (code, msg) => { if (msg) console.log(msg); proc.kill('SIGKILL'); process.exit(code) }
+setTimeout(() => end(1, 'chrome timed out'), 60000)
+let port = null
+for (let i = 0; i < 200 && port === null; i++) {
+  try { port = readFileSync(`${profile}/DevToolsActivePort`, 'utf8').split('\n')[0] } catch { await sleep(100) }
+}
+if (port === null) end(1, 'chrome wrote no DevToolsActivePort')
+let page
+for (let i = 0; i < 100 && !page; i++) {
+  try { page = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find(t => t.type === 'page') } catch { await sleep(100) }
+}
+const ws = new WebSocket(page.webSocketDebuggerUrl)
+await new Promise(r => ws.addEventListener('open', r))
+let id = 0
+const pending = new Map()
+const loads = []
+ws.addEventListener('message', ev => {
+  const m = JSON.parse(ev.data)
+  if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id) }
+  else if (m.method === 'Page.loadEventFired') loads.splice(0).forEach(r => r())
+})
+const send = (method, params = {}) => new Promise((res, rej) => {
+  const i = ++id
+  pending.set(i, m => (m.error ? rej(new Error(JSON.stringify(m.error))) : res(m.result)))
+  ws.send(JSON.stringify({ id: i, method, params }))
+})
+const js = async expr => {
+  const r = await send('Runtime.evaluate', { expression: expr, returnByValue: true })
+  if (r.exceptionDetails) end(1, `page threw: ${JSON.stringify(r.exceptionDetails).slice(0, 300)}`)
+  return r.result.value
+}
+const size = (w, h) => send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false })
+const go = async (hash = '') => {
+  await send('Page.navigate', { url: 'about:blank' })
+  await sleep(100)
+  const loaded = new Promise(r => loads.push(r))
+  await send('Page.navigate', { url: url + hash })
+  await loaded
+  await sleep(300)
+}
+const key = async (key, code, vk, text) => {
+  await send('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', key, code, windowsVirtualKeyCode: vk, text })
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: vk })
+  await sleep(60)
+}
+const tab = () => key('Tab', 'Tab', 9)
+const enter = () => key('Enter', 'Enter', 13, '\r')
+await send('Page.enable')
+const fails = []
+// The nav links marked current, joined, so two marked links never read as one.
+const current = () => js(`[...document.querySelectorAll('nav a[aria-current="true"]')].map(a => a.getAttribute('href')).join(' ')`)
+// until: poll the marked link every 50 ms for up to 3 s; false, with a failure, if it never reads `want`.
+const until = async (want, label) => {
+  let got = ''
+  for (const t0 = Date.now(); Date.now() - t0 < 3000; await sleep(50)) {
+    got = await current()
+    if (got === want) return true
+  }
+  fails.push(`${label}: ${got || 'nothing'} is current, not ${want}`)
+  return false
+}
+// settle: wait until two reads of scrollY 100 ms apart agree, for up to 3 s.
+const settle = async () => {
+  let was = await js('scrollY')
+  for (const t0 = Date.now(); Date.now() - t0 < 3000;) {
+    await sleep(100)
+    const now = await js('scrollY')
+    if (now === was) return
+    was = now
+  }
+}
+
+if (mode === 'tab') {
+  await size(1280, 800)
+  await go()
+  const held = await js(`[...document.querySelectorAll('details[tabindex]')].map(d => d.id)`)
+  if (held.length > 0) fails.push(`folds with a tabindex, which takes their summary out of the Tab order: ${held}`)
+  // Tab through the page once, noting each summary that takes focus.
+  await js(`window.qSum = [...document.querySelectorAll('summary')]; window.qSeen = new Set(); 0`)
+  const total = await js('qSum.length')
+  for (let i = 0; i < 300; i++) {
+    await tab()
+    const wrapped = await js(`(() => { const e = document.activeElement; if (qSeen.has(e)) return true; qSeen.add(e); return false })()`)
+    if (wrapped) break
+  }
+  const missed = await js(`qSum.filter(s => !qSeen.has(s)).map(s => s.parentElement.id)`)
+  if (total === 0) fails.push('no summary on the page')
+  if (missed.length > 0) fails.push(`summaries Tab never reaches: ${missed}`)
+  // Following each nav link by keyboard focuses something named, in its target, and marks exactly that link: the
+  // innermost target for the links inside #plan.
+  const hrefs = await js(`[...document.querySelectorAll('nav a')].map(a => a.getAttribute('href'))`)
+  for (const href of hrefs) {
+    await js(`document.querySelector('nav a[href="${href}"]').focus(); 0`)
+    await enter()
+    const got = await js(`(() => { const e = document.activeElement, t = document.getElementById(${JSON.stringify(href.slice(1))})
+      const name = (e.getAttribute('aria-label') || e.textContent || '').trim()
+      return { tag: e.localName, name: name.slice(0, 40), inTarget: t !== null && t.contains(e) } })()`)
+    if (got.tag === 'body' || got.name === '' || !got.inTarget) fails.push(`${href} focuses ${got.tag} "${got.name}"${got.inTarget ? '' : ', outside its target'}`)
+    await until(href, `following ${href} by Enter`)
+  }
+  // The skip link focuses main itself through the page's own handler, which Chrome's focus on a focusable fragment
+  // target would otherwise hide: Enter on it with the browser's navigation prevented, and the page opened at #main read
+  // at DOMContentLoaded, once the page code has run and before Chrome focuses the target.
+  await js(`addEventListener('click', e => e.preventDefault(), { once: true }); document.querySelector('a.skip').focus(); 0`)
+  await enter()
+  let at = await js('document.activeElement.localName')
+  if (at !== 'main') fails.push(`Enter on the skip link focuses ${at}, not main`)
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: `addEventListener('DOMContentLoaded', () => { window.qReady = document.activeElement.localName })` })
+  await go('#main')
+  at = await js('window.qReady')
+  if (at !== 'main') fails.push(`opening the page at #main focuses ${at}, not main`)
+} else if (mode === 'spy') {
+  // At one size (ARG), with the folds as they load. A distinguishing check fails unless the Scrolled rule gives a
+  // link other than the followed one; a smoke check is one where both rules agree.
+  const sizes = { 1280: [1280, 800], 320: [320, 640] }
+  if (sizes[arg] === undefined) end(1, `unknown spy size ${arg}`)
+  const [w, h] = sizes[arg]
+  const other = sizes[arg === '1280' ? 320 : 1280]
+  const L = s => `${w}: ${s}`
+  const link = href => `document.querySelector('nav a[href="${href}"]')`
+  // The Scrolled rule, as this test computes it: the first link at the top, the last at the end, else the last whose
+  // target starts at or above a line a tenth of the way down the window.
+  const scrolled = () => js(`(() => { const a = [...document.querySelectorAll('nav a')].map(x => x.getAttribute('href'))
+    if (scrollY === 0) return a[0]
+    if (scrollY + innerHeight >= document.documentElement.scrollHeight - 2) return a[a.length - 1]
+    let at = a[0]
+    for (const x of a) if (document.getElementById(x.slice(1)).getBoundingClientRect().top <= innerHeight / 10) at = x
+    return at })()`)
+  const atEnd = () => js('scrollY + innerHeight >= document.documentElement.scrollHeight - 2')
+  const where = () => js('`scrollY ${scrollY}, innerHeight ${innerHeight}, scrollHeight ${document.documentElement.scrollHeight}`')
+  // hold: add a one-shot listener for `event` (on window, or on document with capture), then run `action`, wait for
+  // the event and one frame after it, and read the marked link once; null, with a failure, if the event never comes.
+  const hold = async (event, onWindow, action, label) => {
+    await js(`window.qFired = false; ${onWindow ? 'window' : 'document'}.addEventListener('${event}', () => requestAnimationFrame(() => { window.qFired = true }), { once: true, capture: ${!onWindow} }); 0`)
+    await action()
+    for (const t0 = Date.now(); !(await js('window.qFired')); await sleep(50)) {
+      if (Date.now() - t0 > 3000) { fails.push(`${label}: no ${event} event`); return null }
+    }
+    return current()
+  }
+  const holds = async (label, got, want) => {
+    if (got !== null && got !== want) fails.push(`${label}: ${got || 'nothing'} is current, not ${want}`)
+  }
+  const distinct = async (label, followed) => {
+    const s = await scrolled()
+    if (s === followed) fails.push(`${label}: the Scrolled rule also gives ${s}, so this check cannot tell the rules apart (${await where()})`)
+  }
+  const followEnter = async href => { await js(`${link(href)}.focus(); 0`); await enter() }
+  const followClick = async href => {
+    const [x, y] = await js(`(() => { const a = ${link(href)}
+      if (a.getBoundingClientRect().top < 0 || a.getBoundingClientRect().bottom > innerHeight) a.scrollIntoView({ block: 'center' })
+      const r = a.getBoundingClientRect()
+      return [r.left + r.width / 2, r.top + r.height / 2] })()`)
+    for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 })
+    await sleep(60)
+  }
+  // fromFiles: a fresh page with #files followed by Enter and the scroll settled, focus on its summary and, when
+  // `end` is set, the page at its end, so the key fires no scroll and only the page itself can redraw the marker.
+  const fromFiles = async (label, end) => {
+    await go()
+    await followEnter('#files')
+    await settle()
+    if (!(await js(`document.activeElement === document.querySelector('#files > summary')`))) {
+      fails.push(`${label}: focus is on ${await js('document.activeElement.localName')}, not the summary of #files`)
+      return false
+    }
+    if (end && !(await atEnd())) {
+      fails.push(`${label}: following #files does not leave the page at its end (${await where()})`)
+      return false
+    }
+    return true
+  }
+
+  await size(w, h)
+  await go()
+  const [first, last] = await js(`(() => { const a = [...document.querySelectorAll('nav a')]; return [a[0].getAttribute('href'), a[a.length - 1].getAttribute('href')] })()`)
+
+  // Distinguishing: opening the page at a fragment, and following its link by Enter and by click, marks that link.
+  for (const hash of ['#files', '#risks', '#rest']) {
+    await go(hash)
+    if (await until(hash, L(`opened at ${hash}`))) await distinct(L(`opened at ${hash}`), hash)
+    await go()
+    await followEnter(hash)
+    if (await until(hash, L(`after following ${hash} by Enter`))) await distinct(L(`after following ${hash} by Enter`), hash)
+    await go()
+    await followClick(hash)
+    if (await until(hash, L(`after following ${hash} by click`))) await distinct(L(`after following ${hash} by click`), hash)
+  }
+  await go()
+  await js(`location.hash = '#rest'; 0`)
+  if (await until('#rest', L('after a bare hashchange to #rest'))) await distinct(L('after a bare hashchange to #rest'), '#rest')
+
+  // Distinguishing holds: after following #files, a fold toggled above it, a resize each way and a scroll to the top
+  // each leave #files marked.
+  await go()
+  await followEnter('#files')
+  if (await until('#files', L('after following #files'))) {
+    if (await js(`document.getElementById('step-1').open`)) fails.push(L('#step-1 is open before the toggle holds'))
+    for (const open of [true, false]) {
+      const label = L(`after following #files and setting #step-1 open to ${open}`)
+      await holds(label, await hold('toggle', false, () => js(`document.getElementById('step-1').open = ${open}; 0`), label), '#files')
+      await distinct(label, '#files')
+    }
+    for (const [sw, sh] of [other, [w, h]]) {
+      const label = L(`after following #files and a resize to ${sw}x${sh}`)
+      await holds(label, await hold('resize', true, () => size(sw, sh), label), '#files')
+      await distinct(label, '#files')
+    }
+    await settle()
+    if (await js('scrollY > 0')) {
+      const label = L('after following #files and scrollTo(0, 0)')
+      await holds(label, await hold('scroll', true, () => js('scrollTo(0, 0); 0'), label), '#files')
+      await distinct(label, '#files')
+    } else fails.push(L(`the page is at the top after following #files, so scrollTo(0, 0) fires no scroll (${await where()})`))
+  }
+
+  // Distinguishing releases, each from a fresh follow of #files by Enter, with #files still marked just before.
+  let label = L('Page Down after following #files')
+  if (await fromFiles(label, true) && await until('#files', `${label}, before the key`)) {
+    await key('PageDown', 'PageDown', 34)
+    if (await until('#history', label)) {
+      const s = await scrolled()
+      if (s !== '#history') fails.push(`${label}: the Scrolled rule gives ${s}, not #history`)
+    }
+  }
+  label = L('Home after following #files')
+  if (await fromFiles(label, false) && await until('#files', `${label}, before the key`)) {
+    await key('Home', 'Home', 36)
+    if (await until(first, label)) await distinct(label, '#files')
+  }
+  label = L('Space on the summary of #files after following it')
+  if (await fromFiles(label, false) && await until('#files', `${label}, before the key`)) {
+    const was = await js(`document.getElementById('files').open`)
+    await holds(label, await hold('toggle', false, () => key(' ', 'Space', 32, ' '), label), '#files')
+    if (await js(`document.getElementById('files').open`) === was) fails.push(`${label}: the fold of #files did not toggle`)
+    await distinct(label, '#files')
+  }
+  label = L('Space on the body after following #files')
+  if (await fromFiles(label, true)) {
+    await js('document.activeElement.blur(); 0')
+    const on = await js('document.activeElement.localName')
+    if (on !== 'body') fails.push(`${label}: focus is on ${on}, not body`)
+    else if (await until('#files', `${label}, before the key`)) {
+      await key(' ', 'Space', 32, ' ')
+      if (await until('#history', label)) await distinct(label, '#files')
+    }
+  }
+  label = L('a touchmove after following #files')
+  if (await fromFiles(label, false) && await until('#files', `${label}, before the touchmove`)) {
+    await js(`document.querySelector('main').dispatchEvent(new Event('touchmove', { bubbles: true })); 0`)
+    if (await until(await scrolled(), label)) await distinct(label, '#files')
+  }
+  label = L('a hashchange to #nowhere after following #files')
+  if (await fromFiles(label, false) && await until('#files', `${label}, before the hashchange`)) {
+    await js(`location.hash = '#nowhere'; 0`)
+    if (await until(await scrolled(), label)) await distinct(label, '#files')
+  }
+  // A wheel up half a window over main, after following #rest, releases it.
+  label = L('a wheel up half a window after following #rest')
+  await go()
+  await followEnter('#rest')
+  await settle()
+  if (await until('#rest', `${label}, before the wheel`)) {
+    if (await js('scrollY < innerHeight / 2')) fails.push(`${label}: the page cannot scroll up half a window (${await where()})`)
+    else {
+      const [x, y, inMain] = await js(`(() => { const x = document.querySelector('main').getBoundingClientRect().left + 10, y = innerHeight / 2
+        return [x, y, document.querySelector('main').contains(document.elementFromPoint(x, y))] })()`)
+      if (!inMain) fails.push(`${label}: the point ${x},${y} is not inside main`)
+      else {
+        await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: -Math.round(h / 2) })
+        await settle()
+        const s = await scrolled()
+        if (s === '#rest') fails.push(`${label}: the Scrolled rule also gives #rest, so this check cannot tell the rules apart (${await where()})`)
+        else await until(s, label)
+      }
+    }
+  }
+
+  // Smoke checks, where both rules agree.
+  await go()
+  await until(first, L('smoke: on load'))
+  await js(`document.getElementById('expand-all').click(); 0`)
+  if (await js('document.documentElement.scrollHeight <= innerHeight')) fails.push(L('smoke: the page does not scroll with every fold open'))
+  await js('scrollTo(0, document.documentElement.scrollHeight); 0')
+  await until(last, L('smoke: at the bottom with every fold open'))
+  await go('#step-2')
+  await until('#step-2', L('smoke: opened at #step-2'))
+  if (!(await js(`[...document.querySelectorAll('details')].filter(d => d.contains(document.getElementById('step-2'))).every(d => d.open)`))) {
+    fails.push(L('smoke: opened at #step-2, a fold around it is closed'))
+  }
+  await followEnter('#history')
+  await until('#history', L('smoke: after following #history'))
+  await js(`document.querySelector('a.skip').focus(); 0`)
+  await enter()
+  await until(first, L('smoke: after following the skip link to #main'))
+} else if (mode === 'scroll') {
+  // Every named region in main whose content is wider than it is the element that scrolls: nothing inside it scrolls
+  // instead, and with focus on it ArrowRight moves its own scrollLeft.
+  await size(1280, 800)
+  await go()
+  await js(`document.getElementById('expand-all').click(); 0`)
+  const wide = await js(`(() => {
+    const scrolls = e => /auto|scroll/.test(getComputedStyle(e).overflowX) && e.scrollWidth > e.clientWidth
+    return [...document.querySelectorAll('main [role="region"]')].map((r, i) => {
+      r.dataset.q = i
+      const inner = [...r.querySelectorAll('*')].filter(scrolls).map(e => e.tagName.toLowerCase())
+      return { i, name: r.getAttribute('aria-label') || r.getAttribute('aria-labelledby'), self: scrolls(r), inner, over: inner.length > 0 || r.scrollWidth > r.clientWidth }
+    }).filter(r => r.over)
+  })()`)
+  if (!wide.some(r => r.name === 'Why, step 2, code block 1')) fails.push(`no wide region named Why, step 2, code block 1: ${JSON.stringify(wide)}`)
+  for (const r of wide) {
+    if (!r.self || r.inner.length > 0) {
+      fails.push(`${r.name}: the region scrolls ${r.self}, and inside it ${r.inner.join(', ') || 'nothing'} scrolls`)
+      continue
+    }
+    await js(`(() => { const e = document.querySelector('[data-q="${r.i}"]'); e.scrollLeft = 0; e.scrollIntoView({ block: 'center' }); e.focus(); return 0 })()`)
+    for (let k = 0; k < 5; k++) await key('ArrowRight', 'ArrowRight', 39)
+    await sleep(200)
+    const left = await js(`document.querySelector('[data-q="${r.i}"]').scrollLeft`)
+    if (!(left > 0)) fails.push(`${r.name}: ArrowRight with focus on it left its scrollLeft at ${left}`)
+  }
+} else if (mode === 'reflow') {
+  // At 320 CSS px with every fold open, no element makes the page wider than the viewport (WCAG 1.4.10).
+  await size(320, 640)
+  await go()
+  await js(`document.getElementById('expand-all').click(); 0`)
+  const wide = await js(`[document.documentElement.scrollWidth, innerWidth]`)
+  if (wide[0] > wide[1]) fails.push(`the page is ${wide[0]} px wide at a ${wide[1]} px viewport`)
+} else fails.push(`unknown mode ${mode}`)
+
+end(fails.length > 0 ? 1 : 0, fails.join('\n'))
+JS
+)
+live() { node --input-type=module -e "$CDP_JS" "$CHROME" "$BATS_TEST_TMPDIR/cdp-profile-$1${2:+-$2}" "file://$PAGE" "$@" 3>&-; }
+
+@test "every fold's summary is in the Tab order and each nav link focuses a named target" {
+  needs_chrome
+  needs_node
+  render
+  [ "$status" -eq 0 ]
+  run live tab
+  echo "$output"
+  [ "$status" -eq 0 ]
+}
+
+@test "a long unbroken token in the plan's title and a step title wraps at 320 wide, in the header and the nav too" {
+  needs_chrome
+  needs_node
+  long=src/a/very/long/unbroken/path/that/names/one/file/deep/inside/the/report/package/writer.py
+  sed -e "s|^# Plan: Export the report as CSV|# Plan: Export $long|" -e "s|^1\. \*\*Add the CSV route\*\*|1. **Add $long**|" \
+    "$FIX/plan.md" > "$T/plan.md"
+  [ "$(grep -c "$long" "$T/plan.md")" -eq 2 ]
+  render
+  [ "$status" -eq 0 ]
+  run live reflow
+  echo "$output"
+  [ "$status" -eq 0 ]
+}
+
+@test "a wide code block in Markdown is a named region that scrolls itself by keyboard" {
+  needs_chrome
+  needs_node
+  wide=$(printf 'w%.0s' $(seq 1 400))
+  sed -e "s|<pre><code>x = 1</code></pre>|<pre><code>x = $wide</code></pre>|" "$FIX/plan.md" > "$T/plan.md"
+  [ "$(grep -c "x = $wide" "$T/plan.md")" -eq 1 ]
+  render
+  [ "$status" -eq 0 ]
+  run live scroll
+  echo "$output"
+  [ "$status" -eq 0 ]
+}
+
+@test "the nav marks the followed link until the reader scrolls and the section in view otherwise" {
+  needs_chrome
+  needs_node
+  render
+  [ "$status" -eq 0 ]
+  run live spy 1280
+  echo "$output"
+  [ "$status" -eq 0 ]
+  run live spy 320
+  echo "$output"
+  [ "$status" -eq 0 ]
+}

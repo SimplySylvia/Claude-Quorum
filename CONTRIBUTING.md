@@ -23,9 +23,10 @@ shape Claude Code gives. A step that starts an agent whose report is kept names 
 
 **Windows note.** Run the checks under Git Bash, with `shellcheck` and `jq` installed and on its `PATH`. CI doesn't
 run on Windows, and the bats suites aren't run there. `.gitattributes` keeps every text file LF on every platform,
-whatever `core.autocrlf` says, because `shellcheck` and `claude plugin validate` reject CRLF. A clone made before
-`.gitattributes` existed still has CRLF files, so check its files out again once. Commit or stash your work first,
-since the second command discards uncommitted changes to tracked files:
+whatever `core.autocrlf` says, because `shellcheck` and `claude plugin validate` reject CRLF. The vendored libraries
+in `skills/plan/templates/vendor/` are the one exception: `-text` keeps them byte for byte, so their sha256s match
+`vendor/VERSIONS`. A clone made before `.gitattributes` existed still has CRLF files, so check its files out again
+once. Commit or stash your work first, since the second command discards uncommitted changes to tracked files:
 
 ```bash
 git rm --cached -r -q .
@@ -36,16 +37,45 @@ git ls-files --eol | awk '$2 == "w/crlf"' | wc -l   # 0 when every file is LF
 The dashboard (`hooks/dashboard/`) is a hooks module: TypeScript that runs inside Claude Code, with no Node or DOM.
 `task.ts` holds the pure parsing and stage logic, `tree.ts` the file tree's pure model and layout, `map.ts` the
 map's pure parsing, phase and ticket logic, and `run.ts` the pure model of a `/quorum:run` (its marker, next stop,
-state, the band's words, and the texts of its announcements and toasts), and `plan-view.ts` the Plan tab's pure
-model (each box's counts and rows); `register.tsx` hooks the events and draws. `plan-md.js` holds the readers of a
-task's files: the plan.md parser (`parsePlan`, `parsePlanSteps`), `parseFileList`, `keptFindings`, `findingsInSpan`
-and `stripControls` (task.ts, tree.ts and run.ts re-export them under their old names), `parseTicketMd` for
-ticket.md, `parseTicketCriteria` for rd.md's `## Ticket criteria`, and `planWaves` for the build waves. It's
-dependency-free plain JavaScript, with no imports, type syntax, or Node or browser globals, so the plan.html view
-still to come can inline it as is. Its value types are declared in `types/index.d.ts`, since `claude plugin validate
---strict` refuses any import in that file, and `plan-md.d.ts` re-exports them under the same names beside the
-functions' signatures. The other values the dashboard keeps in the session are declared in `types/index.d.ts` too. To try a change live, start `claude --plugin-dir .` from this repo;
-it reloads the module when you save.
+state, the band's words, and the texts of its announcements and toasts), and `plan-view.ts` re-exports the Plan
+tab's model under its old names and adds `fileHref`, the `file://` link to plan.html; `register.tsx` hooks the
+events and draws. `plan-md.js` holds the readers of a task's files and the Plan tab's model: the plan.md parser
+(`parsePlan`, `parsePlanSteps`), `parseFileList`, `keptFindings`, `findingsInSpan` and `stripControls`,
+`parseTicketMd` for ticket.md, `parseTicketCriteria` for rd.md's `## Ticket criteria`, `parseRequirements` for
+rd.md's `## Requirements` (which task.ts's `parseSpec` uses), `planWaves` for the build waves, and the model each
+Plan box counts and draws with, from `planViewOf` and `coverageOf` through `planHeader`, `waveRows`,
+`plannedFiles`, `fileMark`, `planStepFindings`, `criteriaRows`, `criteriaCounts`, `riskRows` and `historyRows`,
+with their helpers (`plural`, `clip`, `requirementTitle`, `slashes`, `repoPath`, `splitLoc`). task.ts, tree.ts,
+run.ts and plan-view.ts re-export what they exported before under the same names (`planStepFindings` as
+`stepFindings`). It's dependency-free plain JavaScript, with no imports, type syntax, or Node or browser globals,
+and holds no `<script` or `</script` in any case, so `bin/quorum-render-plan` inlines it as is into plan.html, and
+the page and the Plan tab count with one model. Its value types are declared in `types/index.d.ts`, since `claude
+plugin validate --strict` refuses any import in that file, and `plan-md.d.ts` re-exports them under the same names
+beside the functions' signatures. The other values the dashboard keeps in the session are declared in
+`types/index.d.ts` too. To try a change live, start `claude --plugin-dir .` from this repo; it reloads the module
+when you save.
+
+The plan page's template is `skills/plan/templates/plan.html`, and its code `skills/plan/templates/plan-page.js`,
+plain browser JavaScript that builds every section from plan-md.js's results and renders Markdown only through its
+one DOMPurify helper. `bin/quorum-render-plan` inlines both, with plan-md.js and the vendored libraries, into
+`.tasks/<slug>/plan.html`; `tests/bin/quorum-render-plan.bats` covers it, and its DOM cases open the page in
+headless Chrome and skip with `no headless Chrome` where none is found. Its two live keyboard and scroll cases drive
+Chrome from node 22 or later (for its global `WebSocket` and `fetch`), and skip on an older node or none.
+
+**Vendored libraries.** marked 18.4.0 (`marked.umd.js`) and DOMPurify 3.5.1 (`purify.min.js`) live in
+`skills/plan/templates/vendor/`, byte for byte as npm published them, with their licenses beside them unmodified:
+marked's MIT license as `LICENSE.md` (its tarball's `package/LICENSE`), and DOMPurify's two files, the Apache-2.0
+`LICENSE` and the MPL-2.0 `LICENSE-MPL`. `vendor/VERSIONS` lists each file's package, version, tarball URL, path in
+the tarball and sha256. Never edit them. To update one:
+
+1. Fetch the new tarball from `https://registry.npmjs.org/<package>/-/<package>-<version>.tgz` and check its
+   integrity against the registry's published `dist.integrity` (`npm view <package>@<version> dist.integrity`).
+2. Copy the file, and its license files, out of the tarball unchanged.
+3. Update the file's rows in `vendor/VERSIONS`: the version, the tarball URL and the new sha256.
+4. Run `bats tests/bin/quorum-render-plan.bats`. It checks each sha256 against `vendor/VERSIONS` and puts hostile
+   text through every input (a new file holding `<script` or `</script` in any case makes every render exit 1),
+   and its DOM cases check that the hostile input never runs in the page, with and without the CSP (they need
+   headless Chrome and skip without it).
 
 ## Skills and their steps
 
@@ -166,7 +196,7 @@ every file as the skills would have saved it and calls no model. `--map`, with a
 prints what each stage holds:
 
 ```bash
-assets/src/dashboard-demo.sh /tmp/quorum-demo --stage plan    # PLANNING with a ticket, plan review round 1 answered
+assets/src/dashboard-demo.sh /tmp/quorum-demo --stage plan    # PLANNING, a ticket, plan review round 1 answered, plan.html
 assets/src/dashboard-demo.sh /tmp/quorum-demo                 # code review round 2, two reviewers in
 assets/src/dashboard-demo.sh /tmp/quorum-demo --stage blind   # blind test run 1 saved
 assets/src/dashboard-demo.sh /tmp/quorum-demo --stage done    # AWAITING-HUMAN, proof at HEAD, PR #42 recorded

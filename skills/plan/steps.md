@@ -29,6 +29,11 @@ seconds. If it still isn't (an older Claude Code, or the hook is off), save the 
 yourself. An agent you ask again without starting it anew saves over the same file: remove the file before you ask,
 and wait the same way.
 
+**plan.html.** Once a new `plan.md` is in place (after the wait that saves it: the `test -s` check above for the
+first write, the copy-and-compare check for each revision and each change from an approval answer), and each time
+this stage writes a round's `survivors.md`, run `quorum-render-plan --task <slug>` before going on. It prints the
+page's path. If the render fails, say so in one line and go on: it doesn't stop the plan stage.
+
 ## 1. Check the status
 
 `quorum-state get status` must be `PLANNING` or `DRAFT-AWAITING-VISUAL-SIGNOFF`. For any other status, say what it
@@ -134,8 +139,8 @@ Changes section. Every planner reply is saved over `plan.md` as the first bullet
 ## 6. Approval
 
 Show the user the plan's `## At a glance` Decide lines, one line per step (`N. <title> — depends on <Depends on>`),
-`## Checks changes`, and the non-blocking findings, say the full plan is in `.tasks/<slug>/plan.md`, and ask them to
-approve it (skip with `--yes`). Ask each Decide question that isn't `none`, with its recommended answer, in the same
+`## Checks changes`, and the non-blocking findings, say the full plan is in `.tasks/<slug>/plan.md`
+and the page at the path `quorum-render-plan` printed last, and ask them to approve it (skip with `--yes`). Ask each Decide question that isn't `none`, with its recommended answer, in the same
 round as the approval, as the grilling skill says, rather than leaving it for the builder to guess. With `--yes`,
 take the recommended answers and say so.
 

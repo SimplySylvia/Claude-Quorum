@@ -7,7 +7,11 @@
 # DEST becomes the sales-app fixture, bootstrapped for Quorum, on the branch feat/csv-export (main at the plan stage),
 # with a MEDIUM task "csv-export" whose files are what the skills would have saved by then:
 #   plan    PLANNING after plan review round 1: a ticket, a four-step plan revised to answer round 1's two
-#           findings, and the plan question still to come
+#           findings, its plan.html, and the plan question still to come. To draw plan.html again after
+#           editing .tasks/csv-export/plan.md, run it from inside DEST:
+#             cd DEST && <this repo>/bin/quorum-render-plan --task csv-export
+#           or, to write the page to another file (the task is still found from DEST):
+#             cd DEST && <this repo>/bin/quorum-render-plan --task csv-export --out /tmp/csv-export-plan.html
 #   review  (default) code review round 2: two reviewers replied, two to go; round 1 sent two findings back, one of
 #           them a security finding
 #   blind   the review converged and blind test run 1 is in: goal reached, friction triaged
@@ -28,9 +32,16 @@ usage="usage: dashboard-demo.sh DEST [--stage plan|review|blind|done] [--map] (-
 dest=
 stage=review
 map=0
+repo=$(cd "$(dirname "$0")/../.." && pwd)
 while [ $# -gt 0 ]; do
   case "$1" in
-    -h|--help) sed -n '2,/^# Bash 3.2/{s/^# \{0,1\}//;p;}' "$0"; exit 0 ;;
+    # The help: the header comment without its "# " marks, each <this repo> as the repo's path (ENVIRON and
+    # index/substr, as quorum-render-plan does, so no character in the path is expanded).
+    -h|--help) QDD_REPO=$repo awk 'NR == 1 { next }
+        /^#/ { sub(/^# ?/, ""); s = $0; out = ""
+               while ((i = index(s, "<this repo>"))) { out = out substr(s, 1, i - 1) ENVIRON["QDD_REPO"]; s = substr(s, i + 11) }
+               print out s; next }
+        { exit }' "$0"; exit 0 ;;
     --stage) [ -n "${2:-}" ] || die "--stage needs a value (plan, review, blind, done)"; stage=$2; shift 2 ;;
     --map) map=1; shift ;;
     -*) die "unknown argument: $1" ;;
@@ -41,7 +52,6 @@ done
 case "$stage" in plan|review|blind|done) ;; *) die "unknown stage: $stage (plan, review, blind, done)" ;; esac
 [ ! -e "$dest" ] || die "$dest already exists"
 
-repo=$(cd "$(dirname "$0")/../.." && pwd)
 bin="$repo/bin"
 mkdir -p "$dest"
 dest=$(cd "$dest" && pwd)
@@ -272,6 +282,7 @@ MD
 ## Plan round 1
 Summary: 2 IMPORTANT, 0 NIT, 0 PRE-EXISTING. Ignored argument and Untested quote character: the planner revised steps 1 and 3.
 MD
+  "$bin/quorum-render-plan" --task "$slug" >/dev/null || die "quorum-render-plan failed"
 else
   cat > "$task/plan.md" <<'MD'
 # Plan: csv-export
@@ -561,4 +572,5 @@ fi
 
 echo "Demo repo ready at $dest (stage: $stage, status: $(state get status))."
 [ "$stage" != plan ] || echo "Its ticket is at $dest/$task/ticket.md."
+[ "$stage" != plan ] || echo "Its plan page is at $dest/$task/plan.html."
 echo "Open it with the dashboard:  cd $dest && claude --plugin-dir $repo"
