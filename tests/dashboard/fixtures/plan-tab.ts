@@ -166,3 +166,16 @@ export const RD_NONE = [
   '- none: the ticket lists no acceptance criteria',
   '',
 ].join('\n')
+
+// A .tasks/<slug>/plan-notes.md in the format setPlanNote writes (hooks/dashboard/plan-md.js), for PLAN_TAB's task: a
+// note on step 2 and one on the whole plan.
+export const PLAN_NOTES = [
+  '# Plan notes: export-csv',
+  '',
+  '## Step 2: Use the writer',
+  '  Quote the header row too.',
+  '',
+  '## Whole plan',
+  '  Keep the route behind the flag.',
+  '',
+].join('\n')

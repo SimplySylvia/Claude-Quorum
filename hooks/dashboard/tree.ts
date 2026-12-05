@@ -215,10 +215,19 @@ const words = (c: Counts) => [
 // Counts in words, for a label: `1 important, 1 nit`, zero counts left out, or `clean`.
 export const markWords = (f: Findings) => words({ ...f, awaiting: 0, fixed: 0, dropped: 0, security: 0, securityAwaiting: 0 }).join(', ') || 'clean'
 
-// ---- Widths and cuts, in code points
+// ---- Widths and cuts, in terminal cells: a code point takes one, a wide one (below) two
 
 // A Nerd Font icon sits in the Private Use Area, and some fonts draw it two cells wide.
-const isWide = (cp: number) => (cp >= 0xe000 && cp <= 0xf8ff) || (cp >= 0xf0000 && cp <= 0xffffd) || (cp >= 0x100000 && cp <= 0x10fffd)
+const PRIVATE_USE: [number, number][] = [[0xe000, 0xf8ff], [0xf0000, 0xffffd], [0x100000, 0x10fffd]]
+// The East Asian Wide and Fullwidth blocks the terminal draws two cells wide: Hangul Jamo, the CJK radicals, symbols
+// and punctuation, kana, Bopomofo and the CJK compatibility block, the CJK ideographs and their extensions, Yi, Hangul
+// syllables, the compatibility ideographs, the CJK compatibility forms, and the fullwidth forms. Emoji stay one cell.
+const EAST_ASIAN_WIDE: [number, number][] = [
+  [0x1100, 0x115f], [0x2e80, 0x303e], [0x3041, 0x33ff], [0x3400, 0x4dbf], [0x4e00, 0x9fff], [0xa000, 0xa4cf], [0xac00, 0xd7a3],
+  [0xf900, 0xfaff], [0xfe30, 0xfe4f], [0xff00, 0xff60], [0xffe0, 0xffe6], [0x20000, 0x2fffd], [0x30000, 0x3fffd],
+]
+const WIDE = [...PRIVATE_USE, ...EAST_ASIAN_WIDE]
+const isWide = (cp: number) => WIDE.some(([from, to]) => cp >= from && cp <= to)
 
 export const cellWidth = (text: string) => [...text].reduce((n, c) => n + (isWide(c.codePointAt(0) ?? 0) ? 2 : 1), 0)
 

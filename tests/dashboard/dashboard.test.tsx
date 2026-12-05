@@ -25,7 +25,12 @@ import { DEMO_DONE } from './fixtures/demo-done'
 import { DEMO_MAP, DEMO_MAP_TASKS, DEMO_MAP_TICKETS } from './fixtures/demo-map'
 import { DEMO_PLAN, DEMO_PLAN_SHOW } from './fixtures/demo-plan'
 import { NO_MAP_BASELINE } from './fixtures/no-map-baseline'
-import { FILES_TSV, PLAN_TAB, RD_NONE, RD_TICKET, SURVIVORS_1, SURVIVORS_2, TICKET_MD } from './fixtures/plan-tab'
+import { FILES_TSV, PLAN_NOTES, PLAN_TAB, RD_NONE, RD_TICKET, SURVIVORS_1, SURVIVORS_2, TICKET_MD } from './fixtures/plan-tab'
+
+// A character the terminal draws two cells wide: a Private Use Area icon, or an East Asian wide or fullwidth one (Han,
+// Hangul Jamo and syllables, CJK punctuation, kana, Bopomofo and the CJK compatibility blocks, fullwidth forms).
+// Written with script properties and its own ranges, apart from tree.ts's isWide, so the tests check it.
+const TWO_CELLS = /[\uE000-\uF8FF\u{F0000}-\u{FFFFD}\p{Script=Han}\u1100-\u115F\u3000-\u303E\u3040-\u30FF\u3100-\u33FF\uAC00-\uD7A3\uFF01-\uFF60\uFFE0-\uFFE6]/u
 
 const state = (status: string, extra = '') => `---
 slug: export-csv
@@ -161,13 +166,17 @@ const settle = async () => {
 // may write it. While `seen.panesHeld` is true each `ui.panes` answer waits for `seen.releasePanes()`; it is built at
 // that release, or when the call is made if `seen.panesAtCall` is true too. While `seen.closesHeld` is true a close
 // that isn't refused is recorded at once but takes effect, and answers, only at `seen.releaseCloses()`. `seen.focusCalls` counts `ui.focus` calls; `seen.fileReads` lists the paths
-// `fs.read` was asked for (`seen.reads` also has the exists, stat and list calls).
+// `fs.read` was asked for (`seen.reads` also has the exists, stat and list calls). `seen.fsLog` records `read <path>`,
+// `exists <path>` and `write <path>` in call order, for every path, so a test filters it to the path it checks.
+// `seen.readFails` maps a path to the message `fs.read` refuses it with, even when the file exists; `fs.write` refuses
+// with `seen.writeFails` when it isn't ''.
 function world(on: On, files: Record<string, string>, root = '/repo', mtimes: Record<string, number> = {}, links: string[] = [], o: { cwd?: string; clock?: false } = {}) {
   const seen = {
     status: [] as (string | undefined)[], toasts: [] as string[], toastMs: [] as (number | undefined)[], notified: [] as string[], session: 'sess-a',
     notify: 'sent' as 'sent' | 'bell' | 'unsent' | 'reject' | 'throw' | 'held', held: [] as ((answer: UiNotifyResult) => void)[], toastFails: '' as '' | 'throw' | 'deny', copyFails: '' as '' | 'throw' | 'deny', opened: 0, ticks: 0, live: [] as string[], listedAs: {} as Record<string, { type?: string; status?: AgentStatus }>, listed: 0, listFails: false, copied: [] as string[], filled: [] as string[], draft: '', reads: [] as string[], writes: [] as string[],
     panes: [] as { id: string; title: string | undefined; focus: true | undefined }[], closes: [] as { id: string; origin: string }[], up: [] as string[], refused: [] as string[],
     paneAnswer: 'placed' as 'placed' | 'unplaced' | 'held', panesHeld: false, panesAtCall: false, closesHeld: false, unplaced: [] as string[], focusCalls: 0, fileReads: [] as string[],
+    fsLog: [] as string[], readFails: {} as Record<string, string>, writeFails: '',
     release: () => { for (const go of heldOpens.splice(0)) go() },
     releasePanes: () => { for (const go of heldPanes.splice(0)) go() },
     releaseCloses: () => { for (const go of heldCloses.splice(0)) go() },
@@ -221,13 +230,25 @@ function world(on: On, files: Record<string, string>, root = '/repo', mtimes: Re
     const path = posix(e.path)
     seen.reads.push(path)
     seen.fileReads.push(path)
+    seen.fsLog.push(`read ${path}`)
+    const failure = seen.readFails[path]
+    if (failure !== undefined) return { deny: failure }
     const text = file(path)
     if (text === undefined) throw new Error(`ENOENT: ${e.path}`)
     return { value: text }
   })
-  on('fs.exists', (_, e) => { const path = posix(e.path); seen.reads.push(path); return { value: file(path) !== undefined } })
-  // `seen.writes`: every path the dashboard wrote; the write lands in `files`.
-  on('fs.write', (_, e) => { const path = posix(e.path); seen.writes.push(path); files[path] = e.text; return { value: undefined } })
+  on('fs.exists', (_, e) => { const path = posix(e.path); seen.reads.push(path); seen.fsLog.push(`exists ${path}`); return { value: file(path) !== undefined } })
+  // `seen.writes`: every path the dashboard wrote; the write lands in `files`, in place of any key naming that path,
+  // so a later read gets the new text.
+  on('fs.write', (_, e) => {
+    const path = posix(e.path)
+    seen.writes.push(path)
+    seen.fsLog.push(`write ${path}`)
+    if (seen.writeFails !== '') return { deny: seen.writeFails }
+    for (const k of Object.keys(files)) if (abs(k) === path) delete files[k]
+    files[path] = e.text
+    return { value: undefined }
+  })
   if (o.clock !== false) on('clock.now', () => ({ value: 1_000 }))
   on('ui.status', (_, e) => { seen.status.push(e.text); return { value: undefined } })
   on('ui.toast', (_, e) => {
@@ -1724,8 +1745,8 @@ describe('findings tree helpers', () => {
   const rounds = (...texts: string[]) => texts.map((t, i) => roundKept(i + 1, t, '', null))
   const runs = (ends: string[], ...texts: string[]) => texts.map((t, i) => roundKept(i + 1, t, '', ends[i] ?? null))
   const states = (v: FindingsView | null) => (v?.findings ?? []).map(f => `${f.state} ${f.path}:${f.line} r${f.round}${f.fixedBy === null ? '' : `>${f.fixedBy}`}`)
-  // Width as the card draws it: code points, a Private Use Area icon as 2.
-  const width = (text: string) => [...text].reduce((n, c) => n + (/[\uE000-\uF8FF\u{F0000}-\u{FFFFD}]/u.test(c) ? 2 : 1), 0)
+  // Width as the terminal draws it: code points, a Private Use Area icon or an East Asian wide or fullwidth character as 2.
+  const width = (text: string) => [...text].reduce((n, c) => n + (TWO_CELLS.test(c) ? 2 : 1), 0)
   const rowText = (r: TreeRow) => r.parts.map(p => p.text).join('')
   const finding = (path: string, line: number | null, tag: TreeFinding['tag'], title: string, extra: Partial<TreeFinding> = {}): TreeFinding =>
     ({ path, line, tag, title, confidence: null, security: null, state: 'open', round: 1, fixedBy: null, ...extra })
@@ -2215,8 +2236,8 @@ const treeButtons = async (pane: Drawn) => (await pane.findAll({ type: 'Button' 
 const treeKeys = async (pane: Drawn) => (await treeButtons(pane)).map(b => b.key ?? '')
 const rowOf = async (pane: Drawn, key: string) => (await pane.find({ type: 'Button', key }))?.text
 const allRows = async (pane: Drawn) => (await treeButtons(pane)).map(b => b.text)
-// Width as the card draws it: code points, a Private Use Area icon as 2.
-const cols = (text: string) => [...text].reduce((n, c) => n + (/[\uE000-\uF8FF\u{F0000}-\u{FFFFD}]/u.test(c) ? 2 : 1), 0)
+// Width as the terminal draws it: code points, a Private Use Area icon or an East Asian wide or fullwidth character as 2.
+const cols = (text: string) => [...text].reduce((n, c) => n + (TWO_CELLS.test(c) ? 2 : 1), 0)
 // A Nerd Font icon (a Private Use Area code point), and a row with its icons and their spaces taken out.
 const PUA = /[\uE000-\uF8FF\u{F0000}-\u{FFFFD}]/u
 const bare = (text: string) => text.replace(/[\uE000-\uF8FF\u{F0000}-\u{FFFFD}] /gu, '')
@@ -10092,7 +10113,7 @@ test('the Plan pane rereads the plan when the plan skill waits for the saved fil
   on('agent.spawn', (_, e) => ({ model: 'claude-opus-5-5', agentId: e.tool_use_id }))
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   const steps = async () => written.last()?.value?.view?.plan.steps.map(s => s.n)
-  expect(written.last()?.shape).toBe('plantab-3')
+  expect(written.last()?.shape).toBe('plantab-4')
   expect(await steps()).toEqual([1, 2, 3, 4])
 
   // The hook saves plan.md with no Write event; the skill's wait for it rereads it.
@@ -10289,7 +10310,7 @@ test('the Plan header links plan.html with a copy button while the page exists',
   // The task root holds a space, so the href shows its percent-encoding (%20) while the copy is the path as it is.
   const seen = world(on, files, '/my repo')
   await $.session.start({ cwd: '/my repo', surface: 'terminal', isInteractive: true })
-  expect(written.last()?.shape).toBe('plantab-3')
+  expect(written.last()?.shape).toBe('plantab-4')
   expect(written.last()?.value?.view?.html).toBe('/my repo/.tasks/export-csv/plan.html')
   const fileLinks = async (pane: Awaited<ReturnType<typeof planDrawn>>['pane']) => (await pane.findAll({ type: 'Link' }))
     .filter(l => String(l.props.href).startsWith('file:')).map(l => [l.props.href, l.props.label])
@@ -10504,24 +10525,23 @@ const boxRows = (w: { rows: PlanRow[] }, keys: RegExp) => w.rows.filter(r => key
 async function openEveryPlanFold($: Engine) {
   for (let pass = 0; pass < 20; pass++) {
     const pane = await $.ui.mount(planPaneAt())
-    const folded = (await pane.findAll({ type: 'Button' })).find(b => typeof b.props.label === 'string' && b.props.label.endsWith(', folded'))
+    const folded = (await pane.findAll({ type: 'Button' })).find(b => typeof b.props.label === 'string' && /, folded(, has a note)?$/.test(b.props.label))
     if (folded?.key) await pane.press({ key: folded.key })
     await pane.unmount()
     if (!folded) return
   }
   throw new Error('folds never all opened')
 }
-const PLAN_TITLES = ['Export the report as CSV', 'Ticket', 'The plan', 'Criteria', 'Decide', 'Top risks', 'More']
+const PLAN_TITLES = ['Export the report as CSV', 'Ticket', 'The plan', 'Criteria', 'Decide', 'Top risks', 'More', 'Notes']
 
-test('the Plan pane draws its boxes in the page order with no note box', async ($, on) => {
+test('the Plan pane draws its boxes in the page order, the Notes box last', async ($, on) => {
   const files = planRepo()
   world(on, files)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   let w = await planWalk($, 90)
   expect(w.boxes.map(b => b.first)).toEqual(PLAN_TITLES)
-  expect(w.boxes.map(b => b.key)).toEqual(['plan:header', 'plan:ticket', 'plan:plan', 'plan:criteria', 'plan:decide', 'plan:risks', 'plan:more'])
+  expect(w.boxes.map(b => b.key)).toEqual(['plan:header', 'plan:ticket', 'plan:plan', 'plan:criteria', 'plan:decide', 'plan:risks', 'plan:more', 'plan:notes'])
   expect(w.boxes.every(b => b.border === 'round' && b.bold)).toBe(true)
-  expect(await w.pane.findAll({ type: 'Input' })).toEqual([])
   await w.pane.unmount()
 
   // Without ticket.md there is no Ticket box; with Decide `none` and no risks, no Decide or Top risks box.
@@ -10529,10 +10549,255 @@ test('the Plan pane draws its boxes in the page order with no note box', async (
   files['.tasks/export-csv/plan.md'] = PLAN_TAB.replace(/- \*\*Decide:\*\*.*/, '- **Decide:** none').replace(/## Risks and open questions\n(- .*\n)+/, '## Risks and open questions\n- none\n')
   await rereadTask($)
   w = await planWalk($, 90)
-  expect(w.boxes.map(b => b.first)).toEqual(['Export the report as CSV', 'The plan', 'Criteria', 'More'])
+  expect(w.boxes.map(b => b.first)).toEqual(['Export the report as CSV', 'The plan', 'Criteria', 'More', 'Notes'])
   expect(w.boxes.every(b => b.border === 'round' && b.bold)).toBe(true)
-  expect(await w.pane.findAll({ type: 'Input' })).toEqual([])
   await w.pane.unmount()
+})
+
+// ---- Notes in the Plan pane: a box under each open step and one for the whole plan, saved to plan-notes.md
+
+const NOTES_MD = '.tasks/export-csv/plan-notes.md'
+const NOTES_PATH = `/repo/${NOTES_MD}`
+const NOTE_PLACEHOLDER = 'sent to the planner with Revise · saved in .tasks/export-csv/plan-notes.md'
+// A box's error row for the world's refused write: the engine puts its own prefix (`quorum: $.fs.write: `) before the
+// refusal's message.
+const DENIED = (what: string) => new RegExp(`^${what} not saved: (.+: )?EACCES: permission denied$`)
+// Type `text` into the Plan pane's Input `key` (Enter by default), let the save settle, and unmount.
+async function typeNote($: Engine, key: string, text: string, kind: 'submit' | 'change' = 'submit') {
+  const pane = await $.ui.mount(planPaneAt())
+  await pane.input({ key, text, kind })
+  await settle()
+  await pane.unmount()
+}
+// The Plan pane's Box `key` as drawn at `columns`: its children's types, keys, texts and values, and the pane (unmount
+// it).
+async function noteBox($: Engine, key: string, columns = 90) {
+  const pane = await $.ui.mount(planPaneAt(columns))
+  const box = await pane.find({ type: 'Box', key })
+  const kids = (box?.children ?? []).filter(isDrawing) as (Drawing & { type?: string })[]
+  return { pane, kids: kids.map(c => ({ type: c.type, key: c.props?.key, text: drawingText(c), value: c.props?.value })) }
+}
+
+test('cellWidth counts East Asian wide and fullwidth characters as two cells', () => {
+  expect(cellWidth('中文')).toBe(4)
+  expect(cellWidth('ＡＢ')).toBe(4)
+  expect(cellWidth('ｱ')).toBe(1)
+  expect(cellWidth('「かな」、カナ。한글　')).toBe(22)
+  expect(cutEnd('中'.repeat(10), 7)).toBe('中中中…')
+  // The test-local rule agrees.
+  for (const s of ['中文', 'ＡＢ', 'ｱ', '「かな」、カナ。한글　', 'naïve😀😀😀']) expect(cols(s)).toBe(cellWidth(s))
+  // Emoji stay one cell.
+  expect(cutEnd('naïve😀😀😀', 7)).toBe('naïve😀…')
+  expect(cutMiddle(`${'😀'.repeat(20)}.md`, 10)).toBe('😀😀😀…😀😀😀.md')
+})
+
+test('the Plan pane shows a note box under each open step and a Notes box only while PLANNING', async ($, on) => {
+  const CJK = '中文標題'.repeat(10)
+  const LONG = Array.from({ length: 80 }, (_, i) => `line ${String(i).padStart(2, '0')} ${'x'.repeat(42)}`).join('\n')
+  expect(LONG.length).toBeGreaterThan(4000)
+  const files = planRepo('PLANNING', PLAN_TAB.replace('**Name the columns**', `**${CJK}**`))
+  files[NOTES_MD] = [
+    '# Plan notes: export-csv',
+    '',
+    '## Step 1: Add the CSV route',
+    '  raw \u001b[31mred\u0007 bell\u009b end',
+    '',
+    '## Step 2: Use the writer',
+    '  Quote the header row too.',
+    '  ## Step 9: fake',
+    '',
+    '## Step 4: Document the route',
+    ...LONG.split('\n').map(l => `  ${l}`),
+    '',
+    '## Whole plan',
+    '  Keep the route behind the flag.',
+    '',
+  ].join('\n')
+  world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await openEveryPlanFold($)
+  for (const columns of [50, 90]) {
+    const w = await planWalk($, columns)
+    const inputs = await w.pane.findAll({ type: 'Input' })
+    expect(inputs.map(i => i.key)).toEqual(['note-step-1', 'note-step-2', 'note-step-3', 'note-step-4', 'note-whole'])
+    expect(inputs.map(i => i.props.label)).toEqual(['Note on step 1', 'Note on step 2', 'Note on step 3', 'Note on step 4', 'Note on the whole plan'])
+    for (const i of inputs) {
+      expect(i.props.rows).toBe(3)
+      expect(i.props.placeholder).toBe(NOTE_PLACEHOLDER)
+    }
+    const value = (key: string) => inputs.find(i => i.key === key)?.props.value
+    // Each box holds its saved note: control bytes gone, a heading-like line as text, a long note whole.
+    expect(value('note-step-1')).toBe('raw [31mred bell end')
+    expect(value('note-step-2')).toBe('Quote the header row too.\n## Step 9: fake')
+    expect(value('note-step-3')).toBe('')
+    expect(value('note-step-4')).toBe(LONG)
+    expect(value('note-whole')).toBe('Keep the route behind the flag.')
+    // Each step's box ends its open detail, inside a `planrow:` Box indented as the detail is.
+    for (const n of [1, 2, 3, 4]) {
+      const at = w.rows.findIndex(r => r.key === `planrow:step:${n}:note`)
+      expect(at).toBeGreaterThan(0)
+      expect(w.rows[at]?.margin).toBe(2)
+      expect(w.rows[at + 1]?.key).toBe(n === 4 ? 'planrow:crit:title' : `planrow:export-csv:plan:step:${n + 1}`)
+    }
+    // The Notes box comes after More: its bold title, the count, then the whole-plan box.
+    expect(w.boxes.map(b => b.key).slice(-2)).toEqual(['plan:more', 'plan:notes'])
+    expect(boxRows(w, /^planrow:notes:/)).toEqual(['Notes', '✎ 4 notes pending'])
+    const notesBox = await w.pane.find({ type: 'Box', key: 'plan:notes' })
+    const last = ((notesBox?.children ?? []).filter(isDrawing) as (Drawing & { type?: string })[]).pop()
+    expect([last?.type, last?.props?.key]).toEqual(['Input', 'note-whole'])
+    // A step with a note shows ✎ after its number and says so in its fold label.
+    const labels = (await w.pane.findAll({ type: 'Button' })).map(b => String(b.props.label))
+    expect(boxRows(w, /^planrow:export-csv:plan:step:2$/)).toEqual(['▾ 2. ✎ Use the writer'])
+    expect(labels).toContain('2. Use the writer, open, has a note')
+    expect(labels).toContain('4. Document the route, open, has a note')
+    expect(labels.filter(l => l.startsWith('3. ')).map(l => l.endsWith(', open'))).toEqual([true])
+    // No control byte reaches a drawn string, and every row fits, the CJK title cut by the cells it takes.
+    expect(w.leaves.filter(l => /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/.test(l.text))).toEqual([])
+    const over = w.rows.filter(r => r.margin + r.gaps + cols(r.text) > columns - 4).map(r => `${r.key} (${r.margin}+${r.gaps}+${cols(r.text)}): ${r.text}`)
+    expect(over).toEqual([])
+    if (columns === 50) expect(boxRows(w, /^planrow:export-csv:plan:step:3$/)[0]?.endsWith('…')).toBe(true)
+    await w.pane.unmount()
+  }
+
+  // One note is counted in the singular, and with no notes file the box says so.
+  files[NOTES_MD] = PLAN_NOTES.replace(/## Whole plan[\s\S]*/, '')
+  await rereadTask($)
+  let w = await planWalk($, 50)
+  expect(boxRows(w, /^planrow:notes:/)).toEqual(['Notes', '✎ 1 note pending'])
+  await w.pane.unmount()
+  delete files[NOTES_MD]
+  await rereadTask($)
+  w = await planWalk($, 50)
+  expect(boxRows(w, /^planrow:notes:/)).toEqual(['Notes', 'no notes yet'])
+  await w.pane.unmount()
+
+  // BUILDING: no note box, no Notes box and no ✎, whatever the notes file holds.
+  files[NOTES_MD] = PLAN_NOTES
+  files['.tasks/export-csv/state.md'] = state('BUILDING')
+  await rereadTask($)
+  for (const columns of [50, 90]) {
+    w = await planWalk($, columns)
+    expect(await w.pane.findAll({ type: 'Input' })).toEqual([])
+    expect(w.boxes.map(b => b.key)).not.toContain('plan:notes')
+    expect(w.rows.filter(r => r.text.includes('✎'))).toEqual([])
+    expect((await w.pane.findAll({ type: 'Button' })).filter(b => String(b.props.label).includes('has a note'))).toEqual([])
+    await w.pane.unmount()
+  }
+})
+
+test('a note save reads the notes file first and writes only plan-notes.md', async ($, on) => {
+  const files = planRepo()
+  files[NOTES_MD] = PLAN_NOTES
+  const seen = world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await pressPlanFold($, 'export-csv:plan:step:2')
+  const notesLog = () => seen.fsLog.filter(l => l.endsWith('/plan-notes.md'))
+  const saved = () => files[NOTES_PATH] ?? ''
+
+  // (a) A submit reads the file, then writes it, at the task root.
+  seen.fsLog = []
+  await typeNote($, 'note-step-2', 'Quote every field.')
+  expect(notesLog()).toEqual([`read ${NOTES_PATH}`, `write ${NOTES_PATH}`])
+  expect(saved()).toBe('# Plan notes: export-csv\n\n## Step 2: Use the writer\n  Quote every field.\n\n## Whole plan\n  Keep the route behind the flag.\n')
+
+  // (b) A section another writer added since the last refresh is kept.
+  files[NOTES_PATH] = saved().replace('## Step 2', '## Step 1: Add the CSV route\n  From another session.\n\n## Step 2')
+  seen.fsLog = []
+  await typeNote($, 'note-whole', 'Ship it.')
+  expect(notesLog()).toEqual([`read ${NOTES_PATH}`, `write ${NOTES_PATH}`])
+  expect(saved()).toContain('## Step 1: Add the CSV route\n  From another session.\n')
+  expect(saved()).toContain('## Whole plan\n  Ship it.\n')
+
+  // (c) A missing file is found by fs.exists, not by the read's message, and the save starts the file.
+  delete files[NOTES_PATH]
+  seen.readFails[NOTES_PATH] = 'gone'
+  seen.fsLog = []
+  await typeNote($, 'note-step-2', 'Fresh.')
+  expect(notesLog()).toEqual([`read ${NOTES_PATH}`, `exists ${NOTES_PATH}`, `write ${NOTES_PATH}`])
+  expect(saved()).toBe('# Plan notes: export-csv\n\n## Step 2: Use the writer\n  Fresh.\n')
+  delete seen.readFails[NOTES_PATH]
+
+  // (d) A refused write: the row under step 2's box names it, and the box keeps the text; another box's save leaves
+  // it; its own save clears it.
+  seen.writeFails = 'EACCES: permission denied'
+  await typeNote($, 'note-step-2', 'Typed text')
+  let box = await noteBox($, 'planrow:step:2:note')
+  expect(box.kids.map(k => k.type)).toEqual(['Input', 'Text'])
+  expect(box.kids[0]?.value).toBe('Typed text')
+  expect(box.kids[1]?.text).toMatch(DENIED('note on step 2'))
+  expect(box.kids[1]?.type === 'Text' && (await box.pane.find({ type: 'Text', text: /^note on step 2 not saved/ }))?.props.color).toBe('error')
+  expect(saved()).toBe('# Plan notes: export-csv\n\n## Step 2: Use the writer\n  Fresh.\n')
+  await box.pane.unmount()
+  // At 50 columns the row wraps to the box, one Text per line.
+  box = await noteBox($, 'planrow:step:2:note', 50)
+  expect(box.kids.map(k => k.type)).toEqual(['Input', 'Text', 'Text'])
+  expect(box.kids.slice(1).map(k => k.text).join(' ')).toMatch(DENIED('note on step 2'))
+  await box.pane.unmount()
+  seen.writeFails = ''
+  await typeNote($, 'note-whole', 'Whole ok.')
+  expect(saved()).toContain('## Whole plan\n  Whole ok.\n')
+  box = await noteBox($, 'planrow:step:2:note')
+  expect(box.kids.map(k => k.type)).toEqual(['Input', 'Text'])
+  expect(box.kids[1]?.text).toMatch(DENIED('note on step 2'))
+  expect(await box.pane.find({ text: /note on the whole plan not saved/ })).toBeUndefined()
+  await box.pane.unmount()
+  await typeNote($, 'note-step-2', 'Typed text')
+  box = await noteBox($, 'planrow:step:2:note')
+  expect(box.kids.map(k => k.type)).toEqual(['Input'])
+  expect(box.kids[0]?.value).toBe('Typed text')
+  expect(saved()).toContain('## Step 2: Use the writer\n  Typed text\n')
+  await box.pane.unmount()
+
+  // (e) The whole-plan box's error follows its own Input, and no step's row shows.
+  seen.writeFails = 'EACCES: permission denied'
+  await typeNote($, 'note-whole', 'Again.')
+  box = await noteBox($, 'plan:notes')
+  const at = box.kids.findIndex(k => k.key === 'note-whole')
+  expect(box.kids[at]?.value).toBe('Again.')
+  expect(box.kids[at + 1]?.text).toMatch(DENIED('note on the whole plan'))
+  expect(await box.pane.find({ text: /note on step/ })).toBeUndefined()
+  await box.pane.unmount()
+  seen.writeFails = ''
+
+  // (f) A read refused for a reason other than a missing file writes nothing.
+  seen.readFails[NOTES_PATH] = 'EIO: i/o error'
+  const before = saved()
+  seen.fsLog = []
+  await typeNote($, 'note-step-2', 'Kept text')
+  expect(notesLog().filter(l => l.startsWith('write'))).toEqual([])
+  expect(saved()).toBe(before)
+  box = await noteBox($, 'planrow:step:2:note')
+  expect(box.kids.map(k => k.type)).toEqual(['Input', 'Text'])
+  expect(box.kids[1]?.text).toMatch(/^note on step 2 not saved: (.+: )?EIO: i\/o error$/)
+  expect(box.kids[0]?.value).toBe('Kept text')
+  await box.pane.unmount()
+
+  // (g) Every note box submits as `save note`, and nothing but plan-notes.md was written.
+  const pane = await $.ui.mount(planPaneAt())
+  const inputs = await pane.findAll({ type: 'Input' })
+  expect(inputs.length).toBe(2)
+  expect(inputs.every(i => i.props.submitLabel === 'save note')).toBe(true)
+  await pane.unmount()
+  expect(seen.writes.length).toBeGreaterThan(0)
+  expect(seen.writes.filter(p => p !== NOTES_PATH)).toEqual([])
+})
+
+test('a half-typed note survives a redraw of the Plan pane', async ($, on) => {
+  const written = planTabWrites(on)
+  const files = planRepo()
+  world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await pressPlanFold($, 'export-csv:plan:step:2')
+  const pane = await $.ui.mount(planPaneAt())
+  await pane.input({ key: 'note-step-2', text: 'half a thou', kind: 'change' })
+  const was = written.last()
+  await rereadTask($)
+  expect(written.last()).not.toBe(was)
+  expect((await pane.find({ type: 'Input', key: 'note-step-2' }))?.props.value).toBe('half a thou')
+  await pane.unmount()
+  const again = await $.ui.mount(planPaneAt())
+  expect((await again.find({ type: 'Input', key: 'note-step-2' }))?.props.value).toBe('half a thou')
+  await again.unmount()
 })
 
 test('Decide risks and More show their sections and History lists rounds with finding IDs', async ($, on) => {
