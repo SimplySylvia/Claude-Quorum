@@ -109,8 +109,10 @@ the dashboard is open too, Plan is its tab label.
 - **It closes once the plan is done with:** when the task leaves BUILDING (or PLANNING, for a halt), when another
   task is on show, or when no task is. `/quorum-dashboard` toggles only the dashboard, and a new session doesn't
   open the Plan pane.
-- **Notes are saved to `.tasks/<slug>/plan-notes.md`**, and go to the planner when the plan is revised (see
-  [Running a task](running-a-task.md)).
+- **Notes are saved to `.tasks/<slug>/plan-notes.md`**, and go to the planner when you choose Revise at plan
+  approval, directly or through `Revise with them` or `Unlock`'s `Revise` (see
+  [Running a task](running-a-task.md)). A review round's revision and the Decide answers run after Approve don't
+  send them.
   - **Where to write:** while the task is PLANNING, each open step ends with a box labelled `Note on step <n>`, and
     a **Notes** box after More shows `no notes yet` (or `✎ 2 notes pending`) above a box labelled
     `Note on the whole plan`.
