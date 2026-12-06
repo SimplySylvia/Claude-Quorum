@@ -7,7 +7,9 @@
 # the map guard or the run guard blocking that session if it's resumed. A run that stopped on an ESCALATED task
 # doesn't leave either: its marker stays, with the line `escalated`, for the dashboard to show the stopped run (the
 # run guard ignores it). This removes the markers of the session that ended, whatever their lines. A session that crashes doesn't run SessionEnd; `quorum-map sessions` and `quorum-run sessions` list what's
-# left, and /quorum:map with no arguments shows its own. Anything else, or any failure, exits 0 without a word.
+# left, and /quorum:map with no arguments shows its own. It also removes the session's active-task pointer,
+# .tasks/.active-sessions/<session id>, and the one for CLAUDE_CODE_SESSION_ID when that is a valid, different id
+# (after --resume or --continue it may hold the startup id). Anything else, or any failure, exits 0 without a word.
 # Bash 3.2 compatible.
 set -uo pipefail
 
@@ -25,4 +27,10 @@ quorum_git_probe
 MAIN=$("$BIN/quorum-active-task" --main 2>/dev/null) || exit 0
 if [ -f "$MAIN/.tasks/.map-sessions/$session" ]; then "$BIN/quorum-map" leave "$session" >/dev/null 2>&1 || true; fi
 if [ -f "$MAIN/.tasks/.run-sessions/$session" ]; then "$BIN/quorum-run" leave "$session" >/dev/null 2>&1 || true; fi
+rm -f "$MAIN/.tasks/.active-sessions/$session"
+env_id=${CLAUDE_CODE_SESSION_ID:-}
+if [ -n "$env_id" ] && [ "$env_id" != "$session" ] \
+  && printf '%s' "$env_id" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9_-]*$'; then
+  rm -f "$MAIN/.tasks/.active-sessions/$env_id"
+fi
 exit 0

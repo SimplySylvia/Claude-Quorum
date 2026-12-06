@@ -39,6 +39,7 @@ if [ "$agent" != "quorum:blind-user" ] && ! markers; then exit 0; fi
 cwd=$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null)
 if [ -n "$cwd" ] && [ -d "$cwd" ]; then cd "$cwd" 2>/dev/null || true; fi
 quorum_git_probe
+task_session "$input" "$BIN"
 task_context "$BIN"
 if [ "$agent" != "quorum:blind-user" ] && [ ! -e "$ROOT/.tasks/.blind-mode-active" ]; then
   task=$TASK_SLUG; [ -n "$task" ] || exit 0

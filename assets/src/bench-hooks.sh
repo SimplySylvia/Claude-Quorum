@@ -5,7 +5,9 @@
 #
 # DIR is the plugin to measure (default: this repo); run it once with DIR a worktree of an older commit to compare.
 # The fixture, in a temporary directory removed on exit, is a git repo with one commit and an active BUILDING task
-# "demo" with no base_sha, written by the plugin's own quorum-state, plus the run-session marker of "bench-session".
+# "demo" with no base_sha, written by the plugin's own quorum-state, plus the run-session marker of "bench-session" and
+# its active-task pointer, .tasks/.active-sessions/bench-session naming "demo". CLAUDE_CODE_SESSION_ID is exported as
+# "bench-session", so the hooks resolve the task as they do inside a Claude Code session.
 # Each PreToolUse hook whose matcher takes Bash, in the plugin's hooks/hooks.json order, is fed
 #   {"hook_event_name":"PreToolUse","tool_name":"Bash","session_id":"bench-session","cwd":"<repo>",
 #    "tool_input":{"command":"git status --short"}}
@@ -46,11 +48,13 @@ mkdir -p "$REPO" "$FIX/shim"
 cd "$REPO"
 "$REAL" init -q -b main
 "$REAL" -c user.name=bench -c user.email=bench@example.com commit -q --allow-empty -m init
-export CLAUDE_PROJECT_DIR="$REPO" CLAUDE_PLUGIN_ROOT="$PLUGIN"
+export CLAUDE_PROJECT_DIR="$REPO" CLAUDE_PLUGIN_ROOT="$PLUGIN" CLAUDE_CODE_SESSION_ID=bench-session
 "$PLUGIN/bin/quorum-state" --task demo init LOW BUILDING >/dev/null
 printf 'demo\n' > .tasks/.active
 mkdir -p .tasks/.run-sessions
 date '+%Y-%m-%d %H:%M' > .tasks/.run-sessions/bench-session
+mkdir -p .tasks/.active-sessions
+printf 'demo\n' > .tasks/.active-sessions/bench-session
 
 # The counting git: one line per process in $GIT_LOG, then the real git.
 # shellcheck disable=SC2016  # the $ signs are for the shim to expand, not this script

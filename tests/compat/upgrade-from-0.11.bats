@@ -8,6 +8,7 @@ load ../helpers
 setup() {
   WORK="$(mktemp -d)"
   cp -R "$BATS_TEST_DIRNAME/fixtures/." "$WORK"/
+  unset CLAUDE_CODE_SESSION_ID
   cd "$WORK"
   # Stored as CLAUDE.md.in because this repo's .git/info/exclude lists CLAUDE.md at any depth.
   cp CLAUDE.md.in CLAUDE.md

@@ -2,8 +2,10 @@
 # Resolve, set, or clear the active Quorum task.
 #
 #   quorum-active-task            print the active slug (exit 1 if none)
-#   quorum-active-task --set S    write S to .tasks/.active (the task folder must exist)
-#   quorum-active-task --clear    remove .tasks/.active
+#   quorum-active-task --set S    write S to .tasks/.active (the task folder must exist), and with a session id
+#                                 outside a linked worktree, to this session's pointer too
+#   quorum-active-task --clear    remove .tasks/.active; with a session id outside a linked worktree, remove this
+#                                 session's pointer instead, and .tasks/.active only when it names the same slug
 #   quorum-active-task --root     print the repo root Quorum uses: where .tasks/ lives
 #   quorum-active-task --code     print the working tree the code is in: the root, or the git worktree you're in
 #   quorum-active-task --main     print the repository's main working tree
@@ -11,9 +13,22 @@
 #                                 line when there's no active task; exit 1 with no output when a path holds a newline
 #   quorum-active-task --list     every task (not standalone reviews): SLUG<TAB>STATUS<TAB>WORKTREE, one per line
 #
-# Resolution order: a feat/<slug> or fix/<slug> branch whose .tasks/<slug>/ exists, then .tasks/.active. In a
-# task's git worktree (quorum-branch start --worktree) only the branch counts: .tasks/.active is the main working
-# tree's, so a session there and one in a worktree each have their own active task.
+# The session id is CLAUDE_CODE_SESSION_ID, which Claude Code sets in its Bash and hook subprocesses. An id is known
+# when it matches ^[A-Za-z0-9][A-Za-z0-9_-]*$; empty, unset or any other value means no id, with no error. With an
+# id, the session's pointer is .tasks/.active-sessions/<id>, holding the slug on line 1, so two sessions in one
+# working tree each have their own active task.
+#
+# Resolution order, with no id (a terminal, CI): a feat/<slug> or fix/<slug> branch whose .tasks/<slug>/ exists,
+# then .tasks/.active. With an id: the branch, then the session's own pointer, and never .tasks/.active or another
+# session's pointer. A pointer or .tasks/.active naming an invalid slug or a missing task folder counts as none. In
+# a task's git worktree (quorum-branch start --worktree) only the branch counts, with or without an id: .tasks/ is
+# the main working tree's, so a session there and one in a worktree each have their own active task.
+#
+# --set with an id prints one stderr line for each other session whose pointer already names S, in byte order of
+# the ids, with the pointer's time, and still exits 0: the pointer may be left over from a session that ended
+# without SessionEnd. There is no lock. --clear never touches another session's pointer. When an id finds no task,
+# the error names a task another session has (.tasks/.active's, else the first other pointer's) and the --set
+# command that makes it this session's.
 #
 # The root is CLAUDE_PROJECT_DIR, else the repository the current directory is in, else the current directory; for
 # a linked git worktree, the main working tree. The code is in the worktree the current directory is in, when it
@@ -96,6 +111,7 @@ main_tree() {
 }
 
 valid_slug() { printf '%s' "$1" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._-]*$'; }
+valid_session() { printf '%s' "$1" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9_-]*$'; }
 
 if [ -n "${CLAUDE_PROJECT_DIR:-}" ] && [ -d "$CLAUDE_PROJECT_DIR" ]; then project=$CLAUDE_PROJECT_DIR
 elif toplevel .; then project=$TOP
@@ -118,6 +134,21 @@ if common_dir "$ROOT"; then
 fi
 if [ "$CODE" != "$ROOT" ] && is_linked "$CODE" && [ -d "$CODE/.tasks" ] && [ ! -L "$CODE/.tasks" ]; then ROOT=$CODE; fi
 TASKS="$ROOT/.tasks"
+# The session id, or empty when none is known. An unset variable starts no grep.
+SESSION=${CLAUDE_CODE_SESSION_ID:-}
+if [ -n "$SESSION" ] && ! valid_session "$SESSION"; then SESSION=; fi
+POINTERS="$TASKS/.active-sessions"
+
+# read_slug FILE: sets RS to line 1 of FILE, without whitespace, when it is a valid slug whose task folder exists;
+# else to empty.
+read_slug() {
+  local slug
+  RS=
+  [ -f "$1" ] || return 0
+  slug=$(head -n 1 "$1" 2>/dev/null | tr -d '[:space:]') || slug=
+  if [ -n "$slug" ] && valid_slug "$slug" && [ -d "$TASKS/$slug" ]; then RS=$slug; fi
+  return 0
+}
 
 # Sets SLUG to the active task, or to empty when there's none.
 find_slug() {
@@ -129,10 +160,45 @@ find_slug() {
       slug=${branch#*/}
       if valid_slug "$slug" && [ -d "$TASKS/$slug" ]; then SLUG=$slug; return 0; fi ;;
   esac
-  if ! is_linked "$CODE" && [ -f "$TASKS/.active" ]; then
-    slug=$(head -n 1 "$TASKS/.active" | tr -d '[:space:]')
-    if [ -n "$slug" ] && valid_slug "$slug" && [ -d "$TASKS/$slug" ]; then SLUG=$slug; fi
+  if ! is_linked "$CODE"; then
+    if [ -n "$SESSION" ]; then read_slug "$POINTERS/$SESSION"; else read_slug "$TASKS/.active"; fi
+    SLUG=$RS
   fi
+  return 0
+}
+
+# warn_others S: one stderr line for each other session whose pointer names S, in byte order of the session ids.
+warn_others() {
+  local f id slug started
+  for f in "$POINTERS"/*; do
+    [ -f "$f" ] || continue
+    id=$(basename "$f")
+    [ "$id" != "$SESSION" ] || continue
+    slug=$(head -n 1 "$f" 2>/dev/null | tr -d '[:space:]') || slug=
+    if [ "$slug" = "$1" ]; then printf '%s\n' "$id"; fi
+  done | LC_ALL=C sort | while IFS= read -r id; do
+    f="$POINTERS/$id"
+    # The pointer's time, read as quorum-map sessions reads a marker's: date -r FILE, else BSD stat.
+    started=$(date -r "$f" '+%Y-%m-%d %H:%M' 2>/dev/null ||
+      stat -f '%Sm' -t '%Y-%m-%d %H:%M' "$f" 2>/dev/null || echo -)
+    echo "quorum-active-task: session $id also has $1 as its active task (pointer from $started);" \
+      "it may be left over from a session that ended without SessionEnd" >&2
+  done
+  return 0
+}
+
+# candidate: prints the task another session has: .tasks/.active's, else the byte-order first among other
+# sessions' pointers. Prints nothing when there's none.
+candidate() {
+  local f
+  read_slug "$TASKS/.active"
+  if [ -n "$RS" ]; then printf '%s\n' "$RS"; return 0; fi
+  for f in "$POINTERS"/*; do
+    [ -f "$f" ] || continue
+    [ "$(basename "$f")" != "$SESSION" ] || continue
+    read_slug "$f"
+    if [ -n "$RS" ]; then printf '%s\n' "$RS"; fi
+  done | LC_ALL=C sort | sed -n 1p
   return 0
 }
 
@@ -162,14 +228,34 @@ case "${1:-}" in
     valid_slug "$slug" || die "invalid slug: $slug"
     [ -d "$TASKS/$slug" ] || die "no task folder: .tasks/$slug"
     printf '%s\n' "$slug" > "$TASKS/.active"
+    if [ -n "$SESSION" ] && ! is_linked "$CODE"; then
+      warn_others "$slug"
+      mkdir -p "$POINTERS"; printf '%s\n' "$slug" > "$POINTERS/$SESSION"
+    fi
     exit 0 ;;
   --clear)
-    rm -f "$TASKS/.active"; exit 0 ;;
+    if [ -n "$SESSION" ] && ! is_linked "$CODE"; then
+      own=$(head -n 1 "$POINTERS/$SESSION" 2>/dev/null | tr -d '[:space:]') || own=
+      rm -f "$POINTERS/$SESSION"
+      active=$(head -n 1 "$TASKS/.active" 2>/dev/null | tr -d '[:space:]') || active=
+      if [ -n "$own" ] && [ "$active" = "$own" ]; then rm -f "$TASKS/.active"; fi
+    else
+      rm -f "$TASKS/.active"
+    fi
+    exit 0 ;;
   "") ;;
   *) die "unknown argument: $1" ;;
 esac
 
 find_slug
 if [ -n "$SLUG" ]; then printf '%s\n' "$SLUG"; exit 0; fi
+if [ -n "$SESSION" ] && ! is_linked "$CODE"; then
+  other=$(candidate)
+  if [ -n "$other" ]; then
+    echo "quorum-active-task: no active task for this session; another session has $other" \
+      "(make it this session's with: quorum-active-task --set $other)" >&2
+    exit 1
+  fi
+fi
 echo "quorum-active-task: no active task (use a feat/<slug> or fix/<slug> branch, or run /quorum:spec-and-eval)" >&2
 exit 1

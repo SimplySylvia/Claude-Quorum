@@ -15,6 +15,7 @@ import {
   GLYPH, ROLE_LABEL, STAGES, branchFromHead, isStaleProof, packedRef, checksNoteFromLog, isPrStage, isReportedPass, parsePr, prDetail, prFromUrl, prNext, count, countFindings, countRequirements, evalRows, expectedProof, isHookActive, joinChecks, parseSpec, requirementState, list, nextStep, parseBlind,
   parseFrontmatter, parseProof, reviewer, roleOf, roundReviewers, scalar, slugFromHead, spendOf, modelMismatches, choiceLabel, normalizePath, isFinished, countPlanSteps, parsePlanSteps, SLICE_AT, stageFor, stages, tokenCount,
   nextCommand, openByDefault, problemsOf, splitTicket, ago, isReviewId, isReviewRunning, latestRun, liveReview, shortRange, plural, voterNext, parseFileList, stepProgress, buildingStep, editPath, unmetNote, unmetNow, unmetWords, checksRow, blindSummary, whoseMove, isStuck,
+  sessionsNote,
 } from './task'
 import { awaitingFrom, awaitingOf, cellWidth, changeHeader, cutEnd, confidenceRow, footprint, glue, iconsOn, isBigTree, isEditShown, markText, markWords, roundKept, runEnds, slashes, stepFindings, stepRows, trackFindings, treeHeader, treeRows, wrap } from './tree'
 import type { StepLine, TreeChange, TreeEdit, TreePart } from './tree'
@@ -30,6 +31,8 @@ const agents = atom({ plugin: 'quorum', key: 'agents' } as const, [], { shape: '
 const pr = atom({ plugin: 'quorum', key: 'pr' } as const, null, { shape: 'pr-1' })
 const reviews = atom({ plugin: 'quorum', key: 'reviews' } as const, [], { shape: 'reviews-3' })
 const otherTasks = atom({ plugin: 'quorum', key: 'others' } as const, [], { shape: 'others-1' })
+// The tasks other sessions' pointers (.tasks/.active-sessions/<id>) name, in byte order, for a session with no task.
+const sessionTasks = atom({ plugin: 'quorum', key: 'sessiontasks' } as const, [], { shape: 'sessiontasks-1' })
 // Sections and rows the person opened or closed in the pane, by `<slug>:<section>`, `<scope>:tree:<path>` for a tree
 // row, `<scope>:maptasks` for a map's task list and `<scope>:maptask:<n>` for one of its tasks (`<scope>` is the
 // task's slug, the review's id, or `map-<map slug>` in a map session), and in a map session `map-<map slug>:tickets`,
@@ -153,17 +156,22 @@ async function gitPaths($: EngineInterface, root: string): Promise<{ gitdir: str
   return main.endsWith('/.git') ? { gitdir, tasksRoot: main.slice(0, -'/.git'.length), isLinked: true } : { gitdir, tasksRoot: root, isLinked: false }
 }
 
-// The slug bin/quorum-active-task would print: a feat/ or fix/ branch with a task folder, then .tasks/.active,
-// which belongs to the main working tree, so a linked worktree never falls back to it. `root` is the session's
-// project root, which follows the session into a worktree.
-async function activeSlug($: EngineInterface, root: string): Promise<{ slug: string; branch: string; head: string; tasksRoot: string }> {
+// The slug bin/quorum-active-task would print: a feat/ or fix/ branch with a task folder, then, for a valid session
+// id, this session's pointer (.tasks/.active-sessions/<id>) and never .tasks/.active, else .tasks/.active. Both
+// belong to the main working tree, so a linked worktree never falls back to them. `root` is the session's project
+// root, which follows the session into a worktree; `session` is the session's id.
+async function activeSlug(
+  $: EngineInterface, root: string, session: string,
+): Promise<{ slug: string; branch: string; head: string; tasksRoot: string }> {
   const { gitdir, tasksRoot, isLinked } = await gitPaths($, root)
   const headFile = (await readOr($, `${gitdir}/HEAD`)) ?? ''
   const branch = branchFromHead(headFile)
   const head = await headCommit($, gitdir, headFile, branch)
   const fromBranch = slugFromHead(headFile)
   if (fromBranch && (await $.fs.exists(`${tasksRoot}/.tasks/${fromBranch}/state.md`))) return { slug: fromBranch, branch, head, tasksRoot }
-  const active = isLinked ? '' : ((await readOr($, `${tasksRoot}/.tasks/.active`)) ?? '').split('\n')[0]?.trim() ?? ''
+  const pointer = isSessionId(session) ? `.active-sessions/${session}` : '.active'
+  const active = isLinked ? ''
+    : ((await readOr($, `${tasksRoot}/.tasks/${pointer}`)) ?? '').split('\n')[0]?.trim() ?? ''
   return { slug: /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(active) ? active : '', branch, head, tasksRoot }
 }
 
@@ -281,9 +289,11 @@ async function nowFor($: EngineInterface, dir: string, t: Pick<Snapshot, 'stage'
   }
 }
 
-async function snapshot($: EngineInterface, maxRounds: number, previous: Snapshot | null): Promise<Snapshot | null> {
+async function snapshot(
+  $: EngineInterface, maxRounds: number, previous: Snapshot | null, session: string,
+): Promise<Snapshot | null> {
   const sessionRoot = await $.session.root()
-  const { slug, branch, head, tasksRoot: root } = await activeSlug($, sessionRoot)
+  const { slug, branch, head, tasksRoot: root } = await activeSlug($, sessionRoot, session)
   if (!slug) return null
   const text = await readOr($, `${root}/.tasks/${slug}/state.md`)
   if (text === null) return null
@@ -452,6 +462,20 @@ async function readRun($: EngineInterface, tasksRoot: string, session: string): 
   if (!isSessionId(session)) return null
   const text = await readOr($, `${tasksRoot}/.tasks/.run-sessions/${session}`)
   return text === null ? null : parseRunMarker(text)
+}
+
+// The tasks other sessions' pointers name, each once and in byte order: a pointer whose file name is a valid id
+// other than `session`, and whose line 1 is a slug with a state.md.
+async function otherSessionSlugs($: EngineInterface, tasksRoot: string, session: string): Promise<string[]> {
+  const dir = `${tasksRoot}/.tasks/.active-sessions`
+  const ids = (await $.fs.list(dir).catch(() => [])).map(e => e.name).filter(id => isSessionId(id) && id !== session)
+  const slugs = new Set<string>()
+  for (const id of ids) {
+    const slug = ((await readOr($, `${dir}/${id}`)) ?? '').split('\n')[0]?.trim() ?? ''
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(slug)) continue
+    if (await $.fs.exists(`${tasksRoot}/.tasks/${slug}/state.md`)) slugs.add(slug)
+  }
+  return [...slugs].sort()
 }
 
 // How many other tasks the pane lists.
@@ -676,9 +700,9 @@ const seconds = (a: QuorumAgent, now: number) => `${Math.max(0, Math.round(((a.e
 // `o.died`: the read after a main-session turn that ended on an API error or a refusal, announced here in a run.
 async function refresh($: EngineInterface, maxRounds: number, forcePr = false, o: { isStart?: true; isEnter?: true; died?: 'error' | 'refusal' } = {}): Promise<Snapshot | null> {
   const before = await read($, task)
-  const after = await snapshot($, maxRounds, before)
-  if (edit && (!after || after.slug !== edit.slug || !EDIT_STATUSES.includes(after.status))) clearEdit()
   const session = await $.session.id().catch(() => '')
+  const after = await snapshot($, maxRounds, before, session)
+  if (edit && (!after || after.slug !== edit.slug || !EDIT_STATUSES.includes(after.status))) clearEdit()
   const sessionRoot = await $.session.root()
   const { tasksRoot } = await gitPaths($, sessionRoot)
   const marker = await readRun($, tasksRoot, session)
@@ -748,6 +772,8 @@ async function refresh($: EngineInterface, maxRounds: number, forcePr = false, o
   // While a map session takes the pane, the task on show is listed first under Other tasks.
   const elsewhere = await othersSnapshot($, tasksRoot, after?.slug ?? '', shown?.isSession && after ? after.slug : '')
   await update($, otherTasks, () => elsewhere)
+  const named = !after && isSessionId(session) ? await otherSessionSlugs($, tasksRoot, session) : []
+  await update($, sessionTasks, () => named)
   // In the background, so a slow GitHub never holds up the turn; a failed lookup just leaves the last answer.
   if (after) void lookupPr($, after, forcePr).catch(() => undefined)
   // The same for quorum-map, run again at once when the task on show changes status.
@@ -1726,11 +1752,17 @@ export const register: Register = (on, options) => {
     }
 
     if (!t) {
+      // With no task of its own, the tasks other sessions are working on.
+      const note = sessionsNote(await read($, sessionTasks))
+      const noteRows = note ? wrapWhole(note, treeWidth, treeWidth) : []
       return (
         <Box flexDirection="column" gap={1}>
           {reviewCard || (
             <Box key="empty" borderStyle="round" borderColor="subtle" flexDirection="column" paddingX={1}>
               <Text bold>No active Quorum task</Text>
+              {noteRows.map((l, i) => (
+                <Box key={`empty:sessions-${i}`}><Text>{l}</Text></Box>
+              ))}
               <Text dimColor>/quorum:spec-and-eval or /quorum:run starts one; /quorum:review reviews any diff.</Text>
             </Box>
           )}

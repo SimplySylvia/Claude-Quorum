@@ -1,5 +1,6 @@
 #!/usr/bin/env bats
 load ../helpers
+bats_require_minimum_version 1.5.0
 
 setup() { make_repo; }
 teardown() { cleanup_repo; }
@@ -226,4 +227,169 @@ l"
   mkdir -p "$nl"; cd "$nl"; git init -q -b main
   run "$BIN/quorum-active-task" --all
   [ "$status" -eq 1 ]; [ -z "$output" ]
+}
+
+# Session pointers. point ID SLUG writes .tasks/.active-sessions/ID naming SLUG; as ID ARGS... runs the helper with
+# CLAUDE_CODE_SESSION_ID=ID, keeping stdout and stderr apart.
+point() { mkdir -p .tasks/.active-sessions; printf '%s\n' "$2" > ".tasks/.active-sessions/$1"; }
+as() { local id=$1; shift; run --separate-stderr env CLAUDE_CODE_SESSION_ID="$id" "$BIN/quorum-active-task" "$@"; }
+WARN_TAIL='); it may be left over from a session that ended without SessionEnd'
+TODAY_LINE='quorum-active-task: no active task (use a feat/<slug> or fix/<slug> branch, or run /quorum:spec-and-eval)'
+
+@test "session: an invalid id counts as none" {
+  mkdir -p .tasks/a .tasks/b; echo a > .tasks/.active; point sess-a b
+  for id in '' '../x' '-x'; do
+    as "$id"
+    [ "$status" -eq 0 ]; [ "$output" = a ]; [ -z "$stderr" ]
+  done
+}
+
+@test "session: an id with a pointer gives its slug" {
+  mkdir -p .tasks/a .tasks/b; echo a > .tasks/.active; point sess-a b
+  as sess-a
+  [ "$status" -eq 0 ]; [ "$output" = b ]
+}
+
+@test "session: an id with no pointer gives no task and exit 1" {
+  mkdir -p .tasks/a; echo a > .tasks/.active
+  as sess-b
+  [ "$status" -eq 1 ]; [ -z "$output" ]
+}
+
+@test "session: no id falls back to .tasks/.active" {
+  mkdir -p .tasks/a .tasks/b; echo a > .tasks/.active; point sess-a b
+  run --separate-stderr "$BIN/quorum-active-task"
+  [ "$status" -eq 0 ]; [ "$output" = a ]
+}
+
+@test "session: the branch beats the pointer" {
+  mkdir -p .tasks/b .tasks/c; point sess-a b
+  git checkout -q -b feat/c
+  as sess-a
+  [ "$status" -eq 0 ]; [ "$output" = c ]
+}
+
+@test "session: a pointer naming a missing task counts as no pointer" {
+  mkdir -p .tasks/a; echo a > .tasks/.active; point sess-a gone
+  as sess-a
+  [ "$status" -eq 1 ]; [ -z "$output" ]
+}
+
+@test "session: a linked worktree ignores the pointer; its --set and --clear touch only .active" {
+  mkdir -p .tasks/c2; echo c2 > .tasks/.active
+  git worktree add -q -b feat/c2 "$WORK/wt"
+  point sess-b c2
+  cd "$WORK/wt"
+  as sess-z
+  [ "$status" -eq 0 ]; [ "$output" = c2 ]
+  as sess-z --set c2
+  [ "$status" -eq 0 ]; [ -z "$stderr" ]
+  [ ! -e "$WORK/.tasks/.active-sessions/sess-z" ]
+  as sess-z --clear
+  [ "$status" -eq 0 ]
+  [ ! -e "$WORK/.tasks/.active" ]
+  [ "$(cat "$WORK/.tasks/.active-sessions/sess-b")" = c2 ]
+}
+
+@test "session: a detached linked worktree ignores the session's own pointer" {
+  mkdir -p .tasks/a; point sess-a a
+  git worktree add -q --detach "$WORK/det"
+  cd "$WORK/det"
+  as sess-a
+  [ "$status" -eq 1 ]; [ -z "$output" ]; [ "$stderr" = "$TODAY_LINE" ]
+}
+
+@test "session: --set makes the folder and writes the pointer and .active" {
+  mkdir -p .tasks/a
+  as sess-a --set a
+  [ "$status" -eq 0 ]; [ -z "$stderr" ]
+  [ "$(cat .tasks/.active-sessions/sess-a)" = a ]
+  [ "$(cat .tasks/.active)" = a ]
+}
+
+@test "session: --set on a slug another pointer holds prints the one line and exits 0" {
+  mkdir -p .tasks/a .tasks/b; point sess-c a; point sess-b a; point sess-d b
+  as sess-z --set a
+  [ "$status" -eq 0 ]
+  [ "${#stderr_lines[@]}" -eq 2 ]
+  t='[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}'
+  for i in 0 1; do
+    id=sess-b; [ "$i" -eq 1 ] && id=sess-c
+    line=${stderr_lines[$i]}
+    [[ "$line" == "quorum-active-task: session $id also has a as its active task (pointer from "* ]]
+    [[ "$line" == *"$WARN_TAIL" ]]
+    [[ "$line" =~ \(pointer\ from\ $t\)\; ]]
+  done
+  [[ "$stderr" != *sess-d* ]]
+  [ "$(cat .tasks/.active-sessions/sess-z)" = a ]
+}
+
+@test "session: --set again in the same session prints no warning" {
+  mkdir -p .tasks/a
+  as sess-a --set a
+  [ "$status" -eq 0 ]
+  as sess-a --set a
+  [ "$status" -eq 0 ]; [ -z "$stderr" ]
+}
+
+@test "session: --clear removes only its own pointer" {
+  mkdir -p .tasks/a .tasks/b; echo a > .tasks/.active; point sess-a a; point sess-b b
+  as sess-a --clear
+  [ "$status" -eq 0 ]
+  [ ! -e .tasks/.active-sessions/sess-a ]
+  [ "$(cat .tasks/.active-sessions/sess-b)" = b ]
+  [ ! -e .tasks/.active ]
+}
+
+@test "session: --clear removes .active only when it named the same slug" {
+  mkdir -p .tasks/a .tasks/z; echo z > .tasks/.active; point sess-a a
+  as sess-a --clear
+  [ "$status" -eq 0 ]
+  [ ! -e .tasks/.active-sessions/sess-a ]
+  [ "$(cat .tasks/.active)" = z ]
+}
+
+@test "session: no task names the candidate" {
+  mkdir -p .tasks/a .tasks/b .tasks/c
+  line() {
+    printf '%s' "quorum-active-task: no active task for this session; another session has $1" \
+      " (make it this session's with: quorum-active-task --set $1)"
+  }
+  reset() { rm -f .tasks/.active; rm -rf .tasks/.active-sessions; }
+  # (i) .active names a task.
+  reset; echo a > .tasks/.active
+  as sess-b
+  [ "$status" -eq 1 ]; [ -z "$output" ]; [ "$stderr" = "$(line a)" ]
+  # (ii) No .active: the byte-order first slug among other sessions' pointers.
+  reset; point sess-c c; point sess-d b
+  as sess-b
+  [ "$status" -eq 1 ]; [ "$stderr" = "$(line b)" ]
+  # (iii) A pointer naming a missing task is skipped, not sorted first.
+  reset; point sess-a aaa; point sess-c c
+  as sess-b
+  [ "$status" -eq 1 ]; [ "$stderr" = "$(line c)" ]
+  # (iv) .active naming a missing task gives way to the pointers.
+  reset; echo gone > .tasks/.active; point sess-c c
+  as sess-b
+  [ "$status" -eq 1 ]; [ "$stderr" = "$(line c)" ]
+}
+
+@test "session: the no-task line is today's in a linked worktree and with no candidate" {
+  mkdir -p .tasks/a; echo a > .tasks/.active
+  git worktree add -q --detach "$WORK/det"
+  cd "$WORK/det"
+  as sess-b
+  [ "$status" -eq 1 ]; [ "$stderr" = "$TODAY_LINE" ]
+  cd "$WORK"; rm -f .tasks/.active
+  as sess-b
+  [ "$status" -eq 1 ]; [ "$stderr" = "$TODAY_LINE" ]
+}
+
+@test "session: --all keeps four lines with an id" {
+  mkdir -p .tasks/a .tasks/b; echo a > .tasks/.active; point sess-a b
+  as sess-a --all
+  [ "$status" -eq 0 ]
+  [ "${#lines[@]}" -eq 4 ]
+  w=$(git_root)
+  [ "${lines[0]}" = b ]; [ "${lines[1]}" = "$w" ]; [ "${lines[2]}" = "$w" ]; [ "${lines[3]}" = "$w" ]
 }

@@ -3,13 +3,16 @@
 #
 # When a Bash call runs `gh pr create` and its output names a pull request URL, save that URL as the active task's
 # `pr` in state.md, so the dashboard and later commands know the PR exists. The task is the one
-# quorum-active-task resolves (its feat/ or fix/ branch, then .tasks/.active). Anything else, or any failure, exits
-# 0 without a word: this hook only records, it never blocks.
+# quorum-active-task resolves for the input's session_id: its feat/ or fix/ branch, then this session's pointer, or
+# .tasks/.active when there is no session id or that session has no pointer under `quorum-active-task --root`.
+# Anything else, or any failure, exits 0 without a word: this hook only records, it never blocks.
 # Bash 3.2 compatible.
 set -uo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 BIN="$HERE/../bin"
+# shellcheck source=hooks/task-context.sh
+. "$HERE/task-context.sh"
 # shellcheck source=libexec/git-probe.sh
 . "$HERE/../libexec/git-probe.sh"
 
@@ -26,6 +29,7 @@ url=$(printf '%s' "$output" | grep -Eo 'https?://[^[:space:]"]+/pull/[0-9]+' | h
 cwd=$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null)
 if [ -n "$cwd" ] && [ -d "$cwd" ]; then cd "$cwd" 2>/dev/null || exit 0; fi
 quorum_git_probe
+task_session "$input" "$BIN"
 task=$("$BIN/quorum-active-task" 2>/dev/null) || exit 0
 "$BIN/quorum-state" --task "$task" set pr "$url" >/dev/null 2>&1 || true
 exit 0

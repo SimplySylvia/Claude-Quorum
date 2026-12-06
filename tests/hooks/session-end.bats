@@ -56,3 +56,24 @@ end() { jq -n --arg s "$1" --arg c "${2:-$WORK}" '{session_id: $s, cwd: $c, hook
   [ -f .tasks/.map-sessions/s2 ] && [ -f .tasks/.run-sessions/s2 ]
   [ "$(grep -c -- '--version' "$GIT_LOG")" -le 1 ]
 }
+
+# Per-session active-task pointers: one file per session id, line 1 the slug.
+pointers() { mkdir -p .tasks/.active-sessions; for id in "$@"; do printf 'b\n' > ".tasks/.active-sessions/$id"; done; }
+
+@test "session: hook session-end: removes the ended session's pointer and leaves another's" {
+  pointers s1 s2
+  run end s1; [ "$status" -eq 0 ]; [ -z "$output" ]
+  [ ! -e .tasks/.active-sessions/s1 ] && [ -f .tasks/.active-sessions/s2 ]
+}
+
+@test "session: hook session-end: also removes the variable's pointer when it differs" {
+  pointers s1 s2 s3
+  CLAUDE_CODE_SESSION_ID=s3 run end s1; [ "$status" -eq 0 ]; [ -z "$output" ]
+  [ "$(ls .tasks/.active-sessions)" = "s2" ]
+}
+
+@test "session: hook session-end: an invalid stdin id removes nothing" {
+  pointers s1 s2
+  CLAUDE_CODE_SESSION_ID=s1 run end '../x'; [ "$status" -eq 0 ]
+  [ -f .tasks/.active-sessions/s1 ] && [ -f .tasks/.active-sessions/s2 ]
+}

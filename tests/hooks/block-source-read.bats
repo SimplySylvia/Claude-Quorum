@@ -140,3 +140,13 @@ bash_cmd() { call Bash "$(jq -n --arg c "$1" '{command: $c}')" "${2-quorum:blind
   run call Read '{"file_path":".tasks/demo/rd.md"}' "";                    [ "$status" -eq 0 ]
   run call Grep '{"pattern":"x","path":".tasks/demo"}' "";                 [ "$status" -eq 0 ]
 }
+
+@test "session: hook block-source-read: the stdin session_id selects the session's pointer" {
+  mkdir -p .tasks/a .tasks/b .tasks/.active-sessions
+  touch .tasks/b/.blind-mode-active
+  printf 'a\n' > .tasks/.active
+  printf 'b\n' > .tasks/.active-sessions/s1
+  run bash -c 'jq -n "{hook_event_name: \"PreToolUse\", tool_name: \"Read\", session_id: \"s1\",
+    tool_input: {file_path: \"app/report.py\"}}" | "$1/block-source-read.sh"' _ "$HOOKS"
+  [ "$status" -eq 2 ]
+}

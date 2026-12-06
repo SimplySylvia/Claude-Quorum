@@ -55,6 +55,7 @@ if [ "$(printf '%s' "$input" | jq -r '.agent_type // empty' 2>/dev/null)" = "quo
 fi
 
 quorum_git_probe
+task_session "$input" "$BIN"
 task_context "$BIN"
 task=$TASK_SLUG; [ -n "$task" ] || exit 0
 status=$(task_state "$task" get status 2>/dev/null) || exit 0

@@ -12,7 +12,11 @@ teardown() { cleanup_repo; }
 
 edit() { jq -n --arg s "${3:-s1}" --arg t "${2:-Edit}" --arg p "$1" --arg a "${4:-}" '{session_id: $s, tool_name: $t, tool_input: {file_path: $p}, agent_type: (if $a == "" then null else $a end)}' | "$HOOKS/run-guard.sh"; }
 bash_cmd() { jq -n --arg s "${2:-s1}" --arg c "$1" '{session_id: $s, tool_name: "Bash", tool_input: {command: $c}}' | "$HOOKS/run-guard.sh"; }
-task() { mkdir -p ".tasks/$1"; "$BIN/quorum-state" --task "$1" init LOW "$2" >/dev/null; "$BIN/quorum-active-task" --set "$1"; }
+task() {
+  mkdir -p ".tasks/$1"
+  "$BIN/quorum-state" --task "$1" init LOW "$2" >/dev/null
+  CLAUDE_CODE_SESSION_ID=s1 "$BIN/quorum-active-task" --set "$1"
+}
 
 @test "before any task exists, the run's main session can't edit the code, but can write .tasks/" {
   run edit app/report.py;                    [ "$status" -eq 2 ]
@@ -117,4 +121,16 @@ EOF2';                                                                          
   run edit app/report.py;                    [ "$status" -eq 2 ]
   [[ "$output" == *"BLOCKED BY QUORUM"* ]]
   run bash_cmd 'git commit -m fix';          [ "$status" -eq 2 ]
+}
+
+@test "session: hook run-guard: the stdin session_id selects the session's pointer" {
+  "$BIN/quorum-state" --task started init LOW BUILDING >/dev/null
+  "$BIN/quorum-state" --task started set base_sha "$(git rev-parse HEAD)"
+  "$BIN/quorum-active-task" --set started
+  "$BIN/quorum-state" --task fresh init LOW PLANNING >/dev/null
+  mkdir -p .tasks/.active-sessions
+  printf 'fresh\n' > .tasks/.active-sessions/s1
+  run edit app/report.py
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"BLOCKED BY QUORUM"* ]]
 }
