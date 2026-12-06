@@ -96,7 +96,7 @@ the dashboard is open too, Plan is its tab label.
   the plan skill asks (its approval and its grilling alike, in a `/quorum:run --map` too) opens the Plan pane with
   the keyboard in it, when the terminal allows. Claude Code places a pane it wasn't asked for only at 144 columns or
   more, or at 110 once you've opened it yourself and haven't closed it by hand since, and the question dialog keeps
-  the keyboard while it's up. When the pane doesn't fit, nothing else happens: no toast and no retry. If you close it
+  the keyboard and the mouse while it's up. When the pane doesn't fit, nothing else happens: no toast and no retry. If you close it
   while a question is waiting, it stays closed until the next question.
 - **The Plan card's `Plan` button adds it** at any width, while the task is PLANNING or BUILDING. The Plan card is
   the **Plan steps** list at the top of the Now card (see [The file tree](#the-file-tree)), and the button sits
@@ -109,8 +109,8 @@ the dashboard is open too, Plan is its tab label.
 - **It closes once the plan is done with:** when the task leaves BUILDING (or PLANNING, for a halt), when another
   task is on show, or when no task is. `/quorum-dashboard` toggles only the dashboard, and a new session doesn't
   open the Plan pane.
-- **Notes are saved to `.tasks/<slug>/plan-notes.md`**, and go to the planner when you answer `Approve plan` with
-  Revise (see [Running a task](running-a-task.md)).
+- **Notes are saved to `.tasks/<slug>/plan-notes.md`**, and go to the planner when the plan is revised (see
+  [Running a task](running-a-task.md)).
   - **Where to write:** while the task is PLANNING, each open step ends with a box labelled `Note on step <n>`, and
     a **Notes** box after More shows `no notes yet` (or `✎ 2 notes pending`) above a box labelled
     `Note on the whole plan`.
@@ -135,7 +135,8 @@ the dashboard is open too, Plan is its tab label.
   - a `?` Decide row per open question with its recommended answer;
   - Scope (steps, files and new files, and the review's important findings and nits);
   - the top Risk;
-  - `✎` Notes with the live note count, such as `2 pending: step 3, whole plan`, which changes as you save a note.
+  - `✎` Notes with the count of notes saved before the question, such as
+    `2 pending: step 3, whole plan · details in the Plan tab`; a note typed as the free-text answer isn't counted here.
 
   On a small terminal the summary must fit 12 rows of 40 columns, so while it doesn't, it cuts, one stage at a time:
   1. the Approach to one row;
