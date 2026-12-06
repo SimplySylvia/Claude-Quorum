@@ -55,14 +55,8 @@ ran() {
 
 @test "session: hook record-pr: the stdin session_id selects the session's pointer" {
   git switch -q main
-  "$BIN/quorum-state" --task a init MEDIUM IN_REVIEW
-  "$BIN/quorum-state" --task b init MEDIUM IN_REVIEW
-  "$BIN/quorum-active-task" --set a
-  mkdir -p .tasks/.active-sessions
-  printf 'b\n' > .tasks/.active-sessions/s1
-  run bash -c 'jq -n "{hook_event_name: \"PostToolUse\", tool_name: \"Bash\", session_id: \"s1\",
-    tool_input: {command: \"gh pr create --fill\"}, tool_response: {stdout: \"https://github.com/acme/app/pull/42\"}}" \
-    | "$1/record-pr.sh"' _ "$HOOKS"
+  two_tasks "$WORK"
+  run pr_as_s1 "$WORK"
   [ "$status" -eq 0 ]
   [ "$("$BIN/quorum-state" --task b get pr)" = "https://github.com/acme/app/pull/42" ]
   [ -z "$("$BIN/quorum-state" --task a get pr)" ]
