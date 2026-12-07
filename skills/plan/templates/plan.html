@@ -164,6 +164,8 @@ th, td { border: 1px solid var(--border-control); padding: 0.25rem 0.5rem; text-
   #file-panel .file { transition: none; }
 }
 @media (forced-colors: active) {
+  .chart .lane .band, .chart .band rect, .chart .box { fill: Canvas; }
+  .chart text, .chart .lane-name, .chart .mark, .chart .edge .label, .chart .band-name { fill: CanvasText; }
   .chart .box, .chart .edge path, .chart .band.parallel rect { stroke: CanvasText; }
   .chart .edge polygon { fill: CanvasText; }
   .pill, .pill.enables { border-color: CanvasText; }

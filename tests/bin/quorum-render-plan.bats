@@ -317,6 +317,11 @@ PY
   [ "${output/"$want"/}" != "$output" ]
   [ "${output/"Content-Security-Policy"/}" = "$output" ]
   [ "${output/"Bash 3.2"/}" = "$output" ]
+  # The inlined libraries' mechanics stay in the comment after the help; the help names the wrapped highlighter
+  # and the icons in the data block on one line.
+  [ "${output/"DOMPurify"/}" = "$output" ]
+  [ "${output/"marked"/}" = "$output" ]
+  [ "$(printf '%s\n' "$output" | grep -F "highlight.js's ES files wrapped into one classic script" | grep -cF "the vendored Lucide icons in one escaped JSON data block")" -eq 1 ]
   [[ $output != *"#"* ]] || return 1
   run --separate-stderr "$RP" -h
   [ "$status" -eq 0 ]
@@ -1475,6 +1480,48 @@ need(svg.within(wave), "the waves chart is outside the Build waves fold")
 PY
 }
 
+@test "a file two steps name reads its step links apart in the panel" {
+  needs_chrome
+  use_visuals
+  sed -e 's|^4\. \*\*Document the export\*\* — `docs/export.md`,|4. **Document the export** — `docs/export.md`, `shared/export.ts`,|' "$VFIX/plan.md" > "$T/plan.md"
+  [ "$(grep -c '`docs/export.md`, `shared/export.ts`' "$T/plan.md")" -eq 1 ]
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<PY
+$PANEL_PY
+p = panel()
+rows = [e for e in p.all("li") if "file" in classes(e) and norm("".join(n.text() for n in e.all() if "name" in classes(n))) == "export.ts"]
+need(len(rows) == 1, "want one export.ts row, found %d" % len(rows))
+links = [e for e in rows[0].all("span") if "steps" in classes(e)]
+need(len(links) == 1 and norm(links[0].text()) == "step 1 step 4", "export.ts's step links read as %r" % [e.text() for e in links])
+PY
+}
+
+@test "a long step title is drawn whole in its waves box, wrapped to lines of at most 40 characters" {
+  needs_chrome
+  use_visuals
+  long="Replace the legacy writer with an export command that streams every row"
+  sed -e "s|^1\. \*\*Add the export button\*\*|1. **$long**|" "$VFIX/plan.md" > "$T/plan.md"
+  [ "$(grep -c "$long" "$T/plan.md")" -eq 1 ]
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<PY
+$CHART_PY
+lanes, boxes, edges = chart("waves-chart")
+b = step_box(boxes, 1)
+title = b["texts"][:-1]
+need(" ".join(title) == "1. $long", "step 1's box reads %r" % b["texts"])
+need(len(title) > 1 and all(len(t) <= 40 for t in title), "step 1's title lines %r" % title)
+need(b["texts"][-1] == "frontend, backend", "step 1's kinds line %r" % b["texts"][-1])
+svg = byid("waves-chart")
+names = [t for g in svg.els("g") if "node" in classes(g) for t in g.elkids() if t.tag == "text" and "name" in classes(t)]
+need(len(names) == len(title) + 3, "the title lines aren't all drawn as names: %r" % [norm(t.text()) for t in names])
+clean("waves", boxes, edges)
+PY
+}
+
 @test "each step card names its wave and the steps it runs beside" {
   needs_chrome
   use_visuals
@@ -1670,7 +1717,18 @@ p = panel()
 need(counts_line(p) == "8 files · 2 new · 3 edited · 2 deleted · 4 steps", "counts %r" % counts_line(p))
 need("a file counts once under each of its kinds" in norm(p.text()), "the bar's label doesn't say a file counts once per kind")
 cs = chips(p)
-need([t for t, _ in cs] == ["frontend 2", "backend 2", "data 1", "ci 1", "docs 1", "other 2"], "chips %r" % [t for t, _ in cs])
+need([t for t, _ in cs] == ["frontend 2 files", "backend 2 files", "data 1 file", "ci 1 file", "docs 1 file", "other 2 files"], "chips %r" % [t for t, _ in cs])
+# Read as text (a dump, or a screen reader's reading of the row), each chip is its own phrase, not run into the next.
+row = cs[0][1].parent
+need(norm(row.text()) == " ".join("✓ " + t for t, _ in cs), "the chips read as %r" % row.text())
+# So does each file row: its kinds, name, badge, −N and step links, and each kind and step link inside them.
+spaced = 0
+for li in [e for e in p.all("li") if "file" in classes(e)]:
+    for e in [li] + [k for k in li.all("span") if set(classes(k)) & {"kinds", "steps"}]:
+        parts = [norm(k.text()) for k in e.elkids() if norm(k.text())]
+        need(norm(e.text()) == " ".join(parts), "a file row's %s reads as %r, not %r" % (e.attrs.get("class"), e.text(), " ".join(parts)))
+        spaced += len(parts) > 1
+need(spaced >= 8, "only %d file row parts with more than one piece to space" % spaced)
 for t, b in cs:
     need(b.attrs.get("type") == "button" and b.attrs.get("aria-pressed") == "false", "chip %s isn't an unpressed button" % t)
     ticks = [e for e in b.all("span") if "tick" in classes(e)]
@@ -1777,6 +1835,17 @@ PY
   render
   [ "$status" -eq 0 ]
   run live keys
+  echo "$output"
+  [ "$status" -eq 0 ]
+}
+
+@test "under forced colours, light or dark, every chart colour comes from the system palette" {
+  needs_chrome
+  needs_node
+  use_visuals
+  render
+  [ "$status" -eq 0 ]
+  run live forced
   echo "$output"
   [ "$status" -eq 0 ]
 }
@@ -2905,6 +2974,33 @@ if (mode === 'tab') {
       if (on[1] === off[1]) fails.push(`${label}, a pressed chip's border is ${on[1]} like an unpressed one's`)
     }
   } else fails.push(`unknown panel run ${arg}`)
+} else if (mode === 'forced') {
+  // Under forced colours, in a light and a dark system palette, every chart colour is a system one: each rect fills
+  // Canvas, each text and arrowhead fills CanvasText, and each stroke drawn is CanvasText. Chrome does not force an
+  // SVG fill, so an author fill left in place sits under CanvasText strokes in one of the two palettes.
+  await size(1280, 800)
+  await go()
+  for (const scheme of ['light', 'dark']) {
+    await send('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }, { name: 'prefers-color-scheme', value: scheme }] })
+    const r = await js(`(() => {
+      const probe = document.createElement('div')
+      probe.style.cssText = 'forced-color-adjust: none; background-color: Canvas; color: CanvasText'
+      document.body.append(probe)
+      const canvas = getComputedStyle(probe).backgroundColor, text = getComputedStyle(probe).color
+      probe.remove()
+      const bad = []
+      const want = (sel, prop, value) => { for (const e of document.querySelectorAll(sel)) {
+        const got = getComputedStyle(e)[prop]
+        if (got !== value) bad.push(sel + ' ' + (e.getAttribute('class') ?? e.localName) + ' ' + prop + ' ' + got) } }
+      want('.chart rect', 'fill', canvas)
+      want('.chart text', 'fill', text)
+      want('.chart .edge polygon', 'fill', text)
+      want('.chart .box, .chart .edge path, .chart .band.parallel rect', 'stroke', text)
+      return { canvas, text, n: document.querySelectorAll('.chart rect').length, bad: bad.slice(0, 6) } })()`)
+    if (r.canvas === r.text) fails.push(`${scheme}: Canvas and CanvasText are both ${r.canvas}`)
+    if (r.n === 0) fails.push(`${scheme}: no chart rects to check`)
+    for (const b of r.bad) fails.push(`${scheme} (Canvas ${r.canvas}, CanvasText ${r.text}): ${b}`)
+  }
 } else fails.push(`unknown mode ${mode}`)
 
 end(fails.length > 0 ? 1 : 0, fails.join('\n'))

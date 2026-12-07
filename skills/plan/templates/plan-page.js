@@ -44,6 +44,10 @@ function h(tag, attrs, ...kids) {
   return e
 }
 
+// A list of nodes with a space between each two, for siblings laid out apart by a flex gap: read as text (a dump, or
+// a screen reader) they stay separate phrases instead of running together.
+const spaced = nodes => nodes.flatMap((n, i) => (i === 0 ? [n] : [' ', n]))
+
 // Each `tag` element of a sanitized fragment made a named region the keyboard can scroll: `<name> <i>`, counted from 1
 // in that fragment. A pre scrolls itself, so it is the region; a table is wrapped in a div.scroll that scrolls it.
 function regions(frag, tag, name) {
@@ -208,7 +212,16 @@ function s(tag, attrs, ...kids) {
 const CH = Object.freeze({ pad: 12, line: 18, boxMin: 52, port: 20, track: 12, arrow: 8, gapMin: 24 })
 const textWidth = t => [...t].reduce((w, c) => w + (c.codePointAt(0) >= 0x1100 ? 16 : 8), 0)
 
-// A grid chart: `cells` ({ col, row, lines, cls }, one per column and row) as boxes, `edges` ({ from, to, label },
+// Text broken at its spaces into lines of at most `max` code points; a word longer than `max` gets a line of its own.
+const wrap = (text, max) => text.split(/\s+/).filter(w => w !== '').reduce((lines, w) => {
+  const last = lines[lines.length - 1]
+  if (last !== undefined && [...last].length + 1 + [...w].length <= max) lines[lines.length - 1] = `${last} ${w}`
+  else lines.push(w)
+  return lines
+}, [])
+
+// A grid chart: `cells` ({ col, row, lines, cls, names }, one per column and row; the first `names` lines, 1 when
+// left out, are the box's name and the rest its marks) as boxes, `edges` ({ from, to, label },
 // cell indexes) as arrows, and `lanes` ({ name, first, last, cls }, row ranges) as labelled bands behind them.
 // Arrows leave a box's right side and enter its target's left side, their ends spread along each side in the other
 // end's row order. They run only through the gaps between columns (one vertical track per edge in each) and between
@@ -286,7 +299,7 @@ function gridChart({ cells, edges, lanes, top = 0 }) {
     const top = b.y + Math.round((b.h - c.lines.length * CH.line) / 2) + 13
     return s('g', { class: `node ${c.cls}` },
       s('rect', { class: 'box', x: b.x, y: b.y, width: b.w, height: b.h }),
-      c.lines.map((t, k) => s('text', { class: k === 0 ? 'name' : 'mark', x: b.x + CH.pad, y: top + k * CH.line }, t)))
+      c.lines.map((t, k) => s('text', { class: k < (c.names ?? 1) ? 'name' : 'mark', x: b.x + CH.pad, y: top + k * CH.line }, t)))
   })
   const edgeParts = edges.map((e, i) => {
     const r = routes[i]
@@ -336,7 +349,8 @@ function flowChart(v) {
 const WAVE_HEAD = 28
 
 // The Build waves chart, from one waveSummary result `ws`: a column per wave behind a band named `Wave n` (dashed
-// when it holds more than one step), a box per step with its number, title (cut to 40) and kinds, in its first
+// when it holds more than one step), a box per step with its number and whole title (wrapped to lines of 40) and
+// kinds, in its first
 // kind's colour, and an unlabelled arrow per dependency, in waveSummary's order.
 function wavesChart(v, ws) {
   const byN = new Map(v.plan.steps.map(st => [st.n, st]))
@@ -344,10 +358,12 @@ function wavesChart(v, ws) {
   const cells = ws.waves.flatMap((wave, col) => wave.map((n, row) => {
     index.set(n, index.size)
     const kinds = stepKinds(byN.get(n))
+    const title = wrap(`${n}. ${byN.get(n).title}`, 40)
     return {
       col,
       row,
-      lines: [`${n}. ${clip(byN.get(n).title, 40)}`, kinds.join(', ')].filter(t => t !== ''),
+      lines: [...title, kinds.join(', ')].filter(t => t !== ''),
+      names: title.length,
       cls: KIND_CLASS.get(kinds[0]) ?? 'k-other',
     }
   }))
@@ -630,12 +646,13 @@ function fileRow(v, file) {
   const badge = row === undefined ? undefined : BADGES.get(row.letter)
   const gone = row?.letter === 'D'
   const steps = v.plan.steps.filter(s => s.files.some(f => f.path === file.path)).map(s => s.n)
-  const li = h('li', { class: 'file' },
-    h('span', { class: 'kinds' }, file.kinds.map(k => kindLabel(k))),
+  const li = h('li', { class: 'file' }, spaced([
+    h('span', { class: 'kinds' }, spaced(file.kinds.map(k => kindLabel(k)))),
     h('span', { class: gone ? 'name gone' : 'name' }, file.name),
     badge === undefined ? null : h('span', { class: `badge ${badge[1]}` }, row.letter === 'R' ? `${badge[0]} from ${row.oldPath}` : badge[0]),
     gone && typeof row.removed === 'number' ? h('span', { class: 'removed' }, `−${row.removed}`) : null,
-    h('span', { class: 'steps' }, steps.map(n => h('a', { href: `#step-${n}` }, `step ${n}`))))
+    h('span', { class: 'steps' }, spaced(steps.map(n => h('a', { href: `#step-${n}` }, `step ${n}`)))),
+  ].filter(n => n !== null)))
   for (const n of steps) stepRows.set(n, [...(stepRows.get(n) ?? []), li])
   return li
 }
@@ -694,9 +711,11 @@ function filePanel(v) {
       ? `Showing all ${plural(rows.length, 'file')}`
       : `Showing ${shown} of ${plural(rows.length, 'file')}: ${kinds.join(', ')}`
   }
-  const chips = h('div', { class: 'chips' }, pk.kinds.map(k => {
+  // Each chip's hidden unit says what its number counts, for a reader who Tabs past the line above.
+  const chips = h('div', { class: 'chips' }, spaced(pk.kinds.map(k => {
     const chip = h('button', { type: 'button', 'aria-pressed': 'false' },
-      h('span', { class: 'tick', 'aria-hidden': 'true' }, '✓'), ' ', kindLabel(k.kind), ' ', String(k.files))
+      h('span', { class: 'tick', 'aria-hidden': 'true' }, '✓'), ' ', kindLabel(k.kind), ' ', String(k.files),
+      h('span', { class: 'sr-only' }, k.files === 1 ? ' file' : ' files'))
     chip.addEventListener('click', () => {
       if (pressed.has(k.kind)) pressed.delete(k.kind)
       else pressed.add(k.kind)
@@ -704,7 +723,7 @@ function filePanel(v) {
       filter()
     })
     return chip
-  }))
+  })))
   return h('aside', { id: 'file-panel', 'aria-labelledby': 'files-title' },
     h('h2', { id: 'files-title' }, 'Files'),
     h('p', { class: 'line' }, fileCounts(v).line),
