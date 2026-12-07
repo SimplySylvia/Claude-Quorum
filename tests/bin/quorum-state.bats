@@ -928,13 +928,16 @@ refused() {
 }
 
 @test "sweep: slug order is the C order even when the locale sorts the slugs another way" {
-  loc=$(locale -a 2>/dev/null | grep -E '^[a-z][a-z]_[A-Z][A-Z]\.(utf8|UTF-8)$' | head -n 1) || true
-  [ -n "$loc" ] || skip "no UTF-8 locale is installed"
   for s in ab a-z a-low B-up; do merged_task "$s" READY yes; done
   "$BIN/quorum-active-task" --clear
-  # The locale's own order differs from the C order, so the order printed can only come from the sweep's sort.
-  locale_order=$(LC_ALL=$loc bash -c 'for d in .tasks/[aB]*/; do d=${d%/}; printf "%s " "${d##*/}"; done')
-  [ "$locale_order" != "B-up a-low a-z ab " ]
+  # Use a UTF-8 locale whose own order differs from the C order, so the order printed can only come from the
+  # sweep's sort. Some platforms' UTF-8 locales (macOS's) collate in byte order, so skip when none differs.
+  loc=
+  for l in $(locale -a 2>/dev/null | grep -E '^[a-z][a-z]_[A-Z][A-Z]\.(utf8|UTF-8)$'); do
+    locale_order=$(LC_ALL=$l bash -c 'for d in .tasks/[aB]*/; do d=${d%/}; printf "%s " "${d##*/}"; done')
+    [ "$locale_order" = "B-up a-low a-z ab " ] || { loc=$l; break; }
+  done
+  [ -n "$loc" ] || skip "no installed UTF-8 locale sorts these slugs other than in C order"
   run --separate-stderr env LC_ALL="$loc" "$BIN/quorum-state" sweep
   [ "$status" -eq 0 ]
   [ "$output" = "B-up a-low a-z ab" ]
