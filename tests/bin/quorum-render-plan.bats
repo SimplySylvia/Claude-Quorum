@@ -839,11 +839,12 @@ needs_chrome() { CHROME=$(find_chrome) || skip "no headless Chrome"; }
 # dump_dom PAGE [#HASH]: the DOM Chrome draws from PAGE, in $DOM, with the plan-data block's text emptied, so a check
 # reads only what the page drew. Chrome runs in the background (bounded_stop's shape in tests/hooks/stop-verify.bats),
 # its output to files and fd 3 closed so a left-over process can't hold bats; still running after 60 s, it is killed
-# and the case fails with `chrome timed out`.
+# and the case fails with `chrome timed out`. DOM_SIZE, when set (such as 800,600), is Chrome's window size.
 dump_dom() {
   local page=$1 hash=${2:-} pid i rc=0
   local args=(--headless --virtual-time-budget=5000 --no-first-run "--user-data-dir=$BATS_TEST_TMPDIR/chrome-profile")
   [ "$(id -u)" -ne 0 ] || args+=(--no-sandbox)
+  [ -z "${DOM_SIZE:-}" ] || args+=("--window-size=$DOM_SIZE")
   DOM="$BATS_TEST_TMPDIR/dom.html"
   "$CHROME" "${args[@]}" --dump-dom "file://$page$hash" > "$DOM" 2> "$BATS_TEST_TMPDIR/chrome.err" 3>&- &
   pid=$!
@@ -1232,6 +1233,255 @@ for svg in icons:
 PY
 }
 
+# ---- The charts and the contract card
+
+# CHART_PY: chart(ID) reads svg#ID from the dump: its lanes' text, its node boxes (each g.node's rect.box geometry and
+# its texts, in order) and its arrows (each g.edge's path points, its polygon's first point as the tip, and its label).
+# A path must be absolute M/H/V with integers. box(boxes, NAME) finds a box by its name text.
+CHART_PY=$(cat <<'PY'
+import re
+def classes(e):
+    return e.attrs.get("class", "").split()
+def path_points(d):
+    need(re.fullmatch(r"M -?\d+ -?\d+( [HV] -?\d+)+", d), "a path that isn't absolute M/H/V with integers: %r" % d)
+    t = d.split()
+    x, y = int(t[1]), int(t[2])
+    pts = [(x, y)]
+    for i in range(3, len(t), 2):
+        if t[i] == "H":
+            x = int(t[i + 1])
+        else:
+            y = int(t[i + 1])
+        pts.append((x, y))
+    return pts
+def chart(i):
+    svg = byid(i)
+    need(svg.tag == "svg", "#%s is a %s" % (i, svg.tag))
+    lanes = [norm(g.text()) for g in svg.els("g") if "lane" in classes(g)]
+    boxes = []
+    for g in [g for g in svg.els("g") if "node" in classes(g)]:
+        rects = [r for r in g.elkids() if r.tag == "rect" and "box" in classes(r)]
+        need(len(rects) == 1, "a node with %d rect.box" % len(rects))
+        r = rects[0].attrs
+        boxes.append({"x": int(r["x"]), "y": int(r["y"]), "w": int(r["width"]), "h": int(r["height"]),
+                      "texts": [norm(t.text()) for t in g.elkids() if t.tag == "text"]})
+    edges = []
+    for g in [g for g in svg.els("g") if "edge" in classes(g)]:
+        paths, polys, texts = ([k for k in g.elkids() if k.tag == t] for t in ("path", "polygon", "text"))
+        need(len(paths) == 1 and len(polys) == 1 and len(texts) <= 1, "an edge with %d paths %d polygons %d texts" % (len(paths), len(polys), len(texts)))
+        tip = polys[0].attrs["points"].split()[0].split(",")
+        edges.append({"points": path_points(paths[0].attrs["d"]), "tip": (int(tip[0]), int(tip[1])),
+                      "label": norm(texts[0].text()) if texts else ""})
+    return lanes, boxes, edges
+def box(boxes, name):
+    found = [b for b in boxes if b["texts"][:1] == [name]]
+    need(len(found) == 1, "want one box named %r, found %d" % (name, len(found)))
+    return found[0]
+def inside(b, y):
+    return b["y"] < y < b["y"] + b["h"]
+def starts_on(e, b):
+    x, y = e["points"][0]
+    return x == b["x"] + b["w"] and inside(b, y)
+def ends_on(e, b):
+    x, y = e["points"][-1]
+    return x == b["x"] and inside(b, y) and e["tip"] == (x, y)
+# The visuals fixture's drawn Flow edges: label, source, target.
+FLOW_EDGES = [("POST /export", "web form", "export api"), ("enqueue", "export api", "job queue"),
+              ("job done", "job queue", "audit log"), ("send link", "export api", "mailer"),
+              ("delivers", "mailer", "inbox"), ("status", "job queue", "export api")]
+PY
+)
+
+@test "the flow chart draws a lane per kind a node per Flow node and an arrow per edge" {
+  needs_chrome
+  use_visuals
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<PY
+$CHART_PY
+lanes, boxes, edges = chart("flow-chart")
+need(lanes == ["frontend", "backend", "data", "client", "Other"], "lanes %r" % lanes)
+texts = [b["texts"] for b in boxes]
+need(texts == [["web form", "existing · step 1"], ["export api", "new · step 2"], ["job queue", "new · step 3"],
+               ["audit log", "existing"], ["mailer", "new"], ["inbox"]], "node texts %r" % texts)
+need([e["label"] for e in edges] == [l for l, _, _ in FLOW_EDGES], "arrows %r" % [e["label"] for e in edges])
+PY
+}
+
+@test "the flow chart drops an implied edge spreads edge ends and draws a cycle" {
+  needs_chrome
+  use_visuals
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<PY
+$CHART_PY
+lanes, boxes, edges = chart("flow-chart")
+need("log request" not in [e["label"] for e in edges], "the implied edge is drawn")
+flow = [u for u in byid("design").els("ul") if u.attrs.get("aria-labelledby") == "flow-label"]
+need(len(flow) == 1 and "export api → audit log: log request" in [norm(li.text()) for li in flow[0].elkids()], "the Flow list lost the implied edge")
+api = box(boxes, "export api")
+out = [e for e in edges if starts_on(e, api)]
+need(sorted(e["label"] for e in out) == ["enqueue", "send link"], "export api's outgoing paths %r" % [e["label"] for e in out])
+need(len({e["points"][0][1] for e in out}) == 2, "export api's two outgoing paths start at one y")
+ins = [e for e in edges if ends_on(e, api)]
+need(sorted(e["label"] for e in ins) == ["POST /export", "status"], "export api's incoming paths %r" % [e["label"] for e in ins])
+need(len({e["points"][-1][1] for e in ins}) == 2, "POST /export and status arrive at one y")
+status = [e for e in edges if e["label"] == "status"]
+need(len(status) == 1 and starts_on(status[0], box(boxes, "job queue")) and ends_on(status[0], api),
+     "the status path %r doesn't run from job queue's right border to export api's left" % [e["points"] for e in status])
+PY
+}
+
+@test "the contract card shows the endpoint and the items by side" {
+  needs_chrome
+  use_visuals
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<'PY'
+cards = [e for e in doc.all("div") if e.attrs.get("role") == "group" and e.attrs.get("aria-labelledby") == "contract-label"]
+need(len(cards) == 1, "want one contract card, found %d" % len(cards))
+card = cards[0]
+need("card" in card.attrs.get("class", "").split(), "the contract card isn't a .card")
+need(norm(byid("contract-label").text()) == "Contract" and byid("contract-label").within(card), "the card's label")
+kids = card.elkids()
+need([k.tag for k in kids[:2]] == ["p", "p"] and norm(kids[1].text()) == "POST /export", "the endpoint %r" % [norm(k.text()) for k in kids[:2]])
+groups = []
+for p, ul in zip(kids[2::2], kids[3::2]):
+    need(p.tag == "p" and "label" in p.attrs.get("class", "").split() and ul.tag == "ul"
+         and ul.attrs.get("aria-labelledby") == p.attrs.get("id"), "a side group isn't a labelled p and ul")
+    groups.append((norm(p.text()), [norm(li.text()) for li in ul.elkids()]))
+need(len(kids) == 2 + 2 * len(groups), "the card holds more than the endpoint and its groups")
+need(groups == [("Frontend", ["Request: the filters the form holds"]), ("Backend", ["Job: the job id and its status"]),
+                ("Shared", ["Export row: one row of the export, with its columns"]), ("Other", ["Rate limit: one export a minute per person"])],
+     "groups %r" % groups)
+need(not [e for e in card.all() if e.tag in ("h1", "h2", "h3", "h4", "h5", "h6")], "a heading in the contract card")
+order = [e for e in doc.all() if e is card or e.attrs.get("id") == "flow-chart"]
+need([e.tag for e in order] == ["svg", "div"], "the card doesn't follow the flow chart")
+PY
+  # The old fixture with its Contract removed draws no card.
+  python3 - "$FIX/plan.md" > "$BATS_TEST_TMPDIR/plan.md" <<'PY'
+import re, sys
+text = open(sys.argv[1], encoding="utf-8").read()
+cut, n = re.subn(r"^## Contract\n.*?(?=^## )", "", text, flags=re.S | re.M)
+assert n == 1, n
+sys.stdout.write(cut)
+PY
+  SLUG=report-csv; T="$WORK/.tasks/$SLUG"; PAGE="$T/plan.html"
+  cp "$BATS_TEST_TMPDIR/plan.md" "$T/plan.md"
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<'PY'
+need(not [e for e in doc.all() if e.attrs.get("role") == "group" or e.attrs.get("id") == "contract-label"], "a contract card without a Contract")
+need([e for e in doc.all("svg") if e.attrs.get("id") == "flow-chart"], "the Flow chart went with the Contract")
+PY
+}
+
+@test "chart nodes never overlap and arrows never cross a node" {
+  needs_chrome
+  use_visuals
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<PY
+$CHART_PY
+lanes, boxes, edges = chart("flow-chart")
+need(len(boxes) == 6 and len(edges) == 6, "%d boxes %d arrows" % (len(boxes), len(edges)))
+for i, a in enumerate(boxes):
+    for b in boxes[i + 1:]:
+        apart = a["x"] + a["w"] <= b["x"] or b["x"] + b["w"] <= a["x"] or a["y"] + a["h"] <= b["y"] or b["y"] + b["h"] <= a["y"]
+        need(apart, "%s and %s overlap" % (a["texts"][0], b["texts"][0]))
+for e in edges:
+    pts = e["points"]
+    for (x1, y1), (x2, y2) in zip(pts, pts[1:]):
+        for b in boxes:
+            bx0, bx1, by0, by1 = b["x"], b["x"] + b["w"], b["y"], b["y"] + b["h"]
+            if y1 == y2:
+                enters = by0 < y1 < by1 and max(min(x1, x2), bx0) < min(max(x1, x2), bx1)
+            else:
+                enters = bx0 < x1 < bx1 and max(min(y1, y2), by0) < min(max(y1, y2), by1)
+            need(not enters, "%s's segment %r crosses %s" % (e["label"], ((x1, y1), (x2, y2)), b["texts"][0]))
+PY
+}
+
+@test "every arrow ends on a node edge" {
+  needs_chrome
+  use_visuals
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<PY
+$CHART_PY
+lanes, boxes, edges = chart("flow-chart")
+need(len(edges) == len(FLOW_EDGES), "%d arrows" % len(edges))
+for label, src, dst in FLOW_EDGES:
+    e = [e for e in edges if e["label"] == label]
+    need(len(e) == 1, "want one %r arrow" % label)
+    need(starts_on(e[0], box(boxes, src)), "%s doesn't start on %s's right border: %r" % (label, src, e[0]["points"][0]))
+    need(ends_on(e[0], box(boxes, dst)), "%s doesn't end, with its tip, on %s's left border: %r %r" % (label, dst, e[0]["points"][-1], e[0]["tip"]))
+PY
+}
+
+@test "two renders give the same charts" {
+  needs_chrome
+  use_visuals
+  render
+  [ "$status" -eq 0 ]
+  for size in 800,600 1400,900; do
+    DOM_SIZE=$size dump_dom "$PAGE"
+    python3 - "$DOM" > "$BATS_TEST_TMPDIR/flow-$size.svg" <<'PY'
+import re, sys
+found = re.findall(r'<svg[^>]* id="flow-chart".*?</svg>', open(sys.argv[1], encoding="utf-8").read(), re.S)
+assert len(found) == 1, len(found)
+print(found[0])
+PY
+  done
+  cmp "$BATS_TEST_TMPDIR/flow-800,600.svg" "$BATS_TEST_TMPDIR/flow-1400,900.svg"
+  # The chart code measures nothing and reads no clock or randomness.
+  run python3 - "$TEMPLATES/plan-page.js" <<'PY'
+import re, sys
+js = open(sys.argv[1], encoding="utf-8").read()
+heads = re.findall(r"^// ---- Charts", js, re.M)
+if len(heads) != 1:
+    sys.exit("want one // ---- Charts section, found %d" % len(heads))
+start = re.search(r"^// ---- Charts", js, re.M).end()
+end = re.search(r"^// ---- ", js[start:], re.M)
+section = js[start:start + end.start()] if end else js[start:]
+banned = re.findall(r"getBBox|getComputedTextLength|getBoundingClientRect|getClientRects|(?:offset|client|scroll)(?:Width|Height)|innerWidth|measureText|Math\.random|\bDate\b", section)
+if banned:
+    sys.exit("the chart code measures or reads the clock: %r" % banned)
+PY
+  echo "$output"
+  [ "$status" -eq 0 ]
+}
+
+@test "each chart is a named image with its content also as text" {
+  needs_chrome
+  use_visuals
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<'PY'
+svg = byid("flow-chart")
+need(svg.attrs.get("role") == "img", "the flow chart's role %r" % svg.attrs.get("role"))
+for attr, tag in (("aria-labelledby", "title"), ("aria-describedby", "desc")):
+    el = byid(svg.attrs.get(attr, ""))
+    need(el.tag == tag and el.parent is svg and norm(el.text()) != "", "the flow chart's %s isn't a non-empty %s in it" % (attr, tag))
+need(norm(byid(svg.attrs["aria-describedby"]).text()) == "6 parts in 5 lanes, 6 arrows; every connection is listed below",
+     "the description %r" % norm(byid(svg.attrs["aria-describedby"]).text()))
+region = svg.parent
+need(region.tag == "div" and region.attrs.get("role") == "region" and region.attrs.get("tabindex") == "0"
+     and region.attrs.get("aria-label") == "How it works, chart", "the chart's region %r" % region.attrs)
+flow = [u for u in byid("design").els("ul") if u.attrs.get("aria-labelledby") == "flow-label"]
+need(len(flow) == 1 and len(flow[0].elkids()) == 7, "the Flow list doesn't list all 7 edges")
+order = [e for e in doc.all() if e is svg or e is flow[0]]
+need(order == [svg, flow[0]], "the Flow list isn't after the chart")
+PY
+}
+
 @test "every http link carries rel noopener noreferrer" {
   needs_chrome
   render
@@ -1436,7 +1686,8 @@ PY
   done
 
   # The visuals fixture: hostile text in a step's Kind and a Sketch's language (with no comma, which would split a
-  # Kind), and markup in the js sketch's code. Each `inert:` line is printed only where its marker is drawn as text in
+  # Kind), in a Flow node's name and an edge's label (with no `: `, which would end a Flow node), in the Contract's
+  # endpoint and an item, and markup in the js sketch's code. Each `inert:` line is printed only where its marker is drawn as text in
   # its own view, and echoed to fd 3 so bats shows it on a pass.
   use_visuals
   python3 - "$T/plan.md" <<'PY'
@@ -1444,11 +1695,14 @@ import sys
 path = sys.argv[1]
 on = "document.body.append('PW'+'NED')"
 plain = ('<img src=x onerror="%s"> <svg onload="%s"></svg> [x](javascript:%s) <iframe srcdoc="<p>x</p>"></iframe>') % (on, on, on)
-assert "," not in plain
+assert "," not in plain and ": " not in plain
 text = open(path, encoding="utf-8").read()
 for old, new in (("   - Kind: backend\n", "   - Kind: ok-kind %s\n" % plain),
                  ("```cobol\n", "```ok-lang %s\n" % plain),
-                 ("function exportJobs(rows) {\n", "function exportJobs(rows) {\n       const s = 'ok-js</span><img src=x onerror=\"%s\">'\n" % on)):
+                 ("function exportJobs(rows) {\n", "function exportJobs(rows) {\n       const s = 'ok-js</span><img src=x onerror=\"%s\">'\n" % on),
+                 ("- mailer -> inbox: delivers\n", "- mailer -> inbox ok-node %s: delivers ok-label %s\n" % (plain, plain)),
+                 ("- **Endpoint:** POST /export\n", "- **Endpoint:** POST /export ok-endpoint %s\n" % plain),
+                 ("- **Rate limit:** one export a minute per person\n", "- **Rate limit:** one export a minute per person ok-item %s\n" % plain)):
     assert text.count(old) == 1, old
     text = text.replace(old, new)
 open(path, "w", encoding="utf-8").write(text)
@@ -1485,6 +1739,18 @@ need(len(code) == 1 and code[0].tag == "code", "the js sketch's pre doesn't hold
 spans = [s for s in code[0].all("span") if any(c.startswith("hljs-") for c in s.attrs.get("class", "").split())]
 need(spans and "ok-js</span><img src=x onerror=" in code[0].text(), "the js sketch isn't coloured with its markup as text: %r" % code[0].text())
 print("inert: sketch-js")
+flow = [norm(t.text()) for t in byid("flow-chart").all("text")]
+need([t for t in flow if t.startswith("inbox ok-node <img src=x onerror=") and "<svg onload=" in t], "the flow chart's node names: %r" % flow)
+print("inert: flow-node")
+need([t for t in flow if t.startswith("delivers ok-label <img src=x onerror=") and "<iframe srcdoc=" in t], "the flow chart's labels: %r" % flow)
+print("inert: flow-label")
+card = [e for e in MAIN.all("div") if e.attrs.get("role") == "group" and e.attrs.get("aria-labelledby") == "contract-label"]
+need(len(card) == 1, "no contract card")
+parts = [norm(e.text()) for e in card[0].all() if e.tag in ("p", "li")]
+need([t for t in parts if t.startswith("POST /export ok-endpoint <img src=x onerror=") and "<svg onload=" in t], "the card's endpoint: %r" % parts)
+print("inert: contract-endpoint")
+need([t for t in parts if t.startswith("Rate limit: one export a minute per person ok-item <img src=x onerror=")], "the card's items: %r" % parts)
+print("inert: contract-item")
 PY
     echo "$output"
     [ "$status" -eq 0 ]
@@ -1512,7 +1778,12 @@ need(order == ["ticket", "plan", "criteria", "decide", "risks", "files", "rest",
 design = byid("design")
 lists = {u.attrs.get("aria-labelledby"): [norm(li.text()) for li in u.elkids()] for u in design.els("ul")}
 need(lists.get("flow-label") == ["browser → report route: GET /report.csv", "report route → csv writer: writes the rows"], "flow %r" % lists.get("flow-label"))
-need(lists.get("contract-label") == ["Endpoint: GET /report.csv", "Response (backend): the rows as CSV, with a header row"], "contract %r" % lists.get("contract-label"))
+card = [e for e in design.els("div") if e.attrs.get("role") == "group" and e.attrs.get("aria-labelledby") == "contract-label"]
+need(len(card) == 1, "no contract card")
+kids = card[0].elkids()
+groups = [(norm(p.text()), [norm(li.text()) for li in ul.elkids()]) for p, ul in zip(kids[2::2], kids[3::2])]
+need([norm(k.text()) for k in kids[:2]] == ["Contract", "GET /report.csv"] and groups == [("Backend", ["Response: the rows as CSV, with a header row"])],
+     "contract %r %r" % ([norm(k.text()) for k in kids[:2]], groups))
 waves = byid("waves").els("ul")
 need(len(waves) == 1 and [norm(li.text()) for li in waves[0].elkids()] == ["wave 1: step 1 ‖ step 3", "wave 2: step 2 ‖ step 4"], "waves")
 PY
