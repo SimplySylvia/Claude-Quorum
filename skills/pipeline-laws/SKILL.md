@@ -34,6 +34,7 @@ through these stages in order when the user starts it.
 | `BLIND-TEST` | Wait for `/quorum:blind-test` to finish |
 | `READY` | `/quorum:pr-draft`, then merge (once `quorum-state get pr` names the PR, get it reviewed and merged). Optionally `/quorum:retro` (every improvement this task points to) or `/quorum:codify-lesson` (one lesson) |
 | `AWAITING-HUMAN` | The user reviews the files named in the summary; `/quorum:pr-draft` for the PR, or, once `quorum-state get pr` names it, its review and merge. Optionally `/quorum:retro` (every improvement this task points to) or `/quorum:codify-lesson` (one lesson) |
+| `MERGED` | Done. Optionally `/quorum:retro` or `/quorum:codify-lesson` |
 | `HALTED` | The user picks a redesign from the post-mortem, then `/quorum:spec-and-eval --redesign <slug>` |
 | `ESCALATED` | The Stop-hook checks failed 3 times in a row. Fix the environment or the failing checks; the next pass restores the previous status |
 

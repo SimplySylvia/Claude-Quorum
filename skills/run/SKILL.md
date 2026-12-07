@@ -69,10 +69,10 @@ run starts a new task; for a MEDIUM or HIGH task it's dropped.
   the stages before the build read the code, and the builder writes it. It doesn't watch Bash, so don't write the
   code from Bash either.
 - **A request and an active task** (`quorum-active-task` prints a slug whose status isn't `READY`,
-  `AWAITING-HUMAN`, or `HALTED`): ask whether to continue that task or start the new one. Starting the new one
+  `AWAITING-HUMAN`, `HALTED`, or `MERGED`): ask whether to continue that task or start the new one. Starting the new one
   leaves the old task's files as they are; it only stops being active (`quorum-active-task --clear`).
 - **No request and no active task:** if `quorum-active-task --list` shows unfinished tasks (a status other than
-  `READY`, `AWAITING-HUMAN`, and `HALTED`), for example ones building in their own worktrees, ask whether to
+  `READY`, `AWAITING-HUMAN`, `HALTED`, and `MERGED`), for example ones building in their own worktrees, ask whether to
   continue one of them (`quorum-active-task --set <slug>`) or start a new task. If `quorum-map list` shows a map,
   and `quorum-map --map <map> next-task` finds a ready task in it, offer that too. Otherwise ask what to build, then
   go on with the answer as the request.
@@ -86,7 +86,7 @@ arguments, and go round again.
 
 **Keep the slug.** Once the task exists (the active one from step 1, or the one the spec creates), always read its
 status with `quorum-state --task <slug> get status`. Stages clear the active task when they finish (`READY`,
-`AWAITING-HUMAN`, `HALTED`), so a plain `quorum-state get status` would stop finding it. The "no task" row is
+`AWAITING-HUMAN`, `HALTED`, `MERGED`), so a plain `quorum-state get status` would stop finding it. The "no task" row is
 only for the first stage of a run that starts a new task. If a stage needs the task active and it isn't, set it
 again with `quorum-active-task --set <slug>`. Stop at a row that
 says stop, after the stage `--until` names, or after 12 stages in one run (then say where the task is and that
@@ -104,6 +104,7 @@ says stop, after the stage `--until` names, or after 12 stages in one run (then 
 | `BLIND-TEST` | an earlier blind test was cut off: `rm -f .tasks/<slug>/.blind-mode-active .tasks/.blind-mode-active`, stop any server it left running, `quorum-state set status CONVERGED`, say so, and follow `blind-test` | none | `blind` |
 | `READY`, `AWAITING-HUMAN` | `pr-draft`, unless `.tasks/<slug>/pr.md` already exists; then stop | the slug | `pr` |
 | `HALTED` | stop: show the post-mortem's two redesign options, and say `/quorum:spec-and-eval --redesign <slug>` restarts it | | |
+| `MERGED` | stop: the task is done (with `--map`, the next ready task is the next run's) | | |
 | `ESCALATED` | stop, without `quorum-run leave`: run `quorum-run escalated ${CLAUDE_SESSION_ID}` in its place (section 4); show the last check failure; the user fixes the environment or the checks, then runs `/quorum:run` again | | |
 
 `--models` asks again only in the first stage of this run that starts reviewers or helpers; drop it after that.
