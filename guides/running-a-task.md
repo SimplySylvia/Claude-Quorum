@@ -95,7 +95,8 @@ It fetches nothing and changes nothing, so you still approve in the terminal. Wh
 render is reported in one line and doesn't stop the plan stage. See
 `quorum-render-plan` under [Repository layout](reference.md) in the reference.
 
-Each chart also has a text list below it, and the page draws:
+Each chart's content is also written out as text below it (How it works lists its parts, then its connections), and
+the page draws:
 
 - **How it works:** a chart of the Flow's components in frontend, backend and data lanes, then a contract card with
   the Contract's endpoint and each side.

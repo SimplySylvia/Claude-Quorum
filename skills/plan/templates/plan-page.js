@@ -324,7 +324,7 @@ function flowChart(v) {
     edges: g.edges.map(e => ({ from: index.get(e.from), to: index.get(e.to), label: e.label })),
     lanes: g.lanes.map((k, l) => ({ name: k === '' ? 'Other' : k, first: first[l], last: first[l] + laneRows[l] - 1, cls: kindClass(k) })),
   })
-  const desc = `${plural(g.nodes.length, 'part')} in ${plural(g.lanes.length, 'lane')}, ${plural(g.edges.length, 'arrow')}; every connection is listed below`
+  const desc = `${plural(g.nodes.length, 'part')} in ${plural(g.lanes.length, 'lane')}, ${plural(g.edges.length, 'arrow')}; every part and connection is listed below`
   return h('div', { class: 'scroll', role: 'region', tabindex: '0', 'aria-label': 'How it works, chart' },
     s('svg', { id: 'flow-chart', class: 'chart', role: 'img', 'aria-labelledby': 'flow-chart-title', 'aria-describedby': 'flow-chart-desc', width: chart.width, height: chart.height },
       s('title', { id: 'flow-chart-title' }, 'How it works'),
@@ -412,14 +412,24 @@ function contractCard(v) {
     ]))
 }
 
-// Design: the How it works chart, the Flow's every edge as a list (the implied ones too), then the Contract card.
+// A Flow node as text: its lane as the chart names it, then new or existing and its step when the plan gives them.
+function partText(n) {
+  const facts = [n.kind === '' ? 'Other' : n.kind, n.new === null ? null : n.new ? 'new' : 'existing', n.step === null ? null : `step ${n.step}`]
+  return `${n.name}: ${facts.filter(f => f !== null).join(', ')}`
+}
+
+// Design: the How it works chart, the Flow's every node and every edge as lists (the implied edges too), then the
+// Contract card.
 function design(v) {
   const edges = v.plan.flow.edges.map(e => h('li', null, `${e.from} → ${e.to}: ${e.label}`))
+  const parts = v.plan.flow.nodes.map(n => h('li', null, partText(n)))
   const card = contractCard(v)
   if (edges.length === 0 && card === null) return null
   return h('details', { open: '', id: 'design' },
     h('summary', null, h('h3', null, 'Design')),
-    edges.length > 0 ? [flowChart(v), h('p', { id: 'flow-label', class: 'label' }, 'Flow'), h('ul', { 'aria-labelledby': 'flow-label' }, edges)] : null,
+    edges.length > 0 ? [flowChart(v),
+      h('p', { id: 'parts-label', class: 'label' }, 'Parts'), h('ul', { 'aria-labelledby': 'parts-label' }, parts),
+      h('p', { id: 'flow-label', class: 'label' }, 'Flow'), h('ul', { 'aria-labelledby': 'flow-label' }, edges)] : null,
     card)
 }
 

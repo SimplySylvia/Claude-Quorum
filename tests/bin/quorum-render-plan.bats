@@ -295,6 +295,13 @@ PY
   # An example of --task with --out, beside the plain one.
   want="--task report-csv --out "
   [ "${output/"$want"/}" != "$output" ]
+  # The wrapped highlighter, the icons in the data block, and the exit-1 cause for a highlighter file.
+  want="highlight.js's ES files wrapped into one classic script"
+  [ "${output/"$want"/}" != "$output" ]
+  want="the vendored Lucide icons in one escaped JSON data block"
+  [ "${output/"$want"/}" != "$output" ]
+  want="a highlighter file whose exports differ"
+  [ "${output/"$want"/}" != "$output" ]
 }
 
 @test "--help prints the usage and an unknown argument exits 2" {
@@ -1160,6 +1167,43 @@ need([s.attrs.get("class") for s in diff] == ["ctx", "del", "add", "ctx"], "diff
 PY
 }
 
+@test "a sketch in each of the 14 listed languages, and one with a second word, is coloured" {
+  needs_chrome
+  use_visuals
+  # One Sketch per step: each language HL_LANGS lists, then ts with a second word, each with a line its grammar
+  # colours. sketches.json keeps each language and its text for the DOM check.
+  python3 - "$T/plan.md" "$BATS_TEST_TMPDIR/sketches.json" <<'PY'
+import json, re, sys
+SKETCHES = [("bash", 'echo "hi"'), ("sh", 'echo "hi"'), ("shell", "$ echo hi"), ("javascript", "const x = 1"),
+            ("js", "const x = 1"), ("typescript", "const x: number = 1"), ("ts", "const x: number = 1"),
+            ("python", "def f():\n    return 1"), ("py", "def f():\n    return 1"), ("json", '{"a": 1}'),
+            ("yaml", "a: 1"), ("yml", "a: 1"), ("diff", "+added line"), ("markdown", "# Title"),
+            ("ts example", 'const y: string = "a"')]
+steps = ""
+for n, (lang, text) in enumerate(SKETCHES, 1):
+    body = "".join("     %s\n" % line for line in text.split("\n"))
+    steps += "%d. **Sketch %d** — `src/s%02d.txt` · requirements: 1\n   - Why: part %d.\n   - Depends on: none\n   - Sketch:\n     ```%s\n%s     ```\n" % (
+        n, n, n, n, lang, body)
+plan = open(sys.argv[1], encoding="utf-8").read()
+plan, k = re.subn(r"## Steps\n.*?\n## Tests\n", lambda m: "## Steps\n" + steps + "\n## Tests\n", plan, flags=re.S)
+assert k == 1
+open(sys.argv[1], "w", encoding="utf-8").write(plan)
+open(sys.argv[2], "w", encoding="utf-8").write(json.dumps(SKETCHES))
+PY
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<PY
+import json
+$HL_PY
+for n, (lang, text) in enumerate(json.load(open("$BATS_TEST_TMPDIR/sketches.json", encoding="utf-8")), 1):
+    code = region("Sketch, step %d" % n).elkids()
+    need(len(code) == 1 and code[0].tag == "code", "%s: the pre doesn't hold one code" % lang)
+    need(hl_spans(code[0]), "the %s sketch has no hljs- span" % lang)
+    need(code[0].text() == text, "the %s sketch's text changed: %r" % (lang, code[0].text()))
+PY
+}
+
 @test "highlighted code keeps only spans with hljs classes" {
   needs_chrome
   use_visuals
@@ -1831,11 +1875,17 @@ def named(i, title, desc, region_name):
     need(region.tag == "div" and region.attrs.get("role") == "region" and region.attrs.get("tabindex") == "0"
          and region.attrs.get("aria-label") == region_name, "#%s's region %r" % (i, region.attrs))
     return svg
-svg = named("flow-chart", "How it works", "6 parts in 5 lanes, 6 arrows; every connection is listed below", "How it works, chart")
+svg = named("flow-chart", "How it works", "6 parts in 5 lanes, 6 arrows; every part and connection is listed below", "How it works, chart")
+# Each part's lane, new or existing, and step, as the chart's boxes show them.
+parts = [u for u in byid("design").els("ul") if u.attrs.get("aria-labelledby") == "parts-label"]
+need(len(parts) == 1 and norm(byid("parts-label").text()) == "Parts", "no Parts list labelled Parts")
+need([norm(li.text()) for li in parts[0].elkids()] == ["web form: frontend, existing, step 1", "export api: backend, new, step 2",
+     "job queue: data, new, step 3", "audit log: data, existing", "mailer: client, new", "inbox: Other"],
+     "the Parts list %r" % [norm(li.text()) for li in parts[0].elkids()])
 flow = [u for u in byid("design").els("ul") if u.attrs.get("aria-labelledby") == "flow-label"]
 need(len(flow) == 1 and len(flow[0].elkids()) == 7, "the Flow list doesn't list all 7 edges")
-order = [e for e in doc.all() if e is svg or e is flow[0]]
-need(order == [svg, flow[0]], "the Flow list isn't after the chart")
+order = [e for e in doc.all() if e is svg or e is parts[0] or e is flow[0]]
+need(order == [svg, parts[0], flow[0]], "the Parts and Flow lists aren't after the chart, in that order")
 svg = named("waves-chart", "Build waves", "4 steps in 3 waves · 2 can run in parallel; 2 arrows; every wave is listed below", "Build waves, chart")
 waves = byid("waves").els("ul")
 need(len(waves) == 1 and [norm(li.text()) for li in waves[0].elkids()] == ["wave 1: step 1 ‖ step 4", "wave 2: step 2", "wave 3: step 3"],
@@ -2779,6 +2829,11 @@ if (mode === 'tab') {
     await sleep(60)
     got = await lit()
     if (got !== '') fails.push(`with the pointer off every card, ${got} is still marked`)
+    // A row's lit bar fades in, and not at all for a reader who asked for reduced motion.
+    const fade = () => js(`getComputedStyle(document.querySelector('#file-panel li.file')).transitionDuration`)
+    if (await fade() !== '0.15s') fails.push(`a file row's transition is ${await fade()}, not 0.15s`)
+    await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
+    if (await fade() !== '0s') fails.push(`under prefers-reduced-motion: reduce, a file row's transition is ${await fade()}, not 0s`)
   } else if (mode === 'panel' && arg === 'filter') {
     const all = { files: '.github/workflows/ci.yml app/old.py assets/logo.png docs/export.md server/export.js server/queries/jobs.js shared/export.ts web/ExportButton.tsx',
       dirs: '.github/workflows/ 1 file, app/ 1 file, assets/ 1 file, docs/ 1 file, server/ 2 files, server/queries/ 1 file, shared/ 1 file, web/ 1 file' }

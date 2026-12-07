@@ -19,7 +19,8 @@
 #   cd <repo> && PLUGIN_DIR/bin/quorum-render-plan --task report-csv --out /tmp/report-csv-plan.html
 #   open /tmp/report-csv-plan.html
 #
-# The page holds the task's files and the vendored Lucide icons in one escaped JSON data block.
+# The page inlines the vendored DOMPurify and marked, and highlight.js's ES files wrapped into one classic script,
+# which colours each Sketch. It holds the task's files and the vendored Lucide icons in one escaped JSON data block.
 # The page gets the mode a new file gets (0666 less the umask: 0644 under the usual 022), replacing an earlier one.
 # Exits 0 when written, 1 when it can't render (no task folder, no plan.md, a highlighter file whose exports differ,
 # or a page it couldn't write), and 2 on a bad argument, an invalid slug, or no active task, with one
