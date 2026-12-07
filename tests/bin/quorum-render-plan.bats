@@ -1241,7 +1241,8 @@ PY
 
 # CHART_PY: chart(ID) reads svg#ID from the dump: its lanes' text, its node boxes (each g.node's rect.box geometry and
 # its texts, in order) and its arrows (each g.edge's path points, its polygon's first point as the tip, and its label).
-# A path must be absolute M/H/V with integers. box(boxes, NAME) finds a box by its name text.
+# A path must be absolute M/H/V with integers. box(boxes, NAME) finds a box by its name text. clean() and
+# starts_on()/ends_on() are the layout checks, which take any page's chart.
 CHART_PY=$(cat <<'PY'
 import re
 def classes(e):
@@ -1299,6 +1300,22 @@ def step_box(boxes, n):
     found = [b for b in boxes if b["texts"][:1] and b["texts"][0].startswith("%d. " % n)]
     need(len(found) == 1, "want one box for step %d, found %d" % (n, len(found)))
     return found[0]
+# clean(NAME, boxes, edges): fails unless no two of a chart's node boxes overlap and no arrow segment enters a box.
+def clean(name, boxes, edges):
+    for i, a in enumerate(boxes):
+        for b in boxes[i + 1:]:
+            apart = a["x"] + a["w"] <= b["x"] or b["x"] + b["w"] <= a["x"] or a["y"] + a["h"] <= b["y"] or b["y"] + b["h"] <= a["y"]
+            need(apart, "%s: %s and %s overlap" % (name, a["texts"][0], b["texts"][0]))
+    for e in edges:
+        pts = e["points"]
+        for (x1, y1), (x2, y2) in zip(pts, pts[1:]):
+            for b in boxes:
+                bx0, bx1, by0, by1 = b["x"], b["x"] + b["w"], b["y"], b["y"] + b["h"]
+                if y1 == y2:
+                    enters = by0 < y1 < by1 and max(min(x1, x2), bx0) < min(max(x1, x2), bx1)
+                else:
+                    enters = bx0 < x1 < bx1 and max(min(y1, y2), by0) < min(max(y1, y2), by1)
+                need(not enters, "%s: %r's segment %r crosses %s" % (name, e["label"], ((x1, y1), (x2, y2)), b["texts"][0]))
 PY
 )
 
@@ -1728,21 +1745,6 @@ PY
   dump_dom "$PAGE"
   dom_py "$DOM" <<PY
 $CHART_PY
-def clean(name, boxes, edges):
-    for i, a in enumerate(boxes):
-        for b in boxes[i + 1:]:
-            apart = a["x"] + a["w"] <= b["x"] or b["x"] + b["w"] <= a["x"] or a["y"] + a["h"] <= b["y"] or b["y"] + b["h"] <= a["y"]
-            need(apart, "%s: %s and %s overlap" % (name, a["texts"][0], b["texts"][0]))
-    for e in edges:
-        pts = e["points"]
-        for (x1, y1), (x2, y2) in zip(pts, pts[1:]):
-            for b in boxes:
-                bx0, bx1, by0, by1 = b["x"], b["x"] + b["w"], b["y"], b["y"] + b["h"]
-                if y1 == y2:
-                    enters = by0 < y1 < by1 and max(min(x1, x2), bx0) < min(max(x1, x2), bx1)
-                else:
-                    enters = bx0 < x1 < bx1 and max(min(y1, y2), by0) < min(max(y1, y2), by1)
-                need(not enters, "%s: %r's segment %r crosses %s" % (name, e["label"], ((x1, y1), (x2, y2)), b["texts"][0]))
 lanes, boxes, edges = chart("flow-chart")
 need(len(boxes) == 6 and len(edges) == 6, "flow: %d boxes %d arrows" % (len(boxes), len(edges)))
 clean("flow", boxes, edges)
@@ -2350,8 +2352,8 @@ needs_node() {
 }
 
 # live MODE [ARG]: run CDP_JS's MODE checks on $PAGE in a headless Chrome with its own profile. ARG is the spy mode's
-# width (1280 or 320), or the panel mode's run (focus or filter, on the visuals fixture); tab, scroll, reflow, narrow
-# and keys ignore it. The script kills Chrome when it ends, and after 60 s fails with
+# width (1280 or 320), the panel mode's run (focus or filter, on the visuals fixture), or the aria-label of a region
+# the reflow mode finds scrolling inside itself (optional); tab, scroll, narrow and keys ignore it. The script kills Chrome when it ends, and after 60 s fails with
 # `chrome timed out`; fd 3 is closed so a left-over process can't hold bats.
 CDP_JS=$(cat <<'JS'
 import { spawn } from 'node:child_process'
@@ -2692,6 +2694,18 @@ if (mode === 'tab') {
   await js(`document.getElementById('expand-all').click(); 0`)
   const wide = await js(`[document.documentElement.scrollWidth, innerWidth]`)
   if (wide[0] > wide[1]) fails.push(`the page is ${wide[0]} px wide at a ${wide[1]} px viewport`)
+  // Content wider than its box, outside the screen-reader-only text, is only in or inside a named region.
+  const spill = await js(`[...document.body.querySelectorAll('*')].filter(e => e.scrollWidth > e.clientWidth && e.closest('.sr-only') === null
+      && e.closest('[role="region"][aria-label], [role="region"][aria-labelledby]') === null)
+    .map(e => e.localName + (e.id ? '#' + e.id : '') + (e.className && typeof e.className === 'string' ? '.' + e.className.split(' ').join('.') : '') + ' ' + e.scrollWidth + '>' + e.clientWidth)`)
+  if (spill.length > 0) fails.push(`content overflows outside a named region: ${spill.slice(0, 10).join(', ')}`)
+  // ARG, when set, names a region whose content is wider than it, so it scrolls inside itself.
+  if (arg) {
+    const r = await js(`(() => { const e = document.querySelector('[role="region"][aria-label=' + ${JSON.stringify(JSON.stringify(arg))} + ']')
+      return e === null ? null : [e.scrollWidth, e.clientWidth] })()`)
+    if (r === null) fails.push(`no region named ${arg}`)
+    else if (r[0] <= r[1]) fails.push(`${arg} doesn't scroll: its content is ${r[0]} px in a ${r[1]} px box`)
+  }
 } else if (mode === 'narrow') {
   // At 800 px the file panel comes below the plan; at 1280 px it is a column to the right of the plan.
   for (const [w, h] of [[800, 600], [1280, 800]]) {
@@ -2891,4 +2905,187 @@ live() { node --input-type=module -e "$CDP_JS" "$CHROME" "$BATS_TEST_TMPDIR/cdp-
   run live spy 320
   echo "$output"
   [ "$status" -eq 0 ]
+}
+
+# ---- Edge-case plans, size and scale
+
+# now: the wall-clock time in seconds, for timing a render or a dump.
+now() { python3 -c 'import time; print(time.time())'; }
+
+# took T0 LIMIT: fails, naming what took how long, unless less than LIMIT seconds have passed since T0.
+took() { python3 -c 'import sys, time; t = time.time() - float(sys.argv[1]); sys.exit(0 if t < float(sys.argv[2]) else "%s took %.2f s, not under %s s" % (sys.argv[3], t, sys.argv[2]))' "$@"; }
+
+@test "a plan with no Flow Contract Kind or criteria draws one waves band and one matrix band" {
+  needs_chrome
+  use_visuals
+  rm "$T/ticket.md" "$T/files.tsv"
+  python3 - "$T" <<'PY'
+import sys
+d = sys.argv[1]
+open(d + "/plan.md", "w", encoding="utf-8").write("""# Plan: One step
+
+- **Slug:** `export-jobs`
+- **Risk tier:** HIGH
+- **Approach:** One step.
+
+## Steps
+1. **Add the page** — `web/a.tsx`, `notes/b.txt` · requirements: 1
+   - Why: the page is the whole change.
+   - Depends on: none
+   - Commit: Add the page
+""")
+open(d + "/rd.md", "w", encoding="utf-8").write("""# One step
+
+- **Slug:** `export-jobs`
+- **Risk tier:** HIGH
+
+## Requirements
+1. **A page.** There is a page.
+""")
+PY
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<PY
+$CHART_PY
+$MATRIX_PY
+$PANEL_PY
+ids = {e.attrs.get("id") for e in doc.all()}
+need("flow-chart" not in ids, "a flow chart from a plan with no Flow")
+need(not [e for e in doc.all() if "contract" in classes(e)], "a contract card from a plan with no Contract")
+svg = byid("waves-chart")
+bands = [g for g in svg.els("g") if "band" in classes(g)]
+need([(norm(g.text()), "parallel" in classes(g)) for g in bands] == [("Wave 1", False)], "bands %r" % [(norm(g.text()), classes(g)) for g in bands])
+lines = [norm(p.text()) for p in byid("waves").els("p") if "line" in classes(p)]
+need(lines == ["1 step in 1 wave · none can run in parallel"], "summary %r" % lines)
+w = [norm(e.text()) for e in steps()[0].elkids()[0].els("span") if e.attrs.get("class") == "waits"]
+need(w == ["wave 1"], "the card's waits %r" % w)
+t, cols, bands = matrix()
+got = [(title, [r[0] for r in rows]) for title, rows in bands]
+need(got == [("Requirements", ["1. A page"])], "matrix bands %r" % got)
+p = panel()
+got = {path: r["kinds"] for path, r in files_of(tree_rows(p)).items()}
+need(got == {"web/a.tsx": ["frontend"], "notes/b.txt": ["other"]}, "file rows %r" % got)
+need(counts_line(p) == "2 files · no change record", "counts %r" % counts_line(p))
+PY
+}
+
+@test "a wave of four steps and a step on two steps are drawn and routed cleanly" {
+  needs_chrome
+  use_visuals
+  python3 - "$T/plan.md" <<'PY'
+import re, sys
+path = sys.argv[1]
+plan = open(path, encoding="utf-8").read()
+steps = "".join("%d. **Build part %d** — `server/p%d.js` · requirements: %d\n   - Why: part %d.\n   - Depends on: %s\n"
+                "   - Commit: Build part %d\n" % (n, n, n, min(n, 5), n, "steps 1, 2" if n == 5 else "none", n) for n in range(1, 6))
+new, k = re.subn(r"## Steps\n.*?\n## Tests\n", lambda m: "## Steps\n" + steps + "\n## Tests\n", plan, flags=re.S)
+assert k == 1
+open(path, "w", encoding="utf-8").write(new)
+PY
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<PY
+$CHART_PY
+lanes, boxes, edges = chart("waves-chart")
+svg = byid("waves-chart")
+bands = [g for g in svg.els("g") if "band" in classes(g)]
+need([(norm(g.text()), "parallel" in classes(g)) for g in bands] == [("Wave 1", True), ("Wave 2", False)], "bands %r" % [(norm(g.text()), classes(g)) for g in bands])
+need([b["texts"][0] for b in boxes] == ["1. Build part 1", "2. Build part 2", "3. Build part 3", "4. Build part 4", "5. Build part 5"], "boxes %r" % [b["texts"] for b in boxes])
+lines = [norm(p.text()) for p in byid("waves").els("p") if "line" in classes(p)]
+need(lines == ["5 steps in 2 waves · 4 can run in parallel"], "summary %r" % lines)
+waits = [[norm(e.text()) for e in c.elkids()[0].els("span") if e.attrs.get("class") == "waits"] for c in steps()]
+need(waits[0] == ["wave 1 · parallel with steps 2, 3, 4"] and waits[4] == ["after steps 1, 2 · wave 2"], "waits %r" % waits)
+need(len(edges) == 2, "%d arrows" % len(edges))
+clean("waves", boxes, edges)
+for e, (src, dst) in zip(edges, [(1, 5), (2, 5)]):
+    need(starts_on(e, step_box(boxes, src)), "the step %d → %d arrow doesn't start on step %d's right border: %r" % (src, dst, src, e["points"][0]))
+    need(ends_on(e, step_box(boxes, dst)), "the step %d → %d arrow doesn't end, with its tip, on step %d's left border: %r %r" % (src, dst, dst, e["points"][-1], e["tip"]))
+PY
+}
+
+@test "the page stays under 600 KB and renders in under 2 seconds" {
+  use_visuals
+  t0=$(now)
+  render
+  [ "$status" -eq 0 ]
+  took "$t0" 2 "the render"
+  size=$(wc -c < "$PAGE" | tr -d " ")
+  echo "the page is $size bytes"
+  [ "$size" -lt 614400 ]
+}
+
+@test "a 20-step 300-file plan renders and draws in time" {
+  needs_chrome
+  use_visuals
+  python3 - "$T" <<'PY'
+import re, sys
+d = sys.argv[1]
+kinds = ["frontend", "backend", "data", "docs"]
+chain = "a/b/c/d/e/f/g/h/i/j/"
+rows, steps = [], ""
+for n in range(1, 21):
+    files = ["%ss%02d/f%02d.ts" % (chain, n, k) for k in range(1, 16)]
+    rows += ["A\t-\t-\t%s\t-\t%d\t-" % (f, n) for f in files]
+    steps += "%d. **Build part %d** — %s · requirements: %d\n   - Why: part %d.\n   - Depends on: %s\n   - Commit: Build part %d\n   - Kind: %s\n" % (
+        n, n, ", ".join("`%s`" % f for f in files), (n - 1) % 5 + 1, n, "step %d" % (n - 2) if n > 2 else "none", n, kinds[n % 4])
+path = d + "/plan.md"
+plan = open(path, encoding="utf-8").read()
+plan, k = re.subn(r"## Steps\n.*?\n## Tests\n", lambda m: "## Steps\n" + steps + "\n## Tests\n", plan, flags=re.S)
+assert k == 1
+flow = "".join("- node %d%s -> node %d (%s, new, step %d): call %d\n" % (n, " (%s, new, step 1)" % kinds[1] if n == 1 else "", n + 1, kinds[(n + 1) % 4], n + 1, n)
+               for n in range(1, 20))
+plan, k = re.subn(r"## Flow\n.*?\n## Contract\n", lambda m: "## Flow\n" + flow + "\n## Contract\n", plan, flags=re.S)
+assert k == 1
+open(path, "w", encoding="utf-8").write(plan)
+tsv = open(d + "/files.tsv", encoding="utf-8").read().splitlines()[0]
+open(d + "/files.tsv", "w", encoding="utf-8").write("\n".join([tsv] + sorted(rows)) + "\n")
+PY
+  [ "$(grep -c '^   - Kind:' "$T/plan.md")" -eq 20 ]
+  t0=$(now)
+  render
+  [ "$status" -eq 0 ]
+  took "$t0" 5 "the render"
+  t0=$(now)
+  dump_dom "$PAGE"
+  took "$t0" 5 "dump_dom"
+  dom_py "$DOM" <<PY
+$PANEL_PY
+for i in ("flow-chart", "waves-chart", "file-panel"):
+    byid(i)
+need(byid("flow-chart").tag == "svg" and byid("waves-chart").tag == "svg", "a chart that isn't an svg")
+p = panel()
+need(len(files_of(tree_rows(p))) == 300, "%d file rows" % len(files_of(tree_rows(p))))
+need(counts_line(p) == "300 files · 300 new · 0 edited · 0 deleted · 20 steps", "counts %r" % counts_line(p))
+need(len(steps()) == 20, "%d step cards" % len(steps()))
+PY
+}
+
+@test "the page reflows at 320 pixels with no page-wide horizontal scroll" {
+  needs_chrome
+  needs_node
+  use_visuals
+  python3 - "$T/plan.md" <<'PY'
+import sys
+path = sys.argv[1]
+plan = open(path, encoding="utf-8").read()
+long = "web/" + "é" * 192 + ".tsx"
+assert len(long) == 200 and " " not in long
+old = "4. **Document the export** — `docs/export.md`, `.github/workflows/ci.yml`"
+assert plan.count(old) == 1
+plan = plan.replace(old, old + ", `%s`" % long)
+old = '     DISPLAY "EXPORT DONE".\n'
+assert plan.count(old) == 1
+line = ('DISPLAY "EXPORT DONE". ' * 100)[:2000]
+assert len(line) == 2000
+plan = plan.replace(old, "     " + line + "\n")
+open(path, "w", encoding="utf-8").write(plan)
+PY
+  render
+  [ "$status" -eq 0 ]
+  run live reflow "Sketch, step 3"
+  echo "$output"
+  [ "$status" -eq 0 ]
+  grep -q "prefers-reduced-motion" "$TEMPLATES/plan.html"
 }
