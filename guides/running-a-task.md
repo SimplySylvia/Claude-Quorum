@@ -34,7 +34,9 @@ in `.tasks/<slug>/`.
 
 Once its work is merged into the default branch, a task ends at `MERGED`
 (`quorum-state --task <slug> set status MERGED`, allowed only when the merge and the proof hold; see
-[the MERGED status](reference.md#merged-status)), and Quorum then treats it as done.
+[the MERGED status](reference.md#merged-status)), and Quorum then treats it as done. The run's and the spec's
+first step mark merged tasks `MERGED` with `quorum-state sweep` ([how](reference.md#merged-sweep)), so a task
+merged another way (a PR merged on GitHub, a merge by hand) is marked by the next Quorum command.
 
 **A blind user tries the build before review.** For a MEDIUM or HIGH task, the early blind test runs after the
 build and the simplify pass, before review round 1, so the reviewers read a change that already works. It runs the

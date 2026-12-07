@@ -58,6 +58,14 @@ If `<arguments>` starts with `--redesign`, go to [Redesign](#redesign).
 this session didn't enter a worktree, ask the user to start the new task from the main working tree
 (`quorum-active-task --main`), and stop.
 
+**Merged tasks.** In a `/quorum:run` session, skip it: the run's step 1 has just swept. Otherwise run
+`quorum-state sweep` in a Bash call with a 600000 ms timeout: it checks every finished task, and `gh` for those with
+a `pr`. It marks `MERGED` each `READY` or `AWAITING-HUMAN` task whose work merged (`<plugin root>/guides/reference.md`,
+The MERGED status, **`quorum-state sweep`**). Show its result as `/quorum:run` step 1 does: when it prints slugs, show
+them in one line (`Marked MERGED: a b`); on exit 3, show its stderr line; on any other non-zero exit, or when the call
+is cut off, show what it printed (the slugs printed so far are `MERGED`, and the next sweep checks the rest). Then go
+on, whatever it returned.
+
 **Merged worktrees.** `quorum-branch merged` lists tasks whose work merged while their git worktree is still there.
 If it lists any, ask the user which to remove (AskUserQuestion, one option per task, any number). For each yes, run
 `quorum-branch remove <slug>`; exit 3 means it has uncommitted changes: show them and leave it. Any other non-zero

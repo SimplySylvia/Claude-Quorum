@@ -233,6 +233,18 @@ exits 1. It writes nothing.
 `quorum-branch default --strict` prints the default branch with no current-branch fallback: when none of
 `origin/HEAD`, `main` and `master` exists, it prints nothing on stdout, one line on stderr, and exits 3.
 
+<a id="merged-sweep"></a>**`quorum-state sweep`** marks `MERGED` every task of the main working tree whose work
+merged. It checks each `.tasks/<slug>` whose status is `READY` or `AWAITING-HUMAN`, in the main tree and, through
+its `.tasks/<slug>` link, a task built in its own worktree; review folders and every other status are skipped. Each
+task goes through `set status MERGED`'s rules above, so the sweep adds none: a task that fails one is left as it is,
+silently. It takes no arguments, `--task` or `--root`, and needs no active task. It prints the marked slugs on one
+stdout line, in slug order, each written as it is marked, so a sweep cut off partway has printed what it marked.
+Exit 0 (nothing printed when nothing was marked); 1 for a status it can't read (after the others; a `READY` or
+`AWAITING-HUMAN` folder whose name isn't a valid slug counts as one, and any other such folder is skipped) or
+another `default --strict` failure; 3 when no default branch is known (the current-branch fallback), with nothing
+marked. With no task to check it doesn't ask `default --strict`. `/quorum:run` and `/quorum:spec-and-eval` run it
+at their step 1.
+
 `quorum-branch is-merged`, and so `quorum-branch merged`, `quorum-map` and the [overlap report](#overlap-report)
 (`quorum-overlap`), take a task stored `MERGED` as merged without asking `gh` or git. For any other task,
 `is-merged` decides as before: GitHub says its `pr` merged, or else its branch has commits and all of them are on

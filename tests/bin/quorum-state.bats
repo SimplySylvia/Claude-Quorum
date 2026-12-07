@@ -881,3 +881,201 @@ refused() {
   [ "$stderr" = "quorum-state: a new task can't start MERGED" ]
   [ ! -e .tasks/x/state.md ]
 }
+
+# ---------------------------------------------------------------- sweep
+@test "sweep: refuses an argument, --task and --root with one line, exit 1, and marks nothing" {
+  merged_task alpha READY yes
+  before=$(cksum < .tasks/alpha/state.md)
+  for args in "sweep now" "--task alpha sweep" "--task alpha --root . sweep" "--root . sweep"; do
+    # shellcheck disable=SC2086 # the words are split on purpose
+    run --separate-stderr "$BIN/quorum-state" $args
+    [ "$status" -eq 1 ]
+    [ -z "$output" ]
+    [ "${#stderr_lines[@]}" -eq 1 ]
+    output=$stderr; out_has "sweep takes no"
+    [ "$(cksum < .tasks/alpha/state.md)" = "$before" ]
+  done
+  [ "$("$BIN/quorum-state" --task alpha get status)" = READY ]
+  run "$BIN/quorum-state"
+  [ "$status" -eq 1 ]
+  out_has "busy, sweep)"
+}
+
+@test "sweep: marks the merged READY and AWAITING-HUMAN tasks in slug order and leaves the rest" {
+  merged_task beta READY yes
+  merged_task alpha AWAITING-HUMAN yes
+  merged_task open AWAITING-HUMAN no
+  merged_task busy BUILDING yes
+  merged_task failed AWAITING-HUMAN yes
+  "$BIN/quorum-state" --task failed set merge_check failed
+  # A review folder that would pass every rule as a task: only its kind skips it.
+  merged_task review-x READY yes
+  "$BIN/quorum-state" --task review-x set kind review
+  "$BIN/quorum-active-task" --clear
+  run --separate-stderr "$BIN/quorum-state" sweep
+  [ "$status" -eq 0 ]
+  [ "$output" = "alpha beta" ]
+  [ -z "$stderr" ]
+  [ "$("$BIN/quorum-state" --task alpha get status)" = MERGED ]
+  [ "$("$BIN/quorum-state" --task beta get status)" = MERGED ]
+  [ "$("$BIN/quorum-state" --task open get status)" = AWAITING-HUMAN ]
+  [ "$("$BIN/quorum-state" --task failed get status)" = AWAITING-HUMAN ]
+  [ "$("$BIN/quorum-state" --task busy get status)" = BUILDING ]
+  [ "$("$BIN/quorum-state" --task review-x get status)" = READY ]
+  # A second sweep finds nothing left to mark.
+  run --separate-stderr "$BIN/quorum-state" sweep
+  [ "$status" -eq 0 ]; [ -z "$output" ]; [ -z "$stderr" ]
+}
+
+@test "sweep: writes each slug as soon as its task is marked" {
+  merged_task alpha READY yes
+  merged_task zeta READY yes
+  "$BIN/quorum-state" --task zeta set pr https://github.com/o/r/pull/3
+  # A gh that copies the sweep's stdout so far the first time it runs: when zeta, the later task, is checked.
+  mkdir -p "$BATS_TEST_TMPDIR/gh"
+  printf '#!/bin/sh\n[ -e "$SNAP" ] || cp "$SNAP_SRC" "$SNAP"\n%s\n' \
+    'case "$*" in *headRefOid*) echo "MERGED main $GH_HEAD" ;; *) echo MERGED ;; esac' > "$BATS_TEST_TMPDIR/gh/gh"
+  chmod +x "$BATS_TEST_TMPDIR/gh/gh"
+  out=$BATS_TEST_TMPDIR/out; snap=$BATS_TEST_TMPDIR/snap
+  env PATH="$BATS_TEST_TMPDIR/gh:$PATH" SNAP_SRC="$out" SNAP="$snap" GH_HEAD="$(git rev-parse feat/zeta)" \
+    "$BIN/quorum-state" sweep > "$out"
+  [ "$(cat "$snap")" = alpha ]
+  [ "$(cat "$out")" = "alpha zeta" ]
+}
+
+@test "sweep: a task in its own worktree, from the main tree and from inside a worktree" {
+  "$BIN/quorum-state" --task wt init MEDIUM BUILDING
+  "$BIN/quorum-state" --task wt set base_sha "$(git rev-parse main)"
+  run --separate-stderr "$BIN/quorum-branch" start wt --worktree
+  [ "$status" -eq 0 ]
+  wtp=${lines[1]}
+  git -C "$wtp" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m wt
+  task_proof wt "$(git -C "$wtp" rev-parse HEAD)"
+  "$BIN/quorum-state" --task wt set status AWAITING-HUMAN
+  git -c user.name=t -c user.email=t@example.com merge -q --no-ff -m "Merge feat/wt" feat/wt
+  "$BIN/quorum-active-task" --clear
+  run --separate-stderr "$BIN/quorum-state" sweep
+  [ "$status" -eq 0 ]; [ "$output" = wt ]; [ -z "$stderr" ]
+  [ "$("$BIN/quorum-state" --task wt get status)" = MERGED ]
+  # A task with an rd.md, merged later, swept from inside wt's worktree: it is judged from the main tree.
+  merged_task late AWAITING-HUMAN yes
+  printf '# T\n\n## Requirements\n1. One.\n' > .tasks/late/rd.md
+  printf '\n## Requirements\n| Req | Verdict | Evidence |\n|---|---|---|\n| 1 | MET | a |\n' \
+    >> .tasks/late/proof-final.md
+  run --separate-stderr bash -c 'cd "$1" && "$2/quorum-state" sweep' _ "$wtp" "$BIN"
+  [ "$status" -eq 0 ]; [ "$output" = late ]; [ -z "$stderr" ]
+  [ "$("$BIN/quorum-state" --task late get status)" = MERGED ]
+}
+
+@test "sweep: no default branch known: exit 3 and nothing marked; nothing to check: exit 0" {
+  merged_task solo BUILDING yes
+  git branch -m main trunk
+  run --separate-stderr "$BIN/quorum-state" sweep
+  [ "$status" -eq 0 ]; [ -z "$output" ]; [ -z "$stderr" ]
+  # Its proof is of feat/solo's tip, so set status would refuse it at HEAD: the status line is written directly.
+  sed -i.bak "s/^status: .*/status: AWAITING-HUMAN/" .tasks/solo/state.md; rm -f .tasks/solo/state.md.bak
+  before=$(cksum < .tasks/solo/state.md)
+  run --separate-stderr "$BIN/quorum-state" sweep
+  [ "$status" -eq 3 ]
+  [ -z "$output" ]
+  [ "${#stderr_lines[@]}" -eq 1 ]
+  output=$stderr; out_has "no default branch is known"; out_has "no task was marked"
+  [ "$(cksum < .tasks/solo/state.md)" = "$before" ]
+}
+
+@test "sweep: a default --strict failure other than 3 is exit 1 with one line and nothing marked" {
+  merged_task alpha READY yes
+  q=$BATS_TEST_TMPDIR/q
+  mkdir -p "$q"
+  cp -R "$REPO_ROOT/bin" "$REPO_ROOT/libexec" "$q/"
+  printf '#!/bin/sh\nexit 2\n' > "$q/bin/quorum-branch"
+  chmod +x "$q/bin/quorum-branch"
+  before=$(cksum < .tasks/alpha/state.md)
+  run --separate-stderr "$q/bin/quorum-state" sweep
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+  [ "${#stderr_lines[@]}" -eq 1 ]
+  output=$stderr; out_has "default --strict failed (exit 2)"; out_has "no task was marked"
+  [ "$(cksum < .tasks/alpha/state.md)" = "$before" ]
+}
+
+@test "sweep: no .tasks folder, and a link whose worktree is gone, exit 0 with no output" {
+  rm -rf .tasks
+  run --separate-stderr "$BIN/quorum-state" sweep
+  [ "$status" -eq 0 ]; [ -z "$output" ]; [ -z "$stderr" ]
+  [ ! -e .tasks ]
+  "$BIN/quorum-state" --task wt init MEDIUM BUILDING
+  run --separate-stderr "$BIN/quorum-branch" start wt --worktree
+  [ "$status" -eq 0 ]
+  wtp=${lines[1]}
+  sed -i.bak "s/^status: .*/status: READY/" .tasks/wt/state.md; rm -f .tasks/wt/state.md.bak
+  rm -rf "$wtp"
+  git worktree prune
+  [ ! -f .tasks/wt/state.md ]
+  run --separate-stderr "$BIN/quorum-state" sweep
+  [ "$status" -eq 0 ]; [ -z "$output" ]; [ -z "$stderr" ]
+}
+
+@test "sweep: a status that can't be read: the rest are marked, one stderr line names it, exit 1" {
+  # Part 1: a READY folder whose name isn't a slug, between two merged tasks; a BUILDING one is skipped silently.
+  merged_task alpha READY yes
+  merged_task zzz-late READY yes
+  mkdir -p '.tasks/zz@bad' '.tasks/zz@busy'
+  printf -- '---\nstatus: READY\n---\n' > '.tasks/zz@bad/state.md'
+  printf -- '---\nstatus: BUILDING\n---\n' > '.tasks/zz@busy/state.md'
+  run --separate-stderr "$BIN/quorum-state" sweep
+  [ "$status" -eq 1 ]
+  [ "$output" = "alpha zzz-late" ]
+  [ "${#stderr_lines[@]}" -eq 1 ]
+  output=$stderr; out_has "zz@bad"
+  [[ "$stderr" != *"zz@busy"* ]]
+  [ "$("$BIN/quorum-state" --task alpha get status)" = MERGED ]
+  [ "$("$BIN/quorum-state" --task zzz-late get status)" = MERGED ]
+
+  # Part 2: nothing left to check but the bad folder: default --strict is not asked.
+  rm -rf .tasks/alpha .tasks/zzz-late '.tasks/zz@busy' .tasks/demo
+  git branch -m main trunk
+  run --separate-stderr "$BIN/quorum-state" sweep
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+  [ "${#stderr_lines[@]}" -eq 1 ]
+  output=$stderr; out_has "zz@bad"
+  [[ "$stderr" != *"default branch"* ]]
+  git branch -m trunk main
+
+  # Part 2b: a folder whose name isn't a slug, with another status, is skipped silently.
+  rm -rf '.tasks/zz@bad'
+  mkdir -p '.tasks/zz@busy'
+  printf -- '---\nstatus: BUILDING\n---\n' > '.tasks/zz@busy/state.md'
+  run --separate-stderr "$BIN/quorum-state" sweep
+  [ "$status" -eq 0 ]; [ -z "$output" ]; [ -z "$stderr" ]
+  rm -rf '.tasks/zz@busy'
+
+  # Part 3: a newline in a folder's name still gives one stderr line (NTFS refuses such a name).
+  nlname=".tasks/nl"$'\n'"x"
+  if mkdir "$nlname" 2>/dev/null; then
+    printf -- '---\nstatus: READY\n---\n' > "$nlname/state.md"
+    run --separate-stderr "$BIN/quorum-state" sweep
+    [ "$status" -eq 1 ]
+    [ -z "$output" ]
+    [ "${#stderr_lines[@]}" -eq 1 ]
+    output=$stderr; out_has "nl?x"
+    rm -rf "$nlname"
+  fi
+
+  # Part 4: a state.md that can't be read, between two merged tasks (not on Windows or as root).
+  mkdir -p .tasks/zz-bad
+  printf -- '---\nstatus: READY\n---\n' > .tasks/zz-bad/state.md
+  chmod 000 .tasks/zz-bad/state.md
+  if [ ! -r .tasks/zz-bad/state.md ]; then
+    merged_task zz-a READY yes
+    merged_task zz-c READY yes
+    run --separate-stderr "$BIN/quorum-state" sweep
+    chmod 644 .tasks/zz-bad/state.md
+    [ "$status" -eq 1 ]
+    [ "$output" = "zz-a zz-c" ]
+    [ "${#stderr_lines[@]}" -eq 1 ]
+    output=$stderr; out_has "zz-bad"
+  fi
+  chmod 644 .tasks/zz-bad/state.md
+}
