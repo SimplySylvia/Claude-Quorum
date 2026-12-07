@@ -163,3 +163,18 @@ MD
   "$BIN/quorum-map" leave s1
   [ -z "$("$BIN/quorum-map" sessions)" ]
 }
+
+@test "merged: a stored MERGED task reads merged and unblocks its dependants" {
+  cat > .tasks/map-billing/tasks.md <<'MD'
+# Tasks: Usage billing
+
+1. Count API calls per team at the gateway · tier: MEDIUM · blocked by: none · decisions: 02
+2. Bill each team's owner monthly · tier: HIGH · blocked by: 1 · decisions: 01, 02
+MD
+  "$BIN/quorum-state" --task meter init MEDIUM BUILDING
+  "$BIN/quorum-state" --task meter set map billing
+  "$BIN/quorum-state" --task meter set map_task 1
+  sed -i.bak 's/^status: .*/status: MERGED/' .tasks/meter/state.md; rm -f .tasks/meter/state.md.bak
+  [ "$(qm tasks | cut -f1-3 | tr '\t\n' ' |')" = "1 merged meter|2 ready -|" ]
+  [ "$(qm next-task)" = 2 ]
+}

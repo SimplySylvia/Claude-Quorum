@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Git helpers for Quorum tasks.
 #
-#   quorum-branch default                 print the default branch (origin/HEAD, else main, else master)
+#   quorum-branch default [--strict]      print the default branch (origin/HEAD, else main, else master, else the
+#                                         current branch). With --strict there is no current-branch fallback: when
+#                                         none of the three exists, print nothing on stdout, one line on stderr, and
+#                                         exit 3
 #   quorum-branch start SLUG [--fix] [--worktree] [--switch-anyway]
 #                                         switch to feat/SLUG (fix/SLUG with --fix), creating it from the default
 #                                         branch; record base_sha in the task's state.md; print the branch.
@@ -49,8 +52,9 @@
 #                                         made by hand there); with none recorded and none there, it says the task
 #                                         has no worktree
 #   quorum-branch merged                  tasks whose worktree is still there though their work merged: SLUG<TAB>PATH.
-#                                         Merged means GitHub says the task's `pr` merged (gh), or else that its
-#                                         branch has commits and all of them are on the default branch
+#                                         Merged means the task's stored status is MERGED (without gh or git), or
+#                                         else GitHub says its `pr` merged (gh), or else that its branch has commits
+#                                         and all of them are on the default branch
 #   quorum-branch is-merged SLUG          exit 0 if the task's work merged, by the same test, with or without a
 #                                         worktree (the map's task graph waits on it)
 #   quorum-branch branch-of SLUG          print the task's branch, one line. With no branch, or no state.md, print
@@ -89,13 +93,18 @@ MAIN=$("$HERE/quorum-active-task" --main)
 cd "$("$HERE/quorum-active-task" --code)"
 git rev-parse --is-inside-work-tree >/dev/null 2>&1 || die "not a git repo: $ROOT"
 
-default_branch() {
+# known_default: origin/HEAD, else main, else master, with no current-branch fallback (return 1, printing nothing).
+known_default() {
   local ref
   if ref=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null); then printf '%s\n' "${ref#origin/}"; return; fi
   for b in main master; do
     if git show-ref --verify --quiet "refs/heads/$b"; then printf '%s\n' "$b"; return; fi
   done
-  git branch --show-current
+  return 1
+}
+
+default_branch() {
+  known_default || git branch --show-current
 }
 
 # resolve_target TARGET REF: print a symlinked CLAUDE.md's TARGET as a path from the repo root (the link's folder),
@@ -142,11 +151,13 @@ task_branch() {
   return 1
 }
 
-# is_merged SLUG: GitHub says the task's `pr` merged (gh), or else the branch task_branch finds has commits and all
-# of them are on the default branch. A squash merge shows only through gh. The task's state is read from the main
-# working tree.
+# is_merged SLUG: a stored status of MERGED counts as merged first, without gh or git. Only otherwise: GitHub says
+# the task's `pr` merged (gh), or else the branch task_branch finds has commits and all of them are on the default
+# branch. A squash merge shows only through gh. The task's state is read from the main working tree.
 is_merged() {
-  local slug=$1 pr branch base
+  local slug=$1 st pr branch base
+  st=$("$HERE/quorum-state" --task "$slug" --root "$MAIN" get status 2>/dev/null) || return 1
+  [ "$st" != MERGED ] || return 0
   pr=$("$HERE/quorum-state" --task "$slug" --root "$MAIN" get pr 2>/dev/null) || return 1
   if [ -n "$pr" ] && command -v gh >/dev/null 2>&1; then
     [ "$(gh pr view "$pr" --json state -q .state 2>/dev/null)" = MERGED ]; return
@@ -232,7 +243,14 @@ make_link() {
 
 case "${1:-}" in
   default)
-    default_branch ;;
+    if [ "${2:-}" = --strict ]; then
+      if ! known_default; then
+        echo "quorum-branch: no default branch is known (no origin/HEAD, main or master)" >&2
+        exit 3
+      fi
+    else
+      default_branch
+    fi ;;
 
   start)
     slug=${2:-}; [ -n "$slug" ] || die "start needs a slug"
@@ -557,5 +575,6 @@ case "${1:-}" in
     "$HERE/quorum-state" push round_shas "$(git rev-parse HEAD)"
     git rev-parse HEAD ;;
 
-  *) die "usage: quorum-branch default | start SLUG [--fix] [--worktree] [--switch-anyway] | remove SLUG | merged | is-merged SLUG | branch-of SLUG | branches | range | record" ;;
+  *) die "usage: quorum-branch default [--strict] | start SLUG [--fix] [--worktree] [--switch-anyway] | remove SLUG |" \
+       "merged | is-merged SLUG | branch-of SLUG | branches | range | record" ;;
 esac

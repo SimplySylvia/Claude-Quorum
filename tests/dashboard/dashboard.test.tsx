@@ -9,6 +9,7 @@ import {
   roundReviewers, slugFromHead, spendOf, stageOf, stages, tokenCount,
   keptFindings, countPlanSteps, normalizePath, modelMismatches, choiceLabel, nextCommand, openByDefault, problemsOf, splitTicket, ago, isReviewId, latestRun, liveReview, shortRange,
   plural, voterNext, parseFileList, parsePlanSteps, editPath, unmetNote, checksRow, sessionsNote,
+  expectedProof, isFinished, isPrStage, whoseMove,
 } from '../../hooks/dashboard/task'
 import {
   awaitingFrom, awaitingOf, cellWidth, changeHeader, confidenceRow, cutChain, cutEnd, cutMiddle, disputeDrops, footprint, glue, iconsOn, isBigTree, markText, markWords, repoPath, roundKept, isEditShown, runEnds, splitLoc, stepFindings, stepRows, trackFindings, treeHeader, treeRows, wrap,
@@ -288,6 +289,27 @@ describe('task helpers', () => {
     // The fast path skips the plan round, and LOW skips the blind test.
     expect(stages('IN_REVIEW', 'LOW', 3, true).map(s => s.state)).toEqual(['done', 'skipped', 'done', 'active', 'skipped', 'todo'])
     expect(stages('IN_REVIEW', 'LOW', 3)[1]?.state).toBe('done')
+  })
+
+  test('merged: isFinished is true', () => {
+    expect(isFinished('MERGED')).toBe(true)
+    expect(isFinished('IN_REVIEW')).toBe(false)
+  })
+
+  test('merged: stageOf is the PR stage and stages are all done', () => {
+    expect(stageOf('MERGED', undefined)).toBe(5)
+    expect(stageOf('MERGED', 2)).toBe(5)
+    expect(stages('MERGED', 'HIGH', 5).map(s => s.state)).toEqual(['done', 'done', 'done', 'done', 'done', 'done'])
+    // LOW still skips the blind test, and the fast path the plan.
+    expect(stages('MERGED', 'LOW', 5).map(s => s.state)).toEqual(['done', 'done', 'done', 'done', 'skipped', 'done'])
+    const fast = stages('MERGED', 'MEDIUM', 5, true).map(s => s.state)
+    expect(fast).toEqual(['done', 'skipped', 'done', 'done', 'done', 'done'])
+    expect(nextStep('MERGED', 'HIGH')).toBe('Done. Optionally /quorum:retro or /quorum:codify-lesson')
+  })
+
+  test('merged: whoseMove is success', () => {
+    expect(whoseMove('MERGED')).toBe('success')
+    expect(whoseMove('READY')).toBe('warning')
   })
 
   test('next steps, findings and branch slugs', () => {
@@ -1346,6 +1368,25 @@ test('a PR recorded in state.md is asked about by its URL, and shown even withou
   await pane.unmount()
 })
 
+test('merged: isPrStage is false, and gh is never asked about its PR', async ($, on) => {
+  expect(isPrStage('MERGED')).toBe(false)
+  const files: Record<string, string> = repo('MERGED')
+  files['.tasks/export-csv/state.md'] = state('MERGED', 'pr: https://github.com/o/r/pull/42\n')
+  world(on, files)
+  const calls: string[][] = []
+  on('process.run', (_, e) => {
+    calls.push([...e.argv])
+    return { value: { exitCode: 0, stdout: '[]', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await settle()
+  const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await pane.unmount()
+  await $.tool.call({ tool: 'Bash', command: 'gh pr view 42' })
+  await settle()
+  expect(calls.filter(c => c[0] === 'gh')).toEqual([])
+})
+
 test('without gh, a finished task still says pr.md is drafted, and never claims no PR exists', async ($, on) => {
   const files: Record<string, string> = repo('AWAITING-HUMAN')
   files['.tasks/export-csv/pr.md'] = '## Summary\n'
@@ -1736,6 +1777,24 @@ test('a stale proof reads as stale in the summary, the badges and the band, and 
   expect(r.pass).toHaveLength(24)
   expect(r.pass.every(c => c === 'success')).toBe(true)
   expect(r.progress?.endsWith('checks 24/24')).toBe(true)
+})
+
+test('merged: expectedProof is proof-final.md and the proof is never stale', async ($, on) => {
+  expect(expectedProof('MERGED', 5)).toBe('proof-final.md')
+  // A final proof at 1a2b3c4 and HEAD well past it, as after a merge: no stale mark anywhere.
+  const WIDE = { ...ON_TERMINAL, props: { ...ON_TERMINAL.props, bodyColumns: 100 } }
+  const proof = proofWith(TWENTY_THREE.map((_, i) => i + 1))
+  world(on, reqTask('MERGED', { titles: TWENTY_THREE, head: '9'.repeat(40), final: proof }))
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  const pane = await $.ui.mount(WIDE)
+  const row = await pane.find({ type: 'Button', key: CHECKS })
+  if ((row?.props.label as string | undefined)?.endsWith(', folded')) await pane.press({ key: CHECKS })
+  const texts = await pane.findAll({ type: 'Text' })
+  expect(texts.find(t => /^\d+\/\d+ pass/.test(t.text))?.text).toBe('24/24 pass @ 1a2b3c4')
+  expect(texts.some(t => t.text.includes('· stale'))).toBe(false)
+  expect(texts.some(t => t.text.includes('proof older than HEAD'))).toBe(false)
+  expect(texts.some(t => /these results may be out of date/.test(t.text))).toBe(false)
+  await pane.unmount()
 })
 
 test('the spec and blind-test stages show their own reports', async ($, on) => {
@@ -6758,6 +6817,15 @@ test("the run's next stop comes from the status, the risk, --until and --yes", (
   }
 })
 
+test('merged: nextStop is null', () => {
+  for (const until of ['', 'spec', 'plan', 'build', 'review', 'blind', 'pr'] as const) {
+    for (const isYes of [false, true]) {
+      expect(nextStop('MERGED', 'MEDIUM', until, isYes)).toBeNull()
+      expect(nextStop('MERGED', 'LOW', until, isYes)).toBeNull()
+    }
+  }
+})
+
 test('the gate open now is named for mockup sign-off and plan approval only', () => {
   expect(gateNow('DRAFT-AWAITING-VISUAL-SIGNOFF')).toBe('mockup sign-off')
   expect(gateNow('PLANNING')).toBe('plan approval')
@@ -8869,8 +8937,8 @@ test('outside a run the toasts read as before and nothing is announced', async (
     await readAgain($)
     await clock.settle()
   }
-  // The five status toasts, word for word, each of the default length.
-  for (const status of ['CONVERGED', 'HALTED', 'ESCALATED', 'READY', 'AWAITING-HUMAN']) {
+  // The six status toasts, word for word, each of the default length.
+  for (const status of ['CONVERGED', 'HALTED', 'ESCALATED', 'READY', 'AWAITING-HUMAN', 'MERGED']) {
     await to('IN_REVIEW')
     await to(status)
   }
@@ -8880,8 +8948,9 @@ test('outside a run the toasts read as before and nothing is announced', async (
     'export-csv: ESCALATED: the Stop-hook checks failed 3 times',
     'export-csv: READY for /quorum:pr-draft',
     'export-csv: waiting for your review',
+    'export-csv: merged; done',
   ])
-  expect(seen.toastMs).toEqual([undefined, undefined, undefined, undefined, undefined])
+  expect(seen.toastMs).toEqual([undefined, undefined, undefined, undefined, undefined, undefined])
   // A question, a turn that dies with its re-read, and a status change: no notification.
   await to('IN_REVIEW')
   await startTurn($)

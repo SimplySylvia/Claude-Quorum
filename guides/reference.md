@@ -113,8 +113,8 @@ What it does not catch:
 - Two tasks that are both planned and not yet built: the plan report compares a plan with branches, never with
   another plan, so they are not compared.
 - A fast-path task has no plan, so it has no report at plan approval.
-- A squash-merged task reads as merged only through `gh`, from the PR recorded in its state; without `gh`, or with
-  no PR recorded, it is still compared.
+- A squash-merged task reads as merged through `gh`, from the PR recorded in its state, or once it is stored
+  [`MERGED`](#merged-status). Without either, it is still compared.
 
 ### The base check at the PR draft <a id="base-check"></a>
 
@@ -199,6 +199,51 @@ For reference, the helpers behind these checks:
 This section and the overlap report above summarise the header of [`bin/quorum-overlap`](../bin/quorum-overlap).
 If they differ, the header governs. What the PR draft does with each answer is set by
 [`skills/pr-draft/steps.md`](../skills/pr-draft/steps.md): if they differ, that file governs.
+
+### The MERGED status <a id="merged-status"></a>
+
+`MERGED` marks a task whose work is merged into the default branch. Quorum then treats the task as done.
+`quorum-state --task <slug> set status MERGED` checks, in this order, and refuses with one stderr line naming the
+first that fails, changing nothing:
+
+- (a) the status is `READY` or `AWAITING-HUMAN`;
+- (b) `merge_check` is not `failed`;
+- (c) `quorum-branch default --strict` exits 0: a default branch is known (`origin/HEAD`, `main` or `master`), so
+  the current-branch fallback can never make an unmerged branch look merged;
+- (d) `quorum-branch is-merged <slug>` exits 0, and, when the task has a branch, the commit at its tip is what
+  merged: it is in the default branch (`git merge-base --is-ancestor`), or it is the head commit of the task's
+  `pr`, which GitHub reports merged into the default branch (`gh`: state, `baseRefName`, `headRefOid`). A squash
+  merge counts only through such a PR. So commits added after a PR merged, or a PR merged into another branch, hold
+  the task back: the refusal says the branch "has commits that aren't merged or is behind what merged". A task with
+  no branch is left to (e), which refuses it;
+- (e) `proof-check --tip` holds: the proof is of the branch tip (its reason is printed as it is).
+
+Setting `MERGED` on a task already `MERGED` checks nothing and changes nothing. No PR is needed. `init` refuses
+`MERGED`: a new task can't start merged. Moving a task out of `MERGED` is unchecked, as from any status.
+
+`merge_check: failed` records that the checks failed on the default branch after the task merged. It takes no other
+value, and `quorum-state --task <slug> clear merge_check` sets it to null.
+
+`quorum-state --task <slug> proof-check --tip` runs `proof-check`'s checks against the tip of the task's branch
+(`quorum-branch branch-of`) instead of HEAD, so it works from any branch, the default one included: would the proof
+let the task be set `MERGED`? Exit 0 it would, with nothing printed; 4 it is stale: no failed check, but of another
+commit than the tip (one stderr line names both); 1 for anything else, with why on stderr. A task with no branch
+exits 1. It writes nothing.
+
+`quorum-branch default --strict` prints the default branch with no current-branch fallback: when none of
+`origin/HEAD`, `main` and `master` exists, it prints nothing on stdout, one line on stderr, and exits 3.
+
+`quorum-branch is-merged`, and so `quorum-branch merged`, `quorum-map` and the [overlap report](#overlap-report)
+(`quorum-overlap`), take a task stored `MERGED` as merged without asking `gh` or git. For any other task,
+`is-merged` decides as before: GitHub says its `pr` merged, or else its branch has commits and all of them are on
+the default branch.
+
+`quorum-branch` answers for the repo of the current directory (or `CLAUDE_PROJECT_DIR`) and reads each task from
+its main working tree, not from `quorum-state`'s `--root`: with a `--root` that isn't that tree, `quorum-branch`
+finds no task and (d) refuses.
+
+This section summarises the headers of [`bin/quorum-state`](../bin/quorum-state) and
+[`bin/quorum-branch`](../bin/quorum-branch). If they differ, the headers govern.
 
 <details>
 <summary><b>Agents</b>: what each of the 15 sees and does, the builder's build checklist, and the reviewers' lenses</summary>

@@ -133,12 +133,15 @@ const TOASTS: Record<string, string> = {
   ESCALATED: 'ESCALATED: the Stop-hook checks failed 3 times',
   READY: 'READY for /quorum:pr-draft',
   'AWAITING-HUMAN': 'waiting for your review',
+  MERGED: 'merged; done',
 }
 
 const REQUIREMENT_GLYPH = { pass: ['✓', 'success'], fail: ['✗', 'error'], open: ['○', 'inactive'], none: ['–', 'inactive'] } as const
 
 // From Review on, the plan's steps fold to one row.
-const FOLDED_STEPS = ['IN_REVIEW', 'CONVERGED', 'BLIND-TEST', 'READY', 'AWAITING-HUMAN', 'HALTED', 'ESCALATED']
+const FOLDED_STEPS = [
+  'IN_REVIEW', 'CONVERGED', 'BLIND-TEST', 'READY', 'AWAITING-HUMAN', 'MERGED', 'HALTED', 'ESCALATED',
+]
 
 const REVIEW_FILES = ['logic.md', 'architecture.md', 'patterns.md', 'docs.md', 'tests.md', 'a11y.md', 'security.md', 'votes.md', 'survivors.md']
 
@@ -359,7 +362,8 @@ async function snapshot(
     checks: joinChecks(evalRows(evalMd), proof),
     proof,
     head,
-    isProofStale: proof !== null && isStaleProof(proof.rev, head),
+    // HEAD moves past a merged task's proof by design, so a MERGED task's proof is never stale.
+    isProofStale: proof !== null && status !== 'MERGED' && isStaleProof(proof.rev, head),
     expectedProof: expectedProof(status, stage),
     checksNote: proof ? '' : checksNoteFromLog(text),
     files,
@@ -1951,7 +1955,8 @@ export const register: Register = (on, options) => {
     const requirements = (spec?.requirements ?? []).map(r => ({ ...r, ...requirementState(r.n, t.checks, t.proof?.verdicts) }))
     const met = requirements.filter(r => r.state === 'pass').length
 
-    // The Now card's border says whose move it is: amber when the task waits on the person, red when it's stuck.
+    // The Now card's border says whose move it is: green when the task is MERGED, amber when it waits on the person,
+    // red when it's stuck.
     const nowColor = whoseMove(t.status)
     const next = nextFor(t, known)
     const command = nextCommand(next)
