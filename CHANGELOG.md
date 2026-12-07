@@ -96,8 +96,8 @@ copy with `/plugin marketplace update`.
 - **Plan approval asks three fixed choices, with a summary above it and notes from the Plan tab.** The plan
   skill's approval question, `Approve plan`, offers `Approve`, `Revise` and `Change the spec`, with up to three of
   the plan's open questions in the same call. Approve asks `Notes` before dropping pending notes and `Unlock` before
-  unlocking Checks changes; Revise moves the notes to `.tasks/<slug>/plan-review/round-<N>/notes.md` and sends them to the planner;
-  Change the spec halts the task for `/quorum:spec-and-eval --redesign <slug>`. Above the question the dashboard
+  unlocking Checks changes; Revise moves the notes to `.tasks/<slug>/plan-review/round-<N>/notes.md` and sends them to the planner,
+  and a typed answer counts as Revise; Change the spec halts the task for `/quorum:spec-and-eval --redesign <slug>`. Above the question the dashboard
   draws a summary frame of the plan (title, Approach, Checks, Decide, Scope, Risk and the count of notes saved
   before the question), cut to 12 rows on a small terminal. The Plan tab takes a note on each open step and on the whole plan, saved on submit
   to `.tasks/<slug>/plan-notes.md` while the task is PLANNING, with `✎` on a step that has one and an error row
