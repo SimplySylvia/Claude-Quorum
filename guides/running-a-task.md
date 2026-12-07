@@ -96,9 +96,10 @@ render is reported in one line and doesn't stop the plan stage. See
 `quorum-render-plan` under [Repository layout](reference.md) in the reference.
 
 **Plan approval.** After plan review, the plan stage asks `Approve plan` with three choices, and the dashboard
-draws the [approval summary](dashboard.md#the-plan-tab) above the question. Notes you write in the Plan tab before the
-question wait in `.tasks/<slug>/plan-notes.md`, and the plan skill reads them once you answer. While the question
-is up, its dialog keeps the keyboard and the mouse, so a note then goes in as the free-text answer:
+draws the [approval summary](dashboard.md#notes-and-the-approval-summary-details) above the question. Notes you
+write in the Plan tab before the question wait in `.tasks/<slug>/plan-notes.md`, and the plan skill reads them once
+you answer. While the question is up, its dialog keeps the keyboard, and clicks on the Plan tab and its note boxes
+do nothing, so a note then goes in as the free-text answer:
 
 - **Approve** starts the build. With notes waiting, it first asks `Notes` (`Approve without your 2 notes?`):
   `Revise with them` goes to Revise, and `Drop and approve` keeps them in the round's `notes.md` under
