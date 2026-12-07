@@ -388,3 +388,39 @@ no_ref() { run git show-ref --verify --quiet "refs/heads/$1"; [ "$status" -ne 0 
   [ "$(git -C "${lines[1]}" branch --show-current)" = "fix/demo" ]
   no_ref feat/demo
 }
+
+@test "merged: default --strict exits 3 on the current-branch fallback" {
+  git branch -m main trunk
+  run --separate-stderr "$BIN/quorum-branch" default --strict
+  [ "$status" -eq 3 ]
+  [ -z "$output" ]
+  [ "$stderr" = "quorum-branch: no default branch is known (no origin/HEAD, main or master)" ]
+  run --separate-stderr "$BIN/quorum-branch" default
+  [ "$status" -eq 0 ]
+  [ "$output" = trunk ]
+  [ -z "$stderr" ]
+  git branch master
+  run --separate-stderr "$BIN/quorum-branch" default --strict
+  [ "$status" -eq 0 ]
+  [ "$output" = master ]
+}
+
+@test "merged: is-merged takes a stored MERGED without gh or comparing branches" {
+  "$BIN/quorum-state" --task demo set pr https://github.com/o/r/pull/9
+  sed -i.bak 's/^status: .*/status: MERGED/' .tasks/demo/state.md; rm -f .tasks/demo/state.md.bak
+  shim="$BATS_TEST_TMPDIR/gh"; mkdir -p "$shim"
+  printf '#!/bin/sh\necho "$*" >> "%s"\necho OPEN\n' "$BATS_TEST_TMPDIR/gh.log" > "$shim/gh"; chmod +x "$shim/gh"
+  run env PATH="$shim:$PATH" "$BIN/quorum-branch" is-merged demo
+  [ "$status" -eq 0 ]
+  [ ! -e "$BATS_TEST_TMPDIR/gh.log" ]
+}
+
+@test "merged: quorum-branch merged lists a MERGED task's leftover worktree" {
+  run --separate-stderr "$BIN/quorum-branch" start demo --worktree
+  [ "$status" -eq 0 ]
+  wt=${lines[1]}
+  sed -i.bak 's/^status: .*/status: MERGED/' .tasks/demo/state.md; rm -f .tasks/demo/state.md.bak
+  run "$BIN/quorum-branch" merged
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf 'demo\t%s' "$wt")" ]
+}
