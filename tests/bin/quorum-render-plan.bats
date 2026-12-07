@@ -434,7 +434,12 @@ PY
   [ "$status" -eq 0 ]
   round_trips "$PAGE" "$T"
   data_json "$PAGE" > "$BATS_TEST_TMPDIR/d.json"
-  [ "$(jq -c 'keys' "$BATS_TEST_TMPDIR/d.json")" = '["current","files","plan","rd","roots","slug","survivors","ticket","ticketUrl"]' ]
+  [ "$(jq -c 'keys' "$BATS_TEST_TMPDIR/d.json")" = '["current","files","icons","plan","rd","roots","slug","survivors","ticket","ticketUrl"]' ]
+  # The vendored icons, sorted by name, each with its file's text.
+  [ "$(jq -c '[.icons[].name]' "$BATS_TEST_TMPDIR/d.json")" = '["book","database","folder","monitor","server","shapes","zap"]' ]
+  for name in $(jq -r '.icons[].name' "$BATS_TEST_TMPDIR/d.json"); do
+    jq -j --arg n "$name" '.icons[] | select(.name == $n) | .text' "$BATS_TEST_TMPDIR/d.json" | cmp - "$VENDOR/lucide/$name.svg"
+  done
   [ "$(jq -r .slug "$BATS_TEST_TMPDIR/d.json")" = "$SLUG" ]
   [ "$(jq -r .current "$BATS_TEST_TMPDIR/d.json")" = 1 ]
   [ "$(jq -r '.roots[0]' "$BATS_TEST_TMPDIR/d.json")" = "$(root)" ]

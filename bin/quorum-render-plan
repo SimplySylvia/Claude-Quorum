@@ -19,6 +19,7 @@
 #   cd <repo> && PLUGIN_DIR/bin/quorum-render-plan --task report-csv --out /tmp/report-csv-plan.html
 #   open /tmp/report-csv-plan.html
 #
+# The page holds the task's files and the vendored Lucide icons in one escaped JSON data block.
 # The page gets the mode a new file gets (0666 less the umask: 0644 under the usual 022), replacing an earlier one.
 # Exits 0 when written, 1 when it can't render (no task folder, no plan.md, a highlighter file whose exports differ,
 # or a page it couldn't write), and 2 on a bad argument, an invalid slug, or no active task, with one
@@ -28,7 +29,8 @@
 # for each round n from 1 to state.md's plan_rounds when they exist, and writes the page through a temporary file
 # beside it and mv. The page is skills/plan/templates/plan.html with, in place of its marker lines: a hash-based
 # Content-Security-Policy, the vendored DOMPurify and marked, the vendored highlight.js wrapped into one classic
-# script, the inputs as one JSON block whose every < is written \u003c, and hooks/dashboard/plan-md.js and
+# script, the inputs and the vendored Lucide icons (vendor/lucide/*.svg, each as {name, text}) as one JSON block
+# whose every < is written \u003c, and hooks/dashboard/plan-md.js and
 # skills/plan/templates/plan-page.js in one module script. The inlined files go in unchanged, except the
 # highlighter's ES files, which are wrapped into one classic script after marked: the core's final
 # export{<name> as default}; and each language's final export default hljsGrammar; are taken off, and a file whose
@@ -234,6 +236,15 @@ while [ "$n" -le "$current" ]; do
   if [ -f "$f" ]; then args+=(--rawfile "s$n" "$f"); fi
   n=$((n + 1))
 done
+# The vendored icons, in sorted order (the glob's): icon I's name is $nI and its text $iI.
+icons=0
+for f in "$TEMPLATES"/vendor/lucide/*.svg; do
+  [ -f "$f" ] || continue
+  name=$(basename "$f" .svg)
+  args+=(--arg "n$icons" "$name" --rawfile "i$icons" "$f")
+  icons=$((icons + 1))
+done
+args+=(--argjson icons "$icons")
 # shellcheck disable=SC2016  # jq's variables, for jq to expand
 data=$(jq -n -r "${args[@]}" '{
     slug: $slug,
@@ -241,6 +252,7 @@ data=$(jq -n -r "${args[@]}" '{
     roots: ([$root, $code, $worktree] | map(select(. != ""))),
     plan: $plan, rd: $rd, ticket: $ticket, files: $files,
     survivors: [range(1; $current + 1) as $n | { round: $n, text: ($ARGS.named["s\($n)"] // null) }],
+    icons: [range(0; $icons) as $i | { name: $ARGS.named["n\($i)"], text: $ARGS.named["i\($i)"] }],
     ticketUrl: (if $ticketUrl == "" then null else $ticketUrl end)
   } | tojson | split("<") | join("\\u003c")') || fail "can't read the files of $task"
 

@@ -15,3 +15,11 @@ highlight/yaml.min.js	@highlightjs/cdn-assets	11.12.0	https://registry.npmjs.org
 highlight/diff.min.js	@highlightjs/cdn-assets	11.12.0	https://registry.npmjs.org/@highlightjs/cdn-assets/-/cdn-assets-11.12.0.tgz	package/es/languages/diff.min.js	cbd7cf3b49bee36d6a0cf97789a7c5e68fbfd4231e86a81966f9b78c7bc127d0
 highlight/markdown.min.js	@highlightjs/cdn-assets	11.12.0	https://registry.npmjs.org/@highlightjs/cdn-assets/-/cdn-assets-11.12.0.tgz	package/es/languages/markdown.min.js	73cb474b4687421a0949ded1ba8314ec74c26058688dc7f6154084240352cc79
 LICENSE-highlightjs	@highlightjs/cdn-assets	11.12.0	https://registry.npmjs.org/@highlightjs/cdn-assets/-/cdn-assets-11.12.0.tgz	package/LICENSE	6c081431591d9df696c82dc598fe1423765b8a299b200ed00b281afd0f64c490
+lucide/book.svg	lucide-static	1.88.0	https://registry.npmjs.org/lucide-static/-/lucide-static-1.88.0.tgz	package/icons/book.svg	36cd96917b3f913039449f2e65b5b03d4371c59d992c6aeb9107b9b6f67f1acb
+lucide/database.svg	lucide-static	1.88.0	https://registry.npmjs.org/lucide-static/-/lucide-static-1.88.0.tgz	package/icons/database.svg	c20e6d51a48adce5aa8209f3a3b85dcdb6e2d419cd0eba6310b52d1b961fa8d3
+lucide/folder.svg	lucide-static	1.88.0	https://registry.npmjs.org/lucide-static/-/lucide-static-1.88.0.tgz	package/icons/folder.svg	d33d82a52a1f5a3bb04ab2b18f444fa151e4698c6551941d02c1d0cf2a6a424e
+lucide/monitor.svg	lucide-static	1.88.0	https://registry.npmjs.org/lucide-static/-/lucide-static-1.88.0.tgz	package/icons/monitor.svg	4baaf28ebe4345a71e8cc4d7cfaab8b82b454d37543a26f637debe8e1c7aab21
+lucide/server.svg	lucide-static	1.88.0	https://registry.npmjs.org/lucide-static/-/lucide-static-1.88.0.tgz	package/icons/server.svg	6fa8de93988eb3d72479921d37cb732026418fd2a0b2545e7ddb0bdd995dd9c0
+lucide/shapes.svg	lucide-static	1.88.0	https://registry.npmjs.org/lucide-static/-/lucide-static-1.88.0.tgz	package/icons/shapes.svg	f1338c1fafe8f65fe080eb80f29b20fbf6f52bad6f9880c07c462a5833bf2b00
+lucide/zap.svg	lucide-static	1.88.0	https://registry.npmjs.org/lucide-static/-/lucide-static-1.88.0.tgz	package/icons/zap.svg	3b4a66f8c3e25bbd157da676c5e114b563de903025e22488ab536326cdb102db
+lucide/LICENSE	lucide-static	1.88.0	https://registry.npmjs.org/lucide-static/-/lucide-static-1.88.0.tgz	package/LICENSE	b495047bd93a9b06913511076f504daba17d5bbeb3e0650f3bb53a4220329c57
