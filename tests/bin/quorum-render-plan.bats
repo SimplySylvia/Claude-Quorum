@@ -1533,6 +1533,167 @@ need(got == [("Requirements", ["1. An export button", "2. An export api", "3. A 
 PY
 }
 
+# PANEL_PY: readers for the file panel, aside#file-panel after main. panel() finds it; counts_line(p) is its counts
+# line; chips(p) is each kind chip's text without its tick, with the button; bar(p) is each bar unit's k- classes;
+# tree_rows(p) is the tree in order, a folder as ("dir", its full path, its count text, its button, its ul) and a file
+# as ("file", its full path, its row's kinds, name, strike, badge, −N and step chips).
+PANEL_PY=$(cat <<'PY'
+import re
+def classes(e):
+    return e.attrs.get("class", "").split()
+def panel():
+    p = byid("file-panel")
+    need(p.tag == "aside" and p.attrs.get("aria-labelledby") == "files-title", "#file-panel is not an aside labelled by files-title")
+    t = byid("files-title")
+    need(t.tag == "h2" and t.parent is p and norm(t.text()) == "Files", "the panel's heading is not an h2 Files in it")
+    return p
+def counts_line(p):
+    lines = [norm(e.text()) for e in p.elkids() if e.tag == "p" and "line" in classes(e)]
+    need(len(lines) == 1, "want one counts line in the panel, found %r" % lines)
+    return lines[0]
+def chips(p):
+    out = []
+    for b in p.all("button"):
+        if "aria-pressed" not in b.attrs:
+            continue
+        text = "".join(k if isinstance(k, str) else ("" if "tick" in classes(k) else k.text()) for k in b.kids)
+        out.append((norm(text), b))
+    return out
+def bar(p):
+    bars = [e for e in p.all("div") if "bar" in classes(e)]
+    need(len(bars) == 1 and bars[0].attrs.get("aria-hidden") == "true", "want one aria-hidden div.bar in the panel")
+    units = bars[0].elkids()
+    need(all(u.tag == "span" and "unit" in classes(u) and "style" not in u.attrs for u in units), "a bar child that isn't a span.unit without a style")
+    return [[c for c in classes(u) if c.startswith("k-")] for u in units]
+def tree_rows(p):
+    trees = [e for e in p.all("ul") if "tree" in classes(e)]
+    need(len(trees) == 1, "want one ul.tree in the panel, found %d" % len(trees))
+    out = []
+    def walk(ul, prefix):
+        for li in ul.elkids():
+            kids = li.elkids()
+            if kids and kids[0].tag == "button":
+                b = kids[0]
+                need(len(kids) == 2 and kids[1].tag == "ul", "a folder row isn't its button then its ul")
+                name = norm("".join(e.text() for e in b.all("span") if "dir" in classes(e)))
+                count = norm("".join(e.text() for e in b.all("span") if "count" in classes(e)))
+                out.append(("dir", prefix + name, count, b, kids[1]))
+                walk(kids[1], prefix + name)
+                continue
+            names = [e for e in li.all() if "name" in classes(e)]
+            need(len(names) == 1, "a file row without one name: %r" % norm(li.text()))
+            pick = lambda c: " ".join(norm(e.text()) for e in li.all() if c in classes(e))
+            out.append(("file", prefix + norm(names[0].text()), {
+                "kinds": [norm(k.text()) for k in li.all() if "kind" in classes(k)],
+                "gone": "gone" in classes(names[0]),
+                "badge": pick("badge"),
+                "removed": pick("removed"),
+                "steps": [(norm(a.text()), a.attrs.get("href")) for a in li.all("a")],
+            }))
+    walk(trees[0], "")
+    return out
+def files_of(rows):
+    return {r[1]: r[2] for r in rows if r[0] == "file"}
+PY
+)
+
+@test "the file panel counts files and shows a tree with badges kinds and step chips" {
+  needs_chrome
+  use_visuals
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<PY
+$PANEL_PY
+p = panel()
+need(counts_line(p) == "8 files · 2 new · 3 edited · 2 deleted · 4 steps", "counts %r" % counts_line(p))
+need("a file counts once under each of its kinds" in norm(p.text()), "the bar's label doesn't say a file counts once per kind")
+cs = chips(p)
+need([t for t, _ in cs] == ["frontend 2", "backend 2", "data 1", "ci 1", "docs 1", "other 2"], "chips %r" % [t for t, _ in cs])
+for t, b in cs:
+    need(b.attrs.get("type") == "button" and b.attrs.get("aria-pressed") == "false", "chip %s isn't an unpressed button" % t)
+    ticks = [e for e in b.all("span") if "tick" in classes(e)]
+    need(len(ticks) == 1 and ticks[0].attrs.get("aria-hidden") == "true" and ticks[0].text() == "✓", "chip %s's tick" % t)
+units = bar(p)
+need(all(len(u) == 1 for u in units), "a bar unit without exactly one kind class: %r" % units)
+got = [u[0] for u in units]
+need(got == ["k-frontend"] * 2 + ["k-backend"] * 2 + ["k-data", "k-ci", "k-docs"] + ["k-other"] * 2, "bar units %r" % got)
+rows = tree_rows(p)
+need([(r[0], r[1]) for r in rows] == [
+    ("dir", ".github/workflows/"), ("file", ".github/workflows/ci.yml"), ("dir", "app/"), ("file", "app/old.py"),
+    ("dir", "assets/"), ("file", "assets/logo.png"), ("dir", "docs/"), ("file", "docs/export.md"),
+    ("dir", "server/"), ("dir", "server/queries/"), ("file", "server/queries/jobs.js"), ("file", "server/export.js"),
+    ("dir", "shared/"), ("file", "shared/export.ts"), ("dir", "web/"), ("file", "web/ExportButton.tsx")], "tree %r" % [(r[0], r[1]) for r in rows])
+dirs = [r for r in rows if r[0] == "dir"]
+need([d[2] for d in dirs] == ["1 file", "1 file", "1 file", "1 file", "2 files", "1 file", "1 file", "1 file"], "folder counts %r" % [d[2] for d in dirs])
+ids = []
+for d in dirs:
+    b, ul = d[3], d[4]
+    need(b.attrs.get("type") == "button" and b.attrs.get("aria-expanded") == "true", "%s isn't an expanded button" % d[1])
+    need(b.attrs.get("aria-controls") == ul.attrs.get("id") and re.fullmatch(r"panel-dir-[0-9]+", ul.attrs.get("id", "")), "%s's aria-controls %r" % (d[1], b.attrs.get("aria-controls")))
+    need([e for e in b.all("span") if e.attrs.get("data-icon") == "folder"], "%s has no folder icon" % d[1])
+    ids.append(ul.attrs["id"])
+need(len(set(ids)) == len(ids), "folder ids repeat: %r" % ids)
+step = lambda n: [("step %d" % n, "#step-%d" % n)]
+want = {".github/workflows/ci.yml": (["ci"], "", step(4)), "app/old.py": (["other"], "DELETE", step(3)),
+        "assets/logo.png": (["other"], "DELETE", step(3)), "docs/export.md": (["docs"], "EDIT", step(4)),
+        "server/queries/jobs.js": (["data"], "NEW", step(3)), "server/export.js": (["backend"], "RENAMED from server/exports.js", step(2)),
+        "shared/export.ts": (["frontend", "backend"], "EDIT", step(1)), "web/ExportButton.tsx": (["frontend"], "NEW", step(1))}
+got = {path: (r["kinds"], r["badge"], r["steps"]) for path, r in files_of(rows).items()}
+need(got == want, "file rows %r" % got)
+need(len(files_of(rows)) == int(counts_line(p).split()[0]), "the tree and the counts line draw different files")
+PY
+}
+
+@test "the file panel shows renames binary deletes and unlisted paths" {
+  needs_chrome
+  use_visuals
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<PY
+$PANEL_PY
+f = files_of(tree_rows(panel()))
+need(f["server/export.js"]["badge"] == "RENAMED from server/exports.js" and not f["server/export.js"]["gone"], "the rename %r" % f["server/export.js"])
+need(f["app/old.py"]["badge"] == "DELETE" and f["app/old.py"]["removed"] == "−12" and f["app/old.py"]["gone"], "the text delete %r" % f["app/old.py"])
+need(f["assets/logo.png"]["badge"] == "DELETE" and f["assets/logo.png"]["removed"] == "" and f["assets/logo.png"]["gone"], "the bin delete %r" % f["assets/logo.png"])
+need(f[".github/workflows/ci.yml"]["badge"] == "" and f[".github/workflows/ci.yml"]["removed"] == "", "the unlisted path %r" % f[".github/workflows/ci.yml"])
+need([p for p, r in f.items() if r["gone"]] == ["app/old.py", "assets/logo.png"], "struck names %r" % [p for p, r in f.items() if r["gone"]])
+PY
+  rm "${T:?}/files.tsv"
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<PY
+$PANEL_PY
+p = panel()
+need(counts_line(p) == "8 files · no change record", "counts %r" % counts_line(p))
+f = files_of(tree_rows(p))
+need(len(f) == 8 and not [r for r in f.values() if r["badge"] or r["removed"] or r["gone"]], "a badge without files.tsv: %r" % f)
+PY
+}
+
+@test "the File changes fold is gone and the panel follows the plan below 900 pixels" {
+  needs_chrome
+  needs_node
+  use_visuals
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<'PY'
+ids = {e.attrs.get("id") for e in doc.all()}
+need("files" not in ids, "a #files fold is drawn")
+need(not [a for a in doc.all("a") if a.attrs.get("href") == "#files"], "a link to #files")
+need("File changes" not in norm(doc.text()), "File changes is still on the page")
+body = doc.els("body")[0].elkids()
+at = body.index(MAIN)
+need(at + 1 < len(body) and body[at + 1].attrs.get("id") == "file-panel" and body[at + 1].tag == "aside", "the panel isn't the element right after main")
+PY
+  run live narrow
+  echo "$output"
+  [ "$status" -eq 0 ]
+}
+
 @test "chart nodes never overlap and arrows never cross a node" {
   needs_chrome
   use_visuals
@@ -1739,7 +1900,8 @@ need([norm(e.text()) for e in byid("top").els("h1")] == ["Export the report as C
 ids = {e.attrs.get("id") for e in doc.all()}
 need("ticket" not in ids, "a ticket card from an empty ticket.md")
 need("criteria" not in ids, "a criteria section from an empty rd.md")
-need("A added" not in byid("files").text(), "a files.tsv legend from an empty files.tsv")
+panel = [norm(e.text()) for e in byid("file-panel").elkids() if e.tag == "p" and "line" in e.attrs.get("class", "").split()]
+need(panel == ["8 files · no change record"], "the panel's counts from an empty files.tsv: %r" % panel)
 need(not [a for a in doc.all("a") if a.attrs.get("href") in ("#ticket", "#criteria")], "the nav links an absent section")
 cards = steps()
 need(len(cards) == 4 and "step-four-control" in norm(cards[3].elkids()[0].text()), "the step cards aren't drawn")
@@ -1861,7 +2023,8 @@ PY
 
   # The visuals fixture: hostile text in a step's Kind and a Sketch's language (with no comma, which would split a
   # Kind), in a Flow node's name and an edge's label (with no `: `, which would end a Flow node), in the Contract's
-  # endpoint and an item, and markup in the js sketch's code. Each `inert:` line is printed only where its marker is drawn as text in
+  # endpoint and an item, markup in the js sketch's code, and a step 4 path of markup and quote breaks (with no space
+  # or tab, which would leave it out of the step's files). Each `inert:` line is printed only where its marker is drawn as text in
   # its own view, and echoed to fd 3 so bats shows it on a pass.
   use_visuals
   python3 - "$T/plan.md" <<'PY'
@@ -1876,7 +2039,8 @@ for old, new in (("   - Kind: backend\n", "   - Kind: ok-kind %s\n" % plain),
                  ("function exportJobs(rows) {\n", "function exportJobs(rows) {\n       const s = 'ok-js</span><img src=x onerror=\"%s\">'\n" % on),
                  ("- mailer -> inbox: delivers\n", "- mailer -> inbox ok-node %s: delivers ok-label %s\n" % (plain, plain)),
                  ("- **Endpoint:** POST /export\n", "- **Endpoint:** POST /export ok-endpoint %s\n" % plain),
-                 ("- **Rate limit:** one export a minute per person\n", "- **Rate limit:** one export a minute per person ok-item %s\n" % plain)):
+                 ("- **Rate limit:** one export a minute per person\n", "- **Rate limit:** one export a minute per person ok-item %s\n" % plain),
+                 ("`.github/workflows/ci.yml` · requirements: 4", "`.github/workflows/ci.yml`, `docs/ok-path<script>\"'<img/src=x/onerror=%s>` · requirements: 4" % on)):
     assert text.count(old) == 1, old
     text = text.replace(old, new)
 open(path, "w", encoding="utf-8").write(text)
@@ -1895,6 +2059,9 @@ PY
     echo "page: $p"
     run dom_py "$DOM" <<PY
 $HOSTILE_PY
+$PANEL_PY
+for i in ("flow-chart", "waves-chart", "file-panel"):
+    byid(i)
 def field(card, name):
     kids = card.els("dl")[0].elkids()
     dds = [kids[i + 1] for i in range(0, len(kids) - 1, 2) if kids[i].tag == "dt" and norm(kids[i].text()) == name]
@@ -1902,6 +2069,8 @@ def field(card, name):
     return dds[0]
 kind = norm(field(byid("step-2"), "Kind").text())
 need(kind.startswith("ok-kind <img src=x onerror=") and "<svg onload=" in kind, "step 2's Kind: %r" % kind)
+chip = [t for t, _ in chips(panel()) if t.startswith("ok-kind <img src=x onerror=") and "<svg onload=" in t]
+need(len(chip) == 1, "the panel's kind chips: %r" % [t for t, _ in chips(panel())])
 print("inert: kind")
 labels = [norm(e.text()) for e in byid("step-3").all("p") if "label" in e.attrs.get("class", "").split()]
 need(len(labels) == 1 and labels[0].startswith("Sketch in ok-lang <img src=x onerror=") and "<iframe srcdoc=" in labels[0], "step 3's Sketch label: %r" % labels)
@@ -1925,6 +2094,11 @@ need([t for t in parts if t.startswith("POST /export ok-endpoint <img src=x oner
 print("inert: contract-endpoint")
 need([t for t in parts if t.startswith("Rate limit: one export a minute per person ok-item <img src=x onerror=")], "the card's items: %r" % parts)
 print("inert: contract-item")
+rows = tree_rows(panel())
+path = "docs/ok-path<script>\"'<img/src=x/onerror=document.body.append('PW'+'NED')>"
+need([r for r in rows if r[0] == "dir" and r[1] == "docs/ok-path<script>\"'<img/src=x/"], "the panel's folders: %r" % [r[1] for r in rows if r[0] == "dir"])
+need(path in files_of(rows), "the panel's files: %r" % list(files_of(rows)))
+print("inert: path")
 PY
     echo "$output"
     [ "$status" -eq 0 ]
@@ -1942,13 +2116,15 @@ heads = [(e.tag, norm(e.text())) for e in doc.all() if e.tag in ("h1", "h2", "h3
 want = [("h1", "Export the report as CSV"), ("h2", "Ticket"), ("h2", "The plan"), ("h3", "Design"), ("h3", "Build waves"),
         ("h3", "1. Add the CSV route"), ("h3", "2. Use the writer"), ("h3", "3. Name the columns"),
         ("h3", "4. Document the route step-four-control"), ("h2", "Ticket criteria → requirements → steps"),
-        ("h2", "What you need to decide"), ("h2", "Top risks"), ("h2", "File changes"), ("h2", "The rest of the plan"),
+        ("h2", "What you need to decide"), ("h2", "Top risks"), ("h2", "The rest of the plan"),
         ("h3", "Docs"), ("h3", "Accessibility"), ("h3", "Security"), ("h3", "Lessons"), ("h3", "Checks changes"),
-        ("h2", "Plan history"), ("h3", "Changes in round 2")]
+        ("h2", "Plan history"), ("h3", "Changes in round 2"), ("h2", "Files")]
 need(heads == want, "headings %r" % heads)
-# The sections themselves, in main in that order.
+# The sections themselves, in main in that order, then the file panel after main.
 order = [e.attrs.get("id") for e in MAIN.all() if e.attrs.get("id") in ("ticket", "plan", "criteria", "decide", "risks", "files", "rest", "history")]
-need(order == ["ticket", "plan", "criteria", "decide", "risks", "files", "rest", "history"], "sections %r" % order)
+need(order == ["ticket", "plan", "criteria", "decide", "risks", "rest", "history"], "sections %r" % order)
+files = byid("files-title")
+need(not files.within(MAIN) and [e for e in doc.all() if e is MAIN or e is files] == [MAIN, files], "the Files heading isn't after main")
 design = byid("design")
 lists = {u.attrs.get("aria-labelledby"): [norm(li.text()) for li in u.elkids()] for u in design.els("ul")}
 need(lists.get("flow-label") == ["browser → report route: GET /report.csv", "report route → csv writer: writes the rows"], "flow %r" % lists.get("flow-label"))
@@ -1986,6 +2162,7 @@ PY
   dump_dom "$PAGE"
   dom_py "$DOM" <<PY
 $MATRIX_PY
+$PANEL_PY
 crit = byid("criteria")
 need(crit.tag == "section" and crit.within(MAIN), "#criteria is not a section in main")
 need([norm(e.text()) for e in crit.els("h2")] == ["Ticket criteria → requirements → steps"], "criteria heading")
@@ -2012,15 +2189,16 @@ need(len(items) == 3, "want three risks, found %d" % len(items))
 got = [norm(li.text()) for li in items]
 need(got == ["A large report is slow to build ab. step 1", "The docs may drift from the tests. steps 2, 4", "A renamed column breaks old imports. step 3"], "risks %r" % got)
 need("fourth risk" not in risks.text(), "a fourth risk was drawn")
-files = byid("files")
-need("A added · M modified · R renamed · D deleted, with the lines removed · ? not in files.tsv" in norm(files.text()), "no legend")
-fl = [u for u in files.els("ul")]
-need(len(fl) == 1, "want one File changes list")
-got = [norm(li.text()) for li in fl[0].elkids()]
-# Each row is fileItem's: the mark, its hidden word, then the path.
-want = ["Mmodified app/report.py", "Aadded app/routes.py", "Aadded tests/test_report.py", "D −12deleted, 12 lines app/legacy.py",
-        "Ddeleted assets/logo.png", "?not in files.tsv docs/unlisted.md", "Rrenamed app/columns.py", "Aadded docs/export.md"]
-need(got == want, "files %r" % got)
+p = panel()
+need(counts_line(p) == "8 files · 3 new · 2 edited · 2 deleted · 4 steps", "panel counts %r" % counts_line(p))
+got = [(path, r["kinds"], r["badge"], r["removed"], r["gone"], [a for a, _ in r["steps"]]) for path, r in files_of(tree_rows(p)).items()]
+bt = ["backend", "tests"]
+want = [("app/columns.py", ["backend"], "RENAMED from app/cols.py", "", False, ["step 3"]),
+        ("app/legacy.py", bt, "DELETE", "−12", True, ["step 2"]), ("app/report.py", bt, "EDIT", "", False, ["step 1", "step 2"]),
+        ("app/routes.py", ["backend"], "NEW", "", False, ["step 1"]), ("assets/logo.png", bt, "DELETE", "", True, ["step 2"]),
+        ("docs/export.md", ["docs"], "NEW", "", False, ["step 4"]), ("docs/unlisted.md", bt, "", "", False, ["step 2"]),
+        ("tests/test_report.py", bt, "NEW", "", False, ["step 2"])]
+need(got == want, "panel rows %r" % got)
 rest = byid("rest")
 sub = {}
 cur = None
@@ -2072,7 +2250,7 @@ PY
 ids = {e.attrs.get("id") for e in doc.all()}
 for gone in ("criteria", "decide", "risks", "rest"):
     need(gone not in ids, "#%s is drawn with nothing to show" % gone)
-for kept in ("plan", "files", "history"):
+for kept in ("plan", "file-panel", "history"):
     need(kept in ids, "#%s is missing" % kept)
 nav = [a.attrs.get("href") for a in doc.all("a") if a.within(doc.els("nav")[0])]
 need(not [h for h in nav if h in ("#criteria", "#decide", "#risks", "#rest")], "the nav links a section that isn't drawn: %r" % nav)
@@ -2097,14 +2275,14 @@ folds = doc.els("details")
 need(all(d.elkids() and d.elkids()[0].tag == "summary" for d in folds), "a details without its summary first")
 state = {d.attrs.get("id"): "open" in d.attrs for d in folds}
 want = {"ticket": False, "design": True, "waves": True, "step-1": False, "step-2": False, "step-3": False, "step-4": False,
-        "decide": True, "risks": True, "files": False, "rest": False, "history": False}
+        "decide": True, "risks": True, "rest": False, "history": False}
 need(state == want, "folds %r" % state)
 navs = doc.els("nav")
 need(len(navs) == 1 and navs[0].attrs.get("aria-label") == "Plan sections", "want one nav named Plan sections")
 nav = navs[0]
 hrefs = [a.attrs.get("href") for a in nav.els("a")]
 need(hrefs == ["#ticket", "#plan", "#design", "#waves", "#step-1", "#step-2", "#step-3", "#step-4", "#criteria", "#decide",
-               "#risks", "#files", "#rest", "#history"], "nav links %r" % hrefs)
+               "#risks", "#rest", "#history"], "nav links %r" % hrefs)
 # A link's focus goes to its target's first child: a fold's summary, left in the Tab order (no tabindex on the
 # details), or a section's h2 with tabindex -1.
 for h in hrefs:
@@ -2146,7 +2324,7 @@ needs_node() {
 }
 
 # live MODE [ARG]: run CDP_JS's MODE checks on $PAGE in a headless Chrome with its own profile. ARG is the spy mode's
-# width (1280 or 320); tab and reflow ignore it. The script kills Chrome when it ends, and after 60 s fails with
+# width (1280 or 320); tab, scroll, reflow and narrow ignore it. The script kills Chrome when it ends, and after 60 s fails with
 # `chrome timed out`; fd 3 is closed so a left-over process can't hold bats.
 CDP_JS=$(cat <<'JS'
 import { spawn } from 'node:child_process'
@@ -2195,6 +2373,9 @@ const go = async (hash = '') => {
   await send('Page.navigate', { url: url + hash })
   await loaded
   await sleep(300)
+  // At 320 px the file panel sits below the plan, taller than the window even with its folders folded, so the spy
+  // run hides it: following #rest or #risks then still leaves the page at its end, as the checks below need.
+  if (mode === 'spy' && arg === '320') await js(`document.getElementById('file-panel').hidden = true; 0`)
 }
 const key = async (key, code, vk, text) => {
   await send('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', key, code, windowsVirtualKeyCode: vk, text })
@@ -2312,18 +2493,18 @@ if (mode === 'tab') {
     for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 })
     await sleep(60)
   }
-  // fromFiles: a fresh page with #files followed by Enter and the scroll settled, focus on its summary and, when
+  // fromRest: a fresh page with #rest followed by Enter and the scroll settled, focus on its summary and, when
   // `end` is set, the page at its end, so the key fires no scroll and only the page itself can redraw the marker.
-  const fromFiles = async (label, end) => {
+  const fromRest = async (label, end) => {
     await go()
-    await followEnter('#files')
+    await followEnter('#rest')
     await settle()
-    if (!(await js(`document.activeElement === document.querySelector('#files > summary')`))) {
-      fails.push(`${label}: focus is on ${await js('document.activeElement.localName')}, not the summary of #files`)
+    if (!(await js(`document.activeElement === document.querySelector('#rest > summary')`))) {
+      fails.push(`${label}: focus is on ${await js('document.activeElement.localName')}, not the summary of #rest`)
       return false
     }
     if (end && !(await atEnd())) {
-      fails.push(`${label}: following #files does not leave the page at its end (${await where()})`)
+      fails.push(`${label}: following #rest does not leave the page at its end (${await where()})`)
       return false
     }
     return true
@@ -2334,7 +2515,7 @@ if (mode === 'tab') {
   const [first, last] = await js(`(() => { const a = [...document.querySelectorAll('nav a')]; return [a[0].getAttribute('href'), a[a.length - 1].getAttribute('href')] })()`)
 
   // Distinguishing: opening the page at a fragment, and following its link by Enter and by click, marks that link.
-  for (const hash of ['#files', '#risks', '#rest']) {
+  for (const hash of ['#rest', '#risks']) {
     await go(hash)
     if (await until(hash, L(`opened at ${hash}`))) await distinct(L(`opened at ${hash}`), hash)
     await go()
@@ -2348,70 +2529,70 @@ if (mode === 'tab') {
   await js(`location.hash = '#rest'; 0`)
   if (await until('#rest', L('after a bare hashchange to #rest'))) await distinct(L('after a bare hashchange to #rest'), '#rest')
 
-  // Distinguishing holds: after following #files, a fold toggled above it, a resize each way and a scroll to the top
-  // each leave #files marked.
+  // Distinguishing holds: after following #rest, a fold toggled above it, a resize each way and a scroll to the top
+  // each leave #rest marked.
   await go()
-  await followEnter('#files')
-  if (await until('#files', L('after following #files'))) {
+  await followEnter('#rest')
+  if (await until('#rest', L('after following #rest'))) {
     if (await js(`document.getElementById('step-1').open`)) fails.push(L('#step-1 is open before the toggle holds'))
     for (const open of [true, false]) {
-      const label = L(`after following #files and setting #step-1 open to ${open}`)
-      await holds(label, await hold('toggle', false, () => js(`document.getElementById('step-1').open = ${open}; 0`), label), '#files')
-      await distinct(label, '#files')
+      const label = L(`after following #rest and setting #step-1 open to ${open}`)
+      await holds(label, await hold('toggle', false, () => js(`document.getElementById('step-1').open = ${open}; 0`), label), '#rest')
+      await distinct(label, '#rest')
     }
     for (const [sw, sh] of [other, [w, h]]) {
-      const label = L(`after following #files and a resize to ${sw}x${sh}`)
-      await holds(label, await hold('resize', true, () => size(sw, sh), label), '#files')
-      await distinct(label, '#files')
+      const label = L(`after following #rest and a resize to ${sw}x${sh}`)
+      await holds(label, await hold('resize', true, () => size(sw, sh), label), '#rest')
+      await distinct(label, '#rest')
     }
     await settle()
     if (await js('scrollY > 0')) {
-      const label = L('after following #files and scrollTo(0, 0)')
-      await holds(label, await hold('scroll', true, () => js('scrollTo(0, 0); 0'), label), '#files')
-      await distinct(label, '#files')
-    } else fails.push(L(`the page is at the top after following #files, so scrollTo(0, 0) fires no scroll (${await where()})`))
+      const label = L('after following #rest and scrollTo(0, 0)')
+      await holds(label, await hold('scroll', true, () => js('scrollTo(0, 0); 0'), label), '#rest')
+      await distinct(label, '#rest')
+    } else fails.push(L(`the page is at the top after following #rest, so scrollTo(0, 0) fires no scroll (${await where()})`))
   }
 
-  // Distinguishing releases, each from a fresh follow of #files by Enter, with #files still marked just before.
-  let label = L('Page Down after following #files')
-  if (await fromFiles(label, true) && await until('#files', `${label}, before the key`)) {
+  // Distinguishing releases, each from a fresh follow of #rest by Enter, with #rest still marked just before.
+  let label = L('Page Down after following #rest')
+  if (await fromRest(label, true) && await until('#rest', `${label}, before the key`)) {
     await key('PageDown', 'PageDown', 34)
     if (await until('#history', label)) {
       const s = await scrolled()
       if (s !== '#history') fails.push(`${label}: the Scrolled rule gives ${s}, not #history`)
     }
   }
-  label = L('Home after following #files')
-  if (await fromFiles(label, false) && await until('#files', `${label}, before the key`)) {
+  label = L('Home after following #rest')
+  if (await fromRest(label, false) && await until('#rest', `${label}, before the key`)) {
     await key('Home', 'Home', 36)
-    if (await until(first, label)) await distinct(label, '#files')
+    if (await until(first, label)) await distinct(label, '#rest')
   }
-  label = L('Space on the summary of #files after following it')
-  if (await fromFiles(label, false) && await until('#files', `${label}, before the key`)) {
-    const was = await js(`document.getElementById('files').open`)
-    await holds(label, await hold('toggle', false, () => key(' ', 'Space', 32, ' '), label), '#files')
-    if (await js(`document.getElementById('files').open`) === was) fails.push(`${label}: the fold of #files did not toggle`)
-    await distinct(label, '#files')
+  label = L('Space on the summary of #rest after following it')
+  if (await fromRest(label, false) && await until('#rest', `${label}, before the key`)) {
+    const was = await js(`document.getElementById('rest').open`)
+    await holds(label, await hold('toggle', false, () => key(' ', 'Space', 32, ' '), label), '#rest')
+    if (await js(`document.getElementById('rest').open`) === was) fails.push(`${label}: the fold of #rest did not toggle`)
+    await distinct(label, '#rest')
   }
-  label = L('Space on the body after following #files')
-  if (await fromFiles(label, true)) {
+  label = L('Space on the body after following #rest')
+  if (await fromRest(label, true)) {
     await js('document.activeElement.blur(); 0')
     const on = await js('document.activeElement.localName')
     if (on !== 'body') fails.push(`${label}: focus is on ${on}, not body`)
-    else if (await until('#files', `${label}, before the key`)) {
+    else if (await until('#rest', `${label}, before the key`)) {
       await key(' ', 'Space', 32, ' ')
-      if (await until('#history', label)) await distinct(label, '#files')
+      if (await until('#history', label)) await distinct(label, '#rest')
     }
   }
-  label = L('a touchmove after following #files')
-  if (await fromFiles(label, false) && await until('#files', `${label}, before the touchmove`)) {
+  label = L('a touchmove after following #rest')
+  if (await fromRest(label, false) && await until('#rest', `${label}, before the touchmove`)) {
     await js(`document.querySelector('main').dispatchEvent(new Event('touchmove', { bubbles: true })); 0`)
-    if (await until(await scrolled(), label)) await distinct(label, '#files')
+    if (await until(await scrolled(), label)) await distinct(label, '#rest')
   }
-  label = L('a hashchange to #nowhere after following #files')
-  if (await fromFiles(label, false) && await until('#files', `${label}, before the hashchange`)) {
+  label = L('a hashchange to #nowhere after following #rest')
+  if (await fromRest(label, false) && await until('#rest', `${label}, before the hashchange`)) {
     await js(`location.hash = '#nowhere'; 0`)
-    if (await until(await scrolled(), label)) await distinct(label, '#files')
+    if (await until(await scrolled(), label)) await distinct(label, '#rest')
   }
   // A wheel up half a window over main, after following #rest, releases it.
   label = L('a wheel up half a window after following #rest')
@@ -2484,6 +2665,19 @@ if (mode === 'tab') {
   await js(`document.getElementById('expand-all').click(); 0`)
   const wide = await js(`[document.documentElement.scrollWidth, innerWidth]`)
   if (wide[0] > wide[1]) fails.push(`the page is ${wide[0]} px wide at a ${wide[1]} px viewport`)
+} else if (mode === 'narrow') {
+  // At 800 px the file panel comes below the plan; at 1280 px it is a column to the right of the plan.
+  for (const [w, h] of [[800, 600], [1280, 800]]) {
+    await size(w, h)
+    await go()
+    const r = await js(`(() => { const m = document.querySelector('main').getBoundingClientRect(), p = document.getElementById('file-panel')
+      if (p === null) return null
+      const b = p.getBoundingClientRect()
+      return { mainBottom: m.bottom, mainRight: m.right, top: b.top, left: b.left } })()`)
+    if (r === null) fails.push(`${w}: no #file-panel`)
+    else if (w === 800 && r.top < r.mainBottom) fails.push(`800: the panel's top ${r.top} is above main's bottom ${r.mainBottom}`)
+    else if (w === 1280 && r.left < r.mainRight) fails.push(`1280: the panel's left ${r.left} is left of main's right ${r.mainRight}`)
+  }
 } else fails.push(`unknown mode ${mode}`)
 
 end(fails.length > 0 ? 1 : 0, fails.join('\n'))

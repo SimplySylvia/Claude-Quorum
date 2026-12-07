@@ -498,8 +498,7 @@ function thePlan(v) {
     v.plan.steps.map((s, i) => stepCard(v, s, ws.steps[i])))
 }
 
-// ---- After the step cards: criteria, Decide, risks, files, the rest and history, each drawn only with something to
-// show.
+// ---- After the step cards: criteria, Decide, risks, the rest and history, each drawn only with something to show.
 
 // A fold of its own: a native details, its summary holding the section's h2.
 function fold(id, title, isOpen, ...kids) {
@@ -575,13 +574,6 @@ function risks(v) {
       r.steps.length > 0 ? h('p', { class: 'muted' }, stepList(r.steps)) : null))))
 }
 
-function fileChanges(v) {
-  const paths = plannedFiles(v)
-  if (paths.length === 0) return null
-  const legend = v.files === null ? null : h('p', { class: 'muted' }, 'A added · M modified · R renamed · D deleted, with the lines removed · ? not in files.tsv')
-  return fold('files', 'File changes', false, legend, h('ul', { class: 'section-list' }, paths.map(f => fileItem(v, f.path))))
-}
-
 function theRest(v) {
   const parts = [['Docs', v.plan.docs], ['Accessibility', v.plan.accessibility], ['Security', v.plan.security],
     ['Lessons', v.plan.lessons], ['Checks changes', v.plan.checksChanges]].filter(([, list]) => list.length > 0)
@@ -610,6 +602,64 @@ function history(v) {
     }
   }
   return fold('history', 'Plan history', false, kids)
+}
+
+// ---- The file panel, after main: the planned files' counts, their kinds as a bar and a chip each, and their tree.
+
+// Each files.tsv letter's badge text and class; a rename's text adds its old path.
+const BADGES = Object.freeze(new Map([['A', ['NEW', 'new']], ['M', ['EDIT', 'edit']], ['D', ['DELETE', 'delete']], ['R', ['RENAMED', 'renamed']]]))
+
+// The panel's file rows by step number: the rows of the files each step names.
+const stepRows = new Map()
+
+// A file row: a label per kind, the name (struck through for a delete), the badge from files.tsv's letter with a
+// delete's −N when it counted lines, and a link to each step that names the path. No badge for a path files.tsv
+// doesn't list, or without files.tsv.
+function fileRow(v, file) {
+  const row = v.files?.find(f => f.path === file.path)
+  const badge = row === undefined ? undefined : BADGES.get(row.letter)
+  const gone = row?.letter === 'D'
+  const steps = v.plan.steps.filter(s => s.files.some(f => f.path === file.path)).map(s => s.n)
+  const li = h('li', { class: 'file' },
+    h('span', { class: 'kinds' }, file.kinds.map(k => kindLabel(k))),
+    h('span', { class: gone ? 'name gone' : 'name' }, file.name),
+    badge === undefined ? null : h('span', { class: `badge ${badge[1]}` }, row.letter === 'R' ? `${badge[0]} from ${row.oldPath}` : badge[0]),
+    gone && typeof row.removed === 'number' ? h('span', { class: 'removed' }, `−${row.removed}`) : null,
+    h('span', { class: 'steps' }, steps.map(n => h('a', { href: `#step-${n}` }, `step ${n}`))))
+  for (const n of steps) stepRows.set(n, [...(stepRows.get(n) ?? []), li])
+  return li
+}
+
+// The file panel: fileCounts' line; a bar of a unit per (file, kind) and a chip per kind, both from panelKinds; then
+// the planned paths as a tree, folders before files, each folder a button with its merged chain's name and file
+// count, controlling its list (ids counted, never made from a path). Null for a plan that names no file.
+function filePanel(v) {
+  const pk = panelKinds(v)
+  if (pk.files.length === 0) return null
+  const root = { path: '', name: '', folders: new Map(), files: new Map() }
+  for (const f of pk.files) placePath(root, f.path, (_, name) => ({ path: f.path, kinds: f.kinds, name }))
+  let dirs = 0
+  const list = (folder, attrs) => h('ul', attrs,
+    sortedByName(folder.folders).map(sub => {
+      const { node, name } = mergeChain(sub)
+      const id = `panel-dir-${++dirs}`
+      return h('li', { class: 'folder' },
+        h('button', { type: 'button', 'aria-expanded': 'true', 'aria-controls': id },
+          icon('folder'), h('span', { class: 'dir' }, name), ' ', h('span', { class: 'count' }, plural(filesUnder(node).length, 'file'))),
+        list(node, { id }))
+    }),
+    sortedByName(folder.files).map(f => fileRow(v, f)))
+  const bar = h('div', { class: 'bar', 'aria-hidden': 'true' }, pk.kinds.map(k => pk.files.filter(f => f.kinds.includes(k.kind))
+    .map(() => h('span', { class: `unit ${KIND_CLASS.get(k.kind) ?? 'k-other'}` }))))
+  const chips = h('div', { class: 'chips' }, pk.kinds.map(k => h('button', { type: 'button', 'aria-pressed': 'false' },
+    h('span', { class: 'tick', 'aria-hidden': 'true' }, '✓'), ' ', kindLabel(k.kind), ' ', String(k.files))))
+  return h('aside', { id: 'file-panel', 'aria-labelledby': 'files-title' },
+    h('h2', { id: 'files-title' }, 'Files'),
+    h('p', { class: 'line' }, fileCounts(v).line),
+    h('p', { class: 'muted' }, 'By kind, where a file counts once under each of its kinds:'),
+    bar,
+    chips,
+    list(root, { class: 'tree' }))
 }
 
 // ---- The nav: a link per section and step drawn, the folds' buttons, the in-page links and the scroll spy.
@@ -641,7 +691,6 @@ function drawNav(v) {
     item('criteria', document.querySelector('#criteria h2')?.textContent ?? ''),
     item('decide', 'What you need to decide'),
     item('risks', 'Top risks'),
-    item('files', 'File changes'),
     item('rest', 'The rest of the plan'),
     item('history', 'Plan history'),
   ]
@@ -723,6 +772,8 @@ document.getElementById('title').textContent = pageTitle
 document.title = pageTitle
 drawHeader(view)
 document.getElementById('main').append(...[ticketCard(view), thePlan(view), criteria(view), decide(view), risks(view),
-  fileChanges(view), theRest(view), history(view)].filter(x => x !== null))
+  theRest(view), history(view)].filter(x => x !== null))
+const panel = filePanel(view)
+if (panel !== null) document.getElementById('main').after(panel)
 drawNav(view)
 if (location.hash.length > 1) goTo(location.hash.slice(1))

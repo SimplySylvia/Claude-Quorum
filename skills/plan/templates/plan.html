@@ -138,11 +138,40 @@ th, td { border: 1px solid var(--border-control); padding: 0.25rem 0.5rem; text-
 .pill.enables { color: var(--fg-muted); border: 1px dashed var(--border-control); }
 .section-list { margin: 0.5rem 0; padding-left: 1.25rem; }
 .section-list > li > :first-child { margin-top: 0; }
+#file-panel { margin: 1.5rem 0 0; background: var(--bg-card); border: 1px solid var(--border-control); border-radius: 8px; padding: 0.75rem 1rem; }
+#file-panel h2 { margin: 0 0 0.25rem; }
+#file-panel p { margin: 0 0 0.25rem; }
+#file-panel button, #file-panel a { min-height: 24px; min-width: 24px; display: inline-flex; align-items: center; gap: 4px; }
+#file-panel .bar { display: flex; gap: 1px; height: 0.75rem; border-radius: 4px; overflow: hidden; margin: 0.25rem 0 0.5rem; }
+#file-panel .unit { flex: 1; background: var(--k); }
+#file-panel .chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 0.75rem; }
+#file-panel .chips button { border-radius: 999px; padding: 0 0.5rem; }
+#file-panel [aria-pressed="false"] .tick { visibility: hidden; }
+#file-panel [aria-pressed="true"] { border-width: 2px; }
+#file-panel .tree, #file-panel .tree ul { list-style: none; margin: 0; padding: 0; }
+#file-panel .tree ul { padding-left: 1rem; }
+#file-panel .folder > button { border-color: transparent; padding: 0 0.25rem; font-weight: 600; }
+#file-panel .count { color: var(--fg-muted); font-weight: 400; }
+#file-panel .file, #file-panel .kinds, #file-panel .steps { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+#file-panel .file { padding: 0.125rem 0 0.125rem 0.25rem; }
+#file-panel .name { overflow-wrap: anywhere; min-width: 0; }
+#file-panel .gone { text-decoration: line-through; }
+#file-panel .badge { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.75rem; font-weight: 600; }
+#file-panel .badge.new { color: var(--fg-add); }
+#file-panel .badge.delete, #file-panel .removed { color: var(--fg-del); }
+@media (min-width: 900px) {
+  body { display: grid; grid-template-columns: minmax(0, 1fr) 18rem; column-gap: 2rem; align-items: start; }
+  body > header { grid-column: 1; grid-row: 1; }
+  body > nav { grid-column: 1; grid-row: 2; }
+  body > main { grid-column: 1; grid-row: 3; }
+  body > aside { grid-column: 2; grid-row: 1 / 4; position: sticky; top: 0; max-height: 100vh; overflow-y: auto; margin: 0; }
+}
 @media (min-width: 60rem) {
-  body { display: grid; grid-template-columns: 15rem minmax(0, 1fr); column-gap: 2rem; align-items: start; }
+  body { grid-template-columns: 15rem minmax(0, 1fr) 18rem; }
   body > header { grid-column: 2; grid-row: 1; }
   body > nav { grid-column: 1; grid-row: 1 / 3; position: sticky; top: 0; max-height: 100vh; overflow-y: auto; margin: 0; padding: 0.5rem 0; }
   body > main { grid-column: 2; grid-row: 2; }
+  body > aside { grid-column: 3; grid-row: 1 / 3; }
 }
 </style>
 <!-- quorum:scripts -->
