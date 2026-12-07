@@ -1643,6 +1643,10 @@ got = {path: (r["kinds"], r["badge"], r["steps"]) for path, r in files_of(rows).
 need(got == want, "file rows %r" % got)
 need(len(files_of(rows)) == int(counts_line(p).split()[0]), "the tree and the counts line draw different files")
 PY
+  needs_node
+  run live panel filter
+  echo "$output"
+  [ "$status" -eq 0 ]
 }
 
 @test "the file panel shows renames binary deletes and unlisted paths" {
@@ -1673,6 +1677,17 @@ need(len(f) == 8 and not [r for r in f.values() if r["badge"] or r["removed"] or
 PY
 }
 
+@test "focusing a step card marks its files in the panel" {
+  needs_chrome
+  needs_node
+  use_visuals
+  render
+  [ "$status" -eq 0 ]
+  run live panel focus
+  echo "$output"
+  [ "$status" -eq 0 ]
+}
+
 @test "the File changes fold is gone and the panel follows the plan below 900 pixels" {
   needs_chrome
   needs_node
@@ -1690,6 +1705,17 @@ at = body.index(MAIN)
 need(at + 1 < len(body) and body[at + 1].attrs.get("id") == "file-panel" and body[at + 1].tag == "aside", "the panel isn't the element right after main")
 PY
   run live narrow
+  echo "$output"
+  [ "$status" -eq 0 ]
+}
+
+@test "filter chips folders and step chips work from the keyboard with visible focus" {
+  needs_chrome
+  needs_node
+  use_visuals
+  render
+  [ "$status" -eq 0 ]
+  run live keys
   echo "$output"
   [ "$status" -eq 0 ]
 }
@@ -2324,7 +2350,8 @@ needs_node() {
 }
 
 # live MODE [ARG]: run CDP_JS's MODE checks on $PAGE in a headless Chrome with its own profile. ARG is the spy mode's
-# width (1280 or 320); tab, scroll, reflow and narrow ignore it. The script kills Chrome when it ends, and after 60 s fails with
+# width (1280 or 320), or the panel mode's run (focus or filter, on the visuals fixture); tab, scroll, reflow, narrow
+# and keys ignore it. The script kills Chrome when it ends, and after 60 s fails with
 # `chrome timed out`; fd 3 is closed so a left-over process can't hold bats.
 CDP_JS=$(cat <<'JS'
 import { spawn } from 'node:child_process'
@@ -2678,6 +2705,137 @@ if (mode === 'tab') {
     else if (w === 800 && r.top < r.mainBottom) fails.push(`800: the panel's top ${r.top} is above main's bottom ${r.mainBottom}`)
     else if (w === 1280 && r.left < r.mainRight) fails.push(`1280: the panel's left ${r.left} is left of main's right ${r.mainRight}`)
   }
+} else if (mode === 'panel' || mode === 'keys') {
+  // A headless page without focus emulation never has focus, so focus() fires no focusin or focusout.
+  await send('Emulation.setFocusEmulationEnabled', { enabled: true })
+  await size(1280, 800)
+  await go()
+  // qPath(li): a panel row's path, its folders' merged names then its own name; qShown(): the shown files' paths,
+  // sorted, and each shown folder's path with its count.
+  await js(`(() => {
+    const up = e => { const out = []; for (let f = e.parentElement.closest('li.folder'); f !== null; f = f.parentElement.closest('li.folder')) out.unshift(f.querySelector(':scope > button .dir').textContent); return out.join('') }
+    window.qPath = li => up(li) + (li.classList.contains('folder') ? li.querySelector(':scope > button .dir').textContent : li.querySelector('.name').textContent)
+    const shown = e => e.closest('[hidden]') === null
+    window.qShown = () => { const p = document.getElementById('file-panel')
+      return { files: [...p.querySelectorAll('li.file')].filter(shown).map(qPath).sort().join(' '),
+        dirs: [...p.querySelectorAll('li.folder')].filter(shown).map(f => qPath(f) + ' ' + f.querySelector(':scope > button .count').textContent).join(', ') } }
+    window.qChip = kind => [...document.querySelectorAll('#file-panel .chips button')].find(b => b.querySelector('.kind').textContent.trim() === kind)
+    return 0 })()`)
+  const lit = () => js(`[...document.querySelectorAll('#file-panel li.file.lit')].map(qPath).sort().join(' ')`)
+  const step3 = 'app/old.py assets/logo.png server/queries/jobs.js'
+  const step4 = '.github/workflows/ci.yml docs/export.md'
+  if (mode === 'panel' && arg === 'focus') {
+    await js(`document.querySelector('#step-3 > summary').focus(); 0`)
+    let got = await lit()
+    if (got !== step3) fails.push(`focusing #step-3's summary marks ${got || 'nothing'}, not ${step3}`)
+    // Inside the card: with it open and its three rows' class watched from before the move, focus its Sketch region.
+    // A handler that clears on every focusout and relights on the focusin after it leaves the rows lit, but the
+    // observer still sees lit removed.
+    await js(`(() => { document.getElementById('step-3').open = true
+      window.qDrops = []
+      window.qObs = new MutationObserver(rs => { for (const r of rs) if ((r.oldValue ?? '').split(' ').includes('lit')) qDrops.push(qPath(r.target)) })
+      for (const li of document.querySelectorAll('#file-panel li.file.lit')) qObs.observe(li, { attributes: true, attributeFilter: ['class'], attributeOldValue: true })
+      return 0 })()`)
+    await js(`document.querySelector('#step-3 pre[aria-label="Sketch, step 3"]').focus(); 0`)
+    await sleep(50)
+    if (!(await js(`document.activeElement === document.querySelector('#step-3 pre[aria-label="Sketch, step 3"]')`))) {
+      fails.push(`focusing step 3's Sketch region leaves focus on ${await js('document.activeElement.localName')}`)
+    }
+    const drops = await js('qDrops.splice(0)')
+    if (drops.length > 0) fails.push(`moving focus inside #step-3 removed lit from ${drops.join(', ')}`)
+    got = await lit()
+    if (got !== step3) fails.push(`with focus on step 3's Sketch region, ${got || 'nothing'} is marked, not ${step3}`)
+    // Outside every card, nothing is marked; then step 4's summary marks only its two rows.
+    await js(`document.getElementById('expand-all').focus(); qObs.disconnect(); 0`)
+    got = await lit()
+    if (got !== '') fails.push(`with focus outside every card, ${got} is still marked`)
+    await js(`document.querySelector('#step-4 > summary').focus(); 0`)
+    got = await lit()
+    if (got !== step4) fails.push(`focusing #step-4's summary marks ${got || 'nothing'}, not ${step4}`)
+    await js(`document.getElementById('expand-all').focus(); 0`)
+    // The pointer onto step 2's card marks its row, and off every card clears it.
+    const [x, y] = await js(`(() => { const s = document.querySelector('#step-2 > summary'); s.scrollIntoView({ block: 'center' })
+      const r = s.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] })()`)
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
+    await sleep(60)
+    got = await lit()
+    if (got !== 'server/export.js') fails.push(`the pointer over step 2's card marks ${got || 'nothing'}, not server/export.js`)
+    if (!(await js(`document.elementFromPoint(4, 400).closest('details.step') === null`))) fails.push('the point 4,400 is inside a step card')
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 4, y: 400 })
+    await sleep(60)
+    got = await lit()
+    if (got !== '') fails.push(`with the pointer off every card, ${got} is still marked`)
+  } else if (mode === 'panel' && arg === 'filter') {
+    const all = { files: '.github/workflows/ci.yml app/old.py assets/logo.png docs/export.md server/export.js server/queries/jobs.js shared/export.ts web/ExportButton.tsx',
+      dirs: '.github/workflows/ 1 file, app/ 1 file, assets/ 1 file, docs/ 1 file, server/ 2 files, server/queries/ 1 file, shared/ 1 file, web/ 1 file' }
+    const line = await js(`document.querySelector('#file-panel p.line').textContent`)
+    const status = () => js(`(() => { const s = document.querySelectorAll('#file-panel p.sr-only[role="status"]'); return s.length === 1 ? s[0].textContent : 'want one status line, found ' + s.length })()`)
+    const check = async (label, press, want, said) => {
+      for (const k of press) await js(`qChip(${JSON.stringify(k)}).click(); 0`)
+      const got = await js('qShown()')
+      if (got.files !== want.files) fails.push(`${label}: files ${got.files}, not ${want.files}`)
+      if (got.dirs !== want.dirs) fails.push(`${label}: folders ${got.dirs}, not ${want.dirs}`)
+      const now = await js(`document.querySelector('#file-panel p.line').textContent`)
+      if (now !== line) fails.push(`${label}: the counts line reads ${now}, not ${line}`)
+      const s = await status()
+      if (s !== said) fails.push(`${label}: the status line reads ${s}, not ${said}`)
+    }
+    await check('pressing data', ['data'], { files: 'server/queries/jobs.js', dirs: 'server/ 1 file, server/queries/ 1 file' }, 'Showing 1 of 8 files: data')
+    if (await js(`qChip('data').getAttribute('aria-pressed')`) !== 'true') fails.push('pressing data leaves it unpressed')
+    await check('adding backend', ['backend'], { files: 'server/export.js server/queries/jobs.js shared/export.ts', dirs: 'server/ 2 files, server/queries/ 1 file, shared/ 1 file' }, 'Showing 3 of 8 files: backend, data')
+    await check('releasing both and pressing other', ['data', 'backend', 'other'], { files: 'app/old.py assets/logo.png', dirs: 'app/ 1 file, assets/ 1 file' }, 'Showing 2 of 8 files: other')
+    const pressed = await js(`[...document.querySelectorAll('#file-panel .chips button[aria-pressed="true"]')].map(b => b.querySelector('.kind').textContent.trim()).join(' ')`)
+    if (pressed !== 'other') fails.push(`after releasing both and pressing other, the pressed chips are ${pressed}`)
+    await check('releasing other', ['other'], all, 'Showing all 8 files')
+  } else if (mode === 'keys') {
+    // Tab through the page once; each panel control must be reached, with a visible focus outline when it is.
+    await js(`window.qCtl = [...document.querySelectorAll('#file-panel button, #file-panel a')]; window.qSeen = new Map(); 0`)
+    for (let i = 0; i < 400; i++) {
+      await tab()
+      const wrapped = await js(`(() => { const e = document.activeElement; if (qSeen.has(e)) return true; qSeen.set(e, getComputedStyle(e).outlineStyle); return false })()`)
+      if (wrapped) break
+    }
+    const reach = await js(`qCtl.map(c => ({ name: c.textContent.trim(), seen: qSeen.has(c), outline: qSeen.get(c) ?? '', w: c.getBoundingClientRect().width, h: c.getBoundingClientRect().height }))`)
+    if (reach.length !== 22) fails.push(`want 6 chips, 8 folders and 8 step chips in the panel, found ${reach.length} controls`)
+    for (const c of reach) {
+      if (!c.seen) fails.push(`Tab never reaches ${c.name}`)
+      else if (c.outline === 'none' || c.outline === '') fails.push(`${c.name} has no focus outline`)
+      if (c.w < 24 || c.h < 24) fails.push(`${c.name} measures ${c.w}x${c.h}, under 24x24`)
+    }
+    // Enter and Space toggle a chip; Enter toggles a folder and its list.
+    const pressedOf = k => js(`qChip(${JSON.stringify(k)}).getAttribute('aria-pressed')`)
+    await js(`qChip('data').focus(); 0`)
+    await enter()
+    if (await pressedOf('data') !== 'true') fails.push('Enter on the data chip leaves it unpressed')
+    await key(' ', 'Space', 32, ' ')
+    if (await pressedOf('data') !== 'false') fails.push('Space on the pressed data chip leaves it pressed')
+    await key(' ', 'Space', 32, ' ')
+    if (await pressedOf('data') !== 'true') fails.push('Space on the data chip leaves it unpressed')
+    await js(`qChip('data').click(); 0`)
+    const folder = `document.querySelector('#file-panel li.folder > button')`
+    const folderState = () => js(`(() => { const b = ${folder}; return b.getAttribute('aria-expanded') + ' ' + document.getElementById(b.getAttribute('aria-controls')).hidden })()`)
+    await js(`${folder}.focus(); 0`)
+    await enter()
+    if (await folderState() !== 'false true') fails.push(`Enter on a folder gives aria-expanded and hidden ${await folderState()}, not false true`)
+    await enter()
+    if (await folderState() !== 'true false') fails.push(`Enter again on a folder gives aria-expanded and hidden ${await folderState()}, not true false`)
+    // Enter on a step chip opens the card and focuses its summary.
+    await js(`document.querySelector('#file-panel .steps a[href="#step-3"]').focus(); 0`)
+    await enter()
+    await sleep(100)
+    if (!(await js(`document.activeElement === document.querySelector('#step-3 > summary')`))) {
+      fails.push(`Enter on the step 3 chip focuses ${await js('document.activeElement.localName')}, not #step-3's summary`)
+    }
+    // A pressed chip differs from an unpressed one by its tick and its border width, with and without forced colours.
+    await js(`qChip('frontend').click(); 0`)
+    for (const forced of [false, true]) {
+      if (forced) await send('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] })
+      const [on, off] = await js(`[qChip('frontend'), qChip('backend')].map(b => [getComputedStyle(b.querySelector('.tick')).visibility, getComputedStyle(b).borderTopWidth])`)
+      const label = forced ? 'with forced colours' : 'without forced colours'
+      if (on[0] === off[0]) fails.push(`${label}, a pressed chip's tick is ${on[0]} like an unpressed one's`)
+      if (on[1] === off[1]) fails.push(`${label}, a pressed chip's border is ${on[1]} like an unpressed one's`)
+    }
+  } else fails.push(`unknown panel run ${arg}`)
 } else fails.push(`unknown mode ${mode}`)
 
 end(fails.length > 0 ? 1 : 0, fails.join('\n'))

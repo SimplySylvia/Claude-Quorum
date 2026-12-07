@@ -153,12 +153,25 @@ th, td { border: 1px solid var(--border-control); padding: 0.25rem 0.5rem; text-
 #file-panel .folder > button { border-color: transparent; padding: 0 0.25rem; font-weight: 600; }
 #file-panel .count { color: var(--fg-muted); font-weight: 400; }
 #file-panel .file, #file-panel .kinds, #file-panel .steps { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-#file-panel .file { padding: 0.125rem 0 0.125rem 0.25rem; }
+#file-panel .file { padding: 0.125rem 0 0.125rem 0.25rem; border-left: 3px solid transparent; transition: border-color 0.15s; }
+#file-panel .file.lit { border-left-color: var(--fg-text); font-weight: 700; }
 #file-panel .name { overflow-wrap: anywhere; min-width: 0; }
 #file-panel .gone { text-decoration: line-through; }
 #file-panel .badge { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.75rem; font-weight: 600; }
 #file-panel .badge.new { color: var(--fg-add); }
 #file-panel .badge.delete, #file-panel .removed { color: var(--fg-del); }
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none; }
+}
+@media (forced-colors: active) {
+  .chart .box, .chart .edge path, .chart .band.parallel rect { stroke: CanvasText; }
+  .chart .edge polygon { fill: CanvasText; }
+  .pill, .pill.enables { border-color: CanvasText; }
+  #file-panel .chips button { border-color: CanvasText; }
+  #file-panel .chips [aria-pressed="true"] { border-color: Highlight; }
+  #file-panel .file { border-left-color: Canvas; }
+  #file-panel .file.lit { border-left-color: Highlight; }
+}
 @media (min-width: 900px) {
   body { display: grid; grid-template-columns: minmax(0, 1fr) 18rem; column-gap: 2rem; align-items: start; }
   body > header { grid-column: 1; grid-row: 1; }

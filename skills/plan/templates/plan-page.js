@@ -633,33 +633,102 @@ function fileRow(v, file) {
 // The file panel: fileCounts' line; a bar of a unit per (file, kind) and a chip per kind, both from panelKinds; then
 // the planned paths as a tree, folders before files, each folder a button with its merged chain's name and file
 // count, controlling its list (ids counted, never made from a path). Null for a plan that names no file.
+// A folder button folds its list. A chip toggles its pressed state, and the tree then shows the files having any
+// pressed kind (every file with none pressed), hides each folder left with none, and gives each folder the count it
+// shows; a status line reads out what is shown. The counts line always counts every file.
 function filePanel(v) {
   const pk = panelKinds(v)
   if (pk.files.length === 0) return null
   const root = { path: '', name: '', folders: new Map(), files: new Map() }
   for (const f of pk.files) placePath(root, f.path, (_, name) => ({ path: f.path, kinds: f.kinds, name }))
+  const rows = []
+  const folders = []
   let dirs = 0
   const list = (folder, attrs) => h('ul', attrs,
     sortedByName(folder.folders).map(sub => {
       const { node, name } = mergeChain(sub)
       const id = `panel-dir-${++dirs}`
-      return h('li', { class: 'folder' },
-        h('button', { type: 'button', 'aria-expanded': 'true', 'aria-controls': id },
-          icon('folder'), h('span', { class: 'dir' }, name), ' ', h('span', { class: 'count' }, plural(filesUnder(node).length, 'file'))),
-        list(node, { id }))
+      const count = h('span', { class: 'count' }, plural(filesUnder(node).length, 'file'))
+      const button = h('button', { type: 'button', 'aria-expanded': 'true', 'aria-controls': id },
+        icon('folder'), h('span', { class: 'dir' }, name), ' ', count)
+      const ul = list(node, { id })
+      button.addEventListener('click', () => {
+        const isOpen = button.getAttribute('aria-expanded') !== 'true'
+        button.setAttribute('aria-expanded', String(isOpen))
+        ul.hidden = !isOpen
+      })
+      const li = h('li', { class: 'folder' }, button, ul)
+      folders.push({ li, count })
+      return li
     }),
-    sortedByName(folder.files).map(f => fileRow(v, f)))
+    sortedByName(folder.files).map(f => {
+      const li = fileRow(v, f)
+      rows.push({ li, kinds: f.kinds })
+      return li
+    }))
+  const tree = list(root, { class: 'tree' })
   const bar = h('div', { class: 'bar', 'aria-hidden': 'true' }, pk.kinds.map(k => pk.files.filter(f => f.kinds.includes(k.kind))
     .map(() => h('span', { class: `unit ${KIND_CLASS.get(k.kind) ?? 'k-other'}` }))))
-  const chips = h('div', { class: 'chips' }, pk.kinds.map(k => h('button', { type: 'button', 'aria-pressed': 'false' },
-    h('span', { class: 'tick', 'aria-hidden': 'true' }, '✓'), ' ', kindLabel(k.kind), ' ', String(k.files))))
+  const status = h('p', { class: 'sr-only', role: 'status' })
+  const pressed = new Set()
+  const filter = () => {
+    for (const r of rows) r.li.hidden = pressed.size > 0 && !r.kinds.some(k => pressed.has(k))
+    for (const f of folders) {
+      const n = [...f.li.querySelectorAll('li.file')].filter(li => !li.hidden).length
+      f.li.hidden = n === 0
+      f.count.textContent = plural(n, 'file')
+    }
+    const shown = rows.filter(r => !r.li.hidden).length
+    const kinds = pk.kinds.map(k => k.kind).filter(k => pressed.has(k))
+    status.textContent = kinds.length === 0
+      ? `Showing all ${plural(rows.length, 'file')}`
+      : `Showing ${shown} of ${plural(rows.length, 'file')}: ${kinds.join(', ')}`
+  }
+  const chips = h('div', { class: 'chips' }, pk.kinds.map(k => {
+    const chip = h('button', { type: 'button', 'aria-pressed': 'false' },
+      h('span', { class: 'tick', 'aria-hidden': 'true' }, '✓'), ' ', kindLabel(k.kind), ' ', String(k.files))
+    chip.addEventListener('click', () => {
+      if (pressed.has(k.kind)) pressed.delete(k.kind)
+      else pressed.add(k.kind)
+      chip.setAttribute('aria-pressed', String(pressed.has(k.kind)))
+      filter()
+    })
+    return chip
+  }))
   return h('aside', { id: 'file-panel', 'aria-labelledby': 'files-title' },
     h('h2', { id: 'files-title' }, 'Files'),
     h('p', { class: 'line' }, fileCounts(v).line),
     h('p', { class: 'muted' }, 'By kind, where a file counts once under each of its kinds:'),
     bar,
     chips,
-    list(root, { class: 'tree' }))
+    status,
+    tree)
+}
+
+// The step-card highlight: a step card's panel rows (stepRows) are marked lit while the pointer is over the card or
+// focus is inside it. Moving focus within a card fires focusout then focusin on it, so a focusout whose relatedTarget
+// is still inside the card keeps it lit. A row several steps name stays lit while any of their cards is.
+function lightSteps(v) {
+  const active = new Set()
+  const draw = () => {
+    const lit = new Set([...active].flatMap(n => stepRows.get(n) ?? []))
+    for (const list of stepRows.values()) for (const li of list) li.classList.toggle('lit', lit.has(li))
+  }
+  for (const st of v.plan.steps) {
+    const card = document.getElementById(`step-${st.n}`)
+    if (card === null || !stepRows.has(st.n)) continue
+    let hover = false
+    let focus = false
+    const set = () => {
+      if (hover || focus) active.add(st.n)
+      else active.delete(st.n)
+      draw()
+    }
+    card.addEventListener('mouseenter', () => { hover = true; set() })
+    card.addEventListener('mouseleave', () => { hover = false; set() })
+    card.addEventListener('focusin', () => { focus = true; set() })
+    card.addEventListener('focusout', e => { focus = e.relatedTarget instanceof Node && card.contains(e.relatedTarget); set() })
+  }
 }
 
 // ---- The nav: a link per section and step drawn, the folds' buttons, the in-page links and the scroll spy.
@@ -774,6 +843,9 @@ drawHeader(view)
 document.getElementById('main').append(...[ticketCard(view), thePlan(view), criteria(view), decide(view), risks(view),
   theRest(view), history(view)].filter(x => x !== null))
 const panel = filePanel(view)
-if (panel !== null) document.getElementById('main').after(panel)
+if (panel !== null) {
+  document.getElementById('main').after(panel)
+  lightSteps(view)
+}
 drawNav(view)
 if (location.hash.length > 1) goTo(location.hash.slice(1))
