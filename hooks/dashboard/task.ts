@@ -109,15 +109,18 @@ export function stageOf(status: string, previous: number | undefined): number {
   return STAGE_OF[status] ?? previous ?? STAGE_OF.IN_REVIEW ?? 3
 }
 
-// A state.md's stage. ESCALATED records the status it interrupted; HALTED comes from the review loop, or from blind
-// test after 2 runs. `previous`: the stage the same task was last at, kept for a status the rail doesn't place.
+// A state.md's stage. ESCALATED records the status it interrupted. HALTED comes from plan approval (no review round
+// and no approval: the Plan stage), the review loop (a round), or blind test after 2 runs (`blind_runs`).
+// `previous`: the stage the same task was last at, kept for a status the rail doesn't place.
 export function stageFor(fm: Frontmatter, previous?: number): number {
   const status = scalar(fm, 'status')
   return status === 'ESCALATED' && scalar(fm, 'escalated_from')
     ? stageOf(scalar(fm, 'escalated_from'), undefined)
     : status === 'HALTED' && count(fm, 'blind_runs') > 0
       ? STAGES.indexOf('Blind test')
-      : stageOf(status, previous)
+      : status === 'HALTED' && count(fm, 'round') === 0 && scalar(fm, 'plan_approved') === ''
+        ? STAGES.indexOf('Plan')
+        : stageOf(status, previous)
 }
 
 // A fast-path task (`fast: true`) has no plan round, so its Plan stage is skipped too.
@@ -479,11 +482,13 @@ export function editPath(raw: string, cwd: string, roots: string[]): string | nu
 export const isFinished = (status: string) => status === 'READY' || status === 'AWAITING-HUMAN' || status === 'HALTED'
 
 // The voter row's next step, as the pipeline takes it: a code review fixes and re-reviews until `of` rounds, then
-// halts; a plan is revised once, then waits on the person; a standalone review fixes only once it is FIXING; a map's
-// task breakdown is ready for the person when clean, and else is the person's call.
+// halts; a plan is revised once, then waits on the person, unless the task halted at plan approval; a standalone
+// review fixes only once it is FIXING; a map's task breakdown is ready for the person when clean, and else is the
+// person's call.
 export function voterNext(kind: 'plan' | 'review' | 'standalone' | 'breakdown', important: number, round: number, of: number, status: string): string {
   if (kind === 'standalone') return status === 'FIXING' ? 'fix' : 'done'
   if (kind === 'breakdown') return important === 0 ? 'ready for you' : 'your call'
+  if (kind === 'plan' && status === 'HALTED') return 'halted, see the post-mortem'
   if (kind === 'plan') return important === 0 ? 'ready for you' : round >= 2 ? 'your call' : 'revise the plan'
   return important === 0 ? 'converges' : round >= of ? 'halts' : 'fix round'
 }
@@ -546,7 +551,8 @@ export function openByDefault(t: Snapshot): Record<Section, boolean> {
       || (t.proof === null && t.expectedProof !== '')
       || (t.stopBlocks > 0 && isHookActive(t.status))
       || t.pending > 0,
-    rounds: t.status === 'HALTED',
+    // A task halted at plan approval has no review round to show.
+    rounds: t.status === 'HALTED' && t.round > 0,
     reviews: false,
     spend: false,
     agents: false,

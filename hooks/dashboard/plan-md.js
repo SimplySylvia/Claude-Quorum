@@ -518,6 +518,88 @@ export function parseTicketCriteria(rd) {
   return out
 }
 
+// .tasks/<slug>/plan-notes.md, the notes the Plan tab saves and the plan skill reads: `# Plan notes: <slug>`, then one
+// section per note, in step order with the whole plan last. A section is its heading at column 0,
+// `## Step <n>: <title>` or `## Whole plan`, then the note's lines, each written with two leading spaces so that none
+// can start a heading.
+
+// `text` without its control characters other than \n (ESC, BEL, C1 bytes, \r and tabs go).
+function stripNoteControls(text) {
+  return text.replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/g, '')
+}
+
+// A note heading's key ('step:<n>' or 'whole'), step and title; any other line is null.
+function noteHeading(line) {
+  const l = stripNoteControls(line)
+  if (l === '## Whole plan') return { key: 'whole', step: null, title: '' }
+  const m = /^## Step (\d+): (.*)$/.exec(l)
+  if (!m) return null
+  const step = Number(m[1])
+  return { key: `step:${step}`, step, title: (m[2] ?? '').trim() }
+}
+
+// The lines before the first note heading, and each note's key with its heading and lines as written.
+function noteSections(text) {
+  const preface = []
+  const sections = []
+  for (const l of text.split('\n')) {
+    const h = noteHeading(l)
+    const last = sections[sections.length - 1]
+    if (h) sections.push({ key: h.key, heading: h, lines: [l] })
+    else if (last) last.lines.push(l)
+    else preface.push(l)
+  }
+  return { preface, sections }
+}
+
+// `lines` without its trailing blank lines.
+function dropTrailingBlanks(lines) {
+  const out = lines.slice()
+  while (out.length > 0 && (out[out.length - 1] ?? '').trim() === '') out.pop()
+  return out
+}
+
+// Each note with text, in file order: its key, step (null for the whole plan), title ('' for the whole plan) and
+// text, without the two-space indent and trailing blank lines, inner newlines kept. Lines before the first note
+// heading, and other column-0 lines starting with #, are skipped. Control characters other than \n are dropped.
+export function parsePlanNotes(text) {
+  const out = []
+  for (const s of noteSections(text).sections) {
+    const body = s.lines.slice(1).map(stripNoteControls).filter(l => !l.startsWith('#')).map(l => l.replace(/^ {2}/, ''))
+    const note = dropTrailingBlanks(body).join('\n')
+    if (note !== '') out.push({ key: s.key, step: s.heading.step, title: s.heading.title, text: note })
+  }
+  return out
+}
+
+// plan-notes.md's text with the note `at.key` set to `note`: its section replaced, with `at.title` as its heading's
+// title, or added before the first section that sorts after it, or removed when the note is empty after trimming.
+// Every other section's lines are kept as written. A blank `text` gets the `# Plan notes: <slug>` header first; the
+// result ends with one \n, or is '' when nothing is left. A key other than `step:<n>` or `whole` changes nothing.
+export function setPlanNote(text, at, note) {
+  const m = /^step:(\d+)$/.exec(at.key)
+  if (!m && at.key !== 'whole') return text
+  const key = m ? `step:${Number(m[1])}` : 'whole'
+  const order = k => (k === 'whole' ? Infinity : Number(k.slice('step:'.length)))
+  const title = stripNoteControls(at.title).replace(/\s*\n\s*/g, ' ').trim()
+  const lines = stripNoteControls(note).split('\n')
+  while (lines.length > 0 && (lines[0] ?? '').trim() === '') lines.shift()
+  const body = dropTrailingBlanks(lines)
+  const heading = m ? `## Step ${order(key)}: ${title}` : '## Whole plan'
+  const own = body.length === 0 ? [] : [heading, ...body.map(l => (l.trim() === '' ? '  ' : `  ${l}`)), '']
+
+  const { preface, sections } = noteSections(text)
+  const hit = sections.findIndex(s => s.key === key)
+  if (hit < 0 && own.length === 0) return text
+  const kept = sections.filter(s => s.key !== key)
+  const after = kept.findIndex(s => order(s.key) > order(key))
+  const where = hit >= 0 ? hit : after < 0 ? kept.length : after
+  const head = text.trim() === '' ? [`# Plan notes: ${stripNoteControls(at.slug)}`, ''] : preface
+  const all = [...head, ...kept.slice(0, where).flatMap(s => s.lines), ...own, ...kept.slice(where).flatMap(s => s.lines)]
+  const out = all.join('\n').replace(/\n+$/, '')
+  return out === '' ? '' : `${out}\n`
+}
+
 // The build waves (research decision 21k): in plan order, a step's wave is one past the highest wave of the steps it
 // depends on that are already placed (0 with none; a number not in the plan, or not placed yet, is ignored, as
 // bin/quorum-validate allows only earlier steps), moved up while that wave holds a step sharing one of its file paths,

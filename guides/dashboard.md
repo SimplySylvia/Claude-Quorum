@@ -87,16 +87,24 @@ tasks, reviews, and maps; research isn't on the dashboard.
 
 ## The Plan tab
 
+**In short:** notes save to `.tasks/<slug>/plan-notes.md`. Write them in the Plan tab before the approval question;
+while the question waits, type a note as its free-text answer instead, which counts as Revise. See
+[Running a task](running-a-task.md) for the rest.
+- **Approve** starts the build, asking first before it drops pending notes or unlocks Checks-changes files.
+- **Revise** moves your notes to `.tasks/<slug>/plan-review/round-<N>/notes.md` and sends them, with any free-text
+  answer, to the planner for a revised plan.
+- **Change the spec** halts the task for `/quorum:spec-and-eval --redesign <slug>`.
+
 While a task's plan waits for you, a second pane titled **Plan** shows the whole plan beside the dashboard, so you
-can read it before you approve. It's read-only: it shows `.tasks/<slug>/plan.md`, `rd.md`, `ticket.md`, `files.tsv`
-and the plan review's rounds, and changes nothing. When the dashboard is open too, Plan is its tab label.
+can read it before you approve. It shows `.tasks/<slug>/plan.md`, `rd.md`, `ticket.md`, `files.tsv` and the plan
+review's rounds, and writes only `.tasks/<slug>/plan-notes.md`, on a note's submit, while the task is PLANNING. When
+the dashboard is open too, Plan is its tab label.
 
 - **It opens at the plan question.** When the task on show is PLANNING with at least one plan step, every question
-  the plan skill asks (its approval and its grilling alike, in a `/quorum:run --map` too) opens the Plan pane with
-  the keyboard in it, when the terminal allows. Claude Code places a pane it wasn't asked for only at 144 columns or
-  more, or at 110 once you've opened it yourself and haven't closed it by hand since, and the question dialog keeps
-  the keyboard while it's up. When the pane doesn't fit, nothing else happens: no toast and no retry. If you close it
-  while a question is waiting, it stays closed until the next question.
+  the plan skill asks (its approval and its grilling alike, in a `/quorum:run --map` too) opens the Plan pane, when
+  the terminal allows. Claude Code places a pane it wasn't asked for only at 144 columns or more, or at 110 once
+  you've opened it yourself and haven't closed it by hand since. When the pane doesn't fit, nothing else happens: no
+  toast and no retry. If you close it while a question is waiting, it stays closed until the next question.
 - **The Plan card's `Plan` button adds it** at any width, while the task is PLANNING or BUILDING. The Plan card is
   the **Plan steps** list at the top of the Now card (see [The file tree](#the-file-tree)), and the button sits
   beside its title. A press adds the Plan tab but doesn't show it: the dashboard stays in front, with the keyboard on
@@ -148,6 +156,46 @@ ticket's copy button reads `copy ticket link`, and plan.html's reads `copy plan.
 dashboard remembers each fold for each task, apart from the dashboard's own folds, so a refresh or reopening the
 pane keeps them. With no task on show, or a plan with no steps, the pane shows `No plan to show yet.`; a missing
 `rd.md`, `ticket.md`, `files.tsv` or review round leaves out only what comes from it.
+
+### Notes and the approval summary: details
+
+- **Which choices send the notes:** `Revise with them` (after Approve's `Notes` question) and `Unlock`'s `Revise`
+  send the notes too; a review round's revision and the Decide answers run after Approve don't.
+- **The boxes:** each open step ends with a box labelled `Note on step <n>`, and a **Notes** box after More shows
+  `no notes yet` (or `✎ 2 notes pending`) above a box labelled `Note on the whole plan`. They show only while the
+  task is PLANNING.
+- **Saving:** press Enter (the box's button reads `save note`). The dashboard reads the notes file again first, and
+  saving a box empty removes its note.
+- **The note mark:** a step with a note shows `✎` before its title on its row, and its fold's label ends
+  `, has a note`.
+- **When a save fails:** a row in the error colour directly under the box that failed reads
+  `note on step <n> not saved: …` (or `note on the whole plan not saved: …`), and the box keeps your text. The row
+  stays until that box saves; another box's save leaves it.
+- **Which tab to write in:** the tab the Plan card's `Plan` button adds, or the one an earlier question opened, once
+  you've answered that question.
+- **While the approval question waits:** the dialog keeps the keyboard, so a click on the Plan tab or a note box
+  does nothing and typing reaches no box, though a step's fold still opens on a click. Notes can't be written in
+  the tab then.
+- **Revise with no notes** asks in chat what to change.
+- **The summary rows:** while the `Approve plan` question is up for the task on show, the dashboard draws a summary
+  of the plan above it, one row each:
+  - the title (`Quorum · plan for <slug>`, the ticket id, the risk tier and the plan round);
+  - the Approach (at most two rows);
+  - a `!` Checks row per file the plan unlocks;
+  - a `?` Decide row per open question with its recommended answer;
+  - Scope (steps, files and new files, and the review's important findings and nits);
+  - the top Risk;
+  - `✎` Notes with the count of notes saved before the question, such as
+    `2 pending: step 3, whole plan · details in the Plan tab`; it doesn't count a note typed in the dialog.
+- **The 12-row cut:** on a small terminal the summary must fit 12 rows of 40 columns, so while it doesn't, it cuts,
+  one stage at a time:
+  1. the Approach to one row;
+  2. Scope and Risk merged into one row;
+  3. the Notes row dropped;
+  4. each row cut to one line, and the Checks rows past the third folded into `and <k> more files`.
+
+  The title, Checks and Decide rows always stay; when even the cut summary doesn't fit, or on another surface the
+  whole summary doesn't, the question shows without it.
 
 ## During a /quorum:run
 
@@ -352,8 +400,8 @@ say what the run does next:
 | `AWAITING-HUMAN` | `csv-export: AWAITING-HUMAN · drafting the PR` | the run was started with `--until blind` |
 
 The status alone means the run stops there, and the run's-end message follows. These toasts stay as long as any
-toast of Claude Code's does. Outside a run the five status toasts read as they always have: `review converged`,
-`HALTED after the round cap; see the post-mortem`, `ESCALATED: the Stop-hook checks failed 3 times`,
+toast of Claude Code's does. Outside a run the five status toasts read: `review converged`,
+`HALTED; see the post-mortem`, `ESCALATED: the Stop-hook checks failed 3 times`,
 `READY for /quorum:pr-draft` and `waiting for your review`.
 
 ### When nothing of the run shows
@@ -500,9 +548,10 @@ the file being edited is marked as it happens (see [the file being edited](#the-
   as changed from the start, with its line count, because the plan records it before the build deletes the file. No
   findings.
 - **Review:** the same tree, with the findings of the round on show under their files. Before any round has voted,
-  it keeps the Build header. HALTED, and ESCALATED during review, show this tree too, unfolded. The plan's steps fold
-  to one row above the tree, `▸ Plan steps  3 of 3 built`, the count in the success colour once every step is
-  built. A press opens the list, with its marks only, and the dashboard remembers the choice for each task. Before
+  it keeps the Build header. A task HALTED after the review loop or the blind test, and one ESCALATED during review,
+  show this tree too, unfolded; a task halted at plan approval stays on the Plan stage and shows the Plan tree. The
+  plan's steps fold to one row above the tree, `▸ Plan steps  3 of 3 built`, the count in the success colour once
+  every step is built. A press opens the list, with its marks only, and the dashboard remembers the choice for each task. Before
   the first review round, the row sits under the Now card's title, and its steps can't be pressed.
 - **Blind test, and after the review loop converges:** one folded row,
   `▸ Files  7 files · +268 −11 · 1 nit · 1 pre`, with the footprint line's summary. A press opens the Review

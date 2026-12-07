@@ -6,7 +6,7 @@ import {
   countFindings, countRequirements, evalRows, isReportedPass, isStaleProof, packedRef, joinChecks, nextStep, parseBlind, parseFrontmatter, parsePr,
   parseProof, parseSpec, prDetail, prFromUrl, prNext,
   requirementState, roleOf,
-  roundReviewers, slugFromHead, spendOf, stageOf, stages, tokenCount,
+  roundReviewers, slugFromHead, spendOf, stageFor, stageOf, stages, tokenCount,
   keptFindings, countPlanSteps, normalizePath, modelMismatches, choiceLabel, nextCommand, openByDefault, problemsOf, splitTicket, ago, isReviewId, latestRun, liveReview, shortRange,
   plural, voterNext, parseFileList, parsePlanSteps, editPath, unmetNote, checksRow,
 } from '../../hooks/dashboard/task'
@@ -25,7 +25,12 @@ import { DEMO_DONE } from './fixtures/demo-done'
 import { DEMO_MAP, DEMO_MAP_TASKS, DEMO_MAP_TICKETS } from './fixtures/demo-map'
 import { DEMO_PLAN, DEMO_PLAN_SHOW } from './fixtures/demo-plan'
 import { NO_MAP_BASELINE } from './fixtures/no-map-baseline'
-import { FILES_TSV, PLAN_TAB, RD_NONE, RD_TICKET, SURVIVORS_1, SURVIVORS_2, TICKET_MD } from './fixtures/plan-tab'
+import { FILES_TSV, PLAN_NOTES, PLAN_TAB, RD_NONE, RD_TICKET, SURVIVORS_1, SURVIVORS_2, TICKET_MD } from './fixtures/plan-tab'
+
+// A character the terminal draws two cells wide: a Private Use Area icon, or an East Asian wide or fullwidth one (Han,
+// Hangul Jamo and syllables, CJK punctuation, kana, Bopomofo and the CJK compatibility blocks, fullwidth forms).
+// Written with script properties and its own ranges, apart from tree.ts's isWide, so the tests check it.
+const TWO_CELLS = /[\uE000-\uF8FF\u{F0000}-\u{FFFFD}\p{Script=Han}\u1100-\u115F\u3000-\u303E\u3040-\u30FF\u3100-\u33FF\uAC00-\uD7A3\uFF01-\uFF60\uFFE0-\uFFE6]/u
 
 const state = (status: string, extra = '') => `---
 slug: export-csv
@@ -161,13 +166,17 @@ const settle = async () => {
 // may write it. While `seen.panesHeld` is true each `ui.panes` answer waits for `seen.releasePanes()`; it is built at
 // that release, or when the call is made if `seen.panesAtCall` is true too. While `seen.closesHeld` is true a close
 // that isn't refused is recorded at once but takes effect, and answers, only at `seen.releaseCloses()`. `seen.focusCalls` counts `ui.focus` calls; `seen.fileReads` lists the paths
-// `fs.read` was asked for (`seen.reads` also has the exists, stat and list calls).
+// `fs.read` was asked for (`seen.reads` also has the exists, stat and list calls). `seen.fsLog` records `read <path>`,
+// `exists <path>` and `write <path>` in call order, for every path, so a test filters it to the path it checks.
+// `seen.readFails` maps a path to the message `fs.read` refuses it with, even when the file exists; `fs.write` refuses
+// with `seen.writeFails` when it isn't ''.
 function world(on: On, files: Record<string, string>, root = '/repo', mtimes: Record<string, number> = {}, links: string[] = [], o: { cwd?: string; clock?: false } = {}) {
   const seen = {
     status: [] as (string | undefined)[], toasts: [] as string[], toastMs: [] as (number | undefined)[], notified: [] as string[], session: 'sess-a',
     notify: 'sent' as 'sent' | 'bell' | 'unsent' | 'reject' | 'throw' | 'held', held: [] as ((answer: UiNotifyResult) => void)[], toastFails: '' as '' | 'throw' | 'deny', copyFails: '' as '' | 'throw' | 'deny', opened: 0, ticks: 0, live: [] as string[], listedAs: {} as Record<string, { type?: string; status?: AgentStatus }>, listed: 0, listFails: false, copied: [] as string[], filled: [] as string[], draft: '', reads: [] as string[], writes: [] as string[],
     panes: [] as { id: string; title: string | undefined; focus: true | undefined }[], closes: [] as { id: string; origin: string }[], up: [] as string[], refused: [] as string[],
     paneAnswer: 'placed' as 'placed' | 'unplaced' | 'held', panesHeld: false, panesAtCall: false, closesHeld: false, unplaced: [] as string[], focusCalls: 0, fileReads: [] as string[],
+    fsLog: [] as string[], readFails: {} as Record<string, string>, writeFails: '',
     release: () => { for (const go of heldOpens.splice(0)) go() },
     releasePanes: () => { for (const go of heldPanes.splice(0)) go() },
     releaseCloses: () => { for (const go of heldCloses.splice(0)) go() },
@@ -221,13 +230,25 @@ function world(on: On, files: Record<string, string>, root = '/repo', mtimes: Re
     const path = posix(e.path)
     seen.reads.push(path)
     seen.fileReads.push(path)
+    seen.fsLog.push(`read ${path}`)
+    const failure = seen.readFails[path]
+    if (failure !== undefined) return { deny: failure }
     const text = file(path)
     if (text === undefined) throw new Error(`ENOENT: ${e.path}`)
     return { value: text }
   })
-  on('fs.exists', (_, e) => { const path = posix(e.path); seen.reads.push(path); return { value: file(path) !== undefined } })
-  // `seen.writes`: every path the dashboard wrote; the write lands in `files`.
-  on('fs.write', (_, e) => { const path = posix(e.path); seen.writes.push(path); files[path] = e.text; return { value: undefined } })
+  on('fs.exists', (_, e) => { const path = posix(e.path); seen.reads.push(path); seen.fsLog.push(`exists ${path}`); return { value: file(path) !== undefined } })
+  // `seen.writes`: every path the dashboard wrote; the write lands in `files`, in place of any key naming that path,
+  // so a later read gets the new text.
+  on('fs.write', (_, e) => {
+    const path = posix(e.path)
+    seen.writes.push(path)
+    seen.fsLog.push(`write ${path}`)
+    if (seen.writeFails !== '') return { deny: seen.writeFails }
+    for (const k of Object.keys(files)) if (abs(k) === path) delete files[k]
+    files[path] = e.text
+    return { value: undefined }
+  })
   if (o.clock !== false) on('clock.now', () => ({ value: 1_000 }))
   on('ui.status', (_, e) => { seen.status.push(e.text); return { value: undefined } })
   on('ui.toast', (_, e) => {
@@ -739,6 +760,51 @@ test('a HALTED or ESCALATED task stays on the stage it stopped at, across a rest
   await pane.unmount()
 })
 
+// A task the plan skill halted at plan approval (Change the spec): HALTED with no review round and no approval.
+const planHalt = (extra = '') => state('HALTED', extra).replace(/^round: 2$/m, 'round: 0').replace('plan_approved: 2026-11-08', 'plan_approved: null')
+const PLAN_HALT = planHalt()
+
+test('a task halted at plan approval sits on the Plan stage, on the band, the Now card and the map row', async ($, on) => {
+  expect(PLAN_HALT).toMatch(/^round: 0$/m)
+  expect(PLAN_HALT).toContain('plan_approved: null')
+  expect(stageFor(parseFrontmatter(PLAN_HALT))).toBe(1)
+  expect(stageFor(parseFrontmatter(state('HALTED')))).toBe(3)
+  expect(voterNext('plan', 1, 2, 2, 'HALTED')).toBe('halted, see the post-mortem')
+  expect(voterNext('plan', 1, 2, 2, 'PLANNING')).toBe('your call')
+  const base = { spec: null, checks: [], proof: null, isProofStale: false, expectedProof: '', stopBlocks: 0, pending: 0 }
+  const t = (extra: object) => ({ ...base, ...extra }) as unknown as Parameters<typeof openByDefault>[0]
+  expect(openByDefault(t({ status: 'HALTED', round: 0 })).rounds).toBe(false)
+  expect(openByDefault(t({ status: 'HALTED', round: 2 })).rounds).toBe(true)
+
+  // A session started on the halted task, with no stage remembered: the band says HALTED on Plan, and the Now card's
+  // voter row says the plan halted rather than waiting on the person.
+  const files: Record<string, string> = { ...planRepo('PLANNING'), '.tasks/export-csv/state.md': PLAN_HALT }
+  world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await band.find({ type: 'Text', text: /^ HALTED $/ })).toBeDefined()
+  expect(await band.find({ type: 'Text', text: /^ Plan$/ })).toBeDefined()
+  await band.unmount()
+  const pane = await $.ui.mount(ON_TERMINAL)
+  const voter = (await pane.find({ type: 'Text', text: /^✗ Verifier vote/ }))?.text ?? ''
+  expect(voter).toContain('→ halted, see the post-mortem')
+  expect(voter).not.toContain('your call')
+  await pane.unmount()
+
+  // A map session listing the halted task as its task 1: the drawn row's stage is Plan, where a review-loop halt's is
+  // Review.
+  const mapTaskStage = async (taskState: string) => {
+    await reload($, files, inSession({}, { '.tasks/csv-export/state.md': taskState }))
+    const d = await $.ui.mount(ON_TERMINAL)
+    const key = `${MAP_SCOPE}:maptask:1`
+    const row = (await d.find({ type: 'Button', key })) ?? (await d.find({ type: 'Box', key }))
+    await d.unmount()
+    return /(\S+)\s*$/.exec(row?.text ?? '')?.[1]
+  }
+  expect(await mapTaskStage(planHalt('map: csv-everywhere\nmap_task: 1\n'))).toBe('Plan')
+  expect(await mapTaskStage(state('HALTED', 'map: csv-everywhere\nmap_task: 1\n'))).toBe('Review')
+})
+
 test('a status change toasts once, and only for statuses worth it', async ($, on) => {
   const files: Record<string, string> = repo('IN_REVIEW')
   const seen = world(on, files)
@@ -858,7 +924,7 @@ test('sections open by themselves only while they hold a problem', () => {
   expect(openByDefault(t({ pending: 1 })).checks).toBe(true)
   expect(openByDefault(t({ stopBlocks: 2, status: 'BUILDING' })).checks).toBe(true)
   expect(openByDefault(t({ stopBlocks: 2, status: 'AWAITING-HUMAN' })).checks).toBe(false)
-  expect(openByDefault(t({ status: 'HALTED' })).rounds).toBe(true)
+  expect(openByDefault(t({ status: 'HALTED', round: 2 })).rounds).toBe(true)
 })
 
 test('the band names what is wrong, briefly', () => {
@@ -1724,8 +1790,8 @@ describe('findings tree helpers', () => {
   const rounds = (...texts: string[]) => texts.map((t, i) => roundKept(i + 1, t, '', null))
   const runs = (ends: string[], ...texts: string[]) => texts.map((t, i) => roundKept(i + 1, t, '', ends[i] ?? null))
   const states = (v: FindingsView | null) => (v?.findings ?? []).map(f => `${f.state} ${f.path}:${f.line} r${f.round}${f.fixedBy === null ? '' : `>${f.fixedBy}`}`)
-  // Width as the card draws it: code points, a Private Use Area icon as 2.
-  const width = (text: string) => [...text].reduce((n, c) => n + (/[\uE000-\uF8FF\u{F0000}-\u{FFFFD}]/u.test(c) ? 2 : 1), 0)
+  // Width as the terminal draws it: code points, a Private Use Area icon or an East Asian wide or fullwidth character as 2.
+  const width = (text: string) => [...text].reduce((n, c) => n + (TWO_CELLS.test(c) ? 2 : 1), 0)
   const rowText = (r: TreeRow) => r.parts.map(p => p.text).join('')
   const finding = (path: string, line: number | null, tag: TreeFinding['tag'], title: string, extra: Partial<TreeFinding> = {}): TreeFinding =>
     ({ path, line, tag, title, confidence: null, security: null, state: 'open', round: 1, fixedBy: null, ...extra })
@@ -2215,8 +2281,8 @@ const treeButtons = async (pane: Drawn) => (await pane.findAll({ type: 'Button' 
 const treeKeys = async (pane: Drawn) => (await treeButtons(pane)).map(b => b.key ?? '')
 const rowOf = async (pane: Drawn, key: string) => (await pane.find({ type: 'Button', key }))?.text
 const allRows = async (pane: Drawn) => (await treeButtons(pane)).map(b => b.text)
-// Width as the card draws it: code points, a Private Use Area icon as 2.
-const cols = (text: string) => [...text].reduce((n, c) => n + (/[\uE000-\uF8FF\u{F0000}-\u{FFFFD}]/u.test(c) ? 2 : 1), 0)
+// Width as the terminal draws it: code points, a Private Use Area icon or an East Asian wide or fullwidth character as 2.
+const cols = (text: string) => [...text].reduce((n, c) => n + (TWO_CELLS.test(c) ? 2 : 1), 0)
 // A Nerd Font icon (a Private Use Area code point), and a row with its icons and their spaces taken out.
 const PUA = /[\uE000-\uF8FF\u{F0000}-\u{FFFFD}]/u
 const bare = (text: string) => text.replace(/[\uE000-\uF8FF\u{F0000}-\u{FFFFD}] /gu, '')
@@ -8586,7 +8652,7 @@ test("the run's end is announced with the task's status", async ($, on) => {
   seen.session = 'sess-b'
   files[STATE_MD] = calm('HALTED')
   await again()
-  expect(seen.toasts).toEqual(['export-csv: HALTED after the round cap; see the post-mortem'])
+  expect(seen.toasts).toEqual(['export-csv: HALTED; see the post-mortem'])
   expect(seen.toastMs).toEqual([undefined])
   expect(seen.notified).toEqual([])
 
@@ -8811,7 +8877,7 @@ test('outside a run the toasts read as before and nothing is announced', async (
   }
   expect(seen.toasts).toEqual([
     'export-csv: review converged',
-    'export-csv: HALTED after the round cap; see the post-mortem',
+    'export-csv: HALTED; see the post-mortem',
     'export-csv: ESCALATED: the Stop-hook checks failed 3 times',
     'export-csv: READY for /quorum:pr-draft',
     'export-csv: waiting for your review',
@@ -10092,7 +10158,7 @@ test('the Plan pane rereads the plan when the plan skill waits for the saved fil
   on('agent.spawn', (_, e) => ({ model: 'claude-opus-5-5', agentId: e.tool_use_id }))
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   const steps = async () => written.last()?.value?.view?.plan.steps.map(s => s.n)
-  expect(written.last()?.shape).toBe('plantab-3')
+  expect(written.last()?.shape).toBe('plantab-4')
   expect(await steps()).toEqual([1, 2, 3, 4])
 
   // The hook saves plan.md with no Write event; the skill's wait for it rereads it.
@@ -10289,7 +10355,7 @@ test('the Plan header links plan.html with a copy button while the page exists',
   // The task root holds a space, so the href shows its percent-encoding (%20) while the copy is the path as it is.
   const seen = world(on, files, '/my repo')
   await $.session.start({ cwd: '/my repo', surface: 'terminal', isInteractive: true })
-  expect(written.last()?.shape).toBe('plantab-3')
+  expect(written.last()?.shape).toBe('plantab-4')
   expect(written.last()?.value?.view?.html).toBe('/my repo/.tasks/export-csv/plan.html')
   const fileLinks = async (pane: Awaited<ReturnType<typeof planDrawn>>['pane']) => (await pane.findAll({ type: 'Link' }))
     .filter(l => String(l.props.href).startsWith('file:')).map(l => [l.props.href, l.props.label])
@@ -10504,24 +10570,23 @@ const boxRows = (w: { rows: PlanRow[] }, keys: RegExp) => w.rows.filter(r => key
 async function openEveryPlanFold($: Engine) {
   for (let pass = 0; pass < 20; pass++) {
     const pane = await $.ui.mount(planPaneAt())
-    const folded = (await pane.findAll({ type: 'Button' })).find(b => typeof b.props.label === 'string' && b.props.label.endsWith(', folded'))
+    const folded = (await pane.findAll({ type: 'Button' })).find(b => typeof b.props.label === 'string' && /, folded(, has a note)?$/.test(b.props.label))
     if (folded?.key) await pane.press({ key: folded.key })
     await pane.unmount()
     if (!folded) return
   }
   throw new Error('folds never all opened')
 }
-const PLAN_TITLES = ['Export the report as CSV', 'Ticket', 'The plan', 'Criteria', 'Decide', 'Top risks', 'More']
+const PLAN_TITLES = ['Export the report as CSV', 'Ticket', 'The plan', 'Criteria', 'Decide', 'Top risks', 'More', 'Notes']
 
-test('the Plan pane draws its boxes in the page order with no note box', async ($, on) => {
+test('the Plan pane draws its boxes in the page order, the Notes box last', async ($, on) => {
   const files = planRepo()
   world(on, files)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   let w = await planWalk($, 90)
   expect(w.boxes.map(b => b.first)).toEqual(PLAN_TITLES)
-  expect(w.boxes.map(b => b.key)).toEqual(['plan:header', 'plan:ticket', 'plan:plan', 'plan:criteria', 'plan:decide', 'plan:risks', 'plan:more'])
+  expect(w.boxes.map(b => b.key)).toEqual(['plan:header', 'plan:ticket', 'plan:plan', 'plan:criteria', 'plan:decide', 'plan:risks', 'plan:more', 'plan:notes'])
   expect(w.boxes.every(b => b.border === 'round' && b.bold)).toBe(true)
-  expect(await w.pane.findAll({ type: 'Input' })).toEqual([])
   await w.pane.unmount()
 
   // Without ticket.md there is no Ticket box; with Decide `none` and no risks, no Decide or Top risks box.
@@ -10529,9 +10594,278 @@ test('the Plan pane draws its boxes in the page order with no note box', async (
   files['.tasks/export-csv/plan.md'] = PLAN_TAB.replace(/- \*\*Decide:\*\*.*/, '- **Decide:** none').replace(/## Risks and open questions\n(- .*\n)+/, '## Risks and open questions\n- none\n')
   await rereadTask($)
   w = await planWalk($, 90)
-  expect(w.boxes.map(b => b.first)).toEqual(['Export the report as CSV', 'The plan', 'Criteria', 'More'])
+  expect(w.boxes.map(b => b.first)).toEqual(['Export the report as CSV', 'The plan', 'Criteria', 'More', 'Notes'])
   expect(w.boxes.every(b => b.border === 'round' && b.bold)).toBe(true)
-  expect(await w.pane.findAll({ type: 'Input' })).toEqual([])
+  await w.pane.unmount()
+})
+
+// ---- Notes in the Plan pane: a box under each open step and one for the whole plan, saved to plan-notes.md
+
+const NOTES_MD = '.tasks/export-csv/plan-notes.md'
+const NOTES_PATH = `/repo/${NOTES_MD}`
+const NOTE_PLACEHOLDER = 'sent to the planner with Revise · saved in .tasks/export-csv/plan-notes.md'
+// A box's error row for the world's refused write: the engine puts its own prefix (`quorum: $.fs.write: `) before the
+// refusal's message.
+const DENIED = (what: string) => new RegExp(`^${what} not saved: (.+: )?EACCES: permission denied$`)
+// Type `text` into the Plan pane's Input `key` (Enter by default), let the save settle, and unmount.
+async function typeNote($: Engine, key: string, text: string, kind: 'submit' | 'change' = 'submit') {
+  const pane = await $.ui.mount(planPaneAt())
+  await pane.input({ key, text, kind })
+  await settle()
+  await pane.unmount()
+}
+// The Plan pane's Box `key` as drawn at `columns`: its children's types, keys, texts and values, and the pane (unmount
+// it).
+async function noteBox($: Engine, key: string, columns = 90) {
+  const pane = await $.ui.mount(planPaneAt(columns))
+  const box = await pane.find({ type: 'Box', key })
+  const kids = (box?.children ?? []).filter(isDrawing) as (Drawing & { type?: string })[]
+  return { pane, kids: kids.map(c => ({ type: c.type, key: c.props?.key, text: drawingText(c), value: c.props?.value })) }
+}
+
+test('cellWidth counts East Asian wide and fullwidth characters as two cells', () => {
+  expect(cellWidth('中文')).toBe(4)
+  expect(cellWidth('ＡＢ')).toBe(4)
+  expect(cellWidth('ｱ')).toBe(1)
+  expect(cellWidth('「かな」、カナ。한글　')).toBe(22)
+  expect(cutEnd('中'.repeat(10), 7)).toBe('中中中…')
+  // The test-local rule agrees.
+  for (const s of ['中文', 'ＡＢ', 'ｱ', '「かな」、カナ。한글　', 'naïve😀😀😀']) expect(cols(s)).toBe(cellWidth(s))
+  // Emoji stay one cell.
+  expect(cutEnd('naïve😀😀😀', 7)).toBe('naïve😀…')
+  expect(cutMiddle(`${'😀'.repeat(20)}.md`, 10)).toBe('😀😀😀…😀😀😀.md')
+})
+
+test('the Plan pane shows a note box under each open step and a Notes box only while PLANNING', async ($, on) => {
+  const CJK = '中文標題'.repeat(10)
+  const LONG = Array.from({ length: 80 }, (_, i) => `line ${String(i).padStart(2, '0')} ${'x'.repeat(42)}`).join('\n')
+  expect(LONG.length).toBeGreaterThan(4000)
+  const files = planRepo('PLANNING', PLAN_TAB.replace('**Name the columns**', `**${CJK}**`))
+  files[NOTES_MD] = [
+    '# Plan notes: export-csv',
+    '',
+    '## Step 1: Add the CSV route',
+    '  raw \u001b[31mred\u0007 bell\u009b end',
+    '',
+    '## Step 2: Use the writer',
+    '  Quote the header row too.',
+    '  ## Step 9: fake',
+    '',
+    '## Step 4: Document the route',
+    ...LONG.split('\n').map(l => `  ${l}`),
+    '',
+    '## Whole plan',
+    '  Keep the route behind the flag.',
+    '',
+  ].join('\n')
+  world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await openEveryPlanFold($)
+  for (const columns of [50, 90]) {
+    const w = await planWalk($, columns)
+    const inputs = await w.pane.findAll({ type: 'Input' })
+    expect(inputs.map(i => i.key)).toEqual(['note-step-1', 'note-step-2', 'note-step-3', 'note-step-4', 'note-whole'])
+    expect(inputs.map(i => i.props.label)).toEqual(['Note on step 1', 'Note on step 2', 'Note on step 3', 'Note on step 4', 'Note on the whole plan'])
+    for (const i of inputs) {
+      expect(i.props.rows).toBe(3)
+      expect(i.props.placeholder).toBe(NOTE_PLACEHOLDER)
+    }
+    const value = (key: string) => inputs.find(i => i.key === key)?.props.value
+    // Each box holds its saved note: control bytes gone, a heading-like line as text, a long note whole.
+    expect(value('note-step-1')).toBe('raw [31mred bell end')
+    expect(value('note-step-2')).toBe('Quote the header row too.\n## Step 9: fake')
+    expect(value('note-step-3')).toBe('')
+    expect(value('note-step-4')).toBe(LONG)
+    expect(value('note-whole')).toBe('Keep the route behind the flag.')
+    // Each step's box ends its open detail, inside a `planrow:` Box indented as the detail is.
+    for (const n of [1, 2, 3, 4]) {
+      const at = w.rows.findIndex(r => r.key === `planrow:step:${n}:note`)
+      expect(at).toBeGreaterThan(0)
+      expect(w.rows[at]?.margin).toBe(2)
+      expect(w.rows[at + 1]?.key).toBe(n === 4 ? 'planrow:crit:title' : `planrow:export-csv:plan:step:${n + 1}`)
+    }
+    // The Notes box comes after More: its bold title, the count, then the whole-plan box.
+    expect(w.boxes.map(b => b.key).slice(-2)).toEqual(['plan:more', 'plan:notes'])
+    expect(boxRows(w, /^planrow:notes:/)).toEqual(['Notes', '✎ 4 notes pending'])
+    const notesBox = await w.pane.find({ type: 'Box', key: 'plan:notes' })
+    const last = ((notesBox?.children ?? []).filter(isDrawing) as (Drawing & { type?: string })[]).pop()
+    expect([last?.type, last?.props?.key]).toEqual(['Input', 'note-whole'])
+    // A step with a note shows ✎ after its number and says so in its fold label.
+    const labels = (await w.pane.findAll({ type: 'Button' })).map(b => String(b.props.label))
+    expect(boxRows(w, /^planrow:export-csv:plan:step:2$/)).toEqual(['▾ 2. ✎ Use the writer'])
+    expect(labels).toContain('2. Use the writer, open, has a note')
+    expect(labels).toContain('4. Document the route, open, has a note')
+    expect(labels.filter(l => l.startsWith('3. ')).map(l => l.endsWith(', open'))).toEqual([true])
+    // No control byte reaches a drawn string, and every row fits, the CJK title cut by the cells it takes.
+    expect(w.leaves.filter(l => /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/.test(l.text))).toEqual([])
+    const over = w.rows.filter(r => r.margin + r.gaps + cols(r.text) > columns - 4).map(r => `${r.key} (${r.margin}+${r.gaps}+${cols(r.text)}): ${r.text}`)
+    expect(over).toEqual([])
+    if (columns === 50) expect(boxRows(w, /^planrow:export-csv:plan:step:3$/)[0]?.endsWith('…')).toBe(true)
+    await w.pane.unmount()
+  }
+
+  // One note is counted in the singular, and with no notes file the box says so.
+  files[NOTES_MD] = PLAN_NOTES.replace(/## Whole plan[\s\S]*/, '')
+  await rereadTask($)
+  let w = await planWalk($, 50)
+  expect(boxRows(w, /^planrow:notes:/)).toEqual(['Notes', '✎ 1 note pending'])
+  await w.pane.unmount()
+  delete files[NOTES_MD]
+  await rereadTask($)
+  w = await planWalk($, 50)
+  expect(boxRows(w, /^planrow:notes:/)).toEqual(['Notes', 'no notes yet'])
+  await w.pane.unmount()
+
+  // BUILDING: no note box, no Notes box and no ✎, whatever the notes file holds.
+  files[NOTES_MD] = PLAN_NOTES
+  files['.tasks/export-csv/state.md'] = state('BUILDING')
+  await rereadTask($)
+  for (const columns of [50, 90]) {
+    w = await planWalk($, columns)
+    expect(await w.pane.findAll({ type: 'Input' })).toEqual([])
+    expect(w.boxes.map(b => b.key)).not.toContain('plan:notes')
+    expect(w.rows.filter(r => r.text.includes('✎'))).toEqual([])
+    expect((await w.pane.findAll({ type: 'Button' })).filter(b => String(b.props.label).includes('has a note'))).toEqual([])
+    await w.pane.unmount()
+  }
+})
+
+test('a note save reads the notes file first and writes only plan-notes.md', async ($, on) => {
+  const files = planRepo()
+  files[NOTES_MD] = PLAN_NOTES
+  const seen = world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await pressPlanFold($, 'export-csv:plan:step:2')
+  const notesLog = () => seen.fsLog.filter(l => l.endsWith('/plan-notes.md'))
+  const saved = () => files[NOTES_PATH] ?? ''
+
+  // (a) A submit reads the file, then writes it, at the task root.
+  seen.fsLog = []
+  await typeNote($, 'note-step-2', 'Quote every field.')
+  expect(notesLog()).toEqual([`read ${NOTES_PATH}`, `write ${NOTES_PATH}`])
+  expect(saved()).toBe('# Plan notes: export-csv\n\n## Step 2: Use the writer\n  Quote every field.\n\n## Whole plan\n  Keep the route behind the flag.\n')
+
+  // (b) A section another writer added since the last refresh is kept.
+  files[NOTES_PATH] = saved().replace('## Step 2', '## Step 1: Add the CSV route\n  From another session.\n\n## Step 2')
+  seen.fsLog = []
+  await typeNote($, 'note-whole', 'Ship it.')
+  expect(notesLog()).toEqual([`read ${NOTES_PATH}`, `write ${NOTES_PATH}`])
+  expect(saved()).toContain('## Step 1: Add the CSV route\n  From another session.\n')
+  expect(saved()).toContain('## Whole plan\n  Ship it.\n')
+
+  // (c) A missing file is found by fs.exists, not by the read's message, and the save starts the file.
+  delete files[NOTES_PATH]
+  seen.readFails[NOTES_PATH] = 'gone'
+  seen.fsLog = []
+  await typeNote($, 'note-step-2', 'Fresh.')
+  expect(notesLog()).toEqual([`read ${NOTES_PATH}`, `exists ${NOTES_PATH}`, `write ${NOTES_PATH}`])
+  expect(saved()).toBe('# Plan notes: export-csv\n\n## Step 2: Use the writer\n  Fresh.\n')
+  delete seen.readFails[NOTES_PATH]
+
+  // (d) A refused write: the row under step 2's box names it, and the box keeps the text; another box's save leaves
+  // it; its own save clears it.
+  seen.writeFails = 'EACCES: permission denied'
+  await typeNote($, 'note-step-2', 'Typed text')
+  let box = await noteBox($, 'planrow:step:2:note')
+  expect(box.kids.map(k => k.type)).toEqual(['Input', 'Text'])
+  expect(box.kids[0]?.value).toBe('Typed text')
+  expect(box.kids[1]?.text).toMatch(DENIED('note on step 2'))
+  expect(box.kids[1]?.type === 'Text' && (await box.pane.find({ type: 'Text', text: /^note on step 2 not saved/ }))?.props.color).toBe('error')
+  expect(saved()).toBe('# Plan notes: export-csv\n\n## Step 2: Use the writer\n  Fresh.\n')
+  await box.pane.unmount()
+  // At 50 columns the row wraps to the box, one Text per line.
+  box = await noteBox($, 'planrow:step:2:note', 50)
+  expect(box.kids.map(k => k.type)).toEqual(['Input', 'Text', 'Text'])
+  expect(box.kids.slice(1).map(k => k.text).join(' ')).toMatch(DENIED('note on step 2'))
+  await box.pane.unmount()
+  seen.writeFails = ''
+  await typeNote($, 'note-whole', 'Whole ok.')
+  expect(saved()).toContain('## Whole plan\n  Whole ok.\n')
+  box = await noteBox($, 'planrow:step:2:note')
+  expect(box.kids.map(k => k.type)).toEqual(['Input', 'Text'])
+  expect(box.kids[1]?.text).toMatch(DENIED('note on step 2'))
+  expect(await box.pane.find({ text: /note on the whole plan not saved/ })).toBeUndefined()
+  await box.pane.unmount()
+  await typeNote($, 'note-step-2', 'Typed text')
+  box = await noteBox($, 'planrow:step:2:note')
+  expect(box.kids.map(k => k.type)).toEqual(['Input'])
+  expect(box.kids[0]?.value).toBe('Typed text')
+  expect(saved()).toContain('## Step 2: Use the writer\n  Typed text\n')
+  await box.pane.unmount()
+
+  // (e) The whole-plan box's error follows its own Input, and no step's row shows.
+  seen.writeFails = 'EACCES: permission denied'
+  await typeNote($, 'note-whole', 'Again.')
+  box = await noteBox($, 'plan:notes')
+  const at = box.kids.findIndex(k => k.key === 'note-whole')
+  expect(box.kids[at]?.value).toBe('Again.')
+  expect(box.kids[at + 1]?.text).toMatch(DENIED('note on the whole plan'))
+  expect(await box.pane.find({ text: /note on step/ })).toBeUndefined()
+  await box.pane.unmount()
+  seen.writeFails = ''
+
+  // (f) A read refused for a reason other than a missing file writes nothing.
+  seen.readFails[NOTES_PATH] = 'EIO: i/o error'
+  const before = saved()
+  seen.fsLog = []
+  await typeNote($, 'note-step-2', 'Kept text')
+  expect(notesLog().filter(l => l.startsWith('write'))).toEqual([])
+  expect(saved()).toBe(before)
+  box = await noteBox($, 'planrow:step:2:note')
+  expect(box.kids.map(k => k.type)).toEqual(['Input', 'Text'])
+  expect(box.kids[1]?.text).toMatch(/^note on step 2 not saved: (.+: )?EIO: i\/o error$/)
+  expect(box.kids[0]?.value).toBe('Kept text')
+  await box.pane.unmount()
+
+  // (g) Every note box submits as `save note`, and nothing but plan-notes.md was written.
+  const pane = await $.ui.mount(planPaneAt())
+  const inputs = await pane.findAll({ type: 'Input' })
+  expect(inputs.length).toBe(2)
+  expect(inputs.every(i => i.props.submitLabel === 'save note')).toBe(true)
+  await pane.unmount()
+  expect(seen.writes.length).toBeGreaterThan(0)
+  expect(seen.writes.filter(p => p !== NOTES_PATH)).toEqual([])
+})
+
+test('a half-typed note survives a redraw of the Plan pane', async ($, on) => {
+  const written = planTabWrites(on)
+  const files = planRepo()
+  world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await pressPlanFold($, 'export-csv:plan:step:2')
+  const pane = await $.ui.mount(planPaneAt())
+  await pane.input({ key: 'note-step-2', text: 'half a thou', kind: 'change' })
+  const was = written.last()
+  await rereadTask($)
+  expect(written.last()).not.toBe(was)
+  expect((await pane.find({ type: 'Input', key: 'note-step-2' }))?.props.value).toBe('half a thou')
+  await pane.unmount()
+  const again = await $.ui.mount(planPaneAt())
+  expect((await again.find({ type: 'Input', key: 'note-step-2' }))?.props.value).toBe('half a thou')
+  await again.unmount()
+})
+
+test('a refresh that read the notes file before a save keeps the saved note', async ($, on) => {
+  // Armed, it holds a refresh at its write of the run, after it read plan-notes.md and before it writes the Plan tab.
+  const hold = heldWrites(on, 'run')
+  const files = planRepo()
+  files[NOTES_MD] = PLAN_NOTES
+  world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await pressPlanFold($, 'export-csv:plan:step:3')
+  hold.isArmed = true
+  const reread = rereadTask($)
+  for (let i = 0; i < 50 && hold.release === null; i++) await settle()
+  expect(hold.release).not.toBeNull()
+  await typeNote($, 'note-step-3', 'Name every column.')
+  expect(files[NOTES_PATH]).toContain('## Step 3: Name the columns\n  Name every column.\n')
+  hold.release?.()
+  await reread
+  const pane = await $.ui.mount(planPaneAt())
+  expect((await pane.find({ type: 'Input', key: 'note-step-3' }))?.props.value).toBe('Name every column.')
+  await pane.unmount()
+  const w = await planWalk($, 90)
+  expect(boxRows(w, /^planrow:notes:/)).toEqual(['Notes', '✎ 3 notes pending'])
   await w.pane.unmount()
 })
 
@@ -10794,4 +11128,360 @@ test('every Plan pane fold has a label naming its row and state and marks carry 
   const dash = await $.ui.mount(ON_TERMINAL)
   expect((await dash.find({ type: 'Button', key: 'plan-open' }))?.props.label).toBe('Plan')
   await dash.unmount()
+})
+
+// ---- The approval frame: a summary of the plan drawn above the plan skill's approval question
+
+// The plan skill's approval call (requirement 1), as the dialog draws it.
+const APPROVAL_QUESTIONS = [{
+  question: 'Approve the plan for export-csv?',
+  header: 'Approve plan',
+  multiSelect: false,
+  options: [
+    { label: 'Approve', description: 'Then confirms any check file it unlocks' },
+    { label: 'Revise', description: 'Sends your Plan tab notes to the planner, or asks what to change' },
+    { label: 'Change the spec', description: 'Sets the plan aside and halts the task for /quorum:spec-and-eval --redesign' },
+  ],
+}]
+type DialogSurface = 'terminal' | 'desktop'
+// The AskUserQuestion dialog, the approval call unless `o` gives it another source (null for none) or other questions.
+// The kit's mount needs a `plugin` (whose keys its acts press); the hook's `e` for this component carries none.
+const approvalAt = (surface: DialogSurface, o: { source?: string | null; questions?: unknown[] } = {}) => ({
+  plugin: 'quorum',
+  component: 'AskUserQuestion',
+  requestId: 'toolu_approve',
+  surface,
+  props: { tool: 'AskUserQuestion', questions: o.questions ?? APPROVAL_QUESTIONS, ...(o.source === null ? {} : { metadataSource: o.source ?? 'quorum-plan-approval' }) },
+}) as unknown as Parameters<Engine['ui']['mount']>[0]
+type Tree = { type?: string; props?: Record<string, unknown>; children?: unknown[] }
+// Every element of a tree, its root first.
+const elementsOf = (n: unknown): Tree[] => (isDrawing(n) ? [n as Tree, ...((n as Tree).children ?? []).flatMap(elementsOf)] : [])
+// The 40-column lines a row wraps to, as the terminal wraps it: greedily by word, each word's width counted by `cols`,
+// the spaces between two words on one line counted as written (a row's leading spaces with its first word), a break
+// dropping the spaces it falls on, and a word wider than 40 split.
+function lines40(row: string): number {
+  const parts = row.split(/( +)/)
+  let lines = 1
+  let cur = 0
+  let gap = 0
+  for (const [i, part] of parts.entries()) {
+    if (i % 2 === 1) {
+      gap = part.length
+      continue
+    }
+    if (part === '') {
+      if (i === 0) cur = 0
+      continue
+    }
+    const w = cols(part)
+    if (cur + gap + w <= 40) cur += gap + w
+    else if (w <= 40) {
+      lines++
+      cur = w
+    } else {
+      // Too wide for a line: split, its first piece after the gap if any room is left.
+      if (cur + gap >= 40) {
+        lines++
+        cur = 0
+      } else cur += gap
+      for (const c of part) {
+        if (cur + cols(c) > 40) {
+          lines++
+          cur = 0
+        }
+        cur += cols(c)
+      }
+    }
+    gap = 0
+  }
+  return lines
+}
+// A mounted dialog's tree as last drawn: the root, its children, the frame's rows (each child but the engine node,
+// its strings joined), the 40-column lines they take, and how many engine nodes the whole tree holds.
+async function readFrame(d: { drawn: () => Promise<unknown> }) {
+  const root = (await d.drawn()) as Tree
+  const all = elementsOf(root)
+  const kids = root.type === 'engine' ? [] : ((root.children ?? []).filter(isDrawing) as Tree[])
+  const rows = kids.filter(k => k.type !== 'engine').map(drawingText)
+  return { root, all, kids, rows, lines: rows.reduce((n, r) => n + lines40(r), 0), engines: all.filter(e => e.type === 'engine').length }
+}
+async function frameAt($: Engine, surface: DialogSurface, o: { source?: string | null; questions?: unknown[] } = {}) {
+  const d = await $.ui.mount(approvalAt(surface, o))
+  const f = await readFrame(d)
+  await d.unmount()
+  return f
+}
+// A plan for the frame's fixtures: three steps, the Approach, Decide lines, Checks changes paths and first risk given.
+type FrameFix = { approach: string; decide?: string[]; checks?: string[]; risk?: string; ticket?: boolean; files?: boolean }
+const framePlan = (o: FrameFix) => [
+  '# Plan: Export the report as CSV',
+  '',
+  '- **Slug:** `export-csv`',
+  '- **Risk tier:** MEDIUM',
+  `- **Approach:** ${o.approach}`,
+  '',
+  '## At a glance',
+  ...(o.decide ?? ['none']).map(d => `- **Decide:** ${d}`),
+  '',
+  '## Steps',
+  '1. **Add the CSV route** — `app/report.py` · requirements: 1',
+  '   - Why: the report needs a route.',
+  '2. **Use the writer** — `app/report.py`, `tests/test_report.py` · requirements: 2',
+  '   - Why: the csv writer quotes commas.',
+  '3. **Name the columns** — `README.md` · requirements: 3',
+  '   - Why: the first row names the columns.',
+  '',
+  '## Checks changes',
+  ...((o.checks ?? []).length > 0 ? (o.checks ?? []).map(c => `- \`${c}\`: runs the new test file.`) : ['- None']),
+  '',
+  '## Risks and open questions',
+  `- ${o.risk ?? 'A large report is slow (step 1).'}`,
+  '',
+].join('\n')
+// The export-csv task at PLANNING with that plan, plan review round 2's survivors (1 IMPORTANT), and ticket.md and
+// files.tsv unless left out.
+function frameRepo(o: FrameFix): Record<string, string> {
+  const files = planRepo('PLANNING', framePlan(o))
+  if (o.ticket === false) delete files['.tasks/export-csv/ticket.md']
+  if (o.files === false) delete files['.tasks/export-csv/files.tsv']
+  return files
+}
+const SMALL_FRAME: FrameFix = { approach: 'Three steps.', ticket: false }
+// A NIT kept in plan review round 2, after SURVIVORS_2's IMPORTANT.
+const NIT_SURVIVOR = `
+[NIT] .tasks/export-csv/plan.md:3 — Pattern Category: a nit finding
+Confidence: 70
+ID: N4
+Mechanism: the step's title could be shorter.
+`
+const LONG_DECIDE = 'Ship the route behind a feature flag? (recommended: yes)'
+const SHORT_DECIDE = 'Ship it? (recommended: yes)'
+const CHECKS_ROWS = /^! Checks {3}/
+
+test('the approval frame draws only for the plan approval call and holds the dialog once', async ($, on) => {
+  const files = frameRepo(SMALL_FRAME)
+  const seen = world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  const notified = seen.notified.length
+  const toasts = seen.toasts.length
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const f = await frameAt($, surface)
+    // Rows of Text above the engine's dialog, which is the root's last child and the only engine node.
+    expect(f.root.type).toBe('Box')
+    expect(f.rows.length).toBeGreaterThan(3)
+    expect(f.kids.at(-1)?.type).toBe('engine')
+    expect(f.engines).toBe(1)
+    expect(f.kids.slice(0, -1).every(k => k.type === 'Text')).toBe(true)
+    expect(f.all.filter(e => e.props?.position === 'absolute' || (e.props !== undefined && 'blur' in e.props))).toEqual([])
+  }
+  // No source, another source, or another header: the engine's dialog alone.
+  const other = [{ ...APPROVAL_QUESTIONS[0], header: 'Approve' }]
+  for (const o of [{ source: null }, { source: 'quorum-grilling' }, { questions: other }, { questions: ['Approve plan'] }]) {
+    const f = await frameAt($, 'terminal', o)
+    expect(f.root.type).toBe('engine')
+    expect(f.engines).toBe(1)
+  }
+  // A BUILDING task, or a plan with no steps: the engine's dialog alone.
+  files['.tasks/export-csv/state.md'] = state('BUILDING')
+  await rereadTask($)
+  expect((await frameAt($, 'terminal')).root.type).toBe('engine')
+  files['.tasks/export-csv/state.md'] = state('PLANNING')
+  files['.tasks/export-csv/plan.md'] = NO_STEPS
+  await rereadTask($)
+  expect((await frameAt($, 'terminal')).root.type).toBe('engine')
+  // Drawing it raised no notification and no toast.
+  expect(seen.notified.length).toBe(notified)
+  expect(seen.toasts.length).toBe(toasts)
+})
+
+test('the approval frame shows the title, approach, checks, decide, scope, risk and notes rows', async ($, on) => {
+  // ESC, BEL and a C1 byte in the Approach, a Checks path, a Decide line and the first risk: none is drawn.
+  const files = frameRepo({
+    approach: 'Three steps.\u001b The route first,\u009b then the writer\u0007 and the header row.',
+    decide: ['Ship it\u001b behind a flag\u0007? (recommended: yes)'],
+    checks: ['tests/test_report.py', '.github/workflows/\u001b]0;\u0007ci\u009b.yml'],
+    risk: 'A large\u001b report\u009b is slow\u0007 (step 1).',
+  })
+  world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  let f = await frameAt($, 'desktop')
+  expect(f.rows).toEqual([
+    'Quorum · plan for export-csv · octo/app#12 · MEDIUM · round 2',
+    '  Approach Three steps. The route first,',
+    '           then the writer and the head…',
+    '! Checks   unlocks tests/test_report.py for the build (step 2)',
+    '! Checks   unlocks .github/workflows/]0;ci.yml for the build',
+    '? Decide   Ship it behind a flag? (recommended: yes)',
+    '  Scope    3 steps · 3 files, 1 new · review: 1 important, 0 nits',
+    '  Risk     A large report is slow. (step 1)',
+    '✎ Notes    none · add notes in the Plan tab',
+  ])
+  // The title is bold, each mark its own Text in its colour, and each label dim.
+  const [title, , , checks, , decide, , , notes] = f.kids
+  expect(title?.props?.bold).toBe(true)
+  const part = (row: Tree | undefined, i: number) => (row?.children ?? []).filter(isDrawing)[i] as Tree | undefined
+  expect([part(checks, 0)?.props?.color, drawingText(part(checks, 0))]).toEqual(['error', '!'])
+  expect([part(decide, 0)?.props?.color, drawingText(part(decide, 0))]).toEqual(['warning', '?'])
+  expect([part(notes, 0)?.props?.color, drawingText(part(notes, 0))]).toEqual(['claude', '✎'])
+  expect([part(checks, 1)?.props?.dimColor, drawingText(part(checks, 1))]).toEqual([true, 'Checks   '])
+  // No control byte is drawn, and there is no Changed row.
+  expect(f.rows.filter(r => /[\u0000-\u001f\u007f-\u009f]/.test(r))).toEqual([])
+  expect(f.rows.filter(r => r.includes('Changed'))).toEqual([])
+
+  // Without ticket.md the title has no ticket id; without files.tsv Scope counts no new files.
+  delete files['.tasks/export-csv/ticket.md']
+  delete files['.tasks/export-csv/files.tsv']
+  await rereadTask($)
+  f = await frameAt($, 'desktop')
+  expect(f.rows[0]).toBe('Quorum · plan for export-csv · MEDIUM · round 2')
+  expect(f.rows[6]).toBe('  Scope    3 steps · 3 files · review: 1 important, 0 nits')
+
+  // A NIT survivor and notes on step 2 and the whole plan: Scope counts the nit, Notes names both notes in order.
+  files['.tasks/export-csv/plan-review/round-2/survivors.md'] = SURVIVORS_2.replace('0 NIT', '1 NIT') + NIT_SURVIVOR
+  files[NOTES_PATH] = PLAN_NOTES
+  await rereadTask($)
+  f = await frameAt($, 'desktop')
+  expect(f.rows[6]).toBe('  Scope    3 steps · 3 files · review: 1 important, 1 nit')
+  expect(f.rows.at(-1)).toBe('✎ Notes    2 pending: step 2, whole plan · details in the Plan tab')
+})
+
+test('a note saved while the approval question waits changes the frame count', async ($, on) => {
+  const files = frameRepo(SMALL_FRAME)
+  world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await pressPlanFold($, 'export-csv:plan:step:2')
+  const frame = await $.ui.mount(approvalAt('desktop'))
+  const notesRow = async () => (await readFrame(frame)).rows.at(-1)
+  expect(await notesRow()).toBe('✎ Notes    none · add notes in the Plan tab')
+  // A note on step 2, submitted in the Plan pane while the dialog stays up.
+  await typeNote($, 'note-step-2', 'Quote every field.')
+  expect(files[NOTES_PATH]).toContain('## Step 2: Use the writer')
+  expect(await notesRow()).toBe('✎ Notes    1 pending: step 2 · details in the Plan tab')
+  // The skill takes the notes file away: the next refresh draws none again.
+  delete files[NOTES_PATH]
+  await rereadTask($)
+  expect(await notesRow()).toBe('✎ Notes    none · add notes in the Plan tab')
+  await frame.unmount()
+})
+
+test('the approval frame fits 12 terminal rows counted at 40 columns in the cut order', async ($, on) => {
+  const files = frameRepo(SMALL_FRAME)
+  world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  // Mount the fixture's frame at desktop, where every row is drawn, and at terminal.
+  const both = async (o: FrameFix) => {
+    for (const k of Object.keys(files)) delete files[k]
+    Object.assign(files, frameRepo(o))
+    await rereadTask($)
+    return { desktop: await frameAt($, 'desktop'), terminal: await frameAt($, 'terminal') }
+  }
+  const noMarkdown = (f: { all: Tree[] }) => expect(f.all.filter(e => e.type === 'Markdown')).toEqual([])
+  const fits = (f: { rows: string[]; lines: number }) => {
+    expect(f.lines).toBeLessThanOrEqual(12)
+    expect(f.rows.filter(r => r.trim() === '')).toEqual([])
+  }
+
+  // Big: three Checks files, three Decide lines (one of them CJK), a 300-character Approach half of CJK, and a CJK
+  // first risk.
+  const cjkApproach = 'Export 导出 the rows 数据行列 '.repeat(20).slice(0, 300)
+  const big = await both({
+    approach: cjkApproach,
+    decide: [LONG_DECIDE, 'Write the header row from the column names? (recommended: yes)', '是否把每一个字段都加上引号，而不只是含有逗号的字段？ (recommended: no)'],
+    checks: ['.github/workflows/ci.yml', 'tests/test_report.py', '.claude/hooks/verify-completion.sh'],
+    risk: '大型报表的导出很慢，需要按行分批写出所有数据 (step 1)',
+  })
+  expect(big.desktop.lines).toBeGreaterThan(12)
+  expect(big.desktop.rows.filter(r => r.startsWith('  Approach'))).toHaveLength(1)
+  expect(big.desktop.rows.filter(r => /^ {11}\S/.test(r))).toHaveLength(1)
+  expect(big.desktop.rows.filter(r => r.startsWith('  Risk '))).toHaveLength(1)
+  expect(big.desktop.rows.filter(r => r.startsWith('✎ Notes'))).toHaveLength(1)
+  fits(big.terminal)
+  expect(big.terminal.rows[0]?.startsWith('Quorum · plan for export-csv')).toBe(true)
+  expect(big.terminal.rows.filter(r => /^ {11}\S/.test(r))).toEqual([])
+  expect(big.terminal.rows.filter(r => r.startsWith('  Approach'))).toHaveLength(1)
+  expect(big.terminal.rows.filter(r => r.startsWith('  Risk '))).toEqual([])
+  // Scope and Risk share the Scope row, cut to one line past where the risk starts.
+  expect(big.terminal.rows.filter(r => r.startsWith('  Scope    3 steps · 3 files, 1 new · r') && r.endsWith('…'))).toHaveLength(1)
+  expect(big.terminal.rows.filter(r => r.startsWith('✎ Notes'))).toEqual([])
+  expect(big.terminal.rows.filter(r => CHECKS_ROWS.test(r))).toHaveLength(3)
+  expect(big.terminal.rows.filter(r => r.startsWith('? Decide'))).toHaveLength(3)
+  for (const r of big.terminal.rows) expect(cols(r)).toBeLessThanOrEqual(40)
+  noMarkdown(big.terminal)
+  noMarkdown(big.desktop)
+
+  // Approach only: over 12 with the Approach on two rows; at terminal one Approach row is enough.
+  const approachOnly = await both({ approach: 'Three steps. The route first, then the writer and the header row.', decide: [LONG_DECIDE, LONG_DECIDE], risk: 'Slow.' })
+  expect(approachOnly.desktop.lines).toBeGreaterThan(12)
+  expect(approachOnly.desktop.rows.filter(r => r.startsWith('  Approach'))).toHaveLength(1)
+  expect(approachOnly.desktop.rows.filter(r => /^ {11}\S/.test(r))).toHaveLength(1)
+  fits(approachOnly.terminal)
+  expect(approachOnly.terminal.rows.filter(r => /^ {11}\S/.test(r))).toEqual([])
+  expect(approachOnly.terminal.rows.filter(r => r.startsWith('  Approach'))).toEqual(['  Approach Three steps. The route first…'])
+  expect(approachOnly.terminal.rows.filter(r => r.startsWith('  Risk '))).toHaveLength(1)
+  expect(approachOnly.terminal.rows.filter(r => r.startsWith('✎ Notes'))).toHaveLength(1)
+  noMarkdown(approachOnly.terminal)
+
+  // Merge: still over 12 with the Approach on one row, and within 12 once Scope and Risk share a row.
+  const merge = await both({ approach: 'Three steps. The route first, then the writer and the header row.', decide: [LONG_DECIDE, LONG_DECIDE, SHORT_DECIDE], risk: 'Slow.', files: false })
+  expect(merge.desktop.lines).toBeGreaterThan(13)
+  fits(merge.terminal)
+  expect(merge.terminal.rows.filter(r => r.startsWith('  Scope'))).toEqual(['  Scope    3 steps · 3 files · review: 1 important, 0 nits · risk: Slow.'])
+  expect(merge.terminal.rows.filter(r => r.startsWith('  Risk '))).toEqual([])
+  expect(merge.terminal.rows.filter(r => r.startsWith('✎ Notes'))).toHaveLength(1)
+  noMarkdown(merge.terminal)
+
+  // Notes: still over 12 once Scope and Risk share a row, and within 12 once the Notes row goes, so no row is cut.
+  const notesCut = await both({ approach: 'Three steps. The route first, then the writer and the header row.', decide: [LONG_DECIDE, LONG_DECIDE, SHORT_DECIDE, SHORT_DECIDE], risk: 'Slow.', files: false })
+  fits(notesCut.terminal)
+  expect(notesCut.terminal.rows.filter(r => r.startsWith('  Scope'))).toEqual(['  Scope    3 steps · 3 files · review: 1 important, 0 nits · risk: Slow.'])
+  expect(notesCut.terminal.rows.filter(r => r.startsWith('✎ Notes'))).toEqual([])
+  expect(notesCut.terminal.rows.filter(r => r.startsWith('? Decide'))).toEqual(notesCut.desktop.rows.filter(r => r.startsWith('? Decide')))
+  expect(notesCut.terminal.rows.filter(r => r.startsWith('? Decide') && cols(r) > 40)).toHaveLength(2)
+  noMarkdown(notesCut.terminal)
+
+  // Many checks: seven Checks files fold past the third into one row.
+  const seven = Array.from({ length: 7 }, (_, i) => `.github/workflows/check-${i + 1}.yml`)
+  const many = await both({ approach: 'Three steps.', decide: [LONG_DECIDE, LONG_DECIDE, SHORT_DECIDE], checks: seven })
+  expect(many.desktop.lines).toBeGreaterThan(12)
+  expect(many.desktop.rows.filter(r => CHECKS_ROWS.test(r))).toHaveLength(7)
+  fits(many.terminal)
+  const checksRows = many.terminal.rows.filter(r => CHECKS_ROWS.test(r))
+  expect(checksRows).toHaveLength(4)
+  expect(checksRows.slice(0, 3)).toEqual(seven.slice(0, 3).map(p => cutEnd(`! Checks   unlocks ${p} for the build`, 40)))
+  expect(checksRows[3]).toBe('! Checks   and 4 more files')
+  for (const r of many.terminal.rows) expect(cols(r)).toBeLessThanOrEqual(40)
+  expect(many.terminal.root.type).toBe('Box')
+  expect(many.terminal.kids.filter(k => k.type === 'Text').length).toBeGreaterThan(0)
+  expect(many.terminal.kids.at(-1)?.type).toBe('engine')
+
+  // Small: within 12 as it is, so every row is kept unchanged.
+  const small = await both(SMALL_FRAME)
+  expect(small.desktop.lines).toBeLessThanOrEqual(12)
+  expect(small.terminal.rows).toEqual(small.desktop.rows)
+  expect(small.terminal.rows.filter(r => r.startsWith('  Risk '))).toHaveLength(1)
+  expect(small.terminal.rows.filter(r => r.startsWith('✎ Notes'))).toHaveLength(1)
+  noMarkdown(small.terminal)
+
+  // Past 48 lines at desktop: the engine's dialog alone there, while the terminal's cut still fits 12.
+  const many25 = Array.from({ length: 25 }, (_, i) => `.github/workflows/check-${i + 1}.yml`)
+  const huge = await both({ approach: 'Three steps.', checks: many25 })
+  expect(huge.desktop.root.type).toBe('engine')
+  expect(huge.desktop.engines).toBe(1)
+  expect(huge.terminal.root.type).toBe('Box')
+  fits(huge.terminal)
+  expect(huge.terminal.rows.filter(r => CHECKS_ROWS.test(r)).at(-1)).toBe('! Checks   and 22 more files')
+  // fitFrame gives no rows past 48 lines off the terminal, not rows the engine would refuse, and keeps 48 one-line rows
+  // whole.
+  const checksRow = (i: number): pv.FrameRow => ({ kind: 'checks', mark: '!', label: 'Checks', text: `unlocks check-${i + 1}.yml` })
+  const lineRows = (n: number) => Array.from({ length: n }, (_, i) => checksRow(i))
+  expect(pv.fitFrame(lineRows(48), 'desktop')).toEqual(lineRows(48))
+  expect(pv.fitFrame(lineRows(49), 'desktop')).toBeNull()
+})
+
+test('frameLines counts a row\'s 40-column lines by display width', () => {
+  expect(pv.frameLines('a'.repeat(40))).toBe(1)
+  expect(pv.frameLines('a'.repeat(41))).toBe(2)
+  expect(pv.frameLines('中'.repeat(20))).toBe(1)
+  expect(pv.frameLines('中'.repeat(21))).toBe(2)
+  expect(pv.frameLines(`${'a'.repeat(39)} abcdef`)).toBe(2)
 })

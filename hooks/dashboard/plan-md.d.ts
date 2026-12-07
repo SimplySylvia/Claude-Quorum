@@ -2,14 +2,14 @@
 // is plain JavaScript).
 
 import type {
-  ChangedFile, CriteriaRow, FileList, HistoryRow, KeptFinding, ParsedPlan, ParsedStep, PlanCoverage, PlanFile, PlanFinding, PlanStep, PlanView,
+  ChangedFile, CriteriaRow, FileList, HistoryRow, KeptFinding, ParsedPlan, ParsedStep, PlanCoverage, PlanFile, PlanFinding, PlanNote, PlanStep, PlanView,
   Requirement, RiskRow, TicketCriterion, TicketMd,
 } from '../../types'
 
 // The readers' value types are declared in types/index.d.ts, since the plugin's type contract must be self-contained
 // and the Plan pane's atom holds a ParsedPlan; they are re-exported here under the names plan.md readers import.
 export type {
-  ChangeLine, ChangesRound, ContractItem, CoverageRow, Decide, FlowEdge, FlowNode, ParsedPlan, ParsedStep, PlanFile, Risk,
+  ChangeLine, ChangesRound, ContractItem, CoverageRow, Decide, FlowEdge, FlowNode, ParsedPlan, ParsedStep, PlanFile, PlanNote, Risk,
   TestRow, TicketCriterion, TicketMd,
 } from '../../types'
 
@@ -25,6 +25,9 @@ export function keptFindings(text: string): KeptFinding[]
 export function findingsInSpan<T extends { path: string; line: number | null }>(findings: T[], planPath: string, from: number, to: number): T[]
 export function parseTicketMd(text: string): TicketMd | null
 export function parseTicketCriteria(rd: string): TicketCriterion[] | null
+// .tasks/<slug>/plan-notes.md: its notes in file order, and the file's text with one note set, added or removed.
+export function parsePlanNotes(text: string): PlanNote[]
+export function setPlanNote(text: string, at: { slug: string; key: string; title: string }, note: string): string
 // The build waves: lists of step numbers, each step one wave past the steps it depends on and past any wave holding
 // a step that shares one of its paths.
 export function planWaves(steps: Pick<ParsedStep, 'n' | 'dependsOn' | 'files'>[]): number[][]

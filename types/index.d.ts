@@ -364,10 +364,15 @@ export type PlanView = {
   html: string | null
 }
 
+// One note in .tasks/<slug>/plan-notes.md: its key (`step:<n>` or `whole`), the step number (null for the whole plan),
+// the step's title from its heading ('' for the whole plan), and its text without the two-space indent.
+export type PlanNote = { key: string; step: number | null; title: string; text: string }
+
 // The Plan pane's atom: the task it was opened for ('' for none recorded), the view, and `isUp`, whether the pane was
 // last seen placed. A placed open or a refresh's placed listing sets it. A refused or unplaced open, any `ui.close` of
-// the pane, or a refresh that doesn't list it placed clears it.
-export type PlanTab = { openedFor: string; view: PlanView | null; isUp: boolean }
+// the pane, or a refresh that doesn't list it placed clears it. `notes`: the task's plan-notes.md as parsePlanNotes
+// reads it while the task is PLANNING (from a refresh, or from what a note's save wrote), else [].
+export type PlanTab = { openedFor: string; view: PlanView | null; isUp: boolean; notes: PlanNote[] }
 
 // A requirement and the plan steps whose `requirements:` name it (a lettered `4b` counts as 4).
 export type PlanCoverage = { n: string; title: string; steps: number[] }
