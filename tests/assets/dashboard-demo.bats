@@ -72,6 +72,8 @@ state() { CLAUDE_PROJECT_DIR="$DEMO/$1" "$BIN/quorum-state" --task csv-export "$
   [ "$(awk '/^## Flow$/ { f = 1; next } /^## / { f = 0 } f && / -> / { n++ } END { print n + 0 }' "$t/plan.md")" = 3 ]
   [ "$(sed -n '/^## Contract$/,/^## /s/^- \*\*Endpoint:\*\* //p' "$t/plan.md")" = "GET /export.csv" ]
   grep -qxF -- '- **Response (backend):** the rows as CSV with a header row' "$t/plan.md"
+  # the endpoint is the export command's, as step 1 says, so the Contract and the steps describe one export
+  awk '/^1\. /, /^2\. /' "$t/plan.md" | tr '\n' ' ' | grep -qF '`report.py export --serve` answers GET /export.csv'
   # step 1 names the new file and stays backend, and files.tsv marks the file added
   step1=$(grep '^1\. ' "$t/plan.md"); f='`app/export_cli.py`'
   [ "${step1/"$f"/}" != "$step1" ]
