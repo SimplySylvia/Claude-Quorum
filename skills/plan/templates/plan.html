@@ -27,6 +27,7 @@
   --fg-del: #ffa198;
   --border-control: #7d8590;
   --border-focus: #8ab4f8;
+  --border-parallel: #6cb6ff;
   --fg-kind-frontend: #c58af9;
   --fg-kind-backend: #56b6c2;
   --fg-kind-data: #f78c6c;
@@ -107,6 +108,9 @@ pre .del { color: var(--fg-del); }
 .chart .edge path { fill: none; stroke: var(--fg-muted); stroke-width: 1.5; }
 .chart .edge polygon { fill: var(--fg-muted); }
 .chart .edge .label { fill: var(--fg-muted); text-anchor: end; }
+.chart .band rect { fill: var(--bg-card); }
+.chart .band.parallel rect { stroke: var(--border-parallel); stroke-width: 1.5; stroke-dasharray: 6 4; }
+.chart .band-name { fill: var(--fg-muted); font-weight: 600; }
 .contract .endpoint { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 600; margin: 0 0 0.25rem; }
 .contract ul { margin: 0; padding-left: 1.25rem; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }

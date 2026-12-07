@@ -1061,7 +1061,8 @@ cards = steps()
 need([c.attrs["id"] for c in cards] == ["step-1", "step-2", "step-3", "step-4"], "cards: %r" % [c.attrs["id"] for c in cards])
 need(all(c.within(plan) and "open" not in c.attrs for c in cards), "a step card is open or outside The plan")
 titles = ["1. Add the CSV route", "2. Use the writer", "3. Name the columns", "4. Document the route step-four-control"]
-waits = ["", "after step 1", "", "after step 3"]
+waits = ["wave 1 · parallel with step 3", "after step 1 · wave 2 · parallel with step 4", "wave 1 · parallel with step 1",
+         "after step 3 · wave 2 · parallel with step 2"]
 for c, title, wait in zip(cards, titles, waits):
     s = c.elkids()[0]
     need(s.tag == "summary", "%s: no summary first" % c.attrs["id"])
@@ -1289,6 +1290,12 @@ def ends_on(e, b):
 FLOW_EDGES = [("POST /export", "web form", "export api"), ("enqueue", "export api", "job queue"),
               ("job done", "job queue", "audit log"), ("send link", "export api", "mailer"),
               ("delivers", "mailer", "inbox"), ("status", "job queue", "export api")]
+# The visuals fixture's waves arrows, in waveSummary's order: source and target step numbers.
+WAVE_EDGES = [(1, 2), (2, 3)]
+def step_box(boxes, n):
+    found = [b for b in boxes if b["texts"][:1] and b["texts"][0].startswith("%d. " % n)]
+    need(len(found) == 1, "want one box for step %d, found %d" % (n, len(found)))
+    return found[0]
 PY
 )
 
@@ -1380,6 +1387,47 @@ need([e for e in doc.all("svg") if e.attrs.get("id") == "flow-chart"], "the Flow
 PY
 }
 
+@test "the build waves chart draws a band per wave and a summary line" {
+  needs_chrome
+  use_visuals
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<PY
+$CHART_PY
+lanes, boxes, edges = chart("waves-chart")
+svg = byid("waves-chart")
+bands = [g for g in svg.els("g") if "band" in classes(g)]
+need([norm(g.text()) for g in bands] == ["Wave 1", "Wave 2", "Wave 3"], "bands %r" % [norm(g.text()) for g in bands])
+need(["parallel" in classes(g) for g in bands] == [True, False, False], "parallel bands %r" % [classes(g) for g in bands])
+texts = [b["texts"] for b in boxes]
+need(texts == [["1. Add the export button", "frontend, backend"], ["4. Document the export", "docs, ci"],
+               ["2. Serve the export api", "backend"], ["3. Queue the export jobs", "data"]], "step boxes %r" % texts)
+need(len(edges) == 2 and all(e["label"] == "" for e in edges), "arrows %r" % [e["label"] for e in edges])
+wave = byid("waves")
+lines = [p for p in wave.els("p") if "line" in classes(p)]
+need([norm(p.text()) for p in lines] == ["4 steps in 3 waves · 2 can run in parallel"], "summary %r" % [norm(p.text()) for p in lines])
+need(svg.within(wave), "the waves chart is outside the Build waves fold")
+PY
+}
+
+@test "each step card names its wave and the steps it runs beside" {
+  needs_chrome
+  use_visuals
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<'PY'
+want = ["wave 1 · parallel with step 4", "after step 1 · wave 2", "after step 2 · wave 3", "wave 1 · parallel with step 1"]
+got = []
+for c in steps():
+    w = [e for e in c.elkids()[0].els("span") if e.attrs.get("class") == "waits"]
+    need(len(w) == 1, "%s: want one waits span" % c.attrs["id"])
+    got.append(norm(w[0].text()))
+need(got == want, "waits %r" % got)
+PY
+}
+
 @test "chart nodes never overlap and arrows never cross a node" {
   needs_chrome
   use_visuals
@@ -1388,22 +1436,27 @@ PY
   dump_dom "$PAGE"
   dom_py "$DOM" <<PY
 $CHART_PY
+def clean(name, boxes, edges):
+    for i, a in enumerate(boxes):
+        for b in boxes[i + 1:]:
+            apart = a["x"] + a["w"] <= b["x"] or b["x"] + b["w"] <= a["x"] or a["y"] + a["h"] <= b["y"] or b["y"] + b["h"] <= a["y"]
+            need(apart, "%s: %s and %s overlap" % (name, a["texts"][0], b["texts"][0]))
+    for e in edges:
+        pts = e["points"]
+        for (x1, y1), (x2, y2) in zip(pts, pts[1:]):
+            for b in boxes:
+                bx0, bx1, by0, by1 = b["x"], b["x"] + b["w"], b["y"], b["y"] + b["h"]
+                if y1 == y2:
+                    enters = by0 < y1 < by1 and max(min(x1, x2), bx0) < min(max(x1, x2), bx1)
+                else:
+                    enters = bx0 < x1 < bx1 and max(min(y1, y2), by0) < min(max(y1, y2), by1)
+                need(not enters, "%s: %r's segment %r crosses %s" % (name, e["label"], ((x1, y1), (x2, y2)), b["texts"][0]))
 lanes, boxes, edges = chart("flow-chart")
-need(len(boxes) == 6 and len(edges) == 6, "%d boxes %d arrows" % (len(boxes), len(edges)))
-for i, a in enumerate(boxes):
-    for b in boxes[i + 1:]:
-        apart = a["x"] + a["w"] <= b["x"] or b["x"] + b["w"] <= a["x"] or a["y"] + a["h"] <= b["y"] or b["y"] + b["h"] <= a["y"]
-        need(apart, "%s and %s overlap" % (a["texts"][0], b["texts"][0]))
-for e in edges:
-    pts = e["points"]
-    for (x1, y1), (x2, y2) in zip(pts, pts[1:]):
-        for b in boxes:
-            bx0, bx1, by0, by1 = b["x"], b["x"] + b["w"], b["y"], b["y"] + b["h"]
-            if y1 == y2:
-                enters = by0 < y1 < by1 and max(min(x1, x2), bx0) < min(max(x1, x2), bx1)
-            else:
-                enters = bx0 < x1 < bx1 and max(min(y1, y2), by0) < min(max(y1, y2), by1)
-            need(not enters, "%s's segment %r crosses %s" % (e["label"], ((x1, y1), (x2, y2)), b["texts"][0]))
+need(len(boxes) == 6 and len(edges) == 6, "flow: %d boxes %d arrows" % (len(boxes), len(edges)))
+clean("flow", boxes, edges)
+lanes, boxes, edges = chart("waves-chart")
+need(len(boxes) == 4 and len(edges) == 2, "waves: %d boxes %d arrows" % (len(boxes), len(edges)))
+clean("waves", boxes, edges)
 PY
 }
 
@@ -1422,6 +1475,11 @@ for label, src, dst in FLOW_EDGES:
     need(len(e) == 1, "want one %r arrow" % label)
     need(starts_on(e[0], box(boxes, src)), "%s doesn't start on %s's right border: %r" % (label, src, e[0]["points"][0]))
     need(ends_on(e[0], box(boxes, dst)), "%s doesn't end, with its tip, on %s's left border: %r %r" % (label, dst, e[0]["points"][-1], e[0]["tip"]))
+lanes, boxes, edges = chart("waves-chart")
+need(len(edges) == len(WAVE_EDGES), "%d waves arrows" % len(edges))
+for e, (src, dst) in zip(edges, WAVE_EDGES):
+    need(starts_on(e, step_box(boxes, src)), "the step %d → %d arrow doesn't start on step %d's right border: %r" % (src, dst, src, e["points"][0]))
+    need(ends_on(e, step_box(boxes, dst)), "the step %d → %d arrow doesn't end, with its tip, on step %d's left border: %r %r" % (src, dst, dst, e["points"][-1], e["tip"]))
 PY
 }
 
@@ -1432,14 +1490,16 @@ PY
   [ "$status" -eq 0 ]
   for size in 800,600 1400,900; do
     DOM_SIZE=$size dump_dom "$PAGE"
-    python3 - "$DOM" > "$BATS_TEST_TMPDIR/flow-$size.svg" <<'PY'
+    python3 - "$DOM" > "$BATS_TEST_TMPDIR/charts-$size.svg" <<'PY'
 import re, sys
-found = re.findall(r'<svg[^>]* id="flow-chart".*?</svg>', open(sys.argv[1], encoding="utf-8").read(), re.S)
-assert len(found) == 1, len(found)
-print(found[0])
+dom = open(sys.argv[1], encoding="utf-8").read()
+for i in ("flow-chart", "waves-chart"):
+    found = re.findall(r'<svg[^>]* id="%s".*?</svg>' % i, dom, re.S)
+    assert len(found) == 1, (i, len(found))
+    print(found[0])
 PY
   done
-  cmp "$BATS_TEST_TMPDIR/flow-800,600.svg" "$BATS_TEST_TMPDIR/flow-1400,900.svg"
+  cmp "$BATS_TEST_TMPDIR/charts-800,600.svg" "$BATS_TEST_TMPDIR/charts-1400,900.svg"
   # The chart code measures nothing and reads no clock or randomness.
   run python3 - "$TEMPLATES/plan-page.js" <<'PY'
 import re, sys
@@ -1465,20 +1525,29 @@ PY
   [ "$status" -eq 0 ]
   dump_dom "$PAGE"
   dom_py "$DOM" <<'PY'
-svg = byid("flow-chart")
-need(svg.attrs.get("role") == "img", "the flow chart's role %r" % svg.attrs.get("role"))
-for attr, tag in (("aria-labelledby", "title"), ("aria-describedby", "desc")):
-    el = byid(svg.attrs.get(attr, ""))
-    need(el.tag == tag and el.parent is svg and norm(el.text()) != "", "the flow chart's %s isn't a non-empty %s in it" % (attr, tag))
-need(norm(byid(svg.attrs["aria-describedby"]).text()) == "6 parts in 5 lanes, 6 arrows; every connection is listed below",
-     "the description %r" % norm(byid(svg.attrs["aria-describedby"]).text()))
-region = svg.parent
-need(region.tag == "div" and region.attrs.get("role") == "region" and region.attrs.get("tabindex") == "0"
-     and region.attrs.get("aria-label") == "How it works, chart", "the chart's region %r" % region.attrs)
+def named(i, title, desc, region_name):
+    svg = byid(i)
+    need(svg.attrs.get("role") == "img", "#%s's role %r" % (i, svg.attrs.get("role")))
+    for attr, tag in (("aria-labelledby", "title"), ("aria-describedby", "desc")):
+        el = byid(svg.attrs.get(attr, ""))
+        need(el.tag == tag and el.parent is svg and norm(el.text()) != "", "#%s's %s isn't a non-empty %s in it" % (i, attr, tag))
+    need(norm(byid(svg.attrs["aria-labelledby"]).text()) == title, "#%s's title %r" % (i, norm(byid(svg.attrs["aria-labelledby"]).text())))
+    need(norm(byid(svg.attrs["aria-describedby"]).text()) == desc, "#%s's description %r" % (i, norm(byid(svg.attrs["aria-describedby"]).text())))
+    region = svg.parent
+    need(region.tag == "div" and region.attrs.get("role") == "region" and region.attrs.get("tabindex") == "0"
+         and region.attrs.get("aria-label") == region_name, "#%s's region %r" % (i, region.attrs))
+    return svg
+svg = named("flow-chart", "How it works", "6 parts in 5 lanes, 6 arrows; every connection is listed below", "How it works, chart")
 flow = [u for u in byid("design").els("ul") if u.attrs.get("aria-labelledby") == "flow-label"]
 need(len(flow) == 1 and len(flow[0].elkids()) == 7, "the Flow list doesn't list all 7 edges")
 order = [e for e in doc.all() if e is svg or e is flow[0]]
 need(order == [svg, flow[0]], "the Flow list isn't after the chart")
+svg = named("waves-chart", "Build waves", "4 steps in 3 waves · 2 can run in parallel; 2 arrows; every wave is listed below", "Build waves, chart")
+waves = byid("waves").els("ul")
+need(len(waves) == 1 and [norm(li.text()) for li in waves[0].elkids()] == ["wave 1: step 1 ‖ step 4", "wave 2: step 2", "wave 3: step 3"],
+     "the waves list %r" % [[norm(li.text()) for li in u.elkids()] for u in waves])
+order = [e for e in doc.all() if e is svg or e is waves[0]]
+need(order == [svg, waves[0]], "the waves list isn't after the chart")
 PY
 }
 

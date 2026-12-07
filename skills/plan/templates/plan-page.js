@@ -213,9 +213,10 @@ const textWidth = t => [...t].reduce((w, c) => w + (c.codePointAt(0) >= 0x1100 ?
 // Arrows leave a box's right side and enter its target's left side, their ends spread along each side in the other
 // end's row order. They run only through the gaps between columns (one vertical track per edge in each) and between
 // rows (one channel per edge), which hold no box, so no arrow crosses a box. An edge into the next column is
-// M H V H; any other goes through the row gap above its target as M H V H V H. Returns the chart's width, height
-// and parts (lanes, then nodes, then edges in input order), with the column and row positions.
-function gridChart({ cells, edges, lanes }) {
+// M H V H; any other goes through the row gap above its target as M H V H V H. The grid starts `top` px down,
+// leaving room above it. Returns the chart's width, height and parts (lanes, then nodes, then edges in input order),
+// with the column and row positions.
+function gridChart({ cells, edges, lanes, top = 0 }) {
   const cols = Math.max(0, ...cells.map(c => c.col + 1))
   const rows = Math.max(0, ...cells.map(c => c.row + 1))
   const byOther = (end, i) => [cells[edges[i][end]].row, i]
@@ -260,7 +261,7 @@ function gridChart({ cells, edges, lanes }) {
   const width = x
   const rowGapY = []
   const rowY = []
-  let y = 0
+  let y = top
   for (let r = 0; r < rows; r++) {
     rowGapY.push(y)
     y += rowGapH[r]
@@ -331,6 +332,43 @@ function flowChart(v) {
       chart.parts))
 }
 
+// The room above the waves chart's grid for each band's `Wave n`.
+const WAVE_HEAD = 28
+
+// The Build waves chart, from one waveSummary result `ws`: a column per wave behind a band named `Wave n` (dashed
+// when it holds more than one step), a box per step with its number, title (cut to 40) and kinds, in its first
+// kind's colour, and an unlabelled arrow per dependency, in waveSummary's order.
+function wavesChart(v, ws) {
+  const byN = new Map(v.plan.steps.map(st => [st.n, st]))
+  const index = new Map()
+  const cells = ws.waves.flatMap((wave, col) => wave.map((n, row) => {
+    index.set(n, index.size)
+    const kinds = stepKinds(byN.get(n))
+    return {
+      col,
+      row,
+      lines: [`${n}. ${clip(byN.get(n).title, 40)}`, kinds.join(', ')].filter(t => t !== ''),
+      cls: KIND_CLASS.get(kinds[0]) ?? 'k-other',
+    }
+  }))
+  const chart = gridChart({
+    cells,
+    edges: ws.edges.map(e => ({ from: index.get(e.from), to: index.get(e.to), label: '' })),
+    lanes: [],
+    top: WAVE_HEAD,
+  })
+  const bands = ws.waves.map((wave, k) => s('g', { class: wave.length > 1 ? 'band parallel' : 'band' },
+    s('rect', { x: chart.colX[k] - 8, y: 4, width: chart.colW[k] + 16, height: chart.height - 8 }),
+    s('text', { class: 'band-name', x: chart.colX[k], y: WAVE_HEAD - 8 }, `Wave ${k + 1}`)))
+  const desc = `${ws.line}; ${plural(ws.edges.length, 'arrow')}; every wave is listed below`
+  return h('div', { class: 'scroll', role: 'region', tabindex: '0', 'aria-label': 'Build waves, chart' },
+    s('svg', { id: 'waves-chart', class: 'chart', role: 'img', 'aria-labelledby': 'waves-chart-title', 'aria-describedby': 'waves-chart-desc', width: chart.width, height: chart.height },
+      s('title', { id: 'waves-chart-title' }, 'Build waves'),
+      s('desc', { id: 'waves-chart-desc' }, desc),
+      bands,
+      chart.parts))
+}
+
 // ---- The plan: the approach, Design, the build waves and a card per step.
 
 // What a file mark means, read by a screen reader in place of the mark.
@@ -385,11 +423,14 @@ function design(v) {
     card)
 }
 
-function waves(v) {
+// Build waves: waveSummary's line, the chart, then each wave as a list item.
+function waves(v, ws) {
   const rows = waveRows(v)
   if (rows.length === 0) return null
   return h('details', { open: '', id: 'waves' },
     h('summary', null, h('h3', null, 'Build waves')),
+    h('p', { class: 'line' }, ws.line),
+    wavesChart(v, ws),
     h('ul', null, rows.map(r => h('li', null, r))))
 }
 
@@ -404,7 +445,9 @@ function code(kind, n, lines, isDiff) {
   return h('pre', { role: 'region', tabindex: '0', 'aria-label': `${kind}, step ${n}` }, body)
 }
 
-function stepCard(v, s) {
+// A step card. Its summary's waits line says which steps it comes after, its wave and the steps in that wave beside it,
+// from waveSummary's entry `w` for the step.
+function stepCard(v, s, w) {
   const fields = []
   const field = (name, value) => fields.push(h('dt', null, name), value)
   const text = value => h('dd', null, value)
@@ -436,20 +479,23 @@ function stepCard(v, s) {
     if (s.diff.path !== '') blocks.push(h('p', { class: 'label' }, `Diff of ${s.diff.path}`))
     blocks.push(code('Diff', s.n, s.diff.code, true))
   }
+  const waits = [s.dependsOn.length > 0 ? `after ${stepList(s.dependsOn)}` : null, `wave ${w.wave}`,
+    w.others.length > 0 ? `parallel with ${stepList(w.others)}` : null].filter(t => t !== null)
   return h('details', { id: `step-${s.n}`, class: 'step' },
-    h('summary', null, h('h3', null, `${s.n}. ${s.title}`), s.dependsOn.length > 0 ? h('span', { class: 'waits' }, `after ${stepList(s.dependsOn)}`) : null),
+    h('summary', null, h('h3', null, `${s.n}. ${s.title}`), h('span', { class: 'waits' }, waits.join(' · '))),
     fields.length > 0 ? h('dl', null, fields) : null,
     blocks)
 }
 
 function thePlan(v) {
   const approach = v.plan.approach === '' ? null : markdown(h('div', { class: 'md' }), v.plan.approach, 'Approach')
+  const ws = waveSummary(v)
   return h('section', { id: 'plan' },
     h('h2', null, 'The plan'),
     approach,
     design(v),
-    waves(v),
-    v.plan.steps.map(s => stepCard(v, s)))
+    waves(v, ws),
+    v.plan.steps.map((s, i) => stepCard(v, s, ws.steps[i])))
 }
 
 // ---- After the step cards: criteria, Decide, risks, files, the rest and history, each drawn only with something to
