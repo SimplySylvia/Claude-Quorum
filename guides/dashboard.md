@@ -87,17 +87,23 @@ tasks, reviews, and maps; research isn't on the dashboard.
 
 ## The Plan tab
 
+**In short:** notes save to `.tasks/<slug>/plan-notes.md`. Write them in the Plan tab before the approval question;
+while the question waits, type a note as its free-text answer instead, which counts as Revise. See
+[Running a task](running-a-task.md) for the rest.
+- **Approve** starts the build, and asks first before it drops pending notes or unlocks Checks-changes files.
+- **Revise** sends your notes and any free-text answer to the planner for a revised plan.
+- **Change the spec** halts the task for `/quorum:spec-and-eval --redesign <slug>`.
+
 While a task's plan waits for you, a second pane titled **Plan** shows the whole plan beside the dashboard, so you
 can read it before you approve. It shows `.tasks/<slug>/plan.md`, `rd.md`, `ticket.md`, `files.tsv` and the plan
 review's rounds, and writes only `.tasks/<slug>/plan-notes.md`, on a note's submit, while the task is PLANNING. When
 the dashboard is open too, Plan is its tab label.
 
 - **It opens at the plan question.** When the task on show is PLANNING with at least one plan step, every question
-  the plan skill asks (its approval and its grilling alike, in a `/quorum:run --map` too) opens the Plan pane with
-  the keyboard in it, when the terminal allows. Claude Code places a pane it wasn't asked for only at 144 columns or
-  more, or at 110 once you've opened it yourself and haven't closed it by hand since, and the question dialog keeps
-  the keyboard and the mouse while it's up. When the pane doesn't fit, nothing else happens: no toast and no retry. If you close it
-  while a question is waiting, it stays closed until the next question.
+  the plan skill asks (its approval and its grilling alike, in a `/quorum:run --map` too) opens the Plan pane, when
+  the terminal allows. Claude Code places a pane it wasn't asked for only at 144 columns or more, or at 110 once
+  you've opened it yourself and haven't closed it by hand since. When the pane doesn't fit, nothing else happens: no
+  toast and no retry. If you close it while a question is waiting, it stays closed until the next question.
 - **The Plan card's `Plan` button adds it** at any width, while the task is PLANNING or BUILDING. The Plan card is
   the **Plan steps** list at the top of the Now card (see [The file tree](#the-file-tree)), and the button sits
   beside its title. A press adds the Plan tab but doesn't show it: the dashboard stays in front, with the keyboard on
@@ -109,46 +115,6 @@ the dashboard is open too, Plan is its tab label.
 - **It closes once the plan is done with:** when the task leaves BUILDING (or PLANNING, for a halt), when another
   task is on show, or when no task is. `/quorum-dashboard` toggles only the dashboard, and a new session doesn't
   open the Plan pane.
-- **Notes are saved to `.tasks/<slug>/plan-notes.md`**, and go to the planner when you choose Revise at plan
-  approval, directly or through `Revise with them` or `Unlock`'s `Revise` (see
-  [Running a task](running-a-task.md)). A review round's revision and the Decide answers run after Approve don't
-  send them.
-  - **Where to write:** while the task is PLANNING, each open step ends with a box labelled `Note on step <n>`, and
-    a **Notes** box after More shows `no notes yet` (or `✎ 2 notes pending`) above a box labelled
-    `Note on the whole plan`.
-  - **Saving:** type a note and press Enter (the box's button reads `save note`). The dashboard reads
-    `.tasks/<slug>/plan-notes.md` again first, then saves the note there. Saving a box empty removes its note.
-  - **What shows:** a step with a note shows `✎` before its title on its row, and its fold's label ends
-    `, has a note`.
-  - **When a save fails:** a row in the error colour directly under the box that failed reads
-    `note on step <n> not saved: …` (or `note on the whole plan not saved: …`), and the box keeps your text. The
-    row stays until that box saves; another box's save leaves it.
-  - **When you can write:** before the approval question, while the plan waits: in the tab from the Plan card's
-    `Plan` button, or in the tab an earlier question opened, once you've answered it.
-  - **While the approval question waits:** the question dialog keeps the keyboard and the mouse, so
-    clicking the Plan tab or a note box does nothing, and typing reaches neither. Type the note as the
-    `Approve plan` question's own free-text answer instead, naming the step: it goes to the planner as a Revise note.
-  - **Revise with no notes** asks in chat what to change.
-- **The approval summary sits above the plan question.** While the plan skill's `Approve plan` question is up for
-  the task on show, the dashboard draws a summary of the plan above it, one row each:
-  - the title (`Quorum · plan for <slug>`, the ticket id, the risk tier and the plan round);
-  - the Approach (at most two rows);
-  - a `!` Checks row per file the plan unlocks;
-  - a `?` Decide row per open question with its recommended answer;
-  - Scope (steps, files and new files, and the review's important findings and nits);
-  - the top Risk;
-  - `✎` Notes with the count of notes saved before the question, such as
-    `2 pending: step 3, whole plan · details in the Plan tab`; a note typed as the free-text answer isn't counted here.
-
-  On a small terminal the summary must fit 12 rows of 40 columns, so while it doesn't, it cuts, one stage at a time:
-  1. the Approach to one row;
-  2. Scope and Risk merged into one row;
-  3. the Notes row dropped;
-  4. each row cut to one line, and the Checks rows past the third folded into `and <k> more files`.
-
-  The title, Checks and Decide rows always stay; when even the cut summary doesn't fit, or on another surface the
-  whole summary doesn't, the question shows without it.
-
 The pane reads the plan again whenever the dashboard refreshes, so a revised plan shows as soon as the planner saves
 it, and the `plan.html` link shows as soon as `quorum-render-plan` writes the page (and goes once a failed render
 removes it). Each section is a box with its bold title on the first row, in this order:
@@ -188,6 +154,46 @@ ticket's copy button reads `copy ticket link`, and plan.html's reads `copy plan.
 dashboard remembers each fold for each task, apart from the dashboard's own folds, so a refresh or reopening the
 pane keeps them. With no task on show, or a plan with no steps, the pane shows `No plan to show yet.`; a missing
 `rd.md`, `ticket.md`, `files.tsv` or review round leaves out only what comes from it.
+
+### Notes and the approval summary: details
+
+- **Which choices send the notes:** `Revise with them` (after Approve's `Notes` question) and `Unlock`'s `Revise`
+  send the notes too; a review round's revision and the Decide answers run after Approve don't.
+- **The boxes:** each open step ends with a box labelled `Note on step <n>`, and a **Notes** box after More shows
+  `no notes yet` (or `✎ 2 notes pending`) above a box labelled `Note on the whole plan`. They show only while the
+  task is PLANNING.
+- **Saving:** press Enter (the box's button reads `save note`). The dashboard reads the notes file again first, and
+  saving a box empty removes its note.
+- **The note mark:** a step with a note shows `✎` before its title on its row, and its fold's label ends
+  `, has a note`.
+- **When a save fails:** a row in the error colour directly under the box that failed reads
+  `note on step <n> not saved: …` (or `note on the whole plan not saved: …`), and the box keeps your text. The row
+  stays until that box saves; another box's save leaves it.
+- **Which tab to write in:** the tab the Plan card's `Plan` button adds, or the one an earlier question opened, once
+  you've answered that question.
+- **While the approval question waits:** the dialog keeps the keyboard, so a click on the Plan tab or a note box
+  does nothing and typing reaches no box, though a step's fold still opens on a click. Notes can't be written in
+  the tab then.
+- **Revise with no notes** asks in chat what to change.
+- **The summary rows:** while the `Approve plan` question is up for the task on show, the dashboard draws a summary
+  of the plan above it, one row each:
+  - the title (`Quorum · plan for <slug>`, the ticket id, the risk tier and the plan round);
+  - the Approach (at most two rows);
+  - a `!` Checks row per file the plan unlocks;
+  - a `?` Decide row per open question with its recommended answer;
+  - Scope (steps, files and new files, and the review's important findings and nits);
+  - the top Risk;
+  - `✎` Notes with the count of notes saved before the question, such as
+    `2 pending: step 3, whole plan · details in the Plan tab`; it doesn't count a note typed in the dialog.
+- **The 12-row cut:** on a small terminal the summary must fit 12 rows of 40 columns, so while it doesn't, it cuts,
+  one stage at a time:
+  1. the Approach to one row;
+  2. Scope and Risk merged into one row;
+  3. the Notes row dropped;
+  4. each row cut to one line, and the Checks rows past the third folded into `and <k> more files`.
+
+  The title, Checks and Decide rows always stay; when even the cut summary doesn't fit, or on another surface the
+  whole summary doesn't, the question shows without it.
 
 ## During a /quorum:run
 
