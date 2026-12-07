@@ -105,6 +105,34 @@ tools_path() {
 
 FIXTURE_FILES="plan.md rd.md ticket.md files.tsv state.md plan-review"
 
+# The highlighter's language files, in the order the render script registers them, and HL_FILES, its ten files
+# as paths under the plugin root.
+HL_LANGS="bash shell javascript typescript python json yaml diff markdown"
+HL_FILES="skills/plan/templates/vendor/highlight/core.min.js"
+for l in $HL_LANGS; do HL_FILES="$HL_FILES skills/plan/templates/vendor/highlight/$l.min.js"; done
+
+# hl_wrap VENDOR OUT: the highlighter script the page should hold, rebuilt in python from VENDOR's highlight/ files
+# into OUT: the core as const hljs=(()=>{...;return <id>})(); then each language registered, joined by newlines.
+hl_wrap() {
+  # shellcheck disable=SC2086  # HL_LANGS is a list of plain words
+  python3 - "$1" "$2" $HL_LANGS <<'PY'
+import os, re, sys
+vendor, out, langs = sys.argv[1], sys.argv[2], sys.argv[3:]
+def text(name):
+    return re.sub(rb"\s+$", b"", open(os.path.join(vendor, "highlight", name + ".min.js"), "rb").read())
+core = text("core")
+m = re.search(rb"export\{([A-Za-z_$][A-Za-z0-9_$]*) as default\};$", core)
+assert m, "the core doesn't end with export{<name> as default};"
+pieces = [b"const hljs=(()=>{" + core[:m.start()] + b";return " + m.group(1) + b"})();"]
+end = b"export default hljsGrammar;"
+for lang in langs:
+    t = text(lang)
+    assert t.endswith(end), lang
+    pieces.append(b'hljs.registerLanguage("' + lang.encode() + b'",(()=>{' + t[:-len(end)] + b";return hljsGrammar})());")
+open(out, "wb").write(b"\n".join(pieces))
+PY
+}
+
 @test "writes plan.html and prints its absolute path" {
   render
   [ "$status" -eq 0 ]
@@ -353,8 +381,9 @@ FIXTURE_FILES="plan.md rd.md ticket.md files.tsv state.md plan-review"
 
 @test "a missing template or vendored file exits 1 and writes nothing" {
   plugin_copy
+  # shellcheck disable=SC2086  # HL_FILES is a list of plain paths
   for f in skills/plan/templates/plan.html skills/plan/templates/vendor/purify.min.js \
-    skills/plan/templates/vendor/marked.umd.js hooks/dashboard/plan-md.js skills/plan/templates/plan-page.js; do
+    skills/plan/templates/vendor/marked.umd.js $HL_FILES hooks/dashboard/plan-md.js skills/plan/templates/plan-page.js; do
     mv "$P/$f" "$P/$f.away"
     render
     mv "$P/$f.away" "$P/$f"
@@ -377,8 +406,9 @@ FIXTURE_FILES="plan.md rd.md ticket.md files.tsv state.md plan-review"
 
 @test "an inlined file holding a script tag is refused" {
   plugin_copy
+  # shellcheck disable=SC2086  # HL_FILES is a list of plain paths
   for f in hooks/dashboard/plan-md.js skills/plan/templates/plan-page.js skills/plan/templates/vendor/purify.min.js \
-    skills/plan/templates/vendor/marked.umd.js; do
+    skills/plan/templates/vendor/marked.umd.js $HL_FILES; do
     cp "$P/$f" "$BATS_TEST_TMPDIR/orig"
     for s in '<script' '</SCRIPT >' '<!--<script>'; do
       cp "$BATS_TEST_TMPDIR/orig" "$P/$f"
@@ -426,7 +456,7 @@ FIXTURE_FILES="plan.md rd.md ticket.md files.tsv state.md plan-review"
       render
       echo "$f with $s: $status $stderr"
       [ "$status" -eq 0 ]
-      [ "$(script_closers "$PAGE")" -eq 4 ]
+      [ "$(script_closers "$PAGE")" -eq 5 ]
       round_trips "$PAGE" "$T"
     done
     cp "$FIX/$f" "$T/$f"
@@ -483,25 +513,83 @@ PY
 @test "the page inlines the vendored files plan-md.js and the page code byte for byte in order" {
   render
   [ "$status" -eq 0 ]
-  python3 - "$PAGE" "$VENDOR" "$REPO_ROOT/hooks/dashboard/plan-md.js" "$TEMPLATES/plan-page.js" <<'PY'
+  hl_wrap "$VENDOR" "$BATS_TEST_TMPDIR/hl.js"
+  python3 - "$PAGE" "$VENDOR" "$REPO_ROOT/hooks/dashboard/plan-md.js" "$TEMPLATES/plan-page.js" "$BATS_TEST_TMPDIR/hl.js" <<'PY'
 import os, re, sys
 page = open(sys.argv[1], "rb").read()
 vendor = sys.argv[2]
 purify = open(os.path.join(vendor, "purify.min.js"), "rb").read()
 marked = open(os.path.join(vendor, "marked.umd.js"), "rb").read()
 module = open(sys.argv[3], "rb").read() + open(sys.argv[4], "rb").read()
+hl = open(sys.argv[5], "rb").read()
 assert b'<meta charset="utf-8">' in page[:1024], "no charset meta in the first 1024 bytes"
 scripts = re.findall(rb"<script([^>]*)>(.*?)</script>", page, re.S)
-assert [a for a, _ in scripts] == [b"", b"", b' type="application/json" id="plan-data"', b' type="module"'], [a for a, _ in scripts]
+assert [a for a, _ in scripts] == [b"", b"", b"", b' type="application/json" id="plan-data"', b' type="module"'], [a for a, _ in scripts]
 assert scripts[0][1] == purify, "the first script is not purify.min.js as is"
 assert scripts[1][1] == marked, "the second script is not marked.umd.js as is"
-assert scripts[3][1] == module, "the module is not plan-md.js then plan-page.js as is"
+assert scripts[2][1] == hl, "the third script is not the highlighter wrapped from its ES files"
+assert scripts[4][1] == module, "the module is not plan-md.js then plan-page.js as is"
 order = [page.find(b'<meta http-equiv="Content-Security-Policy"'), page.find(b"<style>"), page.find(b"<script>" + purify),
-         page.find(b"<script>" + marked), page.find(b'<script type="application/json" id="plan-data">'),
+         page.find(b"<script>" + marked), page.find(b"<script>" + hl),
+         page.find(b'<script type="application/json" id="plan-data">'),
          page.find(b'<script type="module">' + module)]
 assert -1 not in order and order == sorted(order), order
 assert page.count(b"<style>") == 1 and page.count(b"<style") == 1
 PY
+}
+
+@test "the highlighter is wrapped from its ES files and refused when its exports differ" {
+  render
+  [ "$status" -eq 0 ]
+  # The page renders at all, so the real javascript, typescript, python and bash files, which list import and
+  # export among their keywords, pass the statement check. The wrap opens with the core, then registers each
+  # language in order.
+  # shellcheck disable=SC2086  # HL_LANGS is a list of plain words
+  python3 - "$PAGE" $HL_LANGS <<'PY'
+import re, sys
+page = open(sys.argv[1], "rb").read()
+scripts = [t for a, t in re.findall(rb"<script([^>]*)>(.*?)</script>", page, re.S) if a == b""]
+hl = [t for t in scripts if t.startswith(b"const hljs=(()=>{")]
+assert len(hl) == 1, "want one script starting const hljs=(()=>{, found %d" % len(hl)
+got = [m.decode() for m in re.findall(rb'hljs\.registerLanguage\("([a-z]+)",', hl[0])]
+assert got == sys.argv[2:], got
+PY
+  plugin_copy
+  H="$P/skills/plan/templates/vendor/highlight"
+  for f in core bash javascript python; do cp "$H/$f.min.js" "$BATS_TEST_TMPDIR/$f.orig"; done
+  core_end=$(LC_ALL=C grep -Eo 'export\{[A-Za-z_$][A-Za-z0-9_$]* as default\};$' "$H/core.min.js")
+  [ -n "$core_end" ]
+  # refused NAME LINE: the render exits 1, writes nothing and prints LINE about NAME.min.js, which is then put back.
+  refused() {
+    render
+    echo "$1: $status $stderr"
+    [ "$status" -eq 1 ]
+    [ "$stderr" = "quorum-render-plan: $H/$1.min.js $2" ]
+    [ ! -e "$PAGE" ]
+    only_files "$T" $FIXTURE_FILES
+    cp "$BATS_TEST_TMPDIR/$1.orig" "$H/$1.min.js"
+  }
+  # A core whose last line ends with its export twice.
+  printf '%s\n' "$core_end" >> "$H/core.min.js"
+  refused core "doesn't end with one export{<name> as default};"
+  # A core with its export removed.
+  python3 -c 'import re, sys; p = sys.argv[1]; t = open(p, "rb").read().rstrip(); open(p, "wb").write(re.sub(rb"export\{[^}]*\};$", b"", t))' "$H/core.min.js"
+  ! LC_ALL=C grep -q 'as default' "$H/core.min.js"
+  refused core "doesn't end with one export{<name> as default};"
+  # A language file without its export.
+  python3 -c 'import sys; p = sys.argv[1]; t = open(p, "rb").read(); e = b"export default hljsGrammar;"; assert t.endswith(e); open(p, "wb").write(t[:-len(e)])' "$H/bash.min.js"
+  refused bash "doesn't end with one export default hljsGrammar;"
+  # An import statement put before the final export, never appended, so only the statement check can refuse it:
+  # as line 1 of javascript.min.js, and in place of python.min.js's first ; (on its second line: its first line is
+  # its licence comment, which holds none).
+  { printf 'import x from "y";\n'; cat "$BATS_TEST_TMPDIR/javascript.orig"; } > "$H/javascript.min.js"
+  refused javascript "has an import or export statement before its final export"
+  python3 -c 'import sys; p = sys.argv[1]; t = open(p, "rb").read(); assert b";" in t; open(p, "wb").write(t.replace(b";", b";import x from \"y\";", 1))' "$H/python.min.js"
+  LC_ALL=C grep -qF ';import x from "y";' "$H/python.min.js"
+  LC_ALL=C grep -q 'export default hljsGrammar;$' "$H/python.min.js"
+  refused python "has an import or export statement before its final export"
+  render
+  [ "$status" -eq 0 ]
 }
 
 @test "the CSP meta comes first and hashes every inline script and style" {
@@ -516,7 +604,7 @@ assert page.count(b"Content-Security-Policy") == 1
 h = lambda b: "'sha256-%s'" % base64.b64encode(hashlib.sha256(b).digest()).decode()
 scripts = [t for a, t in re.findall(rb"<script([^>]*)>(.*?)</script>", page, re.S) if b"application/json" not in a]
 styles = re.findall(rb"<style>(.*?)</style>", page, re.S)
-assert len(scripts) == 3 and len(styles) == 1, (len(scripts), len(styles))
+assert len(scripts) == 4 and len(styles) == 1, (len(scripts), len(styles))
 want = "default-src 'none'; script-src %s; style-src %s; img-src 'none'; base-uri 'none'; form-action 'none'" % (
     " ".join(h(s) for s in scripts), h(styles[0]))
 got = m.group(1).decode()
@@ -599,7 +687,8 @@ bad = [r for r in rows if len(r) != 6]
 if bad:
     sys.exit("rows without 6 tab-separated fields: %r" % bad)
 for name, pkg, version, url, path, sha in rows:
-    if not url.startswith("https://registry.npmjs.org/%s/-/%s-%s.tgz" % (pkg, pkg, version)):
+    # A scoped package's tarball is named after the part after its last /: @a/b's is .../@a/b/-/b-<version>.tgz.
+    if not url.startswith("https://registry.npmjs.org/%s/-/%s-%s.tgz" % (pkg, pkg.rsplit("/", 1)[-1], version)):
         sys.exit("%s: tarball URL %s is not %s %s's" % (name, url, pkg, version))
     got = hashlib.sha256(open(os.path.join(vendor, name), "rb").read()).hexdigest()
     if got != sha:
@@ -608,6 +697,11 @@ names = [r[0] for r in rows]
 for want in ("marked.umd.js", "purify.min.js"):
     if want not in names:
         sys.exit("VERSIONS has no row for " + want)
+found = sorted(os.path.relpath(os.path.join(d, f), vendor).replace(os.sep, "/")
+               for d, _, files in os.walk(vendor) for f in files)
+missing = [f for f in found if f != "VERSIONS" and f not in names]
+if missing:
+    sys.exit("VERSIONS has no row for %r" % missing)
 PY
   echo "$output"
   [ "$status" -eq 0 ]
