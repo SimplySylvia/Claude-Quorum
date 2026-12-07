@@ -90,8 +90,9 @@ tasks, reviews, and maps; research isn't on the dashboard.
 **In short:** notes save to `.tasks/<slug>/plan-notes.md`. Write them in the Plan tab before the approval question;
 while the question waits, type a note as its free-text answer instead, which counts as Revise. See
 [Running a task](running-a-task.md) for the rest.
-- **Approve** starts the build, and asks first before it drops pending notes or unlocks Checks-changes files.
-- **Revise** sends your notes and any free-text answer to the planner for a revised plan.
+- **Approve** starts the build, asking first before it drops pending notes or unlocks Checks-changes files.
+- **Revise** moves your notes to `.tasks/<slug>/plan-review/round-<N>/notes.md` and sends them, with any free-text
+  answer, to the planner for a revised plan.
 - **Change the spec** halts the task for `/quorum:spec-and-eval --redesign <slug>`.
 
 While a task's plan waits for you, a second pane titled **Plan** shows the whole plan beside the dashboard, so you
