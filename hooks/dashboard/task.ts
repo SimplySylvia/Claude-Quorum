@@ -7,7 +7,8 @@ import { cellWidth, cutEnd, repoPath, slashes } from './tree'
 
 export const STAGES = ['Spec', 'Plan', 'Build', 'Review', 'Blind test', 'PR'] as const
 
-// Where each status sits on the rail. HALTED and ESCALATED keep the stage the task was in (see stageOf).
+// Where each status sits on the rail. MERGED sits on the PR stage with every stage done (see stages). HALTED and
+// ESCALATED keep the stage the task was in (see stageOf).
 const STAGE_OF: Record<string, number> = {
   'DRAFT-AWAITING-VISUAL-SIGNOFF': 0,
   PLANNING: 1,
@@ -17,9 +18,10 @@ const STAGE_OF: Record<string, number> = {
   'BLIND-TEST': 4,
   READY: 5,
   'AWAITING-HUMAN': 5,
+  MERGED: 5,
 }
 
-// The same table as skills/pipeline-laws "Where a task is, and what comes next".
+// The same table as skills/pipeline-laws "Where a task is, and what comes next", with its backticks dropped.
 const NEXT: Record<string, string> = {
   'DRAFT-AWAITING-VISUAL-SIGNOFF': 'Review mockup.html, then /quorum:plan',
   PLANNING: '/quorum:plan',
@@ -29,6 +31,7 @@ const NEXT: Record<string, string> = {
   'BLIND-TEST': 'Wait for /quorum:blind-test to finish',
   READY: '/quorum:pr-draft',
   'AWAITING-HUMAN': 'Review the files in the summary, then /quorum:pr-draft',
+  MERGED: 'Done. Optionally /quorum:retro or /quorum:codify-lesson',
   HALTED: 'Pick a redesign from the post-mortem, then /quorum:spec-and-eval --redesign',
   ESCALATED: 'Fix the failing checks; the next pass restores the status',
 }
@@ -45,9 +48,13 @@ export const GLYPH: Record<Stage['state'], [string, string]> = {
   skipped: ['–', 'inactive'],
 }
 
-// The status badge's color: amber when the task waits on the person, red when it's stuck, else the accent.
+// The status badge's color: green (success) when the task is MERGED, amber when it waits on the person, red when
+// it's stuck, else the accent.
 export const whoseMove = (status: string) =>
-  isStuck(status) ? 'error' : status === 'READY' || status === 'AWAITING-HUMAN' || status === 'DRAFT-AWAITING-VISUAL-SIGNOFF' ? 'warning' : 'claude'
+  status === 'MERGED' ? 'success'
+    : isStuck(status) ? 'error'
+      : status === 'READY' || status === 'AWAITING-HUMAN' || status === 'DRAFT-AWAITING-VISUAL-SIGNOFF' ? 'warning'
+        : 'claude'
 
 const unquote = (v: string) => {
   if (v.startsWith('"')) {
@@ -117,11 +124,13 @@ export function stageFor(fm: Frontmatter, previous?: number): number {
       : stageOf(status, previous)
 }
 
-// A fast-path task (`fast: true`) has no plan round, so its Plan stage is skipped too.
+// A fast-path task (`fast: true`) has no plan round, so its Plan stage is skipped too. A MERGED task has every other
+// stage done.
 export function stages(status: string, risk: string, current: number, isFast = false): Stage[] {
   return STAGES.map((name, i) => {
     if (name === 'Blind test' && risk === 'LOW') return { name, state: 'skipped' }
     if (name === 'Plan' && isFast) return { name, state: 'skipped' }
+    if (status === 'MERGED') return { name, state: 'done' }
     if (i < current) return { name, state: 'done' }
     if (i > current) return { name, state: 'todo' }
     if (isStuck(status)) return { name, state: 'stuck' }
@@ -355,9 +364,9 @@ function tableRows(lines: string[]): string[][] {
 export const isHookActive = (status: string) => ['BUILDING', 'IN_REVIEW', 'BLIND-TEST', 'ESCALATED'].includes(status)
 
 // Which proof the skills should have saved by this status: proof-build.md after /quorum:build, proof-final.md once
-// the task is READY or AWAITING-HUMAN. Empty while none is due yet.
+// the task is READY, AWAITING-HUMAN or MERGED. Empty while none is due yet.
 export function expectedProof(status: string, stage: number): string {
-  if (status === 'READY' || status === 'AWAITING-HUMAN') return 'proof-final.md'
+  if (status === 'READY' || status === 'AWAITING-HUMAN' || status === 'MERGED') return 'proof-final.md'
   return stage > STAGES.indexOf('Build') ? 'proof-build.md' : ''
 }
 
@@ -549,8 +558,9 @@ export function editPath(raw: string, cwd: string, roots: string[]): string | nu
   return rel === '' || isAbs(rel) || rel.startsWith('.tasks/') ? null : rel
 }
 
-// Statuses a task has once its work is done, or stopped for a redesign.
-export const isFinished = (status: string) => status === 'READY' || status === 'AWAITING-HUMAN' || status === 'HALTED'
+// Statuses a task has once its work is done or merged, or stopped for a redesign.
+export const isFinished = (status: string) =>
+  status === 'READY' || status === 'AWAITING-HUMAN' || status === 'MERGED' || status === 'HALTED'
 
 // `1 file`, `4 files`.
 export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
