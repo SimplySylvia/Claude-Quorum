@@ -19,22 +19,24 @@ finished with its PR open.</sub>
   buttons. The 110 columns are the band's own width, not the terminal's, so a docked pane narrows the band and can
   hide the count; undock or close the pane, or widen the terminal, to see it. A requirement that a current proof
   leaves unmet comes first in what's wrong (`R3 unmet`, or `2 unmet`), since a narrow band shows only the first
-  problem, and a stale proof's progress reads `checks stale` instead of `checks 24/24`. Next isn't always drawn:
-  [during a `/quorum:run`](#during-a-quorumrun) the run's words take its place.
+  problem, and a stale proof's progress reads `checks stale` instead of `checks 24/24` (never for a `MERGED` task).
+  Next isn't always drawn: [during a `/quorum:run`](#during-a-quorumrun) the run's words take its place.
 - **The pane,** which opens by itself during a task (`/quorum-dashboard` shows or hides it):
-  - **Task card:** title, goal, status, a stage stepper, and the PR once there is one. Once the build has started,
-    a footprint line sums up the change: `12 files · +268 −11 · 1 important · 1 nit · 1 pre`, naming the findings
-    the latest voted code review round kept. An important finding awaiting re-review counts as
-    `1 awaiting re-review`, as the tree shows it, not as important. It reads `no findings` after a vote that kept
-    none, `not reviewed yet` before any vote, and adds `as of a1b2c3d` when the list was recorded at an older commit
-    than the current one. The folded Files row (below) has the same summary. From `CONVERGED` on, while a current
-    proof leaves a requirement unmet, the stepper's Review stage shows `!` in amber instead of `✓`, and the line
-    under the stepper starts `converged with requirement 3 unmet` (or `converged with 2 requirements unmet`).
+  - **Task card:** title, goal, status, a stage stepper, and the PR once there is one. The status badge is green
+    for `MERGED`. Once the build has started, a footprint line sums up the change:
+    `12 files · +268 −11 · 1 important · 1 nit · 1 pre`, naming the findings the latest voted code review round
+    kept. An important finding awaiting re-review counts as `1 awaiting re-review`, as the tree shows it, not as
+    important. It reads `no findings` after a vote that kept none, `not reviewed yet` before any vote, and adds
+    `as of a1b2c3d` when the list was recorded at an older commit than the current one. The folded Files row (below)
+    has the same summary. From `CONVERGED` on, while a current proof leaves a requirement unmet, the stepper's
+    Review stage shows `!` in amber instead of `✓`, and the line under the stepper starts
+    `converged with requirement 3 unmet` (or `converged with 2 requirements unmet`).
   - **Now card:** what the current stage is doing, such as each reviewer's progress and what it found, the voter's
     verdict and the next step, the plan's steps from Plan on, and a
     [tree of the task's changed files](#the-file-tree) with the findings the voter kept under their files. Its
-    border turns amber when it's your move and red when the task is stuck. From `CONVERGED` on, while a current
-    proof leaves a requirement unmet, its title gains ` · R3 unmet` (or ` · 2 unmet`) in amber.
+    border turns green once the task is `MERGED`, amber when it's your move and red when the task is stuck. From
+    `CONVERGED` on, while a current proof leaves a requirement unmet, its title gains ` · R3 unmet` (or ` · 2 unmet`)
+    in amber.
     - **At the PR handoff** (`READY` and `AWAITING-HUMAN`), a **▸ Blind test** row shows the last blind run, such as
       `▸ Blind test  run 1 · reached · 0 blockers · 0 caused`, directly under the title, or under the "Every stage is
       done" line when that shows (it's left out once a PR is known), and before the Plan steps. ` · a11y 1` and
@@ -66,12 +68,13 @@ finished with its PR open.</sub>
     - **Checks:** the summary names the commit the proof ran at, `24/24 pass @ eb6c1c1`, and adds `· stale` when
       that commit isn't HEAD, as after a fix commit: `24/24 pass @ eb6c1c1 · stale`. A stale proof never reads as
       passing: its summary is amber (red when a check failed), the PASS badges in the opened fold are muted rather
-      than green, and the band reads `checks stale`. In a narrow pane the note gives way first, then the commit.
+      than green, and the band reads `checks stale`. A `MERGED` task's proof is never marked stale, because HEAD moves
+      past it by design once the work is merged. In a narrow pane the note gives way first, then the commit.
 - **▶ Next** puts the next command in your prompt to send or edit. It never sends it for you.
   [During a `/quorum:run`](#during-a-quorumrun) it's drawn only once the run has stopped.
-- **Toasts** when a task converges, halts, escalates, or is ready for you. [During a `/quorum:run`](#announcements)
-  a halt, an escalation and the run's other stops are announced as notifications instead, and the toasts that stay
-  say what the run does next.
+- **Toasts** when a task converges, halts, escalates, is ready for you, or is marked merged (`merged; done`).
+  [During a `/quorum:run`](#announcements) a halt, an escalation and the run's other stops are announced as
+  notifications instead, and the toasts that stay say what the run does next.
 - **`/quorum:review`:** the one this session is running gets a card of its own, with its reviewers, the voter's
   kept findings as the same findings tree, and the builder during `--fix`. It sits under a task's cards, or takes
   the band and pane when there's no task. Finished reviews stay in a **Reviews** section, and an unfinished one is
@@ -290,9 +293,9 @@ say what the run does next:
 | `AWAITING-HUMAN` | `csv-export: AWAITING-HUMAN · drafting the PR` | the run was started with `--until blind` |
 
 The status alone means the run stops there, and the run's-end message follows. These toasts stay as long as any
-toast of Claude Code's does. Outside a run the five status toasts read as they always have: `review converged`,
+toast of Claude Code's does. Outside a run the six status toasts read `review converged`,
 `HALTED after the round cap; see the post-mortem`, `ESCALATED: the Stop-hook checks failed 3 times`,
-`READY for /quorum:pr-draft` and `waiting for your review`.
+`READY for /quorum:pr-draft`, `waiting for your review` and `merged; done`.
 
 ### When nothing of the run shows
 
@@ -342,7 +345,7 @@ folder is missing, has no Map card and looks as it did.
 
   | State | Word | Mark |
   |---|---|---|
-  | merged | `merged` | `✓` green |
+  | merged, or stored `MERGED` | `merged` | `✓` green |
   | ready | `ready` | `○` dim |
   | blocked | `after task 1, 2` (the blockers not merged yet) | `○` dim |
   | `DRAFT-AWAITING-VISUAL-SIGNOFF`, `READY`, `AWAITING-HUMAN` | `your move` | `◆` amber |
@@ -358,8 +361,9 @@ folder is missing, has no Map card and looks as it did.
 
 Whether a map's task is ready, blocked, under way, or merged comes from `bin/quorum-map --map <slug> tasks`, which
 the dashboard runs in the background and never waits on; it asks git, or GitHub through `gh` when a task records a
-PR, whether a task merged. It runs again at most every two minutes, and at once when the status of the task on show
-changes. A run that fails or takes more than 15 seconds keeps the last states, and the next try waits two minutes.
+PR, whether a task merged; a task stored `MERGED` counts as merged without asking git or gh. It runs again at most
+every two minutes, and at once when the status of the task on show changes. A run that fails or takes more than 15
+seconds keeps the last states, and the next try waits two minutes.
 
 ### The map session
 

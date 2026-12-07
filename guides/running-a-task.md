@@ -32,6 +32,10 @@ picks up from the task's status, so you can mix it with the single-stage command
 simplify pass, before the early blind test. Between stages it prints one line per stage; agents' full replies stay
 in `.tasks/<slug>/`.
 
+Once its work is merged into the default branch, a task ends at `MERGED`
+(`quorum-state --task <slug> set status MERGED`, allowed only when the merge and the proof hold; see
+[the MERGED status](reference.md#merged-status)), and Quorum then treats it as done.
+
 **A blind user tries the build before review.** For a MEDIUM or HIGH task, the early blind test runs after the
 build and the simplify pass, before review round 1, so the reviewers read a change that already works. It runs the
 blind user and the friction triage only: the security pass and the live accessibility check wait for the blind test
