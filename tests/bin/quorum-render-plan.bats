@@ -5,6 +5,7 @@ bats_require_minimum_version 1.5.0
 VENDOR="$REPO_ROOT/skills/plan/templates/vendor"
 TEMPLATES="$REPO_ROOT/skills/plan/templates"
 FIX="$REPO_ROOT/tests/fixtures/render-plan"
+VFIX="$REPO_ROOT/tests/fixtures/render-plan-visuals"
 SLUG=report-csv
 
 setup() {
@@ -13,6 +14,16 @@ setup() {
   mkdir -p "$WORK/.tasks"
   cp -R "$FIX" "$T"
   RP="$BIN/quorum-render-plan"
+  PAGE="$T/plan.html"
+}
+
+# use_visuals: switch the case to the visuals fixture's task, export-jobs, with its charts, contract, matrix and
+# file panel inputs.
+use_visuals() {
+  SLUG=export-jobs
+  T="$WORK/.tasks/$SLUG"
+  rm -rf "$T"
+  cp -R "$VFIX" "$T"
   PAGE="$T/plan.html"
 }
 
