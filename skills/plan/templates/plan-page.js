@@ -1,8 +1,10 @@
 // plan.html's page code. bin/quorum-render-plan inlines it after hooks/dashboard/plan-md.js in one module script
 // element, so plan-md.js's functions are in scope here. It reads the task's files from the plan-data JSON block and
 // builds the Plan view as the dashboard does (hooks/dashboard/register.tsx), a missing file read as '' before any
-// reader sees it. Every structure and count comes from plan-md.js. Plan and spec text that is Markdown reaches the
-// page only through markdown(), as a sanitized fragment; every other string goes in as text.
+// reader sees it. Every structure and count comes from plan-md.js. Markup reaches the page by three paths only, each a
+// sanitized fragment: plan and spec Markdown through markdown() with the Markdown config, highlighter output through
+// colour() with HL_CONFIG and its class filter, and the vendored icons through icon() with ICON_CONFIG. Every other
+// string goes in as text.
 
 const data = JSON.parse(document.getElementById('plan-data').textContent)
 
@@ -18,8 +20,8 @@ const view = planViewOf({
   roots: data.roots,
 })
 
-// The one sanitizer config, passed on every call: only these tags and attributes, and links only to https:, http:,
-// mailto: and in-page targets.
+// The Markdown sanitizer config, passed on every Markdown call: only these tags and attributes, and links only to
+// https:, http:, mailto: and in-page targets.
 const CONFIG = Object.freeze({
   RETURN_DOM_FRAGMENT: true,
   ALLOWED_TAGS: Object.freeze(['p', 'ul', 'ol', 'li', 'a', 'em', 'strong', 'del', 'code', 'pre', 'blockquote', 'hr', 'br', 'table', 'thead', 'tbody', 'tr', 'th', 'td']),
@@ -57,7 +59,7 @@ function regions(frag, tag, name) {
   })
 }
 
-// `text` as Markdown into `el`: parsed, sanitized with the one config above, each link given rel="noopener noreferrer", each code
+// `text` as Markdown into `el`: parsed, sanitized with the Markdown config above, each link given rel="noopener noreferrer", each code
 // block and table made a region named after `label` (the field's name, such as `Why, step 2`).
 function markdown(el, text, label) {
   const frag = DOMPurify.sanitize(marked.parse(text), CONFIG)
@@ -66,6 +68,75 @@ function markdown(el, text, label) {
   regions(frag, 'table', `${label}, table`)
   el.replaceChildren(frag)
   return el
+}
+
+// ---- Code colour and icons.
+
+// The highlighter's output: spans with a class, nothing else.
+const HL_CONFIG = Object.freeze({ ALLOWED_TAGS: Object.freeze(['span']), ALLOWED_ATTR: Object.freeze(['class']), RETURN_DOM_FRAGMENT: true })
+
+// Each Sketch language that is coloured, to the registered language that colours it. Read only with get, so a name
+// such as constructor finds nothing.
+const HL_LANGS = Object.freeze(new Map([
+  ['bash', 'bash'], ['sh', 'bash'], ['shell', 'shell'], ['javascript', 'javascript'], ['js', 'javascript'],
+  ['typescript', 'typescript'], ['ts', 'typescript'], ['python', 'python'], ['py', 'python'], ['json', 'json'],
+  ['yaml', 'yaml'], ['yml', 'yaml'], ['diff', 'diff'], ['markdown', 'markdown'],
+]))
+
+// The class tokens the highlighter writes: hljs-<scope>, and a sub-scope's word_ (as in `hljs-title function_`).
+const HL_CLASS = /^hljs-|^[a-z]+_+$/
+
+// `codeEl`'s text coloured as `lang`, when lang is one HL_LANGS lists: highlighted, sanitized with HL_CONFIG, every
+// class token the highlighter wouldn't write removed, then put in place of the text. Any other language, or a
+// highlighter error, leaves the text plain.
+function colour(codeEl, lang) {
+  const language = HL_LANGS.get(lang)
+  if (language === undefined) return
+  let frag
+  try {
+    frag = DOMPurify.sanitize(hljs.highlight(codeEl.textContent, { language, ignoreIllegals: true }).value, HL_CONFIG)
+  } catch {
+    return
+  }
+  frag.querySelectorAll('[class]').forEach(el => {
+    for (const c of [...el.classList]) if (!HL_CLASS.test(c)) el.classList.remove(c)
+    if (el.classList.length === 0) el.removeAttribute('class')
+  })
+  codeEl.replaceChildren(frag)
+}
+
+// The vendored icons: SVG only.
+const ICON_CONFIG = Object.freeze({ USE_PROFILES: Object.freeze({ svg: true }), RETURN_DOM_FRAGMENT: true })
+
+// Each vendored icon's svg, sanitized once on first use; null for a name the data block doesn't hold.
+const ICONS = new Map()
+
+// The icon `name` (always a name from the page code's own tables) as span[data-icon] holding a copy of its svg,
+// hidden from assistive tech, since a text label always goes beside it; null when there is no such icon.
+function icon(name) {
+  if (!ICONS.has(name)) {
+    const text = data.icons.find(i => i.name === name)?.text
+    ICONS.set(name, text === undefined ? null : DOMPurify.sanitize(text, ICON_CONFIG).querySelector('svg'))
+  }
+  const svg = ICONS.get(name)?.cloneNode(true)
+  if (svg === undefined) return null
+  svg.setAttribute('aria-hidden', 'true')
+  svg.setAttribute('focusable', 'false')
+  return h('span', { 'data-icon': name }, svg)
+}
+
+// Each kind with a colour and icon of its own, to its class; every other kind is k-other.
+const KIND_CLASS = Object.freeze(new Map([
+  ['frontend', 'k-frontend'], ['backend', 'k-backend'], ['data', 'k-data'], ['ci', 'k-ci'], ['docs', 'k-docs'],
+]))
+const KIND_ICON = Object.freeze(new Map([
+  ['k-frontend', 'monitor'], ['k-backend', 'server'], ['k-data', 'database'], ['k-ci', 'zap'], ['k-docs', 'book'], ['k-other', 'shapes'],
+]))
+
+// A kind of work as its icon and its name as text, in the kind's colour class.
+function kindLabel(kind) {
+  const cls = KIND_CLASS.get(kind) ?? 'k-other'
+  return h('span', { class: `kind ${cls}` }, icon(KIND_ICON.get(cls)), kind)
 }
 
 // ---- The header: the title, the risk tier and step count, the pills, and the Checks changes list.
@@ -149,7 +220,7 @@ function waves(v) {
 }
 
 // A Sketch or Diff as a scrollable region; a Diff's lines each in a span classed by their first character, which
-// stays in the text.
+// stays in the text. A Sketch is coloured later, by colour().
 function code(kind, n, lines, isDiff) {
   const body = h('code')
   lines.forEach((line, i) => {
@@ -170,7 +241,7 @@ function stepCard(v, s) {
   if (s.reuses !== '') field('Reuses', text(s.reuses))
   if (s.convention !== '') field('Convention', text(s.convention))
   if (s.tradeOff !== '') field('Trade-off', markdown(h('dd'), s.tradeOff, `Trade-off, step ${s.n}`))
-  if (s.kind.length > 0) field('Kind', text(s.kind.join(', ')))
+  if (s.kind.length > 0) field('Kind', text(s.kind.map((k, i) => [i > 0 ? ', ' : null, kindLabel(k)])))
   if (s.files.length > 0) field('Files', list(s.files.map(f => fileItem(v, f.path))))
   if (s.requirements.length > 0) {
     field('Requirements', list(s.requirements.map(n => {
@@ -181,7 +252,12 @@ function stepCard(v, s) {
   const findings = planStepFindings(v, s)
   if (findings.length > 0) field('Findings', list(findings.map(f => h('li', null, [`[${f.tag}]`, f.id, f.title].filter(x => x !== undefined).join(' ')))))
   const blocks = []
-  if (s.sketch !== null) blocks.push(code('Sketch', s.n, s.sketch.code, false))
+  if (s.sketch !== null) {
+    const lang = s.sketch.lang
+    const sketch = code('Sketch', s.n, s.sketch.code, false)
+    colour(sketch.firstElementChild, lang.split(/\s+/)[0])
+    blocks.push(h('p', { class: 'label' }, lang === '' ? 'Sketch' : `Sketch in ${lang}`), sketch)
+  }
   if (s.diff !== null) {
     if (s.diff.path !== '') blocks.push(h('p', { class: 'label' }, `Diff of ${s.diff.path}`))
     blocks.push(code('Diff', s.n, s.diff.code, true))

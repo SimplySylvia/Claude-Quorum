@@ -663,7 +663,7 @@ root = re.search(r":root\s*\{(.*?)\}", css, re.S)
 assert root, "no :root rule"
 assert re.search(r"color-scheme:\s*dark", root.group(1)), "the :root rule doesn't declare a dark color-scheme"
 props = dict(re.findall(r"--([a-z0-9-]+):\s*(#[0-9a-fA-F]{6})\s*;", root.group(1)))
-named = re.findall(r"--([a-z0-9-]+):", root.group(1))
+named = re.findall(r"--([^\s:]+)\s*:", root.group(1))
 untyped = [n for n in named if n not in props or not re.match(r"(fg|bg|border)-", n)]
 assert not untyped, "colour properties must be --fg-*, --bg-* or --border-* with a #rrggbb value: %r" % untyped
 outside = css[:root.start()] + css[root.end():]
@@ -687,7 +687,29 @@ for b in bgs:
     for f in borders:
         if ratio(props[f], props[b]) < 3: bad.append((f, b, round(ratio(props[f], props[b]), 2)))
 assert not bad, "pairs under AA: %r" % bad
-print("%d text and %d border colours on %d backgrounds" % (len(fgs), len(borders), len(bgs)))
+kinds = ["fg-kind-" + k for k in ("frontend", "backend", "data", "ci", "docs", "other")]
+hls = ["fg-hl-" + k for k in ("keyword", "string", "number", "comment", "title", "attr", "builtin", "meta")]
+missing = [n for n in kinds + hls if n not in props]
+assert not missing, "no :root colour for %r" % missing
+# Each rule outside :root that sets both a background and a color: the pair it draws, with var(--k) read as each
+# kind's colour.
+def resolve(name):
+    return kinds if name == "k" else [name]
+pairs = []
+for m in re.finditer(r"([^{}]+)\{([^{}]*)\}", outside):
+    body = m.group(2)
+    b = re.search(r"(?<![-\w])background(?:-color)?:\s*var\(--([a-z0-9-]+)\)", body)
+    f = re.search(r"(?<![-\w])color:\s*var\(--([a-z0-9-]+)\)", body)
+    if not (b and f):
+        continue
+    for bn in resolve(b.group(1)):
+        for fn in resolve(f.group(1)):
+            assert bn in props and fn in props, "%s: var(--%s) or var(--%s) is not a :root colour" % (m.group(1).strip(), bn, fn)
+            pairs.append((m.group(1).strip(), fn, bn, round(ratio(props[fn], props[bn]), 2)))
+assert pairs, "no rule sets both a background and a color"
+low = [p for p in pairs if p[3] < 4.5]
+assert not low, "rule pairs under AA: %r" % low
+print("%d text and %d border colours on %d backgrounds, %d rule pairs" % (len(fgs), len(borders), len(bgs), len(pairs)))
 PY
   echo "$output"
   [ "$status" -eq 0 ]
@@ -747,18 +769,23 @@ def frozen_list(v):
 tags = ["p", "ul", "ol", "li", "a", "em", "strong", "del", "code", "pre", "blockquote", "hr", "br", "table", "thead", "tbody", "tr", "th", "td"]
 need(frozen_list(val["ALLOWED_TAGS"]) == tags, "ALLOWED_TAGS: %s" % val["ALLOWED_TAGS"])
 need(frozen_list(val["ALLOWED_ATTR"]) == ["href", "title", "align", "start"], "ALLOWED_ATTR: %s" % val["ALLOWED_ATTR"])
-for banned in ("setConfig", "addHook", "IN_PLACE", "SAFE_FOR_TEMPLATES", "CUSTOM_ELEMENT_HANDLING"):
+for banned in ("setConfig", "addHook", "highlightAuto", "IN_PLACE", "SAFE_FOR_TEMPLATES", "CUSTOM_ELEMENT_HANDLING"):
     need(banned not in js, "the page code names " + banned)
-# The helper: the only place marked and DOMPurify are named, the one CONFIG passed, its fragment put in with
-# replaceChildren.
+# The highlighter's and the icons' configs: frozen, with exactly these keys.
+for decl in ("const HL_CONFIG = Object.freeze({ ALLOWED_TAGS: Object.freeze(['span']), ALLOWED_ATTR: Object.freeze(['class']), RETURN_DOM_FRAGMENT: true })",
+             "const ICON_CONFIG = Object.freeze({ USE_PROFILES: Object.freeze({ svg: true }), RETURN_DOM_FRAGMENT: true })"):
+    name = decl.split()[1]
+    got = re.findall(r"^const %s = .*$" % name, js, re.M)
+    need(got == [decl], "%s is declared as %r, want %r" % (name, got, decl))
+# The helper: the only place marked is named, the one CONFIG passed, its fragment put in with replaceChildren.
 helper = re.findall(r"^function markdown\(el, text, label\) \{\n(.*?)^\}\n", js, re.S | re.M)
 need(len(helper) == 1, "want one `function markdown(el, text, label)`, found %d" % len(helper))
 body = helper[0]
 need(js.count("marked.") == 1 and body.count("marked.parse(text)") == 1, "marked.parse is called other than once, in the helper")
-need(js.count("DOMPurify") == 1, "DOMPurify is named other than once")
+need(js.count("DOMPurify") == 3, "DOMPurify is named other than three times, once per sanitize call")
 need(re.search(r"^  const frag = DOMPurify\.sanitize\(marked\.parse\(text\), CONFIG\)$", body, re.M), "the helper doesn't sanitize marked.parse(text) with CONFIG")
 need(re.search(r"^  el\.replaceChildren\(frag\)$", body, re.M), "the helper doesn't put its fragment in with el.replaceChildren(frag)")
-need(js.count("CONFIG") == 2 and body.count("CONFIG") == 1, "CONFIG is named outside its declaration and the helper")
+need(len(re.findall(r"\bCONFIG\b", js)) == 2 and len(re.findall(r"\bCONFIG\b", body)) == 1, "CONFIG is named outside its declaration and the helper")
 PY
   echo "$output"
   [ "$status" -eq 0 ]
@@ -769,13 +796,26 @@ PY
 import re, sys
 js = open(sys.argv[1], encoding="utf-8").read()
 found = [s for s in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "DOMParser", "createContextualFragment",
-                     "srcdoc", "eval(", "new Function") if s in js]
+                     "srcdoc", "eval(", "new Function", "addHook", "highlightAuto") if s in js]
 found += re.findall(r"setAttribute\(\s*['\"`]on", js)
 if found:
     sys.exit("HTML sinks in the page code: %r" % found)
 n = js.count("DOMPurify.sanitize")
-if n != 1:
+if n != 3:
     sys.exit("DOMPurify.sanitize appears %d times" % n)
+# Each call's last argument, read to its closing parenthesis: Markdown's CONFIG, HL_CONFIG and ICON_CONFIG, one each.
+configs = []
+for m in re.finditer(r"DOMPurify\.sanitize\(", js):
+    depth, i, last = 1, m.end(), m.end()
+    while depth > 0:
+        c = js[i]
+        if c in "([{": depth += 1
+        elif c in ")]}": depth -= 1
+        elif c == "," and depth == 1: last = i + 1
+        i += 1
+    configs.append(js[last:i - 1].strip())
+if sorted(configs) != ["CONFIG", "HL_CONFIG", "ICON_CONFIG"]:
+    sys.exit("the sanitize calls pass %r" % configs)
 PY
   echo "$output"
   [ "$status" -eq 0 ]
@@ -1079,6 +1119,119 @@ need(not code(cards[2]) and not code(cards[3]), "steps 3 and 4 have no code")
 PY
 }
 
+# hl_spans EL: the spans under EL with an hljs- class token (a python helper, for dom_py cases).
+HL_PY=$(cat <<'PY'
+def hl_spans(el):
+    return [s for s in el.all("span") if any(c.startswith("hljs-") for c in s.attrs.get("class", "").split())]
+def region(name):
+    found = [e for e in MAIN.all("pre") if e.attrs.get("aria-label") == name]
+    need(len(found) == 1, "want one pre named %r, found %d" % (name, len(found)))
+    return found[0]
+PY
+)
+
+@test "a sketch in a listed language is coloured and any other language stays plain" {
+  needs_chrome
+  use_visuals
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<PY
+$HL_PY
+for name, text in (("Sketch, step 1", "def export(rows):\n    return rows[:10]"),
+                   ("Sketch, step 2", "function exportJobs(rows) {\n  return rows.slice(0, 10)\n}")):
+    code = region(name).elkids()
+    need(len(code) == 1 and code[0].tag == "code", "%s: the pre doesn't hold one code" % name)
+    need(hl_spans(code[0]), "%s has no hljs- span" % name)
+    need(code[0].text() == text, "%s's text changed: %r" % (name, code[0].text()))
+cobol = region("Sketch, step 3")
+need(not hl_spans(cobol) and cobol.text() == 'DISPLAY "EXPORT DONE".', "the cobol sketch: %r" % cobol.text())
+why = region("Why, step 1, code block 1")
+need(not hl_spans(why) and why.text() == "def shown(): return 1", "the Why's raw-HTML code: %r" % why.text())
+for n, lang in ((1, "python"), (2, "js"), (3, "cobol")):
+    labels = [norm(e.text()) for e in byid("step-%d" % n).all("p") if "label" in e.attrs.get("class", "").split()]
+    need(labels[:1] == ["Sketch in " + lang], "step %d's Sketch label: %r" % (n, labels))
+diff = region("Diff, step 1").els("span")
+need([s.text() for s in diff] == [" export function ExportButton() {", "-  return null", "+  return <button>Export</button>", " }"],
+     "diff lines %r" % [s.text() for s in diff])
+need([s.attrs.get("class") for s in diff] == ["ctx", "del", "add", "ctx"], "diff classes %r" % [s.attrs.get("class") for s in diff])
+PY
+}
+
+@test "highlighted code keeps only spans with hljs classes" {
+  needs_chrome
+  use_visuals
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<PY
+import re
+$HL_PY
+ok = re.compile(r"^hljs-|^[a-z]+_+\$")
+coloured = [c for c in MAIN.all("code") if hl_spans(c)]
+need(len(coloured) == 2, "want the python and js sketches coloured, found %d" % len(coloured))
+tokens = []
+for c in coloured:
+    for e in c.els():
+        need(e.tag == "span" and set(e.attrs) <= {"class"}, "under coloured code: %s %r" % (e.tag, e.attrs))
+        cls = e.attrs.get("class", "").split()
+        need(all(ok.match(t) for t in cls), "a class token outside hljs-* and word_: %r" % cls)
+        tokens += cls
+need("function_" in tokens, "no function_ token: %r" % sorted(set(tokens)))
+PY
+  # A grammar scope with a token of each kind the filter drops: the render script checks only <script and the
+  # exports, so it takes the edit, and the page must drop both tokens while keeping hljs-number.
+  plugin_copy
+  python3 - "$P/skills/plan/templates/vendor/highlight/javascript.min.js" <<'PY'
+import sys
+path = sys.argv[1]
+text = open(path, encoding="utf-8").read()
+assert text.count('className:"number"') == 1
+open(path, "w", encoding="utf-8").write(text.replace('className:"number"', 'className:"number Evil_ evil-x"'))
+PY
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<PY
+$HL_PY
+tens = [s for s in region("Sketch, step 2").all("span") if s.text() == "10"]
+need(tens and all("hljs-number" in s.attrs.get("class", "").split() for s in tens), "the 10 isn't hljs-number: %r" % [s.attrs for s in tens])
+planted = [v for _, attrs in TAGS for k, v in attrs if k == "class" and ("Evil_" in (v or "") or "evil-x" in (v or ""))]
+need(not planted, "planted class tokens kept: %r" % planted)
+PY
+}
+
+@test "icons come from the vendored Lucide files and are hidden from assistive tech" {
+  needs_chrome
+  use_visuals
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" "$VENDOR/lucide" <<'PY'
+import os
+import xml.etree.ElementTree as ET
+GEOM = ("d", "x", "y", "x1", "x2", "y1", "y2", "cx", "cy", "r", "rx", "ry", "width", "height", "points")
+def vendored(name):
+    root = ET.parse(os.path.join(sys.argv[2], name + ".svg")).getroot()
+    return [(c.tag.split("}")[-1], [(a, c.get(a)) for a in GEOM if c.get(a) is not None]) for c in root]
+icons = [s for s in doc.all("svg") if s.attrs.get("id") not in ("flow-chart", "waves-chart")]
+need(icons, "no icon drawn")
+names = sorted(f[:-4] for f in os.listdir(sys.argv[2]) if f.endswith(".svg"))
+for svg in icons:
+    box = svg.parent
+    name = box.attrs.get("data-icon")
+    need(name in names, "an icon svg whose parent isn't a vendored [data-icon]: %r" % box.attrs)
+    need(box.elkids() == [svg], "%s: its [data-icon] holds more than the svg" % name)
+    need(svg.attrs.get("aria-hidden") == "true" and svg.attrs.get("focusable") == "false", "%s: %r" % (name, svg.attrs))
+    need(svg.attrs.get("stroke") == "currentColor", "%s: stroke %r" % (name, svg.attrs.get("stroke")))
+    need(norm(box.parent.text()) != "", "%s: no text label beside it" % name)
+    kids = svg.elkids()
+    need(kids, "%s: an empty svg" % name)
+    got = [(k.tag, [(a, k.attrs[a]) for a in GEOM if a in k.attrs]) for k in kids]
+    need(got == vendored(name), "%s: %r, the vendored file has %r" % (name, got, vendored(name)))
+PY
+}
+
 @test "every http link carries rel noopener noreferrer" {
   needs_chrome
   render
@@ -1208,6 +1361,33 @@ need("history-positive-control" in MAIN.text(), "no history")
 PY
 }
 
+# HOSTILE_PY: the checks every hostile page passes, with and without the CSP: no handler ran, no hostile element or
+# javascript: or data: link was drawn, and an svg only as a chart's root or inside an icon's [data-icon], with no
+# handler or link on it or under it.
+HOSTILE_PY=$(cat <<'PY'
+need("PWNED" not in RAW, "a handler ran: PWNED is in the page")
+bad = [t for t, _ in TAGS if t in ("iframe", "form", "img")]
+need(not bad, "hostile elements in the page: %r" % bad)
+handlers = [(t, k) for t, attrs in TAGS for k, _ in attrs if k.lower().startswith("on")]
+need(not handlers, "handler attributes: %r" % handlers)
+links = [v for _, attrs in TAGS for k, v in attrs if k == "href" and "".join((v or "").split()).lower().startswith(("javascript:", "data:"))]
+need(not links, "javascript: or data: links: %r" % links)
+def ancestors(e):
+    a = e.parent
+    while a is not None:
+        yield a
+        a = a.parent
+for svg in doc.all("svg"):
+    up = list(ancestors(svg))
+    chart = svg.attrs.get("id") in ("flow-chart", "waves-chart") and not [a for a in up if a.tag == "svg"]
+    icon = [a for a in up if "data-icon" in a.attrs]
+    need(chart or icon, "an svg outside the charts' roots and [data-icon]: %r" % svg.attrs)
+    for e in [svg] + svg.els():
+        bad = [k for k in e.attrs if k.lower().startswith("on") or k.lower() in ("href", "xlink:href")]
+        need(not bad, "an svg element with %r" % bad)
+PY
+)
+
 @test "hostile input never runs in the page with or without the CSP" {
   needs_chrome
   python3 - "$T" <<'PY'
@@ -1246,19 +1426,69 @@ PY
   for p in "$PAGE" "$T/no-csp.html"; do
     dump_dom "$p"
     echo "page: $p"
-    dom_py "$DOM" <<'PY'
-need("PWNED" not in RAW, "a handler ran: PWNED is in the page")
-bad = [t for t, _ in TAGS if t in ("iframe", "form", "img", "svg")]
-need(not bad, "hostile elements in the page: %r" % bad)
-handlers = [(t, k) for t, attrs in TAGS for k, _ in attrs if k.lower().startswith("on")]
-need(not handlers, "handler attributes: %r" % handlers)
-links = [v for _, attrs in TAGS for k, v in attrs if k == "href" and "".join((v or "").split()).lower().startswith(("javascript:", "data:"))]
-need(not links, "javascript: or data: links: %r" % links)
+    dom_py "$DOM" <<PY
+$HOSTILE_PY
 text = MAIN.text()
 for word in ("approach-positive-control", "history-positive-control", "ok-approach", "ok-why", "ok-tradeoff", "ok-decide",
              "ok-risk", "ok-docs", "ok-history", "ok-ticket"):
     need(word in text, "the page didn't draw %s" % word)
 PY
+  done
+
+  # The visuals fixture: hostile text in a step's Kind and a Sketch's language (with no comma, which would split a
+  # Kind), and markup in the js sketch's code. Each `inert:` line is printed only where its marker is drawn as text in
+  # its own view, and echoed to fd 3 so bats shows it on a pass.
+  use_visuals
+  python3 - "$T/plan.md" <<'PY'
+import sys
+path = sys.argv[1]
+on = "document.body.append('PW'+'NED')"
+plain = ('<img src=x onerror="%s"> <svg onload="%s"></svg> [x](javascript:%s) <iframe srcdoc="<p>x</p>"></iframe>') % (on, on, on)
+assert "," not in plain
+text = open(path, encoding="utf-8").read()
+for old, new in (("   - Kind: backend\n", "   - Kind: ok-kind %s\n" % plain),
+                 ("```cobol\n", "```ok-lang %s\n" % plain),
+                 ("function exportJobs(rows) {\n", "function exportJobs(rows) {\n       const s = 'ok-js</span><img src=x onerror=\"%s\">'\n" % on)):
+    assert text.count(old) == 1, old
+    text = text.replace(old, new)
+open(path, "w", encoding="utf-8").write(text)
+PY
+  render
+  [ "$status" -eq 0 ]
+  python3 - "$PAGE" "$T/no-csp.html" <<'PY'
+import re, sys
+page = open(sys.argv[1], encoding="utf-8").read()
+page, n = re.subn(r'<meta http-equiv="Content-Security-Policy" content="[^"]*">\n', "", page)
+assert n == 1, n
+open(sys.argv[2], "w", encoding="utf-8").write(page)
+PY
+  for p in "$PAGE" "$T/no-csp.html"; do
+    dump_dom "$p"
+    echo "page: $p"
+    run dom_py "$DOM" <<PY
+$HOSTILE_PY
+def field(card, name):
+    kids = card.els("dl")[0].elkids()
+    dds = [kids[i + 1] for i in range(0, len(kids) - 1, 2) if kids[i].tag == "dt" and norm(kids[i].text()) == name]
+    need(len(dds) == 1, "%s: want one %s field" % (card.attrs["id"], name))
+    return dds[0]
+kind = norm(field(byid("step-2"), "Kind").text())
+need(kind.startswith("ok-kind <img src=x onerror=") and "<svg onload=" in kind, "step 2's Kind: %r" % kind)
+print("inert: kind")
+labels = [norm(e.text()) for e in byid("step-3").all("p") if "label" in e.attrs.get("class", "").split()]
+need(len(labels) == 1 and labels[0].startswith("Sketch in ok-lang <img src=x onerror=") and "<iframe srcdoc=" in labels[0], "step 3's Sketch label: %r" % labels)
+print("inert: sketch-lang")
+pre = [e for e in MAIN.all("pre") if e.attrs.get("aria-label") == "Sketch, step 2"]
+need(len(pre) == 1, "no Sketch, step 2 region")
+code = pre[0].elkids()
+need(len(code) == 1 and code[0].tag == "code", "the js sketch's pre doesn't hold one code")
+spans = [s for s in code[0].all("span") if any(c.startswith("hljs-") for c in s.attrs.get("class", "").split())]
+need(spans and "ok-js</span><img src=x onerror=" in code[0].text(), "the js sketch isn't coloured with its markup as text: %r" % code[0].text())
+print("inert: sketch-js")
+PY
+    echo "$output"
+    [ "$status" -eq 0 ]
+    grep '^inert: ' <<< "$output" | sed 's/^/# /' >&3
   done
 }
 
