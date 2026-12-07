@@ -4,7 +4,8 @@
 #   quorum-state [--task SLUG] path                  print the state file path
 #   quorum-state --task SLUG init RISK [STATUS]      create state.md (STATUS defaults to BUILDING)
 #   quorum-state [--task SLUG] get KEY               scalar value (empty for null), or list items one per line
-#   quorum-state [--task SLUG] set KEY VALUE         set a scalar (validated: status, risk, fast, counters, pr, models)
+#   quorum-state [--task SLUG] set KEY VALUE         set a scalar (validated: status, risk, fast, counters, pr, models,
+#                                                    merge_check)
 #   quorum-state [--task SLUG] incr KEY              add 1 to a counter and print the new value
 #   quorum-state [--task SLUG] push KEY VALUE        append to a list (round_shas, pending_findings, unlocked, built_steps)
 #   quorum-state [--task SLUG] last KEY              last list item (exit 1 if the list is empty)
@@ -13,12 +14,16 @@
 #                                                    arguments (with \n read as a newline), else stdin
 #   quorum-state --task SLUG --root DIR CMD ...      any command above, with DIR as the root that holds .tasks/,
 #                                                    instead of asking quorum-active-task (DIR must be a directory)
-#   quorum-state [--task SLUG] proof-check           would proof-final.md let the task be set READY or AWAITING-HUMAN,
+#   quorum-state [--task SLUG] proof-check [--tip]   would proof-final.md let the task be set READY or AWAITING-HUMAN,
 #                                                    by the checks `set status` uses? Exit 0 it would (nothing
 #                                                    printed); 4 it is stale: no failed check, but of another commit
 #                                                    than HEAD (one stderr line names both; the requirement verdicts
 #                                                    are not judged then); any other non-zero for anything else (why
-#                                                    on stderr). It writes nothing
+#                                                    on stderr). It writes nothing. With --tip, the same checks
+#                                                    against the tip of the task's branch (quorum-branch branch-of)
+#                                                    instead of HEAD, so it works from any branch, the default one
+#                                                    included: would the proof let the task be set MERGED? A task
+#                                                    with no branch exits 1
 #   quorum-state busy [--except SLUG]                what holds the main working tree, a line each: for every started
 #                                                    task there that is building, in review, in a blind test or
 #                                                    escalated, task<TAB>SLUG<TAB>STATUS (in slug order, less SLUG); then
@@ -44,6 +49,24 @@
 # to pending_findings) or `blocked`. `map` and
 # `map_task` name the map and the task in its tasks.md the task started from (/quorum:spec-and-eval --from-map), so
 # bin/quorum-map can tell which of the map's tasks have started.
+# `merge_check: failed` records that the checks failed on the default branch after the task merged; it takes no
+# other value, and `clear merge_check` sets it to null.
+#
+# Setting status MERGED marks a task whose work is merged into the default branch. It checks, in this order, and
+# refuses with one stderr line naming the first that fails, changing nothing:
+#   (a) the status is READY or AWAITING-HUMAN;
+#   (b) merge_check is not failed;
+#   (c) `quorum-branch default --strict` exits 0: a default branch is known (origin/HEAD, main or master), so the
+#       current-branch fallback can never make an unmerged branch look merged;
+#   (d) `quorum-branch is-merged SLUG` exits 0, and, when the task has a branch, the commit at its tip is what
+#       merged: it is in the default branch (git merge-base --is-ancestor), or it is the head commit of the task's
+#       `pr`, which GitHub reports merged into the default branch (gh: state, baseRefName, headRefOid). A squash
+#       merge counts only through such a PR. A task with no branch is left to (e), which refuses it;
+#   (e) `proof-check --tip` holds: the proof is of the branch tip (its reason is printed as it is).
+# Setting MERGED on a task already MERGED checks nothing and changes nothing. No PR is needed. `init` refuses
+# MERGED: a new task can't start merged. Moving a task out of MERGED is unchecked, as from any status. quorum-branch
+# answers for the repo of the current directory (or CLAUDE_PROJECT_DIR) and reads each task from its main working
+# tree, not from --root: with a --root that isn't that tree, quorum-branch finds no task and (d) refuses.
 # A standalone review (/quorum:review) keeps its state in .tasks/review-<id>/ with `kind: review`, the `range` it
 # reviewed, the `session` running it (a Claude Code session id), and status REVIEWING, FIXING (its builder is fixing
 # the kept findings), REVIEWED, or INTERRUPTED (a run that never finished; see quorum-reviews). No `kind` is a task.
@@ -62,10 +85,13 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 git() { "$HERE/quorum-git" "$@"; }
 # shellcheck source=libexec/git-probe.sh
 . "$HERE/../libexec/git-probe.sh"
-ORDER="slug kind range session risk fast bug map map_task status worktree round base_sha round_shas stop_blocks signoff plan_rounds plan_approved pending_findings unlocked built_steps blind_runs early_blind_sha early_blind escalated_from reviewer_model helper_model research_decision pr"
+ORDER="slug kind range session risk fast bug map map_task status worktree round base_sha round_shas stop_blocks signoff"
+ORDER="$ORDER plan_rounds plan_approved pending_findings unlocked built_steps blind_runs early_blind_sha early_blind"
+ORDER="$ORDER escalated_from reviewer_model helper_model research_decision pr merge_check"
 LISTS=" round_shas pending_findings unlocked built_steps "
 COUNTERS=" round stop_blocks plan_rounds blind_runs map_task "
-STATUSES=" DRAFT-AWAITING-VISUAL-SIGNOFF PLANNING BUILDING IN_REVIEW CONVERGED BLIND-TEST READY AWAITING-HUMAN HALTED ESCALATED REVIEWING FIXING REVIEWED INTERRUPTED "
+STATUSES=" DRAFT-AWAITING-VISUAL-SIGNOFF PLANNING BUILDING IN_REVIEW CONVERGED BLIND-TEST READY AWAITING-HUMAN MERGED"
+STATUSES="$STATUSES HALTED ESCALATED REVIEWING FIXING REVIEWED INTERRUPTED "
 BUSY_STATUSES=" BUILDING IN_REVIEW BLIND-TEST ESCALATED "
 RISKS=" LOW MEDIUM HIGH "
 
@@ -188,12 +214,15 @@ need_file() { [ -f "$FILE" ] || die "no state file: .tasks/$task/state.md"; }
 check_value() { case "$1" in *$'\t'*|*$'\n'*) die "values may not contain tabs or newlines" ;; esac; }
 
 # A task is finished only with a proof (Law 1): the prover's proof-final.md, for the commit at HEAD, with no FAIL.
-# proof_state LABEL: the proof checks, in one place, for `set status` and `proof-check`. It always returns 0 and sets
-# PROOF_RC (0 the proof holds, 4 stale: no failed check, but of another commit than HEAD, the verdicts not judged;
-# 1 refused), PROOF_WHY (why, with LABEL as the status named), PROOF_HEAD (the code's HEAD, empty when git can't read
-# it, and then the commit check is skipped) and PROOF_CODE (the folder whose HEAD it read). Call it as a plain
-# statement, never in an `if` or `||`, so `set -e` still stops it, as when quorum-active-task --code fails.
-proof_state() { # label
+# proof_state LABEL [tip]: the proof checks, in one place, for `set status` and `proof-check`. It always returns 0
+# and sets PROOF_RC (0 the proof holds, 4 stale: no failed check, but of another commit than HEAD, the verdicts not
+# judged; 1 refused), PROOF_WHY (why, with LABEL as the status named), PROOF_HEAD (the code's HEAD, empty when git
+# can't read it, and then the commit check is skipped) and PROOF_CODE (the folder whose HEAD it read). With `tip`,
+# the proof's commit is compared with the tip of the task's branch (branch_tip) instead of HEAD, and a task with no
+# branch, or a tip that can't be read, is refused (rc 1); PROOF_HEAD and PROOF_CODE then hold the branch tip and the
+# folder it was read in. Call it as a plain statement, never in an `if` or `||`, so `set -e` still stops it, as when
+# quorum-active-task --code fails.
+proof_state() { # label [tip]
   quorum_git_probe
   local proof="$ROOT/.tasks/$task/proof-final.md" result rev head code="" unmet
   PROOF_RC=1; PROOF_WHY=""; PROOF_HEAD=""; PROOF_CODE=""
@@ -205,14 +234,30 @@ proof_state() { # label
   case "$result" in *FAIL*) PROOF_WHY="proof-final.md says \"Result: $result\"; fix the failures and run the prover again before $1"; return 0 ;; esac
   rev=$(sed -n 's/^Proof:.* at \([0-9a-fA-F]\{7,40\}\).*/\1/p' "$proof" | head -n 1)
   if [ -z "$rev" ]; then PROOF_WHY="proof-final.md doesn't name the commit it ran at (\"Proof: <slug> at <sha>\"); run the prover again"; return 0; fi
-  [ -f "$FILE" ] && code=$(parse "$FILE" | awk -F '\t' '$1 == "S" && $2 == "worktree" && $3 != "null" { print $3 }')
-  [ -n "$code" ] && [ -d "$code" ] || code=$("$HERE/quorum-active-task" --code)
-  PROOF_CODE=$code
-  if head=$(git -C "$code" rev-parse HEAD 2>/dev/null); then
-    PROOF_HEAD=$head
-    case "$head" in "$rev"*) ;; *)
-      PROOF_RC=4; PROOF_WHY="proof-final.md is for $rev, but HEAD is $(printf '%s' "$head" | cut -c1-12); run the prover again before $1"; return 0 ;;
+  if [ "${2:-}" = tip ]; then
+    branch_tip
+    PROOF_CODE=$TIP_CODE
+    case "$TIP_RC" in
+      1) PROOF_WHY="task $task has no branch, so its proof can't be checked against its branch's tip"; return 0 ;;
+      2) PROOF_WHY="can't read the tip of $TIP_BRANCH"; return 0 ;;
     esac
+    PROOF_HEAD=$TIP
+    case "$TIP" in "$rev"*) ;; *)
+      PROOF_RC=4
+      PROOF_WHY="proof-final.md is for $rev, but the tip of $TIP_BRANCH is $(printf '%s' "$TIP" | cut -c1-12)"
+      PROOF_WHY="$PROOF_WHY; run the prover again before $1"; return 0 ;;
+    esac
+  else
+    [ -f "$FILE" ] && code=$(parse "$FILE" | awk -F '\t' '$1 == "S" && $2 == "worktree" && $3 != "null" { print $3 }')
+    [ -n "$code" ] && [ -d "$code" ] || code=$("$HERE/quorum-active-task" --code)
+    PROOF_CODE=$code
+    if head=$(git -C "$code" rev-parse HEAD 2>/dev/null); then
+      PROOF_HEAD=$head
+      case "$head" in "$rev"*) ;; *)
+        PROOF_RC=4; PROOF_WHY="proof-final.md is for $rev, but HEAD is $(printf '%s' "$head" | cut -c1-12)"
+        PROOF_WHY="$PROOF_WHY; run the prover again before $1"; return 0 ;;
+      esac
+    fi
   fi
   if [ -f "$ROOT/.tasks/$task/rd.md" ]; then
     if ! unmet=$("$HERE/quorum-validate" --task "$task" proof 2>&1); then
@@ -228,12 +273,75 @@ require_proof() { # status
   [ "$PROOF_RC" = 0 ] || die "$PROOF_WHY"
 }
 
+# scalar_of KEY: print one scalar of state.md, or nothing when it is null or unset.
+scalar_of() {
+  parse "$FILE" | awk -F '\t' -v k="$1" '$1 == "S" && $2 == k { v = $3 } END { if (v != "null") print v }'
+}
+
+# branch_tip: the task's branch and the commit at its tip. It sets TIP_CODE (the `quorum-active-task --code`
+# folder, the one quorum-branch reads, where the tip is read; branch refs are shared by every worktree of a repo),
+# TIP_BRANCH (from `quorum-branch branch-of`, empty with none), TIP (the tip's full hash) and TIP_RC (0 read, 1 no
+# branch, 2 the tip can't be read). It always returns 0: call it as a plain statement, so `set -e` still stops it
+# when quorum-active-task --code fails.
+branch_tip() {
+  TIP=""; TIP_RC=1
+  TIP_CODE=$("$HERE/quorum-active-task" --code)
+  TIP_BRANCH=$("$HERE/quorum-branch" branch-of "$task" 2>/dev/null) || TIP_BRANCH=""
+  [ -n "$TIP_BRANCH" ] || return 0
+  if TIP=$(git -C "$TIP_CODE" rev-parse --verify --quiet "refs/heads/$TIP_BRANCH^{commit}"); then
+    TIP_RC=0
+  else
+    TIP_RC=2
+  fi
+}
+
+# require_merged: may the task be set MERGED? Rules (a) to (e) of the header, in that order; it dies with one line
+# on the first that fails, so nothing is written. Every call that may fail is guarded, under `set -euo pipefail`.
+require_merged() {
+  local rc=0 def="" got="" st pr
+  st=$(scalar_of status)
+  case "$st" in READY|AWAITING-HUMAN) ;; *)
+    die "can't set MERGED from ${st:-no status}: only a READY or AWAITING-HUMAN task can be marked MERGED" ;;
+  esac
+  [ "$(scalar_of merge_check)" != failed ] \
+    || die "can't set MERGED: the post-merge check failed on the default branch (merge_check is failed)"
+  def=$("$HERE/quorum-branch" default --strict 2>/dev/null) || rc=$?
+  if [ "$rc" = 3 ]; then die "can't set MERGED: no default branch is known (no origin/HEAD, main or master)"; fi
+  if [ "$rc" != 0 ] || [ -z "$def" ]; then die "can't set MERGED: quorum-branch default --strict failed (exit $rc)"; fi
+  if ! "$HERE/quorum-branch" is-merged "$task" >/dev/null 2>&1; then
+    die "can't set MERGED: Quorum doesn't see task $task's work merged into the default branch;" \
+      "a squash merge counts only through a pr that GitHub reports merged"
+  fi
+  branch_tip
+  if [ "$TIP_RC" = 0 ] && ! git -C "$TIP_CODE" merge-base --is-ancestor "$TIP" "$def" 2>/dev/null; then
+    pr=$(scalar_of pr)
+    if [ -n "$pr" ] && command -v gh >/dev/null 2>&1; then
+      got=$(cd "$TIP_CODE" && gh pr view "$pr" --json state,baseRefName,headRefOid \
+        -q '.state+" "+.baseRefName+" "+.headRefOid' 2>/dev/null | tr -d '\r') || got=""
+    fi
+    if [ "$got" != "MERGED $def $TIP" ]; then
+      die "can't set MERGED: the tip of $TIP_BRANCH ($(printf '%s' "$TIP" | cut -c1-12)) isn't what merged: it is" \
+        "neither in $def nor the head commit of a PR GitHub reports merged into $def, so the branch has commits" \
+        "that aren't merged or is behind what merged"
+    fi
+  fi
+  proof_state MERGED tip
+  [ "$PROOF_RC" = 0 ] || die "$PROOF_WHY"
+}
+
 # proof-check: would proof-final.md let the task be set READY or AWAITING-HUMAN? Exit 0 yes, with nothing printed;
 # 4 the proof is stale (one stderr line names both commits); 1 for anything else, HEAD that can't be read included.
+# With --tip it answers whether the proof would let the task be set MERGED: the same checks, against the tip of the
+# task's branch instead of HEAD, with the same exits (a task with no branch is 1).
 # It runs before the scratch file below is made, so it writes nothing.
 proof_check_cmd() {
-  [ $# -eq 0 ] || die "proof-check takes no arguments"
-  proof_state "READY or AWAITING-HUMAN"
+  if [ $# -eq 0 ]; then
+    proof_state "READY or AWAITING-HUMAN"
+  elif [ $# -eq 1 ] && [ "$1" = --tip ]; then
+    proof_state MERGED tip
+  else
+    die "proof-check takes no arguments but --tip"
+  fi
   case "$PROOF_RC" in
     0)
       [ -n "$PROOF_HEAD" ] || die "can't read HEAD in $PROOF_CODE, so whether the proof is of it can't be told"
@@ -248,7 +356,11 @@ validate_scalar() { # key value
   case "$1" in
     status)
       is_in "$2" "$STATUSES" || die "unknown status: $2"
-      case "$2" in READY|AWAITING-HUMAN) require_proof "$2" ;; esac ;;
+      case "$2" in
+        READY|AWAITING-HUMAN) require_proof "$2" ;;
+        MERGED) require_merged ;;
+      esac ;;
+    merge_check) [ "$2" = failed ] || die "merge_check must be failed" ;;
     risk) is_in "$2" "$RISKS" || die "unknown risk tier: $2 (LOW, MEDIUM, HIGH)" ;;
     kind) case "$2" in task|review) ;; *) die "kind must be task or review" ;; esac ;;
     fast|bug) case "$2" in true|false) ;; *) die "$1 must be true or false" ;; esac ;;
@@ -350,6 +462,7 @@ case "$cmd" in
     [ -e "$FILE" ] && die "state file already exists: .tasks/$task/state.md"
     is_in "$risk" "$RISKS" || die "unknown risk tier: $risk (LOW, MEDIUM, HIGH)"
     is_in "$status" "$STATUSES" || die "unknown status: $status"
+    [ "$status" != MERGED ] || die "a new task can't start MERGED"
     case "$status" in READY|AWAITING-HUMAN) require_proof "$status" ;; esac
     mkdir -p "$(dirname "$FILE")"
     {
@@ -370,6 +483,8 @@ case "$cmd" in
   set)
     key=${1:-}; [ $# -ge 2 ] || die "set needs a key and a value"; val=$2; need_file
     known_key "$key" || die "unknown key: $key"
+    # A task already MERGED stays so: nothing is checked or rewritten.
+    if [ "$key" = status ] && [ "$val" = MERGED ] && [ "$(scalar_of status)" = MERGED ]; then exit 0; fi
     validate_scalar "$key" "$val"
     parse "$FILE" > "$recs"
     awk -F '\t' -v k="$key" '!($1 == "S" && $2 == k)' "$recs" > "$recs.new"

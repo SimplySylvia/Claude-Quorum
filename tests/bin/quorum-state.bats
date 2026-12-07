@@ -496,8 +496,9 @@ holder() {
   "$BIN/quorum-state" --task "$1" set base_sha "$(git rev-parse HEAD)"
   case "$2" in
     BUILDING) ;;
-    # These two need a proof the fixture does not have: the status line is written directly.
-    READY|AWAITING-HUMAN) sed -i.bak "s/^status: .*/status: $2/" ".tasks/$1/state.md"; rm -f ".tasks/$1/state.md.bak" ;;
+    # These three need a proof the fixture does not have: the status line is written directly.
+    READY|AWAITING-HUMAN|MERGED)
+      sed -i.bak "s/^status: .*/status: $2/" ".tasks/$1/state.md"; rm -f ".tasks/$1/state.md.bak" ;;
     *) "$BIN/quorum-state" --task "$1" set status "$2" ;;
   esac
 }
@@ -639,4 +640,244 @@ holder() {
   run "$BIN/quorum-state"
   [ "$status" -eq 1 ]
   printf '%s\n' "$output" | grep -q 'missing command (.*busy'
+}
+
+# ---------------------------------------------------------------- merged
+# task_proof SLUG REV: write .tasks/SLUG/proof-final.md, a passing proof of commit REV, as the prover would.
+task_proof() { printf 'Proof: %s at %s\nResult: ALL PASS\n' "$1" "$2" > ".tasks/$1/proof-final.md"; }
+
+# commit_on BRANCH NAME: one commit adding NAME.txt on BRANCH, then back on the branch checked out before.
+commit_on() {
+  local back; back=$(git branch --show-current)
+  git switch -q "$1"
+  echo "$2" > "$2.txt"; git add "$2.txt"; git -c user.name=t -c user.email=t@example.com commit -qm "$2"
+  git switch -q "$back"
+}
+
+# merged_task SLUG STATUS yes|no: a started task on feat/SLUG from main, with one commit and a proof of it, set to
+# STATUS; merged into main with --no-ff when the third argument is yes. Leaves main checked out.
+merged_task() {
+  "$BIN/quorum-state" --task "$1" init MEDIUM BUILDING
+  "$BIN/quorum-state" --task "$1" set base_sha "$(git rev-parse main)"
+  git switch -q -c "feat/$1" main
+  echo "$1" > "$1.txt"; git add "$1.txt"; git -c user.name=t -c user.email=t@example.com commit -qm "$1"
+  task_proof "$1" "$(git rev-parse HEAD)"
+  [ "$2" = BUILDING ] || "$BIN/quorum-state" --task "$1" set status "$2"
+  git switch -q main
+  if [ "$3" = yes ]; then
+    git -c user.name=t -c user.email=t@example.com merge -q --no-ff -m "Merge feat/$1" "feat/$1"
+  fi
+}
+
+# gh_shim: $BATS_TEST_TMPDIR/gh/gh, a gh that reports every PR merged, into ${GH_BASE:-main} with head $GH_HEAD.
+gh_shim() {
+  mkdir -p "$BATS_TEST_TMPDIR/gh"
+  printf '#!/bin/sh\ncase "$*" in *headRefOid*) echo "MERGED ${GH_BASE:-main} $GH_HEAD" ;; *) echo MERGED ;; esac\n' \
+    > "$BATS_TEST_TMPDIR/gh/gh"
+  chmod +x "$BATS_TEST_TMPDIR/gh/gh"
+}
+
+# refused SLUG TEXT [VAR=VALUE...]: `set status MERGED` (with the variables given) exits 1, prints nothing on stdout
+# and one stderr line holding TEXT, and leaves state.md as it was.
+refused() {
+  local slug=$1 text=$2 before; shift 2
+  before=$(cksum < ".tasks/$slug/state.md")
+  run --separate-stderr env "$@" "$BIN/quorum-state" --task "$slug" set status MERGED
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+  [ "${#stderr_lines[@]}" -eq 1 ]
+  output=$stderr; out_has "$text"
+  [ "$(cksum < ".tasks/$slug/state.md")" = "$before" ]
+}
+
+@test "merged: MERGED is a status and never busy" {
+  "$BIN/quorum-state" --task demo init MEDIUM IN_REVIEW
+  run "$BIN/quorum-state" --task demo set status MERGED
+  [ "$status" -eq 1 ]
+  out_has "can't set MERGED from IN_REVIEW"
+  [[ "$output" != *"unknown status"* ]]
+  holder other MERGED
+  [ "$("$BIN/quorum-state" --task other get status)" = MERGED ]
+  run --separate-stderr "$BIN/quorum-state" busy
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+}
+
+@test "merged: merge_check takes only failed and clears to null" {
+  "$BIN/quorum-state" --task demo init MEDIUM
+  run grep -c '^merge_check:' .tasks/demo/state.md
+  [ "$output" = 0 ]
+  "$BIN/quorum-state" --task demo set merge_check failed
+  run "$BIN/quorum-state" --task demo get merge_check
+  [ "$output" = failed ]
+  [ "$(grep -A1 '^pr:' .tasks/demo/state.md | tail -n 1)" = "merge_check: failed" ]
+  run "$BIN/quorum-state" --task demo set merge_check passed
+  [ "$status" -eq 1 ]
+  [ "$output" = "quorum-state: merge_check must be failed" ]
+  "$BIN/quorum-state" --task demo clear merge_check
+  [ "$(grep '^merge_check:' .tasks/demo/state.md)" = "merge_check: null" ]
+  run "$BIN/quorum-state" --task demo get merge_check
+  [ "$status" -eq 0 ]; [ -z "$output" ]
+}
+
+@test "merged: proof-check --tip reads a worktree task's branch, and works from the default branch" {
+  # A task in its own worktree: --tip, run from the main tree on main, reads the branch the worktree has.
+  "$BIN/quorum-state" --task wt init MEDIUM BUILDING
+  run --separate-stderr "$BIN/quorum-branch" start wt --worktree
+  [ "$status" -eq 0 ]
+  wtp=${lines[1]}
+  git -C "$wtp" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m one
+  one=$(git -C "$wtp" rev-parse HEAD)
+  task_proof wt "$one"
+  [ "$(git branch --show-current)" = main ]
+  run --separate-stderr "$BIN/quorum-state" --task wt proof-check --tip
+  [ "$status" -eq 0 ]; [ -z "$output" ]; [ -z "$stderr" ]
+  git -C "$wtp" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m two
+  two12=$(git -C "$wtp" rev-parse HEAD | cut -c1-12)
+  run --separate-stderr "$BIN/quorum-state" --task wt proof-check --tip
+  [ "$status" -eq 4 ]; [ -z "$output" ]
+  [ "${#stderr_lines[@]}" -eq 1 ]
+  output=$stderr; out_has "$one"; out_has "$two12"
+
+  # No worktree, merged with --no-ff while staying on main: HEAD is the merge commit, the branch tip is the proof's.
+  "$BIN/quorum-state" --task m init MEDIUM BUILDING
+  "$BIN/quorum-branch" start m >/dev/null
+  git -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m m
+  task_proof m "$(git rev-parse HEAD)"
+  git switch -q main
+  git -c user.name=t -c user.email=t@example.com merge -q --no-ff -m "Merge feat/m" feat/m
+  run --separate-stderr "$BIN/quorum-state" --task m proof-check
+  [ "$status" -eq 4 ]
+  run --separate-stderr "$BIN/quorum-state" --task m proof-check --tip
+  [ "$status" -eq 0 ]; [ -z "$output" ]; [ -z "$stderr" ]
+
+  # From a folder outside the repo, with CLAUDE_PROJECT_DIR naming it: the tip is read in the repo, not the cwd.
+  outside=$(mktemp -d)
+  run --separate-stderr bash -c 'cd "$1" && CLAUDE_PROJECT_DIR="$2" "$3/quorum-state" --task m proof-check --tip' \
+    _ "$outside" "$WORK" "$BIN"
+  rmdir "$outside"
+  [ "$status" -eq 0 ]; [ -z "$output" ]; [ -z "$stderr" ]
+
+  # No branch: refused with one line.
+  git branch -D -q feat/m
+  run --separate-stderr "$BIN/quorum-state" --task m proof-check --tip
+  [ "$status" -eq 1 ]; [ -z "$output" ]
+  [ "${#stderr_lines[@]}" -eq 1 ]
+  output=$stderr; out_has "has no branch"
+}
+
+@test "merged: set status MERGED refuses each failed condition in order and changes nothing" {
+  merged_task busy BUILDING yes
+  merged_task done READY yes
+  merged_task open AWAITING-HUMAN no
+  merged_task stale READY yes
+  task_proof stale "$(git rev-parse main~2)"
+  # One condition at a time.
+  refused busy "can't set MERGED from BUILDING: only a READY or AWAITING-HUMAN task"
+  "$BIN/quorum-state" --task done set merge_check failed
+  refused done "the post-merge check failed on the default branch"
+  "$BIN/quorum-state" --task done clear merge_check
+  git branch -m main trunk
+  refused done "no default branch is known (no origin/HEAD, main or master)"
+  git branch -m trunk main
+  refused open "doesn't see task open's work merged into the default branch; a squash merge counts only through a pr"
+  refused stale "proof-final.md is for $(git rev-parse main~2)"
+  output=$stderr; out_has "the tip of feat/stale is $(git rev-parse feat/stale | cut -c1-12)"
+  # Two at once: the earlier is named.
+  "$BIN/quorum-state" --task busy set merge_check failed
+  refused busy "can't set MERGED from BUILDING"                                  # a before b
+  "$BIN/quorum-state" --task busy clear merge_check
+  "$BIN/quorum-state" --task done set merge_check failed
+  git branch -m main trunk
+  refused busy "can't set MERGED from BUILDING"                                  # a before c
+  refused done "the post-merge check failed on the default branch"               # b before c
+  "$BIN/quorum-state" --task done clear merge_check
+  refused open "no default branch is known"                                      # c before d
+  git branch -m trunk main
+  "$BIN/quorum-state" --task open set merge_check failed
+  refused open "the post-merge check failed on the default branch"               # b before d
+  "$BIN/quorum-state" --task open clear merge_check
+  task_proof open "$(git rev-parse main~3)"
+  refused open "doesn't see task open's work merged"                             # d before e
+  # An unmet requirement: the first line names it, and quorum-validate's lines follow.
+  printf '# T\n\n## Requirements\n1. One.\n2. Two.\n' > .tasks/done/rd.md
+  task_proof done "$(git rev-parse feat/done)"
+  printf '\n## Requirements\n| Req | Verdict | Evidence |\n|---|---|---|\n| 1 | MET | a |\n| 2 | MISSING | none |\n' \
+    >> .tasks/done/proof-final.md
+  before=$(cksum < .tasks/done/state.md)
+  run --separate-stderr "$BIN/quorum-state" --task done set status MERGED
+  [ "$status" -eq 1 ]; [ -z "$output" ]
+  [ "${stderr_lines[0]}" = "quorum-state: can't set MERGED: not every requirement is met:" ]
+  [ "${#stderr_lines[@]}" -gt 1 ]
+  [ "$(cksum < .tasks/done/state.md)" = "$before" ]
+}
+
+@test "merged: set status MERGED needs the branch tip to be what merged" {
+  gh_shim
+  shim=$BATS_TEST_TMPDIR/gh
+  # t: C1 merged into main through a PR, then C2 on feat/t, re-proven at C2.
+  merged_task t READY yes
+  "$BIN/quorum-state" --task t set pr https://github.com/o/r/pull/7
+  c1=$(git rev-parse feat/t)
+  commit_on feat/t t2
+  c2=$(git rev-parse feat/t)
+  task_proof t "$c2"
+  # The tip is newer than the merged PR's head: refused, though is-merged still says yes.
+  refused t "has commits that aren't merged" PATH="$shim:$PATH" GH_HEAD="$c1"
+  run env PATH="$shim:$PATH" GH_HEAD="$c1" "$BIN/quorum-branch" is-merged t
+  [ "$status" -eq 0 ]
+  # The same with feat/t checked out (HEAD is the tip): the tip is compared with main, not with HEAD.
+  git switch -q feat/t
+  refused t "has commits that aren't merged" PATH="$shim:$PATH" GH_HEAD="$c1"
+  git switch -q main
+  # A PR merged into another branch, with the tip as its head: refused.
+  refused t "has commits that aren't merged" PATH="$shim:$PATH" GH_HEAD="$c2" GH_BASE=feat/base
+  # u: the same, with its proof left at C1: the tip check comes before the proof's.
+  merged_task u READY yes
+  "$BIN/quorum-state" --task u set pr https://github.com/o/r/pull/8
+  u1=$(git rev-parse feat/u)
+  commit_on feat/u u2
+  refused u "has commits that aren't merged" PATH="$shim:$PATH" GH_HEAD="$u1"
+  # v: no pr, merged locally, then one more commit, re-proven: is-merged's own comparison says no.
+  merged_task v READY yes
+  commit_on feat/v v2
+  task_proof v "$(git rev-parse feat/v)"
+  refused v "doesn't see task v's work merged into the default branch"
+  # w: a PR gh reports merged, and no branch: left to the proof check, which says so.
+  merged_task w READY no
+  "$BIN/quorum-state" --task w set pr https://github.com/o/r/pull/9
+  w1=$(git rev-parse feat/w)
+  git branch -D -q feat/w
+  refused w "has no branch" PATH="$shim:$PATH" GH_HEAD="$w1"
+  # The tip is the head of a PR merged into main, though it isn't in main: accepted.
+  run git merge-base --is-ancestor "$c2" main
+  [ "$status" -ne 0 ]
+  run --separate-stderr env PATH="$shim:$PATH" GH_HEAD="$c2" "$BIN/quorum-state" --task t set status MERGED
+  [ "$status" -eq 0 ]; [ -z "$output" ]; [ -z "$stderr" ]
+  [ "$("$BIN/quorum-state" --task t get status)" = MERGED ]
+}
+
+@test "merged: set status MERGED after a local merge, and again is a no-op" {
+  merged_task s READY yes
+  # From a folder outside the repo, with no pr: only the tip's place in main can accept it.
+  outside=$(mktemp -d)
+  run --separate-stderr bash -c 'cd "$1" && CLAUDE_PROJECT_DIR="$2" "$3/quorum-state" --task s set status MERGED' \
+    _ "$outside" "$WORK" "$BIN"
+  rmdir "$outside"
+  [ "$status" -eq 0 ]; [ -z "$output" ]; [ -z "$stderr" ]
+  [ "$("$BIN/quorum-state" --task s get status)" = MERGED ]
+  # Break rules c and e without touching state.md: a second set checks nothing.
+  git branch -m main trunk
+  git branch -D -q feat/s
+  before=$(cksum < .tasks/s/state.md)
+  run --separate-stderr "$BIN/quorum-state" --task s set status MERGED
+  [ "$status" -eq 0 ]; [ -z "$output" ]; [ -z "$stderr" ]
+  [ "$(cksum < .tasks/s/state.md)" = "$before" ]
+}
+
+@test "merged: init refuses MERGED" {
+  run --separate-stderr "$BIN/quorum-state" --task x init LOW MERGED
+  [ "$status" -eq 1 ]
+  [ "$stderr" = "quorum-state: a new task can't start MERGED" ]
+  [ ! -e .tasks/x/state.md ]
 }
