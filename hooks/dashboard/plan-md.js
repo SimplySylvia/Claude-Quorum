@@ -670,6 +670,60 @@ export function splitLoc(loc) {
   return m ? { path: m[1] ?? '', line: Number(m[2]) } : { path: loc, line: null }
 }
 
+// ---- Folder rules the Files tab and the plan page share: a PathFolder tree of a list of paths
+
+// Code-point order, so an astral character sorts by its value rather than its UTF-16 halves.
+export function byCodePoint(a, b) {
+  const x = [...a]
+  const y = [...b]
+  for (let i = 0; i < Math.min(x.length, y.length); i++) {
+    const d = (x[i]?.codePointAt(0) ?? 0) - (y[i]?.codePointAt(0) ?? 0)
+    if (d !== 0) return d
+  }
+  return x.length - y.length
+}
+
+// A Map's values sorted by name, in code-point order.
+export const sortedByName = m => [...m.values()].sort((a, b) => byCodePoint(a.name, b.name))
+
+// Every file under a folder, its subfolders' first.
+export const filesUnder = folder => [...[...folder.folders.values()].flatMap(filesUnder), ...folder.files.values()]
+
+// The file node for `path`, made with `leaf(path, name)` and its folders if it's new; null for a path with no name
+// (no location).
+export function placePath(root, path, leaf) {
+  const lead = path.startsWith('/') ? '/' : ''
+  const segs = path.slice(lead.length).split('/').filter(s => s !== '')
+  const name = segs.pop()
+  if (name === undefined) return null
+  // A leading `/` stays on the first segment: `/repo2/app/`.
+  let dir = root
+  segs.forEach((seg, i) => {
+    const s = i === 0 ? lead + seg : seg
+    let next = dir.folders.get(s)
+    if (!next) dir.folders.set(s, next = { path: `${dir.path}${s}/`, name: s, folders: new Map(), files: new Map() })
+    dir = next
+  })
+  const fileName = segs.length === 0 ? lead + name : name
+  let file = dir.files.get(fileName)
+  if (!file) dir.files.set(fileName, file = leaf(`${dir.path}${fileName}`, fileName))
+  return file
+}
+
+// A folder merged with the folders below it while each holds only one folder and no file: the last of them, and the
+// chain's name (`a/b/c/`).
+export function mergeChain(folder) {
+  let node = folder
+  let name = `${folder.name}/`
+  while (node.files.size === 0 && node.folders.size === 1) {
+    const only = [...node.folders.values()][0]
+    if (!only) break
+    node = only
+    name += `${only.name}/`
+  }
+  return { node, name }
+}
+
 // ---- The Plan model: join a task's plan.md, rd.md, ticket.md, files.tsv and plan review rounds into one PlanView,
 // then give each part its counts and rows from it, so the header's covered count and the Criteria table's `!` marks
 // come from the same coverage.

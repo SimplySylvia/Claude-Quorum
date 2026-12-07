@@ -422,6 +422,10 @@ export type MatrixRows = { steps: { n: number; title: string; kinds: string[] }[
 export type FlowGraphNode = FlowNode & { lane: number; column: number; row: number }
 export type FlowGraph = { lanes: string[]; nodes: FlowGraphNode[]; edges: (FlowEdge & { back: boolean })[]; dropped: FlowEdge[] }
 
+// A folder of a tree of paths (plan-md.js's placePath): its path with a trailing `/` ('' at the root), its name, and
+// its folders and files by name.
+export type PathFolder<F> = { path: string; name: string; folders: Map<string, PathFolder<F>>; files: Map<string, F> }
+
 // The last `quorum-map --map <slug> tasks` result: each task's state by number (null before any success), when it
 // was last tried, the tasks it found ready (null before any success), and whether a task turned ready between two
 // results, which opens the map's task list.

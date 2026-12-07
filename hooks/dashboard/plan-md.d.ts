@@ -3,7 +3,7 @@
 
 import type {
   ChangedFile, CriteriaRow, FileCounts, FileList, FlowGraph, HistoryRow, KeptFinding, MatrixRows, PanelKinds, ParsedPlan, ParsedStep, PlanCoverage,
-  PlanFile, PlanFinding, PlanNote, PlanStep, PlanView, Requirement, RiskRow, TicketCriterion, TicketMd, WaveSummary,
+  PathFolder, PlanFile, PlanFinding, PlanNote, PlanStep, PlanView, Requirement, RiskRow, TicketCriterion, TicketMd, WaveSummary,
 } from '../../types'
 
 // The readers' value types are declared in types/index.d.ts, since the plugin's type contract must be self-contained
@@ -41,6 +41,13 @@ export function parseRequirements(rd: string): Requirement[]
 export function slashes(text: string): string
 export function repoPath(path: string, roots: string[]): string
 export function splitLoc(loc: string): { path: string; line: number | null }
+
+// Folder rules the Files tab and the plan page share.
+export function byCodePoint(a: string, b: string): number
+export function sortedByName<T extends { name: string }>(m: Map<string, T>): T[]
+export function filesUnder<F>(folder: PathFolder<F>): F[]
+export function placePath<F>(root: PathFolder<F>, path: string, leaf: (path: string, name: string) => F): F | null
+export function mergeChain<F>(folder: PathFolder<F>): { node: PathFolder<F>; name: string }
 
 // The Plan model.
 export function planViewOf(input: { slug: string; plan: string; rd: string; ticket: string | null; files: ChangedFile[] | null; requirements: Requirement[]; rounds: { n: number; survivors: string | null }[]; current: number; roots: string[]; html?: string | null }): PlanView

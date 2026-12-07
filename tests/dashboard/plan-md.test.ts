@@ -7,7 +7,7 @@ import { stripControls } from '../../hooks/dashboard/run'
 import * as task from '../../hooks/dashboard/task'
 import { keptFindings, parseFileList } from '../../hooks/dashboard/task'
 import * as tree from '../../hooks/dashboard/tree'
-import type { FindingsView, TreeFinding } from '../../types'
+import type { FindingsView, PathFolder, TreeFinding } from '../../types'
 import { DEMO_PLAN } from './fixtures/demo-plan'
 import { PLAN_FULL } from './fixtures/plan-full'
 import { FILES_TSV, PLAN_TAB, RD_TICKET, SURVIVORS_1, SURVIVORS_2, TICKET_MD } from './fixtures/plan-tab'
@@ -813,4 +813,41 @@ test('flowGraph orders lanes drops implied edges and marks the back edge', () =>
   expect(small.edges.map(e => e.back)).toEqual([false, true, false])
   expect(small.nodes.map(n => [n.name, n.lane, n.column, n.row])).toEqual([['a', 1, 0, 0], ['b', 0, 1, 0], ['c', 0, 1, 1]])
   expect(md.flowGraph({ nodes: [], edges: [] })).toEqual({ lanes: [], nodes: [], edges: [], dropped: [] })
+})
+
+test('the folder helpers place paths sort by code point and merge single-child chains', () => {
+  type Leaf = { path: string; name: string }
+  const root: PathFolder<Leaf> = { path: '', name: '', folders: new Map(), files: new Map() }
+  const leaf = (path: string, name: string): Leaf => ({ path, name })
+  const x = md.placePath(root, 'a/b/c/x.ts', leaf)
+  expect(x).toEqual({ path: 'a/b/c/x.ts', name: 'x.ts' })
+  // The same path gives the node already placed.
+  expect(md.placePath(root, 'a/b/c/x.ts', leaf)).toBe(x)
+  md.placePath(root, 'a/b/c/y.ts', leaf)
+  const merged = md.mergeChain(root.folders.get('a') as PathFolder<Leaf>)
+  expect(merged.name).toBe('a/b/c/')
+  expect(merged.node.path).toBe('a/b/c/')
+  expect(md.sortedByName(merged.node.files).map(f => f.name)).toEqual(['x.ts', 'y.ts'])
+
+  // A leading `/` stays on the first segment.
+  expect(md.placePath(root, '/repo2/app/z.py', leaf)).toEqual({ path: '/repo2/app/z.py', name: 'z.py' })
+  expect([...root.folders.keys()]).toEqual(['a', '/repo2'])
+  expect(md.mergeChain(root.folders.get('/repo2') as PathFolder<Leaf>).name).toBe('/repo2/app/')
+
+  // A trailing `/` is dropped, so `dir/` places a file named `dir`; a path with no name gives null.
+  expect(md.placePath(root, 'dir/', leaf)).toEqual({ path: 'dir', name: 'dir' })
+  expect(md.placePath(root, '', leaf)).toBeNull()
+  expect(md.placePath(root, '/', leaf)).toBeNull()
+
+  // Code-point order: an astral character sorts after U+FFFF, though its first UTF-16 half is lower.
+  expect(md.byCodePoint('\u{1F600}', '￿')).toBeGreaterThan(0)
+  expect(md.byCodePoint('ab', 'a')).toBeGreaterThan(0)
+  expect(md.byCodePoint('a', 'a')).toBe(0)
+  const names = new Map([['\u{1F600}', { name: '\u{1F600}' }], ['￿', { name: '￿' }], ['b', { name: 'b' }]])
+  expect(md.sortedByName(names).map(n => n.name)).toEqual(['b', '￿', '\u{1F600}'])
+
+  // filesUnder counts every file under a folder, its subfolders' first.
+  expect(md.filesUnder(root).map(f => f.path)).toEqual(['a/b/c/x.ts', 'a/b/c/y.ts', '/repo2/app/z.py', 'dir'])
+  expect(md.filesUnder(root.folders.get('a') as PathFolder<Leaf>)).toHaveLength(2)
+  expect(md.filesUnder({ path: '', name: '', folders: new Map(), files: new Map() })).toEqual([])
 })
