@@ -283,7 +283,7 @@ function readStep(step, read) {
 function flowNode(text) {
   const m = /^(.*?)\s*\(([^()]*)\)$/.exec(text)
   const attrs = m ? m[2].split(',').map(a => a.trim()) : []
-  if (!m || (attrs[1] !== 'new' && attrs[1] !== 'existing')) return { name: text, kind: '', new: false, step: null }
+  if (!m || (attrs[1] !== 'new' && attrs[1] !== 'existing')) return { name: text, kind: '', new: null, step: null }
   const step = /^step (\d+)$/.exec(attrs[2] ?? '')
   return { name: m[1], kind: attrs[0] ?? '', new: attrs[1] === 'new', step: step ? Number(step[1]) : null }
 }
@@ -746,6 +746,35 @@ export function plannedFiles(v) {
     else out.push({ path: f.path, deleted: f.deleted })
   }
   return out
+}
+
+// A path's kinds of work: a copy of the step's `Kind:` list when it has one, else the first path rule that matches,
+// else [] (which the page labels `other`). Backslashes read as `/`.
+export function fileKinds(path, step) {
+  if (step && step.kind && step.kind.length > 0) return [...step.kind]
+  const p = slashes(path)
+  const segs = p.split('/')
+  const dirs = segs.slice(0, -1)
+  if (p.startsWith('.github/')) return ['ci']
+  if (dirs.includes('docs') || p.endsWith('.md')) return ['docs']
+  if (p.startsWith('server/db/') || segs.some(s => s.includes('queries'))) return ['data']
+  if (p.startsWith('server/')) return ['backend']
+  if (p.startsWith('web/')) return ['frontend']
+  if (p.startsWith('shared/')) return ['frontend', 'backend']
+  return []
+}
+
+// Lists joined once each, in first-seen order.
+const union = lists => [...new Set(lists.flat())]
+
+// A step's kinds: its `Kind:` list, else the union of its files' path kinds.
+export function stepKinds(step) {
+  return step.kind.length > 0 ? [...step.kind] : union(step.files.map(f => fileKinds(f.path, null)))
+}
+
+// A path's kinds: the union of fileKinds(path, s) over every step s that names it.
+export function pathKinds(path, steps) {
+  return union(steps.filter(s => s.files.some(f => f.path === path)).map(s => fileKinds(path, s)))
 }
 
 // A path's mark from files.tsv: its letter, `D −<removed>` for a delete with a line count, `?` for a path it doesn't

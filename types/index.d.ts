@@ -281,9 +281,9 @@ export type Risk = { text: string; steps: number[] }
 export type ChangeLine = { text: string; steps: number[]; ids: string[]; user: boolean }
 export type ChangesRound = { round: number; lines: ChangeLine[] }
 
-// A Flow node, from its first appearance (`name (kind, new|existing[, step N])`; kind '' and step null without
-// them), and an edge between two node names.
-export type FlowNode = { name: string; kind: string; new: boolean; step: number | null }
+// A Flow node, from its first appearance (`name (kind, new|existing[, step N])`; kind '', new null and step null
+// without them), and an edge between two node names.
+export type FlowNode = { name: string; kind: string; new: boolean | null; step: number | null }
 export type FlowEdge = { from: string; to: string; label: string }
 
 // A Contract item, `- **<label> (<side>):** <text>`; side '' without one.

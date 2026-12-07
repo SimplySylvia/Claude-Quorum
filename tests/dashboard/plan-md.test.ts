@@ -116,6 +116,7 @@ test('parsePlan reads every field of a full plan', () => {
   expect(p.flow.nodes[1]?.step).toBe(2)
   expect(p.flow.nodes[2]?.name).toBe('disk')
   expect(p.flow.nodes[2]?.kind).toBe('')
+  expect(p.flow.nodes[2]?.new).toBeNull()
   expect(p.flow.edges).toHaveLength(2)
   expect(p.flow.edges[0]?.from).toBe('web')
   expect(p.flow.edges[0]?.to).toBe('Rapport · été')
@@ -471,6 +472,38 @@ test('planWaves puts each step in the earliest wave its dependencies and files a
   expect(md.planWaves([step(1, [], ['a.ts']), { n: 2, dependsOn: [], files: [{ path: 'a.ts', deleted: true }] }])).toEqual([[1], [2]])
   expect(md.planWaves([step(1, [], ['a.ts']), step(2, [], ['a.ts']), step(3, [], ['a.ts']), step(4, [1], ['b.ts'])])).toEqual([[1], [2, 4], [3]])
   expect(md.planWaves([])).toEqual([])
+})
+
+test('fileKinds takes a step Kind first and falls back to the first matching path rule', () => {
+  const files = (paths: string[]) => paths.map(path => ({ path, deleted: false }))
+  const kind = ['data', 'ci']
+  const got = md.fileKinds('web/a.tsx', { kind })
+  expect(got).toEqual(['data', 'ci'])
+  expect(got).not.toBe(kind)
+  expect(md.fileKinds('web/a.tsx', { kind: [] })).toEqual(['frontend'])
+  expect(md.fileKinds('web/a.tsx', null)).toEqual(['frontend'])
+  expect(md.fileKinds('.github/x.md')).toEqual(['ci'])
+  expect(md.fileKinds('web/README.md')).toEqual(['docs'])
+  expect(md.fileKinds('web/docs/a.png')).toEqual(['docs'])
+  expect(md.fileKinds('server/db/a.js')).toEqual(['data'])
+  expect(md.fileKinds('server/queries/x.js')).toEqual(['data'])
+  expect(md.fileKinds('server/a.js')).toEqual(['backend'])
+  expect(md.fileKinds('server\\a.js')).toEqual(['backend'])
+  expect(md.fileKinds('web/a.tsx')).toEqual(['frontend'])
+  expect(md.fileKinds('shared/a.ts')).toEqual(['frontend', 'backend'])
+  expect(md.fileKinds('lib/a.ts')).toEqual([])
+
+  expect(md.stepKinds({ kind: ['ci'], files: files(['web/a.tsx']) })).toEqual(['ci'])
+  expect(md.stepKinds({ kind: [], files: files(['server/a.js', 'web/a.tsx', 'shared/a.ts', 'lib/a.ts']) }))
+    .toEqual(['backend', 'frontend'])
+  const steps = [
+    { kind: [], files: files(['web/a.tsx']) },
+    { kind: ['data', 'frontend'], files: files(['web/a.tsx', 'server/a.js']) },
+    { kind: [], files: files(['server/a.js']) },
+  ]
+  expect(md.pathKinds('web/a.tsx', steps)).toEqual(['frontend', 'data'])
+  expect(md.pathKinds('server/a.js', steps)).toEqual(['data', 'frontend', 'backend'])
+  expect(md.pathKinds('lib/a.ts', steps)).toEqual([])
 })
 
 test('parsePlanNotes and setPlanNote keep one section per note and strip control bytes', () => {

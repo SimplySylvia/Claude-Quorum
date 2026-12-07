@@ -48,6 +48,10 @@ export function coverageOf(v: PlanView): PlanCoverage[]
 export function planHeader(v: PlanView): { line: string; items: string[] }
 export function waveRows(v: PlanView): string[]
 export function plannedFiles(v: PlanView): PlanFile[]
+// Kinds of work: a step's `Kind:` list first, else path rules; the step and path unions keep first-seen order.
+export function fileKinds(path: string, step?: Pick<ParsedStep, 'kind'> | null): string[]
+export function stepKinds(step: Pick<ParsedStep, 'kind' | 'files'>): string[]
+export function pathKinds(path: string, steps: Pick<ParsedStep, 'kind' | 'files'>[]): string[]
 export function fileMark(path: string, files: ChangedFile[] | null): string
 export function planStepFindings(v: PlanView, step: Pick<ParsedStep, 'from' | 'to'>): PlanFinding[]
 export function criteriaRows(v: PlanView): CriteriaRow[]
