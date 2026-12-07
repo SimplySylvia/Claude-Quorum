@@ -585,3 +585,232 @@ test('parsePlanNotes and setPlanNote keep one section per note and strip control
   const handSet = md.setPlanNote(hand, at('step:4', 'Tests'), 'more')
   expect(handSet).toBe(`${hand.split('\n').slice(0, 7).join('\n')}\n## Step 4: Tests\n  more\n\n${hand.split('\n').slice(7).join('\n')}\n`)
 })
+
+// ---- The visuals' model: shaped like tests/fixtures/render-plan-visuals/ (steps 1–4 with requirements 1 / 1, 2 / 3 /
+// 4, step 2 depending on 1 and step 3 on 2; Tests rows 1 and 3b; AC1 → 1, 2, AC2 → 2, 3 and AC3 left out).
+
+const VIS_PLAN = [
+  '# Plan: Export jobs',
+  '',
+  '- **Slug:** `export-jobs`',
+  '- **Risk tier:** MEDIUM',
+  '',
+  '## Steps',
+  '1. **The export button** — `web/ExportButton.tsx`, `shared/export.ts` · requirements: 1',
+  '   - Depends on: none',
+  '2. **The export api** — `server/export.js` · requirements: 1, 2',
+  '   - Kind: backend',
+  '   - Depends on: step 1',
+  '3. **The job queries** — `server/queries/jobs.js`, `app/old.py` (delete), `assets/logo.png` (delete) · requirements: 3',
+  '   - Depends on: step 2',
+  '4. **The docs** — `docs/export.md`, `.github/workflows/ci.yml` · requirements: 4',
+  '   - Depends on: none',
+  '',
+  '## Tests',
+  '| Requirement | Test | Asserts | Why it fails |',
+  '|---|---|---|---|',
+  '| 1 | export.test.ts | the button | no button |',
+  '| 3b | jobs.test.ts | the query | no query |',
+  '',
+  '## Flow',
+  '- web form (frontend, existing, step 1) -> export api (backend, new, step 2): POST /export',
+  '- export api -> job queue (data, new, step 3): enqueue',
+  '- export api -> audit log (data, existing): log request',
+  '- job queue -> audit log: job done',
+  '- export api -> mailer (client, new): send link',
+  '- mailer -> inbox: delivers',
+  '- job queue -> export api: status',
+  '',
+].join('\n')
+
+const VIS_RD = [
+  '# Export jobs',
+  '',
+  '## Requirements',
+  '1. **The button.** It starts an export.',
+  '2. **The api.** It queues a job.',
+  '3. **The queries.** They read jobs.',
+  '4. **The docs.** They say how.',
+  '5. **The limit.** Later.',
+  '',
+  '## Ticket criteria',
+  '- AC1 → 1, 2',
+  '- AC2 → 2, 3',
+  '- AC3 → left out: later',
+  '',
+].join('\n')
+
+const VIS_TICKET = [
+  '# Ticket snapshot',
+  '- **Tracker:** github',
+  '- **ID:** octo/app#7',
+  '',
+  '## Acceptance criteria',
+  '- AC1: An export starts from the button.',
+  '- AC2: The job runs in the queue.',
+  '- AC3: Exports are rate limited.',
+  '',
+].join('\n')
+
+const VIS_FILES = [
+  `# quorum-files 1 head=${'a'.repeat(40)} base=- since=- recorded=0`,
+  'D\t0\t12\tapp/old.py\t-\t3\t-',
+  'D\tbin\tbin\tassets/logo.png\t-\t3\t-',
+  'M\t-\t-\tdocs/export.md\t-\t4\t-',
+  'R\t-\t-\tserver/export.js\tserver/exports.js\t2\t-',
+  'A\t-\t-\tserver/queries/jobs.js\t-\t3\t-',
+  'M\t-\t-\tshared/export.ts\t-\t1\t-',
+  'A\t-\t-\tweb/ExportButton.tsx\t-\t1\t-',
+  'M\t-\t-\tlib/unplanned.ts\t-\t-\t-',
+  '',
+].join('\n')
+
+const visView = (over: Partial<Parameters<typeof md.planViewOf>[0]> = {}) => md.planViewOf({
+  slug: 'export-jobs',
+  plan: VIS_PLAN,
+  rd: VIS_RD,
+  ticket: VIS_TICKET,
+  files: md.parseFileList(VIS_FILES)?.files ?? null,
+  requirements: md.parseRequirements(VIS_RD),
+  rounds: [],
+  current: 0,
+  roots: [],
+  ...over,
+})
+
+test('fileCounts counts new edited and deleted files and says when there is no record', () => {
+  const c = md.fileCounts(visView())
+  expect(c).toEqual({ files: 8, added: 2, edited: 3, deleted: 2, steps: 4, recorded: true, line: '8 files · 2 new · 3 edited · 2 deleted · 4 steps' })
+  const none = md.fileCounts(visView({ files: null }))
+  expect(none).toEqual({ files: 8, added: 0, edited: 0, deleted: 0, steps: 4, recorded: false, line: '8 files · no change record' })
+  const one = md.fileCounts(visView({ plan: '## Steps\n1. **One** — `web/ExportButton.tsx` · requirements: 1\n' }))
+  expect(one.line).toBe('1 file · 1 new · 0 edited · 0 deleted · 1 step')
+})
+
+test('panelKinds labels a kindless file other and lists kinds in chip order', () => {
+  const p = md.panelKinds(visView())
+  expect(p.files).toEqual([
+    { path: 'web/ExportButton.tsx', kinds: ['frontend'] },
+    { path: 'shared/export.ts', kinds: ['frontend', 'backend'] },
+    { path: 'server/export.js', kinds: ['backend'] },
+    { path: 'server/queries/jobs.js', kinds: ['data'] },
+    { path: 'app/old.py', kinds: ['other'] },
+    { path: 'assets/logo.png', kinds: ['other'] },
+    { path: 'docs/export.md', kinds: ['docs'] },
+    { path: '.github/workflows/ci.yml', kinds: ['ci'] },
+  ])
+  expect(p.kinds).toEqual([
+    { kind: 'frontend', files: 2 }, { kind: 'backend', files: 2 }, { kind: 'data', files: 1 }, { kind: 'ci', files: 1 },
+    { kind: 'docs', files: 1 }, { kind: 'other', files: 2 },
+  ])
+
+  // A step whose Kind: is `other` joins the one `other` entry; other kinds come after the five, first-seen.
+  const odd = md.panelKinds(visView({ plan: [
+    '## Steps',
+    '1. **A** — `lib/a.ts` · requirements: 1',
+    '2. **B** — `lib/b.ts` · requirements: 1',
+    '   - Kind: other',
+    '3. **C** — `lib/c.ts` · requirements: 1',
+    '   - Kind: client, frontend',
+    '4. **D** — `lib/d.ts`, `web/x.tsx` · requirements: 1',
+    '   - Kind: zeta',
+    '',
+  ].join('\n') }))
+  expect(odd.files.map(f => f.kinds)).toEqual([['other'], ['other'], ['client', 'frontend'], ['zeta'], ['zeta']])
+  expect(odd.kinds).toEqual([{ kind: 'frontend', files: 1 }, { kind: 'client', files: 1 }, { kind: 'zeta', files: 2 }, { kind: 'other', files: 2 }])
+})
+
+test('waveSummary counts parallel steps and names each step\'s wave', () => {
+  const w = md.waveSummary(visView())
+  expect(w.waves).toEqual([[1, 4], [2], [3]])
+  expect(w.line).toBe('4 steps in 3 waves · 2 can run in parallel')
+  expect(w.steps).toEqual([{ n: 1, wave: 1, others: [4] }, { n: 2, wave: 2, others: [] }, { n: 3, wave: 3, others: [] }, { n: 4, wave: 1, others: [1] }])
+  expect(w.edges).toEqual([{ from: 1, to: 2 }, { from: 2, to: 3 }])
+
+  const one = md.waveSummary(visView({ plan: '## Steps\n1. **One** — `a.ts` · requirements: 1\n   - Depends on: step 9\n' }))
+  expect(one.line).toBe('1 step in 1 wave · none can run in parallel')
+  expect(one.edges).toEqual([])
+  expect(md.waveSummary(visView({ plan: '' })).line).toBe('0 steps in 0 waves · none can run in parallel')
+})
+
+test('matrixRows bands requirements and marks builds enables and tests', () => {
+  const m = md.matrixRows(visView())
+  expect(m.steps).toEqual([
+    { n: 1, title: 'The export button', kinds: ['frontend', 'backend'] },
+    { n: 2, title: 'The export api', kinds: ['backend'] },
+    { n: 3, title: 'The job queries', kinds: ['data'] },
+    { n: 4, title: 'The docs', kinds: ['docs', 'ci'] },
+  ])
+  // Every cell, by requirement then step: [builds, enables, test].
+  const B = [true, false, false]
+  const BT = [true, false, true]
+  const E = [false, true, false]
+  const _ = [false, false, false]
+  const grid: Record<number, boolean[][]> = {
+    1: [BT, BT, _, _],
+    2: [E, B, _, _],
+    3: [E, E, BT, _],
+    4: [_, _, _, B],
+    5: [_, _, _, _],
+  }
+  const rows = m.bands.flatMap(b => b.rows)
+  expect(rows.map(r => r.n)).toEqual([1, 2, 3, 4, 5])
+  for (const r of rows) {
+    expect(r.cells.map(c => c.step)).toEqual([1, 2, 3, 4])
+    expect(r.cells.map(c => [c.builds, c.enables, c.test])).toEqual(grid[r.n] ?? [])
+  }
+  expect(rows[0]?.title).toBe('The button')
+
+  expect(m.bands.map(b => [b.kind, b.id, b.reqs, b.rows.map(r => r.n), b.under])).toEqual([
+    ['criterion', 'AC1', [1, 2], [1, 2], []],
+    ['criterion', 'AC2', [2, 3], [3], [{ n: 2, id: 'AC1' }]],
+    ['leftOut', '', [], [], []],
+    ['unmapped', '', [4, 5], [4, 5], []],
+  ])
+  expect(m.bands[0]?.text).toBe('An export starts from the button.')
+  expect(m.bands[2]?.leftOut).toEqual([{ id: 'AC3', text: 'Exports are rate limited.', reason: 'later' }])
+  expect(m.bands.filter(b => b.kind !== 'leftOut').every(b => b.leftOut.length === 0)).toBe(true)
+
+  // With no criteria there is one band of every requirement; a criterion number with no requirement gets no row.
+  const all = md.matrixRows(visView({ ticket: null }))
+  expect(all.bands.map(b => [b.kind, b.reqs, b.rows.map(r => r.n)])).toEqual([['all', [1, 2, 3, 4, 5], [1, 2, 3, 4, 5]]])
+  const nine = md.matrixRows(visView({ rd: VIS_RD.replace('- AC2 → 2, 3', '- AC2 → 9, 3') }))
+  expect(nine.bands[1]?.rows.map(r => r.n)).toEqual([3])
+  expect(nine.bands.find(b => b.kind === 'unmapped')?.reqs).toEqual([4, 5])
+
+  // Every requirement under a criterion: no unmapped band. The plan-tab fixture's `4b` reads as 4.
+  const covered = md.matrixRows(visView({ rd: VIS_RD.replace('- AC2 → 2, 3', '- AC2 → 2, 3, 4, 5') }))
+  expect(covered.bands.map(b => b.kind)).toEqual(['criterion', 'criterion', 'leftOut'])
+  expect(md.matrixRows(mdView()).bands[0]?.reqs).toEqual([2, 4])
+})
+
+test('flowGraph orders lanes drops implied edges and marks the back edge', () => {
+  const g = md.flowGraph(visView().plan.flow)
+  expect(g.lanes).toEqual(['frontend', 'backend', 'data', 'client', ''])
+  expect(g.dropped).toEqual([{ from: 'export api', to: 'audit log', label: 'log request' }])
+  expect(g.edges).toEqual([
+    { from: 'web form', to: 'export api', label: 'POST /export', back: false },
+    { from: 'export api', to: 'job queue', label: 'enqueue', back: false },
+    { from: 'job queue', to: 'audit log', label: 'job done', back: false },
+    { from: 'export api', to: 'mailer', label: 'send link', back: false },
+    { from: 'mailer', to: 'inbox', label: 'delivers', back: false },
+    { from: 'job queue', to: 'export api', label: 'status', back: true },
+  ])
+  expect(g.nodes.map(n => [n.name, n.lane, n.column, n.row])).toEqual([
+    ['web form', 0, 0, 0],
+    ['export api', 1, 1, 0],
+    ['job queue', 2, 2, 0],
+    ['audit log', 2, 3, 0],
+    ['mailer', 3, 2, 0],
+    ['inbox', 4, 3, 0],
+  ])
+  expect(g.nodes[1]).toEqual({ name: 'export api', kind: 'backend', new: true, step: 2, lane: 1, column: 1, row: 0 })
+  expect(g.nodes[5]).toEqual({ name: 'inbox', kind: '', new: null, step: null, lane: 4, column: 3, row: 0 })
+
+  // The three standard kinds lead whatever the Flow order; a self edge is a back edge; nodes sharing a cell stack.
+  const small = md.flowGraph(parsePlan('## Flow\n- a (client, new) -> b (data, new): x\n- b -> b: again\n- a -> c (data, new): y\n').flow)
+  expect(small.lanes).toEqual(['data', 'client'])
+  expect(small.edges.map(e => e.back)).toEqual([false, true, false])
+  expect(small.nodes.map(n => [n.name, n.lane, n.column, n.row])).toEqual([['a', 1, 0, 0], ['b', 0, 1, 0], ['c', 0, 1, 1]])
+  expect(md.flowGraph({ nodes: [], edges: [] })).toEqual({ lanes: [], nodes: [], edges: [], dropped: [] })
+})

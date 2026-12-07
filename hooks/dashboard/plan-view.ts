@@ -4,7 +4,7 @@
 
 import type { PlanNote, PlanView } from '../../types'
 import { wrapWhole } from './map'
-import { fileMark, plain, plannedFiles, plural, riskRows, slashes, stepList } from './plan-md.js'
+import { fileCounts, plain, plural, riskRows, slashes, stepList } from './plan-md.js'
 import { stripControls } from './run'
 import { cellWidth, cutEnd } from './tree'
 
@@ -65,11 +65,11 @@ export function frameRows(v: PlanView, t: { slug: string; risk: string; planRoun
   }
   for (const d of v.plan.decide) rows.push(row('decide', '?', 'Decide', clean(d.recommended === '' ? d.question : `${d.question} (recommended: ${d.recommended})`)))
 
-  const files = plannedFiles(v)
-  const added = files.filter(f => fileMark(f.path, v.files) === 'A').length
+  // One count with the plan page's file panel: the planned paths, and those files.tsv marks A.
+  const counts = fileCounts(v)
   const important = v.findings.filter(f => f.tag === 'IMPORTANT').length
   const nits = v.findings.filter(f => f.tag === 'NIT').length
-  const fileCount = `${plural(files.length, 'file')}${v.files === null || files.length === 0 ? '' : `, ${added} new`}`
+  const fileCount = `${plural(counts.files, 'file')}${v.files === null || counts.files === 0 ? '' : `, ${counts.added} new`}`
   rows.push(row('scope', '', 'Scope', `${plural(v.plan.steps.length, 'step')} · ${fileCount} · review: ${important} important, ${plural(nits, 'nit')}`))
 
   const risk = riskRows(v)[0]

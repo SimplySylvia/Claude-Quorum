@@ -832,3 +832,169 @@ export function historyRows(v) {
   for (const r of v.rounds) out.push({ kind: 'findings', text: `Round ${r.n} findings: ${r.ids.length > 0 ? r.ids.join(', ') : 'none'}` })
   return out
 }
+
+// ---- The plan page's visuals: the counts and structures its file panel, waves chart, criteria matrix and flow chart
+// draw, so the page only lays them out.
+
+// The planned paths' counts: files and steps, then new, edited (a rename too) and deleted by files.tsv's letter (a path
+// it doesn't list counts only in files), and the panel's counts line, which says when there is no files.tsv.
+export function fileCounts(v) {
+  const planned = plannedFiles(v)
+  const letter = path => v.files?.find(f => f.path === path)?.letter
+  const letters = planned.map(f => letter(f.path))
+  const added = letters.filter(l => l === 'A').length
+  const edited = letters.filter(l => l === 'M' || l === 'R').length
+  const deleted = letters.filter(l => l === 'D').length
+  const recorded = v.files !== null
+  const files = plural(planned.length, 'file')
+  const line = recorded ? `${files} · ${added} new · ${edited} edited · ${deleted} deleted · ${plural(v.plan.steps.length, 'step')}` : `${files} · no change record`
+  return { files: planned.length, added, edited, deleted, steps: v.plan.steps.length, recorded, line }
+}
+
+// The kinds every view lists first, in this order.
+const KIND_ORDER = ['frontend', 'backend', 'data', 'ci', 'docs']
+
+// Each planned path with its kinds (`other` for none), and each kind present with its file count: the five first, then
+// the rest first-seen, then `other`, which a step's literal `Kind: other` joins.
+export function panelKinds(v) {
+  const files = plannedFiles(v).map(f => {
+    const kinds = pathKinds(f.path, v.plan.steps)
+    return { path: f.path, kinds: kinds.length > 0 ? kinds : ['other'] }
+  })
+  const counts = new Map()
+  for (const f of files) for (const k of f.kinds) counts.set(k, (counts.get(k) ?? 0) + 1)
+  const seen = [...counts.keys()]
+  const order = [...KIND_ORDER.filter(k => counts.has(k)), ...seen.filter(k => !KIND_ORDER.includes(k) && k !== 'other'), ...(counts.has('other') ? ['other'] : [])]
+  return { files, kinds: order.map(kind => ({ kind, files: counts.get(kind) })) }
+}
+
+// The build waves, read once: the waves, the summary line (k counts the steps in waves holding more than one), each
+// step's wave from 1 and the other steps in it, and one edge per `Depends on:` number naming an earlier step, once each.
+export function waveSummary(v) {
+  const waves = planWaves(v.plan.steps)
+  const waveOf = new Map()
+  waves.forEach((wave, i) => { for (const n of wave) waveOf.set(n, i) })
+  const steps = v.plan.steps.map(s => {
+    const w = waveOf.get(s.n)
+    return { n: s.n, wave: w + 1, others: waves[w].filter(n => n !== s.n) }
+  })
+  const edges = []
+  const placed = new Set()
+  for (const s of v.plan.steps) {
+    for (const d of new Set(s.dependsOn)) if (placed.has(d)) edges.push({ from: d, to: s.n })
+    placed.add(s.n)
+  }
+  const k = waves.filter(w => w.length > 1).reduce((sum, w) => sum + w.length, 0)
+  const line = `${plural(v.plan.steps.length, 'step')} in ${plural(waves.length, 'wave')} · ${k === 0 ? 'none' : k} can run in parallel`
+  return { waves, line, steps, edges }
+}
+
+// The criteria matrix: each step with its kinds, and the requirement rows in bands. A row's cell for a step `builds`
+// when the step names it, `enables` when it doesn't but a step that does depends on it, directly or not, and has
+// `test` beside `builds` when a Tests row's Requirement cell names it. Bands follow criteriaRows: one per mapped
+// criterion (a requirement an earlier band showed goes in `under`; a number with no requirement gets no row), one for
+// the left-out criteria with their reasons, then `unmapped`, every requirement no mapped criterion lists, when there
+// is one. With no criterion rows, every requirement is in one `all` band.
+export function matrixRows(v) {
+  const steps = v.plan.steps.map(s => ({ n: s.n, title: s.title, kinds: stepKinds(s) }))
+  const byN = new Map(v.plan.steps.map(s => [s.n, s]))
+  const tested = new Set(v.plan.tests.flatMap(t => requirementNumbers(t.requirement)))
+  const enabling = n => {
+    const out = new Set()
+    const todo = v.plan.steps.filter(s => s.requirements.includes(n)).flatMap(s => s.dependsOn)
+    while (todo.length > 0) {
+      const d = todo.pop()
+      if (out.has(d) || !byN.has(d)) continue
+      out.add(d)
+      todo.push(...byN.get(d).dependsOn)
+    }
+    return out
+  }
+  const titles = new Map(v.requirements.map(r => [Number(r.n), r.title]))
+  const row = n => {
+    const enables = enabling(n)
+    const cells = v.plan.steps.map(s => {
+      const builds = s.requirements.includes(n)
+      return { step: s.n, builds, enables: !builds && enables.has(s.n), test: builds && tested.has(n) }
+    })
+    return { n, title: titles.get(n), cells }
+  }
+  const band = (kind, id, text, reqs, under, rows, leftOut) => ({ kind, id, text, reqs, under, rows, leftOut })
+  const all = [...titles.keys()]
+  const crit = criteriaRows(v).filter(r => r.mark === '✓' || r.mark === '−')
+  if (crit.length === 0) return { steps, bands: [band('all', '', '', all, [], all.map(row), [])] }
+
+  const bands = []
+  const shownIn = new Map()
+  for (const c of crit.filter(r => r.mark === '✓')) {
+    const reqs = [...new Set(c.reqs.map(reqNumber))]
+    const under = reqs.filter(n => shownIn.has(n)).map(n => ({ n, id: shownIn.get(n) }))
+    const fresh = reqs.filter(n => titles.has(n) && !shownIn.has(n))
+    for (const n of fresh) shownIn.set(n, c.id)
+    bands.push(band('criterion', c.id, c.text, reqs, under, fresh.map(row), []))
+  }
+  const left = crit.filter(r => r.mark === '−').map(r => ({ id: r.id, text: r.text, reason: r.leftOut }))
+  if (left.length > 0) bands.push(band('leftOut', '', '', [], [], [], left))
+  const unmapped = all.filter(n => !shownIn.has(n))
+  if (unmapped.length > 0) bands.push(band('unmapped', '', '', unmapped, [], unmapped.map(row), []))
+  return { steps, bands }
+}
+
+// The flow chart's graph. Lanes: frontend, backend and data when present, the other kinds first-seen, then '' for
+// kindless nodes. In Flow order an edge is a back edge when it is a self edge or its target already reaches its
+// source over the forward edges before it; then, in Flow order, a forward edge is dropped when two forward edges still
+// kept join its ends. A node's column is its longest path from a source over the drawn forward edges, and its row its
+// place, in Flow order, among the nodes in its lane and column.
+export function flowGraph(flow) {
+  const kinds = [...new Set(flow.nodes.map(n => n.kind))]
+  const lanes = [...['frontend', 'backend', 'data'].filter(k => kinds.includes(k)), ...kinds.filter(k => k !== '' && !['frontend', 'backend', 'data'].includes(k)), ...(kinds.includes('') ? [''] : [])]
+
+  const forward = []
+  const reaches = (from, to) => {
+    const seen = new Set([from])
+    const todo = [from]
+    while (todo.length > 0) {
+      const at = todo.pop()
+      if (at === to) return true
+      for (const e of forward) if (e.from === at && !seen.has(e.to)) { seen.add(e.to); todo.push(e.to) }
+    }
+    return false
+  }
+  const marked = flow.edges.map(e => {
+    const back = e.from === e.to || reaches(e.to, e.from)
+    const m = { from: e.from, to: e.to, label: e.label, back }
+    if (!back) forward.push(m)
+    return m
+  })
+
+  const kept = new Set(forward)
+  const dropped = []
+  for (const e of forward) {
+    const via = [...kept].filter(a => a !== e && a.from === e.from)
+    if (via.some(a => [...kept].some(b => b !== e && b.from === a.to && b.to === e.to))) {
+      kept.delete(e)
+      dropped.push({ from: e.from, to: e.to, label: e.label })
+    }
+  }
+  const edges = marked.filter(e => e.back || kept.has(e))
+
+  const column = new Map()
+  const columnOf = name => {
+    if (!column.has(name)) {
+      column.set(name, 0)
+      const ins = edges.filter(e => !e.back && e.to === name)
+      column.set(name, ins.reduce((c, e) => Math.max(c, columnOf(e.from) + 1), 0))
+    }
+    return column.get(name)
+  }
+  const cells = new Map()
+  const nodes = flow.nodes.map(n => {
+    const lane = lanes.indexOf(n.kind)
+    const col = columnOf(n.name)
+    const key = `${lane} ${col}`
+    const row = cells.get(key) ?? 0
+    cells.set(key, row + 1)
+    return { name: n.name, kind: n.kind, new: n.new, step: n.step, lane, column: col, row }
+  })
+  return { lanes, nodes, edges, dropped }
+}
