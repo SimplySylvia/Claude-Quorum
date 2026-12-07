@@ -511,24 +511,49 @@ function mdList(texts, label) {
   return h('ul', { class: 'section-list' }, texts.map((t, i) => markdown(h('li'), t, `${label} ${i + 1}`)))
 }
 
-const stepsCell = r => {
-  if (r.mark === '−') return ''
-  return r.waitsOn.length > 0 ? `${stepList(r.steps)}; waits on ${stepList(r.waitsOn)}` : stepList(r.steps)
+// A band's title: a criterion's id and text, its requirements, and each requirement drawn under an earlier band.
+function bandTitle(b) {
+  if (b.kind === 'leftOut') return 'Left out'
+  if (b.kind === 'unmapped') return 'Not under a criterion'
+  if (b.kind === 'all') return 'Requirements'
+  const parts = [`${b.id}: ${b.text}`]
+  if (b.reqs.length > 0) parts.push(`${b.reqs.length === 1 ? 'requirement' : 'requirements'} ${b.reqs.join(', ')}`)
+  for (const u of b.under) parts.push(`${u.n} is under ${u.id}`)
+  return parts.join(' · ')
 }
 
+// A matrix cell's pills, each named in text: builds in the step's first kind's colour with ✓ test beside it, or a
+// dashed enables; nothing in a blank cell.
+function matrixCell(c, kinds) {
+  if (c.builds) {
+    const cls = KIND_CLASS.get(kinds[0]) ?? 'k-other'
+    return h('td', null, h('span', { class: `pill builds ${cls}` }, 'builds'), c.test ? [' ', h('span', { class: 'pill test' }, '✓ test')] : null)
+  }
+  return h('td', null, c.enables ? h('span', { class: 'pill enables' }, 'enables') : null)
+}
+
+// The criteria matrix: a column per step, named with its kinds, and a tbody per matrixRows band, each opened by a
+// rowgroup header naming it, then a row per requirement (or, for the left-out band, per criterion with its reason).
 function criteria(v) {
-  const rows = criteriaRows(v)
-  if (rows.length === 0) return null
+  const m = matrixRows(v)
+  if (m.bands.every(b => b.rows.length === 0 && b.leftOut.length === 0)) return null
   const ticketed = criteriaCounts(v).total > 0
   const title = ticketed ? 'Ticket criteria → requirements → steps' : 'Requirements → steps'
   const caption = ticketed
-    ? 'Each ticket criterion with its requirements and the steps that name them, then each requirement no step names'
-    : 'Each requirement with the steps that name it'
-  const cells = r => [r.mark, r.id, r.reqs.join(', '), stepsCell(r), r.mark === '−' ? `left out: ${r.leftOut}` : r.text]
-  const table = h('table', null,
+    ? 'Each ticket criterion\'s requirements by step: builds where the step names the requirement, enables where a step that builds it depends on the step, and ✓ test where the Tests table covers it'
+    : 'Each requirement by step: builds where the step names it, enables where a step that builds it depends on the step, and ✓ test where the Tests table covers it'
+  const span = m.steps.length + 1
+  const head = h('tr', null, h('th', { scope: 'col' }, 'Requirement'),
+    m.steps.map(s => h('th', { scope: 'col' }, `Step ${s.n}`, s.kinds.length > 0 ? [' ', h('span', { class: 'kinds' }, s.kinds.map((k, i) => [i > 0 ? ', ' : null, kindLabel(k)]))] : null)))
+  const bodies = m.bands.map(b => h('tbody', null,
+    h('tr', null, h('th', { scope: 'rowgroup', colspan: span }, bandTitle(b))),
+    b.leftOut.map(l => h('tr', null, h('th', { scope: 'row' }, `${l.id}: ${l.text}`), h('td', { colspan: m.steps.length }, l.reason))),
+    b.rows.map(r => h('tr', null, h('th', { scope: 'row' }, `${r.n}. ${r.title}`),
+      r.cells.map((c, i) => matrixCell(c, m.steps[i].kinds))))))
+  const table = h('table', { class: 'matrix' },
     h('caption', { id: 'criteria-caption' }, caption),
-    h('thead', null, h('tr', null, ['Mark', 'Criterion', 'Requirements', 'Steps', 'Text'].map(c => h('th', { scope: 'col' }, c)))),
-    h('tbody', null, rows.map(r => h('tr', null, cells(r).map(c => h('td', null, c))))))
+    h('thead', null, head),
+    bodies)
   return h('section', { id: 'criteria' },
     h('h2', null, title),
     h('div', { class: 'scroll', role: 'region', tabindex: '0', 'aria-labelledby': 'criteria-caption' }, table))

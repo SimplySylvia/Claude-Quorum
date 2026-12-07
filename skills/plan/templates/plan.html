@@ -129,6 +129,13 @@ caption { color: var(--fg-muted); text-align: left; padding: 0 0 0.25rem; }
 th, td { border: 1px solid var(--border-control); padding: 0.25rem 0.5rem; text-align: left; vertical-align: top; }
 #criteria { margin: 1.5rem 0; }
 #criteria h2 { margin: 0 0 0.5rem; }
+.matrix th[scope="rowgroup"] { background: var(--bg-card); }
+.matrix thead .kinds { display: block; font-weight: 400; }
+.matrix td { white-space: nowrap; }
+.pill { display: inline-block; border: 1px solid transparent; border-radius: 999px; padding: 0 0.5rem; font-size: 0.875rem; }
+.pill.builds { background: var(--k); color: var(--bg-page); font-weight: 600; }
+.pill.test { color: var(--fg-add); border-color: var(--fg-add); }
+.pill.enables { color: var(--fg-muted); border: 1px dashed var(--border-control); }
 .section-list { margin: 0.5rem 0; padding-left: 1.25rem; }
 .section-list > li > :first-child { margin-top: 0; }
 @media (min-width: 60rem) {

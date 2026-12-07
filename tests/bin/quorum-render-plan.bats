@@ -1231,6 +1231,9 @@ for svg in icons:
     need(kids, "%s: an empty svg" % name)
     got = [(k.tag, [(a, k.attrs[a]) for a in GEOM if a in k.attrs]) for k in kids]
     need(got == vendored(name), "%s: %r, the vendored file has %r" % (name, got, vendored(name)))
+# The criteria matrix's step headers draw monitor (its rect and lines) and database (its ellipse).
+drawn = {svg.parent.attrs.get("data-icon") for svg in icons}
+need({"monitor", "database", "server"} <= drawn, "icons drawn %r" % sorted(drawn))
 PY
 }
 
@@ -1425,6 +1428,108 @@ for c in steps():
     need(len(w) == 1, "%s: want one waits span" % c.attrs["id"])
     got.append(norm(w[0].text()))
 need(got == want, "waits %r" % got)
+PY
+}
+
+# MATRIX_PY: matrix() reads #criteria's table from the dump: its column headers' text, and each tbody as a band
+# (title, rows), its title the rowgroup th spanning every column and each row (th text, [cell text]). pills(td) is a
+# cell's pills as (text, classes).
+MATRIX_PY=$(cat <<'PY'
+def classes(e):
+    return e.attrs.get("class", "").split()
+def matrix():
+    crit = byid("criteria")
+    tables = crit.els("table")
+    need(len(tables) == 1, "want one criteria table, found %d" % len(tables))
+    t = tables[0]
+    heads = t.els("thead")
+    need(len(heads) == 1, "want one thead")
+    cols = heads[0].els("th")
+    need(cols and all(th.attrs.get("scope") == "col" for th in cols), "a column header without scope=col")
+    bands = []
+    for body in t.elkids():
+        if body.tag != "tbody":
+            continue
+        trs = body.elkids()
+        need(trs and all(tr.tag == "tr" for tr in trs), "a band that isn't rows")
+        first = trs[0].elkids()
+        need(len(first) == 1 and first[0].tag == "th" and first[0].attrs.get("scope") == "rowgroup"
+             and first[0].attrs.get("colspan") == str(len(cols)), "a band's first row isn't one rowgroup th spanning %d columns" % len(cols))
+        rows = []
+        for tr in trs[1:]:
+            ks = tr.elkids()
+            need(ks and ks[0].tag == "th" and ks[0].attrs.get("scope") == "row" and all(k.tag == "td" for k in ks[1:]),
+                 "a row that isn't a scope=row th and its cells: %r" % norm(tr.text()))
+            rows.append((norm(ks[0].text()), [norm(k.text()) for k in ks[1:]], ks[1:]))
+        bands.append((norm(first[0].text()), rows))
+    return t, [norm(th.text()) for th in cols], bands
+def pills(td):
+    return [(norm(e.text()), classes(e)) for e in td.all("span") if "pill" in classes(e)]
+PY
+)
+
+@test "the criteria matrix shows builds enables and test pills by step" {
+  needs_chrome
+  use_visuals
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<PY
+$MATRIX_PY
+t, cols, bands = matrix()
+need(cols == ["Requirement", "Step 1 frontend, backend", "Step 2 backend", "Step 3 data", "Step 4 docs, ci"], "columns %r" % cols)
+rows = {th.split(".")[0]: (cells, tds) for _, rs in bands for th, cells, tds in rs if th[:1].isdigit()}
+need(sorted(rows) == ["1", "2", "3", "4", "5"], "requirement rows %r" % sorted(rows))
+want = {"1": ["builds ✓ test", "builds ✓ test", "", ""],
+        "2": ["enables", "builds", "", ""],
+        "3": ["enables", "enables", "builds ✓ test", ""],
+        "4": ["", "", "", "builds"],
+        "5": ["", "", "", ""]}
+got = {n: rows[n][0] for n in rows}
+need(got == want, "cells %r" % got)
+# Each pill is its own span: builds in its step's first kind, ✓ test after it, enables dashed; a blank cell is empty.
+first = ["k-frontend", "k-backend", "k-data", "k-docs"]
+for n, (cells, tds) in rows.items():
+    for i, (text, td) in enumerate(zip(cells, tds)):
+        ps = pills(td)
+        if text == "":
+            need(not td.kids, "row %s step %d: a blank cell holds %r" % (n, i + 1, td.kids))
+        elif text == "enables":
+            need(ps == [("enables", ["pill", "enables"])], "row %s step %d: enables %r" % (n, i + 1, ps))
+        else:
+            want_ps = [("builds", ["pill", "builds", first[i]])] + ([("✓ test", ["pill", "test"])] if "test" in text else [])
+            need(ps == want_ps, "row %s step %d: pills %r" % (n, i + 1, ps))
+PY
+}
+
+@test "the criteria matrix bands by criterion and gives left-out criteria their reasons" {
+  needs_chrome
+  use_visuals
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<PY
+$MATRIX_PY
+t, cols, bands = matrix()
+got = [(title, [r[0] for r in rows]) for title, rows in bands]
+want = [("AC1: A button starts an export through the api. · requirements 1, 2", ["1. An export button", "2. An export api"]),
+        ("AC2: The api queues the export as a job. · requirements 2, 3 · 2 is under AC1", ["3. A job queue"]),
+        ("Left out", ["AC3: The export is emailed as a spreadsheet."]),
+        ("Not under a criterion", ["4. Docs", "5. A size limit"])]
+need(got == want, "bands %r" % got)
+left = bands[2][1][0]
+need(left[1] == ["not in this release"] and left[2][0].attrs.get("colspan") == "4", "the left-out reason %r" % left[1])
+PY
+  # Without a ticket: one band of every requirement.
+  rm "${T:?}/ticket.md"
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<PY
+$MATRIX_PY
+t, cols, bands = matrix()
+got = [(title, [r[0] for r in rows]) for title, rows in bands]
+need(got == [("Requirements", ["1. An export button", "2. An export api", "3. A job queue", "4. Docs", "5. A size limit"])], "bands %r" % got)
 PY
 }
 
@@ -1879,27 +1984,25 @@ PY
   render
   [ "$status" -eq 0 ]
   dump_dom "$PAGE"
-  dom_py "$DOM" <<'PY'
+  dom_py "$DOM" <<PY
+$MATRIX_PY
 crit = byid("criteria")
 need(crit.tag == "section" and crit.within(MAIN), "#criteria is not a section in main")
 need([norm(e.text()) for e in crit.els("h2")] == ["Ticket criteria → requirements → steps"], "criteria heading")
-tables = crit.els("table")
-need(len(tables) == 1, "want one criteria table")
-t = tables[0]
+t, cols, bands = matrix()
 box = t.parent
 need(box.tag == "div" and box.attrs.get("role") == "region" and box.attrs.get("tabindex") == "0"
      and box.attrs.get("aria-labelledby") == "criteria-caption" and "scroll" in box.attrs.get("class", "").split(), "the table is not in its named region")
 caps = t.els("caption")
 need(len(caps) == 1 and caps[0].attrs.get("id") == "criteria-caption" and norm(caps[0].text()), "no criteria caption")
-ths = t.els("th")
-need(ths and all(th.attrs.get("scope") == "col" for th in ths), "headers without scope=col")
-need([norm(th.text()) for th in ths] == ["Mark", "Criterion", "Requirements", "Steps", "Text"], "headers %r" % [norm(th.text()) for th in ths])
-rows = [[norm(td.text()) for td in tr.els("td")] for tr in t.els("tr") if tr.els("td")]
-want = [["✓", "AC1", "1, 2", "steps 1, 2; waits on step 1", "The report downloads as a CSV file, with commas quoted."],
-        ["✓", "AC2", "3", "steps 3, 4; waits on step 3", "The header row names every column."],
-        ["−", "AC3", "", "", "left out: not in this release"],
-        ["!", "", "4", "no step", "Encoding"]]
-need(rows == want, "criteria rows %r" % rows)
+need(cols == ["Requirement", "Step 1 backend", "Step 2 backend, tests", "Step 3 backend", "Step 4 docs"], "columns %r" % cols)
+got = [(title, [(th, cells) for th, cells, _ in rows]) for title, rows in bands]
+want = [("AC1: The report downloads as a CSV file, with commas quoted. · requirements 1, 2",
+         [("1. A CSV route", ["builds", "", "", ""]), ("2. Quoting", ["enables", "builds", "", ""])]),
+        ("AC2: The header row names every column. · requirement 3", [("3. Header row", ["", "", "builds", "builds"])]),
+        ("Left out", [("AC3: The file opens in Excel without a prompt.", ["not in this release"])]),
+        ("Not under a criterion", [("4. Encoding", ["", "", "", ""])])]
+need(got == want, "criteria bands %r" % got)
 dec = byid("decide")
 need(dec.tag == "details" and dec.within(MAIN), "#decide is not a details")
 need([norm(li.text()) for li in dec.els("li")] == ["Ship the route behind a flag? (recommended: yes, off by default)"], "decide %r" % norm(dec.text()))
@@ -1935,18 +2038,20 @@ need([norm(li.text()) for li in hist.els("li")] == ["Step 2: the writer quotes e
      "Tests: the empty report is covered, history-positive-control (answers T2)"], "history bullets %r" % [norm(li.text()) for li in hist.els("li")])
 need("Round 1 findings: L1, T2" in norm(hist.text()), "no round 1 finding IDs")
 PY
-  # Without a ticket: a row per requirement, the unnamed one marked !.
+  # Without a ticket: one band of every requirement.
   rm "${T:?}/ticket.md"
   render
   [ "$status" -eq 0 ]
   dump_dom "$PAGE"
-  dom_py "$DOM" <<'PY'
+  dom_py "$DOM" <<PY
+$MATRIX_PY
 crit = byid("criteria")
 need([norm(e.text()) for e in crit.els("h2")] == ["Requirements → steps"], "no-ticket heading %r" % [norm(e.text()) for e in crit.els("h2")])
-rows = [[norm(td.text()) for td in tr.els("td")] for tr in crit.els("tr") if tr.els("td")]
-want = [["", "", "1", "step 1", "A CSV route"], ["", "", "2", "step 2; waits on step 1", "Quoting"],
-        ["", "", "3", "steps 3, 4; waits on step 3", "Header row"], ["!", "", "4", "no step", "Encoding"]]
-need(rows == want, "no-ticket rows %r" % rows)
+t, cols, bands = matrix()
+got = [(title, [(th, cells) for th, cells, _ in rows]) for title, rows in bands]
+want = [("Requirements", [("1. A CSV route", ["builds", "", "", ""]), ("2. Quoting", ["enables", "builds", "", ""]),
+                          ("3. Header row", ["", "", "builds", "builds"]), ("4. Encoding", ["", "", "", ""])])]
+need(got == want, "no-ticket bands %r" % got)
 PY
   # Nothing to show: no Decide, risks or the rest's sections, no rd.md and no ticket. Those sections aren't drawn.
   rm "${T:?}/rd.md"
