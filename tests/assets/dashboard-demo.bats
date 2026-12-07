@@ -61,6 +61,25 @@ state() { CLAUDE_PROJECT_DIR="$DEMO/$1" "$BIN/quorum-state" --task csv-export "$
   [ "$status" -eq 0 ]
 }
 
+@test "the plan-stage demo has a Flow a Contract and a new file" {
+  run "$SCRIPT" "$DEMO/plan" --stage plan
+  [ "$status" -eq 0 ]
+  t="$DEMO/plan/.tasks/csv-export"
+  # the three edges, with frontend, backend and data kinds on their first mentions
+  grep -qxF -- '- shell (frontend, existing) -> export command (backend, new, step 1): report.py export' "$t/plan.md"
+  grep -qxF -- '- export command -> sales data (data, existing): load(DATA_FILE)' "$t/plan.md"
+  grep -qxF -- '- export command -> csv writer (backend, existing, step 2): quotes every field' "$t/plan.md"
+  [ "$(awk '/^## Flow$/ { f = 1; next } /^## / { f = 0 } f && / -> / { n++ } END { print n + 0 }' "$t/plan.md")" = 3 ]
+  [ "$(sed -n '/^## Contract$/,/^## /s/^- \*\*Endpoint:\*\* //p' "$t/plan.md")" = "GET /export.csv" ]
+  grep -qxF -- '- **Response (backend):** the rows as CSV with a header row' "$t/plan.md"
+  # step 1 names the new file and stays backend, and files.tsv marks the file added
+  step1=$(grep '^1\. ' "$t/plan.md"); f='`app/export_cli.py`'
+  [ "${step1/"$f"/}" != "$step1" ]
+  [ "$(awk '/^1\. /, /^2\. /' "$t/plan.md" | grep -c '^   - Kind: backend$')" = 1 ]
+  [ "$(awk -F'\t' '$4 == "app/export_cli.py" { print $1 }' "$t/files.tsv")" = "A" ]
+  [ ! -e "$DEMO/plan/app/export_cli.py" ]
+}
+
 @test "plan: the task has a rendered plan.html and --help names it" {
   run "$SCRIPT" "$DEMO/plan" --stage plan
   [ "$status" -eq 0 ]
