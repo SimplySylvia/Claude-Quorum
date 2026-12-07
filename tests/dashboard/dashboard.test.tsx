@@ -10845,6 +10845,30 @@ test('a half-typed note survives a redraw of the Plan pane', async ($, on) => {
   await again.unmount()
 })
 
+test('a refresh that read the notes file before a save keeps the saved note', async ($, on) => {
+  // Armed, it holds a refresh at its write of the run, after it read plan-notes.md and before it writes the Plan tab.
+  const hold = heldWrites(on, 'run')
+  const files = planRepo()
+  files[NOTES_MD] = PLAN_NOTES
+  world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await pressPlanFold($, 'export-csv:plan:step:3')
+  hold.isArmed = true
+  const reread = rereadTask($)
+  for (let i = 0; i < 50 && hold.release === null; i++) await settle()
+  expect(hold.release).not.toBeNull()
+  await typeNote($, 'note-step-3', 'Name every column.')
+  expect(files[NOTES_PATH]).toContain('## Step 3: Name the columns\n  Name every column.\n')
+  hold.release?.()
+  await reread
+  const pane = await $.ui.mount(planPaneAt())
+  expect((await pane.find({ type: 'Input', key: 'note-step-3' }))?.props.value).toBe('Name every column.')
+  await pane.unmount()
+  const w = await planWalk($, 90)
+  expect(boxRows(w, /^planrow:notes:/)).toEqual(['Notes', '✎ 3 notes pending'])
+  await w.pane.unmount()
+})
+
 test('Decide risks and More show their sections and History lists rounds with finding IDs', async ($, on) => {
   const files = planRepo()
   world(on, files)

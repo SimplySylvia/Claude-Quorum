@@ -115,6 +115,7 @@ the dashboard is open too, Plan is its tab label.
 - **It closes once the plan is done with:** when the task leaves BUILDING (or PLANNING, for a halt), when another
   task is on show, or when no task is. `/quorum-dashboard` toggles only the dashboard, and a new session doesn't
   open the Plan pane.
+
 The pane reads the plan again whenever the dashboard refreshes, so a revised plan shows as soon as the planner saves
 it, and the `plan.html` link shows as soon as `quorum-render-plan` writes the page (and goes once a failed render
 removes it). Each section is a box with its bold title on the first row, in this order:

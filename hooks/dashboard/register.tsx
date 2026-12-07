@@ -78,6 +78,9 @@ let selected: { slug: string; n: number } | null = null
 // message of that box's last failed save, until it saves. Kept in memory only; a session start clears both.
 let noteDrafts: Record<string, string> = {}
 let noteErrors: Record<string, string> = {}
+// The note saves that wrote plan-notes.md, ever: a refresh that read the file before one of them keeps the notes
+// that save left in the planTab atom, not its own older read. Memory only.
+let noteSaves = 0
 // The file being edited (repo-relative), by which agent (null for the main session) and when, kept in memory only.
 // `flash` is the timer that redraws once its highlight is over.
 type Edit = { slug: string; path: string; agentId: string | null; at: number }
@@ -720,6 +723,7 @@ const seconds = (a: QuorumAgent, now: number) => `${Math.max(0, Math.round(((a.e
 async function refresh($: EngineInterface, maxRounds: number, forcePr = false, o: { isStart?: true; isEnter?: true; died?: 'error' | 'refusal' } = {}): Promise<Snapshot | null> {
   const before = await read($, task)
   const planned: { view: PlanView | null; notes: PlanNote[] } = { view: null, notes: [] }
+  const savesAt = noteSaves
   const after = await snapshot($, maxRounds, before, planned)
   if (edit && (!after || after.slug !== edit.slug || !EDIT_STATUSES.includes(after.status))) clearEdit()
   const session = await $.session.id().catch(() => '')
@@ -792,7 +796,8 @@ async function refresh($: EngineInterface, maxRounds: number, forcePr = false, o
   // While a map session takes the pane, the task on show is listed first under Other tasks.
   const elsewhere = await othersSnapshot($, tasksRoot, after?.slug ?? '', shown?.isSession && after ? after.slug : '')
   await update($, otherTasks, () => elsewhere)
-  await update($, planTab, p => ({ openedFor: p?.openedFor ?? '', view: planned.view, isUp: p?.isUp ?? false, notes: planned.notes }))
+  // A save that wrote plan-notes.md after this refresh read it left the newer notes in the atom.
+  await update($, planTab, p => ({ openedFor: p?.openedFor ?? '', view: planned.view, isUp: p?.isUp ?? false, notes: noteSaves !== savesAt && p && p.view?.slug === planned.view?.slug ? p.notes : planned.notes }))
   void syncPlanPane($, after)
   // In the background, so a slow GitHub never holds up the turn; a failed lookup just leaves the last answer.
   if (after) void lookupPr($, after, forcePr).catch(() => undefined)
@@ -881,7 +886,10 @@ async function saveNote($: EngineInterface, slug: string, key: string, value: st
       return ''
     })
     const next = setPlanNote(text, { slug, key, title }, value)
-    if (next !== text) await $.fs.write(path, next)
+    if (next !== text) {
+      await $.fs.write(path, next)
+      noteSaves++
+    }
     const notes = parsePlanNotes(next)
     await update($, planTab, q => (q && q.view?.slug === slug ? { ...q, notes } : q))
     delete noteDrafts[k]
