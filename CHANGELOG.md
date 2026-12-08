@@ -181,7 +181,8 @@ copy with `/plugin marketplace update`.
   can now wrap onto their own line.
 
 - **A step card's Reuses and Convention render their Markdown.** Like Why and Trade-off, they go through the page's
-  sanitizing Markdown helper, so a backticked path shows as code, not as literal backticks.
+  sanitizing Markdown helper, so a backticked path shows as code, not as literal backticks. A contract card's items
+  show a backticked name as code too, and stay plain text otherwise (they aren't Markdown).
 
 - **A wrapped step title in the Build waves chart is one label.** The chart draws a title that wraps as one SVG
   `text` with a line per `tspan`, so it copies and reads as one name; the box looks the same. The chart's own title

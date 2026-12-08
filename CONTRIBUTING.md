@@ -231,6 +231,10 @@ which counts the agents that ran in the session, stays empty in it; to show Spen
 (for example `/quorum:run` on a bootstrapped copy of `tests/e2e/sales-app`). Retake them when the dashboard's look changes,
 from a folder whose path you're happy to publish.
 
+The README's `assets/plan-page.png` is the `plan` stage's `.tasks/csv-export/plan.html` in headless Chrome at a
+1440 by 1100 viewport and a device scale of 2, scrolled to Build waves with step 1's card opened, then scaled to
+2200 pixels wide (`sips -Z 2200`). The page is dark only. Retake it when the plan page's look changes.
+
 ## Releasing
 
 Bump `version` in `.claude-plugin/plugin.json` when you change a skill, agent, or hook, and move the `Unreleased`

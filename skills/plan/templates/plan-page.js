@@ -431,9 +431,13 @@ function contractCard(v) {
     endpoint === '' ? null : h('p', { class: 'endpoint' }, endpoint),
     groups.filter(g => g.items.length > 0).map((g, i) => [
       h('p', { id: `contract-side-${i + 1}`, class: 'label' }, g.name),
-      h('ul', { 'aria-labelledby': `contract-side-${i + 1}` }, g.items.map(t => h('li', null, t))),
+      h('ul', { 'aria-labelledby': `contract-side-${i + 1}` }, g.items.map(t => h('li', null, codeSpans(t)))),
     ]))
 }
+
+// A contract item's text with each `code` span as a code element and the rest as text, so the item stays inert text
+// (it isn't Markdown) and a backticked name doesn't show its backticks. An unpaired backtick stays as it is.
+const codeSpans = text => text.split(/`([^`\n]+)`/).map((part, i) => (i % 2 === 1 ? h('code', null, part) : part))
 
 // A Flow node as text: its lane as the chart names it, then new or existing and its step when the plan gives them.
 function partText(n) {

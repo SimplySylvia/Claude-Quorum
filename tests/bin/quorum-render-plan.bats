@@ -1477,6 +1477,23 @@ need(len(status) == 1 and starts_on(status[0], box(boxes, "job queue")) and ends
 PY
 }
 
+@test "a contract item shows a backticked name as code and the rest as text" {
+  needs_chrome
+  use_visuals
+  sed -e 's|^- \*\*Request (frontend):\*\* the filters the form holds|- **Request (frontend):** the `filters` the form holds, `<b>x</b>`|' "$VFIX/plan.md" > "$T/plan.md"
+  [ "$(grep -c '`filters`' "$T/plan.md")" -eq 1 ]
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<'PY'
+card = [e for e in doc.all("div") if e.attrs.get("aria-labelledby") == "contract-label"][0]
+li = [l for l in card.all("li") if norm(l.text()).startswith("Request:")][0]
+need(norm(li.text()) == "Request: the filters the form holds, <b>x</b>", "the item reads %r" % norm(li.text()))
+need([norm(c.text()) for c in li.els("code")] == ["filters", "<b>x</b>"], "code spans %r" % [norm(c.text()) for c in li.els("code")])
+need(not li.els("b"), "markup in a code span became an element")
+PY
+}
+
 @test "the contract card shows the endpoint and the items by side" {
   needs_chrome
   use_visuals
