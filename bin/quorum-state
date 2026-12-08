@@ -63,8 +63,9 @@
 # to pending_findings) or `blocked`. `map` and
 # `map_task` name the map and the task in its tasks.md the task started from (/quorum:spec-and-eval --from-map), so
 # bin/quorum-map can tell which of the map's tasks have started.
-# `merge_check: failed` records that the checks failed on the default branch after the task merged; it takes no
-# other value, and `clear merge_check` sets it to null.
+# `merge_check: failed` is set as soon as /quorum:run's local merge is made (quorum-branch merge), and cleared only
+# when the check on the default branch after it passes: so it means that check failed or never reported. It takes
+# no other value, and `clear merge_check` sets it to null.
 #
 # Setting status MERGED marks a task whose work is merged into the default branch. It checks, in this order, and
 # refuses with one stderr line naming the first that fails, changing nothing:
@@ -325,7 +326,8 @@ require_merged() {
     die "can't set MERGED from ${st:-no status}: only a READY or AWAITING-HUMAN task can be marked MERGED" ;;
   esac
   [ "$(scalar_of merge_check)" != failed ] \
-    || die "can't set MERGED: the post-merge check failed on the default branch (merge_check is failed)"
+    || die "can't set MERGED: the post-merge check failed on the default branch, or never reported (merge_check is" \
+      "failed: it is set when the local merge is made and cleared only when that check passes)"
   def=$("$HERE/quorum-branch" default --strict 2>/dev/null) || rc=$?
   if [ "$rc" = 3 ]; then die "can't set MERGED: no default branch is known (no origin/HEAD, main or master)"; fi
   if [ "$rc" != 0 ] || [ -z "$def" ]; then die "can't set MERGED: quorum-branch default --strict failed (exit $rc)"; fi

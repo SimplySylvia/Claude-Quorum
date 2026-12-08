@@ -23,3 +23,8 @@
   by path, quoted or not (a Windows path with backslashes or spaces included), after `VAR=`, `env`, `sudo`,
   `command`, `time` or `nohup`. A command that only mentions it, such as `echo quorum-branch merge` or a quoted
   search pattern, isn't blocked.
+- **`merge_check: failed` now means the check on the default branch failed or never reported.** `/quorum:run` sets
+  it as soon as its local merge is made and clears it only when `verify-completion.sh` passes on the default branch,
+  so a run cut off during the check leaves the task out of the sweep's reach. `quorum-state`'s header and its
+  refusal of `set status MERGED` while the key is set say so, and `guides/reference.md` gets a section on the local
+  merge (`#local-merge`).
