@@ -129,7 +129,8 @@ def draw_map(theme):
 
     # 1 · Spec & eval: research, the spec, then two spec reviewers in parallel.
     t = band("spec", "1", "Spec & eval", "/quorum:spec-and-eval", 148, ["--bug: reproduce it first",
-                                                                       "--deep-research: lenses"])
+                                                                       "--deep-research: lenses",
+                                                                       "--from-ticket: from a ticket"])
     cy = t + 34
     x = s.row(CONTENT, cy, [("researcher", "MEDIUM/HIGH, or --research", False),
                             ("rd.md + eval.md", "linted; every check tried once", True)])
@@ -148,12 +149,12 @@ def draw_map(theme):
     pw = s.chip(CONTENT, py, "planner", "writes and revises the plan")
     dx = CONTENT + pw + ARROW
     s.arrow(f"M{CONTENT + pw + 3:.1f},{py + CHIP_H / 2} H{dx - 3:.1f}")
-    dw = s.chip(dx, py, "plan.md", "files, reuse, tests, docs, a11y", doc=True)
-    vx = RIGHT - 14 - chip_w("you approve", "status BUILDING") - ARROW - chip_w("verifier-voter", "drops false alarms")
+    dw = s.chip(dx, py, "plan.md", "+ plan.html, the Plan tab", doc=True)
+    vx = RIGHT - 14 - chip_w("you approve", "or Revise, Change spec") - ARROW - chip_w("verifier-voter", "drops false alarms")
     vw = s.chip(vx, py, "verifier-voter", "drops false alarms")
     ax = vx + vw + ARROW
     s.arrow(f"M{vx + vw + 3:.1f},{py + CHIP_H / 2} H{ax - 3:.1f}")
-    s.chip(ax, py, "you approve", "status BUILDING", doc=True)
+    s.chip(ax, py, "you approve", "or Revise, Change spec", doc=True)
     plan_reviewers = [("logic", "always"), ("architecture", "MEDIUM/HIGH"), ("patterns", "MEDIUM/HIGH"),
                       ("docs", "MEDIUM/HIGH, or docs"), ("tests", "plan adds tests"), ("a11y", "UI work"),
                       ("security", "HIGH")]
@@ -205,7 +206,7 @@ def draw_map(theme):
                                                                                 "early run before review:",
                                                                                 "blind user and triage only"])
     s.row(CONTENT, t + 28, [("security-reviewer", "HIGH", False), ("blind-user", "can't read source", False),
-                            ("a11y-auditor: live", "UI change", False), ("friction-triager", "if friction", False),
+                            ("a11y-auditor: live", "UI change", False), ("friction-triager", "CAUSED-LOW: follow-up", False),
                             ("prover", "no blockers", False)])
 
     # 7 · Human gate and PR (6, retro or codify-lesson, is optional and starts no agents).

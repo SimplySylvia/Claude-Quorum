@@ -18,8 +18,8 @@ map an effort too big for one task.**
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
 </p>
 
-[Why](#why) · [Quick start](#quick-start) · [How it works](#how-it-works) · [Commands](#commands) ·
-[Guardrails](#guardrails) · [Guides](#guides)
+[Why](#why) · [Quick start](#quick-start) · [How it works](#how-it-works) · [The plan page](#the-plan-page) ·
+[Commands](#commands) · [Guardrails](#guardrails) · [Guides](#guides)
 
 </div>
 
@@ -71,6 +71,7 @@ pushes or opens the PR.
 | A change to make | `/quorum:run <what to build>` |
 | A small change no user can reach: copy, docs, a test | `/quorum:run --fast <what to build>` |
 | A bug | `/quorum:run --bug <what's broken>`: reproduced first, done when proven fixed |
+| A ticket to start from | `/quorum:run --from-ticket 123`: the spec starts from a GitHub issue (or another tracker's, or a pasted one) |
 | A branch or pull request to review, with no setup | `/quorum:review` or `/quorum:review 123` |
 | A question: is it worth doing, and which way? | `/quorum:research <question>` |
 | An effort too big for one task | `/quorum:map <the problem>` |
@@ -86,13 +87,33 @@ below is a command, and the chips are the agents it starts. No agent sees the co
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/agent-map-dark.svg">
-    <img src="assets/agent-map-light.svg" alt="Agent map. Bootstrap writes CLAUDE.md's Verification Commands, REVIEW.md, and the check script. Spec and eval: researcher (MEDIUM/HIGH), then the spec, linted and every check tried once, then two spec reviewers in parallel; --bug reproduces the bug first, and --deep-research uses lensed researchers instead. Plan: the planner writes plan.md, the same reviewers as the review loop check it in plan mode, the voter drops false alarms, the planner revises up to twice, and you approve it. Build: builder, test first and with the checks locked, then prover; with --worktree, in the task's own git worktree, and for a plan of 4 or more steps, a builder per step. From the build to the review loop, a MEDIUM or HIGH task gets the early blind test first. Review loop: up to six reviewers in parallel by tier and by what changed, then the verifier-voter; surviving IMPORTANT findings go to the builder and back into review, and after round 3 the task halts for a redesign. Security and blind test (MEDIUM/HIGH): security reviewer, blind user, live accessibility check, friction triager, prover; blockers go back to the review loop; its early run, before review, is the blind user and the triage only. Human gate: pr-writer, citing each requirement's verdict, then you review and merge. Apart from the stages, review any diff with /quorum:review: the review loop's reviewers by tier, plus security for HIGH, then the verifier-voter, one round, with no task needed; --fix hands the kept findings to the builder, and --comment posts them as a GitHub review after you approve. Research a question, also apart from the stages, with /quorum:research: researchers through four lenses (repo, docs, alternatives, counter) in parallel, then quorum-research-check, the source-verifier, and research.md with viability and candidate tasks, creating no task. Map a large effort, also apart from the stages, with /quorum:map: grilling rounds for the destination and then breadth-first, a researcher per research ticket (deep research for weighty ones), quorum-map check, and tasks.md once the map is cleared; then one ticket per run, with a facts-only researcher before a code question and the spec-reviewer's decision check before it's recorded, where only you answer grilling and prototype tickets; then the map-mode reviewers (architecture, patterns, security for HIGH) and the verifier-voter on the breakdown, and spec-and-eval --from-map for each task once its blockers merge. The band notes that it plans only: a hook blocks building. A last line notes that /quorum:run follows stages 1 to 8 in order by itself, stopping only where you decide." width="880">
+    <img src="assets/agent-map-light.svg" alt="Agent map. Bootstrap writes CLAUDE.md's Verification Commands, REVIEW.md, and the check script. Spec and eval: researcher (MEDIUM/HIGH), then the spec, linted and every check tried once, then two spec reviewers in parallel; --bug reproduces the bug first, --deep-research uses lensed researchers instead, and --from-ticket starts the spec from a ticket. Plan: the planner writes plan.md, also drawn as plan.html and in the dashboard's Plan tab, the same reviewers as the review loop check it in plan mode, the voter drops false alarms, the planner revises up to twice, and you approve it, revise it, or change the spec. Build: builder, test first and with the checks locked, then prover; with --worktree, in the task's own git worktree, and for a plan of 4 or more steps, a builder per step. From the build to the review loop, a MEDIUM or HIGH task gets the early blind test first. Review loop: up to six reviewers in parallel by tier and by what changed, then the verifier-voter; surviving IMPORTANT findings go to the builder and back into review, and after round 3 the task halts for a redesign. Security and blind test (MEDIUM/HIGH): security reviewer, blind user, live accessibility check, friction triager (CAUSED-LOW friction becomes a follow-up), prover; blockers go back to the review loop; its early run, before review, is the blind user and the triage only. Human gate: pr-writer, citing each requirement's verdict, then you review and merge. Apart from the stages, review any diff with /quorum:review: the review loop's reviewers by tier, plus security for HIGH, then the verifier-voter, one round, with no task needed; --fix hands the kept findings to the builder, and --comment posts them as a GitHub review after you approve. Research a question, also apart from the stages, with /quorum:research: researchers through four lenses (repo, docs, alternatives, counter) in parallel, then quorum-research-check, the source-verifier, and research.md with viability and candidate tasks, creating no task. Map a large effort, also apart from the stages, with /quorum:map: grilling rounds for the destination and then breadth-first, a researcher per research ticket (deep research for weighty ones), quorum-map check, and tasks.md once the map is cleared; then one ticket per run, with a facts-only researcher before a code question and the spec-reviewer's decision check before it's recorded, where only you answer grilling and prototype tickets; then the map-mode reviewers (architecture, patterns, security for HIGH) and the verifier-voter on the breakdown, and spec-and-eval --from-map for each task once its blockers merge. The band notes that it plans only: a hook blocks building. A last line notes that /quorum:run follows stages 1 to 8 in order by itself, stopping only where you decide." width="880">
   </picture>
 </p>
+
+A blind test blocks only on real defects: blockers, security and accessibility IMPORTANTs, and friction the change
+caused with a wrong fact or a broken step. Friction that's only reading comfort is marked CAUSED-LOW and becomes a
+follow-up.
 
 How many layers a task gets depends on its **risk tier**, which you confirm: LOW for changes no user can reach,
 MEDIUM for anything a user can see or run, HIGH for data, money, or security. See
 [How Quorum works](guides/how-it-works.md) for the stages in motion, two worked examples, and the tiers.
+
+## The plan page
+
+Every plan is reviewed before any code exists, and you approve it in the terminal. To read it first, open
+`.tasks/<slug>/plan.html`: the plan stage writes it each round, and the dashboard's Plan tab shows the same plan
+beside the chat and links to it. The page is offline and read-only. It shows the ticket, the approach, a How it
+works chart of the components, the build waves (which steps can run side by side), a card per step with its
+reasons, files, review findings and diff, the criteria matrix, and a file panel you can filter by kind.
+
+<p align="center">
+  <img src="assets/plan-page.png" alt="A plan page for the demo task Export the sales rows as CSV, in a browser. On the left, the section list: Ticket, The plan, Design, Build waves, the four steps, Ticket criteria to requirements to steps, What you need to decide, Top risks, The rest of the plan and Plan history, with Expand all and Collapse all. In the middle, Build waves: 4 steps in 2 waves, 3 can run in parallel, a chart with Wave 1 holding step 1, Replace the legacy writer with an export command, backend; step 3, Tests for quoting and the empty file, tests; and step 4, The README names export, docs; and Wave 2 holding step 2, Quote every field, backend, with an arrow from step 1; below it, wave 1: steps 1, 3 and 4, and wave 2: step 2. Under that, step 1's card is open: wave 1, parallel with steps 3 and 4; Why, Commit, Reuses with app/report.py:8 as code, Kind backend, the Files it changes (M app/report.py, A app/export_cli.py, D minus 12 app/legacy_csv.py), Requirements 1 and 3, the finding IMPORTANT L1 Ignored argument, and a three-line diff of app/report.py adding import csv. On the right, the Files panel: 5 files, 1 new, 3 edited, 1 deleted, 4 steps, a bar by kind, chips backend 3, docs 1 and tests 1, and the folder tree with each file's kind, change badge and step links." width="880">
+</p>
+
+When the plan stage asks, you choose **Approve**, **Revise** (with notes you wrote in the Plan tab, or typed), or
+**Change the spec**. See [Running a task](guides/running-a-task.md#stage-by-stage) for the page and the approval
+question, and [The dashboard](guides/dashboard.md#the-plan-tab) for the Plan tab.
 
 ## Commands
 
@@ -128,7 +149,7 @@ The full list, and what the guards don't catch, is in [Guardrails and known limi
 | Guide | What's in it |
 |---|---|
 | [How Quorum works](guides/how-it-works.md) | Two workflows start to finish, the stages, the review loop, risk tiers, where Quorum asks you, models, and what it sets up in your repo |
-| [Running a task](guides/running-a-task.md) | `/quorum:run`, where it stops, `--fast`, `--bug`, each stage on its own, and worktrees for tasks side by side |
+| [Running a task](guides/running-a-task.md) | `/quorum:run`, where it stops, `--fast`, `--bug`, `--from-ticket`, the plan page and plan approval, each stage on its own, and worktrees for tasks side by side |
 | [Research and maps](guides/research-and-maps.md) | `/quorum:research`, and `/quorum:map` for efforts too big for one task |
 | [Reviewing any diff](guides/reviewing-a-diff.md) | `/quorum:review` on a branch, a range, or a pull request |
 | [Learning from mistakes](guides/learning-from-mistakes.md) | `/quorum:codify-lesson` and `/quorum:retro` |
