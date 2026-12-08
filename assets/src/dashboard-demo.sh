@@ -4,8 +4,8 @@
 #   assets/src/dashboard-demo.sh DEST [--stage plan|review|blind|done] [--map]
 #
 # The flags may come before or after DEST; -h or --help prints this help.
-# DEST becomes the sales-app fixture, bootstrapped for Quorum, on the branch feat/csv-export (main at the plan stage),
-# with a MEDIUM task "csv-export" whose files are what the skills would have saved by then:
+# DEST must not exist yet; it becomes the sales-app fixture, bootstrapped for Quorum, on the branch feat/csv-export
+# (main at the plan stage), with a MEDIUM task "csv-export" whose files are what the skills would have saved by then:
 #   plan    PLANNING after plan review round 1: a ticket, a four-step plan revised to answer round 1's two
 #           findings, its plan.html, and the plan question still to come. To draw plan.html again after
 #           editing .tasks/csv-export/plan.md, run it from inside DEST:
@@ -50,7 +50,7 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$dest" ] || die "$usage"
 case "$stage" in plan|review|blind|done) ;; *) die "unknown stage: $stage (plan, review, blind, done)" ;; esac
-[ ! -e "$dest" ] || die "$dest already exists"
+[ ! -e "$dest" ] || die "$dest already exists: pass a new path, for example $dest-2, or remove the old demo first"
 
 bin="$repo/bin"
 mkdir -p "$dest"
@@ -586,3 +586,6 @@ echo "Demo repo ready at $dest (stage: $stage, status: $(state get status))."
 [ "$stage" != plan ] || echo "Its ticket is at $dest/$task/ticket.md."
 [ "$stage" != plan ] || echo "Its plan page is at $dest/$task/plan.html."
 echo "Open it with the dashboard:  cd $dest && claude --plugin-dir $repo"
+echo "Quorum commands from this checkout: $bin"
+# shellcheck disable=SC2016  # $PATH is printed as is, for the user's shell
+printf 'To use them in a shell: export PATH="%s:$PATH"\n' "$bin"

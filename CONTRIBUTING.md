@@ -209,15 +209,16 @@ LOW one building in its own git worktree for the pane's **Other tasks** list, so
 can see the dashboard and the band above the prompt without running a real task, and screenshot them for the README. It writes
 every file as the skills would have saved it and calls no model. `--map`, with any stage, also writes the map
 `map-csv-everywhere/` and makes csv-export its task 1. The flags may come before or after the folder, and `--help`
-prints what each stage holds:
+prints what each stage holds. DEST must not exist yet, so each example builds into its own folder; the builder's last
+lines print this checkout's `bin/` and the `export PATH=…` line that puts it first on PATH.
 
 ```bash
-assets/src/dashboard-demo.sh /tmp/quorum-demo --stage plan    # PLANNING, a ticket, plan review round 1 answered, plan.html
-assets/src/dashboard-demo.sh /tmp/quorum-demo                 # code review round 2, two reviewers in
-assets/src/dashboard-demo.sh /tmp/quorum-demo --stage blind   # blind test run 1 saved
-assets/src/dashboard-demo.sh /tmp/quorum-demo --stage done    # AWAITING-HUMAN, proof at HEAD, PR #42 recorded
-assets/src/dashboard-demo.sh /tmp/quorum-demo --map           # also the map csv-everywhere, ticket 04 waiting on you
-cd /tmp/quorum-demo && claude --plugin-dir <this repo>
+assets/src/dashboard-demo.sh /tmp/quorum-demo-plan --stage plan     # PLANNING, a ticket, plan review round 1 answered, plan.html
+assets/src/dashboard-demo.sh /tmp/quorum-demo-review                # code review round 2, two reviewers in
+assets/src/dashboard-demo.sh /tmp/quorum-demo-blind --stage blind   # blind test run 1 saved
+assets/src/dashboard-demo.sh /tmp/quorum-demo-done --stage done     # AWAITING-HUMAN, proof at HEAD, PR #42 recorded
+assets/src/dashboard-demo.sh /tmp/quorum-demo-map --map             # also the map csv-everywhere, ticket 04 waiting on you
+cd /tmp/quorum-demo-review && claude --plugin-dir <this repo>
 ```
 
 Open the pane with `/quorum-dashboard` or the band's **Dashboard** button. If Quorum is also installed, disable it

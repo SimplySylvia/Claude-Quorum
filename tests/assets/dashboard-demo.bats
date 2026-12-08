@@ -1,5 +1,6 @@
 #!/usr/bin/env bats
 load ../helpers
+bats_require_minimum_version 1.5.0
 
 setup() { DEMO="$(mktemp -d)"; unset CLAUDE_PROJECT_DIR; }
 teardown() { rm -rf "$DEMO"; }
@@ -106,7 +107,28 @@ state() { CLAUDE_PROJECT_DIR="$DEMO/$1" "$BIN/quorum-state" --task csv-export "$
 @test "refuses an existing folder and an unknown stage" {
   mkdir "$DEMO/taken"
   run "$SCRIPT" "$DEMO/taken";                [ "$status" -eq 1 ]
+  [ "$output" = "dashboard-demo.sh: $DEMO/taken already exists: pass a new path, for example $DEMO/taken-2, or remove the old demo first" ]
   run "$SCRIPT" "$DEMO/x" --stage shipping;   [ "$status" -eq 1 ]
+}
+
+@test "an existing DEST gets a fresh path to try and nothing is written" {
+  for d in "$DEMO/taken" "$DEMO/my demo"; do
+    mkdir "$d"
+    run --separate-stderr "$SCRIPT" "$d"
+    [ "$status" -eq 1 ]
+    [ -z "$output" ]
+    [ "$stderr" = "dashboard-demo.sh: $d already exists: pass a new path, for example $d-2, or remove the old demo first" ]
+    [ "${stderr/rm /}" = "$stderr" ]
+    [ -z "$(ls -A "$d")" ]
+    [ ! -e "$d-2" ]
+  done
+}
+
+@test "the closing lines print this checkout bin path and the PATH line" {
+  run --separate-stderr "$SCRIPT" "$DEMO/plan" --stage plan
+  [ "$status" -eq 0 ]
+  printf '%s\n' "$output" | grep -qxF "Quorum commands from this checkout: $REPO_ROOT/bin"
+  printf '%s\n' "$output" | grep -qxF "To use them in a shell: export PATH=\"$REPO_ROOT/bin:"'$PATH"'
 }
 
 @test "a --stage with no value says the value is missing and builds nothing" {
@@ -125,6 +147,7 @@ state() { CLAUDE_PROJECT_DIR="$DEMO/$1" "$BIN/quorum-state" --task csv-export "$
     [ "$status" -eq 0 ]
     line="dashboard-demo.sh DEST [--stage plan|review|blind|done] [--map]"; [ "${output/"$line"/}" != "$output" ]
     line="PLANNING after plan review round 1"; [ "${output/"$line"/}" != "$output" ]
+    line="DEST must not exist yet"; [ "${output/"$line"/}" != "$output" ]
     [[ "$output" != *"#"* ]] || return 1
     [ ! -e "$flag" ]
   done
