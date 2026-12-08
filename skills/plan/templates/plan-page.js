@@ -44,8 +44,9 @@ function h(tag, attrs, ...kids) {
   return e
 }
 
-// A list of nodes with a space between each two, for siblings laid out apart by a flex or grid gap: read as text (a
-// dump, or a screen reader) they stay separate phrases instead of running together.
+// A list of nodes with a space between each two, for siblings laid out apart by a flex or grid gap, SVG text drawn
+// apart by its coordinates, or inline siblings whose margin allows for the space: read as text (a dump, or a screen
+// reader) they stay separate phrases instead of running together.
 const spaced = nodes => nodes.flatMap((n, i) => (i === 0 ? [n] : [' ', n]))
 
 // Each `tag` element of a sanitized fragment made a named region the keyboard can scroll: `<name> <i>`, counted from 1
@@ -177,7 +178,7 @@ function ticketCard(v) {
     open.push(h('ul', { 'aria-labelledby': 'ticket-criteria-label' }, tk.criteria.map(c => h('li', null, `${c.id}: ${c.text}`))))
   }
   const card = h('details', { id: 'ticket' },
-    h('summary', null, h('h2', null, 'Ticket'), h('span', { class: 'facts' }, facts.join(' · '))),
+    h('summary', null, spaced([h('h2', null, 'Ticket'), h('span', { class: 'facts' }, facts.join(' · '))])),
     open)
   const isLink = data.ticketUrl !== null && data.ticketUrl === tk.url
   const link = isLink ? h('a', { class: 'ticket-link', href: data.ticketUrl, rel: 'noopener noreferrer' }, `Open in ${tk.tracker ?? 'the tracker'}`) : null
@@ -299,7 +300,7 @@ function gridChart({ cells, edges, lanes, top = 0 }) {
     const top = b.y + Math.round((b.h - c.lines.length * CH.line) / 2) + 13
     return s('g', { class: `node ${c.cls}` },
       s('rect', { class: 'box', x: b.x, y: b.y, width: b.w, height: b.h }),
-      c.lines.map((t, k) => s('text', { class: k < (c.names ?? 1) ? 'name' : 'mark', x: b.x + CH.pad, y: top + k * CH.line }, t)))
+      spaced(c.lines.map((t, k) => s('text', { class: k < (c.names ?? 1) ? 'name' : 'mark', x: b.x + CH.pad, y: top + k * CH.line }, t))))
   })
   const edgeParts = edges.map((e, i) => {
     const r = routes[i]
@@ -340,9 +341,9 @@ function flowChart(v) {
   const desc = `${plural(g.nodes.length, 'part')} in ${plural(g.lanes.length, 'lane')}, ${plural(g.edges.length, 'arrow')}; every part and connection is listed below`
   return h('div', { class: 'scroll', role: 'region', tabindex: '0', 'aria-label': 'How it works, chart' },
     s('svg', { id: 'flow-chart', class: 'chart', role: 'img', 'aria-labelledby': 'flow-chart-title', 'aria-describedby': 'flow-chart-desc', width: chart.width, height: chart.height },
-      s('title', { id: 'flow-chart-title' }, 'How it works'),
-      s('desc', { id: 'flow-chart-desc' }, desc),
-      chart.parts))
+      spaced([s('title', { id: 'flow-chart-title' }, 'How it works'),
+        s('desc', { id: 'flow-chart-desc' }, desc),
+        ...chart.parts])))
 }
 
 // The room above the waves chart's grid for each band's `Wave n`.
@@ -376,13 +377,13 @@ function wavesChart(v, ws) {
   const bands = ws.waves.map((wave, k) => s('g', { class: wave.length > 1 ? 'band parallel' : 'band' },
     s('rect', { x: chart.colX[k] - 8, y: 4, width: chart.colW[k] + 16, height: chart.height - 8 }),
     s('text', { class: 'band-name', x: chart.colX[k], y: WAVE_HEAD - 8 }, `Wave ${k + 1}`)))
-  const desc = `${ws.line}; ${plural(ws.edges.length, 'arrow')}; every wave is listed below`
+  const desc = `${plural(ws.edges.length, 'arrow')}; every wave is listed below`
   return h('div', { class: 'scroll', role: 'region', tabindex: '0', 'aria-label': 'Build waves, chart' },
     s('svg', { id: 'waves-chart', class: 'chart', role: 'img', 'aria-labelledby': 'waves-chart-title', 'aria-describedby': 'waves-chart-desc', width: chart.width, height: chart.height },
-      s('title', { id: 'waves-chart-title' }, 'Build waves'),
-      s('desc', { id: 'waves-chart-desc' }, desc),
-      bands,
-      chart.parts))
+      spaced([s('title', { id: 'waves-chart-title' }, 'Build waves'),
+        s('desc', { id: 'waves-chart-desc' }, desc),
+        ...bands,
+        ...chart.parts])))
 }
 
 // ---- The plan: the approach, Design, the build waves and a card per step.
@@ -508,7 +509,7 @@ function stepCard(v, s, w) {
   const waits = [s.dependsOn.length > 0 ? `after ${stepList(s.dependsOn)}` : null, `wave ${w.wave}`,
     w.others.length > 0 ? `parallel with ${stepList(w.others)}` : null].filter(t => t !== null)
   return h('details', { id: `step-${s.n}`, class: 'step' },
-    h('summary', null, h('h3', null, `${s.n}. ${s.title}`), h('span', { class: 'waits' }, waits.join(' · '))),
+    h('summary', null, spaced([h('h3', null, `${s.n}. ${s.title}`), h('span', { class: 'waits' }, waits.join(' · '))])),
     fields.length > 0 ? h('dl', null, spaced(fields)) : null,
     blocks)
 }

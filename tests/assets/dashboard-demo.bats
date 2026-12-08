@@ -94,8 +94,9 @@ state() { CLAUDE_PROJECT_DIR="$DEMO/$1" "$BIN/quorum-state" --task csv-export "$
   step3=$(awk '/^3\. /, /^4\. /' "$t/plan.md" | tr '\n' ' ')
   [ "${step3/can run beside step 1/}" != "$step3" ]
   [ "${step3/"a file step 1 doesn't touch"/}" != "$step3" ]
-  # and says its quoting cases wait for step 2, without moving it out of wave 1
-  [ "${step3/"its quoting cases pass once step 2 lands"/}" != "$step3" ]
+  # and says its quoting cases are written first and fail until step 2 lands, without moving it out of wave 1
+  [ "${step3/"its quoting cases are written first and fail until step 2 lands, by design"/}" != "$step3" ]
+  [ "${step3/"its quoting cases pass once step 2 lands"/}" = "$step3" ]
   [ "$(awk '/^3\. /, /^4\. /' "$t/plan.md" | grep -c '^   - Depends on: none$')" = 1 ]
 }
 
@@ -164,6 +165,8 @@ state() { CLAUDE_PROJECT_DIR="$DEMO/$1" "$BIN/quorum-state" --task csv-export "$
     line="dashboard-demo.sh DEST [--stage plan|review|blind|done] [--map]"; [ "${output/"$line"/}" != "$output" ]
     line="PLANNING after plan review round 1"; [ "${output/"$line"/}" != "$output" ]
     line="DEST must not exist yet"; [ "${output/"$line"/}" != "$output" ]
+    # the line right after it says how to build the demo again
+    [ "$(printf '%s\n' "$output" | grep -A1 -xF 'DEST must not exist yet.' | tail -1)" = "To build it again, pass a new path, or remove the old demo folder first." ]
     [[ "$output" != *"#"* ]] || return 1
     [ ! -e "$flag" ]
   done
