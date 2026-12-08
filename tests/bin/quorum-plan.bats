@@ -159,3 +159,32 @@ MD
   run qp mechanical 1
   [ "$status" -eq 0 ]
 }
+
+@test "--help lists every command with no active task and no plan" {
+  check_help() {
+    for c in steps sliced next 'mechanical N' 'show N'; do
+      [[ "$output" == *"quorum-plan [--task SLUG] $c"* ]] || { echo "no command $c"; return 1; }
+    done
+    for d in "the numbers of plan.md's steps" 'exit 0 if the plan is built a step at a time' \
+      "the first step not yet in state.md's built_steps" 'exit 0 if step N is marked' "step N's text" \
+      'Without --task, the slug comes from quorum-active-task'; do
+      [[ "$output" == *"$d"* ]] || { echo "no description: $d"; return 1; }
+    done
+    [[ "$output" != *'Bash 3.2'* ]] || { echo 'help shows Bash 3.2'; return 1; }
+    [[ "$output" != *'set -euo'* ]] || { echo 'help shows set -euo'; return 1; }
+    if grep -q '^#' <<< "$output"; then echo 'help has a # line'; return 1; fi
+  }
+  away=$(mktemp -d)
+  for f in --help -h; do
+    run bash -c 'cd "$1" && "$2/quorum-plan" "$3"' _ "$away" "$BIN" "$f"
+    [ "$status" -eq 0 ]; check_help
+  done
+  rm -rf "$away"
+  rm .tasks/demo/plan.md
+  for f in --help -h; do
+    run qp "$f"; [ "$status" -eq 0 ]; check_help
+  done
+  run qp bogus
+  [ "$status" -eq 2 ]
+  [ "$output" = 'quorum-plan: usage: quorum-plan [--task SLUG] steps | sliced | next | mechanical N | show N' ]
+}
