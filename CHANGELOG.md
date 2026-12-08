@@ -112,6 +112,15 @@ copy with `/plugin marketplace update`.
 
 ### Changed
 
+- **A severity floor for blind-test friction.** The friction triager splits its CAUSED verdict in two. CAUSED needs
+  a wrong, missing or misleading fact, or a step that fails or can't be found. CAUSED-LOW is friction the change
+  caused that is only reading comfort, on a run that reached its goal; an item that names no fact or step goes
+  there. Blockers, security and accessibility IMPORTANTs and CAUSED items still block and count toward the halt.
+  CAUSED-LOW items never block: the summary offers them with their follow-up drafts. The dashboard's Blind test row
+  ends with ` · <n> low` when there are CAUSED-LOW items, and that count never makes the row amber.
+  `quorum-lessons history` leaves CAUSED-LOW items out of the blockers, and skips a `none` item under `CAUSED:`.
+  See `guides/how-it-works.md` and `guides/dashboard.md`.
+
 - **Wide characters, plan halts and the HALTED toast.** CJK and fullwidth characters count as two cells in the
   dashboard's cuts, so a cut row never runs past its width. A task halted at plan approval (Change the spec) shows
   on the Plan stage, on the band, the Now card and a map's row, with the Plan tree. The HALTED toast outside a run

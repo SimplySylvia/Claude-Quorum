@@ -40,7 +40,7 @@
 | `verifier-voter` | candidate findings on the plan, the code, or a map's tasks; spec or map, `REVIEW.md` | Opens each cited `file:line`; keeps or drops it |
 | `security-reviewer` | the plan, the branch diff, or a map's `tasks.md` with a HIGH task; spec, `CLAUDE.md`, `REVIEW.md` | Exploitable vulnerabilities only; every finding blocks |
 | `blind-user` | the user goal and the app's entry point | Uses the running app; blocked from reading source |
-| `friction-triager` | blind report, spec, branch diff | Sorts friction into caused, related, data gap, or unrelated; drafts follow-ups |
+| `friction-triager` | blind report, spec, branch diff | Sorts friction into caused, CAUSED-LOW (caused, but only reading comfort: a follow-up, never blocking), related, data gap, or unrelated; drafts follow-ups |
 | `pr-writer` | spec, state log, proof, diff, the repo's PR template | Drafts the PR description, ending with its merge danger (a one-way or two-way door, and the blast radius), and lists commits that must not ship |
 
 </details>

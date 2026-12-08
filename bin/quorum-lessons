@@ -5,8 +5,9 @@
 #   quorum-lessons SLUG
 #   quorum-lessons history SLUG     what other tasks and reviews learned, as Markdown for the planner and researcher:
 #                                   the learned rules (REVIEW.md section 6), halted tasks' post-mortems, blind-test
-#                                   blockers the triage called CAUSED, disputes the voter upheld, and Pattern
-#                                   Categories kept in more than one round. Nothing about SLUG itself
+#                                   blockers the triage called CAUSED (not CAUSED-LOW, and no `none` item),
+#                                   disputes the voter upheld, and Pattern Categories kept in more than one round.
+#                                   Nothing about SLUG itself
 #
 # SLUG is a task, or a standalone review (review-<id>). Prints one line per lesson, tab-separated:
 #
@@ -56,7 +57,7 @@ $(printf '%s\n' "$block" | sed 1d)
     for f in "$TASKS"/*/blind/triage-*.md; do
       [ -f "$f" ] || continue
       other=${f#"$TASKS"/}; other=${other%%/*}; [ "$other" = "$slug" ] && continue
-      items=$(awk '/^[A-Z-]+:[ \t]*$/ { on = ($0 ~ /^CAUSED:/); next } on && /^- / { print }' "$f")
+      items=$(awk '/^[A-Z-]+:[ \t]*$/ { on = ($0 ~ /^CAUSED:/); next } on && /^- / && tolower($0) !~ /^-[ \t]+none([^a-z0-9_]|$)/ { print }' "$f")
       [ -n "$items" ] && caused="$caused$(printf '%s\n' "$items" | sed "s|^- |- $other: |")
 "
     done

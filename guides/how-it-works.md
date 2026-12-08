@@ -111,6 +111,15 @@ run it again after changing which agents a command starts.
 
 </details>
 
+What a blind test blocks on:
+
+- Blockers, security and accessibility IMPORTANTs, and CAUSED friction send the task back to review. CAUSED means
+  the change made a fact wrong, missing or misleading, or made a step fail or impossible to find. If the second
+  blind run after review still finds any of them, the task halts.
+- CAUSED-LOW friction is caused by the change, but it is only reading comfort, and the goal was reached. It becomes
+  a follow-up draft. It never blocks and never halts.
+- RELATED, DATA-GAP and UNRELATED friction never block.
+
 One round of the review loop: the reviewers check the code against the spec and the plan, the voter drops false
 alarms, and the builder fixes each surviving bug class everywhere it appears before the next round looks at just its
 new lines.

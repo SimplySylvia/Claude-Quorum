@@ -123,7 +123,7 @@ each run's workspace and bootstraps for Quorum.
 | `pattern-auditor-duplicate-helper` | `pattern-auditor` reports a new helper that duplicates an existing one |
 | `docs-auditor-stale-readme` | `docs-auditor` reports docs that still name a renamed command |
 | `a11y-auditor-diff` | `a11y-auditor` reports WCAG A/AA failures in a new page, by criterion |
-| `friction-triager-sorts` | `friction-triager` sorts blind-test friction into caused, data gap, and unrelated |
+| `friction-triager-sorts` | `friction-triager` sorts blind-test friction into caused, caused-low, data gap, and unrelated |
 | `pr-writer-drops-setup` | `pr-writer` lists the setup commit to drop and doesn't claim a skipped check |
 | `reviewer-finds-bug` | `code-reviewer` finds a planted requirement violation, with `file:line` and a Pattern Category |
 | `voter-drops-false-alarm` | `verifier-voter` keeps the real bug and drops a factually wrong finding |

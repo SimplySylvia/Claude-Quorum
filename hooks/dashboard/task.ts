@@ -201,15 +201,16 @@ export function joinChecks(rows: { id: string; label: string }[], proof: Proof |
 
 export function parseBlind(run: number, files: { blind?: string; a11y?: string; security?: string; triage?: string }): Blind {
   const lines = (text = '') => text.split('\n')
-  const caused = (() => {
-    let inCaused = false
+  // The `- ` items under the section headed exactly `header` (trailing spaces allowed), a `- none` item not counted.
+  const items = (header: string) => {
+    let isOn = false
     let n = 0
     for (const l of lines(files.triage)) {
-      if (/^[A-Z-]+:\s*$/.test(l)) inCaused = l.startsWith('CAUSED')
-      else if (inCaused && l.startsWith('- ')) n++
+      if (/^[A-Z][A-Z-]*:\s*$/.test(l)) isOn = l.trimEnd() === header
+      else if (isOn && l.startsWith('- ') && !/^-\s+none\b/i.test(l)) n++
     }
     return n
-  })()
+  }
   return {
     run,
     result: /^Result:\s*(REACHED|NOT REACHED)/m.exec(files.blind ?? '')?.[1] ?? '',
@@ -217,20 +218,24 @@ export function parseBlind(run: number, files: { blind?: string; a11y?: string; 
     friction: lines(files.blind).filter(l => /^-\s*FRICTION:/.test(l)).length,
     a11y: files.a11y === undefined ? null : countFindings(files.a11y).important,
     security: files.security === undefined ? null : countFindings(files.security).important,
-    caused: files.triage === undefined ? null : caused,
+    caused: files.triage === undefined ? null : items('CAUSED:'),
+    low: files.triage === undefined ? null : items('CAUSED-LOW:'),
   }
 }
 
 // A blind run as the handoff's Blind test row reads it. `text`: `run R`, then its parts joined by ` · `, the ones that
 // make the run not clean first (security, a11y, caused, blockers, not reached, no report, triage: no report), so a
-// cut row still shows them; then the rest in the order result, blockers, triage. `words`: the label's, in that
-// usual order. `isClean`: reached, no blocker, nothing caused, and no accessibility or security IMPORTANT.
-export function blindSummary(b: Blind): { text: string; words: string; isClean: boolean } {
+// cut row still shows them; then the rest in the order result, blockers, triage; then the CAUSED-LOW count, never a
+// problem. `head`: the text without the CAUSED-LOW count, for a row too narrow to show it. `words`: the label's, in
+// that usual order, the low count right after the triage's. `isClean`: reached, no blocker, nothing caused, and no
+// accessibility or security IMPORTANT; CAUSED-LOW items never make a run unclean.
+export function blindSummary(b: Blind): { text: string; head: string; words: string; isClean: boolean } {
   const a11y = b.a11y ?? 0
   const security = b.security ?? 0
   const result = b.result === 'REACHED' ? 'reached' : b.result === 'NOT REACHED' ? 'not reached' : 'no report'
   const blockers = plural(b.blockers, 'blocker')
   const triage = b.caused === null ? 'triage: no report' : `${b.caused} caused`
+  const low = b.low !== null && b.low > 0 ? `${b.low} low` : ''
   const problems = [
     security > 0 ? `security ${security}` : '',
     a11y > 0 ? `a11y ${a11y}` : '',
@@ -245,11 +250,14 @@ export function blindSummary(b: Blind): { text: string; words: string; isClean: 
     b.result === 'REACHED' ? 'reached the goal' : b.result === 'NOT REACHED' ? 'did not reach the goal' : 'no report',
     blockers,
     triage,
+    ...(low ? [low] : []),
     ...(a11y > 0 ? [`${a11y} accessibility IMPORTANT`] : []),
     ...(security > 0 ? [`${security} security IMPORTANT`] : []),
   ]
+  const head = [`run ${b.run}`, ...problems, ...rest].join(' · ')
   return {
-    text: [`run ${b.run}`, ...problems, ...rest].join(' · '),
+    text: low ? `${head} · ${low}` : head,
+    head,
     words: words.join(', '),
     isClean: b.result === 'REACHED' && b.blockers === 0 && b.caused === 0 && a11y === 0 && security === 0,
   }
