@@ -4946,7 +4946,8 @@ test('the Blind test row adds a low count that never makes the run unclean', asy
   expect(await v.color(CAUSED_LOW)).toBe('warning')
   expect(await blindLabel(v.pane)).toBe('Blind test, run 2, reached the goal, 0 blockers, 1 caused, 2 low, open')
   await v.pane.unmount()
-  // The opened triage line is cut at 80 columns, so it is read at 100: its mark comes from the caused item alone.
+  // Opened at 100 columns, the triage line holds the low count beside the caused words (it fits at 80 too, checked
+  // below): its mark comes from the caused item alone.
   v = await lookBlind($, files, atHandoff({ triage: TRIAGE_LOW }), AT_100)
   expect(v.all.some(x => /^✗ Friction triage\s+1 item caused by this change · 2 low, not blocking$/.test(x))).toBe(true)
   await v.pane.unmount()
@@ -4982,6 +4983,13 @@ test('the Blind test row adds a low count that never makes the run unclean', asy
   const NOTE = '  2 low, not blocking'
   const triageLine = (all: string[]) => all.find(x => /^. Friction triage/.test(x)) ?? ''
   const noteLine = async (pane: Drawn) => (await pane.findAll({ type: 'Text' })).filter(x => x.text === NOTE)
+  // The index of the row after line in a findAll list, where a Text comes before the Texts nested in it: past the
+  // pieces right after line that join to it, so the note is checked to be the very next row.
+  const rowAfter = (all: string[], line: string) => {
+    let i = all.indexOf(line) + 1
+    for (let joined = ''; i < all.length && joined !== line && line.startsWith(joined + all[i]); i++) joined += all[i]
+    return i
+  }
   // At 80 columns the caused run's triage line fits the note beside it.
   v = await lookBlind($, files, atHandoff({ triage: TRIAGE_LOW }), AT_80)
   expect(triageLine(v.all)).toMatch(/^✗ Friction triage\s+1 item caused by this change · 2 low, not blocking$/)
@@ -4996,7 +5004,7 @@ test('the Blind test row adds a low count that never makes the run unclean', asy
   expect(triageLine(v.all)).toMatch(/^✗ Friction triage\s+1 item caused by this change$/)
   let notes = await noteLine(v.pane)
   expect(notes).toHaveLength(1)
-  expect(v.all.indexOf(NOTE)).toBeGreaterThan(v.all.indexOf(triageLine(v.all)))
+  expect(v.all.indexOf(NOTE)).toBe(rowAfter(v.all, triageLine(v.all)))
   expect(notes[0]?.props.color).toBeUndefined()
   expect(notes[0]?.props.dimColor).toBe(true)
   await v.pane.unmount()
@@ -5016,7 +5024,7 @@ test('the Blind test row adds a low count that never makes the run unclean', asy
     notes = await noteLine(v.pane)
     expect(notes).toHaveLength(1)
     expect(cols(NOTE)).toBeLessThanOrEqual(width - 6)
-    expect(v.all.indexOf(NOTE)).toBeGreaterThan(v.all.indexOf(triageLine(v.all)))
+    expect(v.all.indexOf(NOTE)).toBe(rowAfter(v.all, triageLine(v.all)))
     if (at === DOCKED_120) {
       await v.pane.press({ key: BLIND_FOLD })
       const row = (await blindButton(v.pane))?.text ?? ''
@@ -5026,7 +5034,7 @@ test('the Blind test row adds a low count that never makes the run unclean', asy
       const all = await texts(v.pane)
       notes = await noteLine(v.pane)
       expect(notes).toHaveLength(1)
-      expect(all.indexOf(NOTE)).toBeGreaterThan(all.indexOf(row))
+      expect(all.indexOf(NOTE)).toBe(rowAfter(all, row))
       expect(all.findIndex(x => /^. Friction triage/.test(x))).toBe(-1)
       expect(notes[0]?.props.color).toBeUndefined()
       expect(notes[0]?.props.dimColor).toBe(true)
@@ -5047,7 +5055,7 @@ test('the Blind test row adds a low count that never makes the run unclean', asy
   expect(v.row).toBe(`▸ Blind test  ${HEAD}`)
   notes = await noteLine(v.pane)
   expect(notes).toHaveLength(1)
-  expect(v.all.indexOf(NOTE)).toBeGreaterThan(v.all.indexOf(v.row ?? ''))
+  expect(v.all.indexOf(NOTE)).toBe(rowAfter(v.all, v.row ?? ''))
   await v.pane.unmount()
 
   // The Blind test stage, HALTED after the run: docked at 120 columns, and at 60 where the room after the label (32)
@@ -5060,7 +5068,7 @@ test('the Blind test row adds a low count that never makes the run unclean', asy
     expect(triageLine(v.all)).toMatch(/^✓ Friction triage\s+nothing caused by this change$/)
     notes = await noteLine(v.pane)
     expect(notes).toHaveLength(1)
-    expect(v.all.indexOf(NOTE)).toBeGreaterThan(v.all.indexOf(triageLine(v.all)))
+    expect(v.all.indexOf(NOTE)).toBe(rowAfter(v.all, triageLine(v.all)))
     expect(notes[0]?.props.dimColor).toBe(true)
     await v.pane.unmount()
   }
