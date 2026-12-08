@@ -32,6 +32,34 @@ bare_split() {
   sed -e 's/"[^"]*"/""/g' -e "s/'[^']*'/''/g" | awk '{ gsub(/\|\||&&|[|;&]/, "\n"); print }'
 }
 
+# command_heads CMD: each stage's first two words, as `<first><TAB><second>`, one stage per line, after skipping
+# leading VAR=value, sudo, env, command, time and nohup words. Unquoted whitespace ends a word and an unquoted |, ;,
+# & or newline ends a stage; quote characters are dropped and their text kept, spaces included, so a quoted path
+# stays one word and a quoted `a; b` stays inside its stage. A backslash is kept as a literal (a Windows path).
+command_heads() {
+  no_heredocs "$1" | awk '
+    function prefix(x) {
+      return x ~ /^[A-Za-z_][A-Za-z0-9_]*=/ || x == "sudo" || x == "env" || x == "command" || x == "time" || x == "nohup"
+    }
+    function end_word() {
+      if (inword && !(nw == 0 && prefix(w))) { nw++; if (nw == 1) w1 = w; else if (nw == 2) w2 = w }
+      w = ""; inword = 0
+    }
+    function end_stage() { end_word(); if (nw > 0) print w1 "\t" w2; nw = 0; w1 = ""; w2 = "" }
+    BEGIN { q = "" }
+    { n = length($0)
+      for (i = 1; i <= n; i++) {
+        c = substr($0, i, 1)
+        if (q != "") { if (c == q) q = ""; else { if (c == "\t") c = " "; w = w c }; continue }
+        if (c == "\"" || c == "\047") { q = c; inword = 1; continue }
+        if (c == " " || c == "\t") { end_word(); continue }
+        if (c == "|" || c == ";" || c == "&") { end_stage(); continue }
+        w = w c; inword = 1
+      }
+      if (q != "") w = w " "; else end_stage() }
+    END { end_stage() }'
+}
+
 # join_continued: stdin to stdout with each `\`+newline removed, as bash reads a continued line. A line ending in an
 # odd number of backslashes loses the last one and runs on into the next line; an even number is left alone.
 join_continued() {

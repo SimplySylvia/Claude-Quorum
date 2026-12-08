@@ -16,3 +16,10 @@
   anyway, or one already in progress, is exit 12: its own unfinished merge is aborted and the tree switched back, so
   the default branch, the index and the files are as they were. It never pushes, fetches, rebases, resets, commits
   anything but the merge commit, or writes `state.md`.
+
+### Changed
+
+- **A map session's guard also blocks `quorum-branch merge`.** Like `quorum-branch start`, it is blocked by name or
+  by path, quoted or not (a Windows path with backslashes or spaces included), after `VAR=`, `env`, `sudo`,
+  `command`, `time` or `nohup`. A command that only mentions it, such as `echo quorum-branch merge` or a quoted
+  search pattern, isn't blocked.
