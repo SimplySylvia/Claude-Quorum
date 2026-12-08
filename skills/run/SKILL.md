@@ -68,6 +68,12 @@ run starts a new task; for a MEDIUM or HIGH task it's dropped.
   Until the task's build starts, `hooks/run-guard.sh` blocks you from editing files outside `.tasks/` or committing:
   the stages before the build read the code, and the builder writes it. It doesn't watch Bash, so don't write the
   code from Bash either.
+- Run `quorum-state sweep` in a Bash call with a 600000 ms timeout: it checks every finished task, and `gh` for those
+  with a `pr`. It marks `MERGED` each `READY` or `AWAITING-HUMAN` task whose work merged
+  (`<plugin root>/guides/reference.md`, The MERGED status, **`quorum-state sweep`**). When it prints slugs, show them
+  in one line (`Marked MERGED: a b`). On exit 3, show its stderr line. On any other non-zero exit, or when the call is
+  cut off, show what it printed: the slugs printed so far are `MERGED`, and the next sweep checks the rest. Go on in
+  every case.
 - **A request and an active task** (`quorum-active-task` prints a slug whose status isn't `READY`,
   `AWAITING-HUMAN`, `HALTED`, or `MERGED`): ask whether to continue that task or start the new one. Starting the new one
   leaves the old task's files as they are; it only stops being active (`quorum-active-task --clear`).

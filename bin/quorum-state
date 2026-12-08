@@ -30,6 +30,20 @@
 #                                                    review-fix<TAB>ID while a /quorum:review --fix runs. It takes no
 #                                                    --task or --root and needs no active task: it answers for the main
 #                                                    working tree. Exit 0 busy, 1 free (no output), 2 cannot answer
+#   quorum-state sweep                               mark MERGED every task of the main working tree whose work
+#                                                    merged: each .tasks/<slug> whose status is READY or
+#                                                    AWAITING-HUMAN, a task in its own worktree included (reached
+#                                                    through its link), goes through `set status MERGED`'s rules
+#                                                    below, and one that fails a rule is left as it is, silently.
+#                                                    Review folders and every other status are skipped. It prints
+#                                                    the marked slugs on one stdout line, in slug order, each
+#                                                    written as it is marked. Exit 0 (nothing printed when nothing
+#                                                    was marked); 1 for a status it can't read (after the others; a
+#                                                    READY or AWAITING-HUMAN folder whose name isn't a valid slug
+#                                                    counts as one, and any other such folder is skipped) or another
+#                                                    `default --strict` failure; 3 when no default branch is known
+#                                                    (the current-branch fallback), with nothing marked. It takes no
+#                                                    arguments, --task or --root, and needs no active task
 #
 # Setting status READY or AWAITING-HUMAN needs a proof: .tasks/<slug>/proof-final.md from the prover, run at the
 # current HEAD, with no failed check ("Result: ALL PASS" or "<n> SKIPPED"), and, when the task has an rd.md, a MET
@@ -100,8 +114,8 @@ is_in() { case "$2" in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
 valid_slug() { local LC_ALL=C; case $1 in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*) return 1 ;; esac; }
 known_key() { is_in "$1" " $ORDER "; }
 
-# Is the command `busy`? Settled before anything below can exit 1: the command word is the first argument left once
-# each --task or --root is skipped together with the argument after it.
+# Is the command `busy` or `sweep`? Settled before anything below can exit 1: the command word is the first argument
+# left once each --task or --root is skipped together with the argument after it.
 word=""; skip=0
 for arg in "$@"; do
   if [ "$skip" = 1 ]; then skip=0; continue; fi
@@ -110,6 +124,9 @@ for arg in "$@"; do
 done
 if [ "$word" = busy ] && [ "${1:-}" != busy ]; then
   busy_die "busy takes no --task or --root: it answers for the main working tree"
+fi
+if [ "$word" = sweep ] && [ "${1:-}" != sweep ]; then
+  die "sweep takes no --task or --root: it checks every task of the main working tree"
 fi
 
 task=""
@@ -123,18 +140,22 @@ if [ "${1:-}" = "--task" ]; then
   fi
 fi
 [ "${1:-}" != "--root" ] || die "--root needs --task SLUG before it"
-cmd=${1:-}; [ -n "$cmd" ] || die "missing command (path, init, get, set, incr, push, last, clear, log, proof-check, busy)"; shift
+cmd=${1:-}
+[ -n "$cmd" ] || die "missing command (path, init, get, set, incr, push, last, clear, log, proof-check, busy, sweep)"
+shift
 
 quorum_git_probe
-# busy looks at the main working tree, not at a task: no root and no active task are looked up for it.
-if [ "$cmd" != busy ]; then
-  [ -n "$ROOT" ] || ROOT=$("$HERE/quorum-active-task" --root)
-  if [ -z "$task" ]; then
-    task=$("$HERE/quorum-active-task") || exit 1
-  fi
-  printf '%s' "$task" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._-]*$' || die "invalid slug: $task"
-  FILE="$ROOT/.tasks/$task/state.md"
-fi
+# busy and sweep look at the main working tree, not at a task: no root and no active task are looked up for them.
+case "$cmd" in
+  busy|sweep) ;;
+  *)
+    [ -n "$ROOT" ] || ROOT=$("$HERE/quorum-active-task" --root)
+    if [ -z "$task" ]; then
+      task=$("$HERE/quorum-active-task") || exit 1
+    fi
+    printf '%s' "$task" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._-]*$' || die "invalid slug: $task"
+    FILE="$ROOT/.tasks/$task/state.md" ;;
+esac
 
 # ---------------------------------------------------------------- parse / render
 # Records, one per line, tab-separated:  S key value | B key (list start) | L key item
@@ -445,8 +466,80 @@ busy_cmd() {
   exit 0
 }
 
+# sweep: mark MERGED each READY or AWAITING-HUMAN task of the main working tree whose work merged (the header says
+# which folders count, and the exits). The statuses are read here, one awk a folder. Each task is then marked by a
+# child `set status MERGED`, so its rules decide and the sweep adds none, and its slug is written the moment it is
+# marked: a sweep cut off partway has already printed what it marked. The child calls run from the main tree, so
+# that quorum-validate and quorum-branch read the main tree's .tasks/ even when the sweep starts in a worktree.
+sweep_cmd() {
+  [ $# -eq 0 ] || die "sweep takes no arguments: it checks every task of the main working tree"
+  SWEEP_BAD=""
+  local main d name file fields kind st cands="" sorted s sep="" rc=0 tab=$'\t' nl=$'\n'
+  main=$("$HERE/quorum-active-task" --main) || die "sweep: cannot find the main working tree"
+  if [ -z "$main" ] || [ ! -d "$main/.tasks" ]; then exit 0; fi
+  for d in "$main"/.tasks/*/; do
+    # Without the trailing slash. A link is followed: a task built in its own worktree is read through it, and a
+    # link whose worktree is gone has no state.md, so it is skipped like any folder without one.
+    d=${d%/}
+    name=${d##*/}
+    file=$d/state.md
+    if [ ! -f "$file" ]; then continue; fi
+    if [ ! -r "$file" ]; then sweep_unreadable "$name"; continue; fi
+    if ! fields=$(parse "$file" 2>/dev/null | awk -F '\t' '
+      $1 == "S" { v[$2] = $3 }
+      END { printf "%s\t%s\n", v["kind"], v["status"] }
+    '); then
+      sweep_unreadable "$name"; continue
+    fi
+    kind=${fields%%"$tab"*}; st=${fields#*"$tab"}
+    case "$st" in READY|AWAITING-HUMAN) ;; *) continue ;; esac
+    # A name that isn't a slug never reaches a child command or stdout.
+    if ! valid_slug "$name"; then sweep_unreadable "$name"; continue; fi
+    if [ "$kind" = review ]; then continue; fi
+    cands=$cands$name$nl
+  done
+
+  # Nothing to check: default --strict is not asked.
+  if [ -z "$cands" ]; then sweep_bad_exit; exit 0; fi
+  sorted=$(printf '%s' "$cands" | LC_ALL=C sort) || die "sweep: cannot sort the tasks"
+  cd "$main" || die "sweep: cannot enter the main working tree $main"
+  "$HERE/quorum-branch" default --strict >/dev/null 2>&1 || rc=$?
+  if [ "$rc" = 3 ]; then
+    echo "quorum-state: sweep: no default branch is known (no origin/HEAD, main or master), so no task was marked" >&2
+    exit 3
+  fi
+  if [ "$rc" != 0 ]; then
+    die "sweep: quorum-branch default --strict failed (exit $rc), so no task was marked"
+  fi
+  # A valid slug holds no space, tab, newline or glob character, so the words of $sorted are the slugs.
+  for s in $sorted; do
+    if "$HERE/quorum-state" --task "$s" --root "$main" set status MERGED >/dev/null 2>&1; then
+      printf '%s%s' "$sep" "$s"; sep=' '
+    fi
+  done
+  if [ -n "$sep" ]; then printf '\n'; fi
+  sweep_bad_exit
+  exit 0
+}
+
+# sweep_unreadable NAME: note a folder whose status can't be read, with its control characters as `?`, so the one
+# stderr line stays one line. No process is started.
+sweep_unreadable() {
+  local LC_ALL=C n
+  n=${1//[[:cntrl:]]/?}
+  SWEEP_BAD=${SWEEP_BAD:+$SWEEP_BAD, }$n
+}
+
+# sweep_bad_exit: when a status couldn't be read, say which on one stderr line and exit 1.
+sweep_bad_exit() {
+  if [ -n "${SWEEP_BAD:-}" ]; then
+    die "sweep: can't read the status of $SWEEP_BAD (each in .tasks/<name>/state.md); the other tasks were checked"
+  fi
+}
+
 # ---------------------------------------------------------------- commands
 if [ "$cmd" = busy ]; then busy_cmd "$@"; fi
+if [ "$cmd" = sweep ]; then sweep_cmd "$@"; fi
 if [ "$cmd" = proof-check ]; then proof_check_cmd "$@"; fi
 # Scratch files live in .tasks/, which is always writable (Claude Code's Bash sandbox can block the system temp dir).
 mkdir -p "$ROOT/.tasks"
