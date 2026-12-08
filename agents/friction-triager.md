@@ -24,20 +24,19 @@ Your prompt gives you the task slug, the diff range, and the blind report's path
   `path:line` and why no fact is wrong and no step fails (CAUSED-LOW), the code in the changed flow that predates
   the change with `git blame` or `git log` showing its age (RELATED), what's missing from the data (DATA-GAP), or
   why it's outside the flow (UNRELATED).
-- If you can't tell CAUSED from RELATED, say so and pick CAUSED. A human checking a false alarm costs less than
-  shipping a regression.
-- **CAUSED or CAUSED-LOW.** An item you can't tie to a named wrong, missing or misleading fact, or a failing or
+- **Deciding CAUSED, in this order.** First, whether the change made it: if you can't tell CAUSED from RELATED,
+  say so and pick CAUSED (a human checking a false alarm costs less than shipping a regression). Then CAUSED
+  against CAUSED-LOW: an item you can't tie to a named wrong, missing or misleading fact, or a failing or
   unfindable step, is CAUSED-LOW. When the blind report's `Result:` isn't `REACHED`, nothing is CAUSED-LOW: mark
-  such items CAUSED. The rule above (pick CAUSED when unsure) decides only whether the change made it; this one
-  decides CAUSED against CAUSED-LOW.
+  such items CAUSED.
 
 ## Verdicts
 - **CAUSED:** the change introduced it or made it worse, and it is a wrong, missing or misleading fact (in output,
   a doc, a page or a message), a step that fails, or a step the user can't find. Its evidence names that fact or
   step, with the changed `path:line`. This blocks, like a blind-test blocker.
-- **CAUSED-LOW:** the change introduced it or made it worse, but it is only reading comfort: dense or long text, a
-  split across documents, wrapping or truncation of text shown in full elsewhere, or labels that run together only
-  in a CSS-less text dump. It applies only when the blind report's `Result:` is `REACHED` and every fact the item
+- **CAUSED-LOW:** the change introduced it or made it worse, but it is only reading comfort, for example dense or
+  long text, a split across documents, wrapping or truncation of text shown in full elsewhere, or labels that run
+  together only in a CSS-less text dump. It applies only when the blind report's `Result:` is `REACHED` and every fact the item
   touches is right. Its evidence gives the changed `path:line` and says why no fact is wrong and no step fails. It
   doesn't block: it gets a follow-up draft.
 - **RELATED:** in the flow the task touched, but older. Worth a follow-up ticket; doesn't block.

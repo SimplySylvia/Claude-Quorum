@@ -523,12 +523,12 @@ bullet() {
   for want in 'reading comfort' '`Result:` is `REACHED`' "doesn't block"; do
     [[ "$low" == *"$want"* ]] || { echo "CAUSED-LOW doesn't say: $want"; return 1; }
   done
-  # The tie-break, and the CAUSED-or-RELATED rule kept in its own bullet.
-  tie=$(bullet "$f" '- **CAUSED or CAUSED-LOW.**')
+  # The tie-break and the CAUSED-or-RELATED rule, both in the one ordered bullet.
+  tie=$(bullet "$f" '- **Deciding CAUSED, in this order.**')
   for want in "can't tie to a named wrong, missing or misleading fact" 'isn'"'"'t `REACHED`, nothing is CAUSED-LOW'; do
     [[ "$tie" == *"$want"* ]] || { echo "the tie-break doesn't say: $want"; return 1; }
   done
-  rule=$(bullet "$f" "- If you can't tell CAUSED from RELATED")
+  rule=$(bullet "$f" '- **Deciding CAUSED, in this order.**')
   [[ "$rule" == *'say so and pick CAUSED'* ]] || { echo "the CAUSED-or-RELATED rule no longer picks CAUSED"; return 1; }
   [[ "$(section_line "$f" '## Rules')" == *'pick CAUSED'* ]]
   # The output lists CAUSED-LOW between CAUSED and RELATED, with follow-up drafts.
@@ -546,6 +546,26 @@ bullet() {
   desc=$(sed -n 3p "$REPO_ROOT/$f")
   [[ "$desc" == *'CAUSED-LOW'* ]]
   [[ "$desc" == *'failing or unfindable step'* ]]
+}
+
+@test "the friction triager decides whether the change made it then CAUSED against CAUSED-LOW and gives CAUSED-LOW kinds as examples" {
+  f=agents/friction-triager.md
+  # One bullet gives the order: whether the change made it first, then CAUSED against CAUSED-LOW.
+  rules=$(section_line "$f" '## Rules')
+  [[ "$rules" == *'- **Deciding CAUSED, in this order.**'* ]] || { echo "Rules has no ordered bullet"; return 1; }
+  order=$(bullet "$f" '- **Deciding CAUSED, in this order.**')
+  for want in 'First, whether the change made it' 'pick CAUSED' 'Then CAUSED against CAUSED-LOW'; do
+    [[ "$order" == *"$want"* ]] || { echo "the ordered bullet doesn't say: $want"; return 1; }
+  done
+  first=${order%%'First, whether the change made it'*}
+  then=${order%%'Then CAUSED against CAUSED-LOW'*}
+  [ "${#first}" -lt "${#then}" ] || { echo "Then comes before First"; return 1; }
+  # The two old bullets are gone.
+  ! grep -q "^- If you can't tell CAUSED from RELATED" "$REPO_ROOT/$f" || { echo "the old CAUSED-or-RELATED bullet is still there"; return 1; }
+  ! grep -qF -- '- **CAUSED or CAUSED-LOW.**' "$REPO_ROOT/$f" || { echo "the old CAUSED or CAUSED-LOW bullet is still there"; return 1; }
+  # The CAUSED-LOW kinds read as examples, not a closed list.
+  low=$(bullet "$f" '- **CAUSED-LOW:**')
+  [[ "$low" == *'for example'* || "$low" == *'such as'* ]] || { echo "CAUSED-LOW gives its kinds as a closed list"; return 1; }
 }
 
 @test "the early run starts when the build is done, sliced or not" {
