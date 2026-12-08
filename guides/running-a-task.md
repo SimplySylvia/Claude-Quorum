@@ -37,8 +37,9 @@ in `.tasks/<slug>/`.
 build and the simplify pass, before review round 1, so the reviewers read a change that already works. It runs the
 blind user and the friction triage only: the security pass and the live accessibility check wait for the blind test
 after review. Its files are `blind/early-<n>.md` and `blind/early-triage-<n>.md` (and `blind/server-early-<n>.log`
-when the app is a server). The review loop first fixes its blockers and the friction the change caused, and
-round 1 then reviews the build and that fix together. The early blind test never halts the task. After the review
+when the app is a server). The review loop first fixes its blockers and the CAUSED friction (CAUSED-LOW items
+become follow-ups), and round 1 then reviews the build and that fix together. The early blind test never halts
+the task. After the review
 converges, the blind user runs again, unless all of these hold: the early run was clean (the blind user reported a
 result, and nothing was sent to the review loop), every file changed since then is a test file (or none changed; a
 Markdown file never counts as a test file), and the task is not a UI change. The later blind user is then skipped,
