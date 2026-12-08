@@ -424,3 +424,346 @@ no_ref() { run git show-ref --verify --quiet "refs/heads/$1"; [ "$status" -ne 0 
   [ "$status" -eq 0 ]
   [ "$output" = "$(printf 'demo\t%s' "$wt")" ]
 }
+
+# ready_task SLUG STATUS FILE TEXT [FILE TEXT]...: a started task whose branch feat/SLUG has one commit writing each
+# TEXT to its FILE, a passing proof of that commit, and STATUS, set while the branch is checked out (a READY proof is
+# checked against HEAD). The branch the call started on is checked out again.
+ready_task() {
+  local slug=$1 st=$2 back
+  shift 2
+  back=$(git branch --show-current)
+  started "$slug" BUILDING
+  git switch -q "feat/$slug"
+  while [ $# -gt 0 ]; do
+    mkdir -p "$(dirname "$1")"; printf '%s\n' "$2" > "$1"; git add "$1"; shift 2
+  done
+  git commit -qm "$slug"
+  printf 'Proof: %s at %s\nResult: ALL PASS\n' "$slug" "$(git rev-parse HEAD)" > ".tasks/$slug/proof-final.md"
+  "$BIN/quorum-state" --task "$slug" set status "$st"
+  git switch -q "$back"
+}
+
+# merge_tpl [NAME]: copy the merge: tests' repo to $BATS_TEST_TMPDIR/NAME (default m) and cd there. The repo is built
+# once per file, in a folder of its own that is then moved into place. Its tasks: a and c READY and b AWAITING-HUMAN,
+# each with one new file; clash READY, changing app.txt and b.txt; frag READY, editing changelog.d/old.md; untr
+# READY, adding new.txt; stale READY, with a commit after its proof; bad READY, its proof then rewritten to FAIL; done
+# READY and merged with --no-ff; withpr READY with a pr; failed READY with merge_check failed; order HALTED with a pr;
+# hold HALTED, started. Last, main changes app.txt and b.txt, deletes changelog.d/old.md and adds only-main.txt. No
+# task is busy, and nothing in it holds an absolute path.
+merge_tpl() {
+  local tpl="$BATS_FILE_TMPDIR/merge-tpl" tmp
+  if [ ! -d "$tpl" ]; then
+    tmp="$tpl.$$"
+    mkdir "$tmp"
+    (
+      set -e
+      cd "$tmp"
+      git init -q -b main
+      git config user.name t; git config user.email t@example.com; git config core.autocrlf false
+      printf 'one\ntwo\nthree\n' > app.txt; echo b > b.txt; echo ".tasks/" > .gitignore
+      mkdir changelog.d; echo keep > changelog.d/keep.md; echo note > changelog.d/old.md
+      git add -A; git commit -qm base
+      ready_task done READY done.txt done
+      git merge -q --no-ff -m "Merge feat/done" feat/done
+      ready_task a READY a.txt a
+      ready_task b AWAITING-HUMAN bb.txt b
+      ready_task c READY c.txt c
+      ready_task clash READY app.txt clash b.txt "clash b"
+      ready_task frag READY changelog.d/old.md edited
+      ready_task untr READY new.txt "from the branch"
+      ready_task stale READY s.txt s
+      git switch -q feat/stale; echo later >> s.txt; git commit -qam later; git switch -q main
+      ready_task bad READY bad.txt bad
+      printf 'Proof: bad at %s\nResult: 1 FAIL\n' "$(git rev-parse feat/bad)" > .tasks/bad/proof-final.md
+      ready_task withpr READY pr.txt pr
+      "$BIN/quorum-state" --task withpr set pr https://example.invalid/pull/1
+      ready_task failed READY f.txt f
+      "$BIN/quorum-state" --task failed set merge_check failed
+      ready_task order HALTED o.txt o
+      "$BIN/quorum-state" --task order set pr https://example.invalid/pull/2
+      started hold HALTED
+      printf 'ONE\ntwo\nthree\n' > app.txt; echo "main b" > b.txt; echo only > only-main.txt
+      git rm -q changelog.d/old.md; git add -A; git commit -qm "main moves"
+    )
+    mv "$tmp" "$tpl"
+  fi
+  cp -R "$tpl" "$BATS_TEST_TMPDIR/${1:-m}"
+  cd "$BATS_TEST_TMPDIR/${1:-m}"
+}
+
+# mrun ARGS...: quorum-branch merge ARGS, stdout and stderr kept apart.
+mrun() { run --separate-stderr "$BIN/quorum-branch" merge "$@"; }
+# refused CODE [TEXT]: the last run exited CODE with nothing on stdout and one stderr line, holding TEXT when given.
+refused() {
+  [ "$status" -eq "$1" ]
+  [ -z "$output" ]
+  [ "${#stderr_lines[@]}" -eq 1 ]
+  [[ "$stderr" == *"${2:-}"* ]] || return 1
+}
+# stub_bin: a copy of bin/ and libexec/ under $BATS_TEST_TMPDIR/stub, to replace one script in. Sets S to its bin/.
+stub_bin() {
+  mkdir "$BATS_TEST_TMPDIR/stub"
+  cp -R "$BIN" "$BATS_TEST_TMPDIR/stub/bin"; cp -R "$REPO_ROOT/libexec" "$BATS_TEST_TMPDIR/stub/libexec"
+  S="$BATS_TEST_TMPDIR/stub/bin"
+}
+parents() { git log -1 --format=%P "$1" | wc -w | tr -d ' '; }
+
+@test "merge: argument errors exit 1 with one stderr line, before any check" {
+  merge_tpl
+  tip=$(git rev-parse main)
+  none="$BATS_TEST_TMPDIR/none.txt"; empty="$BATS_TEST_TMPDIR/empty.txt"; : > "$empty"
+  "$BIN/quorum-state" --task nobr init MEDIUM BUILDING
+  mrun; refused 1 "merge needs a slug"
+  mrun ../x; refused 1 "../x"
+  mrun nostate; refused 1 "nostate"
+  mrun nobr; refused 1 "nobr"
+  # failed (merge_check, 7) and order (status, 2) would be refused later: the arguments come first.
+  for s in a failed order; do
+    mrun "$s" --now; refused 1 "--now"
+    mrun "$s" --message-file; refused 1 "--message-file"
+    mrun "$s" --message-file "$none"; refused 1 "none.txt"
+    mrun "$s" --message-file "$empty"; refused 1 "empty.txt"
+    [[ "$stderr" != *"usage:"* ]] || return 1
+  done
+  [ "$(git rev-parse main)" = "$tip" ]
+  [ "$(git branch --show-current)" = main ]
+}
+
+@test "merge: --no-ff makes a two-parent merge where a fast-forward was possible, as Merge <branch> or the file" {
+  git config user.name t; git config user.email t@example.com
+  ready_task x READY x.txt x
+  mrun x
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf 'main\t%s' "$(git rev-parse main)")" ]
+  [ -z "$stderr" ]
+  [ "$(parents main)" = 2 ]
+  [ "$(git log -1 --format=%s main)" = "Merge feat/x" ]
+  # A merge.log setting adds no shortlog, and a line starting with # is kept: the file arrives as written.
+  ready_task y READY y.txt y
+  git config merge.log true
+  git config commit.cleanup strip
+  msg="$BATS_TEST_TMPDIR/msg.txt"
+  printf 'Merge feat/y: the y task\n\n# kept as written\nAdds y.\n\nCo-Authored-By: T <t@example.com>\n' > "$msg"
+  mrun y --message-file "$msg"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf 'main\t%s' "$(git rev-parse main)")" ]
+  [ -z "$stderr" ]
+  [ "$(parents main)" = 2 ]
+  [ "$(git log -1 --format=%B main)" = "$(cat "$msg")" ]
+}
+
+@test "merge: from a subfolder of a task's worktree, a relative message file is read from that subfolder" {
+  merge_tpl
+  "$BIN/quorum-state" --task wt init MEDIUM BUILDING
+  run --separate-stderr "$BIN/quorum-branch" start wt --worktree
+  [ "$status" -eq 0 ]
+  wt=${lines[1]}
+  mkdir "$wt/sub"; echo wt > "$wt/sub/wt.txt"
+  git -C "$wt" add sub/wt.txt; git -C "$wt" commit -qm wt
+  printf 'Proof: wt at %s\nResult: ALL PASS\n' "$(git rev-parse feat/wt)" > .tasks/wt/proof-final.md
+  "$BIN/quorum-state" --task wt set status AWAITING-HUMAN
+  printf 'Merge feat/wt: from the worktree\n\nAdds wt.\n' > "$wt/sub/m.txt"
+  run --separate-stderr bash -c 'cd "$1" && "$2/quorum-branch" merge wt --message-file m.txt' _ "$wt/sub" "$BIN"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf 'main\t%s' "$(git rev-parse main)")" ]
+  [ "$(git branch --show-current)" = main ]
+  [ "$(parents main)" = 2 ]
+  [ "$(git log -1 --format=%B main)" = "$(cat "$wt/sub/m.txt")" ]
+}
+
+@test "merge: status before pr: order is exit 2, withpr is 6, failed is 7" {
+  merge_tpl
+  tip=$(git rev-parse main)
+  sums=$(cksum .tasks/order/state.md .tasks/withpr/state.md .tasks/failed/state.md)
+  mrun order; refused 2 "HALTED"
+  mrun withpr; refused 6 "PR"
+  mrun failed; refused 7 "merge_check"
+  [ "$(cksum .tasks/order/state.md .tasks/withpr/state.md .tasks/failed/state.md)" = "$sums" ]
+  [ "$(git rev-parse main)" = "$tip" ]
+}
+
+@test "merge: exit 3 with no default branch known, or one with no local branch" {
+  merge_tpl
+  git branch -m main trunk
+  tip=$(git rev-parse trunk)
+  mrun a; refused 3 "no default branch"
+  [ "$(git rev-parse trunk)" = "$tip" ]
+  [ "$(git branch --show-current)" = trunk ]
+  git branch -m trunk main
+  git update-ref refs/remotes/origin/dev main
+  git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/dev
+  mrun a; refused 3 "dev"
+  no_ref dev
+  [ "$(git rev-parse main)" = "$tip" ]
+}
+
+@test "merge: exit 13 when every commit of the branch is in the default branch" {
+  merge_tpl
+  tip=$(git rev-parse main)
+  mrun done; refused 13 "quorum-state sweep"
+  [ "$(git rev-parse main)" = "$tip" ]
+}
+
+@test "merge: exit 4 for an older proof or a branch that moves during the checks, 8 for a failing proof" {
+  merge_tpl
+  tip=$(git rev-parse main)
+  mrun stale; refused 4 "proof-final.md is for"
+  mrun bad; refused 8 "1 FAIL"
+  # feat/a moves while quorum-overlap runs: what was checked is not what would be merged.
+  stub_bin
+  printf '#!/usr/bin/env bash\ngit update-ref refs/heads/feat/a "$(git rev-parse main)"\n' > "$S/quorum-overlap"
+  printf 'exec "%s/quorum-overlap" "$@"\n' "$BIN" >> "$S/quorum-overlap"
+  chmod +x "$S/quorum-overlap"
+  run --separate-stderr "$S/quorum-branch" merge a
+  refused 4 "moved"
+  [ "$(git rev-parse main)" = "$tip" ]
+  [ "$(git branch --show-current)" = main ]
+}
+
+@test "merge: exit 9 names each conflicting path; exit 10 when the prediction exits 2 or 3" {
+  merge_tpl
+  tip=$(git rev-parse main)
+  mrun clash; refused 9 "app.txt"
+  [[ "$stderr" == *"b.txt"* ]] || return 1
+  stub_bin
+  printf '#!/usr/bin/env bash\necho "quorum-overlap: git 2.30 is older than 2.38" >&2\nexit 3\n' > "$S/quorum-overlap"
+  chmod +x "$S/quorum-overlap"
+  run --separate-stderr "$S/quorum-branch" merge a
+  refused 10 "older than 2.38"
+  printf '#!/usr/bin/env bash\necho "quorum-overlap: git could not try the merge" >&2\nexit 2\n' > "$S/quorum-overlap"
+  run --separate-stderr "$S/quorum-branch" merge a
+  refused 10 "git could not try the merge"
+  [ "$(git rev-parse main)" = "$tip" ]
+}
+
+@test "merge: exit 11 with tracked changes; a switch that fails is exit 1 and changes nothing" {
+  merge_tpl
+  tip=$(git rev-parse main)
+  echo dirty >> app.txt
+  mrun a; refused 11
+  [ "$(tail -n 1 app.txt)" = dirty ]
+  git checkout -q -- app.txt
+  # On feat/a, an untracked only-main.txt is in the way of the switch to main.
+  git switch -q feat/a
+  echo mine > only-main.txt
+  mrun a; refused 1 "could not switch"
+  [ "$(git branch --show-current)" = feat/a ]
+  [ "$(cat only-main.txt)" = mine ]
+  [ "$(git rev-parse main)" = "$tip" ]
+}
+
+@test "merge: a merge already in progress is exit 12 and is left as it was" {
+  merge_tpl
+  git merge -q --no-commit -s ours feat/c
+  [ "$(git rev-parse MERGE_HEAD)" = "$(git rev-parse feat/c)" ]
+  tip=$(git rev-parse main)
+  mrun a; refused 12 "already in progress"
+  [ "$(git rev-parse MERGE_HEAD)" = "$(git rev-parse feat/c)" ]
+  [ "$(git rev-parse main)" = "$tip" ]
+}
+
+@test "merge: a busy tree is exit 5 only when it must be switched" {
+  merge_tpl
+  "$BIN/quorum-state" --task hold set status BUILDING
+  git switch -q feat/hold
+  tip=$(git rev-parse main)
+  mrun a; refused 5 "hold"
+  [ "$(git branch --show-current)" = feat/hold ]
+  [ "$(git rev-parse main)" = "$tip" ]
+  git switch -q main
+  mrun a
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+  [ "$(parents main)" = 2 ]
+}
+
+@test "merge: --switch-anyway switches a busy tree, or one whose busy can't answer, and says so" {
+  merge_tpl
+  "$BIN/quorum-state" --task hold set status BUILDING
+  git switch -q feat/hold
+  mrun a --switch-anyway
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf 'main\t%s' "$(git rev-parse main)")" ]
+  [ "${#stderr_lines[@]}" -eq 1 ]
+  [[ "$stderr" == *"task hold is BUILDING"* ]] || return 1
+  [ "$(git branch --show-current)" = main ]
+  git switch -q feat/hold
+  # quorum-state busy can't answer: exit 1 without the flag; with it, the switch is made and the line says so.
+  stub_bin
+  printf '#!/usr/bin/env bash\nif [ "$1" = busy ]; then exit 2; fi\n' > "$S/quorum-state"
+  printf 'exec "%s/quorum-state" "$@"\n' "$BIN" >> "$S/quorum-state"
+  chmod +x "$S/quorum-state"
+  tip=$(git rev-parse main)
+  run --separate-stderr "$S/quorum-branch" merge c
+  refused 1 "could not tell"
+  [ "$(git branch --show-current)" = feat/hold ]
+  [ "$(git rev-parse main)" = "$tip" ]
+  run --separate-stderr "$S/quorum-branch" merge c --switch-anyway
+  [ "$status" -eq 0 ]
+  [ "${#stderr_lines[@]}" -eq 1 ]
+  [[ "$stderr" == *"could not tell whether it was busy"* ]] || return 1
+  [ "$(git branch --show-current)" = main ]
+  [ "$(parents main)" = 2 ]
+}
+
+@test "merge: switches the main tree to the default branch, from another branch or a detached HEAD" {
+  merge_tpl
+  git switch -q feat/c
+  mrun c
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf 'main\t%s' "$(git rev-parse main)")" ]
+  [ "$(git branch --show-current)" = main ]
+  [ "$(parents main)" = 2 ]
+  merge_tpl m2
+  old=$(git rev-parse main)
+  git switch -q --detach main~1
+  mrun b
+  [ "$status" -eq 0 ]
+  [ "$(git branch --show-current)" = main ]
+  [ "$(parents main)" = 2 ]
+  [ "$(git rev-parse main^1)" = "$old" ]
+}
+
+@test "merge: exit 12 on a conflict quorum-overlap leaves out: aborted, switched back, tip, index and files as before" {
+  merge_tpl
+  git switch -q feat/frag
+  tip=$(git rev-parse main)
+  before=$(git status --porcelain)
+  mrun frag; refused 12 "changelog.d/old.md"
+  run git rev-parse -q --verify MERGE_HEAD
+  [ "$status" -ne 0 ]
+  [ "$(git branch --show-current)" = feat/frag ]
+  [ "$(git rev-parse main)" = "$tip" ]
+  [ "$(git status --porcelain)" = "$before" ]
+}
+
+@test "merge: exit 12 when an untracked file is in the way, from a detached HEAD: switched back, the file kept" {
+  merge_tpl
+  git switch -q --detach main~1
+  at=$(git rev-parse HEAD)
+  tip=$(git rev-parse main)
+  echo mine > new.txt
+  mrun untr; refused 12
+  [ -z "$(git branch --show-current)" ]
+  [ "$(git rev-parse HEAD)" = "$at" ]
+  [ "$(cat new.txt)" = mine ]
+  [ "$(git rev-parse main)" = "$tip" ]
+}
+
+@test "merge: runs no push, fetch, rebase, reset or commit, writes no state, and merges the checked sha" {
+  merge_tpl
+  SHIM="$BATS_TEST_TMPDIR/shim"; git_shim "$SHIM"; log="$BATS_TEST_TMPDIR/git.log"
+  want=$(git rev-parse feat/a)
+  sum=$(cksum < .tasks/a/state.md)
+  root=$(git_root)
+  run --separate-stderr env PATH="$SHIM:$PATH" QUORUM_GIT_CANDIDATES="$SHIM/git" GIT_LOG="$log" \
+    "$BIN/quorum-branch" merge a
+  [ "$status" -eq 0 ]
+  [ -s "$log" ]
+  # Each line's git command, past its leading -C DIR and -c K=V pairs (the main tree's path may hold a space).
+  subs=$(sed "s#-C $root #-C M #g" "$log" | awk '{ i = 1; while ($i == "-C" || $i == "-c") i += 2; print $i }')
+  run grep -xE 'push|fetch|rebase|reset|commit' <<< "$subs"
+  [ "$status" -eq 1 ]
+  grep -E '(^| )merge --no-ff ' "$log" | awk '{ print $NF }' | grep -qx "$want"
+  [ "$(cksum < .tasks/a/state.md)" = "$sum" ]
+}

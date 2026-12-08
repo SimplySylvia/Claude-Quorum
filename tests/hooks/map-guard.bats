@@ -44,6 +44,30 @@ bash_cmd() { jq -n --arg s "${2:-s1}" --arg c "$1" '{session_id: $s, tool_name: 
   run bash_cmd 'git commit-tree --help >/dev/null';  [ "$status" -eq 0 ]
 }
 
+@test "Bash running quorum-branch merge is blocked in a map session, by name or by path" {
+  run bash_cmd 'quorum-branch merge billing-api';    [ "$status" -eq 2 ]; [[ "$output" == *"quorum-branch merge"* ]]
+  run bash_cmd '"$BIN/quorum-branch" merge x';       [ "$status" -eq 2 ]
+  run bash_cmd '"C:\Users\First Last\q\bin\quorum-branch" merge x'; [ "$status" -eq 2 ]
+  run bash_cmd 'env quorum-branch merge x';          [ "$status" -eq 2 ]
+  run bash_cmd 'FOO=1 quorum-branch merge x';        [ "$status" -eq 2 ]
+  run bash_cmd 'quorum-branch merge x' s2;           [ "$status" -eq 0 ]
+  run bash_cmd 'echo quorum-branch merge';           [ "$status" -eq 0 ]
+  run bash_cmd "rg -n 'quorum-branch start|quorum-branch merge' bin"; [ "$status" -eq 0 ]
+  run bash_cmd 'echo "a; quorum-branch merge x"';    [ "$status" -eq 0 ]
+}
+
+@test "a backslash-escaped quote doesn't hide a later quorum-branch merge or start stage" {
+  run bash_cmd "echo it\\'s; quorum-branch merge x";       [ "$status" -eq 2 ]
+  [[ "$output" == *"quorum-branch merge"* ]]
+  run bash_cmd 'echo \"; quorum-branch start x';           [ "$status" -eq 2 ]
+  run bash_cmd 'echo "x\" " ; quorum-branch merge y';      [ "$status" -eq 2 ]
+  run bash_cmd 'quorum-branch \
+merge x';                                                  [ "$status" -eq 2 ]
+  run bash_cmd 'echo "a\"; quorum-branch merge x; \""';    [ "$status" -eq 0 ]
+  run bash_cmd "echo 'a\\'; quorum-branch merge x";        [ "$status" -eq 2 ]
+  run bash_cmd "ls 'C:\\tmp\\'; quorum-branch merge x";    [ "$status" -eq 2 ]
+}
+
 @test "other sessions, and the session after quorum-map leave, aren't affected" {
   run edit app/report.py Edit s2;           [ "$status" -eq 0 ]
   run bash_cmd 'git commit -m x' s2;        [ "$status" -eq 0 ]

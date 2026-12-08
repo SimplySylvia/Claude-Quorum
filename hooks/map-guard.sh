@@ -6,7 +6,8 @@
 # calls from that session (the input's session_id), it blocks (exit 2):
 #   - Edit, Write, and NotebookEdit of a file in the repository outside .tasks/;
 #   - Bash commands that write one (a > or >> redirect, tee, cp, mv, rm, truncate, ln, install, sed -i, perl -i);
-#   - git commit, push, merge, rebase, reset, cherry-pick, revert, am, and apply, and quorum-branch start.
+#   - git commit, push, merge, rebase, reset, cherry-pick, revert, am, and apply, and quorum-branch start or merge
+#     (by name or path, quoted or not, after VAR=, env, sudo, command, time or nohup).
 # A map's own files (.tasks/map-<slug>/: the map, its tickets, research, and prototypes) and files outside the
 # repository are allowed. The map's Notes can't lift it: an agent writes the Notes, so a rule there would be the
 # agent's own exemption. Not a sandbox: a script can hide what it writes.
@@ -86,13 +87,19 @@ case "$tool" in
       if sub=$(git_subcommand "$stage"); then
         case "$sub" in commit|push|merge|rebase|reset|cherry-pick|revert|am|apply) block "git $sub changes the repository." ;; esac
       fi
-      set -f
-      # shellcheck disable=SC2086  # word-splitting the stage is the point
-      set -- $stage
-      set +f
-      if [ "${1##*/}" = quorum-branch ] && [ "${2:-}" = start ]; then block "quorum-branch start begins a build."; fi
     done <<EOF
 $(bare_stages "$cmd")
+EOF
+    while IFS=$'\t' read -r w1 w2; do
+      w1=${w1//\\//}
+      if [ "${w1##*/}" = quorum-branch ]; then
+        case "$w2" in
+          start) block "quorum-branch start begins a build." ;;
+          merge) block "quorum-branch merge merges into the default branch." ;;
+        esac
+      fi
+    done <<EOF
+$(command_heads "$cmd")
 EOF
     base=$(cd_dir "$cmd")
     while IFS= read -r target; do

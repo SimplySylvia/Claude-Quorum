@@ -59,6 +59,35 @@
 #                                         worktree (the map's task graph waits on it)
 #   quorum-branch branch-of SLUG          print the task's branch, one line. With no branch, or no state.md, print
 #                                         nothing on either stream and exit 1
+#   quorum-branch merge SLUG [--message-file F] [--switch-anyway]
+#                                         merge the task's branch into the local default branch, in the main working
+#                                         tree (from there or from any worktree), with git merge --no-ff of the commit
+#                                         it checked, so a merge commit is made even where a fast-forward was
+#                                         possible. Its message is F as written (git merge -F; a relative F is read
+#                                         from the folder the helper was called from), else "Merge <branch>". Exit 1,
+#                                         before any check, for a missing or invalid slug, no state.md, no branch, an
+#                                         unknown word, --message-file with no value, or an F that isn't a readable,
+#                                         non-empty file. Then, in this order, each a refusal with one stderr line that
+#                                         changes nothing: 2 the status isn't READY or AWAITING-HUMAN; 6 the task has a
+#                                         pr; 7 merge_check is failed; 3 no default branch is known, or it has no local
+#                                         branch; 13 nothing to merge (every commit of the branch is in it); 4 the
+#                                         proof is of another commit than the tip (proof-check --tip), or the branch
+#                                         moved during the checks, and 8 the proof fails another way; 9 quorum-overlap
+#                                         base predicts a conflict (each path named), 10 it can't predict; 11 the main
+#                                         working tree has tracked changes; 5 it must be switched to the default branch
+#                                         and is busy, which --switch-anyway overrides (as start's), and then a busy
+#                                         that can't answer is exit 1 without the flag. On success it prints
+#                                         <default branch><TAB><merge commit> and leaves the main tree on the default
+#                                         branch. That line is all it says: it runs no check on the merge (/quorum:run
+#                                         runs verify-completion.sh on the default branch next). Called by hand, run
+#                                         that check yourself before quorum-state set status MERGED; to undo the merge,
+#                                         git reset --keep HEAD~1 while it is the default branch's tip, else
+#                                         git revert -m 1 <merge commit>. Exit 12 when a merge is already in progress
+#                                         there (left as it is), or when git merge fails after the checks passed: this
+#                                         call's unfinished merge is aborted and a tree it switched is switched back, so
+#                                         the default branch, the index and the files are as before; the line names the
+#                                         conflicting paths, or git's reason. It never pushes, fetches, rebases, resets,
+#                                         commits other than the merge commit, or writes state.md
 #   quorum-branch branches                every task of the main working tree that has a state.md and a branch:
 #                                         SLUG<TAB>BRANCH, sorted by slug in byte order. Exit 0, also with no line
 #   quorum-branch range                   the diff range to review now: base_sha..HEAD before any builder round,
@@ -80,6 +109,10 @@
 set -euo pipefail
 
 die() { echo "quorum-branch: $*" >&2; exit 1; }
+# refuse CODE MSG...: as die, with CODE as the exit code.
+refuse() { local code=$1; shift; echo "quorum-branch: $*" >&2; exit "$code"; }
+# oneline TEXT: TEXT with its newlines and tabs as spaces, for a message that must stay on one line.
+oneline() { printf '%s' "$1" | tr '\n\t' '  '; }
 # The whole string, not each line of it: a slug reaches paths, mv, rm and cmd.
 valid_slug() { local LC_ALL=C; case $1 in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*) return 1 ;; esac; }
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -90,6 +123,8 @@ git() { "$HERE/quorum-git" "$@"; }
 quorum_git_probe
 ROOT=$("$HERE/quorum-active-task" --root)
 MAIN=$("$HERE/quorum-active-task" --main)
+# The folder the helper was called from, before the cd below: merge reads a relative --message-file from it.
+CALLER_DIR=$(pwd)
 cd "$("$HERE/quorum-active-task" --code)"
 git rev-parse --is-inside-work-tree >/dev/null 2>&1 || die "not a git repo: $ROOT"
 
@@ -239,6 +274,73 @@ make_link() {
   fi
   rm "$main_entry" 2>/dev/null || rmdir "$main_entry" 2>/dev/null || true
   return 1
+}
+
+# busy_holders SLUG ANYWAY: asks `quorum-state busy --except SLUG` what holds the main working tree. It sets BUSY_RC
+# (0 busy, 1 free, anything else: it could not answer) and HELD (what holds it, the parts joined with "; "). A line it
+# cannot read stops the script when ANYWAY is 0, and is named as it is otherwise. It sets globals: call it as a plain
+# statement, never inside $(...).
+busy_holders() {
+  local holders rest line kind a b part tab nl
+  BUSY_RC=0; HELD=""
+  holders=$("$HERE/quorum-state" busy --except "$1") || BUSY_RC=$?
+  if [ "$BUSY_RC" = 0 ]; then
+    # One part per line of the answer, in its order, read in this shell with no temporary file.
+    rest=$holders; tab=$'\t'; nl=$'\n'
+    while [ -n "$rest" ]; do
+      line=${rest%%"$nl"*}
+      case "$rest" in *"$nl"*) rest=${rest#*"$nl"} ;; *) rest="" ;; esac
+      kind=${line%%"$tab"*}; a=${line#*"$tab"}
+      case "$kind" in
+        task) b=${a#*"$tab"}; a=${a%%"$tab"*}; part="task $a is $b" ;;
+        review-fix) part="$a is being fixed (/quorum:review --fix)" ;;
+        *)
+          if [ "$2" = 0 ]; then
+            die "could not read what holds the main working tree (quorum-state busy printed: $line), so its branch" \
+              "was not switched"
+          fi
+          # The flag's switch is not stopped by a line this script cannot read: the line is named as it is.
+          part=$line ;;
+      esac
+      HELD="${HELD:+$HELD; }$part"
+    done
+  fi
+}
+
+# undo_failed_merge: merge's cleanup after `git merge` failed in the main working tree, of what this call changed
+# only. It reads $MAIN, $branch, $def, $mout (git merge's output), $switched, $orig and $orig_sha. A merge in
+# progress now is this call's own (one already in progress refused the call before anything changed), so it is
+# aborted: aborting a merge that never completed is not undoing a merge. When this call switched the tree, it is
+# switched back to $orig, or detached at $orig_sha. Then exit 12 with one stderr line naming the conflicting paths,
+# or git's message when none conflict; a failed abort or switch back is named on that line too.
+undo_failed_merge() {
+  local paths="" p out also="" did=""
+  out=$(git -C "$MAIN" diff --name-only --diff-filter=U 2>/dev/null) || out=""
+  while IFS= read -r p; do
+    [ -n "$p" ] && paths="${paths:+$paths, }$p"
+  done <<< "$out"
+  if git -C "$MAIN" rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1; then
+    did="; its unfinished merge was aborted"
+    out=$(git -C "$MAIN" merge --abort 2>&1) || also="$also; the abort failed too: $(oneline "$out")"
+  fi
+  if [ "$switched" = 1 ]; then
+    if [ -n "$orig" ]; then
+      did="$did; the main working tree was switched back to $orig"
+      out=$(git -C "$MAIN" switch -q --no-guess "$orig" 2>&1) \
+        || also="$also; switching back to $orig failed: $(oneline "$out")"
+    else
+      did="$did; the main working tree was switched back to $orig_sha"
+      out=$(git -C "$MAIN" switch -q --detach "$orig_sha" 2>&1) \
+        || also="$also; switching back to $orig_sha failed: $(oneline "$out")"
+    fi
+  fi
+  if [ -n "$paths" ]; then
+    p="it conflicts in $paths, and Quorum never resolves a conflict"
+    also="$also. Bring $def's change into $branch yourself and merge again, or draft a PR instead (/quorum:pr-draft)"
+  else
+    p="git: $(oneline "$mout")"
+  fi
+  refuse 12 "the merge of $branch into $def failed after the checks passed ($p)$did; nothing was merged$also"
 }
 
 case "${1:-}" in
@@ -419,27 +521,9 @@ case "${1:-}" in
         gd=$(git rev-parse --path-format=absolute --git-dir 2>/dev/null) || gd=""
         cm=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || cm=""
         if [ -z "$gd" ] || [ -z "$cm" ] || [ "$gd" = "$cm" ]; then
-          rc=0
-          holders=$("$HERE/quorum-state" busy --except "$slug") || rc=$?
+          busy_holders "$slug" "$anyway"
+          rc=$BUSY_RC; held=$HELD
           if [ "$rc" = 0 ]; then
-            # One part per line of the answer, in its order, read in this shell with no temporary file.
-            rest=$holders; tab=$'\t'; nl=$'\n'
-            while [ -n "$rest" ]; do
-              line=${rest%%"$nl"*}
-              case "$rest" in *"$nl"*) rest=${rest#*"$nl"} ;; *) rest="" ;; esac
-              kind=${line%%"$tab"*}; a=${line#*"$tab"}
-              case "$kind" in
-                task) b=${a#*"$tab"}; a=${a%%"$tab"*}; part="task $a is $b" ;;
-                review-fix) part="$a is being fixed (/quorum:review --fix)" ;;
-                *)
-                  if [ "$anyway" = 0 ]; then
-                    die "could not read what holds the main working tree (quorum-state busy printed: $line), so its branch was not switched"
-                  fi
-                  # The flag's switch is not stopped by a line this script cannot read: the line is named as it is.
-                  part=$line ;;
-              esac
-              held="${held:+$held; }$part"
-            done
             if [ "$anyway" = 0 ]; then
               way="quorum-branch start $slug --worktree"
               if [ "$fixflag" = 1 ]; then way="quorum-branch start $slug --fix --worktree"; fi
@@ -553,6 +637,142 @@ case "${1:-}" in
     valid_slug "$slug" || die "invalid slug: $slug"
     task_branch "$slug" ;;
 
+  merge)
+    # The arguments first, none of them read from git or the task's status: each error is exit 1.
+    slug=${2:-}; [ -n "$slug" ] || die "merge needs a slug"
+    valid_slug "$slug" || die "invalid slug: $slug"
+    shift 2
+    msgfile=""; anyway=0
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --message-file)
+          [ $# -ge 2 ] || die "--message-file needs a file"
+          msgfile=$2; shift 2 ;;
+        --switch-anyway) anyway=1; shift ;;
+        *) die "unknown option: $1" ;;
+      esac
+    done
+    if [ -n "$msgfile" ]; then
+      case "$msgfile" in /*|[A-Za-z]:[\\/]*) ;; *) msgfile="$CALLER_DIR/$msgfile" ;; esac
+      if [ ! -f "$msgfile" ] || [ ! -r "$msgfile" ] || [ ! -s "$msgfile" ]; then
+        die "the message file $msgfile is not a readable, non-empty file, so nothing was merged"
+      fi
+    fi
+    [ -f "$MAIN/.tasks/$slug/state.md" ] || die "no state file for task $slug, so nothing was merged"
+    branch=$(task_branch "$slug") || die "task $slug has no branch (quorum-branch branch-of $slug finds none)"
+    mstate() { "$HERE/quorum-state" --task "$slug" --root "$MAIN" "$@"; }
+    # The checks, in order: each refusal is one stderr line and its own exit code, and changes nothing.
+    st=$(mstate get status 2>&1) || die "could not read task $slug's status: $(oneline "$st")"
+    case "$st" in READY|AWAITING-HUMAN) ;; *)
+      refuse 2 "task $slug is ${st:-without a status}: only a READY or AWAITING-HUMAN task is merged, so nothing" \
+        "was merged" ;;
+    esac
+    pr=$(mstate get pr 2>&1) || die "could not read task $slug's pr: $(oneline "$pr")"
+    if [ -n "$pr" ]; then
+      refuse 6 "task $slug has a PR ($pr): it is merged through its PR, and quorum-state sweep marks it MERGED" \
+        "once that merged; nothing was merged"
+    fi
+    mc=$(mstate get merge_check 2>&1) || die "could not read task $slug's merge_check: $(oneline "$mc")"
+    if [ "$mc" = failed ]; then
+      refuse 7 "task $slug's check on the default branch failed or never reported (merge_check is failed), so" \
+        "nothing was merged; /quorum:run offers the task again"
+    fi
+    def=$(known_default) \
+      || refuse 3 "no default branch is known (no origin/HEAD, main or master), so nothing was merged"
+    if ! git show-ref --verify --quiet "refs/heads/$def"; then
+      refuse 3 "the default branch $def has no local branch (refs/heads/$def), so nothing was merged"
+    fi
+    # The tip is read once: what is checked below is what is merged.
+    tip=$(git rev-parse --verify --quiet "refs/heads/$branch^{commit}") || die "can't read the tip of $branch"
+    n=$(git rev-list --count "refs/heads/$def..$tip") || die "can't count the commits of $branch that $def lacks"
+    if [ "$n" = 0 ]; then
+      refuse 13 "every commit of $branch is already in $def: nothing to merge (quorum-state sweep marks a task" \
+        "whose work merged)"
+    fi
+    prc=0; pout=$(mstate proof-check --tip 2>&1 >/dev/null) || prc=$?
+    if [ "$prc" != 0 ]; then
+      [ -n "$pout" ] || pout="quorum-state proof-check --tip exited $prc"
+      printf '%s\n' "$pout" >&2
+      if [ "$prc" = 4 ]; then exit 4; fi
+      exit 8
+    fi
+    orc=0; oout=$("$HERE/quorum-overlap" --task "$slug" base "refs/heads/$def" 2>&1) || orc=$?
+    if [ "$orc" = 1 ]; then
+      paths=""
+      while IFS= read -r line; do
+        case "$line" in "conflict: "*) paths="${paths:+$paths, }${line#conflict: }" ;; esac
+      done <<< "$oout"
+      refuse 9 "merging $branch into $def would conflict in $paths, so nothing was merged: Quorum never resolves" \
+        "a conflict. Bring $def's change into $branch yourself, prove its tip again and merge again, or draft a PR" \
+        "instead (/quorum:pr-draft)"
+    elif [ "$orc" != 0 ]; then
+      why="quorum-overlap exited $orc"
+      while IFS= read -r line; do
+        case "$line" in "quorum-overlap: "*) why=${line#quorum-overlap: } ;; esac
+      done <<< "$oout"
+      refuse 10 "could not predict whether merging $branch into $def conflicts ($why), so nothing was merged:" \
+        "fix that and merge again, or draft a PR instead (/quorum:pr-draft)"
+    fi
+    now=$(git rev-parse --verify --quiet "refs/heads/$branch^{commit}") || now=""
+    if [ "$now" != "$tip" ]; then
+      refuse 4 "$branch moved during the checks (from ${tip:0:12} to ${now:0:12}), so nothing was merged:" \
+        "prove its tip again"
+    fi
+    dirty=$(git -C "$MAIN" status --porcelain --untracked-files=no) || die "can't read the main working tree's status"
+    if [ -n "$dirty" ]; then
+      refuse 11 "the main working tree ($MAIN) has uncommitted changes to tracked files, so nothing was merged:" \
+        "commit or stash them first"
+    fi
+    cur=$(git -C "$MAIN" branch --show-current) || die "can't read the main working tree's branch"
+    # Only a tree that must be switched to the default branch is asked about (a detached HEAD must be).
+    BUSY_RC=1; HELD=""
+    if [ "$cur" != "$def" ]; then
+      busy_holders "$slug" "$anyway"
+      if [ "$BUSY_RC" = 0 ] && [ "$anyway" = 0 ]; then
+        refuse 5 "the main working tree is busy, so it was not switched to $def and nothing was merged: $HELD." \
+          "Merge once it is free, or pass --switch-anyway to switch it anyway, which leaves what holds it on the" \
+          "wrong branch"
+      elif [ "$BUSY_RC" != 0 ] && [ "$BUSY_RC" != 1 ] && [ "$anyway" = 0 ]; then
+        die "could not tell whether the main working tree is busy (quorum-state busy exited $BUSY_RC), so it was not" \
+          "switched to $def and nothing was merged"
+      fi
+    fi
+    # A merge the user already has in progress is never this call's to abort.
+    if git -C "$MAIN" rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1; then
+      refuse 12 "a merge is already in progress in the main working tree ($MAIN), so nothing was changed: finish or" \
+        "abort it first"
+    fi
+    orig=$cur; orig_sha=""; switched=0
+    if [ -z "$cur" ]; then
+      orig_sha=$(git -C "$MAIN" rev-parse HEAD) || die "can't read the main working tree's HEAD"
+    fi
+    if [ "$cur" != "$def" ]; then
+      sout=$(git -C "$MAIN" switch -q --no-guess "$def" 2>&1) \
+        || die "could not switch the main working tree to $def, so nothing was changed: $(oneline "$sout")"
+      switched=1
+    fi
+    # Two forms, not an array: an empty array fails under set -u in Bash 3.2. --no-log and --cleanup=verbatim keep
+    # the user's merge.log and commit.cleanup from changing the message. The checked sha is merged, not the ref.
+    mrc=0
+    if [ -n "$msgfile" ]; then
+      mout=$(git -C "$MAIN" merge --no-ff --no-edit --no-log --cleanup=verbatim -F "$msgfile" "$tip" 2>&1) || mrc=$?
+    else
+      mout=$(git -C "$MAIN" merge --no-ff --no-edit --no-log --cleanup=verbatim -m "Merge $branch" "$tip" 2>&1) \
+        || mrc=$?
+    fi
+    if [ "$mrc" != 0 ]; then undo_failed_merge; fi
+    # Said only now: on exit 12 the tree was switched back.
+    if [ "$switched" = 1 ] && [ "$BUSY_RC" = 0 ]; then
+      echo "quorum-branch: switched the main working tree's branch to $def although it is busy ($HELD): what holds it" \
+        "is on the wrong branch until this tree is switched back." >&2
+    elif [ "$switched" = 1 ] && [ "$BUSY_RC" != 1 ]; then
+      echo "quorum-branch: switched the main working tree's branch to $def; could not tell whether it was busy" \
+        "(quorum-state busy exited $BUSY_RC)." >&2
+    fi
+    sha=$(git -C "$MAIN" rev-parse HEAD) || die "merged $branch into $def, but can't read the merge commit"
+    printf '%s\t%s\n' "$def" "$sha"
+    exit 0 ;;
+
   branches)
     for f in "$MAIN"/.tasks/*/state.md; do
       [ -f "$f" ] || continue
@@ -576,5 +796,6 @@ case "${1:-}" in
     git rev-parse HEAD ;;
 
   *) die "usage: quorum-branch default [--strict] | start SLUG [--fix] [--worktree] [--switch-anyway] | remove SLUG |" \
-       "merged | is-merged SLUG | branch-of SLUG | branches | range | record" ;;
+       "merged | is-merged SLUG | branch-of SLUG | merge SLUG [--message-file F] [--switch-anyway] | branches |" \
+       "range | record" ;;
 esac

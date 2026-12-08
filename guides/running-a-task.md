@@ -11,7 +11,19 @@ decide:
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/run-dark.svg">
-    <img src="../assets/run-light.svg" alt="/quorum:run: spec, plan, build, simplify, the early blind test (MEDIUM and HIGH tasks), review loop, blind test, and PR draft, in order, with arrows between them. It stops to ask at the spec (one proposal of slug, tier, research, and docs, plus the models the first time in a repo; --yes accepts all but a HIGH tier; then a follow-up round only if your answers open new questions) and at the plan (mockup sign-off for UI work, then plan approval with the plan's open questions; --yes approves a clean plan except for HIGH), and after the PR draft for your review of MEDIUM and HIGH tasks; it never pushes or opens the PR. It stops if the review loop halts after the round cap or the blind test's fixes don't converge. The early blind test's blockers go to the review loop, to be fixed before review round 1, and the later blind test's blockers go back to it. LOW tasks skip both blind tests and end READY. --until stops after a stage, and running it again continues from the task's status. --fast takes a LOW task through with no spec reviewers, no plan stage, and one reviewer; --worktree builds the task in its own git worktree; --bug reproduces the bug first and is done only when the proof shows it fixed; --deep-research runs lensed researchers in parallel and checks every claim against its source; --map starts the next ready task of a cleared map." width="880">
+    <img src="../assets/run-light.svg" alt="/quorum:run: spec, plan, build, simplify, the early blind test (MEDIUM and
+      HIGH tasks), review loop, blind test, and the end gate, in order, with arrows between them. It stops to ask at the
+      spec (one proposal of slug, tier, research, and docs, plus the models the first time in a repo; --yes accepts all
+      but a HIGH tier; then a follow-up round only if your answers open new questions) and at the plan (mockup sign-off
+      for UI work, then plan approval with the plan's open questions; --yes approves a clean plan except for HIGH), and
+      at the end gate, after your review of MEDIUM and HIGH tasks: merge into the local default branch, draft a PR, or
+      stop; it never pushes. It stops if the review loop halts after the round cap or the blind test's fixes don't
+      converge. The early blind test's blockers go to the review loop, to be fixed before review round 1, and the later
+      blind test's blockers go back to it. LOW tasks skip both blind tests and end READY. --until stops after a stage,
+      and running it again continues from the task's status. --fast takes a LOW task through with no spec reviewers, no
+      plan stage, and one reviewer; --worktree builds the task in its own git worktree; --bug reproduces the bug first
+      and is done only when the proof shows it fixed; --deep-research runs lensed researchers in parallel and checks
+      every claim against its source; --map starts the next ready task of a cleared map." width="880">
   </picture>
 </p>
 
@@ -24,13 +36,16 @@ decide:
 | Mockup sign-off | UI tasks, before planning, always |
 | Plan approval, with the plan's open questions | after plan review (with `--yes`, approved when nothing `[IMPORTANT]` survives, except for HIGH) |
 | A halt | the review loop or blind test runs out of rounds, or the Stop hook escalates |
-| Your review | MEDIUM and HIGH tasks end at `AWAITING-HUMAN`, after drafting the PR |
+| Your review | MEDIUM and HIGH tasks stop at `AWAITING-HUMAN`, and your review comes before the end gate's choice |
+| The end gate: merge locally, draft a PR, or stop | at the end of a task with no PR; always asked, also with `--yes` |
 
-It never pushes, opens, or merges the PR: it ends with the draft and the commands to run. `--until <stage>`
-(`spec`, `plan`, `build`, `review`, `blind`, or `pr`) stops it earlier, and running it again without a request
-picks up from the task's status, so you can mix it with the single-stage commands. `--until build` stops after the
-simplify pass, before the early blind test. Between stages it prints one line per stage; agents' full replies stay
-in `.tasks/<slug>/`.
+It never pushes or opens a PR. It ends at the end gate, one question: merge the task into the local default branch,
+draft a PR (it ends with the draft and the commands to run), or stop. `--yes` never picks the merge. The merge goes
+through `quorum-branch merge`'s checks, then the checks run again on the default branch; see
+[the local merge](reference.md#local-merge). `--until <stage>` (`spec`, `plan`, `build`, `review`, `blind`, or
+`pr`) stops it earlier, and running it again without a request picks up from the task's status, so you can mix it
+with the single-stage commands. `--until build` stops after the simplify pass, before the early blind test. Between
+stages it prints one line per stage; agents' full replies stay in `.tasks/<slug>/`.
 
 Once its work is merged into the default branch, a task ends at `MERGED`
 (`quorum-state --task <slug> set status MERGED`, allowed only when the merge and the proof hold; see
@@ -57,7 +72,7 @@ writes the file: the line before it in the prompt, and every agent's own rules, 
 must be the report alone.
 
 - **`--fast`** is for LOW tasks: a short spec with no spec reviewers or mockup, no plan round, the build, a review by
-  the Logic & Edge-Case Hunter alone (still with the voter and the round cap), the proof, and the PR draft. It drops
+  the Logic & Edge-Case Hunter alone (still with the voter and the round cap), the proof, and the end gate. It drops
   ceremony, not checks: the Stop hook and the proof before `READY` hold as always. A task the spec puts at MEDIUM or
   HIGH takes the full pipeline instead. The dashboard shows the Plan stage as skipped.
 - **`--bug`** reproduces the bug before anything else. That reproduction becomes the first check, alongside one that
@@ -179,8 +194,9 @@ what Quorum leaves to you or to other tools.
     than 2.38).
 - **The PR draft when the default branch moved.** `/quorum:pr-draft` checks the task's branch against the default
   branch before the description is written. It re-proves a proof made on an older commit, and it stops on a
-  conflict and names the conflicting files. Quorum never merges or rebases: you do, then run `/quorum:pr-draft`
-  again. See [the base check](reference.md#base-check).
+  conflict and names the conflicting files. Quorum never rebases or resolves a conflict, and merges only at the
+  run's end gate: you merge the default branch in or rebase, then run `/quorum:pr-draft` again. See
+  [the base check](reference.md#base-check).
 - **Changelog fragments.** In a repo that keeps release notes as fragments in `changelog.d/`, as Quorum's own does
   (see [CONTRIBUTING.md, "Releasing"](../CONTRIBUTING.md#releasing)), each task writes its notes to
   `changelog.d/<slug>.md` instead of `CHANGELOG.md`, so two tasks don't conflict at the top of `CHANGELOG.md`.

@@ -32,11 +32,14 @@ through these stages in order when the user starts it.
 | `IN_REVIEW` | `/quorum:review-loop` |
 | `CONVERGED` | `/quorum:blind-test` for MEDIUM or HIGH; LOW tasks already have their summary |
 | `BLIND-TEST` | Wait for `/quorum:blind-test` to finish |
-| `READY` | `/quorum:pr-draft`, then merge (once `quorum-state get pr` names the PR, get it reviewed and merged). Optionally `/quorum:retro` (every improvement this task points to) or `/quorum:codify-lesson` (one lesson) |
-| `AWAITING-HUMAN` | The user reviews the files named in the summary; `/quorum:pr-draft` for the PR, or, once `quorum-state get pr` names it, its review and merge. Optionally `/quorum:retro` (every improvement this task points to) or `/quorum:codify-lesson` (one lesson) |
+| `READY` | The end gate merges into the local default branch, or `/quorum:pr-draft` and the PR's review and merge |
+| `AWAITING-HUMAN` | You review; end gate: merge into the local default branch, or `/quorum:pr-draft`, PR review+merge |
 | `MERGED` | Done. Optionally `/quorum:retro` or `/quorum:codify-lesson` |
 | `HALTED` | The user picks a redesign from the post-mortem, then `/quorum:spec-and-eval --redesign <slug>` |
 | `ESCALATED` | The Stop-hook checks failed 3 times in a row. Fix the environment or the failing checks; the next pass restores the previous status |
+
+At `READY` or `AWAITING-HUMAN`, optionally `/quorum:retro` (every improvement this task points to) or
+`/quorum:codify-lesson` (one lesson).
 
 A task can build in its own git worktree (`/quorum:build --worktree`, `/quorum:run --worktree`, or the `worktrees`
 setting): its branch is checked out at `.claude/worktrees/<slug>` (`quorum-state get worktree`), and the stages after

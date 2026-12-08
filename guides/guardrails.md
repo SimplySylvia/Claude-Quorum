@@ -74,8 +74,10 @@
   MISSING, or CONTRADICTS. MET needs evidence: the checks that pass, and the `file:line` that does the work, real
   and wired in rather than a stub. Anything but MET goes back to the review loop. The proof also lists code no
   requirement asked for. The dashboard's Requirements section shows each verdict, and the PR draft cites them.
-- **Quorum never merges or rebases for you.** When the default branch has moved since the task started,
-  `/quorum:pr-draft` checks the task's branch against it before the description is written, and stops on a
+- **Quorum merges only when you choose it at the run's end gate.** The merge goes into the local default branch,
+  after `quorum-branch merge`'s checks (see [the local merge](reference.md#local-merge)), and `--yes` never picks it.
+  Quorum never rebases, resolves a conflict, undoes a merge, or pushes. When the default branch has moved since the
+  task started, `/quorum:pr-draft` checks the task's branch against it before the description is written, and stops on a
   conflict, naming the conflicting files. You merge the default branch in or rebase onto it, then run
   `/quorum:pr-draft` again. See [the base check at the PR draft](reference.md#base-check).
 - **The spec and plan are linted first.** `quorum-validate` checks, without a model, that every requirement has

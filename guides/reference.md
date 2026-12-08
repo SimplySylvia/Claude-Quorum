@@ -221,8 +221,10 @@ first that fails, changing nothing:
 Setting `MERGED` on a task already `MERGED` checks nothing and changes nothing. No PR is needed. `init` refuses
 `MERGED`: a new task can't start merged. Moving a task out of `MERGED` is unchecked, as from any status.
 
-`merge_check: failed` records that the checks failed on the default branch after the task merged. It takes no other
-value, and `quorum-state --task <slug> clear merge_check` sets it to null.
+`merge_check: failed` is set as soon as `/quorum:run`'s [local merge](#local-merge) is made, and cleared only when
+the check on the default branch after it passes. So it means that check failed or never reported: a run cut off
+during the check leaves it set. It takes no other value, and `quorum-state --task <slug> clear merge_check` sets it
+to null.
 
 `quorum-state --task <slug> proof-check --tip` runs `proof-check`'s checks against the tip of the task's branch
 (`quorum-branch branch-of`) instead of HEAD, so it works from any branch, the default one included: would the proof
@@ -253,6 +255,86 @@ the default branch.
 `quorum-branch` answers for the repo of the current directory (or `CLAUDE_PROJECT_DIR`) and reads each task from
 its main working tree, not from `quorum-state`'s `--root`: with a `--root` that isn't that tree, `quorum-branch`
 finds no task and (d) refuses.
+
+#### The local merge at the run's end gate <a id="local-merge"></a>
+
+`quorum-branch merge <slug> [--message-file F] [--switch-anyway]` merges a finished task's branch into the local
+default branch. `/quorum:run` calls it at its end gate when you choose the merge.
+
+Its arguments are checked first. A missing or invalid slug, a task with no `state.md`, a task with no branch
+(`quorum-branch branch-of` finds none), an unknown word, `--message-file` with no value, or an `F` that isn't a
+readable, non-empty regular file exits 1 with one stderr line, before any other check, and changes nothing. A
+relative `F` is resolved against the folder the helper was called from, before any check, and git is given that
+absolute path. With `--message-file`, git takes the merge commit's message from `F` as written (`git merge -F`, with
+`--no-log --cleanup=verbatim`, so your `merge.log` and `commit.cleanup` settings don't change it); without it, the
+message is `Merge <branch>`.
+
+Then come the checks, in this order. Each refusal is one stderr line naming what failed, with its own exit code, and
+changes nothing: no switch, no merge, no write to any file.
+
+1. The task's status is `READY` or `AWAITING-HUMAN`, else exit 2 (a `MERGED` task included; the line names the
+   status).
+2. The task has no `pr`, else exit 6: it is merged through its PR, and `quorum-state sweep` marks it `MERGED` once
+   that merged.
+3. `merge_check` is not `failed`, else exit 7.
+4. A default branch is known (`origin/HEAD`, `main` or `master`) and has a local branch, else exit 3: the
+   current-branch fallback is refused, and so is a default branch with no local copy.
+5. The task's branch has at least one commit the default branch doesn't have, else exit 13: nothing to merge (the
+   line points to `quorum-state sweep`).
+6. `quorum-state --task <slug> proof-check --tip` exits 0. Its exit 4, a proof of another commit than the branch's
+   tip, is exit 4, and any other failure is exit 8; the line is `proof-check`'s own. The tip is read once, before
+   check 5, and read again after check 7: a branch that moved during the checks is exit 4 too.
+7. `quorum-overlap --task <slug> base refs/heads/<default>` predicts no conflict. A predicted conflict is exit 9,
+   naming each conflicting path; no prediction (git older than 2.38, for example) is exit 10, naming the reason.
+   Quorum never resolves a conflict: both lines say to bring the default branch's change into the task's branch
+   yourself (or fix the reason) and merge again, or draft a PR instead.
+8. The main working tree has no tracked changes (`git status --porcelain --untracked-files=no` is empty), else exit
+   11.
+9. Only when the main working tree is not on the default branch (a detached HEAD included), so the helper must
+   switch it: the busy-tree guard of `quorum-branch start` (`quorum-state busy --except <slug>`). A busy tree is exit
+   5, naming what holds it, and a `busy` that can't answer is exit 1. `--switch-anyway` overrides only these two;
+   then, after the merge, one stderr line says the tree was switched and names what holds it (or says `busy`
+   couldn't answer), as `start` does.
+
+When every check passes, the helper works on the main working tree (`quorum-active-task --main`), wherever it is
+called from: the main tree, a task's linked worktree, or a folder inside either. It switches that tree to the default
+branch if it isn't on it (a failed switch is exit 1, with nothing changed), then runs `git merge --no-ff` of the
+commit it checked, so a merge commit is made even where a fast-forward was possible. On success it prints one stdout
+line, `<default branch><TAB><merge commit sha>`, exits 0, and leaves the main tree on the default branch. That line
+is all it says: the helper runs no check on the merge, and the run's check below comes next. When you call it by
+hand, run `bash .claude/hooks/verify-completion.sh` on the default branch yourself before `quorum-state --task
+<slug> set status MERGED`, and undo the merge, if you need to, with the commands the run's failure shows (below).
+
+Exit 12 is a merge that couldn't be made. A merge already in progress in the main tree refuses before anything
+changes, and is left as it is. When `git merge` fails after the checks passed (a conflict in a path `quorum-overlap`
+leaves out, an untracked file in the way, a hook), the helper runs `git merge --abort` when its own merge is in
+progress, and switches the main tree back to the branch it was on (or the commit, when it was detached) when it
+switched it. The line names the conflicting paths, or git's reason when none conflict. The default branch's tip, the
+index and the tracked files are then as they were before the call. This is not an undo: aborting a merge that never
+completed undoes no merge, and the helper never undoes one that was made.
+
+The helper never pushes, fetches, rebases, resets, makes any commit but the merge commit, or writes `state.md`: it
+sets no status and no `merge_check`. Its git commands are read-only ones, `switch`, `merge --no-ff` and
+`merge --abort`.
+
+The run does the rest. After a merge, it first runs `quorum-state --task <slug> set merge_check failed` and logs the
+merge commit in the task's `## Local merge` block, so a check that is cut off or never reports leaves the task out
+of the sweep's reach. Then it runs `bash .claude/hooks/verify-completion.sh` in the main working tree, on the default
+branch. On a pass it runs `clear merge_check`, then `set status MERGED`. On a failure it leaves
+`merge_check: failed`, doesn't set `MERGED`, keeps the merge commit, and shows the failed checks and the undo for
+you to run: `git reset --keep HEAD~1` on the default branch in the main tree while the default branch's tip is still
+the logged merge commit, and otherwise `git revert -m 1 <merge commit>`. Quorum never runs the undo; `/quorum:run`
+offers the task again. It then counts the merge as undone when the logged merge commit is no longer in the default
+branch, and offers to clear `merge_check`. When a commit there reverts it (a revert leaves the task's commits in the
+branch, so `is-merged` alone can't tell), it shows the reverts it found and asks you whether the merge's work is
+still on the default branch, since a revert can itself be reverted; a reverted task's commits still read as merged
+to the sweep and to exit 13, until you revert the revert. Otherwise it offers to run the check again, only while the
+main tree is on the default branch and has no tracked changes (`git status --porcelain --untracked-files=no` empty,
+the helper's exit-11 rule), and otherwise names the branch or the paths and stops: the check reads the tree's files,
+so an uncommitted fix would pass it. Untracked files aren't checked, at the check the run makes after the merge or
+at the rerun. They stay in the tree, so an untracked file can make a broken merge pass.
+That check is `verify-completion.sh` alone, on the default branch with the merge in it, while the re-proof the run
+starts when the helper exits 4 is the full final proof, on the task's branch, before any merge.
 
 This section summarises the headers of [`bin/quorum-state`](../bin/quorum-state) and
 [`bin/quorum-branch`](../bin/quorum-branch). If they differ, the headers govern.
