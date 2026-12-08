@@ -1,6 +1,13 @@
 ---
 name: run
-description: Take a Quorum task through the whole pipeline in one command, from spec to drafted PR, stopping only where you must decide (the tier, the models, docs, mockup sign-off, plan approval, a halt, and the human review). Starts a new task from a request, or the next ready task of a cleared /quorum:map with --map, or continues the active one from wherever it stopped. With --fast, a LOW task takes the fast path: a short spec, a build, one reviewer, and the proof, with no plan round. Follows the same steps as each stage command, keeps every gate and check, and never pushes, opens, or merges a PR.
+description: >-
+  Take a Quorum task through the whole pipeline in one command, from spec to the end gate (merge into the local
+  default branch, draft a PR, or stop), stopping only where you must decide (the tier, the models, docs, mockup
+  sign-off, plan approval, a halt, the human review, and the end gate). Starts a new task from a request, or the next
+  ready task of a cleared /quorum:map with --map, or continues the active one from wherever it stopped. With --fast,
+  a LOW task takes the fast path: a short spec, a build, one reviewer, and the proof, with no plan round. Follows the
+  same steps as each stage command, keeps every gate and check, never pushes, opens or merges a PR, and merges into
+  the local default branch only when the user chooses it at the end gate.
 disable-model-invocation: true
 argument-hint: "[<what to build> | --map <map>] [--bug] [--deep-research [quick|standard|deep]] [--fast] [--worktree] [--switch-anyway] [--until spec|plan|build|review|blind|pr] [--yes] [--research | --no-research] [--models]"
 ---
@@ -52,12 +59,13 @@ stage gets it, and the stages after it work there. This working tree stays free 
 **`--switch-anyway`** lets the build switch this working tree's branch although another task is building, in
 review, in a blind test or escalated here, or a `/quorum:review --fix` is running. Without it the build stops and
 asks: a worktree, switch anyway, or stop. With it, that task's builder and reviewers are on the wrong branch until
-this working tree is switched back. The build stage gets it, only when the user typed it; `--yes` does not
-choose it.
+this working tree is switched back. The build stage gets it, and so does the end gate's `quorum-branch merge` when
+it must switch the main working tree to the default branch (where it then leaves it), only when the user typed it;
+`--yes` does not choose it.
 
 **`--fast`** puts a new LOW task on the fast path: a short spec with no spec reviewers, no mockup, no plan round, a
-build, a review by the Logic & Edge-Case Hunter alone (still with the voter and the round cap), the proof, and the PR
-draft. It drops ceremony, not checks: the Stop hook, `eval.md`, and the proof before `READY` hold as always. The spec
+build, a review by the Logic & Edge-Case Hunter alone (still with the voter and the round cap), the proof, and the end
+gate. It drops ceremony, not checks: the Stop hook, `eval.md`, and the proof before `READY` hold as always. The spec
 steps record it in `state.md` (`fast: true`), and the later stages read it from there, so it only matters when the
 run starts a new task; for a MEDIUM or HIGH task it's dropped.
 
@@ -81,9 +89,11 @@ run starts a new task; for a MEDIUM or HIGH task it's dropped.
   `READY`, `AWAITING-HUMAN`, `HALTED`, and `MERGED`), for example ones building in their own worktrees, ask whether to
   continue one of them (`quorum-active-task --set <slug>`) or start a new task. If `quorum-map list` shows a map,
   and `quorum-map --map <map> next-task` finds a ready task in it, offer that too. Otherwise ask what to build, then
-  go on with the answer as the request.
-- Tell the user, in one line, what will happen: the stages ahead (on the fast path: spec, build, review, PR), where it will stop to ask, and that `--until`
-  stops it earlier.
+  go on with the answer as the request. Also offer, as tasks to continue, each `READY` or `AWAITING-HUMAN` task whose
+  check after a local merge failed or never reported (`quorum-state --task <slug> get merge_check` prints `failed`
+  for a task `--list` shows), with `quorum-active-task --set <slug>`: the end gate takes it up again.
+- Tell the user, in one line, what will happen: the stages ahead (on the fast path: spec, build, review, end gate),
+  where it will stop to ask, and that `--until` stops it earlier.
 
 ## 2. The loop
 
@@ -108,12 +118,81 @@ says stop, after the stage `--until` names, or after 12 stages in one run (then 
 | `IN_REVIEW` | `review-loop` | none | `review` |
 | `CONVERGED` | `blind-test` | none | `blind` |
 | `BLIND-TEST` | an earlier blind test was cut off: `rm -f .tasks/<slug>/.blind-mode-active .tasks/.blind-mode-active`, stop any server it left running, `quorum-state set status CONVERGED`, say so, and follow `blind-test` | none | `blind` |
-| `READY`, `AWAITING-HUMAN` | `pr-draft`, unless `.tasks/<slug>/pr.md` already exists; then stop | the slug | `pr` |
+| `READY`, `AWAITING-HUMAN` | the end gate (below) | the slug | `pr` |
 | `HALTED` | stop: show the post-mortem's two redesign options, and say `/quorum:spec-and-eval --redesign <slug>` restarts it | | |
 | `MERGED` | stop: the task is done (with `--map`, the next ready task is the next run's) | | |
 | `ESCALATED` | stop, without `quorum-run leave`: run `quorum-run escalated ${CLAUDE_SESSION_ID}` in its place (section 4); show the last check failure; the user fixes the environment or the checks, then runs `/quorum:run` again | | |
 
 `--models` asks again only in the first stage of this run that starts reviewers or helpers; drop it after that.
+
+### The end gate
+
+A `READY` or `AWAITING-HUMAN` task ends here. Read its `merge_check` and `pr` (`quorum-state --task <slug> get
+merge_check`, `get pr`) and take the first case that fits. `<main>` is the main working tree
+(`quorum-active-task --main`) and `<default>` the branch `quorum-branch default --strict` prints. Nothing here
+changes the status except `set status MERGED` after a passing check, and Quorum never runs the undo it shows.
+
+1. **The check after a local merge failed or didn't finish, and the merge is still there** (`merge_check` is
+   `failed`, and `quorum-branch is-merged <slug>` exits 0). Ask (AskUserQuestion): run `verify-completion.sh` again
+   on the default branch, or stop. Run it only when `<main>` is on `<default>` (`git -C <main> branch
+   --show-current`); otherwise say so, and stop. Run it as (6)'s second step does, and log its result (passed,
+   failed, or didn't finish) under `## Local merge` with `quorum-state --task <slug> log`. On a pass, run
+   `quorum-state --task <slug> clear merge_check`, then `quorum-state --task <slug> set status MERGED`, and say so.
+   On a failure, or a check that doesn't finish, keep the key, and show the failed checks and the undo, as in (6).
+2. **The check after a local merge failed or didn't finish, and the merge is undone** (`merge_check` is `failed`,
+   and `is-merged` exits non-zero). Say the merge is no longer on the default branch, and ask: clear `merge_check`
+   (`quorum-state --task <slug> clear merge_check`) and ask the end gate again, or stop.
+3. **A task with a `pr`:** as before, follow `pr-draft` with the slug unless `.tasks/<slug>/pr.md` already exists,
+   then stop. No merge is offered: the PR's merge is the user's, and `quorum-state sweep` marks the task `MERGED`.
+4. **Otherwise, one question** (AskUserQuestion), always asked: with `--yes` too, which never picks the merge, and
+   nothing in the request answers it. The choices are: merge into the local `<default>`; draft a PR (when
+   `.tasks/<slug>/pr.md` already exists: keep the drafted PR and show its commands); or stop. For MEDIUM and HIGH,
+   the question says that the human review in the summary comes first, so choosing the merge records the user's
+   review as done. Draft a PR: follow `pr-draft` with the slug (unless `pr.md` exists), then stop. Stop: stop. On
+   the merge, log a block with `quorum-state --task <slug> log`: `## Local merge`, the choice, and, for MEDIUM and
+   HIGH, that the user's review is done. The merge commit and the check's result are logged under it later.
+5. **The merge.** Write `.tasks/<slug>/tmp/merge-message.txt`: `Merge <branch>: <rd.md's title>` (the branch is
+   `quorum-branch branch-of <slug>`), a blank line, one or two lines on what the task does, and the session's commit
+   trailers when it has them. Run `quorum-branch merge <slug> --message-file .tasks/<slug>/tmp/merge-message.txt`,
+   adding `--switch-anyway` only when the user typed it for this run. On exit 0 go to (6). Otherwise it changed
+   nothing; keep the status:
+   - **Exit 4** (the proof is of another commit than the branch's tip, or the branch moved during the checks):
+     re-prove it where the task's branch is checked out. With a `worktree` (`quorum-state --task <slug> get
+     worktree`), call `EnterWorktree` with it first; with none, `<main>` must be on the task's branch, or else say
+     how to check it out (`git -C <main> switch <branch>`) and stop. Start `quorum:prover` with the final-proof
+     prompt, as `<plugin root>/skills/pr-draft/steps.md` step 3 does, with the base commit
+     `git merge-base <branch> <default>` (`quorum-state --task <slug> get base_sha` when that fails); Report file:
+     `.tasks/<slug>/proof-final.md`, and show it. Then call `quorum-branch merge` once more, as above. If that call
+     refuses, exit 4 included, show its stderr line, keep the status, and stop: never re-prove twice.
+   - **Any other refusal:** show the stderr line and what fixes it, then stop. 1: what the line names (an argument,
+     the task, a failed switch, or a `busy` that couldn't answer). 2: the task isn't finished. 3: no local default
+     branch (`origin/HEAD`, `main` or `master`); create or fetch one. 5: the main working tree is busy with another
+     task; wait until it's free, or run `/quorum:run --switch-anyway`. 6 or 7: the case (3), (1) or (2) above
+     applies; run `/quorum:run` again. 8: the proof no longer holds; `quorum-state --task <slug> set status
+     IN_REVIEW`, then `/quorum:review-loop`. 9: a conflict in the paths it names; Quorum never resolves one: merge
+     `<default>` into the task's branch and resolve it yourself, or draft a PR (the end gate then re-proves the new
+     tip). 10: no conflict prediction (git older than 2.38); upgrade git, or draft a PR. 11: commit or stash the
+     main working tree's tracked changes. 12: the merge failed and was aborted, the tree as it was (a conflict
+     `quorum-overlap` leaves out, an untracked file in the way, a hook), or a merge was already in progress; fix
+     what the line names. 13: nothing to merge; `quorum-state sweep` marks the task `MERGED`.
+6. **After a merge** (exit 0, which prints `<default><TAB><merge commit>`), in this order:
+   - run `quorum-state --task <slug> set merge_check failed`, and log the merge commit under `## Local merge`, so a
+     check that is cut off, times out or never reports leaves the task at (1) and out of the sweep's reach;
+   - run `bash <main>/.claude/hooks/verify-completion.sh`, on `<default>` in the main working tree, as a background
+     Bash call (`run_in_background`) and wait for it: it takes minutes;
+   - log its result (passed, failed, or didn't finish) under `## Local merge`;
+   - **on a pass:** `quorum-state --task <slug> clear merge_check`, then `quorum-state --task <slug> set status
+     MERGED`, and say so. If that is refused, show the refusal and leave the status as it is;
+   - **on a failure, or a check that doesn't finish:** keep `merge_check: failed`, don't set `MERGED`, keep the merge
+     commit, and show the failed checks and the undo, for the user to run. The undo is `git reset --keep HEAD~1` on
+     `<default>` in the main working tree, only while `git rev-parse refs/heads/<default>` is still the logged merge
+     commit; otherwise it is `git revert -m 1 <merge commit>`. Quorum never runs the undo. Say that `/quorum:run`
+     offers the task again: its section 1 lists it, and (1) or (2) takes it up.
+7. **Coming back.** Section 1 offers each `READY` or `AWAITING-HUMAN` task whose `merge_check` is `failed`, so a
+   later `/quorum:run` reaches (1) or (2) for it.
+8. **Where the run ends.** Every case ends the run here (section 4), except (2)'s "ask the end gate again" and (5)'s
+   re-proof, which go on. The row's `--until` name stays `pr`. The run never pushes, and merges into the local
+   default branch only when the user chooses it here (section 3's rule); section 4 says what the end gate did.
 
 ## 3. Rules while running
 
@@ -123,9 +202,9 @@ says stop, after the stage `--until` names, or after 12 stages in one run (then 
   wants a quick change with no pipeline, say that's outside `/quorum:run`, and stop the run (below) so they can
   make it themselves.
 - **Gates are the user's.** Every question a stage's steps ask (the slug, tier, and research choice; the models;
-  docs; a grilling round; mockup sign-off; plan approval; checking out, posting, or filing anything), ask it and
-  wait. Ask with
-  AskUserQuestion where the choices are known, so the run goes on in the same turn after the answer.
+  docs; a grilling round; mockup sign-off; plan approval; checking out, posting, or filing anything), and the end
+  gate's, ask it and wait. Ask with AskUserQuestion where the choices are known, so the run goes on in the same turn
+  after the answer.
 - **`--yes` doesn't cover HIGH.** With `--yes`, the spec steps accept your proposals without asking, except that you
   still ask the user to confirm a HIGH tier. Plan approval for a HIGH task always asks (the table leaves `--yes`
   out).
@@ -138,12 +217,15 @@ says stop, after the stage `--until` names, or after 12 stages in one run (then 
   gate's content in full (the research options, the spec review, the plan, the summary before human review), and
   for everything else one line per stage: what ran and its result, for example
   `▸ Review round 1: 1 IMPORTANT kept (Unescaped CSV fields) → builder`.
-- **Never** push, open or merge a PR, or change the default branch. The run ends with the PR drafted at the most.
+- **Never** push, open or merge a PR, or change the default branch except by the end gate's merge. The run never
+  pushes, and merges into the local default branch only when the user chooses it at the end gate; it never runs
+  that merge's undo.
 
 ## 4. When it stops
 
-Stopping for a gate's question isn't the end: the run goes on after the answer. When the run is over (the task's
-PR is drafted, it halted, `--until` was reached, the 12-stage cap, a stage's steps stopped and the
+Stopping for a gate's question isn't the end: the run goes on after the answer. When the run is over (the end gate's
+outcome: the task merged with its check passed, merged with its check failed or cut off, its PR drafted, a refused
+merge, or the user chose stop; or it halted, `--until` was reached, the 12-stage cap, a stage's steps stopped and the
 status didn't change (a precondition failed), or the user ends the run), run
 `quorum-run leave ${CLAUDE_SESSION_ID}` before you stop.
 
@@ -162,8 +244,10 @@ guarded as any run. The marker goes when `/quorum:run` is run again and that run
 escalation, when the session ends, or when the user runs `quorum-run leave` by hand.
 
 Say where the task is (status, round, risk), why it stopped (a gate's question, `--until`, the end, a halt, an
-escalation, or a precondition), and the next step. At the end of a task (`pr.md` drafted):
+escalation, or a precondition), and the next step. At the end of a task (the end gate answered: merge, PR, or
+stop):
 
-- the PR commands the `pr-draft` steps gave, for the user to run;
-- for MEDIUM and HIGH, that the human review in the summary comes first;
+- after a merge: what was merged (the merge commit on `<default>`), the check's result, and, on a failure, the undo;
+- after a PR draft: the PR commands the `pr-draft` steps gave, for the user to run;
+- for MEDIUM and HIGH, unless the user chose the merge, that the human review in the summary comes first;
 - the lessons the stages suggested (the review loop's and the blind test's), once each.
