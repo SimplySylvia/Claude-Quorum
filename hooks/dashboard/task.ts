@@ -226,9 +226,10 @@ export function parseBlind(run: number, files: { blind?: string; a11y?: string; 
 // A blind run as the handoff's Blind test row reads it. `text`: `run R`, then its parts joined by ` · `, the ones that
 // make the run not clean first (security, a11y, caused, blockers, not reached, no report, triage: no report), so a
 // cut row still shows them; then the rest in the order result, blockers, triage; then the CAUSED-LOW count, never a
-// problem. `words`: the label's, in that usual order, the low count right after the triage's. `isClean`: reached, no
-// blocker, nothing caused, and no accessibility or security IMPORTANT; CAUSED-LOW items never make a run unclean.
-export function blindSummary(b: Blind): { text: string; words: string; isClean: boolean } {
+// problem. `head`: the text without the CAUSED-LOW count, for a row too narrow to show it. `words`: the label's, in
+// that usual order, the low count right after the triage's. `isClean`: reached, no blocker, nothing caused, and no
+// accessibility or security IMPORTANT; CAUSED-LOW items never make a run unclean.
+export function blindSummary(b: Blind): { text: string; head: string; words: string; isClean: boolean } {
   const a11y = b.a11y ?? 0
   const security = b.security ?? 0
   const result = b.result === 'REACHED' ? 'reached' : b.result === 'NOT REACHED' ? 'not reached' : 'no report'
@@ -253,8 +254,10 @@ export function blindSummary(b: Blind): { text: string; words: string; isClean: 
     ...(a11y > 0 ? [`${a11y} accessibility IMPORTANT`] : []),
     ...(security > 0 ? [`${security} security IMPORTANT`] : []),
   ]
+  const head = [`run ${b.run}`, ...problems, ...rest].join(' · ')
   return {
-    text: [`run ${b.run}`, ...problems, ...rest, low].filter(p => p !== '').join(' · '),
+    text: low ? `${head} · ${low}` : head,
+    head,
     words: words.join(', '),
     isClean: b.result === 'REACHED' && b.blockers === 0 && b.caused === 0 && a11y === 0 && security === 0,
   }

@@ -47,7 +47,9 @@ finished with its PR open.</sub>
       the order security, a11y, caused, blockers, not reached, no report, triage: no report, so a narrow pane still
       shows it: `run 2 · security 1 · reached · 0 blockers · 0 caused`. When the triage has CAUSED-LOW items, which
       never block, the row ends with their count, such as `run 1 · reached · 0 blockers · 0 caused · 2 low`. The
-      count never makes the row amber, and the opened Friction triage line adds `· 2 low, not blocking`. Its label
+      count never makes the row amber, and the opened Friction triage line adds `· 2 low, not blocking`. In a pane
+      too narrow for them, such as one docked in a 120-column terminal, the count leaves the row and the triage line
+      and goes on its own dim line under them, `2 low, not blocking`, so it is never cut away. The row's label
       keeps the usual order, in words, with the low count right after the caused words:
       `Blind test, run 1, reached the goal, 0 blockers, 0 caused, 2 low, folded`. A press opens it to the rows the
       Blind test stage shows for that run: the blind user and friction triage (each `no report` when its file is

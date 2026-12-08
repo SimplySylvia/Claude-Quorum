@@ -1814,13 +1814,21 @@ export const register: Register = (on, options) => {
     // A blind run's rows: the blind user, then the accessibility, security and triage reports. In the blind-test
     // stage a report not written yet shows while its agent runs. At the handoff nothing runs: the blind user and
     // triage rows always show, as `no report` when their file is missing, and the other two only when written.
-    const blindRows = (b: Blind, atHandoff: boolean) => {
+    // `width`: the rows' columns. The triage's CAUSED-LOW note goes beside its detail when it fits after the line's
+    // mark and padded label (24 columns), else on its own dim line under it, so the pane's width never cuts it away.
+    const blindRows = (b: Blind, atHandoff: boolean, width: number) => {
       const blindLabel = ROLE_LABEL.blind ?? 'Blind user'
       const triageLabel = ROLE_LABEL.triage ?? 'triage'
       const running = atHandoff ? undefined : runningAs('blind')
       const report = (role: string, important: number | null, detail: (k: number) => string) => atHandoff
         ? important === null ? null : line(role, 'done', ROLE_LABEL[role] ?? role, detail(important), important > 0)
         : reportLine(role, important, detail)
+      const caused = (k: number) => k ? `${plural(k, 'item')} caused by this change` : 'nothing caused by this change'
+      const lowNote = b.low ? `${b.low} low, not blocking` : ''
+      const isLowBeside = b.caused !== null && lowNote !== '' && cellWidth(`${caused(b.caused)} · ${lowNote}`) <= width - 24
+      const triage = atHandoff && b.caused === null
+        ? line('triage', 'waiting', triageLabel, 'no report')
+        : report('triage', b.caused, k => caused(k) + (isLowBeside ? ` · ${lowNote}` : ''))
       return [
         b.result
           ? line('blind', 'done', blindLabel, `${b.result === 'REACHED' ? 'reached the goal' : 'did not reach the goal'} · ${plural(b.blockers, 'blocker')} · ${b.friction} friction`, b.result !== 'REACHED' || b.blockers > 0)
@@ -1831,9 +1839,8 @@ export const register: Register = (on, options) => {
               : line('blind', 'waiting', blindLabel, 'waiting'),
         report('a11y', b.a11y, k => k ? `${k} IMPORTANT` : 'clean'),
         report('security', b.security, k => k ? `${k} IMPORTANT` : 'clean'),
-        atHandoff && b.caused === null
-          ? line('triage', 'waiting', triageLabel, 'no report')
-          : report('triage', b.caused, k => (k ? `${plural(k, 'item')} caused by this change` : 'nothing caused by this change') + (b.low ? ` · ${b.low} low, not blocking` : '')),
+        triage,
+        b.caused !== null && lowNote !== '' && !isLowBeside ? <Text key="triage-low" dimColor wrap="truncate-end">  {lowNote}</Text> : null,
       ]
     }
 
@@ -2275,9 +2282,13 @@ export const register: Register = (on, options) => {
     // At the PR handoff, the last blind run folds to one row whose summary leads with what made it not clean; it
     // opens by itself while not clean, to the rows the blind-test stage showed, and the choice is kept per task.
     const blindKey = `${t.slug}:blind`
+    // When the whole text doesn't fit, the row shows it without the CAUSED-LOW count, and folded, the count goes on
+    // its own dim line under the row; open, the triage line under it carries the count.
     const blindRow = (b: Blind) => {
       const summary = blindSummary(b)
       const isOpen = folds[blindKey] ?? !summary.isClean
+      const room = treeWidth - 14
+      const isLowCut = summary.text !== summary.head && cellWidth(summary.text) > room
       return (
         <Box key={`${blindKey}-row`} flexDirection="column">
           <Button
@@ -2291,10 +2302,11 @@ export const register: Register = (on, options) => {
               <Text dimColor>{isOpen ? '▾ ' : '▸ '}</Text>
               <Text bold>Blind test</Text>
               <Text>  </Text>
-              <Text color={summary.isClean ? 'success' : 'warning'}>{cutEnd(summary.text, treeWidth - 14)}</Text>
+              <Text color={summary.isClean ? 'success' : 'warning'}>{cutEnd(isLowCut ? summary.head : summary.text, room)}</Text>
             </Text>
           </Button>
-          {isOpen ? <Box flexDirection="column" marginLeft={2}>{blindRows(b, true)}</Box> : null}
+          {isLowCut && !isOpen ? <Text key={`${blindKey}-low`} dimColor wrap="truncate-end">  {b.low} low, not blocking</Text> : null}
+          {isOpen ? <Box flexDirection="column" marginLeft={2}>{blindRows(b, true, treeWidth - 2)}</Box> : null}
         </Box>
       )
     }
@@ -2562,7 +2574,7 @@ export const register: Register = (on, options) => {
         )}
         {n.kind === 'blind' && (
           <Box flexDirection="column">
-            {blindRows(n.blind, false)}
+            {blindRows(n.blind, false, treeWidth)}
             {/* HALTED after a blind run: the Review tree, unfolded, under the blind test's rows. */}
             {stepsPart({ isPressable: t.files !== null, filesKey: t.status !== 'HALTED' && filesRow ? filesKey : undefined })}
             {t.status === 'HALTED' && codeChange ? codeTree(t.codeView) : filesRow}

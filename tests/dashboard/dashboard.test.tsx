@@ -4757,6 +4757,8 @@ const BLIND_FOLD = 'export-csv:blind'
 const REACHED = 'Goal: export customers\nResult: REACHED\n\nFriction:\n- FRICTION: ran export --help — no example\n'
 const NOTHING_CAUSED = 'Triage: export-csv, 1 friction item\n\nRELATED:\n- "no example" — help text predates this change\n'
 const AT_80 = { ...ON_TERMINAL, props: { ...ON_TERMINAL.props, bodyColumns: 80 } }
+// The pane docked in a 120-column terminal: the dock is capped at 45% of the width, about 53 columns inside.
+const DOCKED_120 = { ...ON_TERMINAL, props: { ...ON_TERMINAL.props, bodyColumns: 53 } }
 // A task at the PR handoff (AWAITING-HUMAN unless `status` says), its plan's steps built, whose last blind run is
 // `runs` (2 unless given), with run R's blind-R.md and triage-R.md as given (a clean run's when not given, left out
 // when null), and a11y-R.md and security-R.md only when given.
@@ -4782,7 +4784,7 @@ const blindButton = async (pane: Drawn) => pane.find({ type: 'Button', key: BLIN
 const blindLabel = async (pane: Drawn) => (await blindButton(pane))?.props?.label
 // Swaps the project's files for `next` and mounts at `at`: the Blind test row's text, the Buttons' keys in order, every
 // Text, and the colour of a part of the row.
-async function lookBlind($: Engine, files: Record<string, string>, next: Record<string, string>, at: typeof ON_TERMINAL | typeof AT_80 | typeof AT_100 = AT_80) {
+async function lookBlind($: Engine, files: Record<string, string>, next: Record<string, string>, at: typeof ON_TERMINAL | typeof AT_80 | typeof DOCKED_120 | typeof AT_100 = AT_80) {
   await reload($, files, next)
   const pane = await $.ui.mount(at)
   const row = (await blindButton(pane))?.text
@@ -4975,14 +4977,67 @@ test('the Blind test row adds a low count that never makes the run unclean', asy
   expect(await blindLabel(v.pane)).toBe('Blind test, run 2, reached the goal, 0 blockers, triage: no report, open')
   await v.pane.unmount()
 
+  // At the widths the pane reaches, the low note is never cut away: it goes on its own dim line, whole, when it
+  // doesn't fit beside its row's text. An opened row's lines get the card's width less the 2-column margin.
+  const NOTE = '  2 low, not blocking'
+  const triageLine = (all: string[]) => all.find(x => /^. Friction triage/.test(x)) ?? ''
+  const noteLine = async (pane: Drawn) => (await pane.findAll({ type: 'Text' })).filter(x => x.text === NOTE)
+  // At 80 columns the caused run's triage line fits the note beside it.
+  v = await lookBlind($, files, atHandoff({ triage: TRIAGE_LOW }), AT_80)
+  expect(triageLine(v.all)).toMatch(/^✗ Friction triage\s+1 item caused by this change · 2 low, not blocking$/)
+  expect(cols(triageLine(v.all))).toBeLessThanOrEqual(80 - 6)
+  expect(await noteLine(v.pane)).toHaveLength(0)
+  await v.pane.unmount()
+  // Docked at 120 columns, the folded row ends where the caused words are cut, and the note goes under the open
+  // triage line, once, with no colour of its own.
+  v = await lookBlind($, files, atHandoff({ triage: TRIAGE_LOW }), DOCKED_120)
+  expect(cols(v.row ?? '')).toBeLessThanOrEqual(53 - 4)
+  expect(v.row).not.toContain('low')
+  expect(triageLine(v.all)).toMatch(/^✗ Friction triage\s+1 item caused by this change$/)
+  let notes = await noteLine(v.pane)
+  expect(notes).toHaveLength(1)
+  expect(v.all.indexOf(NOTE)).toBeGreaterThan(v.all.indexOf(triageLine(v.all)))
+  expect(notes[0]?.props.color).toBeUndefined()
+  expect(notes[0]?.props.dimColor).toBe(true)
+  await v.pane.unmount()
+
   // Last, since a press stores the fold's state for the task: the clean low-only run opened, at 100 columns, shows a
-  // ticked triage line with the low count; a second press folds it again.
+  // ticked triage line with the low count; at 80 columns and docked the note goes under it; a press folds it again,
+  // and folded and docked the note goes under the row.
   v = await lookBlind($, files, atHandoff({ triage: LOW_ONLY }), AT_100)
   await v.pane.press({ key: BLIND_FOLD })
   expect((await blindButton(v.pane))?.text).toBe(`▾ Blind test  ${LOW}`)
   expect((await texts(v.pane)).some(x => /^✓ Friction triage\s+nothing caused by this change · 2 low, not blocking$/.test(x))).toBe(true)
-  await v.pane.press({ key: BLIND_FOLD })
-  expect((await blindButton(v.pane))?.text).toBe(`▸ Blind test  ${LOW}`)
+  await v.pane.unmount()
+  for (const [at, width] of [[AT_80, 80], [DOCKED_120, 53]] as const) {
+    v = await lookBlind($, files, atHandoff({ triage: LOW_ONLY }), at)
+    expect(v.row?.startsWith('▾ Blind test  run 2 ·')).toBe(true)
+    expect(triageLine(v.all)).toMatch(/^✓ Friction triage\s+nothing caused by this change$/)
+    notes = await noteLine(v.pane)
+    expect(notes).toHaveLength(1)
+    expect(cols(NOTE)).toBeLessThanOrEqual(width - 6)
+    expect(v.all.indexOf(NOTE)).toBeGreaterThan(v.all.indexOf(triageLine(v.all)))
+    if (at === DOCKED_120) {
+      await v.pane.press({ key: BLIND_FOLD })
+      const row = (await blindButton(v.pane))?.text ?? ''
+      expect(row.startsWith('▸ Blind test  run 2 ·')).toBe(true)
+      expect(cols(row)).toBeLessThanOrEqual(width - 4)
+      expect(row).not.toContain('low')
+      const all = await texts(v.pane)
+      notes = await noteLine(v.pane)
+      expect(notes).toHaveLength(1)
+      expect(all.indexOf(NOTE)).toBeGreaterThan(all.indexOf(row))
+      expect(all.findIndex(x => /^. Friction triage/.test(x))).toBe(-1)
+      expect(notes[0]?.props.color).toBeUndefined()
+      expect(notes[0]?.props.dimColor).toBe(true)
+      expect(await blindLabel(v.pane)).toBe('Blind test, run 2, reached the goal, 0 blockers, 0 caused, 2 low, folded')
+    }
+    await v.pane.unmount()
+  }
+  // At 80 columns, folded, the whole text fits, so nothing goes under the row.
+  v = await lookBlind($, files, atHandoff({ triage: LOW_ONLY }), AT_80)
+  expect(v.row).toBe(`▸ Blind test  ${LOW}`)
+  expect(await noteLine(v.pane)).toHaveLength(0)
   await v.pane.unmount()
 })
 
