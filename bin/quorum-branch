@@ -241,6 +241,36 @@ make_link() {
   return 1
 }
 
+# busy_holders SLUG ANYWAY: asks `quorum-state busy --except SLUG` what holds the main working tree. It sets BUSY_RC
+# (0 busy, 1 free, anything else: it could not answer) and HELD (what holds it, the parts joined with "; "). A line it
+# cannot read stops the script when ANYWAY is 0, and is named as it is otherwise. It sets globals: call it as a plain
+# statement, never inside $(...).
+busy_holders() {
+  local holders rest line kind a b part tab nl
+  BUSY_RC=0; HELD=""
+  holders=$("$HERE/quorum-state" busy --except "$1") || BUSY_RC=$?
+  if [ "$BUSY_RC" = 0 ]; then
+    # One part per line of the answer, in its order, read in this shell with no temporary file.
+    rest=$holders; tab=$'\t'; nl=$'\n'
+    while [ -n "$rest" ]; do
+      line=${rest%%"$nl"*}
+      case "$rest" in *"$nl"*) rest=${rest#*"$nl"} ;; *) rest="" ;; esac
+      kind=${line%%"$tab"*}; a=${line#*"$tab"}
+      case "$kind" in
+        task) b=${a#*"$tab"}; a=${a%%"$tab"*}; part="task $a is $b" ;;
+        review-fix) part="$a is being fixed (/quorum:review --fix)" ;;
+        *)
+          if [ "$2" = 0 ]; then
+            die "could not read what holds the main working tree (quorum-state busy printed: $line), so its branch was not switched"
+          fi
+          # The flag's switch is not stopped by a line this script cannot read: the line is named as it is.
+          part=$line ;;
+      esac
+      HELD="${HELD:+$HELD; }$part"
+    done
+  fi
+}
+
 case "${1:-}" in
   default)
     if [ "${2:-}" = --strict ]; then
@@ -419,27 +449,9 @@ case "${1:-}" in
         gd=$(git rev-parse --path-format=absolute --git-dir 2>/dev/null) || gd=""
         cm=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || cm=""
         if [ -z "$gd" ] || [ -z "$cm" ] || [ "$gd" = "$cm" ]; then
-          rc=0
-          holders=$("$HERE/quorum-state" busy --except "$slug") || rc=$?
+          busy_holders "$slug" "$anyway"
+          rc=$BUSY_RC; held=$HELD
           if [ "$rc" = 0 ]; then
-            # One part per line of the answer, in its order, read in this shell with no temporary file.
-            rest=$holders; tab=$'\t'; nl=$'\n'
-            while [ -n "$rest" ]; do
-              line=${rest%%"$nl"*}
-              case "$rest" in *"$nl"*) rest=${rest#*"$nl"} ;; *) rest="" ;; esac
-              kind=${line%%"$tab"*}; a=${line#*"$tab"}
-              case "$kind" in
-                task) b=${a#*"$tab"}; a=${a%%"$tab"*}; part="task $a is $b" ;;
-                review-fix) part="$a is being fixed (/quorum:review --fix)" ;;
-                *)
-                  if [ "$anyway" = 0 ]; then
-                    die "could not read what holds the main working tree (quorum-state busy printed: $line), so its branch was not switched"
-                  fi
-                  # The flag's switch is not stopped by a line this script cannot read: the line is named as it is.
-                  part=$line ;;
-              esac
-              held="${held:+$held; }$part"
-            done
             if [ "$anyway" = 0 ]; then
               way="quorum-branch start $slug --worktree"
               if [ "$fixflag" = 1 ]; then way="quorum-branch start $slug --fix --worktree"; fi
