@@ -133,15 +133,25 @@ merge_check`, `get pr`) and take the first case that fits. `<main>` is the main 
 changes the status except `set status MERGED` after a passing check, and Quorum never runs the undo it shows.
 
 1. **The check after a local merge failed or didn't finish, and the merge is still there** (`merge_check` is
-   `failed`, and `quorum-branch is-merged <slug>` exits 0). Ask (AskUserQuestion): run `verify-completion.sh` again
-   on the default branch, or stop. Run it only when `<main>` is on `<default>` (`git -C <main> branch
-   --show-current`); otherwise say so, and stop. Run it as (6)'s second step does, and log its result (passed,
-   failed, or didn't finish) under `## Local merge` with `quorum-state --task <slug> log`. On a pass, run
-   `quorum-state --task <slug> clear merge_check`, then `quorum-state --task <slug> set status MERGED`, and say so.
+   `failed`, `quorum-branch is-merged <slug>` exits 0, and the undo wasn't run). The task's commits stay in
+   `<default>` after a `git revert -m 1`, so `is-merged` alone can't see that undo: read the last merge commit
+   logged under `## Local merge` in `.tasks/<slug>/state.md`, and when there is one, count the merge as undone, so
+   (2) applies, if it is no longer in `<default>` (`git -C <main> merge-base --is-ancestor <merge commit>
+   refs/heads/<default>` exits non-zero) or a commit on `<default>` reverts it (`git -C <main> log --format=%H -F
+   --grep "This reverts commit <merge commit>" <merge commit>..refs/heads/<default>` prints a line). Ask
+   (AskUserQuestion): run `verify-completion.sh` again on the default branch, or stop. Run it only when `<main>` is
+   on `<default>` (`git -C <main> branch --show-current`) and has no tracked changes (`git -C <main> status
+   --porcelain --untracked-files=no` prints nothing), since the check reads the tree's files, not the commit;
+   otherwise say which, and stop. Run it as (6)'s second step does, and log its result (passed, failed, or didn't
+   finish) under `## Local merge` with `quorum-state --task <slug> log`. On a pass, run `quorum-state --task <slug>
+   clear merge_check`, then `quorum-state --task <slug> set status MERGED`, and say so.
    On a failure, or a check that doesn't finish, keep the key, and show the failed checks and the undo, as in (6).
 2. **The check after a local merge failed or didn't finish, and the merge is undone** (`merge_check` is `failed`,
-   and `is-merged` exits non-zero). Say the merge is no longer on the default branch, and ask: clear `merge_check`
-   (`quorum-state --task <slug> clear merge_check`) and ask the end gate again, or stop.
+   and `is-merged` exits non-zero, or (1) found its merge commit reverted or gone). Say the merge is no longer on
+   the default branch, and ask: clear `merge_check` (`quorum-state --task <slug> clear merge_check`) and ask the end
+   gate again, or stop. When it was reverted, say too that the task's commits are still in `<default>`, so once the
+   key is clear `quorum-state sweep` counts the task as merged and `quorum-branch merge` exits 13; to merge its work
+   again, revert the revert first.
 3. **A task with a `pr`:** as before, follow `pr-draft` with the slug unless `.tasks/<slug>/pr.md` already exists,
    then stop. No merge is offered: the PR's merge is the user's, and `quorum-state sweep` marks the task `MERGED`.
 4. **Otherwise, one question** (AskUserQuestion), always asked: with `--yes` too, which never picks the merge, and

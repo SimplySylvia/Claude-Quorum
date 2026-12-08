@@ -324,8 +324,13 @@ branch. On a pass it runs `clear merge_check`, then `set status MERGED`. On a fa
 `merge_check: failed`, doesn't set `MERGED`, keeps the merge commit, and shows the failed checks and the undo for
 you to run: `git reset --keep HEAD~1` on the default branch in the main tree while the default branch's tip is still
 the logged merge commit, and otherwise `git revert -m 1 <merge commit>`. Quorum never runs the undo; `/quorum:run`
-offers the task again. That check is `verify-completion.sh` alone, on the default branch with the merge in it, while
-the re-proof the run starts when the helper exits 4 is the full final proof, on the task's branch, before any merge.
+offers the task again. It then counts the merge as undone when the logged merge commit is no longer in the default
+branch or a commit there reverts it (a revert leaves the task's commits in the branch, so `is-merged` alone can't
+tell), and offers to clear `merge_check`; a reverted task's commits still read as merged to the sweep and to exit
+13, until you revert the revert. Otherwise it offers to run the check again, only while the main tree is on the
+default branch with no tracked changes: the check reads the tree's files, so an uncommitted fix would pass it.
+That check is `verify-completion.sh` alone, on the default branch with the merge in it, while the re-proof the run
+starts when the helper exits 4 is the full final proof, on the task's branch, before any merge.
 
 This section summarises the headers of [`bin/quorum-state`](../bin/quorum-state) and
 [`bin/quorum-branch`](../bin/quorum-branch). If they differ, the headers govern.

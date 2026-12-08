@@ -35,9 +35,11 @@ bare_split() {
 # command_heads CMD: each stage's first two words, as `<first><TAB><second>`, one stage per line, after skipping
 # leading VAR=value, sudo, env, command, time and nohup words. Unquoted whitespace ends a word and an unquoted |, ;,
 # & or newline ends a stage; quote characters are dropped and their text kept, spaces included, so a quoted path
-# stays one word and a quoted `a; b` stays inside its stage. A backslash is kept as a literal (a Windows path).
+# stays one word and a quoted `a; b` stays inside its stage. A backslash outside quotes or inside double quotes
+# escapes the next character, as bash reads it: `\'` opens no quote and `\;` ends no stage. Both are kept in the word,
+# so a Windows path keeps its backslashes. A `\`+newline joins the lines first.
 command_heads() {
-  no_heredocs "$1" | awk '
+  no_heredocs "$1" | join_continued | awk '
     function prefix(x) {
       return x ~ /^[A-Za-z_][A-Za-z0-9_]*=/ || x == "sudo" || x == "env" || x == "command" || x == "time" || x == "nohup"
     }
@@ -50,6 +52,7 @@ command_heads() {
     { n = length($0)
       for (i = 1; i <= n; i++) {
         c = substr($0, i, 1)
+        if (c == "\\" && q != "\047" && i < n) { i++; w = w c substr($0, i, 1); inword = 1; continue }
         if (q != "") { if (c == q) q = ""; else { if (c == "\t") c = " "; w = w c }; continue }
         if (c == "\"" || c == "\047") { q = c; inword = 1; continue }
         if (c == " " || c == "\t") { end_word(); continue }

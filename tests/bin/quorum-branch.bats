@@ -541,6 +541,7 @@ parents() { git log -1 --format=%P "$1" | wc -w | tr -d ' '; }
   # A merge.log setting adds no shortlog, and a line starting with # is kept: the file arrives as written.
   ready_task y READY y.txt y
   git config merge.log true
+  git config commit.cleanup strip
   msg="$BATS_TEST_TMPDIR/msg.txt"
   printf 'Merge feat/y: the y task\n\n# kept as written\nAdds y.\n\nCo-Authored-By: T <t@example.com>\n' > "$msg"
   mrun y --message-file "$msg"
