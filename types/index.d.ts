@@ -424,6 +424,50 @@ export type MatrixRows = { steps: { n: number; title: string; kinds: string[] }[
 export type FlowGraphNode = FlowNode & { lane: number; column: number; row: number }
 export type FlowGraph = { lanes: string[]; nodes: FlowGraphNode[]; edges: (FlowEdge & { back: boolean })[]; dropped: FlowEdge[] }
 
+// ---- The plan page's derived values (plan-md.js's checksRows, pageHeader, testRows and the rest)
+
+// A Checks changes bullet: its first backticked span as written (`coded`), else the bullet as plain text, and the
+// first step whose Files hold that path (null for none).
+export type ChecksRow = { path: string; coded: boolean; step: number | null }
+
+// The page header: the eyebrow line, the risk tier as written, the Scope, Review, coverage (null without ticket
+// criteria), open-question and Checks changes counts.
+export type PageHeader = {
+  eyebrow: string
+  risk: string
+  steps: number
+  files: number
+  added: number
+  deleted: number
+  important: number
+  nits: number
+  criteria: { mapped: number; leftOut: number; total: number } | null
+  questions: number
+  checks: number
+}
+
+// A `## Tests` row as the page reads it: the test file ('' without a backticked one) and name, the requirement
+// numbers, the cells, and the steps it belongs to.
+export type PageTest = { file: string; name: string; reqs: number[]; asserts: string; whyFails: string; steps: number[] }
+
+// A requirement a step meets: its number and title, and the ticket criteria mapping it ([] for the plan's own).
+export type StepMeet = { n: number; title: string; from: string[] }
+
+// A requirement's Verified by cell: its tests, and the Requirement coverage checks cell when it has none ('' else).
+export type VerifiedBy = { n: number; tests: { name: string; steps: number[] }[]; checks: string }
+
+// A step's matrix totals: the requirements it builds and the tests it adds.
+export type MatrixTotal = { step: number; builds: number; tests: number }
+
+// A Plan history round: its Changes bullets with each answered ID's tag (null when the round before doesn't hold
+// it), its review state, and the kept findings of a reviewed round.
+export type HistoryRound = {
+  n: number
+  changes: { text: string; answers: { id: string; tag: KeptFinding['tag'] | null }[] }[]
+  review: 'found' | 'open' | 'unreviewed'
+  findings: KeptFinding[]
+}
+
 // A folder of a tree of paths (plan-md.js's placePath): its path with a trailing `/` ('' at the root), its name, and
 // its folders and files by name.
 export type PathFolder<F> = { path: string; name: string; folders: Map<string, PathFolder<F>>; files: Map<string, F> }

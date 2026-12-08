@@ -948,14 +948,14 @@ export function waveSummary(v) {
 
 // The criteria matrix: each step with its kinds, and the requirement rows in bands. A row's cell for a step `builds`
 // when the step names it, `enables` when it doesn't but a step that does depends on it, directly or not, and has
-// `test` beside `builds` when a Tests row's Requirement cell names it. Bands follow criteriaRows: one per mapped
+// `test` beside `builds` when a testRows row of the step's names it. Bands follow criteriaRows: one per mapped
 // criterion (a requirement an earlier band showed goes in `under`; a number with no requirement gets no row), one for
 // the left-out criteria with their reasons, then `unmapped`, every requirement no mapped criterion lists, when there
 // is one. With no criterion rows, every requirement is in one `all` band.
 export function matrixRows(v) {
   const steps = v.plan.steps.map(s => ({ n: s.n, title: s.title, kinds: stepKinds(s) }))
   const byN = new Map(v.plan.steps.map(s => [s.n, s]))
-  const tested = new Set(v.plan.tests.flatMap(t => requirementNumbers(t.requirement)))
+  const tests = testRows(v)
   const enabling = n => {
     const out = new Set()
     const todo = v.plan.steps.filter(s => s.requirements.includes(n)).flatMap(s => s.dependsOn)
@@ -972,7 +972,7 @@ export function matrixRows(v) {
     const enables = enabling(n)
     const cells = v.plan.steps.map(s => {
       const builds = s.requirements.includes(n)
-      return { step: s.n, builds, enables: !builds && enables.has(s.n), test: builds && tested.has(n) }
+      return { step: s.n, builds, enables: !builds && enables.has(s.n), test: builds && tests.some(t => t.steps.includes(s.n) && t.reqs.includes(n)) }
     })
     return { n, title: titles.get(n), cells }
   }
@@ -1054,4 +1054,167 @@ export function flowGraph(flow) {
     return { name: n.name, kind: n.kind, new: n.new, step: n.step, lane, column: col, row }
   })
   return { lanes, nodes, edges, dropped }
+}
+
+// ---- The plan page's derived values: its header, step rows and cards, matrix totals and history, each from the one
+// rule the Plan tab also reads where both show it.
+
+// `text` whole at max code points or fewer, else cut at its last space at index max−2 or before, or at index max−1
+// when there is none, with `…` after. Counted by code point, so a non-BMP character is one.
+export function cutAt(text, max) {
+  const cps = [...text]
+  if (cps.length <= max) return text
+  const space = cps.lastIndexOf(' ', max - 2)
+  return `${cps.slice(0, space >= 0 ? space : max - 1).join('')}…`
+}
+
+// A step row's one-line summary: its Why as plain text, cut at 110.
+export function stepSummary(step) {
+  return cutAt(plain(step.why), 110)
+}
+
+// The current round's kept findings by tag: IMPORTANT and NIT.
+export function findingCounts(v) {
+  return { important: v.findings.filter(f => f.tag === 'IMPORTANT').length, nits: v.findings.filter(f => f.tag === 'NIT').length }
+}
+
+// One row per Checks changes bullet: its first backticked span as written (plain() would drop a `__` in it), else the
+// bullet as plain text without control characters, and the first step whose Files hold that path (null for none).
+export function checksRows(v) {
+  return v.plan.checksChanges.map(bullet => {
+    const span = /`([^`]+)`/.exec(bullet)?.[1]
+    const path = span === undefined ? stripControls(plain(bullet)) : span
+    const step = v.plan.steps.find(s => s.files.some(f => f.path === path))
+    return { path, coded: span !== undefined, step: step ? step.n : null }
+  })
+}
+
+// The page header's eyebrow and pill values. The round is `current` (state.md's plan_rounds), 1 with none; past 2
+// the eyebrow drops `of 2`. `criteria` is null without ticket criteria.
+export function pageHeader(v, current) {
+  const n = Math.max(current, 1)
+  const counts = fileCounts(v)
+  const findings = findingCounts(v)
+  const criteria = criteriaCounts(v)
+  return {
+    eyebrow: `Implementation plan · ${v.slug} · round ${n}${n <= 2 ? ' of 2' : ''}`,
+    risk: v.plan.risk,
+    steps: v.plan.steps.length,
+    files: counts.files,
+    added: counts.added,
+    deleted: counts.deleted,
+    important: findings.important,
+    nits: findings.nits,
+    criteria: criteria.total === 0 ? null : criteria,
+    questions: v.plan.decide.length,
+    checks: checksRows(v).length,
+  }
+}
+
+// Each `## Tests` row: the backticked path before `:` in its test cell as `file` ('' without one) and the rest as
+// `name`, its requirement numbers, and its steps. Those are the steps whose Files hold the file, narrowed to the ones
+// naming one of its requirements when several do and at least one names one; with no step holding the file, the
+// steps naming one of its requirements.
+export function testRows(v) {
+  return v.plan.tests.map(t => {
+    const m = /^`([^`]+)`:\s*(.*)$/.exec(t.test)
+    const file = m ? m[1] : ''
+    const reqs = requirementNumbers(t.requirement)
+    const names = s => s.requirements.some(n => reqs.includes(n))
+    const holding = file === '' ? [] : v.plan.steps.filter(s => s.files.some(f => f.path === file))
+    const naming = holding.filter(names)
+    const steps = holding.length === 0 ? v.plan.steps.filter(names) : naming.length > 0 ? naming : holding
+    return { file, name: m ? m[2] : t.test, reqs, asserts: t.asserts, whyFails: t.whyFails, steps: steps.map(s => s.n) }
+  })
+}
+
+// A step's tests, grouped by test file in the order the files first appear.
+export function stepTests(v, step) {
+  const out = []
+  for (const t of testRows(v).filter(r => r.steps.includes(step.n))) {
+    const group = out.find(g => g.file === t.file)
+    if (group) group.tests.push(t)
+    else out.push({ file: t.file, tests: [t] })
+  }
+  return out
+}
+
+// A step's requirements with their rd.md titles and the ticket criteria mapping each; an empty `from` is the plan's own.
+export function stepMeets(v, step) {
+  const mapped = (v.criteria ?? []).filter(c => 'reqs' in c)
+  return step.requirements.map(n => ({
+    n,
+    title: v.requirements.find(r => Number(r.n) === n)?.title ?? '',
+    from: mapped.filter(c => c.reqs.some(r => reqNumber(r) === n)).map(c => c.id),
+  }))
+}
+
+// The texts of the top risks (riskRows) that name the step.
+export function stepRisks(v, step) {
+  return riskRows(v).filter(r => r.steps.includes(step.n)).map(r => r.text)
+}
+
+// A shell word: bare when it is only path characters, else single-quoted with each ' as '\''.
+const shellWord = p => (/^[A-Za-z0-9._/@%+=:,-]+$/.test(p) ? p : `'${p.replace(/'/g, `'\\''`)}'`)
+
+// The step's planned commit as two shell lines: `git add` with its own paths (`--` first when one starts with `-`),
+// and `git commit -m` with its Commit in double quotes, \ " $ and ` escaped, and each ! closed out of the quotes as
+// "'!'" so history expansion can't read it.
+export function plannedCommit(step) {
+  const paths = step.files.map(f => f.path)
+  const dashes = paths.some(p => p.startsWith('-')) ? ' --' : ''
+  const message = step.commit.replace(/[\\"$`]/g, '\\$&').replace(/!/g, `"'!'"`)
+  return `git add${dashes} ${paths.map(shellWord).join(' ')}\ngit commit -m "${message}"`
+}
+
+// A path's line counts from files.tsv, each a number or null (no row, `-`, `bin`, or no files.tsv).
+export function lineCounts(v, path) {
+  const row = v.files?.find(f => f.path === path)
+  const count = c => (typeof c === 'number' ? c : null)
+  return { added: count(row?.added), removed: count(row?.removed) }
+}
+
+// Each rd.md requirement's tests (their names and steps) and, when no test names it, the checks cell of the first
+// `## Requirement coverage` row naming it ('' otherwise).
+export function verifiedBy(v) {
+  const tests = testRows(v)
+  return v.requirements.map(r => {
+    const n = Number(r.n)
+    const named = tests.filter(t => t.reqs.includes(n)).map(t => ({ name: t.name, steps: t.steps }))
+    const row = v.plan.coverage.find(c => requirementNumbers(c.requirement).includes(n))
+    return { n, tests: named, checks: named.length === 0 && row ? row.checks : '' }
+  })
+}
+
+// The matrix's totals per step: the requirement rows it builds, and the testRows whose steps hold it.
+export function matrixTotals(v) {
+  const rows = matrixRows(v).bands.flatMap(b => b.rows)
+  const tests = testRows(v)
+  return v.plan.steps.map(s => ({
+    step: s.n,
+    builds: rows.filter(r => r.cells.some(c => c.step === s.n && c.builds)).length,
+    tests: tests.filter(t => t.steps.includes(s.n)).length,
+  }))
+}
+
+// Plan history, rounds 1 to the larger of `current` and the highest `## Changes in round <n>`: each round's Changes
+// bullets with their answered IDs, each tagged from the round before's survivors (null for an ID they don't hold),
+// and its review: `unreviewed` with no survivors text or past `current`, `open` at `current`, `found` before it, with
+// the kept findings of a reviewed round.
+export function planHistory(v, rounds, current) {
+  const survivors = n => rounds.find(r => r.n === n)?.survivors ?? null
+  const last = Math.max(current, ...v.plan.changes.map(c => c.round))
+  const out = []
+  for (let n = 1; n <= last; n++) {
+    const before = survivors(n - 1)
+    const prior = before === null ? [] : keptFindings(before)
+    const changes = v.plan.changes.filter(c => c.round === n).flatMap(c => c.lines).map(l => ({
+      text: l.text,
+      answers: l.ids.map(id => ({ id, tag: prior.find(f => f.id === id)?.tag ?? null })),
+    }))
+    const text = survivors(n)
+    const review = text === null || n > current ? 'unreviewed' : n === current ? 'open' : 'found'
+    out.push({ n, changes, review, findings: review === 'unreviewed' ? [] : keptFindings(text) })
+  }
+  return out
 }
