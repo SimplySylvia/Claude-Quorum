@@ -509,7 +509,7 @@ function stepCard(v, s, w) {
     w.others.length > 0 ? `parallel with ${stepList(w.others)}` : null].filter(t => t !== null)
   return h('details', { id: `step-${s.n}`, class: 'step' },
     h('summary', null, h('h3', null, `${s.n}. ${s.title}`), h('span', { class: 'waits' }, waits.join(' · '))),
-    fields.length > 0 ? h('dl', null, fields) : null,
+    fields.length > 0 ? h('dl', null, spaced(fields)) : null,
     blocks)
 }
 

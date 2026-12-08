@@ -1157,6 +1157,33 @@ need(not code(cards[2]) and not code(cards[3]), "steps 3 and 4 have no code")
 PY
 }
 
+@test "a step card keeps whitespace between each field label and its value" {
+  needs_chrome
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  # Read as text (the dump with its tags removed), a dt and its dd, or a dd and the next dt, run together without one.
+  dom_py "$DOM" <<'PY'
+blank = lambda k: isinstance(k, str) and k.strip() == ""
+cards = steps()
+need(cards, "no step cards")
+for c in cards:
+    dls = c.els("dl")
+    need(len(dls) == 1, "%s: want one dl" % c.attrs["id"])
+    kids = dls[0].kids
+    for i, k in enumerate(kids):
+        if isinstance(k, str) or i == len(kids) - 1:
+            continue
+        nxt = {"dt": "dd", "dd": "dt"}.get(k.tag)
+        need(nxt is not None, "%s: a %s in the dl" % (c.attrs["id"], k.tag))
+        need(i + 2 < len(kids) and blank(kids[i + 1]) and isinstance(kids[i + 2], El) and kids[i + 2].tag == nxt,
+             "%s: %s %r isn't followed by whitespace then a %s: %r" % (c.attrs["id"], k.tag, norm(k.text()), nxt, [x if isinstance(x, str) else x.tag for x in kids[i + 1:i + 3]]))
+    need(isinstance(kids[-1], El) and kids[-1].tag == "dd", "%s: the dl doesn't end with a dd" % c.attrs["id"])
+one = norm(cards[0].text())
+need("Kind backend" in one, "step 1 has no `Kind backend`: %r" % one)
+PY
+}
+
 # hl_spans EL: the spans under EL with an hljs- class token (a python helper, for dom_py cases).
 HL_PY=$(cat <<'PY'
 def hl_spans(el):
