@@ -449,6 +449,26 @@ section_line() { section "$1" "$2" | tr '\n' ' ' | tr -s ' '; }
   grep -F '.tasks/<slug>/blind/' "$REPO_ROOT/skills/codify-lesson/SKILL.md" | grep -qF 'not one in an `early-*` file'
 }
 
+@test "the blind-test steps block on CAUSED and never on CAUSED-LOW" {
+  steps=skills/blind-test/steps.md
+  # The early run pushes CAUSED items only, and its log block counts CAUSED-LOW apart.
+  early=$(section_line "$steps" '## Early run (from `BUILDING`)')
+  for want in 'and no `CAUSED-LOW` item' 'with `CAUSED-LOW` counted separately'; do
+    [[ "$early" == *"$want"* ]] || { echo "the early run doesn't say: $want"; return 1; }
+  done
+  # The later run's routing blocks on CAUSED items, never on CAUSED-LOW, and its log block counts them apart.
+  route=$(section_line "$steps" '## 4. Route')
+  for want in 'every `CAUSED` item from the triage' '`CAUSED-LOW` items never block and never count toward the halt' \
+    'with `CAUSED-LOW` counted separately'; do
+    [[ "$route" == *"$want"* ]] || { echo "section 4 doesn't say: $want"; return 1; }
+  done
+  # The summary offers CAUSED-LOW items as follow-ups, after a later run and after a skipped one.
+  summary=$(section_line "$steps" '## 5. Stage 8 summary')
+  for want in 'CAUSED-LOW, RELATED and DATA-GAP items with its follow-up drafts' 'takes the CAUSED-LOW, RELATED and DATA-GAP items'; do
+    [[ "$summary" == *"$want"* ]] || { echo "the summary doesn't say: $want"; return 1; }
+  done
+}
+
 # One bullet of a file, as one line with single spaces: from the line that starts with $2 to the line before the
 # next line that starts with "- **" or "## ", so a check on one verdict never reads its neighbour's text.
 bullet() {
