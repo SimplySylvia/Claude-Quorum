@@ -29,9 +29,10 @@
   that merge commit, else `git revert -m 1`), and the next `/quorum:run` offers the task again: it counts a merge
   commit that is gone from the default branch as undone, shows any commit that reverts it and asks you whether its
   work is still there (a revert can be reverted), and runs the check again only on a main tree that is on the
-  default branch with no changed tracked files and no untracked files that aren't ignored. A task with a `pr` keeps
-  its PR draft, with no merge offered. The run still never pushes, and the stage map's `READY` and
-  `AWAITING-HUMAN` rows name both ways.
+  default branch with no tracked changes (`git status --porcelain --untracked-files=no`). At the check the run makes
+  after the merge and at the rerun, untracked files aren't checked: an untracked file can make a broken merge pass.
+  A task with a `pr` keeps its PR draft, with no merge offered. The run still never pushes, and the stage map's
+  `READY` and `AWAITING-HUMAN` rows name both ways.
 - **A map session's guard also blocks `quorum-branch merge`.** Like `quorum-branch start`, it is blocked by name or
   by path, quoted or not (a Windows path with backslashes or spaces included), after `VAR=`, `env`, `sudo`,
   `command`, `time` or `nohup`, and a backslash-escaped quote before it (`echo it\'s; quorum-branch merge x`)

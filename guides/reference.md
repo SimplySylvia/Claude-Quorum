@@ -329,9 +329,10 @@ branch, and offers to clear `merge_check`. When a commit there reverts it (a rev
 branch, so `is-merged` alone can't tell), it shows the reverts it found and asks you whether the merge's work is
 still on the default branch, since a revert can itself be reverted; a reverted task's commits still read as merged
 to the sweep and to exit 13, until you revert the revert. Otherwise it offers to run the check again, only while the
-main tree is on the default branch with nothing in `git status --porcelain` (changed tracked files, or untracked
-files that aren't ignored), and otherwise names what it found and stops: the check reads the tree's files, so an
-uncommitted fix, or a new file not yet added, would pass it.
+main tree is on the default branch and has no tracked changes (`git status --porcelain --untracked-files=no` empty,
+the helper's exit-11 rule), and otherwise names the branch or the paths and stops: the check reads the tree's files,
+so an uncommitted fix would pass it. Untracked files aren't checked, at the check the run makes after the merge or
+at the rerun. They stay in the tree, so an untracked file can make a broken merge pass.
 That check is `verify-completion.sh` alone, on the default branch with the merge in it, while the re-proof the run
 starts when the helper exits 4 is the full final proof, on the task's branch, before any merge.
 
