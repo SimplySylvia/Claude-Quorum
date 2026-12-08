@@ -449,6 +449,59 @@ section_line() { section "$1" "$2" | tr '\n' ' ' | tr -s ' '; }
   grep -F '.tasks/<slug>/blind/' "$REPO_ROOT/skills/codify-lesson/SKILL.md" | grep -qF 'not one in an `early-*` file'
 }
 
+# One bullet of a file, as one line with single spaces: from the line that starts with $2 to the line before the
+# next line that starts with "- **" or "## ", so a check on one verdict never reads its neighbour's text.
+bullet() {
+  awk -v b="$2" 'index($0, b) == 1 { f = 1; print; next } f && (/^- \*\*/ || /^## /) { exit } f' "$REPO_ROOT/$1" \
+    | tr '\n' ' ' | tr -s ' '
+}
+
+@test "the friction triager splits CAUSED from CAUSED-LOW" {
+  f=agents/friction-triager.md
+  # CAUSED-LOW comes right after CAUSED and before RELATED in the verdicts.
+  verdicts=$(section "$f" '## Verdicts')
+  caused_at=$(printf '%s\n' "$verdicts" | grep -n -m1 -F -- '- **CAUSED:**' | cut -d: -f1)
+  low_at=$(printf '%s\n' "$verdicts" | grep -n -m1 -F -- '- **CAUSED-LOW:**' | cut -d: -f1)
+  related_at=$(printf '%s\n' "$verdicts" | grep -n -m1 -F -- '- **RELATED:**' | cut -d: -f1)
+  [ -n "$caused_at" ]
+  [ -n "$low_at" ]
+  [ -n "$related_at" ]
+  [ "$caused_at" -lt "$low_at" ]
+  [ "$low_at" -lt "$related_at" ]
+  # CAUSED needs a named fact or step; CAUSED-LOW is reading comfort on a reached goal, and doesn't block.
+  caused=$(bullet "$f" '- **CAUSED:**')
+  for want in 'wrong, missing or misleading fact' 'a step that fails' "can't find"; do
+    [[ "$caused" == *"$want"* ]] || { echo "CAUSED doesn't say: $want"; return 1; }
+  done
+  low=$(bullet "$f" '- **CAUSED-LOW:**')
+  for want in 'reading comfort' '`Result:` is `REACHED`' "doesn't block"; do
+    [[ "$low" == *"$want"* ]] || { echo "CAUSED-LOW doesn't say: $want"; return 1; }
+  done
+  # The tie-break, and the CAUSED-or-RELATED rule kept in its own bullet.
+  tie=$(bullet "$f" '- **CAUSED or CAUSED-LOW.**')
+  for want in "can't tie to a named wrong, missing or misleading fact" 'isn'"'"'t `REACHED`, nothing is CAUSED-LOW'; do
+    [[ "$tie" == *"$want"* ]] || { echo "the tie-break doesn't say: $want"; return 1; }
+  done
+  rule=$(bullet "$f" "- If you can't tell CAUSED from RELATED")
+  [[ "$rule" == *'say so and pick CAUSED'* ]] || { echo "the CAUSED-or-RELATED rule no longer picks CAUSED"; return 1; }
+  [[ "$(section_line "$f" '## Rules')" == *'pick CAUSED'* ]]
+  # The output lists CAUSED-LOW between CAUSED and RELATED, with follow-up drafts.
+  out=$(section "$f" '## Output')
+  o_caused=$(printf '%s\n' "$out" | grep -n -m1 -x 'CAUSED:' | cut -d: -f1)
+  o_low=$(printf '%s\n' "$out" | grep -n -m1 -x 'CAUSED-LOW:' | cut -d: -f1)
+  o_related=$(printf '%s\n' "$out" | grep -n -m1 -x 'RELATED:' | cut -d: -f1)
+  [ -n "$o_caused" ]
+  [ -n "$o_low" ]
+  [ -n "$o_related" ]
+  [ "$o_caused" -lt "$o_low" ]
+  [ "$o_low" -lt "$o_related" ]
+  [[ "$(section_line "$f" '## Output')" == *'follow-up draft for each CAUSED-LOW item'* ]]
+  # The description names both.
+  desc=$(sed -n 3p "$REPO_ROOT/$f")
+  [[ "$desc" == *'CAUSED-LOW'* ]]
+  [[ "$desc" == *'failing or unfindable step'* ]]
+}
+
 @test "the early run starts when the build is done, sliced or not" {
   pre=$(section_line skills/blind-test/steps.md '## 0. Preconditions')
   [[ "$pre" == *'`quorum-plan sliced` fails (one builder built the whole plan), or `quorum-plan next` prints nothing (every step of a sliced plan is built)'* ]]
