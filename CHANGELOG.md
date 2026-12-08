@@ -137,6 +137,9 @@ copy with `/plugin marketplace update`.
   `assets/src/dashboard-demo.sh` prints `<DEST> already exists: pass a new path, for example <DEST>-2, or remove the
   old demo first` and writes nothing, and its help says DEST must not exist yet. Its closing lines add
   `Quorum commands from this checkout: <repo>/bin` and `To use them in a shell: export PATH="<repo>/bin:$PATH"`.
+  Its help adds `To build it again, pass a new path, or remove the old demo folder first.` on its own line after
+  `DEST must not exist yet.` The plan-stage demo's step 3 says its quoting cases are written first and fail until
+  step 2 lands, by design.
 
 - **Clearer helper messages.** `quorum-plan --help` and `-h` print its command list and exit 0, even outside a repo
   or with no plan.md. `quorum-state get` on a KEY that isn't a state key prints `quorum-state: unknown key: KEY` on
@@ -169,6 +172,13 @@ copy with `/plugin marketplace update`.
 - **A step card's fields keep a space in a text dump.** The plan page's step card puts whitespace between each
   field's label and value, so copied or dumped text reads `Kind backend`, not `Kindbackend`; the card looks the
   same.
+
+- **The plan page's charts and fold summaries read as separate words.** The Build waves chart's description is
+  `<n> arrows; every wave is listed below` and no longer repeats the summary line shown above the chart. The words
+  of both charts and of each fold's summary keep a space between them in a text dump and a screen reader's name:
+  the waves chart reads `Wave 1 Wave 2`, not `Wave 1Wave 2`; a step reads `… export command wave 1 · …`; and
+  `Ticket` is followed by a space and its facts. The visible gap is the same; on a narrow pane the wave or the facts
+  can now wrap onto their own line.
 
 ## 0.13.1 (2026-12-01)
 

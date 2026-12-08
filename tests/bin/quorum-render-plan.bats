@@ -1585,6 +1585,42 @@ clean("waves", boxes, edges)
 PY
 }
 
+@test "a fold summary keeps a space between its heading and its facts with the same gap" {
+  needs_chrome
+  needs_node
+  use_visuals
+  long="Replace the legacy writer with an export command"
+  sed -e "s|^1\. \*\*Add the export button\*\*|1. **$long**|" "$VFIX/plan.md" > "$T/plan.md"
+  [ "$(grep -c "$long" "$T/plan.md")" -eq 1 ]
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<'PY'
+def check(summary, head, span, name):
+    kids = summary.kids
+    hs = [n for n, k in enumerate(kids) if not isinstance(k, str) and k.tag == head]
+    ss = [n for n, k in enumerate(kids) if not isinstance(k, str) and k.tag == "span" and k.attrs.get("class") == span]
+    need(len(hs) == 1 and len(ss) == 1 and hs[0] < ss[0], "%s: want one %s then one span.%s" % (name, head, span))
+    between = kids[hs[0] + 1:ss[0]]
+    need(len(between) == 1 and isinstance(between[0], str) and between[0] != "" and between[0].strip() == "",
+         "%s: %r between the %s and the span" % (name, between, head))
+cards = steps()
+need(len(cards) == 4, "want 4 step cards, found %d" % len(cards))
+for c in cards:
+    check(c.elkids()[0], "h3", "waits", c.attrs["id"])
+s1 = norm(cards[0].elkids()[0].text())
+need("export command wave 1" in s1, "step 1's summary reads %r" % s1)
+t = byid("ticket").elkids()[0]
+need(t.tag == "summary", "#ticket's first child is a %s" % t.tag)
+check(t, "h2", "facts", "#ticket")
+facts = norm([k for k in t.elkids() if k.tag == "span"][0].text())
+need(facts != "" and norm(t.text()) == "Ticket " + facts, "the Ticket summary reads %r" % norm(t.text()))
+PY
+  run live gap
+  echo "$output"
+  [ "$status" -eq 0 ]
+}
+
 @test "each step card names its wave and the steps it runs beside" {
   needs_chrome
   use_visuals
@@ -2018,12 +2054,69 @@ flow = [u for u in byid("design").els("ul") if u.attrs.get("aria-labelledby") ==
 need(len(flow) == 1 and len(flow[0].elkids()) == 7, "the Flow list doesn't list all 7 edges")
 order = [e for e in doc.all() if e is svg or e is parts[0] or e is flow[0]]
 need(order == [svg, parts[0], flow[0]], "the Parts and Flow lists aren't after the chart, in that order")
-svg = named("waves-chart", "Build waves", "4 steps in 3 waves · 2 can run in parallel; 2 arrows; every wave is listed below", "Build waves, chart")
+svg = named("waves-chart", "Build waves", "2 arrows; every wave is listed below", "Build waves, chart")
 waves = byid("waves").els("ul")
 need(len(waves) == 1 and [norm(li.text()) for li in waves[0].elkids()] == ["wave 1: steps 1 and 4", "wave 2: step 2", "wave 3: step 3"],
      "the waves list %r" % [[norm(li.text()) for li in u.elkids()] for u in waves])
 order = [e for e in doc.all() if e is svg or e is waves[0]]
 need(order == [svg, waves[0]], "the waves list isn't after the chart")
+PY
+}
+
+@test "the waves chart description gives the arrows and points to the list" {
+  needs_chrome
+  use_visuals
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<'PY'
+import re
+d = norm(byid("waves-chart-desc").text())
+need(d == "2 arrows; every wave is listed below", "the waves description %r" % d)
+need(re.match(r"\d+ arrows?; ", d) and d.endswith("every wave is listed below") and "steps in" not in d, "the waves description %r" % d)
+PY
+  # With step 3 depending on none, one arrow is left: step 2's on step 1.
+  awk '/^3\. /{ f = 1 } f && /^   - Depends on: step 2$/ { sub(/step 2$/, "none"); f = 0 } { print }' "$VFIX/plan.md" > "$T/plan.md"
+  ! cmp -s "$VFIX/plan.md" "$T/plan.md"
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<'PY'
+d = norm(byid("waves-chart-desc").text())
+need(d == "1 arrow; every wave is listed below", "the waves description %r" % d)
+PY
+}
+
+@test "chart text keeps a space between its labels" {
+  needs_chrome
+  use_visuals
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<'PY'
+# The svg in document order as text elements and the loose strings between them.
+def walk(e, out):
+    for k in e.kids:
+        if isinstance(k, str):
+            out.append(k)
+        elif k.tag == "text":
+            out.append(k)
+        else:
+            walk(k, out)
+    return out
+for i in ("flow-chart", "waves-chart"):
+    seq = walk(byid(i), [])
+    texts = [k for k in seq if not isinstance(k, str)]
+    need(len(texts) > 1, "#%s has %d text elements" % (i, len(texts)))
+    for t in texts:
+        c = t.text()
+        need(c != "" and c == c.strip(), "#%s: a text element reads %r" % (i, c))
+    at = [n for n, k in enumerate(seq) if not isinstance(k, str)]
+    for a, b in zip(at, at[1:]):
+        between = "".join(seq[a + 1:b])
+        need(between.strip() == "" and between != "", "#%s: %r and %r have %r between them" % (i, seq[a].text(), seq[b].text(), between))
+w = norm(byid("waves-chart").text())
+need("Wave 1 Wave 2 Wave 3" in w, "the waves chart reads %r" % w)
 PY
 }
 
@@ -2550,7 +2643,7 @@ needs_node() {
 
 # live MODE [ARG]: run CDP_JS's MODE checks on $PAGE in a headless Chrome with its own profile. ARG is the spy mode's
 # width (1280 or 320), the panel mode's run (focus or filter, on the visuals fixture), or the aria-label of a region
-# the reflow mode finds scrolling inside itself (optional); tab, scroll, narrow and keys ignore it. The script kills Chrome when it ends, and after 60 s fails with
+# the reflow mode finds scrolling inside itself (optional); tab, scroll, narrow, keys and gap ignore it. The script kills Chrome when it ends, and after 60 s fails with
 # `chrome timed out`; fd 3 is closed so a left-over process can't hold bats.
 CDP_JS=$(cat <<'JS'
 import { spawn } from 'node:child_process'
@@ -3079,6 +3172,25 @@ if (mode === 'tab') {
     if (r.n === 0) fails.push(`${scheme}: no chart rects to check`)
     for (const b of r.bad) fails.push(`${scheme} (Canvas ${r.canvas}, CanvasText ${r.text}): ${b}`)
   }
+} else if (mode === 'gap') {
+  // At 1280 px each step and the Ticket summary keeps its heading and its facts on one line (their boxes overlap
+  // vertically, as the heading is the larger font), 0.75rem apart within 1 px: the margin of the span allows for the
+  // space between them.
+  await size(1280, 800)
+  await go()
+  const r = await js(`(() => { const rem = parseFloat(getComputedStyle(document.documentElement).fontSize)
+    return { rem, rows: [...document.querySelectorAll('details.step > summary, #ticket > summary')].map(s => {
+      const hd = s.querySelector(':scope > h3, :scope > h2'), sp = s.querySelector(':scope > span.waits, :scope > span.facts')
+      if (hd === null || sp === null) return { name: s.parentElement.id, missing: true }
+      const a = [...hd.getClientRects()].pop(), b = sp.getClientRects()[0]
+      return { name: s.parentElement.id, same: a.top < b.bottom && b.top < a.bottom, gap: b.left - a.right }
+    }) } })()`)
+  if (r.rows.length === 0) fails.push('no step or Ticket summary')
+  for (const row of r.rows) {
+    if (row.missing) fails.push(`${row.name}: no heading or span in its summary`)
+    else if (!row.same) fails.push(`${row.name}: the heading and its span are not on one line at 1280 px`)
+    else if (Math.abs(row.gap - 0.75 * r.rem) > 1) fails.push(`${row.name}: the gap is ${row.gap} px, not ${0.75 * r.rem} within 1 px`)
+  }
 } else fails.push(`unknown mode ${mode}`)
 
 end(fails.length > 0 ? 1 : 0, fails.join('\n'))
@@ -3185,6 +3297,9 @@ need(not [e for e in doc.all() if "contract" in classes(e)], "a contract card fr
 svg = byid("waves-chart")
 bands = [g for g in svg.els("g") if "band" in classes(g)]
 need([(norm(g.text()), "parallel" in classes(g)) for g in bands] == [("Wave 1", False)], "bands %r" % [(norm(g.text()), classes(g)) for g in bands])
+import re
+need(re.search(r"Wave 1\s+1\. Add the page", svg.text()), "the waves chart reads %r" % svg.text())
+need(norm(byid("waves-chart-desc").text()) == "0 arrows; every wave is listed below", "the waves description %r" % norm(byid("waves-chart-desc").text()))
 lines = [norm(p.text()) for p in byid("waves").els("p") if "line" in classes(p)]
 need(lines == ["1 step in 1 wave · none can run in parallel"], "summary %r" % lines)
 w = [norm(e.text()) for e in steps()[0].elkids()[0].els("span") if e.attrs.get("class") == "waits"]

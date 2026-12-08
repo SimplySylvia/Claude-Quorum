@@ -4,7 +4,9 @@
 #   assets/src/dashboard-demo.sh DEST [--stage plan|review|blind|done] [--map]
 #
 # The flags may come before or after DEST; -h or --help prints this help.
-# DEST must not exist yet; it becomes the sales-app fixture, bootstrapped for Quorum, on the branch feat/csv-export
+# DEST must not exist yet.
+# To build it again, pass a new path, or remove the old demo folder first.
+# It becomes the sales-app fixture, bootstrapped for Quorum, on the branch feat/csv-export
 # (main at the plan stage), with a MEDIUM task "csv-export" whose files are what the skills would have saved by then:
 #   plan    PLANNING after plan review round 1: a ticket, a four-step plan revised to answer round 1's two
 #           findings, its plan.html, and the plan question still to come. To draw plan.html again after
@@ -220,7 +222,7 @@ PY
 3. **Tests for quoting and the empty file** — `tests/test_report.py` · requirements: 2, 3
    - Why: eval rows 2 and 3 need a test each, for a name with a comma, one with a quote, and an empty file. It only
      adds test cases in `tests/test_report.py`, a file step 1 doesn't touch, so it can run beside step 1;
-     its quoting cases pass once step 2 lands.
+     its quoting cases are written first and fail until step 2 lands, by design.
    - Depends on: none
    - Reuses: the fixtures in `tests/data/`.
    - Commit: Test export quoting and the empty file
