@@ -180,6 +180,14 @@ copy with `/plugin marketplace update`.
   `Ticket` is followed by a space and its facts. The visible gap is the same; on a narrow pane the wave or the facts
   can now wrap onto their own line.
 
+- **A step card's Reuses and Convention render their Markdown.** Like Why and Trade-off, they go through the page's
+  sanitizing Markdown helper, so a backticked path shows as code, not as literal backticks.
+
+- **A wrapped step title in the Build waves chart is one label.** The chart draws a title that wraps as one SVG
+  `text` with a line per `tspan`, so it copies and reads as one name; the box looks the same. The chart's own title
+  is `Steps by wave`, so a screen reader or a text dump no longer reads `Build waves` twice in a row after the
+  section's heading.
+
 ## 0.13.1 (2026-12-01)
 
 ### Fixed

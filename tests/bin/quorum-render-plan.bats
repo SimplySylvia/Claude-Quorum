@@ -1129,10 +1129,14 @@ need([n for n, _ in f2] == ["Why", "Depends on", "Commit", "Kind", "Files", "Req
 need([n for n, _ in f4] == ["Why", "Depends on", "Commit", "Kind", "Files", "Requirements"], "step 4 fields %r" % [n for n, _ in f4])
 d1, d2, d3 = dict(f1), dict(f2), dict(f3)
 for got, want in ((d1["Why"], "the report needs a route that answers with a file."), (d1["Commit"], "Add the CSV route"),
-                  (d1["Reuses"], "`app/report.py:12` load(path)"), (d1["Convention"], "the standard library csv module, as research.md recommends."),
+                  (d1["Reuses"], "app/report.py:12 load(path)"), (d1["Convention"], "the standard library csv module, as research.md recommends."),
                   (d1["Trade-off"], "slower on large reports, simpler to read."), (d1["Kind"], "backend"),
                   (d2["Depends on"], "step 1"), (d2["Commit"], "Quote fields with the csv writer"), (d2["Kind"], "backend, tests")):
     need(norm(got.text()) == want, "a field says %r, want %r" % (norm(got.text()), want))
+# Reuses and Convention render their Markdown, as Why and Trade-off do: the backticked path is code, not literal backticks.
+codes = [norm(c.text()) for c in d1["Reuses"].els("code")]
+need(codes == ["app/report.py:12"], "Reuses code spans %r" % codes)
+need("`" not in d1["Reuses"].text() and "`" not in d1["Convention"].text(), "a backtick is left in Reuses or Convention")
 def items(dd):
     uls = dd.elkids()
     need(len(uls) == 1 and uls[0].tag == "ul" and all(li.tag == "li" for li in uls[0].elkids()), "not one ul of li: %r" % norm(dd.text()))
@@ -1574,13 +1578,16 @@ PY
 $CHART_PY
 lanes, boxes, edges = chart("waves-chart")
 b = step_box(boxes, 1)
-title = b["texts"][:-1]
-need(" ".join(title) == "1. $long", "step 1's box reads %r" % b["texts"])
-need(len(title) > 1 and all(len(t) <= 40 for t in title), "step 1's title lines %r" % title)
-need(b["texts"][-1] == "frontend, backend", "step 1's kinds line %r" % b["texts"][-1])
+need(b["texts"] == ["1. $long", "frontend, backend"], "step 1's box reads %r" % b["texts"])
 svg = byid("waves-chart")
 names = [t for g in svg.els("g") if "node" in classes(g) for t in g.elkids() if t.tag == "text" and "name" in classes(t)]
-need(len(names) == len(title) + 3, "the title lines aren't all drawn as names: %r" % [norm(t.text()) for t in names])
+need(len(names) == 4, "want one name text per step box, found %d" % len(names))
+# The wrapped title is one text with a tspan per line, so it copies and reads as one label.
+title = [norm(t.text()) for t in names[0].elkids() if t.tag == "tspan"]
+need(" ".join(title) == "1. $long", "step 1's title lines %r" % title)
+need(len(title) > 1 and all(len(t) <= 40 for t in title), "step 1's title lines %r" % title)
+ys = [int(t.attrs["y"]) for t in names[0].elkids() if t.tag == "tspan"]
+need(ys == sorted(set(ys)) and int(names[0].attrs["y"]) == ys[0], "step 1's title lines aren't one under another: %r" % ys)
 clean("waves", boxes, edges)
 PY
 }
@@ -2054,7 +2061,7 @@ flow = [u for u in byid("design").els("ul") if u.attrs.get("aria-labelledby") ==
 need(len(flow) == 1 and len(flow[0].elkids()) == 7, "the Flow list doesn't list all 7 edges")
 order = [e for e in doc.all() if e is svg or e is parts[0] or e is flow[0]]
 need(order == [svg, parts[0], flow[0]], "the Parts and Flow lists aren't after the chart, in that order")
-svg = named("waves-chart", "Build waves", "2 arrows; every wave is listed below", "Build waves, chart")
+svg = named("waves-chart", "Steps by wave", "2 arrows; every wave is listed below", "Build waves, chart")
 waves = byid("waves").els("ul")
 need(len(waves) == 1 and [norm(li.text()) for li in waves[0].elkids()] == ["wave 1: steps 1 and 4", "wave 2: step 2", "wave 3: step 3"],
      "the waves list %r" % [[norm(li.text()) for li in u.elkids()] for u in waves])
