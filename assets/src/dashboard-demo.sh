@@ -218,7 +218,8 @@ PY
    - Commit: Quote export fields with csv.writer
    - Kind: backend
 3. **Tests for quoting and the empty file** — `tests/test_report.py` · requirements: 2, 3
-   - Why: eval rows 2 and 3 need a test each, for a name with a comma, one with a quote, and an empty file.
+   - Why: eval rows 2 and 3 need a test each, for a name with a comma, one with a quote, and an empty file. It only
+     adds test cases in `tests/test_report.py`, a file step 1 doesn't touch, so it can run beside step 1.
    - Depends on: none
    - Reuses: the fixtures in `tests/data/`.
    - Commit: Test export quoting and the empty file
@@ -238,6 +239,7 @@ PY
 
 ## Flow
 - shell (frontend, existing) -> export command (backend, new, step 1): report.py export
+- spreadsheet (frontend, existing) -> export command: GET /export.csv while report.py export --serve runs
 - export command -> sales data (data, existing): load(DATA_FILE)
 - export command -> csv writer (backend, existing, step 2): quotes every field
 

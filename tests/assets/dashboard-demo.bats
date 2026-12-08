@@ -66,11 +66,12 @@ state() { CLAUDE_PROJECT_DIR="$DEMO/$1" "$BIN/quorum-state" --task csv-export "$
   run "$SCRIPT" "$DEMO/plan" --stage plan
   [ "$status" -eq 0 ]
   t="$DEMO/plan/.tasks/csv-export"
-  # the three edges, with frontend, backend and data kinds on their first mentions
+  # the four edges, with frontend, backend and data kinds on their first mentions
   grep -qxF -- '- shell (frontend, existing) -> export command (backend, new, step 1): report.py export' "$t/plan.md"
   grep -qxF -- '- export command -> sales data (data, existing): load(DATA_FILE)' "$t/plan.md"
+  grep -qxF -- '- spreadsheet (frontend, existing) -> export command: GET /export.csv while report.py export --serve runs' "$t/plan.md"
   grep -qxF -- '- export command -> csv writer (backend, existing, step 2): quotes every field' "$t/plan.md"
-  [ "$(awk '/^## Flow$/ { f = 1; next } /^## / { f = 0 } f && / -> / { n++ } END { print n + 0 }' "$t/plan.md")" = 3 ]
+  [ "$(awk '/^## Flow$/ { f = 1; next } /^## / { f = 0 } f && / -> / { n++ } END { print n + 0 }' "$t/plan.md")" = 4 ]
   [ "$(sed -n '/^## Contract$/,/^## /s/^- \*\*Endpoint:\*\* //p' "$t/plan.md")" = "GET /export.csv" ]
   grep -qxF -- '- **Response (backend):** the rows as CSV with a header row' "$t/plan.md"
   # the endpoint is the export command's, as step 1 says, so the Contract and the steps describe one export
@@ -81,6 +82,18 @@ state() { CLAUDE_PROJECT_DIR="$DEMO/$1" "$BIN/quorum-state" --task csv-export "$
   [ "$(awk '/^1\. /, /^2\. /' "$t/plan.md" | grep -c '^   - Kind: backend$')" = 1 ]
   [ "$(awk -F'\t' '$4 == "app/export_cli.py" { print $1 }' "$t/files.tsv")" = "A" ]
   [ ! -e "$DEMO/plan/app/export_cli.py" ]
+}
+
+@test "the plan demo flow and contract name the same export and step 3 says why it runs beside step 1" {
+  run "$SCRIPT" "$DEMO/plan" --stage plan
+  [ "$status" -eq 0 ]
+  t="$DEMO/plan/.tasks/csv-export"
+  # one Flow edge names the served export the Contract and step 1 describe
+  [ "$(awk '/^## Flow$/ { f = 1; next } /^## / { f = 0 } f && / -> / && /--serve/ && /GET \/export\.csv/ { n++ } END { print n + 0 }' "$t/plan.md")" = 1 ]
+  # step 3's Why says why it can run beside step 1
+  step3=$(awk '/^3\. /, /^4\. /' "$t/plan.md" | tr '\n' ' ')
+  [ "${step3/can run beside step 1/}" != "$step3" ]
+  [ "${step3/"a file step 1 doesn't touch"/}" != "$step3" ]
 }
 
 @test "plan: the task has a rendered plan.html and --help names it" {
