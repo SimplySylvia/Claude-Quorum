@@ -142,8 +142,8 @@ Report file: `.tasks/<slug>/blind/triage-<run>.md`.
 ## 4. Route
 
 Collect the blocking problems: every `[IMPORTANT]` from the security pass and the accessibility pass, every
-`BLOCKER:` line from the blind test, and every `CAUSED` item from the triage. Other friction doesn't block:
-`CAUSED-LOW` items never block and never count toward the halt.
+`BLOCKER:` line from the blind test, and every `CAUSED` item (not `CAUSED-LOW`) from the triage. Other friction
+doesn't block: `CAUSED-LOW` items never block and never count toward the halt.
 
 - **None:** go to the summary (step 5).
 - **Some, and `blind_runs` is 1:** push each one to `pending_findings` as one line, for example
@@ -180,14 +180,20 @@ record` printed to stderr, if it printed one.
 4. **Changes:** `git diff --stat <base_sha>..HEAD` and `git log --oneline <base_sha>..HEAD`.
 5. **Verdict:** "Waiting for your review." Name the files most worth a human's time and why. For HIGH, say an
    architectural sign-off is required.
-6. To consider separately: the proof's **Unrequested** code, the triage's CAUSED-LOW, RELATED and DATA-GAP items with its follow-up drafts (offer to file
-   them where the user tracks work, and file nothing without a yes), the accessibility pass's "Needs a human"
-   list, and non-blocking review findings.
+6. To consider separately: the proof's **Unrequested** code, the CAUSED-LOW, RELATED and DATA-GAP items and their
+   follow-up drafts from every triage file of the task (`blind/triage-<n>.md` and `blind/early-triage-<n>.md`), not
+   only the newest, grouped by file, each group headed by its file name, latest run first: the `triage-<n>.md` files
+   from the highest `<n>` down, then the `early-triage-<n>.md` files from the highest `<n>` down (numbers compared as
+   numbers); an item that repeats is listed under each file it appears in (offer to file them where the user tracks
+   work, and file nothing without a yes), the accessibility pass's "Needs a human" list, and non-blocking review
+   findings.
 
-After a skipped run the blind report is `blind/early-<n>.md` and the triage is `blind/early-triage-<n>.md`, `<n>` the
-newest early run: item 2 says the later blind user was skipped and names that report, and item 6 takes the
-CAUSED-LOW, RELATED and DATA-GAP items and the follow-up drafts from that triage (it exists only when the early
-report had `FRICTION:` lines).
+After a skipped run the blind report is `blind/early-<n>.md`, `<n>` the newest early run: item 2 says the later blind
+user was skipped and names that report, and item 6 takes the CAUSED-LOW, RELATED and DATA-GAP items and their
+follow-up drafts from every triage file of the task, not only the newest, grouped by file, each group headed by its
+file name, latest run first: the `triage-<n>.md` files from the highest `<n>` down, then the `early-triage-<n>.md`
+files from the highest `<n>` down (numbers compared as numbers); an item that repeats is listed under each file it
+appears in (an early triage exists only when its report had `FRICTION:` lines).
 
 Then `quorum-state set status AWAITING-HUMAN` and `quorum-active-task --clear`. Suggest lessons, then
 `/quorum:pr-draft`.

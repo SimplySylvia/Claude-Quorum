@@ -463,15 +463,54 @@ subsection() {
   done
   # The later run's routing blocks on CAUSED items, never on CAUSED-LOW, and its log block counts them apart.
   route=$(section_line "$steps" '## 4. Route')
-  for want in 'every `CAUSED` item from the triage' '`CAUSED-LOW` items never block and never count toward the halt' \
-    'with `CAUSED-LOW` counted separately'; do
+  for want in 'every `CAUSED` item (not `CAUSED-LOW`) from the triage' \
+    '`CAUSED-LOW` items never block and never count toward the halt' 'with `CAUSED-LOW` counted separately'; do
     [[ "$route" == *"$want"* ]] || { echo "section 4 doesn't say: $want"; return 1; }
   done
   # The summary offers CAUSED-LOW items as follow-ups, after a later run and after a skipped one.
   summary=$(section_line "$steps" '## 5. Stage 8 summary')
-  for want in 'CAUSED-LOW, RELATED and DATA-GAP items with its follow-up drafts' 'takes the CAUSED-LOW, RELATED and DATA-GAP items'; do
+  for want in 'the CAUSED-LOW, RELATED and DATA-GAP items and their follow-up drafts from every triage file' \
+    'takes the CAUSED-LOW, RELATED and DATA-GAP items'; do
     [[ "$summary" == *"$want"* ]] || { echo "the summary doesn't say: $want"; return 1; }
   done
+}
+
+@test "the blind-test Route names CAUSED-LOW as excluded in its first sentence" {
+  # Section 4's lines after its heading (so the heading's "4." isn't read), cut at the first full stop.
+  body=$(section skills/blind-test/steps.md '## 4. Route' | sed 1d | tr '\n' ' ' | tr -s ' ')
+  first=${body%%. *}
+  [ "$first" != "$body" ] || { echo "section 4 has no full stop"; return 1; }
+  for want in 'every `CAUSED` item' 'CAUSED-LOW'; do
+    [[ "$first" == *"$want"* ]] || { echo "section 4's first sentence doesn't say: $want"; return 1; }
+  done
+}
+
+@test "the blind-test summary gathers follow-ups from every triage file grouped by file newest first" {
+  summary=$(section skills/blind-test/steps.md '## 5. Stage 8 summary')
+  # Item 6 ends where the skipped-run paragraph starts; that paragraph ends at the status line.
+  item6=$(printf '%s\n' "$summary" | awk '/^6\. To consider separately/ { f = 1 } /^After a skipped run/ { exit } f' \
+    | tr '\n' ' ' | tr -s ' ')
+  skipped=$(printf '%s\n' "$summary" | awk '/^After a skipped run/ { f = 1 } /^Then `quorum-state set status/ { exit } f' \
+    | tr '\n' ' ' | tr -s ' ')
+  [ -n "$item6" ] && [ -n "$skipped" ] || { echo "item 6 or the skipped-run paragraph is missing"; return 1; }
+  latest='the `triage-<n>.md` files from the highest `<n>` down'
+  early='then the `early-triage-<n>.md` files from the highest `<n>` down'
+  for name in item6 skipped; do
+    text=${!name}
+    for want in 'early-triage-' 'triage-<n>.md' 'every triage file' 'not only the newest' 'grouped by file' \
+      'each group headed by its file name' 'numbers compared as numbers' 'listed under each file it appears in'; do
+      [[ "$text" == *"$want"* ]] || { echo "$name doesn't say: $want"; return 1; }
+    done
+    # The later runs' triages come first, then the early ones.
+    [[ "$text" == *"$latest"*"$early"* ]] || { echo "$name doesn't put the triage files before the early ones"; return 1; }
+  done
+  # The skipped-run paragraph repeats item 6's grouping word for word, and names no single triage.
+  group=${item6#*grouped by file}
+  group="grouped by file${group%%it appears in*}it appears in"
+  [[ "$skipped" == *"$group"* ]] || { echo "the skipped-run paragraph doesn't repeat: $group"; return 1; }
+  [[ "$skipped" != *'the triage is'* ]] || { echo "the skipped-run paragraph still names one triage"; return 1; }
+  [[ "$skipped" == *'an early triage exists only when its report had `FRICTION:` lines'* ]] \
+    || { echo "the skipped-run paragraph lost the FRICTION note"; return 1; }
 }
 
 # One bullet of a file, as one line with single spaces: from the line that starts with $2 to the line before the
@@ -595,8 +634,8 @@ bullet() {
   incr_at=$(grep -n -m1 -F 'quorum-state incr blind_runs' "$steps" | cut -d: -f1)
   [ "$at" -lt "$set_at" ]
   [ "$at" -lt "$incr_at" ]
-  # The summary after a skip takes the early run's report and triage.
-  [[ "$(section_line skills/blind-test/steps.md '## 5. Stage 8 summary')" == *'After a skipped run the blind report is `blind/early-<n>.md` and the triage is `blind/early-triage-<n>.md`'* ]]
+  # The summary after a skip takes the early run's report, and its follow-ups from every triage file.
+  [[ "$(section_line skills/blind-test/steps.md '## 5. Stage 8 summary')" == *'After a skipped run the blind report is `blind/early-<n>.md`, `<n>` the newest early run'* ]]
 }
 
 @test "pending findings record no round while round is 0" {
