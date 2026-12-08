@@ -1,6 +1,6 @@
 schema_version: "1.1"
 name: friction-triager-sorts
-description: "The friction triager marks the change's bug CAUSED with the code line, the thin sample data DATA-GAP, and the README note RELATED or UNRELATED."
+description: "The friction triager marks the change's bug CAUSED with the code line, the thin sample data DATA-GAP, the README note RELATED or UNRELATED, the change's dense but correct doc paragraph CAUSED-LOW, and its wrong doc fact CAUSED."
 tags: [blind]
 context:
   scaffold_script: scaffold.sh
