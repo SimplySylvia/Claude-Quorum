@@ -79,6 +79,8 @@ export type Blind = {
   a11y: number | null
   security: number | null
   caused: number | null
+  // the triage's CAUSED-LOW items, which never block; null with no triage report
+  low: number | null
 }
 
 // One numbered requirement of rd.md, by its short name.

@@ -8,7 +8,7 @@ import {
   requirementState, roleOf,
   roundReviewers, slugFromHead, spendOf, stageFor, stageOf, stages, tokenCount,
   keptFindings, countPlanSteps, normalizePath, modelMismatches, choiceLabel, nextCommand, openByDefault, problemsOf, splitTicket, ago, isReviewId, latestRun, liveReview, shortRange,
-  plural, voterNext, parseFileList, parsePlanSteps, editPath, unmetNote, checksRow,
+  plural, voterNext, parseFileList, parsePlanSteps, editPath, unmetNote, checksRow, blindSummary,
 } from '../../hooks/dashboard/task'
 import {
   awaitingFrom, awaitingOf, cellWidth, changeHeader, confidenceRow, cutChain, cutEnd, cutMiddle, disputeDrops, footprint, glue, iconsOn, isBigTree, markText, markWords, repoPath, roundKept, isEditShown, runEnds, splitLoc, stepFindings, stepRows, trackFindings, treeHeader, treeRows, wrap,
@@ -124,6 +124,38 @@ CAUSED:
 
 RELATED:
 - "no example" — help text predates this change
+`
+// One CAUSED item and two CAUSED-LOW items, under headers with trailing spaces (two after CAUSED:, one after CAUSED-LOW:).
+const TRIAGE_LOW = `Triage: export-csv, 4 friction items
+
+CAUSED:${'  '}
+- "no progress shown" — app/cli.py:12: the new command prints nothing
+
+CAUSED-LOW:${' '}
+- "the help is dense" — app/cli.py:20: long, but every fact in it is right
+- "the title wraps" — app/cli.py:21: shown in full in the README
+
+RELATED:
+- "no example" — help text predates this change
+`
+// Nothing caused, as a bare none line, and two CAUSED-LOW items.
+const LOW_ONLY = `Triage: export-csv, 2 friction items
+
+CAUSED:
+none
+
+CAUSED-LOW:
+- "the help is dense" — app/cli.py:20: long, but every fact in it is right
+- "the title wraps" — app/cli.py:21: shown in full in the README
+`
+// Both sections hold only a none item, written as a list item.
+const NONE_BOTH = `Triage: export-csv, 0 friction items
+
+CAUSED:
+- none. nothing traced
+
+CAUSED-LOW:
+- None.
 `
 
 const BAND = {
@@ -452,13 +484,29 @@ describe('task helpers', () => {
 
   test('reads a blind run and names reviewers by persona', () => {
     expect(parseBlind(1, { blind: BLIND, triage: TRIAGE })).toEqual({
-      run: 1, result: 'NOT REACHED', blockers: 1, friction: 2, a11y: null, security: null, caused: 1,
+      run: 1, result: 'NOT REACHED', blockers: 1, friction: 2, a11y: null, security: null, caused: 1, low: 0,
     })
     expect(roleOf('code-reviewer', 'Persona: Architecture, Security & Drift Hunter. Task: x')).toBe('architecture')
     expect(roleOf('code-reviewer', 'Mode: plan. Persona: Test Adequacy Hunter, plan mode. Task: x')).toBe('tests')
     expect(roleOf('spec-reviewer', 'Persona: Spec Improver. Task: x')).toBe('improver')
     expect(roleOf('verifier-voter', 'Task: x')).toBe('voter')
     expect(roleOf('builder', 'Task: x')).toBe('builder')
+  })
+
+  test('parseBlind counts CAUSED and CAUSED-LOW apart', () => {
+    const counts = (triage?: string) => {
+      const b = parseBlind(2, { triage })
+      return { caused: b.caused, low: b.low }
+    }
+    expect(counts(TRIAGE_LOW)).toEqual({ caused: 1, low: 2 })
+    expect(counts(LOW_ONLY)).toEqual({ caused: 0, low: 2 })
+    expect(counts(NONE_BOTH)).toEqual({ caused: 0, low: 0 })
+    // A triage from before CAUSED-LOW: no section, so 0; no triage report, so null.
+    expect(counts(TRIAGE)).toEqual({ caused: 1, low: 0 })
+    expect(counts(undefined)).toEqual({ caused: null, low: null })
+    // CAUSED-LOW never blocks: a reached run with only low items is clean.
+    const reached = { run: 2, result: 'REACHED', blockers: 0, friction: 2, a11y: null, security: null, caused: 0, low: 2 }
+    expect(blindSummary(reached).isClean).toBe(true)
   })
 
   test('a round expects the reviewers its tier gets, plus any conditional one that replied', () => {
@@ -4657,7 +4705,7 @@ test('a value stored by the previous shape is dropped, not misread', async ($, o
     return old[key] === undefined ? r : { value: { value: { shape: tag, value: old[key] }, version: r.value.version } }
   }
   const register = on as unknown as (event: string, matcher: unknown, hook: unknown) => void
-  register('state.get', { plugin: 'quorum', key: 'task' }, stand('task', 'task-17'))
+  register('state.get', { plugin: 'quorum', key: 'task' }, stand('task', 'task-18'))
   register('state.get', { plugin: 'quorum', key: 'reviews' }, stand('reviews', 'reviews-2'))
   const reviewing = {
     '.git/HEAD': 'ref: refs/heads/main\n',
@@ -4686,7 +4734,7 @@ test('a value stored by the previous shape is dropped, not misread', async ($, o
   expect(snapshot).toBeDefined()
   expect(running).toBeDefined()
 
-  // (a) A task stored under task-17, with no task on disk: declined, so the band is the engine's.
+  // (a) A task stored under task-18, with no task on disk: declined, so the band is the engine's.
   await reload($, files, { '.git/HEAD': 'ref: refs/heads/main\n' })
   old.task = snapshot
   await $.tool.call({ tool: 'Write', file_path: '/repo/.tasks/export-csv/state.md', content: '' })
@@ -4731,6 +4779,18 @@ function atHandoff(o: Handoff = {}): Record<string, string> {
 }
 const ONE_IMPORTANT = survivorsMd(impAt('app/report.py:3', 'Low contrast'))
 const blindButton = async (pane: Drawn) => pane.find({ type: 'Button', key: BLIND_FOLD })
+const blindLabel = async (pane: Drawn) => (await blindButton(pane))?.props?.label
+// Swaps the project's files for `next` and mounts at `at`: the Blind test row's text, the Buttons' keys in order, every
+// Text, and the colour of a part of the row.
+async function lookBlind($: Engine, files: Record<string, string>, next: Record<string, string>, at: typeof ON_TERMINAL | typeof AT_80 | typeof AT_100 = AT_80) {
+  await reload($, files, next)
+  const pane = await $.ui.mount(at)
+  const row = (await blindButton(pane))?.text
+  const buttons = (await pane.findAll({ type: 'Button' })).map(b => b.key ?? '')
+  const all = await texts(pane)
+  const color = async (text: string) => (await partOf(pane, BLIND_FOLD, text))?.props?.color
+  return { pane, row, buttons, all, color }
+}
 
 test('at the handoff the Now card shows the last blind run as one row that opens', async ($, on) => {
   const files: Record<string, string> = atHandoff()
@@ -4745,18 +4805,9 @@ test('at the handoff the Now card shows the last blind run as one row that opens
   on('process.run', () => { throw new Error('gh: command not found') })
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   const CLEAN = 'run 2 · reached · 0 blockers · 0 caused'
-  const look = async (next: Record<string, string>, at: typeof ON_TERMINAL | typeof AT_80 = AT_80) => {
-    await reload($, files, next)
-    const pane = await $.ui.mount(at)
-    const row = (await blindButton(pane))?.text
-    const buttons = (await pane.findAll({ type: 'Button' })).map(b => b.key ?? '')
-    const all = await texts(pane)
-    const color = async (text: string) => (await partOf(pane, BLIND_FOLD, text))?.props?.color
-    return { pane, row, buttons, all, color }
-  }
 
   // Clean, with no PR known: folded, in success, after the "Every stage is done" line and before the steps fold.
-  let v = await look(atHandoff())
+  let v = await lookBlind($, files, atHandoff())
   expect(v.row).toBe(`▸ Blind test  ${CLEAN}`)
   expect(await v.color(CLEAN)).toBe('success')
   const done = v.all.indexOf('Every stage is done.')
@@ -4766,13 +4817,13 @@ test('at the handoff the Now card shows the last blind run as one row that opens
   expect(v.all.findIndex(x => /^. Blind user/.test(x))).toBe(-1)
   await v.pane.unmount()
   // At 50 columns the row fits the card and keeps its start.
-  v = await look(atHandoff(), ON_TERMINAL)
+  v = await lookBlind($, files, atHandoff(), ON_TERMINAL)
   const clean50 = v.row ?? ''
   expect(cols(clean50)).toBeLessThanOrEqual(46)
   expect(clean50.startsWith('▸ Blind test  run 2 ·')).toBe(true)
   await v.pane.unmount()
   // With a PR known the done line goes, and the row sits directly under the Now title.
-  v = await look(atHandoff({ extra: 'pr: https://github.com/o/r/pull/42\n' }))
+  v = await lookBlind($, files, atHandoff({ extra: 'pr: https://github.com/o/r/pull/42\n' }))
   expect(v.all.indexOf('Every stage is done.')).toBe(-1)
   const title = v.all.findIndex(x => x.startsWith('Now · '))
   expect(v.all.slice(title + 1, v.all.indexOf(v.row ?? ''))).toEqual(['Now · ', 'Waiting for you'])
@@ -4791,13 +4842,13 @@ test('at the handoff the Now card shows the last blind run as one row that opens
     { o: { blind: null }, text: 'run 2 · no report · 0 blockers · 0 caused', opened: [/^○ Blind user\s+no report$/, /^✓ Friction triage\s+nothing caused by this change$/], absent: [] },
   ]
   for (const w of warnings) {
-    v = await look(atHandoff(w.o))
+    v = await lookBlind($, files, atHandoff(w.o))
     expect(v.row).toBe(`▾ Blind test  ${w.text}`)
     expect(await v.color(w.text)).toBe('warning')
     for (const re of w.opened) expect(v.all.some(x => re.test(x))).toBe(true)
     for (const re of w.absent) expect(v.all.some(x => re.test(x))).toBe(false)
     await v.pane.unmount()
-    v = await look(atHandoff(w.o), ON_TERMINAL)
+    v = await lookBlind($, files, atHandoff(w.o), ON_TERMINAL)
     const drawn = v.row ?? ''
     expect(cols(drawn)).toBeLessThanOrEqual(46)
     expect(drawn.startsWith('▾ Blind test  run 2 ·')).toBe(true)
@@ -4808,14 +4859,14 @@ test('at the handoff the Now card shows the last blind run as one row that opens
 
   // No row for a LOW task, with no blind run, or in the blind-test stage itself.
   for (const o of [{ risk: 'LOW' }, { runs: 0 }, { status: 'BLIND-TEST' }]) {
-    v = await look(atHandoff(o))
+    v = await lookBlind($, files, atHandoff(o))
     expect(v.row).toBeUndefined()
     await v.pane.unmount()
   }
 
   // A press opens a clean run: its blind user and triage rows, and an accessibility row since a11y-2.md exists,
   // with no security row since security-2.md doesn't. The open state is stored under export-csv:blind.
-  v = await look(atHandoff({ a11y: NOTHING_KEPT }))
+  v = await lookBlind($, files, atHandoff({ a11y: NOTHING_KEPT }))
   expect(v.row).toBe(`▸ Blind test  ${CLEAN}`)
   await v.pane.press({ key: BLIND_FOLD })
   expect((await blindButton(v.pane))?.text).toBe(`▾ Blind test  ${CLEAN}`)
@@ -4829,10 +4880,10 @@ test('at the handoff the Now card shows the last blind run as one row that opens
   expect(last?.value?.[BLIND_FOLD]).toBe(true)
   // Per task: another task's clean run is folded, and back on this one it is still open.
   const other = JSON.parse(JSON.stringify(atHandoff()).split('export-csv').join('export-pdf')) as Record<string, string>
-  v = await look(other)
+  v = await lookBlind($, files, other)
   expect((await v.pane.find({ type: 'Button', key: 'export-pdf:blind' }))?.text).toBe(`▸ Blind test  ${CLEAN}`)
   await v.pane.unmount()
-  v = await look(atHandoff())
+  v = await lookBlind($, files, atHandoff())
   expect(v.row).toBe(`▾ Blind test  ${CLEAN}`)
   await v.pane.unmount()
 })
@@ -4842,35 +4893,97 @@ test('the blind test row is a Button labelled in words', async ($, on) => {
   world(on, files)
   on('process.run', () => { throw new Error('gh: command not found') })
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
-  const label = async (pane: Drawn) => (await blindButton(pane))?.props?.label
   let pane = await $.ui.mount(ON_TERMINAL)
   expect((await blindButton(pane))?.type).toBe('Button')
-  expect(await label(pane)).toBe('Blind test, run 2, reached the goal, 0 blockers, 0 caused, folded')
+  expect(await blindLabel(pane)).toBe('Blind test, run 2, reached the goal, 0 blockers, 0 caused, folded')
   await pane.press({ key: BLIND_FOLD })
-  expect(await label(pane)).toBe('Blind test, run 2, reached the goal, 0 blockers, 0 caused, open')
+  expect(await blindLabel(pane)).toBe('Blind test, run 2, reached the goal, 0 blockers, 0 caused, open')
   await pane.unmount()
 
   // The label keeps its usual order, the reports' counts last; the row opens by itself.
   await reload($, files, atHandoff({ a11y: ONE_IMPORTANT, security: ONE_IMPORTANT }))
   pane = await $.ui.mount(ON_TERMINAL)
-  expect(await label(pane)).toBe('Blind test, run 2, reached the goal, 0 blockers, 0 caused, 1 accessibility IMPORTANT, 1 security IMPORTANT, open')
+  expect(await blindLabel(pane)).toBe('Blind test, run 2, reached the goal, 0 blockers, 0 caused, 1 accessibility IMPORTANT, 1 security IMPORTANT, open')
   await pane.unmount()
   await reload($, files, atHandoff({ triage: null }))
   pane = await $.ui.mount(ON_TERMINAL)
-  expect(await label(pane)).toBe('Blind test, run 2, reached the goal, 0 blockers, triage: no report, open')
+  expect(await blindLabel(pane)).toBe('Blind test, run 2, reached the goal, 0 blockers, triage: no report, open')
   await pane.unmount()
   await reload($, files, atHandoff({ blind: BLIND, triage: TRIAGE }))
   pane = await $.ui.mount(ON_TERMINAL)
-  expect(await label(pane)).toBe('Blind test, run 2, did not reach the goal, 1 blocker, 1 caused, open')
+  expect(await blindLabel(pane)).toBe('Blind test, run 2, did not reach the goal, 1 blocker, 1 caused, open')
   await pane.unmount()
   await reload($, files, atHandoff({ blind: null }))
   pane = await $.ui.mount(ON_TERMINAL)
-  expect(await label(pane)).toBe('Blind test, run 2, no report, 0 blockers, 0 caused, open')
+  expect(await blindLabel(pane)).toBe('Blind test, run 2, no report, 0 blockers, 0 caused, open')
   // A press toggles it.
   await pane.press({ key: BLIND_FOLD })
-  expect(await label(pane)).toBe('Blind test, run 2, no report, 0 blockers, 0 caused, folded')
+  expect(await blindLabel(pane)).toBe('Blind test, run 2, no report, 0 blockers, 0 caused, folded')
   expect((await blindButton(pane))?.text.startsWith('▸ Blind test  ')).toBe(true)
   await pane.unmount()
+})
+
+test('the Blind test row adds a low count that never makes the run unclean', async ($, on) => {
+  const files: Record<string, string> = atHandoff()
+  world(on, files)
+  on('process.run', () => { throw new Error('gh: command not found') })
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  const LOW = 'run 2 · reached · 0 blockers · 0 caused · 2 low'
+  const CAUSED_LOW = 'run 2 · 1 caused · reached · 0 blockers · 2 low'
+
+  // Only CAUSED-LOW items: clean, so folded and in success, the low count last.
+  let v = await lookBlind($, files, atHandoff({ triage: LOW_ONLY }))
+  expect(v.row).toBe(`▸ Blind test  ${LOW}`)
+  expect(await v.color(LOW)).toBe('success')
+  expect(await blindLabel(v.pane)).toBe('Blind test, run 2, reached the goal, 0 blockers, 0 caused, 2 low, folded')
+  await v.pane.unmount()
+
+  // A CAUSED item too: in warning and open by itself, the caused part first and the low count still last.
+  v = await lookBlind($, files, atHandoff({ triage: TRIAGE_LOW }))
+  expect(v.row).toBe(`▾ Blind test  ${CAUSED_LOW}`)
+  expect(await v.color(CAUSED_LOW)).toBe('warning')
+  expect(await blindLabel(v.pane)).toBe('Blind test, run 2, reached the goal, 0 blockers, 1 caused, 2 low, open')
+  await v.pane.unmount()
+  // The opened triage line is cut at 80 columns, so it is read at 100: its mark comes from the caused item alone.
+  v = await lookBlind($, files, atHandoff({ triage: TRIAGE_LOW }), AT_100)
+  expect(v.all.some(x => /^✗ Friction triage\s+1 item caused by this change · 2 low, not blocking$/.test(x))).toBe(true)
+  await v.pane.unmount()
+
+  // The low words come right after the caused words, before the reports' counts.
+  v = await lookBlind($, files, atHandoff({ triage: LOW_ONLY, a11y: ONE_IMPORTANT, security: ONE_IMPORTANT }))
+  expect(await blindLabel(v.pane)).toBe('Blind test, run 2, reached the goal, 0 blockers, 0 caused, 2 low, 1 accessibility IMPORTANT, 1 security IMPORTANT, open')
+  await v.pane.unmount()
+
+  // At 50 columns each row fits the card and keeps its start, and the caused part survives the cut.
+  v = await lookBlind($, files, atHandoff({ triage: LOW_ONLY }), ON_TERMINAL)
+  expect(cols(v.row ?? '')).toBeLessThanOrEqual(46)
+  expect((v.row ?? '').startsWith('▸ Blind test  run 2 ·')).toBe(true)
+  await v.pane.unmount()
+  v = await lookBlind($, files, atHandoff({ triage: TRIAGE_LOW }), ON_TERMINAL)
+  expect(cols(v.row ?? '')).toBeLessThanOrEqual(46)
+  expect((v.row ?? '').startsWith('▾ Blind test  run 2 ·')).toBe(true)
+  expect(v.row).toContain('1 caused')
+  await v.pane.unmount()
+
+  // With no CAUSED-LOW items, or no triage report, the row and its label are as before.
+  v = await lookBlind($, files, atHandoff())
+  expect(v.row).toBe('▸ Blind test  run 2 · reached · 0 blockers · 0 caused')
+  expect(await blindLabel(v.pane)).toBe('Blind test, run 2, reached the goal, 0 blockers, 0 caused, folded')
+  await v.pane.unmount()
+  v = await lookBlind($, files, atHandoff({ triage: null }))
+  expect(v.row).toBe('▾ Blind test  run 2 · triage: no report · reached · 0 blockers')
+  expect(await blindLabel(v.pane)).toBe('Blind test, run 2, reached the goal, 0 blockers, triage: no report, open')
+  await v.pane.unmount()
+
+  // Last, since a press stores the fold's state for the task: the clean low-only run opened, at 100 columns, shows a
+  // ticked triage line with the low count; a second press folds it again.
+  v = await lookBlind($, files, atHandoff({ triage: LOW_ONLY }), AT_100)
+  await v.pane.press({ key: BLIND_FOLD })
+  expect((await blindButton(v.pane))?.text).toBe(`▾ Blind test  ${LOW}`)
+  expect((await texts(v.pane)).some(x => /^✓ Friction triage\s+nothing caused by this change · 2 low, not blocking$/.test(x))).toBe(true)
+  await v.pane.press({ key: BLIND_FOLD })
+  expect((await blindButton(v.pane))?.text).toBe(`▸ Blind test  ${LOW}`)
+  await v.pane.unmount()
 })
 
 test('the demo handoff shows the blind run row, the stamped checks and the fixed security finding', async ($, on) => {
@@ -5500,7 +5613,7 @@ test('a map state stored by the previous shape is dropped, not misread', async (
   }
   const register = on as unknown as (event: string, matcher: unknown, hook: unknown) => void
   register('state.get', { plugin: 'quorum', key: 'mapstates' }, stand('mapstates', 'mapstates-0'))
-  register('state.get', { plugin: 'quorum', key: 'task' }, stand('task', 'task-17'))
+  register('state.get', { plugin: 'quorum', key: 'task' }, stand('task', 'task-18'))
   const files = onMap('BUILDING')
   world(on, files)
   let answer = exited(0, '1\tmerged\tcsv-export\t-\tExport\n2\tblocked\t-\t1\tImport\n3\tready\t-\t1,2\tAdd XLSX\n')
@@ -5528,7 +5641,7 @@ test('a map state stored by the previous shape is dropped, not misread', async (
   expect(await line()).toMatch(/ · task states unknown$/)
   expect(await look($, async p => boxText(p, 'map-card:stepper'))).toMatch(/Tasks 0\/3$/)
 
-  // (b) A task stored under task-17, with no task on disk: declined, so the band is the engine's.
+  // (b) A task stored under task-18, with no task on disk: declined, so the band is the engine's.
   old.mapstates = undefined
   await reload($, files, { '.git/HEAD': 'ref: refs/heads/main\n' })
   old.task = snapshot

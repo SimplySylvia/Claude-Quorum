@@ -40,7 +40,7 @@ const FRAME_MARK_COLOR: Record<string, string> = { '!': 'error', '?': 'warning',
 // The Plan card's hint while the Plan tab is up: the engine adds the tab without showing it, so the person moves to it.
 const PLAN_TAB_HINT = 'Plan tab open: Shift+Tab past ✕ to the Plan tab, then Enter (or click it)'
 // Change a tag when its value's fields change: it declines what an earlier version stored.
-const task = atom({ plugin: 'quorum', key: 'task' } as const, null, { shape: 'task-18' })
+const task = atom({ plugin: 'quorum', key: 'task' } as const, null, { shape: 'task-19' })
 const agents = atom({ plugin: 'quorum', key: 'agents' } as const, [], { shape: 'agents-3' })
 const pr = atom({ plugin: 'quorum', key: 'pr' } as const, null, { shape: 'pr-1' })
 const reviews = atom({ plugin: 'quorum', key: 'reviews' } as const, [], { shape: 'reviews-3' })
@@ -1833,7 +1833,7 @@ export const register: Register = (on, options) => {
         report('security', b.security, k => k ? `${k} IMPORTANT` : 'clean'),
         atHandoff && b.caused === null
           ? line('triage', 'waiting', triageLabel, 'no report')
-          : report('triage', b.caused, k => k ? `${plural(k, 'item')} caused by this change` : 'nothing caused by this change'),
+          : report('triage', b.caused, k => (k ? `${plural(k, 'item')} caused by this change` : 'nothing caused by this change') + (b.low ? ` · ${b.low} low, not blocking` : '')),
       ]
     }
 
