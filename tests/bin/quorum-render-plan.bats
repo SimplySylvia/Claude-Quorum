@@ -5,6 +5,7 @@ bats_require_minimum_version 1.5.0
 VENDOR="$REPO_ROOT/skills/plan/templates/vendor"
 TEMPLATES="$REPO_ROOT/skills/plan/templates"
 FIX="$REPO_ROOT/tests/fixtures/render-plan"
+VFIX="$REPO_ROOT/tests/fixtures/render-plan-visuals"
 SLUG=report-csv
 
 setup() {
@@ -13,6 +14,16 @@ setup() {
   mkdir -p "$WORK/.tasks"
   cp -R "$FIX" "$T"
   RP="$BIN/quorum-render-plan"
+  PAGE="$T/plan.html"
+}
+
+# use_visuals: switch the case to the visuals fixture's task, export-jobs, with its charts, contract, matrix and
+# file panel inputs.
+use_visuals() {
+  SLUG=export-jobs
+  T="$WORK/.tasks/$SLUG"
+  rm -rf "$T"
+  cp -R "$VFIX" "$T"
   PAGE="$T/plan.html"
 }
 
@@ -104,6 +115,34 @@ tools_path() {
 }
 
 FIXTURE_FILES="plan.md rd.md ticket.md files.tsv state.md plan-review"
+
+# The highlighter's language files, in the order the render script registers them, and HL_FILES, its ten files
+# as paths under the plugin root.
+HL_LANGS="bash shell javascript typescript python json yaml diff markdown"
+HL_FILES="skills/plan/templates/vendor/highlight/core.min.js"
+for l in $HL_LANGS; do HL_FILES="$HL_FILES skills/plan/templates/vendor/highlight/$l.min.js"; done
+
+# hl_wrap VENDOR OUT: the highlighter script the page should hold, rebuilt in python from VENDOR's highlight/ files
+# into OUT: the core as const hljs=(()=>{...;return <id>})(); then each language registered, joined by newlines.
+hl_wrap() {
+  # shellcheck disable=SC2086  # HL_LANGS is a list of plain words
+  python3 - "$1" "$2" $HL_LANGS <<'PY'
+import os, re, sys
+vendor, out, langs = sys.argv[1], sys.argv[2], sys.argv[3:]
+def text(name):
+    return re.sub(rb"\s+$", b"", open(os.path.join(vendor, "highlight", name + ".min.js"), "rb").read())
+core = text("core")
+m = re.search(rb"export\{([A-Za-z_$][A-Za-z0-9_$]*) as default\};$", core)
+assert m, "the core doesn't end with export{<name> as default};"
+pieces = [b"const hljs=(()=>{" + core[:m.start()] + b";return " + m.group(1) + b"})();"]
+end = b"export default hljsGrammar;"
+for lang in langs:
+    t = text(lang)
+    assert t.endswith(end), lang
+    pieces.append(b'hljs.registerLanguage("' + lang.encode() + b'",(()=>{' + t[:-len(end)] + b";return hljsGrammar})());")
+open(out, "wb").write(b"\n".join(pieces))
+PY
+}
 
 @test "writes plan.html and prints its absolute path" {
   render
@@ -256,6 +295,13 @@ FIXTURE_FILES="plan.md rd.md ticket.md files.tsv state.md plan-review"
   # An example of --task with --out, beside the plain one.
   want="--task report-csv --out "
   [ "${output/"$want"/}" != "$output" ]
+  # The wrapped highlighter, the icons in the data block, and the exit-1 cause for a highlighter file.
+  want="highlight.js's ES files wrapped into one classic script"
+  [ "${output/"$want"/}" != "$output" ]
+  want="the vendored Lucide icons in one escaped JSON data block"
+  [ "${output/"$want"/}" != "$output" ]
+  want="a highlighter file whose exports differ"
+  [ "${output/"$want"/}" != "$output" ]
 }
 
 @test "--help prints the usage and an unknown argument exits 2" {
@@ -271,6 +317,11 @@ FIXTURE_FILES="plan.md rd.md ticket.md files.tsv state.md plan-review"
   [ "${output/"$want"/}" != "$output" ]
   [ "${output/"Content-Security-Policy"/}" = "$output" ]
   [ "${output/"Bash 3.2"/}" = "$output" ]
+  # The inlined libraries' mechanics stay in the comment after the help; the help names the wrapped highlighter
+  # and the icons in the data block on one line.
+  [ "${output/"DOMPurify"/}" = "$output" ]
+  [ "${output/"marked"/}" = "$output" ]
+  [ "$(printf '%s\n' "$output" | grep -F "highlight.js's ES files wrapped into one classic script" | grep -cF "the vendored Lucide icons in one escaped JSON data block")" -eq 1 ]
   [[ $output != *"#"* ]] || return 1
   run --separate-stderr "$RP" -h
   [ "$status" -eq 0 ]
@@ -353,8 +404,9 @@ FIXTURE_FILES="plan.md rd.md ticket.md files.tsv state.md plan-review"
 
 @test "a missing template or vendored file exits 1 and writes nothing" {
   plugin_copy
+  # shellcheck disable=SC2086  # HL_FILES is a list of plain paths
   for f in skills/plan/templates/plan.html skills/plan/templates/vendor/purify.min.js \
-    skills/plan/templates/vendor/marked.umd.js hooks/dashboard/plan-md.js skills/plan/templates/plan-page.js; do
+    skills/plan/templates/vendor/marked.umd.js $HL_FILES hooks/dashboard/plan-md.js skills/plan/templates/plan-page.js; do
     mv "$P/$f" "$P/$f.away"
     render
     mv "$P/$f.away" "$P/$f"
@@ -377,8 +429,9 @@ FIXTURE_FILES="plan.md rd.md ticket.md files.tsv state.md plan-review"
 
 @test "an inlined file holding a script tag is refused" {
   plugin_copy
+  # shellcheck disable=SC2086  # HL_FILES is a list of plain paths
   for f in hooks/dashboard/plan-md.js skills/plan/templates/plan-page.js skills/plan/templates/vendor/purify.min.js \
-    skills/plan/templates/vendor/marked.umd.js; do
+    skills/plan/templates/vendor/marked.umd.js $HL_FILES; do
     cp "$P/$f" "$BATS_TEST_TMPDIR/orig"
     for s in '<script' '</SCRIPT >' '<!--<script>'; do
       cp "$BATS_TEST_TMPDIR/orig" "$P/$f"
@@ -404,7 +457,12 @@ FIXTURE_FILES="plan.md rd.md ticket.md files.tsv state.md plan-review"
   [ "$status" -eq 0 ]
   round_trips "$PAGE" "$T"
   data_json "$PAGE" > "$BATS_TEST_TMPDIR/d.json"
-  [ "$(jq -c 'keys' "$BATS_TEST_TMPDIR/d.json")" = '["current","files","plan","rd","roots","slug","survivors","ticket","ticketUrl"]' ]
+  [ "$(jq -c 'keys' "$BATS_TEST_TMPDIR/d.json")" = '["current","files","icons","plan","rd","roots","slug","survivors","ticket","ticketUrl"]' ]
+  # The vendored icons, sorted by name, each with its file's text.
+  [ "$(jq -c '[.icons[].name]' "$BATS_TEST_TMPDIR/d.json")" = '["book","database","folder","monitor","server","shapes","zap"]' ]
+  for name in $(jq -r '.icons[].name' "$BATS_TEST_TMPDIR/d.json"); do
+    jq -j --arg n "$name" '.icons[] | select(.name == $n) | .text' "$BATS_TEST_TMPDIR/d.json" | cmp - "$VENDOR/lucide/$name.svg"
+  done
   [ "$(jq -r .slug "$BATS_TEST_TMPDIR/d.json")" = "$SLUG" ]
   [ "$(jq -r .current "$BATS_TEST_TMPDIR/d.json")" = 1 ]
   [ "$(jq -r '.roots[0]' "$BATS_TEST_TMPDIR/d.json")" = "$(root)" ]
@@ -426,7 +484,7 @@ FIXTURE_FILES="plan.md rd.md ticket.md files.tsv state.md plan-review"
       render
       echo "$f with $s: $status $stderr"
       [ "$status" -eq 0 ]
-      [ "$(script_closers "$PAGE")" -eq 4 ]
+      [ "$(script_closers "$PAGE")" -eq 5 ]
       round_trips "$PAGE" "$T"
     done
     cp "$FIX/$f" "$T/$f"
@@ -483,25 +541,83 @@ PY
 @test "the page inlines the vendored files plan-md.js and the page code byte for byte in order" {
   render
   [ "$status" -eq 0 ]
-  python3 - "$PAGE" "$VENDOR" "$REPO_ROOT/hooks/dashboard/plan-md.js" "$TEMPLATES/plan-page.js" <<'PY'
+  hl_wrap "$VENDOR" "$BATS_TEST_TMPDIR/hl.js"
+  python3 - "$PAGE" "$VENDOR" "$REPO_ROOT/hooks/dashboard/plan-md.js" "$TEMPLATES/plan-page.js" "$BATS_TEST_TMPDIR/hl.js" <<'PY'
 import os, re, sys
 page = open(sys.argv[1], "rb").read()
 vendor = sys.argv[2]
 purify = open(os.path.join(vendor, "purify.min.js"), "rb").read()
 marked = open(os.path.join(vendor, "marked.umd.js"), "rb").read()
 module = open(sys.argv[3], "rb").read() + open(sys.argv[4], "rb").read()
+hl = open(sys.argv[5], "rb").read()
 assert b'<meta charset="utf-8">' in page[:1024], "no charset meta in the first 1024 bytes"
 scripts = re.findall(rb"<script([^>]*)>(.*?)</script>", page, re.S)
-assert [a for a, _ in scripts] == [b"", b"", b' type="application/json" id="plan-data"', b' type="module"'], [a for a, _ in scripts]
+assert [a for a, _ in scripts] == [b"", b"", b"", b' type="application/json" id="plan-data"', b' type="module"'], [a for a, _ in scripts]
 assert scripts[0][1] == purify, "the first script is not purify.min.js as is"
 assert scripts[1][1] == marked, "the second script is not marked.umd.js as is"
-assert scripts[3][1] == module, "the module is not plan-md.js then plan-page.js as is"
+assert scripts[2][1] == hl, "the third script is not the highlighter wrapped from its ES files"
+assert scripts[4][1] == module, "the module is not plan-md.js then plan-page.js as is"
 order = [page.find(b'<meta http-equiv="Content-Security-Policy"'), page.find(b"<style>"), page.find(b"<script>" + purify),
-         page.find(b"<script>" + marked), page.find(b'<script type="application/json" id="plan-data">'),
+         page.find(b"<script>" + marked), page.find(b"<script>" + hl),
+         page.find(b'<script type="application/json" id="plan-data">'),
          page.find(b'<script type="module">' + module)]
 assert -1 not in order and order == sorted(order), order
 assert page.count(b"<style>") == 1 and page.count(b"<style") == 1
 PY
+}
+
+@test "the highlighter is wrapped from its ES files and refused when its exports differ" {
+  render
+  [ "$status" -eq 0 ]
+  # The page renders at all, so the real javascript, typescript, python and bash files, which list import and
+  # export among their keywords, pass the statement check. The wrap opens with the core, then registers each
+  # language in order.
+  # shellcheck disable=SC2086  # HL_LANGS is a list of plain words
+  python3 - "$PAGE" $HL_LANGS <<'PY'
+import re, sys
+page = open(sys.argv[1], "rb").read()
+scripts = [t for a, t in re.findall(rb"<script([^>]*)>(.*?)</script>", page, re.S) if a == b""]
+hl = [t for t in scripts if t.startswith(b"const hljs=(()=>{")]
+assert len(hl) == 1, "want one script starting const hljs=(()=>{, found %d" % len(hl)
+got = [m.decode() for m in re.findall(rb'hljs\.registerLanguage\("([a-z]+)",', hl[0])]
+assert got == sys.argv[2:], got
+PY
+  plugin_copy
+  H="$P/skills/plan/templates/vendor/highlight"
+  for f in core bash javascript python; do cp "$H/$f.min.js" "$BATS_TEST_TMPDIR/$f.orig"; done
+  core_end=$(LC_ALL=C grep -Eo 'export\{[A-Za-z_$][A-Za-z0-9_$]* as default\};$' "$H/core.min.js")
+  [ -n "$core_end" ]
+  # refused NAME LINE: the render exits 1, writes nothing and prints LINE about NAME.min.js, which is then put back.
+  refused() {
+    render
+    echo "$1: $status $stderr"
+    [ "$status" -eq 1 ]
+    [ "$stderr" = "quorum-render-plan: $H/$1.min.js $2" ]
+    [ ! -e "$PAGE" ]
+    only_files "$T" $FIXTURE_FILES
+    cp "$BATS_TEST_TMPDIR/$1.orig" "$H/$1.min.js"
+  }
+  # A core whose last line ends with its export twice.
+  printf '%s\n' "$core_end" >> "$H/core.min.js"
+  refused core "doesn't end with one export{<name> as default};"
+  # A core with its export removed.
+  python3 -c 'import re, sys; p = sys.argv[1]; t = open(p, "rb").read().rstrip(); open(p, "wb").write(re.sub(rb"export\{[^}]*\};$", b"", t))' "$H/core.min.js"
+  ! LC_ALL=C grep -q 'as default' "$H/core.min.js"
+  refused core "doesn't end with one export{<name> as default};"
+  # A language file without its export.
+  python3 -c 'import sys; p = sys.argv[1]; t = open(p, "rb").read(); e = b"export default hljsGrammar;"; assert t.endswith(e); open(p, "wb").write(t[:-len(e)])' "$H/bash.min.js"
+  refused bash "doesn't end with one export default hljsGrammar;"
+  # An import statement put before the final export, never appended, so only the statement check can refuse it:
+  # as line 1 of javascript.min.js, and in place of python.min.js's first ; (on its second line: its first line is
+  # its licence comment, which holds none).
+  { printf 'import x from "y";\n'; cat "$BATS_TEST_TMPDIR/javascript.orig"; } > "$H/javascript.min.js"
+  refused javascript "has an import or export statement before its final export"
+  python3 -c 'import sys; p = sys.argv[1]; t = open(p, "rb").read(); assert b";" in t; open(p, "wb").write(t.replace(b";", b";import x from \"y\";", 1))' "$H/python.min.js"
+  LC_ALL=C grep -qF ';import x from "y";' "$H/python.min.js"
+  LC_ALL=C grep -q 'export default hljsGrammar;$' "$H/python.min.js"
+  refused python "has an import or export statement before its final export"
+  render
+  [ "$status" -eq 0 ]
 }
 
 @test "the CSP meta comes first and hashes every inline script and style" {
@@ -516,7 +632,7 @@ assert page.count(b"Content-Security-Policy") == 1
 h = lambda b: "'sha256-%s'" % base64.b64encode(hashlib.sha256(b).digest()).decode()
 scripts = [t for a, t in re.findall(rb"<script([^>]*)>(.*?)</script>", page, re.S) if b"application/json" not in a]
 styles = re.findall(rb"<style>(.*?)</style>", page, re.S)
-assert len(scripts) == 3 and len(styles) == 1, (len(scripts), len(styles))
+assert len(scripts) == 4 and len(styles) == 1, (len(scripts), len(styles))
 want = "default-src 'none'; script-src %s; style-src %s; img-src 'none'; base-uri 'none'; form-action 'none'" % (
     " ".join(h(s) for s in scripts), h(styles[0]))
 got = m.group(1).decode()
@@ -559,7 +675,7 @@ root = re.search(r":root\s*\{(.*?)\}", css, re.S)
 assert root, "no :root rule"
 assert re.search(r"color-scheme:\s*dark", root.group(1)), "the :root rule doesn't declare a dark color-scheme"
 props = dict(re.findall(r"--([a-z0-9-]+):\s*(#[0-9a-fA-F]{6})\s*;", root.group(1)))
-named = re.findall(r"--([a-z0-9-]+):", root.group(1))
+named = re.findall(r"--([^\s:]+)\s*:", root.group(1))
 untyped = [n for n in named if n not in props or not re.match(r"(fg|bg|border)-", n)]
 assert not untyped, "colour properties must be --fg-*, --bg-* or --border-* with a #rrggbb value: %r" % untyped
 outside = css[:root.start()] + css[root.end():]
@@ -583,7 +699,29 @@ for b in bgs:
     for f in borders:
         if ratio(props[f], props[b]) < 3: bad.append((f, b, round(ratio(props[f], props[b]), 2)))
 assert not bad, "pairs under AA: %r" % bad
-print("%d text and %d border colours on %d backgrounds" % (len(fgs), len(borders), len(bgs)))
+kinds = ["fg-kind-" + k for k in ("frontend", "backend", "data", "ci", "docs", "other")]
+hls = ["fg-hl-" + k for k in ("keyword", "string", "number", "comment", "title", "attr", "builtin", "meta")]
+missing = [n for n in kinds + hls if n not in props]
+assert not missing, "no :root colour for %r" % missing
+# Each rule outside :root that sets both a background and a color: the pair it draws, with var(--k) read as each
+# kind's colour.
+def resolve(name):
+    return kinds if name == "k" else [name]
+pairs = []
+for m in re.finditer(r"([^{}]+)\{([^{}]*)\}", outside):
+    body = m.group(2)
+    b = re.search(r"(?<![-\w])background(?:-color)?:\s*var\(--([a-z0-9-]+)\)", body)
+    f = re.search(r"(?<![-\w])color:\s*var\(--([a-z0-9-]+)\)", body)
+    if not (b and f):
+        continue
+    for bn in resolve(b.group(1)):
+        for fn in resolve(f.group(1)):
+            assert bn in props and fn in props, "%s: var(--%s) or var(--%s) is not a :root colour" % (m.group(1).strip(), bn, fn)
+            pairs.append((m.group(1).strip(), fn, bn, round(ratio(props[fn], props[bn]), 2)))
+assert pairs, "no rule sets both a background and a color"
+low = [p for p in pairs if p[3] < 4.5]
+assert not low, "rule pairs under AA: %r" % low
+print("%d text and %d border colours on %d backgrounds, %d rule pairs" % (len(fgs), len(borders), len(bgs), len(pairs)))
 PY
   echo "$output"
   [ "$status" -eq 0 ]
@@ -599,7 +737,8 @@ bad = [r for r in rows if len(r) != 6]
 if bad:
     sys.exit("rows without 6 tab-separated fields: %r" % bad)
 for name, pkg, version, url, path, sha in rows:
-    if not url.startswith("https://registry.npmjs.org/%s/-/%s-%s.tgz" % (pkg, pkg, version)):
+    # A scoped package's tarball is named after the part after its last /: @a/b's is .../@a/b/-/b-<version>.tgz.
+    if not url.startswith("https://registry.npmjs.org/%s/-/%s-%s.tgz" % (pkg, pkg.rsplit("/", 1)[-1], version)):
         sys.exit("%s: tarball URL %s is not %s %s's" % (name, url, pkg, version))
     got = hashlib.sha256(open(os.path.join(vendor, name), "rb").read()).hexdigest()
     if got != sha:
@@ -608,6 +747,11 @@ names = [r[0] for r in rows]
 for want in ("marked.umd.js", "purify.min.js"):
     if want not in names:
         sys.exit("VERSIONS has no row for " + want)
+found = sorted(os.path.relpath(os.path.join(d, f), vendor).replace(os.sep, "/")
+               for d, _, files in os.walk(vendor) for f in files)
+missing = [f for f in found if f != "VERSIONS" and f not in names]
+if missing:
+    sys.exit("VERSIONS has no row for %r" % missing)
 PY
   echo "$output"
   [ "$status" -eq 0 ]
@@ -637,18 +781,23 @@ def frozen_list(v):
 tags = ["p", "ul", "ol", "li", "a", "em", "strong", "del", "code", "pre", "blockquote", "hr", "br", "table", "thead", "tbody", "tr", "th", "td"]
 need(frozen_list(val["ALLOWED_TAGS"]) == tags, "ALLOWED_TAGS: %s" % val["ALLOWED_TAGS"])
 need(frozen_list(val["ALLOWED_ATTR"]) == ["href", "title", "align", "start"], "ALLOWED_ATTR: %s" % val["ALLOWED_ATTR"])
-for banned in ("setConfig", "addHook", "IN_PLACE", "SAFE_FOR_TEMPLATES", "CUSTOM_ELEMENT_HANDLING"):
+for banned in ("setConfig", "addHook", "highlightAuto", "IN_PLACE", "SAFE_FOR_TEMPLATES", "CUSTOM_ELEMENT_HANDLING"):
     need(banned not in js, "the page code names " + banned)
-# The helper: the only place marked and DOMPurify are named, the one CONFIG passed, its fragment put in with
-# replaceChildren.
+# The highlighter's and the icons' configs: frozen, with exactly these keys.
+for decl in ("const HL_CONFIG = Object.freeze({ ALLOWED_TAGS: Object.freeze(['span']), ALLOWED_ATTR: Object.freeze(['class']), RETURN_DOM_FRAGMENT: true })",
+             "const ICON_CONFIG = Object.freeze({ USE_PROFILES: Object.freeze({ svg: true }), RETURN_DOM_FRAGMENT: true })"):
+    name = decl.split()[1]
+    got = re.findall(r"^const %s = .*$" % name, js, re.M)
+    need(got == [decl], "%s is declared as %r, want %r" % (name, got, decl))
+# The helper: the only place marked is named, the one CONFIG passed, its fragment put in with replaceChildren.
 helper = re.findall(r"^function markdown\(el, text, label\) \{\n(.*?)^\}\n", js, re.S | re.M)
 need(len(helper) == 1, "want one `function markdown(el, text, label)`, found %d" % len(helper))
 body = helper[0]
 need(js.count("marked.") == 1 and body.count("marked.parse(text)") == 1, "marked.parse is called other than once, in the helper")
-need(js.count("DOMPurify") == 1, "DOMPurify is named other than once")
+need(js.count("DOMPurify") == 3, "DOMPurify is named other than three times, once per sanitize call")
 need(re.search(r"^  const frag = DOMPurify\.sanitize\(marked\.parse\(text\), CONFIG\)$", body, re.M), "the helper doesn't sanitize marked.parse(text) with CONFIG")
 need(re.search(r"^  el\.replaceChildren\(frag\)$", body, re.M), "the helper doesn't put its fragment in with el.replaceChildren(frag)")
-need(js.count("CONFIG") == 2 and body.count("CONFIG") == 1, "CONFIG is named outside its declaration and the helper")
+need(len(re.findall(r"\bCONFIG\b", js)) == 2 and len(re.findall(r"\bCONFIG\b", body)) == 1, "CONFIG is named outside its declaration and the helper")
 PY
   echo "$output"
   [ "$status" -eq 0 ]
@@ -659,13 +808,26 @@ PY
 import re, sys
 js = open(sys.argv[1], encoding="utf-8").read()
 found = [s for s in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "DOMParser", "createContextualFragment",
-                     "srcdoc", "eval(", "new Function") if s in js]
+                     "srcdoc", "eval(", "new Function", "addHook", "highlightAuto") if s in js]
 found += re.findall(r"setAttribute\(\s*['\"`]on", js)
 if found:
     sys.exit("HTML sinks in the page code: %r" % found)
 n = js.count("DOMPurify.sanitize")
-if n != 1:
+if n != 3:
     sys.exit("DOMPurify.sanitize appears %d times" % n)
+# Each call's last argument, read to its closing parenthesis: Markdown's CONFIG, HL_CONFIG and ICON_CONFIG, one each.
+configs = []
+for m in re.finditer(r"DOMPurify\.sanitize\(", js):
+    depth, i, last = 1, m.end(), m.end()
+    while depth > 0:
+        c = js[i]
+        if c in "([{": depth += 1
+        elif c in ")]}": depth -= 1
+        elif c == "," and depth == 1: last = i + 1
+        i += 1
+    configs.append(js[last:i - 1].strip())
+if sorted(configs) != ["CONFIG", "HL_CONFIG", "ICON_CONFIG"]:
+    sys.exit("the sanitize calls pass %r" % configs)
 PY
   echo "$output"
   [ "$status" -eq 0 ]
@@ -689,11 +851,12 @@ needs_chrome() { CHROME=$(find_chrome) || skip "no headless Chrome"; }
 # dump_dom PAGE [#HASH]: the DOM Chrome draws from PAGE, in $DOM, with the plan-data block's text emptied, so a check
 # reads only what the page drew. Chrome runs in the background (bounded_stop's shape in tests/hooks/stop-verify.bats),
 # its output to files and fd 3 closed so a left-over process can't hold bats; still running after 60 s, it is killed
-# and the case fails with `chrome timed out`.
+# and the case fails with `chrome timed out`. DOM_SIZE, when set (such as 800,600), is Chrome's window size.
 dump_dom() {
   local page=$1 hash=${2:-} pid i rc=0
   local args=(--headless --virtual-time-budget=5000 --no-first-run "--user-data-dir=$BATS_TEST_TMPDIR/chrome-profile")
   [ "$(id -u)" -ne 0 ] || args+=(--no-sandbox)
+  [ -z "${DOM_SIZE:-}" ] || args+=("--window-size=$DOM_SIZE")
   DOM="$BATS_TEST_TMPDIR/dom.html"
   "$CHROME" "${args[@]}" --dump-dom "file://$page$hash" > "$DOM" 2> "$BATS_TEST_TMPDIR/chrome.err" 3>&- &
   pid=$!
@@ -910,7 +1073,8 @@ cards = steps()
 need([c.attrs["id"] for c in cards] == ["step-1", "step-2", "step-3", "step-4"], "cards: %r" % [c.attrs["id"] for c in cards])
 need(all(c.within(plan) and "open" not in c.attrs for c in cards), "a step card is open or outside The plan")
 titles = ["1. Add the CSV route", "2. Use the writer", "3. Name the columns", "4. Document the route step-four-control"]
-waits = ["", "after step 1", "", "after step 3"]
+waits = ["wave 1 · parallel with step 3", "after step 1 · wave 2 · parallel with step 4", "wave 1 · parallel with step 1",
+         "after step 3 · wave 2 · parallel with step 2"]
 for c, title, wait in zip(cards, titles, waits):
     s = c.elkids()[0]
     need(s.tag == "summary", "%s: no summary first" % c.attrs["id"])
@@ -966,6 +1130,837 @@ sketch = code(cards[0])
 need(len(sketch) == 1 and sketch[0].attrs.get("aria-label") == "Sketch, step 1", "step 1: want one Sketch pre")
 need(sketch[0].els("code") and sketch[0].text() == "def export(rows):\n    return rows", "sketch %r" % sketch[0].text())
 need(not code(cards[2]) and not code(cards[3]), "steps 3 and 4 have no code")
+PY
+}
+
+# hl_spans EL: the spans under EL with an hljs- class token (a python helper, for dom_py cases).
+HL_PY=$(cat <<'PY'
+def hl_spans(el):
+    return [s for s in el.all("span") if any(c.startswith("hljs-") for c in s.attrs.get("class", "").split())]
+def region(name):
+    found = [e for e in MAIN.all("pre") if e.attrs.get("aria-label") == name]
+    need(len(found) == 1, "want one pre named %r, found %d" % (name, len(found)))
+    return found[0]
+PY
+)
+
+@test "a sketch in a listed language is coloured and any other language stays plain" {
+  needs_chrome
+  use_visuals
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<PY
+$HL_PY
+for name, text in (("Sketch, step 1", "def export(rows):\n    return rows[:10]"),
+                   ("Sketch, step 2", "function exportJobs(rows) {\n  return rows.slice(0, 10)\n}")):
+    code = region(name).elkids()
+    need(len(code) == 1 and code[0].tag == "code", "%s: the pre doesn't hold one code" % name)
+    need(hl_spans(code[0]), "%s has no hljs- span" % name)
+    need(code[0].text() == text, "%s's text changed: %r" % (name, code[0].text()))
+cobol = region("Sketch, step 3")
+need(not hl_spans(cobol) and cobol.text() == 'DISPLAY "EXPORT DONE".', "the cobol sketch: %r" % cobol.text())
+why = region("Why, step 1, code block 1")
+need(not hl_spans(why) and why.text() == "def shown(): return 1", "the Why's raw-HTML code: %r" % why.text())
+for n, lang in ((1, "python"), (2, "js"), (3, "cobol")):
+    labels = [norm(e.text()) for e in byid("step-%d" % n).all("p") if "label" in e.attrs.get("class", "").split()]
+    need(labels[:1] == ["Sketch in " + lang], "step %d's Sketch label: %r" % (n, labels))
+diff = region("Diff, step 1").els("span")
+need([s.text() for s in diff] == [" export function ExportButton() {", "-  return null", "+  return <button>Export</button>", " }"],
+     "diff lines %r" % [s.text() for s in diff])
+need([s.attrs.get("class") for s in diff] == ["ctx", "del", "add", "ctx"], "diff classes %r" % [s.attrs.get("class") for s in diff])
+PY
+}
+
+@test "a sketch in each of the 14 listed languages, and one with a second word, is coloured" {
+  needs_chrome
+  use_visuals
+  # One Sketch per step: each language HL_LANGS lists, then ts with a second word, each with a line its grammar
+  # colours. sketches.json keeps each language and its text for the DOM check.
+  python3 - "$T/plan.md" "$BATS_TEST_TMPDIR/sketches.json" <<'PY'
+import json, re, sys
+SKETCHES = [("bash", 'echo "hi"'), ("sh", 'echo "hi"'), ("shell", "$ echo hi"), ("javascript", "const x = 1"),
+            ("js", "const x = 1"), ("typescript", "const x: number = 1"), ("ts", "const x: number = 1"),
+            ("python", "def f():\n    return 1"), ("py", "def f():\n    return 1"), ("json", '{"a": 1}'),
+            ("yaml", "a: 1"), ("yml", "a: 1"), ("diff", "+added line"), ("markdown", "# Title"),
+            ("ts example", 'const y: string = "a"')]
+steps = ""
+for n, (lang, text) in enumerate(SKETCHES, 1):
+    body = "".join("     %s\n" % line for line in text.split("\n"))
+    steps += "%d. **Sketch %d** — `src/s%02d.txt` · requirements: 1\n   - Why: part %d.\n   - Depends on: none\n   - Sketch:\n     ```%s\n%s     ```\n" % (
+        n, n, n, n, lang, body)
+plan = open(sys.argv[1], encoding="utf-8").read()
+plan, k = re.subn(r"## Steps\n.*?\n## Tests\n", lambda m: "## Steps\n" + steps + "\n## Tests\n", plan, flags=re.S)
+assert k == 1
+open(sys.argv[1], "w", encoding="utf-8").write(plan)
+open(sys.argv[2], "w", encoding="utf-8").write(json.dumps(SKETCHES))
+PY
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<PY
+import json
+$HL_PY
+for n, (lang, text) in enumerate(json.load(open("$BATS_TEST_TMPDIR/sketches.json", encoding="utf-8")), 1):
+    code = region("Sketch, step %d" % n).elkids()
+    need(len(code) == 1 and code[0].tag == "code", "%s: the pre doesn't hold one code" % lang)
+    need(hl_spans(code[0]), "the %s sketch has no hljs- span" % lang)
+    need(code[0].text() == text, "the %s sketch's text changed: %r" % (lang, code[0].text()))
+PY
+}
+
+@test "highlighted code keeps only spans with hljs classes" {
+  needs_chrome
+  use_visuals
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<PY
+import re
+$HL_PY
+ok = re.compile(r"^hljs-|^[a-z]+_+\$")
+coloured = [c for c in MAIN.all("code") if hl_spans(c)]
+need(len(coloured) == 2, "want the python and js sketches coloured, found %d" % len(coloured))
+tokens = []
+for c in coloured:
+    for e in c.els():
+        need(e.tag == "span" and set(e.attrs) <= {"class"}, "under coloured code: %s %r" % (e.tag, e.attrs))
+        cls = e.attrs.get("class", "").split()
+        need(all(ok.match(t) for t in cls), "a class token outside hljs-* and word_: %r" % cls)
+        tokens += cls
+need("function_" in tokens, "no function_ token: %r" % sorted(set(tokens)))
+PY
+  # A grammar scope with a token of each kind the filter drops: the render script checks only <script and the
+  # exports, so it takes the edit, and the page must drop both tokens while keeping hljs-number.
+  plugin_copy
+  python3 - "$P/skills/plan/templates/vendor/highlight/javascript.min.js" <<'PY'
+import sys
+path = sys.argv[1]
+text = open(path, encoding="utf-8").read()
+assert text.count('className:"number"') == 1
+open(path, "w", encoding="utf-8").write(text.replace('className:"number"', 'className:"number Evil_ evil-x"'))
+PY
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<PY
+$HL_PY
+tens = [s for s in region("Sketch, step 2").all("span") if s.text() == "10"]
+need(tens and all("hljs-number" in s.attrs.get("class", "").split() for s in tens), "the 10 isn't hljs-number: %r" % [s.attrs for s in tens])
+planted = [v for _, attrs in TAGS for k, v in attrs if k == "class" and ("Evil_" in (v or "") or "evil-x" in (v or ""))]
+need(not planted, "planted class tokens kept: %r" % planted)
+PY
+}
+
+@test "icons come from the vendored Lucide files and are hidden from assistive tech" {
+  needs_chrome
+  use_visuals
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" "$VENDOR/lucide" <<'PY'
+import os
+import xml.etree.ElementTree as ET
+GEOM = ("d", "x", "y", "x1", "x2", "y1", "y2", "cx", "cy", "r", "rx", "ry", "width", "height", "points")
+def vendored(name):
+    root = ET.parse(os.path.join(sys.argv[2], name + ".svg")).getroot()
+    return [(c.tag.split("}")[-1], [(a, c.get(a)) for a in GEOM if c.get(a) is not None]) for c in root]
+icons = [s for s in doc.all("svg") if s.attrs.get("id") not in ("flow-chart", "waves-chart")]
+need(icons, "no icon drawn")
+names = sorted(f[:-4] for f in os.listdir(sys.argv[2]) if f.endswith(".svg"))
+for svg in icons:
+    box = svg.parent
+    name = box.attrs.get("data-icon")
+    need(name in names, "an icon svg whose parent isn't a vendored [data-icon]: %r" % box.attrs)
+    need(box.elkids() == [svg], "%s: its [data-icon] holds more than the svg" % name)
+    need(svg.attrs.get("aria-hidden") == "true" and svg.attrs.get("focusable") == "false", "%s: %r" % (name, svg.attrs))
+    need(svg.attrs.get("stroke") == "currentColor", "%s: stroke %r" % (name, svg.attrs.get("stroke")))
+    need(norm(box.parent.text()) != "", "%s: no text label beside it" % name)
+    kids = svg.elkids()
+    need(kids, "%s: an empty svg" % name)
+    got = [(k.tag, [(a, k.attrs[a]) for a in GEOM if a in k.attrs]) for k in kids]
+    need(got == vendored(name), "%s: %r, the vendored file has %r" % (name, got, vendored(name)))
+# The criteria matrix's step headers draw monitor (its rect and lines) and database (its ellipse).
+drawn = {svg.parent.attrs.get("data-icon") for svg in icons}
+need({"monitor", "database", "server"} <= drawn, "icons drawn %r" % sorted(drawn))
+PY
+}
+
+# ---- The charts and the contract card
+
+# CHART_PY: chart(ID) reads svg#ID from the dump: its lanes' text, its node boxes (each g.node's rect.box geometry and
+# its texts, in order) and its arrows (each g.edge's path points, its polygon's first point as the tip, and its label).
+# A path must be absolute M/H/V with integers. box(boxes, NAME) finds a box by its name text. clean() and
+# starts_on()/ends_on() are the layout checks, which take any page's chart.
+CHART_PY=$(cat <<'PY'
+import re
+def classes(e):
+    return e.attrs.get("class", "").split()
+def path_points(d):
+    need(re.fullmatch(r"M -?\d+ -?\d+( [HV] -?\d+)+", d), "a path that isn't absolute M/H/V with integers: %r" % d)
+    t = d.split()
+    x, y = int(t[1]), int(t[2])
+    pts = [(x, y)]
+    for i in range(3, len(t), 2):
+        if t[i] == "H":
+            x = int(t[i + 1])
+        else:
+            y = int(t[i + 1])
+        pts.append((x, y))
+    return pts
+def chart(i):
+    svg = byid(i)
+    need(svg.tag == "svg", "#%s is a %s" % (i, svg.tag))
+    lanes = [norm(g.text()) for g in svg.els("g") if "lane" in classes(g)]
+    boxes = []
+    for g in [g for g in svg.els("g") if "node" in classes(g)]:
+        rects = [r for r in g.elkids() if r.tag == "rect" and "box" in classes(r)]
+        need(len(rects) == 1, "a node with %d rect.box" % len(rects))
+        r = rects[0].attrs
+        boxes.append({"x": int(r["x"]), "y": int(r["y"]), "w": int(r["width"]), "h": int(r["height"]),
+                      "texts": [norm(t.text()) for t in g.elkids() if t.tag == "text"]})
+    edges = []
+    for g in [g for g in svg.els("g") if "edge" in classes(g)]:
+        paths, polys, texts = ([k for k in g.elkids() if k.tag == t] for t in ("path", "polygon", "text"))
+        need(len(paths) == 1 and len(polys) == 1 and len(texts) <= 1, "an edge with %d paths %d polygons %d texts" % (len(paths), len(polys), len(texts)))
+        tip = polys[0].attrs["points"].split()[0].split(",")
+        edges.append({"points": path_points(paths[0].attrs["d"]), "tip": (int(tip[0]), int(tip[1])),
+                      "label": norm(texts[0].text()) if texts else ""})
+    return lanes, boxes, edges
+def box(boxes, name):
+    found = [b for b in boxes if b["texts"][:1] == [name]]
+    need(len(found) == 1, "want one box named %r, found %d" % (name, len(found)))
+    return found[0]
+def inside(b, y):
+    return b["y"] < y < b["y"] + b["h"]
+def starts_on(e, b):
+    x, y = e["points"][0]
+    return x == b["x"] + b["w"] and inside(b, y)
+def ends_on(e, b):
+    x, y = e["points"][-1]
+    return x == b["x"] and inside(b, y) and e["tip"] == (x, y)
+# The visuals fixture's drawn Flow edges: label, source, target.
+FLOW_EDGES = [("POST /export", "web form", "export api"), ("enqueue", "export api", "job queue"),
+              ("job done", "job queue", "audit log"), ("send link", "export api", "mailer"),
+              ("delivers", "mailer", "inbox"), ("status", "job queue", "export api")]
+# The visuals fixture's waves arrows, in waveSummary's order: source and target step numbers.
+WAVE_EDGES = [(1, 2), (2, 3)]
+def step_box(boxes, n):
+    found = [b for b in boxes if b["texts"][:1] and b["texts"][0].startswith("%d. " % n)]
+    need(len(found) == 1, "want one box for step %d, found %d" % (n, len(found)))
+    return found[0]
+# clean(NAME, boxes, edges): fails unless no two of a chart's node boxes overlap and no arrow segment enters a box.
+def clean(name, boxes, edges):
+    for i, a in enumerate(boxes):
+        for b in boxes[i + 1:]:
+            apart = a["x"] + a["w"] <= b["x"] or b["x"] + b["w"] <= a["x"] or a["y"] + a["h"] <= b["y"] or b["y"] + b["h"] <= a["y"]
+            need(apart, "%s: %s and %s overlap" % (name, a["texts"][0], b["texts"][0]))
+    for e in edges:
+        pts = e["points"]
+        for (x1, y1), (x2, y2) in zip(pts, pts[1:]):
+            for b in boxes:
+                bx0, bx1, by0, by1 = b["x"], b["x"] + b["w"], b["y"], b["y"] + b["h"]
+                if y1 == y2:
+                    enters = by0 < y1 < by1 and max(min(x1, x2), bx0) < min(max(x1, x2), bx1)
+                else:
+                    enters = bx0 < x1 < bx1 and max(min(y1, y2), by0) < min(max(y1, y2), by1)
+                need(not enters, "%s: %r's segment %r crosses %s" % (name, e["label"], ((x1, y1), (x2, y2)), b["texts"][0]))
+PY
+)
+
+@test "the flow chart draws a lane per kind a node per Flow node and an arrow per edge" {
+  needs_chrome
+  use_visuals
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<PY
+$CHART_PY
+lanes, boxes, edges = chart("flow-chart")
+need(lanes == ["frontend", "backend", "data", "client", "Other"], "lanes %r" % lanes)
+texts = [b["texts"] for b in boxes]
+need(texts == [["web form", "existing · step 1"], ["export api", "new · step 2"], ["job queue", "new · step 3"],
+               ["audit log", "existing"], ["mailer", "new"], ["inbox"]], "node texts %r" % texts)
+need([e["label"] for e in edges] == [l for l, _, _ in FLOW_EDGES], "arrows %r" % [e["label"] for e in edges])
+PY
+}
+
+@test "the flow chart drops an implied edge spreads edge ends and draws a cycle" {
+  needs_chrome
+  use_visuals
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<PY
+$CHART_PY
+lanes, boxes, edges = chart("flow-chart")
+need("log request" not in [e["label"] for e in edges], "the implied edge is drawn")
+flow = [u for u in byid("design").els("ul") if u.attrs.get("aria-labelledby") == "flow-label"]
+need(len(flow) == 1 and "export api → audit log: log request" in [norm(li.text()) for li in flow[0].elkids()], "the Flow list lost the implied edge")
+api = box(boxes, "export api")
+out = [e for e in edges if starts_on(e, api)]
+need(sorted(e["label"] for e in out) == ["enqueue", "send link"], "export api's outgoing paths %r" % [e["label"] for e in out])
+need(len({e["points"][0][1] for e in out}) == 2, "export api's two outgoing paths start at one y")
+ins = [e for e in edges if ends_on(e, api)]
+need(sorted(e["label"] for e in ins) == ["POST /export", "status"], "export api's incoming paths %r" % [e["label"] for e in ins])
+need(len({e["points"][-1][1] for e in ins}) == 2, "POST /export and status arrive at one y")
+status = [e for e in edges if e["label"] == "status"]
+need(len(status) == 1 and starts_on(status[0], box(boxes, "job queue")) and ends_on(status[0], api),
+     "the status path %r doesn't run from job queue's right border to export api's left" % [e["points"] for e in status])
+PY
+}
+
+@test "the contract card shows the endpoint and the items by side" {
+  needs_chrome
+  use_visuals
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<'PY'
+cards = [e for e in doc.all("div") if e.attrs.get("role") == "group" and e.attrs.get("aria-labelledby") == "contract-label"]
+need(len(cards) == 1, "want one contract card, found %d" % len(cards))
+card = cards[0]
+need("card" in card.attrs.get("class", "").split(), "the contract card isn't a .card")
+need(norm(byid("contract-label").text()) == "Contract" and byid("contract-label").within(card), "the card's label")
+kids = card.elkids()
+need([k.tag for k in kids[:2]] == ["p", "p"] and norm(kids[1].text()) == "POST /export", "the endpoint %r" % [norm(k.text()) for k in kids[:2]])
+groups = []
+for p, ul in zip(kids[2::2], kids[3::2]):
+    need(p.tag == "p" and "label" in p.attrs.get("class", "").split() and ul.tag == "ul"
+         and ul.attrs.get("aria-labelledby") == p.attrs.get("id"), "a side group isn't a labelled p and ul")
+    groups.append((norm(p.text()), [norm(li.text()) for li in ul.elkids()]))
+need(len(kids) == 2 + 2 * len(groups), "the card holds more than the endpoint and its groups")
+need(groups == [("Frontend", ["Request: the filters the form holds"]), ("Backend", ["Job: the job id and its status"]),
+                ("Shared", ["Export row: one row of the export, with its columns"]), ("Other", ["Rate limit: one export a minute per person"])],
+     "groups %r" % groups)
+need(not [e for e in card.all() if e.tag in ("h1", "h2", "h3", "h4", "h5", "h6")], "a heading in the contract card")
+order = [e for e in doc.all() if e is card or e.attrs.get("id") == "flow-chart"]
+need([e.tag for e in order] == ["svg", "div"], "the card doesn't follow the flow chart")
+PY
+  # The old fixture with its Contract removed draws no card.
+  python3 - "$FIX/plan.md" > "$BATS_TEST_TMPDIR/plan.md" <<'PY'
+import re, sys
+text = open(sys.argv[1], encoding="utf-8").read()
+cut, n = re.subn(r"^## Contract\n.*?(?=^## )", "", text, flags=re.S | re.M)
+assert n == 1, n
+sys.stdout.write(cut)
+PY
+  SLUG=report-csv; T="$WORK/.tasks/$SLUG"; PAGE="$T/plan.html"
+  cp "$BATS_TEST_TMPDIR/plan.md" "$T/plan.md"
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<'PY'
+need(not [e for e in doc.all() if e.attrs.get("role") == "group" or e.attrs.get("id") == "contract-label"], "a contract card without a Contract")
+need([e for e in doc.all("svg") if e.attrs.get("id") == "flow-chart"], "the Flow chart went with the Contract")
+PY
+}
+
+@test "the build waves chart draws a band per wave and a summary line" {
+  needs_chrome
+  use_visuals
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<PY
+$CHART_PY
+lanes, boxes, edges = chart("waves-chart")
+svg = byid("waves-chart")
+bands = [g for g in svg.els("g") if "band" in classes(g)]
+need([norm(g.text()) for g in bands] == ["Wave 1", "Wave 2", "Wave 3"], "bands %r" % [norm(g.text()) for g in bands])
+need(["parallel" in classes(g) for g in bands] == [True, False, False], "parallel bands %r" % [classes(g) for g in bands])
+texts = [b["texts"] for b in boxes]
+need(texts == [["1. Add the export button", "frontend, backend"], ["4. Document the export", "docs, ci"],
+               ["2. Serve the export api", "backend"], ["3. Queue the export jobs", "data"]], "step boxes %r" % texts)
+need(len(edges) == 2 and all(e["label"] == "" for e in edges), "arrows %r" % [e["label"] for e in edges])
+wave = byid("waves")
+lines = [p for p in wave.els("p") if "line" in classes(p)]
+need([norm(p.text()) for p in lines] == ["4 steps in 3 waves · 2 can run in parallel"], "summary %r" % [norm(p.text()) for p in lines])
+need(svg.within(wave), "the waves chart is outside the Build waves fold")
+PY
+}
+
+@test "a file two steps name reads its step links apart in the panel" {
+  needs_chrome
+  use_visuals
+  sed -e 's|^4\. \*\*Document the export\*\* — `docs/export.md`,|4. **Document the export** — `docs/export.md`, `shared/export.ts`,|' "$VFIX/plan.md" > "$T/plan.md"
+  [ "$(grep -c '`docs/export.md`, `shared/export.ts`' "$T/plan.md")" -eq 1 ]
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<PY
+$PANEL_PY
+p = panel()
+rows = [e for e in p.all("li") if "file" in classes(e) and norm("".join(n.text() for n in e.all() if "name" in classes(n))) == "export.ts"]
+need(len(rows) == 1, "want one export.ts row, found %d" % len(rows))
+links = [e for e in rows[0].all("span") if "steps" in classes(e)]
+need(len(links) == 1 and norm(links[0].text()) == "step 1 step 4", "export.ts's step links read as %r" % [e.text() for e in links])
+PY
+}
+
+@test "a long step title is drawn whole in its waves box, wrapped to lines of at most 40 characters" {
+  needs_chrome
+  use_visuals
+  long="Replace the legacy writer with an export command that streams every row"
+  sed -e "s|^1\. \*\*Add the export button\*\*|1. **$long**|" "$VFIX/plan.md" > "$T/plan.md"
+  [ "$(grep -c "$long" "$T/plan.md")" -eq 1 ]
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<PY
+$CHART_PY
+lanes, boxes, edges = chart("waves-chart")
+b = step_box(boxes, 1)
+title = b["texts"][:-1]
+need(" ".join(title) == "1. $long", "step 1's box reads %r" % b["texts"])
+need(len(title) > 1 and all(len(t) <= 40 for t in title), "step 1's title lines %r" % title)
+need(b["texts"][-1] == "frontend, backend", "step 1's kinds line %r" % b["texts"][-1])
+svg = byid("waves-chart")
+names = [t for g in svg.els("g") if "node" in classes(g) for t in g.elkids() if t.tag == "text" and "name" in classes(t)]
+need(len(names) == len(title) + 3, "the title lines aren't all drawn as names: %r" % [norm(t.text()) for t in names])
+clean("waves", boxes, edges)
+PY
+}
+
+@test "each step card names its wave and the steps it runs beside" {
+  needs_chrome
+  use_visuals
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<'PY'
+want = ["wave 1 · parallel with step 4", "after step 1 · wave 2", "after step 2 · wave 3", "wave 1 · parallel with step 1"]
+got = []
+for c in steps():
+    w = [e for e in c.elkids()[0].els("span") if e.attrs.get("class") == "waits"]
+    need(len(w) == 1, "%s: want one waits span" % c.attrs["id"])
+    got.append(norm(w[0].text()))
+need(got == want, "waits %r" % got)
+PY
+}
+
+# MATRIX_PY: matrix() reads #criteria's table from the dump: its column headers' text, and each tbody as a band
+# (title, rows), its title the rowgroup th spanning every column and each row (th text, [cell text]). pills(td) is a
+# cell's pills as (text, classes).
+MATRIX_PY=$(cat <<'PY'
+def classes(e):
+    return e.attrs.get("class", "").split()
+def matrix():
+    crit = byid("criteria")
+    tables = crit.els("table")
+    need(len(tables) == 1, "want one criteria table, found %d" % len(tables))
+    t = tables[0]
+    heads = t.els("thead")
+    need(len(heads) == 1, "want one thead")
+    cols = heads[0].els("th")
+    need(cols and all(th.attrs.get("scope") == "col" for th in cols), "a column header without scope=col")
+    bands = []
+    for body in t.elkids():
+        if body.tag != "tbody":
+            continue
+        trs = body.elkids()
+        need(trs and all(tr.tag == "tr" for tr in trs), "a band that isn't rows")
+        first = trs[0].elkids()
+        need(len(first) == 1 and first[0].tag == "th" and first[0].attrs.get("scope") == "rowgroup"
+             and first[0].attrs.get("colspan") == str(len(cols)), "a band's first row isn't one rowgroup th spanning %d columns" % len(cols))
+        rows = []
+        for tr in trs[1:]:
+            ks = tr.elkids()
+            need(ks and ks[0].tag == "th" and ks[0].attrs.get("scope") == "row" and all(k.tag == "td" for k in ks[1:]),
+                 "a row that isn't a scope=row th and its cells: %r" % norm(tr.text()))
+            rows.append((norm(ks[0].text()), [norm(k.text()) for k in ks[1:]], ks[1:]))
+        bands.append((norm(first[0].text()), rows))
+    return t, [norm(th.text()) for th in cols], bands
+def pills(td):
+    return [(norm(e.text()), classes(e)) for e in td.all("span") if "pill" in classes(e)]
+PY
+)
+
+@test "the criteria matrix shows builds enables and test pills by step" {
+  needs_chrome
+  use_visuals
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<PY
+$MATRIX_PY
+t, cols, bands = matrix()
+need(cols == ["Requirement", "Step 1 frontend, backend", "Step 2 backend", "Step 3 data", "Step 4 docs, ci"], "columns %r" % cols)
+rows = {th.split(".")[0]: (cells, tds) for _, rs in bands for th, cells, tds in rs if th[:1].isdigit()}
+need(sorted(rows) == ["1", "2", "3", "4", "5"], "requirement rows %r" % sorted(rows))
+want = {"1": ["builds ✓ test", "builds ✓ test", "", ""],
+        "2": ["enables", "builds", "", ""],
+        "3": ["enables", "enables", "builds ✓ test", ""],
+        "4": ["", "", "", "builds"],
+        "5": ["", "", "", ""]}
+got = {n: rows[n][0] for n in rows}
+need(got == want, "cells %r" % got)
+# Each pill is its own span: builds in its step's first kind, ✓ test after it, enables dashed; a blank cell is empty.
+first = ["k-frontend", "k-backend", "k-data", "k-docs"]
+for n, (cells, tds) in rows.items():
+    for i, (text, td) in enumerate(zip(cells, tds)):
+        ps = pills(td)
+        if text == "":
+            need(not td.kids, "row %s step %d: a blank cell holds %r" % (n, i + 1, td.kids))
+        elif text == "enables":
+            need(ps == [("enables", ["pill", "enables"])], "row %s step %d: enables %r" % (n, i + 1, ps))
+        else:
+            want_ps = [("builds", ["pill", "builds", first[i]])] + ([("✓ test", ["pill", "test"])] if "test" in text else [])
+            need(ps == want_ps, "row %s step %d: pills %r" % (n, i + 1, ps))
+PY
+}
+
+@test "the criteria matrix bands by criterion and gives left-out criteria their reasons" {
+  needs_chrome
+  use_visuals
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<PY
+$MATRIX_PY
+t, cols, bands = matrix()
+got = [(title, [r[0] for r in rows]) for title, rows in bands]
+want = [("AC1: A button starts an export through the api. · requirements 1, 2", ["1. An export button", "2. An export api"]),
+        ("AC2: The api queues the export as a job. · requirements 2, 3 · 2 is under AC1", ["3. A job queue"]),
+        ("Left out", ["AC3: The export is emailed as a spreadsheet."]),
+        ("Not under a criterion", ["4. Docs", "5. A size limit"])]
+need(got == want, "bands %r" % got)
+left = bands[2][1][0]
+need(left[1] == ["not in this release"] and left[2][0].attrs.get("colspan") == "4", "the left-out reason %r" % left[1])
+PY
+  # Without a ticket: one band of every requirement.
+  rm "${T:?}/ticket.md"
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<PY
+$MATRIX_PY
+t, cols, bands = matrix()
+got = [(title, [r[0] for r in rows]) for title, rows in bands]
+need(got == [("Requirements", ["1. An export button", "2. An export api", "3. A job queue", "4. Docs", "5. A size limit"])], "bands %r" % got)
+PY
+}
+
+# PANEL_PY: readers for the file panel, aside#file-panel after main. panel() finds it; counts_line(p) is its counts
+# line; chips(p) is each kind chip's text without its tick, with the button; bar(p) is each bar unit's k- classes;
+# tree_rows(p) is the tree in order, a folder as ("dir", its full path, its count text, its button, its ul) and a file
+# as ("file", its full path, its row's kinds, name, strike, badge, −N and step chips).
+PANEL_PY=$(cat <<'PY'
+import re
+def classes(e):
+    return e.attrs.get("class", "").split()
+def panel():
+    p = byid("file-panel")
+    need(p.tag == "aside" and p.attrs.get("aria-labelledby") == "files-title", "#file-panel is not an aside labelled by files-title")
+    t = byid("files-title")
+    need(t.tag == "h2" and t.parent is p and norm(t.text()) == "Files", "the panel's heading is not an h2 Files in it")
+    return p
+def counts_line(p):
+    lines = [norm(e.text()) for e in p.elkids() if e.tag == "p" and "line" in classes(e)]
+    need(len(lines) == 1, "want one counts line in the panel, found %r" % lines)
+    return lines[0]
+def chips(p):
+    out = []
+    for b in p.all("button"):
+        if "aria-pressed" not in b.attrs:
+            continue
+        text = "".join(k if isinstance(k, str) else ("" if "tick" in classes(k) else k.text()) for k in b.kids)
+        out.append((norm(text), b))
+    return out
+def bar(p):
+    bars = [e for e in p.all("div") if "bar" in classes(e)]
+    need(len(bars) == 1 and bars[0].attrs.get("aria-hidden") == "true", "want one aria-hidden div.bar in the panel")
+    units = bars[0].elkids()
+    need(all(u.tag == "span" and "unit" in classes(u) and "style" not in u.attrs for u in units), "a bar child that isn't a span.unit without a style")
+    return [[c for c in classes(u) if c.startswith("k-")] for u in units]
+def tree_rows(p):
+    trees = [e for e in p.all("ul") if "tree" in classes(e)]
+    need(len(trees) == 1, "want one ul.tree in the panel, found %d" % len(trees))
+    out = []
+    def walk(ul, prefix):
+        for li in ul.elkids():
+            kids = li.elkids()
+            if kids and kids[0].tag == "button":
+                b = kids[0]
+                need(len(kids) == 2 and kids[1].tag == "ul", "a folder row isn't its button then its ul")
+                name = norm("".join(e.text() for e in b.all("span") if "dir" in classes(e)))
+                count = norm("".join(e.text() for e in b.all("span") if "count" in classes(e)))
+                out.append(("dir", prefix + name, count, b, kids[1]))
+                walk(kids[1], prefix + name)
+                continue
+            names = [e for e in li.all() if "name" in classes(e)]
+            need(len(names) == 1, "a file row without one name: %r" % norm(li.text()))
+            pick = lambda c: " ".join(norm(e.text()) for e in li.all() if c in classes(e))
+            out.append(("file", prefix + norm(names[0].text()), {
+                "kinds": [norm(k.text()) for k in li.all() if "kind" in classes(k)],
+                "gone": "gone" in classes(names[0]),
+                "badge": pick("badge"),
+                "removed": pick("removed"),
+                "steps": [(norm(a.text()), a.attrs.get("href")) for a in li.all("a")],
+            }))
+    walk(trees[0], "")
+    return out
+def files_of(rows):
+    return {r[1]: r[2] for r in rows if r[0] == "file"}
+PY
+)
+
+@test "the file panel counts files and shows a tree with badges kinds and step chips" {
+  needs_chrome
+  use_visuals
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<PY
+$PANEL_PY
+p = panel()
+need(counts_line(p) == "8 files · 2 new · 3 edited · 2 deleted · 4 steps", "counts %r" % counts_line(p))
+need("a file counts once under each of its kinds" in norm(p.text()), "the bar's label doesn't say a file counts once per kind")
+cs = chips(p)
+need([t for t, _ in cs] == ["frontend 2 files", "backend 2 files", "data 1 file", "ci 1 file", "docs 1 file", "other 2 files"], "chips %r" % [t for t, _ in cs])
+# Read as text (a dump, or a screen reader's reading of the row), each chip is its own phrase, not run into the next.
+row = cs[0][1].parent
+need(norm(row.text()) == " ".join("✓ " + t for t, _ in cs), "the chips read as %r" % row.text())
+# So does each file row: its kinds, name, badge, −N and step links, and each kind and step link inside them.
+spaced = 0
+for li in [e for e in p.all("li") if "file" in classes(e)]:
+    for e in [li] + [k for k in li.all("span") if set(classes(k)) & {"kinds", "steps"}]:
+        parts = [norm(k.text()) for k in e.elkids() if norm(k.text())]
+        need(norm(e.text()) == " ".join(parts), "a file row's %s reads as %r, not %r" % (e.attrs.get("class"), e.text(), " ".join(parts)))
+        spaced += len(parts) > 1
+need(spaced >= 8, "only %d file row parts with more than one piece to space" % spaced)
+for t, b in cs:
+    need(b.attrs.get("type") == "button" and b.attrs.get("aria-pressed") == "false", "chip %s isn't an unpressed button" % t)
+    ticks = [e for e in b.all("span") if "tick" in classes(e)]
+    need(len(ticks) == 1 and ticks[0].attrs.get("aria-hidden") == "true" and ticks[0].text() == "✓", "chip %s's tick" % t)
+units = bar(p)
+need(all(len(u) == 1 for u in units), "a bar unit without exactly one kind class: %r" % units)
+got = [u[0] for u in units]
+need(got == ["k-frontend"] * 2 + ["k-backend"] * 2 + ["k-data", "k-ci", "k-docs"] + ["k-other"] * 2, "bar units %r" % got)
+rows = tree_rows(p)
+need([(r[0], r[1]) for r in rows] == [
+    ("dir", ".github/workflows/"), ("file", ".github/workflows/ci.yml"), ("dir", "app/"), ("file", "app/old.py"),
+    ("dir", "assets/"), ("file", "assets/logo.png"), ("dir", "docs/"), ("file", "docs/export.md"),
+    ("dir", "server/"), ("dir", "server/queries/"), ("file", "server/queries/jobs.js"), ("file", "server/export.js"),
+    ("dir", "shared/"), ("file", "shared/export.ts"), ("dir", "web/"), ("file", "web/ExportButton.tsx")], "tree %r" % [(r[0], r[1]) for r in rows])
+dirs = [r for r in rows if r[0] == "dir"]
+need([d[2] for d in dirs] == ["1 file", "1 file", "1 file", "1 file", "2 files", "1 file", "1 file", "1 file"], "folder counts %r" % [d[2] for d in dirs])
+ids = []
+for d in dirs:
+    b, ul = d[3], d[4]
+    need(b.attrs.get("type") == "button" and b.attrs.get("aria-expanded") == "true", "%s isn't an expanded button" % d[1])
+    need(b.attrs.get("aria-controls") == ul.attrs.get("id") and re.fullmatch(r"panel-dir-[0-9]+", ul.attrs.get("id", "")), "%s's aria-controls %r" % (d[1], b.attrs.get("aria-controls")))
+    need([e for e in b.all("span") if e.attrs.get("data-icon") == "folder"], "%s has no folder icon" % d[1])
+    ids.append(ul.attrs["id"])
+need(len(set(ids)) == len(ids), "folder ids repeat: %r" % ids)
+step = lambda n: [("step %d" % n, "#step-%d" % n)]
+want = {".github/workflows/ci.yml": (["ci"], "", step(4)), "app/old.py": (["other"], "DELETE", step(3)),
+        "assets/logo.png": (["other"], "DELETE", step(3)), "docs/export.md": (["docs"], "EDIT", step(4)),
+        "server/queries/jobs.js": (["data"], "NEW", step(3)), "server/export.js": (["backend"], "RENAMED from server/exports.js", step(2)),
+        "shared/export.ts": (["frontend", "backend"], "EDIT", step(1)), "web/ExportButton.tsx": (["frontend"], "NEW", step(1))}
+got = {path: (r["kinds"], r["badge"], r["steps"]) for path, r in files_of(rows).items()}
+need(got == want, "file rows %r" % got)
+need(len(files_of(rows)) == int(counts_line(p).split()[0]), "the tree and the counts line draw different files")
+PY
+  needs_node
+  run live panel filter
+  echo "$output"
+  [ "$status" -eq 0 ]
+}
+
+@test "the file panel shows renames binary deletes and unlisted paths" {
+  needs_chrome
+  use_visuals
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<PY
+$PANEL_PY
+f = files_of(tree_rows(panel()))
+need(f["server/export.js"]["badge"] == "RENAMED from server/exports.js" and not f["server/export.js"]["gone"], "the rename %r" % f["server/export.js"])
+need(f["app/old.py"]["badge"] == "DELETE" and f["app/old.py"]["removed"] == "−12" and f["app/old.py"]["gone"], "the text delete %r" % f["app/old.py"])
+need(f["assets/logo.png"]["badge"] == "DELETE" and f["assets/logo.png"]["removed"] == "" and f["assets/logo.png"]["gone"], "the bin delete %r" % f["assets/logo.png"])
+need(f[".github/workflows/ci.yml"]["badge"] == "" and f[".github/workflows/ci.yml"]["removed"] == "", "the unlisted path %r" % f[".github/workflows/ci.yml"])
+need([p for p, r in f.items() if r["gone"]] == ["app/old.py", "assets/logo.png"], "struck names %r" % [p for p, r in f.items() if r["gone"]])
+PY
+  rm "${T:?}/files.tsv"
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<PY
+$PANEL_PY
+p = panel()
+need(counts_line(p) == "8 files · no change record", "counts %r" % counts_line(p))
+f = files_of(tree_rows(p))
+need(len(f) == 8 and not [r for r in f.values() if r["badge"] or r["removed"] or r["gone"]], "a badge without files.tsv: %r" % f)
+PY
+}
+
+@test "focusing a step card marks its files in the panel" {
+  needs_chrome
+  needs_node
+  use_visuals
+  render
+  [ "$status" -eq 0 ]
+  run live panel focus
+  echo "$output"
+  [ "$status" -eq 0 ]
+}
+
+@test "the File changes fold is gone and the panel follows the plan below 900 pixels" {
+  needs_chrome
+  needs_node
+  use_visuals
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<'PY'
+ids = {e.attrs.get("id") for e in doc.all()}
+need("files" not in ids, "a #files fold is drawn")
+need(not [a for a in doc.all("a") if a.attrs.get("href") == "#files"], "a link to #files")
+need("File changes" not in norm(doc.text()), "File changes is still on the page")
+body = doc.els("body")[0].elkids()
+at = body.index(MAIN)
+need(at + 1 < len(body) and body[at + 1].attrs.get("id") == "file-panel" and body[at + 1].tag == "aside", "the panel isn't the element right after main")
+PY
+  run live narrow
+  echo "$output"
+  [ "$status" -eq 0 ]
+}
+
+@test "filter chips folders and step chips work from the keyboard with visible focus" {
+  needs_chrome
+  needs_node
+  use_visuals
+  render
+  [ "$status" -eq 0 ]
+  run live keys
+  echo "$output"
+  [ "$status" -eq 0 ]
+}
+
+@test "under forced colours, light or dark, every chart colour comes from the system palette" {
+  needs_chrome
+  needs_node
+  use_visuals
+  render
+  [ "$status" -eq 0 ]
+  run live forced
+  echo "$output"
+  [ "$status" -eq 0 ]
+}
+
+@test "chart nodes never overlap and arrows never cross a node" {
+  needs_chrome
+  use_visuals
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<PY
+$CHART_PY
+lanes, boxes, edges = chart("flow-chart")
+need(len(boxes) == 6 and len(edges) == 6, "flow: %d boxes %d arrows" % (len(boxes), len(edges)))
+clean("flow", boxes, edges)
+lanes, boxes, edges = chart("waves-chart")
+need(len(boxes) == 4 and len(edges) == 2, "waves: %d boxes %d arrows" % (len(boxes), len(edges)))
+clean("waves", boxes, edges)
+PY
+}
+
+@test "every arrow ends on a node edge" {
+  needs_chrome
+  use_visuals
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<PY
+$CHART_PY
+lanes, boxes, edges = chart("flow-chart")
+need(len(edges) == len(FLOW_EDGES), "%d arrows" % len(edges))
+for label, src, dst in FLOW_EDGES:
+    e = [e for e in edges if e["label"] == label]
+    need(len(e) == 1, "want one %r arrow" % label)
+    need(starts_on(e[0], box(boxes, src)), "%s doesn't start on %s's right border: %r" % (label, src, e[0]["points"][0]))
+    need(ends_on(e[0], box(boxes, dst)), "%s doesn't end, with its tip, on %s's left border: %r %r" % (label, dst, e[0]["points"][-1], e[0]["tip"]))
+lanes, boxes, edges = chart("waves-chart")
+need(len(edges) == len(WAVE_EDGES), "%d waves arrows" % len(edges))
+for e, (src, dst) in zip(edges, WAVE_EDGES):
+    need(starts_on(e, step_box(boxes, src)), "the step %d → %d arrow doesn't start on step %d's right border: %r" % (src, dst, src, e["points"][0]))
+    need(ends_on(e, step_box(boxes, dst)), "the step %d → %d arrow doesn't end, with its tip, on step %d's left border: %r %r" % (src, dst, dst, e["points"][-1], e["tip"]))
+PY
+}
+
+@test "two renders give the same charts" {
+  needs_chrome
+  use_visuals
+  render
+  [ "$status" -eq 0 ]
+  for size in 800,600 1400,900; do
+    DOM_SIZE=$size dump_dom "$PAGE"
+    python3 - "$DOM" > "$BATS_TEST_TMPDIR/charts-$size.svg" <<'PY'
+import re, sys
+dom = open(sys.argv[1], encoding="utf-8").read()
+for i in ("flow-chart", "waves-chart"):
+    found = re.findall(r'<svg[^>]* id="%s".*?</svg>' % i, dom, re.S)
+    assert len(found) == 1, (i, len(found))
+    print(found[0])
+PY
+  done
+  cmp "$BATS_TEST_TMPDIR/charts-800,600.svg" "$BATS_TEST_TMPDIR/charts-1400,900.svg"
+  # The chart code measures nothing and reads no clock or randomness.
+  run python3 - "$TEMPLATES/plan-page.js" <<'PY'
+import re, sys
+js = open(sys.argv[1], encoding="utf-8").read()
+heads = re.findall(r"^// ---- Charts", js, re.M)
+if len(heads) != 1:
+    sys.exit("want one // ---- Charts section, found %d" % len(heads))
+start = re.search(r"^// ---- Charts", js, re.M).end()
+end = re.search(r"^// ---- ", js[start:], re.M)
+section = js[start:start + end.start()] if end else js[start:]
+banned = re.findall(r"getBBox|getComputedTextLength|getBoundingClientRect|getClientRects|(?:offset|client|scroll)(?:Width|Height)|innerWidth|measureText|Math\.random|\bDate\b", section)
+if banned:
+    sys.exit("the chart code measures or reads the clock: %r" % banned)
+PY
+  echo "$output"
+  [ "$status" -eq 0 ]
+}
+
+@test "each chart is a named image with its content also as text" {
+  needs_chrome
+  use_visuals
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<'PY'
+def named(i, title, desc, region_name):
+    svg = byid(i)
+    need(svg.attrs.get("role") == "img", "#%s's role %r" % (i, svg.attrs.get("role")))
+    for attr, tag in (("aria-labelledby", "title"), ("aria-describedby", "desc")):
+        el = byid(svg.attrs.get(attr, ""))
+        need(el.tag == tag and el.parent is svg and norm(el.text()) != "", "#%s's %s isn't a non-empty %s in it" % (i, attr, tag))
+    need(norm(byid(svg.attrs["aria-labelledby"]).text()) == title, "#%s's title %r" % (i, norm(byid(svg.attrs["aria-labelledby"]).text())))
+    need(norm(byid(svg.attrs["aria-describedby"]).text()) == desc, "#%s's description %r" % (i, norm(byid(svg.attrs["aria-describedby"]).text())))
+    region = svg.parent
+    need(region.tag == "div" and region.attrs.get("role") == "region" and region.attrs.get("tabindex") == "0"
+         and region.attrs.get("aria-label") == region_name, "#%s's region %r" % (i, region.attrs))
+    return svg
+svg = named("flow-chart", "How it works", "6 parts in 5 lanes, 6 arrows; every part and connection is listed below", "How it works, chart")
+# Each part's lane, new or existing, and step, as the chart's boxes show them.
+parts = [u for u in byid("design").els("ul") if u.attrs.get("aria-labelledby") == "parts-label"]
+need(len(parts) == 1 and norm(byid("parts-label").text()) == "Parts", "no Parts list labelled Parts")
+need([norm(li.text()) for li in parts[0].elkids()] == ["web form: frontend, existing, step 1", "export api: backend, new, step 2",
+     "job queue: data, new, step 3", "audit log: data, existing", "mailer: client, new", "inbox: Other"],
+     "the Parts list %r" % [norm(li.text()) for li in parts[0].elkids()])
+flow = [u for u in byid("design").els("ul") if u.attrs.get("aria-labelledby") == "flow-label"]
+need(len(flow) == 1 and len(flow[0].elkids()) == 7, "the Flow list doesn't list all 7 edges")
+order = [e for e in doc.all() if e is svg or e is parts[0] or e is flow[0]]
+need(order == [svg, parts[0], flow[0]], "the Parts and Flow lists aren't after the chart, in that order")
+svg = named("waves-chart", "Build waves", "4 steps in 3 waves · 2 can run in parallel; 2 arrows; every wave is listed below", "Build waves, chart")
+waves = byid("waves").els("ul")
+need(len(waves) == 1 and [norm(li.text()) for li in waves[0].elkids()] == ["wave 1: step 1 ‖ step 4", "wave 2: step 2", "wave 3: step 3"],
+     "the waves list %r" % [[norm(li.text()) for li in u.elkids()] for u in waves])
+order = [e for e in doc.all() if e is svg or e is waves[0]]
+need(order == [svg, waves[0]], "the waves list isn't after the chart")
 PY
 }
 
@@ -1052,7 +2047,8 @@ need([norm(e.text()) for e in byid("top").els("h1")] == ["Export the report as C
 ids = {e.attrs.get("id") for e in doc.all()}
 need("ticket" not in ids, "a ticket card from an empty ticket.md")
 need("criteria" not in ids, "a criteria section from an empty rd.md")
-need("A added" not in byid("files").text(), "a files.tsv legend from an empty files.tsv")
+panel = [norm(e.text()) for e in byid("file-panel").elkids() if e.tag == "p" and "line" in e.attrs.get("class", "").split()]
+need(panel == ["8 files · no change record"], "the panel's counts from an empty files.tsv: %r" % panel)
 need(not [a for a in doc.all("a") if a.attrs.get("href") in ("#ticket", "#criteria")], "the nav links an absent section")
 cards = steps()
 need(len(cards) == 4 and "step-four-control" in norm(cards[3].elkids()[0].text()), "the step cards aren't drawn")
@@ -1098,6 +2094,33 @@ need("history-positive-control" in MAIN.text(), "no history")
 PY
 }
 
+# HOSTILE_PY: the checks every hostile page passes, with and without the CSP: no handler ran, no hostile element or
+# javascript: or data: link was drawn, and an svg only as a chart's root or inside an icon's [data-icon], with no
+# handler or link on it or under it.
+HOSTILE_PY=$(cat <<'PY'
+need("PWNED" not in RAW, "a handler ran: PWNED is in the page")
+bad = [t for t, _ in TAGS if t in ("iframe", "form", "img")]
+need(not bad, "hostile elements in the page: %r" % bad)
+handlers = [(t, k) for t, attrs in TAGS for k, _ in attrs if k.lower().startswith("on")]
+need(not handlers, "handler attributes: %r" % handlers)
+links = [v for _, attrs in TAGS for k, v in attrs if k == "href" and "".join((v or "").split()).lower().startswith(("javascript:", "data:"))]
+need(not links, "javascript: or data: links: %r" % links)
+def ancestors(e):
+    a = e.parent
+    while a is not None:
+        yield a
+        a = a.parent
+for svg in doc.all("svg"):
+    up = list(ancestors(svg))
+    chart = svg.attrs.get("id") in ("flow-chart", "waves-chart") and not [a for a in up if a.tag == "svg"]
+    icon = [a for a in up if "data-icon" in a.attrs]
+    need(chart or icon, "an svg outside the charts' roots and [data-icon]: %r" % svg.attrs)
+    for e in [svg] + svg.els():
+        bad = [k for k in e.attrs if k.lower().startswith("on") or k.lower() in ("href", "xlink:href")]
+        need(not bad, "an svg element with %r" % bad)
+PY
+)
+
 @test "hostile input never runs in the page with or without the CSP" {
   needs_chrome
   python3 - "$T" <<'PY'
@@ -1136,19 +2159,97 @@ PY
   for p in "$PAGE" "$T/no-csp.html"; do
     dump_dom "$p"
     echo "page: $p"
-    dom_py "$DOM" <<'PY'
-need("PWNED" not in RAW, "a handler ran: PWNED is in the page")
-bad = [t for t, _ in TAGS if t in ("iframe", "form", "img", "svg")]
-need(not bad, "hostile elements in the page: %r" % bad)
-handlers = [(t, k) for t, attrs in TAGS for k, _ in attrs if k.lower().startswith("on")]
-need(not handlers, "handler attributes: %r" % handlers)
-links = [v for _, attrs in TAGS for k, v in attrs if k == "href" and "".join((v or "").split()).lower().startswith(("javascript:", "data:"))]
-need(not links, "javascript: or data: links: %r" % links)
+    dom_py "$DOM" <<PY
+$HOSTILE_PY
 text = MAIN.text()
 for word in ("approach-positive-control", "history-positive-control", "ok-approach", "ok-why", "ok-tradeoff", "ok-decide",
              "ok-risk", "ok-docs", "ok-history", "ok-ticket"):
     need(word in text, "the page didn't draw %s" % word)
 PY
+  done
+
+  # The visuals fixture: hostile text in a step's Kind and a Sketch's language (with no comma, which would split a
+  # Kind), in a Flow node's name and an edge's label (with no `: `, which would end a Flow node), in the Contract's
+  # endpoint and an item, markup in the js sketch's code, and a step 4 path of markup and quote breaks (with no space
+  # or tab, which would leave it out of the step's files). Each `inert:` line is printed only where its marker is drawn as text in
+  # its own view, and echoed to fd 3 so bats shows it on a pass.
+  use_visuals
+  python3 - "$T/plan.md" <<'PY'
+import sys
+path = sys.argv[1]
+on = "document.body.append('PW'+'NED')"
+plain = ('<img src=x onerror="%s"> <svg onload="%s"></svg> [x](javascript:%s) <iframe srcdoc="<p>x</p>"></iframe>') % (on, on, on)
+assert "," not in plain and ": " not in plain
+text = open(path, encoding="utf-8").read()
+for old, new in (("   - Kind: backend\n", "   - Kind: ok-kind %s\n" % plain),
+                 ("```cobol\n", "```ok-lang %s\n" % plain),
+                 ("function exportJobs(rows) {\n", "function exportJobs(rows) {\n       const s = 'ok-js</span><img src=x onerror=\"%s\">'\n" % on),
+                 ("- mailer -> inbox: delivers\n", "- mailer -> inbox ok-node %s: delivers ok-label %s\n" % (plain, plain)),
+                 ("- **Endpoint:** POST /export\n", "- **Endpoint:** POST /export ok-endpoint %s\n" % plain),
+                 ("- **Rate limit:** one export a minute per person\n", "- **Rate limit:** one export a minute per person ok-item %s\n" % plain),
+                 ("`.github/workflows/ci.yml` · requirements: 4", "`.github/workflows/ci.yml`, `docs/ok-path<script>\"'<img/src=x/onerror=%s>` · requirements: 4" % on)):
+    assert text.count(old) == 1, old
+    text = text.replace(old, new)
+open(path, "w", encoding="utf-8").write(text)
+PY
+  render
+  [ "$status" -eq 0 ]
+  python3 - "$PAGE" "$T/no-csp.html" <<'PY'
+import re, sys
+page = open(sys.argv[1], encoding="utf-8").read()
+page, n = re.subn(r'<meta http-equiv="Content-Security-Policy" content="[^"]*">\n', "", page)
+assert n == 1, n
+open(sys.argv[2], "w", encoding="utf-8").write(page)
+PY
+  for p in "$PAGE" "$T/no-csp.html"; do
+    dump_dom "$p"
+    echo "page: $p"
+    run dom_py "$DOM" <<PY
+$HOSTILE_PY
+$PANEL_PY
+for i in ("flow-chart", "waves-chart", "file-panel"):
+    byid(i)
+def field(card, name):
+    kids = card.els("dl")[0].elkids()
+    dds = [kids[i + 1] for i in range(0, len(kids) - 1, 2) if kids[i].tag == "dt" and norm(kids[i].text()) == name]
+    need(len(dds) == 1, "%s: want one %s field" % (card.attrs["id"], name))
+    return dds[0]
+kind = norm(field(byid("step-2"), "Kind").text())
+need(kind.startswith("ok-kind <img src=x onerror=") and "<svg onload=" in kind, "step 2's Kind: %r" % kind)
+chip = [t for t, _ in chips(panel()) if t.startswith("ok-kind <img src=x onerror=") and "<svg onload=" in t]
+need(len(chip) == 1, "the panel's kind chips: %r" % [t for t, _ in chips(panel())])
+print("inert: kind")
+labels = [norm(e.text()) for e in byid("step-3").all("p") if "label" in e.attrs.get("class", "").split()]
+need(len(labels) == 1 and labels[0].startswith("Sketch in ok-lang <img src=x onerror=") and "<iframe srcdoc=" in labels[0], "step 3's Sketch label: %r" % labels)
+print("inert: sketch-lang")
+pre = [e for e in MAIN.all("pre") if e.attrs.get("aria-label") == "Sketch, step 2"]
+need(len(pre) == 1, "no Sketch, step 2 region")
+code = pre[0].elkids()
+need(len(code) == 1 and code[0].tag == "code", "the js sketch's pre doesn't hold one code")
+spans = [s for s in code[0].all("span") if any(c.startswith("hljs-") for c in s.attrs.get("class", "").split())]
+need(spans and "ok-js</span><img src=x onerror=" in code[0].text(), "the js sketch isn't coloured with its markup as text: %r" % code[0].text())
+print("inert: sketch-js")
+flow = [norm(t.text()) for t in byid("flow-chart").all("text")]
+need([t for t in flow if t.startswith("inbox ok-node <img src=x onerror=") and "<svg onload=" in t], "the flow chart's node names: %r" % flow)
+print("inert: flow-node")
+need([t for t in flow if t.startswith("delivers ok-label <img src=x onerror=") and "<iframe srcdoc=" in t], "the flow chart's labels: %r" % flow)
+print("inert: flow-label")
+card = [e for e in MAIN.all("div") if e.attrs.get("role") == "group" and e.attrs.get("aria-labelledby") == "contract-label"]
+need(len(card) == 1, "no contract card")
+parts = [norm(e.text()) for e in card[0].all() if e.tag in ("p", "li")]
+need([t for t in parts if t.startswith("POST /export ok-endpoint <img src=x onerror=") and "<svg onload=" in t], "the card's endpoint: %r" % parts)
+print("inert: contract-endpoint")
+need([t for t in parts if t.startswith("Rate limit: one export a minute per person ok-item <img src=x onerror=")], "the card's items: %r" % parts)
+print("inert: contract-item")
+rows = tree_rows(panel())
+path = "docs/ok-path<script>\"'<img/src=x/onerror=document.body.append('PW'+'NED')>"
+need([r for r in rows if r[0] == "dir" and r[1] == "docs/ok-path<script>\"'<img/src=x/"], "the panel's folders: %r" % [r[1] for r in rows if r[0] == "dir"])
+need(path in files_of(rows), "the panel's files: %r" % list(files_of(rows)))
+print("inert: path")
+PY
+    echo "$output"
+    [ "$status" -eq 0 ]
+    grep '^inert: ' <<< "$output" | sed 's/^/# /' >&3
   done
 }
 
@@ -1162,17 +2263,24 @@ heads = [(e.tag, norm(e.text())) for e in doc.all() if e.tag in ("h1", "h2", "h3
 want = [("h1", "Export the report as CSV"), ("h2", "Ticket"), ("h2", "The plan"), ("h3", "Design"), ("h3", "Build waves"),
         ("h3", "1. Add the CSV route"), ("h3", "2. Use the writer"), ("h3", "3. Name the columns"),
         ("h3", "4. Document the route step-four-control"), ("h2", "Ticket criteria → requirements → steps"),
-        ("h2", "What you need to decide"), ("h2", "Top risks"), ("h2", "File changes"), ("h2", "The rest of the plan"),
+        ("h2", "What you need to decide"), ("h2", "Top risks"), ("h2", "The rest of the plan"),
         ("h3", "Docs"), ("h3", "Accessibility"), ("h3", "Security"), ("h3", "Lessons"), ("h3", "Checks changes"),
-        ("h2", "Plan history"), ("h3", "Changes in round 2")]
+        ("h2", "Plan history"), ("h3", "Changes in round 2"), ("h2", "Files")]
 need(heads == want, "headings %r" % heads)
-# The sections themselves, in main in that order.
+# The sections themselves, in main in that order, then the file panel after main.
 order = [e.attrs.get("id") for e in MAIN.all() if e.attrs.get("id") in ("ticket", "plan", "criteria", "decide", "risks", "files", "rest", "history")]
-need(order == ["ticket", "plan", "criteria", "decide", "risks", "files", "rest", "history"], "sections %r" % order)
+need(order == ["ticket", "plan", "criteria", "decide", "risks", "rest", "history"], "sections %r" % order)
+files = byid("files-title")
+need(not files.within(MAIN) and [e for e in doc.all() if e is MAIN or e is files] == [MAIN, files], "the Files heading isn't after main")
 design = byid("design")
 lists = {u.attrs.get("aria-labelledby"): [norm(li.text()) for li in u.elkids()] for u in design.els("ul")}
 need(lists.get("flow-label") == ["browser → report route: GET /report.csv", "report route → csv writer: writes the rows"], "flow %r" % lists.get("flow-label"))
-need(lists.get("contract-label") == ["Endpoint: GET /report.csv", "Response (backend): the rows as CSV, with a header row"], "contract %r" % lists.get("contract-label"))
+card = [e for e in design.els("div") if e.attrs.get("role") == "group" and e.attrs.get("aria-labelledby") == "contract-label"]
+need(len(card) == 1, "no contract card")
+kids = card[0].elkids()
+groups = [(norm(p.text()), [norm(li.text()) for li in ul.elkids()]) for p, ul in zip(kids[2::2], kids[3::2])]
+need([norm(k.text()) for k in kids[:2]] == ["Contract", "GET /report.csv"] and groups == [("Backend", ["Response: the rows as CSV, with a header row"])],
+     "contract %r %r" % ([norm(k.text()) for k in kids[:2]], groups))
 waves = byid("waves").els("ul")
 need(len(waves) == 1 and [norm(li.text()) for li in waves[0].elkids()] == ["wave 1: step 1 ‖ step 3", "wave 2: step 2 ‖ step 4"], "waves")
 PY
@@ -1199,27 +2307,26 @@ PY
   render
   [ "$status" -eq 0 ]
   dump_dom "$PAGE"
-  dom_py "$DOM" <<'PY'
+  dom_py "$DOM" <<PY
+$MATRIX_PY
+$PANEL_PY
 crit = byid("criteria")
 need(crit.tag == "section" and crit.within(MAIN), "#criteria is not a section in main")
 need([norm(e.text()) for e in crit.els("h2")] == ["Ticket criteria → requirements → steps"], "criteria heading")
-tables = crit.els("table")
-need(len(tables) == 1, "want one criteria table")
-t = tables[0]
+t, cols, bands = matrix()
 box = t.parent
 need(box.tag == "div" and box.attrs.get("role") == "region" and box.attrs.get("tabindex") == "0"
      and box.attrs.get("aria-labelledby") == "criteria-caption" and "scroll" in box.attrs.get("class", "").split(), "the table is not in its named region")
 caps = t.els("caption")
 need(len(caps) == 1 and caps[0].attrs.get("id") == "criteria-caption" and norm(caps[0].text()), "no criteria caption")
-ths = t.els("th")
-need(ths and all(th.attrs.get("scope") == "col" for th in ths), "headers without scope=col")
-need([norm(th.text()) for th in ths] == ["Mark", "Criterion", "Requirements", "Steps", "Text"], "headers %r" % [norm(th.text()) for th in ths])
-rows = [[norm(td.text()) for td in tr.els("td")] for tr in t.els("tr") if tr.els("td")]
-want = [["✓", "AC1", "1, 2", "steps 1, 2; waits on step 1", "The report downloads as a CSV file, with commas quoted."],
-        ["✓", "AC2", "3", "steps 3, 4; waits on step 3", "The header row names every column."],
-        ["−", "AC3", "", "", "left out: not in this release"],
-        ["!", "", "4", "no step", "Encoding"]]
-need(rows == want, "criteria rows %r" % rows)
+need(cols == ["Requirement", "Step 1 backend", "Step 2 backend, tests", "Step 3 backend", "Step 4 docs"], "columns %r" % cols)
+got = [(title, [(th, cells) for th, cells, _ in rows]) for title, rows in bands]
+want = [("AC1: The report downloads as a CSV file, with commas quoted. · requirements 1, 2",
+         [("1. A CSV route", ["builds", "", "", ""]), ("2. Quoting", ["enables", "builds", "", ""])]),
+        ("AC2: The header row names every column. · requirement 3", [("3. Header row", ["", "", "builds", "builds"])]),
+        ("Left out", [("AC3: The file opens in Excel without a prompt.", ["not in this release"])]),
+        ("Not under a criterion", [("4. Encoding", ["", "", "", ""])])]
+need(got == want, "criteria bands %r" % got)
 dec = byid("decide")
 need(dec.tag == "details" and dec.within(MAIN), "#decide is not a details")
 need([norm(li.text()) for li in dec.els("li")] == ["Ship the route behind a flag? (recommended: yes, off by default)"], "decide %r" % norm(dec.text()))
@@ -1229,15 +2336,16 @@ need(len(items) == 3, "want three risks, found %d" % len(items))
 got = [norm(li.text()) for li in items]
 need(got == ["A large report is slow to build ab. step 1", "The docs may drift from the tests. steps 2, 4", "A renamed column breaks old imports. step 3"], "risks %r" % got)
 need("fourth risk" not in risks.text(), "a fourth risk was drawn")
-files = byid("files")
-need("A added · M modified · R renamed · D deleted, with the lines removed · ? not in files.tsv" in norm(files.text()), "no legend")
-fl = [u for u in files.els("ul")]
-need(len(fl) == 1, "want one File changes list")
-got = [norm(li.text()) for li in fl[0].elkids()]
-# Each row is fileItem's: the mark, its hidden word, then the path.
-want = ["Mmodified app/report.py", "Aadded app/routes.py", "Aadded tests/test_report.py", "D −12deleted, 12 lines app/legacy.py",
-        "Ddeleted assets/logo.png", "?not in files.tsv docs/unlisted.md", "Rrenamed app/columns.py", "Aadded docs/export.md"]
-need(got == want, "files %r" % got)
+p = panel()
+need(counts_line(p) == "8 files · 3 new · 2 edited · 2 deleted · 4 steps", "panel counts %r" % counts_line(p))
+got = [(path, r["kinds"], r["badge"], r["removed"], r["gone"], [a for a, _ in r["steps"]]) for path, r in files_of(tree_rows(p)).items()]
+bt = ["backend", "tests"]
+want = [("app/columns.py", ["backend"], "RENAMED from app/cols.py", "", False, ["step 3"]),
+        ("app/legacy.py", bt, "DELETE", "−12", True, ["step 2"]), ("app/report.py", bt, "EDIT", "", False, ["step 1", "step 2"]),
+        ("app/routes.py", ["backend"], "NEW", "", False, ["step 1"]), ("assets/logo.png", bt, "DELETE", "", True, ["step 2"]),
+        ("docs/export.md", ["docs"], "NEW", "", False, ["step 4"]), ("docs/unlisted.md", bt, "", "", False, ["step 2"]),
+        ("tests/test_report.py", bt, "NEW", "", False, ["step 2"])]
+need(got == want, "panel rows %r" % got)
 rest = byid("rest")
 sub = {}
 cur = None
@@ -1255,18 +2363,20 @@ need([norm(li.text()) for li in hist.els("li")] == ["Step 2: the writer quotes e
      "Tests: the empty report is covered, history-positive-control (answers T2)"], "history bullets %r" % [norm(li.text()) for li in hist.els("li")])
 need("Round 1 findings: L1, T2" in norm(hist.text()), "no round 1 finding IDs")
 PY
-  # Without a ticket: a row per requirement, the unnamed one marked !.
+  # Without a ticket: one band of every requirement.
   rm "${T:?}/ticket.md"
   render
   [ "$status" -eq 0 ]
   dump_dom "$PAGE"
-  dom_py "$DOM" <<'PY'
+  dom_py "$DOM" <<PY
+$MATRIX_PY
 crit = byid("criteria")
 need([norm(e.text()) for e in crit.els("h2")] == ["Requirements → steps"], "no-ticket heading %r" % [norm(e.text()) for e in crit.els("h2")])
-rows = [[norm(td.text()) for td in tr.els("td")] for tr in crit.els("tr") if tr.els("td")]
-want = [["", "", "1", "step 1", "A CSV route"], ["", "", "2", "step 2; waits on step 1", "Quoting"],
-        ["", "", "3", "steps 3, 4; waits on step 3", "Header row"], ["!", "", "4", "no step", "Encoding"]]
-need(rows == want, "no-ticket rows %r" % rows)
+t, cols, bands = matrix()
+got = [(title, [(th, cells) for th, cells, _ in rows]) for title, rows in bands]
+want = [("Requirements", [("1. A CSV route", ["builds", "", "", ""]), ("2. Quoting", ["enables", "builds", "", ""]),
+                          ("3. Header row", ["", "", "builds", "builds"]), ("4. Encoding", ["", "", "", ""])])]
+need(got == want, "no-ticket bands %r" % got)
 PY
   # Nothing to show: no Decide, risks or the rest's sections, no rd.md and no ticket. Those sections aren't drawn.
   rm "${T:?}/rd.md"
@@ -1287,7 +2397,7 @@ PY
 ids = {e.attrs.get("id") for e in doc.all()}
 for gone in ("criteria", "decide", "risks", "rest"):
     need(gone not in ids, "#%s is drawn with nothing to show" % gone)
-for kept in ("plan", "files", "history"):
+for kept in ("plan", "file-panel", "history"):
     need(kept in ids, "#%s is missing" % kept)
 nav = [a.attrs.get("href") for a in doc.all("a") if a.within(doc.els("nav")[0])]
 need(not [h for h in nav if h in ("#criteria", "#decide", "#risks", "#rest")], "the nav links a section that isn't drawn: %r" % nav)
@@ -1312,14 +2422,14 @@ folds = doc.els("details")
 need(all(d.elkids() and d.elkids()[0].tag == "summary" for d in folds), "a details without its summary first")
 state = {d.attrs.get("id"): "open" in d.attrs for d in folds}
 want = {"ticket": False, "design": True, "waves": True, "step-1": False, "step-2": False, "step-3": False, "step-4": False,
-        "decide": True, "risks": True, "files": False, "rest": False, "history": False}
+        "decide": True, "risks": True, "rest": False, "history": False}
 need(state == want, "folds %r" % state)
 navs = doc.els("nav")
 need(len(navs) == 1 and navs[0].attrs.get("aria-label") == "Plan sections", "want one nav named Plan sections")
 nav = navs[0]
 hrefs = [a.attrs.get("href") for a in nav.els("a")]
 need(hrefs == ["#ticket", "#plan", "#design", "#waves", "#step-1", "#step-2", "#step-3", "#step-4", "#criteria", "#decide",
-               "#risks", "#files", "#rest", "#history"], "nav links %r" % hrefs)
+               "#risks", "#rest", "#history"], "nav links %r" % hrefs)
 # A link's focus goes to its target's first child: a fold's summary, left in the Tab order (no tabindex on the
 # details), or a section's h2 with tabindex -1.
 for h in hrefs:
@@ -1361,7 +2471,8 @@ needs_node() {
 }
 
 # live MODE [ARG]: run CDP_JS's MODE checks on $PAGE in a headless Chrome with its own profile. ARG is the spy mode's
-# width (1280 or 320); tab and reflow ignore it. The script kills Chrome when it ends, and after 60 s fails with
+# width (1280 or 320), the panel mode's run (focus or filter, on the visuals fixture), or the aria-label of a region
+# the reflow mode finds scrolling inside itself (optional); tab, scroll, narrow and keys ignore it. The script kills Chrome when it ends, and after 60 s fails with
 # `chrome timed out`; fd 3 is closed so a left-over process can't hold bats.
 CDP_JS=$(cat <<'JS'
 import { spawn } from 'node:child_process'
@@ -1410,6 +2521,9 @@ const go = async (hash = '') => {
   await send('Page.navigate', { url: url + hash })
   await loaded
   await sleep(300)
+  // At 320 px the file panel sits below the plan, taller than the window even with its folders folded, so the spy
+  // run hides it: following #rest or #risks then still leaves the page at its end, as the checks below need.
+  if (mode === 'spy' && arg === '320') await js(`document.getElementById('file-panel').hidden = true; 0`)
 }
 const key = async (key, code, vk, text) => {
   await send('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', key, code, windowsVirtualKeyCode: vk, text })
@@ -1527,18 +2641,18 @@ if (mode === 'tab') {
     for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 })
     await sleep(60)
   }
-  // fromFiles: a fresh page with #files followed by Enter and the scroll settled, focus on its summary and, when
+  // fromRest: a fresh page with #rest followed by Enter and the scroll settled, focus on its summary and, when
   // `end` is set, the page at its end, so the key fires no scroll and only the page itself can redraw the marker.
-  const fromFiles = async (label, end) => {
+  const fromRest = async (label, end) => {
     await go()
-    await followEnter('#files')
+    await followEnter('#rest')
     await settle()
-    if (!(await js(`document.activeElement === document.querySelector('#files > summary')`))) {
-      fails.push(`${label}: focus is on ${await js('document.activeElement.localName')}, not the summary of #files`)
+    if (!(await js(`document.activeElement === document.querySelector('#rest > summary')`))) {
+      fails.push(`${label}: focus is on ${await js('document.activeElement.localName')}, not the summary of #rest`)
       return false
     }
     if (end && !(await atEnd())) {
-      fails.push(`${label}: following #files does not leave the page at its end (${await where()})`)
+      fails.push(`${label}: following #rest does not leave the page at its end (${await where()})`)
       return false
     }
     return true
@@ -1549,7 +2663,7 @@ if (mode === 'tab') {
   const [first, last] = await js(`(() => { const a = [...document.querySelectorAll('nav a')]; return [a[0].getAttribute('href'), a[a.length - 1].getAttribute('href')] })()`)
 
   // Distinguishing: opening the page at a fragment, and following its link by Enter and by click, marks that link.
-  for (const hash of ['#files', '#risks', '#rest']) {
+  for (const hash of ['#rest', '#risks']) {
     await go(hash)
     if (await until(hash, L(`opened at ${hash}`))) await distinct(L(`opened at ${hash}`), hash)
     await go()
@@ -1563,70 +2677,70 @@ if (mode === 'tab') {
   await js(`location.hash = '#rest'; 0`)
   if (await until('#rest', L('after a bare hashchange to #rest'))) await distinct(L('after a bare hashchange to #rest'), '#rest')
 
-  // Distinguishing holds: after following #files, a fold toggled above it, a resize each way and a scroll to the top
-  // each leave #files marked.
+  // Distinguishing holds: after following #rest, a fold toggled above it, a resize each way and a scroll to the top
+  // each leave #rest marked.
   await go()
-  await followEnter('#files')
-  if (await until('#files', L('after following #files'))) {
+  await followEnter('#rest')
+  if (await until('#rest', L('after following #rest'))) {
     if (await js(`document.getElementById('step-1').open`)) fails.push(L('#step-1 is open before the toggle holds'))
     for (const open of [true, false]) {
-      const label = L(`after following #files and setting #step-1 open to ${open}`)
-      await holds(label, await hold('toggle', false, () => js(`document.getElementById('step-1').open = ${open}; 0`), label), '#files')
-      await distinct(label, '#files')
+      const label = L(`after following #rest and setting #step-1 open to ${open}`)
+      await holds(label, await hold('toggle', false, () => js(`document.getElementById('step-1').open = ${open}; 0`), label), '#rest')
+      await distinct(label, '#rest')
     }
     for (const [sw, sh] of [other, [w, h]]) {
-      const label = L(`after following #files and a resize to ${sw}x${sh}`)
-      await holds(label, await hold('resize', true, () => size(sw, sh), label), '#files')
-      await distinct(label, '#files')
+      const label = L(`after following #rest and a resize to ${sw}x${sh}`)
+      await holds(label, await hold('resize', true, () => size(sw, sh), label), '#rest')
+      await distinct(label, '#rest')
     }
     await settle()
     if (await js('scrollY > 0')) {
-      const label = L('after following #files and scrollTo(0, 0)')
-      await holds(label, await hold('scroll', true, () => js('scrollTo(0, 0); 0'), label), '#files')
-      await distinct(label, '#files')
-    } else fails.push(L(`the page is at the top after following #files, so scrollTo(0, 0) fires no scroll (${await where()})`))
+      const label = L('after following #rest and scrollTo(0, 0)')
+      await holds(label, await hold('scroll', true, () => js('scrollTo(0, 0); 0'), label), '#rest')
+      await distinct(label, '#rest')
+    } else fails.push(L(`the page is at the top after following #rest, so scrollTo(0, 0) fires no scroll (${await where()})`))
   }
 
-  // Distinguishing releases, each from a fresh follow of #files by Enter, with #files still marked just before.
-  let label = L('Page Down after following #files')
-  if (await fromFiles(label, true) && await until('#files', `${label}, before the key`)) {
+  // Distinguishing releases, each from a fresh follow of #rest by Enter, with #rest still marked just before.
+  let label = L('Page Down after following #rest')
+  if (await fromRest(label, true) && await until('#rest', `${label}, before the key`)) {
     await key('PageDown', 'PageDown', 34)
     if (await until('#history', label)) {
       const s = await scrolled()
       if (s !== '#history') fails.push(`${label}: the Scrolled rule gives ${s}, not #history`)
     }
   }
-  label = L('Home after following #files')
-  if (await fromFiles(label, false) && await until('#files', `${label}, before the key`)) {
+  label = L('Home after following #rest')
+  if (await fromRest(label, false) && await until('#rest', `${label}, before the key`)) {
     await key('Home', 'Home', 36)
-    if (await until(first, label)) await distinct(label, '#files')
+    if (await until(first, label)) await distinct(label, '#rest')
   }
-  label = L('Space on the summary of #files after following it')
-  if (await fromFiles(label, false) && await until('#files', `${label}, before the key`)) {
-    const was = await js(`document.getElementById('files').open`)
-    await holds(label, await hold('toggle', false, () => key(' ', 'Space', 32, ' '), label), '#files')
-    if (await js(`document.getElementById('files').open`) === was) fails.push(`${label}: the fold of #files did not toggle`)
-    await distinct(label, '#files')
+  label = L('Space on the summary of #rest after following it')
+  if (await fromRest(label, false) && await until('#rest', `${label}, before the key`)) {
+    const was = await js(`document.getElementById('rest').open`)
+    await holds(label, await hold('toggle', false, () => key(' ', 'Space', 32, ' '), label), '#rest')
+    if (await js(`document.getElementById('rest').open`) === was) fails.push(`${label}: the fold of #rest did not toggle`)
+    await distinct(label, '#rest')
   }
-  label = L('Space on the body after following #files')
-  if (await fromFiles(label, true)) {
+  label = L('Space on the body after following #rest')
+  if (await fromRest(label, true)) {
     await js('document.activeElement.blur(); 0')
     const on = await js('document.activeElement.localName')
     if (on !== 'body') fails.push(`${label}: focus is on ${on}, not body`)
-    else if (await until('#files', `${label}, before the key`)) {
+    else if (await until('#rest', `${label}, before the key`)) {
       await key(' ', 'Space', 32, ' ')
-      if (await until('#history', label)) await distinct(label, '#files')
+      if (await until('#history', label)) await distinct(label, '#rest')
     }
   }
-  label = L('a touchmove after following #files')
-  if (await fromFiles(label, false) && await until('#files', `${label}, before the touchmove`)) {
+  label = L('a touchmove after following #rest')
+  if (await fromRest(label, false) && await until('#rest', `${label}, before the touchmove`)) {
     await js(`document.querySelector('main').dispatchEvent(new Event('touchmove', { bubbles: true })); 0`)
-    if (await until(await scrolled(), label)) await distinct(label, '#files')
+    if (await until(await scrolled(), label)) await distinct(label, '#rest')
   }
-  label = L('a hashchange to #nowhere after following #files')
-  if (await fromFiles(label, false) && await until('#files', `${label}, before the hashchange`)) {
+  label = L('a hashchange to #nowhere after following #rest')
+  if (await fromRest(label, false) && await until('#rest', `${label}, before the hashchange`)) {
     await js(`location.hash = '#nowhere'; 0`)
-    if (await until(await scrolled(), label)) await distinct(label, '#files')
+    if (await until(await scrolled(), label)) await distinct(label, '#rest')
   }
   // A wheel up half a window over main, after following #rest, releases it.
   label = L('a wheel up half a window after following #rest')
@@ -1699,6 +2813,194 @@ if (mode === 'tab') {
   await js(`document.getElementById('expand-all').click(); 0`)
   const wide = await js(`[document.documentElement.scrollWidth, innerWidth]`)
   if (wide[0] > wide[1]) fails.push(`the page is ${wide[0]} px wide at a ${wide[1]} px viewport`)
+  // Content wider than its box, outside the screen-reader-only text, is only in or inside a named region.
+  const spill = await js(`[...document.body.querySelectorAll('*')].filter(e => e.scrollWidth > e.clientWidth && e.closest('.sr-only') === null
+      && e.closest('[role="region"][aria-label], [role="region"][aria-labelledby]') === null)
+    .map(e => e.localName + (e.id ? '#' + e.id : '') + (e.className && typeof e.className === 'string' ? '.' + e.className.split(' ').join('.') : '') + ' ' + e.scrollWidth + '>' + e.clientWidth)`)
+  if (spill.length > 0) fails.push(`content overflows outside a named region: ${spill.slice(0, 10).join(', ')}`)
+  // ARG, when set, names a region whose content is wider than it, so it scrolls inside itself.
+  if (arg) {
+    const r = await js(`(() => { const e = document.querySelector('[role="region"][aria-label=' + ${JSON.stringify(JSON.stringify(arg))} + ']')
+      return e === null ? null : [e.scrollWidth, e.clientWidth] })()`)
+    if (r === null) fails.push(`no region named ${arg}`)
+    else if (r[0] <= r[1]) fails.push(`${arg} doesn't scroll: its content is ${r[0]} px in a ${r[1]} px box`)
+  }
+} else if (mode === 'narrow') {
+  // At 800 px the file panel comes below the plan; at 1280 px it is a column to the right of the plan.
+  for (const [w, h] of [[800, 600], [1280, 800]]) {
+    await size(w, h)
+    await go()
+    const r = await js(`(() => { const m = document.querySelector('main').getBoundingClientRect(), p = document.getElementById('file-panel')
+      if (p === null) return null
+      const b = p.getBoundingClientRect()
+      return { mainBottom: m.bottom, mainRight: m.right, top: b.top, left: b.left } })()`)
+    if (r === null) fails.push(`${w}: no #file-panel`)
+    else if (w === 800 && r.top < r.mainBottom) fails.push(`800: the panel's top ${r.top} is above main's bottom ${r.mainBottom}`)
+    else if (w === 1280 && r.left < r.mainRight) fails.push(`1280: the panel's left ${r.left} is left of main's right ${r.mainRight}`)
+  }
+} else if (mode === 'panel' || mode === 'keys') {
+  // A headless page without focus emulation never has focus, so focus() fires no focusin or focusout.
+  await send('Emulation.setFocusEmulationEnabled', { enabled: true })
+  await size(1280, 800)
+  await go()
+  // qPath(li): a panel row's path, its folders' merged names then its own name; qShown(): the shown files' paths,
+  // sorted, and each shown folder's path with its count.
+  await js(`(() => {
+    const up = e => { const out = []; for (let f = e.parentElement.closest('li.folder'); f !== null; f = f.parentElement.closest('li.folder')) out.unshift(f.querySelector(':scope > button .dir').textContent); return out.join('') }
+    window.qPath = li => up(li) + (li.classList.contains('folder') ? li.querySelector(':scope > button .dir').textContent : li.querySelector('.name').textContent)
+    const shown = e => e.closest('[hidden]') === null
+    window.qShown = () => { const p = document.getElementById('file-panel')
+      return { files: [...p.querySelectorAll('li.file')].filter(shown).map(qPath).sort().join(' '),
+        dirs: [...p.querySelectorAll('li.folder')].filter(shown).map(f => qPath(f) + ' ' + f.querySelector(':scope > button .count').textContent).join(', ') } }
+    window.qChip = kind => [...document.querySelectorAll('#file-panel .chips button')].find(b => b.querySelector('.kind').textContent.trim() === kind)
+    return 0 })()`)
+  const lit = () => js(`[...document.querySelectorAll('#file-panel li.file.lit')].map(qPath).sort().join(' ')`)
+  const step3 = 'app/old.py assets/logo.png server/queries/jobs.js'
+  const step4 = '.github/workflows/ci.yml docs/export.md'
+  if (mode === 'panel' && arg === 'focus') {
+    await js(`document.querySelector('#step-3 > summary').focus(); 0`)
+    let got = await lit()
+    if (got !== step3) fails.push(`focusing #step-3's summary marks ${got || 'nothing'}, not ${step3}`)
+    // Inside the card: with it open and its three rows' class watched from before the move, focus its Sketch region.
+    // A handler that clears on every focusout and relights on the focusin after it leaves the rows lit, but the
+    // observer still sees lit removed.
+    await js(`(() => { document.getElementById('step-3').open = true
+      window.qDrops = []
+      window.qObs = new MutationObserver(rs => { for (const r of rs) if ((r.oldValue ?? '').split(' ').includes('lit')) qDrops.push(qPath(r.target)) })
+      for (const li of document.querySelectorAll('#file-panel li.file.lit')) qObs.observe(li, { attributes: true, attributeFilter: ['class'], attributeOldValue: true })
+      return 0 })()`)
+    await js(`document.querySelector('#step-3 pre[aria-label="Sketch, step 3"]').focus(); 0`)
+    await sleep(50)
+    if (!(await js(`document.activeElement === document.querySelector('#step-3 pre[aria-label="Sketch, step 3"]')`))) {
+      fails.push(`focusing step 3's Sketch region leaves focus on ${await js('document.activeElement.localName')}`)
+    }
+    const drops = await js('qDrops.splice(0)')
+    if (drops.length > 0) fails.push(`moving focus inside #step-3 removed lit from ${drops.join(', ')}`)
+    got = await lit()
+    if (got !== step3) fails.push(`with focus on step 3's Sketch region, ${got || 'nothing'} is marked, not ${step3}`)
+    // Outside every card, nothing is marked; then step 4's summary marks only its two rows.
+    await js(`document.getElementById('expand-all').focus(); qObs.disconnect(); 0`)
+    got = await lit()
+    if (got !== '') fails.push(`with focus outside every card, ${got} is still marked`)
+    await js(`document.querySelector('#step-4 > summary').focus(); 0`)
+    got = await lit()
+    if (got !== step4) fails.push(`focusing #step-4's summary marks ${got || 'nothing'}, not ${step4}`)
+    await js(`document.getElementById('expand-all').focus(); 0`)
+    // The pointer onto step 2's card marks its row, and off every card clears it.
+    const [x, y] = await js(`(() => { const s = document.querySelector('#step-2 > summary'); s.scrollIntoView({ block: 'center' })
+      const r = s.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] })()`)
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
+    await sleep(60)
+    got = await lit()
+    if (got !== 'server/export.js') fails.push(`the pointer over step 2's card marks ${got || 'nothing'}, not server/export.js`)
+    if (!(await js(`document.elementFromPoint(4, 400).closest('details.step') === null`))) fails.push('the point 4,400 is inside a step card')
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 4, y: 400 })
+    await sleep(60)
+    got = await lit()
+    if (got !== '') fails.push(`with the pointer off every card, ${got} is still marked`)
+    // A row's lit bar fades in, and not at all for a reader who asked for reduced motion.
+    const fade = () => js(`getComputedStyle(document.querySelector('#file-panel li.file')).transitionDuration`)
+    if (await fade() !== '0.15s') fails.push(`a file row's transition is ${await fade()}, not 0.15s`)
+    await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
+    if (await fade() !== '0s') fails.push(`under prefers-reduced-motion: reduce, a file row's transition is ${await fade()}, not 0s`)
+  } else if (mode === 'panel' && arg === 'filter') {
+    const all = { files: '.github/workflows/ci.yml app/old.py assets/logo.png docs/export.md server/export.js server/queries/jobs.js shared/export.ts web/ExportButton.tsx',
+      dirs: '.github/workflows/ 1 file, app/ 1 file, assets/ 1 file, docs/ 1 file, server/ 2 files, server/queries/ 1 file, shared/ 1 file, web/ 1 file' }
+    const line = await js(`document.querySelector('#file-panel p.line').textContent`)
+    const status = () => js(`(() => { const s = document.querySelectorAll('#file-panel p.sr-only[role="status"]'); return s.length === 1 ? s[0].textContent : 'want one status line, found ' + s.length })()`)
+    const check = async (label, press, want, said) => {
+      for (const k of press) await js(`qChip(${JSON.stringify(k)}).click(); 0`)
+      const got = await js('qShown()')
+      if (got.files !== want.files) fails.push(`${label}: files ${got.files}, not ${want.files}`)
+      if (got.dirs !== want.dirs) fails.push(`${label}: folders ${got.dirs}, not ${want.dirs}`)
+      const now = await js(`document.querySelector('#file-panel p.line').textContent`)
+      if (now !== line) fails.push(`${label}: the counts line reads ${now}, not ${line}`)
+      const s = await status()
+      if (s !== said) fails.push(`${label}: the status line reads ${s}, not ${said}`)
+    }
+    await check('pressing data', ['data'], { files: 'server/queries/jobs.js', dirs: 'server/ 1 file, server/queries/ 1 file' }, 'Showing 1 of 8 files: data')
+    if (await js(`qChip('data').getAttribute('aria-pressed')`) !== 'true') fails.push('pressing data leaves it unpressed')
+    await check('adding backend', ['backend'], { files: 'server/export.js server/queries/jobs.js shared/export.ts', dirs: 'server/ 2 files, server/queries/ 1 file, shared/ 1 file' }, 'Showing 3 of 8 files: backend, data')
+    await check('releasing both and pressing other', ['data', 'backend', 'other'], { files: 'app/old.py assets/logo.png', dirs: 'app/ 1 file, assets/ 1 file' }, 'Showing 2 of 8 files: other')
+    const pressed = await js(`[...document.querySelectorAll('#file-panel .chips button[aria-pressed="true"]')].map(b => b.querySelector('.kind').textContent.trim()).join(' ')`)
+    if (pressed !== 'other') fails.push(`after releasing both and pressing other, the pressed chips are ${pressed}`)
+    await check('releasing other', ['other'], all, 'Showing all 8 files')
+  } else if (mode === 'keys') {
+    // Tab through the page once; each panel control must be reached, with a visible focus outline when it is.
+    await js(`window.qCtl = [...document.querySelectorAll('#file-panel button, #file-panel a')]; window.qSeen = new Map(); 0`)
+    for (let i = 0; i < 400; i++) {
+      await tab()
+      const wrapped = await js(`(() => { const e = document.activeElement; if (qSeen.has(e)) return true; qSeen.set(e, getComputedStyle(e).outlineStyle); return false })()`)
+      if (wrapped) break
+    }
+    const reach = await js(`qCtl.map(c => ({ name: c.textContent.trim(), seen: qSeen.has(c), outline: qSeen.get(c) ?? '', w: c.getBoundingClientRect().width, h: c.getBoundingClientRect().height }))`)
+    if (reach.length !== 22) fails.push(`want 6 chips, 8 folders and 8 step chips in the panel, found ${reach.length} controls`)
+    for (const c of reach) {
+      if (!c.seen) fails.push(`Tab never reaches ${c.name}`)
+      else if (c.outline === 'none' || c.outline === '') fails.push(`${c.name} has no focus outline`)
+      if (c.w < 24 || c.h < 24) fails.push(`${c.name} measures ${c.w}x${c.h}, under 24x24`)
+    }
+    // Enter and Space toggle a chip; Enter toggles a folder and its list.
+    const pressedOf = k => js(`qChip(${JSON.stringify(k)}).getAttribute('aria-pressed')`)
+    await js(`qChip('data').focus(); 0`)
+    await enter()
+    if (await pressedOf('data') !== 'true') fails.push('Enter on the data chip leaves it unpressed')
+    await key(' ', 'Space', 32, ' ')
+    if (await pressedOf('data') !== 'false') fails.push('Space on the pressed data chip leaves it pressed')
+    await key(' ', 'Space', 32, ' ')
+    if (await pressedOf('data') !== 'true') fails.push('Space on the data chip leaves it unpressed')
+    await js(`qChip('data').click(); 0`)
+    const folder = `document.querySelector('#file-panel li.folder > button')`
+    const folderState = () => js(`(() => { const b = ${folder}; return b.getAttribute('aria-expanded') + ' ' + document.getElementById(b.getAttribute('aria-controls')).hidden })()`)
+    await js(`${folder}.focus(); 0`)
+    await enter()
+    if (await folderState() !== 'false true') fails.push(`Enter on a folder gives aria-expanded and hidden ${await folderState()}, not false true`)
+    await enter()
+    if (await folderState() !== 'true false') fails.push(`Enter again on a folder gives aria-expanded and hidden ${await folderState()}, not true false`)
+    // Enter on a step chip opens the card and focuses its summary.
+    await js(`document.querySelector('#file-panel .steps a[href="#step-3"]').focus(); 0`)
+    await enter()
+    await sleep(100)
+    if (!(await js(`document.activeElement === document.querySelector('#step-3 > summary')`))) {
+      fails.push(`Enter on the step 3 chip focuses ${await js('document.activeElement.localName')}, not #step-3's summary`)
+    }
+    // A pressed chip differs from an unpressed one by its tick and its border width, with and without forced colours.
+    await js(`qChip('frontend').click(); 0`)
+    for (const forced of [false, true]) {
+      if (forced) await send('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] })
+      const [on, off] = await js(`[qChip('frontend'), qChip('backend')].map(b => [getComputedStyle(b.querySelector('.tick')).visibility, getComputedStyle(b).borderTopWidth])`)
+      const label = forced ? 'with forced colours' : 'without forced colours'
+      if (on[0] === off[0]) fails.push(`${label}, a pressed chip's tick is ${on[0]} like an unpressed one's`)
+      if (on[1] === off[1]) fails.push(`${label}, a pressed chip's border is ${on[1]} like an unpressed one's`)
+    }
+  } else fails.push(`unknown panel run ${arg}`)
+} else if (mode === 'forced') {
+  // Under forced colours, in a light and a dark system palette, every chart colour is a system one: each rect fills
+  // Canvas, each text and arrowhead fills CanvasText, and each stroke drawn is CanvasText. Chrome does not force an
+  // SVG fill, so an author fill left in place sits under CanvasText strokes in one of the two palettes.
+  await size(1280, 800)
+  await go()
+  for (const scheme of ['light', 'dark']) {
+    await send('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }, { name: 'prefers-color-scheme', value: scheme }] })
+    const r = await js(`(() => {
+      const probe = document.createElement('div')
+      probe.style.cssText = 'forced-color-adjust: none; background-color: Canvas; color: CanvasText'
+      document.body.append(probe)
+      const canvas = getComputedStyle(probe).backgroundColor, text = getComputedStyle(probe).color
+      probe.remove()
+      const bad = []
+      const want = (sel, prop, value) => { for (const e of document.querySelectorAll(sel)) {
+        const got = getComputedStyle(e)[prop]
+        if (got !== value) bad.push(sel + ' ' + (e.getAttribute('class') ?? e.localName) + ' ' + prop + ' ' + got) } }
+      want('.chart rect', 'fill', canvas)
+      want('.chart text', 'fill', text)
+      want('.chart .edge polygon', 'fill', text)
+      want('.chart .box, .chart .edge path, .chart .band.parallel rect', 'stroke', text)
+      return { canvas, text, n: document.querySelectorAll('.chart rect').length, bad: bad.slice(0, 6) } })()`)
+    if (r.canvas === r.text) fails.push(`${scheme}: Canvas and CanvasText are both ${r.canvas}`)
+    if (r.n === 0) fails.push(`${scheme}: no chart rects to check`)
+    for (const b of r.bad) fails.push(`${scheme} (Canvas ${r.canvas}, CanvasText ${r.text}): ${b}`)
+  }
 } else fails.push(`unknown mode ${mode}`)
 
 end(fails.length > 0 ? 1 : 0, fails.join('\n'))
@@ -1754,4 +3056,187 @@ live() { node --input-type=module -e "$CDP_JS" "$CHROME" "$BATS_TEST_TMPDIR/cdp-
   run live spy 320
   echo "$output"
   [ "$status" -eq 0 ]
+}
+
+# ---- Edge-case plans, size and scale
+
+# now: the wall-clock time in seconds, for timing a render or a dump.
+now() { python3 -c 'import time; print(time.time())'; }
+
+# took T0 LIMIT: fails, naming what took how long, unless less than LIMIT seconds have passed since T0.
+took() { python3 -c 'import sys, time; t = time.time() - float(sys.argv[1]); sys.exit(0 if t < float(sys.argv[2]) else "%s took %.2f s, not under %s s" % (sys.argv[3], t, sys.argv[2]))' "$@"; }
+
+@test "a plan with no Flow Contract Kind or criteria draws one waves band and one matrix band" {
+  needs_chrome
+  use_visuals
+  rm "$T/ticket.md" "$T/files.tsv"
+  python3 - "$T" <<'PY'
+import sys
+d = sys.argv[1]
+open(d + "/plan.md", "w", encoding="utf-8").write("""# Plan: One step
+
+- **Slug:** `export-jobs`
+- **Risk tier:** HIGH
+- **Approach:** One step.
+
+## Steps
+1. **Add the page** — `web/a.tsx`, `notes/b.txt` · requirements: 1
+   - Why: the page is the whole change.
+   - Depends on: none
+   - Commit: Add the page
+""")
+open(d + "/rd.md", "w", encoding="utf-8").write("""# One step
+
+- **Slug:** `export-jobs`
+- **Risk tier:** HIGH
+
+## Requirements
+1. **A page.** There is a page.
+""")
+PY
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<PY
+$CHART_PY
+$MATRIX_PY
+$PANEL_PY
+ids = {e.attrs.get("id") for e in doc.all()}
+need("flow-chart" not in ids, "a flow chart from a plan with no Flow")
+need(not [e for e in doc.all() if "contract" in classes(e)], "a contract card from a plan with no Contract")
+svg = byid("waves-chart")
+bands = [g for g in svg.els("g") if "band" in classes(g)]
+need([(norm(g.text()), "parallel" in classes(g)) for g in bands] == [("Wave 1", False)], "bands %r" % [(norm(g.text()), classes(g)) for g in bands])
+lines = [norm(p.text()) for p in byid("waves").els("p") if "line" in classes(p)]
+need(lines == ["1 step in 1 wave · none can run in parallel"], "summary %r" % lines)
+w = [norm(e.text()) for e in steps()[0].elkids()[0].els("span") if e.attrs.get("class") == "waits"]
+need(w == ["wave 1"], "the card's waits %r" % w)
+t, cols, bands = matrix()
+got = [(title, [r[0] for r in rows]) for title, rows in bands]
+need(got == [("Requirements", ["1. A page"])], "matrix bands %r" % got)
+p = panel()
+got = {path: r["kinds"] for path, r in files_of(tree_rows(p)).items()}
+need(got == {"web/a.tsx": ["frontend"], "notes/b.txt": ["other"]}, "file rows %r" % got)
+need(counts_line(p) == "2 files · no change record", "counts %r" % counts_line(p))
+PY
+}
+
+@test "a wave of four steps and a step on two steps are drawn and routed cleanly" {
+  needs_chrome
+  use_visuals
+  python3 - "$T/plan.md" <<'PY'
+import re, sys
+path = sys.argv[1]
+plan = open(path, encoding="utf-8").read()
+steps = "".join("%d. **Build part %d** — `server/p%d.js` · requirements: %d\n   - Why: part %d.\n   - Depends on: %s\n"
+                "   - Commit: Build part %d\n" % (n, n, n, min(n, 5), n, "steps 1, 2" if n == 5 else "none", n) for n in range(1, 6))
+new, k = re.subn(r"## Steps\n.*?\n## Tests\n", lambda m: "## Steps\n" + steps + "\n## Tests\n", plan, flags=re.S)
+assert k == 1
+open(path, "w", encoding="utf-8").write(new)
+PY
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<PY
+$CHART_PY
+lanes, boxes, edges = chart("waves-chart")
+svg = byid("waves-chart")
+bands = [g for g in svg.els("g") if "band" in classes(g)]
+need([(norm(g.text()), "parallel" in classes(g)) for g in bands] == [("Wave 1", True), ("Wave 2", False)], "bands %r" % [(norm(g.text()), classes(g)) for g in bands])
+need([b["texts"][0] for b in boxes] == ["1. Build part 1", "2. Build part 2", "3. Build part 3", "4. Build part 4", "5. Build part 5"], "boxes %r" % [b["texts"] for b in boxes])
+lines = [norm(p.text()) for p in byid("waves").els("p") if "line" in classes(p)]
+need(lines == ["5 steps in 2 waves · 4 can run in parallel"], "summary %r" % lines)
+waits = [[norm(e.text()) for e in c.elkids()[0].els("span") if e.attrs.get("class") == "waits"] for c in steps()]
+need(waits[0] == ["wave 1 · parallel with steps 2, 3, 4"] and waits[4] == ["after steps 1, 2 · wave 2"], "waits %r" % waits)
+need(len(edges) == 2, "%d arrows" % len(edges))
+clean("waves", boxes, edges)
+for e, (src, dst) in zip(edges, [(1, 5), (2, 5)]):
+    need(starts_on(e, step_box(boxes, src)), "the step %d → %d arrow doesn't start on step %d's right border: %r" % (src, dst, src, e["points"][0]))
+    need(ends_on(e, step_box(boxes, dst)), "the step %d → %d arrow doesn't end, with its tip, on step %d's left border: %r %r" % (src, dst, dst, e["points"][-1], e["tip"]))
+PY
+}
+
+@test "the page stays under 600 KB and renders in under 2 seconds" {
+  use_visuals
+  t0=$(now)
+  render
+  [ "$status" -eq 0 ]
+  took "$t0" 2 "the render"
+  size=$(wc -c < "$PAGE" | tr -d " ")
+  echo "the page is $size bytes"
+  [ "$size" -lt 614400 ]
+}
+
+@test "a 20-step 300-file plan renders and draws in time" {
+  needs_chrome
+  use_visuals
+  python3 - "$T" <<'PY'
+import re, sys
+d = sys.argv[1]
+kinds = ["frontend", "backend", "data", "docs"]
+chain = "a/b/c/d/e/f/g/h/i/j/"
+rows, steps = [], ""
+for n in range(1, 21):
+    files = ["%ss%02d/f%02d.ts" % (chain, n, k) for k in range(1, 16)]
+    rows += ["A\t-\t-\t%s\t-\t%d\t-" % (f, n) for f in files]
+    steps += "%d. **Build part %d** — %s · requirements: %d\n   - Why: part %d.\n   - Depends on: %s\n   - Commit: Build part %d\n   - Kind: %s\n" % (
+        n, n, ", ".join("`%s`" % f for f in files), (n - 1) % 5 + 1, n, "step %d" % (n - 2) if n > 2 else "none", n, kinds[n % 4])
+path = d + "/plan.md"
+plan = open(path, encoding="utf-8").read()
+plan, k = re.subn(r"## Steps\n.*?\n## Tests\n", lambda m: "## Steps\n" + steps + "\n## Tests\n", plan, flags=re.S)
+assert k == 1
+flow = "".join("- node %d%s -> node %d (%s, new, step %d): call %d\n" % (n, " (%s, new, step 1)" % kinds[1] if n == 1 else "", n + 1, kinds[(n + 1) % 4], n + 1, n)
+               for n in range(1, 20))
+plan, k = re.subn(r"## Flow\n.*?\n## Contract\n", lambda m: "## Flow\n" + flow + "\n## Contract\n", plan, flags=re.S)
+assert k == 1
+open(path, "w", encoding="utf-8").write(plan)
+tsv = open(d + "/files.tsv", encoding="utf-8").read().splitlines()[0]
+open(d + "/files.tsv", "w", encoding="utf-8").write("\n".join([tsv] + sorted(rows)) + "\n")
+PY
+  [ "$(grep -c '^   - Kind:' "$T/plan.md")" -eq 20 ]
+  t0=$(now)
+  render
+  [ "$status" -eq 0 ]
+  took "$t0" 5 "the render"
+  t0=$(now)
+  dump_dom "$PAGE"
+  took "$t0" 5 "dump_dom"
+  dom_py "$DOM" <<PY
+$PANEL_PY
+for i in ("flow-chart", "waves-chart", "file-panel"):
+    byid(i)
+need(byid("flow-chart").tag == "svg" and byid("waves-chart").tag == "svg", "a chart that isn't an svg")
+p = panel()
+need(len(files_of(tree_rows(p))) == 300, "%d file rows" % len(files_of(tree_rows(p))))
+need(counts_line(p) == "300 files · 300 new · 0 edited · 0 deleted · 20 steps", "counts %r" % counts_line(p))
+need(len(steps()) == 20, "%d step cards" % len(steps()))
+PY
+}
+
+@test "the page reflows at 320 pixels with no page-wide horizontal scroll" {
+  needs_chrome
+  needs_node
+  use_visuals
+  python3 - "$T/plan.md" <<'PY'
+import sys
+path = sys.argv[1]
+plan = open(path, encoding="utf-8").read()
+long = "web/" + "é" * 192 + ".tsx"
+assert len(long) == 200 and " " not in long
+old = "4. **Document the export** — `docs/export.md`, `.github/workflows/ci.yml`"
+assert plan.count(old) == 1
+plan = plan.replace(old, old + ", `%s`" % long)
+old = '     DISPLAY "EXPORT DONE".\n'
+assert plan.count(old) == 1
+line = ('DISPLAY "EXPORT DONE". ' * 100)[:2000]
+assert len(line) == 2000
+plan = plan.replace(old, "     " + line + "\n")
+open(path, "w", encoding="utf-8").write(plan)
+PY
+  render
+  [ "$status" -eq 0 ]
+  run live reflow "Sketch, step 3"
+  echo "$output"
+  [ "$status" -eq 0 ]
+  grep -q "prefers-reduced-motion" "$TEMPLATES/plan.html"
 }

@@ -10158,7 +10158,7 @@ test('the Plan pane rereads the plan when the plan skill waits for the saved fil
   on('agent.spawn', (_, e) => ({ model: 'claude-opus-5-5', agentId: e.tool_use_id }))
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   const steps = async () => written.last()?.value?.view?.plan.steps.map(s => s.n)
-  expect(written.last()?.shape).toBe('plantab-4')
+  expect(written.last()?.shape).toBe('plantab-5')
   expect(await steps()).toEqual([1, 2, 3, 4])
 
   // The hook saves plan.md with no Write event; the skill's wait for it rereads it.
@@ -10355,7 +10355,7 @@ test('the Plan header links plan.html with a copy button while the page exists',
   // The task root holds a space, so the href shows its percent-encoding (%20) while the copy is the path as it is.
   const seen = world(on, files, '/my repo')
   await $.session.start({ cwd: '/my repo', surface: 'terminal', isInteractive: true })
-  expect(written.last()?.shape).toBe('plantab-4')
+  expect(written.last()?.shape).toBe('plantab-5')
   expect(written.last()?.value?.view?.html).toBe('/my repo/.tasks/export-csv/plan.html')
   const fileLinks = async (pane: Awaited<ReturnType<typeof planDrawn>>['pane']) => (await pane.findAll({ type: 'Link' }))
     .filter(l => String(l.props.href).startsWith('file:')).map(l => [l.props.href, l.props.label])

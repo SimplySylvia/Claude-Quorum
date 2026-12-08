@@ -98,24 +98,26 @@ step, the review loop at each round's start and after each fix, and the blind te
 the final proof. A failed record prints one line and never stops the stage.
 
 `quorum-render-plan [--task SLUG] [--out FILE]` writes a task's `plan.html`, a read-only page of its plan to open in
-a browser while the plan is reviewed. Without `--task`, the slug comes from `quorum-active-task`. It reads the task's
-`plan.md`, and its `rd.md`, `ticket.md`, `files.tsv` and `plan-review/round-<n>/survivors.md` for each round from 1
-to state.md's `plan_rounds` when they exist (a missing one isn't an error), and builds the page from the template
-`skills/plan/templates/plan.html`: a hash-based Content-Security-Policy, the vendored DOMPurify and marked, the
-inputs as one JSON block with every `<` written `\u003c`, then `hooks/dashboard/plan-md.js` and
-`skills/plan/templates/plan-page.js` in one module script, each inlined file copied unchanged. The page fetches
-nothing, has no form and changes nothing; its Markdown goes through DOMPurify, and the ticket's link is drawn only
-for an `https://` URL of at most 2,048 characters, by the page as it loads, from the data block's `ticketUrl`
-(so in the page file the URL is only in that JSON, not in an `href`). It writes `.tasks/<slug>/plan.html`, or `FILE` with `--out`
-(whose folder must already exist; it isn't created), through a temporary file beside it and `mv`, and prints the
-page's absolute path. The page gets the mode a new file gets, 0666 less the umask (0644 under the usual 022), not
-the temporary file's 0600, so it can be shared or served like any other file. Run it inside the repo that holds the
-task, with or without `--out`: the task is found from the working directory (or `CLAUDE_PROJECT_DIR`), wherever
-`FILE` is. Elsewhere, or with a mistyped slug, `no task folder <path> for <slug>` names the folder it looked for and
-says to check the slug and to `cd` into the repo first. It exits 0 once the page is written; 1 for no task folder, no or empty
-`plan.md`, a missing template or vendored file, a template without its marker lines, an inlined file holding `<script` or
-`</script` in any case, no sha256 tool (openssl, shasum or sha256sum), or a page it couldn't write; and 2 for an
-unknown argument (with the usage on stderr), an invalid slug or no active task. Each error is one
+a browser while the plan is reviewed. Without `--task`, the slug comes from `quorum-active-task`. It reads the
+task's `plan.md`, and its `rd.md`, `ticket.md`, `files.tsv` and `plan-review/round-<n>/survivors.md` for each round
+from 1 to state.md's `plan_rounds` when they exist (a missing one isn't an error), and builds the page from the
+template `skills/plan/templates/plan.html`: a hash-based Content-Security-Policy, the vendored DOMPurify and marked,
+the vendored highlight.js wrapped into one classic script, the inputs and the vendored Lucide icons as one JSON
+block with every `<` written `\u003c`, then `hooks/dashboard/plan-md.js` and `skills/plan/templates/plan-page.js` in
+one module script, each inlined file copied unchanged, except the highlighter's ES files, wrapped into one script.
+The page fetches nothing, has no form and changes nothing; its Markdown, highlighted code and icons go through
+DOMPurify, and the ticket's link is drawn only for an `https://` URL of at most 2,048 characters, by the page as it
+loads, from the data block's `ticketUrl` (so in the page file the URL is only in that JSON, not in an `href`). It
+writes `.tasks/<slug>/plan.html`, or `FILE` with `--out` (whose folder must already exist; it isn't created),
+through a temporary file beside it and `mv`, and prints the page's absolute path. The page gets the mode a new file
+gets, 0666 less the umask (0644 under the usual 022), not the temporary file's 0600, so it can be shared or served
+like any other file. Run it inside the repo that holds the task, with or without `--out`: the task is found from the
+working directory (or `CLAUDE_PROJECT_DIR`), wherever `FILE` is. Elsewhere, or with a mistyped slug,
+`no task folder <path> for <slug>` names the folder it looked for and says to check the slug and to `cd` into the
+repo first. It exits 0 once the page is written; 1 for no task folder, no or empty `plan.md`, a missing template or
+vendored file, a template without its marker lines, an inlined file holding `<script` or `</script` in any case, a
+highlighter file whose exports differ, no sha256 tool (openssl, shasum or sha256sum), or a page it couldn't write;
+and 2 for an unknown argument (with the usage on stderr), an invalid slug or no active task. Each error is one
 `quorum-render-plan: <why>` line on stderr. A render that fails once the slug is known, without `--out`, removes the
 task's earlier `plan.html`, so no stale page stays linked. `-h` or `--help` prints the usage. The plan skill runs it
 each time it saves the plan or a review round's findings.

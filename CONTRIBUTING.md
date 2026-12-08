@@ -48,30 +48,43 @@ task's files and the Plan tab's model: the plan.md parser
 `## Requirements` (which task.ts's `parseSpec` uses), `planWaves` for the build waves, and the model each
 Plan box counts and draws with, from `planViewOf` and `coverageOf` through `planHeader`, `waveRows`,
 `plannedFiles`, `fileMark`, `planStepFindings`, `criteriaRows`, `criteriaCounts`, `riskRows` and `historyRows`,
-with their helpers (`plural`, `clip`, `requirementTitle`, `slashes`, `repoPath`, `splitLoc`). task.ts, tree.ts,
-run.ts and plan-view.ts re-export what they exported before under the same names (`planStepFindings` as
-`stepFindings`). It's dependency-free plain JavaScript, with no imports, type syntax, or Node or browser globals,
-and holds no `<script` or `</script` in any case, so `bin/quorum-render-plan` inlines it as is into plan.html, and
-the page and the Plan tab count with one model. Its value types are declared in `types/index.d.ts`, since `claude
-plugin validate --strict` refuses any import in that file, and `plan-md.d.ts` re-exports them under the same names
-beside the functions' signatures. The other values the dashboard keeps in the session are declared in
-`types/index.d.ts` too. To try a change live, start `claude --plugin-dir .` from this repo; it reloads the module
-when you save.
+with their helpers (`plural`, `clip`, `requirementTitle`, `slashes`, `repoPath`, `splitLoc`). It also holds the plan
+page's views: the kinds (`fileKinds`, `stepKinds`, `pathKinds`), `fileCounts`, `panelKinds`, `waveSummary`,
+`matrixRows` and `flowGraph`, and the folder rules (`byCodePoint`, `sortedByName`, `placePath`, `mergeChain`,
+`filesUnder`), which tree.ts imports. task.ts, tree.ts, run.ts and plan-view.ts re-export what they exported before
+under the same names (`planStepFindings` as `stepFindings`). It's dependency-free plain JavaScript, with no imports,
+type syntax, or Node or browser globals, and holds no `<script` or `</script` in any case, so
+`bin/quorum-render-plan` inlines it as is into plan.html, and the page and the Plan tab count with one model. Its
+value types are declared in `types/index.d.ts`, since `claude plugin validate --strict` refuses any import in that
+file, and `plan-md.d.ts` re-exports them under the same names beside the functions' signatures. The other values the
+dashboard keeps in the session are declared in `types/index.d.ts` too. To try a change live, start
+`claude --plugin-dir .` from this repo; it reloads the module when you save.
 
 The plan page's template is `skills/plan/templates/plan.html`, and its code `skills/plan/templates/plan-page.js`,
-plain browser JavaScript that builds every section from plan-md.js's results and renders Markdown only through its
-one DOMPurify helper. `bin/quorum-render-plan` inlines both, with plan-md.js and the vendored libraries, into
-`.tasks/<slug>/plan.html`; `tests/bin/quorum-render-plan.bats` covers it, and its DOM cases open the page in
-headless Chrome and skip with `no headless Chrome` where none is found. Its two live keyboard and scroll cases drive
-Chrome from node 22 or later (for its global `WebSocket` and `fetch`), and skip on an older node or none.
+plain browser JavaScript that builds every section from plan-md.js's results and sanitizes in three places:
+Markdown, highlighted code and icons. `bin/quorum-render-plan` inlines both, with plan-md.js and the vendored
+libraries, into `.tasks/<slug>/plan.html`; `tests/bin/quorum-render-plan.bats` covers it, and its DOM cases open the
+page in headless Chrome and skip with `no headless Chrome` where none is found. Its live cases drive Chrome from
+node 22 or later (for its global `WebSocket` and `fetch`), and skip on an older node or none. The scroll case hides
+the file panel in its 320 px run, where the folded panel below main would keep the page from its end.
 
 **Vendored libraries.** marked 18.4.0 (`marked.umd.js`) and DOMPurify 3.5.1 (`purify.min.js`) live in
 `skills/plan/templates/vendor/`, byte for byte as npm published them, with their licenses beside them unmodified:
 marked's MIT license as `LICENSE.md` (its tarball's `package/LICENSE`), and DOMPurify's two files, the Apache-2.0
-`LICENSE` and the MPL-2.0 `LICENSE-MPL`. `vendor/VERSIONS` lists each file's package, version, tarball URL, path in
-the tarball and sha256. Never edit them. To update one:
+`LICENSE` and the MPL-2.0 `LICENSE-MPL`. Beside them:
 
-1. Fetch the new tarball from `https://registry.npmjs.org/<package>/-/<package>-<version>.tgz` and check its
+- **highlight.js 11.12.0:** the core and nine languages' `es/` files from `@highlightjs/cdn-assets` in
+  `vendor/highlight/`, with its license as `LICENSE-highlightjs`. The render script wraps them into one classic
+  script, taking off each file's one final export, and refuses a file whose exports differ.
+- **Lucide 1.88.0:** only the icons the page uses (at most 40), from `lucide-static`, in `vendor/lucide/` with its
+  `LICENSE`. To add one, copy `package/icons/<name>.svg` out of the tarball, add its `VERSIONS` row, and map it in
+  `KIND_ICON` in `plan-page.js`.
+
+`vendor/VERSIONS` lists each file's package, version, tarball URL, path in the tarball and sha256. Never edit
+them. To update one:
+
+1. Fetch the new tarball from `https://registry.npmjs.org/<package>/-/<package>-<version>.tgz` (for a scoped
+   package, `https://registry.npmjs.org/@highlightjs/cdn-assets/-/cdn-assets-<version>.tgz`) and check its
    integrity against the registry's published `dist.integrity` (`npm view <package>@<version> dist.integrity`).
 2. Copy the file, and its license files, out of the tarball unchanged.
 3. Update the file's rows in `vendor/VERSIONS`: the version, the tarball URL and the new sha256.

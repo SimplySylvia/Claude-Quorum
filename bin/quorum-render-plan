@@ -19,17 +19,23 @@
 #   cd <repo> && PLUGIN_DIR/bin/quorum-render-plan --task report-csv --out /tmp/report-csv-plan.html
 #   open /tmp/report-csv-plan.html
 #
+# The page holds highlight.js's ES files wrapped into one classic script, and the vendored Lucide icons in one escaped JSON data block.
 # The page gets the mode a new file gets (0666 less the umask: 0644 under the usual 022), replacing an earlier one.
-# Exits 0 when written, 1 when it can't render (no task folder, no plan.md, or a page it couldn't write), and 2 on a
-# bad argument, an invalid slug, or no active task, with one quorum-render-plan: line on stderr.
+# Exits 0 when written, 1 when it can't render (no task folder, no plan.md, a highlighter file whose exports differ,
+# or a page it couldn't write), and 2 on a bad argument, an invalid slug, or no active task, with one
+# quorum-render-plan: line on stderr.
 
 # How it works. It reads the task's plan.md, and rd.md, ticket.md, files.tsv and plan-review/round-<n>/survivors.md
 # for each round n from 1 to state.md's plan_rounds when they exist, and writes the page through a temporary file
 # beside it and mv. The page is skills/plan/templates/plan.html with, in place of its marker lines: a hash-based
-# Content-Security-Policy, the vendored DOMPurify and marked, the inputs as one JSON block whose every < is written
-# \u003c, and hooks/dashboard/plan-md.js and skills/plan/templates/plan-page.js in one module script. The inlined files
-# go in unchanged; any of them holding <script or </script (in any case) is refused. It fetches nothing and has no
-# form. Exit 1 also covers a missing or refused template part and no sha256 tool (openssl, shasum or sha256sum). A
+# Content-Security-Policy, the vendored DOMPurify and marked, the vendored highlight.js wrapped into one classic
+# script that colours each Sketch, the inputs (the task's files) and the vendored Lucide icons (vendor/lucide/*.svg,
+# each as {name, text}) as one JSON block whose every < is written \u003c, and hooks/dashboard/plan-md.js and
+# skills/plan/templates/plan-page.js in one module script. The inlined files go in unchanged, except the
+# highlighter's ES files, which are wrapped into one classic script after marked: the core's final
+# export{<name> as default}; and each language's final export default hljsGrammar; are taken off, and a file whose
+# exports differ, or that holds another import or export statement, is refused. Any inlined file holding <script or
+# </script (in any case) is refused, and so is the wrapped script. It fetches nothing and has no form. Exit 1 also covers a missing or refused template part and no sha256 tool (openssl, shasum or sha256sum). A
 # render that fails without --out removes an earlier .tasks/<slug>/plan.html, so no stale page stays linked.
 # Bash 3.2 compatible.
 set -euo pipefail
@@ -97,14 +103,68 @@ PURIFY="$TEMPLATES/vendor/purify.min.js"
 MARKED="$TEMPLATES/vendor/marked.umd.js"
 PLAN_MD="$PLUGIN/hooks/dashboard/plan-md.js"
 PAGE_JS="$TEMPLATES/plan-page.js"
-for f in "$TEMPLATE" "$PURIFY" "$MARKED" "$PLAN_MD" "$PAGE_JS"; do
+# The highlighter: its core, then its languages in the order they are registered.
+HL="$TEMPLATES/vendor/highlight"
+HL_LANGS="bash shell javascript typescript python json yaml diff markdown"
+HL_FILES=("$HL/core.min.js")
+for l in $HL_LANGS; do HL_FILES+=("$HL/$l.min.js"); done
+for f in "$TEMPLATE" "$PURIFY" "$MARKED" "${HL_FILES[@]}" "$PLAN_MD" "$PAGE_JS"; do
   [ -f "$f" ] || fail "missing $f"
 done
 # An inlined file must not end its own script element early, nor open one.
-for f in "$PLAN_MD" "$PAGE_JS" "$PURIFY" "$MARKED"; do
+for f in "$PLAN_MD" "$PAGE_JS" "$PURIFY" "$MARKED" "${HL_FILES[@]}"; do
   if LC_ALL=C grep -Eqi '</script' "$f"; then fail "$f contains </script"; fi
   if LC_ALL=C grep -Eqi '<script' "$f"; then fail "$f contains <script"; fi
 done
+
+# The highlighter's ES files hold an export statement, which a classic script can't, so each is wrapped. HL_AWK, in
+# mode core or lang (with lang its name), drops the file's trailing whitespace and blank lines, requires it to end
+# with exactly one final export (core: export{<name> as default}; lang: export default hljsGrammar;) and takes that
+# export off, refuses any other line holding an import or export statement (not the keyword strings the grammars
+# list), and prints the file as one piece: const hljs=(()=>{<core>;return <name>})(); or
+# hljs.registerLanguage("<lang>",(()=>{<file>;return hljsGrammar})());. Exit 3: a core without one final export; 4:
+# a language without one; 5: another import or export statement.
+# shellcheck disable=SC2016  # awk's $0, for awk to expand
+HL_AWK='
+  { line[++n] = $0 }
+  # last(re): line k, the last line holding more than whitespace, ends with a match of re not after a name character.
+  function last(re,   t) {
+    k = n; t = line[k]; sub(/[[:space:]]+$/, "", t)
+    while (t == "" && k > 1) { k--; t = line[k]; sub(/[[:space:]]+$/, "", t) }
+    return match(t, re) && (RSTART == 1 || substr(t, RSTART - 1, 1) !~ /[A-Za-z0-9_$]/)
+  }
+  END {
+    if (mode == "core") { end_re = "export[{][A-Za-z_$][A-Za-z0-9_$]* as default[}];$"; no_end = 3 }
+    else { end_re = "export default hljsGrammar;$"; no_end = 4 }
+    if (n == 0 || !last(end_re)) exit no_end
+    n = k; sub(/[[:space:]]+$/, "", line[n])
+    id = substr(line[n], RSTART + 7, RLENGTH - 20)
+    line[n] = substr(line[n], 1, RSTART - 1)
+    if (last(end_re)) exit no_end
+    for (i = 1; i <= n; i++) if (line[i] ~ /(^|[;}])[[:space:]]*(import|export)[[:space:]{*]/) exit 5
+    if (mode == "core") { pre = "const hljs=(()=>{"; post = ";return " id "})();" }
+    else { pre = "hljs.registerLanguage(\"" lang "\",(()=>{"; post = ";return hljsGrammar})());" }
+    for (i = 1; i <= n; i++) print (i == 1 ? pre : "") line[i] (i == n ? post : "")
+  }'
+hl=''
+# hl_piece MODE LANG FILE: FILE wrapped by HL_AWK, added to hl on its own line, or a refusal naming FILE.
+hl_piece() {
+  local piece rc=0
+  piece=$(LC_ALL=C awk -v mode="$1" -v lang="$2" "$HL_AWK" "$3") || rc=$?
+  case "$rc" in
+    0) ;;
+    3) fail "$3 doesn't end with one export{<name> as default};" ;;
+    4) fail "$3 doesn't end with one export default hljsGrammar;" ;;
+    5) fail "$3 has an import or export statement before its final export" ;;
+    *) fail "can't read $3" ;;
+  esac
+  hl=${hl:+$hl$'\n'}$piece
+}
+hl_piece core '' "$HL/core.min.js"
+for l in $HL_LANGS; do hl_piece lang "$l" "$HL/$l.min.js"; done
+# The wrap adds no tag, but the script it makes is checked as the files were.
+if LC_ALL=C grep -Eqi '</script' <<< "$hl"; then fail "the wrapped highlighter contains </script"; fi
+if LC_ALL=C grep -Eqi '<script' <<< "$hl"; then fail "the wrapped highlighter contains <script"; fi
 
 # sha256_b64: the base64 sha256 of stdin.
 if command -v openssl >/dev/null 2>&1; then
@@ -176,6 +236,15 @@ while [ "$n" -le "$current" ]; do
   if [ -f "$f" ]; then args+=(--rawfile "s$n" "$f"); fi
   n=$((n + 1))
 done
+# The vendored icons, in sorted order (the glob's): icon I's name is $nI and its text $iI.
+icons=0
+for f in "$TEMPLATES"/vendor/lucide/*.svg; do
+  [ -f "$f" ] || continue
+  name=$(basename "$f" .svg)
+  args+=(--arg "n$icons" "$name" --rawfile "i$icons" "$f")
+  icons=$((icons + 1))
+done
+args+=(--argjson icons "$icons")
 # shellcheck disable=SC2016  # jq's variables, for jq to expand
 data=$(jq -n -r "${args[@]}" '{
     slug: $slug,
@@ -183,14 +252,16 @@ data=$(jq -n -r "${args[@]}" '{
     roots: ([$root, $code, $worktree] | map(select(. != ""))),
     plan: $plan, rd: $rd, ticket: $ticket, files: $files,
     survivors: [range(1; $current + 1) as $n | { round: $n, text: ($ARGS.named["s\($n)"] // null) }],
+    icons: [range(0; $icons) as $i | { name: $ARGS.named["n\($i)"], text: $ARGS.named["i\($i)"] }],
     ticketUrl: (if $ticketUrl == "" then null else $ticketUrl end)
   } | tojson | split("<") | join("\\u003c")') || fail "can't read the files of $task"
 
 style_hash=$(printf '%s' "$css" | sha256_b64)
 purify_hash=$(sha256_b64 < "$PURIFY")
 marked_hash=$(sha256_b64 < "$MARKED")
+hl_hash=$(printf '%s' "$hl" | sha256_b64)
 module_hash=$(cat "$PLAN_MD" "$PAGE_JS" | sha256_b64)
-csp="default-src 'none'; script-src 'sha256-$purify_hash' 'sha256-$marked_hash' 'sha256-$module_hash'; style-src 'sha256-$style_hash'; img-src 'none'; base-uri 'none'; form-action 'none'"
+csp="default-src 'none'; script-src 'sha256-$purify_hash' 'sha256-$marked_hash' 'sha256-$hl_hash' 'sha256-$module_hash'; style-src 'sha256-$style_hash'; img-src 'none'; base-uri 'none'; form-action 'none'"
 
 if [ -n "$out" ]; then
   [ ! -d "$out" ] || fail "$out is a folder"
@@ -212,6 +283,7 @@ tmp=$(mktemp "$target_dir/.plan.html.XXXXXX" 2>/dev/null) || { tmp=''; fail "can
   part 4
   printf '<script>'; cat "$PURIFY"; printf '</script>\n'
   printf '<script>'; cat "$MARKED"; printf '</script>\n'
+  printf '<script>%s</script>\n' "$hl"
   printf '<script type="application/json" id="plan-data">%s</script>\n' "$data"
   printf '<script type="module">'; cat "$PLAN_MD" "$PAGE_JS"; printf '</script>\n'
   part 5

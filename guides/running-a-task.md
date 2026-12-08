@@ -95,6 +95,17 @@ It fetches nothing and changes nothing, so you still approve in the terminal. Wh
 render is reported in one line and doesn't stop the plan stage. See
 `quorum-render-plan` under [Repository layout](reference.md) in the reference.
 
+Each chart's content is also written out as text below it (How it works lists its parts, then its connections), and
+the page draws:
+
+- **How it works:** a chart of the Flow's components in frontend, backend and data lanes, then a contract card with
+  the Contract's endpoint and each side.
+- **Build waves:** a chart with a column per wave, and each step card names its wave.
+- **The criteria matrix:** a row per requirement and a column per step, with builds, enables and `✓ test` cells,
+  in a band per criterion, then Left out and Not under a criterion bands.
+- **The file panel:** the file counts, a bar and filter chips by kind, and a folder tree with change badges and
+  step links; it sits in a right column from 900 px wide.
+
 **Plan approval.** After plan review, the plan stage asks `Approve plan` with three choices, and the dashboard
 draws the [approval summary](dashboard.md#notes-and-the-approval-summary-details) above the question. Notes you
 write in the Plan tab before the question wait in `.tasks/<slug>/plan-notes.md`, and the plan skill reads them once

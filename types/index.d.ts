@@ -281,9 +281,9 @@ export type Risk = { text: string; steps: number[] }
 export type ChangeLine = { text: string; steps: number[]; ids: string[]; user: boolean }
 export type ChangesRound = { round: number; lines: ChangeLine[] }
 
-// A Flow node, from its first appearance (`name (kind, new|existing[, step N])`; kind '' and step null without
-// them), and an edge between two node names.
-export type FlowNode = { name: string; kind: string; new: boolean; step: number | null }
+// A Flow node, from its first appearance (`name (kind, new|existing[, step N])`; kind '', new null and step null
+// without them), and an edge between two node names.
+export type FlowNode = { name: string; kind: string; new: boolean | null; step: number | null }
 export type FlowEdge = { from: string; to: string; label: string }
 
 // A Contract item, `- **<label> (<side>):** <text>`; side '' without one.
@@ -387,6 +387,44 @@ export type RiskRow = { text: string; steps: number[] }
 
 // A History row: a `Changes in round <n>` title, one of its bullets, or a review round's `Round <n> findings: …`.
 export type HistoryRow = { kind: 'changes' | 'bullet' | 'findings'; text: string }
+
+// ---- The plan page's visuals (plan-md.js's fileCounts, panelKinds, waveSummary, matrixRows and flowGraph)
+
+// The planned paths' counts: files and steps, then new, edited (renames too) and deleted by files.tsv's letter, whether
+// files.tsv was read, and the counts line (`<n> files · no change record` without it).
+export type FileCounts = { files: number; added: number; edited: number; deleted: number; steps: number; recorded: boolean; line: string }
+
+// Each planned path with its kinds (`other` for none), and each kind present with its file count, in chip order.
+export type PanelKinds = { files: { path: string; kinds: string[] }[]; kinds: { kind: string; files: number }[] }
+
+// The build waves (planWaves), the summary line, each step's wave (from 1) and the other steps in it, and one edge per
+// `Depends on:` number naming an earlier step.
+export type WaveSummary = { waves: number[][]; line: string; steps: { n: number; wave: number; others: number[] }[]; edges: { from: number; to: number }[] }
+
+// A criteria matrix cell, a requirement's row of them, and a band of rows: a mapped criterion (`under` names the
+// requirements an earlier band already showed), the left-out criteria with their reasons (only that band has
+// `leftOut` entries), the requirements under no criterion, or every requirement when there are no criteria.
+export type MatrixCell = { step: number; builds: boolean; enables: boolean; test: boolean }
+export type MatrixRow = { n: number; title: string; cells: MatrixCell[] }
+export type MatrixBand = {
+  kind: 'criterion' | 'leftOut' | 'unmapped' | 'all'
+  id: string
+  text: string
+  reqs: number[]
+  under: { n: number; id: string }[]
+  rows: MatrixRow[]
+  leftOut: { id: string; text: string; reason: string }[]
+}
+export type MatrixRows = { steps: { n: number; title: string; kinds: string[] }[]; bands: MatrixBand[] }
+
+// The flow chart's graph: its lanes ('' last, for kindless nodes), each node with its lane index, column and row in
+// its cell, the drawn edges in Flow order with `back` on a cycle's back edge, and the implied edges left out.
+export type FlowGraphNode = FlowNode & { lane: number; column: number; row: number }
+export type FlowGraph = { lanes: string[]; nodes: FlowGraphNode[]; edges: (FlowEdge & { back: boolean })[]; dropped: FlowEdge[] }
+
+// A folder of a tree of paths (plan-md.js's placePath): its path with a trailing `/` ('' at the root), its name, and
+// its folders and files by name.
+export type PathFolder<F> = { path: string; name: string; folders: Map<string, PathFolder<F>>; files: Map<string, F> }
 
 // The last `quorum-map --map <slug> tasks` result: each task's state by number (null before any success), when it
 // was last tried, the tasks it found ready (null before any success), and whether a task turned ready between two

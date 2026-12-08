@@ -197,8 +197,10 @@ PY
 - **Decide:** Should `export` print to stdout or take an `--out FILE`? (recommended: stdout, so it pipes like `summary`)
 
 ## Steps
-1. **Replace the legacy writer with an export command** — `app/report.py`, `app/legacy_csv.py` (delete) · requirements: 1, 3
-   - Why: `app/legacy_csv.py` never quotes a field and nothing imports it; the command reads DATA_FILE through `load()`.
+1. **Replace the legacy writer with an export command** — `app/report.py`, `app/export_cli.py`, `app/legacy_csv.py` (delete) · requirements: 1, 3
+   - Why: `app/legacy_csv.py` never quotes a field and nothing imports it; the command reads DATA_FILE through `load()`
+     and prints the CSV, and `report.py export --serve` answers GET /export.csv on 127.0.0.1 with the same CSV, so a
+     spreadsheet can import the rows by URL.
    - Depends on: none
    - Reuses: `app/report.py:8` load(path) reads DATA_FILE; export calls it with the argument, not the default.
    - Commit: Add the export command and delete the legacy CSV writer
@@ -233,6 +235,16 @@ PY
 
 ## Docs
 - `README.md`: the export command.
+
+## Flow
+- shell (frontend, existing) -> export command (backend, new, step 1): report.py export
+- export command -> sales data (data, existing): load(DATA_FILE)
+- export command -> csv writer (backend, existing, step 2): quotes every field
+
+## Contract
+- **Endpoint:** GET /export.csv
+- **Request (frontend):** a spreadsheet's import from URL, while `report.py export --serve` runs
+- **Response (backend):** the rows as CSV with a header row
 
 ## Risks and open questions
 - A large data file is read into memory at once (step 1).

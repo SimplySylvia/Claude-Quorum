@@ -5,8 +5,8 @@
 // marks the rows around it share. A `/quorum:review` has no recorded change, so its tree holds only the findings'
 // files. No `$` here, so tests can call it directly.
 
-import type { ChangedFile, FileList, Findings, FindingsView, PlanStep, Round, RoundKept, TreeFinding } from '../../types'
-import { findingsInSpan, keptFindings, plural, repoPath, splitLoc } from './plan-md.js'
+import type { ChangedFile, FileList, Findings, FindingsView, PathFolder, PlanStep, Round, RoundKept, TreeFinding } from '../../types'
+import { byCodePoint, filesUnder, findingsInSpan, keptFindings, mergeChain, placePath, plural, repoPath, sortedByName, splitLoc } from './plan-md.js'
 import { isStaleProof } from './task'
 
 export { findingsInSpan, repoPath, slashes, splitLoc } from './plan-md.js'
@@ -78,17 +78,6 @@ const distance = (a: number | null, b: number | null) =>
 
 // Two range ends that are known and name different commits (a short SHA and its full form are the same one).
 const isOtherEnd = (a: string | null, b: string | null) => !!a && !!b && !a.startsWith(b) && !b.startsWith(a)
-
-// Code-point order, so an astral character sorts by its value rather than its UTF-16 halves.
-function byCodePoint(a: string, b: string): number {
-  const x = [...a]
-  const y = [...b]
-  for (let i = 0; i < Math.min(x.length, y.length); i++) {
-    const d = (x[i]?.codePointAt(0) ?? 0) - (y[i]?.codePointAt(0) ?? 0)
-    if (d !== 0) return d
-  }
-  return x.length - y.length
-}
 
 const byLine = (a: TreeFinding, b: TreeFinding) => (a.line ?? Number.MAX_SAFE_INTEGER) - (b.line ?? Number.MAX_SAFE_INTEGER)
 
@@ -498,53 +487,32 @@ function fileWords(c: ChangedFile, ch: TreeChange): string[] {
 // ---- The tree
 
 type FileNode = { path: string; name: string; findings: TreeFinding[]; file: ChangedFile | null }
-type FolderNode = { path: string; name: string; folders: Map<string, FolderNode>; files: Map<string, FileNode> }
+type FolderNode = PathFolder<FileNode>
 
-// The file node for `path`, made with its folders if it's new; null for a path with no name (no location).
-function place(root: FolderNode, path: string): FileNode | null {
-  const lead = path.startsWith('/') ? '/' : ''
-  const segs = path.slice(lead.length).split('/').filter(s => s !== '')
-  const name = segs.pop()
-  if (name === undefined) return null
-  // A leading `/` stays on the first segment: `/repo2/app/`.
-  let dir = root
-  segs.forEach((seg, i) => {
-    const s = i === 0 ? lead + seg : seg
-    let next = dir.folders.get(s)
-    if (!next) dir.folders.set(s, next = { path: `${dir.path}${s}/`, name: s, folders: new Map(), files: new Map() })
-    dir = next
-  })
-  const fileName = segs.length === 0 ? lead + name : name
-  let file = dir.files.get(fileName)
-  if (!file) dir.files.set(fileName, file = { path: `${dir.path}${fileName}`, name: fileName, findings: [], file: null })
-  return file
-}
+// A new file node, with no findings and no listed file yet.
+const newFile = (path: string, name: string): FileNode => ({ path, name, findings: [], file: null })
 
 // The tree of the recorded change's files and the findings' files, joined by path.
 function build(findings: TreeFinding[], files: ChangedFile[] = []): { root: FolderNode; other: TreeFinding[] } {
   const root: FolderNode = { path: '', name: '', folders: new Map(), files: new Map() }
   const other: TreeFinding[] = []
   for (const c of files) {
-    const node = place(root, c.path)
+    const node = placePath(root, c.path, newFile)
     if (node) node.file = c
   }
   for (const f of findings) {
-    const node = place(root, f.path)
+    const node = placePath(root, f.path, newFile)
     if (node) node.findings.push(f)
     else other.push(f)
   }
   return { root, other }
 }
 
-const sorted = <T extends { name: string }>(m: Map<string, T>) => [...m.values()].sort((a, b) => byCodePoint(a.name, b.name))
-
-const nodesUnder = (dir: FolderNode): FileNode[] => [...[...dir.folders.values()].flatMap(nodesUnder), ...dir.files.values()]
-
-const under = (dir: FolderNode): TreeFinding[] => nodesUnder(dir).flatMap(f => f.findings)
+const under = (dir: FolderNode): TreeFinding[] => filesUnder(dir).flatMap(f => f.findings)
 
 // More than 15 files, so clean folders start folded.
 export const isBigTree = (view: FindingsView | null, change: TreeChange | null | undefined) =>
-  !!change && nodesUnder(build(view?.findings ?? [], change.files).root).length > 15
+  !!change && filesUnder(build(view?.findings ?? [], change.files).root).length > 15
 
 type Entry = {
   kind: 'folder' | 'file' | 'other'
@@ -582,23 +550,16 @@ export function treeRows(view: FindingsView | null, o: TreeOptions): TreeRow[] {
   // Measured before the live row goes in, so it never tips the tree past 15 files.
   const isBig = isBigTree(view, ch)
   // The edited file's node, placed as a live row (no file) when the list doesn't hold it.
-  const edited = o.edit && ch ? place(root, o.edit.path) : null
+  const edited = o.edit && ch ? placePath(root, o.edit.path, newFile) : null
   const isEdited = (e: { kind: string; path: string }) => edited !== null && e.kind === 'file' && e.path === edited.path
   const sel = o.selected ?? null
   const isLit = (f: ChangedFile | null) => sel !== null && !!f && f.steps.includes(sel)
   const entries: Entry[] = []
   const walk = (dir: FolderNode, depth: number, isHidden: boolean) => {
-    for (const child of sorted(dir.folders)) {
-      let node = child
-      let name = `${child.name}/`
-      while (node.files.size === 0 && node.folders.size === 1) {
-        const only = [...node.folders.values()][0]
-        if (!only) break
-        node = only
-        name += `${only.name}/`
-      }
+    for (const child of sortedByName(dir.folders)) {
+      const { node, name } = mergeChain(child)
       const key = `${o.scope}:tree:${node.path}`
-      const nodes = nodesUnder(node)
+      const nodes = filesUnder(node)
       // In a big tree a folder starts folded unless it holds an open or ↻ finding, or an unplanned file.
       const hasProblem = () => nodes.some(f => f.findings.some(x => x.state === 'open') || progressOf(f.file, ch) === '*')
       // A folder holding the edited file or the selected step's files is held open; the stored fold is kept for when
@@ -608,7 +569,7 @@ export function treeRows(view: FindingsView | null, o: TreeOptions): TreeRow[] {
       entries.push({ kind: 'folder', key, path: node.path, name, depth, counts: countOf(under(node), rereview), files: nodes.length, findings: [], file: null, isOpen, isHidden, hold })
       walk(node, depth + 1, isHidden || !isOpen)
     }
-    for (const file of sorted(dir.files)) {
+    for (const file of sortedByName(dir.files)) {
       const key = `${o.scope}:tree:${file.path}`
       const c = countOf(file.findings, rereview)
       const isOpen = o.folds[key] ?? (c.important + c.awaiting + c.nit + c.preExisting + c.dropped > 0 || (o.isHigh && c.fixed > 0))

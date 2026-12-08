@@ -2,15 +2,15 @@
 // is plain JavaScript).
 
 import type {
-  ChangedFile, CriteriaRow, FileList, HistoryRow, KeptFinding, ParsedPlan, ParsedStep, PlanCoverage, PlanFile, PlanFinding, PlanNote, PlanStep, PlanView,
-  Requirement, RiskRow, TicketCriterion, TicketMd,
+  ChangedFile, CriteriaRow, FileCounts, FileList, FlowGraph, HistoryRow, KeptFinding, MatrixRows, PanelKinds, ParsedPlan, ParsedStep, PlanCoverage,
+  PathFolder, PlanFile, PlanFinding, PlanNote, PlanStep, PlanView, Requirement, RiskRow, TicketCriterion, TicketMd, WaveSummary,
 } from '../../types'
 
 // The readers' value types are declared in types/index.d.ts, since the plugin's type contract must be self-contained
 // and the Plan pane's atom holds a ParsedPlan; they are re-exported here under the names plan.md readers import.
 export type {
-  ChangeLine, ChangesRound, ContractItem, CoverageRow, Decide, FlowEdge, FlowNode, ParsedPlan, ParsedStep, PlanFile, PlanNote, Risk,
-  TestRow, TicketCriterion, TicketMd,
+  ChangeLine, ChangesRound, ContractItem, CoverageRow, Decide, FileCounts, FlowEdge, FlowGraph, FlowGraphNode, FlowNode, MatrixBand, MatrixCell,
+  MatrixRow, MatrixRows, PanelKinds, ParsedPlan, ParsedStep, PlanFile, PlanNote, Risk, TestRow, TicketCriterion, TicketMd, WaveSummary,
 } from '../../types'
 
 export function countPlanSteps(plan: string): number
@@ -42,15 +42,33 @@ export function slashes(text: string): string
 export function repoPath(path: string, roots: string[]): string
 export function splitLoc(loc: string): { path: string; line: number | null }
 
+// Folder rules the Files tab and the plan page share.
+export function byCodePoint(a: string, b: string): number
+export function sortedByName<T extends { name: string }>(m: Map<string, T>): T[]
+export function filesUnder<F>(folder: PathFolder<F>): F[]
+export function placePath<F>(root: PathFolder<F>, path: string, leaf: (path: string, name: string) => F): F | null
+export function mergeChain<F>(folder: PathFolder<F>): { node: PathFolder<F>; name: string }
+
 // The Plan model.
 export function planViewOf(input: { slug: string; plan: string; rd: string; ticket: string | null; files: ChangedFile[] | null; requirements: Requirement[]; rounds: { n: number; survivors: string | null }[]; current: number; roots: string[]; html?: string | null }): PlanView
 export function coverageOf(v: PlanView): PlanCoverage[]
 export function planHeader(v: PlanView): { line: string; items: string[] }
 export function waveRows(v: PlanView): string[]
 export function plannedFiles(v: PlanView): PlanFile[]
+// Kinds of work: a step's `Kind:` list first, else path rules; the step and path unions keep first-seen order.
+export function fileKinds(path: string, step?: Pick<ParsedStep, 'kind'> | null): string[]
+export function stepKinds(step: Pick<ParsedStep, 'kind' | 'files'>): string[]
+export function pathKinds(path: string, steps: Pick<ParsedStep, 'kind' | 'files'>[]): string[]
 export function fileMark(path: string, files: ChangedFile[] | null): string
 export function planStepFindings(v: PlanView, step: Pick<ParsedStep, 'from' | 'to'>): PlanFinding[]
 export function criteriaRows(v: PlanView): CriteriaRow[]
 export function criteriaCounts(v: PlanView): { mapped: number; leftOut: number; total: number }
 export function riskRows(v: PlanView): RiskRow[]
 export function historyRows(v: PlanView): HistoryRow[]
+
+// The plan page's visuals: the file panel's counts and kinds, the waves chart, the criteria matrix and the flow graph.
+export function fileCounts(v: PlanView): FileCounts
+export function panelKinds(v: PlanView): PanelKinds
+export function waveSummary(v: PlanView): WaveSummary
+export function matrixRows(v: PlanView): MatrixRows
+export function flowGraph(flow: ParsedPlan['flow']): FlowGraph

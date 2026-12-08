@@ -61,7 +61,7 @@ const run = atom({ plugin: 'quorum', key: 'run' } as const, null, { shape: 'run-
 // a placed open or a refresh's placed listing sets it; a refused or unplaced open, any `ui.close` of the pane, or a
 // refresh that doesn't list it placed clears it; and `notes`, the task's plan-notes.md while it is PLANNING, else [].
 // Its own tag, so the task atom's stays.
-const planTab = atom({ plugin: 'quorum', key: 'plantab' } as const, null, { shape: 'plantab-4' })
+const planTab = atom({ plugin: 'quorum', key: 'plantab' } as const, null, { shape: 'plantab-5' })
 // How long a PR lookup stands before the next refresh asks GitHub again.
 const PR_TTL_MS = 2 * 60 * 1000
 // How long a `quorum-map tasks` attempt stands before the next refresh runs it again.

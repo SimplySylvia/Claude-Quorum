@@ -1,8 +1,10 @@
 // plan.html's page code. bin/quorum-render-plan inlines it after hooks/dashboard/plan-md.js in one module script
 // element, so plan-md.js's functions are in scope here. It reads the task's files from the plan-data JSON block and
 // builds the Plan view as the dashboard does (hooks/dashboard/register.tsx), a missing file read as '' before any
-// reader sees it. Every structure and count comes from plan-md.js. Plan and spec text that is Markdown reaches the
-// page only through markdown(), as a sanitized fragment; every other string goes in as text.
+// reader sees it. Every structure and count comes from plan-md.js. Markup reaches the page by three paths only, each a
+// sanitized fragment: plan and spec Markdown through markdown() with the Markdown config, highlighter output through
+// colour() with HL_CONFIG and its class filter, and the vendored icons through icon() with ICON_CONFIG. Every other
+// string goes in as text.
 
 const data = JSON.parse(document.getElementById('plan-data').textContent)
 
@@ -18,8 +20,8 @@ const view = planViewOf({
   roots: data.roots,
 })
 
-// The one sanitizer config, passed on every call: only these tags and attributes, and links only to https:, http:,
-// mailto: and in-page targets.
+// The Markdown sanitizer config, passed on every Markdown call: only these tags and attributes, and links only to
+// https:, http:, mailto: and in-page targets.
 const CONFIG = Object.freeze({
   RETURN_DOM_FRAGMENT: true,
   ALLOWED_TAGS: Object.freeze(['p', 'ul', 'ol', 'li', 'a', 'em', 'strong', 'del', 'code', 'pre', 'blockquote', 'hr', 'br', 'table', 'thead', 'tbody', 'tr', 'th', 'td']),
@@ -42,6 +44,10 @@ function h(tag, attrs, ...kids) {
   return e
 }
 
+// A list of nodes with a space between each two, for siblings laid out apart by a flex gap: read as text (a dump, or
+// a screen reader) they stay separate phrases instead of running together.
+const spaced = nodes => nodes.flatMap((n, i) => (i === 0 ? [n] : [' ', n]))
+
 // Each `tag` element of a sanitized fragment made a named region the keyboard can scroll: `<name> <i>`, counted from 1
 // in that fragment. A pre scrolls itself, so it is the region; a table is wrapped in a div.scroll that scrolls it.
 function regions(frag, tag, name) {
@@ -57,7 +63,7 @@ function regions(frag, tag, name) {
   })
 }
 
-// `text` as Markdown into `el`: parsed, sanitized with the one config above, each link given rel="noopener noreferrer", each code
+// `text` as Markdown into `el`: parsed, sanitized with the Markdown config above, each link given rel="noopener noreferrer", each code
 // block and table made a region named after `label` (the field's name, such as `Why, step 2`).
 function markdown(el, text, label) {
   const frag = DOMPurify.sanitize(marked.parse(text), CONFIG)
@@ -66,6 +72,75 @@ function markdown(el, text, label) {
   regions(frag, 'table', `${label}, table`)
   el.replaceChildren(frag)
   return el
+}
+
+// ---- Code colour and icons.
+
+// The highlighter's output: spans with a class, nothing else.
+const HL_CONFIG = Object.freeze({ ALLOWED_TAGS: Object.freeze(['span']), ALLOWED_ATTR: Object.freeze(['class']), RETURN_DOM_FRAGMENT: true })
+
+// Each Sketch language that is coloured, to the registered language that colours it. Read only with get, so a name
+// such as constructor finds nothing.
+const HL_LANGS = Object.freeze(new Map([
+  ['bash', 'bash'], ['sh', 'bash'], ['shell', 'shell'], ['javascript', 'javascript'], ['js', 'javascript'],
+  ['typescript', 'typescript'], ['ts', 'typescript'], ['python', 'python'], ['py', 'python'], ['json', 'json'],
+  ['yaml', 'yaml'], ['yml', 'yaml'], ['diff', 'diff'], ['markdown', 'markdown'],
+]))
+
+// The class tokens the highlighter writes: hljs-<scope>, and a sub-scope's word_ (as in `hljs-title function_`).
+const HL_CLASS = /^hljs-|^[a-z]+_+$/
+
+// `codeEl`'s text coloured as `lang`, when lang is one HL_LANGS lists: highlighted, sanitized with HL_CONFIG, every
+// class token the highlighter wouldn't write removed, then put in place of the text. Any other language, or a
+// highlighter error, leaves the text plain.
+function colour(codeEl, lang) {
+  const language = HL_LANGS.get(lang)
+  if (language === undefined) return
+  let frag
+  try {
+    frag = DOMPurify.sanitize(hljs.highlight(codeEl.textContent, { language, ignoreIllegals: true }).value, HL_CONFIG)
+  } catch {
+    return
+  }
+  frag.querySelectorAll('[class]').forEach(el => {
+    for (const c of [...el.classList]) if (!HL_CLASS.test(c)) el.classList.remove(c)
+    if (el.classList.length === 0) el.removeAttribute('class')
+  })
+  codeEl.replaceChildren(frag)
+}
+
+// The vendored icons: SVG only.
+const ICON_CONFIG = Object.freeze({ USE_PROFILES: Object.freeze({ svg: true }), RETURN_DOM_FRAGMENT: true })
+
+// Each vendored icon's svg, sanitized once on first use; null for a name the data block doesn't hold.
+const ICONS = new Map()
+
+// The icon `name` (always a name from the page code's own tables) as span[data-icon] holding a copy of its svg,
+// hidden from assistive tech, since a text label always goes beside it; null when there is no such icon.
+function icon(name) {
+  if (!ICONS.has(name)) {
+    const text = data.icons.find(i => i.name === name)?.text
+    ICONS.set(name, text === undefined ? null : DOMPurify.sanitize(text, ICON_CONFIG).querySelector('svg'))
+  }
+  const svg = ICONS.get(name)?.cloneNode(true)
+  if (svg === undefined) return null
+  svg.setAttribute('aria-hidden', 'true')
+  svg.setAttribute('focusable', 'false')
+  return h('span', { 'data-icon': name }, svg)
+}
+
+// Each kind with a colour and icon of its own, to its class; every other kind is k-other.
+const KIND_CLASS = Object.freeze(new Map([
+  ['frontend', 'k-frontend'], ['backend', 'k-backend'], ['data', 'k-data'], ['ci', 'k-ci'], ['docs', 'k-docs'],
+]))
+const KIND_ICON = Object.freeze(new Map([
+  ['k-frontend', 'monitor'], ['k-backend', 'server'], ['k-data', 'database'], ['k-ci', 'zap'], ['k-docs', 'book'], ['k-other', 'shapes'],
+]))
+
+// A kind of work as its icon and its name as text, in the kind's colour class.
+function kindLabel(kind) {
+  const cls = KIND_CLASS.get(kind) ?? 'k-other'
+  return h('span', { class: `kind ${cls}` }, icon(KIND_ICON.get(cls)), kind)
 }
 
 // ---- The header: the title, the risk tier and step count, the pills, and the Checks changes list.
@@ -109,6 +184,207 @@ function ticketCard(v) {
   return h('div', { class: 'card ticket-card' }, card, link)
 }
 
+// ---- Charts: laid out from the plan alone, never by reading the page's layout, so the same plan always gives the
+// same SVG.
+
+const SVG_NS = 'http://www.w3.org/2000/svg'
+
+// The only attributes a chart element takes: geometry, classes for colour, and the ids and roles that name it.
+const SVG_ATTRS = Object.freeze(new Set(['class', 'id', 'role', 'aria-labelledby', 'aria-describedby', 'x', 'y', 'width', 'height', 'd', 'points', 'transform']))
+
+// An SVG element with attributes from SVG_ATTRS (any other throws; a null or false value is left out) and children
+// (a string goes in as a text node).
+function s(tag, attrs, ...kids) {
+  const e = document.createElementNS(SVG_NS, tag)
+  for (const [k, v] of Object.entries(attrs ?? {})) {
+    if (!SVG_ATTRS.has(k)) throw new Error(`s(): ${k} is not a chart attribute`)
+    if (v !== null && v !== undefined && v !== false) e.setAttribute(k, String(v))
+  }
+  for (const k of kids.flat(Infinity)) {
+    if (k === null || k === undefined || k === false || k === '') continue
+    e.append(typeof k === 'string' || typeof k === 'number' ? document.createTextNode(String(k)) : k)
+  }
+  return e
+}
+
+// The chart grid's sizes in CSS px: a text's width is 8 per code point (16 at or above U+1100, which are drawn wide),
+// matching the charts' 13 px monospace text.
+const CH = Object.freeze({ pad: 12, line: 18, boxMin: 52, port: 20, track: 12, arrow: 8, gapMin: 24 })
+const textWidth = t => [...t].reduce((w, c) => w + (c.codePointAt(0) >= 0x1100 ? 16 : 8), 0)
+
+// Text broken at its spaces into lines of at most `max` code points; a word longer than `max` gets a line of its own.
+const wrap = (text, max) => text.split(/\s+/).filter(w => w !== '').reduce((lines, w) => {
+  const last = lines[lines.length - 1]
+  if (last !== undefined && [...last].length + 1 + [...w].length <= max) lines[lines.length - 1] = `${last} ${w}`
+  else lines.push(w)
+  return lines
+}, [])
+
+// A grid chart: `cells` ({ col, row, lines, cls, names }, one per column and row; the first `names` lines, 1 when
+// left out, are the box's name and the rest its marks) as boxes, `edges` ({ from, to, label },
+// cell indexes) as arrows, and `lanes` ({ name, first, last, cls }, row ranges) as labelled bands behind them.
+// Arrows leave a box's right side and enter its target's left side, their ends spread along each side in the other
+// end's row order. They run only through the gaps between columns (one vertical track per edge in each) and between
+// rows (one channel per edge), which hold no box, so no arrow crosses a box. An edge into the next column is
+// M H V H; any other goes through the row gap above its target as M H V H V H. The grid starts `top` px down,
+// leaving room above it. Returns the chart's width, height and parts (lanes, then nodes, then edges in input order),
+// with the column and row positions.
+function gridChart({ cells, edges, lanes, top = 0 }) {
+  const cols = Math.max(0, ...cells.map(c => c.col + 1))
+  const rows = Math.max(0, ...cells.map(c => c.row + 1))
+  const byOther = (end, i) => [cells[edges[i][end]].row, i]
+  const order = (a, b) => (a[0] - b[0]) || (a[1] - b[1])
+  const ports = (side, end) => cells.map((_, c) => edges.map((_e, i) => i).filter(i => edges[i][side] === c)
+    .sort((a, b) => order(byOther(end, a), byOther(end, b))))
+  const outs = ports('from', 'to')
+  const ins = ports('to', 'from')
+
+  const boxes = cells.map((c, i) => ({
+    w: Math.max(...c.lines.map(textWidth)) + 2 * CH.pad,
+    h: Math.max(CH.boxMin, c.lines.length * CH.line + 16, CH.port * (Math.max(outs[i].length, ins[i].length) + 1)),
+  }))
+  const colW = Array.from({ length: cols }, (_, k) => Math.max(0, ...cells.flatMap((c, i) => (c.col === k ? [boxes[i].w] : []))))
+  const rowH = Array.from({ length: rows }, (_, k) => Math.max(0, ...cells.flatMap((c, i) => (c.row === k ? [boxes[i].h] : []))))
+
+  // Gap g lies before column g (gap `cols` after the last); row gap r lies above row r. Each holds its tracks in
+  // edge order.
+  const gapTracks = Array.from({ length: cols + 1 }, () => [])
+  const rowTracks = Array.from({ length: rows }, () => [])
+  const labelW = Array.from({ length: cols + 1 }, () => -1)
+  const routes = edges.map((e, i) => {
+    const a = cells[e.from]
+    const b = cells[e.to]
+    labelW[b.col] = Math.max(labelW[b.col], textWidth(e.label))
+    const out = [a.col + 1, gapTracks[a.col + 1].push(i) - 1]
+    if (b.col === a.col + 1) return { out }
+    return { out, channel: [b.row, rowTracks[b.row].push(i) - 1], into: [b.col, gapTracks[b.col].push(i) - 1] }
+  })
+  const laneW = lanes.length === 0 ? 0 : Math.max(...lanes.map(l => textWidth(l.name))) + 2 * CH.pad
+  const gapW = gapTracks.map((t, g) => Math.max(CH.gapMin, CH.track * (t.length + 1) + (labelW[g] < 0 ? 0 : labelW[g] + CH.arrow + 8)))
+  const rowGapH = rowTracks.map(t => Math.max(CH.gapMin, CH.track * (t.length + 1)))
+
+  const gapX = []
+  const colX = []
+  let x = laneW
+  for (let g = 0; g <= cols; g++) {
+    gapX.push(x)
+    x += gapW[g]
+    if (g < cols) { colX.push(x); x += colW[g] }
+  }
+  const width = x
+  const rowGapY = []
+  const rowY = []
+  let y = top
+  for (let r = 0; r < rows; r++) {
+    rowGapY.push(y)
+    y += rowGapH[r]
+    rowY.push(y)
+    y += rowH[r]
+  }
+  const height = y + CH.gapMin
+
+  const at = cells.map((c, i) => ({ x: colX[c.col], y: rowY[c.row], ...boxes[i] }))
+  const portY = (list, c, i) => at[c].y + Math.round(at[c].h * (list[c].indexOf(i) + 1) / (list[c].length + 1))
+  const trackX = ([g, k]) => gapX[g] + CH.track * (k + 1)
+
+  const laneParts = lanes.map(l => {
+    const top = rowY[l.first] - 8
+    const bottom = rowY[l.last] + rowH[l.last] + 8
+    return s('g', { class: `lane ${l.cls}` },
+      s('rect', { class: 'band', x: 0, y: top, width, height: bottom - top }),
+      s('text', { class: 'lane-name', x: CH.pad, y: rowY[l.first] + 16 }, l.name))
+  })
+  const nodeParts = cells.map((c, i) => {
+    const b = at[i]
+    const top = b.y + Math.round((b.h - c.lines.length * CH.line) / 2) + 13
+    return s('g', { class: `node ${c.cls}` },
+      s('rect', { class: 'box', x: b.x, y: b.y, width: b.w, height: b.h }),
+      c.lines.map((t, k) => s('text', { class: k < (c.names ?? 1) ? 'name' : 'mark', x: b.x + CH.pad, y: top + k * CH.line }, t)))
+  })
+  const edgeParts = edges.map((e, i) => {
+    const r = routes[i]
+    const sx = at[e.from].x + at[e.from].w
+    const sy = portY(outs, e.from, i)
+    const tx = at[e.to].x
+    const ty = portY(ins, e.to, i)
+    const d = r.channel === undefined
+      ? `M ${sx} ${sy} H ${trackX(r.out)} V ${ty} H ${tx}`
+      : `M ${sx} ${sy} H ${trackX(r.out)} V ${rowGapY[r.channel[0]] + CH.track * (r.channel[1] + 1)} H ${trackX(r.into)} V ${ty} H ${tx}`
+    return s('g', { class: 'edge' },
+      s('path', { d }),
+      s('polygon', { points: `${tx},${ty} ${tx - CH.arrow},${ty - 4} ${tx - CH.arrow},${ty + 4}` }),
+      e.label === '' ? null : s('text', { class: 'label', x: tx - CH.arrow - 4, y: ty - 4 }, e.label))
+  })
+  return { width, height, parts: [...laneParts, ...nodeParts, ...edgeParts], colX, colW, rowY, rowH }
+}
+
+// The How it works chart: flowGraph's lanes as bands (a kindless node in Other), each lane's cells stacking their
+// nodes by row, and its drawn edges as arrows, in flowGraph's order. Null for a plan with no Flow.
+function flowChart(v) {
+  const g = flowGraph(v.plan.flow)
+  if (g.nodes.length === 0) return null
+  const laneRows = g.lanes.map((_, l) => Math.max(...g.nodes.filter(n => n.lane === l).map(n => n.row)) + 1)
+  const first = laneRows.map((_, l) => laneRows.slice(0, l).reduce((a, b) => a + b, 0))
+  const kindClass = kind => KIND_CLASS.get(kind) ?? 'k-other'
+  const index = new Map(g.nodes.map((n, i) => [n.name, i]))
+  const chart = gridChart({
+    cells: g.nodes.map(n => ({
+      col: n.column,
+      row: first[n.lane] + n.row,
+      lines: n.new === null ? [n.name] : [n.name, `${n.new ? 'new' : 'existing'}${n.step === null ? '' : ` · step ${n.step}`}`],
+      cls: `${kindClass(n.kind)}${n.new === false ? ' existing' : ''}`,
+    })),
+    edges: g.edges.map(e => ({ from: index.get(e.from), to: index.get(e.to), label: e.label })),
+    lanes: g.lanes.map((k, l) => ({ name: k === '' ? 'Other' : k, first: first[l], last: first[l] + laneRows[l] - 1, cls: kindClass(k) })),
+  })
+  const desc = `${plural(g.nodes.length, 'part')} in ${plural(g.lanes.length, 'lane')}, ${plural(g.edges.length, 'arrow')}; every part and connection is listed below`
+  return h('div', { class: 'scroll', role: 'region', tabindex: '0', 'aria-label': 'How it works, chart' },
+    s('svg', { id: 'flow-chart', class: 'chart', role: 'img', 'aria-labelledby': 'flow-chart-title', 'aria-describedby': 'flow-chart-desc', width: chart.width, height: chart.height },
+      s('title', { id: 'flow-chart-title' }, 'How it works'),
+      s('desc', { id: 'flow-chart-desc' }, desc),
+      chart.parts))
+}
+
+// The room above the waves chart's grid for each band's `Wave n`.
+const WAVE_HEAD = 28
+
+// The Build waves chart, from one waveSummary result `ws`: a column per wave behind a band named `Wave n` (dashed
+// when it holds more than one step), a box per step with its number and whole title (wrapped to lines of 40) and
+// kinds, in its first
+// kind's colour, and an unlabelled arrow per dependency, in waveSummary's order.
+function wavesChart(v, ws) {
+  const byN = new Map(v.plan.steps.map(st => [st.n, st]))
+  const index = new Map()
+  const cells = ws.waves.flatMap((wave, col) => wave.map((n, row) => {
+    index.set(n, index.size)
+    const kinds = stepKinds(byN.get(n))
+    const title = wrap(`${n}. ${byN.get(n).title}`, 40)
+    return {
+      col,
+      row,
+      lines: [...title, kinds.join(', ')].filter(t => t !== ''),
+      names: title.length,
+      cls: KIND_CLASS.get(kinds[0]) ?? 'k-other',
+    }
+  }))
+  const chart = gridChart({
+    cells,
+    edges: ws.edges.map(e => ({ from: index.get(e.from), to: index.get(e.to), label: '' })),
+    lanes: [],
+    top: WAVE_HEAD,
+  })
+  const bands = ws.waves.map((wave, k) => s('g', { class: wave.length > 1 ? 'band parallel' : 'band' },
+    s('rect', { x: chart.colX[k] - 8, y: 4, width: chart.colW[k] + 16, height: chart.height - 8 }),
+    s('text', { class: 'band-name', x: chart.colX[k], y: WAVE_HEAD - 8 }, `Wave ${k + 1}`)))
+  const desc = `${ws.line}; ${plural(ws.edges.length, 'arrow')}; every wave is listed below`
+  return h('div', { class: 'scroll', role: 'region', tabindex: '0', 'aria-label': 'Build waves, chart' },
+    s('svg', { id: 'waves-chart', class: 'chart', role: 'img', 'aria-labelledby': 'waves-chart-title', 'aria-describedby': 'waves-chart-desc', width: chart.width, height: chart.height },
+      s('title', { id: 'waves-chart-title' }, 'Build waves'),
+      s('desc', { id: 'waves-chart-desc' }, desc),
+      bands,
+      chart.parts))
+}
+
 // ---- The plan: the approach, Design, the build waves and a card per step.
 
 // What a file mark means, read by a screen reader in place of the mark.
@@ -127,29 +403,65 @@ function fileItem(v, path) {
   return h('li', null, h('span', { class: 'mark', 'aria-hidden': 'true' }, mark), h('span', { class: 'sr-only' }, word), ` ${path}`)
 }
 
-function design(v) {
-  const edges = v.plan.flow.edges.map(e => h('li', null, `${e.from} → ${e.to}: ${e.label}`))
+// The contract's sides with a group of their own, to the group's name; an item with no side or any other is under
+// Other.
+const CONTRACT_SIDES = Object.freeze(new Map([['frontend', 'Frontend'], ['backend', 'Backend'], ['shared', 'Shared']]))
+
+// The Contract card: the endpoint as `<method> <path>`, then a label and list per side, all as text. Null for a plan
+// with no Contract.
+function contractCard(v) {
   const c = v.plan.contract
-  const lines = []
-  if (c.endpoint.method !== '' || c.endpoint.path !== '') lines.push(h('li', null, `Endpoint: ${c.endpoint.method} ${c.endpoint.path}`.trim()))
-  for (const item of c.items) lines.push(h('li', null, `${item.label}${item.side === '' ? '' : ` (${item.side})`}: ${item.text}`))
-  if (edges.length === 0 && lines.length === 0) return null
-  return h('details', { open: '', id: 'design' },
-    h('summary', null, h('h3', null, 'Design')),
-    edges.length > 0 ? [h('p', { id: 'flow-label', class: 'label' }, 'Flow'), h('ul', { 'aria-labelledby': 'flow-label' }, edges)] : null,
-    lines.length > 0 ? [h('p', { id: 'contract-label', class: 'label' }, 'Contract'), h('ul', { 'aria-labelledby': 'contract-label' }, lines)] : null)
+  const endpoint = `${c.endpoint.method} ${c.endpoint.path}`.trim()
+  if (endpoint === '' && c.items.length === 0) return null
+  const groups = [...CONTRACT_SIDES.values(), 'Other'].map(name => ({ name, items: [] }))
+  for (const item of c.items) {
+    const side = CONTRACT_SIDES.get(item.side.toLowerCase())
+    if (side === undefined) groups[3].items.push(`${item.label}${item.side === '' ? '' : ` (${item.side})`}: ${item.text}`)
+    else groups.find(g => g.name === side).items.push(`${item.label}: ${item.text}`)
+  }
+  return h('div', { class: 'card contract', role: 'group', 'aria-labelledby': 'contract-label' },
+    h('p', { id: 'contract-label', class: 'label' }, 'Contract'),
+    endpoint === '' ? null : h('p', { class: 'endpoint' }, endpoint),
+    groups.filter(g => g.items.length > 0).map((g, i) => [
+      h('p', { id: `contract-side-${i + 1}`, class: 'label' }, g.name),
+      h('ul', { 'aria-labelledby': `contract-side-${i + 1}` }, g.items.map(t => h('li', null, t))),
+    ]))
 }
 
-function waves(v) {
+// A Flow node as text: its lane as the chart names it, then new or existing and its step when the plan gives them.
+function partText(n) {
+  const facts = [n.kind === '' ? 'Other' : n.kind, n.new === null ? null : n.new ? 'new' : 'existing', n.step === null ? null : `step ${n.step}`]
+  return `${n.name}: ${facts.filter(f => f !== null).join(', ')}`
+}
+
+// Design: the How it works chart, the Flow's every node and every edge as lists (the implied edges too), then the
+// Contract card.
+function design(v) {
+  const edges = v.plan.flow.edges.map(e => h('li', null, `${e.from} → ${e.to}: ${e.label}`))
+  const parts = v.plan.flow.nodes.map(n => h('li', null, partText(n)))
+  const card = contractCard(v)
+  if (edges.length === 0 && card === null) return null
+  return h('details', { open: '', id: 'design' },
+    h('summary', null, h('h3', null, 'Design')),
+    edges.length > 0 ? [flowChart(v),
+      h('p', { id: 'parts-label', class: 'label' }, 'Parts'), h('ul', { 'aria-labelledby': 'parts-label' }, parts),
+      h('p', { id: 'flow-label', class: 'label' }, 'Flow'), h('ul', { 'aria-labelledby': 'flow-label' }, edges)] : null,
+    card)
+}
+
+// Build waves: waveSummary's line, the chart, then each wave as a list item.
+function waves(v, ws) {
   const rows = waveRows(v)
   if (rows.length === 0) return null
   return h('details', { open: '', id: 'waves' },
     h('summary', null, h('h3', null, 'Build waves')),
+    h('p', { class: 'line' }, ws.line),
+    wavesChart(v, ws),
     h('ul', null, rows.map(r => h('li', null, r))))
 }
 
 // A Sketch or Diff as a scrollable region; a Diff's lines each in a span classed by their first character, which
-// stays in the text.
+// stays in the text. A Sketch is coloured later, by colour().
 function code(kind, n, lines, isDiff) {
   const body = h('code')
   lines.forEach((line, i) => {
@@ -159,7 +471,9 @@ function code(kind, n, lines, isDiff) {
   return h('pre', { role: 'region', tabindex: '0', 'aria-label': `${kind}, step ${n}` }, body)
 }
 
-function stepCard(v, s) {
+// A step card. Its summary's waits line says which steps it comes after, its wave and the steps in that wave beside it,
+// from waveSummary's entry `w` for the step.
+function stepCard(v, s, w) {
   const fields = []
   const field = (name, value) => fields.push(h('dt', null, name), value)
   const text = value => h('dd', null, value)
@@ -170,7 +484,7 @@ function stepCard(v, s) {
   if (s.reuses !== '') field('Reuses', text(s.reuses))
   if (s.convention !== '') field('Convention', text(s.convention))
   if (s.tradeOff !== '') field('Trade-off', markdown(h('dd'), s.tradeOff, `Trade-off, step ${s.n}`))
-  if (s.kind.length > 0) field('Kind', text(s.kind.join(', ')))
+  if (s.kind.length > 0) field('Kind', text(s.kind.map((k, i) => [i > 0 ? ', ' : null, kindLabel(k)])))
   if (s.files.length > 0) field('Files', list(s.files.map(f => fileItem(v, f.path))))
   if (s.requirements.length > 0) {
     field('Requirements', list(s.requirements.map(n => {
@@ -181,29 +495,36 @@ function stepCard(v, s) {
   const findings = planStepFindings(v, s)
   if (findings.length > 0) field('Findings', list(findings.map(f => h('li', null, [`[${f.tag}]`, f.id, f.title].filter(x => x !== undefined).join(' ')))))
   const blocks = []
-  if (s.sketch !== null) blocks.push(code('Sketch', s.n, s.sketch.code, false))
+  if (s.sketch !== null) {
+    const lang = s.sketch.lang
+    const sketch = code('Sketch', s.n, s.sketch.code, false)
+    colour(sketch.firstElementChild, lang.split(/\s+/)[0])
+    blocks.push(h('p', { class: 'label' }, lang === '' ? 'Sketch' : `Sketch in ${lang}`), sketch)
+  }
   if (s.diff !== null) {
     if (s.diff.path !== '') blocks.push(h('p', { class: 'label' }, `Diff of ${s.diff.path}`))
     blocks.push(code('Diff', s.n, s.diff.code, true))
   }
+  const waits = [s.dependsOn.length > 0 ? `after ${stepList(s.dependsOn)}` : null, `wave ${w.wave}`,
+    w.others.length > 0 ? `parallel with ${stepList(w.others)}` : null].filter(t => t !== null)
   return h('details', { id: `step-${s.n}`, class: 'step' },
-    h('summary', null, h('h3', null, `${s.n}. ${s.title}`), s.dependsOn.length > 0 ? h('span', { class: 'waits' }, `after ${stepList(s.dependsOn)}`) : null),
+    h('summary', null, h('h3', null, `${s.n}. ${s.title}`), h('span', { class: 'waits' }, waits.join(' · '))),
     fields.length > 0 ? h('dl', null, fields) : null,
     blocks)
 }
 
 function thePlan(v) {
   const approach = v.plan.approach === '' ? null : markdown(h('div', { class: 'md' }), v.plan.approach, 'Approach')
+  const ws = waveSummary(v)
   return h('section', { id: 'plan' },
     h('h2', null, 'The plan'),
     approach,
     design(v),
-    waves(v),
-    v.plan.steps.map(s => stepCard(v, s)))
+    waves(v, ws),
+    v.plan.steps.map((s, i) => stepCard(v, s, ws.steps[i])))
 }
 
-// ---- After the step cards: criteria, Decide, risks, files, the rest and history, each drawn only with something to
-// show.
+// ---- After the step cards: criteria, Decide, risks, the rest and history, each drawn only with something to show.
 
 // A fold of its own: a native details, its summary holding the section's h2.
 function fold(id, title, isOpen, ...kids) {
@@ -215,24 +536,49 @@ function mdList(texts, label) {
   return h('ul', { class: 'section-list' }, texts.map((t, i) => markdown(h('li'), t, `${label} ${i + 1}`)))
 }
 
-const stepsCell = r => {
-  if (r.mark === '−') return ''
-  return r.waitsOn.length > 0 ? `${stepList(r.steps)}; waits on ${stepList(r.waitsOn)}` : stepList(r.steps)
+// A band's title: a criterion's id and text, its requirements, and each requirement drawn under an earlier band.
+function bandTitle(b) {
+  if (b.kind === 'leftOut') return 'Left out'
+  if (b.kind === 'unmapped') return 'Not under a criterion'
+  if (b.kind === 'all') return 'Requirements'
+  const parts = [`${b.id}: ${b.text}`]
+  if (b.reqs.length > 0) parts.push(`${b.reqs.length === 1 ? 'requirement' : 'requirements'} ${b.reqs.join(', ')}`)
+  for (const u of b.under) parts.push(`${u.n} is under ${u.id}`)
+  return parts.join(' · ')
 }
 
+// A matrix cell's pills, each named in text: builds in the step's first kind's colour with ✓ test beside it, or a
+// dashed enables; nothing in a blank cell.
+function matrixCell(c, kinds) {
+  if (c.builds) {
+    const cls = KIND_CLASS.get(kinds[0]) ?? 'k-other'
+    return h('td', null, h('span', { class: `pill builds ${cls}` }, 'builds'), c.test ? [' ', h('span', { class: 'pill test' }, '✓ test')] : null)
+  }
+  return h('td', null, c.enables ? h('span', { class: 'pill enables' }, 'enables') : null)
+}
+
+// The criteria matrix: a column per step, named with its kinds, and a tbody per matrixRows band, each opened by a
+// rowgroup header naming it, then a row per requirement (or, for the left-out band, per criterion with its reason).
 function criteria(v) {
-  const rows = criteriaRows(v)
-  if (rows.length === 0) return null
+  const m = matrixRows(v)
+  if (m.bands.every(b => b.rows.length === 0 && b.leftOut.length === 0)) return null
   const ticketed = criteriaCounts(v).total > 0
   const title = ticketed ? 'Ticket criteria → requirements → steps' : 'Requirements → steps'
   const caption = ticketed
-    ? 'Each ticket criterion with its requirements and the steps that name them, then each requirement no step names'
-    : 'Each requirement with the steps that name it'
-  const cells = r => [r.mark, r.id, r.reqs.join(', '), stepsCell(r), r.mark === '−' ? `left out: ${r.leftOut}` : r.text]
-  const table = h('table', null,
+    ? 'Each ticket criterion\'s requirements by step: builds where the step names the requirement, enables where a step that builds it depends on the step, and ✓ test where the Tests table covers it'
+    : 'Each requirement by step: builds where the step names it, enables where a step that builds it depends on the step, and ✓ test where the Tests table covers it'
+  const span = m.steps.length + 1
+  const head = h('tr', null, h('th', { scope: 'col' }, 'Requirement'),
+    m.steps.map(s => h('th', { scope: 'col' }, `Step ${s.n}`, s.kinds.length > 0 ? [' ', h('span', { class: 'kinds' }, s.kinds.map((k, i) => [i > 0 ? ', ' : null, kindLabel(k)]))] : null)))
+  const bodies = m.bands.map(b => h('tbody', null,
+    h('tr', null, h('th', { scope: 'rowgroup', colspan: span }, bandTitle(b))),
+    b.leftOut.map(l => h('tr', null, h('th', { scope: 'row' }, `${l.id}: ${l.text}`), h('td', { colspan: m.steps.length }, l.reason))),
+    b.rows.map(r => h('tr', null, h('th', { scope: 'row' }, `${r.n}. ${r.title}`),
+      r.cells.map((c, i) => matrixCell(c, m.steps[i].kinds))))))
+  const table = h('table', { class: 'matrix' },
     h('caption', { id: 'criteria-caption' }, caption),
-    h('thead', null, h('tr', null, ['Mark', 'Criterion', 'Requirements', 'Steps', 'Text'].map(c => h('th', { scope: 'col' }, c)))),
-    h('tbody', null, rows.map(r => h('tr', null, cells(r).map(c => h('td', null, c))))))
+    h('thead', null, head),
+    bodies)
   return h('section', { id: 'criteria' },
     h('h2', null, title),
     h('div', { class: 'scroll', role: 'region', tabindex: '0', 'aria-labelledby': 'criteria-caption' }, table))
@@ -252,13 +598,6 @@ function risks(v) {
     h('ul', { class: 'section-list' }, rows.map((r, i) => h('li', null,
       markdown(h('div', { class: 'md' }), r.text, `Risk ${i + 1}`),
       r.steps.length > 0 ? h('p', { class: 'muted' }, stepList(r.steps)) : null))))
-}
-
-function fileChanges(v) {
-  const paths = plannedFiles(v)
-  if (paths.length === 0) return null
-  const legend = v.files === null ? null : h('p', { class: 'muted' }, 'A added · M modified · R renamed · D deleted, with the lines removed · ? not in files.tsv')
-  return fold('files', 'File changes', false, legend, h('ul', { class: 'section-list' }, paths.map(f => fileItem(v, f.path))))
 }
 
 function theRest(v) {
@@ -291,6 +630,136 @@ function history(v) {
   return fold('history', 'Plan history', false, kids)
 }
 
+// ---- The file panel, after main: the planned files' counts, their kinds as a bar and a chip each, and their tree.
+
+// Each files.tsv letter's badge text and class; a rename's text adds its old path.
+const BADGES = Object.freeze(new Map([['A', ['NEW', 'new']], ['M', ['EDIT', 'edit']], ['D', ['DELETE', 'delete']], ['R', ['RENAMED', 'renamed']]]))
+
+// The panel's file rows by step number: the rows of the files each step names.
+const stepRows = new Map()
+
+// A file row: a label per kind, the name (struck through for a delete), the badge from files.tsv's letter with a
+// delete's −N when it counted lines, and a link to each step that names the path. No badge for a path files.tsv
+// doesn't list, or without files.tsv.
+function fileRow(v, file) {
+  const row = v.files?.find(f => f.path === file.path)
+  const badge = row === undefined ? undefined : BADGES.get(row.letter)
+  const gone = row?.letter === 'D'
+  const steps = v.plan.steps.filter(s => s.files.some(f => f.path === file.path)).map(s => s.n)
+  const li = h('li', { class: 'file' }, spaced([
+    h('span', { class: 'kinds' }, spaced(file.kinds.map(k => kindLabel(k)))),
+    h('span', { class: gone ? 'name gone' : 'name' }, file.name),
+    badge === undefined ? null : h('span', { class: `badge ${badge[1]}` }, row.letter === 'R' ? `${badge[0]} from ${row.oldPath}` : badge[0]),
+    gone && typeof row.removed === 'number' ? h('span', { class: 'removed' }, `−${row.removed}`) : null,
+    h('span', { class: 'steps' }, spaced(steps.map(n => h('a', { href: `#step-${n}` }, `step ${n}`)))),
+  ].filter(n => n !== null)))
+  for (const n of steps) stepRows.set(n, [...(stepRows.get(n) ?? []), li])
+  return li
+}
+
+// The file panel: fileCounts' line; a bar of a unit per (file, kind) and a chip per kind, both from panelKinds; then
+// the planned paths as a tree, folders before files, each folder a button with its merged chain's name and file
+// count, controlling its list (ids counted, never made from a path). Null for a plan that names no file.
+// A folder button folds its list. A chip toggles its pressed state, and the tree then shows the files having any
+// pressed kind (every file with none pressed), hides each folder left with none, and gives each folder the count it
+// shows; a status line reads out what is shown. The counts line always counts every file.
+function filePanel(v) {
+  const pk = panelKinds(v)
+  if (pk.files.length === 0) return null
+  const root = { path: '', name: '', folders: new Map(), files: new Map() }
+  for (const f of pk.files) placePath(root, f.path, (_, name) => ({ path: f.path, kinds: f.kinds, name }))
+  const rows = []
+  const folders = []
+  let dirs = 0
+  const list = (folder, attrs) => h('ul', attrs,
+    sortedByName(folder.folders).map(sub => {
+      const { node, name } = mergeChain(sub)
+      const id = `panel-dir-${++dirs}`
+      const count = h('span', { class: 'count' }, plural(filesUnder(node).length, 'file'))
+      const button = h('button', { type: 'button', 'aria-expanded': 'true', 'aria-controls': id },
+        icon('folder'), h('span', { class: 'dir' }, name), ' ', count)
+      const ul = list(node, { id })
+      button.addEventListener('click', () => {
+        const isOpen = button.getAttribute('aria-expanded') !== 'true'
+        button.setAttribute('aria-expanded', String(isOpen))
+        ul.hidden = !isOpen
+      })
+      const li = h('li', { class: 'folder' }, button, ul)
+      folders.push({ li, count })
+      return li
+    }),
+    sortedByName(folder.files).map(f => {
+      const li = fileRow(v, f)
+      rows.push({ li, kinds: f.kinds })
+      return li
+    }))
+  const tree = list(root, { class: 'tree' })
+  const bar = h('div', { class: 'bar', 'aria-hidden': 'true' }, pk.kinds.map(k => pk.files.filter(f => f.kinds.includes(k.kind))
+    .map(() => h('span', { class: `unit ${KIND_CLASS.get(k.kind) ?? 'k-other'}` }))))
+  const status = h('p', { class: 'sr-only', role: 'status' })
+  const pressed = new Set()
+  const filter = () => {
+    for (const r of rows) r.li.hidden = pressed.size > 0 && !r.kinds.some(k => pressed.has(k))
+    for (const f of folders) {
+      const n = [...f.li.querySelectorAll('li.file')].filter(li => !li.hidden).length
+      f.li.hidden = n === 0
+      f.count.textContent = plural(n, 'file')
+    }
+    const shown = rows.filter(r => !r.li.hidden).length
+    const kinds = pk.kinds.map(k => k.kind).filter(k => pressed.has(k))
+    status.textContent = kinds.length === 0
+      ? `Showing all ${plural(rows.length, 'file')}`
+      : `Showing ${shown} of ${plural(rows.length, 'file')}: ${kinds.join(', ')}`
+  }
+  // Each chip's hidden unit says what its number counts, for a reader who Tabs past the line above.
+  const chips = h('div', { class: 'chips' }, spaced(pk.kinds.map(k => {
+    const chip = h('button', { type: 'button', 'aria-pressed': 'false' },
+      h('span', { class: 'tick', 'aria-hidden': 'true' }, '✓'), ' ', kindLabel(k.kind), ' ', String(k.files),
+      h('span', { class: 'sr-only' }, k.files === 1 ? ' file' : ' files'))
+    chip.addEventListener('click', () => {
+      if (pressed.has(k.kind)) pressed.delete(k.kind)
+      else pressed.add(k.kind)
+      chip.setAttribute('aria-pressed', String(pressed.has(k.kind)))
+      filter()
+    })
+    return chip
+  })))
+  return h('aside', { id: 'file-panel', 'aria-labelledby': 'files-title' },
+    h('h2', { id: 'files-title' }, 'Files'),
+    h('p', { class: 'line' }, fileCounts(v).line),
+    h('p', { class: 'muted' }, 'By kind, where a file counts once under each of its kinds:'),
+    bar,
+    chips,
+    status,
+    tree)
+}
+
+// The step-card highlight: a step card's panel rows (stepRows) are marked lit while the pointer is over the card or
+// focus is inside it. Moving focus within a card fires focusout then focusin on it, so a focusout whose relatedTarget
+// is still inside the card keeps it lit. A row several steps name stays lit while any of their cards is.
+function lightSteps(v) {
+  const active = new Set()
+  const draw = () => {
+    const lit = new Set([...active].flatMap(n => stepRows.get(n) ?? []))
+    for (const list of stepRows.values()) for (const li of list) li.classList.toggle('lit', lit.has(li))
+  }
+  for (const st of v.plan.steps) {
+    const card = document.getElementById(`step-${st.n}`)
+    if (card === null || !stepRows.has(st.n)) continue
+    let hover = false
+    let focus = false
+    const set = () => {
+      if (hover || focus) active.add(st.n)
+      else active.delete(st.n)
+      draw()
+    }
+    card.addEventListener('mouseenter', () => { hover = true; set() })
+    card.addEventListener('mouseleave', () => { hover = false; set() })
+    card.addEventListener('focusin', () => { focus = true; set() })
+    card.addEventListener('focusout', e => { focus = e.relatedTarget instanceof Node && card.contains(e.relatedTarget); set() })
+  }
+}
+
 // ---- The nav: a link per section and step drawn, the folds' buttons, the in-page links and the scroll spy.
 
 // What following a link focuses: for a fold or section, its first child, the fold's own summary or the section's h2
@@ -320,7 +789,6 @@ function drawNav(v) {
     item('criteria', document.querySelector('#criteria h2')?.textContent ?? ''),
     item('decide', 'What you need to decide'),
     item('risks', 'Top risks'),
-    item('files', 'File changes'),
     item('rest', 'The rest of the plan'),
     item('history', 'Plan history'),
   ]
@@ -402,6 +870,11 @@ document.getElementById('title').textContent = pageTitle
 document.title = pageTitle
 drawHeader(view)
 document.getElementById('main').append(...[ticketCard(view), thePlan(view), criteria(view), decide(view), risks(view),
-  fileChanges(view), theRest(view), history(view)].filter(x => x !== null))
+  theRest(view), history(view)].filter(x => x !== null))
+const panel = filePanel(view)
+if (panel !== null) {
+  document.getElementById('main').after(panel)
+  lightSteps(view)
+}
 drawNav(view)
 if (location.hash.length > 1) goTo(location.hash.slice(1))
