@@ -84,7 +84,7 @@
 #                                         the index and the files are as before; the line names the conflicting paths,
 #                                         or git's reason. It never pushes, fetches, rebases, resets, commits other
 #                                         than the merge commit, or writes state.md
-#   quorum-branch branches               every task of the main working tree that has a state.md and a branch:
+#   quorum-branch branches                every task of the main working tree that has a state.md and a branch:
 #                                         SLUG<TAB>BRANCH, sorted by slug in byte order. Exit 0, also with no line
 #   quorum-branch range                   the diff range to review now: base_sha..HEAD before any builder round,
 #                                         then round_shas[-1]..HEAD (convergence Rule 2: new lines only)
