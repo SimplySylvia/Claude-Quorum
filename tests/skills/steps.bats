@@ -357,6 +357,11 @@ section() {
 # The same, as one line with single spaces, so a pinned sentence may wrap anywhere.
 section_line() { section "$1" "$2" | tr '\n' ' ' | tr -s ' '; }
 
+# One subsection of a file: from the line that is exactly $2 to the line before the next "## " or "### " heading.
+subsection() {
+  awk -v h="$2" '$0 == h { f = 1; print; next } f && (/^## / || /^### /) { exit } f' "$REPO_ROOT/$1"
+}
+
 @test "a built MEDIUM or HIGH task goes to simplify-diff, the early blind test, then review-loop" {
   row=$(grep -F '| `BUILDING`, `base_sha` set, every step built |' "$REPO_ROOT/skills/run/SKILL.md")
   [ "$(printf '%s\n' "$row" | wc -l | tr -d ' ')" -eq 1 ]
@@ -474,6 +479,27 @@ section_line() { section "$1" "$2" | tr '\n' ' ' | tr -s ' '; }
 bullet() {
   awk -v b="$2" 'index($0, b) == 1 { f = 1; print; next } f && (/^- \*\*/ || /^## /) { exit } f' "$REPO_ROOT/$1" \
     | tr '\n' ' ' | tr -s ' '
+}
+
+@test "the how-it-works guide gives the blocking rules a heading with the early run the halt count and the not-reached rule" {
+  f=guides/how-it-works.md
+  h='### What a blind test blocks on'
+  [ "$(grep -c -x "$h" "$REPO_ROOT/$f")" -eq 1 ] || { echo "$f doesn't have the heading exactly once"; return 1; }
+  at=$(grep -n -x "$h" "$REPO_ROOT/$f" | cut -d: -f1)
+  top=$(grep -n -x '## A task, stage by stage' "$REPO_ROOT/$f" | cut -d: -f1)
+  end=$(grep -n -x '## Risk tiers' "$REPO_ROOT/$f" | cut -d: -f1)
+  [ -n "$top" ] && [ -n "$end" ] && [ "$at" -gt "$top" ] && [ "$at" -lt "$end" ] \
+    || { echo "the heading isn't under ## A task, stage by stage"; return 1; }
+  sub=$(subsection "$f" "$h" | tr '\n' ' ' | tr -s ' ')
+  for want in 'The early blind test' 'never halts a task' "isn't counted" '`blind_runs`' \
+    'counts the blind runs after review' 'the first is 1' '`blind_runs` 2 or more' 'halts' \
+    "didn't reach its goal" 'nothing is CAUSED-LOW'; do
+    [[ "$sub" == *"$want"* ]] || { echo "the blocking rules don't say: $want"; return 1; }
+  done
+  for not in 'One round of the review loop' 'review-loop-light.svg'; do
+    [[ "$sub" != *"$not"* ]] || { echo "the blocking rules run into the review loop: $not"; return 1; }
+  done
+  ! grep -qx 'What a blind test blocks on:' "$REPO_ROOT/$f"
 }
 
 @test "the friction triager splits CAUSED from CAUSED-LOW" {
