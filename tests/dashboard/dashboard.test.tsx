@@ -5039,6 +5039,35 @@ test('the Blind test row adds a low count that never makes the run unclean', asy
   expect(v.row).toBe(`▸ Blind test  ${LOW}`)
   expect(await noteLine(v.pane)).toHaveLength(0)
   await v.pane.unmount()
+  // At 60 columns the row's room (42) holds the text without the count (39 columns) but not the whole text (47):
+  // the row shows that text whole, and the count goes on its own line under it.
+  const HEAD = 'run 2 · reached · 0 blockers · 0 caused'
+  expect([cols(HEAD), cols(LOW)]).toEqual([39, 47])
+  v = await lookBlind($, files, atHandoff({ triage: LOW_ONLY }), { ...ON_TERMINAL, props: { ...ON_TERMINAL.props, bodyColumns: 60 } })
+  expect(v.row).toBe(`▸ Blind test  ${HEAD}`)
+  notes = await noteLine(v.pane)
+  expect(notes).toHaveLength(1)
+  expect(v.all.indexOf(NOTE)).toBeGreaterThan(v.all.indexOf(v.row ?? ''))
+  await v.pane.unmount()
+
+  // The Blind test stage, HALTED after the run: docked at 120 columns, and at 60 where the room after the label (32)
+  // holds the detail (29 columns) but not the detail with the count (51), its triage line leaves the count out and
+  // the count goes on its own dim line after it; at 100 columns it stays beside the detail.
+  expect([cols('nothing caused by this change'), cols('nothing caused by this change · 2 low, not blocking')]).toEqual([29, 51])
+  for (const at of [DOCKED_120, { ...ON_TERMINAL, props: { ...ON_TERMINAL.props, bodyColumns: 60 } }]) {
+    v = await lookBlind($, files, atHandoff({ status: 'HALTED', triage: LOW_ONLY }), at)
+    expect(v.row).toBeUndefined()
+    expect(triageLine(v.all)).toMatch(/^✓ Friction triage\s+nothing caused by this change$/)
+    notes = await noteLine(v.pane)
+    expect(notes).toHaveLength(1)
+    expect(v.all.indexOf(NOTE)).toBeGreaterThan(v.all.indexOf(triageLine(v.all)))
+    expect(notes[0]?.props.dimColor).toBe(true)
+    await v.pane.unmount()
+  }
+  v = await lookBlind($, files, atHandoff({ status: 'HALTED', triage: LOW_ONLY }), AT_100)
+  expect(triageLine(v.all)).toMatch(/^✓ Friction triage\s+nothing caused by this change · 2 low, not blocking$/)
+  expect(await noteLine(v.pane)).toHaveLength(0)
+  await v.pane.unmount()
 })
 
 test('the demo handoff shows the blind run row, the stamped checks and the fixed security finding', async ($, on) => {
