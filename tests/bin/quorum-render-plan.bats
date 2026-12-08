@@ -178,23 +178,47 @@ PY
   cd "$BATS_TEST_TMPDIR/elsewhere"
   render
   [ "$status" -eq 1 ]
-  [ "$stderr" = "quorum-render-plan: no task folder $(root)/.tasks/$SLUG for $SLUG; check the slug, and cd into the repo that holds the task first: the task is found from the working directory, with or without --out" ]
+  [ "$stderr" = "quorum-render-plan: no task folder $(root)/.tasks/$SLUG for $SLUG; check the slug, and cd into the repo that holds the task first: the task is found from the working directory, with or without --out; no task there has a plan.md" ]
   [ -z "$(ls -A)" ]
 }
 
 @test "a mistyped slug names the missing task folder, not a missing plan.md" {
   run --separate-stderr "$RP" --task report-cvs
   [ "$status" -eq 1 ]
-  [ "$stderr" = "quorum-render-plan: no task folder $(root)/.tasks/report-cvs for report-cvs; check the slug, and cd into the repo that holds the task first: the task is found from the working directory, with or without --out" ]
+  [ "$stderr" = "quorum-render-plan: no task folder $(root)/.tasks/report-cvs for report-cvs; check the slug, and cd into the repo that holds the task first: the task is found from the working directory, with or without --out; tasks there with a plan.md: report-csv" ]
+}
+
+@test "a mistyped slug lists the task folders that hold a plan" {
+  local head="quorum-render-plan: no task folder $(root)/.tasks/report-cvs for report-cvs; check the slug, and cd into the repo that holds the task first: the task is found from the working directory, with or without --out"
+  mkdir "$WORK/.tasks/zeta" "$WORK/.tasks/alpha" "$WORK/.tasks/noplan"
+  touch "$WORK/.tasks/zeta/plan.md" "$WORK/.tasks/alpha/plan.md" "$WORK/.tasks/afile"
+  run --separate-stderr "$RP" --task report-cvs
+  [ "$status" -eq 1 ]
+  [ "$(printf '%s\n' "$stderr" | wc -l | tr -d ' ')" = 1 ]
+  [ "$stderr" = "$head; tasks there with a plan.md: alpha, report-csv, zeta" ]
+  # Ten plan folders in all: every one, with no ellipsis.
+  for s in t1 t2 t3 t4 t5 t6 t7; do mkdir "$WORK/.tasks/$s"; touch "$WORK/.tasks/$s/plan.md"; done
+  run --separate-stderr "$RP" --task report-cvs
+  [ "$status" -eq 1 ]
+  [ "$stderr" = "$head; tasks there with a plan.md: alpha, report-csv, t1, t2, t3, t4, t5, t6, t7, zeta" ]
+  # Eleven: the first ten, then ", …".
+  mkdir "$WORK/.tasks/t8"; touch "$WORK/.tasks/t8/plan.md"
+  run --separate-stderr "$RP" --task report-cvs
+  [ "$status" -eq 1 ]
+  [ "$stderr" = "$head; tasks there with a plan.md: alpha, report-csv, t1, t2, t3, t4, t5, t6, t7, t8, …" ]
+  rm "$WORK"/.tasks/*/plan.md
+  run --separate-stderr "$RP" --task report-cvs
+  [ "$status" -eq 1 ]
+  [ "$stderr" = "$head; no task there has a plan.md" ]
 }
 
 @test "run from / or with a root ending in / the error names the folder with one slash" {
   run --separate-stderr bash -c 'cd / && "$1" --task "$2"' _ "$RP" "$SLUG"
   [ "$status" -eq 1 ]
-  [ "$stderr" = "quorum-render-plan: no task folder /.tasks/$SLUG for $SLUG; check the slug, and cd into the repo that holds the task first: the task is found from the working directory, with or without --out" ]
+  [ "$stderr" = "quorum-render-plan: no task folder /.tasks/$SLUG for $SLUG; check the slug, and cd into the repo that holds the task first: the task is found from the working directory, with or without --out; no task there has a plan.md" ]
   CLAUDE_PROJECT_DIR="$BATS_TEST_TMPDIR/" run --separate-stderr "$RP" --task "$SLUG"
   [ "$status" -eq 1 ]
-  [ "$stderr" = "quorum-render-plan: no task folder $BATS_TEST_TMPDIR/.tasks/$SLUG for $SLUG; check the slug, and cd into the repo that holds the task first: the task is found from the working directory, with or without --out" ]
+  [ "$stderr" = "quorum-render-plan: no task folder $BATS_TEST_TMPDIR/.tasks/$SLUG for $SLUG; check the slug, and cd into the repo that holds the task first: the task is found from the working directory, with or without --out; no task there has a plan.md" ]
 }
 
 @test "optional inputs may be missing" {

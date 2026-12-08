@@ -114,7 +114,8 @@ gets, 0666 less the umask (0644 under the usual 022), not the temporary file's 0
 like any other file. Run it inside the repo that holds the task, with or without `--out`: the task is found from the
 working directory (or `CLAUDE_PROJECT_DIR`), wherever `FILE` is. Elsewhere, or with a mistyped slug,
 `no task folder <path> for <slug>` names the folder it looked for and says to check the slug and to `cd` into the
-repo first. It exits 0 once the page is written; 1 for no task folder, no or empty `plan.md`, a missing template or
+repo first, and lists the tasks under that `.tasks/` that have a `plan.md` (up to 10). It exits 0 once the page is
+written; 1 for no task folder, no or empty `plan.md`, a missing template or
 vendored file, a template without its marker lines, an inlined file holding `<script` or `</script` in any case, a
 highlighter file whose exports differ, no sha256 tool (openssl, shasum or sha256sum), or a page it couldn't write;
 and 2 for an unknown argument (with the usage on stderr), an invalid slug or no active task. Each error is one
