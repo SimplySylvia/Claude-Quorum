@@ -41,7 +41,8 @@ bare_split() {
 command_heads() {
   no_heredocs "$1" | join_continued | awk '
     function prefix(x) {
-      return x ~ /^[A-Za-z_][A-Za-z0-9_]*=/ || x == "sudo" || x == "env" || x == "command" || x == "time" || x == "nohup"
+      return x ~ /^[A-Za-z_][A-Za-z0-9_]*=/ || x == "sudo" || x == "env" ||
+        x == "command" || x == "time" || x == "nohup"
     }
     function end_word() {
       if (inword && !(nw == 0 && prefix(w))) { nw++; if (nw == 1) w1 = w; else if (nw == 2) w2 = w }
