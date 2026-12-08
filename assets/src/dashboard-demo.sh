@@ -219,7 +219,8 @@ PY
    - Kind: backend
 3. **Tests for quoting and the empty file** — `tests/test_report.py` · requirements: 2, 3
    - Why: eval rows 2 and 3 need a test each, for a name with a comma, one with a quote, and an empty file. It only
-     adds test cases in `tests/test_report.py`, a file step 1 doesn't touch, so it can run beside step 1.
+     adds test cases in `tests/test_report.py`, a file step 1 doesn't touch, so it can run beside step 1;
+     its quoting cases pass once step 2 lands.
    - Depends on: none
    - Reuses: the fixtures in `tests/data/`.
    - Commit: Test export quoting and the empty file

@@ -94,6 +94,9 @@ state() { CLAUDE_PROJECT_DIR="$DEMO/$1" "$BIN/quorum-state" --task csv-export "$
   step3=$(awk '/^3\. /, /^4\. /' "$t/plan.md" | tr '\n' ' ')
   [ "${step3/can run beside step 1/}" != "$step3" ]
   [ "${step3/"a file step 1 doesn't touch"/}" != "$step3" ]
+  # and says its quoting cases wait for step 2, without moving it out of wave 1
+  [ "${step3/"its quoting cases pass once step 2 lands"/}" != "$step3" ]
+  [ "$(awk '/^3\. /, /^4\. /' "$t/plan.md" | grep -c '^   - Depends on: none$')" = 1 ]
 }
 
 @test "plan: the task has a rendered plan.html and --help names it" {
