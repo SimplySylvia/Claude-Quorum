@@ -260,7 +260,7 @@ test("the Plan model's functions keep their contracts when called from plan-md.j
   expect(v.rounds).toEqual([{ n: 1, ids: ['L1', 'T2'] }, { n: 2, ids: ['A3'] }])
   expect(md.coverageOf(v).map(c => [c.n, c.steps])).toEqual([['1', [1]], ['2', [2]], ['3', [3]], ['4', [4]], ['5', []]])
   expect(md.planHeader(v)).toEqual({ line: 'MEDIUM · 4 steps', items: ['4 of 5 requirements covered', '1 open question', 'checks change'] })
-  expect(md.waveRows(v)).toEqual(['wave 1: step 1 ‖ step 3', 'wave 2: step 2 ‖ step 4'])
+  expect(md.waveRows(v)).toEqual(['wave 1: steps 1 and 3', 'wave 2: steps 2 and 4'])
   const planned = md.plannedFiles(v)
   expect(planned.map(f => md.fileMark(f.path, v.files))).toEqual(['M', 'A', 'D −12', '?', 'M', 'A'])
   expect(md.fileMark('app/report.py', null)).toBe('')
@@ -279,6 +279,24 @@ test("the Plan model's functions keep their contracts when called from plan-md.j
   expect(md.repoPath('./D:\\work\\src\\a.ts', ['D:\\work\\'])).toBe('src/a.ts')
   expect(md.splitLoc('C:/repo/app/x.py:13')).toEqual({ path: 'C:/repo/app/x.py', line: 13 })
   expect(md.splitLoc('app/x.py')).toEqual({ path: 'app/x.py', line: null })
+})
+
+test('waveRows reads the steps of a wave in words', () => {
+  expect(md.andList([2])).toBe('2')
+  expect(md.andList([1, 3])).toBe('1 and 3')
+  expect(md.andList([1, 3, 4])).toBe('1, 3 and 4')
+  expect(md.waveRows(mdView())).toEqual(['wave 1: steps 1 and 3', 'wave 2: steps 2 and 4'])
+  // Steps 1, 3 and 4 share no file and wait on no step; step 2 shares a.py with step 1 and waits on it.
+  const plan = [
+    '## Steps',
+    '1. **One** — `a.py` · requirements: 1',
+    '2. **Two** — `a.py` · requirements: 1',
+    '   - Depends on: step 1',
+    '3. **Three** — `b.py` · requirements: 1',
+    '4. **Four** — `c.py` · requirements: 1',
+    '',
+  ].join('\n')
+  expect(md.waveRows(mdView({ plan }))).toEqual(['wave 1: steps 1, 3 and 4', 'wave 2: step 2'])
 })
 
 test('criteriaCounts counts mapped and left-out criteria', () => {

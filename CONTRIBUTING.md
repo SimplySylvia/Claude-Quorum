@@ -48,12 +48,12 @@ task's files and the Plan tab's model: the plan.md parser
 `## Requirements` (which task.ts's `parseSpec` uses), `planWaves` for the build waves, and the model each
 Plan box counts and draws with, from `planViewOf` and `coverageOf` through `planHeader`, `waveRows`,
 `plannedFiles`, `fileMark`, `planStepFindings`, `criteriaRows`, `criteriaCounts`, `riskRows` and `historyRows`,
-with their helpers (`plural`, `clip`, `requirementTitle`, `slashes`, `repoPath`, `splitLoc`). It also holds the plan
-page's views: the kinds (`fileKinds`, `stepKinds`, `pathKinds`), `fileCounts`, `panelKinds`, `waveSummary`,
-`matrixRows` and `flowGraph`, and the folder rules (`byCodePoint`, `sortedByName`, `placePath`, `mergeChain`,
-`filesUnder`), which tree.ts imports. task.ts, tree.ts, run.ts and plan-view.ts re-export what they exported before
-under the same names (`planStepFindings` as `stepFindings`). It's dependency-free plain JavaScript, with no imports,
-type syntax, or Node or browser globals, and holds no `<script` or `</script` in any case, so
+with their helpers (`plural`, `stepList`, `andList`, `clip`, `requirementTitle`, `slashes`, `repoPath`, `splitLoc`).
+It also holds the plan page's views: the kinds (`fileKinds`, `stepKinds`, `pathKinds`), `fileCounts`, `panelKinds`,
+`waveSummary`, `matrixRows` and `flowGraph`, and the folder rules (`byCodePoint`, `sortedByName`, `placePath`,
+`mergeChain`, `filesUnder`), which tree.ts imports. task.ts, tree.ts, run.ts and plan-view.ts re-export what they
+exported before under the same names (`planStepFindings` as `stepFindings`). It's dependency-free plain JavaScript,
+with no imports, type syntax, or Node or browser globals, and holds no `<script` or `</script` in any case, so
 `bin/quorum-render-plan` inlines it as is into plan.html, and the page and the Plan tab count with one model. Its
 value types are declared in `types/index.d.ts`, since `claude plugin validate --strict` refuses any import in that
 file, and `plan-md.d.ts` re-exports them under the same names beside the functions' signatures. The other values the

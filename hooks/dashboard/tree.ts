@@ -6,7 +6,7 @@
 // files. No `$` here, so tests can call it directly.
 
 import type { ChangedFile, FileList, Findings, FindingsView, PathFolder, PlanStep, Round, RoundKept, TreeFinding } from '../../types'
-import { byCodePoint, filesUnder, findingsInSpan, keptFindings, mergeChain, placePath, plural, repoPath, sortedByName, splitLoc } from './plan-md.js'
+import { andList, byCodePoint, filesUnder, findingsInSpan, keptFindings, mergeChain, placePath, plural, repoPath, sortedByName, splitLoc } from './plan-md.js'
 import { isStaleProof } from './task'
 
 export { findingsInSpan, repoPath, slashes, splitLoc } from './plan-md.js'
@@ -332,9 +332,6 @@ export function stepFindings(view: FindingsView | null, planPath: string, step: 
 const STEP_COLOR: Record<StepMark, string | null> = { '✓': 'success', '●': 'claude', '○': null }
 const STEP_WORD: Record<StepMark, string> = { '✓': 'built', '●': 'being built', '○': 'not built yet' }
 const STEP_MARKS = MARKS.filter(m => m.field !== 'fixed')
-
-// `1`, `1 and 2`, `1, 2 and 3`.
-const andList = (ns: number[]) => (ns.length < 2 ? ns.join('') : `${ns.slice(0, -1).join(', ')} and ${ns.at(-1)}`)
 
 // The step rows, `width` wide: the mark, the number right-aligned, the title cut at its end (bold after a `▎` when
 // selected), then a right-hand block as wide on every row so its columns line up: the finding marks, `K files`

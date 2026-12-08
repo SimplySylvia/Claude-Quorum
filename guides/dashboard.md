@@ -138,9 +138,9 @@ removes it). Each section is a box with its bold title on the first row, in this
   to the link, since a link isn't a focus stop, and a long link's text is cut with `…` to leave it room.
   Ticket text is drawn as plain text, never as Markdown, and with any terminal control characters removed. Only an
   `https:` URL is drawn as a link; any other URL (`http:`, `javascript:`, `file:`) shows the text `no https link`.
-- **The plan:** the approach, then the build waves, such as `wave 2: step 2 ‖ step 3`, under the dim row
-  `steps in one wave share no files and wait on no step in it`. A `‖` separates steps of one wave: they touch none
-  of the same files and none waits on another, so they can be built side by side. Then a folded row per step,
+- **The plan:** the approach, then the build waves, such as `wave 1: steps 1 and 3` and `wave 2: step 2`, under the
+  dim row `steps in one wave share no files and wait on no step in it`: the steps of one wave touch none of the same
+  files and none waits on another, so they can be built side by side. Then a folded row per step,
   `▸ 2. Export endpoint`, which opens to its Why, Depends on, Commit, and the Reuses, Convention, Trade-off and Kind
   it gives; its files, each with its letter from `files.tsv` (`A`, `M`, `D −<lines>` for a delete, `?` for a path
   the list doesn't hold); its requirements; its Sketch or Diff, with a diff's `-` and `+` lines kept and coloured

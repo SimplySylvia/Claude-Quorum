@@ -2008,7 +2008,7 @@ order = [e for e in doc.all() if e is svg or e is parts[0] or e is flow[0]]
 need(order == [svg, parts[0], flow[0]], "the Parts and Flow lists aren't after the chart, in that order")
 svg = named("waves-chart", "Build waves", "4 steps in 3 waves · 2 can run in parallel; 2 arrows; every wave is listed below", "Build waves, chart")
 waves = byid("waves").els("ul")
-need(len(waves) == 1 and [norm(li.text()) for li in waves[0].elkids()] == ["wave 1: step 1 ‖ step 4", "wave 2: step 2", "wave 3: step 3"],
+need(len(waves) == 1 and [norm(li.text()) for li in waves[0].elkids()] == ["wave 1: steps 1 and 4", "wave 2: step 2", "wave 3: step 3"],
      "the waves list %r" % [[norm(li.text()) for li in u.elkids()] for u in waves])
 order = [e for e in doc.all() if e is svg or e is waves[0]]
 need(order == [svg, waves[0]], "the waves list isn't after the chart")
@@ -2333,7 +2333,22 @@ groups = [(norm(p.text()), [norm(li.text()) for li in ul.elkids()]) for p, ul in
 need([norm(k.text()) for k in kids[:2]] == ["Contract", "GET /report.csv"] and groups == [("Backend", ["Response: the rows as CSV, with a header row"])],
      "contract %r %r" % ([norm(k.text()) for k in kids[:2]], groups))
 waves = byid("waves").els("ul")
-need(len(waves) == 1 and [norm(li.text()) for li in waves[0].elkids()] == ["wave 1: step 1 ‖ step 3", "wave 2: step 2 ‖ step 4"], "waves")
+need(len(waves) == 1 and [norm(li.text()) for li in waves[0].elkids()] == ["wave 1: steps 1 and 3", "wave 2: steps 2 and 4"], "waves")
+PY
+}
+
+@test "the page waves list reads the steps of each wave in words" {
+  needs_chrome
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<'PY'
+waves = byid("waves")
+lists = waves.els("ul")
+need(len(lists) == 1, "want one list under #waves")
+rows = [norm(li.text()) for li in lists[0].elkids()]
+need(rows == ["wave 1: steps 1 and 3", "wave 2: steps 2 and 4"], "waves %r" % rows)
+need("\u2016" not in waves.text(), "#waves still holds a \u2016: %r" % norm(waves.text()))
 PY
 }
 

@@ -627,6 +627,9 @@ export const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
 // `step 3`, `steps 2, 4`, or `no step`.
 export const stepList = ns => (ns.length === 0 ? 'no step' : `${ns.length === 1 ? 'step' : 'steps'} ${ns.join(', ')}`)
 
+// `1`, `1 and 2`, `1, 2 and 3`.
+export const andList = ns => (ns.length < 2 ? ns.join('') : `${ns.slice(0, -1).join(', ')} and ${ns.at(-1)}`)
+
 export const clip = (text, max) => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text)
 
 // A requirement's short name: its bold lead ("**One shared helper.**"), or after a one-word label like
@@ -786,9 +789,9 @@ export function planHeader(v) {
   return { line: v.plan.risk === '' ? steps : `${v.plan.risk} · ${steps}`, items }
 }
 
-// The build waves as rows, `wave <n>: step <a> ‖ step <b>`.
+// The build waves as rows, `wave <n>: steps <a>, <b> and <c>`, or `step <a>` alone.
 export function waveRows(v) {
-  return planWaves(v.plan.steps).map((wave, i) => `wave ${i + 1}: ${wave.map(n => `step ${n}`).join(' ‖ ')}`)
+  return planWaves(v.plan.steps).map((wave, i) => `wave ${i + 1}: ${wave.length === 1 ? 'step' : 'steps'} ${andList(wave)}`)
 }
 
 // Every path the plan's steps name, once, in plan order; deleted when any step marks it `(delete)`.
