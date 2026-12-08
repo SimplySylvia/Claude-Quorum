@@ -78,12 +78,16 @@
 #                                         and is busy, which --switch-anyway overrides (as start's), and then a busy
 #                                         that can't answer is exit 1 without the flag. On success it prints
 #                                         <default branch><TAB><merge commit> and leaves the main tree on the default
-#                                         branch. Exit 12 when a merge is already in progress there (left as it is),
-#                                         or when git merge fails after the checks passed: this call's unfinished merge
-#                                         is aborted and a tree it switched is switched back, so the default branch,
-#                                         the index and the files are as before; the line names the conflicting paths,
-#                                         or git's reason. It never pushes, fetches, rebases, resets, commits other
-#                                         than the merge commit, or writes state.md
+#                                         branch. That line is all it says: it runs no check on the merge (/quorum:run
+#                                         runs verify-completion.sh on the default branch next). Called by hand, run
+#                                         that check yourself before quorum-state set status MERGED; to undo the merge,
+#                                         git reset --keep HEAD~1 while it is the default branch's tip, else
+#                                         git revert -m 1 <merge commit>. Exit 12 when a merge is already in progress
+#                                         there (left as it is), or when git merge fails after the checks passed: this
+#                                         call's unfinished merge is aborted and a tree it switched is switched back, so
+#                                         the default branch, the index and the files are as before; the line names the
+#                                         conflicting paths, or git's reason. It never pushes, fetches, rebases, resets,
+#                                         commits other than the merge commit, or writes state.md
 #   quorum-branch branches                every task of the main working tree that has a state.md and a branch:
 #                                         SLUG<TAB>BRANCH, sorted by slug in byte order. Exit 0, also with no line
 #   quorum-branch range                   the diff range to review now: base_sha..HEAD before any builder round,
@@ -332,6 +336,7 @@ undo_failed_merge() {
   fi
   if [ -n "$paths" ]; then
     p="it conflicts in $paths, and Quorum never resolves a conflict"
+    also="$also. Bring $def's change into $branch yourself and merge again, or draft a PR instead (/quorum:pr-draft)"
   else
     p="git: $(oneline "$mout")"
   fi
@@ -698,13 +703,15 @@ case "${1:-}" in
         case "$line" in "conflict: "*) paths="${paths:+$paths, }${line#conflict: }" ;; esac
       done <<< "$oout"
       refuse 9 "merging $branch into $def would conflict in $paths, so nothing was merged: Quorum never resolves" \
-        "a conflict"
+        "a conflict. Bring $def's change into $branch yourself, prove its tip again and merge again, or draft a PR" \
+        "instead (/quorum:pr-draft)"
     elif [ "$orc" != 0 ]; then
       why="quorum-overlap exited $orc"
       while IFS= read -r line; do
         case "$line" in "quorum-overlap: "*) why=${line#quorum-overlap: } ;; esac
       done <<< "$oout"
-      refuse 10 "could not predict whether merging $branch into $def conflicts ($why), so nothing was merged"
+      refuse 10 "could not predict whether merging $branch into $def conflicts ($why), so nothing was merged:" \
+        "fix that and merge again, or draft a PR instead (/quorum:pr-draft)"
     fi
     now=$(git rev-parse --verify --quiet "refs/heads/$branch^{commit}") || now=""
     if [ "$now" != "$tip" ]; then

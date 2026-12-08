@@ -286,7 +286,8 @@ changes nothing: no switch, no merge, no write to any file.
    check 5, and read again after check 7: a branch that moved during the checks is exit 4 too.
 7. `quorum-overlap --task <slug> base refs/heads/<default>` predicts no conflict. A predicted conflict is exit 9,
    naming each conflicting path; no prediction (git older than 2.38, for example) is exit 10, naming the reason.
-   Quorum never resolves a conflict.
+   Quorum never resolves a conflict: both lines say to bring the default branch's change into the task's branch
+   yourself (or fix the reason) and merge again, or draft a PR instead.
 8. The main working tree has no tracked changes (`git status --porcelain --untracked-files=no` is empty), else exit
    11.
 9. Only when the main working tree is not on the default branch (a detached HEAD included), so the helper must
@@ -299,7 +300,10 @@ When every check passes, the helper works on the main working tree (`quorum-acti
 called from: the main tree, a task's linked worktree, or a folder inside either. It switches that tree to the default
 branch if it isn't on it (a failed switch is exit 1, with nothing changed), then runs `git merge --no-ff` of the
 commit it checked, so a merge commit is made even where a fast-forward was possible. On success it prints one stdout
-line, `<default branch><TAB><merge commit sha>`, exits 0, and leaves the main tree on the default branch.
+line, `<default branch><TAB><merge commit sha>`, exits 0, and leaves the main tree on the default branch. That line
+is all it says: the helper runs no check on the merge, and the run's check below comes next. When you call it by
+hand, run `bash .claude/hooks/verify-completion.sh` on the default branch yourself before `quorum-state --task
+<slug> set status MERGED`, and undo the merge, if you need to, with the commands the run's failure shows (below).
 
 Exit 12 is a merge that couldn't be made. A merge already in progress in the main tree refuses before anything
 changes, and is left as it is. When `git merge` fails after the checks passed (a conflict in a path `quorum-overlap`
