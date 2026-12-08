@@ -70,14 +70,15 @@ kept() {
 }
 
 @test "history leaves CAUSED-LOW items out of the blockers" {
-  mkdir -p .tasks/new-task .tasks/old-a/blind .tasks/old-b/blind
+  mkdir -p .tasks/new-task .tasks/old-a/blind .tasks/old-b/blind .tasks/old-c/blind
   printf 'Triage: old-a, 2 friction items\n\nCAUSED:\n- "export dropped the last row" — app/report.py:12\n\nCAUSED-LOW:\n- "the done line is long to read" — app/report.py:20\n\nRELATED:\n- none\n' > .tasks/old-a/blind/triage-1.md
   printf 'Triage: old-b, 1 friction item\n\nCAUSED:\n- none. nothing traced\n\nRELATED:\n- "slow help" — old\n' > .tasks/old-b/blind/triage-1.md
+  printf 'Triage: old-c, 0 friction items\n\nCAUSED:\n- None.\n' > .tasks/old-c/blind/triage-1.md
   run "$BIN/quorum-lessons" history new-task
   [ "$status" -eq 0 ]
   [[ "$output" == *'- old-a: "export dropped the last row" — app/report.py:12'* ]]
   [[ "$output" != *"the done line is long to read"* ]]
-  [[ "$output" != *"old-b"* ]]
+  [[ "$output" != *"old-b"* && "$output" != *"old-c"* ]]
 }
 
 @test "history prints nothing in a repo with nothing learned yet" {
