@@ -27,9 +27,11 @@
   `verify-completion.sh` on the default branch, and on a pass clears it and sets `MERGED`; on a failure it keeps the
   merge commit and shows the undo for you to run (`git reset --keep HEAD~1` while the default branch's tip is still
   that merge commit, else `git revert -m 1`), and the next `/quorum:run` offers the task again: it counts a merge
-  commit that is gone or reverted as undone, and runs the check again only on a main tree that is on the default
-  branch with no tracked changes. A task with a `pr` keeps its PR draft, with no merge offered. The run still never
-  pushes, and the stage map's `READY` and `AWAITING-HUMAN` rows name both ways.
+  commit that is gone from the default branch as undone, shows any commit that reverts it and asks you whether its
+  work is still there (a revert can be reverted), and runs the check again only on a main tree that is on the
+  default branch with no changed tracked files and no untracked files that aren't ignored. A task with a `pr` keeps
+  its PR draft, with no merge offered. The run still never pushes, and the stage map's `READY` and
+  `AWAITING-HUMAN` rows name both ways.
 - **A map session's guard also blocks `quorum-branch merge`.** Like `quorum-branch start`, it is blocked by name or
   by path, quoted or not (a Windows path with backslashes or spaces included), after `VAR=`, `env`, `sudo`,
   `command`, `time` or `nohup`, and a backslash-escaped quote before it (`echo it\'s; quorum-branch merge x`)

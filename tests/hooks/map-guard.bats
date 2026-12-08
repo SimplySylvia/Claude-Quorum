@@ -64,6 +64,8 @@ bash_cmd() { jq -n --arg s "${2:-s1}" --arg c "$1" '{session_id: $s, tool_name: 
   run bash_cmd 'quorum-branch \
 merge x';                                                  [ "$status" -eq 2 ]
   run bash_cmd 'echo "a\"; quorum-branch merge x; \""';    [ "$status" -eq 0 ]
+  run bash_cmd "echo 'a\\'; quorum-branch merge x";        [ "$status" -eq 2 ]
+  run bash_cmd "ls 'C:\\tmp\\'; quorum-branch merge x";    [ "$status" -eq 2 ]
 }
 
 @test "other sessions, and the session after quorum-map leave, aren't affected" {

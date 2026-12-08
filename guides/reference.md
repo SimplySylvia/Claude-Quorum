@@ -325,10 +325,13 @@ branch. On a pass it runs `clear merge_check`, then `set status MERGED`. On a fa
 you to run: `git reset --keep HEAD~1` on the default branch in the main tree while the default branch's tip is still
 the logged merge commit, and otherwise `git revert -m 1 <merge commit>`. Quorum never runs the undo; `/quorum:run`
 offers the task again. It then counts the merge as undone when the logged merge commit is no longer in the default
-branch or a commit there reverts it (a revert leaves the task's commits in the branch, so `is-merged` alone can't
-tell), and offers to clear `merge_check`; a reverted task's commits still read as merged to the sweep and to exit
-13, until you revert the revert. Otherwise it offers to run the check again, only while the main tree is on the
-default branch with no tracked changes: the check reads the tree's files, so an uncommitted fix would pass it.
+branch, and offers to clear `merge_check`. When a commit there reverts it (a revert leaves the task's commits in the
+branch, so `is-merged` alone can't tell), it shows the reverts it found and asks you whether the merge's work is
+still on the default branch, since a revert can itself be reverted; a reverted task's commits still read as merged
+to the sweep and to exit 13, until you revert the revert. Otherwise it offers to run the check again, only while the
+main tree is on the default branch with nothing in `git status --porcelain` (changed tracked files, or untracked
+files that aren't ignored), and otherwise names what it found and stops: the check reads the tree's files, so an
+uncommitted fix, or a new file not yet added, would pass it.
 That check is `verify-completion.sh` alone, on the default branch with the merge in it, while the re-proof the run
 starts when the helper exits 4 is the full final proof, on the task's branch, before any merge.
 
