@@ -56,7 +56,7 @@ copy with `/plugin marketplace update`.
   doesn't look at ticket criteria. An `rd.md` with neither gets exactly the checks it got before.
 - **The dashboard's Plan tab.** A pane titled Plan shows a task's whole plan beside the dashboard: a
   header with the risk, step count, requirements covered and open questions; the ticket, with its link only when
-  it's `https:` and its text drawn as plain text; the approach, the build waves (`wave 2: step 2 ‖ step 3`) and a
+  it's `https:` and its text drawn as plain text; the approach, the build waves (`wave 2: steps 2 and 3`) and a
   folded row per step that opens to its fields, files, requirements, Sketch or Diff and the plan review's findings
   on it; a Criteria table mapping each ticket criterion or requirement to its steps, with `!` on a requirement no
   step names; the open questions, the top three risks, and folded Files, Docs, Accessibility, Security, Lessons and
@@ -116,8 +116,10 @@ copy with `/plugin marketplace update`.
   a wrong, missing or misleading fact, or a step that fails or can't be found. CAUSED-LOW is friction the change
   caused that is only reading comfort, on a run that reached its goal; an item that names no fact or step goes
   there. Blockers, security and accessibility IMPORTANTs and CAUSED items still block and count toward the halt.
-  CAUSED-LOW items never block: the summary offers them with their follow-up drafts. The dashboard's Blind test row
-  ends with ` · <n> low` when there are CAUSED-LOW items, and that count never makes the row amber.
+  CAUSED-LOW items never block: the summary offers them with their follow-up drafts. When there are CAUSED-LOW
+  items, the dashboard's Blind test row ends with ` · <n> low` if the count fits, and otherwise the count goes on
+  its own dim line under the row, `<n> low, not blocking`, as `guides/dashboard.md` says; the count never makes the
+  row amber.
   `quorum-lessons history` leaves CAUSED-LOW items out of the blockers, and skips a `none` item under `CAUSED:`.
   See `guides/how-it-works.md` and `guides/dashboard.md`.
 
@@ -131,6 +133,27 @@ copy with `/plugin marketplace update`.
   dashboard's tree counts it as changed from the start, with a bright `D` and `−N`. A binary file records `D - -`
   and stays a dim planned row; a folder or a path not at HEAD keeps `M` or `A`.
 
+- **The demo builder says what to do with an existing folder and which commands to run.** When DEST exists,
+  `assets/src/dashboard-demo.sh` prints `<DEST> already exists: pass a new path, for example <DEST>-2, or remove the
+  old demo first` and writes nothing, and its help says DEST must not exist yet. Its closing lines add
+  `Quorum commands from this checkout: <repo>/bin` and `To use them in a shell: export PATH="<repo>/bin:$PATH"`.
+
+- **Clearer helper messages.** `quorum-plan --help` and `-h` print its command list and exit 0, even outside a repo
+  or with no plan.md. `quorum-state get` on a KEY that isn't a state key prints `quorum-state: unknown key: KEY` on
+  stderr and still exits 0, while a known key that is null or missing stays silent. `quorum-render-plan`'s "no task
+  folder" error adds the tasks there with a plan.md, at most 10 then `, …`, or says none has one.
+
+- **The build waves read in words.** On the Plan tab and the plan page a wave reads `wave 1: steps 1 and 3`,
+  `wave 1: steps 1, 3 and 4` with three or more, and `wave 2: step 2` alone, in place of a
+  symbol between the steps.
+
+- **The blind-test summary gathers every triage.** It offers the CAUSED-LOW, RELATED and DATA-GAP items and their
+  follow-up drafts from every triage file of the task, not only the newest, grouped by file, newest first
+  (`triage-<n>.md` files, then `early-triage-<n>.md` files), and the Route section's list of
+  blocking problems names CAUSED-LOW as left out. The friction triager's two tie-break rules are one ordered rule: first whether the change made it
+  (CAUSED when unsure against RELATED), then CAUSED against CAUSED-LOW. See `skills/blind-test/steps.md` and
+  `agents/friction-triager.md`.
+
 ### Fixed
 
 - **A wrapped Approach, Slug or Risk tier in plan.md is read whole.** `parsePlan` used to read a head field's
@@ -142,6 +165,10 @@ copy with `/plugin marketplace update`.
   the pipe buffer of plan after the step, the reader exited early and its writer died of SIGPIPE, so `show N` printed
   nothing: in a sliced build of a large plan the step's builder got no step text, and `quorum-files` kept its
   earlier file list instead of updating it. A long mechanical step could make `mechanical` exit 141 too.
+
+- **A step card's fields keep a space in a text dump.** The plan page's step card puts whitespace between each
+  field's label and value, so copied or dumped text reads `Kind backend`, not `Kindbackend`; the card looks the
+  same.
 
 ## 0.13.1 (2026-12-01)
 

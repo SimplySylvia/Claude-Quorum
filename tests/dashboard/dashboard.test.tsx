@@ -10642,11 +10642,11 @@ test('the plan box lists waves and opens a step to its files findings and diff',
   expect((await pane.find({ key: 'plan:plan' }))?.props.borderStyle).toBe('round')
   expect(rows).toContain('The plan')
   expect(rows).toContain('Four steps. The route comes first, then the writer, the header and the docs.')
-  // The waves, under the dim row that says what ‖ means.
+  // The waves, under the dim row that says what a wave is.
   const legend = rows.indexOf('steps in one wave share no files and wait on no step in it')
   expect(legend).toBeGreaterThan(-1)
-  expect(rows.indexOf('wave 1: step 1 ‖ step 3')).toBe(legend + 1)
-  expect(rows.indexOf('wave 2: step 2 ‖ step 4')).toBe(legend + 2)
+  expect(rows.indexOf('wave 1: steps 1 and 3')).toBe(legend + 1)
+  expect(rows.indexOf('wave 2: steps 2 and 4')).toBe(legend + 2)
   expect((await pane.find({ type: 'Text', text: 'steps in one wave share no files and wait on no step in it' }))?.props.dimColor).toBe(true)
   // A closed step shows only its title row.
   expect(rows).toContain('▸ 2. Use the writer')

@@ -58,6 +58,27 @@ usage() {
 say() { echo "quorum-render-plan: $*" >&2; }
 fail() { say "$*"; exit 1; }
 bad_usage() { say "$*; $USAGE"; exit 2; }
+# plan_tasks DIR: the tail of the no-task-folder error. "; tasks there with a plan.md: a, b, c" names DIR's folders
+# that hold a plan.md and whose name is a slug, sorted bytewise, at most 10 then ", …"; with none, or no DIR,
+# "; no task there has a plan.md".
+plan_tasks() {
+  local d name names='' list='' n=0
+  if [ -n "${1:-}" ] && [ -d "$1" ]; then
+    for d in "$1"/*/; do
+      [ -f "${d}plan.md" ] || continue
+      name=${d%/}; name=${name##*/}
+      [[ $name =~ $SLUG_RE ]] || continue
+      names+="$name"$'\n'
+    done
+  fi
+  if [ -z "$names" ]; then echo "; no task there has a plan.md"; return; fi
+  while IFS= read -r name; do
+    n=$((n + 1))
+    if [ "$n" -gt 10 ]; then list+=", …"; break; fi
+    list+="${list:+, }$name"
+  done < <(printf '%s' "$names" | LC_ALL=C sort)
+  echo "; tasks there with a plan.md: $list"
+}
 
 task=''
 out=''
@@ -94,7 +115,7 @@ cleanup() {
 trap cleanup EXIT
 
 # Each says where it looked: run outside the repo, the task root is another folder, with no .tasks/ at all.
-[ -d "$DIR" ] || fail "no task folder $DIR for $task; check the slug, and cd into the repo that holds the task first: the task is found from the working directory, with or without --out"
+[ -d "$DIR" ] || fail "no task folder $DIR for $task; check the slug, and cd into the repo that holds the task first: the task is found from the working directory, with or without --out$(plan_tasks "${ROOT%/}/.tasks")"
 [ -f "$DIR/plan.md" ] || fail "no plan.md for $task in $DIR"
 [ -s "$DIR/plan.md" ] || fail "no plan.md for $task: $DIR/plan.md is empty"
 

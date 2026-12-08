@@ -71,7 +71,7 @@ test('the Plan model counts coverage, waves, file marks, criteria and history fr
   expect(pv.planHeader(view({ requirements: [] })).items).toEqual(['1 open question', 'checks change'])
 
   // Waves: step 2 shares app/report.py with step 1, and step 4 waits on step 3.
-  expect(pv.waveRows(v)).toEqual(['wave 1: step 1 ‖ step 3', 'wave 2: step 2 ‖ step 4'])
+  expect(pv.waveRows(v)).toEqual(['wave 1: steps 1 and 3', 'wave 2: steps 2 and 4'])
 
   // File marks: files.tsv's letter, a delete's line count, `?` for a path files.tsv doesn't list, '' without it.
   const planned = pv.plannedFiles(v)

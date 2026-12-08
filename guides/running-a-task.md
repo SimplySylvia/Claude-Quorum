@@ -113,11 +113,13 @@ write in the Plan tab before the question wait in `.tasks/<slug>/plan-notes.md`,
 you answer. While the question is up, its dialog keeps the keyboard, and clicks on the Plan tab and its note boxes
 do nothing, so a note then goes in as the free-text answer, which counts as Revise:
 
-- **Approve** starts the build. With notes waiting, it first asks `Notes` (`Approve without your 2 notes?`):
-  `Revise with them` goes to Revise, and `Drop and approve` keeps them in the round's `notes.md` under
-  `## Dropped at approval`. When the plan lists Checks changes, it then asks `Unlock`, naming every file, before it
-  unlocks them: `Unlock and approve`, or `Revise`. `--yes` answers neither; when it approves a clean plan without
-  asking, it keeps any notes in `notes.md` under `## Not read: approved with --yes`.
+- **Approve** starts the build.
+  - **Notes:** with notes waiting, it first asks `Notes` (`Approve without your 2 notes?`): `Revise with them` goes
+    to Revise, and `Drop and approve` keeps them in the round's `notes.md` under `## Dropped at approval`.
+  - **Unlock:** when the plan lists Checks changes, it then asks `Unlock`, naming every file, before it unlocks
+    them: `Unlock and approve`, or `Revise`.
+  - **`--yes`** answers neither; when it approves a clean plan without asking, it keeps any notes in `notes.md`
+    under `## Not read: approved with --yes`.
 - **Revise** moves the notes to `.tasks/<slug>/plan-review/round-<N>/notes.md` (N is the task's `plan_rounds`) and
   sends each to the planner as a finding. A typed answer counts as Revise, and its text goes too. With no notes
   and no text, it asks in chat what to change. The revised plan is reviewed once more, then asked again.

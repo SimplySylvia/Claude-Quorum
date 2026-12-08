@@ -1556,7 +1556,7 @@ export const register: Register = (on, options) => {
       ]
     }
     // The plan box: the approach (each of its lines, so a sub-bullet or later paragraph starts a row), the build waves
-    // under the row that says what ‖ means, and a fold per step.
+    // under the row that says what a wave is, and a fold per step.
     const waves = waveRows(v)
     const planBox = (
       <Box key="plan:plan" borderStyle="round" flexDirection="column" paddingX={1}>

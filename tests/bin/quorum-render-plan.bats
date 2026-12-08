@@ -178,23 +178,47 @@ PY
   cd "$BATS_TEST_TMPDIR/elsewhere"
   render
   [ "$status" -eq 1 ]
-  [ "$stderr" = "quorum-render-plan: no task folder $(root)/.tasks/$SLUG for $SLUG; check the slug, and cd into the repo that holds the task first: the task is found from the working directory, with or without --out" ]
+  [ "$stderr" = "quorum-render-plan: no task folder $(root)/.tasks/$SLUG for $SLUG; check the slug, and cd into the repo that holds the task first: the task is found from the working directory, with or without --out; no task there has a plan.md" ]
   [ -z "$(ls -A)" ]
 }
 
 @test "a mistyped slug names the missing task folder, not a missing plan.md" {
   run --separate-stderr "$RP" --task report-cvs
   [ "$status" -eq 1 ]
-  [ "$stderr" = "quorum-render-plan: no task folder $(root)/.tasks/report-cvs for report-cvs; check the slug, and cd into the repo that holds the task first: the task is found from the working directory, with or without --out" ]
+  [ "$stderr" = "quorum-render-plan: no task folder $(root)/.tasks/report-cvs for report-cvs; check the slug, and cd into the repo that holds the task first: the task is found from the working directory, with or without --out; tasks there with a plan.md: report-csv" ]
+}
+
+@test "a mistyped slug lists the task folders that hold a plan" {
+  local head="quorum-render-plan: no task folder $(root)/.tasks/report-cvs for report-cvs; check the slug, and cd into the repo that holds the task first: the task is found from the working directory, with or without --out"
+  mkdir "$WORK/.tasks/zeta" "$WORK/.tasks/alpha" "$WORK/.tasks/noplan"
+  touch "$WORK/.tasks/zeta/plan.md" "$WORK/.tasks/alpha/plan.md" "$WORK/.tasks/afile"
+  run --separate-stderr "$RP" --task report-cvs
+  [ "$status" -eq 1 ]
+  [ "$(printf '%s\n' "$stderr" | wc -l | tr -d ' ')" = 1 ]
+  [ "$stderr" = "$head; tasks there with a plan.md: alpha, report-csv, zeta" ]
+  # Ten plan folders in all: every one, with no ellipsis.
+  for s in t1 t2 t3 t4 t5 t6 t7; do mkdir "$WORK/.tasks/$s"; touch "$WORK/.tasks/$s/plan.md"; done
+  run --separate-stderr "$RP" --task report-cvs
+  [ "$status" -eq 1 ]
+  [ "$stderr" = "$head; tasks there with a plan.md: alpha, report-csv, t1, t2, t3, t4, t5, t6, t7, zeta" ]
+  # Eleven: the first ten, then ", …".
+  mkdir "$WORK/.tasks/t8"; touch "$WORK/.tasks/t8/plan.md"
+  run --separate-stderr "$RP" --task report-cvs
+  [ "$status" -eq 1 ]
+  [ "$stderr" = "$head; tasks there with a plan.md: alpha, report-csv, t1, t2, t3, t4, t5, t6, t7, t8, …" ]
+  rm "$WORK"/.tasks/*/plan.md
+  run --separate-stderr "$RP" --task report-cvs
+  [ "$status" -eq 1 ]
+  [ "$stderr" = "$head; no task there has a plan.md" ]
 }
 
 @test "run from / or with a root ending in / the error names the folder with one slash" {
   run --separate-stderr bash -c 'cd / && "$1" --task "$2"' _ "$RP" "$SLUG"
   [ "$status" -eq 1 ]
-  [ "$stderr" = "quorum-render-plan: no task folder /.tasks/$SLUG for $SLUG; check the slug, and cd into the repo that holds the task first: the task is found from the working directory, with or without --out" ]
+  [ "$stderr" = "quorum-render-plan: no task folder /.tasks/$SLUG for $SLUG; check the slug, and cd into the repo that holds the task first: the task is found from the working directory, with or without --out; no task there has a plan.md" ]
   CLAUDE_PROJECT_DIR="$BATS_TEST_TMPDIR/" run --separate-stderr "$RP" --task "$SLUG"
   [ "$status" -eq 1 ]
-  [ "$stderr" = "quorum-render-plan: no task folder $BATS_TEST_TMPDIR/.tasks/$SLUG for $SLUG; check the slug, and cd into the repo that holds the task first: the task is found from the working directory, with or without --out" ]
+  [ "$stderr" = "quorum-render-plan: no task folder $BATS_TEST_TMPDIR/.tasks/$SLUG for $SLUG; check the slug, and cd into the repo that holds the task first: the task is found from the working directory, with or without --out; no task there has a plan.md" ]
 }
 
 @test "optional inputs may be missing" {
@@ -1133,6 +1157,33 @@ need(not code(cards[2]) and not code(cards[3]), "steps 3 and 4 have no code")
 PY
 }
 
+@test "a step card keeps whitespace between each field label and its value" {
+  needs_chrome
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  # Read as text (the dump with its tags removed), a dt and its dd, or a dd and the next dt, run together without one.
+  dom_py "$DOM" <<'PY'
+blank = lambda k: isinstance(k, str) and k.strip() == ""
+cards = steps()
+need(cards, "no step cards")
+for c in cards:
+    dls = c.els("dl")
+    need(len(dls) == 1, "%s: want one dl" % c.attrs["id"])
+    kids = dls[0].kids
+    for i, k in enumerate(kids):
+        if isinstance(k, str) or i == len(kids) - 1:
+            continue
+        nxt = {"dt": "dd", "dd": "dt"}.get(k.tag)
+        need(nxt is not None, "%s: a %s in the dl" % (c.attrs["id"], k.tag))
+        need(i + 2 < len(kids) and blank(kids[i + 1]) and isinstance(kids[i + 2], El) and kids[i + 2].tag == nxt,
+             "%s: %s %r isn't followed by whitespace then a %s: %r" % (c.attrs["id"], k.tag, norm(k.text()), nxt, [x if isinstance(x, str) else x.tag for x in kids[i + 1:i + 3]]))
+    need(isinstance(kids[-1], El) and kids[-1].tag == "dd", "%s: the dl doesn't end with a dd" % c.attrs["id"])
+one = norm(cards[0].text())
+need("Kind backend" in one, "step 1 has no `Kind backend`: %r" % one)
+PY
+}
+
 # hl_spans EL: the spans under EL with an hljs- class token (a python helper, for dom_py cases).
 HL_PY=$(cat <<'PY'
 def hl_spans(el):
@@ -1957,7 +2008,7 @@ order = [e for e in doc.all() if e is svg or e is parts[0] or e is flow[0]]
 need(order == [svg, parts[0], flow[0]], "the Parts and Flow lists aren't after the chart, in that order")
 svg = named("waves-chart", "Build waves", "4 steps in 3 waves · 2 can run in parallel; 2 arrows; every wave is listed below", "Build waves, chart")
 waves = byid("waves").els("ul")
-need(len(waves) == 1 and [norm(li.text()) for li in waves[0].elkids()] == ["wave 1: step 1 ‖ step 4", "wave 2: step 2", "wave 3: step 3"],
+need(len(waves) == 1 and [norm(li.text()) for li in waves[0].elkids()] == ["wave 1: steps 1 and 4", "wave 2: step 2", "wave 3: step 3"],
      "the waves list %r" % [[norm(li.text()) for li in u.elkids()] for u in waves])
 order = [e for e in doc.all() if e is svg or e is waves[0]]
 need(order == [svg, waves[0]], "the waves list isn't after the chart")
@@ -2282,7 +2333,22 @@ groups = [(norm(p.text()), [norm(li.text()) for li in ul.elkids()]) for p, ul in
 need([norm(k.text()) for k in kids[:2]] == ["Contract", "GET /report.csv"] and groups == [("Backend", ["Response: the rows as CSV, with a header row"])],
      "contract %r %r" % ([norm(k.text()) for k in kids[:2]], groups))
 waves = byid("waves").els("ul")
-need(len(waves) == 1 and [norm(li.text()) for li in waves[0].elkids()] == ["wave 1: step 1 ‖ step 3", "wave 2: step 2 ‖ step 4"], "waves")
+need(len(waves) == 1 and [norm(li.text()) for li in waves[0].elkids()] == ["wave 1: steps 1 and 3", "wave 2: steps 2 and 4"], "waves")
+PY
+}
+
+@test "the page waves list reads the steps of each wave in words" {
+  needs_chrome
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<'PY'
+waves = byid("waves")
+lists = waves.els("ul")
+need(len(lists) == 1, "want one list under #waves")
+rows = [norm(li.text()) for li in lists[0].elkids()]
+need(rows == ["wave 1: steps 1 and 3", "wave 2: steps 2 and 4"], "waves %r" % rows)
+need("\u2016" not in waves.text(), "#waves still holds a \u2016: %r" % norm(waves.text()))
 PY
 }
 

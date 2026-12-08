@@ -1,5 +1,6 @@
 #!/usr/bin/env bats
 load ../helpers
+bats_require_minimum_version 1.5.0
 
 setup() { make_repo; mkdir -p .tasks/demo; "$BIN/quorum-active-task" --set demo; }
 teardown() { cleanup_repo; }
@@ -323,4 +324,17 @@ proof() {
   run "$BIN/quorum-state" --task demo get round; [ "$status" -eq 0 ]; [ "$output" = "1" ]
   run "$BIN/quorum-state" path
   [ "$output" = "$("$BIN/quorum-active-task" --root)/.tasks/demo/state.md" ]
+}
+
+@test "get on an unknown key notes it on stderr and exits 0 and a known empty key stays silent" {
+  "$BIN/quorum-state" --task demo init MEDIUM
+  run --separate-stderr "$BIN/quorum-state" get plan_round
+  [ "$status" -eq 0 ]; [ -z "$output" ]; [ "$stderr" = "quorum-state: unknown key: plan_round" ]
+  # A known scalar that init writes as null, one init never writes, and a list key: all silent.
+  run --separate-stderr "$BIN/quorum-state" get pr
+  [ "$status" -eq 0 ]; [ -z "$output" ]; [ -z "$stderr" ]
+  run --separate-stderr "$BIN/quorum-state" get worktree
+  [ "$status" -eq 0 ]; [ -z "$output" ]; [ -z "$stderr" ]
+  run --separate-stderr "$BIN/quorum-state" get built_steps
+  [ "$status" -eq 0 ]; [ -z "$output" ]; [ -z "$stderr" ]
 }

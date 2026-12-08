@@ -111,15 +111,6 @@ run it again after changing which agents a command starts.
 
 </details>
 
-What a blind test blocks on:
-
-- Blockers, security and accessibility IMPORTANTs, and CAUSED friction send the task back to review. CAUSED means
-  the change made a fact wrong, missing or misleading, or made a step fail or impossible to find. If the second
-  blind run after review still finds any of them, the task halts.
-- CAUSED-LOW friction is caused by the change, but it is only reading comfort, and the goal was reached. It becomes
-  a follow-up draft. It never blocks and never halts.
-- RELATED, DATA-GAP and UNRELATED friction never block.
-
 One round of the review loop: the reviewers check the code against the spec and the plan, the voter drops false
 alarms, and the builder fixes each surviving bug class everywhere it appears before the next round looks at just its
 new lines.
@@ -130,6 +121,20 @@ new lines.
     <img src="../assets/review-loop-light.svg" alt="One round of the review loop: pick the diff range (the whole branch in round 1, then only new lines), reviewers in parallel (logic always; architecture, patterns, and docs for MEDIUM/HIGH; tests and accessibility when those change), then the verifier-voter. With nothing IMPORTANT left, the task converges: LOW goes to the prover and READY, MEDIUM/HIGH to the blind test. Otherwise, after round 3 it halts for a redesign; before that, the builder fixes every instance of each Pattern Category and the next round starts. Blind-test blockers enter at the builder." width="640">
   </picture>
 </p>
+
+### What a blind test blocks on
+
+- Blockers, security and accessibility IMPORTANTs, and CAUSED friction send the task back to review. CAUSED means
+  the change made a fact wrong, missing or misleading, or made a step fail or impossible to find. If the second
+  blind run after review still finds any of them, the task halts.
+- CAUSED-LOW friction is caused by the change, but it is only reading comfort, and the goal was reached. It becomes
+  a follow-up draft. It never blocks and never halts.
+- RELATED, DATA-GAP and UNRELATED friction never block.
+- The early blind test, after the build and before review round 1, never halts a task and isn't counted: the
+  review loop fixes what it sends back before round 1, which then reviews the build and that fix together.
+- `blind_runs` in the task's `state.md` counts the blind runs after review (the first is 1). The task halts when a
+  run with `blind_runs` 2 or more still finds a blocking problem.
+- When a blind run didn't reach its goal, nothing is CAUSED-LOW: such friction is CAUSED.
 
 ## Risk tiers
 

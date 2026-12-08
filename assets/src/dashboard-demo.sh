@@ -4,8 +4,8 @@
 #   assets/src/dashboard-demo.sh DEST [--stage plan|review|blind|done] [--map]
 #
 # The flags may come before or after DEST; -h or --help prints this help.
-# DEST becomes the sales-app fixture, bootstrapped for Quorum, on the branch feat/csv-export (main at the plan stage),
-# with a MEDIUM task "csv-export" whose files are what the skills would have saved by then:
+# DEST must not exist yet; it becomes the sales-app fixture, bootstrapped for Quorum, on the branch feat/csv-export
+# (main at the plan stage), with a MEDIUM task "csv-export" whose files are what the skills would have saved by then:
 #   plan    PLANNING after plan review round 1: a ticket, a four-step plan revised to answer round 1's two
 #           findings, its plan.html, and the plan question still to come. To draw plan.html again after
 #           editing .tasks/csv-export/plan.md, run it from inside DEST:
@@ -50,7 +50,7 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$dest" ] || die "$usage"
 case "$stage" in plan|review|blind|done) ;; *) die "unknown stage: $stage (plan, review, blind, done)" ;; esac
-[ ! -e "$dest" ] || die "$dest already exists"
+[ ! -e "$dest" ] || die "$dest already exists: pass a new path, for example $dest-2, or remove the old demo first"
 
 bin="$repo/bin"
 mkdir -p "$dest"
@@ -218,7 +218,9 @@ PY
    - Commit: Quote export fields with csv.writer
    - Kind: backend
 3. **Tests for quoting and the empty file** — `tests/test_report.py` · requirements: 2, 3
-   - Why: eval rows 2 and 3 need a test each, for a name with a comma, one with a quote, and an empty file.
+   - Why: eval rows 2 and 3 need a test each, for a name with a comma, one with a quote, and an empty file. It only
+     adds test cases in `tests/test_report.py`, a file step 1 doesn't touch, so it can run beside step 1;
+     its quoting cases pass once step 2 lands.
    - Depends on: none
    - Reuses: the fixtures in `tests/data/`.
    - Commit: Test export quoting and the empty file
@@ -238,6 +240,7 @@ PY
 
 ## Flow
 - shell (frontend, existing) -> export command (backend, new, step 1): report.py export
+- spreadsheet (frontend, existing) -> export command: GET /export.csv while report.py export --serve runs
 - export command -> sales data (data, existing): load(DATA_FILE)
 - export command -> csv writer (backend, existing, step 2): quotes every field
 
@@ -586,3 +589,6 @@ echo "Demo repo ready at $dest (stage: $stage, status: $(state get status))."
 [ "$stage" != plan ] || echo "Its ticket is at $dest/$task/ticket.md."
 [ "$stage" != plan ] || echo "Its plan page is at $dest/$task/plan.html."
 echo "Open it with the dashboard:  cd $dest && claude --plugin-dir $repo"
+echo "Quorum commands from this checkout: $bin"
+# shellcheck disable=SC2016  # $PATH is printed as is, for the user's shell
+printf 'To use them in a shell: export PATH="%s:$PATH"\n' "$bin"
