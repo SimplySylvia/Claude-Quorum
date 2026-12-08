@@ -212,6 +212,18 @@ PY
   [ "$stderr" = "$head; no task there has a plan.md" ]
 }
 
+@test "the task list leaves out folders that aren't slugs and sorts bytewise" {
+  local head="quorum-render-plan: no task folder $(root)/.tasks/report-cvs for report-cvs; check the slug, and cd into the repo that holds the task first: the task is found from the working directory, with or without --out"
+  mkdir "$WORK/.tasks/alpha" "$WORK/.tasks/bad name" "$WORK/.tasks/Zeta"
+  touch "$WORK/.tasks/alpha/plan.md" "$WORK/.tasks/bad name/plan.md" "$WORK/.tasks/Zeta/plan.md"
+  # en_US.UTF-8 collates Zeta after the lowercase names, in a glob and in a plain sort, so only the script's
+  # bytewise sort puts it first.
+  LC_ALL=en_US.UTF-8 run --separate-stderr "$RP" --task report-cvs
+  [ "$status" -eq 1 ]
+  [[ "$stderr" != *'bad name'* ]] || { echo "the list names 'bad name': $stderr"; return 1; }
+  [ "$stderr" = "$head; tasks there with a plan.md: Zeta, alpha, report-csv" ]
+}
+
 @test "run from / or with a root ending in / the error names the folder with one slash" {
   run --separate-stderr bash -c 'cd / && "$1" --task "$2"' _ "$RP" "$SLUG"
   [ "$status" -eq 1 ]

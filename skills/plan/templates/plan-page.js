@@ -44,8 +44,8 @@ function h(tag, attrs, ...kids) {
   return e
 }
 
-// A list of nodes with a space between each two, for siblings laid out apart by a flex gap: read as text (a dump, or
-// a screen reader) they stay separate phrases instead of running together.
+// A list of nodes with a space between each two, for siblings laid out apart by a flex or grid gap: read as text (a
+// dump, or a screen reader) they stay separate phrases instead of running together.
 const spaced = nodes => nodes.flatMap((n, i) => (i === 0 ? [n] : [' ', n]))
 
 // Each `tag` element of a sanitized fragment made a named region the keyboard can scroll: `<name> <i>`, counted from 1

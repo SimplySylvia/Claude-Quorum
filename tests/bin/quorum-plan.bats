@@ -188,3 +188,14 @@ MD
   [ "$status" -eq 2 ]
   [ "$output" = 'quorum-plan: usage: quorum-plan [--task SLUG] steps | sliced | next | mechanical N | show N' ]
 }
+
+@test "--help after --task prints the command list" {
+  for f in --help -h; do
+    run qp --task demo "$f"
+    [ "$status" -eq 0 ]
+    for c in steps sliced next 'mechanical N' 'show N'; do
+      [[ "$output" == *"quorum-plan [--task SLUG] $c"* ]] || { echo "$f: no command $c"; return 1; }
+    done
+    [ "$output" = "$(qp --help)" ]
+  done
+}
