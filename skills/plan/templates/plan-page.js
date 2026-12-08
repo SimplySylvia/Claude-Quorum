@@ -300,7 +300,13 @@ function gridChart({ cells, edges, lanes, top = 0 }) {
     const top = b.y + Math.round((b.h - c.lines.length * CH.line) / 2) + 13
     return s('g', { class: `node ${c.cls}` },
       s('rect', { class: 'box', x: b.x, y: b.y, width: b.w, height: b.h }),
-      spaced(c.lines.map((t, k) => s('text', { class: k < (c.names ?? 1) ? 'name' : 'mark', x: b.x + CH.pad, y: top + k * CH.line }, t))))
+      // The name is one text with a tspan per wrapped line, so it copies and reads as one label; each mark line after it
+      // is its own text.
+      spaced([
+        s('text', { class: 'name', x: b.x + CH.pad, y: top },
+          spaced(c.lines.slice(0, c.names ?? 1).map((t, k) => s('tspan', { x: b.x + CH.pad, y: top + k * CH.line }, t)))),
+        ...c.lines.slice(c.names ?? 1).map((t, k) => s('text', { class: 'mark', x: b.x + CH.pad, y: top + ((c.names ?? 1) + k) * CH.line }, t)),
+      ]))
   })
   const edgeParts = edges.map((e, i) => {
     const r = routes[i]
@@ -380,7 +386,7 @@ function wavesChart(v, ws) {
   const desc = `${plural(ws.edges.length, 'arrow')}; every wave is listed below`
   return h('div', { class: 'scroll', role: 'region', tabindex: '0', 'aria-label': 'Build waves, chart' },
     s('svg', { id: 'waves-chart', class: 'chart', role: 'img', 'aria-labelledby': 'waves-chart-title', 'aria-describedby': 'waves-chart-desc', width: chart.width, height: chart.height },
-      spaced([s('title', { id: 'waves-chart-title' }, 'Build waves'),
+      spaced([s('title', { id: 'waves-chart-title' }, 'Steps by wave'),
         s('desc', { id: 'waves-chart-desc' }, desc),
         ...bands,
         ...chart.parts])))
@@ -482,8 +488,8 @@ function stepCard(v, s, w) {
   if (s.why !== '') field('Why', markdown(h('dd'), s.why, `Why, step ${s.n}`))
   if (s.dependsOn.length > 0) field('Depends on', text(stepList(s.dependsOn)))
   if (s.commit !== '') field('Commit', text(s.commit))
-  if (s.reuses !== '') field('Reuses', text(s.reuses))
-  if (s.convention !== '') field('Convention', text(s.convention))
+  if (s.reuses !== '') field('Reuses', markdown(h('dd'), s.reuses, `Reuses, step ${s.n}`))
+  if (s.convention !== '') field('Convention', markdown(h('dd'), s.convention, `Convention, step ${s.n}`))
   if (s.tradeOff !== '') field('Trade-off', markdown(h('dd'), s.tradeOff, `Trade-off, step ${s.n}`))
   if (s.kind.length > 0) field('Kind', text(s.kind.map((k, i) => [i > 0 ? ', ' : null, kindLabel(k)])))
   if (s.files.length > 0) field('Files', list(s.files.map(f => fileItem(v, f.path))))
