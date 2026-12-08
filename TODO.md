@@ -114,7 +114,8 @@ the `github-actions` hardening rules (pinned actions, least-privilege token, no 
 
 ## 8. After the PR, and changing a spec
 
-Quorum ends at the drafted PR. Peers follow it further, and let a spec change without starting over.
+Quorum ends at the drafted PR, or at a local merge you choose at the run's end gate. Peers follow it further, and
+let a spec change without starting over.
 
 - **Answer review comments and watch CI.** `/quorum:pr-followup` reads the PR's new comments and CI failures, sorts
   them like review findings (the voter decides which are real), has the builder fix the kept ones under the Stop

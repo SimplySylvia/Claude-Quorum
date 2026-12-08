@@ -208,10 +208,11 @@ def draw_map(theme):
                             ("a11y-auditor: live", "UI change", False), ("friction-triager", "if friction", False),
                             ("prover", "no blockers", False)])
 
-    # 7 · Human gate and PR (6, retro or codify-lesson, is optional and starts no agents).
-    t = band("ship", "8", "Human gate & PR", "/quorum:pr-draft", 100, ["7 · retro, codify-lesson:", "optional"])
-    s.row(CONTENT, t + 28, [("pr-writer", "cites each requirement's verdict", False),
-                            ("you review and merge", "MEDIUM/HIGH wait for you", True)])
+    # 7 · Human gate and end gate (6, retro or codify-lesson, is optional and starts no agents).
+    t = band("ship", "8", "Human gate & end gate", "/quorum:pr-draft", 100, ["7 · retro, codify-lesson:", "optional"])
+    s.row(CONTENT, t + 28, [("you review", "MEDIUM/HIGH wait for you", True),
+                            ("end gate: you choose", "merge locally, draft a PR, or stop", True),
+                            ("pr-writer", "if you choose a PR", False)])
 
     # Any diff: /quorum:review, apart from the task stages (no spine arrow joins it).
     t = band("anydiff", "", "Review any diff", "/quorum:review", 150, ["no task needed,", "one round"])
@@ -691,7 +692,8 @@ RUN_STAGES = [
     ("Early blind", []),
     ("Review loop", [("halt", "HALTED after the round cap")]),
     ("Blind test", [("halt", "HALTED if fixes don't converge")]),
-    ("PR draft", [("ask", "MEDIUM/HIGH: your review. Never pushes or opens the PR")]),
+    ("End gate", [("ask", "MEDIUM/HIGH: your review first"),
+                  ("ask", "merge into the local default branch, draft a PR, or stop. Never pushes")]),
 ]
 RUN_TAGS = {"Early blind": "MEDIUM/HIGH"}
 
@@ -759,7 +761,7 @@ def draw_run(theme):
     ly += 24
     s.text(LEFT + 4, ly + 4, "--until <stage> stops after a stage; /quorum:run again continues from the task's status, "
            "so it mixes with the single-stage commands.", size=TAG + 0.5, color="muted")
-    for flag, text in (("--fast", "LOW only: spec without reviewers, no plan stage, build, one reviewer, proof, PR draft."),
+    for flag, text in (("--fast", "LOW only: spec without reviewers, no plan stage, build, one reviewer, proof, end gate."),
                        ("--worktree", "builds in its own git worktree, .claude/worktrees/<slug>; this one stays free "
                                       "for another task."),
                        ("--bug", "reproduces it first; done only when the proof shows it fixed and failing without "
@@ -770,12 +772,13 @@ def draw_run(theme):
         s.text(LEFT + 4, ly + 4, flag, size=TAG + 0.5, mono=True, weight=600)
         s.text(LEFT + 4 + mono_w("--deep-research", TAG + 0.5) + 10, ly + 4, text, size=TAG + 0.5, color="muted")
     return s.svg(int(ly + 16), "/quorum:run: spec, plan, build, simplify, the early blind test for MEDIUM and HIGH tasks, review loop, "
-                 "blind test, PR draft, in order. "
+                 "blind test, end gate, in order. "
                  "It stops to ask at the spec (one proposal of slug, tier, research, and docs, and the models the first time in a repo; --yes accepts all but a HIGH tier; a follow-up round only if your answers open new questions) "
                  "and the plan (mockup sign-off for UI, plan approval with the plan's open questions; --yes approves a clean plan except for HIGH), "
-                 "and for your review of MEDIUM and HIGH tasks after the PR draft. It stops if the review loop or the "
+                 "and at the end gate, after your review of MEDIUM and HIGH tasks: merge into the local default "
+                 "branch, draft a PR, or stop. It stops if the review loop or the "
                  "blind test halts. The early blind test's blockers go to the review loop before round 1, and the later "
-                 "blind test's go back to it. LOW tasks skip both blind tests. It never pushes or opens the PR. "
+                 "blind test's go back to it. LOW tasks skip both blind tests. It never pushes. "
                  "--fast takes a LOW task through without spec reviewers or a plan stage, with one reviewer; "
                  "--worktree builds the task in its own git worktree; --bug reproduces the bug first and proves it "
                  "fixed; --deep-research runs lensed researchers in parallel and checks every claim; --map starts "
