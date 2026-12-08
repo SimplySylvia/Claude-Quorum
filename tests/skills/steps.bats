@@ -531,7 +531,7 @@ bullet() {
     || { echo "the heading isn't under ## A task, stage by stage"; return 1; }
   sub=$(subsection "$f" "$h" | tr '\n' ' ' | tr -s ' ')
   for want in 'The early blind test' 'never halts a task' "isn't counted" '`blind_runs`' \
-    'counts the blind runs after review' 'the first is 1' '`blind_runs` 2 or more' 'halts' \
+    'counts the blind runs after review' 'the first is 1' 'The task halts when a run with `blind_runs` 2 or more still finds a blocking problem' \
     "didn't reach its goal" 'nothing is CAUSED-LOW'; do
     [[ "$sub" == *"$want"* ]] || { echo "the blocking rules don't say: $want"; return 1; }
   done
