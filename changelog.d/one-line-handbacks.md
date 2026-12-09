@@ -4,9 +4,11 @@
   a step relies on it: exit 0 when it is, 1 with one stderr line naming the file and the first thing wrong when it
   isn't, and 2 with a usage line naming every kind for no arguments, a usage error or an unknown kind.
   `quorum-report-check --help` prints the 12 kinds (`review`, `review-live`, `proof`, `merged-base`, `blind`,
-  `triage`, `verify`, `pr`, `research`, `facts`, `plan`, `build`) and the agents each fits. A missing or empty file,
-  or one holding only a hand-back line, fails every kind; a reply the report hook saved with a `.from-reply` marker
-  passes when its content does. A `Summary:` line whose counts don't match the findings under it fails, so a lost
+  `triage`, `verify`, `pr`, `research`, `facts`, `plan`, `build`), the agents each fits, and what each kind's report
+  needs. A failure quotes a wrong first line, names the part of a `Summary:` line that doesn't match, and says only
+  `[IMPORTANT]`, `[NIT]` and `[PRE-EXISTING]` lines count as findings; an unknown kind names a near match (kinds are
+  lower case). A missing or empty file, or one holding only a hand-back line, fails every kind; a reply the report
+  hook saved with a `.from-reply` marker passes when its content does. A `Summary:` line whose counts don't match the findings under it fails, so a lost
   review can't converge silently. See [the report check](guides/reference.md#report-check).
 
 ### Changed

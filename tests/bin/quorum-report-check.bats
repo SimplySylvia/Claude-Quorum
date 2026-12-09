@@ -396,3 +396,66 @@ MD
   sed '1d' pass.md > a.md;                                  fails build a.md 'the first line is not "Built:'
   sed '1s/; Not verified: nothing//' pass.md > b.md;        fails build b.md 'the Built: line has no "; Not verified:" part'
 }
+
+@test "--help says what each kind's file needs and that kinds are lower case" {
+  run --separate-stderr check --help
+  [ "$status" -eq 0 ]
+  for want in 'Summary: <i> IMPORTANT, <n> NIT, <p> PRE-EXISTING' 'Summary: 0 issues found.' \
+    '[IMPORTANT] <file>:<line> — Pattern Category: <name>' '[NIT]' '[PRE-EXISTING]' 'Proof: <slug> at <sha>' \
+    'Working tree unchanged:' 'NOT CHECKED (<reason>)' 'Result: NOT REACHED' 'Follow-up drafts:' \
+    '| Claim | Verdict |' 'Drop before merging:' 'Research: recommends <option>' 'What the code does today:' \
+    'Plan: <n> steps' '## Steps' '; Not verified:' 'lower case'; do
+    [[ "$output" == *"$want"* ]] || { echo "--help lacks: $want"; return 1; }
+  done
+}
+
+@test "a first-line failure quotes the line it found, or says it is blank" {
+  printf 'Here is my review.\n\nSummary: 0 issues found.\n' > r.md
+  fails review r.md 'it reads "Here is my review."'
+  printf 'Goal reached\nResult: REACHED\n' > b.md
+  fails blind b.md 'the first line is not "Goal: <the goal>": it reads "Goal reached"'
+  printf '\nPlan: 1 step\n' > p.md
+  fails plan p.md 'the first line is not "Plan: <n> steps": it is blank'
+  printf 'Built: 1 commits, last abc1234\n' > n.md
+  fails build n.md 'the Built: line has no "; Not verified:" part: it reads "Built: 1 commits, last abc1234"'
+  long=$(printf 'x%.0s' $(seq 1 300))
+  printf '%s\n' "$long" > l.md
+  run --separate-stderr check proof l.md
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *'it reads "xxxx'*'..."' ]]
+  [ "${#stderr}" -lt 300 ]
+}
+
+@test "a wrongly worded Summary: line says which part didn't match" {
+  printf 'Summary: 1 IMPORTANT issue found.\n' > a.md
+  fails review a.md 'where "<n> IMPORTANT, " should be, it has "1 IMPORTANT issue found."'
+  printf 'Summary: 1 IMPORTANT, 0 NITs, 0 PRE-EXISTING\n' > b.md
+  fails review b.md 'where "<n> NIT, " should be, it has "0 NITs, 0 PRE-EXISTING"'
+  printf 'Summary: 1 IMPORTANT, 0 NIT, 0 PRE-EXISTING. Ready.\n' > c.md
+  fails review-live c.md 'after the PRE-EXISTING count it has ". Ready." (only a final "." may follow)'
+  printf 'Summary: 0 issues found\n' > d.md
+  fails review d.md 'no "." after "Summary: 0 issues found"'
+  printf 'summary: 0 issues found.\n' > e.md
+  fails review e.md 'it does not start with "Summary: "'
+}
+
+@test "a count mismatch says only [IMPORTANT], [NIT] and [PRE-EXISTING] lines count" {
+  printf 'Summary: 1 IMPORTANT, 0 NIT, 0 PRE-EXISTING\n\n- IMPORTANT: app.py:3 — the loop is off by one\n' > s.md
+  fails review s.md 'but the file holds 0 IMPORTANT, 0 NIT, 0 PRE-EXISTING (only lines starting "[IMPORTANT]", "[NIT]" or "[PRE-EXISTING]" count)'
+}
+
+@test "an unknown kind suggests a near match and says kinds are lower case" {
+  printf 'Summary: 0 issues found. Ready to land.\n' > ok.md
+  run --separate-stderr check reveiw ok.md
+  [ "$status" -eq 2 ]
+  [ "$(printf '%s\n' "$stderr" | head -n 1)" = "quorum-report-check: unknown kind: reveiw (did you mean review?)" ]
+  run --separate-stderr check REVIEW ok.md
+  [ "$status" -eq 2 ]
+  [ "$(printf '%s\n' "$stderr" | head -n 1)" = "quorum-report-check: unknown kind: REVIEW (did you mean review? kinds are lower case)" ]
+  run --separate-stderr check plna ok.md
+  [[ "$(printf '%s\n' "$stderr" | head -n 1)" == *"(did you mean plan?)" ]]
+  run --separate-stderr check x ok.md
+  [ "$(printf '%s\n' "$stderr" | head -n 1)" = "quorum-report-check: unknown kind: x" ]
+  usage=$(printf '%s\n' "$stderr" | sed -n 2p)
+  [[ "$usage" == *"lower case"* ]]
+}

@@ -5,7 +5,8 @@
 #
 # Exits 0 when FILE is a well-formed report of KIND; 1 with one stderr line, "quorum-report-check: FILE: <the first
 # thing wrong>", when it isn't; 2 with a reason and a usage line naming every kind for no arguments, a usage error or
-# an unknown kind. -h or --help prints the kinds on stdout and exits 0.
+# an unknown kind (naming a near match when there is one). -h or --help prints the kinds and what each kind's report
+# needs on stdout and exits 0.
 #
 # Before any kind's own checks, FILE fails when it's missing, empty (no non-blank line), or a bare hand-back: one
 # non-blank line, "<status line> · <path>", whose path's last segment is FILE's own name. A FILE.from-reply marker
@@ -36,11 +37,65 @@ Exits 0 when FILE is a well-formed report of KIND, 1 with one line on stderr whe
   build        builder
 EOF
 }
+needs_table() {
+  cat <<'EOF'
+KIND is lower case, as written above. What each kind's FILE needs: its first line in the form shown, then the
+other lines named, each at the start of a line, anywhere after it:
+  review       first "Summary: <i> IMPORTANT, <n> NIT, <p> PRE-EXISTING" (a final "." may follow), with counts
+               equal to the findings, or "Summary: 0 issues found." and no finding. Only a line starting
+               "[IMPORTANT]", "[NIT]" or "[PRE-EXISTING]" is a finding; each cites <file>:<line> after its tag, and
+               an [IMPORTANT] one ends its line with " — Pattern Category: <name>":
+                 [IMPORTANT] <file>:<line> — Pattern Category: <name>
+  review-live  as review, but a finding may cite a URL and a selector in place of <file>:<line>
+  proof        first "Proof: <slug> at <sha>"; a "Result:" line, a "|" table row, a "Working tree unchanged:" line
+  merged-base  first "Merged-base check: PASS", "FAIL" or "NOT CHECKED (<reason>)", and no second such line
+  blind        first "Goal: <the goal>"; "Result: REACHED" or "Result: NOT REACHED", "Blockers:", "Friction:",
+               "Steps:"
+  triage       first "Triage: <slug>, <n> friction items"; "CAUSED:", "RELATED:", "DATA-GAP:", "UNRELATED:",
+               "Follow-up drafts:"
+  verify       first "Checked: <n> claims"; a "| Claim | Verdict |" table header
+  pr           first "Title: <title>"; "Drop before merging:", and a "---" line with text after it
+  research     first "Research: recommends <option>"; "Question:", "Options:", "Recommendation:", "Sources"
+  facts        first "Facts: <n> facts, <u> unknowns"; "Question:", "What the code does today:"
+  plan         first "Plan: <n> steps", <n> equal to the numbered lines under "## Steps"
+  build        first "Built: <n> commits, last <short sha>; Not verified: <the item>", with its "; Not verified:"
+Every kind fails a missing or empty FILE, and a bare hand-back: one line, "<status line> · <path>", saved in place
+of the report.
+EOF
+}
 usage() {
   echo "quorum-report-check: $*" >&2
   echo "usage: quorum-report-check KIND FILE, where KIND is review, review-live, proof, merged-base, blind, triage," \
-    "verify, pr, research, facts, plan or build" >&2
+    "verify, pr, research, facts, plan or build (lower case)" >&2
   exit 2
+}
+# near_kind WORD: the kind WORD most likely meant, if any. A kind equal to WORD in lower case wins; otherwise the
+# first kind at the least edit distance (a swap of two neighbours counting as one edit), when that is at most 2 and
+# under half WORD's length.
+near_kind() {
+  printf '%s\n' "$1" | awk -v kinds="review review-live proof merged-base blind triage verify pr research facts plan build" '
+    function dist(a, b,   i, j, la, lb, c, v) {
+      la = length(a); lb = length(b)
+      for (i = 0; i <= la; i++) d[i, 0] = i
+      for (j = 0; j <= lb; j++) d[0, j] = j
+      for (i = 1; i <= la; i++) for (j = 1; j <= lb; j++) {
+        c = (substr(a, i, 1) != substr(b, j, 1))
+        v = d[i - 1, j] + 1
+        if (d[i, j - 1] + 1 < v) v = d[i, j - 1] + 1
+        if (d[i - 1, j - 1] + c < v) v = d[i - 1, j - 1] + c
+        if (i > 1 && j > 1 && substr(a, i, 1) == substr(b, j - 1, 1) && substr(a, i - 1, 1) == substr(b, j, 1) &&
+          d[i - 2, j - 2] + 1 < v) v = d[i - 2, j - 2] + 1
+        d[i, j] = v
+      }
+      return d[la, lb]
+    }
+    {
+      w = tolower($0); n = split(kinds, k, " ")
+      for (x = 1; x <= n; x++) if (k[x] == w) { print k[x]; exit }
+      best = ""; bd = 3
+      for (x = 1; x <= n; x++) { v = dist(w, k[x]); if (v < bd) { bd = v; best = k[x] } }
+      if (best != "" && 2 * bd < length(w)) print best
+    }'
 }
 
 if [ $# -eq 0 ]; then
@@ -49,7 +104,7 @@ if [ $# -eq 0 ]; then
   exit 2
 fi
 for a in "$@"; do
-  case "$a" in -h|--help) kinds_table; exit 0 ;; esac
+  case "$a" in -h|--help) kinds_table; needs_table; exit 0 ;; esac
 done
 for a in "$@"; do
   case "$a" in -*) usage "unknown option: $a" ;; esac
@@ -62,7 +117,12 @@ KIND=$1
 FILE=$2
 case "$KIND" in
   review|review-live|proof|merged-base|blind|triage|verify|pr|research|facts|plan|build) ;;
-  *) usage "unknown kind: $KIND" ;;
+  *)
+    near=$(near_kind "$KIND")
+    if [ -z "$near" ]; then usage "unknown kind: $KIND"
+    elif [ "$(printf '%s' "$KIND" | tr '[:upper:]' '[:lower:]')" = "$near" ]; then
+      usage "unknown kind: $KIND (did you mean $near? kinds are lower case)"
+    else usage "unknown kind: $KIND (did you mean $near?)"; fi ;;
 esac
 
 bad() { echo "quorum-report-check: $FILE: $*" >&2; exit 1; }
@@ -97,10 +157,35 @@ if QRC_SEP=$SEP QRC_NAME=$name awk '
 fi
 
 first=$(sed -n 1p "$TMP")
-# need_first ERE SHAPE: the first line matches ERE, or the report fails naming SHAPE.
-need_first() { printf '%s\n' "$first" | grep -Eq -- "$1" || bad "the first line is not \"$2\""; }
+# What the first line holds, for a failure message: "it reads "<line>"", cut to 120 bytes (and back to a whole
+# UTF-8 character) with "..." after, or "it is blank".
+if ! printf '%s\n' "$first" | grep -q '[^[:space:]]'; then
+  holds="it is blank"
+elif [ "${#first}" -gt 120 ]; then
+  holds="it reads \"$(printf '%s\n' "${first:0:120}" | sed "s/$(printf '[\300-\377][\200-\277]*$')//")...\""
+else
+  holds="it reads \"$first\""
+fi
+# need_first ERE SHAPE: the first line matches ERE, or the report fails naming SHAPE and quoting the line.
+need_first() { printf '%s\n' "$first" | grep -Eq -- "$1" || bad "the first line is not \"$2\": $holds"; }
 # need ERE MESSAGE: some line matches ERE, or the report fails with MESSAGE.
 need() { grep -Eq -- "$1" "$TMP" || bad "$2"; }
+
+# summary_part LINE: which part of a first line that matches neither Summary: form is wrong.
+summary_part() {
+  local rest=$1 part re
+  case "$rest" in
+    "Summary: "*) rest=${rest#Summary: } ;;
+    *) echo "it does not start with \"Summary: \"; $holds"; return ;;
+  esac
+  case "$rest" in "0 issues found"*) echo 'no "." after "Summary: 0 issues found"'; return ;; esac
+  for part in 'IMPORTANT, ' 'NIT, ' 'PRE-EXISTING'; do
+    re="^[0-9]+ $part"
+    if [[ $rest =~ $re ]]; then rest=${rest#"${BASH_REMATCH[0]}"}
+    else echo "where \"<n> $part\" should be, it has \"$rest\""; return; fi
+  done
+  echo "after the PRE-EXISTING count it has \"$rest\" (only a final \".\" may follow)"
+}
 
 # review and review-live: the Summary: line's counts equal the tagged findings'.
 check_summary() {
@@ -115,10 +200,12 @@ check_summary() {
     said="0 issues found"
     [ "$i$n$p" = 000 ] && return 0
   else
-    bad "the first line is not \"Summary: <i> IMPORTANT, <n> NIT, <p> PRE-EXISTING\" or \"Summary: 0 issues found.\""
+    bad "the first line is not \"Summary: <i> IMPORTANT, <n> NIT, <p> PRE-EXISTING\" or \"Summary: 0 issues found.\":" \
+      "$(summary_part "$first")"
   fi
   [ "$said" = "$i IMPORTANT, $n NIT, $p PRE-EXISTING" ] && return 0
-  bad "the Summary: line says $said but the file holds $i IMPORTANT, $n NIT, $p PRE-EXISTING"
+  bad "the Summary: line says $said but the file holds $i IMPORTANT, $n NIT, $p PRE-EXISTING (only lines starting" \
+    "\"[IMPORTANT]\", \"[NIT]\" or \"[PRE-EXISTING]\" count)"
 }
 
 case "$KIND" in
@@ -179,6 +266,7 @@ case "$KIND" in
     [ "$said" -eq "$have" ] || bad "the first line says $said steps but \"## Steps\" holds $have" ;;
   build)
     need_first '^Built: ' 'Built: <n> commits, last <short sha>; Not verified: ...'
-    printf '%s\n' "$first" | grep -qF '; Not verified:' || bad 'the Built: line has no "; Not verified:" part' ;;
+    printf '%s\n' "$first" | grep -qF '; Not verified:' ||
+      bad "the Built: line has no \"; Not verified:\" part: $holds" ;;
 esac
 exit 0
