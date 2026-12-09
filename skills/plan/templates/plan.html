@@ -218,8 +218,16 @@ pre .del { color: var(--fg-del); }
 .chart .step .mark { fill: var(--k); font: 11.5px -apple-system, system-ui, sans-serif; }
 .count { color: var(--fg-muted); font-size: 14px; font-weight: 400; }
 .gloss { color: var(--fg-muted); font-size: 13.5px; max-width: 90ch; margin: 0 0 12px; }
-.contract .endpoint { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 600; margin: 0 0 0.25rem; }
-.contract ul { margin: 0; padding-left: 1.25rem; }
+/* The Contract card (mockup.html:149-150, :206-210): the endpoint row on the frontend to backend band, then a 112px
+   label column with each label in its side's colour. */
+.contract { background: var(--bg-card); border: 1px solid var(--border-line); border-radius: 12px; overflow: hidden; margin: 0 0 20px; }
+.contract .ep { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 14px 20px; border-bottom: 1px solid var(--border-line); background: linear-gradient(90deg, var(--bg-band-frontend), var(--bg-band-backend)); font: 600 15px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+.contract .verb { background: var(--fg-kind-backend); color: var(--bg-page); border-radius: 4px; padding: 0 8px; font-size: 12px; }
+.contract ul { list-style: none; margin: 0; padding: 16px 20px; display: grid; gap: 8px; font-size: 14px; }
+.contract li { display: grid; grid-template-columns: 112px minmax(0, 1fr); column-gap: 16px; }
+.contract .k { color: var(--fg-muted); }
+.contract .side-frontend { color: var(--fg-kind-frontend); font-weight: 600; }
+.contract .side-backend { color: var(--fg-kind-backend); font-weight: 600; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 :focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
 .skip { position: absolute; left: -10000px; top: 0; }

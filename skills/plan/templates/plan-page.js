@@ -552,29 +552,27 @@ function fileItem(v, path) {
   return h('li', null, h('span', { class: 'mark', 'aria-hidden': 'true' }, mark), h('span', { class: 'sr-only' }, word), ` ${path}`)
 }
 
-// The contract's sides with a group of their own, to the group's name; an item with no side or any other is under
-// Other.
-const CONTRACT_SIDES = Object.freeze(new Map([['frontend', 'Frontend'], ['backend', 'Backend'], ['shared', 'Shared']]))
+// The contract's sides with a colour of their own, by the side lower-cased, to the label's class; any other side is
+// side-other, so no class comes from the plan's text.
+const SIDE_CLASS = Object.freeze(new Map([['frontend', 'side-frontend'], ['backend', 'side-backend'], ['shared', 'side-shared']]))
 
-// The Contract card: the endpoint as `<method> <path>`, then a label and list per side, all as text. Null for a plan
-// with no Contract.
+// The Contract card, under its p.subh label: the endpoint row, its method in a chip, then one list of the items in the
+// plan's order, each its label in its side's colour (with the side as text for any other side) and its text, all as
+// text. Null for a plan with no Contract.
 function contractCard(v) {
   const c = v.plan.contract
-  const endpoint = `${c.endpoint.method} ${c.endpoint.path}`.trim()
-  if (endpoint === '' && c.items.length === 0) return null
-  const groups = [...CONTRACT_SIDES.values(), 'Other'].map(name => ({ name, items: [] }))
-  for (const item of c.items) {
-    const side = CONTRACT_SIDES.get(item.side.toLowerCase())
-    if (side === undefined) groups[3].items.push(`${item.label}${item.side === '' ? '' : ` (${item.side})`}: ${item.text}`)
-    else groups.find(g => g.name === side).items.push(`${item.label}: ${item.text}`)
+  const { method, path } = c.endpoint
+  if (method === '' && path === '' && c.items.length === 0) return null
+  const item = it => {
+    const cls = SIDE_CLASS.get(it.side.toLowerCase())
+    return h('li', null,
+      h('span', { class: `k ${cls ?? 'side-other'}` }, it.label, cls === undefined && it.side !== '' ? ` (${it.side})` : null, h('span', { class: 'sr-only' }, ': ')),
+      ' ', h('span', null, codeSpans(it.text)))
   }
-  return h('div', { class: 'card contract', role: 'group', 'aria-labelledby': 'contract-label' },
-    h('p', { id: 'contract-label', class: 'label' }, 'Contract'),
-    endpoint === '' ? null : h('p', { class: 'endpoint' }, endpoint),
-    groups.filter(g => g.items.length > 0).map((g, i) => [
-      h('p', { id: `contract-side-${i + 1}`, class: 'label' }, g.name),
-      h('ul', { 'aria-labelledby': `contract-side-${i + 1}` }, g.items.map(t => h('li', null, codeSpans(t)))),
-    ]))
+  return [h('p', { id: 'contract-label', class: 'subh' }, icon(PAGE_ICON.get('link')), 'Contract'),
+    h('div', { class: 'contract', role: 'group', 'aria-labelledby': 'contract-label' },
+      method === '' && path === '' ? null : h('div', { class: 'ep' }, method === '' ? null : [h('span', { class: 'verb' }, method), ' '], path),
+      c.items.length === 0 ? null : h('ul', null, c.items.map(item)))]
 }
 
 // A contract item's text with each `code` span as a code element and the rest as text, so the item stays inert text

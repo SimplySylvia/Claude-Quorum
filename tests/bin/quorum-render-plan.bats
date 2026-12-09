@@ -1575,19 +1575,19 @@ PY
 cards = [e for e in doc.all("div") if e.attrs.get("role") == "group" and e.attrs.get("aria-labelledby") == "contract-label"]
 need(len(cards) == 1, "want one contract card, found %d" % len(cards))
 card = cards[0]
-need("card" in card.attrs.get("class", "").split(), "the contract card isn't a .card")
-need(norm(byid("contract-label").text()) == "Contract" and byid("contract-label").within(card), "the card's label")
+need(card.attrs.get("class") == "contract", "the contract card isn't a div.contract")
+label = byid("contract-label")
+need(norm(label.text()) == "Contract" and label.tag == "p" and label.attrs.get("class") == "subh" and not label.within(card), "the card's label")
+need([e for e in doc.all() if e is label or e is card] == [label, card], "the label isn't before the card")
 kids = card.elkids()
-need([k.tag for k in kids[:2]] == ["p", "p"] and norm(kids[1].text()) == "POST /export", "the endpoint %r" % [norm(k.text()) for k in kids[:2]])
-groups = []
-for p, ul in zip(kids[2::2], kids[3::2]):
-    need(p.tag == "p" and "label" in p.attrs.get("class", "").split() and ul.tag == "ul"
-         and ul.attrs.get("aria-labelledby") == p.attrs.get("id"), "a side group isn't a labelled p and ul")
-    groups.append((norm(p.text()), [norm(li.text()) for li in ul.elkids()]))
-need(len(kids) == 2 + 2 * len(groups), "the card holds more than the endpoint and its groups")
-need(groups == [("Frontend", ["Request: the filters the form holds"]), ("Backend", ["Job: the job id and its status"]),
-                ("Shared", ["Export row: one row of the export, with its columns"]), ("Other", ["Rate limit: one export a minute per person"])],
-     "groups %r" % groups)
+need([(k.tag, k.attrs.get("class")) for k in kids] == [("div", "ep"), ("ul", None)], "the card holds %r" % [(k.tag, k.attrs.get("class")) for k in kids])
+need(norm(kids[0].text()) == "POST /export", "the endpoint %r" % norm(kids[0].text()))
+need([(s.tag, s.attrs.get("class"), norm(s.text())) for s in kids[0].elkids()] == [("span", "verb", "POST")], "the method chip")
+# One list in the plan's order, each label classed by its side and any other side as side-other.
+items = [(li.elkids()[0].attrs.get("class"), norm(li.text())) for li in kids[1].elkids()]
+need(items == [("k side-frontend", "Request: the filters the form holds"), ("k side-backend", "Job: the job id and its status"),
+               ("k side-shared", "Export row: one row of the export, with its columns"), ("k side-other", "Rate limit: one export a minute per person")],
+     "items %r" % items)
 need(not [e for e in card.all() if e.tag in ("h1", "h2", "h3", "h4", "h5", "h6")], "a heading in the contract card")
 order = [e for e in doc.all() if e is card or e.attrs.get("id") == "flow-chart"]
 need([e.tag for e in order] == ["svg", "div"], "the card doesn't follow the flow chart")
@@ -2520,8 +2520,9 @@ need([t for t in flow if t.startswith("delivers ok-label <img src=x onerror=") a
 print("inert: flow-label")
 card = [e for e in MAIN.all("div") if e.attrs.get("role") == "group" and e.attrs.get("aria-labelledby") == "contract-label"]
 need(len(card) == 1, "no contract card")
-parts = [norm(e.text()) for e in card[0].all() if e.tag in ("p", "li")]
-need([t for t in parts if t.startswith("POST /export ok-endpoint <img src=x onerror=") and "<svg onload=" in t], "the card's endpoint: %r" % parts)
+ep = [norm(e.text()) for e in card[0].els("div") if e.attrs.get("class") == "ep"]
+need(len(ep) == 1 and ep[0].startswith("POST /export ok-endpoint <img src=x onerror=") and "<svg onload=" in ep[0], "the card's endpoint: %r" % ep)
+parts = [norm(e.text()) for e in card[0].all("li")]
 print("inert: contract-endpoint")
 need([t for t in parts if t.startswith("Rate limit: one export a minute per person ok-item <img src=x onerror=")], "the card's items: %r" % parts)
 print("inert: contract-item")
@@ -2561,10 +2562,12 @@ lists = {u.attrs.get("aria-labelledby"): [norm(li.text()) for li in u.elkids()] 
 need(lists.get("flow-label") == ["browser → report route: GET /report.csv", "report route → csv writer: writes the rows"], "flow %r" % lists.get("flow-label"))
 card = [e for e in design.els("div") if e.attrs.get("role") == "group" and e.attrs.get("aria-labelledby") == "contract-label"]
 need(len(card) == 1, "no contract card")
+label = [e for e in design.elkids() if e.attrs.get("id") == "contract-label"]
+need(len(label) == 1 and norm(label[0].text()) == "Contract" and design.elkids().index(label[0]) + 1 == design.elkids().index(card[0]), "the contract label")
 kids = card[0].elkids()
-groups = [(norm(p.text()), [norm(li.text()) for li in ul.elkids()]) for p, ul in zip(kids[2::2], kids[3::2])]
-need([norm(k.text()) for k in kids[:2]] == ["Contract", "GET /report.csv"] and groups == [("Backend", ["Response: the rows as CSV, with a header row"])],
-     "contract %r %r" % ([norm(k.text()) for k in kids[:2]], groups))
+items = [(li.elkids()[0].attrs.get("class"), norm(li.text())) for li in kids[1].elkids()] if len(kids) == 2 else None
+need([norm(k.text()) for k in kids[:1]] == ["GET /report.csv"] and items == [("k side-backend", "Response: the rows as CSV, with a header row")],
+     "contract %r %r" % ([norm(k.text()) for k in kids[:1]], items))
 waves = [u for u in byid("waves").elkids() if u.tag == "ul"]
 need(len(waves) == 1 and [norm(li.text()) for li in waves[0].elkids()] == ["wave 1: steps 1 and 3", "wave 2: steps 2 and 4"], "waves")
 PY
@@ -3826,6 +3829,103 @@ s = R["svg"]
 need(abs(s["drawn"] - round(0.7 * s["width"])) <= 0.5 and R["region"]["scrolls"], "the wide chart: %r, scrolls %r" % (s, R["region"]["scrolls"]))
 print("ok")
 PY
+}
+
+# CONTRACT_JS: the Contract card's facts: the p.subh label before it, the card, the endpoint row and its method chip,
+# and each item's label cell (its side class, colour and hidden `: `) and text cell.
+CONTRACT_JS="$PROBE_JS"$'\n'$(cat <<'JS'
+const label = document.getElementById('contract-label')
+const card = document.querySelector('div.contract')
+if (card === null) return { card: null, label: label !== null }
+const ic = label && label.querySelector('[data-icon]')
+const ep = card.querySelector(':scope > div.ep'), verb = ep && ep.querySelector(':scope > span.verb')
+const ul = card.querySelector(':scope > ul')
+return {
+  label: label && { tag: label.localName, cls: label.getAttribute('class'), text: tx(label), icon: ic && ic.getAttribute('data-icon'),
+    beforeCard: label.nextElementSibling === card },
+  card: { role: card.getAttribute('role'), labelledby: card.getAttribute('aria-labelledby'), kids: [...card.children].map(e => e.localName + '.' + (e.getAttribute('class') || '')),
+    ...st(card, 'borderTopLeftRadius', 'backgroundColor', 'borderTopColor', 'borderTopWidth', 'overflow') },
+  ep: ep && { text: tx(ep), verbFirst: ep.firstElementChild === verb,
+    ...st(ep, 'backgroundImage', 'fontWeight', 'fontSize', 'fontFamily', 'paddingTop', 'paddingLeft', 'borderBottomColor', 'borderBottomWidth') },
+  verb: verb && { text: tx(verb), ...st(verb, 'backgroundColor', 'color', 'borderTopLeftRadius', 'fontSize', 'paddingLeft') },
+  items: ul && [...ul.children].map(li => {
+    const k = li.children[0], v = li.children[1], sr = k && k.querySelector('.sr-only')
+    return { tag: li.localName, text: tx(li), cells: li.children.length, ...st(li, 'display', 'gridTemplateColumns', 'fontSize'),
+      k: k && { tag: k.localName, cls: k.getAttribute('class'), text: tx(k), sr: sr && sr.textContent, ...st(k, 'color', 'fontWeight') },
+      v: v && { text: tx(v), code: [...v.querySelectorAll('code')].map(tx) } }
+  }),
+}
+JS
+)
+
+# CONTRACT_CHECK: python for probe_py on CONTRACT_JS's JSON, given the endpoint's text, its method, and each item as
+# [text, side class, label text, colour, code spans], as argv 2 on as JSON (rd.md requirement 6).
+CONTRACT_CHECK=$(cat <<'PY'
+endpoint, method, items = json.loads(sys.argv[2])
+# The label: a muted uppercase p.subh `Contract` with the link icon, just before the card.
+l = R["label"]
+need(l is not None and (l["tag"], l["cls"], l["text"], l["icon"], l["beforeCard"]) == ("p", "subh", "Contract", "link", True), "the card's label %r" % l)
+# The card: a group named by that label, the card colour #171a20, radius 12px (mockup.html:206), edged 1px in #687488
+# for the mockup's #2a2f37 (rd.md requirement 17), its endpoint row then its list.
+c = R["card"]
+need(c is not None and (c["role"], c["labelledby"], c["kids"]) == ("group", "contract-label", ["div.ep", "ul."]), "the card %r" % c)
+need((c["borderTopLeftRadius"], hexof(c["backgroundColor"]), hexof(c["borderTopColor"]), c["borderTopWidth"], c["overflow"]) == ("12px", "#171a20", "#687488", "1px", "hidden"), "the card's style %r" % c)
+# The top row: 600 15px mono, padded 14px 20px, on the frontend to backend band (the mockup's .10 tints flattened over
+# the card, mockup.html:207), the method chip first: #56b6c2 behind #0f1115, radius 4px, 12px, padded 0 8px (:208).
+e = R["ep"]
+need(e is not None and e["text"] == endpoint and e["verbFirst"], "the endpoint row %r" % e)
+need((e["fontWeight"], e["fontSize"], e["paddingTop"], e["paddingLeft"], hexof(e["borderBottomColor"]), e["borderBottomWidth"]) == ("600", "15px", "14px", "20px", "#687488", "1px"), "the endpoint row's style %r" % e)
+need("monospace" in e["fontFamily"], "the endpoint row's font %r" % e["fontFamily"])
+need(e["backgroundImage"] == "linear-gradient(90deg, rgb(40, 37, 54), rgb(29, 42, 48))", "the endpoint row's band %r" % e["backgroundImage"])
+v = R["verb"]
+need(v is not None and v["text"] == method, "the method chip %r" % v)
+need((hexof(v["backgroundColor"]), hexof(v["color"]), v["borderTopLeftRadius"], v["fontSize"], v["paddingLeft"]) == ("#56b6c2", "#0f1115", "4px", "12px", "8px"), "the method chip's style %r" % v)
+# The items: one li each, in the plan's order, a 112px label column and the rest at 14px (mockup.html:149); the label
+# in its side's colour, 600 for frontend #c58af9 and backend #56b6c2, muted #a3aab3 for shared and any other
+# (mockup.html:150, :210), its `: ` hidden for screen readers; the text a cell of its own with code spans as code.
+its = R["items"]
+need(its is not None and len(its) == len(items), "items %r" % its)
+for got, (text, cls, label, colour, code) in zip(its, items):
+    need((got["tag"], got["text"], got["cells"], got["display"], got["fontSize"]) == ("li", text, 2, "grid", "14px"), "item %r" % got)
+    need(got["gridTemplateColumns"].split()[0] == "112px" and len(got["gridTemplateColumns"].split()) == 2, "item %r's columns %r" % (text, got["gridTemplateColumns"]))
+    k = got["k"]
+    need((k["tag"], k["cls"], k["text"], k["sr"]) == ("span", "k " + cls, label, ": "), "item %r's label %r" % (text, k))
+    need(hexof(k["color"]) == colour and k["fontWeight"] == ("600" if colour != "#a3aab3" else "400"), "item %r's label colour %r" % (text, k))
+    need(got["v"]["code"] == code, "item %r's code spans %r" % (text, got["v"]))
+print("ok")
+PY
+)
+
+@test "the contract card is a method chip a path and a two column table with side coloured labels" {
+  needs_chrome
+  needs_node
+  use_demo
+  render
+  [ "$status" -eq 0 ]
+  probe "$CONTRACT_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" '["GET /export.csv", "GET",
+    [["Request: a spreadsheet'"'"'s import from URL, while report.py export --serve runs", "side-frontend", "Request:", "#c58af9", ["report.py export --serve"]],
+     ["Response: the rows as CSV with a header row", "side-backend", "Response:", "#56b6c2", []]]]' <<< "$CONTRACT_CHECK"
+  # The visuals fixture: a shared item, one with no side and one with a side of its own, which reads ` (ops)` after its
+  # label in the muted colour, as no side does.
+  use_visuals
+  python3 - "$VFIX/plan.md" > "$T/plan.md" <<'PY'
+import sys
+text = open(sys.argv[1], encoding="utf-8").read()
+old = "- **Rate limit:**"
+assert text.count(old) == 1, old
+sys.stdout.write(text.replace(old, "- **Retries (ops):** three, a minute apart\n" + old))
+PY
+  [ "$(grep -c '^- \*\*Retries (ops):\*\*' "$T/plan.md")" -eq 1 ]
+  render
+  [ "$status" -eq 0 ]
+  probe "$CONTRACT_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" '["POST /export", "POST",
+    [["Request: the filters the form holds", "side-frontend", "Request:", "#c58af9", []],
+     ["Job: the job id and its status", "side-backend", "Job:", "#56b6c2", []],
+     ["Export row: one row of the export, with its columns", "side-shared", "Export row:", "#a3aab3", []],
+     ["Retries (ops): three, a minute apart", "side-other", "Retries (ops):", "#a3aab3", []],
+     ["Rate limit: one export a minute per person", "side-other", "Rate limit:", "#a3aab3", []]]]' <<< "$CONTRACT_CHECK"
 }
 
 # WAVES_JS: the Build waves fold's facts: its summary, the gloss, the chart card, each box with its number, title,
