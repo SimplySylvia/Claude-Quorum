@@ -2405,11 +2405,13 @@ $CHART_PY
 $FORM_PY
 f = sys.argv[2]
 flow, waves = forms("flow-chart"), forms("waves-chart")
-# Each fixture holds the kinds it is here for: the visuals back edge, the showcase waves detours.
+# Each fixture holds the kinds it is here for: the visuals back edge; the showcase's waves draw no implied arrow, so
+# none skips a wave (a waves detour is pinned by "the build waves chart leaves out an arrow another of the step's
+# dependencies implies").
 if f == "use_visuals":
     need(flow == ["direct"] * 5 + ["back"], "the visuals flow arrows are %r" % flow)
 if f == "use_showcase":
-    need("detour" in waves, "the showcase waves arrows are %r" % waves)
+    need(waves == ["direct"] * 5, "the showcase waves arrows are %r" % waves)
 if f in ("use_demo", "use_eight_stage"):
     need(set(flow + waves) == {"direct"}, "%s arrows %r %r" % (f, flow, waves))
 if f == "use_routing":
@@ -2848,6 +2850,70 @@ PY
 d = norm(byid("waves-chart-desc").text())
 need(d == "1 arrow; every wave is listed below", "the waves description %r" % d)
 PY
+}
+
+# WAVE_ENDS_PY: ends(N) lists the waves chart's arrows, in drawn order, as (source, target) step numbers of steps 1 to N.
+WAVE_ENDS_PY=$(cat <<'PY'
+def ends(n):
+    lanes, boxes, edges = chart("waves-chart")
+    out = []
+    for e in edges:
+        src = [k for k in range(1, n + 1) if starts_on(e, step_box(boxes, k))]
+        dst = [k for k in range(1, n + 1) if ends_on(e, step_box(boxes, k))]
+        need(len(src) == 1 and len(dst) == 1, "the waves arrow %r joins steps %r and %r" % (e["d"], src, dst))
+        out.append((src[0], dst[0]))
+    return out
+PY
+)
+
+@test "the build waves chart leaves out an arrow another of the step's dependencies implies" {
+  needs_chrome
+  # The showcase (mockup.html:1091): step 5 depends on steps 2, 3 and 4, and step 6 on 3 and 4, but 4 already comes
+  # after 3 and 3 after 2, so each draws only its arrow from step 4. The text keeps every dependency.
+  use_showcase
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<PY
+$CHART_PY
+$WAVE_ENDS_PY
+need(ends(6) == [(1, 3), (2, 3), (3, 4), (4, 5), (4, 6)], "the showcase waves arrows %r" % ends(6))
+d = norm(byid("waves-chart-desc").text())
+need(d == "5 arrows; every wave is listed below", "the waves description %r" % d)
+waits = [norm(w.text()) for c in steps() for w in c.elkids()[0].els("span") if w.attrs.get("class") == "waits"]
+need(waits[4:] == ["wave 4 · after steps 2, 3, 4 · parallel with step 6", "wave 4 · after steps 3, 4 · parallel with step 5"], "waits %r" % waits)
+PY
+  # A chain 1 → 2 → 3 with step 4 on steps 1 and 3: step 1 is three arrows back from step 4, so its own arrow is left
+  # out too, not only one that two drawn arrows join. With step 4 on steps 1 and 3 and step 3 on step 2 alone, no
+  # dependency implies 1 → 4, so it stays, and detours past step 3.
+  local plan deps want
+  for plan in '{"1": "none", "2": "step 1", "3": "step 2", "4": "steps 1, 3"}|[(1, 2), (2, 3), (3, 4)]' \
+              '{"1": "none", "2": "none", "3": "step 2", "4": "steps 1, 3"}|[(2, 3), (1, 4), (3, 4)]'; do
+    deps=${plan%%|*} want=${plan#*|}
+    use_visuals
+    python3 - "$T/plan.md" "$deps" <<'PY'
+import json, re, sys
+path, deps = sys.argv[1], {int(k): v for k, v in json.loads(sys.argv[2]).items()}
+plan = open(path, encoding="utf-8").read()
+steps = "".join("%d. **Build part %d** — `server/p%d.js` · requirements: 1\n   - Why: part %d.\n   - Depends on: %s\n"
+                "   - Commit: Build part %d\n" % (n, n, n, n, deps[n], n) for n in range(1, 5))
+new, k = re.subn(r"## Steps\n.*?\n## Tests\n", lambda m: "## Steps\n" + steps + "\n## Tests\n", plan, flags=re.S)
+assert k == 1
+open(path, "w", encoding="utf-8").write(new)
+PY
+    render
+    [ "$status" -eq 0 ]
+    dump_dom "$PAGE"
+    dom_py "$DOM" <<PY
+$CHART_PY
+$WAVE_ENDS_PY
+need(ends(4) == $want, "the waves arrows %r, want %r" % (ends(4), $want))
+need(norm(byid("waves-chart-desc").text()) == "3 arrows; every wave is listed below", "the waves description %r" % norm(byid("waves-chart-desc").text()))
+lanes, boxes, edges = chart("waves-chart")
+kinds = [arrow_kind(e, boxes) for e in edges]
+need(kinds == (["direct", "detour", "direct"] if ends(4)[1] == (1, 4) else ["direct"] * 3), "the waves arrow kinds %r" % kinds)
+PY
+  done
 }
 
 @test "chart text keeps a space between its labels" {

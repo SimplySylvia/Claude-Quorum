@@ -532,13 +532,15 @@ function routedLayout({ id, edges, rowGap, place }) {
 // column's left; the grid's gaps between columns and rows are sized from the tracks the arrows once took, so each step
 // keeps its place in its wave's band, and a gap is widened only where routedLayout needs room for a detour: arrows are
 // routedLayout's neutral S-curves, ports and detours, not the source's kind colour. The grid starts `top` px down,
-// leaving room above it, and column k is at least `colMin[k]` wide. Returns the chart's width, height and parts (the
+// leaving room above it, and column k is at least `colMin[k]` wide. `sized` ({ from, to }, cell indexes; `edges` when
+// left out) are the arrows the boxes' ports and the gaps are sized for, so leaving an arrow out of `edges` moves no
+// box. Returns the chart's width, height and parts (the
 // markers and gradients, arrows, then nodes, so a box's edge covers an arrow's round cap), with the column and row
 // positions.
-function gridChart({ id, cells, edges, top = 0, colMin = [] }) {
+function gridChart({ id, cells, edges, sized = edges, top = 0, colMin = [] }) {
   const cols = Math.max(0, ...cells.map(c => c.col + 1))
   const rows = Math.max(0, ...cells.map(c => c.row + 1))
-  const count = side => cells.map((_, c) => edges.filter(e => e[side] === c).length)
+  const count = side => cells.map((_, c) => sized.filter(e => e[side] === c).length)
   const boxes = boxSizes(cells, count('from'), count('to'))
   const colW = Array.from({ length: cols }, (_, k) => Math.max(colMin[k] ?? 0, ...cells.flatMap((c, i) => (c.col === k ? [boxes[i].w] : []))))
   const rowH = Array.from({ length: rows }, (_, k) => Math.max(0, ...cells.flatMap((c, i) => (c.row === k ? [boxes[i].h] : []))))
@@ -548,7 +550,7 @@ function gridChart({ id, cells, edges, top = 0, colMin = [] }) {
   const gapTracks = Array.from({ length: cols + 1 }, () => 0)
   const rowTracks = Array.from({ length: rows }, () => 0)
   const entered = Array.from({ length: cols + 1 }, () => false)
-  for (const e of edges) {
+  for (const e of sized) {
     const a = cells[e.from]
     const b = cells[e.to]
     entered[b.col] = true
@@ -706,9 +708,15 @@ const WAVE_HEAD = 28
 // The Build waves chart in its card, from one waveSummary result `ws`: a column per wave behind a band named `Wave n`
 // (with ` · k in parallel`, and dashed, when it holds more than one step), a box per step with its number, its title
 // cut to 22 and a line of its kinds and file count, edged in its kinds' colours, and an unlabelled arrow per
-// dependency, in waveSummary's order; then a legend of each kind and the dashed band. A kindless step is `other`.
+// dependency, in waveSummary's order, less each one another of the step's dependencies implies (mockup.html:1091: d
+// is left out when another dependency of the step has d among its ancestors); then a legend of each kind and the
+// dashed band. A kindless step is `other`. The step cards and the waves list keep every dependency, and the grid
+// stays sized for every one, so each box keeps the place and size it had with an arrow per dependency.
 function wavesChart(v, ws) {
   const byN = new Map(v.plan.steps.map(st => [st.n, st]))
+  const ancestors = new Map()
+  for (const st of v.plan.steps) ancestors.set(st.n, new Set(ws.edges.filter(e => e.to === st.n).flatMap(e => [e.from, ...ancestors.get(e.from)])))
+  const drawn = ws.edges.filter(e => !ws.edges.some(o => o.to === e.to && o.from !== e.from && ancestors.get(o.from).has(e.from)))
   const kindsOf = st => (stepKinds(st).length === 0 ? ['other'] : stepKinds(st))
   const index = new Map()
   const cells = ws.waves.flatMap((wave, col) => wave.map((n, row) => {
@@ -727,14 +735,15 @@ function wavesChart(v, ws) {
   const chart = gridChart({
     id: 'waves-chart',
     cells,
-    edges: ws.edges.map(e => ({ from: index.get(e.from), to: index.get(e.to), label: '' })),
+    edges: drawn.map(e => ({ from: index.get(e.from), to: index.get(e.to), label: '' })),
+    sized: ws.edges.map(e => ({ from: index.get(e.from), to: index.get(e.to) })),
     top: WAVE_HEAD,
     colMin: ws.waves.map((wave, k) => textWidth(`Wave ${k + 1}${par(wave)}`, CH.labelCp)),
   })
   const bands = ws.waves.map((wave, k) => s('g', { class: wave.length > 1 ? 'band parallel' : 'band' },
     s('rect', { x: chart.colX[k] - 8, y: 4, width: chart.colW[k] + 16, height: chart.height - 8, rx: 12 }),
     s('text', { class: 'band-name', x: chart.colX[k], y: WAVE_HEAD - 8 }, `Wave ${k + 1}`, wave.length > 1 ? s('tspan', { class: 'par' }, par(wave)) : null)))
-  const desc = `${ws.edges.length > 0 ? `${plural(ws.edges.length, 'arrow')}; ` : ''}every wave is listed below`
+  const desc = `${drawn.length > 0 ? `${plural(drawn.length, 'arrow')}; ` : ''}every wave is listed below`
   const svg = s('svg', { id: 'waves-chart', class: 'chart', role: 'img', 'aria-labelledby': 'waves-chart-title', 'aria-describedby': 'waves-chart-desc',
     width: chart.width, height: chart.height, viewBox: `0 0 ${chart.width} ${chart.height}` },
   spaced([s('title', { id: 'waves-chart-title' }, 'Steps by wave'),

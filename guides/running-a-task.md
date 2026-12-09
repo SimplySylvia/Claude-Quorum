@@ -113,7 +113,9 @@ dump (How it works lists its parts, then its connections, and Build waves each w
   The text list has the whole label. A legend names each kind and, when an arrow crosses lanes, says what a lighter
   arrow means. Then a contract card shows the Contract's endpoint and each side.
 - **Build waves:** a band per wave, with `· <k> in parallel` on a wave of several steps. Grey S-curve arrows join
-  each step to the steps that depend on it. Each step card names its wave.
+  each step to the steps that depend on it, leaving out an arrow another of the step's dependencies already implies:
+  a step on steps 3 and 4, where step 4 comes after step 3, gets only the arrow from step 4. Each step card names its
+  wave and every step it comes after.
 - **The criteria matrix:** a row per requirement and a column per step, with builds, enables and `✓ test` cells. A
   band per criterion comes first, then the left-out criteria, then a `Plan` band for the plan's own requirements.
   A `Verified by` column names each requirement's tests, or else its eval.md rows from the plan's Requirement

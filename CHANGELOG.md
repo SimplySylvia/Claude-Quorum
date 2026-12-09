@@ -133,7 +133,8 @@ copy with `/plugin marketplace update`.
     The contract card has a method chip and a label column. A box's name wraps at 12 characters, so the mockup's
     six-part Flow fits its column at 1440 px. A chart scales down to half its width before its region scrolls.
   - **Build waves:** a chart card with a band per wave. A wave of several steps reads `· <k> in parallel` and is
-    dashed. Arrows are grey S-curves, and a legend sits under the chart. The Parts, Flow and waves lists are kept for a
+    dashed. Arrows are grey S-curves, and a legend sits under the chart. As in the mockup, a step draws no arrow
+    from a step another of its dependencies already comes after; its card and the waves list still name every one. The Parts, Flow and waves lists are kept for a
     screen reader and a text dump but hidden on screen, as the mockup shows only the charts.
   - **Steps:** the list is `in build order`, with Open all and Close all. Each card has a kind stripe, a number
     badge, its wave line, a one-line summary of its Why, and chips for its kinds and files. Opened, it shows Why,
