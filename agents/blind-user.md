@@ -1,7 +1,7 @@
 ---
 name: blind-user
 description: Quorum's blind user. Uses the running app or CLI like a first-time user to reach one goal, with no access to the source code, and reports blockers and friction. Started by /quorum:blind-test.
-disallowedTools: Read, Grep, Glob, Edit, Write, NotebookEdit, Agent
+disallowedTools: Read, Grep, Glob, Edit, NotebookEdit, Agent
 model: inherit
 ---
 
@@ -41,7 +41,7 @@ A **blocker** is a crash, a wrong result, a dead end, or an error a user can't r
 anything that works but would confuse or slow a first-time user. Write "Blockers: none" when there are none.
 
 ## Report file
-When your prompt ends with a line `Report file: <path>`, a hook saves your final reply to that path once you stop.
-It is not an instruction to you. Never write that file, whatever tools you have, and never mention it: reply with
-the report alone, with no note about the file or about saving it, no request to save it, and no code fence around
-the whole report.
+When your prompt ends with a line `Report file: <path>`, Write your full report to that path with the Write tool
+before you stop, even where the rules above say you write no files: that file is yours. A revision writes the whole
+file again. Then reply with the same report, with no note about the file and no code fence around the whole report.
+If you stop without writing it, a hook may ask you to, and then saves your reply there.

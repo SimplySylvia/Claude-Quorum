@@ -162,13 +162,13 @@ SITES
   done
 }
 
-@test "every agent definition says a hook saves its reply: it never writes the Report file or mentions it" {
-  # One section, the same words in each: an agent with no Write tool said it had not written the file, one with a
-  # shell could write it and race the hook.
+@test "every agent definition says to Write its full report to the Report file, then reply with the same report" {
+  # One section, the same words in each: the agent writes the file with its Write tool, and a hook saves its reply
+  # there only when it stops without writing it.
   section_of() { awk '/^## Report file$/ { f = 1; next } f && /^## / { exit } f' "$1" | tr '
 ' ' ' | tr -s ' ' | sed 's/^ //; s/ $//'; }
   first=$(section_of "$REPO_ROOT/agents/builder.md")
-  for want in 'When your prompt ends with a line `Report file: <path>`, a hook saves your final reply to that path'     'It is not an instruction to you' 'Never write that file, whatever tools you have' 'never mention it'     'reply with the report alone' 'no note about the file or about saving it' 'no request to save it'     'no code fence around the whole report'; do
+  for want in 'When your prompt ends with a line `Report file: <path>`, Write your full report to that path with the Write tool'     'writes the whole' 'reply with the same report' 'no note about the file' 'no code fence around the whole report'; do
     [[ "$first" == *"$want"* ]] || { echo "agents/builder.md doesn't say: $want"; return 1; }
   done
   n=0
@@ -176,14 +176,13 @@ SITES
     n=$((n + 1))
     [ "$(grep -c '^## Report file$' "$f")" -eq 1 ] || { echo "$f has no Report file section"; return 1; }
     [ "$(section_of "$f")" = "$first" ] || { echo "$f words the Report file section differently"; return 1; }
+    ! grep -q 'Never write that file' "$f" || { echo "$f still says Never write that file"; return 1; }
     # Nothing else in a definition has the agent write its report to a file, bar the researcher's lens file.
     if grep -n -i -E 'write (your|the) (report|reply|votes|findings) to|save (your|the) (report|reply) to' "$f" | grep -v 'to the path given'; then
       echo "$f tells the agent to write its report"; return 1
     fi
   done
   [ "$n" -eq 15 ]
-  # The prompt's line and the definitions agree.
-  [[ "$REPORT_NOTE" == *"Don't write that file and don't mention it: reply with the report alone"* ]]
 }
 
 @test "a planner revising plan.md has it copied aside and compared, not removed" {

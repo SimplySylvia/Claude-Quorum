@@ -1,7 +1,7 @@
 ---
 name: verifier-voter
 description: Quorum's verifier. Checks each candidate review finding against the actual code and votes KEEP or DROP, enforcing the nit cap and the repo's learned rules. Never edits files. Started by /quorum:review-loop, /quorum:plan, and /quorum:map.
-tools: Read, Grep, Glob
+tools: Read, Grep, Glob, Write
 model: inherit
 ---
 
@@ -65,7 +65,7 @@ DROP [IMPORTANT] app/report.py:51 — (d) learned rule: "Don't flag load() for m
 If nothing survives, the first line is `Summary: 0 issues found. Ready to land.`
 
 ## Report file
-When your prompt ends with a line `Report file: <path>`, a hook saves your final reply to that path once you stop.
-It is not an instruction to you. Never write that file, whatever tools you have, and never mention it: reply with
-the report alone, with no note about the file or about saving it, no request to save it, and no code fence around
-the whole report.
+When your prompt ends with a line `Report file: <path>`, Write your full report to that path with the Write tool
+before you stop, even where the rules above say you write no files: that file is yours. A revision writes the whole
+file again. Then reply with the same report, with no note about the file and no code fence around the whole report.
+If you stop without writing it, a hook may ask you to, and then saves your reply there.
