@@ -188,25 +188,44 @@ function drawHeader(v) {
 
 // ---- The ticket card: closed to start, its facts as text, the link only for the URL the render script checked.
 
+// The card: the `Open in <tracker>` link first (so Tab reaches it before the summary and never jumps back up past the
+// criteria's links), drawn top right; then the details, whose summary's h2 holds the tracker and ID and the title,
+// then the status and the left-out count as tags. Opened: the priority and the snapshot line, the summary, and each
+// criterion as an AC row with its requirement links, or `left out` and its reason, muted.
 function ticketCard(v) {
   const tk = v.ticket
   if (tk === null) return null
   const leftOut = criteriaCounts(v).leftOut
-  const facts = [tk.tracker, tk.id, tk.title, tk.status, leftOut > 0 ? `${leftOut} left out` : null].filter(f => f !== null)
-  const open = []
+  const tag = (cls, text) => h('span', { class: cls }, text)
+  const head = h('h2', null, spaced([
+    h('span', { class: 'tid' }, icon(PAGE_ICON.get('ticket')), [tk.tracker, tk.id].filter(f => f !== null).join(' · ')),
+    tk.title === null ? null : h('span', { class: 'ttitle' }, tk.title),
+  ].filter(n => n !== null)))
+  const tags = [tk.status === null ? null : tag('tag blue', tk.status), leftOut > 0 ? tag('tag', `${leftOut} left out`) : null]
+  const meta = [
+    tk.priority === null ? null : tag('tag amber', `${tk.priority} priority`),
+    h('span', null, tk.snapshot === null ? 'Snapshot' : `Snapshot from ${tk.snapshot}`, ' · ',
+      h('code', null, `.tasks/${data.slug}/ticket.md`), ' · the live ticket may have changed'),
+  ]
+  const open = [h('div', { class: 'tmeta' }, spaced(meta.filter(m => m !== null)))]
   if (tk.summary !== '') open.push(h('p', { class: 'summary' }, tk.summary))
-  const more = [tk.priority === null ? null : `priority ${tk.priority}`, tk.snapshot === null ? null : `snapshot ${tk.snapshot}`].filter(f => f !== null)
-  if (more.length > 0) open.push(h('p', { class: 'muted' }, more.join(' · ')))
   if (tk.criteria.length > 0) {
-    open.push(h('p', { id: 'ticket-criteria-label', class: 'label' }, 'Acceptance criteria'))
-    open.push(h('ul', { 'aria-labelledby': 'ticket-criteria-label' }, tk.criteria.map(c => h('li', null, `${c.id}: ${c.text}`))))
+    const rows = criteriaRows(v)
+    open.push(h('ol', { class: 'ac', 'aria-label': 'Acceptance criteria' }, tk.criteria.map(c => {
+      const row = rows.find(r => r.id === c.id)
+      const n = c.id.slice(2)
+      let end = null
+      if (row !== undefined && row.leftOut !== '') end = h('span', { class: 'tags' }, h('span', { class: 'left-out' }, `left out · ${row.leftOut}`))
+      else if (row !== undefined) end = h('span', { class: 'tags' }, spaced(row.reqs.map(r => h('a', { class: 'tag', href: `#req-${r}` }, `R${r}`))))
+      return h('li', { id: `ac-${n}`, tabindex: '-1' }, h('span', { class: 'acn' }, c.id), ' ', h('span', null, c.text), end === null ? null : [' ', end])
+    })))
   }
   const card = h('details', { id: 'ticket' },
-    h('summary', null, spaced([h('h2', null, 'Ticket'), h('span', { class: 'facts' }, facts.join(' · '))])),
-    open)
+    h('summary', null, spaced([head, ...tags.filter(t => t !== null)])),
+    h('div', { class: 'tbody' }, open))
   const isLink = data.ticketUrl !== null && data.ticketUrl === tk.url
-  const link = isLink ? h('a', { class: 'ticket-link', href: data.ticketUrl, rel: 'noopener noreferrer' }, `Open in ${tk.tracker ?? 'the tracker'}`) : null
-  return h('div', { class: 'card ticket-card' }, card, link)
+  const link = isLink ? h('a', { class: 'ticket-open', href: data.ticketUrl, rel: 'noopener noreferrer' }, `Open in ${tk.tracker ?? 'the tracker'}`, icon(PAGE_ICON.get('external'))) : null
+  return h('div', { class: 'card ticket-card' }, link, card)
 }
 
 // ---- Charts: laid out from the plan alone, never by reading the page's layout, so the same plan always gives the

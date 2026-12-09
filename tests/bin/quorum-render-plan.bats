@@ -1088,7 +1088,9 @@ t = byid("ticket")
 need(t.tag == "details" and "open" not in t.attrs and t.within(MAIN), "the ticket card is not a closed details in main")
 summary = t.elkids()[0]
 need(summary.tag == "summary", "the card's first child is not its summary")
-need([norm(e.text()) for e in summary.els("h2")] == ["Ticket"], "no Ticket h2 in the summary")
+h2s = summary.els("h2")
+need([norm(e.text()) for e in h2s] == ["github · octo/app#12 Export the report as CSV"], "the summary's h2 reads %r" % [norm(e.text()) for e in h2s])
+need([e.attrs.get("class") for e in h2s[0].elkids()] == ["tid", "ttitle"], "the h2 doesn't hold span.tid then span.ttitle")
 closed = norm(summary.text())
 for want in ("github", "octo/app#12", "Export the report as CSV", "open", "1 left out"):
     need(want in closed, "the closed row lacks %r: %r" % (want, closed))
@@ -1098,10 +1100,15 @@ a = links[0]
 need(a.attrs.get("href") == "https://github.com/octo/app/issues/12", "href %r" % a.attrs.get("href"))
 need(a.attrs.get("rel") == "noopener noreferrer", "rel %r" % a.attrs.get("rel"))
 need(not a.within(t) and a.within(t.parent), "the link is not beside the card's details, outside it")
+need(t.parent.elkids()[0] is a, "the link does not come before the card's details")
 body = norm("".join(k if isinstance(k, str) else k.text() for k in t.kids[1:]))
 for want in ("People need the report as a file they can open in a spreadsheet.", "P2", "2026-12-02",
-             "AC1", "The report downloads as a CSV file, with commas quoted.", "AC3", "The file opens in Excel without a prompt."):
+             "AC1", "The report downloads as a CSV file, with commas quoted.", "AC3", "The file opens in Excel without a prompt.",
+             "left out · not in this release"):
     need(want in body, "the open card lacks %r: %r" % (want, body))
+acs = [e for e in t.all("li") if e.attrs.get("id", "").startswith("ac-")]
+need([(e.attrs["id"], e.attrs.get("tabindex")) for e in acs] == [("ac-1", "-1"), ("ac-2", "-1"), ("ac-3", "-1")], "the AC rows %r" % [e.attrs for e in acs])
+need([[(a.attrs.get("href"), norm(a.text())) for a in e.all("a")] for e in acs] == [[("#req-1", "R1"), ("#req-2", "R2")], [("#req-3", "R3")], []], "the AC rows' links")
 pre = [e for e in t.all() if "summary" in e.attrs.get("class", "").split()]
 need(len(pre) == 1 and pre[0].text() == "People need the report as a file\nthey can open in a spreadsheet.", "the summary is not one pre-line text")
 PY
@@ -1123,7 +1130,7 @@ need(not [e for e in t.all() if e.tag in ("b", "strong")], "the ticket card hold
 text = t.text()
 need("spreadsheet. <b>x</b> **y**" in text and "The report downloads <b>x</b> **y**" in text, "the ticket's HTML isn't shown as text")
 need(not [a for a in doc.all("a") if norm(a.text()).startswith("Open in")], "a javascript: ticket URL drew a link")
-need(not t.parent.els("a"), "the ticket card holds a link")
+need(not [a for a in t.parent.els("a") if not a.attrs.get("href", "").startswith("#req-")], "the ticket card holds a link other than its requirement links")
 PY
 }
 
@@ -1689,9 +1696,9 @@ s1 = norm(cards[0].elkids()[0].text())
 need("export command wave 1" in s1, "step 1's summary reads %r" % s1)
 t = byid("ticket").elkids()[0]
 need(t.tag == "summary", "#ticket's first child is a %s" % t.tag)
-check(t, "h2", "facts", "#ticket")
+check(t, "h2", "tag blue", "#ticket")
 facts = norm([k for k in t.elkids() if k.tag == "span"][0].text())
-need(facts != "" and norm(t.text()) == "Ticket " + facts, "the Ticket summary reads %r" % norm(t.text()))
+need(facts == "open" and norm(t.text()) == "github · octo/app#34 Export jobs open 1 left out", "the Ticket summary reads %r" % norm(t.text()))
 PY
   run live gap
   echo "$output"
@@ -2378,7 +2385,10 @@ edit("plan.md", [
     ("the CSV route and its columns.", "the CSV route and its columns. ok-docs " + payload),
     ("history-positive-control (answers", "history-positive-control ok-history %s (answers" % payload),
 ])
-edit("ticket.md", [("> they can open in a spreadsheet.", "> they can open in a spreadsheet. ok-ticket " + payload)])
+edit("ticket.md", [("> they can open in a spreadsheet.", "> they can open in a spreadsheet. ok-ticket " + payload),
+    ("- **Status:** open\n", "- **Status:** open ok-status %s\n" % payload),
+    ("- **Priority:** P2\n", "- **Priority:** P2 ok-priority %s\n" % payload),
+    ("- **Title:** Export the report as CSV\n", "- **Title:** Export the report as CSV ok-ttitle %s\n" % payload)])
 PY
   render
   [ "$status" -eq 0 ]
@@ -2396,8 +2406,16 @@ PY
 $HOSTILE_PY
 text = MAIN.text()
 for word in ("approach-positive-control", "history-positive-control", "ok-approach", "ok-why", "ok-tradeoff", "ok-decide",
-             "ok-risk", "ok-docs", "ok-history", "ok-ticket"):
+             "ok-risk", "ok-docs", "ok-history", "ok-ticket", "ok-status", "ok-priority", "ok-ttitle"):
     need(word in text, "the page didn't draw %s" % word)
+card = byid("ticket").parent
+def one(cls, tag="span"):
+    got = [norm(e.text()) for e in card.all(tag) if e.attrs.get("class") == cls]
+    need(len(got) == 1, "want one %s.%s in the ticket card, found %r" % (tag, cls, got))
+    return got[0]
+for cls, want in (("tag blue", "open ok-status <img src=x onerror="), ("tag amber", "P2 ok-priority <img src=x onerror="),
+                  ("ttitle", "Export the report as CSV ok-ttitle <img src=x onerror=")):
+    need(one(cls).startswith(want), "the ticket's span.%s reads %r" % (cls, one(cls)))
 PY
   done
 
@@ -2493,7 +2511,7 @@ PY
   dump_dom "$PAGE"
   dom_py "$DOM" <<'PY'
 heads = [(e.tag, norm(e.text())) for e in doc.all() if e.tag in ("h1", "h2", "h3", "h4", "h5", "h6")]
-want = [("h1", "Export the report as CSV"), ("h2", "Ticket"), ("h2", "The plan"), ("h3", "Design"), ("h3", "Build waves"),
+want = [("h1", "Export the report as CSV"), ("h2", "github · octo/app#12 Export the report as CSV"), ("h2", "The plan"), ("h3", "Design"), ("h3", "Build waves"),
         ("h3", "1. Add the CSV route"), ("h3", "2. Use the writer"), ("h3", "3. Name the columns"),
         ("h3", "4. Document the route step-four-control"), ("h2", "Ticket criteria → requirements → steps"),
         ("h2", "What you need to decide"), ("h2", "Top risks"), ("h2", "The rest of the plan"),
@@ -2822,6 +2840,27 @@ if (mode === 'tab') {
   const missed = await js(`qSum.filter(s => !qSeen.has(s)).map(s => s.parentElement.id)`)
   if (total === 0) fails.push('no summary on the page')
   if (missed.length > 0) fails.push(`summaries Tab never reaches: ${missed}`)
+  // The ticket card (WCAG 2.4.3): its link comes before its details, so with the card open Tab goes from the link to
+  // the summary, then through each criterion's requirement link in order, then out of the card.
+  const tk = await js(`(() => { const a = document.querySelector('a.ticket-open'), d = document.getElementById('ticket')
+    if (a === null || d === null) return null
+    d.open = true
+    window.qStops = [d.querySelector(':scope > summary'), ...d.querySelectorAll('ol.ac a.tag')]
+    a.focus()
+    return { before: (a.compareDocumentPosition(d) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0, stops: qStops.length } })()`)
+  if (tk === null) fails.push('no a.ticket-open and details#ticket')
+  else {
+    if (!tk.before) fails.push('a.ticket-open does not come before details#ticket')
+    if (tk.stops < 2) fails.push(`the open ticket card has ${tk.stops - 1} criterion links`)
+    for (let i = 0; i < tk.stops; i++) {
+      await tab()
+      const ok = await js(`document.activeElement === qStops[${i}]`)
+      if (!ok) { fails.push(`Tab ${i + 1} from the ticket link focuses ${await js('document.activeElement.outerHTML.slice(0, 80)')}, not stop ${i + 1}`); break }
+    }
+    await tab()
+    const out = await js(`!document.activeElement.closest('.ticket-card') && document.activeElement !== document.body`)
+    if (!out) fails.push(`Tab after the last criterion link stays in the ticket card or reaches nothing: ${await js('document.activeElement.outerHTML.slice(0, 80)')}`)
+  }
   // Following each nav link by keyboard focuses something named, in its target, and marks exactly that link: the
   // innermost target for the links inside #plan.
   const hrefs = await js(`[...document.querySelectorAll('nav a')].map(a => a.getAttribute('href'))`)
@@ -3258,7 +3297,7 @@ if (mode === 'tab') {
   await go()
   const r = await js(`(() => { const rem = parseFloat(getComputedStyle(document.documentElement).fontSize)
     return { rem, rows: [...document.querySelectorAll('details.step > summary, #ticket > summary')].map(s => {
-      const hd = s.querySelector(':scope > h3, :scope > h2'), sp = s.querySelector(':scope > span.waits, :scope > span.facts')
+      const hd = s.querySelector(':scope > h3, :scope > h2'), sp = s.querySelector(':scope > span.waits, :scope > span.tag')
       if (hd === null || sp === null) return { name: s.parentElement.id, missing: true }
       const a = [...hd.getClientRects()].pop(), b = sp.getClientRects()[0]
       return { name: s.parentElement.id, same: a.top < b.bottom && b.top < a.bottom, gap: b.left - a.right }
@@ -3488,6 +3527,136 @@ PY
   [ "$status" -eq 0 ]
   probe "$APPROACH_JS" > "$BATS_TEST_TMPDIR/p.json"
   probe_py "$BATS_TEST_TMPDIR/p.json" "Four steps: the route first, then the writer, the column names and the docs. approach-positive-control. The writer follows the docs. The wrapped line ends approach-continuation-control." <<< "$APPROACH_CHECK"
+}
+
+# TICKET_JS: the ticket card's facts, closed and then opened: its edge and grid, the closed row's h2, tags and link,
+# and the opened row's meta line, summary and criteria.
+TICKET_JS="$PROBE_JS"$'\n'$(cat <<'JS'
+const card = document.querySelector('#main > div.card.ticket-card')
+if (card === null) return { card: null, ticket: document.getElementById('ticket') !== null }
+const d = card.querySelector(':scope > details#ticket')
+const sum = d && d.querySelector(':scope > summary')
+const h2 = sum && sum.querySelector(':scope > h2')
+const tid = h2 && h2.querySelector(':scope > span.tid'), tt = h2 && h2.querySelector(':scope > span.ttitle')
+const a = card.querySelector(':scope > a.ticket-open')
+const closed = { open: d && d.open, h2: tx(h2), tags: sum && [...sum.querySelectorAll(':scope > span.tag')].map(t => ({ cls: t.getAttribute('class'), text: tx(t), ...st(t, 'color', 'backgroundColor', 'borderTopColor') })) }
+// The link focus ring, from its :focus-visible rule (a script focus in a probe does not match :focus-visible), with the
+// colour resolved through a probe element.
+const rule = [...document.styleSheets].flatMap(x => [...x.cssRules]).find(r => r.selectorText === '.ticket-card > .ticket-open:focus-visible')
+let ring = null
+if (rule !== undefined) {
+  const q = document.body.appendChild(document.createElement('i'))
+  q.style.setProperty('color', rule.style.outlineColor)
+  ring = { outlineStyle: rule.style.outlineStyle, outlineWidth: rule.style.outlineWidth, outlineOffset: rule.style.outlineOffset, outlineColor: getComputedStyle(q).color }
+  q.remove()
+}
+const ar = a && a.getBoundingClientRect(), dr = d && d.getBoundingClientRect(), sr = sum && sum.getBoundingClientRect()
+if (d !== null) d.open = true
+const body = d && d.querySelector(':scope > div.tbody')
+const meta = body && body.querySelector(':scope > div.tmeta')
+const ol = body && body.querySelector(':scope > ol.ac')
+return {
+  card: st(card, 'borderLeftWidth', 'borderLeftStyle', 'borderLeftColor', 'borderTopLeftRadius', 'display', 'gridTemplateColumns'),
+  ticket: d !== null, firstIsLink: a !== null && card.firstElementChild === a, closed,
+  tid: tid && { text: tx(tid), icon: tid.firstElementChild && tid.firstElementChild.getAttribute('data-icon'), ...st(tid, 'fontWeight', 'fontSize', 'fontFamily', 'color') },
+  ttitle: tt && { text: tx(tt), ...st(tt, 'fontSize', 'fontWeight') },
+  link: a && { text: tx(a), href: a.getAttribute('href'), rel: a.getAttribute('rel'), icon: a.lastElementChild && a.lastElementChild.getAttribute('data-icon'),
+    topRight: ar.left >= dr.right && ar.top < sr.bottom && ar.bottom > sr.top, ring,
+    ...st(a, 'color', 'backgroundColor', 'borderTopLeftRadius', 'fontSize', 'fontWeight', 'textDecorationLine') },
+  meta: meta && { text: tx(meta), code: tx(meta.querySelector('code')), first: meta.firstElementChild && { cls: meta.firstElementChild.getAttribute('class'), text: tx(meta.firstElementChild), ...st(meta.firstElementChild, 'color', 'backgroundColor') } },
+  summary: body && (p => p && { text: p.textContent, ...st(p, 'whiteSpace') })(body.querySelector(':scope > p.summary')),
+  ac: ol && { label: ol.getAttribute('aria-label'), rows: [...ol.children].map(li => {
+    const n = li.querySelector(':scope > span.acn'), out = li.querySelector('.left-out')
+    return { tag: li.localName, id: li.id, tabindex: li.getAttribute('tabindex'), acn: n && { text: tx(n), ...st(n, 'fontWeight', 'fontSize', 'fontFamily', 'color') },
+      text: tx(li), links: [...li.querySelectorAll('a')].map(l => [l.getAttribute('class'), l.getAttribute('href'), tx(l)]),
+      out: out && { text: tx(out), ...st(out, 'color') } }
+  }) },
+}
+JS
+)
+
+# TICKET_CHECK: python for probe_py on TICKET_JS's JSON, given as argv 2 on as JSON the h2's ID and title, the meta
+# line, the summary, and each criterion's row text, links and left-out text (or None).
+TICKET_CHECK=$(cat <<'PY'
+tid, title, meta, summary, rows = json.loads(sys.argv[2])
+# The card: a 4px left edge in #8ab4f8 (mockup.html:180), radius 12px, a grid of the details and the link.
+c = R["card"]
+need(c is not None and R["ticket"], "no div.card.ticket-card holding details#ticket in main")
+need((c["borderLeftWidth"], c["borderLeftStyle"], hexof(c["borderLeftColor"]), c["borderTopLeftRadius"]) == ("4px", "solid", "#8ab4f8", "12px"), "card edge %r" % c)
+need(c["display"] == "grid" and len(c["gridTemplateColumns"].split()) == 2, "card grid %r" % c)
+need(R["closed"]["open"] is False, "the ticket card starts open")
+# The closed row: the h2 holds the tracker badge with its ticket icon, 600 13px mono in #8ab4f8 (mockup.html:182, :338),
+# then the title, 17px 600 (mockup.html:183); then the blue status tag and the muted left-out count (rd.md requirement 2).
+t = R["tid"]
+need(t is not None and t["text"] == tid and t["icon"] == "ticket", "span.tid %r" % t)
+need((t["fontWeight"], t["fontSize"], hexof(t["color"])) == ("600", "13px", "#8ab4f8") and "monospace" in t["fontFamily"], "span.tid style %r" % t)
+tt = R["ttitle"]
+need(tt is not None and tt["text"] == title and (tt["fontSize"], tt["fontWeight"]) == ("17px", "600"), "span.ttitle %r" % tt)
+need(R["closed"]["h2"] == tid + " " + title, "the h2 reads %r" % R["closed"]["h2"])
+tags = [(g["cls"], g["text"], hexof(g["color"]), hexof(g["backgroundColor"]), hexof(g["borderTopColor"])) for g in R["closed"]["tags"]]
+# The blue tag #9cc3ff on #111b2a, edged #4574ba for the mockup's #2f4f7f; the plain tag muted on #1d2128, edged #687488
+# for #2a2f37 (mockup.html:41-42, rd.md requirement 17).
+need(tags == [("tag blue", "open", "#9cc3ff", "#111b2a", "#4574ba"), ("tag", "1 left out", "#a3aab3", "#1d2128", "#687488")], "closed row tags %r" % tags)
+# The link: first in the card (so Tab reaches it before the summary), drawn top right, `Open in github` with the
+# external icon, #0f1115 on #8ab4f8, radius 6px, 13px 600, no underline, a 2px #ffffff ring (mockup.html:184-185).
+a = R["link"]
+need(R["firstIsLink"] and a is not None, "the card doesn't start with a.ticket-open")
+need((a["text"], a["icon"], a["rel"]) == ("Open in github", "external-link", "noopener noreferrer"), "link %r" % a)
+need(a["topRight"], "the link is not at the top right of the card")
+need((hexof(a["color"]), hexof(a["backgroundColor"]), a["borderTopLeftRadius"], a["fontSize"], a["fontWeight"], a["textDecorationLine"]) == ("#0f1115", "#8ab4f8", "6px", "13px", "600", "none"), "link style %r" % a)
+r = a["ring"]
+need(r is not None and (r["outlineStyle"], r["outlineWidth"], r["outlineOffset"], hexof(r["outlineColor"])) == ("solid", "2px", "2px", "#ffffff"), "link focus ring %r" % r)
+# Opened: the amber priority tag then the snapshot line naming ticket.md (mockup.html:1067); the summary as pre-line
+# text; an ol of AC rows, each li#ac-<n> focusable by script, `AC<n>` in muted 600 12px mono (mockup.html:190).
+m = R["meta"]
+need(m is not None and m["text"] == meta, "tmeta %r, want %r" % (m and m["text"], meta))
+need(m["code"] == ".tasks/csv-export/ticket.md", "tmeta code %r" % m["code"])
+f = m["first"]
+need(f["cls"] == "tag amber" and (hexof(f["color"]), hexof(f["backgroundColor"])) == ("#f2cc8f", "#241d10"), "priority tag %r" % f)
+s = R["summary"]
+need(s is not None and s["text"] == summary and s["whiteSpace"] == "pre-line", "summary %r" % s)
+ac = R["ac"]
+need(ac is not None and ac["label"] == "Acceptance criteria", "no ol.ac named Acceptance criteria: %r" % ac)
+need(len(ac["rows"]) == len(rows), "want %d AC rows, found %d" % (len(rows), len(ac["rows"])))
+for n, (got, (text, links, out)) in enumerate(zip(ac["rows"], rows), 1):
+    need((got["tag"], got["id"], got["tabindex"]) == ("li", "ac-%d" % n, "-1"), "AC%d row %r" % (n, got))
+    acn = got["acn"]
+    need(acn["text"] == "AC%d" % n and (acn["fontWeight"], acn["fontSize"], hexof(acn["color"])) == ("600", "12px", "#a3aab3") and "monospace" in acn["fontFamily"], "AC%d label %r" % (n, acn))
+    need(got["text"] == text, "AC%d reads %r, want %r" % (n, got["text"], text))
+    need(got["links"] == [["tag", "#req-%s" % q, "R%s" % q] for q in links], "AC%d links %r" % (n, got["links"]))
+    if out is None:
+        need(got["out"] is None, "AC%d is marked left out" % n)
+    else:
+        # Left out: muted #a3aab3 with its reason, never red (rd.md requirement 2).
+        need(got["out"] is not None and got["out"]["text"] == out and hexof(got["out"]["color"]) == "#a3aab3", "AC%d left out %r" % (n, got["out"]))
+print("ok")
+PY
+)
+
+@test "the ticket card row has a tracker badge a status pill and an open button" {
+  needs_chrome
+  needs_node
+  use_demo
+  render
+  [ "$status" -eq 0 ]
+  probe "$TICKET_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" '["github · acme/sales-report#12", "Export the sales rows as CSV",
+    "P2 priority Snapshot from 2026-11-07 · .tasks/csv-export/ticket.md · the live ticket may have changed",
+    "People copy numbers out of the summary table by hand. A CSV export would let them open the rows in a spreadsheet.",
+    [["AC1 `report.py export` prints the rows as CSV with a header row R1 R3", ["1", "3"], null],
+     ["AC2 A customer name with a comma stays one column R2", ["2"], null],
+     ["AC3 The export runs every night on its own left out · a nightly run is a scheduler'"'"'s job, not the CLI'"'"'s; SALES-15", [],
+      "left out · a nightly run is a scheduler'"'"'s job, not the CLI'"'"'s; SALES-15"]]]' <<< "$TICKET_CHECK"
+  # render-plan with no ticket: no card and no #ticket.
+  SLUG=report-csv T="$WORK/.tasks/report-csv" PAGE="$WORK/.tasks/report-csv/plan.html"
+  rm "$T/ticket.md"
+  render
+  [ "$status" -eq 0 ]
+  probe "$TICKET_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" <<'PY'
+need(R == {"card": None, "ticket": False}, "a ticket card with no ticket.md: %r" % R)
+print("ok")
+PY
 }
 
 @test "every fold's summary is in the Tab order and each nav link focuses a named target" {

@@ -132,9 +132,34 @@ h2 > [data-icon] svg { width: 18px; height: 18px; vertical-align: -3px; }
 .callout > :first-child { margin-top: 0; }
 .callout > :last-child { margin-bottom: 0; }
 .card, .step { background: var(--bg-card); border: 1px solid var(--border-control); border-radius: 8px; padding: 0.75rem 1rem; }
-.ticket-card { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.5rem 1rem; margin: 1rem 0; }
-.ticket-card details { flex: 1 1 20rem; margin: 0; }
-.facts, .waits { color: var(--fg-muted); margin-left: calc(0.75rem - 0.28em); }
+/* The ticket card (mockup.html:180-190, :231-236, :338): the link in column 2 at the top right, the details in column 1;
+   one column under 36rem, the link above the details, as in the DOM. */
+.ticket-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; align-items: start; margin: 0 0 16px; padding: 12px 18px; border-color: var(--border-line); border-left: 4px solid var(--border-ticket); border-radius: 12px; }
+.ticket-card > details { grid-column: 1; grid-row: 1; margin: 0; }
+.ticket-card > .ticket-open { grid-column: 2; grid-row: 1; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--bg-page); background: var(--fg-link); border-radius: 6px; padding: 4px 12px; text-decoration: none; white-space: nowrap; }
+.ticket-card > .ticket-open:focus-visible { outline-style: solid; outline-width: 2px; outline-color: var(--border-focus-strong); outline-offset: 2px; }
+#ticket > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+#ticket > summary > h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; flex: 1 1 0; min-width: min(100%, 12rem); }
+#ticket .tid { font: 600 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--fg-link); }
+#ticket .tid [data-icon] { margin-right: 6px; }
+#ticket .ttitle { font-size: 17px; font-weight: 600; }
+#ticket .tbody { padding: 12px 0 2px 26px; }
+#ticket .tmeta { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; font-size: 13px; color: var(--fg-muted); }
+#ticket .summary { max-width: 80ch; margin: 10px 0 12px; }
+.ac { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border-line); }
+.ac li { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 12px; align-items: baseline; padding: 8px 0; border-bottom: 1px solid var(--border-line); font-size: 14px; }
+.ac .acn { color: var(--fg-muted); font: 600 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.ac .tags { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: 30ch; }
+.ac a.tag { text-decoration: none; }
+.ac .left-out { color: var(--fg-muted); font-size: 13px; }
+@media (max-width: 36rem) {
+  .ticket-card { grid-template-columns: minmax(0, 1fr); }
+  .ticket-card > .ticket-open { grid-column: 1; justify-self: start; }
+  .ticket-card > details { grid-row: 2; }
+  .ac li { grid-template-columns: 28px minmax(0, 1fr); }
+  .ac .tags { grid-column: 2; justify-content: flex-start; }
+}
+.waits { color: var(--fg-muted); margin-left: calc(0.75rem - 0.28em); }
 .summary { white-space: pre-line; }
 #plan { margin: 1.5rem 0; }
 .md > :first-child { margin-top: 0.5rem; }
