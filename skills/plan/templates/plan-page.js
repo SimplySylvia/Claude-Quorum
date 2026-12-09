@@ -179,6 +179,12 @@ function kindLabel(kind) {
   return h('span', { class: `kind ${cls}` }, icon(KIND_ICON.get(cls)), kind)
 }
 
+// A kind of work as its icon in the kind's colour, its name for a screen reader alone.
+function kindIcon(kind) {
+  const cls = KIND_CLASS.get(kind) ?? 'k-other'
+  return h('span', { class: `kind ${cls}` }, icon(KIND_ICON.get(cls)), h('span', { class: 'sr-only' }, kind))
+}
+
 // ---- The header: the eyebrow, the title and the pills.
 
 // The eyebrow before the h1, then pageHeader's pills under it: Risk, Scope and Review, then a link to the matrix with
@@ -801,7 +807,7 @@ function matrixCell(c, cls) {
   return h('td', { class: `cell ${cls}` }, c.enables ? h('span', { class: 'pill enables' }, 'enables') : null)
 }
 
-// The matrix's title, as its h2 and the nav's link read it.
+// The matrix's title, as its h2 reads it.
 const matrixTitle = v => (criteriaCounts(v).total > 0 ? 'Ticket criteria → requirements → steps' : 'Requirements → steps')
 
 // The criteria matrix (mockup.html:191-204, :261-278, :1123-1155): Req, Requirement, a column per step and Verified by.
@@ -961,13 +967,9 @@ function fileRow(v, file) {
   const badge = row === undefined ? undefined : BADGES.get(row.letter)
   const gone = row?.letter === 'D'
   const steps = v.plan.steps.filter(s => s.files.some(f => f.path === file.path))
-  const kind = k => {
-    const cls = KIND_CLASS.get(k) ?? 'k-other'
-    return h('span', { class: `kind ${cls}` }, icon(KIND_ICON.get(cls)), h('span', { class: 'sr-only' }, k))
-  }
   const counts = lineCountNodes(v, file.path)
   const li = h('li', { class: 'file' }, spaced([
-    h('span', { class: 'kinds' }, spaced(file.kinds.map(kind))),
+    h('span', { class: 'kinds' }, spaced(file.kinds.map(kindIcon))),
     h('span', { class: gone ? 'name gone' : 'name' }, file.name),
     counts.length === 0 ? null : h('span', { class: 'est' }, spaced(counts)),
     badge === undefined ? null : h('span', { class: `badge ${badge[1]}` }, badge[0]),
@@ -1123,21 +1125,35 @@ function goTo(id) {
   if (el !== null) focusTarget(el)?.focus()
 }
 
+// The nav, as the mockup's (mockup.html:1230-1238): the Why, Plan, Review and Detail groups, each a label naming its
+// list of links (only those whose target is drawn, each with its icon), Steps holding a link per step (its number in
+// its first kind colour, its title as text and its kinds' icons with their names); then each kind of work the files
+// have, its icon in its colour and its name, before the fold buttons. A group with no link drawn is left out. The
+// links run parents before children, as the spy below needs.
 function drawNav(v) {
-  const link = (id, text) => h('a', { href: `#${id}` }, text)
-  const item = (id, text, sub) => (document.getElementById(id) === null ? null : h('li', null, link(id, text), sub))
-  const steps = v.plan.steps.map(s => h('li', null, link(`step-${s.n}`, `${s.n}. ${s.title}`)))
-  const top = [
-    item('ticket', 'Ticket'),
-    item('plan', 'The plan', h('ul', null, item('design', 'Design'), item('waves', 'Build waves'), steps)),
-    item('criteria', matrixTitle(v)),
-    item('decide', 'What you need to decide'),
-    item('risks', 'Top risks'),
-    item('rest', 'The rest of the plan'),
-    item('history', 'Plan history'),
-  ]
+  const item = (id, iconName, text, sub) => (document.getElementById(id) === null ? null
+    : h('li', null, h('a', { href: `#${id}` }, icon(PAGE_ICON.get(iconName)), text), sub))
+  const stepLink = s => h('li', null, h('a', { href: `#step-${s.n}` }, spaced([
+    h('span', { class: `kn ${kindClasses(stepKinds(s))[0]}` }, String(s.n)),
+    h('span', { class: 'st' }, s.title),
+    h('span', { class: 'kinds' }, spaced((stepKinds(s).length === 0 ? ['other'] : stepKinds(s)).map(kindIcon))),
+  ])))
+  const steps = v.plan.steps.length === 0 ? null : h('ul', { class: 'sub' }, v.plan.steps.map(stepLink))
+  const group = (name, label, items, cls) => {
+    const drawn = items.filter(i => i !== null)
+    return drawn.length === 0 ? null : [h('p', { class: 'lbl', id: `nav-${name}` }, label), h('ul', { class: cls, 'aria-labelledby': `nav-${name}` }, drawn)]
+  }
+  const kinds = group('kinds', 'Kinds of work', panelKinds(v).kinds.map(k => h('li', null, kindLabel(k.kind))), 'lg')
+  if (kinds !== null) kinds[0].classList.add('kinds-lbl')
   const nav = document.querySelector('nav')
-  nav.prepend(h('ul', null, top))
+  nav.prepend(...[
+    group('why', 'Why', [item('top', 'home', 'Overview'), item('ticket', 'ticket', 'Ticket')]),
+    group('plan', 'Plan', [item('plan', 'map', 'The plan'), item('design', 'layers', 'Design'), item('waves', 'branch', 'Build waves'),
+      item('steps', 'list', 'Steps', steps), item('criteria', 'grid', 'Criteria → steps')]),
+    group('review', 'Review', [item('decide', 'help', 'Decide'), item('risks', 'alert', 'Top risks')]),
+    group('detail', 'Detail', [item('rest', 'doc', 'The rest of the plan'), item('history', 'history', 'Plan history')]),
+    kinds,
+  ].filter(g => g !== null).flat())
   const links = [...nav.querySelectorAll('a')]
   const targets = links.map(a => document.getElementById(a.getAttribute('href').slice(1)))
   for (const t of targets) {

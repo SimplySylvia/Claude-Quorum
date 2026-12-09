@@ -1711,8 +1711,8 @@ need("$long" not in svg.text(), "the waves chart draws the whole title")
 # steps by number, as before.
 h3 = [norm(e.text()) for e in byid("step-1").elkids()[0].elkids() if e.tag == "h3"]
 need(h3 == ["1 $long"], "step 1's card heading %r" % h3)
-nav = [norm(a.text()) for a in doc.els("nav")[0].els("a") if a.attrs.get("href") == "#step-1"]
-need(nav == ["1. $long"], "step 1's nav link %r" % nav)
+nav = [norm(e.text()) for a in doc.els("nav")[0].els("a") if a.attrs.get("href") == "#step-1" for e in a.elkids() if e.attrs.get("class") == "st"]
+need(nav == ["$long"], "step 1's nav link title %r" % nav)
 waves = [norm(li.text()) for u in byid("waves").elkids() if u.tag == "ul" for li in u.elkids()]
 need(waves == ["wave 1: steps 1 and 4", "wave 2: step 2", "wave 3: step 3"], "the waves list %r" % waves)
 clean("waves", boxes, edges)
@@ -2552,10 +2552,22 @@ spans = [e for li in items[:1] for e in li.elkids() if e.tag == "span" and e.att
 need(len(open_) == 1 and len(spans) == 1 and norm(spans[0].text()).startswith("Writer named but not used ok-finding <img src=x onerror=") and not spans[0].elkids(),
      "round 1's open finding reads %r" % [norm(li.text()) for li in items])
 print("inert: history-finding")
+# The nav, outside main: step 1's item in the steps sub-list reads its number, then its title as text alone, with no
+# b or img element anywhere in the nav.
+nav = doc.els("nav")[0]
+sub = [u for u in nav.all("ul") if u.attrs.get("class") == "sub"]
+links = [a for u in sub for li in u.elkids() for a in li.elkids() if a.tag == "a" and a.attrs.get("href") == "#step-1"]
+kn = [e for a in links for e in a.elkids() if e.attrs.get("class", "").split()[:1] == ["kn"]]
+st = [e for a in links for e in a.elkids() if e.attrs.get("class") == "st"]
+need(len(sub) == 1 and len(links) == 1 and [e.text() for e in kn] == ["1"] and len(st) == 1
+     and st[0].text().startswith("ok-st <b>x</b> Add the CSV route ok-title <img src=x onerror=") and not st[0].elkids(),
+     "step 1's nav item reads %r" % [norm(a.text()) for a in links])
+need(not nav.els("b") and not nav.els("img"), "a b or img element in the nav")
+print("inert: nav-step-title")
 PY
     echo "$output"
     [ "$status" -eq 0 ]
-    [ "$(grep '^inert: ' <<< "$output" | tr '\n' ' ')" = "inert: waves-title inert: step-first inert: step-title inert: ticket-blue inert: ticket-amber inert: ticket-ttitle inert: commit inert: finding inert: req-title inert: matrix-step-title inert: matrix-req-title inert: history-finding " ]
+    [ "$(grep '^inert: ' <<< "$output" | tr '\n' ' ')" = "inert: waves-title inert: step-first inert: step-title inert: ticket-blue inert: ticket-amber inert: ticket-ttitle inert: commit inert: finding inert: req-title inert: matrix-step-title inert: matrix-req-title inert: history-finding inert: nav-step-title " ]
     grep '^inert: ' <<< "$output" | sed 's/^/# /' >&3
   done
 
@@ -2851,19 +2863,21 @@ navs = doc.els("nav")
 need(len(navs) == 1 and navs[0].attrs.get("aria-label") == "Plan sections", "want one nav named Plan sections")
 nav = navs[0]
 hrefs = [a.attrs.get("href") for a in nav.els("a")]
-need(hrefs == ["#ticket", "#plan", "#design", "#waves", "#step-1", "#step-2", "#step-3", "#step-4", "#criteria", "#decide",
-               "#risks", "#rest", "#history"], "nav links %r" % hrefs)
+need(hrefs == ["#top", "#ticket", "#plan", "#design", "#waves", "#steps", "#step-1", "#step-2", "#step-3", "#step-4", "#criteria",
+               "#decide", "#risks", "#rest", "#history"], "nav links %r" % hrefs)
 # A link's focus goes to its target's first child: a fold's summary, left in the Tab order (no tabindex on the
-# details), or a section's h2 with tabindex -1.
+# details), or a section's h2 (h3 for the steps) with tabindex -1; the header (#top) is focused itself, with tabindex -1.
 for h in hrefs:
     t = byid(h[1:])
     f = t.elkids()[0]
     if t.tag == "details":
         need("tabindex" not in t.attrs and f.tag == "summary" and "tabindex" not in f.attrs, "%s's summary is out of the Tab order" % h)
+    elif t.tag == "header":
+        need(h == "#top" and t.attrs.get("tabindex") == "-1", "%s is not focusable as a target" % h)
     else:
-        need(f.tag == "h2" and f.attrs.get("tabindex") == "-1", "%s's heading is not focusable as a target" % h)
+        need(f.tag == ("h3" if h == "#steps" else "h2") and f.attrs.get("tabindex") == "-1", "%s's heading is not focusable as a target" % h)
 texts = [norm(a.text()) for a in nav.els("a")]
-need(texts[4] == "1. Add the CSV route" and texts[1] == "The plan", "nav link texts %r" % texts)
+need(texts[6] == "1 Add the CSV route backend" and texts[2] == "The plan" and texts[0] == "Overview", "nav link texts %r" % texts)
 need(norm(byid("step-1").elkids()[0].els("h3")[0].text()) == "1 Add the CSV route", "step 1's h3 reads %r" % norm(byid("step-1").elkids()[0].els("h3")[0].text()))
 buttons = nav.els("button")
 need([(b.attrs.get("type"), norm(b.text())) for b in buttons] == [("button", "Expand all"), ("button", "Collapse all")], "buttons")
@@ -3222,9 +3236,15 @@ if (mode === 'tab') {
   }
   await followEnter('#history')
   await until('#history', L('smoke: after following #history'))
+  // Following the skip link scrolls main, which opens with the ticket card, into view: no target holds main, so the
+  // Scrolled rule gives #ticket, the first link inside main.
   await js(`document.querySelector('a.skip').focus(); 0`)
   await enter()
-  await until(first, L('smoke: after following the skip link to #main'))
+  await settle()
+  if (await until('#ticket', L('smoke: after following the skip link to #main'))) {
+    const s = await scrolled()
+    if (s !== '#ticket') fails.push(L(`smoke: after following the skip link to #main, the Scrolled rule gives ${s}, not #ticket (${await where()})`))
+  }
 } else if (mode === 'scroll') {
   // Every named region in main whose content is wider than it is the element that scrolls: nothing inside it scrolls
   // instead, and with focus on it ArrowRight moves its own scrollLeft.
@@ -3843,6 +3863,134 @@ PY
   probe "$TICKET_JS" > "$BATS_TEST_TMPDIR/p.json"
   probe_py "$BATS_TEST_TMPDIR/p.json" <<'PY'
 need(R == {"card": None, "ticket": False}, "a ticket card with no ticket.md: %r" % R)
+print("ok")
+PY
+}
+
+# NAV_JS: the nav card, each group label and its list (links with their icons, or the kinds legend), the steps
+# sub-list, the marked link and an unmarked one, and the order of the nav's children.
+NAV_JS="$PROBE_JS"$'\n'$(cat <<'JS'
+const nav = document.querySelector('nav[aria-label="Plan sections"]')
+const ic = e => (e === null ? null : e.getAttribute('data-icon'))
+const linkOf = a => [a.getAttribute('href'), tx(a), ic(a.querySelector(':scope > [data-icon]')), document.getElementById(a.getAttribute('href').slice(1)) !== null]
+const plain = a => a && st(a, 'borderLeftWidth', 'borderLeftStyle', 'borderLeftColor', 'backgroundColor', 'color', 'paddingTop', 'paddingLeft', 'borderTopRightRadius', 'borderTopLeftRadius', 'textDecorationLine', 'display')
+return {
+  card: st(nav, 'backgroundColor', 'borderTopLeftRadius', 'borderBottomRightRadius', 'borderTopColor', 'borderTopWidth', 'paddingTop', 'paddingLeft', 'fontSize'),
+  order: [...nav.children].map(e => e.localName + (e.className ? '.' + e.className.split(' ').join('.') : '')),
+  groups: [...nav.querySelectorAll(':scope > p.lbl')].map(p => {
+    const ul = p.nextElementSibling
+    const lg = ul !== null && ul.classList.contains('lg')
+    return { id: p.id, text: tx(p), ...st(p, 'fontSize', 'textTransform', 'letterSpacing', 'color'),
+      list: ul && ul.localName, labelledBy: ul && ul.getAttribute('aria-labelledby'),
+      links: lg ? null : [...ul.querySelectorAll(':scope > li > a')].map(linkOf),
+      kinds: lg ? [...ul.querySelectorAll(':scope > li')].map(li => { const i = li.querySelector('[data-icon]')
+        return [tx(li), ic(i), i && getComputedStyle(i).color, li.querySelector('a') !== null, getComputedStyle(li).color] }) : null }
+  }),
+  subIn: [...nav.querySelectorAll('ul.sub')].map(u => u.parentElement.querySelector(':scope > a').getAttribute('href')),
+  sub: [...nav.querySelectorAll('ul.sub > li > a')].map(a => {
+    const kn = a.querySelector(':scope > span.kn'), t = a.querySelector(':scope > span.st')
+    return { href: a.getAttribute('href'), text: tx(a), kn: tx(kn), knCls: kn && kn.className, knColor: kn && getComputedStyle(kn).color, knWeight: kn && getComputedStyle(kn).fontWeight,
+      title: t && t.textContent, titleKids: t && t.children.length, fontSize: getComputedStyle(a).fontSize, grid: getComputedStyle(a).gridTemplateColumns.split(' ').length,
+      kinds: [...a.querySelectorAll(':scope > span.kinds > span.kind')].map(k => [k.className, ic(k.querySelector('[data-icon]')), tx(k.querySelector('.sr-only')), getComputedStyle(k.querySelector('[data-icon]')).color]) }
+  }),
+  current: [...nav.querySelectorAll('a[aria-current="true"]')].map(a => { const i = a.querySelector('[data-icon]'); return [a.getAttribute('href'), plain(a), i && getComputedStyle(i).color] }),
+  other: plain(nav.querySelector('a[href="#design"]')),
+  buttons: [...nav.querySelectorAll(':scope > .nav-buttons > button')].map(b => tx(b)),
+}
+JS
+)
+
+# NAV_CHECK: python for probe_py on NAV_JS JSON, given the groups as JSON in argv 2: each [label, [[href, text,
+# icon], ...]], the kinds legend as [label, [[name, icon, kind colour], ...]], and in argv 3 the steps sub-list as
+# [[href, number, class, colour, title, [[class, icon, name], ...]], ...].
+NAV_CHECK=$(cat <<'PY'
+want, sub = json.loads(sys.argv[2]), json.loads(sys.argv[3])
+# A card (mockup.html:241): the card #171a20, radius 12px, padded 14px 8px, 14px text, edged in #687488 for the
+# mockup #2a2f37 (rd.md requirement 17).
+c = R["card"]
+need((hexof(c["backgroundColor"]), c["borderTopLeftRadius"], c["borderBottomRightRadius"], c["paddingTop"], c["paddingLeft"], c["fontSize"]) == ("#171a20", "12px", "12px", "14px", "8px", "14px"), "nav card %r" % c)
+need((hexof(c["borderTopColor"]), c["borderTopWidth"]) == ("#687488", "1px"), "nav card border %r" % c)
+got = []
+for g in R["groups"]:
+    # Each label uppercase 11.5px, .07em apart, muted (mockup.html:243), naming the list after it.
+    need((g["fontSize"], g["textTransform"], g["letterSpacing"], hexof(g["color"])) == ("11.5px", "uppercase", "0.805px", "#a3aab3"), "label %r" % g)
+    need(g["id"] and g["list"] == "ul" and g["labelledBy"] == g["id"], "label %r does not name the list after it" % g)
+    if g["kinds"] is None:
+        need(all(l[3] for l in g["links"]), "a link to an absent target in %r" % g)
+        got.append([g["text"], [l[:3] for l in g["links"]]])
+    else:
+        # Kinds of work: each kind as text, not a link, muted, its icon in its colour.
+        need(not [k for k in g["kinds"] if k[3] or hexof(k[4]) != "#a3aab3"], "a kind is a link or not muted: %r" % g["kinds"])
+        got.append([g["text"], [[k[0], k[1], hexof(k[2])] for k in g["kinds"]]])
+need(got == want, "nav groups %r" % got)
+kinds = [g for g in R["groups"] if g["kinds"] is not None]
+lists = [o for o in R["order"] if o.startswith("ul")]
+need(R["order"][:2 * len(want)] == [x for g in want for x in (("p.lbl.kinds-lbl", "ul.lg") if g[0] == "Kinds of work" else ("p.lbl", "ul"))], "nav children %r" % R["order"])
+need(R["order"][2 * len(want):] == ["div.nav-buttons", "p.sr-only"] and R["buttons"] == ["Expand all", "Collapse all"], "after the groups %r, buttons %r" % (R["order"], R["buttons"]))
+# The steps sub-list under the Steps link: the number in its first kind colour, bold; the whole title; the kind icons
+# with their names; 13px in three grid columns (mockup.html:247-248).
+need(R["subIn"] == ["#steps"], "the sub-list sits under %r" % R["subIn"])
+rows = [[s["href"], s["kn"], s["knCls"], hexof(s["knColor"]), s["title"], [k[:3] for k in s["kinds"]]] for s in R["sub"]]
+need(rows == sub, "steps sub-list %r" % rows)
+need(not [s for s in R["sub"] if s["titleKids"] != 0 or s["knWeight"] != "700" or s["fontSize"] != "13px" or s["grid"] != 3], "a step link %r" % R["sub"])
+KIND = {"k-frontend": "#c58af9", "k-backend": "#56b6c2", "k-data": "#f78c6c", "k-ci": "#e8b04b", "k-docs": "#9aa4ae", "k-other": "#b0b7c3"}
+need(not [s for s in R["sub"] for k in s["kinds"] if hexof(k[3]) != KIND[k[0].split()[-1]]], "a step kind icon not in its colour %r" % R["sub"])
+# The current link on load is Overview: a 2px #8ab4f8 left border on the card2 #1d2128, text #e6e8eb and its icon in
+# the link colour (mockup.html:244-246, :345); another link keeps a transparent 2px border, muted, unfilled.
+need(len(R["current"]) == 1 and R["current"][0][0] == "#top", "current %r" % R["current"])
+cur = R["current"][0][1]
+need((cur["borderLeftWidth"], cur["borderLeftStyle"], hexof(cur["borderLeftColor"]), hexof(cur["backgroundColor"]), hexof(cur["color"]), hexof(R["current"][0][2]))
+     == ("2px", "solid", "#8ab4f8", "#1d2128", "#e6e8eb", "#8ab4f8"), "the current link %r" % R["current"])
+o = R["other"]
+need((o["borderLeftWidth"], o["borderLeftStyle"], hexof(o["borderLeftColor"]), hexof(o["backgroundColor"]), hexof(o["color"])) == ("2px", "solid", "transparent", "transparent", "#a3aab3"), "a link not current %r" % o)
+need((o["paddingTop"], o["paddingLeft"], o["borderTopLeftRadius"], o["borderTopRightRadius"], o["textDecorationLine"], o["display"]) == ("4px", "10px", "0px", "6px", "none", "block"), "a link %r" % o)
+print("ok")
+PY
+)
+
+@test "the nav is grouped why plan review detail with a kinds of work legend" {
+  needs_chrome
+  needs_node
+  # The demo: every section, with a ticket; kinds backend, docs and tests (k-other).
+  use_demo
+  render
+  [ "$status" -eq 0 ]
+  probe "$NAV_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" '[["Why", [["#top", "Overview", "house"], ["#ticket", "Ticket", "ticket"]]],
+    ["Plan", [["#plan", "The plan", "map"], ["#design", "Design", "layers"], ["#waves", "Build waves", "git-branch"],
+      ["#steps", "Steps", "list-checks"], ["#criteria", "Criteria → steps", "grid-3x3"]]],
+    ["Review", [["#decide", "Decide", "circle-question-mark"], ["#risks", "Top risks", "triangle-alert"]]],
+    ["Detail", [["#rest", "The rest of the plan", "file-text"], ["#history", "Plan history", "history"]]],
+    ["Kinds of work", [["backend", "server", "#56b6c2"], ["docs", "book", "#9aa4ae"], ["tests", "shapes", "#b0b7c3"]]]]' \
+    '[["#step-1", "1", "kn k-backend", "#56b6c2", "Replace the legacy writer with an export command", [["kind k-backend", "server", "backend"]]],
+      ["#step-2", "2", "kn k-backend", "#56b6c2", "Quote every field", [["kind k-backend", "server", "backend"]]],
+      ["#step-3", "3", "kn k-other", "#b0b7c3", "Tests for quoting and the empty file", [["kind k-other", "shapes", "tests"]]],
+      ["#step-4", "4", "kn k-docs", "#9aa4ae", "The README names export", [["kind k-docs", "book", "docs"]]]]' <<< "$NAV_CHECK"
+  # The visuals fixture: a two-kind step numbered in its first kind with both icons; no Decide or Top risks, so no
+  # Review group, and six kinds.
+  use_visuals
+  render
+  [ "$status" -eq 0 ]
+  probe "$NAV_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" <<'PY'
+groups = [g["text"] for g in R["groups"]]
+need("Review" not in groups and groups[:2] == ["Why", "Plan"] and groups[-1] == "Kinds of work", "visuals groups %r" % groups)
+k = [x[0] for x in R["groups"][-1]["kinds"]]
+need(k == ["frontend", "backend", "data", "ci", "docs", "other"], "visuals kinds %r" % k)
+s1 = R["sub"][0]
+need((s1["kn"], s1["knCls"], [x[:3] for x in s1["kinds"]]) == ("1", "kn k-frontend", [["kind k-frontend", "monitor", "frontend"], ["kind k-backend", "server", "backend"]]), "step 1 %r" % s1)
+print("ok")
+PY
+  # render-plan with no ticket: Why holds Overview alone.
+  SLUG=report-csv T="$WORK/.tasks/report-csv" PAGE="$WORK/.tasks/report-csv/plan.html"
+  rm "$T/ticket.md"
+  render
+  [ "$status" -eq 0 ]
+  probe "$NAV_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" <<'PY'
+g = R["groups"][0]
+need((g["text"], [l[:3] for l in g["links"]]) == ("Why", [["#top", "Overview", "house"]]), "Why with no ticket %r" % g)
+need(not [l for x in R["groups"] if x["links"] for l in x["links"] if l[0] == "#ticket"], "a Ticket link with no ticket")
 print("ok")
 PY
 }
