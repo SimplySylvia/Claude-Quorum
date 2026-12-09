@@ -356,6 +356,26 @@ th, td { border: 1px solid var(--border-control); padding: 0.25rem 0.5rem; text-
 #risks > summary { margin: 0 0 16px; }
 .section-list { margin: 0.5rem 0; padding-left: 1.25rem; }
 .section-list > li > :first-child { margin-top: 0; }
+/* The rest, Plan history and the footer (mockup.html:94-101, :175-179, :221-224, :284-290): each fold 32px below
+   the last; the rest a grid of plain callouts; the history a timeline whose rounds are marked by a ring on the line,
+   --border-parallel being the page colour nearest the mockup's ring; the footer muted over a line. */
+#rest, #history { margin: 32px 0 0; }
+#rest > summary, #history > summary { padding: 6px 0; }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 16px; margin: 12px 0 0; }
+.grid2 > .callout { margin: 0; }
+ol.history { list-style: none; margin: 4px 0 0 10px; padding: 0; border-left: 2px solid var(--border-line); }
+.hround { position: relative; padding: 0 0 20px 22px; }
+.hround::before { content: ""; position: absolute; left: -9px; top: 5px; width: 16px; height: 16px; border-radius: 50%; background: var(--bg-page); border: 2px solid var(--border-parallel); box-sizing: border-box; }
+.hround .hr { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.hround h3 { font-size: 15px; font-weight: 600; }
+.hblock { margin-top: 8px; }
+.hblock .lbl { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--fg-muted); margin: 0 0 4px; }
+.hblock ul { margin: 0; padding-left: 18px; }
+.hblock li + li { margin-top: 4px; }
+.hblock .md > p { margin: 0; }
+.hblock .gloss { margin: 0; }
+.hblock .prior { color: var(--fg-muted); font-size: 13.5px; margin: 2px 0 0; }
+.foot { color: var(--fg-muted); font-size: 13px; margin: 48px 0 0; border-top: 1px solid var(--border-line); padding-top: 16px; }
 #file-panel { margin: 1.5rem 0 0; background: var(--bg-card); border: 1px solid var(--border-control); border-radius: 8px; padding: 0.75rem 1rem; }
 #file-panel h2 { margin: 0 0 0.25rem; }
 #file-panel p { margin: 0 0 0.25rem; }

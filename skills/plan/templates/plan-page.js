@@ -8,6 +8,9 @@
 
 const data = JSON.parse(document.getElementById('plan-data').textContent)
 
+// Each plan review round's survivors text, by round number.
+const reviewRounds = data.survivors.map(s => ({ n: s.round, survivors: s.text }))
+
 const view = planViewOf({
   slug: data.slug,
   plan: data.plan ?? '',
@@ -15,7 +18,7 @@ const view = planViewOf({
   ticket: data.ticket,
   files: parseFileList(data.files ?? '')?.files ?? null,
   requirements: parseRequirements(data.rd ?? ''),
-  rounds: data.survivors.map(s => ({ n: s.round, survivors: s.text })),
+  rounds: reviewRounds,
   current: data.current,
   roots: data.roots,
 })
@@ -682,8 +685,7 @@ function stepBody(v, s) {
       g.tests.map(t => [h('p', { class: 'name' }, spaced([t.name, ...t.reqs.map(reqLink)])),
         h('p', { class: 'why' }, 'Asserts ', testCell(t.asserts), '. Fails without the change: ', testCell(t.whyFails), '.')]))))),
     findings.length === 0 ? null : group('review', 'sec', 'message', `Review, round ${data.current}`, h('ul', { class: 'finds' }, apart(findings.map(f =>
-      h('li', null, h('span', { class: `tag ${f.tag === 'IMPORTANT' ? 'red' : f.tag === 'NIT' ? 'amber' : ''}`.trim() },
-        [f.tag.toLowerCase(), f.id].filter(x => x !== undefined).join(' ')), ' ', h('span', null, f.title)))))),
+      h('li', null, findingTag(f.tag, f.id), ' ', h('span', null, f.title)))))),
     commit === null ? null : group('commit', 'sec', 'commit', 'Commit', box('planned commit · the builder may deviate', commit))))
 }
 
@@ -897,34 +899,49 @@ function risks(v) {
       r.steps.flatMap(n => [' ', h('a', { href: `#step-${n}` }, `(step ${n})`)]))))))
 }
 
+// The rest (mockup.html:1166-1167): closed, its count naming the parts, each part a plain callout of its list in an
+// auto-fit grid.
 function theRest(v) {
   const parts = [['Docs', v.plan.docs], ['Accessibility', v.plan.accessibility], ['Security', v.plan.security],
     ['Lessons', v.plan.lessons], ['Checks changes', v.plan.checksChanges]].filter(([, list]) => list.length > 0)
   if (parts.length === 0) return null
-  return fold('rest', 'The rest of the plan', false, parts.map(([name, list]) => [h('h3', null, name), mdList(list, name)]))
+  return fold('rest', [icon(PAGE_ICON.get('doc')), 'The rest of the plan ', h('span', { class: 'count' }, 'docs · accessibility · security · lessons')], false,
+    h('div', { class: 'grid2' }, parts.map(([name, list]) => h('div', { class: 'callout plain' }, h('h3', null, name), mdList(list, name)))))
 }
 
-// Plan history: an h3 per Changes round with its bullets as Markdown, each named `Changes in round <N>, bullet <i>`,
-// then each review round's findings line as text.
+// A finding's tag, its severity a word as well as a colour: `important L1` red, `nit P5` amber, a pre-existing one
+// plain; a finding whose tag isn't known (null) shows its bare ID in blue.
+function findingTag(tag, id) {
+  if (tag === null) return h('span', { class: 'tag blue' }, id)
+  const cls = tag === 'IMPORTANT' ? 'red' : tag === 'NIT' ? 'amber' : ''
+  return h('span', { class: `tag ${cls}`.trim() }, [tag.toLowerCase(), id].filter(x => x !== undefined).join(' '))
+}
+
+// Each review state's label in the history.
+const REVIEW_LABEL = Object.freeze({ found: 'What the reviewers found', open: 'Still open after review', unreviewed: 'Not reviewed yet' })
+
+// Plan history (mockup.html:1169-1180): closed, a timeline of planHistory's rounds. Each round's heading and gloss;
+// What changed, each bullet as Markdown named `Changes in round <N>, bullet <i>` with a tag per finding it answers;
+// then the round's review: its findings, each tag and title as text, or `Nothing.`; or `Not reviewed yet`.
 function history(v) {
-  const rows = historyRows(v)
-  if (rows.length === 0) return null
-  const kids = []
-  let list = null
-  let round = ''
-  for (const r of rows) {
-    if (r.kind === 'changes') {
-      round = r.text
-      list = h('ul', { class: 'section-list' })
-      kids.push(h('h3', null, r.text), list)
-    } else if (r.kind === 'bullet' && list !== null) {
-      list.append(markdown(h('li'), r.text, `${round}, bullet ${list.children.length + 1}`))
-    } else {
-      list = null
-      kids.push(h('p', null, r.text))
-    }
-  }
-  return fold('history', 'Plan history', false, kids)
+  const rounds = planHistory(v, reviewRounds, data.current)
+  if (rounds.length === 0) return null
+  const block = (label, ...kids) => h('div', { class: 'hblock' }, h('p', { class: 'lbl' }, label), kids)
+  const answers = c => c.answers.length === 0 ? null : h('p', { class: 'prior' }, 'Answers ', spaced(c.answers.map(a => findingTag(a.tag, a.id))))
+  return fold('history', [icon(PAGE_ICON.get('history')), 'Plan history ', h('span', { class: 'count' }, `${plural(data.current, 'round')} of review`)], false,
+    h('ol', { class: 'history' }, rounds.map(r => h('li', { class: 'hround' },
+      h('div', { class: 'hr' }, spaced([h('h3', null, `Round ${r.n}`),
+        h('span', { class: 'count' }, r.n === 1 ? 'the planner\'s first draft' : `revised to answer round ${r.n - 1}`)])),
+      r.changes.length === 0 ? null : block('What changed', h('ul', null, r.changes.map((c, i) =>
+        h('li', null, spaced([markdown(h('div', { class: 'md' }), c.text, `Changes in round ${r.n}, bullet ${i + 1}`), answers(c)].filter(x => x !== null)))))),
+      r.review === 'unreviewed' ? block(REVIEW_LABEL.unreviewed) : block(REVIEW_LABEL[r.review], r.findings.length === 0
+        ? h('p', { class: 'gloss' }, 'Nothing.')
+        : h('ul', null, r.findings.map(f => h('li', null, findingTag(f.tag, f.id), ' ', h('span', null, f.title)))))))))
+}
+
+// The footer (mockup.html:1181): the page is read-only, and which save of plan.md it was drawn from.
+function footer() {
+  return h('p', { class: 'foot' }, `Read-only. Generated from .tasks/${data.slug}/plan.md when it was saved (round ${Math.max(data.current, 1)}). Notes and approval happen in Claude Code.`)
 }
 
 // ---- The file panel, after main: the planned files' counts, their kinds as a bar and a chip each, and their tree.
@@ -1167,7 +1184,7 @@ document.getElementById('title').textContent = pageTitle
 document.title = pageTitle
 drawHeader(view)
 document.getElementById('main').append(...[ticketCard(view), thePlan(view), criteria(view), decide(view), risks(view),
-  theRest(view), history(view)].filter(x => x !== null))
+  theRest(view), history(view), footer()].filter(x => x !== null))
 const panel = filePanel(view)
 if (panel !== null) {
   document.getElementById('main').after(panel)

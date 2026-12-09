@@ -2535,10 +2535,17 @@ th = [e for e in byid("req-1").elkids() if e.tag == "th"]
 need(len(th) == 1 and norm(th[0].text()).startswith("A CSV route ok-req <img src=x onerror=") and not th[0].elkids(),
      "R1's matrix row header %r" % [norm(e.text()) for e in th])
 print("inert: matrix-req-title")
+# Plan history: round 1 still open after review, its first finding title as text alone.
+open_ = [b for b in byid("history").all("div") if b.attrs.get("class") == "hblock" and norm(b.elkids()[0].text()) == "Still open after review"]
+items = [li for b in open_ for u in b.elkids() if u.tag == "ul" for li in u.elkids()]
+spans = [e for li in items[:1] for e in li.elkids() if e.tag == "span" and e.attrs.get("class") is None]
+need(len(open_) == 1 and len(spans) == 1 and norm(spans[0].text()).startswith("Writer named but not used ok-finding <img src=x onerror=") and not spans[0].elkids(),
+     "round 1's open finding reads %r" % [norm(li.text()) for li in items])
+print("inert: history-finding")
 PY
     echo "$output"
     [ "$status" -eq 0 ]
-    [ "$(grep '^inert: ' <<< "$output" | tr '\n' ' ')" = "inert: waves-title inert: step-first inert: step-title inert: ticket-blue inert: ticket-amber inert: ticket-ttitle inert: commit inert: finding inert: req-title inert: matrix-step-title inert: matrix-req-title " ]
+    [ "$(grep '^inert: ' <<< "$output" | tr '\n' ' ')" = "inert: waves-title inert: step-first inert: step-title inert: ticket-blue inert: ticket-amber inert: ticket-ttitle inert: commit inert: finding inert: req-title inert: matrix-step-title inert: matrix-req-title inert: history-finding " ]
     grep '^inert: ' <<< "$output" | sed 's/^/# /' >&3
   done
 
@@ -2641,9 +2648,9 @@ heads = [(e.tag, norm(e.text())) for e in doc.all() if e.tag in ("h1", "h2", "h3
 want = [("h1", "Export the report as CSV"), ("h2", "github · octo/app#12 Export the report as CSV"), ("h2", "The plan"), ("h3", "Design"), ("h3", "Build waves"),
         ("h3", "Steps"), ("h3", "1 Add the CSV route"), ("h3", "2 Use the writer"), ("h3", "3 Name the columns"),
         ("h3", "4 Document the route step-four-control"), ("h2", "Ticket criteria → requirements → steps"),
-        ("h2", "What you need to decide"), ("h2", "Top risks 3"), ("h2", "The rest of the plan"),
+        ("h2", "What you need to decide"), ("h2", "Top risks 3"), ("h2", "The rest of the plan docs · accessibility · security · lessons"),
         ("h3", "Docs"), ("h3", "Accessibility"), ("h3", "Security"), ("h3", "Lessons"), ("h3", "Checks changes"),
-        ("h2", "Plan history"), ("h3", "Changes in round 2"), ("h2", "Files")]
+        ("h2", "Plan history 1 round of review"), ("h3", "Round 1"), ("h3", "Round 2"), ("h2", "Files")]
 need(heads == want, "headings %r" % heads)
 # The sections themselves, in main in that order, then the file panel after main.
 order = [e.attrs.get("id") for e in MAIN.all() if e.attrs.get("id") in ("ticket", "plan", "steps", "criteria", "decide", "risks", "files", "rest", "history")]
@@ -2760,10 +2767,14 @@ need(sub == {"Docs": ["docs/export.md: the CSV route and its columns."],
              "Lessons": ["A writer that joined fields by hand broke on commas (history.md)."],
              "Checks changes": [".github/workflows/ci.yml: runs the new test file."]}, "rest %r" % sub)
 hist = byid("history")
-need([norm(e.text()) for e in hist.els("h3")] == ["Changes in round 2"], "history rounds")
-need([norm(li.text()) for li in hist.els("li")] == ["Step 2: the writer quotes every field (answers L1)",
-     "Tests: the empty report is covered, history-positive-control (answers T2)"], "history bullets %r" % [norm(li.text()) for li in hist.els("li")])
-need("Round 1 findings: L1, T2" in norm(hist.text()), "no round 1 finding IDs")
+need([norm(e.text()) for e in hist.all("h3")] == ["Round 1", "Round 2"], "history rounds %r" % [norm(e.text()) for e in hist.all("h3")])
+rounds = [r for o in hist.elkids() if o.tag == "ol" for r in o.elkids()]
+got = [[norm(b.elkids()[0].text())] + [norm(li.text()) for u in b.elkids() if u.tag == "ul" for li in u.elkids()]
+       for r in rounds for b in r.elkids() if b.attrs.get("class") == "hblock"]
+need(got == [["Still open after review", "important L1 Writer named but not used", "important T2 Empty report untested"],
+             ["What changed", "Step 2: the writer quotes every field (answers L1) Answers important L1",
+              "Tests: the empty report is covered, history-positive-control (answers T2) Answers important T2"], ["Not reviewed yet"]],
+     "history blocks %r" % got)
 PY
   # Without a ticket: one band of every requirement.
   rm "${T:?}/ticket.md"
@@ -5101,6 +5112,164 @@ PY
     ["A script outside the repo that imports app/legacy_csv.py would break. (step 1) (step 2)", [["#step-1", "(step 1)"], ["#step-2", "(step 2)"]]]]' <<< "$RISKS_CHECK"
 }
 
+# HISTORY_JS: the rest fold, its heading, count and grid of callouts; the history fold, its heading and count, the
+# timeline and each round: its marker, heading, gloss and blocks with their tags; and the footer.
+HISTORY_JS="$PROBE_JS"$'\n'$(cat <<'JS'
+const kids = e => [...e.children].map(k => k.localName + (k.className ? "." + k.className.split(" ").join(".") : ""))
+const fold = id => {
+  const d = document.getElementById(id)
+  const h2 = d && d.querySelector(":scope > summary > h2")
+  const ic = h2 && h2.querySelector(":scope > [data-icon]")
+  const n = h2 && h2.querySelector(":scope > span.count")
+  return d && { tag: d.localName, open: d.open, inMain: d.parentElement.id === "main", kids: kids(d), ...st(d, "marginTop"),
+    h2: h2 && { text: tx(h2), icon: ic && ic.getAttribute("data-icon"), iconFirst: h2.firstElementChild === ic, ...st(h2, "fontSize", "fontWeight") },
+    count: n && { text: tx(n), ...st(n, "fontSize", "color") } }
+}
+const tag = t => ({ cls: t.className, text: tx(t), ...st(t, "color", "borderTopColor", "backgroundColor") })
+const grid = document.querySelector("#rest > div.grid2")
+const ol = document.querySelector("#history > ol.history")
+const main = document.getElementById("main")
+const foot = main.querySelector(":scope > p.foot")
+return {
+  rest: fold("rest"),
+  grid: grid && { ...st(grid, "display", "gridTemplateColumns", "columnGap", "rowGap"), parts: [...grid.children].map(c => ({
+    cls: c.className, h3: tx(c.querySelector(":scope > h3")), items: [...c.querySelectorAll(":scope > ul > li")].map(tx),
+    ...st(c, "backgroundColor", "borderTopColor", "borderTopWidth", "borderTopLeftRadius", "paddingTop", "paddingLeft", "marginTop", "marginBottom") })) },
+  history: fold("history"),
+  ol: ol && { ...st(ol, "listStyleType", "marginTop", "marginLeft", "paddingLeft", "borderLeftWidth", "borderLeftStyle", "borderLeftColor"),
+    rounds: [...ol.children].map(li => {
+      const hr = li.querySelector(":scope > div.hr")
+      const h3 = hr && hr.querySelector(":scope > h3")
+      const gl = hr && hr.querySelector(":scope > span.count")
+      const dot = getComputedStyle(li, "::before")
+      return { tag: li.localName, cls: li.className, ...st(li, "paddingLeft", "paddingBottom"),
+        dot: { content: dot.content, width: dot.width, height: dot.height, radius: dot.borderTopLeftRadius, border: dot.borderTopWidth, borderColor: dot.borderTopColor, bg: dot.backgroundColor },
+        hr: hr && st(hr, "display"), h3: h3 && { text: tx(h3), ...st(h3, "fontSize", "fontWeight") }, gloss: gl && { text: tx(gl), ...st(gl, "color") },
+        blocks: [...li.querySelectorAll(":scope > div.hblock")].map(b => {
+          const lbl = b.querySelector(":scope > p.lbl"), none = b.querySelector(":scope > p.gloss")
+          return { kids: kids(b), lbl: lbl && { text: tx(lbl), ...st(lbl, "fontSize", "textTransform", "letterSpacing", "color") },
+            items: [...b.querySelectorAll(":scope > ul > li")].map(i => ({ text: tx(i), tags: [...i.querySelectorAll("span.tag")].map(tag) })),
+            none: none && tx(none) }
+        }) }
+    }) },
+  foot: foot && { last: main.lastElementChild === foot, text: tx(foot), ...st(foot, "color", "fontSize", "marginTop", "borderTopWidth", "borderTopStyle", "borderTopColor", "paddingTop") },
+}
+JS
+)
+
+# HISTORY_CHECK: python for probe_py on HISTORY_JS JSON, given as argv 2 on as JSON the expected rest parts, grid
+# columns, history count, rounds and footer.
+HISTORY_CHECK=$(cat <<'PY'
+want = json.loads(sys.argv[2])
+# Each fold: closed, in main, 32px below the section before it, its h2 18px 600 led by its icon, the count 14px muted
+# (mockup.html:221-224, :1047, :1167, :1180).
+def fold(name, icon, title, count, body):
+    d = R[name]
+    need(d is not None and (d["tag"], d["open"], d["inMain"], d["kids"], d["marginTop"]) == ("details", False, True, ["summary", body], "32px"), "%s fold %r" % (name, d))
+    h = d["h2"]
+    need(h is not None and (h["text"], h["icon"], h["iconFirst"], h["fontSize"], h["fontWeight"]) == ("%s %s" % (title, count), icon, True, "18px", "600"), "%s heading %r" % (name, h))
+    c = d["count"]
+    need(c is not None and (c["text"], c["fontSize"], hexof(c["color"])) == (count, "14px", "#a3aab3"), "%s count %r" % (name, c))
+fold("rest", "file-text", "The rest of the plan", "docs · accessibility · security · lessons", "div.grid2")
+# The rest: a grid of auto-fit 320px columns 16px apart (mockup.html:175), each part a plain callout with no margin:
+# the card #171a20 edged 1px in #687488 for the mockup #2a2f37, radius 10px, padded 16px 20px (mockup.html:94, :97, :176).
+g = R["grid"]
+need(g is not None and (g["display"], g["columnGap"], g["rowGap"]) == ("grid", "16px", "16px"), "rest grid %r" % g)
+cols = [c for c in g["gridTemplateColumns"].split() if c != "0px"]
+need(len(cols) == want["cols"] and len(set(cols)) == 1 and float(cols[0][:-2]) >= 320, "rest columns %r, want %d" % (g["gridTemplateColumns"], want["cols"]))
+for p in g["parts"]:
+    need(p["cls"] == "callout plain", "rest part class %r" % p["cls"])
+    need((hexof(p["backgroundColor"]), hexof(p["borderTopColor"]), p["borderTopWidth"], p["borderTopLeftRadius"], p["paddingTop"], p["paddingLeft"], p["marginTop"], p["marginBottom"])
+         == ("#171a20", "#687488", "1px", "10px", "16px", "20px", "0px", "0px"), "rest part style %r" % p)
+need([[p["h3"], p["items"]] for p in g["parts"]] == want["rest"], "rest parts %r" % [[p["h3"], p["items"]] for p in g["parts"]])
+fold("history", "history", "Plan history", want["count"], "ol.history")
+# The timeline: no markers, 4px above, 10px in, a 2px #687488 line on its left (mockup.html:284).
+o = R["ol"]
+need(o is not None and (o["listStyleType"], o["marginTop"], o["marginLeft"], o["paddingLeft"], o["borderLeftWidth"], o["borderLeftStyle"], hexof(o["borderLeftColor"]))
+     == ("none", "4px", "10px", "0px", "2px", "solid", "#687488"), "history list %r" % o)
+# A severity tag in its colours: important red, a nit amber, an unknown tag blue (mockup.html:1176-1178).
+TAGS = {"tag red": ("#ffb4ab", "#bf5353", "#2a1414"), "tag amber": ("#f2cc8f", "#92712c", "#241d10"), "tag blue": ("#9cc3ff", "#4574ba", "#111b2a")}
+got = []
+for r in o["rounds"]:
+    # Each round: padded 22px in and 20px below, its marker a 16px circle edged 2px in #6cb6ff, the mockup #6ea2ff,
+    # on the page; the heading 600 15px beside its muted gloss (mockup.html:285-289).
+    need((r["tag"], r["cls"], r["paddingLeft"], r["paddingBottom"]) == ("li", "hround", "22px", "20px"), "round %r" % r)
+    d = r["dot"]
+    need((d["width"], d["height"], d["radius"], d["border"], hexof(d["borderColor"]), hexof(d["bg"])) == ("16px", "16px", "50%", "2px", "#6cb6ff", "#0f1115"), "round marker %r" % d)
+    need(r["hr"] == {"display": "flex"} and r["h3"] is not None and (r["h3"]["fontSize"], r["h3"]["fontWeight"]) == ("15px", "600"), "round heading %r" % r["h3"])
+    need(r["gloss"] is not None and hexof(r["gloss"]["color"]) == "#a3aab3", "round gloss %r" % r["gloss"])
+    blocks = []
+    for b in r["blocks"]:
+        l = b["lbl"]
+        need(l is not None and (l["fontSize"], l["textTransform"], l["letterSpacing"], hexof(l["color"])) == ("12px", "uppercase", "0.72px", "#a3aab3"), "block label %r" % l)
+        for i in b["items"]:
+            for t in i["tags"]:
+                need(t["cls"] in TAGS and (hexof(t["color"]), hexof(t["borderTopColor"]), hexof(t["backgroundColor"])) == TAGS[t["cls"]], "tag %r" % t)
+        blocks.append([l["text"], [[i["text"], [[t["cls"].split()[1], t["text"]] for t in i["tags"]]] for i in b["items"]], b["none"]])
+    got.append([r["h3"]["text"], r["gloss"]["text"], blocks])
+need(got == want["rounds"], "rounds %r" % got)
+# The footer: the last of main, muted 13px, 48px below, over a 1px #687488 line and 16px of padding (mockup.html:179, :1181).
+f = R["foot"]
+need(f is not None and f["last"] and f["text"] == want["foot"], "footer %r" % f)
+need((hexof(f["color"]), f["fontSize"], f["marginTop"], f["borderTopWidth"], f["borderTopStyle"], hexof(f["borderTopColor"]), f["paddingTop"])
+     == ("#a3aab3", "13px", "48px", "1px", "solid", "#687488", "16px"), "footer style %r" % f)
+print("ok")
+PY
+)
+
+@test "the rest is a grid of callouts and the history has a block per round" {
+  needs_chrome
+  needs_node
+  # render-plan: five parts in two columns; round 2 answers L1 and T2, each tag with its severity word.
+  render
+  [ "$status" -eq 0 ]
+  rest='[["Docs", ["docs/export.md: the CSV route and its columns."]], ["Accessibility", ["The download link is a native link with its file name as its text."]],
+    ["Security", ["report rows: written as CSV, never run."]], ["Lessons", ["A writer that joined fields by hand broke on commas (history.md)."]],
+    ["Checks changes", [".github/workflows/ci.yml: runs the new test file."]]]'
+  probe "$HISTORY_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" '{"cols": 2, "rest": '"$rest"', "count": "1 round of review",
+    "rounds": [["Round 1", "the planner\u0027s first draft", [["Still open after review", [["important L1 Writer named but not used", [["red", "important L1"]]], ["important T2 Empty report untested", [["red", "important T2"]]]], null]]],
+               ["Round 2", "revised to answer round 1", [["What changed", [["Step 2: the writer quotes every field (answers L1) Answers important L1", [["red", "important L1"]]],
+                 ["Tests: the empty report is covered, history-positive-control (answers T2) Answers important T2", [["red", "important T2"]]]], null], ["Not reviewed yet", [], null]]]],
+    "foot": "Read-only. Generated from .tasks/report-csv/plan.md when it was saved (round 1). Notes and approval happen in Claude Code."}' <<< "$HISTORY_CHECK"
+  # Two rounds reviewed: round 1 found L1, T2 and a nit P5; round 2 answers P5 and an ID no review gave (X9, blue,
+  # bare), and its review found nothing.
+  sed 's/^plan_rounds: 1$/plan_rounds: 2/' "$FIX/state.md" > "$T/state.md"
+  printf '\n[NIT] .tasks/report-csv/plan.md:50 — Pattern Category: Column order unstated\nConfidence: 60\nID: P5\nMechanism: no step names the column order.\n' >> "$T/plan-review/round-1/survivors.md"
+  mkdir -p "$T/plan-review/round-2"
+  printf 'Summary: 0 issues found. Ready to land.\n' > "$T/plan-review/round-2/survivors.md"
+  python3 - "$T/plan.md" <<'PY'
+import sys
+path = sys.argv[1]
+text = open(path, encoding="utf-8").read()
+for old, new in (("(answers L1)", "(answers L1, P5)"), ("(answers T2)", "(answers T2, X9)")):
+    assert text.count(old) == 1, old
+    text = text.replace(old, new)
+open(path, "w", encoding="utf-8").write(text)
+PY
+  render
+  [ "$status" -eq 0 ]
+  probe "$HISTORY_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" '{"cols": 2, "rest": '"$rest"', "count": "2 rounds of review",
+    "rounds": [["Round 1", "the planner\u0027s first draft", [["What the reviewers found", [["important L1 Writer named but not used", [["red", "important L1"]]], ["important T2 Empty report untested", [["red", "important T2"]]],
+                 ["nit P5 Column order unstated", [["amber", "nit P5"]]]], null]]],
+               ["Round 2", "revised to answer round 1", [["What changed", [["Step 2: the writer quotes every field (answers L1, P5) Answers important L1 nit P5", [["red", "important L1"], ["amber", "nit P5"]]],
+                 ["Tests: the empty report is covered, history-positive-control (answers T2, X9) Answers important T2 X9", [["red", "important T2"], ["blue", "X9"]]]], null],
+                 ["Still open after review", [], "Nothing."]]]],
+    "foot": "Read-only. Generated from .tasks/report-csv/plan.md when it was saved (round 2). Notes and approval happen in Claude Code."}' <<< "$HISTORY_CHECK"
+  # The demo: its one Docs part; round 1 still open with its two findings, and round 2 revised to answer them with
+  # no review yet.
+  use_demo
+  render
+  [ "$status" -eq 0 ]
+  probe "$HISTORY_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" '{"cols": 1, "rest": [["Docs", ["README.md: the export command."]]], "count": "1 round of review",
+    "rounds": [["Round 1", "the planner\u0027s first draft", [["Still open after review", [["important L1 Ignored argument", [["red", "important L1"]]], ["important T2 Untested quote character", [["red", "important T2"]]]], null]]],
+               ["Round 2", "revised to answer round 1", [["What changed", [["Step 1: export calls load() with DATA_FILE instead of opening the file itself (answers L1) Answers important L1", [["red", "important L1"]]],
+                 ["Step 3: the tests cover a name with a quote, not only one with a comma (answers T2) Answers important T2", [["red", "important T2"]]]], null], ["Not reviewed yet", [], null]]]],
+    "foot": "Read-only. Generated from .tasks/csv-export/plan.md when it was saved (round 1). Notes and approval happen in Claude Code."}' <<< "$HISTORY_CHECK"
+}
+
 @test "every fold's summary is in the Tab order and each nav link focuses a named target" {
   needs_chrome
   needs_node
@@ -5141,6 +5310,15 @@ PY
 @test "the nav marks the followed link until the reader scrolls and the section in view otherwise" {
   needs_chrome
   needs_node
+  # The rest keeps two parts, one row of its callout grid, so following #rest at 1280 by 800 still leaves the page at
+  # its end, which the checks from #rest need.
+  python3 - "$T/plan.md" <<'PY'
+import re, sys
+p = open(sys.argv[1], encoding="utf-8").read()
+p, n = re.subn(r"^## Accessibility\n.*?(?=^## Security\n)", "", p, flags=re.S | re.M)
+assert n == 1
+open(sys.argv[1], "w", encoding="utf-8").write(p)
+PY
   render
   [ "$status" -eq 0 ]
   run live spy 1280
