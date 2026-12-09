@@ -710,8 +710,9 @@ const WAVE_HEAD = 28
 // cut to 22 and a line of its kinds and file count, edged in its kinds' colours, and an unlabelled arrow per
 // dependency, in waveSummary's order, less each one another of the step's dependencies implies (mockup.html:1091: d
 // is left out when another dependency of the step has d among its ancestors); then a legend of each kind and the
-// dashed band. A kindless step is `other`. The step cards and the waves list keep every dependency, and the grid
-// stays sized for every one, so each box keeps the place and size it had with an arrow per dependency.
+// dashed band. A kindless step is `other`. The step cards keep every dependency (the waves list names only each
+// wave's steps), and the grid stays sized for every one, so each box keeps the place and size it had with an arrow
+// per dependency.
 function wavesChart(v, ws) {
   const byN = new Map(v.plan.steps.map(st => [st.n, st]))
   const ancestors = new Map()

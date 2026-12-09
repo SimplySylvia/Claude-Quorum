@@ -2878,6 +2878,8 @@ PY
 $CHART_PY
 $WAVE_ENDS_PY
 need(ends(6) == [(1, 3), (2, 3), (3, 4), (4, 5), (4, 6)], "the showcase waves arrows %r" % ends(6))
+h5 = step_box(chart("waves-chart")[1], 5)["h"]
+need(h5 == 80, "step 5's box is %r high, not the CH.port * 4 its three dependencies size it to" % h5)
 d = norm(byid("waves-chart-desc").text())
 need(d == "5 arrows; every wave is listed below", "the waves description %r" % d)
 waits = [norm(w.text()) for c in steps() for w in c.elkids()[0].els("span") if w.attrs.get("class") == "waits"]
