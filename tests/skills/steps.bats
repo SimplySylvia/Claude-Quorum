@@ -173,8 +173,7 @@ SITES
 @test "every agent definition says to Write its full report to the Report file, then hand back one line" {
   # One section, the same words in each: the agent writes the file with its Write tool and hands back its status
   # line and the path; a hook saves its reply there only when it stops without writing it.
-  section_of() { awk '/^## Report file$/ { f = 1; next } f && /^## / { exit } f' "$1" | tr '
-' ' ' | tr -s ' ' | sed 's/^ //; s/ $//'; }
+  section_of() { awk '/^## Report file$/ { f = 1; next } f && /^## / { exit } f' "$1" | tr '\n' ' ' | tr -s ' ' | sed 's/^ //; s/ $//'; }
   first=$(section_of "$REPO_ROOT/agents/builder.md")
   for want in 'When your prompt ends with a line `Report file: <path>`, Write your full report to that path with the Write tool' \
     'writes the whole' 'one line' ' · ' 'Write tool' 'replaces every reply form' 'With no `Report file:` line'; do
@@ -226,8 +225,7 @@ SITES
   [ "$(grep -c 'Report file: `.tasks/<slug>/plan.md`' "$steps")" -eq 3 ]
   # Every plan is checked; a revision that fails is put back and its marker removed before the retry and at the stop,
   # at both sites. Counted on the file as one line, so a wrapped phrase still counts.
-  count() { tr '
-' ' ' < "$steps" | tr -s ' ' | grep -o -F -- "$1" | wc -l; }
+  count() { tr '\n' ' ' < "$steps" | tr -s ' ' | grep -o -F -- "$1" | wc -l; }
   [ "$(count 'quorum-report-check plan')" -ge 3 ] || { echo "quorum-report-check plan: $(count 'quorum-report-check plan')"; return 1; }
   [ "$(count 'cp .tasks/<slug>/plan-prev.md .tasks/<slug>/plan.md')" -eq 4 ]     || { echo "the restore cp: $(count 'cp .tasks/<slug>/plan-prev.md .tasks/<slug>/plan.md')"; return 1; }
   [ "$(count 'rm -f .tasks/<slug>/plan.md.from-reply')" -ge 6 ]     || { echo "the marker removal: $(count 'rm -f .tasks/<slug>/plan.md.from-reply')"; return 1; }
@@ -737,17 +735,14 @@ pr_step() { awk -v a="$1" -v b="$2" 'index($0, b) == 1 { f = 0 } index($0, a) ==
   done
   # The merged-base report is checked, asked for once more, and a second failure stops the PR draft (the user's
   # choice of 2026-12-09), so the writer is never told "not checked" for a report that failed.
-  step4_line=$(printf '%s' "$step4" | tr '
-' ' ' | tr -s ' ')
+  step4_line=$(printf '%s' "$step4" | tr '\n' ' ' | tr -s ' ')
   for want in 'quorum-report-check merged-base .tasks/<slug>/proof-merge.md'       'A second failure stops `/quorum:pr-draft` here, before the writer'; do
     holds "$step4_line" "$want" || { echo "$f: step 4 **Check the base.** doesn't hold: $want"; return 1; }
   done
   # The re-proof shows its Result: line and the path, not the file.
-  holds "$(printf '%s' "$step3" | tr '
-' ' ' | tr -s ' ')" 'show its `Result:` line and the path, not the file'     || { echo "$f: step 3's re-proof doesn't show only its Result: line and the path"; return 1; }
+  holds "$(printf '%s' "$step3" | tr '\n' ' ' | tr -s ' ')" 'show its `Result:` line and the path, not the file'     || { echo "$f: step 3's re-proof doesn't show only its Result: line and the path"; return 1; }
   # Run's re-proof: starting the prover once more for a report that fails its check is not a second re-proof.
-  tr '
-' ' ' < "$REPO_ROOT/skills/run/SKILL.md" | tr -s ' '     | grep -qF 'Starting the prover once more because its report failed that check is part of this one re-proof'     || { echo "skills/run/SKILL.md doesn't say a report-check retry is not a second re-proof"; return 1; }
+  tr '\n' ' ' < "$REPO_ROOT/skills/run/SKILL.md" | tr -s ' '     | grep -qF 'Starting the prover once more because its report failed that check is part of this one re-proof'     || { echo "skills/run/SKILL.md doesn't say a report-check retry is not a second re-proof"; return 1; }
   text=$(cat "$REPO_ROOT/$f")
   rm=$(line_of "$text" 'rm -f .tasks/<slug>/proof-merge.md')
   base=$(line_of "$text" 'quorum-overlap --task <slug> base')
