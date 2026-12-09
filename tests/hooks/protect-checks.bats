@@ -217,6 +217,12 @@ aw() {
   [[ "$output" == *"outside every report folder of quorum:code-reviewer"* ]]
   # Before any lookup no task resolves, so the refusal names the folders' shapes.
   [[ "$output" == *"It may write under: .tasks/<task>/review/, "*".tasks/map-<map>/tasks-review/."* ]]
+  # A Write with no file_path says so, instead of naming an empty path.
+  run "$HOOKS/protect-checks.sh" <<<'{"tool_name":"Write","agent_type":"quorum:prover","tool_input":{}}'
+  [ "$status" -eq 2 ]; [[ "$output" != *" not ."* ]]
+  [[ "$output" == *"report folders, but this Write gave no file_path."* ]]; [[ "$output" == *"file_path set to"* ]]
+  run aw quorum:researcher '';                             [ "$status" -eq 2 ]
+  [[ "$output" == *"research.md, but this Write gave no file_path."* ]]
   [ ! -s "$GIT_LOG" ]
   run aw quorum:code-reviewer .tasks/demo/review/round-1/x.md;  [ "$status" -eq 0 ]
   [ -s "$GIT_LOG" ]

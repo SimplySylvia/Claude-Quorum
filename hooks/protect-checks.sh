@@ -56,11 +56,13 @@ agent=$(printf '%s' "$input" | jq -r '.agent_type // empty' 2>/dev/null) || agen
 
 # report_block LINE2: a report-writing agent's Write that isn't its own report.
 report_block() {
+  local not="not $path"
+  [ -n "$path" ] || not="but this Write gave no file_path"
   if [ "$agent" = quorum:researcher ]; then
     echo "BLOCKED BY QUORUM: quorum:researcher writes only its findings, under .tasks/<slug>/research/ or" \
-      ".tasks/research-<slug>/, or its task's .tasks/<slug>/research.md, not $path." >&2
+      ".tasks/research-<slug>/, or its task's .tasks/<slug>/research.md, $not." >&2
   else
-    echo "BLOCKED BY QUORUM: $agent writes only its own report, in its own task's report folders, not $path." >&2
+    echo "BLOCKED BY QUORUM: $agent writes only its own report, in its own task's report folders, $not." >&2
     echo "It may write under: $(report_where "$agent")." >&2
   fi
   echo "$1" >&2
@@ -78,7 +80,10 @@ if [ "$tool" = Write ] && report_rows "$agent"; then
       .tasks/research-*/*|*/.tasks/research-*/*|.tasks/*/research/*|*/.tasks/*/research/*) exit 0 ;;
     esac
   fi
-  report_shape_ok "$agent" "$path" || report_block "That path is outside every report folder of $agent."
+  if ! report_shape_ok "$agent" "$path"; then
+    [ -n "$path" ] || report_block "Write it again with file_path set to the report's path."
+    report_block "That path is outside every report folder of $agent."
+  fi
 fi
 
 quorum_git_probe
