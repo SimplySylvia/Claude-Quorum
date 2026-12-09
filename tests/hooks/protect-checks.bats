@@ -155,6 +155,10 @@ aw() {
   run aw quorum:code-reviewer .tasks/other/review/round-1/logic.md;             [ "$status" -eq 2 ]
   [[ "$output" == *"BLOCKED BY QUORUM"* ]]; [[ "$output" == *"quorum:code-reviewer"* ]]
   [[ "$output" == *".tasks/other/review/round-1/logic.md"* ]]; [[ "$output" == *"own task here: demo"* ]]
+  # The refusal names where its report may go: its own task's folders.
+  [[ "$output" == *"It may write under: .tasks/demo/review/, .tasks/demo/plan-review/, .tasks/demo/run-*/"* ]]
+  run aw quorum:blind-user .tasks/other/blind/blind-1.md;                       [ "$status" -eq 2 ]
+  [[ "$output" == *"It may write under: .tasks/demo/blind/blind-<n>.md, .tasks/demo/blind/early-<n>.md."* ]]
   run aw quorum:pattern-auditor .tasks/demo/plan-review/round-1/patterns.md;    [ "$status" -eq 0 ]
   run aw quorum:pattern-auditor .tasks/demo/plan.md;                            [ "$status" -eq 2 ]
   run aw quorum:docs-auditor .tasks/demo/review/round-2/docs.md;                [ "$status" -eq 0 ]
@@ -199,7 +203,7 @@ aw() {
   # With no task, nothing is its own.
   "$BIN/quorum-active-task" --clear
   run aw quorum:code-reviewer .tasks/demo/review/round-1/logic.md;              [ "$status" -eq 2 ]
-  [[ "$output" == *"no task of its own resolves here"* ]]
+  [[ "$output" == *"no task of its own resolves here"* ]]; [[ "$output" == *"under: .tasks/<task>/review/"* ]]
 }
 
 @test "a Write outside every report folder is blocked before any lookup" {
@@ -211,6 +215,8 @@ aw() {
   run aw quorum:code-reviewer app/x.py;                    [ "$status" -eq 2 ]
   run aw quorum:code-reviewer .tasks/demo/notes.md;        [ "$status" -eq 2 ]
   [[ "$output" == *"outside every report folder of quorum:code-reviewer"* ]]
+  # Before any lookup no task resolves, so the refusal names the folders' shapes.
+  [[ "$output" == *"It may write under: .tasks/<task>/review/, "*".tasks/map-<map>/tasks-review/."* ]]
   [ ! -s "$GIT_LOG" ]
   run aw quorum:code-reviewer .tasks/demo/review/round-1/x.md;  [ "$status" -eq 0 ]
   [ -s "$GIT_LOG" ]

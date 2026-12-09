@@ -30,7 +30,8 @@
 # verifier-voter, security-reviewer, a11y-auditor, spec-reviewer, prover, blind-user, friction-triager, planner,
 # pr-writer and source-verifier) may Write only their own report, in their own task's (or map's) report folders:
 # the rows in report-scope.sh. A path outside every one of their folders is blocked before any lookup, by string
-# tests alone; for them a failure to tell blocks too. An allowed Write still meets the rules above.
+# tests alone; for them a failure to tell blocks too. A refusal names the folders they may write in (report_where).
+# An allowed Write still meets the rules above.
 #
 # Anything else (but for the agents above), and any failure to tell, exits 0 at once. Bash 3.2 compatible.
 set -uo pipefail
@@ -60,6 +61,7 @@ report_block() {
       ".tasks/research-<slug>/, or its task's .tasks/<slug>/research.md, not $path." >&2
   else
     echo "BLOCKED BY QUORUM: $agent writes only its own report, in its own task's report folders, not $path." >&2
+    echo "It may write under: $(report_where "$agent")." >&2
   fi
   echo "$1" >&2
   exit 2

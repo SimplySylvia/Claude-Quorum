@@ -31,6 +31,8 @@
 #                          0 only when PATH passes report_rel and report_path_ok, and one of AGENT's rows matches the
 #                          rest after `.tasks/<seg>/` with <seg> passing that row's own owner check. Sets REPORT_OWN to
 #                          the own task (and map) it found, or empty, for messages. Any failure to tell returns 1.
+# report_where AGENT       prints where AGENT may write, for a refusal: each row as a path, `<seg>` filled with
+#                          TASK_SLUG (else `<task>`), `map-<map>` or `research-<slug>`, and a trailing `/**` as `/`.
 # Bash 3.2 compatible.
 
 REPORT_ROWS=() REPORT_OWN='' REPORT_D='' REPORT_ROOTS=''
@@ -206,6 +208,22 @@ report_own_map() {
   map=$(head -n 1 "$TASK_MAIN/.tasks/.map-sessions/$session" 2>/dev/null | tr -d '[:space:]') || return 1
   printf '%s' "$map" | grep -Eq '^[a-z0-9][a-z0-9.-]*$' || return 1
   printf '%s\n' "$map"
+}
+
+report_where() {
+  local row seg out=''
+  report_rows "$1" || return 1
+  for row in "${REPORT_ROWS[@]}"; do
+    case "${row%%:*}" in
+      T) seg=${TASK_SLUG:-'<task>'} ;;
+      M) seg='map-<map>' ;;
+      *) seg='research-<slug>' ;;
+    esac
+    row=${row#?:}
+    out="$out, .tasks/$seg/${row%'**'}"
+  done
+  printf '%s
+' "${out#, }"
 }
 
 report_write_allowed() {
