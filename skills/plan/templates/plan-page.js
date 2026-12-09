@@ -176,7 +176,7 @@ function kindLabel(kind) {
   return h('span', { class: `kind ${cls}` }, icon(KIND_ICON.get(cls)), kind)
 }
 
-// ---- The header: the eyebrow, the title, the pills, and the Checks changes list.
+// ---- The header: the eyebrow, the title and the pills.
 
 // The eyebrow before the h1, then pageHeader's pills under it: Risk, Scope and Review, then a link to the matrix with
 // a ticket and to Decide with a question or a checks change, each in the warn style when it needs the reader.
@@ -197,12 +197,6 @@ function drawHeader(v) {
   }
   top.prepend(h('p', { class: 'eyebrow' }, head.eyebrow))
   top.append(h('ul', { class: 'pills', 'aria-label': 'Plan summary' }, pills))
-  if (v.plan.checksChanges.length > 0) {
-    top.append(
-      h('p', { id: 'checks-label', class: 'label' }, 'Checks changes'),
-      h('ul', { 'aria-labelledby': 'checks-label' }, v.plan.checksChanges.map((c, i) => markdown(h('li'), c, `Checks change ${i + 1}`))),
-    )
-  }
 }
 
 // ---- The ticket card: closed to start, its facts as text, the link only for the URL the render script checked.
@@ -758,9 +752,20 @@ function thePlan(v) {
 
 // ---- After the step cards: criteria, Decide, risks, the rest and history, each drawn only with something to show.
 
-// A fold of its own: a native details, its summary holding the section's h2.
-function fold(id, title, isOpen, ...kids) {
-  return h('details', { id, open: isOpen ? '' : null }, h('summary', null, h('h2', null, title)), kids)
+// A fold of its own: a native details, its summary holding the section's h2 (`head`, its text or its nodes).
+function fold(id, head, isOpen, ...kids) {
+  return h('details', { id, open: isOpen ? '' : null }, h('summary', null, h('h2', null, head)), kids)
+}
+
+// `text` as Markdown in `el`, as markdown() draws it, with the `lead` nodes at the start of its first paragraph and
+// the `tail` nodes at the end of its last, so a one-paragraph text reads as one line with them.
+function mdLine(el, lead, text, label, tail) {
+  markdown(el, text, label)
+  const first = el.firstElementChild?.localName === 'p' ? el.firstElementChild : el
+  const last = el.lastElementChild?.localName === 'p' ? el.lastElementChild : el
+  first.prepend(...lead)
+  last.append(...tail)
+  return el
 }
 
 // Each text as Markdown in its own list item, labelled `<label> <i>`.
@@ -863,20 +868,33 @@ function criteria(v) {
         key('test', '✓ test', 'the step adds its test'))]))
 }
 
+// Decide (mockup.html:1158-1160): an open amber callout, drawn with an open question or a checks change. Each
+// question bold-led `Open question:` with its recommendation; then each checksRows row led by the lock, unlocking its
+// path (code when the bullet's was) for the step whose Files list holds it, or for the build as the Plan tab's frame
+// says, the first such row ending with the mockup's gloss.
 function decide(v) {
   const qs = v.plan.decide
-  if (qs.length === 0) return null
-  return fold('decide', 'What you need to decide', true,
-    mdList(qs.map(d => (d.recommended === '' ? d.question : `${d.question} (recommended: ${d.recommended})`)), 'Decide'))
+  const checks = checksRows(v)
+  if (qs.length === 0 && checks.length === 0) return null
+  const questions = qs.map((d, i) => mdLine(h('li'), [h('strong', null, 'Open question:'), ' '],
+    d.recommended === '' ? d.question : `${d.question} (recommended: ${d.recommended})`, `Decide ${i + 1}`, []))
+  const locks = checks.map((r, i) => h('li', null, icon(PAGE_ICON.get('lock')), h('strong', null, 'Checks changes:'),
+    ' approving unlocks ', r.coded ? h('code', null, r.path) : r.path, ' for ',
+    r.step === null ? 'the build' : h('a', { href: `#step-${r.step}` }, `step ${r.step}`), '.',
+    i === 0 ? [' ', h('span', { class: 'gloss' }, 'Checks files (CI, test and lint config) are locked during the build unless the approved plan names them.')] : null))
+  const d = fold('decide', [icon(PAGE_ICON.get('help')), 'What you need to decide'], true, h('ul', null, questions, locks))
+  d.classList.add('callout', 'amber')
+  return d
 }
 
+// Top risks (mockup.html:1163-1164): open, its count beside the heading, and riskRows numbered in a plain callout,
+// each risk as Markdown ending with a `(step <n>)` link per step it names.
 function risks(v) {
   const rows = riskRows(v)
   if (rows.length === 0) return null
-  return fold('risks', 'Top risks', true,
-    h('ul', { class: 'section-list' }, rows.map((r, i) => h('li', null,
-      markdown(h('div', { class: 'md' }), r.text, `Risk ${i + 1}`),
-      r.steps.length > 0 ? h('p', { class: 'muted' }, stepList(r.steps)) : null))))
+  return fold('risks', [icon(PAGE_ICON.get('alert')), 'Top risks ', h('span', { class: 'count' }, String(rows.length))], true,
+    h('div', { class: 'callout plain' }, h('ol', null, rows.map((r, i) => mdLine(h('li'), [], r.text, `Risk ${i + 1}`,
+      r.steps.flatMap(n => [' ', h('a', { href: `#step-${n}` }, `(step ${n})`)]))))))
 }
 
 function theRest(v) {

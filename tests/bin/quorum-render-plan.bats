@@ -1058,12 +1058,11 @@ want = ["Risk HIGH", "Scope 4 steps · 8 files: 3 new, 2 deleted", "Review 2 imp
 need(got == want, "pills %r, want %r" % (got, want))
 links = [[a.attrs.get("href") for a in li.els("a")] for li in items]
 need(links == [[], [], [], ["#criteria"], ["#decide"]], "pill links %r" % links)
-label = byid("checks-label")
-need(label.tag == "p" and norm(label.text()) == "Checks changes" and label.within(h), "no Checks changes label in the header")
-lists = [u for u in h.els("ul") if u.attrs.get("aria-labelledby") == "checks-label"]
-need(len(lists) == 1, "no Checks changes list")
-rows = [norm(li.text()) for li in lists[0].elkids()]
-need(rows == [".github/workflows/ci.yml: runs the new test file."], "Checks changes: %r" % rows)
+# The Checks changes list moved to Decide, whose lock line names the path.
+need(not [e for e in doc.all() if e.attrs.get("id") == "checks-label"], "the header still draws its Checks changes label")
+need([u for u in h.els("ul") if u.attrs.get("aria-labelledby")] == [], "the header still draws a Checks changes list")
+locks = [norm(li.text()) for li in byid("decide").els("li") if norm(li.text()).startswith("Checks changes:")]
+need(len(locks) == 1 and locks[0].startswith("Checks changes: approving unlocks .github/workflows/ci.yml for the build."), "Checks changes in Decide: %r" % locks)
 need(not [e for e in h.all() if e.tag in ("h2", "h3", "h4")], "a heading other than the h1 in the header")
 PY
   rm "${T:?}/ticket.md"
@@ -2642,7 +2641,7 @@ heads = [(e.tag, norm(e.text())) for e in doc.all() if e.tag in ("h1", "h2", "h3
 want = [("h1", "Export the report as CSV"), ("h2", "github · octo/app#12 Export the report as CSV"), ("h2", "The plan"), ("h3", "Design"), ("h3", "Build waves"),
         ("h3", "Steps"), ("h3", "1 Add the CSV route"), ("h3", "2 Use the writer"), ("h3", "3 Name the columns"),
         ("h3", "4 Document the route step-four-control"), ("h2", "Ticket criteria → requirements → steps"),
-        ("h2", "What you need to decide"), ("h2", "Top risks"), ("h2", "The rest of the plan"),
+        ("h2", "What you need to decide"), ("h2", "Top risks 3"), ("h2", "The rest of the plan"),
         ("h3", "Docs"), ("h3", "Accessibility"), ("h3", "Security"), ("h3", "Lessons"), ("h3", "Checks changes"),
         ("h2", "Plan history"), ("h3", "Changes in round 2"), ("h2", "Files")]
 need(heads == want, "headings %r" % heads)
@@ -2727,13 +2726,17 @@ want = [("AC1 The report downloads as a CSV file, with commas quoted. → R1, R2
 need(got == want, "criteria bands %r" % got)
 need(totals(t) == [["requirements this step builds", "1", "1", "1", "1", ""], ["tests this step adds", "0", "0", "0", "0", ""]], "totals %r" % totals(t))
 dec = byid("decide")
-need(dec.tag == "details" and dec.within(MAIN), "#decide is not a details")
-need([norm(li.text()) for li in dec.els("li")] == ["Ship the route behind a flag? (recommended: yes, off by default)"], "decide %r" % norm(dec.text()))
+need(dec.tag == "details" and dec.within(MAIN) and "open" in dec.attrs, "#decide is not an open details")
+need([norm(li.text()) for li in dec.els("li")] == ["Open question: Ship the route behind a flag? (recommended: yes, off by default)",
+     "Checks changes: approving unlocks .github/workflows/ci.yml for the build. Checks files (CI, test and lint config) are locked during the build unless the approved plan names them."],
+     "decide %r" % norm(dec.text()))
 risks = byid("risks")
-items = [li for u in risks.els("ul") if u.parent is risks for li in u.elkids()]
+need(risks.tag == "details" and "open" in risks.attrs, "#risks is not an open details")
+items = [li for d in risks.elkids() if d.tag == "div" for o in d.elkids() if o.tag == "ol" for li in o.elkids()]
 need(len(items) == 3, "want three risks, found %d" % len(items))
 got = [norm(li.text()) for li in items]
-need(got == ["A large report is slow to build ab. step 1", "The docs may drift from the tests. steps 2, 4", "A renamed column breaks old imports. step 3"], "risks %r" % got)
+need(got == ["A large report is slow to build ab. (step 1)", "The docs may drift from the tests. (step 2) (step 4)", "A renamed column breaks old imports. (step 3)"], "risks %r" % got)
+need([[a.attrs.get("href") for a in li.els("a")] for li in items] == [["#step-1"], ["#step-2", "#step-4"], ["#step-3"]], "risk links")
 need("fourth risk" not in risks.text(), "a fourth risk was drawn")
 p = panel()
 need(counts_line(p) == "8 files · 3 new · 2 edited · 2 deleted · 4 steps", "panel counts %r" % counts_line(p))
@@ -4917,6 +4920,185 @@ JS
 )" > "$BATS_TEST_TMPDIR/p.json"
   cat "$BATS_TEST_TMPDIR/p.json"
   [ "$(cat "$BATS_TEST_TMPDIR/p.json")" = '["req-2","req-3","ac-1",true]' ]
+}
+
+# DECIDE_JS: Decide's fold and callout, its heading, and each li: its lead, lock icon, code, links and gloss; and
+# whether the header still draws a Checks changes list.
+DECIDE_JS="$PROBE_JS"$'\n'$(cat <<'JS'
+const d = document.getElementById("decide")
+const sum = d && d.querySelector(":scope > summary")
+const h2 = sum && sum.querySelector(":scope > h2")
+const ic = h2 && h2.querySelector(":scope > [data-icon]")
+const ul = d && d.querySelector(":scope > ul")
+return {
+  decide: d && { tag: d.localName, open: d.open, cls: d.getAttribute("class"), inMain: d.parentElement.id === "main", sumFirst: d.firstElementChild === sum,
+    ...st(d, "backgroundColor", "borderTopColor", "borderTopWidth", "borderTopStyle", "borderTopLeftRadius", "paddingTop", "paddingLeft", "marginTop") },
+  h2: h2 && { text: tx(h2), icon: ic && ic.getAttribute("data-icon"), iconFirst: h2.firstElementChild === ic, iconColor: ic && getComputedStyle(ic).color, ...st(h2, "color", "fontSize", "fontWeight") },
+  rows: ul && [...ul.children].map(li => {
+    const s = li.querySelector("strong"), lock = li.querySelector(":scope > [data-icon]"), g = li.querySelector(".gloss")
+    return { tag: li.localName, text: tx(li), strong: s && { text: tx(s), fontWeight: getComputedStyle(s).fontWeight },
+      lock: lock && { name: lock.getAttribute("data-icon"), first: li.firstElementChild === lock, hidden: lock.querySelector("svg").getAttribute("aria-hidden"), ...st(lock, "color") },
+      code: [...li.querySelectorAll("code")].map(tx), links: [...li.querySelectorAll("a")].map(a => [a.getAttribute("href"), tx(a)]),
+      gloss: g && { text: tx(g), ...st(g, "color", "fontSize") }, ...st(li, "color") }
+  }),
+  headerChecks: document.querySelectorAll("#checks-label, #top ul[aria-labelledby]").length,
+}
+JS
+)
+
+# DECIDE_CHECK: python for probe_py on DECIDE_JS's JSON, given as argv 2 on as JSON each row: its text, its code
+# spans and its links (an open question row has no lock).
+DECIDE_CHECK=$(cat <<'PY'
+rows = json.loads(sys.argv[2])
+d = R["decide"]
+need(d is not None and (d["tag"], d["open"], d["inMain"], d["sumFirst"]) == ("details", True, True, True), "no open details#decide in main led by its summary: %r" % d)
+# The amber callout (mockup.html:94-95, :335): #241d10 behind, edged 1px in #92712c for the mockup #6b5320 (rd.md
+# requirement 17), radius 10px, padded 16px 20px, 32px above.
+need(set((d["cls"] or "").split()) == {"callout", "amber"}, "decide class %r" % d["cls"])
+need((hexof(d["backgroundColor"]), hexof(d["borderTopColor"]), d["borderTopWidth"], d["borderTopStyle"]) == ("#241d10", "#92712c", "1px", "solid"), "decide colours %r" % d)
+need((d["borderTopLeftRadius"], d["paddingTop"], d["paddingLeft"], d["marginTop"]) == ("10px", "16px", "20px", "32px"), "decide box %r" % d)
+# The heading: the circle-question-mark icon then the title, 15px 600 in #f2cc8f, the icon too (mockup.html:98-99, :334).
+h = R["h2"]
+need(h is not None and h["text"] == "What you need to decide" and h["icon"] == "circle-question-mark" and h["iconFirst"], "decide heading %r" % h)
+need((hexof(h["color"]), hexof(h["iconColor"]), h["fontSize"], h["fontWeight"]) == ("#f2cc8f", "#f2cc8f", "15px", "600"), "decide heading style %r" % h)
+got = R["rows"]
+need(got is not None and len(got) == len(rows), "decide rows %r, want %d" % (got and [g["text"] for g in got], len(rows)))
+gloss = "Checks files (CI, test and lint config) are locked during the build unless the approved plan names them."
+seen = False
+for g, (text, code, links) in zip(got, rows):
+    need(g["tag"] == "li" and g["text"] == text, "decide row %r, want %r" % (g["text"], text))
+    need(hexof(g["color"]) == "#e6e8eb", "%s: colour %r" % (text, g["color"]))
+    need(g["code"] == code and g["links"] == links, "%s: code %r links %r" % (text, g["code"], g["links"]))
+    s = g["strong"]
+    lead = "Checks changes:" if text.startswith("Checks changes:") else "Open question:"
+    need(s is not None and s["text"] == lead and int(s["fontWeight"]) >= 600, "%s: lead %r" % (text, s))
+    if lead == "Open question:":
+        need(g["lock"] is None, "%s: an open question with an icon %r" % (text, g["lock"]))
+        need(g["gloss"] is None, "%s: an open question with the gloss" % text)
+        continue
+    # A checks change: led by the hidden lock icon in #f2cc8f (mockup.html:344), the first such row ending with the
+    # muted 13.5px gloss (mockup.html:279, :1160).
+    k = g["lock"]
+    need(k is not None and (k["name"], k["first"], k["hidden"], hexof(k["color"])) == ("lock", True, "true", "#f2cc8f"), "%s: lock %r" % (text, k))
+    if not seen:
+        need(g["gloss"] is not None and g["gloss"]["text"] == gloss and (hexof(g["gloss"]["color"]), g["gloss"]["fontSize"]) == ("#a3aab3", "13.5px"), "%s: gloss %r" % (text, g["gloss"]))
+    else:
+        need(g["gloss"] is None, "%s: a second gloss" % text)
+    seen = True
+need(R["headerChecks"] == 0, "the header still draws a Checks changes list")
+print("ok")
+PY
+)
+
+@test "the decide callout has an amber border and the checks change line" {
+  needs_chrome
+  needs_node
+  gloss="Checks files (CI, test and lint config) are locked during the build unless the approved plan names them."
+  # render-plan: no step lists .github/workflows/ci.yml, so the line unlocks it for the build.
+  render
+  [ "$status" -eq 0 ]
+  probe "$DECIDE_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" "[[\"Open question: Ship the route behind a flag? (recommended: yes, off by default)\", [], []],
+    [\"Checks changes: approving unlocks .github/workflows/ci.yml for the build. $gloss\", [\".github/workflows/ci.yml\"], []]]" <<< "$DECIDE_CHECK"
+  # A copy whose step 3 Files list holds the path: the line ends `for step 3.`, linking to the step.
+  python3 - "$FIX/plan.md" > "$T/plan.md" <<'PY'
+import sys
+text = open(sys.argv[1], encoding="utf-8").read()
+old = "`app/columns.py` · requirements: 3"
+assert text.count(old) == 1, old
+sys.stdout.write(text.replace(old, "`app/columns.py`, `.github/workflows/ci.yml` · requirements: 3"))
+PY
+  render
+  [ "$status" -eq 0 ]
+  probe "$DECIDE_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" "[[\"Open question: Ship the route behind a flag? (recommended: yes, off by default)\", [], []],
+    [\"Checks changes: approving unlocks .github/workflows/ci.yml for step 3. $gloss\", [\".github/workflows/ci.yml\"], [[\"#step-3\", \"step 3\"]]]]" <<< "$DECIDE_CHECK"
+  # No open question and two Checks changes bullets, one with no code span: Decide is still drawn, the second line's
+  # path as text with no gloss.
+  python3 - "$FIX/plan.md" > "$T/plan.md" <<'PY'
+import sys
+text = open(sys.argv[1], encoding="utf-8").read()
+for old, new in (("- **Decide:** Ship the route behind a flag? (recommended: yes, off by default)", "- **Decide:** none"),
+                 ("- `.github/workflows/ci.yml`: runs the new test file.\n", "- `.github/workflows/ci.yml`: runs the new test file.\n- lint.toml\n")):
+    assert text.count(old) == 1, old
+    text = text.replace(old, new)
+sys.stdout.write(text)
+PY
+  render
+  [ "$status" -eq 0 ]
+  probe "$DECIDE_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" "[[\"Checks changes: approving unlocks .github/workflows/ci.yml for the build. $gloss\", [\".github/workflows/ci.yml\"], []],
+    [\"Checks changes: approving unlocks lint.toml for the build.\", [], []]]" <<< "$DECIDE_CHECK"
+  # The demo: one open question with a code span, and no Checks changes.
+  use_demo
+  render
+  [ "$status" -eq 0 ]
+  probe "$DECIDE_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" "[[\"Open question: Should export print to stdout or take an --out FILE? (recommended: stdout, so it pipes like summary)\", [\"export\", \"--out FILE\", \"summary\"], []]]" <<< "$DECIDE_CHECK"
+}
+
+# RISKS_JS: the Top risks fold, its heading and count, the plain callout and each numbered risk with its links.
+RISKS_JS="$PROBE_JS"$'\n'$(cat <<'JS'
+const d = document.getElementById("risks")
+const sum = d && d.querySelector(":scope > summary")
+const h2 = sum && sum.querySelector(":scope > h2")
+const ic = h2 && h2.querySelector(":scope > [data-icon]")
+const n = h2 && h2.querySelector(":scope > span.count")
+const box = d && d.querySelector(":scope > div.callout.plain")
+const ol = box && box.querySelector(":scope > ol")
+return {
+  risks: d && { tag: d.localName, open: d.open, inMain: d.parentElement.id === "main", kids: [...d.children].map(k => k.localName + (k.className ? "." + k.className.split(" ").join(".") : "")), ...st(d, "marginTop") },
+  h2: h2 && { text: tx(h2), icon: ic && ic.getAttribute("data-icon"), iconFirst: h2.firstElementChild === ic, iconColor: ic && getComputedStyle(ic).color, ...st(h2, "fontSize", "fontWeight") },
+  count: n && { text: tx(n), ...st(n, "fontSize", "fontWeight", "color") },
+  box: box && { kids: box.children.length, ...st(box, "backgroundColor", "borderTopColor", "borderTopWidth", "borderTopLeftRadius", "paddingTop", "paddingLeft") },
+  ol: ol && { ...st(ol, "listStyleType", "paddingLeft"), rows: [...ol.children].map(li => ({ tag: li.localName, text: tx(li), links: [...li.querySelectorAll("a")].map(a => [a.getAttribute("href"), tx(a)]) })) },
+}
+JS
+)
+
+# RISKS_CHECK: python for probe_py on RISKS_JS's JSON, given as argv 2 on as JSON each risk: its text and links.
+RISKS_CHECK=$(cat <<'PY'
+rows = json.loads(sys.argv[2])
+d = R["risks"]
+need(d is not None and (d["tag"], d["open"], d["inMain"]) == ("details", True, True), "no open details#risks in main: %r" % d)
+need(d["kids"] == ["summary", "div.callout.plain"], "risks children %r" % d["kids"])
+need(d["marginTop"] == "32px", "risks margin %r" % d)
+# The heading: the triangle-alert icon, muted, then `Top risks` and the count, 14px 400 muted (mockup.html:89-90, :333, :1163).
+h = R["h2"]
+need(h is not None and h["text"] == "Top risks %d" % len(rows) and h["icon"] == "triangle-alert" and h["iconFirst"], "risks heading %r" % h)
+need((hexof(h["iconColor"]), h["fontSize"], h["fontWeight"]) == ("#a3aab3", "18px", "600"), "risks heading style %r" % h)
+c = R["count"]
+need(c is not None and c["text"] == str(len(rows)) and (c["fontSize"], c["fontWeight"], hexof(c["color"])) == ("14px", "400", "#a3aab3"), "risks count %r" % c)
+# The plain callout: the card #171a20, edged 1px in #687488 for the mockup #2a2f37, radius 10px, padded 16px 20px
+# (mockup.html:94, :97), holding one numbered list (mockup.html:100, :1164).
+b = R["box"]
+need(b is not None and b["kids"] == 1, "risks callout %r" % b)
+need((hexof(b["backgroundColor"]), hexof(b["borderTopColor"]), b["borderTopWidth"], b["borderTopLeftRadius"], b["paddingTop"], b["paddingLeft"]) == ("#171a20", "#687488", "1px", "10px", "16px", "20px"), "risks callout style %r" % b)
+o = R["ol"]
+need(o is not None and (o["listStyleType"], o["paddingLeft"]) == ("decimal", "20px"), "risks list %r" % o)
+got = [(r["tag"], r["text"], r["links"]) for r in o["rows"]]
+want = [("li", t, l) for t, l in rows]
+need(got == want, "risks %r, want %r" % (got, want))
+print("ok")
+PY
+)
+
+@test "the top risks are numbered in a callout with step links" {
+  needs_chrome
+  needs_node
+  # render-plan: the top three of four risks, one holding a table, one on two steps.
+  render
+  [ "$status" -eq 0 ]
+  probe "$RISKS_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" '[["A large report is slow to build ab. (step 1)", [["#step-1", "(step 1)"]]],
+    ["The docs may drift from the tests. (step 2) (step 4)", [["#step-2", "(step 2)"], ["#step-4", "(step 4)"]]],
+    ["A renamed column breaks old imports. (step 3)", [["#step-3", "(step 3)"]]]]' <<< "$RISKS_CHECK"
+  use_demo
+  render
+  [ "$status" -eq 0 ]
+  probe "$RISKS_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" '[["A large data file is read into memory at once. (step 1)", [["#step-1", "(step 1)"]]],
+    ["A script outside the repo that imports app/legacy_csv.py would break. (step 1) (step 2)", [["#step-1", "(step 1)"], ["#step-2", "(step 2)"]]]]' <<< "$RISKS_CHECK"
 }
 
 @test "every fold's summary is in the Tab order and each nav link focuses a named target" {

@@ -343,6 +343,17 @@ th, td { border: 1px solid var(--border-control); padding: 0.25rem 0.5rem; text-
 .pill.test { color: var(--fg-green); font-size: 11px; font-weight: 600; padding: 0 2px; }
 .pill.enables { color: var(--fg-muted); border: 1px dashed var(--border-dashed); padding: 0 8px; }
 .legend .pill.builds { background: var(--fg-link); }
+/* Decide and Top risks (mockup.html:89-101, :238, :279, :333-335, :344, :1157-1164): Decide an amber callout whose
+   heading and icons are amber, its gloss muted; Top risks a section with its count, over a plain callout. */
+#decide { margin: 32px 0 16px; }
+#decide > summary { margin: 0 0 8px; }
+#decide > summary h2 { font-size: 15px; color: var(--fg-amber); }
+#decide > summary h2 > [data-icon], #decide li > [data-icon] { color: var(--fg-amber); }
+#decide li > [data-icon] { margin-right: 6px; }
+#decide li > p, #risks li > p { margin: 0; }
+#decide .gloss { color: var(--fg-muted); font-size: 13.5px; }
+#risks { margin: 32px 0 0; }
+#risks > summary { margin: 0 0 16px; }
 .section-list { margin: 0.5rem 0; padding-left: 1.25rem; }
 .section-list > li > :first-child { margin-top: 0; }
 #file-panel { margin: 1.5rem 0 0; background: var(--bg-card); border: 1px solid var(--border-control); border-radius: 8px; padding: 0.75rem 1rem; }
