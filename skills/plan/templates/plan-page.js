@@ -946,37 +946,47 @@ function footer() {
 
 // ---- The file panel, after main: the planned files' counts, their kinds as a bar and a chip each, and their tree.
 
-// Each files.tsv letter's badge text and class; a rename's text adds its old path.
-const BADGES = Object.freeze(new Map([['A', ['NEW', 'new']], ['M', ['EDIT', 'edit']], ['D', ['DELETE', 'delete']], ['R', ['RENAMED', 'renamed']]]))
+// Each files.tsv letter's panel badge text and its class, the word a step card's file shows.
+const BADGES = Object.freeze(new Map([['A', ['new', 'new']], ['M', ['edit', 'edit']], ['D', ['del', 'delete']], ['R', ['renamed', 'renamed']]]))
 
 // The panel's file rows by step number: the rows of the files each step names.
 const stepRows = new Map()
 
-// A file row: a label per kind, the name (struck through for a delete), the badge from files.tsv's letter with a
-// delete's −N when it counted lines, and a link to each step that names the path. No badge for a path files.tsv
-// doesn't list, or without files.tsv.
+// A file row, as the mockup's (mockup.html:1191-1196): each kind's icon in its colour with its name for a screen reader,
+// the name (struck through for a delete), its files.tsv line counts, the badge from files.tsv's letter with a
+// rename's old path, and an `S<n>` chip per step that names the path, in that step's first kind colour. No badge for a
+// path files.tsv doesn't list, or without files.tsv.
 function fileRow(v, file) {
   const row = v.files?.find(f => f.path === file.path)
   const badge = row === undefined ? undefined : BADGES.get(row.letter)
   const gone = row?.letter === 'D'
-  const steps = v.plan.steps.filter(s => s.files.some(f => f.path === file.path)).map(s => s.n)
+  const steps = v.plan.steps.filter(s => s.files.some(f => f.path === file.path))
+  const kind = k => {
+    const cls = KIND_CLASS.get(k) ?? 'k-other'
+    return h('span', { class: `kind ${cls}` }, icon(KIND_ICON.get(cls)), h('span', { class: 'sr-only' }, k))
+  }
+  const counts = lineCountNodes(v, file.path)
   const li = h('li', { class: 'file' }, spaced([
-    h('span', { class: 'kinds' }, spaced(file.kinds.map(k => kindLabel(k)))),
+    h('span', { class: 'kinds' }, spaced(file.kinds.map(kind))),
     h('span', { class: gone ? 'name gone' : 'name' }, file.name),
-    badge === undefined ? null : h('span', { class: `badge ${badge[1]}` }, row.letter === 'R' ? `${badge[0]} from ${row.oldPath}` : badge[0]),
-    gone && typeof row.removed === 'number' ? h('span', { class: 'removed' }, `−${row.removed}`) : null,
-    h('span', { class: 'steps' }, spaced(steps.map(n => h('a', { href: `#step-${n}` }, `step ${n}`)))),
+    counts.length === 0 ? null : h('span', { class: 'est' }, spaced(counts)),
+    badge === undefined ? null : h('span', { class: `badge ${badge[1]}` }, badge[0]),
+    row?.letter === 'R' ? h('span', { class: 'from' }, `from ${row.oldPath}`) : null,
+    h('span', { class: 'schips' }, spaced(steps.map(s => h('a', { class: `schip ${kindClasses(stepKinds(s))[0]}`, href: `#step-${s.n}`, 'aria-label': `S${s.n}, step ${s.n}` }, `S${s.n}`)))),
   ].filter(n => n !== null)))
-  for (const n of steps) stepRows.set(n, [...(stepRows.get(n) ?? []), li])
+  for (const s of steps) stepRows.set(s.n, [...(stepRows.get(s.n) ?? []), li])
   return li
 }
 
-// The file panel: fileCounts' line; a bar of a unit per (file, kind) and a chip per kind, both from panelKinds; then
-// the planned paths as a tree, folders before files, each folder a button with its merged chain's name and file
-// count, controlling its list (ids counted, never made from a path). Null for a plan that names no file.
-// A folder button folds its list. A chip toggles its pressed state, and the tree then shows the files having any
-// pressed kind (every file with none pressed), hides each folder left with none, and gives each folder the count it
-// shows; a status line reads out what is shown. The counts line always counts every file.
+// The file panel, as the mockup's (mockup.html:1215-1223): the File changes heading with fileCounts' file count, its
+// new, edited and deleted stats (or `no change record` without files.tsv), a bar of a segment per kind growing by its
+// file count and a chip per kind, both from panelKinds, after an All chip; then the planned paths as a tree, folders
+// before files, each folder a button with its merged chain's name and file count, controlling its list (ids counted,
+// never made from a path); then the hint. Null for a plan that names no file.
+// A folder button folds its list. A kind chip toggles its pressed state, and All clears them all; All is pressed while
+// no kind is. The tree then shows the files having any pressed kind (every file with none pressed), hides each folder
+// left with none, and gives each folder the count it shows; a status line reads out what is shown. The heading's count
+// and the stats always count every file.
 function filePanel(v) {
   const pk = panelKinds(v)
   if (pk.files.length === 0) return null
@@ -989,9 +999,10 @@ function filePanel(v) {
     sortedByName(folder.folders).map(sub => {
       const { node, name } = mergeChain(sub)
       const id = `panel-dir-${++dirs}`
-      const count = h('span', { class: 'count' }, plural(filesUnder(node).length, 'file'))
+      const count = h('span', { class: 'dcount' })
       const button = h('button', { type: 'button', 'aria-expanded': 'true', 'aria-controls': id },
         icon('folder'), h('span', { class: 'dir' }, name), ' ', count)
+      fileCount(count, filesUnder(node).length)
       const ul = list(node, { id })
       button.addEventListener('click', () => {
         const isOpen = button.getAttribute('aria-expanded') !== 'true'
@@ -1008,8 +1019,11 @@ function filePanel(v) {
       return li
     }))
   const tree = list(root, { class: 'tree' })
-  const bar = h('div', { class: 'bar', 'aria-hidden': 'true' }, pk.kinds.map(k => pk.files.filter(f => f.kinds.includes(k.kind))
-    .map(() => h('span', { class: `unit ${KIND_CLASS.get(k.kind) ?? 'k-other'}` }))))
+  const bar = h('div', { class: 'bar', 'aria-hidden': 'true' }, pk.kinds.map(k => {
+    const seg = h('span', { class: KIND_CLASS.get(k.kind) ?? 'k-other' })
+    seg.style.setProperty('--n', String(k.files))
+    return seg
+  }))
   const status = h('p', { class: 'sr-only', role: 'status' })
   const pressed = new Set()
   const filter = () => {
@@ -1017,7 +1031,7 @@ function filePanel(v) {
     for (const f of folders) {
       const n = [...f.li.querySelectorAll('li.file')].filter(li => !li.hidden).length
       f.li.hidden = n === 0
-      f.count.textContent = plural(n, 'file')
+      fileCount(f.count, n)
     }
     const shown = rows.filter(r => !r.li.hidden).length
     const kinds = pk.kinds.map(k => k.kind).filter(k => pressed.has(k))
@@ -1025,27 +1039,43 @@ function filePanel(v) {
       ? `Showing all ${plural(rows.length, 'file')}`
       : `Showing ${shown} of ${plural(rows.length, 'file')}: ${kinds.join(', ')}`
   }
-  // Each chip's hidden unit says what its number counts, for a reader who Tabs past the line above.
-  const chips = h('div', { class: 'chips' }, spaced(pk.kinds.map(k => {
-    const chip = h('button', { type: 'button', 'aria-pressed': 'false' },
-      h('span', { class: 'tick', 'aria-hidden': 'true' }, '✓'), ' ', kindLabel(k.kind), ' ', String(k.files),
-      h('span', { class: 'sr-only' }, k.files === 1 ? ' file' : ' files'))
+  const all = h('button', { type: 'button', 'aria-pressed': 'true' }, 'All')
+  const kindChips = pk.kinds.map(k => {
+    const chip = h('button', { type: 'button', 'aria-pressed': 'false' }, kindLabel(k.kind))
     chip.addEventListener('click', () => {
       if (pressed.has(k.kind)) pressed.delete(k.kind)
       else pressed.add(k.kind)
       chip.setAttribute('aria-pressed', String(pressed.has(k.kind)))
+      all.setAttribute('aria-pressed', String(pressed.size === 0))
       filter()
     })
     return chip
-  })))
+  })
+  all.addEventListener('click', () => {
+    pressed.clear()
+    for (const chip of kindChips) chip.setAttribute('aria-pressed', 'false')
+    all.setAttribute('aria-pressed', 'true')
+    filter()
+  })
+  const chips = h('div', { class: 'chips', role: 'group', 'aria-label': 'Show files by kind' }, spaced([all, ...kindChips]))
+  const counts = fileCounts(v)
+  const stat = (cls, n, word) => h('span', { class: cls }, h('b', null, String(n)), ` ${word}`)
   return h('aside', { id: 'file-panel', 'aria-labelledby': 'files-title' },
-    h('h2', { id: 'files-title' }, 'Files'),
-    h('p', { class: 'line' }, fileCounts(v).line),
-    h('p', { class: 'muted' }, 'By kind, where a file counts once under each of its kinds:'),
+    h('div', { class: 'head' }, h('h2', { id: 'files-title' }, icon(PAGE_ICON.get('file')), 'File changes'), ' ',
+      h('span', { class: 'count' }, plural(counts.files, 'file'))),
+    h('p', { class: 'stats' }, counts.recorded
+      ? spaced([stat('st-new', counts.added, 'new'), stat('st-edit', counts.edited, 'edited'), stat('st-del', counts.deleted, 'deleted')])
+      : 'no change record'),
     bar,
     chips,
     status,
-    tree)
+    tree,
+    h('p', { class: 'hint' }, '+N −M are the lines changed so far, from files.tsv; a file shows none until it changes.'))
+}
+
+// A folder's count pill: the number, then its word for a screen reader.
+function fileCount(el, n) {
+  el.replaceChildren(String(n), h('span', { class: 'sr-only' }, n === 1 ? ' file' : ' files'))
 }
 
 // The step-card highlight: a step card's panel rows (stepRows) are marked lit while the pointer is over the card or

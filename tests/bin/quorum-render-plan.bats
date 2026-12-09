@@ -1680,8 +1680,9 @@ $PANEL_PY
 p = panel()
 rows = [e for e in p.all("li") if "file" in classes(e) and norm("".join(n.text() for n in e.all() if "name" in classes(n))) == "export.ts"]
 need(len(rows) == 1, "want one export.ts row, found %d" % len(rows))
-links = [e for e in rows[0].all("span") if "steps" in classes(e)]
-need(len(links) == 1 and norm(links[0].text()) == "step 1 step 4", "export.ts's step links read as %r" % [e.text() for e in links])
+links = [e for e in rows[0].all("span") if "schips" in classes(e)]
+need(len(links) == 1 and norm(links[0].text()) == "S1 S4", "export.ts's step chips read as %r" % [e.text() for e in links])
+need([a.attrs.get("aria-label") for a in links[0].els("a")] == ["S1, step 1", "S4, step 4"], "export.ts's step chip names %r" % [a.attrs for a in links[0].els("a")])
 PY
 }
 
@@ -1887,10 +1888,11 @@ need(got == [(None, [("R1", "An export button"), ("R2", "An export api"), ("R3",
 PY
 }
 
-# PANEL_PY: readers for the file panel, aside#file-panel after main. panel() finds it; counts_line(p) is its counts
-# line; chips(p) is each kind chip's text without its tick, with the button; bar(p) is each bar unit's k- classes;
-# tree_rows(p) is the tree in order, a folder as ("dir", its full path, its count text, its button, its ul) and a file
-# as ("file", its full path, its row's kinds, name, strike, badge, −N and step chips).
+# PANEL_PY: readers for the file panel, aside#file-panel after main. panel() finds it; count(p) is its heading's file
+# count and stats(p) its stats line; chips(p) is each filter chip's text, with the button; bar(p) is each bar
+# segment's k- classes and --n; tree_rows(p) is the tree in order, a folder as ("dir", its full path, its count text,
+# its button, its ul) and a file as ("file", its full path, its row's kinds, name, strike, badge, from, line counts
+# as shown and step chips).
 PANEL_PY=$(cat <<'PY'
 import re
 def classes(e):
@@ -1899,26 +1901,31 @@ def panel():
     p = byid("file-panel")
     need(p.tag == "aside" and p.attrs.get("aria-labelledby") == "files-title", "#file-panel is not an aside labelled by files-title")
     t = byid("files-title")
-    need(t.tag == "h2" and t.parent is p and norm(t.text()) == "Files", "the panel's heading is not an h2 Files in it")
+    need(t.tag == "h2" and t.parent.parent is p and "head" in classes(t.parent) and norm(t.text()) == "File changes", "the panel's heading is not an h2 File changes in its div.head")
     return p
-def counts_line(p):
-    lines = [norm(e.text()) for e in p.elkids() if e.tag == "p" and "line" in classes(e)]
-    need(len(lines) == 1, "want one counts line in the panel, found %r" % lines)
+def count(p):
+    heads = [e for e in p.elkids() if "head" in classes(e)]
+    need(len(heads) == 1, "want one div.head in the panel")
+    n = [norm(e.text()) for e in heads[0].elkids() if "count" in classes(e)]
+    need(len(n) == 1, "want one count beside the panel heading, found %r" % n)
+    return n[0]
+def stats(p):
+    lines = [norm(e.text()) for e in p.elkids() if e.tag == "p" and "stats" in classes(e)]
+    need(len(lines) == 1, "want one stats line in the panel, found %r" % lines)
     return lines[0]
 def chips(p):
     out = []
     for b in p.all("button"):
         if "aria-pressed" not in b.attrs:
             continue
-        text = "".join(k if isinstance(k, str) else ("" if "tick" in classes(k) else k.text()) for k in b.kids)
-        out.append((norm(text), b))
+        out.append((norm(b.text()), b))
     return out
 def bar(p):
     bars = [e for e in p.all("div") if "bar" in classes(e)]
     need(len(bars) == 1 and bars[0].attrs.get("aria-hidden") == "true", "want one aria-hidden div.bar in the panel")
-    units = bars[0].elkids()
-    need(all(u.tag == "span" and "unit" in classes(u) and "style" not in u.attrs for u in units), "a bar child that isn't a span.unit without a style")
-    return [[c for c in classes(u) if c.startswith("k-")] for u in units]
+    segs = bars[0].elkids()
+    need(all(u.tag == "span" and re.fullmatch(r"--n: [0-9]+;", u.attrs.get("style", "")) for u in segs), "a bar child that isn't a span with only its --n: %r" % [u.attrs for u in segs])
+    return [([c for c in classes(u) if c.startswith("k-")], int(u.attrs["style"][5:-1])) for u in segs]
 def tree_rows(p):
     trees = [e for e in p.all("ul") if "tree" in classes(e)]
     need(len(trees) == 1, "want one ul.tree in the panel, found %d" % len(trees))
@@ -1930,19 +1937,21 @@ def tree_rows(p):
                 b = kids[0]
                 need(len(kids) == 2 and kids[1].tag == "ul", "a folder row isn't its button then its ul")
                 name = norm("".join(e.text() for e in b.all("span") if "dir" in classes(e)))
-                count = norm("".join(e.text() for e in b.all("span") if "count" in classes(e)))
+                count = norm("".join(e.text() for e in b.all("span") if "dcount" in classes(e)))
                 out.append(("dir", prefix + name, count, b, kids[1]))
                 walk(kids[1], prefix + name)
                 continue
             names = [e for e in li.all() if "name" in classes(e)]
             need(len(names) == 1, "a file row without one name: %r" % norm(li.text()))
             pick = lambda c: " ".join(norm(e.text()) for e in li.all() if c in classes(e))
+            shown = lambda e: "".join(k for k in e.kids if isinstance(k, str))
             out.append(("file", prefix + norm(names[0].text()), {
                 "kinds": [norm(k.text()) for k in li.all() if "kind" in classes(k)],
                 "gone": "gone" in classes(names[0]),
                 "badge": pick("badge"),
-                "removed": pick("removed"),
-                "steps": [(norm(a.text()), a.attrs.get("href")) for a in li.all("a")],
+                "from": pick("from"),
+                "est": " ".join(shown(e) for s in li.all() if "est" in classes(s) for e in s.elkids()),
+                "steps": [(norm(a.text()), a.attrs.get("href"), a.attrs.get("aria-label")) for a in li.all("a")],
             }))
     walk(trees[0], "")
     return out
@@ -1960,29 +1969,29 @@ PY
   dom_py "$DOM" <<PY
 $PANEL_PY
 p = panel()
-need(counts_line(p) == "8 files · 2 new · 3 edited · 2 deleted · 4 steps", "counts %r" % counts_line(p))
-need("a file counts once under each of its kinds" in norm(p.text()), "the bar's label doesn't say a file counts once per kind")
+need((count(p), stats(p)) == ("8 files", "2 new 3 edited 2 deleted"), "counts %r" % [count(p), stats(p)])
 cs = chips(p)
-need([t for t, _ in cs] == ["frontend 2 files", "backend 2 files", "data 1 file", "ci 1 file", "docs 1 file", "other 2 files"], "chips %r" % [t for t, _ in cs])
+need([t for t, _ in cs] == ["All", "frontend", "backend", "data", "ci", "docs", "other"], "chips %r" % [t for t, _ in cs])
 # Read as text (a dump, or a screen reader's reading of the row), each chip is its own phrase, not run into the next.
 row = cs[0][1].parent
-need(norm(row.text()) == " ".join("✓ " + t for t, _ in cs), "the chips read as %r" % row.text())
-# So does each file row: its kinds, name, badge, −N and step links, and each kind and step link inside them.
+need(row.attrs.get("role") == "group" and row.attrs.get("aria-label") == "Show files by kind", "the chips' group %r" % row.attrs)
+need(norm(row.text()) == " ".join(t for t, _ in cs), "the chips read as %r" % row.text())
+# So does each file row: its kinds, name, line counts, badge, from and step chips, and each kind, count and step chip
+# inside them.
 spaced = 0
 for li in [e for e in p.all("li") if "file" in classes(e)]:
-    for e in [li] + [k for k in li.all("span") if set(classes(k)) & {"kinds", "steps"}]:
+    for e in [li] + [k for k in li.all("span") if set(classes(k)) & {"kinds", "est", "schips"}]:
         parts = [norm(k.text()) for k in e.elkids() if norm(k.text())]
         need(norm(e.text()) == " ".join(parts), "a file row's %s reads as %r, not %r" % (e.attrs.get("class"), e.text(), " ".join(parts)))
         spaced += len(parts) > 1
 need(spaced >= 8, "only %d file row parts with more than one piece to space" % spaced)
 for t, b in cs:
-    need(b.attrs.get("type") == "button" and b.attrs.get("aria-pressed") == "false", "chip %s isn't an unpressed button" % t)
-    ticks = [e for e in b.all("span") if "tick" in classes(e)]
-    need(len(ticks) == 1 and ticks[0].attrs.get("aria-hidden") == "true" and ticks[0].text() == "✓", "chip %s's tick" % t)
-units = bar(p)
-need(all(len(u) == 1 for u in units), "a bar unit without exactly one kind class: %r" % units)
-got = [u[0] for u in units]
-need(got == ["k-frontend"] * 2 + ["k-backend"] * 2 + ["k-data", "k-ci", "k-docs"] + ["k-other"] * 2, "bar units %r" % got)
+    need(b.attrs.get("type") == "button" and b.attrs.get("aria-pressed") == ("true" if t == "All" else "false"), "chip %s isn't a button pressed only for All" % t)
+    need(not [e for e in b.all("span") if "tick" in classes(e)], "chip %s has a tick" % t)
+segs = bar(p)
+need(all(len(c) == 1 for c, _ in segs), "a bar segment without exactly one kind class: %r" % segs)
+got = [(c[0], n) for c, n in segs]
+need(got == [("k-frontend", 2), ("k-backend", 2), ("k-data", 1), ("k-ci", 1), ("k-docs", 1), ("k-other", 2)], "bar segments %r" % got)
 rows = tree_rows(p)
 need([(r[0], r[1]) for r in rows] == [
     ("dir", ".github/workflows/"), ("file", ".github/workflows/ci.yml"), ("dir", "app/"), ("file", "app/old.py"),
@@ -1999,14 +2008,14 @@ for d in dirs:
     need([e for e in b.all("span") if e.attrs.get("data-icon") == "folder"], "%s has no folder icon" % d[1])
     ids.append(ul.attrs["id"])
 need(len(set(ids)) == len(ids), "folder ids repeat: %r" % ids)
-step = lambda n: [("step %d" % n, "#step-%d" % n)]
-want = {".github/workflows/ci.yml": (["ci"], "", step(4)), "app/old.py": (["other"], "DELETE", step(3)),
-        "assets/logo.png": (["other"], "DELETE", step(3)), "docs/export.md": (["docs"], "EDIT", step(4)),
-        "server/queries/jobs.js": (["data"], "NEW", step(3)), "server/export.js": (["backend"], "RENAMED from server/exports.js", step(2)),
-        "shared/export.ts": (["frontend", "backend"], "EDIT", step(1)), "web/ExportButton.tsx": (["frontend"], "NEW", step(1))}
-got = {path: (r["kinds"], r["badge"], r["steps"]) for path, r in files_of(rows).items()}
+step = lambda n: [("S%d" % n, "#step-%d" % n, "S%d, step %d" % (n, n))]
+want = {".github/workflows/ci.yml": (["ci"], "", "", step(4)), "app/old.py": (["other"], "del", "", step(3)),
+        "assets/logo.png": (["other"], "del", "", step(3)), "docs/export.md": (["docs"], "edit", "", step(4)),
+        "server/queries/jobs.js": (["data"], "new", "", step(3)), "server/export.js": (["backend"], "renamed", "from server/exports.js", step(2)),
+        "shared/export.ts": (["frontend", "backend"], "edit", "", step(1)), "web/ExportButton.tsx": (["frontend"], "new", "", step(1))}
+got = {path: (r["kinds"], r["badge"], r["from"], r["steps"]) for path, r in files_of(rows).items()}
 need(got == want, "file rows %r" % got)
-need(len(files_of(rows)) == int(counts_line(p).split()[0]), "the tree and the counts line draw different files")
+need(len(files_of(rows)) == int(count(p).split()[0]), "the tree and the heading count draw different files")
 PY
   needs_node
   run live panel filter
@@ -2023,10 +2032,10 @@ PY
   dom_py "$DOM" <<PY
 $PANEL_PY
 f = files_of(tree_rows(panel()))
-need(f["server/export.js"]["badge"] == "RENAMED from server/exports.js" and not f["server/export.js"]["gone"], "the rename %r" % f["server/export.js"])
-need(f["app/old.py"]["badge"] == "DELETE" and f["app/old.py"]["removed"] == "−12" and f["app/old.py"]["gone"], "the text delete %r" % f["app/old.py"])
-need(f["assets/logo.png"]["badge"] == "DELETE" and f["assets/logo.png"]["removed"] == "" and f["assets/logo.png"]["gone"], "the bin delete %r" % f["assets/logo.png"])
-need(f[".github/workflows/ci.yml"]["badge"] == "" and f[".github/workflows/ci.yml"]["removed"] == "", "the unlisted path %r" % f[".github/workflows/ci.yml"])
+need(f["server/export.js"]["badge"] == "renamed" and f["server/export.js"]["from"] == "from server/exports.js" and not f["server/export.js"]["gone"], "the rename %r" % f["server/export.js"])
+need(f["app/old.py"]["badge"] == "del" and f["app/old.py"]["est"] == "+0 −12" and f["app/old.py"]["gone"], "the text delete %r" % f["app/old.py"])
+need(f["assets/logo.png"]["badge"] == "del" and f["assets/logo.png"]["est"] == "" and f["assets/logo.png"]["gone"], "the bin delete %r" % f["assets/logo.png"])
+need(f[".github/workflows/ci.yml"]["badge"] == "" and f[".github/workflows/ci.yml"]["est"] == "", "the unlisted path %r" % f[".github/workflows/ci.yml"])
 need([p for p, r in f.items() if r["gone"]] == ["app/old.py", "assets/logo.png"], "struck names %r" % [p for p, r in f.items() if r["gone"]])
 PY
   rm "${T:?}/files.tsv"
@@ -2036,9 +2045,9 @@ PY
   dom_py "$DOM" <<PY
 $PANEL_PY
 p = panel()
-need(counts_line(p) == "8 files · no change record", "counts %r" % counts_line(p))
+need((count(p), stats(p)) == ("8 files", "no change record"), "counts %r" % [count(p), stats(p)])
 f = files_of(tree_rows(p))
-need(len(f) == 8 and not [r for r in f.values() if r["badge"] or r["removed"] or r["gone"]], "a badge without files.tsv: %r" % f)
+need(len(f) == 8 and not [r for r in f.values() if r["badge"] or r["from"] or r["est"] or r["gone"]], "a badge or count without files.tsv: %r" % f)
 PY
 }
 
@@ -2064,7 +2073,8 @@ PY
 ids = {e.attrs.get("id") for e in doc.all()}
 need("files" not in ids, "a #files fold is drawn")
 need(not [a for a in doc.all("a") if a.attrs.get("href") == "#files"], "a link to #files")
-need("File changes" not in norm(doc.text()), "File changes is still on the page")
+need(not [e for e in (MAIN, doc.els("nav")[0]) if "File changes" in norm(e.text())], "File changes is still in main or the nav")
+need(norm(byid("files-title").text()) == "File changes", "the panel heading isn't File changes")
 body = doc.els("body")[0].elkids()
 at = body.index(MAIN)
 need(at + 1 < len(body) and body[at + 1].attrs.get("id") == "file-panel" and body[at + 1].tag == "aside", "the panel isn't the element right after main")
@@ -2355,8 +2365,8 @@ need([norm(e.text()) for e in byid("top").els("h1")] == ["Export the report as C
 ids = {e.attrs.get("id") for e in doc.all()}
 need("ticket" not in ids, "a ticket card from an empty ticket.md")
 need("criteria" not in ids, "a criteria section from an empty rd.md")
-panel = [norm(e.text()) for e in byid("file-panel").elkids() if e.tag == "p" and "line" in e.attrs.get("class", "").split()]
-need(panel == ["8 files · no change record"], "the panel's counts from an empty files.tsv: %r" % panel)
+panel = [norm(e.text()) for e in byid("file-panel").elkids() if e.tag == "p" and "stats" in e.attrs.get("class", "").split()]
+need(panel == ["no change record"], "the panel's stats from an empty files.tsv: %r" % panel)
 need(not [a for a in doc.all("a") if a.attrs.get("href") in ("#ticket", "#criteria")], "the nav links an absent section")
 cards = steps()
 need(len(cards) == 4 and "step-four-control" in norm(cards[3].elkids()[0].text()), "the step cards aren't drawn")
@@ -2650,13 +2660,13 @@ want = [("h1", "Export the report as CSV"), ("h2", "github · octo/app#12 Export
         ("h3", "4 Document the route step-four-control"), ("h2", "Ticket criteria → requirements → steps"),
         ("h2", "What you need to decide"), ("h2", "Top risks 3"), ("h2", "The rest of the plan docs · accessibility · security · lessons"),
         ("h3", "Docs"), ("h3", "Accessibility"), ("h3", "Security"), ("h3", "Lessons"), ("h3", "Checks changes"),
-        ("h2", "Plan history 1 round of review"), ("h3", "Round 1"), ("h3", "Round 2"), ("h2", "Files")]
+        ("h2", "Plan history 1 round of review"), ("h3", "Round 1"), ("h3", "Round 2"), ("h2", "File changes")]
 need(heads == want, "headings %r" % heads)
 # The sections themselves, in main in that order, then the file panel after main.
 order = [e.attrs.get("id") for e in MAIN.all() if e.attrs.get("id") in ("ticket", "plan", "steps", "criteria", "decide", "risks", "files", "rest", "history")]
 need(order == ["ticket", "plan", "steps", "criteria", "decide", "risks", "rest", "history"], "sections %r" % order)
 files = byid("files-title")
-need(not files.within(MAIN) and [e for e in doc.all() if e is MAIN or e is files] == [MAIN, files], "the Files heading isn't after main")
+need(not files.within(MAIN) and [e for e in doc.all() if e is MAIN or e is files] == [MAIN, files], "the File changes heading isn't after main")
 design = byid("design")
 lists = {u.attrs.get("aria-labelledby"): [norm(li.text()) for li in u.elkids()] for u in design.els("ul")}
 need(lists.get("flow-label") == ["browser → report route: GET /report.csv", "report route → csv writer: writes the rows"], "flow %r" % lists.get("flow-label"))
@@ -2746,14 +2756,14 @@ need(got == ["A large report is slow to build ab. (step 1)", "The docs may drift
 need([[a.attrs.get("href") for a in li.els("a")] for li in items] == [["#step-1"], ["#step-2", "#step-4"], ["#step-3"]], "risk links")
 need("fourth risk" not in risks.text(), "a fourth risk was drawn")
 p = panel()
-need(counts_line(p) == "8 files · 3 new · 2 edited · 2 deleted · 4 steps", "panel counts %r" % counts_line(p))
-got = [(path, r["kinds"], r["badge"], r["removed"], r["gone"], [a for a, _ in r["steps"]]) for path, r in files_of(tree_rows(p)).items()]
+need((count(p), stats(p)) == ("8 files", "3 new 2 edited 2 deleted"), "panel counts %r" % [count(p), stats(p)])
+got = [(path, r["kinds"], r["badge"], r["from"], r["est"], r["gone"], [a for a, _, _ in r["steps"]]) for path, r in files_of(tree_rows(p)).items()]
 bt = ["backend", "tests"]
-want = [("app/columns.py", ["backend"], "RENAMED from app/cols.py", "", False, ["step 3"]),
-        ("app/legacy.py", bt, "DELETE", "−12", True, ["step 2"]), ("app/report.py", bt, "EDIT", "", False, ["step 1", "step 2"]),
-        ("app/routes.py", ["backend"], "NEW", "", False, ["step 1"]), ("assets/logo.png", bt, "DELETE", "", True, ["step 2"]),
-        ("docs/export.md", ["docs"], "NEW", "", False, ["step 4"]), ("docs/unlisted.md", bt, "", "", False, ["step 2"]),
-        ("tests/test_report.py", bt, "NEW", "", False, ["step 2"])]
+want = [("app/columns.py", ["backend"], "renamed", "from app/cols.py", "", False, ["S3"]),
+        ("app/legacy.py", bt, "del", "", "+0 −12", True, ["S2"]), ("app/report.py", bt, "edit", "", "", False, ["S1", "S2"]),
+        ("app/routes.py", ["backend"], "new", "", "", False, ["S1"]), ("assets/logo.png", bt, "del", "", "", True, ["S2"]),
+        ("docs/export.md", ["docs"], "new", "", "", False, ["S4"]), ("docs/unlisted.md", bt, "", "", "", False, ["S2"]),
+        ("tests/test_report.py", bt, "new", "", "", False, ["S2"])]
 need(got == want, "panel rows %r" % got)
 rest = byid("rest")
 sub = {}
@@ -3286,8 +3296,8 @@ if (mode === 'tab') {
     const shown = e => e.closest('[hidden]') === null
     window.qShown = () => { const p = document.getElementById('file-panel')
       return { files: [...p.querySelectorAll('li.file')].filter(shown).map(qPath).sort().join(' '),
-        dirs: [...p.querySelectorAll('li.folder')].filter(shown).map(f => qPath(f) + ' ' + f.querySelector(':scope > button .count').textContent).join(', ') } }
-    window.qChip = kind => [...document.querySelectorAll('#file-panel .chips button')].find(b => b.querySelector('.kind').textContent.trim() === kind)
+        dirs: [...p.querySelectorAll('li.folder')].filter(shown).map(f => qPath(f) + ' ' + f.querySelector(':scope > button .dcount').textContent).join(', ') } }
+    window.qChip = kind => [...document.querySelectorAll('#file-panel .chips button')].find(b => (kind === 'All' ? b.textContent : b.querySelector('.kind')?.textContent ?? '').trim() === kind)
     return 0 })()`)
   const lit = () => js(`[...document.querySelectorAll('#file-panel li.file.lit')].map(qPath).sort().join(' ')`)
   const step3 = 'app/old.py assets/logo.png server/queries/jobs.js'
@@ -3341,15 +3351,17 @@ if (mode === 'tab') {
   } else if (mode === 'panel' && arg === 'filter') {
     const all = { files: '.github/workflows/ci.yml app/old.py assets/logo.png docs/export.md server/export.js server/queries/jobs.js shared/export.ts web/ExportButton.tsx',
       dirs: '.github/workflows/ 1 file, app/ 1 file, assets/ 1 file, docs/ 1 file, server/ 2 files, server/queries/ 1 file, shared/ 1 file, web/ 1 file' }
-    const line = await js(`document.querySelector('#file-panel p.line').textContent`)
+    const line = await js(`document.querySelector('#file-panel p.stats').textContent`)
     const status = () => js(`(() => { const s = document.querySelectorAll('#file-panel p.sr-only[role="status"]'); return s.length === 1 ? s[0].textContent : 'want one status line, found ' + s.length })()`)
     const check = async (label, press, want, said) => {
       for (const k of press) await js(`qChip(${JSON.stringify(k)}).click(); 0`)
       const got = await js('qShown()')
       if (got.files !== want.files) fails.push(`${label}: files ${got.files}, not ${want.files}`)
       if (got.dirs !== want.dirs) fails.push(`${label}: folders ${got.dirs}, not ${want.dirs}`)
-      const now = await js(`document.querySelector('#file-panel p.line').textContent`)
-      if (now !== line) fails.push(`${label}: the counts line reads ${now}, not ${line}`)
+      const now = await js(`document.querySelector('#file-panel p.stats').textContent`)
+      if (now !== line) fails.push(`${label}: the stats line reads ${now}, not ${line}`)
+      const allOn = await js(`qChip('All').getAttribute('aria-pressed')`)
+      if (allOn !== String(said.startsWith('Showing all'))) fails.push(`${label}: All is aria-pressed ${allOn}`)
       const s = await status()
       if (s !== said) fails.push(`${label}: the status line reads ${s}, not ${said}`)
     }
@@ -3357,9 +3369,15 @@ if (mode === 'tab') {
     if (await js(`qChip('data').getAttribute('aria-pressed')`) !== 'true') fails.push('pressing data leaves it unpressed')
     await check('adding backend', ['backend'], { files: 'server/export.js server/queries/jobs.js shared/export.ts', dirs: 'server/ 2 files, server/queries/ 1 file, shared/ 1 file' }, 'Showing 3 of 8 files: backend, data')
     await check('releasing both and pressing other', ['data', 'backend', 'other'], { files: 'app/old.py assets/logo.png', dirs: 'app/ 1 file, assets/ 1 file' }, 'Showing 2 of 8 files: other')
-    const pressed = await js(`[...document.querySelectorAll('#file-panel .chips button[aria-pressed="true"]')].map(b => b.querySelector('.kind').textContent.trim()).join(' ')`)
+    const pressed = await js(`[...document.querySelectorAll('#file-panel .chips button[aria-pressed="true"]')].map(b => b.textContent.trim()).join(' ')`)
     if (pressed !== 'other') fails.push(`after releasing both and pressing other, the pressed chips are ${pressed}`)
     await check('releasing other', ['other'], all, 'Showing all 8 files')
+    // All clears every pressed kind, and pressing it again changes nothing.
+    await check('pressing ci and docs', ['ci', 'docs'], { files: '.github/workflows/ci.yml docs/export.md', dirs: '.github/workflows/ 1 file, docs/ 1 file' }, 'Showing 2 of 8 files: ci, docs')
+    await check('pressing All', ['All'], all, 'Showing all 8 files')
+    const left = await js(`[...document.querySelectorAll('#file-panel .chips button[aria-pressed="true"]')].map(b => b.textContent.trim()).join(' ')`)
+    if (left !== 'All') fails.push(`after pressing All, the pressed chips are ${left}`)
+    await check('pressing All again', ['All'], all, 'Showing all 8 files')
   } else if (mode === 'keys') {
     // Tab through the page once; each panel control must be reached, with a visible focus outline when it is.
     await js(`window.qCtl = [...document.querySelectorAll('#file-panel button, #file-panel a')]; window.qSeen = new Map(); 0`)
@@ -3369,7 +3387,7 @@ if (mode === 'tab') {
       if (wrapped) break
     }
     const reach = await js(`qCtl.map(c => ({ name: c.textContent.trim(), seen: qSeen.has(c), outline: qSeen.get(c) ?? '', w: c.getBoundingClientRect().width, h: c.getBoundingClientRect().height }))`)
-    if (reach.length !== 22) fails.push(`want 6 chips, 8 folders and 8 step chips in the panel, found ${reach.length} controls`)
+    if (reach.length !== 23) fails.push(`want All and 6 kind chips, 8 folders and 8 step chips in the panel, found ${reach.length} controls`)
     for (const c of reach) {
       if (!c.seen) fails.push(`Tab never reaches ${c.name}`)
       else if (c.outline === 'none' || c.outline === '') fails.push(`${c.name} has no focus outline`)
@@ -3384,7 +3402,10 @@ if (mode === 'tab') {
     if (await pressedOf('data') !== 'false') fails.push('Space on the pressed data chip leaves it pressed')
     await key(' ', 'Space', 32, ' ')
     if (await pressedOf('data') !== 'true') fails.push('Space on the data chip leaves it unpressed')
-    await js(`qChip('data').click(); 0`)
+    // Enter on All releases the pressed data chip and presses All.
+    await js(`qChip('All').focus(); 0`)
+    await enter()
+    if (await pressedOf('data') !== 'false' || await pressedOf('All') !== 'true') fails.push(`Enter on All leaves data ${await pressedOf('data')} and All ${await pressedOf('All')}`)
     const folder = `document.querySelector('#file-panel li.folder > button')`
     const folderState = () => js(`(() => { const b = ${folder}; return b.getAttribute('aria-expanded') + ' ' + document.getElementById(b.getAttribute('aria-controls')).hidden })()`)
     await js(`${folder}.focus(); 0`)
@@ -3393,20 +3414,23 @@ if (mode === 'tab') {
     await enter()
     if (await folderState() !== 'true false') fails.push(`Enter again on a folder gives aria-expanded and hidden ${await folderState()}, not true false`)
     // Enter on a step chip opens the card and focuses its summary.
-    await js(`document.querySelector('#file-panel .steps a[href="#step-3"]').focus(); 0`)
+    await js(`document.querySelector('#file-panel .schips a[href="#step-3"]').focus(); 0`)
     await enter()
     await sleep(100)
     if (!(await js(`document.activeElement === document.querySelector('#step-3 > summary')`))) {
       fails.push(`Enter on the step 3 chip focuses ${await js('document.activeElement.localName')}, not #step-3's summary`)
     }
-    // A pressed chip differs from an unpressed one by its tick and its border width, with and without forced colours.
+    // No chip holds a tick. A pressed chip differs from an unpressed one by its border width, with and without forced
+    // colours, and keeps its size.
+    const ticks = await js(`document.querySelectorAll('#file-panel .chips .tick').length`)
+    if (ticks !== 0) fails.push(`the chips hold ${ticks} ticks`)
     await js(`qChip('frontend').click(); 0`)
     for (const forced of [false, true]) {
       if (forced) await send('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] })
-      const [on, off] = await js(`[qChip('frontend'), qChip('backend')].map(b => [getComputedStyle(b.querySelector('.tick')).visibility, getComputedStyle(b).borderTopWidth])`)
+      const [on, off] = await js(`[qChip('frontend'), qChip('backend')].map(b => [getComputedStyle(b).borderTopWidth, b.getBoundingClientRect().height])`)
       const label = forced ? 'with forced colours' : 'without forced colours'
-      if (on[0] === off[0]) fails.push(`${label}, a pressed chip's tick is ${on[0]} like an unpressed one's`)
-      if (on[1] === off[1]) fails.push(`${label}, a pressed chip's border is ${on[1]} like an unpressed one's`)
+      if (on[0] === off[0]) fails.push(`${label}, a pressed chip's border is ${on[0]} like an unpressed one's`)
+      if (on[1] !== off[1]) fails.push(`${label}, a pressed chip is ${on[1]} px tall and an unpressed one ${off[1]}`)
     }
   } else fails.push(`unknown panel run ${arg}`)
 } else if (mode === 'forced') {
@@ -5270,6 +5294,241 @@ PY
     "foot": "Read-only. Generated from .tasks/csv-export/plan.md when it was saved (round 1). Notes and approval happen in Claude Code."}' <<< "$HISTORY_CHECK"
 }
 
+# FILES_JS: the file panel's facts: its frame, heading and count, stats, kind bar, filter chips (as drawn, then with
+# the first kind pressed, then with All pressed again), folder buttons, file rows and hint.
+FILES_JS="$PROBE_JS"$'\n'$(cat <<'JS'
+const p = document.getElementById("file-panel")
+if (p === null) return { panel: null }
+const vis = e => { const c = e.cloneNode(true); c.querySelectorAll(".sr-only").forEach(x => x.remove()); return tx(c) }
+const sr = e => [...e.querySelectorAll(".sr-only")].map(x => x.textContent)
+const head = p.querySelector(":scope > div.head")
+const h2 = head && head.querySelector(":scope > h2#files-title")
+const count = head && head.querySelector(":scope > span.count")
+const stats = p.querySelector(":scope > p.stats")
+const bar = p.querySelector(":scope > div.bar")
+const group = p.querySelector(":scope > div.chips")
+const chip = b => { const ic = b.querySelector("[data-icon]")
+  return { text: tx(b), pressed: b.getAttribute("aria-pressed"), icon: ic && ic.getAttribute("data-icon"), iconColor: ic && getComputedStyle(ic).color, ticks: b.querySelectorAll(".tick").length,
+    ...st(b, "color", "backgroundColor", "borderTopWidth", "borderTopColor", "borderTopLeftRadius", "fontSize") } }
+const chips = () => [...group.querySelectorAll(":scope > button")].map(chip)
+const drawn = group && chips()
+const buttons = group && [...group.querySelectorAll(":scope > button")]
+if (buttons) buttons[1].click()
+const one = group && chips()
+if (buttons) buttons[0].click()
+const all = group && chips()
+const tree = p.querySelector(":scope > ul.tree")
+const hint = p.querySelector(":scope > p.hint")
+return {
+  panel: { ...st(p, "backgroundColor", "borderTopColor", "borderTopLeftRadius", "paddingTop", "paddingRight", "paddingBottom") },
+  kids: [...p.children].map(k => k.localName + (k.className ? "." + k.className.split(" ").join(".") : "")),
+  head: head && { ...st(head, "display", "columnGap"), h2: h2 && { text: tx(h2), icon: h2.firstElementChild && h2.firstElementChild.getAttribute("data-icon"), ...st(h2, "fontSize", "fontWeight") },
+    count: count && { text: tx(count), ...st(count, "color") } },
+  stats: stats && { text: tx(stats), ...st(stats, "fontSize", "color"), bs: [...stats.querySelectorAll("b")].map(b => [b.parentElement.className, tx(b), getComputedStyle(b).color]) },
+  bar: bar && { hidden: bar.getAttribute("aria-hidden"), ...st(bar, "height", "borderTopLeftRadius", "columnGap", "backgroundColor"),
+    segs: [...bar.children].map(s => [s.className, getComputedStyle(s).flexGrow, getComputedStyle(s).backgroundColor]) },
+  group: group && { role: group.getAttribute("role"), label: group.getAttribute("aria-label") }, drawn, one, all,
+  dirs: tree && [...tree.querySelectorAll("li.folder > button")].map(b => { const ic = b.querySelector("[data-icon]"), d = b.querySelector("span.dir"), n = b.querySelector("span.dcount")
+    return { text: vis(b), icon: ic && ic.getAttribute("data-icon"), iconColor: ic && getComputedStyle(ic).color, dir: d && st(d, "fontSize", "fontWeight", "fontFamily"),
+      n: n && { vis: vis(n), sr: sr(n), ...st(n, "fontSize", "color", "backgroundColor", "borderTopLeftRadius") } } }),
+  files: tree && [...tree.querySelectorAll("li.file")].map(li => {
+    const name = li.querySelector("span.name"), badge = li.querySelector("span.badge"), from = li.querySelector("span.from")
+    return {
+      kinds: [...li.querySelectorAll("span.kinds > span.kind")].map(k => { const ic = k.querySelector("[data-icon]"); return [k.className, ic && ic.getAttribute("data-icon"), ic && getComputedStyle(ic).color, sr(k).join("")] }),
+      name: name && { text: tx(name), cls: name.className, ...st(name, "fontSize", "fontFamily", "textDecorationLine") },
+      est: [...li.querySelectorAll("span.est > span")].map(e => [vis(e), sr(e).join(""), getComputedStyle(e).color, getComputedStyle(e).fontSize]),
+      badge: badge && { text: tx(badge), cls: badge.className, ...st(badge, "color", "backgroundColor", "borderTopColor", "borderTopLeftRadius", "textTransform", "fontSize", "fontWeight") },
+      from: from && { text: tx(from), ...st(from, "color") },
+      steps: [...li.querySelectorAll("span.schips > a")].map(a => { const r = a.getBoundingClientRect(); return [a.className, tx(a), a.getAttribute("aria-label"), a.getAttribute("href"),
+        getComputedStyle(a).color, getComputedStyle(a).borderTopColor, getComputedStyle(a).fontSize, getComputedStyle(a).fontWeight, r.width >= 24 && r.height >= 24] }),
+    }
+  }),
+  hint: hint && { text: tx(hint), ...st(hint, "fontSize", "color") },
+}
+JS
+)
+
+# FILES_CHECK: python for probe_py on FILES_JS JSON, given as argv 2 on as JSON the expected count, stats, bar
+# segments and chips, and the folders and file rows when given (each row checked for its style either way).
+FILES_CHECK=$(cat <<'PY'
+want = json.loads(sys.argv[2])
+KC = {"k-frontend": "#c58af9", "k-backend": "#56b6c2", "k-data": "#f78c6c", "k-ci": "#e8b04b", "k-docs": "#9aa4ae", "k-other": "#b0b7c3"}
+# The frame: the card #171a20 edged in #687488 for the mockup #2a2f37, radius 12px, padded 16px 14px 12px (mockup.html:292).
+pn = R["panel"]
+need(pn is not None and (hexof(pn["backgroundColor"]), hexof(pn["borderTopColor"]), pn["borderTopLeftRadius"], pn["paddingTop"], pn["paddingRight"], pn["paddingBottom"])
+     == ("#171a20", "#687488", "12px", "16px", "14px", "12px"), "panel frame %r" % pn)
+need(R["kids"] == ["div.head", "p.stats", "div.bar", "div.chips", "p.sr-only", "ul.tree", "p.hint"], "panel parts %r" % R["kids"])
+# The heading: the file icon and File changes at 650 15px, then the muted count beside it (mockup.html:293-294, :1216).
+hd = R["head"]
+need(hd is not None and (hd["display"], hd["columnGap"]) == ("flex", "10px"), "panel head %r" % hd)
+need(hd["h2"] is not None and (hd["h2"]["text"], hd["h2"]["icon"], hd["h2"]["fontSize"], hd["h2"]["fontWeight"]) == ("File changes", "file", "15px", "650"), "panel heading %r" % hd["h2"])
+need(hd["count"] is not None and (hd["count"]["text"], hexof(hd["count"]["color"])) == (want["count"], "#a3aab3"), "panel count %r" % hd["count"])
+# The stats: 13px muted, each number bold in its colour: new #8fe39a, edited #9cc3ff, deleted #ff8a80 (mockup.html:295-297, :323).
+s = R["stats"]
+need(s is not None and (s["text"], s["fontSize"], hexof(s["color"])) == (want["stats"], "13px", "#a3aab3"), "stats %r" % s)
+need([[c, t, hexof(col)] for c, t, col in s["bs"]] == want["bs"], "stat numbers %r" % s["bs"])
+# The kind bar: hidden from assistive tech, 8px tall, radius 999px, 2px gaps on #1d2128, a segment per kind in its
+# colour growing by its file count (mockup.html:298-299).
+b = R["bar"]
+need(b is not None and (b["hidden"], b["height"], b["borderTopLeftRadius"], b["columnGap"], hexof(b["backgroundColor"])) == ("true", "8px", "999px", "2px", "#1d2128"), "kind bar %r" % b)
+need([[c, g, hexof(col)] for c, g, col in b["segs"]] == [[c, str(n), KC[c]] for c, n in want["segs"]], "bar segments %r" % b["segs"])
+# The chips: a group named Show files by kind of All and each kind with its icon in its colour, no tick; unpressed
+# muted and transparent, edged 1px in #687488 (mockup #2a2f37); pressed 2px edged in #6a7484 (mockup #4a515c) on
+# #1d2128 in #e6e8eb; 12px, radius 999px (mockup.html:300-304). All is pressed while no kind is.
+need(R["group"] == {"role": "group", "label": "Show files by kind"}, "chip group %r" % R["group"])
+def chips(cs, pressed):
+    got = []
+    for c in cs:
+        need(c["ticks"] == 0 and (c["borderTopLeftRadius"], c["fontSize"]) == ("999px", "12px"), "chip %r" % c)
+        on = c["pressed"] == "true"
+        need(on == (c["text"] == pressed), "chip %s pressed %r, want only %s" % (c["text"], c["pressed"], pressed))
+        style = (c["borderTopWidth"], hexof(c["borderTopColor"]), hexof(c["backgroundColor"]), hexof(c["color"]))
+        need(style == (("2px", "#6a7484", "#1d2128", "#e6e8eb") if on else ("1px", "#687488", "transparent", "#a3aab3")), "chip %s style %r" % (c["text"], style))
+        got.append([c["text"], c["icon"], c["iconColor"] and hexof(c["iconColor"])])
+    return got
+want_chips = [["All", None, None]] + [[k, i, KC[c]] for k, i, c in want["chips"]]
+need(chips(R["drawn"], "All") == want_chips, "chips %r" % chips(R["drawn"], "All"))
+chips(R["one"], want["chips"][0][0])
+chips(R["all"], "All")
+# Each folder: the folder icon in #8ab4f8, its merged name 600 12.5px mono, and a count pill: the number, then its
+# word for a screen reader, 11.5px muted on #1d2128 at radius 999px (mockup.html:312, :314, :348).
+dirs = []
+for d in R["dirs"]:
+    need(d["icon"] == "folder" and hexof(d["iconColor"]) == "#8ab4f8", "folder icon %r" % d)
+    need((d["dir"]["fontSize"], d["dir"]["fontWeight"]) == ("12.5px", "600") and "monospace" in d["dir"]["fontFamily"], "folder name %r" % d["dir"])
+    n = d["n"]
+    need((n["fontSize"], hexof(n["color"]), hexof(n["backgroundColor"]), n["borderTopLeftRadius"]) == ("11.5px", "#a3aab3", "#1d2128", "999px"), "folder count %r" % n)
+    dirs.append([d["text"], n["vis"], n["sr"]])
+need(want.get("dirs") is None or dirs == want["dirs"], "folders %r" % dirs)
+# Each file row: its kind icons in their colours with their names for a screen reader; its name 12.5px mono, struck
+# for a delete; +N in #8fe39a and −M in #ff8a80 at 11.5px, each with its words (mockup.html:315-321); the badge in its
+# tag colours, 600 10px uppercase at radius 4px, with a muted from for a rename (mockup.html:318-319, :324); and a step
+# chip per step in its first kind colour, 600 10.5px mono, at least 24 by 24 (mockup.html:325-326).
+BADGE = {"new": ("#8fe39a", "#11221a", "#3d8449"), "edit": ("#f2cc8f", "#241d10", "#92712c"), "delete": ("#ffb4ab", "#2a1414", "#bf5353"), "renamed": ("#9cc3ff", "#111b2a", "#4574ba")}
+files = []
+for f in R["files"]:
+    kinds = []
+    for cls, ic, col, name in f["kinds"]:
+        k = cls.split()[1]
+        need(cls.split()[0] == "kind" and hexof(col) == KC[k], "kind icon %r" % [cls, ic, col])
+        kinds.append([k, ic, name])
+    nm = f["name"]
+    need((nm["fontSize"], "monospace" in nm["fontFamily"]) == ("12.5px", True), "file name %r" % nm)
+    est = []
+    for text, words, col, size in f["est"]:
+        need(size == "11.5px" and hexof(col) == ("#8fe39a" if text[0] == "+" else "#ff8a80") and words == (" lines added" if text[0] == "+" else " lines removed"), "line count %r" % [text, words, col, size])
+        est.append(text)
+    bd = f["badge"]
+    badge = None
+    if bd is not None:
+        w = bd["cls"].split()[1]
+        need((hexof(bd["color"]), hexof(bd["backgroundColor"]), hexof(bd["borderTopColor"])) == BADGE[w] and (bd["borderTopLeftRadius"], bd["textTransform"], bd["fontSize"], bd["fontWeight"]) == ("4px", "uppercase", "10px", "600"), "badge %r" % bd)
+        badge = [w, bd["text"]]
+    fr = f["from"]
+    need(fr is None or hexof(fr["color"]) == "#a3aab3", "rename from %r" % fr)
+    steps = []
+    for cls, text, label, href, col, border, size, weight, big in f["steps"]:
+        k = cls.split()[1]
+        need(cls.split()[0] == "schip" and hexof(col) == KC[k] and hexof(border) == KC[k] and (size, weight, big) == ("10.5px", "600", True), "step chip %r" % [cls, text, col, border, size, weight, big])
+        steps.append([text, label, href, k])
+    files.append([nm["text"], "gone" in nm["cls"].split(), nm["textDecorationLine"], kinds, est, badge, fr and fr["text"], steps])
+need(want.get("files") is None or files == want["files"], "file rows %r" % files)
+# The hint: why a file has no count, 12px muted (mockup.html:330).
+h = R["hint"]
+need(h is not None and (h["text"], h["fontSize"], hexof(h["color"])) == ("+N −M are the lines changed so far, from files.tsv; a file shows none until it changes.", "12px", "#a3aab3"), "hint %r" % h)
+print("ok")
+PY
+)
+
+@test "the file panel header has coloured stats a kind bar and icon filter chips" {
+  needs_chrome
+  needs_node
+  # The demo: 5 files, 1 new, 3 edited and 1 deleted, of backend, docs and tests (k-other) kinds.
+  use_demo
+  render
+  [ "$status" -eq 0 ]
+  probe "$FILES_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" '{"count": "5 files", "stats": "1 new 3 edited 1 deleted",
+    "bs": [["st-new", "1", "#8fe39a"], ["st-edit", "3", "#9cc3ff"], ["st-del", "1", "#ff8a80"]],
+    "segs": [["k-backend", 3], ["k-docs", 1], ["k-other", 1]],
+    "chips": [["backend", "server", "k-backend"], ["docs", "book", "k-docs"], ["tests", "shapes", "k-other"]],
+    "dirs": [["app/ 3", "3", [" files"]], ["tests/ 1", "1", [" file"]]]}' <<< "$FILES_CHECK"
+  # The visuals fixture: six kinds, a file of two kinds counted under each, and the merged .github/workflows/ folder.
+  use_visuals
+  render
+  [ "$status" -eq 0 ]
+  probe "$FILES_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" '{"count": "8 files", "stats": "2 new 3 edited 2 deleted",
+    "bs": [["st-new", "2", "#8fe39a"], ["st-edit", "3", "#9cc3ff"], ["st-del", "2", "#ff8a80"]],
+    "segs": [["k-frontend", 2], ["k-backend", 2], ["k-data", 1], ["k-ci", 1], ["k-docs", 1], ["k-other", 2]],
+    "chips": [["frontend", "monitor", "k-frontend"], ["backend", "server", "k-backend"], ["data", "database", "k-data"], ["ci", "zap", "k-ci"], ["docs", "book", "k-docs"], ["other", "shapes", "k-other"]],
+    "dirs": [[".github/workflows/ 1", "1", [" file"]], ["app/ 1", "1", [" file"]], ["assets/ 1", "1", [" file"]], ["docs/ 1", "1", [" file"]], ["server/ 2", "2", [" files"]], ["queries/ 1", "1", [" file"]], ["shared/ 1", "1", [" file"]], ["web/ 1", "1", [" file"]]]}' <<< "$FILES_CHECK"
+  # Without files.tsv: no stats but the words no change record.
+  rm "$T/files.tsv"
+  render
+  [ "$status" -eq 0 ]
+  probe "$FILES_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" <<'PY'
+need(R["stats"] is not None and R["stats"]["text"] == "no change record" and R["stats"]["bs"] == [], "stats with no files.tsv %r" % R["stats"])
+need(R["head"]["count"]["text"] == "8 files", "count with no files.tsv %r" % R["head"]["count"])
+print("ok")
+PY
+}
+
+@test "a file row has kind icons the name line counts from files tsv a coloured badge and step chips" {
+  needs_chrome
+  needs_node
+  # The demo with numeric counts for two files, bin for the test file and - for the README: +N −M only where
+  # files.tsv gives numbers, a delete struck, and a step chip per step in its kind colour.
+  use_demo
+  awk -F '\t' 'BEGIN { OFS = "\t" } $4 == "app/export_cli.py" { $2 = 40; $3 = 0 } $4 == "app/report.py" { $2 = 14; $3 = 3 } $4 == "tests/test_report.py" { $2 = "bin"; $3 = "bin" } { print }' "$DFIX/files.tsv" > "$T/files.tsv"
+  [ "$(grep -c "$(printf '\t')bin$(printf '\t')bin$(printf '\t')tests/test_report.py" "$T/files.tsv")" -eq 1 ]
+  render
+  [ "$status" -eq 0 ]
+  probe "$FILES_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" '{"count": "5 files", "stats": "1 new 3 edited 1 deleted",
+    "bs": [["st-new", "1", "#8fe39a"], ["st-edit", "3", "#9cc3ff"], ["st-del", "1", "#ff8a80"]],
+    "segs": [["k-backend", 3], ["k-docs", 1], ["k-other", 1]],
+    "chips": [["backend", "server", "k-backend"], ["docs", "book", "k-docs"], ["tests", "shapes", "k-other"]],
+    "files": [
+      ["export_cli.py", false, "none", [["k-backend", "server", "backend"]], ["+40", "−0"], ["new", "new"], null, [["S1", "S1, step 1", "#step-1", "k-backend"]]],
+      ["legacy_csv.py", true, "line-through", [["k-backend", "server", "backend"]], ["+0", "−12"], ["delete", "del"], null, [["S1", "S1, step 1", "#step-1", "k-backend"]]],
+      ["report.py", false, "none", [["k-backend", "server", "backend"]], ["+14", "−3"], ["edit", "edit"], null, [["S1", "S1, step 1", "#step-1", "k-backend"], ["S2", "S2, step 2", "#step-2", "k-backend"]]],
+      ["test_report.py", false, "none", [["k-other", "shapes", "tests"]], [], ["edit", "edit"], null, [["S3", "S3, step 3", "#step-3", "k-other"]]],
+      ["README.md", false, "none", [["k-docs", "book", "docs"]], [], ["edit", "edit"], null, [["S4", "S4, step 4", "#step-4", "k-docs"]]]]}' <<< "$FILES_CHECK"
+  # The visuals fixture: a rename with its old path, a bin delete with no count, a two-kind file, a path files.tsv
+  # does not list (no badge), and a two-kind step whose chip takes its first kind.
+  use_visuals
+  render
+  [ "$status" -eq 0 ]
+  probe "$FILES_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" '{"count": "8 files", "stats": "2 new 3 edited 2 deleted",
+    "bs": [["st-new", "2", "#8fe39a"], ["st-edit", "3", "#9cc3ff"], ["st-del", "2", "#ff8a80"]],
+    "segs": [["k-frontend", 2], ["k-backend", 2], ["k-data", 1], ["k-ci", 1], ["k-docs", 1], ["k-other", 2]],
+    "chips": [["frontend", "monitor", "k-frontend"], ["backend", "server", "k-backend"], ["data", "database", "k-data"], ["ci", "zap", "k-ci"], ["docs", "book", "k-docs"], ["other", "shapes", "k-other"]],
+    "files": [
+      ["ci.yml", false, "none", [["k-ci", "zap", "ci"]], [], null, null, [["S4", "S4, step 4", "#step-4", "k-docs"]]],
+      ["old.py", true, "line-through", [["k-other", "shapes", "other"]], ["+0", "−12"], ["delete", "del"], null, [["S3", "S3, step 3", "#step-3", "k-data"]]],
+      ["logo.png", true, "line-through", [["k-other", "shapes", "other"]], [], ["delete", "del"], null, [["S3", "S3, step 3", "#step-3", "k-data"]]],
+      ["export.md", false, "none", [["k-docs", "book", "docs"]], [], ["edit", "edit"], null, [["S4", "S4, step 4", "#step-4", "k-docs"]]],
+      ["jobs.js", false, "none", [["k-data", "database", "data"]], [], ["new", "new"], null, [["S3", "S3, step 3", "#step-3", "k-data"]]],
+      ["export.js", false, "none", [["k-backend", "server", "backend"]], [], ["renamed", "renamed"], "from server/exports.js", [["S2", "S2, step 2", "#step-2", "k-backend"]]],
+      ["export.ts", false, "none", [["k-frontend", "monitor", "frontend"], ["k-backend", "server", "backend"]], [], ["edit", "edit"], null, [["S1", "S1, step 1", "#step-1", "k-frontend"]]],
+      ["ExportButton.tsx", false, "none", [["k-frontend", "monitor", "frontend"]], [], ["new", "new"], null, [["S1", "S1, step 1", "#step-1", "k-frontend"]]]]}' <<< "$FILES_CHECK"
+  # Without files.tsv: no counts and no badges, and the hint still says why.
+  use_demo
+  rm "$T/files.tsv"
+  render
+  [ "$status" -eq 0 ]
+  probe "$FILES_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" <<'PY'
+need(len(R["files"]) == 5 and all(f["est"] == [] and f["badge"] is None and f["from"] is None for f in R["files"]), "a count or badge with no files.tsv: %r" % R["files"])
+need(not [f for f in R["files"] if f["name"]["textDecorationLine"] != "none"], "a struck name with no files.tsv")
+need(R["hint"] is not None and R["hint"]["text"].startswith("+N −M are the lines changed so far, from files.tsv"), "hint %r" % R["hint"])
+print("ok")
+PY
+}
+
 @test "every fold's summary is in the Tab order and each nav link focuses a named target" {
   needs_chrome
   needs_node
@@ -5391,7 +5650,7 @@ need(got == [(None, [("R1", "A page")])], "matrix bands %r" % got)
 p = panel()
 got = {path: r["kinds"] for path, r in files_of(tree_rows(p)).items()}
 need(got == {"web/a.tsx": ["frontend"], "notes/b.txt": ["other"]}, "file rows %r" % got)
-need(counts_line(p) == "2 files · no change record", "counts %r" % counts_line(p))
+need((count(p), stats(p)) == ("2 files", "no change record"), "counts %r" % [count(p), stats(p)])
 PY
 }
 
@@ -5482,7 +5741,7 @@ for i in ("flow-chart", "waves-chart", "file-panel"):
 need(byid("flow-chart").tag == "svg" and byid("waves-chart").tag == "svg", "a chart that isn't an svg")
 p = panel()
 need(len(files_of(tree_rows(p))) == 300, "%d file rows" % len(files_of(tree_rows(p))))
-need(counts_line(p) == "300 files · 300 new · 0 edited · 0 deleted · 20 steps", "counts %r" % counts_line(p))
+need((count(p), stats(p)) == ("300 files", "300 new 0 edited 0 deleted"), "counts %r" % [count(p), stats(p)])
 need(len(steps()) == 20, "%d step cards" % len(steps()))
 PY
 }
