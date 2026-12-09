@@ -302,8 +302,8 @@ function s(tag, attrs, ...kids) {
 // of its column and into its target; a gap an arrow curves through on a detour or back edge is at least `detour`
 // wide, and that arrow's channel runs half a row gap plus `channel` past the boxes it passes. A label pill is `pillH`
 // tall, its text cut at `pillMax` code points and padded `pillPad` each side; it has `pillRoom` each side in its gap
-// and stays `pillClear` from any box and any other pill. How it works sets its columns `flowGap` apart, stacks a
-// column's boxes `rowGap` apart, and pads each lane `lanePad` above and below its boxes.
+// and stays `pillClear` from any box, any other pill and any other arrow. How it works sets its columns `flowGap`
+// apart, stacks a column's boxes `rowGap` apart, and pads each lane `lanePad` above and below its boxes.
 const CH = Object.freeze({ pad: 12, line: 18, boxMin: 52, port: 20, track: 12, arrow: 8, gapMin: 24, stripe: 6, laneStripe: 4,
   labelCp: 7, nameMax: 12, stub: 14, detour: 74, channel: 6, pillH: 20, pillPad: 7, pillMax: 24, pillRoom: 8, pillClear: 4,
   flowGap: 70, rowGap: 22, lanePad: 22 })
@@ -427,7 +427,8 @@ const cubicAt = (t, p0, p1, p2, p3) => [0, 1].map(k => (1 - t) ** 3 * p0[k] + 3 
 // gap before x2. Each ends in its colour's marker (`<id>-arrow-1`, and `-2` across lanes), tip on x2. Each label is a
 // pill: its whole label as its title, its cut text centred on its arrow (at the first clear point of its curve's
 // t = .5, .4, .6, .3, .7, .2, .8, or of its channel's run from the middle out by 24 px), clear when it is CH.pillClear
-// from every box and placed pill, inside the view box and right of the lane names. A pill with no clear point returns
+// from every box, every placed pill and every other arrow's path (but where that path runs along its own, as on a
+// shared channel), inside the view box and right of the lane names. A pill with no clear point returns
 // `widen`, the gap or column (`{ gap, by }` or `{ col, by }`) whose growth lengthens the run it sits on, and nothing
 // else; `force` places every pill at its first point instead. Returns { markers, edges, pills, widen, cross }.
 function arrowParts({ id, routes, at, colX, colW, laneW, width, height, force }) {
@@ -440,31 +441,52 @@ function arrowParts({ id, routes, at, colX, colW, laneW, width, height, force })
   const clear = rc => rc.x >= laneW && rc.y >= 0 && rc.x + rc.w <= width && rc.y + rc.h <= height &&
     !at.some(b => meets(rc, b, CH.pillClear)) && !placed.some(b => meets(rc, b, CH.pillClear))
   const edges = []
-  for (const r of routes) {
+  const paths = routes.map(r => {
     const x1 = at[r.from].x + at[r.from].w
     const sx = colX[r.c1] + colW[r.c1]
     const x2 = at[r.to].x
     const { y1, y2, ch } = r
-    let d
-    let points
     if (r.kind === 'direct') {
       const mx = half((sx + x2) / 2)
-      d = `M ${x1} ${y1} H ${sx + CH.stub} C ${mx} ${y1}, ${mx} ${y2}, ${x2 - CH.stub} ${y2} H ${x2}`
-      points = [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8].map(t => cubicAt(t, [sx + CH.stub, y1], [mx, y1], [mx, y2], [x2 - CH.stub, y2]).map(half))
-    } else {
-      const [b, c] = r.kind === 'detour' ? [44, CH.detour] : [60, CH.stub]
-      d = `M ${x1} ${y1} H ${sx + CH.stub} C ${sx + b} ${y1}, ${sx + b} ${ch}, ${sx + c} ${ch} H ${x2 - c} C ${x2 - b} ${ch}, ${x2 - b} ${y2}, ${x2 - CH.stub} ${y2} H ${x2}`
-      const lo = Math.min(sx + c, x2 - c)
-      const hi = Math.max(sx + c, x2 - c)
-      const mid = half((sx + x2) / 2)
-      points = [[mid, ch]]
-      for (let k = 24; mid - k >= lo || mid + k <= hi; k += 24) points.push(...[[mid - k, ch], [mid + k, ch]].filter(p => p[0] >= lo && p[0] <= hi))
+      const curve = [[sx + CH.stub, y1], [mx, y1], [mx, y2], [x2 - CH.stub, y2]]
+      return { segs: [[[x1, y1], curve[0]], curve, [curve[3], [x2, y2]]],
+        points: [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8].map(t => cubicAt(t, ...curve).map(half)) }
     }
+    const [b, c] = r.kind === 'detour' ? [44, CH.detour] : [60, CH.stub]
+    const lo = Math.min(sx + c, x2 - c)
+    const hi = Math.max(sx + c, x2 - c)
+    const mid = half((sx + x2) / 2)
+    const points = [[mid, ch]]
+    for (let k = 24; mid - k >= lo || mid + k <= hi; k += 24) points.push(...[[mid - k, ch], [mid + k, ch]].filter(p => p[0] >= lo && p[0] <= hi))
+    return { segs: [[[x1, y1], [sx + CH.stub, y1]], [[sx + CH.stub, y1], [sx + b, y1], [sx + b, ch], [sx + c, ch]], [[sx + c, ch], [x2 - c, ch]],
+      [[x2 - c, ch], [x2 - b, ch], [x2 - b, y2], [x2 - CH.stub, y2]], [[x2 - CH.stub, y2], [x2, y2]]], points }
+  })
+  // Whether the rect rc, grown by CH.pillClear, meets arrow j's path anywhere off arrow i's own: each H run as a line
+  // (less the part of it that arrow i's own runs at its y cover, as on a shared channel), each cubic at 200 points.
+  const onPath = (rc, j, i) => paths[j].segs.some(g => {
+    const room = CH.pillClear
+    if (g.length === 4) {
+      return Array.from({ length: 201 }, (_, k) => cubicAt(k / 200, ...g))
+        .some(([x, y]) => x > rc.x - room && x < rc.x + rc.w + room && y > rc.y - room && y < rc.y + rc.h + room)
+    }
+    const y = g[0][1]
+    if (y <= rc.y - room || y >= rc.y + rc.h + room) return false
+    let parts = [[Math.max(Math.min(g[0][0], g[1][0]), rc.x - room), Math.min(Math.max(g[0][0], g[1][0]), rc.x + rc.w + room)]]
+    for (const o of paths[i].segs.filter(o => o.length === 2 && o[0][1] === y)) {
+      const [a, b] = [Math.min(o[0][0], o[1][0]), Math.max(o[0][0], o[1][0])]
+      parts = parts.flatMap(([p, q]) => [[p, Math.min(q, a)], [Math.max(p, b), q]])
+    }
+    return parts.some(([p, q]) => q > p)
+  })
+  for (const [i, r] of routes.entries()) {
+    const d = paths[i].segs.map((g, k) => (k === 0 ? `M ${g[0][0]} ${g[0][1]} ` : '') +
+      (g.length === 2 ? `H ${g[1][0]}` : `C ${g[1][0]} ${g[1][1]}, ${g[2][0]} ${g[2][1]}, ${g[3][0]} ${g[3][1]}`)).join(' ')
     edges.push(s('g', { class: `edge${r.cross ? ' cross' : ''}${r.text === '' ? '' : ' labelled'}` },
       s('path', { d, 'marker-end': `url(#${id}-arrow-${r.cross ? 2 : 1})` })))
     if (r.text === '') continue
     const rect = ([cx, cy]) => ({ x: cx - r.pillW / 2, y: cy - CH.pillH / 2, w: r.pillW, h: CH.pillH, cx, cy })
-    const spot = points.map(rect).find(clear) ?? (force ? rect(points[0]) : undefined)
+    const free = rc => clear(rc) && !paths.some((_, j) => j !== i && onPath(rc, j, i))
+    const spot = paths[i].points.map(rect).find(free) ?? (force ? rect(paths[i].points[0]) : undefined)
     if (spot === undefined) {
       const by = r.pillW + 2 * CH.pillRoom
       const widen = r.kind !== 'back' ? { gap: r.c1 + 1, by } : r.self ? { col: r.c1, by } : { gap: r.c1, by }

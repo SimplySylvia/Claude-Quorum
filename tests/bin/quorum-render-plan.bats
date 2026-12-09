@@ -2497,6 +2497,52 @@ PY
   done
 }
 
+@test "no arrow label pill covers another arrow" {
+  needs_chrome
+  for fixture in use_demo use_visuals use_showcase use_eight_stage use_wave_of_four use_routing use_colliding; do
+    "$fixture"
+    render
+    [ "$status" -eq 0 ]
+    dump_dom "$PAGE"
+    dom_py "$DOM" "$fixture" <<PY
+$CHART_PY
+# Another arrow sampled along its path: every cubic at 400 points (its control points are not on it), and every H run
+# as a line, less the part the pill's own arrow runs along too (two back edges share a channel, so a pill on one
+# lies on both).
+def covers(p, seg, own):
+    need(seg[0][1] == seg[1][1], "a straight run that is not an H run: %r" % seg)
+    y = seg[0][1]
+    if not p["y"] < y < p["y"] + p["h"]:
+        return False
+    parts = [(max(min(seg[0][0], seg[1][0]), p["x"]), min(max(seg[0][0], seg[1][0]), p["x"] + p["w"]))]
+    for o in own:
+        if len(o) == 2 and o[0][1] == y:
+            a, b = min(o[0][0], o[1][0]), max(o[0][0], o[1][0])
+            parts = [r for lo, hi in parts for r in ((lo, min(hi, a)), (max(lo, b), hi))]
+    return any(hi > lo for lo, hi in parts)
+def hidden(p, segs, own):
+    for s in segs:
+        if len(s) == 4:
+            for k in range(401):
+                t = k / 400
+                u = 1 - t
+                x, y = (u ** 3 * s[0][j] + 3 * u * u * t * s[1][j] + 3 * u * t * t * s[2][j] + t ** 3 * s[3][j] for j in (0, 1))
+                if p["x"] < x < p["x"] + p["w"] and p["y"] < y < p["y"] + p["h"]:
+                    return True
+        elif covers(p, s, own):
+            return True
+    return False
+lanes, boxes, edges = chart("flow-chart")
+pilled = [e for e in edges if e["pill"]]
+need(len(pilled) >= 2, "%s: only %d pills" % (sys.argv[2], len(pilled)))
+for e in pilled:
+    p = e["pill"]
+    hit = [o["d"] for o in edges if o is not e and hidden(p, o["segs"], e["segs"])]
+    need(not hit, "%s: the %r pill %r covers the arrows %r" % (sys.argv[2], p["label"], p, hit))
+PY
+  done
+}
+
 # LAYOUT_PY: the How it works layout checks. columns(boxes, WANT) fails unless the boxes WANT gives one column share
 # their x and x rises with the column; lane_band(NAME) is a lane band as (top, height); centred(boxes, NAME, LANE)
 # fails unless the box is centred in its lane within 0.5 px; gap_after(boxes, X) and gap_before(boxes, X) are the gaps
@@ -5014,6 +5060,7 @@ PY
   probe "$ARROWS_JS" > "$BATS_TEST_TMPDIR/p.json"
   probe_py "$BATS_TEST_TMPDIR/p.json" <<PY
 $PATH_PY
+import math
 c = R["flow-chart"]
 # The labels, the text each pill shows (cut at 24 with an ellipsis) and whether the arrow crosses lanes, from the
 # demo Flow.
@@ -5034,12 +5081,17 @@ for p, e, (label, text, cross) in zip(c["pills"], labelled, want):
     need((r["rx"], r["height"], hexof(r["fill"]), hexof(r["stroke"])) == ("10", "20", "#0f1115", edge), "the %r pill rect %r" % (label, r))
     need((hexof(t["fill"]), t["fontSize"], t["fontWeight"]) == (fg, "11px", weight), "the %r pill text %r" % (label, t))
     need(float(r["width"]) == width(text), "the %r pill is %s wide, want %d" % (label, r["width"], width(text)))
-    # Centred on its curve: at (mx, (y1 + y2) / 2), mx being the x of both control points.
+    # Centred on its curve: at (mx, (y1 + y2) / 2), mx being the x of both control points; but the GET pill, which
+    # there would sit across the report.py export arrow, at the next clear point of its curve (t = .4, .6, .3, .7, .2
+    # or .8, each rounded to a half).
     curves = [s for s in path_segments(e["d"]) if len(s) == 4]
     need(len(curves) == 1, "the %r arrow %r is not a single curve" % (label, e["d"]))
     (_, (mx, y1), (_, y2), _) = curves[0]
     cx, cy = float(r["x"]) + float(r["width"]) / 2, float(r["y"]) + 10
-    need((cx, cy) == (mx, (y1 + y2) / 2) and (float(t["x"]), float(t["y"])) == (cx, cy + 4), "the %r pill centred at %r, text at %r, want %r" % (label, (cx, cy), (t["x"], t["y"]), (mx, (y1 + y2) / 2)))
+    on = [tuple(math.floor(2 * ((1 - u) ** 3 * curves[0][0][k] + 3 * (1 - u) ** 2 * u * curves[0][1][k] + 3 * (1 - u) * u * u * curves[0][2][k] + u ** 3 * curves[0][3][k]) + 0.5) / 2 for k in (0, 1))
+          for u in (.4, .6, .3, .7, .2, .8)]
+    ok = (cx, cy) in on if label.startswith("GET ") else (cx, cy) == (mx, (y1 + y2) / 2)
+    need(ok and (float(t["x"]), float(t["y"])) == (cx, cy + 4), "the %r pill centred at %r, text at %r, want %r" % (label, (cx, cy), (t["x"], t["y"]), on if label.startswith("GET ") else (mx, (y1 + y2) / 2)))
 need(R["waves-chart"]["pills"] == [], "the waves chart draws pills %r" % R["waves-chart"]["pills"])
 print("ok")
 PY
