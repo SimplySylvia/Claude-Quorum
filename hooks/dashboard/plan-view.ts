@@ -4,7 +4,7 @@
 
 import type { PlanNote, PlanView } from '../../types'
 import { wrapWhole } from './map'
-import { fileCounts, plain, plural, riskRows, slashes, stepList } from './plan-md.js'
+import { checksRows, fileCounts, findingCounts, plain, plural, riskRows, slashes, stepList } from './plan-md.js'
 import { stripControls } from './run'
 import { cellWidth, cutEnd } from './tree'
 
@@ -56,19 +56,15 @@ export function frameRows(v: PlanView, t: { slug: string; risk: string; planRoun
     if (rest !== '') rows.push(row('approach', '', '', cutEnd(rest, APPROACH_WIDTH)))
   }
 
-  // A path is its bullet's first backticked span, kept as written (plain() would drop a `__` in it), else the bullet.
-  for (const bullet of v.plan.checksChanges) {
-    const span = /`([^`]+)`/.exec(bullet)?.[1]
-    const path = span === undefined ? clean(bullet) : stripControls(span)
-    const step = v.plan.steps.find(s => s.files.some(f => f.path === (span ?? path)))
-    rows.push(row('checks', '!', 'Checks', `unlocks ${path} for the build${step ? ` (step ${step.n})` : ''}`))
+  // One row per Checks changes bullet, as checksRows reads it, so the plan page counts the same rows.
+  for (const r of checksRows(v)) {
+    rows.push(row('checks', '!', 'Checks', `unlocks ${stripControls(r.path)} for the build${r.step === null ? '' : ` (step ${r.step})`}`))
   }
   for (const d of v.plan.decide) rows.push(row('decide', '?', 'Decide', clean(d.recommended === '' ? d.question : `${d.question} (recommended: ${d.recommended})`)))
 
   // One count with the plan page's file panel: the planned paths, and those files.tsv marks A.
   const counts = fileCounts(v)
-  const important = v.findings.filter(f => f.tag === 'IMPORTANT').length
-  const nits = v.findings.filter(f => f.tag === 'NIT').length
+  const { important, nits } = findingCounts(v)
   const fileCount = `${plural(counts.files, 'file')}${v.files === null || counts.files === 0 ? '' : `, ${counts.added} new`}`
   rows.push(row('scope', '', 'Scope', `${plural(v.plan.steps.length, 'step')} · ${fileCount} · review: ${important} important, ${plural(nits, 'nit')}`))
 

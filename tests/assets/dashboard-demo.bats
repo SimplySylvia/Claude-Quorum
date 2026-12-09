@@ -208,6 +208,32 @@ state() { CLAUDE_PROJECT_DIR="$DEMO/$1" "$BIN/quorum-state" --task csv-export "$
   [ -n "$recorded" ] && [ "$mtime" -lt "$recorded" ]
 }
 
+@test "the plan-stage fixture matches the demo builder" {
+  run "$SCRIPT" "$DEMO/plan" --stage plan
+  [ "$status" -eq 0 ]
+  # The fixture holds fixed dates and SHAs: both sides read the time, full SHAs, short SHAs and dates as placeholders.
+  run python3 -I -c '
+import os, re, sys
+fixture, task = sys.argv[1], sys.argv[2]
+def norm(s):
+    s = re.sub(r"recorded=[0-9]+", "recorded=<time>", s)
+    s = re.sub(r"[0-9a-f]{40}", "<sha>", s)
+    s = re.sub(r"(?<![0-9A-Za-z])[0-9a-f]{7,39}(?![0-9A-Za-z])", "<short>", s)
+    return re.sub(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", "<date>", s)
+keys = ["plan.md", "rd.md", "ticket.md", "files.tsv", "state.md", "plan-review/round-1/survivors.md"]
+bad = 0
+for k in keys:
+    want = fixture + "/" + k
+    if not os.path.exists(want):
+        print("missing: " + k); bad = 1
+    elif norm(open(want, encoding="utf-8").read()) != norm(open(task + "/" + k, encoding="utf-8").read()):
+        print("differs: " + k); bad = 1
+sys.exit(bad)
+' "$REPO_ROOT/tests/fixtures/render-plan-demo" "$DEMO/plan/.tasks/csv-export"
+  echo "$output"
+  [ "$status" -eq 0 ]
+}
+
 @test "done: the dashboard fixtures match the files the demo writes" {
   run "$SCRIPT" "$DEMO/done" --stage done
   [ "$status" -eq 0 ]

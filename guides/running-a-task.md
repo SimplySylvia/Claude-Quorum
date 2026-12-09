@@ -90,22 +90,37 @@ answers, as `(answers A1)`.
 
 **The plan page.** Each time the plan stage saves a new `plan.md` (the first plan, each revision, and each change
 from your approval answers) or a plan-review round's findings, it runs `quorum-render-plan`, which writes
-`.tasks/<slug>/plan.html`, and the approval message gives the path it printed last. Open that file in a browser:
-it shows the whole plan in the order you review it, with folds and a section list with Expand all and Collapse all.
-It fetches nothing and changes nothing, so you still approve in the terminal. While the page exists, the dashboard's Plan tab links to it, with a button that copies its path. A failed
-render is reported in one line and doesn't stop the plan stage. See
-`quorum-render-plan` under [Repository layout](reference.md) in the reference.
+`.tasks/<slug>/plan.html`, and the approval message gives the path it printed last. Open that file in a browser.
+It shows the whole plan in the order you review it, in folds. A section list on the left groups its links as Why,
+Plan, Review and Detail, names the `Kinds of work`, and has Expand all and Collapse all. Pills under the title give
+the risk, the scope, the review's findings, the criteria mapped, and the open questions and checks changes there
+are. While a revision awaits review, a line under the title says so, the Review pill names the round its findings
+are from and how many of them the revision answers (`Review round 1: 2 important · 0 nits, 2 answered in round 2`),
+and each finding it answers reads `answered in round <n>`. The ticket card opens to the ticket's summary and criteria. Design holds the How it works chart and the contract card.
+Build waves holds the waves chart. The steps list is `in build order`. Each step card opens to its Why, Meets,
+Files, Tests, Review and planned commit. The criteria matrix has a `Verified by` column naming each requirement's
+tests. Decide lists what you need to decide. Plan history has a block per review round. The File changes panel lists
+every file the plan touches. The page fetches nothing and changes nothing, so you still approve in the terminal.
+While the page exists, the dashboard's Plan tab links to it, with a button that copies its path. A failed render is
+reported in one line and doesn't stop the plan stage. See `quorum-render-plan` under
+[Repository layout](reference.md) in the reference.
 
-Each chart's content is also written out as text below it (How it works lists its parts, then its connections), and
-the page draws:
+Each chart's content is also written out as text, hidden on screen but read by a screen reader and kept in a text
+dump (How it works lists its parts, then its connections, and Build waves each wave's steps), and the page draws:
 
-- **How it works:** a chart of the Flow's components in frontend, backend and data lanes, then a contract card with
-  the Contract's endpoint and each side.
-- **Build waves:** a chart with a column per wave, and each step card names its wave.
-- **The criteria matrix:** a row per requirement and a column per step, with builds, enables and `✓ test` cells,
-  in a band per criterion, then Left out and Not under a criterion bands.
-- **The file panel:** the file counts, a bar and filter chips by kind, and a folder tree with change badges and
-  step links; it sits in a right column from 900 px wide.
+- **How it works:** a box per component in frontend, backend and data lanes, in kind-coloured boxes. Curved arrows
+  join them, and a legend names each kind. Then a contract card shows the Contract's endpoint and each side.
+- **Build waves:** a band per wave, with `· <k> in parallel` on a wave of several steps. Each step card names its
+  wave.
+- **The criteria matrix:** a row per requirement and a column per step, with builds, enables and `✓ test` cells. A
+  band per criterion comes first, then the left-out criteria, then a `Plan` band for the plan's own requirements.
+  A `Verified by` column names each requirement's tests, or else its eval.md rows from the plan's Requirement
+  coverage, which the legend explains when one starts with `row` or `rows`, and two totals rows count each step's requirements and
+  tests. On a plan with more steps than fit, the table scrolls sideways in its own region.
+- **The file panel:** `File changes`, with the file counts, a bar and filter chips by kind, and a folder tree. Each
+  file shows its `+N −M` lines changed so far, from `files.tsv` (a planned delete, the lines it will remove), a
+  change badge, and an `S<n>` chip per step. Pointing at or focusing a step card lights its files. The panel sits
+  in a right column from 900 px wide.
 
 **Plan approval.** After plan review, the plan stage asks `Approve plan` with three choices, and the dashboard
 draws the [approval summary](dashboard.md#notes-and-the-approval-summary-details) above the question. Notes you

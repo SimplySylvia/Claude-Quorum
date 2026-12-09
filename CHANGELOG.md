@@ -112,6 +112,58 @@ copy with `/plugin marketplace update`.
 
 ### Changed
 
+- **The plan page follows the signed-off mockup.** `plan.html` now draws each part as the plan-visuals mockup does.
+  A mockup colour that fails the page's contrast test is replaced by the nearest one in its hue that passes.
+  - **Header:** an eyebrow, `Implementation plan · <slug> · round <N> of 2`, then pills for Risk, Scope, Review,
+    the criteria mapped, and the open questions and checks changes, naming only the ones there are. The last two
+    link to the matrix and to Decide. While a revision awaits review, a line under the title says so, the Review pill
+    reads `Review round <n>: <i> important · <k> nits, <a> answered in round <m>`, counting only the findings it
+    answers and leaving `<a> answered…` off when it answers none, and the step cards, Plan history and the footer
+    agree: each finding it answers reads `answered in round <m>`.
+  - **Ticket card:** a blue left edge, the tracker and ID, the title, a status pill and an `Open in <tracker>`
+    button. Opened, it shows the priority, the snapshot line, the summary and each `AC<n>` with its requirements. A
+    left-out criterion is muted, with its reason.
+  - **Nav:** a card in four groups, Why, Plan, Review and Detail, each link with its icon. Steps lists each step,
+    numbered in its kind colour. The matrix link reads `Criteria → steps`. `Kinds of work` names each kind present.
+  - **Spacing:** each section sits 32px below the last, and The plan's heading 16px above its callout. The nav and
+    the file panel both stick 16px from the top, so their tops stay level as the page scrolls.
+  - **The plan and Design:** the approach sits in a callout. How it works draws each box edged and striped in its
+    kind colour, with curved arrows, lane labels and a legend. The contract card has a method chip and a label
+    column. A box's name wraps at 12 characters and an arrow's label at 16, so the mockup's six-part Flow fits its
+    column at 1440 px. A chart scales down to half its width before its region scrolls.
+  - **Build waves:** a chart card with a band per wave. A wave of several steps reads `· <k> in parallel` and is
+    dashed. Arrows are curves, and a legend sits under the chart. The Parts, Flow and waves lists are kept for a
+    screen reader and a text dump but hidden on screen, as the mockup shows only the charts.
+  - **Steps:** the list is `in build order`, with Open all and Close all. Each card has a kind stripe, a number
+    badge, its wave line, a one-line summary of its Why, and chips for its kinds and files. Opened, it shows Why,
+    Trade-offs and risks, Meets, the Diff or Sketch, Reuses and Follows, Files, Tests, Review and the planned
+    commit. Its chips and labels read as separate words in a text dump. Code takes the mockup's colours: keywords
+    red, strings light blue, function names purple, types orange, tags and keys green. Each Diff line is a band
+    across its box, an added line on green and a removed one on red. A card's focus ring is drawn inside it, so its
+    rounded edge doesn't cut the ring off.
+  - **Criteria matrix:** a band per ticket criterion, a muted Left out band, and a `Plan` band for the plan's own
+    requirements. Each step column is headed in its kind colour. A `Verified by` column names each requirement's
+    tests, or else the checks its Requirement coverage row names, and when such a cell starts with `row` or `rows`
+    the legend says `rows` are eval.md checks.
+    Two totals rows count the requirements each step builds and the tests it adds. Each step column is 76px
+    wide and the Requirement column at least 8rem, a test name never breaks inside a word, so the mockup's six-step
+    plan fits its column at 1440, and a plan too wide for its column scrolls in the table's region. A step header
+    puts each kind on a line of its own, and its title and kinds break inside a word only when a font draws one
+    wider than the column, so a wider font doesn't widen a step column. The `→ R…` and Verified by links are underlined.
+  - **Decide and Top risks:** Decide is an amber callout. Each open question is led by `Open question:`, and each
+    checks change by a lock. The top risks are numbered, each with its step links.
+  - **The rest and history:** the rest's parts sit in a grid, with a Checks changes part when the plan has one.
+    Its count names only the parts it holds.
+    Plan history has a block per round, with what changed and what the reviewers found. A footer says where the
+    page came from.
+  - **File panel:** `File changes`, with the file count and the new, edited and deleted counts. Kind chips with
+    icons filter the tree. Each file shows `+N −M` from files.tsv, a `new`, `edit`, `del` or `renamed` badge, and
+    an `S<n>` chip per step. The files of the step you point at or focus are lit in a filled band edged in the link
+    colour.
+  - **Fixes:** an opened ticket card links each criterion's requirement once by its number (`3a` and `3b` are R3),
+    and a number with no matrix row is text. With no ticket, a step card's Meets line reads `the plan's own` even
+    when rd.md keeps its Ticket criteria.
+
 - **A severity floor for blind-test friction.** The friction triager splits its CAUSED verdict in two. CAUSED needs
   a wrong, missing or misleading fact, or a step that fails or can't be found. CAUSED-LOW is friction the change
   caused that is only reading comfort, on a run that reached its goal; an item that names no fact or step goes
@@ -169,25 +221,19 @@ copy with `/plugin marketplace update`.
   nothing: in a sliced build of a large plan the step's builder got no step text, and `quorum-files` kept its
   earlier file list instead of updating it. A long mechanical step could make `mechanical` exit 141 too.
 
-- **A step card's fields keep a space in a text dump.** The plan page's step card puts whitespace between each
-  field's label and value, so copied or dumped text reads `Kind backend`, not `Kindbackend`; the card looks the
-  same.
-
 - **The plan page's charts and fold summaries read as separate words.** The Build waves chart's description is
-  `<n> arrows; every wave is listed below` and no longer repeats the summary line shown above the chart. The words
+  `<n> arrows; every wave is listed below` (only `every wave is listed below` with no arrow) and no longer repeats the summary line shown above the chart. The words
   of both charts and of each fold's summary keep a space between them in a text dump and a screen reader's name:
   the waves chart reads `Wave 1 Wave 2`, not `Wave 1Wave 2`; a step reads `… export command wave 1 · …`; and
-  `Ticket` is followed by a space and its facts. The visible gap is the same; on a narrow pane the wave or the facts
-  can now wrap onto their own line.
+  the ticket row's tracker, ID, title and status read apart. The visible gap is the same; on a narrow pane the wave
+  or the facts can now wrap onto their own line.
 
 - **A step card's Reuses and Convention render their Markdown.** Like Why and Trade-off, they go through the page's
   sanitizing Markdown helper, so a backticked path shows as code, not as literal backticks. A contract card's items
   show a backticked name as code too, and stay plain text otherwise (they aren't Markdown).
 
-- **A wrapped step title in the Build waves chart is one label.** The chart draws a title that wraps as one SVG
-  `text` with a line per `tspan`, so it copies and reads as one name; the box looks the same. The chart's own title
-  is `Steps by wave`, so a screen reader or a text dump no longer reads `Build waves` twice in a row after the
-  section's heading.
+- **The Build waves chart's title is `Steps by wave`.** A screen reader or a text dump no longer reads `Build waves`
+  twice in a row after the section's heading.
 
 ## 0.13.1 (2026-12-01)
 

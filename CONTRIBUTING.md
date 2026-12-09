@@ -50,7 +50,9 @@ Plan box counts and draws with, from `planViewOf` and `coverageOf` through `plan
 `plannedFiles`, `fileMark`, `planStepFindings`, `criteriaRows`, `criteriaCounts`, `riskRows` and `historyRows`,
 with their helpers (`plural`, `stepList`, `andList`, `clip`, `requirementTitle`, `slashes`, `repoPath`, `splitLoc`).
 It also holds the plan page's views: the kinds (`fileKinds`, `stepKinds`, `pathKinds`), `fileCounts`, `panelKinds`,
-`waveSummary`, `matrixRows` and `flowGraph`, and the folder rules (`byCodePoint`, `sortedByName`, `placePath`,
+`waveSummary`, `matrixRows` and `flowGraph`, the page's derived values (`cutAt`, `stepSummary`, `findingCounts`,
+`checksRows`, `pageHeader`, `testRows`, `stepTests`, `stepMeets`, `stepRisks`, `plannedCommit`, `lineCounts`,
+`verifiedBy`, `matrixTotals`, `pendingRevision` and `planHistory`), and the folder rules (`byCodePoint`, `sortedByName`, `placePath`,
 `mergeChain`, `filesUnder`), which tree.ts imports. task.ts, tree.ts, run.ts and plan-view.ts re-export what they
 exported before under the same names (`planStepFindings` as `stepFindings`). It's dependency-free plain JavaScript,
 with no imports, type syntax, or Node or browser globals, and holds no `<script` or `</script` in any case, so
@@ -77,8 +79,8 @@ marked's MIT license as `LICENSE.md` (its tarball's `package/LICENSE`), and DOMP
   `vendor/highlight/`, with its license as `LICENSE-highlightjs`. The render script wraps them into one classic
   script, taking off each file's one final export, and refuses a file whose exports differ.
 - **Lucide 1.88.0:** only the icons the page uses (at most 40), from `lucide-static`, in `vendor/lucide/` with its
-  `LICENSE`. To add one, copy `package/icons/<name>.svg` out of the tarball, add its `VERSIONS` row, and map it in
-  `KIND_ICON` in `plan-page.js`.
+  `LICENSE`. To add one, copy `package/icons/<name>.svg` out of the tarball, add its `VERSIONS` row, and name it
+  in `PAGE_ICON` in `plan-page.js`, or in `KIND_ICON` for a kind.
 
 `vendor/VERSIONS` lists each file's package, version, tarball URL, path in the tarball and sha256. Never edit
 them. To update one:
@@ -231,9 +233,14 @@ which counts the agents that ran in the session, stays empty in it; to show Spen
 (for example `/quorum:run` on a bootstrapped copy of `tests/e2e/sales-app`). Retake them when the dashboard's look changes,
 from a folder whose path you're happy to publish.
 
-The README's `assets/plan-page.png` is the `plan` stage's `.tasks/csv-export/plan.html` in headless Chrome at a
-1440 by 1100 viewport and a device scale of 2, scrolled to Build waves with step 1's card opened, then scaled to
-2200 pixels wide (`sips -Z 2200`). The page is dark only. Retake it when the plan page's look changes.
+The README's `assets/plan-page.png` is the showcase plan, the signed-off mockup's own six steps. Copy
+`tests/fixtures/render-plan-showcase` to `.tasks/stream-report-export/` in a scratch git repository and run
+`bin/quorum-render-plan --task stream-report-export --out <file>` there. Open the page in headless Chrome at a 1440
+by 1100 viewport and a device scale of 2. Take it at the top of the page, with Design and Build waves folded and
+step 1's card opened, then scale it to 2200 pixels wide (`sips -Z 2200`). That frame shows the section list with
+its five kinds of work, the header pills, the ticket card, the approach, the Design and Build waves headings, the
+opened card's first sections and the File changes panel. The page is dark only. Retake it in the same commit as any
+change to `plan.html` or `plan-page.js`.
 
 ## Releasing
 

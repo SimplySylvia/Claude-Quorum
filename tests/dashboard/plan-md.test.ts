@@ -10,6 +10,7 @@ import * as tree from '../../hooks/dashboard/tree'
 import type { FindingsView, PathFolder, TreeFinding } from '../../types'
 import { DEMO_PLAN } from './fixtures/demo-plan'
 import { PLAN_FULL } from './fixtures/plan-full'
+import { PLAN_PAGE, PLAN_PAGE_FILES, PLAN_PAGE_SURVIVORS_1, PLAN_PAGE_SURVIVORS_2, WHY_110, WHY_111, WHY_50_109, WHY_WORD } from './fixtures/plan-page'
 import { FILES_TSV, PLAN_TAB, RD_TICKET, SURVIVORS_1, SURVIVORS_2, TICKET_MD } from './fixtures/plan-tab'
 
 // Each assert reads a field through the name plan-md.d.ts declares, so a declared name the module doesn't return
@@ -831,6 +832,168 @@ test('flowGraph orders lanes drops implied edges and marks the back edge', () =>
   expect(small.edges.map(e => e.back)).toEqual([false, true, false])
   expect(small.nodes.map(n => [n.name, n.lane, n.column, n.row])).toEqual([['a', 1, 0, 0], ['b', 0, 1, 0], ['c', 0, 1, 1]])
   expect(md.flowGraph({ nodes: [], edges: [] })).toEqual({ lanes: [], nodes: [], edges: [], dropped: [] })
+})
+
+// The plan page's model on PLAN_PAGE, at plan review round 1 unless a case says otherwise.
+const pageView = (over: Partial<Parameters<typeof md.planViewOf>[0]> = {}) => md.planViewOf({
+  slug: 'report-csv',
+  plan: PLAN_PAGE,
+  rd: RD_TICKET,
+  ticket: TICKET_MD,
+  files: md.parseFileList(PLAN_PAGE_FILES)?.files ?? null,
+  requirements: md.parseRequirements(RD_TICKET),
+  rounds: [{ n: 1, survivors: PLAN_PAGE_SURVIVORS_1 }],
+  current: 1,
+  roots: [],
+  ...over,
+})
+
+test('the plan page model gives the header counts summaries line counts and verified by', () => {
+  const v = pageView()
+  const [s1, s2, s3, s4] = v.plan.steps
+  if (!s1 || !s2 || !s3 || !s4) throw new Error('PLAN_PAGE has four steps')
+
+  // ✓ test: requirement 1 is built by steps 1 and 3, and its test file is only step 1's, so only step 1's cell has it.
+  // Requirement 4's test file is steps 1 and 2's, neither of which builds it, so step 3's cell has none.
+  const m = md.matrixRows(v)
+  const cell = (n: number, step: number) => m.bands.flatMap(b => b.rows).find(r => r.n === n)?.cells.find(c => c.step === step)
+  expect([cell(1, 1)?.test, cell(1, 3)?.test]).toEqual([true, false])
+  expect([cell(1, 1)?.builds, cell(1, 3)?.builds]).toEqual([true, true])
+  expect(cell(4, 3)).toEqual({ step: 3, builds: true, enables: false, test: false })
+  expect([cell(2, 2)?.test, cell(3, 2)?.test, cell(5, 4)?.test]).toEqual([true, false, true])
+  expect(md.matrixTotals(v)).toEqual([
+    { step: 1, builds: 1, tests: 2 },
+    { step: 2, builds: 2, tests: 2 },
+    { step: 3, builds: 2, tests: 0 },
+    { step: 4, builds: 1, tests: 1 },
+  ])
+
+  // A test's steps: the steps listing its file (only step 1); of several, those naming its requirement (step 2), or all
+  // when none does (steps 1 and 2); with no step listing it, the steps naming its requirement (step 4).
+  const tests = md.testRows(v)
+  expect(tests.map(t => [t.file, t.name, t.reqs, t.steps])).toEqual([
+    ['tests/test_one.py', 'the route answers', [1], [1]],
+    ['tests/test_shared.py', 'commas are quoted', [2], [2]],
+    ['tests/test_shared.py', 'the file is UTF-8', [4], [1, 2]],
+    ['tests/test_docs.py', 'the guide names the route', [5], [4]],
+  ])
+  expect(tests[0]).toEqual({ file: 'tests/test_one.py', name: 'the route answers', reqs: [1], asserts: 'The route gives a CSV.', whyFails: 'There is no route.', steps: [1] })
+  // A test cell with no backticked path has no file, and its name is the whole cell.
+  expect(md.testRows(visView()).map(t => [t.file, t.name, t.steps])).toEqual([['', 'export.test.ts', [1, 2]], ['', 'jobs.test.ts', [3]]])
+  expect(md.stepTests(v, s1)).toEqual([{ file: 'tests/test_one.py', tests: [tests[0]] }, { file: 'tests/test_shared.py', tests: [tests[2]] }])
+  expect(md.stepTests(v, s2)).toEqual([{ file: 'tests/test_shared.py', tests: [tests[1], tests[2]] }])
+  expect(md.stepTests(v, s3)).toEqual([])
+
+  // Verified by: each requirement's tests, else its Requirement coverage checks cell.
+  expect(md.verifiedBy(v)).toEqual([
+    { n: 1, tests: [{ name: 'the route answers', steps: [1] }], checks: '' },
+    { n: 2, tests: [{ name: 'commas are quoted', steps: [2] }], checks: '' },
+    { n: 3, tests: [], checks: 'the header check' },
+    { n: 4, tests: [{ name: 'the file is UTF-8', steps: [1, 2] }], checks: '' },
+    { n: 5, tests: [{ name: 'the guide names the route', steps: [4] }], checks: '' },
+  ])
+
+  // Checks changes: a bullet's first backticked span (step 2 lists it), one no step holds, and one with no backticks.
+  expect(md.checksRows(v)).toEqual([
+    { path: '.github/workflows/ci.yml', coded: true, step: 2 },
+    { path: 'verify-completion.sh', coded: true, step: null },
+    { path: 'The lint config gains a rule.', coded: false, step: null },
+  ])
+
+  // The header: the same counts as fileCounts, findingCounts, criteriaCounts and checksRows.
+  expect(md.findingCounts(v)).toEqual({ important: 2, nits: 1 })
+  expect(md.pageHeader(v, 1)).toEqual({
+    eyebrow: 'Implementation plan · report-csv · round 1 of 2',
+    risk: 'HIGH',
+    steps: 4,
+    files: 7,
+    added: 2,
+    deleted: 1,
+    important: 2,
+    nits: 1,
+    criteria: { mapped: 2, leftOut: 1, total: 3 },
+    questions: 1,
+    checks: 3,
+  })
+  expect(md.pageHeader(pageView({ rounds: [], current: 0 }), 0).eyebrow).toBe('Implementation plan · report-csv · round 1 of 2')
+  expect(md.pageHeader(v, 2).eyebrow).toBe('Implementation plan · report-csv · round 2 of 2')
+  expect(md.pageHeader(v, 3).eyebrow).toBe('Implementation plan · report-csv · round 3')
+  const bare = md.pageHeader(pageView({ ticket: null, rounds: [], current: 0 }), 0)
+  expect([bare.criteria, bare.important, bare.nits]).toEqual([null, 0, 0])
+
+  // Summaries: the Why whole at 110 code points, cut at the last space at index ≤ 108, else at 109, with `…`.
+  expect(md.stepSummary(s1)).toBe(WHY_110)
+  expect(md.stepSummary(s2)).toBe(`${WHY_111.slice(0, 108)}…`)
+  expect(md.stepSummary(s3)).toBe(`${WHY_50_109.slice(0, 50)}…`)
+  expect(md.stepSummary(s4)).toBe(`${WHY_WORD.slice(0, 109)}…`)
+  expect(md.stepSummary({ ...s1, why: '**Bold** `code`  text' })).toBe('Bold code text')
+  // A non-BMP character counts as one code point.
+  const smile = '\u{1F600}'
+  expect(md.cutAt(`${smile}${'x'.repeat(109)}`, 110)).toBe(`${smile}${'x'.repeat(109)}`)
+  expect(md.cutAt(`${smile}${'x'.repeat(110)}`, 110)).toBe(`${smile}${'x'.repeat(108)}…`)
+  // The waves box's 22 and the matrix header's 16.
+  expect(md.cutAt('Add the CSV route here', 22)).toBe('Add the CSV route here')
+  expect(md.cutAt('Add the CSV route here!', 22)).toBe('Add the CSV route…')
+  expect(md.cutAt('x'.repeat(23), 22)).toBe(`${'x'.repeat(21)}…`)
+  expect(md.cutAt('Add the CSV rout', 16)).toBe('Add the CSV rout')
+  expect(md.cutAt('Add the CSV route', 16)).toBe('Add the CSV…')
+  expect(md.cutAt('x'.repeat(17), 16)).toBe(`${'x'.repeat(15)}…`)
+
+  // Meets: the step's requirements, each with the criteria mapping it, or none for the plan's own.
+  expect(md.stepMeets(v, s1)).toEqual([{ n: 1, title: 'A CSV route', from: [] }])
+  expect(md.stepMeets(v, s2)).toEqual([{ n: 2, title: 'Quoting', from: ['AC1'] }, { n: 3, title: 'Header row', from: ['AC3'] }])
+  expect(md.stepMeets(v, s3)).toEqual([{ n: 1, title: 'A CSV route', from: [] }, { n: 4, title: 'Encoding', from: ['AC1'] }])
+  expect(md.stepMeets(pageView({ ticket: null, rd: '' }), s2)).toEqual([{ n: 2, title: 'Quoting', from: [] }, { n: 3, title: 'Header row', from: [] }])
+  // With no ticket, rd.md's Ticket criteria map nothing, as criteriaRows reads them.
+  expect(md.stepMeets(pageView({ ticket: null }), s2)).toEqual([{ n: 2, title: 'Quoting', from: [] }, { n: 3, title: 'Header row', from: [] }])
+
+  // A step's risks: the top three that name it.
+  expect(md.stepRisks(v, s1)).toEqual(['A large report is slow.', 'Paths with quotes break the shell'])
+  expect(md.stepRisks(v, s2)).toEqual(['Paths with quotes break the shell'])
+  expect(md.stepRisks(v, s3)).toEqual([])
+
+  // The planned commit, quoted for the shell: a plain path bare, any other single-quoted, `--` before a leading `-`,
+  // and the message double-quoted with \ " $ ` escaped and each ! single-quoted.
+  expect(md.plannedCommit(s1)).toBe('git add \'app/a;b.py\' tests/test_one.py tests/test_shared.py\ngit commit -m "Quote \\`x\\` \\$(id) it\'s \\"done\\" \\\\ ok"')
+  expect(md.plannedCommit(s2)).toBe('git add \'it\'\\\'\'s.md\' tests/test_shared.py .github/workflows/ci.yml\ngit commit -m "Fix it"\'!\'" it\'s \\$(id)"')
+  expect(md.plannedCommit({ files: [{ path: '-x.md', deleted: false }, { path: 'a.md', deleted: false }], commit: 'Add x' })).toBe('git add -- -x.md a.md\ngit commit -m "Add x"')
+  expect(md.plannedCommit(s4)).toBe('git add docs/export.md\ngit commit -m "Document the route"')
+
+  // Line counts: numbers only, from files.tsv; `-`, `bin`, an unlisted path and no files.tsv give null.
+  expect(md.lineCounts(v, 'app/a;b.py')).toEqual({ added: 10, removed: 0 })
+  expect(md.lineCounts(v, 'docs/export.md')).toEqual({ added: 0, removed: 12 })
+  expect(md.lineCounts(v, 'it\'s.md')).toEqual({ added: null, removed: null })
+  expect(md.lineCounts(v, 'app/report.py')).toEqual({ added: null, removed: null })
+  expect(md.lineCounts(v, 'tests/test_shared.py')).toEqual({ added: null, removed: null })
+  expect(md.lineCounts(pageView({ files: null }), 'app/a;b.py')).toEqual({ added: null, removed: null })
+
+  // History: rounds 1 to the larger of the current round and the highest Changes round. Each answer's tag comes from
+  // the round before's survivors, null for an ID it doesn't hold.
+  const f1 = md.keptFindings(PLAN_PAGE_SURVIVORS_1)
+  const changes2 = [
+    { text: 'Step 1: the writer quotes every field (answers L1, P5, Z9)', answers: [{ id: 'L1', tag: 'IMPORTANT' }, { id: 'P5', tag: 'NIT' }, { id: 'Z9', tag: null }] },
+    { text: 'Tests: the empty report is covered', answers: [] },
+  ]
+  const rounds1 = [{ n: 1, survivors: PLAN_PAGE_SURVIVORS_1 }]
+  expect(md.planHistory(v, rounds1, 1)).toEqual([
+    { n: 1, changes: [], review: 'open', findings: f1 },
+    { n: 2, changes: changes2, review: 'unreviewed', findings: [] },
+  ])
+  const rounds2 = [...rounds1, { n: 2, survivors: PLAN_PAGE_SURVIVORS_2 }]
+  const h2 = md.planHistory(v, rounds2, 2)
+  expect(h2.map(r => [r.n, r.review, r.findings.map(f => f.id)])).toEqual([[1, 'found', ['L1', 'P5', undefined]], [2, 'open', ['P1']]])
+  expect(md.planHistory(v, rounds2, 3).map(r => [r.n, r.review])).toEqual([[1, 'found'], [2, 'found'], [3, 'unreviewed']])
+  // A round past the current one is unreviewed though it has survivors; with no round and no review, rounds 1 and 2.
+  expect(md.planHistory(v, rounds2, 1).map(r => [r.n, r.review])).toEqual([[1, 'open'], [2, 'unreviewed']])
+  expect(md.planHistory(v, [], 0).map(r => [r.n, r.review, r.changes.length])).toEqual([[1, 'unreviewed', 0], [2, 'unreviewed', 2]])
+  expect(md.planHistory(pageView({ plan: '## Steps\n' }), [], 0)).toEqual([])
+
+  // The revision awaiting review: round 2's Changes past round 1 with the IDs they answer; none once round 2 is
+  // reviewed, before any review, or with no Changes section.
+  expect(md.pendingRevision(v, 1)).toEqual({ round: 2, answers: ['L1', 'P5', 'Z9'] })
+  expect(md.pendingRevision(v, 2)).toBe(null)
+  expect(md.pendingRevision(v, 0)).toBe(null)
+  expect(md.pendingRevision(pageView({ plan: '## Steps\n' }), 1)).toBe(null)
 })
 
 test('the folder helpers place paths sort by code point and merge single-child chains', () => {

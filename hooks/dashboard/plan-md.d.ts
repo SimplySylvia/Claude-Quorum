@@ -2,15 +2,17 @@
 // is plain JavaScript).
 
 import type {
-  ChangedFile, CriteriaRow, FileCounts, FileList, FlowGraph, HistoryRow, KeptFinding, MatrixRows, PanelKinds, ParsedPlan, ParsedStep, PlanCoverage,
-  PathFolder, PlanFile, PlanFinding, PlanNote, PlanStep, PlanView, Requirement, RiskRow, TicketCriterion, TicketMd, WaveSummary,
+  ChangedFile, ChecksRow, CriteriaRow, FileCounts, FileList, FlowGraph, HistoryRound, HistoryRow, KeptFinding, MatrixRows, MatrixTotal, PageHeader,
+  PageTest, PanelKinds, ParsedPlan, ParsedStep, PlanCoverage, PathFolder, PlanFile, PlanFinding, PlanNote, PlanStep, PlanView, Requirement, RiskRow,
+  StepMeet, TicketCriterion, TicketMd, VerifiedBy, WaveSummary,
 } from '../../types'
 
 // The readers' value types are declared in types/index.d.ts, since the plugin's type contract must be self-contained
 // and the Plan pane's atom holds a ParsedPlan; they are re-exported here under the names plan.md readers import.
 export type {
-  ChangeLine, ChangesRound, ContractItem, CoverageRow, Decide, FileCounts, FlowEdge, FlowGraph, FlowGraphNode, FlowNode, MatrixBand, MatrixCell,
-  MatrixRow, MatrixRows, PanelKinds, ParsedPlan, ParsedStep, PlanFile, PlanNote, Risk, TestRow, TicketCriterion, TicketMd, WaveSummary,
+  ChangeLine, ChangesRound, ChecksRow, ContractItem, CoverageRow, Decide, FileCounts, FlowEdge, FlowGraph, FlowGraphNode, FlowNode, HistoryRound,
+  MatrixBand, MatrixCell, MatrixRow, MatrixRows, MatrixTotal, PageHeader, PageTest, PanelKinds, ParsedPlan, ParsedStep, PlanFile, PlanNote, Risk,
+  StepMeet, TestRow, TicketCriterion, TicketMd, VerifiedBy, WaveSummary,
 } from '../../types'
 
 export function countPlanSteps(plan: string): number
@@ -73,3 +75,21 @@ export function panelKinds(v: PlanView): PanelKinds
 export function waveSummary(v: PlanView): WaveSummary
 export function matrixRows(v: PlanView): MatrixRows
 export function flowGraph(flow: ParsedPlan['flow']): FlowGraph
+
+// The plan page's derived values: cuts and summaries, the header, tests per step, Meets, risks, the planned commit,
+// line counts, Verified by, the matrix totals, the history rounds and the revision awaiting review.
+export function cutAt(text: string, max: number): string
+export function stepSummary(step: Pick<ParsedStep, 'why'>): string
+export function findingCounts(v: PlanView): { important: number; nits: number }
+export function checksRows(v: PlanView): ChecksRow[]
+export function pageHeader(v: PlanView, current: number): PageHeader
+export function testRows(v: PlanView): PageTest[]
+export function stepTests(v: PlanView, step: Pick<ParsedStep, 'n'>): { file: string; tests: PageTest[] }[]
+export function stepMeets(v: PlanView, step: Pick<ParsedStep, 'requirements'>): StepMeet[]
+export function stepRisks(v: PlanView, step: Pick<ParsedStep, 'n'>): string[]
+export function plannedCommit(step: Pick<ParsedStep, 'files' | 'commit'>): string
+export function lineCounts(v: PlanView, path: string): { added: number | null; removed: number | null }
+export function verifiedBy(v: PlanView): VerifiedBy[]
+export function matrixTotals(v: PlanView): MatrixTotal[]
+export function pendingRevision(v: PlanView, current: number): { round: number; answers: string[] } | null
+export function planHistory(v: PlanView, rounds: { n: number; survivors: string | null }[], current: number): HistoryRound[]
