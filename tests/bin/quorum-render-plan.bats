@@ -5384,7 +5384,7 @@ J
   # column at least 200px for four steps and its 8rem minimum (128px) for six, no test name broken inside a word, and
   # every link in a group row or Verified by underlined, and no step header wider than its 76px column at the table's
   # narrowest, whatever the font, since a header's title and kinds break anywhere. At 1440 the showcase's table fits
-  # its named region, every Verified by name in view, give or take what a wider font adds to the parts that never break.
+  # its named region with no sideways scroll, every Verified by name in view, with room to spare at its narrowest.
   use_demo
   render
   [ "$status" -eq 0 ]
@@ -5399,19 +5399,29 @@ J
 need((R["region"]["role"], R["region"]["labelledby"]) == ("region", "criteria-caption"), "the showcase matrix region %r" % R["region"])
 # The parts of the table that never break (each pill, as `pills never break inside a word`; the Req chip; a Verified
 # by name, in monospace) are the only widths the host's fonts still set. The table's narrowest is 740px of the 772px
-# region on macOS, and 758px with the matrix drawn in Verdana and Courier New, wider than a Linux runner's DejaVu, so
-# no sideways scroll on either; 40px to spare would need narrower columns than the mockup's 76px and 8rem. A host's
-# wider fonts may push the table past the region by up to 16px (4px for each of the four pill-wide columns), while a
-# layout regression, such as round 1's 14rem Requirement column (96px) or a header past 76px, goes well beyond it or
-# fails the header check above.
-need(R["overflow"] <= 16, "the showcase matrix overflows its %r px region by %r px" % (R["regionWidth"], R["overflow"]))
+# region on macOS (32px to spare), and 758px with the matrix drawn in Verdana and Courier New (14px), wider than a
+# Linux runner's DejaVu, so no sideways scroll on any of them, and at least 8px to spare leaves room for a wider font
+# while a layout regression, such as the Requirement column's minimum raised to 11rem (48px more), fails it.
+need(R["overflow"] == 0, "the showcase matrix overflows its %r px region by %r px" % (R["regionWidth"], R["overflow"]))
+need(R["regionWidth"] - R["tableMin"] >= 8, "the showcase matrix at its narrowest is %r px of its %r px region, under 8px to spare" % (R["tableMin"], R["regionWidth"]))
 print("ok")
 PY
+  # A step whose cut title is one word, wider than the column in any font, so only the title breaking inside a word
+  # keeps its header inside 76px.
+  use_showcase
+  sed "s/^1\. \*\*Read report rows through a server-side cursor\*\*/1. **Internationalisation**/" "$T/plan.md" > "$BATS_TEST_TMPDIR/plan.md"
+  mv "$BATS_TEST_TMPDIR/plan.md" "$T/plan.md"
+  grep -q '^1\. \*\*Internationalisation\*\*' "$T/plan.md"
+  render
+  [ "$status" -eq 0 ]
+  probe "$MATRIX_FIT_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" 6 128 <<< "$MATRIX_FIT_CHECK"
 }
 
 # MATRIX_FIT_JS: the matrix's step column widths and Requirement column width at 1440, the words of each Verified by
 # name drawn across two lines, each group row and Verified by link's text decoration, each step column's width at the
-# table's narrowest with the pills set aside, and its region and how far the table overflows it.
+# table's narrowest with the pills set aside, the table's width at its narrowest, and its region and how far the table
+# overflows it.
 MATRIX_FIT_JS=$(cat <<'JS'
 const t = document.querySelector('table.matrix'), reg = t.parentElement
 const ths = [...t.querySelectorAll('thead th')]
@@ -5432,7 +5442,7 @@ const broken = [...t.querySelectorAll('td.chk a, td.chk span')].flatMap(e => {
 return { steps: ths.filter(th => th.classList.contains('sc')).map(th => th.getBoundingClientRect().width),
   requirement: ths[1].getBoundingClientRect().width, requirementText: ths[1].textContent.trim(), broken,
   links: [...t.querySelectorAll('.gmeta a, td.chk a')].map(a => getComputedStyle(a).textDecorationLine),
-  regionWidth: reg.clientWidth, overflow: reg.scrollWidth - reg.clientWidth, headers: headers(),
+  regionWidth: reg.clientWidth, overflow: reg.scrollWidth - reg.clientWidth, headers: headers(), tableMin: narrowest(),
   region: { role: reg.getAttribute('role'), labelledby: reg.getAttribute('aria-labelledby') } }
 // Each step column at the narrowest the table can be with its pills set aside, so the step headers alone set it:
 // measured with width min-content and the pills hidden for a moment.
@@ -5442,6 +5452,14 @@ function headers() {
   pills.forEach(p => p.style.setProperty('display', 'none'))
   const w = ths.filter(th => th.classList.contains('sc')).map(th => th.getBoundingClientRect().width)
   pills.forEach(p => p.style.removeProperty('display'))
+  t.style.width = was
+  return w
+}
+// The width of the table at the narrowest it can be, pills and all.
+function narrowest() {
+  const was = t.style.width
+  t.style.width = 'min-content'
+  const w = t.getBoundingClientRect().width
   t.style.width = was
   return w
 }

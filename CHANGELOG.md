@@ -145,7 +145,7 @@ copy with `/plugin marketplace update`.
     wide and the Requirement column at least 8rem, a test name never breaks inside a word, so the mockup's six-step
     plan fits its column at 1440, and a plan too wide for its column scrolls in the table's region. A step header
     puts each kind on a line of its own, and its title and kinds break inside a word only when a font draws one
-    wider than the column, so a wider font doesn't widen the table. The `→ R…` and Verified by links are underlined.
+    wider than the column, so a wider font doesn't widen a step column. The `→ R…` and Verified by links are underlined.
   - **Decide and Top risks:** Decide is an amber callout. Each open question is led by `Open question:`, and each
     checks change by a lock. The top risks are numbered, each with its step links.
   - **The rest and history:** the rest's parts sit in a grid, with a Checks changes part when the plan has one.
