@@ -306,9 +306,9 @@ function roundedPath(points) {
   return d + line(at, turns[turns.length - 1])
 }
 
-// A grid chart in the svg `id`: `cells` ({ col, row, lines, kinds, cls, names }, one per column and row; the first
-// `names` lines, 1 when left out, are the box's name and the rest its marks; `kinds` its kinds of work, and `cls` any
-// other class) as boxes, `edges` ({ from, to, label }, cell indexes) as arrows, and `lanes` ({ name, first, last, cls },
+// A grid chart in the svg `id`: `cells` ({ col, row, lines, kinds, cls, names, num }, one per column and row; the first
+// `names` lines, 1 when left out, are the box's name and the rest its marks; `kinds` its kinds of work, `cls` any other
+// class, and `num` a number drawn in a tspan.n before the name's one line, which starts 10 px after it) as boxes, `edges` ({ from, to, label }, cell indexes) as arrows, and `lanes` ({ name, first, last, cls },
 // row ranges) as labelled bands behind them, each with a stripe in its kind's colour.
 // A box is edged, and striped down its left side, in its first kind's colour; with two or more kinds, in a vertical
 // gradient of them, which its g's --paint names by a counted id.
@@ -319,9 +319,9 @@ function roundedPath(points) {
 // its track, so the curve stays in the gap: M H C. Any other goes through the row gap above its target, M H V H V H
 // with each corner rounded. An arrow's label is wrapped to lines of CH.labelMax and sits right-aligned above the
 // arrow's end, in the gap, its ports spaced so a label clears the arrow above it. The grid starts `top` px down,
-// leaving room above it. Returns the chart's width, height and parts (the gradients, lanes, then nodes, then edges in
+// leaving room above it, and column k is at least `colMin[k]` wide. Returns the chart's width, height and parts (the gradients, lanes, then nodes, then edges in
 // input order), with the column and row positions.
-function gridChart({ id, cells, edges, lanes, top = 0 }) {
+function gridChart({ id, cells, edges, lanes, top = 0, colMin = [] }) {
   const cols = Math.max(0, ...cells.map(c => c.col + 1))
   const rows = Math.max(0, ...cells.map(c => c.row + 1))
   const byOther = (end, i) => [cells[edges[i][end]].row, i]
@@ -334,12 +334,13 @@ function gridChart({ id, cells, edges, lanes, top = 0 }) {
   // Arrows arrive CH.port apart, or further when a label after the first needs the room above its arrow.
   const inGap = list => Math.max(CH.port, ...list.slice(1).map(i => labels[i].length * CH.labelLine + 8))
   const inset = CH.pad + CH.stripe
+  const numW = c => (c.num === undefined ? 0 : textWidth(c.num) + 10)
 
   const boxes = cells.map((c, i) => ({
-    w: Math.max(...c.lines.map(t => textWidth(t))) + inset + CH.pad,
+    w: Math.max(...c.lines.map((t, k) => textWidth(t) + (k === 0 ? numW(c) : 0))) + inset + CH.pad,
     h: Math.max(CH.boxMin, c.lines.length * CH.line + 16, CH.port * (outs[i].length + 1), inGap(ins[i]) * (ins[i].length + 1)),
   }))
-  const colW = Array.from({ length: cols }, (_, k) => Math.max(0, ...cells.flatMap((c, i) => (c.col === k ? [boxes[i].w] : []))))
+  const colW = Array.from({ length: cols }, (_, k) => Math.max(colMin[k] ?? 0, ...cells.flatMap((c, i) => (c.col === k ? [boxes[i].w] : []))))
   const rowH = Array.from({ length: rows }, (_, k) => Math.max(0, ...cells.flatMap((c, i) => (c.row === k ? [boxes[i].h] : []))))
 
   // Gap g lies before column g (gap `cols` after the last); row gap r lies above row r. Each holds its tracks in
@@ -402,8 +403,9 @@ function gridChart({ id, cells, edges, lanes, top = 0 }) {
       // The name is one text with a tspan per wrapped line, so it copies and reads as one label; each mark line after it
       // is its own text.
       spaced([
-        s('text', { class: 'name', x: b.x + inset, y: top },
-          spaced(c.lines.slice(0, c.names ?? 1).map((t, k) => s('tspan', { x: b.x + inset, y: top + k * CH.line }, t)))),
+        s('text', { class: 'name', x: b.x + inset, y: top }, c.num === undefined
+          ? spaced(c.lines.slice(0, c.names ?? 1).map((t, k) => s('tspan', { x: b.x + inset, y: top + k * CH.line }, t)))
+          : spaced([s('tspan', { class: 'n', x: b.x + inset, y: top }, c.num), s('tspan', { x: b.x + inset + numW(c), y: top }, c.lines[0])])),
         ...c.lines.slice(c.names ?? 1).map((t, k) => s('text', { class: 'mark', x: b.x + inset, y: top + ((c.names ?? 1) + k) * CH.line }, t)),
       ]))
     if (paints[i].length > 1) {
@@ -486,33 +488,37 @@ function flowChart(v) {
 const WAVE_HEAD = 28
 
 // The Build waves chart in its card, from one waveSummary result `ws`: a column per wave behind a band named `Wave n`
-// (dashed when it holds more than one step), a box per step with its number and whole title (wrapped to lines of 40)
-// and kinds, edged in its kinds' colours, and an unlabelled arrow per dependency, in waveSummary's order.
+// (with ` · k in parallel`, and dashed, when it holds more than one step), a box per step with its number, its title
+// cut to 22 and a line of its kinds and file count, edged in its kinds' colours, and an unlabelled arrow per
+// dependency, in waveSummary's order; then a legend of each kind and the dashed band. A kindless step is `other`.
 function wavesChart(v, ws) {
   const byN = new Map(v.plan.steps.map(st => [st.n, st]))
+  const kindsOf = st => (stepKinds(st).length === 0 ? ['other'] : stepKinds(st))
   const index = new Map()
   const cells = ws.waves.flatMap((wave, col) => wave.map((n, row) => {
     index.set(n, index.size)
-    const kinds = stepKinds(byN.get(n))
-    const title = wrap(`${n}. ${byN.get(n).title}`, 40)
+    const st = byN.get(n)
     return {
       col,
       row,
-      lines: [...title, kinds.join(', ')].filter(t => t !== ''),
-      names: title.length,
-      kinds,
+      num: String(n),
+      lines: [cutAt(st.title, 22), `${kindsOf(st).join(' + ')} · ${plural(st.files.length, 'file')}`],
+      kinds: stepKinds(st),
+      cls: 'step',
     }
   }))
+  const par = wave => (wave.length > 1 ? ` · ${wave.length} in parallel` : '')
   const chart = gridChart({
     id: 'waves-chart',
     cells,
     edges: ws.edges.map(e => ({ from: index.get(e.from), to: index.get(e.to), label: '' })),
     lanes: [],
     top: WAVE_HEAD,
+    colMin: ws.waves.map((wave, k) => textWidth(`Wave ${k + 1}${par(wave)}`, CH.labelCp)),
   })
   const bands = ws.waves.map((wave, k) => s('g', { class: wave.length > 1 ? 'band parallel' : 'band' },
-    s('rect', { x: chart.colX[k] - 8, y: 4, width: chart.colW[k] + 16, height: chart.height - 8 }),
-    s('text', { class: 'band-name', x: chart.colX[k], y: WAVE_HEAD - 8 }, `Wave ${k + 1}`)))
+    s('rect', { x: chart.colX[k] - 8, y: 4, width: chart.colW[k] + 16, height: chart.height - 8, rx: 12 }),
+    s('text', { class: 'band-name', x: chart.colX[k], y: WAVE_HEAD - 8 }, `Wave ${k + 1}`, wave.length > 1 ? s('tspan', { class: 'par' }, par(wave)) : null)))
   const desc = `${plural(ws.edges.length, 'arrow')}; every wave is listed below`
   const svg = s('svg', { id: 'waves-chart', class: 'chart', role: 'img', 'aria-labelledby': 'waves-chart-title', 'aria-describedby': 'waves-chart-desc',
     width: chart.width, height: chart.height, viewBox: `0 0 ${chart.width} ${chart.height}` },
@@ -520,7 +526,12 @@ function wavesChart(v, ws) {
     s('desc', { id: 'waves-chart-desc' }, desc),
     ...bands,
     ...chart.parts]))
-  return h('div', { class: 'chart-card' }, chartRegion('Build waves, chart', svg, chart.width))
+  const kinds = [...new Set(v.plan.steps.flatMap(kindsOf))]
+  return h('div', { class: 'chart-card' },
+    chartRegion('Build waves, chart', svg, chart.width),
+    h('ul', { class: 'legend' },
+      kinds.map(k => { const cls = KIND_CLASS.get(k) ?? 'k-other'; return h('li', { class: `kind ${cls}` }, icon(KIND_ICON.get(cls)), k) }),
+      h('li', { class: 'par' }, 'dashed band = steps that can build in parallel')))
 }
 
 // ---- The plan: the approach, Design, the build waves and a card per step.
@@ -591,13 +602,15 @@ function design(v) {
     card)
 }
 
-// Build waves: waveSummary's line, the chart, then each wave as a list item.
+// Build waves: the heading with waveSummary's line as its count, the mockup's gloss (mockup.html:1090), the chart, then
+// each wave as a list item.
 function waves(v, ws) {
   const rows = waveRows(v)
   if (rows.length === 0) return null
   return h('details', { open: '', id: 'waves' },
-    h('summary', null, h('h3', null, 'Build waves')),
-    h('p', { class: 'line' }, ws.line),
+    h('summary', null, spaced([h('h3', null, 'Build waves'), h('span', { class: 'count' }, ws.line)])),
+    h('p', { class: 'gloss' }, 'A step joins the earliest wave after every step it depends on. Steps in the same wave don\'t depend on each other ' +
+      'and touch no file in common, so they could be built at the same time. Today Quorum builds them one after another.'),
     wavesChart(v, ws),
     h('ul', null, rows.map(r => h('li', null, r))))
 }

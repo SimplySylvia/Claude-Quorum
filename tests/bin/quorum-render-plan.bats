@@ -1483,7 +1483,7 @@ FLOW_EDGES = [("POST /export", "web form", "export api"), ("enqueue", "export ap
 # The visuals fixture's waves arrows, in waveSummary's order: source and target step numbers.
 WAVE_EDGES = [(1, 2), (2, 3)]
 def step_box(boxes, n):
-    found = [b for b in boxes if b["texts"][:1] and b["texts"][0].startswith("%d. " % n)]
+    found = [b for b in boxes if b["texts"][:1] and b["texts"][0].startswith("%d " % n)]
     need(len(found) == 1, "want one box for step %d, found %d" % (n, len(found)))
     return found[0]
 # clean(NAME, boxes, edges): fails unless no two of a chart's node boxes overlap and no arrow segment enters a box. A
@@ -1622,19 +1622,19 @@ $CHART_PY
 lanes, boxes, edges = chart("waves-chart")
 svg = byid("waves-chart")
 bands = [g for g in svg.els("g") if "band" in classes(g)]
-need([norm(g.text()) for g in bands] == ["Wave 1", "Wave 2", "Wave 3"], "bands %r" % [norm(g.text()) for g in bands])
+need([norm(g.text()) for g in bands] == ["Wave 1 · 2 in parallel", "Wave 2", "Wave 3"], "bands %r" % [norm(g.text()) for g in bands])
 need(["parallel" in classes(g) for g in bands] == [True, False, False], "parallel bands %r" % [classes(g) for g in bands])
 texts = [b["texts"] for b in boxes]
-need(texts == [["1. Add the export button", "frontend, backend"], ["4. Document the export", "docs, ci"],
-               ["2. Serve the export api", "backend"], ["3. Queue the export jobs", "data"]], "step boxes %r" % texts)
+need(texts == [["1 Add the export button", "frontend + backend · 2 files"], ["4 Document the export", "docs + ci · 2 files"],
+               ["2 Serve the export api", "backend · 1 file"], ["3 Queue the export jobs", "data · 3 files"]], "step boxes %r" % texts)
 need(len(edges) == 2 and all(e["label"] == "" for e in edges), "arrows %r" % [e["label"] for e in edges])
 # Each step's arrow into the next wave is one cubic in the gap; each box has its 6px stripe.
 need([[len(s) for s in e["segs"]] for e in edges] == [[2, 4], [2, 4]], "waves arrows %r" % [e["segs"] for e in edges])
 stripes = [r for g in svg.els("g") if "node" in classes(g) for r in g.elkids() if r.tag == "rect" and "stripe" in classes(r)]
 need(len(stripes) == 4 and all(r.attrs.get("width") == "6" for r in stripes), "waves stripes %r" % [r.attrs for r in stripes])
 wave = byid("waves")
-lines = [p for p in wave.els("p") if "line" in classes(p)]
-need([norm(p.text()) for p in lines] == ["4 steps in 3 waves · 2 can run in parallel"], "summary %r" % [norm(p.text()) for p in lines])
+lines = [norm(e.text()) for e in wave.elkids()[0].elkids() if "count" in classes(e)]
+need(lines == ["4 steps in 3 waves · 2 can run in parallel"], "summary %r" % lines)
 need(svg.within(wave), "the waves chart is outside the Build waves fold")
 PY
 }
@@ -1657,7 +1657,7 @@ need(len(links) == 1 and norm(links[0].text()) == "step 1 step 4", "export.ts's 
 PY
 }
 
-@test "a long step title is drawn whole in its waves box, wrapped to lines of at most 40 characters" {
+@test "a long step title is cut to 22 in its waves box and drawn whole in the waves list and step card" {
   needs_chrome
   use_visuals
   long="Replace the legacy writer with an export command that streams every row"
@@ -1670,16 +1670,22 @@ PY
 $CHART_PY
 lanes, boxes, edges = chart("waves-chart")
 b = step_box(boxes, 1)
-need(b["texts"] == ["1. $long", "frontend, backend"], "step 1's box reads %r" % b["texts"])
+# Cut at the last space at or before index 20 (rd.md requirement 7, mockup.html:1087): "Replace the legacy" ends at 18.
+need(b["texts"] == ["1 Replace the legacy…", "frontend + backend · 2 files"], "step 1's box reads %r" % b["texts"])
 svg = byid("waves-chart")
 names = [t for g in svg.els("g") if "node" in classes(g) for t in g.elkids() if t.tag == "text" and "name" in classes(t)]
 need(len(names) == 4, "want one name text per step box, found %d" % len(names))
-# The wrapped title is one text with a tspan per line, so it copies and reads as one label.
-title = [norm(t.text()) for t in names[0].elkids() if t.tag == "tspan"]
-need(" ".join(title) == "1. $long", "step 1's title lines %r" % title)
-need(len(title) > 1 and all(len(t) <= 40 for t in title), "step 1's title lines %r" % title)
-ys = [int(t.attrs["y"]) for t in names[0].elkids() if t.tag == "tspan"]
-need(ys == sorted(set(ys)) and int(names[0].attrs["y"]) == ys[0], "step 1's title lines aren't one under another: %r" % ys)
+spans = [(t.attrs.get("class"), norm(t.text())) for t in names[0].elkids() if t.tag == "tspan"]
+need(spans == [("n", "1"), (None, "Replace the legacy…")], "step 1's name tspans %r" % spans)
+need("$long" not in svg.text(), "the waves chart draws the whole title")
+# The whole title stays where it's read: the step card's heading and the nav's step link. The waves list names the
+# steps by number, as before.
+h3 = [norm(e.text()) for e in byid("step-1").elkids()[0].elkids() if e.tag == "h3"]
+need(h3 == ["1. $long"], "step 1's card heading %r" % h3)
+nav = [norm(a.text()) for a in doc.els("nav")[0].els("a") if a.attrs.get("href") == "#step-1"]
+need(nav == ["1. $long"], "step 1's nav link %r" % nav)
+waves = [norm(li.text()) for u in byid("waves").elkids() if u.tag == "ul" for li in u.elkids()]
+need(waves == ["wave 1: steps 1 and 4", "wave 2: step 2", "wave 3: step 3"], "the waves list %r" % waves)
 clean("waves", boxes, edges)
 PY
 }
@@ -2159,7 +2165,7 @@ need(len(flow) == 1 and len(flow[0].elkids()) == 7, "the Flow list doesn't list 
 order = [e for e in doc.all() if e is svg or e is parts[0] or e is flow[0]]
 need(order == [svg, parts[0], flow[0]], "the Parts and Flow lists aren't after the chart, in that order")
 svg = named("waves-chart", "Steps by wave", "2 arrows; every wave is listed below", "Build waves, chart")
-waves = byid("waves").els("ul")
+waves = [u for u in byid("waves").elkids() if u.tag == "ul"]
 need(len(waves) == 1 and [norm(li.text()) for li in waves[0].elkids()] == ["wave 1: steps 1 and 4", "wave 2: step 2", "wave 3: step 3"],
      "the waves list %r" % [[norm(li.text()) for li in u.elkids()] for u in waves])
 order = [e for e in doc.all() if e is svg or e is waves[0]]
@@ -2220,7 +2226,7 @@ for i in ("flow-chart", "waves-chart"):
         between = "".join(seq[a + 1:b])
         need(between.strip() == "" and between != "", "#%s: %r and %r have %r between them" % (i, seq[a].text(), seq[b].text(), between))
 w = norm(byid("waves-chart").text())
-need("Wave 1 Wave 2 Wave 3" in w, "the waves chart reads %r" % w)
+need("Wave 1 · 2 in parallel Wave 2 Wave 3" in w, "the waves chart reads %r" % w)
 PY
 }
 
@@ -2404,6 +2410,7 @@ edit("plan.md", [
     ("slow to build", "slow to build ok-risk " + payload),
     ("the CSV route and its columns.", "the CSV route and its columns. ok-docs " + payload),
     ("history-positive-control (answers", "history-positive-control ok-history %s (answers" % payload),
+    ("1. **Add the CSV route**", "1. **ok-st <b>x</b> Add the CSV route ok-title " + payload + "**"),
 ])
 edit("ticket.md", [("> they can open in a spreadsheet.", "> they can open in a spreadsheet. ok-ticket " + payload),
     ("- **Status:** open\n", "- **Status:** open ok-status %s\n" % payload),
@@ -2426,8 +2433,14 @@ PY
 $HOSTILE_PY
 text = MAIN.text()
 for word in ("approach-positive-control", "history-positive-control", "ok-approach", "ok-why", "ok-tradeoff", "ok-decide",
-             "ok-risk", "ok-docs", "ok-history", "ok-ticket", "ok-status", "ok-priority", "ok-ttitle"):
+             "ok-risk", "ok-docs", "ok-history", "ok-ticket", "ok-status", "ok-priority", "ok-ttitle", "ok-title"):
     need(word in text, "the page didn't draw %s" % word)
+# Step 1's title in its waves box: cut at 22, at the space at index 18, as text, with no b element in the chart.
+waves = byid("waves-chart")
+title = [norm(t.text()) for g in waves.els("g") if "node" in g.attrs.get("class", "").split()
+         for n in g.elkids() if n.tag == "text" for t in n.elkids() if t.tag == "tspan" and t.attrs.get("class") is None]
+need(title[:1] == ["ok-st <b>x</b> Add…"], "step 1's waves title reads %r" % title[:1])
+need(not waves.els("b"), "a b element in the waves chart")
 card = byid("ticket").parent
 def one(cls, tag="span"):
     got = [norm(e.text()) for e in card.all(tag) if e.attrs.get("class") == cls]
@@ -2552,7 +2565,7 @@ kids = card[0].elkids()
 groups = [(norm(p.text()), [norm(li.text()) for li in ul.elkids()]) for p, ul in zip(kids[2::2], kids[3::2])]
 need([norm(k.text()) for k in kids[:2]] == ["Contract", "GET /report.csv"] and groups == [("Backend", ["Response: the rows as CSV, with a header row"])],
      "contract %r %r" % ([norm(k.text()) for k in kids[:2]], groups))
-waves = byid("waves").els("ul")
+waves = [u for u in byid("waves").elkids() if u.tag == "ul"]
 need(len(waves) == 1 and [norm(li.text()) for li in waves[0].elkids()] == ["wave 1: steps 1 and 3", "wave 2: steps 2 and 4"], "waves")
 PY
 }
@@ -2564,7 +2577,7 @@ PY
   dump_dom "$PAGE"
   dom_py "$DOM" <<'PY'
 waves = byid("waves")
-lists = waves.els("ul")
+lists = [u for u in waves.elkids() if u.tag == "ul"]
 need(len(lists) == 1, "want one list under #waves")
 rows = [norm(li.text()) for li in lists[0].elkids()]
 need(rows == ["wave 1: steps 1 and 3", "wave 2: steps 2 and 4"], "waves %r" % rows)
@@ -3303,7 +3316,7 @@ if (mode === 'tab') {
         if (got !== value) bad.push(sel + ' ' + (e.getAttribute('class') ?? e.localName) + ' ' + prop + ' ' + got) } }
       want('.chart rect:not(.stripe)', 'fill', canvas)
       want('.chart .stripe', 'fill', text)
-      want('.chart text', 'fill', text)
+      want('.chart text, .chart tspan', 'fill', text)
       want('.chart .edge polygon', 'fill', text)
       want('.chart .box, .chart .edge path, .chart .band.parallel rect', 'stroke', text)
       return { canvas, text, n: document.querySelectorAll('.chart rect').length, stripes: document.querySelectorAll('.chart .stripe').length,
@@ -3815,6 +3828,168 @@ print("ok")
 PY
 }
 
+# WAVES_JS: the Build waves fold's facts: its summary, the gloss, the chart card, each box with its number, title,
+# mark line and paint, each gradient's stops, each band, each arrow, the legend and the waves list.
+WAVES_JS="$PROBE_JS"$'\n'$(cat <<'JS'
+const fold = document.getElementById('waves')
+const svg = document.getElementById('waves-chart')
+if (fold === null || svg === null) return { svg: null }
+const region = svg.parentElement, card = region.parentElement, summary = fold.querySelector(':scope > summary')
+const kids = [...fold.children].map(e => e.localName + (e.getAttribute('class') ? '.' + e.getAttribute('class') : ''))
+const count = summary.querySelector(':scope > span.count'), gloss = fold.querySelector(':scope > p.gloss')
+const nodes = [...svg.querySelectorAll('g.node')].map(g => {
+  const box = g.querySelector(':scope > rect.box'), stripe = g.querySelector(':scope > rect.stripe')
+  const name = g.querySelector(':scope > text.name'), spans = [...name.querySelectorAll(':scope > tspan')], mark = g.querySelector(':scope > text.mark')
+  return { cls: g.getAttribute('class'), paint: g.style.getPropertyValue('--paint'), x: Number(box.getAttribute('x')),
+    name: tx(name), spans: spans.map(t => ({ cls: t.getAttribute('class'), text: t.textContent, x: Number(t.getAttribute('x')), ...st(t, 'fontWeight') })),
+    mark: mark && { text: tx(mark), ...st(mark, 'fill', 'fontSize') },
+    box: { rx: box.getAttribute('rx'), ...st(box, 'fill', 'stroke', 'strokeWidth') },
+    stripe: stripe && { width: stripe.getAttribute('width'), ...st(stripe, 'fill') } }
+})
+const gradients = [...svg.querySelectorAll('linearGradient')].map(l => ({ id: l.id,
+  stops: [...l.querySelectorAll('stop')].map(s => [s.getAttribute('class'), s.getAttribute('offset'), getComputedStyle(s).stopColor]) }))
+const bands = [...svg.querySelectorAll('g.band')].map(g => {
+  const r = g.querySelector(':scope > rect'), t = g.querySelector(':scope > text.band-name'), par = t.querySelector(':scope > tspan.par')
+  return { cls: g.getAttribute('class'), text: tx(t), rx: r.getAttribute('rx'), ...st(r, 'fill', 'stroke', 'strokeDasharray'),
+    name: st(t, 'fill', 'fontSize', 'fontWeight'), par: par && { text: tx(par), ...st(par, 'fill') } }
+})
+const edges = [...svg.querySelectorAll('g.edge')].map(g => {
+  const p = g.querySelector(':scope > path')
+  const d = p.getAttribute('d'), sx = Number(d.split(' ')[1])
+  return { d, sx, ...st(p, 'stroke'), head: st(g.querySelector(':scope > polygon'), 'fill').fill }
+})
+const ends = [...svg.querySelectorAll('g.node')].map(g => { const b = g.querySelector(':scope > rect.box'); return Number(b.getAttribute('x')) + Number(b.getAttribute('width')) })
+const legend = card.querySelector(':scope > ul.legend')
+const ic = e => e && e.querySelector('[data-icon]')
+const list = fold.querySelector(':scope > ul')
+return {
+  svg: true, kids,
+  summary: { h3: tx(summary.querySelector(':scope > h3')), text: tx(summary), count: count && { text: tx(count), ...st(count, 'color', 'fontSize', 'fontWeight') } },
+  gloss: gloss && { text: tx(gloss), ...st(gloss, 'color', 'fontSize', 'maxWidth') },
+  card: { cls: card.getAttribute('class'), ...st(card, 'backgroundColor', 'borderTopLeftRadius') },
+  region: { role: region.getAttribute('role'), label: region.getAttribute('aria-label') },
+  nodes, gradients, bands, edges, ends,
+  legend: legend && [...legend.children].map(li => ({ text: tx(li), icon: ic(li) && ic(li).getAttribute('data-icon'),
+    iconColor: ic(li) && getComputedStyle(ic(li)).color, color: getComputedStyle(li).color })),
+  list: list && [...list.children].map(tx),
+}
+JS
+)
+
+# WAVES_CHECK: python for probe_py on WAVES_JS's JSON: the parts every Build waves chart shares (rd.md requirement 7),
+# given the boxes as [number, title, mark line, kind classes], the bands as [label, parallel], the legend's kinds as
+# [name, icon, colour] and the summary line, as argv 2 on as JSON.
+WAVES_CHECK=$(cat <<'PY'
+want_boxes, want_bands, want_legend, line = json.loads(sys.argv[2])
+KIND = {"k-frontend": "#c58af9", "k-backend": "#56b6c2", "k-data": "#f78c6c", "k-ci": "#e8b04b", "k-docs": "#9aa4ae", "k-other": "#b0b7c3"}
+need(R.get("svg") is not None, "no svg#waves-chart in a #waves fold")
+# The fold: the summary's h3 with waveSummary's line as its muted 14px 400 count (mockup.html:90, :1089), then the
+# mockup's gloss (:1090) in the muted 13.5px of .gloss, 90ch wide (:138, :279), then the chart card, then the waves list.
+need(R["kids"] == ["summary", "p.gloss", "div.chart-card", "ul"], "the Build waves fold holds %r" % R["kids"])
+c = R["summary"]["count"]
+need(R["summary"]["h3"] == "Build waves" and c is not None and c["text"] == line and R["summary"]["text"] == "Build waves " + line, "the summary %r" % R["summary"])
+need((hexof(c["color"]), c["fontSize"], c["fontWeight"]) == ("#a3aab3", "14px", "400"), "the count's style %r" % c)
+g = R["gloss"]
+need(g["text"] == "A step joins the earliest wave after every step it depends on. Steps in the same wave don't depend on each "
+     "other and touch no file in common, so they could be built at the same time. Today Quorum builds them one after another.", "the gloss %r" % g["text"])
+need((hexof(g["color"]), g["fontSize"]) == ("#a3aab3", "13.5px") and g["maxWidth"].endswith("px"), "the gloss's style %r" % g)
+need(R["card"]["cls"] == "chart-card" and (hexof(R["card"]["backgroundColor"]), R["card"]["borderTopLeftRadius"]) == ("#171a20", "12px"), "the chart card %r" % R["card"])
+need(R["region"] == {"role": "region", "label": "Build waves, chart"}, "the chart's region %r" % R["region"])
+# Each box: `<n>` in a 600 tspan.n, then the title cut to 22 at 18 + the number's width + 10 (mockup.html:1087,
+# :1006), and `<kinds joined " + "> · <n> file(s)` in the first kind's colour at 11.5px (:1007); filled #1d2128, edged
+# 1.5px with rx 10 and a 6px stripe in its kind colour, or in a counted gradient of two kinds (:1004-1005, :955-956).
+ns = R["nodes"]
+need([[int(n["spans"][0]["text"]), n["spans"][1]["text"], n["mark"]["text"], n["cls"].split()[1:2]] for n in ns] ==
+     [[b[0], b[1], b[2], b[3][:1]] for b in want_boxes], "boxes %r" % [(n["name"], n["mark"]["text"], n["cls"]) for n in ns])
+grads = {"url(#%s)" % gr["id"]: gr for gr in R["gradients"]}
+for n, b in zip(ns, want_boxes):
+    sp = n["spans"]
+    need(len(sp) == 2 and sp[0]["cls"] == "n" and sp[0]["fontWeight"] == "600" and sp[1]["cls"] is None, "box %d's tspans %r" % (b[0], sp))
+    need(sp[0]["x"] == n["x"] + 18 and sp[1]["x"] == n["x"] + 18 + 8 * len(sp[0]["text"]) + 10, "box %d's tspans at %r for x %d" % (b[0], [s["x"] for s in sp], n["x"]))
+    need(n["name"] == "%d %s" % (b[0], b[1]), "box %d's name reads %r" % (b[0], n["name"]))
+    first = KIND[b[3][0]]
+    need((hexof(n["mark"]["fill"]), n["mark"]["fontSize"]) == (first, "11.5px"), "box %d's mark %r" % (b[0], n["mark"]))
+    bx, s = n["box"], n["stripe"]
+    need((hexof(bx["fill"]), bx["strokeWidth"], bx["rx"], s["width"]) == ("#1d2128", "1.5px", "10", "6"), "box %d %r %r" % (b[0], bx, s))
+    if len(b[3]) == 1:
+        need(n["paint"] == "" and hexof(bx["stroke"]) == first and hexof(s["fill"]) == first, "box %d's paint %r %r" % (b[0], bx, s))
+    else:
+        gr = grads.get(n["paint"])
+        need(gr is not None and bx["stroke"] == s["fill"] == 'url("#%s")' % gr["id"], "box %d's gradient %r %r %r" % (b[0], n["paint"], bx, s))
+        k = len(b[3])
+        want = [[cls, "%g%%" % round(100 * o, 2), None] for i, cls in enumerate(b[3])
+                for o in (max(0, i / k + (0.15 if i else 0)), min(1, (i + 1) / k - (0.15 if i < k - 1 else 0)))]
+        need([[cl, off] for cl, off, _ in gr["stops"]] == [w[:2] for w in want], "box %d's stops %r" % (b[0], gr["stops"]))
+        need([hexof(col) for _, _, col in gr["stops"]] == [KIND[w[0]] for w in want], "box %d's stop colours %r" % (b[0], gr["stops"]))
+need(len(R["gradients"]) == len([b for b in want_boxes if len(b[3]) > 1]), "gradients %r" % R["gradients"])
+# Each band: `Wave <n>` in 600 12px muted, filled #1c1f25 (the mockup's rgba(255,255,255,.02) flattened, :961), rx 12;
+# a parallel one ` · <k> in parallel` in #9cc3ff, filled #1d242f (rgba(110,162,255,.07)) and outlined dashed 4 4 in
+# #6cb6ff (:961-962).
+bs = R["bands"]
+need([[b["text"], "parallel" in b["cls"].split()] for b in bs] == want_bands, "bands %r" % [(b["text"], b["cls"]) for b in bs])
+for b in bs:
+    need((hexof(b["name"]["fill"]), b["name"]["fontSize"], b["name"]["fontWeight"], b["rx"]) == ("#a3aab3", "12px", "600", "12"), "band %r" % b)
+    if "parallel" in b["cls"].split():
+        need(b["par"] is not None and b["text"] == b["text"].split(" · ")[0] + " " + b["par"]["text"] and hexof(b["par"]["fill"]) == "#9cc3ff", "band %r's count %r" % (b["text"], b["par"]))
+        need((hexof(b["fill"]), hexof(b["stroke"]), b["strokeDasharray"]) == ("#1d242f", "#6cb6ff", "4px, 4px"), "parallel band %r" % b)
+    else:
+        need(b["par"] is None and hexof(b["fill"]) == "#1c1f25" and b["stroke"] == "none", "band %r" % b)
+# Each arrow an integer path with a cubic, in its source box's first kind colour, arrowhead too.
+for e in R["edges"]:
+    need(re.fullmatch(r"M -?\d+ -?\d+( [HV] -?\d+| C( -?\d+){6})+", e["d"]) and " C " in e["d"], "an arrow that isn't an integer path with a curve: %r" % e["d"])
+    src = [n for n, end in zip(ns, R["ends"]) if end == e["sx"]]
+    need(src, "arrow %r starts on no box" % e["d"])
+    col = KIND[src[0]["cls"].split()[1]]
+    need(hexof(e["stroke"]) == col and hexof(e["head"]) == col, "arrow %r: %r" % (e["d"], e))
+# The legend: each kind present with its icon in its colour, then the dashed band in #9cc3ff (mockup.html:1092).
+lg = R["legend"]
+need([[l["text"], l["icon"], hexof(l["iconColor"]) if l["icon"] else None] for l in lg] ==
+     want_legend + [["dashed band = steps that can build in parallel", None, None]], "legend %r" % lg)
+need(hexof(lg[-1]["color"]) == "#9cc3ff", "the legend's dashed band %r" % lg[-1])
+PY
+)
+
+@test "the build waves chart has kind coloured boxes curved arrows labelled bands and a legend" {
+  needs_chrome
+  needs_node
+  use_demo
+  render
+  [ "$status" -eq 0 ]
+  probe "$WAVES_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" "$(cat <<'J'
+[[[1, "Replace the legacy…", "backend · 3 files", ["k-backend"]], [3, "Tests for quoting…", "tests · 1 file", ["k-other"]],
+  [4, "The README names…", "docs · 1 file", ["k-docs"]], [2, "Quote every field", "backend · 1 file", ["k-backend"]]],
+ [["Wave 1 · 3 in parallel", true], ["Wave 2", false]],
+ [["backend", "server", "#56b6c2"], ["tests", "shapes", "#b0b7c3"], ["docs", "book", "#9aa4ae"]],
+ "4 steps in 2 waves · 3 can run in parallel"]
+J
+)" <<PY
+$WAVES_CHECK
+need(len(R["edges"]) == 1, "the demo's arrows %r" % R["edges"])
+need(R["list"] == ["wave 1: steps 1, 3 and 4", "wave 2: step 2"], "the waves list %r" % R["list"])
+print("ok")
+PY
+  # The visuals fixture: two two-kind steps, each box edged and striped in a gradient of its kinds.
+  use_visuals
+  render
+  [ "$status" -eq 0 ]
+  probe "$WAVES_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" "$(cat <<'J'
+[[[1, "Add the export button", "frontend + backend · 2 files", ["k-frontend", "k-backend"]],
+  [4, "Document the export", "docs + ci · 2 files", ["k-docs", "k-ci"]],
+  [2, "Serve the export api", "backend · 1 file", ["k-backend"]], [3, "Queue the export jobs", "data · 3 files", ["k-data"]]],
+ [["Wave 1 · 2 in parallel", true], ["Wave 2", false], ["Wave 3", false]],
+ [["frontend", "monitor", "#c58af9"], ["backend", "server", "#56b6c2"], ["data", "database", "#f78c6c"], ["docs", "book", "#9aa4ae"], ["ci", "zap", "#e8b04b"]],
+ "4 steps in 3 waves · 2 can run in parallel"]
+J
+)" <<PY
+$WAVES_CHECK
+need(len(R["edges"]) == 2, "the visuals arrows %r" % R["edges"])
+need([g["id"] for g in R["gradients"]] == ["waves-chart-grad-1", "waves-chart-grad-2"], "gradient ids %r" % R["gradients"])
+print("ok")
+PY
+}
+
 @test "every fold's summary is in the Tab order and each nav link focuses a named target" {
   needs_chrome
   needs_node
@@ -3915,9 +4090,9 @@ svg = byid("waves-chart")
 bands = [g for g in svg.els("g") if "band" in classes(g)]
 need([(norm(g.text()), "parallel" in classes(g)) for g in bands] == [("Wave 1", False)], "bands %r" % [(norm(g.text()), classes(g)) for g in bands])
 import re
-need(re.search(r"Wave 1\s+1\. Add the page", svg.text()), "the waves chart reads %r" % svg.text())
+need(re.search(r"Wave 1\s+1\s+Add the page", svg.text()), "the waves chart reads %r" % svg.text())
 need(norm(byid("waves-chart-desc").text()) == "0 arrows; every wave is listed below", "the waves description %r" % norm(byid("waves-chart-desc").text()))
-lines = [norm(p.text()) for p in byid("waves").els("p") if "line" in classes(p)]
+lines = [norm(e.text()) for e in byid("waves").elkids()[0].elkids() if "count" in classes(e)]
 need(lines == ["1 step in 1 wave · none can run in parallel"], "summary %r" % lines)
 w = [norm(e.text()) for e in steps()[0].elkids()[0].els("span") if e.attrs.get("class") == "waits"]
 need(w == ["wave 1"], "the card's waits %r" % w)
@@ -3952,9 +4127,9 @@ $CHART_PY
 lanes, boxes, edges = chart("waves-chart")
 svg = byid("waves-chart")
 bands = [g for g in svg.els("g") if "band" in classes(g)]
-need([(norm(g.text()), "parallel" in classes(g)) for g in bands] == [("Wave 1", True), ("Wave 2", False)], "bands %r" % [(norm(g.text()), classes(g)) for g in bands])
-need([b["texts"][0] for b in boxes] == ["1. Build part 1", "2. Build part 2", "3. Build part 3", "4. Build part 4", "5. Build part 5"], "boxes %r" % [b["texts"] for b in boxes])
-lines = [norm(p.text()) for p in byid("waves").els("p") if "line" in classes(p)]
+need([(norm(g.text()), "parallel" in classes(g)) for g in bands] == [("Wave 1 · 4 in parallel", True), ("Wave 2", False)], "bands %r" % [(norm(g.text()), classes(g)) for g in bands])
+need([b["texts"][0] for b in boxes] == ["1 Build part 1", "2 Build part 2", "3 Build part 3", "4 Build part 4", "5 Build part 5"], "boxes %r" % [b["texts"] for b in boxes])
+lines = [norm(e.text()) for e in byid("waves").elkids()[0].elkids() if "count" in classes(e)]
 need(lines == ["5 steps in 2 waves · 4 can run in parallel"], "summary %r" % lines)
 waits = [[norm(e.text()) for e in c.elkids()[0].els("span") if e.attrs.get("class") == "waits"] for c in steps()]
 need(waits[0] == ["wave 1 · parallel with steps 2, 3, 4"] and waits[4] == ["after steps 1, 2 · wave 2"], "waits %r" % waits)
