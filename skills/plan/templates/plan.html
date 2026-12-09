@@ -130,11 +130,12 @@ h2 > [data-icon] svg { width: 18px; height: 18px; vertical-align: -3px; }
 .callout > :first-child { margin-top: 0; }
 .callout > :last-child { margin-bottom: 0; }
 .card { background: var(--bg-card); border: 1px solid var(--border-control); border-radius: 8px; padding: 0.75rem 1rem; }
-/* The ticket card (mockup.html:180-190, :231-236, :338): the link in column 2 at the top right, the details in column 1;
-   one column under 36rem, the link above the details, as in the DOM. */
-.ticket-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; align-items: start; margin: 0 0 16px; padding: 12px 18px; border-color: var(--border-line); border-left: 4px solid var(--border-ticket); border-radius: 12px; }
-.ticket-card > details { grid-column: 1; grid-row: 1; margin: 0; }
-.ticket-card > .ticket-open { grid-column: 2; grid-row: 1; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--bg-page); background: var(--fg-link); border-radius: 6px; padding: 4px 12px; text-decoration: none; white-space: nowrap; }
+/* The ticket card (mockup.html:180-190, :231-236, :338): the link floats at the top right, first in the DOM so Tab
+   reaches it first. The summary is a flex box, so it narrows beside the float; the opened body starts below it and
+   spans the whole card, as the mockup's criteria table does. Under 36rem the link sits above the details. */
+.ticket-card { display: flow-root; margin: 0 0 16px; padding: 12px 18px; border-color: var(--border-line); border-left: 4px solid var(--border-ticket); border-radius: 12px; }
+.ticket-card > details { margin: 0; }
+.ticket-card > .ticket-open { float: right; margin: 0 0 8px 12px; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--bg-page); background: var(--fg-link); border-radius: 6px; padding: 4px 12px; text-decoration: none; white-space: nowrap; }
 .ticket-card > .ticket-open:focus-visible { outline-style: solid; outline-width: 2px; outline-color: var(--border-focus-strong); outline-offset: 2px; }
 #ticket > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 #ticket > summary > h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; flex: 1 1 0; min-width: min(100%, 12rem); }
@@ -151,9 +152,7 @@ h2 > [data-icon] svg { width: 18px; height: 18px; vertical-align: -3px; }
 .ac a.tag { text-decoration: none; }
 .ac .left-out { color: var(--fg-muted); font-size: 13px; }
 @media (max-width: 36rem) {
-  .ticket-card { grid-template-columns: minmax(0, 1fr); }
-  .ticket-card > .ticket-open { grid-column: 1; justify-self: start; }
-  .ticket-card > details { grid-row: 2; }
+  .ticket-card > .ticket-open { float: none; display: flex; width: fit-content; margin: 0 0 8px; }
   .ac li { grid-template-columns: 28px minmax(0, 1fr); }
   .ac .tags { grid-column: 2; justify-content: flex-start; }
 }

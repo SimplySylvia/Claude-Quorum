@@ -7,6 +7,7 @@ TEMPLATES="$REPO_ROOT/skills/plan/templates"
 FIX="$REPO_ROOT/tests/fixtures/render-plan"
 VFIX="$REPO_ROOT/tests/fixtures/render-plan-visuals"
 DFIX="$REPO_ROOT/tests/fixtures/render-plan-demo"
+SHFIX="$REPO_ROOT/tests/fixtures/render-plan-showcase"
 SLUG=report-csv
 
 setup() {
@@ -35,6 +36,17 @@ use_demo() {
   T="$WORK/.tasks/$SLUG"
   rm -rf "$T"
   cp -R "$DFIX" "$T"
+  PAGE="$T/plan.html"
+}
+
+# use_showcase: switch the case to the showcase fixture's task, stream-report-export: the signed-off mockup's own plan
+# (six steps across frontend, backend, data, ci and docs, two reviewed rounds, a contract, a checks change and a
+# left-out criterion), for the README screenshot and the fidelity comparison.
+use_showcase() {
+  SLUG=stream-report-export
+  T="$WORK/.tasks/$SLUG"
+  rm -rf "$T"
+  cp -R "$SHFIX" "$T"
   PAGE="$T/plan.html"
 }
 
@@ -3782,13 +3794,16 @@ if (d !== null) d.open = true
 const body = d && d.querySelector(':scope > div.tbody')
 const meta = body && body.querySelector(':scope > div.tmeta')
 const ol = body && body.querySelector(':scope > ol.ac')
+// Opened, the criteria list reaches the card's right padding edge, under the link, as the mockup's table does.
+const cr = card.getBoundingClientRect(), olr = ol && ol.getBoundingClientRect()
+const fullWidth = ol !== null && a !== null && olr.top >= a.getBoundingClientRect().bottom && Math.abs((cr.right - parseFloat(getComputedStyle(card).paddingRight) - parseFloat(getComputedStyle(card).borderRightWidth)) - olr.right) < 1.5
 return {
-  card: st(card, 'borderLeftWidth', 'borderLeftStyle', 'borderLeftColor', 'borderTopLeftRadius', 'display', 'gridTemplateColumns'),
-  ticket: d !== null, firstIsLink: a !== null && card.firstElementChild === a, closed,
+  card: st(card, 'borderLeftWidth', 'borderLeftStyle', 'borderLeftColor', 'borderTopLeftRadius', 'display'),
+  ticket: d !== null, firstIsLink: a !== null && card.firstElementChild === a, closed, fullWidth,
   tid: tid && { text: tx(tid), icon: tid.firstElementChild && tid.firstElementChild.getAttribute('data-icon'), ...st(tid, 'fontWeight', 'fontSize', 'fontFamily', 'color') },
   ttitle: tt && { text: tx(tt), ...st(tt, 'fontSize', 'fontWeight') },
   link: a && { text: tx(a), href: a.getAttribute('href'), rel: a.getAttribute('rel'), icon: a.lastElementChild && a.lastElementChild.getAttribute('data-icon'),
-    topRight: ar.left >= dr.right && ar.top < sr.bottom && ar.bottom > sr.top, ring,
+    topRight: ar.left >= sr.right && Math.abs(ar.right - dr.right) < 1.5 && ar.top < sr.bottom && ar.bottom > sr.top, ring,
     ...st(a, 'color', 'backgroundColor', 'borderTopLeftRadius', 'fontSize', 'fontWeight', 'textDecorationLine') },
   meta: meta && { text: tx(meta), code: tx(meta.querySelector('code')), first: meta.firstElementChild && { cls: meta.firstElementChild.getAttribute('class'), text: tx(meta.firstElementChild), ...st(meta.firstElementChild, 'color', 'backgroundColor') } },
   summary: body && (p => p && { text: p.textContent, ...st(p, 'whiteSpace') })(body.querySelector(':scope > p.summary')),
@@ -3806,11 +3821,12 @@ JS
 # line, the summary, and each criterion's row text, links and left-out text (or None).
 TICKET_CHECK=$(cat <<'PY'
 tid, title, meta, summary, rows = json.loads(sys.argv[2])
-# The card: a 4px left edge in #8ab4f8 (mockup.html:180), radius 12px, a grid of the details and the link.
+# The card: a 4px left edge in #8ab4f8 (mockup.html:180), radius 12px, a flow-root holding the floated link and the details.
 c = R["card"]
 need(c is not None and R["ticket"], "no div.card.ticket-card holding details#ticket in main")
 need((c["borderLeftWidth"], c["borderLeftStyle"], hexof(c["borderLeftColor"]), c["borderTopLeftRadius"]) == ("4px", "solid", "#8ab4f8", "12px"), "card edge %r" % c)
-need(c["display"] == "grid" and len(c["gridTemplateColumns"].split()) == 2, "card grid %r" % c)
+need(R["fullWidth"], "the opened criteria list does not span the card under the link")
+need(c["display"] == "flow-root", "card display %r" % c)
 need(R["closed"]["open"] is False, "the ticket card starts open")
 # The closed row: the h2 holds the tracker badge with its ticket icon, 600 13px mono in #8ab4f8 (mockup.html:182, :338),
 # then the title, 17px 600 (mockup.html:183); then the blue status tag and the muted left-out count (rd.md requirement 2).
@@ -5945,4 +5961,22 @@ PY
   echo "$output"
   [ "$status" -eq 0 ]
   grep -q "prefers-reduced-motion" "$TEMPLATES/plan.html"
+}
+
+@test "the showcase fixture is a valid plan the page draws in full" {
+  use_showcase
+  run "$BIN/quorum-validate" --task "$SLUG" plan
+  [ "$status" -eq 0 ]
+  render
+  [ "$status" -eq 0 ]
+  [ -s "$PAGE" ]
+  # Every part the mockup shows has its data: six steps, a ticket with a left-out criterion, a contract, a checks
+  # change, two reviewed rounds and a files.tsv with line counts.
+  [ "$(grep -c '^[0-9]\. \*\*' "$T/plan.md")" -eq 6 ]
+  [ "$(data_json "$PAGE" | jq -c '[.current, (.survivors | length)]')" = '[2,2]' ]
+  grep -q 'AC7 → left out' "$T/rd.md"
+  grep -q '^## Contract' "$T/plan.md"
+  grep -q '^## Checks changes' "$T/plan.md"
+  [ -s "$T/plan-review/round-1/survivors.md" ] && [ -s "$T/plan-review/round-2/survivors.md" ]
+  grep -q $'^D\t0\t64\t' "$T/files.tsv"
 }
