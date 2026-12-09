@@ -242,12 +242,19 @@ function ticketCard(v) {
   if (tk.summary !== '') open.push(h('p', { class: 'summary' }, tk.summary))
   if (tk.criteria.length > 0) {
     const rows = criteriaRows(v)
+    // A criterion's requirements as its matrix band holds them, each token as its number once (`4b` is R4); a number
+    // with no matrix row is text, as the band's group row draws it.
+    const m = matrixRows(v)
+    const rowNs = new Set(m.bands.flatMap(b => b.rows.map(r => r.n)))
+    const reqsOf = id => m.bands.find(b => b.kind === 'criterion' && b.id === id)?.reqs ?? []
     open.push(h('ol', { class: 'ac', 'aria-label': 'Acceptance criteria' }, tk.criteria.map(c => {
       const row = rows.find(r => r.id === c.id)
       const n = c.id.slice(2)
       let end = null
       if (row !== undefined && row.leftOut !== '') end = h('span', { class: 'tags' }, h('span', { class: 'left-out' }, `left out · ${row.leftOut}`))
-      else if (row !== undefined) end = h('span', { class: 'tags' }, spaced(row.reqs.map(r => h('a', { class: 'tag', href: `#req-${r}` }, `R${r}`))))
+      else if (row !== undefined) {
+        end = h('span', { class: 'tags' }, spaced(reqsOf(c.id).map(r => (rowNs.has(r) ? h('a', { class: 'tag', href: `#req-${r}` }, `R${r}`) : h('span', null, `R${r}`)))))
+      }
       return h('li', { id: `ac-${n}`, tabindex: '-1' }, h('span', { class: 'acn' }, c.id), ' ', h('span', null, c.text), end === null ? null : [' ', end])
     })))
   }
@@ -285,9 +292,10 @@ function s(tag, attrs, ...kids) {
 
 // The chart grid's sizes in CSS px: a text's width is `cp` per code point (twice that at or above U+1100, which are
 // drawn wide), 8 for the charts' 13 px monospace text and 7 for an arrow's 11 px label, wrapped to lines of
-// labelMax code points `labelLine` apart. A corner of an arrow is rounded at most `radius`.
+// labelMax code points `labelLine` apart; a How it works box's name wraps at nameMax. A corner of an arrow is rounded
+// at most `radius`.
 const CH = Object.freeze({ pad: 12, line: 18, boxMin: 52, port: 20, track: 12, arrow: 8, gapMin: 24, stripe: 6, laneStripe: 4,
-  labelCp: 7, labelMax: 22, labelLine: 13, radius: 10 })
+  labelCp: 7, labelMax: 16, labelLine: 13, nameMax: 12, radius: 10 })
 const textWidth = (t, cp = 8) => [...t].reduce((w, c) => w + (c.codePointAt(0) >= 0x1100 ? 2 * cp : cp), 0)
 
 // Text broken at its spaces into lines of at most `max` code points; a word longer than `max` gets a line of its own.
@@ -323,9 +331,9 @@ function roundedPath(points) {
   return d + line(at, turns[turns.length - 1])
 }
 
-// A grid chart in the svg `id`: `cells` ({ col, row, lines, kinds, cls, num }, one per column and row; the first line
-// is the box's name and the rest its marks; `kinds` its kinds of work, `cls` any other class, and `num` a number drawn
-// in a tspan.n before the name, which starts 10 px after it) as boxes, `edges` ({ from, to, label }, cell indexes) as arrows, and `lanes` ({ name, first, last, cls },
+// A grid chart in the svg `id`: `cells` ({ col, row, lines, kinds, cls, names, num }, one per column and row; the first
+// `names` lines, 1 when left out, are the box's name and the rest its marks; `kinds` its kinds of work, `cls` any other
+// class, and `num` a number drawn in a tspan.n before the name's one line, which starts 10 px after it) as boxes, `edges` ({ from, to, label }, cell indexes) as arrows, and `lanes` ({ name, first, last, cls },
 // row ranges) as labelled bands behind them, each with a stripe in its kind's colour.
 // A box is edged, and striped down its left side, in its first kind's colour; with two or more kinds, in a vertical
 // gradient of them, which its g's --paint names by a counted id.
@@ -417,12 +425,13 @@ function gridChart({ id, cells, edges, lanes, top = 0, colMin = [] }) {
     const g = s('g', { class: ['node', paints[i][0], c.cls ?? ''].filter(t => t !== '').join(' ') },
       s('rect', { class: 'box', x: b.x, y: b.y, width: b.w, height: b.h, rx: 10 }),
       s('rect', { class: 'stripe', x: b.x + 1, y: b.y + 1, width: CH.stripe, height: b.h - 2, rx: 3 }),
-      // The name is one text, so it copies and reads as one label; each mark line after it is its own text.
+      // The name is one text with a tspan per wrapped line, so it copies and reads as one label; each mark line after it
+      // is its own text.
       spaced([
         s('text', { class: 'name', x: b.x + inset, y: top }, c.num === undefined
-          ? s('tspan', { x: b.x + inset, y: top }, c.lines[0])
+          ? spaced(c.lines.slice(0, c.names ?? 1).map((t, k) => s('tspan', { x: b.x + inset, y: top + k * CH.line }, t)))
           : spaced([s('tspan', { class: 'n', x: b.x + inset, y: top }, c.num), s('tspan', { x: b.x + inset + numW(c), y: top }, c.lines[0])])),
-        ...c.lines.slice(1).map((t, k) => s('text', { class: 'mark', x: b.x + inset, y: top + (1 + k) * CH.line }, t)),
+        ...c.lines.slice(c.names ?? 1).map((t, k) => s('text', { class: 'mark', x: b.x + inset, y: top + ((c.names ?? 1) + k) * CH.line }, t)),
       ]))
     if (paints[i].length > 1) {
       const gid = `${id}-grad-${gradients.length + 1}`
@@ -455,10 +464,10 @@ function gridChart({ id, cells, edges, lanes, top = 0, colMin = [] }) {
   return { width, height, parts: [...defs, ...laneParts, ...nodeParts, ...edgeParts], colX, colW, rowY, rowH }
 }
 
-// A chart's svg, `width` wide, in its named region: the svg scales down to fit its column, but no further than 70% of
+// A chart's svg, `width` wide, in its named region: the svg scales down to fit its column, but no further than half
 // its width, past which the region scrolls.
 function chartRegion(label, svg, width) {
-  svg.style.setProperty('min-width', `${Math.round(0.7 * width)}px`)
+  svg.style.setProperty('min-width', `${Math.round(0.5 * width)}px`)
   return h('div', { class: 'scroll', role: 'region', tabindex: '0', 'aria-label': label }, svg)
 }
 
@@ -477,13 +486,17 @@ function flowChart(v) {
   const lanes = g.lanes.map((k, l) => ({ name: k === '' ? 'Other' : capitalised(k), first: first[l], last: first[l] + laneRows[l] - 1, cls: kindClasses(k === '' ? [] : [k])[0] }))
   const chart = gridChart({
     id: 'flow-chart',
-    cells: g.nodes.map(n => ({
-      col: n.column,
-      row: first[n.lane] + n.row,
-      lines: n.new === null ? [n.name] : [n.name, `${n.new ? 'new' : 'existing'}${n.step === null ? '' : ` · step ${n.step}`}`],
-      kinds: n.kind === '' ? [] : [n.kind],
-      cls: n.new === false ? 'existing' : '',
-    })),
+    cells: g.nodes.map(n => {
+      const name = wrap(n.name, CH.nameMax)
+      return {
+        col: n.column,
+        row: first[n.lane] + n.row,
+        lines: n.new === null ? name : [...name, `${n.new ? 'new' : 'existing'}${n.step === null ? '' : ` · step ${n.step}`}`],
+        names: name.length,
+        kinds: n.kind === '' ? [] : [n.kind],
+        cls: n.new === false ? 'existing' : '',
+      }
+    }),
     edges: g.edges.map(e => ({ from: index.get(e.from), to: index.get(e.to), label: e.label })),
     lanes,
   })
@@ -592,34 +605,35 @@ function design(v) {
   const parts = v.plan.flow.nodes.map(n => h('li', null, partText(n)))
   const card = contractCard(v)
   if (edges.length === 0 && card === null) return null
+  const count = [edges.length > 0 ? 'how it works' : null, card === null ? null : 'the frontend ↔ backend contract'].filter(c => c !== null).join(' · ')
   return h('details', { open: '', id: 'design' },
-    h('summary', null, h('h3', null, 'Design')),
+    h('summary', null, spaced([h('h3', null, icon(PAGE_ICON.get('layers')), 'Design'), h('span', { class: 'count' }, count)])),
     edges.length > 0 ? [h('p', { class: 'subh' }, icon(PAGE_ICON.get('workflow')), 'How it works'), flowChart(v),
-      h('p', { id: 'parts-label', class: 'label' }, 'Parts'), h('ul', { 'aria-labelledby': 'parts-label' }, parts),
-      h('p', { id: 'flow-label', class: 'label' }, 'Flow'), h('ul', { 'aria-labelledby': 'flow-label' }, edges)] : null,
+      h('p', { id: 'parts-label', class: 'label sr-only' }, 'Parts'), h('ul', { class: 'sr-only', 'aria-labelledby': 'parts-label' }, parts),
+      h('p', { id: 'flow-label', class: 'label sr-only' }, 'Flow'), h('ul', { class: 'sr-only', 'aria-labelledby': 'flow-label' }, edges)] : null,
     card)
 }
 
 // Build waves: the heading with waveSummary's line as its count, the mockup's gloss (mockup.html:1090), the chart, then
-// each wave as a list item.
+// each wave as a list item, for a screen reader and a text dump only, as the mockup shows only the chart.
 function waves(v, ws) {
   const rows = waveRows(v)
   if (rows.length === 0) return null
   return h('details', { open: '', id: 'waves' },
-    h('summary', null, spaced([h('h3', null, 'Build waves'), h('span', { class: 'count' }, ws.line)])),
+    h('summary', null, spaced([h('h3', null, icon(PAGE_ICON.get('branch')), 'Build waves'), h('span', { class: 'count' }, ws.line)])),
     h('p', { class: 'gloss' }, 'A step joins the earliest wave after every step it depends on. Steps in the same wave don\'t depend on each other ' +
       'and touch no file in common, so they could be built at the same time. Today Quorum builds them one after another.'),
     wavesChart(v, ws),
-    h('ul', null, rows.map(r => h('li', null, r))))
+    h('ul', { class: 'sr-only' }, rows.map(r => h('li', null, r))))
 }
 
-// A Sketch or Diff as a scrollable region; a Diff's lines each in a span classed by their first character, which
-// stays in the text. A Sketch is coloured later, by colour().
+// A Sketch or Diff as a scrollable region; a Diff's lines each in a span classed by how it starts (`@@` a hunk, `+` an
+// add, `-` a delete), which stays in the text. A Sketch is coloured later, by colour().
 function code(kind, n, lines, isDiff) {
   const body = h('code')
   lines.forEach((line, i) => {
     if (i > 0) body.append('\n')
-    body.append(isDiff ? h('span', { class: line[0] === '+' ? 'add' : line[0] === '-' ? 'del' : 'ctx' }, line) : line)
+    body.append(isDiff ? h('span', { class: line.startsWith('@@') ? 'hunk' : line[0] === '+' ? 'add' : line[0] === '-' ? 'del' : 'ctx' }, line) : line)
   })
   return h('pre', { role: 'region', tabindex: '0', 'aria-label': `${kind}, step ${n}` }, body)
 }

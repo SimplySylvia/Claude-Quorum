@@ -104,8 +104,8 @@ While the page exists, the dashboard's Plan tab links to it, with a button that 
 reported in one line and doesn't stop the plan stage. See `quorum-render-plan` under
 [Repository layout](reference.md) in the reference.
 
-Each chart's content is also written out as text below it (How it works lists its parts, then its connections), and
-the page draws:
+Each chart's content is also written out as text, hidden on screen but read by a screen reader and kept in a text
+dump (How it works lists its parts, then its connections, and Build waves each wave's steps), and the page draws:
 
 - **How it works:** a box per component in frontend, backend and data lanes, in kind-coloured boxes. Curved arrows
   join them, and a legend names each kind. Then a contract card shows the Contract's endpoint and each side.
@@ -114,10 +114,10 @@ the page draws:
 - **The criteria matrix:** a row per requirement and a column per step, with builds, enables and `✓ test` cells. A
   band per criterion comes first, then the left-out criteria, then a `Plan` band for the plan's own requirements.
   A `Verified by` column names each requirement's tests, and two totals rows count each step's requirements and
-  tests.
+  tests. On a plan with more steps than fit, the table scrolls sideways in its own region.
 - **The file panel:** `File changes`, with the file counts, a bar and filter chips by kind, and a folder tree. Each
-  file shows its `+N −M` lines changed so far, from `files.tsv`, a change badge, and an `S<n>` chip per step. The
-  panel sits in a right column from 900 px wide.
+  file shows its `+N −M` lines changed so far, from `files.tsv`, a change badge, and an `S<n>` chip per step.
+  Pointing at or focusing a step card lights its files. The panel sits in a right column from 900 px wide.
 
 **Plan approval.** After plan review, the plan stage asks `Approve plan` with three choices, and the dashboard
 draws the [approval summary](dashboard.md#notes-and-the-approval-summary-details) above the question. Notes you

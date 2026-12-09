@@ -1139,9 +1139,10 @@ export function stepTests(v, step) {
   return out
 }
 
-// A step's requirements with their rd.md titles and the ticket criteria mapping each; an empty `from` is the plan's own.
+// A step's requirements with their rd.md titles and the ticket criteria mapping each, as criteriaRows reads them (none
+// without a ticket); an empty `from` is the plan's own.
 export function stepMeets(v, step) {
-  const mapped = (v.criteria ?? []).filter(c => 'reqs' in c)
+  const mapped = criteriaRows(v).filter(c => c.mark === '✓')
   return step.requirements.map(n => ({
     n,
     title: v.requirements.find(r => Number(r.n) === n)?.title ?? '',

@@ -2824,6 +2824,9 @@ got = [(title, [(req, th, cells) for req, th, cells, _, _ in rows]) for title, r
 want = [(None, [("R1", "A CSV route", ["builds", "", "", ""]), ("R2", "Quoting", ["enables", "builds", "", ""]),
                 ("R3", "Header row", ["", "", "builds", "builds"]), ("R4", "Encoding", ["", "", "", ""])])]
 need(got == want, "no-ticket bands %r" % got)
+# rd.md still holds its Ticket criteria (AC1 → 1, 2 and AC2 → 3), but with no ticket every Meets line is the plan's own.
+froms = [norm(s.text()) for s in MAIN.all("span") if s.attrs.get("class") == "from"]
+need(len(froms) == 4 and all(f == "· the plan's own" for f in froms), "no-ticket Meets lines %r" % froms)
 PY
   # Nothing to show: no Decide, risks or the rest's sections, no rd.md and no ticket. Those sections aren't drawn.
   rm "${T:?}/rd.md"
@@ -2848,6 +2851,79 @@ for kept in ("plan", "file-panel", "history"):
     need(kept in ids, "#%s is missing" % kept)
 nav = [a.attrs.get("href") for a in doc.all("a") if a.within(doc.els("nav")[0])]
 need(not [h for h in nav if h in ("#criteria", "#decide", "#risks", "#rest")], "the nav links a section that isn't drawn: %r" % nav)
+PY
+}
+
+# answered_marks: from $DOM, each finding in step 2's Review block and in each Plan history review block, as its text
+# and whether it ends with a span.answered.
+answered_marks() {
+  dom_py "$DOM" <<'PY'
+import json
+def finds(root):
+    return [[norm(li.text()), any(s.attrs.get("class") == "answered" for s in li.elkids())] for u in root.all("ul") for li in u.elkids()]
+card = byid("step-2")
+review = [g for g in card.all("div") if g.attrs.get("role") == "group" and norm(g.text()).startswith("Review, round")]
+need(len(review) == 1, "step 2 has %d Review blocks" % len(review))
+hist = [[norm(b.elkids()[0].text()), finds(b)] for b in byid("history").all("div") if b.attrs.get("class") == "hblock"
+        and not norm(b.elkids()[0].text()).startswith("What changed")]
+print(json.dumps({"card": finds(review[0]), "history": hist}))
+PY
+}
+
+@test "only the findings a pending revision answers are marked answered" {
+  needs_chrome
+  # Round 1 also kept X9, which the round 2 Changes never name, and a finding with no ID line, both on step 2.
+  cat >> "$T/plan-review/round-1/survivors.md" <<'MD'
+
+[IMPORTANT] .tasks/report-csv/plan.md:27 — Pattern Category: Unanswered by the revision
+Confidence: 80
+ID: X9
+Mechanism: the Changes never name this one.
+
+[IMPORTANT] .tasks/report-csv/plan.md:28 — Pattern Category: No finding ID
+Confidence: 80
+Mechanism: this finding has no ID line.
+MD
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  run answered_marks
+  [ "$status" -eq 0 ]
+  python3 - "$output" <<'PY'
+import json, sys
+R = json.loads(sys.argv[1])
+want = [["important L1 Writer named but not used answered in round 2", True],
+        ["important X9 Unanswered by the revision", False], ["important No finding ID", False]]
+assert R["card"] == want, "step 2 findings %r" % R["card"]
+assert R["history"] == [["Still open after review", [["important L1 Writer named but not used answered in round 2", True],
+    ["important T2 Empty report untested answered in round 2", True]] + want[1:]], ["Not reviewed yet", []]], "history %r" % R["history"]
+PY
+  # Round 1 reviewed (found), round 2 open with its own R7, and a round 3 revision answering round 1's L1: no
+  # round 1 finding is marked, since only the open round's findings can be answered, and R7 isn't among the answers.
+  mkdir -p "$T/plan-review/round-2"
+  cat > "$T/plan-review/round-2/survivors.md" <<'MD'
+Summary: 1 IMPORTANT, 0 NIT, 0 PRE-EXISTING
+
+[IMPORTANT] .tasks/report-csv/plan.md:26 — Pattern Category: Round two finding
+Confidence: 80
+ID: R7
+Mechanism: round 2 kept this one.
+MD
+  printf '\n## Changes in round 3\n- Step 2: the writer is named again (answers L1)\n' >> "$T/plan.md"
+  "$BIN/quorum-state" --task "$SLUG" set plan_rounds 2
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  run answered_marks
+  [ "$status" -eq 0 ]
+  python3 - "$output" <<'PY'
+import json, sys
+R = json.loads(sys.argv[1])
+assert R["card"] == [["important R7 Round two finding", False]], "step 2 findings %r" % R["card"]
+got = R["history"]
+assert [b[0] for b in got] == ["What the reviewers found", "Still open after review", "Not reviewed yet"], "history blocks %r" % got
+assert got[0][1] and not [f for f in got[0][1] if f[1]], "a round 1 finding is marked answered: %r" % got[0][1]
+assert got[1][1] == [["important R7 Round two finding", False]], "round 2 findings %r" % got[1][1]
 PY
 }
 
@@ -3411,13 +3487,37 @@ if (mode === 'tab') {
     if (left !== 'All') fails.push(`after pressing All, the pressed chips are ${left}`)
     await check('pressing All again', ['All'], all, 'Showing all 8 files')
   } else if (mode === 'keys') {
-    // Tab through the page once; each panel control must be reached, with a visible focus outline when it is.
-    await js(`window.qCtl = [...document.querySelectorAll('#file-panel button, #file-panel a')]; window.qSeen = new Map(); 0`)
+    // Tab through the page once; each panel control must be reached, with a visible focus outline when it is. Each
+    // focused element's ring (its box grown by outline-offset and outline-width) must lie inside every ancestor whose
+    // overflow is hidden or clip, which would cut it off (WCAG 2.4.7): qClipOf names the first that does, or null.
+    await js(`window.qCtl = [...document.querySelectorAll('#file-panel button, #file-panel a')]; window.qSeen = new Map(); window.qClip = []
+      window.qClipOf = e => { const cs = getComputedStyle(e)
+        if (cs.outlineStyle === 'none') return null
+        const o = parseFloat(cs.outlineOffset) + parseFloat(cs.outlineWidth), r = e.getBoundingClientRect()
+        for (let a = e.parentElement; a !== null && a !== document.documentElement; a = a.parentElement) {
+          const s = getComputedStyle(a)
+          if (!/hidden|clip/.test(s.overflowX + ' ' + s.overflowY)) continue
+          const b = a.getBoundingClientRect(), l = b.left + a.clientLeft, t = b.top + a.clientTop
+          if (r.left - o < l - 0.5 || r.top - o < t - 0.5 || r.right + o > l + a.clientWidth + 0.5 || r.bottom + o > t + a.clientHeight + 0.5) return a.id ? '#' + a.id : a.localName + '.' + a.className
+        }
+        return null }
+      0`)
     for (let i = 0; i < 400; i++) {
       await tab()
-      const wrapped = await js(`(() => { const e = document.activeElement; if (qSeen.has(e)) return true; qSeen.set(e, getComputedStyle(e).outlineStyle); return false })()`)
+      const wrapped = await js(`(() => { const e = document.activeElement; if (qSeen.has(e)) return true; qSeen.set(e, getComputedStyle(e).outlineStyle)
+        const c = qClipOf(e); if (c !== null) qClip.push((e.id || e.localName) + ' "' + e.textContent.trim().slice(0, 30) + '" in ' + c); return false })()`)
       if (wrapped) break
     }
+    const summaries = await js(`[...document.querySelectorAll('details.step > summary')].filter(s => qSeen.has(s)).length`)
+    if (summaries === 0) fails.push('Tab reaches no step card summary')
+    for (const c of await js('qClip')) fails.push(`the focus ring of ${c} is clipped`)
+    // Enter on the R<n> link of a criterion focuses its matrix row, whose ring the rounded table must not clip.
+    await js(`document.querySelector('.matrix .gmeta a').focus(); 0`)
+    await enter()
+    await sleep(100)
+    const row = await js(`(() => { const e = document.activeElement; return { tag: e.localName, id: e.id, outline: getComputedStyle(e).outlineStyle, clip: qClipOf(e) } })()`)
+    if (row.tag !== 'tr' || row.outline === 'none') fails.push(`Enter on the R link of a group row focuses ${row.tag}#${row.id} with outline ${row.outline}`)
+    else if (row.clip !== null) fails.push(`the focus ring of ${row.id} is clipped by ${row.clip}`)
     const reach = await js(`qCtl.map(c => ({ name: c.textContent.trim(), seen: qSeen.has(c), outline: qSeen.get(c) ?? '', w: c.getBoundingClientRect().width, h: c.getBoundingClientRect().height }))`)
     if (reach.length !== 23) fails.push(`want All and 6 kind chips, 8 folders and 8 step chips in the panel, found ${reach.length} controls`)
     for (const c of reach) {
@@ -3761,12 +3861,34 @@ PY
   [ "$status" -eq 0 ]
   probe "$APPROACH_JS" > "$BATS_TEST_TMPDIR/p.json"
   probe_py "$BATS_TEST_TMPDIR/p.json" "Research's recommendation, the standard library's csv.writer. The export command replaces the unquoted writer in app/legacy_csv.py, then quotes every field; the tests and the README follow." <<< "$APPROACH_CHECK"
+  # The section spacing (mockup.html:89, :221, :256, :283): The plan 32px under the header, its h2 16px above its
+  # callout; Design 32px below, Build waves right under it; the matrix, Decide, Top risks, the rest and the history
+  # each 32px below what comes before.
+  probe "$SPACING_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" <<'PY'
+need(R["callout"] == "callout plain" and R["h2ToCallout"] == 16, "The plan h2 to its callout %r" % R)
+need(R["margins"] == {"plan": "32px", "design": "32px", "waves": "0px", "criteria": "32px", "decide": "32px", "risks": "32px", "rest": "32px", "history": "32px"}, "section margins %r" % R["margins"])
+need(all(g is not None and g >= 32 for g in R["above"].values()), "space above each section %r" % R["above"])
+print("ok")
+PY
   SLUG=report-csv PAGE="$WORK/.tasks/report-csv/plan.html"
   render
   [ "$status" -eq 0 ]
   probe "$APPROACH_JS" > "$BATS_TEST_TMPDIR/p.json"
   probe_py "$BATS_TEST_TMPDIR/p.json" "Four steps: the route first, then the writer, the column names and the docs. approach-positive-control. The writer follows the docs. The wrapped line ends approach-continuation-control." <<< "$APPROACH_CHECK"
 }
+
+# SPACING_JS: the space under The plan's h2 to its callout, each section's top margin, and the space from the element
+# before each later section to it.
+SPACING_JS="$PROBE_JS"$'\n'$(cat <<'JS'
+const g = id => document.getElementById(id)
+const h2 = document.querySelector('#plan > h2'), call = h2 && h2.nextElementSibling
+const gap = (a, b) => Math.round(b.getBoundingClientRect().top - a.getBoundingClientRect().bottom)
+return { callout: call && call.className, h2ToCallout: call && gap(h2, call),
+  margins: Object.fromEntries(['plan', 'design', 'waves', 'criteria', 'decide', 'risks', 'rest', 'history'].map(id => [id, g(id) && getComputedStyle(g(id)).marginTop])),
+  above: Object.fromEntries(['criteria', 'decide', 'risks', 'rest', 'history'].map(id => { const e = g(id), p = e && e.previousElementSibling; return [id, e && p && gap(p, e)] })) }
+JS
+)
 
 # TICKET_JS: the ticket card's facts, closed and then opened: its edge and grid, the closed row's h2, tags and link,
 # and the opened row's meta line, summary and criteria.
@@ -3890,6 +4012,30 @@ PY
      ["AC2 A customer name with a comma stays one column R2", ["2"], null],
      ["AC3 The export runs every night on its own left out · a nightly run is a scheduler'"'"'s job, not the CLI'"'"'s; SALES-15", [],
       "left out · a nightly run is a scheduler'"'"'s job, not the CLI'"'"'s; SALES-15"]]]' <<< "$TICKET_CHECK"
+  # Requirement tokens as bin/quorum-validate accepts them: 3a and 3b are requirement 3, linked once to its matrix row
+  # as R3, and 9, which no requirement holds, is R9 as text with no link to a row that isn't there.
+  sed -i.bak -e 's/^- AC1 → 1, 3$/- AC1 → 1, 3a, 3b/' -e 's/^- AC2 → 2$/- AC2 → 2, 9/' "$T/rd.md"
+  grep -qx -- '- AC1 → 1, 3a, 3b' "$T/rd.md" && grep -qx -- '- AC2 → 2, 9' "$T/rd.md"
+  render
+  [ "$status" -eq 0 ]
+  probe "$TICKET_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" <<'PY'
+rows = R["ac"]["rows"]
+need([(r["text"], r["links"]) for r in rows[:2]] == [
+    ("AC1 `report.py export` prints the rows as CSV with a header row R1 R3", [["tag", "#req-1", "R1"], ["tag", "#req-3", "R3"]]),
+    ("AC2 A customer name with a comma stays one column R2 R9", [["tag", "#req-2", "R2"]])], "AC rows with requirement tokens %r" % rows[:2])
+print("ok")
+PY
+  # The showcase's longer title and status: the summary narrows beside the link and never runs under it, and the
+  # opened criteria list still spans the card.
+  use_showcase
+  render
+  [ "$status" -eq 0 ]
+  probe "$TICKET_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" <<'PY'
+need(R["link"] is not None and R["link"]["topRight"] and R["fullWidth"], "the showcase ticket card %r" % {k: R[k] for k in ("link", "fullWidth")})
+print("ok")
+PY
   # render-plan with no ticket: no card and no #ticket.
   SLUG=report-csv T="$WORK/.tasks/report-csv" PAGE="$WORK/.tasks/report-csv/plan.html"
   rm "$T/ticket.md"
@@ -4089,7 +4235,7 @@ r = R["region"]
 need((r["role"], r["tabindex"], r["label"], r["cls"]) == ("region", "0", "How it works, chart", "scroll"), "the chart's region %r" % r)
 s = R["svg"]
 need(s["viewBox"] == "0 0 %d " % s["width"] + s["viewBox"].split()[-1], "viewBox %r for width %r" % (s["viewBox"], s["width"]))
-need(s["maxWidth"] == "100%" and s["minWidth"] == "%dpx" % round(0.7 * s["width"]), "the svg's sizing %r" % s)
+need(s["maxWidth"] == "100%" and s["minWidth"] == "%dpx" % int(0.5 * s["width"] + 0.5), "the svg's sizing %r" % s)
 # Each box filled #1d2128 and edged 1.5px in its kind colour, rx 10, with a 6px stripe in that colour (mockup.html:1004-1005).
 for n in R["nodes"]:
     b, st = n["box"], n["stripe"]
@@ -4128,17 +4274,43 @@ $FLOW_CHECK
 need([n["name"] for n in R["nodes"]] == ["shell", "export command", "spreadsheet", "sales data", "csv writer"], "boxes %r" % [n["name"] for n in R["nodes"]])
 need([n["cls"] for n in R["nodes"]] == ["node k-frontend existing", "node k-backend", "node k-frontend existing", "node k-data existing", "node k-backend existing"], "box classes %r" % [n["cls"] for n in R["nodes"]])
 need([(e["from"], e["label"]["lines"]) for e in R["edges"]] == [("shell", ["report.py export"]),
-     ("spreadsheet", ["GET /export.csv while", "report.py export", "--serve runs"]), ("export command", ["load(DATA_FILE)"]),
-     ("export command", ["quotes every field"])], "arrows %r" % [(e["from"], e["label"]) for e in R["edges"]])
+     ("spreadsheet", ["GET /export.csv", "while report.py", "export --serve", "runs"]), ("export command", ["load(DATA_FILE)"]),
+     ("export command", ["quotes every", "field"])], "arrows %r" % [(e["from"], e["label"]) for e in R["edges"]])
 need([l["name"] for l in R["lanes"]] == ["Frontend", "Backend", "Data"], "lanes %r" % [l["name"] for l in R["lanes"]])
 need([(l["text"], l["icon"], hexof(l["iconColor"]) if l["iconColor"] else None) for l in R["legend"]] == [("Frontend", "monitor", "#c58af9"),
      ("Backend", "server", "#56b6c2"), ("Data", "database", "#f78c6c"), ("dashed = existing code", None, None)], "legend %r" % R["legend"])
-# At 1440 the demo's chart fits its column: drawn narrower than its width, no narrower than 70%, with no scroll.
+# At 1440 the demo's chart fits its column: drawn narrower than its width, no narrower than half, with no scroll.
 s = R["svg"]
-need(0.7 * s["width"] - 0.5 <= s["drawn"] <= s["width"] and not R["region"]["scrolls"], "the chart at 1440: %r, scrolls %r" % (s, R["region"]["scrolls"]))
+need(0.5 * s["width"] - 0.5 <= s["drawn"] <= s["width"] and not R["region"]["scrolls"], "the chart at 1440: %r, scrolls %r" % (s, R["region"]["scrolls"]))
 print("ok")
 PY
-  # An eight-column Flow is drawn at its 70% floor and scrolls in its named, focusable region.
+  # Design's heading (mockup.html:1078, :333): the layers icon, muted at 18px 8px before the title, then a count
+  # naming its parts; the Parts and Flow lists after the chart stay in the DOM but are hidden on screen.
+  probe "$HEADS_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" design "how it works · the frontend ↔ backend contract" layers <<< "$HEADS_CHECK"
+  probe_py "$BATS_TEST_TMPDIR/p.json" <<'PY'
+need([l["id"] for l in R["design"]["lists"]] == ["parts-label", "", "flow-label", ""] and all(l["text"] for l in R["design"]["lists"]), "the Parts and Flow lists %r" % R["design"]["lists"])
+print("ok")
+PY
+  # The showcase's six-column Flow, the mockup's own, fits its column at 1440 too, its box names wrapped.
+  use_showcase
+  render
+  [ "$status" -eq 0 ]
+  probe "$CHART_FIT_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" flow-chart <<< "$CHART_FIT_CHECK"
+  # With no Contract, Design's count reads only `how it works`.
+  python3 - "$T/plan.md" <<'PY'
+import re, sys
+plan = open(sys.argv[1], encoding="utf-8").read()
+new, k = re.subn(r"^## Contract\n.*?(?=^## )", "", plan, flags=re.S | re.M)
+assert k == 1
+open(sys.argv[1], "w", encoding="utf-8").write(new)
+PY
+  render
+  [ "$status" -eq 0 ]
+  probe "$HEADS_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" design "how it works" layers <<< "$HEADS_CHECK"
+  # An eight-column Flow is drawn at its 50% floor and scrolls in its named, focusable region.
   use_visuals
   python3 - "$T/plan.md" <<'PY'
 import re, sys
@@ -4157,10 +4329,26 @@ $FLOW_CHECK
 need([n["name"] for n in R["nodes"]] == ["stage %d" % n for n in range(1, 9)], "boxes %r" % [n["name"] for n in R["nodes"]])
 need([l["name"] for l in R["lanes"]] == ["Backend"], "lanes %r" % [l["name"] for l in R["lanes"]])
 s = R["svg"]
-need(abs(s["drawn"] - round(0.7 * s["width"])) <= 0.5 and R["region"]["scrolls"], "the wide chart: %r, scrolls %r" % (s, R["region"]["scrolls"]))
+need(abs(s["drawn"] - int(0.5 * s["width"] + 0.5)) <= 0.5 and R["region"]["scrolls"], "the wide chart: %r, scrolls %r" % (s, R["region"]["scrolls"]))
 print("ok")
 PY
 }
+
+# CHART_FIT_JS: each chart's drawn width against its viewBox width and its region's, and whether the region scrolls.
+CHART_FIT_JS=$(cat <<'JS'
+return Object.fromEntries(['flow-chart', 'waves-chart'].map(id => { const s = document.getElementById(id), r = s && s.parentElement
+  return [id, s && { width: Number(s.getAttribute('width')), drawn: s.getBoundingClientRect().width, region: r.clientWidth, scrolls: r.scrollWidth > r.clientWidth }] }))
+JS
+)
+
+# CHART_FIT_CHECK: python for probe_py on CHART_FIT_JS's JSON: the chart named in argv 2 fits its column at 1440,
+# scaled to no less than half its width, with nothing to scroll.
+CHART_FIT_CHECK=$(cat <<'PY'
+c = R[sys.argv[2]]
+need(c is not None and 0.5 * c["width"] - 0.5 <= c["drawn"] <= c["region"] + 0.5 and not c["scrolls"], "%s at 1440: %r" % (sys.argv[2], c))
+print("ok")
+PY
+)
 
 # CONTRACT_JS: the Contract card's facts: the p.subh label before it, the card, the endpoint row and its method chip,
 # and each item's label cell (its side class, colour and hidden `: `) and text cell.
@@ -4316,7 +4504,7 @@ KIND = {"k-frontend": "#c58af9", "k-backend": "#56b6c2", "k-data": "#f78c6c", "k
 need(R.get("svg") is not None, "no svg#waves-chart in a #waves fold")
 # The fold: the summary's h3 with waveSummary's line as its muted 14px 400 count (mockup.html:90, :1089), then the
 # mockup's gloss (:1090) in the muted 13.5px of .gloss, 90ch wide (:138, :279), then the chart card, then the waves list.
-need(R["kids"] == ["summary", "p.gloss", "div.chart-card", "ul"], "the Build waves fold holds %r" % R["kids"])
+need(R["kids"] == ["summary", "p.gloss", "div.chart-card", "ul.sr-only"], "the Build waves fold holds %r" % R["kids"])
 c = R["summary"]["count"]
 need(R["summary"]["h3"] == "Build waves" and c is not None and c["text"] == line and R["summary"]["text"] == "Build waves " + line, "the summary %r" % R["summary"])
 need((hexof(c["color"]), c["fontSize"], c["fontWeight"]) == ("#a3aab3", "14px", "400"), "the count's style %r" % c)
@@ -4419,7 +4607,54 @@ need(len(R["edges"]) == 2, "the visuals arrows %r" % R["edges"])
 need([g["id"] for g in R["gradients"]] == ["waves-chart-grad-1", "waves-chart-grad-2"], "gradient ids %r" % R["gradients"])
 print("ok")
 PY
+  # The showcase's six steps in four waves fit their column at 1440. Build waves' heading has the branch icon
+  # (mockup.html:1089) and its waves list stays in the DOM, hidden on screen.
+  use_showcase
+  render
+  [ "$status" -eq 0 ]
+  probe "$CHART_FIT_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" waves-chart <<< "$CHART_FIT_CHECK"
+  probe "$HEADS_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" waves "6 steps in 4 waves · 4 can run in parallel" git-branch <<< "$HEADS_CHECK"
+  probe_py "$BATS_TEST_TMPDIR/p.json" <<'PY'
+need([l["text"] for l in R["waves"]["lists"]] == ["wave 1: steps 1 and 2 wave 2: step 3 wave 3: step 4 wave 4: steps 5 and 6"], "the waves list %r" % R["waves"]["lists"])
+need(R["waves"]["gloss"], "the waves gloss is hidden")
+print("ok")
+PY
 }
+
+# HEADS_JS: Design's and Build waves' summary heading (its icon, the icon's colour, size and gap, the title and the
+# count), and each of their text lists and labels after the chart, with the computed styles that hide one on screen.
+HEADS_JS=$(cat <<'JS'
+const of = id => {
+  const d = document.getElementById(id)
+  if (d === null) return null
+  const h3 = d.querySelector(':scope > summary > h3'), ic = h3 && h3.querySelector(':scope > [data-icon]'), svg = ic && ic.querySelector('svg')
+  const count = d.querySelector(':scope > summary > span.count')
+  const hidden = e => { const s = getComputedStyle(e); return s.position === 'absolute' && s.width === '1px' && s.height === '1px' && s.overflow === 'hidden' && s.clip === 'rect(0px, 0px, 0px, 0px)' }
+  const text = e => (e.localName === 'ul' ? [...e.children].map(li => li.textContent).join(' ') : e.textContent).replace(/\s+/g, ' ').trim()
+  const lists = [...d.querySelectorAll(':scope > p.label, :scope > ul')].map(e => ({ id: e.id, text: text(e), hidden: hidden(e) }))
+  const gloss = d.querySelector(':scope > p.gloss')
+  return { icon: ic && ic.getAttribute('data-icon'), iconFirst: h3 !== null && h3.firstElementChild === ic, title: h3 && h3.textContent.trim(),
+    iconColor: ic && getComputedStyle(ic).color, iconGap: ic && getComputedStyle(ic).marginRight, svg: svg && [getComputedStyle(svg).width, getComputedStyle(svg).height],
+    count: count && count.textContent, lists, gloss: gloss !== null && !hidden(gloss) && gloss.getBoundingClientRect().height > 0 }
+}
+return { design: of('design'), waves: of('waves') }
+JS
+)
+
+# HEADS_CHECK: python for probe_py on HEADS_JS's JSON, given the fold (design or waves), its count and its icon as
+# argv 2 to 4: the icon first in the h3, muted #a3aab3, 18px and 8px before the title; the count; every list hidden.
+HEADS_CHECK=$(cat <<'PY'
+fold, count, icon = sys.argv[2:5]
+f = R[fold]
+need(f is not None and f["icon"] == icon and f["iconFirst"], "%s heading icon %r" % (fold, f))
+need(hexof(f["iconColor"]) == "#a3aab3" and f["iconGap"] == "8px" and f["svg"] == ["18px", "18px"], "%s icon style %r" % (fold, f))
+need(f["title"] == {"design": "Design", "waves": "Build waves"}[fold] and f["count"] == count, "%s title and count %r" % (fold, f))
+need(f["lists"] and all(l["hidden"] for l in f["lists"]), "%s lists shown on screen %r" % (fold, f["lists"]))
+print("ok")
+PY
+)
 
 # STEPS_JS: the Steps section's facts: where it sits, its heading, count and buttons, and each step card's stripe,
 # number badge, title, wave line, summary line and chips, read while every card is closed; then what Open all and
@@ -5121,7 +5356,61 @@ J
  [["requirements this step builds", [1, 2, 1, 1]], ["tests this step adds", [1, 1, 1, 0]]]]
 J
 )" <<< "$MATRIX_CHECK"
+  # The demo's four steps and the showcase's six (mockup.html:191-200): each step column at most 90px, the Requirement
+  # column at least 200px, no test name broken inside a word, and every link in a group row or Verified by underlined.
+  # The showcase's table, wider than its column, scrolls in its named region.
+  use_demo
+  render
+  [ "$status" -eq 0 ]
+  probe "$MATRIX_FIT_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" 4 <<< "$MATRIX_FIT_CHECK"
+  use_showcase
+  render
+  [ "$status" -eq 0 ]
+  probe "$MATRIX_FIT_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" 6 <<< "$MATRIX_FIT_CHECK"
+  probe_py "$BATS_TEST_TMPDIR/p.json" <<'PY'
+need(R["region"] == {"role": "region", "labelledby": "criteria-caption", "scrolls": True}, "the showcase matrix region %r" % R["region"])
+print("ok")
+PY
 }
+
+# MATRIX_FIT_JS: the matrix's step column widths and Requirement column width at 1440, the words of each Verified by
+# name drawn across two lines, each group row and Verified by link's text decoration, and its region.
+MATRIX_FIT_JS=$(cat <<'JS'
+const t = document.querySelector('table.matrix'), reg = t.parentElement
+const ths = [...t.querySelectorAll('thead th')]
+const broken = [...t.querySelectorAll('td.chk a, td.chk span')].flatMap(e => {
+  const node = e.firstChild
+  if (node === null || node.nodeType !== 3) return []
+  const out = []
+  let i = 0
+  for (const w of node.data.split(' ')) {
+    const r = document.createRange()
+    r.setStart(node, i)
+    r.setEnd(node, i + w.length)
+    if (w !== '' && r.getClientRects().length > 1) out.push(w)
+    i += w.length + 1
+  }
+  return out
+})
+return { steps: ths.filter(th => th.classList.contains('sc')).map(th => th.getBoundingClientRect().width),
+  requirement: ths[1].getBoundingClientRect().width, requirementText: ths[1].textContent.trim(), broken,
+  links: [...t.querySelectorAll('.gmeta a, td.chk a')].map(a => getComputedStyle(a).textDecorationLine),
+  region: { role: reg.getAttribute('role'), labelledby: reg.getAttribute('aria-labelledby'), scrolls: reg.scrollWidth > reg.clientWidth } }
+JS
+)
+
+# MATRIX_FIT_CHECK: python for probe_py on MATRIX_FIT_JS's JSON, given the number of steps as argv 2.
+MATRIX_FIT_CHECK=$(cat <<'PY'
+n = int(sys.argv[2])
+need(len(R["steps"]) == n and all(w <= 90 for w in R["steps"]), "step columns %r" % R["steps"])
+need(R["requirementText"] == "Requirement" and R["requirement"] >= 200, "the Requirement column is %r px" % R["requirement"])
+need(R["broken"] == [], "test names broken inside a word: %r" % R["broken"])
+need(R["links"] and all(d == "underline" for d in R["links"]), "matrix links without an underline: %r" % R["links"])
+print("ok")
+PY
+)
 
 @test "a followed requirement or criterion link focuses its target" {
   needs_chrome
@@ -5662,11 +5951,58 @@ need(R["stats"] is not None and R["stats"]["text"] == "no change record" and R["
 need(R["head"]["count"]["text"] == "8 files", "count with no files.tsv %r" % R["head"]["count"])
 print("ok")
 PY
+  # The showcase scrolled: the nav and the panel both stick 16px from the top, at most the window less 32px tall
+  # (mockup.html:241, :292), so their tops stay level.
+  use_showcase
+  render
+  [ "$status" -eq 0 ]
+  probe "$STICKY_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" <<'PY'
+need(R["nav"]["top"] == R["aside"]["top"] == "16px" and R["nav"]["maxHeight"] == R["aside"]["maxHeight"] == "1068px", "sticky nav and panel %r" % R)
+need(R["atTop"][0] == R["atTop"][1] == 32, "at the top of the page the nav and panel start at %r" % R["atTop"])
+need(R["scrolled"] >= 1500 and R["nav"]["rect"] == R["aside"]["rect"] == 16, "after a scroll the tops are %r and %r" % (R["nav"]["rect"], R["aside"]["rect"]))
+print("ok")
+PY
 }
+
+# LIT_JS: a file row's background, edge, radius and weight, plain and then lit.
+LIT_JS=$(cat <<'JS'
+const li = document.querySelector('#file-panel li.file')
+const of = () => Object.fromEntries(['backgroundColor', 'boxShadow', 'borderTopLeftRadius', 'fontWeight'].map(p => [p, getComputedStyle(li)[p]]))
+li.style.transition = 'none'
+const off = of()
+li.classList.add('lit')
+return { off, on: of() }
+JS
+)
+
+# STICKY_JS: the nav's and the file panel's tops at the top of the page, their sticky top and max height, and their
+# tops after scrolling 1500px.
+STICKY_JS=$(cat <<'JS'
+const nav = document.querySelector('body > nav'), aside = document.querySelector('body > aside')
+const atTop = [nav, aside].map(e => Math.round(e.getBoundingClientRect().top))
+scrollTo(0, 1500)
+const of = e => ({ top: getComputedStyle(e).top, maxHeight: getComputedStyle(e).maxHeight, rect: Math.round(e.getBoundingClientRect().top) })
+return { atTop, scrolled: scrollY, nav: of(nav), aside: of(aside) }
+JS
+)
 
 @test "a file row has kind icons the name line counts from files tsv a coloured badge and step chips" {
   needs_chrome
   needs_node
+  # A lit row (mockup.html:308, :329): rounded 7px, filled #172235 with a 2px inset edge in the link colour, its text
+  # weight unchanged; a plain row is clear.
+  use_demo
+  render
+  [ "$status" -eq 0 ]
+  probe "$LIT_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" <<'PY'
+off, on = R["off"], R["on"]
+need((off["backgroundColor"], off["boxShadow"], off["borderTopLeftRadius"]) == ("rgba(0, 0, 0, 0)", "none", "7px"), "a plain row %r" % off)
+need(hexof(on["backgroundColor"]) == "#172235" and on["boxShadow"] == "rgb(138, 180, 248) 2px 0px 0px 0px inset", "a lit row %r" % on)
+need(on["fontWeight"] == off["fontWeight"] == "400", "a lit row's weight %r, a plain one's %r" % (on["fontWeight"], off["fontWeight"]))
+print("ok")
+PY
   # The demo with numeric counts for two files, bin for the test file and - for the README: +N −M only where
   # files.tsv gives numbers, a delete struck, and a step chip per step in its kind colour.
   use_demo
@@ -5759,12 +6095,16 @@ PY
   needs_chrome
   needs_node
   # The rest keeps one part, Docs, so following #rest at 1280 by 800 still leaves the page at its end, which the checks
-  # from #rest need, and following #risks at 320 by 640 does too, with the revision's longer footer.
+  # from #rest need, and following #risks at 320 by 640 does too, with the revision's longer footer and the sections'
+  # 32px spacing: Top risks keeps two risks.
   python3 - "$T/plan.md" <<'PY'
 import re, sys
 p = open(sys.argv[1], encoding="utf-8").read()
 p, n = re.subn(r"^## Accessibility\n.*?(?=^## Flow\n)", "", p, flags=re.S | re.M)
 assert n == 1
+for risk in ("- A renamed column breaks old imports (step 3).\n", "- A fourth risk the top three leave out (step 4).\n"):
+    assert p.count(risk) == 1, risk
+    p = p.replace(risk, "")
 open(sys.argv[1], "w", encoding="utf-8").write(p)
 PY
   render
@@ -5962,6 +6302,51 @@ PY
   [ "$status" -eq 0 ]
   grep -q "prefers-reduced-motion" "$TEMPLATES/plan.html"
 }
+
+@test "code blocks draw the mockup token colours and diff bands" {
+  needs_chrome
+  needs_node
+  use_showcase
+  render
+  [ "$status" -eq 0 ]
+  probe "$TOKENS_JS" > "$BATS_TEST_TMPDIR/p.json"
+  # mockup.html:60-63, :155, :580-583: base #e6edf3 on #0b0d10; keyword #ff7b72, type #ffa657, function #d2a8ff; an
+  # added line #aff5b4 and a removed one #ffd8d3 on their flattened 18% tints, each a band across its box, a hunk
+  # #79c0ff and context #c9d1d9.
+  probe_py "$BATS_TEST_TMPDIR/p.json" <<'PY'
+need(R["box"] is not None and (hexof(R["box"]["color"]), hexof(R["box"]["backgroundColor"])) == ("#e6edf3", "#0b0d10"), "code box %r" % R["box"])
+for k, want in (("keyword", "#ff7b72"), ("type", "#ffa657"), ("function", "#d2a8ff")):
+    need(R[k] is not None and hexof(R[k]["color"]) == want, "%s %r, want %s" % (k, R[k], want))
+for k, fg, bg in (("add", "#aff5b4", "#112719"), ("del", "#ffd8d3", "#36191a")):
+    d = R[k]
+    need(d is not None and (hexof(d["color"]), hexof(d["backgroundColor"])) == (fg, bg), "%s line %r" % (k, d))
+    need(d["display"] == "inline-block" and abs(d["left"] - R["boxLeft"]) <= 1 and abs(d["right"] - R["boxRight"]) <= 1, "%s line is no band across its box %r (box %r to %r)" % (k, d, R["boxLeft"], R["boxRight"]))
+# The showcase's Diffs hold no @@ line, so a hunk is checked only by its rule.
+need(R["hunkRule"] == "var(--fg-diff-hunk)", "hunk rule %r" % R["hunkRule"])
+need(R["ctx"] is not None and hexof(R["ctx"]["color"]) == "#c9d1d9", "context %r" % R["ctx"])
+need(R["params"] == [] or all(hexof(c) == "#e6edf3" for c in R["params"]), "params, variables or properties coloured %r" % R["params"])
+print("ok")
+PY
+}
+
+# TOKENS_JS: with every step card open, the computed colours of the first code box, a keyword, a type or built-in, a
+# function name, each diff line kind (with its box's edges), and any params, variables and properties.
+TOKENS_JS=$(cat <<'JS'
+document.querySelectorAll('details.step').forEach(d => { d.open = true })
+const st = (e, ...p) => (e === null ? null : Object.fromEntries(p.map(k => [k, getComputedStyle(e)[k]])))
+const q = sel => document.querySelector(sel)
+const diff = q('.codebox pre .add').closest('.codebox')
+const b = diff.getBoundingClientRect()
+const line = sel => { const e = diff.querySelector(sel); if (e === null) return null; const r = e.getBoundingClientRect(); return { ...st(e, 'color', 'backgroundColor', 'display'), left: r.left, right: r.right } }
+return { box: st(q('.codebox'), 'color', 'backgroundColor'), keyword: st(q('.codebox .hljs-keyword'), 'color'),
+  type: st(q('.codebox .hljs-built_in, .codebox .hljs-type, .codebox .hljs-title.class_'), 'color'),
+  function: st(q('.codebox .hljs-title.function_'), 'color'),
+  add: line('pre .add'), del: line('pre .del'), hunk: st(diff.querySelector('pre .hunk'), 'color'), ctx: st(diff.querySelector('pre .ctx'), 'color'),
+  boxLeft: b.left + diff.clientLeft, boxRight: b.left + diff.clientLeft + diff.clientWidth,
+  hunkRule: [...document.styleSheets].flatMap(x => [...x.cssRules]).find(r => r.selectorText === 'pre .hunk')?.style.color ?? null,
+  params: [...document.querySelectorAll('.codebox .hljs-params, .codebox .hljs-variable, .codebox .hljs-property')].map(e => getComputedStyle(e).color) }
+JS
+)
 
 @test "the showcase fixture is a valid plan the page draws in full" {
   use_showcase

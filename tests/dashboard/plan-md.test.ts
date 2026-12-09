@@ -944,6 +944,8 @@ test('the plan page model gives the header counts summaries line counts and veri
   expect(md.stepMeets(v, s2)).toEqual([{ n: 2, title: 'Quoting', from: ['AC1'] }, { n: 3, title: 'Header row', from: ['AC3'] }])
   expect(md.stepMeets(v, s3)).toEqual([{ n: 1, title: 'A CSV route', from: [] }, { n: 4, title: 'Encoding', from: ['AC1'] }])
   expect(md.stepMeets(pageView({ ticket: null, rd: '' }), s2)).toEqual([{ n: 2, title: 'Quoting', from: [] }, { n: 3, title: 'Header row', from: [] }])
+  // With no ticket, rd.md's Ticket criteria map nothing, as criteriaRows reads them.
+  expect(md.stepMeets(pageView({ ticket: null }), s2)).toEqual([{ n: 2, title: 'Quoting', from: [] }, { n: 3, title: 'Header row', from: [] }])
 
   // A step's risks: the top three that name it.
   expect(md.stepRisks(v, s1)).toEqual(['A large report is slow.', 'Paths with quotes break the shell'])
