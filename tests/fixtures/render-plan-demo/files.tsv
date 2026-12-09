@@ -1,0 +1,6 @@
+# quorum-files 1 head=4f1c2b7a9d3e5f60718293a4b5c6d7e8f9012345 base=- since=- recorded=1794067200
+M	-	-	README.md	-	4	-
+A	-	-	app/export_cli.py	-	1	-
+D	0	12	app/legacy_csv.py	-	1	-
+M	-	-	app/report.py	-	1,2	-
+M	-	-	tests/test_report.py	-	3	-

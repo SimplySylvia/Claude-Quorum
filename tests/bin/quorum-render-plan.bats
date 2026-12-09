@@ -6,6 +6,7 @@ VENDOR="$REPO_ROOT/skills/plan/templates/vendor"
 TEMPLATES="$REPO_ROOT/skills/plan/templates"
 FIX="$REPO_ROOT/tests/fixtures/render-plan"
 VFIX="$REPO_ROOT/tests/fixtures/render-plan-visuals"
+DFIX="$REPO_ROOT/tests/fixtures/render-plan-demo"
 SLUG=report-csv
 
 setup() {
@@ -24,6 +25,16 @@ use_visuals() {
   T="$WORK/.tasks/$SLUG"
   rm -rf "$T"
   cp -R "$VFIX" "$T"
+  PAGE="$T/plan.html"
+}
+
+# use_demo: switch the case to the demo fixture's task, csv-export: the plan-stage demo task dashboard-demo.sh
+# builds, kept equal to it by "the plan-stage fixture matches the demo builder".
+use_demo() {
+  SLUG=csv-export
+  T="$WORK/.tasks/$SLUG"
+  rm -rf "$T"
+  cp -R "$DFIX" "$T"
   PAGE="$T/plan.html"
 }
 

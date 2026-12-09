@@ -234,8 +234,10 @@ PY
    - Kind: docs
 
 ## Tests
-- `test_export_quotes`: fails today because there is no export command.
-- `test_export_empty`: fails today for the same reason.
+| Requirement | Test (file and name) | What it asserts | Why it fails without the change |
+|---|---|---|---|
+| 2 | `tests/test_report.py`: test_export_quotes | A name with a comma and one with a quote each stay one column. | There is no export command. |
+| 3 | `tests/test_report.py`: test_export_empty | An empty file exports only the header row. | There is no export command. |
 
 ## Docs
 - `README.md`: the export command.
@@ -250,6 +252,14 @@ PY
 - **Endpoint:** GET /export.csv
 - **Request (frontend):** a spreadsheet's import from URL, while `report.py export --serve` runs
 - **Response (backend):** the rows as CSV with a header row
+
+## Requirement coverage
+| Requirement | Steps | Tests or eval.md rows |
+|---|---|---|
+| 1 | 1 | rows 1, 1b |
+| 2 | 2, 3 | test_export_quotes, row 2 |
+| 3 | 1, 3 | test_export_empty, row 3 |
+| 4 | 4 | row 4 |
 
 ## Risks and open questions
 - A large data file is read into memory at once (step 1).
