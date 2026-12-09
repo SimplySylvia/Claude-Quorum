@@ -189,16 +189,26 @@ pre .del { color: var(--fg-del); }
 .kind { white-space: nowrap; }
 .kind [data-icon] { color: var(--k); margin-right: 0.25em; }
 [data-icon] svg { width: 1em; height: 1em; vertical-align: -0.125em; }
-.chart { display: block; }
+/* The charts (mockup.html:118-122, :281, :926-1012): a card around a region that scrolls past the svg's 70% floor;
+   boxes edged and striped in their kind's colour, or the gradient --paint names; arrows in their source's colour. */
+.subh { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; color: var(--fg-muted); text-transform: uppercase; letter-spacing: 0.06em; margin: 8px 0 10px; }
+.chart-card { background: var(--bg-card); border: 1px solid var(--border-line); border-radius: 12px; padding: 16px; margin: 0 0 20px; }
+.chart { display: block; max-width: 100%; height: auto; }
 .chart text { fill: var(--fg-text); font: 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-.chart .lane .band { fill: var(--bg-card); }
-.chart .lane-name { fill: var(--fg-muted); font-weight: 600; }
-.chart .box { fill: var(--bg-code); stroke: var(--k); stroke-width: 2; }
-.chart .existing .box { stroke-dasharray: 5 3; }
+.chart .lane .band { fill: var(--bg-lane-a); }
+.chart .lane.alt .band { fill: var(--bg-lane-b); }
+.chart .lane .stripe { fill: var(--k); }
+.chart .lane-name { fill: var(--k); font: 700 13px -apple-system, system-ui, sans-serif; }
+.chart .box { fill: var(--bg-code); stroke: var(--paint, var(--k)); stroke-width: 1.5; }
+.chart .node .stripe { fill: var(--paint, var(--k)); }
+.chart stop { stop-color: var(--k); }
+.chart .existing .box { stroke-dasharray: 5 4; }
 .chart .mark { fill: var(--fg-muted); }
-.chart .edge path { fill: none; stroke: var(--fg-muted); stroke-width: 1.5; }
-.chart .edge polygon { fill: var(--fg-muted); }
-.chart .edge .label { fill: var(--fg-muted); text-anchor: end; }
+.chart .edge path { fill: none; stroke: var(--k); stroke-width: 1.5; }
+.chart .edge polygon { fill: var(--k); }
+.chart .edge .label { fill: var(--fg-muted); font-size: 11px; text-anchor: end; paint-order: stroke; stroke: var(--bg-page); stroke-width: 4px; stroke-linejoin: round; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 16px; list-style: none; margin: 12px 0 0; padding: 0; font-size: 13px; color: var(--fg-muted); }
+.legend .kind { color: var(--fg-text); }
 .chart .band rect { fill: var(--bg-card); }
 .chart .band.parallel rect { stroke: var(--border-parallel); stroke-width: 1.5; stroke-dasharray: 6 4; }
 .chart .band-name { fill: var(--fg-muted); font-weight: 600; }
@@ -256,10 +266,12 @@ th, td { border: 1px solid var(--border-control); padding: 0.25rem 0.5rem; text-
   #file-panel .file { transition: none; }
 }
 @media (forced-colors: active) {
-  .chart .lane .band, .chart .band rect, .chart .box { fill: Canvas; }
+  .chart .lane .band, .chart .lane.alt .band, .chart .band rect, .chart .box { fill: Canvas; }
+  .chart .lane .stripe, .chart .node .stripe { fill: CanvasText; }
   .chart text, .chart .lane-name, .chart .mark, .chart .edge .label, .chart .band-name { fill: CanvasText; }
   .chart .box, .chart .edge path, .chart .band.parallel rect { stroke: CanvasText; }
   .chart .edge polygon { fill: CanvasText; }
+  .chart .edge .label { stroke: Canvas; }
   .pill, .pill.enables { border-color: CanvasText; }
   #file-panel .chips button { border-color: CanvasText; }
   #file-panel .chips [aria-pressed="true"] { border-color: Highlight; }

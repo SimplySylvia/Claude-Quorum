@@ -1416,25 +1416,35 @@ PY
 # ---- The charts and the contract card
 
 # CHART_PY: chart(ID) reads svg#ID from the dump: its lanes' text, its node boxes (each g.node's rect.box geometry and
-# its texts, in order) and its arrows (each g.edge's path points, its polygon's first point as the tip, and its label).
-# A path must be absolute M/H/V with integers. box(boxes, NAME) finds a box by its name text. clean() and
-# starts_on()/ends_on() are the layout checks, which take any page's chart.
+# its texts, in order) and its arrows (each g.edge's path points, its segments, its polygon's first point as the tip,
+# and its label). A path must be absolute M/H/V/C with integers; its points are where each segment ends, and a C
+# segment keeps its control points. box(boxes, NAME) finds a box by its name text. clean() and starts_on()/ends_on()
+# are the layout checks, which take any page's chart.
 CHART_PY=$(cat <<'PY'
 import re
 def classes(e):
     return e.attrs.get("class", "").split()
-def path_points(d):
-    need(re.fullmatch(r"M -?\d+ -?\d+( [HV] -?\d+)+", d), "a path that isn't absolute M/H/V with integers: %r" % d)
+def path_segments(d):
+    need(re.fullmatch(r"M -?\d+ -?\d+( [HV] -?\d+| C( -?\d+){6})+", d), "a path that isn't absolute M/H/V/C with integers: %r" % d)
     t = d.split()
     x, y = int(t[1]), int(t[2])
-    pts = [(x, y)]
-    for i in range(3, len(t), 2):
-        if t[i] == "H":
-            x = int(t[i + 1])
+    segs = []
+    i = 3
+    while i < len(t):
+        if t[i] == "C":
+            c = [int(v) for v in t[i + 1:i + 7]]
+            segs.append([(x, y), (c[0], c[1]), (c[2], c[3]), (c[4], c[5])])
+            x, y = c[4], c[5]
+            i += 7
         else:
-            y = int(t[i + 1])
-        pts.append((x, y))
-    return pts
+            nx, ny = (int(t[i + 1]), y) if t[i] == "H" else (x, int(t[i + 1]))
+            segs.append([(x, y), (nx, ny)])
+            x, y = nx, ny
+            i += 2
+    return segs
+def path_points(d):
+    segs = path_segments(d)
+    return [segs[0][0]] + [s[-1] for s in segs]
 def chart(i):
     svg = byid(i)
     need(svg.tag == "svg", "#%s is a %s" % (i, svg.tag))
@@ -1451,7 +1461,7 @@ def chart(i):
         paths, polys, texts = ([k for k in g.elkids() if k.tag == t] for t in ("path", "polygon", "text"))
         need(len(paths) == 1 and len(polys) == 1 and len(texts) <= 1, "an edge with %d paths %d polygons %d texts" % (len(paths), len(polys), len(texts)))
         tip = polys[0].attrs["points"].split()[0].split(",")
-        edges.append({"points": path_points(paths[0].attrs["d"]), "tip": (int(tip[0]), int(tip[1])),
+        edges.append({"points": path_points(paths[0].attrs["d"]), "segs": path_segments(paths[0].attrs["d"]), "tip": (int(tip[0]), int(tip[1])),
                       "label": norm(texts[0].text()) if texts else ""})
     return lanes, boxes, edges
 def box(boxes, name):
@@ -1476,22 +1486,23 @@ def step_box(boxes, n):
     found = [b for b in boxes if b["texts"][:1] and b["texts"][0].startswith("%d. " % n)]
     need(len(found) == 1, "want one box for step %d, found %d" % (n, len(found)))
     return found[0]
-# clean(NAME, boxes, edges): fails unless no two of a chart's node boxes overlap and no arrow segment enters a box.
+# clean(NAME, boxes, edges): fails unless no two of a chart's node boxes overlap and no arrow segment enters a box. A
+# C segment is checked by the box around its end and control points, which holds the curve, so this is stricter than
+# checking the curve.
 def clean(name, boxes, edges):
     for i, a in enumerate(boxes):
         for b in boxes[i + 1:]:
             apart = a["x"] + a["w"] <= b["x"] or b["x"] + b["w"] <= a["x"] or a["y"] + a["h"] <= b["y"] or b["y"] + b["h"] <= a["y"]
             need(apart, "%s: %s and %s overlap" % (name, a["texts"][0], b["texts"][0]))
+    # The span lo..hi meets the open span b0..b1; a span of one value meets it when the value is inside.
+    def meets(lo, hi, b0, b1):
+        return b0 < lo < b1 if lo == hi else max(lo, b0) < min(hi, b1)
     for e in edges:
-        pts = e["points"]
-        for (x1, y1), (x2, y2) in zip(pts, pts[1:]):
+        for seg in e["segs"]:
+            xs, ys = [p[0] for p in seg], [p[1] for p in seg]
             for b in boxes:
-                bx0, bx1, by0, by1 = b["x"], b["x"] + b["w"], b["y"], b["y"] + b["h"]
-                if y1 == y2:
-                    enters = by0 < y1 < by1 and max(min(x1, x2), bx0) < min(max(x1, x2), bx1)
-                else:
-                    enters = bx0 < x1 < bx1 and max(min(y1, y2), by0) < min(max(y1, y2), by1)
-                need(not enters, "%s: %r's segment %r crosses %s" % (name, e["label"], ((x1, y1), (x2, y2)), b["texts"][0]))
+                enters = meets(min(xs), max(xs), b["x"], b["x"] + b["w"]) and meets(min(ys), max(ys), b["y"], b["y"] + b["h"])
+                need(not enters, "%s: %r's segment %r crosses %s" % (name, e["label"], seg, b["texts"][0]))
 PY
 )
 
@@ -1504,7 +1515,7 @@ PY
   dom_py "$DOM" <<PY
 $CHART_PY
 lanes, boxes, edges = chart("flow-chart")
-need(lanes == ["frontend", "backend", "data", "client", "Other"], "lanes %r" % lanes)
+need(lanes == ["Frontend", "Backend", "Data", "Client", "Other"], "lanes %r" % lanes)
 texts = [b["texts"] for b in boxes]
 need(texts == [["web form", "existing · step 1"], ["export api", "new · step 2"], ["job queue", "new · step 3"],
                ["audit log", "existing"], ["mailer", "new"], ["inbox"]], "node texts %r" % texts)
@@ -1617,6 +1628,10 @@ texts = [b["texts"] for b in boxes]
 need(texts == [["1. Add the export button", "frontend, backend"], ["4. Document the export", "docs, ci"],
                ["2. Serve the export api", "backend"], ["3. Queue the export jobs", "data"]], "step boxes %r" % texts)
 need(len(edges) == 2 and all(e["label"] == "" for e in edges), "arrows %r" % [e["label"] for e in edges])
+# Each step's arrow into the next wave is one cubic in the gap; each box has its 6px stripe.
+need([[len(s) for s in e["segs"]] for e in edges] == [[2, 4], [2, 4]], "waves arrows %r" % [e["segs"] for e in edges])
+stripes = [r for g in svg.els("g") if "node" in classes(g) for r in g.elkids() if r.tag == "rect" and "stripe" in classes(r)]
+need(len(stripes) == 4 and all(r.attrs.get("width") == "6" for r in stripes), "waves stripes %r" % [r.attrs for r in stripes])
 wave = byid("waves")
 lines = [p for p in wave.els("p") if "line" in classes(p)]
 need([norm(p.text()) for p in lines] == ["4 steps in 3 waves · 2 can run in parallel"], "summary %r" % [norm(p.text()) for p in lines])
@@ -2044,9 +2059,12 @@ $CHART_PY
 lanes, boxes, edges = chart("flow-chart")
 need(len(boxes) == 6 and len(edges) == 6, "flow: %d boxes %d arrows" % (len(boxes), len(edges)))
 clean("flow", boxes, edges)
+# Every arrow curves: into the next column as one cubic, any other route at each rounded corner.
+need(all(any(len(s) == 4 for s in e["segs"]) for e in edges), "a flow arrow with no curve: %r" % [e["segs"] for e in edges])
 lanes, boxes, edges = chart("waves-chart")
 need(len(boxes) == 4 and len(edges) == 2, "waves: %d boxes %d arrows" % (len(boxes), len(edges)))
 clean("waves", boxes, edges)
+need(all(any(len(s) == 4 for s in e["segs"]) for e in edges), "a waves arrow with no curve: %r" % [e["segs"] for e in edges])
 PY
 }
 
@@ -2086,6 +2104,8 @@ dom = open(sys.argv[1], encoding="utf-8").read()
 for i in ("flow-chart", "waves-chart"):
     found = re.findall(r'<svg[^>]* id="%s".*?</svg>' % i, dom, re.S)
     assert len(found) == 1, (i, len(found))
+    # The waves chart's two-kind boxes hold counted gradient ids, which must come out the same too.
+    assert i == "flow-chart" or 'id="waves-chart-grad-1"' in found[0], (i, "no gradient")
     print(found[0])
 PY
   done
@@ -3263,9 +3283,10 @@ if (mode === 'tab') {
     }
   } else fails.push(`unknown panel run ${arg}`)
 } else if (mode === 'forced') {
-  // Under forced colours, in a light and a dark system palette, every chart colour is a system one: each rect fills
-  // Canvas, each text and arrowhead fills CanvasText, and each stroke drawn is CanvasText. Chrome does not force an
-  // SVG fill, so an author fill left in place sits under CanvasText strokes in one of the two palettes.
+  // Under forced colours, in a light and a dark system palette, every chart colour is a system one: each rect but a
+  // stripe fills Canvas, each stripe, text and arrowhead fills CanvasText, and each stroke drawn is CanvasText, even
+  // over the gradient that --paint names. Chrome does not force an SVG fill, so an author fill left in place sits
+  // under CanvasText strokes in one of the two palettes.
   await size(1280, 800)
   await go()
   for (const scheme of ['light', 'dark']) {
@@ -3280,13 +3301,16 @@ if (mode === 'tab') {
       const want = (sel, prop, value) => { for (const e of document.querySelectorAll(sel)) {
         const got = getComputedStyle(e)[prop]
         if (got !== value) bad.push(sel + ' ' + (e.getAttribute('class') ?? e.localName) + ' ' + prop + ' ' + got) } }
-      want('.chart rect', 'fill', canvas)
+      want('.chart rect:not(.stripe)', 'fill', canvas)
+      want('.chart .stripe', 'fill', text)
       want('.chart text', 'fill', text)
       want('.chart .edge polygon', 'fill', text)
       want('.chart .box, .chart .edge path, .chart .band.parallel rect', 'stroke', text)
-      return { canvas, text, n: document.querySelectorAll('.chart rect').length, bad: bad.slice(0, 6) } })()`)
+      return { canvas, text, n: document.querySelectorAll('.chart rect').length, stripes: document.querySelectorAll('.chart .stripe').length,
+        painted: document.querySelectorAll('.chart .node[style*="--paint"]').length, bad: bad.slice(0, 6) } })()`)
     if (r.canvas === r.text) fails.push(`${scheme}: Canvas and CanvasText are both ${r.canvas}`)
     if (r.n === 0) fails.push(`${scheme}: no chart rects to check`)
+    if (r.stripes === 0 || r.painted === 0) fails.push(`${scheme}: ${r.stripes} stripes and ${r.painted} gradient boxes to check`)
     for (const b of r.bad) fails.push(`${scheme} (Canvas ${r.canvas}, CanvasText ${r.text}): ${b}`)
   }
 } else if (mode === 'gap') {
@@ -3655,6 +3679,138 @@ PY
   probe "$TICKET_JS" > "$BATS_TEST_TMPDIR/p.json"
   probe_py "$BATS_TEST_TMPDIR/p.json" <<'PY'
 need(R == {"card": None, "ticket": False}, "a ticket card with no ticket.md: %r" % R)
+print("ok")
+PY
+}
+
+# FLOW_JS: the How it works chart's facts: the p.subh heading and the chart card before and around its region, the
+# svg's sizing, each box's and stripe's paint, each arrow's path, colour, source box and label (its lines, and the
+# boxes its drawn label overlaps), each lane's band, stripe and name, and the legend.
+FLOW_JS="$PROBE_JS"$'\n'$(cat <<'JS'
+const svg = document.getElementById('flow-chart')
+if (svg === null) return { svg: null }
+const region = svg.parentElement, card = region.parentElement, subh = card.previousElementSibling
+const bb = e => { const b = e.getBBox(); return { x: b.x, y: b.y, width: b.width, height: b.height } }
+const over = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+const nodes = [...svg.querySelectorAll('g.node')].map(g => {
+  const box = g.querySelector(':scope > rect.box'), stripe = g.querySelector(':scope > rect.stripe')
+  return { name: tx(g.querySelector(':scope > text.name')), cls: g.getAttribute('class'), bb: bb(box),
+    box: { rx: box.getAttribute('rx'), ...st(box, 'fill', 'stroke', 'strokeWidth', 'strokeDasharray') },
+    stripe: stripe && { width: stripe.getAttribute('width'), height: Number(stripe.getAttribute('height')), ...st(stripe, 'fill') } }
+})
+const edges = [...svg.querySelectorAll('g.edge')].map(g => {
+  const p = g.querySelector(':scope > path'), head = g.querySelector(':scope > polygon'), t = g.querySelector(':scope > text.label')
+  const d = p.getAttribute('d'), [sx, sy] = d.split(' ').slice(1, 3).map(Number)
+  const from = nodes.find(n => n.bb.x + n.bb.width === sx && n.bb.y < sy && sy < n.bb.y + n.bb.height)
+  return { d, from: from === undefined ? null : from.name, ...st(p, 'stroke', 'fill'), head: st(head, 'fill').fill,
+    label: t && { text: tx(t), lines: [...t.querySelectorAll(':scope > tspan')].map(tx), fontSize: st(t, 'fontSize').fontSize,
+      crosses: nodes.filter(n => over(bb(t), n.bb)).map(n => n.name) } }
+})
+const lanes = [...svg.querySelectorAll('g.lane')].map(g => {
+  const band = g.querySelector(':scope > rect.band'), stripe = g.querySelector(':scope > rect.stripe'), name = g.querySelector(':scope > text.lane-name')
+  return { name: tx(name), nameFill: st(name, 'fill').fill, band: st(band, 'fill').fill,
+    stripe: stripe && { width: stripe.getAttribute('width'), ...st(stripe, 'fill') } }
+})
+const legend = card.querySelector(':scope > ul.legend')
+const ic = e => e && e.querySelector('[data-icon]')
+return {
+  svg: { viewBox: svg.getAttribute('viewBox'), width: Number(svg.getAttribute('width')), drawn: svg.getBoundingClientRect().width,
+    ...st(svg, 'minWidth', 'maxWidth') },
+  region: { role: region.getAttribute('role'), tabindex: region.getAttribute('tabindex'), label: region.getAttribute('aria-label'),
+    cls: region.getAttribute('class'), scrolls: region.scrollWidth > region.clientWidth },
+  card: { cls: card.getAttribute('class'), ...st(card, 'backgroundColor', 'borderTopLeftRadius', 'paddingTop', 'paddingLeft') },
+  subh: subh && { tag: subh.localName, cls: subh.getAttribute('class'), text: tx(subh), icon: ic(subh) && ic(subh).getAttribute('data-icon'),
+    ...st(subh, 'textTransform', 'color', 'fontWeight') },
+  nodes, edges, lanes,
+  legend: legend && [...legend.children].map(li => ({ text: tx(li), icon: ic(li) && ic(li).getAttribute('data-icon'), iconColor: ic(li) && getComputedStyle(ic(li)).color })),
+}
+JS
+)
+
+# FLOW_CHECK: python for probe_py on FLOW_JS's JSON: the parts every How it works chart shares (rd.md requirement 5).
+FLOW_CHECK=$(cat <<'PY'
+KIND = {"frontend": "#c58af9", "backend": "#56b6c2", "data": "#f78c6c", "other": "#b0b7c3"}
+need(R.get("svg") is not None, "no svg#flow-chart")
+# A muted uppercase heading with the workflow icon, then the chart card: card background, radius 12px, padding 16px
+# (mockup.html:118, :281, :1079).
+h = R["subh"]
+need(h is not None and (h["tag"], h["cls"], h["text"], h["icon"]) == ("p", "subh", "How it works", "workflow"), "the heading before the card %r" % h)
+need((h["textTransform"], hexof(h["color"]), h["fontWeight"]) == ("uppercase", "#a3aab3", "600"), "p.subh style %r" % h)
+c = R["card"]
+need(c["cls"] == "chart-card" and (hexof(c["backgroundColor"]), c["borderTopLeftRadius"], c["paddingTop"], c["paddingLeft"]) == ("#171a20", "12px", "16px", "16px"), "the chart card %r" % c)
+r = R["region"]
+need((r["role"], r["tabindex"], r["label"], r["cls"]) == ("region", "0", "How it works, chart", "scroll"), "the chart's region %r" % r)
+s = R["svg"]
+need(s["viewBox"] == "0 0 %d " % s["width"] + s["viewBox"].split()[-1], "viewBox %r for width %r" % (s["viewBox"], s["width"]))
+need(s["maxWidth"] == "100%" and s["minWidth"] == "%dpx" % round(0.7 * s["width"]), "the svg's sizing %r" % s)
+# Each box filled #1d2128 and edged 1.5px in its kind colour, rx 10, with a 6px stripe in that colour (mockup.html:1004-1005).
+for n in R["nodes"]:
+    b, st = n["box"], n["stripe"]
+    kind = [k for k in KIND if "k-" + k in n["cls"].split()]
+    need(len(kind) == 1, "%s: classes %r" % (n["name"], n["cls"]))
+    col = KIND[kind[0]]
+    need((hexof(b["fill"]), hexof(b["stroke"]), b["strokeWidth"], b["rx"]) == ("#1d2128", col, "1.5px", "10"), "%s's box %r" % (n["name"], b))
+    need(st is not None and st["width"] == "6" and hexof(st["fill"]) == col and st["height"] == n["bb"]["height"] - 2, "%s's stripe %r" % (n["name"], st))
+    need(b["strokeDasharray"] == ("5px, 4px" if "existing" in n["cls"].split() else "none"), "%s's dashes %r" % (n["name"], b["strokeDasharray"]))
+# Each arrow an integer path with a cubic, in its source box's colour, arrowhead too; its label never over a box.
+colour = {n["name"]: hexof(n["box"]["stroke"]) for n in R["nodes"]}
+for e in R["edges"]:
+    need(re.fullmatch(r"M -?\d+ -?\d+( [HV] -?\d+| C( -?\d+){6})+", e["d"]) and " C " in e["d"], "an arrow that isn't an integer path with a curve: %r" % e["d"])
+    need(e["from"] is not None and (hexof(e["stroke"]), e["fill"], hexof(e["head"])) == (colour[e["from"]], "none", colour[e["from"]]), "arrow %r: %r" % (e["d"], e))
+    l = e["label"]
+    if l is not None:
+        need(l["fontSize"] == "11px" and all(len(x) <= 22 for x in l["lines"]) and " ".join(l["lines"]) == l["text"], "label %r" % l)
+        need(l["crosses"] == [], "the label %r overlaps %r" % (l["text"], l["crosses"]))
+# Lane bands alternate #1a1e24 and #15181d, each with a 4px stripe and its capitalised name in its kind colour.
+for i, ln in enumerate(R["lanes"]):
+    col = KIND.get(ln["name"].lower(), KIND["other"])
+    need(hexof(ln["band"]) == ("#1a1e24", "#15181d")[i % 2], "lane %s's band %r" % (ln["name"], ln["band"]))
+    need(ln["stripe"] is not None and ln["stripe"]["width"] == "4" and hexof(ln["stripe"]["fill"]) == col and hexof(ln["nameFill"]) == col, "lane %r" % ln)
+PY
+)
+
+@test "the how it works chart has kind coloured boxes curved arrows lanes and a legend and fits its column" {
+  needs_chrome
+  needs_node
+  use_demo
+  render
+  [ "$status" -eq 0 ]
+  probe "$FLOW_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" <<PY
+$FLOW_CHECK
+need([n["name"] for n in R["nodes"]] == ["shell", "export command", "spreadsheet", "sales data", "csv writer"], "boxes %r" % [n["name"] for n in R["nodes"]])
+need([n["cls"] for n in R["nodes"]] == ["node k-frontend existing", "node k-backend", "node k-frontend existing", "node k-data existing", "node k-backend existing"], "box classes %r" % [n["cls"] for n in R["nodes"]])
+need([(e["from"], e["label"]["lines"]) for e in R["edges"]] == [("shell", ["report.py export"]),
+     ("spreadsheet", ["GET /export.csv while", "report.py export", "--serve runs"]), ("export command", ["load(DATA_FILE)"]),
+     ("export command", ["quotes every field"])], "arrows %r" % [(e["from"], e["label"]) for e in R["edges"]])
+need([l["name"] for l in R["lanes"]] == ["Frontend", "Backend", "Data"], "lanes %r" % [l["name"] for l in R["lanes"]])
+need([(l["text"], l["icon"], hexof(l["iconColor"]) if l["iconColor"] else None) for l in R["legend"]] == [("Frontend", "monitor", "#c58af9"),
+     ("Backend", "server", "#56b6c2"), ("Data", "database", "#f78c6c"), ("dashed = existing code", None, None)], "legend %r" % R["legend"])
+# At 1440 the demo's chart fits its column: drawn narrower than its width, no narrower than 70%, with no scroll.
+s = R["svg"]
+need(0.7 * s["width"] - 0.5 <= s["drawn"] <= s["width"] and not R["region"]["scrolls"], "the chart at 1440: %r, scrolls %r" % (s, R["region"]["scrolls"]))
+print("ok")
+PY
+  # An eight-column Flow is drawn at its 70% floor and scrolls in its named, focusable region.
+  use_visuals
+  python3 - "$T/plan.md" <<'PY'
+import re, sys
+path = sys.argv[1]
+plan = open(path, encoding="utf-8").read()
+flow = "".join("- stage %d (backend, new, step 1) -> stage %d (backend, new, step 1): hands off\n" % (n, n + 1) for n in range(1, 8))
+new, k = re.subn(r"## Flow\n.*?\n## Contract\n", lambda m: "## Flow\n" + flow + "\n## Contract\n", plan, flags=re.S)
+assert k == 1
+open(path, "w", encoding="utf-8").write(new)
+PY
+  render
+  [ "$status" -eq 0 ]
+  probe "$FLOW_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" <<PY
+$FLOW_CHECK
+need([n["name"] for n in R["nodes"]] == ["stage %d" % n for n in range(1, 9)], "boxes %r" % [n["name"] for n in R["nodes"]])
+need([l["name"] for l in R["lanes"]] == ["Backend"], "lanes %r" % [l["name"] for l in R["lanes"]])
+s = R["svg"]
+need(abs(s["drawn"] - round(0.7 * s["width"])) <= 0.5 and R["region"]["scrolls"], "the wide chart: %r, scrolls %r" % (s, R["region"]["scrolls"]))
 print("ok")
 PY
 }
