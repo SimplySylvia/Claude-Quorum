@@ -279,6 +279,15 @@ skills/review/SKILL.md|no `Summary:` line
 skills/plan/steps.md|save the reply over
 skills/pr-draft/steps.md|Show the reply
 skills/pr-draft/steps.md|no single result
+guides/reference.md|gave no Not verified line
+guides/reference.md|that reply, not a file
+guides/reference.md|is not saved to a file
+guides/reference.md|No single answer from the prover:** it goes on
+guides/guardrails.md|No silent reviewers
+guides/running-a-task.md|replies with the same report
+guides/how-it-works.md|saves the reply itself
+changelog.d/agents-write-reports.md|then reply with the same report
+changelog.d/builder-checklist.md|gave no Not verified line
 GONE
 }
 

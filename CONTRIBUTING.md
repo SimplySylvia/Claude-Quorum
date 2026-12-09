@@ -26,7 +26,7 @@ touches at every stop); else it blocks a `quorum:` agent's stop once (never the 
 it saves the reply there and makes an empty `<path>.from-reply` marker after it. `tests/hooks/save-report.bats`
 feeds it inputs and agent transcripts in the shape Claude Code gives, sets file times with `touch -d`, and sets the
 transcript's start with `START`. A step that starts an agent whose report is kept names the file that way, and
-waits up to 10 seconds for it before saving the reply by hand.
+waits up to 10 seconds for it, then checks it with `quorum-report-check`.
 
 **Windows note.** Run the checks under Git Bash, with `shellcheck` and `jq` installed and on its `PATH`, and with
 Bats from npm at the version CI's Windows job pins (`npm install -g bats@1.13.0`). One command runs the four files

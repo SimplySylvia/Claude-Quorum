@@ -149,6 +149,11 @@ anywhere.
   its own Report file (and the report hook asks once, then saves a reply with a `.from-reply` marker), is owed on the
   Mac before the `release-fixes` map is pushed. This machine can't run `claude plugin eval`, so only synthetic hook
   inputs have tested it.
+- **One-line hand-backs: a live run is owed on the Mac.** A live run, in which a Quorum agent Writes its report and
+  gives a one-line hand-back (its status line, ` · ` and the path) and a step reads the file and checks it with
+  `quorum-report-check`, is owed on the Mac before the `release-fixes` map is pushed. It should also show that the
+  builder wait's `.last-stop` check passes on the first try. This machine can't run `claude plugin eval`, so only
+  the helper's tests and the steps' text checks have tested it.
 - **The researcher's research-folder rule is unanchored.** `hooks/protect-checks.sh` allows the researcher's Write
   to any path matching `*/.tasks/*/research/*`, and a case-glob `*` matches across `/`, so an absolute path with a
   `.tasks/<x>/research/` in it is allowed inside or outside the repo. Match the root-relative path from `report_rel`

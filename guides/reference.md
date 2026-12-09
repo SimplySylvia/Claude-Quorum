@@ -159,7 +159,9 @@ reaches your branch. What the PR draft does with its answer:
 - **Fail:** it stops before the description is written and shows the failing output.
 - **Not checked**, for example when the merge cannot be made or `CLAUDE.md` is not committed: it goes on, and the
   PR description says the merged result was not checked, and why.
-- **No single answer from the prover:** it goes on, and the PR description says the merged result was not checked.
+- **No single answer from the prover:** its report, `.tasks/<slug>/proof-merge.md`, fails
+  [`quorum-report-check merged-base`](#report-check). The PR draft runs the prover once more; if the report fails
+  again, it stops before the description is written.
 
 The re-proof and the merged-base check are not the same. The re-proof runs the full final proof, `eval.md` rows
 included, on your branch, when the proof is of an older commit. The merged-base check runs only the setup and
@@ -340,7 +342,8 @@ This section summarises the headers of [`bin/quorum-state`](../bin/quorum-state)
 [`bin/quorum-branch`](../bin/quorum-branch). If they differ, the headers govern.
 
 <details>
-<summary><b>Agents</b>: what each of the 15 sees and does, the builder's build checklist, and the reviewers' lenses</summary>
+<summary><b>Agents</b>: what each of the 15 sees and does, the hand-back and the report check, the builder's build
+checklist, and the reviewers' lenses</summary>
 
 | Agent | Sees | Job |
 |---|---|---|
@@ -348,7 +351,7 @@ This section summarises the headers of [`bin/quorum-state`](../bin/quorum-state)
 | `source-verifier` | the claims a script couldn't settle, and the pinned versions | Reopens each cited page: supported, unsupported (dropped), wrong version, or unreachable |
 | `spec-reviewer` | `rd.md`, `eval.md`, research, a map's decisions, the code | Feasibility Critic (does the spec match the code?) or Spec Improver (clear, testable, covered?). In decision mode, checks a map's decision against the code and the map |
 | `planner` | `rd.md`, `eval.md`, research, a map's decisions, mockup, the code, plan-review findings | Writes `plan.md` (files, reuse, tests, docs, a11y, security; expand–contract for wide refactors) and revises it |
-| `builder` | spec, plan, checks, `CLAUDE.md`, surviving findings | Builds from `plan.md` and fixes code; one commit per round; notes deviations from the plan. It works from a build checklist of four rules (reach, reuse, a test for risky logic, moved code keeps its guards) and reports what it did not verify; the build stage shows that **Not verified** line in its report. See [The builder's build checklist](#the-builders-build-checklist), under this table |
+| `builder` | spec, plan, checks, `CLAUDE.md`, surviving findings | Builds from `plan.md` and fixes code; one commit per round; notes deviations from the plan. It works from a build checklist of four rules (reach, reuse, a test for risky logic, moved code keeps its guards) and reports what it did not verify; the build stage shows that **Not verified** item from its report's status line. See [The builder's build checklist](#the-builders-build-checklist), under this table |
 | `prover` | `eval.md`, `CLAUDE.md` | Runs the eval.md checks its prompt names (the build proof leaves out `Final proof only.` rows; the final proof runs all), fail-before-fix rows in a temporary worktree; reports PASS/FAIL with output; and, for the PR draft, the merged-base check on a temporary merge |
 | `code-reviewer` | its diff range, the plan, or a map's `tasks.md`; spec, `CLAUDE.md`, `REVIEW.md` | Logic & edge cases; architecture, security & drift; or test adequacy. Flags code that drifts from the plan, and in map mode tasks that aren't real slices or wait on the wrong things. It also reads a diff through five detail lenses and a lean lens: see [The reviewers' lenses](#the-reviewers-lenses), under this table |
 | `pattern-auditor` | its diff range, the plan, or a map's `tasks.md`; `CLAUDE.md`, `REVIEW.md`, repo rules, the rest of the repo | Reinvented helpers, broken conventions and repo rules; every finding cites the precedent |
@@ -359,6 +362,46 @@ This section summarises the headers of [`bin/quorum-state`](../bin/quorum-state)
 | `blind-user` | the user goal and the app's entry point | Uses the running app; blocked from reading source |
 | `friction-triager` | blind report, spec, branch diff | Sorts friction into caused, related, data gap, or unrelated; drafts follow-ups |
 | `pr-writer` | spec, state log, proof, diff, the repo's PR template | Drafts the PR description, ending with its merge danger (a one-way or two-way door, and the blast radius), and lists commits that must not ship |
+
+### Hand-backs and the report check <a id="report-check"></a>
+
+Each stage ends an agent's prompt with a line `Report file: <path>`. The agent Writes its full report to that path
+and hands back one line: its report's status line, then ` · ` (a space, a middle dot, a space), then the path, for
+example `Summary: 1 IMPORTANT, 0 NIT, 0 PRE-EXISTING · .tasks/<slug>/review/round-1/logic.md`. The status line is
+the report's first line, except for the prover's proof and the blind user's report, whose status line is their
+`Result:` line. With no `Report file:` line, an agent replies with its full report. The rules are in each file in
+[`agents/`](../agents/), under `## Report file`.
+
+The stage then checks the file with `quorum-report-check <kind> <file>`
+([`bin/quorum-report-check`](../bin/quorum-report-check)). It exits 0 when the file is a well-formed report of
+that kind, and 1 with one line on stderr naming the file and the first thing wrong when it isn't. It exits 2, with
+a usage line naming every kind, for no arguments, a usage error or an unknown kind; `quorum-report-check --help`
+prints the kinds and exits 0. Before any kind's own checks, a file that is missing, empty, or a bare hand-back (only
+the one line an agent hands back, saved in place of its report) fails every kind. A file the report hook saved from
+the agent's reply, with a `<file>.from-reply` marker beside it, passes when its content does.
+
+| Kind | Agents | Passes when |
+|---|---|---|
+| `review` | `code-reviewer`, `pattern-auditor`, `docs-auditor`, `a11y-auditor`, `security-reviewer`, `spec-reviewer`, `verifier-voter` | The first line is `Summary: <i> IMPORTANT, <n> NIT, <p> PRE-EXISTING` with counts equal to the tagged findings, or `Summary: 0 issues found.` with no tagged finding; and `quorum-findings check` passes |
+| `review-live` | `a11y-auditor` in live mode (the blind test) | As `review`, without `quorum-findings check`: live findings cite a URL and a selector, not `file:line` |
+| `proof` | `prover` | A first `Proof: <slug> at <sha>` line, a `Result:` line, a table row, and a `Working tree unchanged:` line |
+| `merged-base` | `prover` (the merged-base check) | The first line is `Merged-base check: PASS`, `FAIL` or `NOT CHECKED (<reason>)`, and it is the only such line |
+| `blind` | `blind-user` | `Goal:` first, then `Result: REACHED` or `Result: NOT REACHED`, and the `Blockers:`, `Friction:` and `Steps:` lines |
+| `triage` | `friction-triager` | `Triage:` first, and the `CAUSED:`, `RELATED:`, `DATA-GAP:`, `UNRELATED:` and `Follow-up drafts:` lines |
+| `verify` | `source-verifier` | `Checked: <n> claims` first, and the `\| Claim \| Verdict \|` table header |
+| `pr` | `pr-writer` | `Title:` first, a `Drop before merging:` line, and a `---` line with text after it |
+| `research` | `researcher` (report mode) | `Research: recommends` first, and the `Question:`, `Options:`, `Recommendation:` and `Sources` lines |
+| `facts` | `researcher` (facts mode) | `Facts:` first, and the `Question:` and `What the code does today:` lines |
+| `plan` | `planner` | `Plan: <n> steps` first, with `<n>` equal to the steps under `## Steps` |
+| `build` | `builder` | `Built:` first, with its `Not verified:` part |
+
+When a report fails, the stage tries once more. It starts an agent that changes nothing but its report anew, with
+the same prompt, after removing the file. It asks the builder, whose commits are already made, to Write its report
+only. A revising planner's `plan.md` is put back from `plan-prev.md` before the planner is started once more. A
+second failure stops the step, naming the report and the helper's line, instead of going on without it. The one
+exception is the early blind run, which marks itself blocked (`early_blind blocked`) and goes on, since it never
+halts the task. Outside a user gate, a stage shows the hand-back's status line and path, not the file, and takes
+what it decides on from the file with helpers and greps.
 
 ### The builder's build checklist
 
@@ -382,29 +425,30 @@ those files differ, the files govern.
   still runs after: input validation, error handling, permission and security checks, empty and missing-value
   guards, locks, and cleanup.
 
-The builder's final reply has a **Not verified** item: what it did not check. It names each of these that applies:
+The builder's report has a **Not verified** item: what it did not check. It names each of these that applies:
 
 - `eval.md` rows it did not run, and why;
 - platforms, shells or modes the change runs on that it did not run;
 - risky logic left with no test;
 - callers and sibling forms it found and did not open.
 
-When there is nothing to name, the item reads `Not verified: nothing`. `/quorum:build` shows the item in one of
-three places, each of them in its reply on screen, in the chat: the build's report is that reply, not a file. On
-the two one-line forms (the line a `/quorum:run` keeps, and a sliced build's step line) an item that is `nothing`
-is left out, so a line with no `not verified` note means the builder named nothing unverified. That is not the
-same as a reply with no item at all: for that, the build says `the builder gave no Not verified line` in that same
-place and goes on (the table's last column).
+When there is nothing to name, the item reads `Not verified: nothing`. The builder's full report is saved in
+`.tasks/<slug>/build-report.md` (each sliced step's over the last), and its status line, the report's first line,
+holds the item: `Built: <n> commits, last <short sha>; Not verified: <the item>`. `/quorum:build` shows the item in
+one of three places, each of them on screen, in the chat. On the two one-line forms (the line a `/quorum:run` keeps,
+and a sliced build's step line) an item that is `nothing` is left out, so a line with no `not verified` note means
+the builder named nothing unverified. A report with no `Not verified:` part fails
+[`quorum-report-check build`](#report-check), so the builder is asked once more to Write its report.
 
-| Build | Where the item is shown | When the item is `nothing` | When the reply has no item |
-|---|---|---|---|
-| One builder (a whole plan, or the fast path) | In the `/quorum:build` reply on screen, by name, with the rest of the builder's report | Shown as it is | One line in that reply: `the builder gave no Not verified line` |
-| The same build inside a `/quorum:run`, which keeps one line per stage | On that line, as `; not verified: <the item>` | Left out | On that line: `; the builder gave no Not verified line` |
-| A sliced build (one builder per step) | On each step's line, as `; not verified: <the item>` after the commit | Left out | On that step's line, after the commit: `; the builder gave no Not verified line` |
+| Build | Where the item is shown | When the item is `nothing` |
+|---|---|---|
+| One builder (a whole plan, or the fast path) | In the `/quorum:build` reply on screen, by name, with the builder's status line and the path `.tasks/<slug>/build-report.md` | Shown as it is |
+| The same build inside a `/quorum:run`, which keeps one line per stage | On that line, as `; not verified: <the item>` | Left out |
+| A sliced build (one builder per step) | On each step's line, as `; not verified: <the item>` after the commit | Left out |
 
-A first build's builder reply is not saved to a file, so the reply on screen is the only place its item is shown. A
-fix round's builder reply (in `/quorum:review-loop`) is saved as `.tasks/<slug>/review/builder.md`, each round's over
-the last; the review loop does not show that round's item, so read it there.
+A first build's report is saved as `.tasks/<slug>/build-report.md`, a fix round's (in `/quorum:review-loop`) as
+`.tasks/<slug>/review/builder.md`, each over the last, and a `/quorum:review --fix` builder's as
+`.tasks/<id>/fix-report.md`. The review loop does not show a round's item, so read it there.
 
 ### The reviewers' lenses
 
@@ -511,7 +555,7 @@ blind-test block lists in `.claude/quorum.json`, which helps in monorepos.
 | `agents/` | `researcher`, `spec-reviewer`, `planner`, `builder`, `prover`, `code-reviewer`, `pattern-auditor`, `docs-auditor`, `a11y-auditor`, `verifier-voter`, `security-reviewer`, `blind-user`, `friction-triager`, `pr-writer`, `source-verifier` |
 | `hooks/` | `hooks.json` plus `session-laws.sh`, `block-source-read.sh`, `protect-checks.sh`, `map-guard.sh`, `run-guard.sh`, `secret-guard.sh` (all three read commands with `shell-words.sh`), `stop-verify.sh`, `save-report.sh` (an agent Writes its own report to the file the last `Report file:` line of its prompt names, under `.tasks/`; when it stops, the hook keeps a file written after the agent started, or else asks a Quorum agent once, never the builder, then saves its reply there with an empty `.from-reply` marker), `report-scope.sh` (the report path rule and each agent's report folders, sourced by `protect-checks.sh`, `block-source-read.sh` and `save-report.sh`), `record-pr.sh`, `session-end.sh`, `task-context.sh` (the guards and `stop-verify.sh` source it to resolve the task once per run), and `dashboard/`, the dashboard's hooks module |
 | `types/` | The type contract for the values the dashboard keeps in the session |
-| `bin/` | `quorum-branch`, `quorum-detect-stack`, `quorum-findings`, `quorum-learned-rule`, `quorum-render-review`, `quorum-render-verify`, `quorum-active-task`, `quorum-state`, `quorum-reviews`, `quorum-lessons`, `quorum-secrets`, `quorum-validate`, `quorum-config`, `quorum-plan`, `quorum-map`, `quorum-run`, `quorum-session`, `quorum-research-check`, `quorum-files`, `quorum-overlap` ([the overlap report](#overlap-report)), `quorum-simplify` (`/quorum:simplify` runs it; by hand, only `quorum-simplify undo` or `quorum-simplify finish` after a pass that was cut off), `quorum-git`, `quorum-imports-agents`. Each is on the Bash PATH of the Claude Code session while the plugin is enabled, not on the PATH of your own terminal: to run one by hand, ask Claude to run it |
+| `bin/` | `quorum-branch`, `quorum-detect-stack`, `quorum-findings`, `quorum-learned-rule`, `quorum-render-review`, `quorum-render-verify`, `quorum-active-task`, `quorum-state`, `quorum-reviews`, `quorum-lessons`, `quorum-secrets`, `quorum-validate`, `quorum-config`, `quorum-plan`, `quorum-map`, `quorum-run`, `quorum-session`, `quorum-research-check`, `quorum-report-check` ([the report check](#report-check)), `quorum-files`, `quorum-overlap` ([the overlap report](#overlap-report)), `quorum-simplify` (`/quorum:simplify` runs it; by hand, only `quorum-simplify undo` or `quorum-simplify finish` after a pass that was cut off), `quorum-git`, `quorum-imports-agents`. Each is on the Bash PATH of the Claude Code session while the plugin is enabled, not on the PATH of your own terminal: to run one by hand, ask Claude to run it |
 | `libexec/` | `git`, which `quorum-git` puts first on PATH when it runs a real git by full path, so git's own child processes (`git worktree add` starts some) reach it too; `git-probe.sh`, which the helpers and hooks source to find a working git once and export the answer; `protected-globs.sh`, the protected check files `hooks/protect-checks.sh` and `quorum-simplify` both read, and the one reader of the `protected_paths` extras they both use |
 | `guides/` | The guides the README links to: how it works, running a task, research and maps, reviewing, learning, the dashboard, guardrails, and this reference |
 | `tests/` | bats tests for every hook and helper, `claude plugin test` tests for the dashboard, fixture repos per stack, and `e2e/sales-app`, a small runnable app for live end-to-end runs |

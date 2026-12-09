@@ -11,7 +11,7 @@
   code, or with the logic broken once and put back). **Moved code keeps its guards:** every check that ran before
   moved, extracted, inlined or rewritten code still runs after. Its final reply gains a **Not verified** item before
   Open questions: the `eval.md` rows, platforms, risky logic and callers it did not check, or `Not verified: nothing`
-  when there is nothing to name. `/quorum:build` shows the item: in its report, on the one line a `/quorum:run`
-  keeps for the stage, and on a sliced build's per-step line. On those two one-line forms it reads
-  `; not verified: <the item>` and is left out when the item is `nothing`. A reply with no item is said as
-  `the builder gave no Not verified line`, and the build goes on.
+  when there is nothing to name. `/quorum:build` shows the item by name with the builder's status line and the path
+  `.tasks/<slug>/build-report.md`, on the one line a `/quorum:run` keeps for the stage, and on a sliced build's
+  per-step line. On those two one-line forms it reads `; not verified: <the item>` and is left out when the item is
+  `nothing`.
