@@ -127,6 +127,7 @@ skills/pr-draft/steps.md|Report file: `.tasks/<slug>/pr.md`
 skills/research/steps.md|Report file: `<research dir>/research/verify.md`
 skills/review/SKILL.md|Report file: `.tasks/<id>/run-<N>/<file>`
 skills/review/SKILL.md|Report file: `.tasks/<id>/run-<N>/votes.md`
+skills/review/SKILL.md|Report file: `.tasks/<id>/fix-report.md`
 skills/map/SKILL.md|Report file: `.tasks/map-<slug>/research/<NN>.md`
 skills/map/SKILL.md|Report file: `.tasks/map-<slug>/research/<NN>-facts.md`
 skills/map/SKILL.md|Report file: `.tasks/map-<slug>/review/<NN>-feasibility.md`
@@ -263,6 +264,8 @@ skills/build/steps.md|Show the builder's report
 skills/build/steps.md|gave no Not verified line
 skills/review-loop/steps.md|holds the last one you received
 skills/review-loop/steps.md|no `Summary:` line
+skills/review/SKILL.md|show its report
+skills/review/SKILL.md|no `Summary:` line
 GONE
 }
 
@@ -275,7 +278,10 @@ skills/review-loop/steps.md|review|.tasks/<slug>/review/round-<N>/<file>
 skills/review-loop/steps.md|review|.tasks/<slug>/review/round-<N>/votes.md
 skills/review-loop/steps.md|review|.tasks/<slug>/review/round-<N>/disputes.md
 skills/review-loop/steps.md|build|.tasks/<slug>/review/builder.md
-skills/review-loop/steps.md|proof|.tasks/<slug>/proof-final.md'
+skills/review-loop/steps.md|proof|.tasks/<slug>/proof-final.md
+skills/review/SKILL.md|review|.tasks/<id>/run-<N>/<file>
+skills/review/SKILL.md|review|.tasks/<id>/run-<N>/votes.md
+skills/review/SKILL.md|build|.tasks/<id>/fix-report.md'
   while IFS='|' read -r f kind path; do
     [ -n "$f" ] || continue
     tr '\n' ' ' < "$REPO_ROOT/$f" | tr -s ' ' | grep -qF -- "quorum-report-check $kind $path" \
@@ -296,7 +302,7 @@ skills/review-loop/steps.md|proof|.tasks/<slug>/proof-final.md'
   build="$REPO_ROOT/skills/build/steps.md"
   [ "$(grep -cE '^ *Report file: `\.tasks/<slug>/build-report\.md`$' "$build")" -eq 3 ] \
     || { echo "skills/build/steps.md doesn't end its three builder prompts with build-report.md"; return 1; }
-  for f in skills/build/steps.md skills/review-loop/steps.md; do
+  for f in skills/build/steps.md skills/review-loop/steps.md skills/review/SKILL.md; do
     # The file's own steps say these, not only its **Reports.** paragraph.
     sites=$(reports_sites "$f" | tr '\n' ' ' | tr -s ' ')
     for want in 'rm -f <path> <path>.from-reply <path>.last-stop' 'up to 10 seconds' 'Write its report only'; do
