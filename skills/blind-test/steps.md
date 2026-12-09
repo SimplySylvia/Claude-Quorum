@@ -64,12 +64,23 @@ The later run:
 - **A skipped run is not counted.** Leave the status `CONVERGED` and `blind_runs` as they are: don't set
   `BLIND-TEST`, and skip sections 2 and 3. `quorum-state log` a block `## Blind test skipped` saying why (the sha
   and the number of paths). Run the security pass where section 1 asks for one, with this in place of section 1's
-  line: Report file: `.tasks/<slug>/blind/security-skipped.md`. If it has an `[IMPORTANT]`, push each to
-  `pending_findings` in section 4's line format, `quorum-state set status IN_REVIEW`, and say
+  line: Report file: `.tasks/<slug>/blind/security-skipped.md`, checked with
+  `quorum-report-check review .tasks/<slug>/blind/security-skipped.md`. If it has an `[IMPORTANT]` (grep the file),
+  push each to `pending_findings` in section 4's line format, `quorum-state set status IN_REVIEW`, and say
   `/quorum:review-loop` is next; section 4's halt doesn't apply, since no run was counted. If it has none, go to
-  the summary (section 5).
+  the summary (section 5). A stop in a skipped run, including the section 5 proof, leaves `blind_runs` and the
+  status as they are: `quorum-state log` a block `## Blind test stopped` naming the report and the line the helper
+  printed, and tell the user.
 - `quorum-state set status BLIND-TEST`. Keep this run's files in `.tasks/<slug>/blind/`, numbered by run
   (`run=$(quorum-state incr blind_runs)`).
+
+**A stop in a counted run.** In a later run counted with `incr blind_runs`, a second failure of any report's check
+(the security pass, the blind report, the accessibility pass, the triage, or section 5's proof) stops the run this
+way. First, if section 2 has started, run its sub-steps 5 and 7 (blind mode off, tear down). Then
+`quorum-state set blind_runs <run - 1>` and `quorum-state set status CONVERGED`, as the review loop sets its round
+back, so `/quorum:blind-test` can run again and counts that as this run, not a second one. Then `quorum-state log` a
+block `## Blind run <run> stopped` naming the report and the line the helper printed, and tell the user. A skipped
+run and the early run never stop this way: each says what it does instead.
 
 ## Early run (from `BUILDING`)
 
@@ -87,16 +98,22 @@ works. This run never halts the task and prints no summary.
 2. Skip the security pass (section 1) and the live accessibility pass (section 2, sub-step 6): both read the
    reviewed code, so they wait for the later run.
 3. Run section 2's sub-steps 1 to 5 and 7, with the server log in `blind/server-early-<n>.log` and, in place of
-   sub-step 4's line, Report file: `.tasks/<slug>/blind/early-<n>.md`.
+   sub-step 4's line and its check, Report file: `.tasks/<slug>/blind/early-<n>.md`, checked with
+   `quorum-report-check blind .tasks/<slug>/blind/early-<n>.md` before sub-step 5 turns blind mode off.
 4. Run the triage (section 3) on that report: its prompt names `.tasks/<slug>/blind/early-<n>.md` as the blind
-   report, and in place of section 3's line, Report file: `.tasks/<slug>/blind/early-triage-<n>.md`.
+   report, and in place of section 3's line and its check, Report file: `.tasks/<slug>/blind/early-triage-<n>.md`,
+   checked with `quorum-report-check triage .tasks/<slug>/blind/early-triage-<n>.md`.
+   A second failure of the blind report's check, or of its triage's, doesn't stop this run: go on to sub-step 5,
+   which pushes nothing from a report that failed, and run no triage without a blind report that passed its check.
 5. Push every `BLOCKER:` line of the report and every `CAUSED` item of the triage to `pending_findings`, one line
-   each, in section 4's line format. Nothing else of section 4 applies: a blocked early run never counts toward its
-   halt.
+   each, in section 4's line format (grep them from the files). Nothing else of section 4 applies: a blocked early
+   run never counts toward its halt.
 6. `quorum-state set early_blind_sha <git rev-parse HEAD>`. Then `quorum-state set early_blind clean` only when
-   nothing was pushed and the blind user returned a report (`blind/early-<n>.md` is there, not empty, and has a
-   `Result:` line); otherwise `quorum-state set early_blind blocked`. A blind user that crashed or returned nothing
-   gives `blocked` with nothing pushed, so the later blind user runs.
+   nothing was pushed and the blind user returned a report (`blind/early-<n>.md` passed `quorum-report-check blind`,
+   so it is there, not empty, and has a `Result:` line) and its triage, if one ran, passed
+   `quorum-report-check triage`; otherwise `quorum-state set early_blind blocked`, as after a second failure of
+   either check. A blind user that crashed or returned nothing gives `blocked` with nothing pushed, so the later
+   blind user runs.
 7. `quorum-state log` a block `## Early blind test <n>` with the result, the blockers and the triage counts, and
    the line `quorum-files record` printed to stderr, if it printed one.
 8. `quorum-state set status IN_REVIEW`, and say the next step is `/quorum:review-loop`: it fixes what was pushed
@@ -110,7 +127,9 @@ placeholder, it's off). Start `quorum:security-reviewer` with:
 > Task `<slug>`. Review the diff range `<base_sha>..HEAD` for exploitable vulnerabilities. Read `REVIEW.md`,
 > `CLAUDE.md`, and `.tasks/<slug>/rd.md` first.
 
-Report file: `.tasks/<slug>/blind/security-<run>.md`. Every finding in it blocks.
+Report file: `.tasks/<slug>/blind/security-<run>.md`; check it with
+`quorum-report-check review .tasks/<slug>/blind/security-<run>.md`. A second failure stops the run (**A stop in a
+counted run.**, section 0). Every finding in it blocks.
 
 ## 2. Blind test
 
@@ -125,7 +144,10 @@ Report file: `.tasks/<slug>/blind/security-<run>.md`. Every finding in it blocks
 
    > Goal: <goal>. Start here: <URL or command>. You're a first-time user; reach the goal through the app.
 
-   Report file: `.tasks/<slug>/blind/blind-<run>.md`.
+   Report file: `.tasks/<slug>/blind/blind-<run>.md`. Check it with
+   `quorum-report-check blind .tasks/<slug>/blind/blind-<run>.md`, and on a failure start the blind user once more,
+   both before sub-step 5: the blind user needs blind mode on and the app running. A second failure stops a counted
+   run (**A stop in a counted run.**, section 0); the early run goes on as it says.
 5. Turn off blind mode: `rm -f .tasks/<slug>/.blind-mode-active`. Do this even if the blind user failed or errored.
 6. **Accessibility, for UI changes** (`rd.md` says "UI change: yes", or `git diff --name-only <base_sha>..HEAD`
    changes markup, components, or styles). With the app still running, start `quorum:a11y-auditor`:
@@ -133,7 +155,10 @@ Report file: `.tasks/<slug>/blind/security-<run>.md`. Every finding in it blocks
    > Mode: live. Task `<slug>`. Start here: <URL>. Check the screens in this goal: <goal>. Read `CLAUDE.md`,
    > `REVIEW.md`, and `.tasks/<slug>/rd.md` first.
 
-   Report file: `.tasks/<slug>/blind/a11y-<run>.md`. A CLI-only change skips this step.
+   Report file: `.tasks/<slug>/blind/a11y-<run>.md`. Check it with
+   `quorum-report-check review-live .tasks/<slug>/blind/a11y-<run>.md`, and on a failure start the auditor once
+   more, both before sub-step 7: it needs the app running. A second failure stops the run (**A stop in a counted
+   run.**, section 0). A CLI-only change skips this step.
 7. **Tear down, always:** stop the server if you started one, and check `.tasks/<slug>/.blind-mode-active` is gone.
 
 ## 3. Triage friction
@@ -143,12 +168,15 @@ If the blind report has any `FRICTION:` lines, start `quorum:friction-triager`:
 > Task `<slug>`. Diff range `<base_sha>..HEAD`. Blind report: `.tasks/<slug>/blind/blind-<run>.md`. Sort every
 > friction item and draft follow-ups.
 
-Report file: `.tasks/<slug>/blind/triage-<run>.md`.
+Report file: `.tasks/<slug>/blind/triage-<run>.md`; check it with
+`quorum-report-check triage .tasks/<slug>/blind/triage-<run>.md`. A second failure stops the run (**A stop in a
+counted run.**, section 0).
 
 ## 4. Route
 
-Collect the blocking problems: every `[IMPORTANT]` from the security pass and the accessibility pass, every
-`BLOCKER:` line from the blind test, and every `CAUSED` item from the triage. Other friction doesn't block.
+Collect the blocking problems from the files with grep, and show the hand-backs, not the files: every
+`[IMPORTANT]` from the security pass and the accessibility pass, every `BLOCKER:` line from the blind test, and
+every `CAUSED` item from the triage. Other friction doesn't block.
 
 - **None:** go to the summary (step 5).
 - **Some, and `blind_runs` is 1:** push each one to `pending_findings` as one line, for example
@@ -172,8 +200,12 @@ test result, the blockers, the triage counts, and the line `quorum-files record`
    > and every row in `.tasks/<slug>/eval.md`, then give each requirement in `.tasks/<slug>/rd.md` a verdict. Read
    > `CLAUDE.md` first.
 
-   Report file: `.tasks/<slug>/proof-final.md`, and show it. `quorum-state` refuses `READY` and `AWAITING-HUMAN`
-   without this file, at HEAD, with no failed check and every requirement MET, so see that it is saved before setting the status. If a requirement's verdict is
+   Report file: `.tasks/<slug>/proof-final.md`; check it with `quorum-report-check proof .tasks/<slug>/proof-final.md`,
+   and show its `Result:` line and the path. A second failure stops as section 0 says: a counted run by **A stop in
+   a counted run.**, a skipped run by its own stop. When every check passes and every requirement is MET, this
+   summary is the gate before human review: show `proof-final.md` in full with it. `quorum-state` refuses `READY`
+   and `AWAITING-HUMAN` without this file, at HEAD, with no failed check and every requirement MET, so see that it
+   is saved before setting the status. If a requirement's verdict is
    PARTIAL, MISSING, or CONTRADICTS, it goes back to the review loop: push each to `pending_findings` as one line,
    `[IMPORTANT] <its file:line, or .tasks/<slug>/rd.md> — Pattern Category: Unmet requirement — requirement <n>:
    <the evidence>`, then `quorum-state set status IN_REVIEW`. The loop fixes it first and reviews the fix, under its

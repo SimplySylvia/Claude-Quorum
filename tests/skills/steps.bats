@@ -293,7 +293,15 @@ skills/review/SKILL.md|review|.tasks/<id>/run-<N>/votes.md
 skills/review/SKILL.md|build|.tasks/<id>/fix-report.md
 skills/plan/steps.md|plan|.tasks/<slug>/plan.md
 skills/plan/steps.md|review|.tasks/<slug>/plan-review/round-<N>/<file>
-skills/plan/steps.md|review|.tasks/<slug>/plan-review/round-<N>/votes.md'
+skills/plan/steps.md|review|.tasks/<slug>/plan-review/round-<N>/votes.md
+skills/blind-test/steps.md|review|.tasks/<slug>/blind/security-<run>.md
+skills/blind-test/steps.md|review|.tasks/<slug>/blind/security-skipped.md
+skills/blind-test/steps.md|blind|.tasks/<slug>/blind/blind-<run>.md
+skills/blind-test/steps.md|blind|.tasks/<slug>/blind/early-<n>.md
+skills/blind-test/steps.md|review-live|.tasks/<slug>/blind/a11y-<run>.md
+skills/blind-test/steps.md|triage|.tasks/<slug>/blind/triage-<run>.md
+skills/blind-test/steps.md|triage|.tasks/<slug>/blind/early-triage-<n>.md
+skills/blind-test/steps.md|proof|.tasks/<slug>/proof-final.md'
   while IFS='|' read -r f kind path; do
     [ -n "$f" ] || continue
     tr '\n' ' ' < "$REPO_ROOT/$f" | tr -s ' ' | grep -qF -- "quorum-report-check $kind $path" \
@@ -419,9 +427,17 @@ section_line() { section "$1" "$2" | tr '\n' ' ' | tr -s ' '; }
     'blind/early-<n>.md' 'blind/early-triage-<n>.md' 'blind/server-early-<n>.log' 'blind/early-[0-9]*.md' \
     "Don't set \`BLIND-TEST\` and don't touch \`blind_runs\`" 'to `pending_findings`' 'has a `Result:` line' \
     'every `CAUSED` item of the triage' 'only when nothing was pushed and the blind user returned a report' \
-    '## Early blind test <n>' 'quorum-state set status IN_REVIEW' '/quorum:review-loop'; do
+    '## Early blind test <n>' 'quorum-state set status IN_REVIEW' '/quorum:review-loop' \
+    'quorum-report-check blind .tasks/<slug>/blind/early-<n>.md' \
+    'quorum-report-check triage .tasks/<slug>/blind/early-triage-<n>.md' \
+    '(`blind/early-<n>.md` passed `quorum-report-check blind`'; do
     [[ "$early" == *"$want"* ]] || { echo "the early run doesn't say: $want"; return 1; }
   done
+  # A second failure of its reports doesn't stop the run: it is blocked and goes on.
+  [[ "$early" == *'A second failure of the blind report'*'or of its triage'*"doesn't stop this run"* ]] \
+    || { echo "the early run doesn't say a second failure goes on"; return 1; }
+  [[ "$early" == *'otherwise `quorum-state set early_blind blocked`, as after a second failure of either check'* ]] \
+    || { echo "the early run's blocked sentence doesn't name a second failure"; return 1; }
   # It runs the blind user and the triage only: no security pass, no live accessibility pass, no counted run.
   [[ "$early" == *'Skip the security pass (section 1) and the live accessibility pass'* ]]
   if printf '%s\n' "$early" | grep -E 'incr blind_runs|set status (BLIND-TEST|HALTED|AWAITING-HUMAN)'; then
@@ -432,6 +448,34 @@ section_line() { section "$1" "$2" | tr '\n' ' ' | tr -s ' '; }
   grep -qF 'If `state.md` logs `## Blind test skipped`' "$REPO_ROOT/skills/pr-draft/steps.md"
   grep -qF 'suggest no lesson for those' "$REPO_ROOT/$steps"
   grep -F '.tasks/<slug>/blind/' "$REPO_ROOT/skills/codify-lesson/SKILL.md" | grep -qF 'not one in an `early-*` file'
+}
+
+@test "the blind user's and the live a11y auditor's reports are checked before blind mode is off and the app torn down" {
+  # Section 2 only, so the early run's own check of its blind report can't stand in for it.
+  two=$(section_line skills/blind-test/steps.md '## 2. Blind test')
+  [[ "$two" == *'quorum-report-check blind'* ]] || { echo "section 2 doesn't check the blind report"; return 1; }
+  [[ "$two" == *'quorum-report-check review-live'* ]] || { echo "section 2 doesn't check the a11y report"; return 1; }
+  before=${two%%'Turn off blind mode'*}
+  [ "$before" != "$two" ] && [[ "$before" == *'quorum-report-check blind'* ]] \
+    || { echo "the blind report is checked after blind mode is turned off"; return 1; }
+  before=${two%%'Tear down, always'*}
+  [ "$before" != "$two" ] && [[ "$before" == *'quorum-report-check review-live'* ]] \
+    || { echo "the a11y report is checked after the teardown"; return 1; }
+}
+
+@test "a later blind run's stop leaves the run uncounted" {
+  flat=$(tr '\n' ' ' < "$REPO_ROOT/skills/blind-test/steps.md" | tr -s ' ')
+  for want in 'quorum-state set blind_runs <run - 1>' 'quorum-state set status CONVERGED' '## Blind run <run> stopped'; do
+    [[ "$flat" == *"$want"* ]] || { echo "the blind test's stop doesn't say: $want"; return 1; }
+  done
+}
+
+@test "a skipped run's stop leaves the count alone" {
+  flat=$(tr '\n' ' ' < "$REPO_ROOT/skills/blind-test/steps.md" | tr -s ' ')
+  for want in 'A stop in a skipped run, including the section 5 proof, leaves `blind_runs` and the status as they are' \
+    '## Blind test stopped'; do
+    [[ "$flat" == *"$want"* ]] || { echo "the skipped run's stop doesn't say: $want"; return 1; }
+  done
 }
 
 @test "the early run starts when the build is done, sliced or not" {
