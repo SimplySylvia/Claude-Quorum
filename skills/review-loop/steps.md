@@ -33,18 +33,19 @@ at the review. If it prints ids, mention them in one line.
 `<arguments>` asks again). Start every reviewer and the voter with `reviewer_model`; the builder and the prover run on
 the session's model.
 
-**Reports.** Where a step says `Report file: <path>`, a hook saves that agent's report there, so you don't retype
-it. Before you start the agent, `rm -f <path>`. Make `Report file: <path>` the last line of its prompt, on a line of
-its own with nothing before it and the path bare (no backticks or quotes, and no `//`); the path is the relative one
-you would save to yourself, under `.tasks/` of the folder you work in (the main working tree, or the task's own
-worktree). Just before it, on a line of its own, put these words as they are: "A hook saves your final reply to the
-file named on the next line. Don't write that file and don't mention it: reply with the report alone, with no note
-about saving it and no code fence around the whole report." The two lines go together: a step that names a prompt's
-`Report file:` line means both. The hook runs a second or two after the report reaches you, so when the agent has
-handed back, wait for the file to be there and not empty: check `test -s <path>` about once a second, for up to 10
-seconds. If it still isn't (an older Claude Code, or the hook is off), save the reply verbatim to that path
-yourself. An agent you ask again without starting it anew saves over the same file: remove the file before you ask,
-and wait the same way.
+**Reports.** Where a step says `Report file: <path>`, the agent writes its report to that path itself, so you don't
+retype it. Before you start the agent, and before you ask it again, `rm -f <path> <path>.from-reply`. Make
+`Report file: <path>` the last line of its prompt, on a line of its own with nothing before it and the path bare (no
+backticks or quotes, and no `//`); the path is the relative one you would save to yourself, under `.tasks/` of the
+folder you work in (the main working tree, or the task's own worktree). Just before it, on a line of its own, put
+these words as they are: "Write your full report with the Write tool to the file named on the next line, then reply
+with the same report, with no note about the file and no code fence around the whole report." The two lines go
+together: a step that names a prompt's `Report file:` line means both. If the agent stops without writing the file,
+a hook asks it once to write it, and then saves its reply there with an empty `<path>.from-reply` beside it. That
+can take a second or two after the report reaches you, so when the agent has handed back, wait for the file to be
+there and not empty: check `test -s <path>` about once a second, for up to 10 seconds. If it still isn't (an older
+Claude Code, or the hook is off), save the reply verbatim to that path yourself. To ask an agent again without
+starting it anew, do it the same way: remove both files first, then wait.
 
 ## 0. Preconditions
 
@@ -150,7 +151,8 @@ Start `quorum:builder` with:
 > that's wrong instead of fixing it. Run the checks and commit one fix commit. Categories:
 > <`quorum-findings categories <file>`>.
 
-Report file: `.tasks/<slug>/review/builder.md`; each start of the builder saves over the last one's.
+Report file: `.tasks/<slug>/review/builder.md`. Before each start of the builder, run
+`rm -f <path> <path>.from-reply <path>.last-stop` with this path.
 
 The SubagentStop hook makes it pass `verify-completion.sh` before it hands back, and can send it back to work after a
 first report: the file then holds that earlier report for a moment, so wait until it holds the last one you received.

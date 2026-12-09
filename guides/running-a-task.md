@@ -65,11 +65,11 @@ Markdown file never counts as a test file), and the task is not a UI change. The
 and `state.md` logs `## Blind test skipped`; a security pass that is due still runs, and reports to
 `blind/security-skipped.md`.
 
-**Agents' reports are saved by a hook.** Each stage ends an agent's prompt with a line `Report file: <path>`, and
-when the agent stops, a hook writes its report to that file under `.tasks/`. The stage waits up to 10 seconds for
-the file, and saves the reply itself if it doesn't appear (an older Claude Code, or the hook is off). The agent never
-writes the file: the line before it in the prompt, and every agent's own rules, say the reply is saved for it and
-must be the report alone.
+**Agents write their own reports.** Each stage ends an agent's prompt with a line `Report file: <path>`, and the
+agent Writes its full report to that file under `.tasks/` with the Write tool, then replies with the same report. If
+it stops without doing so, `hooks/save-report.sh` asks it once, then saves its reply there with a `.from-reply`
+marker (the builder isn't asked: its last report wins). The stage waits up to 10 seconds for the file, and saves the
+reply itself if it doesn't appear (an older Claude Code, or the hook is off).
 
 - **`--fast`** is for LOW tasks: a short spec with no spec reviewers or mockup, no plan round, the build, a review by
   the Logic & Edge-Case Hunter alone (still with the voter and the round cap), the proof, and the end gate. It drops
@@ -238,9 +238,9 @@ what Quorum leaves to you or to other tools.
     Either way the first session's blind mode ends, and the app its blind user is testing can be stopped.
   - **Agents' `Report file:` paths.** A stage gives its agents fixed paths for the task, such as
     `.tasks/<slug>/plan.md`, `.tasks/<slug>/proof-final.md`, and `.tasks/<slug>/review/round-<N>/…` with `<N>` from
-    the shared `state.md`. The report hook writes each report to the path its prompt names, replacing what is there.
-    So when both sessions run the same stage, the agent that stops last overwrites the other's report, and a
-    session can read and act on the other session's plan, votes or proof.
+    the shared `state.md`. Each agent writes the path its prompt names (or the hook saves its reply there with a
+    `.from-reply` marker), over what is there. So when both sessions run the same stage, the agent that stops last
+    overwrites the other's report, and a session can read and act on the other session's plan, votes or proof.
 
   Quorum adds no lock for this. `quorum-active-task --set` warns when another session's pointer already names the
   task (the pointer may be left over from a session that crashed), and [`TODO.md`](../TODO.md) records it as a

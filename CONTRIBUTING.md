@@ -19,10 +19,14 @@ bash 3.2). A Windows job, on the same two events, runs `tests/bin/quorum-branch.
 `tests/bin/worktree-link.bats` and `tests/hooks/worktrees.bats` under Git Bash in both link modes: the default one,
 where `ln -s` copies a folder and a junction is made in its place, and native symlinks.
 
-`hooks/save-report.sh` runs on `SubagentStop` and saves an agent's report to the file the last `Report file:` line
-of its prompt names, under `.tasks/`; `tests/hooks/save-report.bats` feeds it inputs and agent transcripts in the
-shape Claude Code gives. A step that starts an agent whose report is kept names the file that way, and waits up to
-10 seconds for it before saving the reply by hand.
+`hooks/save-report.sh` runs on `SubagentStop` for the file the last `Report file:` line of an agent's prompt names,
+under `.tasks/`, which the agent Writes itself. It takes one of three branches: it keeps a file changed after the
+agent started (and after the `<path>.from-reply` marker, and for the builder after the `<path>.last-stop` stamp it
+touches at every stop); else it blocks a `quorum:` agent's stop once (never the builder's) to ask for the file; else
+it saves the reply there and makes an empty `<path>.from-reply` marker after it. `tests/hooks/save-report.bats`
+feeds it inputs and agent transcripts in the shape Claude Code gives, sets file times with `touch -d`, and sets the
+transcript's start with `START`. A step that starts an agent whose report is kept names the file that way, and
+waits up to 10 seconds for it before saving the reply by hand.
 
 **Windows note.** Run the checks under Git Bash, with `shellcheck` and `jq` installed and on its `PATH`, and with
 Bats from npm at the version CI's Windows job pins (`npm install -g bats@1.13.0`). One command runs the four files

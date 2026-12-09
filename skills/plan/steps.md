@@ -16,18 +16,19 @@ left without asking, and say so. Don't run git commands that change the working 
 The plan template is `<plugin root>/skills/plan/templates/plan.md`. Keep each round's files in
 `.tasks/<slug>/plan-review/round-<N>/`.
 
-**Reports.** Where a step says `Report file: <path>`, a hook saves that agent's report there, so you don't retype
-it. Before you start the agent, `rm -f <path>`. Make `Report file: <path>` the last line of its prompt, on a line of
-its own with nothing before it and the path bare (no backticks or quotes, and no `//`); the path is the relative one
-you would save to yourself, under `.tasks/` of the folder you work in (the main working tree, or the task's own
-worktree). Just before it, on a line of its own, put these words as they are: "A hook saves your final reply to the
-file named on the next line. Don't write that file and don't mention it: reply with the report alone, with no note
-about saving it and no code fence around the whole report." The two lines go together: a step that names a prompt's
-`Report file:` line means both. The hook runs a second or two after the report reaches you, so when the agent has
-handed back, wait for the file to be there and not empty: check `test -s <path>` about once a second, for up to 10
-seconds. If it still isn't (an older Claude Code, or the hook is off), save the reply verbatim to that path
-yourself. An agent you ask again without starting it anew saves over the same file: remove the file before you ask,
-and wait the same way.
+**Reports.** Where a step says `Report file: <path>`, the agent writes its report to that path itself, so you don't
+retype it. Before you start the agent, and before you ask it again, `rm -f <path> <path>.from-reply`. Make
+`Report file: <path>` the last line of its prompt, on a line of its own with nothing before it and the path bare (no
+backticks or quotes, and no `//`); the path is the relative one you would save to yourself, under `.tasks/` of the
+folder you work in (the main working tree, or the task's own worktree). Just before it, on a line of its own, put
+these words as they are: "Write your full report with the Write tool to the file named on the next line, then reply
+with the same report, with no note about the file and no code fence around the whole report." The two lines go
+together: a step that names a prompt's `Report file:` line means both. If the agent stops without writing the file,
+a hook asks it once to write it, and then saves its reply there with an empty `<path>.from-reply` beside it. That
+can take a second or two after the report reaches you, so when the agent has handed back, wait for the file to be
+there and not empty: check `test -s <path>` about once a second, for up to 10 seconds. If it still isn't (an older
+Claude Code, or the hook is off), save the reply verbatim to that path yourself. To ask an agent again without
+starting it anew, do it the same way: remove both files first, then wait.
 
 ## 1. Check the status
 
@@ -56,9 +57,10 @@ Report file: `.tasks/<slug>/plan.md`. Then `quorum-validate --task <slug> plan`:
 the requirements it serves, and every requirement must have a step. If it reports an `ERROR`, start the planner
 once more with those lines as findings to answer, before the reviewers see it, and
 Report file: `.tasks/<slug>/plan.md`. Don't remove `plan.md` here: the planner revises it. Copy it first
-(`cp .tasks/<slug>/plan.md .tasks/<slug>/plan-prev.md`). When the planner has handed back, the hook has saved the new
-plan if `plan.md` is not empty and differs from the copy (`test -s .tasks/<slug>/plan.md`, and
-`cmp -s .tasks/<slug>/plan.md .tasks/<slug>/plan-prev.md` fails); check about once a second, for up to 10 seconds.
+(`cp .tasks/<slug>/plan.md .tasks/<slug>/plan-prev.md`). When the planner has handed back, the new plan is there
+(the planner writes it, or the hook saves its reply) if `plan.md` is not empty and differs from the copy
+(`test -s .tasks/<slug>/plan.md`, and `cmp -s .tasks/<slug>/plan.md .tasks/<slug>/plan-prev.md` fails); check about
+once a second, for up to 10 seconds.
 If the two are still the same, save the reply over `plan.md` yourself.
 
 ## 4. Review the plan
@@ -110,9 +112,10 @@ the voter with `reviewer_model`; the planner runs on the session's model.
 - **`[IMPORTANT]` findings survive and N is 1:** start `quorum:planner` again with the task slug and
   `survivors.md` as the findings to answer, and
   Report file: `.tasks/<slug>/plan.md`. Don't remove `plan.md` here: the planner revises it. Copy it first
-  (`cp .tasks/<slug>/plan.md .tasks/<slug>/plan-prev.md`). When the planner has handed back, the hook has saved the new
-  plan if `plan.md` is not empty and differs from the copy (`test -s .tasks/<slug>/plan.md`, and
-  `cmp -s .tasks/<slug>/plan.md .tasks/<slug>/plan-prev.md` fails); check about once a second, for up to 10 seconds.
+  (`cp .tasks/<slug>/plan.md .tasks/<slug>/plan-prev.md`). When the planner has handed back, the new plan is there
+  (the planner writes it, or the hook saves its reply) if `plan.md` is not empty and differs from the copy
+  (`test -s .tasks/<slug>/plan.md`, and `cmp -s .tasks/<slug>/plan.md .tasks/<slug>/plan-prev.md` fails); check about
+  once a second, for up to 10 seconds.
   If the two are still the same, save the reply over `plan.md` yourself.
   Then go back to step 4. A later revision (after round 2, or from step 6) is saved the same way.
 - **`[IMPORTANT]` findings survive after round 2:** stop revising. Show the user the surviving findings and the

@@ -1,29 +1,45 @@
 #!/usr/bin/env bash
-# SubagentStop hook: save the stopping agent's report to the file its prompt names.
+# SubagentStop hook: make sure the stopping agent's report is in the file its prompt names.
 #
-# A stage's steps end an agent's prompt with a line `Report file: <path>`. When the agent stops, this hook writes
-# its report to that path, byte for byte, so the orchestrator doesn't retype the reply. The report is the `message`
-# of the agent's last SubagentHandback call in its transcript (the input's `agent_transcript_path`), or the input's
-# `last_assistant_message` when the transcript has no such call. The prompt is the transcript's first `user` entry;
-# of its lines that start with `Report file: `, the last counts.
+# A stage's steps end an agent's prompt with a line `Report file: <path>`, and the agent Writes its report there.
+# The prompt is the transcript's (the input's `agent_transcript_path`) first `user` entry; of its lines that start
+# with `Report file: `, the last counts. At each stop this hook takes one of three branches:
+#   - Keep a fresh file. The file is fresh when it was changed after the agent started (the `timestamp` of the
+#     transcript's first line, to the second), after the `<path>.from-reply` marker if there is one, and, for
+#     `quorum:builder`, after the `<path>.last-stop` stamp if there is one. The hook leaves it as written and removes
+#     the marker.
+#   - Ask once. A `quorum:` agent other than the builder whose stop isn't already a retry (`stop_hook_active` false)
+#     is blocked once: `{"decision":"block","reason":…}` on stdout, exit 0, with a reason that names the path and
+#     says to Write the full report there with the Write tool.
+#   - Save the reply. Otherwise the report is written to the path, byte for byte: the `message` of the agent's last
+#     SubagentHandback call in its transcript, or the input's `last_assistant_message` when the transcript has no
+#     such call. Then an empty `<path>.from-reply` marker is made after it, so the saved file isn't fresh at a later
+#     stop. An empty report writes neither file. An agent without the `quorum:` prefix always comes here.
+# The builder is never asked: stop-verify.sh blocks its stops, and this hook can't see that verdict. Every builder
+# stop that gets this far ends by touching `<path>.last-stop`, so a builder Write counts as fresh at that stop only,
+# and the file ends with whichever came last, the builder's own Write or its last stop's reply.
 #
 # The path is relative to the task root (`quorum-active-task --root` from the input's `cwd`: the main working tree,
-# or a task's own worktree) and must name a file under its `.tasks/`. Never written: `rd.md`, `eval.md` and
-# `state.md` in any letter case, and a path with a segment that starts or ends with a dot, since this hook writes
+# or a task's own worktree) and must pass report_path_ok (report-scope.sh): a file under `.tasks/`, never `rd.md`,
+# `eval.md` or `state.md` in any letter case, and no segment that starts or ends with a dot, since this hook writes
 # with no tool call for protect-checks.sh to see. The path is checked as written, and links are followed: the main
 # tree's `.tasks/<slug>` is a link into the worktree of a task that has one.
 #
-# Anything else exits 0 without a word: no jq, input or a transcript it can't read, an empty `agent_type` or a
-# transcript that isn't there (Claude Code fires both beside an agent's own stop), no such line, an empty report.
-# This hook only saves; it never blocks a stop.
+# Anything else exits 0 without a word, neither blocking nor writing: no jq, input or a transcript it can't read, an
+# empty `agent_type` or a transcript that isn't there (Claude Code fires both beside an agent's own stop), no such
+# line, a path the rule refuses, a root it can't find, a target that is a directory. A start it can't read leaves
+# no file fresh.
 # jq gets --binary, which keeps LF line ends on Windows, only when the jq on PATH accepts it (macOS's /usr/bin/jq
 # doesn't).
 # Bash 3.2 compatible.
 set -uo pipefail
-exec >/dev/null 2>&1
+# Only the block JSON reaches stdout, through fd 3.
+exec 3>&1 >/dev/null 2>&1
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 BIN="$HERE/../bin"
+# shellcheck source=hooks/report-scope.sh
+. "$HERE/report-scope.sh" || exit 0
 
 command -v jq || exit 0
 # One probe: without --binary jq on Windows writes CRLF line ends, but some jqs reject the option.
@@ -50,27 +66,76 @@ path=${path//\\//}
 while :; do
   case "$path" in *' '|*$'\t'|*$'\r') path=${path%?} ;; *) break ;; esac
 done
-
-# A file under .tasks/, by a path with no drive or stream (`:`), no empty segment, and no segment that starts or
-# ends with a dot (`..`, `.active`, and `rd.md.`, which Windows opens as `rd.md`).
-case "$path" in .tasks/*) ;; *) exit 0 ;; esac
-case "/${path#.tasks/}/" in *:*|*//*|*/.*|*./*) exit 0 ;; esac
-case "$(printf '%s' "${path##*/}" | tr '[:upper:]' '[:lower:]')" in rd.md|eval.md|state.md) exit 0 ;; esac
+report_path_ok "$path" || exit 0
 
 cd "$cwd" || exit 0
 root=$("$BIN/quorum-active-task" --root) || exit 0
 [ -n "$root" ] || exit 0
 target="$root/$path"
 [ ! -d "$target" ] || exit 0
-mkdir -p "${target%/*}" || exit 0
 
-# Straight from jq into a file beside the target: a shell variable would drop the newlines a report ends with.
-tmp=$(mktemp "$target.XXXXXX") || exit 0
-# shellcheck disable=SC2016 # $input is a jq variable, not the shell's
-{ printf '%s\n' "$input"; cat "$transcript"; } | jqb -js '
-  .[0] as $input
-  | [.[1:][] | select(.type == "assistant") | .message.content[]?
-     | select(.type == "tool_use" and .name == "SubagentHandback") | .input.message | strings]
-  | if length > 0 then last else ($input.last_assistant_message | strings) end' > "$tmp"
-if [ -s "$tmp" ]; then mv -f "$tmp" "$target" || rm -f "$tmp"; else rm -f "$tmp"; fi
+# mtime FILE: its modification time in seconds. GNU stat first: there `-f` means the file system.
+mtime() { stat -c %Y "$1" || stat -f %m "$1"; }
+
+# The agent's start: the first line's timestamp, `YYYY-MM-DDThh:mm:ss[.frac]Z`, in seconds; empty when unreadable.
+# Parsed by date, not jq's fromdateiso8601, which Windows jq builds have lacked.
+start=
+stamp=$(head -n 1 "$transcript" | jqb -r '.timestamp | strings') || stamp=
+if [[ $stamp =~ ^([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})(\.[0-9]+)?Z$ ]]; then
+  stamp=${BASH_REMATCH[1]}
+  start=$(date -u -d "${stamp}Z" +%s || date -u -j -f '%Y-%m-%dT%H:%M:%S' "$stamp" +%s) || start=
+  case "$start" in ''|*[!0-9]*) start= ;; esac
+fi
+
+# newer FILE THAN: 0 when THAN is missing, or FILE's mtime is greater than THAN's.
+newer() {
+  local a b
+  [ -e "$2" ] || return 0
+  a=$(mtime "$1") && b=$(mtime "$2") || return 1
+  case "$a$b" in ''|*[!0-9]*) return 1 ;; esac
+  [ "$a" -gt "$b" ]
+}
+
+fresh=
+if [ -n "$start" ] && [ -f "$target" ]; then
+  m=$(mtime "$target") || m=
+  case "$m" in ''|*[!0-9]*) ;; *)
+    if [ "$m" -gt "$start" ] && newer "$target" "$target.from-reply" \
+      && { [ "$agent_type" != quorum:builder ] || newer "$target" "$target.last-stop"; }; then
+      fresh=1
+    fi ;;
+  esac
+fi
+
+if [ -n "$fresh" ]; then
+  rm -f "$target.from-reply"
+else
+  case "$agent_type" in
+    quorum:builder) ;;
+    quorum:*)
+      if [ "$(printf '%s' "$input" | jqb -r '.stop_hook_active == true')" != true ]; then
+        # shellcheck disable=SC2016 # $p is a jq variable, not the shell's
+        jqb -cn --arg p "$path" '{decision: "block", reason: ("Your report is not in its file yet. Write your full "
+          + "report to " + $p + " with the Write tool, then reply with the same report.")}' >&3
+        exit 0
+      fi ;;
+  esac
+  # Straight from jq into a file beside the target: a shell variable would drop the newlines a report ends with.
+  if mkdir -p "${target%/*}" && tmp=$(mktemp "$target.XXXXXX"); then
+    # shellcheck disable=SC2016 # $input is a jq variable, not the shell's
+    { printf '%s\n' "$input"; cat "$transcript"; } | jqb -js '
+      .[0] as $input
+      | [.[1:][] | select(.type == "assistant") | .message.content[]?
+         | select(.type == "tool_use" and .name == "SubagentHandback") | .input.message | strings]
+      | if length > 0 then last else ($input.last_assistant_message | strings) end' > "$tmp"
+    if [ -s "$tmp" ]; then
+      if mv -f "$tmp" "$target"; then : > "$target.from-reply"; else rm -f "$tmp"; fi
+    else
+      rm -f "$tmp"
+    fi
+  fi
+fi
+
+# The builder's stamp closes every stop that got this far, whether the file was kept or saved.
+[ "$agent_type" != quorum:builder ] || : > "$target.last-stop"
 exit 0

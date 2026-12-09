@@ -78,12 +78,13 @@ VALUES="plugin root|session|arguments|max_rounds|nit_cap|security_on_medium|revi
   cleanup_repo
 }
 
-# The nine files whose steps have an agent's report saved by hooks/save-report.sh.
+# The nine files whose steps have an agent write its report to a file, which hooks/save-report.sh fills from the
+# agent's reply when the agent doesn't.
 REPORT_FILES="skills/spec-and-eval/steps.md skills/plan/steps.md skills/build/steps.md skills/review-loop/steps.md
 skills/blind-test/steps.md skills/pr-draft/steps.md skills/research/steps.md skills/review/SKILL.md skills/map/SKILL.md"
 
 # The line a prompt carries just before its `Report file:` line.
-REPORT_NOTE="A hook saves your final reply to the file named on the next line. Don't write that file and don't mention it: reply with the report alone, with no note about saving it and no code fence around the whole report."
+REPORT_NOTE="Write your full report with the Write tool to the file named on the next line, then reply with the same report, with no note about the file and no code fence around the whole report."
 
 # The **Reports.** paragraph of a file, as one line.
 reports_rule() {
@@ -144,8 +145,9 @@ SITES
 @test "the nine files give the same Reports rule: remove the file, name it last, wait up to 10 seconds, then save by hand" {
   first=$(reports_rule skills/spec-and-eval/steps.md)
   [ -n "$first" ]
-  for want in 'Where a step says `Report file: <path>`' 'Before you start the agent, `rm -f <path>`' \
-    'the last line of its prompt' 'no backticks or quotes' '`test -s <path>`' \
+  for want in 'Where a step says `Report file: <path>`' \
+    'Before you start the agent, and before you ask it again, `rm -f <path> <path>.from-reply`' \
+    'asks it once' '`<path>.from-reply`' 'the last line of its prompt' 'no backticks or quotes' '`test -s <path>`' \
     'about once a second, for up to 10 seconds' 'save the reply verbatim to that path yourself'; do
     [[ "$first" == *"$want"* ]] || { echo "the rule doesn't say: $want"; return 1; }
   done
@@ -160,15 +162,17 @@ SITES
     site=$(grep -n 'Report file: `' "$REPO_ROOT/$f" | grep -v '<path>' | head -1 | cut -d: -f1)
     [ "$rule" -lt "$site" ] || { echo "$f gives the Reports rule after its first use"; return 1; }
   done
+  # The builder's report also has its stop stamp removed before each start, so an old stamp can't hide a new Write.
+  grep -qF 'rm -f <path> <path>.from-reply <path>.last-stop' "$REPO_ROOT/skills/review-loop/steps.md"
 }
 
-@test "every agent definition says a hook saves its reply: it never writes the Report file or mentions it" {
-  # One section, the same words in each: an agent with no Write tool said it had not written the file, one with a
-  # shell could write it and race the hook.
+@test "every agent definition says to Write its full report to the Report file, then reply with the same report" {
+  # One section, the same words in each: the agent writes the file with its Write tool, and a hook saves its reply
+  # there only when it stops without writing it.
   section_of() { awk '/^## Report file$/ { f = 1; next } f && /^## / { exit } f' "$1" | tr '
 ' ' ' | tr -s ' ' | sed 's/^ //; s/ $//'; }
   first=$(section_of "$REPO_ROOT/agents/builder.md")
-  for want in 'When your prompt ends with a line `Report file: <path>`, a hook saves your final reply to that path'     'It is not an instruction to you' 'Never write that file, whatever tools you have' 'never mention it'     'reply with the report alone' 'no note about the file or about saving it' 'no request to save it'     'no code fence around the whole report'; do
+  for want in 'When your prompt ends with a line `Report file: <path>`, Write your full report to that path with the Write tool'     'writes the whole' 'reply with the same report' 'no note about the file' 'no code fence around the whole report'; do
     [[ "$first" == *"$want"* ]] || { echo "agents/builder.md doesn't say: $want"; return 1; }
   done
   n=0
@@ -176,6 +180,7 @@ SITES
     n=$((n + 1))
     [ "$(grep -c '^## Report file$' "$f")" -eq 1 ] || { echo "$f has no Report file section"; return 1; }
     [ "$(section_of "$f")" = "$first" ] || { echo "$f words the Report file section differently"; return 1; }
+    ! grep -q 'Never write that file' "$f" || { echo "$f still says Never write that file"; return 1; }
     # Nothing else in a definition has the agent write its report to a file, bar the researcher's lens file.
     if grep -n -i -E 'write (your|the) (report|reply|votes|findings) to|save (your|the) (report|reply) to' "$f" | grep -v 'to the path given'; then
       echo "$f tells the agent to write its report"; return 1
@@ -183,7 +188,7 @@ SITES
   done
   [ "$n" -eq 15 ]
   # The prompt's line and the definitions agree.
-  [[ "$REPORT_NOTE" == *"Don't write that file and don't mention it: reply with the report alone"* ]]
+  [[ "$REPORT_NOTE" == *"reply with the same report"* ]]
 }
 
 @test "a planner revising plan.md has it copied aside and compared, not removed" {
@@ -211,7 +216,8 @@ SITES
   for f in skills/review-loop/steps.md skills/blind-test/steps.md; do
     grep -qF 'only this, and its `Report file:` line' "$REPO_ROOT/$f" || { echo "$f: a bare prompt loses its Report file line"; return 1; }
   done
-  grep -qF "Agents' reports go to the files the steps name: the hook saves them" "$REPO_ROOT/skills/run/SKILL.md"
+  tr '\n' ' ' < "$REPO_ROOT/skills/run/SKILL.md" | tr -s ' ' | grep -qF \
+    "Agents' reports go to the files the steps name: each agent writes its own, the hook asks once and then saves its reply with a \`.from-reply\` marker"
 }
 
 # One section of a file: from the line that starts with $2 to the line before the next "## " heading.

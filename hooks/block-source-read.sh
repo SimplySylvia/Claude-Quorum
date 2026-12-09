@@ -18,7 +18,9 @@
 # per repo in .claude/quorum.json). For the blind-user agent itself, .tasks/, CLAUDE.md, .claude/CLAUDE.md,
 # AGENTS.md, and REVIEW.md count as source too, matched in any letter case (a case-insensitive filesystem opens
 # agents.md as AGENTS.md): they hold review findings with file:line and notes about the code. (Lockfile-only mode
-# still allows .tasks/, which the orchestrator needs.) This is a safeguard, not a sandbox: running a script that
+# still allows .tasks/, which the orchestrator needs.) The one exception: the blind-user agent may Write its own report,
+# .tasks/<own task>/blind/blind-<n>.md or early-<n>.md, as report_write_allowed in report-scope.sh decides; it still
+# can't Read, Edit or search there. This is a safeguard, not a sandbox: running a script that
 # reads source (`python3 peek.py`) gets through, because running code is how a user runs the app.
 # Bash 3.2 compatible.
 set -uo pipefail
@@ -29,6 +31,8 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 BIN="$HERE/../bin"
 # shellcheck source=hooks/task-context.sh
 . "$HERE/task-context.sh"
+# shellcheck source=hooks/report-scope.sh
+. "$HERE/report-scope.sh"
 # shellcheck source=libexec/git-probe.sh
 . "$HERE/../libexec/git-probe.sh"
 input=$(cat)
@@ -89,6 +93,10 @@ tool=$(printf '%s' "$input" | jq -r '.tool_name // empty')
 case "$tool" in
   Read|Edit|Write|NotebookEdit)
     path=$(printf '%s' "$input" | jq -r '.tool_input.file_path // .tool_input.notebook_path // empty')
+    if [ "$strict" -eq 1 ] && [ "$tool" = Write ]; then
+      session=$(printf '%s' "$input" | jq -r '.session_id // empty' 2>/dev/null) || session=''
+      if report_write_allowed quorum:blind-user "$path" "$session"; then exit 0; fi
+    fi
     if is_source "$path"; then block "$tool $path"; fi ;;
 
   Grep|Glob)

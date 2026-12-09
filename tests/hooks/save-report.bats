@@ -22,9 +22,15 @@ handback() {
 }
 
 # transcript PROMPT [REPORT]: start the transcript again with an agent given PROMPT, which hands back REPORT if given.
+# When the variable START is set, the first entry's timestamp (the agent's start) is START.
 transcript() {
   : > "$T"
-  entry '{type: "user", agentId: "a1", isSidechain: true, message: {role: "user", content: $p}}' --arg p "$1"
+  if [ -n "${START+x}" ]; then
+    entry '{type: "user", agentId: "a1", isSidechain: true, timestamp: $s, message: {role: "user", content: $p}}' \
+      --arg p "$1" --arg s "$START"
+  else
+    entry '{type: "user", agentId: "a1", isSidechain: true, message: {role: "user", content: $p}}' --arg p "$1"
+  fi
   entry '{type: "user", agentId: "a1", isMeta: true, message: {role: "user", content: "<system-reminder>\nYour final report is delivered through SubagentHandback.\n</system-reminder>"}}'
   entry '{type: "api-request-blob", agentId: "a1", message: {role: "user", content: [{type: "text", text: $p}]}}' --arg p "$1"
   entry '{type: "assistant", agentId: "a1", message: {role: "assistant", content: [{type: "text", text: "Working on it."}]}}'
@@ -56,7 +62,7 @@ control() {
   run try 'Report file: .tasks/x/out.md' "$report"
   [ "$status" -eq 0 ]; [ -z "$output" ]
   cmp "$BATS_TEST_TMPDIR/want" .tasks/x/out.md
-  [ "$(written)" = ".tasks/x/out.md" ]
+  [ "$(written)" = ".tasks/x/out.md"$'\n'".tasks/x/out.md.from-reply" ]
 
   # Inner newlines stay line feeds, and the newlines a report ends with are kept: a shell variable would drop them.
   printf 'one\n\ntwo\n\n' > "$BATS_TEST_TMPDIR/want"
@@ -90,7 +96,7 @@ control() {
   run try 'Report file: .tasks/x/out.md' ''
   [ "$status" -eq 0 ]
   [ "$(cat .tasks/x/out.md)" = "kept" ]
-  [ "$(written)" = ".tasks/x/out.md" ]
+  [ "$(written)" = ".tasks/x/out.md"$'\n'".tasks/x/out.md.from-reply" ]
 }
 
 @test "a later stop overwrites the file" {
@@ -99,7 +105,7 @@ control() {
   run try 'Report file: .tasks/x/out.md' 'second'
   [ "$status" -eq 0 ]
   [ "$(cat .tasks/x/out.md)" = "second" ]
-  [ "$(written)" = ".tasks/x/out.md" ]
+  [ "$(written)" = ".tasks/x/out.md"$'\n'".tasks/x/out.md.from-reply" ]
 }
 
 @test "a prompt with no Report file line writes nothing" {
@@ -117,7 +123,7 @@ control() {
   transcript $'Report file: .tasks/x/first.md\nReview the diff.\nReport file: .tasks/x/second.md' 'the report'
   run stop
   [ "$status" -eq 0 ]
-  [ "$(written)" = ".tasks/x/second.md" ]
+  [ "$(written)" = ".tasks/x/second.md"$'\n'".tasks/x/second.md.from-reply" ]
   # The last one counts when it is refused, too: the hook does not fall back to an earlier line.
   rm -rf .tasks/x
   transcript $'Report file: .tasks/x/first.md\nReport file: ../second.md' 'the report'
@@ -154,12 +160,12 @@ control() {
 @test "a report path with backslashes is written" {
   run try 'Report file: .tasks\x\out.md'
   [ "$status" -eq 0 ]
-  [ "$(written)" = ".tasks/x/out.md" ]
+  [ "$(written)" = ".tasks/x/out.md"$'\n'".tasks/x/out.md.from-reply" ]
   # and one that climbs out with them is refused like any other
   run try 'Report file: .tasks\..\up.md'
   [ "$status" -eq 0 ]
   [ ! -e up.md ]
-  [ "$(written)" = ".tasks/x/out.md" ]
+  [ "$(written)" = ".tasks/x/out.md"$'\n'".tasks/x/out.md.from-reply" ]
 }
 
 @test "a trailing CR, spaces and tabs are not part of the path" {
@@ -168,7 +174,7 @@ control() {
   [ "$status" -eq 0 ]
   run try "$(printf 'Report file: .tasks/x/blanks.md \t \r')"
   [ "$status" -eq 0 ]
-  [ "$(written)" = ".tasks/x/blanks.md"$'\n'".tasks/x/crlf.md" ]
+  [ "$(written)" = "$(printf '.tasks/x/%s\n' blanks.md blanks.md.from-reply crlf.md crlf.md.from-reply)" ]
 }
 
 @test "rd.md, eval.md and state.md are never written" {
@@ -217,7 +223,7 @@ control() {
   [ -z "$(written)" ]
   # With jq back, the same input writes.
   run "$HOOKS/save-report.sh" < "$BATS_TEST_TMPDIR/input.json"
-  [ "$(written)" = ".tasks/x/out.md" ]
+  [ "$(written)" = ".tasks/x/out.md"$'\n'".tasks/x/out.md.from-reply" ]
 }
 
 @test "a report is written byte for byte with a jq without --binary" {
@@ -238,7 +244,7 @@ control() {
   run bash -c 'PATH="$1:$PATH" "$2/save-report.sh"' _ "$shim" "$HOOKS" < <(stop_input)
   [ "$status" -eq 0 ]; [ -z "$output" ]
   cmp "$BATS_TEST_TMPDIR/want" .tasks/x/out.md
-  [ "$(written)" = ".tasks/x/out.md" ]
+  [ "$(written)" = ".tasks/x/out.md"$'\n'".tasks/x/out.md.from-reply" ]
 }
 
 @test "unreadable input exits 0 and prints nothing" {
@@ -272,7 +278,7 @@ control() {
   run stop "$(jq -n --arg t "$BATS_TEST_TMPDIR" '{agent_transcript_path: $t}')"
   [ "$status" -eq 0 ]; [ -z "$output" ]
   [ -z "$(written)" ]
-  run stop '{"agent_type": "quorum:code-reviewer"}'
+  run stop '{"agent_type": "quorum:code-reviewer", "stop_hook_active": true}'
   [ "$(cat .tasks/x/out.md)" = "the report" ]
 }
 
@@ -301,14 +307,14 @@ control() {
   transcript $'Review the diff.\nReport file: .tasks/x/first.md' 'the report'
   entry '{type: "user", isMeta: true, message: {role: "user", content: "Report file: .tasks/x/later.md"}}'
   run stop
-  [ "$(written)" = ".tasks/x/first.md" ]
+  [ "$(written)" = ".tasks/x/first.md"$'\n'".tasks/x/first.md.from-reply" ]
   # A prompt given as text blocks is read the same way.
   rm -rf .tasks/x
   : > "$T"
   entry '{type: "user", message: {role: "user", content: [{type: "text", text: "Review the diff.\n"}, {type: "image"}, {type: "text", text: "Report file: .tasks/x/blocks.md"}]}}'
   handback 'the report'
   run stop
-  [ "$(written)" = ".tasks/x/blocks.md" ]
+  [ "$(written)" = ".tasks/x/blocks.md"$'\n'".tasks/x/blocks.md.from-reply" ]
 }
 
 @test "the file goes under the repo's .tasks, from a subdirectory and from backslash paths" {
@@ -316,19 +322,19 @@ control() {
   transcript $'Review.\nReport file: .tasks/x/out.md' 'the report'
   run stop "$(jq -n --arg c "$WORK/sub/dir" '{cwd: $c}')"
   [ "$status" -eq 0 ]
-  [ "$(written)" = ".tasks/x/out.md" ]
+  [ "$(written)" = ".tasks/x/out.md"$'\n'".tasks/x/out.md.from-reply" ]
   [ ! -e sub/dir/.tasks ]
   # The input's cwd says where the session works; the hook itself may start anywhere.
   rm -rf .tasks/x
   run bash -c 'cd "$1" && "$2/save-report.sh"' _ "$BATS_TEST_TMPDIR" "$HOOKS" < <(stop_input)
   [ "$status" -eq 0 ]
-  [ "$(written)" = ".tasks/x/out.md" ]
+  [ "$(written)" = ".tasks/x/out.md"$'\n'".tasks/x/out.md.from-reply" ]
   [ ! -e "$BATS_TEST_TMPDIR/.tasks" ]
   # Windows gives cwd and the transcript's path with backslashes.
   rm -rf .tasks/x
   run stop "$(jq -n --arg c "${WORK//\//\\}" --arg t "${T//\//\\}" '{cwd: $c, agent_transcript_path: $t}')"
   [ "$status" -eq 0 ]; [ -z "$output" ]
-  [ "$(written)" = ".tasks/x/out.md" ]
+  [ "$(written)" = ".tasks/x/out.md"$'\n'".tasks/x/out.md.from-reply" ]
 }
 
 @test "hooks.json runs it at every SubagentStop, beside the builder's checks" {
@@ -343,4 +349,184 @@ control() {
   [[ "${lines[1]}" == *"/hooks/stop-verify.sh" ]] || return 1
   [ "${lines[2]}" = 2 ]
   [ -x "$HOOKS/save-report.sh" ]
+}
+
+# The rest are the three branches: keep a fresh file, ask a Quorum agent once, save the reply with a marker.
+# qstop [JSON fields]: the stop of quorum:code-reviewer, with the fields given put over it.
+qstop() {
+  local extra=${1:-'{}'}
+  stop "$(jq -n --argjson x "$extra" '{agent_type: "quorum:code-reviewer"} + $x')"
+}
+# old FILE STAMP: give FILE (made if missing) the UTC time 2020-01-01T<STAMP>Z.
+old() { [ -e "$1" ] || : > "$1"; touch -d "2020-01-01T$2Z" "$1"; }
+
+@test "a file the agent wrote after its start is kept, and a stale marker removed" {
+  START=2020-01-01T10:00:00.700Z
+  transcript $'Review.\nReport file: .tasks/x/out.md' 'the reply'
+  mkdir -p .tasks/x; printf 'mine' > .tasks/x/out.md
+  old .tasks/x/out.md 10:00:01; old .tasks/x/out.md.from-reply 10:00:00
+  run qstop
+  [ "$status" -eq 0 ]; [ -z "$output" ]
+  [ "$(cat .tasks/x/out.md)" = "mine" ]
+  [ "$(written)" = ".tasks/x/out.md" ]
+}
+
+@test "after the ask, a file the agent wrote is kept and the stale marker removed" {
+  START=2020-01-01T10:00:00.700Z
+  transcript $'Review.\nReport file: .tasks/x/out.md' 'the reply'
+  mkdir -p .tasks/x; printf 'mine' > .tasks/x/out.md
+  old .tasks/x/out.md 10:00:01; old .tasks/x/out.md.from-reply 10:00:00
+  run qstop '{"stop_hook_active": true}'
+  [ "$status" -eq 0 ]; [ -z "$output" ]
+  [ "$(cat .tasks/x/out.md)" = "mine" ]
+  [ ! -e .tasks/x/out.md.from-reply ]
+  [ "$(written)" = ".tasks/x/out.md" ]
+}
+
+@test "a file not newer than the start, or with no readable start, is not fresh" {
+  # Not newer than the start: the fraction is dropped, and the same second is not after it.
+  START=2020-01-01T10:00:00.700Z
+  transcript $'Review.\nReport file: .tasks/x/out.md' 'the reply'
+  mkdir -p .tasks/x; printf 'mine' > .tasks/x/out.md; old .tasks/x/out.md 10:00:00
+  run qstop '{"stop_hook_active": true}'
+  [ "$status" -eq 0 ]; [ -z "$output" ]
+  [ "$(cat .tasks/x/out.md)" = "the reply" ]
+  # No timestamp, or one that isn't a UTC time: a file written just now is not fresh either.
+  for START in - '' yesterday 2020-01-01 '2020-01-01 10:00:00Z' 2020-01-01T10:00:00 2020-01-01T10:00:00+01:00 \
+    2020-01-01T10:00:00.Z; do
+    if [ "$START" = - ]; then unset START; fi
+    transcript $'Review.\nReport file: .tasks/x/out.md' 'the reply'
+    printf 'mine' > .tasks/x/out.md; rm -f .tasks/x/out.md.from-reply
+    run qstop '{"stop_hook_active": true}'
+    [ "$status" -eq 0 ]; [ -z "$output" ]
+    [ "$(cat .tasks/x/out.md)" = "the reply" ]
+  done
+  # A timestamp that is not a string.
+  : > "$T"
+  entry '{type: "user", timestamp: 1577872801, message: {role: "user", content: "Review.\nReport file: .tasks/x/out.md"}}'
+  handback 'the reply'
+  printf 'mine' > .tasks/x/out.md; rm -f .tasks/x/out.md.from-reply
+  run qstop '{"stop_hook_active": true}'
+  [ "$status" -eq 0 ]; [ -z "$output" ]
+  [ "$(cat .tasks/x/out.md)" = "the reply" ]
+}
+
+@test "a quorum agent with no fresh file is asked once" {
+  START=2020-01-01T10:00:00.700Z
+  transcript $'Review.\nReport file: .tasks/x/out.md' 'the reply'
+  run qstop
+  [ "$status" -eq 0 ]
+  [ "$(printf '%s' "$output" | jq -r '.decision')" = block ]
+  reason=$(printf '%s' "$output" | jq -r '.reason')
+  [[ "$reason" == *".tasks/x/out.md"* ]] || return 1
+  [[ "$reason" == *"Write tool"* ]] || return 1
+  [ -z "$(written)" ]
+  control
+}
+
+@test "after the ask the reply is saved byte for byte, then an empty marker" {
+  START=2020-01-01T10:00:00.700Z
+  report=$'Summary: ok\r\nletter \303\251 end'
+  printf '%s' "$report" > "$BATS_TEST_TMPDIR/want"
+  transcript $'Review.\nReport file: .tasks/x/out.md' "$report"
+  run qstop '{"stop_hook_active": true}'
+  [ "$status" -eq 0 ]; [ -z "$output" ]
+  cmp "$BATS_TEST_TMPDIR/want" .tasks/x/out.md
+  [ -f .tasks/x/out.md.from-reply ]; [ ! -s .tasks/x/out.md.from-reply ]
+  [ "$(written)" = ".tasks/x/out.md"$'\n'".tasks/x/out.md.from-reply" ]
+  # The marker is made after the file, so the file is not newer than it.
+  [ -z "$(find .tasks/x/out.md -newer .tasks/x/out.md.from-reply)" ]
+}
+
+@test "a later stop saves over a file that has the marker" {
+  START=2020-01-01T10:00:00.700Z
+  transcript $'Review.\nReport file: .tasks/x/out.md' 'r1'
+  run qstop '{"stop_hook_active": true}'
+  [ "$(cat .tasks/x/out.md)" = "r1" ]; [ -f .tasks/x/out.md.from-reply ]
+  transcript $'Review.\nReport file: .tasks/x/out.md' 'r2'
+  run qstop '{"stop_hook_active": true}'
+  [ "$status" -eq 0 ]; [ -z "$output" ]
+  [ "$(cat .tasks/x/out.md)" = "r2" ]
+}
+
+@test "the builder is never asked; each stop saves when the file isn't fresh and touches .last-stop" {
+  START=2020-01-01T10:00:00.700Z
+  transcript $'Build.\nReport file: .tasks/x/out.md' 'r1'
+  run stop '{"agent_type": "quorum:builder", "stop_hook_active": false}'
+  [ "$status" -eq 0 ]; [ -z "$output" ]
+  [ "$(cat .tasks/x/out.md)" = "r1" ]
+  [ "$(written)" = "$(printf '.tasks/x/%s\n' out.md out.md.from-reply out.md.last-stop)" ]
+  [ ! -s .tasks/x/out.md.last-stop ]
+}
+
+@test "a builder's Write counts at that stop only" {
+  START=2020-01-01T10:00:00.700Z
+  mkdir -p .tasks/x; printf 'mine' > .tasks/x/out.md; old .tasks/x/out.md 10:00:05
+  transcript $'Build.\nReport file: .tasks/x/out.md' 'r1'
+  run stop '{"agent_type": "quorum:builder"}'
+  [ "$status" -eq 0 ]; [ -z "$output" ]
+  [ "$(cat .tasks/x/out.md)" = "mine" ]
+  [ -f .tasks/x/out.md.last-stop ]
+  # The next stop, with no new Write: the file is older than the stamp, so that stop's reply is saved.
+  transcript $'Build.\nReport file: .tasks/x/out.md' 'r2'
+  run stop '{"agent_type": "quorum:builder"}'
+  [ "$status" -eq 0 ]; [ -z "$output" ]
+  [ "$(cat .tasks/x/out.md)" = "r2" ]
+  # A Write after that stop's stamp (and marker): the next stop keeps it and removes the marker.
+  printf 'mine2' > .tasks/x/out.md
+  old .tasks/x/out.md.last-stop 10:00:06; old .tasks/x/out.md.from-reply 10:00:06; old .tasks/x/out.md 10:00:07
+  transcript $'Build.\nReport file: .tasks/x/out.md' 'r3'
+  run stop '{"agent_type": "quorum:builder"}'
+  [ "$status" -eq 0 ]; [ -z "$output" ]
+  [ "$(cat .tasks/x/out.md)" = "mine2" ]
+  [ ! -e .tasks/x/out.md.from-reply ]
+}
+
+@test "another plugin's code-reviewer is not asked" {
+  START=2020-01-01T10:00:00.700Z
+  transcript $'Review.\nReport file: .tasks/x/out.md' 'the reply'
+  run stop '{"agent_type": "code-reviewer", "stop_hook_active": false}'
+  [ "$status" -eq 0 ]; [ -z "$output" ]
+  [ "$(cat .tasks/x/out.md)" = "the reply" ]
+  [ "$(written)" = ".tasks/x/out.md"$'\n'".tasks/x/out.md.from-reply" ]
+}
+
+@test "an empty reply writes no file and no marker" {
+  START=2020-01-01T10:00:00.700Z
+  transcript $'Review.\nReport file: .tasks/x/out.md' ''
+  run qstop '{"stop_hook_active": true}'
+  [ "$status" -eq 0 ]; [ -z "$output" ]
+  [ -z "$(written)" ]
+  control
+}
+
+@test "every refusal neither blocks nor writes, for a quorum agent too" {
+  START=2020-01-01T10:00:00.700Z
+  for path in ../x.md .tasks/x/RD.md; do
+    transcript "$(printf 'Review.\nReport file: %s' "$path")" 'the reply'
+    run qstop;                                                       [ "$status" -eq 0 ]; [ -z "$output" ]
+  done
+  transcript $'Review.\nReport file: .tasks/x/out.md' 'the reply'
+  run qstop '{"cwd": null}';                                         [ "$status" -eq 0 ]; [ -z "$output" ]
+  run qstop "$(jq -n --arg c "$WORK/gone" '{cwd: $c}')";             [ "$status" -eq 0 ]; [ -z "$output" ]
+  run bash -c "echo 'not json' | '$HOOKS/save-report.sh'";           [ "$status" -eq 0 ]; [ -z "$output" ]
+  mkdir -p .tasks/dir
+  transcript $'Review.\nReport file: .tasks/dir' 'the reply'
+  run qstop;                                                         [ "$status" -eq 0 ]; [ -z "$output" ]
+  [ -z "$(written)" ]; [ ! -e ../x.md ]
+  control
+}
+
+@test "two agents' stops write two files; neither touches the other's marker" {
+  START=2020-01-01T10:00:00.700Z
+  transcript $'Review.\nReport file: .tasks/x/a1.md' 'one'
+  run qstop '{"stop_hook_active": true}'
+  old .tasks/x/a1.md.from-reply 10:00:00; old "$BATS_TEST_TMPDIR/ref" 10:00:00
+  T="$BATS_TEST_TMPDIR/agent-a2.jsonl"
+  transcript $'Review.\nReport file: .tasks/x/a2.md' 'two'
+  run qstop '{"agent_id": "a2", "stop_hook_active": true}'
+  [ "$status" -eq 0 ]; [ -z "$output" ]
+  [ "$(cat .tasks/x/a1.md)" = "one" ]; [ "$(cat .tasks/x/a2.md)" = "two" ]
+  [ "$(written)" = "$(printf '.tasks/x/%s\n' a1.md a1.md.from-reply a2.md a2.md.from-reply)" ]
+  [ -z "$(find .tasks/x/a1.md.from-reply -newer "$BATS_TEST_TMPDIR/ref")" ]
 }

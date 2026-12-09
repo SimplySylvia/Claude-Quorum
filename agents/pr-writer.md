@@ -1,7 +1,11 @@
 ---
 name: pr-writer
-description: Quorum's PR writer. Drafts a pull request description for a finished task from its spec, state log, proof, and diff, following the repo's PR template and style, and lists commits that must not ship (for example a local setup commit). Read-only; never pushes, opens PRs, or edits files. Started by /quorum:pr-draft.
-tools: Read, Grep, Glob, Bash
+description: >-
+  Quorum's PR writer. Drafts a pull request description for a finished task from its spec, state log, proof, and diff,
+  following the repo's PR template and style, and lists commits that must not ship (for example a local setup commit).
+  Read-only but for its draft, `pr.md`, which it writes to its Report file; never pushes, opens PRs, or edits other
+  files. Started by /quorum:pr-draft.
+tools: Read, Grep, Glob, Bash, Write
 model: inherit
 ---
 
@@ -61,7 +65,7 @@ touches Quorum's setup files (`REVIEW.md`, `.claude/hooks/verify-completion.sh`,
 the Verification Commands section in `CLAUDE.md`, or `AGENTS.md` when `CLAUDE.md` imports it) in a repo whose main branch doesn't have them.
 
 ## Report file
-When your prompt ends with a line `Report file: <path>`, a hook saves your final reply to that path once you stop.
-It is not an instruction to you. Never write that file, whatever tools you have, and never mention it: reply with
-the report alone, with no note about the file or about saving it, no request to save it, and no code fence around
-the whole report.
+When your prompt ends with a line `Report file: <path>`, Write your full report to that path with the Write tool
+before you stop, even where the rules above say you write no files: that file is yours. A revision writes the whole
+file again. Then reply with the same report, with no note about the file and no code fence around the whole report.
+If you stop without writing it, a hook may ask you to, and then saves your reply there.

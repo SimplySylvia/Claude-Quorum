@@ -23,9 +23,17 @@
 # user approves the plan, or one the user unlocked.
 #
 # In every session, it also keeps the researcher's Write inside the research folders: a researcher reads untrusted
-# web pages, so it may write only .tasks/<slug>/research/ and .tasks/research-<slug>/, never the repo.
+# web pages, so it may write only .tasks/<slug>/research/, .tasks/research-<slug>/ and its task's
+# .tasks/<slug>/research.md, never the rest of the repo.
 #
-# Anything else, and any failure to tell, exits 0 at once. Bash 3.2 compatible.
+# In every session, the 13 agents that write a report (quorum:code-reviewer, pattern-auditor, docs-auditor,
+# verifier-voter, security-reviewer, a11y-auditor, spec-reviewer, prover, blind-user, friction-triager, planner,
+# pr-writer and source-verifier) may Write only their own report, in their own task's (or map's) report folders:
+# the rows in report-scope.sh. A path outside every one of their folders is blocked before any lookup, by string
+# tests alone; for them a failure to tell blocks too. A refusal names the folders they may write in (report_where).
+# An allowed Write still meets the rules above.
+#
+# Anything else (but for the agents above), and any failure to tell, exits 0 at once. Bash 3.2 compatible.
 set -uo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -36,27 +44,59 @@ BIN="$HERE/../bin"
 . "$HERE/task-context.sh"
 # shellcheck source=libexec/git-probe.sh
 . "$HERE/../libexec/git-probe.sh"
+# shellcheck source=hooks/report-scope.sh
+. "$HERE/report-scope.sh"
 
 input=$(cat 2>/dev/null || true)
 tool=$(printf '%s' "$input" | jq -r '.tool_name // empty' 2>/dev/null) || exit 0
 case "$tool" in Edit|Write|NotebookEdit|Bash) ;; *) exit 0 ;; esac
 cwd=$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null)
 if [ -n "$cwd" ] && [ -d "$cwd" ]; then cd "$cwd" 2>/dev/null || exit 0; fi
+agent=$(printf '%s' "$input" | jq -r '.agent_type // empty' 2>/dev/null) || agent=''
 
-if [ "$(printf '%s' "$input" | jq -r '.agent_type // empty' 2>/dev/null)" = "quorum:researcher" ] && [ "$tool" = Write ]; then
-  path=$(printf '%s' "$input" | jq -r '.tool_input.file_path // empty')
-  path=${path//\\//}  # on Windows the tool gives an absolute path with backslashes
-  case "$path" in
-    *..*) ;;
-    .tasks/research-*/*|*/.tasks/research-*/*|.tasks/*/research/*|*/.tasks/*/research/*) exit 0 ;;
-  esac
-  echo "BLOCKED BY QUORUM: the researcher writes only its findings, under .tasks/<slug>/research/ or .tasks/research-<slug>/, not $path." >&2
+# report_block LINE2: a report-writing agent's Write that isn't its own report.
+report_block() {
+  local not="not $path"
+  [ -n "$path" ] || not="but this Write gave no file_path"
+  if [ "$agent" = quorum:researcher ]; then
+    echo "BLOCKED BY QUORUM: quorum:researcher writes only its findings, under .tasks/<slug>/research/ or" \
+      ".tasks/research-<slug>/, or its task's .tasks/<slug>/research.md, $not." >&2
+  else
+    echo "BLOCKED BY QUORUM: $agent writes only its own report, in its own task's report folders, $not." >&2
+    echo "It may write under: $(report_where "$agent")." >&2
+  fi
+  echo "$1" >&2
   exit 2
+}
+
+report=0
+if [ "$tool" = Write ] && report_rows "$agent"; then
+  report=1
+  path=$(printf '%s' "$input" | jq -r '.tool_input.file_path // empty' 2>/dev/null) || path=''
+  path=${path//\\//}  # on Windows the tool gives an absolute path with backslashes
+  if [ "$agent" = quorum:researcher ]; then
+    case "$path" in
+      *..*) ;;
+      .tasks/research-*/*|*/.tasks/research-*/*|.tasks/*/research/*|*/.tasks/*/research/*) exit 0 ;;
+    esac
+  fi
+  if ! report_shape_ok "$agent" "$path"; then
+    [ -n "$path" ] || report_block "Write it again with file_path set to the report's path."
+    report_block "That path is outside every report folder of $agent."
+  fi
 fi
 
 quorum_git_probe
 task_session "$input" "$BIN"
 task_context "$BIN"
+if [ "$report" = 1 ]; then
+  session=$(printf '%s' "$input" | jq -r '.session_id // empty' 2>/dev/null) || session=''
+  if ! report_write_allowed "$agent" "$path" "$session"; then
+    if [ -n "$REPORT_OWN" ]; then report_block "Its own task here: $REPORT_OWN."
+    else report_block "It has no own task: no task of its own resolves here."
+    fi
+  fi
+fi
 task=$TASK_SLUG; [ -n "$task" ] || exit 0
 status=$(task_state "$task" get status 2>/dev/null) || exit 0
 case "$status" in BUILDING|IN_REVIEW) ;; *) exit 0 ;; esac

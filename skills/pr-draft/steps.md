@@ -17,18 +17,19 @@ another, the task's branch is checked out in its own git worktree: call `EnterWo
 the writer reads that branch and the push commands run from it. There, run one simple command per Bash call:
 Claude Code refuses a command it can't show stays inside the worktree.
 
-**Reports.** Where a step says `Report file: <path>`, a hook saves that agent's report there, so you don't retype
-it. Before you start the agent, `rm -f <path>`. Make `Report file: <path>` the last line of its prompt, on a line of
-its own with nothing before it and the path bare (no backticks or quotes, and no `//`); the path is the relative one
-you would save to yourself, under `.tasks/` of the folder you work in (the main working tree, or the task's own
-worktree). Just before it, on a line of its own, put these words as they are: "A hook saves your final reply to the
-file named on the next line. Don't write that file and don't mention it: reply with the report alone, with no note
-about saving it and no code fence around the whole report." The two lines go together: a step that names a prompt's
-`Report file:` line means both. The hook runs a second or two after the report reaches you, so when the agent has
-handed back, wait for the file to be there and not empty: check `test -s <path>` about once a second, for up to 10
-seconds. If it still isn't (an older Claude Code, or the hook is off), save the reply verbatim to that path
-yourself. An agent you ask again without starting it anew saves over the same file: remove the file before you ask,
-and wait the same way.
+**Reports.** Where a step says `Report file: <path>`, the agent writes its report to that path itself, so you don't
+retype it. Before you start the agent, and before you ask it again, `rm -f <path> <path>.from-reply`. Make
+`Report file: <path>` the last line of its prompt, on a line of its own with nothing before it and the path bare (no
+backticks or quotes, and no `//`); the path is the relative one you would save to yourself, under `.tasks/` of the
+folder you work in (the main working tree, or the task's own worktree). Just before it, on a line of its own, put
+these words as they are: "Write your full report with the Write tool to the file named on the next line, then reply
+with the same report, with no note about the file and no code fence around the whole report." The two lines go
+together: a step that names a prompt's `Report file:` line means both. If the agent stops without writing the file,
+a hook asks it once to write it, and then saves its reply there with an empty `<path>.from-reply` beside it. That
+can take a second or two after the report reaches you, so when the agent has handed back, wait for the file to be
+there and not empty: check `test -s <path>` about once a second, for up to 10 seconds. If it still isn't (an older
+Claude Code, or the hook is off), save the reply verbatim to that path yourself. To ask an agent again without
+starting it anew, do it the same way: remove both files first, then wait.
 
 1. **Check the status.** `quorum-state --task <slug> get status` must be `READY` or `AWAITING-HUMAN`. Otherwise
    say which command comes next (`pipeline-laws` has the stage map) and stop.
@@ -146,8 +147,8 @@ and wait the same way.
    Check that both are there and not empty (`test -s .tasks/<slug>/pr.md`, then `test -s .tasks/<slug>/pr-body.md`)
    before going on. An empty `pr-body.md` means the saved reply has no line that is `---` alone (a trailing space,
    or no such line): don't go on with an empty description, since `gh pr create --body-file` would open a PR without
-   one. Ask the PR writer again for its format, with `---` alone on the line before the description (remove `pr.md`
-   first, as **Reports.** says), and run the command again. Show the reply.
+   one. Ask the PR writer again for its format, with `---` alone on the line before the description (remove `pr.md` and
+   `pr.md.from-reply` first, as **Reports.** says), and run the command again. Show the reply.
 7. **Next steps for the user,** without running them:
    - If commits are listed under "Drop before merging", give the exact command to remove them (for example
      `git rebase --onto <sha> <sha>^`, or an interactive rebase they run themselves), and say to rerun the fast

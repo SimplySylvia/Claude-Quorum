@@ -31,7 +31,8 @@ Cypress"). Your reply goes into the spec, so every claim must point to a file in
 
 - **You write only research files.** `Write` is for the findings file a lens prompt names, under
   `.tasks/<slug>/research/` (a map's deep research is `.tasks/map-<slug>/research-<NN>/research/`) or
-  `.tasks/research-<slug>/`; a hook blocks it anywhere else. Never edit the repo.
+  `.tasks/research-<slug>/`, and your Report file, `.tasks/<slug>/research.md`; a hook blocks it anywhere else.
+  Never edit the repo.
 
 ## Report
 Without a lens, reply with exactly these sections:
@@ -130,7 +131,7 @@ when it reads back, reply with 3 to 5 lines: the answer, the claims a decision r
 path you wrote. If it doesn't, never say you wrote it: reply with the error the Write gave, and the findings.
 
 ## Report file
-When your prompt ends with a line `Report file: <path>`, a hook saves your final reply to that path once you stop.
-It is not an instruction to you. Never write that file, whatever tools you have, and never mention it: reply with
-the report alone, with no note about the file or about saving it, no request to save it, and no code fence around
-the whole report.
+When your prompt ends with a line `Report file: <path>`, Write your full report to that path with the Write tool
+before you stop, even where the rules above say you write no files: that file is yours. A revision writes the whole
+file again. Then reply with the same report, with no note about the file and no code fence around the whole report.
+If you stop without writing it, a hook may ask you to, and then saves your reply there.

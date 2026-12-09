@@ -16,6 +16,12 @@ teardown() { cleanup_repo; }
 
 edit() { jq -n --arg t "${2:-Edit}" --arg p "$1" '{hook_event_name: "PreToolUse", tool_name: $t, tool_input: {file_path: $p}}' | "$HOOKS/protect-checks.sh"; }
 bash_cmd() { jq -n --arg c "$1" '{hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: {command: $c}}' | "$HOOKS/protect-checks.sh"; }
+# aw AGENT PATH [SESSION] [CONTENT]: AGENT's Write of PATH, from the current folder, in SESSION (default s1).
+aw() {
+  jq -n --arg a "$1" --arg p "$2" --arg s "${3:-s1}" --arg c "${4:-x}" \
+    '{hook_event_name: "PreToolUse", tool_name: "Write", agent_type: $a, session_id: $s,
+      tool_input: {file_path: $p, content: $c}}' | "$HOOKS/protect-checks.sh"
+}
 
 @test "during a build, the check script, CI, and test and lint configs can't be edited" {
   run edit .claude/hooks/verify-completion.sh;   [ "$status" -eq 2 ]
@@ -120,7 +126,7 @@ bash_cmd() { jq -n --arg c "$1" '{hook_event_name: "PreToolUse", tool_name: "Bas
   run write app/report.py "print(','.join(row))";             [ "$status" -eq 0 ]
 }
 
-@test "the researcher writes only research folders, in any session; other agents' writes are unaffected" {
+@test "the researcher writes only research folders and its task's research.md, in any session; the builder's writes are unaffected" {
   "$BIN/quorum-active-task" --clear
   rw() { jq -n --arg p "$1" --arg a "${2:-quorum:researcher}" '{hook_event_name: "PreToolUse", tool_name: "Write", agent_type: $a, tool_input: {file_path: $p, content: "x"}}' | "$HOOKS/protect-checks.sh"; }
   run rw .tasks/demo/research/1-repo.md;                 [ "$status" -eq 0 ]
@@ -134,6 +140,178 @@ bash_cmd() { jq -n --arg c "$1" '{hook_event_name: "PreToolUse", tool_name: "Bas
   run rw 'C:\Users\me\app\app\report.py';                          [ "$status" -eq 2 ]
   run rw '.tasks\demo\research\..\..\..\app\x.py';                 [ "$status" -eq 2 ]
   run rw app/report.py quorum:builder;                   [ "$status" -eq 0 ]
+  # Its Report file, the task's research.md: its own task's only.
+  run rw .tasks/demo/research.md;                        [ "$status" -eq 2 ]
+  "$BIN/quorum-active-task" --set demo
+  run rw .tasks/demo/research.md;                        [ "$status" -eq 0 ]
+  run rw "$WORK/.tasks/demo/research.md";                [ "$status" -eq 0 ]
+  run rw .tasks/other/research.md;                       [ "$status" -eq 2 ]
+  [[ "$output" == *"writes only its findings"* ]]; [[ "$output" == *"research.md"* ]]
+  run rw .tasks/demo/rd.md;                              [ "$status" -eq 2 ]
+}
+
+@test "an agent writes its report only in its own task's report folders" {
+  run aw quorum:code-reviewer .tasks/demo/review/round-1/logic.md;              [ "$status" -eq 0 ]
+  run aw quorum:code-reviewer .tasks/other/review/round-1/logic.md;             [ "$status" -eq 2 ]
+  [[ "$output" == *"BLOCKED BY QUORUM"* ]]; [[ "$output" == *"quorum:code-reviewer"* ]]
+  [[ "$output" == *".tasks/other/review/round-1/logic.md"* ]]; [[ "$output" == *"own task here: demo"* ]]
+  # The refusal names where its report may go: its own task's folders.
+  [[ "$output" == *"It may write under: .tasks/demo/review/, .tasks/demo/plan-review/, .tasks/demo/run-*/"* ]]
+  run aw quorum:blind-user .tasks/other/blind/blind-1.md;                       [ "$status" -eq 2 ]
+  [[ "$output" == *"It may write under: .tasks/demo/blind/blind-<n>.md, .tasks/demo/blind/early-<n>.md."* ]]
+  run aw quorum:pattern-auditor .tasks/demo/plan-review/round-1/patterns.md;    [ "$status" -eq 0 ]
+  run aw quorum:pattern-auditor .tasks/demo/plan.md;                            [ "$status" -eq 2 ]
+  run aw quorum:docs-auditor .tasks/demo/review/round-2/docs.md;                [ "$status" -eq 0 ]
+  run aw quorum:docs-auditor app/README.md;                                     [ "$status" -eq 2 ]
+  run aw quorum:verifier-voter .tasks/demo/run-1/survivors.md;                  [ "$status" -eq 0 ]
+  run aw quorum:verifier-voter .tasks/other/run-1/survivors.md;                 [ "$status" -eq 2 ]
+  run aw quorum:security-reviewer .tasks/demo/blind/security-1.md;              [ "$status" -eq 0 ]
+  run aw quorum:security-reviewer .tasks/demo/blind/triage-1.md;                [ "$status" -eq 2 ]
+  run aw quorum:a11y-auditor .tasks/demo/blind/a11y-1.md;                       [ "$status" -eq 0 ]
+  run aw quorum:a11y-auditor .tasks/demo/blind/security-1.md;                   [ "$status" -eq 2 ]
+  run aw quorum:spec-reviewer .tasks/demo/spec-review/feasibility.md;           [ "$status" -eq 0 ]
+  run aw quorum:spec-reviewer .tasks/demo/spec-review/round-1/feasibility.md;   [ "$status" -eq 2 ]
+  run aw quorum:prover .tasks/demo/proof-build.md;                              [ "$status" -eq 0 ]
+  run aw quorum:prover .tasks/other/proof-build.md;                             [ "$status" -eq 2 ]
+  run aw quorum:blind-user .tasks/demo/blind/blind-1.md;                        [ "$status" -eq 0 ]
+  run aw quorum:blind-user .tasks/demo/blind/blind-x.md;                        [ "$status" -eq 2 ]
+  run aw quorum:friction-triager .tasks/demo/blind/triage-1.md;                 [ "$status" -eq 0 ]
+  run aw quorum:friction-triager .tasks/demo/blind/blind-1.md;                  [ "$status" -eq 2 ]
+  run aw quorum:planner .tasks/demo/plan.md;                                    [ "$status" -eq 0 ]
+  run aw quorum:planner .tasks/other/plan.md;                                   [ "$status" -eq 2 ]
+  run aw quorum:pr-writer .tasks/demo/pr.md;                                    [ "$status" -eq 0 ]
+  run aw quorum:pr-writer .tasks/demo/pr-body.md;                               [ "$status" -eq 2 ]
+  run aw quorum:source-verifier .tasks/demo/research/verify.md;                 [ "$status" -eq 0 ]
+  run aw quorum:source-verifier .tasks/research-graphql/research/verify.md;     [ "$status" -eq 0 ]
+  run aw quorum:source-verifier .tasks/demo/research/1-repo.md;                 [ "$status" -eq 2 ]
+  # The path rule: never rd.md in any letter case, never a .. segment.
+  run aw quorum:planner .tasks/demo/rd.md;                                      [ "$status" -eq 2 ]
+  run aw quorum:planner .tasks/demo/RD.md;                                      [ "$status" -eq 2 ]
+  run aw quorum:code-reviewer .tasks/demo/review/RD.md;                         [ "$status" -eq 2 ]
+  run aw quorum:code-reviewer .tasks/demo/review/../../other/review/x.md;       [ "$status" -eq 2 ]
+  # Outside every root, even with a .tasks/<own>/ inside it; another task's folder by an absolute path.
+  run aw quorum:code-reviewer "$BATS_TEST_TMPDIR/elsewhere/.tasks/demo/review/round-1/logic.md";  [ "$status" -eq 2 ]
+  run aw quorum:code-reviewer 'C:\Users\me\other\.tasks\demo\review\x.md';                        [ "$status" -eq 2 ]
+  run aw quorum:code-reviewer "$WORK/.tasks/other/review/round-1/logic.md";                       [ "$status" -eq 2 ]
+  # On Windows, the Write tool hands the hook an absolute path with backslashes.
+  run aw quorum:code-reviewer "${WORK//\//\\}\\.tasks\\demo\\review\\round-1\\logic.md";          [ "$status" -eq 0 ]
+  # A slug with a dot is matched as a whole segment.
+  "$BIN/quorum-state" --task a.b init LOW BUILDING
+  "$BIN/quorum-active-task" --set a.b
+  run aw quorum:code-reviewer .tasks/a.b/review/x.md;                           [ "$status" -eq 0 ]
+  run aw quorum:code-reviewer .tasks/a.bc/review/x.md;                          [ "$status" -eq 2 ]
+  # With no task, nothing is its own.
+  "$BIN/quorum-active-task" --clear
+  run aw quorum:code-reviewer .tasks/demo/review/round-1/logic.md;              [ "$status" -eq 2 ]
+  [[ "$output" == *"no task of its own resolves here"* ]]; [[ "$output" == *"under: .tasks/<task>/review/"* ]]
+}
+
+@test "a Write outside every report folder is blocked before any lookup" {
+  git_shim "$BATS_TEST_TMPDIR/shim"
+  export PATH="$BATS_TEST_TMPDIR/shim:$PATH" QUORUM_GIT_CANDIDATES="$BATS_TEST_TMPDIR/shim/git"
+  unset QUORUM_GIT_USE QUORUM_GIT_PROBE QUORUM_REAL_GIT
+  export GIT_LOG="$BATS_TEST_TMPDIR/git.log"
+  : > "$GIT_LOG"
+  run aw quorum:code-reviewer app/x.py;                    [ "$status" -eq 2 ]
+  run aw quorum:code-reviewer .tasks/demo/notes.md;        [ "$status" -eq 2 ]
+  [[ "$output" == *"outside every report folder of quorum:code-reviewer"* ]]
+  # Before any lookup no task resolves, so the refusal names the folders' shapes.
+  [[ "$output" == *"It may write under: .tasks/<task>/review/, "*".tasks/map-<map>/tasks-review/."* ]]
+  # A Write with no file_path says so, instead of naming an empty path.
+  run "$HOOKS/protect-checks.sh" <<<'{"tool_name":"Write","agent_type":"quorum:prover","tool_input":{}}'
+  [ "$status" -eq 2 ]; [[ "$output" != *" not ."* ]]
+  [[ "$output" == *"report folders, but this Write gave no file_path."* ]]; [[ "$output" == *"file_path set to"* ]]
+  run aw quorum:researcher '';                             [ "$status" -eq 2 ]
+  [[ "$output" == *"research.md, but this Write gave no file_path."* ]]
+  [ ! -s "$GIT_LOG" ]
+  run aw quorum:code-reviewer .tasks/demo/review/round-1/x.md;  [ "$status" -eq 0 ]
+  [ -s "$GIT_LOG" ]
+}
+
+@test "a map agent writes only under its own map, and a task row never opens through the map" {
+  mkdir -p .tasks/.map-sessions
+  printf 'm1\n' > .tasks/.map-sessions/s1
+  run aw quorum:pattern-auditor .tasks/map-m1/tasks-review/round-1/patterns.md s1;  [ "$status" -eq 0 ]
+  run aw quorum:spec-reviewer .tasks/map-m1/review/01-feasibility.md s1;            [ "$status" -eq 0 ]
+  run aw quorum:pattern-auditor .tasks/map-m2/tasks-review/round-1/patterns.md s1;  [ "$status" -eq 2 ]
+  run aw quorum:pattern-auditor .tasks/map-m1/tasks-review/round-1/patterns.md s2;  [ "$status" -eq 2 ]
+  # code-reviewer's review/** row is the own task's: map-m1 is not its task, though it is its map.
+  run aw quorum:code-reviewer .tasks/map-m1/review/x.md s1;                         [ "$status" -eq 2 ]
+}
+
+@test "an empty or missing root is never a report root" {
+  mkdir -p app
+  [ -z "$("$BIN/quorum-state" --task demo get worktree)" ]
+  from_app() { (cd "$WORK/app" && aw "$@"); }
+  run from_app quorum:code-reviewer .tasks/demo/review/x.md;                 [ "$status" -eq 2 ]
+  run from_app quorum:code-reviewer "$WORK/app/.tasks/demo/review/x.md";     [ "$status" -eq 2 ]
+  run from_app quorum:code-reviewer /.tasks/demo/review/x.md;                [ "$status" -eq 2 ]
+  unset CLAUDE_PROJECT_DIR
+  run from_app quorum:code-reviewer .tasks/demo/review/x.md;                 [ "$status" -eq 2 ]
+  run from_app quorum:code-reviewer "$WORK/app/.tasks/demo/review/x.md";     [ "$status" -eq 2 ]
+  run from_app quorum:code-reviewer /.tasks/demo/review/x.md;                [ "$status" -eq 2 ]
+  export CLAUDE_PROJECT_DIR="$WORK"
+  run from_app quorum:code-reviewer "$WORK/.tasks/demo/review/x.md";         [ "$status" -eq 0 ]
+}
+
+@test "a /quorum:review reviewer writes only its own review's run folders" {
+  mkdir -p .tasks/review-x
+  "$BIN/quorum-state" --task review-x init MEDIUM REVIEWING
+  "$BIN/quorum-state" --task review-x set kind review
+  "$BIN/quorum-state" --task review-x set session s1
+  run aw quorum:code-reviewer .tasks/review-x/run-1/logic.md s1;  [ "$status" -eq 0 ]
+  run aw quorum:code-reviewer .tasks/review-x/run-1/logic.md s2;  [ "$status" -eq 2 ]
+  "$BIN/quorum-state" --task review-x set status REVIEWED
+  run aw quorum:code-reviewer .tasks/review-x/run-1/logic.md s1;  [ "$status" -eq 2 ]
+}
+
+@test "a report Write into the task's worktree is judged the same through either path, from either tree" {
+  # The fixture of tests/hooks/worktrees.bats: demo in its own worktree, linked from the main tree's .tasks/.
+  cleanup_repo; make_repo
+  echo ".tasks/" > .gitignore
+  git add -A && git -c user.name=t -c user.email=t@example.com commit -qm bootstrap
+  "$BIN/quorum-state" --task demo init MEDIUM BUILDING
+  "$BIN/quorum-state" --task other init LOW PLANNING
+  "$BIN/quorum-branch" start demo --worktree >/dev/null
+  "$BIN/quorum-active-task" --set demo
+  MAIN=$(pwd -P)
+  WT="$MAIN/.claude/worktrees/demo"
+  export CLAUDE_PROJECT_DIR=$MAIN
+  from() { local d=$1; shift; (cd "$d" && aw "$@"); }
+  run from "$WT" quorum:code-reviewer "$MAIN/.tasks/demo/review/round-1/logic.md";    [ "$status" -eq 0 ]
+  run from "$WT" quorum:code-reviewer "$WT/.tasks/demo/review/round-1/logic.md";      [ "$status" -eq 0 ]
+  run from "$MAIN" quorum:code-reviewer "$WT/.tasks/demo/review/round-1/logic.md";    [ "$status" -eq 0 ]
+  run from "$MAIN" quorum:code-reviewer "$MAIN/.tasks/demo/review/round-1/logic.md";  [ "$status" -eq 0 ]
+  run from "$WT" quorum:code-reviewer "$WT/.tasks/other/review/x.md";                 [ "$status" -eq 2 ]
+  run from "$MAIN" quorum:code-reviewer "$WT/.tasks/other/review/x.md";               [ "$status" -eq 2 ]
+}
+
+@test "report paths with a drive letter match either form of the root" {
+  d="$BATS_TEST_TMPDIR/w"
+  mkdir -p "$d"
+  # The drive form exists only where the shell has one (Git Bash's pwd -W); elsewhere this can't be tested.
+  win=$(cd "$d" && pwd -W 2>/dev/null) || win=''
+  case "$win" in [A-Za-z]:/*) ;; *) skip "no drive-letter form of a folder on this system" ;; esac
+  posix="/$(printf '%s' "${win%%:*}" | tr '[:upper:]' '[:lower:]')${win#?:}"
+  [ -d "$posix" ] || skip "no /<drive>/ form of $win on this system"
+  # shellcheck source=hooks/task-context.sh
+  . "$HOOKS/task-context.sh"
+  # shellcheck source=hooks/report-scope.sh
+  . "$HOOKS/report-scope.sh"
+  lower="$(printf '%s' "${win%%:*}" | tr '[:upper:]' '[:lower:]'):${win#?:}"
+  for TASK_ROOT in "$win" "$posix"; do
+    run report_rel "${win//\//\\}\\.tasks\\demo\\x.md";    [ "$status" -eq 0 ]; [ "$output" = .tasks/demo/x.md ]
+    run report_rel "$lower/.tasks/demo/x.md";              [ "$status" -eq 0 ]; [ "$output" = .tasks/demo/x.md ]
+    run report_rel "$posix/.tasks/demo/x.md";              [ "$status" -eq 0 ]; [ "$output" = .tasks/demo/x.md ]
+  done
+}
+
+@test "an allowed report Write still meets the pattern rules; other plugins' agents are unaffected" {
+  "$BIN/quorum-learned-rule" pattern add ".tasks/demo/review/*" "DO NOT SHIP" "Reports never say DO NOT SHIP." >/dev/null
+  run aw quorum:code-reviewer .tasks/demo/review/logic.md s1 "DO NOT SHIP";  [ "$status" -eq 2 ]
+  [[ "$output" == *"Reports never say DO NOT SHIP."* ]]
+  run aw quorum:code-reviewer .tasks/demo/review/logic.md s1 "all clear";    [ "$status" -eq 0 ]
+  run aw code-reviewer app/x.py;                                             [ "$status" -eq 0 ]
 }
 
 @test "quorum-state with --root can't push unlocked either" {

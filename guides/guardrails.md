@@ -107,11 +107,14 @@
   doesn't change, or on a line with a lint-ignore comment that the diff did not add or change. It keeps
   `[PRE-EXISTING]` ones, and says why for each drop.
 - **Hard caps.** At most 3 review rounds, then `HALTED` with a post-mortem and two redesign options.
-- **Quiet outside a task.** Apart from the secret guard and the report hook, the hooks do nothing unless a task is
-  building, in review, or escalated, a blind test is running, or the session is running `/quorum:run` or working on
-  a map. The report hook runs when any agent stops, task or no task: if the agent's prompt has a `Report file:`
-  line, it writes the agent's report to that one file under `.tasks/`, and does nothing else. It never writes
-  `rd.md`, `eval.md`, `state.md`, or a path with a part that starts or ends with a dot, and it never blocks a stop.
+- **Quiet outside a task.** Apart from the secret guard, the report hook and the limit on agents' Writes, the hooks do
+  nothing unless a task is building, in review, or escalated, a blind test is running, or the session is running
+  `/quorum:run` or working on a map. In every session, `protect-checks` lets a Quorum agent Write only its own report,
+  in its own task's report folders. The report hook runs when any agent stops, task or no task: if the agent's prompt
+  has a `Report file:` line, it keeps the report the agent wrote to that file under `.tasks/`. If the agent didn't write
+  one, the hook blocks its stop once to ask for it (never the builder's), then saves the reply there with a
+  `.from-reply` marker. It never writes `rd.md`, `eval.md` or `state.md`, or a path with a part that starts or ends with
+  a dot.
 - **Asks before writing** to `CLAUDE.md`, `AGENTS.md`, `REVIEW.md`, or your global `~/.claude/CLAUDE.md`, with a
   diff first.
 - **Local data only.** Blind tests and `eval.md` checks use local, temporary, or synthetic data, never production.
@@ -129,6 +132,10 @@
 - **The blind guard is a safeguard, not a sandbox.** The blind user can't read `.tasks/`, `CLAUDE.md`, `AGENTS.md`,
   `.claude/CLAUDE.md` or `REVIEW.md`, in any letter case. It blocks reading source, but running a script that reads
   source gets through, because running code is how a user runs the app.
+- **The report guard covers the Write tool, while hooks run.** It doesn't hold when hooks are off
+  (`disableAllHooks`, or the plugin's hooks not loaded), for an agent that writes from Bash, or for a symlink inside
+  the agent's own report folder, which is followed. A hook that times out lets the call through; a path outside
+  every report folder is blocked before any lookup, so only a report-shaped path can get through that way.
 - **Agents add up.** A MEDIUM or HIGH round runs 4–6 reviewers, a voter, and a builder, for up to 3 rounds, after
   research, two spec reviewers, and up to 2 plan-review rounds. On a map, a code question adds a facts researcher
   and a decision check, and the hand-off adds 2 to 3 reviewers and the voter. See [Models](how-it-works.md#models) for choosing
