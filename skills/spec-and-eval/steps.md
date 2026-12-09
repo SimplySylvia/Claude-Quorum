@@ -163,7 +163,9 @@ LOW only with `--research`. `--no-research` skips it, and so does the fast path 
    > `CLAUDE.md` and `REVIEW.md` first, and `.tasks/<slug>/history.md` if it has anything: what went wrong in this
    > repo before.
 
-3. Report file: `.tasks/<slug>/research.md`. Show the user the options and the recommendation, and
+3. Report file: `.tasks/<slug>/research.md`. Check it with
+   `quorum-report-check research .tasks/<slug>/research.md`, once more on a failure, as **Reports.** says. This is a
+   gate: show the user the file in full, with the options and the recommendation, and
    ask which approach the spec should take, as a grilling round: the approach (the recommendation first), plus each
    item under the research's **Assumptions to confirm**, each with what you'd assume. A confirmed assumption can
    become a requirement or an edge case; one the user rejects or leaves open never goes into the spec as fact.
@@ -226,7 +228,10 @@ LOW only with `--research`. `--no-research` skips it, and so does the fast path 
    > `.tasks/<slug>/decisions.md` if they exist.
 
 3. Report file: `.tasks/<slug>/spec-review/feasibility.md` for the Feasibility Critic, and
-   Report file: `.tasks/<slug>/spec-review/improver.md` for the Spec Improver.
+   Report file: `.tasks/<slug>/spec-review/improver.md` for the Spec Improver. Check each with
+   `quorum-report-check review .tasks/<slug>/spec-review/feasibility.md` and
+   `quorum-report-check review .tasks/<slug>/spec-review/improver.md`, starting a reviewer whose file fails once
+   more with the same prompt, as **Reports.** says; a second failure stops the spec review, naming the reviewer.
 4. Fix every `[IMPORTANT]` in `rd.md` or `eval.md`, or ask the user about any you think is wrong. Apply the
    `[NIT]` suggestions you agree with. A finding only the user can settle (what a requirement should mean, whether
    something is in scope, a trade-off between two requirements) goes to them as one grilling round, with each

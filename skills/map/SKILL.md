@@ -142,7 +142,8 @@ When research only lays out options, the choice between them is a `grilling` tic
      > question for this repo: what's true, the options, and which you'd recommend. Use public sources and the repo
      > only; nothing private in a query.
 
-     Report file: `.tasks/map-<slug>/research/<NN>.md`, one per ticket.
+     Report file: `.tasks/map-<slug>/research/<NN>.md`, one per ticket. Check each with
+     `quorum-report-check research .tasks/map-<slug>/research/<NN>.md`, once more on a failure, as **Reports.** says.
    - **Each deep one,** after those have started: read `<plugin root>/skills/research/steps.md` and follow it with
      `<research dir>` = `.tasks/map-<slug>/research-<NN>/`, the ticket's question, and effort `quick` (`standard`
      when security rests on it). Its claims are checked against their sources, and its one gate asks you to approve
@@ -173,8 +174,10 @@ When research only lays out options, the choice between them is a `grilling` tic
      > Facts for a decision. Map `<slug>`, ticket <NN>: <the question>. The destination: <one line>. Read
      > `CLAUDE.md` first. Use public sources and the repo only; nothing private in a query.
 
-     Report file: `.tasks/map-<slug>/research/<NN>-facts.md`. A question about priorities, scope, or
-     what users want skips this. Then grill depth-first on this ticket's question only, as
+     Report file: `.tasks/map-<slug>/research/<NN>-facts.md`. Check it with
+     `quorum-report-check facts .tasks/map-<slug>/research/<NN>-facts.md`, once more on a failure, as **Reports.**
+     says. A question about priorities, scope, or what users want skips this. Then grill depth-first on this
+     ticket's question only, as
      `${CLAUDE_PLUGIN_ROOT}/skills/grilling/SKILL.md` says, citing the facts: questions that don't wait on them can
      go first. When you have the decision, [check it](#check-a-decision), then resolve with `user`, the decision as
      the gist, and in the answer the decision, the reasons, what it rules out, and the facts file if there is one.
@@ -211,7 +214,9 @@ Before a `grilling` or `prototype` ticket's decision is recorded, have it checke
    > Mode: decision. Persona: Feasibility Critic. Map `<slug>`, ticket <NN>. Check the decision in
    > `.tasks/map-<slug>/review/<NN>-decision.md` against the code and `.tasks/map-<slug>/map.md`.
 
-   Report file: `.tasks/map-<slug>/review/<NN>-feasibility.md`.
+   Report file: `.tasks/map-<slug>/review/<NN>-feasibility.md`. Check it with
+   `quorum-report-check review .tasks/map-<slug>/review/<NN>-feasibility.md`, once more on a failure, as
+   **Reports.** says; a second failure stops before the decision is recorded.
 3. If it reports an `[IMPORTANT]`, take each to the user as one grilling round, with the change you recommend: keep
    the decision as it is, change it, or reopen an earlier decision it contradicts ([Revise a
    decision](#revise-a-decision)). Apply the `[NIT]`s you agree with to the wording. The user's answer is final: you
@@ -265,7 +270,10 @@ The map is cleared: every ticket is resolved or out of scope, and nothing is lef
    > task starts. Read `CLAUDE.md`, `REVIEW.md`, and `.tasks/map-<slug>/map.md` first.
 
    Report file: `.tasks/map-<slug>/tasks-review/round-<N>/<file>`, one per reviewer, with `<file>` from the table.
-   When all are saved, make `candidates.md` in that folder from the saved files with a command, not from the replies:
+   Check each with `quorum-report-check review .tasks/map-<slug>/tasks-review/round-<N>/<file>`, starting a reviewer
+   whose file fails once more with the same prompt, as **Reports.** says; a second failure stops the review, naming
+   the reviewer. When all have passed, make `candidates.md` in that folder from the saved files with a command, not
+   from the replies:
    `awk 1 <the saved files, in the table's order> > candidates.md` (`awk 1`, not `cat`: a saved report may end without a
    newline). Then start `quorum:verifier-voter` with:
 
@@ -273,7 +281,9 @@ The map is cleared: every ticket is resolved or out of scope, and nothing is lef
    > Read `REVIEW.md`, `.tasks/map-<slug>/map.md`, and `.tasks/map-<slug>/tasks.md`, check each finding against the
    > breakdown and the code it names, and vote.
 
-   Report file: `.tasks/map-<slug>/tasks-review/round-<N>/votes.md`, then `quorum-findings cap <nit_cap> votes.md > survivors.md`.
+   Report file: `.tasks/map-<slug>/tasks-review/round-<N>/votes.md`. Check it with
+   `quorum-report-check review .tasks/map-<slug>/tasks-review/round-<N>/votes.md`; a second failure stops as the
+   reviewers' does, naming the voter. Then `quorum-findings cap <nit_cap> votes.md > survivors.md`.
 4. **Grill the breakdown,** in one round: each surviving `[IMPORTANT]` with the fix you recommend, plus whether the
    granularity is right, whether each blocking edge is real, and which tasks to merge or split. Revise until the user
    approves it, and run `quorum-map check` again. If the answers changed which tasks there are or what they wait on,

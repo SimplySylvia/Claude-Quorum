@@ -85,7 +85,9 @@ list it under **Remaining gaps** in the report, with the error it gave, and go o
 
    > Claims to check: <the `VERIFY` claims, `file#n`, one per line>. Pinned versions: <name version, ...>.
 
-   Report file: `<research dir>/research/verify.md`. `SUPPORTED` claims stand. `UNSUPPORTED` ones
+   Report file: `<research dir>/research/verify.md`. Check it with
+   `quorum-report-check verify <research dir>/research/verify.md`, once more on a failure, as **Reports.** says.
+   Then take the verdicts from its table. `SUPPORTED` claims stand. `UNSUPPORTED` ones
    are out. `WRONG VERSION` and `UNREACHABLE` ones stand only as unverified, and say so wherever they're used.
 3. `ASK` claims (assumptions) go to the user, listed in the report under **Assumptions to confirm**. They never go
    into a spec as fact.

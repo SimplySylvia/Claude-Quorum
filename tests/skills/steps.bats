@@ -309,7 +309,16 @@ skills/blind-test/steps.md|proof|.tasks/<slug>/proof-final.md
 skills/pr-draft/steps.md|proof|.tasks/<slug>/proof-final.md
 skills/pr-draft/steps.md|merged-base|.tasks/<slug>/proof-merge.md
 skills/pr-draft/steps.md|pr|.tasks/<slug>/pr.md
-skills/run/SKILL.md|proof|.tasks/<slug>/proof-final.md'
+skills/run/SKILL.md|proof|.tasks/<slug>/proof-final.md
+skills/spec-and-eval/steps.md|research|.tasks/<slug>/research.md
+skills/spec-and-eval/steps.md|review|.tasks/<slug>/spec-review/feasibility.md
+skills/spec-and-eval/steps.md|review|.tasks/<slug>/spec-review/improver.md
+skills/research/steps.md|verify|<research dir>/research/verify.md
+skills/map/SKILL.md|research|.tasks/map-<slug>/research/<NN>.md
+skills/map/SKILL.md|facts|.tasks/map-<slug>/research/<NN>-facts.md
+skills/map/SKILL.md|review|.tasks/map-<slug>/review/<NN>-feasibility.md
+skills/map/SKILL.md|review|.tasks/map-<slug>/tasks-review/round-<N>/<file>
+skills/map/SKILL.md|review|.tasks/map-<slug>/tasks-review/round-<N>/votes.md'
   while IFS='|' read -r f kind path; do
     [ -n "$f" ] || continue
     tr '\n' ' ' < "$REPO_ROOT/$f" | tr -s ' ' | grep -qF -- "quorum-report-check $kind $path" \
