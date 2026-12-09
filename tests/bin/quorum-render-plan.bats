@@ -2506,9 +2506,17 @@ PY
     dump_dom "$PAGE"
     dom_py "$DOM" "$fixture" <<PY
 $CHART_PY
-# Another arrow sampled along its path: every cubic at 400 points (its control points are not on it), and every H run
-# as a line, less the part the pill's own arrow runs along too (two back edges share a channel, so a pill on one
-# lies on both).
+import math
+# A pill may cross another arrow only when none of its own candidates clears every box, every pill placed before it
+# and every other arrow, each by 4 px (CH.pillClear), inside the view box and right of the lane names: the candidates
+# are its curve's points at t = .5, .4, .6, .3, .7, .2, .8, or its channel run's middle and then 24 px steps either way
+# while on the run, each rounded to a half. Another arrow is sampled along its path: every cubic at 400 points (its
+# control points are not on it), and every H run as a line, less the part the pill's own arrow runs along too (two
+# back edges share a channel, so a pill on one lies on both).
+def half(v):
+    return math.floor(2 * v + 0.5) / 2
+def grown(p, r):
+    return {"x": p["x"] - r, "y": p["y"] - r, "w": p["w"] + 2 * r, "h": p["h"] + 2 * r}
 def covers(p, seg, own):
     need(seg[0][1] == seg[1][1], "a straight run that is not an H run: %r" % seg)
     y = seg[0][1]
@@ -2520,25 +2528,61 @@ def covers(p, seg, own):
             a, b = min(o[0][0], o[1][0]), max(o[0][0], o[1][0])
             parts = [r for lo, hi in parts for r in ((lo, min(hi, a)), (max(lo, b), hi))]
     return any(hi > lo for lo, hi in parts)
+def at(s, t):
+    u = 1 - t
+    return tuple(u ** 3 * s[0][j] + 3 * u * u * t * s[1][j] + 3 * u * t * t * s[2][j] + t ** 3 * s[3][j] for j in (0, 1))
 def hidden(p, segs, own):
     for s in segs:
         if len(s) == 4:
-            for k in range(401):
-                t = k / 400
-                u = 1 - t
-                x, y = (u ** 3 * s[0][j] + 3 * u * u * t * s[1][j] + 3 * u * t * t * s[2][j] + t ** 3 * s[3][j] for j in (0, 1))
-                if p["x"] < x < p["x"] + p["w"] and p["y"] < y < p["y"] + p["h"]:
-                    return True
+            if any(p["x"] < x < p["x"] + p["w"] and p["y"] < y < p["y"] + p["h"] for x, y in (at(s, k / 400) for k in range(401))):
+                return True
         elif covers(p, s, own):
             return True
     return False
+def meets(a, b):
+    return a["x"] < b["x"] + b["w"] and b["x"] < a["x"] + a["w"] and a["y"] < b["y"] + b["h"] and b["y"] < a["y"] + a["h"]
+def candidates(e):
+    curves = [s for s in e["segs"] if len(s) == 4]
+    if len(curves) == 1:
+        return [tuple(half(v) for v in at(curves[0], t)) for t in (.5, .4, .6, .3, .7, .2, .8)]
+    run = e["segs"][2]
+    lo, hi, y = min(run[0][0], run[1][0]), max(run[0][0], run[1][0]), run[0][1]
+    mid = half((lo + hi) / 2)
+    out = [(mid, y)]
+    k = 24
+    while mid - k >= lo or mid + k <= hi:
+        out += [(x, y) for x in (mid - k, mid + k) if lo <= x <= hi]
+        k += 24
+    return out
+f = sys.argv[2]
+svg = byid("flow-chart")
+vb = [num(v) for v in svg.attrs["viewbox"].split()]
+left = max([num(t.attrs["x"]) + 8 * len(norm(t.text())) for t in svg.els("text") if "lane-name" in classes(t)] or [0])
 lanes, boxes, edges = chart("flow-chart")
 pilled = [e for e in edges if e["pill"]]
-need(len(pilled) >= 2, "%s: only %d pills" % (sys.argv[2], len(pilled)))
-for e in pilled:
+need(len(pilled) >= 2, "%s: only %d pills" % (f, len(pilled)))
+def others(e, p):
+    return [o["d"] for o in edges if o is not e and hidden(p, o["segs"], e["segs"])]
+def free(e, before, c):
     p = e["pill"]
-    hit = [o["d"] for o in edges if o is not e and hidden(p, o["segs"], e["segs"])]
-    need(not hit, "%s: the %r pill %r covers the arrows %r" % (sys.argv[2], p["label"], p, hit))
+    r = {"x": c[0] - p["w"] / 2, "y": c[1] - p["h"] / 2, "w": p["w"], "h": p["h"]}
+    return (vb[0] <= r["x"] and r["x"] + r["w"] <= vb[2] and vb[1] <= r["y"] and r["y"] + r["h"] <= vb[3] and r["x"] >= left
+            and not any(meets(grown(r, 4), b) for b in boxes) and not any(meets(grown(r, 4), q) for q in before)
+            and not others(e, grown(r, 4)))
+if f == "use_demo":
+    # The chart keeps the width it had before pills were kept off other arrows: no gap widens for one.
+    need(vb[2] <= 897, "%s: the How it works view box is %r wide, wider than 897" % (f, vb[2]))
+for k, e in enumerate(pilled):
+    p = e["pill"]
+    hit = others(e, p)
+    better = [c for c in candidates(e) if free(e, [q["pill"] for q in pilled[:k]], c)]
+    need(not hit or not better, "%s: the %r pill %r covers the arrows %r, though its candidates %r clear them" % (f, p["label"], p, hit, better))
+    # The two Frontend -> Backend pills: report.py export has a candidate off the GET arrow and takes it; the GET pill,
+    # 175 px wide on a curve beside it, has none at this width, so it is drawn across the report.py export arrow.
+    if f == "use_demo" and p["label"] == "report.py export":
+        need(better and not hit, "%s: the %r pill %r crosses the arrows %r, candidates clear of them %r" % (f, p["label"], p, hit, better))
+    if f == "use_demo" and p["label"].startswith("GET "):
+        need(not better, "%s: the %r pill has candidates %r clear of every other arrow" % (f, p["label"], better))
 PY
   done
 }
@@ -5081,17 +5125,18 @@ for p, e, (label, text, cross) in zip(c["pills"], labelled, want):
     need((r["rx"], r["height"], hexof(r["fill"]), hexof(r["stroke"])) == ("10", "20", "#0f1115", edge), "the %r pill rect %r" % (label, r))
     need((hexof(t["fill"]), t["fontSize"], t["fontWeight"]) == (fg, "11px", weight), "the %r pill text %r" % (label, t))
     need(float(r["width"]) == width(text), "the %r pill is %s wide, want %d" % (label, r["width"], width(text)))
-    # Centred on its curve: at (mx, (y1 + y2) / 2), mx being the x of both control points; but the GET pill, which
-    # there would sit across the report.py export arrow, at the next clear point of its curve (t = .4, .6, .3, .7, .2
-    # or .8, each rounded to a half).
+    # Centred on its curve: at (mx, (y1 + y2) / 2), mx being the x of both control points; but the report.py export
+    # pill, which there would sit across the GET arrow, at the next point of its curve clear of it (t = .4, .6, .3,
+    # .7, .2 or .8, each rounded to a half).
     curves = [s for s in path_segments(e["d"]) if len(s) == 4]
     need(len(curves) == 1, "the %r arrow %r is not a single curve" % (label, e["d"]))
     (_, (mx, y1), (_, y2), _) = curves[0]
     cx, cy = float(r["x"]) + float(r["width"]) / 2, float(r["y"]) + 10
     on = [tuple(math.floor(2 * ((1 - u) ** 3 * curves[0][0][k] + 3 * (1 - u) ** 2 * u * curves[0][1][k] + 3 * (1 - u) * u * u * curves[0][2][k] + u ** 3 * curves[0][3][k]) + 0.5) / 2 for k in (0, 1))
           for u in (.4, .6, .3, .7, .2, .8)]
-    ok = (cx, cy) in on if label.startswith("GET ") else (cx, cy) == (mx, (y1 + y2) / 2)
-    need(ok and (float(t["x"]), float(t["y"])) == (cx, cy + 4), "the %r pill centred at %r, text at %r, want %r" % (label, (cx, cy), (t["x"], t["y"]), on if label.startswith("GET ") else (mx, (y1 + y2) / 2)))
+    moved = label == "report.py export"
+    ok = (cx, cy) in on if moved else (cx, cy) == (mx, (y1 + y2) / 2)
+    need(ok and (float(t["x"]), float(t["y"])) == (cx, cy + 4), "the %r pill centred at %r, text at %r, want %r" % (label, (cx, cy), (t["x"], t["y"]), on if moved else (mx, (y1 + y2) / 2)))
 need(R["waves-chart"]["pills"] == [], "the waves chart draws pills %r" % R["waves-chart"]["pills"])
 print("ok")
 PY

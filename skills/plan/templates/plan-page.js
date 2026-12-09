@@ -302,8 +302,9 @@ function s(tag, attrs, ...kids) {
 // of its column and into its target; a gap an arrow curves through on a detour or back edge is at least `detour`
 // wide, and that arrow's channel runs half a row gap plus `channel` past the boxes it passes. A label pill is `pillH`
 // tall, its text cut at `pillMax` code points and padded `pillPad` each side; it has `pillRoom` each side in its gap
-// and stays `pillClear` from any box, any other pill and any other arrow. How it works sets its columns `flowGap`
-// apart, stacks a column's boxes `rowGap` apart, and pads each lane `lanePad` above and below its boxes.
+// and stays `pillClear` from any box and any other pill, and from any other arrow where it can. How it works sets its
+// columns `flowGap` apart, stacks a column's boxes `rowGap` apart, and pads each lane `lanePad` above and below its
+// boxes.
 const CH = Object.freeze({ pad: 12, line: 18, boxMin: 52, port: 20, track: 12, arrow: 8, gapMin: 24, stripe: 6, laneStripe: 4,
   labelCp: 7, nameMax: 12, stub: 14, detour: 74, channel: 6, pillH: 20, pillPad: 7, pillMax: 24, pillRoom: 8, pillClear: 4,
   flowGap: 70, rowGap: 22, lanePad: 22 })
@@ -427,8 +428,9 @@ const cubicAt = (t, p0, p1, p2, p3) => [0, 1].map(k => (1 - t) ** 3 * p0[k] + 3 
 // gap before x2. Each ends in its colour's marker (`<id>-arrow-1`, and `-2` across lanes), tip on x2. Each label is a
 // pill: its whole label as its title, its cut text centred on its arrow (at the first clear point of its curve's
 // t = .5, .4, .6, .3, .7, .2, .8, or of its channel's run from the middle out by 24 px), clear when it is CH.pillClear
-// from every box, every placed pill and every other arrow's path (but where that path runs along its own, as on a
-// shared channel), inside the view box and right of the lane names. A pill with no clear point returns
+// from every box and placed pill, inside the view box and right of the lane names. It takes the first clear point
+// that is also CH.pillClear from every other arrow's path (but where that path runs along its own, as on a shared
+// channel), else the first clear point, drawn over the arrow it crosses. A pill with no clear point returns
 // `widen`, the gap or column (`{ gap, by }` or `{ col, by }`) whose growth lengthens the run it sits on, and nothing
 // else; `force` places every pill at its first point instead. Returns { markers, edges, pills, widen, cross }.
 function arrowParts({ id, routes, at, colX, colW, laneW, width, height, force }) {
@@ -486,7 +488,8 @@ function arrowParts({ id, routes, at, colX, colW, laneW, width, height, force })
     if (r.text === '') continue
     const rect = ([cx, cy]) => ({ x: cx - r.pillW / 2, y: cy - CH.pillH / 2, w: r.pillW, h: CH.pillH, cx, cy })
     const free = rc => clear(rc) && !paths.some((_, j) => j !== i && onPath(rc, j, i))
-    const spot = paths[i].points.map(rect).find(free) ?? (force ? rect(paths[i].points[0]) : undefined)
+    const spots = paths[i].points.map(rect)
+    const spot = spots.find(free) ?? spots.find(clear) ?? (force ? spots[0] : undefined)
     if (spot === undefined) {
       const by = r.pillW + 2 * CH.pillRoom
       const widen = r.kind !== 'back' ? { gap: r.c1 + 1, by } : r.self ? { col: r.c1, by } : { gap: r.c1, by }
