@@ -84,7 +84,7 @@ REPORT_FILES="skills/spec-and-eval/steps.md skills/plan/steps.md skills/build/st
 skills/blind-test/steps.md skills/pr-draft/steps.md skills/research/steps.md skills/review/SKILL.md skills/map/SKILL.md"
 
 # The line a prompt carries just before its `Report file:` line.
-REPORT_NOTE="Write your full report with the Write tool to the file named on the next line, then reply with the same report, with no note about the file and no code fence around the whole report."
+REPORT_NOTE="Write your full report with the Write tool to the file named on the next line, then reply with one line: your report's status line, then \` · \` and that path."
 
 # The **Reports.** paragraph of a file, as one line.
 reports_rule() {
@@ -142,17 +142,19 @@ SITES
   done
 }
 
-@test "the nine files give the same Reports rule: remove the file, name it last, wait up to 10 seconds, then save by hand" {
+@test "the nine files give the same Reports rule: remove the file, name it last, wait up to 10 seconds, then check it" {
   first=$(reports_rule skills/spec-and-eval/steps.md)
   [ -n "$first" ]
   for want in 'Where a step says `Report file: <path>`' \
     'Before you start the agent, and before you ask it again, `rm -f <path> <path>.from-reply`' \
     'asks it once' '`<path>.from-reply`' 'the last line of its prompt' 'no backticks or quotes' '`test -s <path>`' \
-    'about once a second, for up to 10 seconds' 'save the reply verbatim to that path yourself'; do
+    'about once a second, for up to 10 seconds' 'quorum-report-check <kind> <path>' 'try once more' \
+    'A second failure stops the step' 'If a reply is not one line holding'; do
     [[ "$first" == *"$want"* ]] || { echo "the rule doesn't say: $want"; return 1; }
   done
   # The agent is told the line is not its to act on: a line it puts just before, the same words in every prompt.
-  for want in 'Just before it, on a line of its own, put these words as they are' "$REPORT_NOTE"     'a step that names a prompt'"'"'s `Report file:` line means both'; do
+  [[ "$REPORT_NOTE" == *"reply with one line"* ]]
+  for want in 'Just before it, on a line of its own, put these words as they are' "$REPORT_NOTE" 'a step that names a prompt'"'"'s `Report file:` line means both'; do
     [[ "$first" == *"$want"* ]] || { echo "the rule doesn't say: $want"; return 1; }
   done
   for f in $REPORT_FILES; do
@@ -239,7 +241,24 @@ SITES
     grep -qF 'only this, and its `Report file:` line' "$REPO_ROOT/$f" || { echo "$f: a bare prompt loses its Report file line"; return 1; }
   done
   tr '\n' ' ' < "$REPO_ROOT/skills/run/SKILL.md" | tr -s ' ' | grep -qF \
-    "Agents' reports go to the files the steps name: each agent writes its own, the hook asks once and then saves its reply with a \`.from-reply\` marker"
+    "Agents' reports go to the files the steps name: each agent writes its own, the hook asks once and then saves its reply with a \`.from-reply\` marker, and each step checks the file with \`quorum-report-check\`, starting the agent once more when it fails"
+}
+
+@test "phrases this task replaced are gone" {
+  # Several of these wrap across lines, so each file is read as one line before the search.
+  while IFS='|' read -r path phrase; do
+    [ -n "$path" ] || continue
+    while IFS= read -r f; do
+      if tr '\n' ' ' < "$f" | tr -s ' ' | grep -qF -- "$phrase"; then
+        echo "${f#"$REPO_ROOT"/} still says: $phrase"; return 1
+      fi
+    done < <(find "$REPO_ROOT/$path" -type f)
+  done <<'GONE'
+skills|reply with the same report
+skills|save the reply verbatim
+bin/quorum-state|save its reply there
+bin/quorum-state|reply verbatim
+GONE
 }
 
 # One section of a file: from the line that starts with $2 to the line before the next "## " heading.

@@ -229,8 +229,8 @@ changes the status except `set status MERGED` after a passing check, and Quorum 
   the status didn't change (a precondition failed): then stop the run, say why, and what fixes it, and run
   `quorum-run leave` (section 4).
 - **Keep the chat short.** Agents' reports go to the files the steps name: each agent writes its own, the hook
-  asks once and then saves its reply with a `.from-reply` marker, and you save one by hand only where a step finds
-  its file missing. In the chat, show a
+  asks once and then saves its reply with a `.from-reply` marker, and each step checks the file with
+  `quorum-report-check`, starting the agent once more when it fails. In the chat, show a
   gate's content in full (the research options, the spec review, the plan, the summary before human review), and
   for everything else one line per stage: what ran and its result, for example
   `▸ Review round 1: 1 IMPORTANT kept (Unescaped CSV fields) → builder`.

@@ -17,19 +17,24 @@ another, the task's branch is checked out in its own git worktree: call `EnterWo
 the writer reads that branch and the push commands run from it. There, run one simple command per Bash call:
 Claude Code refuses a command it can't show stays inside the worktree.
 
-**Reports.** Where a step says `Report file: <path>`, the agent writes its report to that path itself, so you don't
-retype it. Before you start the agent, and before you ask it again, `rm -f <path> <path>.from-reply`. Make
-`Report file: <path>` the last line of its prompt, on a line of its own with nothing before it and the path bare (no
-backticks or quotes, and no `//`); the path is the relative one you would save to yourself, under `.tasks/` of the
-folder you work in (the main working tree, or the task's own worktree). Just before it, on a line of its own, put
-these words as they are: "Write your full report with the Write tool to the file named on the next line, then reply
-with the same report, with no note about the file and no code fence around the whole report." The two lines go
+**Reports.** Where a step says `Report file: <path>`, the agent writes its full report to that path itself and hands
+back one line, so you don't retype it. Before you start the agent, and before you ask it again, `rm -f <path>
+<path>.from-reply`. Make `Report file: <path>` the last line of its prompt, on a line of its own with nothing before
+it and the path bare (no backticks or quotes, and no `//`); the path is the relative one you would save to yourself,
+under `.tasks/` of the folder you work in (the main working tree, or the task's own worktree). Just before it, on a
+line of its own, put these words as they are: "Write your full report with the Write tool to the file named on the
+next line, then reply with one line: your report's status line, then ` · ` and that path." The two lines go
 together: a step that names a prompt's `Report file:` line means both. If the agent stops without writing the file,
-a hook asks it once to write it, and then saves its reply there with an empty `<path>.from-reply` beside it. That
-can take a second or two after the report reaches you, so when the agent has handed back, wait for the file to be
-there and not empty: check `test -s <path>` about once a second, for up to 10 seconds. If it still isn't (an older
-Claude Code, or the hook is off), save the reply verbatim to that path yourself. To ask an agent again without
-starting it anew, do it the same way: remove both files first, then wait.
+a hook asks it once to write it, and then saves its reply there with an empty `<path>.from-reply` beside it. When
+the agent has handed back, wait for the file to be there and not empty: check `test -s <path>` about once a second,
+for up to 10 seconds. Then run `quorum-report-check <kind> <path>` with the kind the step names; a file still
+missing fails it. On a failure, try once more: `rm -f <path> <path>.from-reply` and start the agent anew with the
+same prompt (a step that starts the builder or the planner says how it asks again instead), then wait and check
+again. A second failure stops the step: say which report failed and show the line the helper printed, unless the
+step says how it goes on. To ask an agent again without starting it anew, do it the same way: remove both files
+first, then wait. Outside a user gate, show the hand-back (the status line and the path), not the file, and take
+what the step decides on from the file with helpers and greps. If a reply is not one line holding ` · `, show the
+file's status line (its first line, or the `Result:` line of a proof or a blind report) and the path in its place.
 
 1. **Check the status.** `quorum-state --task <slug> get status` must be `READY` or `AWAITING-HUMAN`. Otherwise
    say which command comes next (`pipeline-laws` has the stage map) and stop.
