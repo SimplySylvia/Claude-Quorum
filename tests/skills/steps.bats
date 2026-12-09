@@ -109,6 +109,7 @@ skills/plan/steps.md|Report file: `.tasks/<slug>/plan.md`. Then `quorum-validate
 skills/plan/steps.md|Report file: `.tasks/<slug>/plan-review/round-<N>/<file>`
 skills/plan/steps.md|Report file: `.tasks/<slug>/plan-review/round-<N>/votes.md`
 skills/build/steps.md|Report file: `.tasks/<slug>/proof-build.md`
+skills/build/steps.md|Report file: `.tasks/<slug>/build-report.md`
 skills/review-loop/steps.md|Report file: `.tasks/<slug>/review/round-<N>/<file>`
 skills/review-loop/steps.md|Report file: `.tasks/<slug>/review/round-<N>/votes.md`
 skills/review-loop/steps.md|Report file: `.tasks/<slug>/review/builder.md`
@@ -258,7 +259,52 @@ skills|reply with the same report
 skills|save the reply verbatim
 bin/quorum-state|save its reply there
 bin/quorum-state|reply verbatim
+skills/build/steps.md|Show the builder's report
+skills/build/steps.md|gave no Not verified line
 GONE
+}
+
+@test "every report a step waits for is checked with its kind" {
+  # One row per report: the file, the kind, and the path its step checks. Every `Report file:` a listed file's
+  # steps name must have a row.
+  table='skills/build/steps.md|build|.tasks/<slug>/build-report.md
+skills/build/steps.md|proof|.tasks/<slug>/proof-build.md'
+  while IFS='|' read -r f kind path; do
+    [ -n "$f" ] || continue
+    tr '\n' ' ' < "$REPO_ROOT/$f" | tr -s ' ' | grep -qF -- "quorum-report-check $kind $path" \
+      || { echo "$f doesn't run: quorum-report-check $kind $path"; return 1; }
+  done <<< "$table"
+  for f in $(printf '%s\n' "$table" | cut -d'|' -f1 | sort -u); do
+    while IFS= read -r path; do
+      [ -n "$path" ] || continue
+      printf '%s\n' "$table" | awk -F'|' -v f="$f" -v p="$path" '$1 == f && $3 == p { ok = 1 } END { exit !ok }' \
+        || { echo "$f names Report file $path but no check of it is listed"; return 1; }
+    done < <(reports_sites "$f" | grep -oE 'Report file: `[^`]+`' | sed 's/^Report file: `//; s/`$//' | sort -u)
+  done
+}
+
+@test "the builder's report is waited on from its start" {
+  # Each file that starts the builder with a Report file waits for that start's report: the stop stamp removed and
+  # the second noted before the start, then the stamp and the status line matched, then the check.
+  build="$REPO_ROOT/skills/build/steps.md"
+  [ "$(grep -cE '^ *Report file: `\.tasks/<slug>/build-report\.md`$' "$build")" -eq 3 ] \
+    || { echo "skills/build/steps.md doesn't end its three builder prompts with build-report.md"; return 1; }
+  for want in 'rm -f <path> <path>.from-reply <path>.last-stop' 'up to 10 seconds' 'Write its report only'; do
+    tr '\n' ' ' < "$build" | tr -s ' ' | grep -qF -- "$want" \
+      || { echo "skills/build/steps.md doesn't say: $want"; return 1; }
+  done
+  for f in skills/build/steps.md; do
+    flat=$(tr '\n' ' ' < "$REPO_ROOT/$f" | tr -s ' ')
+    for want in 'no older than the second the builder was started or asked again' \
+      'run `date +%s` and keep the second it prints, then start' \
+      "the file's first line equals the hand-back's status line"; do
+      [[ "$flat" == *"$want"* ]] || { echo "$f doesn't say: $want"; return 1; }
+    done
+    # The stamp is made before the hand-back arrives, so a wait timed from the hand-back could never end.
+    for bad in 'hand-back arrived' 'when the hand-back' 'newer than'; do
+      if printf '%s' "$flat" | grep -qiF -- "$bad"; then echo "$f times the wait from the hand-back: $bad"; return 1; fi
+    done
+  done
 }
 
 # One section of a file: from the line that starts with $2 to the line before the next "## " heading.
@@ -430,7 +476,7 @@ section_line() { section "$1" "$2" | tr '\n' ' ' | tr -s ' '; }
   [ -n "$open" ] && [ "$not" -lt "$open" ] \
     || { echo "agents/builder.md: the Not verified item isn't before Open questions"; return 1; }
   # The build stage shows the item, and its one-line form carries it.
-  # The sentence itself: the section also says "Not verified" where it gives the line for a reply with no item.
+  # The sentence itself: the section also says "Not verified" where it names the status line's part.
   [[ "$(section_line skills/build/steps.md '## 4. Report')" == *'show its **Not verified** item by name'* ]] \
     || { echo "skills/build/steps.md: 4. Report doesn't say to show the Not verified item by name"; return 1; }
   section skills/build/steps.md '## 4. Report' | grep -qF '; not verified:' \

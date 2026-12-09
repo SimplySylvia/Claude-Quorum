@@ -121,6 +121,20 @@ worktree is not offered (what `start --worktree` printed, or that this host has 
 
 ## 3. Run the builder
 
+**The builder's report.** Each builder start below ends with ``Report file: `.tasks/<slug>/build-report.md` ``,
+which is `<path>` here. Before each builder start, and before asking it again, run
+`rm -f <path> <path>.from-reply <path>.last-stop`, then run `date +%s` and keep the second it prints, then start or
+ask the builder. Its SubagentStop hook can send it back to work after a first report, so the file may hold an earlier
+report for a moment. When the builder hands back, check about once a second, for up to 10 seconds, until both hold:
+`<path>.last-stop` exists with a modification second (`stat -c %Y`, else `stat -f %m`) no older than the second the
+builder was started or asked again, and the file's first line equals the hand-back's status line (the reply up to
+its last ` · `, or its first line if it has none). Then run
+`quorum-report-check build .tasks/<slug>/build-report.md`. A file that never matches, or one that fails the check,
+is a failed report: ask the same builder again, without starting it anew, to Write its report only, then wait and
+check the same way. A second failure stops the build: say which report failed and show the line the helper printed.
+If `quorum-state get status` prints `ESCALATED` after the builder hands back, the checks kept failing: stop and say
+so (a sliced build says which step, as below), without the wait or the check.
+
 Start the `quorum:builder` agent with this prompt (fill in the slug):
 
 > Build task `<slug>` from its approved plan. Read `CLAUDE.md`, `REVIEW.md`, `.tasks/<slug>/rd.md`,
@@ -128,14 +142,18 @@ Start the `quorum:builder` agent with this prompt (fill in the slug):
 > checks, and commit. Note any deviation from the plan under its `## Deviations`. This is the first build; there are
 > no review findings yet.
 
+Report file: `.tasks/<slug>/build-report.md`
+
 On the fast path, use this prompt instead:
 
 > Build task `<slug>` from its spec; it's on the fast path, so there's no `plan.md`. Read `CLAUDE.md`, `REVIEW.md`,
 > `.tasks/<slug>/rd.md`, and `.tasks/<slug>/eval.md`. Make the smallest change that meets the requirements on the
 > current branch, run the checks, and commit. This is the first build; there are no review findings yet.
 
+Report file: `.tasks/<slug>/build-report.md`
+
 The builder's SubagentStop hook keeps it working until `.claude/hooks/verify-completion.sh` passes. When it hands
-back, run `quorum-files record`.
+back, run `quorum-files record`, then wait for its report and check it as **The builder's report** says.
 
 **A large plan is built a step at a time.** If `quorum-plan sliced` exits 0 (`plan.md` has 4 or more steps, and
 the task isn't on the fast path), don't start one builder for the whole plan. One agent's context would have to
@@ -151,12 +169,16 @@ step K (N is the number of `quorum-plan steps`):
    > <`quorum-plan show K`>. Leave the repo's checks passing, commit one commit for this step, and note any
    > deviation under the plan's `## Deviations`. There are no review findings yet.
 
+   Report file: `.tasks/<slug>/build-report.md`
+
 2. When it hands back (its SubagentStop hook has made the checks pass), `quorum-state push built_steps K`, then
-   `quorum-files record`, and say one line: `▸ Build step K/N: <what it did>, <commit>`, with the line
+   `quorum-files record`, at once: the commit and the checks don't depend on the report, so a report that fails
+   later never builds step K again. Then wait for its report and check it as **The builder's report** says, and say
+   one line: `▸ Build step K/N: <what it did>, <commit>`, with `<what it did>` from the report's **Changes** item,
+   `<commit>` from the status line's `last <short sha>` (`no commit` for `Built: 0 commits`), and the line
    `quorum-files record` printed to stderr appended, if it printed one. After `<commit>` and before any
-   `quorum-files record` line, the line gains `; not verified: <the item, joined on one line>` when the step's
-   reply has a **Not verified** item other than `nothing`, `; the builder gave no Not verified line` when the reply
-   has no such item, and nothing when the item is `nothing`.
+   `quorum-files record` line, the line gains `; not verified: <the item, joined on one line>` from the status
+   line's `Not verified:` part, and nothing when that part is `nothing`.
 
 If a step can't be finished (the checks keep failing and the task escalates), stop and say which step. The next
 `/quorum:build` or `/quorum:run` starts at that step, not at the beginning. When `quorum-plan next` prints
@@ -164,14 +186,12 @@ nothing, every step is built: go on to the proof.
 
 ## 4. Report
 
-Show the builder's report (changes, commits, check output), and for one builder the line `quorum-files record`
-printed to stderr, if it printed one. For one builder (a whole-plan build or a fast-path build), show its
-**Not verified** item by name with the rest of its report. When that builder's reply has no such item, say so in one
-line, `the builder gave no Not verified line`, and go on. Where this stage's report is cut to one line (a
-`/quorum:run` keeps the chat to one line per stage), that line carries the item in the same three forms as a sliced
-build's per-step line: `; not verified: <the item, joined on one line>`, `; the builder gave no Not verified line`,
-or nothing when the item is `nothing`. A sliced build has said it on each step's line, so none of these three
-sentences applies to it.
+Show the builder's status line and the path `.tasks/<slug>/build-report.md`, not the file, and for one builder the
+line `quorum-files record` printed to stderr, if it printed one. For one builder (a whole-plan build or a fast-path
+build), show its **Not verified** item by name: the status line's `Not verified:` part. Where this stage's report is
+cut to one line (a `/quorum:run` keeps the chat to one line per stage), that line carries the item in the same form
+as a sliced build's per-step line: `; not verified: <the item, joined on one line>`, or nothing when the item is
+`nothing`. A sliced build has said it on each step's line, so neither applies to it.
 
 Before the prover, run `quorum-overlap branch` and show the lines it printed to stdout (its stderr lines are not
 shown); where this stage's report is cut to one line, they follow that line. The report only warns: the stage goes
@@ -183,7 +203,8 @@ Then start `quorum:prover`:
 > those whose Passes when starts with `Final proof only.`: the final proof runs those, so report each with Result
 > `SKIPPED` and Evidence `final proof only`. Read `CLAUDE.md` first.
 
-Report file: `.tasks/<slug>/proof-build.md`, and show it. If any row fails, say which, and offer to
-start the builder again with the failures.
+Report file: `.tasks/<slug>/proof-build.md`; check it with `quorum-report-check proof .tasks/<slug>/proof-build.md`,
+and show its `Result:` line and the path. If any row fails (its `| FAIL |` rows), say which, and offer to start the
+builder again with the failures.
 
 The next steps are `/quorum:simplify-diff`, then `/quorum:review-loop`; for a MEDIUM or HIGH task the early blind test (`/quorum:blind-test`) comes first, between the two.
