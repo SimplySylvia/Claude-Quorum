@@ -116,8 +116,9 @@ copy with `/plugin marketplace update`.
   A mockup colour that fails the page's contrast test is replaced by the nearest one in its hue that passes.
   - **Header:** an eyebrow, `Implementation plan · <slug> · round <N> of 2`, then pills for Risk, Scope, Review,
     the criteria mapped, and the open questions and checks changes, naming only the ones there are. The last two
-    link to the matrix and to Decide. While a revision awaits review, a line under the title says so, and the step
-    cards, Plan history and the footer agree: each finding it answers reads `answered in round <n>`.
+    link to the matrix and to Decide. While a revision awaits review, a line under the title says so, the Review pill
+    reads `Review round <n>: <i> important · <k> nits, answered in round <m>`, and the step cards, Plan history and
+    the footer agree: each finding it answers reads `answered in round <m>`.
   - **Ticket card:** a blue left edge, the tracker and ID, the title, a status pill and an `Open in <tracker>`
     button. Opened, it shows the priority, the snapshot line, the summary and each `AC<n>` with its requirements. A
     left-out criterion is muted, with its reason.
@@ -141,7 +142,8 @@ copy with `/plugin marketplace update`.
     rounded edge doesn't cut the ring off.
   - **Criteria matrix:** a band per ticket criterion, a muted Left out band, and a `Plan` band for the plan's own
     requirements. Each step column is headed in its kind colour. A `Verified by` column names each requirement's
-    tests. Two totals rows count the requirements each step builds and the tests it adds. Each step column is 76px
+    tests, or else the checks its Requirement coverage row names, and then the legend says `rows` are eval.md checks.
+    Two totals rows count the requirements each step builds and the tests it adds. Each step column is 76px
     wide and the Requirement column at least 8rem, a test name never breaks inside a word, so the mockup's six-step
     plan fits its column at 1440, and a plan too wide for its column scrolls in the table's region. A step header
     puts each kind on a line of its own, and its title and kinds break inside a word only when a font draws one

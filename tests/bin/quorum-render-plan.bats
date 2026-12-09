@@ -1069,7 +1069,7 @@ need(len(pills) == 1 and "pills" in pills[0].attrs.get("class", "").split(), "wa
 items = pills[0].elkids()
 need(all(li.tag == "li" for li in items), "a pill that isn't an li")
 got = [norm(li.text()) for li in items]
-want = ["Risk HIGH", "Scope 4 steps · 8 files: 3 new, 2 deleted", "Review 2 important · 0 nits",
+want = ["Risk HIGH", "Scope 4 steps · 8 files: 3 new, 2 deleted", "Review round 1: 2 important · 0 nits, answered in round 2",
         "2 of 3 criteria mapped, 1 left out", "1 open question · 1 checks change → Decide"]
 need(got == want, "pills %r, want %r" % (got, want))
 links = [[a.attrs.get("href") for a in li.els("a")] for li in items]
@@ -1088,7 +1088,7 @@ PY
   dom_py "$DOM" <<'PY'
 pills = [u for u in byid("top").els("ul") if u.attrs.get("aria-label") == "Plan summary"][0]
 got = [norm(li.text()) for li in pills.elkids()]
-need(got == ["Risk HIGH", "Scope 4 steps · 8 files: 3 new, 2 deleted", "Review 2 important · 0 nits",
+need(got == ["Risk HIGH", "Scope 4 steps · 8 files: 3 new, 2 deleted", "Review round 1: 2 important · 0 nits, answered in round 2",
              "1 open question · 1 checks change → Decide"], "pills without a ticket: %r" % got)
 PY
 }
@@ -3772,7 +3772,7 @@ PY
   [ "$status" -eq 0 ]
   probe "$HEADER_JS" > "$BATS_TEST_TMPDIR/p.json"
   probe_py "$BATS_TEST_TMPDIR/p.json" '["Implementation plan · csv-export · round 1 of 2",
-    ["Risk MEDIUM", "Scope 4 steps · 5 files: 1 new, 1 deleted", "Review 2 important · 0 nits",
+    ["Risk MEDIUM", "Scope 4 steps · 5 files: 1 new, 1 deleted", "Review round 1: 2 important · 0 nits, answered in round 2",
      "2 of 3 criteria mapped, 1 left out", "1 open question → Decide"], "#f2cc8f",
     ["2 of 3 criteria mapped, 1 left out", "1 open question → Decide"],
     "This draft is round 2\u0027s revision: it answers round 1\u0027s findings and is not reviewed yet."]' <<< "$HEADER_CHECK"
@@ -3782,7 +3782,7 @@ PY
   [ "$status" -eq 0 ]
   probe "$HEADER_JS" > "$BATS_TEST_TMPDIR/p.json"
   probe_py "$BATS_TEST_TMPDIR/p.json" '["Implementation plan · report-csv · round 1 of 2",
-    ["Risk HIGH", "Scope 4 steps · 8 files: 3 new, 2 deleted", "Review 2 important · 0 nits",
+    ["Risk HIGH", "Scope 4 steps · 8 files: 3 new, 2 deleted", "Review round 1: 2 important · 0 nits, answered in round 2",
      "2 of 3 criteria mapped, 1 left out", "1 open question · 1 checks change → Decide"], "#ff8a80",
     ["2 of 3 criteria mapped, 1 left out", "1 open question · 1 checks change → Decide"],
     "This draft is round 2\u0027s revision: it answers round 1\u0027s findings and is not reviewed yet."]' <<< "$HEADER_CHECK"
@@ -5311,8 +5311,13 @@ need(all(r[0]["tag"] == "th" and r[0]["scope"] == "row" and r[0]["colspan"] == "
 need(all(hexof(c["backgroundColor"]) == "#1d2128" for r in foot for c in r), "totals background")
 # The legend under the table (mockup.html:1155): each pill named, each in its style.
 lg = R["legend"]
-need([l["text"] for l in lg] == ["builds the step names the requirement", "enables a step the builder depends on", "✓ test the step adds its test"], "legend %r" % [l["text"] for l in lg])
-need([[p["cls"] for p in l["pills"]] for l in lg] == [["pill builds"], ["pill enables"], ["pill test"]], "legend pills %r" % lg)
+# A Verified by cell with no test link falls back to the checks of its coverage row (`rows 1, 1b`), so then the legend
+# says what those rows are; with no such cell it does not.
+fallback = any(r[4] != "—" and r[5] == [] for b in bands if b[1] != "left-out" for r in b[2])
+keys = ["builds the step names the requirement", "enables a step the builder depends on", "✓ test the step adds its test"]
+rows = ["rows eval.md checks, from Requirement coverage in plan.md, where no test names the requirement"] if fallback else []
+need([l["text"] for l in lg] == keys + rows, "legend %r, want %r" % ([l["text"] for l in lg], keys + rows))
+need([[p["cls"] for p in l["pills"]] for l in lg] == [["pill builds"], ["pill enables"], ["pill test"]] + [[] for _ in rows], "legend pills %r" % lg)
 need(hexof(lg[0]["pills"][0]["backgroundColor"]) == "#8ab4f8", "legend builds %r" % lg[0]["pills"][0])
 print("ok")
 PY
@@ -5978,9 +5983,10 @@ for f in R["files"]:
         steps.append([text, label, href, k])
     files.append([nm["text"], "gone" in nm["cls"].split(), nm["textDecorationLine"], kinds, est, badge, fr and fr["text"], steps])
 need(want.get("files") is None or files == want["files"], "file rows %r" % files)
-# The hint: why a file has no count, 12px muted (mockup.html:330).
+# The hint: where the counts come from, why a planned delete has one before the build and why another file has none,
+# 12px muted (mockup.html:330).
 h = R["hint"]
-need(h is not None and (h["text"], h["fontSize"], hexof(h["color"])) == ("+N −M are the lines changed so far, from files.tsv; a file shows none until it changes.", "12px", "#a3aab3"), "hint %r" % h)
+need(h is not None and (h["text"], h["fontSize"], hexof(h["color"])) == ("+N −M are the lines changed so far, from files.tsv; a planned delete shows the lines it will remove, and any other file shows none until it changes.", "12px", "#a3aab3"), "hint %r" % h)
 print("ok")
 PY
 )

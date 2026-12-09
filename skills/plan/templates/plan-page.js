@@ -194,8 +194,9 @@ const answered = id => revision === null || id === undefined || !revision.answer
   : h('span', { class: 'answered' }, `answered in round ${revision.round}`)
 
 // The eyebrow before the h1; while a revision awaits review, a line saying the page shows it; then pageHeader's pills:
-// Risk, Scope and Review, then a link to the matrix with a ticket and to Decide with a question or a checks change
-// (naming only the ones there are), each in the warn style when it needs the reader.
+// Risk, Scope and Review (`Review round <n>: …, answered in round <m>` while a revision awaits review), then a link to
+// the matrix with a ticket and to Decide with a question or a checks change (naming only the ones there are), each in
+// the warn style when it needs the reader.
 function drawHeader(v) {
   const head = pageHeader(v, data.current)
   const top = document.getElementById('top')
@@ -205,7 +206,10 @@ function drawHeader(v) {
   const pills = []
   if (head.risk !== '') pills.push(pill('shield', 'Risk', h('b', { class: RISK_CLASS.get(head.risk.trim().toUpperCase()) ?? null }, head.risk)))
   pills.push(pill('layers', 'Scope', h('b', null, `${plural(head.steps, 'step')} · ${plural(head.files, 'file')}: ${head.added} new, ${head.deleted} deleted`)))
-  pills.push(pill('eye', 'Review', h('b', null, `${head.important} important · ${plural(head.nits, 'nit')}`)))
+  // While a revision awaits review, the Review pill names the round its findings are from and the round answering them.
+  const found = h('b', null, `${head.important} important · ${plural(head.nits, 'nit')}`)
+  pills.push(revision === null ? pill('eye', 'Review', found)
+    : h('li', null, spaced([icon(PAGE_ICON.get('eye')), `Review round ${data.current}:`, found]), `, answered in round ${revision.round}`))
   const c = head.criteria
   if (c !== null) pills.push(link(c.leftOut > 0, '#criteria', 'check', `${c.mapped} of ${c.total}`, `criteria mapped, ${c.leftOut} left out`))
   if (head.questions > 0 || head.checks > 0) {
@@ -833,7 +837,8 @@ function matrixCell(c, cls) {
 // A step's header links to its card with its number, its title cut to 16 and its kinds, under a 3px border in its kind
 // colour or a 90deg blend of its kinds. A tbody per matrixRows band, opened by its group row (none for the one band of
 // a plan with no criteria), then a row per requirement (or, for the left-out band, per criterion with its reason),
-// each a focus target for the R<n> links; then the totals and the legend.
+// each a focus target for the R<n> links; then the totals and the legend, which says what a Verified by cell's
+// coverage checks (`rows 1, 1b`) are when one shows them.
 function criteria(v) {
   const m = matrixRows(v)
   if (m.bands.every(b => b.rows.length === 0 && b.leftOut.length === 0)) return null
@@ -858,6 +863,7 @@ function criteria(v) {
     h('th', { scope: 'col' }, 'Verified by'))
   const rowNs = new Set(m.bands.flatMap(b => b.rows.map(r => r.n)))
   const verified = new Map(verifiedBy(v).map(r => [r.n, r]))
+  const fallback = [...verified.values()].some(r => r.tests.length === 0 && r.checks !== '')
   const check = n => {
     const r = verified.get(n)
     if (r === undefined || (r.tests.length === 0 && r.checks === '')) return '—'
@@ -892,7 +898,8 @@ function criteria(v) {
       h('ul', { class: 'legend', 'aria-label': 'Matrix key' },
         key('builds', 'builds', 'the step names the requirement'),
         key('enables', 'enables', 'a step the builder depends on'),
-        key('test', '✓ test', 'the step adds its test'))]))
+        key('test', '✓ test', 'the step adds its test'),
+        fallback ? h('li', null, h('b', null, 'rows'), ' eval.md checks, from Requirement coverage in plan.md, where no test names the requirement') : null)]))
 }
 
 // Decide (mockup.html:1158-1160): an open amber callout, drawn with an open question or a checks change. Each
@@ -1093,7 +1100,7 @@ function filePanel(v) {
     chips,
     status,
     tree,
-    h('p', { class: 'hint' }, '+N −M are the lines changed so far, from files.tsv; a file shows none until it changes.'))
+    h('p', { class: 'hint' }, '+N −M are the lines changed so far, from files.tsv; a planned delete shows the lines it will remove, and any other file shows none until it changes.'))
 }
 
 // A folder's count pill: the number, then its word for a screen reader.
