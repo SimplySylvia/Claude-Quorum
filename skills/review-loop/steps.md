@@ -109,15 +109,16 @@ Let N = `quorum-state get round` + 1. Stop the loop if N > max_rounds (see step 
    and in its prompt replace the `plan.md` part with "There's no `plan.md` (fast path): check the change against
    `rd.md`".
 
-4. Report file: `.tasks/<slug>/review/round-<N>/<file>`, one per reviewer, with `<file>` from the table. When all
-   are saved, make `candidates.md` in that folder from the saved files with a command, not from the replies:
+4. Report file: `.tasks/<slug>/review/round-<N>/<file>`, one per reviewer, with `<file>` from the table.
+   **Every reviewer must reply.** Check each reviewer's file with
+   `quorum-report-check review .tasks/<slug>/review/round-<N>/<file>`. A file that fails didn't happen: start that
+   reviewer once more with the same prompt, as **Reports.** says. If it fails again, stop the loop without
+   converging: `quorum-state set round <N - 1>` (so the next run reviews this round again), `quorum-state log` a
+   block `## Round <N> stopped` naming the reviewer and the line the helper printed, and tell the user. A round never
+   converges with a reviewer missing.
+   When all pass, make `candidates.md` in that folder from the saved files with a command, not from the replies:
    `awk 1 <the saved files, in the table's order> > candidates.md` (`awk 1`, not `cat`: a saved report may end without a
    newline).
-   **Every reviewer must reply.** A reply that's empty, or has no `Summary:` line, or fails
-   `quorum-findings check <file>`, didn't happen: start that reviewer once more with the same prompt. If it fails
-   again, stop the loop without converging: `quorum-state set round <N - 1>` (so the next run reviews this round
-   again), `quorum-state log` a block `## Round <N> stopped` naming the reviewer and what came back, and tell the
-   user. A round never converges with a reviewer missing.
 5. **Scope, then vote.** In `round-<N>/`, `quorum-findings scope <RANGE> candidates.md > in-scope.md 2> out-of-scope.md`
    drops the findings whose line the range doesn't change (or that sit on a lint-ignore comment, when the range did
    not add or change that line), each with its reason, before the voter spends time on them. If `in-scope.md` holds
@@ -129,7 +130,9 @@ Let N = `quorum-state get round` + 1. Stop the loop if N > max_rounds (see step 
    > `.tasks/<slug>/rd.md`, check each finding against the code, and vote.
 
    Report file: `.tasks/<slug>/review/round-<N>/votes.md` (it keeps the `## Dropped` lines, which `/quorum:codify-lesson`
-   reads). Then `quorum-findings cap <nit_cap> votes.md > survivors.md`: the kept findings, with only the most confident nits. Run
+   reads). Check it with `quorum-report-check review .tasks/<slug>/review/round-<N>/votes.md`; a second failure
+   stops the loop as sub-step 4 does, naming the voter. Then
+   `quorum-findings cap <nit_cap> votes.md > survivors.md`: the kept findings, with only the most confident nits. Run
    `quorum-findings check survivors.md`; if it fails, ask the voter once to fix the format.
 6. **Log the round:** pipe a short block to `quorum-state log`:
    `## Round <N> (<RANGE>)`, the `quorum-findings summary` line, the Pattern Categories, the number of `DROP`
@@ -156,13 +159,22 @@ Start `quorum:builder` with:
 > that's wrong instead of fixing it. Run the checks and commit one fix commit. Categories:
 > <`quorum-findings categories <file>`>.
 
-Report file: `.tasks/<slug>/review/builder.md`. Before each start of the builder, run
-`rm -f <path> <path>.from-reply <path>.last-stop` with this path.
+Report file: `.tasks/<slug>/review/builder.md`, which is `<path>` here. Before each start of the builder (for
+pending findings, in each round, and after a dispute), and before asking it again, run
+`rm -f <path> <path>.from-reply <path>.last-stop` with this path, then run `date +%s` and keep the second it prints,
+then start or ask the builder.
 
 The SubagentStop hook makes it pass `verify-completion.sh` before it hands back, and can send it back to work after a
-first report: the file then holds that earlier report for a moment, so wait until it holds the last one you received.
-Then run `quorum-files record`, and log its commit list with `quorum-state log`, plus the line the record printed to
-stderr, if it printed one.
+first report, so the file may hold an earlier report for a moment. When the builder hands back, run
+`quorum-files record` at once (its commits don't depend on the report), and log its commit list with
+`quorum-state log`, plus the line the record printed to stderr, if it printed one. Then check about once a second,
+for up to 10 seconds, until both hold: `<path>.last-stop` exists with a modification second (`stat -c %Y`, else
+`stat -f %m`) no older than the second the builder was started or asked again, and the file's first line equals the
+hand-back's status line (the reply up to its last ` · `, or its first line if it has none). Then run
+`quorum-report-check build .tasks/<slug>/review/builder.md`. A file that never matches, or one that fails the check,
+is a failed report: ask the same builder again, without starting it anew, to Write its report only, then wait and
+check the same way. A second failure stops the loop: `quorum-state log` a block `## Round <N> stopped` naming the
+builder's report and the line the helper printed, and tell the user.
 
 **Disputes.** If the builder's report lists findings under **Disputed**, make `round-<N>/disputed.md` from the saved
 file, not from the reply: `disputed.md` is the **Disputed** section of `.tasks/<slug>/review/builder.md`. Then start
@@ -172,10 +184,13 @@ file, not from the reply: `disputed.md` is the **Disputed** section of `.tasks/<
 > Read `REVIEW.md` and `.tasks/<slug>/rd.md`, check each finding and the builder's evidence against the code, and
 > vote KEEP if the finding stands or DROP if the evidence shows it's wrong.
 
-Report file: `.tasks/<slug>/review/round-<N>/disputes.md`. Start the builder once more with the findings it kept ("The
-voter kept these after your dispute: fix them, or say exactly what stops you"), and `quorum-files record` again when
-it hands back. The ones it dropped are disputes upheld: log how many with the round, and they count toward lessons
-(step 7). The next round's reviewers still check the whole fix, so a wrong drop shows up again.
+Report file: `.tasks/<slug>/review/round-<N>/disputes.md`. Check it with
+`quorum-report-check review .tasks/<slug>/review/round-<N>/disputes.md`; a second failure stops the loop as step 2's
+sub-step 4 does, naming the voter. Start the builder once more with the findings it kept ("The voter kept these after
+your dispute: fix them, or say exactly what stops you"); when it hands back, `quorum-files record` again, then wait
+for its report and check it as above. The ones it dropped are disputes upheld: log how many with the round, and
+they count toward lessons (step 7). The next round's reviewers still check the whole fix, so a wrong drop shows up
+again.
 
 ## 5. HALTED
 
@@ -205,9 +220,12 @@ Tell the user to pick one and run `/quorum:spec-and-eval --redesign <slug>`. The
    > and every row in `.tasks/<slug>/eval.md`, then give each requirement in `.tasks/<slug>/rd.md` a verdict. Read
    > `CLAUDE.md` first.
 
-   Report file: `.tasks/<slug>/proof-final.md`, and show it. `quorum-state` refuses `READY` and `AWAITING-HUMAN`
-   without this file, at HEAD, with no failed check and every requirement MET, so see that it is saved before setting the status. If a requirement's verdict is
-   PARTIAL, MISSING, or CONTRADICTS, it goes back to the review loop: push each to `pending_findings` as one line,
+   Report file: `.tasks/<slug>/proof-final.md`; check it with `quorum-report-check proof .tasks/<slug>/proof-final.md`,
+   and show its `Result:` line and the path. When every check passes and every requirement is MET, this summary is
+   the gate before human review: show `proof-final.md` in full with it. `quorum-state` refuses `READY` and
+   `AWAITING-HUMAN` without this file, at HEAD, with no failed check and every requirement MET, so see that it is
+   saved before setting the status. If a requirement's verdict is PARTIAL, MISSING, or CONTRADICTS, it goes back to
+   the review loop: push each to `pending_findings` as one line,
    `[IMPORTANT] <its file:line, or .tasks/<slug>/rd.md> — Pattern Category: Unmet requirement — requirement <n>:
    <the evidence>`, then `quorum-state set status IN_REVIEW`. The loop fixes it first and reviews the fix, under its
    round cap. If

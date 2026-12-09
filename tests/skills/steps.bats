@@ -261,6 +261,8 @@ bin/quorum-state|save its reply there
 bin/quorum-state|reply verbatim
 skills/build/steps.md|Show the builder's report
 skills/build/steps.md|gave no Not verified line
+skills/review-loop/steps.md|holds the last one you received
+skills/review-loop/steps.md|no `Summary:` line
 GONE
 }
 
@@ -268,7 +270,12 @@ GONE
   # One row per report: the file, the kind, and the path its step checks. Every `Report file:` a listed file's
   # steps name must have a row.
   table='skills/build/steps.md|build|.tasks/<slug>/build-report.md
-skills/build/steps.md|proof|.tasks/<slug>/proof-build.md'
+skills/build/steps.md|proof|.tasks/<slug>/proof-build.md
+skills/review-loop/steps.md|review|.tasks/<slug>/review/round-<N>/<file>
+skills/review-loop/steps.md|review|.tasks/<slug>/review/round-<N>/votes.md
+skills/review-loop/steps.md|review|.tasks/<slug>/review/round-<N>/disputes.md
+skills/review-loop/steps.md|build|.tasks/<slug>/review/builder.md
+skills/review-loop/steps.md|proof|.tasks/<slug>/proof-final.md'
   while IFS='|' read -r f kind path; do
     [ -n "$f" ] || continue
     tr '\n' ' ' < "$REPO_ROOT/$f" | tr -s ' ' | grep -qF -- "quorum-report-check $kind $path" \
@@ -289,20 +296,22 @@ skills/build/steps.md|proof|.tasks/<slug>/proof-build.md'
   build="$REPO_ROOT/skills/build/steps.md"
   [ "$(grep -cE '^ *Report file: `\.tasks/<slug>/build-report\.md`$' "$build")" -eq 3 ] \
     || { echo "skills/build/steps.md doesn't end its three builder prompts with build-report.md"; return 1; }
-  for want in 'rm -f <path> <path>.from-reply <path>.last-stop' 'up to 10 seconds' 'Write its report only'; do
-    tr '\n' ' ' < "$build" | tr -s ' ' | grep -qF -- "$want" \
-      || { echo "skills/build/steps.md doesn't say: $want"; return 1; }
-  done
-  for f in skills/build/steps.md; do
+  for f in skills/build/steps.md skills/review-loop/steps.md; do
+    # The file's own steps say these, not only its **Reports.** paragraph.
+    sites=$(reports_sites "$f" | tr '\n' ' ' | tr -s ' ')
+    for want in 'rm -f <path> <path>.from-reply <path>.last-stop' 'up to 10 seconds' 'Write its report only'; do
+      [[ "$sites" == *"$want"* ]] || { echo "$f doesn't say: $want"; return 1; }
+    done
     flat=$(tr '\n' ' ' < "$REPO_ROOT/$f" | tr -s ' ')
     for want in 'no older than the second the builder was started or asked again' \
       'run `date +%s` and keep the second it prints, then start' \
       "the file's first line equals the hand-back's status line"; do
       [[ "$flat" == *"$want"* ]] || { echo "$f doesn't say: $want"; return 1; }
     done
-    # The stamp is made before the hand-back arrives, so a wait timed from the hand-back could never end.
+    # The stamp is made before the hand-back arrives, so a wait timed from the hand-back could never end. No -F with
+    # -i: Git for Windows' grep 3.0 aborts on -iF, which would pass this check whatever the file says.
     for bad in 'hand-back arrived' 'when the hand-back' 'newer than'; do
-      if printf '%s' "$flat" | grep -qiF -- "$bad"; then echo "$f times the wait from the hand-back: $bad"; return 1; fi
+      if printf '%s' "$flat" | grep -qi -- "$bad"; then echo "$f times the wait from the hand-back: $bad"; return 1; fi
     done
   done
 }
