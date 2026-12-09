@@ -314,9 +314,9 @@ function roundedPath(points) {
   return d + line(at, turns[turns.length - 1])
 }
 
-// A grid chart in the svg `id`: `cells` ({ col, row, lines, kinds, cls, names, num }, one per column and row; the first
-// `names` lines, 1 when left out, are the box's name and the rest its marks; `kinds` its kinds of work, `cls` any other
-// class, and `num` a number drawn in a tspan.n before the name's one line, which starts 10 px after it) as boxes, `edges` ({ from, to, label }, cell indexes) as arrows, and `lanes` ({ name, first, last, cls },
+// A grid chart in the svg `id`: `cells` ({ col, row, lines, kinds, cls, num }, one per column and row; the first line
+// is the box's name and the rest its marks; `kinds` its kinds of work, `cls` any other class, and `num` a number drawn
+// in a tspan.n before the name, which starts 10 px after it) as boxes, `edges` ({ from, to, label }, cell indexes) as arrows, and `lanes` ({ name, first, last, cls },
 // row ranges) as labelled bands behind them, each with a stripe in its kind's colour.
 // A box is edged, and striped down its left side, in its first kind's colour; with two or more kinds, in a vertical
 // gradient of them, which its g's --paint names by a counted id.
@@ -408,13 +408,12 @@ function gridChart({ id, cells, edges, lanes, top = 0, colMin = [] }) {
     const g = s('g', { class: ['node', paints[i][0], c.cls ?? ''].filter(t => t !== '').join(' ') },
       s('rect', { class: 'box', x: b.x, y: b.y, width: b.w, height: b.h, rx: 10 }),
       s('rect', { class: 'stripe', x: b.x + 1, y: b.y + 1, width: CH.stripe, height: b.h - 2, rx: 3 }),
-      // The name is one text with a tspan per wrapped line, so it copies and reads as one label; each mark line after it
-      // is its own text.
+      // The name is one text, so it copies and reads as one label; each mark line after it is its own text.
       spaced([
         s('text', { class: 'name', x: b.x + inset, y: top }, c.num === undefined
-          ? spaced(c.lines.slice(0, c.names ?? 1).map((t, k) => s('tspan', { x: b.x + inset, y: top + k * CH.line }, t)))
+          ? s('tspan', { x: b.x + inset, y: top }, c.lines[0])
           : spaced([s('tspan', { class: 'n', x: b.x + inset, y: top }, c.num), s('tspan', { x: b.x + inset + numW(c), y: top }, c.lines[0])])),
-        ...c.lines.slice(c.names ?? 1).map((t, k) => s('text', { class: 'mark', x: b.x + inset, y: top + ((c.names ?? 1) + k) * CH.line }, t)),
+        ...c.lines.slice(1).map((t, k) => s('text', { class: 'mark', x: b.x + inset, y: top + (1 + k) * CH.line }, t)),
       ]))
     if (paints[i].length > 1) {
       const gid = `${id}-grad-${gradients.length + 1}`
@@ -807,9 +806,6 @@ function matrixCell(c, cls) {
   return h('td', { class: `cell ${cls}` }, c.enables ? h('span', { class: 'pill enables' }, 'enables') : null)
 }
 
-// The matrix's title, as its h2 reads it.
-const matrixTitle = v => (criteriaCounts(v).total > 0 ? 'Ticket criteria → requirements → steps' : 'Requirements → steps')
-
 // The criteria matrix (mockup.html:191-204, :261-278, :1123-1155): Req, Requirement, a column per step and Verified by.
 // A step's header links to its card with its number, its title cut to 16 and its kinds, under a 3px border in its kind
 // colour or a 90deg blend of its kinds. A tbody per matrixRows band, opened by its group row (none for the one band of
@@ -867,7 +863,7 @@ function criteria(v) {
   const reqs = plural(v.requirements.length, 'requirement')
   const key = (cls, text, gloss) => h('li', null, h('span', { class: `pill ${cls}` }, text), ` ${gloss}`)
   return h('section', { id: 'criteria' },
-    spaced([h('h2', null, icon(PAGE_ICON.get('grid')), matrixTitle(v)),
+    spaced([h('h2', null, icon(PAGE_ICON.get('grid')), ticketed ? 'Ticket criteria → requirements → steps' : 'Requirements → steps'),
       h('span', { class: 'count' }, ticketed ? `${counts.mapped} of ${counts.total} criteria mapped · ${reqs}` : reqs),
       h('div', { class: 'scroll', role: 'region', tabindex: '0', 'aria-labelledby': 'criteria-caption' }, table),
       h('ul', { class: 'legend', 'aria-label': 'Matrix key' },
