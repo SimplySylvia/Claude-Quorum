@@ -145,6 +145,14 @@ anywhere.
   tool and records both in `state.md`; a case where a configured `reviewer_model` skips the question; a case where
   the voter rescores a low-confidence finding after checking it. These make real model calls, so they weren't run
   as part of the change.
+- **Agents writing their own reports: a live run is owed on the Mac.** A live run, in which a Quorum agent Writes
+  its own Report file (and the report hook asks once, then saves a reply with a `.from-reply` marker), is owed on the
+  Mac before the `release-fixes` map is pushed. This machine can't run `claude plugin eval`, so only synthetic hook
+  inputs have tested it.
+- **The researcher's research-folder rule is unanchored.** `hooks/protect-checks.sh` allows the researcher's Write
+  to any path matching `*/.tasks/*/research/*`, and a case-glob `*` matches across `/`, so an absolute path with a
+  `.tasks/<x>/research/` in it is allowed inside or outside the repo. Match the root-relative path from `report_rel`
+  instead.
 
 ## 11. Deep research: what's left
 

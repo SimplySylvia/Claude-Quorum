@@ -138,9 +138,10 @@ review and merge, and `quorum-state sweep` marks the task `MERGED` once it merge
 | `map` (no task) | `researcher`, `spec-reviewer` (decision mode) | `.tasks/map-<slug>/`: `research/<NN>.md`, `research/<NN>-facts.md`, `research-<NN>/` for deep research, `review/<NN>-feasibility.md` |
 | | map-mode reviewers and `verifier-voter` | `.tasks/map-<slug>/tasks-review/round-<n>/*.md`, `votes.md`, `survivors.md` |
 
-The paths are under `.tasks/<slug>/` unless they say otherwise. A hook writes each report to its file when the agent
-stops (`hooks/save-report.sh`); the stage waits up to 10 seconds for it, then saves the reply itself. The diagrams are drawn by `assets/src/diagrams.py`;
-run it again after changing which agents a command starts.
+The paths are under `.tasks/<slug>/` unless they say otherwise. Each agent Writes its report to its file. If it
+stops without doing so, `hooks/save-report.sh` asks it once, then saves its reply there with a `.from-reply` marker.
+The stage waits up to 10 seconds for the file, then saves the reply itself. The diagrams are drawn by
+`assets/src/diagrams.py`; run it again after changing which agents a command starts.
 
 </details>
 
