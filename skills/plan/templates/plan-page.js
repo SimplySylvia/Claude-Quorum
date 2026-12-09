@@ -187,8 +187,15 @@ function kindIcon(kind) {
 
 // ---- The header: the eyebrow, the title and the pills.
 
-// The eyebrow before the h1, then pageHeader's pills under it: Risk, Scope and Review, then a link to the matrix with
-// a ticket and to Decide with a question or a checks change, each in the warn style when it needs the reader.
+// The revision awaiting review (pendingRevision), and after a finding of the reviewed round that it answers, a muted
+// `answered in round <n>`, so the step cards and the history agree with the revised text.
+const revision = pendingRevision(view, data.current)
+const answered = id => revision === null || id === undefined || !revision.answers.includes(id) ? null
+  : h('span', { class: 'answered' }, `answered in round ${revision.round}`)
+
+// The eyebrow before the h1; while a revision awaits review, a line saying the page shows it; then pageHeader's pills:
+// Risk, Scope and Review, then a link to the matrix with a ticket and to Decide with a question or a checks change
+// (naming only the ones there are), each in the warn style when it needs the reader.
 function drawHeader(v) {
   const head = pageHeader(v, data.current)
   const top = document.getElementById('top')
@@ -202,9 +209,11 @@ function drawHeader(v) {
   const c = head.criteria
   if (c !== null) pills.push(link(c.leftOut > 0, '#criteria', 'check', `${c.mapped} of ${c.total}`, `criteria mapped, ${c.leftOut} left out`))
   if (head.questions > 0 || head.checks > 0) {
-    pills.push(link(true, '#decide', 'help', `${plural(head.questions, 'open question')} · ${plural(head.checks, 'checks change')}`, '→ Decide'))
+    const asks = [head.questions > 0 ? plural(head.questions, 'open question') : null, head.checks > 0 ? plural(head.checks, 'checks change') : null]
+    pills.push(link(true, '#decide', 'help', asks.filter(a => a !== null).join(' · '), '→ Decide'))
   }
   top.prepend(h('p', { class: 'eyebrow' }, head.eyebrow))
+  if (revision !== null) top.append(h('p', { class: 'revised' }, `This draft is round ${revision.round}'s revision: it answers round ${data.current}'s findings and is not reviewed yet.`))
   top.append(h('ul', { class: 'pills', 'aria-label': 'Plan summary' }, pills))
 }
 
@@ -526,7 +535,7 @@ function wavesChart(v, ws) {
   const bands = ws.waves.map((wave, k) => s('g', { class: wave.length > 1 ? 'band parallel' : 'band' },
     s('rect', { x: chart.colX[k] - 8, y: 4, width: chart.colW[k] + 16, height: chart.height - 8, rx: 12 }),
     s('text', { class: 'band-name', x: chart.colX[k], y: WAVE_HEAD - 8 }, `Wave ${k + 1}`, wave.length > 1 ? s('tspan', { class: 'par' }, par(wave)) : null)))
-  const desc = `${plural(ws.edges.length, 'arrow')}; every wave is listed below`
+  const desc = `${ws.edges.length > 0 ? `${plural(ws.edges.length, 'arrow')}; ` : ''}every wave is listed below`
   const svg = s('svg', { id: 'waves-chart', class: 'chart', role: 'img', 'aria-labelledby': 'waves-chart-title', 'aria-describedby': 'waves-chart-desc',
     width: chart.width, height: chart.height, viewBox: `0 0 ${chart.width} ${chart.height}` },
   spaced([s('title', { id: 'waves-chart-title' }, 'Steps by wave'),
@@ -690,7 +699,7 @@ function stepBody(v, s) {
       g.tests.map(t => [h('p', { class: 'name' }, spaced([t.name, ...t.reqs.map(reqLink)])),
         h('p', { class: 'why' }, 'Asserts ', testCell(t.asserts), '. Fails without the change: ', testCell(t.whyFails), '.')]))))),
     findings.length === 0 ? null : group('review', 'sec', 'message', `Review, round ${data.current}`, h('ul', { class: 'finds' }, apart(findings.map(f =>
-      h('li', null, findingTag(f.tag, f.id), ' ', h('span', null, f.title)))))),
+      h('li', null, spaced([findingTag(f.tag, f.id), h('span', null, f.title), answered(f.id)].filter(n => n !== null))))))),
     commit === null ? null : group('commit', 'sec', 'commit', 'Commit', box('planned commit · the builder may deviate', commit))))
 }
 
@@ -901,13 +910,13 @@ function risks(v) {
       r.steps.flatMap(n => [' ', h('a', { href: `#step-${n}` }, `(step ${n})`)]))))))
 }
 
-// The rest (mockup.html:1166-1167): closed, its count naming the parts, each part a plain callout of its list in an
-// auto-fit grid.
+// The rest (mockup.html:1166-1167): closed, its count naming the parts it holds, each part a plain callout of its list
+// in an auto-fit grid.
 function theRest(v) {
   const parts = [['Docs', v.plan.docs], ['Accessibility', v.plan.accessibility], ['Security', v.plan.security],
     ['Lessons', v.plan.lessons], ['Checks changes', v.plan.checksChanges]].filter(([, list]) => list.length > 0)
   if (parts.length === 0) return null
-  return fold('rest', [icon(PAGE_ICON.get('doc')), 'The rest of the plan ', h('span', { class: 'count' }, 'docs · accessibility · security · lessons')], false,
+  return fold('rest', [icon(PAGE_ICON.get('doc')), 'The rest of the plan ', h('span', { class: 'count' }, parts.map(([name]) => name.toLowerCase()).join(' · '))], false,
     h('div', { class: 'grid2' }, parts.map(([name, list]) => h('div', { class: 'callout plain' }, h('h3', null, name), mdList(list, name)))))
 }
 
@@ -938,12 +947,14 @@ function history(v) {
         h('li', null, spaced([markdown(h('div', { class: 'md' }), c.text, `Changes in round ${r.n}, bullet ${i + 1}`), answers(c)].filter(x => x !== null)))))),
       r.review === 'unreviewed' ? block(REVIEW_LABEL.unreviewed) : block(REVIEW_LABEL[r.review], r.findings.length === 0
         ? h('p', { class: 'gloss' }, 'Nothing.')
-        : h('ul', null, r.findings.map(f => h('li', null, findingTag(f.tag, f.id), ' ', h('span', null, f.title)))))))))
+        : h('ul', null, r.findings.map(f => h('li', null, spaced([findingTag(f.tag, f.id), h('span', null, f.title), r.review === 'open' ? answered(f.id) : null].filter(n => n !== null))))))))))
 }
 
-// The footer (mockup.html:1181): the page is read-only, and which save of plan.md it was drawn from.
+// The footer (mockup.html:1181): the page is read-only, and which save of plan.md it was drawn from, saying so when it
+// is a revision awaiting review.
 function footer() {
-  return h('p', { class: 'foot' }, `Read-only. Generated from .tasks/${data.slug}/plan.md when it was saved (round ${Math.max(data.current, 1)}). Notes and approval happen in Claude Code.`)
+  const round = revision === null ? `round ${Math.max(data.current, 1)}` : `round ${data.current}, revised, not reviewed yet`
+  return h('p', { class: 'foot' }, `Read-only. Generated from .tasks/${data.slug}/plan.md when it was saved (${round}). Notes and approval happen in Claude Code.`)
 }
 
 // ---- The file panel, after main: the planned files' counts, their kinds as a bar and a chip each, and their tree.

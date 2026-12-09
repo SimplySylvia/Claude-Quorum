@@ -115,7 +115,9 @@ copy with `/plugin marketplace update`.
 - **The plan page follows the signed-off mockup.** `plan.html` now draws each part as the plan-visuals mockup does.
   A mockup colour that fails the page's contrast test is replaced by the nearest one in its hue that passes.
   - **Header:** an eyebrow, `Implementation plan · <slug> · round <N> of 2`, then pills for Risk, Scope, Review,
-    the criteria mapped, and the open questions and checks changes. The last two link to the matrix and to Decide.
+    the criteria mapped, and the open questions and checks changes, naming only the ones there are. The last two
+    link to the matrix and to Decide. While a revision awaits review, a line under the title says so, and the step
+    cards, Plan history and the footer agree: each finding it answers reads `answered in round <n>`.
   - **Ticket card:** a blue left edge, the tracker and ID, the title, a status pill and an `Open in <tracker>`
     button. Opened, it shows the priority, the snapshot line, the summary and each `AC<n>` with its requirements. A
     left-out criterion is muted, with its reason.
@@ -136,6 +138,7 @@ copy with `/plugin marketplace update`.
   - **Decide and Top risks:** Decide is an amber callout. Each open question is led by `Open question:`, and each
     checks change by a lock. The top risks are numbered, each with its step links.
   - **The rest and history:** the rest's parts sit in a grid, with a Checks changes part when the plan has one.
+    Its count names only the parts it holds.
     Plan history has a block per round, with what changed and what the reviewers found. A footer says where the
     page came from.
   - **File panel:** `File changes`, with the file count and the new, edited and deleted counts. Kind chips with

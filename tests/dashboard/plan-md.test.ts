@@ -985,6 +985,13 @@ test('the plan page model gives the header counts summaries line counts and veri
   expect(md.planHistory(v, rounds2, 1).map(r => [r.n, r.review])).toEqual([[1, 'open'], [2, 'unreviewed']])
   expect(md.planHistory(v, [], 0).map(r => [r.n, r.review, r.changes.length])).toEqual([[1, 'unreviewed', 0], [2, 'unreviewed', 2]])
   expect(md.planHistory(pageView({ plan: '## Steps\n' }), [], 0)).toEqual([])
+
+  // The revision awaiting review: round 2's Changes past round 1 with the IDs they answer; none once round 2 is
+  // reviewed, before any review, or with no Changes section.
+  expect(md.pendingRevision(v, 1)).toEqual({ round: 2, answers: ['L1', 'P5', 'Z9'] })
+  expect(md.pendingRevision(v, 2)).toBe(null)
+  expect(md.pendingRevision(v, 0)).toBe(null)
+  expect(md.pendingRevision(pageView({ plan: '## Steps\n' }), 1)).toBe(null)
 })
 
 test('the folder helpers place paths sort by code point and merge single-child chains', () => {

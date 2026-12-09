@@ -77,7 +77,7 @@ export function matrixRows(v: PlanView): MatrixRows
 export function flowGraph(flow: ParsedPlan['flow']): FlowGraph
 
 // The plan page's derived values: cuts and summaries, the header, tests per step, Meets, risks, the planned commit,
-// line counts, Verified by, the matrix totals and the history rounds.
+// line counts, Verified by, the matrix totals, the history rounds and the revision awaiting review.
 export function cutAt(text: string, max: number): string
 export function stepSummary(step: Pick<ParsedStep, 'why'>): string
 export function findingCounts(v: PlanView): { important: number; nits: number }
@@ -91,4 +91,5 @@ export function plannedCommit(step: Pick<ParsedStep, 'files' | 'commit'>): strin
 export function lineCounts(v: PlanView, path: string): { added: number | null; removed: number | null }
 export function verifiedBy(v: PlanView): VerifiedBy[]
 export function matrixTotals(v: PlanView): MatrixTotal[]
+export function pendingRevision(v: PlanView, current: number): { round: number; answers: string[] } | null
 export function planHistory(v: PlanView, rounds: { n: number; survivors: string | null }[], current: number): HistoryRound[]

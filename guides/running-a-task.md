@@ -93,8 +93,9 @@ from your approval answers) or a plan-review round's findings, it runs `quorum-r
 `.tasks/<slug>/plan.html`, and the approval message gives the path it printed last. Open that file in a browser.
 It shows the whole plan in the order you review it, in folds. A section list on the left groups its links as Why,
 Plan, Review and Detail, names the `Kinds of work`, and has Expand all and Collapse all. Pills under the title give
-the risk, the scope, the review's findings, the criteria mapped, and the open questions and checks changes. The
-ticket card opens to the ticket's summary and criteria. Design holds the How it works chart and the contract card.
+the risk, the scope, the review's findings, the criteria mapped, and the open questions and checks changes there
+are. While a revision awaits review, a line under the title says so, and each finding it answers reads `answered in
+round <n>`. The ticket card opens to the ticket's summary and criteria. Design holds the How it works chart and the contract card.
 Build waves holds the waves chart. The steps list is `in build order`. Each step card opens to its Why, Meets,
 Files, Tests, Review and planned commit. The criteria matrix has a `Verified by` column naming each requirement's
 tests. Decide lists what you need to decide. Plan history has a block per review round. The File changes panel lists

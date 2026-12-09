@@ -1197,6 +1197,14 @@ export function matrixTotals(v) {
   }))
 }
 
+// The revision awaiting review: once a round is reviewed (`current`, state.md's plan_rounds, 1 or more), the highest
+// `## Changes in round <n>` past it, with the finding IDs those later Changes answer; null with no such round.
+export function pendingRevision(v, current) {
+  const later = current < 1 ? [] : v.plan.changes.filter(c => c.round > current)
+  if (later.length === 0) return null
+  return { round: Math.max(...later.map(c => c.round)), answers: [...new Set(later.flatMap(c => c.lines).flatMap(l => l.ids))] }
+}
+
 // Plan history, rounds 1 to the larger of `current` and the highest `## Changes in round <n>`: each round's Changes
 // bullets with their answered IDs, each tagged from the round before's survivors (null for an ID they don't hold),
 // and its review: `unreviewed` with no survivors text or past `current`, `open` at `current`, `found` before it, with

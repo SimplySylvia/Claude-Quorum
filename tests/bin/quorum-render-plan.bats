@@ -1233,7 +1233,7 @@ need([file_row(li) for li in items(d1["Files"], "files")] == [("edit", "app/repo
 need([file_row(li) for li in items(d3["Files"], "files")] == [("renamed", "app/columns.py", "")], "step 3 files")
 need([norm(li.text()) for li in items(d2["Meets"], "reqs")] == ["R2 Quoting · from AC1"], "step 2 requirements")
 need([norm(li.text()) for li in items(d4["Meets"], "reqs")] == ["R3 Header row · from AC2"], "step 4 requirements")
-need([norm(li.text()) for li in items(d2["Review, round 1"], "finds")] == ["important L1 Writer named but not used"], "step 2 findings %r" % norm(d2["Review, round 1"].text()))
+need([norm(li.text()) for li in items(d2["Review, round 1"], "finds")] == ["important L1 Writer named but not used answered in round 2"], "step 2 findings %r" % norm(d2["Review, round 1"].text()))
 need(not [n for c in (f1, f3, f4) for n, _ in c if n.startswith("Review")], "round 1's T2 (outside every step) was drawn in a card")
 # A Sketch or Diff is a pre region of its own; step 2's Why holds a pre region too, which code() skips by its label,
 # and each card's Commit block is one too.
@@ -2670,7 +2670,7 @@ heads = [(e.tag, norm(e.text())) for e in doc.all() if e.tag in ("h1", "h2", "h3
 want = [("h1", "Export the report as CSV"), ("h2", "github · octo/app#12 Export the report as CSV"), ("h2", "The plan"), ("h3", "Design"), ("h3", "Build waves"),
         ("h3", "Steps"), ("h3", "1 Add the CSV route"), ("h3", "2 Use the writer"), ("h3", "3 Name the columns"),
         ("h3", "4 Document the route step-four-control"), ("h2", "Ticket criteria → requirements → steps"),
-        ("h2", "What you need to decide"), ("h2", "Top risks 3"), ("h2", "The rest of the plan docs · accessibility · security · lessons"),
+        ("h2", "What you need to decide"), ("h2", "Top risks 3"), ("h2", "The rest of the plan docs · accessibility · security · lessons · checks changes"),
         ("h3", "Docs"), ("h3", "Accessibility"), ("h3", "Security"), ("h3", "Lessons"), ("h3", "Checks changes"),
         ("h2", "Plan history 1 round of review"), ("h3", "Round 1"), ("h3", "Round 2"), ("h2", "File changes")]
 need(heads == want, "headings %r" % heads)
@@ -2793,7 +2793,7 @@ need([norm(e.text()) for e in hist.all("h3")] == ["Round 1", "Round 2"], "histor
 rounds = [r for o in hist.elkids() if o.tag == "ol" for r in o.elkids()]
 got = [[norm(b.elkids()[0].text())] + [norm(li.text()) for u in b.elkids() if u.tag == "ul" for li in u.elkids()]
        for r in rounds for b in r.elkids() if b.attrs.get("class") == "hblock"]
-need(got == [["Still open after review", "important L1 Writer named but not used", "important T2 Empty report untested"],
+need(got == [["Still open after review", "important L1 Writer named but not used answered in round 2", "important T2 Empty report untested answered in round 2"],
              ["What changed", "Step 2: the writer quotes every field (answers L1) Answers important L1",
               "Tests: the empty report is covered, history-positive-control (answers T2) Answers important T2"], ["Not reviewed yet"]],
      "history blocks %r" % got)
@@ -3571,6 +3571,7 @@ return {
   h1: st(h1, 'fontSize'),
   h2: st(document.querySelector('#plan > h2'), 'fontSize', 'fontWeight'),
   lines: top.querySelectorAll('p.line').length,
+  revised: [...top.querySelectorAll('p.revised')].map(p => ({ text: tx(p), afterH1: p.previousElementSibling === h1, beforePills: p.nextElementSibling === ul, ...st(p, 'fontSize', 'color') })),
   pills: ul && [...ul.children].map(li => {
     const ic = li.querySelector('[data-icon]'), b = li.querySelector('b'), a = li.querySelector('a')
     return {
@@ -3587,9 +3588,9 @@ JS
 )
 
 # HEADER_CHECK: python for probe_py on HEADER_JS's JSON, given the eyebrow, the pill texts, the risk word's colour
-# (None for no tier class) and which pills are warn links, as argv 2 on as JSON.
+# (None for no tier class), which pills are warn links and the revision line (None for none), as argv 2 on as JSON.
 HEADER_CHECK=$(cat <<'PY'
-eyebrow, texts, risk, warns = json.loads(sys.argv[2])
+eyebrow, texts, risk, warns, revised = json.loads(sys.argv[2])
 # The frame: body 15px/1.6, at 1440 the 220px, 1fr and 320px grid with 32px gaps, padded 32px 32px 48px (mockup.html:76,
 # :240). h1 30px (:84), h2 18px 600 (:89).
 b = R["body"]
@@ -3605,6 +3606,13 @@ need(e is not None and e["beforeH1"], "no p.eyebrow just before the h1: %r" % e)
 need(e["text"] == eyebrow, "eyebrow %r, want %r" % (e["text"], eyebrow))
 need((e["fontSize"], e["textTransform"], e["letterSpacing"], hexof(e["color"])) == ("12px", "uppercase", "0.96px", "#a3aab3"), "eyebrow style %r" % e)
 need(R["lines"] == 0, "the old header line is still drawn")
+# While a revision awaits review, one muted 13.5px line between the h1 and the pills says the page shows it.
+rv = R["revised"]
+if revised is None:
+    need(rv == [], "a revision line with no revision: %r" % rv)
+else:
+    need(len(rv) == 1 and rv[0]["text"] == revised, "revision line %r, want %r" % (rv, revised))
+    need(rv[0]["afterH1"] and rv[0]["beforePills"] and (rv[0]["fontSize"], hexof(rv[0]["color"])) == ("13.5px", "#a3aab3"), "revision line %r" % rv[0])
 # The pills: li, 13px, radius 999px, the card #171a20 behind, muted #a3aab3 text, bold #e6e8eb values (mockup.html:86-87),
 # edged in #687488: the mockup's #2a2f37 fails 3:1 on the page's backgrounds, so its hue lightened (rd.md requirement 17).
 ps = R["pills"]
@@ -3648,8 +3656,9 @@ PY
   probe "$HEADER_JS" > "$BATS_TEST_TMPDIR/p.json"
   probe_py "$BATS_TEST_TMPDIR/p.json" '["Implementation plan · csv-export · round 1 of 2",
     ["Risk MEDIUM", "Scope 4 steps · 5 files: 1 new, 1 deleted", "Review 2 important · 0 nits",
-     "2 of 3 criteria mapped, 1 left out", "1 open question · 0 checks changes → Decide"], "#f2cc8f",
-    ["2 of 3 criteria mapped, 1 left out", "1 open question · 0 checks changes → Decide"]]' <<< "$HEADER_CHECK"
+     "2 of 3 criteria mapped, 1 left out", "1 open question → Decide"], "#f2cc8f",
+    ["2 of 3 criteria mapped, 1 left out", "1 open question → Decide"],
+    "This draft is round 2\u0027s revision: it answers round 1\u0027s findings and is not reviewed yet."]' <<< "$HEADER_CHECK"
   # render-plan: plan_rounds 1, its round-1 survivors' two IMPORTANT findings, HIGH, one Checks changes bullet.
   SLUG=report-csv T="$WORK/.tasks/report-csv" PAGE="$WORK/.tasks/report-csv/plan.html"
   render
@@ -3658,7 +3667,8 @@ PY
   probe_py "$BATS_TEST_TMPDIR/p.json" '["Implementation plan · report-csv · round 1 of 2",
     ["Risk HIGH", "Scope 4 steps · 8 files: 3 new, 2 deleted", "Review 2 important · 0 nits",
      "2 of 3 criteria mapped, 1 left out", "1 open question · 1 checks change → Decide"], "#ff8a80",
-    ["2 of 3 criteria mapped, 1 left out", "1 open question · 1 checks change → Decide"]]' <<< "$HEADER_CHECK"
+    ["2 of 3 criteria mapped, 1 left out", "1 open question · 1 checks change → Decide"],
+    "This draft is round 2\u0027s revision: it answers round 1\u0027s findings and is not reviewed yet."]' <<< "$HEADER_CHECK"
   # plan_rounds 0: round 1 of 2 and no findings; a LOW tier.
   sed -i.bak 's/^plan_rounds: 1$/plan_rounds: 0/' "$T/state.md"
   sed -i.bak 's/^- \*\*Risk tier:\*\* HIGH$/- **Risk tier:** LOW/' "$T/plan.md"
@@ -3669,7 +3679,7 @@ PY
   probe_py "$BATS_TEST_TMPDIR/p.json" '["Implementation plan · report-csv · round 1 of 2",
     ["Risk LOW", "Scope 4 steps · 8 files: 3 new, 2 deleted", "Review 0 important · 0 nits",
      "2 of 3 criteria mapped, 1 left out", "1 open question · 1 checks change → Decide"], "#8fe39a",
-    ["2 of 3 criteria mapped, 1 left out", "1 open question · 1 checks change → Decide"]]' <<< "$HEADER_CHECK"
+    ["2 of 3 criteria mapped, 1 left out", "1 open question · 1 checks change → Decide"], null]' <<< "$HEADER_CHECK"
   # plan_rounds 2, with no round-2 survivors: round 2 of 2 and no findings; no ticket, so no coverage pill.
   sed -i.bak 's/^plan_rounds: 0$/plan_rounds: 2/' "$T/state.md"
   rm "$T/ticket.md"
@@ -3679,7 +3689,7 @@ PY
   probe_py "$BATS_TEST_TMPDIR/p.json" '["Implementation plan · report-csv · round 2 of 2",
     ["Risk LOW", "Scope 4 steps · 8 files: 3 new, 2 deleted", "Review 0 important · 0 nits",
      "1 open question · 1 checks change → Decide"], "#8fe39a",
-    ["1 open question · 1 checks change → Decide"]]' <<< "$HEADER_CHECK"
+    ["1 open question · 1 checks change → Decide"], null]' <<< "$HEADER_CHECK"
   # plan_rounds 3: round 3, with no `of 2`; a tier no class names shows as written, in the text colour.
   sed -i.bak 's/^plan_rounds: 2$/plan_rounds: 3/' "$T/state.md"
   sed -i.bak 's/^- \*\*Risk tier:\*\* LOW$/- **Risk tier:** HIGH sr-only/' "$T/plan.md"
@@ -3690,7 +3700,16 @@ PY
   probe_py "$BATS_TEST_TMPDIR/p.json" '["Implementation plan · report-csv · round 3",
     ["Risk HIGH sr-only", "Scope 4 steps · 8 files: 3 new, 2 deleted", "Review 0 important · 0 nits",
      "1 open question · 1 checks change → Decide"], null,
-    ["1 open question · 1 checks change → Decide"]]' <<< "$HEADER_CHECK"
+    ["1 open question · 1 checks change → Decide"], null]' <<< "$HEADER_CHECK"
+  # No open question: the Decide pill names only the checks change, never `0 open questions`.
+  sed -i.bak 's/^- \*\*Decide:\*\* Ship the route behind a flag? (recommended: yes, off by default)$/- **Decide:** none/' "$T/plan.md"
+  grep -qx -- '- \*\*Decide:\*\* none' "$T/plan.md"
+  render
+  [ "$status" -eq 0 ]
+  probe "$HEADER_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" '["Implementation plan · report-csv · round 3",
+    ["Risk HIGH sr-only", "Scope 4 steps · 8 files: 3 new, 2 deleted", "Review 0 important · 0 nits",
+     "1 checks change → Decide"], null, ["1 checks change → Decide"], null]' <<< "$HEADER_CHECK"
 }
 
 # APPROACH_JS: The plan's h2 and the callout after it.
@@ -4685,8 +4704,9 @@ const cards = [...document.querySelectorAll('details.step')].map(d => {
         before: getComputedStyle(n, '::before').content, ...st(n, 'fontWeight', 'fontSize', 'fontFamily', 'color'),
         why: n.nextElementSibling && n.nextElementSibling.matches('p.why') ? tx(n.nextElementSibling) : null })) })),
     finds: q('ul.finds > li').map(li => {
-      const t = li.querySelector('span.tag')
-      return { text: tx(li), tag: t && [t.getAttribute('class'), tx(t), getComputedStyle(t).color, getComputedStyle(t).backgroundColor] }
+      const t = li.querySelector('span.tag'), a = li.querySelector('span.answered')
+      return { text: tx(li), tag: t && [t.getAttribute('class'), tx(t), getComputedStyle(t).color, getComputedStyle(t).backgroundColor],
+        answered: a && [tx(a), getComputedStyle(a).color, a === li.lastElementChild] }
     }),
   }
 })
@@ -4755,10 +4775,13 @@ for n, blocks, meets, kv, files, tests, finds, commit in want:
         for t in r["tests"]:
             need((t["fontWeight"], t["fontSize"], hexof(t["color"]), t["before"]) == ("600", "13px", "#8fe39a", '"›" / ""') and "monospace" in t["fontFamily"], "%s, test name %r" % (name, t))
             need("›" not in t["raw"], "%s, test name holds the glyph as text: %r" % (name, t["raw"]))
-    # Review: each finding: its tag, red important or amber nit with its ID, then its title as text.
+    # Review: each finding: its tag, red important or amber nit with its ID, then its title as text, and last, when the
+    # revision awaiting review answers it, a muted `answered in round <n>`.
     got = [[f["tag"][0], f["tag"][1], f["text"][len(f["tag"][1]) + 1:]] for f in c["finds"]]
     need(got == finds, "%s, findings %r, want %r" % (name, got, finds))
     for f in c["finds"]:
+        a = f["answered"]
+        need(a is None or (a[0].startswith("answered in round ") and f["text"].endswith(" " + a[0]) and hexof(a[1]) == "#a3aab3" and a[2]), "%s, answered %r" % (name, a))
         need((hexof(f["tag"][2]), hexof(f["tag"][3])) == {"tag red": ("#ffb4ab", "#2a1414"), "tag amber": ("#f2cc8f", "#241d10")}[f["tag"][0]], "%s, tag %r" % (name, f["tag"]))
     # Commit: the last box, labelled `planned commit · the builder may deviate`, its pre named `Commit, step <n>`.
     got = [b for b in c["boxes"] if b["pre"]["label"] == "Commit, step %d" % n]
@@ -4786,12 +4809,12 @@ PY
   [["R1 Export prints CSV · from AC1", "#req-1"], ["R3 An empty file still has a header · from AC1", "#req-3"]],
   [["Reuses", "link"], ["Files", "file"]],
   [["edit", "app/report.py", []], ["new", "app/export_cli.py", []], ["delete", "app/legacy_csv.py", [["+0 lines added", "lines added"], ["−12 lines removed", "lines removed"]]]],
-  [], [["tag red", "important L1", "Ignored argument"]],
+  [], [["tag red", "important L1", "Ignored argument answered in round 2"]],
   "git add app/report.py app/export_cli.py app/legacy_csv.py\ngit commit -m \"Add the export command and delete the legacy CSV writer\""],
  [2, [["callout blue", "Why", "lightbulb"], ["callout amber", "Trade-offs and risks", "scale"], ["sec", "Meets", "target"], ["sec kv", null, null],
       ["sec", "Review, round 1", "message-square"], ["sec", "Commit", "git-commit-horizontal"]],
   [["R2 Fields are quoted · from AC2", "#req-2"]], [["Follows", "compass"], ["Files", "file"]], [["edit", "app/report.py", []]], [],
-  [["tag red", "important T2", "Untested quote character"]],
+  [["tag red", "important T2", "Untested quote character answered in round 2"]],
   "git add app/report.py\ngit commit -m \"Quote export fields with csv.writer\""],
  [3, [["callout blue", "Why", "lightbulb"], ["sec", "Meets", "target"], ["sec kv", null, null], ["sec", "Tests", "flask-conical"],
       ["sec", "Commit", "git-commit-horizontal"]],
@@ -5342,7 +5365,9 @@ def fold(name, icon, title, count, body):
     need(h is not None and (h["text"], h["icon"], h["iconFirst"], h["fontSize"], h["fontWeight"]) == ("%s %s" % (title, count), icon, True, "18px", "600"), "%s heading %r" % (name, h))
     c = d["count"]
     need(c is not None and (c["text"], c["fontSize"], hexof(c["color"])) == (count, "14px", "#a3aab3"), "%s count %r" % (name, c))
-fold("rest", "file-text", "The rest of the plan", "docs · accessibility · security · lessons", "div.grid2")
+# The count names the parts the rest holds, never one it leaves out.
+need(want["restCount"] == " · ".join(name.lower() for name, _ in want["rest"]), "rest count %r for parts %r" % (want["restCount"], want["rest"]))
+fold("rest", "file-text", "The rest of the plan", want["restCount"], "div.grid2")
 # The rest: a grid of auto-fit 320px columns 16px apart (mockup.html:175), each part a plain callout with no margin:
 # the card #171a20 edged 1px in #687488 for the mockup #2a2f37, radius 10px, padded 16px 20px (mockup.html:94, :97, :176).
 g = R["grid"]
@@ -5399,11 +5424,11 @@ PY
     ["Security", ["report rows: written as CSV, never run."]], ["Lessons", ["A writer that joined fields by hand broke on commas (history.md)."]],
     ["Checks changes", [".github/workflows/ci.yml: runs the new test file."]]]'
   probe "$HISTORY_JS" > "$BATS_TEST_TMPDIR/p.json"
-  probe_py "$BATS_TEST_TMPDIR/p.json" '{"cols": 2, "rest": '"$rest"', "count": "1 round of review",
-    "rounds": [["Round 1", "the planner\u0027s first draft", [["Still open after review", [["important L1 Writer named but not used", [["red", "important L1"]]], ["important T2 Empty report untested", [["red", "important T2"]]]], null]]],
+  probe_py "$BATS_TEST_TMPDIR/p.json" '{"cols": 2, "rest": '"$rest"', "restCount": "docs · accessibility · security · lessons · checks changes", "count": "1 round of review",
+    "rounds": [["Round 1", "the planner\u0027s first draft", [["Still open after review", [["important L1 Writer named but not used answered in round 2", [["red", "important L1"]]], ["important T2 Empty report untested answered in round 2", [["red", "important T2"]]]], null]]],
                ["Round 2", "revised to answer round 1", [["What changed", [["Step 2: the writer quotes every field (answers L1) Answers important L1", [["red", "important L1"]]],
                  ["Tests: the empty report is covered, history-positive-control (answers T2) Answers important T2", [["red", "important T2"]]]], null], ["Not reviewed yet", [], null]]]],
-    "foot": "Read-only. Generated from .tasks/report-csv/plan.md when it was saved (round 1). Notes and approval happen in Claude Code."}' <<< "$HISTORY_CHECK"
+    "foot": "Read-only. Generated from .tasks/report-csv/plan.md when it was saved (round 1, revised, not reviewed yet). Notes and approval happen in Claude Code."}' <<< "$HISTORY_CHECK"
   # Two rounds reviewed: round 1 found L1, T2 and a nit P5; round 2 answers P5 and an ID no review gave (X9, blue,
   # bare), and its review found nothing.
   sed 's/^plan_rounds: 1$/plan_rounds: 2/' "$FIX/state.md" > "$T/state.md"
@@ -5422,7 +5447,7 @@ PY
   render
   [ "$status" -eq 0 ]
   probe "$HISTORY_JS" > "$BATS_TEST_TMPDIR/p.json"
-  probe_py "$BATS_TEST_TMPDIR/p.json" '{"cols": 2, "rest": '"$rest"', "count": "2 rounds of review",
+  probe_py "$BATS_TEST_TMPDIR/p.json" '{"cols": 2, "rest": '"$rest"', "restCount": "docs · accessibility · security · lessons · checks changes", "count": "2 rounds of review",
     "rounds": [["Round 1", "the planner\u0027s first draft", [["What the reviewers found", [["important L1 Writer named but not used", [["red", "important L1"]]], ["important T2 Empty report untested", [["red", "important T2"]]],
                  ["nit P5 Column order unstated", [["amber", "nit P5"]]]], null]]],
                ["Round 2", "revised to answer round 1", [["What changed", [["Step 2: the writer quotes every field (answers L1, P5) Answers important L1 nit P5", [["red", "important L1"], ["amber", "nit P5"]]],
@@ -5435,11 +5460,11 @@ PY
   render
   [ "$status" -eq 0 ]
   probe "$HISTORY_JS" > "$BATS_TEST_TMPDIR/p.json"
-  probe_py "$BATS_TEST_TMPDIR/p.json" '{"cols": 1, "rest": [["Docs", ["README.md: the export command."]]], "count": "1 round of review",
-    "rounds": [["Round 1", "the planner\u0027s first draft", [["Still open after review", [["important L1 Ignored argument", [["red", "important L1"]]], ["important T2 Untested quote character", [["red", "important T2"]]]], null]]],
+  probe_py "$BATS_TEST_TMPDIR/p.json" '{"cols": 1, "rest": [["Docs", ["README.md: the export command."]]], "restCount": "docs", "count": "1 round of review",
+    "rounds": [["Round 1", "the planner\u0027s first draft", [["Still open after review", [["important L1 Ignored argument answered in round 2", [["red", "important L1"]]], ["important T2 Untested quote character answered in round 2", [["red", "important T2"]]]], null]]],
                ["Round 2", "revised to answer round 1", [["What changed", [["Step 1: export calls load() with DATA_FILE instead of opening the file itself (answers L1) Answers important L1", [["red", "important L1"]]],
                  ["Step 3: the tests cover a name with a quote, not only one with a comma (answers T2) Answers important T2", [["red", "important T2"]]]], null], ["Not reviewed yet", [], null]]]],
-    "foot": "Read-only. Generated from .tasks/csv-export/plan.md when it was saved (round 1). Notes and approval happen in Claude Code."}' <<< "$HISTORY_CHECK"
+    "foot": "Read-only. Generated from .tasks/csv-export/plan.md when it was saved (round 1, revised, not reviewed yet). Notes and approval happen in Claude Code."}' <<< "$HISTORY_CHECK"
 }
 
 # FILES_JS: the file panel's facts: its frame, heading and count, stats, kind bar, filter chips (as drawn, then with
@@ -5717,12 +5742,12 @@ PY
 @test "the nav marks the followed link until the reader scrolls and the section in view otherwise" {
   needs_chrome
   needs_node
-  # The rest keeps two parts, one row of its callout grid, so following #rest at 1280 by 800 still leaves the page at
-  # its end, which the checks from #rest need.
+  # The rest keeps one part, Docs, so following #rest at 1280 by 800 still leaves the page at its end, which the checks
+  # from #rest need, and following #risks at 320 by 640 does too, with the revision's longer footer.
   python3 - "$T/plan.md" <<'PY'
 import re, sys
 p = open(sys.argv[1], encoding="utf-8").read()
-p, n = re.subn(r"^## Accessibility\n.*?(?=^## Security\n)", "", p, flags=re.S | re.M)
+p, n = re.subn(r"^## Accessibility\n.*?(?=^## Flow\n)", "", p, flags=re.S | re.M)
 assert n == 1
 open(sys.argv[1], "w", encoding="utf-8").write(p)
 PY
@@ -5787,7 +5812,7 @@ bands = [g for g in svg.els("g") if "band" in classes(g)]
 need([(norm(g.text()), "parallel" in classes(g)) for g in bands] == [("Wave 1", False)], "bands %r" % [(norm(g.text()), classes(g)) for g in bands])
 import re
 need(re.search(r"Wave 1\s+1\s+Add the page", svg.text()), "the waves chart reads %r" % svg.text())
-need(norm(byid("waves-chart-desc").text()) == "0 arrows; every wave is listed below", "the waves description %r" % norm(byid("waves-chart-desc").text()))
+need(norm(byid("waves-chart-desc").text()) == "every wave is listed below", "the waves description %r" % norm(byid("waves-chart-desc").text()))
 lines = [norm(e.text()) for e in byid("waves").elkids()[0].elkids() if "count" in classes(e)]
 need(lines == ["1 step in 1 wave · none can run in parallel"], "summary %r" % lines)
 w = [norm(e.text()) for e in steps()[0].elkids()[0].els("span") if e.attrs.get("class") == "waits"]
