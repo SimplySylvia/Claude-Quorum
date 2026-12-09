@@ -431,7 +431,7 @@ MD
 
 @test "a wrongly worded Summary: line says which part didn't match" {
   printf 'Summary: 1 IMPORTANT issue found.\n' > a.md
-  fails review a.md 'where "<n> IMPORTANT, " should be, it has "1 IMPORTANT issue found."'
+  fails review a.md 'where "<i> IMPORTANT, " should be, it has "1 IMPORTANT issue found."'
   printf 'Summary: 1 IMPORTANT, 0 NITs, 0 PRE-EXISTING\n' > b.md
   fails review b.md 'where "<n> NIT, " should be, it has "0 NITs, 0 PRE-EXISTING"'
   printf 'Summary: 1 IMPORTANT, 0 NIT, 0 PRE-EXISTING. Ready.\n' > c.md
@@ -474,4 +474,55 @@ MD
   TMPDIR="$BATS_TEST_TMPDIR/no-such-dir" run --separate-stderr check review r/bad.md
   [ "$status" -eq 1 ] || { echo "rc=$status: $stderr"; return 1; }
   [ "$(ls -A r | tr '\n' ' ')" = "bad.md ok.md " ]
+}
+
+@test "a leading UTF-8 byte-order mark reads the same as a plain file" {
+  { printf '\357\273\277'; review_pass; } > bom.md
+  passes review bom.md
+  { printf '\357\273\277'; review_pass | awk '{ printf "%s\r\n", $0 }'; } > bomcrlf.md
+  passes review bomcrlf.md
+  printf '\357\273\277Built: 1 commits, last abc1234; Not verified: nothing\n' > bombuild.md
+  passes build bombuild.md
+  printf '\357\273\277Result: REACHED%s.tasks/x/bomback.md\n' "$SEP" > bomback.md
+  fails blind bomback.md "a bare hand-back"
+}
+
+@test "--help names exit 2, for no arguments, a usage error or an unknown kind" {
+  run --separate-stderr check --help
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"2 for no arguments, a usage error or an unknown kind"* ]] || { echo "$output"; return 1; }
+}
+
+@test "the Summary-part message uses --help's <i>, <n> and <p>" {
+  printf 'Summary: 1 IMPORTANTS, 0 NIT, 0 PRE-EXISTING\n' > a.md
+  fails review a.md 'where "<i> IMPORTANT, " should be'
+  printf 'Summary: 1 IMPORTANT, 0 NITs, 0 PRE-EXISTING\n' > b.md
+  fails review b.md 'where "<n> NIT, " should be'
+  printf 'Summary: 1 IMPORTANT, 0 NIT, 0 PRE-EXIST\n' > c.md
+  fails review c.md 'where "<p> PRE-EXISTING" should be'
+}
+
+@test "an empty kind says no kind was given, exit 2" {
+  printf 'Summary: 0 issues found. Ready to land.\n' > ok.md
+  run --separate-stderr check "" ok.md
+  [ "$status" -eq 2 ]
+  [ "$(printf '%s\n' "$stderr" | head -n 1)" = "quorum-report-check: no kind given" ]
+  names_every_kind "$(printf '%s\n' "$stderr" | sed -n 2p)"
+}
+
+@test "no arguments also prints what each kind's file needs" {
+  run --separate-stderr check
+  [ "$status" -eq 2 ]
+  for want in "What each kind's FILE needs" 'Summary: <i> IMPORTANT, <n> NIT, <p> PRE-EXISTING' \
+    'Plan: <n> steps' '; Not verified:'; do
+    [[ "$stderr" == *"$want"* ]] || { echo "no-argument output lacks: $want"; return 1; }
+  done
+}
+
+@test "--help says a plain hyphen may stand in for the em dash, and such a finding passes" {
+  run --separate-stderr check --help
+  [[ "$output" == *'a plain "-" in place of the "—" passes too'* ]] || { echo "$output"; return 1; }
+  review_pass | sed 's/42 — Pattern/42 - Pattern/' > hyphen.md
+  grep -q '42 - Pattern' hyphen.md
+  passes review hyphen.md
 }

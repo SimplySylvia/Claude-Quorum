@@ -4,14 +4,14 @@
 #   quorum-report-check KIND FILE
 #
 # Exits 0 when FILE is a well-formed report of KIND; 1 with one stderr line, "quorum-report-check: FILE: <the first
-# thing wrong>", when it isn't; 2 with a reason and a usage line naming every kind for no arguments, a usage error or
-# an unknown kind (naming a near match when there is one). -h or --help prints the kinds and what each kind's report
-# needs on stdout and exits 0.
+# thing wrong>", when it isn't; 2 with a reason and a usage line naming every kind for an empty KIND, a usage error
+# or an unknown kind (naming a near match when there is one), or with the kinds and what each kind's report needs for
+# no arguments. -h or --help prints the kinds and what each kind's report needs on stdout and exits 0.
 #
 # Before any kind's own checks, FILE fails when it's missing, empty (no non-blank line), or a bare hand-back: one
 # non-blank line, "<status line> · <path>", whose path's last segment is FILE's own name. A FILE.from-reply marker
-# beside it is never read: a saved reply passes when its content does. CRLF line endings and a missing final newline
-# read the same as a plain file. Bash 3.2 compatible.
+# beside it is never read: a saved reply passes when its content does. CRLF line endings, a leading UTF-8 byte-order
+# mark and a missing final newline read the same as a plain file. Bash 3.2 compatible.
 set -uo pipefail
 export LC_ALL=C
 
@@ -21,7 +21,8 @@ SEP=$(printf ' \302\267 ')
 kinds_table() {
   cat <<'EOF'
 usage: quorum-report-check KIND FILE
-Exits 0 when FILE is a well-formed report of KIND, 1 with one line on stderr when it isn't. KIND is one of:
+Exits 0 when FILE is a well-formed report of KIND, 1 with one line on stderr when it isn't,
+and 2 for no arguments, a usage error or an unknown kind. KIND is one of:
   review       code-reviewer, pattern-auditor, docs-auditor, a11y-auditor, security-reviewer, spec-reviewer,
                verifier-voter
   review-live  a11y-auditor in live mode (the blind test)
@@ -44,7 +45,8 @@ other lines named, each at the start of a line, anywhere after it:
   review       first "Summary: <i> IMPORTANT, <n> NIT, <p> PRE-EXISTING" (a final "." may follow), with counts
                equal to the findings, or "Summary: 0 issues found." and no finding. Only a line starting
                "[IMPORTANT]", "[NIT]" or "[PRE-EXISTING]" is a finding; each cites <file>:<line> after its tag, and
-               an [IMPORTANT] one ends its line with " — Pattern Category: <name>":
+               an [IMPORTANT] one ends its line with " — Pattern Category: <name>"
+               (a plain "-" in place of the "—" passes too):
                  [IMPORTANT] <file>:<line> — Pattern Category: <name>
   review-live  as review, but a finding may cite a URL and a selector in place of <file>:<line>
   proof        first "Proof: <slug> at <sha>"; a "Result:" line, a "|" table row, a "Working tree unchanged:" line
@@ -102,6 +104,7 @@ near_kind() {
 if [ $# -eq 0 ]; then
   echo "quorum-report-check: no arguments" >&2
   kinds_table >&2
+  needs_table >&2
   exit 2
 fi
 for a in "$@"; do
@@ -116,6 +119,7 @@ if [ $# -ne 2 ]; then
 fi
 KIND=$1
 FILE=$2
+[ -n "$KIND" ] || usage "no kind given"
 case "$KIND" in
   review|review-live|proof|merged-base|blind|triage|verify|pr|research|facts|plan|build) ;;
   *)
@@ -137,7 +141,8 @@ TMP=""
 trap 'rm -f "$TMP"' EXIT
 dir=$(dirname -- "$FILE")
 TMP=$(mktemp "$dir/.quorum-report-check.XXXXXX") || bad "can't make a temporary file in $dir"
-awk '{ sub(/\r$/, "") } 1' "$FILE" > "$TMP" || bad "can't read the file"
+awk -v bom="$(printf '\357\273\277')" 'NR == 1 && index($0, bom) == 1 { $0 = substr($0, 4) } { sub(/\r$/, "") } 1' \
+  "$FILE" > "$TMP" || bad "can't read the file"
 
 grep -q '[^[:space:]]' "$TMP" || bad "empty"
 
@@ -183,10 +188,10 @@ summary_part() {
     *) echo "it does not start with \"Summary: \"; $holds"; return ;;
   esac
   case "$rest" in "0 issues found"*) echo 'no "." after "Summary: 0 issues found"'; return ;; esac
-  for part in 'IMPORTANT, ' 'NIT, ' 'PRE-EXISTING'; do
-    re="^[0-9]+ $part"
+  for part in '<i> IMPORTANT, ' '<n> NIT, ' '<p> PRE-EXISTING'; do
+    re="^[0-9]+ ${part#<?> }"
     if [[ $rest =~ $re ]]; then rest=${rest#"${BASH_REMATCH[0]}"}
-    else echo "where \"<n> $part\" should be, it has \"$rest\""; return; fi
+    else echo "where \"$part\" should be, it has \"$rest\""; return; fi
   done
   echo "after the PRE-EXISTING count it has \"$rest\" (only a final \".\" may follow)"
 }

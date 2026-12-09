@@ -377,9 +377,12 @@ The stage then checks the file with `quorum-report-check <kind> <file>`
 that kind, and 1 with one line on stderr naming the file and the first thing wrong when it isn't: a wrong first
 line is quoted, a wrongly worded `Summary:` line names the part that doesn't match, and a count that doesn't match
 says only lines starting `[IMPORTANT]`, `[NIT]` or `[PRE-EXISTING]` count. It exits 2, with a usage line naming
-every kind, for no arguments, a usage error or an unknown kind; an unknown kind names a near match when there is one
-(`reveiw` suggests `review`), and kinds are lower case. `quorum-report-check --help` prints the kinds and what each
-kind's report needs, as in the table below, and exits 0. Before any kind's own checks, a file that is missing,
+every kind, for a usage error, an empty kind (`no kind given`) or an unknown kind; an unknown kind names a near match
+when there is one (`reveiw` suggests `review`), and kinds are lower case. With no arguments it exits 2 and prints
+the kinds and what each kind's report needs on stderr. `quorum-report-check --help` prints the same on stdout, as in
+the table below, names the three exits, and exits 0. A finding's ` — Pattern Category:` may use a plain hyphen in
+place of the em dash. CRLF line endings and a leading UTF-8 byte-order mark (what PowerShell's `Out-File -Encoding
+utf8` writes) read the same as a plain file. Before any kind's own checks, a file that is missing,
 empty, or a bare hand-back (only the one line an agent hands back, saved in place of its report) fails every kind. A
 file the report hook saved from the agent's reply, with a `<file>.from-reply` marker beside it, passes when its
 content does.

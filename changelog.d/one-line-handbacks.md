@@ -2,14 +2,17 @@
 
 - **`quorum-report-check <kind> <file>`.** Says whether an agent's saved report is well formed for its kind, before
   a step relies on it: exit 0 when it is, 1 with one stderr line naming the file and the first thing wrong when it
-  isn't, and 2 with a usage line naming every kind for no arguments, a usage error or an unknown kind.
-  `quorum-report-check --help` prints the 12 kinds (`review`, `review-live`, `proof`, `merged-base`, `blind`,
-  `triage`, `verify`, `pr`, `research`, `facts`, `plan`, `build`), the agents each fits, and what each kind's report
-  needs. A failure quotes a wrong first line, names the part of a `Summary:` line that doesn't match, and says only
-  `[IMPORTANT]`, `[NIT]` and `[PRE-EXISTING]` lines count as findings; an unknown kind names a near match (kinds are
-  lower case). A missing or empty file, or one holding only a hand-back line, fails every kind; a reply the report
-  hook saved with a `.from-reply` marker passes when its content does. A `Summary:` line whose counts don't match the
-  findings under it fails, so a lost review can't converge silently. See
+  isn't, and 2 with a usage line naming every kind for no arguments, a usage error, an empty kind or an unknown kind.
+  `quorum-report-check --help`, like a run with no arguments, prints the 12 kinds (`review`, `review-live`, `proof`,
+  `merged-base`, `blind`, `triage`, `verify`, `pr`, `research`, `facts`, `plan`, `build`), the agents each fits, and
+  what each kind's report needs, and `--help` names the three exits. A failure quotes a wrong first line, names the
+  part of a `Summary:` line that doesn't match in `--help`'s `<i>`, `<n>` and `<p>`, and says only `[IMPORTANT]`,
+  `[NIT]` and `[PRE-EXISTING]` lines count as findings; an unknown kind names a near match (kinds are lower case),
+  and an empty one says no kind was given. A finding may use a plain hyphen in place of the em dash before
+  `Pattern Category:`, and a leading UTF-8 byte-order mark (PowerShell's `Out-File -Encoding utf8`) or CRLF line
+  endings read as a plain file. A missing or empty file, or one holding only a hand-back line, fails every kind; a
+  reply the report hook saved with a `.from-reply` marker passes when its content does. A `Summary:` line whose
+  counts don't match the findings under it fails, so a lost review can't converge silently. See
   [the report check](guides/reference.md#report-check).
 
 ### Changed
