@@ -506,7 +506,8 @@ PY
   data_json "$PAGE" > "$BATS_TEST_TMPDIR/d.json"
   [ "$(jq -c 'keys' "$BATS_TEST_TMPDIR/d.json")" = '["current","files","icons","plan","rd","roots","slug","survivors","ticket","ticketUrl"]' ]
   # The vendored icons, sorted by name, each with its file's text.
-  [ "$(jq -c '[.icons[].name]' "$BATS_TEST_TMPDIR/d.json")" = '["book","database","folder","monitor","server","shapes","zap"]' ]
+  # The glob's order for file and file-text depends on the locale's collation, so the names are compared sorted.
+  [ "$(jq -c '[.icons[].name] | sort' "$BATS_TEST_TMPDIR/d.json")" = '["book","circle-check","circle-question-mark","code","compass","database","external-link","eye","file","file-text","flask-conical","folder","git-branch","git-commit-horizontal","grid-3x3","history","house","layers","lightbulb","link","list-checks","lock","map","message-square","monitor","scale","server","shapes","shield","target","ticket","triangle-alert","workflow","zap"]' ]
   for name in $(jq -r '.icons[].name' "$BATS_TEST_TMPDIR/d.json"); do
     jq -j --arg n "$name" '.icons[] | select(.name == $n) | .text' "$BATS_TEST_TMPDIR/d.json" | cmp - "$VENDOR/lucide/$name.svg"
   done
@@ -521,6 +522,15 @@ PY
   [ "$status" -eq 0 ]
   round_trips "$PAGE" "$T"
   [ "$(data_json "$PAGE" | jq -c '[.current, [.survivors[] | [.round, (.text | type)]]]')" = '[2,[[1,"string"],[2,"null"]]]' ]
+  # A plugin copy holding only the original seven icons lists just those, sorted by name.
+  plugin_copy
+  for f in "$P/skills/plan/templates/vendor/lucide/"*.svg; do
+    case $(basename "$f" .svg) in book | database | folder | monitor | server | shapes | zap) ;; *) rm "$f" ;; esac
+  done
+  render
+  [ "$status" -eq 0 ]
+  data_json "$PAGE" > "$BATS_TEST_TMPDIR/d.json"
+  [ "$(jq -c '[.icons[].name]' "$BATS_TEST_TMPDIR/d.json")" = '["book","database","folder","monitor","server","shapes","zap"]' ]
 }
 
 @test "hostile text in each input stays inert" {
