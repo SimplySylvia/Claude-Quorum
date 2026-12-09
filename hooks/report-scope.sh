@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Sourced by protect-checks.sh and block-source-read.sh (and, later, save-report.sh): where each Quorum agent may Write
-# its own report. Not run on its own. Uses task_state from task-context.sh, which the caller sources and resolves
-# (task_context) first; the TASK_* variables may be empty.
+# Sourced by protect-checks.sh, block-source-read.sh and save-report.sh (which uses only report_path_ok): where each
+# Quorum agent may Write its own report. Not run on its own. Uses task_state from task-context.sh, which the caller
+# sources and resolves (task_context) first; the TASK_* variables may be empty.
 #
 # report_path_ok REL       0 when REL is a file under .tasks/ by a path with no drive or stream (`:`), no empty
 #                          segment, no segment that starts or ends with a dot, and isn't rd.md, eval.md or state.md in
