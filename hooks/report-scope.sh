@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Sourced by protect-checks.sh (and, later, block-source-read.sh and save-report.sh): where each Quorum agent may Write
+# Sourced by protect-checks.sh and block-source-read.sh (and, later, save-report.sh): where each Quorum agent may Write
 # its own report. Not run on its own. Uses task_state from task-context.sh, which the caller sources and resolves
 # (task_context) first; the TASK_* variables may be empty.
 #

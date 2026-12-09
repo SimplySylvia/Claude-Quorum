@@ -150,3 +150,20 @@ bash_cmd() { call Bash "$(jq -n --arg c "$1" '{command: $c}')" "${2-quorum:blind
     tool_input: {file_path: \"app/report.py\"}}" | "$1/block-source-read.sh"' _ "$HOOKS"
   [ "$status" -eq 2 ]
 }
+
+@test "the blind user may Write only its own blind report" {
+  "$BIN/quorum-active-task" --set demo
+  wr() { call Write "$(jq -n --arg p "$1" '{file_path: $p, content: "r"}')" "${2-quorum:blind-user}"; }
+  for p in .tasks/demo/blind/blind-1.md .tasks/demo/blind/early-2.md "$WORK/.tasks/demo/blind/blind-1.md" \
+           "$WORK/.tasks/demo/blind/early-2.md" '.tasks\demo\blind\blind-1.md'; do
+    run wr "$p"; [ "$status" -eq 0 ] || { echo "wrongly blocked: Write $p"; false; }
+  done
+  for p in .tasks/other/blind/blind-1.md .tasks/demo/blind/triage-1.md .tasks/demo/blind/blind-x.md .tasks/demo/rd.md \
+           .tasks/demo/blind/../blind/blind-1.md "$WORK/.tasks/other/blind/blind-1.md"; do
+    run wr "$p"; [ "$status" -eq 2 ] || { echo "not blocked: Write $p"; false; }
+  done
+  run call Read '{"file_path":".tasks/demo/blind/blind-1.md"}';            [ "$status" -eq 2 ]
+  run call Edit '{"file_path":".tasks/demo/blind/blind-1.md","old_string":"a","new_string":"b"}'; [ "$status" -eq 2 ]
+  "$BIN/quorum-active-task" --clear
+  run wr .tasks/demo/blind/blind-1.md;                                      [ "$status" -eq 2 ]
+}
