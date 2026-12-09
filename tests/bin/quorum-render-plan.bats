@@ -99,6 +99,31 @@ COLLIDING_FLOW='- a (backend, new) -> b (backend, new): one
 - z -> z: polls the job status'
 COLLIDING_LABELS='["one", "two", "p", "q", "sends the retry back", "reports a failed row", "retries the export job", "polls the job status"]'
 
+# ROUTING_FLOW: a Flow for placement, ports and detours: r feeds p1, p2 and p3 and the data part k; s is fed only by
+# the back edge m -> s; p2 -> t skips the column of x, which sits in its way, and k -> m skips two columns with
+# nothing in its way; t has a self edge, and t -> m carries a label of markup.
+ROUTING_FLOW='- r (backend, new) -> p1 (backend, new): a
+- r -> p2 (backend, new): b
+- r -> p3 (backend, new): c
+- p1 -> x (backend, new): d
+- p2 -> t (backend, new): over the box
+- x -> t: e
+- t -> t: again
+- r -> k (data, new): f
+- k -> m (data, new): skips two columns with no part in its way
+- t -> m: <b>x</b>
+- s (frontend, new) -> m: g
+- m -> s: h'
+
+# use_routing [swapped]: the visuals fixture with ROUTING_FLOW as its Flow; with `swapped`, its x -> t line comes
+# before its p2 -> t line (t declared on the first of them), so t takes its in-arrows from x before p2.
+use_routing() {
+  local flow=$ROUTING_FLOW
+  use_visuals
+  [ -z "${1:-}" ] || flow=$(printf '%s\n' "$ROUTING_FLOW" | sed -e 's/^- p2 -> t (backend, new): over the box$/- x -> t (backend, new): e/' -e 's/^- x -> t: e$/- p2 -> t: over the box/')
+  swap_flow "$flow"$'\n'
+}
+
 # use_colliding: the visuals fixture with COLLIDING_FLOW as its Flow.
 use_colliding() {
   use_visuals
@@ -1606,7 +1631,7 @@ def chart(i):
             need(labelled < len(pills), "labelled edge %d has no pill" % (labelled + 1))
             pill = pills[labelled]
             labelled += 1
-        edges.append({"d": d, "points": path_points(d), "segs": segs, "tip": tip_of(svg, g, paths[0], segs),
+        edges.append({"d": d, "points": path_points(d), "segs": segs, "tip": tip_of(svg, g, paths[0], segs), "vb": [num(v) for v in svg.attrs["viewbox"].split()],
                       "cross": "cross" in classes(g), "label": pill["label"] if pill else "", "pill": pill})
     need(labelled == len(pills), "%d pills for %d labelled edges" % (len(pills), labelled))
     return lanes, boxes, edges
@@ -1654,9 +1679,9 @@ def step_box(boxes, n):
     found = [b for b in boxes if b["texts"][:1] and b["texts"][0].startswith("%d " % n)]
     need(len(found) == 1, "want one box for step %d, found %d" % (n, len(found)))
     return found[0]
-# clean(NAME, boxes, edges): fails unless no two of a chart's node boxes overlap and no arrow segment enters a box. A
-# C segment is checked by the box around its end and control points, which holds the curve, so this is stricter than
-# checking the curve.
+# clean(NAME, boxes, edges): fails unless no two of a chart's node boxes overlap, no arrow segment enters a box, and
+# every point of an arrow, its control points too, is inside its chart's viewBox. A C segment is checked by the box
+# around its end and control points, which holds the curve, so this is stricter than checking the curve.
 def clean(name, boxes, edges):
     for i, a in enumerate(boxes):
         for b in boxes[i + 1:]:
@@ -1668,6 +1693,8 @@ def clean(name, boxes, edges):
     for e in edges:
         for seg in e["segs"]:
             xs, ys = [p[0] for p in seg], [p[1] for p in seg]
+            vb = e["vb"]
+            need(vb[0] <= min(xs) and max(xs) <= vb[2] and vb[1] <= min(ys) and max(ys) <= vb[3], "%s: the arrow %r has a point of %r outside the viewBox %r" % (name, e["label"], seg, vb))
             for b in boxes:
                 enters = meets(min(xs), max(xs), b["x"], b["x"] + b["w"]) and meets(min(ys), max(ys), b["y"], b["y"] + b["h"])
                 need(not enters, "%s: the arrow %r has a segment %r that crosses %s" % (name, e["label"], seg, b["texts"][0]))
@@ -2260,13 +2287,28 @@ $CHART_PY
 lanes, boxes, edges = chart("flow-chart")
 need(len(boxes) == 6 and len(edges) == 6, "flow: %d boxes %d arrows" % (len(boxes), len(edges)))
 clean("flow", boxes, edges)
-# Every arrow curves: into the next column as one cubic, any other route at each rounded corner.
+# Every arrow curves: one cubic between its stubs, or one into and one out of its channel.
 need(all(any(len(s) == 4 for s in e["segs"]) for e in edges), "a flow arrow with no curve: %r" % [e["segs"] for e in edges])
 lanes, boxes, edges = chart("waves-chart")
 need(len(boxes) == 4 and len(edges) == 2, "waves: %d boxes %d arrows" % (len(boxes), len(edges)))
 clean("waves", boxes, edges)
 need(all(any(len(s) == 4 for s in e["segs"]) for e in edges), "a waves arrow with no curve: %r" % [e["segs"] for e in edges])
 PY
+  # The demo, the showcase and the eight-stage plan draw clean too.
+  for fixture in use_demo use_showcase use_eight_stage; do
+    "$fixture"
+    render
+    [ "$status" -eq 0 ]
+    dump_dom "$PAGE"
+    dom_py "$DOM" "$fixture" <<PY
+$CHART_PY
+for i in ("flow-chart", "waves-chart"):
+    lanes, boxes, edges = chart(i)
+    need(boxes and edges, "%s %s: %d boxes %d arrows" % (sys.argv[2], i, len(boxes), len(edges)))
+    clean("%s %s" % (sys.argv[2], i), boxes, edges)
+    need(all(any(len(s) == 4 for s in e["segs"]) for e in edges), "%s %s: an arrow with no curve" % (sys.argv[2], i))
+PY
+  done
 }
 
 @test "every arrow ends on a node edge" {
@@ -2290,6 +2332,22 @@ for e, (src, dst) in zip(edges, WAVE_EDGES):
     need(starts_on(e, step_box(boxes, src)), "the step %d → %d arrow doesn't start on step %d's right border: %r" % (src, dst, src, e["points"][0]))
     need(ends_on(e, step_box(boxes, dst)), "the step %d → %d arrow doesn't end, with its tip, on step %d's left border: %r %r" % (src, dst, dst, e["points"][-1], e["tip"]))
 PY
+  # On the demo, the showcase and the eight-stage plan, each arrow starts on a box right edge and ends, with its tip,
+  # on a box left edge.
+  for fixture in use_demo use_showcase use_eight_stage; do
+    "$fixture"
+    render
+    [ "$status" -eq 0 ]
+    dump_dom "$PAGE"
+    dom_py "$DOM" "$fixture" <<PY
+$CHART_PY
+for i in ("flow-chart", "waves-chart"):
+    lanes, boxes, edges = chart(i)
+    for e in edges:
+        need(any(starts_on(e, b) for b in boxes), "%s %s: the arrow %r starts on no right edge" % (sys.argv[2], i, e["d"]))
+        need(any(ends_on(e, b) for b in boxes), "%s %s: the arrow %r ends, with its tip %r, on no left edge" % (sys.argv[2], i, e["d"], e["tip"]))
+PY
+  done
 }
 
 # FORM_PY: forms(ID) checks every arrow of svg#ID against the path rd.md requirements 4 and 5 give its kind, which
@@ -2338,7 +2396,7 @@ PY
 
 @test "an unblocked chart arrow is a stub and one s curve through the gap middle" {
   needs_chrome
-  for fixture in use_demo use_visuals use_showcase use_eight_stage use_wave_of_four; do
+  for fixture in use_demo use_visuals use_showcase use_eight_stage use_wave_of_four use_routing; do
     "$fixture"
     render
     [ "$status" -eq 0 ]
@@ -2356,6 +2414,11 @@ if f == "use_showcase":
     need("detour" in waves, "the showcase waves arrows are %r" % waves)
 if f in ("use_demo", "use_eight_stage"):
     need(set(flow + waves) == {"direct"}, "%s arrows %r %r" % (f, flow, waves))
+if f == "use_routing":
+    # p2 -> t is blocked by x, the back edges take channels, and k -> m skips two columns with nothing in its way.
+    lanes, boxes, edges = chart("flow-chart")
+    got = dict((e["label"], k) for e, k in zip(edges, flow))
+    need((got["over the box"], got["again"], got["h"], got["skips two columns with no part in its way"]) == ("detour", "back", "back", "direct"), "use_routing arrows %r" % got)
 if f == "use_wave_of_four":
     need(flow == ["direct"] * 5 + ["back"] and set(waves) == {"direct"}, "%s arrows %r %r" % (f, flow, waves))
 PY
@@ -2424,8 +2487,175 @@ f = sys.argv[2]
 labels = {"use_demo": [l for l, _, _ in DEMO_EDGES], "use_visuals": [l for l, _, _ in FLOW_EDGES],
           "use_showcase": [l for l, _, _ in SHOWCASE_EDGES], "use_eight_stage": ["hands off"] * 7,
           "use_wave_of_four": [l for l, _, _ in FLOW_EDGES], "use_colliding": json.loads(sys.argv[3])}[f]
-pills_clear("flow-chart", labels)
+boxes = pills_clear("flow-chart", labels)
 pills_clear("waves-chart", [])
+if f == "use_colliding":
+    # Each widen branch ran: gap 1 (two, a direct arrow) past its base of 74, gap 3 (a d -> c back edge) past its
+    # base of 70, and column 0 (a self edge of z) past its 54 px boxes.
+    a, b, c, d, z = (box(boxes, n) for n in "abcdz")
+    need(b["x"] - (a["x"] + a["w"]) > 74 and d["x"] - (c["x"] + c["w"]) > 70 and a["w"] > 54 and z["w"] > 54,
+         "gap 1 %r, gap 3 %r, column 0 %r and %r" % (b["x"] - (a["x"] + a["w"]), d["x"] - (c["x"] + c["w"]), a["w"], z["w"]))
+PY
+  done
+}
+
+# LAYOUT_PY: the How it works layout checks. columns(boxes, WANT) fails unless the boxes WANT gives one column share
+# their x and x rises with the column; lane_band(NAME) is a lane band as (top, height); centred(boxes, NAME, LANE)
+# fails unless the box is centred in its lane within 0.5 px; gap_after(boxes, X) and gap_before(boxes, X) are the gaps
+# from the column edge X to the next box on its right or left, or to LIMIT (the viewBox edge, or the end of the lane
+# names) where there is none.
+LAYOUT_PY=$(cat <<'PY'
+def columns(boxes, want):
+    xs = {}
+    for name, c in want.items():
+        xs.setdefault(c, set()).add(box(boxes, name)["x"])
+    need(all(len(v) == 1 for v in xs.values()), "boxes of one column at different x: %r" % {c: sorted(v) for c, v in xs.items()})
+    order = [min(xs[c]) for c in sorted(xs)]
+    need(order == sorted(set(order)), "columns %r at x %r" % (sorted(xs), order))
+def lane_band(name):
+    found = [g for g in byid("flow-chart").els("g") if "lane" in classes(g) and norm(g.text()) == name]
+    need(len(found) == 1, "want one %r lane, found %d" % (name, len(found)))
+    r = [k for k in found[0].elkids() if k.tag == "rect" and "band" in classes(k)][0].attrs
+    return num(r["y"]), num(r["height"])
+def centred(boxes, name, lane):
+    b = box(boxes, name)
+    top, h = lane_band(lane)
+    need(abs(b["y"] + b["h"] / 2 - (top + h / 2)) <= 0.5, "%s centred at %r in the %s lane centred at %r" % (name, b["y"] + b["h"] / 2, lane, top + h / 2))
+def gap_after(boxes, x, limit):
+    return min([b["x"] for b in boxes if b["x"] > x] + [limit]) - x
+def gap_before(boxes, x, limit):
+    return x - max([b["x"] + b["w"] for b in boxes if b["x"] + b["w"] < x] + [limit])
+PY
+)
+
+@test "the how it works chart places a part nothing points at just before the first part it feeds" {
+  needs_chrome
+  for fixture in use_showcase use_visuals use_routing use_colliding; do
+    "$fixture"
+    render
+    [ "$status" -eq 0 ]
+    dump_dom "$PAGE"
+    dom_py "$DOM" "$fixture" <<PY
+$CHART_PY
+$LAYOUT_PY
+f = sys.argv[2]
+lanes, boxes, edges = chart("flow-chart")
+if f == "use_showcase":
+    # report_rows table feeds only reportRows() (column 3), so it sits in column 2, not 0.
+    columns(boxes, {"Toolbar": 0, "ExportButton": 1, "GET /export.csv": 2, "report_rows table": 2, "reportRows()": 3, "toCsvStream()": 4, "Browser download": 5})
+if f == "use_visuals":
+    columns(boxes, {"web form": 0, "export api": 1, "job queue": 2, "mailer": 2, "audit log": 3, "inbox": 3})
+if f == "use_routing":
+    # s has only the back edge m -> s into it, so it moves to just before m; t keeps the column after x despite t -> t.
+    columns(boxes, {"r": 0, "p1": 1, "p2": 1, "p3": 1, "k": 1, "x": 2, "s": 3, "t": 3, "m": 4})
+    for n in ("r", "x", "t"):
+        centred(boxes, n, "Backend")
+if f == "use_colliding":
+    # z has only self edges, so it keeps column 0.
+    need(box(boxes, "z")["x"] == box(boxes, "a")["x"], "z at x %r, a at %r" % (box(boxes, "z")["x"], box(boxes, "a")["x"]))
+PY
+  done
+}
+
+@test "chart arrows leave and arrive at ports ordered by the other end" {
+  needs_chrome
+  for fixture in use_demo use_visuals use_showcase use_routing "use_routing swapped"; do
+    $fixture
+    render
+    [ "$status" -eq 0 ]
+    dump_dom "$PAGE"
+    dom_py "$DOM" "$fixture" <<PY
+$CHART_PY
+import math
+f = sys.argv[2]
+def centre(b):
+    return b["y"] + b["h"] / 2
+for cid in ("flow-chart", "waves-chart"):
+    lanes, boxes, edges = chart(cid)
+    for b in boxes:
+        name = b["texts"][0]
+        for side, end, on in (("out", 0, lambda e, b: starts_on(e, b)), ("in", -1, lambda e, b: e["points"][-1][0] == b["x"] and inside(b, e["points"][-1][1]))):
+            mine = sorted([(e["points"][end][1], k, e) for k, e in enumerate(edges) if on(e, b)], key=lambda t: t[0])
+            n = len(mine)
+            ys = [y for y, _, _ in mine]
+            need(ys == [b["y"] + math.floor(b["h"] * (i + 1) / (n + 1) + 0.5) for i in range(n)], "%s: %s %s-ports at %r, box %r" % (cid, name, side, ys, b))
+            other = [[o for o in boxes if (starts_on(e, o) if side == "in" else e["points"][-1][0] == o["x"] and inside(o, e["points"][-1][1]))] for _, _, e in mine]
+            need(all(len(o) == 1 for o in other), "%s: an arrow of %s with no one box at its other end" % (cid, name))
+            keys = [(centre(o[0]), k) for o, (_, k, _) in zip(other, mine)]
+            need(keys == sorted(keys), "%s: the %s-ports of %s are not in the order of their other ends, ties in edge order: %r" % (cid, side, name, keys))
+lanes, boxes, edges = chart("flow-chart")
+def ins(name):
+    b = box(boxes, name)
+    return [e["label"] for e in sorted([e for e in edges if e["points"][-1][0] == b["x"] and inside(b, e["points"][-1][1])], key=lambda e: e["points"][-1][1])]
+if f == "use_showcase":
+    need(ins("reportRows()") == ["canView, then open", "SELECT"], "reportRows() takes %r" % ins("reportRows()"))
+if f == "use_routing":
+    need(ins("t") == ["over the box", "e", "again"], "t takes %r" % ins("t"))
+if f == "use_routing swapped":
+    need(ins("t") == ["e", "over the box", "again"], "t takes %r" % ins("t"))
+PY
+  done
+}
+
+@test "a chart arrow detours over or under only when a box between blocks it and a back edge takes a channel" {
+  needs_chrome
+  for fixture in use_routing "use_routing swapped" use_visuals; do
+    $fixture
+    render
+    [ "$status" -eq 0 ]
+    dump_dom "$PAGE"
+    dom_py "$DOM" "$fixture" <<PY
+$CHART_PY
+$LAYOUT_PY
+f = sys.argv[2]
+lanes, boxes, edges = chart("flow-chart")
+def arrow(label):
+    found = [e for e in edges if e["label"] == label]
+    need(len(found) == 1, "want one %r arrow, found %d" % (label, len(found)))
+    return found[0]
+def channel(e, lens):
+    need([len(s) for s in e["segs"]] == lens, "the %r arrow %r is not %r" % (e["label"], e["d"], lens))
+    run = e["segs"][2]
+    need(run[0][1] == run[1][1], "the %r arrow runs %r, not along a channel" % (e["label"], run))
+    return run[0][1]
+names = [t for t in byid("flow-chart").els("text") if "lane-name" in classes(t)]
+left = max(num(t.attrs["x"]) + 8 * len(norm(t.text())) for t in names)
+def gaps(e):
+    src = [b for b in boxes if starts_on(e, b)][0]
+    sx, x2 = src["x"] + src["w"], e["points"][-1][0]
+    a, b = gap_after(boxes, sx, e["vb"][2]), gap_before(boxes, x2, left)
+    need(a >= 74 and b >= 74, "the %r arrow curves in gaps of %r and %r" % (e["label"], a, b))
+bottom = lambda b: b["y"] + b["h"]
+if f.startswith("use_routing"):
+    x = box(boxes, "x")
+    e = arrow("over the box")
+    y1, y2 = e["points"][0][1], e["points"][-1][1]
+    if f == "use_routing":
+        # Its middle is above the middle of x, so its channel runs above x.
+        need((y1 + y2) / 2 < x["y"] + x["h"] / 2, "p2 -> t runs %r to %r, x %r" % (y1, y2, x))
+        need(channel(e, [2, 4, 2, 4, 2]) == x["y"] - 17, "p2 -> t runs at %r, x at %r" % (channel(e, [2, 4, 2, 4, 2]), x))
+    else:
+        # Its middle ties with the middle of x, so its channel runs below x.
+        need((y1 + y2) / 2 == x["y"] + x["h"] / 2, "p2 -> t runs %r to %r, x %r" % (y1, y2, x))
+        need(channel(e, [2, 4, 2, 4, 2]) == bottom(x) + 17, "p2 -> t runs at %r, x at %r" % (channel(e, [2, 4, 2, 4, 2]), x))
+    gaps(e)
+    k = arrow("skips two columns with no part in its way")
+    need([len(s) for s in k["segs"]] == [2, 4, 2], "k -> m %r is not one S-curve" % k["d"])
+    for label, b in (("again", "t"), ("h", "m")):
+        a = arrow(label)
+        need(channel(a, [2, 4, 2, 4, 2]) == bottom(box(boxes, b)) + 17, "the %r back edge runs at %r, %s ends at %r" % (label, a["segs"][2], b, bottom(box(boxes, b))))
+        gaps(a)
+else:
+    # The status back edge runs below every box in the columns from export api to job queue.
+    a = arrow("status")
+    lo, hi = box(boxes, "export api")["x"], box(boxes, "job queue")["x"]
+    deep = max(bottom(b) for b in boxes if lo <= b["x"] <= hi)
+    need(channel(a, [2, 4, 2, 4, 2]) == deep + 17, "status runs at %r, the boxes it passes end at %r" % (a["segs"][2], deep))
+    gaps(a)
+for e in edges:
+    xs = [p[0] for s in e["segs"] for p in s]
+    need(min(xs) >= left, "the %r arrow reaches x %r, over the lane names, which end at %r" % (e["label"], min(xs), left))
+clean(f, boxes, edges)
 PY
   done
 }
