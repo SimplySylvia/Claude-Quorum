@@ -1,0 +1,398 @@
+#!/usr/bin/env bats
+load ../helpers
+bats_require_minimum_version 1.5.0
+
+setup() { cd "$BATS_TEST_TMPDIR"; }
+check() { "$BIN/quorum-report-check" "$@"; }
+
+KINDS="review review-live proof merged-base blind triage verify pr research facts plan build"
+SEP=$(printf ' \302\267 ')
+
+# passes KIND FILE: the check exits 0 and prints nothing.
+passes() {
+  run --separate-stderr check "$1" "$2"
+  [ "$status" -eq 0 ] || { echo "$1 $2: rc=$status: $stderr"; return 1; }
+  [ -z "$output$stderr" ] || { echo "$1 $2 printed: $output$stderr"; return 1; }
+}
+
+# fails KIND FILE WANT: the check exits 1 with one stderr line that names FILE and holds WANT.
+fails() {
+  run --separate-stderr check "$1" "$2"
+  [ "$status" -eq 1 ] || { echo "$1 $2: rc=$status: $stderr"; return 1; }
+  [ "$(printf '%s\n' "$stderr" | wc -l | tr -d ' ')" -eq 1 ] || { echo "$1 $2: not one line: $stderr"; return 1; }
+  [[ "$stderr" == "quorum-report-check: $2: "*"$3"* ]] || { echo "$1 $2: wanted '$3' in: $stderr"; return 1; }
+  [ -z "$output" ] || { echo "$1 $2 printed on stdout: $output"; return 1; }
+}
+
+# names_every_kind TEXT: TEXT names each kind.
+names_every_kind() {
+  local k
+  for k in $KINDS; do [[ "$1" == *"$k"* ]] || { echo "kind $k missing from: $1"; return 1; }; done
+}
+
+review_pass() {
+  cat <<'MD'
+Summary: 1 IMPORTANT, 1 NIT, 0 PRE-EXISTING
+
+[IMPORTANT] app/report.py:42 — Pattern Category: Unescaped CSV fields
+Confidence: 90
+Mechanism: a customer name with a comma splits into two columns.
+
+[NIT] app/report.py:7 — a clearer name for the loop variable
+Confidence: 40
+MD
+}
+
+@test "no arguments: the reason, the usage line and every kind with its agents, on stderr, exit 2" {
+  run --separate-stderr check
+  [ "$status" -eq 2 ]
+  [ -z "$output" ]
+  [[ "$(printf '%s\n' "$stderr" | head -n 1)" == "quorum-report-check: "*"no arguments"* ]]
+  [[ "$stderr" == *"usage: quorum-report-check KIND FILE"* ]]
+  names_every_kind "$stderr"
+  [[ "$stderr" == *"verifier-voter"* ]]
+  [[ "$stderr" == *"friction-triager"* ]]
+}
+
+@test "an unknown kind, three arguments or an unknown option: a reason first, then a usage line naming every kind, exit 2" {
+  printf 'Summary: 0 issues found. Ready to land.\n' > ok.md
+  run --separate-stderr check nosuch ok.md
+  [ "$status" -eq 2 ]
+  [[ "$(printf '%s\n' "$stderr" | head -n 1)" == "quorum-report-check: unknown kind: nosuch" ]]
+  usage=$(printf '%s\n' "$stderr" | sed -n 2p)
+  [[ "$usage" == "usage: quorum-report-check KIND FILE"* ]]
+  names_every_kind "$usage"
+
+  run --separate-stderr check review ok.md extra
+  [ "$status" -eq 2 ]
+  [[ "$(printf '%s\n' "$stderr" | head -n 1)" == "quorum-report-check: expected KIND FILE, got 3 arguments" ]]
+  names_every_kind "$(printf '%s\n' "$stderr" | sed -n 2p)"
+
+  run --separate-stderr check review
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"expected KIND FILE, got 1 argument"* ]]
+
+  run --separate-stderr check --kind review ok.md
+  [ "$status" -eq 2 ]
+  [[ "$(printf '%s\n' "$stderr" | head -n 1)" == "quorum-report-check: unknown option: --kind" ]]
+  names_every_kind "$(printf '%s\n' "$stderr" | sed -n 2p)"
+}
+
+@test "--help and -h print the usage and every kind on stdout, exit 0, even beside other arguments" {
+  for h in --help -h; do
+    run --separate-stderr check "$h"
+    [ "$status" -eq 0 ]
+    [ -z "$stderr" ]
+    [[ "$output" == *"usage: quorum-report-check KIND FILE"* ]]
+    names_every_kind "$output"
+  done
+  run --separate-stderr check review --help
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"usage: quorum-report-check KIND FILE"* ]]
+}
+
+@test "no file given, a missing file, an empty file and a whitespace-only file fail every kind" {
+  : > empty.md
+  printf '\n   \n\t\n' > blank.md
+  for k in $KINDS; do
+    run --separate-stderr check "$k" ""
+    [ "$status" -eq 1 ]
+    [ "$stderr" = "quorum-report-check: no file given" ]
+    fails "$k" missing.md "no such file"
+    fails "$k" empty.md "empty"
+    fails "$k" blank.md "empty"
+  done
+}
+
+@test "a bare hand-back fails every kind, whatever form its path takes, before the kind's own checks" {
+  mkdir -p "dir with space" .tasks/x/review
+  printf 'Summary: 0 issues found. Ready to land.%s.tasks/x/review/logic.md\n' "$SEP" > .tasks/x/review/logic.md
+  printf 'Summary: 0 issues found. Ready to land.%s.tasks\\x\\review\\back.md\n' "$SEP" > back.md
+  printf 'Result: REACHED%sdir with space/hand back.md\n' "$SEP" > "dir with space/hand back.md"
+  printf 'Plan: 2 steps%s`.tasks/x/tick.md`\n' "$SEP" > tick.md
+  printf 'Built: 1 commits, last abc1234; Not verified: nothing%s".tasks/x/quote.md"\n' "$SEP" > quote.md
+  printf "Proof: x at abc1234%s'.tasks/x/single.md'\n" "$SEP" > single.md
+  printf 'Checked: 2 claims%s.tasks/x/dot.md.\n' "$SEP" > dot.md
+  printf '\nTriage: x, 0 friction items%s .tasks/x/padded.md  \n\n' "$SEP" > padded.md
+  printf 'Result: REACHED%s.tasks/x/marked.md\n' "$SEP" > marked.md
+  printf 'saved\n' > marked.md.from-reply
+  for k in $KINDS; do
+    for f in .tasks/x/review/logic.md back.md "dir with space/hand back.md" tick.md quote.md single.md dot.md \
+      padded.md marked.md; do
+      fails "$k" "$f" "a bare hand-back (status line${SEP}path), not a report"
+    done
+  done
+}
+
+@test "a one-line report whose path part names another file is not a bare hand-back" {
+  printf 'Summary: 0 issues found. Ready to land.\n' > ok.md
+  passes review ok.md
+  printf 'Summary: 0 issues found. Ready to land.%s.tasks/x/other.md\n' "$SEP" > notmine.md
+  passes review notmine.md
+}
+
+@test "eval 4b: a Summary: claiming a finding the file doesn't hold fails with both counts" {
+  printf 'Summary: 1 IMPORTANT, 0 NIT, 0 PRE-EXISTING\n' > s.md
+  fails review s.md "the Summary: line says 1 IMPORTANT, 0 NIT, 0 PRE-EXISTING but the file holds 0 IMPORTANT, 0 NIT, 0 PRE-EXISTING"
+  printf 'Result: REACHED%s.tasks/x/blind/b.md\n' "$SEP" > b.md
+  fails blind b.md "a bare hand-back"
+}
+
+@test "review: a report with findings passes; each broken condition fails naming it" {
+  review_pass > pass.md
+  passes review pass.md
+  sed '1s/1 IMPORTANT/2 IMPORTANT/' pass.md > count.md
+  fails review count.md "the Summary: line says 2 IMPORTANT, 1 NIT, 0 PRE-EXISTING but the file holds 1 IMPORTANT, 1 NIT, 0 PRE-EXISTING"
+  sed 's/ — Pattern Category: Unescaped CSV fields//' pass.md > malformed.md
+  fails review malformed.md "a finding is malformed: missing Pattern Category"
+  sed '1s/.*/Summary: 0 issues found. Ready to land./' pass.md > clean.md
+  fails review clean.md "the Summary: line says 0 issues found but the file holds 1 IMPORTANT, 1 NIT, 0 PRE-EXISTING"
+  sed '1d' pass.md > nofirst.md
+  fails review nofirst.md "the first line is not \"Summary:"
+}
+
+@test "review: a git note on line 2 passes; the note on line 1 fails" {
+  { printf 'Summary: 0 issues found. Ready to land.\n'
+    printf 'git failed (xcrun: error: invalid active developer path); I read the changed files directly.\n'; } > second.md
+  passes review second.md
+  { printf 'git failed (xcrun: error: invalid active developer path); I read the changed files directly.\n'
+    printf 'Summary: 0 issues found. Ready to land.\n'; } > first.md
+  fails review first.md "the first line is not \"Summary:"
+}
+
+@test "review: clean spec-review, decision-mode and docs-auditor reports pass" {
+  printf 'Summary: 0 issues found. Ready to build.\n' > spec.md
+  passes review spec.md
+  printf 'Summary: 0 issues found. The decision holds.\n' > decision.md
+  passes review decision.md
+  cat > docs.md <<'MD'
+Summary: 0 issues found. Ready to land.
+
+## Needs a human
+- The wiki page "Release process" links to the old command; it lives outside the repo.
+MD
+  passes review docs.md
+}
+
+@test "review-live: a live a11y report passes review-live but fails review's format check" {
+  cat > live.md <<'MD'
+Summary: 1 IMPORTANT, 0 NIT, 0 PRE-EXISTING
+
+[IMPORTANT] https://app.test/reports button.export — Pattern Category: Unlabelled control
+Confidence: 85
+Mechanism: 4.1.2 Name, Role, Value: the export button has no accessible name, so a screen reader says "button".
+
+## Needs a human
+- 1.3.1: whether the chip reads as one item (axe: incomplete).
+MD
+  passes review-live live.md
+  fails review live.md "a finding is malformed: missing file:line"
+  sed '1d' live.md > nofirst.md
+  fails review-live nofirst.md "the first line is not \"Summary:"
+  sed '1s/1 IMPORTANT/0 IMPORTANT/' live.md > count.md
+  fails review-live count.md "the Summary: line says 0 IMPORTANT, 0 NIT, 0 PRE-EXISTING but the file holds 1 IMPORTANT"
+}
+
+@test "a .from-reply marker beside a passing report changes nothing; a path with spaces reads the same" {
+  review_pass > saved.md
+  printf 'saved from the reply\n' > saved.md.from-reply
+  passes review saved.md
+  mkdir -p "dir with space"
+  review_pass > "dir with space/logic report.md"
+  passes review "dir with space/logic report.md"
+}
+
+@test "CRLF line endings and a missing final newline read the same as a plain file" {
+  review_pass | awk '{ printf "%s\r\n", $0 }' > crlf.md
+  passes review crlf.md
+  review_pass | awk 'NR > 1 { printf "\n" } { printf "%s", $0 }' > nofinal.md
+  [ "$(tail -c 1 nofinal.md | od -An -c | tr -d ' ')" != '\n' ]
+  passes review nofinal.md
+  printf 'Plan: 1 step\r\n\r\n# Plan: Demo\r\n\r\n## Steps\r\n1. **Only** - a.md\r\n\r\n## Tests\r\n' > plancrlf.md
+  passes plan plancrlf.md
+  printf 'Plan: 1 step\n\n## Steps\n1. **Only** - a.md' > plannofinal.md
+  passes plan plannofinal.md
+}
+
+@test "proof: a proof passes; each of its four lines missing fails naming it" {
+  cat > pass.md <<'MD'
+Proof: one-line-handbacks at 1a2b3c4
+Result: ALL PASS
+
+| # | Check | Result | Evidence |
+|---|---|---|---|
+| fast | bash .claude/hooks/verify-completion.sh | PASS | "All checks passed." |
+
+Working tree unchanged: yes
+MD
+  passes proof pass.md
+  sed '1d' pass.md > a.md;                fails proof a.md 'the first line is not "Proof: <slug> at <sha>"'
+  grep -v '^Result:' pass.md > b.md;      fails proof b.md 'no "Result:" line'
+  grep -v '^|' pass.md > c.md;            fails proof c.md 'no "|" table row'
+  grep -v '^Working tree' pass.md > d.md; fails proof d.md 'no "Working tree unchanged:" line'
+}
+
+@test "merged-base: PASS, FAIL and NOT CHECKED pass; a bad first line or a second check line fails" {
+  printf 'Merged-base check: PASS\n\nWorking tree unchanged: yes\n' > pass.md
+  passes merged-base pass.md
+  printf 'Merged-base check: FAIL\nOutput (last 30 lines):\nFAILED: lint\n\nWorking tree unchanged: yes\n' > fail.md
+  passes merged-base fail.md
+  printf 'Merged-base check: NOT CHECKED (setup failed: worktree add refused)\n\nWorking tree unchanged: yes\n' > nc.md
+  passes merged-base nc.md
+  printf 'Merged-base check: MAYBE\n\nWorking tree unchanged: yes\n' > bad.md
+  fails merged-base bad.md 'the first line is not "Merged-base check: PASS, FAIL or NOT CHECKED (<reason>)"'
+  printf 'Merged-base check: PASS\nMerged-base check: FAIL\n' > two.md
+  fails merged-base two.md 'more than one "Merged-base check:" line'
+  printf 'Working tree unchanged: yes\nMerged-base check: PASS\n' > late.md
+  fails merged-base late.md 'the first line is not "Merged-base check:'
+}
+
+@test "blind: a blind report passes, with either result; each broken condition fails naming it" {
+  cat > pass.md <<'MD'
+Goal: export the March report as CSV
+Result: REACHED
+
+Blockers:
+- none
+Friction:
+- FRICTION: the export button is below the fold
+Steps:
+1. Opened /reports.
+MD
+  passes blind pass.md
+  sed '2s/.*/Result: NOT REACHED/' pass.md > not.md; passes blind not.md
+  sed '1d' pass.md > a.md;                      fails blind a.md 'the first line is not "Goal:'
+  sed '2s/.*/Result: MAYBE/' pass.md > b.md;    fails blind b.md 'no "Result: REACHED" or "Result: NOT REACHED" line'
+  grep -v '^Blockers:' pass.md > c.md;          fails blind c.md 'no "Blockers:" line'
+  grep -v '^Friction:' pass.md > d.md;          fails blind d.md 'no "Friction:" line'
+  grep -v '^Steps:' pass.md > e.md;             fails blind e.md 'no "Steps:" line'
+}
+
+@test "triage: a triage passes; each broken condition fails naming it" {
+  cat > pass.md <<'MD'
+Triage: demo, 1 friction items
+
+CAUSED:
+- none
+RELATED:
+- 1. the export button is below the fold
+DATA-GAP:
+- none
+UNRELATED:
+- none
+Follow-up drafts:
+- none
+MD
+  passes triage pass.md
+  sed '1d' pass.md > first.md; fails triage first.md 'the first line is not "Triage:'
+  for line in CAUSED: RELATED: DATA-GAP: UNRELATED: 'Follow-up drafts:'; do
+    grep -v "^$line" pass.md > gone.md
+    fails triage gone.md "no \"$line\" line"
+  done
+}
+
+@test "verify: a verification passes; a bad first line or no table header fails" {
+  cat > pass.md <<'MD'
+Checked: 2 claims
+
+|Claim| Verdict | What the page says |
+|---|---|---|
+| 1 | SUPPORTED | "only quote those fields which contain special characters" |
+MD
+  passes verify pass.md
+  sed '1s/.*/Checked: two claims/' pass.md > a.md; fails verify a.md 'the first line is not "Checked: <n> claims"'
+  grep -v 'Verdict' pass.md > b.md;               fails verify b.md 'no "| Claim | Verdict |" table header'
+}
+
+@test "pr: a PR draft passes; each broken condition fails naming it" {
+  cat > pass.md <<'MD'
+Title: Keep filter choices when the page re-renders
+
+Drop before merging:
+none
+
+---
+The filter panel now keeps the user's choices across a re-render.
+MD
+  passes pr pass.md
+  sed '1d' pass.md > a.md;                       fails pr a.md 'the first line is not "Title:'
+  grep -v '^Drop before merging:' pass.md > b.md; fails pr b.md 'no "Drop before merging:" line'
+  grep -v '^---$' pass.md > c.md;                 fails pr c.md 'no "---" line'
+  sed '/^---$/q' pass.md > d.md;                  fails pr d.md 'no text after the "---" line'
+}
+
+@test "research: a report-mode reply passes; each broken condition fails naming it" {
+  cat > pass.md <<'MD'
+Research: recommends B (reuse quorum-findings)
+
+Question: how should the helper count findings?
+
+Options:
+A. Parse the tags again.
+B. Call quorum-findings count.
+
+Recommendation: B — it already parses the format.
+
+Sources (checked 2026-12-09):
+- bin/quorum-findings:73
+MD
+  passes research pass.md
+  sed '1s/.*/Research: B/' pass.md > first.md; fails research first.md 'the first line is not "Research: recommends'
+  for line in Question: Options: Recommendation: Sources; do
+    grep -v "^$line" pass.md > gone.md
+    fails research gone.md "no \"$line\" line"
+  done
+}
+
+@test "facts: a facts-mode reply passes; each broken condition fails naming it" {
+  cat > pass.md <<'MD'
+Facts: 2 facts, 1 unknowns
+
+Question: where do the reports go?
+
+What the code does today:
+- Each agent Writes its Report file.
+- The hook saves the reply when it doesn't.
+
+Unknown:
+- Whether the hook runs under load.
+MD
+  passes facts pass.md
+  sed '1d' pass.md > first.md; fails facts first.md 'the first line is not "Facts:'
+  for line in Question: 'What the code does today:'; do
+    grep -v "^$line" pass.md > gone.md
+    fails facts gone.md "no \"$line\" line"
+  done
+}
+
+@test "plan: a plan whose first line counts its steps passes; a bad first line or a wrong count fails" {
+  cat > pass.md <<'MD'
+Plan: 2 steps
+
+# Plan: Demo
+
+## Steps
+1. **First** — a.md
+   - Reuses: nothing.
+2. **Second** — b.md
+
+## Tests
+1. not a step
+MD
+  passes plan pass.md
+  sed '1d' pass.md > a.md;                       fails plan a.md 'the first line is not "Plan: <n> steps"'
+  sed '1s/.*/Plan: 3 steps/' pass.md > b.md;     fails plan b.md 'the first line says 3 steps but "## Steps" holds 2'
+}
+
+@test "build: a builder report passes; a bad first line or no Not verified part fails" {
+  cat > pass.md <<'MD'
+Built: 2 commits, last 1a2b3c4; Not verified: nothing
+
+1. **Changes:** bin/quorum-report-check, new.
+MD
+  passes build pass.md
+  printf 'Built: 0 commits; Not verified: the live run on the Mac\n\n1. **Changes:** none.\n' > none.md
+  passes build none.md
+  sed '1d' pass.md > a.md;                                  fails build a.md 'the first line is not "Built:'
+  sed '1s/; Not verified: nothing//' pass.md > b.md;        fails build b.md 'the Built: line has no "; Not verified:" part'
+}

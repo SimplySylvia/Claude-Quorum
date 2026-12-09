@@ -1,0 +1,184 @@
+#!/usr/bin/env bash
+# Check that an agent's saved report is well formed for its kind, before a step relies on it.
+#
+#   quorum-report-check KIND FILE
+#
+# Exits 0 when FILE is a well-formed report of KIND; 1 with one stderr line, "quorum-report-check: FILE: <the first
+# thing wrong>", when it isn't; 2 with a reason and a usage line naming every kind for no arguments, a usage error or
+# an unknown kind. -h or --help prints the kinds on stdout and exits 0.
+#
+# Before any kind's own checks, FILE fails when it's missing, empty (no non-blank line), or a bare hand-back: one
+# non-blank line, "<status line> · <path>", whose path's last segment is FILE's own name. A FILE.from-reply marker
+# beside it is never read: a saved reply passes when its content does. CRLF line endings and a missing final newline
+# read the same as a plain file. Bash 3.2 compatible.
+set -uo pipefail
+export LC_ALL=C
+
+HERE=$(cd "$(dirname "$0")" && pwd)
+SEP=$(printf ' \302\267 ')
+
+kinds_table() {
+  cat <<'EOF'
+usage: quorum-report-check KIND FILE
+Exits 0 when FILE is a well-formed report of KIND, 1 with one line on stderr when it isn't. KIND is one of:
+  review       code-reviewer, pattern-auditor, docs-auditor, a11y-auditor, security-reviewer, spec-reviewer,
+               verifier-voter
+  review-live  a11y-auditor in live mode (the blind test)
+  proof        prover
+  merged-base  prover (merged-base check)
+  blind        blind-user
+  triage       friction-triager
+  verify       source-verifier
+  pr           pr-writer
+  research     researcher (report mode)
+  facts        researcher (facts mode)
+  plan         planner
+  build        builder
+EOF
+}
+usage() {
+  echo "quorum-report-check: $*" >&2
+  echo "usage: quorum-report-check KIND FILE, where KIND is review, review-live, proof, merged-base, blind, triage," \
+    "verify, pr, research, facts, plan or build" >&2
+  exit 2
+}
+
+if [ $# -eq 0 ]; then
+  echo "quorum-report-check: no arguments" >&2
+  kinds_table >&2
+  exit 2
+fi
+for a in "$@"; do
+  case "$a" in -h|--help) kinds_table; exit 0 ;; esac
+done
+for a in "$@"; do
+  case "$a" in -*) usage "unknown option: $a" ;; esac
+done
+if [ $# -ne 2 ]; then
+  if [ $# -eq 1 ]; then usage "expected KIND FILE, got 1 argument"; fi
+  usage "expected KIND FILE, got $# arguments"
+fi
+KIND=$1
+FILE=$2
+case "$KIND" in
+  review|review-live|proof|merged-base|blind|triage|verify|pr|research|facts|plan|build) ;;
+  *) usage "unknown kind: $KIND" ;;
+esac
+
+bad() { echo "quorum-report-check: $FILE: $*" >&2; exit 1; }
+
+[ -n "$FILE" ] || { echo "quorum-report-check: no file given" >&2; exit 1; }
+[ -f "$FILE" ] || bad "no such file"
+
+TMP=""
+trap 'rm -f "$TMP"' EXIT
+TMP=$(mktemp) || bad "can't make a temporary file"
+awk '{ sub(/\r$/, "") } 1' "$FILE" > "$TMP" || bad "can't read the file"
+
+grep -q '[^[:space:]]' "$TMP" || bad "empty"
+
+# A bare hand-back: the only non-blank line holds SEP, and the text after the last SEP (trimmed, one trailing "."
+# dropped, surrounding backticks or quotes dropped, \ read as /) ends with this file's name.
+name=${FILE//\\//}
+name=${name##*/}
+if QRC_SEP=$SEP QRC_NAME=$name awk '
+  /[^[:space:]]/ { n++; line = $0 }
+  END {
+    if (n != 1) exit 1
+    sep = ENVIRON["QRC_SEP"]; p = line; found = 0
+    while ((i = index(p, sep)) > 0) { p = substr(p, i + length(sep)); found = 1 }
+    if (!found) exit 1
+    sub(/^[ \t]+/, "", p); sub(/[ \t]+$/, "", p); sub(/\.$/, "", p)
+    if (p ~ /^`.*`$/ || p ~ /^".*"$/ || p ~ /^'"'"'.*'"'"'$/) p = substr(p, 2, length(p) - 2)
+    gsub(/\\/, "/", p); sub(/.*\//, "", p)
+    exit !(p == ENVIRON["QRC_NAME"])
+  }' "$TMP"; then
+  bad "a bare hand-back (status line${SEP}path), not a report"
+fi
+
+first=$(sed -n 1p "$TMP")
+# need_first ERE SHAPE: the first line matches ERE, or the report fails naming SHAPE.
+need_first() { printf '%s\n' "$first" | grep -Eq -- "$1" || bad "the first line is not \"$2\""; }
+# need ERE MESSAGE: some line matches ERE, or the report fails with MESSAGE.
+need() { grep -Eq -- "$1" "$TMP" || bad "$2"; }
+
+# review and review-live: the Summary: line's counts equal the tagged findings'.
+check_summary() {
+  local i n p said
+  i=$("$HERE/quorum-findings" count IMPORTANT "$TMP")
+  n=$("$HERE/quorum-findings" count NIT "$TMP")
+  p=$("$HERE/quorum-findings" count PRE-EXISTING "$TMP")
+  local counts='[0-9]+ IMPORTANT, [0-9]+ NIT, [0-9]+ PRE-EXISTING'
+  if printf '%s\n' "$first" | grep -Eq "^Summary: ${counts}[.]?[[:space:]]*\$"; then
+    said=$(printf '%s\n' "$first" | sed -E "s/^Summary: ($counts).*/\\1/")
+  elif printf '%s\n' "$first" | grep -q '^Summary: 0 issues found\.'; then
+    said="0 issues found"
+    [ "$i$n$p" = 000 ] && return 0
+  else
+    bad "the first line is not \"Summary: <i> IMPORTANT, <n> NIT, <p> PRE-EXISTING\" or \"Summary: 0 issues found.\""
+  fi
+  [ "$said" = "$i IMPORTANT, $n NIT, $p PRE-EXISTING" ] && return 0
+  bad "the Summary: line says $said but the file holds $i IMPORTANT, $n NIT, $p PRE-EXISTING"
+}
+
+case "$KIND" in
+  review|review-live)
+    check_summary
+    if [ "$KIND" = review ]; then
+      why=$("$HERE/quorum-findings" check "$TMP" 2>&1 >/dev/null) ||
+        bad "a finding is malformed: $(printf '%s\n' "$why" | head -n 1)"
+    fi ;;
+  proof)
+    need_first '^Proof: .+ at .+' 'Proof: <slug> at <sha>'
+    need '^Result: ' 'no "Result:" line'
+    need '^\|' 'no "|" table row'
+    need '^Working tree unchanged:' 'no "Working tree unchanged:" line' ;;
+  merged-base)
+    need_first '^Merged-base check: (PASS|FAIL|NOT CHECKED \(.+\))[[:space:]]*$' \
+      'Merged-base check: PASS, FAIL or NOT CHECKED (<reason>)'
+    [ "$(grep -c '^Merged-base check: ' "$TMP")" -eq 1 ] || bad 'more than one "Merged-base check:" line' ;;
+  blind)
+    need_first '^Goal:' 'Goal: <the goal>'
+    need '^Result: (REACHED|NOT REACHED)[[:space:]]*$' 'no "Result: REACHED" or "Result: NOT REACHED" line'
+    need '^Blockers:' 'no "Blockers:" line'
+    need '^Friction:' 'no "Friction:" line'
+    need '^Steps:' 'no "Steps:" line' ;;
+  triage)
+    need_first '^Triage:' 'Triage: <slug>, <n> friction items'
+    need '^CAUSED:' 'no "CAUSED:" line'
+    need '^RELATED:' 'no "RELATED:" line'
+    need '^DATA-GAP:' 'no "DATA-GAP:" line'
+    need '^UNRELATED:' 'no "UNRELATED:" line'
+    need '^Follow-up drafts:' 'no "Follow-up drafts:" line' ;;
+  verify)
+    need_first '^Checked: [0-9]+ claims?' 'Checked: <n> claims'
+    need '^\|[[:space:]]*Claim[[:space:]]*\|[[:space:]]*Verdict[[:space:]]*\|' \
+      'no "| Claim | Verdict |" table header' ;;
+  pr)
+    need_first '^Title: .+' 'Title: <title>'
+    need '^Drop before merging:' 'no "Drop before merging:" line'
+    need '^---$' 'no "---" line'
+    awk 'seen && /[^[:space:]]/ { ok = 1; exit } /^---$/ { seen = 1 } END { exit !ok }' "$TMP" ||
+      bad 'no text after the "---" line' ;;
+  research)
+    need_first '^Research: recommends .+' 'Research: recommends <option>'
+    need '^Question:' 'no "Question:" line'
+    need '^Options:' 'no "Options:" line'
+    need '^Recommendation:' 'no "Recommendation:" line'
+    need '^Sources' 'no "Sources" line' ;;
+  facts)
+    need_first '^Facts: ' 'Facts: <n> facts, <u> unknowns'
+    need '^Question:' 'no "Question:" line'
+    need '^What the code does today:' 'no "What the code does today:" line' ;;
+  plan)
+    need_first '^Plan: [0-9]+ steps?$' 'Plan: <n> steps'
+    said=$(printf '%s\n' "$first" | sed -E 's/^Plan: ([0-9]+).*/\1/')
+    # The numbered lines under "## Steps", as quorum-plan counts them.
+    have=$(awk '$0 == "## Steps" { on = 1; next } on && /^#{1,2}[ \t]/ { exit } on { print }' "$TMP" |
+      grep -c '^[0-9][0-9]*\.[[:space:]]')
+    [ "$said" -eq "$have" ] || bad "the first line says $said steps but \"## Steps\" holds $have" ;;
+  build)
+    need_first '^Built: ' 'Built: <n> commits, last <short sha>; Not verified: ...'
+    printf '%s\n' "$first" | grep -qF '; Not verified:' || bad 'the Built: line has no "; Not verified:" part' ;;
+esac
+exit 0
