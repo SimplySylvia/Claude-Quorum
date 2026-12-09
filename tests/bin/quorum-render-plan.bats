@@ -1571,12 +1571,12 @@ PY
 )
 
 # CHART_PY: chart(ID) reads svg#ID from the dump: its lanes' text, its node boxes (each g.node's rect.box geometry and
-# its texts, in order) and its arrows (each g.edge's path, points and segments, its tip, whether it crosses lanes, and
-# its label and pill: the k-th g.edge.labelled has the k-th g.label-pill's title as its label). An arrow's tip is where
-# its marker-end's head points: the path's end moved along its last segment by the marker path's far x past refX,
-# scaled by markerWidth over the viewBox width and the stroke width (2 across lanes, 1.6 otherwise); None with no
-# marker. A path's points are where each segment ends. box(boxes, NAME) finds a box by its name text. clean(),
-# starts_on()/ends_on() and arrow_kind() are the layout checks, which take any page's chart.
+# its texts, in order) and its arrows (each g.edge's path, points and segments, its tip, and its label and pill: the
+# k-th g.edge.labelled has the k-th g.label-pill's title as its label). An arrow's tip is where its marker-end's head
+# points: the path's end moved along its last segment by the marker path's far x past refX, scaled by markerWidth over
+# the viewBox width and the stroke width (2 across lanes, 1.6 otherwise); None with no marker. A path's points are
+# where each segment ends. box(boxes, NAME) finds a box by its name text. clean(), starts_on()/ends_on() and
+# arrow_kind() are the layout checks, which take any page's chart.
 CHART_PY="$PATH_PY"$'\n'$(cat <<'PY'
 def classes(e):
     return e.attrs.get("class", "").split()
@@ -1617,8 +1617,7 @@ def chart(i):
         t, r, x = ([k for k in g.elkids() if k.tag == tag] for tag in ("title", "rect", "text"))
         need(len(t) == 1 and len(r) == 1 and len(x) == 1, "a pill with %d titles %d rects %d texts" % (len(t), len(r), len(x)))
         a = r[0].attrs
-        pills.append({"label": t[0].text(), "text": x[0].text(), "x": num(a["x"]), "y": num(a["y"]), "w": num(a["width"]),
-                      "h": num(a["height"]), "cross": "cross" in classes(g), "el": g})
+        pills.append({"label": t[0].text(), "x": num(a["x"]), "y": num(a["y"]), "w": num(a["width"]), "h": num(a["height"])})
     edges = []
     labelled = 0
     for g in [g for g in svg.els("g") if "edge" in classes(g)]:
@@ -1632,7 +1631,7 @@ def chart(i):
             pill = pills[labelled]
             labelled += 1
         edges.append({"d": d, "points": path_points(d), "segs": segs, "tip": tip_of(svg, g, paths[0], segs), "vb": [num(v) for v in svg.attrs["viewbox"].split()],
-                      "cross": "cross" in classes(g), "label": pill["label"] if pill else "", "pill": pill})
+                      "label": pill["label"] if pill else "", "pill": pill})
     need(labelled == len(pills), "%d pills for %d labelled edges" % (len(pills), labelled))
     return lanes, boxes, edges
 def box(boxes, name):
@@ -2406,7 +2405,6 @@ $CHART_PY
 $FORM_PY
 f = sys.argv[2]
 flow, waves = forms("flow-chart"), forms("waves-chart")
-print(f, flow, waves)
 # Each fixture holds the kinds it is here for: the visuals back edge, the showcase waves detours.
 if f == "use_visuals":
     need(flow == ["direct"] * 5 + ["back"], "the visuals flow arrows are %r" % flow)
@@ -4770,7 +4768,7 @@ const edges = [...svg.querySelectorAll('g.edge')].map(g => {
   const d = p.getAttribute('d'), [sx, sy] = d.split(' ').slice(1, 3).map(Number)
   const from = nodes.find(n => n.bb.x + n.bb.width === sx && n.bb.y < sy && sy < n.bb.y + n.bb.height)
   const r = pill && pill.querySelector(':scope > rect'), texts = pill ? [...pill.querySelectorAll(':scope > text')] : []
-  return { d, cross: g.classList.contains('cross'), from: from === undefined ? null : from.name, ...st(p, 'stroke', 'fill', 'strokeWidth', 'strokeLinecap'),
+  return { d, cross: g.classList.contains('cross'), from: from === undefined ? null : from.name, ...st(p, 'stroke', 'fill', 'strokeWidth'),
     head: head && st(head, 'fill').fill,
     label: pill && { title: tx(pill.querySelector(':scope > title')), text: tx(texts[0]), texts: texts.length, fontSize: st(texts[0], 'fontSize').fontSize,
       crosses: nodes.filter(n => over(bb(r), n.bb)).map(n => n.name) } }
@@ -4952,7 +4950,7 @@ return Object.fromEntries([...document.querySelectorAll('svg.chart')].map(svg =>
     const p = g.querySelector(':scope > path'), m = /^url\(#(.+)\)$/.exec(p.getAttribute('marker-end') ?? '')
     const mk = m && svg.querySelector(`marker[id="${m[1]}"]`), mp = mk && mk.querySelector(':scope > path')
     return { d: p.getAttribute('d'), cls: g.getAttribute('class'), ...st(p, 'stroke', 'strokeWidth', 'strokeLinecap', 'fill'),
-      marker: mk && { ...at(mk, 'id', 'class', 'viewBox', 'refX', 'refY', 'markerWidth', 'markerHeight', 'orient'), d: mp && mp.getAttribute('d'), fill: mp && st(mp, 'fill').fill } }
+      marker: mk && { ...at(mk, 'viewBox', 'refX', 'refY', 'markerWidth', 'markerHeight', 'orient'), d: mp && mp.getAttribute('d'), fill: mp && st(mp, 'fill').fill } }
   }),
   pills: [...svg.querySelectorAll('g.label-pill')].map(g => {
     const r = g.querySelector(':scope > rect')

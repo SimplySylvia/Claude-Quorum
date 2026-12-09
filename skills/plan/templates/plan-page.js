@@ -437,7 +437,7 @@ function arrowParts({ id, routes, at, colX, colW, laneW, width, height, force })
   const placed = []
   const pills = []
   const meets = (a, b, room) => a.x - room < b.x + b.w && b.x < a.x + a.w + room && a.y - room < b.y + b.h && b.y < a.y + a.h + room
-  const clear = rc => rc.x >= laneW && rc.x >= 0 && rc.y >= 0 && rc.x + rc.w <= width && rc.y + rc.h <= height &&
+  const clear = rc => rc.x >= laneW && rc.y >= 0 && rc.x + rc.w <= width && rc.y + rc.h <= height &&
     !at.some(b => meets(rc, b, CH.pillClear)) && !placed.some(b => meets(rc, b, CH.pillClear))
   const edges = []
   for (const r of routes) {
@@ -452,8 +452,8 @@ function arrowParts({ id, routes, at, colX, colW, laneW, width, height, force })
       d = `M ${x1} ${y1} H ${sx + CH.stub} C ${mx} ${y1}, ${mx} ${y2}, ${x2 - CH.stub} ${y2} H ${x2}`
       points = [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8].map(t => cubicAt(t, [sx + CH.stub, y1], [mx, y1], [mx, y2], [x2 - CH.stub, y2]).map(half))
     } else {
-      const [a, b, c] = r.kind === 'detour' ? [CH.stub, 44, CH.detour] : [CH.stub, 60, CH.stub]
-      d = `M ${x1} ${y1} H ${sx + a} C ${sx + b} ${y1}, ${sx + b} ${ch}, ${sx + c} ${ch} H ${x2 - c} C ${x2 - b} ${ch}, ${x2 - b} ${y2}, ${x2 - a} ${y2} H ${x2}`
+      const [b, c] = r.kind === 'detour' ? [44, CH.detour] : [60, CH.stub]
+      d = `M ${x1} ${y1} H ${sx + CH.stub} C ${sx + b} ${y1}, ${sx + b} ${ch}, ${sx + c} ${ch} H ${x2 - c} C ${x2 - b} ${ch}, ${x2 - b} ${y2}, ${x2 - CH.stub} ${y2} H ${x2}`
       const lo = Math.min(sx + c, x2 - c)
       const hi = Math.max(sx + c, x2 - c)
       const mid = half((sx + x2) / 2)
@@ -618,7 +618,6 @@ function laneChart({ id, cells, edges, lanes }) {
   const nodeParts = cells.map((c, i) => nodePart(id, c, lay.at[i], kindClasses(c.kinds), gradients))
   return { width, height, parts: [s('defs', null, lay.parts.markers, gradients), ...laneParts, ...lay.parts.edges, ...lay.parts.pills, ...nodeParts], cross: lay.cross }
 }
-
 
 // A chart's svg, `width` wide, in its named region: the svg scales down to fit its column, but no further than half
 // its width, past which the region scrolls.
