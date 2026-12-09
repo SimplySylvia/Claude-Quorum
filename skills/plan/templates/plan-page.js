@@ -768,52 +768,99 @@ function mdList(texts, label) {
   return h('ul', { class: 'section-list' }, texts.map((t, i) => markdown(h('li'), t, `${label} ${i + 1}`)))
 }
 
-// A band's title: a criterion's id and text, its requirements, and each requirement drawn under an earlier band.
-function bandTitle(b) {
-  if (b.kind === 'leftOut') return 'Left out'
-  if (b.kind === 'unmapped') return 'Not under a criterion'
-  if (b.kind === 'all') return 'Requirements'
-  const parts = [`${b.id}: ${b.text}`]
-  if (b.reqs.length > 0) parts.push(`${b.reqs.length === 1 ? 'requirement' : 'requirements'} ${b.reqs.join(', ')}`)
-  for (const u of b.under) parts.push(`${u.n} is under ${u.id}`)
-  return parts.join(' · ')
+// A band's group row (mockup.html:1136-1146): its label chip, its text, and for a criterion each requirement drawn
+// under an earlier band as `also met by R…, above` and a link to every requirement it lists that has a row; null for
+// the one band of a plan with no criteria. `hasRow` says whether a requirement has a row to link to.
+function bandTitle(b, hasRow) {
+  if (b.kind === 'all') return null
+  const parts = {
+    leftOut: ['Left out', 'Ticket criteria the plan does not build, each with its reason'],
+    unmapped: ['Plan', 'The plan\'s own requirements · no ticket criterion asked for these'],
+  }[b.kind] ?? [b.id, b.text]
+  const again = b.kind === 'criterion' && b.under.length > 0 ? h('span', { class: 'gagain' }, ` · also met by ${b.under.map(u => `R${u.n}`).join(', ')}, above`) : null
+  const reqs = b.kind === 'criterion' && b.reqs.length > 0
+    ? h('span', { class: 'gmeta' }, '→ ', b.reqs.map((n, i) => [i > 0 ? ', ' : null, hasRow(n) ? h('a', { href: `#req-${n}` }, `R${n}`) : `R${n}`]))
+    : null
+  return spaced([h('span', { class: 'acl' }, parts[0]), h('span', { class: 'gtx' }, parts[1], again), reqs].filter(n => n !== null))
 }
 
-// A matrix cell's pills, each named in text: builds in the step's first kind's colour with ✓ test beside it, or a
-// dashed enables; nothing in a blank cell.
-function matrixCell(c, kinds) {
+// A matrix cell's pills, each named in text, in a cell classed by the step's first kind: builds filled in that kind's
+// colour with ✓ test beside it when the step's own tests cover the requirement, and the cell tinted; or an outlined
+// enables; nothing in a blank cell.
+function matrixCell(c, cls) {
   if (c.builds) {
-    const cls = KIND_CLASS.get(kinds[0]) ?? 'k-other'
-    return h('td', null, h('span', { class: `pill builds ${cls}` }, 'builds'), c.test ? [' ', h('span', { class: 'pill test' }, '✓ test')] : null)
+    return h('td', { class: `cell ${cls} b` }, h('span', { class: 'pill builds' }, 'builds'), c.test ? [' ', h('span', { class: 'pill test' }, '✓ test')] : null)
   }
-  return h('td', null, c.enables ? h('span', { class: 'pill enables' }, 'enables') : null)
+  return h('td', { class: `cell ${cls}` }, c.enables ? h('span', { class: 'pill enables' }, 'enables') : null)
 }
 
-// The criteria matrix: a column per step, named with its kinds, and a tbody per matrixRows band, each opened by a
-// rowgroup header naming it, then a row per requirement (or, for the left-out band, per criterion with its reason).
+// The matrix's title, as its h2 and the nav's link read it.
+const matrixTitle = v => (criteriaCounts(v).total > 0 ? 'Ticket criteria → requirements → steps' : 'Requirements → steps')
+
+// The criteria matrix (mockup.html:191-204, :261-278, :1123-1155): Req, Requirement, a column per step and Verified by.
+// A step's header links to its card with its number, its title cut to 16 and its kinds, under a 3px border in its kind
+// colour or a 90deg blend of its kinds. A tbody per matrixRows band, opened by its group row (none for the one band of
+// a plan with no criteria), then a row per requirement (or, for the left-out band, per criterion with its reason),
+// each a focus target for the R<n> links; then the totals and the legend.
 function criteria(v) {
   const m = matrixRows(v)
   if (m.bands.every(b => b.rows.length === 0 && b.leftOut.length === 0)) return null
-  const ticketed = criteriaCounts(v).total > 0
-  const title = ticketed ? 'Ticket criteria → requirements → steps' : 'Requirements → steps'
+  const counts = criteriaCounts(v)
+  const ticketed = counts.total > 0
   const caption = ticketed
-    ? 'Each ticket criterion\'s requirements by step: builds where the step names the requirement, enables where a step that builds it depends on the step, and ✓ test where the Tests table covers it'
-    : 'Each requirement by step: builds where the step names it, enables where a step that builds it depends on the step, and ✓ test where the Tests table covers it'
-  const span = m.steps.length + 1
-  const head = h('tr', null, h('th', { scope: 'col' }, 'Requirement'),
-    m.steps.map(s => h('th', { scope: 'col' }, `Step ${s.n}`, s.kinds.length > 0 ? [' ', h('span', { class: 'kinds' }, s.kinds.map((k, i) => [i > 0 ? ', ' : null, kindLabel(k)]))] : null)))
-  const bodies = m.bands.map(b => h('tbody', null,
-    h('tr', null, h('th', { scope: 'rowgroup', colspan: span }, bandTitle(b))),
-    b.leftOut.map(l => h('tr', null, h('th', { scope: 'row' }, `${l.id}: ${l.text}`), h('td', { colspan: m.steps.length }, l.reason))),
-    b.rows.map(r => h('tr', null, h('th', { scope: 'row' }, `${r.n}. ${r.title}`),
-      r.cells.map((c, i) => matrixCell(c, m.steps[i].kinds))))))
+    ? 'Each ticket criterion\'s requirements by step: builds where the step names the requirement, enables where a step that builds it depends on the step, and ✓ test where the step\'s own tests cover it'
+    : 'Each requirement by step: builds where the step names it, enables where a step that builds it depends on the step, and ✓ test where the step\'s own tests cover it'
+  const span = m.steps.length + 3
+  const firstKind = m.steps.map(s => kindClasses(s.kinds)[0])
+  const head = h('tr', null, h('th', { scope: 'col' }, 'Req'), h('th', { scope: 'col' }, 'Requirement'),
+    m.steps.map((s, i) => {
+      const classes = kindClasses(s.kinds)
+      const th = h('th', { scope: 'col', class: `sc ${firstKind[i]}` }, spaced([
+        h('a', { href: `#step-${s.n}` }, `Step ${s.n}`),
+        h('span', { class: 'stt' }, cutAt(s.title, 16)),
+        h('span', { class: 'kinds' }, (s.kinds.length > 0 ? s.kinds : ['other']).map((k, j) => [j > 0 ? ', ' : null, kindLabel(k)])),
+      ]))
+      if (classes.length > 1) th.style.setProperty('--kg', kindGradient(classes, 90))
+      return th
+    }),
+    h('th', { scope: 'col' }, 'Verified by'))
+  const rowNs = new Set(m.bands.flatMap(b => b.rows.map(r => r.n)))
+  const verified = new Map(verifiedBy(v).map(r => [r.n, r]))
+  const check = n => {
+    const r = verified.get(n)
+    if (r === undefined || (r.tests.length === 0 && r.checks === '')) return '—'
+    if (r.tests.length === 0) return h('span', null, r.checks)
+    return spaced(r.tests.map(t => (t.steps.length > 0 ? h('a', { href: `#step-${t.steps[0]}` }, t.name) : h('span', null, t.name))))
+  }
+  const bands = { criterion: 'criterion', leftOut: 'left-out', unmapped: 'plan', all: 'all' }
+  const bodies = m.bands.map(b => {
+    const title = bandTitle(b, n => rowNs.has(n))
+    return h('tbody', { class: bands[b.kind] },
+      title === null ? null : h('tr', { class: 'grp' }, h('th', { scope: 'rowgroup', colspan: span }, title)),
+      b.leftOut.map(l => h('tr', null, h('td', { class: 'req' }, l.id), h('th', { scope: 'row' }, l.text),
+        h('td', { colspan: m.steps.length + 1 }, `left out · ${l.reason}`))),
+      b.rows.map(r => h('tr', { id: `req-${r.n}`, tabindex: '-1' }, h('td', { class: 'req' }, `R${r.n}`), h('th', { scope: 'row' }, r.title ?? ''),
+        r.cells.map((c, i) => matrixCell(c, firstKind[i])),
+        h('td', { class: 'chk' }, check(r.n)))))
+  })
+  const totals = matrixTotals(v)
+  const total = (label, key) => h('tr', null, h('th', { scope: 'row', colspan: 2 }, label),
+    totals.map(t => h('td', { class: t[key] === 0 && key === 'tests' ? 'zero' : null }, String(t[key]))), h('td'))
   const table = h('table', { class: 'matrix' },
     h('caption', { id: 'criteria-caption' }, caption),
     h('thead', null, head),
-    bodies)
+    bodies,
+    h('tfoot', null, total('requirements this step builds', 'builds'), total('tests this step adds', 'tests')))
+  const reqs = plural(v.requirements.length, 'requirement')
+  const key = (cls, text, gloss) => h('li', null, h('span', { class: `pill ${cls}` }, text), ` ${gloss}`)
   return h('section', { id: 'criteria' },
-    h('h2', null, title),
-    h('div', { class: 'scroll', role: 'region', tabindex: '0', 'aria-labelledby': 'criteria-caption' }, table))
+    spaced([h('h2', null, icon(PAGE_ICON.get('grid')), matrixTitle(v)),
+      h('span', { class: 'count' }, ticketed ? `${counts.mapped} of ${counts.total} criteria mapped · ${reqs}` : reqs),
+      h('div', { class: 'scroll', role: 'region', tabindex: '0', 'aria-labelledby': 'criteria-caption' }, table),
+      h('ul', { class: 'legend', 'aria-label': 'Matrix key' },
+        key('builds', 'builds', 'the step names the requirement'),
+        key('enables', 'enables', 'a step the builder depends on'),
+        key('test', '✓ test', 'the step adds its test'))]))
 }
 
 function decide(v) {
@@ -1018,7 +1065,7 @@ function drawNav(v) {
   const top = [
     item('ticket', 'Ticket'),
     item('plan', 'The plan', h('ul', null, item('design', 'Design'), item('waves', 'Build waves'), steps)),
-    item('criteria', document.querySelector('#criteria h2')?.textContent ?? ''),
+    item('criteria', matrixTitle(v)),
     item('decide', 'What you need to decide'),
     item('risks', 'Top risks'),
     item('rest', 'The rest of the plan'),
