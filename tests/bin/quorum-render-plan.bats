@@ -738,6 +738,7 @@ assert not untyped, "colour properties must be --fg-*, --bg-* or --border-* with
 outside = css[:root.start()] + css[root.end():]
 literal = re.findall(r"#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(", outside)
 assert not literal, "colour literals outside :root: %r" % literal
+assert "color-mix(" not in outside, "color-mix outside :root: flatten the tint to a :root colour"
 def lum(hexv):
     c = [int(hexv[i:i + 2], 16) / 255 for i in (1, 3, 5)]
     c = [x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in c]
@@ -760,9 +761,23 @@ kinds = ["fg-kind-" + k for k in ("frontend", "backend", "data", "ci", "docs", "
 hls = ["fg-hl-" + k for k in ("keyword", "string", "number", "comment", "title", "attr", "builtin", "meta")]
 missing = [n for n in kinds + hls if n not in props]
 assert not missing, "no :root colour for %r" % missing
+# The mockup's palette (mockup.html:13, :72-215), each colour the page draws as a property of its own: the mockup's
+# rgba and color-mix fills flattened over the card, and a colour that fails a pair here replaced by the nearest
+# lightness of its hue that passes (rd.md requirement 17).
+tints = ["bg-tint-" + k for k in ("frontend", "backend", "data", "ci", "docs", "other")]
+palette = tints + ["bg-pre", "bg-blue", "bg-amber", "bg-red", "bg-green", "bg-badge", "bg-group", "bg-lane-a", "bg-lane-b",
+    "bg-wave", "bg-wave-parallel", "bg-band-frontend", "bg-band-backend", "fg-blue", "fg-amber", "fg-red", "fg-green",
+    "fg-red-soft", "border-line", "border-blue", "border-amber", "border-red", "border-green", "border-dashed",
+    "border-ticket", "border-focus-strong"]
+unset = [n for n in palette if n not in props]
+assert not unset, "no :root colour for %r" % unset
+# Each kind's class gives var(--tint) its flattened 9% tint.
+for k in ("frontend", "backend", "data", "ci", "docs", "other"):
+    assert re.search(r"\.k-%s \{[^}]*--tint: var\(--bg-tint-%s\);" % (k, k), outside), ".k-%s sets no --tint" % k
 # Each rule outside :root that sets both a background and a color: the pair it draws, with var(--k) read as each
 # kind's colour.
 def resolve(name):
+    if name == "tint": return tints
     return kinds if name == "k" else [name]
 pairs = []
 for m in re.finditer(r"([^{}]+)\{([^{}]*)\}", outside):
@@ -885,6 +900,16 @@ for m in re.finditer(r"DOMPurify\.sanitize\(", js):
     configs.append(js[last:i - 1].strip())
 if sorted(configs) != ["CONFIG", "HL_CONFIG", "ICON_CONFIG"]:
     sys.exit("the sanitize calls pass %r" % configs)
+# Per-element colour comes from a class or style.setProperty of a custom property or min-width, never a style
+# attribute: the CSP allows inline styles only by hash.
+if re.search(r"""\bh\(\s*['"`][a-z0-9]+['"`]\s*,\s*\{[^}]*?['"]?\bstyle['"]?\s*:""", js):
+    sys.exit("the page code passes a style attribute to h()")
+if re.search(r"""setAttribute\(\s*['"`]style""", js) or ".style.cssText" in js:
+    sys.exit("the page code sets a style attribute")
+props = re.findall(r"\.style\.setProperty\(\s*([^,)]*)", js)
+bad = [p for p in props if not re.fullmatch(r"""(['"`])(--[a-z0-9-]+|min-width)\1""", p.strip())]
+if bad:
+    sys.exit("style.setProperty of %r, not a --property or min-width" % bad)
 PY
   echo "$output"
   [ "$status" -eq 0 ]
@@ -1013,20 +1038,26 @@ dom_py() { python3 -c "$DOM_PRELUDE"$'\n'"$(cat)" "$@"; }
   render
   [ "$status" -eq 0 ]
   dump_dom "$PAGE"
-  # The fixture's rd.md has four requirements and no step names requirement 4, so planHeader counts 3 of 4.
+  # The fixture's round-1 survivors keep two IMPORTANT findings, and its ticket has three criteria, one left out.
   dom_py "$DOM" <<'PY'
 h = byid("top")
 need(h.tag == "header" and not h.within(MAIN), "#top is not the header outside main")
 h1 = h.els("h1")
 need(len(h1) == 1 and norm(h1[0].text()) == "Export the report as CSV", "h1: %r" % [norm(e.text()) for e in h1])
-need("HIGH · 4 steps" in norm(h.text()), "no `HIGH · 4 steps` line: %r" % norm(h.text()))
+eb = [p for p in h.elkids() if p.tag == "p" and "eyebrow" in p.attrs.get("class", "").split()]
+need(len(eb) == 1 and norm(eb[0].text()) == "Implementation plan · report-csv · round 1 of 2", "eyebrow: %r" % [norm(p.text()) for p in eb])
+need(h.elkids().index(eb[0]) + 1 == h.elkids().index(h1[0]), "the eyebrow isn't just before the h1")
+need("HIGH · 4 steps" not in norm(h.text()), "the old `HIGH · 4 steps` line is still drawn: %r" % norm(h.text()))
 pills = [u for u in h.els("ul") if u.attrs.get("aria-label") == "Plan summary"]
 need(len(pills) == 1 and "pills" in pills[0].attrs.get("class", "").split(), "want one ul.pills named Plan summary")
 items = pills[0].elkids()
 need(all(li.tag == "li" for li in items), "a pill that isn't an li")
 got = [norm(li.text()) for li in items]
-want = ["3 of 4 requirements covered", "1 open question", "checks change → Decide", "2 of 3 criteria mapped, 1 left out"]
+want = ["Risk HIGH", "Scope 4 steps · 8 files: 3 new, 2 deleted", "Review 2 important · 0 nits",
+        "2 of 3 criteria mapped, 1 left out", "1 open question · 1 checks change → Decide"]
 need(got == want, "pills %r, want %r" % (got, want))
+links = [[a.attrs.get("href") for a in li.els("a")] for li in items]
+need(links == [[], [], [], ["#criteria"], ["#decide"]], "pill links %r" % links)
 label = byid("checks-label")
 need(label.tag == "p" and norm(label.text()) == "Checks changes" and label.within(h), "no Checks changes label in the header")
 lists = [u for u in h.els("ul") if u.attrs.get("aria-labelledby") == "checks-label"]
@@ -1042,7 +1073,8 @@ PY
   dom_py "$DOM" <<'PY'
 pills = [u for u in byid("top").els("ul") if u.attrs.get("aria-label") == "Plan summary"][0]
 got = [norm(li.text()) for li in pills.elkids()]
-need(got == ["3 of 4 requirements covered", "1 open question", "checks change → Decide"], "pills without a ticket: %r" % got)
+need(got == ["Risk HIGH", "Scope 4 steps · 8 files: 3 new, 2 deleted", "Review 2 important · 0 nits",
+             "1 open question · 1 checks change → Decide"], "pills without a ticket: %r" % got)
 PY
 }
 
@@ -2507,11 +2539,12 @@ PY
   render
   [ "$status" -eq 0 ]
   dump_dom "$PAGE"
-  # The fixture's Approach goes on to an indented second line; the page draws both lines as one paragraph.
+  # The fixture's Approach goes on to an indented second line; the page draws both lines as one paragraph, in the
+  # plain callout.
   dom_py "$DOM" <<'PY'
 plan = byid("plan")
-md = [k for k in plan.elkids() if k.tag == "div" and "md" in k.attrs.get("class", "").split()]
-need(len(md) == 1, "want one approach div.md in #plan, found %d" % len(md))
+md = [k for k in plan.elkids() if k.tag == "div" and {"callout", "plain"} <= set(k.attrs.get("class", "").split())]
+need(len(md) == 1, "want one approach div.callout.plain in #plan, found %d" % len(md))
 want = ("Four steps: the route first, then the writer, the column names and the docs. approach-positive-control. "
         "The writer follows the docs. The wrapped line ends approach-continuation-control.")
 need(norm(md[0].text()) == want, "approach %r" % norm(md[0].text()))
@@ -3236,12 +3269,226 @@ if (mode === 'tab') {
     else if (!row.same) fails.push(`${row.name}: the heading and its span are not on one line at 1280 px`)
     else if (Math.abs(row.gap - 0.75 * r.rem) > 1) fails.push(`${row.name}: the gap is ${row.gap} px, not ${0.75 * r.rem} within 1 px`)
   }
+} else if (mode === 'probe') {
+  // ARG is a function body: run at 1440×1100 once the page has drawn, it returns the computed styles and DOM facts a
+  // case checks, printed here as JSON.
+  await size(1440, 1100)
+  await go()
+  console.log(JSON.stringify(await js(`(() => {\n${arg}\n})()`)))
 } else fails.push(`unknown mode ${mode}`)
 
 end(fails.length > 0 ? 1 : 0, fails.join('\n'))
 JS
 )
 live() { node --input-type=module -e "$CDP_JS" "$CHROME" "$BATS_TEST_TMPDIR/cdp-profile-$1${2:+-$2}" "file://$PAGE" "$@" 3>&-; }
+
+# probe JS: CDP_JS's probe mode on $PAGE, printing as JSON what the function body JS returns. Each call gets a new
+# profile, so a killed Chrome's DevToolsActivePort is never read again.
+probe() { node --input-type=module -e "$CDP_JS" "$CHROME" "$(mktemp -d "$BATS_TEST_TMPDIR/cdp-probe.XXXXXX")" "file://$PAGE" probe "$1" 3>&-; }
+
+# PROBE_JS: the helpers a probe body starts with: st(el, prop...) is el's computed values of the props (null for no
+# el), and tx(el) its text with whitespace runs as one space.
+PROBE_JS=$(cat <<'JS'
+const st = (e, ...props) => (e === null || e === undefined ? null : Object.fromEntries(props.map(p => [p, getComputedStyle(e)[p]])))
+const tx = e => (e === null || e === undefined ? null : e.textContent.replace(/\s+/g, ' ').trim())
+JS
+)
+
+# probe_py JSON: run the python on stdin with the probe's JSON in R, need() as in dom_py, and hexof(), a computed
+# `rgb(r, g, b)` as #rrggbb (`rgba(0, 0, 0, 0)` as transparent).
+PROBE_PRELUDE=$(cat <<'PY'
+import json, re, sys
+R = json.load(open(sys.argv[1], encoding="utf-8"))
+def need(cond, msg):
+    if not cond:
+        sys.exit(msg)
+def hexof(c):
+    if c == "rgba(0, 0, 0, 0)":
+        return "transparent"
+    m = re.fullmatch(r"rgb\((\d+), (\d+), (\d+)\)", c or "")
+    need(m, "not an opaque rgb colour: %r" % c)
+    return "#%02x%02x%02x" % tuple(int(x) for x in m.groups())
+PY
+)
+probe_py() { python3 -c "$PROBE_PRELUDE"$'\n'"$(cat)" "$@"; }
+
+# HEADER_JS: the frame's and the header's facts: the body's grid, the eyebrow, the h1, and each Plan summary pill.
+HEADER_JS="$PROBE_JS"$'\n'$(cat <<'JS'
+const top = document.getElementById('top')
+const h1 = top.querySelector('h1')
+const eb = top.querySelector('p.eyebrow')
+const ul = top.querySelector('ul.pills[aria-label="Plan summary"]')
+return {
+  body: st(document.body, 'fontSize', 'lineHeight', 'gridTemplateColumns', 'columnGap', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft'),
+  eyebrow: eb && { text: tx(eb), beforeH1: eb.nextElementSibling === h1, ...st(eb, 'fontSize', 'textTransform', 'letterSpacing', 'color') },
+  h1: st(h1, 'fontSize'),
+  h2: st(document.querySelector('#plan > h2'), 'fontSize', 'fontWeight'),
+  lines: top.querySelectorAll('p.line').length,
+  pills: ul && [...ul.children].map(li => {
+    const ic = li.querySelector('[data-icon]'), b = li.querySelector('b'), a = li.querySelector('a')
+    return {
+      tag: li.localName, text: tx(li), warn: li.classList.contains('warn'),
+      icon: ic && ic.getAttribute('data-icon'), iconFirst: ic !== null && (li.firstElementChild === ic || li.firstElementChild === a && a.firstElementChild === ic),
+      iconColor: ic && getComputedStyle(ic).color,
+      href: a && a.getAttribute('href'), linkColor: a && getComputedStyle(a).color,
+      b: b && { text: tx(b), cls: b.getAttribute('class'), ...st(b, 'color', 'fontWeight') },
+      ...st(li, 'borderTopLeftRadius', 'fontSize', 'backgroundColor', 'borderTopColor', 'color'),
+    }
+  }),
+}
+JS
+)
+
+# HEADER_CHECK: python for probe_py on HEADER_JS's JSON, given the eyebrow, the pill texts, the risk word's colour
+# (None for no tier class) and which pills are warn links, as argv 2 on as JSON.
+HEADER_CHECK=$(cat <<'PY'
+eyebrow, texts, risk, warns = json.loads(sys.argv[2])
+# The frame: body 15px/1.6, at 1440 the 220px, 1fr and 320px grid with 32px gaps, padded 32px 32px 48px (mockup.html:76,
+# :240). h1 30px (:84), h2 18px 600 (:89).
+b = R["body"]
+need((b["fontSize"], b["lineHeight"]) == ("15px", "24px"), "body font %r" % b)
+cols = b["gridTemplateColumns"].split()
+need(len(cols) == 3 and cols[0] == "220px" and cols[2] == "320px" and b["columnGap"] == "32px", "body grid %r" % b)
+need((b["paddingTop"], b["paddingRight"], b["paddingBottom"], b["paddingLeft"]) == ("32px", "32px", "48px", "32px"), "body padding %r" % b)
+need(R["h1"]["fontSize"] == "30px", "h1 %r" % R["h1"])
+need(R["h2"] == {"fontSize": "18px", "fontWeight": "600"}, "h2 %r" % R["h2"])
+# The eyebrow: before the h1, 12px uppercase .08em (0.96px at 12px) in the muted #a3aab3 (mockup.html:83).
+e = R["eyebrow"]
+need(e is not None and e["beforeH1"], "no p.eyebrow just before the h1: %r" % e)
+need(e["text"] == eyebrow, "eyebrow %r, want %r" % (e["text"], eyebrow))
+need((e["fontSize"], e["textTransform"], e["letterSpacing"], hexof(e["color"])) == ("12px", "uppercase", "0.96px", "#a3aab3"), "eyebrow style %r" % e)
+need(R["lines"] == 0, "the old header line is still drawn")
+# The pills: li, 13px, radius 999px, the card #171a20 behind, muted #a3aab3 text, bold #e6e8eb values (mockup.html:86-87),
+# edged in #687488: the mockup's #2a2f37 fails 3:1 on the page's backgrounds, so its hue lightened (rd.md requirement 17).
+ps = R["pills"]
+need(ps is not None, "no ul.pills named Plan summary in the header")
+need([p["text"] for p in ps] == texts, "pills %r, want %r" % ([p["text"] for p in ps], texts))
+# Risk, Scope and Review, then the coverage pill with a ticket, then the Decide pill (each case here has a question).
+coverage = any("criteria mapped" in t for t in texts)
+icons = ["shield", "layers", "eye"] + (["circle-check"] if coverage else []) + ["circle-question-mark"]
+need([p["icon"] for p in ps] == icons, "icons %r, want %r" % ([p["icon"] for p in ps], icons))
+for p in ps:
+    need(p["tag"] == "li" and p["iconFirst"], "%s: not an li led by its icon" % p["text"])
+    need((p["borderTopLeftRadius"], p["fontSize"]) == ("999px", "13px"), "%s: %r" % (p["text"], p))
+    if p["warn"]:
+        # The warn style: #241d10 behind, #f2cc8f text and icon, edged in #92712c for the mockup's #6b5320 (mockup.html:255, :337).
+        need((hexof(p["backgroundColor"]), hexof(p["borderTopColor"]), hexof(p["linkColor"]), hexof(p["iconColor"])) == ("#241d10", "#92712c", "#f2cc8f", "#f2cc8f"), "%s: warn %r" % (p["text"], p))
+        need(hexof(p["b"]["color"]) == "#f2cc8f", "%s: warn value %r" % (p["text"], p["b"]))
+    else:
+        need((hexof(p["backgroundColor"]), hexof(p["borderTopColor"]), hexof(p["color"]), hexof(p["iconColor"])) == ("#171a20", "#687488", "#a3aab3", "#a3aab3"), "%s: %r" % (p["text"], p))
+    need(p["b"] is not None and p["b"]["fontWeight"] == "600", "%s: no 600 value %r" % (p["text"], p["b"]))
+need([p["text"] for p in ps if p["warn"]] == warns, "warn pills %r, want %r" % ([p["text"] for p in ps if p["warn"]], warns))
+hrefs = [p["href"] for p in ps]
+need(hrefs == [None, None, None] + (["#criteria"] if coverage else []) + ["#decide"], "pill links %r" % hrefs)
+# The risk word: as written, in its tier's colour (mockup.html:88), or the plain #e6e8eb with no tier class.
+rb = ps[0]["b"]
+want = {"#8fe39a": "risk-low", "#f2cc8f": "risk-medium", "#ff8a80": "risk-high", None: None}[risk]
+need(rb["cls"] == want, "risk class %r, want %r" % (rb["cls"], want))
+need(hexof(rb["color"]) == (risk or "#e6e8eb"), "risk colour %r, want %r" % (rb["color"], risk))
+for p in ps[1:]:
+    if not p["warn"]:
+        need(hexof(p["b"]["color"]) == "#e6e8eb", "%s: value %r" % (p["text"], p["b"]))
+print("ok")
+PY
+)
+
+@test "the header has the eyebrow round line and icon pills with the risk in its tier colour" {
+  needs_chrome
+  needs_node
+  use_demo
+  render
+  [ "$status" -eq 0 ]
+  probe "$HEADER_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" '["Implementation plan · csv-export · round 1 of 2",
+    ["Risk MEDIUM", "Scope 4 steps · 5 files: 1 new, 1 deleted", "Review 2 important · 0 nits",
+     "2 of 3 criteria mapped, 1 left out", "1 open question · 0 checks changes → Decide"], "#f2cc8f",
+    ["2 of 3 criteria mapped, 1 left out", "1 open question · 0 checks changes → Decide"]]' <<< "$HEADER_CHECK"
+  # render-plan: plan_rounds 1, its round-1 survivors' two IMPORTANT findings, HIGH, one Checks changes bullet.
+  SLUG=report-csv T="$WORK/.tasks/report-csv" PAGE="$WORK/.tasks/report-csv/plan.html"
+  render
+  [ "$status" -eq 0 ]
+  probe "$HEADER_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" '["Implementation plan · report-csv · round 1 of 2",
+    ["Risk HIGH", "Scope 4 steps · 8 files: 3 new, 2 deleted", "Review 2 important · 0 nits",
+     "2 of 3 criteria mapped, 1 left out", "1 open question · 1 checks change → Decide"], "#ff8a80",
+    ["2 of 3 criteria mapped, 1 left out", "1 open question · 1 checks change → Decide"]]' <<< "$HEADER_CHECK"
+  # plan_rounds 0: round 1 of 2 and no findings; a LOW tier.
+  sed -i.bak 's/^plan_rounds: 1$/plan_rounds: 0/' "$T/state.md"
+  sed -i.bak 's/^- \*\*Risk tier:\*\* HIGH$/- **Risk tier:** LOW/' "$T/plan.md"
+  grep -qx 'plan_rounds: 0' "$T/state.md"
+  render
+  [ "$status" -eq 0 ]
+  probe "$HEADER_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" '["Implementation plan · report-csv · round 1 of 2",
+    ["Risk LOW", "Scope 4 steps · 8 files: 3 new, 2 deleted", "Review 0 important · 0 nits",
+     "2 of 3 criteria mapped, 1 left out", "1 open question · 1 checks change → Decide"], "#8fe39a",
+    ["2 of 3 criteria mapped, 1 left out", "1 open question · 1 checks change → Decide"]]' <<< "$HEADER_CHECK"
+  # plan_rounds 2, with no round-2 survivors: round 2 of 2 and no findings; no ticket, so no coverage pill.
+  sed -i.bak 's/^plan_rounds: 0$/plan_rounds: 2/' "$T/state.md"
+  rm "$T/ticket.md"
+  render
+  [ "$status" -eq 0 ]
+  probe "$HEADER_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" '["Implementation plan · report-csv · round 2 of 2",
+    ["Risk LOW", "Scope 4 steps · 8 files: 3 new, 2 deleted", "Review 0 important · 0 nits",
+     "1 open question · 1 checks change → Decide"], "#8fe39a",
+    ["1 open question · 1 checks change → Decide"]]' <<< "$HEADER_CHECK"
+  # plan_rounds 3: round 3, with no `of 2`; a tier no class names shows as written, in the text colour.
+  sed -i.bak 's/^plan_rounds: 2$/plan_rounds: 3/' "$T/state.md"
+  sed -i.bak 's/^- \*\*Risk tier:\*\* LOW$/- **Risk tier:** HIGH sr-only/' "$T/plan.md"
+  grep -qx -- '- \*\*Risk tier:\*\* HIGH sr-only' "$T/plan.md"
+  render
+  [ "$status" -eq 0 ]
+  probe "$HEADER_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" '["Implementation plan · report-csv · round 3",
+    ["Risk HIGH sr-only", "Scope 4 steps · 8 files: 3 new, 2 deleted", "Review 0 important · 0 nits",
+     "1 open question · 1 checks change → Decide"], null,
+    ["1 open question · 1 checks change → Decide"]]' <<< "$HEADER_CHECK"
+}
+
+# APPROACH_JS: The plan's h2 and the callout after it.
+APPROACH_JS="$PROBE_JS"$'\n'$(cat <<'JS'
+const plan = document.getElementById('plan')
+const h2 = plan.querySelector(':scope > h2')
+const box = plan.querySelector(':scope > div.callout.plain')
+return {
+  h2: h2 && { text: tx(h2), icon: h2.firstElementChild && h2.firstElementChild.getAttribute('data-icon'), iconColor: h2.firstElementChild && getComputedStyle(h2.firstElementChild).color },
+  box: box && { text: tx(box), afterH2: box.previousElementSibling === h2, ...st(box, 'backgroundColor', 'borderTopLeftRadius', 'borderBottomRightRadius', 'borderTopColor', 'borderTopWidth', 'paddingTop', 'paddingLeft') },
+  md: plan.querySelectorAll(':scope > div.md').length,
+}
+JS
+)
+
+# APPROACH_CHECK: python for probe_py on APPROACH_JS's JSON, given the approach text as argv 2.
+APPROACH_CHECK=$(cat <<'PY'
+h2, box = R["h2"], R["box"]
+need(h2 is not None and h2["text"] == "The plan" and h2["icon"] == "map", "The plan heading %r" % h2)
+need(hexof(h2["iconColor"]) == "#a3aab3", "heading icon colour %r" % h2)
+need(box is not None and box["afterH2"], "no div.callout.plain right after The plan's h2: %r" % box)
+need(box["text"] == sys.argv[2], "approach %r" % box["text"])
+# A plain callout: the card #171a20, radius 10px, padded 16px 20px (mockup.html:94, :97), edged in #687488 for the
+# mockup's #2a2f37 (rd.md requirement 17).
+need((hexof(box["backgroundColor"]), box["borderTopLeftRadius"], box["borderBottomRightRadius"], box["paddingTop"], box["paddingLeft"]) == ("#171a20", "10px", "10px", "16px", "20px"), "callout %r" % box)
+need((hexof(box["borderTopColor"]), box["borderTopWidth"]) == ("#687488", "1px"), "callout border %r" % box)
+need(R["md"] == 0, "a bare div.md is still drawn in #plan")
+print("ok")
+PY
+)
+
+@test "the plan approach sits in a callout under its icon heading" {
+  needs_chrome
+  needs_node
+  use_demo
+  render
+  [ "$status" -eq 0 ]
+  probe "$APPROACH_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" "Research's recommendation, the standard library's csv.writer. The export command replaces the unquoted writer in app/legacy_csv.py, then quotes every field; the tests and the README follow." <<< "$APPROACH_CHECK"
+  SLUG=report-csv PAGE="$WORK/.tasks/report-csv/plan.html"
+  render
+  [ "$status" -eq 0 ]
+  probe "$APPROACH_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" "Four steps: the route first, then the writer, the column names and the docs. approach-positive-control. The writer follows the docs. The wrapped line ends approach-continuation-control." <<< "$APPROACH_CHECK"
+}
 
 @test "every fold's summary is in the Tab order and each nav link focuses a named target" {
   needs_chrome

@@ -138,22 +138,46 @@ const KIND_ICON = Object.freeze(new Map([
   ['k-frontend', 'monitor'], ['k-backend', 'server'], ['k-data', 'database'], ['k-ci', 'zap'], ['k-docs', 'book'], ['k-other', 'shapes'],
 ]))
 
+// The page's other icons, by what each marks, to its vendored file's name.
+const PAGE_ICON = Object.freeze(new Map([
+  ['home', 'house'], ['ticket', 'ticket'], ['map', 'map'], ['layers', 'layers'], ['branch', 'git-branch'], ['list', 'list-checks'],
+  ['grid', 'grid-3x3'], ['help', 'circle-question-mark'], ['alert', 'triangle-alert'], ['doc', 'file-text'], ['history', 'history'],
+  ['file', 'file'], ['external', 'external-link'], ['shield', 'shield'], ['check', 'circle-check'], ['eye', 'eye'],
+  ['bulb', 'lightbulb'], ['scale', 'scale'], ['code', 'code'], ['commit', 'git-commit-horizontal'], ['flask', 'flask-conical'],
+  ['message', 'message-square'], ['target', 'target'], ['link', 'link'], ['compass', 'compass'], ['lock', 'lock'],
+  ['workflow', 'workflow'],
+]))
+
+// Each risk tier with a colour, by the tier trimmed and upper-cased, to its class; any other tier has none.
+const RISK_CLASS = Object.freeze(new Map([['LOW', 'risk-low'], ['MEDIUM', 'risk-medium'], ['HIGH', 'risk-high']]))
+
 // A kind of work as its icon and its name as text, in the kind's colour class.
 function kindLabel(kind) {
   const cls = KIND_CLASS.get(kind) ?? 'k-other'
   return h('span', { class: `kind ${cls}` }, icon(KIND_ICON.get(cls)), kind)
 }
 
-// ---- The header: the title, the risk tier and step count, the pills, and the Checks changes list.
+// ---- The header: the eyebrow, the title, the pills, and the Checks changes list.
 
+// The eyebrow before the h1, then pageHeader's pills under it: Risk, Scope and Review, then a link to the matrix with
+// a ticket and to Decide with a question or a checks change, each in the warn style when it needs the reader.
 function drawHeader(v) {
-  const head = planHeader(v)
+  const head = pageHeader(v, data.current)
   const top = document.getElementById('top')
-  const pills = head.items.map(item => h('li', null, item === 'checks change' ? 'checks change → Decide' : item))
-  const counts = criteriaCounts(v)
-  if (counts.total > 0) pills.push(h('li', null, `${counts.mapped} of ${counts.total} criteria mapped, ${counts.leftOut} left out`))
-  top.append(h('p', { class: 'line' }, head.line))
-  if (pills.length > 0) top.append(h('ul', { class: 'pills', 'aria-label': 'Plan summary' }, pills))
+  const pill = (name, ...kids) => h('li', null, spaced([icon(PAGE_ICON.get(name)), ...kids]))
+  const link = (warn, href, name, value, rest) => h('li', { class: warn ? 'warn' : null },
+    h('a', { href }, spaced([icon(PAGE_ICON.get(name)), h('b', null, value), rest])))
+  const pills = []
+  if (head.risk !== '') pills.push(pill('shield', 'Risk', h('b', { class: RISK_CLASS.get(head.risk.trim().toUpperCase()) ?? null }, head.risk)))
+  pills.push(pill('layers', 'Scope', h('b', null, `${plural(head.steps, 'step')} · ${plural(head.files, 'file')}: ${head.added} new, ${head.deleted} deleted`)))
+  pills.push(pill('eye', 'Review', h('b', null, `${head.important} important · ${plural(head.nits, 'nit')}`)))
+  const c = head.criteria
+  if (c !== null) pills.push(link(c.leftOut > 0, '#criteria', 'check', `${c.mapped} of ${c.total}`, `criteria mapped, ${c.leftOut} left out`))
+  if (head.questions > 0 || head.checks > 0) {
+    pills.push(link(true, '#decide', 'help', `${plural(head.questions, 'open question')} · ${plural(head.checks, 'checks change')}`, '→ Decide'))
+  }
+  top.prepend(h('p', { class: 'eyebrow' }, head.eyebrow))
+  top.append(h('ul', { class: 'pills', 'aria-label': 'Plan summary' }, pills))
   if (v.plan.checksChanges.length > 0) {
     top.append(
       h('p', { id: 'checks-label', class: 'label' }, 'Checks changes'),
@@ -525,10 +549,10 @@ function stepCard(v, s, w) {
 }
 
 function thePlan(v) {
-  const approach = v.plan.approach === '' ? null : markdown(h('div', { class: 'md' }), v.plan.approach, 'Approach')
+  const approach = v.plan.approach === '' ? null : markdown(h('div', { class: 'callout plain' }), v.plan.approach, 'Approach')
   const ws = waveSummary(v)
   return h('section', { id: 'plan' },
-    h('h2', null, 'The plan'),
+    h('h2', null, icon(PAGE_ICON.get('map')), 'The plan'),
     approach,
     design(v),
     waves(v, ws),
