@@ -543,6 +543,21 @@ section_line() { section "$1" "$2" | tr '\n' ' ' | tr -s ' '; }
   [[ "$one" == *'the early run or the later one'* ]]
 }
 
+@test "a builder stopped on pending findings logs its own block and clears them only past round 0 after a commit" {
+  four=$(section_line skills/review-loop/steps.md '## 4. Starting the builder')
+  [[ "$four" == *'A second failure stops the loop: `quorum-state log` a block `## Round <N> stopped`'* ]]
+  [[ "$four" == *'If the builder was fixing pending findings (section 1),'*'name the block `## Pending findings stopped` instead'* ]]
+  # The clear sits inside both conditions: a round above 0, so the last round_shas entry is the HEAD recorded just
+  # before the builder, and a commit in that range.
+  cond='If `quorum-state get round` is above 0 and the builder committed anything'
+  range='(`git log --oneline <the last round_shas entry>..HEAD` prints a line'
+  clear='also run `quorum-state clear pending_findings` and name `pending-<n>.md` in the block'
+  [[ "$four" == *"$cond $range"*"$clear"* ]]
+  [[ "$four" != *'else base_sha'* ]]
+  [[ "$four" == *'At round 0 leave `pending_findings` set'* ]]
+  [ "$(printf '%s\n' "$four" | grep -o 'quorum-state clear pending_findings' | wc -l | tr -d ' ')" -eq 1 ]
+}
+
 @test "the builder has a build checklist and a Not verified line, and the build report shows it" {
   agent="$REPO_ROOT/agents/builder.md"
   # The checklist sits between the work rules and the reply, each heading once.

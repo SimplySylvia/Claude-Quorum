@@ -469,4 +469,9 @@ MD
   TMPDIR="$BATS_TEST_TMPDIR/no-such-dir" run --separate-stderr check review r/ok.md
   [ "$status" -eq 0 ] || { echo "rc=$status: $stderr"; return 1; }
   [ "$(ls -A r)" = "ok.md" ]
+  # A failing check removes it too.
+  printf 'Summary: 1 IMPORTANT, 0 NIT, 0 PRE-EXISTING\n' > r/bad.md
+  TMPDIR="$BATS_TEST_TMPDIR/no-such-dir" run --separate-stderr check review r/bad.md
+  [ "$status" -eq 1 ] || { echo "rc=$status: $stderr"; return 1; }
+  [ "$(ls -A r | tr '\n' ' ')" = "bad.md ok.md " ]
 }

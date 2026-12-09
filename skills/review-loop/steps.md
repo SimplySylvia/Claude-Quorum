@@ -175,10 +175,13 @@ hand-back's status line (the reply up to its last ` · `, or its first line if i
 is a failed report: ask the same builder again, without starting it anew, to Write its report only, then wait and
 check the same way. A second failure stops the loop: `quorum-state log` a block `## Round <N> stopped` naming the
 builder's report and the line the helper printed, and tell the user. If the builder was fixing pending findings
-(section 1), name the block `## Pending findings stopped` instead, since there is no round N yet. If it committed
-anything (`git log --oneline <the last round_shas entry, else base_sha>..HEAD` prints a line), also run
+(section 1), name the block `## Pending findings stopped` instead, since there is no round N yet. If
+`quorum-state get round` is above 0 and the builder committed anything (`git log --oneline <the last round_shas
+entry>..HEAD` prints a line; section 1's step 2 recorded that entry just before the builder started), also run
 `quorum-state clear pending_findings` and name `pending-<n>.md` in the block: otherwise the next run would record its
-commits as reviewed in section 1's step 2, and no reviewer would see them. Round N+1 reviews them instead.
+commits as reviewed in section 1's step 2, and no reviewer would see them. The next round reviews them instead. At
+round 0 leave `pending_findings` set: nothing was recorded, so round 1 reviews `base_sha..HEAD` with those commits in
+it, and the next run has the builder fix the findings again first.
 
 **Disputes.** If the builder's report lists findings under **Disputed**, make `round-<N>/disputed.md` from the saved
 file, not from the reply: `disputed.md` is the **Disputed** section of `.tasks/<slug>/review/builder.md`. Then start
