@@ -166,29 +166,51 @@ SITES
   grep -qF 'rm -f <path> <path>.from-reply <path>.last-stop' "$REPO_ROOT/skills/review-loop/steps.md"
 }
 
-@test "every agent definition says to Write its full report to the Report file, then reply with the same report" {
-  # One section, the same words in each: the agent writes the file with its Write tool, and a hook saves its reply
-  # there only when it stops without writing it.
+@test "every agent definition says to Write its full report to the Report file, then hand back one line" {
+  # One section, the same words in each: the agent writes the file with its Write tool and hands back its status
+  # line and the path; a hook saves its reply there only when it stops without writing it.
   section_of() { awk '/^## Report file$/ { f = 1; next } f && /^## / { exit } f' "$1" | tr '
 ' ' ' | tr -s ' ' | sed 's/^ //; s/ $//'; }
   first=$(section_of "$REPO_ROOT/agents/builder.md")
-  for want in 'When your prompt ends with a line `Report file: <path>`, Write your full report to that path with the Write tool'     'writes the whole' 'reply with the same report' 'no note about the file' 'no code fence around the whole report'; do
+  for want in 'When your prompt ends with a line `Report file: <path>`, Write your full report to that path with the Write tool' \
+    'writes the whole' 'one line' ' · ' 'Write tool' 'replaces every reply form' 'With no `Report file:` line'; do
     [[ "$first" == *"$want"* ]] || { echo "agents/builder.md doesn't say: $want"; return 1; }
   done
   n=0
   for f in "$REPO_ROOT"/agents/*.md; do
     n=$((n + 1))
     [ "$(grep -c '^## Report file$' "$f")" -eq 1 ] || { echo "$f has no Report file section"; return 1; }
-    [ "$(section_of "$f")" = "$first" ] || { echo "$f words the Report file section differently"; return 1; }
+    # The prover and the blind user add which line is their status line.
+    case "${f##*/}" in
+      prover.md) extra='Your status line is your `Result:` line, not your first line; in a merged-base check it is your `Merged-base check:` line.' ;;
+      blind-user.md) extra='Your status line is your `Result:` line, not your `Goal:` line.' ;;
+      *) extra='' ;;
+    esac
+    want=$first; [ -z "$extra" ] || want="$first $extra"
+    [ "$(section_of "$f")" = "$want" ] || { echo "$f words the Report file section differently"; return 1; }
+    [ -z "$extra" ] || [[ "$(section_of "$f")" == *'`Result:` line'* ]] || { echo "$f doesn't name its Result: line"; return 1; }
     ! grep -q 'Never write that file' "$f" || { echo "$f still says Never write that file"; return 1; }
+    ! grep -q 'reply with the same report' "$f" || { echo "$f still says reply with the same report"; return 1; }
     # Nothing else in a definition has the agent write its report to a file, bar the researcher's lens file.
     if grep -n -i -E 'write (your|the) (report|reply|votes|findings) to|save (your|the) (report|reply) to' "$f" | grep -v 'to the path given'; then
       echo "$f tells the agent to write its report"; return 1
     fi
   done
   [ "$n" -eq 15 ]
-  # The prompt's line and the definitions agree.
-  [[ "$REPORT_NOTE" == *"reply with the same report"* ]]
+  # A blocked builder writes its report again and hands back again.
+  grep -qF 'Write the whole report again and hand back again' "$REPO_ROOT/agents/builder.md"
+  # The status lines of the agents whose reports had none, and the merged-base line first.
+  grep -qF 'Built: <n> commits, last <short sha>; Not verified:' "$REPO_ROOT/agents/builder.md"
+  grep -qF 'Plan: <n> steps' "$REPO_ROOT/agents/planner.md"
+  grep -qF 'Research: recommends' "$REPO_ROOT/agents/researcher.md"
+  grep -qF 'Facts: <n> facts, <u> unknowns' "$REPO_ROOT/agents/researcher.md"
+  tr '\n' ' ' < "$REPO_ROOT/agents/prover.md" | tr -s ' ' | grep -qF 'exactly one `Merged-base check:` line, as its first line'
+  # A git failure is noted on the line after the first, so the status line stays first.
+  for a in a11y-auditor code-reviewer docs-auditor friction-triager pattern-auditor pr-writer security-reviewer \
+    spec-reviewer planner; do
+    grep -qF 'on the line after' "$REPO_ROOT/agents/$a.md" || { echo "agents/$a.md doesn't say on the line after"; return 1; }
+    ! grep -n 'at the top' "$REPO_ROOT/agents/$a.md" || { echo "agents/$a.md still says at the top"; return 1; }
+  done
 }
 
 @test "a planner revising plan.md has it copied aside and compared, not removed" {

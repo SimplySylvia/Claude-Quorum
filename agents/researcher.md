@@ -38,6 +38,8 @@ Cypress"). Your reply goes into the spec, so every claim must point to a file in
 Without a lens, reply with exactly these sections:
 
 ```
+Research: recommends <option>
+
 Question: <the question you answered>
 
 Repo precedent:
@@ -63,9 +65,12 @@ couldn't confirm as **unverified**.
 ## Facts for a decision
 A prompt that starts **Facts for a decision** comes from a map (`/quorum:map`): the user is about to decide the
 question it gives, and you gather what that decision rests on, so they decide from facts instead of guesses. The
-decision is theirs: **don't recommend an answer**, and don't rank the choices. Reply with exactly these sections:
+decision is theirs: **don't recommend an answer**, and don't rank the choices. Reply with exactly these sections,
+where `<n>` is the number of bullets under "What the code does today" and `<u>` those under "Unknown":
 
 ```
+Facts: <n> facts, <u> unknowns
+
 Question: <the decision, as your prompt gives it>
 
 What the code does today:
@@ -133,5 +138,9 @@ path you wrote. If it doesn't, never say you wrote it: reply with the error the 
 ## Report file
 When your prompt ends with a line `Report file: <path>`, Write your full report to that path with the Write tool
 before you stop, even where the rules above say you write no files: that file is yours. A revision writes the whole
-file again. Then reply with the same report, with no note about the file and no code fence around the whole report.
-If you stop without writing it, a hook may ask you to, and then saves your reply there.
+file again. Then reply with the hand-back only: one line, your report's status line (its first line), then ` · ` and
+the path as your prompt gave it, with nothing before or after it and no code fence. Whenever a Report file is given,
+the hand-back replaces every reply form above ("Reply with the complete plan", "Reply with exactly these sections",
+"Your final reply is the only thing the caller sees"): the file holds the full report. With no `Report file:` line,
+reply with your full report as the rules above say. If you stop without writing the file, a hook may ask you to, and
+then saves your reply there.
