@@ -472,6 +472,14 @@ old() { [ -e "$1" ] || : > "$1"; touch -d "2020-01-01T$2Z" "$1"; }
   run stop '{"agent_type": "quorum:builder"}'
   [ "$status" -eq 0 ]; [ -z "$output" ]
   [ "$(cat .tasks/x/out.md)" = "r2" ]
+  # A Write after that stop's stamp (and marker): the next stop keeps it and removes the marker.
+  printf 'mine2' > .tasks/x/out.md
+  old .tasks/x/out.md.last-stop 10:00:06; old .tasks/x/out.md.from-reply 10:00:06; old .tasks/x/out.md 10:00:07
+  transcript $'Build.\nReport file: .tasks/x/out.md' 'r3'
+  run stop '{"agent_type": "quorum:builder"}'
+  [ "$status" -eq 0 ]; [ -z "$output" ]
+  [ "$(cat .tasks/x/out.md)" = "mine2" ]
+  [ ! -e .tasks/x/out.md.from-reply ]
 }
 
 @test "another plugin's code-reviewer is not asked" {
