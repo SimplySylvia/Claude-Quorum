@@ -162,13 +162,6 @@ h2 > [data-icon] svg { width: 18px; height: 18px; vertical-align: -3px; }
 .summary { white-space: pre-line; }
 #plan { margin: 1.5rem 0; }
 .md > :first-child { margin-top: 0.5rem; }
-dl { display: grid; grid-template-columns: minmax(6rem, max-content) 1fr; gap: 0.25rem 1rem; margin: 0.75rem 0; }
-dt { color: var(--fg-muted); font-weight: 600; }
-dd { margin: 0; min-width: 0; }
-dd > :first-child { margin-top: 0; }
-dd > :last-child { margin-bottom: 0; }
-dd ul { margin: 0; padding-left: 1.25rem; }
-.mark { display: inline-block; min-width: 3.5em; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 600; }
 pre .add { color: var(--fg-add); }
 pre .del { color: var(--fg-del); }
 .hljs-keyword { color: var(--fg-hl-keyword); }
@@ -253,6 +246,47 @@ details.step .first { grid-column: 3; grid-row: 3; display: block; font-size: 14
 details.step[open] span.first { display: none; }
 details.step > summary > .tags { grid-column: 4; grid-row: 1 / 4; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 details.step > .sbody { padding: 16px 24px 20px; }
+/* An opened step card (mockup.html:144-166, :1100-1116): the Why and Trade-offs callouts, then each section under a
+   top rule with its uppercase label; code in a --bg-pre box under its 11px label; a 112px label grid of Reuses,
+   Follows and Files; the tests by file; the findings; the planned commit. */
+.sbody .callout { border-radius: 8px; padding: 10px 14px; margin: 0 0 8px; font-size: 14px; }
+.sbody .lbl { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--fg-muted); }
+.sbody .lbl code { text-transform: none; letter-spacing: 0; }
+.sbody .callout .lbl { font-weight: 600; margin: 0 0 2px; }
+.sbody .callout.blue .lbl { color: var(--fg-blue); }
+.sbody .callout.amber .lbl { color: var(--fg-amber); }
+.sbody .md > :first-child { margin-top: 0; }
+.sbody .md > :last-child { margin-bottom: 0; }
+.sbody .callout .md + .md { margin-top: 6px; }
+.sbody .sec { border-top: 1px solid var(--border-line); padding-top: 16px; margin-top: 16px; }
+.sbody > .sec:first-child { border-top: 0; padding-top: 0; margin-top: 0; }
+.sbody .reqs, .sbody .files, .sbody .finds { list-style: none; margin: 0; padding: 0; }
+.sbody .reqs li { display: grid; grid-template-columns: 4ch minmax(0, 1fr); font-size: 14px; }
+.sbody .reqs a { text-decoration: none; }
+.sbody .reqs .from { color: var(--fg-muted); font-size: 13px; }
+.codebox { background: var(--bg-pre); color: var(--fg-text); border: 1px solid var(--border-line); border-radius: 8px; padding: 12px 16px; }
+.codebox .lang { display: block; margin: 0 0 6px; color: var(--fg-hl-comment); font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; }
+.codebox code { background: transparent; padding: 0; }
+.codebox pre { background: transparent; margin: 0; padding: 0; border-radius: 0; font: 13px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.sbody .kv { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 8px 16px; font-size: 14px; }
+.sbody .kv .k { display: flex; align-items: baseline; gap: 6px; color: var(--fg-muted); }
+.sbody .files li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font: 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.sbody .files .fp { min-width: 0; overflow-wrap: anywhere; }
+.sbody .files .del .fp { text-decoration: line-through; color: var(--fg-muted); }
+.sbody .op { display: inline-block; width: 8ch; font-weight: 600; }
+.sbody .op.new, .ea { color: var(--fg-green); }
+.sbody .op.edit { color: var(--fg-amber); }
+.sbody .op.delete, .ed { color: var(--fg-red); }
+.sbody .op.renamed { color: var(--fg-blue); }
+.ea, .ed { font-size: 11.5px; }
+.run { background: var(--bg-code); border: 1px solid var(--border-line); border-radius: 8px; padding: 10px 14px; margin: 0 0 8px; font-size: 14px; }
+.run p { margin: 0; }
+.run .file { font: 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--fg-muted); }
+.run .name { margin-top: 6px; font: 600 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--fg-green); }
+.run .name::before { content: "›" / ""; margin-right: 0.5ch; }
+.run .why { margin-top: 2px; color: var(--fg-muted); }
+a.tag.rl { color: var(--fg-muted); text-decoration: none; font: 12px -apple-system, system-ui, sans-serif; }
+.sbody .finds li { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; margin: 4px 0; font-size: 14px; }
 @media (max-width: 36rem) {
   details.step > summary { grid-template-columns: 14px 28px minmax(0, 1fr); padding: 12px 12px 12px 14px; }
   details.step > summary > .tags { grid-column: 3; grid-row: 4; justify-content: flex-start; }

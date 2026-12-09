@@ -1180,50 +1180,67 @@ for c, title, wait in zip(cards, titles, waits):
     need([k.tag + "." + k.attrs.get("class", "") for k in s.elkids()] == ["h3.", "span.waits", "span.first", "span.tags"], "%s: summary holds %r" % (c.attrs["id"], [k.tag for k in s.elkids()]))
     rest = norm(s.text()).replace(title, "", 1).strip()
     need(rest == wait, "%s: summary says %r, want %r" % (c.attrs["id"], rest, wait))
-def fields(card):
-    dls = card.els("dl")
-    need(len(dls) == 1, "%s: want one dl" % card.attrs["id"])
-    kids = dls[0].elkids()
-    need([k.tag for k in kids] == ["dt", "dd"] * (len(kids) // 2), "%s: the dl isn't dt, dd pairs" % card.attrs["id"])
-    return [(norm(kids[i].text()), kids[i + 1]) for i in range(0, len(kids), 2)]
-f1, f2, f3, f4 = (fields(c) for c in cards)
-need([n for n, _ in f1] == ["Why", "Commit", "Reuses", "Convention", "Trade-off", "Kind", "Files", "Requirements"], "step 1 fields %r" % [n for n, _ in f1])
-need([n for n, _ in f2] == ["Why", "Depends on", "Commit", "Kind", "Files", "Requirements", "Findings"], "step 2 fields %r" % [n for n, _ in f2])
-need([n for n, _ in f4] == ["Why", "Depends on", "Commit", "Kind", "Files", "Requirements"], "step 4 fields %r" % [n for n, _ in f4])
-d1, d2, d3 = dict(f1), dict(f2), dict(f3)
-for got, want in ((d1["Why"], "the report needs a route that answers with a file."), (d1["Commit"], "Add the CSV route"),
-                  (d1["Reuses"], "app/report.py:12 load(path)"), (d1["Convention"], "the standard library csv module, as research.md recommends."),
-                  (d1["Trade-off"], "slower on large reports, simpler to read."), (d1["Kind"], "backend"),
-                  (d2["Depends on"], "step 1"), (d2["Commit"], "Quote fields with the csv writer"), (d2["Kind"], "backend, tests")):
-    need(norm(got.text()) == want, "a field says %r, want %r" % (norm(got.text()), want))
-# Reuses and Convention render their Markdown, as Why and Trade-off do: the backticked path is code, not literal backticks.
+# The card body: no dl; each block a group named by its p.lbl, but the label grid of Reuses, Follows and Files.
+def blocks(card):
+    need(not card.els("dl"), "%s still has a dl" % card.attrs["id"])
+    body = [k for k in card.elkids() if k.attrs.get("class") == "sbody"]
+    need(len(body) == 1, "%s: want one div.sbody" % card.attrs["id"])
+    out = []
+    for g in body[0].elkids():
+        if g.attrs.get("class") == "sec kv":
+            kids = g.elkids()
+            need([k.attrs.get("class") for k in kids[::2]] == ["k"] * (len(kids) // 2), "%s: the label grid isn't label, value pairs" % card.attrs["id"])
+            out += [(norm(kids[i].text()), kids[i + 1]) for i in range(0, len(kids), 2)]
+            continue
+        lbl = g.elkids()[0]
+        need(lbl.tag == "p" and lbl.attrs.get("class") == "lbl" and g.attrs.get("role") == "group" and g.attrs.get("aria-labelledby") == lbl.attrs.get("id"),
+             "%s: a block not named by its label: %r" % (card.attrs["id"], g.attrs))
+        out.append((norm(lbl.text()), g))
+    return out
+f1, f2, f3, f4 = (blocks(c) for c in cards)
+need([n for n, _ in f1] == ["Why", "Trade-offs and risks", "Meets", "Sketch", "Reuses", "Follows", "Files", "Commit"], "step 1 blocks %r" % [n for n, _ in f1])
+need([n for n, _ in f2] == ["Why", "Trade-offs and risks", "Meets", "Diff · app/report.py", "Files", "Review, round 1", "Commit"], "step 2 blocks %r" % [n for n, _ in f2])
+need([n for n, _ in f4] == ["Why", "Trade-offs and risks", "Meets", "Files", "Commit"], "step 4 blocks %r" % [n for n, _ in f4])
+d1, d2, d3, d4 = dict(f1), dict(f2), dict(f3), dict(f4)
+def value(g, label):
+    return norm(g.text())[len(label):].strip()
+for got, want in ((value(d1["Why"], "Why"), "the report needs a route that answers with a file."),
+                  (norm(d1["Reuses"].text()), "app/report.py:12 load(path)"), (norm(d1["Follows"].text()), "the standard library csv module, as research.md recommends."),
+                  (value(d1["Trade-offs and risks"], "Trade-offs and risks"), "slower on large reports, simpler to read. A large report is slow to build ab.")):
+    need(got == want, "a block says %r, want %r" % (got, want))
+# The Commit block's message, the Kind as the summary's chips, and the Depends on as the wave line.
+for c, message in zip(cards, ("Add the CSV route", "Quote fields with the csv writer", "Name the columns", "Document the CSV route")):
+    pre = [p for p in c.all("pre") if p.attrs.get("aria-label") == "Commit, step %s" % c.attrs["id"][5:]]
+    need(len(pre) == 1 and pre[0].text().split("\n")[1] == 'git commit -m "%s"' % message, "%s: commit %r" % (c.attrs["id"], [p.text() for p in pre]))
+need([norm(e.text()) for e in cards[0].elkids()[0].elkids() if e.attrs.get("class") == "tags"] == ["backend 2 files"] and "· after step 1 ·" in norm(cards[1].text()), "the kind chips or the wave line")
+# Reuses and Follows render their Markdown, as Why and Trade-offs do: the backticked path is code, not literal backticks.
 codes = [norm(c.text()) for c in d1["Reuses"].els("code")]
 need(codes == ["app/report.py:12"], "Reuses code spans %r" % codes)
-need("`" not in d1["Reuses"].text() and "`" not in d1["Convention"].text(), "a backtick is left in Reuses or Convention")
-def items(dd):
-    uls = dd.elkids()
-    need(len(uls) == 1 and uls[0].tag == "ul" and all(li.tag == "li" for li in uls[0].elkids()), "not one ul of li: %r" % norm(dd.text()))
+need("`" not in d1["Reuses"].text() and "`" not in d1["Follows"].text(), "a backtick is left in Reuses or Follows")
+def items(g, cls):
+    uls = [u for u in [g] + g.els("ul") if u.tag == "ul" and u.attrs.get("class") == cls]
+    need(len(uls) == 1 and all(li.tag == "li" for li in uls[0].elkids()), "not one ul.%s of li: %r" % (cls, norm(g.text())))
     return uls[0].elkids()
 def file_row(li):
-    spans = li.elkids()
-    path = "".join(k for k in li.kids if isinstance(k, str)).strip()
-    if not spans:
-        return ("", "", path)
-    need(len(spans) == 2 and spans[0].attrs.get("aria-hidden") == "true" and spans[1].attrs.get("class") == "sr-only", "a file row's mark and word: %r" % norm(li.text()))
-    return (spans[0].text(), spans[1].text(), path)
-got = [file_row(li) for li in items(d2["Files"])]
-want = [("M", "modified", "app/report.py"), ("A", "added", "tests/test_report.py"), ("D −12", "deleted, 12 lines", "app/legacy.py"),
-        ("D", "deleted", "assets/logo.png"), ("?", "not in files.tsv", "docs/unlisted.md")]
+    spans = {s.attrs.get("class"): s for s in li.elkids()}
+    need(set(spans) <= {"op new", "op edit", "op delete", "op renamed", "fp", "ea", "ed"}, "a file row's spans: %r" % list(spans))
+    op = [s for k, s in spans.items() if k.startswith("op ")]
+    return (op[0].text() if op else "", spans["fp"].text(), " ".join(norm(spans[k].text()) for k in ("ea", "ed") if k in spans))
+got = [file_row(li) for li in items(d2["Files"], "files")]
+want = [("edit", "app/report.py", ""), ("new", "tests/test_report.py", ""), ("delete", "app/legacy.py", "+0 lines added −12 lines removed"),
+        ("delete", "assets/logo.png", ""), ("", "docs/unlisted.md", "")]
 need(got == want, "step 2 files %r" % got)
-need([file_row(li) for li in items(d1["Files"])] == [("M", "modified", "app/report.py"), ("A", "added", "app/routes.py")], "step 1 files")
-need([file_row(li) for li in items(d3["Files"])] == [("R", "renamed", "app/columns.py")], "step 3 files")
-need([norm(li.text()) for li in items(d2["Requirements"])] == ["2. Quoting"], "step 2 requirements")
-need([norm(li.text()) for li in items(dict(f4)["Requirements"])] == ["3. Header row"], "step 4 requirements")
-need([norm(li.text()) for li in items(d2["Findings"])] == ["[IMPORTANT] L1 Writer named but not used"], "step 2 findings %r" % norm(d2["Findings"].text()))
-need(not [n for c in (f1, f3, f4) for n, _ in c if n == "Findings"], "round 1's T2 (outside every step) was drawn in a card")
-# A Sketch or Diff is a pre region of its own; step 2's Why holds a pre region too, which code() skips by its label.
+need([file_row(li) for li in items(d1["Files"], "files")] == [("edit", "app/report.py", ""), ("new", "app/routes.py", "")], "step 1 files")
+need([file_row(li) for li in items(d3["Files"], "files")] == [("renamed", "app/columns.py", "")], "step 3 files")
+need([norm(li.text()) for li in items(d2["Meets"], "reqs")] == ["R2 Quoting · from AC1"], "step 2 requirements")
+need([norm(li.text()) for li in items(d4["Meets"], "reqs")] == ["R3 Header row · from AC2"], "step 4 requirements")
+need([norm(li.text()) for li in items(d2["Review, round 1"], "finds")] == ["important L1 Writer named but not used"], "step 2 findings %r" % norm(d2["Review, round 1"].text()))
+need(not [n for c in (f1, f3, f4) for n, _ in c if n.startswith("Review")], "round 1's T2 (outside every step) was drawn in a card")
+# A Sketch or Diff is a pre region of its own; step 2's Why holds a pre region too, which code() skips by its label,
+# and each card's Commit block is one too.
 def code(card):
-    return [p for p in card.els("pre") if p.attrs.get("role") == "region" and ", code block " not in p.attrs.get("aria-label", "")]
+    return [p for p in card.els("pre") if p.attrs.get("role") == "region" and ", code block " not in p.attrs.get("aria-label", "")
+            and not p.attrs.get("aria-label", "").startswith("Commit, ")]
 diff = code(cards[1])
 need(len(diff) == 1 and diff[0].attrs.get("aria-label") == "Diff, step 2", "step 2: want one Diff pre")
 lines = diff[0].els("span")
@@ -1241,25 +1258,29 @@ PY
   render
   [ "$status" -eq 0 ]
   dump_dom "$PAGE"
-  # Read as text (the dump with its tags removed), a dt and its dd, or a dd and the next dt, run together without one.
+  # Read as text (the dump with its tags removed), a grid label and its value, or a value and the next label, run
+  # together without one.
   dom_py "$DOM" <<'PY'
 blank = lambda k: isinstance(k, str) and k.strip() == ""
 cards = steps()
 need(cards, "no step cards")
 for c in cards:
-    dls = c.els("dl")
-    need(len(dls) == 1, "%s: want one dl" % c.attrs["id"])
-    kids = dls[0].kids
+    grids = [d for d in c.all("div") if d.attrs.get("class") == "sec kv"]
+    need(len(grids) == 1, "%s: want one label grid" % c.attrs["id"])
+    kids = grids[0].kids
+    els = [k for k in kids if isinstance(k, El)]
+    need(els and [k.attrs.get("class") == "k" for k in els] == [i % 2 == 0 for i in range(len(els))], "%s: the grid isn't label, value pairs" % c.attrs["id"])
     for i, k in enumerate(kids):
         if isinstance(k, str) or i == len(kids) - 1:
             continue
-        nxt = {"dt": "dd", "dd": "dt"}.get(k.tag)
-        need(nxt is not None, "%s: a %s in the dl" % (c.attrs["id"], k.tag))
-        need(i + 2 < len(kids) and blank(kids[i + 1]) and isinstance(kids[i + 2], El) and kids[i + 2].tag == nxt,
-             "%s: %s %r isn't followed by whitespace then a %s: %r" % (c.attrs["id"], k.tag, norm(k.text()), nxt, [x if isinstance(x, str) else x.tag for x in kids[i + 1:i + 3]]))
-    need(isinstance(kids[-1], El) and kids[-1].tag == "dd", "%s: the dl doesn't end with a dd" % c.attrs["id"])
+        need(i + 2 < len(kids) and blank(kids[i + 1]) and isinstance(kids[i + 2], El),
+             "%s: %r isn't followed by whitespace then an element: %r" % (c.attrs["id"], norm(k.text()), [x if isinstance(x, str) else x.tag for x in kids[i + 1:i + 3]]))
+    need(isinstance(kids[-1], El) and kids[-1].attrs.get("class") != "k", "%s: the grid doesn't end with a value" % c.attrs["id"])
 one = norm(cards[0].text())
-need("Kind backend" in one, "step 1 has no `Kind backend`: %r" % one)
+need("backend 2 files" in one and "Reuses app/report.py:12 load(path)" in one and "Files edit app/report.py new app/routes.py" in one, "step 1 runs its labels and values together: %r" % one)
+# Each block's label and its first line apart too.
+for part in ("Why the report", "Trade-offs and risks slower", "Meets R1", "Sketch python def", "Commit planned commit · the builder may deviate git add"):
+    need(part in one, "step 1 has no %r: %r" % (part, one))
 PY
 }
 
@@ -1293,8 +1314,9 @@ need(not hl_spans(cobol) and cobol.text() == 'DISPLAY "EXPORT DONE".', "the cobo
 why = region("Why, step 1, code block 1")
 need(not hl_spans(why) and why.text() == "def shown(): return 1", "the Why's raw-HTML code: %r" % why.text())
 for n, lang in ((1, "python"), (2, "js"), (3, "cobol")):
-    labels = [norm(e.text()) for e in byid("step-%d" % n).all("p") if "label" in e.attrs.get("class", "").split()]
-    need(labels[:1] == ["Sketch in " + lang], "step %d's Sketch label: %r" % (n, labels))
+    box = region("Sketch, step %d" % n).parent
+    labels = [norm(e.text()) for e in box.elkids() if e.attrs.get("class") == "lang"]
+    need(box.attrs.get("class") == "codebox" and labels == [lang], "step %d's Sketch label: %r" % (n, labels))
 diff = region("Diff, step 1").els("span")
 need([s.text() for s in diff] == [" export function ExportButton() {", "-  return null", "+  return <button>Export</button>", " }"],
      "diff lines %r" % [s.text() for s in diff])
@@ -1350,7 +1372,9 @@ import re
 $HL_PY
 ok = re.compile(r"^hljs-|^[a-z]+_+\$")
 coloured = [c for c in MAIN.all("code") if hl_spans(c)]
-need(len(coloured) == 2, "want the python and js sketches coloured, found %d" % len(coloured))
+names = sorted(c.parent.attrs.get("aria-label", "") for c in coloured)
+need(names == ["Commit, step %d" % n for n in (1, 2, 3, 4)] + ["Sketch, step 1", "Sketch, step 2"],
+     "want the python and js sketches and the four commit blocks coloured, found %r" % names)
 tokens = []
 for c in coloured:
     for e in c.els():
@@ -1609,7 +1633,9 @@ PY
   [ "$status" -eq 0 ]
   dump_dom "$PAGE"
   dom_py "$DOM" <<'PY'
-need(not [e for e in doc.all() if e.attrs.get("role") == "group" or e.attrs.get("id") == "contract-label"], "a contract card without a Contract")
+# A step card's blocks are groups too, so the card is found by its label and class.
+need(not [e for e in doc.all() if (e.attrs.get("role") == "group" and e.attrs.get("aria-labelledby") == "contract-label") or e.attrs.get("id") == "contract-label"
+          or e.attrs.get("class") == "contract"], "a contract card without a Contract")
 need([e for e in doc.all("svg") if e.attrs.get("id") == "flow-chart"], "the Flow chart went with the Contract")
 PY
 }
@@ -2414,7 +2440,10 @@ edit("plan.md", [
     ("the CSV route and its columns.", "the CSV route and its columns. ok-docs " + payload),
     ("history-positive-control (answers", "history-positive-control ok-history %s (answers" % payload),
     ("1. **Add the CSV route**", "1. **ok-st <b>x</b> Add the CSV route ok-title " + payload + "**"),
+    ("   - Commit: Add the CSV route\n", "   - Commit: Add the CSV route ok-commit %s\n" % payload),
 ])
+edit("plan-review/round-1/survivors.md", [("Pattern Category: Writer named but not used\n", "Pattern Category: Writer named but not used ok-finding %s\n" % payload)])
+edit("rd.md", [("1. **A CSV route.**", "1. **A CSV route ok-req " + payload + ".**")])
 edit("ticket.md", [("> they can open in a spreadsheet.", "> they can open in a spreadsheet. ok-ticket " + payload),
     ("- **Status:** open\n", "- **Status:** open ok-status %s\n" % payload),
     ("- **Priority:** P2\n", "- **Priority:** P2 ok-priority %s\n" % payload),
@@ -2432,11 +2461,12 @@ PY
   for p in "$PAGE" "$T/no-csp.html"; do
     dump_dom "$p"
     echo "page: $p"
-    dom_py "$DOM" <<PY
+    run dom_py "$DOM" <<PY
 $HOSTILE_PY
 text = MAIN.text()
 for word in ("approach-positive-control", "history-positive-control", "ok-approach", "ok-why", "ok-tradeoff", "ok-decide",
-             "ok-risk", "ok-docs", "ok-history", "ok-ticket", "ok-status", "ok-priority", "ok-ttitle", "ok-title"):
+             "ok-risk", "ok-docs", "ok-history", "ok-ticket", "ok-status", "ok-priority", "ok-ttitle", "ok-title",
+             "ok-commit", "ok-finding", "ok-req"):
     need(word in text, "the page didn't draw %s" % word)
 # Step 1's title in its waves box: cut at 22, at the space at index 18, as text, with no b element in the chart.
 waves = byid("waves-chart")
@@ -2444,18 +2474,21 @@ title = [norm(t.text()) for g in waves.els("g") if "node" in g.attrs.get("class"
          for n in g.elkids() if n.tag == "text" for t in n.elkids() if t.tag == "tspan" and t.attrs.get("class") is None]
 need(title[:1] == ["ok-st <b>x</b> Add…"], "step 1's waves title reads %r" % title[:1])
 need(not waves.els("b"), "a b element in the waves chart")
+print("inert: waves-title")
 # Step 1's row: its summary line cut at 110, at the last space at index 108 or before (68), as text alone; its title
 # whole, as the plain text plan-md gives (the payload's Markdown links read as their text), with no element in it.
 row = byid("step-1").elkids()[0]
 first = [e for e in row.elkids() if e.attrs.get("class") == "first"]
 need(len(first) == 1 and first[0].text() == "the report needs a route that answers with a file. ok-why <img src=x…" and not first[0].elkids(),
      "step 1's span.first %r" % [(e.text(), e.elkids()) for e in first])
+print("inert: step-first")
 on = "document.body.append('PW'+'NED')"
 payload = ('<img src=x onerror="%s"> <svg onload="%s"></svg> x) y '
            '<iframe srcdoc="<p>x</p>"></iframe> <form action="javascript:%s"><button>go</button></form>') % (on, on, on)
 title = [e for e in row.all("span") if e.attrs.get("class") == "title"]
 need(len(title) == 1 and title[0].text() == "ok-st <b>x</b> Add the CSV route ok-title " + payload and not title[0].elkids(),
      "step 1's span.title %r" % [e.text() for e in title])
+print("inert: step-title")
 card = byid("ticket").parent
 def one(cls, tag="span"):
     got = [norm(e.text()) for e in card.all(tag) if e.attrs.get("class") == cls]
@@ -2464,7 +2497,28 @@ def one(cls, tag="span"):
 for cls, want in (("tag blue", "open ok-status <img src=x onerror="), ("tag amber", "P2 ok-priority <img src=x onerror="),
                   ("ttitle", "Export the report as CSV ok-ttitle <img src=x onerror=")):
     need(one(cls).startswith(want), "the ticket's span.%s reads %r" % (cls, one(cls)))
+    print("inert: ticket-" + cls.split()[-1])
+# Step 1's Commit block, step 2's finding and step 1's Meets line: each marker as text, with no element in the text.
+pre = [e for e in MAIN.all("pre") if e.attrs.get("aria-label") == "Commit, step 1"]
+need(len(pre) == 1 and "ok-commit <img src=x onerror=" in pre[0].text() and not [e for e in pre[0].els() if e.tag != "code" and e.tag != "span"],
+     "step 1's Commit block: %r" % [e.text() for e in pre])
+print("inert: commit")
+review = [g for g in byid("step-2").all("div") if g.attrs.get("role") == "group" and norm(g.elkids()[0].text()) == "Review, round 1"]
+need(len(review) == 1, "step 2 has no Review, round 1 block")
+finds = [norm(li.elkids()[1].text()) for li in review[0].all("li")]
+need(len(finds) == 1 and finds[0].startswith("Writer named but not used ok-finding <img src=x onerror=") and not review[0].all("li").__next__().elkids()[1].elkids(),
+     "step 2's finding reads %r" % finds)
+print("inert: finding")
+meets = [li for ul in byid("step-1").all("ul") if ul.attrs.get("class") == "reqs" for li in ul.elkids()]
+rt = [e for li in meets for e in li.all("span") if e.attrs.get("class") == "rt"]
+need(len(meets) == 1 and norm(meets[0].text()).startswith("R1 A CSV route ok-req <img src=x onerror=") and len(rt) == 1 and not rt[0].elkids(),
+     "step 1's Meets line reads %r" % [norm(li.text()) for li in meets])
+print("inert: req-title")
 PY
+    echo "$output"
+    [ "$status" -eq 0 ]
+    [ "$(grep '^inert: ' <<< "$output" | tr '\n' ' ')" = "inert: waves-title inert: step-first inert: step-title inert: ticket-blue inert: ticket-amber inert: ticket-ttitle inert: commit inert: finding inert: req-title " ]
+    grep '^inert: ' <<< "$output" | sed 's/^/# /' >&3
   done
 
   # The visuals fixture: hostile text in a step's Kind and a Sketch's language (with no comma, which would split a
@@ -2486,7 +2540,8 @@ for old, new in (("   - Kind: backend\n", "   - Kind: ok-kind %s\n" % plain),
                  ("- mailer -> inbox: delivers\n", "- mailer -> inbox ok-node %s: delivers ok-label %s\n" % (plain, plain)),
                  ("- **Endpoint:** POST /export\n", "- **Endpoint:** POST /export ok-endpoint %s\n" % plain),
                  ("- **Rate limit:** one export a minute per person\n", "- **Rate limit:** one export a minute per person ok-item %s\n" % plain),
-                 ("`.github/workflows/ci.yml` · requirements: 4", "`.github/workflows/ci.yml`, `docs/ok-path<script>\"'<img/src=x/onerror=%s>` · requirements: 4" % on)):
+                 ("`.github/workflows/ci.yml` · requirements: 4", "`.github/workflows/ci.yml`, `docs/ok-path<script>\"'<img/src=x/onerror=%s>` · requirements: 4" % on),
+                 ("| A click posts to the export api. | There is no button. |", "| A click posts to the export api. ok-asserts %s | There is no button. ok-whyfails %s |" % (plain, plain))):
     assert text.count(old) == 1, old
     text = text.replace(old, new)
 open(path, "w", encoding="utf-8").write(text)
@@ -2508,19 +2563,20 @@ $HOSTILE_PY
 $PANEL_PY
 for i in ("flow-chart", "waves-chart", "file-panel"):
     byid(i)
-def field(card, name):
-    kids = card.els("dl")[0].elkids()
-    dds = [kids[i + 1] for i in range(0, len(kids) - 1, 2) if kids[i].tag == "dt" and norm(kids[i].text()) == name]
-    need(len(dds) == 1, "%s: want one %s field" % (card.attrs["id"], name))
-    return dds[0]
-kind = norm(field(byid("step-2"), "Kind").text())
-need(kind.startswith("ok-kind <img src=x onerror=") and "<svg onload=" in kind, "step 2's Kind: %r" % kind)
+kinds = [norm(e.text()) for e in byid("step-2").elkids()[0].all("span") if {"tag", "kind"} <= set(e.attrs.get("class", "").split())]
+need(len(kinds) == 1 and kinds[0].startswith("ok-kind <img src=x onerror=") and "<svg onload=" in kinds[0], "step 2's kind chip: %r" % kinds)
+kind = kinds[0]
 chip = [t for t, _ in chips(panel()) if t.startswith("ok-kind <img src=x onerror=") and "<svg onload=" in t]
 need(len(chip) == 1, "the panel's kind chips: %r" % [t for t, _ in chips(panel())])
 print("inert: kind")
-labels = [norm(e.text()) for e in byid("step-3").all("p") if "label" in e.attrs.get("class", "").split()]
-need(len(labels) == 1 and labels[0].startswith("Sketch in ok-lang <img src=x onerror=") and "<iframe srcdoc=" in labels[0], "step 3's Sketch label: %r" % labels)
+labels = [norm(e.text()) for e in byid("step-3").all("span") if e.attrs.get("class") == "lang" and e.parent.elkids()[-1].attrs.get("aria-label") == "Sketch, step 3"]
+need(len(labels) == 1 and labels[0].startswith("ok-lang <img src=x onerror=") and "<iframe srcdoc=" in labels[0], "step 3's Sketch label: %r" % labels)
 print("inert: sketch-lang")
+runs = [norm(d.text()) for d in byid("step-1").all("div") if d.attrs.get("class") == "run"]
+need(len(runs) == 1 and "A click posts to the export api. ok-asserts <img src=x onerror=" in runs[0], "step 1's tests: %r" % runs)
+print("inert: test-asserts")
+need("There is no button. ok-whyfails <img src=x onerror=" in runs[0], "step 1's tests: %r" % runs)
+print("inert: test-whyfails")
 pre = [e for e in MAIN.all("pre") if e.attrs.get("aria-label") == "Sketch, step 2"]
 need(len(pre) == 1, "no Sketch, step 2 region")
 code = pre[0].elkids()
@@ -2549,6 +2605,7 @@ print("inert: path")
 PY
     echo "$output"
     [ "$status" -eq 0 ]
+    [ "$(grep '^inert: ' <<< "$output" | tr '\n' ' ')" = "inert: kind inert: sketch-lang inert: test-asserts inert: test-whyfails inert: sketch-js inert: flow-node inert: flow-label inert: contract-endpoint inert: contract-item inert: path " ]
     grep '^inert: ' <<< "$output" | sed 's/^/# /' >&3
   done
 }
@@ -4377,6 +4434,238 @@ J
 )" <<PY
 $STEPS_CHECK
 print("ok")
+PY
+}
+
+# CARD_JS: each step card opened, and its body's facts: each block's class, label, icon and colours, the Meets lines,
+# the code boxes, the label grid, the file rows, the tests by file and the findings.
+CARD_JS="$PROBE_JS"$'\n'$(cat <<'JS'
+const ic = e => { const i = e && e.querySelector('[data-icon]'); return i && i.getAttribute('data-icon') }
+const cards = [...document.querySelectorAll('details.step')].map(d => {
+  d.open = true
+  const first = d.querySelector(':scope > summary > span.first'), body = d.querySelector(':scope > div.sbody')
+  const q = sel => (body === null ? [] : [...body.querySelectorAll(sel)])
+  return {
+    id: d.id, first: first && st(first, 'display'), dls: d.querySelectorAll('dl').length,
+    blocks: body && [...body.children].map(g => {
+      const l = g.querySelector(':scope > p.lbl')
+      return { cls: g.getAttribute('class'), role: g.getAttribute('role'), named: l !== null && l.id !== '' && g.getAttribute('aria-labelledby') === l.id,
+        label: tx(l), icon: ic(l), lbl: st(l, 'color', 'fontSize', 'textTransform'), ...st(g, 'backgroundColor', 'borderTopColor', 'borderTopLeftRadius') }
+    }),
+    meets: q('ul.reqs > li').map(li => {
+      const a = li.querySelector(':scope > a'), rt = li.querySelector('span.rt'), from = li.querySelector('span.from')
+      return { text: tx(li), href: a && a.getAttribute('href'), strong: a && tx(a.querySelector(':scope > strong')), title: tx(rt), titleEls: rt && rt.children.length,
+        from: tx(from), fromColor: from && getComputedStyle(from).color }
+    }),
+    boxes: q('div.codebox').map(b => {
+      const lang = b.querySelector(':scope > span.lang'), pre = b.querySelector(':scope > pre')
+      return { lang: lang && { text: tx(lang), ...st(lang, 'fontSize', 'textTransform', 'color') },
+        pre: pre && { label: pre.getAttribute('aria-label'), role: pre.getAttribute('role'), tabindex: pre.getAttribute('tabindex'), text: pre.textContent },
+        ...st(b, 'backgroundColor', 'borderTopLeftRadius') }
+    }),
+    kv: q('div.kv > span.k').map(k => [tx(k), ic(k)]),
+    kvCols: body && body.querySelector('div.kv') && getComputedStyle(body.querySelector('div.kv')).gridTemplateColumns.split(' ')[0],
+    files: q('ul.files > li').map(li => {
+      const op = li.querySelector('span.op')
+      return { op: op && [tx(op), getComputedStyle(op).color], path: tx(li.querySelector('span.fp')),
+        counts: [...li.querySelectorAll('span.ea, span.ed')].map(c => [c.getAttribute('class'), tx(c), tx(c.querySelector('.sr-only')), getComputedStyle(c).color]) }
+    }),
+    runs: q('div.run').map(r => ({ file: tx(r.querySelector(':scope > p.file')), bg: getComputedStyle(r).backgroundColor,
+      tests: [...r.querySelectorAll(':scope > p.name')].map(n => ({ text: tx(n), raw: n.textContent, links: [...n.querySelectorAll('a.tag')].map(a => [tx(a), a.getAttribute('href')]),
+        before: getComputedStyle(n, '::before').content, ...st(n, 'fontWeight', 'fontSize', 'fontFamily', 'color'),
+        why: n.nextElementSibling && n.nextElementSibling.matches('p.why') ? tx(n.nextElementSibling) : null })) })),
+    finds: q('ul.finds > li').map(li => {
+      const t = li.querySelector('span.tag')
+      return { text: tx(li), tag: t && [t.getAttribute('class'), tx(t), getComputedStyle(t).color, getComputedStyle(t).backgroundColor] }
+    }),
+  }
+})
+return { cards }
+JS
+)
+
+# CARD_CHECK: python for probe_py on CARD_JS's JSON (rd.md requirement 10), given each card as [n, blocks as
+# [class, label, icon], Meets lines as [text, href], label grid rows as [name, icon], files as [badge or null, path,
+# counts as [text, words]], tests as [file, [[name line, links, Asserts line]]], findings as [tag classes, tag text,
+# title], commit text or null], as argv 2 on as JSON.
+CARD_CHECK=$(cat <<'PY'
+want = json.loads(sys.argv[2])
+BADGE = {"new": "#8fe39a", "edit": "#f2cc8f", "delete": "#ff8a80", "renamed": "#9cc3ff"}
+COUNT = {"ea": "#8fe39a", "ed": "#ff8a80"}
+cards = {c["id"]: c for c in R["cards"]}
+need(sorted(cards) == sorted("step-%d" % w[0] for w in want), "cards %r" % sorted(cards))
+for n, blocks, meets, kv, files, tests, finds, commit in want:
+    c = cards["step-%d" % n]
+    name = c["id"]
+    # Opened: the summary line hides (mockup.html:136), and the dl fields are gone.
+    need(c["first"] is None or c["first"]["display"] == "none", "%s: span.first shows when open: %r" % (name, c["first"]))
+    need(c["dls"] == 0, "%s still has a dl" % name)
+    # The blocks in order, each a group named by its p.lbl, but the label grid, which names its own rows.
+    got = [[b["cls"], b["label"], b["icon"]] for b in c["blocks"]]
+    need(got == blocks, "%s, blocks %r, want %r" % (name, got, blocks))
+    for b in c["blocks"]:
+        if b["cls"] == "sec kv":
+            continue
+        need(b["role"] == "group" and b["named"], "%s: %r is not a group named by its label" % (name, b["label"]))
+        # Why on #111b2a and Trade-offs on #241d10 (mockup.html:161-162), radius 8px, edged in the blue and amber borders
+        # that pass 3:1, each label in its callout colour; every other label muted. All 12px uppercase (:147, :163-164).
+        colours = {"callout blue": ("#111b2a", "#4574ba", "8px", "#9cc3ff"), "callout amber": ("#241d10", "#92712c", "8px", "#f2cc8f")}.get(b["cls"])
+        if colours:
+            need((hexof(b["backgroundColor"]), hexof(b["borderTopColor"]), b["borderTopLeftRadius"], hexof(b["lbl"]["color"])) == colours, "%s, %s callout %r" % (name, b["label"], b))
+        else:
+            need(hexof(b["lbl"]["color"]) == "#a3aab3", "%s, %s label %r" % (name, b["label"], b["lbl"]))
+        need((b["lbl"]["fontSize"], b["lbl"]["textTransform"]) == ("12px", "uppercase"), "%s, %s label %r" % (name, b["label"], b["lbl"]))
+    # Meets: R<n> in a strong linking to its matrix row, the title as text alone, then the muted from line (mockup.html:1105).
+    got = [[m["text"], m["href"]] for m in c["meets"]]
+    need(got == meets, "%s, Meets %r, want %r" % (name, got, meets))
+    for m, (_, href) in zip(c["meets"], meets):
+        need(m["strong"] == "R" + href.split("-")[1] and m["titleEls"] == 0 and hexof(m["fromColor"]) == "#a3aab3", "%s, Meets line %r" % (name, m))
+    # The code boxes: #0b0d10, radius 8px, each led by its 11px uppercase label in #8b949e (mockup.html:155-156).
+    for b in c["boxes"]:
+        need((hexof(b["backgroundColor"]), b["borderTopLeftRadius"]) == ("#0b0d10", "8px"), "%s, code box %r" % (name, b))
+        need(b["lang"] is None or (b["lang"]["fontSize"], b["lang"]["textTransform"], hexof(b["lang"]["color"])) == ("11px", "uppercase", "#8b949e"), "%s, code label %r" % (name, b["lang"]))
+        need((b["pre"]["role"], b["pre"]["tabindex"]) == ("region", "0"), "%s, %s is not a region" % (name, b["pre"]["label"]))
+    diff = [b for b in c["boxes"] if b["pre"]["label"] == "Diff, step %d" % n]
+    need(all(b["lang"]["text"] == "planned change · removed lines in red" for b in diff), "%s, Diff label %r" % (name, diff))
+    # Reuses, Follows and Files in the 112px label grid (mockup.html:149), each label with its icon.
+    need(c["kv"] == kv, "%s, label grid %r, want %r" % (name, c["kv"], kv))
+    need(not kv or c["kvCols"] == "112px", "%s, label column %r" % (name, c["kvCols"]))
+    # Files: the badge from the files.tsv letter in its colour (mockup.html:153), the path, and +N −M from files.tsv only.
+    got = [[f["op"][0] if f["op"] else None, f["path"], [[x[1], x[2]] for x in f["counts"]]] for f in c["files"]]
+    need(got == files, "%s, files %r, want %r" % (name, got, files))
+    for f in c["files"]:
+        need(f["op"] is None or hexof(f["op"][1]) == BADGE[f["op"][0]], "%s, badge %r" % (name, f["op"]))
+        need(all(hexof(x[3]) == COUNT[x[0]] for x in f["counts"]), "%s, counts %r" % (name, f["counts"]))
+    # Tests by file, each on #1d2128: its name 600 13px mono in #8fe39a after a CSS › with empty alt text, then its
+    # requirement links, then the Asserts line (mockup.html:157-159).
+    got = [[r["file"], [[t["text"], t["links"], t["why"]] for t in r["tests"]]] for r in c["runs"]]
+    need(got == tests, "%s, tests %r, want %r" % (name, got, tests))
+    for r in c["runs"]:
+        need(hexof(r["bg"]) == "#1d2128", "%s, test run %r" % (name, r["bg"]))
+        for t in r["tests"]:
+            need((t["fontWeight"], t["fontSize"], hexof(t["color"]), t["before"]) == ("600", "13px", "#8fe39a", '"›" / ""') and "monospace" in t["fontFamily"], "%s, test name %r" % (name, t))
+            need("›" not in t["raw"], "%s, test name holds the glyph as text: %r" % (name, t["raw"]))
+    # Review: each finding: its tag, red important or amber nit with its ID, then its title as text.
+    got = [[f["tag"][0], f["tag"][1], f["text"][len(f["tag"][1]) + 1:]] for f in c["finds"]]
+    need(got == finds, "%s, findings %r, want %r" % (name, got, finds))
+    for f in c["finds"]:
+        need((hexof(f["tag"][2]), hexof(f["tag"][3])) == {"tag red": ("#ffb4ab", "#2a1414"), "tag amber": ("#f2cc8f", "#241d10")}[f["tag"][0]], "%s, tag %r" % (name, f["tag"]))
+    # Commit: the last box, labelled `planned commit · the builder may deviate`, its pre named `Commit, step <n>`.
+    got = [b for b in c["boxes"] if b["pre"]["label"] == "Commit, step %d" % n]
+    if commit is None:
+        need(not got, "%s has a commit box" % name)
+    else:
+        need(len(got) == 1 and got[0] is c["boxes"][-1] and got[0]["lang"]["text"] == "planned commit · the builder may deviate", "%s, commit box %r" % (name, got))
+        need(got[0]["pre"]["text"] == commit, "%s, commit %r, want %r" % (name, got[0]["pre"]["text"], commit))
+print("ok")
+PY
+)
+
+@test "an opened step card has why trade offs meets files tests review and commit blocks" {
+  needs_chrome
+  needs_node
+  use_demo
+  render
+  [ "$status" -eq 0 ]
+  # The demo: step 1 holds new, edit and delete badges, two top risks and a finding; step 3 its tests, whose file it
+  # lists; steps 1 and 2 build R3 and R2 but list no test file, so they show no Tests block.
+  probe "$CARD_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" "$(cat <<'J'
+[[1, [["callout blue", "Why", "lightbulb"], ["callout amber", "Trade-offs and risks", "scale"], ["sec", "Meets", "target"],
+      ["sec", "Diff · app/report.py", "code"], ["sec kv", null, null], ["sec", "Review, round 1", "message-square"], ["sec", "Commit", "git-commit-horizontal"]],
+  [["R1 Export prints CSV · from AC1", "#req-1"], ["R3 An empty file still has a header · from AC1", "#req-3"]],
+  [["Reuses", "link"], ["Files", "file"]],
+  [["edit", "app/report.py", []], ["new", "app/export_cli.py", []], ["delete", "app/legacy_csv.py", [["+0 lines added", "lines added"], ["−12 lines removed", "lines removed"]]]],
+  [], [["tag red", "important L1", "Ignored argument"]],
+  "git add app/report.py app/export_cli.py app/legacy_csv.py\ngit commit -m \"Add the export command and delete the legacy CSV writer\""],
+ [2, [["callout blue", "Why", "lightbulb"], ["callout amber", "Trade-offs and risks", "scale"], ["sec", "Meets", "target"], ["sec kv", null, null],
+      ["sec", "Review, round 1", "message-square"], ["sec", "Commit", "git-commit-horizontal"]],
+  [["R2 Fields are quoted · from AC2", "#req-2"]], [["Follows", "compass"], ["Files", "file"]], [["edit", "app/report.py", []]], [],
+  [["tag red", "important T2", "Untested quote character"]],
+  "git add app/report.py\ngit commit -m \"Quote export fields with csv.writer\""],
+ [3, [["callout blue", "Why", "lightbulb"], ["sec", "Meets", "target"], ["sec kv", null, null], ["sec", "Tests", "flask-conical"],
+      ["sec", "Commit", "git-commit-horizontal"]],
+  [["R2 Fields are quoted · from AC2", "#req-2"], ["R3 An empty file still has a header · from AC1", "#req-3"]],
+  [["Reuses", "link"], ["Files", "file"]], [["edit", "tests/test_report.py", []]],
+  [["tests/test_report.py", [["test_export_quotes R2", [["R2", "#req-2"]], "Asserts A name with a comma and one with a quote each stay one column. Fails without the change: There is no export command."],
+                             ["test_export_empty R3", [["R3", "#req-3"]], "Asserts An empty file exports only the header row. Fails without the change: There is no export command."]]]],
+  [], "git add tests/test_report.py\ngit commit -m \"Test export quoting and the empty file\""],
+ [4, [["callout blue", "Why", "lightbulb"], ["sec", "Meets", "target"], ["sec kv", null, null], ["sec", "Commit", "git-commit-horizontal"]],
+  [["R4 Docs: add export to the commands in README.md. · the plan\u0027s own", "#req-4"]], [["Files", "file"]], [["edit", "README.md", []]], [], [],
+  "git add README.md\ngit commit -m \"Name export in the README\""]]
+J
+)" <<< "$CARD_CHECK"
+  # The text dump: no test name draws its › as text.
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<'PY'
+names = [p for p in MAIN.all("p") if p.attrs.get("class") == "name"]
+need(len(names) == 2 and not [p for p in names if "›" in p.text()], "the test names in the dump: %r" % [p.text() for p in names])
+PY
+  # The visuals fixture: a renamed file, a Sketch in a box labelled by its language, and tests whose files no step
+  # lists, each given to the steps that name its requirement.
+  use_visuals
+  render
+  [ "$status" -eq 0 ]
+  probe "$CARD_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" "$(cat <<'J'
+[[1, [["callout blue", "Why", "lightbulb"], ["sec", "Meets", "target"], ["sec", "Diff · web/ExportButton.tsx", "code"], ["sec", "Sketch", "code"],
+      ["sec kv", null, null], ["sec", "Tests", "flask-conical"], ["sec", "Commit", "git-commit-horizontal"]],
+  [["R1 An export button · from AC1", "#req-1"]], [["Files", "file"]], [["new", "web/ExportButton.tsx", []], ["edit", "shared/export.ts", []]],
+  [["web/ExportButton.test.tsx", [["the button starts an export R1", [["R1", "#req-1"]], "Asserts A click posts to the export api. Fails without the change: There is no button."]]]],
+  [], "git add web/ExportButton.tsx shared/export.ts\ngit commit -m \"Add the export button\""],
+ [2, [["callout blue", "Why", "lightbulb"], ["sec", "Meets", "target"], ["sec", "Sketch", "code"], ["sec kv", null, null], ["sec", "Tests", "flask-conical"],
+      ["sec", "Commit", "git-commit-horizontal"]],
+  [["R1 An export button · from AC1", "#req-1"], ["R2 An export api · from AC1, AC2", "#req-2"]], [["Files", "file"]], [["renamed", "server/export.js", []]],
+  [["web/ExportButton.test.tsx", [["the button starts an export R1", [["R1", "#req-1"]], "Asserts A click posts to the export api. Fails without the change: There is no button."]]]],
+  [], "git add server/export.js\ngit commit -m \"Serve the export api\""],
+ [3, [["callout blue", "Why", "lightbulb"], ["sec", "Meets", "target"], ["sec", "Sketch", "code"], ["sec kv", null, null], ["sec", "Tests", "flask-conical"],
+      ["sec", "Commit", "git-commit-horizontal"]],
+  [["R3 A job queue · from AC2", "#req-3"]], [["Files", "file"]],
+  [["new", "server/queries/jobs.js", []], ["delete", "app/old.py", [["+0 lines added", "lines added"], ["−12 lines removed", "lines removed"]]], ["delete", "assets/logo.png", []]],
+  [["server/queries/jobs.test.js", [["a job is queued R3", [["R3", "#req-3"]], "Asserts The export is queued as one job. Fails without the change: There is no queue."]]]],
+  [], "git add server/queries/jobs.js app/old.py assets/logo.png\ngit commit -m \"Queue the export jobs\""],
+ [4, [["callout blue", "Why", "lightbulb"], ["sec", "Meets", "target"], ["sec kv", null, null], ["sec", "Commit", "git-commit-horizontal"]],
+  [["R4 Docs · the plan\u0027s own", "#req-4"]], [["Files", "file"]], [["edit", "docs/export.md", []], [null, ".github/workflows/ci.yml", []]], [], [],
+  "git add docs/export.md .github/workflows/ci.yml\ngit commit -m \"Document the export\""]]
+J
+)" <<< "$CARD_CHECK"
+}
+
+@test "the planned commit block passes the commit and paths to git literally" {
+  needs_chrome
+  # Step 1's Commit holds a backtick span, $(id), a quote, double quotes and a backslash, and its Files a path with a
+  # semicolon; step 2's Commit holds !, a quote and $(id). Unquoted, $(id) and the backticks would expand, the ;
+  # would split the command, and the quote would open one that never closes.
+  python3 - "$T/plan.md" <<'PY'
+import sys
+path = sys.argv[1]
+text = open(path, encoding="utf-8").read()
+for old, new in (("   - Commit: Add the CSV route\n", "   - Commit: Quote `x` $(id) it's \"done\" \\ ok\n"),
+                 ("`app/routes.py` · requirements: 1", "`app/routes.py`, `app/a;b.py` · requirements: 1"),
+                 ("   - Commit: Quote fields with the csv writer\n", "   - Commit: Fix it! it's $(id)\n")):
+    assert text.count(old) == 1, old
+    text = text.replace(old, new)
+open(path, "w", encoding="utf-8").write(text)
+PY
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  # Each block run in bash with a git that prints its arguments, one per line in <>: they arrive exactly as written.
+  dom_py "$DOM" <<'PY'
+import subprocess
+stub = "git() { printf '<%s>\\n' \"$@\"; }\n"
+for n, paths, message in ((1, ["app/report.py", "app/routes.py", "app/a;b.py"], "Quote `x` $(id) it's \"done\" \\ ok"),
+                          (2, ["app/report.py", "tests/test_report.py", "app/legacy.py", "assets/logo.png", "docs/unlisted.md"], "Fix it! it's $(id)")):
+    pre = [p for p in MAIN.all("pre") if p.attrs.get("aria-label") == "Commit, step %d" % n]
+    need(len(pre) == 1, "want one Commit, step %d pre, found %d" % (n, len(pre)))
+    block = pre[0].text()
+    run = subprocess.run(["bash", "-c", stub + block], capture_output=True, text=True)
+    need(run.returncode == 0, "step %d: the block exits %d: %s" % (n, run.returncode, run.stderr))
+    want = "".join("<%s>\n" % a for a in ["add"] + paths + ["commit", "-m", message])
+    need(run.stdout == want, "step %d: git got %r, want %r" % (n, run.stdout, want))
+    # Pasted at an interactive prompt, history expansion reads a ! in double quotes: each ! sits in single quotes.
+    line = block.split("\n")[1]
+    need(line.count("!") == message.count("!") == line.count("\"'!'\""), "step %d: a ! outside single quotes: %r" % (n, line))
 PY
 }
 

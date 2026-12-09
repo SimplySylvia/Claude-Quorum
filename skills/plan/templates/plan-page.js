@@ -541,22 +541,6 @@ function wavesChart(v, ws) {
 
 // ---- The plan: the approach, Design, the build waves and a card per step.
 
-// What a file mark means, read by a screen reader in place of the mark.
-const MARK_WORDS = Object.freeze({ A: 'added', M: 'modified', R: 'renamed', '?': 'not in files.tsv' })
-
-// A planned path as a list item: its files.tsv mark, a hidden word saying what the mark means, then the path. Without
-// files.tsv there is no mark and no word.
-function fileItem(v, path) {
-  const mark = fileMark(path, v.files)
-  if (mark === '') return h('li', null, path)
-  let word = MARK_WORDS[mark] ?? ''
-  if (mark[0] === 'D') {
-    const row = v.files.find(f => f.path === path)
-    word = typeof row?.removed === 'number' ? `deleted, ${plural(row.removed, 'line')}` : 'deleted'
-  }
-  return h('li', null, h('span', { class: 'mark', 'aria-hidden': 'true' }, mark), h('span', { class: 'sr-only' }, word), ` ${path}`)
-}
-
 // The contract's sides with a colour of their own, by the side lower-cased, to the label's class; any other side is
 // side-other, so no class comes from the plan's text.
 const SIDE_CLASS = Object.freeze(new Map([['frontend', 'side-frontend'], ['backend', 'side-backend'], ['shared', 'side-shared']]))
@@ -629,43 +613,92 @@ function code(kind, n, lines, isDiff) {
   return h('pre', { role: 'region', tabindex: '0', 'aria-label': `${kind}, step ${n}` }, body)
 }
 
+// A path's files.tsv line counts as `+N` and `−M`, each with its words for a screen reader; nothing for a count
+// files.tsv doesn't give as a number.
+function lineCountNodes(v, path) {
+  const { added, removed } = lineCounts(v, path)
+  return [
+    added === null ? null : h('span', { class: 'ea' }, `+${added}`, h('span', { class: 'sr-only' }, ' lines added')),
+    removed === null ? null : h('span', { class: 'ed' }, `−${removed}`, h('span', { class: 'sr-only' }, ' lines removed')),
+  ].filter(n => n !== null)
+}
+
+// A step's planned path in its card: the badge from files.tsv's letter (BADGES' word), or `delete` for a path the
+// plan marks deleted that files.tsv doesn't list, then the path and its line counts, all as text.
+function stepFile(v, f) {
+  const letter = v.files?.find(r => r.path === f.path)?.letter ?? (f.deleted ? 'D' : null)
+  const word = letter === null ? undefined : BADGES.get(letter)?.[1]
+  return h('li', { class: letter === 'D' ? 'fl del' : 'fl' }, spaced([
+    word === undefined ? null : h('span', { class: `op ${word}` }, word),
+    h('span', { class: 'fp' }, f.path),
+    ...lineCountNodes(v, f.path),
+  ].filter(n => n !== null)))
+}
+
+// A Tests cell as text with its code spans as code, one trailing period dropped, since the line adds its own.
+const testCell = text => codeSpans(text.replace(/\.$/, ''))
+
+// A step card's sections under its row, as the mockup's (mockup.html:1100-1116), each a group named by its p.lbl:
+// Why; Trade-offs and risks (its Trade-off and the top risks naming it); Meets; the Diff, then the Sketch; Reuses,
+// Follows and Files; its tests by file; this round's findings on it; and the planned commit. Markdown goes through
+// markdown(); requirement titles, test cells, findings and the commit are text. Sibling blocks, lines and list items
+// are spaced(), so a text dump reads each apart.
+function stepBody(v, s) {
+  const id = name => `step-${s.n}-${name}`
+  const apart = (...kids) => spaced(kids.flat(Infinity).filter(k => k !== null))
+  const group = (name, cls, iconName, label, ...kids) => h('div', { class: cls, role: 'group', 'aria-labelledby': id(name) },
+    apart(h('p', { class: 'lbl', id: id(name) }, icon(PAGE_ICON.get(iconName)), label), kids))
+  const md = (text, label) => markdown(h('div', { class: 'md' }), text, label)
+  const box = (lang, pre) => h('div', { class: 'codebox' }, apart(lang === '' ? null : h('span', { class: 'lang' }, lang), pre))
+  const risks = stepRisks(v, s)
+  const meets = stepMeets(v, s)
+  const tests = stepTests(v, s)
+  const findings = planStepFindings(v, s)
+  const reqLink = n => h('a', { class: 'tag rl', href: `#req-${n}` }, `R${n}`)
+  const kv = [
+    s.reuses === '' ? null : [h('span', { class: 'k' }, icon(PAGE_ICON.get('link')), 'Reuses'), md(s.reuses, `Reuses, step ${s.n}`)],
+    s.convention === '' ? null : [h('span', { class: 'k' }, icon(PAGE_ICON.get('compass')), 'Follows'), md(s.convention, `Convention, step ${s.n}`)],
+    s.files.length === 0 ? null : [h('span', { class: 'k' }, icon(PAGE_ICON.get('file')), 'Files'), h('ul', { class: 'files' }, apart(s.files.map(f => stepFile(v, f))))],
+  ].filter(x => x !== null)
+  let sketch = null
+  if (s.sketch !== null) {
+    sketch = code('Sketch', s.n, s.sketch.code, false)
+    colour(sketch.firstElementChild, s.sketch.lang.split(/\s+/)[0])
+  }
+  let commit = null
+  if (s.commit !== '') {
+    commit = code('Commit', s.n, plannedCommit(s).split('\n'), false)
+    colour(commit.firstElementChild, 'bash')
+  }
+  return h('div', { class: 'sbody' }, apart(
+    s.why === '' ? null : group('why', 'callout blue', 'bulb', 'Why', md(s.why, `Why, step ${s.n}`)),
+    s.tradeOff === '' && risks.length === 0 ? null : group('risks', 'callout amber', 'scale', 'Trade-offs and risks',
+      s.tradeOff === '' ? null : md(s.tradeOff, `Trade-off, step ${s.n}`),
+      risks.map((r, i) => md(r, `Risk ${i + 1}, step ${s.n}`))),
+    meets.length === 0 ? null : group('meets', 'sec', 'target', 'Meets', h('ul', { class: 'reqs' }, apart(meets.map(m => h('li', null,
+      h('a', { href: `#req-${m.n}` }, h('strong', null, `R${m.n}`)), ' ',
+      h('span', null, m.title === '' ? null : h('span', { class: 'rt' }, m.title),
+        h('span', { class: 'from' }, m.from.length > 0 ? ` · from ${m.from.join(', ')}` : ' · the plan\'s own'))))))),
+    s.diff === null ? null : group('diff', 'sec', 'code', s.diff.path === '' ? 'Diff' : ['Diff · ', h('code', null, s.diff.path)],
+      box('planned change · removed lines in red', code('Diff', s.n, s.diff.code, true))),
+    sketch === null ? null : group('sketch', 'sec', 'code', 'Sketch', box(s.sketch.lang, sketch)),
+    kv.length === 0 ? null : h('div', { class: 'sec kv' }, spaced(kv.flat())),
+    tests.length === 0 ? null : group('tests', 'sec', 'flask', 'Tests', tests.map(g => h('div', { class: 'run' }, apart(
+      g.file === '' ? null : h('p', { class: 'file' }, g.file),
+      g.tests.map(t => [h('p', { class: 'name' }, spaced([t.name, ...t.reqs.map(reqLink)])),
+        h('p', { class: 'why' }, 'Asserts ', testCell(t.asserts), '. Fails without the change: ', testCell(t.whyFails), '.')]))))),
+    findings.length === 0 ? null : group('review', 'sec', 'message', `Review, round ${data.current}`, h('ul', { class: 'finds' }, apart(findings.map(f =>
+      h('li', null, h('span', { class: `tag ${f.tag === 'IMPORTANT' ? 'red' : f.tag === 'NIT' ? 'amber' : ''}`.trim() },
+        [f.tag.toLowerCase(), f.id].filter(x => x !== undefined).join(' ')), ' ', h('span', null, f.title)))))),
+    commit === null ? null : group('commit', 'sec', 'commit', 'Commit', box('planned commit · the builder may deviate', commit))))
+}
+
 // A step card, striped in its kinds' colours (a blend of two or more; a kindless step is k-other). Its summary: the h3
 // of its number badge and title; the wave line, from waveSummary's entry `w` for the step: its wave, the steps it comes
 // after or `starts first`, and the steps in that wave beside it; stepSummary's line, shown while the card is closed;
 // and the chips: each kind (a kindless step's reads `other`), `checks change` when a checksRows row names the step,
 // `mechanical`, and the file count.
 function stepCard(v, s, w) {
-  const fields = []
-  const field = (name, value) => fields.push(h('dt', null, name), value)
-  const text = value => h('dd', null, value)
-  const list = items => h('dd', null, h('ul', null, items))
-  if (s.why !== '') field('Why', markdown(h('dd'), s.why, `Why, step ${s.n}`))
-  if (s.dependsOn.length > 0) field('Depends on', text(stepList(s.dependsOn)))
-  if (s.commit !== '') field('Commit', text(s.commit))
-  if (s.reuses !== '') field('Reuses', markdown(h('dd'), s.reuses, `Reuses, step ${s.n}`))
-  if (s.convention !== '') field('Convention', markdown(h('dd'), s.convention, `Convention, step ${s.n}`))
-  if (s.tradeOff !== '') field('Trade-off', markdown(h('dd'), s.tradeOff, `Trade-off, step ${s.n}`))
-  if (s.kind.length > 0) field('Kind', text(s.kind.map((k, i) => [i > 0 ? ', ' : null, kindLabel(k)])))
-  if (s.files.length > 0) field('Files', list(s.files.map(f => fileItem(v, f.path))))
-  if (s.requirements.length > 0) {
-    field('Requirements', list(s.requirements.map(n => {
-      const r = v.requirements.find(q => q.n === String(n))
-      return h('li', null, r === undefined ? String(n) : `${r.n}. ${r.title}`)
-    })))
-  }
-  const findings = planStepFindings(v, s)
-  if (findings.length > 0) field('Findings', list(findings.map(f => h('li', null, [`[${f.tag}]`, f.id, f.title].filter(x => x !== undefined).join(' ')))))
-  const blocks = []
-  if (s.sketch !== null) {
-    const lang = s.sketch.lang
-    const sketch = code('Sketch', s.n, s.sketch.code, false)
-    colour(sketch.firstElementChild, lang.split(/\s+/)[0])
-    blocks.push(h('p', { class: 'label' }, lang === '' ? 'Sketch' : `Sketch in ${lang}`), sketch)
-  }
-  if (s.diff !== null) {
-    if (s.diff.path !== '') blocks.push(h('p', { class: 'label' }, `Diff of ${s.diff.path}`))
-    blocks.push(code('Diff', s.n, s.diff.code, true))
-  }
   const par = w.others.length > 0
   const waits = h('span', { class: 'waits' }, h('span', { class: par ? 'wv par' : 'wv' }, `wave ${w.wave}`),
     s.dependsOn.length > 0 ? ` · after ${stepList(s.dependsOn)}` : ' · starts first',
@@ -685,7 +718,7 @@ function stepCard(v, s, w) {
       summary === '' ? null : h('span', { class: 'first' }, summary),
       h('span', { class: 'tags' }, spaced(tags)),
     ].filter(n => n !== null))),
-    h('div', { class: 'sbody' }, fields.length > 0 ? h('dl', null, spaced(fields)) : null, blocks))
+    stepBody(v, s))
   if (classes.length > 1) card.style.setProperty('--kbar', kindGradient(classes, 180))
   return card
 }
