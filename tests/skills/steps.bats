@@ -105,7 +105,7 @@ reports_sites() {
 skills/spec-and-eval/steps.md|Report file: `.tasks/<slug>/research.md`
 skills/spec-and-eval/steps.md|Report file: `.tasks/<slug>/spec-review/feasibility.md`
 skills/spec-and-eval/steps.md|Report file: `.tasks/<slug>/spec-review/improver.md`
-skills/plan/steps.md|Report file: `.tasks/<slug>/plan.md`. Then `quorum-validate
+skills/plan/steps.md|Report file: `.tasks/<slug>/plan.md`
 skills/plan/steps.md|Report file: `.tasks/<slug>/plan-review/round-<N>/<file>`
 skills/plan/steps.md|Report file: `.tasks/<slug>/plan-review/round-<N>/votes.md`
 skills/build/steps.md|Report file: `.tasks/<slug>/proof-build.md`
@@ -224,6 +224,14 @@ SITES
   [ "$(grep -c 'cp .tasks/<slug>/plan.md .tasks/<slug>/plan-prev.md' "$steps")" -eq 2 ]
   [ "$(grep -c 'cmp -s .tasks/<slug>/plan.md .tasks/<slug>/plan-prev.md' "$steps")" -eq 2 ]
   [ "$(grep -c 'Report file: `.tasks/<slug>/plan.md`' "$steps")" -eq 3 ]
+  # Every plan is checked; a revision that fails is put back and its marker removed before the retry and at the stop,
+  # at both sites. Counted on the file as one line, so a wrapped phrase still counts.
+  count() { tr '
+' ' ' < "$steps" | tr -s ' ' | grep -o -F -- "$1" | wc -l; }
+  [ "$(count 'quorum-report-check plan')" -ge 3 ] || { echo "quorum-report-check plan: $(count 'quorum-report-check plan')"; return 1; }
+  [ "$(count 'cp .tasks/<slug>/plan-prev.md .tasks/<slug>/plan.md')" -eq 4 ]     || { echo "the restore cp: $(count 'cp .tasks/<slug>/plan-prev.md .tasks/<slug>/plan.md')"; return 1; }
+  [ "$(count 'rm -f .tasks/<slug>/plan.md.from-reply')" -ge 6 ]     || { echo "the marker removal: $(count 'rm -f .tasks/<slug>/plan.md.from-reply')"; return 1; }
+  [ "$(count 'After a second failure, put the copy back')" -eq 2 ]     || { echo "the stop: $(count 'After a second failure, put the copy back')"; return 1; }
 }
 
 @test "files derived from a report are made from the saved file, and a bare prompt keeps its Report file line" {
@@ -266,6 +274,7 @@ skills/review-loop/steps.md|holds the last one you received
 skills/review-loop/steps.md|no `Summary:` line
 skills/review/SKILL.md|show its report
 skills/review/SKILL.md|no `Summary:` line
+skills/plan/steps.md|save the reply over
 GONE
 }
 
@@ -281,7 +290,10 @@ skills/review-loop/steps.md|build|.tasks/<slug>/review/builder.md
 skills/review-loop/steps.md|proof|.tasks/<slug>/proof-final.md
 skills/review/SKILL.md|review|.tasks/<id>/run-<N>/<file>
 skills/review/SKILL.md|review|.tasks/<id>/run-<N>/votes.md
-skills/review/SKILL.md|build|.tasks/<id>/fix-report.md'
+skills/review/SKILL.md|build|.tasks/<id>/fix-report.md
+skills/plan/steps.md|plan|.tasks/<slug>/plan.md
+skills/plan/steps.md|review|.tasks/<slug>/plan-review/round-<N>/<file>
+skills/plan/steps.md|review|.tasks/<slug>/plan-review/round-<N>/votes.md'
   while IFS='|' read -r f kind path; do
     [ -n "$f" ] || continue
     tr '\n' ' ' < "$REPO_ROOT/$f" | tr -s ' ' | grep -qF -- "quorum-report-check $kind $path" \

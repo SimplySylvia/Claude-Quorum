@@ -58,15 +58,22 @@ up to now. Then start `quorum:planner` with:
 > `.tasks/<slug>/decisions.md`, and `.tasks/<slug>/mockup.html` if they exist. <the template, with TITLE, SLUG,
 > and RISK filled in>
 
-Report file: `.tasks/<slug>/plan.md`. Then `quorum-validate --task <slug> plan`: every step must name
-the requirements it serves, and every requirement must have a step. If it reports an `ERROR`, start the planner
-once more with those lines as findings to answer, before the reviewers see it, and
+Report file: `.tasks/<slug>/plan.md`. When it has handed back, check the plan with
+`quorum-report-check plan .tasks/<slug>/plan.md`. On a failure, `rm -f` the plan and its marker and start the planner
+anew with the same prompt, as **Reports.** says; a second failure stops. Then `quorum-validate --task <slug> plan`:
+every step must name the requirements it serves, and every requirement must have a step. If it reports an `ERROR`,
+start the planner once more with those lines as findings to answer, before the reviewers see it, and
 Report file: `.tasks/<slug>/plan.md`. Don't remove `plan.md` here: the planner revises it. Copy it first
-(`cp .tasks/<slug>/plan.md .tasks/<slug>/plan-prev.md`). When the planner has handed back, the new plan is there
-(the planner writes it, or the hook saves its reply) if `plan.md` is not empty and differs from the copy
-(`test -s .tasks/<slug>/plan.md`, and `cmp -s .tasks/<slug>/plan.md .tasks/<slug>/plan-prev.md` fails); check about
-once a second, for up to 10 seconds.
-If the two are still the same, save the reply over `plan.md` yourself.
+(`cp .tasks/<slug>/plan.md .tasks/<slug>/plan-prev.md`), then `rm -f .tasks/<slug>/plan.md.from-reply` and start
+it. When the planner has handed back, check about once a second, for up to 10 seconds, until `plan.md` is not empty
+and differs from the copy (`test -s .tasks/<slug>/plan.md`, and
+`cmp -s .tasks/<slug>/plan.md .tasks/<slug>/plan-prev.md` fails). Then run
+`quorum-report-check plan .tasks/<slug>/plan.md`. A plan still the same as the copy, or one that fails the check, is a
+failed report: put the copy back (`cp .tasks/<slug>/plan-prev.md .tasks/<slug>/plan.md`), run
+`rm -f .tasks/<slug>/plan.md.from-reply`, and start the planner once more with the same prompt, then wait and check
+again. After a second failure, put the copy back (`cp .tasks/<slug>/plan-prev.md .tasks/<slug>/plan.md`) and run
+`rm -f .tasks/<slug>/plan.md.from-reply` again, then stop: say which report failed and show the line the helper
+printed, or say that the plan didn't change. A revision never removes `plan.md`.
 
 ## 4. Review the plan
 
@@ -97,8 +104,12 @@ the voter with `reviewer_model`; the planner runs on the session's model.
    > any code is written: does it meet `.tasks/<slug>/rd.md` and `.tasks/<slug>/eval.md`, and is it right for this
    > repo? Read `REVIEW.md` and `CLAUDE.md` first, and the code the plan names. This is plan round <N>.
 
-2. Report file: `.tasks/<slug>/plan-review/round-<N>/<file>`, one per reviewer, with `<file>` from the table. When
-   all are saved, make `candidates.md` in that folder from the saved files with a command, not from the replies:
+2. Report file: `.tasks/<slug>/plan-review/round-<N>/<file>`, one per reviewer, with `<file>` from the table. Check
+   each with `quorum-report-check review .tasks/<slug>/plan-review/round-<N>/<file>`, starting a reviewer whose file
+   fails once more with the same prompt, as **Reports.** says. If it fails again, stop without a plan round:
+   `quorum-state set plan_rounds <N - 1>` (so the next run reviews this round again), and tell the user which
+   reviewer and the line the helper printed. When all have passed, make `candidates.md` in that folder from the
+   saved files with a command, not from the replies:
    `awk 1 <the saved files, in the table's order> > candidates.md` (`awk 1`, not `cat`: a saved report may end without a
    newline).
 3. **Vote.** Start `quorum:verifier-voter` with:
@@ -107,7 +118,9 @@ the voter with `reviewer_model`; the planner runs on the session's model.
    > `REVIEW.md`, `.tasks/<slug>/rd.md`, and `.tasks/<slug>/plan.md`, check each finding against the plan and the
    > code it names, and vote.
 
-   Report file: `.tasks/<slug>/plan-review/round-<N>/votes.md`, then `quorum-findings cap <nit_cap> votes.md > survivors.md`
+   Report file: `.tasks/<slug>/plan-review/round-<N>/votes.md`. Check it with
+   `quorum-report-check review .tasks/<slug>/plan-review/round-<N>/votes.md`; a second failure stops as sub-step 2
+   does, naming the voter. Then `quorum-findings cap <nit_cap> votes.md > survivors.md`
    (`nit_cap` is `<nit_cap>`, or 2 if that reads as a placeholder).
 4. `quorum-state log` a block: `## Plan round <N>`, the `quorum-findings summary` line, and the Pattern Categories,
    plus the line `quorum-files record` printed to stderr, if it printed one.
@@ -117,12 +130,17 @@ the voter with `reviewer_model`; the planner runs on the session's model.
 - **`[IMPORTANT]` findings survive and N is 1:** start `quorum:planner` again with the task slug and
   `survivors.md` as the findings to answer, and
   Report file: `.tasks/<slug>/plan.md`. Don't remove `plan.md` here: the planner revises it. Copy it first
-  (`cp .tasks/<slug>/plan.md .tasks/<slug>/plan-prev.md`). When the planner has handed back, the new plan is there
-  (the planner writes it, or the hook saves its reply) if `plan.md` is not empty and differs from the copy
-  (`test -s .tasks/<slug>/plan.md`, and `cmp -s .tasks/<slug>/plan.md .tasks/<slug>/plan-prev.md` fails); check about
-  once a second, for up to 10 seconds.
-  If the two are still the same, save the reply over `plan.md` yourself.
-  Then go back to step 4. A later revision (after round 2, or from step 6) is saved the same way.
+  (`cp .tasks/<slug>/plan.md .tasks/<slug>/plan-prev.md`), then `rm -f .tasks/<slug>/plan.md.from-reply` and start
+  it. When the planner has handed back, check about once a second, for up to 10 seconds, until `plan.md` is not
+  empty and differs from the copy (`test -s .tasks/<slug>/plan.md`, and
+  `cmp -s .tasks/<slug>/plan.md .tasks/<slug>/plan-prev.md` fails). Then run
+  `quorum-report-check plan .tasks/<slug>/plan.md`. A plan still the same as the copy, or one that fails the check,
+  is a failed report: put the copy back (`cp .tasks/<slug>/plan-prev.md .tasks/<slug>/plan.md`), run
+  `rm -f .tasks/<slug>/plan.md.from-reply`, and start the planner once more with the same prompt, then wait and
+  check again. After a second failure, put the copy back (`cp .tasks/<slug>/plan-prev.md .tasks/<slug>/plan.md`) and
+  run `rm -f .tasks/<slug>/plan.md.from-reply` again, then stop: say which report failed and show the line the
+  helper printed, or say that the plan didn't change. A revision never removes `plan.md`.
+  Then go back to step 4. A later revision (after round 2, or from step 6) goes the same way.
 - **`[IMPORTANT]` findings survive after round 2:** stop revising. Show the user the surviving findings and the
   planner's open questions, and ask them to decide each one, as a grilling round
   (`<plugin root>/skills/grilling/SKILL.md`): change the spec (`/quorum:spec-and-eval --redesign`), accept the plan
