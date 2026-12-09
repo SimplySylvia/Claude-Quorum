@@ -1069,7 +1069,7 @@ need(len(pills) == 1 and "pills" in pills[0].attrs.get("class", "").split(), "wa
 items = pills[0].elkids()
 need(all(li.tag == "li" for li in items), "a pill that isn't an li")
 got = [norm(li.text()) for li in items]
-want = ["Risk HIGH", "Scope 4 steps · 8 files: 3 new, 2 deleted", "Review round 1: 2 important · 0 nits, answered in round 2",
+want = ["Risk HIGH", "Scope 4 steps · 8 files: 3 new, 2 deleted", "Review round 1: 2 important · 0 nits, 2 answered in round 2",
         "2 of 3 criteria mapped, 1 left out", "1 open question · 1 checks change → Decide"]
 need(got == want, "pills %r, want %r" % (got, want))
 links = [[a.attrs.get("href") for a in li.els("a")] for li in items]
@@ -1088,7 +1088,7 @@ PY
   dom_py "$DOM" <<'PY'
 pills = [u for u in byid("top").els("ul") if u.attrs.get("aria-label") == "Plan summary"][0]
 got = [norm(li.text()) for li in pills.elkids()]
-need(got == ["Risk HIGH", "Scope 4 steps · 8 files: 3 new, 2 deleted", "Review round 1: 2 important · 0 nits, answered in round 2",
+need(got == ["Risk HIGH", "Scope 4 steps · 8 files: 3 new, 2 deleted", "Review round 1: 2 important · 0 nits, 2 answered in round 2",
              "1 open question · 1 checks change → Decide"], "pills without a ticket: %r" % got)
 PY
 }
@@ -3772,20 +3772,20 @@ PY
   [ "$status" -eq 0 ]
   probe "$HEADER_JS" > "$BATS_TEST_TMPDIR/p.json"
   probe_py "$BATS_TEST_TMPDIR/p.json" '["Implementation plan · csv-export · round 1 of 2",
-    ["Risk MEDIUM", "Scope 4 steps · 5 files: 1 new, 1 deleted", "Review round 1: 2 important · 0 nits, answered in round 2",
+    ["Risk MEDIUM", "Scope 4 steps · 5 files: 1 new, 1 deleted", "Review round 1: 2 important · 0 nits, 2 answered in round 2",
      "2 of 3 criteria mapped, 1 left out", "1 open question → Decide"], "#f2cc8f",
     ["2 of 3 criteria mapped, 1 left out", "1 open question → Decide"],
-    "This draft is round 2\u0027s revision: it answers round 1\u0027s findings and is not reviewed yet."]' <<< "$HEADER_CHECK"
+    "This draft is round 2\u0027s revision, after round 1\u0027s review, and is not reviewed yet."]' <<< "$HEADER_CHECK"
   # render-plan: plan_rounds 1, its round-1 survivors' two IMPORTANT findings, HIGH, one Checks changes bullet.
   SLUG=report-csv T="$WORK/.tasks/report-csv" PAGE="$WORK/.tasks/report-csv/plan.html"
   render
   [ "$status" -eq 0 ]
   probe "$HEADER_JS" > "$BATS_TEST_TMPDIR/p.json"
   probe_py "$BATS_TEST_TMPDIR/p.json" '["Implementation plan · report-csv · round 1 of 2",
-    ["Risk HIGH", "Scope 4 steps · 8 files: 3 new, 2 deleted", "Review round 1: 2 important · 0 nits, answered in round 2",
+    ["Risk HIGH", "Scope 4 steps · 8 files: 3 new, 2 deleted", "Review round 1: 2 important · 0 nits, 2 answered in round 2",
      "2 of 3 criteria mapped, 1 left out", "1 open question · 1 checks change → Decide"], "#ff8a80",
     ["2 of 3 criteria mapped, 1 left out", "1 open question · 1 checks change → Decide"],
-    "This draft is round 2\u0027s revision: it answers round 1\u0027s findings and is not reviewed yet."]' <<< "$HEADER_CHECK"
+    "This draft is round 2\u0027s revision, after round 1\u0027s review, and is not reviewed yet."]' <<< "$HEADER_CHECK"
   # plan_rounds 0: round 1 of 2 and no findings; a LOW tier.
   sed -i.bak 's/^plan_rounds: 1$/plan_rounds: 0/' "$T/state.md"
   sed -i.bak 's/^- \*\*Risk tier:\*\* HIGH$/- **Risk tier:** LOW/' "$T/plan.md"
@@ -3827,6 +3827,63 @@ PY
   probe_py "$BATS_TEST_TMPDIR/p.json" '["Implementation plan · report-csv · round 3",
     ["Risk HIGH sr-only", "Scope 4 steps · 8 files: 3 new, 2 deleted", "Review 0 important · 0 nits",
      "1 checks change → Decide"], null, ["1 checks change → Decide"], null]' <<< "$HEADER_CHECK"
+}
+
+@test "the Review pill counts only the findings of its round that a pending revision answers" {
+  needs_chrome
+  needs_node
+  # Round 1 also kept X9, which the round 2 Changes never name, and a finding with no ID line: of its four findings
+  # the revision answers L1 and T2.
+  cat >> "$T/plan-review/round-1/survivors.md" <<'MD'
+
+[IMPORTANT] .tasks/report-csv/plan.md:27 — Pattern Category: Unanswered by the revision
+Confidence: 80
+ID: X9
+Mechanism: the Changes never name this one.
+
+[IMPORTANT] .tasks/report-csv/plan.md:28 — Pattern Category: No finding ID
+Confidence: 80
+Mechanism: this finding has no ID line.
+MD
+  render
+  [ "$status" -eq 0 ]
+  probe "$HEADER_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" '["Implementation plan · report-csv · round 1 of 2",
+    ["Risk HIGH", "Scope 4 steps · 8 files: 3 new, 2 deleted", "Review round 1: 4 important · 0 nits, 2 answered in round 2",
+     "2 of 3 criteria mapped, 1 left out", "1 open question · 1 checks change → Decide"], "#ff8a80",
+    ["2 of 3 criteria mapped, 1 left out", "1 open question · 1 checks change → Decide"],
+    "This draft is round 2\u0027s revision, after round 1\u0027s review, and is not reviewed yet."]' <<< "$HEADER_CHECK"
+  # Round 2 reviewed with its own R7 open, and a round 3 revision answering round 1's L1: none of round 2's findings
+  # is answered, so the pill gives no answered count.
+  mkdir -p "$T/plan-review/round-2"
+  cat > "$T/plan-review/round-2/survivors.md" <<'MD'
+Summary: 1 IMPORTANT, 0 NIT, 0 PRE-EXISTING
+
+[IMPORTANT] .tasks/report-csv/plan.md:26 — Pattern Category: Round two finding
+Confidence: 80
+ID: R7
+Mechanism: round 2 kept this one.
+MD
+  printf '\n## Changes in round 3\n- Step 2: the writer is named again (answers L1)\n' >> "$T/plan.md"
+  "$BIN/quorum-state" --task "$SLUG" set plan_rounds 2
+  render
+  [ "$status" -eq 0 ]
+  probe "$HEADER_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" '["Implementation plan · report-csv · round 2 of 2",
+    ["Risk HIGH", "Scope 4 steps · 8 files: 3 new, 2 deleted", "Review round 2: 1 important · 0 nits",
+     "2 of 3 criteria mapped, 1 left out", "1 open question · 1 checks change → Decide"], "#ff8a80",
+    ["2 of 3 criteria mapped, 1 left out", "1 open question · 1 checks change → Decide"],
+    "This draft is round 3\u0027s revision, after round 2\u0027s review, and is not reviewed yet."]' <<< "$HEADER_CHECK"
+  # Round 2 found nothing: no answered count either.
+  printf 'Summary: 0 IMPORTANT, 0 NIT, 0 PRE-EXISTING\n' > "$T/plan-review/round-2/survivors.md"
+  render
+  [ "$status" -eq 0 ]
+  probe "$HEADER_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" '["Implementation plan · report-csv · round 2 of 2",
+    ["Risk HIGH", "Scope 4 steps · 8 files: 3 new, 2 deleted", "Review round 2: 0 important · 0 nits",
+     "2 of 3 criteria mapped, 1 left out", "1 open question · 1 checks change → Decide"], "#ff8a80",
+    ["2 of 3 criteria mapped, 1 left out", "1 open question · 1 checks change → Decide"],
+    "This draft is round 3\u0027s revision, after round 2\u0027s review, and is not reviewed yet."]' <<< "$HEADER_CHECK"
 }
 
 # APPROACH_JS: The plan's h2 and the callout after it.
@@ -5311,9 +5368,9 @@ need(all(r[0]["tag"] == "th" and r[0]["scope"] == "row" and r[0]["colspan"] == "
 need(all(hexof(c["backgroundColor"]) == "#1d2128" for r in foot for c in r), "totals background")
 # The legend under the table (mockup.html:1155): each pill named, each in its style.
 lg = R["legend"]
-# A Verified by cell with no test link falls back to the checks of its coverage row (`rows 1, 1b`), so then the legend
-# says what those rows are; with no such cell it does not.
-fallback = any(r[4] != "—" and r[5] == [] for b in bands if b[1] != "left-out" for r in b[2])
+# A Verified by cell with no test link falls back to the checks of its coverage row (`rows 1, 1b`), so when one such
+# cell starts with `row` or `rows` the legend says what those rows are; with none it does not.
+fallback = any(r[4] != "—" and r[5] == [] and re.match(r"rows?\b", r[4]) for b in bands if b[1] != "left-out" for r in b[2])
 keys = ["builds the step names the requirement", "enables a step the builder depends on", "✓ test the step adds its test"]
 rows = ["rows eval.md checks, from Requirement coverage in plan.md, where no test names the requirement"] if fallback else []
 need([l["text"] for l in lg] == keys + rows, "legend %r, want %r" % ([l["text"] for l in lg], keys + rows))
@@ -5364,6 +5421,20 @@ J
  [["requirements this step builds", [2, 1, 2, 1]], ["tests this step adds", [0, 0, 2, 0]]]]
 J
 )" <<< "$MATRIX_CHECK"
+  # The demo with R1 and R4 checked by `manual` and `eval row 4`: their Verified by cells show those words, none
+  # starts with `row` or `rows`, so the legend glosses no `rows`.
+  sed -i.bak -e 's/^| 1 | 1 | rows 1, 1b |$/| 1 | 1 | manual |/' -e 's/^| 4 | 4 | row 4 |$/| 4 | 4 | eval row 4 |/' "$T/plan.md"
+  grep -qx '| 1 | 1 | manual |' "$T/plan.md"
+  grep -qx '| 4 | 4 | eval row 4 |' "$T/plan.md"
+  render
+  [ "$status" -eq 0 ]
+  probe "$MATRIX_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" <<'PY'
+cells = [[c["text"] for c in r["cells"]][-1] for b in R["bands"] for r in b["rows"] if r["id"] in ("req-1", "req-4")]
+need(cells == ["manual", "eval row 4"], "Verified by cells %r" % cells)
+lg = [l["text"] for l in R["legend"]]
+need(lg == ["builds the step names the requirement", "enables a step the builder depends on", "✓ test the step adds its test"], "legend %r" % lg)
+PY
   # The visuals fixture: two two-kind steps, whose headers blend their kinds, and an AC2 that R2 also meets under AC1.
   use_visuals
   render

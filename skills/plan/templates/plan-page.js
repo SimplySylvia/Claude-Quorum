@@ -187,14 +187,14 @@ function kindIcon(kind) {
 
 // ---- The header: the eyebrow, the title and the pills.
 
-// The revision awaiting review (pendingRevision), and after a finding of the reviewed round that it answers, a muted
-// `answered in round <n>`, so the step cards and the history agree with the revised text.
+// The revision awaiting review (pendingRevision), whether it answers a finding ID, and after a finding of the reviewed
+// round that it answers, a muted `answered in round <n>`, so the step cards and the history agree with the revised text.
 const revision = pendingRevision(view, data.current)
-const answered = id => revision === null || id === undefined || !revision.answers.includes(id) ? null
-  : h('span', { class: 'answered' }, `answered in round ${revision.round}`)
+const answers = id => revision !== null && id !== undefined && revision.answers.includes(id)
+const answered = id => answers(id) ? h('span', { class: 'answered' }, `answered in round ${revision.round}`) : null
 
 // The eyebrow before the h1; while a revision awaits review, a line saying the page shows it; then pageHeader's pills:
-// Risk, Scope and Review (`Review round <n>: …, answered in round <m>` while a revision awaits review), then a link to
+// Risk, Scope and Review (`Review round <n>: …, <a> answered in round <m>` while a revision awaits review), then a link to
 // the matrix with a ticket and to Decide with a question or a checks change (naming only the ones there are), each in
 // the warn style when it needs the reader.
 function drawHeader(v) {
@@ -206,10 +206,12 @@ function drawHeader(v) {
   const pills = []
   if (head.risk !== '') pills.push(pill('shield', 'Risk', h('b', { class: RISK_CLASS.get(head.risk.trim().toUpperCase()) ?? null }, head.risk)))
   pills.push(pill('layers', 'Scope', h('b', null, `${plural(head.steps, 'step')} · ${plural(head.files, 'file')}: ${head.added} new, ${head.deleted} deleted`)))
-  // While a revision awaits review, the Review pill names the round its findings are from and the round answering them.
+  // While a revision awaits review, the Review pill names the round its findings are from, then how many of the ones
+  // it counts the revision answers (by the rule `answered` marks each with) and its round, left off when none.
   const found = h('b', null, `${head.important} important · ${plural(head.nits, 'nit')}`)
+  const met = v.findings.filter(f => (f.tag === 'IMPORTANT' || f.tag === 'NIT') && answers(f.id)).length
   pills.push(revision === null ? pill('eye', 'Review', found)
-    : h('li', null, spaced([icon(PAGE_ICON.get('eye')), `Review round ${data.current}:`, found]), `, answered in round ${revision.round}`))
+    : h('li', null, spaced([icon(PAGE_ICON.get('eye')), `Review round ${data.current}:`, found]), met > 0 ? `, ${met} answered in round ${revision.round}` : null))
   const c = head.criteria
   if (c !== null) pills.push(link(c.leftOut > 0, '#criteria', 'check', `${c.mapped} of ${c.total}`, `criteria mapped, ${c.leftOut} left out`))
   if (head.questions > 0 || head.checks > 0) {
@@ -217,7 +219,7 @@ function drawHeader(v) {
     pills.push(link(true, '#decide', 'help', asks.filter(a => a !== null).join(' · '), '→ Decide'))
   }
   top.prepend(h('p', { class: 'eyebrow' }, head.eyebrow))
-  if (revision !== null) top.append(h('p', { class: 'revised' }, `This draft is round ${revision.round}'s revision: it answers round ${data.current}'s findings and is not reviewed yet.`))
+  if (revision !== null) top.append(h('p', { class: 'revised' }, `This draft is round ${revision.round}'s revision, after round ${data.current}'s review, and is not reviewed yet.`))
   top.append(h('ul', { class: 'pills', 'aria-label': 'Plan summary' }, pills))
 }
 
@@ -863,7 +865,8 @@ function criteria(v) {
     h('th', { scope: 'col' }, 'Verified by'))
   const rowNs = new Set(m.bands.flatMap(b => b.rows.map(r => r.n)))
   const verified = new Map(verifiedBy(v).map(r => [r.n, r]))
-  const fallback = [...verified.values()].some(r => r.tests.length === 0 && r.checks !== '')
+  // The legend glosses `rows` only when a fallback cell's coverage checks text starts with `row` or `rows`.
+  const fallback = [...verified.values()].some(r => r.tests.length === 0 && /^rows?\b/.test(r.checks))
   const check = n => {
     const r = verified.get(n)
     if (r === undefined || (r.tests.length === 0 && r.checks === '')) return '—'

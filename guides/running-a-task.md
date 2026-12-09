@@ -95,7 +95,8 @@ It shows the whole plan in the order you review it, in folds. A section list on 
 Plan, Review and Detail, names the `Kinds of work`, and has Expand all and Collapse all. Pills under the title give
 the risk, the scope, the review's findings, the criteria mapped, and the open questions and checks changes there
 are. While a revision awaits review, a line under the title says so, the Review pill names the round its findings
-are from, and each finding it answers reads `answered in round <n>`. The ticket card opens to the ticket's summary and criteria. Design holds the How it works chart and the contract card.
+are from and how many of them the revision answers (`Review round 1: 2 important · 0 nits, 2 answered in round 2`),
+and each finding it answers reads `answered in round <n>`. The ticket card opens to the ticket's summary and criteria. Design holds the How it works chart and the contract card.
 Build waves holds the waves chart. The steps list is `in build order`. Each step card opens to its Why, Meets,
 Files, Tests, Review and planned commit. The criteria matrix has a `Verified by` column naming each requirement's
 tests. Decide lists what you need to decide. Plan history has a block per review round. The File changes panel lists
@@ -114,7 +115,7 @@ dump (How it works lists its parts, then its connections, and Build waves each w
 - **The criteria matrix:** a row per requirement and a column per step, with builds, enables and `✓ test` cells. A
   band per criterion comes first, then the left-out criteria, then a `Plan` band for the plan's own requirements.
   A `Verified by` column names each requirement's tests, or else its eval.md rows from the plan's Requirement
-  coverage, which the legend then explains, and two totals rows count each step's requirements and
+  coverage, which the legend explains when one starts with `row` or `rows`, and two totals rows count each step's requirements and
   tests. On a plan with more steps than fit, the table scrolls sideways in its own region.
 - **The file panel:** `File changes`, with the file counts, a bar and filter chips by kind, and a folder tree. Each
   file shows its `+N −M` lines changed so far, from `files.tsv` (a planned delete, the lines it will remove), a
