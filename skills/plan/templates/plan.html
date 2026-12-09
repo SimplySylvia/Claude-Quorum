@@ -23,8 +23,6 @@
   --fg-muted: #a3aab3;
   --fg-link: #8ab4f8;
   --fg-code: #e8c78f;
-  --fg-add: #7ee787;
-  --fg-del: #ffa198;
   --border-control: #7d8590;
   --border-focus: #8ab4f8;
   --border-parallel: #6cb6ff;
@@ -39,8 +37,6 @@
   --fg-hl-number: #79c0ff;
   --fg-hl-comment: #8b949e;
   --fg-hl-title: #d2a8ff;
-  --fg-hl-attr: #7ee787;
-  --fg-hl-builtin: #ffa657;
   --fg-hl-meta: #f2cc8f;
   --fg-hl-type: #ffa657;
   --fg-hl-tag: #7ee787;
@@ -181,6 +177,7 @@ h2 > [data-icon] svg { width: 18px; height: 18px; vertical-align: -3px; }
    removed one on a red tint, a hunk line blue and the rest light grey; a Sketch's keywords, strings, comments and
    numbers, function names purple, types and class names orange, tags and keys green, literals blue. Params, variables
    and properties keep the code's base colour. */
+/* A code box pads its pre, not itself, so a band's 16px bleed fills the pre's padding, inside the box its overflow clips. */
 pre .add, pre .del, pre .hunk, pre .ctx { display: inline-block; width: calc(100% + 32px); margin: 0 -16px; padding: 0 16px; }
 pre .add { color: var(--fg-diff-add); background: var(--bg-diff-add); }
 pre .del { color: var(--fg-diff-del); background: var(--bg-diff-del); }
@@ -286,10 +283,10 @@ details.step > .sbody { padding: 16px 24px 20px; }
 .sbody .reqs li { display: grid; grid-template-columns: 4ch minmax(0, 1fr); font-size: 14px; }
 .sbody .reqs a { text-decoration: none; }
 .sbody .reqs .from { color: var(--fg-muted); font-size: 13px; }
-.codebox { background: var(--bg-pre); color: var(--fg-pre); border: 1px solid var(--border-line); border-radius: 8px; padding: 12px 16px; }
-.codebox .lang { display: block; margin: 0 0 6px; color: var(--fg-hl-comment); font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; }
+.codebox { background: var(--bg-pre); color: var(--fg-pre); border: 1px solid var(--border-line); border-radius: 8px; padding: 12px 0; }
+.codebox .lang { display: block; margin: 0 0 6px; padding: 0 16px; color: var(--fg-hl-comment); font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; }
 .codebox code { color: inherit; background: transparent; padding: 0; }
-.codebox pre { background: transparent; margin: 0; padding: 0; border-radius: 0; font: 13px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.codebox pre { background: transparent; margin: 0; padding: 0 16px; border-radius: 0; font: 13px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .sbody .kv { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 8px 16px; font-size: 14px; }
 .sbody .kv .k { display: flex; align-items: baseline; gap: 6px; color: var(--fg-muted); }
 .sbody .files li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font: 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
@@ -369,9 +366,9 @@ th, td { border: 1px solid var(--border-control); padding: 0.25rem 0.5rem; text-
 .matrix tbody.left-out tr.grp .gtx { color: var(--fg-muted); }
 .matrix td.req { width: 48px; padding-left: 24px; font-weight: 600; white-space: nowrap; }
 .matrix th[scope="row"] { color: var(--fg-text); font-weight: 400; text-align: left; }
-/* A wide plan's matrix keeps its Requirement column readable and scrolls in its region instead
-   (mockup.html:191-200): each step column 76px, the Requirement column at least 14rem, a test name never broken. */
-.matrix tbody th[scope="row"] { min-width: 14rem; }
+/* The matrix (mockup.html:191-200): each step column 76px, the Requirement column at least 8rem and a test name never
+   broken inside a word, so a six-step plan fits its column at 1440; a wider plan or a narrower screen scrolls the region. */
+.matrix tbody th[scope="row"] { min-width: 8rem; }
 .matrix td.cell { padding: 10px 7px; text-align: center; border-left: 1px solid var(--border-line); }
 .matrix td.cell.b { background: var(--tint); }
 .matrix td.chk { font-size: 13px; color: var(--fg-muted); }

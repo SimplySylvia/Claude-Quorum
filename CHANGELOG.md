@@ -142,8 +142,8 @@ copy with `/plugin marketplace update`.
   - **Criteria matrix:** a band per ticket criterion, a muted Left out band, and a `Plan` band for the plan's own
     requirements. Each step column is headed in its kind colour. A `Verified by` column names each requirement's
     tests. Two totals rows count the requirements each step builds and the tests it adds. Each step column is 76px
-    wide and the Requirement column at least 14rem, a test name never breaks inside a word, and a plan too wide for
-    its column scrolls in the table's region. The `→ R…` and Verified by links are underlined.
+    wide and the Requirement column at least 8rem, a test name never breaks inside a word, so the mockup's six-step
+    plan fits its column at 1440, and a plan too wide for its column scrolls in the table's region. The `→ R…` and Verified by links are underlined.
   - **Decide and Top risks:** Decide is an amber callout. Each open question is led by `Open question:`, and each
     checks change by a lock. The top risks are numbered, each with its step links.
   - **The rest and history:** the rest's parts sit in a grid, with a Checks changes part when the plan has one.

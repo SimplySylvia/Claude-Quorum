@@ -736,9 +736,10 @@ PY
 }
 
 @test "the template colour pairs meet WCAG AA contrast" {
-  run python3 - "$TEMPLATES/plan.html" <<'PY'
+  run python3 - "$TEMPLATES/plan.html" "$TEMPLATES/plan-page.js" <<'PY'
 import re, sys
 html = open(sys.argv[1], encoding="utf-8").read()
+page_js = open(sys.argv[2], encoding="utf-8").read()
 css = re.search(r"<style>\n(.*?)</style>", html, re.S).group(1)
 root = re.search(r":root\s*\{(.*?)\}", css, re.S)
 assert root, "no :root rule"
@@ -750,6 +751,9 @@ assert not untyped, "colour properties must be --fg-*, --bg-* or --border-* with
 outside = css[:root.start()] + css[root.end():]
 literal = re.findall(r"#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(", outside)
 assert not literal, "colour literals outside :root: %r" % literal
+# Every :root colour is read by a rule or the page code, so no colour this case checks goes undrawn.
+unread = [n for n in named if not re.search(r"var\(--%s\b(?!-)" % re.escape(n), outside + page_js)]
+assert not unread, ":root colours nothing reads: %r" % unread
 assert "color-mix(" not in outside, "color-mix outside :root: flatten the tint to a :root colour"
 def lum(hexv):
     c = [int(hexv[i:i + 2], 16) / 255 for i in (1, 3, 5)]
@@ -770,7 +774,7 @@ for b in bgs:
         if ratio(props[f], props[b]) < 3: bad.append((f, b, round(ratio(props[f], props[b]), 2)))
 assert not bad, "pairs under AA: %r" % bad
 kinds = ["fg-kind-" + k for k in ("frontend", "backend", "data", "ci", "docs", "other")]
-hls = ["fg-hl-" + k for k in ("keyword", "string", "number", "comment", "title", "attr", "builtin", "meta")]
+hls = ["fg-hl-" + k for k in ("keyword", "string", "number", "comment", "title", "type", "tag", "meta")]
 missing = [n for n in kinds + hls if n not in props]
 assert not missing, "no :root colour for %r" % missing
 # The mockup's palette (mockup.html:13, :72-215), each colour the page draws as a property of its own: the mockup's
@@ -3489,14 +3493,15 @@ if (mode === 'tab') {
   } else if (mode === 'keys') {
     // Tab through the page once; each panel control must be reached, with a visible focus outline when it is. Each
     // focused element's ring (its box grown by outline-offset and outline-width) must lie inside every ancestor whose
-    // overflow is hidden or clip, which would cut it off (WCAG 2.4.7): qClipOf names the first that does, or null.
+    // overflow is hidden, clip, auto or scroll, which would cut it off (WCAG 2.4.7): qClipOf names the first that does,
+    // or null.
     await js(`window.qCtl = [...document.querySelectorAll('#file-panel button, #file-panel a')]; window.qSeen = new Map(); window.qClip = []
       window.qClipOf = e => { const cs = getComputedStyle(e)
         if (cs.outlineStyle === 'none') return null
         const o = parseFloat(cs.outlineOffset) + parseFloat(cs.outlineWidth), r = e.getBoundingClientRect()
         for (let a = e.parentElement; a !== null && a !== document.documentElement; a = a.parentElement) {
           const s = getComputedStyle(a)
-          if (!/hidden|clip/.test(s.overflowX + ' ' + s.overflowY)) continue
+          if (!/hidden|clip|auto|scroll/.test(s.overflowX + ' ' + s.overflowY)) continue
           const b = a.getBoundingClientRect(), l = b.left + a.clientLeft, t = b.top + a.clientTop
           if (r.left - o < l - 0.5 || r.top - o < t - 0.5 || r.right + o > l + a.clientWidth + 0.5 || r.bottom + o > t + a.clientHeight + 0.5) return a.id ? '#' + a.id : a.localName + '.' + a.className
         }
@@ -4177,7 +4182,8 @@ PY
 }
 
 # FLOW_JS: the How it works chart's facts: the p.subh heading and the chart card before and around its region, the
-# svg's sizing, each box's and stripe's paint, each arrow's path, colour, source box and label (its lines, and the
+# svg's sizing, each box's and stripe's paint, its name's lines (each tspan's text and baseline) and the name's box,
+# each mark line's text, baseline and box, each arrow's path, colour, source box and label (its lines, and the
 # boxes its drawn label overlaps), each lane's band, stripe and name, and the legend.
 FLOW_JS="$PROBE_JS"$'\n'$(cat <<'JS'
 const svg = document.getElementById('flow-chart')
@@ -4186,8 +4192,10 @@ const region = svg.parentElement, card = region.parentElement, subh = card.previ
 const bb = e => { const b = e.getBBox(); return { x: b.x, y: b.y, width: b.width, height: b.height } }
 const over = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
 const nodes = [...svg.querySelectorAll('g.node')].map(g => {
-  const box = g.querySelector(':scope > rect.box'), stripe = g.querySelector(':scope > rect.stripe')
-  return { name: tx(g.querySelector(':scope > text.name')), cls: g.getAttribute('class'), bb: bb(box),
+  const box = g.querySelector(':scope > rect.box'), stripe = g.querySelector(':scope > rect.stripe'), name = g.querySelector(':scope > text.name')
+  return { name: tx(name), cls: g.getAttribute('class'), bb: bb(box),
+    nameLines: [...name.querySelectorAll(':scope > tspan')].map(t => ({ text: tx(t), y: Number(t.getAttribute('y')) })), nameBB: bb(name),
+    marks: [...g.querySelectorAll(':scope > text.mark')].map(t => ({ text: tx(t), y: Number(t.getAttribute('y')), bb: bb(t) })),
     box: { rx: box.getAttribute('rx'), ...st(box, 'fill', 'stroke', 'strokeWidth', 'strokeDasharray') },
     stripe: stripe && { width: stripe.getAttribute('width'), height: Number(stripe.getAttribute('height')), ...st(stripe, 'fill') } }
 })
@@ -4245,6 +4253,14 @@ for n in R["nodes"]:
     need((hexof(b["fill"]), hexof(b["stroke"]), b["strokeWidth"], b["rx"]) == ("#1d2128", col, "1.5px", "10"), "%s's box %r" % (n["name"], b))
     need(st is not None and st["width"] == "6" and hexof(st["fill"]) == col and st["height"] == n["bb"]["height"] - 2, "%s's stripe %r" % (n["name"], st))
     need(b["strokeDasharray"] == ("5px, 4px" if "existing" in n["cls"].split() else "none"), "%s's dashes %r" % (n["name"], b["strokeDasharray"]))
+    # The name a tspan per wrapped line, a line apart, each mark line below its last one and inside the box.
+    ys = [t["y"] for t in n["nameLines"]]
+    need(ys and " ".join(t["text"] for t in n["nameLines"]) == n["name"] and all(b2 > a2 for a2, b2 in zip(ys, ys[1:])), "the name lines of %s %r" % (n["name"], n["nameLines"]))
+    nb, bx = n["nameBB"], n["bb"]
+    for m in n["marks"]:
+        mb = m["bb"]
+        need(m["y"] > ys[-1] and mb["y"] >= nb["y"] + nb["height"] - 1, "a mark of %s, %r, is not below its name %r" % (n["name"], m, n["nameLines"]))
+        need(bx["x"] <= mb["x"] and mb["x"] + mb["width"] <= bx["x"] + bx["width"] and bx["y"] <= mb["y"] and mb["y"] + mb["height"] <= bx["y"] + bx["height"], "a mark of %s, %r, is outside its box %r" % (n["name"], m, bx))
 # Each arrow an integer path with a cubic, in its source box's colour, arrowhead too; its label never over a box.
 colour = {n["name"]: hexof(n["box"]["stroke"]) for n in R["nodes"]}
 for e in R["edges"]:
@@ -4272,6 +4288,9 @@ PY
   probe_py "$BATS_TEST_TMPDIR/p.json" <<PY
 $FLOW_CHECK
 need([n["name"] for n in R["nodes"]] == ["shell", "export command", "spreadsheet", "sales data", "csv writer"], "boxes %r" % [n["name"] for n in R["nodes"]])
+# A name over 12 characters wraps at 12, a tspan per line; each box has its new or existing mark.
+need([[t["text"] for t in n["nameLines"]] for n in R["nodes"]] == [["shell"], ["export", "command"], ["spreadsheet"], ["sales data"], ["csv writer"]], "box name lines %r" % [n["nameLines"] for n in R["nodes"]])
+need(all(len(n["marks"]) == 1 for n in R["nodes"]), "box marks %r" % [n["marks"] for n in R["nodes"]])
 need([n["cls"] for n in R["nodes"]] == ["node k-frontend existing", "node k-backend", "node k-frontend existing", "node k-data existing", "node k-backend existing"], "box classes %r" % [n["cls"] for n in R["nodes"]])
 need([(e["from"], e["label"]["lines"]) for e in R["edges"]] == [("shell", ["report.py export"]),
      ("spreadsheet", ["GET /export.csv", "while report.py", "export --serve", "runs"]), ("export command", ["load(DATA_FILE)"]),
@@ -5357,20 +5376,22 @@ J
 J
 )" <<< "$MATRIX_CHECK"
   # The demo's four steps and the showcase's six (mockup.html:191-200): each step column at most 90px, the Requirement
-  # column at least 200px, no test name broken inside a word, and every link in a group row or Verified by underlined.
-  # The showcase's table, wider than its column, scrolls in its named region.
+  # column at least 200px for four steps and its 8rem minimum (128px) for six, no test name broken inside a word, and
+  # every link in a group row or Verified by underlined. At 1440 the showcase's table fits its named region whole, so
+  # every Verified by name is in view with no sideways scroll.
   use_demo
   render
   [ "$status" -eq 0 ]
   probe "$MATRIX_FIT_JS" > "$BATS_TEST_TMPDIR/p.json"
-  probe_py "$BATS_TEST_TMPDIR/p.json" 4 <<< "$MATRIX_FIT_CHECK"
+  probe_py "$BATS_TEST_TMPDIR/p.json" 4 200 <<< "$MATRIX_FIT_CHECK"
   use_showcase
   render
   [ "$status" -eq 0 ]
   probe "$MATRIX_FIT_JS" > "$BATS_TEST_TMPDIR/p.json"
-  probe_py "$BATS_TEST_TMPDIR/p.json" 6 <<< "$MATRIX_FIT_CHECK"
+  probe_py "$BATS_TEST_TMPDIR/p.json" 6 128 <<< "$MATRIX_FIT_CHECK"
   probe_py "$BATS_TEST_TMPDIR/p.json" <<'PY'
-need(R["region"] == {"role": "region", "labelledby": "criteria-caption", "scrolls": True}, "the showcase matrix region %r" % R["region"])
+need(R["region"] == {"role": "region", "labelledby": "criteria-caption", "scrolls": False}, "the showcase matrix region %r" % R["region"])
+need(R["table"] <= R["regionWidth"], "the showcase matrix is %r px in a %r px region" % (R["table"], R["regionWidth"]))
 print("ok")
 PY
 }
@@ -5397,15 +5418,17 @@ const broken = [...t.querySelectorAll('td.chk a, td.chk span')].flatMap(e => {
 return { steps: ths.filter(th => th.classList.contains('sc')).map(th => th.getBoundingClientRect().width),
   requirement: ths[1].getBoundingClientRect().width, requirementText: ths[1].textContent.trim(), broken,
   links: [...t.querySelectorAll('.gmeta a, td.chk a')].map(a => getComputedStyle(a).textDecorationLine),
+  table: t.getBoundingClientRect().width, regionWidth: reg.clientWidth,
   region: { role: reg.getAttribute('role'), labelledby: reg.getAttribute('aria-labelledby'), scrolls: reg.scrollWidth > reg.clientWidth } }
 JS
 )
 
-# MATRIX_FIT_CHECK: python for probe_py on MATRIX_FIT_JS's JSON, given the number of steps as argv 2.
+# MATRIX_FIT_CHECK: python for probe_py on MATRIX_FIT_JS's JSON, given the number of steps as argv 2 and the least
+# Requirement column width in px as argv 3.
 MATRIX_FIT_CHECK=$(cat <<'PY'
-n = int(sys.argv[2])
+n, least = int(sys.argv[2]), float(sys.argv[3])
 need(len(R["steps"]) == n and all(w <= 90 for w in R["steps"]), "step columns %r" % R["steps"])
-need(R["requirementText"] == "Requirement" and R["requirement"] >= 200, "the Requirement column is %r px" % R["requirement"])
+need(R["requirementText"] == "Requirement" and R["requirement"] >= least, "the Requirement column is %r px, under %r" % (R["requirement"], least))
 need(R["broken"] == [], "test names broken inside a word: %r" % R["broken"])
 need(R["links"] and all(d == "underline" for d in R["links"]), "matrix links without an underline: %r" % R["links"])
 print("ok")
@@ -6307,43 +6330,57 @@ PY
   needs_chrome
   needs_node
   use_showcase
+  # The showcase's Diffs hold no @@ line: the routes Diff gains one, so a hunk line is drawn and measured.
+  python3 - "$T/plan.md" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p, encoding="utf-8").read()
+old = "     ```diff\n      router.get("
+assert s.count(old) == 1, "no routes Diff to give a hunk line"
+open(p, "w", encoding="utf-8").write(s.replace(old, "     ```diff\n     @@ -1,2 +1,3 @@\n      router.get("))
+PY
   render
   [ "$status" -eq 0 ]
   probe "$TOKENS_JS" > "$BATS_TEST_TMPDIR/p.json"
   # mockup.html:60-63, :155, :580-583: base #e6edf3 on #0b0d10; keyword #ff7b72, type #ffa657, function #d2a8ff; an
-  # added line #aff5b4 and a removed one #ffd8d3 on their flattened 18% tints, each a band across its box, a hunk
-  # #79c0ff and context #c9d1d9.
+  # added line #aff5b4 and a removed one #ffd8d3 on their flattened 18% tints, a hunk #79c0ff and context #c9d1d9,
+  # each a band across its box from edge to edge, drawn inside its pre's clip box, which never scrolls sideways.
   probe_py "$BATS_TEST_TMPDIR/p.json" <<'PY'
 need(R["box"] is not None and (hexof(R["box"]["color"]), hexof(R["box"]["backgroundColor"])) == ("#e6edf3", "#0b0d10"), "code box %r" % R["box"])
 for k, want in (("keyword", "#ff7b72"), ("type", "#ffa657"), ("function", "#d2a8ff")):
     need(R[k] is not None and hexof(R[k]["color"]) == want, "%s %r, want %s" % (k, R[k], want))
-for k, fg, bg in (("add", "#aff5b4", "#112719"), ("del", "#ffd8d3", "#36191a")):
+for k, fg, bg in (("add", "#aff5b4", "#112719"), ("del", "#ffd8d3", "#36191a"), ("hunk", "#79c0ff", None), ("ctx", "#c9d1d9", None)):
     d = R[k]
-    need(d is not None and (hexof(d["color"]), hexof(d["backgroundColor"])) == (fg, bg), "%s line %r" % (k, d))
-    need(d["display"] == "inline-block" and abs(d["left"] - R["boxLeft"]) <= 1 and abs(d["right"] - R["boxRight"]) <= 1, "%s line is no band across its box %r (box %r to %r)" % (k, d, R["boxLeft"], R["boxRight"]))
-# The showcase's Diffs hold no @@ line, so a hunk is checked only by its rule.
-need(R["hunkRule"] == "var(--fg-diff-hunk)", "hunk rule %r" % R["hunkRule"])
-need(R["ctx"] is not None and hexof(R["ctx"]["color"]) == "#c9d1d9", "context %r" % R["ctx"])
+    need(d is not None and hexof(d["color"]) == fg and (bg is None or hexof(d["backgroundColor"]) == bg), "%s line %r" % (k, d))
+    need(d["display"] == "inline-block" and abs(d["left"] - d["boxLeft"]) <= 1 and abs(d["right"] - d["boxRight"]) <= 1, "%s line is no band across its box %r" % (k, d))
+    need(d["clipLeft"] - 1 <= d["left"] and d["right"] <= d["clipRight"] + 1, "%s line's band is clipped by its pre %r" % (k, d))
+    need(d["preScroll"] <= d["preClient"], "%s line's pre scrolls sideways: %r" % (k, d))
+need(R["hunk"]["text"] == "@@ -1,2 +1,3 @@", "the hunk line %r" % R["hunk"])
 need(R["params"] == [] or all(hexof(c) == "#e6edf3" for c in R["params"]), "params, variables or properties coloured %r" % R["params"])
 print("ok")
 PY
 }
 
 # TOKENS_JS: with every step card open, the computed colours of the first code box, a keyword, a type or built-in, a
-# function name, each diff line kind (with its box's edges), and any params, variables and properties.
+# function name, the first diff line of each kind (with its box's inner edges and its pre's clip box), and any params,
+# variables and properties.
 TOKENS_JS=$(cat <<'JS'
 document.querySelectorAll('details.step').forEach(d => { d.open = true })
 const st = (e, ...p) => (e === null ? null : Object.fromEntries(p.map(k => [k, getComputedStyle(e)[k]])))
 const q = sel => document.querySelector(sel)
-const diff = q('.codebox pre .add').closest('.codebox')
-const b = diff.getBoundingClientRect()
-const line = sel => { const e = diff.querySelector(sel); if (e === null) return null; const r = e.getBoundingClientRect(); return { ...st(e, 'color', 'backgroundColor', 'display'), left: r.left, right: r.right } }
+// A diff line: its colours and edges, the inner edges of its code box, the clip box of its pre, and whether that pre scrolls.
+const line = sel => {
+  const e = q('.codebox pre ' + sel)
+  if (e === null) return null
+  const r = e.getBoundingClientRect(), pre = e.closest('pre'), p = pre.getBoundingClientRect(), box = e.closest('.codebox'), b = box.getBoundingClientRect()
+  return { ...st(e, 'color', 'backgroundColor', 'display'), text: e.textContent, left: r.left, right: r.right,
+    boxLeft: b.left + box.clientLeft, boxRight: b.left + box.clientLeft + box.clientWidth,
+    clipLeft: p.left + pre.clientLeft, clipRight: p.left + pre.clientLeft + pre.clientWidth, preScroll: pre.scrollWidth, preClient: pre.clientWidth }
+}
 return { box: st(q('.codebox'), 'color', 'backgroundColor'), keyword: st(q('.codebox .hljs-keyword'), 'color'),
   type: st(q('.codebox .hljs-built_in, .codebox .hljs-type, .codebox .hljs-title.class_'), 'color'),
   function: st(q('.codebox .hljs-title.function_'), 'color'),
-  add: line('pre .add'), del: line('pre .del'), hunk: st(diff.querySelector('pre .hunk'), 'color'), ctx: st(diff.querySelector('pre .ctx'), 'color'),
-  boxLeft: b.left + diff.clientLeft, boxRight: b.left + diff.clientLeft + diff.clientWidth,
-  hunkRule: [...document.styleSheets].flatMap(x => [...x.cssRules]).find(r => r.selectorText === 'pre .hunk')?.style.color ?? null,
+  add: line('.add'), del: line('.del'), hunk: line('.hunk'), ctx: line('.ctx'),
   params: [...document.querySelectorAll('.codebox .hljs-params, .codebox .hljs-variable, .codebox .hljs-property')].map(e => getComputedStyle(e).color) }
 JS
 )
