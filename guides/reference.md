@@ -379,9 +379,10 @@ line is quoted, a wrongly worded `Summary:` line names the part that doesn't mat
 says only lines starting `[IMPORTANT]`, `[NIT]` or `[PRE-EXISTING]` count. It exits 2, with a usage line naming
 every kind, for no arguments, a usage error or an unknown kind; an unknown kind names a near match when there is one
 (`reveiw` suggests `review`), and kinds are lower case. `quorum-report-check --help` prints the kinds and what each
-kind's report needs, as in the table below, and exits 0. Before any kind's own checks, a file that is missing, empty, or a bare hand-back (only
-the one line an agent hands back, saved in place of its report) fails every kind. A file the report hook saved from
-the agent's reply, with a `<file>.from-reply` marker beside it, passes when its content does.
+kind's report needs, as in the table below, and exits 0. Before any kind's own checks, a file that is missing,
+empty, or a bare hand-back (only the one line an agent hands back, saved in place of its report) fails every kind. A
+file the report hook saved from the agent's reply, with a `<file>.from-reply` marker beside it, passes when its
+content does.
 
 | Kind | Agents | Passes when |
 |---|---|---|

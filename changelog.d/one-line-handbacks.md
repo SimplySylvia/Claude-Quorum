@@ -8,8 +8,9 @@
   needs. A failure quotes a wrong first line, names the part of a `Summary:` line that doesn't match, and says only
   `[IMPORTANT]`, `[NIT]` and `[PRE-EXISTING]` lines count as findings; an unknown kind names a near match (kinds are
   lower case). A missing or empty file, or one holding only a hand-back line, fails every kind; a reply the report
-  hook saved with a `.from-reply` marker passes when its content does. A `Summary:` line whose counts don't match the findings under it fails, so a lost
-  review can't converge silently. See [the report check](guides/reference.md#report-check).
+  hook saved with a `.from-reply` marker passes when its content does. A `Summary:` line whose counts don't match the
+  findings under it fails, so a lost review can't converge silently. See
+  [the report check](guides/reference.md#report-check).
 
 ### Changed
 
@@ -36,6 +37,10 @@
   used to go on and say the merged result was not checked.
 - **A stopped later blind run is not counted.** When a report fails twice in a blind run after review, the run
   tears down, sets `blind_runs` back to the run before it and the status back to `CONVERGED`.
+- **The Stop hook's failure message matches the hand-back.** When an agent's checks fail, it now says to Write the
+  whole report to the Report file again and hand back one line, and to restate the report only with no Report file.
+- **A review loop stopped while fixing pending findings doesn't skip their review.** If the builder committed before
+  its report failed twice, the stop clears `pending_findings`, so the next run's first round reviews those commits.
 - **`quorum-state`'s proof hints name the Report file.** The two hints that said to save the prover's reply now say
   to run the prover with that Report file, or run it again.
 - A live run, in which an agent hands back one line and a step reads and checks its file, is owed on the Mac before

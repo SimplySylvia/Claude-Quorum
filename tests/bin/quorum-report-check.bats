@@ -24,10 +24,13 @@ fails() {
   [ -z "$output" ] || { echo "$1 $2 printed on stdout: $output"; return 1; }
 }
 
-# names_every_kind TEXT: TEXT names each kind.
+# names_every_kind TEXT: TEXT names each kind as a whole word, bounded by the start or end of TEXT, white space or a
+# comma, so review-live doesn't stand in for review, proof for pr, or builder for build.
 names_every_kind() {
   local k
-  for k in $KINDS; do [[ "$1" == *"$k"* ]] || { echo "kind $k missing from: $1"; return 1; }; done
+  for k in $KINDS; do
+    [[ "$1" =~ (^|[[:space:],])"$k"($|[[:space:],]) ]] || { echo "kind $k missing from: $1"; return 1; }
+  done
 }
 
 review_pass() {
@@ -458,4 +461,12 @@ MD
   [ "$(printf '%s\n' "$stderr" | head -n 1)" = "quorum-report-check: unknown kind: x" ]
   usage=$(printf '%s\n' "$stderr" | sed -n 2p)
   [[ "$usage" == *"lower case"* ]]
+}
+
+@test "the scratch copy goes beside the report, not in the system temp dir, and is removed" {
+  mkdir -p r
+  review_pass > r/ok.md
+  TMPDIR="$BATS_TEST_TMPDIR/no-such-dir" run --separate-stderr check review r/ok.md
+  [ "$status" -eq 0 ] || { echo "rc=$status: $stderr"; return 1; }
+  [ "$(ls -A r)" = "ok.md" ]
 }

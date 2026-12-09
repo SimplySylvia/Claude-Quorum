@@ -73,7 +73,8 @@ usage() {
 # first kind at the least edit distance (a swap of two neighbours counting as one edit), when that is at most 2 and
 # under half WORD's length.
 near_kind() {
-  printf '%s\n' "$1" | awk -v kinds="review review-live proof merged-base blind triage verify pr research facts plan build" '
+  printf '%s\n' "$1" |
+    awk -v kinds="review review-live proof merged-base blind triage verify pr research facts plan build" '
     function dist(a, b,   i, j, la, lb, c, v) {
       la = length(a); lb = length(b)
       for (i = 0; i <= la; i++) d[i, 0] = i
@@ -130,9 +131,12 @@ bad() { echo "quorum-report-check: $FILE: $*" >&2; exit 1; }
 [ -n "$FILE" ] || { echo "quorum-report-check: no file given" >&2; exit 1; }
 [ -f "$FILE" ] || bad "no such file"
 
+# The scratch copy sits beside the report, whose folder was just written to: Claude Code's Bash sandbox can block the
+# system temp dir.
 TMP=""
 trap 'rm -f "$TMP"' EXIT
-TMP=$(mktemp) || bad "can't make a temporary file"
+dir=$(dirname -- "$FILE")
+TMP=$(mktemp "$dir/.quorum-report-check.XXXXXX") || bad "can't make a temporary file in $dir"
 awk '{ sub(/\r$/, "") } 1' "$FILE" > "$TMP" || bad "can't read the file"
 
 grep -q '[^[:space:]]' "$TMP" || bad "empty"

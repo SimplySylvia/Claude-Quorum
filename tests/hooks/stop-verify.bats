@@ -22,12 +22,13 @@ st() { "$BIN/quorum-state" --task demo get "$1"; }
   [ "$(st stop_blocks)" = "0" ]
 }
 
-@test "failing checks: exit 2 with the failure, the restate instruction, and the count" {
+@test "failing checks: exit 2 with the failure, the report instruction, and the count" {
   touch .fail
   run stop
   [ "$status" -eq 2 ]
   [[ "$output" == *"BLOCKED: Project verification checks failed"* ]]
-  [[ "$output" == *"restate your full report"* ]]
+  [[ "$output" == *"Write your whole report (what you changed, your commits, and the passing check output) to that file again, then hand back one line"* ]]
+  [[ "$output" == *"Otherwise restate your full report"* ]]
   [[ "$output" == *"1 test failed: export escapes commas"* ]]
   [[ "$output" == *"Failure 1 of 3"* ]]
   [ "$(st stop_blocks)" = "1" ]
