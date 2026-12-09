@@ -14,6 +14,19 @@ the same job, from two audits on 2026-11-10:
   accessibility checks, approved lessons, and dashboard have no open-source equal. Their most common complaint is
   token and context cost, so prefer a lens inside an existing agent, or a script, to a new agent.
 
+## Up next: two handed-off maps
+
+Two maps are cleared and handed off, and their tasks are waiting. Work them in this order, one at a time:
+
+1. **Finish the task in progress,** `plan-page-mockup-fidelity`, and merge it.
+2. **Map `dashboard-live`** (18 tasks): the dashboard's stage rail, badge, Next and live agents, then Desktop.
+   Tasks 1-12 are the terminal work and ship as their own release before task 13, the first Desktop task, starts.
+   Start with `/quorum:run --map dashboard-live`.
+3. **Map `decision-surface`** (8 tasks): the decision record in the plan, the Plan tab and plan.html. Start with
+   `/quorum:run --map decision-surface` once `dashboard-live` is done.
+
+`quorum-map --map <slug> tasks` shows which tasks are ready.
+
 ## 0. A dashboard screenshot that shows Spend
 
 The 0.5.0 screenshots come from `assets/src/dashboard-demo.sh`, which starts no agents, so they don't show the
