@@ -1168,13 +1168,16 @@ plan = byid("plan")
 cards = steps()
 need([c.attrs["id"] for c in cards] == ["step-1", "step-2", "step-3", "step-4"], "cards: %r" % [c.attrs["id"] for c in cards])
 need(all(c.within(plan) and "open" not in c.attrs for c in cards), "a step card is open or outside The plan")
-titles = ["1. Add the CSV route", "2. Use the writer", "3. Name the columns", "4. Document the route step-four-control"]
-waits = ["wave 1 · parallel with step 3", "after step 1 · wave 2 · parallel with step 4", "wave 1 · parallel with step 1",
-         "after step 3 · wave 2 · parallel with step 2"]
+titles = ["1 Add the CSV route", "2 Use the writer", "3 Name the columns", "4 Document the route step-four-control"]
+waits = ["wave 1 · starts first · parallel with step 3 the report needs a route that answers with a file. backend 2 files",
+         "wave 2 · after step 1 · parallel with step 4 the csv writer quotes commas. <pre><code>x = 1</code></pre> backend tests 5 files",
+         "wave 1 · starts first · parallel with step 1 the first row names the columns. backend 1 file",
+         "wave 2 · after step 3 · parallel with step 2 people find the route from the guide. docs 1 file"]
 for c, title, wait in zip(cards, titles, waits):
     s = c.elkids()[0]
     need(s.tag == "summary", "%s: no summary first" % c.attrs["id"])
     need([norm(e.text()) for e in s.els("h3")] == [title], "%s: title %r" % (c.attrs["id"], [norm(e.text()) for e in s.els("h3")]))
+    need([k.tag + "." + k.attrs.get("class", "") for k in s.elkids()] == ["h3.", "span.waits", "span.first", "span.tags"], "%s: summary holds %r" % (c.attrs["id"], [k.tag for k in s.elkids()]))
     rest = norm(s.text()).replace(title, "", 1).strip()
     need(rest == wait, "%s: summary says %r, want %r" % (c.attrs["id"], rest, wait))
 def fields(card):
@@ -1681,7 +1684,7 @@ need("$long" not in svg.text(), "the waves chart draws the whole title")
 # The whole title stays where it's read: the step card's heading and the nav's step link. The waves list names the
 # steps by number, as before.
 h3 = [norm(e.text()) for e in byid("step-1").elkids()[0].elkids() if e.tag == "h3"]
-need(h3 == ["1. $long"], "step 1's card heading %r" % h3)
+need(h3 == ["1 $long"], "step 1's card heading %r" % h3)
 nav = [norm(a.text()) for a in doc.els("nav")[0].els("a") if a.attrs.get("href") == "#step-1"]
 need(nav == ["1. $long"], "step 1's nav link %r" % nav)
 waves = [norm(li.text()) for u in byid("waves").elkids() if u.tag == "ul" for li in u.elkids()]
@@ -1733,7 +1736,7 @@ PY
   [ "$status" -eq 0 ]
   dump_dom "$PAGE"
   dom_py "$DOM" <<'PY'
-want = ["wave 1 · parallel with step 4", "after step 1 · wave 2", "after step 2 · wave 3", "wave 1 · parallel with step 1"]
+want = ["wave 1 · starts first · parallel with step 4", "wave 2 · after step 1", "wave 3 · after step 2", "wave 1 · starts first · parallel with step 1"]
 got = []
 for c in steps():
     w = [e for e in c.elkids()[0].els("span") if e.attrs.get("class") == "waits"]
@@ -2352,7 +2355,7 @@ PY
   dom_py "$DOM" "$T/summary.txt" <<'PY'
 cards = steps()
 need(len(cards) == 95, "%d step cards" % len(cards))
-need("95. Step 95 last-step-control" in norm(cards[-1].elkids()[0].text()), "the last card is %r" % norm(cards[-1].elkids()[0].text()))
+need("95 Step 95 last-step-control" in norm(cards[-1].elkids()[0].text()), "the last card is %r" % norm(cards[-1].elkids()[0].text()))
 summary = open(sys.argv[2], encoding="utf-8").read()
 got = [norm(p.text()) for p in byid("ticket").all("p") if p.attrs.get("class") == "summary"]
 need(got == [summary], "the ticket summary is %r" % [len(g) for g in got])
@@ -2441,6 +2444,18 @@ title = [norm(t.text()) for g in waves.els("g") if "node" in g.attrs.get("class"
          for n in g.elkids() if n.tag == "text" for t in n.elkids() if t.tag == "tspan" and t.attrs.get("class") is None]
 need(title[:1] == ["ok-st <b>x</b> Add…"], "step 1's waves title reads %r" % title[:1])
 need(not waves.els("b"), "a b element in the waves chart")
+# Step 1's row: its summary line cut at 110, at the last space at index 108 or before (68), as text alone; its title
+# whole, as the plain text plan-md gives (the payload's Markdown links read as their text), with no element in it.
+row = byid("step-1").elkids()[0]
+first = [e for e in row.elkids() if e.attrs.get("class") == "first"]
+need(len(first) == 1 and first[0].text() == "the report needs a route that answers with a file. ok-why <img src=x…" and not first[0].elkids(),
+     "step 1's span.first %r" % [(e.text(), e.elkids()) for e in first])
+on = "document.body.append('PW'+'NED')"
+payload = ('<img src=x onerror="%s"> <svg onload="%s"></svg> x) y '
+           '<iframe srcdoc="<p>x</p>"></iframe> <form action="javascript:%s"><button>go</button></form>') % (on, on, on)
+title = [e for e in row.all("span") if e.attrs.get("class") == "title"]
+need(len(title) == 1 and title[0].text() == "ok-st <b>x</b> Add the CSV route ok-title " + payload and not title[0].elkids(),
+     "step 1's span.title %r" % [e.text() for e in title])
 card = byid("ticket").parent
 def one(cls, tag="span"):
     got = [norm(e.text()) for e in card.all(tag) if e.attrs.get("class") == cls]
@@ -2546,15 +2561,15 @@ PY
   dom_py "$DOM" <<'PY'
 heads = [(e.tag, norm(e.text())) for e in doc.all() if e.tag in ("h1", "h2", "h3", "h4", "h5", "h6")]
 want = [("h1", "Export the report as CSV"), ("h2", "github · octo/app#12 Export the report as CSV"), ("h2", "The plan"), ("h3", "Design"), ("h3", "Build waves"),
-        ("h3", "1. Add the CSV route"), ("h3", "2. Use the writer"), ("h3", "3. Name the columns"),
-        ("h3", "4. Document the route step-four-control"), ("h2", "Ticket criteria → requirements → steps"),
+        ("h3", "Steps"), ("h3", "1 Add the CSV route"), ("h3", "2 Use the writer"), ("h3", "3 Name the columns"),
+        ("h3", "4 Document the route step-four-control"), ("h2", "Ticket criteria → requirements → steps"),
         ("h2", "What you need to decide"), ("h2", "Top risks"), ("h2", "The rest of the plan"),
         ("h3", "Docs"), ("h3", "Accessibility"), ("h3", "Security"), ("h3", "Lessons"), ("h3", "Checks changes"),
         ("h2", "Plan history"), ("h3", "Changes in round 2"), ("h2", "Files")]
 need(heads == want, "headings %r" % heads)
 # The sections themselves, in main in that order, then the file panel after main.
-order = [e.attrs.get("id") for e in MAIN.all() if e.attrs.get("id") in ("ticket", "plan", "criteria", "decide", "risks", "files", "rest", "history")]
-need(order == ["ticket", "plan", "criteria", "decide", "risks", "rest", "history"], "sections %r" % order)
+order = [e.attrs.get("id") for e in MAIN.all() if e.attrs.get("id") in ("ticket", "plan", "steps", "criteria", "decide", "risks", "files", "rest", "history")]
+need(order == ["ticket", "plan", "steps", "criteria", "decide", "risks", "rest", "history"], "sections %r" % order)
 files = byid("files-title")
 need(not files.within(MAIN) and [e for e in doc.all() if e is MAIN or e is files] == [MAIN, files], "the Files heading isn't after main")
 design = byid("design")
@@ -2744,6 +2759,7 @@ for h in hrefs:
         need(f.tag == "h2" and f.attrs.get("tabindex") == "-1", "%s's heading is not focusable as a target" % h)
 texts = [norm(a.text()) for a in nav.els("a")]
 need(texts[4] == "1. Add the CSV route" and texts[1] == "The plan", "nav link texts %r" % texts)
+need(norm(byid("step-1").elkids()[0].els("h3")[0].text()) == "1 Add the CSV route", "step 1's h3 reads %r" % norm(byid("step-1").elkids()[0].els("h3")[0].text()))
 buttons = nav.els("button")
 need([(b.attrs.get("type"), norm(b.text())) for b in buttons] == [("button", "Expand all"), ("button", "Collapse all")], "buttons")
 need([e for e in nav.all() if e.attrs.get("role") == "status"], "no status element in the nav")
@@ -3330,19 +3346,32 @@ if (mode === 'tab') {
     for (const b of r.bad) fails.push(`${scheme} (Canvas ${r.canvas}, CanvasText ${r.text}): ${b}`)
   }
 } else if (mode === 'gap') {
-  // At 1280 px each step and the Ticket summary keeps its heading and its facts on one line (their boxes overlap
-  // vertically, as the heading is the larger font), 0.75rem apart within 1 px: the margin of the span allows for the
-  // space between them.
+  // At 1280 px the Ticket summary keeps its heading and its facts on one line (their boxes overlap vertically, as the
+  // heading is the larger font), 0.75rem apart within 1 px: the margin of the span allows for the space between them.
+  // Each step summary keeps its badge and title 12 px apart, the grid gap (mockup.html:132), with its wave line under
+  // the last line of the title and starting where the title does, within 1 px.
   await size(1280, 800)
   await go()
+  const st = await js(`[...document.querySelectorAll('details.step > summary')].map(s => {
+    const n = s.querySelector(':scope > h3 > span.num'), t = s.querySelector(':scope > h3 > span.title'), w = s.querySelector(':scope > span.waits')
+    if (n === null || t === null || w === null) return { name: s.parentElement.id, missing: true }
+    const a = n.getBoundingClientRect(), b = t.getClientRects()[0], last = [...t.getClientRects()].pop(), c = w.getBoundingClientRect()
+    return { name: s.parentElement.id, gap: b.left - a.right, under: c.top >= last.bottom - 1, off: c.left - b.left }
+  })`)
+  if (st.length === 0) fails.push('no step summary')
+  for (const row of st) {
+    if (row.missing) fails.push(`${row.name}: no badge, title or wave line in its summary`)
+    else if (Math.abs(row.gap - 12) > 1) fails.push(`${row.name}: the badge and title are ${row.gap} px apart, not 12 within 1 px`)
+    else if (!row.under || Math.abs(row.off) > 1) fails.push(`${row.name}: the wave line is not under the title (${row.under ? '' : 'above its last line, '}${row.off} px from its start)`)
+  }
   const r = await js(`(() => { const rem = parseFloat(getComputedStyle(document.documentElement).fontSize)
-    return { rem, rows: [...document.querySelectorAll('details.step > summary, #ticket > summary')].map(s => {
+    return { rem, rows: [...document.querySelectorAll('#ticket > summary')].map(s => {
       const hd = s.querySelector(':scope > h3, :scope > h2'), sp = s.querySelector(':scope > span.waits, :scope > span.tag')
       if (hd === null || sp === null) return { name: s.parentElement.id, missing: true }
       const a = [...hd.getClientRects()].pop(), b = sp.getClientRects()[0]
       return { name: s.parentElement.id, same: a.top < b.bottom && b.top < a.bottom, gap: b.left - a.right }
     }) } })()`)
-  if (r.rows.length === 0) fails.push('no step or Ticket summary')
+  if (r.rows.length === 0) fails.push('no Ticket summary')
   for (const row of r.rows) {
     if (row.missing) fails.push(`${row.name}: no heading or span in its summary`)
     else if (!row.same) fails.push(`${row.name}: the heading and its span are not on one line at 1280 px`)
@@ -4090,6 +4119,267 @@ print("ok")
 PY
 }
 
+# STEPS_JS: the Steps section's facts: where it sits, its heading, count and buttons, and each step card's stripe,
+# number badge, title, wave line, summary line and chips, read while every card is closed; then what Open all and
+# Close all do to every fold and the status line.
+STEPS_JS="$PROBE_JS"$'\n'$(cat <<'JS'
+const sec = document.getElementById('steps')
+if (sec === null) return { section: null }
+const ic = e => { const i = e && e.querySelector('[data-icon]'); return i && i.getAttribute('data-icon') }
+const h3 = sec.querySelector(':scope > h3'), count = sec.querySelector(':scope > span.count')
+const buttons = [...sec.querySelectorAll(':scope > button')]
+const cards = [...sec.querySelectorAll(':scope > details.step')].map(d => {
+  const sm = d.querySelector(':scope > summary'), hd = sm.querySelector(':scope > h3')
+  const num = hd && hd.querySelector(':scope > span.num'), title = hd && hd.querySelector(':scope > span.title')
+  const waits = sm.querySelector(':scope > span.waits'), wv = waits && waits.querySelector(':scope > span.wv'), parw = waits && waits.querySelector(':scope > span.parw')
+  const first = sm.querySelector(':scope > span.first'), tags = sm.querySelector(':scope > span.tags')
+  const nb = num && num.getBoundingClientRect(), left = e => e && Math.round(e.getBoundingClientRect().left - sm.getBoundingClientRect().left)
+  return { id: d.id, cls: d.getAttribute('class'), open: d.open, ...st(d, 'borderTopLeftRadius', 'borderTopColor', 'backgroundColor', 'position', 'overflow'),
+    stripe: (({ content, width, left, top, bottom, position, backgroundColor, backgroundImage }) => ({ content, width, left, top, bottom, position, backgroundColor, backgroundImage }))(getComputedStyle(d, '::before')),
+    summary: { text: tx(sm), kids: [...sm.children].map(e => e.localName + (e.getAttribute('class') ? '.' + e.getAttribute('class') : '')),
+      lefts: [num, title, waits, first].map(left), ...st(sm, 'display', 'gridTemplateColumns', 'paddingTop', 'paddingLeft') },
+    h3: hd && { text: tx(hd), kids: [...hd.children].map(e => e.localName + '.' + e.getAttribute('class')), ...st(hd, 'display', 'gridTemplateColumns') },
+    num: num && { text: tx(num), w: nb.width, h: nb.height, ...st(num, 'borderTopLeftRadius', 'backgroundColor', 'color', 'fontWeight', 'fontSize', 'fontFamily') },
+    title: title && { text: tx(title), ...st(title, 'fontWeight', 'fontSize') },
+    waits: waits && { text: tx(waits), ...st(waits, 'fontSize', 'color', 'fontWeight') },
+    wv: wv && { cls: wv.getAttribute('class'), text: tx(wv), ...st(wv, 'fontWeight', 'color') },
+    parw: parw && { text: tx(parw), ...st(parw, 'color') },
+    first: first && { text: tx(first), elements: first.children.length, ...st(first, 'display', 'fontSize', 'color') },
+    tags: tags && [...tags.children].map(t => ({ cls: t.getAttribute('class'), text: tx(t), icon: ic(t),
+      iconColor: t.querySelector('[data-icon]') && getComputedStyle(t.querySelector('[data-icon]')).color, ...st(t, 'color', 'borderTopColor', 'backgroundColor') })),
+    tagsNodes: tags && [...tags.childNodes].map(n => (n.nodeType === 1 ? 'el' : n.textContent)) }
+})
+// The buttons, then the state of every fold before and after each click, and the status line after it.
+const folds = () => Object.fromEntries([...document.querySelectorAll('details')].map(d => [d.id, d.open]))
+const status = document.getElementById('fold-status')
+const before = folds()
+const clicks = buttons.map(b => { b.click(); return { folds: folds(), said: status.textContent } })
+return {
+  section: { parent: sec.parentElement.id, after: sec.previousElementSibling && sec.previousElementSibling.id,
+    kids: [...sec.children].map(e => e.localName + (e.id ? '#' + e.id : '') + (e.getAttribute('class') ? '.' + e.getAttribute('class') : '')) },
+  h3: h3 && { id: h3.id, text: tx(h3), icon: ic(h3), ...st(h3, 'fontSize', 'fontWeight') },
+  count: count && { text: tx(count), ...st(count, 'color', 'fontSize') },
+  buttons: buttons.map(b => ({ type: b.getAttribute('type'), text: tx(b), ...st(b, 'fontSize', 'borderTopLeftRadius', 'borderTopColor', 'backgroundColor') })),
+  cards, before, clicks,
+}
+JS
+)
+
+# STEPS_CHECK: python for probe_py on STEPS_JS's JSON (rd.md requirement 9), given each card as [n, kind classes, title,
+# wave line, parallel, summary line or null, chips as [text, classes, colour, icon or null]], as argv 2 on as JSON.
+STEPS_CHECK=$(cat <<'PY'
+want = json.loads(sys.argv[2])
+KIND = {"k-frontend": "#c58af9", "k-backend": "#56b6c2", "k-data": "#f78c6c", "k-ci": "#e8b04b", "k-docs": "#9aa4ae", "k-other": "#b0b7c3"}
+def rgb(h):
+    return "rgb(%d, %d, %d)" % tuple(int(h[i:i + 2], 16) for i in (1, 3, 5))
+need(R["section"] is not None, "no section#steps")
+cards = R["cards"]
+need([c["id"] for c in cards] == ["step-%d" % w[0] for w in want], "cards %r" % [c["id"] for c in cards])
+for c, (n, kinds, title, wave, par, first, chips) in zip(cards, want):
+    name = c["id"]
+    # The card: closed, radius 12px (mockup.html:130), the card colour, edged in #687488 for the mockup's #2a2f37.
+    need(not c["open"] and c["cls"] == "step " + kinds[0], "%s: classes %r, open %r" % (name, c["cls"], c["open"]))
+    need((c["borderTopLeftRadius"], hexof(c["backgroundColor"]), hexof(c["borderTopColor"]), c["position"], c["overflow"]) == ("12px", "#171a20", "#687488", "relative", "hidden"), "%s's card %r" % (name, c))
+    # The stripe: a 5px ::before down the left edge in the kind colour, or a 180deg blend of each kind's colour at
+    # kindStops' offsets (mockup.html:131, :955-956).
+    s = c["stripe"]
+    need((s["content"], s["width"], s["left"], s["top"], s["bottom"], s["position"]) == ('""', "5px", "0px", "0px", "0px", "absolute"), "%s's stripe %r" % (name, s))
+    if len(kinds) == 1:
+        need(hexof(s["backgroundColor"]) == KIND[kinds[0]] and s["backgroundImage"] == "none", "%s's stripe colour %r" % (name, s))
+    else:
+        k = len(kinds)
+        stops = ["%s %g%%" % (rgb(KIND[cls]), round(100 * o, 2)) for i, cls in enumerate(kinds)
+                 for o in (max(0, i / k + (0.15 if i else 0)), min(1, (i + 1) / k - (0.15 if i < k - 1 else 0)))]
+        need(s["backgroundImage"] == "linear-gradient(%s)" % ", ".join(stops) and s["backgroundColor"] == "rgba(0, 0, 0, 0)", "%s's stripe gradient %r" % (name, s))
+    # The summary: a grid of the chevron's 14px column, the badge's 28px, the title and the chips (mockup.html:132),
+    # padded 14px 24px 14px 18px; its h3 a subgrid of the badge and the title, read `<n> <title>`.
+    sm = c["summary"]
+    need(sm["kids"][:2] == ["h3", "span.waits"] and sm["kids"][-1] == "span.tags" and sm["kids"][2:-1] == (["span.first"] if first is not None else []), "%s's summary holds %r" % (name, sm["kids"]))
+    need(sm["display"] == "grid" and sm["gridTemplateColumns"].split()[:2] == ["14px", "28px"] and len(sm["gridTemplateColumns"].split()) == 4, "%s's summary grid %r" % (name, sm))
+    need((sm["paddingTop"], sm["paddingLeft"]) == ("14px", "18px"), "%s's summary padding %r" % (name, sm))
+    hd = c["h3"]
+    need(hd["kids"] == ["span.num", "span.title"] and hd["text"] == "%d %s" % (n, title) and hd["display"] == "grid", "%s's h3 %r" % (name, hd))
+    need(hd["gridTemplateColumns"].startswith("subgrid"), "%s's h3 isn't a subgrid: %r" % (name, hd))
+    # The badge 18 + 14 + 12 px in, the title 28 + 12 after it, and the wave and summary lines under the title.
+    need(sm["lefts"] == [44, 84, 84] + ([84] if first is not None else [None]), "%s's columns start at %r" % (name, sm["lefts"]))
+    # The badge: 28×28, radius 6px, #272b33 for the mockup's #2b3039 (rd.md requirement 17), 600 13px mono
+    # (mockup.html:109); the title 600 16px (:134).
+    b = c["num"]
+    need((b["text"], b["w"], b["h"], b["borderTopLeftRadius"], hexof(b["backgroundColor"]), b["fontWeight"], b["fontSize"]) == (str(n), 28, 28, "6px", "#272b33", "600", "13px"), "%s's badge %r" % (name, b))
+    need("monospace" in b["fontFamily"] and hexof(b["color"]) == "#e6e8eb", "%s's badge font %r" % (name, b))
+    t = c["title"]
+    need((t["text"], t["fontWeight"], t["fontSize"]) == (title, "600", "16px"), "%s's title %r" % (name, t))
+    # The wave line: 12.5px muted, `wave <n>` 600 in the text colour or #9cc3ff with steps beside it, and the
+    # ` · parallel with …` part in #9cc3ff (mockup.html:137-139).
+    w = c["waits"]
+    need((w["text"], w["fontSize"], hexof(w["color"]), w["fontWeight"]) == (wave, "12.5px", "#a3aab3", "400"), "%s's wave line %r" % (name, w))
+    v = c["wv"]
+    need((v["cls"], v["text"], v["fontWeight"], hexof(v["color"])) == ("wv par" if par else "wv", wave.split(" · ")[0], "600", "#9cc3ff" if par else "#e6e8eb"), "%s's wave %r" % (name, v))
+    p = c["parw"]
+    need((p is None) if not par else (p is not None and p["text"] == "· " + wave.split(" · ")[-1] and hexof(p["color"]) == "#9cc3ff"), "%s's parallel part %r" % (name, p))
+    # The summary line: stepSummary as text alone, 14px muted, shown while the card is closed (mockup.html:135-136).
+    f = c["first"]
+    if first is None:
+        need(f is None, "%s has a summary line %r" % (name, f))
+    else:
+        need((f["text"], f["elements"], f["display"], f["fontSize"], hexof(f["color"])) == (first, 0, "block", "14px", "#a3aab3"), "%s's summary line %r" % (name, f))
+    # The chips: each kind with its icon, its colour as text and border on no fill (mockup.html:117); a red checks
+    # change, mechanical and the file count in the plain tag style (:112, :115); apart as phrases in a text dump.
+    got = [[x["text"], x["cls"], hexof(x["color"]), x["icon"]] for x in c["tags"]]
+    need(got == chips, "%s's chips %r" % (name, got))
+    for x, (_, cls, colour, icon) in zip(c["tags"], chips):
+        border, fill = {"#ffb4ab": ("#bf5353", "#2a1414"), "#a3aab3": ("#687488", "#1d2128")}.get(colour, (colour, "transparent"))
+        need((hexof(x["borderTopColor"]), hexof(x["backgroundColor"])) == (border, fill), "%s's chip %r" % (name, x))
+        need(icon is None or hexof(x["iconColor"]) == colour, "%s's chip icon %r" % (name, x))
+    need(c["tagsNodes"] == " ".join(["el"] * len(chips)).replace(" ", "| |").split("|"), "%s's chips are not apart: %r" % (name, c["tagsNodes"]))
+    need(sm["text"] == " ".join([hd["text"], wave] + ([first] if first is not None else []) + [x[0] for x in chips]), "%s's summary reads %r" % (name, sm["text"]))
+PY
+)
+
+@test "the steps section has its heading count and open all and close all" {
+  needs_chrome
+  needs_node
+  use_demo
+  render
+  [ "$status" -eq 0 ]
+  probe "$STEPS_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" <<'PY'
+# The section: in #plan after the Build waves fold, its heading, count and buttons first, then a card per step.
+sec = R["section"]
+need(sec is not None, "no section#steps")
+need((sec["parent"], sec["after"]) == ("plan", "waves"), "section#steps sits in #%s after #%s" % (sec["parent"], sec["after"]))
+need(sec["kids"] == ["h3#steps-title", "span.count", "button", "button"] + ["details#step-%d.step %s" % (n, k) for n, k in
+     ((1, "k-backend"), (2, "k-backend"), (3, "k-other"), (4, "k-docs"))], "section#steps holds %r" % sec["kids"])
+# The heading `Steps` with the list-checks icon, 600 15px, and the count in the muted 14px (mockup.html:140-141, :1119).
+h = R["h3"]
+need((h["id"], h["text"], h["icon"], h["fontSize"], h["fontWeight"]) == ("steps-title", "Steps", "list-checks", "15px", "600"), "the heading %r" % h)
+c = R["count"]
+need((c["text"], hexof(c["color"]), c["fontSize"]) == ("4 · in build order · click a step to open it", "#a3aab3", "14px"), "the count %r" % c)
+# The buttons: type button, 13px, radius 6px, the card colour edged in #687488 (mockup.html:143).
+need([(b["type"], b["text"], b["fontSize"], b["borderTopLeftRadius"], hexof(b["borderTopColor"]), hexof(b["backgroundColor"])) for b in R["buttons"]] ==
+     [("button", "Open all", "13px", "6px", "#687488", "#171a20"), ("button", "Close all", "13px", "6px", "#687488", "#171a20")], "the buttons %r" % R["buttons"])
+# Open all opens every step card and Close all closes them; no other fold changes, and each says so in #fold-status.
+before = R["before"]
+steps = [k for k in before if k.startswith("step-")]
+need(len(steps) == 4 and not any(before[k] for k in steps), "the folds before %r" % before)
+others = {k: v for k, v in before.items() if k not in steps}
+need(others == {"ticket": False, "design": True, "waves": True, "decide": True, "risks": True, "rest": False, "history": False}, "the other folds %r" % others)
+for click, isOpen, said in zip(R["clicks"], (True, False), ("Every step open", "Every step closed")):
+    need(all(click["folds"][k] is isOpen for k in steps), "after %r the step cards are %r" % (said, click["folds"]))
+    need({k: v for k, v in click["folds"].items() if k not in steps} == others, "%r changed another fold: %r" % (said, click["folds"]))
+    need(click["said"] == said, "the status line reads %r, not %r" % (click["said"], said))
+print("ok")
+PY
+}
+
+@test "a collapsed step row has a kind stripe a number badge the wave line a summary and chips" {
+  needs_chrome
+  needs_node
+  use_demo
+  render
+  [ "$status" -eq 0 ]
+  # The demo: a single-kind stripe, step 3's `tests` kind as k-other under its own name, and two Whys over 110 cut at
+  # a space.
+  probe "$STEPS_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" "$(cat <<'J'
+[[1, ["k-backend"], "Replace the legacy writer with an export command", "wave 1 · starts first · parallel with steps 3, 4", true,
+  "app/legacy_csv.py never quotes a field and nothing imports it; the command reads DATA_FILE through load()…",
+  [["backend", "kind k-backend tag", "#56b6c2", "server"], ["3 files", "tag", "#a3aab3", null]]],
+ [2, ["k-backend"], "Quote every field", "wave 2 · after step 1", false, "a customer name with a comma or a quote must stay one column.",
+  [["backend", "kind k-backend tag", "#56b6c2", "server"], ["1 file", "tag", "#a3aab3", null]]],
+ [3, ["k-other"], "Tests for quoting and the empty file", "wave 1 · starts first · parallel with steps 1, 4", true,
+  "eval rows 2 and 3 need a test each, for a name with a comma, one with a quote, and an empty file. It only…",
+  [["tests", "kind k-other tag", "#b0b7c3", "shapes"], ["1 file", "tag", "#a3aab3", null]]],
+ [4, ["k-docs"], "The README names export", "wave 1 · starts first · parallel with steps 1, 3", true, "users look for a command in the README\u0027s list.",
+  [["docs", "kind k-docs tag", "#9aa4ae", "book"], ["1 file", "tag", "#a3aab3", null]]]]
+J
+)" <<PY
+$STEPS_CHECK
+print("ok")
+PY
+  # The visuals fixture: steps 1 and 4 have two kinds each, so their stripes blend both colours.
+  use_visuals
+  render
+  [ "$status" -eq 0 ]
+  probe "$STEPS_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" "$(cat <<'J'
+[[1, ["k-frontend", "k-backend"], "Add the export button", "wave 1 · starts first · parallel with step 4", true,
+  "<pre><code>def shown(): return 1</code></pre> the button starts an export.",
+  [["frontend", "kind k-frontend tag", "#c58af9", "monitor"], ["backend", "kind k-backend tag", "#56b6c2", "server"], ["2 files", "tag", "#a3aab3", null]]],
+ [2, ["k-backend"], "Serve the export api", "wave 2 · after step 1", false, "the api takes the button\u0027s request and starts a job.",
+  [["backend", "kind k-backend tag", "#56b6c2", "server"], ["1 file", "tag", "#a3aab3", null]]],
+ [3, ["k-data"], "Queue the export jobs", "wave 3 · after step 2", false, "a long export runs as a job, and the old exporter goes.",
+  [["data", "kind k-data tag", "#f78c6c", "database"], ["3 files", "tag", "#a3aab3", null]]],
+ [4, ["k-docs", "k-ci"], "Document the export", "wave 1 · starts first · parallel with step 1", true, "people find the export from the guide, and CI checks the guide.",
+  [["docs", "kind k-docs tag", "#9aa4ae", "book"], ["ci", "kind k-ci tag", "#e8b04b", "zap"], ["2 files", "tag", "#a3aab3", null]]]]
+J
+)" <<PY
+$STEPS_CHECK
+print("ok")
+PY
+  # A copy of render-plan with step 3's Kind line removed, so its one file, app/columns.py, matching no path rule,
+  # leaves it kindless (`other`), and step 2's Why a 120-code-point first word, cut at 109 with `…`; step 2's `tests`
+  # kind is a k-other chip under its own name, its stripe a blend of backend and other.
+  SLUG=report-csv
+  T="$WORK/.tasks/$SLUG"
+  PAGE="$T/plan.html"
+  word=$(printf 'w%.0s' $(seq 1 120))
+  python3 - "$FIX/plan.md" "$word" > "$T/plan.md" <<'PY'
+import sys
+text = open(sys.argv[1], encoding="utf-8").read()
+for old, new in (("   - Commit: Name the columns\n   - Kind: backend\n", "   - Commit: Name the columns\n"),
+                 ("   - Why: the csv writer quotes commas.", "   - Why: %s the csv writer quotes commas." % sys.argv[2])):
+    assert text.count(old) == 1, old
+    text = text.replace(old, new)
+sys.stdout.write(text)
+PY
+  render
+  [ "$status" -eq 0 ]
+  probe "$STEPS_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" "$(cat <<J
+[[1, ["k-backend"], "Add the CSV route", "wave 1 · starts first · parallel with step 3", true, "the report needs a route that answers with a file.",
+  [["backend", "kind k-backend tag", "#56b6c2", "server"], ["2 files", "tag", "#a3aab3", null]]],
+ [2, ["k-backend", "k-other"], "Use the writer", "wave 2 · after step 1 · parallel with step 4", true, "${word:0:109}…",
+  [["backend", "kind k-backend tag", "#56b6c2", "server"], ["tests", "kind k-other tag", "#b0b7c3", "shapes"], ["5 files", "tag", "#a3aab3", null]]],
+ [3, ["k-other"], "Name the columns", "wave 1 · starts first · parallel with step 1", true, "the first row names the columns.",
+  [["other", "kind k-other tag", "#b0b7c3", "shapes"], ["1 file", "tag", "#a3aab3", null]]],
+ [4, ["k-docs"], "Document the route step-four-control", "wave 2 · after step 3 · parallel with step 2", true, "people find the route from the guide.",
+  [["docs", "kind k-docs tag", "#9aa4ae", "book"], ["1 file", "tag", "#a3aab3", null]]]]
+J
+)" <<PY
+$STEPS_CHECK
+print("ok")
+PY
+  # A copy whose step 3 Files list also holds the Checks changes path, .github/workflows/ci.yml, and whose step 4 is
+  # mechanical: only step 3 has the red checks change chip, and only step 4 the mechanical one.
+  python3 - "$FIX/plan.md" > "$T/plan.md" <<'PY'
+import sys
+text = open(sys.argv[1], encoding="utf-8").read()
+for old, new in (("`app/columns.py` · requirements: 3", "`app/columns.py`, `.github/workflows/ci.yml` · requirements: 3"),
+                 ("`docs/export.md` · requirements: 3", "`docs/export.md` · requirements: 3 · mechanical")):
+    assert text.count(old) == 1, old
+    text = text.replace(old, new)
+sys.stdout.write(text)
+PY
+  render
+  [ "$status" -eq 0 ]
+  probe "$STEPS_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" "$(cat <<'J'
+[[1, ["k-backend"], "Add the CSV route", "wave 1 · starts first · parallel with step 3", true, "the report needs a route that answers with a file.",
+  [["backend", "kind k-backend tag", "#56b6c2", "server"], ["2 files", "tag", "#a3aab3", null]]],
+ [2, ["k-backend", "k-other"], "Use the writer", "wave 2 · after step 1 · parallel with step 4", true, "the csv writer quotes commas. <pre><code>x = 1</code></pre>",
+  [["backend", "kind k-backend tag", "#56b6c2", "server"], ["tests", "kind k-other tag", "#b0b7c3", "shapes"], ["5 files", "tag", "#a3aab3", null]]],
+ [3, ["k-backend"], "Name the columns", "wave 1 · starts first · parallel with step 1", true, "the first row names the columns.",
+  [["backend", "kind k-backend tag", "#56b6c2", "server"], ["checks change", "tag red", "#ffb4ab", null], ["2 files", "tag", "#a3aab3", null]]],
+ [4, ["k-docs"], "Document the route step-four-control", "wave 2 · after step 3 · parallel with step 2", true, "people find the route from the guide.",
+  [["docs", "kind k-docs tag", "#9aa4ae", "book"], ["mechanical", "tag", "#a3aab3", null], ["1 file", "tag", "#a3aab3", null]]]]
+J
+)" <<PY
+$STEPS_CHECK
+print("ok")
+PY
+}
+
 @test "every fold's summary is in the Tab order and each nav link focuses a named target" {
   needs_chrome
   needs_node
@@ -4195,7 +4485,7 @@ need(norm(byid("waves-chart-desc").text()) == "0 arrows; every wave is listed be
 lines = [norm(e.text()) for e in byid("waves").elkids()[0].elkids() if "count" in classes(e)]
 need(lines == ["1 step in 1 wave · none can run in parallel"], "summary %r" % lines)
 w = [norm(e.text()) for e in steps()[0].elkids()[0].els("span") if e.attrs.get("class") == "waits"]
-need(w == ["wave 1"], "the card's waits %r" % w)
+need(w == ["wave 1 · starts first"], "the card's waits %r" % w)
 t, cols, bands = matrix()
 got = [(title, [r[0] for r in rows]) for title, rows in bands]
 need(got == [("Requirements", ["1. A page"])], "matrix bands %r" % got)
@@ -4232,7 +4522,7 @@ need([b["texts"][0] for b in boxes] == ["1 Build part 1", "2 Build part 2", "3 B
 lines = [norm(e.text()) for e in byid("waves").elkids()[0].elkids() if "count" in classes(e)]
 need(lines == ["5 steps in 2 waves · 4 can run in parallel"], "summary %r" % lines)
 waits = [[norm(e.text()) for e in c.elkids()[0].els("span") if e.attrs.get("class") == "waits"] for c in steps()]
-need(waits[0] == ["wave 1 · parallel with steps 2, 3, 4"] and waits[4] == ["after steps 1, 2 · wave 2"], "waits %r" % waits)
+need(waits[0] == ["wave 1 · starts first · parallel with steps 2, 3, 4"] and waits[4] == ["wave 2 · after steps 1, 2"], "waits %r" % waits)
 need(len(edges) == 2, "%d arrows" % len(edges))
 clean("waves", boxes, edges)
 for e, (src, dst) in zip(edges, [(1, 5), (2, 5)]):

@@ -165,6 +165,11 @@ function kindStops(classes) {
   ])
 }
 
+// A CSS blend of the colour classes at kindStops' offsets, at the angle `deg`, for a --kbar or --kg property: each
+// class is one of KIND_CLASS's or k-other, so the custom property it names is the page's own.
+const kindGradient = (classes, deg) =>
+  `linear-gradient(${deg}deg, ${kindStops(classes).map(t => `var(--fg-kind-${t.cls.slice(2)}) ${t.offset}%`).join(', ')})`
+
 // A kind of work as its icon and its name as text, in the kind's colour class.
 function kindLabel(kind) {
   const cls = KIND_CLASS.get(kind) ?? 'k-other'
@@ -624,8 +629,11 @@ function code(kind, n, lines, isDiff) {
   return h('pre', { role: 'region', tabindex: '0', 'aria-label': `${kind}, step ${n}` }, body)
 }
 
-// A step card. Its summary's waits line says which steps it comes after, its wave and the steps in that wave beside it,
-// from waveSummary's entry `w` for the step.
+// A step card, striped in its kinds' colours (a blend of two or more; a kindless step is k-other). Its summary: the h3
+// of its number badge and title; the wave line, from waveSummary's entry `w` for the step: its wave, the steps it comes
+// after or `starts first`, and the steps in that wave beside it; stepSummary's line, shown while the card is closed;
+// and the chips: each kind (a kindless step's reads `other`), `checks change` when a checksRows row names the step,
+// `mechanical`, and the file count.
 function stepCard(v, s, w) {
   const fields = []
   const field = (name, value) => fields.push(h('dt', null, name), value)
@@ -658,12 +666,50 @@ function stepCard(v, s, w) {
     if (s.diff.path !== '') blocks.push(h('p', { class: 'label' }, `Diff of ${s.diff.path}`))
     blocks.push(code('Diff', s.n, s.diff.code, true))
   }
-  const waits = [s.dependsOn.length > 0 ? `after ${stepList(s.dependsOn)}` : null, `wave ${w.wave}`,
-    w.others.length > 0 ? `parallel with ${stepList(w.others)}` : null].filter(t => t !== null)
-  return h('details', { id: `step-${s.n}`, class: 'step' },
-    h('summary', null, spaced([h('h3', null, `${s.n}. ${s.title}`), h('span', { class: 'waits' }, waits.join(' · '))])),
-    fields.length > 0 ? h('dl', null, spaced(fields)) : null,
-    blocks)
+  const par = w.others.length > 0
+  const waits = h('span', { class: 'waits' }, h('span', { class: par ? 'wv par' : 'wv' }, `wave ${w.wave}`),
+    s.dependsOn.length > 0 ? ` · after ${stepList(s.dependsOn)}` : ' · starts first',
+    par ? h('span', { class: 'parw' }, ` · parallel with ${stepList(w.others)}`) : null)
+  const summary = stepSummary(s)
+  const kinds = stepKinds(s)
+  const classes = kindClasses(kinds)
+  const chip = (cls, text) => h('span', { class: cls }, text)
+  const tags = [...(kinds.length === 0 ? ['other'] : kinds).map(k => { const c = kindLabel(k); c.classList.add('tag'); return c }),
+    checksRows(v).some(r => r.step === s.n) ? chip('tag red', 'checks change') : null,
+    s.mechanical ? chip('tag', 'mechanical') : null,
+    chip('tag', plural(s.files.length, 'file'))].filter(t => t !== null)
+  const card = h('details', { id: `step-${s.n}`, class: `step ${classes[0]}` },
+    h('summary', null, spaced([
+      h('h3', null, spaced([h('span', { class: 'num' }, String(s.n)), h('span', { class: 'title' }, s.title)])),
+      waits,
+      summary === '' ? null : h('span', { class: 'first' }, summary),
+      h('span', { class: 'tags' }, spaced(tags)),
+    ].filter(n => n !== null))),
+    h('div', { class: 'sbody' }, fields.length > 0 ? h('dl', null, spaced(fields)) : null, blocks))
+  if (classes.length > 1) card.style.setProperty('--kbar', kindGradient(classes, 180))
+  return card
+}
+
+// The Steps section: its heading and count, Open all and Close all, which open or close only the step cards and say
+// so in #fold-status, then a card per step; null with no step.
+function stepsSection(v, ws) {
+  const steps = v.plan.steps
+  if (steps.length === 0) return null
+  const status = document.getElementById('fold-status')
+  const button = (text, isOpen, said) => {
+    const b = h('button', { type: 'button' }, text)
+    b.addEventListener('click', () => {
+      document.querySelectorAll('details.step').forEach(d => { d.open = isOpen })
+      status.textContent = said
+    })
+    return b
+  }
+  return h('section', { id: 'steps' },
+    spaced([h('h3', { id: 'steps-title' }, icon(PAGE_ICON.get('list')), 'Steps'),
+      h('span', { class: 'count' }, `${steps.length} · in build order · click a step to open it`),
+      button('Open all', true, 'Every step open'),
+      button('Close all', false, 'Every step closed')]),
+    steps.map((s, i) => stepCard(v, s, ws.steps[i])))
 }
 
 function thePlan(v) {
@@ -674,7 +720,7 @@ function thePlan(v) {
     approach,
     design(v),
     waves(v, ws),
-    v.plan.steps.map((s, i) => stepCard(v, s, ws.steps[i])))
+    stepsSection(v, ws))
 }
 
 // ---- After the step cards: criteria, Decide, risks, the rest and history, each drawn only with something to show.
