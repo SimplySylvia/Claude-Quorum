@@ -352,22 +352,24 @@ th, td { border: 1px solid var(--border-control); padding: 0.25rem 0.5rem; text-
 .matrix { border-collapse: separate; border-spacing: 0; width: 100%; background: var(--bg-card); border: 1px solid var(--border-line); border-radius: 10px; overflow: hidden; font-size: 14px; }
 .matrix th, .matrix td { border: 0; border-bottom: 1px solid var(--border-line); padding: 10px 12px; vertical-align: middle; }
 .matrix thead th { background: var(--bg-code); color: var(--fg-muted); font-size: 12px; font-weight: 600; }
-.matrix thead th.sc { width: 76px; padding: 10px 7px; text-align: center; white-space: nowrap; border-top: 3px solid; border-image: var(--kg, linear-gradient(var(--k), var(--k))) 1; }
+.matrix thead th.sc { width: 76px; padding: 10px 5px; text-align: center; white-space: nowrap; border-top: 3px solid; border-image: var(--kg, linear-gradient(var(--k), var(--k))) 1; }
 .matrix thead th.sc a { display: block; color: var(--fg-text); text-decoration: none; font: 600 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-.matrix thead th.sc .stt { display: block; color: var(--fg-text); font-size: 11.5px; font-weight: 500; white-space: normal; overflow-wrap: normal; }
-.matrix thead th.sc .kinds { display: block; font-weight: 400; white-space: normal; }
-.matrix thead th.sc .kind { color: var(--k); }
+.matrix thead th.sc .stt { display: block; color: var(--fg-text); font-size: 11.5px; font-weight: 500; white-space: normal; overflow-wrap: anywhere; }
+.matrix thead th.sc .kinds { display: block; position: relative; font-weight: 400; white-space: normal; overflow-wrap: anywhere; }
+.matrix thead th.sc .kind { display: block; color: var(--k); white-space: normal; }
 .matrix tr.grp th { background: var(--bg-group); border-top: 2px solid var(--border-line); text-align: left; font-weight: 400; }
 .matrix .acl { display: inline-block; min-width: 40px; text-align: center; background: var(--bg-blue); color: var(--fg-blue); border-radius: 6px; padding: 1px 6px; margin-right: 6px; font: 700 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .matrix .gtx { font-weight: 600; color: var(--fg-text); }
 .matrix .gagain { font-weight: 400; color: var(--fg-muted); }
-.matrix .gmeta { font-size: 12.5px; color: var(--fg-muted); white-space: nowrap; }
+.matrix .gmeta { font-size: 12.5px; color: var(--fg-muted); }
 .matrix tbody.left-out th, .matrix tbody.left-out td { color: var(--fg-muted); font-size: 13px; }
 .matrix tbody.left-out tr.grp .gtx { color: var(--fg-muted); }
 .matrix td.req { width: 48px; padding-left: 24px; font-weight: 600; white-space: nowrap; }
 .matrix th[scope="row"] { color: var(--fg-text); font-weight: 400; text-align: left; }
-/* The matrix (mockup.html:191-200): each step column 76px, the Requirement column at least 8rem and a test name never
-   broken inside a word, so a six-step plan fits its column at 1440; a wider plan or a narrower screen scrolls the region. */
+/* The matrix (mockup.html:191-200): each step column 76px, its header's title and kinds (a kind a line, the comma
+   between them for a screen reader) breaking inside a word only when a font draws one wider than the column, so no
+   font widens it; the Requirement column at least 8rem and a test name never broken inside a word, so a six-step plan
+   fits its column at 1440; a wider plan or a narrower screen scrolls the region. */
 .matrix tbody th[scope="row"] { min-width: 8rem; }
 .matrix td.cell { padding: 10px 7px; text-align: center; border-left: 1px solid var(--border-line); }
 .matrix td.cell.b { background: var(--tint); }

@@ -850,7 +850,7 @@ function criteria(v) {
       const th = h('th', { scope: 'col', class: `sc ${firstKind[i]}` }, spaced([
         h('a', { href: `#step-${s.n}` }, `Step ${s.n}`),
         h('span', { class: 'stt' }, cutAt(s.title, 16)),
-        h('span', { class: 'kinds' }, (s.kinds.length > 0 ? s.kinds : ['other']).map((k, j) => [j > 0 ? ', ' : null, kindLabel(k)])),
+        h('span', { class: 'kinds' }, (s.kinds.length > 0 ? s.kinds : ['other']).map((k, j) => [j > 0 ? h('span', { class: 'sr-only' }, ', ') : null, kindLabel(k)])),
       ]))
       if (classes.length > 1) th.style.setProperty('--kg', kindGradient(classes, 90))
       return th

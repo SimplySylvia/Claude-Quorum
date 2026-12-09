@@ -4228,8 +4228,12 @@ return {
 JS
 )
 
-# FLOW_CHECK: python for probe_py on FLOW_JS's JSON: the parts every How it works chart shares (rd.md requirement 5).
+# FLOW_CHECK: python for probe_py on FLOW_JS's JSON, given the chart's line pitch (CH_LINE) as argv 2: the parts every
+# How it works chart shares (rd.md requirement 5).
+# CH_LINE: the chart's line pitch, CH.line in plan-page.js.
+CH_LINE=$(sed -n 's/^const CH = Object.freeze({.* line: \([0-9][0-9]*\),.*/\1/p' "$TEMPLATES/plan-page.js")
 FLOW_CHECK=$(cat <<'PY'
+line = float(sys.argv[2])
 KIND = {"frontend": "#c58af9", "backend": "#56b6c2", "data": "#f78c6c", "other": "#b0b7c3"}
 need(R.get("svg") is not None, "no svg#flow-chart")
 # A muted uppercase heading with the workflow icon, then the chart card: card background, radius 12px, padding 16px
@@ -4253,9 +4257,10 @@ for n in R["nodes"]:
     need((hexof(b["fill"]), hexof(b["stroke"]), b["strokeWidth"], b["rx"]) == ("#1d2128", col, "1.5px", "10"), "%s's box %r" % (n["name"], b))
     need(st is not None and st["width"] == "6" and hexof(st["fill"]) == col and st["height"] == n["bb"]["height"] - 2, "%s's stripe %r" % (n["name"], st))
     need(b["strokeDasharray"] == ("5px, 4px" if "existing" in n["cls"].split() else "none"), "%s's dashes %r" % (n["name"], b["strokeDasharray"]))
-    # The name a tspan per wrapped line, a line apart, each mark line below its last one and inside the box.
+    # The name a tspan per wrapped line, each the line pitch below the last, each mark line below its last one and
+    # inside the box.
     ys = [t["y"] for t in n["nameLines"]]
-    need(ys and " ".join(t["text"] for t in n["nameLines"]) == n["name"] and all(b2 > a2 for a2, b2 in zip(ys, ys[1:])), "the name lines of %s %r" % (n["name"], n["nameLines"]))
+    need(ys and " ".join(t["text"] for t in n["nameLines"]) == n["name"] and all(b2 - a2 == line for a2, b2 in zip(ys, ys[1:])), "the name lines of %s %r, not %r apart" % (n["name"], n["nameLines"], line))
     nb, bx = n["nameBB"], n["bb"]
     for m in n["marks"]:
         mb = m["bb"]
@@ -4285,7 +4290,7 @@ PY
   render
   [ "$status" -eq 0 ]
   probe "$FLOW_JS" > "$BATS_TEST_TMPDIR/p.json"
-  probe_py "$BATS_TEST_TMPDIR/p.json" <<PY
+  probe_py "$BATS_TEST_TMPDIR/p.json" "$CH_LINE" <<PY
 $FLOW_CHECK
 need([n["name"] for n in R["nodes"]] == ["shell", "export command", "spreadsheet", "sales data", "csv writer"], "boxes %r" % [n["name"] for n in R["nodes"]])
 # A name over 12 characters wraps at 12, a tspan per line; each box has its new or existing mark.
@@ -4343,7 +4348,7 @@ PY
   render
   [ "$status" -eq 0 ]
   probe "$FLOW_JS" > "$BATS_TEST_TMPDIR/p.json"
-  probe_py "$BATS_TEST_TMPDIR/p.json" <<PY
+  probe_py "$BATS_TEST_TMPDIR/p.json" "$CH_LINE" <<PY
 $FLOW_CHECK
 need([n["name"] for n in R["nodes"]] == ["stage %d" % n for n in range(1, 9)], "boxes %r" % [n["name"] for n in R["nodes"]])
 need([l["name"] for l in R["lanes"]] == ["Backend"], "lanes %r" % [l["name"] for l in R["lanes"]])
@@ -5377,8 +5382,9 @@ J
 )" <<< "$MATRIX_CHECK"
   # The demo's four steps and the showcase's six (mockup.html:191-200): each step column at most 90px, the Requirement
   # column at least 200px for four steps and its 8rem minimum (128px) for six, no test name broken inside a word, and
-  # every link in a group row or Verified by underlined. At 1440 the showcase's table fits its named region whole, so
-  # every Verified by name is in view with no sideways scroll.
+  # every link in a group row or Verified by underlined, and no step header wider than its 76px column at the table's
+  # narrowest, whatever the font, since a header's title and kinds break anywhere. At 1440 the showcase's table fits
+  # its named region, every Verified by name in view, give or take what a wider font adds to the parts that never break.
   use_demo
   render
   [ "$status" -eq 0 ]
@@ -5390,14 +5396,22 @@ J
   probe "$MATRIX_FIT_JS" > "$BATS_TEST_TMPDIR/p.json"
   probe_py "$BATS_TEST_TMPDIR/p.json" 6 128 <<< "$MATRIX_FIT_CHECK"
   probe_py "$BATS_TEST_TMPDIR/p.json" <<'PY'
-need(R["region"] == {"role": "region", "labelledby": "criteria-caption", "scrolls": False}, "the showcase matrix region %r" % R["region"])
-need(R["table"] <= R["regionWidth"], "the showcase matrix is %r px in a %r px region" % (R["table"], R["regionWidth"]))
+need((R["region"]["role"], R["region"]["labelledby"]) == ("region", "criteria-caption"), "the showcase matrix region %r" % R["region"])
+# The parts of the table that never break (each pill, as `pills never break inside a word`; the Req chip; a Verified
+# by name, in monospace) are the only widths the host's fonts still set. The table's narrowest is 740px of the 772px
+# region on macOS, and 758px with the matrix drawn in Verdana and Courier New, wider than a Linux runner's DejaVu, so
+# no sideways scroll on either; 40px to spare would need narrower columns than the mockup's 76px and 8rem. A host's
+# wider fonts may push the table past the region by up to 16px (4px for each of the four pill-wide columns), while a
+# layout regression, such as round 1's 14rem Requirement column (96px) or a header past 76px, goes well beyond it or
+# fails the header check above.
+need(R["overflow"] <= 16, "the showcase matrix overflows its %r px region by %r px" % (R["regionWidth"], R["overflow"]))
 print("ok")
 PY
 }
 
 # MATRIX_FIT_JS: the matrix's step column widths and Requirement column width at 1440, the words of each Verified by
-# name drawn across two lines, each group row and Verified by link's text decoration, and its region.
+# name drawn across two lines, each group row and Verified by link's text decoration, each step column's width at the
+# table's narrowest with the pills set aside, and its region and how far the table overflows it.
 MATRIX_FIT_JS=$(cat <<'JS'
 const t = document.querySelector('table.matrix'), reg = t.parentElement
 const ths = [...t.querySelectorAll('thead th')]
@@ -5418,8 +5432,19 @@ const broken = [...t.querySelectorAll('td.chk a, td.chk span')].flatMap(e => {
 return { steps: ths.filter(th => th.classList.contains('sc')).map(th => th.getBoundingClientRect().width),
   requirement: ths[1].getBoundingClientRect().width, requirementText: ths[1].textContent.trim(), broken,
   links: [...t.querySelectorAll('.gmeta a, td.chk a')].map(a => getComputedStyle(a).textDecorationLine),
-  table: t.getBoundingClientRect().width, regionWidth: reg.clientWidth,
-  region: { role: reg.getAttribute('role'), labelledby: reg.getAttribute('aria-labelledby'), scrolls: reg.scrollWidth > reg.clientWidth } }
+  regionWidth: reg.clientWidth, overflow: reg.scrollWidth - reg.clientWidth, headers: headers(),
+  region: { role: reg.getAttribute('role'), labelledby: reg.getAttribute('aria-labelledby') } }
+// Each step column at the narrowest the table can be with its pills set aside, so the step headers alone set it:
+// measured with width min-content and the pills hidden for a moment.
+function headers() {
+  const was = t.style.width, pills = [...t.querySelectorAll('td.cell .pill')]
+  t.style.width = 'min-content'
+  pills.forEach(p => p.style.setProperty('display', 'none'))
+  const w = ths.filter(th => th.classList.contains('sc')).map(th => th.getBoundingClientRect().width)
+  pills.forEach(p => p.style.removeProperty('display'))
+  t.style.width = was
+  return w
+}
 JS
 )
 
@@ -5430,6 +5455,7 @@ n, least = int(sys.argv[2]), float(sys.argv[3])
 need(len(R["steps"]) == n and all(w <= 90 for w in R["steps"]), "step columns %r" % R["steps"])
 need(R["requirementText"] == "Requirement" and R["requirement"] >= least, "the Requirement column is %r px, under %r" % (R["requirement"], least))
 need(R["broken"] == [], "test names broken inside a word: %r" % R["broken"])
+need(len(R["headers"]) == n and all(w <= 76 for w in R["headers"]), "step headers wider than 76px at the narrowest: %r" % R["headers"])
 need(R["links"] and all(d == "underline" for d in R["links"]), "matrix links without an underline: %r" % R["links"])
 print("ok")
 PY
