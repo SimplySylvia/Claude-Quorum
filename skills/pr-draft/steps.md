@@ -66,12 +66,15 @@ file's status line (its first line, or the `Result:` line of a proof or a blind 
      > `bash .claude/hooks/verify-completion.sh` and every row in `.tasks/<slug>/eval.md`, then give each
      > requirement in `.tasks/<slug>/rd.md` a verdict. Read `CLAUDE.md` first.
 
-     Report file: `.tasks/<slug>/proof-final.md`, and show it. Then run `proof-check` again and go on only at exit
-     0. Stage 8's text after its prompt (pending findings, the status) does not apply here.
-   - Any other exit, or a re-proof after which `proof-check` does not exit 0: stop, and show why (its stderr line,
-     or the proof's failures). Say the task's proof no longer holds, and give the two commands that fix it, for the
-     user to run: `quorum-state --task <slug> set status IN_REVIEW`, then `/quorum:review-loop`. This step changes
-     no status.
+     Report file: `.tasks/<slug>/proof-final.md`; check it with `quorum-report-check proof
+     .tasks/<slug>/proof-final.md`, and show its `Result:` line and the path, not the file. Then run `proof-check`
+     again and go on only at exit 0. Stage 8's text after its prompt (pending findings, the status) does not apply
+     here.
+   - Any other exit, a re-proof whose report fails the check a second time, or a re-proof after which `proof-check`
+     does not exit 0: stop, and show why (its stderr line, the line the report check printed, or the proof's
+     `| FAIL |` rows). Say the task's proof no longer holds, and give the two commands that fix it, for the user to
+     run: `quorum-state --task <slug> set status IN_REVIEW`, then `/quorum:review-loop`. This step changes no
+     status.
 
    With skipped checks (`Result: <n> SKIPPED`), tell the writer which ones and why (from the proof), so the PR
    names them as not run rather than passing.
@@ -97,16 +100,16 @@ file's status line (its first line, or the `Result:` line of a proof or a blind 
 
    > Merged-base check. Task `<slug>`. Branch `<the branch the branch: line names>`. Base ref `<the base ref>`.
 
-   Report file: `.tasks/<slug>/proof-merge.md`. Count its lines that start with `Merged-base check: `
-   (`grep -c '^Merged-base check: ' .tasks/<slug>/proof-merge.md`): exactly one, whose value is `PASS`, `FAIL` or
-   `NOT CHECKED (<reason>)`, is the result. None, more than one, one with any other value, or no file is "no single
-   result".
+   Report file: `.tasks/<slug>/proof-merge.md`. Check it with `quorum-report-check merged-base
+   .tasks/<slug>/proof-merge.md`; when it passes, its first line, `Merged-base check: PASS`, `FAIL` or
+   `NOT CHECKED (<reason>)`, is the result. On a failure, `rm -f .tasks/<slug>/proof-merge.md
+   .tasks/<slug>/proof-merge.md.from-reply` and start the prover once more with the same prompt, as **Reports.**
+   says. A second failure stops `/quorum:pr-draft` here, before the writer: say the merged-base report failed and
+   show the line the helper printed.
    - `PASS`: go on; the writer is told the merged result was checked.
    - `FAIL`: stop here, before the writer. Show the failing output from the report, and give the two commands that
      fix it, for the user to run: `quorum-state --task <slug> set status IN_REVIEW`, then `/quorum:review-loop`.
    - `NOT CHECKED (<reason>)`: go on; the writer is told the merged result was not checked, and why.
-   - No single result: go on; the writer is told the merged result was not checked, because the prover gave no
-     single result.
 
    The blind test is not run again after a merge, and this step changes no status.
 5. **Run the writer.** First run `quorum-overlap --task <slug> branch`, with the slug this stage works on, and show
@@ -130,7 +133,8 @@ file's status line (its first line, or the `Result:` line of a proof or a blind 
 
    When step 2 fell back to `base_sha`, the base commit reads
    "`<quorum-state get base_sha>` (the merge-base could not be computed)". The last three lines take their values
-   from what step 4 found (exit 1 and `FAIL` stopped before this step):
+   from what step 4 found (exit 1, `FAIL` and a merged-base report that failed its check twice stopped before this
+   step):
    - Exit 0, `base: not moved`: Base `not moved`; Conflict check `none`; Merged result
      `not needed, the base did not move`.
    - Exit 0, `base: moved`, no `shared:` line: Base `moved`; Conflict check `none`; Merged result
@@ -139,25 +143,27 @@ file's status line (its first line, or the `Result:` line of a proof or a blind 
      `checked and passed, see .tasks/<slug>/proof-merge.md`.
    - Exit 0, `shared:` lines, `NOT CHECKED (<reason>)`: Base `moved`; Conflict check `none`; Merged result
      `not checked: <reason>`.
-   - Exit 0, `shared:` lines, no single result: Base `moved`; Conflict check `none`; Merged result
-     `not checked: the prover gave no single result`.
    - Exit 3, with or without `shared:` lines: Base `moved`; Conflict check `skipped: <the stderr version line>`;
      Merged result `not checked: the conflict check was skipped`.
    - Exit 2, or any other exit: Base `could not be checked: <stderr line>`; Conflict check
      `could not run: <stderr line>`; Merged result `not checked: the base could not be checked`.
 
-6. **Save and show.** Report file: `.tasks/<slug>/pr.md`. Make the description alone (everything after the `---`
-   line) from that saved file with a command, not from the reply:
-   `sed '1,/^---$/d' .tasks/<slug>/pr.md > .tasks/<slug>/pr-body.md`.
+6. **Save and show.** Report file: `.tasks/<slug>/pr.md`. Check it with `quorum-report-check pr .tasks/<slug>/pr.md`.
+   Make the description alone (everything after the `---` line) from that saved file with a command, not from the
+   reply: `sed '1,/^---$/d' .tasks/<slug>/pr.md > .tasks/<slug>/pr-body.md`.
    Check that both are there and not empty (`test -s .tasks/<slug>/pr.md`, then `test -s .tasks/<slug>/pr-body.md`)
-   before going on. An empty `pr-body.md` means the saved reply has no line that is `---` alone (a trailing space,
-   or no such line): don't go on with an empty description, since `gh pr create --body-file` would open a PR without
-   one. Ask the PR writer again for its format, with `---` alone on the line before the description (remove `pr.md` and
-   `pr.md.from-reply` first, as **Reports.** says), and run the command again. Show the reply.
+   before going on. An empty `pr-body.md` means the saved reply has no line that is `---` alone (a trailing space or
+   a carriage return, or no such line): don't go on with an empty description, since `gh pr create --body-file`
+   would open a PR without one. A report that fails the check, or an empty `pr-body.md`, is a failed report: try
+   once more as **Reports.** says (remove `pr.md` and `pr.md.from-reply`, start the PR writer anew with the same
+   prompt, then check it and run the command again). A second failure stops `/quorum:pr-draft`: say which check
+   failed and show the line the helper printed, or that `pr-body.md` is empty. Show the hand-back: the `Title:` line
+   and the path.
 7. **Next steps for the user,** without running them:
-   - If commits are listed under "Drop before merging", give the exact command to remove them (for example
-     `git rebase --onto <sha> <sha>^`, or an interactive rebase they run themselves), and say to rerun the fast
-     checks afterwards.
+   - If commits are listed under "Drop before merging" (take them from the file:
+     `sed -n '/^Drop before merging:/,/^---$/p' .tasks/<slug>/pr.md`), give the exact command to remove them (for
+     example `git rebase --onto <sha> <sha>^`, or an interactive rebase they run themselves), and say to rerun the
+     fast checks afterwards.
    - The push and create commands that fit the repo (for example `git push -u origin <branch>` and
      `gh pr create --title "<title>" --body-file .tasks/<slug>/pr-body.md`). When `gh pr create` runs in this
      session, Quorum records the new PR's URL as the task's `pr`. If they open it another way, give

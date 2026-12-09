@@ -243,9 +243,11 @@ SITES
   save=$(grep -n -m1 -F '**Save and show.**' "$REPO_ROOT/skills/pr-draft/steps.md" | cut -d: -f1)
   save=$(awk -v n="$save" 'NR > n && /^7\. / { exit } NR >= n' "$REPO_ROOT/skills/pr-draft/steps.md" | tr '\n' ' ' | tr -s ' ')
   for want in '`test -s .tasks/<slug>/pr.md`' '`test -s .tasks/<slug>/pr-body.md`' \
-    'An empty `pr-body.md` means the saved reply has no line that is `---` alone' "don't go on with an empty description"; do
+    'An empty `pr-body.md` means the saved reply has no line that is `---` alone' "don't go on with an empty description"     'Show the hand-back: the `Title:` line and the path'; do
     [[ "$save" == *"$want"* ]] || { echo "the PR draft's save step doesn't say: $want"; return 1; }
   done
+  # Step 7 takes the drop list from the saved file, not from a reply.
+  grep -qF "sed -n '/^Drop before merging:/,/^---\$/p' .tasks/<slug>/pr.md" "$REPO_ROOT/skills/pr-draft/steps.md"     || { echo "the PR draft doesn't take the drop list from pr.md"; return 1; }
   grep -F 'disputed.md' "$REPO_ROOT/skills/review-loop/steps.md" | grep -qF '**Disputed** section of `.tasks/<slug>/review/builder.md`'
   for f in skills/review-loop/steps.md skills/blind-test/steps.md; do
     grep -qF 'only this, and its `Report file:` line' "$REPO_ROOT/$f" || { echo "$f: a bare prompt loses its Report file line"; return 1; }
@@ -275,6 +277,8 @@ skills/review-loop/steps.md|no `Summary:` line
 skills/review/SKILL.md|show its report
 skills/review/SKILL.md|no `Summary:` line
 skills/plan/steps.md|save the reply over
+skills/pr-draft/steps.md|Show the reply
+skills/pr-draft/steps.md|no single result
 GONE
 }
 
@@ -301,7 +305,11 @@ skills/blind-test/steps.md|blind|.tasks/<slug>/blind/early-<n>.md
 skills/blind-test/steps.md|review-live|.tasks/<slug>/blind/a11y-<run>.md
 skills/blind-test/steps.md|triage|.tasks/<slug>/blind/triage-<run>.md
 skills/blind-test/steps.md|triage|.tasks/<slug>/blind/early-triage-<n>.md
-skills/blind-test/steps.md|proof|.tasks/<slug>/proof-final.md'
+skills/blind-test/steps.md|proof|.tasks/<slug>/proof-final.md
+skills/pr-draft/steps.md|proof|.tasks/<slug>/proof-final.md
+skills/pr-draft/steps.md|merged-base|.tasks/<slug>/proof-merge.md
+skills/pr-draft/steps.md|pr|.tasks/<slug>/pr.md
+skills/run/SKILL.md|proof|.tasks/<slug>/proof-final.md'
   while IFS='|' read -r f kind path; do
     [ -n "$f" ] || continue
     tr '\n' ' ' < "$REPO_ROOT/$f" | tr -s ' ' | grep -qF -- "quorum-report-check $kind $path" \
@@ -709,6 +717,19 @@ pr_step() { awk -v a="$1" -v b="$2" 'index($0, b) == 1 { f = 0 } index($0, a) ==
   for want in 'rm -f .tasks/<slug>/proof-merge.md' 'quorum-overlap --task <slug> base'; do
     holds "$step4" "$want" || { echo "$f: step 4 **Check the base.** doesn't hold: $want"; return 1; }
   done
+  # The merged-base report is checked, asked for once more, and a second failure stops the PR draft (the user's
+  # choice of 2026-12-09), so the writer is never told "not checked" for a report that failed.
+  step4_line=$(printf '%s' "$step4" | tr '
+' ' ' | tr -s ' ')
+  for want in 'quorum-report-check merged-base .tasks/<slug>/proof-merge.md'       'A second failure stops `/quorum:pr-draft` here, before the writer'; do
+    holds "$step4_line" "$want" || { echo "$f: step 4 **Check the base.** doesn't hold: $want"; return 1; }
+  done
+  # The re-proof shows its Result: line and the path, not the file.
+  holds "$(printf '%s' "$step3" | tr '
+' ' ' | tr -s ' ')" 'show its `Result:` line and the path, not the file'     || { echo "$f: step 3's re-proof doesn't show only its Result: line and the path"; return 1; }
+  # Run's re-proof: starting the prover once more for a report that fails its check is not a second re-proof.
+  tr '
+' ' ' < "$REPO_ROOT/skills/run/SKILL.md" | tr -s ' '     | grep -qF 'Starting the prover once more because its report failed that check is part of this one re-proof'     || { echo "skills/run/SKILL.md doesn't say a report-check retry is not a second re-proof"; return 1; }
   text=$(cat "$REPO_ROOT/$f")
   rm=$(line_of "$text" 'rm -f .tasks/<slug>/proof-merge.md')
   base=$(line_of "$text" 'quorum-overlap --task <slug> base')

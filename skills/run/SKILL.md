@@ -176,8 +176,12 @@ changes the status except `set status MERGED` after a passing check, and Quorum 
      how to check it out (`git -C <main> switch <branch>`) and stop. Start `quorum:prover` with the final-proof
      prompt, as `<plugin root>/skills/pr-draft/steps.md` step 3 does, with the base commit
      `git merge-base <branch> <default>` (`quorum-state --task <slug> get base_sha` when that fails); Report file:
-     `.tasks/<slug>/proof-final.md`, and show it. Then call `quorum-branch merge` once more, as above. If that call
-     refuses, exit 4 included, show its stderr line, keep the status, and stop: never re-prove twice.
+     `.tasks/<slug>/proof-final.md`; check it with `quorum-report-check proof .tasks/<slug>/proof-final.md` (once
+     more on a failure, then stop), and show its `Result:` line and the path. Starting the prover once more because
+     its report failed that check is part of this one re-proof, not a second one; a second failure of the check
+     shows the line the helper printed, keeps the status, and stops. Then call `quorum-branch merge` once more, as
+     above. If that call refuses, exit 4 included, show its stderr line, keep the status, and stop: never re-prove
+     twice.
    - **Any other refusal:** show the stderr line and what fixes it, then stop. 1: what the line names (an argument,
      the task, a failed switch, or a `busy` that couldn't answer). 2: the task isn't finished. 3: no local default
      branch (`origin/HEAD`, `main` or `master`); create or fetch one. 5: the main working tree is busy with another
