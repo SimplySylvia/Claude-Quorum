@@ -83,3 +83,8 @@ Edge-Case Hunter alone. The Stop hook, `eval.md`, and the proof before `READY` s
 Each task records which model its reviewers and its helpers run on; the skills ask once, at the task's start.
 `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/models.md` has the rules. A command that starts reviewers or helpers,
 run with `--models`, asks again.
+
+## Tests
+
+`${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/tests.md` is the test rule. Every stage that writes, plans, asks for or
+judges a test applies it: which tests to write, what each must show, and which tests are not written.
