@@ -719,9 +719,13 @@ that file differ, the file governs. For the kinds of contract wording in this re
 7. Every new test shows a failing run: before its code exists, or by one break-and-restore of the change it names,
    which is never committed.
 
-So a change that only rewords a sentence in an agent or skill file gets no test. A test for a new parser branch
-names the change that would make it fail, takes its expected value from the spec, and shows a failing run, either
-before the branch's code exists or by breaking the branch once, quoting the failure and putting the line back.
+So a change that only rewords a sentence in an agent or skill file gets no new test, unless the sentence is
+contract wording. Two such sentences already have tests in `tests/skills/steps.bats`, which fail if one copy is
+reworded: the fallback paragraph the five agents that apply the rule hold word for word, and the list of the five
+kinds of risky logic below, which `tests.md` and this page must both hold word for word. A test for a new parser
+branch names the change that would make it fail, takes its expected value from the spec, and shows a failing run,
+either before the branch's code exists or by breaking the branch once, quoting the failure and putting the line
+back.
 
 **Risky logic.** Risky logic is one of these five kinds; money means arithmetic on money, and security a security
 check:
