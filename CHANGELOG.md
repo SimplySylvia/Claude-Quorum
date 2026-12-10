@@ -1,27 +1,27 @@
 # Changelog
 
-All notable changes to this plugin. Versions match `version` in `.claude-plugin/plugin.json`; update an installed
-copy with `/plugin marketplace update`.
+All notable changes to this plugin. Versions match `version` in `.claude-plugin/plugin.json`. To update an
+installed copy, run `claude plugin marketplace update quorum`, then `claude plugin update quorum@quorum`, and restart
+Claude Code.
 
 ## 0.14.1 (2026-12-10)
 
-### Fixed
-
-- **The plan page's focus rings and matrix fit with classic scrollbars.** When the sticky nav or file panel is
-  shorter than its content, Tab no longer scrolls a control flush to the edge and clips its focus ring: both keep
-  6px of scroll padding. The criteria matrix's step cells have 4px of side padding, not 7px, so the matrix no longer
-  scrolls sideways where a classic scrollbar takes 15px of the width (Linux, Windows, or macOS with scroll bars
-  always shown).
-- **The plan page's browser tests no longer depend on the machine.** The transition check sets
-  `prefers-reduced-motion` itself instead of reading the host's (a macOS CI runner has Reduce Motion on), the nav
-  test's fixture keeps one top risk so wider Linux fonts still end the page where its checks need, and the wheel
-  check waits for the scroll to start. New checks cover a short window and a classic scrollbar with wide fonts.
+The plan page works with classic scrollbars, and the guides are about half as long. No action needed.
 
 ### Changed
 
-- **Shorter guides.** The README and guides are about half as long. `dashboard.md` is split into `dashboard.md`
-  and a new `dashboard-reference.md` for every state, mark and edge case. `reference.md` has a block per command
-  with a flags table, and a heading per helper. A fact told in several guides now lives in one.
+- **The README and guides are about half as long, and each fact lives in one guide.** Every dashboard state, mark
+  and edge case moved to the new
+  [`dashboard-reference.md`](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.14.1/guides/dashboard-reference.md),
+  and [`reference.md`](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.14.1/guides/reference.md) has one block
+  per command with a flags table.
+
+### Fixed
+
+- **Tabbing through the plan page's sticky nav or file panel no longer cuts off the focus ring** when the window is
+  too short to show either in full.
+- **The plan page's criteria matrix no longer scrolls sideways when a scrollbar takes up width**, as on Linux, on
+  Windows, or on macOS with scroll bars always shown.
 
 ## 0.14.0 (2026-12-09)
 

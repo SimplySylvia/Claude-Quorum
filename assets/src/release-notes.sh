@@ -1,0 +1,182 @@
+#!/usr/bin/env bash
+# Read the release a version bump makes: the version, its CHANGELOG notes, and whether they are fit to publish.
+#
+#   assets/src/release-notes.sh version [ROOT]                     print .claude-plugin/plugin.json's version
+#   assets/src/release-notes.sh notes VERSION [CHANGELOG] [--repo OWNER/NAME]
+#                                                                  print VERSION's notes; --repo adds a diff link
+#   assets/src/release-notes.sh check [ROOT]                       check plugin.json's version's notes
+#
+# ROOT is the repository (default: the current folder) and CHANGELOG its CHANGELOG.md. A version's notes run from its
+# `## X.Y.Z (YYYY-MM-DD)` heading to the next `## ` heading, printed without the heading or the blank lines around
+# them; --repo ends them with a Full diff link from the previous version's tag. check also holds the notes to
+# CONTRIBUTING.md's Writing release notes rules. Both exit 1 naming each problem on stderr. Bash 3.2 compatible.
+set -u
+
+HELP_LINES='2,12'
+die() { printf 'release-notes: %s\n' "$1" >&2; exit "${2:-1}"; }
+usage() { sed -n "${HELP_LINES}s/^# \{0,1\}//p" "$0" >&2; exit 2; }
+
+version_of() {
+  local root="$1" v
+  [ -f "$root/.claude-plugin/plugin.json" ] || die "no $root/.claude-plugin/plugin.json"
+  v=$(jq -r '.version // empty' "$root/.claude-plugin/plugin.json") || die "can't read $root/.claude-plugin/plugin.json"
+  [ -n "$v" ] || die "plugin.json has no version"
+  printf '%s\n' "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || die "plugin.json's version $v isn't X.Y.Z"
+  printf '%s\n' "$v"
+}
+
+# notes_of VERSION CHANGELOG: the section's body on stdout; exits 1 with the reason on stderr.
+notes_of() {
+  local v="$1" log="$2" out rc
+  [ -f "$log" ] || die "no $log"
+  out=$(awk -v h="## $v (" '
+    function trim_print(   i, a, b) {
+      for (a = 1; a <= n && body[a] ~ /^[ \t]*$/; a++) ;
+      for (b = n; b >= a && body[b] ~ /^[ \t]*$/; b--) ;
+      for (i = a; i <= b; i++) print body[i]
+      return b - a + 1
+    }
+    /^## / {
+      inside = 0
+      if (substr($0, 1, length(h)) == h) {
+        found++
+        if ($0 !~ /\([0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]\)$/) bad = $0
+        inside = 1
+        next
+      }
+    }
+    inside { body[++n] = $0 }
+    END {
+      if (found == 0) exit 3
+      if (found > 1) exit 4
+      if (bad != "") { print bad; exit 5 }
+      if (trim_print() <= 0) exit 6
+    }
+  ' "$log")
+  rc=$?
+  case $rc in
+    0) printf '%s\n' "$out" ;;
+    3) die "$log has no \`## $v (YYYY-MM-DD)\` section" ;;
+    4) die "$log has more than one \`## $v\` section" ;;
+    5) die "$log's heading \`$out\` isn't \`## $v (YYYY-MM-DD)\`" ;;
+    6) die "$log's \`## $v\` section is empty" ;;
+    *) die "awk failed reading $log" ;;
+  esac
+}
+
+# prev_of VERSION CHANGELOG: the version of the first dated `## X.Y.Z (` heading below VERSION's, or nothing.
+prev_of() {
+  awk -v h="## $1 (" '
+    substr($0, 1, length(h)) == h { seen = 1; next }
+    seen && /^## [0-9]+\.[0-9]+\.[0-9]+ \(/ { v = $2; print v; exit }
+  ' "$2"
+}
+
+# lint VERSION: read notes on stdin; print one line per broken rule (CONTRIBUTING.md, Writing release notes).
+lint() {
+  awk -v v="$1" '
+    function flush(   t) {
+      if (entry == "") return
+      t = entry; gsub(/[ \t]+/, " ", t)
+      if (length(t) > 800) bad("an entry is " length(t) " characters, over 800: " substr(t, 1, 60) "...")
+      if (group == "Fixed" && tolower(t) ~ /^- \*\*fixed (a|an) (bug|issue)/) bad("a Fixed entry opens with \"Fixed a bug\"; say what no longer happens: " substr(t, 1, 60))
+      entry = ""
+    }
+    function bad(s) { printf "release-notes: %s: %s\n", v, s; problems++ }
+    function link_check(s,   rest, target) {
+      rest = s
+      while (match(rest, /\]\([^)]*\)/)) {
+        target = substr(rest, RSTART + 2, RLENGTH - 3)
+        if (target !~ /^https:\/\//) bad("link " target " is not an https:// URL; release notes need absolute links")
+        rest = substr(rest, RSTART + RLENGTH)
+      }
+      if (s ~ /\]\[[^]]*\]/ || s ~ /^ *\[[^]]+\]: /) bad("reference-style link in: " substr(s, 1, 60))
+    }
+    BEGIN {
+      split("Action needed|Added|Changed|Deprecated|Removed|Fixed|Security", names, "|")
+      for (i = 1; i in names; i++) rank[names[i]] = i
+      last = 0
+    }
+    {
+      line = $0
+      link_check(line)
+      if (NR == 1) {
+        if (line ~ /^#/ || line ~ /^[-*] /) bad("the notes open with a heading or a list, not a one- or two-sentence summary")
+        else in_summary = 1
+      }
+      if (in_summary) {
+        if (line ~ /^[ \t]*$/) { in_summary = 0; if (length(summary) > 300) bad("the summary is " length(summary) " characters, over 300") }
+        else { summary = summary (summary == "" ? "" : " ") line; if (line ~ /[Nn]o action needed/) no_action = 1; next }
+      }
+      if (line ~ /[Nn]o action needed/) no_action = 1
+      if (line ~ /^#/) {
+        flush()
+        if (group != "" && entries == 0) bad("the " group " group has no entries")
+        if (line !~ /^### /) { bad("heading " line " is not a ### group"); group = ""; next }
+        group = substr(line, 5)
+        if (!(group in rank)) bad("group \"" group "\" is not one of Action needed, Added, Changed, Deprecated, Removed, Fixed, Security")
+        else {
+          if (group in used) bad("the " group " group appears twice")
+          else if (rank[group] < last) bad("the " group " group comes after a group it should precede (order: Action needed, Added, Changed, Deprecated, Removed, Fixed, Security)")
+          used[group] = 1; if (rank[group] > last) last = rank[group]
+          if (group == "Action needed") action = 1
+        }
+        entries = 0
+        next
+      }
+      if (line ~ /^[-*] /) {
+        flush()
+        entries++
+        if (line !~ /^- \*\*[^*]/) bad("an entry does not open with a bold lead-in (- **...**): " substr(line, 1, 60))
+        entry = line
+        next
+      }
+      if (line ~ /^[ \t]*$/) { flush(); next }
+      if (entry != "") entry = entry " " line
+    }
+    END {
+      if (in_summary && length(summary) > 300) bad("the summary is " length(summary) " characters, over 300")
+      flush()
+      if (group != "" && entries == 0) bad("the " group " group has no entries")
+      if (!action && !no_action) bad("there is no Action needed group, and the summary does not say \"No action needed.\"")
+      exit problems > 0
+    }
+  '
+}
+
+[ $# -ge 1 ] || usage
+cmd="$1"; shift
+case "$cmd" in
+  version)
+    [ $# -le 1 ] || usage
+    version_of "${1:-.}" ;;
+  notes)
+    repo=
+    args=()
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --repo) [ $# -ge 2 ] || usage; repo="$2"; shift 2 ;;
+        --repo=*) repo="${1#--repo=}"; shift ;;
+        -*) usage ;;
+        *) args+=("$1"); shift ;;
+      esac
+    done
+    [ ${#args[@]} -ge 1 ] && [ ${#args[@]} -le 2 ] || usage
+    v="${args[0]}"; log="${args[1]:-CHANGELOG.md}"
+    body=$(notes_of "$v" "$log") || exit 1
+    printf '%s\n' "$body"
+    if [ -n "$repo" ]; then
+      printf '%s\n' "$repo" | grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' || die "--repo $repo isn't OWNER/NAME"
+      prev=$(prev_of "$v" "$log")
+      [ -z "$prev" ] || printf '\n[Full diff](https://github.com/%s/compare/v%s...v%s)\n' "$repo" "$prev" "$v"
+    fi ;;
+  check)
+    [ $# -le 1 ] || usage
+    root="${1:-.}"
+    v=$(version_of "$root") || exit 1
+    body=$(notes_of "$v" "$root/CHANGELOG.md") || exit 1
+    printf '%s\n' "$body" | lint "$v" >&2 || exit 1
+    printf 'release-notes: %s has publishable CHANGELOG notes\n' "$v" ;;
+  -h | --help) sed -n "${HELP_LINES}s/^# \{0,1\}//p" "$0"; exit 0 ;;
+  *) usage ;;
+esac
