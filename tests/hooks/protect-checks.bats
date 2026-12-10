@@ -15,7 +15,12 @@ setup() {
 teardown() { cleanup_repo; }
 
 edit() { jq -n --arg t "${2:-Edit}" --arg p "$1" '{hook_event_name: "PreToolUse", tool_name: $t, tool_input: {file_path: $p}}' | "$HOOKS/protect-checks.sh"; }
-bash_cmd() { jq -n --arg c "$1" '{hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: {command: $c}}' | "$HOOKS/protect-checks.sh"; }
+# MSYS2_ARG_CONV_EXCL: Git Bash would otherwise rewrite a command holding /word (as "$BIN"/quorum-state) into a
+# Windows path on its way to jq.exe, so the hook would get a command no session sends.
+bash_cmd() {
+  MSYS2_ARG_CONV_EXCL='*' jq -n --arg c "$1" '{hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: {command: $c}}' |
+    "$HOOKS/protect-checks.sh"
+}
 # aw AGENT PATH [SESSION] [CONTENT]: AGENT's Write of PATH, from the current folder, in SESSION (default s1).
 aw() {
   jq -n --arg a "$1" --arg p "$2" --arg s "${3:-s1}" --arg c "${4:-x}" \
