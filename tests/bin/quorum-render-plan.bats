@@ -204,17 +204,40 @@ only_files() {
   [ "$(cd "$dir" && ls -A | sort | tr '\n' ' ')" = "$(printf '%s\n' "$@" | sort | tr '\n' ' ')" ]
 }
 
-# tools_path DIR [NAME...]: DIR holding a link to every command on PATH but the NAMEs, the first of each name
-# winning as on PATH.
+# tools_path DIR [NAME...]: set TOOLS_PATH to a PATH that finds every command PATH finds, in the same order, but the
+# NAMEs. A folder on PATH that holds no NAME (or NAME.exe) stays on it as it is. One that holds a NAME is replaced by
+# a folder under DIR with an entry for each of its other files: a link where `ln -s` makes one, else, for each
+# executable file, a #!/bin/sh script that runs it by its full path. Nothing is copied: Git Bash's `ln -s` copies, and
+# linking every command on PATH into one folder copied all of C:\WINDOWS there.
 tools_path() {
-  local dir=$1 d n; shift
-  mkdir -p "$dir"
-  local IFS=:
+  local dir=$1 d f b n hit links= i=0 seen=: IFS=:
+  local -a files
+  shift
+  TOOLS_PATH=
+  if ln_links; then links=1; fi
   for d in $PATH; do
+    # A folder PATH names again finds nothing its first place didn't.
+    case $seen in *":$d:"*) continue ;; esac
+    seen="$seen$d:"
     [ -d "$d" ] || continue
-    ln -s "$d"/* "$dir"/ 2>/dev/null || true
+    hit=
+    for n in "$@"; do if [ -e "$d/$n" ] || [ -e "$d/$n.exe" ]; then hit=1; fi; done
+    if [ -z "$hit" ]; then TOOLS_PATH="$TOOLS_PATH${TOOLS_PATH:+:}$d"; continue; fi
+    i=$((i + 1)); mkdir -p "$dir/$i"; files=()
+    for f in "$d"/*; do
+      [ -e "$f" ] || [ -L "$f" ] || continue
+      b=${f##*/}
+      for n in "$@"; do case $b in "$n" | "$n.exe") continue 2 ;; esac; done
+      if [ -n "$links" ]; then files+=("$f"); continue; fi
+      [ -f "$f" ] && [ -x "$f" ] || continue
+      printf '#!/bin/sh\nexec '\''%s'\'' "$@"\n' "${f//\'/\'\\\'\'}" > "$dir/$i/${b%.exe}"
+      files+=("$dir/$i/${b%.exe}")
+    done
+    if [ "${#files[@]}" -gt 0 ]; then
+      if [ -n "$links" ]; then ln -s "${files[@]}" "$dir/$i/"; else chmod +x "${files[@]}"; fi
+    fi
+    TOOLS_PATH="$TOOLS_PATH${TOOLS_PATH:+:}$dir/$i"
   done
-  for n in "$@"; do rm -f "$dir/$n"; done
 }
 
 FIXTURE_FILES="plan.md rd.md ticket.md files.tsv state.md plan-review"
@@ -797,9 +820,9 @@ PY
     rm -rf "$BATS_TEST_TMPDIR/path"
     # shellcheck disable=SC2086
     tools_path "$BATS_TEST_TMPDIR/path" $gone
-    if [ "$gone" = 'openssl shasum' ] && [ ! -e "$BATS_TEST_TMPDIR/path/sha256sum" ]; then continue; fi
+    if [ "$gone" = 'openssl shasum' ] && ! (PATH=$TOOLS_PATH; command -v sha256sum >/dev/null); then continue; fi
     rm "$PAGE"
-    PATH="$BATS_TEST_TMPDIR/path" render
+    PATH="$TOOLS_PATH" render
     echo "without $gone: $stderr"
     [ "$status" -eq 0 ]
     [ "$(csp_of "$PAGE")" = "$(cat "$BATS_TEST_TMPDIR/openssl.csp")" ]
@@ -808,7 +831,7 @@ PY
 
 @test "no sha256 tool exits 1 and writes nothing" {
   tools_path "$BATS_TEST_TMPDIR/path" openssl shasum sha256sum
-  PATH="$BATS_TEST_TMPDIR/path" render
+  PATH="$TOOLS_PATH" render
   [ "$status" -eq 1 ]
   [ "$stderr" = "quorum-render-plan: no sha256 tool (openssl, shasum or sha256sum)" ]
   [ ! -e "$PAGE" ]
