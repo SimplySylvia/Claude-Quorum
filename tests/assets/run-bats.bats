@@ -1,12 +1,15 @@
 #!/usr/bin/env bats
 load ../helpers
 
-# Each case runs the runner with PATH holding only $FAKE: a grep link and #!/bin/sh fakes of bats, getconf and, when
-# the case needs it, parallel. The fake bats logs its arguments, one per line, to $BATS_LOG.
+# Each case runs the runner with PATH holding only $FAKE: a grep that runs the real one by its full path, and #!/bin/sh
+# fakes of bats, getconf and, when the case needs it, parallel. The fake bats logs its arguments, one per line, to
+# $BATS_LOG. (Not a link to grep: where `ln -s` copies, as in Git Bash, a copy of grep.exe outside its folder can't
+# load its DLLs with only $FAKE on PATH.)
 setup() {
   FAKE="$BATS_TEST_TMPDIR/fake"
   mkdir -p "$FAKE"
-  ln -s "$(command -v grep)" "$FAKE/grep"
+  printf '#!/bin/sh\nexec "%s" "$@"\n' "$(command -v grep)" > "$FAKE/grep"
+  chmod +x "$FAKE/grep"
   BATS_LOG="$BATS_TEST_TMPDIR/bats.log"
   printf '#!/bin/sh\nfor a in "$@"; do printf "%%s\\n" "$a"; done > "%s"\n' "$BATS_LOG" > "$FAKE/bats"
   chmod +x "$FAKE/bats"
@@ -58,4 +61,19 @@ SERIAL=$'-r\ntests/\na b'
   run runner
   [ "$status" -eq 0 ]
   [ "$output" = "$SERIAL" ]
+}
+
+@test "run-bats runs npm's bats script by its path when bats is npm's launcher" {
+  # npm's layout: the launcher, with node_modules/bats/bin/bats beside it. The script logs a marker, then its arguments.
+  mkdir -p "$FAKE/node_modules/bats/bin"
+  printf '#!/bin/sh\n{ echo npm-script; for a in "$@"; do printf "%%s\\n" "$a"; done; } > "%s"\n' "$BATS_LOG" \
+    > "$FAKE/node_modules/bats/bin/bats"
+  fake getconf 'echo 6'
+  run runner
+  [ "$status" -eq 0 ]
+  [ "$output" = "npm-script"$'\n'"$SERIAL" ]
+  fake parallel 'echo "GNU parallel 20240122"'
+  run runner
+  [ "$status" -eq 0 ]
+  [ "$output" = "npm-script"$'\n--jobs\n6\n'"$SERIAL" ]
 }
