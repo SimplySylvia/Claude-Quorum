@@ -283,4 +283,64 @@ change to `plan.html` or `plan-page.js`.
 ## Releasing
 
 Bump `version` in `.claude-plugin/plugin.json` when you change a skill, agent, or hook, and move the `Unreleased`
-notes in [`CHANGELOG.md`](CHANGELOG.md) under the new version. Users pick it up with `/plugin marketplace update`.
+notes in [`CHANGELOG.md`](CHANGELOG.md) under a `## X.Y.Z (YYYY-MM-DD)` heading for the new version. Users pick it
+up with `claude plugin update quorum@quorum` once their marketplace refreshes, and that reads the version on `main`,
+so a bump that lands on `main` ships.
+
+You don't tag or publish by hand. When CI passes on a push to `main`, the Release workflow
+(`.github/workflows/release.yml`) publishes the GitHub release for that version: titled `Quorum X.Y.Z`, with the
+version's CHANGELOG section as its notes, tagged `vX.Y.Z` on the commit CI tested, and marked latest. A version that
+already has a release is skipped, so ordinary pushes publish nothing.
+
+CI's `release notes` step runs `assets/src/release-notes.sh check`, so a bump whose section is missing, undated, empty,
+or breaks a rule below fails before it ships. To preview the release as it will be published:
+
+```bash
+assets/src/release-notes.sh notes "$(assets/src/release-notes.sh version)" --repo SimplySylvia/Claude-Quorum
+```
+
+### Writing release notes
+
+A version's CHANGELOG section is its release note, so write it for the person deciding whether to update, not for
+whoever built the change. The rules follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+[Common Changelog](https://common-changelog.org/), the release-notes part of
+[GitHub's docs style guide](https://docs.github.com/en/contributing/style-guide-and-content-model/style-guide), and
+[Kubernetes' release-notes guide](https://www.kubernetes.dev/docs/guide/release-notes/).
+
+```markdown
+## 0.15.0 (2026-12-20)
+
+One or two sentences on what this release brings. No action needed.
+
+### Action needed
+### Added
+### Changed
+### Deprecated
+### Removed
+### Fixed
+### Security
+```
+
+- **Summary first.** One or two sentences, at most 300 characters. End it with "No action needed." unless there's
+  an Action needed group.
+- **Action needed** holds the steps an update asks of you, such as migrating a `.tasks/` file. The entry for the
+  change behind each step starts `**Breaking:**`, first in its group.
+- **Groups** come in the order above, each once. Leave out the empty ones.
+- **One entry, one change.** A bold lead-in that states what you now get, then at most two sentences: 800
+  characters in all. Link the guide for the rest.
+- **What the user sees, not how it was built.** Leave out module moves, tests, CI, and pixel values. A fix says
+  what no longer happens ("Tab no longer cuts off…"), never "Fixed a bug".
+- **Present tense, "you", and backticks** for commands, flags, files, and settings.
+- **Point to the guide that shows it.** End an entry with a link to the guide section that explains the change.
+  When the change is one you can see, also embed that guide's own image under the entry: copy its `<picture>` block,
+  alt text and all, and swap each `../assets/…` path for its URL at the tag (below). Take no new screenshots for a
+  release: if the guide's image is out of date, update the guide.
+- **Absolute links, pinned to the tag**: `https://github.com/SimplySylvia/Claude-Quorum/blob/vX.Y.Z/guides/…#section`
+  for a page, `…/raw/vX.Y.Z/assets/…` for an image. Relative links break on the release page. The workflow adds the
+  Full diff link.
+
+Wrap lines in the CHANGELOG as usual: `notes` joins them for the release, since GitHub shows every newline as a
+line break. `check` enforces the summary and its length, the group names and order, no empty group, the bold
+lead-ins, entry length (an image block doesn't count), "Fixed a bug", absolute links and image sources, alt text on
+every image, and the action signal. A link pinned to the release's own tag must name a file in that commit, and its
+`#section` a heading in that file. Whether a change is user-visible or breaking is your call.
