@@ -1,0 +1,316 @@
+#!/usr/bin/env bash
+# Write a task's plan.html, a read-only page of its plan that opens in a browser offline, and print its path.
+#
+#   quorum-render-plan [--task SLUG] [--out FILE]
+#
+#   --task SLUG   the task to render (default: the one the feat/SLUG or fix/SLUG branch names, else .tasks/.active)
+#   --out FILE    write the page to FILE instead of .tasks/SLUG/plan.html (FILE's folder must already exist);
+#                 the task is still found from the working directory, wherever FILE is, so cd into its repo first
+#   -h, --help    print this help
+#
+# Run it from the repo root or anywhere inside it; /quorum:plan runs it after each plan.md and review round. While
+# the plugin is enabled it is on Claude Code's Bash PATH; from a terminal, run it by its path. For example:
+#
+#   cd <repo> && PLUGIN_DIR/bin/quorum-render-plan --task report-csv
+#   open .tasks/report-csv/plan.html
+#
+# or, to write the page somewhere else (still run inside the repo, which is where the task is found):
+#
+#   cd <repo> && PLUGIN_DIR/bin/quorum-render-plan --task report-csv --out /tmp/report-csv-plan.html
+#   open /tmp/report-csv-plan.html
+#
+# The page holds highlight.js's ES files wrapped into one classic script, and the vendored Lucide icons in one escaped JSON data block.
+# The page gets the mode a new file gets (0666 less the umask: 0644 under the usual 022), replacing an earlier one.
+# Exits 0 when written, 1 when it can't render (no task folder, no plan.md, a highlighter file whose exports differ,
+# or a page it couldn't write), and 2 on a bad argument, an invalid slug, or no active task, with one
+# quorum-render-plan: line on stderr.
+
+# How it works. It reads the task's plan.md, and rd.md, ticket.md, files.tsv and plan-review/round-<n>/survivors.md
+# for each round n from 1 to state.md's plan_rounds when they exist, and writes the page through a temporary file
+# beside it and mv. The page is skills/plan/templates/plan.html with, in place of its marker lines: a hash-based
+# Content-Security-Policy, the vendored DOMPurify and marked, the vendored highlight.js wrapped into one classic
+# script that colours each Sketch, the inputs (the task's files) and the vendored Lucide icons (vendor/lucide/*.svg,
+# each as {name, text}) as one JSON block whose every < is written \u003c, and hooks/dashboard/plan-md.js and
+# skills/plan/templates/plan-page.js in one module script. The inlined files go in unchanged, except the
+# highlighter's ES files, which are wrapped into one classic script after marked: the core's final
+# export{<name> as default}; and each language's final export default hljsGrammar; are taken off, and a file whose
+# exports differ, or that holds another import or export statement, is refused. Any inlined file holding <script or
+# </script (in any case) is refused, and so is the wrapped script. It fetches nothing and has no form. Exit 1 also covers a missing or refused template part and no sha256 tool (openssl, shasum or sha256sum). A
+# render that fails without --out removes an earlier .tasks/<slug>/plan.html, so no stale page stays linked.
+# Bash 3.2 compatible.
+set -euo pipefail
+
+HERE=$(cd "$(dirname "$0")" && pwd)
+PLUGIN=$(cd "$HERE/.." && pwd)
+TEMPLATES="$PLUGIN/skills/plan/templates"
+SLUG_RE='^[A-Za-z0-9][A-Za-z0-9._-]*$'
+
+USAGE="usage: quorum-render-plan [--task SLUG] [--out FILE] (--help for more)"
+# The help: the header comment up to its first blank line, without its "# " marks and with PLUGIN_DIR as the
+# plugin's folder (ENVIRON and index/substr, as quorum-ticket does, so no character in the path is expanded).
+usage() {
+  QRP_DIR=$PLUGIN awk 'NR == 1 { next }
+    /^#/ { sub(/^# ?/, ""); i = index($0, "PLUGIN_DIR")
+           if (i) $0 = substr($0, 1, i - 1) ENVIRON["QRP_DIR"] substr($0, i + 10)
+           print; next }
+    { exit }' "$0"
+}
+say() { echo "quorum-render-plan: $*" >&2; }
+fail() { say "$*"; exit 1; }
+bad_usage() { say "$*; $USAGE"; exit 2; }
+# plan_tasks DIR: the tail of the no-task-folder error. "; tasks there with a plan.md: a, b, c" names DIR's folders
+# that hold a plan.md and whose name is a slug, sorted bytewise, at most 10 then ", …"; with none, or no DIR,
+# "; no task there has a plan.md".
+plan_tasks() {
+  local d name names='' list='' n=0
+  if [ -n "${1:-}" ] && [ -d "$1" ]; then
+    for d in "$1"/*/; do
+      [ -f "${d}plan.md" ] || continue
+      name=${d%/}; name=${name##*/}
+      [[ $name =~ $SLUG_RE ]] || continue
+      names+="$name"$'\n'
+    done
+  fi
+  if [ -z "$names" ]; then echo "; no task there has a plan.md"; return; fi
+  while IFS= read -r name; do
+    n=$((n + 1))
+    if [ "$n" -gt 10 ]; then list+=", …"; break; fi
+    list+="${list:+, }$name"
+  done < <(printf '%s' "$names" | LC_ALL=C sort)
+  echo "; tasks there with a plan.md: $list"
+}
+
+task=''
+out=''
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --task) [ $# -ge 2 ] && [ -n "$2" ] || bad_usage "--task needs a slug"; task=$2; shift 2 ;;
+    --out) [ $# -ge 2 ] && [ -n "$2" ] || bad_usage "--out needs a file"; out=$2; shift 2 ;;
+    -h|--help) usage; exit 0 ;;
+    *) bad_usage "unknown argument: $1" ;;
+  esac
+done
+
+if [ -z "$task" ]; then
+  task=$("$HERE/quorum-active-task" 2>/dev/null) ||
+    { say "no active task (pass --task SLUG, or run it on a feat/<slug> or fix/<slug> branch)"; exit 2; }
+fi
+[[ $task =~ $SLUG_RE ]] || { say "invalid slug: $task"; exit 2; }
+
+ROOT=$("$HERE/quorum-active-task" --root)
+# ${ROOT%/}: run from /, or with a CLAUDE_PROJECT_DIR ending in /, the path has one slash.
+DIR="${ROOT%/}/.tasks/$task"
+STALE="$DIR/plan.html"
+
+# From here, a failure without --out removes the task's earlier page, and every exit removes the temporary file.
+tmp=''
+cleanup() {
+  local rc=$?
+  if [ -n "$tmp" ]; then rm -f "$tmp"; fi
+  if [ "$rc" -ne 0 ] && [ -z "$out" ]; then
+    rm -f "$STALE" 2>/dev/null || say "could not remove $STALE"
+  fi
+  exit "$rc"
+}
+trap cleanup EXIT
+
+# Each says where it looked: run outside the repo, the task root is another folder, with no .tasks/ at all.
+[ -d "$DIR" ] || fail "no task folder $DIR for $task; check the slug, and cd into the repo that holds the task first: the task is found from the working directory, with or without --out$(plan_tasks "${ROOT%/}/.tasks")"
+[ -f "$DIR/plan.md" ] || fail "no plan.md for $task in $DIR"
+[ -s "$DIR/plan.md" ] || fail "no plan.md for $task: $DIR/plan.md is empty"
+
+TEMPLATE="$TEMPLATES/plan.html"
+PURIFY="$TEMPLATES/vendor/purify.min.js"
+MARKED="$TEMPLATES/vendor/marked.umd.js"
+PLAN_MD="$PLUGIN/hooks/dashboard/plan-md.js"
+PAGE_JS="$TEMPLATES/plan-page.js"
+# The highlighter: its core, then its languages in the order they are registered.
+HL="$TEMPLATES/vendor/highlight"
+HL_LANGS="bash shell javascript typescript python json yaml diff markdown"
+HL_FILES=("$HL/core.min.js")
+for l in $HL_LANGS; do HL_FILES+=("$HL/$l.min.js"); done
+for f in "$TEMPLATE" "$PURIFY" "$MARKED" "${HL_FILES[@]}" "$PLAN_MD" "$PAGE_JS"; do
+  [ -f "$f" ] || fail "missing $f"
+done
+# An inlined file must not end its own script element early, nor open one.
+for f in "$PLAN_MD" "$PAGE_JS" "$PURIFY" "$MARKED" "${HL_FILES[@]}"; do
+  if LC_ALL=C grep -Eqi '</script' "$f"; then fail "$f contains </script"; fi
+  if LC_ALL=C grep -Eqi '<script' "$f"; then fail "$f contains <script"; fi
+done
+
+# The highlighter's ES files hold an export statement, which a classic script can't, so each is wrapped. HL_AWK, in
+# mode core or lang (with lang its name), drops the file's trailing whitespace and blank lines, requires it to end
+# with exactly one final export (core: export{<name> as default}; lang: export default hljsGrammar;) and takes that
+# export off, refuses any other line holding an import or export statement (not the keyword strings the grammars
+# list), and prints the file as one piece: const hljs=(()=>{<core>;return <name>})(); or
+# hljs.registerLanguage("<lang>",(()=>{<file>;return hljsGrammar})());. Exit 3: a core without one final export; 4:
+# a language without one; 5: another import or export statement.
+# shellcheck disable=SC2016  # awk's $0, for awk to expand
+HL_AWK='
+  { line[++n] = $0 }
+  # last(re): line k, the last line holding more than whitespace, ends with a match of re not after a name character.
+  function last(re,   t) {
+    k = n; t = line[k]; sub(/[[:space:]]+$/, "", t)
+    while (t == "" && k > 1) { k--; t = line[k]; sub(/[[:space:]]+$/, "", t) }
+    return match(t, re) && (RSTART == 1 || substr(t, RSTART - 1, 1) !~ /[A-Za-z0-9_$]/)
+  }
+  END {
+    if (mode == "core") { end_re = "export[{][A-Za-z_$][A-Za-z0-9_$]* as default[}];$"; no_end = 3 }
+    else { end_re = "export default hljsGrammar;$"; no_end = 4 }
+    if (n == 0 || !last(end_re)) exit no_end
+    n = k; sub(/[[:space:]]+$/, "", line[n])
+    id = substr(line[n], RSTART + 7, RLENGTH - 20)
+    line[n] = substr(line[n], 1, RSTART - 1)
+    if (last(end_re)) exit no_end
+    for (i = 1; i <= n; i++) if (line[i] ~ /(^|[;}])[[:space:]]*(import|export)[[:space:]{*]/) exit 5
+    if (mode == "core") { pre = "const hljs=(()=>{"; post = ";return " id "})();" }
+    else { pre = "hljs.registerLanguage(\"" lang "\",(()=>{"; post = ";return hljsGrammar})());" }
+    for (i = 1; i <= n; i++) print (i == 1 ? pre : "") line[i] (i == n ? post : "")
+  }'
+hl=''
+# hl_piece MODE LANG FILE: FILE wrapped by HL_AWK, added to hl on its own line, or a refusal naming FILE.
+hl_piece() {
+  local piece rc=0
+  piece=$(LC_ALL=C awk -v mode="$1" -v lang="$2" "$HL_AWK" "$3") || rc=$?
+  case "$rc" in
+    0) ;;
+    3) fail "$3 doesn't end with one export{<name> as default};" ;;
+    4) fail "$3 doesn't end with one export default hljsGrammar;" ;;
+    5) fail "$3 has an import or export statement before its final export" ;;
+    *) fail "can't read $3" ;;
+  esac
+  hl=${hl:+$hl$'\n'}$piece
+}
+hl_piece core '' "$HL/core.min.js"
+for l in $HL_LANGS; do hl_piece lang "$l" "$HL/$l.min.js"; done
+# The wrap adds no tag, but the script it makes is checked as the files were.
+if LC_ALL=C grep -Eqi '</script' <<< "$hl"; then fail "the wrapped highlighter contains </script"; fi
+if LC_ALL=C grep -Eqi '<script' <<< "$hl"; then fail "the wrapped highlighter contains <script"; fi
+
+# sha256_b64: the base64 sha256 of stdin.
+if command -v openssl >/dev/null 2>&1; then
+  sha256_b64() { openssl dgst -sha256 -binary | openssl base64 -A; }
+else
+  if command -v shasum >/dev/null 2>&1; then
+    sha256_hex() { shasum -a 256 | cut -c 1-64; }
+  elif command -v sha256sum >/dev/null 2>&1; then
+    sha256_hex() { sha256sum | cut -c 1-64; }
+  else
+    fail "no sha256 tool (openssl, shasum or sha256sum)"
+  fi
+  # shellcheck disable=SC2059  # the escapes are the format, built from hex digits only
+  sha256_b64() { printf "$(sha256_hex | sed 's/../\\x&/g')" | base64 | tr -d '\n'; }
+fi
+
+# The template's parts around its marker lines, each alone on its line: part 1 up to the CSP marker, part 2 up to
+# <style>, part 3 the CSS, part 4 from </style> to the scripts marker, part 5 the rest. Each part is printed as is.
+# shellcheck disable=SC2016  # awk's $0, for awk to expand
+PARTS_AWK='
+  { t = $0; sub(/^[ \t]+/, "", t); sub(/[ \t\r]+$/, "", t) }
+  p == 1 && t == "<!-- quorum:csp -->" { p = 2; next }
+  p == 2 && t == "<style>" { p = 3; next }
+  p == 3 && t == "</style>" { p = 4; next }
+  p == 4 && t == "<!-- quorum:scripts -->" { p = 5; next }
+  p == want { print }
+  END { if (want == 0) print p }'
+part() { awk -v p=1 -v want="$1" "$PARTS_AWK" "$TEMPLATE"; }
+[ "$(part 0)" = 5 ] || fail "$TEMPLATE lacks its marker lines (quorum:csp, <style>, </style>, quorum:scripts)"
+
+css=$(part 3)
+
+# state.md's reads: quorum-state get exits 1 without state.md, which must not end the script.
+rounds=$("$HERE/quorum-state" --task "$task" --root "$ROOT" get plan_rounds 2>/dev/null) || rounds=''
+case "$rounds" in
+  ''|*[!0-9]*) current=0 ;;
+  *) current=$((10#$rounds)) ;;
+esac
+worktree=$("$HERE/quorum-state" --task "$task" --root "$ROOT" get worktree 2>/dev/null) || worktree=''
+code=$("$HERE/quorum-active-task" --code 2>/dev/null) || code=''
+
+# ticketUrl: ticket.md's first `- **URL:** ` line before its first `## ` line, trimmed, when it is an https URL of at
+# most 2,048 bytes; else empty (null in the data).
+https_url() (
+  LC_ALL=C
+  re='^https://[^[:space:]]+$'
+  [[ $1 =~ $re ]] && [ "${#1}" -le 2048 ]
+)
+url=''
+if [ -f "$DIR/ticket.md" ]; then
+  # shellcheck disable=SC2016  # awk's $0, for awk to expand
+  url=$(awk 'index($0, "## ") == 1 { exit } index($0, "- **URL:** ") == 1 { print substr($0, 12); exit }' "$DIR/ticket.md")
+  url=$(printf '%s' "$url" | LC_ALL=C sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
+  https_url "$url" || url=''
+fi
+
+args=(--arg slug "$task" --argjson current "$current" --arg root "$ROOT" --arg code "$code" --arg worktree "$worktree"
+  --arg ticketUrl "$url")
+input() { # NAME FILE
+  if [ -f "$2" ]; then args+=(--rawfile "$1" "$2"); else args+=(--argjson "$1" null); fi
+}
+input plan "$DIR/plan.md"
+input rd "$DIR/rd.md"
+input ticket "$DIR/ticket.md"
+input files "$DIR/files.tsv"
+n=1
+while [ "$n" -le "$current" ]; do
+  f="$DIR/plan-review/round-$n/survivors.md"
+  if [ -f "$f" ]; then args+=(--rawfile "s$n" "$f"); fi
+  n=$((n + 1))
+done
+# The vendored icons, in sorted order (the glob's): icon I's name is $nI and its text $iI.
+icons=0
+for f in "$TEMPLATES"/vendor/lucide/*.svg; do
+  [ -f "$f" ] || continue
+  name=$(basename "$f" .svg)
+  args+=(--arg "n$icons" "$name" --rawfile "i$icons" "$f")
+  icons=$((icons + 1))
+done
+args+=(--argjson icons "$icons")
+# shellcheck disable=SC2016  # jq's variables, for jq to expand
+data=$(jq -n -r "${args[@]}" '{
+    slug: $slug,
+    current: $current,
+    roots: ([$root, $code, $worktree] | map(select(. != ""))),
+    plan: $plan, rd: $rd, ticket: $ticket, files: $files,
+    survivors: [range(1; $current + 1) as $n | { round: $n, text: ($ARGS.named["s\($n)"] // null) }],
+    icons: [range(0; $icons) as $i | { name: $ARGS.named["n\($i)"], text: $ARGS.named["i\($i)"] }],
+    ticketUrl: (if $ticketUrl == "" then null else $ticketUrl end)
+  } | tojson | split("<") | join("\\u003c")') || fail "can't read the files of $task"
+
+style_hash=$(printf '%s' "$css" | sha256_b64)
+purify_hash=$(sha256_b64 < "$PURIFY")
+marked_hash=$(sha256_b64 < "$MARKED")
+hl_hash=$(printf '%s' "$hl" | sha256_b64)
+module_hash=$(cat "$PLAN_MD" "$PAGE_JS" | sha256_b64)
+csp="default-src 'none'; script-src 'sha256-$purify_hash' 'sha256-$marked_hash' 'sha256-$hl_hash' 'sha256-$module_hash'; style-src 'sha256-$style_hash'; img-src 'none'; base-uri 'none'; form-action 'none'"
+
+if [ -n "$out" ]; then
+  [ ! -d "$out" ] || fail "$out is a folder"
+  target_dir=$(cd "$(dirname "$out")" 2>/dev/null && pwd) || fail "no folder $(dirname "$out") for $out; --out doesn't create one"
+  target="$target_dir/$(basename "$out")"
+else
+  target_dir=$DIR
+  target=$STALE
+fi
+tmp=$(mktemp "$target_dir/.plan.html.XXXXXX" 2>/dev/null) || { tmp=''; fail "can't write in $target_dir"; }
+
+# No byte between a tag and its text, so each hash above is of exactly the element's text. Under set -e, a command
+# here that fails ends the script, and the EXIT trap removes the temporary file.
+{
+  part 1
+  printf '<meta http-equiv="Content-Security-Policy" content="%s">\n' "$csp"
+  part 2
+  printf '<style>%s</style>\n' "$css"
+  part 4
+  printf '<script>'; cat "$PURIFY"; printf '</script>\n'
+  printf '<script>'; cat "$MARKED"; printf '</script>\n'
+  printf '<script>%s</script>\n' "$hl"
+  printf '<script type="application/json" id="plan-data">%s</script>\n' "$data"
+  printf '<script type="module">'; cat "$PLAN_MD" "$PAGE_JS"; printf '</script>\n'
+  part 5
+} > "$tmp"
+# mktemp makes the file 0600; give the page the mode a plain redirect would, so it can be shared or served.
+chmod "$(printf '%o' $((0666 & ~$(umask))))" "$tmp" || fail "can't set the mode of $tmp"
+mv -f "$tmp" "$target" || fail "can't write $target"
+tmp=''
+printf '%s\n' "$target"

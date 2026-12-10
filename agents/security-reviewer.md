@@ -18,6 +18,8 @@ could exploit (a missing authorization check, trusted input, a secret in a log, 
 plan's line and the code it names. Every finding still blocks; the plan changes before anything is built.
 Cite the plan by line, exactly like this, so the finding tooling can check it:
 `[IMPORTANT] .tasks/<slug>/plan.md:14 — Pattern Category: ...`.
+- **Finding IDs:** in plan mode each finding gets an `ID: S<n>` line after its `Security:` line, numbered from 1
+  within your reply: `ID: S1`, `ID: S2`…. Diff and map mode findings carry no ID.
 
 In **map mode** there's no task yet: review `.tasks/map-<slug>/tasks.md`, the tasks a map hands off, with the
 map's `map.md` and the decisions it links. Look for a breakdown an attacker could exploit between merges: a task that

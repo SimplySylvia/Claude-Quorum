@@ -105,17 +105,17 @@ works. This run never halts the task and prints no summary.
    checked with `quorum-report-check triage .tasks/<slug>/blind/early-triage-<n>.md`.
    A second failure of the blind report's check, or of its triage's, doesn't stop this run: go on to sub-step 5,
    which pushes nothing from a report that failed, and run no triage without a blind report that passed its check.
-5. Push every `BLOCKER:` line of the report and every `CAUSED` item of the triage to `pending_findings`, one line
-   each, in section 4's line format (grep them from the files). Nothing else of section 4 applies: a blocked early
-   run never counts toward its halt.
+5. Push every `BLOCKER:` line of the report and every `CAUSED` item of the triage, and no `CAUSED-LOW` item, to
+   `pending_findings`, one line each, in section 4's line format (grep them from the files). Nothing else of
+   section 4 applies: a blocked early run never counts toward its halt.
 6. `quorum-state set early_blind_sha <git rev-parse HEAD>`. Then `quorum-state set early_blind clean` only when
    nothing was pushed and the blind user returned a report (`blind/early-<n>.md` passed `quorum-report-check blind`,
    so it is there, not empty, and has a `Result:` line) and its triage, if one ran, passed
    `quorum-report-check triage`; otherwise `quorum-state set early_blind blocked`, as after a second failure of
    either check. A blind user that crashed or returned nothing gives `blocked` with nothing pushed, so the later
    blind user runs.
-7. `quorum-state log` a block `## Early blind test <n>` with the result, the blockers and the triage counts, and
-   the line `quorum-files record` printed to stderr, if it printed one.
+7. `quorum-state log` a block `## Early blind test <n>` with the result, the blockers and the triage counts, with
+   `CAUSED-LOW` counted separately, and the line `quorum-files record` printed to stderr, if it printed one.
 8. `quorum-state set status IN_REVIEW`, and say the next step is `/quorum:review-loop`: it fixes what was pushed
    first, and its round 1 reviews the build and that fix together.
 
@@ -176,7 +176,8 @@ counted run.**, section 0).
 
 Collect the blocking problems from the files with grep, and show the hand-backs, not the files: every
 `[IMPORTANT]` from the security pass and the accessibility pass, every `BLOCKER:` line from the blind test, and
-every `CAUSED` item from the triage. Other friction doesn't block.
+every `CAUSED` item (not `CAUSED-LOW`) from the triage. Other friction doesn't block: `CAUSED-LOW` items never block
+and never count toward the halt.
 
 - **None:** go to the summary (step 5).
 - **Some, and `blind_runs` is 1:** push each one to `pending_findings` as one line, for example
@@ -189,7 +190,8 @@ every `CAUSED` item from the triage. Other friction doesn't block.
   `/quorum:review-loop` does. Tell the user to run `/quorum:spec-and-eval --redesign <slug>`.
 
 `quorum-state log` a short block for this run either way: the security and accessibility summary lines, the blind
-test result, the blockers, the triage counts, and the line `quorum-files record` printed to stderr, if it printed one.
+test result, the blockers, the triage counts, with `CAUSED-LOW` counted separately, and the line `quorum-files
+record` printed to stderr, if it printed one.
 
 ## 5. Stage 8 summary
 
@@ -216,14 +218,20 @@ test result, the blockers, the triage counts, and the line `quorum-files record`
 4. **Changes:** `git diff --stat <base_sha>..HEAD` and `git log --oneline <base_sha>..HEAD`.
 5. **Verdict:** "Waiting for your review." Name the files most worth a human's time and why. For HIGH, say an
    architectural sign-off is required.
-6. To consider separately: the proof's **Unrequested** code, the triage's RELATED and DATA-GAP items with its follow-up drafts (offer to file
-   them where the user tracks work, and file nothing without a yes), the accessibility pass's "Needs a human"
-   list, and non-blocking review findings.
+6. To consider separately: the proof's **Unrequested** code, the CAUSED-LOW, RELATED and DATA-GAP items and their
+   follow-up drafts from every triage file of the task (`blind/triage-<n>.md` and `blind/early-triage-<n>.md`), not
+   only the newest, grouped by file, each group headed by its file name, latest run first: the `triage-<n>.md` files
+   from the highest `<n>` down, then the `early-triage-<n>.md` files from the highest `<n>` down (numbers compared as
+   numbers); an item that repeats is listed under each file it appears in (offer to file them where the user tracks
+   work, and file nothing without a yes), the accessibility pass's "Needs a human" list, and non-blocking review
+   findings.
 
-After a skipped run the blind report is `blind/early-<n>.md` and the triage is `blind/early-triage-<n>.md`, `<n>` the
-newest early run: item 2 says the later blind user was skipped and names that report, and item 6 takes the RELATED
-and DATA-GAP items and the follow-up drafts from that triage (it exists only when the early report had `FRICTION:`
-lines).
+After a skipped run the blind report is `blind/early-<n>.md`, `<n>` the newest early run: item 2 says the later blind
+user was skipped and names that report, and item 6 takes the CAUSED-LOW, RELATED and DATA-GAP items and their
+follow-up drafts from every triage file of the task, not only the newest, grouped by file, each group headed by its
+file name, latest run first: the `triage-<n>.md` files from the highest `<n>` down, then the `early-triage-<n>.md`
+files from the highest `<n>` down (numbers compared as numbers); an item that repeats is listed under each file it
+appears in (an early triage exists only when its report had `FRICTION:` lines).
 
 Then `quorum-state set status AWAITING-HUMAN` and `quorum-active-task --clear`. Suggest lessons, then
 `/quorum:pr-draft`.

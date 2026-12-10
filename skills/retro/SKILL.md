@@ -43,9 +43,9 @@ session and the tool that failed).
   corrections ("no", "that's wrong", "don't"), read the user messages in the log (`quorum-session path <id>`) and
   note each one in your own words.
 - **Tasks.** `state.md` and its round log (halts, escalations, Stop-hook blocks, rounds used); `quorum-lessons
-  <slug>`; each round's `survivors.md` and the `## Dropped` part of `votes.md`; `blind/triage-*.md` (CAUSED items);
-  `plan.md`'s `## Deviations`; `spec-review/` and what changed after it; `research_decision`; the proofs' FAIL and
-  SKIPPED rows.
+  <slug>`; each round's `survivors.md` and the `## Dropped` part of `votes.md`; `blind/triage-*.md` (its `CAUSED`
+  items, not `CAUSED-LOW`); `plan.md`'s `## Deviations`; `spec-review/` and what changed after it;
+  `research_decision`; the proofs' FAIL and SKIPPED rows.
 - **Maps.** Reopened tickets (`## Earlier answer`), `review/*-feasibility.md`, `tasks-review/round-*/survivors.md`,
   and tasks whose spec had to argue with a decision.
 - **Across the repo.** `quorum-lessons history <slug>`, `quorum-learned-rule audit`, `CLAUDE.md` and `REVIEW.md`,

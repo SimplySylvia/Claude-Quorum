@@ -6,11 +6,14 @@
 // notification, or a toast when it can't be sent). It reads .tasks/, and runs two commands in the
 // background: `gh` for the task's PR, and the plugin's `bin/quorum-map tasks` for the map's task states, which asks
 // git, or GitHub through `gh` when a task records a PR, whether a task merged. The skills and bin/ scripts stay the source of truth.
+// Beside it, the Plan pane shows a PLANNING or BUILDING task's plan: opened at the plan question and from the Plan
+// card's button, closed once the plan is done with. The dashboard's one write is the Plan pane's: on a note's submit,
+// while the task is PLANNING, it writes .tasks/<slug>/plan-notes.md and nothing else.
 
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, Timer } from 'claude-code'
 
-import type { Blind, ChangedFile, Check, FileList, Findings, FindingsView, MapReview, MapTask, MapTaskRun, MapTicket, MapView, Now, OtherTask, PullRequest, QuorumAgent, Review, Reviewer, Round, RoundKept, RunMarker, Section, Snapshot, Stage } from '../../types'
+import type { Blind, ChangedFile, Check, FileList, Findings, FindingsView, MapReview, MapTask, MapTaskRun, MapTicket, MapView, Now, OtherTask, PlanNote, PlanView, PullRequest, QuorumAgent, Review, Reviewer, Round, RoundKept, RunMarker, Section, Snapshot, Stage } from '../../types'
 import {
   GLYPH, ROLE_LABEL, STAGES, branchFromHead, isStaleProof, packedRef, checksNoteFromLog, isPrStage, isReportedPass, parsePr, prDetail, prFromUrl, prNext, count, countFindings, countRequirements, evalRows, expectedProof, isHookActive, joinChecks, parseSpec, requirementState, list, nextStep, parseBlind,
   parseFrontmatter, parseProof, reviewer, roleOf, roundReviewers, scalar, slugFromHead, spendOf, modelMismatches, choiceLabel, normalizePath, isFinished, countPlanSteps, parsePlanSteps, SLICE_AT, stageFor, stages, tokenCount,
@@ -22,11 +25,23 @@ import type { StepLine, TreeChange, TreeEdit, TreePart } from './tree'
 import { isClosed, isFrontier, isHandoffOf, isMapSlug, isSessionId, joinGists, mapPhase, mapStepper, mapWaits, mergedCount, nextStates, nowTicket, parseMapMd, parseTaskStates, parseTasksMd, parseTicket, readyTasks, statesOf, taskDots, taskRow, taskState, ticketOrder, ticketRow, ticketSummary, wrapWhole } from './map'
 import { BUTTON_FRAME, endedText, fitRun, gateNow, parseRunMarker, runCardRows, runCommand, runForms, runToast, runView, stoppedAt, stoppedText, stripControls, waitingText, withSlug } from './run'
 import type { RunTurn } from './run'
+import { coverageOf, criteriaRows, fileHref, fileMark, fitFrame, FRAME_LABEL_WIDTH, frameRows, historyRows, planHeader, plannedFiles, planViewOf, riskRows, stepFindings as planStepFindings, stepList, waveRows } from './plan-view'
+import { parsePlanNotes, setPlanNote } from './plan-md.js'
 
 const PANE = 'quorum-dashboard'
 const COMMAND = 'quorum-dashboard'
+// The Plan pane, a second pane beside the dashboard: the plan of a PLANNING or BUILDING task. It changes only
+// .tasks/<slug>/plan-notes.md, on a note's submit, while the task is PLANNING.
+const PLAN_PANE = 'quorum-plan'
+// The plan skill's approval call: its `metadata.source` and its first question's header (skills/plan/steps.md).
+const APPROVAL_SOURCE = 'quorum-plan-approval'
+const APPROVAL_HEADER = 'Approve plan'
+// The approval frame's marks: a check file it unlocks, an open question, the notes. The mark carries the meaning.
+const FRAME_MARK_COLOR: Record<string, string> = { '!': 'error', '?': 'warning', '✎': 'claude' }
+// The Plan card's hint while the Plan tab is up: the engine adds the tab without showing it, so the person moves to it.
+const PLAN_TAB_HINT = 'Plan tab open: Shift+Tab past ✕ to the Plan tab, then Enter (or click it)'
 // Change a tag when its value's fields change: it declines what an earlier version stored.
-const task = atom({ plugin: 'quorum', key: 'task' } as const, null, { shape: 'task-18' })
+const task = atom({ plugin: 'quorum', key: 'task' } as const, null, { shape: 'task-19' })
 const agents = atom({ plugin: 'quorum', key: 'agents' } as const, [], { shape: 'agents-3' })
 const pr = atom({ plugin: 'quorum', key: 'pr' } as const, null, { shape: 'pr-1' })
 const reviews = atom({ plugin: 'quorum', key: 'reviews' } as const, [], { shape: 'reviews-3' })
@@ -44,6 +59,12 @@ const map = atom({ plugin: 'quorum', key: 'map' } as const, null, { shape: 'map-
 const mapStates = atom({ plugin: 'quorum', key: 'mapstates' } as const, null, { shape: 'mapstates-1' })
 // This session's /quorum:run, as its marker reads (`quorum-run enter` writes it, `leave` removes it); null outside a run.
 const run = atom({ plugin: 'quorum', key: 'run' } as const, null, { shape: 'run-1' })
+// The Plan pane's atom: the slug of the task it was last opened for ('' for none recorded, as after a reload), and the plan
+// on show while the task on show is PLANNING or BUILDING, else null, and `isUp`, whether the pane was last seen placed:
+// a placed open or a refresh's placed listing sets it; a refused or unplaced open, any `ui.close` of the pane, or a
+// refresh that doesn't list it placed clears it; and `notes`, the task's plan-notes.md while it is PLANNING, else [].
+// Its own tag, so the task atom's stays.
+const planTab = atom({ plugin: 'quorum', key: 'plantab' } as const, null, { shape: 'plantab-5' })
 // How long a PR lookup stands before the next refresh asks GitHub again.
 const PR_TTL_MS = 2 * 60 * 1000
 // How long a `quorum-map tasks` attempt stands before the next refresh runs it again.
@@ -56,11 +77,26 @@ const clock = atom({ plugin: 'quorum', key: 'now' } as const, 0)
 let ticker: Timer | null = null
 // The plan step whose files the tree highlights, chosen by a press on its row. Kept in memory only, never stored.
 let selected: { slug: string; n: number } | null = null
+// The Plan pane's note boxes, by `<slug>:step:<n>` or `<slug>:whole`: the text typed and not yet saved, and the
+// message of that box's last failed save, until it saves. Kept in memory only; a session start clears both.
+let noteDrafts: Record<string, string> = {}
+let noteErrors: Record<string, string> = {}
+// The note saves that wrote plan-notes.md, ever: a refresh that read the file before one of them keeps the notes
+// that save left in the planTab atom, not its own older read. Memory only.
+let noteSaves = 0
 // The file being edited (repo-relative), by which agent (null for the main session) and when, kept in memory only.
 // `flash` is the timer that redraws once its highlight is over.
 type Edit = { slug: string; path: string; agentId: string | null; at: number }
 let edit: Edit | null = null
 let flash: Timer | null = null
+// The Plan pane's opens in flight, and how many were ever started. A refresh closes no pane while one is in flight,
+// nor after one started since it looked. Memory only; a session start leaves both.
+let planOpening = 0
+let planOpens = 0
+// Closes of `quorum-plan` seen: bumped by the `ui.close` hook, which hears the person's and other plugins' closes,
+// and by syncPlanPane as it makes its own, which the mod's own hooks don't hear; each bumps it once before the close
+// and once after it takes effect, so a check whose pane list straddles the close sees a change. Memory only.
+let planShuts = 0
 const FLASH_MS = 2500
 // How long an announcement's toast stays. The quiet toasts keep Claude Code's default.
 const ANNOUNCE_TOAST_MS = 15_000
@@ -126,10 +162,11 @@ function clearEdit() {
 }
 
 // Statuses worth interrupting for: the toasts outside a run. In a run `runToast` words three of them (CONVERGED,
-// READY and AWAITING-HUMAN say what the run does next), and a halt or an escalation is announced.
+// READY and AWAITING-HUMAN say what the run does next), and a halt or an escalation is announced. A halt comes from
+// the review loop's round cap, blind test, or Change the spec at plan approval, so its toast names no cause.
 const TOASTS: Record<string, string> = {
   CONVERGED: 'review converged',
-  HALTED: 'HALTED after the round cap; see the post-mortem',
+  HALTED: 'HALTED; see the post-mortem',
   ESCALATED: 'ESCALATED: the Stop-hook checks failed 3 times',
   READY: 'READY for /quorum:pr-draft',
   'AWAITING-HUMAN': 'waiting for your review',
@@ -292,8 +329,12 @@ async function nowFor($: EngineInterface, dir: string, t: Pick<Snapshot, 'stage'
   }
 }
 
+// `out.view` is set to the Plan pane's view while the task is PLANNING or BUILDING, from the texts read here (only
+// ticket.md is read for it alone), and left as it was otherwise; `out.notes` to plan-notes.md's notes while it is
+// PLANNING, else [].
 async function snapshot(
   $: EngineInterface, maxRounds: number, previous: Snapshot | null, session: string,
+  out: { view: PlanView | null; notes: PlanNote[] },
 ): Promise<Snapshot | null> {
   const sessionRoot = await $.session.root()
   const { slug, branch, head, tasksRoot: root } = await activeSlug($, sessionRoot, session)
@@ -317,6 +358,8 @@ async function snapshot(
 
   const dir = `${root}/.tasks/${slug}`
   const rd = (await readOr($, `${dir}/rd.md`)) ?? ''
+  // Null for an empty or blank rd.md.
+  const spec = parseSpec(rd)
   const evalMd = (await readOr($, `${dir}/eval.md`)) ?? ''
   const plan = (await readOr($, `${dir}/plan.md`)) ?? ''
   // proof-final.md is written after the review loop or blind test, so it is the newer one when both exist.
@@ -327,6 +370,10 @@ async function snapshot(
   const files = parseFileList((await readOr($, `${dir}/files.tsv`)) ?? '')
   const codeView = treeOf(histories.code, histories.roots)
   const rereview = await rereviewOf($, dir, files, codeView)
+  if (status === 'PLANNING' || status === 'BUILDING') {
+    out.view = planViewOf({ slug, plan, rd, ticket: await readOr($, `${dir}/ticket.md`), files: files?.files ?? null, requirements: spec?.requirements ?? [], rounds: histories.plan, current: planRounds, roots: histories.roots, html: (await $.fs.exists(`${dir}/plan.html`)) ? `${dir}/plan.html` : null })
+  }
+  out.notes = status === 'PLANNING' ? parsePlanNotes((await readOr($, `${dir}/plan-notes.md`)) ?? '') : []
 
   return {
     slug,
@@ -358,7 +405,7 @@ async function snapshot(
     planReviewRounds: histories.plan.filter(h => h.exists).map(roundOf),
     next: nextStep(status, risk),
     now: await nowFor($, dir, { stage, risk, round, maxRounds, planRounds, blindRuns, codeView, rereview }, rd, histories),
-    spec: parseSpec(rd),
+    spec,
     checks: joinChecks(evalRows(evalMd), proof),
     proof,
     head,
@@ -704,8 +751,10 @@ const seconds = (a: QuorumAgent, now: number) => `${Math.max(0, Math.round(((a.e
 // `o.died`: the read after a main-session turn that ended on an API error or a refusal, announced here in a run.
 async function refresh($: EngineInterface, maxRounds: number, forcePr = false, o: { isStart?: true; isEnter?: true; died?: 'error' | 'refusal' } = {}): Promise<Snapshot | null> {
   const before = await read($, task)
+  const planned: { view: PlanView | null; notes: PlanNote[] } = { view: null, notes: [] }
   const session = await $.session.id().catch(() => '')
-  const after = await snapshot($, maxRounds, before, session)
+  const savesAt = noteSaves
+  const after = await snapshot($, maxRounds, before, session, planned)
   if (edit && (!after || after.slug !== edit.slug || !EDIT_STATUSES.includes(after.status))) clearEdit()
   const sessionRoot = await $.session.root()
   const { tasksRoot } = await gitPaths($, sessionRoot)
@@ -778,6 +827,9 @@ async function refresh($: EngineInterface, maxRounds: number, forcePr = false, o
   await update($, otherTasks, () => elsewhere)
   const named = !after && isSessionId(session) ? await otherSessionSlugs($, tasksRoot, session) : []
   await update($, sessionTasks, () => named)
+  // A save that wrote plan-notes.md after this refresh read it left the newer notes in the atom.
+  await update($, planTab, p => ({ openedFor: p?.openedFor ?? '', view: planned.view, isUp: p?.isUp ?? false, notes: noteSaves !== savesAt && p && p.view?.slug === planned.view?.slug ? p.notes : planned.notes }))
+  void syncPlanPane($, after)
   // In the background, so a slow GitHub never holds up the turn; a failed lookup just leaves the last answer.
   if (after) void lookupPr($, after, forcePr).catch(() => undefined)
   // The same for quorum-map, run again at once when the task on show changes status.
@@ -842,6 +894,42 @@ function redraw($: EngineInterface) {
   } catch {
     // The dashboard only watches: the next redraw shows it.
   }
+}
+
+// Save the Plan pane's note `key` (`step:<n>` or `whole`) of task `slug` as `value`: the dashboard's only write. It
+// reads .tasks/<slug>/plan-notes.md afresh (a read that fails counts as an empty file only when fs.exists then says
+// the file is missing), sets the note with setPlanNote, writes the result when it changed, and keeps the notes it
+// wrote in the planTab atom. Only while the task on show is `slug` at PLANNING. A failure keeps `value` as that box's
+// draft and its message as that box's error, leaving every other box's; a save clears only its own. Never awaited by
+// the Input, and never throws.
+async function saveNote($: EngineInterface, slug: string, key: string, value: string): Promise<void> {
+  const k = `${slug}:${key}`
+  try {
+    const t = await read($, task)
+    const p = await read($, planTab)
+    if (t?.slug !== slug || t.status !== 'PLANNING') throw new Error('the plan no longer waits for approval')
+    const n = /^step:(\d+)$/.exec(key)?.[1]
+    const title = n === undefined || p?.view?.slug !== slug ? '' : (p.view.plan.steps.find(s => s.n === Number(n))?.title ?? '')
+    const { tasksRoot } = await gitPaths($, await $.session.root())
+    const path = `${tasksRoot}/.tasks/${slug}/plan-notes.md`
+    const text = await $.fs.read(path).catch(async (err: unknown) => {
+      if (await $.fs.exists(path)) throw err
+      return ''
+    })
+    const next = setPlanNote(text, { slug, key, title }, value)
+    if (next !== text) {
+      await $.fs.write(path, next)
+      noteSaves++
+    }
+    const notes = parsePlanNotes(next)
+    await update($, planTab, q => (q && q.view?.slug === slug ? { ...q, notes } : q))
+    delete noteDrafts[k]
+    delete noteErrors[k]
+  } catch (err) {
+    noteDrafts[k] = value
+    noteErrors[k] = stripControls(err instanceof Error ? err.message : String(err))
+  }
+  redraw($)
 }
 
 // Announce `text`, without its control characters: a native notification through the person's own channel, and
@@ -946,6 +1034,70 @@ function open($: EngineInterface, focus?: true) {
   return $.ui.open({ id: PANE, title: 'Quorum', ...(focus ? { focus } : {}) })
 }
 
+// Open the Plan pane for task `slug`, with focus, and record the slug. The open comes before any await, so a press's
+// open is the person's, and the slug is written in the same run; the in-flight count drops once the `isUp` mark's
+// write has settled too. A refused or unplaced open clears the mark, and a placed one sets it unless a close of the
+// pane came after the call. It does nothing else. Never awaited by its callers, and never throws.
+async function openPlan($: EngineInterface, slug: string): Promise<void> {
+  planOpening++
+  planOpens++
+  try {
+    const shutsAt = planShuts
+    const opening = $.ui.open({ id: PLAN_PANE, title: 'Plan', focus: true })
+    const written = update($, planTab, p => ({ openedFor: slug, view: p?.view ?? null, isUp: p?.isUp ?? false, notes: p?.notes ?? [] }))
+    const [opened] = await Promise.allSettled([opening, written])
+    const isPlaced = opened.status === 'fulfilled' && opened.value.isPlaced
+    await update($, planTab, p => (p === null ? p : !isPlaced ? { ...p, isUp: false } : planShuts === shutsAt ? { ...p, isUp: true } : p))
+  } catch {
+    // The dashboard only watches: the Plan card's button stays the way in.
+  } finally {
+    planOpening--
+  }
+}
+
+// The plan question: open the Plan pane for a PLANNING task with steps. The mod's only open of its own, so after
+// the person closes it nothing reopens it until the next question. Never awaited by its caller, and never throws.
+async function openPlanAtQuestion($: EngineInterface): Promise<void> {
+  try {
+    const t = await read($, task)
+    if (t && t.status === 'PLANNING' && t.steps.length > 0) await openPlan($, t.slug)
+  } catch {
+    // As openPlan.
+  }
+}
+
+// Close the Plan pane once the plan is done with: when it is up and no task is on show (`t`), the task on show isn't
+// the one it was opened for (none recorded counts as it), or the task is neither PLANNING nor BUILDING. Not while an
+// open is in flight, nor when one started during the awaits: what's judged is read after the last await, and
+// nothing is awaited between that check and the close, so no press lands between them. The recorded slug is
+// cleared only if it is still the one judged, so a press's later write stays; that close also clears the `isUp` mark.
+// Last, it sets the mark from the latest `ui.panes()` answer (placed sets, absent or unplaced clears), unless an
+// open or a close of the pane happened during its awaits. Never awaited, and never throws.
+async function syncPlanPane($: EngineInterface, t: Snapshot | null): Promise<void> {
+  try {
+    if (planOpening > 0) return
+    const gen = planOpens
+    let shut = planShuts
+    let listed = (await $.ui.panes()).find(p => p.id === PLAN_PANE)
+    if (listed) {
+      const judged = (await read($, planTab))?.openedFor ?? ''
+      if (planOpening > 0 || planOpens !== gen) return
+      const isDone = !t || (judged !== '' && judged !== t.slug) || (t.status !== 'PLANNING' && t.status !== 'BUILDING')
+      if (isDone) {
+        planShuts++
+        await $.ui.close({ id: PLAN_PANE })
+        planShuts++
+        await update($, planTab, p => (p && p.openedFor === judged ? { ...p, openedFor: '', isUp: false } : p))
+        shut = planShuts
+        listed = (await $.ui.panes()).find(p => p.id === PLAN_PANE)
+      }
+    }
+    await update($, planTab, p => (p && planOpening === 0 && planOpens === gen && planShuts === shut ? { ...p, isUp: listed?.isPlaced === true } : p))
+  } catch {
+    // A refused close leaves the pane up; the next refresh looks again.
+  }
+}
+
 export const register: Register = (on, options) => {
   const maxRounds = Number(options.max_rounds ?? 3) || 3
   // File type icons in the findings tree: only `nerd`, and only on the terminal (iconsOn).
@@ -955,6 +1107,8 @@ export const register: Register = (on, options) => {
     await $.command.register({ name: COMMAND, description: "Show or hide the Quorum task dashboard" })
     await settleAgents($)
     selected = null
+    noteDrafts = {}
+    noteErrors = {}
     turnNo++
     runTurn = { asking: 0, ended: null, isIdle: false }
     reread?.cancel()
@@ -969,6 +1123,23 @@ export const register: Register = (on, options) => {
     $.ui.status(undefined)
     if ((await refresh($, maxRounds, false, { isStart: true })) || liveReview(await read($, reviews)) || (await read($, map))?.isSession) void open($)
     return next(e)
+  })
+
+  // A close of the Plan pane, whatever its origin (the person's or another plugin's; the mod's own closes don't reach
+  // its own hooks, so syncPlanPane counts those): count it, clear the `isUp` mark, pass the close on, and count it
+  // again once the close has taken effect. A failed write is caught, so the close is never refused or held past it.
+  on('ui.close', { id: PLAN_PANE }, async ($, e, next) => {
+    planShuts++
+    try {
+      await update($, planTab, p => (p && p.isUp ? { ...p, isUp: false } : p))
+    } catch {
+      // The next refresh reads the pane list again.
+    }
+    try {
+      return await next(e)
+    } finally {
+      planShuts++
+    }
   })
 
   on('command.run', { command: COMMAND }, async $ => {
@@ -994,15 +1165,16 @@ export const register: Register = (on, options) => {
   })
 
   // Every status change goes through bin/quorum-state or quorum-active-task, quorum-files records the change, and
-  // quorum-map enters, claims, resolves and leaves a map, and quorum-run enters and leaves a run, so re-read after
-  // those. The dashboard only watches: if one of its hooks fails, the call goes on as if it weren't there.
+  // quorum-map enters, claims, resolves and leaves a map, quorum-run enters and leaves a run, and quorum-render-plan
+  // writes or removes plan.html, which the Plan tab links, so re-read after those. The dashboard only watches: if one
+  // of its hooks fails, the call goes on as if it weren't there.
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
     const ran = await next(e)
     // `gh pr create` or a push can open or change the PR: look it up again now.
     const isPrCommand = /\bgh\s+pr\b|\bgit\s+push\b/.test(e.command)
     // `quorum-run enter` (the run skill's call) enters a run even over a marker that never went.
     const isEnter = /\bquorum-run\s+enter\b/.test(e.command)
-    if (isPrCommand || /quorum-(state|active-task|branch|files|map|run)|\.tasks\//.test(e.command)) await refresh($, maxRounds, isPrCommand, isEnter ? { isEnter: true } : {})
+    if (isPrCommand || /quorum-(state|active-task|branch|files|map|run|render-plan)|\.tasks\//.test(e.command)) await refresh($, maxRounds, isPrCommand, isEnter ? { isEnter: true } : {})
     return ran
   }).catch(($, e, next) => next(e))
 
@@ -1109,8 +1281,9 @@ export const register: Register = (on, options) => {
     const turn = turnNo
     runTurn = { ...runTurn, asking: runTurn.asking + 1 }
     redraw($)
-    // Not awaited: the dialog opens without waiting for the announcement.
+    // Not awaited: the dialog opens without waiting for the announcement, or for the Plan pane.
     void announceWaiting($)
+    void openPlanAtQuestion($)
     try {
       return await next(e)
     } finally {
@@ -1232,6 +1405,307 @@ export const register: Register = (on, options) => {
     )
   })
 
+  // The approval frame: above the plan skill's approval question (its source and its first question's header), while
+  // the task on show is PLANNING with a plan of steps, a summary of that plan with the Plan tab's note count, cut to
+  // the terminal's 12 rows (fitFrame); any other dialog draws as the engine draws it. The dialog is the engine's, so
+  // the matcher names every plugin. It reads its atoms here, so a saved note draws it again. No toast or notice: the
+  // band and announceWaiting already say the plan waits for approval.
+  on('ui.render', { component: 'AskUserQuestion', plugin: '*' }, async ($, e, next) => {
+    const first: unknown = e.props.questions[0]
+    const header = typeof first === 'object' && first !== null ? (first as { header?: unknown }).header : undefined
+    if (e.props.metadataSource !== APPROVAL_SOURCE || header !== APPROVAL_HEADER) return next(e)
+    const t = await read($, task)
+    const tab = await read($, planTab)
+    const v = tab?.view ?? null
+    if (!t || t.status !== 'PLANNING' || t.steps.length === 0 || !v || v.slug !== t.slug || v.plan.steps.length === 0) return next(e)
+    const rows = fitFrame(frameRows(v, { slug: t.slug, risk: t.risk, planRounds: t.planRounds }, tab?.notes ?? []), e.surface)
+    if (rows === null) return next(e)
+    const { Box, Text } = $.ui.resolve(e)
+    const dialog = await next(e)
+    return (
+      <Box flexDirection="column">
+        {rows.map((r, i) => (r.kind === 'title'
+          ? <Text key={`frame:${i}`} bold>{r.text}</Text>
+          : (
+            <Text key={`frame:${i}`}>
+              <Text color={FRAME_MARK_COLOR[r.mark]}>{r.mark || ' '}</Text>
+              {' '}
+              <Text dimColor>{r.label.padEnd(FRAME_LABEL_WIDTH)}</Text>
+              {r.text}
+            </Text>
+          )))}
+        {dialog}
+      </Box>
+    )
+  }).catch(($, e, next) => next(e))
+
+  // The Plan pane: one round box per section, its first row its bold title. Every row is one `planrow:` Box, its
+  // text stripped of control bytes and cut, or wrapped, to the room the box leaves after the row's indent. While the
+  // task on show is PLANNING, a note box ends each open step and the Notes box follows More: a submit saves the note
+  // to plan-notes.md (saveNote), the pane's only write.
+  on('ui.render', { component: 'Pane', requestId: PLAN_PANE }, async ($, e) => {
+    const { Box, Button, Input, Link, Text } = $.ui.resolve(e)
+    const tab = await read($, planTab)
+    const folds = await read($, sections)
+    const t = await read($, task)
+    // The room inside a box's border and padding.
+    const W = Math.max(24, (e.props.bodyColumns ?? 50) - 4)
+    type Look = { bold?: boolean; dimColor?: boolean; color?: string }
+    // A one-line row, cut at its end.
+    const planLine = (key: string, text: string, indent: number, look: Look = {}) => (
+      <Box key={`planrow:${key}`} marginLeft={indent}>
+        <Text bold={look.bold} dimColor={look.dimColor} color={look.color}>{cutEnd(stripControls(text), W - indent)}</Text>
+      </Box>
+    )
+    // Prose: a row per wrapped line, nothing cut.
+    const planProse = (key: string, text: string, indent: number, look: Look = {}) => wrapWhole(stripControls(text), W - indent, W - indent).map((l, j) => (
+      <Box key={`planrow:${key}-${j}`} marginLeft={indent}>
+        <Text bold={look.bold} dimColor={look.dimColor} color={look.color}>{l}</Text>
+      </Box>
+    ))
+    // A fold row, as the map's `sectionRow` draws one: `▸`/`▾` and its text, cut, labelled with that text and its
+    // state in words, pressing to toggle `sections[key]`. `o.drawn` is drawn in place of the text, and `o.labelTail`
+    // ends the label.
+    const planFold = (key: string, text: string, isOpen: boolean, o: { drawn?: string; labelTail?: string } = {}) => {
+      const shown = stripControls(text)
+      return (
+        <Box key={`planrow:${key}`}>
+          <Button key={key} plain hover={{ color: 'claude' }} label={`${shown}, ${isOpen ? 'open' : 'folded'}${o.labelTail ?? ''}`} onPress={() => void update($, sections, f => ({ ...f, [key]: !isOpen }))}>
+            <Text>
+              <Text dimColor>{isOpen ? '▾ ' : '▸ '}</Text>
+              <Text>{cutEnd(stripControls(o.drawn ?? text), W - 2)}</Text>
+            </Text>
+          </Button>
+        </Box>
+      )
+    }
+    // A step's field: its dim label and its prose on one row, wrapped as prose under it.
+    const planField = (key: string, label: string, text: string, indent: number) => wrapWhole(stripControls(`${label}: ${text}`), W - indent, W - indent).map((l, j) => (
+      <Box key={`planrow:${key}-${j}`} marginLeft={indent}>
+        {j === 0 && l.startsWith(`${label}:`) ? [<Text key="label" dimColor>{`${label}:`}</Text>, <Text key="text">{l.slice(label.length + 1)}</Text>] : <Text>{l}</Text>}
+      </Box>
+    ))
+    const v = tab?.view ?? null
+    if (!v || v.plan.steps.length === 0) {
+      return <Box key="plan:empty" borderStyle="round" flexDirection="column" paddingX={1}>{planProse('empty', 'No plan to show yet.', 0)}</Box>
+    }
+    // Notes are taken only while the plan on show waits for approval.
+    const canNote = t?.status === 'PLANNING' && t.slug === v.slug
+    const notes = canNote ? (tab?.notes ?? []) : []
+    const savedNote = (key: string) => notes.find(n => n.key === key)?.text ?? ''
+    // A note box: its Input, holding the box's unsaved text or else its saved note, and while its last save failed,
+    // a row per wrapped line naming the box and the error, in the error colour, `width` wide.
+    const noteInput = (key: string, label: string) => {
+      const k = `${v.slug}:${key}`
+      return (
+        <Input
+          key={key === 'whole' ? 'note-whole' : `note-${key.replace(':', '-')}`}
+          label={label}
+          rows={3}
+          submitLabel="save note"
+          placeholder={`sent to the planner with Revise · saved in .tasks/${v.slug}/plan-notes.md`}
+          value={noteDrafts[k] ?? savedNote(key)}
+          onInput={s => { noteDrafts[k] = s }}
+          onSubmit={s => void saveNote($, v.slug, key, s)}
+        />
+      )
+    }
+    const noteError = (key: string, what: string, width: number) => {
+      const error = noteErrors[`${v.slug}:${key}`]
+      return error === undefined ? [] : wrapWhole(`${what} not saved: ${error}`, width, width)
+    }
+    // The Header: the plan's title, its risk tier and step count, then its items, wrapped only between items.
+    const head = planHeader(v)
+    const isOpen = (section: string) => folds[`${v.slug}:plan:${section}`] === true
+    // The Ticket box: its fields, the link only for an https URL with a copy button beside it (a Link is no focus stop,
+    // so the button is the keyboard's way to the URL; the dashboard's `copy` lives in another hook, so it's written out
+    // here), the summary as plain rows, the criteria folded.
+    const tk = v.ticket
+    const ticketBox = tk ? (() => {
+      const url = tk.url
+      const facts = [tk.id, tk.status, tk.priority === null ? null : `priority ${tk.priority}`].filter((x): x is string => x !== null).join(' · ')
+      const open = isOpen('ticket')
+      return (
+        <Box key="plan:ticket" borderStyle="round" flexDirection="column" paddingX={1}>
+          {planLine('ticket:title-box', 'Ticket', 0, { bold: true })}
+          {facts ? planLine('ticket:facts', facts, 0) : null}
+          {tk.title ? planProse('ticket:title', tk.title, 0) : null}
+          {url !== null
+            ? (
+              <Box key="planrow:ticket:url" flexDirection="row" gap={1}>
+                {/* The 5 is `copy` and the gap before it. */}
+                <Link href={url} label={cutEnd(url, W - 5)} />
+                <Button key="ticket-copy" plain dimColor label="copy ticket link" onPress={press => void $.ui.copy({ text: url, surface: press.surface }).catch(() => undefined)}><Text>copy</Text></Button>
+              </Box>
+            )
+            : planLine('ticket:url', 'no https link', 0, { dimColor: true })}
+          {tk.snapshot ? planLine('ticket:snapshot', `snapshot ${tk.snapshot}`, 0, { dimColor: true }) : null}
+          {tk.summary ? tk.summary.split('\n').flatMap((l, i) => planProse(`ticket:summary-${i}`, l, 0)) : null}
+          {tk.criteria.length > 0 ? planFold(`${v.slug}:plan:ticket`, `${tk.criteria.length} acceptance ${tk.criteria.length === 1 ? 'criterion' : 'criteria'}`, open) : null}
+          {open ? tk.criteria.flatMap(c => planProse(`ticket:${c.id}`, `${c.id} ${c.text}`, 2)) : null}
+        </Box>
+      )
+    })() : null
+    // A step's detail: its fields, files with their files.tsv marks, requirements, code and the current round's
+    // findings on its span.
+    const stepDetail = (s: (typeof v.plan.steps)[number]) => {
+      const at = `step:${s.n}`
+      const fields: [string, string][] = [
+        ['Why', s.why],
+        ['Depends on', s.dependsOn.length === 0 ? 'none' : stepList(s.dependsOn)],
+        ['Commit', s.commit],
+        ['Reuses', s.reuses],
+        ['Convention', s.convention],
+        ['Trade-off', s.tradeOff],
+        ['Kind', s.kind.join(', ')],
+      ]
+      // Tabs are expanded before planLine strips the line, as stripControls drops them.
+      const code = (l: string) => l.replace(/\t/g, '    ')
+      const block = s.diff
+        ? [planLine(`${at}:diff`, `Diff: ${s.diff.path}`, 2, { dimColor: true }), ...s.diff.code.map((l, i) => {
+            const line = code(l)
+            const look = line.startsWith('-') ? { color: 'error' } : line.startsWith('+') ? { color: 'success' } : {}
+            return planLine(`${at}:diff-${i}`, /^[-+ ]/.test(line) ? line : ` ${line}`, 4, look)
+          })]
+        : s.sketch
+          ? [planLine(`${at}:sketch`, 'Sketch:', 2, { dimColor: true }), ...s.sketch.code.map((l, i) => planLine(`${at}:sketch-${i}`, ` ${code(l)}`, 4))]
+          : []
+      return [
+        ...fields.filter(([, text]) => text !== '').flatMap(([label, text]) => planField(`${at}:${label}`, label, text, 2)),
+        ...s.files.map(f => planLine(`${at}:file:${f.path}`, [fileMark(f.path, v.files), f.path].filter(Boolean).join(' '), 2)),
+        s.requirements.length > 0 ? planLine(`${at}:reqs`, `Reqs ${s.requirements.join(', ')}`, 2) : null,
+        ...block,
+        ...planStepFindings(v, s).flatMap((f, i) => planProse(`${at}:finding-${i}`, `${f.tag}${f.id ? ` ${f.id}` : ''}: ${f.title}`, 2)),
+        canNote
+          ? (
+            <Box key={`planrow:${at}:note`} flexDirection="column" marginLeft={2}>
+              {noteInput(at, `Note on step ${s.n}`)}
+              {noteError(at, `note on step ${s.n}`, W - 2).map((l, j) => <Text key={`error-${j}`} color="error">{l}</Text>)}
+            </Box>
+          )
+          : null,
+      ]
+    }
+    // The plan box: the approach (each of its lines, so a sub-bullet or later paragraph starts a row), the build waves
+    // under the row that says what a wave is, and a fold per step.
+    const waves = waveRows(v)
+    const planBox = (
+      <Box key="plan:plan" borderStyle="round" flexDirection="column" paddingX={1}>
+        {planLine('plan:title', 'The plan', 0, { bold: true })}
+        {v.plan.approach.split('\n').filter(l => l.trim() !== '').flatMap((l, i) => planProse(`plan:approach-${i}`, l, 0))}
+        {waves.length > 0 ? planProse('plan:waves', 'steps in one wave share no files and wait on no step in it', 0, { dimColor: true }) : null}
+        {waves.map((w, i) => planLine(`plan:wave-${i}`, w, 0))}
+        {v.plan.steps.flatMap(s => {
+          const open = isOpen(`step:${s.n}`)
+          const marked = savedNote(`step:${s.n}`) !== '' ? { drawn: `${s.n}. ✎ ${s.title}`, labelTail: ', has a note' } : {}
+          return [planFold(`${v.slug}:plan:step:${s.n}`, `${s.n}. ${s.title}`, open, marked), ...(open ? stepDetail(s) : [])]
+        })}
+      </Box>
+    )
+    // The Criteria table: a ticket's criteria with their requirements and steps, or a row per requirement.
+    const crit = criteriaRows(v)
+    const coverage = coverageOf(v)
+    const reqLine = (r: string) => {
+      const steps = coverage.find(c => c.n === /^\d+/.exec(r)?.[0])?.steps ?? []
+      const waits = [...new Set(v.plan.steps.filter(s => steps.includes(s.n)).flatMap(s => s.dependsOn))].sort((a, b) => a - b)
+      return `req ${r} · ${stepList(steps)}${waits.length > 0 ? ` · wait on ${stepList(waits)}` : ''}`
+    }
+    const criteriaBox = crit.length > 0 ? (
+      <Box key="plan:criteria" borderStyle="round" flexDirection="column" paddingX={1}>
+        {planLine('crit:title', 'Criteria', 0, { bold: true })}
+        {crit.flatMap((c, i) => {
+          if (c.mark === '✓') {
+            const open = isOpen(`crit:${c.id}`)
+            return [
+              planFold(`${v.slug}:plan:crit:${c.id}`, `✓ ${c.id}  req ${c.reqs.join(', ')} · ${stepList(c.steps)}`, open),
+              ...(open ? [...(c.text ? planProse(`crit:${c.id}:text`, c.text, 2) : []), ...c.reqs.map(r => planLine(`crit:${c.id}:req:${r}`, reqLine(r), 2))] : []),
+            ]
+          }
+          if (c.mark === '−') return planProse(`crit:${c.id}`, `− ${c.id}  left out: ${c.leftOut}`, 0)
+          const n = c.reqs[0] ?? ''
+          return planProse(`crit:req-${i}`, c.mark === '!' ? `! req ${n} · no step names it · ${c.text}` : `req ${n} · ${stepList(c.steps)} · ${c.text}`, 0)
+        })}
+      </Box>
+    ) : null
+    // Decide: each open question with its recommended answer, as prose.
+    const decideBox = v.plan.decide.length > 0 ? (
+      <Box key="plan:decide" borderStyle="round" flexDirection="column" paddingX={1}>
+        {planLine('decide:title', 'Decide', 0, { bold: true })}
+        {v.plan.decide.flatMap((d, i) => planProse(`decide:${i}`, d.recommended ? `${d.question} (recommended: ${d.recommended})` : d.question, 0))}
+      </Box>
+    ) : null
+    // Top risks: the first three, each with a dim row naming the steps its trailing `(step N)` names.
+    const risks = riskRows(v)
+    const risksBox = risks.length > 0 ? (
+      <Box key="plan:risks" borderStyle="round" flexDirection="column" paddingX={1}>
+        {planLine('risks:title', 'Top risks', 0, { bold: true })}
+        {risks.flatMap((r, i) => [...planProse(`risks:${i}`, r.text, 0), ...(r.steps.length > 0 ? [planLine(`risks:${i}:steps`, stepList(r.steps), 2, { dimColor: true })] : [])])}
+      </Box>
+    ) : null
+    // More: a fold per section with content, each opening to its rows.
+    const planned = plannedFiles(v)
+    const bullets = (section: string, list: string[]) => () => list.flatMap((t, i) => planProse(`more:${section}-${i}`, `· ${t}`, 2))
+    const history = historyRows(v)
+    const moreFolds: [string, string, boolean, () => ReturnType<typeof planLine>[]][] = [
+      ['files', `Files (${planned.length})`, planned.length > 0, () => planned.map(f => planLine(`more:file:${f.path}`, [fileMark(f.path, v.files), f.path].filter(Boolean).join(' '), 2))],
+      ['docs', 'Docs', v.plan.docs.length > 0, bullets('docs', v.plan.docs)],
+      ['accessibility', 'Accessibility', v.plan.accessibility.length > 0, bullets('accessibility', v.plan.accessibility)],
+      ['security', 'Security', v.plan.security.length > 0, bullets('security', v.plan.security)],
+      ['lessons', 'Lessons', v.plan.lessons.length > 0, bullets('lessons', v.plan.lessons)],
+      ['history', 'History', history.length > 0, () => history.flatMap((h, i) => (h.kind === 'changes'
+        ? [planLine(`more:history-${i}`, h.text, 2, { bold: true })]
+        : planProse(`more:history-${i}`, h.kind === 'bullet' ? `· ${h.text}` : h.text, 2)))],
+    ]
+    const shownFolds = moreFolds.filter(([, , has]) => has)
+    const moreBox = shownFolds.length > 0 ? (
+      <Box key="plan:more" borderStyle="round" flexDirection="column" paddingX={1}>
+        {planLine('more:title', 'More', 0, { bold: true })}
+        {shownFolds.flatMap(([section, title, , rows]) => {
+          const open = isOpen(section)
+          return [planFold(`${v.slug}:plan:${section}`, title, open), ...(open ? rows() : [])]
+        })}
+      </Box>
+    ) : null
+    // Notes: how many notes wait for the planner, and the note on the whole plan.
+    const notesBox = canNote ? (
+      <Box key="plan:notes" borderStyle="round" flexDirection="column" paddingX={1}>
+        {planLine('notes:title', 'Notes', 0, { bold: true })}
+        {planLine('notes:count', notes.length === 0 ? 'no notes yet' : `✎ ${plural(notes.length, 'note')} pending`, 0)}
+        {noteInput('whole', 'Note on the whole plan')}
+        {noteError('whole', 'note on the whole plan', W).map((l, j) => planLine(`notes:error-${j}`, l, 0, { color: 'error' }))}
+      </Box>
+    ) : null
+    const items = head.items.map((item, i) => glue(i === 0 ? item : `· ${item}`)).join(' ')
+    // plan.html's link while the page exists, with a copy button beside it, as the Ticket box's link has (a Link is no
+    // focus stop); the label is the short fixed `plan.html`, so the button is never pushed out of the row.
+    const html = v.html
+    return (
+      <Box flexDirection="column" gap={1}>
+        <Box key="plan:header" borderStyle="round" flexDirection="column" paddingX={1}>
+          {planLine('header:title', v.plan.title || v.slug, 0, { bold: true })}
+          {planLine('header:line', head.line, 0)}
+          {items ? wrap(items, W, W).map((l, j) => planLine(`header:items-${j}`, l, 0)) : null}
+          {html !== null
+            ? (
+              <Box key="planrow:header:html" flexDirection="row" gap={1}>
+                {/* The 5 is `copy` and the gap before it. */}
+                <Link href={fileHref(html)} label={cutEnd('plan.html', W - 5)} />
+                <Button key="plan-html-copy" plain dimColor label="copy plan.html path" onPress={press => void $.ui.copy({ text: html, surface: press.surface }).catch(() => undefined)}><Text>copy</Text></Button>
+              </Box>
+            )
+            : null}
+        </Box>
+        {ticketBox}
+        {planBox}
+        {criteriaBox}
+        {decideBox}
+        {risksBox}
+        {moreBox}
+        {notesBox}
+      </Box>
+    )
+  })
+
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Button, Link, Text } = $.ui.resolve(e)
     const t = await read($, task)
@@ -1242,6 +1716,7 @@ export const register: Register = (on, options) => {
     const folds = await read($, sections)
     const m = await read($, map)
     const ms = await read($, mapStates)
+    const tab = await read($, planTab)
     await read($, clock) // redraw on each tick
     const clockNow = await $.clock.now()
 
@@ -1370,13 +1845,21 @@ export const register: Register = (on, options) => {
     // A blind run's rows: the blind user, then the accessibility, security and triage reports. In the blind-test
     // stage a report not written yet shows while its agent runs. At the handoff nothing runs: the blind user and
     // triage rows always show, as `no report` when their file is missing, and the other two only when written.
-    const blindRows = (b: Blind, atHandoff: boolean) => {
+    // `width`: the rows' columns. The triage's CAUSED-LOW note goes beside its detail when it fits after the line's
+    // mark and padded label (24 columns), else on its own dim line under it, so the pane's width never cuts it away.
+    const blindRows = (b: Blind, atHandoff: boolean, width: number) => {
       const blindLabel = ROLE_LABEL.blind ?? 'Blind user'
       const triageLabel = ROLE_LABEL.triage ?? 'triage'
       const running = atHandoff ? undefined : runningAs('blind')
       const report = (role: string, important: number | null, detail: (k: number) => string) => atHandoff
         ? important === null ? null : line(role, 'done', ROLE_LABEL[role] ?? role, detail(important), important > 0)
         : reportLine(role, important, detail)
+      const caused = (k: number) => k ? `${plural(k, 'item')} caused by this change` : 'nothing caused by this change'
+      const lowNote = b.low ? `${b.low} low, not blocking` : ''
+      const isLowBeside = b.caused !== null && lowNote !== '' && cellWidth(`${caused(b.caused)} · ${lowNote}`) <= width - 24
+      const triage = atHandoff && b.caused === null
+        ? line('triage', 'waiting', triageLabel, 'no report')
+        : report('triage', b.caused, k => caused(k) + (isLowBeside ? ` · ${lowNote}` : ''))
       return [
         b.result
           ? line('blind', 'done', blindLabel, `${b.result === 'REACHED' ? 'reached the goal' : 'did not reach the goal'} · ${plural(b.blockers, 'blocker')} · ${b.friction} friction`, b.result !== 'REACHED' || b.blockers > 0)
@@ -1387,9 +1870,8 @@ export const register: Register = (on, options) => {
               : line('blind', 'waiting', blindLabel, 'waiting'),
         report('a11y', b.a11y, k => k ? `${k} IMPORTANT` : 'clean'),
         report('security', b.security, k => k ? `${k} IMPORTANT` : 'clean'),
-        atHandoff && b.caused === null
-          ? line('triage', 'waiting', triageLabel, 'no report')
-          : report('triage', b.caused, k => k ? `${plural(k, 'item')} caused by this change` : 'nothing caused by this change'),
+        triage,
+        b.caused !== null && lowNote !== '' && !isLowBeside ? <Text key="triage-low" dimColor wrap="truncate-end">  {lowNote}</Text> : null,
       ]
     }
 
@@ -1782,7 +2264,8 @@ export const register: Register = (on, options) => {
     // The recorded change as the tree joins it: `rows` of it, against the plan's steps. Null without a list.
     const changeOf = (rows: ChangedFile[], rereview: string[]): TreeChange | null =>
       t.files ? { files: rows, hasPlan: t.planSteps > 0, ...stepProgress(t), rereview } : null
-    // Plan: the planned files. Build, Review, and HALTED: the whole change, with the Build header until a round votes.
+    // Plan, and a task halted at plan approval (which sits on Plan): the planned files. Build, Review, and HALTED after
+    // the review loop or blind test: the whole change, with the Build header until a round votes.
     const planChange = changeOf((t.files?.files ?? []).filter(f => f.steps.length > 0), [])
     const codeChange = changeOf(t.files?.files ?? [], t.rereview)
     const buildHeader = codeChange ? changeHeader('build', codeChange, t.planSteps) : undefined
@@ -1836,9 +2319,13 @@ export const register: Register = (on, options) => {
     // At the PR handoff, the last blind run folds to one row whose summary leads with what made it not clean; it
     // opens by itself while not clean, to the rows the blind-test stage showed, and the choice is kept per task.
     const blindKey = `${t.slug}:blind`
+    // When the whole text doesn't fit, the row shows it without the CAUSED-LOW count, and folded, the count goes on
+    // its own dim line under the row; open, the triage line under it carries the count.
     const blindRow = (b: Blind) => {
       const summary = blindSummary(b)
       const isOpen = folds[blindKey] ?? !summary.isClean
+      const room = treeWidth - 14
+      const isLowCut = summary.text !== summary.head && cellWidth(summary.text) > room
       return (
         <Box key={`${blindKey}-row`} flexDirection="column">
           <Button
@@ -1852,10 +2339,11 @@ export const register: Register = (on, options) => {
               <Text dimColor>{isOpen ? '▾ ' : '▸ '}</Text>
               <Text bold>Blind test</Text>
               <Text>  </Text>
-              <Text color={summary.isClean ? 'success' : 'warning'}>{cutEnd(summary.text, treeWidth - 14)}</Text>
+              <Text color={summary.isClean ? 'success' : 'warning'}>{cutEnd(isLowCut ? summary.head : summary.text, room)}</Text>
             </Text>
           </Button>
-          {isOpen ? <Box flexDirection="column" marginLeft={2}>{blindRows(b, true)}</Box> : null}
+          {isLowCut && !isOpen ? <Text key={`${blindKey}-low`} dimColor wrap="truncate-end">  {b.low} low, not blocking</Text> : null}
+          {isOpen ? <Box flexDirection="column" marginLeft={2}>{blindRows(b, true, treeWidth - 2)}</Box> : null}
         </Box>
       )
     }
@@ -1906,7 +2394,11 @@ export const register: Register = (on, options) => {
       if (!isFolding) {
         return (
           <Box key={`${t.slug}:steps-list`} flexDirection="column">
-            <Text bold>Plan steps</Text>
+            <Box flexDirection="row" gap={2}>
+              <Text bold>Plan steps</Text>
+              <Button key="plan-open" label="Plan" onPress={() => void openPlan($, t.slug)} />
+            </Box>
+            {tab?.isUp === true ? wrapWhole(PLAN_TAB_HINT, treeWidth, treeWidth).map((line, j) => <Box key={`plan-tab-hint-${j}`}><Text dimColor>{line}</Text></Box>) : null}
             {hint}
             {rows}
           </Box>
@@ -2120,7 +2612,7 @@ export const register: Register = (on, options) => {
         )}
         {n.kind === 'blind' && (
           <Box flexDirection="column">
-            {blindRows(n.blind, false)}
+            {blindRows(n.blind, false, treeWidth)}
             {/* HALTED after a blind run: the Review tree, unfolded, under the blind test's rows. */}
             {stepsPart({ isPressable: t.files !== null, filesKey: t.status !== 'HALTED' && filesRow ? filesKey : undefined })}
             {t.status === 'HALTED' && codeChange ? codeTree(t.codeView) : filesRow}

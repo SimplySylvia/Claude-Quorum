@@ -1,0 +1,522 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- quorum:csp -->
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plan</title>
+<!--
+  The template of a task's plan.html. bin/quorum-render-plan prints it line by line, with the page's
+  CSP meta element in place of the quorum:csp line, this style element with its text unchanged, and in place
+  of the quorum:scripts line: DOMPurify, marked, the vendored highlight.js wrapped into one classic script, the
+  task's files as one JSON block (id plan-data) and a module holding hooks/dashboard/plan-md.js then plan-page.js.
+  Each marker, the style tag and its end tag stay alone on their lines. Every colour is a custom property in :root, named --fg-* (text), --bg-* (backgrounds) or --border-*
+  (focus and control borders), so the bats contrast case checks every pair.
+-->
+<style>
+:root {
+  color-scheme: dark;
+  --bg-page: #0f1115;
+  --bg-card: #171a20;
+  --bg-code: #1d2128;
+  --fg-text: #e6e8eb;
+  --fg-muted: #a3aab3;
+  --fg-link: #8ab4f8;
+  --fg-code: #e8c78f;
+  --border-control: #7d8590;
+  --border-focus: #8ab4f8;
+  --border-parallel: #6cb6ff;
+  --fg-kind-frontend: #c58af9;
+  --fg-kind-backend: #56b6c2;
+  --fg-kind-data: #f78c6c;
+  --fg-kind-ci: #e8b04b;
+  --fg-kind-docs: #9aa4ae;
+  --fg-kind-other: #b0b7c3;
+  --fg-hl-keyword: #ff7b72;
+  --fg-hl-string: #a5d6ff;
+  --fg-hl-number: #79c0ff;
+  --fg-hl-comment: #8b949e;
+  --fg-hl-title: #d2a8ff;
+  --fg-hl-meta: #f2cc8f;
+  --fg-hl-type: #ffa657;
+  --fg-hl-tag: #7ee787;
+  --fg-pre: #e6edf3;
+  --fg-diff-add: #aff5b4;
+  --fg-diff-del: #ffd8d3;
+  --fg-diff-hunk: #79c0ff;
+  --fg-diff-ctx: #c9d1d9;
+  /* The signed-off mockup's palette (.tasks/plan-page-mockup-fidelity/mockup.html, :72-215). Its rgba and color-mix
+     fills are flattened over --bg-card; a colour failing the contrast case keeps its HSL hue and saturation and steps
+     its lightness 1 point at a time until it passes, its mockup value named beside it. */
+  --bg-pre: #0b0d10;
+  --bg-lit: #172235;
+  --bg-diff-add: #112719; /* mockup rgba(46,160,67,.18) over --bg-pre */
+  --bg-diff-del: #36191a; /* mockup rgba(248,81,73,.18) over --bg-pre */
+  --bg-blue: #111b2a;
+  --bg-amber: #241d10;
+  --bg-red: #2a1414;
+  --bg-green: #11221a;
+  --bg-badge: #272b33; /* mockup #2b3039 */
+  --bg-group: #161b23;
+  --bg-lane-a: #1a1e24;
+  --bg-lane-b: #15181d;
+  --bg-wave: #1c1f25;
+  --bg-wave-parallel: #1d242f;
+  --bg-tint-frontend: #272434;
+  --bg-tint-backend: #1d282f;
+  --bg-tint-data: #2b2427;
+  --bg-tint-ci: #2a2824;
+  --bg-tint-docs: #23262d;
+  --bg-tint-other: #25282f;
+  --bg-band-frontend: #282536;
+  --bg-band-backend: #1d2a30;
+  --fg-blue: #9cc3ff;
+  --fg-amber: #f2cc8f;
+  --fg-red: #ff8a80;
+  --fg-green: #8fe39a;
+  --fg-red-soft: #ffb4ab;
+  --border-line: #687488; /* mockup #2a2f37 */
+  --border-blue: #4574ba; /* mockup #2f4f7f */
+  --border-amber: #92712c; /* mockup #6b5320 */
+  --border-red: #bf5353; /* mockup #7a2d2d */
+  --border-green: #3d8449; /* mockup #2b5e34 */
+  --border-dashed: #6a7484; /* mockup #4a515c */
+  --border-ticket: #8ab4f8;
+  --border-focus-strong: #ffffff;
+  --border-arrow: #7d8590;
+  --border-arrow-cross: #d7dce2;
+  --border-pill: #677588; /* mockup #2f353e */
+  --fg-pill: #c3c9d1;
+  --fg-pill-cross: #ffffff;
+}
+* { box-sizing: border-box; }
+html { background: var(--bg-page); color: var(--fg-text); }
+body { margin: 0 auto; max-width: 90rem; padding: 1.5rem 1rem 3rem; font: 15px/1.6 -apple-system, system-ui, sans-serif; }
+h1 { font-size: 30px; line-height: 1.25; margin: 0 0 12px; }
+a { color: var(--fg-link); }
+code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.875rem; }
+code { color: var(--fg-code); background: var(--bg-code); border-radius: 4px; padding: 0 0.25rem; }
+pre { background: var(--bg-code); border-radius: 6px; padding: 0.75rem 1rem; overflow-x: auto; }
+pre code { padding: 0; }
+pre { overflow-wrap: normal; }
+.scroll { overflow-x: auto; }
+body { overflow-wrap: anywhere; }
+h2 { font-size: 18px; font-weight: 600; line-height: 1.3; margin: 0; }
+h3 { font-size: 1.125rem; line-height: 1.35; margin: 0; }
+summary h2, summary h3 { display: inline; }
+summary { cursor: pointer; list-style: none; }
+summary::-webkit-details-marker { display: none; }
+summary::before { content: "›" / ""; display: inline-block; width: 14px; margin-right: 8px; color: var(--fg-muted); font-size: 18px; line-height: 1; transition: transform 0.2s ease; }
+details[open] > summary::before { transform: rotate(90deg); }
+details { margin: 0.75rem 0; }
+.line { color: var(--fg-muted); margin: 0 0 0.5rem; }
+.label { color: var(--fg-muted); font-weight: 600; margin: 0.75rem 0 0.25rem; }
+.muted { color: var(--fg-muted); }
+.eyebrow { font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--fg-muted); margin: 0 0 4px; }
+.revised { font-size: 13.5px; color: var(--fg-muted); margin: 0 0 12px; }
+.pills { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; margin: 0 0 24px; padding: 0; }
+.pills li { font-size: 13px; border-radius: 999px; padding: 2px 12px; border: 1px solid var(--border-line); background: var(--bg-card); color: var(--fg-muted); }
+.pills b { font-weight: 600; color: var(--fg-text); }
+.pills a { color: var(--fg-muted); text-decoration: none; }
+.pills [data-icon] { color: var(--fg-muted); margin-right: 2px; }
+.pills li.warn { border-color: var(--border-amber); background: var(--bg-amber); color: var(--fg-amber); }
+.pills li.warn a, .pills li.warn b, .pills li.warn [data-icon] { color: var(--fg-amber); }
+.pills b.risk-low { color: var(--fg-green); }
+.pills b.risk-medium { color: var(--fg-amber); }
+.pills b.risk-high { color: var(--fg-red); }
+h2 > [data-icon] { color: var(--fg-muted); margin-right: 8px; }
+h2 > [data-icon] svg { width: 18px; height: 18px; vertical-align: -3px; }
+.tag { font-size: 12px; border-radius: 999px; padding: 1px 8px; border: 1px solid var(--border-line); color: var(--fg-muted); background: var(--bg-code); white-space: nowrap; }
+.tag.blue { border-color: var(--border-blue); color: var(--fg-blue); background: var(--bg-blue); }
+.tag.amber { border-color: var(--border-amber); color: var(--fg-amber); background: var(--bg-amber); }
+.tag.red { border-color: var(--border-red); color: var(--fg-red-soft); background: var(--bg-red); }
+.tag.kind { color: var(--k); border-color: currentColor; background: transparent; }
+.callout { border-radius: 10px; padding: 16px 20px; margin: 0 0 16px; border: 1px solid; }
+.callout.plain { background: var(--bg-card); border-color: var(--border-line); }
+.callout.blue { background: var(--bg-blue); border-color: var(--border-blue); }
+.callout.amber { background: var(--bg-amber); border-color: var(--border-amber); }
+.callout h3 { margin: 0 0 8px; font-size: 15px; }
+.callout ul, .callout ol { margin: 0; padding-left: 20px; max-width: 80ch; }
+.callout li + li { margin-top: 4px; }
+.callout > :first-child { margin-top: 0; }
+.callout > :last-child { margin-bottom: 0; }
+.card { background: var(--bg-card); border: 1px solid var(--border-control); border-radius: 8px; padding: 0.75rem 1rem; }
+/* The ticket card (mockup.html:180-190, :231-236, :338): the link floats at the top right, first in the DOM so Tab
+   reaches it first. The summary is a flex box, so it narrows beside the float; the opened body starts below it and
+   spans the whole card, as the mockup's criteria table does. Under 36rem the link sits above the details. */
+.ticket-card { display: flow-root; margin: 0 0 16px; padding: 12px 18px; border-color: var(--border-line); border-left: 4px solid var(--border-ticket); border-radius: 12px; }
+.ticket-card > details { margin: 0; }
+.ticket-card > .ticket-open { float: right; margin: 0 0 8px 12px; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--bg-page); background: var(--fg-link); border-radius: 6px; padding: 4px 12px; text-decoration: none; white-space: nowrap; }
+.ticket-card > .ticket-open:focus-visible { outline-style: solid; outline-width: 2px; outline-color: var(--border-focus-strong); outline-offset: 2px; }
+#ticket > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+#ticket > summary > h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; flex: 1 1 0; min-width: min(100%, 12rem); }
+#ticket .tid { font: 600 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--fg-link); }
+#ticket .tid [data-icon] { margin-right: 6px; }
+#ticket .ttitle { font-size: 17px; font-weight: 600; }
+#ticket .tbody { padding: 12px 0 2px 26px; }
+#ticket .tmeta { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; font-size: 13px; color: var(--fg-muted); }
+#ticket .summary { max-width: 80ch; margin: 10px 0 12px; }
+.ac { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border-line); }
+.ac li { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 12px; align-items: baseline; padding: 8px 0; border-bottom: 1px solid var(--border-line); font-size: 14px; }
+.ac .acn { color: var(--fg-muted); font: 600 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.ac .tags { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: 30ch; }
+.ac a.tag { text-decoration: none; }
+.ac .left-out { color: var(--fg-muted); font-size: 13px; }
+@media (max-width: 36rem) {
+  .ticket-card > .ticket-open { float: none; display: flex; width: fit-content; margin: 0 0 8px; }
+  .ac li { grid-template-columns: 28px minmax(0, 1fr); }
+  .ac .tags { grid-column: 2; justify-content: flex-start; }
+}
+.summary { white-space: pre-line; }
+/* Section spacing (mockup.html:89, :221-224, :238, :256, :283): The plan 32px below the header, its h2 16px above
+   its callout; Design a fold 32px below, its summary padded 6px and 12px above its body; Build waves a sub fold under
+   it, padded 4px and 10px above its body, 16px above the steps. */
+#plan { margin: 32px 0 1.5rem; }
+#plan > h2 { margin: 0 0 16px; }
+#design { margin: 32px 0 0; }
+#design > summary { padding: 6px 0; margin-bottom: 12px; }
+#waves { margin: 0 0 16px; }
+#waves > summary { padding: 4px 0; margin-bottom: 10px; }
+.md > :first-child { margin-top: 0.5rem; }
+/* Code colours (mockup.html:60-63, :155): a Diff's every line a band across its box, an added line on a green tint and a
+   removed one on a red tint, a hunk line blue and the rest light grey; a Sketch's keywords, strings, comments and
+   numbers, function names purple, types and class names orange, tags and keys green, literals blue. Params, variables
+   and properties keep the code's base colour. */
+/* A code box pads its pre, not itself, so a band's 16px bleed fills the pre's padding, inside the box its overflow clips. */
+pre .add, pre .del, pre .hunk, pre .ctx { display: inline-block; width: calc(100% + 32px); margin: 0 -16px; padding: 0 16px; }
+pre .add { color: var(--fg-diff-add); background: var(--bg-diff-add); }
+pre .del { color: var(--fg-diff-del); background: var(--bg-diff-del); }
+pre .hunk { color: var(--fg-diff-hunk); }
+pre .ctx { color: var(--fg-diff-ctx); }
+.hljs-keyword { color: var(--fg-hl-keyword); }
+.hljs-string { color: var(--fg-hl-string); }
+.hljs-number, .hljs-literal { color: var(--fg-hl-number); }
+.hljs-comment { color: var(--fg-hl-comment); font-style: italic; }
+.hljs-title, .hljs-title.function_ { color: var(--fg-hl-title); }
+.hljs-type, .hljs-title.class_, .hljs-built_in { color: var(--fg-hl-type); }
+.hljs-tag, .hljs-name, .hljs-attr { color: var(--fg-hl-tag); }
+.hljs-meta { color: var(--fg-hl-meta); }
+.k-frontend { --k: var(--fg-kind-frontend); --tint: var(--bg-tint-frontend); }
+.k-backend { --k: var(--fg-kind-backend); --tint: var(--bg-tint-backend); }
+.k-data { --k: var(--fg-kind-data); --tint: var(--bg-tint-data); }
+.k-ci { --k: var(--fg-kind-ci); --tint: var(--bg-tint-ci); }
+.k-docs { --k: var(--fg-kind-docs); --tint: var(--bg-tint-docs); }
+.k-other { --k: var(--fg-kind-other); --tint: var(--bg-tint-other); }
+.kind { white-space: nowrap; }
+.kind [data-icon] { color: var(--k); margin-right: 0.25em; }
+[data-icon] svg { width: 1em; height: 1em; vertical-align: -0.125em; }
+/* The charts (mockup.html:118-122, :281, :926-1012): a card around a region that scrolls past the svg's 70% floor;
+   boxes edged and striped in their kind's colour, or the gradient --paint names; neutral arrows, lighter and wider
+   across lanes, with marker heads and their labels in pills. */
+.subh { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; color: var(--fg-muted); text-transform: uppercase; letter-spacing: 0.06em; margin: 8px 0 10px; }
+.chart-card { background: var(--bg-card); border: 1px solid var(--border-line); border-radius: 12px; padding: 16px; margin: 0 0 20px; }
+.chart { display: block; max-width: 100%; height: auto; }
+.chart text { fill: var(--fg-text); font: 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.chart .lane .band { fill: var(--bg-lane-a); }
+.chart .lane.alt .band { fill: var(--bg-lane-b); }
+.chart .lane .stripe { fill: var(--k); }
+.chart .lane-name { fill: var(--k); font: 700 13px -apple-system, system-ui, sans-serif; }
+.chart .box { fill: var(--bg-code); stroke: var(--paint, var(--k)); stroke-width: 1.5; }
+.chart .node .stripe { fill: var(--paint, var(--k)); }
+.chart stop { stop-color: var(--k); }
+.chart .existing .box { stroke-dasharray: 5 4; }
+.chart .mark { fill: var(--fg-muted); }
+.chart .edge path { fill: none; stroke: var(--border-arrow); stroke-width: 1.6; stroke-linecap: round; }
+.chart .edge.cross path { stroke: var(--border-arrow-cross); stroke-width: 2; }
+.chart marker path { fill: var(--border-arrow); }
+.chart marker.cross path { fill: var(--border-arrow-cross); }
+.chart .label-pill rect { fill: var(--bg-page); stroke: var(--border-pill); }
+.chart .label-pill text { fill: var(--fg-pill); font-size: 11px; text-anchor: middle; }
+.chart .label-pill.cross rect { stroke: var(--border-arrow-cross); }
+.chart .label-pill.cross text { fill: var(--fg-pill-cross); font-weight: 600; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 16px; list-style: none; margin: 12px 0 0; padding: 0; font-size: 13px; color: var(--fg-muted); }
+.legend .kind { color: var(--fg-text); }
+.legend .par { color: var(--fg-blue); }
+.chart .band rect { fill: var(--bg-wave); }
+.chart .band.parallel rect { fill: var(--bg-wave-parallel); stroke: var(--border-parallel); stroke-width: 1.5; stroke-dasharray: 4 4; }
+.chart .band-name { fill: var(--fg-muted); font: 600 12px -apple-system, system-ui, sans-serif; }
+.chart .band-name .par { fill: var(--fg-blue); }
+.chart .step .n { font-weight: 600; }
+.chart .step .mark { fill: var(--k); font: 11.5px -apple-system, system-ui, sans-serif; }
+.count { color: var(--fg-muted); font-size: 14px; font-weight: 400; }
+.gloss { color: var(--fg-muted); font-size: 13.5px; max-width: 90ch; margin: 0 0 12px; }
+/* The Contract card (mockup.html:149-150, :206-210): the endpoint row on the frontend to backend band, then a 112px
+   label column with each label in its side's colour. */
+.contract { background: var(--bg-card); border: 1px solid var(--border-line); border-radius: 12px; overflow: hidden; margin: 0 0 20px; }
+.contract .ep { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 14px 20px; border-bottom: 1px solid var(--border-line); background: linear-gradient(90deg, var(--bg-band-frontend), var(--bg-band-backend)); font: 600 15px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+.contract .verb { background: var(--fg-kind-backend); color: var(--bg-page); border-radius: 4px; padding: 0 8px; font-size: 12px; }
+.contract ul { list-style: none; margin: 0; padding: 16px 20px; display: grid; gap: 8px; font-size: 14px; }
+.contract li { display: grid; grid-template-columns: 112px minmax(0, 1fr); column-gap: 16px; }
+.contract .k { color: var(--fg-muted); }
+.contract .side-frontend { color: var(--fg-kind-frontend); font-weight: 600; }
+.contract .side-backend { color: var(--fg-kind-backend); font-weight: 600; }
+/* The Steps section (mockup.html:140-143, :1119) and a step card's row (:109, :111-117, :130-139): a 5px stripe in its
+   kind's colour or the --kbar blend; a grid of the chevron, the badge and title (the h3, a subgrid spanning every
+   row), the wave line and summary line under the title, and the chips on the right; under 36rem the chips go under. */
+#steps { display: flex; flex-wrap: wrap; align-items: baseline; gap: 12px 8px; margin: 24px 0 0; }
+#steps > h3 { font-size: 15px; font-weight: 600; }
+#steps > h3 > [data-icon], #design > summary > h3 > [data-icon], #waves > summary > h3 > [data-icon] { color: var(--fg-muted); margin-right: 8px; }
+#steps > h3 > [data-icon] svg, #design > summary > h3 > [data-icon] svg, #waves > summary > h3 > [data-icon] svg { width: 18px; height: 18px; vertical-align: -3px; }
+#steps > .count { margin-left: 4px; }
+#steps > button { font: 13px -apple-system, system-ui, sans-serif; background: var(--bg-card); border-color: var(--border-line); border-radius: 6px; padding: 2px 10px; }
+#steps > button:first-of-type { margin-left: auto; }
+#steps > details.step { flex: 0 0 100%; min-width: 0; margin: 0; }
+details.step { position: relative; overflow: hidden; background: var(--bg-card); border: 1px solid var(--border-line); border-radius: 12px; }
+details.step::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 5px; background: var(--kbar, var(--k)); }
+details.step > summary { display: grid; grid-template-columns: 14px 28px minmax(0, 1fr) auto; gap: 2px 12px; align-items: center; padding: 14px 24px 14px 18px; }
+details.step > summary::before { grid-column: 1; grid-row: 1 / 4; margin: 0; }
+details.step[open] > summary { border-bottom: 1px solid var(--border-line); }
+details.step > summary > h3 { grid-column: 2 / 4; grid-row: 1 / 4; display: grid; grid-template-columns: subgrid; grid-template-rows: subgrid; align-items: center; font-size: 16px; }
+details.step .num { grid-column: 1; grid-row: 1 / 4; display: inline-flex; width: 28px; height: 28px; align-items: center; justify-content: center; background: var(--bg-badge); color: var(--fg-text); border-radius: 6px; font: 600 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+details.step .title { grid-column: 2; grid-row: 1; font-weight: 600; font-size: 16px; }
+details.step .waits { grid-column: 3; grid-row: 2; font-size: 12.5px; color: var(--fg-muted); }
+details.step .wv { font-weight: 600; color: var(--fg-text); }
+details.step .wv.par, details.step .parw { color: var(--fg-blue); }
+details.step .first { grid-column: 3; grid-row: 3; display: block; font-size: 14px; color: var(--fg-muted); }
+details.step[open] span.first { display: none; }
+details.step > summary > .tags { grid-column: 4; grid-row: 1 / 4; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+details.step > .sbody { padding: 16px 24px 20px; }
+/* An opened step card (mockup.html:144-166, :1100-1116): the Why and Trade-offs callouts, then each section under a
+   top rule with its uppercase label; code in a --bg-pre box under its 11px label; a 112px label grid of Reuses,
+   Follows and Files; the tests by file; the findings; the planned commit. */
+.sbody .callout { border-radius: 8px; padding: 10px 14px; margin: 0 0 8px; font-size: 14px; }
+.sbody .lbl { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--fg-muted); }
+.sbody .lbl code { text-transform: none; letter-spacing: 0; }
+.sbody .callout .lbl { font-weight: 600; margin: 0 0 2px; }
+.sbody .callout.blue .lbl { color: var(--fg-blue); }
+.sbody .callout.amber .lbl { color: var(--fg-amber); }
+.sbody .md > :first-child { margin-top: 0; }
+.sbody .md > :last-child { margin-bottom: 0; }
+.sbody .callout .md + .md { margin-top: 6px; }
+.sbody .sec { border-top: 1px solid var(--border-line); padding-top: 16px; margin-top: 16px; }
+.sbody > .sec:first-child { border-top: 0; padding-top: 0; margin-top: 0; }
+.sbody .reqs, .sbody .files, .sbody .finds { list-style: none; margin: 0; padding: 0; }
+.sbody .reqs li { display: grid; grid-template-columns: 4ch minmax(0, 1fr); font-size: 14px; }
+.sbody .reqs a { text-decoration: none; }
+.sbody .reqs .from { color: var(--fg-muted); font-size: 13px; }
+.codebox { background: var(--bg-pre); color: var(--fg-pre); border: 1px solid var(--border-line); border-radius: 8px; padding: 12px 0; }
+.codebox .lang { display: block; margin: 0 0 6px; padding: 0 16px; color: var(--fg-hl-comment); font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; }
+.codebox code { color: inherit; background: transparent; padding: 0; }
+.codebox pre { background: transparent; margin: 0; padding: 0 16px; border-radius: 0; font: 13px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.sbody .kv { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 8px 16px; font-size: 14px; }
+.sbody .kv .k { display: flex; align-items: baseline; gap: 6px; color: var(--fg-muted); }
+.sbody .files li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font: 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.sbody .files .fp { min-width: 0; overflow-wrap: anywhere; }
+.sbody .files .del .fp { text-decoration: line-through; color: var(--fg-muted); }
+.sbody .op { display: inline-block; width: 8ch; font-weight: 600; }
+.sbody .op.new, .ea { color: var(--fg-green); }
+.sbody .op.edit { color: var(--fg-amber); }
+.sbody .op.delete, .ed { color: var(--fg-red); }
+.sbody .op.renamed { color: var(--fg-blue); }
+.ea, .ed { font-size: 11.5px; }
+.run { background: var(--bg-code); border: 1px solid var(--border-line); border-radius: 8px; padding: 10px 14px; margin: 0 0 8px; font-size: 14px; }
+.run p { margin: 0; }
+.run .file { font: 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--fg-muted); }
+.run .name { margin-top: 6px; font: 600 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--fg-green); }
+.run .name::before { content: "›" / ""; margin-right: 0.5ch; }
+.run .why { margin-top: 2px; color: var(--fg-muted); }
+a.tag.rl { color: var(--fg-muted); text-decoration: none; font: 12px -apple-system, system-ui, sans-serif; }
+.sbody .finds li { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; margin: 4px 0; font-size: 14px; }
+@media (max-width: 36rem) {
+  details.step > summary { grid-template-columns: 14px 28px minmax(0, 1fr); padding: 12px 12px 12px 14px; }
+  details.step > summary > .tags { grid-column: 3; grid-row: 4; justify-content: flex-start; }
+  details.step > .sbody { padding: 12px; }
+}
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
+/* Inside a box that clips its overflow (a step card, the matrix), the ring is drawn inside the focused element. */
+details.step > summary:focus-visible, .matrix :focus-visible { outline-offset: -2px; }
+.skip { position: absolute; left: -10000px; top: 0; }
+.skip:focus-visible { left: 0.5rem; top: 0.5rem; z-index: 1; padding: 0.25rem 0.75rem; background: var(--bg-card); }
+/* The nav (mockup.html:241-253, :345-346): a card of labelled groups of links, each with its icon, the current one
+   edged in the link colour on --bg-code; the steps sub-list numbered in each step's kind colour; then the kinds of
+   work, each its icon in its colour and its name, and the fold buttons. */
+nav { margin: 0 0 1rem; background: var(--bg-card); border: 1px solid var(--border-line); border-radius: 12px; padding: 14px 8px; font-size: 14px; }
+nav .lbl { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.07em; color: var(--fg-muted); margin: 0; padding: 0 10px 8px; }
+nav .lbl:not(:first-child) { margin-top: 14px; }
+nav .lbl.kinds-lbl { margin-top: 8px; }
+nav ul { list-style: none; margin: 0; padding: 0; }
+nav a { display: block; padding: 4px 10px; border-left: 2px solid transparent; border-radius: 0 6px 6px 0; color: var(--fg-muted); text-decoration: none; }
+nav a:hover { color: var(--fg-text); background: var(--bg-code); }
+nav a[aria-current="true"] { color: var(--fg-text); background: var(--bg-code); border-left-color: var(--border-focus); }
+nav a > [data-icon] { margin-right: 10px; opacity: 0.8; }
+nav a[aria-current="true"] > [data-icon] { opacity: 1; color: var(--fg-link); }
+nav .sub a { display: grid; grid-template-columns: 2ch minmax(0, 1fr) auto; gap: 6px; padding-left: 18px; font-size: 13px; }
+nav .sub .kn { color: var(--k); font-weight: 700; }
+nav .sub .kinds { display: inline-flex; gap: 2px; }
+nav .sub .kinds [data-icon] { margin-right: 0; }
+nav .lg { display: grid; gap: 4px; padding: 0 10px; color: var(--fg-muted); font-size: 13px; }
+nav .lg .kind { display: flex; align-items: center; gap: 8px; }
+nav .lg .kind [data-icon] { margin-right: 0; }
+.nav-buttons { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 14px 10px 0; }
+.nav-buttons button { flex: 1; font-size: 12.5px; background: var(--bg-code); border-color: var(--border-line); padding: 4px 6px; }
+button { font: inherit; color: var(--fg-text); background: var(--bg-card); border: 1px solid var(--border-control); border-radius: 6px; padding: 0.25rem 0.75rem; cursor: pointer; }
+table { border-collapse: collapse; }
+caption { color: var(--fg-muted); text-align: left; padding: 0 0 0.25rem; }
+th, td { border: 1px solid var(--border-control); padding: 0.25rem 0.5rem; text-align: left; vertical-align: top; }
+/* The criteria matrix (mockup.html:191-204, :261-278, :1123-1155): a card table edged in the line colour; each step
+   header 76px under a 3px border in its kind colour or the --kg blend; group rows on --bg-group; a built cell in its
+   kind's flattened tint; builds filled in the kind colour, enables outlined dashed, ✓ test in green. */
+#criteria { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 12px; margin: 32px 0 0; }
+#criteria > .scroll, #criteria > .legend { flex: 0 0 100%; min-width: 0; }
+#criteria > .legend { margin: 0; }
+.matrix { border-collapse: separate; border-spacing: 0; width: 100%; background: var(--bg-card); border: 1px solid var(--border-line); border-radius: 10px; overflow: hidden; font-size: 14px; }
+.matrix th, .matrix td { border: 0; border-bottom: 1px solid var(--border-line); padding: 10px 12px; vertical-align: middle; }
+.matrix thead th { background: var(--bg-code); color: var(--fg-muted); font-size: 12px; font-weight: 600; }
+.matrix thead th.sc { width: 76px; padding: 10px 5px; text-align: center; white-space: nowrap; border-top: 3px solid; border-image: var(--kg, linear-gradient(var(--k), var(--k))) 1; }
+.matrix thead th.sc a { display: block; color: var(--fg-text); text-decoration: none; font: 600 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.matrix thead th.sc .stt { display: block; color: var(--fg-text); font-size: 11.5px; font-weight: 500; white-space: normal; overflow-wrap: anywhere; }
+.matrix thead th.sc .kinds { display: block; position: relative; font-weight: 400; white-space: normal; overflow-wrap: anywhere; }
+.matrix thead th.sc .kind { display: block; color: var(--k); white-space: normal; }
+.matrix tr.grp th { background: var(--bg-group); border-top: 2px solid var(--border-line); text-align: left; font-weight: 400; }
+.matrix .acl { display: inline-block; min-width: 40px; text-align: center; background: var(--bg-blue); color: var(--fg-blue); border-radius: 6px; padding: 1px 6px; margin-right: 6px; font: 700 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.matrix .gtx { font-weight: 600; color: var(--fg-text); }
+.matrix .gagain { font-weight: 400; color: var(--fg-muted); }
+.matrix .gmeta { font-size: 12.5px; color: var(--fg-muted); }
+.matrix tbody.left-out th, .matrix tbody.left-out td { color: var(--fg-muted); font-size: 13px; }
+.matrix tbody.left-out tr.grp .gtx { color: var(--fg-muted); }
+.matrix td.req { width: 48px; padding-left: 24px; font-weight: 600; white-space: nowrap; }
+.matrix th[scope="row"] { color: var(--fg-text); font-weight: 400; text-align: left; }
+/* The matrix (mockup.html:191-200): each step column 76px, its header's title and kinds (a kind a line, the comma
+   between them for a screen reader) breaking inside a word only when a font draws one wider than the column, so no
+   font widens it; the Requirement column at least 8rem and a test name never broken inside a word, so a six-step plan
+   fits its column at 1440; a wider plan or a narrower screen scrolls the region. */
+.matrix tbody th[scope="row"] { min-width: 8rem; }
+.matrix td.cell { padding: 10px 7px; text-align: center; border-left: 1px solid var(--border-line); }
+.matrix td.cell.b { background: var(--tint); }
+.matrix td.chk { font-size: 13px; color: var(--fg-muted); }
+.matrix td.chk a, .matrix td.chk span { display: block; font: 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: normal; }
+.matrix td.chk a { color: var(--fg-muted); }
+.matrix tfoot th, .matrix tfoot td { background: var(--bg-code); color: var(--fg-muted); font-size: 12px; font-weight: 400; text-align: center; border-bottom: 0; }
+.matrix tfoot th[scope="row"] { text-align: left; color: var(--fg-muted); }
+.matrix tfoot td.zero { color: var(--fg-red-soft); }
+.pill { display: inline-block; border: 1px solid transparent; border-radius: 999px; font-size: 11.5px; white-space: nowrap; overflow-wrap: normal; }
+.pill.builds { background: var(--k); color: var(--bg-page); font-weight: 600; padding: 1px 9px; }
+.pill.test { color: var(--fg-green); font-size: 11px; font-weight: 600; padding: 0 2px; }
+.pill.enables { color: var(--fg-muted); border: 1px dashed var(--border-dashed); padding: 0 8px; }
+.legend .pill.builds { background: var(--fg-link); }
+/* Decide and Top risks (mockup.html:89-101, :238, :279, :333-335, :344, :1157-1164): Decide an amber callout whose
+   heading and icons are amber, its gloss muted; Top risks a section with its count, over a plain callout. */
+#decide { margin: 32px 0 16px; }
+#decide > summary { margin: 0 0 8px; }
+#decide > summary h2 { font-size: 15px; color: var(--fg-amber); }
+#decide > summary h2 > [data-icon], #decide li > [data-icon] { color: var(--fg-amber); }
+#decide li > [data-icon] { margin-right: 6px; }
+#decide li > p, #risks li > p { margin: 0; }
+#risks { margin: 32px 0 0; }
+#risks > summary { margin: 0 0 16px; }
+.section-list { margin: 0.5rem 0; padding-left: 1.25rem; }
+.section-list > li > :first-child { margin-top: 0; }
+/* The rest, Plan history and the footer (mockup.html:94-101, :175-179, :221-224, :284-290): each fold 32px below
+   the last; the rest a grid of plain callouts; the history a timeline whose rounds are marked by a ring on the line,
+   --border-parallel being the page colour nearest the mockup's ring; the footer muted over a line. */
+#rest, #history { margin: 32px 0 0; }
+#rest > summary, #history > summary { padding: 6px 0; margin-bottom: 12px; }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 16px; margin: 0; }
+.grid2 > .callout { margin: 0; }
+ol.history { list-style: none; margin: 4px 0 0 10px; padding: 0; border-left: 2px solid var(--border-line); }
+.hround { position: relative; padding: 0 0 20px 22px; }
+.hround::before { content: ""; position: absolute; left: -9px; top: 5px; width: 16px; height: 16px; border-radius: 50%; background: var(--bg-page); border: 2px solid var(--border-parallel); box-sizing: border-box; }
+.hround .hr { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.hround h3 { font-size: 15px; font-weight: 600; }
+.hblock { margin-top: 8px; }
+.hblock .lbl { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--fg-muted); margin: 0 0 4px; }
+.hblock ul { margin: 0; padding-left: 18px; }
+.hblock li + li { margin-top: 4px; }
+.hblock .md > p { margin: 0; }
+.hblock .gloss { margin: 0; }
+.answered { color: var(--fg-muted); font-size: 13px; }
+.hblock .prior { color: var(--fg-muted); font-size: 13.5px; margin: 2px 0 0; }
+.foot { color: var(--fg-muted); font-size: 13px; margin: 48px 0 0; border-top: 1px solid var(--border-line); padding-top: 16px; }
+/* The file panel (mockup.html:292-330, :347-348): the heading and count, the stats, the kind bar, the filter chips,
+   then the tree of folder buttons and file rows, and the hint. */
+#file-panel { margin: 1.5rem 0 0; background: var(--bg-card); border: 1px solid var(--border-line); border-radius: 12px; padding: 16px 14px 12px; }
+#file-panel .head { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 10px; }
+#file-panel h2 { margin: 0; font-size: 15px; font-weight: 650; }
+#file-panel h2 > [data-icon] { margin-right: 8px; }
+#file-panel button, #file-panel a { min-height: 24px; min-width: 24px; display: inline-flex; align-items: center; gap: 4px; }
+#file-panel .stats { display: flex; flex-wrap: wrap; gap: 14px; margin: 10px 0 12px; font-size: 13px; color: var(--fg-muted); }
+#file-panel .stats b { color: var(--fg-text); font-weight: 650; margin-right: 2px; }
+#file-panel .stats .st-new b { color: var(--fg-green); }
+#file-panel .stats .st-edit b { color: var(--fg-blue); }
+#file-panel .stats .st-del b { color: var(--fg-red); }
+#file-panel .bar { display: flex; gap: 2px; height: 8px; border-radius: 999px; overflow: hidden; background: var(--bg-code); }
+#file-panel .bar > span { flex: var(--n) 1 0; min-width: 4px; background: var(--k); }
+#file-panel .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 10px; }
+#file-panel .chips button { gap: 6px; font: 12px -apple-system, system-ui, sans-serif; color: var(--fg-muted); background: transparent; border: 1px solid var(--border-line); border-radius: 999px; padding: 2px 10px; }
+#file-panel .chips [aria-pressed="true"] { color: var(--fg-text); background: var(--bg-code); border: 2px solid var(--border-dashed); padding: 1px 9px; }
+#file-panel .tree, #file-panel .tree ul { list-style: none; margin: 0; padding: 0; }
+#file-panel .tree { border-top: 1px solid var(--border-line); padding-top: 8px; }
+#file-panel .tree ul { margin-left: 9px; padding-left: 10px; border-left: 1px solid var(--border-line); }
+#file-panel .folder > button { gap: 8px; width: 100%; min-height: 30px; padding: 3px 8px; border: 0; border-radius: 7px; background: transparent; font-size: 13px; text-align: left; }
+#file-panel .folder > button > [data-icon] { color: var(--fg-link); }
+#file-panel .dir { font: 600 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; min-width: 0; overflow-wrap: anywhere; flex: 1; }
+#file-panel .dcount { font-size: 11.5px; color: var(--fg-muted); background: var(--bg-code); border-radius: 999px; padding: 0 7px; }
+/* A file row as the mockup's (mockup.html:308-310, :329): rounded, on --bg-code under the pointer, and lit for the
+   step card in hand as a filled band with a 2px inset edge in the link colour. */
+#file-panel .file { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 30px; padding: 3px 8px; border-radius: 7px; font-size: 13px; transition: background-color 0.15s; }
+#file-panel .file:hover { background: var(--bg-code); }
+#file-panel .file.lit { background: var(--bg-lit); box-shadow: inset 2px 0 0 var(--fg-link); }
+#file-panel .kinds, #file-panel .schips, #file-panel .est { display: inline-flex; align-items: center; gap: 3px; flex: none; }
+#file-panel .kinds [data-icon] { margin-right: 0; }
+#file-panel .name { font: 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#file-panel .gone { text-decoration: line-through; color: var(--fg-muted); }
+#file-panel .est { gap: 4px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+#file-panel .badge { flex: none; font: 600 10px -apple-system, system-ui, sans-serif; text-transform: uppercase; letter-spacing: 0.05em; border-radius: 4px; padding: 1px 5px; border: 1px solid; }
+#file-panel .badge.new { color: var(--fg-green); background: var(--bg-green); border-color: var(--border-green); }
+#file-panel .badge.edit { color: var(--fg-amber); background: var(--bg-amber); border-color: var(--border-amber); }
+#file-panel .badge.delete { color: var(--fg-red-soft); background: var(--bg-red); border-color: var(--border-red); }
+#file-panel .badge.renamed { color: var(--fg-blue); background: var(--bg-blue); border-color: var(--border-blue); }
+#file-panel .from { color: var(--fg-muted); font-size: 12px; overflow-wrap: anywhere; }
+#file-panel a.schip { justify-content: center; font: 600 10.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--k); border: 1px solid currentColor; border-radius: 4px; padding: 0 4px; text-decoration: none; }
+#file-panel .hint { margin: 10px 4px 0; font-size: 12px; color: var(--fg-muted); }
+@media (prefers-reduced-motion: reduce) {
+  summary::before { transition: none; }
+  #file-panel .file { transition: none; }
+}
+@media (forced-colors: active) {
+  .chart .lane .band, .chart .lane.alt .band, .chart .band rect, .chart .band.parallel rect, .chart .box { fill: Canvas; }
+  .chart .lane .stripe, .chart .node .stripe { fill: CanvasText; }
+  .chart text, .chart .lane-name, .chart .mark, .chart .step .mark, .chart .band-name, .chart .band-name .par { fill: CanvasText; }
+  .chart .box, .chart .edge path, .chart .band.parallel rect { stroke: CanvasText; }
+  .chart .edge.cross path, .chart .label-pill rect, .chart .label-pill.cross rect { stroke: CanvasText; }
+  .chart marker path, .chart marker.cross path, .chart .label-pill text, .chart .label-pill.cross text { fill: CanvasText; }
+  .chart .label-pill rect { fill: Canvas; }
+  .pill, .pill.enables { border-color: CanvasText; }
+  #file-panel .chips button, #file-panel .badge, #file-panel a.schip { border-color: CanvasText; }
+  #file-panel .chips [aria-pressed="true"] { border-color: Highlight; }
+  #file-panel .file { border-left: 3px solid Canvas; padding-left: 5px; }
+  #file-panel .file.lit { border-left-color: Highlight; }
+  nav a { border-left-color: Canvas; }
+  nav a[aria-current="true"] { border-left-color: Highlight; }
+}
+@media (min-width: 900px) {
+  body { display: grid; grid-template-columns: minmax(0, 1fr) 18rem; column-gap: 2rem; align-items: start; }
+  body > header { grid-column: 1; grid-row: 1; }
+  body > nav { grid-column: 1; grid-row: 2; }
+  body > main { grid-column: 1; grid-row: 3; }
+  body > aside { grid-column: 2; grid-row: 1 / 4; position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; margin: 0; }
+  #file-panel { margin: 0; }
+}
+@media (min-width: 60rem) {
+  body { grid-template-columns: 220px minmax(0, 1fr) 320px; column-gap: 32px; padding: 32px 32px 48px; }
+  body > header { grid-column: 2; grid-row: 1; }
+  body > nav { grid-column: 1; grid-row: 1 / 3; position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; margin: 0; }
+  body > main { grid-column: 2; grid-row: 2; }
+  body > aside { grid-column: 3; grid-row: 1 / 3; }
+}
+</style>
+<!-- quorum:scripts -->
+</head>
+<body>
+<a class="skip" href="#main">Skip to the plan</a>
+<header id="top">
+<h1 id="title">Plan</h1>
+</header>
+<nav aria-label="Plan sections">
+<div class="nav-buttons"><button type="button" id="expand-all">Expand all</button><button type="button" id="collapse-all">Collapse all</button></div>
+<p class="sr-only" role="status" id="fold-status"></p>
+</nav>
+<main id="main" tabindex="-1"></main>
+</body>
+</html>

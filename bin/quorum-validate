@@ -3,9 +3,24 @@
 #
 #   quorum-validate [--task SLUG] spec    rd.md and eval.md: every requirement has a Task checks row, every row
 #                                         names a requirement and has a command and a pass condition; vague words
-#                                         in a requirement are warnings
+#                                         in a requirement are warnings. When ticket.md exists or rd.md's header
+#                                         has a "- **Ticket:**" line: ticket.md exists, the Ticket line names
+#                                         ticket.md's ID, and rd.md's "## Ticket criteria" lists each of
+#                                         ticket.md's criteria once, as "- AC<n> → <requirements>" naming real
+#                                         requirements or "- AC<n> → left out: <why>", and no other; or the single
+#                                         "- none: …" line when ticket.md lists none
 #   quorum-validate [--task SLUG] plan    plan.md: every step names the requirements it serves, each one in rd.md,
-#                                         and every requirement has a step
+#                                         and every requirement has a step. A plan with a "## At a glance" line
+#                                         (the current format; older plans skip these) also needs: every line of a
+#                                         step indented under its numbered line, and every fenced block closed in
+#                                         its step; Why:, Depends on: and Commit: in each step, not empty, with
+#                                         Depends on "none", "step N" or "steps N, M" naming earlier steps; at
+#                                         least one "- **Decide:**" line, each with "(recommended: …)" unless it's
+#                                         a lone "none"; risks and "## Changes in round <n>" lines (n of 2 or more,
+#                                         each n once) naming real steps; each Changes line ending "(answers …)",
+#                                         and each finding ID it cites in plan-review/round-<n-1>/survivors.md. A
+#                                         risk naming no step, and a `path` (delete) that isn't a file at HEAD,
+#                                         are warnings
 #   quorum-validate [--task SLUG] proof   proof-final.md's ## Requirements table: a verdict for every requirement,
 #                                         each MET with its evidence (PARTIAL, MISSING, and CONTRADICTS fail); and
 #                                         for a bug fix (`bug: true`), a "Bug: VERIFIED" line; and each eval.md
@@ -20,6 +35,10 @@ set -uo pipefail
 
 die() { echo "quorum-validate: $*" >&2; exit 2; }
 HERE=$(cd "$(dirname "$0")" && pwd)
+# Through quorum-git, so a sandbox that hides the real git behind Apple's launcher doesn't break this script.
+git() { "$HERE/quorum-git" "$@"; }
+# shellcheck source=libexec/git-probe.sh
+. "$HERE/../libexec/git-probe.sh"
 
 task=""
 if [ "${1:-}" = "--task" ]; then task=${2:-}; [ -n "$task" ] || die "--task needs a slug"; shift 2; fi
@@ -27,7 +46,7 @@ what=${1:-}
 case "$what" in spec|plan|proof) ;; *) die "usage: quorum-validate [--task SLUG] spec|plan|proof" ;; esac
 ROOT=$("$HERE/quorum-active-task" --root)
 [ -n "$task" ] || task=$("$HERE/quorum-active-task") || exit 2
-printf '%s' "$task" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._-]*$' || die "invalid slug: $task"
+printf '%s' "$task" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._-]*$' || die "invalid slug: $task (a slug is a letter or digit, then letters, digits, '.', '_' or '-')"
 DIR="$ROOT/.tasks/$task"
 [ -f "$DIR/rd.md" ] || die "no rd.md for task $task"
 
@@ -40,6 +59,29 @@ requirements() { section "$DIR/rd.md" Requirements | sed -n 's/^\([0-9][0-9]*\)\
 table() { awk '/^[ \t]*\|/ { l = $0; gsub(/\\\|/, "\001", l); sub(/^[ \t]*\|/, "", l); sub(/\|[ \t]*$/, "", l); n = split(l, c, "|"); out = ""; sep = 1
             for (i = 1; i <= n; i++) { v = c[i]; gsub(/\001/, "|", v); gsub(/^[ \t]+|[ \t]+$/, "", v); if (v !~ /^:?-+:?$/) sep = 0; out = out (i > 1 ? "\t" : "") v }
             if (!sep) print out }'; }
+# header_field FILE KEY: the value of the first line starting with KEY (such as "- **Ticket:**") before the first
+# "## " heading, trimmed; fails when there's no such line, so a present but empty one still counts. A copy of
+# bin/quorum-map's field(), with KEY whole.
+header_field() { awk -v k="$2" '/^## / { exit } index($0, k) == 1 { v = substr($0, length(k) + 1); sub(/^[ \t]+/, "", v); sub(/[ \t]+$/, "", v); print v; found = 1; exit } END { exit !found }' "$1"; }
+# The "- " lines of rd.md's ## Ticket criteria, one per line: "AC<n><TAB>map<TAB><list>" for "- AC<n> → <list>",
+# "AC<n><TAB>out" for "- AC<n> → left out: <why>", "none" for "- none: …", and "BAD<TAB><line>" for any other.
+ticket_criteria() {
+  section "$DIR/rd.md" "Ticket criteria" | awk '
+    !/^- / { next }
+    { l = $0; sub(/[ \t]+$/, "", l) }
+    index(l, "- none:") == 1 { print "none"; next }
+    {
+      i = index(l, " → ")
+      if (i) {
+        id = substr(l, 3, i - 3); rest = substr(l, i + length(" → "))
+        if (id ~ /^AC[0-9]+$/ && rest !~ /\t/) {
+          if (rest ~ /^left out:[ \t]*[^ \t]/) { print id "\tout"; next }
+          if (rest != "") { print id "\tmap\t" rest; next }
+        }
+      }
+      print "BAD\t" l
+    }'
+}
 # covers ID N: an eval or proof row id ID names requirement N.
 covers() {
   local id
@@ -63,6 +105,149 @@ eval_table() {
 errors=0
 error() { echo "ERROR: $*"; errors=$((errors + 1)); }
 warn() { echo "WARN: $*"; }
+
+# The plan-format checks, in one pass over plan.md. Prints "ERROR: …" and "WARN: …" lines, "CITE <round> <id>" for
+# each finding ID a "## Changes in round <n>" line cites, and "DELETE <step> <path>" for each `path` (delete) on a
+# step's line. Comments and fences are read as hooks/dashboard/plan-md.js reads them: a same-line <!-- … --> is
+# removed from a value, a line inside a multi-line comment is never a field, heading, bullet, risk or Changes line,
+# and a fenced line is code. In ## Steps, a column-0 "N. " line always starts a step (bin/quorum-plan's rule), and
+# every other non-blank line after step 1, comment or fenced, must be indented.
+IFS= read -r -d '' PLAN_AWK <<'AWK' || true
+function isfence(l) { sub(/^[ \t]+/, "", l); return substr(l, 1, 3) == "```" }
+function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
+# Sets T to the line with its same-line comments removed, and returns 0 when the line is inside a comment or held
+# only a comment, else 1.
+function readable(l,    i, j, rest, had) {
+  had = 0
+  if (incom) {
+    j = index(l, "-->"); if (!j) return 0
+    incom = 0; l = substr(l, j + 3); had = 1
+  }
+  while ((i = index(l, "<!--")) > 0) {
+    had = 1; rest = substr(l, i + 4); j = index(rest, "-->")
+    if (j) l = substr(l, 1, i - 1) substr(rest, j + 3)
+    else { incom = 1; l = substr(l, 1, i - 1); break }
+  }
+  T = l; sub(/[ \t]+$/, "", T)
+  return !(had && T ~ /^[ \t]*$/)
+}
+function err(m) { print "ERROR: plan.md" m }
+# The numbers in s, space-separated.
+function nums(s,    out) {
+  out = ""
+  while (match(s, /[0-9]+/)) { out = out (out == "" ? "" : " ") (substr(s, RSTART, RLENGTH) + 0); s = substr(s, RSTART + RLENGTH) }
+  return out
+}
+# The end of step `step`: its required fields, and the form of its Depends on.
+function endstep(    k, f, v) {
+  if (!step) return
+  if (fence) err(" step " step " opens a fenced block it doesn't close")
+  fence = 0
+  split("Why|Depends on|Commit", f, "|")
+  for (k = 1; k <= 3; k++) {
+    if (!((step, f[k]) in val)) err(" step " step " has no " f[k] ":")
+    else if (val[step, f[k]] == "") err(" step " step " has an empty " f[k] ":")
+  }
+  v = val[step, "Depends on"]
+  if (v == "" || v == "none") return
+  if (v ~ /^step [0-9]+$/ || v ~ /^steps [0-9]+(, [0-9]+)+$/) deps[step] = nums(v)
+  else err(" step " step "'s Depends on \"" v "\" isn't none, step N, or steps N, M")
+}
+# A bullet of At a glance, Risks or Changes, once its continuation lines are joined on.
+function flush(    v, s, a, n, k) {
+  if (cur == "") return
+  if (cursec == "At a glance" && cur ~ /^\*\*Decide:\*\*/) {
+    v = cur; sub(/^\*\*Decide:\*\*/, "", v); v = trim(v); decide++
+    if (v == "none") nonelines++
+    else if (v !~ /\(recommended:.*\)$/) err("'s Decide line \"" v "\" has no (recommended: …)")
+  } else if (cursec == "Risks and open questions" || cursec == "Risks") {
+    if (tolower(cur) !~ /^none\.?$/) {
+      if (match(cur, /\(steps? [0-9]+(, [0-9]+)*\)\.?$/)) { n_named++; named_what[n_named] = "'s risk \"" cur "\""; named_steps[n_named] = nums(substr(cur, RSTART, RLENGTH)) }
+      else print "WARN: plan.md's risk \"" cur "\" names no step"
+    }
+  } else if (cursec ~ /^Changes in round /) {
+    if (match(cur, /^Steps? [0-9]+(, [0-9]+)*[:,]/)) { n_named++; named_what[n_named] = "'s Changes in round " round " line \"" cur "\""; named_steps[n_named] = nums(substr(cur, RSTART, RLENGTH)) }
+    if (!match(cur, /\(answers [^()]*\)\.?$/)) err("'s Changes in round " round " line \"" cur "\" doesn't end with (answers …)")
+    else if (round >= 2) {
+      s = substr(cur, RSTART + 9, RLENGTH - 9); sub(/\)\.?$/, "", s)
+      n = split(s, a, "[, \t]+")
+      for (k = 1; k <= n; k++) if (a[k] ~ /^[A-Z][0-9]+$/) print "CITE " round " " a[k]
+    }
+  }
+  cur = ""
+}
+{
+  raw = $0
+  if (fence) { ok = 0; if (isfence(raw)) fence = 0 }
+  else if (!incom && isfence(raw)) { ok = 0; fence = 1 }
+  else ok = readable(raw)
+  heading = ok && T ~ /^##?[ \t]/
+
+  if (insteps && raw ~ /^[0-9]+\.[ \t]/) {
+    # A step's line, even inside a fence. Its (delete) paths, by bin/quorum-files' plan-join rule (its awk under
+    # "The plan join"): the backticked words after the first " — " and before " · requirements:", without a blank,
+    # a leading -, or a trailing /, a :line dropped, and nothing under .tasks/.
+    endstep()
+    step = raw; sub(/\..*/, "", step); step += 0; isstep[step] = 1; order[++nsteps] = step
+    i = index(raw, " — ")
+    if (i) {
+      s = substr(raw, i + length(" — ")); j = index(s, " · requirements:"); if (j) s = substr(s, 1, j - 1)
+      k = split(s, part, "`")
+      for (m = 2; m < k; m += 2) {
+        p = part[m]
+        if (p == "" || p ~ /[ \t]/ || p ~ /^-/ || p ~ /\/$/) continue
+        sub(/:[0-9]+$/, "", p)
+        if (p == ".tasks" || p ~ /^\.tasks\//) continue
+        if (part[m + 1] ~ /^ \(delete\)/ && !((step, p) in deleted)) { deleted[step, p] = 1; print "DELETE " step " " p }
+      }
+    }
+    next
+  }
+  if (heading) {
+    flush()
+    if (insteps) { endstep(); insteps = 0; step = 0 }
+    sec = T; sub(/^##?[ \t]+/, "", sec); sec = trim(sec)
+    if (T ~ /^#[ \t]/) sec = ""
+    if (sec == "Steps") insteps = 1
+    if (sec ~ /^Changes in round [0-9]+$/) {
+      round = sec; sub(/^Changes in round /, "", round); round += 0
+      if (round < 2) err(" has a ## Changes in round " round " heading: revisions start in round 2")
+      if (++rounds[round] == 2) err(" has two ## Changes in round " round " headings")
+    }
+    next
+  }
+  if (insteps) {
+    if (step && raw ~ /^[^ \t]/) err(" line " NR ", in step " step ", isn't indented: every line of a step sits under its numbered line")
+    if (step && ok && match(T, /^[ \t]+- (Why|Depends on|Commit):/)) {
+      f = substr(T, 1, RLENGTH - 1); sub(/^[ \t]+- /, "", f)
+      val[step, f] = trim(substr(T, RLENGTH + 1))
+    }
+    next
+  }
+  if (!ok) next
+  if (T ~ /^-[ \t]+/) { flush(); cur = T; sub(/^-[ \t]+/, "", cur); cur = trim(cur); cursec = sec }
+  else if (cur != "" && T ~ /^[ \t]+[^ \t]/) cur = cur " " trim(T)
+  else flush()
+}
+END {
+  flush()
+  if (insteps) endstep()
+  for (k = 1; k <= nsteps; k++) {
+    s = order[k]; if (!(s in deps)) continue
+    n = split(deps[s], d, " ")
+    for (j = 1; j <= n; j++) {
+      if (!(d[j] in isstep)) err(" step " s " depends on step " d[j] ", which doesn't exist")
+      else if (d[j] >= s) err(" step " s " depends on step " d[j] ", which isn't an earlier step")
+    }
+  }
+  for (k = 1; k <= n_named; k++) {
+    n = split(named_steps[k], d, " ")
+    for (j = 1; j <= n; j++) if (!(d[j] in isstep)) err(named_what[k] " names step " d[j] ", which doesn't exist")
+  }
+  if (!decide) err("'s ## At a glance has no \"- **Decide:**\" line")
+  else if (nonelines && decide > 1) err("'s ## At a glance has \"- **Decide:** none\" beside another Decide line")
+}
+AWK
 
 reqs=$(requirements)
 nums=$(printf '%s\n' "$reqs" | cut -f1 | sed '/^$/d')
@@ -119,6 +304,62 @@ EOF
     done <<EOF
 $reqs
 EOF
+    # The ticket checks, only when the task names a ticket: an rd.md without one prints exactly what it did before.
+    tline=$(header_field "$DIR/rd.md" '- **Ticket:**') && has_tline=1 || has_tline=0
+    if [ ! -f "$DIR/ticket.md" ]; then
+      [ "$has_tline" = 0 ] || error "rd.md names a ticket but .tasks/$task/ticket.md is missing"
+    else
+      if [ "$has_tline" = 0 ]; then
+        error "rd.md has no \"- **Ticket:**\" line, but .tasks/$task/ticket.md exists"
+      else
+        tid=${tline%% · *}
+        id=$(header_field "$DIR/ticket.md" '- **ID:**')
+        [ "$tid" = "$id" ] || error "rd.md's Ticket line names $tid, but ticket.md's ID is $id"
+      fi
+      # ticket.md's criteria, one id per line; none when its section holds "- none:".
+      tcrit=$(section "$DIR/ticket.md" "Acceptance criteria" | sed -n 's/^- \(AC[0-9][0-9]*\):.*/\1/p')
+      if ! grep -qx '## Ticket criteria' "$DIR/rd.md"; then
+        error "rd.md has no ## Ticket criteria section"
+      else
+        listed="" sawnone=0 tab=$(printf '\t')
+        while IFS= read -r rec; do
+          case "$rec" in
+            '') continue ;;
+            none) sawnone=1; continue ;;
+            "BAD$tab"*) line=${rec#BAD"$tab"}; badline=1 ;;
+            *) ac=${rec%%"$tab"*}; listed="$listed$ac"$'\n'; badline=0
+               case "$rec" in *"${tab}map$tab"*) list=${rec#*"${tab}map$tab"} ;; *) list="" ;; esac
+               line="- $ac → $list"
+               # Each ", "-separated token is N or N and one letter, naming requirement N.
+               rest=$list
+               while [ -n "$rest" ]; do
+                 tok=${rest%%, *}
+                 if printf '%s\n' "$tok" | grep -Eqx '[0-9]+[a-z]?'; then
+                   r=${tok%[a-z]}
+                   printf '%s\n' "$nums" | grep -qx "$r" || error "rd.md's ## Ticket criteria maps $ac to requirement $r, which rd.md doesn't have"
+                 else
+                   badline=1
+                 fi
+                 [ "$tok" != "$rest" ] || break
+                 rest=${rest#*, }
+               done ;;
+          esac
+          [ "$badline" = 0 ] || error "rd.md's ## Ticket criteria line \"$line\" isn't \"- AC<n> → <requirements>\", \"- AC<n> → left out: <why>\" or \"- none: …\""
+        done <<EOF
+$(ticket_criteria)
+EOF
+        for c in $tcrit; do
+          printf '%s' "$listed" | grep -qx "$c" || error "rd.md's ## Ticket criteria doesn't list ticket criterion $c"
+        done
+        for c in $(printf '%s' "$listed" | sort | uniq -d); do
+          error "rd.md's ## Ticket criteria lists $c more than once"
+        done
+        for c in $(printf '%s' "$listed" | awk '!seen[$0]++'); do
+          printf '%s\n' "$tcrit" | grep -qx "$c" || error "rd.md's ## Ticket criteria lists $c, which ticket.md doesn't have"
+        done
+        [ -n "$tcrit" ] || [ "$sawnone" = 1 ] || error "rd.md's ## Ticket criteria needs a \"- none: …\" line, since ticket.md lists no acceptance criteria"
+      fi
+    fi
     ;;
 
   plan)
@@ -141,7 +382,46 @@ $steps
 EOF
     for n in $nums; do
       case " $served " in *" $n "*) ;; *) error "requirement $n has no step in plan.md" ;; esac
-    done ;;
+    done
+    # The format checks, only for a plan in the current format: an older plan prints exactly what it did before.
+    fmt=0
+    grep -qx '## At a glance' "$DIR/plan.md" && fmt=1
+    if [ "$fmt" = 1 ]; then
+      cites="" deletes=""
+      while IFS= read -r line; do
+        case "$line" in
+          "ERROR: "*) error "${line#ERROR: }" ;;
+          "WARN: "*) warn "${line#WARN: }" ;;
+          "CITE "*) cites="$cites${line#CITE }"$'\n' ;;
+          "DELETE "*) deletes="$deletes${line#DELETE }"$'\n' ;;
+        esac
+      done <<EOF
+$(awk "$PLAN_AWK" "$DIR/plan.md")
+EOF
+      # Each round's cited IDs must be findings the round before it kept.
+      for n in $(printf '%s' "$cites" | cut -d ' ' -f 1 | sort -un); do
+        f=".tasks/$task/plan-review/round-$((n - 1))/survivors.md"
+        if [ ! -f "$ROOT/$f" ]; then error "plan.md's Changes in round $n cite findings, but $f doesn't exist"; continue; fi
+        kept=$(sed -n 's/^ID:[[:space:]]*\([A-Z][0-9]*\).*/\1/p' "$ROOT/$f")
+        for id in $(printf '%s' "$cites" | awk -v n="$n" '$1 == n { print $2 }' | sort -u); do
+          printf '%s\n' "$kept" | grep -qx "$id" || error "plan.md's Changes in round $n cite $id, which isn't in $f"
+        done
+      done
+      # A delete of a path that isn't a file at HEAD; skipped when there's no code tree to look in.
+      if [ -n "$deletes" ]; then
+        quorum_git_probe
+        CODE=$("$HERE/quorum-state" --task "$task" get worktree 2>/dev/null) || CODE=""
+        [ -n "$CODE" ] || CODE=$("$HERE/quorum-active-task" --code 2>/dev/null) || CODE=""
+        if [ -n "$CODE" ] && [ -d "$CODE" ]; then
+          while read -r s p; do
+            [ -n "$p" ] || continue
+            [ "$(git -C "$CODE" cat-file -t "HEAD:$p" 2>/dev/null)" = blob ] || warn "step $s deletes $p, which isn't at HEAD"
+          done <<EOF
+$deletes
+EOF
+        fi
+      fi
+    fi ;;
 
   proof)
     [ -f "$DIR/proof-final.md" ] || die "no proof-final.md for task $task"

@@ -129,7 +129,8 @@ def draw_map(theme):
 
     # 1 · Spec & eval: research, the spec, then two spec reviewers in parallel.
     t = band("spec", "1", "Spec & eval", "/quorum:spec-and-eval", 148, ["--bug: reproduce it first",
-                                                                       "--deep-research: lenses"])
+                                                                       "--deep-research: lenses",
+                                                                       "--from-ticket: from a ticket"])
     cy = t + 34
     x = s.row(CONTENT, cy, [("researcher", "MEDIUM/HIGH, or --research", False),
                             ("rd.md + eval.md", "linted; every check tried once", True)])
@@ -148,12 +149,12 @@ def draw_map(theme):
     pw = s.chip(CONTENT, py, "planner", "writes and revises the plan")
     dx = CONTENT + pw + ARROW
     s.arrow(f"M{CONTENT + pw + 3:.1f},{py + CHIP_H / 2} H{dx - 3:.1f}")
-    dw = s.chip(dx, py, "plan.md", "files, reuse, tests, docs, a11y", doc=True)
-    vx = RIGHT - 14 - chip_w("you approve", "status BUILDING") - ARROW - chip_w("verifier-voter", "drops false alarms")
+    dw = s.chip(dx, py, "plan.md", "+ plan.html, the Plan tab", doc=True)
+    vx = RIGHT - 14 - chip_w("you approve", "or Revise, Change spec") - ARROW - chip_w("verifier-voter", "drops false alarms")
     vw = s.chip(vx, py, "verifier-voter", "drops false alarms")
     ax = vx + vw + ARROW
     s.arrow(f"M{vx + vw + 3:.1f},{py + CHIP_H / 2} H{ax - 3:.1f}")
-    s.chip(ax, py, "you approve", "status BUILDING", doc=True)
+    s.chip(ax, py, "you approve", "or Revise, Change spec", doc=True)
     plan_reviewers = [("logic", "always"), ("architecture", "MEDIUM/HIGH"), ("patterns", "MEDIUM/HIGH"),
                       ("docs", "MEDIUM/HIGH, or docs"), ("tests", "plan adds tests"), ("a11y", "UI work"),
                       ("security", "HIGH")]
@@ -205,7 +206,7 @@ def draw_map(theme):
                                                                                 "early run before review:",
                                                                                 "blind user and triage only"])
     s.row(CONTENT, t + 28, [("security-reviewer", "HIGH", False), ("blind-user", "can't read source", False),
-                            ("a11y-auditor: live", "UI change", False), ("friction-triager", "if friction", False),
+                            ("a11y-auditor: live", "UI change", False), ("friction-triager", "CAUSED-LOW: follow-up", False),
                             ("prover", "no blockers", False)])
 
     # 7 · Human gate and end gate (6, retro or codify-lesson, is optional and starts no agents).
@@ -684,9 +685,11 @@ def draw_stages(theme):
 # you and waits) or "halt" (it stops; you decide what next). RUN_TAGS: the small "when it runs" line in a stage's box.
 RUN_STAGES = [
     ("Spec", [("ask", "one proposal: slug, tier, research, docs; models once per repo. --yes: all but HIGH"),
-              ("ask", "a follow-up round only if your answers open new questions")]),
+              ("ask", "a follow-up round only if your answers open new questions"),
+              ("ask", "from a ticket: the requirements drawn from it, after the spec review, even with --yes")]),
     ("Plan", [("ask", "mockup sign-off (UI)"),
-              ("ask", "plan approval, with its open questions. --yes approves a clean plan, except HIGH")]),
+              ("ask", "plan approval, with its open questions. --yes approves a clean plan, except HIGH"),
+              ("halt", "HALTED if you choose Change the spec")]),
     ("Build", []),
     ("Simplify", []),
     ("Early blind", []),
@@ -775,10 +778,12 @@ def draw_run(theme):
                  "blind test, end gate, in order. "
                  "It stops to ask at the spec (one proposal of slug, tier, research, and docs, and the models the first time in a repo; --yes accepts all but a HIGH tier; a follow-up round only if your answers open new questions) "
                  "and the plan (mockup sign-off for UI, plan approval with the plan's open questions; --yes approves a clean plan except for HIGH), "
+                 "and, for a task from a ticket, after the spec review, to confirm the requirements drawn from it and "
+                 "the criteria left out, even with --yes, "
                  "and at the end gate, after your review of MEDIUM and HIGH tasks: merge into the local default "
-                 "branch, draft a PR, or stop. It stops if the review loop or the "
-                 "blind test halts. The early blind test's blockers go to the review loop before round 1, and the later "
-                 "blind test's go back to it. LOW tasks skip both blind tests. It never pushes. "
+                 "branch, draft a PR, or stop. It stops if you choose Change the spec at plan approval, or the "
+                 "review loop or the blind test halts. The early blind test's blockers go to the review loop before "
+                 "round 1, and the later blind test's go back to it. LOW tasks skip both blind tests. It never pushes. "
                  "--fast takes a LOW task through without spec reviewers or a plan stage, with one reviewer; "
                  "--worktree builds the task in its own git worktree; --bug reproduces the bug first and proves it "
                  "fixed; --deep-research runs lensed researchers in parallel and checks every claim; --map starts "

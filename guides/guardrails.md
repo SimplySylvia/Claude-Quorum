@@ -82,7 +82,16 @@
   `/quorum:pr-draft` again. See [the base check at the PR draft](reference.md#base-check).
 - **The spec and plan are linted first.** `quorum-validate` checks, without a model, that every requirement has
   a check and every check a requirement, and that every plan step names the requirements it serves. It also
-  flags vague words. The reviewers start only after that passes.
+  flags vague words. In a plan with an `## At a glance` block, it also checks that every line of a step is
+  indented and every fence closed, that each step has a `Why:`, a `Commit:`, and a `Depends on:` naming earlier
+  steps, that the Decide lines carry recommended answers, and that the steps a risk or `## Changes` line names
+  exist and the finding IDs a Changes round cites are in the previous review round's survivors. When the task
+  started from a ticket and `ticket.md` exists, `quorum-validate spec` checks `rd.md`'s Ticket line and
+  `## Ticket criteria` against it: the same ticket ID, every criterion listed once, either mapped
+  (`- AC<n> → <requirements>`) or left out (`- AC<n> → left out: <why>`), no id `ticket.md` lacks, and only
+  requirement numbers `rd.md` has (or the single `- none:` line when the ticket lists no criteria). Each criterion
+  is settled and confirmed at the spec stage, so the plan check doesn't look at ticket criteria. The reviewers
+  start only after that passes.
 - **The checks can't be weakened mid-task.** While a task builds or is in review, a hook blocks edits to the
   task's own `rd.md` and `eval.md` (once its build has started), `verify-completion.sh`, CI workflows, and the
   usual test, lint, type-check, and format configs. It also blocks `git commit --no-verify` and commits with

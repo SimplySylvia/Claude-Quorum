@@ -81,29 +81,31 @@ sees the conversation that produced the code.
     <source media="(prefers-color-scheme: dark)" srcset="../assets/agent-map-dark.svg">
     <img src="../assets/agent-map-light.svg" alt="Agent map. Bootstrap writes CLAUDE.md's Verification Commands,
       REVIEW.md, and the check script. Spec and eval: researcher (MEDIUM/HIGH), then the spec, linted and every check
-      tried once, then two spec reviewers in parallel; --bug reproduces the bug first, and --deep-research uses lensed
-      researchers instead. Plan: the planner writes plan.md, the same reviewers as the review loop check it in plan
-      mode, the voter drops false alarms, the planner revises up to twice, and you approve it. Build: builder, test
-      first and with the checks locked, then prover; with --worktree, in the task's own git worktree, and for a plan of
-      4 or more steps, a builder per step. From the build to the review loop, a MEDIUM or HIGH task gets the early blind
-      test first. Review loop: up to six reviewers in parallel by tier and by what changed, then the verifier-voter;
-      surviving IMPORTANT findings go to the builder and back into review, and after round 3 the task halts for a
-      redesign. Security and blind test (MEDIUM/HIGH): security reviewer, blind user, live accessibility check, friction
-      triager, prover; blockers go back to the review loop; its early run, before review, is the blind user and the
-      triage only. Human gate: you review MEDIUM and HIGH tasks, then the end gate: merge into the local default branch,
-      draft a PR (pr-writer, citing each requirement's verdict), or stop. Apart from the stages, review any diff with
-      /quorum:review: the review loop's reviewers by tier, plus security for HIGH, then the verifier-voter, one round,
-      with no task needed; --fix hands the kept findings to the builder, and --comment posts them as a GitHub review
-      after you approve. Research a question, also apart from the stages, with /quorum:research: researchers through
-      four lenses (repo, docs, alternatives, counter) in parallel, then quorum-research-check, the source-verifier, and
-      research.md with viability and candidate tasks, creating no task. Map a large effort, also apart from the stages,
-      with /quorum:map: grilling rounds for the destination and then breadth-first, a researcher per research ticket
-      (deep research for weighty ones), quorum-map check, and tasks.md once the map is cleared; then one ticket per run,
-      with a facts-only researcher before a code question and the spec-reviewer's decision check before it's recorded,
-      where only you answer grilling and prototype tickets; then the map-mode reviewers (architecture, patterns,
-      security for HIGH) and the verifier-voter on the breakdown, and spec-and-eval --from-map for each task once its
-      blockers merge. The band notes that it plans only: a hook blocks building. A last line notes that /quorum:run
-      follows stages 1 to 8 in order by itself, stopping only where you decide." width="880">
+      tried once, then two spec reviewers in parallel; --bug reproduces the bug first, --deep-research uses lensed
+      researchers instead, and --from-ticket starts the spec from a ticket. Plan: the planner writes plan.md, also drawn
+      as plan.html and in the dashboard's Plan tab, the same reviewers as the review loop check it in plan mode, the
+      voter drops false alarms, the planner revises up to twice, and you approve it, revise it, or change the spec.
+      Build: builder, test first and with the checks locked, then prover; with --worktree, in the task's own git
+      worktree, and for a plan of 4 or more steps, a builder per step. From the build to the review loop, a MEDIUM or
+      HIGH task gets the early blind test first. Review loop: up to six reviewers in parallel by tier and by what
+      changed, then the verifier-voter; surviving IMPORTANT findings go to the builder and back into review, and after
+      round 3 the task halts for a redesign. Security and blind test (MEDIUM/HIGH): security reviewer, blind user, live
+      accessibility check, friction triager (CAUSED-LOW friction becomes a follow-up), prover; blockers go back to the
+      review loop; its early run, before review, is the blind user and the triage only. Human gate: you review MEDIUM
+      and HIGH tasks, then the end gate: merge into the local default branch, draft a PR (pr-writer, citing each
+      requirement's verdict), or stop. Apart from the stages, review any diff with /quorum:review: the review loop's
+      reviewers by tier, plus security for HIGH, then the verifier-voter, one round, with no task needed; --fix hands
+      the kept findings to the builder, and --comment posts them as a GitHub review after you approve. Research a
+      question, also apart from the stages, with /quorum:research: researchers through four lenses (repo, docs,
+      alternatives, counter) in parallel, then quorum-research-check, the source-verifier, and research.md with
+      viability and candidate tasks, creating no task. Map a large effort, also apart from the stages, with /quorum:map:
+      grilling rounds for the destination and then breadth-first, a researcher per research ticket (deep research for
+      weighty ones), quorum-map check, and tasks.md once the map is cleared; then one ticket per run, with a facts-only
+      researcher before a code question and the spec-reviewer's decision check before it's recorded, where only you
+      answer grilling and prototype tickets; then the map-mode reviewers (architecture, patterns, security for HIGH) and
+      the verifier-voter on the breakdown, and spec-and-eval --from-map for each task once its blockers merge. The band
+      notes that it plans only: a hook blocks building. A last line notes that /quorum:run follows stages 1 to 8 in
+      order by itself, stopping only where you decide." width="880">
   </picture>
 </p>
 
@@ -160,6 +162,20 @@ new lines.
   </picture>
 </p>
 
+### What a blind test blocks on
+
+- Blockers, security and accessibility IMPORTANTs, and CAUSED friction send the task back to review. CAUSED means
+  the change made a fact wrong, missing or misleading, or made a step fail or impossible to find. If the second
+  blind run after review still finds any of them, the task halts.
+- CAUSED-LOW friction is caused by the change, but it is only reading comfort, and the goal was reached. It becomes
+  a follow-up draft. It never blocks and never halts.
+- RELATED, DATA-GAP and UNRELATED friction never block.
+- The early blind test, after the build and before review round 1, never halts a task and isn't counted: the
+  review loop fixes what it sends back before round 1, which then reviews the build and that fix together.
+- `blind_runs` in the task's `state.md` counts the blind runs after review (the first is 1). The task halts when a
+  run with `blind_runs` 2 or more still finds a blocking problem.
+- When a blind run didn't reach its goal, nothing is CAUSED-LOW: such friction is CAUSED.
+
 ## Risk tiers
 
 `/quorum:spec-and-eval` asks "what happens to the user or system if this breaks?" and picks a tier, which you
@@ -184,14 +200,16 @@ round. That happens:
 - **after research:** the approach, and each of the research's assumptions to confirm, which never go into a spec
   as fact until you confirm them;
 - **on a spec-review finding only you can settle,** such as what a requirement should mean;
-- **at plan approval,** for the plan's open questions, instead of leaving them for the builder to guess;
+- **for a task from a ticket, after the spec review:** the requirements drawn from it and the criteria left out,
+  with its saved summary, even with `--yes`;
+- **at plan approval,** for the plan's Decide questions, instead of leaving them for the builder to guess;
 - **when choosing a redesign** for a halted task;
 - **throughout a map.**
 
 Building, reviewing, and proving never stop to ask, except that the build asks which way to go when the main working
 tree is busy (`quorum-branch start` exits 5): a worktree, switch anyway, or stop. `--yes` does not answer that
-question. With `--yes`, Quorum takes its recommended answers and lists
-them, except where you must answer (a HIGH tier, and a map's grilling and prototype tickets). The run's end gate is
+question. With `--yes`, Quorum takes its recommended answers and lists them, except where you must answer (a HIGH
+tier, the requirements drawn from a ticket, and a map's grilling and prototype tickets). The run's end gate is
 always asked, also with `--yes`, and `--yes` never picks the merge. The `grilling` skill also works on its own: ask
 Claude to grill you on a plan.
 
@@ -228,8 +246,9 @@ your-repo/
     │   ├── rd.md                  # requirements, non-goals, risk tier, rollback plan
     │   ├── eval.md                # runnable pass/fail checks
     │   ├── plan.md                # files, reuse, tests, docs, a11y, security; approved before building
-    │   ├── research.md            # MEDIUM/HIGH, or with --research
+    │   ├── research.md            # MEDIUM/HIGH (not from a ticket), or with --research
     │   ├── decisions.md           # a task from a map: the decisions it rests on
+    │   ├── ticket.md              # with --from-ticket: a dated, sanitized snapshot of the ticket, quoted data only
     │   ├── mockup.html            # UI tasks only
     │   └── state.md               # status, round, SHAs, pending findings, models, the PR once opened
     ├── map-<slug>/                # a map: map.md, tickets/, research/, review/, tasks.md

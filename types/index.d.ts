@@ -10,7 +10,8 @@ export type Round = { n: number; findings: Findings | null; candidates: number |
 
 // One finding the voter kept: its tag, `file:line` (or '' when its line has no location), Pattern Category (or the
 // rest of its line), confidence, and the kind its `Security: <kind>` line gives (null without one).
-export type KeptFinding = { tag: 'IMPORTANT' | 'NIT' | 'PRE-EXISTING'; loc: string; title: string; confidence: number | null; security: string | null }
+// `id`: a plan-mode finding's `ID:` line, only when it has one; only the Plan pane's atom carries it.
+export type KeptFinding = { tag: 'IMPORTANT' | 'NIT' | 'PRE-EXISTING'; loc: string; title: string; confidence: number | null; security: string | null; id?: string }
 
 // One review round's (or a standalone review's run's) kept findings, the raw `path:line` of each IMPORTANT finding
 // its disputes.md dropped, and the end of the range it reviewed (runs only; null when unknown).
@@ -78,6 +79,8 @@ export type Blind = {
   a11y: number | null
   security: number | null
   caused: number | null
+  // the triage's CAUSED-LOW items, which never block; null with no triage report
+  low: number | null
 }
 
 // One numbered requirement of rd.md, by its short name.
@@ -260,6 +263,215 @@ export type MapView = {
   isSession: boolean
 }
 
+// ---- plan-md.js's values (hooks/dashboard/plan-md.d.ts re-exports them)
+
+// A path on a step's line, and whether ` (delete)` follows it.
+export type PlanFile = { path: string; deleted: boolean }
+
+// An At a glance `- **Decide:**` line: its question, and its `(recommended: …)` answer, '' without one.
+export type Decide = { question: string; recommended: string }
+
+// A `## Tests` table row and a `## Requirement coverage` table row, as trimmed cells.
+export type TestRow = { requirement: string; test: string; asserts: string; whyFails: string }
+export type CoverageRow = { requirement: string; steps: string; checks: string }
+
+// A risk bullet, whole, and the steps its trailing `(step N)` or `(steps N, M)` names.
+export type Risk = { text: string; steps: number[] }
+
+// A Changes bullet, whole: the steps of its leading `Step N:` or `Steps N, M:` (empty for a section line such as
+// `- Tests:`), and the finding IDs and `user` of its trailing `(answers …)`.
+export type ChangeLine = { text: string; steps: number[]; ids: string[]; user: boolean }
+export type ChangesRound = { round: number; lines: ChangeLine[] }
+
+// A Flow node, from its first appearance (`name (kind, new|existing[, step N])`; kind '', new null and step null
+// without them), and an edge between two node names.
+export type FlowNode = { name: string; kind: string; new: boolean | null; step: number | null }
+export type FlowEdge = { from: string; to: string; label: string }
+
+// A Contract item, `- **<label> (<side>):** <text>`; side '' without one.
+export type ContractItem = { label: string; side: string; text: string }
+
+// A step: parsePlanSteps' number, title, requirements and span, and the fields read from those lines. A missing
+// field is '' or [], and a missing Sketch or Diff null. A fence's code has its opening line's indentation removed.
+export type ParsedStep = PlanStep & {
+  files: PlanFile[]
+  mechanical: boolean
+  why: string
+  dependsOn: number[]
+  reuses: string
+  convention: string
+  tradeOff: string
+  commit: string
+  kind: string[]
+  sketch: { lang: string; code: string[] } | null
+  diff: { path: string; lang: string; code: string[] } | null
+}
+
+export type ParsedPlan = {
+  title: string
+  slug: string
+  risk: string
+  approach: string
+  decide: Decide[]
+  steps: ParsedStep[]
+  tests: TestRow[]
+  coverage: CoverageRow[]
+  docs: string[]
+  accessibility: string[]
+  lessons: string[]
+  checksChanges: string[]
+  security: string[]
+  deviations: string[]
+  risks: Risk[]
+  changes: ChangesRound[]
+  flow: { nodes: FlowNode[]; edges: FlowEdge[] }
+  contract: { endpoint: { method: string; path: string }; items: ContractItem[] }
+}
+
+// .tasks/<slug>/ticket.md (bin/quorum-ticket save): the header fields, null for `none` or empty, the URL only as an
+// https link of at most 2,048 characters; the `> `-quoted Summary lines joined with \n; and the AC<n> criteria.
+export type TicketMd = {
+  tracker: string | null
+  id: string | null
+  url: string | null
+  title: string | null
+  status: string | null
+  priority: string | null
+  snapshot: string | null
+  summary: string
+  criteria: { id: string; text: string }[]
+}
+
+// A `## Ticket criteria` line of rd.md (bin/quorum-validate's grammar): mapped to requirements, or left out with why.
+export type TicketCriterion = { id: string; reqs: string[] } | { id: string; leftOut: string }
+
+// A kept finding of the current plan review round, for the Plan pane: its repo-relative path and line (null without
+// one), tag, title and `ID:` (only when it has one).
+export type PlanFinding = { path: string; line: number | null; tag: KeptFinding['tag']; title: string; id?: string }
+
+// The Plan pane's view of a PLANNING or BUILDING task (hooks/dashboard/plan-md.js's planViewOf): plan.md parsed, rd.md's
+// requirements (control bytes stripped from their titles), ticket.md (null without one), rd.md's Ticket criteria
+// (null without the section), files.tsv's rows (null without the file), the current round's kept findings, the
+// finding IDs of each plan review round with a survivors.md, and plan.html's absolute path while the file exists (null
+// without it, and in the page itself).
+export type PlanView = {
+  slug: string
+  plan: ParsedPlan
+  requirements: Requirement[]
+  ticket: TicketMd | null
+  criteria: TicketCriterion[] | null
+  files: ChangedFile[] | null
+  findings: PlanFinding[]
+  rounds: { n: number; ids: string[] }[]
+  html: string | null
+}
+
+// One note in .tasks/<slug>/plan-notes.md: its key (`step:<n>` or `whole`), the step number (null for the whole plan),
+// the step's title from its heading ('' for the whole plan), and its text without the two-space indent.
+export type PlanNote = { key: string; step: number | null; title: string; text: string }
+
+// The Plan pane's atom: the task it was opened for ('' for none recorded), the view, and `isUp`, whether the pane was
+// last seen placed. A placed open or a refresh's placed listing sets it. A refused or unplaced open, any `ui.close` of
+// the pane, or a refresh that doesn't list it placed clears it. `notes`: the task's plan-notes.md as parsePlanNotes
+// reads it while the task is PLANNING (from a refresh, or from what a note's save wrote), else [].
+export type PlanTab = { openedFor: string; view: PlanView | null; isUp: boolean; notes: PlanNote[] }
+
+// A requirement and the plan steps whose `requirements:` name it (a lettered `4b` counts as 4).
+export type PlanCoverage = { n: string; title: string; steps: number[] }
+
+// One row of the Plan pane's Criteria table. A ticket criterion is `✓` (mapped: its requirements, the steps naming
+// them and the steps those wait on) or `−` (left out, with why), with its ticket text; a requirement row has `id` ''
+// and its title as `text`, marked `!` when no step names it.
+export type CriteriaRow = { mark: '✓' | '−' | '!' | ''; id: string; reqs: string[]; steps: number[]; waitsOn: number[]; leftOut: string; text: string }
+
+// A risk of the Plan pane's Top risks: its text without the trailing `(step N)`/`(steps N, M)`, and those steps.
+export type RiskRow = { text: string; steps: number[] }
+
+// A History row: a `Changes in round <n>` title, one of its bullets, or a review round's `Round <n> findings: …`.
+export type HistoryRow = { kind: 'changes' | 'bullet' | 'findings'; text: string }
+
+// ---- The plan page's visuals (plan-md.js's fileCounts, panelKinds, waveSummary, matrixRows and flowGraph)
+
+// The planned paths' counts: files and steps, then new, edited (renames too) and deleted by files.tsv's letter, whether
+// files.tsv was read, and the counts line (`<n> files · no change record` without it).
+export type FileCounts = { files: number; added: number; edited: number; deleted: number; steps: number; recorded: boolean; line: string }
+
+// Each planned path with its kinds (`other` for none), and each kind present with its file count, in chip order.
+export type PanelKinds = { files: { path: string; kinds: string[] }[]; kinds: { kind: string; files: number }[] }
+
+// The build waves (planWaves), the summary line, each step's wave (from 1) and the other steps in it, and one edge per
+// `Depends on:` number naming an earlier step.
+export type WaveSummary = { waves: number[][]; line: string; steps: { n: number; wave: number; others: number[] }[]; edges: { from: number; to: number }[] }
+
+// A criteria matrix cell, a requirement's row of them, and a band of rows: a mapped criterion (`under` names the
+// requirements an earlier band already showed), the left-out criteria with their reasons (only that band has
+// `leftOut` entries), the requirements under no criterion, or every requirement when there are no criteria.
+export type MatrixCell = { step: number; builds: boolean; enables: boolean; test: boolean }
+export type MatrixRow = { n: number; title: string; cells: MatrixCell[] }
+export type MatrixBand = {
+  kind: 'criterion' | 'leftOut' | 'unmapped' | 'all'
+  id: string
+  text: string
+  reqs: number[]
+  under: { n: number; id: string }[]
+  rows: MatrixRow[]
+  leftOut: { id: string; text: string; reason: string }[]
+}
+export type MatrixRows = { steps: { n: number; title: string; kinds: string[] }[]; bands: MatrixBand[] }
+
+// The flow chart's graph: its lanes ('' last, for kindless nodes), each node with its lane index, column and row in
+// its cell, the drawn edges in Flow order with `back` on a cycle's back edge, and the implied edges left out.
+export type FlowGraphNode = FlowNode & { lane: number; column: number; row: number }
+export type FlowGraph = { lanes: string[]; nodes: FlowGraphNode[]; edges: (FlowEdge & { back: boolean })[]; dropped: FlowEdge[] }
+
+// ---- The plan page's derived values (plan-md.js's checksRows, pageHeader, testRows and the rest)
+
+// A Checks changes bullet: its first backticked span as written (`coded`), else the bullet as plain text, and the
+// first step whose Files hold that path (null for none).
+export type ChecksRow = { path: string; coded: boolean; step: number | null }
+
+// The page header: the eyebrow line, the risk tier as written, the Scope, Review, coverage (null without ticket
+// criteria), open-question and Checks changes counts.
+export type PageHeader = {
+  eyebrow: string
+  risk: string
+  steps: number
+  files: number
+  added: number
+  deleted: number
+  important: number
+  nits: number
+  criteria: { mapped: number; leftOut: number; total: number } | null
+  questions: number
+  checks: number
+}
+
+// A `## Tests` row as the page reads it: the test file ('' without a backticked one) and name, the requirement
+// numbers, the cells, and the steps it belongs to.
+export type PageTest = { file: string; name: string; reqs: number[]; asserts: string; whyFails: string; steps: number[] }
+
+// A requirement a step meets: its number and title, and the ticket criteria mapping it ([] for the plan's own).
+export type StepMeet = { n: number; title: string; from: string[] }
+
+// A requirement's Verified by cell: its tests, and the Requirement coverage checks cell when it has none ('' else).
+export type VerifiedBy = { n: number; tests: { name: string; steps: number[] }[]; checks: string }
+
+// A step's matrix totals: the requirements it builds and the tests it adds.
+export type MatrixTotal = { step: number; builds: number; tests: number }
+
+// A Plan history round: its Changes bullets with each answered ID's tag (null when the round before doesn't hold
+// it), its review state, and the kept findings of a reviewed round.
+export type HistoryRound = {
+  n: number
+  changes: { text: string; answers: { id: string; tag: KeptFinding['tag'] | null }[] }[]
+  review: 'found' | 'open' | 'unreviewed'
+  findings: KeptFinding[]
+}
+
+// A folder of a tree of paths (plan-md.js's placePath): its path with a trailing `/` ('' at the root), its name, and
+// its folders and files by name.
+export type PathFolder<F> = { path: string; name: string; folders: Map<string, PathFolder<F>>; files: Map<string, F> }
+
 // The last `quorum-map --map <slug> tasks` result: each task's state by number (null before any success), when it
 // was last tried, the tasks it found ready (null before any success), and whether a task turned ready between two
 // results, which opens the map's task list.
@@ -296,6 +508,9 @@ declare module 'claude-code' {
       mapstates: Shaped<MapStates | null>
       // This session's /quorum:run, as its marker reads; null outside a run.
       run: Shaped<RunMarker | null>
+      // The Plan pane: `openedFor`, the slug of the task it was last opened for ('' for none recorded), and `view`,
+      // the plan on show while the task is PLANNING or BUILDING, else null, and `isUp`, whether the pane was last seen placed.
+      plantab: Shaped<PlanTab | null>
     }
   }
 }

@@ -143,6 +143,73 @@ MD
   [ "$status" -eq 0 ]
 }
 
+@test "check accepts an ID line and refuses a malformed or repeated ID" {
+  printf '%s\n' '[IMPORTANT] a.py:1 — Pattern Category: Bug' 'Confidence: 90' 'Security: injection' 'ID: A1' > "$BATS_TEST_TMPDIR/ok.md"
+  run qf check "$BATS_TEST_TMPDIR/ok.md"
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  printf '%s\n' '[IMPORTANT] a.py:1 — Pattern Category: Bug' 'Confidence: 90' 'Security: injection' 'ID: A12' > "$BATS_TEST_TMPDIR/ok12.md"
+  run qf check "$BATS_TEST_TMPDIR/ok12.md"
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  printf '%s\n' '[NIT] a.py:1 — x' 'Confidence: 40' 'ID: a1' > "$BATS_TEST_TMPDIR/lower.md"
+  run qf check "$BATS_TEST_TMPDIR/lower.md"
+  [ "$status" -eq 1 ]
+  [ "$output" = "ID must be a capital letter and digits: [NIT] a.py:1 — x" ]
+  printf '%s\n' '[NIT] a.py:1 — x' 'Confidence: 40' 'ID: A' > "$BATS_TEST_TMPDIR/nodigit.md"
+  run qf check "$BATS_TEST_TMPDIR/nodigit.md"
+  [ "$status" -eq 1 ]
+  [ "$output" = "ID must be a capital letter and digits: [NIT] a.py:1 — x" ]
+  printf '%s\n' '[NIT] a.py:1 — x' 'Confidence: 40' 'ID: P2' '' '[NIT] a.py:2 — y' 'Confidence: 50' 'ID: P2' > "$BATS_TEST_TMPDIR/twice.md"
+  run qf check "$BATS_TEST_TMPDIR/twice.md"
+  [ "$status" -eq 1 ]
+  [ "$output" = "ID P2 is used by two findings: [NIT] a.py:2 — y" ]
+}
+
+@test "ID lines leave summary, count, categories and scope unchanged" {
+  make_repo
+  mkdir app && seq 1 40 | sed 's/^/x = /' > app/report.py
+  git add -A && git -c user.name=t -c user.email=t@example.com commit -qm base
+  base=$(git rev-parse HEAD)
+  sed -i.bak '20s/.*/y = parse(row)/; 21s/.*/z = csv(row)/' app/report.py && rm app/report.py.bak
+  git -c user.name=t -c user.email=t@example.com commit -qam change
+  cat > candidates.md <<'MD'
+[IMPORTANT] app/report.py:20 — Pattern Category: Unvalidated input
+Confidence: 90
+Security: injection
+ID: A1
+Mechanism: parse() trusts the row.
+
+[IMPORTANT] app/report.py:21 — Pattern Category: CSV formula injection
+Confidence: 80
+
+ID: S1
+Mechanism: a cell starting with = runs as a formula.
+
+[IMPORTANT] app/report.py:5 — Pattern Category: Far from the change
+Confidence: 70
+ID: L1
+
+[NIT] app/report.py:22 — name
+Confidence: 30
+ID: L2
+MD
+  grep -v '^ID:' candidates.md > plain.md
+  for c in summary "count IMPORTANT" "count NIT" categories; do
+    [ "$("$BIN/quorum-findings" $c candidates.md)" = "$("$BIN/quorum-findings" $c plain.md)" ] || { echo "$c differs"; return 1; }
+  done
+  "$BIN/quorum-findings" scope "$base..HEAD" candidates.md > ids.out 2> ids.err
+  "$BIN/quorum-findings" scope "$base..HEAD" plain.md > plain.out 2> plain.err
+  [ -s ids.err ] && cmp ids.err plain.err || { echo "scope's DROP lines differ"; return 1; }
+  [ "$(grep -v '^ID:' ids.out)" = "$(cat plain.out)" ] || { echo "scope's kept findings differ"; return 1; }
+  for c in important "cap 0" "scope $base..HEAD"; do
+    out=$("$BIN/quorum-findings" $c candidates.md 2>/dev/null)
+    case $c in scope*) ids="A1 S1 L2" ;; *) ids="A1 S1 L1" ;; esac
+    for id in $ids; do
+      printf '%s\n' "$out" | grep -qxF "ID: $id" || { echo "$c: no ID: $id"; return 1; }
+    done
+  done
+  cleanup_repo
+}
+
 @test "every finding agent's example output passes check and carries a confidence" {
   for a in code-reviewer pattern-auditor docs-auditor a11y-auditor spec-reviewer security-reviewer verifier-voter; do
     sed -n '/^```$/,/^```$/p' "$REPO_ROOT/agents/$a.md" | sed '/^```$/d' > "$BATS_TEST_TMPDIR/$a.md"

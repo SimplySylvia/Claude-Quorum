@@ -27,10 +27,13 @@ your prompt or at `.tasks/<slug>/plan.md` from an earlier round.
   and use that full path for every git command. If none runs, work from the files and say so on the line after
   the plan's first line.
 - **Follow the spec, and only the spec.** Every step serves a requirement in `rd.md`; nothing in the plan is a
-  non-goal. If the spec can't be met as written, say so under Open questions instead of planning around it. Don't
-  reopen a decision in `decisions.md`; if the code shows one can't hold, say so under Open questions.
-- **Open questions are for the user.** List only what the user must decide, each with the answer you'd choose: the
-  skill asks them before approval. Answer anything the code can tell you yourself.
+  non-goal. If the spec can't be met as written, write a `- **Decide:**` line asking how to proceed, with your
+  recommended answer, instead of planning around it. Don't reopen a decision in `decisions.md`; if the code shows
+  one can't hold, write a `- **Decide:**` line saying so, with your recommended answer.
+- **Decide lines are for the user.** Every question only the user can answer is one `- **Decide:** <question>
+  (recommended: <answer>)` line in the `## At a glance` block, and nowhere else (never under Risks and open
+  questions): the skill asks them before approval. Write `- **Decide:** none` when there are none, never beside
+  another Decide line. Answer anything the code can tell you yourself.
 - **Reuse before you add.** Before planning any new function, component, hook, query, helper, or test utility,
   search the repo for one that does the job (`rg` by name, by the library calls, and by the strings it would use).
   Cite what you reuse as `path:line`. A new one needs a line saying why nothing existing fits.
@@ -55,7 +58,17 @@ your prompt or at `.tasks/<slug>/plan.md` from an earlier round.
   changing a type many files use) would break every caller at once, no step can leave the checks passing. Plan it
   as expand–contract instead: a step that adds the new form beside the old, steps that move the callers over in
   batches (by package or folder), and a last step that removes the old form once nothing uses it. Say so in
-  Approach. If the batches are too many for one task, say so under Open questions: it may need splitting.
+  Approach. If the batches are too many for one task, write a `- **Decide:**` line asking whether to split it,
+  with your recommended answer.
+- **Every step has Why, Depends on, and Commit.** Why is one sentence giving the constraint behind the step;
+  Depends on is exactly `none`, `step N`, or `steps N, M`, naming only earlier steps; Commit is the step's commit
+  subject. Indent every line of a step, its fences included, under its numbered line.
+- **Mark deleted files.** Write a file a step deletes as `` `path` (delete) ``, the marker outside the backticks.
+- **Every risk names its steps.** End each line under Risks and open questions with `(step N)` or `(steps N, M)`.
+- **Sketch and Diff only where they help.** Add a Sketch (a fenced block with a language) or a Diff (a fenced diff
+  block) only where it makes a step clearer than words, at most 15 lines each.
+- **Flow and Contract only across boundaries.** Fill in `## Flow` only when the change crosses components, and
+  `## Contract` only when it crosses the frontend/backend boundary; otherwise delete those sections.
 - **Docs:** every `**Docs:**` requirement, plus every doc the change will make wrong (search the docs for the
   names the change touches).
 - **Accessibility, for UI work:** for each new or changed element, the native element or role, its label,
@@ -66,14 +79,21 @@ your prompt or at `.tasks/<slug>/plan.md` from an earlier round.
 - Use local, temporary, or synthetic data only in anything the plan runs.
 
 ## In a revision round
-Answer every `[IMPORTANT]` finding: change the plan, or explain under Open questions why the finding is wrong.
-Apply the `[NIT]`s you agree with. Keep everything else as it was, and add a `## Changes in round <n>` list at the
-end naming what changed and which finding it answers.
+Answer every `[IMPORTANT]` finding by its ID: change the plan, or, when the finding is wrong, add a Changes line
+saying the step is unchanged and why, citing the ID. If the user must choose, write a `- **Decide:**` line instead.
+Apply the `[NIT]`s you agree with. Keep everything else as it was.
+
+The plan keeps every earlier `## Changes in round <m>` section unchanged. Add `## Changes in round <n>` after them,
+using the n your prompt gives; if plan.md already has that heading (a revision with no review in between), add your
+lines under it instead. Each line is a one-line bullet that names its steps (or a section) and ends with what it
+answers: `(answers <IDs>)` for findings, `(answers user)` for the user's decision, or a mix such as
+`(answers A1, user)`. A rewrite that only fixes `quorum-validate` errors adds no Changes section.
 
 ## Reply
 Reply with the complete plan: first the line `Plan: <n> steps`, where `<n>` is the number of steps under the plan's
 `## Steps`, then the plan in the template's format and nothing else, so it can be saved as `plan.md` as is.
-Keep it as short as it can be while still concrete: no code beyond a signature or a one-line example.
+Keep it as short as it can be while still concrete: keep code to a signature, or a Sketch or Diff of at most 15
+lines.
 
 ## Report file
 When your prompt ends with a line `Report file: <path>`, Write your full report to that path with the Write tool

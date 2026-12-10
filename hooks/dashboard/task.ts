@@ -2,8 +2,11 @@
 // the stage rail, count findings the way bin/quorum-findings does, and read the specs, proofs, and reports the skills
 // save in .tasks/<slug>/. No `$` here, so tests can call them directly.
 
-import type { Blind, ChangedFile, Check, FileList, Findings, Frontmatter, KeptFinding, PlanStep, Proof, PullRequest, QuorumAgent, Requirement, Reviewer, Section, Snapshot, Spec, Spend, Stage, Verdict } from '../../types'
-import { cellWidth, cutEnd, repoPath, slashes } from './tree'
+import type { Blind, Check, Findings, Frontmatter, PlanStep, Proof, PullRequest, QuorumAgent, Requirement, Reviewer, Section, Snapshot, Spec, Spend, Stage, Verdict } from '../../types'
+import { clip, parseRequirements, plain, plural, repoPath, section, slashes, tableRows } from './plan-md.js'
+import { cellWidth, cutEnd } from './tree'
+
+export { countPlanSteps, keptFindings, parseFileList, parsePlanSteps, plural, section } from './plan-md.js'
 
 export const STAGES = ['Spec', 'Plan', 'Build', 'Review', 'Blind test', 'PR'] as const
 
@@ -113,15 +116,18 @@ export function stageOf(status: string, previous: number | undefined): number {
   return STAGE_OF[status] ?? previous ?? STAGE_OF.IN_REVIEW ?? 3
 }
 
-// A state.md's stage. ESCALATED records the status it interrupted; HALTED comes from the review loop, or from blind
-// test after 2 runs. `previous`: the stage the same task was last at, kept for a status the rail doesn't place.
+// A state.md's stage. ESCALATED records the status it interrupted. HALTED comes from plan approval (no review round
+// and no approval: the Plan stage), the review loop (a round), or blind test after 2 runs (`blind_runs`).
+// `previous`: the stage the same task was last at, kept for a status the rail doesn't place.
 export function stageFor(fm: Frontmatter, previous?: number): number {
   const status = scalar(fm, 'status')
   return status === 'ESCALATED' && scalar(fm, 'escalated_from')
     ? stageOf(scalar(fm, 'escalated_from'), undefined)
     : status === 'HALTED' && count(fm, 'blind_runs') > 0
       ? STAGES.indexOf('Blind test')
-      : stageOf(status, previous)
+      : status === 'HALTED' && count(fm, 'round') === 0 && scalar(fm, 'plan_approved') === ''
+        ? STAGES.indexOf('Plan')
+        : stageOf(status, previous)
 }
 
 // A fast-path task (`fast: true`) has no plan round, so its Plan stage is skipped too. A MERGED task has every other
@@ -154,51 +160,6 @@ export function countFindings(text: string): Findings {
 export function slugFromHead(head: string): string {
   const m = /^ref: refs\/heads\/(?:feat|fix)\/([A-Za-z0-9][A-Za-z0-9._-]*)\s*$/.exec(head.trim())
   return m?.[1] ?? ''
-}
-
-// How many steps plan.md has under "## Steps" (bin/quorum-plan steps).
-export function countPlanSteps(plan: string): number {
-  return section(plan, 'Steps').filter(l => /^\d+\.\s/.test(l)).length
-}
-
-// plan.md's steps, with the lines `quorum-plan show N` prints for each (bin/quorum-plan's steps_section and show awk,
-// rule for rule): the section runs from the line "## Steps" to the next # or ## heading; a step is its numbered line,
-// then each line that repeats its own number or is indented, skipping blank ones, up to the next numbered or
-// unindented line. A number already read is ignored, with its indented lines, since `show N` stops at its first run.
-export function parsePlanSteps(plan: string): PlanStep[] {
-  const lines = plan.split('\n')
-  const start = lines.indexOf('## Steps')
-  if (start < 0) return []
-  const steps: PlanStep[] = []
-  const seen = new Set<string>()
-  let cur: { num: string; step: PlanStep } | null = null
-  for (let i = start + 1; i < lines.length; i++) {
-    const l = lines[i] ?? ''
-    if (/^#{1,2}[ \t]/.test(l)) break
-    const num = /^(\d+)\.[ \t]/.exec(l)?.[1]
-    if (cur && num === cur.num) { cur.step.to = i + 1; continue }
-    if (num !== undefined) {
-      cur = null
-      if (seen.has(num)) continue
-      seen.add(num)
-      const bold = /\*\*(.+?)\*\*/.exec(l)?.[1]
-      const reqs = /·[ \t]*requirements:([^·]*)/.exec(l)?.[1] ?? ''
-      const step = {
-        n: Number(num),
-        title: plain(bold ?? l.replace(/^\d+\.[ \t]+/, '')),
-        requirements: reqs.split(/[,\s]+/).filter(r => /^\d+$/.test(r)).map(Number),
-        from: i + 1,
-        to: i + 1,
-      }
-      steps.push(step)
-      cur = { num, step }
-      continue
-    }
-    if (!cur || /^[ \t]*$/.test(l)) continue
-    if (/^[ \t]/.test(l)) cur.step.to = i + 1
-    else cur = null
-  }
-  return steps
 }
 
 // A plan of this many steps or more is built a step at a time (bin/quorum-plan sliced).
@@ -249,15 +210,16 @@ export function joinChecks(rows: { id: string; label: string }[], proof: Proof |
 
 export function parseBlind(run: number, files: { blind?: string; a11y?: string; security?: string; triage?: string }): Blind {
   const lines = (text = '') => text.split('\n')
-  const caused = (() => {
-    let inCaused = false
+  // The `- ` items under the section headed exactly `header` (trailing spaces allowed), a `- none` item not counted.
+  const items = (header: string) => {
+    let isOn = false
     let n = 0
     for (const l of lines(files.triage)) {
-      if (/^[A-Z-]+:\s*$/.test(l)) inCaused = l.startsWith('CAUSED')
-      else if (inCaused && l.startsWith('- ')) n++
+      if (/^[A-Z][A-Z-]*:\s*$/.test(l)) isOn = l.trimEnd() === header
+      else if (isOn && l.startsWith('- ') && !/^-\s+none\b/i.test(l)) n++
     }
     return n
-  })()
+  }
   return {
     run,
     result: /^Result:\s*(REACHED|NOT REACHED)/m.exec(files.blind ?? '')?.[1] ?? '',
@@ -265,20 +227,24 @@ export function parseBlind(run: number, files: { blind?: string; a11y?: string; 
     friction: lines(files.blind).filter(l => /^-\s*FRICTION:/.test(l)).length,
     a11y: files.a11y === undefined ? null : countFindings(files.a11y).important,
     security: files.security === undefined ? null : countFindings(files.security).important,
-    caused: files.triage === undefined ? null : caused,
+    caused: files.triage === undefined ? null : items('CAUSED:'),
+    low: files.triage === undefined ? null : items('CAUSED-LOW:'),
   }
 }
 
 // A blind run as the handoff's Blind test row reads it. `text`: `run R`, then its parts joined by ` · `, the ones that
 // make the run not clean first (security, a11y, caused, blockers, not reached, no report, triage: no report), so a
-// cut row still shows them; then the rest in the order result, blockers, triage. `words`: the label's, in that
-// usual order. `isClean`: reached, no blocker, nothing caused, and no accessibility or security IMPORTANT.
-export function blindSummary(b: Blind): { text: string; words: string; isClean: boolean } {
+// cut row still shows them; then the rest in the order result, blockers, triage; then the CAUSED-LOW count, never a
+// problem. `head`: the text without the CAUSED-LOW count, for a row too narrow to show it. `words`: the label's, in
+// that usual order, the low count right after the triage's. `isClean`: reached, no blocker, nothing caused, and no
+// accessibility or security IMPORTANT; CAUSED-LOW items never make a run unclean.
+export function blindSummary(b: Blind): { text: string; head: string; words: string; isClean: boolean } {
   const a11y = b.a11y ?? 0
   const security = b.security ?? 0
   const result = b.result === 'REACHED' ? 'reached' : b.result === 'NOT REACHED' ? 'not reached' : 'no report'
   const blockers = plural(b.blockers, 'blocker')
   const triage = b.caused === null ? 'triage: no report' : `${b.caused} caused`
+  const low = b.low !== null && b.low > 0 ? `${b.low} low` : ''
   const problems = [
     security > 0 ? `security ${security}` : '',
     a11y > 0 ? `a11y ${a11y}` : '',
@@ -293,11 +259,14 @@ export function blindSummary(b: Blind): { text: string; words: string; isClean: 
     b.result === 'REACHED' ? 'reached the goal' : b.result === 'NOT REACHED' ? 'did not reach the goal' : 'no report',
     blockers,
     triage,
+    ...(low ? [low] : []),
     ...(a11y > 0 ? [`${a11y} accessibility IMPORTANT`] : []),
     ...(security > 0 ? [`${security} security IMPORTANT`] : []),
   ]
+  const head = [`run ${b.run}`, ...problems, ...rest].join(' · ')
   return {
-    text: [`run ${b.run}`, ...problems, ...rest].join(' · '),
+    text: low ? `${head} · ${low}` : head,
+    head,
     words: words.join(', '),
     isClean: b.result === 'REACHED' && b.blockers === 0 && b.caused === 0 && a11y === 0 && security === 0,
   }
@@ -345,21 +314,6 @@ export function reviewer(role: string, text: string | undefined): Reviewer {
   return text === undefined ? { role, findings: null } : { role, findings: countFindings(text) }
 }
 
-export function section(text: string, heading: string): string[] {
-  const lines = text.split('\n')
-  const start = lines.findIndex(l => l.trim() === `## ${heading}`)
-  if (start < 0) return []
-  const end = lines.findIndex((l, i) => i > start && /^#{1,2}\s/.test(l))
-  return lines.slice(start + 1, end < 0 ? undefined : end)
-}
-
-// A markdown table's body rows as trimmed cells, header and separator left out. In a cell, \| is a literal |.
-function tableRows(lines: string[]): string[][] {
-  const rows = lines.filter(l => l.trim().startsWith('|'))
-    .map(l => l.trim().replace(/\\\|/g, '\u0001').replace(/^\||\|$/g, '').split('|').map(c => c.replace(/\u0001/g, '|').trim()))
-  return rows.filter((cells, i) => !cells.every(c => /^:?-+:?$/.test(c)) && !(i === 0 && cells[0] === '#'))
-}
-
 // The statuses where the Stop hook runs (hooks/stop-verify.sh), so a stop_blocks count still means something.
 export const isHookActive = (status: string) => ['BUILDING', 'IN_REVIEW', 'BLIND-TEST', 'ESCALATED'].includes(status)
 
@@ -379,19 +333,6 @@ export function checksNoteFromLog(stateMd: string): string {
   return last.length > 200 ? `${last.slice(0, 199)}…` : last
 }
 
-// Markdown down to plain text for a one-line label: no emphasis, code ticks, or links.
-const plain = (text: string) => text.replace(/\*\*|__|`/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/\s+/g, ' ').trim()
-
-const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text)
-
-// A requirement's short name: its bold lead ("**One shared helper.**"), or after a one-word label like
-// "**Docs:** add …", the whole line.
-function requirementTitle(text: string): string {
-  const lead = /^\*\*(.+?)\*\*\s*(.*)$/.exec(text)?.[1]
-  if (lead && !/^\w+:$/.test(lead)) return clip(plain(lead).replace(/[.:]$/, ''), 90)
-  return clip(plain(text), 90)
-}
-
 // What rd.md says the task is: its title, goal, requirements, and non-goals.
 export function parseSpec(rd: string): Spec | null {
   if (!rd.trim()) return null
@@ -400,11 +341,7 @@ export function parseSpec(rd: string): Spec | null {
   const start = goal.findIndex(l => l !== '')
   const end = goal.indexOf('', start)
   const paragraph = start < 0 ? [] : goal.slice(start, end < 0 ? undefined : end)
-  const requirements: Requirement[] = []
-  for (const line of section(rd, 'Requirements')) {
-    const m = /^(\d+)\.\s+(\S.*)$/.exec(line)
-    if (m) requirements.push({ n: m[1] ?? '', title: requirementTitle(m[2] ?? '') })
-  }
+  const requirements = parseRequirements(rd)
   return {
     title: plain(/^#\s+(.+)$/m.exec(rd)?.[1] ?? ''),
     goal: clip(plain(paragraph.join(' ')), 280),
@@ -562,9 +499,6 @@ export function editPath(raw: string, cwd: string, roots: string[]): string | nu
 export const isFinished = (status: string) =>
   status === 'READY' || status === 'AWAITING-HUMAN' || status === 'MERGED' || status === 'HALTED'
 
-// `1 file`, `4 files`.
-export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
-
 // The empty card's line naming the tasks other sessions' pointers hold: '' for none.
 export function sessionsNote(slugs: string[]): string {
   if (slugs.length === 0) return ''
@@ -573,11 +507,13 @@ export function sessionsNote(slugs: string[]): string {
 }
 
 // The voter row's next step, as the pipeline takes it: a code review fixes and re-reviews until `of` rounds, then
-// halts; a plan is revised once, then waits on the person; a standalone review fixes only once it is FIXING; a map's
-// task breakdown is ready for the person when clean, and else is the person's call.
+// halts; a plan is revised once, then waits on the person, unless the task halted at plan approval; a standalone
+// review fixes only once it is FIXING; a map's task breakdown is ready for the person when clean, and else is the
+// person's call.
 export function voterNext(kind: 'plan' | 'review' | 'standalone' | 'breakdown', important: number, round: number, of: number, status: string): string {
   if (kind === 'standalone') return status === 'FIXING' ? 'fix' : 'done'
   if (kind === 'breakdown') return important === 0 ? 'ready for you' : 'your call'
+  if (kind === 'plan' && status === 'HALTED') return 'halted, see the post-mortem'
   if (kind === 'plan') return important === 0 ? 'ready for you' : round >= 2 ? 'your call' : 'revise the plan'
   return important === 0 ? 'converges' : round >= of ? 'halts' : 'fix round'
 }
@@ -587,37 +523,6 @@ export function tokenCount(n: number): string {
   if (n < 1000) return String(n)
   if (n < 999_500) return `${Math.round(n / 1000)}k`
   return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`
-}
-
-// The findings a voter's survivors.md kept, in order: `[TAG] file:line — Pattern Category: X`, then an optional
-// `Confidence: N` line under it, and an optional `Security: <kind>` line in its body, as bin/quorum-findings reads
-// them. The `file:line` is optional: a finding without one gets `loc: ''`, so the list's length matches
-// countFindings. A Security: line counts only while its finding is open, as records() decides: a `#` heading or a
-// DROP, KEEP or Summary: line closes it, and so does a line after a blank one that isn't indented and isn't a key.
-export function keptFindings(text: string): KeptFinding[] {
-  const out: KeptFinding[] = []
-  let isOpen = false
-  let blank = false
-  for (const line of text.split('\n')) {
-    const m = /^\[(IMPORTANT|NIT|PRE-EXISTING)\]\s+(?:(\S+:\d+)\s*)?(?:[—-]+\s*)?(.*)$/.exec(line)
-    if (m) {
-      const rest = (m[3] ?? '').trim()
-      out.push({ tag: m[1] as KeptFinding['tag'], loc: m[2] ?? '', title: /Pattern Category:\s*(.+)$/.exec(rest)?.[1]?.trim() ?? rest, confidence: null, security: null })
-      isOpen = true
-      continue
-    }
-    const c = /^Confidence:\s*(\d{1,3})\s*$/.exec(line)
-    const last = out[out.length - 1]
-    if (c && last && last.confidence === null) last.confidence = Number(c[1])
-    if (/^#/.test(line) || /^(DROP|KEEP|Summary:)/.test(line)) isOpen = false
-    if (!isOpen) continue
-    if (/^[ \t]*$/.test(line)) { blank = true; continue }
-    if (blank && !/^[ \t]/.test(line) && !/^(Confidence|Mechanism|Why|Fix|Evidence|Pattern Category|Security):/.test(line)) { isOpen = false; blank = false; continue }
-    blank = false
-    const s = /^Security:\s*(.*\S)\s*$/.exec(line)
-    if (s && last && last.security === null) last.security = s[1] ?? null
-  }
-  return out
 }
 
 // The Quorum command in a "next step" text, for the Next button to put in the prompt; null when there's none.
@@ -671,7 +576,8 @@ export function openByDefault(t: Snapshot): Record<Section, boolean> {
       || (t.proof === null && t.expectedProof !== '')
       || (t.stopBlocks > 0 && isHookActive(t.status))
       || t.pending > 0,
-    rounds: t.status === 'HALTED',
+    // A task halted at plan approval has no review round to show.
+    rounds: t.status === 'HALTED' && t.round > 0,
     reviews: false,
     spend: false,
     agents: false,
@@ -732,34 +638,6 @@ export function problemsOf(t: Pick<Snapshot, 'spec' | 'status' | 'proof' | 'chec
     t.isProofStale ? 'proof older than HEAD' : '',
     t.pending > 0 ? `${t.pending} pending` : '',
   ].filter(Boolean)
-}
-
-// .tasks/<slug>/files.tsv (bin/quorum-files record): its header, then one row per file, `LETTER ADDED REMOVED PATH
-// OLD_PATH STEPS FIX` tab-separated, `-` for an empty field. Strict: a bad header or any bad row is no list (null).
-export function parseFileList(text: string): FileList | null {
-  const [first = '', ...rest] = text.split('\n')
-  const h = /^# quorum-files 1 head=([0-9a-f]{40}) base=([0-9a-f]{40}|-) since=([0-9a-f]{4,40}|-) recorded=(\d+)$/.exec(first)
-  if (!h) return null
-  const dash = (v: string) => (v === '-' ? '' : v)
-  const lines = (v: string) => (v === '-' ? null : v === 'bin' ? 'bin' : Number(v))
-  const files: ChangedFile[] = []
-  for (const row of rest) {
-    if (row === '') continue
-    const f = row.split('\t')
-    const [letter = '', added = '', removed = '', path = '', oldPath = '', steps = '', fix = ''] = f
-    if (f.length !== 7 || !/^[MADR]$/.test(letter) || !/^(\d+|bin|-)$/.test(added) || !/^(\d+|bin|-)$/.test(removed)
-      || path === '' || oldPath === '' || !/^(-|\d+(,\d+)*)$/.test(steps) || !/^[01-]$/.test(fix)) return null
-    files.push({
-      letter: letter as ChangedFile['letter'],
-      added: lines(added),
-      removed: lines(removed),
-      path,
-      oldPath: dash(oldPath),
-      steps: steps === '-' ? [] : steps.split(',').map(Number),
-      fix: fix === '-' ? null : fix === '1',
-    })
-  }
-  return { head: h[1] ?? '', base: dash(h[2] ?? ''), since: dash(h[3] ?? ''), recorded: Number(h[4]), files }
 }
 
 // Which plan steps count as built: the ones built_steps lists, or, in a build that isn't sliced (it pushes no

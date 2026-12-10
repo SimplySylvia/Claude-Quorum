@@ -2,14 +2,15 @@
 name: run
 description: >-
   Take a Quorum task through the whole pipeline in one command, from spec to the end gate (merge into the local
-  default branch, draft a PR, or stop), stopping only where you must decide (the tier, the models, docs, mockup
-  sign-off, plan approval, a halt, the human review, and the end gate). Starts a new task from a request, or the next
-  ready task of a cleared /quorum:map with --map, or continues the active one from wherever it stopped. With --fast,
-  a LOW task takes the fast path: a short spec, a build, one reviewer, and the proof, with no plan round. Follows the
-  same steps as each stage command, keeps every gate and check, never pushes, opens or merges a PR, and merges into
-  the local default branch only when the user chooses it at the end gate.
+  default branch, draft a PR, or stop), stopping only where you must decide (the tier, the models, docs, the
+  requirements drawn from a ticket, mockup sign-off, plan approval, a halt, the human review, and the end gate).
+  Starts a new task from a request, or the next ready task of a cleared /quorum:map with --map, or continues the
+  active one from wherever it stopped. With --fast, a LOW task takes the fast path: a short spec, a build, one
+  reviewer, and the proof, with no plan round. Follows the same steps as each stage command, keeps every gate and
+  check, never pushes, opens or merges a PR, and merges into the local default branch only when the user chooses it
+  at the end gate.
 disable-model-invocation: true
-argument-hint: "[<what to build> | --map <map>] [--bug] [--deep-research [quick|standard|deep]] [--fast] [--worktree] [--switch-anyway] [--until spec|plan|build|review|blind|pr] [--yes] [--research | --no-research] [--models]"
+argument-hint: "[<what to build> | --map <map> | --from-ticket <ref>] [--bug] [--deep-research [quick|standard|deep]] [--fast] [--worktree] [--switch-anyway] [--until spec|plan|build|review|blind|pr] [--yes] [--research | --no-research] [--models]"
 ---
 
 # Run the pipeline
@@ -38,13 +39,17 @@ The stage steps use these. A setting that still reads as `${user_config…}` was
 
 This run's own arguments: `$ARGUMENTS`. They hold an optional request (what to build), and these flags:
 `--until <stage>`, `--yes` (only when the user typed it), `--research` or `--no-research`, `--models`, `--fast`,
-`--worktree`, `--switch-anyway` (only when the user typed it), `--bug`, `--deep-research [quick|standard|deep]`, and
-`--map <map>`.
+`--worktree`, `--switch-anyway` (only when the user typed it), `--bug`, `--deep-research [quick|standard|deep]`,
+`--map <map>`, and `--from-ticket <ref>`.
 
 **`--map <map>`** starts the next ready task of a cleared map (`/quorum:map`) instead of a request: the first task in
 its `tasks.md` whose blockers have merged (`quorum-map --map <map> next-task`). The spec starts from the map's
 decisions, so it doesn't ask again what the map decided. If no task is ready, show `quorum-map --map <map> tasks`
 (what's started, merged, and waiting on what) and stop.
+
+**`--from-ticket <ref>`** starts a new task from a ticket (a GitHub issue, or a connected tracker's ticket) instead
+of a request: the spec stage gets the flag and saves the ticket as quoted data in `ticket.md` before writing the spec.
+`--from-ticket` can't be combined with a request or `--map`: if the run has either, say so and stop.
 
 **`--deep-research`** researches the approach with several researchers in parallel, each through one lens, and
 checks every claim against its source (`skills/research/steps.md`), instead of one researcher. You approve the
@@ -67,7 +72,7 @@ it must switch the main working tree to the default branch (where it then leaves
 build, a review by the Logic & Edge-Case Hunter alone (still with the voter and the round cap), the proof, and the end
 gate. It drops ceremony, not checks: the Stop hook, `eval.md`, and the proof before `READY` hold as always. The spec
 steps record it in `state.md` (`fast: true`), and the later stages read it from there, so it only matters when the
-run starts a new task; for a MEDIUM or HIGH task it's dropped.
+run starts a new task; for a MEDIUM or HIGH task, or with `--from-ticket`, it's dropped.
 
 ## 1. Before the first stage
 
@@ -82,9 +87,10 @@ run starts a new task; for a MEDIUM or HIGH task it's dropped.
   in one line (`Marked MERGED: a b`). On exit 3, show its stderr line. On any other non-zero exit, or when the call is
   cut off, show what it printed: the slugs printed so far are `MERGED`, and the next sweep checks the rest. Go on in
   every case.
-- **A request and an active task** (`quorum-active-task` prints a slug whose status isn't `READY`,
-  `AWAITING-HUMAN`, `HALTED`, or `MERGED`): ask whether to continue that task or start the new one. Starting the new one
-  leaves the old task's files as they are; it only stops being active (`quorum-active-task --clear`).
+- **A request and an active task** (a request, or `--from-ticket <ref>`, and `quorum-active-task` prints a slug
+  whose status isn't `READY`, `AWAITING-HUMAN`, `HALTED`, or `MERGED`): ask whether to continue that task or start
+  the new one. Starting the new one leaves the old task's files as they are; it only stops being active
+  (`quorum-active-task --clear`).
 - **No request and no active task:** if `quorum-active-task --list` shows unfinished tasks (a status other than
   `READY`, `AWAITING-HUMAN`, `HALTED`, and `MERGED`), for example ones building in their own worktrees, ask whether to
   continue one of them (`quorum-active-task --set <slug>`) or start a new task. If `quorum-map list` shows a map,
@@ -110,7 +116,7 @@ says stop, after the stage `--until` names, or after 12 stages in one run (then 
 
 | Status | Stage to follow | Arguments | `--until` name |
 |---|---|---|---|
-| no task | `spec-and-eval` | the request, or with `--map`, `--from-map <map> <n>` for the next ready task; plus `--research`, `--no-research`, `--deep-research`, `--models`, `--yes`, `--fast`, and `--bug` as given | `spec` |
+| no task | `spec-and-eval` | the request, or with `--map`, `--from-map <map> <n>` for the next ready task, or with `--from-ticket <ref>`, that flag; plus `--research`, `--no-research`, `--deep-research`, `--models`, `--yes`, `--fast`, and `--bug` as given | `spec` |
 | `DRAFT-AWAITING-VISUAL-SIGNOFF`, `PLANNING` | `plan` | the slug, plus `--yes` as given unless the risk is HIGH | `plan` |
 | `BUILDING`, `base_sha` not set | `build` | the slug, plus `--worktree` and `--switch-anyway` as given | `build` |
 | `BUILDING`, `base_sha` set, and `quorum-plan next` prints a step (a sliced build that stopped partway) | `build` | the slug, plus `--switch-anyway` as given | `build` |
@@ -222,12 +228,13 @@ changes the status except `set status MERGED` after a passing check, and Quorum 
   wants a quick change with no pipeline, say that's outside `/quorum:run`, and stop the run (below) so they can
   make it themselves.
 - **Gates are the user's.** Every question a stage's steps ask (the slug, tier, and research choice; the models;
-  docs; a grilling round; mockup sign-off; plan approval; checking out, posting, or filing anything), and the end
-  gate's, ask it and wait. Ask with AskUserQuestion where the choices are known, so the run goes on in the same turn
-  after the answer.
-- **`--yes` doesn't cover HIGH.** With `--yes`, the spec steps accept your proposals without asking, except that you
-  still ask the user to confirm a HIGH tier. Plan approval for a HIGH task always asks (the table leaves `--yes`
-  out).
+  docs; a grilling round; the requirements drawn from a ticket; mockup sign-off; plan approval; checking out,
+  posting, or filing anything), and the end gate's, ask it and wait. Ask with AskUserQuestion where the choices are
+  known, so the run goes on in the same turn after the answer.
+- **`--yes` doesn't cover HIGH or a ticket.** With `--yes`, the spec steps accept your proposals without asking,
+  except that you still ask the user to confirm a HIGH tier, the requirements drawn from a ticket (whenever the task
+  has a `ticket.md` or the run has `--from-ticket`, even on the fast path) and what to do when a ticket's save
+  fails. Plan approval for a HIGH task always asks (the table leaves `--yes` out).
 - **Don't hand off.** When a stage's steps end by telling the user which command to run next, don't: go round the
   loop, which reaches that stage by its status. A stage's steps that say "stop" end that stage, not the run, unless
   the status didn't change (a precondition failed): then stop the run, say why, and what fixes it, and run

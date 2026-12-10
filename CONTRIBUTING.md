@@ -60,9 +60,10 @@ files. Eight files outside the job had a failing test in that count, so take the
 Git Bash on that date and are not run on Windows by CI.
 
 `.gitattributes` keeps every text file LF on every platform,
-whatever `core.autocrlf` says, because `shellcheck` and `claude plugin validate` reject CRLF. A clone made before
-`.gitattributes` existed still has CRLF files, so check its files out again once. Commit or stash your work first,
-since the second command discards uncommitted changes to tracked files:
+whatever `core.autocrlf` says, because `shellcheck` and `claude plugin validate` reject CRLF. The vendored libraries
+in `skills/plan/templates/vendor/` are the one exception: `-text` keeps them byte for byte, so their sha256s match
+`vendor/VERSIONS`. A clone made before `.gitattributes` existed still has CRLF files, so check its files out again
+once. Commit or stash your work first, since the second command discards uncommitted changes to tracked files:
 
 ```bash
 git rm --cached -r -q .
@@ -73,9 +74,63 @@ git ls-files --eol | awk '$2 == "w/crlf"' | wc -l   # 0 when every file is LF
 The dashboard (`hooks/dashboard/`) is a hooks module: TypeScript that runs inside Claude Code, with no Node or DOM.
 `task.ts` holds the pure parsing and stage logic, `tree.ts` the file tree's pure model and layout, `map.ts` the
 map's pure parsing, phase and ticket logic, and `run.ts` the pure model of a `/quorum:run` (its marker, next stop,
-state, the band's words, and the texts of its announcements and toasts); `register.tsx` hooks the events and draws. The values it keeps in
-the session are declared in `types/index.d.ts`. To try a change live, start `claude --plugin-dir .` from this repo;
-it reloads the module when you save.
+state, the band's words, and the texts of its announcements and toasts), and `plan-view.ts` re-exports the Plan
+tab's model under its old names and adds `fileHref`, the `file://` link to plan.html, and the approval frame drawn
+above the plan approval question: its rows (`frameRows`, `frameText`) and their cut to the terminal's 12 rows at 40
+columns (`frameLines`, `fitFrame`); `register.tsx` hooks the events and draws. `plan-md.js` holds the readers of a
+task's files and the Plan tab's model: the plan.md parser
+(`parsePlan`, `parsePlanSteps`), `parseFileList`, `keptFindings`, `findingsInSpan` and `stripControls`,
+`parseTicketMd` for ticket.md, `parseTicketCriteria` for rd.md's `## Ticket criteria`, `parsePlanNotes` and
+`setPlanNote` for the Plan tab's notes in `.tasks/<slug>/plan-notes.md`, `parseRequirements` for rd.md's
+`## Requirements` (which task.ts's `parseSpec` uses), `planWaves` for the build waves, and the model each
+Plan box counts and draws with, from `planViewOf` and `coverageOf` through `planHeader`, `waveRows`,
+`plannedFiles`, `fileMark`, `planStepFindings`, `criteriaRows`, `criteriaCounts`, `riskRows` and `historyRows`,
+with their helpers (`plural`, `stepList`, `andList`, `clip`, `requirementTitle`, `slashes`, `repoPath`, `splitLoc`).
+It also holds the plan page's views: the kinds (`fileKinds`, `stepKinds`, `pathKinds`), `fileCounts`, `panelKinds`,
+`waveSummary`, `matrixRows` and `flowGraph`, the page's derived values (`cutAt`, `stepSummary`, `findingCounts`,
+`checksRows`, `pageHeader`, `testRows`, `stepTests`, `stepMeets`, `stepRisks`, `plannedCommit`, `lineCounts`,
+`verifiedBy`, `matrixTotals`, `pendingRevision` and `planHistory`), and the folder rules (`byCodePoint`, `sortedByName`, `placePath`,
+`mergeChain`, `filesUnder`), which tree.ts imports. task.ts, tree.ts, run.ts and plan-view.ts re-export what they
+exported before under the same names (`planStepFindings` as `stepFindings`). It's dependency-free plain JavaScript,
+with no imports, type syntax, or Node or browser globals, and holds no `<script` or `</script` in any case, so
+`bin/quorum-render-plan` inlines it as is into plan.html, and the page and the Plan tab count with one model. Its
+value types are declared in `types/index.d.ts`, since `claude plugin validate --strict` refuses any import in that
+file, and `plan-md.d.ts` re-exports them under the same names beside the functions' signatures. The other values the
+dashboard keeps in the session are declared in `types/index.d.ts` too. To try a change live, start
+`claude --plugin-dir .` from this repo; it reloads the module when you save.
+
+The plan page's template is `skills/plan/templates/plan.html`, and its code `skills/plan/templates/plan-page.js`,
+plain browser JavaScript that builds every section from plan-md.js's results and sanitizes in three places:
+Markdown, highlighted code and icons. `bin/quorum-render-plan` inlines both, with plan-md.js and the vendored
+libraries, into `.tasks/<slug>/plan.html`; `tests/bin/quorum-render-plan.bats` covers it, and its DOM cases open the
+page in headless Chrome and skip with `no headless Chrome` where none is found. Its live cases drive Chrome from
+node 22 or later (for its global `WebSocket` and `fetch`), and skip on an older node or none. The scroll case hides
+the file panel in its 320 px run, where the folded panel below main would keep the page from its end.
+
+**Vendored libraries.** marked 18.4.0 (`marked.umd.js`) and DOMPurify 3.5.1 (`purify.min.js`) live in
+`skills/plan/templates/vendor/`, byte for byte as npm published them, with their licenses beside them unmodified:
+marked's MIT license as `LICENSE.md` (its tarball's `package/LICENSE`), and DOMPurify's two files, the Apache-2.0
+`LICENSE` and the MPL-2.0 `LICENSE-MPL`. Beside them:
+
+- **highlight.js 11.12.0:** the core and nine languages' `es/` files from `@highlightjs/cdn-assets` in
+  `vendor/highlight/`, with its license as `LICENSE-highlightjs`. The render script wraps them into one classic
+  script, taking off each file's one final export, and refuses a file whose exports differ.
+- **Lucide 1.88.0:** only the icons the page uses (at most 40), from `lucide-static`, in `vendor/lucide/` with its
+  `LICENSE`. To add one, copy `package/icons/<name>.svg` out of the tarball, add its `VERSIONS` row, and name it
+  in `PAGE_ICON` in `plan-page.js`, or in `KIND_ICON` for a kind.
+
+`vendor/VERSIONS` lists each file's package, version, tarball URL, path in the tarball and sha256. Never edit
+them. To update one:
+
+1. Fetch the new tarball from `https://registry.npmjs.org/<package>/-/<package>-<version>.tgz` (for a scoped
+   package, `https://registry.npmjs.org/@highlightjs/cdn-assets/-/cdn-assets-<version>.tgz`) and check its
+   integrity against the registry's published `dist.integrity` (`npm view <package>@<version> dist.integrity`).
+2. Copy the file, and its license files, out of the tarball unchanged.
+3. Update the file's rows in `vendor/VERSIONS`: the version, the tarball URL and the new sha256.
+4. Run `bats tests/bin/quorum-render-plan.bats`. It checks each sha256 against `vendor/VERSIONS` and puts hostile
+   text through every input (a new file holding `<script` or `</script` in any case makes every render exit 1),
+   and its DOM cases check that the hostile input never runs in the page, with and without the CSP (they need
+   headless Chrome and skip without it).
 
 ## Skills and their steps
 
@@ -107,7 +162,7 @@ each run's workspace and bootstraps for Quorum.
 | `pattern-auditor-duplicate-helper` | `pattern-auditor` reports a new helper that duplicates an existing one |
 | `docs-auditor-stale-readme` | `docs-auditor` reports docs that still name a renamed command |
 | `a11y-auditor-diff` | `a11y-auditor` reports WCAG A/AA failures in a new page, by criterion |
-| `friction-triager-sorts` | `friction-triager` sorts blind-test friction into caused, data gap, and unrelated |
+| `friction-triager-sorts` | `friction-triager` sorts blind-test friction into caused, caused-low, data gap, and unrelated |
 | `pr-writer-drops-setup` | `pr-writer` lists the setup commit to drop and doesn't claim a skipped check |
 | `reviewer-finds-bug` | `code-reviewer` finds a planted requirement violation, with `file:line` and a Pattern Category |
 | `reviewer-lens-sibling-forms` | The Logic & Edge-Case Hunter reports a caller the change left on a function's old return value, as an `[IMPORTANT]` with a Pattern Category, in a finding on a changed line whose Mechanism names the caller's `path:line` ([the reviewers' lenses](guides/reference.md#the-reviewers-lenses)) |
@@ -202,14 +257,17 @@ motion, to viewers who ask for reduced motion.
 LOW one building in its own git worktree for the pane's **Other tasks** list, so you
 can see the dashboard and the band above the prompt without running a real task, and screenshot them for the README. It writes
 every file as the skills would have saved it and calls no model. `--map`, with any stage, also writes the map
-`map-csv-everywhere/` and makes csv-export its task 1:
+`map-csv-everywhere/` and makes csv-export its task 1. The flags may come before or after the folder, and `--help`
+prints what each stage holds. DEST must not exist yet, so each example builds into its own folder; the builder's last
+lines print this checkout's `bin/` and the `export PATH=…` line that puts it first on PATH.
 
 ```bash
-assets/src/dashboard-demo.sh /tmp/quorum-demo                 # code review round 2, two reviewers in
-assets/src/dashboard-demo.sh /tmp/quorum-demo --stage blind   # blind test run 1 saved
-assets/src/dashboard-demo.sh /tmp/quorum-demo --stage done    # AWAITING-HUMAN, proof at HEAD, PR #42 recorded
-assets/src/dashboard-demo.sh /tmp/quorum-demo --map           # also the map csv-everywhere, ticket 04 waiting on you
-cd /tmp/quorum-demo && claude --plugin-dir <this repo>
+assets/src/dashboard-demo.sh /tmp/quorum-demo-plan --stage plan     # PLANNING, a ticket, plan review round 1 answered, plan.html
+assets/src/dashboard-demo.sh /tmp/quorum-demo-review                # code review round 2, two reviewers in
+assets/src/dashboard-demo.sh /tmp/quorum-demo-blind --stage blind   # blind test run 1 saved
+assets/src/dashboard-demo.sh /tmp/quorum-demo-done --stage done     # AWAITING-HUMAN, proof at HEAD, PR #42 recorded
+assets/src/dashboard-demo.sh /tmp/quorum-demo-map --map             # also the map csv-everywhere, ticket 04 waiting on you
+cd /tmp/quorum-demo-review && claude --plugin-dir <this repo>
 ```
 
 Open the pane with `/quorum-dashboard` or the band's **Dashboard** button. If Quorum is also installed, disable it
@@ -221,6 +279,15 @@ fullscreen terminal wide enough for the pane to dock beside the chat. The demo s
 which counts the agents that ran in the session, stays empty in it; to show Spend, screenshot a real run instead
 (for example `/quorum:run` on a bootstrapped copy of `tests/e2e/sales-app`). Retake them when the dashboard's look changes,
 from a folder whose path you're happy to publish.
+
+The README's `assets/plan-page.png` is the showcase plan, the signed-off mockup's own six steps. Copy
+`tests/fixtures/render-plan-showcase` to `.tasks/stream-report-export/` in a scratch git repository and run
+`bin/quorum-render-plan --task stream-report-export --out <file>` there. Open the page in headless Chrome at a 1440
+by 1100 viewport and a device scale of 2. Take it at the top of the page, with Design and Build waves folded and
+step 1's card opened, then scale it to 2200 pixels wide (`sips -Z 2200`). That frame shows the section list with
+its five kinds of work, the header pills, the ticket card, the approach, the Design and Build waves headings, the
+opened card's first sections and the File changes panel. The page is dark only. Retake it in the same commit as any
+change to `plan.html` or `plan-page.js`.
 
 ## Releasing
 

@@ -14,6 +14,20 @@ the same job, from two audits on 2026-11-10:
   accessibility checks, approved lessons, and dashboard have no open-source equal. Their most common complaint is
   token and context cost, so prefer a lens inside an existing agent, or a script, to a new agent.
 
+## Up next: two handed-off maps
+
+Two maps are cleared and handed off, and their tasks are waiting. Work them in this order, one at a time:
+
+1. **Done:** `plan-page-mockup-fidelity` and `plan-chart-arrows` brought the plan page to the signed-off mockup, and
+   both are merged. Their follow-ups are in section 10.
+2. **Map `dashboard-live`** (18 tasks): the dashboard's stage rail, badge, Next and live agents, then Desktop.
+   Tasks 1-12 are the terminal work and ship as their own release before task 13, the first Desktop task, starts.
+   Start with `/quorum:run --map dashboard-live`.
+3. **Map `decision-surface`** (8 tasks): the decision record in the plan, the Plan tab and plan.html. Start with
+   `/quorum:run --map decision-surface` once `dashboard-live` is done.
+
+`quorum-map --map <slug> tasks` shows which tasks are ready.
+
 ## 0. A dashboard screenshot that shows Spend
 
 The 0.5.0 screenshots come from `assets/src/dashboard-demo.sh`, which starts no agents, so they don't show the
@@ -182,6 +196,29 @@ anywhere.
 - **protect-checks' header overstates the report rule.** `hooks/protect-checks.sh:32-33` should say that unreadable
   input, and a Write from the main session (no `agent_type`, which exits 0 silently by design, `:73`), are outside
   it, so a hand tester doesn't read silence as a passed check.
+- **Plan page charts: show a cut label in full.** A chart arrow's label is cut at 24 code points, and its whole text
+  is only in the pill's tooltip and in the chart's screen-reader lists. Add a visible "Show as text" toggle beside
+  each chart that reveals those lists (no `style` attribute), and give a cut pill a keyboard focus stop that reaches
+  its whole label. Both were raised by the plan-chart-arrows blind tests; the cut itself was the user's choice.
+- **Plan page charts: a pill that covers its own short arrow.** On the demo, the "quotes every field" pill hides most
+  of its arrow, which then reads as a bridge between two boxes. Pills are centred on their curve (requirement 7 of
+  plan-chart-arrows), so a fix changes that rule: for example, widen the gap when the pill would cover most of it.
+- **Plan page charts: Build waves text for implied arrows.** Build waves leaves out an arrow another dependency
+  already implies, as the mockup does. Its text alternative and legend don't say so, and the waves list names no
+  dependencies; only the step cards list them all. Say it in the legend or the description.
+- **Plan page charts: width at 1440 px.** Each labelled arrow's gap reserves its whole pill, so the demo's How it
+  works chart is 897 px wide and drawn at 0.82 scale, and its 11 px labels show at about 9 px. Measure the chart at
+  the commit before plan-chart-arrows first; then weigh a shorter cut or less room beside each pill.
+- **Plan page charts: a finer search for a pill's spot.** A pill tries seven spots on its curve (t = .2 to .8) before
+  it settles across another arrow. A finer search, or sliding along the curve, may find a clear spot the seven miss.
+- **Plan page: step links below the target size.** The step cards' "meets" requirement links are about 35 by 22 px,
+  under WCAG 2.5.8's 24 px minimum, with too little spacing for its exception. Older than the chart work.
+- **A faster bats suite.** The whole suite takes about 19 minutes in a row, mostly from about 130 cold starts of
+  headless Chrome in `tests/bin/quorum-render-plan.bats`. Reuse one Chrome per file; `assets/src/run-bats.sh`
+  already runs the suite in parallel where GNU parallel is installed.
+- **claude.ai and the bin/ folder.** Claude Code 2.1.337's `plugin validate` warns that claude.ai refuses a plugin
+  with files in `bin/`, though Claude Code loads it. CI's validate step lets that one warning through. To publish on
+  claude.ai, move the helpers out of `bin/` and call them by path from every skill, agent and hook.
 
 ## 11. Deep research: what's left
 

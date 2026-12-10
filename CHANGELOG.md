@@ -3,6 +3,240 @@
 All notable changes to this plugin. Versions match `version` in `.claude-plugin/plugin.json`; update an installed
 copy with `/plugin marketplace update`.
 
+## 0.14.0 (2026-12-09)
+
+### Added
+
+- **A plan format every plan view can read.** `plan.md` opens with an `## At a glance` block of `- **Decide:**`
+  lines, each question only you can answer with its recommended answer (or `- **Decide:** none`), and the plan
+  skill asks them at approval and shows them with one line per step. Each step carries an indented `Why:`,
+  `Depends on:` (`none`, `step N`, or `steps N, M`), and `Commit:`, and may add `Reuses:`, `Convention:`,
+  `Trade-off:`, `Kind:`, and a `Sketch:` or `Diff:` of at most 15 lines. A file a step removes is written
+  `` `path` (delete) ``, each risk ends with the steps it touches (`(step 2)`), and optional `## Flow` and
+  `## Contract` sections show a change that crosses components or the frontend/backend boundary. The template and
+  the planner write it, and each planner revision is validated and rewritten once on an error.
+- **Plan-review finding IDs.** In plan mode each reviewer's finding carries an `ID:` line after its confidence
+  (`L1`, `A1` and `T1` for the code reviewer's hunters, `P1`, `D1`, `Y1` and `S1` for the pattern, docs, a11y and
+  security reviewers), and the verifier keeps it. `quorum-findings check` accepts the line and refuses a malformed
+  or repeated ID. A revision's `## Changes in round <n>` cites the IDs it answers, as `(answers A1)`, or
+  `(answers user)` for your decisions.
+- **`quorum-validate plan` checks the new format.** For a plan with `## At a glance`, it reports an unindented line
+  inside a step, a fence a step leaves open, a missing or empty `Why:`, `Depends on:` or `Commit:`, a `Depends on`
+  in another form or naming a missing or later step, a missing Decide line or one without a recommended answer, a risk or Changes
+  line naming a missing step, and a cited ID that isn't in the previous round's `survivors.md`; it warns about a
+  `(delete)` path that isn't a file at HEAD. An older plan gets exactly the checks it got before.
+- **One plan parser, `hooks/dashboard/plan-md.js`.** Dependency-free plain JavaScript, so the dashboard imports it
+  and a plan.html view can inline it. `parsePlan` reads every field above into structured data, and the dashboard's
+  step parser and its helpers moved into it unchanged.
+- **Start a spec from a ticket with `--from-ticket <ref>`.** On `/quorum:run` and `/quorum:spec-and-eval`, it
+  reads a GitHub issue (a number, `owner/repo#n`, or an issue URL) with the new `quorum-ticket gh`, another
+  tracker's ticket through its MCP, or a pasted one, and `quorum-ticket save` writes `.tasks/<slug>/ticket.md`: a
+  dated snapshot of the title, status, priority, an https-only link, the summary and up to 30 acceptance criteria,
+  with no comments, every field capped by characters and stripped of control and invisible characters
+  (including the variation selectors and invisible fillers). `gh` reads the issue's rendered HTML (`body_html`)
+  with one `gh api` call, never the raw Markdown, so HTML comments and link reference definitions aren't there; it
+  takes no text from code blocks or ruby fallback text, and other text a browser hides or renders differently (for
+  example TeX in inline math) can still arrive, shown to you in step 6's confirmation. It takes the summary from the
+  first paragraph whose text isn't empty, refuses a pull request, takes the ID from `html_url`, cleans and caps
+  every value it prints as `save` does, prints a `<!--` the issue shows as text as `&lt;!--` so `save` keeps the
+  text after it, and prints on stderr only how many criteria past AC30 it didn't print.
+  `save` removes HTML comments from the summary and the criteria, and names the file it wrote or replaced on
+  stderr, saying when the URL became `none` and how many criteria past AC30 it didn't save. `save` and `gh` turn
+  runs of spaces left by cleaning into one space, with tabs becoming spaces in fields and criteria.
+  `quorum-ticket --help` is short (the usage, the snapshot format and an example, even without jq) and points to
+  `guides/reference.md` for the full rules. `rd.md` gains a `- **Ticket:**` line and a `## Ticket criteria` section mapping each criterion to
+  requirements or `left out: <why>`. Step 6 of the spec shows you the saved summary and criteria to confirm, even
+  with `--yes`, whenever the task has a `ticket.md` or the run has `--from-ticket`; a failed save asks, even with
+  `--yes`, whether to retry or paste, and otherwise stops the spec stage. Ticket text is quoted data that no agent
+  follows. A ticket task skips research unless asked and never takes the fast path.
+- **`quorum-validate` checks a ticket task.** `spec` reports an `rd.md` whose Ticket line or `## Ticket criteria`
+  doesn't match `ticket.md` (a missing or different ID, a criterion missing, listed twice or not in the ticket, a
+  requirement number `rd.md` lacks, a line in neither form, or no `- none:` line when the ticket lists no
+  criteria), and a Ticket line with no `ticket.md`. Every criterion is settled at the spec stage, so `plan`
+  doesn't look at ticket criteria. An `rd.md` with neither gets exactly the checks it got before.
+- **The dashboard's Plan tab.** A pane titled Plan shows a task's whole plan beside the dashboard: a
+  header with the risk, step count, requirements covered and open questions; the ticket, with its link only when
+  it's `https:` and its text drawn as plain text; the approach, the build waves (`wave 2: steps 2 and 3`) and a
+  folded row per step that opens to its fields, files, requirements, Sketch or Diff and the plan review's findings
+  on it; a Criteria table mapping each ticket criterion or requirement to its steps, with `!` on a requirement no
+  step names; the open questions, the top three risks, and folded Files, Docs, Accessibility, Security, Lessons and
+  History. It opens at the plan question when the terminal has room and from the Plan card's `Plan` button, closes
+  once the task is past BUILDING or another task is on show, and remembers its folds for each task. While the tab
+  is up, the Plan card says how to reach it (Shift+Tab past `✕` to the tab, then Enter), and the ticket link has a
+  `copy` button, the keyboard's way to it. See `guides/dashboard.md`.
+- **`plan.html`, a read-only page of the plan, and `quorum-render-plan`.** Each time the plan stage saves a new
+  `plan.md` or a plan-review round's findings, it runs `quorum-render-plan --task <slug>`, which writes
+  `.tasks/<slug>/plan.html` and prints its path, and the approval message shows the path. Open it in a browser to
+  read the whole plan in the reviewed order: the header, the ticket card, the approach, Design, the build waves and
+  a closed card per step, the criteria matrix, the open questions, the top risks, the file panel, the rest of the
+  plan and its history, in native folds with a skip link and a sticky section list with Expand all and Collapse all.
+  It fetches nothing, has no form and approves nothing. The script puts the inputs in one JSON block with every `<`
+  written `\u003c`, inlines the libraries, `plan-md.js` and the page code unchanged (the highlighter's ES files
+  wrapped into one script), refusing any that holds `<script` or `</script`, and sets a hash-based
+  Content-Security-Policy; the page sanitizes Markdown, highlighted code and icons with DOMPurify and draws the
+  ticket's text as text. A failed render is reported in one line, doesn't stop the plan stage, and removes the
+  task's earlier page. While the page exists, the Plan tab's header links to it, with a `copy` button labelled
+  `copy plan.html path`, and the link shows right after a render. The plan-stage demo
+  (`assets/src/dashboard-demo.sh --stage plan`) renders its page too. See `guides/reference.md`.
+- **Vendored marked 18.4.0 and DOMPurify 3.5.1** in `skills/plan/templates/vendor/`, unmodified and checked
+  against npm's published integrity, with marked's MIT license and DOMPurify's Apache-2.0 `LICENSE` and MPL-2.0
+  `LICENSE-MPL`; `vendor/VERSIONS` pins each file's tarball and sha256, and a bats case checks them. See
+  `CONTRIBUTING.md` for how to update one.
+- **The plan page's visuals.** Design opens with a How it works chart of the Flow's components in kind lanes, then a
+  contract card; Build waves gets a chart with a column per wave, and each step card names its wave. The criteria
+  matrix shows requirements by step, with builds, enables and `✓ test` cells, and the file panel shows counts, kind
+  chips that filter a folder tree, change badges and step links. Sketch blocks get code colour, and kinds get icons,
+  from vendored highlight.js 11.12.0 (its `es/` files, wrapped into one script) and a Lucide 1.88.0 icon subset,
+  each pinned in `vendor/VERSIONS`. See `CONTRIBUTING.md`.
+- **The Plan tab's model moved into `plan-md.js`,** so the page and the pane count with one model:
+  `planViewOf` through `historyRows`, with a new `criteriaCounts` (mapped, left out and total ticket criteria) and
+  `parseRequirements` for rd.md's requirements, which `parseSpec` now uses. The old modules re-export them under
+  their old names, and the pane draws what it drew before, except for a wrapped head field (see Fixed).
+- **New readers in `plan-md.js`.** `parseFileList`, `keptFindings`, `stripControls` and the step-span match
+  `findingsInSpan` moved into it (their old modules re-export them), and it adds `parseTicketMd` for ticket.md,
+  `parseTicketCriteria` for rd.md's `## Ticket criteria`, and `planWaves` for the build waves. `keptFindings` keeps
+  a finding's `id`, `parsePlan` drops placeholder bullets (`None`, `None apply`, `Not applicable …`) from its lists,
+  and a step's `4b` requirement counts as requirement 4.
+- **`assets/src/dashboard-demo.sh --stage plan`** builds a demo task waiting for plan approval, with a ticket, a
+  plan in the new format and a first plan-review round answered. `-h` or `--help` prints the script's help, which
+  names every stage, and the flags may come before or after the folder.
+- **Plan approval asks three fixed choices, with a summary above it and notes from the Plan tab.** The plan
+  skill's approval question, `Approve plan`, offers `Approve`, `Revise` and `Change the spec`, with up to three of
+  the plan's open questions in the same call. Approve asks `Notes` before dropping pending notes and `Unlock` before
+  unlocking Checks changes; Revise moves the notes to `.tasks/<slug>/plan-review/round-<N>/notes.md` and sends them to the planner,
+  and a typed answer counts as Revise; Change the spec halts the task for `/quorum:spec-and-eval --redesign <slug>`. Above the question the dashboard
+  draws a summary frame of the plan (title, Approach, Checks, Decide, Scope, Risk and the count of notes saved
+  before the question), cut to 12 rows on a small terminal. The Plan tab takes a note on each open step and on the whole plan, saved on submit
+  to `.tasks/<slug>/plan-notes.md` while the task is PLANNING, with `✎` on a step that has one and an error row
+  under a box whose save failed. See `guides/running-a-task.md` and `guides/dashboard.md`.
+
+### Changed
+
+- **The plan page follows the signed-off mockup.** `plan.html` now draws each part as the plan-visuals mockup does.
+  A mockup colour that fails the page's contrast test is replaced by the nearest one in its hue that passes.
+  - **Header:** an eyebrow, `Implementation plan · <slug> · round <N> of 2`, then pills for Risk, Scope, Review,
+    the criteria mapped, and the open questions and checks changes, naming only the ones there are. The last two
+    link to the matrix and to Decide. While a revision awaits review, a line under the title says so, the Review pill
+    reads `Review round <n>: <i> important · <k> nits, <a> answered in round <m>`, counting only the findings it
+    answers and leaving `<a> answered…` off when it answers none, and the step cards, Plan history and the footer
+    agree: each finding it answers reads `answered in round <m>`.
+  - **Ticket card:** a blue left edge, the tracker and ID, the title, a status pill and an `Open in <tracker>`
+    button. Opened, it shows the priority, the snapshot line, the summary and each `AC<n>` with its requirements. A
+    left-out criterion is muted, with its reason.
+  - **Nav:** a card in four groups, Why, Plan, Review and Detail, each link with its icon. Steps lists each step,
+    numbered in its kind colour. The matrix link reads `Criteria → steps`. `Kinds of work` names each kind present.
+  - **Spacing:** each section sits 32px below the last, and The plan's heading 16px above its callout. The nav and
+    the file panel both stick 16px from the top, so their tops stay level as the page scrolls.
+  - **The plan and Design:** the approach sits in a callout. How it works draws each box edged and striped in its
+    kind colour, with neutral S-curve arrows with pill labels, lane labels and a legend. An arrow that crosses lanes
+    is lighter, and the legend says so. Each pill label is cut at 24 characters. The text list has the whole label.
+    The contract card has a method chip and a label column. A box's name wraps at 12 characters, so the mockup's
+    six-part Flow fits its column at 1440 px. A chart scales down to half its width before its region scrolls.
+  - **Build waves:** a chart card with a band per wave. A wave of several steps reads `· <k> in parallel` and is
+    dashed. Arrows are grey S-curves, and a legend sits under the chart. As in the mockup, a step draws no arrow
+    from a step another of its dependencies already comes after; its step card still names every one. The Parts, Flow and waves lists are kept for a
+    screen reader and a text dump but hidden on screen, as the mockup shows only the charts.
+  - **Steps:** the list is `in build order`, with Open all and Close all. Each card has a kind stripe, a number
+    badge, its wave line, a one-line summary of its Why, and chips for its kinds and files. Opened, it shows Why,
+    Trade-offs and risks, Meets, the Diff or Sketch, Reuses and Follows, Files, Tests, Review and the planned
+    commit. Its chips and labels read as separate words in a text dump. Code takes the mockup's colours: keywords
+    red, strings light blue, function names purple, types orange, tags and keys green. Each Diff line is a band
+    across its box, an added line on green and a removed one on red. A card's focus ring is drawn inside it, so its
+    rounded edge doesn't cut the ring off.
+  - **Criteria matrix:** a band per ticket criterion, a muted Left out band, and a `Plan` band for the plan's own
+    requirements. Each step column is headed in its kind colour. A `Verified by` column names each requirement's
+    tests, or else the checks its Requirement coverage row names, and when such a cell starts with `row` or `rows`
+    the legend says `rows` are eval.md checks.
+    Two totals rows count the requirements each step builds and the tests it adds. Each step column is 76px
+    wide and the Requirement column at least 8rem, a test name never breaks inside a word, so the mockup's six-step
+    plan fits its column at 1440, and a plan too wide for its column scrolls in the table's region. A step header
+    puts each kind on a line of its own, and its title and kinds break inside a word only when a font draws one
+    wider than the column, so a wider font doesn't widen a step column. The `→ R…` and Verified by links are underlined.
+  - **Decide and Top risks:** Decide is an amber callout. Each open question is led by `Open question:`, and each
+    checks change by a lock. The top risks are numbered, each with its step links.
+  - **The rest and history:** the rest's parts sit in a grid, with a Checks changes part when the plan has one.
+    Its count names only the parts it holds.
+    Plan history has a block per round, with what changed and what the reviewers found. A footer says where the
+    page came from.
+  - **File panel:** `File changes`, with the file count and the new, edited and deleted counts. Kind chips with
+    icons filter the tree. Each file shows `+N −M` from files.tsv, a `new`, `edit`, `del` or `renamed` badge, and
+    an `S<n>` chip per step. The files of the step you point at or focus are lit in a filled band edged in the link
+    colour.
+  - **Fixes:** an opened ticket card links each criterion's requirement once by its number (`3a` and `3b` are R3),
+    and a number with no matrix row is text. With no ticket, a step card's Meets line reads `the plan's own` even
+    when rd.md keeps its Ticket criteria.
+
+- **A severity floor for blind-test friction.** The friction triager splits its CAUSED verdict in two. CAUSED needs
+  a wrong, missing or misleading fact, or a step that fails or can't be found. CAUSED-LOW is friction the change
+  caused that is only reading comfort, on a run that reached its goal; an item that names no fact or step goes
+  there. Blockers, security and accessibility IMPORTANTs and CAUSED items still block and count toward the halt.
+  CAUSED-LOW items never block: the summary offers them with their follow-up drafts. When there are CAUSED-LOW
+  items, the dashboard's Blind test row ends with ` · <n> low` if the count fits, and otherwise the count goes on
+  its own dim line under the row, `<n> low, not blocking`, as `guides/dashboard.md` says; the count never makes the
+  row amber.
+  `quorum-lessons history` leaves CAUSED-LOW items out of the blockers, and skips a `none` item under `CAUSED:`.
+  See `guides/how-it-works.md` and `guides/dashboard.md`.
+
+- **Wide characters, plan halts and the HALTED toast.** CJK and fullwidth characters count as two cells in the
+  dashboard's cuts, so a cut row never runs past its width. A task halted at plan approval (Change the spec) shows
+  on the Plan stage, on the band, the Now card and a map's row, with the Plan tree. The HALTED toast outside a run
+  reads `HALTED; see the post-mortem`, since a halt now also comes from plan approval.
+
+- **A planned delete is recorded as `D` with its line count.** `quorum-files record` gives an untouched
+  `(delete)` path that is a file at HEAD the letter `D`, with its line count at HEAD as lines removed, so the
+  dashboard's tree counts it as changed from the start, with a bright `D` and `−N`. A binary file records `D - -`
+  and stays a dim planned row; a folder or a path not at HEAD keeps `M` or `A`.
+
+- **The demo builder says what to do with an existing folder and which commands to run.** When DEST exists,
+  `assets/src/dashboard-demo.sh` prints `<DEST> already exists: pass a new path, for example <DEST>-2, or remove the
+  old demo first` and writes nothing, and its help says DEST must not exist yet. Its closing lines add
+  `Quorum commands from this checkout: <repo>/bin` and `To use them in a shell: export PATH="<repo>/bin:$PATH"`.
+  Its help adds `To build it again, pass a new path, or remove the old demo folder first.` on its own line after
+  `DEST must not exist yet.` The plan-stage demo's step 3 says its quoting cases are written first and fail until
+  step 2 lands, by design.
+
+- **Clearer helper messages.** `quorum-plan --help` and `-h` print its command list and exit 0, even outside a repo
+  or with no plan.md. `quorum-state get` on a KEY that isn't a state key prints `quorum-state: unknown key: KEY` on
+  stderr and still exits 0, while a known key that is null or missing stays silent. `quorum-render-plan`'s "no task
+  folder" error adds the tasks there with a plan.md, at most 10 then `, …`, or says none has one.
+
+- **The build waves read in words.** On the Plan tab and the plan page a wave reads `wave 1: steps 1 and 3`,
+  `wave 1: steps 1, 3 and 4` with three or more, and `wave 2: step 2` alone, in place of a
+  symbol between the steps.
+
+- **The blind-test summary gathers every triage.** It offers the CAUSED-LOW, RELATED and DATA-GAP items and their
+  follow-up drafts from every triage file of the task, not only the newest, grouped by file, newest first
+  (`triage-<n>.md` files, then `early-triage-<n>.md` files), and the Route section's list of
+  blocking problems names CAUSED-LOW as left out. The friction triager's two tie-break rules are one ordered rule: first whether the change made it
+  (CAUSED when unsure against RELATED), then CAUSED against CAUSED-LOW. See `skills/blind-test/steps.md` and
+  `agents/friction-triager.md`.
+
+### Fixed
+
+- **A wrapped Approach, Slug or Risk tier in plan.md is read whole.** `parsePlan` used to read a head field's
+  first line only, so the Plan pane cut an Approach that went on to an indented line after that line. It now
+  reads the field's indented lines whole, in the Plan pane and in plan.html: a wrapped line joins the one before
+  it, an indented sub-bullet stays a list item, and an indented paragraph after a blank line stays a paragraph.
+
+- **`quorum-plan show` and `mechanical` no longer exit 141 on a plan with a large Steps section.** With more than
+  the pipe buffer of plan after the step, the reader exited early and its writer died of SIGPIPE, so `show N` printed
+  nothing: in a sliced build of a large plan the step's builder got no step text, and `quorum-files` kept its
+  earlier file list instead of updating it. A long mechanical step could make `mechanical` exit 141 too.
+
+- **The plan page's charts and fold summaries read as separate words.** The Build waves chart's description is
+  `<n> arrows; every wave is listed below` (only `every wave is listed below` with no arrow) and no longer repeats the summary line shown above the chart. The words
+  of both charts and of each fold's summary keep a space between them in a text dump and a screen reader's name:
+  the waves chart reads `Wave 1 Wave 2`, not `Wave 1Wave 2`; a step reads `… export command wave 1 · …`; and
+  the ticket row's tracker, ID, title and status read apart. The visible gap is the same; on a narrow pane the wave
+  or the facts can now wrap onto their own line.
+
+- **A step card's Reuses and Convention render their Markdown.** Like Why and Trade-off, they go through the page's
+  sanitizing Markdown helper, so a backticked path shows as code, not as literal backticks. A contract card's items
+  show a backticked name as code too, and stay plain text otherwise (they aren't Markdown).
+
+- **The Build waves chart's title is `Steps by wave`.** A screen reader or a text dump no longer reads `Build waves`
+  twice in a row after the section's heading.
+
 ## 0.13.1 (2026-12-01)
 
 ### Fixed

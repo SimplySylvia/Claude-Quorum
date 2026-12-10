@@ -59,6 +59,9 @@ repo does one way, is a finding. Cite the task's line (`.tasks/map-<slug>/tasks.
   `path:line`. A `Reuses:` line that points at the wrong thing, or a "new: …" reason that's false, is a finding too.
   Cite the plan by line, exactly like this, so the finding tooling can check it:
   `[IMPORTANT] .tasks/<slug>/plan.md:14 — Pattern Category: ...`.
+- **Finding IDs:** in plan mode each finding gets an `ID: P<n>` line after `Confidence:` (and after `Security:`
+  when there is one), numbered from 1 within your reply: `ID: P1`, `ID: P2`…. Diff and map mode findings carry no
+  ID.
 
 ## Standalone reviews
 A prompt that says **Standalone review** comes from `/quorum:review`, not a Quorum task: there's no `rd.md`,

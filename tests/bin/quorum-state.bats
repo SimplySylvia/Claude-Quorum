@@ -1096,3 +1096,15 @@ refused() {
   fi
   chmod 644 .tasks/zz-bad/state.md
 }
+@test "get on an unknown key notes it on stderr and exits 0 and a known empty key stays silent" {
+  "$BIN/quorum-state" --task demo init MEDIUM
+  run --separate-stderr "$BIN/quorum-state" get plan_round
+  [ "$status" -eq 0 ]; [ -z "$output" ]; [ "$stderr" = "quorum-state: unknown key: plan_round" ]
+  # A known scalar that init writes as null, one init never writes, and a list key: all silent.
+  run --separate-stderr "$BIN/quorum-state" get pr
+  [ "$status" -eq 0 ]; [ -z "$output" ]; [ -z "$stderr" ]
+  run --separate-stderr "$BIN/quorum-state" get worktree
+  [ "$status" -eq 0 ]; [ -z "$output" ]; [ -z "$stderr" ]
+  run --separate-stderr "$BIN/quorum-state" get built_steps
+  [ "$status" -eq 0 ]; [ -z "$output" ]; [ -z "$stderr" ]
+}

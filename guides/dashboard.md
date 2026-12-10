@@ -27,9 +27,11 @@ finished with its PR open.</sub>
     `12 files · +268 −11 · 1 important · 1 nit · 1 pre`, naming the findings the latest voted code review round
     kept. An important finding awaiting re-review counts as `1 awaiting re-review`, as the tree shows it, not as
     important. It reads `no findings` after a vote that kept none, `not reviewed yet` before any vote, and adds
-    `as of a1b2c3d` when the list was recorded at an older commit than the current one. The folded Files row (below)
-    has the same summary. From `CONVERGED` on, while a current proof leaves a requirement unmet, the stepper's
-    Review stage shows `!` in amber instead of `✓`, and the line under the stepper starts
+    `as of a1b2c3d` when the list was recorded at an older commit than the current one. A file the plan marks
+    `(delete)` counts as changed, with its lines removed, from the start if it's a text file: the plan records it
+    before the build deletes the file. The folded Files row (below) has the same summary. From `CONVERGED` on, while
+    a current proof leaves a requirement unmet, the stepper's Review stage shows `!` in amber instead of `✓`, and the
+    line under the stepper starts
     `converged with requirement 3 unmet` (or `converged with 2 requirements unmet`).
   - **Now card:** what the current stage is doing, such as each reviewer's progress and what it found, the voter's
     verdict and the next step, the plan's steps from Plan on, and a
@@ -45,9 +47,14 @@ finished with its PR open.</sub>
       of `0 caused` with no `triage-R.md`. It's green when the run reached the goal with no blocker, nothing caused,
       and no accessibility or security IMPORTANT, and amber otherwise. An amber row puts what makes it so first, in
       the order security, a11y, caused, blockers, not reached, no report, triage: no report, so a narrow pane still
-      shows it: `run 2 · security 1 · reached · 0 blockers · 0 caused`. Its label keeps the usual order, in words:
-      `Blind test, run 1, reached the goal, 0 blockers, 0 caused, folded`. A press opens it to the rows the Blind
-      test stage shows for that run: the blind user and friction triage (each `no report` when its file is
+      shows it: `run 2 · security 1 · reached · 0 blockers · 0 caused`. When the triage has CAUSED-LOW items, which
+      never block, the row ends with their count, such as `run 1 · reached · 0 blockers · 0 caused · 2 low`. The
+      count never makes the row amber, and the opened Friction triage line adds `· 2 low, not blocking`. In a pane
+      too narrow for them, such as one docked in a 120-column terminal, the count leaves the row and the triage line
+      and goes on its own dim line under them, `2 low, not blocking`, so it is never cut away. The row's label
+      keeps the usual order, in words, with the low count right after the caused words:
+      `Blind test, run 1, reached the goal, 0 blockers, 0 caused, 2 low, folded`. A press opens it to the rows the
+      Blind test stage shows for that run: the blind user and friction triage (each `no report` when its file is
       missing), and the accessibility and security reports when they were written. An amber row opens by itself,
       and a press's choice is kept per task. A LOW task, a task with no blind run, and the Blind test stage itself
       show no such row. Nor does a task whose later blind user was skipped: the early blind test is not counted
@@ -89,6 +96,118 @@ The pane docks beside the chat in a wide fullscreen terminal, and sits above the
 `bin/quorum-map tasks`, which asks git, or GitHub through `gh` when a task records a PR, whether a task merged. None of
 it holds up a turn, and `claude -p`, cloud sessions, and the VS Code chat panel work as before, without it. It shows
 tasks, reviews, and maps; research isn't on the dashboard.
+
+## The Plan tab
+
+**In short:** notes save to `.tasks/<slug>/plan-notes.md`. Write them in the Plan tab before the approval question;
+while the question waits, type a note as its free-text answer instead, which counts as Revise. See
+[Running a task](running-a-task.md) for the rest.
+- **Approve** starts the build, asking first before it drops pending notes or unlocks Checks-changes files.
+- **Revise** moves your notes to `.tasks/<slug>/plan-review/round-<N>/notes.md` and sends them, with any free-text
+  answer, to the planner for a revised plan.
+- **Change the spec** halts the task for `/quorum:spec-and-eval --redesign <slug>`.
+
+While a task's plan waits for you, a second pane titled **Plan** shows the whole plan beside the dashboard, so you
+can read it before you approve. It shows `.tasks/<slug>/plan.md`, `rd.md`, `ticket.md`, `files.tsv` and the plan
+review's rounds, and writes only `.tasks/<slug>/plan-notes.md`, on a note's submit, while the task is PLANNING. When
+the dashboard is open too, Plan is its tab label.
+
+- **It opens at the plan question.** When the task on show is PLANNING with at least one plan step, every question
+  the plan skill asks (its approval and its grilling alike, in a `/quorum:run --map` too) opens the Plan pane, when
+  the terminal allows. Claude Code places a pane it wasn't asked for only at 144 columns or more, or at 110 once
+  you've opened it yourself and haven't closed it by hand since. When the pane doesn't fit, nothing else happens: no
+  toast and no retry. If you close it while a question is waiting, it stays closed until the next question.
+- **The Plan card's `Plan` button adds it** at any width, while the task is PLANNING or BUILDING. The Plan card is
+  the **Plan steps** list at the top of the Now card (see [The file tree](#the-file-tree)), and the button sits
+  beside its title. A press adds the Plan tab but doesn't show it: the dashboard stays in front, with the keyboard on
+  the button, and pressing it again never makes a second tab. While the tab is up, a dim row under the button reads
+  `Plan tab open: Shift+Tab past ✕ to the Plan tab, then Enter (or click it)`. The first Shift+Tab lands on the
+  pane's close mark `✕`, where Enter would close the dashboard; the second lands on the Plan tab, where Enter or a
+  click shows the pane. The row goes as soon as the tab closes, whether you close it (ctrl+x x, or its `✕`) or the
+  dashboard does, and it raises no toast or announcement.
+- **It closes once the plan is done with:** when the task leaves BUILDING (or PLANNING, for a halt), when another
+  task is on show, or when no task is. `/quorum-dashboard` toggles only the dashboard, and a new session doesn't
+  open the Plan pane.
+
+The pane reads the plan again whenever the dashboard refreshes, so a revised plan shows as soon as the planner saves
+it, and the `plan.html` link shows as soon as `quorum-render-plan` writes the page (and goes once a failed render
+removes it). Each section is a box with its bold title on the first row, in this order:
+
+- **Header:** the plan's title, its risk tier and step count, then `3 of 4 requirements covered` (a requirement is
+  covered when a step names it; one requirement reads `1 of 1 requirement covered`), `1 open question` or `2 open questions` for Decide lines that aren't `none`, and
+  `checks change` when the plan lists Checks changes. While `.tasks/<slug>/plan.html` exists (the plan skill writes
+  it with `quorum-render-plan`; see [Running a task](running-a-task.md)), a row under them holds a link labelled
+  `plan.html` to `file://` and the page's absolute path, and beside it a `copy` button, labelled
+  `copy plan.html path`, that copies that path; it's the keyboard's way to the page, since a link isn't a focus stop.
+- **Ticket,** only when the task has a `ticket.md`: the ticket's id, status and priority, its title, its link,
+  `snapshot <date>`, the summary, and a folded `▸ 3 acceptance criteria` row that opens to each criterion's text.
+  Beside the link is a `copy` button, labelled `copy ticket link`, that copies the whole URL; it's the keyboard's way
+  to the link, since a link isn't a focus stop, and a long link's text is cut with `…` to leave it room.
+  Ticket text is drawn as plain text, never as Markdown, and with any terminal control characters removed. Only an
+  `https:` URL is drawn as a link; any other URL (`http:`, `javascript:`, `file:`) shows the text `no https link`.
+- **The plan:** the approach, then the build waves, such as `wave 1: steps 1 and 3` and `wave 2: step 2`, under the
+  dim row `steps in one wave share no files and wait on no step in it`: the steps of one wave touch none of the same
+  files and none waits on another, so they can be built side by side. Then a folded row per step,
+  `▸ 2. Export endpoint`, which opens to its Why, Depends on, Commit, and the Reuses, Convention, Trade-off and Kind
+  it gives; its files, each with its letter from `files.tsv` (`A`, `M`, `D −<lines>` for a delete, `?` for a path
+  the list doesn't hold); its requirements; its Sketch or Diff, with a diff's `-` and `+` lines kept and coloured
+  red and green; and the current plan-review round's findings on the step's lines.
+- **Criteria:** with a ticket and rd.md's `## Ticket criteria`, a folded row per criterion, such as
+  `✓ AC1  req 1, 2 · steps 1, 2`, that opens to its text and each requirement with its steps and the steps those
+  wait on; a criterion left out reads `− AC3  left out: <why>`. Without a ticket or those criteria, a row per
+  requirement, such as `req 1 · step 1 · A CSV route`. A requirement no step names is marked
+  `! req 5 · no step names it · Docs`. The marks `✓`, `−` and `!` carry the meaning, not colour alone.
+- **Decide,** only when an open question is left: each Decide line with its recommended answer.
+- **Top risks,** only when the plan has risks: the first three, each with the steps it names.
+- **More:** folded rows for Files (every planned path with its letter), Docs, Accessibility, Security, Lessons and
+  History (each `## Changes in round <n>` with its bullets, and the finding IDs each plan-review round kept). A row
+  with nothing in it isn't shown.
+
+Every fold is a button whose label, which a screen reader reads, is its text and `, folded` or `, open`; the
+ticket's copy button reads `copy ticket link`, and plan.html's reads `copy plan.html path`. The
+dashboard remembers each fold for each task, apart from the dashboard's own folds, so a refresh or reopening the
+pane keeps them. With no task on show, or a plan with no steps, the pane shows `No plan to show yet.`; a missing
+`rd.md`, `ticket.md`, `files.tsv` or review round leaves out only what comes from it.
+
+### Notes and the approval summary: details
+
+- **Which choices send the notes:** `Revise with them` (after Approve's `Notes` question) and `Unlock`'s `Revise`
+  send the notes too; a review round's revision and the Decide answers run after Approve don't.
+- **The boxes:** each open step ends with a box labelled `Note on step <n>`, and a **Notes** box after More shows
+  `no notes yet` (or `✎ 2 notes pending`) above a box labelled `Note on the whole plan`. They show only while the
+  task is PLANNING.
+- **Saving:** press Enter (the box's button reads `save note`). The dashboard reads the notes file again first, and
+  saving a box empty removes its note.
+- **The note mark:** a step with a note shows `✎` before its title on its row, and its fold's label ends
+  `, has a note`.
+- **When a save fails:** a row in the error colour directly under the box that failed reads
+  `note on step <n> not saved: …` (or `note on the whole plan not saved: …`), and the box keeps your text. The row
+  stays until that box saves; another box's save leaves it.
+- **Which tab to write in:** the tab the Plan card's `Plan` button adds, or the one an earlier question opened, once
+  you've answered that question.
+- **While the approval question waits:** the dialog keeps the keyboard, so a click on the Plan tab or a note box
+  does nothing and typing reaches no box, though a step's fold still opens on a click. Notes can't be written in
+  the tab then.
+- **Revise with no notes** asks in chat what to change.
+- **The summary rows:** while the `Approve plan` question is up for the task on show, the dashboard draws a summary
+  of the plan above it, one row each:
+  - the title (`Quorum · plan for <slug>`, the ticket id, the risk tier and the plan round);
+  - the Approach (at most two rows);
+  - a `!` Checks row per file the plan unlocks;
+  - a `?` Decide row per open question with its recommended answer;
+  - Scope (steps, files and new files, and the review's important findings and nits);
+  - the top Risk;
+  - `✎` Notes with the count of notes saved before the question, such as
+    `2 pending: step 3, whole plan · details in the Plan tab`; it doesn't count a note typed in the dialog.
+- **The 12-row cut:** on a small terminal the summary must fit 12 rows of 40 columns, so while it doesn't, it cuts,
+  one stage at a time:
+  1. the Approach to one row;
+  2. Scope and Risk merged into one row;
+  3. the Notes row dropped;
+  4. each row cut to one line, and the Checks rows past the third folded into `and <k> more files`.
+
+  The title, Checks and Decide rows always stay; when even the cut summary doesn't fit, or on another surface the
+  whole summary doesn't, the question shows without it.
 
 ## During a /quorum:run
 
@@ -294,7 +413,7 @@ say what the run does next:
 
 The status alone means the run stops there, and the run's-end message follows. These toasts stay as long as any
 toast of Claude Code's does. Outside a run the six status toasts read `review converged`,
-`HALTED after the round cap; see the post-mortem`, `ESCALATED: the Stop-hook checks failed 3 times`,
+`HALTED; see the post-mortem`, `ESCALATED: the Stop-hook checks failed 3 times`,
 `READY for /quorum:pr-draft`, `waiting for your review` and `merged; done`.
 
 ### When nothing of the run shows
@@ -427,8 +546,8 @@ at their save points (see [Repository layout](reference.md) in the reference). T
 the tree needs no git of its own. The tree changes only when a stage records, with one exception: in Build and review,
 the file being edited is marked as it happens (see [the file being edited](#the-file-being-edited)).
 
-- **Plan:** directly under the Now card's title, a **Plan steps** list, one row per step of `plan.md`,
-  such as `○ 2 Export endpoint  ✗1  2 files · req 1, 2`: the step's mark, its number and title, the plan review's
+- **Plan:** directly under the Now card's title, a **Plan steps** list, one row per step of `plan.md`, with a
+  `Plan` button beside its title that adds [the Plan tab](#the-plan-tab), such as `○ 2 Export endpoint  ✗1  2 files · req 1, 2`: the step's mark, its number and title, the plan review's
   findings on the step's lines, how many files the step names, and the requirements it serves. `K files` counts
   every file the step names, changed or not, and is left out until the plan records its list; `req …` is left out
   for a step that names no requirements. A plan finding is counted on the step whose lines hold it, and is still
@@ -438,11 +557,14 @@ the file being edited is marked as it happens (see [the file being edited](#the-
   `.tasks/<slug>/plan.md`.
 - **Build:** the same Plan steps list above the tree, without finding marks: `✓` a built step, `●` the step being
   built (the one `quorum-plan next` gives, while a builder runs), and `○` one not built yet. Then a header such as
-  `5 of 9 planned files changed · 1 unplanned`, then the change so far. No findings.
+  `5 of 9 planned files changed · 1 unplanned`, then the change so far. A text file the plan marks `(delete)` counts
+  as changed from the start, with its line count, because the plan records it before the build deletes the file. No
+  findings.
 - **Review:** the same tree, with the findings of the round on show under their files. Before any round has voted,
-  it keeps the Build header. HALTED, and ESCALATED during review, show this tree too, unfolded. The plan's steps fold
-  to one row above the tree, `▸ Plan steps  3 of 3 built`, the count in the success colour once every step is
-  built. A press opens the list, with its marks only, and the dashboard remembers the choice for each task. Before
+  it keeps the Build header. A task HALTED after the review loop or the blind test, and one ESCALATED during review,
+  show this tree too, unfolded; a task halted at plan approval stays on the Plan stage and shows the Plan tree. The
+  plan's steps fold to one row above the tree, `▸ Plan steps  3 of 3 built`, the count in the success colour once
+  every step is built. A press opens the list, with its marks only, and the dashboard remembers the choice for each task. Before
   the first review round, the row sits under the Now card's title, and its steps can't be pressed.
 - **Blind test, and after the review loop converges:** one folded row,
   `▸ Files  7 files · +268 −11 · 1 nit · 1 pre`, with the footprint line's summary. A press opens the Review
@@ -467,10 +589,14 @@ such as `✓ M report.py  +86 −3  s3  ✗1`.
   and `*` changed though no step names it, with the word `unplanned` beside the name. A file several steps name is
   `✓` only when all of them are built and the file has changed; in a build that isn't sliced into steps, every step
   counts as built once the build's proof exists. A task with no plan has no progress column, except for the `●`. A
-  second key line names the ones shown: `✓ built  ○ not yet  ● editing  * unplanned`.
-- **The letter:** `M` modified, `A` added, `D` deleted, `R` renamed. It's dim while the file is only planned.
+  second key line names the ones shown: `✓ built  ○ not yet  ● editing  * unplanned`. A text file the plan
+  marks `(delete)` is `✓` once its step is built, even before the file is gone.
+- **The letter:** `M` modified, `A` added, `D` deleted, `R` renamed. It's dim while the file is only planned. A
+  text file the plan marks `(delete)` shows a bright `D` from the start; a binary one a dim `D`, like any planned
+  file.
 - **Line counts:** `+86 −3`, leaving out a side with no lines, `bin` for a binary file (or a new file you can't
-  read), and nothing while the file is only planned. A folder shows its file count there instead (`4 files`); the change's line totals are on the
+  read), and nothing while the file is only planned. A text file the plan marks `(delete)` shows `−N`, its line
+  count, from the start, and a binary one shows nothing. A folder shows its file count there instead (`4 files`); the change's line totals are on the
   footprint line.
 - **The step:** `s3`, the lowest step that names the file, blank when none does.
 - **Columns line up** across the whole tree, folded rows included, so nothing moves when a folder opens or closes.

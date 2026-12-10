@@ -3,7 +3,8 @@
 #
 #   quorum-state [--task SLUG] path                  print the state file path
 #   quorum-state --task SLUG init RISK [STATUS]      create state.md (STATUS defaults to BUILDING)
-#   quorum-state [--task SLUG] get KEY               scalar value (empty for null), or list items one per line
+#   quorum-state [--task SLUG] get KEY               scalar value (empty for null), or list items one per line; an
+#                                                    unknown KEY notes it on stderr and exits 0
 #   quorum-state [--task SLUG] set KEY VALUE         set a scalar (validated: status, risk, fast, counters, pr, models,
 #                                                    merge_check)
 #   quorum-state [--task SLUG] incr KEY              add 1 to a counter and print the new value
@@ -571,6 +572,7 @@ case "$cmd" in
 
   get)
     key=${1:-}; [ -n "$key" ] || die "get needs a key"; need_file
+    known_key "$key" || { echo "quorum-state: unknown key: $key" >&2; exit 0; }
     parse "$FILE" > "$recs"
     if is_in "$key" "$LISTS"; then
       awk -F '\t' -v k="$key" '$1 == "L" && $2 == k { print $3 }' "$recs"
