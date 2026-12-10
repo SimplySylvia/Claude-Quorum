@@ -3,6 +3,14 @@
 All notable changes to this plugin. Versions match `version` in `.claude-plugin/plugin.json`; update an installed
 copy with `/plugin marketplace update`.
 
+## Unreleased
+
+### Changed
+
+- **Shorter guides.** The README and guides are about half as long. `dashboard.md` is split into `dashboard.md`
+  and a new `dashboard-reference.md` for every state, mark and edge case. `reference.md` has a block per command
+  with a flags table, and a heading per helper. A fact told in several guides now lives in one.
+
 ## 0.14.0 (2026-12-09)
 
 ### Added

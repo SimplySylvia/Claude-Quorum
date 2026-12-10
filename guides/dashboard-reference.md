@@ -1,0 +1,280 @@
+# Dashboard reference
+
+[← Back to the README](../README.md) · [The dashboard](dashboard.md)
+
+The dashboard's states, marks and edge cases, in the order of [the dashboard guide](dashboard.md). Read that first
+for what each part is.
+
+## The band and the Task card
+
+- **The file count** needs the band's own width to be 110 columns, not the terminal's. A docked pane narrows the
+  band; undock or close it, or widen the terminal, to see the count.
+- **What's wrong:** a narrow band shows only the first problem, so an unmet requirement comes first.
+- **An unmet requirement** shows on the band, the stepper and the Now title only from a proof that isn't stale, since
+  a stale proof's failures may already be fixed. The Requirements section shows it either way. With more than one:
+  `converged with 2 requirements unmet` and ` · 2 unmet`.
+- **The stepper:** with `--fast` the Plan stage shows as skipped. A plan built a step at a time shows the step, such
+  as `Build 2/5`. After Change the spec, the task shows stopped at Plan.
+- **In a worktree,** the dashboard shows the task of the worktree you're in, and Other tasks lists the repo's other
+  unfinished tasks.
+- **A file the plan marks `(delete)`** counts as changed, with its lines removed, from the start if it's a text file:
+  the plan records it before the build deletes it. The folded Files row has the same summary.
+
+## The Blind test row
+
+- **Where:** under the Now card's title (or under the "Every stage is done" line, shown until a PR is known), above
+  the Plan steps.
+- **Green** needs the goal reached, no blocker, nothing caused, and no accessibility or security IMPORTANT.
+- **Amber** puts the reason first, in this order: security, a11y, caused, blockers, not reached, no report,
+  triage: no report. For example `run 2 · security 1 · reached · 0 blockers · 0 caused`.
+- **`no report`** replaces `reached` when `blind-R.md` is missing or has no `Result:`. **`triage: no report`**
+  replaces `0 caused` when `triage-R.md` is missing.
+- **`· 2 low`** never makes the row amber. Opened, the triage line adds `· 2 low, not blocking`. In a narrow pane
+  (such as one docked in a 120-column terminal) the count gets its own dim line, so it's never cut.
+- **Opened,** it shows the blind user and friction triage (each `no report` when missing), and the accessibility and
+  security reports when written. An amber row opens by itself; a press's choice is kept per task.
+- **No row** for a LOW task, a task with no blind run, the Blind test stage itself, or a task whose later blind user
+  was skipped. The early blind test isn't counted as a run.
+- **During the early blind test** the task is still `BUILDING`, so the pane shows Build. After it, the title reads
+  `Code review, round 0 of 3` until round 1 starts.
+
+## Folding sections and toasts
+
+- **Requirements** is green when all are met, and amber for a failing check, or a requirement still open or with no
+  check. Its note sits beside
+  the summary, or on its own line when that doesn't fit, and is left out when even `R3 unmet, and 1 more` won't fit.
+- **Checks:** a stale proof's summary is amber (red when a check failed), its PASS badges are muted, and the band
+  reads `checks stale` in place of `checks 24/24`.
+- **Spend** also names the models the task chose. **Other tasks** reads such as `1 unfinished task · 1 in worktrees`.
+- **`/quorum:review`:** its card sits under a task's cards, or takes the band and pane when there's no task. A
+  finished review's row in **Reviews** opens to its findings tree.
+
+| Status | Toast outside a run |
+|---|---|
+| `CONVERGED` | `review converged` |
+| `HALTED` | `HALTED; see the post-mortem` |
+| `ESCALATED` | `ESCALATED: the Stop-hook checks failed 3 times` |
+| `READY` | `READY for /quorum:pr-draft` |
+| `AWAITING-HUMAN` | `waiting for your review` |
+
+## The Plan tab
+
+The Plan pane reads the task's `plan.md`, `rd.md`, `ticket.md`, `files.tsv` and plan-review rounds. A missing one
+leaves out only what comes from it. With the dashboard open, Plan is its tab label. It writes `plan-notes.md` on a
+note's submit.
+
+- **At a question:** every question the plan skill asks opens it (approval and grilling alike, in
+  `/quorum:run --map` too), while the task is PLANNING with at least one step.
+- **Width:** Claude Code places a pane it wasn't asked for only at 144 columns or more, or at 110 once you've opened
+  it yourself and not closed it by hand since. When it doesn't fit, nothing happens: no toast, no retry.
+- **Closed by you** while a question waits, it stays closed until the next question. A new session doesn't open it.
+  `/quorum-dashboard` toggles only the dashboard, not the Plan pane.
+- **The `Plan` button** (beside the **Plan steps** title, the Plan card) adds the tab without showing it. The
+  keyboard stays on the button, and a second press never makes a second tab. A dim hint row reads
+  `Plan tab open: Shift+Tab past ✕ to the Plan tab, then Enter (or click it)`. The first Shift+Tab lands on the
+  pane's `✕`, where Enter would close the dashboard. The hint goes when the tab closes (ctrl+x x, or its `✕`).
+- **`plan.html`:** the link shows once [`quorum-render-plan`](reference.md#quorum-render-plan) writes the page, and goes if a failed render removes it.
+
+| Box | Details |
+|---|---|
+| Header | `3 of 4 requirements covered` (a step names it); `2 open questions` (Decide lines that aren't `none`); `checks change` (the plan lists Checks changes); the `plan.html` link (`file://` and its absolute path) and its `copy` button |
+| Ticket | Id, status, priority, title, link with a `copy` button (the whole URL), `snapshot <date>`, summary, and `▸ 3 acceptance criteria`. Text is plain, never Markdown, with control characters removed. Only an `https:` URL is a link; any other shows `no https link` |
+| The plan | The waves sit under `steps in one wave share no files and wait on no step in it`. A step's fold opens to its Why, Depends on, Commit, Reuses, Convention, Trade-off and Kind; its files with their letters (`A`, `M`, `D −<lines>`, `?` for a path not in `files.tsv`); its requirements; its Sketch or Diff (`-` red, `+` green); and this round's findings on its lines |
+| Criteria | `✓ AC1  req 1, 2 · steps 1, 2` opens to its text and the steps behind each requirement. `− AC3  left out: <why>`. Without ticket criteria: `req 1 · step 1 · A CSV route`, or `! req 5 · no step names it · Docs` |
+| Decide, Top risks | Only when the plan has them; at most three risks |
+| More | Files, Docs, Accessibility, Security, Lessons, and History (each `## Changes in round <n>` and the finding IDs each round kept). An empty row isn't shown |
+
+- **Copy buttons** are the keyboard's way to a link, since a link isn't a focus stop.
+- **Folds** are remembered per task, through a refresh or reopening the pane.
+- **Notes:** the boxes show only while the task is PLANNING; the Notes box reads `no notes yet` with none. A save
+  reads the notes file again first. A step with a note has a fold label ending `, has a note`. A failed save's row
+  stays until that box saves. Write in the tab the `Plan` button adds, or the one an earlier question opened once
+  you've answered it. While the approval question waits, typing reaches no box, but a click still opens a fold.
+- **Notes not sent:** a review round's revision, and the Decide answers run after Approve, don't send the notes.
+
+## The approval summary
+
+Above the `Approve plan` question, one row each: the title (`Quorum · plan for <slug>`, ticket id, risk tier, plan
+round); the Approach (at most two rows); a `!` row per Checks file; a `?` row per open question with its recommended
+answer; Scope (steps, files, new files, the review's important findings and nits); the top Risk; and `✎` Notes, such
+as `2 pending: step 3, whole plan · details in the Plan tab`. Notes typed in the dialog aren't counted.
+
+On a small terminal it's cut to 12 rows of 40 columns. The title, Checks and Decide rows always stay. When even the
+cut summary doesn't fit, or on another surface the whole one doesn't, the question shows without it.
+
+## During a /quorum:run
+
+- **Going** lasts until the run's last Quorum agent ends, even after its turn ends.
+- **Waiting:** an open question reads as waiting, whether agents work or not.
+- **An escalated run** stays on show until a new `/quorum:run` ends on anything but an escalation, the session ends,
+  or you run `quorum-run leave <session id>`. If you fix the checks by hand and the status leaves `ESCALATED` first,
+  the band reads the run as waiting on you until then. What the run guard allows meanwhile is in
+  [Guardrails](guardrails.md).
+- **A halted run** ends itself: once its turn is over, nothing of it shows.
+- **With no task on show,** nothing of the run is drawn, but its stops are still announced. The run's words and the
+  Run card appear once a task is on show.
+
+### The band during a run
+
+| Next stop | When |
+|---|---|
+| `mockup sign-off` | The task's mockups wait for your sign-off |
+| `plan approval` | Unless `--yes` skips it (never for a HIGH task) |
+| `end of spec`, `end of plan`, `end of build`, `end of review`, `end of blind test` | The stage `--until` names, unless the task is past it |
+| `PR drafted` | A LOW task's last stop |
+| `PR drafted, then your review` | Any other task's last stop; `your review` under 110 columns |
+
+- At a status with no next stop, a going run draws no words. While waiting, the words name the gate open now.
+- No state is told by colour alone: each has its own words or mark.
+- **With a problem on the band,** the words drop a size: the 90-to-109 form at 110 columns or more, and the under-90
+  form below.
+- **Cut forms:** on a crowded band the shortest form is cut at the end (`▸▸ plan…`). The run's words never wrap to a
+  second row. The badge, **▶ Next** and **Dashboard** always stay. For a stopped run, the problem's words give way
+  first, and `run stopped` is never cut.
+- **A stopped run's Next** adds `--until <stage>`, then `--yes`, so the continued run stops where the first would
+  have. It reads `▶ /quorum:run --until review` at 110 columns or more, and `▶ Next` under.
+
+### The Run card and the Now card
+
+- The Run card sits above the Task card and the Map card, docked and above the prompt.
+- Its time is when `/quorum:run` was last started in this session, and is left out when unreadable. Its flags row
+  shows only the flags you gave, or reads `stops only where you must decide`. Its border is plain while going, amber
+  while waiting and after an interrupt, and red for any other stop. Long rows wrap.
+- Stopped, its state row reads `API error · /quorum:run continues it` (or `refused`, `interrupted`),
+  `ESCALATED · fix the checks, then /quorum:run` (`/quorum:run` stops again until the checks pass), or
+  `HALTED · see the post-mortem`.
+- The Now card has no Next button while the run goes or waits. While going it reads `the run goes on by itself` and `next stop: …`; while waiting, the Run card's
+  waiting line, amber and bold. Stopped, its button reads `▶ Next: /quorum:run --until review`, or
+  `▶ Next: /quorum:run …` where the flags don't fit. The Task card doesn't change.
+
+## Announcements
+
+- **A question** is announced when its dialog opens, once per dialog. A turn that ends with the run waiting (as on a
+  question in plain text) is announced once the run reads as waiting, unless a new turn has started. While a Quorum
+  agent works the run is going, so nothing is announced until the last one ends.
+- **A halt or an escalation** is announced each time the task on show changes to `HALTED` or `ESCALATED`, in place of
+  the status toast. Nothing else is announced while it stays so: no waiting message, dead turn, or run's end. A task
+  that left `ESCALATED` before its run ended gets the run's-end message.
+- **A dead turn** is announced when it ends, while the run is still there.
+- **The run's end** is announced when the run is gone, whether it ended or you ran `quorum-run leave`. A turn that
+  dies as the run ends gets no message of its own.
+
+| The run's end reads | When |
+|---|---|
+| `run ended · PR drafted` | The task's `pr.md` exists, whatever the status |
+| `run ended · plan approved` | A `BUILDING` task whose build hasn't started (no `base_sha`), as after `--until plan` |
+| `run ended · spec written` | The same on the fast path, as after `--fast … --until spec` |
+| `run ended · <status>` | Otherwise |
+
+- **The slug** is the task on show's, or else the last task the run showed. A run with no task drops it:
+  `the run is waiting for you`, `run ended`.
+- **Notification or toast:** it goes through Claude Code's `preferredNotifChannel`; Quorum has no setting for it. When Claude Code can't send the notification, the text is
+  a toast for 15 seconds instead, never both, except with `terminal_bell`, which only rings: there you get the bell and
+  the toast. A notification your system drops raises no toast; the band and Run card still show the stop.
+- **Not announced:** the run's opening questions (until a Quorum agent starts, the task on show changes, or the next
+  turn starts; not in a session that starts or resumes mid-run); an interrupt (Esc); a sub-agent's question or dead
+  turn; a task already `HALTED` or `ESCALATED` when it comes on show; a session that starts, clears or resumes after
+  its run went; anything outside a run. After the plugin reloads there's no quiet start.
+
+**The quiet toasts** stay as long as any Claude Code toast:
+
+| Status | The toast in a run | The status alone (`csv-export: READY`) when |
+|---|---|---|
+| `CONVERGED`, MEDIUM or HIGH | `csv-export: CONVERGED · blind test next` | the run was started with `--until review` |
+| `CONVERGED`, LOW | `csv-export: CONVERGED · final proof next` | never: a LOW review goes on to the proof and `READY` |
+| `READY` | `csv-export: READY · drafting the PR` | the run was started with `--until review` |
+| `AWAITING-HUMAN` | `csv-export: AWAITING-HUMAN · drafting the PR` | the run was started with `--until blind` |
+
+The status alone means the run stops there, and the run's-end message follows.
+
+## The Map card
+
+- **Placement:** on a task whose state.md records `map` and `map_task`. Above the prompt, the order is the Now card,
+  Task card, then Map card; the Run card comes first in both places. A task whose map folder is missing has none.
+- **The phase:** Chart while there are no tickets; Tickets while any is open or claimed; Tasks once `tasks.md` exists
+  and its breakdown review has voted, or a task names the map; Hand off in between.
+- **Counts:** `Tickets 4/4` is resolved of in-scope tickets, and reads `4/4 in scope` when any is out of scope.
+  `Tasks 1/3` is merged of all tasks.
+- **The task line** adds `· next: 3 <request>` when another task is ready. It reads `· task states unknown` until the first states arrive, and just `task 4` when `tasks.md`
+  doesn't list the task.
+- **The task list** opens by itself while the task waits at the PR handoff, and when a task turns `ready`. A press's
+  choice is kept per task until the next task turns ready. Its key line reads
+  `key: the dots are Spec, Plan, Build, Review, Blind test, PR · – skipped`. Each row has its mark, `<n> <request>`
+  (bold for the task on show), six stage dots (`–` for a LOW task's blind test), the current stage, and a line such
+  as `merged · PR #55 · MEDIUM · 1 file · +12 · 1 important`.
+- **A merged or finished task** with a file list opens its file tree, read-only, on a press.
+
+## The map session
+
+- `/quorum:map` records the session in `.tasks/.map-sessions/<session id>`. The map takes the band and pane even with
+  a task on show, and gives them back once the session leaves the map. Another session's map, even a crashed one's,
+  doesn't show. A `quorum-map` call refreshes the dashboard at once.
+- **The band** shows the badge, the slug, the phase dots with the current phase by name and count, and **Dashboard**.
+- **The badge** is amber while a claimed grilling or prototype ticket, or the task breakdown, waits on you.
+
+| Now card, by phase | Reads |
+|---|---|
+| Chart | `charting the map` |
+| Tickets, one claimed | `ticket 02 · research`, its title and question, and a row per running agent. Grilling: `◆ waiting for you · answer ticket 04`; prototype: `◆ waiting for you · pick a variant for ticket 04` |
+| Tickets, none claimed | `between tickets` and `2 ready` |
+| Hand off | `hand off · writing the task breakdown`, then `hand off · reviewing the task breakdown` with its reviewer and voter rows |
+| Tasks | `◆ waiting for you · approve the task breakdown`, with `clean` or `kept ✗2`; then `task 1 · building`. Both list `ready: task 3 <request>` |
+
+| Ticket status | Means |
+|---|---|
+| `by you` (green `✓`), `by agent` (muted `✓`) | Resolved, by who decided it |
+| `your answer` (`◆` amber) | A claimed grilling or prototype ticket |
+| `in progress` (`●`), `claimed` (`○` dim) | Claimed, with an agent running in this session, or not (a stale claim never looks busy) |
+| `ready`, `after 04` (dim) | Open, with its blockers closed, or still open |
+| `out of scope` | Out of scope |
+
+- **Tickets** has a summary such as `5 tickets · 2 resolved · 1 out of scope`.
+- Each ticket is indented under the first ticket it waits on, at most three levels deep. An open ticket shows its
+  type (`grilling · ready`).
+- A press opens a ticket's detail line: the gist with `· decided by you` or `· decided by the agent`, the reason it's
+  out of scope, or the question. Resolved and out-of-scope tickets start open.
+- **Tasks** shows once `tasks.md` exists. **Decisions** reads `▸ Decisions  2 so far` (or `none yet`); each ends
+  `· you` or `· agent`. Below them come a running `/quorum:review`, past reviews, and Other tasks.
+- Above the prompt, the Now card comes first, and finished work folds into `▸ ✓ 3 finished tickets` and
+  `▸ ✓ 1 merged task`.
+
+## The file tree
+
+- **Plan:** `2 files` counts every file a step names, and shows once the plan records its list. A plan finding counts
+  on the step whose lines hold it, and is listed under `.tasks/<slug>/plan.md`. Steps can't be pressed before the first
+  plan-review round.
+- **Build:** the header reads such as `5 of 9 planned files changed · 1 unplanned`. `●` is the step being built. A text file the plan marks `(delete)` shows a bright `D`, `−N` and, once its
+  step is built, `✓`, even before it's gone. A binary one shows a dim `D` and no count.
+- **Review:** a task HALTED after review or blind test, or ESCALATED during review, shows this tree unfolded. One halted
+  at plan approval shows the Plan tree.
+- **Pressing a step** again clears it; pressing another switches.
+- **No tree** in Spec, or before a list is recorded. A fast-path task has no Plan steps list.
+- **Progress:** a file several steps name is `✓` only when all are built. A build not sliced into steps counts every
+  step built once its proof exists. A task with no plan shows only `●`.
+- **Line counts:** `bin` also marks a new file you can't read. A planned file shows none.
+- **Narrow pane:** the name is cut in the middle first; the progress, letter and marks always stay.
+- **Big changes:** past 15 files, a folder with no open or `↻` finding and no unplanned file starts folded, and the
+  header adds `clean folders folded (15+ files)`. A folder holding the edited file or the selected step's files stays
+  open.
+- **`file_icons`** needs a [Nerd Font](https://www.nerdfonts.com/) (v3), and shows in the terminal only.
+- **The file being edited** is highlighted for a moment in Claude's accent colour. `● editing` moves to the next file
+  edited, and also clears when the task leaves Build and review. In Build, a file whose steps are
+  all built, none of them the one being built, keeps its own mark. A file not yet in the list gets a live row, `● editing unplanned`, which
+  a recorded row replaces; it's never written to `files.tsv`.
+
+**Findings:**
+
+- **Paths** are read from the project root, so `./`, an absolute path, or the task's worktree land on the same file.
+  One-child folder chains merge into one row (`app/frontend/src/components/`).
+- **The header** reads `kept nothing in round 2` when the round kept none, and keeps the last voted round while the next one reviews. A `/quorum:review` tree holds only the files
+  with findings, and says run where a task says round.
+- **Security:** a row with a `!` count, and the key, say `security` in words. A fixed or dropped security finding
+  keeps a muted `security` and no `!`. Plan-review findings show the same way.
+- **Awaiting re-review:** the voter row reads `kept ↻1 n1 → re-review` in place of `→ fix round`, and keeps that
+  verdict, labelled `round 1: …`, while the next round reviews. A round that keeps the finding again shows `✗`.
+- **Fixed:** a finding is the same one when its file and category match, whatever its severity, so one whose line
+  moved isn't shown as fixed. A fixed nit or pre-existing finding just leaves the tree. A file with only fixed
+  findings starts folded, unless the task is HIGH. A `/quorum:review` finding is fixed only when a later run
+  reviewed a different range end.
+- **Dropped on dispute:** the voter row reads `kept ✗1 n1 · 1 dropped on dispute → fix round`, so the counts add up.
+- **Folds** are remembered through later rounds. **copy path** copies `path:line`.

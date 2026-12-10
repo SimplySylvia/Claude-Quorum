@@ -4,93 +4,118 @@
 
 ## Guardrails
 
-- **Proof before done.** The Stop hook blocks finishing during a task until the repo's fast checks pass; after 3
-  failures in a row it lets you go and marks the task `ESCALATED`. A stop with nothing changed since the checks
-  last passed is skipped, without running them again. A task can't be marked `READY` or `AWAITING-HUMAN` without
-  the prover's `proof-final.md`, run at the current commit, with no failed check.
-- **Root cause before fixes.** The builder writes each new test first and shows it failing before the code that
-  makes it pass. When a check fails, it follows the `debugging` skill: reproduce, read the whole error, check what
-  changed, and name the cause with evidence before changing code. It also checks each review finding against the
-  code, and disputes a wrong one with evidence; the voter rechecks disputes, and an upheld one becomes a lesson.
-- **Bugs are proven fixed.** With `--bug`, the spec reproduces the bug before anything else, and the task isn't done
-  until the final proof shows the reproduction passing and failing without the fix (`Bug: VERIFIED`).
-- **Every requirement gets a verdict.** The final proof marks each requirement in `rd.md` as MET, PARTIAL,
-  MISSING, or CONTRADICTS. MET needs evidence: the checks that pass, and the `file:line` that does the work, real
-  and wired in rather than a stub. Anything but MET goes back to the review loop. The proof also lists code no
-  requirement asked for. The dashboard's Requirements section shows each verdict, and the PR draft cites them.
-- **The spec and plan are linted first.** `quorum-validate` checks, without a model, that every requirement has
-  a check and every check a requirement, and that every plan step names the requirements it serves. It also
-  flags vague words. In a plan with an `## At a glance` block, it also checks that every line of a step is
-  indented and every fence closed, that each step has a `Why:`, a `Commit:`, and a `Depends on:` naming earlier
-  steps, that the Decide lines carry recommended answers, and that the steps a risk or `## Changes` line names
-  exist and the finding IDs a Changes round cites are in the previous review round's survivors. When the task
-  started from a ticket and `ticket.md` exists, `quorum-validate spec` checks `rd.md`'s Ticket line and
-  `## Ticket criteria` against it: the same ticket ID, every criterion listed once, either mapped
-  (`- AC<n> → <requirements>`) or left out (`- AC<n> → left out: <why>`), no id `ticket.md` lacks, and only
-  requirement numbers `rd.md` has (or the single `- none:` line when the ticket lists no criteria). Each criterion
-  is settled and confirmed at the spec stage, so the plan check doesn't look at ticket criteria. The reviewers
-  start only after that passes.
-- **The checks can't be weakened mid-task.** While a task builds or is in review, a hook blocks edits to the
-  task's own `rd.md` and `eval.md` (once its build has started), `verify-completion.sh`, CI workflows, and the
-  usual test, lint, type-check, and format configs. It also blocks `git commit --no-verify` and commits with
-  `core.hooksPath` set. It applies to the builder and the main session alike. A change the task really needs goes
-  in `plan.md`'s **Checks changes**, which you approve with the plan. Otherwise only you can unlock a file, with
-  `! quorum-state push unlocked <path>`. Add your own with the `protected_paths` option or `.claude/quorum.json`.
-- **A run goes through its stages.** In a `/quorum:run` session, a hook blocks the main session from editing files
-  outside `.tasks/` or committing until the task's build starts, so a fix it finds while writing the spec goes into
-  the spec, and the builder makes it. Quorum's agents aren't affected, and it ends with the run or the session.
-  A run that stops on an escalation lifts it at once, so you can fix the checks by hand. If the Stop hook itself
-  escalated the task as the run's turn ended, it holds until `quorum-run leave <session id>`, or until `/quorum:run`
-  continues the escalated task (see [the dashboard guide](dashboard.md#during-a-quorumrun)).
-- **Maps don't build.** In a `/quorum:map` session, a hook blocks edits to the repo outside `.tasks/`, Bash commands
-  that write into it, commits and pushes, and starting a task's branch. It applies only to that session, and ends
-  when the session does.
-- **Secrets stay out.** In every session, a hook blocks reading `.env` and other credential files, and blocks a
-  commit whose new lines look like a key or token. It names the file, line, and kind, never the value. A fake value
-  in a test passes with `quorum: allow-secret` on its line. The `secret_guard` option turns it off.
-- **No silent reviewers.** A reviewer that returns nothing, or a reply without a summary, is rerun once. If it fails
-  again, the round stops instead of converging without it.
-- **Findings stay on the change.** Before the voter, `quorum-findings scope` drops findings on lines the diff
-  doesn't change, or on a line with a lint-ignore comment. It keeps `[PRE-EXISTING]` ones, and says why for each
-  drop.
-- **Hard caps.** At most 3 review rounds, then `HALTED` with a post-mortem and two redesign options.
-- **Quiet outside a task.** Apart from the secret guard and the report hook, the hooks do nothing unless a task is
-  building, in review, or escalated, a blind test is running, or the session is running `/quorum:run` or working on
-  a map. The report hook runs when any agent stops, task or no task: if the agent's prompt has a `Report file:`
-  line, it writes the agent's report to that one file under `.tasks/`, and does nothing else. It never writes
-  `rd.md`, `eval.md`, `state.md`, or a path with a part that starts or ends with a dot, and it never blocks a stop.
-- **Asks before writing** to `CLAUDE.md`, `AGENTS.md`, `REVIEW.md`, or your global `~/.claude/CLAUDE.md`, with a
-  diff first.
+### What blocks you
+
+- **The checks can't be weakened mid-task.** While a task builds or is in review, a hook blocks edits to:
+  - the task's `rd.md` and `eval.md`, once its build has started;
+  - `verify-completion.sh`, CI workflows, and the usual test, lint, type-check, and format configs.
+
+  It also blocks `git commit --no-verify` and commits with `core.hooksPath` set. It holds for the builder and the
+  main session alike. A change the task needs goes in `plan.md`'s **Checks changes**, which you approve with the
+  plan. Otherwise only you can unlock a file: `! quorum-state push unlocked <path>`. Add paths with the
+  `protected_paths` option or `.claude/quorum.json`.
+- **A run goes through its stages.** In a `/quorum:run` session, a hook blocks the main session from editing outside
+  `.tasks/`, or committing, until the build starts. A fix found while writing the spec goes into the spec, and the
+  builder makes it. Quorum's agents aren't affected. The guard ends with the run or the session.
+
+  **After an escalation.** A run that stops on an escalation marks its marker (`quorum-run escalated <session id>`).
+  The guard ignores a marked session, so you can fix the checks by hand there, whichever task is active. Running
+  `/quorum:run` again starts the guard again.
+
+  One case can't be marked: the Stop hook escalates the task (the checks failed three times in a row) as the run's
+  own turn ends, and the run has no turn left. Then the guard holds as for any run. You can still fix the escalated
+  task by hand while it's active and its build has started. The guard blocks you while no task is active, or while
+  the active task hasn't started its build (the escalated task, if it escalated before the build, or another one).
+  Two things end that:
+
+  - `quorum-run leave <session id>` ends it in every case. It also takes the stopped run off the band and the Run
+    card ([During a /quorum:run](dashboard.md#during-a-quorumrun)).
+  - `/quorum:run` again ends it only when that run continues the escalated task. It does when that task is active
+    and you give no request (or answer that you want to continue it), or when no task is active, you give no
+    request, and you pick it. With another task active, the guard holds for that run as for any other.
+- **Ticket text is quoted data.** No agent follows it as instructions, runs its commands, or opens its links.
+- **Maps don't build.** In a `/quorum:map` session, a hook blocks repo edits outside `.tasks/`, Bash commands that
+  write into the repo, commits, pushes, and starting a task's branch. It ends with the session. The map's Notes
+  can't lift it, because the agent writes them.
+- **Secrets stay out.** In every session, a hook blocks reading `.env` and other credential files. It blocks a
+  commit whose new lines look like a key or token, and a web query or URL that holds one. It names the file, line,
+  and kind, never the value. A fake value in a test passes with `quorum: allow-secret` on its line. The
+  `secret_guard` option turns it off.
+- **Asks before writing** to `CLAUDE.md`, `AGENTS.md`, `REVIEW.md`, or `~/.claude/CLAUDE.md`, with a diff first.
+
+### What a task must prove
+
+- **Proof before done.** The Stop hook blocks finishing a task until the repo's fast checks pass. After 3 failures
+  in a row it lets you go and marks the task `ESCALATED`. `READY` and `AWAITING-HUMAN` need the prover's
+  `proof-final.md`, run at the current commit, with no failed check. A `--bug` task also needs the reproduction
+  passing, and failing without the fix (`Bug: VERIFIED`).
+- **Every requirement gets a verdict:** MET, PARTIAL, MISSING, or CONTRADICTS. MET needs the passing checks and the
+  `file:line` that does the work, wired in, not a stub. Anything else goes back to the review loop. The proof also
+  lists code no requirement asked for.
+- **The spec and plan are linted first.** Before any reviewer starts, `quorum-validate` checks, with no model:
+  - every requirement has a check, and every check a requirement;
+  - every plan step names its requirements and has a `Why:`, `Commit:` and `Depends on:`;
+  - no vague words;
+  - for a ticket task, each ticket criterion is mapped or left out, once.
+
+  The full rules: [`quorum-validate`](reference.md#quorum-validate).
 - **Local data only.** Blind tests and `eval.md` checks use local, temporary, or synthetic data, never production.
+
+### How reviews stay honest
+
+- **Root cause before fixes.** Each new test fails before the code that passes it. A failing check gets the
+  `debugging` skill: the cause, with evidence, before any fix. The builder disputes a wrong finding with evidence;
+  the voter rechecks it, and an upheld dispute becomes a lesson.
+- **Review rounds can't go quiet or drift.**
+  - A reviewer that returns nothing, or no summary, is rerun once. If it fails again, the round stops.
+  - `quorum-findings scope` drops findings on lines the diff doesn't change or that carry a lint-ignore comment,
+    before the voter. It keeps `[PRE-EXISTING]` ones and says why for each drop.
+  - At most 3 rounds, then `HALTED` with a post-mortem and two redesign options.
+
+### When the hooks run
+
+- **Quiet outside a task.** The secret guard and the report hook run in every session. The rest act only while a
+  task is building, in review, or escalated, a blind test is running, or the session is in `/quorum:run` or a map.
+- **The report hook only saves reports.** When any agent stops, and its prompt has a `Report file:` line, the hook
+  writes the report to that one file under `.tasks/`. It never writes `rd.md`, `eval.md`, `state.md`, or a path
+  with a part that starts or ends with a dot. It never blocks a stop.
+- **In a worktree, the guards follow the task.** The Stop hook runs the task's worktree's `verify-completion.sh`. A
+  blind test blinds only the sessions working on its own task. The task's folder moves into the worktree, because
+  Claude Code lets a session in a worktree write only inside it.
 
 ## Known limits
 
 - **Claude Code asks before writing `.claude/hooks/`**, so `init-pipeline` brings one approval prompt.
-- **The check, map, and secret guards read commands, they don't sandbox them.** They catch the plain forms an agent
-  uses (`cat .env`, `sed -i` on a config, `--no-verify`), not a script written to hide what it does. They also don't
-  cover a test script inside `package.json` or `pyproject.toml`, which hold dependencies too. `Grep` over a whole
-  folder can still show lines from a `.env` in it.
-- **The run guard watches edits, not Bash.** It blocks the Edit and Write tools and commits before the build, but a
-  Bash write (`sed -i`, a redirect) can still change the code: a run's spec and plan write many files under
-  `.tasks/` from Bash, and reading those commands for their targets blocked real work.
+- **The check, map, and secret guards read commands; they don't sandbox them.** They catch the plain forms
+  (`cat .env`, `sed -i` on a config, `--no-verify`). They miss a script written to hide what it does, and a test
+  script in `package.json` or `pyproject.toml`. `Grep` over a folder can still show lines from a `.env` in it.
+- **The run guard watches edits, not Bash.** It blocks Edit, Write and commits before the build. A Bash write
+  (`sed -i`, a redirect) still gets through, because a run's spec and plan write many `.tasks/` files from Bash.
+- **A crashed map session stays guarded.** A crashed session can't remove its map-session marker, so the guard
+  still blocks edits if it's resumed. `/quorum:map` with no arguments lists leftover sessions and offers to end them.
 - **The blind guard is a safeguard, not a sandbox.** The blind user can't read `.tasks/`, `CLAUDE.md`, `AGENTS.md`,
-  `.claude/CLAUDE.md` or `REVIEW.md`, in any letter case. It blocks reading source, but running a script that reads
-  source gets through, because running code is how a user runs the app.
-- **Agents add up.** A MEDIUM or HIGH round runs 4–6 reviewers, a voter, and a builder, for up to 3 rounds, after
-  research, two spec reviewers, and up to 2 plan-review rounds. On a map, a code question adds a facts researcher
-  and a decision check, and the hand-off adds 2 to 3 reviewers and the voter. See [Models](how-it-works.md#models) for choosing
-  what they run on.
-- **A crashed map session stays guarded.** A session that ends removes its map-session marker, but one that crashes
-  can't, so the guard keeps blocking edits if it's resumed. `/quorum:map` with no arguments lists leftover sessions
-  and offers to end them.
-- **Accessibility checks are partial.** Automated scans find only part of WCAG 2.2; the a11y auditor lists the
-  rest under "Needs a human". A clean report isn't a conformance claim.
-- **`verify-completion.sh` should stay fast.** The Stop hook runs it on each finish where something it depends on
-  changed since it last passed; put slow suites in `eval.md`, and mark the slowest `Final proof only.` so only the
-  final proof runs them.
-- **The stop check is skipped when nothing in its key changed.** The key covers `HEAD`, the staged and unstaged
-  diffs, the untracked files outside `.tasks/`, the verify script, `verify_timeout_s` and the plugin version, and a
-  pass stores it in `.tasks/<task>/verify-pass`. It doesn't cover ignored files or tool versions, so a change to
-  either alone doesn't rerun the checks. A dirty submodule, a nested repo or an odd untracked name (a newline or a
-  leading quote in it) turns the skip off, and the checks run every time. The `verify-pass` stamp is trusted the
-  way `state.md` is: an agent that can write `.tasks/` can already change the task's status.
+  `.claude/CLAUDE.md` or `REVIEW.md`, in any letter case, or source. Running a script that reads source gets
+  through, because running code is how a user runs the app.
+- **Agents add up.** A MEDIUM or HIGH review round runs 4–6 reviewers, a voter, and a builder, for up to 3 rounds,
+  after research, spec review, and plan review. Maps add their own ([Research and maps](research-and-maps.md)).
+  Counts per tier: [Risk tiers](how-it-works.md#risk-tiers). Choosing models: [Models](how-it-works.md#models) and [Configuration](reference.md#choosing-models).
+- **Accessibility checks are partial.** Automated scans find only part of WCAG 2.2. The a11y auditor lists the rest
+  under "Needs a human". A clean report isn't a conformance claim.
+- **Keep `verify-completion.sh` fast.** The Stop hook runs it on each finish where its key changed since the last
+  pass. Put slow suites in `eval.md`, and mark the slowest `Final proof only.` so only the final proof runs them.
+  - **`Final proof only.` rows:** an `eval.md` row whose Passes when starts with `Final proof only.` is left out of
+    the build proof and reported `SKIPPED`, with Evidence `final proof only`. The final proof runs it, and
+    `quorum-validate proof` fails a `proof-final.md` that doesn't report it `PASS`. Use it for a full suite that
+    takes minutes.
+  - **The key:** `HEAD`, the staged and unstaged diffs, untracked files outside `.tasks/`, the verify script,
+    `verify_timeout_s`, and the plugin version. A pass stores it in `.tasks/<task>/verify-pass`.
+  - **Not in the key:** ignored files and tool versions. A change to either alone doesn't rerun the checks.
+  - **No skip** with a dirty submodule, a nested repo, or an untracked name holding a newline or a leading quote.
+  - After a pass, a later stop with the same key exits at once. Any failure deletes the `verify-pass` stamp.
+  - The stamp is trusted like `state.md`: an agent that can write `.tasks/` can already change the task's status.
+- **A worktree gets committed files only.** `CLAUDE.md`, `REVIEW.md` and `.claude/hooks/verify-completion.sh` must
+  be committed, and so must `AGENTS.md` when `CLAUDE.md` imports it, or the file a symlinked `CLAUDE.md` points to.
+  If they aren't, the build says so and builds in the main working tree.
+- **Parallel tasks share ports and lessons.** Two tasks' blind tests at once can clash if both start the app on the
+  same port. A lesson `/quorum:codify-lesson` writes goes into the main working tree's `REVIEW.md`. A worktree's
+  reviewers see it once it's committed and the task's branch has it.
