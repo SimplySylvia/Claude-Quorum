@@ -3,7 +3,19 @@
 All notable changes to this plugin. Versions match `version` in `.claude-plugin/plugin.json`; update an installed
 copy with `/plugin marketplace update`.
 
-## Unreleased
+## 0.14.1 (2026-12-10)
+
+### Fixed
+
+- **The plan page's focus rings and matrix fit with classic scrollbars.** When the sticky nav or file panel is
+  shorter than its content, Tab no longer scrolls a control flush to the edge and clips its focus ring: both keep
+  6px of scroll padding. The criteria matrix's step cells have 4px of side padding, not 7px, so the matrix no longer
+  scrolls sideways where a classic scrollbar takes 15px of the width (Linux, Windows, or macOS with scroll bars
+  always shown).
+- **The plan page's browser tests no longer depend on the machine.** The transition check sets
+  `prefers-reduced-motion` itself instead of reading the host's (a macOS CI runner has Reduce Motion on), the nav
+  test's fixture keeps one top risk so wider Linux fonts still end the page where its checks need, and the wheel
+  check waits for the scroll to start. New checks cover a short window and a classic scrollbar with wide fonts.
 
 ### Changed
 
