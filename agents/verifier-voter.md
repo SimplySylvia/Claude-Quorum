@@ -42,6 +42,12 @@ plan says what the finding claims, then check the code it names to see whether t
 - Copy any `## Needs a human` sections (from the accessibility or docs auditor) through unchanged, after the kept
   findings and before `## Dropped`. Those items are questions for a person, not findings to vote on.
 
+<!-- test-rule -->
+**Test rule.** Apply the test rule your prompt names, `skills/pipeline-laws/tests.md` in the plugin's folder. If it
+names none, or that file can't be read: name the change that would fail each test, take its expected value from the
+spec or the defect, assert on behavior or contract wording, and show a failing run.
+<!-- /test-rule -->
+
 ## Output
 First the kept findings, in exactly the reviewers' format, starting with a summary line of what you kept. Then a
 `## Dropped` section with one line per dropped finding:

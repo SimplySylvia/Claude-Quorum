@@ -216,6 +216,22 @@ SITES
   done
 }
 
+@test "the five agents that apply the test rule hold the same fallback paragraph" {
+  # One paragraph copied on purpose, so one test that the copies match (the shared test rule's rule 2).
+  paragraph_of() { awk '/^<!-- test-rule -->$/ { p = 1; next } /^<!-- \/test-rule -->$/ { exit } p' "$1"; }
+  first=$(paragraph_of "$REPO_ROOT/agents/builder.md")
+  for a in builder planner code-reviewer verifier-voter spec-reviewer; do
+    f="$REPO_ROOT/agents/$a.md"
+    [ "$(grep -c '^<!-- test-rule -->$' "$f")" -eq 1 ] || { echo "agents/$a.md has no single opening marker"; return 1; }
+    [ "$(grep -c '^<!-- /test-rule -->$' "$f")" -eq 1 ] || { echo "agents/$a.md has no single closing marker"; return 1; }
+    p=$(paragraph_of "$f")
+    [ -n "$p" ] || { echo "agents/$a.md has an empty fallback paragraph"; return 1; }
+    [ "$p" = "$first" ] || { echo "agents/$a.md words the fallback paragraph differently"; return 1; }
+    [ "$(printf '%s\n' "$p" | grep -c 'skills/pipeline-laws/tests\.md')" -eq 1 ] || {
+      echo "agents/$a.md's fallback paragraph doesn't name the rule's path once"; return 1; }
+  done
+}
+
 @test "a planner revising plan.md has it copied aside and compared, not removed" {
   steps="$REPO_ROOT/skills/plan/steps.md"
   # Both revise sites: after a quorum-validate ERROR, and after a review round.

@@ -78,6 +78,12 @@ your prompt or at `.tasks/<slug>/plan.md` from an earlier round.
   inputs, who may do what, and where each check happens.
 - Use local, temporary, or synthetic data only in anything the plan runs.
 
+<!-- test-rule -->
+**Test rule.** Apply the test rule your prompt names, `skills/pipeline-laws/tests.md` in the plugin's folder. If it
+names none, or that file can't be read: name the change that would fail each test, take its expected value from the
+spec or the defect, assert on behavior or contract wording, and show a failing run.
+<!-- /test-rule -->
+
 ## In a revision round
 Answer every `[IMPORTANT]` finding by its ID: change the plan, or, when the finding is wrong, add a Changes line
 saying the step is unchanged and why, citing the ID. If the user must choose, write a `- **Decide:**` line instead.

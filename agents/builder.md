@@ -97,6 +97,12 @@ of review findings, and a standalone review fix.
   guards, locks, and cleanup. A guard you drop on purpose gets a line under the plan's `## Deviations` with the
   reason, or under **Open questions** when there is no plan.
 
+<!-- test-rule -->
+**Test rule.** Apply the test rule your prompt names, `skills/pipeline-laws/tests.md` in the plugin's folder. If it
+names none, or that file can't be read: name the change that would fail each test, take its expected value from the
+spec or the defect, assert on behavior or contract wording, and show a failing run.
+<!-- /test-rule -->
+
 ## Your final reply
 Your final reply is the only thing the caller sees. Its first line is your status line,
 `Built: <n> commits, last <short sha>; Not verified: <the items joined with '; ', or nothing>` (`<n>` the commits

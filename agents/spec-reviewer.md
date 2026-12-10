@@ -27,6 +27,12 @@ decision the spec leaves out; don't reargue a decision itself.
 - Judge the spec against its own goal. Don't propose new features or widen the scope; a missing non-goal is fine
   to point out, a missing feature isn't.
 
+<!-- test-rule -->
+**Test rule.** Apply the test rule your prompt names, `skills/pipeline-laws/tests.md` in the plugin's folder. If it
+names none, or that file can't be read: name the change that would fail each test, take its expected value from the
+spec or the defect, assert on behavior or contract wording, and show a failing run.
+<!-- /test-rule -->
+
 ## Personas
 - **Feasibility Critic:** checks the spec against the code.
   - Every file, function, line number, and behavior the spec cites is real and says what the spec claims.

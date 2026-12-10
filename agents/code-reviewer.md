@@ -29,6 +29,12 @@ Your prompt gives you a **persona**, a **diff range** (or **Mode: plan**), and t
   the input or state, and what goes wrong. Never guess from names. If you can't point to the line, don't report it.
 - At most `${user_config.nit_cap}` `[NIT]` findings (2 if that reads as a placeholder). Never report style a linter would catch.
 
+<!-- test-rule -->
+**Test rule.** Apply the test rule your prompt names, `skills/pipeline-laws/tests.md` in the plugin's folder. If it
+names none, or that file can't be read: name the change that would fail each test, take its expected value from the
+spec or the defect, assert on behavior or contract wording, and show a failing run.
+<!-- /test-rule -->
+
 ## Personas
 - **Logic & Edge-Case Hunter:** wrong results, unhandled empty/null/error states, off-by-one, broken edge cases
   listed in `eval.md`, requirements in `rd.md` that aren't met, race conditions, resource leaks.
