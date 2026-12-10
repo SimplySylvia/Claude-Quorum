@@ -128,11 +128,13 @@ copy with `/plugin marketplace update`.
   - **Spacing:** each section sits 32px below the last, and The plan's heading 16px above its callout. The nav and
     the file panel both stick 16px from the top, so their tops stay level as the page scrolls.
   - **The plan and Design:** the approach sits in a callout. How it works draws each box edged and striped in its
-    kind colour, with curved arrows, lane labels and a legend. The contract card has a method chip and a label
-    column. A box's name wraps at 12 characters and an arrow's label at 16, so the mockup's six-part Flow fits its
-    column at 1440 px. A chart scales down to half its width before its region scrolls.
+    kind colour, with neutral S-curve arrows with pill labels, lane labels and a legend. An arrow that crosses lanes
+    is lighter, and the legend says so. Each pill label is cut at 24 characters. The text list has the whole label.
+    The contract card has a method chip and a label column. A box's name wraps at 12 characters, so the mockup's
+    six-part Flow fits its column at 1440 px. A chart scales down to half its width before its region scrolls.
   - **Build waves:** a chart card with a band per wave. A wave of several steps reads `· <k> in parallel` and is
-    dashed. Arrows are curves, and a legend sits under the chart. The Parts, Flow and waves lists are kept for a
+    dashed. Arrows are grey S-curves, and a legend sits under the chart. As in the mockup, a step draws no arrow
+    from a step another of its dependencies already comes after; its step card still names every one. The Parts, Flow and waves lists are kept for a
     screen reader and a text dump but hidden on screen, as the mockup shows only the charts.
   - **Steps:** the list is `in build order`, with Open all and Close all. Each card has a kind stripe, a number
     badge, its wave line, a one-line summary of its Why, and chips for its kinds and files. Opened, it shows Why,

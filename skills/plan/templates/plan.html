@@ -83,6 +83,11 @@
   --border-dashed: #6a7484; /* mockup #4a515c */
   --border-ticket: #8ab4f8;
   --border-focus-strong: #ffffff;
+  --border-arrow: #7d8590;
+  --border-arrow-cross: #d7dce2;
+  --border-pill: #677588; /* mockup #2f353e */
+  --fg-pill: #c3c9d1;
+  --fg-pill-cross: #ffffff;
 }
 * { box-sizing: border-box; }
 html { background: var(--bg-page); color: var(--fg-text); }
@@ -201,7 +206,8 @@ pre .ctx { color: var(--fg-diff-ctx); }
 .kind [data-icon] { color: var(--k); margin-right: 0.25em; }
 [data-icon] svg { width: 1em; height: 1em; vertical-align: -0.125em; }
 /* The charts (mockup.html:118-122, :281, :926-1012): a card around a region that scrolls past the svg's 70% floor;
-   boxes edged and striped in their kind's colour, or the gradient --paint names; arrows in their source's colour. */
+   boxes edged and striped in their kind's colour, or the gradient --paint names; neutral arrows, lighter and wider
+   across lanes, with marker heads and their labels in pills. */
 .subh { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; color: var(--fg-muted); text-transform: uppercase; letter-spacing: 0.06em; margin: 8px 0 10px; }
 .chart-card { background: var(--bg-card); border: 1px solid var(--border-line); border-radius: 12px; padding: 16px; margin: 0 0 20px; }
 .chart { display: block; max-width: 100%; height: auto; }
@@ -215,9 +221,14 @@ pre .ctx { color: var(--fg-diff-ctx); }
 .chart stop { stop-color: var(--k); }
 .chart .existing .box { stroke-dasharray: 5 4; }
 .chart .mark { fill: var(--fg-muted); }
-.chart .edge path { fill: none; stroke: var(--k); stroke-width: 1.5; }
-.chart .edge polygon { fill: var(--k); }
-.chart .edge .label { fill: var(--fg-muted); font-size: 11px; text-anchor: end; paint-order: stroke; stroke: var(--bg-page); stroke-width: 4px; stroke-linejoin: round; }
+.chart .edge path { fill: none; stroke: var(--border-arrow); stroke-width: 1.6; stroke-linecap: round; }
+.chart .edge.cross path { stroke: var(--border-arrow-cross); stroke-width: 2; }
+.chart marker path { fill: var(--border-arrow); }
+.chart marker.cross path { fill: var(--border-arrow-cross); }
+.chart .label-pill rect { fill: var(--bg-page); stroke: var(--border-pill); }
+.chart .label-pill text { fill: var(--fg-pill); font-size: 11px; text-anchor: middle; }
+.chart .label-pill.cross rect { stroke: var(--border-arrow-cross); }
+.chart .label-pill.cross text { fill: var(--fg-pill-cross); font-weight: 600; }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; list-style: none; margin: 12px 0 0; padding: 0; font-size: 13px; color: var(--fg-muted); }
 .legend .kind { color: var(--fg-text); }
 .legend .par { color: var(--fg-blue); }
@@ -466,10 +477,11 @@ ol.history { list-style: none; margin: 4px 0 0 10px; padding: 0; border-left: 2p
 @media (forced-colors: active) {
   .chart .lane .band, .chart .lane.alt .band, .chart .band rect, .chart .band.parallel rect, .chart .box { fill: Canvas; }
   .chart .lane .stripe, .chart .node .stripe { fill: CanvasText; }
-  .chart text, .chart .lane-name, .chart .mark, .chart .step .mark, .chart .edge .label, .chart .band-name, .chart .band-name .par { fill: CanvasText; }
+  .chart text, .chart .lane-name, .chart .mark, .chart .step .mark, .chart .band-name, .chart .band-name .par { fill: CanvasText; }
   .chart .box, .chart .edge path, .chart .band.parallel rect { stroke: CanvasText; }
-  .chart .edge polygon { fill: CanvasText; }
-  .chart .edge .label { stroke: Canvas; }
+  .chart .edge.cross path, .chart .label-pill rect, .chart .label-pill.cross rect { stroke: CanvasText; }
+  .chart marker path, .chart marker.cross path, .chart .label-pill text, .chart .label-pill.cross text { fill: CanvasText; }
+  .chart .label-pill rect { fill: Canvas; }
   .pill, .pill.enables { border-color: CanvasText; }
   #file-panel .chips button, #file-panel .badge, #file-panel a.schip { border-color: CanvasText; }
   #file-panel .chips [aria-pressed="true"] { border-color: Highlight; }

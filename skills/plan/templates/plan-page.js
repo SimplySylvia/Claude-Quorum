@@ -279,7 +279,7 @@ const SVG_NS = 'http://www.w3.org/2000/svg'
 
 // The only attributes a chart element takes: geometry, classes for colour, and the ids and roles that name it.
 const SVG_ATTRS = Object.freeze(new Set(['class', 'id', 'role', 'aria-labelledby', 'aria-describedby', 'x', 'y', 'width', 'height', 'd', 'points', 'transform',
-  'offset', 'x1', 'y1', 'x2', 'y2', 'rx', 'viewBox']))
+  'offset', 'x1', 'y1', 'x2', 'y2', 'rx', 'viewBox', 'refX', 'refY', 'markerWidth', 'markerHeight', 'orient', 'marker-end']))
 
 // An SVG element with attributes from SVG_ATTRS (any other throws; a null or false value is left out) and children
 // (a string goes in as a text node).
@@ -297,12 +297,21 @@ function s(tag, attrs, ...kids) {
 }
 
 // The chart grid's sizes in CSS px: a text's width is `cp` per code point (twice that at or above U+1100, which are
-// drawn wide), 8 for the charts' 13 px monospace text and 7 for an arrow's 11 px label, wrapped to lines of
-// labelMax code points `labelLine` apart; a How it works box's name wraps at nameMax. A corner of an arrow is rounded
-// at most `radius`.
+// drawn wide), 8 for the charts' 13 px monospace text and 7 for an arrow label's 11 px; a How it works box's name
+// wraps at nameMax. Build waves sizes each gap from its `track`s and `arrow`. An arrow runs `stub` px straight out of
+// its box, which fills its column, and into its target; a gap an arrow curves through on a detour or back edge is at
+// least `detour` wide, and that arrow's channel runs half a row gap plus `channel` past the boxes it passes. A label
+// pill is `pillH` tall, its text cut at `pillMax` code points and padded `pillPad` each side; it has `pillRoom` each
+// side in its gap and stays `pillClear` from any box and any other pill, and from any other arrow where it can. How it
+// works sets its columns `flowGap` apart, stacks a column's boxes `rowGap` apart, and pads each lane `lanePad` above
+// and below its boxes.
 const CH = Object.freeze({ pad: 12, line: 18, boxMin: 52, port: 20, track: 12, arrow: 8, gapMin: 24, stripe: 6, laneStripe: 4,
-  labelCp: 7, labelMax: 16, labelLine: 13, nameMax: 12, radius: 10 })
+  labelCp: 7, nameMax: 12, stub: 14, detour: 74, channel: 6, pillH: 20, pillPad: 7, pillMax: 24, pillRoom: 8, pillClear: 4,
+  flowGap: 70, rowGap: 22, lanePad: 22 })
 const textWidth = (t, cp = 8) => [...t].reduce((w, c) => w + (c.codePointAt(0) >= 0x1100 ? 2 * cp : cp), 0)
+
+// A value rounded to the nearest half, so a chart's coordinates print the same in every render.
+const half = v => Math.round(2 * v) / 2
 
 // Text broken at its spaces into lines of at most `max` code points; a word longer than `max` gets a line of its own.
 const wrap = (text, max) => text.split(/\s+/).filter(w => w !== '').reduce((lines, w) => {
@@ -312,162 +321,330 @@ const wrap = (text, max) => text.split(/\s+/).filter(w => w !== '').reduce((line
   return lines
 }, [])
 
-// A path through axis-aligned integer points: each straight run an H or V, and each corner rounded by a cubic whose
-// two control points sit at the corner, of radius at most CH.radius and half of each run beside it, so every value
-// stays an integer.
-function roundedPath(points) {
-  const run = (a, b) => Math.abs(b[0] - a[0]) + Math.abs(b[1] - a[1])
-  const pts = points.filter((p, i) => i === 0 || run(points[i - 1], p) > 0)
-  const turns = pts.filter((p, i) => i === 0 || i === pts.length - 1 ||
-    !((pts[i - 1][0] === p[0] && p[0] === pts[i + 1][0]) || (pts[i - 1][1] === p[1] && p[1] === pts[i + 1][1])))
-  const toward = (a, b) => [Math.sign(b[0] - a[0]), Math.sign(b[1] - a[1])]
-  const line = (from, p) => (run(from, p) === 0 ? '' : p[1] === from[1] ? ` H ${p[0]}` : ` V ${p[1]}`)
-  let d = `M ${turns[0][0]} ${turns[0][1]}`
-  let at = turns[0]
-  for (let i = 1; i < turns.length - 1; i++) {
-    const [a, c, b] = [turns[i - 1], turns[i], turns[i + 1]]
-    const r = Math.min(CH.radius, Math.floor(run(a, c) / 2), Math.floor(run(c, b) / 2))
-    const [ix, iy] = toward(a, c)
-    const [ox, oy] = toward(c, b)
-    const before = [c[0] - ix * r, c[1] - iy * r]
-    d += line(at, before)
-    at = [c[0] + ox * r, c[1] + oy * r]
-    if (r > 0) d += ` C ${c[0]} ${c[1]} ${c[0]} ${c[1]} ${at[0]} ${at[1]}`
-  }
-  return d + line(at, turns[turns.length - 1])
+// The room a cell's number takes before its name: its width and 10 px, or none.
+const numW = c => (c.num === undefined ? 0 : textWidth(c.num) + 10)
+
+// Each cell's box size: as wide as its widest line (the first with its number) plus its insets, and as tall as its
+// lines, CH.boxMin, and CH.port between each two of its `outs[i]` outgoing and of its `ins[i]` incoming arrows.
+function boxSizes(cells, outs, ins) {
+  return cells.map((c, i) => ({
+    w: Math.max(...c.lines.map((t, k) => textWidth(t) + (k === 0 ? numW(c) : 0))) + CH.pad + CH.stripe + CH.pad,
+    h: Math.max(CH.boxMin, c.lines.length * CH.line + 16, CH.port * (outs[i] + 1), CH.port * (ins[i] + 1)),
+  }))
 }
 
-// A grid chart in the svg `id`: `cells` ({ col, row, lines, kinds, cls, names, num }, one per column and row; the first
-// `names` lines, 1 when left out, are the box's name and the rest its marks; `kinds` its kinds of work, `cls` any other
-// class, and `num` a number drawn in a tspan.n before the name's one line, which starts 10 px after it) as boxes, `edges` ({ from, to, label }, cell indexes) as arrows, and `lanes` ({ name, first, last, cls },
-// row ranges) as labelled bands behind them, each with a stripe in its kind's colour.
-// A box is edged, and striped down its left side, in its first kind's colour; with two or more kinds, in a vertical
-// gradient of them, which its g's --paint names by a counted id.
-// Arrows leave a box's right side and enter its target's left side, their ends spread along each side in the other
-// end's row order, each in its source box's first kind's colour. They run only through the gaps between columns (one
-// vertical track per edge in each) and between rows (one channel per edge), which hold no box, so no arrow crosses a
-// box. An edge into the next column runs to the gap and curves to its target in one cubic whose control points sit on
-// its track, so the curve stays in the gap: M H C. Any other goes through the row gap above its target, M H V H V H
-// with each corner rounded. An arrow's label is wrapped to lines of CH.labelMax and sits right-aligned above the
-// arrow's end, in the gap, its ports spaced so a label clears the arrow above it. The grid starts `top` px down,
-// leaving room above it, and column k is at least `colMin[k]` wide. Returns the chart's width, height and parts (the gradients, lanes, then nodes, then edges in
-// input order), with the column and row positions.
-function gridChart({ id, cells, edges, lanes, top = 0, colMin = [] }) {
-  const cols = Math.max(0, ...cells.map(c => c.col + 1))
-  const rows = Math.max(0, ...cells.map(c => c.row + 1))
-  const byOther = (end, i) => [cells[edges[i][end]].row, i]
-  const order = (a, b) => (a[0] - b[0]) || (a[1] - b[1])
-  const ports = (side, end) => cells.map((_, c) => edges.map((_e, i) => i).filter(i => edges[i][side] === c)
-    .sort((a, b) => order(byOther(end, a), byOther(end, b))))
+// A cell's node in the svg `id`, in its box `b` ({ x, y, w, h }): the box edged, and striped down its left side, in
+// its first kind's colour (`paint`, from kindClasses); with two or more kinds, in a vertical gradient of them, pushed
+// to `gradients` under a counted id that the g's --paint names. The first `names` lines (1 when left out) are its name,
+// as one text with a tspan per line, and `num`, when given, a tspan.n before its one line; the rest are its marks.
+function nodePart(id, c, b, paint, gradients) {
+  const inset = CH.pad + CH.stripe
+  const top = b.y + Math.round((b.h - c.lines.length * CH.line) / 2) + 13
+  const g = s('g', { class: ['node', paint[0], c.cls ?? ''].filter(t => t !== '').join(' ') },
+    s('rect', { class: 'box', x: b.x, y: b.y, width: b.w, height: b.h, rx: 10 }),
+    s('rect', { class: 'stripe', x: b.x + 1, y: b.y + 1, width: CH.stripe, height: b.h - 2, rx: 3 }),
+    // The name is one text with a tspan per wrapped line, so it copies and reads as one label; each mark line after it
+    // is its own text.
+    spaced([
+      s('text', { class: 'name', x: b.x + inset, y: top }, c.num === undefined
+        ? spaced(c.lines.slice(0, c.names ?? 1).map((t, k) => s('tspan', { x: b.x + inset, y: top + k * CH.line }, t)))
+        : spaced([s('tspan', { class: 'n', x: b.x + inset, y: top }, c.num), s('tspan', { x: b.x + inset + numW(c), y: top }, c.lines[0])])),
+      ...c.lines.slice(c.names ?? 1).map((t, k) => s('text', { class: 'mark', x: b.x + inset, y: top + ((c.names ?? 1) + k) * CH.line }, t)),
+    ]))
+  if (paint.length > 1) {
+    const gid = `${id}-grad-${gradients.length + 1}`
+    gradients.push(s('linearGradient', { id: gid, x1: 0, y1: 0, x2: 0, y2: 1 },
+      kindStops(paint).map(t => s('stop', { class: t.cls, offset: `${t.offset}%` }))))
+    g.style.setProperty('--paint', `url(#${gid})`)
+  }
+  return g
+}
+
+// Each edge's route ({ from, to, label }, box indexes), from the boxes' y alone ({ y, h, col, lane }): its ports, y1
+// down its source's right side and y2 down its target's left side, each side's arrows at y + round(h·(i+1)/(n+1)) in
+// the order of their other end's centre, ties in edge order; its kind, `back` when its target's column is at or
+// before its source's (`self` too when they are one box), `detour` when a box in a column strictly between, in any
+// lane, overlaps the band from y1 to y2 with CH.channel px of room, else `direct`; for a detour or a back edge its
+// channel's y, half `rowGap` plus CH.channel past the boxes it passes (a detour's above the boxes in between when its
+// middle is above theirs, else below; a back edge's below every box in the columns from its target's to its
+// source's); whether it crosses lanes; and its label, cut to its pill's text, and that pill's width.
+function arrowRoutes(boxes, edges, rowGap) {
+  const centre = b => boxes[b].y + boxes[b].h / 2
+  const ports = (side, other) => boxes.map((_, b) => edges.map((_e, i) => i).filter(i => edges[i][side] === b)
+    .sort((p, q) => centre(edges[p][other]) - centre(edges[q][other])))
   const outs = ports('from', 'to')
   const ins = ports('to', 'from')
-  const labels = edges.map(e => wrap(e.label, CH.labelMax))
-  // Arrows arrive CH.port apart, or further when a label after the first needs the room above its arrow.
-  const inGap = list => Math.max(CH.port, ...list.slice(1).map(i => labels[i].length * CH.labelLine + 8))
-  const inset = CH.pad + CH.stripe
-  const numW = c => (c.num === undefined ? 0 : textWidth(c.num) + 10)
+  const portY = (list, b, i) => boxes[b].y + Math.round(boxes[b].h * (list[b].indexOf(i) + 1) / (list[b].length + 1))
+  const off = rowGap / 2 + CH.channel
+  const bottom = list => Math.max(...list.map(x => x.y + x.h))
+  return edges.map((e, i) => {
+    const a = boxes[e.from]
+    const b = boxes[e.to]
+    const y1 = portY(outs, e.from, i)
+    const y2 = portY(ins, e.to, i)
+    let kind = 'direct'
+    let ch = null
+    if (b.col <= a.col) {
+      kind = 'back'
+      ch = bottom(boxes.filter(x => x.col >= b.col && x.col <= a.col)) + off
+    } else {
+      const between = boxes.filter(x => x.col > a.col && x.col < b.col)
+      if (between.some(x => x.y - CH.channel < Math.max(y1, y2) && x.y + x.h + CH.channel > Math.min(y1, y2))) {
+        kind = 'detour'
+        const top = Math.min(...between.map(x => x.y))
+        ch = (y1 + y2) / 2 < (top + bottom(between)) / 2 ? top - off : bottom(between) + off
+      }
+    }
+    const label = e.label ?? ''
+    const text = label === '' ? '' : cutAt(label, CH.pillMax)
+    return { from: e.from, to: e.to, c1: a.col, c2: b.col, y1, y2, kind, self: e.from === e.to, ch, cross: a.lane !== b.lane,
+      label, text, pillW: textWidth(text, CH.labelCp) + 2 * CH.pillPad }
+  })
+}
 
-  const boxes = cells.map((c, i) => ({
-    w: Math.max(...c.lines.map((t, k) => textWidth(t) + (k === 0 ? numW(c) : 0))) + inset + CH.pad,
-    h: Math.max(CH.boxMin, c.lines.length * CH.line + 16, CH.port * (outs[i].length + 1), inGap(ins[i]) * (ins[i].length + 1)),
-  }))
+// The least width each gap needs for `routes` in a chart of `cols` columns, gap g lying before column g and gap
+// `cols` after the last: CH.detour in the gap after a detour's or back edge's source and in the gap before its target,
+// for its curves; a labelled direct arrow into the next column, its pill's width and CH.pillRoom each side.
+function arrowGaps(routes, cols) {
+  const need = Array.from({ length: cols + 1 }, () => 0)
+  for (const r of routes) {
+    if (r.kind !== 'direct') {
+      need[r.c1 + 1] = Math.max(need[r.c1 + 1], CH.detour)
+      need[r.c2] = Math.max(need[r.c2], CH.detour)
+    } else if (r.text !== '' && r.c2 === r.c1 + 1) need[r.c2] = Math.max(need[r.c2], r.pillW + 2 * CH.pillRoom)
+  }
+  return need
+}
+
+// A point of the cubic from p0 to p3 with control points p1 and p2, at t.
+const cubicAt = (t, p0, p1, p2, p3) => [0, 1].map(k => (1 - t) ** 3 * p0[k] + 3 * (1 - t) ** 2 * t * p1[k] + 3 * (1 - t) * t ** 2 * p2[k] + t ** 3 * p3[k])
+
+// The arrows of the svg `id` for `routes` (arrowRoutes) over the boxes `at` ({ x, y, w, h }), columns `colX` and
+// `colW`, lane names `laneW` wide, in a view box `width` by `height`. Each arrow leaves its source's right edge x1
+// (its column's right edge sx, since every box fills its column) with a CH.stub straight run, and ends CH.stub
+// straight into its target's left edge x2. A direct arrow is one cubic between, both control points at the middle mx
+// of sx and x2: M x1 y1 H x1+14 C mx y1, mx y2, x2-14 y2 H x2. A detour curves from its stub into its channel within
+// the gap after sx, runs along it and curves out within the gap before x2; a back or self edge curves down from its
+// stub into its channel in the gap after sx, runs left, and curves up in the gap before x2. Each ends in its colour's
+// marker (`<id>-arrow-1`, and `-2` across lanes), tip on x2. Each label is a pill: its whole label as its title, its
+// cut text centred on its arrow (at the first clear point of its curve's
+// t = .5, .4, .6, .3, .7, .2, .8, or of its channel's run from the middle out by 24 px), clear when it is CH.pillClear
+// from every box and placed pill, inside the view box and right of the lane names. It takes the first clear point
+// that is also CH.pillClear from every other arrow's path (but where that path runs along its own, as on a shared
+// channel), else the first clear point, drawn over the arrow it crosses. A pill with no clear point returns
+// `widen`, the gap or column (`{ gap, by }` or `{ col, by }`) whose growth lengthens the run it sits on, and nothing
+// else; `force` places every pill at its first point instead. Returns { markers, edges, pills, widen, cross }.
+function arrowParts({ id, routes, at, colX, colW, laneW, width, height, force }) {
+  const cross = routes.some(r => r.cross)
+  const markers = [1, ...(cross ? [2] : [])].map(n => s('marker', { id: `${id}-arrow-${n}`, class: n === 2 ? 'head cross' : 'head',
+    viewBox: '0 0 10 10', refX: 10, refY: 5, markerWidth: 6, markerHeight: 6, orient: 'auto' }, s('path', { d: 'M0 1 L10 5 L0 9 z' })))
+  const placed = []
+  const pills = []
+  const meets = (a, b, room) => a.x - room < b.x + b.w && b.x < a.x + a.w + room && a.y - room < b.y + b.h && b.y < a.y + a.h + room
+  const clear = rc => rc.x >= laneW && rc.y >= 0 && rc.x + rc.w <= width && rc.y + rc.h <= height &&
+    !at.some(b => meets(rc, b, CH.pillClear)) && !placed.some(b => meets(rc, b, CH.pillClear))
+  const edges = []
+  const paths = routes.map(r => {
+    const x1 = at[r.from].x + at[r.from].w
+    const sx = colX[r.c1] + colW[r.c1]
+    const x2 = at[r.to].x
+    const { y1, y2, ch } = r
+    if (r.kind === 'direct') {
+      const mx = half((sx + x2) / 2)
+      const curve = [[x1 + CH.stub, y1], [mx, y1], [mx, y2], [x2 - CH.stub, y2]]
+      return { segs: [[[x1, y1], curve[0]], curve, [curve[3], [x2, y2]]],
+        points: [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8].map(t => cubicAt(t, ...curve).map(half)) }
+    }
+    const [b, c] = r.kind === 'detour' ? [44, CH.detour] : [60, CH.stub]
+    const lo = Math.min(sx + c, x2 - c)
+    const hi = Math.max(sx + c, x2 - c)
+    const mid = half((sx + x2) / 2)
+    const points = [[mid, ch]]
+    for (let k = 24; mid - k >= lo || mid + k <= hi; k += 24) points.push(...[[mid - k, ch], [mid + k, ch]].filter(p => p[0] >= lo && p[0] <= hi))
+    return { segs: [[[x1, y1], [x1 + CH.stub, y1]], [[x1 + CH.stub, y1], [sx + b, y1], [sx + b, ch], [sx + c, ch]], [[sx + c, ch], [x2 - c, ch]],
+      [[x2 - c, ch], [x2 - b, ch], [x2 - b, y2], [x2 - CH.stub, y2]], [[x2 - CH.stub, y2], [x2, y2]]], points }
+  })
+  // Whether the rect rc, grown by CH.pillClear, meets arrow j's path anywhere off arrow i's own: each H run as a line
+  // (less the part of it that arrow i's own runs at its y cover, as on a shared channel), each cubic at 200 points.
+  const onPath = (rc, j, i) => paths[j].segs.some(g => {
+    const room = CH.pillClear
+    if (g.length === 4) {
+      return Array.from({ length: 201 }, (_, k) => cubicAt(k / 200, ...g))
+        .some(([x, y]) => x > rc.x - room && x < rc.x + rc.w + room && y > rc.y - room && y < rc.y + rc.h + room)
+    }
+    const y = g[0][1]
+    if (y <= rc.y - room || y >= rc.y + rc.h + room) return false
+    let parts = [[Math.max(Math.min(g[0][0], g[1][0]), rc.x - room), Math.min(Math.max(g[0][0], g[1][0]), rc.x + rc.w + room)]]
+    for (const o of paths[i].segs.filter(o => o.length === 2 && o[0][1] === y)) {
+      const [a, b] = [Math.min(o[0][0], o[1][0]), Math.max(o[0][0], o[1][0])]
+      parts = parts.flatMap(([p, q]) => [[p, Math.min(q, a)], [Math.max(p, b), q]])
+    }
+    return parts.some(([p, q]) => q > p)
+  })
+  for (const [i, r] of routes.entries()) {
+    const d = paths[i].segs.map((g, k) => (k === 0 ? `M ${g[0][0]} ${g[0][1]} ` : '') +
+      (g.length === 2 ? `H ${g[1][0]}` : `C ${g[1][0]} ${g[1][1]}, ${g[2][0]} ${g[2][1]}, ${g[3][0]} ${g[3][1]}`)).join(' ')
+    edges.push(s('g', { class: `edge${r.cross ? ' cross' : ''}${r.text === '' ? '' : ' labelled'}` },
+      s('path', { d, 'marker-end': `url(#${id}-arrow-${r.cross ? 2 : 1})` })))
+    if (r.text === '') continue
+    const rect = ([cx, cy]) => ({ x: cx - r.pillW / 2, y: cy - CH.pillH / 2, w: r.pillW, h: CH.pillH, cx, cy })
+    const free = rc => clear(rc) && !paths.some((_, j) => j !== i && onPath(rc, j, i))
+    const spots = paths[i].points.map(rect)
+    const spot = spots.find(free) ?? spots.find(clear) ?? (force ? spots[0] : undefined)
+    if (spot === undefined) {
+      const by = r.pillW + 2 * CH.pillRoom
+      const widen = r.kind !== 'back' ? { gap: r.c1 + 1, by } : r.self ? { col: r.c1, by } : { gap: r.c1, by }
+      return { markers, edges, pills, widen, cross }
+    }
+    placed.push(spot)
+    pills.push(s('g', { class: `label-pill${r.cross ? ' cross' : ''}` }, spaced([s('title', null, r.label),
+      s('rect', { x: spot.x, y: spot.y, width: spot.w, height: spot.h, rx: CH.pillH / 2 }),
+      s('text', { x: spot.cx, y: spot.cy + 4 }, r.text)])))
+  }
+  return { markers, edges, pills, widen: null, cross }
+}
+
+// A chart's layout with its arrows routed (arrowRoutes, arrowGaps, arrowParts) for `edges` ({ from, to, label }, box
+// indexes) in the svg `id`, its channels `rowGap` past the boxes. `place({ minGap, addGap, addCol })` lays the chart
+// out with gap g at least minGap[g] wide and then addGap[g] wider, and column k addCol[k] wider than its own width; it
+// returns { at, colX, colW, laneW, width, height, … }, `at` the boxes as { x, y, w, h, col, lane }, their y the same
+// whatever it is given. Each round lays the chart out and draws its arrows; while a pill finds no clear spot, the gap
+// or column that lengthens its run grows by its width and CH.pillRoom each side, up to 3 rounds an edge and 3 more,
+// the last placing every pill where it first would go. Returns the layout with `parts` (arrowParts) and `cross`.
+function routedLayout({ id, edges, rowGap, place }) {
+  const first = place({ minGap: [], addGap: [], addCol: [] })
+  const cols = first.colX.length
+  const routes = arrowRoutes(first.at, edges, rowGap)
+  const minGap = arrowGaps(routes, cols)
+  const addGap = Array.from({ length: cols + 1 }, () => 0)
+  const addCol = Array.from({ length: cols }, () => 0)
+  const rounds = 3 * edges.length + 3
+  for (let round = 1; ; round++) {
+    const lay = place({ minGap, addGap, addCol })
+    const parts = arrowParts({ id, routes, at: lay.at, colX: lay.colX, colW: lay.colW, laneW: lay.laneW, width: lay.width, height: lay.height, force: round === rounds })
+    if (parts.widen === null) return { ...lay, parts, cross: parts.cross }
+    if (parts.widen.gap !== undefined) addGap[parts.widen.gap] += parts.widen.by
+    else addCol[parts.widen.col] += parts.widen.by
+  }
+}
+
+// The Build waves grid in the svg `id`: `cells` ({ col, row, lines, kinds, cls, names, num }, one per column and row;
+// see nodePart for the lines) as boxes and `edges` ({ from, to, label }, cell indexes) as arrows. Every box fills its
+// column, as the mockup's wave boxes do, so each arrow leaves its column's edge; a box's text stays left-aligned and
+// its height is its own. The grid's gaps between columns and rows are sized from the tracks the arrows once took, so
+// each step keeps its place in its wave's band, and a gap is widened only where routedLayout needs room for a detour:
+// arrows are routedLayout's neutral S-curves, ports and detours, not the source's kind colour. The grid starts `top`
+// px down, leaving room above it, and column k is at least `colMin[k]` wide. `sized` ({ from, to }, cell indexes;
+// `edges` when left out) are the arrows the boxes' ports and the gaps are sized for, so leaving an arrow out of
+// `edges` moves no box. Returns the chart's width, height and parts (the markers and gradients, arrows, then nodes, so
+// a box's edge covers an arrow's round cap), with the column and row positions.
+function gridChart({ id, cells, edges, sized = edges, top = 0, colMin = [] }) {
+  const cols = Math.max(0, ...cells.map(c => c.col + 1))
+  const rows = Math.max(0, ...cells.map(c => c.row + 1))
+  const count = side => cells.map((_, c) => sized.filter(e => e[side] === c).length)
+  const boxes = boxSizes(cells, count('from'), count('to'))
   const colW = Array.from({ length: cols }, (_, k) => Math.max(colMin[k] ?? 0, ...cells.flatMap((c, i) => (c.col === k ? [boxes[i].w] : []))))
   const rowH = Array.from({ length: rows }, (_, k) => Math.max(0, ...cells.flatMap((c, i) => (c.row === k ? [boxes[i].h] : []))))
 
-  // Gap g lies before column g (gap `cols` after the last); row gap r lies above row r. Each holds its tracks in
-  // edge order.
-  const gapTracks = Array.from({ length: cols + 1 }, () => [])
-  const rowTracks = Array.from({ length: rows }, () => [])
-  const labelW = Array.from({ length: cols + 1 }, () => -1)
-  const routes = edges.map((e, i) => {
+  // Gap g lies before column g (gap `cols` after the last); row gap r lies above row r. Each is sized by the number
+  // of tracks an arrow took through it, and a gap before a column an arrow enters by the room its head took.
+  const gapTracks = Array.from({ length: cols + 1 }, () => 0)
+  const rowTracks = Array.from({ length: rows }, () => 0)
+  const entered = Array.from({ length: cols + 1 }, () => false)
+  for (const e of sized) {
     const a = cells[e.from]
     const b = cells[e.to]
-    labelW[b.col] = Math.max(labelW[b.col], 0, ...labels[i].map(t => textWidth(t, CH.labelCp)))
-    const out = [a.col + 1, gapTracks[a.col + 1].push(i) - 1]
-    if (b.col === a.col + 1) return { out }
-    return { out, channel: [b.row, rowTracks[b.row].push(i) - 1], into: [b.col, gapTracks[b.col].push(i) - 1] }
-  })
-  const laneW = lanes.length === 0 ? 0 : Math.max(...lanes.map(l => textWidth(l.name))) + 2 * CH.pad + CH.laneStripe
-  const gapW = gapTracks.map((t, g) => Math.max(CH.gapMin, CH.track * (t.length + 1) + (labelW[g] < 0 ? 0 : labelW[g] + CH.arrow + 8)))
-  const rowGapH = rowTracks.map(t => Math.max(CH.gapMin, CH.track * (t.length + 1)))
-
-  const gapX = []
-  const colX = []
-  let x = laneW
-  for (let g = 0; g <= cols; g++) {
-    gapX.push(x)
-    x += gapW[g]
-    if (g < cols) { colX.push(x); x += colW[g] }
+    entered[b.col] = true
+    gapTracks[a.col + 1]++
+    if (b.col !== a.col + 1) { rowTracks[b.row]++; gapTracks[b.col]++ }
   }
-  const width = x
-  const rowGapY = []
+  const gapW = gapTracks.map((t, g) => Math.max(CH.gapMin, CH.track * (t + 1) + (entered[g] ? CH.arrow + 8 : 0)))
+  const rowGapH = rowTracks.map(t => Math.max(CH.gapMin, CH.track * (t + 1)))
   const rowY = []
   let y = top
   for (let r = 0; r < rows; r++) {
-    rowGapY.push(y)
     y += rowGapH[r]
     rowY.push(y)
     y += rowH[r]
   }
   const height = y + CH.gapMin
 
-  const at = cells.map((c, i) => ({ x: colX[c.col], y: rowY[c.row], ...boxes[i] }))
-  const portY = (list, c, i) => at[c].y + Math.round(at[c].h * (list[c].indexOf(i) + 1) / (list[c].length + 1))
-  const trackX = ([g, k]) => gapX[g] + CH.track * (k + 1)
-  const paints = cells.map(c => kindClasses(c.kinds))
+  const place = ({ minGap, addGap, addCol }) => {
+    const colX = []
+    const cw = colW.map((w, k) => w + (addCol[k] ?? 0))
+    let x = 0
+    for (let g = 0; g <= cols; g++) {
+      x += Math.max(gapW[g], minGap[g] ?? 0) + (addGap[g] ?? 0)
+      if (g < cols) { colX.push(x); x += cw[g] }
+    }
+    const at = cells.map((c, i) => ({ x: colX[c.col], y: rowY[c.row], w: cw[c.col], h: boxes[i].h, col: c.col }))
+    return { at, colX, colW: cw, laneW: 0, width: x, height }
+  }
+  const lay = routedLayout({ id, edges, rowGap: CH.gapMin, place })
+  const gradients = []
+  const nodeParts = cells.map((c, i) => nodePart(id, c, lay.at[i], kindClasses(c.kinds), gradients))
+  const defs = s('defs', null, lay.parts.markers, gradients)
+  return { width: lay.width, height, parts: [defs, ...lay.parts.edges, ...lay.parts.pills, ...nodeParts], colX: lay.colX, colW: lay.colW, rowY, rowH }
+}
 
-  const laneParts = lanes.map((l, k) => {
-    const top = rowY[l.first] - 8
-    const bottom = rowY[l.last] + rowH[l.last] + 8
-    return s('g', { class: `lane ${l.cls}${k % 2 === 1 ? ' alt' : ''}` },
+// The How it works chart in the svg `id`: `cells` ({ col, lane, lines, names, kinds, cls }; see nodePart for the
+// lines) as boxes in `lanes` ({ name, cls }, by lane index), and `edges` ({ from, to, label }, cell indexes) as
+// routedLayout's arrows. Lanes stack from CH.pad, each a band named on its left with a stripe in its kind's colour. In
+// a lane, the boxes of one column stack in cell order CH.rowGap apart, and a column whose stack is shorter than the
+// lane's tallest is centred in it; the lane is its tallest stack with CH.lanePad above and below. Every box is as wide
+// as its column, the widest box in it, so each arrow leaves its column's edge. Columns sit CH.flowGap apart, with
+// CH.gapMin before the first and after the last, each gap and column widened where routedLayout needs room. Returns
+// the chart's width, height and parts (the markers and gradients, lanes, arrows, pills, then nodes, so a box's edge
+// covers an arrow's round cap), and whether an arrow crosses lanes.
+function laneChart({ id, cells, edges, lanes }) {
+  const cols = Math.max(0, ...cells.map(c => c.col + 1))
+  const count = side => cells.map((_, c) => edges.filter(e => e[side] === c).length)
+  const boxes = boxSizes(cells, count('from'), count('to'))
+  const colW = Array.from({ length: cols }, (_, k) => Math.max(0, ...cells.flatMap((c, i) => (c.col === k ? [boxes[i].w] : []))))
+  const stack = (l, k) => cells.flatMap((c, i) => (c.lane === l && c.col === k ? [i] : []))
+  const stackH = list => list.reduce((t, i) => t + boxes[i].h, 0) + CH.rowGap * Math.max(0, list.length - 1)
+  const ys = []
+  const bands = []
+  let y = CH.pad
+  lanes.forEach((_, l) => {
+    const inner = Math.max(0, ...Array.from({ length: cols }, (_c, k) => stackH(stack(l, k))))
+    for (let k = 0; k < cols; k++) {
+      let top = y + CH.lanePad + Math.round((inner - stackH(stack(l, k))) / 2)
+      for (const i of stack(l, k)) {
+        ys[i] = top
+        top += boxes[i].h + CH.rowGap
+      }
+    }
+    bands.push({ top: y, bottom: y + inner + 2 * CH.lanePad })
+    y += inner + 2 * CH.lanePad
+  })
+  const height = y + CH.pad
+  const laneW = Math.max(...lanes.map(l => textWidth(l.name))) + 2 * CH.pad + CH.laneStripe
+
+  const place = ({ minGap, addGap, addCol }) => {
+    const colX = []
+    const cw = colW.map((w, k) => w + (addCol[k] ?? 0))
+    let x = laneW
+    for (let g = 0; g <= cols; g++) {
+      x += Math.max(g === 0 || g === cols ? CH.gapMin : CH.flowGap, minGap[g] ?? 0) + (addGap[g] ?? 0)
+      if (g < cols) { colX.push(x); x += cw[g] }
+    }
+    const at = cells.map((c, i) => ({ x: colX[c.col], y: ys[i], w: cw[c.col], h: boxes[i].h, col: c.col, lane: c.lane }))
+    return { at, colX, colW: cw, laneW, width: x, height }
+  }
+  const lay = routedLayout({ id, edges, rowGap: CH.rowGap, place })
+  const width = lay.width
+
+  const laneParts = lanes.map((ln, k) => {
+    const { top, bottom } = bands[k]
+    return s('g', { class: `lane ${ln.cls}${k % 2 === 1 ? ' alt' : ''}` },
       s('rect', { class: 'band', x: 0, y: top, width, height: bottom - top }),
       s('rect', { class: 'stripe', x: 0, y: top, width: CH.laneStripe, height: bottom - top }),
-      s('text', { class: 'lane-name', x: CH.pad + CH.laneStripe, y: Math.round((top + bottom) / 2) + 5 }, l.name))
+      s('text', { class: 'lane-name', x: CH.pad + CH.laneStripe, y: Math.round((top + bottom) / 2) + 5 }, ln.name))
   })
   const gradients = []
-  const nodeParts = cells.map((c, i) => {
-    const b = at[i]
-    const top = b.y + Math.round((b.h - c.lines.length * CH.line) / 2) + 13
-    const g = s('g', { class: ['node', paints[i][0], c.cls ?? ''].filter(t => t !== '').join(' ') },
-      s('rect', { class: 'box', x: b.x, y: b.y, width: b.w, height: b.h, rx: 10 }),
-      s('rect', { class: 'stripe', x: b.x + 1, y: b.y + 1, width: CH.stripe, height: b.h - 2, rx: 3 }),
-      // The name is one text with a tspan per wrapped line, so it copies and reads as one label; each mark line after it
-      // is its own text.
-      spaced([
-        s('text', { class: 'name', x: b.x + inset, y: top }, c.num === undefined
-          ? spaced(c.lines.slice(0, c.names ?? 1).map((t, k) => s('tspan', { x: b.x + inset, y: top + k * CH.line }, t)))
-          : spaced([s('tspan', { class: 'n', x: b.x + inset, y: top }, c.num), s('tspan', { x: b.x + inset + numW(c), y: top }, c.lines[0])])),
-        ...c.lines.slice(c.names ?? 1).map((t, k) => s('text', { class: 'mark', x: b.x + inset, y: top + ((c.names ?? 1) + k) * CH.line }, t)),
-      ]))
-    if (paints[i].length > 1) {
-      const gid = `${id}-grad-${gradients.length + 1}`
-      gradients.push(s('linearGradient', { id: gid, x1: 0, y1: 0, x2: 0, y2: 1 },
-        kindStops(paints[i]).map(t => s('stop', { class: t.cls, offset: `${t.offset}%` }))))
-      g.style.setProperty('--paint', `url(#${gid})`)
-    }
-    return g
-  })
-  const edgeParts = edges.map((e, i) => {
-    const r = routes[i]
-    const sx = at[e.from].x + at[e.from].w
-    const sy = portY(outs, e.from, i)
-    const tx = at[e.to].x
-    const ty = portY(ins, e.to, i)
-    const gm = trackX(r.out)
-    const d = r.channel === undefined
-      ? `M ${sx} ${sy} H ${gapX[r.out[0]]} C ${gm} ${sy} ${gm} ${ty} ${tx} ${ty}`
-      : roundedPath([[sx, sy], [gm, sy], [gm, rowGapY[r.channel[0]] + CH.track * (r.channel[1] + 1)],
-        [trackX(r.into), rowGapY[r.channel[0]] + CH.track * (r.channel[1] + 1)], [trackX(r.into), ty], [tx, ty]])
-    const lx = tx - CH.arrow - 4
-    const ly = ty - 4 - (labels[i].length - 1) * CH.labelLine
-    return s('g', { class: `edge ${paints[e.from][0]}` },
-      s('path', { d }),
-      s('polygon', { points: `${tx},${ty} ${tx - CH.arrow},${ty - 4} ${tx - CH.arrow},${ty + 4}` }),
-      labels[i].length === 0 ? null : s('text', { class: 'label', x: lx, y: ly },
-        spaced(labels[i].map((t, k) => s('tspan', { x: lx, y: ly + k * CH.labelLine }, t)))))
-  })
-  const defs = gradients.length === 0 ? [] : [s('defs', null, gradients)]
-  return { width, height, parts: [...defs, ...laneParts, ...nodeParts, ...edgeParts], colX, colW, rowY, rowH }
+  const nodeParts = cells.map((c, i) => nodePart(id, c, lay.at[i], kindClasses(c.kinds), gradients))
+  return { width, height, parts: [s('defs', null, lay.parts.markers, gradients), ...laneParts, ...lay.parts.edges, ...lay.parts.pills, ...nodeParts], cross: lay.cross }
 }
 
 // A chart's svg, `width` wide, in its named region: the svg scales down to fit its column, but no further than half
@@ -480,27 +657,33 @@ function chartRegion(label, svg, width) {
 // A name with its first code point upper-cased, as a lane's.
 const capitalised = t => { const [c = '', ...rest] = [...t]; return c.toUpperCase() + rest.join('') }
 
-// The How it works chart in its card: flowGraph's lanes as bands named by kind (a kindless node in Other), each
-// lane's cells stacking their nodes by row, an existing part's box dashed, and its drawn edges as arrows, in
-// flowGraph's order; then a legend of each lane's kind and the dashes. Null for a plan with no Flow.
+// The How it works chart in its card: flowGraph's lanes as bands named by kind (a kindless node in Other), each part
+// in its dependency layer's column, except that a part no forward edge points at sits one column before the earliest
+// part it feeds by one (never before column 0), laid out by laneChart, an existing part's box dashed, and its drawn
+// edges as arrows, in flowGraph's order; then a legend of each lane's kind, the dashes and, when an arrow crosses
+// lanes, the lighter arrow. Null for a plan with no Flow.
 function flowChart(v) {
   const g = flowGraph(v.plan.flow)
   if (g.nodes.length === 0) return null
-  const laneRows = g.lanes.map((_, l) => Math.max(...g.nodes.filter(n => n.lane === l).map(n => n.row)) + 1)
-  const first = laneRows.map((_, l) => laneRows.slice(0, l).reduce((a, b) => a + b, 0))
+  const fwd = g.edges.filter(e => !e.back)
+  const layer = new Map(g.nodes.map(n => [n.name, n.column]))
+  const column = n => {
+    const feeds = fwd.filter(e => e.from === n.name).map(e => layer.get(e.to))
+    return feeds.length === 0 || fwd.some(e => e.to === n.name) ? n.column : Math.max(0, Math.min(...feeds) - 1)
+  }
   const index = new Map(g.nodes.map((n, i) => [n.name, i]))
-  const lanes = g.lanes.map((k, l) => ({ name: k === '' ? 'Other' : capitalised(k), first: first[l], last: first[l] + laneRows[l] - 1, cls: kindClasses(k === '' ? [] : [k])[0] }))
-  const chart = gridChart({
+  const lanes = g.lanes.map(k => ({ name: k === '' ? 'Other' : capitalised(k), cls: kindClasses(k === '' ? [] : [k])[0] }))
+  const chart = laneChart({
     id: 'flow-chart',
     cells: g.nodes.map(n => {
       const name = wrap(n.name, CH.nameMax)
       return {
-        col: n.column,
-        row: first[n.lane] + n.row,
+        col: column(n),
         lines: n.new === null ? name : [...name, `${n.new ? 'new' : 'existing'}${n.step === null ? '' : ` · step ${n.step}`}`],
         names: name.length,
         kinds: n.kind === '' ? [] : [n.kind],
         cls: n.new === false ? 'existing' : '',
+        lane: n.lane,
       }
     }),
     edges: g.edges.map(e => ({ from: index.get(e.from), to: index.get(e.to), label: e.label })),
@@ -516,7 +699,8 @@ function flowChart(v) {
     chartRegion('How it works, chart', svg, chart.width),
     h('ul', { class: 'legend' },
       lanes.map(l => h('li', { class: `kind ${l.cls}` }, icon(KIND_ICON.get(l.cls)), l.name)),
-      h('li', null, 'dashed = existing code')))
+      h('li', null, 'dashed = existing code'),
+      chart.cross ? h('li', null, 'lighter arrow = crosses lanes') : null))
 }
 
 // The room above the waves chart's grid for each band's `Wave n`.
@@ -525,9 +709,16 @@ const WAVE_HEAD = 28
 // The Build waves chart in its card, from one waveSummary result `ws`: a column per wave behind a band named `Wave n`
 // (with ` · k in parallel`, and dashed, when it holds more than one step), a box per step with its number, its title
 // cut to 22 and a line of its kinds and file count, edged in its kinds' colours, and an unlabelled arrow per
-// dependency, in waveSummary's order; then a legend of each kind and the dashed band. A kindless step is `other`.
+// dependency, in waveSummary's order, less each one another of the step's dependencies implies (mockup.html:1091: d
+// is left out when another dependency of the step has d among its ancestors); then a legend of each kind and the
+// dashed band. A kindless step is `other`. The step cards keep every dependency (the waves list names only each
+// wave's steps), and the grid stays sized for every one, so each box keeps the place and size it had with an arrow
+// per dependency.
 function wavesChart(v, ws) {
   const byN = new Map(v.plan.steps.map(st => [st.n, st]))
+  const ancestors = new Map()
+  for (const st of v.plan.steps) ancestors.set(st.n, new Set(ws.edges.filter(e => e.to === st.n).flatMap(e => [e.from, ...ancestors.get(e.from)])))
+  const drawn = ws.edges.filter(e => !ws.edges.some(o => o.to === e.to && o.from !== e.from && ancestors.get(o.from).has(e.from)))
   const kindsOf = st => (stepKinds(st).length === 0 ? ['other'] : stepKinds(st))
   const index = new Map()
   const cells = ws.waves.flatMap((wave, col) => wave.map((n, row) => {
@@ -546,15 +737,15 @@ function wavesChart(v, ws) {
   const chart = gridChart({
     id: 'waves-chart',
     cells,
-    edges: ws.edges.map(e => ({ from: index.get(e.from), to: index.get(e.to), label: '' })),
-    lanes: [],
+    edges: drawn.map(e => ({ from: index.get(e.from), to: index.get(e.to), label: '' })),
+    sized: ws.edges.map(e => ({ from: index.get(e.from), to: index.get(e.to) })),
     top: WAVE_HEAD,
     colMin: ws.waves.map((wave, k) => textWidth(`Wave ${k + 1}${par(wave)}`, CH.labelCp)),
   })
   const bands = ws.waves.map((wave, k) => s('g', { class: wave.length > 1 ? 'band parallel' : 'band' },
     s('rect', { x: chart.colX[k] - 8, y: 4, width: chart.colW[k] + 16, height: chart.height - 8, rx: 12 }),
     s('text', { class: 'band-name', x: chart.colX[k], y: WAVE_HEAD - 8 }, `Wave ${k + 1}`, wave.length > 1 ? s('tspan', { class: 'par' }, par(wave)) : null)))
-  const desc = `${ws.edges.length > 0 ? `${plural(ws.edges.length, 'arrow')}; ` : ''}every wave is listed below`
+  const desc = `${drawn.length > 0 ? `${plural(drawn.length, 'arrow')}; ` : ''}every wave is listed below`
   const svg = s('svg', { id: 'waves-chart', class: 'chart', role: 'img', 'aria-labelledby': 'waves-chart-title', 'aria-describedby': 'waves-chart-desc',
     width: chart.width, height: chart.height, viewBox: `0 0 ${chart.width} ${chart.height}` },
   spaced([s('title', { id: 'waves-chart-title' }, 'Steps by wave'),
