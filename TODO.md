@@ -158,6 +158,30 @@ anywhere.
   to any path matching `*/.tasks/*/research/*`, and a case-glob `*` matches across `/`, so an absolute path with a
   `.tasks/<x>/research/` in it is allowed inside or outside the repo. Match the root-relative path from `report_rel`
   instead.
+- **`quorum-report-check` reports one problem per run.** `bad()` (`bin/quorum-report-check:133`) exits on the first
+  failure, as requirement 4 of `one-line-handbacks` asks, so a report with several problems takes several runs to
+  fix. Consider listing every problem found, still one per line.
+- **A bulleted finding isn't named.** A finding written as `- [IMPORTANT] ...` fails the Summary count check
+  (`bin/quorum-report-check:215-217`) with "the file holds 0 IMPORTANT", without pointing at the bulleted line. Name
+  the first line that holds a tag but doesn't start with it.
+- **A bare hand-back with another file name isn't called one.** A `Summary: ... · /x/report.md` line in a file of
+  another name reaches the Summary check (`bin/quorum-report-check:196`) and is rejected for what follows the
+  PRE-EXISTING count. Say it looks like a bare hand-back.
+- **`quorum-report-check --help` is dense.** One block covers all 12 kinds (`bin/quorum-report-check:21-67`); split
+  it by kind, or let `--help <kind>` show one.
+- **Lowercase or otherwise malformed finding tags are dropped silently.** `bin/quorum-findings:49` takes only the
+  uppercase `[IMPORTANT]`, `[NIT]` and `[PRE-EXISTING]` at the start of a line, so `[important] lib/a.js:1 x` under
+  `Summary: 0 issues found.` passes (`bin/quorum-report-check:208-210`) and the review reads as clean. Older than
+  `one-line-handbacks`. Name a line that holds a tag in another case or form, and say only uppercase tags count.
+- **protect-checks' refusal doesn't say where "its own task" comes from.** "Its own task here: alpha" is resolved
+  from the branch (`feat/<slug>`) through `quorum-active-task`; on a branch with no task it says only "no task of
+  its own resolves here". Say the task comes from the branch, and how to set it.
+- **protect-checks passes unreadable input in silence.** `hooks/protect-checks.sh:51` exits 0 with no output when
+  the input isn't JSON, which a hand tester reads as "allowed". Claude Code always sends valid JSON, so it isn't a
+  bypass; print one stderr line when the input doesn't parse.
+- **protect-checks' header overstates the report rule.** `hooks/protect-checks.sh:32-33` should say that unreadable
+  input, and a Write from the main session (no `agent_type`, which exits 0 silently by design, `:73`), are outside
+  it, so a hand tester doesn't read silence as a passed check.
 
 ## 11. Deep research: what's left
 
