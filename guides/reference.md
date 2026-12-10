@@ -351,9 +351,9 @@ checklist, and the reviewers' lenses</summary>
 | `source-verifier` | the claims a script couldn't settle, and the pinned versions | Reopens each cited page: supported, unsupported (dropped), wrong version, or unreachable |
 | `spec-reviewer` | `rd.md`, `eval.md`, research, a map's decisions, a ticket's snapshot (`ticket.md`), the code | Feasibility Critic (does the spec match the code?) or Spec Improver (clear, testable, covered?). In decision mode, checks a map's decision against the code and the map |
 | `planner` | `rd.md`, `eval.md`, research, a map's decisions, mockup, the code, plan-review findings | Writes `plan.md` (files, reuse, tests, docs, a11y, security; expand–contract for wide refactors) and revises it |
-| `builder` | spec, plan, checks, `CLAUDE.md`, surviving findings | Builds from `plan.md` and fixes code; one commit per round; notes deviations from the plan. It works from a build checklist of four rules (reach, reuse, a test for risky logic, moved code keeps its guards) and reports what it did not verify; the build stage shows that **Not verified** item from its report's status line. See [The builder's build checklist](#the-builders-build-checklist), under this table |
+| `builder` | spec, plan, checks, `CLAUDE.md`, surviving findings | Builds from `plan.md` and fixes code; one commit per round; notes deviations from the plan. It works from a build checklist of four rules (reach, reuse, a test for risky logic, moved code keeps its guards) and reports what it did not verify; the build stage shows that **Not verified** item from its report's status line. See [The builder's build checklist](#the-builders-build-checklist), under this table. Its tests follow [the shared test rule](#the-shared-test-rule) |
 | `prover` | `eval.md`, `CLAUDE.md` | Runs the eval.md checks its prompt names (the build proof leaves out `Final proof only.` rows; the final proof runs all), fail-before-fix rows in a temporary worktree; reports PASS/FAIL with output; and, for the PR draft, the merged-base check on a temporary merge |
-| `code-reviewer` | its diff range, the plan, or a map's `tasks.md`; spec, `CLAUDE.md`, `REVIEW.md` | Logic & edge cases; architecture, security & drift; or test adequacy. Flags code that drifts from the plan, and in map mode tasks that aren't real slices or wait on the wrong things. It also reads a diff through five detail lenses and a lean lens: see [The reviewers' lenses](#the-reviewers-lenses), under this table |
+| `code-reviewer` | its diff range, the plan, or a map's `tasks.md`; spec, `CLAUDE.md`, `REVIEW.md` | Logic & edge cases; architecture, security & drift; or test adequacy. Flags code that drifts from the plan, and in map mode tasks that aren't real slices or wait on the wrong things. It also reads a diff through five detail lenses and a lean lens: see [The reviewers' lenses](#the-reviewers-lenses), under this table. It judges tests by [the shared test rule](#the-shared-test-rule) |
 | `pattern-auditor` | its diff range, the plan, or a map's `tasks.md`; `CLAUDE.md`, `REVIEW.md`, repo rules, the rest of the repo | Reinvented helpers, broken conventions and repo rules; every finding cites the precedent |
 | `docs-auditor` | its diff range or the plan, the repo's docs, `CLAUDE.md`, `REVIEW.md` | Docs the change made wrong or left missing; lists linked docs outside the repo |
 | `a11y-auditor` | the plan (plan mode), its diff range (diff mode), or the running app (live mode) | WCAG 2.2 A and AA, with a list of what needs a human |
@@ -424,9 +424,9 @@ those files differ, the files govern.
 - **Reuse.** Before it writes new code the plan does not name, it uses what exists, in this order: what the repo
   has, then the language's standard library, then a dependency the repo already has installed. It never adds a
   dependency to avoid writing code.
-- **Risky logic.** Risky logic is one of five kinds: a branch, a loop, a parser, money (arithmetic on money), or
-  security (a security check). Each new piece leaves at least one test that fails when the logic is wrong, even
-  when no `eval.md` row and no plan row names a test. The builder shows the test can fail: it saw it fail before
+- **Risky logic.** Risky logic is one of the five kinds [the shared test rule](#the-shared-test-rule) names. Each
+  new piece leaves at least one test that fails when the logic is wrong, even when no `eval.md` row and no plan row
+  names a test. The builder shows the test can fail: it saw it fail before
   the code existed, or it breaks the logic once, quotes the failure, and puts the line back.
 - **Moved code keeps its guards.** When it moves, extracts, inlines or rewrites code, every check that ran before
   still runs after: input validation, error handling, permission and security checks, empty and missing-value
@@ -479,7 +479,8 @@ The Test Adequacy Hunter carries none of these six lenses. The paths the range c
 (one with `test`, `spec`, `__tests__`, `e2e` or `cypress` in it) starts it on LOW, MEDIUM and HIGH, even when it is also
 a docs path (a root `.md` file, or anything under the root's `changelog.d/`, `guides/` or `docs/`), and on MEDIUM and
 HIGH so does any other path that is not a docs path; it never runs on the fast path. It and the Logic & Edge-Case Hunter
-both report new risky logic with no test (a branch, a loop, a parser, money, security) as an `[IMPORTANT]` finding.
+both report new risky logic with no test (one of the five kinds [the shared test rule](#the-shared-test-rule) names)
+as an `[IMPORTANT]` finding.
 
 The range is the diff range of one review round (the whole branch in round 1, then only the lines added since) or, in a
 standalone `/quorum:review`, the branch, the pull request or the range it was given. The rule is applied to each round's
@@ -694,3 +695,57 @@ keep working, and the stop skip and the shared probe need no setup. To opt in to
 `Final proof only.` and run bats with `assets/src/run-bats.sh`.
 
 </details>
+
+## The shared test rule
+
+Every Quorum stage that asks for a test, writes one, or judges one applies the same rule, kept in one file:
+[`skills/pipeline-laws/tests.md`](../skills/pipeline-laws/tests.md). This section summarises it. If this section and
+that file differ, the file governs. For the kinds of contract wording in this repo, see
+[`CONTRIBUTING.md`](../CONTRIBUTING.md#tests).
+
+**What the rule asks of a test.** Seven rules, numbered so the stages can cite them:
+
+1. Every new test names the change that would make it fail, takes its expected value from the spec or from the
+   defect it names (never from the code), asserts on behavior or on contract wording, and covers one behavior. A test
+   that can't name the change that would fail it is not written.
+2. Only contract wording is pinned: text another program parses, or a value two files must share. A paragraph
+   copied on purpose into several files may get one test that the copies are identical.
+3. Behavior written in prose instructions gets no text pin. Where a wrong reading would lose work or ship a defect,
+   the spec adds a check graded on what the agent does (an eval).
+4. A fix round adds a test only for a behavior defect; wording, style, docs and can't-happen cases get none. New
+   risky logic still leaves a test.
+5. A new case of a behavior that already has a table-driven test is a row in that table.
+6. There is no cap, ratio or coverage target.
+7. Every new test shows a failing run: before its code exists, or by one break-and-restore of the change it names,
+   which is never committed.
+
+So a change that only rewords a sentence in an agent or skill file gets no test. A test for a new parser branch
+names the change that would make it fail, takes its expected value from the spec, and shows a failing run, either
+before the branch's code exists or by breaking the branch once, quoting the failure and putting the line back.
+
+**Risky logic.** Risky logic is one of these five kinds; money means arithmetic on money, and security a security
+check:
+
+a branch, a loop, a parser, money, security
+
+**Which stages apply it.**
+
+- `/quorum:spec-and-eval`: the `eval.md` rows, and the Spec Improver, which flags a row that pins prose wording.
+- `/quorum:plan`: the planner and the plan template. Each requirement names a test the rule calls for, an
+  `eval.md` row, or the rule that rules a test out.
+- `/quorum:build`: the builder, in its test-first rule, its **Risky logic** bullet and its fix rounds.
+- `/quorum:review-loop` and `/quorum:review`: the code reviewer's Test Adequacy Hunter, its Logic & Edge-Case Hunter
+  and its check of the code against the plan; and the verifier-voter, which drops a finding that asks for a test
+  the rule rules out.
+
+Every step prompt that starts one of these agents names `skills/pipeline-laws/tests.md`. Each of the five agent
+files (`builder`, `planner`, `code-reviewer`, `verifier-voter`, `spec-reviewer`) also keeps one short fallback
+paragraph, the same in all five, for an agent whose prompt names no rule or can't read the file.
+
+**Findings.** A new test that breaks the rule (a pin of prose wording that isn't a contract, an expected value
+taken from the code, or a new test where a table row would do) is a `[NIT]` with Pattern Category
+`Test breaks the shared test rule`. New risky logic with no test is still `[IMPORTANT]`, with Pattern Category
+`Risky logic without a test`.
+
+**What stays.** A bug fix still needs its test that fails before the fix, and a simplify pass
+([`skills/simplify-diff/steps.md`](../skills/simplify-diff/steps.md)) still keeps every test.
