@@ -188,3 +188,40 @@ with_notes() {
   [ "$status" -eq 1 ]
   has "isn't OWNER/NAME"
 }
+
+@test "notes joins hard-wrapped lines but keeps headings, list items, HTML and code on their own lines" {
+  printf '# Changelog\n\n## 1.2.3 (2026-12-10)\n\nA summary that\nwraps. No action needed.\n\n### Added\n\n- **A thing.** It wraps\n  onto two lines.\n  - a sub-item\n  - another\n- **Another.**\n\n<picture>\n  <img src="https://example.com/a.png" alt="A">\n</picture>\n\n```\nkeep\nthese\n```\n' > "$R/CHANGELOG.md"
+  run "$SCRIPT" notes 1.2.3 "$R/CHANGELOG.md"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf 'A summary that wraps. No action needed.\n\n### Added\n\n- **A thing.** It wraps onto two lines.\n  - a sub-item\n  - another\n- **Another.**\n\n<picture>\n  <img src="https://example.com/a.png" alt="A">\n</picture>\n\n```\nkeep\nthese\n```')" ]
+}
+
+@test "check wants alt text and absolute sources on every image, and leaves an image block out of an entry's length" {
+  alt=$(printf 'word %.0s' $(seq 1 200))
+  with_notes "Sum. No action needed.\n\n### Changed\n\n- **The page looks new.** Short.\n\n<picture>\n  <source media=\"(prefers-color-scheme: dark)\" srcset=\"https://example.com/d.svg\">\n  <img src=\"https://example.com/l.svg\" alt=\"$alt\" width=\"880\">\n</picture>\n"
+  run "$SCRIPT" check "$R"
+  [ "$status" -eq 0 ]
+  with_notes 'Sum. No action needed.\n\n### Changed\n\n- **A.** ![](https://example.com/a.png)\n- **B.**\n\n<img src="../assets/b.png">\n<img src="https://example.com/c.png" alt="">\n'
+  run "$SCRIPT" check "$R"
+  [ "$status" -eq 1 ]
+  has "an image has no alt text"
+  has "image ../assets/b.png is not an https:// URL"
+  has "an <img> has no alt text: <img src=\"../assets/b.png\">"
+  has "an <img> has no alt text: <img src=\"https://example.com/c.png\" alt=\"\">"
+}
+
+@test "check holds a link pinned to the release tag to a file and heading in this commit" {
+  mkdir -p "$R/guides" "$R/assets"
+  printf '# Guide\n\n## Running a task\n\n## Running a task\n\n### The `plan.html` page\n\n```\n# not a heading\n```\n' > "$R/guides/g.md"
+  : > "$R/assets/shot.png"
+  u=https://github.com/acme/tool
+  with_notes "Sum. No action needed.\n\n### Added\n\n- **A.** See [g]($u/blob/v1.2.3/guides/g.md#running-a-task-1) and [h]($u/blob/v1.2.3/guides/g.md#the-planhtml-page). ![Shot]($u/raw/v1.2.3/assets/shot.png)\n- **B.** An older tag is not checked: [o]($u/blob/v1.0.0/gone.md).\n"
+  run "$SCRIPT" check "$R"
+  [ "$status" -eq 0 ]
+  with_notes "Sum. No action needed.\n\n### Added\n\n- **A.** See [g]($u/blob/v1.2.3/guides/missing.md) and [h]($u/blob/v1.2.3/guides/g.md#not-a-heading). ![Shot]($u/raw/v1.2.3/assets/gone.png)\n"
+  run "$SCRIPT" check "$R"
+  [ "$status" -eq 1 ]
+  has "link to guides/missing.md names no file in this commit"
+  has "guides/g.md has no heading for #not-a-heading"
+  has "link to assets/gone.png names no file in this commit"
+}

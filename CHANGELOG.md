@@ -19,7 +19,8 @@ The plan page works with classic scrollbars, and the guides are about half as lo
 ### Fixed
 
 - **Tabbing through the plan page's sticky nav or file panel no longer cuts off the focus ring** when the window is
-  too short to show either in full.
+  too short to show either in full. See
+  [the plan page](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.14.1/README.md#you-approve-the-plan).
 - **The plan page's criteria matrix no longer scrolls sideways when a scrollbar takes up width**, as on Linux, on
   Windows, or on macOS with scroll bars always shown.
 

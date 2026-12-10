@@ -331,9 +331,16 @@ One or two sentences on what this release brings. No action needed.
 - **What the user sees, not how it was built.** Leave out module moves, tests, CI, and pixel values. A fix says
   what no longer happens ("Tab no longer cuts off…"), never "Fixed a bug".
 - **Present tense, "you", and backticks** for commands, flags, files, and settings.
-- **Absolute links**, pinned to the tag: `https://github.com/SimplySylvia/Claude-Quorum/blob/vX.Y.Z/guides/…`.
-  Relative links break on the release page. The workflow adds the Full diff link.
+- **Point to the guide that shows it.** End an entry with a link to the guide section that explains the change.
+  When the change is one you can see, also embed that guide's own image under the entry: copy its `<picture>` block,
+  alt text and all, and swap each `../assets/…` path for its URL at the tag (below). Take no new screenshots for a
+  release: if the guide's image is out of date, update the guide.
+- **Absolute links, pinned to the tag**: `https://github.com/SimplySylvia/Claude-Quorum/blob/vX.Y.Z/guides/…#section`
+  for a page, `…/raw/vX.Y.Z/assets/…` for an image. Relative links break on the release page. The workflow adds the
+  Full diff link.
 
-`check` enforces the summary and its length, the group names and order, no empty group, the bold lead-ins, entry
-length, "Fixed a bug", https links, and the action signal. Whether a change is user-visible or breaking is your
-call.
+Wrap lines in the CHANGELOG as usual: `notes` joins them for the release, since GitHub shows every newline as a
+line break. `check` enforces the summary and its length, the group names and order, no empty group, the bold
+lead-ins, entry length (an image block doesn't count), "Fixed a bug", absolute links and image sources, alt text on
+every image, and the action signal. A link pinned to the release's own tag must name a file in that commit, and its
+`#section` a heading in that file. Whether a change is user-visible or breaking is your call.

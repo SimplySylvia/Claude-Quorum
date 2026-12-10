@@ -6,10 +6,10 @@
 #                                                                  print VERSION's notes; --repo adds a diff link
 #   assets/src/release-notes.sh check [ROOT]                       check plugin.json's version's notes
 #
-# ROOT is the repository (default: the current folder) and CHANGELOG its CHANGELOG.md. A version's notes run from its
-# `## X.Y.Z (YYYY-MM-DD)` heading to the next `## ` heading, printed without the heading or the blank lines around
-# them; --repo ends them with a Full diff link from the previous version's tag. check also holds the notes to
-# CONTRIBUTING.md's Writing release notes rules. Both exit 1 naming each problem on stderr. Bash 3.2 compatible.
+# ROOT is the repository (default: the current folder), CHANGELOG its CHANGELOG.md. A version's notes run from its
+# `## X.Y.Z (YYYY-MM-DD)` heading to the next `## `, printed with hard-wrapped lines joined, as GitHub shows every
+# newline; --repo adds a Full diff link from the previous tag. check holds them to CONTRIBUTING.md's rules, and a link
+# pinned to vX.Y.Z must name a file and heading here. Both exit 1 naming each problem on stderr. Bash 3.2 compatible.
 set -u
 
 HELP_LINES='2,12'
@@ -64,6 +64,20 @@ notes_of() {
   esac
 }
 
+# unwrap: join each hard-wrapped line onto the text it continues, since GitHub turns a release body's every newline into
+# a line break. Headings, list items, HTML lines, fenced code and blank lines start a new line.
+unwrap() {
+  awk '
+    /^[ \t]*```/ { flush(); print; fence = !fence; next }
+    fence { print; next }
+    /^[ \t]*$/ || /^#/ || /^[ \t]*</ { flush(); print; next }
+    /^[ \t]*([-*]|[0-9]+\.) / { flush(); cur = $0; next }
+    { t = $0; sub(/^[ \t]+/, "", t); if (cur == "") cur = t; else cur = cur " " t }
+    function flush() { if (cur != "") print cur; cur = "" }
+    END { flush() }
+  '
+}
+
 # prev_of VERSION CHANGELOG: the version of the first dated `## X.Y.Z (` heading below VERSION's, or nothing.
 prev_of() {
   awk -v h="## $1 (" '
@@ -91,6 +105,14 @@ lint() {
         rest = substr(rest, RSTART + RLENGTH)
       }
       if (s ~ /\]\[[^]]*\]/ || s ~ /^ *\[[^]]+\]: /) bad("reference-style link in: " substr(s, 1, 60))
+      rest = s
+      while (match(rest, /(src|srcset)="[^"]*"/)) {
+        target = substr(rest, RSTART, RLENGTH); sub(/^[a-z]+="/, "", target); sub(/"$/, "", target)
+        if (target !~ /^https:\/\//) bad("image " target " is not an https:// URL; release notes need absolute links")
+        rest = substr(rest, RSTART + RLENGTH)
+      }
+      if (s ~ /!\[\]\(/) bad("an image has no alt text: " substr(s, 1, 60))
+      if (s ~ /<img[ >]/ && s !~ /alt="[^"]*[^" ][^"]*"/) bad("an <img> has no alt text: " substr(s, 1, 60))
     }
     BEGIN {
       split("Action needed|Added|Changed|Deprecated|Removed|Fixed|Security", names, "|")
@@ -132,6 +154,8 @@ lint() {
         next
       }
       if (line ~ /^[ \t]*$/) { flush(); next }
+      # An image block under an entry is not part of its 800 characters.
+      if (line ~ /^[ \t]*</) next
       if (entry != "") entry = entry " " line
     }
     END {
@@ -143,6 +167,44 @@ lint() {
     }
   '
 }
+
+# slugs FILE: GitHub's anchor for each heading in FILE, one per line: lower case, punctuation dropped, spaces to
+# hyphens, and -1, -2 on repeats.
+slugs() {
+  awk '
+    /^[ \t]*```/ { fence = !fence; next }
+    fence || !/^#+ / { next }
+    {
+      t = $0; sub(/^#+ +/, "", t); sub(/[ \t#]+$/, "", t); t = tolower(t)
+      gsub(/[^a-z0-9 _-]/, "", t); gsub(/ /, "-", t)
+      if (t in seen) { seen[t]++; print t "-" seen[t] } else { seen[t] = 0; print t }
+    }
+  ' "$1"
+}
+
+# pinned ROOT VERSION: read notes on stdin; a link or image pinned to vVERSION in any github.com repository must name
+# a file under ROOT, and a #heading in a Markdown file must be one of its headings. Prints one line per problem.
+pinned() {
+  local root="$1" v="$2" url path anchor rc=0
+  grep -oE "https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/(blob|raw)/v$v/[^)\" ]+" | sort -u > "$TMP/links" || true
+  while IFS= read -r url; do
+    path="${url#*/v"$v"/}"; anchor=
+    case "$path" in *'#'*) anchor="${path#*#}"; path="${path%%#*}" ;; esac
+    if [ ! -f "$root/$path" ]; then
+      printf 'release-notes: %s: link to %s names no file in this commit\n' "$v" "$path"; rc=1; continue
+    fi
+    if [ -n "$anchor" ]; then
+      case "$path" in
+        *.md) slugs "$root/$path" | grep -qxF -- "$anchor" ||
+          { printf 'release-notes: %s: %s has no heading for #%s\n' "$v" "$path" "$anchor"; rc=1; } ;;
+      esac
+    fi
+  done < "$TMP/links"
+  return $rc
+}
+
+TMP=$(mktemp -d) || die "can't make a temporary folder"
+trap 'rm -rf "$TMP"' EXIT
 
 [ $# -ge 1 ] || usage
 cmd="$1"; shift
@@ -164,7 +226,7 @@ case "$cmd" in
     [ ${#args[@]} -ge 1 ] && [ ${#args[@]} -le 2 ] || usage
     v="${args[0]}"; log="${args[1]:-CHANGELOG.md}"
     body=$(notes_of "$v" "$log") || exit 1
-    printf '%s\n' "$body"
+    printf '%s\n' "$body" | unwrap
     if [ -n "$repo" ]; then
       printf '%s\n' "$repo" | grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' || die "--repo $repo isn't OWNER/NAME"
       prev=$(prev_of "$v" "$log")
@@ -175,7 +237,10 @@ case "$cmd" in
     root="${1:-.}"
     v=$(version_of "$root") || exit 1
     body=$(notes_of "$v" "$root/CHANGELOG.md") || exit 1
-    printf '%s\n' "$body" | lint "$v" >&2 || exit 1
+    ok=0
+    printf '%s\n' "$body" | lint "$v" >&2 || ok=1
+    printf '%s\n' "$body" | pinned "$root" "$v" >&2 || ok=1
+    [ $ok -eq 0 ] || exit 1
     printf 'release-notes: %s has publishable CHANGELOG notes\n' "$v" ;;
   -h | --help) sed -n "${HELP_LINES}s/^# \{0,1\}//p" "$0"; exit 0 ;;
   *) usage ;;
