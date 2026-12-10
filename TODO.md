@@ -175,6 +175,9 @@ anywhere.
 - **A faster bats suite.** The whole suite takes about 19 minutes in a row, mostly from about 130 cold starts of
   headless Chrome in `tests/bin/quorum-render-plan.bats`. Reuse one Chrome per file; `assets/src/run-bats.sh`
   already runs the suite in parallel where GNU parallel is installed.
+- **claude.ai and the bin/ folder.** Claude Code 2.1.337's `plugin validate` warns that claude.ai refuses a plugin
+  with files in `bin/`, though Claude Code loads it. CI's validate step lets that one warning through. To publish on
+  claude.ai, move the helpers out of `bin/` and call them by path from every skill, agent and hook.
 
 ## 11. Deep research: what's left
 

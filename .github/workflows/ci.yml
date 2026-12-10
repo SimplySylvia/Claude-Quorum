@@ -45,6 +45,18 @@ jobs:
       - name: Install Claude Code
         run: npm install -g @anthropic-ai/claude-code
       - name: Validate plugin and marketplace
-        run: claude plugin validate --strict .
+        # --strict, but one warning doesn't fail: Claude Code 2.1.337 and later warn that claude.ai refuses a plugin
+        # with files in bin/. Quorum installs through Claude Code, which puts bin/ on PATH; any other warning fails.
+        run: |
+          if claude plugin validate --strict . > validate.txt 2>&1; then cat validate.txt; exit 0; fi
+          cat validate.txt
+          claude plugin validate . > /dev/null
+          warnings=$(grep -E '^⚠ Found [0-9]+ warnings?:' validate.txt | awk '{ n += $3 } END { print n + 0 }')
+          bin=$(grep -cF 'bin: claude.ai refuses a plugin with files in its bin/ folder' validate.txt || true)
+          if [ "$warnings" != 1 ] || [ "$bin" != 1 ]; then
+            echo "validate --strict warned about more than the bin/ folder (warnings: $warnings)"
+            exit 1
+          fi
+          echo "validate --strict: only the bin/ warning, which Quorum accepts"
       - name: Dashboard tests
         run: claude plugin test .
