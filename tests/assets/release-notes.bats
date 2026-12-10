@@ -225,3 +225,25 @@ with_notes() {
   has "guides/g.md has no heading for #not-a-heading"
   has "link to assets/gone.png names no file in this commit"
 }
+
+@test "check --version holds an older version's pinned links to its own git tag, and --changelog reads a draft" {
+  mkdir -p "$R/guides"
+  printf '# Old\n\n## Old section\n' > "$R/guides/old.md"
+  git -C "$R" init -q && git -C "$R" add -A && git -C "$R" -c user.name=t -c user.email=t@t commit -qm old && git -C "$R" tag v1.2.2
+  git -C "$R" rm -q guides/old.md && git -C "$R" -c user.name=t -c user.email=t@t commit -qm gone
+  u=https://github.com/acme/tool/blob/v1.2.2
+  printf '# Changelog\n\n## 1.2.2 (2026-11-30)\n\nOld. No action needed.\n\n### Added\n\n- **A.** See [o](%s/guides/old.md#old-section).\n' "$u" > "$R/draft.md"
+  run "$SCRIPT" check "$R" --version 1.2.2 --changelog "$R/draft.md"
+  [ "$status" -eq 0 ]
+  printf '# Changelog\n\n## 1.2.2 (2026-11-30)\n\nOld. No action needed.\n\n### Added\n\n- **A.** See [o](%s/guides/old.md#gone) and [n](%s/guides/new.md).\n' "$u" "$u" > "$R/draft.md"
+  run "$SCRIPT" check "$R" --version 1.2.2 --changelog "$R/draft.md"
+  [ "$status" -eq 1 ]
+  has "guides/old.md has no heading for #gone"
+  has "link to guides/new.md names no file in v1.2.2"
+}
+
+@test "check finds \"No action needed.\" when wrapping splits it across lines" {
+  with_notes 'A summary long enough that the phrase wraps, so no\n  action needed. is split.\n\n### Fixed\n\n- **A.**\n'
+  run "$SCRIPT" check "$R"
+  [ "$status" -eq 0 ]
+}

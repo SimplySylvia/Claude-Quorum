@@ -4,12 +4,12 @@
 #   assets/src/release-notes.sh version [ROOT]                     print .claude-plugin/plugin.json's version
 #   assets/src/release-notes.sh notes VERSION [CHANGELOG] [--repo OWNER/NAME]
 #                                                                  print VERSION's notes; --repo adds a diff link
-#   assets/src/release-notes.sh check [ROOT]                       check plugin.json's version's notes
+#   assets/src/release-notes.sh check [ROOT] [--version V] [--changelog FILE]   check plugin.json's (or V's) notes
 #
 # ROOT is the repository (default: the current folder), CHANGELOG its CHANGELOG.md. A version's notes run from its
 # `## X.Y.Z (YYYY-MM-DD)` heading to the next `## `, printed with hard-wrapped lines joined, as GitHub shows every
 # newline; --repo adds a Full diff link from the previous tag. check holds them to CONTRIBUTING.md's rules, and a link
-# pinned to vX.Y.Z must name a file and heading here. Both exit 1 naming each problem on stderr. Bash 3.2 compatible.
+# pinned to vX.Y.Z must name a file and heading at that tag. Both exit 1 naming each problem on stderr. Bash 3.2 ok.
 set -u
 
 HELP_LINES='2,12'
@@ -92,9 +92,14 @@ lint() {
     function flush(   t) {
       if (entry == "") return
       t = entry; gsub(/[ \t]+/, " ", t)
+      if (t ~ /[Nn]o action needed/) no_action = 1
       if (length(t) > 800) bad("an entry is " length(t) " characters, over 800: " substr(t, 1, 60) "...")
       if (group == "Fixed" && tolower(t) ~ /^- \*\*fixed (a|an) (bug|issue)/) bad("a Fixed entry opens with \"Fixed a bug\"; say what no longer happens: " substr(t, 1, 60))
       entry = ""
+    }
+    function end_summary() {
+      if (length(summary) > 300) bad("the summary is " length(summary) " characters, over 300")
+      if (summary ~ /[Nn]o action needed/) no_action = 1
     }
     function bad(s) { printf "release-notes: %s: %s\n", v, s; problems++ }
     function link_check(s,   rest, target) {
@@ -127,8 +132,8 @@ lint() {
         else in_summary = 1
       }
       if (in_summary) {
-        if (line ~ /^[ \t]*$/) { in_summary = 0; if (length(summary) > 300) bad("the summary is " length(summary) " characters, over 300") }
-        else { summary = summary (summary == "" ? "" : " ") line; if (line ~ /[Nn]o action needed/) no_action = 1; next }
+        if (line ~ /^[ \t]*$/) { in_summary = 0; end_summary() }
+        else { t = line; sub(/^[ \t]+/, "", t); summary = summary (summary == "" ? "" : " ") t; next }
       }
       if (line ~ /[Nn]o action needed/) no_action = 1
       if (line ~ /^#/) {
@@ -159,7 +164,7 @@ lint() {
       if (entry != "") entry = entry " " line
     }
     END {
-      if (in_summary && length(summary) > 300) bad("the summary is " length(summary) " characters, over 300")
+      if (in_summary) end_summary()
       flush()
       if (group != "" && entries == 0) bad("the " group " group has no entries")
       if (!action && !no_action) bad("there is no Action needed group, and the summary does not say \"No action needed.\"")
@@ -168,7 +173,7 @@ lint() {
   '
 }
 
-# slugs FILE: GitHub's anchor for each heading in FILE, one per line: lower case, punctuation dropped, spaces to
+# slugs: GitHub's anchor for each heading in the Markdown on stdin, one per line: lower case, punctuation dropped, spaces to
 # hyphens, and -1, -2 on repeats.
 slugs() {
   awk '
@@ -179,23 +184,27 @@ slugs() {
       gsub(/[^a-z0-9 _-]/, "", t); gsub(/ /, "-", t)
       if (t in seen) { seen[t]++; print t "-" seen[t] } else { seen[t] = 0; print t }
     }
-  ' "$1"
+  '
 }
 
 # pinned ROOT VERSION: read notes on stdin; a link or image pinned to vVERSION in any github.com repository must name
-# a file under ROOT, and a #heading in a Markdown file must be one of its headings. Prints one line per problem.
+# a file, and a #heading in a Markdown file one of its headings: in ROOT's git tag vVERSION when it has one (an older
+# release), else in ROOT's files (the commit being released). Prints one line per problem.
 pinned() {
-  local root="$1" v="$2" url path anchor rc=0
+  local root="$1" v="$2" url path anchor rc=0 at=
+  git -C "$root" rev-parse -q --verify "refs/tags/v$v^{commit}" > /dev/null 2>&1 && at="v$v"
+  has_file() { if [ -n "$at" ]; then git -C "$root" cat-file -e "$at:$1" 2> /dev/null; else [ -f "$root/$1" ]; fi; }
+  read_file() { if [ -n "$at" ]; then git -C "$root" show "$at:$1"; else cat "$root/$1"; fi; }
   grep -oE "https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/(blob|raw)/v$v/[^)\" ]+" | sort -u > "$TMP/links" || true
   while IFS= read -r url; do
     path="${url#*/v"$v"/}"; anchor=
     case "$path" in *'#'*) anchor="${path#*#}"; path="${path%%#*}" ;; esac
-    if [ ! -f "$root/$path" ]; then
-      printf 'release-notes: %s: link to %s names no file in this commit\n' "$v" "$path"; rc=1; continue
+    if ! has_file "$path"; then
+      printf 'release-notes: %s: link to %s names no file in %s\n' "$v" "$path" "${at:-this commit}"; rc=1; continue
     fi
     if [ -n "$anchor" ]; then
       case "$path" in
-        *.md) slugs "$root/$path" | grep -qxF -- "$anchor" ||
+        *.md) read_file "$path" | slugs | grep -qxF -- "$anchor" ||
           { printf 'release-notes: %s: %s has no heading for #%s\n' "$v" "$path" "$anchor"; rc=1; } ;;
       esac
     fi
@@ -233,10 +242,17 @@ case "$cmd" in
       [ -z "$prev" ] || printf '\n[Full diff](https://github.com/%s/compare/v%s...v%s)\n' "$repo" "$prev" "$v"
     fi ;;
   check)
-    [ $# -le 1 ] || usage
-    root="${1:-.}"
-    v=$(version_of "$root") || exit 1
-    body=$(notes_of "$v" "$root/CHANGELOG.md") || exit 1
+    root=. v='' log=''
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --version) [ $# -ge 2 ] || usage; v="$2"; shift 2 ;;
+        --changelog) [ $# -ge 2 ] || usage; log="$2"; shift 2 ;;
+        -*) usage ;;
+        *) root="$1"; shift ;;
+      esac
+    done
+    [ -n "$v" ] || { v=$(version_of "$root") || exit 1; }
+    body=$(notes_of "$v" "${log:-$root/CHANGELOG.md}") || exit 1
     ok=0
     printf '%s\n' "$body" | lint "$v" >&2 || ok=1
     printf '%s\n' "$body" | pinned "$root" "$v" >&2 || ok=1
