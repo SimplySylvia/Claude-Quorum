@@ -62,6 +62,16 @@ file, and `plan-md.d.ts` re-exports them under the same names beside the functio
 dashboard keeps in the session are declared in `types/index.d.ts` too. To try a change live, start
 `claude --plugin-dir .` from this repo; it reloads the module when you save.
 
+Besides reading `.tasks/`, the dashboard runs two commands, and no turn waits on either:
+
+- `gh`, for the task's PR. A lookup stands for two minutes (`PR_TTL_MS`).
+- For a map, `bin/quorum-map --map <slug> tasks`. It asks git, or GitHub through `gh` when a task records a PR,
+  whether each of the map's tasks merged. A map task's ready, blocked, under-way or merged state comes from it. It
+  runs again at most every two minutes (`MAP_TTL_MS`), and at once when the status of the task on show changes. A
+  run that fails or takes more than 15 seconds keeps the last states, and the next try waits two minutes.
+
+A file an agent edits is highlighted for 2.5 s (`FLASH_MS` in `register.tsx`).
+
 The plan page's template is `skills/plan/templates/plan.html`, and its code `skills/plan/templates/plan-page.js`,
 plain browser JavaScript that builds every section from plan-md.js's results and sanitizes in three places:
 Markdown, highlighted code and icons. `bin/quorum-render-plan` inlines both, with plan-md.js and the vendored
@@ -69,6 +79,12 @@ libraries, into `.tasks/<slug>/plan.html`; `tests/bin/quorum-render-plan.bats` c
 page in headless Chrome and skip with `no headless Chrome` where none is found. Its live cases drive Chrome from
 node 22 or later (for its global `WebSocket` and `fetch`), and skip on an older node or none. The scroll case hides
 the file panel in its 320 px run, where the folded panel below main would keep the page from its end.
+
+`bin/quorum-render-plan` builds the page from the template, in this order: a hash-based Content-Security-Policy;
+the vendored DOMPurify and marked; the vendored highlight.js, wrapped into one classic script; the inputs and the
+vendored Lucide icons as one JSON block, with every `<` written `\u003c`; then `hooks/dashboard/plan-md.js` and
+`skills/plan/templates/plan-page.js` in one module script. Each inlined file is copied unchanged, except the
+highlighter's ES files.
 
 **Vendored libraries.** marked 18.4.0 (`marked.umd.js`) and DOMPurify 3.5.1 (`purify.min.js`) live in
 `skills/plan/templates/vendor/`, byte for byte as npm published them, with their licenses beside them unmodified:
@@ -105,6 +121,28 @@ written as `<plugin root>`, `<arguments>`, and `<setting>`. `skills/run/SKILL.md
 
 Edit a stage's behavior in `steps.md`. If a step needs a new setting, add it to the stage's `SKILL.md` and to
 `run`'s, with its default.
+
+## Hooks and helpers
+
+- `map-guard.sh`, `run-guard.sh` and `secret-guard.sh` read commands with `hooks/shell-words.sh`.
+- `hooks/task-context.sh` resolves the task once per run. The guards and `stop-verify.sh` source it.
+- **One git probe per process tree.** `quorum-git`, the `bin/` helpers and the hooks source `libexec/git-probe.sh`.
+  It finds a working git once (the one on PATH, else a candidate from `QUORUM_GIT_CANDIDATES`) and exports it as
+  `QUORUM_GIT_USE`. `QUORUM_GIT_PROBE` holds the key it was found under: `PATH` and the candidates. A child reuses
+  the answer only when the key matches its own `PATH` and candidates, and the value is `git` or an executable
+  absolute path. Anything else, such as a stale export from another shell, means a fresh probe.
+- **`libexec/git`.** When `quorum-git` (or `quorum-ticket gh` for an issue number) runs a real git by full path, it
+  puts `libexec/` first on PATH, so git's own child processes (`git worktree add` starts some) reach it too.
+- **One task lookup per hook.** `quorum-active-task --all` prints the slug, root, code and main trees on four lines,
+  from one `rev-parse` per directory. The first line is empty when there's no active task. It exits 1 with no
+  output when a path holds a newline, and `hooks/task-context.sh` then asks the four single modes instead.
+  `quorum-state --root DIR`, given right after `--task SLUG`, takes DIR as the root that holds `.tasks/` instead of
+  resolving it again.
+- **Parallel bats.** `assets/src/run-bats.sh -r tests/` runs `bats --jobs N`, N the CPU count, when GNU parallel is
+  installed, and plain `bats` with the same arguments otherwise.
+- **The benchmark.** `assets/src/bench-hooks.sh` counts the git processes and the median time of each PreToolUse
+  hook for one Bash call, on a temporary repo with a building task. `--plugin DIR` measures another checkout, such
+  as a worktree of an older commit.
 
 ## Evals
 
