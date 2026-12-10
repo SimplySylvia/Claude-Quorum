@@ -97,8 +97,9 @@ spec or the defect, assert on behavior or contract wording, and show a failing r
   logic as the finding's `file:line`, not a test file's line: it is a line the range changes, so
   `quorum-findings scope` keeps the finding. Its Pattern Category is `Risky logic without a test`. Code that
   works has no failing input to cite, so its `Mechanism:` says where a test was looked for (the test files and the
-  names searched), and one concrete change to the new logic that would leave every test passing. This does not apply to prose: Markdown instructions such as a `steps.md` or
-  an agent file are not risky logic in this sense, whether or not the repo has tests that read them.
+  names searched), and one concrete change to the new logic that would leave every test passing. This does not apply
+  to prose: Markdown instructions such as a `steps.md` or an agent file are not risky logic in this sense, whether or
+  not the repo has tests that read them.
 
 ## Checking the code against the plan
 If `plan.md` exists, the code should do what it planned. A planned step, test, doc, or accessibility commitment that's
