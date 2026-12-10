@@ -73,7 +73,8 @@ EOF
     if [ "$rc" != 0 ] || [ -z "$tests" ]; then
       status=1
       echo
-      if [ -n "$tests" ]; then echo "== $f (exit $rc, $failed of $tests failed)"; else echo "== $f (exit $rc, no plan line)"; fi
+      if [ -n "$tests" ]; then echo "== $f (exit $rc, $failed of $tests failed)"
+      else echo "== $f (exit $rc, no plan line)"; fi
       if [ -n "$tests" ] && [ "$failed" -gt 0 ]; then
         awk '/^not ok / { p = 1; print; next } /^(ok|not ok) / { p = 0 } p && /^#/' "$out/$i.tap"
       else
