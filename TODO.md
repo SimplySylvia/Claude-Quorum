@@ -165,6 +165,16 @@ anywhere.
 - **Plan page charts: Build waves text for implied arrows.** Build waves leaves out an arrow another dependency
   already implies, as the mockup does. Its text alternative and legend don't say so, and the waves list names no
   dependencies; only the step cards list them all. Say it in the legend or the description.
+- **Plan page charts: width at 1440 px.** Each labelled arrow's gap reserves its whole pill, so the demo's How it
+  works chart is 897 px wide and drawn at 0.82 scale, and its 11 px labels show at about 9 px. Measure the chart at
+  the commit before plan-chart-arrows first; then weigh a shorter cut or less room beside each pill.
+- **Plan page charts: a finer search for a pill's spot.** A pill tries seven spots on its curve (t = .2 to .8) before
+  it settles across another arrow. A finer search, or sliding along the curve, may find a clear spot the seven miss.
+- **Plan page: step links below the target size.** The step cards' "meets" requirement links are about 35 by 22 px,
+  under WCAG 2.5.8's 24 px minimum, with too little spacing for its exception. Older than the chart work.
+- **A faster bats suite.** The whole suite takes about 19 minutes in a row, mostly from about 130 cold starts of
+  headless Chrome in `tests/bin/quorum-render-plan.bats`. Reuse one Chrome per file; `assets/src/run-bats.sh`
+  already runs the suite in parallel where GNU parallel is installed.
 
 ## 11. Deep research: what's left
 
