@@ -45,7 +45,7 @@ through `quorum-branch merge`'s checks, then the checks run again on the default
 [the local merge](reference.md#local-merge). `--until <stage>` (`spec`, `plan`, `build`, `review`, `blind`, or
 `pr`) stops it earlier, and running it again without a request picks up from the task's status, so you can mix it
 with the single-stage commands. `--until build` stops after the simplify pass, before the early blind test. Between
-stages it prints one line per stage; agents' full replies stay in `.tasks/<slug>/`.
+stages it prints one line per stage; agents' full reports stay in `.tasks/<slug>/`.
 
 Once its work is merged into the default branch, a task ends at `MERGED`
 (`quorum-state --task <slug> set status MERGED`, allowed only when the merge and the proof hold; see
@@ -66,10 +66,13 @@ and `state.md` logs `## Blind test skipped`; a security pass that is due still r
 `blind/security-skipped.md`.
 
 **Agents write their own reports.** Each stage ends an agent's prompt with a line `Report file: <path>`, and the
-agent Writes its full report to that file under `.tasks/` with the Write tool, then replies with the same report. If
-it stops without doing so, `hooks/save-report.sh` asks it once, then saves its reply there with a `.from-reply`
-marker (the builder isn't asked: its last report wins). The stage waits up to 10 seconds for the file, and saves the
-reply itself if it doesn't appear (an older Claude Code, or the hook is off).
+agent Writes its full report to that file under `.tasks/` with the Write tool, then hands back one line: its report's
+status line, then ` · ` and the path. If it stops without doing so, `hooks/save-report.sh` asks it once, then saves
+its reply there with a `.from-reply` marker (the builder isn't asked: its last report wins). The stage waits up to
+10 seconds for the file, then checks it with `quorum-report-check`. It starts the agent once more when the file is
+missing or fails the check (the builder is asked again instead), and stops on a second failure. Outside the points
+where it asks you something, the stage shows only the one line, not the report. See
+[the report check](reference.md#report-check).
 
 - **`--fast`** is for LOW tasks: a short spec with no spec reviewers or mockup, no plan round, the build, a review by
   the Logic & Edge-Case Hunter alone (still with the voter and the round cap), the proof, and the end gate. It drops

@@ -124,7 +124,8 @@ review and merge, and `quorum-state sweep` marks the task `MERGED` once it merge
 | | `spec-reviewer` (both personas) | `spec-review/feasibility.md`, `spec-review/improver.md` |
 | `plan` | `planner` | `plan.md` (while it revises, `plan-prev.md` is the plan as it was) |
 | | plan reviewers and `verifier-voter`, per round | `plan-review/round-<n>/*.md`, `votes.md`, `survivors.md` |
-| `build` | `prover` | `proof-build.md` |
+| `build` | `builder` | `build-report.md` |
+| | `prover` | `proof-build.md` |
 | `review-loop` | reviewers, per round | `review/round-<n>/logic.md`, `architecture.md`, `patterns.md`, `docs.md`, `tests.md`, `a11y.md`, all in `candidates.md` |
 | | `verifier-voter` | `review/round-<n>/votes.md`, then `survivors.md` |
 | | `builder` (fixing a round's findings) | `review/builder.md`, its last report; `review/round-<n>/disputed.md` is made from it |
@@ -134,13 +135,16 @@ review and merge, and `quorum-state sweep` marks the task `MERGED` once it merge
 | | `prover` | `proof-final.md` |
 | `pr-draft` | `pr-writer` | `pr.md`, `pr-body.md` |
 | | `prover` (a stale proof, or the default branch changed the task's files) | `proof-final.md` (a re-proof), `proof-merge.md` (the merged-base check); see [the base check at the PR draft](reference.md#base-check) |
+| `review --fix` (no task) | `builder` | `.tasks/<id>/fix-report.md` |
 | `research` (no task) | `researcher` per lens, `source-verifier` | `.tasks/research-<slug>/`: `question.md`, `evidence.md`, `research/*.md`, `research.md` |
 | `map` (no task) | `researcher`, `spec-reviewer` (decision mode) | `.tasks/map-<slug>/`: `research/<NN>.md`, `research/<NN>-facts.md`, `research-<NN>/` for deep research, `review/<NN>-feasibility.md` |
 | | map-mode reviewers and `verifier-voter` | `.tasks/map-<slug>/tasks-review/round-<n>/*.md`, `votes.md`, `survivors.md` |
 
-The paths are under `.tasks/<slug>/` unless they say otherwise. Each agent Writes its report to its file. If it
-stops without doing so, `hooks/save-report.sh` asks it once, then saves its reply there with a `.from-reply` marker.
-The stage waits up to 10 seconds for the file, then saves the reply itself. The diagrams are drawn by
+The paths are under `.tasks/<slug>/` unless they say otherwise. Each agent Writes its report to its file and hands
+back one line: the report's status line and the path. If it stops without doing so, `hooks/save-report.sh` asks it
+once, then saves its reply there with a `.from-reply` marker. The stage waits up to 10 seconds for the file, then
+runs `quorum-report-check` on it, trying once more when it fails; see
+[the report check](reference.md#report-check). The diagrams are drawn by
 `assets/src/diagrams.py`; run it again after changing which agents a command starts.
 
 </details>

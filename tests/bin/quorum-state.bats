@@ -332,11 +332,11 @@ out_has() {
   "$BIN/quorum-state" --task demo init MEDIUM IN_REVIEW
   run "$BIN/quorum-state" set status READY
   [ "$status" -eq 1 ]
-  [ "$output" = "quorum-state: can't set READY without .tasks/demo/proof-final.md: run quorum:prover on every eval.md row and save its reply there" ]
+  [ "$output" = "quorum-state: can't set READY without .tasks/demo/proof-final.md: run quorum:prover on every eval.md row with Report file .tasks/demo/proof-final.md" ]
   printf 'Proof: demo at %s\n' "$(git rev-parse --short HEAD)" > .tasks/demo/proof-final.md
   run "$BIN/quorum-state" set status READY
   [ "$status" -eq 1 ]
-  [ "$output" = 'quorum-state: proof-final.md has no "Result:" line; save the prover'"'"'s reply verbatim' ]
+  [ "$output" = 'quorum-state: proof-final.md has no "Result:" line; run the prover again with that Report file' ]
   proof "1 FAIL"
   run "$BIN/quorum-state" set status READY
   [ "$status" -eq 1 ]

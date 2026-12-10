@@ -17,19 +17,24 @@ another, the task's branch is checked out in its own git worktree: call `EnterWo
 the writer reads that branch and the push commands run from it. There, run one simple command per Bash call:
 Claude Code refuses a command it can't show stays inside the worktree.
 
-**Reports.** Where a step says `Report file: <path>`, the agent writes its report to that path itself, so you don't
-retype it. Before you start the agent, and before you ask it again, `rm -f <path> <path>.from-reply`. Make
-`Report file: <path>` the last line of its prompt, on a line of its own with nothing before it and the path bare (no
-backticks or quotes, and no `//`); the path is the relative one you would save to yourself, under `.tasks/` of the
-folder you work in (the main working tree, or the task's own worktree). Just before it, on a line of its own, put
-these words as they are: "Write your full report with the Write tool to the file named on the next line, then reply
-with the same report, with no note about the file and no code fence around the whole report." The two lines go
+**Reports.** Where a step says `Report file: <path>`, the agent writes its full report to that path itself and hands
+back one line, so you don't retype it. Before you start the agent, and before you ask it again, `rm -f <path>
+<path>.from-reply`. Make `Report file: <path>` the last line of its prompt, on a line of its own with nothing before
+it and the path bare (no backticks or quotes, and no `//`); the path is the relative one you would save to yourself,
+under `.tasks/` of the folder you work in (the main working tree, or the task's own worktree). Just before it, on a
+line of its own, put these words as they are: "Write your full report with the Write tool to the file named on the
+next line, then reply with one line: your report's status line, then ` · ` and that path." The two lines go
 together: a step that names a prompt's `Report file:` line means both. If the agent stops without writing the file,
-a hook asks it once to write it, and then saves its reply there with an empty `<path>.from-reply` beside it. That
-can take a second or two after the report reaches you, so when the agent has handed back, wait for the file to be
-there and not empty: check `test -s <path>` about once a second, for up to 10 seconds. If it still isn't (an older
-Claude Code, or the hook is off), save the reply verbatim to that path yourself. To ask an agent again without
-starting it anew, do it the same way: remove both files first, then wait.
+a hook asks it once to write it, and then saves its reply there with an empty `<path>.from-reply` beside it. When
+the agent has handed back, wait for the file to be there and not empty: check `test -s <path>` about once a second,
+for up to 10 seconds. Then run `quorum-report-check <kind> <path>` with the kind the step names; a file still
+missing fails it. On a failure, try once more: `rm -f <path> <path>.from-reply` and start the agent anew with the
+same prompt (a step that starts the builder or the planner says how it asks again instead), then wait and check
+again. A second failure stops the step: say which report failed and show the line the helper printed, unless the
+step says how it goes on. To ask an agent again without starting it anew, do it the same way: remove both files
+first, then wait. Outside a user gate, show the hand-back (the status line and the path), not the file, and take
+what the step decides on from the file with helpers and greps. If a reply is not one line holding ` · `, show the
+file's status line (its first line, or the `Result:` line of a proof or a blind report) and the path in its place.
 
 1. **Check the status.** `quorum-state --task <slug> get status` must be `READY` or `AWAITING-HUMAN`. Otherwise
    say which command comes next (`pipeline-laws` has the stage map) and stop.
@@ -61,12 +66,15 @@ starting it anew, do it the same way: remove both files first, then wait.
      > `bash .claude/hooks/verify-completion.sh` and every row in `.tasks/<slug>/eval.md`, then give each
      > requirement in `.tasks/<slug>/rd.md` a verdict. Read `CLAUDE.md` first.
 
-     Report file: `.tasks/<slug>/proof-final.md`, and show it. Then run `proof-check` again and go on only at exit
-     0. Stage 8's text after its prompt (pending findings, the status) does not apply here.
-   - Any other exit, or a re-proof after which `proof-check` does not exit 0: stop, and show why (its stderr line,
-     or the proof's failures). Say the task's proof no longer holds, and give the two commands that fix it, for the
-     user to run: `quorum-state --task <slug> set status IN_REVIEW`, then `/quorum:review-loop`. This step changes
-     no status.
+     Report file: `.tasks/<slug>/proof-final.md`; check it with `quorum-report-check proof
+     .tasks/<slug>/proof-final.md`, and show its `Result:` line and the path, not the file. Then run `proof-check`
+     again and go on only at exit 0. Stage 8's text after its prompt (pending findings, the status) does not apply
+     here.
+   - Any other exit, a re-proof whose report fails the check a second time, or a re-proof after which `proof-check`
+     does not exit 0: stop, and show why (its stderr line, the line the report check printed, or the proof's
+     `| FAIL |` rows). Say the task's proof no longer holds, and give the two commands that fix it, for the user to
+     run: `quorum-state --task <slug> set status IN_REVIEW`, then `/quorum:review-loop`. This step changes no
+     status.
 
    With skipped checks (`Result: <n> SKIPPED`), tell the writer which ones and why (from the proof), so the PR
    names them as not run rather than passing.
@@ -92,16 +100,16 @@ starting it anew, do it the same way: remove both files first, then wait.
 
    > Merged-base check. Task `<slug>`. Branch `<the branch the branch: line names>`. Base ref `<the base ref>`.
 
-   Report file: `.tasks/<slug>/proof-merge.md`. Count its lines that start with `Merged-base check: `
-   (`grep -c '^Merged-base check: ' .tasks/<slug>/proof-merge.md`): exactly one, whose value is `PASS`, `FAIL` or
-   `NOT CHECKED (<reason>)`, is the result. None, more than one, one with any other value, or no file is "no single
-   result".
+   Report file: `.tasks/<slug>/proof-merge.md`. Check it with `quorum-report-check merged-base
+   .tasks/<slug>/proof-merge.md`; when it passes, its first line, `Merged-base check: PASS`, `FAIL` or
+   `NOT CHECKED (<reason>)`, is the result. On a failure, `rm -f .tasks/<slug>/proof-merge.md
+   .tasks/<slug>/proof-merge.md.from-reply` and start the prover once more with the same prompt, as **Reports.**
+   says. A second failure stops `/quorum:pr-draft` here, before the writer: say the merged-base report failed and
+   show the line the helper printed.
    - `PASS`: go on; the writer is told the merged result was checked.
    - `FAIL`: stop here, before the writer. Show the failing output from the report, and give the two commands that
      fix it, for the user to run: `quorum-state --task <slug> set status IN_REVIEW`, then `/quorum:review-loop`.
    - `NOT CHECKED (<reason>)`: go on; the writer is told the merged result was not checked, and why.
-   - No single result: go on; the writer is told the merged result was not checked, because the prover gave no
-     single result.
 
    The blind test is not run again after a merge, and this step changes no status.
 5. **Run the writer.** First run `quorum-overlap --task <slug> branch`, with the slug this stage works on, and show
@@ -125,7 +133,8 @@ starting it anew, do it the same way: remove both files first, then wait.
 
    When step 2 fell back to `base_sha`, the base commit reads
    "`<quorum-state get base_sha>` (the merge-base could not be computed)". The last three lines take their values
-   from what step 4 found (exit 1 and `FAIL` stopped before this step):
+   from what step 4 found (exit 1, `FAIL` and a merged-base report that failed its check twice stopped before this
+   step):
    - Exit 0, `base: not moved`: Base `not moved`; Conflict check `none`; Merged result
      `not needed, the base did not move`.
    - Exit 0, `base: moved`, no `shared:` line: Base `moved`; Conflict check `none`; Merged result
@@ -134,25 +143,27 @@ starting it anew, do it the same way: remove both files first, then wait.
      `checked and passed, see .tasks/<slug>/proof-merge.md`.
    - Exit 0, `shared:` lines, `NOT CHECKED (<reason>)`: Base `moved`; Conflict check `none`; Merged result
      `not checked: <reason>`.
-   - Exit 0, `shared:` lines, no single result: Base `moved`; Conflict check `none`; Merged result
-     `not checked: the prover gave no single result`.
    - Exit 3, with or without `shared:` lines: Base `moved`; Conflict check `skipped: <the stderr version line>`;
      Merged result `not checked: the conflict check was skipped`.
    - Exit 2, or any other exit: Base `could not be checked: <stderr line>`; Conflict check
      `could not run: <stderr line>`; Merged result `not checked: the base could not be checked`.
 
-6. **Save and show.** Report file: `.tasks/<slug>/pr.md`. Make the description alone (everything after the `---`
-   line) from that saved file with a command, not from the reply:
-   `sed '1,/^---$/d' .tasks/<slug>/pr.md > .tasks/<slug>/pr-body.md`.
+6. **Save and show.** Report file: `.tasks/<slug>/pr.md`. Check it with `quorum-report-check pr .tasks/<slug>/pr.md`.
+   Make the description alone (everything after the `---` line) from that saved file with a command, not from the
+   reply: `sed '1,/^---$/d' .tasks/<slug>/pr.md > .tasks/<slug>/pr-body.md`.
    Check that both are there and not empty (`test -s .tasks/<slug>/pr.md`, then `test -s .tasks/<slug>/pr-body.md`)
-   before going on. An empty `pr-body.md` means the saved reply has no line that is `---` alone (a trailing space,
-   or no such line): don't go on with an empty description, since `gh pr create --body-file` would open a PR without
-   one. Ask the PR writer again for its format, with `---` alone on the line before the description (remove `pr.md` and
-   `pr.md.from-reply` first, as **Reports.** says), and run the command again. Show the reply.
+   before going on. An empty `pr-body.md` means the saved reply has no line that is `---` alone (a trailing space or
+   a carriage return, or no such line): don't go on with an empty description, since `gh pr create --body-file`
+   would open a PR without one. A report that fails the check, or an empty `pr-body.md`, is a failed report: try
+   once more as **Reports.** says (remove `pr.md` and `pr.md.from-reply`, start the PR writer anew with the same
+   prompt, then check it and run the command again). A second failure stops `/quorum:pr-draft`: say which check
+   failed and show the line the helper printed, or that `pr-body.md` is empty. Show the hand-back: the `Title:` line
+   and the path.
 7. **Next steps for the user,** without running them:
-   - If commits are listed under "Drop before merging", give the exact command to remove them (for example
-     `git rebase --onto <sha> <sha>^`, or an interactive rebase they run themselves), and say to rerun the fast
-     checks afterwards.
+   - If commits are listed under "Drop before merging" (take them from the file:
+     `sed -n '/^Drop before merging:/,/^---$/p' .tasks/<slug>/pr.md`), give the exact command to remove them (for
+     example `git rebase --onto <sha> <sha>^`, or an interactive rebase they run themselves), and say to rerun the
+     fast checks afterwards.
    - The push and create commands that fit the repo (for example `git push -u origin <branch>` and
      `gh pr create --title "<title>" --body-file .tasks/<slug>/pr-body.md`). When `gh pr create` runs in this
      session, Quorum records the new PR's URL as the task's `pr`. If they open it another way, give

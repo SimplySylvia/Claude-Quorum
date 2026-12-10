@@ -101,8 +101,10 @@
 - **Secrets stay out.** In every session, a hook blocks reading `.env` and other credential files, and blocks a
   commit whose new lines look like a key or token. It names the file, line, and kind, never the value. A fake value
   in a test passes with `quorum: allow-secret` on its line. The `secret_guard` option turns it off.
-- **No silent reviewers.** A reviewer that returns nothing, or a reply without a summary, is rerun once. If it fails
-  again, the round stops instead of converging without it.
+- **No unchecked reports.** Every report a step waits for is checked with `quorum-report-check`, for the format its
+  kind needs ([the report check](reference.md#report-check)). A report that fails is asked for once more: the agent
+  is started anew, while the builder and a revising planner are asked again without a new start. A second failure
+  stops the step instead of going on without it. The early blind run marks itself blocked instead.
 - **Findings stay on the change.** Before the voter, `quorum-findings scope` drops findings on lines the diff
   doesn't change, or on a line with a lint-ignore comment that the diff did not add or change. It keeps
   `[PRE-EXISTING]` ones, and says why for each drop.

@@ -204,7 +204,7 @@ fi
 {
   echo "BLOCKED: Project verification checks failed. Fix all failing tests, typechecks, and linters and output the passing proof before finishing."
   echo "Find the root cause first (the quorum:debugging skill): reproduce the failure, read the whole error, and check what changed. Don't weaken a check to make it pass."
-  echo "After fixing, restate your full report (what you changed, your commits, and the passing check output): your next reply replaces your previous one."
+  echo "After fixing, if your prompt ended with a Report file: line, Write your whole report (what you changed, your commits, and the passing check output) to that file again, then hand back one line as before. Otherwise restate your full report: your next reply replaces your previous one."
   echo "Failure $blocks of $MAX_BLOCKS in a row for task '$task'. Last 50 lines of .claude/hooks/verify-completion.sh:"
   tail -n 50 "$out"
 } >&2

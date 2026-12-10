@@ -13,19 +13,24 @@ obvious. You read the code to understand the request and reproduce the problem; 
 goes through the stages: they're what proves it. In a `/quorum:run` session, a hook blocks source edits until the
 build starts.
 
-**Reports.** Where a step says `Report file: <path>`, the agent writes its report to that path itself, so you don't
-retype it. Before you start the agent, and before you ask it again, `rm -f <path> <path>.from-reply`. Make
-`Report file: <path>` the last line of its prompt, on a line of its own with nothing before it and the path bare (no
-backticks or quotes, and no `//`); the path is the relative one you would save to yourself, under `.tasks/` of the
-folder you work in (the main working tree, or the task's own worktree). Just before it, on a line of its own, put
-these words as they are: "Write your full report with the Write tool to the file named on the next line, then reply
-with the same report, with no note about the file and no code fence around the whole report." The two lines go
+**Reports.** Where a step says `Report file: <path>`, the agent writes its full report to that path itself and hands
+back one line, so you don't retype it. Before you start the agent, and before you ask it again, `rm -f <path>
+<path>.from-reply`. Make `Report file: <path>` the last line of its prompt, on a line of its own with nothing before
+it and the path bare (no backticks or quotes, and no `//`); the path is the relative one you would save to yourself,
+under `.tasks/` of the folder you work in (the main working tree, or the task's own worktree). Just before it, on a
+line of its own, put these words as they are: "Write your full report with the Write tool to the file named on the
+next line, then reply with one line: your report's status line, then ` · ` and that path." The two lines go
 together: a step that names a prompt's `Report file:` line means both. If the agent stops without writing the file,
-a hook asks it once to write it, and then saves its reply there with an empty `<path>.from-reply` beside it. That
-can take a second or two after the report reaches you, so when the agent has handed back, wait for the file to be
-there and not empty: check `test -s <path>` about once a second, for up to 10 seconds. If it still isn't (an older
-Claude Code, or the hook is off), save the reply verbatim to that path yourself. To ask an agent again without
-starting it anew, do it the same way: remove both files first, then wait.
+a hook asks it once to write it, and then saves its reply there with an empty `<path>.from-reply` beside it. When
+the agent has handed back, wait for the file to be there and not empty: check `test -s <path>` about once a second,
+for up to 10 seconds. Then run `quorum-report-check <kind> <path>` with the kind the step names; a file still
+missing fails it. On a failure, try once more: `rm -f <path> <path>.from-reply` and start the agent anew with the
+same prompt (a step that starts the builder or the planner says how it asks again instead), then wait and check
+again. A second failure stops the step: say which report failed and show the line the helper printed, unless the
+step says how it goes on. To ask an agent again without starting it anew, do it the same way: remove both files
+first, then wait. Outside a user gate, show the hand-back (the status line and the path), not the file, and take
+what the step decides on from the file with helpers and greps. If a reply is not one line holding ` · `, show the
+file's status line (its first line, or the `Result:` line of a proof or a blind report) and the path in its place.
 
 `<arguments>` may also contain `--yes` (only when the user typed it): then accept your proposed slug, tier, and
 spec without asking, and say what you chose.
@@ -158,7 +163,9 @@ LOW only with `--research`. `--no-research` skips it, and so does the fast path 
    > `CLAUDE.md` and `REVIEW.md` first, and `.tasks/<slug>/history.md` if it has anything: what went wrong in this
    > repo before.
 
-3. Report file: `.tasks/<slug>/research.md`. Show the user the options and the recommendation, and
+3. Report file: `.tasks/<slug>/research.md`. Check it with
+   `quorum-report-check research .tasks/<slug>/research.md`, once more on a failure, as **Reports.** says. This is a
+   gate: show the user the file in full, with the options and the recommendation, and
    ask which approach the spec should take, as a grilling round: the approach (the recommendation first), plus each
    item under the research's **Assumptions to confirm**, each with what you'd assume. A confirmed assumption can
    become a requirement or an edge case; one the user rejects or leaves open never goes into the spec as fact.
@@ -221,7 +228,10 @@ LOW only with `--research`. `--no-research` skips it, and so does the fast path 
    > `.tasks/<slug>/decisions.md` if they exist.
 
 3. Report file: `.tasks/<slug>/spec-review/feasibility.md` for the Feasibility Critic, and
-   Report file: `.tasks/<slug>/spec-review/improver.md` for the Spec Improver.
+   Report file: `.tasks/<slug>/spec-review/improver.md` for the Spec Improver. Check each with
+   `quorum-report-check review .tasks/<slug>/spec-review/feasibility.md` and
+   `quorum-report-check review .tasks/<slug>/spec-review/improver.md`, starting a reviewer whose file fails once
+   more with the same prompt, as **Reports.** says; a second failure stops the spec review, naming the reviewer.
 4. Fix every `[IMPORTANT]` in `rd.md` or `eval.md`, or ask the user about any you think is wrong. Apply the
    `[NIT]` suggestions you agree with. A finding only the user can settle (what a requirement should mean, whether
    something is in scope, a trade-off between two requirements) goes to them as one grilling round, with each

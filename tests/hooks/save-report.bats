@@ -420,6 +420,9 @@ old() { [ -e "$1" ] || : > "$1"; touch -d "2020-01-01T$2Z" "$1"; }
   reason=$(printf '%s' "$output" | jq -r '.reason')
   [[ "$reason" == *".tasks/x/out.md"* ]] || return 1
   [[ "$reason" == *"Write tool"* ]] || return 1
+  # It asks for the one-line hand-back, not the report again.
+  [[ "$reason" == *"reply with one line: your report's status line, then \` · \` and that path"* ]] || return 1
+  [[ "$reason" != *"same report"* ]] || return 1
   [ -z "$(written)" ]
   control
 }

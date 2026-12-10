@@ -35,19 +35,24 @@ set: use its default.
 `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/models.md` says. A map has no `state.md`, so record nothing there: only
 `quorum-config` remembers the choice. The researchers run on the session's model.
 
-**Reports.** Where a step says `Report file: <path>`, the agent writes its report to that path itself, so you don't
-retype it. Before you start the agent, and before you ask it again, `rm -f <path> <path>.from-reply`. Make
-`Report file: <path>` the last line of its prompt, on a line of its own with nothing before it and the path bare (no
-backticks or quotes, and no `//`); the path is the relative one you would save to yourself, under `.tasks/` of the
-folder you work in (the main working tree, or the task's own worktree). Just before it, on a line of its own, put
-these words as they are: "Write your full report with the Write tool to the file named on the next line, then reply
-with the same report, with no note about the file and no code fence around the whole report." The two lines go
+**Reports.** Where a step says `Report file: <path>`, the agent writes its full report to that path itself and hands
+back one line, so you don't retype it. Before you start the agent, and before you ask it again, `rm -f <path>
+<path>.from-reply`. Make `Report file: <path>` the last line of its prompt, on a line of its own with nothing before
+it and the path bare (no backticks or quotes, and no `//`); the path is the relative one you would save to yourself,
+under `.tasks/` of the folder you work in (the main working tree, or the task's own worktree). Just before it, on a
+line of its own, put these words as they are: "Write your full report with the Write tool to the file named on the
+next line, then reply with one line: your report's status line, then ` · ` and that path." The two lines go
 together: a step that names a prompt's `Report file:` line means both. If the agent stops without writing the file,
-a hook asks it once to write it, and then saves its reply there with an empty `<path>.from-reply` beside it. That
-can take a second or two after the report reaches you, so when the agent has handed back, wait for the file to be
-there and not empty: check `test -s <path>` about once a second, for up to 10 seconds. If it still isn't (an older
-Claude Code, or the hook is off), save the reply verbatim to that path yourself. To ask an agent again without
-starting it anew, do it the same way: remove both files first, then wait.
+a hook asks it once to write it, and then saves its reply there with an empty `<path>.from-reply` beside it. When
+the agent has handed back, wait for the file to be there and not empty: check `test -s <path>` about once a second,
+for up to 10 seconds. Then run `quorum-report-check <kind> <path>` with the kind the step names; a file still
+missing fails it. On a failure, try once more: `rm -f <path> <path>.from-reply` and start the agent anew with the
+same prompt (a step that starts the builder or the planner says how it asks again instead), then wait and check
+again. A second failure stops the step: say which report failed and show the line the helper printed, unless the
+step says how it goes on. To ask an agent again without starting it anew, do it the same way: remove both files
+first, then wait. Outside a user gate, show the hand-back (the status line and the path), not the file, and take
+what the step decides on from the file with helpers and greps. If a reply is not one line holding ` · `, show the
+file's status line (its first line, or the `Result:` line of a proof or a blind report) and the path in its place.
 
 **Agents on the map.** Quorum's agents back up each decision, and none of them makes it:
 
@@ -137,7 +142,8 @@ When research only lays out options, the choice between them is a `grilling` tic
      > question for this repo: what's true, the options, and which you'd recommend. Use public sources and the repo
      > only; nothing private in a query.
 
-     Report file: `.tasks/map-<slug>/research/<NN>.md`, one per ticket.
+     Report file: `.tasks/map-<slug>/research/<NN>.md`, one per ticket. Check each with
+     `quorum-report-check research .tasks/map-<slug>/research/<NN>.md`, once more on a failure, as **Reports.** says.
    - **Each deep one,** after those have started: read `<plugin root>/skills/research/steps.md` and follow it with
      `<research dir>` = `.tasks/map-<slug>/research-<NN>/`, the ticket's question, and effort `quick` (`standard`
      when security rests on it). Its claims are checked against their sources, and its one gate asks you to approve
@@ -168,8 +174,10 @@ When research only lays out options, the choice between them is a `grilling` tic
      > Facts for a decision. Map `<slug>`, ticket <NN>: <the question>. The destination: <one line>. Read
      > `CLAUDE.md` first. Use public sources and the repo only; nothing private in a query.
 
-     Report file: `.tasks/map-<slug>/research/<NN>-facts.md`. A question about priorities, scope, or
-     what users want skips this. Then grill depth-first on this ticket's question only, as
+     Report file: `.tasks/map-<slug>/research/<NN>-facts.md`. Check it with
+     `quorum-report-check facts .tasks/map-<slug>/research/<NN>-facts.md`, once more on a failure, as **Reports.**
+     says. A question about priorities, scope, or what users want skips this. Then grill depth-first on this
+     ticket's question only, as
      `${CLAUDE_PLUGIN_ROOT}/skills/grilling/SKILL.md` says, citing the facts: questions that don't wait on them can
      go first. When you have the decision, [check it](#check-a-decision), then resolve with `user`, the decision as
      the gist, and in the answer the decision, the reasons, what it rules out, and the facts file if there is one.
@@ -206,7 +214,9 @@ Before a `grilling` or `prototype` ticket's decision is recorded, have it checke
    > Mode: decision. Persona: Feasibility Critic. Map `<slug>`, ticket <NN>. Check the decision in
    > `.tasks/map-<slug>/review/<NN>-decision.md` against the code and `.tasks/map-<slug>/map.md`.
 
-   Report file: `.tasks/map-<slug>/review/<NN>-feasibility.md`.
+   Report file: `.tasks/map-<slug>/review/<NN>-feasibility.md`. Check it with
+   `quorum-report-check review .tasks/map-<slug>/review/<NN>-feasibility.md`, once more on a failure, as
+   **Reports.** says; a second failure stops before the decision is recorded.
 3. If it reports an `[IMPORTANT]`, take each to the user as one grilling round, with the change you recommend: keep
    the decision as it is, change it, or reopen an earlier decision it contradicts ([Revise a
    decision](#revise-a-decision)). Apply the `[NIT]`s you agree with to the wording. The user's answer is final: you
@@ -260,7 +270,10 @@ The map is cleared: every ticket is resolved or out of scope, and nothing is lef
    > task starts. Read `CLAUDE.md`, `REVIEW.md`, and `.tasks/map-<slug>/map.md` first.
 
    Report file: `.tasks/map-<slug>/tasks-review/round-<N>/<file>`, one per reviewer, with `<file>` from the table.
-   When all are saved, make `candidates.md` in that folder from the saved files with a command, not from the replies:
+   Check each with `quorum-report-check review .tasks/map-<slug>/tasks-review/round-<N>/<file>`, starting a reviewer
+   whose file fails once more with the same prompt, as **Reports.** says; a second failure stops the review, naming
+   the reviewer. When all have passed, make `candidates.md` in that folder from the saved files with a command, not
+   from the replies:
    `awk 1 <the saved files, in the table's order> > candidates.md` (`awk 1`, not `cat`: a saved report may end without a
    newline). Then start `quorum:verifier-voter` with:
 
@@ -268,7 +281,9 @@ The map is cleared: every ticket is resolved or out of scope, and nothing is lef
    > Read `REVIEW.md`, `.tasks/map-<slug>/map.md`, and `.tasks/map-<slug>/tasks.md`, check each finding against the
    > breakdown and the code it names, and vote.
 
-   Report file: `.tasks/map-<slug>/tasks-review/round-<N>/votes.md`, then `quorum-findings cap <nit_cap> votes.md > survivors.md`.
+   Report file: `.tasks/map-<slug>/tasks-review/round-<N>/votes.md`. Check it with
+   `quorum-report-check review .tasks/map-<slug>/tasks-review/round-<N>/votes.md`; a second failure stops as the
+   reviewers' does, naming the voter. Then `quorum-findings cap <nit_cap> votes.md > survivors.md`.
 4. **Grill the breakdown,** in one round: each surviving `[IMPORTANT]` with the fix you recommend, plus whether the
    granularity is right, whether each blocking edge is real, and which tasks to merge or split. Revise until the user
    approves it, and run `quorum-map check` again. If the answers changed which tasks there are or what they wait on,

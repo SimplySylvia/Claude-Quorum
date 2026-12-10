@@ -24,7 +24,8 @@ your prompt or at `.tasks/<slug>/plan.md` from an earlier round.
   the like. Never edit files, install anything, or run the app.
 - **If `git` fails with an `xcode-select` or `xcrun` error,** a sandbox is hiding the real git behind Apple's
   launcher at `/usr/bin/git`. Find one that runs (`/opt/homebrew/bin/git --version`, then `/usr/local/bin/git`)
-  and use that full path for every git command. If none runs, work from the files and say so at the top.
+  and use that full path for every git command. If none runs, work from the files and say so on the line after
+  the plan's first line.
 - **Follow the spec, and only the spec.** Every step serves a requirement in `rd.md`; nothing in the plan is a
   non-goal. If the spec can't be met as written, say so under Open questions instead of planning around it. Don't
   reopen a decision in `decisions.md`; if the code shows one can't hold, say so under Open questions.
@@ -70,11 +71,16 @@ Apply the `[NIT]`s you agree with. Keep everything else as it was, and add a `##
 end naming what changed and which finding it answers.
 
 ## Reply
-Reply with the complete plan in the template's format and nothing else, so it can be saved as `plan.md` as is.
+Reply with the complete plan: first the line `Plan: <n> steps`, where `<n>` is the number of steps under the plan's
+`## Steps`, then the plan in the template's format and nothing else, so it can be saved as `plan.md` as is.
 Keep it as short as it can be while still concrete: no code beyond a signature or a one-line example.
 
 ## Report file
 When your prompt ends with a line `Report file: <path>`, Write your full report to that path with the Write tool
 before you stop, even where the rules above say you write no files: that file is yours. A revision writes the whole
-file again. Then reply with the same report, with no note about the file and no code fence around the whole report.
-If you stop without writing it, a hook may ask you to, and then saves your reply there.
+file again. Then reply with the hand-back only: one line, your report's status line (its first line), then ` · ` and
+the path as your prompt gave it, with nothing before or after it and no code fence. Whenever a Report file is given,
+the hand-back replaces every reply form above ("Reply with the complete plan", "Reply with exactly these sections",
+"Your final reply is the only thing the caller sees"): the file holds the full report. With no `Report file:` line,
+reply with your full report as the rules above say. If you stop without writing the file, a hook may ask you to, and
+then saves your reply there.

@@ -249,10 +249,13 @@ proof_state() { # label [tip]
   local proof="$ROOT/.tasks/$task/proof-final.md" result rev head code="" unmet
   PROOF_RC=1; PROOF_WHY=""; PROOF_HEAD=""; PROOF_CODE=""
   if [ ! -f "$proof" ]; then
-    PROOF_WHY="can't set $1 without .tasks/$task/proof-final.md: run quorum:prover on every eval.md row and save its reply there"; return 0
+    PROOF_WHY="can't set $1 without .tasks/$task/proof-final.md: run quorum:prover on every eval.md row"
+    PROOF_WHY="$PROOF_WHY with Report file .tasks/$task/proof-final.md"; return 0
   fi
   result=$(sed -n 's/^Result:[[:space:]]*//p' "$proof" | head -n 1)
-  if [ -z "$result" ]; then PROOF_WHY="proof-final.md has no \"Result:\" line; save the prover's reply verbatim"; return 0; fi
+  if [ -z "$result" ]; then
+    PROOF_WHY="proof-final.md has no \"Result:\" line; run the prover again with that Report file"; return 0
+  fi
   case "$result" in *FAIL*) PROOF_WHY="proof-final.md says \"Result: $result\"; fix the failures and run the prover again before $1"; return 0 ;; esac
   rev=$(sed -n 's/^Proof:.* at \([0-9a-fA-F]\{7,40\}\).*/\1/p' "$proof" | head -n 1)
   if [ -z "$rev" ]; then PROOF_WHY="proof-final.md doesn't name the commit it ran at (\"Proof: <slug> at <sha>\"); run the prover again"; return 0; fi

@@ -176,8 +176,12 @@ changes the status except `set status MERGED` after a passing check, and Quorum 
      how to check it out (`git -C <main> switch <branch>`) and stop. Start `quorum:prover` with the final-proof
      prompt, as `<plugin root>/skills/pr-draft/steps.md` step 3 does, with the base commit
      `git merge-base <branch> <default>` (`quorum-state --task <slug> get base_sha` when that fails); Report file:
-     `.tasks/<slug>/proof-final.md`, and show it. Then call `quorum-branch merge` once more, as above. If that call
-     refuses, exit 4 included, show its stderr line, keep the status, and stop: never re-prove twice.
+     `.tasks/<slug>/proof-final.md`; check it with `quorum-report-check proof .tasks/<slug>/proof-final.md` (once
+     more on a failure, then stop), and show its `Result:` line and the path. Starting the prover once more because
+     its report failed that check is part of this one re-proof, not a second one; a second failure of the check
+     shows the line the helper printed, keeps the status, and stops. Then call `quorum-branch merge` once more, as
+     above. If that call refuses, exit 4 included, show its stderr line, keep the status, and stop: never re-prove
+     twice.
    - **Any other refusal:** show the stderr line and what fixes it, then stop. 1: what the line names (an argument,
      the task, a failed switch, or a `busy` that couldn't answer). 2: the task isn't finished. 3: no local default
      branch (`origin/HEAD`, `main` or `master`); create or fetch one. 5: the main working tree is busy with another
@@ -229,8 +233,8 @@ changes the status except `set status MERGED` after a passing check, and Quorum 
   the status didn't change (a precondition failed): then stop the run, say why, and what fixes it, and run
   `quorum-run leave` (section 4).
 - **Keep the chat short.** Agents' reports go to the files the steps name: each agent writes its own, the hook
-  asks once and then saves its reply with a `.from-reply` marker, and you save one by hand only where a step finds
-  its file missing. In the chat, show a
+  asks once and then saves its reply with a `.from-reply` marker, and each step checks the file with
+  `quorum-report-check`, starting the agent once more when it fails. In the chat, show a
   gate's content in full (the research options, the spec review, the plan, the summary before human review), and
   for everything else one line per stage: what ran and its result, for example
   `▸ Review round 1: 1 IMPORTANT kept (Unescaped CSV fields) → builder`.

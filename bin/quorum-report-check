@@ -1,0 +1,281 @@
+#!/usr/bin/env bash
+# Check that an agent's saved report is well formed for its kind, before a step relies on it.
+#
+#   quorum-report-check KIND FILE
+#
+# Exits 0 when FILE is a well-formed report of KIND; 1 with one stderr line, "quorum-report-check: FILE: <the first
+# thing wrong>", when it isn't; 2 with a reason and a usage line naming every kind for an empty KIND, a usage error
+# or an unknown kind (naming a near match when there is one), or with the kinds and what each kind's report needs for
+# no arguments. -h or --help prints the kinds and what each kind's report needs on stdout and exits 0.
+#
+# Before any kind's own checks, FILE fails when it's missing, empty (no non-blank line), or a bare hand-back: one
+# non-blank line, "<status line> · <path>", whose path's last segment is FILE's own name. A FILE.from-reply marker
+# beside it is never read: a saved reply passes when its content does. CRLF line endings, a leading UTF-8 byte-order
+# mark and a missing final newline read the same as a plain file. Bash 3.2 compatible.
+set -uo pipefail
+export LC_ALL=C
+
+HERE=$(cd "$(dirname "$0")" && pwd)
+SEP=$(printf ' \302\267 ')
+
+kinds_table() {
+  cat <<'EOF'
+usage: quorum-report-check KIND FILE
+Exits 0 when FILE is a well-formed report of KIND, 1 with one line on stderr when it isn't,
+and 2 for no arguments, a usage error or an unknown kind. KIND is one of:
+  review       code-reviewer, pattern-auditor, docs-auditor, a11y-auditor, security-reviewer, spec-reviewer,
+               verifier-voter
+  review-live  a11y-auditor in live mode (the blind test)
+  proof        prover
+  merged-base  prover (merged-base check)
+  blind        blind-user
+  triage       friction-triager
+  verify       source-verifier
+  pr           pr-writer
+  research     researcher (report mode)
+  facts        researcher (facts mode)
+  plan         planner
+  build        builder
+EOF
+}
+needs_table() {
+  cat <<'EOF'
+KIND is lower case, as written above. What each kind's FILE needs: its first line in the form shown, then the
+other lines named, each at the start of a line, anywhere after it:
+  review       first "Summary: <i> IMPORTANT, <n> NIT, <p> PRE-EXISTING" (a final "." may follow), with counts
+               equal to the findings, or "Summary: 0 issues found." and no finding. Only a line starting
+               "[IMPORTANT]", "[NIT]" or "[PRE-EXISTING]" is a finding; each cites <file>:<line> after its tag, and
+               an [IMPORTANT] one ends its line with " — Pattern Category: <name>"
+               (a plain "-" in place of the "—" passes too):
+                 [IMPORTANT] <file>:<line> — Pattern Category: <name>
+  review-live  as review, but a finding may cite a URL and a selector in place of <file>:<line>
+  proof        first "Proof: <slug> at <sha>"; a "Result:" line, a "|" table row, a "Working tree unchanged:" line
+  merged-base  first "Merged-base check: PASS", "FAIL" or "NOT CHECKED (<reason>)", and no second such line
+  blind        first "Goal: <the goal>"; "Result: REACHED" or "Result: NOT REACHED", "Blockers:", "Friction:",
+               "Steps:"
+  triage       first "Triage: <slug>, <n> friction items"; "CAUSED:", "RELATED:", "DATA-GAP:", "UNRELATED:",
+               "Follow-up drafts:"
+  verify       first "Checked: <n> claims"; a "| Claim | Verdict |" table header
+  pr           first "Title: <title>"; "Drop before merging:", and a "---" line with text after it
+  research     first "Research: recommends <option>"; "Question:", "Options:", "Recommendation:", "Sources"
+  facts        first "Facts: <n> facts, <u> unknowns"; "Question:", "What the code does today:"
+  plan         first "Plan: <n> steps", <n> equal to the numbered lines under "## Steps"
+  build        first "Built: <n> commits, last <short sha>; Not verified: <the item>", with its "; Not verified:"
+Every kind fails a missing or empty FILE, and a bare hand-back: one line, "<status line> · <path>", saved in place
+of the report.
+EOF
+}
+usage() {
+  echo "quorum-report-check: $*" >&2
+  echo "usage: quorum-report-check KIND FILE, where KIND is review, review-live, proof, merged-base, blind, triage," \
+    "verify, pr, research, facts, plan or build (lower case)" >&2
+  exit 2
+}
+# near_kind WORD: the kind WORD most likely meant, if any. A kind equal to WORD in lower case wins; otherwise the
+# first kind at the least edit distance (a swap of two neighbours counting as one edit), when that is at most 2 and
+# under half WORD's length.
+near_kind() {
+  printf '%s\n' "$1" |
+    awk -v kinds="review review-live proof merged-base blind triage verify pr research facts plan build" '
+    function dist(a, b,   i, j, la, lb, c, v) {
+      la = length(a); lb = length(b)
+      for (i = 0; i <= la; i++) d[i, 0] = i
+      for (j = 0; j <= lb; j++) d[0, j] = j
+      for (i = 1; i <= la; i++) for (j = 1; j <= lb; j++) {
+        c = (substr(a, i, 1) != substr(b, j, 1))
+        v = d[i - 1, j] + 1
+        if (d[i, j - 1] + 1 < v) v = d[i, j - 1] + 1
+        if (d[i - 1, j - 1] + c < v) v = d[i - 1, j - 1] + c
+        if (i > 1 && j > 1 && substr(a, i, 1) == substr(b, j - 1, 1) && substr(a, i - 1, 1) == substr(b, j, 1) &&
+          d[i - 2, j - 2] + 1 < v) v = d[i - 2, j - 2] + 1
+        d[i, j] = v
+      }
+      return d[la, lb]
+    }
+    {
+      w = tolower($0); n = split(kinds, k, " ")
+      for (x = 1; x <= n; x++) if (k[x] == w) { print k[x]; exit }
+      best = ""; bd = 3
+      for (x = 1; x <= n; x++) { v = dist(w, k[x]); if (v < bd) { bd = v; best = k[x] } }
+      if (best != "" && 2 * bd < length(w)) print best
+    }'
+}
+
+if [ $# -eq 0 ]; then
+  echo "quorum-report-check: no arguments" >&2
+  kinds_table >&2
+  needs_table >&2
+  exit 2
+fi
+for a in "$@"; do
+  case "$a" in -h|--help) kinds_table; needs_table; exit 0 ;; esac
+done
+for a in "$@"; do
+  case "$a" in -*) usage "unknown option: $a" ;; esac
+done
+if [ $# -ne 2 ]; then
+  if [ $# -eq 1 ]; then usage "expected KIND FILE, got 1 argument"; fi
+  usage "expected KIND FILE, got $# arguments"
+fi
+KIND=$1
+FILE=$2
+[ -n "$KIND" ] || usage "no kind given"
+case "$KIND" in
+  review|review-live|proof|merged-base|blind|triage|verify|pr|research|facts|plan|build) ;;
+  *)
+    near=$(near_kind "$KIND")
+    if [ -z "$near" ]; then usage "unknown kind: $KIND"
+    elif [ "$(printf '%s' "$KIND" | tr '[:upper:]' '[:lower:]')" = "$near" ]; then
+      usage "unknown kind: $KIND (did you mean $near? kinds are lower case)"
+    else usage "unknown kind: $KIND (did you mean $near?)"; fi ;;
+esac
+
+bad() { echo "quorum-report-check: $FILE: $*" >&2; exit 1; }
+
+[ -n "$FILE" ] || { echo "quorum-report-check: no file given" >&2; exit 1; }
+[ -f "$FILE" ] || bad "no such file"
+
+# The scratch copy sits beside the report, whose folder was just written to: Claude Code's Bash sandbox can block the
+# system temp dir.
+TMP=""
+trap 'rm -f "$TMP"' EXIT
+dir=$(dirname -- "$FILE")
+TMP=$(mktemp "$dir/.quorum-report-check.XXXXXX") || bad "can't make a temporary file in $dir"
+awk -v bom="$(printf '\357\273\277')" 'NR == 1 && index($0, bom) == 1 { $0 = substr($0, 4) } { sub(/\r$/, "") } 1' \
+  "$FILE" > "$TMP" || bad "can't read the file"
+
+grep -q '[^[:space:]]' "$TMP" || bad "empty"
+
+# A bare hand-back: the only non-blank line holds SEP, and the text after the last SEP (trimmed, one trailing "."
+# dropped, surrounding backticks or quotes dropped, \ read as /) ends with this file's name.
+name=${FILE//\\//}
+name=${name##*/}
+if QRC_SEP=$SEP QRC_NAME=$name awk '
+  /[^[:space:]]/ { n++; line = $0 }
+  END {
+    if (n != 1) exit 1
+    sep = ENVIRON["QRC_SEP"]; p = line; found = 0
+    while ((i = index(p, sep)) > 0) { p = substr(p, i + length(sep)); found = 1 }
+    if (!found) exit 1
+    sub(/^[ \t]+/, "", p); sub(/[ \t]+$/, "", p); sub(/\.$/, "", p)
+    if (p ~ /^`.*`$/ || p ~ /^".*"$/ || p ~ /^'"'"'.*'"'"'$/) p = substr(p, 2, length(p) - 2)
+    gsub(/\\/, "/", p); sub(/.*\//, "", p)
+    exit !(p == ENVIRON["QRC_NAME"])
+  }' "$TMP"; then
+  bad "a bare hand-back (status line${SEP}path), not a report"
+fi
+
+first=$(sed -n 1p "$TMP")
+# What the first line holds, for a failure message: "it reads "<line>"", cut to 120 bytes (and back to a whole
+# UTF-8 character) with "..." after, or "it is blank".
+if ! printf '%s\n' "$first" | grep -q '[^[:space:]]'; then
+  holds="it is blank"
+elif [ "${#first}" -gt 120 ]; then
+  holds="it reads \"$(printf '%s\n' "${first:0:120}" | sed "s/$(printf '[\300-\377][\200-\277]*$')//")...\""
+else
+  holds="it reads \"$first\""
+fi
+# need_first ERE SHAPE: the first line matches ERE, or the report fails naming SHAPE and quoting the line.
+need_first() { printf '%s\n' "$first" | grep -Eq -- "$1" || bad "the first line is not \"$2\": $holds"; }
+# need ERE MESSAGE: some line matches ERE, or the report fails with MESSAGE.
+need() { grep -Eq -- "$1" "$TMP" || bad "$2"; }
+
+# summary_part LINE: which part of a first line that matches neither Summary: form is wrong.
+summary_part() {
+  local rest=$1 part re
+  case "$rest" in
+    "Summary: "*) rest=${rest#Summary: } ;;
+    *) echo "it does not start with \"Summary: \"; $holds"; return ;;
+  esac
+  case "$rest" in "0 issues found"*) echo 'no "." after "Summary: 0 issues found"'; return ;; esac
+  for part in '<i> IMPORTANT, ' '<n> NIT, ' '<p> PRE-EXISTING'; do
+    re="^[0-9]+ ${part#<?> }"
+    if [[ $rest =~ $re ]]; then rest=${rest#"${BASH_REMATCH[0]}"}
+    else echo "where \"$part\" should be, it has \"$rest\""; return; fi
+  done
+  echo "after the PRE-EXISTING count it has \"$rest\" (only a final \".\" may follow)"
+}
+
+# review and review-live: the Summary: line's counts equal the tagged findings'.
+check_summary() {
+  local i n p said
+  i=$("$HERE/quorum-findings" count IMPORTANT "$TMP")
+  n=$("$HERE/quorum-findings" count NIT "$TMP")
+  p=$("$HERE/quorum-findings" count PRE-EXISTING "$TMP")
+  local counts='[0-9]+ IMPORTANT, [0-9]+ NIT, [0-9]+ PRE-EXISTING'
+  if printf '%s\n' "$first" | grep -Eq "^Summary: ${counts}[.]?[[:space:]]*\$"; then
+    said=$(printf '%s\n' "$first" | sed -E "s/^Summary: ($counts).*/\\1/")
+  elif printf '%s\n' "$first" | grep -q '^Summary: 0 issues found\.'; then
+    said="0 issues found"
+    [ "$i$n$p" = 000 ] && return 0
+  else
+    bad "the first line is not \"Summary: <i> IMPORTANT, <n> NIT, <p> PRE-EXISTING\" or \"Summary: 0 issues found.\":" \
+      "$(summary_part "$first")"
+  fi
+  [ "$said" = "$i IMPORTANT, $n NIT, $p PRE-EXISTING" ] && return 0
+  bad "the Summary: line says $said but the file holds $i IMPORTANT, $n NIT, $p PRE-EXISTING (only lines starting" \
+    "\"[IMPORTANT]\", \"[NIT]\" or \"[PRE-EXISTING]\" count)"
+}
+
+case "$KIND" in
+  review|review-live)
+    check_summary
+    if [ "$KIND" = review ]; then
+      why=$("$HERE/quorum-findings" check "$TMP" 2>&1 >/dev/null) ||
+        bad "a finding is malformed: $(printf '%s\n' "$why" | head -n 1)"
+    fi ;;
+  proof)
+    need_first '^Proof: .+ at .+' 'Proof: <slug> at <sha>'
+    need '^Result: ' 'no "Result:" line'
+    need '^\|' 'no "|" table row'
+    need '^Working tree unchanged:' 'no "Working tree unchanged:" line' ;;
+  merged-base)
+    need_first '^Merged-base check: (PASS|FAIL|NOT CHECKED \(.+\))[[:space:]]*$' \
+      'Merged-base check: PASS, FAIL or NOT CHECKED (<reason>)'
+    [ "$(grep -c '^Merged-base check: ' "$TMP")" -eq 1 ] || bad 'more than one "Merged-base check:" line' ;;
+  blind)
+    need_first '^Goal:' 'Goal: <the goal>'
+    need '^Result: (REACHED|NOT REACHED)[[:space:]]*$' 'no "Result: REACHED" or "Result: NOT REACHED" line'
+    need '^Blockers:' 'no "Blockers:" line'
+    need '^Friction:' 'no "Friction:" line'
+    need '^Steps:' 'no "Steps:" line' ;;
+  triage)
+    need_first '^Triage:' 'Triage: <slug>, <n> friction items'
+    need '^CAUSED:' 'no "CAUSED:" line'
+    need '^RELATED:' 'no "RELATED:" line'
+    need '^DATA-GAP:' 'no "DATA-GAP:" line'
+    need '^UNRELATED:' 'no "UNRELATED:" line'
+    need '^Follow-up drafts:' 'no "Follow-up drafts:" line' ;;
+  verify)
+    need_first '^Checked: [0-9]+ claims?' 'Checked: <n> claims'
+    need '^\|[[:space:]]*Claim[[:space:]]*\|[[:space:]]*Verdict[[:space:]]*\|' \
+      'no "| Claim | Verdict |" table header' ;;
+  pr)
+    need_first '^Title: .+' 'Title: <title>'
+    need '^Drop before merging:' 'no "Drop before merging:" line'
+    need '^---$' 'no "---" line'
+    awk 'seen && /[^[:space:]]/ { ok = 1; exit } /^---$/ { seen = 1 } END { exit !ok }' "$TMP" ||
+      bad 'no text after the "---" line' ;;
+  research)
+    need_first '^Research: recommends .+' 'Research: recommends <option>'
+    need '^Question:' 'no "Question:" line'
+    need '^Options:' 'no "Options:" line'
+    need '^Recommendation:' 'no "Recommendation:" line'
+    need '^Sources' 'no "Sources" line' ;;
+  facts)
+    need_first '^Facts: ' 'Facts: <n> facts, <u> unknowns'
+    need '^Question:' 'no "Question:" line'
+    need '^What the code does today:' 'no "What the code does today:" line' ;;
+  plan)
+    need_first '^Plan: [0-9]+ steps?$' 'Plan: <n> steps'
+    said=$(printf '%s\n' "$first" | sed -E 's/^Plan: ([0-9]+).*/\1/')
+    # The numbered lines under "## Steps", as quorum-plan counts them.
+    have=$(awk '$0 == "## Steps" { on = 1; next } on && /^#{1,2}[ \t]/ { exit } on { print }' "$TMP" |
+      grep -c '^[0-9][0-9]*\.[[:space:]]')
+    [ "$said" -eq "$have" ] || bad "the first line says $said steps but \"## Steps\" holds $have" ;;
+  build)
+    need_first '^Built: ' 'Built: <n> commits, last <short sha>; Not verified: ...'
+    printf '%s\n' "$first" | grep -qF '; Not verified:' ||
+      bad "the Built: line has no \"; Not verified:\" part: $holds" ;;
+esac
+exit 0

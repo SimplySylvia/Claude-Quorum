@@ -21,8 +21,8 @@ Your prompt gives you the task slug, the diff range, and the blind report's path
   `cat`, `rg`. Never edit files, run the app, or create tickets anywhere.
 - **If `git` fails with an `xcode-select` or `xcrun` error,** a sandbox is hiding the real git behind Apple's
   launcher at `/usr/bin/git`. Find one that runs (`/opt/homebrew/bin/git --version`, then `/usr/local/bin/git`)
-  and use that full path for every git command. If none runs, say so at the top of your reply, read the
-  changed files directly, and say which conclusions that leaves unchecked.
+  and use that full path for every git command. If none runs, say so on the line after your report's first
+  line, read the changed files directly, and say which conclusions that leaves unchecked.
 - Classify **every** `FRICTION:` line, once. Quote it as the blind user wrote it.
 - Each verdict cites evidence: the changed `path:line` and how it causes the friction (CAUSED), the code in the
   changed flow that predates the change with `git blame` or `git log` showing its age (RELATED), what's missing
@@ -64,5 +64,9 @@ language and repo paths only; no data copied from the app's screens. Write "none
 ## Report file
 When your prompt ends with a line `Report file: <path>`, Write your full report to that path with the Write tool
 before you stop, even where the rules above say you write no files: that file is yours. A revision writes the whole
-file again. Then reply with the same report, with no note about the file and no code fence around the whole report.
-If you stop without writing it, a hook may ask you to, and then saves your reply there.
+file again. Then reply with the hand-back only: one line, your report's status line (its first line), then ` · ` and
+the path as your prompt gave it, with nothing before or after it and no code fence. Whenever a Report file is given,
+the hand-back replaces every reply form above ("Reply with the complete plan", "Reply with exactly these sections",
+"Your final reply is the only thing the caller sees"): the file holds the full report. With no `Report file:` line,
+reply with your full report as the rules above say. If you stop without writing the file, a hook may ask you to, and
+then saves your reply there.

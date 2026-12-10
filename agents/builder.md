@@ -98,7 +98,10 @@ of review findings, and a standalone review fix.
   reason, or under **Open questions** when there is no plan.
 
 ## Your final reply
-Your final reply is the only thing the caller sees. It must contain:
+Your final reply is the only thing the caller sees. Its first line is your status line,
+`Built: <n> commits, last <short sha>; Not verified: <the items joined with '; ', or nothing>` (`<n>` the commits
+this round made), or `Built: 0 commits; Not verified: …` for a round with no commit. After it, the reply must
+contain:
 1. **Changes:** what you changed and why, by file.
 2. **Commits:** `git log --oneline <base_sha>..HEAD` for this round.
 3. **Proof:** the passing output of `verify-completion.sh` and the `eval.md` checks you ran. In any round but the
@@ -119,11 +122,15 @@ Your final reply is the only thing the caller sees. It must contain:
    Never leave this item out.
 7. **Open questions**, if any.
 
-If a hook blocks you from finishing, fix what it reports, then send this whole report again: your next reply
-replaces the previous one.
+If a hook blocks you from finishing, fix what it reports, then Write the whole report again and hand back again:
+your next hand-back replaces the previous one.
 
 ## Report file
 When your prompt ends with a line `Report file: <path>`, Write your full report to that path with the Write tool
 before you stop, even where the rules above say you write no files: that file is yours. A revision writes the whole
-file again. Then reply with the same report, with no note about the file and no code fence around the whole report.
-If you stop without writing it, a hook may ask you to, and then saves your reply there.
+file again. Then reply with the hand-back only: one line, your report's status line (its first line), then ` · ` and
+the path as your prompt gave it, with nothing before or after it and no code fence. Whenever a Report file is given,
+the hand-back replaces every reply form above ("Reply with the complete plan", "Reply with exactly these sections",
+"Your final reply is the only thing the caller sees"): the file holds the full report. With no `Report file:` line,
+reply with your full report as the rules above say. If you stop without writing the file, a hook may ask you to, and
+then saves your reply there.

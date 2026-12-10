@@ -84,7 +84,7 @@ REPORT_FILES="skills/spec-and-eval/steps.md skills/plan/steps.md skills/build/st
 skills/blind-test/steps.md skills/pr-draft/steps.md skills/research/steps.md skills/review/SKILL.md skills/map/SKILL.md"
 
 # The line a prompt carries just before its `Report file:` line.
-REPORT_NOTE="Write your full report with the Write tool to the file named on the next line, then reply with the same report, with no note about the file and no code fence around the whole report."
+REPORT_NOTE="Write your full report with the Write tool to the file named on the next line, then reply with one line: your report's status line, then \` · \` and that path."
 
 # The **Reports.** paragraph of a file, as one line.
 reports_rule() {
@@ -105,10 +105,11 @@ reports_sites() {
 skills/spec-and-eval/steps.md|Report file: `.tasks/<slug>/research.md`
 skills/spec-and-eval/steps.md|Report file: `.tasks/<slug>/spec-review/feasibility.md`
 skills/spec-and-eval/steps.md|Report file: `.tasks/<slug>/spec-review/improver.md`
-skills/plan/steps.md|Report file: `.tasks/<slug>/plan.md`. Then `quorum-validate
+skills/plan/steps.md|Report file: `.tasks/<slug>/plan.md`
 skills/plan/steps.md|Report file: `.tasks/<slug>/plan-review/round-<N>/<file>`
 skills/plan/steps.md|Report file: `.tasks/<slug>/plan-review/round-<N>/votes.md`
 skills/build/steps.md|Report file: `.tasks/<slug>/proof-build.md`
+skills/build/steps.md|Report file: `.tasks/<slug>/build-report.md`
 skills/review-loop/steps.md|Report file: `.tasks/<slug>/review/round-<N>/<file>`
 skills/review-loop/steps.md|Report file: `.tasks/<slug>/review/round-<N>/votes.md`
 skills/review-loop/steps.md|Report file: `.tasks/<slug>/review/builder.md`
@@ -126,6 +127,7 @@ skills/pr-draft/steps.md|Report file: `.tasks/<slug>/pr.md`
 skills/research/steps.md|Report file: `<research dir>/research/verify.md`
 skills/review/SKILL.md|Report file: `.tasks/<id>/run-<N>/<file>`
 skills/review/SKILL.md|Report file: `.tasks/<id>/run-<N>/votes.md`
+skills/review/SKILL.md|Report file: `.tasks/<id>/fix-report.md`
 skills/map/SKILL.md|Report file: `.tasks/map-<slug>/research/<NN>.md`
 skills/map/SKILL.md|Report file: `.tasks/map-<slug>/research/<NN>-facts.md`
 skills/map/SKILL.md|Report file: `.tasks/map-<slug>/review/<NN>-feasibility.md`
@@ -142,17 +144,19 @@ SITES
   done
 }
 
-@test "the nine files give the same Reports rule: remove the file, name it last, wait up to 10 seconds, then save by hand" {
+@test "the nine files give the same Reports rule: remove the file, name it last, wait up to 10 seconds, then check it" {
   first=$(reports_rule skills/spec-and-eval/steps.md)
   [ -n "$first" ]
   for want in 'Where a step says `Report file: <path>`' \
     'Before you start the agent, and before you ask it again, `rm -f <path> <path>.from-reply`' \
     'asks it once' '`<path>.from-reply`' 'the last line of its prompt' 'no backticks or quotes' '`test -s <path>`' \
-    'about once a second, for up to 10 seconds' 'save the reply verbatim to that path yourself'; do
+    'about once a second, for up to 10 seconds' 'quorum-report-check <kind> <path>' 'try once more' \
+    'A second failure stops the step' 'If a reply is not one line holding'; do
     [[ "$first" == *"$want"* ]] || { echo "the rule doesn't say: $want"; return 1; }
   done
   # The agent is told the line is not its to act on: a line it puts just before, the same words in every prompt.
-  for want in 'Just before it, on a line of its own, put these words as they are' "$REPORT_NOTE"     'a step that names a prompt'"'"'s `Report file:` line means both'; do
+  [[ "$REPORT_NOTE" == *"reply with one line"* ]]
+  for want in 'Just before it, on a line of its own, put these words as they are' "$REPORT_NOTE" 'a step that names a prompt'"'"'s `Report file:` line means both'; do
     [[ "$first" == *"$want"* ]] || { echo "the rule doesn't say: $want"; return 1; }
   done
   for f in $REPORT_FILES; do
@@ -166,29 +170,50 @@ SITES
   grep -qF 'rm -f <path> <path>.from-reply <path>.last-stop' "$REPO_ROOT/skills/review-loop/steps.md"
 }
 
-@test "every agent definition says to Write its full report to the Report file, then reply with the same report" {
-  # One section, the same words in each: the agent writes the file with its Write tool, and a hook saves its reply
-  # there only when it stops without writing it.
-  section_of() { awk '/^## Report file$/ { f = 1; next } f && /^## / { exit } f' "$1" | tr '
-' ' ' | tr -s ' ' | sed 's/^ //; s/ $//'; }
+@test "every agent definition says to Write its full report to the Report file, then hand back one line" {
+  # One section, the same words in each: the agent writes the file with its Write tool and hands back its status
+  # line and the path; a hook saves its reply there only when it stops without writing it.
+  section_of() { awk '/^## Report file$/ { f = 1; next } f && /^## / { exit } f' "$1" | tr '\n' ' ' | tr -s ' ' | sed 's/^ //; s/ $//'; }
   first=$(section_of "$REPO_ROOT/agents/builder.md")
-  for want in 'When your prompt ends with a line `Report file: <path>`, Write your full report to that path with the Write tool'     'writes the whole' 'reply with the same report' 'no note about the file' 'no code fence around the whole report'; do
+  for want in 'When your prompt ends with a line `Report file: <path>`, Write your full report to that path with the Write tool' \
+    'writes the whole' 'one line' ' · ' 'Write tool' 'replaces every reply form' 'With no `Report file:` line'; do
     [[ "$first" == *"$want"* ]] || { echo "agents/builder.md doesn't say: $want"; return 1; }
   done
   n=0
   for f in "$REPO_ROOT"/agents/*.md; do
     n=$((n + 1))
     [ "$(grep -c '^## Report file$' "$f")" -eq 1 ] || { echo "$f has no Report file section"; return 1; }
-    [ "$(section_of "$f")" = "$first" ] || { echo "$f words the Report file section differently"; return 1; }
+    # The prover and the blind user add which line is their status line.
+    case "${f##*/}" in
+      prover.md) extra='Your status line is your `Result:` line, not your first line; in a merged-base check it is your `Merged-base check:` line.' ;;
+      blind-user.md) extra='Your status line is your `Result:` line, not your `Goal:` line.' ;;
+      *) extra='' ;;
+    esac
+    want=$first; [ -z "$extra" ] || want="$first $extra"
+    [ "$(section_of "$f")" = "$want" ] || { echo "$f words the Report file section differently"; return 1; }
+    [ -z "$extra" ] || [[ "$(section_of "$f")" == *'`Result:` line'* ]] || { echo "$f doesn't name its Result: line"; return 1; }
     ! grep -q 'Never write that file' "$f" || { echo "$f still says Never write that file"; return 1; }
+    ! grep -q 'reply with the same report' "$f" || { echo "$f still says reply with the same report"; return 1; }
     # Nothing else in a definition has the agent write its report to a file, bar the researcher's lens file.
     if grep -n -i -E 'write (your|the) (report|reply|votes|findings) to|save (your|the) (report|reply) to' "$f" | grep -v 'to the path given'; then
       echo "$f tells the agent to write its report"; return 1
     fi
   done
   [ "$n" -eq 15 ]
-  # The prompt's line and the definitions agree.
-  [[ "$REPORT_NOTE" == *"reply with the same report"* ]]
+  # A blocked builder writes its report again and hands back again.
+  grep -qF 'Write the whole report again and hand back again' "$REPO_ROOT/agents/builder.md"
+  # The status lines of the agents whose reports had none, and the merged-base line first.
+  grep -qF 'Built: <n> commits, last <short sha>; Not verified:' "$REPO_ROOT/agents/builder.md"
+  grep -qF 'Plan: <n> steps' "$REPO_ROOT/agents/planner.md"
+  grep -qF 'Research: recommends' "$REPO_ROOT/agents/researcher.md"
+  grep -qF 'Facts: <n> facts, <u> unknowns' "$REPO_ROOT/agents/researcher.md"
+  tr '\n' ' ' < "$REPO_ROOT/agents/prover.md" | tr -s ' ' | grep -qF 'exactly one `Merged-base check:` line, as its first line'
+  # A git failure is noted on the line after the first, so the status line stays first.
+  for a in a11y-auditor code-reviewer docs-auditor friction-triager pattern-auditor pr-writer security-reviewer \
+    spec-reviewer planner; do
+    grep -qF 'on the line after' "$REPO_ROOT/agents/$a.md" || { echo "agents/$a.md doesn't say on the line after"; return 1; }
+    ! grep -n 'at the top' "$REPO_ROOT/agents/$a.md" || { echo "agents/$a.md still says at the top"; return 1; }
+  done
 }
 
 @test "a planner revising plan.md has it copied aside and compared, not removed" {
@@ -198,6 +223,13 @@ SITES
   [ "$(grep -c 'cp .tasks/<slug>/plan.md .tasks/<slug>/plan-prev.md' "$steps")" -eq 2 ]
   [ "$(grep -c 'cmp -s .tasks/<slug>/plan.md .tasks/<slug>/plan-prev.md' "$steps")" -eq 2 ]
   [ "$(grep -c 'Report file: `.tasks/<slug>/plan.md`' "$steps")" -eq 3 ]
+  # Every plan is checked; a revision that fails is put back and its marker removed before the retry and at the stop,
+  # at both sites. Counted on the file as one line, so a wrapped phrase still counts.
+  count() { tr '\n' ' ' < "$steps" | tr -s ' ' | grep -o -F -- "$1" | wc -l; }
+  [ "$(count 'quorum-report-check plan')" -ge 3 ] || { echo "quorum-report-check plan: $(count 'quorum-report-check plan')"; return 1; }
+  [ "$(count 'cp .tasks/<slug>/plan-prev.md .tasks/<slug>/plan.md')" -eq 4 ]     || { echo "the restore cp: $(count 'cp .tasks/<slug>/plan-prev.md .tasks/<slug>/plan.md')"; return 1; }
+  [ "$(count 'rm -f .tasks/<slug>/plan.md.from-reply')" -ge 6 ]     || { echo "the marker removal: $(count 'rm -f .tasks/<slug>/plan.md.from-reply')"; return 1; }
+  [ "$(count 'After a second failure, put the copy back')" -eq 2 ]     || { echo "the stop: $(count 'After a second failure, put the copy back')"; return 1; }
 }
 
 @test "files derived from a report are made from the saved file, and a bare prompt keeps its Report file line" {
@@ -209,15 +241,129 @@ SITES
   save=$(grep -n -m1 -F '**Save and show.**' "$REPO_ROOT/skills/pr-draft/steps.md" | cut -d: -f1)
   save=$(awk -v n="$save" 'NR > n && /^7\. / { exit } NR >= n' "$REPO_ROOT/skills/pr-draft/steps.md" | tr '\n' ' ' | tr -s ' ')
   for want in '`test -s .tasks/<slug>/pr.md`' '`test -s .tasks/<slug>/pr-body.md`' \
-    'An empty `pr-body.md` means the saved reply has no line that is `---` alone' "don't go on with an empty description"; do
+    'An empty `pr-body.md` means the saved reply has no line that is `---` alone' "don't go on with an empty description"     'Show the hand-back: the `Title:` line and the path'; do
     [[ "$save" == *"$want"* ]] || { echo "the PR draft's save step doesn't say: $want"; return 1; }
   done
+  # Step 7 takes the drop list from the saved file, not from a reply.
+  grep -qF "sed -n '/^Drop before merging:/,/^---\$/p' .tasks/<slug>/pr.md" "$REPO_ROOT/skills/pr-draft/steps.md"     || { echo "the PR draft doesn't take the drop list from pr.md"; return 1; }
   grep -F 'disputed.md' "$REPO_ROOT/skills/review-loop/steps.md" | grep -qF '**Disputed** section of `.tasks/<slug>/review/builder.md`'
   for f in skills/review-loop/steps.md skills/blind-test/steps.md; do
     grep -qF 'only this, and its `Report file:` line' "$REPO_ROOT/$f" || { echo "$f: a bare prompt loses its Report file line"; return 1; }
   done
   tr '\n' ' ' < "$REPO_ROOT/skills/run/SKILL.md" | tr -s ' ' | grep -qF \
-    "Agents' reports go to the files the steps name: each agent writes its own, the hook asks once and then saves its reply with a \`.from-reply\` marker"
+    "Agents' reports go to the files the steps name: each agent writes its own, the hook asks once and then saves its reply with a \`.from-reply\` marker, and each step checks the file with \`quorum-report-check\`, starting the agent once more when it fails"
+}
+
+@test "phrases this task replaced are gone" {
+  # Several of these wrap across lines, so each file is read as one line before the search.
+  while IFS='|' read -r path phrase; do
+    [ -n "$path" ] || continue
+    while IFS= read -r f; do
+      if tr '\n' ' ' < "$f" | tr -s ' ' | grep -qF -- "$phrase"; then
+        echo "${f#"$REPO_ROOT"/} still says: $phrase"; return 1
+      fi
+    done < <(find "$REPO_ROOT/$path" -type f)
+  done <<'GONE'
+skills|reply with the same report
+skills|save the reply verbatim
+bin/quorum-state|save its reply there
+bin/quorum-state|reply verbatim
+skills/build/steps.md|Show the builder's report
+skills/build/steps.md|gave no Not verified line
+skills/review-loop/steps.md|holds the last one you received
+skills/review-loop/steps.md|no `Summary:` line
+skills/review/SKILL.md|show its report
+skills/review/SKILL.md|no `Summary:` line
+skills/plan/steps.md|save the reply over
+skills/pr-draft/steps.md|Show the reply
+skills/pr-draft/steps.md|no single result
+guides/reference.md|gave no Not verified line
+guides/reference.md|that reply, not a file
+guides/reference.md|is not saved to a file
+guides/reference.md|No single answer from the prover:** it goes on
+guides/guardrails.md|No silent reviewers
+guides/running-a-task.md|replies with the same report
+guides/how-it-works.md|saves the reply itself
+changelog.d/agents-write-reports.md|then reply with the same report
+changelog.d/builder-checklist.md|gave no Not verified line
+GONE
+}
+
+@test "every report a step waits for is checked with its kind" {
+  # One row per report: the file, the kind, and the path its step checks. Every `Report file:` a listed file's
+  # steps name must have a row.
+  table='skills/build/steps.md|build|.tasks/<slug>/build-report.md
+skills/build/steps.md|proof|.tasks/<slug>/proof-build.md
+skills/review-loop/steps.md|review|.tasks/<slug>/review/round-<N>/<file>
+skills/review-loop/steps.md|review|.tasks/<slug>/review/round-<N>/votes.md
+skills/review-loop/steps.md|review|.tasks/<slug>/review/round-<N>/disputes.md
+skills/review-loop/steps.md|build|.tasks/<slug>/review/builder.md
+skills/review-loop/steps.md|proof|.tasks/<slug>/proof-final.md
+skills/review/SKILL.md|review|.tasks/<id>/run-<N>/<file>
+skills/review/SKILL.md|review|.tasks/<id>/run-<N>/votes.md
+skills/review/SKILL.md|build|.tasks/<id>/fix-report.md
+skills/plan/steps.md|plan|.tasks/<slug>/plan.md
+skills/plan/steps.md|review|.tasks/<slug>/plan-review/round-<N>/<file>
+skills/plan/steps.md|review|.tasks/<slug>/plan-review/round-<N>/votes.md
+skills/blind-test/steps.md|review|.tasks/<slug>/blind/security-<run>.md
+skills/blind-test/steps.md|review|.tasks/<slug>/blind/security-skipped.md
+skills/blind-test/steps.md|blind|.tasks/<slug>/blind/blind-<run>.md
+skills/blind-test/steps.md|blind|.tasks/<slug>/blind/early-<n>.md
+skills/blind-test/steps.md|review-live|.tasks/<slug>/blind/a11y-<run>.md
+skills/blind-test/steps.md|triage|.tasks/<slug>/blind/triage-<run>.md
+skills/blind-test/steps.md|triage|.tasks/<slug>/blind/early-triage-<n>.md
+skills/blind-test/steps.md|proof|.tasks/<slug>/proof-final.md
+skills/pr-draft/steps.md|proof|.tasks/<slug>/proof-final.md
+skills/pr-draft/steps.md|merged-base|.tasks/<slug>/proof-merge.md
+skills/pr-draft/steps.md|pr|.tasks/<slug>/pr.md
+skills/run/SKILL.md|proof|.tasks/<slug>/proof-final.md
+skills/spec-and-eval/steps.md|research|.tasks/<slug>/research.md
+skills/spec-and-eval/steps.md|review|.tasks/<slug>/spec-review/feasibility.md
+skills/spec-and-eval/steps.md|review|.tasks/<slug>/spec-review/improver.md
+skills/research/steps.md|verify|<research dir>/research/verify.md
+skills/map/SKILL.md|research|.tasks/map-<slug>/research/<NN>.md
+skills/map/SKILL.md|facts|.tasks/map-<slug>/research/<NN>-facts.md
+skills/map/SKILL.md|review|.tasks/map-<slug>/review/<NN>-feasibility.md
+skills/map/SKILL.md|review|.tasks/map-<slug>/tasks-review/round-<N>/<file>
+skills/map/SKILL.md|review|.tasks/map-<slug>/tasks-review/round-<N>/votes.md'
+  while IFS='|' read -r f kind path; do
+    [ -n "$f" ] || continue
+    tr '\n' ' ' < "$REPO_ROOT/$f" | tr -s ' ' | grep -qF -- "quorum-report-check $kind $path" \
+      || { echo "$f doesn't run: quorum-report-check $kind $path"; return 1; }
+  done <<< "$table"
+  for f in $(printf '%s\n' "$table" | cut -d'|' -f1 | sort -u); do
+    while IFS= read -r path; do
+      [ -n "$path" ] || continue
+      printf '%s\n' "$table" | awk -F'|' -v f="$f" -v p="$path" '$1 == f && $3 == p { ok = 1 } END { exit !ok }' \
+        || { echo "$f names Report file $path but no check of it is listed"; return 1; }
+    done < <(reports_sites "$f" | grep -oE 'Report file: `[^`]+`' | sed 's/^Report file: `//; s/`$//' | sort -u)
+  done
+}
+
+@test "the builder's report is waited on from its start" {
+  # Each file that starts the builder with a Report file waits for that start's report: the stop stamp removed and
+  # the second noted before the start, then the stamp and the status line matched, then the check.
+  build="$REPO_ROOT/skills/build/steps.md"
+  [ "$(grep -cE '^ *Report file: `\.tasks/<slug>/build-report\.md`$' "$build")" -eq 3 ] \
+    || { echo "skills/build/steps.md doesn't end its three builder prompts with build-report.md"; return 1; }
+  for f in skills/build/steps.md skills/review-loop/steps.md skills/review/SKILL.md; do
+    # The file's own steps say these, not only its **Reports.** paragraph.
+    sites=$(reports_sites "$f" | tr '\n' ' ' | tr -s ' ')
+    for want in 'rm -f <path> <path>.from-reply <path>.last-stop' 'up to 10 seconds' 'Write its report only'; do
+      [[ "$sites" == *"$want"* ]] || { echo "$f doesn't say: $want"; return 1; }
+    done
+    flat=$(tr '\n' ' ' < "$REPO_ROOT/$f" | tr -s ' ')
+    for want in 'no older than the second the builder was started or asked again' \
+      'run `date +%s` and keep the second it prints, then start' \
+      "the file's first line equals the hand-back's status line"; do
+      [[ "$flat" == *"$want"* ]] || { echo "$f doesn't say: $want"; return 1; }
+    done
+    # The stamp is made before the hand-back arrives, so a wait timed from the hand-back could never end. No -F with
+    # -i: Git for Windows' grep 3.0 aborts on -iF, which would pass this check whatever the file says.
+    for bad in 'hand-back arrived' 'when the hand-back' 'newer than'; do
+      if printf '%s' "$flat" | grep -qi -- "$bad"; then echo "$f times the wait from the hand-back: $bad"; return 1; fi
+    done
+  done
 }
 
 # One section of a file: from the line that starts with $2 to the line before the next "## " heading.
@@ -305,9 +451,17 @@ section_line() { section "$1" "$2" | tr '\n' ' ' | tr -s ' '; }
     'blind/early-<n>.md' 'blind/early-triage-<n>.md' 'blind/server-early-<n>.log' 'blind/early-[0-9]*.md' \
     "Don't set \`BLIND-TEST\` and don't touch \`blind_runs\`" 'to `pending_findings`' 'has a `Result:` line' \
     'every `CAUSED` item of the triage' 'only when nothing was pushed and the blind user returned a report' \
-    '## Early blind test <n>' 'quorum-state set status IN_REVIEW' '/quorum:review-loop'; do
+    '## Early blind test <n>' 'quorum-state set status IN_REVIEW' '/quorum:review-loop' \
+    'quorum-report-check blind .tasks/<slug>/blind/early-<n>.md' \
+    'quorum-report-check triage .tasks/<slug>/blind/early-triage-<n>.md' \
+    '(`blind/early-<n>.md` passed `quorum-report-check blind`'; do
     [[ "$early" == *"$want"* ]] || { echo "the early run doesn't say: $want"; return 1; }
   done
+  # A second failure of its reports doesn't stop the run: it is blocked and goes on.
+  [[ "$early" == *'A second failure of the blind report'*'or of its triage'*"doesn't stop this run"* ]] \
+    || { echo "the early run doesn't say a second failure goes on"; return 1; }
+  [[ "$early" == *'otherwise `quorum-state set early_blind blocked`, as after a second failure of either check'* ]] \
+    || { echo "the early run's blocked sentence doesn't name a second failure"; return 1; }
   # It runs the blind user and the triage only: no security pass, no live accessibility pass, no counted run.
   [[ "$early" == *'Skip the security pass (section 1) and the live accessibility pass'* ]]
   if printf '%s\n' "$early" | grep -E 'incr blind_runs|set status (BLIND-TEST|HALTED|AWAITING-HUMAN)'; then
@@ -318,6 +472,34 @@ section_line() { section "$1" "$2" | tr '\n' ' ' | tr -s ' '; }
   grep -qF 'If `state.md` logs `## Blind test skipped`' "$REPO_ROOT/skills/pr-draft/steps.md"
   grep -qF 'suggest no lesson for those' "$REPO_ROOT/$steps"
   grep -F '.tasks/<slug>/blind/' "$REPO_ROOT/skills/codify-lesson/SKILL.md" | grep -qF 'not one in an `early-*` file'
+}
+
+@test "the blind user's and the live a11y auditor's reports are checked before blind mode is off and the app torn down" {
+  # Section 2 only, so the early run's own check of its blind report can't stand in for it.
+  two=$(section_line skills/blind-test/steps.md '## 2. Blind test')
+  [[ "$two" == *'quorum-report-check blind'* ]] || { echo "section 2 doesn't check the blind report"; return 1; }
+  [[ "$two" == *'quorum-report-check review-live'* ]] || { echo "section 2 doesn't check the a11y report"; return 1; }
+  before=${two%%'Turn off blind mode'*}
+  [ "$before" != "$two" ] && [[ "$before" == *'quorum-report-check blind'* ]] \
+    || { echo "the blind report is checked after blind mode is turned off"; return 1; }
+  before=${two%%'Tear down, always'*}
+  [ "$before" != "$two" ] && [[ "$before" == *'quorum-report-check review-live'* ]] \
+    || { echo "the a11y report is checked after the teardown"; return 1; }
+}
+
+@test "a later blind run's stop leaves the run uncounted" {
+  flat=$(tr '\n' ' ' < "$REPO_ROOT/skills/blind-test/steps.md" | tr -s ' ')
+  for want in 'quorum-state set blind_runs <run - 1>' 'quorum-state set status CONVERGED' '## Blind run <run> stopped'; do
+    [[ "$flat" == *"$want"* ]] || { echo "the blind test's stop doesn't say: $want"; return 1; }
+  done
+}
+
+@test "a skipped run's stop leaves the count alone" {
+  flat=$(tr '\n' ' ' < "$REPO_ROOT/skills/blind-test/steps.md" | tr -s ' ')
+  for want in 'A stop in a skipped run, including the section 5 proof, leaves `blind_runs` and the status as they are' \
+    '## Blind test stopped'; do
+    [[ "$flat" == *"$want"* ]] || { echo "the skipped run's stop doesn't say: $want"; return 1; }
+  done
 }
 
 @test "the early run starts when the build is done, sliced or not" {
@@ -361,6 +543,21 @@ section_line() { section "$1" "$2" | tr '\n' ' ' | tr -s ' '; }
   [[ "$one" == *'the early run or the later one'* ]]
 }
 
+@test "a builder stopped on pending findings logs its own block and clears them only past round 0 after a commit" {
+  four=$(section_line skills/review-loop/steps.md '## 4. Starting the builder')
+  [[ "$four" == *'A second failure stops the loop: `quorum-state log` a block `## Round <N> stopped`'* ]]
+  [[ "$four" == *'If the builder was fixing pending findings (section 1),'*'name the block `## Pending findings stopped` instead'* ]]
+  # The clear sits inside both conditions: a round above 0, so the last round_shas entry is the HEAD recorded just
+  # before the builder, and a commit in that range.
+  cond='If `quorum-state get round` is above 0 and the builder committed anything'
+  range='(`git log --oneline <the last round_shas entry>..HEAD` prints a line'
+  clear='also run `quorum-state clear pending_findings` and name `pending-<n>.md` in the block'
+  [[ "$four" == *"$cond $range"*"$clear"* ]]
+  [[ "$four" != *'else base_sha'* ]]
+  [[ "$four" == *'At round 0 leave `pending_findings` set'* ]]
+  [ "$(printf '%s\n' "$four" | grep -o 'quorum-state clear pending_findings' | wc -l | tr -d ' ')" -eq 1 ]
+}
+
 @test "the builder has a build checklist and a Not verified line, and the build report shows it" {
   agent="$REPO_ROOT/agents/builder.md"
   # The checklist sits between the work rules and the reply, each heading once.
@@ -389,7 +586,7 @@ section_line() { section "$1" "$2" | tr '\n' ' ' | tr -s ' '; }
   [ -n "$open" ] && [ "$not" -lt "$open" ] \
     || { echo "agents/builder.md: the Not verified item isn't before Open questions"; return 1; }
   # The build stage shows the item, and its one-line form carries it.
-  # The sentence itself: the section also says "Not verified" where it gives the line for a reply with no item.
+  # The sentence itself: the section also says "Not verified" where it names the status line's part.
   [[ "$(section_line skills/build/steps.md '## 4. Report')" == *'show its **Not verified** item by name'* ]] \
     || { echo "skills/build/steps.md: 4. Report doesn't say to show the Not verified item by name"; return 1; }
   section skills/build/steps.md '## 4. Report' | grep -qF '; not verified:' \
@@ -551,6 +748,16 @@ pr_step() { awk -v a="$1" -v b="$2" 'index($0, b) == 1 { f = 0 } index($0, a) ==
   for want in 'rm -f .tasks/<slug>/proof-merge.md' 'quorum-overlap --task <slug> base'; do
     holds "$step4" "$want" || { echo "$f: step 4 **Check the base.** doesn't hold: $want"; return 1; }
   done
+  # The merged-base report is checked, asked for once more, and a second failure stops the PR draft (the user's
+  # choice of 2026-12-09), so the writer is never told "not checked" for a report that failed.
+  step4_line=$(printf '%s' "$step4" | tr '\n' ' ' | tr -s ' ')
+  for want in 'quorum-report-check merged-base .tasks/<slug>/proof-merge.md'       'A second failure stops `/quorum:pr-draft` here, before the writer'; do
+    holds "$step4_line" "$want" || { echo "$f: step 4 **Check the base.** doesn't hold: $want"; return 1; }
+  done
+  # The re-proof shows its Result: line and the path, not the file.
+  holds "$(printf '%s' "$step3" | tr '\n' ' ' | tr -s ' ')" 'show its `Result:` line and the path, not the file'     || { echo "$f: step 3's re-proof doesn't show only its Result: line and the path"; return 1; }
+  # Run's re-proof: starting the prover once more for a report that fails its check is not a second re-proof.
+  tr '\n' ' ' < "$REPO_ROOT/skills/run/SKILL.md" | tr -s ' '     | grep -qF 'Starting the prover once more because its report failed that check is part of this one re-proof'     || { echo "skills/run/SKILL.md doesn't say a report-check retry is not a second re-proof"; return 1; }
   text=$(cat "$REPO_ROOT/$f")
   rm=$(line_of "$text" 'rm -f .tasks/<slug>/proof-merge.md')
   base=$(line_of "$text" 'quorum-overlap --task <slug> base')

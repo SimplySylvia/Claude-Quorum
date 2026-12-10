@@ -116,7 +116,8 @@ else
       if [ "$(printf '%s' "$input" | jqb -r '.stop_hook_active == true')" != true ]; then
         # shellcheck disable=SC2016 # $p is a jq variable, not the shell's
         jqb -cn --arg p "$path" '{decision: "block", reason: ("Your report is not in its file yet. Write your full "
-          + "report to " + $p + " with the Write tool, then reply with the same report.")}' >&3
+          + "report to " + $p + " with the Write tool, then reply with one line: your report'\''s status line, then "
+          + "` \u00b7 ` and that path.")}' >&3
         exit 0
       fi ;;
   esac

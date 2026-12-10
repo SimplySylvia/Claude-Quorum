@@ -21,19 +21,24 @@ your proposed tier without asking, and say what you chose).
 **Git:** if a `git` command fails with an `xcode-select` or `xcrun` error (a sandbox hiding the real git), run it
 as `quorum-git`, on your PATH, with the same arguments. Quorum's own helpers already do.
 
-**Reports.** Where a step says `Report file: <path>`, the agent writes its report to that path itself, so you don't
-retype it. Before you start the agent, and before you ask it again, `rm -f <path> <path>.from-reply`. Make
-`Report file: <path>` the last line of its prompt, on a line of its own with nothing before it and the path bare (no
-backticks or quotes, and no `//`); the path is the relative one you would save to yourself, under `.tasks/` of the
-folder you work in (the main working tree, or the task's own worktree). Just before it, on a line of its own, put
-these words as they are: "Write your full report with the Write tool to the file named on the next line, then reply
-with the same report, with no note about the file and no code fence around the whole report." The two lines go
+**Reports.** Where a step says `Report file: <path>`, the agent writes its full report to that path itself and hands
+back one line, so you don't retype it. Before you start the agent, and before you ask it again, `rm -f <path>
+<path>.from-reply`. Make `Report file: <path>` the last line of its prompt, on a line of its own with nothing before
+it and the path bare (no backticks or quotes, and no `//`); the path is the relative one you would save to yourself,
+under `.tasks/` of the folder you work in (the main working tree, or the task's own worktree). Just before it, on a
+line of its own, put these words as they are: "Write your full report with the Write tool to the file named on the
+next line, then reply with one line: your report's status line, then ` · ` and that path." The two lines go
 together: a step that names a prompt's `Report file:` line means both. If the agent stops without writing the file,
-a hook asks it once to write it, and then saves its reply there with an empty `<path>.from-reply` beside it. That
-can take a second or two after the report reaches you, so when the agent has handed back, wait for the file to be
-there and not empty: check `test -s <path>` about once a second, for up to 10 seconds. If it still isn't (an older
-Claude Code, or the hook is off), save the reply verbatim to that path yourself. To ask an agent again without
-starting it anew, do it the same way: remove both files first, then wait.
+a hook asks it once to write it, and then saves its reply there with an empty `<path>.from-reply` beside it. When
+the agent has handed back, wait for the file to be there and not empty: check `test -s <path>` about once a second,
+for up to 10 seconds. Then run `quorum-report-check <kind> <path>` with the kind the step names; a file still
+missing fails it. On a failure, try once more: `rm -f <path> <path>.from-reply` and start the agent anew with the
+same prompt (a step that starts the builder or the planner says how it asks again instead), then wait and check
+again. A second failure stops the step: say which report failed and show the line the helper printed, unless the
+step says how it goes on. To ask an agent again without starting it anew, do it the same way: remove both files
+first, then wait. Outside a user gate, show the hand-back (the status line and the path), not the file, and take
+what the step decides on from the file with helpers and greps. If a reply is not one line holding ` · `, show the
+file's status line (its first line, or the `Result:` line of a proof or a blind report) and the path in its place.
 
 ## 1. Preconditions
 
@@ -113,12 +118,14 @@ placeholders for `/quorum:init-pipeline` to fill in). Call this `<RULES>` below.
    > There's no task spec or plan: the change's intent is in `.tasks/<id>/intent.md`. Read `<RULES>` and follow it,
    > and `CLAUDE.md` if it exists.
 
-2. Report file: `.tasks/<id>/run-<N>/<file>`, one per reviewer, with `<file>` from the table. When all are saved,
-   make `candidates.md` in that folder from the saved files with a command, not from the replies:
-   `awk 1 <the saved files, in the table's order> > candidates.md` (`awk 1`, not `cat`: a saved report may end without a
-   newline). A reply that's empty, has no `Summary:` line, or fails `quorum-findings check`
-   didn't happen: start that reviewer once more; if it fails again, stop, log `## Run <N> stopped` naming the
-   reviewer, set the status `INTERRUPTED`, and tell the user. A run never reports with a reviewer missing.
+2. Report file: `.tasks/<id>/run-<N>/<file>`, one per reviewer, with `<file>` from the table. Check each
+   reviewer's file with `quorum-report-check review .tasks/<id>/run-<N>/<file>`. A file that fails didn't happen:
+   start that reviewer once more with the same prompt, as **Reports.** says. If it fails again, stop: log
+   `## Run <N> stopped` naming the reviewer and the line the helper printed, set the status `INTERRUPTED`, and tell
+   the user. A run never reports with a reviewer missing. When all pass, make `candidates.md` in that folder from
+   the saved files with a command, not from the replies:
+   `awk 1 <the saved files, in the table's order> > candidates.md` (`awk 1`, not `cat`: a saved report may end
+   without a newline).
 3. **Scope, then vote.** In `run-<N>/`, `quorum-findings scope <range> candidates.md > in-scope.md 2> out-of-scope.md`
    drops findings on lines the range doesn't change, each with its reason. If `in-scope.md` holds no findings,
    `quorum-findings summary in-scope.md > survivors.md` and go to step 4: there's nothing to vote on. Otherwise
@@ -127,7 +134,9 @@ placeholders for `/quorum:init-pipeline` to fill in). Call this `<RULES>` below.
    > Standalone review. Candidate findings: `.tasks/<id>/run-<N>/in-scope.md`. There's no `rd.md`: the change's
    > intent is in `.tasks/<id>/intent.md`. Read `<RULES>`, check each finding against the code, and vote.
 
-   Report file: `.tasks/<id>/run-<N>/votes.md`. Then, in `.tasks/<id>/run-<N>/`,
+   Report file: `.tasks/<id>/run-<N>/votes.md`. Check it with
+   `quorum-report-check review .tasks/<id>/run-<N>/votes.md`; a second failure stops the run as sub-step 2 does,
+   naming the voter. Then, in `.tasks/<id>/run-<N>/`,
    `quorum-findings cap <nit_cap> votes.md > survivors.md` (`nit_cap` is ${user_config.nit_cap}, or 2 if that
    reads as a placeholder). Run `quorum-findings check survivors.md`; if it fails, ask the voter once to fix the
    format.
@@ -180,8 +189,22 @@ Only when `[IMPORTANT]` findings survive.
    > of that pattern in the files the reviewed range touched (`git diff --name-only <range>`). Run the checks and
    > commit one fix commit. Categories: <`quorum-findings categories`>.
 
-3. **Always** remove the marker afterwards, even if the builder failed: `rm -f .tasks/.review-fix-active`.
+   Report file: `.tasks/<id>/fix-report.md`, which is `<path>` here. Before the start, and before asking it again,
+   run `rm -f <path> <path>.from-reply <path>.last-stop`, then run `date +%s` and keep the second it prints, then
+   start or ask the builder. Its SubagentStop hook can send it back to work after a first report, so the file may
+   hold an earlier report for a moment. When the builder hands back, and the status isn't `ESCALATED` (step 4 deals
+   with that, without the wait or the check), check about once a second, for up to 10 seconds, until both hold:
+   `<path>.last-stop` exists with a modification second (`stat -c %Y`, else `stat -f %m`) no older than the second
+   the builder was started or asked again, and the file's first line equals the hand-back's status line (the reply up
+   to its last ` · `, or its first line if it has none). Then run
+   `quorum-report-check build .tasks/<id>/fix-report.md`. A file that never matches, or one that fails the check,
+   is a failed report: ask the same builder again, without starting it anew, to Write its report only, then wait and
+   check the same way. All of this happens before step 3, while the marker still points the hook at this review. A
+   second failure still goes through step 3, then `quorum-state --task <id> set status INTERRUPTED`, and stops: say
+   which report failed and show the line the helper printed.
+3. **Always** remove the marker afterwards, even if the builder or its report failed: `rm -f .tasks/.review-fix-active`.
 4. If the status is now `ESCALATED` (the checks failed 3 times in a row), say so, show the last failure, and stop.
-   Otherwise `quorum-state --task <id> set status REVIEWED`, log the builder's commits with
-   `quorum-state --task <id> log`, and show its report: the changes, the commit, and the passing checks.
+   Otherwise `quorum-state --task <id> set status REVIEWED`, log the builder's commits
+   (`git log --oneline <range end>..HEAD`) with `quorum-state --task <id> log`, and show the builder's status line
+   and the path `.tasks/<id>/fix-report.md`.
 5. Offer to review the fix with `/quorum:review <fix commit's parent>..HEAD`. Don't start it yourself.
