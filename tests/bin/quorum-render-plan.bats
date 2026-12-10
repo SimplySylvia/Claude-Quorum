@@ -2350,11 +2350,12 @@ PY
 }
 
 # FORM_PY: forms(ID) checks every arrow of svg#ID against the path rd.md requirements 4 and 5 give its kind, which
-# arrow_kind works out from the boxes alone, and returns the kinds in order. sx is the right edge of the source column
-# (its band less 8 in the waves chart, its widest box in How it works), x2 the target left edge, and mx the middle of
-# sx and x2 to the half: a direct arrow is exactly `M x1 y1 H sx+14 C mx y1, mx y2, x2-14 y2 H x2`, a detour
-# `M x1 y1 H sx+14 C sx+44 y1, sx+44 ch, sx+74 ch H x2-74 C x2-44 ch, x2-44 y2, x2-14 y2 H x2` and a back edge the same
-# with its curves bulging to sx+60 and x2-60 from sx+14 and x2-14.
+# arrow_kind works out from the boxes alone, and returns the kinds in order. x1 is the source box's right edge, sx the
+# right edge of the source column (its band less 8 in the waves chart, its widest box in How it works), x2 the target
+# left edge, and mx the middle of sx and x2 to the half. Every arrow leaves its box with a 14 px stub, to x1+14, however
+# narrow the box is in its column: a direct arrow is exactly `M x1 y1 H x1+14 C mx y1, mx y2, x2-14 y2 H x2`, a detour
+# `M x1 y1 H x1+14 C sx+44 y1, sx+44 ch, sx+74 ch H x2-74 C x2-44 ch, x2-44 y2, x2-14 y2 H x2` and a back edge the same
+# with its curves bulging to sx+60 and x2-60 and meeting its channel at sx+14 and x2-14.
 FORM_PY=$(cat <<'PY'
 import math
 def fmt(v):
@@ -2376,14 +2377,14 @@ def forms(i):
         kind = arrow_kind(e, boxes)
         (x1, y1), (x2, y2) = e["points"][0], e["points"][-1]
         sx = col_right(svg, boxes, [b for b in boxes if starts_on(e, b)][0])
-        f = {k: fmt(v) for k, v in dict(x1=x1, y1=y1, x2=x2, y2=y2, s14=sx + 14, mx=half((sx + x2) / 2), s44=sx + 44, s74=sx + 74,
+        f = {k: fmt(v) for k, v in dict(x1=x1, y1=y1, x2=x2, y2=y2, h14=x1 + 14, s14=sx + 14, mx=half((sx + x2) / 2), s44=sx + 44, s74=sx + 74,
              t74=x2 - 74, t44=x2 - 44, t14=x2 - 14, s60=sx + 60, t60=x2 - 60).items()}
         N = r"(-?\d+(?:\.5)?)"
         want = {
-            "direct": re.escape("M {x1} {y1} H {s14} C {mx} {y1}, {mx} {y2}, {t14} {y2} H {x2}".format(**f)),
-            "detour": re.escape("M {x1} {y1} H {s14} C {s44} {y1}, {s44} ".format(**f)) + N + re.escape(", {s74} ".format(**f)) + r"\1" +
+            "direct": re.escape("M {x1} {y1} H {h14} C {mx} {y1}, {mx} {y2}, {t14} {y2} H {x2}".format(**f)),
+            "detour": re.escape("M {x1} {y1} H {h14} C {s44} {y1}, {s44} ".format(**f)) + N + re.escape(", {s74} ".format(**f)) + r"\1" +
                 re.escape(" H {t74} C {t44} ".format(**f)) + r"\1" + re.escape(", {t44} {y2}, {t14} {y2} H {x2}".format(**f)),
-            "back": re.escape("M {x1} {y1} H {s14} C {s60} {y1}, {s60} ".format(**f)) + N + re.escape(", {s14} ".format(**f)) + r"\1" +
+            "back": re.escape("M {x1} {y1} H {h14} C {s60} {y1}, {s60} ".format(**f)) + N + re.escape(", {s14} ".format(**f)) + r"\1" +
                 re.escape(" H {t14} C {t60} ".format(**f)) + r"\1" + re.escape(", {t60} {y2}, {t14} {y2} H {x2}".format(**f)),
         }
         got = [k for k, rx in want.items() if re.fullmatch(rx, e["d"])]
@@ -3672,14 +3673,19 @@ const sleep = ms => new Promise(r => setTimeout(r, ms))
 const end = (code, msg) => { if (msg) console.log(msg); proc.kill('SIGKILL'); process.exit(code) }
 setTimeout(() => end(1, 'chrome timed out'), 60000)
 let port = null
+// Each loop waits between tries whether the read failed or found nothing yet: Chrome may write the file before its
+// port line, and answer /json/list before it has opened its page.
 for (let i = 0; i < 200 && port === null; i++) {
-  try { port = readFileSync(`${profile}/DevToolsActivePort`, 'utf8').split('\n')[0] } catch { await sleep(100) }
+  try { port = readFileSync(`${profile}/DevToolsActivePort`, 'utf8').split('\n')[0] || null } catch {}
+  if (port === null) await sleep(100)
 }
 if (port === null) end(1, 'chrome wrote no DevToolsActivePort')
 let page
 for (let i = 0; i < 100 && !page; i++) {
-  try { page = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find(t => t.type === 'page') } catch { await sleep(100) }
+  try { page = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find(t => t.type === 'page') } catch {}
+  if (!page) await sleep(100)
 }
+if (!page) end(1, 'chrome listed no page target in /json/list')
 const ws = new WebSocket(page.webSocketDebuggerUrl)
 await new Promise(r => ws.addEventListener('open', r))
 let id = 0

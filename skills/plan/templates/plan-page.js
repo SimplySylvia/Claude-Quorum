@@ -420,13 +420,14 @@ function arrowGaps(routes, cols) {
 const cubicAt = (t, p0, p1, p2, p3) => [0, 1].map(k => (1 - t) ** 3 * p0[k] + 3 * (1 - t) ** 2 * t * p1[k] + 3 * (1 - t) * t ** 2 * p2[k] + t ** 3 * p3[k])
 
 // The arrows of the svg `id` for `routes` (arrowRoutes) over the boxes `at` ({ x, y, w, h }), columns `colX` and
-// `colW`, lane names `laneW` wide, in a view box `width` by `height`. Each arrow leaves its source at x1, runs straight
-// to CH.stub past its column's right edge sx, and ends CH.stub straight into its target's left edge x2. A direct
-// arrow is one cubic between, both control points at the middle mx of sx and x2: M x1 y1 H sx+14 C mx y1, mx y2,
-// x2-14 y2 H x2. A detour curves into its channel within the gap after sx, runs along it and curves out within the
-// gap before x2; a back or self edge curves down into its channel in the gap after sx, runs left, and curves up in the
-// gap before x2. Each ends in its colour's marker (`<id>-arrow-1`, and `-2` across lanes), tip on x2. Each label is a
-// pill: its whole label as its title, its cut text centred on its arrow (at the first clear point of its curve's
+// `colW`, lane names `laneW` wide, in a view box `width` by `height`. Each arrow leaves its source's right edge x1
+// with a CH.stub straight run, however narrow the box is in its column (right edge sx), and ends CH.stub straight into
+// its target's left edge x2. A direct arrow is one cubic between, both control points at the middle mx of sx and x2:
+// M x1 y1 H x1+14 C mx y1, mx y2, x2-14 y2 H x2. A detour curves from its stub into its channel within the gap after
+// sx, runs along it and curves out within the gap before x2; a back or self edge curves down from its stub into its
+// channel in the gap after sx, runs left, and curves up in the gap before x2. Each ends in its colour's marker
+// (`<id>-arrow-1`, and `-2` across lanes), tip on x2. Each label is a pill: its whole label as its title, its cut text
+// centred on its arrow (at the first clear point of its curve's
 // t = .5, .4, .6, .3, .7, .2, .8, or of its channel's run from the middle out by 24 px), clear when it is CH.pillClear
 // from every box and placed pill, inside the view box and right of the lane names. It takes the first clear point
 // that is also CH.pillClear from every other arrow's path (but where that path runs along its own, as on a shared
@@ -450,7 +451,7 @@ function arrowParts({ id, routes, at, colX, colW, laneW, width, height, force })
     const { y1, y2, ch } = r
     if (r.kind === 'direct') {
       const mx = half((sx + x2) / 2)
-      const curve = [[sx + CH.stub, y1], [mx, y1], [mx, y2], [x2 - CH.stub, y2]]
+      const curve = [[x1 + CH.stub, y1], [mx, y1], [mx, y2], [x2 - CH.stub, y2]]
       return { segs: [[[x1, y1], curve[0]], curve, [curve[3], [x2, y2]]],
         points: [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8].map(t => cubicAt(t, ...curve).map(half)) }
     }
@@ -460,7 +461,7 @@ function arrowParts({ id, routes, at, colX, colW, laneW, width, height, force })
     const mid = half((sx + x2) / 2)
     const points = [[mid, ch]]
     for (let k = 24; mid - k >= lo || mid + k <= hi; k += 24) points.push(...[[mid - k, ch], [mid + k, ch]].filter(p => p[0] >= lo && p[0] <= hi))
-    return { segs: [[[x1, y1], [sx + CH.stub, y1]], [[sx + CH.stub, y1], [sx + b, y1], [sx + b, ch], [sx + c, ch]], [[sx + c, ch], [x2 - c, ch]],
+    return { segs: [[[x1, y1], [x1 + CH.stub, y1]], [[x1 + CH.stub, y1], [sx + b, y1], [sx + b, ch], [sx + c, ch]], [[sx + c, ch], [x2 - c, ch]],
       [[x2 - c, ch], [x2 - b, ch], [x2 - b, y2], [x2 - CH.stub, y2]], [[x2 - CH.stub, y2], [x2, y2]]], points }
   })
   // Whether the rect rc, grown by CH.pillClear, meets arrow j's path anywhere off arrow i's own: each H run as a line
