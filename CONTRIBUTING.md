@@ -19,6 +19,37 @@ bash 3.2). A Windows job, on the same two events, runs `tests/bin/quorum-branch.
 `tests/bin/worktree-link.bats` and `tests/hooks/worktrees.bats` under Git Bash in both link modes: the default one,
 where `ln -s` copies a folder and a junction is made in its place, and native symlinks.
 
+**What a test must do.** Every new test follows [the shared test rule](guides/reference.md#the-shared-test-rule),
+whose text is `skills/pipeline-laws/tests.md`; that file governs if the two differ. A test names the change that
+would make it fail, and takes its expected value from the spec or the defect, never from the code. A reworded
+sentence gets no test: a test pins exact wording only where the wording is a contract.
+
+**This repo's contracts.** Rule 2 of the shared test rule counts as a contract the text another program parses and
+a value two files must share. In this repo those are, for example:
+
+- `bin/` output and exit codes;
+- hooks' stdin and stdout;
+- the dashboard parser's headings and line formats;
+- eval graders;
+- placeholder substitution;
+- shared `<value>`s;
+- bats table rows.
+
+**Counting test lines.** The first command prints, for each of the last eight merges into `main`, the lines its
+branch added under `tests/` and elsewhere. The second prints the same count for one branch, from `<base>` to `HEAD`.
+
+```sh
+git log --merges --first-parent -8 --format=%h main | while read -r m; do \
+  git diff --numstat "$m^1" "$m" | awk -v m="$m" \
+    '$1!="-"{ if ($3 ~ /^tests\//) t+=$1; else o+=$1 } END { printf "%s test=%d other=%d\n", m, t, o }'; \
+done
+git diff --numstat <base> HEAD \
+  | awk '$1!="-"{ if ($3 ~ /^tests\//) t+=$1; else o+=$1 } END { printf "test=%d other=%d\n", t, o }'
+```
+
+A task's final proof runs the second command over `base_sha..HEAD`, and the PR draft's Proof quotes its
+`test=<n> other=<m>` line.
+
 `hooks/save-report.sh` runs on `SubagentStop` for the file the last `Report file:` line of an agent's prompt names,
 under `.tasks/`, which the agent Writes itself. It takes one of three branches: it keeps a file changed after the
 agent started (and after the `<path>.from-reply` marker, and for the builder after the `<path>.last-stop` stamp it
