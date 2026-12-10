@@ -517,6 +517,9 @@ skills/map/SKILL.md|review|.tasks/map-<slug>/tasks-review/round-<N>/votes.md'
   done
 }
 
+# The five kinds of risky logic: a value the shared test rule and the reference guide must share, on one line.
+RISKY_KINDS='a branch, a loop, a parser, money, security'
+
 # One section of a file: from the line that starts with $2 to the line before the next "## " heading.
 section() {
   awk -v h="$2" 'index($0, h) == 1 { f = 1; print; next } f && /^## / { exit } f' "$REPO_ROOT/$1"
@@ -884,9 +887,13 @@ bullet() {
     [ "$(printf '%s\n' "$checklist" | grep -c "^- \*\*$name")" -eq 1 ] \
       || { echo "the Build checklist doesn't have one bullet that starts: - **$name"; return 1; }
   done
-  # The five kinds of risky logic, together on one line.
-  printf '%s\n' "$checklist" | grep -qF 'a branch, a loop, a parser, money, security' \
-    || { echo "the Build checklist doesn't list the five kinds of risky logic on one line"; return 1; }
+  # The five kinds of risky logic, on one line, once in each shared file, and only pointed to from the builder.
+  [ "$(grep -cF "$RISKY_KINDS" "$REPO_ROOT/skills/pipeline-laws/tests.md")" -eq 1 ] \
+    || { echo "skills/pipeline-laws/tests.md doesn't list the five kinds of risky logic on one line, once"; return 1; }
+  [ "$(grep -cF "$RISKY_KINDS" "$REPO_ROOT/guides/reference.md")" -eq 1 ] \
+    || { echo "guides/reference.md doesn't list the five kinds of risky logic on one line, once"; return 1; }
+  [ "$(grep -cF "$RISKY_KINDS" "$agent")" -eq 0 ] \
+    || { echo "agents/builder.md lists the five kinds of risky logic instead of pointing to the test rule"; return 1; }
   # The reply names what was not checked, before the open questions.
   items=$(section agents/builder.md '## Your final reply')
   not=$(printf '%s\n' "$items" | grep -n -m1 -E '^[0-9]+\. \*\*Not verified:\*\*' | cut -d: -f1)
