@@ -717,7 +717,7 @@ that file differ, the file governs. For the kinds of contract wording in this re
 5. A new case of a behavior that already has a table-driven test is a row in that table.
 6. There is no cap, ratio or coverage target.
 7. Every new test shows a failing run: before its code exists, or by one break-and-restore of the change it names,
-   which is never committed.
+   which is never committed. Whoever writes the test quotes the line of the failure that gives its reason.
 
 So a change that only rewords a sentence in an agent or skill file gets no new test, unless the sentence is
 contract wording. Two such sentences already have tests in `tests/skills/steps.bats`, which fail if one copy is

@@ -21,10 +21,11 @@ where `ln -s` copies a folder and a junction is made in its place, and native sy
 
 **What a test must do.** Every new test follows [the shared test rule](guides/reference.md#the-shared-test-rule),
 whose text is `skills/pipeline-laws/tests.md`; that file governs if the two differ. A test names the change that
-would make it fail, and takes its expected value from the spec or the defect, never from the code. A reworded
-sentence gets no new test: a test pins exact wording only where the wording is a contract. Rewording a contract
-sentence fails an existing test, for example one copy of the fallback paragraph the five agents that apply the rule
-share, or the list of the five kinds of risky logic in `tests.md` and the reference guide.
+would make it fail, and takes its expected value from the spec or the defect, never from the code. Its author
+shows it failing once, before its code exists or by one break-and-restore that is never committed, and quotes the
+failure. A reworded sentence gets no new test: a test pins exact wording only where the wording is a contract.
+Rewording a contract sentence fails an existing test, for example one copy of the fallback paragraph the five agents
+that apply the rule share, or the list of the five kinds of risky logic in `tests.md` and the reference guide.
 
 **This repo's contracts.** Rule 2 of the shared test rule counts as a contract the text another program parses and
 a value two files must share. In this repo those are, for example:

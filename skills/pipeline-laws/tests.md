@@ -27,5 +27,6 @@ it. The rules are numbered, and stages cite them by number ("rule 4", "rule 7"),
    is only for a new behavior.
 6. **No number.** There is no cap, ratio or coverage target for tests.
 7. **Every new test shows a failing run,** in the cheapest way: a run before its code exists, or else one
-   break-and-restore of the change it names, which is never committed. This holds in fix rounds too. A bug fix
-   still needs its test that fails before the fix.
+   break-and-restore of the change it names, which is never committed. Whoever writes the test quotes the line of
+   that run's output that gives the reason it failed. This holds in fix rounds too. A bug fix still needs its test
+   that fails before the fix.
