@@ -298,13 +298,13 @@ function s(tag, attrs, ...kids) {
 
 // The chart grid's sizes in CSS px: a text's width is `cp` per code point (twice that at or above U+1100, which are
 // drawn wide), 8 for the charts' 13 px monospace text and 7 for an arrow label's 11 px; a How it works box's name
-// wraps at nameMax. Build waves sizes each gap from its `track`s and `arrow`. An arrow runs `stub` px straight out
-// of its column and into its target; a gap an arrow curves through on a detour or back edge is at least `detour`
-// wide, and that arrow's channel runs half a row gap plus `channel` past the boxes it passes. A label pill is `pillH`
-// tall, its text cut at `pillMax` code points and padded `pillPad` each side; it has `pillRoom` each side in its gap
-// and stays `pillClear` from any box and any other pill, and from any other arrow where it can. How it works sets its
-// columns `flowGap` apart, stacks a column's boxes `rowGap` apart, and pads each lane `lanePad` above and below its
-// boxes.
+// wraps at nameMax. Build waves sizes each gap from its `track`s and `arrow`. An arrow runs `stub` px straight out of
+// its box, which fills its column, and into its target; a gap an arrow curves through on a detour or back edge is at
+// least `detour` wide, and that arrow's channel runs half a row gap plus `channel` past the boxes it passes. A label
+// pill is `pillH` tall, its text cut at `pillMax` code points and padded `pillPad` each side; it has `pillRoom` each
+// side in its gap and stays `pillClear` from any box and any other pill, and from any other arrow where it can. How it
+// works sets its columns `flowGap` apart, stacks a column's boxes `rowGap` apart, and pads each lane `lanePad` above
+// and below its boxes.
 const CH = Object.freeze({ pad: 12, line: 18, boxMin: 52, port: 20, track: 12, arrow: 8, gapMin: 24, stripe: 6, laneStripe: 4,
   labelCp: 7, nameMax: 12, stub: 14, detour: 74, channel: 6, pillH: 20, pillPad: 7, pillMax: 24, pillRoom: 8, pillClear: 4,
   flowGap: 70, rowGap: 22, lanePad: 22 })
@@ -421,13 +421,13 @@ const cubicAt = (t, p0, p1, p2, p3) => [0, 1].map(k => (1 - t) ** 3 * p0[k] + 3 
 
 // The arrows of the svg `id` for `routes` (arrowRoutes) over the boxes `at` ({ x, y, w, h }), columns `colX` and
 // `colW`, lane names `laneW` wide, in a view box `width` by `height`. Each arrow leaves its source's right edge x1
-// with a CH.stub straight run, however narrow the box is in its column (right edge sx), and ends CH.stub straight into
-// its target's left edge x2. A direct arrow is one cubic between, both control points at the middle mx of sx and x2:
-// M x1 y1 H x1+14 C mx y1, mx y2, x2-14 y2 H x2. A detour curves from its stub into its channel within the gap after
-// sx, runs along it and curves out within the gap before x2; a back or self edge curves down from its stub into its
-// channel in the gap after sx, runs left, and curves up in the gap before x2. Each ends in its colour's marker
-// (`<id>-arrow-1`, and `-2` across lanes), tip on x2. Each label is a pill: its whole label as its title, its cut text
-// centred on its arrow (at the first clear point of its curve's
+// (its column's right edge sx, since every box fills its column) with a CH.stub straight run, and ends CH.stub
+// straight into its target's left edge x2. A direct arrow is one cubic between, both control points at the middle mx
+// of sx and x2: M x1 y1 H x1+14 C mx y1, mx y2, x2-14 y2 H x2. A detour curves from its stub into its channel within
+// the gap after sx, runs along it and curves out within the gap before x2; a back or self edge curves down from its
+// stub into its channel in the gap after sx, runs left, and curves up in the gap before x2. Each ends in its colour's
+// marker (`<id>-arrow-1`, and `-2` across lanes), tip on x2. Each label is a pill: its whole label as its title, its
+// cut text centred on its arrow (at the first clear point of its curve's
 // t = .5, .4, .6, .3, .7, .2, .8, or of its channel's run from the middle out by 24 px), clear when it is CH.pillClear
 // from every box and placed pill, inside the view box and right of the lane names. It takes the first clear point
 // that is also CH.pillClear from every other arrow's path (but where that path runs along its own, as on a shared
@@ -529,15 +529,15 @@ function routedLayout({ id, edges, rowGap, place }) {
 }
 
 // The Build waves grid in the svg `id`: `cells` ({ col, row, lines, kinds, cls, names, num }, one per column and row;
-// see nodePart for the lines) as boxes and `edges` ({ from, to, label }, cell indexes) as arrows. A box sits at its
-// column's left; the grid's gaps between columns and rows are sized from the tracks the arrows once took, so each step
-// keeps its place in its wave's band, and a gap is widened only where routedLayout needs room for a detour: arrows are
-// routedLayout's neutral S-curves, ports and detours, not the source's kind colour. The grid starts `top` px down,
-// leaving room above it, and column k is at least `colMin[k]` wide. `sized` ({ from, to }, cell indexes; `edges` when
-// left out) are the arrows the boxes' ports and the gaps are sized for, so leaving an arrow out of `edges` moves no
-// box. Returns the chart's width, height and parts (the
-// markers and gradients, arrows, then nodes, so a box's edge covers an arrow's round cap), with the column and row
-// positions.
+// see nodePart for the lines) as boxes and `edges` ({ from, to, label }, cell indexes) as arrows. Every box fills its
+// column, as the mockup's wave boxes do, so each arrow leaves its column's edge; a box's text stays left-aligned and
+// its height is its own. The grid's gaps between columns and rows are sized from the tracks the arrows once took, so
+// each step keeps its place in its wave's band, and a gap is widened only where routedLayout needs room for a detour:
+// arrows are routedLayout's neutral S-curves, ports and detours, not the source's kind colour. The grid starts `top`
+// px down, leaving room above it, and column k is at least `colMin[k]` wide. `sized` ({ from, to }, cell indexes;
+// `edges` when left out) are the arrows the boxes' ports and the gaps are sized for, so leaving an arrow out of
+// `edges` moves no box. Returns the chart's width, height and parts (the markers and gradients, arrows, then nodes, so
+// a box's edge covers an arrow's round cap), with the column and row positions.
 function gridChart({ id, cells, edges, sized = edges, top = 0, colMin = [] }) {
   const cols = Math.max(0, ...cells.map(c => c.col + 1))
   const rows = Math.max(0, ...cells.map(c => c.row + 1))
@@ -577,7 +577,7 @@ function gridChart({ id, cells, edges, sized = edges, top = 0, colMin = [] }) {
       x += Math.max(gapW[g], minGap[g] ?? 0) + (addGap[g] ?? 0)
       if (g < cols) { colX.push(x); x += cw[g] }
     }
-    const at = cells.map((c, i) => ({ x: colX[c.col], y: rowY[c.row], ...boxes[i], col: c.col }))
+    const at = cells.map((c, i) => ({ x: colX[c.col], y: rowY[c.row], w: cw[c.col], h: boxes[i].h, col: c.col }))
     return { at, colX, colW: cw, laneW: 0, width: x, height }
   }
   const lay = routedLayout({ id, edges, rowGap: CH.gapMin, place })

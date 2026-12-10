@@ -2351,9 +2351,10 @@ PY
 
 # FORM_PY: forms(ID) checks every arrow of svg#ID against the path rd.md requirements 4 and 5 give its kind, which
 # arrow_kind works out from the boxes alone, and returns the kinds in order. x1 is the source box's right edge, sx the
-# right edge of the source column (its band less 8 in the waves chart, its widest box in How it works), x2 the target
-# left edge, and mx the middle of sx and x2 to the half. Every arrow leaves its box with a 14 px stub, to x1+14, however
-# narrow the box is in its column: a direct arrow is exactly `M x1 y1 H x1+14 C mx y1, mx y2, x2-14 y2 H x2`, a detour
+# right edge of the source column (its band less 8 in the waves chart, its widest box in How it works), which must be
+# x1, since every box fills its column, x2 the target left edge, and mx the middle of sx and x2 to the half. Every
+# arrow leaves its box with a 14 px stub, to x1+14: a direct arrow is exactly
+# `M x1 y1 H x1+14 C mx y1, mx y2, x2-14 y2 H x2`, a detour
 # `M x1 y1 H x1+14 C sx+44 y1, sx+44 ch, sx+74 ch H x2-74 C x2-44 ch, x2-44 y2, x2-14 y2 H x2` and a back edge the same
 # with its curves bulging to sx+60 and x2-60 and meeting its channel at sx+14 and x2-14.
 FORM_PY=$(cat <<'PY'
@@ -2377,6 +2378,7 @@ def forms(i):
         kind = arrow_kind(e, boxes)
         (x1, y1), (x2, y2) = e["points"][0], e["points"][-1]
         sx = col_right(svg, boxes, [b for b in boxes if starts_on(e, b)][0])
+        need(x1 == sx, "%s: the arrow %r leaves a box whose right edge %r is not its column's %r" % (i, e["label"], x1, sx))
         f = {k: fmt(v) for k, v in dict(x1=x1, y1=y1, x2=x2, y2=y2, h14=x1 + 14, s14=sx + 14, mx=half((sx + x2) / 2), s44=sx + 44, s74=sx + 74,
              t74=x2 - 74, t44=x2 - 44, t14=x2 - 14, s60=sx + 60, t60=x2 - 60).items()}
         N = r"(-?\d+(?:\.5)?)"
@@ -2854,7 +2856,14 @@ PY
 }
 
 # WAVE_ENDS_PY: ends(N) lists the waves chart's arrows, in drawn order, as (source, target) step numbers of steps 1 to N.
+# fill_columns() fails unless every waves box is as wide as its column, its band less 8 each side, as the mockup's wave
+# boxes are (mockup.html:1091), so each arrow's 14 px stub leaves the column.
 WAVE_ENDS_PY=$(cat <<'PY'
+def fill_columns():
+    bands = [r for g in byid("waves-chart").els("g") if "band" in classes(g) for r in g.elkids() if r.tag == "rect"]
+    for b in chart("waves-chart")[1]:
+        col = [num(r.attrs["width"]) - 16 for r in bands if num(r.attrs["x"]) + 8 == b["x"]]
+        need(col == [b["w"]], "the waves box %r is %r wide in a column %r wide" % (b["texts"][0], b["w"], col))
 def ends(n):
     lanes, boxes, edges = chart("waves-chart")
     out = []
@@ -2881,6 +2890,8 @@ $WAVE_ENDS_PY
 need(ends(6) == [(1, 3), (2, 3), (3, 4), (4, 5), (4, 6)], "the showcase waves arrows %r" % ends(6))
 h5 = step_box(chart("waves-chart")[1], 5)["h"]
 need(h5 == 80, "step 5's box is %r high, not the CH.port * 4 its three dependencies size it to" % h5)
+# Step 1's text is shorter than step 2's below it, and its box is as wide.
+fill_columns()
 d = norm(byid("waves-chart-desc").text())
 need(d == "5 arrows; every wave is listed below", "the waves description %r" % d)
 waits = [norm(w.text()) for c in steps() for w in c.elkids()[0].els("span") if w.attrs.get("class") == "waits"]
@@ -2888,18 +2899,22 @@ need(waits[4:] == ["wave 4 · after steps 2, 3, 4 · parallel with step 6", "wav
 PY
   # A chain 1 → 2 → 3 with step 4 on steps 1 and 3: step 1 is three arrows back from step 4, so its own arrow is left
   # out too, not only one that two drawn arrows join. With step 4 on steps 1 and 3 and step 3 on step 2 alone, no
-  # dependency implies 1 → 4, so it stays, and detours past step 3.
-  local plan deps want
-  for plan in '{"1": "none", "2": "step 1", "3": "step 2", "4": "steps 1, 3"}|[(1, 2), (2, 3), (3, 4)]' \
-              '{"1": "none", "2": "none", "3": "step 2", "4": "steps 1, 3"}|[(2, 3), (1, 4), (3, 4)]'; do
-    deps=${plan%%|*} want=${plan#*|}
+  # dependency implies 1 → 4, so it stays, and detours past step 3. In the third plan step 1's arrow to step 7 detours
+  # below steps 3 and 4, from a box whose text is shorter than step 2's below it: the box fills its column, so its stub
+  # and first curve start past the column, clear of step 2's box. Step 2 is named wider than the rest in every plan.
+  local plan deps want kinds
+  for plan in '{"1": "none", "2": "step 1", "3": "step 2", "4": "steps 1, 3"}|[(1, 2), (2, 3), (3, 4)]|["direct"] * 3' \
+              '{"1": "none", "2": "none", "3": "step 2", "4": "steps 1, 3"}|[(2, 3), (1, 4), (3, 4)]|["direct", "detour", "direct"]' \
+              '{"1": "none", "2": "none", "3": "step 2", "4": "step 2", "5": "steps 3, 4", "6": "step 3", "7": "steps 1, 4"}|[(2, 3), (2, 4), (3, 5), (4, 5), (3, 6), (1, 7), (4, 7)]|["direct"] * 5 + ["detour", "direct"]'; do
+    deps=${plan%%|*} want=${plan#*|} kinds=${want#*|} want=${want%%|*}
     use_visuals
     python3 - "$T/plan.md" "$deps" <<'PY'
 import json, re, sys
 path, deps = sys.argv[1], {int(k): v for k, v in json.loads(sys.argv[2]).items()}
 plan = open(path, encoding="utf-8").read()
-steps = "".join("%d. **Build part %d** — `server/p%d.js` · requirements: 1\n   - Why: part %d.\n   - Depends on: %s\n"
-                "   - Commit: Build part %d\n" % (n, n, n, n, deps[n], n) for n in range(1, 5))
+steps = "".join("%d. **%s** — `server/p%d.js` · requirements: 1\n   - Why: part %d.\n   - Depends on: %s\n"
+                "   - Commit: Build part %d\n" % (n, "Build the wider part 2" if n == 2 else "Build part %d" % n, n, n, deps[n], n)
+                for n in sorted(deps))
 new, k = re.subn(r"## Steps\n.*?\n## Tests\n", lambda m: "## Steps\n" + steps + "\n## Tests\n", plan, flags=re.S)
 assert k == 1
 open(path, "w", encoding="utf-8").write(new)
@@ -2907,14 +2922,20 @@ PY
     render
     [ "$status" -eq 0 ]
     dump_dom "$PAGE"
-    dom_py "$DOM" <<PY
+    dom_py "$DOM" "$deps" <<PY
 $CHART_PY
+$FORM_PY
 $WAVE_ENDS_PY
-need(ends(4) == $want, "the waves arrows %r, want %r" % (ends(4), $want))
-need(norm(byid("waves-chart-desc").text()) == "3 arrows; every wave is listed below", "the waves description %r" % norm(byid("waves-chart-desc").text()))
+import json
+n = len(json.loads(sys.argv[2]))
 lanes, boxes, edges = chart("waves-chart")
+need(ends(n) == $want, "the waves arrows %r, want %r" % (ends(n), $want))
+need(norm(byid("waves-chart-desc").text()) == "%d arrows; every wave is listed below" % len($want), "the waves description %r" % norm(byid("waves-chart-desc").text()))
 kinds = [arrow_kind(e, boxes) for e in edges]
-need(kinds == (["direct", "detour", "direct"] if ends(4)[1] == (1, 4) else ["direct"] * 3), "the waves arrow kinds %r" % kinds)
+need(kinds == $kinds, "the waves arrow kinds %r" % kinds)
+need(forms("waves-chart") == kinds, "the waves arrow forms")
+fill_columns()
+clean("waves", boxes, edges)
 PY
   done
 }
