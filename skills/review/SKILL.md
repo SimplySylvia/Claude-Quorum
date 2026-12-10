@@ -116,7 +116,7 @@ placeholders for `/quorum:init-pipeline` to fill in). Call this `<RULES>` below.
 
    > Standalone review. Persona: <persona>. Review the diff range `<range>` (`git diff <range>`) in this repo.
    > There's no task spec or plan: the change's intent is in `.tasks/<id>/intent.md`. Read `<RULES>` and follow it,
-   > and `CLAUDE.md` if it exists.
+   > and `CLAUDE.md` if it exists. Apply the shared test rule, `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/tests.md`.
 
 2. Report file: `.tasks/<id>/run-<N>/<file>`, one per reviewer, with `<file>` from the table. Check each
    reviewer's file with `quorum-report-check review .tasks/<id>/run-<N>/<file>`. A file that fails didn't happen:
@@ -132,7 +132,8 @@ placeholders for `/quorum:init-pipeline` to fill in). Call this `<RULES>` below.
    start `quorum:verifier-voter`, with `reviewer_model`:
 
    > Standalone review. Candidate findings: `.tasks/<id>/run-<N>/in-scope.md`. There's no `rd.md`: the change's
-   > intent is in `.tasks/<id>/intent.md`. Read `<RULES>`, check each finding against the code, and vote.
+   > intent is in `.tasks/<id>/intent.md`. Read `<RULES>`, check each finding against the code, and vote. Apply
+   > the shared test rule, `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/tests.md`.
 
    Report file: `.tasks/<id>/run-<N>/votes.md`. Check it with
    `quorum-report-check review .tasks/<id>/run-<N>/votes.md`; a second failure stops the run as sub-step 2 does,
@@ -187,7 +188,8 @@ Only when `[IMPORTANT]` findings survive.
    > Standalone review, `<id>`. Fix the `[IMPORTANT]` findings in `.tasks/<id>/run-<N>/survivors.md` (run
    > `quorum-findings important` on it). Each has a Pattern Category: fix the cited line and every other instance
    > of that pattern in the files the reviewed range touched (`git diff --name-only <range>`). Run the checks and
-   > commit one fix commit. Categories: <`quorum-findings categories`>.
+   > commit one fix commit. Categories: <`quorum-findings categories`>. Apply the shared test rule,
+   > `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/tests.md`.
 
    Report file: `.tasks/<id>/fix-report.md`, which is `<path>` here. Before the start, and before asking it again,
    run `rm -f <path> <path>.from-reply <path>.last-stop`, then run `date +%s` and keep the second it prints, then
