@@ -284,7 +284,7 @@ def norm(s):
     return re.sub(r"(?<![0-9A-Za-z])[0-9a-f]{7,39}(?![0-9A-Za-z])", "<short>", s)
 want = export("DEMO_MAP") or {}
 keys = ["map-csv-everywhere/map.md", "map-csv-everywhere/tasks.md", "csv-export/state.md"]
-keys += sorted(os.path.relpath(f, root) for f in glob.glob(root + "/map-csv-everywhere/tickets/*.md"))
+keys += sorted(os.path.relpath(f, root).replace(os.sep, "/") for f in glob.glob(root + "/map-csv-everywhere/tickets/*.md"))
 bad = 0
 for k in keys:
     got = norm(open(root + "/" + k, encoding="utf-8").read())
