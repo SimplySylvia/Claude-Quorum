@@ -957,10 +957,15 @@ persona() {
     [[ "$cell" == *"$word"* ]] \
       || { echo "skills/review-loop/steps.md: the Test Adequacy Hunter's When cell doesn't hold: $word"; return 1; }
   done
-  # Each persona's own bullet: the five kinds and the Pattern Category are in both.
+  # The five kinds of risky logic, on one line, once in each shared file, and only pointed to from the code reviewer.
   hunter=$(persona 'Test Adequacy Hunter')
-  [ "$(printf '%s\n' "$hunter" | grep -c -F 'a branch, a loop, a parser, money, security')" -eq 1 ] \
-    || { echo "agents/code-reviewer.md: the Test Adequacy Hunter doesn't list the five kinds of risky logic on one line, once"; return 1; }
+  [ "$(grep -cF "$RISKY_KINDS" "$REPO_ROOT/skills/pipeline-laws/tests.md")" -eq 1 ] \
+    || { echo "skills/pipeline-laws/tests.md doesn't list the five kinds of risky logic on one line, once"; return 1; }
+  [ "$(grep -cF "$RISKY_KINDS" "$REPO_ROOT/guides/reference.md")" -eq 1 ] \
+    || { echo "guides/reference.md doesn't list the five kinds of risky logic on one line, once"; return 1; }
+  [ "$(grep -cF "$RISKY_KINDS" "$REPO_ROOT/agents/code-reviewer.md")" -eq 0 ] \
+    || { echo "agents/code-reviewer.md lists the five kinds of risky logic instead of pointing to the test rule"; return 1; }
+  # The Pattern Category, once in each persona's own bullet.
   [ "$(printf '%s\n' "$hunter" | grep -c -F 'Risky logic without a test')" -eq 1 ] \
     || { echo "agents/code-reviewer.md: the Test Adequacy Hunter doesn't have one line with the Pattern Category: Risky logic without a test"; return 1; }
   [ "$(persona 'Logic & Edge-Case Hunter' | grep -c -F 'Risky logic without a test')" -eq 1 ] \
