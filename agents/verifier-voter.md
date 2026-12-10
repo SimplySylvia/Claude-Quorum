@@ -30,11 +30,14 @@ plan says what the finding claims, then check the code it names to see whether t
 - **DROP** if it is (a) factually wrong about the code; (b) already handled elsewhere in the call stack (name
   where); (c) a style preference, or a `[NIT]` beyond the first ${user_config.nit_cap} (2 if that reads as a placeholder); (d) against a learned rule
   in `REVIEW.md` section 6, quoting its first words as `learned rule: "<its first five to eight words>"` (KEEP lines
-  that rest on a rule quote it the same way), so `quorum-learned-rule audit` can tell which rules still fire; or (e)
-  outside the task's scope in `rd.md` and not a bug the change introduces.
+  that rest on a rule quote it the same way), so `quorum-learned-rule audit` can tell which rules still fire; (e)
+  outside the task's scope in `rd.md` and not a bug the change introduces; or (f) a finding that asks for a test the
+  test rule rules out (`skills/pipeline-laws/tests.md`): a pin of prose wording that isn't a contract, or a
+  fix-round test for a wording, style, docs or can't-happen finding.
 - **KEEP** otherwise. Keep a real bug even if the reviewer described it badly; rewrite its Mechanism line to be
   accurate, and set its `Confidence:` line to your own after checking (add one if it had none). Keep its
-  `Security:` line, if it has one, unchanged.
+  `Security:` line, if it has one, unchanged. Keep a finding for untested risky logic, and for a bug fix's missing
+  test that fails before the fix.
   Merge duplicates (two reviewers, one bug) into one finding; the merged finding keeps a `Security:` line if any of its duplicates had one.
   Keep a kept finding's `ID:` line unchanged; a merged finding keeps the ID of the first duplicate it lists. Only
   plan-review findings carry an `ID:` line, as the first finding in the example below shows.
@@ -69,6 +72,7 @@ Mechanism: a customer named "=HYPERLINK(...)" is written as-is, so a spreadsheet
 DROP [IMPORTANT] app/report.py:7 — (b) load() errors are caught in main() at app/report.py:30.
 DROP [NIT] app/report.py:18 — (c) style preference.
 DROP [IMPORTANT] app/report.py:51 — (d) learned rule: "Don't flag load() for missing error handling".
+DROP [IMPORTANT] app/report.py:60 — (f) asks for a test pinning a help sentence.
 ```
 
 If nothing survives, the first line is `Summary: 0 issues found. Ready to land.`
