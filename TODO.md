@@ -18,7 +18,8 @@ the same job, from two audits on 2026-11-10:
 
 Two maps are cleared and handed off, and their tasks are waiting. Work them in this order, one at a time:
 
-1. **Finish the task in progress,** `plan-page-mockup-fidelity`, and merge it.
+1. **Done:** `plan-page-mockup-fidelity` and `plan-chart-arrows` brought the plan page to the signed-off mockup, and
+   both are merged. Their follow-ups are in section 10.
 2. **Map `dashboard-live`** (18 tasks): the dashboard's stage rail, badge, Next and live agents, then Desktop.
    Tasks 1-12 are the terminal work and ship as their own release before task 13, the first Desktop task, starts.
    Start with `/quorum:run --map dashboard-live`.
@@ -154,6 +155,26 @@ anywhere.
   tool and records both in `state.md`; a case where a configured `reviewer_model` skips the question; a case where
   the voter rescores a low-confidence finding after checking it. These make real model calls, so they weren't run
   as part of the change.
+- **Plan page charts: show a cut label in full.** A chart arrow's label is cut at 24 code points, and its whole text
+  is only in the pill's tooltip and in the chart's screen-reader lists. Add a visible "Show as text" toggle beside
+  each chart that reveals those lists (no `style` attribute), and give a cut pill a keyboard focus stop that reaches
+  its whole label. Both were raised by the plan-chart-arrows blind tests; the cut itself was the user's choice.
+- **Plan page charts: a pill that covers its own short arrow.** On the demo, the "quotes every field" pill hides most
+  of its arrow, which then reads as a bridge between two boxes. Pills are centred on their curve (requirement 7 of
+  plan-chart-arrows), so a fix changes that rule: for example, widen the gap when the pill would cover most of it.
+- **Plan page charts: Build waves text for implied arrows.** Build waves leaves out an arrow another dependency
+  already implies, as the mockup does. Its text alternative and legend don't say so, and the waves list names no
+  dependencies; only the step cards list them all. Say it in the legend or the description.
+- **Plan page charts: width at 1440 px.** Each labelled arrow's gap reserves its whole pill, so the demo's How it
+  works chart is 897 px wide and drawn at 0.82 scale, and its 11 px labels show at about 9 px. Measure the chart at
+  the commit before plan-chart-arrows first; then weigh a shorter cut or less room beside each pill.
+- **Plan page charts: a finer search for a pill's spot.** A pill tries seven spots on its curve (t = .2 to .8) before
+  it settles across another arrow. A finer search, or sliding along the curve, may find a clear spot the seven miss.
+- **Plan page: step links below the target size.** The step cards' "meets" requirement links are about 35 by 22 px,
+  under WCAG 2.5.8's 24 px minimum, with too little spacing for its exception. Older than the chart work.
+- **A faster bats suite.** The whole suite takes about 19 minutes in a row, mostly from about 130 cold starts of
+  headless Chrome in `tests/bin/quorum-render-plan.bats`. Reuse one Chrome per file; `assets/src/run-bats.sh`
+  already runs the suite in parallel where GNU parallel is installed.
 
 ## 11. Deep research: what's left
 
