@@ -2,6 +2,10 @@
 load ../helpers
 bats_require_minimum_version 1.5.0
 
+# The checks below are python3, which on Windows reads and writes text, stdout included, in the ANSI code page
+# (cp1252) unless told otherwise; the page and its inputs are UTF-8. quorum-render-plan itself runs no python.
+export PYTHONUTF8=1
+
 VENDOR="$REPO_ROOT/skills/plan/templates/vendor"
 TEMPLATES="$REPO_ROOT/skills/plan/templates"
 FIX="$REPO_ROOT/tests/fixtures/render-plan"
@@ -400,7 +404,10 @@ PY
   grep -qx 'worktree: /tmp/wt-x' "$T/state.md"
   render
   [ "$status" -eq 0 ]
-  [ "$(data_json "$PAGE" | jq -c .roots)" = "$(jq -nc --arg r "$(root)" --arg c "$("$BIN/quorum-active-task" --code)" '[$r, $c, "/tmp/wt-x"]')" ]
+  # The script hands the worktree to jq with --arg, so the expected list does too: Git Bash spells /tmp/wt-x as a
+  # Windows path on its way to jq.exe (a real worktree there is already git's C:/... spelling).
+  want=$(jq -nc --arg r "$(root)" --arg c "$("$BIN/quorum-active-task" --code)" --arg w /tmp/wt-x '[$r, $c, $w]')
+  [ "$(data_json "$PAGE" | jq -c .roots)" = "$want" ]
 }
 
 @test "--out writes to the given file" {
