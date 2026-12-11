@@ -139,7 +139,9 @@ STATE
 @test "uses the active task when --task is omitted, and fails without one" {
   "$BIN/quorum-state" --task demo init LOW
   run "$BIN/quorum-state" path
-  [ "$output" = "$WORK/.tasks/demo/state.md" ] || [ "$output" = "$(cd "$WORK" && pwd -P)/.tasks/demo/state.md" ]
+  # The root as the test wrote it, as pwd -P resolves it, or as git spells it (C:/... under Git Bash).
+  [ "$output" = "$WORK/.tasks/demo/state.md" ] || [ "$output" = "$(cd "$WORK" && pwd -P)/.tasks/demo/state.md" ] ||
+    [ "$output" = "$(git_root "$WORK")/.tasks/demo/state.md" ]
   "$BIN/quorum-active-task" --clear
   run "$BIN/quorum-state" get status
   [ "$status" -eq 1 ]

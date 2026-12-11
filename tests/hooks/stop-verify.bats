@@ -118,7 +118,7 @@ st() { "$BIN/quorum-state" --task demo get "$1"; }
 }
 
 @test "hooks.json wires Stop and the builder's SubagentStop to this script" {
-  run jq -r '.hooks.Stop[0].hooks[0].command, .hooks.SubagentStop[0].matcher, .hooks.SubagentStop[0].hooks[0].command' "$HOOKS/hooks.json"
+  run jqb -r '.hooks.Stop[0].hooks[0].command, .hooks.SubagentStop[0].matcher, .hooks.SubagentStop[0].hooks[0].command' "$HOOKS/hooks.json"
   [[ "${lines[0]}" == *"/hooks/stop-verify.sh" ]]
   [ "${lines[1]}" = '^quorum:builder$' ]
   [[ "${lines[2]}" == *"/hooks/stop-verify.sh" ]]
