@@ -128,3 +128,132 @@ ${output##*$'\n'}" ]
   done
   [ ! -e "$BATS_LOG.a.bats" ]
 }
+
+# ran: the files a --per-file run's output says it ran, in order.
+ran() { printf '%s\n' "$output" | awk '$1 == "ok" || $1 == "FAIL" { print $2 }'; }
+
+@test "run-bats --shard splits the files by their seconds in the timings table, every file in one part" {
+  per_file_fixture
+  cd "$SUITE"
+  touch d.bats e.bats
+  # Heaviest first, each to the lighter part: a 50 to part 1; d 30 to part 2; e 25 to part 2 (30 < 50), now 55;
+  # sub/b 20 to part 1 (50 < 55), now 70; sub/c, not listed and with no @test so 0, to part 2 (55 < 70).
+  printf '# seconds\tfile\n50\ta.bats\n30\td.bats\n25\te.bats\n20\tsub/b.bats\n' > "$BATS_TEST_TMPDIR/t.tsv"
+  run env QRB_TIMINGS="$BATS_TEST_TMPDIR/t.tsv" PATH="$FAKE:$PATH" "$BASH" "$REPO_ROOT/assets/src/run-bats.sh" \
+    --per-file -j 1 --shard 1/2 .
+  [ "$status" -eq 0 ]
+  [ "$(ran)" = $'./a.bats\n./sub/b.bats' ]
+  [[ "${output##*$'\n'}" == "2 files, 2 tests, 0 failed, in "*" s with -j 1" ]]
+  run env QRB_TIMINGS="$BATS_TEST_TMPDIR/t.tsv" PATH="$FAKE:$PATH" "$BASH" "$REPO_ROOT/assets/src/run-bats.sh" \
+    --per-file -j 1 --shard 2/2 .
+  [ "$status" -eq 0 ]
+  [ "$(ran)" = $'./d.bats\n./e.bats\n./sub/c.bats' ]
+
+  # A part with no file says so and passes; a bad K/N is a usage error.
+  run env QRB_TIMINGS=/nonexistent PATH="$FAKE:$PATH" "$BASH" "$REPO_ROOT/assets/src/run-bats.sh" \
+    --per-file --shard 9/9 sub/b.bats
+  [ "$status" -eq 0 ]
+  [ "$output" = "shard 9/9: no files" ]
+  for bad in 0/2 3/2 x 1/ /2 1/2/3 a/b; do
+    run env PATH="$FAKE:$PATH" "$BASH" "$REPO_ROOT/assets/src/run-bats.sh" --per-file --shard "$bad" .
+    [ "$status" -eq 2 ] || { echo "--shard $bad gave $status: $output"; return 1; }
+    [ "$output" = "run-bats.sh: --shard needs K/N with 1 <= K <= N, not '$bad'" ]
+  done
+}
+
+@test "run-bats --timings turns a --per-file run's lines into the table --shard reads" {
+  run "$BASH" "$REPO_ROOT/assets/src/run-bats.sh" --timings <<'OUT'
+ok   tests/b.bats (7 s)
+FAIL tests/a.bats (120 s)
+
+== tests/a.bats (exit 1, 1 of 2 failed)
+not ok 2 two
+2 files, 3 tests, 1 failed, in 121 s with -j 4
+OUT
+  [ "$status" -eq 0 ]
+  [ "$(printf '%s\n' "$output" | grep -v '^#')" = $'120\ttests/a.bats\n7\ttests/b.bats' ]
+}
+
+# changed_fixture: a git repo at $CH, committed on main, with bin/a (which sources libexec/l.sh), bin/b, bin/c (which
+# runs bin/a), and tests naming each: a.bats names a, b.bats b, c.bats c, other.bats nothing; and tests/helpers.bash.
+changed_fixture() {
+  CH="$BATS_TEST_TMPDIR/ch"
+  mkdir -p "$CH/bin" "$CH/libexec" "$CH/tests/fixtures/data" "$CH/assets/src"
+  cd "$CH"
+  git init -q -b main
+  printf '#!/bin/sh\n. "$HERE/../libexec/l.sh"\n' > bin/a
+  printf '#!/bin/sh\n# mentions a in a comment, but runs nothing\n' > bin/b
+  printf '#!/bin/sh\n"$HERE/a" "$@"\n' > bin/c
+  printf 'x() { :; }\n' > libexec/l.sh
+  printf 'row\n' > tests/fixtures/data/one.txt
+  printf '@test "a" { "$BIN/a"; }\n' > tests/a.bats
+  printf '@test "b" { "$BIN/b"; }\n' > tests/b.bats
+  printf '@test "c" { "$BIN/c"; }\n' > tests/c.bats
+  printf '@test "d" { cat "$FIX/data/one.txt"; }\n' > tests/d.bats
+  printf '@test "other" { :; }\n' > tests/other.bats
+  : > tests/helpers.bash
+  git add -A
+  git -c user.name=t -c user.email=t@example.com commit -q -m init
+}
+changed_list() { run "$BASH" "$REPO_ROOT/assets/src/run-bats.sh" --changed --base main --list; }
+
+@test "run-bats --changed picks the test files that name a changed file or a script that runs it" {
+  changed_fixture
+  changed_list
+  [ "$status" -eq 0 ]
+  [ "$output" = "run-bats.sh: nothing changed since main" ]
+
+  # A library: the script that sources it, the script that runs that one, and their tests. Not bin/b, whose comment
+  # names a but doesn't run it by a path.
+  echo '# changed' >> libexec/l.sh
+  changed_list
+  [ "$status" -eq 0 ]
+  [ "$output" = $'tests/a.bats\ntests/c.bats' ]
+  git checkout -q libexec/l.sh
+
+  # A leaf script: its own test. A changed test file: itself. A fixture file: the tests naming its folder.
+  echo '# changed' >> bin/b
+  changed_list
+  [ "$output" = 'tests/b.bats' ]
+  git checkout -q bin/b
+  echo '# changed' >> tests/other.bats
+  changed_list
+  [ "$output" = 'tests/other.bats' ]
+  git checkout -q tests/other.bats
+  echo 'row 2' >> tests/fixtures/data/one.txt
+  changed_list
+  [ "$output" = 'tests/d.bats' ]
+  git checkout -q tests/fixtures/data/one.txt
+
+  # Committed on a branch, and untracked, count too; tests/helpers.bash runs every test file.
+  git checkout -q -b feat
+  echo '# changed' >> bin/c
+  git -c user.name=t -c user.email=t@example.com commit -qam c
+  printf 'new\n' > notes.txt
+  changed_list
+  [ "$output" = 'tests/c.bats' ]
+  echo '# changed' >> tests/helpers.bash
+  changed_list
+  [ "$output" = $'tests/a.bats\ntests/b.bats\ntests/c.bats\ntests/d.bats\ntests/other.bats' ]
+  git checkout -q tests/helpers.bash
+
+  # A change no test names: said, and nothing runs. Without --list, the picked files run as --per-file runs them.
+  git checkout -q main; git branch -q -D feat
+  changed_list
+  [ "$status" -eq 0 ]
+  [ "$output" = $'run-bats.sh: no test file names what changed since main:\n  notes.txt' ]
+  rm notes.txt
+  echo '# changed' >> bin/b
+  per_file_fixture
+  run env PATH="$FAKE:$PATH" "$BASH" "$REPO_ROOT/assets/src/run-bats.sh" --changed --base main -j 1
+  [ "$status" -eq 0 ]
+  [ "${output%%$'\n'*}" = "1 test files name what changed since main" ]
+  [ "$(ran)" = 'tests/b.bats' ]
+
+  # Usage errors.
+  for args in "--base" "--frob" "--base nosuchref"; do
+    # shellcheck disable=SC2086  # each case is a list of words
+    run "$BASH" "$REPO_ROOT/assets/src/run-bats.sh" --changed $args
+    [ "$status" -eq 2 ] || { echo "args '$args' gave $status: $output"; return 1; }
+  done
+}
