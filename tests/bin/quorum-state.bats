@@ -1085,8 +1085,7 @@ refused() {
   # Part 4: a state.md that can't be read, between two merged tasks (not as root, who reads any file).
   mkdir -p .tasks/zz-bad
   printf -- '---\nstatus: READY\n---\n' > .tasks/zz-bad/state.md
-  deny_read .tasks/zz-bad/state.md
-  if ! readable .tasks/zz-bad/state.md; then
+  if deny_read .tasks/zz-bad/state.md; then
     merged_task zz-a READY yes
     merged_task zz-c READY yes
     run --separate-stderr "$BIN/quorum-state" sweep

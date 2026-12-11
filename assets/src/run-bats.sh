@@ -48,6 +48,15 @@ run_bats() {
 
 n=$(getconf _NPROCESSORS_ONLN 2>/dev/null) || n=
 
+# Under Git Bash the temp folder can be an 8.3 short path (C:\Users\RUNNER~1\..., for a user name over 8
+# characters, as on GitHub's Windows runners), while git names the same folder in its long form, so the hooks don't
+# see a test's files as inside its repo. The tests run from the long form.
+if command -v cygpath >/dev/null 2>&1; then
+  if w=$(cygpath -w "${TMPDIR:-/tmp}" 2>/dev/null) && l=$(cygpath -w -l "$w" 2>/dev/null) && [ "$l" != "$w" ]; then
+    TMPDIR=$(cygpath -u "$l"); export TMPDIR
+  fi
+fi
+
 # shellcheck disable=SC2016  # the script xargs runs is single-quoted: its child bash expands it
 per_file() {
   local jobs paths=() files out i f rc tests failed total=0 bad=0 nfiles=0 status=0 start shard=''

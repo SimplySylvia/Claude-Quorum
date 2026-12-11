@@ -394,11 +394,12 @@ bounded_stop() {
     check_entry
     rm dl
   fi
-  if [ "$(id -u)" -ne 0 ]; then
-    echo secret > unreadable; deny_read unreadable
+  echo secret > unreadable
+  if deny_read unreadable; then
     check_entry
-    allow_read unreadable; rm unreadable
+    allow_read unreadable
   fi
+  rm unreadable
   mkfifo ff
   check_entry
 }

@@ -545,11 +545,10 @@ PY
 }
 
 @test "a stale plan.html it can't remove is reported" {
-  [ "$(id -u)" -ne 0 ] || skip "root writes through any mode"
   render
   [ "$status" -eq 0 ]
   : > "$T/plan.md"
-  deny_write "$T" "$PAGE"
+  deny_write "$T" "$PAGE" || skip "this user writes through any mode or ACL (root, or an elevated Windows admin)"
   render
   allow_write "$T" "$PAGE"
   [ "$status" -eq 1 ]
@@ -561,8 +560,7 @@ PY
 }
 
 @test "an unwritable task folder exits 1 and leaves no file" {
-  [ "$(id -u)" -ne 0 ] || skip "root writes through any mode"
-  deny_write "$T"
+  deny_write "$T" || skip "this user writes through any mode or ACL (root, or an elevated Windows admin)"
   render
   allow_write "$T"
   [ "$status" -eq 1 ]

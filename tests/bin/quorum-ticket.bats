@@ -797,8 +797,9 @@ MD
   done
 
   # Through a symlinked copy whose name holds & and \, which ${var//PLUGIN_DIR/$dir} and awk -v would mangle, the last
-  # line names that copy's guides/reference.md.
+  # line names that copy's guides/reference.md. NTFS holds no \ in a name, so on Windows it holds the & alone.
   link="$BATS_TEST_TMPDIR"/'plug&\x'
+  if on_windows; then link="$BATS_TEST_TMPDIR"/'plug&x'; fi
   ln -s "$REPO_ROOT" "$link"
   mkdir "$BATS_TEST_TMPDIR/scratch"
   (cd "$BATS_TEST_TMPDIR/scratch" && PATH="$BATS_TEST_TMPDIR/nojq" "$link/bin/quorum-ticket" --help) > "$(IN out)"

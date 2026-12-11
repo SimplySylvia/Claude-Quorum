@@ -4,6 +4,11 @@ BIN="$REPO_ROOT/bin"
 HOOKS="$REPO_ROOT/hooks"
 unset CLAUDE_CODE_SESSION_ID
 
+# Git for Windows turns core.autocrlf on, and git then warns on stderr about files with LF line ends, which a test
+# that wants no stderr would take for the script's own output. Every git in the tests runs with it off, as it is
+# elsewhere.
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.autocrlf GIT_CONFIG_VALUE_0=false
+
 make_repo() {
   WORK="$(mktemp -d)"
   cd "$WORK"
@@ -45,13 +50,20 @@ git_filemode() { [ "$(command git -C "${1:-.}" config --get core.filemode)" != f
 # also gets a deny on its deletion, since a Windows file's own ACL lets it be deleted (a deny on every file in DIR
 # would also stop MSYS opening them, unlike chmod). allow_write DIR [FILE...] undoes either. Run allow_write before
 # any assertion, so a failing test doesn't leave a folder its cleanup can't remove.
+# It returns 1, with DIR writable again, when neither stops a write: as root, or as an elevated Windows administrator
+# (Git Bash then holds the backup and restore privileges, which pass every ACL check, as on GitHub's Windows runners).
+# A step that needs the folder unwritable runs only when it returns 0.
 deny_write() {
   local dir=$1 f; shift
   chmod a-w "$dir"
   if ( : > "$dir/.deny-probe" ) 2>/dev/null; then
     rm -f "$dir/.deny-probe"; chmod u+w "$dir"
+    command -v icacls >/dev/null 2>&1 && on_windows || return 1
     acl_deny "$dir" '(WD,AD,DC)'
     for f in "$@"; do acl_deny "$f" '(D)'; done
+    if ( : > "$dir/.deny-probe" ) 2>/dev/null; then
+      rm -f "$dir/.deny-probe"; allow_write "$dir" "$@"; return 1
+    fi
   fi
 }
 allow_write() {
@@ -64,10 +76,16 @@ allow_write() {
 }
 # deny_read FILE / allow_read FILE: make FILE unreadable, as chmod 000 does, or readable again (mode 600); on NTFS,
 # where chmod doesn't stop a read, through a deny entry in its ACL. readable FILE: can FILE be opened for reading?
-# (Under Git Bash [ -r ] goes by the mode bits, not by the ACL.)
+# (Under Git Bash [ -r ] goes by the mode bits, not by the ACL.) deny_read returns 1, with FILE readable again, when
+# neither stops a read (root, or an elevated Windows administrator, as deny_write says).
 deny_read() {
   chmod 000 "$1"
-  if readable "$1"; then chmod 600 "$1"; acl_deny "$1" '(R)'; fi
+  if readable "$1"; then
+    chmod 600 "$1"
+    command -v icacls >/dev/null 2>&1 && on_windows || return 1
+    acl_deny "$1" '(R)'
+    if readable "$1"; then allow_read "$1"; return 1; fi
+  fi
 }
 allow_read() {
   if command -v icacls >/dev/null 2>&1 && on_windows; then acl_allow "$1"; fi
