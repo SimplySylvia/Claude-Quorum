@@ -4,8 +4,12 @@
   `quorum-active-task --all` (the separate calls stay for a path holding a newline), reads the page template in one
   pass instead of six, wraps the ten highlighter files in one pass instead of ten, checks the inlined files for a
   script tag with one `grep` (the per-file check runs only when that finds one, so the message still names the file),
-  and names the icons without `basename`. The page is byte for byte the same. Under Git Bash, where each process
-  costs tens of milliseconds, a render took about 45% less time on the machine it was timed on.
+  names the icons without `basename`, hashes the five inline parts in one run of the sha256 tool (from a temporary
+  folder, so no path reaches it) instead of two processes each, and probes git once for the scripts it runs. The
+  page is byte for byte the same. Under Git Bash, where each process costs tens of milliseconds, a render went from
+  about 5.2 s to 1.55 s on the machine it was timed on.
+- **`quorum-state path` and `get` make no scratch file.** They only read, so they no longer run `mkdir`, `mktemp`
+  and `rm` in `.tasks/`.
 - **The scripts run git without starting `quorum-git` first, when the git on `PATH` works.** Every script that
   reaches git through `bin/quorum-git` (so a sandbox that hides the real git behind Apple's launcher doesn't break
   it) now runs the `PATH` git itself once the git probe under this `PATH` has chosen it, through the new
