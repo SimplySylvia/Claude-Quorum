@@ -6,20 +6,10 @@ Claude Code.
 
 ## 0.15.2 (2026-12-10)
 
-Quorum's scripts and hooks run faster, most of all on Windows, its own tests run on every OS with CI done in about 9
-minutes, and four Windows-only failures are fixed. No action needed.
+Quorum's scripts and hooks run faster, most of all on Windows, and four Windows-only failures are fixed. No action
+needed.
 
 ### Changed
-
-- **Quorum's own test suite runs on Windows, and CI finishes about 4.5 times sooner.** CI runs the whole suite on
-  Linux, macOS and Windows, split into jobs side by side, in about 9 minutes instead of 42, and
-  `assets/src/run-bats.sh --changed` runs only the tests your change can affect. See
-  [Tests](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.15.2/CONTRIBUTING.md#tests).
-
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://github.com/SimplySylvia/Claude-Quorum/raw/v0.15.2/assets/test-speed-dark.svg">
-    <img src="https://github.com/SimplySylvia/Claude-Quorum/raw/v0.15.2/assets/test-speed-light.svg" alt="Bar chart of test and script times before and with Quorum 0.15.2. CI wall time: the whole CI run went from 42.3 to 9.3 minutes, the Linux suite from 12.8 to 4.6, the macOS suite from 24.7 to 9.2, and the Windows suite from 42.2 minutes for 4 of 47 test files to 8 minutes for all 47. Under Git Bash on one Windows desktop: a plan page renders in 1.55 s instead of 5.2 s, the slowest test takes 49 s instead of 176 s, the quorum-validate tests 143 s instead of 249 s, and finding the active task 233 ms instead of 484 ms." width="880">
-  </picture>
 
 - **Quorum's scripts start far fewer processes, so stages run faster.** They look the active task up once per run,
   run git directly once it's known to work, and do in bash what they used to start `grep`, `cut` and `dirname` for.
