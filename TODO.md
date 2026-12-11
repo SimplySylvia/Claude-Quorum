@@ -280,3 +280,33 @@ and the docs don't. Two small follow-ups, the second after the first:
 - **Other harnesses.** Superpowers runs in 15, spec-kit in 43, OpenSpec in 35, Compound Engineering in 14. Quorum's
   hooks and the dashboard are Claude Code features, so this means a reduced Quorum elsewhere (the laws,
   `/quorum:review`, and the voter): worth it only once the core is settled.
+
+## 15. Context size
+
+From a context audit on 2026-12-11. Across Nov 11–Dec 10, this repo's sessions used about 7.0B input tokens, and
+68% of their requests were over 200K. The largest session ran 12 `/quorum:run` tasks one after another and used 2.5B
+tokens, compacting only near 966K. Quorum's own fixed cost is small (about 2.4K tokens a request: the agents'
+descriptions, three skills and the session-start laws). The cost is long sessions, and Quorum can help end them. Run
+each item as its own task, in a fresh session.
+
+- **A fresh session per task.** A task's state is all in `.tasks/`, so a new session loses nothing. When a run
+  ends a task (merged, PR drafted, or stopped at the end gate), halts, or leaves a map's next task ready,
+  `skills/run/SKILL.md` section 4 ends its summary with: start the next one in a fresh session (`/clear`, then
+  `/quorum:run`, with `--map <map>` for a map). When the task on show has ended and the session's context is over
+  about 150K (`$.session.usage()`, which costs nothing), the dashboard's Next fills `/clear`; after the clear,
+  `session.start` refreshes and Next shows the real command. Between stages with a large context, a Compact button
+  calls `$.session.compact({ instructions })` with the slug, the status, the open findings and the next stage (it
+  rejects while a turn runs, so only between turns). Needs the dashboard's tests and the pane width check.
+  Request:
+  `/quorum:run A fresh session per task, and a Compact between stages (TODO.md section 15, first item)`
+- **Read less of the stage steps.** A full run reads about 40K tokens of instructions into the main session
+  (`skills/run/SKILL.md` and each stage's `steps.md`), and they are sent again on every later request. Two cuts,
+  about 6-7K a run: the "Reports" paragraph (2,051 characters, the same in the steps of spec-and-eval, plan, build,
+  review-loop, blind-test, pr-draft and research, and in `skills/map/SKILL.md` and `skills/review/SKILL.md`) moves to
+  one shared file each stage reads once; and the sections that only sometimes apply move to their own files, read
+  when they do: spec-and-eval's "From a ticket" (about 1.7K tokens), "From a map", "A bug fix" and "Redesign", and
+  blind-test's "Early run". Keep the links that point at them (`#from-a-ticket` and the others in
+  `skills/spec-and-eval/steps.md`) working, and check `tests/skills/steps.bats`, `bin/quorum-state`,
+  `bin/quorum-simplify` and `hooks/dashboard/register.tsx`, which read the steps files.
+  Request:
+  `/quorum:run Read less of the stage steps (TODO.md section 15, second item)`
