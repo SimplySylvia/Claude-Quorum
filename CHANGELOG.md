@@ -4,6 +4,29 @@ All notable changes to this plugin. Versions match `version` in `.claude-plugin/
 installed copy, run `claude plugin marketplace update quorum`, then `claude plugin update quorum@quorum`, and restart
 Claude Code.
 
+## 0.15.2 (2026-12-10)
+
+Quorum's scripts and hooks run faster, most of all on Windows, and four Windows-only failures are fixed. No action
+needed.
+
+### Changed
+
+- **Quorum's scripts start far fewer processes, so stages run faster.** They look the active task up once per run,
+  run git directly once it's known to work, and do in bash what they used to start `grep`, `cut` and `dirname` for.
+  Under Git Bash, where each process start costs tens of milliseconds, `quorum-render-plan` takes about 1.5 s
+  instead of about 5 s, and a `quorum-active-task` or `quorum-branch` call about a third less.
+
+### Fixed
+
+- **`quorum-ticket` writes `ticket.md` with LF line ends on Windows.** Its lines no longer end in a stray `\r`
+  that the scripts reading the ticket then tripped on.
+- **`quorum-render-review --from-detect` finds your stack's profile on Windows.** It no longer stops with "unknown
+  profile".
+- **On Windows, a repo whose path holds a `'` keeps its `quorum.json` settings.** The protect-checks hook no longer
+  drops your `protected_paths`, nor the blind-test hook your `blind_block_dirs` and `blind_block_exts`.
+- **On Windows, `quorum-files record` keeps its file list when a file can't be read.** It counts that file as
+  `bin` instead of dropping the whole list.
+
 ## 0.15.1 (2026-12-10)
 
 On Windows, the dashboard of a session working in a task's worktree shows that task again. No action needed.

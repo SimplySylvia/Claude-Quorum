@@ -27,7 +27,7 @@
 # Bash 3.2 compatible.
 set -uo pipefail
 
-HERE=$(cd "$(dirname "$0")" && pwd)
+case $0 in */*) HERE=$(cd "${0%/*}" && pwd) ;; *) HERE=$(pwd) ;; esac  # dirname "$0", without a dirname process
 BIN="$HERE/../bin"
 # shellcheck source=hooks/task-context.sh
 . "$HERE/task-context.sh"
@@ -92,7 +92,7 @@ KTREE=${VERIFY%/.claude/hooks/verify-completion.sh}
 STAMP="$ROOT/.tasks/$task/verify-pass"
 NL='
 '
-kgit() { GIT_OPTIONAL_LOCKS=0 "$BIN/quorum-git" -C "$KTREE" "$@"; }
+kgit() { GIT_OPTIONAL_LOCKS=0 quorum_git_via "$BIN/quorum-git" -C "$KTREE" "$@"; }
 
 # stop_key: print the key of the tree the checks run in, or return 1 when there is none. Every failure here only
 # turns the skip off: nothing is opened that isn't a readable regular file, and no object is written.
@@ -137,7 +137,8 @@ stop_key() {
   printf 'VERIFY %s\n' "$VERIFY" >>"$keyf"
   printf '%s\n' "$VERIFY" >>"$keyf.paths"
   kgit hash-object --no-filters --stdin-paths <"$keyf.paths" >>"$keyf" 2>/dev/null || return 1
-  t=$(jq -r .version "$HERE/../.claude-plugin/plugin.json" 2>/dev/null) || return 1
+  # On stdin: under Git Bash a path holding a ' (a user folder's, say) reaches jq.exe unconverted.
+  t=$(jq -r .version < "$HERE/../.claude-plugin/plugin.json" 2>/dev/null) || return 1
   printf 'KTREE %s\ntimeout %s\nversion %s\n' "$KTREE" "$timeout_s" "$t" >>"$keyf" || return 1
   t=$(kgit hash-object --stdin <"$keyf" 2>/dev/null) && [ -n "$t" ] || return 1
   printf '%s\n' "$t"

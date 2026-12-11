@@ -29,3 +29,18 @@ quorum_git_probe() {
   QUORUM_GIT_PROBE=$key
   export QUORUM_GIT_USE QUORUM_GIT_PROBE
 }
+
+# quorum_git_via HELPER ARG...: git ARG..., as HELPER (bin/quorum-git) would run it. When a probe under this PATH and
+# these candidates already chose the git on PATH, that git runs here, without starting HELPER, which would only probe
+# again and exec it: under Git Bash each process start costs tens of milliseconds. Else HELPER runs, which probes and
+# runs the candidate it finds.
+quorum_git_via() {
+  local helper=$1
+  shift
+  if [ "${QUORUM_GIT_USE:-}" = git ] &&
+    [ "${QUORUM_GIT_PROBE:-}" = "$PATH"$'\n'"${QUORUM_GIT_CANDIDATES:-/opt/homebrew/bin/git /usr/local/bin/git}" ]; then
+    command git "$@"
+  else
+    "$helper" "$@"
+  fi
+}

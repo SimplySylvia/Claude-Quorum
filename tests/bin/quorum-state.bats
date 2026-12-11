@@ -139,7 +139,9 @@ STATE
 @test "uses the active task when --task is omitted, and fails without one" {
   "$BIN/quorum-state" --task demo init LOW
   run "$BIN/quorum-state" path
-  [ "$output" = "$WORK/.tasks/demo/state.md" ] || [ "$output" = "$(cd "$WORK" && pwd -P)/.tasks/demo/state.md" ]
+  # The root as the test wrote it, as pwd -P resolves it, or as git spells it (C:/... under Git Bash).
+  [ "$output" = "$WORK/.tasks/demo/state.md" ] || [ "$output" = "$(cd "$WORK" && pwd -P)/.tasks/demo/state.md" ] ||
+    [ "$output" = "$(git_root "$WORK")/.tasks/demo/state.md" ]
   "$BIN/quorum-active-task" --clear
   run "$BIN/quorum-state" get status
   [ "$status" -eq 1 ]
@@ -1080,21 +1082,20 @@ refused() {
     rm -rf "$nlname"
   fi
 
-  # Part 4: a state.md that can't be read, between two merged tasks (not on Windows or as root).
+  # Part 4: a state.md that can't be read, between two merged tasks (not as root, who reads any file).
   mkdir -p .tasks/zz-bad
   printf -- '---\nstatus: READY\n---\n' > .tasks/zz-bad/state.md
-  chmod 000 .tasks/zz-bad/state.md
-  if [ ! -r .tasks/zz-bad/state.md ]; then
+  if deny_read .tasks/zz-bad/state.md; then
     merged_task zz-a READY yes
     merged_task zz-c READY yes
     run --separate-stderr "$BIN/quorum-state" sweep
-    chmod 644 .tasks/zz-bad/state.md
+    allow_read .tasks/zz-bad/state.md
     [ "$status" -eq 1 ]
     [ "$output" = "zz-a zz-c" ]
     [ "${#stderr_lines[@]}" -eq 1 ]
     output=$stderr; out_has "zz-bad"
   fi
-  chmod 644 .tasks/zz-bad/state.md
+  allow_read .tasks/zz-bad/state.md
 }
 @test "get on an unknown key notes it on stderr and exits 0 and a known empty key stays silent" {
   "$BIN/quorum-state" --task demo init MEDIUM

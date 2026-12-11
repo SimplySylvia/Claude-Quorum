@@ -17,7 +17,7 @@ set -euo pipefail
 
 die() { echo "quorum-reviews: $*" >&2; exit 1; }
 
-HERE=$(cd "$(dirname "$0")" && pwd)
+case $0 in */*) HERE=$(cd "${0%/*}" && pwd) ;; *) HERE=$(pwd) ;; esac  # dirname "$0", without a dirname process
 cmd=${1:-}
 [ "$cmd" = heal ] || die "usage: quorum-reviews heal SESSION [ID]"
 session=${2:-}
@@ -27,7 +27,8 @@ printf '%s' "$session" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9_-]*$' || session=""
 ROOT=$("$HERE/quorum-active-task" --root)
 TASKS="$ROOT/.tasks"
 [ -d "$TASKS" ] || exit 0
-state() { "$HERE/quorum-state" --task "$@"; }
+# --root: the root found above, not a second quorum-active-task run for each call.
+state() { local t=$1; shift; "$HERE/quorum-state" --task "$t" --root "$ROOT" "$@"; }
 
 for file in "$TASKS"/review-*/state.md; do
   [ -f "$file" ] || continue

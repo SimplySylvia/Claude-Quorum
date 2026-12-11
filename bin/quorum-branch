@@ -115,17 +115,26 @@ refuse() { local code=$1; shift; echo "quorum-branch: $*" >&2; exit "$code"; }
 oneline() { printf '%s' "$1" | tr '\n\t' '  '; }
 # The whole string, not each line of it: a slug reaches paths, mv, rm and cmd.
 valid_slug() { local LC_ALL=C; case $1 in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*) return 1 ;; esac; }
-HERE=$(cd "$(dirname "$0")" && pwd)
+case $0 in */*) HERE=$(cd "${0%/*}" && pwd) ;; *) HERE=$(pwd) ;; esac  # dirname "$0", without a dirname process
 # Through quorum-git, so a sandbox that hides the real git behind Apple's launcher doesn't break this script.
-git() { "$HERE/quorum-git" "$@"; }
+git() { quorum_git_via "$HERE/quorum-git" "$@"; }
 # shellcheck source=libexec/git-probe.sh
 . "$HERE/../libexec/git-probe.sh"
 quorum_git_probe
-ROOT=$("$HERE/quorum-active-task" --root)
-MAIN=$("$HERE/quorum-active-task" --main)
+# The root, the code and the main tree from one quorum-active-task --all (each process start costs tens of
+# milliseconds under Git Bash); when it fails (a path holding a newline), the separate calls, as before.
+if all=$("$HERE/quorum-active-task" --all 2>/dev/null); then
+  { IFS= read -r _; IFS= read -r ROOT; IFS= read -r code; IFS= read -r MAIN; } <<EOF
+$all
+EOF
+else
+  ROOT=$("$HERE/quorum-active-task" --root)
+  MAIN=$("$HERE/quorum-active-task" --main)
+  code=$("$HERE/quorum-active-task" --code)
+fi
 # The folder the helper was called from, before the cd below: merge reads a relative --message-file from it.
 CALLER_DIR=$(pwd)
-cd "$("$HERE/quorum-active-task" --code)"
+cd "$code"
 git rev-parse --is-inside-work-tree >/dev/null 2>&1 || die "not a git repo: $ROOT"
 
 # known_default: origin/HEAD, else main, else master, with no current-branch fallback (return 1, printing nothing).

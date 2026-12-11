@@ -96,9 +96,9 @@ die() { echo "quorum-state: $*" >&2; exit 1; }
 # `busy` exits 2 when it cannot answer: a caller reads exit 1 as "the main working tree is free".
 busy_die() { echo "quorum-state: $*" >&2; exit 2; }
 
-HERE=$(cd "$(dirname "$0")" && pwd)
+case $0 in */*) HERE=$(cd "${0%/*}" && pwd) ;; *) HERE=$(pwd) ;; esac  # dirname "$0", without a dirname process
 # Through quorum-git, so a sandbox that hides the real git behind Apple's launcher doesn't break this script.
-git() { "$HERE/quorum-git" "$@"; }
+git() { quorum_git_via "$HERE/quorum-git" "$@"; }
 # shellcheck source=libexec/git-probe.sh
 . "$HERE/../libexec/git-probe.sh"
 ORDER="slug kind range session risk fast bug map map_task status worktree round base_sha round_shas stop_blocks signoff"
@@ -151,11 +151,19 @@ quorum_git_probe
 case "$cmd" in
   busy|sweep) ;;
   *)
+    # Without --root and --task, one quorum-active-task --all for both (each process start costs tens of milliseconds
+    # under Git Bash); when it fails (a path holding a newline) or names no task, the separate calls, as before.
+    if [ -z "$ROOT" ] && [ -z "$task" ] && all=$("$HERE/quorum-active-task" --all 2>/dev/null); then
+      { IFS= read -r task; IFS= read -r ROOT; } <<EOF
+$all
+EOF
+    fi
     [ -n "$ROOT" ] || ROOT=$("$HERE/quorum-active-task" --root)
     if [ -z "$task" ]; then
       task=$("$HERE/quorum-active-task") || exit 1
     fi
-    printf '%s' "$task" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._-]*$' || die "invalid slug: $task"
+    SLUG_PAT='^[A-Za-z0-9][A-Za-z0-9._-]*$'
+    [[ $task =~ $SLUG_PAT ]] || die "invalid slug: $task"
     FILE="$ROOT/.tasks/$task/state.md" ;;
 esac
 
@@ -548,8 +556,13 @@ if [ "$cmd" = busy ]; then busy_cmd "$@"; fi
 if [ "$cmd" = sweep ]; then sweep_cmd "$@"; fi
 if [ "$cmd" = proof-check ]; then proof_check_cmd "$@"; fi
 # Scratch files live in .tasks/, which is always writable (Claude Code's Bash sandbox can block the system temp dir).
-mkdir -p "$ROOT/.tasks"
-recs=$(mktemp "$ROOT/.tasks/.quorum-state.XXXXXX"); trap 'rm -f "$recs" "$recs.new"' EXIT
+# path and get only read, and make none: that saves three process starts (mkdir, mktemp, rm) on the commonest calls.
+case "$cmd" in
+  path|get) recs='' ;;
+  *)
+    mkdir -p "$ROOT/.tasks"
+    recs=$(mktemp "$ROOT/.tasks/.quorum-state.XXXXXX"); trap 'rm -f "$recs" "$recs.new"' EXIT ;;
+esac
 
 case "$cmd" in
   path)
@@ -573,11 +586,10 @@ case "$cmd" in
   get)
     key=${1:-}; [ -n "$key" ] || die "get needs a key"; need_file
     known_key "$key" || { echo "quorum-state: unknown key: $key" >&2; exit 0; }
-    parse "$FILE" > "$recs"
     if is_in "$key" "$LISTS"; then
-      awk -F '\t' -v k="$key" '$1 == "L" && $2 == k { print $3 }' "$recs"
+      parse "$FILE" | awk -F '\t' -v k="$key" '$1 == "L" && $2 == k { print $3 }'
     else
-      awk -F '\t' -v k="$key" '$1 == "S" && $2 == k { v = $3; found = 1 } END { if (found && v != "null") print v }' "$recs"
+      parse "$FILE" | awk -F '\t' -v k="$key" '$1 == "S" && $2 == k { v = $3; found = 1 } END { if (found && v != "null") print v }'
     fi ;;
 
   set)

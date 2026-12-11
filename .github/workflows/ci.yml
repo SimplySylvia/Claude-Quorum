@@ -13,29 +13,43 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
-    name: bats + shellcheck (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        # macOS runs the scripts under its system bash 3.2, the oldest bash Quorum supports.
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+  shellcheck:
+    name: shellcheck
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install tools (Linux)
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y bats shellcheck jq
-      - name: Install tools (macOS)
-        if: runner.os == 'macOS'
-        run: brew install bats-core shellcheck jq
+      - name: Install shellcheck
+        run: sudo apt-get update && sudo apt-get install -y shellcheck
       - name: shellcheck
         run: shellcheck hooks/*.sh bin/* libexec/* evals/run.sh evals/_fixture/make.sh evals/*/scaffold.sh assets/src/*.sh
       - name: release notes
         # A bump without its CHANGELOG section fails here, before the release workflow would publish it.
         run: assets/src/release-notes.sh check
+
+  # The whole suite on each OS, split into parts that run as jobs side by side: assets/src/run-bats.sh --shard gives
+  # each part about the same time, by tests/timings.tsv, and the parts together are every test file once. Within a
+  # job, --per-file runs one file per CPU at a time.
+  test:
+    name: bats ${{ matrix.shard }}/${{ matrix.shards }} (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # macOS runs the scripts under its system bash 3.2, the oldest bash Quorum supports.
+        os: [ubuntu-latest, macos-latest]
+        shards: [3]
+        shard: [1, 2, 3]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install tools (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y bats jq
+      - name: Install tools (macOS)
+        if: runner.os == 'macOS'
+        run: brew install bats-core jq
       - name: bats
-        run: bats -r tests/
+        run: assets/src/run-bats.sh --per-file --shard ${{ matrix.shard }}/${{ matrix.shards }} tests/
 
   validate:
     name: claude plugin validate --strict
@@ -52,16 +66,23 @@ jobs:
       - name: Dashboard tests
         run: claude plugin test .
 
+  # The whole suite under Git Bash, in the default link mode (ln -s copies), split as the test job's is. Process
+  # starts cost far more there, so it takes more parts.
   windows:
-    name: bats, worktree files (windows-latest)
+    name: bats ${{ matrix.shard }}/${{ matrix.shards }} (windows-latest)
+    strategy:
+      fail-fast: false
+      matrix:
+        shards: [10]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     runs-on: windows-latest
-    timeout-minutes: 90
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - name: Install Bats
         shell: bash
         run: npm install -g bats@1.13.0
-      # Each leg first proves its link mode with ln -s on a scratch folder, so it can't pass while testing the other.
+      # It first proves the link mode with ln -s on a scratch folder, so it can't pass while testing the other.
       - name: bats, default link mode (ln -s copies, a junction is made)
         shell: bash
         run: |
@@ -73,9 +94,19 @@ jobs:
             exit 1
           fi
           rm -rf "$d"
-          bats tests/bin/quorum-branch.bats tests/bin/worktrees.bats tests/bin/worktree-link.bats tests/hooks/worktrees.bats
+          assets/src/run-bats.sh --per-file --shard ${{ matrix.shard }}/${{ matrix.shards }} tests/
+
+  # The worktree files again with native symlinks, the other link mode.
+  windows-symlinks:
+    name: bats, worktree files, native symlinks (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Bats
+        shell: bash
+        run: npm install -g bats@1.13.0
       - name: bats, native symlinks (MSYS=winsymlinks:nativestrict)
-        if: ${{ !cancelled() }}
         shell: bash
         env:
           MSYS: winsymlinks:nativestrict
@@ -89,4 +120,5 @@ jobs:
           fi
           rm "$d/link"
           rmdir "$d/target" "$d"
-          bats tests/bin/quorum-branch.bats tests/bin/worktrees.bats tests/bin/worktree-link.bats tests/hooks/worktrees.bats
+          assets/src/run-bats.sh --per-file tests/bin/quorum-branch.bats tests/bin/worktrees.bats \
+            tests/bin/worktree-link.bats tests/hooks/worktrees.bats

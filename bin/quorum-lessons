@@ -22,7 +22,7 @@ set -euo pipefail
 
 die() { echo "quorum-lessons: $*" >&2; exit 1; }
 
-HERE=$(cd "$(dirname "$0")" && pwd)
+case $0 in */*) HERE=$(cd "${0%/*}" && pwd) ;; *) HERE=$(pwd) ;; esac  # dirname "$0", without a dirname process
 mode=lessons
 if [ "${1:-}" = history ]; then mode=history; shift; fi
 slug=${1:-}

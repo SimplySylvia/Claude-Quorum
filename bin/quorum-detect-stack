@@ -14,7 +14,7 @@
 #   quorum-detect-stack [DIR]      (default: the repo root from quorum-active-task --root)
 set -euo pipefail
 
-HERE=$(cd "$(dirname "$0")" && pwd)
+case $0 in */*) HERE=$(cd "${0%/*}" && pwd) ;; *) HERE=$(pwd) ;; esac  # dirname "$0", without a dirname process
 ROOT=${1:-$("$HERE/quorum-active-task" --root)}
 [ -d "$ROOT" ] || { echo "quorum-detect-stack: not a directory: $ROOT" >&2; exit 1; }
 cd "$ROOT"

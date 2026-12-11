@@ -29,11 +29,46 @@ teardown() { cleanup_repo; }
 
 @test "Quorum's scripts reach git through quorum-git" {
   for f in quorum-branch quorum-state quorum-active-task quorum-files; do
-    grep -q 'git() { "$HERE/quorum-git" "$@"; }' "$BIN/$f" || { echo "$f doesn't route git through quorum-git"; return 1; }
+    grep -q 'git() { quorum_git_via "$HERE/quorum-git" "$@"; }' "$BIN/$f" ||
+      { echo "$f doesn't route git through quorum-git"; return 1; }
   done
   run env PATH="$FAKE/shim:$BIN:/usr/bin:/bin" QUORUM_GIT_CANDIDATES="$FAKE/real/git" CLAUDE_PROJECT_DIR="$WORK" "$BIN/quorum-branch" default
   [ "$status" -eq 0 ]
   [[ "$output" == *"real git: symbolic-ref"* ]]
+}
+
+@test "a script runs the PATH git itself once the probe chose it, and quorum-git only for a candidate" {
+  # A copy of bin/ whose quorum-git notes each start in a log, then runs the real one.
+  T="$BATS_TEST_TMPDIR/plugin"
+  mkdir -p "$T/bin" "$T/libexec"
+  cp "$BIN"/quorum-* "$T/bin/"
+  cp "$REPO_ROOT/libexec/git-probe.sh" "$REPO_ROOT/libexec/git" "$T/libexec/"
+  mv "$T/bin/quorum-git" "$T/bin/quorum-git.real"
+  printf '#!/bin/sh
+echo started >> "%s"
+exec "%s" "$@"
+' "$BATS_TEST_TMPDIR/starts" "$T/bin/quorum-git.real" \
+    > "$T/bin/quorum-git"
+  chmod +x "$T/bin/quorum-git"
+  # The git on PATH works: the probe in quorum-branch chooses it, and no quorum-git starts.
+  : > "$BATS_TEST_TMPDIR/starts"
+  run env -u QUORUM_GIT_USE -u QUORUM_GIT_PROBE CLAUDE_PROJECT_DIR="$WORK" "$T/bin/quorum-branch" default
+  [ "$status" -eq 0 ]
+  [ "$output" = main ]
+  [ ! -s "$BATS_TEST_TMPDIR/starts" ]
+  # A stale answer, from another PATH, isn't trusted: quorum-git runs and probes again.
+  run env QUORUM_GIT_USE=git QUORUM_GIT_PROBE=stale CLAUDE_PROJECT_DIR="$WORK" bash -c \
+    '. "$1/libexec/git-probe.sh"; quorum_git_via "$1/bin/quorum-git" rev-parse --is-inside-work-tree' _ "$T"
+  [ "$status" -eq 0 ]
+  [ "$output" = true ]
+  [ -s "$BATS_TEST_TMPDIR/starts" ]
+  # The PATH git broken: the candidate runs, through quorum-git.
+  : > "$BATS_TEST_TMPDIR/starts"
+  run env -u QUORUM_GIT_USE -u QUORUM_GIT_PROBE PATH="$FAKE/shim:$T/bin:/usr/bin:/bin" \
+    QUORUM_GIT_CANDIDATES="$FAKE/real/git" CLAUDE_PROJECT_DIR="$WORK" "$T/bin/quorum-branch" default
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"real git: symbolic-ref"* ]]
+  [ -s "$BATS_TEST_TMPDIR/starts" ]
 }
 
 @test "a git the candidate starts as a child process runs the candidate too, not the broken PATH git" {

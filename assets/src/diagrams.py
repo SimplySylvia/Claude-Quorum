@@ -7,6 +7,7 @@
 - assets/swiss-cheese-*.svg: an animation of the layers, each catching the defect the others let through.
 - assets/stages-*.svg: an animation of one task moving through the stages, with the stages that send work back.
 - assets/run-*.svg: what /quorum:run chains, and every place it stops to ask you.
+- assets/test-speed-*.svg: how much faster the test suite and the slowest scripts got in 0.15.2, as measured.
 
 Run it again after adding, renaming, or rewiring an agent, or changing what a tier gets:
     python3 assets/src/diagrams.py
@@ -1080,13 +1081,69 @@ def draw_bug(theme):
                             "into a rule.")
 
 
+# Before and after, as measured for 0.15.2 (2026-12-10 and 11). CI: the last green run on main before it, and the
+# first run of the branch that split the suite; each OS's time is its slowest part. Git Bash: one Windows desktop.
+# (label, detail, before, after, unit, note)
+SPEED = [
+    ("CI, wall time", [
+        ("Whole CI run", "every job, start to finish", 42.3, 9.3, "min", None),
+        ("Linux suite", "", 12.8, 4.6, "min", None),
+        ("macOS suite", "bash 3.2", 24.7, 9.2, "min", None),
+        ("Windows suite", "before: 4 of 47 test files", 42.2, 8.0, "min", "now all 47 files"),
+    ]),
+    ("Under Git Bash, one Windows desktop", [
+        ("Render a plan page", "quorum-render-plan", 5.2, 1.55, "s", None),
+        ("Slowest single test", "a quorum-validate check", 176, 49, "s", None),
+        ("quorum-validate tests", "the whole file", 249, 143, "s", None),
+        ("Find the active task", "quorum-active-task --root", 484, 233, "ms", None),
+    ]),
+]
+
+
+def draw_speed(theme):
+    s = Svg(THEMES[theme])
+    t = THEMES[theme]
+    lab_w, bar_x, bar_w = 236, 256, 520
+    row_h, bar_h = 50, 14
+    y = 14
+    s.text(LEFT, y + 14, "Before 0.15.2", size=12, color="muted")
+    s.add(f'<rect x="{LEFT + 92}" y="{y + 4}" width="22" height="11" rx="3" fill="{t["line"]}"/>')
+    s.text(LEFT + 128, y + 14, "With 0.15.2", size=12, color="muted")
+    s.add(f'<rect x="{LEFT + 208}" y="{y + 4}" width="22" height="11" rx="3" fill="{t["go"]}"/>')
+    s.text(W - LEFT, y + 14, "Each row's bars are drawn to that row's own scale.", size=TAG + 0.5, color="muted",
+           anchor="end")
+    y += 34
+    alt = []
+    for title, rows in SPEED:
+        s.rect(LEFT, y, W - 2 * LEFT, 34 + len(rows) * row_h, "band", r=12)
+        s.text(LEFT + 16, y + 23, title, size=14, weight=700)
+        y += 34
+        for label, detail, before, after, unit, note in rows:
+            fmt = (lambda v: f"{v:g} {unit}")
+            s.text(LEFT + 16, y + 20, label, size=13, weight=600)
+            if detail:
+                s.text(LEFT + 16, y + 36, detail, size=TAG, color="muted")
+            s.add(f'<rect x="{bar_x}" y="{y + 6}" width="{bar_w}" height="{bar_h}" rx="4" fill="{t["line"]}"/>')
+            s.text(bar_x + bar_w + 8, y + 17, fmt(before), size=TAG + 0.5, color="muted")
+            aw = max(3, bar_w * after / before)
+            s.add(f'<rect x="{bar_x}" y="{y + 24}" width="{aw:.1f}" height="{bar_h}" rx="4" fill="{t["go"]}"/>')
+            s.text(bar_x + aw + 8, y + 35, fmt(after) + (f"  ({note})" if note else ""), size=TAG + 0.5, weight=600)
+            if not note:  # a row that measures more now (Windows: 47 files, not 4) gets no speedup
+                s.text(W - LEFT - 16, y + 28, f"{before / after:.1f}\u00d7", size=18, weight=700, color="go",
+                       anchor="end")
+            alt.append(f"{label}: {fmt(before)} before, {fmt(after)} now" + (f" ({note})" if note else ""))
+            y += row_h
+        y += 14
+    return s.svg(int(y), "Bar chart of test and script times before and with Quorum 0.15.2. " + "; ".join(alt) + ".")
+
+
 if __name__ == "__main__":
     for name in THEMES:
         for base, draw in (("agent-map", draw_map), ("risk-tiers", draw_tiers), ("review-loop", draw_loop),
                            ("swiss-cheese", draw_cheese), ("stages", draw_stages), ("run", draw_run),
                            ("map-flow", draw_flow), ("workflow-feature", draw_feature),
-                           ("workflow-bug", draw_bug)):
+                           ("workflow-bug", draw_bug), ("test-speed", draw_speed)):
             path = os.path.join(OUT, f"{base}-{name}.svg")
-            with open(path, "w") as f:
+            with open(path, "w", encoding="utf-8", newline="\n") as f:  # LF and UTF-8 on Windows too
                 f.write(draw(name))
             print("wrote", os.path.relpath(path))
