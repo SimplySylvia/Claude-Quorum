@@ -77,6 +77,12 @@ Follow-up drafts:
 Write a follow-up draft for each CAUSED-LOW item, each RELATED item, and any UNRELATED item a user would hit often. Use plain
 language and repo paths only; no data copied from the app's screens. Write "none" for an empty section.
 
+<!-- writing-rule -->
+Apply the writing rule your prompt names, `skills/pipeline-laws/writing.md`. If it names none or can't be read, then
+in reports and replies (not code, commit messages, or docs written into the repo): keep facts, hedges, identifiers and
+quotes as they are, let required formats win, and write short active sentences with one meaning per term.
+<!-- /writing-rule -->
+
 ## Report file
 When your prompt ends with a line `Report file: <path>`, Write your full report to that path with the Write tool
 before you stop, even where the rules above say you write no files: that file is yours. A revision writes the whole

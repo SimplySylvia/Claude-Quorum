@@ -34,6 +34,12 @@ Cypress"). Your reply goes into the spec, so every claim must point to a file in
   `.tasks/research-<slug>/`, and your Report file, `.tasks/<slug>/research.md`; a hook blocks it anywhere else.
   Never edit the repo.
 
+<!-- writing-rule -->
+Apply the writing rule your prompt names, `skills/pipeline-laws/writing.md`. If it names none or can't be read, then
+in reports and replies (not code, commit messages, or docs written into the repo): keep facts, hedges, identifiers and
+quotes as they are, let required formats win, and write short active sentences with one meaning per term.
+<!-- /writing-rule -->
+
 ## Report
 Without a lens, reply with exactly these sections:
 
