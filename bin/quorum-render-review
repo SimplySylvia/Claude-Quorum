@@ -29,8 +29,14 @@ while [ $# -gt 0 ]; do
     --skip) [ $# -ge 2 ] || die "--skip needs a path"; add_skip "$2"; shift 2 ;;
     --from-detect)
       json=$(cat)
-      for p in $(printf '%s' "$json" | jq -r '.stacks[]' | grep -v '^make$' || true); do add_profile "$p"; done
-      for s in $(printf '%s' "$json" | jq -r '.skip_paths[]'); do add_skip "$s"; done
+      # --binary keeps jq.exe from ending each name with \r on Windows, which no profile matches; only where the jq
+      # on PATH accepts it (macOS's /usr/bin/jq doesn't), as hooks/save-report.sh does.
+      binary=
+      if jq --binary -n empty >/dev/null 2>&1; then binary=--binary; fi
+      for p in $(printf '%s' "$json" | jq ${binary:+"$binary"} -r '.stacks[]' | grep -v '^make$' || true); do
+        add_profile "$p"
+      done
+      for s in $(printf '%s' "$json" | jq ${binary:+"$binary"} -r '.skip_paths[]'); do add_skip "$s"; done
       shift ;;
     *) die "unknown argument: $1" ;;
   esac
