@@ -89,7 +89,7 @@ case "$sub" in
 esac
 if [ $# -gt 1 ]; then cannot "$sub takes no arguments, and got: $2 ($USAGE)"; fi
 
-HERE=$(cd "$(dirname "$0")" && pwd)
+case $0 in */*) HERE=$(cd "${0%/*}" && pwd) ;; *) HERE=$(pwd) ;; esac  # dirname "$0", without a dirname process
 # Through quorum-git, so a sandbox that hides the real git behind Apple's launcher doesn't break this script.
 git() { quorum_git_via "$HERE/quorum-git" "$@"; }
 # shellcheck source=libexec/git-probe.sh

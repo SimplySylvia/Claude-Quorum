@@ -16,7 +16,7 @@ case "$(printf '%s' "${CLAUDE_PLUGIN_OPTION_SECRET_GUARD:-true}" | tr '[:upper:]
   false|0|no|off) exit 0 ;;
 esac
 
-HERE=$(cd "$(dirname "$0")" && pwd)
+case $0 in */*) HERE=$(cd "${0%/*}" && pwd) ;; *) HERE=$(pwd) ;; esac  # dirname "$0", without a dirname process
 BIN="$HERE/../bin"
 # shellcheck source=hooks/shell-words.sh
 . "$HERE/shell-words.sh"

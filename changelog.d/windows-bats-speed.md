@@ -22,6 +22,9 @@
   looked for `grep -P`, `mktemp` and `timeout` with `printf | cut | tr` and `grep` for every row and every id; it now
   does that in bash, with the same results. On the slowest test of the suite this took the run from about 176 s to
   49 s under Git Bash.
+- **Each script finds its own folder without starting `dirname`.** The 34 scripts in `bin/`, `hooks/`, `libexec/`
+  and `assets/src/` that set `HERE=$(cd "$(dirname "$0")" && pwd)` now take the folder from `$0` in bash; `HERE` is
+  the same path as before.
 
 ### Fixed
 

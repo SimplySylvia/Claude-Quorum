@@ -18,7 +18,7 @@
 # the plugin's libexec/, whose `git` runs the same candidate (QUORUM_REAL_GIT). Bash 3.2 compatible.
 set -uo pipefail
 
-HERE=$(cd "$(dirname "$0")" && pwd)
+case $0 in */*) HERE=$(cd "${0%/*}" && pwd) ;; *) HERE=$(pwd) ;; esac  # dirname "$0", without a dirname process
 # shellcheck source=libexec/git-probe.sh
 . "$HERE/../libexec/git-probe.sh"
 quorum_git_probe

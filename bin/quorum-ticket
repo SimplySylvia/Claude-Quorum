@@ -34,7 +34,7 @@ set -uo pipefail
 # are guides/reference.md's quorum-ticket paragraph.
 
 die() { echo "quorum-ticket: $*" >&2; exit 2; }
-HERE=$(cd "$(dirname "$0")" && pwd)
+case $0 in */*) HERE=$(cd "${0%/*}" && pwd) ;; *) HERE=$(pwd) ;; esac  # dirname "$0", without a dirname process
 
 # The defs the programs share. strip is a local def, since jq 1.6 has no builtin for it. clean drops the ranges
 # guides/reference.md lists and keeps tab, newline and every other codepoint, so no other visible character is removed.

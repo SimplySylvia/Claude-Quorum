@@ -115,7 +115,7 @@ refuse() { local code=$1; shift; echo "quorum-branch: $*" >&2; exit "$code"; }
 oneline() { printf '%s' "$1" | tr '\n\t' '  '; }
 # The whole string, not each line of it: a slug reaches paths, mv, rm and cmd.
 valid_slug() { local LC_ALL=C; case $1 in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*) return 1 ;; esac; }
-HERE=$(cd "$(dirname "$0")" && pwd)
+case $0 in */*) HERE=$(cd "${0%/*}" && pwd) ;; *) HERE=$(pwd) ;; esac  # dirname "$0", without a dirname process
 # Through quorum-git, so a sandbox that hides the real git behind Apple's launcher doesn't break this script.
 git() { quorum_git_via "$HERE/quorum-git" "$@"; }
 # shellcheck source=libexec/git-probe.sh

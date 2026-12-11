@@ -22,7 +22,7 @@
 set -euo pipefail
 
 die() { echo "quorum-learned-rule: $*" >&2; exit 1; }
-HERE=$(cd "$(dirname "$0")" && pwd)
+case $0 in */*) HERE=$(cd "${0%/*}" && pwd) ;; *) HERE=$(pwd) ;; esac  # dirname "$0", without a dirname process
 ROOT=$("$HERE/quorum-active-task" --main)
 FILE="$ROOT/REVIEW.md"
 CONFIG="$ROOT/.claude/quorum.json"

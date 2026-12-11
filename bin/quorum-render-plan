@@ -40,7 +40,7 @@
 # Bash 3.2 compatible.
 set -euo pipefail
 
-HERE=$(cd "$(dirname "$0")" && pwd)
+case $0 in */*) HERE=$(cd "${0%/*}" && pwd) ;; *) HERE=$(pwd) ;; esac  # dirname "$0", without a dirname process
 PLUGIN=$(cd "$HERE/.." && pwd)
 TEMPLATES="$PLUGIN/skills/plan/templates"
 SLUG_RE='^[A-Za-z0-9][A-Za-z0-9._-]*$'

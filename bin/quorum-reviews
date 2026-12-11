@@ -17,7 +17,7 @@ set -euo pipefail
 
 die() { echo "quorum-reviews: $*" >&2; exit 1; }
 
-HERE=$(cd "$(dirname "$0")" && pwd)
+case $0 in */*) HERE=$(cd "${0%/*}" && pwd) ;; *) HERE=$(pwd) ;; esac  # dirname "$0", without a dirname process
 cmd=${1:-}
 [ "$cmd" = heal ] || die "usage: quorum-reviews heal SESSION [ID]"
 session=${2:-}

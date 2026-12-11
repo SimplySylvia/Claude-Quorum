@@ -27,7 +27,7 @@
 # Bash 3.2 compatible.
 set -uo pipefail
 
-HERE=$(cd "$(dirname "$0")" && pwd)
+case $0 in */*) HERE=$(cd "${0%/*}" && pwd) ;; *) HERE=$(pwd) ;; esac  # dirname "$0", without a dirname process
 BIN="$HERE/../bin"
 # shellcheck source=hooks/task-context.sh
 . "$HERE/task-context.sh"
