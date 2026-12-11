@@ -64,7 +64,8 @@ file's status line (its first line, or the `Result:` line of a proof or a blind 
 
      > Final proof. Task `<slug>`. Base commit `<the task's merge-base>`. Run
      > `bash .claude/hooks/verify-completion.sh` and every row in `.tasks/<slug>/eval.md`, then give each
-     > requirement in `.tasks/<slug>/rd.md` a verdict. Read `CLAUDE.md` first.
+     > requirement in `.tasks/<slug>/rd.md` a verdict. Read `CLAUDE.md` first. Apply the shared writing rule,
+     > `<plugin root>/skills/pipeline-laws/writing.md`.
 
      Report file: `.tasks/<slug>/proof-final.md`; check it with `quorum-report-check proof
      .tasks/<slug>/proof-final.md`, and show its `Result:` line and the path, not the file. Then run `proof-check`
@@ -99,6 +100,7 @@ file's status line (its first line, or the `Result:` line of a proof or a blind 
    Then start `quorum:prover` with:
 
    > Merged-base check. Task `<slug>`. Branch `<the branch the branch: line names>`. Base ref `<the base ref>`.
+   > Apply the shared writing rule, `<plugin root>/skills/pipeline-laws/writing.md`.
 
    Report file: `.tasks/<slug>/proof-merge.md`. Check it with `quorum-report-check merged-base
    .tasks/<slug>/proof-merge.md`; when it passes, its first line, `Merged-base check: PASS`, `FAIL` or
@@ -124,6 +126,7 @@ file's status line (its first line, or the `Result:` line of a proof or a blind 
    > `.tasks/<slug>/blind/` if it exists. Files named `blind/early-*` are from the early blind test, which ran
    > before review: its blockers were fixed before round 1, so cite it as an early check, not as a test of the final
    > code. If `state.md` logs `## Blind test skipped`, there is no blind-user report on the final code: say so.
+   > Apply the shared writing rule, `<plugin root>/skills/pipeline-laws/writing.md`.
    > <With skipped checks: "These checks were skipped, not passed: <ids and reasons>. List them as not run.">
    > Base ref: `<the base ref>`, <why, as step 2 said>.
    > Base: <base>.

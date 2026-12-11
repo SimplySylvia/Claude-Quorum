@@ -68,7 +68,8 @@ Start the round's researchers **in one message, in parallel**, as `quorum:resear
 from the last (`1-repo.md`, `2-docs.md`, ...). Each gets only:
 
 > Lens: `<lens>`. Sub-question: <the sub-question; for `repo`, about the code only>. Budget: <calls> tool calls.
-> Write to: `<research dir>/research/<n>-<lens>.md`. <For `docs`: "Pinned versions: <name version, ...>.">
+> Write to: `<research dir>/research/<n>-<lens>.md`. Apply the shared writing rule,
+> `<plugin root>/skills/pipeline-laws/writing.md`. <For `docs`: "Pinned versions: <name version, ...>.">
 > <For `counter`: "The leading option: <one line>.">
 > <For a caller that gave a note for every researcher: the note, word for word.>
 
@@ -86,6 +87,7 @@ list it under **Remaining gaps** in the report, with the error it gave, and go o
    there, and only `quorum-config` remembers the choice) with:
 
    > Claims to check: <the `VERIFY` claims, `file#n`, one per line>. Pinned versions: <name version, ...>.
+   > Apply the shared writing rule, `<plugin root>/skills/pipeline-laws/writing.md`.
 
    Report file: `<research dir>/research/verify.md`. Check it with
    `quorum-report-check verify <research dir>/research/verify.md`, once more on a failure, as **Reports.** says.

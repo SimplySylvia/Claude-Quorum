@@ -140,7 +140,8 @@ Start the `quorum:builder` agent with this prompt (fill in the slug):
 > Build task `<slug>` from its approved plan. Read `CLAUDE.md`, `REVIEW.md`, `.tasks/<slug>/rd.md`,
 > `.tasks/<slug>/eval.md`, and `.tasks/<slug>/plan.md`. Implement the plan's steps on the current branch, run the
 > checks, and commit. Note any deviation from the plan under its `## Deviations`. This is the first build; there are
-> no review findings yet. Apply the shared test rule, `<plugin root>/skills/pipeline-laws/tests.md`.
+> no review findings yet. Apply the shared test rule, `<plugin root>/skills/pipeline-laws/tests.md`. Apply the
+> shared writing rule, `<plugin root>/skills/pipeline-laws/writing.md`.
 
 Report file: `.tasks/<slug>/build-report.md`
 
@@ -149,7 +150,8 @@ On the fast path, use this prompt instead:
 > Build task `<slug>` from its spec; it's on the fast path, so there's no `plan.md`. Read `CLAUDE.md`, `REVIEW.md`,
 > `.tasks/<slug>/rd.md`, and `.tasks/<slug>/eval.md`. Make the smallest change that meets the requirements on the
 > current branch, run the checks, and commit. This is the first build; there are no review findings yet. Apply the
-> shared test rule, `<plugin root>/skills/pipeline-laws/tests.md`.
+> shared test rule, `<plugin root>/skills/pipeline-laws/tests.md`. Apply the shared writing rule,
+> `<plugin root>/skills/pipeline-laws/writing.md`.
 
 Report file: `.tasks/<slug>/build-report.md`
 
@@ -169,7 +171,8 @@ step K (N is the number of `quorum-plan steps`):
    > built_steps`, or "none"> are built and committed; don't redo them, and don't start later steps. Step K:
    > <`quorum-plan show K`>. Leave the repo's checks passing, commit one commit for this step, and note any
    > deviation under the plan's `## Deviations`. There are no review findings yet. Apply the shared test rule,
-   > `<plugin root>/skills/pipeline-laws/tests.md`.
+   > `<plugin root>/skills/pipeline-laws/tests.md`. Apply the shared writing rule,
+   > `<plugin root>/skills/pipeline-laws/writing.md`.
 
    Report file: `.tasks/<slug>/build-report.md`
 
@@ -203,7 +206,8 @@ Then start `quorum:prover`:
 
 > Task `<slug>`. Run `bash .claude/hooks/verify-completion.sh` and every row in `.tasks/<slug>/eval.md` except
 > those whose Passes when starts with `Final proof only.`: the final proof runs those, so report each with Result
-> `SKIPPED` and Evidence `final proof only`. Read `CLAUDE.md` first.
+> `SKIPPED` and Evidence `final proof only`. Read `CLAUDE.md` first. Apply the shared writing rule,
+> `<plugin root>/skills/pipeline-laws/writing.md`.
 
 Report file: `.tasks/<slug>/proof-build.md`; check it with `quorum-report-check proof .tasks/<slug>/proof-build.md`,
 and show its `Result:` line and the path. If any row fails (its `| FAIL |` rows), say which, and offer to start the
