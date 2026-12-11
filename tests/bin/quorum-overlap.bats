@@ -579,7 +579,7 @@ odd_edit() {
   local blob tree c
   blob=$(printf '%s\n' "$3" | git hash-object -w --stdin) || { ODD_FAILED="hash-object"; return 1; }
   tree=$( { git ls-tree -z "$1" | while IFS= read -r -d '' rec; do
-              case "$rec" in *"	$2") ;; *) printf '%s\0' "$rec" ;; esac
+              case "$rec" in (*"	$2") ;; (*) printf '%s\0' "$rec" ;; esac
             done
             printf '100644 blob %s\t%s\0' "$blob" "$2"; } | git mktree -z) || { ODD_FAILED="mktree -z"; return 1; }
   c=$(git commit-tree -p "$1" -m "$1: $2" "$tree") || { ODD_FAILED="commit-tree"; return 1; }

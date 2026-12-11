@@ -919,6 +919,22 @@ test('in a task\'s worktree, the pane shows that task, from the main tree\'s .ta
   await pane.unmount()
 })
 
+// Git for Windows writes a worktree's .git as `gitdir: C:/…`, a drive path, which is absolute too.
+test('in a task\'s worktree on Windows, the pane shows that task from a C:/ gitdir', async ($, on) => {
+  world(on, {
+    '.git': 'gitdir: C:/repo/.git/worktrees/export-csv\n',
+    '/repo/.git/worktrees/export-csv/HEAD': 'ref: refs/heads/feat/export-csv\n',
+    '/repo/.git/worktrees/export-csv/commondir': '../..\n',
+    '/repo/.tasks/export-csv/state.md': state('IN_REVIEW', 'worktree: C:/repo/.claude/worktrees/export-csv\n'),
+    '/repo/.tasks/export-csv/rd.md': RD,
+  }, '/repo/.claude/worktrees/export-csv', {}, ['/repo/.tasks/export-csv'])
+  await $.session.start({ cwd: '/repo/.claude/worktrees/export-csv', surface: 'terminal', isInteractive: true })
+  const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await pane.find({ type: 'Text', text: /^export-csv · $/ })).toBeDefined()
+  expect(await pane.find({ type: 'Text', text: /^No active Quorum task$/ })).toBeUndefined()
+  await pane.unmount()
+})
+
 test('a worktree on a branch with no task shows no task, even with .tasks/.active set', async ($, on) => {
   world(on, {
     '.git': 'gitdir: /repo/.git/worktrees/side\n',

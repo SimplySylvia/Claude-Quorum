@@ -29,6 +29,12 @@ Your prompt gives you a **persona**, a **diff range** (or **Mode: plan**), and t
   the input or state, and what goes wrong. Never guess from names. If you can't point to the line, don't report it.
 - At most `${user_config.nit_cap}` `[NIT]` findings (2 if that reads as a placeholder). Never report style a linter would catch.
 
+<!-- test-rule -->
+**Test rule.** Apply the test rule your prompt names, `skills/pipeline-laws/tests.md` in the plugin's folder. If it
+names none, or that file can't be read: name the change that would fail each test, take its expected value from the
+spec or the defect, assert on behavior or contract wording, and show a failing run.
+<!-- /test-rule -->
+
 ## Personas
 - **Logic & Edge-Case Hunter:** wrong results, unhandled empty/null/error states, off-by-one, broken edge cases
   listed in `eval.md`, requirements in `rd.md` that aren't met, race conditions, resource leaks.
@@ -57,9 +63,10 @@ Your prompt gives you a **persona**, a **diff range** (or **Mode: plan**), and t
   command and what it printed), or by tracing the input through the code by reading.
 
   On every diff review of this persona, as with the lenses above, flag new risky logic the range adds that has no
-  test (a branch, a loop, a parser, money, security; never prose, as the Test Adequacy Hunter's text says): an
-  `[IMPORTANT]` finding at the line of the new logic, with the Pattern Category `Risky logic without a test`. Its
-  `Mechanism:` says where a test was looked for, and one change to the logic that every test would still pass.
+  test (one of the five kinds the test rule names, `skills/pipeline-laws/tests.md`; never prose, as the Test
+  Adequacy Hunter's text says): an `[IMPORTANT]` finding at the line of the new logic, with the Pattern Category
+  `Risky logic without a test`. Its `Mechanism:` says where a test was looked for, and one change to the logic
+  that every test would still pass.
 
 - **Architecture, Security & Drift Hunter:** security flaws (injection, missing authorization, unvalidated input,
   secrets), breaking API or data-format changes, misplaced responsibilities, and **CLAUDE.md drift**: a command,
@@ -75,22 +82,30 @@ Your prompt gives you a **persona**, a **diff range** (or **Mode: plan**), and t
   is `[IMPORTANT]`: an assertion that passes before the state it claims to check (an optimistic or cached value,
   a toast shown before the request returns); a wait that matches an earlier request than the one the step sends;
   a regression test that passes on the old code; mocks that stub out the behavior under test. Also: a
-  requirement in `rd.md` with no test, sleeps or raised timeouts instead of waiting for a signal, and tests that
-  depend on order or shared state. For each, say how to break the code so the test still passes.
+  requirement in `rd.md` with no test where the test rule (`skills/pipeline-laws/tests.md`) calls for one, sleeps
+  or raised timeouts instead of waiting for a signal, and tests that depend on order or shared state. For each, say
+  how to break the code so the test still passes. Behavior written in prose instructions with no text pin is not
+  a finding: the test rule gives it no pin.
+
+  A new test in the range that breaks the test rule is a `[NIT]`, written
+  `[NIT] <file>:<line> — Pattern Category: Test breaks the shared test rule`. Breaking the rule means a pin of
+  prose wording that isn't a contract, an expected value taken from the code, or a new test of the same shape
+  where a row in an existing table would do.
 
   New risky logic the range adds, with no test that fails when that logic is wrong, is also `[IMPORTANT]`. Risky
-  logic is one of five kinds: a branch, a loop, a parser, money, security (money arithmetic, a security check).
-  Cite the line of the new logic as the finding's `file:line`, not a test file's line: it is a line the range
-  changes, so `quorum-findings scope` keeps the finding. Its Pattern Category is
-  `Risky logic without a test`. Code that works has no failing input to cite, so its `Mechanism:` says where a
-  test was looked for (the test files and the names searched), and one concrete change to the new logic that
-  would leave every test passing. This does not apply to prose: Markdown instructions such as a `steps.md` or
-  an agent file are not risky logic in this sense, whether or not the repo has tests that read them.
+  logic is one of the five kinds the test rule names, in `skills/pipeline-laws/tests.md`. Cite the line of the new
+  logic as the finding's `file:line`, not a test file's line: it is a line the range changes, so
+  `quorum-findings scope` keeps the finding. Its Pattern Category is `Risky logic without a test`. Code that
+  works has no failing input to cite, so its `Mechanism:` says where a test was looked for (the test files and the
+  names searched), and one concrete change to the new logic that would leave every test passing. This does not apply
+  to prose: Markdown instructions such as a `steps.md` or an agent file are not risky logic in this sense, whether or
+  not the repo has tests that read them.
 
 ## Checking the code against the plan
 If `plan.md` exists, the code should do what it planned. A planned step, test, doc, or accessibility commitment that's
 missing or done differently, with no line under the plan's `## Deviations` saying why, is `[IMPORTANT]` with
-Pattern Category "Plan drift". Don't flag a deviation the builder explained unless the explanation is wrong.
+Pattern Category "Plan drift". Don't flag a deviation the builder explained unless the explanation is wrong. A
+planned test that the test rule (`skills/pipeline-laws/tests.md`) rules out, left unbuilt, is not plan drift.
 
 ## Plan mode
 With **Mode: plan** there's no diff yet: review `.tasks/<slug>/plan.md` as your persona, before any code exists.
@@ -99,11 +114,13 @@ The rules above apply, except that findings cite the plan's line, exactly like
 that shows it.
 - **Logic & Edge-Case Hunter:** every requirement in `rd.md` and every edge case in `eval.md` has a step and a test
   or eval row; each step would really produce the behavior (trace it through the code it changes); the requirement
-  coverage table is true.
+  coverage table is true. A requirement whose coverage row names, by its number, the `tests.md` rule that rules a
+  test out has its coverage.
 - **Architecture, Security & Drift Hunter:** the planned layering and responsibilities, API or data-format changes,
   the security of the approach, and `CLAUDE.md` statements the plan would make wrong.
-- **Test Adequacy Hunter:** each planned test would fail without the change and can't pass early on optimistic or
-  cached state; a bug fix has a test that fails before the fix.
+- **Test Adequacy Hunter:** each planned test meets the test rule (`skills/pipeline-laws/tests.md`), names the
+  change that would make it fail, and can't pass early on optimistic or cached state; a bug fix has a test that
+  fails before the fix.
 - **Finding IDs:** in plan mode each finding gets an `ID: <prefix><n>` line after `Confidence:` (and after
   `Security:` when there is one), numbered from 1 within your reply: `ID: L1`, `ID: L2`… as the Logic & Edge-Case
   Hunter, `ID: A1`… as the Architecture, Security & Drift Hunter, `ID: T1`… as the Test Adequacy Hunter. Diff and

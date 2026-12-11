@@ -2292,6 +2292,10 @@ PY
   run live keys
   echo "$output"
   [ "$status" -eq 0 ]
+  # A window too short for the nav and the file panel, so each scrolls and Tab scrolls controls to their edges.
+  run live keys 480
+  echo "$output"
+  [ "$status" -eq 0 ]
 }
 
 @test "under forced colours, light or dark, every chart colour comes from the system palette" {
@@ -4019,7 +4023,12 @@ if (mode === 'tab') {
         return [x, y, document.querySelector('main').contains(document.elementFromPoint(x, y))] })()`)
       if (!inMain) fails.push(`${label}: the point ${x},${y} is not inside main`)
       else {
+        const before = await js('scrollY')
         await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: -Math.round(h / 2) })
+        // On a slow runner the scroll from the wheel can start after the first sample settle takes, which then reads
+        // the page still at its end; wait for the scroll to start before settling.
+        for (const t0 = Date.now(); await js('scrollY') === before && Date.now() - t0 < 3000;) await sleep(50)
+        if (await js('scrollY') === before) fails.push(`${label}: the wheel did not scroll the page (${await where()})`)
         await settle()
         const s = await scrolled()
         if (s === '#rest') fails.push(`${label}: the Scrolled rule also gives #rest, so this check cannot tell the rules apart (${await where()})`)
@@ -4112,7 +4121,9 @@ if (mode === 'tab') {
 } else if (mode === 'panel' || mode === 'keys') {
   // A headless page without focus emulation never has focus, so focus() fires no focusin or focusout.
   await send('Emulation.setFocusEmulationEnabled', { enabled: true })
-  await size(1280, 800)
+  // keys takes an optional window height: a short one makes the sticky nav and file panel scroll, so Tab scrolls
+  // each control into a scrolling box, where an edge would clip its focus ring.
+  await size(1280, mode === 'keys' && arg ? Number(arg) : 800)
   await go()
   // qPath(li): a panel row's path, its folders' merged names then its own name; qShown(): the shown files' paths,
   // sorted, and each shown folder's path with its count.
@@ -4169,8 +4180,10 @@ if (mode === 'tab') {
     await sleep(60)
     got = await lit()
     if (got !== '') fails.push(`with the pointer off every card, ${got} is still marked`)
-    // A row's lit bar fades in, and not at all for a reader who asked for reduced motion.
+    // A row's lit bar fades in, and not at all for a reader who asked for reduced motion. Both preferences are set
+    // here, not read from the host: a macOS CI runner has Reduce Motion on, which Chrome reports as reduce.
     const fade = () => js(`getComputedStyle(document.querySelector('#file-panel li.file')).transitionDuration`)
+    await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] })
     if (await fade() !== '0.15s') fails.push(`a file row's transition is ${await fade()}, not 0.15s`)
     await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
     if (await fade() !== '0s') fails.push(`under prefers-reduced-motion: reduce, a file row's transition is ${await fade()}, not 0s`)
@@ -6334,12 +6347,16 @@ J
   probe_py "$BATS_TEST_TMPDIR/p.json" <<'PY'
 need((R["region"]["role"], R["region"]["labelledby"]) == ("region", "criteria-caption"), "the showcase matrix region %r" % R["region"])
 # The parts of the table that never break (each pill, as `pills never break inside a word`; the Req chip; a Verified
-# by name, in monospace) are the only widths the host's fonts still set. The table's narrowest is 740px of the 772px
-# region on macOS (32px to spare), and 758px with the matrix drawn in Verdana and Courier New (14px), wider than a
-# Linux runner's DejaVu, so no sideways scroll on any of them, and at least 8px to spare leaves room for a wider font
-# while a layout regression, such as the Requirement column's minimum raised to 11rem (48px more), fails it.
+# by name, in monospace) are the only widths the host's fonts still set. A classic scrollbar beside the page, as on a
+# Linux runner, takes 15px from the region: 757px, not macOS's 772px. The table's narrowest is 704px on macOS, and 722px
+# in the worst case, a classic scrollbar with the matrix in Verdana and Courier New, wider than a Linux runner's DejaVu
+# (35px to spare; 758px, overflowing, before the step cells' side padding went from 7px to 4px), so no sideways scroll
+# on any of them. At least 8px to spare leaves room for a wider font while a
+# layout regression, such as the Requirement column's minimum raised to 11rem (48px more), fails it.
 need(R["overflow"] == 0, "the showcase matrix overflows its %r px region by %r px" % (R["regionWidth"], R["overflow"]))
 need(R["regionWidth"] - R["tableMin"] >= 8, "the showcase matrix at its narrowest is %r px of its %r px region, under 8px to spare" % (R["tableMin"], R["regionWidth"]))
+W = R["worst"]
+need(W["regionWidth"] - W["tableMin"] >= 8, "with a classic scrollbar and Verdana, the showcase matrix at its narrowest is %r px of its %r px region, under 8px to spare" % (W["tableMin"], W["regionWidth"]))
 print("ok")
 PY
   # A step whose cut title is one word, wider than the column in any font, so only the title breaking inside a word
@@ -6379,6 +6396,7 @@ return { steps: ths.filter(th => th.classList.contains('sc')).map(th => th.getBo
   requirement: ths[1].getBoundingClientRect().width, requirementText: ths[1].textContent.trim(), broken,
   links: [...t.querySelectorAll('.gmeta a, td.chk a')].map(a => getComputedStyle(a).textDecorationLine),
   regionWidth: reg.clientWidth, overflow: reg.scrollWidth - reg.clientWidth, headers: headers(), tableMin: narrowest(),
+  worst: worst(),
   region: { role: reg.getAttribute('role'), labelledby: reg.getAttribute('aria-labelledby') } }
 // Each step column at the narrowest the table can be with its pills set aside, so the step headers alone set it:
 // measured with width min-content and the pills hidden for a moment.
@@ -6398,6 +6416,19 @@ function narrowest() {
   const w = t.getBoundingClientRect().width
   t.style.width = was
   return w
+}
+// The region width and the narrowest table on a host that draws a classic 15px scrollbar beside the page, as Linux,
+// Windows and macOS with scroll bars always shown do, with the matrix in Verdana and Courier New, wider than the
+// DejaVu of a Linux runner: a constructed sheet, which the CSP of the page allows, set for the measure and taken off.
+function worst() {
+  const sheet = new CSSStyleSheet()
+  sheet.replaceSync(`::-webkit-scrollbar { width: 15px; height: 15px; } ::-webkit-scrollbar-thumb { background: gray; }
+    .matrix, .matrix * { font-family: Verdana !important; }
+    .matrix thead th.sc a, .matrix .acl, .matrix td.chk a, .matrix td.chk span { font-family: "Courier New" !important; }`)
+  document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet]
+  const out = { regionWidth: reg.clientWidth, tableMin: narrowest() }
+  document.adoptedStyleSheets = document.adoptedStyleSheets.filter(x => x !== sheet)
+  return out
 }
 JS
 )
@@ -7100,13 +7131,15 @@ PY
   needs_node
   # The rest keeps one part, Docs, so following #rest at 1280 by 800 still leaves the page at its end, which the checks
   # from #rest need, and following #risks at 320 by 640 does too, with the revision's longer footer and the sections'
-  # 32px spacing: Top risks keeps two risks.
+  # 32px spacing: Top risks keeps one risk. With two, a Linux runner's wider fonts and classic scrollbar put the page's
+  # end 29px below the window after following #risks.
   python3 - "$T/plan.md" <<'PY'
 import re, sys
 p = open(sys.argv[1], encoding="utf-8").read()
 p, n = re.subn(r"^## Accessibility\n.*?(?=^## Flow\n)", "", p, flags=re.S | re.M)
 assert n == 1
-for risk in ("- A renamed column breaks old imports (step 3).\n", "- A fourth risk the top three leave out (step 4).\n"):
+for risk in ("- The docs may drift from the tests (steps 2, 4).\n", "- A renamed column breaks old imports (step 3).\n",
+             "- A fourth risk the top three leave out (step 4).\n"):
     assert p.count(risk) == 1, risk
     p = p.replace(risk, "")
 open(sys.argv[1], "w", encoding="utf-8").write(p)

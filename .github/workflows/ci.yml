@@ -22,6 +22,9 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y shellcheck
       - name: shellcheck
         run: shellcheck hooks/*.sh bin/* libexec/* evals/run.sh evals/_fixture/make.sh evals/*/scaffold.sh assets/src/*.sh
+      - name: release notes
+        # A bump without its CHANGELOG section fails here, before the release workflow would publish it.
+        run: assets/src/release-notes.sh check
 
   # The whole suite on each OS, split into parts that run as jobs side by side: assets/src/run-bats.sh --shard gives
   # each part about the same time, by tests/timings.tsv, and the parts together are every test file once. Within a

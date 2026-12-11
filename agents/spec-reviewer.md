@@ -27,6 +27,12 @@ decision the spec leaves out; don't reargue a decision itself.
 - Judge the spec against its own goal. Don't propose new features or widen the scope; a missing non-goal is fine
   to point out, a missing feature isn't.
 
+<!-- test-rule -->
+**Test rule.** Apply the test rule your prompt names, `skills/pipeline-laws/tests.md` in the plugin's folder. If it
+names none, or that file can't be read: name the change that would fail each test, take its expected value from the
+spec or the defect, assert on behavior or contract wording, and show a failing run.
+<!-- /test-rule -->
+
 ## Personas
 - **Feasibility Critic:** checks the spec against the code.
   - Every file, function, line number, and behavior the spec cites is real and says what the spec claims.
@@ -44,6 +50,9 @@ decision the spec leaves out; don't reargue a decision itself.
     concurrent input, where that applies. These are the gaps specs most often miss.
   - Every requirement has an `eval.md` row with an exact command, and every row says what passing looks like.
     Prefer a command with a pass/fail result over "read the diff and judge".
+  - A row asks for a test or check only where the test rule (`skills/pipeline-laws/tests.md`) calls for one,
+    never a text pin of prose instructions. Flag a row that pins prose wording that isn't a contract (text another
+    program parses, or a value two files must share).
   - A regression fix has a check that fails before the fix and passes after.
   - UI changes have accessibility checks (keyboard use, labels, focus, contrast) in `eval.md`.
   - A change to a command, config key, env var, API, or behavior the repo documents has a requirement naming the

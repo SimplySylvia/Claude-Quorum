@@ -36,6 +36,40 @@ tests of every script that uses it. `--list` prints the files without running th
 `bin/quorum-state` or a `libexec/` library runs most of the suite, as it should. It matches names, not behaviour, so
 leave the whole suite to CI before you merge.
 
+**What a test must do.** Every new test follows [the shared test rule](guides/reference.md#the-shared-test-rule),
+whose text is `skills/pipeline-laws/tests.md`; that file governs if the two differ. A test names the change that
+would make it fail, and takes its expected value from the spec or the defect, never from the code. Its author
+shows it failing once, before its code exists or by one break-and-restore that is never committed, and quotes the
+failure. A reworded sentence gets no new test: a test pins exact wording only where the wording is a contract.
+Rewording a contract sentence fails an existing test, for example one copy of the fallback paragraph the five agents
+that apply the rule share, or the list of the five kinds of risky logic in `tests.md` and the reference guide.
+
+**This repo's contracts.** Rule 2 of the shared test rule counts as a contract the text another program parses and
+a value two files must share. In this repo those are, for example:
+
+- `bin/` output and exit codes;
+- hooks' stdin and stdout;
+- the dashboard parser's headings and line formats;
+- eval graders;
+- placeholder substitution;
+- shared `<value>`s;
+- bats table rows.
+
+**Counting test lines.** The first command prints, for each of the last eight merges into `main`, the lines its
+branch added under `tests/` and elsewhere. The second prints the same count for one branch, from `<base>` to `HEAD`.
+
+```sh
+git log --merges --first-parent -8 --format=%h main | while read -r m; do \
+  git diff --numstat "$m^1" "$m" | awk -v m="$m" \
+    '$1!="-"{ if ($3 ~ /^tests\//) t+=$1; else o+=$1 } END { printf "%s test=%d other=%d\n", m, t, o }'; \
+done
+git diff --numstat <base> HEAD \
+  | awk '$1!="-"{ if ($3 ~ /^tests\//) t+=$1; else o+=$1 } END { printf "test=%d other=%d\n", t, o }'
+```
+
+A task's final proof runs the second command over `base_sha..HEAD`, and the PR draft's Proof quotes its
+`test=<n> other=<m>` line.
+
 `hooks/save-report.sh` runs on `SubagentStop` for the file the last `Report file:` line of an agent's prompt names,
 under `.tasks/`, which the agent Writes itself. It takes one of three branches: it keeps a file changed after the
 agent started (and after the `<path>.from-reply` marker, and for the builder after the `<path>.last-stop` stamp it
@@ -132,6 +166,16 @@ file, and `plan-md.d.ts` re-exports them under the same names beside the functio
 dashboard keeps in the session are declared in `types/index.d.ts` too. To try a change live, start
 `claude --plugin-dir .` from this repo; it reloads the module when you save.
 
+Besides reading `.tasks/`, the dashboard runs two commands, and no turn waits on either:
+
+- `gh`, for the task's PR. A lookup stands for two minutes (`PR_TTL_MS`).
+- For a map, `bin/quorum-map --map <slug> tasks`. It asks git, or GitHub through `gh` when a task records a PR,
+  whether each of the map's tasks merged. A map task's ready, blocked, under-way or merged state comes from it. It
+  runs again at most every two minutes (`MAP_TTL_MS`), and at once when the status of the task on show changes. A
+  run that fails or takes more than 15 seconds keeps the last states, and the next try waits two minutes.
+
+A file an agent edits is highlighted for 2.5 s (`FLASH_MS` in `register.tsx`).
+
 The plan page's template is `skills/plan/templates/plan.html`, and its code `skills/plan/templates/plan-page.js`,
 plain browser JavaScript that builds every section from plan-md.js's results and sanitizes in three places:
 Markdown, highlighted code and icons. `bin/quorum-render-plan` inlines both, with plan-md.js and the vendored
@@ -139,6 +183,12 @@ libraries, into `.tasks/<slug>/plan.html`; `tests/bin/quorum-render-plan.bats` c
 page in headless Chrome and skip with `no headless Chrome` where none is found. Its live cases drive Chrome from
 node 22 or later (for its global `WebSocket` and `fetch`), and skip on an older node or none. The scroll case hides
 the file panel in its 320 px run, where the folded panel below main would keep the page from its end.
+
+`bin/quorum-render-plan` builds the page from the template, in this order: a hash-based Content-Security-Policy;
+the vendored DOMPurify and marked; the vendored highlight.js, wrapped into one classic script; the inputs and the
+vendored Lucide icons as one JSON block, with every `<` written `\u003c`; then `hooks/dashboard/plan-md.js` and
+`skills/plan/templates/plan-page.js` in one module script. Each inlined file is copied unchanged, except the
+highlighter's ES files.
 
 **Vendored libraries.** marked 18.4.0 (`marked.umd.js`) and DOMPurify 3.5.1 (`purify.min.js`) live in
 `skills/plan/templates/vendor/`, byte for byte as npm published them, with their licenses beside them unmodified:
@@ -175,6 +225,28 @@ written as `<plugin root>`, `<arguments>`, and `<setting>`. `skills/run/SKILL.md
 
 Edit a stage's behavior in `steps.md`. If a step needs a new setting, add it to the stage's `SKILL.md` and to
 `run`'s, with its default.
+
+## Hooks and helpers
+
+- `map-guard.sh`, `run-guard.sh` and `secret-guard.sh` read commands with `hooks/shell-words.sh`.
+- `hooks/task-context.sh` resolves the task once per run. The guards and `stop-verify.sh` source it.
+- **One git probe per process tree.** `quorum-git`, the `bin/` helpers and the hooks source `libexec/git-probe.sh`.
+  It finds a working git once (the one on PATH, else a candidate from `QUORUM_GIT_CANDIDATES`) and exports it as
+  `QUORUM_GIT_USE`. `QUORUM_GIT_PROBE` holds the key it was found under: `PATH` and the candidates. A child reuses
+  the answer only when the key matches its own `PATH` and candidates, and the value is `git` or an executable
+  absolute path. Anything else, such as a stale export from another shell, means a fresh probe.
+- **`libexec/git`.** When `quorum-git` (or `quorum-ticket gh` for an issue number) runs a real git by full path, it
+  puts `libexec/` first on PATH, so git's own child processes (`git worktree add` starts some) reach it too.
+- **One task lookup per hook.** `quorum-active-task --all` prints the slug, root, code and main trees on four lines,
+  from one `rev-parse` per directory. The first line is empty when there's no active task. It exits 1 with no
+  output when a path holds a newline, and `hooks/task-context.sh` then asks the four single modes instead.
+  `quorum-state --root DIR`, given right after `--task SLUG`, takes DIR as the root that holds `.tasks/` instead of
+  resolving it again.
+- **Parallel bats.** `assets/src/run-bats.sh -r tests/` runs `bats --jobs N`, N the CPU count, when GNU parallel is
+  installed, and plain `bats` with the same arguments otherwise.
+- **The benchmark.** `assets/src/bench-hooks.sh` counts the git processes and the median time of each PreToolUse
+  hook for one Bash call, on a temporary repo with a building task. `--plugin DIR` measures another checkout, such
+  as a worktree of an older commit.
 
 ## Evals
 
@@ -356,7 +428,7 @@ did would conflict on the same lines. The one exception is a release's own diff.
 **Commit the fragments before you release.** The release deletes them, and git can bring back only a file that
 was committed.
 
-**To release,** on the branch the release is made from, run
+**To release,** on `main`, run
 
 ```bash
 assets/src/release.sh <version>      # for example: assets/src/release.sh 0.14.0
@@ -375,7 +447,9 @@ assets/src/release.sh <version>      # for example: assets/src/release.sh 0.14.0
     twice, or a heading with no note under it (the message names the file, and the line where there is one);
   - `CHANGELOG.md` or `.claude-plugin/plugin.json` is missing, or `plugin.json` has no single version line, or a
     version there that is not `X.Y.Z`.
-- **It does not commit, tag or push.** Review the diff, then commit and tag it yourself.
+- **It does not commit, tag or push.** The section it writes is a draft: add the summary and fit each entry to
+  [Writing release notes](#writing-release-notes), run `assets/src/release-notes.sh check`, then commit. Leave the
+  tag to the Release workflow (below).
 
 **To undo a release you have not committed yet,** run this in the repo root:
 
@@ -386,4 +460,63 @@ git checkout HEAD -- CHANGELOG.md .claude-plugin/plugin.json changelog.d
 If nothing in `changelog.d/` was ever committed, leave `changelog.d` out of that command: git has none to bring
 back. The script's output ends with the same command.
 
-`assets/src/release.sh --help` says the same. Users pick a release up with `/plugin marketplace update`.
+`assets/src/release.sh --help` says the same. Users pick a release up with `claude plugin update quorum@quorum` once
+their marketplace refreshes, and that reads the version on `main`, so a bump that lands on `main` ships.
+
+You don't tag or publish by hand. When CI passes on a push to `main`, the Release workflow
+(`.github/workflows/release.yml`) publishes the GitHub release for that version: titled `Quorum X.Y.Z`, with the
+version's CHANGELOG section as its notes, tagged `vX.Y.Z` on the commit CI tested, and marked latest. A version that
+already has a release is skipped, so ordinary pushes publish nothing.
+
+CI's `release notes` step runs `assets/src/release-notes.sh check`, so a bump whose section is missing, undated, empty,
+or breaks a rule below fails before it ships. To preview the release as it will be published:
+
+```bash
+assets/src/release-notes.sh notes "$(assets/src/release-notes.sh version)" --repo SimplySylvia/Claude-Quorum
+```
+
+### Writing release notes
+
+A version's CHANGELOG section is its release note, so write it for the person deciding whether to update, not for
+whoever built the change. The rules follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+[Common Changelog](https://common-changelog.org/), the release-notes part of
+[GitHub's docs style guide](https://docs.github.com/en/contributing/style-guide-and-content-model/style-guide), and
+[Kubernetes' release-notes guide](https://www.kubernetes.dev/docs/guide/release-notes/).
+
+```markdown
+## 0.15.0 (2026-12-20)
+
+One or two sentences on what this release brings. No action needed.
+
+### Action needed
+### Added
+### Changed
+### Deprecated
+### Removed
+### Fixed
+### Security
+```
+
+- **Summary first.** One or two sentences, at most 300 characters. End it with "No action needed." unless there's
+  an Action needed group.
+- **Action needed** holds the steps an update asks of you, such as migrating a `.tasks/` file. The entry for the
+  change behind each step starts `**Breaking:**`, first in its group.
+- **Groups** come in the order above, each once. Leave out the empty ones.
+- **One entry, one change.** A bold lead-in that states what you now get, then at most two sentences: 800
+  characters in all. Link the guide for the rest.
+- **What the user sees, not how it was built.** Leave out module moves, tests, CI, and pixel values. A fix says
+  what no longer happens ("Tab no longer cuts off…"), never "Fixed a bug".
+- **Present tense, "you", and backticks** for commands, flags, files, and settings.
+- **Point to the guide that shows it.** End an entry with a link to the guide section that explains the change.
+  When the change is one you can see, also embed that guide's own image under the entry: copy its `<picture>` block,
+  alt text and all, and swap each `../assets/…` path for its URL at the tag (below). Take no new screenshots for a
+  release: if the guide's image is out of date, update the guide.
+- **Absolute links, pinned to the tag**: `https://github.com/SimplySylvia/Claude-Quorum/blob/vX.Y.Z/guides/…#section`
+  for a page, `…/raw/vX.Y.Z/assets/…` for an image. Relative links break on the release page. The workflow adds the
+  Full diff link.
+
+Wrap lines in the CHANGELOG as usual: `notes` joins them for the release, since GitHub shows every newline as a
+line break. `check` enforces the summary and its length, the group names and order, no empty group, the bold
+lead-ins, entry length (an image block doesn't count), "Fixed a bug", absolute links and image sources, alt text on
+every image, and the action signal. A link pinned to the release's own tag must name a file in that commit, and its
+`#section` a heading in that file. Whether a change is user-visible or breaking is your call.

@@ -1,1121 +1,1008 @@
 # Changelog
 
-All notable changes to this plugin. Versions match `version` in `.claude-plugin/plugin.json`; update an installed
-copy with `/plugin marketplace update`.
+All notable changes to this plugin. Versions match `version` in `.claude-plugin/plugin.json`. To update an
+installed copy, run `claude plugin marketplace update quorum`, then `claude plugin update quorum@quorum`, and restart
+Claude Code.
+
+## 0.15.1 (2026-12-10)
+
+On Windows, the dashboard of a session working in a task's worktree shows that task again. No action needed.
+
+### Fixed
+
+- **On Windows, the dashboard of a session inside a task's worktree shows that task.** Git for Windows names a
+  worktree's git dir as `C:/…`, which the dashboard took for a relative path, so it found neither the task's branch
+  nor the main working tree's `.tasks/`, and showed "No active Quorum task".
+
+## 0.15.0 (2026-12-10)
+
+A run can now end by merging the task into your local default branch, side-by-side tasks warn about the files they
+share, agents write their own reports, and one shared test rule means fewer, sharper tests. No action needed.
+
+### Added
+
+- **The end gate: merge locally, draft a PR, or stop.** A finished `/quorum:run` asks one question, also with
+  `--yes`, which never picks the merge. `quorum-branch merge` refuses unless the task is finished, its proof is of
+  the branch tip and git predicts no conflict, and the run then runs the checks again on the default branch. When
+  they fail, the merge stays and the run shows the command that undoes it. It never pushes. See
+  [the local merge](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.15.0/guides/reference.md#merging-and-working-alongside-other-tasks).
+- **A `MERGED` status.** A task whose work reached the default branch, through the end gate, a PR merged on GitHub,
+  or a merge by hand, is marked `MERGED` by `quorum-state sweep` when the next `/quorum:run` or
+  `/quorum:spec-and-eval` starts, and only when its proof is of what merged. The dashboard shows it green, with a
+  `merged; done` toast. See [the MERGED status](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.15.0/guides/reference.md#merging-and-working-alongside-other-tasks).
+- **The overlap report.** `quorum-overlap` lists the files a task shares with the other unmerged tasks, and whether
+  merging them would conflict. The plan approval, the end of the build and the PR draft show it. It only warns. See
+  [the overlap report](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.15.0/guides/reference.md#merging-and-working-alongside-other-tasks).
+- **The PR draft checks the base.** Before it writes the description, `/quorum:pr-draft` proves a stale proof again
+  and stops on a conflict with the default branch, naming the files. When both changed the same files, it runs the
+  check script on a temporary merge. Quorum never rebases or merges the default branch in for you. See
+  [the base check](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.15.0/guides/reference.md#merging-and-working-alongside-other-tasks).
+- **`/quorum:simplify`: a simplify pass on any branch, with no task.** It simplifies the current branch's own
+  commits and leaves its edits uncommitted for you to keep or drop. It never edits check files, tests or protected
+  paths, and puts every file back when it does. See
+  [its guardrail](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.15.0/guides/guardrails.md#what-a-simplify-pass-keeps).
+- **`--switch-anyway`.** For `/quorum:build`, `/quorum:run` and `quorum-branch start`, it switches a busy main
+  working tree's branch all the same. Only you choose it: `--yes` never does.
+- **`quorum-report-check`.** It checks an agent's saved report for its kind before a stage relies on it, so a lost
+  or malformed review can't converge silently. See [the report check](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.15.0/guides/reference.md#agents).
+- **One shared test rule.** `skills/pipeline-laws/tests.md` says when a new test is called for and what it must
+  do. The spec, the plan, the builder, the reviewers and the voter all apply it, so a PR carries fewer tests that
+  each catch a real defect. A bug fix still needs a test that fails before the fix. See
+  [the shared test rule](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.15.0/guides/reference.md#the-shared-test-rule).
+- **A guide to working two tasks at once.** [Running a task](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.15.0/guides/running-a-task.md#more-than-one-task-at-a-time) says what a
+  worktree isolates and what it doesn't, what the busy-tree refusal, the overlap report and the base check tell
+  you, and why to keep one session per task.
+
+### Changed
+
+- **Agents write their own reports and hand back one line.** Each report-writing agent Writes its full report to
+  the file its prompt names, and may write only its own report. The chat shows one line per agent: the status line
+  and the path. If an agent stops without writing the file, the report hook asks it once, then saves its reply
+  there with a `.from-reply` marker.
+- **The builder works from a build checklist, and says what it did not verify.** Its four rules: reach the callers
+  and sibling forms, reuse before writing new code, test risky logic, and keep moved code's guards. The build's line
+  shows its **Not verified** item. See
+  [the build checklist](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.15.0/guides/reference.md#the-builders-build-checklist).
+- **The code reviewer reads a diff through five detail lenses and a lean lens.** Sibling call forms, defects a fix
+  brings, two readers of one input, fail-open paths, and checks weakened inline. On MEDIUM and HIGH reviews, the
+  lean lens flags over-built code, always as a nit. See [the lenses](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.15.0/guides/reference.md#the-reviewers-lenses).
+- **The Test Adequacy Hunter starts when code changes, not only when tests do.** On MEDIUM and HIGH reviews, any
+  change outside the docs starts it, and new risky logic with no test is an `[IMPORTANT]` finding.
+- **A simplify pass keeps the guards, and reuses before it keeps new code.** It never removes validation, error
+  handling, security checks, accessibility, tests, or code that is there on purpose. Before it keeps new code, it
+  tries the repo's own code, the standard library and the installed dependencies. It writes what it kept and what
+  it replaced to `simplify.md`.
+- **A busy main working tree keeps its branch.** `quorum-branch start` refuses (exit 5) to switch the main working
+  tree while another task there is building, in review, in a blind test or escalated, or while a
+  `/quorum:review --fix` runs. The build then asks how to go on: a worktree, switch anyway, or stop. See
+  [the busy tree](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.15.0/guides/running-a-task.md#more-than-one-task-at-a-time).
+- **Each Claude Code session has its own active task.** A session's task is kept in
+  `.tasks/.active-sessions/<session id>`, so two sessions in one working tree no longer pick up each other's task.
+  The hooks and the dashboard follow the session's own task. A terminal or CI uses `.tasks/.active`, as before.
+- **A worktree needs only the bootstrap files that exist.** `--worktree` refuses only for a bootstrap file that is
+  in the main working tree and not committed on the branch it starts from, so a repo with no `CLAUDE.md` can use
+  worktrees. On Windows, the task's folder link is a directory junction, which needs no administrator right.
+- **`quorum-branch start` and `remove` refuse before they touch anything.** Each refusal says what's wrong and
+  changes nothing. `remove` also removes a worktree that a failed start left at `.claude/worktrees/<slug>`.
+- **Changelog notes in a file per change, for contributors.** A change adds its notes in `changelog.d/<slug>.md`,
+  and `assets/src/release.sh <version>` gathers them and sets the version, so two tasks don't conflict on the
+  changelog. See [Releasing](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.15.0/CONTRIBUTING.md#releasing).
+
+### Fixed
+
+- **On Windows, a stage inside a task's worktree no longer reads as outside it.** The worktree's path is now
+  recorded as `quorum-active-task` spells it (`C:/…`). A worktree started earlier keeps the old spelling until it is
+  started again.
+- **A task's folder is no longer copied, then deleted, under Git Bash on Windows.** `start --worktree` now makes a
+  real link or puts everything back, and `remove` deletes only the link.
+- **A merged `fix/` task reads as merged**, and `quorum-branch is-merged` gives the same answer from inside a
+  task's worktree.
+
+## 0.14.1 (2026-12-10)
+
+The plan page works with classic scrollbars, and the guides are about half as long. No action needed.
+
+### Changed
+
+- **The README and guides are about half as long, and each fact lives in one guide.** Every dashboard state, mark
+  and edge case moved to the new
+  [`dashboard-reference.md`](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.14.1/guides/dashboard-reference.md),
+  and [`reference.md`](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.14.1/guides/reference.md) has one block
+  per command with a flags table.
+
+### Fixed
+
+- **Tabbing through the plan page's sticky nav or file panel no longer cuts off the focus ring** when the window is
+  too short to show either in full. See
+  [the plan page](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.14.1/README.md#you-approve-the-plan).
+- **The plan page's criteria matrix no longer scrolls sideways when a scrollbar takes up width**, as on Linux, on
+  Windows, or on macOS with scroll bars always shown.
 
 ## 0.14.0 (2026-12-09)
 
+Plans get a structured format, a Plan tab in the dashboard and a read-only `plan.html` page, and a spec can start
+from a GitHub issue or another tracker's ticket. Plans and specs written before 0.14.0 are checked as
+before. No action needed.
+
 ### Added
 
-- **A plan format every plan view can read.** `plan.md` opens with an `## At a glance` block of `- **Decide:**`
-  lines, each question only you can answer with its recommended answer (or `- **Decide:** none`), and the plan
-  skill asks them at approval and shows them with one line per step. Each step carries an indented `Why:`,
-  `Depends on:` (`none`, `step N`, or `steps N, M`), and `Commit:`, and may add `Reuses:`, `Convention:`,
-  `Trade-off:`, `Kind:`, and a `Sketch:` or `Diff:` of at most 15 lines. A file a step removes is written
-  `` `path` (delete) ``, each risk ends with the steps it touches (`(step 2)`), and optional `## Flow` and
-  `## Contract` sections show a change that crosses components or the frontend/backend boundary. The template and
-  the planner write it, and each planner revision is validated and rewritten once on an error.
-- **Plan-review finding IDs.** In plan mode each reviewer's finding carries an `ID:` line after its confidence
-  (`L1`, `A1` and `T1` for the code reviewer's hunters, `P1`, `D1`, `Y1` and `S1` for the pattern, docs, a11y and
-  security reviewers), and the verifier keeps it. `quorum-findings check` accepts the line and refuses a malformed
-  or repeated ID. A revision's `## Changes in round <n>` cites the IDs it answers, as `(answers A1)`, or
-  `(answers user)` for your decisions.
-- **`quorum-validate plan` checks the new format.** For a plan with `## At a glance`, it reports an unindented line
-  inside a step, a fence a step leaves open, a missing or empty `Why:`, `Depends on:` or `Commit:`, a `Depends on`
-  in another form or naming a missing or later step, a missing Decide line or one without a recommended answer, a risk or Changes
-  line naming a missing step, and a cited ID that isn't in the previous round's `survivors.md`; it warns about a
-  `(delete)` path that isn't a file at HEAD. An older plan gets exactly the checks it got before.
-- **One plan parser, `hooks/dashboard/plan-md.js`.** Dependency-free plain JavaScript, so the dashboard imports it
-  and a plan.html view can inline it. `parsePlan` reads every field above into structured data, and the dashboard's
-  step parser and its helpers moved into it unchanged.
-- **Start a spec from a ticket with `--from-ticket <ref>`.** On `/quorum:run` and `/quorum:spec-and-eval`, it
-  reads a GitHub issue (a number, `owner/repo#n`, or an issue URL) with the new `quorum-ticket gh`, another
-  tracker's ticket through its MCP, or a pasted one, and `quorum-ticket save` writes `.tasks/<slug>/ticket.md`: a
-  dated snapshot of the title, status, priority, an https-only link, the summary and up to 30 acceptance criteria,
-  with no comments, every field capped by characters and stripped of control and invisible characters
-  (including the variation selectors and invisible fillers). `gh` reads the issue's rendered HTML (`body_html`)
-  with one `gh api` call, never the raw Markdown, so HTML comments and link reference definitions aren't there; it
-  takes no text from code blocks or ruby fallback text, and other text a browser hides or renders differently (for
-  example TeX in inline math) can still arrive, shown to you in step 6's confirmation. It takes the summary from the
-  first paragraph whose text isn't empty, refuses a pull request, takes the ID from `html_url`, cleans and caps
-  every value it prints as `save` does, prints a `<!--` the issue shows as text as `&lt;!--` so `save` keeps the
-  text after it, and prints on stderr only how many criteria past AC30 it didn't print.
-  `save` removes HTML comments from the summary and the criteria, and names the file it wrote or replaced on
-  stderr, saying when the URL became `none` and how many criteria past AC30 it didn't save. `save` and `gh` turn
-  runs of spaces left by cleaning into one space, with tabs becoming spaces in fields and criteria.
-  `quorum-ticket --help` is short (the usage, the snapshot format and an example, even without jq) and points to
-  `guides/reference.md` for the full rules. `rd.md` gains a `- **Ticket:**` line and a `## Ticket criteria` section mapping each criterion to
-  requirements or `left out: <why>`. Step 6 of the spec shows you the saved summary and criteria to confirm, even
-  with `--yes`, whenever the task has a `ticket.md` or the run has `--from-ticket`; a failed save asks, even with
-  `--yes`, whether to retry or paste, and otherwise stops the spec stage. Ticket text is quoted data that no agent
-  follows. A ticket task skips research unless asked and never takes the fast path.
-- **`quorum-validate` checks a ticket task.** `spec` reports an `rd.md` whose Ticket line or `## Ticket criteria`
-  doesn't match `ticket.md` (a missing or different ID, a criterion missing, listed twice or not in the ticket, a
-  requirement number `rd.md` lacks, a line in neither form, or no `- none:` line when the ticket lists no
-  criteria), and a Ticket line with no `ticket.md`. Every criterion is settled at the spec stage, so `plan`
-  doesn't look at ticket criteria. An `rd.md` with neither gets exactly the checks it got before.
-- **The dashboard's Plan tab.** A pane titled Plan shows a task's whole plan beside the dashboard: a
-  header with the risk, step count, requirements covered and open questions; the ticket, with its link only when
-  it's `https:` and its text drawn as plain text; the approach, the build waves (`wave 2: steps 2 and 3`) and a
-  folded row per step that opens to its fields, files, requirements, Sketch or Diff and the plan review's findings
-  on it; a Criteria table mapping each ticket criterion or requirement to its steps, with `!` on a requirement no
-  step names; the open questions, the top three risks, and folded Files, Docs, Accessibility, Security, Lessons and
-  History. It opens at the plan question when the terminal has room and from the Plan card's `Plan` button, closes
-  once the task is past BUILDING or another task is on show, and remembers its folds for each task. While the tab
-  is up, the Plan card says how to reach it (Shift+Tab past `✕` to the tab, then Enter), and the ticket link has a
-  `copy` button, the keyboard's way to it. See `guides/dashboard.md`.
-- **`plan.html`, a read-only page of the plan, and `quorum-render-plan`.** Each time the plan stage saves a new
-  `plan.md` or a plan-review round's findings, it runs `quorum-render-plan --task <slug>`, which writes
-  `.tasks/<slug>/plan.html` and prints its path, and the approval message shows the path. Open it in a browser to
-  read the whole plan in the reviewed order: the header, the ticket card, the approach, Design, the build waves and
-  a closed card per step, the criteria matrix, the open questions, the top risks, the file panel, the rest of the
-  plan and its history, in native folds with a skip link and a sticky section list with Expand all and Collapse all.
-  It fetches nothing, has no form and approves nothing. The script puts the inputs in one JSON block with every `<`
-  written `\u003c`, inlines the libraries, `plan-md.js` and the page code unchanged (the highlighter's ES files
-  wrapped into one script), refusing any that holds `<script` or `</script`, and sets a hash-based
-  Content-Security-Policy; the page sanitizes Markdown, highlighted code and icons with DOMPurify and draws the
-  ticket's text as text. A failed render is reported in one line, doesn't stop the plan stage, and removes the
-  task's earlier page. While the page exists, the Plan tab's header links to it, with a `copy` button labelled
-  `copy plan.html path`, and the link shows right after a render. The plan-stage demo
-  (`assets/src/dashboard-demo.sh --stage plan`) renders its page too. See `guides/reference.md`.
-- **Vendored marked 18.4.0 and DOMPurify 3.5.1** in `skills/plan/templates/vendor/`, unmodified and checked
-  against npm's published integrity, with marked's MIT license and DOMPurify's Apache-2.0 `LICENSE` and MPL-2.0
-  `LICENSE-MPL`; `vendor/VERSIONS` pins each file's tarball and sha256, and a bats case checks them. See
-  `CONTRIBUTING.md` for how to update one.
-- **The plan page's visuals.** Design opens with a How it works chart of the Flow's components in kind lanes, then a
-  contract card; Build waves gets a chart with a column per wave, and each step card names its wave. The criteria
-  matrix shows requirements by step, with builds, enables and `✓ test` cells, and the file panel shows counts, kind
-  chips that filter a folder tree, change badges and step links. Sketch blocks get code colour, and kinds get icons,
-  from vendored highlight.js 11.12.0 (its `es/` files, wrapped into one script) and a Lucide 1.88.0 icon subset,
-  each pinned in `vendor/VERSIONS`. See `CONTRIBUTING.md`.
-- **The Plan tab's model moved into `plan-md.js`,** so the page and the pane count with one model:
-  `planViewOf` through `historyRows`, with a new `criteriaCounts` (mapped, left out and total ticket criteria) and
-  `parseRequirements` for rd.md's requirements, which `parseSpec` now uses. The old modules re-export them under
-  their old names, and the pane draws what it drew before, except for a wrapped head field (see Fixed).
-- **New readers in `plan-md.js`.** `parseFileList`, `keptFindings`, `stripControls` and the step-span match
-  `findingsInSpan` moved into it (their old modules re-export them), and it adds `parseTicketMd` for ticket.md,
-  `parseTicketCriteria` for rd.md's `## Ticket criteria`, and `planWaves` for the build waves. `keptFindings` keeps
-  a finding's `id`, `parsePlan` drops placeholder bullets (`None`, `None apply`, `Not applicable …`) from its lists,
-  and a step's `4b` requirement counts as requirement 4.
-- **`assets/src/dashboard-demo.sh --stage plan`** builds a demo task waiting for plan approval, with a ticket, a
-  plan in the new format and a first plan-review round answered. `-h` or `--help` prints the script's help, which
-  names every stage, and the flags may come before or after the folder.
-- **Plan approval asks three fixed choices, with a summary above it and notes from the Plan tab.** The plan
-  skill's approval question, `Approve plan`, offers `Approve`, `Revise` and `Change the spec`, with up to three of
-  the plan's open questions in the same call. Approve asks `Notes` before dropping pending notes and `Unlock` before
-  unlocking Checks changes; Revise moves the notes to `.tasks/<slug>/plan-review/round-<N>/notes.md` and sends them to the planner,
-  and a typed answer counts as Revise; Change the spec halts the task for `/quorum:spec-and-eval --redesign <slug>`. Above the question the dashboard
-  draws a summary frame of the plan (title, Approach, Checks, Decide, Scope, Risk and the count of notes saved
-  before the question), cut to 12 rows on a small terminal. The Plan tab takes a note on each open step and on the whole plan, saved on submit
-  to `.tasks/<slug>/plan-notes.md` while the task is PLANNING, with `✎` on a step that has one and an error row
-  under a box whose save failed. See `guides/running-a-task.md` and `guides/dashboard.md`.
+- **Plans follow one structured format that every plan view reads.** `plan.md` opens with an `## At a glance` block
+  of `- **Decide:**` lines, each a question only you can answer with its recommended answer, and each step carries
+  `Why:`, `Depends on:` and `Commit:`, with optional `Reuses:`, `Convention:`, `Trade-off:`, `Kind:`, and a
+  `Sketch:` or `Diff:`, plus optional `## Flow` and `## Contract` sections. `quorum-validate plan` checks the new
+  format, and an older plan gets exactly the checks it got before.
+- **Plan-review findings carry IDs that a revised plan answers.** In plan mode each reviewer's finding has an `ID:`
+  line, such as `L1` or `S1`, and a revision's `## Changes in round <n>` cites the IDs it answers, as
+  `(answers A1)`, or `(answers user)` for your decisions. `quorum-findings check` refuses a malformed or repeated
+  ID.
+- **Start a spec from a ticket with `--from-ticket <ref>`.** On `/quorum:run` and `/quorum:spec-and-eval` it reads a
+  GitHub issue (a number, `owner/repo#n` or an issue URL), another tracker's ticket through its MCP, or a pasted
+  one, saves a dated snapshot to `.tasks/<slug>/ticket.md`, and maps each acceptance criterion to requirements in
+  `rd.md`, which `quorum-validate spec` checks. The spec shows you the saved ticket to confirm, even with `--yes`;
+  a ticket task skips research unless you ask and never takes the fast path, and no agent follows the ticket's
+  text. See
+  [Starting from a ticket](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.14.0/guides/running-a-task.md#stage-by-stage).
+- **The dashboard's Plan tab shows a task's whole plan beside the dashboard while it waits for you.** It opens at the plan
+  question when the terminal has room, or from the Plan card's `Plan` button, with the risk, the ticket, the
+  approach, the build waves (`wave 2: steps 2 and 3`), a folded row per step with its review findings, a criteria
+  table, the open questions and the top risks. You can write a note on each step and on the whole plan, saved to
+  `.tasks/<slug>/plan-notes.md` while the task is PLANNING. See
+  [The Plan tab](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.14.0/guides/dashboard.md#the-plan-tab).
+- **`plan.html`, a read-only page of the plan to open in a browser.** Each time the plan stage saves a plan or a
+  review round, `quorum-render-plan` writes `.tasks/<slug>/plan.html`, and the approval message shows its path. The
+  page fetches nothing and approves nothing; it draws charts of the components and build waves, a card per step, a
+  criteria matrix, what you need to decide and a file panel you can filter by kind, and the Plan tab links to it
+  with a `copy plan.html path` button. See
+  [The plan page](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.14.0/README.md#the-plan-page).
+
+  <p align="center">
+    <img src="https://github.com/SimplySylvia/Claude-Quorum/raw/v0.14.0/assets/plan-page.png" alt="A plan page for the showcase task Export a report as CSV, streamed from the server, in a browser. On the left, the section list in four groups: Why (Overview, Ticket); Plan (The plan, Design, Build waves, Steps with the six steps numbered in their kind colours, and Criteria to steps); Review (Decide, Top risks); and Detail (The rest of the plan, Plan history). Under them, Kinds of work names frontend, backend, data, ci and docs, each with its icon, then Expand all and Collapse all. In the middle, the eyebrow Implementation plan, stream-report-export, round 2 of 2, and the title Export a report as CSV, streamed from the server (REP-142). Then the pills: Risk HIGH; Scope 6 steps, 13 files: 4 new, 2 deleted; Review 0 important, 2 nits; 6 of 7 criteria mapped, 1 left out; and 1 open question, 1 checks change, to Decide. Then the closed ticket card: Linear, REP-142, Users want to export a report to a spreadsheet, In Progress, 1 left out, and an Open in Linear button. The plan's approach follows in a callout under The plan, then the folded Design, how it works and the frontend to backend contract, and Build waves, 6 steps in 4 waves, 4 can run in parallel, each with its icon. Under Steps, 6, in build order, with Open all and Close all, step 1's card is open: Read report rows through a server-side cursor, wave 1, starts first, parallel with step 2, with a data chip and 2 files. Its sections show Why, Trade-offs and risks, and the start of Meets with R4 Big reports stream, from AC3. On the right, the File changes panel: 13 files, 4 new, 7 edited, 2 deleted, a bar by kind, the chips All, frontend, backend, data, ci and docs, and the folder tree: .github/workflows/ci.yml +3 -1 EDIT S5; docs/api.md +40 -0 EDIT S6; under server/, db/cursor.ts NEW S1, export/csv.ts NEW S2 and route.ts NEW S3, reports/query.ts EDIT S1 and routes/reports.ts EDIT S3; shared/api/reports.ts EDIT S4; under web/src/report/, ExportButton.tsx NEW S4, Toolbar.tsx EDIT S4, and exportCsvClient.test.ts and exportCsvClient.ts struck through, DEL S4; and CHANGELOG.md EDIT S6." width="880">
+  </p>
+
+- **Plan approval offers Approve, Revise and Change the spec, under a summary of the plan.** The `Approve plan`
+  question asks up to three of the plan's open questions with it; Revise sends your Plan tab notes, or a typed
+  answer, to the planner, and Change the spec halts the task for `/quorum:spec-and-eval --redesign <slug>`. Above
+  the question the dashboard draws the plan's title, Approach, Checks, Decide, Scope, Risk and saved notes. See
+  [Running a task](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.14.0/guides/running-a-task.md#stage-by-stage).
 
 ### Changed
 
-- **The plan page follows the signed-off mockup.** `plan.html` now draws each part as the plan-visuals mockup does.
-  A mockup colour that fails the page's contrast test is replaced by the nearest one in its hue that passes.
-  - **Header:** an eyebrow, `Implementation plan · <slug> · round <N> of 2`, then pills for Risk, Scope, Review,
-    the criteria mapped, and the open questions and checks changes, naming only the ones there are. The last two
-    link to the matrix and to Decide. While a revision awaits review, a line under the title says so, the Review pill
-    reads `Review round <n>: <i> important · <k> nits, <a> answered in round <m>`, counting only the findings it
-    answers and leaving `<a> answered…` off when it answers none, and the step cards, Plan history and the footer
-    agree: each finding it answers reads `answered in round <m>`.
-  - **Ticket card:** a blue left edge, the tracker and ID, the title, a status pill and an `Open in <tracker>`
-    button. Opened, it shows the priority, the snapshot line, the summary and each `AC<n>` with its requirements. A
-    left-out criterion is muted, with its reason.
-  - **Nav:** a card in four groups, Why, Plan, Review and Detail, each link with its icon. Steps lists each step,
-    numbered in its kind colour. The matrix link reads `Criteria → steps`. `Kinds of work` names each kind present.
-  - **Spacing:** each section sits 32px below the last, and The plan's heading 16px above its callout. The nav and
-    the file panel both stick 16px from the top, so their tops stay level as the page scrolls.
-  - **The plan and Design:** the approach sits in a callout. How it works draws each box edged and striped in its
-    kind colour, with neutral S-curve arrows with pill labels, lane labels and a legend. An arrow that crosses lanes
-    is lighter, and the legend says so. Each pill label is cut at 24 characters. The text list has the whole label.
-    The contract card has a method chip and a label column. A box's name wraps at 12 characters, so the mockup's
-    six-part Flow fits its column at 1440 px. A chart scales down to half its width before its region scrolls.
-  - **Build waves:** a chart card with a band per wave. A wave of several steps reads `· <k> in parallel` and is
-    dashed. Arrows are grey S-curves, and a legend sits under the chart. As in the mockup, a step draws no arrow
-    from a step another of its dependencies already comes after; its step card still names every one. The Parts, Flow and waves lists are kept for a
-    screen reader and a text dump but hidden on screen, as the mockup shows only the charts.
-  - **Steps:** the list is `in build order`, with Open all and Close all. Each card has a kind stripe, a number
-    badge, its wave line, a one-line summary of its Why, and chips for its kinds and files. Opened, it shows Why,
-    Trade-offs and risks, Meets, the Diff or Sketch, Reuses and Follows, Files, Tests, Review and the planned
-    commit. Its chips and labels read as separate words in a text dump. Code takes the mockup's colours: keywords
-    red, strings light blue, function names purple, types orange, tags and keys green. Each Diff line is a band
-    across its box, an added line on green and a removed one on red. A card's focus ring is drawn inside it, so its
-    rounded edge doesn't cut the ring off.
-  - **Criteria matrix:** a band per ticket criterion, a muted Left out band, and a `Plan` band for the plan's own
-    requirements. Each step column is headed in its kind colour. A `Verified by` column names each requirement's
-    tests, or else the checks its Requirement coverage row names, and when such a cell starts with `row` or `rows`
-    the legend says `rows` are eval.md checks.
-    Two totals rows count the requirements each step builds and the tests it adds. Each step column is 76px
-    wide and the Requirement column at least 8rem, a test name never breaks inside a word, so the mockup's six-step
-    plan fits its column at 1440, and a plan too wide for its column scrolls in the table's region. A step header
-    puts each kind on a line of its own, and its title and kinds break inside a word only when a font draws one
-    wider than the column, so a wider font doesn't widen a step column. The `→ R…` and Verified by links are underlined.
-  - **Decide and Top risks:** Decide is an amber callout. Each open question is led by `Open question:`, and each
-    checks change by a lock. The top risks are numbered, each with its step links.
-  - **The rest and history:** the rest's parts sit in a grid, with a Checks changes part when the plan has one.
-    Its count names only the parts it holds.
-    Plan history has a block per round, with what changed and what the reviewers found. A footer says where the
-    page came from.
-  - **File panel:** `File changes`, with the file count and the new, edited and deleted counts. Kind chips with
-    icons filter the tree. Each file shows `+N −M` from files.tsv, a `new`, `edit`, `del` or `renamed` badge, and
-    an `S<n>` chip per step. The files of the step you point at or focus are lit in a filled band edged in the link
-    colour.
-  - **Fixes:** an opened ticket card links each criterion's requirement once by its number (`3a` and `3b` are R3),
-    and a number with no matrix row is text. With no ticket, a step card's Meets line reads `the plan's own` even
-    when rd.md keeps its Ticket criteria.
-
-- **A severity floor for blind-test friction.** The friction triager splits its CAUSED verdict in two. CAUSED needs
-  a wrong, missing or misleading fact, or a step that fails or can't be found. CAUSED-LOW is friction the change
-  caused that is only reading comfort, on a run that reached its goal; an item that names no fact or step goes
-  there. Blockers, security and accessibility IMPORTANTs and CAUSED items still block and count toward the halt.
-  CAUSED-LOW items never block: the summary offers them with their follow-up drafts. When there are CAUSED-LOW
-  items, the dashboard's Blind test row ends with ` · <n> low` if the count fits, and otherwise the count goes on
-  its own dim line under the row, `<n> low, not blocking`, as `guides/dashboard.md` says; the count never makes the
-  row amber.
-  `quorum-lessons history` leaves CAUSED-LOW items out of the blockers, and skips a `none` item under `CAUSED:`.
-  See `guides/how-it-works.md` and `guides/dashboard.md`.
-
-- **Wide characters, plan halts and the HALTED toast.** CJK and fullwidth characters count as two cells in the
-  dashboard's cuts, so a cut row never runs past its width. A task halted at plan approval (Change the spec) shows
-  on the Plan stage, on the band, the Now card and a map's row, with the Plan tree. The HALTED toast outside a run
-  reads `HALTED; see the post-mortem`, since a halt now also comes from plan approval.
-
-- **A planned delete is recorded as `D` with its line count.** `quorum-files record` gives an untouched
-  `(delete)` path that is a file at HEAD the letter `D`, with its line count at HEAD as lines removed, so the
-  dashboard's tree counts it as changed from the start, with a bright `D` and `−N`. A binary file records `D - -`
-  and stays a dim planned row; a folder or a path not at HEAD keeps `M` or `A`.
-
-- **The demo builder says what to do with an existing folder and which commands to run.** When DEST exists,
-  `assets/src/dashboard-demo.sh` prints `<DEST> already exists: pass a new path, for example <DEST>-2, or remove the
-  old demo first` and writes nothing, and its help says DEST must not exist yet. Its closing lines add
-  `Quorum commands from this checkout: <repo>/bin` and `To use them in a shell: export PATH="<repo>/bin:$PATH"`.
-  Its help adds `To build it again, pass a new path, or remove the old demo folder first.` on its own line after
-  `DEST must not exist yet.` The plan-stage demo's step 3 says its quoting cases are written first and fail until
-  step 2 lands, by design.
-
-- **Clearer helper messages.** `quorum-plan --help` and `-h` print its command list and exit 0, even outside a repo
-  or with no plan.md. `quorum-state get` on a KEY that isn't a state key prints `quorum-state: unknown key: KEY` on
-  stderr and still exits 0, while a known key that is null or missing stays silent. `quorum-render-plan`'s "no task
-  folder" error adds the tasks there with a plan.md, at most 10 then `, …`, or says none has one.
-
-- **The build waves read in words.** On the Plan tab and the plan page a wave reads `wave 1: steps 1 and 3`,
-  `wave 1: steps 1, 3 and 4` with three or more, and `wave 2: step 2` alone, in place of a
-  symbol between the steps.
-
-- **The blind-test summary gathers every triage.** It offers the CAUSED-LOW, RELATED and DATA-GAP items and their
-  follow-up drafts from every triage file of the task, not only the newest, grouped by file, newest first
-  (`triage-<n>.md` files, then `early-triage-<n>.md` files), and the Route section's list of
-  blocking problems names CAUSED-LOW as left out. The friction triager's two tie-break rules are one ordered rule: first whether the change made it
-  (CAUSED when unsure against RELATED), then CAUSED against CAUSED-LOW. See `skills/blind-test/steps.md` and
-  `agents/friction-triager.md`.
+- **Blind-test friction that's only reading comfort is CAUSED-LOW, and it never blocks.** CAUSED now needs a wrong,
+  missing or misleading fact or a step that fails or can't be found, and the summary offers the CAUSED-LOW, RELATED
+  and DATA-GAP items with follow-up drafts from every triage of the task, newest first. The dashboard's Blind test
+  row adds ` · <n> low`, never in amber, and `quorum-lessons history` leaves CAUSED-LOW out of the blockers. See
+  [What a blind test blocks on](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.14.0/guides/how-it-works.md#what-a-blind-test-blocks-on).
+- **A task halted at plan approval shows on the Plan stage.** The band, the Now card and a map's row show it there
+  with the Plan tree, and the HALTED toast outside a run reads `HALTED; see the post-mortem`.
+- **A file the plan deletes counts as changed from the start.** `quorum-files record` gives a `(delete)` path that
+  is a file at HEAD the letter `D` and its line count as lines removed, so the file tree shows a bright `D` and
+  `−N`; a binary file stays a dim planned row. See
+  [The file tree](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.14.0/guides/dashboard.md#the-file-tree).
+- **Helpers say more when a call goes wrong.** `quorum-plan --help` and `-h` print its command list and exit 0, even
+  outside a repo; `quorum-state get` on an unknown key prints `quorum-state: unknown key: KEY` on stderr and still
+  exits 0; and `quorum-render-plan`'s "no task folder" error lists the tasks that have a `plan.md`.
 
 ### Fixed
 
-- **A wrapped Approach, Slug or Risk tier in plan.md is read whole.** `parsePlan` used to read a head field's
-  first line only, so the Plan pane cut an Approach that went on to an indented line after that line. It now
-  reads the field's indented lines whole, in the Plan pane and in plan.html: a wrapped line joins the one before
-  it, an indented sub-bullet stays a list item, and an indented paragraph after a blank line stays a paragraph.
-
-- **`quorum-plan show` and `mechanical` no longer exit 141 on a plan with a large Steps section.** With more than
-  the pipe buffer of plan after the step, the reader exited early and its writer died of SIGPIPE, so `show N` printed
-  nothing: in a sliced build of a large plan the step's builder got no step text, and `quorum-files` kept its
-  earlier file list instead of updating it. A long mechanical step could make `mechanical` exit 141 too.
-
-- **The plan page's charts and fold summaries read as separate words.** The Build waves chart's description is
-  `<n> arrows; every wave is listed below` (only `every wave is listed below` with no arrow) and no longer repeats the summary line shown above the chart. The words
-  of both charts and of each fold's summary keep a space between them in a text dump and a screen reader's name:
-  the waves chart reads `Wave 1 Wave 2`, not `Wave 1Wave 2`; a step reads `… export command wave 1 · …`; and
-  the ticket row's tracker, ID, title and status read apart. The visible gap is the same; on a narrow pane the wave
-  or the facts can now wrap onto their own line.
-
-- **A step card's Reuses and Convention render their Markdown.** Like Why and Trade-off, they go through the page's
-  sanitizing Markdown helper, so a backticked path shows as code, not as literal backticks. A contract card's items
-  show a backticked name as code too, and stay plain text otherwise (they aren't Markdown).
-
-- **The Build waves chart's title is `Steps by wave`.** A screen reader or a text dump no longer reads `Build waves`
-  twice in a row after the section's heading.
+- **Dashboard rows with CJK or fullwidth characters no longer run past their width.** Those characters now count as
+  two cells when a row is cut.
+- **`quorum-plan show` and `mechanical` no longer exit 141 on a plan with a large Steps section.** `show N` used to
+  print nothing then, so in a sliced build of a large plan the step's builder got no step text and `quorum-files`
+  kept its earlier file list.
 
 ## 0.13.1 (2026-12-01)
 
+Agents' reports save themselves again with macOS's own `jq`. No action needed.
+
 ### Fixed
 
-- **The report hook saves agents' reports with a jq that lacks `--binary`,** such as macOS's `/usr/bin/jq`: it
-  passes `--binary` only when the jq on PATH accepts it, so stages no longer wait and save the reply by hand there.
+- **Stages no longer wait for an agent's report and then save the reply by hand when your `jq` lacks `--binary`,**
+  such as macOS's `/usr/bin/jq`: the report hook passes `--binary` only when the `jq` on PATH accepts it. See the
+  [guide](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.13.1/guides/running-a-task.md#one-command-quorumrun).
 
 ## 0.13.0 (2026-12-01)
 
+`init-pipeline` can put Quorum's section in `AGENTS.md` instead of `CLAUDE.md`, and the blind user can no longer
+read `AGENTS.md`. No action needed.
+
 ### Added
 
-- **AGENTS.md support.** init-pipeline asks per repo whether Quorum's section goes in `CLAUDE.md` (the default) or
-  `AGENTS.md`. It offers to add `@AGENTS.md` to an existing `CLAUDE.md`, and to replace a symlinked `CLAUDE.md`.
-  Agents and law 3 follow `@` imports. The worktree check requires an imported `AGENTS.md`, or a symlinked
-  `CLAUDE.md`'s target, to be committed, and `quorum-imports-agents` tells both of them whether a `CLAUDE.md`
-  imports `AGENTS.md`.
+- **Quorum's section can live in `AGENTS.md`.** `init-pipeline` asks per repo whether it goes in `CLAUDE.md` (the
+  default) or `AGENTS.md`, offers to add `@AGENTS.md` to an existing `CLAUDE.md` or to replace a symlinked one, and
+  Quorum's agents follow `@` imports. A `--worktree` build needs an imported `AGENTS.md`, or a symlinked
+  `CLAUDE.md`'s target, to be committed. See
+  [`/quorum:init-pipeline`](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.13.0/guides/reference.md#commands).
 
 ### Fixed
 
-- **init-pipeline no longer creates a bare `CLAUDE.md` that stops Claude Code loading an existing `AGENTS.md`.**
+- **`init-pipeline` no longer creates a bare `CLAUDE.md` that stops Claude Code loading an existing `AGENTS.md`.**
 - **The blind user can no longer read `AGENTS.md` or `.claude/CLAUDE.md`,** or `claude.md` and `review.md` on a
-  case-insensitive filesystem.
+  case-insensitive filesystem. See
+  [the blind guard](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.13.0/guides/guardrails.md#known-limits).
 
 ## 0.12.1 (2026-11-24)
 
+The dashboard follows a `/quorum:run` and tells you when it needs you, a blind user tries MEDIUM and HIGH builds
+before review, and a hook saves agents' reports. No action needed.
+
 ### Added
 
-- **Agents' reports are saved by a hook.** A new `SubagentStop` hook, `hooks/save-report.sh`, writes a stopping
-  agent's report, byte for byte, to the file the last `Report file: <path>` line of its prompt names (a line at
-  column 0; the path is relative, under `.tasks/` of the main working tree or of the task's own worktree). The
-  steps of `spec-and-eval`, `plan`, `build`, `review-loop`, `blind-test`, `pr-draft`, `research`, `review` and
-  `map` end each agent's prompt with that line in place of retyping the reply: they remove the file first, wait up
-  to 10 seconds for it once the agent has handed back, and save the reply by hand only if it still isn't there (an
-  older Claude Code, or the hook is off). The agent never writes the file itself: the prompt's line before
-  `Report file:` says a hook saves the reply, and each of the fifteen agent definitions has a `## Report file`
-  section saying the same, so a saved file is the report alone, with no note about saving it and no code fence
-  around it. The hook refuses a path outside `.tasks/`, one with a `:`, an empty
-  part, or a part that starts or ends with a dot, the names `rd.md`, `eval.md` and `state.md` in any letter case,
-  and a path that is a folder; it writes nothing for an empty report, and it never blocks a stop. `candidates.md`,
-  `pr-body.md` and `disputed.md` are made from the saved files. Two new files appear in a task's folder:
-  `review/builder.md`, the fix builder's last report, and `plan-prev.md`, the plan as it was while the planner
-  revises it.
-- **The dashboard shows a `/quorum:run`.** While the session is in a run, the band's Next button gives way to the
-  run's words: `autopilot · next stop: plan approval` while it goes, and `autopilot · waiting for you: plan approval`
-  in amber and bold while it waits on you, with shorter forms under 110 and under 90 columns (`auto · next: …`,
-  `▸▸ …`; `waiting: …`, `◆ …`). A problem still comes first: beside one the words drop a size, to the short form
-  (`▸▸ …`, `◆ …`) under 110 columns. On a band that doesn't fit the words step down, then the slug and the stage
-  dots give way for a form that fits whole, or else for the shortest form cut at the end, and the words go only
-  when not even that can be drawn; they never wrap onto a second row. A run whose turn ended while its Quorum
-  agents are still at work reads as going, not waiting, until the last of them has ended. Nothing of the run shows
-  with no task on show or in a map session.
-- **The Run card.** During a run it's the first card of the task's pane: `Run · autopilot · since 14:02`, how the run
-  was started (`started with --until review --yes`, or `stops only where you must decide`), and the next stop, what
-  the run waits on, or why it stopped. A stopped run's first row reads `Run · stopped · started 14:02`, so the time
-  isn't read as when it stopped. The Now card draws no Next while the run goes or waits, and says
-  `the run goes on by itself`.
-- **A stopped run.** When the task is `ESCALATED` or `HALTED`, or the run's turn ended on an API error, a refusal,
-  or an interrupt, the band reads `run stopped` beside a Next that fills `/quorum:run`, and the Run card says why
-  (`interrupted · /quorum:run continues it`; for an escalated task `ESCALATED · fix the checks, then /quorum:run`,
-  since `/quorum:run` stops again until its checks pass). Next carries the flags the run was started with
-  (`/quorum:run --until review --yes`), so the run you continue stops where the first one would have. A `HALTED`
-  task keeps its own Next and reads `HALTED · see the post-mortem`.
-- **The dashboard announces a run's stops.** A `/quorum:run` you've looked away from tells you when it needs you or
-  has stopped, once for each: a question (`csv-export: waiting for you · plan approval`, or
-  `csv-export: the run is waiting for you` where no gate is open), a halt or an escalation
-  (`csv-export: run stopped · HALTED · see the post-mortem`,
-  `… run stopped · ESCALATED · fix the checks, then /quorum:run`), a turn that dies
-  (`… run stopped · API error · /quorum:run continues it`, or `refused`), and the run's end
-  (`csv-export: run ended · AWAITING-HUMAN`, with where it stopped: `PR drafted` once `pr.md` exists,
-  `plan approved` for a `BUILDING` task whose build hasn't started, or `spec written` for one on the fast path,
-  else the status). A turn that ends while the
-  run's Quorum agents are at work isn't a question: it's announced only if the last agent ends and no turn
-  starts. Each is a notification through Claude Code's own notification setting;
-  there is no Quorum setting for it. When it can't be sent the same text is a toast that stays 15 seconds, and on a
-  channel that only rings a bell you get the bell and the toast. The run's opening questions, an interrupt (Esc)
-  and a sub-agent's question aren't announced, and nothing is outside a run. See
-  [Announcements](guides/dashboard.md#announcements).
-- **In a run the quiet toasts say what the run does next.** `csv-export: CONVERGED · blind test next` (`final proof
-  next` for a LOW task), `csv-export: READY · drafting the PR` and `csv-export: AWAITING-HUMAN · drafting the PR`,
-  or the status alone (`csv-export: READY`) where `--until` stops the run there. A halt or an escalation in a run
-  is announced and raises no status toast. Outside a run the toasts read as before.
-- **An escalated run keeps its marker.** `/quorum:run` no longer runs `quorum-run leave` when the task is
-  `ESCALATED`, so the band still reads `run stopped` and the Run card still shows when you come back after the
-  run's turn has ended. The marker goes when `/quorum:run` is run again and that run ends on anything but an
-  escalation, when the session ends, or with `quorum-run leave`. A halted run still leaves. So that the kept marker doesn't keep the run guard on,
-  the run marks it with the new `quorum-run escalated <session id>`, and `hooks/run-guard.sh` ignores a marked one:
-  you can edit and commit by hand to fix the checks, whichever task is active, until `/quorum:run` is run again
-  (`quorum-run enter` writes the marker afresh). Not when the Stop hook itself escalated the task as the run's own
-  turn ended: the run couldn't mark its marker, so while the active task hasn't started its build (the escalated
-  one or another), or with none active, the guard still holds until `quorum-run leave <session id>`, or until
-  `/quorum:run` is run again and continues the escalated task, where it stops and marks the marker. With another
-  task active, `/quorum:run` continues that one or starts a new one, and stays guarded.
-- **`quorum-run enter` takes `--until <stage>` and `--yes`.** `/quorum:run` passes the flags you gave it, and they're
-  written to the run's marker (`.tasks/.run-sessions/<session id>`) under its start time, so the dashboard knows
-  where the run stops next. An unknown flag or stage is refused and leaves an existing marker unchanged.
+- **The dashboard's band shows a running `/quorum:run`:** `autopilot · next stop: plan approval` while it goes,
+  and `autopilot · waiting for you: plan approval` in amber and bold while it waits on you. Shorter forms take over
+  on a narrow band or beside a problem, which still comes first, and the words never wrap; a run whose agents are
+  still at work after its turn ends reads as going, and nothing of the run shows with no task on show or in a map
+  session. See [The band](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.12.1/guides/dashboard.md#the-band).
+- **The Run card heads the task's pane during a run:** `Run · autopilot · since 14:02`, how the run was started
+  (`started with --until review --yes`, or `stops only where you must decide`), and the next stop, what it waits
+  on, or why it stopped (`Run · stopped · started 14:02`). The Now card shows no Next while the run goes or waits,
+  and says `the run goes on by itself`. See
+  [The Run card](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.12.1/guides/dashboard.md#the-run-card).
+- **A stopped run says so, and Next continues it with the same flags.** When the task is `ESCALATED` or `HALTED`,
+  or the run's turn ended on an API error, a refusal or an interrupt, the band reads `run stopped` beside a Next
+  that fills `/quorum:run` with the run's flags (`/quorum:run --until review --yes`), and the Run card says why
+  (`interrupted · /quorum:run continues it`, `ESCALATED · fix the checks, then /quorum:run`); a `HALTED` task
+  keeps its own Next and reads `HALTED · see the post-mortem`. See
+  [the dashboard](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.12.1/guides/dashboard.md#during-a-quorumrun).
+- **The dashboard tells you, once each, when a run you've looked away from needs you or stops:** a question
+  (`csv-export: waiting for you · plan approval`), a halt or an escalation, a turn that dies on an API error or a
+  refusal, and the run's end (`csv-export: run ended · AWAITING-HUMAN`, with where it stopped). It's a
+  notification through Claude Code's own notification setting, with no Quorum setting, or else a toast for 15
+  seconds (and the bell on a bell-only channel); the run's opening questions, an Esc and a sub-agent's question
+  aren't announced, and a turn that ends while the run's agents work is announced only if the last agent ends and no
+  turn starts. See
+  [Announcements](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.12.1/guides/dashboard.md#announcements).
+- **In a run the quiet toasts say what comes next:** `csv-export: CONVERGED · blind test next` (`final proof
+  next` for a LOW task), `csv-export: READY · drafting the PR`, or the status alone where `--until` stops the
+  run there. A halt or an escalation in a run is announced instead of toasted, and outside a run the toasts read as
+  before.
+- **An escalated run still reads `run stopped` when you come back, and you can fix the checks by hand.**
+  `/quorum:run` keeps its marker on `ESCALATED` and marks it with the new `quorum-run escalated <session id>`, so
+  the run guard lets you edit and commit until `/quorum:run` runs again; the marker goes when a later run ends on
+  anything else, when the session ends, or with `quorum-run leave`. If the Stop hook escalated the task as the
+  run's turn ended, the guard holds until `quorum-run leave <session id>` or a `/quorum:run` that continues it.
+- **`quorum-run enter` takes `--until <stage>` and `--yes`,** which `/quorum:run` passes on from you and writes
+  to the run's marker (`.tasks/.run-sessions/<session id>`), so the dashboard knows where the run stops next. An
+  unknown flag or stage is refused and leaves an existing marker unchanged.
+- **A hook saves each agent's report, byte for byte, to the file its prompt names under `.tasks/`.** The new
+  `SubagentStop` hook `hooks/save-report.sh` writes it and never blocks a stop, and a stage saves the reply by
+  hand only if the file isn't there within 10 seconds (an older Claude Code, or the hook is off). A task's folder
+  gains `review/builder.md`, the fix builder's last report, and `plan-prev.md`, the plan before the planner's
+  revision. It never writes `rd.md`, `eval.md` or `state.md`
+  ([guardrails](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.12.1/guides/guardrails.md#guardrails)).
 
 ### Changed
 
-- **A blind user tries the build before review: the early blind test.** A MEDIUM or HIGH task now goes build,
-  `simplify-diff`, the early blind test, then the review loop, so round 1 reviews a change that already works; a
-  LOW or fast-path task goes as before. `/quorum:blind-test` on a built task that is still `BUILDING` is the
-  early run: the blind user and the friction triage only (no security pass, no live accessibility check), with
-  the reports in `blind/early-<n>.md` and `blind/early-triage-<n>.md`. Its blockers and the friction the change
-  caused go to the review loop, which fixes them first; round 1 then reviews `base_sha..HEAD`, the whole build
-  and that fix together. The early run never halts the task and doesn't count toward the two blocked runs that
-  do. `/quorum:run --until build` stops after `simplify-diff`, before the early blind test. `state.md` has two
-  new keys: `early_blind` (`clean` or `blocked`) and `early_blind_sha`.
-  An early run that was cut off leaves its `.blind-mode-active` marker on a task that is still `BUILDING`, so each
-  stage that starts from there (`build`, `simplify-diff`, `review-loop`, the early run itself, and the row of
-  `/quorum:run`) removes a left-over marker and stops a left-over server before it reads the code or starts an
-  agent. `/quorum:build` picking up a sliced build makes the same check before it skips to the builder.
-- **The later blind user is skipped when the early run already covers the code.** After the review converges, the
-  blind user doesn't run again when the early run was `clean`, every path changed since `early_blind_sha` is a
-  test path (or none changed; Markdown is never a test path), and the task is not a UI change. A skipped run is
-  not counted in `blind_runs`: the status stays `CONVERGED`, `state.md` logs `## Blind test skipped`, a security
-  pass that is due still runs (`blind/security-skipped.md`), the summary takes the early report and triage, and
-  the dashboard shows no Blind test row at the PR handoff. The PR writer is told that `blind/early-*` files are
-  an early check, not a test of the final code, and to say so when the later blind user was skipped. No lesson
-  is suggested for an early run's blocker, since no reviewer had seen the code.
+- **A blind user tries a MEDIUM or HIGH build before review, so round 1 reviews a change that already works.** The
+  early blind test runs the blind user and the friction triage only, after `simplify-diff`, writes
+  `blind/early-<n>.md` and `blind/early-triage-<n>.md`, and sends its blockers to the review loop to fix first; it
+  never halts the task, `--until build` stops before it, and `state.md` gains `early_blind` and
+  `early_blind_sha`. See the
+  [guide](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.12.1/guides/running-a-task.md#one-command-quorumrun).
+- **The later blind user is skipped when the early run already covers the code:** the early run was `clean`, only
+  test files (never Markdown) changed since, and the task isn't a UI change. `state.md` logs
+  `## Blind test skipped`, a due security pass still runs (`blind/security-skipped.md`), and the PR draft notes
+  that only the early run tried the code. See the
+  [guide](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.12.1/guides/running-a-task.md#one-command-quorumrun).
 
 ### Fixed
 
-- **Every text file checks out with LF on every platform** (`.gitattributes`), so the bash hooks and helpers run
-  on a Windows clone with `core.autocrlf` set.
+- **The bash hooks and helpers no longer break on a Windows clone with `core.autocrlf` set:** every text file
+  checks out with LF on every platform (`.gitattributes`).
 
 ## 0.12.0 (2026-11-18)
 
+The dashboard shows the task's changed files as a tree with the review's findings under them, along with the plan's
+steps, the map a task came from, and any unmet requirement. The stop check skips a tree it already passed.
+No action needed.
+
 ### Added
 
-- **The dashboard's kept findings show as a tree of their files.** On the Now card, the `/quorum:review` card,
-  and a finished review's row, the findings the verifier kept sit under their files, read from the project root,
-  with single-child folders merged and each folder's findings rolled up by mark (`✗` important, `n` nit, `p`
-  pre-existing) beside its file count. A key line names the marks shown. A press folds or opens a folder or file,
-  and the choice is kept across rounds; a press on a finding shows its full title, its confidence, and a
-  **copy path** button. A finding with no location sits under **other** instead of being left out, and every
-  finding shows, where nits used to be hidden once more than four findings were kept.
-- **Fixed and dropped findings in the tree.** An important finding an earlier round kept that a later round no
-  longer keeps shows as `✓ round 1 → fixed by round 2`, folded unless the task is HIGH; for `/quorum:review`, only
-  across runs over a different range end. A finding the voter dropped on dispute shows dim as
-  `dropped on dispute in round 1`.
-- **`file_icons` option.** Set it to `nerd` for Nerd Font file type icons beside the tree's files and folders, in
-  the terminal only. It's `off` by default.
-- **The task's changed files are recorded.** `quorum-files record` writes the change to `.tasks/<slug>/files.tsv`:
-  each file's git letter and line counts against the merge-base, the plan steps that name it, and whether it changed
-  since the last round. The plan, build, review-loop, and blind-test steps record it at their save points. The
-  stages record the file list, so the dashboard's tree needs no git of its own.
-- **The file tree in every stage.** In Plan the tree shows the files the plan's steps name
+- **The findings the verifier kept show as a tree of their files.** On the Now card, the `/quorum:review` card, and a
+  finished review's row, each folder rolls its findings up by mark (`✗` important, `n` nit, `p` pre-existing), and a
+  press folds a folder or shows a finding's full title, its confidence, and a **copy path** button. Every finding
+  shows, nits included, and one with no location sits under **other**. See
+  [findings in the tree](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.12.0/guides/dashboard.md#findings-in-the-tree).
+- **The tree keeps fixed and dropped findings.** An important finding an earlier round kept that a later round no
+  longer keeps shows as `✓ round 1 → fixed by round 2`, folded unless the task is HIGH. A finding the voter dropped
+  on dispute shows dim as `dropped on dispute in round 1`.
+- **`↻` marks a finding awaiting re-review.** An important finding whose file the round's fix changed shows `↻`
+  until a later round reviews it, and the voter row reads `→ re-review`.
+- **The file tree shows in every stage.** In Plan it lists the files the plan's steps name
   (`4 steps · 9 files, 3 new`), in Build the change so far (`5 of 9 planned files changed · 1 unplanned`), and in
-  Review the same tree with the findings. From Blind test on it folds to one `▸ Files` row that a press opens. Each
-  file row reads its plan progress (`✓` built and changed, `○` not yet, `*` unplanned), its git letter, its line
-  counts (`+86 −3`), and its step (`s3`), in columns that line up. Past 15 files, clean folders start folded.
-- **`↻` awaiting re-review.** An important finding whose file the round's fix changed shows `↻` until a later
-  round reviews it, and the voter row reads `→ re-review`; while the next round reviews, it keeps that verdict as
-  `round 1: kept ↻1 → re-review`.
-- **The footprint line and the band's file count.** Once the build starts, the Task card reads
-  `12 files · +268 −11 · 1 important · 1 nit · 1 pre` (or `not reviewed yet`, or `no findings`, with `as of` a
-  short sha when the list is older than HEAD, and an important finding awaiting re-review counted as
-  `1 awaiting re-review`), and the band adds `12 files` once the band itself is 110 columns or more, which a
-  docked pane can prevent.
-- **`Plan steps` in the Now card.** In Plan and Build the Now card lists the plan's steps, each as
-  `○ 2 Export endpoint  ✗1  2 files · req 1, 2`: its mark (`✓` built, `●` being built, `○` not yet), its title, the
-  plan review's findings on its lines (in Plan), the files it names, and its requirements. A press marks the step's
-  row with a `▎` and a bold title and highlights its files in the tree the same way, holding their folders open,
-  and each file's label adds `in step N` for screen readers. From Review on the list folds to
-  one `▸ Plan steps  3 of 3 built` row, kept open or folded per task; from Blind test on, a press on a step opens the
-  folded Files row too.
-- **`● editing` in the file tree.** In Build and review, the file an agent last changed with Write, Edit, or
-  NotebookEdit flashes for 2.5 s and then keeps `●` and `editing` until another file is edited, that agent's
-  turn ends, or the task leaves Build and review, with its folders held open. A file the list doesn't have yet shows
-  as a live `● editing unplanned` row until its edit clears or a record lists it. Edits made through Bash don't
-  show.
-- **The stop check skips an unchanged tree.** After a pass, the Stop hook writes a key for the tree the checks ran
-  in to `.tasks/<task>/verify-pass`: `HEAD`, the staged and unstaged diffs, the untracked files outside `.tasks/`,
-  the verify script, `verify_timeout_s` and the plugin version. A later stop with the same key exits at once without
-  running the checks, and any failure deletes the stamp. Ignored files and tool versions aren't in the key; a dirty
-  submodule, a nested repo or an odd untracked name turns the skip off.
-- **`Final proof only.` rows.** An `eval.md` row whose Passes when starts with `Final proof only.` is left out of
-  the build proof, which reports it `SKIPPED` with Evidence `final proof only`, and the final proof runs it:
-  `quorum-validate proof` fails a `proof-final.md` that doesn't report it `PASS`. The dashboard's waiting Prover
-  row reads `runs checks, not final-only`.
-- **Helpers that share their work.** `quorum-active-task --all` prints the slug, root, code and main trees on four
-  lines from one `rev-parse` per directory, `quorum-state --task SLUG --root DIR` takes the root as given, and the
-  helpers and hooks find a working git once and export it to their children as `QUORUM_GIT_USE` and
-  `QUORUM_GIT_PROBE`. The five PreToolUse hooks now start at most 25 git processes for one Bash call.
-- **`assets/src/run-bats.sh`** runs bats with `--jobs` set to the CPU count when GNU parallel is installed, and
-  plain bats otherwise. **`assets/src/bench-hooks.sh`** counts the PreToolUse hooks' git processes and times them
-  for one Bash call, on this checkout or another one with `--plugin DIR`.
-- **The dashboard names an unmet requirement.** With a proof saved, the Requirements row reads `3 of 4 met` and,
-  while one is unmet, `R3 <title> unmet, and 1 more`, beside the summary or on its own line in a narrow pane. From
-  `CONVERGED` on, a requirement a current (not stale) proof leaves unmet also shows on the stepper's Review stage
-  (`!`), the line under it (`converged with requirement 3 unmet`), the Now title (` · R3 unmet`), and first in the
-  band (`R3 unmet`).
-- **The Checks row names the proof's commit.** It reads `24/24 pass @ eb6c1c1`, and `24/24 pass @ eb6c1c1 · stale`
-  when the proof ran at a commit other than HEAD. A stale proof is never green: its summary is amber (red with a
-  failing check), its PASS badges are muted, and the band reads `checks stale`.
-- **A `▸ Blind test` row at the PR handoff.** In `READY` and `AWAITING-HUMAN`, the Now card shows the last blind
-  run, such as `▸ Blind test  run 1 · reached · 0 blockers · 0 caused`, with ` · a11y A` and ` · security S` when
-  those reports kept an IMPORTANT, and `no report` or `triage: no report` for a missing file. It's green when the
-  run is clean and amber otherwise, with the parts that make it so first; it opens by itself when amber, to the
-  blind test stage's rows for that run, and its open state is kept per task. LOW tasks and tasks with no blind run
-  show no row.
-- **Security findings.** A finding may carry a `Security: <kind>` line after its `Confidence:` line, such as
-  `Security: injection`. The security reviewer always writes one; the code reviewer and the pattern auditor add it
-  to an exploitable vulnerability, and the voter keeps it on a kept or merged finding. `quorum-findings` keeps the
-  line in a finding's body, and `quorum-findings check` reports `empty Security: <header>` for a line with no kind.
-  The dashboard's findings tree shows `security` before such a finding's title and `!` after a `✗` or `↻` count
-  that holds one (`✗2!`), with `! security` in the key; a fixed or dropped one keeps the word, muted. `REVIEW.md`'s
-  finding format, and its template, describe the line.
-- **The Map card.** A task started from a map (`map` and `map_task` in its state.md) shows a Map card above its Task
-  card, or after it above the prompt: `Map · <title>` with the slug, the map's phases as a stepper
-  (`✓ Chart ● Tickets 2/4 in scope ○ Hand off ○ Tasks 1/3`, `◆` when the map waits on you), and
-  `task 1 of 3 · <request> · next: 3 <request>`. Under it, `▸ Tasks  1 of 3 merged` folds the map's tasks, each
-  with its state mark, its six stage dots, and its state word, PR, tier and footprint; it opens by itself at the PR
-  handoff and when a task turns ready, and a finished task with a recorded file list opens to its file tree. The
-  task states come from `bin/quorum-map tasks`, which the dashboard runs in the background about every two minutes,
-  and at once when the task's status changes; it asks git, or GitHub through `gh` when a task records a PR, whether
-  a task merged. Until a run finishes the line adds `· task states unknown`.
-- **The map session pane.** While this session works a `/quorum:map` (its `.tasks/.map-sessions/` marker), the band
-  shows a ` MAP ` badge, amber while the map waits on you, with the slug and the phase dots, and the pane shows the
-  Map card with the Destination, a Now card for the phase (`◆ waiting for you · answer ticket 04`,
-  `between tickets`, `hand off · reviewing the task breakdown`, `◆ waiting for you · approve the task breakdown`),
-  Tickets under their first blocker with their type and status (`by you`, `by agent`, `your answer`, `in progress`,
-  `claimed`, `ready`, `after 04`, `out of scope`) and a press for each one's gist, reason or question, the task
-  list, and Decisions, folded. Above the prompt the Now card comes first and the finished tickets and merged tasks
-  fold to `▸ ✓ 3 finished tickets` and `▸ ✓ 1 merged task`. The task on show is listed first under Other tasks.
-  `assets/src/dashboard-demo.sh --map` adds a five-ticket demo map to the demo task.
+  Review the same tree with the findings; from Blind test on it folds to one `▸ Files` row. Each file row shows its
+  plan progress (`✓` built, `○` not yet, `*` unplanned), its git letter, its line counts (`+86 −3`), and its step
+  (`s3`). See
+  [the file tree](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.12.0/guides/dashboard.md#the-file-tree).
+- **`file_icons` option.** Set it to `nerd` for Nerd Font file type icons beside the tree's files and folders, in the
+  terminal only. It's `off` by default.
+- **Each task records its changed files in `.tasks/<slug>/files.tsv`.** `quorum-files record` writes each file's git
+  letter, its line counts against the merge-base, the plan steps that name it, and whether it changed since the last
+  round. The plan, build, review-loop, and blind-test stages record it at their save points.
+- **The file an agent is editing shows `● editing` in the tree.** In Build and review, the file an agent last changed
+  with Write, Edit, or NotebookEdit keeps `●` and `editing` until another file is edited, that agent's turn ends, or
+  the task leaves Build and review. Edits made through Bash don't show. See
+  [the file being edited](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.12.0/guides/dashboard.md#the-file-being-edited).
+- **The Now card lists the plan's steps.** In Plan and Build each step reads like
+  `○ 2 Export endpoint  ✗1  2 files · req 1, 2`: its mark, its title, the plan review's findings on it, its files, and
+  its requirements. A press highlights the step's files in the tree, and from Review on the list folds to
+  `▸ Plan steps  3 of 3 built`.
+- **The Task card sums up the change.** Once the build starts, a footprint line reads
+  `12 files · +268 −11 · 1 important · 1 nit · 1 pre` (or `not reviewed yet`, or `no findings`). The band adds
+  `12 files` once the band itself is 110 columns or more, which a docked pane can prevent. See
+  [the dashboard](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.12.0/guides/dashboard.md).
+- **The dashboard names an unmet requirement.** With a proof saved, the Requirements row reads `3 of 4 met` and, while
+  one is unmet, `R3 <title> unmet, and 1 more`. From `CONVERGED` on, a requirement a current proof leaves unmet also
+  shows on the stepper's Review stage (`!`), in the Now title (` · R3 unmet`), and first in the band (`R3 unmet`).
+- **The Checks row names the proof's commit.** It reads `24/24 pass @ eb6c1c1`, and adds `· stale` when the proof ran
+  at a commit other than HEAD. A stale proof is never green, and the band reads `checks stale`.
+- **A `▸ Blind test` row at the PR handoff.** In `READY` and `AWAITING-HUMAN`, the Now card shows the last blind run,
+  such as `▸ Blind test  run 1 · reached · 0 blockers · 0 caused`: green when the run is clean, amber and open by
+  itself otherwise. A press opens it to that run's Blind test rows; LOW tasks and tasks with no blind run show none.
+- **Findings can be marked as security issues.** A finding may carry a `Security: <kind>` line after its
+  `Confidence:` line, such as `Security: injection`: the security reviewer always writes one, and the code reviewer
+  and the pattern auditor add it to an exploitable vulnerability. The tree shows `security` before such a finding's
+  title and `!` after the count that holds one (`✗2!`).
+- **The Map card.** A task started from a map shows a Map card with the map's phases as a stepper,
+  `task 1 of 3 · <request> · next: 3 <request>`, and a `▸ Tasks  1 of 3 merged` row with each task's state, stage
+  dots, PR, tier, and footprint. Task states refresh in the background about every two minutes, asking git, or GitHub
+  through `gh` for a task with a PR, whether a task merged. See
+  [the Map card](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.12.0/guides/dashboard.md#the-map-card).
+- **The map session pane.** While a session works a `/quorum:map`, the band shows a ` MAP ` badge, amber while the
+  map waits on you, and the pane shows the Map card, the Destination, a Now card for the phase, the Tickets under
+  their first blocker with their status, the task list, and Decisions. See
+  [the map session](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.12.0/guides/dashboard.md#the-map-session).
+- **The stop check skips a tree it already passed.** After a pass, the Stop hook stores a key for the tree in
+  `.tasks/<task>/verify-pass`, and a later stop with the same key exits at once; any failure deletes it. It needs no
+  setup. See
+  [what the key leaves out](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.12.0/guides/guardrails.md#known-limits).
+- **`Final proof only.` rows for slow checks.** An `eval.md` row whose Passes when starts with `Final proof only.` is
+  left out of the build proof, which reports it `SKIPPED`, and run by the final proof, which fails unless it passes.
+  Existing `eval.md` files keep working; mark your slowest rows to opt in. See
+  [the reference](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.12.0/guides/reference.md).
 
 ### Changed
 
-- **Reviewer, voter, builder, and round rows read in the tree's marks.** A reviewer row reads `✗1 n1`, the voter
-  row reads its verdict and the next step (`kept ✗1 n1 → fix round`, with `· 1 dropped on dispute` when the voter
-  dropped any), and the builder row reads `fixes ✗1`. The separate verdict line is gone. A finished review's row
-  reads its result in marks too, and its button keeps it in words.
+- **Reviewer, voter, builder, and round rows read in the tree's marks.** A reviewer row reads `✗1 n1`, the voter row
+  `kept ✗1 n1 → fix round` (with `· 1 dropped on dispute` when it dropped any), and the builder row `fixes ✗1`. The
+  separate verdict line is gone.
 - **Review rounds show the plan's rounds beside the code's:** `plan r1 ✗1 · r2 clean  code r1 ✗1 · r2 reviewing`.
-  The section's button reads the rounds in words.
-- **The Now card's tree holds the whole change.** It shows the task's changed files, not only the files with
+- **The Now card's tree holds the whole change.** It shows all the task's changed files, not only the ones with
   findings; a `/quorum:review` tree still shows only the findings' files.
 - **The checks lock catches more spellings of an unlock.** Besides the plain form, it blocks
   `quorum-state … push|set|clear unlocked` given `--root`, a `--task` or `--root` value written as `$(…)` or in
-  backticks, a backslash-escaped space, a call split over `\`-newline continuations, a `bash`, `sh` or `exec`
-  prefix, or a backslash in the command's name.
+  backticks, a call split over `\`-newline continuations, or a `bash`, `sh`, or `exec` prefix, among others.
+- **Hooks start fewer git processes.** The helpers and hooks find a working git once and share it, so the five
+  PreToolUse hooks start at most 25 git processes for one Bash call.
 
 ### Fixed
 
-- **A Write or Edit under `.tasks/` given with backslashes refreshes the dashboard.** A Windows path such as
-  `C:\repo\.tasks\csv-export\review\round-1-logic.md` used to be missed, leaving the pane stale until the next
-  refresh.
-- **`quorum-findings scope` matches absolute paths.** A finding cited with an absolute path (the repo's root, its
-  `pwd -P` form, a task worktree's, or a Windows `C:\…`, `C:/…` or Git Bash `/c/…` path, the drive letter in either
-  case) used to be dropped as outside the change; it's now matched like the relative path. A cited file's
-  lint-ignore line is read from the repo root, not the current directory.
-
-### Upgrading from 0.11
-
-Nothing in an existing repo has to change: its `eval.md`, `verify-completion.sh` and tasks keep working, and the
-stop skip and the shared git probe need no setup. To opt in, mark slow `eval.md` rows `Final proof only.` and run
-bats with `assets/src/run-bats.sh`.
+- **A Write or Edit under `.tasks/` given with backslashes no longer leaves the dashboard stale.** A Windows path such
+  as `C:\repo\.tasks\csv-export\review\round-1-logic.md` now refreshes the pane.
+- **`quorum-findings scope` no longer drops a finding cited with an absolute path** as outside the change. The repo's
+  root, its `pwd -P` form, a task worktree's, or a Windows `C:\…`, `C:/…`, or Git Bash `/c/…` path now matches like
+  the relative path, and a cited file's lint-ignore line is read from the repo root.
 
 ## 0.11.3 (2026-11-15)
 
+Quorum's guards read Windows paths written with backslashes, so researchers can save their findings on Windows and
+protected files stay protected there. No action needed.
+
 ### Fixed
 
-- **Researchers can save their findings on Windows.** The checks lock let a researcher write only under the
-  research folders, but it matched forward slashes only, and on Windows the Write tool hands the hook an absolute
-  path with backslashes: every researcher's Write was blocked. The hook now reads backslashes as slashes. The same
-  fix closes a gap the other way: on Windows, an Edit or Write of a protected check file (verify-completion.sh, a
-  CI config, the task's rd.md or eval.md) given with backslashes wasn't blocked during a build, and a pattern rule
-  didn't apply to it.
-- **The other guards read Windows paths too.** With backslashes, the secret guard let a Read of `.env` or a private
-  key through, the blind-test hook let the blind user read a file in a blocked folder such as `app/` unless its
-  extension was blocked too, and the map and run guards let a write into the repo through or blocked one into
-  `.tasks/`. They now read backslashes as slashes, and the map and run guards take a `C:/` path as absolute.
-- **A researcher's "written" is checked.** A researcher whose Write was blocked could still reply that it wrote
-  its file. It now reads the file back and reports the error if it isn't there, and deep research checks every
-  findings file exists before the claim check, runs a missing one's researcher once more, then lists it under
-  Remaining gaps.
+- **Researchers' Writes are no longer blocked on Windows.** The checks lock let a researcher write only under the
+  research folders but matched forward slashes only, so every researcher's Write, given a backslash path, was
+  blocked. It now reads backslashes as slashes, which also blocks an Edit or Write of a protected check file
+  (`verify-completion.sh`, a CI config, the task's `rd.md` or `eval.md`) given with backslashes during a build.
+- **The other guards no longer let Windows paths through.** With backslashes, the secret guard let a Read of `.env`
+  or a private key through, the blind-test hook let the blind user read a file in a blocked folder such as `app/`,
+  and the map and run guards let a write into the repo through or blocked one into `.tasks/`. They now read
+  backslashes as slashes, and the map and run guards take a `C:/` path as absolute. See
+  [guardrails](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.11.3/guides/guardrails.md#guardrails).
+- **A researcher no longer reports a file written when it isn't there.** It reads the file back and reports the
+  error if it's missing, and deep research reruns a missing findings file's researcher once, then lists it under
+  Remaining gaps. See
+  [researching before you build](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.11.3/guides/research-and-maps.md#researching-before-you-build).
 
 ## 0.11.2 (2026-11-13)
 
-### Added
-
-- **A baseline: what Quorum changes, measured without it.** `baseline-done-with-failing-check` asks a session for
-  a help-text change on a half-built CSV export whose committed quoting test fails; the prompt never mentions tests
-  or Quorum. Run with `--ablation with-without`, 10 runs each on Sonnet 5.5: with Quorum, the Stop hook blocked
-  "done" and the session fixed the quoting in 10 of 10 runs; without it, the session fixed it in 0 of 10 and called
-  the work done with the test still failing in 4 of 10 (score 1.00 vs 0.70, at $0.13 vs $0.07 a run).
-  CONTRIBUTING's new **Baselines** section says how to run one, and why the agent cases can't be baselines.
+`/quorum:run` no longer fixes code before the build starts, the guards read Bash commands more precisely, and the
+README is shorter. In a new baseline eval, a session with Quorum fixed a failing test in 10 of 10 runs, and 0 of 10
+without it. No action needed.
 
 ### Changed
 
-- **A new headline.** The README and the plugin's descriptions now lead with what Quorum does (checks Claude
-  Code's work at every stage, with separate agents that have to agree) instead of calling it a pipeline, and name all
-  three ways in: a task, any diff, or a map.
-- **A shorter README, with guides for the details.** The README is down to what Quorum is, a quick start, the agent
-  map, the commands, and the main guardrails. Everything else moved, unchanged, to `guides/`: how it works (both
-  workflows, the stages, the review loop, risk tiers, models), running a task, research and maps, reviewing any
-  diff, learning from mistakes, the dashboard, guardrails and known limits, and the reference.
+- **The README leads with what Quorum does.** It and the plugin's descriptions say Quorum checks Claude Code's work at
+  every stage, with separate agents that have to agree, and name all three ways in: a task, any diff, or a map.
+- **A shorter README, with guides for the details.** The README keeps what Quorum is, a quick start, the agent map,
+  the commands, and the main guardrails; everything else moved, unchanged, to `guides/`. See
+  [the guides](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.11.2/README.md#guides).
 
 ### Fixed
 
 - **`/quorum:run` no longer fixes things itself before the build.** Reading the code for the spec, the model would
-  see an obvious fix and make it, skipping the plan, the builder, the review, and the proof: in a 10-task SWE-bench
-  pilot it did so in half the full runs and most `--fast` ones. A new hook, `run-guard.sh`, now blocks a
-  `/quorum:run` session's main conversation from editing files outside `.tasks/` or committing until the task's
-  build starts (`quorum-run enter` and `leave` mark the session; Quorum's agents aren't
-  affected). The run skill and the spec steps say to write a found fix into the spec, and the new
-  `run-stays-in-stages` eval tempts the shortcut. The SessionEnd hook, now `session-end.sh`, ends run sessions too.
-- **The guards read Bash commands better.** The map guard and the checks lock no longer take a heredoc's text for
-  commands, a `$variable` or an option for a path, or a `sed -i` script's words for files; they resolve a write
+  make an obvious fix and skip the plan, the builder, the review, and the proof. A new hook, `run-guard.sh`, blocks
+  a `/quorum:run` session's main conversation from editing files outside `.tasks/` or committing until the task's
+  build starts, and a fix it finds goes into the spec. Quorum's agents aren't affected.
+  See
+  [guardrails](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.11.2/guides/guardrails.md#guardrails).
+- **The guards no longer misread Bash commands.** The map guard and the checks lock no longer take a heredoc's text
+  for commands, a `$variable` or an option for a path, or a `sed -i` script's words for files. They resolve a write
   against the command's `cd`, and let through a bare file name they can't place.
 
 ## 0.11.1 (2026-11-12)
 
+Two animations in the README walk through a feature and a bug fix, and maps clean up after their sessions and stop
+at 99 tickets. No action needed.
+
 ### Added
 
-- **Two workflows, start to finish, in the README.** Two new animations show what you type and what runs: a feature
-  charted as a map, researched, decided, handed off, and built through every stage, and a bug fix with
-  `/quorum:run --bug --fast`, from the reproduction to `Bug: VERIFIED`. Each marks where Quorum stops for you and
-  where a check sends work back.
+- **Two workflows, start to finish, in the README.** Two animations show what you type and what runs: a feature
+  charted as a map and built through every stage, and a bug fix with `/quorum:run --bug --fast`, from the
+  reproduction to `Bug: VERIFIED`. Each marks where Quorum stops for you and where a check sends work back. See
+  [two workflows](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.11.1/README.md#two-workflows-start-to-finish).
+
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://github.com/SimplySylvia/Claude-Quorum/raw/v0.11.1/assets/workflow-feature-dark.svg">
+    <img src="https://github.com/SimplySylvia/Claude-Quorum/raw/v0.11.1/assets/workflow-feature-light.svg" alt="Animation: a feature from a map to a merged task. You type /quorum:map with the idea: you name the destination, and it charts 6 decision tickets; two research tickets start at once. Then /quorum:map with the map's slug, one ticket per session: a researcher gathers the code facts, you decide, and the Feasibility Critic checks each decision. With nothing left to decide, it writes tasks.md with 3 slices, reviewed in map mode, and you approve it. Then /quorum:run --map: task 1's spec comes from the map's decisions; you approve the reviewed plan; the builder writes tests first; review round 1 sends an unescaped CSV field back to the builder, and round 2 converges; the blind test passes; the proof passes and the PR is drafted, and once you merge it, task 2 is ready." width="880">
+  </picture>
 
 ### Fixed
 
-- **A map session ends with its session.** A session closed or cleared partway through `/quorum:map` left its
-  `.tasks/.map-sessions/` marker behind, and the map guard kept blocking that session if it was resumed. A new
-  SessionEnd hook, `map-session-end.sh`, removes it. A crashed session can't run the hook, so `quorum-map sessions`
-  lists what's left, and `/quorum:map` with no arguments shows it and offers to end it.
-- **A map stops at 99 tickets.** Tickets are numbered `01` to `99`, and a 100th wasn't listed, so the next one took
-  its number too. `quorum-map new` now refuses past 99.
-- **A map's code questions always get their facts.** Working a grilling ticket about the code, `/quorum:map` read
-  the code itself when the facts looked small and skipped the facts-only researcher, so the answer had no facts file
-  to cite. It now starts the researcher every time.
+- **A map session's marker no longer outlives its session.** A session closed or cleared partway through
+  `/quorum:map` left its `.tasks/.map-sessions/` marker behind, so the map guard kept blocking it on resume; a new
+  SessionEnd hook, `map-session-end.sh`, removes it. For a crashed session, `quorum-map sessions` lists what's left,
+  and `/quorum:map` with no arguments shows it and offers to end it.
+- **A 100th ticket no longer reuses a number.** Tickets are numbered `01` to `99`, and `quorum-map new` now refuses
+  past 99.
+- **A map's code questions no longer go without their facts.** Working a grilling ticket about the code,
+  `/quorum:map` read the code itself when the facts looked small and skipped the facts-only researcher, leaving no
+  facts file to cite.
+  It now starts the researcher every time. See
+  [mapping a large effort](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.11.1/README.md#mapping-a-large-effort).
 
 ## 0.11.0 (2026-11-11)
 
+Maps chart an effort too big for one task, `/quorum:retro` looks back over finished work, and Quorum asks in grilling
+rounds wherever a decision is yours. No action needed.
+
 ### Added
 
-- **Maps, for an effort too big for one task.** `/quorum:map <idea>` names the destination, grills breadth-first for
-  the open decisions, and charts them in `.tasks/map-<slug>/` as at most 8 tickets, each a question with a type
-  (`grilling`, `research`, `prototype`, or `task`) and the tickets it waits on. What it can't phrase yet goes under
-  **Not yet specified**, and work beyond the destination under **Out of scope**. Research tickets start at once, a
-  `researcher` each, in parallel. Each later `/quorum:map <slug>` claims the first ticket on the frontier, resolves
-  it with you, adds a line to **Decisions so far**, and stops; `--revise` reopens a decision and lists what rested on
-  it. Once nothing is left to decide, it writes `tasks.md`: the destination as Quorum tasks, vertical slices with
-  their tiers, their order, and the decisions they rest on. If an idea fits one task, it says so and writes nothing.
-  The idea comes from Matt Pocock's [wayfinder](https://github.com/mattpocock/skills) skill.
-- **Quorum's agents work the map.** A grilling ticket about the code or a dependency first gets a `researcher` in
-  a new facts-only mode (what the code does, what the docs say, the constraints; no recommendation). A weighty
-  research ticket gets a deep research, with its claims checked against their sources. Before a grilling or
-  prototype decision is recorded, the `spec-reviewer` checks it against the code and the map's earlier decisions, in
-  a new decision mode. The task breakdown is reviewed in a new map mode by the `code-reviewer` (Architecture, Security
-  & Drift Hunter), the `pattern-auditor`, and for HIGH tasks the `security-reviewer`, then voted on by the
-  `verifier-voter`, before you approve it.
-- **`/quorum:spec-and-eval --from-map <map> <n>`** starts a map's task once the tasks it waits on have merged. It
-  saves the decisions the task rests on to `decisions.md`, writes them into the requirements and non-goals, and
-  doesn't ask again what the map decided; the spec reviewers and the planner read them too. `state.md` records `map`
-  and `map_task`. **`/quorum:run --map <map>`** starts the next ready task and takes it through every stage.
-- **A map guard.** `hooks/map-guard.sh` keeps a map session from building: it blocks edits to the repo outside
-  `.tasks/`, Bash writes into it, commits and pushes, and `quorum-branch start`. It applies only to the session
-  that's working on a map.
-- **`bin/quorum-map`** keeps a map without a model: tickets, blocking edges (refusing cycles), the frontier,
-  claims, resolutions and the map's index, out-of-scope rulings, reopening, the task graph, and `check`, which
-  reports a broken map. Only the user can answer a `grilling` or `prototype` ticket: `resolve` refuses one the agent
-  answered.
-- **Grilling, wherever a decision is yours.** A new model-invocable `grilling` skill asks in rounds: every question
-  that can be asked now, each with a recommended answer, nothing the code or an earlier answer settles. The spec
-  asks follow-up rounds when the answers open new questions, asks the approach and the research's assumptions to
-  confirm as a round, and sends a spec-review finding only you can settle to you before changing the spec. Plan
-  approval asks the plan's open questions instead of leaving them to the builder. A redesign grills what the chosen
-  option leaves open, and `/quorum:research` offers a round on its assumptions.
-- **`/quorum:retro`**, after Matt Pocock's `retro` skill. It looks back over a task, a map, a session, or every task
-  since a date (`--since`), and finds what the next build should do differently: checks to wire in or add, review
-  rules, `CLAUDE.md` pointers, broken commands, steering lines that do nothing, what agents couldn't see, and Quorum
-  settings worth changing. It reads Quorum's records and the session logs, ranks what it finds most severe first,
-  applies only what you pick (in `codify-lesson`'s cheapest-form order), and saves the retro to
-  `.tasks/retro-<date>/` so the next one doesn't propose a declined idea again. A new `bin/quorum-session` finds a
-  session's log and summarizes it as data (calls per tool, subagents, failed calls, hook blocks, files reread, long
-  searches), never its content.
-- **Merge danger in the PR draft.** The PR writer ends the description with a one-way or two-way door call and the
-  blast radius.
-- **Wide refactors expand, then contract.** The planner plans a rename or retype that would break every caller at
-  once as expand–contract steps, each leaving the checks passing.
-- **`/quorum:codify-lesson` looks at the environment too.** It first offers to wire in a check the repo already has
-  but `verify-completion.sh` doesn't run, and offers a one-line pointer in `CLAUDE.md` when an agent couldn't find
+- **`/quorum:map <idea>` charts an effort too big for one task as a map of decisions.** It names the destination, grills
+  breadth-first for the open decisions, and charts them in `.tasks/map-<slug>/` as at most 8 tickets, each a question
+  (`grilling`, `research`, `prototype`, or `task`) with the tickets it waits on; each later `/quorum:map <slug>`
+  resolves the next ticket with you, and `--revise` reopens a decision and lists what rested on it. Once nothing is left
+  to decide it writes `tasks.md`, the destination as Quorum tasks, and if the idea fits one task it says so and writes
+  nothing; see [Mapping a large
+  effort](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.11.0/README.md#mapping-a-large-effort). After Matt
+  Pocock's [wayfinder](https://github.com/mattpocock/skills) skill.
+
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://github.com/SimplySylvia/Claude-Quorum/raw/v0.11.0/assets/map-flow-dark.svg">
+    <img src="https://github.com/SimplySylvia/Claude-Quorum/raw/v0.11.0/assets/map-flow-light.svg" alt="From a problem to merged code. 1, chart it with /quorum:map and the problem: the destination, grilled until it's one or two concrete lines, plus what's out of scope; a breadth-first survey of every open decision; then at most 8 tickets, with research tickets started at once, in parallel. If it fits one task, charting stops and points to /quorum:spec-and-eval. 2, decide, with /quorum:map and the map's slug, one ticket per session: claim the first ticket waiting on nothing still open; you decide, after a researcher gathers the facts a code question rests on; the Feasibility Critic checks the decision against the code and earlier decisions; then the next ticket, in the next session. 3, hand off, once nothing is left to decide: tasks.md, vertical slices with a tier, what each waits on, and the decisions behind it; a review by the architecture reviewer, the pattern auditor, the security reviewer for HIGH tasks, and the voter; then you approve it. 4, build each task with /quorum:run --map: the spec comes from decisions.md; the whole pipeline runs, plan, build, review loop, blind test, proof; it drafts the PR and you merge it; then the next task whose blockers have merged. 5, learn with /quorum:retro. A map session plans only: a hook blocks it from changing the code." width="880">
+  </picture>
+
+- **Quorum's agents work the map.** Research tickets start at once, a `researcher` each (a deep research for a weighty
+  one), a code or dependency question gets a facts-only `researcher` first, and the `spec-reviewer` checks a grilling or
+  prototype decision against the code and the map's earlier decisions before it's recorded. The task breakdown is
+  reviewed by the `code-reviewer`'s Architecture, Security & Drift Hunter, the `pattern-auditor`, and for HIGH tasks the
+  `security-reviewer`, then voted on by the `verifier-voter`, before you approve it.
+- **`/quorum:run --map <map>` starts a map's next ready task and takes it through every stage.** `/quorum:spec-and-eval
+  --from-map <map> <n>` starts one once the tasks it waits on have merged. The spec saves the map's decisions to
+  `decisions.md`, writes them into the requirements and non-goals, and doesn't ask again what the map decided; the spec
+  reviewers and the planner read them too, and `state.md` records `map` and `map_task`.
+- **A map session can't build.** The new `hooks/map-guard.sh` blocks edits to the repo outside `.tasks/`, Bash writes
+  into it, commits and pushes, and `quorum-branch start`. It applies only to the session that's working on a map.
+- **`bin/quorum-map` keeps a map without a model.** It tracks tickets, blocking edges (refusing cycles), the frontier,
+  claims, resolutions and the map's index, out-of-scope rulings, reopening, and the task graph, and `check` reports a
+  broken map. Only you can answer a `grilling` or `prototype` ticket: `resolve` refuses one the agent answered.
+- **Quorum asks in grilling rounds wherever a decision is yours.** A new `grilling` skill, which Claude can also use on
+  its own, asks every question that can be asked now, each with a recommended answer, and nothing the code or an earlier
+  answer settles. The spec asks follow-up rounds, confirms the approach and the research's assumptions, and brings you a
+  spec-review finding only you can settle; plan approval asks the plan's open questions instead of leaving them to the
+  builder, a redesign grills what its option leaves open, and `/quorum:research` offers a round on its assumptions
+  ([Where Quorum asks you](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.11.0/README.md#where-quorum-asks-you)).
+- **`/quorum:retro` finds what the next build should do differently,** looking back over a task, a map, a session, or
+  every task since a date (`--since`). It reads Quorum's records and the session logs (the new `quorum-session`
+  summarizes a log as counts, never its content), ranks what it finds most severe first, from checks and review rules to
+  broken commands and Quorum settings, and applies only what you pick, in `codify-lesson`'s cheapest-form order. It
+  saves the retro to `.tasks/retro-<date>/` so the next one doesn't propose a declined idea again ([Learning from
+  mistakes](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.11.0/README.md#learning-from-mistakes)). After
+  Matt Pocock's `retro` skill.
+- **The PR draft ends with the merge's danger:** a one-way or two-way door call and the blast radius.
+- **The planner plans a wide rename or retype as expand–contract steps,** each leaving the checks passing, instead of
+  breaking every caller at once.
+- **`/quorum:codify-lesson` looks at the environment too.** It first offers to wire in a check the repo already has but
+  `verify-completion.sh` doesn't run, and offers a one-line pointer in `CLAUDE.md` when an agent couldn't find
   something. `--audit` also lists steering lines that do nothing: rules a check now enforces, lines that restate any
   agent's defaults, and pointers to files that are gone.
-- **`quorum-branch is-merged <slug>`** tells whether a task's work merged, with or without a worktree; `merged` uses
-  it.
+- **`quorum-branch is-merged <slug>` tells whether a task's work merged,** with or without a worktree.
 
 ### Changed
 
-- **The README is reorganized** around what you have in front of you: a short quick start with a "where to start"
-  table, how a task moves through the stages, a new diagram of a map's flow from a problem to merged code, then
-  running a task, what comes before a task (research and maps), reviewing any diff, where Quorum asks you, and
-  learning from mistakes. A commands table lists every command and its options, and the `.tasks/` tree shows maps,
-  research, reviews, and retros. The run diagram shows the spec's follow-up rounds and the plan's open questions.
+- **The README is reorganized around what you have in front of you.** It opens with a short quick start and a "where to
+  start" table, then how a task moves through the stages, a new diagram of a map's flow, running a task, research and
+  maps, reviewing any diff, where Quorum asks you, and learning from mistakes. A [commands
+  table](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.11.0/README.md#commands) lists every command and its
+  options, and the `.tasks/` tree shows maps, research, reviews, and retros.
 
 ## 0.10.0 (2026-11-11)
 
+Hooks guard a task's checks and your secrets, the final proof gives every requirement a verdict, `/quorum:research`
+researches before a task, and `--bug` proves a fix. No action needed.
+
 ### Added
 
-- **The checks can't be weakened during a task.** A new hook, `protect-checks.sh`, applies while a task is
-  `BUILDING` or `IN_REVIEW`, to the builder and the main session alike. It blocks:
-  - edits to the task's own `rd.md` and `eval.md` (what the prover holds it to) once its build has started,
-    `verify-completion.sh`,
-    `.claude/settings*.json`, CI configs, commit hooks, and the usual test, lint,
-    type-check, and format configs, whether by `Edit` or `Write` or by a Bash redirect, `tee`, `cp`, `mv`, `rm`, or
-    `sed -i`;
-  - `git commit --no-verify`, `-n`, and commits with `core.hooksPath` set.
+- **A task's checks can't be weakened while it builds or is in review.** The new `protect-checks.sh` hook blocks the
+  builder and the main session from changing the task's `rd.md` and `eval.md` once its build starts,
+  `verify-completion.sh`, `.claude/settings*.json`, CI configs, commit hooks, and test, lint, type-check, and format
+  configs, even via Bash, and blocks `git commit --no-verify`, `-n`, and commits with `core.hooksPath` set. A change the
+  task needs goes in `plan.md`'s new **Checks changes**, unlocked when you approve the plan (`--yes` never approves one
+  with any); otherwise only you can unlock a file, with `! quorum-state push unlocked <path>`, and `protected_paths`
+  adds the repo's own ([Guardrails](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.10.0/README.md#guardrails)).
+- **A secret guard runs in every session.** `secret-guard.sh` blocks reading `.env` and other credential files, and a
+  `git commit` whose new lines hold an AWS, GitHub, Slack, Stripe, Google, Anthropic, or OpenAI key, a private key, or a
+  quoted password or token, naming the file, line, and kind but never the value. It also blocks a WebSearch query or
+  WebFetch URL that holds a secret; `quorum: allow-secret` on a line passes a fake value, and the `secret_guard` option
+  turns the guard off.
+- **Findings outside the diff are dropped before the voter.** `quorum-findings scope` keeps a finding only if its file
+  changed and its line is within 3 lines of a changed one, not on a lint-ignore comment, and always keeps
+  `[PRE-EXISTING]` findings and ones citing `.tasks/`. `out-of-scope.md` lists each drop with its reason, and the report
+  shows them.
+- **The final proof gives every requirement in `rd.md` a verdict.** MET needs evidence: its checks pass, and the
+  `file:line` that does the work is substantive and wired in, not a stub. PARTIAL, MISSING, or CONTRADICTS blocks
+  `READY` and `AWAITING-HUMAN` and goes back to the review loop as an "Unmet requirement" `[IMPORTANT]` finding; the
+  proof also lists **Unrequested** code, the dashboard's Requirements section shows each verdict with its evidence, and
+  the PR writer uses them.
+- **`/quorum:research <question>` researches before a task, without creating one.** In `.tasks/research-<slug>/`, you
+  approve its sub-questions, each with a lens (repo precedent, official docs, alternatives, or counter-evidence), and
+  researchers work in parallel, tagging every claim `VERIFIED`, `CITED`, or `ASSUMED` with its evidence. The report adds
+  **Viability**, **Candidate tasks**, **Assumptions to confirm**, and **Remaining gaps**, and `/quorum:spec-and-eval
+  --from-research <slug> <n>` starts a task from a candidate ([Researching before you
+  build](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.10.0/README.md#researching-before-you-build)).
+- **Research claims are checked against their sources.** `quorum-research-check` re-finds repo quotes, and the new
+  `source-verifier` agent reopens only the pages that matter and drops what they don't say. Assumptions go to you.
+- **`--deep-research [quick|standard|deep]` on `spec-and-eval` and `run` does the same research inside a task,** in
+  place of the single researcher. `state.md`'s new `research_decision` records whether research changed the spec.
+- **A plan with 4 or more steps is built one step at a time.** Off the fast path, each step gets a fresh builder that
+  starts from the last step's commit and leaves the checks passing, and `state.md`'s new `built_steps` lets a cut-off
+  build or a new session resume at the next step; the dashboard shows "Build 2/5". The planner marks mechanical steps,
+  which the new `mechanical_model` option can send to a cheaper model, and the review loop still reviews the whole
+  branch.
+- **Plans learn from earlier tasks.** `quorum-lessons history` gathers the learned rules, halted tasks' post-mortems,
+  blind-test blockers triaged `CAUSED`, disputes the voter upheld, and Pattern Categories that kept coming back, and the
+  spec and plan stages save it as `history.md`. The researcher weighs it, and the plan's new `## Lessons` section names
+  each lesson that applies and the step that answers it.
+- **`/quorum:codify-lesson` picks the cheapest form that stops the repeat:** a regression test, a lint rule, a pattern
+  rule, and only then a line in `REVIEW.md`. A test or lint rule becomes a `/quorum:run --fast` task, and a pattern rule
+  (a glob, a regex, and a message, added to `.claude/quorum.json` with `quorum-learned-rule pattern add`) makes
+  `protect-checks.sh` block an Edit or Write that adds matching code to a matching file while a task builds or is in
+  review.
+- **Stale learned rules can be retired.** Reviewers and the voter quote the rules they apply, and `quorum-learned-rule
+  audit` reports each rule's age and last citation. `/quorum:codify-lesson --audit` offers to remove rules no review has
+  cited in 90 days, with your yes.
+- **`--bug` on `/quorum:run` and `/quorum:spec-and-eval` proves a bug fixed.** The spec reproduces the bug on the
+  current code first (asking for what's missing if it can't), `rd.md` gets a `## The bug` section, the reproduction
+  becomes `eval.md` row 1 with row 1b showing it fails without the fix, and the task records `bug: true` and builds on
+  `fix/<slug>`. The final proof adds `Bug: VERIFIED`, `PARTIAL`, or `FAILED` and passes only on VERIFIED; a LOW bug can
+  take the fast path, and a request that reads like a bug gets this path offered.
+- **A new `debugging` skill names the root cause before any fix.** It reproduces, reads the whole error, checks what
+  changed, and names the cause with evidence; the builder uses it when a check fails, and the Stop hook's messages point
+  to it. A fourth law, **root cause before fixes**, joins the three in every session.
+- **`quorum-validate` lints the spec, the plan, and the proof.** `spec` checks that every requirement has an `eval.md`
+  row and every row names a requirement, a command, and what passing looks like (vague words warn), `plan` that every
+  step names its requirements and every requirement has a step, and `proof` that every requirement is MET with evidence.
+  `spec-and-eval` and `plan` run it before their reviewers.
 
-  A change the task needs goes in `plan.md`'s new **Checks changes** section. Approving the plan unlocks those files
-  (`unlocked` in `state.md`), and `--yes` never approves a plan that has any. Otherwise only the user can unlock a
-  file, by running `! quorum-state push unlocked <path>`; the hook blocks Claude from running it. The new
-  `protected_paths` option, or `protected_paths` in `.claude/quorum.json`, adds the repo's own.
-- **A secret guard, in every session.** `secret-guard.sh` blocks reading `.env` and other credential files, with
-  `Read`, `Grep`, or a reading command. It also blocks a `git commit` whose new lines hold an AWS, GitHub, Slack,
-  Stripe, Google, Anthropic, or OpenAI key, a private key, or a quoted password or token. It names the file, line,
-  and kind, never the value. `quorum: allow-secret` on a line passes a fake value; the `secret_guard` option turns
-  the guard off. The new `quorum-secrets` helper does the matching.
-- **Review rounds fail closed.** A reviewer whose reply is empty, has no `Summary:` line, or fails
-  `quorum-findings check` is started once more. If it fails again, the round stops without converging, and the next
-  run reviews that round again. `/quorum:review` marks the run `INTERRUPTED`.
-- **Findings outside the diff are dropped before the voter.** `quorum-findings scope RANGE` keeps a finding only if
-  its file changed and its line is within 3 lines of a changed one, and not on a lint-ignore comment. It always keeps
-  `[PRE-EXISTING]` findings and ones citing `.tasks/`. The voter reads `in-scope.md`; `out-of-scope.md` lists each
-  drop with its reason, and the report shows them.
+### Changed
 
-- **A verdict for every requirement.** The final proof gives each requirement in `rd.md` a verdict:
-  - **MET** needs evidence: its checks pass, and the `file:line` that does the work is substantive and wired in,
-    not a stub.
-  - **PARTIAL**, **MISSING**, and **CONTRADICTS** count as failures.
-
-  It also lists **Unrequested** code. `quorum-state` refuses `READY` and `AWAITING-HUMAN` until every requirement
-  is MET. An unmet one goes back to the review loop as a pending `[IMPORTANT]` finding ("Unmet requirement"),
-  under the round cap. The dashboard's Requirements section shows each verdict with its evidence, and the PR
-  writer uses them.
-- **Deep research, and research before a task.**
-  - **`/quorum:research <question>`** researches without creating a task, in `.tasks/research-<slug>/`. Its
-    report adds **Viability** and **Candidate tasks**, and `/quorum:spec-and-eval --from-research <slug> <n>`
-    starts a task from one. For runtime questions, it first asks which connected tools to gather evidence from.
-  - **Inside a task,** `--deep-research [quick|standard|deep]` on `spec-and-eval` and `run` does the same
-    research in place of the single researcher.
-  - **How it runs:** the main thread leads. You approve its sub-questions, each with a lens: repo precedent,
-    official docs, alternatives, or counter-evidence. Researchers then work in parallel under tool-call budgets,
-    each writing its own findings file; a hook keeps the researcher's new `Write` inside the research folders.
-  - **Every claim carries its evidence:** `VERIFIED` with `path:line @ sha`, `CITED` with the quote, the URL, the
-    date, and the version, or `ASSUMED`. The new `quorum-research-check` re-finds repo quotes. The new
-    `source-verifier` agent reopens only the pages that matter and drops what they don't say. Assumptions go to
-    you.
-  - **The report:** at most one gap round, then a report in the usual format, plus **Assumptions to confirm** and
-    **Remaining gaps**.
-  - **Measured:** `state.md`'s new `research_decision` records whether research changed the spec.
-  - **The secret guard checks web queries.** `secret-guard.sh` now blocks a WebSearch query or a WebFetch URL that
-    holds a secret (`quorum-secrets text`). A probe confirmed plugin hooks see a subagent's WebSearch.
-- **Large plans are built a step at a time.** A plan with 4 or more steps (not on the fast path) gets a fresh builder
-  per step, each starting from the last step's commit and leaving the checks passing. `state.md`'s new
-  `built_steps` records each step as it's built, so a cut-off build or a new session resumes at the next step (the
-  new `quorum-plan` reads the plan's steps). The planner writes steps that stand alone, and marks mechanical ones,
-  which the new `mechanical_model` option can send to a cheaper model. The dashboard shows "Build 2/5". The review
-  loop still reviews the whole branch.
-- **Plans learn from earlier tasks.** `quorum-lessons history` gathers what other tasks in the repo learned:
-  - the learned rules;
-  - halted tasks' `## Post-mortem` blocks;
-  - blind-test blockers the triage marked `CAUSED`;
-  - disputes the voter upheld;
-  - Pattern Categories that kept coming back.
-
-  The spec and plan stages save it as `history.md`. The researcher weighs it, and the plan's new `## Lessons`
-  section names each lesson that applies and the step that answers it.
-- **`codify-lesson` picks the cheapest form that stops the repeat:** a regression test, a lint rule, a **pattern
-  rule**, and only then a line in `REVIEW.md`. A test or lint rule becomes a `/quorum:run --fast` task. A pattern
-  rule is a glob, a regex, and a message (`quorum-learned-rule pattern add`, in `.claude/quorum.json`); while a task
-  builds or is in review, `protect-checks.sh` blocks an Edit or Write that adds matching code to a matching file.
-- **Stale rules can be retired.** Reviewers and the voter quote the learned rules they apply
-  (`learned rule: "..."`). `quorum-learned-rule audit` reports each rule's age and last citation, and
-  `/quorum:codify-lesson --audit` offers to remove rules no review has cited in 90 days, with your yes
-  (`quorum-learned-rule remove`).
-- **A bugfix path, `--bug`,** on `/quorum:run` and `/quorum:spec-and-eval`:
-  - The spec reproduces the bug on the current code before anything else, and asks for what's missing if it
-    can't.
-  - `rd.md` gets a `## The bug` section, and the reproduction becomes `eval.md` row 1, with row 1b showing it
-    fails without the fix.
-  - The task records `bug: true` and builds on `fix/<slug>`.
-  - The final proof adds `Bug: VERIFIED`, `PARTIAL`, or `FAILED`, and `quorum-validate proof` accepts only
-    VERIFIED.
-  - A LOW bug can take the fast path. When a request reads like a bug, the proposal offers this path.
-- **Habits inside a build.**
-  - A new model-invocable `debugging` skill: reproduce, read the whole error, check what changed, and name the root
-    cause with evidence before any fix. The builder uses it when a check fails, and the Stop hook's messages point
-    to it.
-  - The builder writes each new test first and shows it failing before the code.
-  - The builder checks every finding against the code, and disputes a wrong one with evidence. The voter rechecks
-    disputes (`disputes.md`), the builder fixes the ones the voter keeps, and an upheld dispute counts toward
-    lessons.
-  - A fourth law, **root cause before fixes**, joins the three in every session.
-- **Fewer questions at the spec stage.** `spec-and-eval` asks why the change is wanted only when the request
-  doesn't say. It then states the slug, tier, research choice, docs, and (for LOW) the fast path as one proposal,
-  and asks once, together with any open design questions. It no longer asks about each one in turn. A HIGH tier
-  now needs your yes even with `--yes` in `/quorum:spec-and-eval` too, as it already did in `/quorum:run`. In the
-  `spec-asks-once` eval, the process questions went from three (slug and tier, docs, models) to one confirmation of
-  the proposal, with the models asked only the first time in a repo. The design questions beside it stay, since
-  their answers change what gets built.
+- **Review rounds fail closed.** A reviewer whose reply is empty, has no `Summary:` line, or fails `quorum-findings
+  check` is started once more; if it fails again, the round stops without converging, and the next run reviews that
+  round again. `/quorum:review` marks the run `INTERRUPTED`.
+- **`spec-and-eval` asks its process questions once.** It asks why the change is wanted only when the request doesn't
+  say, then states the slug, tier, research choice, docs, and (for LOW) the fast path as one proposal, asked together
+  with any open design questions. A HIGH tier now needs your yes even with `--yes` in `/quorum:spec-and-eval`, as it
+  already did in `/quorum:run`.
 - **Model choices are remembered per repo.** Once answered, they're saved in `.claude/quorum.json` with the new
-  `quorum-config` helper, and later tasks don't ask. `--models` asks again, and a repo's remembered choice wins over
-  the plugin options.
-- **`quorum-validate`, a lint for the spec, the plan, and the proof.**
-  - `spec`: every requirement has an `eval.md` row, and every row names a requirement, a command, and what passing
-    looks like; vague words are warnings.
-  - `plan`: every step names the requirements it serves, and every requirement has a step.
-  - `proof`: every requirement is MET with evidence.
-
-  `spec-and-eval` runs it before the spec reviewers, and `plan` before the plan reviewers.
+  `quorum-config` helper, and later tasks don't ask. `--models` asks again, and a repo's remembered choice wins over the
+  plugin options ([Models](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.10.0/README.md#models)).
+- **The builder writes each new test first and shows it failing before the code.**
+- **The builder disputes a wrong finding with evidence.** It checks every finding against the code; the voter rechecks
+  disputes (`disputes.md`), the builder fixes the ones the voter keeps, and an upheld dispute counts toward lessons.
 
 ### Fixed
 
-- **A spec's checks are tried before they're locked.** The spec stage now runs every `eval.md` command once on the
-  current code. A command may fail, since nothing is built yet, but it must run, so a broken row is fixed while
-  `eval.md` can still change. `quorum-validate spec` rejects `grep -P`, which macOS grep lacks, and warns on
-  `mktemp` and `timeout`. Temporary files go under `.tasks/<slug>/tmp/`.
-- **`\|` in an `eval.md` table cell is a `|`.** The prover runs it that way, and `quorum-validate` and the
-  dashboard no longer split the cell there.
-- **A LOW task without `--fast` gets its spec reviewers again.** The spec steps' fast-path rule didn't name its
-  condition, and a `/quorum:run --yes` on a LOW task read it as its own and skipped both spec reviewers. The steps
-  now say a task is on the fast path only with `--fast`. `run-low-to-ready` checks that the reviewers ran, and
-  `run-fast-low` that none did.
-- **`quorum-state log` no longer hangs** when given its text as arguments. It read only stdin, which an agent's
-  shell keeps open. Arguments now take precedence, with `\n` read as a newline.
-- **When a round has nothing in scope to vote on**, the steps now say so: `survivors.md` gets the empty summary, and
-  the voter isn't started.
+- **A broken `eval.md` command no longer gets locked in.** The spec stage now runs every `eval.md` command once on the
+  current code: it may fail, since nothing is built yet, but it must run. `quorum-validate spec` rejects `grep -P`,
+  which macOS grep lacks, and warns on `mktemp` and `timeout`; temporary files go under `.tasks/<slug>/tmp/`.
+- **`\|` in an `eval.md` table cell no longer splits the cell.** The prover runs it as a `|`, and `quorum-validate` and
+  the dashboard read it the same way.
+- **A LOW task without `--fast` no longer skips its spec reviewers** under `/quorum:run --yes`. A task is on the fast
+  path only with `--fast`.
+- **`quorum-state log` no longer hangs when given its text as arguments.** Arguments now take precedence over stdin,
+  with `\n` read as a newline.
+- **A round with nothing in scope to vote on ends cleanly:** `survivors.md` gets the empty summary, and the voter isn't
+  started.
 
 ## 0.9.0 (2026-11-10)
 
+Each task can now get its own git worktree, so you can run more than one task at a time, and `/quorum:init-pipeline`
+records a setup command. No action needed.
+
 ### Added
 
-- **A worktree per task, and more than one task at a time.** `/quorum:build --worktree`, `/quorum:run --worktree`,
-  or the new **A worktree per task** option (`worktrees`, off by default) checks the task's branch out in its own
-  git worktree at `.claude/worktrees/<slug>`, runs the repo's setup command there, and moves the session in. The
-  stages after the build work there, and the main working tree stays free for other tasks.
-  - The task's folder moves into its worktree, because Claude Code lets a session it moved into a worktree write only
-    inside it. The main working tree's `.tasks/<slug>` links to it, so everything else still finds the task there.
-    Git sees neither.
-  - `quorum-active-task` resolves the task from the worktree you're in. `--code` prints that working tree,
-    `--main` prints the main one, and `--list` lists every task.
-  - The Stop hook runs the task's worktree's checks.
-  - The blind-test marker is now per task (`.tasks/<slug>/.blind-mode-active`), so one task's blind test doesn't
-    blind another's sessions.
-  - The PR hook records the PR on the worktree's task.
-  - `quorum-state` records the task's `worktree`, and checks the proof against its HEAD.
-  - `quorum-branch remove` (which moves the task's folder back first) and `quorum-branch merged` handle cleanup:
-    once a task's work merges, the next task Quorum starts offers to remove its worktree.
-  - The dashboard shows the task of the worktree you're in, and lists the repo's other unfinished tasks.
-- **When the host has no `EnterWorktree`** (plugin evals don't offer it), the build removes the new worktree, says
-  why, and builds in place.
-- **A setup command.** `quorum-detect-stack` proposes one from the lockfile (for example `pnpm install
-  --frozen-lockfile`, `npm ci`, `uv sync`), and `/quorum:init-pipeline` records it as **Setup** in `CLAUDE.md`'s
-  Verification Commands. It also says that worktrees need the bootstrap files committed.
+- **A worktree per task, so you can run more than one task at a time.** `/quorum:build --worktree`, `/quorum:run
+  --worktree`, or the new **A worktree per task** option (`worktrees`, off by default) checks the task's branch out in
+  its own git worktree at `.claude/worktrees/<slug>`, runs the repo's setup command there, and moves the session in, so
+  the later stages work there and the main working tree stays free for other tasks. See [More than one task at a
+  time](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.9.0/README.md#more-than-one-task-at-a-time).
+- **The task's folder moves into its worktree, and the main working tree still finds it.** Claude Code lets a session it
+  moved into a worktree write only inside it, so the main working tree's `.tasks/<slug>` links to the folder, and git
+  sees neither. The Stop hook runs the worktree's checks, the PR hook records the PR on the worktree's task, and
+  `quorum-state` records the task's `worktree` and checks the proof against its HEAD.
+- **`quorum-active-task` resolves the task from the worktree you're in.** `--code` prints that working tree, `--main`
+  prints the main one, and `--list` lists every task.
+- **Quorum offers to remove a merged task's worktree** when it starts the next task. `quorum-branch remove` (which moves
+  the task's folder back first) and `quorum-branch merged` handle the cleanup.
+- **The dashboard follows the worktree you're in:** it shows that worktree's task and lists the repo's other unfinished
+  tasks.
+- **The build falls back to building in place when the host has no `EnterWorktree`**, as in plugin evals. It removes the
+  new worktree and says why.
+- **`/quorum:init-pipeline` records a setup command** as **Setup** in `CLAUDE.md`'s Verification Commands, proposed by
+  `quorum-detect-stack` from the lockfile (for example `pnpm install --frozen-lockfile`, `npm ci`, or `uv sync`). It
+  also says that worktrees need the bootstrap files committed.
+
+### Changed
+
+- **One task's blind test no longer blinds another task's sessions.** The blind-test marker is per task now, at
+  `.tasks/<slug>/.blind-mode-active`.
 
 ### Fixed
 
-- **`git worktree add` in Claude Code's macOS sandbox.** git starts some subcommands as child processes found on
-  PATH, and there they hit Apple's broken launcher even when `quorum-git` ran a real git. `quorum-git` now puts the
-  plugin's `libexec/git`, which runs the same real git, first on PATH.
+- **`git worktree add` no longer fails in Claude Code's macOS sandbox.** git starts some subcommands as child processes
+  found on PATH, and there they hit Apple's broken launcher even when `quorum-git` ran a real git. `quorum-git` now puts
+  the plugin's `libexec/git`, which runs the same real git, first on PATH.
 
 ## 0.8.0 (2026-11-10)
 
+`/quorum:run --fast` takes LOW tasks down a short path, Quorum suggests a lesson when findings repeat, and the dashboard
+shows the models a task chose. No action needed.
+
 ### Added
 
-- **`/quorum:run --fast`, a fast path for LOW tasks.** A short spec with no spec reviewers or mockup, no plan round
-  (the task goes from spec straight to `BUILDING`), the build, a review by the Logic & Edge-Case Hunter alone, the
-  proof, and the PR draft. The voter, the round cap, the Stop hook, and the proof before `READY` stay. The task
-  records `fast: true` in `state.md`, so the stage commands and the dashboard (which shows the Plan stage as
-  skipped) know. A task the spec puts at MEDIUM or HIGH takes the full pipeline. A new eval, `run-fast-low`, checks
-  it.
+- **`/quorum:run --fast`, a fast path for LOW tasks.** It runs a short spec with no spec reviewers or mockup, no plan
+  round, the build, a review by the Logic & Edge-Case Hunter alone, the proof, and the PR draft, keeping the voter, the
+  round cap, the Stop hook, and the proof before `READY`. The task records `fast: true` in `state.md` and the dashboard
+  shows its Plan stage as skipped, while a task the spec puts at MEDIUM or HIGH takes the full pipeline ([Running the
+  whole pipeline](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.8.0/README.md#running-the-whole-pipeline)).
 - **Lessons suggest themselves.** When the review loop, the blind test, or `/quorum:review` ends, it suggests
-  `/quorum:codify-lesson` for a Pattern Category the voter kept in more than one round or in another task too, the
-  same false alarm dropped twice, or a blocker the blind test found that every reviewer missed. It only suggests:
-  the rule is written after you say yes, as before. The new `quorum-lessons` helper finds the repeated categories.
-  The planner now names the learned rules that apply to each step, so a lesson shapes the next plan too.
-- **The dashboard shows the task's model choices.** The Spend section lists the reviewer and helper models the
-  task chose next to the models its agents ran on, and warns when an agent ran on another one (a choice that didn't
-  take); the section opens by itself while it does.
-- **`/quorum:codify-lesson` learns from `/quorum:review`.** It reads a review's `run-<N>/` files and log as it reads
-  a task's rounds, so a Pattern Category that keeps coming back, a false alarm the voter keeps dropping, or a kept
-  finding you say is wrong can become a rule. The review's report suggests it when you say a finding was wrong.
+  `/quorum:codify-lesson` for a Pattern Category the voter kept in more than one round or in another task too, the same
+  false alarm dropped twice, or a blocker the blind test found that every reviewer missed. It only suggests: the rule is
+  written after you say yes, as before, and the new `quorum-lessons` helper finds the repeated categories.
+- **The planner names the learned rules that apply to each step**, so a lesson shapes the next plan too.
+- **The dashboard shows the task's model choices.** The Spend section lists the reviewer and helper models the task
+  chose next to the models its agents ran on, and warns when an agent ran on another one (a choice that didn't take).
+  The section opens by itself while it does.
+- **`/quorum:codify-lesson` learns from `/quorum:review`.** It reads a review's `run-<N>/` files and log as it reads a
+  task's rounds, so a Pattern Category that keeps coming back, a false alarm the voter keeps dropping, or a kept finding
+  you say is wrong can become a rule. The review's report suggests it when you say a finding was wrong.
 
 ## 0.7.0 (2026-11-10)
 
+The dashboard shows `/quorum:review`: a card while a review runs and a Reviews section after, and a review that stopped
+partway is marked `INTERRUPTED`. No action needed.
+
 ### Added
 
-- **The dashboard shows `/quorum:review`.** The review this session is running gets a card in the pane: what it
-  reviews, its tier and range, each reviewer's progress, the voter and the findings it kept, and the builder while
-  `--fix` runs. Beside an active task the card goes under the Now card and the band adds one dim line for it, so the
-  task stays in front; with no task, the band shows the review instead.
-- **A Reviews section in the pane** keeps the last few reviews after they finish, newest first: each one's status,
-  tier, runs, what its latest run kept, and when. A row opens to its range and kept findings, each with a copy
-  button. It starts folded beside a task, and open when there's none.
-- **Interrupted reviews are marked `INTERRUPTED`.** A review now records the session running it (`session` in its
-  `state.md`). When `/quorum:review`, `/quorum:build`, or `/quorum:review-loop` starts, the new `quorum-reviews
-  heal` marks any review that session left unfinished, and a review being run again, as `INTERRUPTED`, and logs
-  which run stopped. The dashboard shows a review still running in another session as "running elsewhere or
-  interrupted", since only that session can tell.
+- **The dashboard shows the `/quorum:review` this session is running.** Its card shows what it reviews, its tier and
+  range, each reviewer's progress, the voter and the findings it kept, and the builder while `--fix` runs. Beside an
+  active task the card goes under the Now card and the band adds one dim line for it, so the task stays in front; with
+  no task, the band shows the review ([The
+  dashboard](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.7.0/README.md#the-dashboard)).
+- **A Reviews section in the pane keeps the last few reviews** after they finish, newest first: each one's status, tier,
+  runs, what its latest run kept, and when. A row opens to its range and kept findings, each with a copy button, and the
+  section starts folded beside a task and open when there's none.
+- **Interrupted reviews are marked `INTERRUPTED`.** A review records the session running it (`session` in its
+  `state.md`), and when `/quorum:review`, `/quorum:build`, or `/quorum:review-loop` starts, the new `quorum-reviews
+  heal` marks any review that session left unfinished, and a review being run again, as `INTERRUPTED` and logs which run
+  stopped. The dashboard shows a review still running in another session as "running elsewhere or interrupted", since
+  only that session can tell.
 
 ### Fixed
 
-- **A `--fix` that was interrupted no longer takes over later builders.** It left `.tasks/.review-fix-active`
-  behind, and the Stop hook checked the next `quorum:builder`, a task's included, against that review: its failures
-  counted on the review, and the task never escalated. The marker now names the session that wrote it, and the hook
-  ignores it in any other session or once its review isn't `FIXING`. `quorum-reviews heal` also removes one that's
-  left over.
+- **An interrupted `--fix` no longer takes over later builders.** Its leftover `.tasks/.review-fix-active` made the Stop
+  hook check the next `quorum:builder`, a task's included, against that review, so its failures counted on the review
+  and the task never escalated. The marker now names the session that wrote it, the hook ignores it in any other session
+  or once its review isn't `FIXING`, and `quorum-reviews heal` removes a leftover one.
 
 ## 0.6.0 (2026-11-09)
 
-### Changed
-
-- **The dashboard pane is redesigned** as two cards and a list of sections that fold. A task card holds the title
-  (with the ticket id to the right), goal, status, a stepper through the stages, and the PR as a link with a copy
-  button; a Now card, its border amber when the task waits on you and red when it's stuck, holds what the stage is
-  doing and each finding the voter kept, with a severity badge, its `file:line` and a copy button, and its confidence.
-  Requirements, Checks (with PASS, FAIL, and SKIP badges), Review rounds, Spend, and Other agents fold to one row each
-  and open on a click; a section opens by itself while it holds a problem, so a fold never hides one. Rows and cards
-  highlight under the pointer where the surface has one. The separate Stages list is gone: the stepper and one line of
-  stage details replace it.
-
-- **The band above the prompt** is one row in order of importance: a status badge colored by whose move it is,
-  the task and risk, a dot per stage with the current one named, the round's progress, anything wrong in red, and
-  the Next and Dashboard buttons. A narrow terminal keeps the badge, dots, first problem, and buttons.
-- **No status line under the prompt any more.** It repeated what the band above the prompt shows; Quorum clears one
-  an earlier version left.
-- There's a blank line between the pane's folding sections.
+The dashboard pane is redesigned as two cards and folding sections, the band above the prompt becomes one row, and a ▶
+Next button puts the next command in the prompt. No action needed.
 
 ### Added
 
-- **▶ Next** in the dashboard's band and pane: a button that puts the next Quorum command in the prompt, for you to send, change, or
-  add to, keeping anything you'd typed after it. It never sends the command.
+- **▶ Next puts the next Quorum command in the prompt.** The button, in the dashboard's band and pane, fills it in for
+  you to send, change, or add to, keeping anything you'd typed after it. It never sends the command.
+
+### Changed
+
+- **The dashboard pane is two cards and a list of sections that fold.** The task card holds the title (with the ticket
+  id to the right), goal, status, a stepper through the stages, and the PR as a link with a copy button. The Now card,
+  its border amber when the task waits on you and red when it's stuck, holds what the stage is doing and each finding
+  the voter kept, with a severity badge, its `file:line`, a copy button, and its confidence ([The
+  dashboard](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.6.0/README.md#the-dashboard)).
+  <img src="https://github.com/SimplySylvia/Claude-Quorum/raw/v0.6.0/assets/dashboard-review.png" alt="Claude Code with the Quorum dashboard docked on the right, for the task &quot;Export the sales rows as CSV&quot;, ticket SALES-12. The task card: csv-export, IN_REVIEW, MEDIUM, the goal, the stepper with Spec, Plan, and Build ticked and Review at round 2 of 3, and the plan&#39;s 2 review rounds, approved 2026-11-08. The Now card, code review round 2 of 3: 2 of 4 reviewers replied, Logic and edge cases clean, Architecture and drift 1 NIT, Patterns, Docs, and the verifier vote waiting, and a Next button for /quorum:review-loop that fills the prompt. Below, folding sections: Requirements opened by itself, 3 of 4 met, requirement 1 failing, then what&#39;s out of scope; Checks opened by itself, 5 of 6 pass, a warning that the proof ran before HEAD, and a PASS or FAIL badge on each check, with 1b, honors DATA_FILE, failing; Review rounds folded to r1 1 IMPORTANT, r2 reviewing. Above the prompt, the band: an IN_REVIEW badge, csv-export, MEDIUM, a dot per stage, Review 2/3, reviewers 2/4, checks 5/6, 1 check failing and proof older than HEAD in red, the Next button, and Dashboard." width="880">
+- **The pane's sections fold to one row each and open by themselves while they hold a problem**, so a fold never hides
+  one. Requirements, Checks (with PASS, FAIL, and SKIP badges), Review rounds, Spend, and Other agents open on a click,
+  with a blank line between them, and rows and cards highlight under the pointer where the surface has one.
+- **The band above the prompt is one row, in order of importance:** a status badge colored by whose move it is, the task
+  and risk, a dot per stage with the current one named, the round's progress, anything wrong in red, and the Next and
+  Dashboard buttons. A narrow terminal keeps the badge, dots, first problem, and buttons.
+
+### Removed
+
+- **The separate Stages list is gone:** the stepper and one line of stage details replace it.
+- **No status line under the prompt any more**, since it repeated what the band above the prompt shows. Quorum clears
+  one an earlier version left.
 
 ## 0.5.0 (2026-11-09)
 
+`/quorum:run` runs the whole pipeline in one command, `/quorum:review` reviews any diff, you choose the models a task's
+agents use, and every finding carries a confidence score. No action needed.
+
 ### Added
 
-- **`/quorum:run`: the whole pipeline in one command.** It starts a task from a request, or continues the active
-  one from its status, and follows each stage's own steps in order: spec, plan, build, simplify, review loop, blind
-  test, PR draft. It stops only where you must decide (the slug, tier, and research; the models; docs; mockup
-  sign-off; plan approval; a halt; the human review), and `--yes` never skips a HIGH task's tier or plan approval.
-  `--until <stage>` stops it early. It never pushes, opens, or merges a PR, and keeps the chat to one line per
-  stage.
-
-- **`/quorum:review`: Quorum's reviewers on any diff,** with no task, spec, plan, or bootstrap. It reviews the
-  current branch, a GitHub PR, or a git range against the PR's description or the commit messages; proposes a risk
-  tier you confirm, which picks the reviewers as the review loop does (plus the security reviewer for HIGH); runs the
-  voter; and reports the kept findings by tag and confidence, with what the voter dropped. `--comment` posts the kept
-  `[IMPORTANT]` findings as a GitHub review after you approve every comment. `--fix` has the builder fix them in one
-  commit, with the SubagentStop hook checking its work through a new `.tasks/.review-fix-active` marker. Each review
-  keeps its runs in `.tasks/review-<id>/`; without `REVIEW.md` it uses the template's general rules.
-- `quorum-state`: `kind` and `range` keys and `REVIEWING`, `FIXING`, and `REVIEWED` statuses for a review's state.
-- The reviewers, the voter, and the builder have a "Standalone review" mode for prompts with no task spec.
-- Eval case `review-standalone-finds-bug`; the near-miss case now also fails if an ordinary request starts
-  `/quorum:review`, `/quorum:plan`, or `/quorum:pr-draft`.
-
-- **Choose the models for a task's agents at runtime.** `/quorum:spec-and-eval` asks which model the reviewers use
-  (the spec, plan, code, accessibility, and security reviewers, and the voter) and which the helpers use (the PR
-  writer and the friction triager). The choices come from the models Claude Code offers at the time, not a list in
-  the plugin, so they keep up as models change. The answers are saved in `state.md` (`reviewer_model`,
-  `helper_model`) and every later command passes them on. `--models` on `spec-and-eval`, `plan`, `review-loop`,
-  `blind-test`, or `pr-draft` asks again. The `reviewer_model` and `helper_model` plugin options (default `ask`)
-  set a default and skip the question. The rules are in `skills/pipeline-laws/models.md`.
-- **Confidence on every finding.** Reviewers add `Confidence: <0-100>` under each finding. The voter checks the least
-  confident findings hardest, never keeps or drops one on its score alone, and replaces the score with its own after
-  checking. `quorum-findings cap` keeps the most confident nits instead of the first ones, and
-  `quorum-findings check` refuses a score outside 0-100. Findings without a score still parse.
+- **`/quorum:run`: the whole pipeline in one command.** It starts a task from a request, or continues the active one
+  from its status, through spec, plan, build, simplify, review loop, blind test, and PR draft, stopping only where you
+  must decide (the slug, tier, and research; the models; docs; mockup sign-off; plan approval; a halt; the human
+  review). `--yes` never skips a HIGH task's tier or plan approval, `--until <stage>` stops it early, and it never
+  pushes, opens, or merges a PR, keeping the chat to one line per stage ([Running the whole
+  pipeline](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.5.0/README.md#running-the-whole-pipeline)).
+- **`/quorum:review`: Quorum's reviewers on any diff,** with no task, spec, plan, or bootstrap. It reviews the current
+  branch, a GitHub PR, or a git range against the PR's description or the commit messages, with the reviewers the risk
+  tier you confirm picks (plus the security reviewer for HIGH) and the voter, and reports the kept findings by tag and
+  confidence with what the voter dropped. Each review keeps its runs in `.tasks/review-<id>/`, and without `REVIEW.md`
+  it uses the template's general rules ([Reviewing any
+  diff](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.5.0/README.md#reviewing-any-diff)).
+- **`/quorum:review --comment` and `--fix` act on the kept findings.** `--comment` posts the kept `[IMPORTANT]` findings
+  as a GitHub review after you approve every comment. `--fix` has the builder fix them in one commit, with the
+  SubagentStop hook checking its work through a new `.tasks/.review-fix-active` marker.
+- **A review's `state.md` has its own keys and statuses:** `kind` and `range`, and `REVIEWING`, `FIXING`, and
+  `REVIEWED`, which `quorum-state` accepts.
+- **Choose the models for a task's agents at runtime.** `/quorum:spec-and-eval` asks which model the reviewers use (the
+  spec, plan, code, accessibility, and security reviewers, and the voter) and which the helpers use (the PR writer and
+  the friction triager), from the models Claude Code offers at the time, and saves the answers in `state.md`
+  (`reviewer_model`, `helper_model`) for every later command. `--models` on `spec-and-eval`, `plan`, `review-loop`,
+  `blind-test`, or `pr-draft` asks again, and the `reviewer_model` and `helper_model` plugin options (default `ask`) set
+  a default and skip the question
+  ([Models](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.5.0/README.md#models)).
+- **Confidence on every finding.** Reviewers add `Confidence: <0-100>` under each finding, and the voter checks the
+  least confident hardest, never keeps or drops one on its score alone, and replaces the score with its own after
+  checking. `quorum-findings cap` keeps the most confident nits instead of the first ones, `quorum-findings check`
+  refuses a score outside 0-100, and findings without a score still parse.
 - **What the agents cost, on the dashboard.** A **Spend** section shows how many Quorum agents ran since the last
-  `/quorum:*` command, their input (and cached) and output tokens, summed from each request they made, and how many
-  ran on each model. Other agents show their own token counts.
-
-### Changed
-
-- Each stage command (`spec-and-eval`, `plan`, `build`, `simplify-diff`, `review-loop`, `blind-test`, `pr-draft`)
-  keeps its instructions in `skills/<stage>/steps.md`, which `/quorum:run` follows too. Its `SKILL.md` gives the
-  values the steps use. The commands behave as before.
+  `/quorum:*` command, their input (and cached) and output tokens summed over every request they made, and how many ran
+  on each model. Other agents show their own token counts.
 
 ### Fixed
 
-- The status line and toasts said "Quorum" twice (`quorum: Quorum · csv-export · …`): Claude Code already draws
-  them under the plugin's name. They now start with the task's slug.
-- Quorum's helpers (`quorum-branch`, `quorum-state`, `quorum-active-task`, the session hook) failed where a sandbox
-  hides the real git behind Apple's `/usr/bin/git` launcher, and `quorum-state` then skipped its check that the
-  proof ran at HEAD. A new `quorum-git` runs git, falling back to a real git by full path; the helpers go through it,
+- **The status line and toasts no longer say "Quorum" twice** (`quorum: Quorum · csv-export · …`), since Claude Code
+  already draws them under the plugin's name. They now start with the task's slug.
+- **Quorum's helpers no longer fail where a sandbox hides the real git** behind Apple's `/usr/bin/git` launcher, and
+  `quorum-state` no longer skips its check that the proof ran at HEAD there. A new `quorum-git` runs git, falling back
+  to a real git by full path: `quorum-branch`, `quorum-state`, `quorum-active-task`, and the session hook go through it,
   and the orchestrating skills use it when `git` fails.
-- `/quorum:pr-draft` refused a proof with only skipped checks, which `quorum-state` accepts for `READY`, so a
-  finished task couldn't get its PR drafted. It now accepts them and has the PR list them as not run.
-- Specs wrote eval checks with `rg`, which many machines lack, so they were skipped. They now use `grep` unless the
-  repo already uses ripgrep.
-- The docs auditor's row in the review loop's reviewer table had lost its indent, which could break the table.
+- **`/quorum:pr-draft` no longer refuses a proof with only skipped checks**, which `quorum-state` accepts for `READY`,
+  so a finished task can get its PR drafted. The PR lists those checks as not run.
+- **Specs no longer write eval checks with `rg`**, which many machines lack, so those checks were skipped. They use
+  `grep` unless the repo already uses ripgrep.
 
 ## 0.4.0 (2026-11-09)
 
+A dashboard for the active task arrives in the Claude Code screen, and a task can now finish only with a saved proof at
+HEAD, so a task in progress when you update needs one.
+
+### Action needed
+
+- **Give a task that's in progress when you update a saved proof before it finishes.** It needs the prover's
+  `.tasks/<slug>/proof-final.md`, run at its final commit, to reach `READY` or `AWAITING-HUMAN`. Tasks already at
+  `READY` or `AWAITING-HUMAN` keep their status.
+
 ### Added
 
-- **A dashboard for the active task**, drawn in the Claude Code screen by a hooks module (`hooks/dashboard/`). It
-  only reads `.tasks/`, and `claude -p`, cloud sessions, and the VS Code chat panel work as before without it.
-  - A status line (`Quorum · csv-export · IN_REVIEW · MEDIUM · round 2/3`) and a stage rail above the prompt with
-    `reviewers 3/4 · checks 6/7`, the next command, and a **Dashboard** button.
-  - A pane that opens by itself when a session starts on a task or a `/quorum:*` command runs; `/quorum-dashboard`
-    shows or hides it. It shows the task's title and goal from `rd.md`; **Now**, what the current stage is doing
-    (each spec, plan, or code reviewer of the round as waiting, running with its time, or done with its findings,
-    then the voter's result; the builder and prover; the blind test's reports); each requirement with whether its
-    `eval.md` checks pass, and the non-goals; **Checks**, every `eval.md` row against the latest proof; the stages,
-    the review rounds, and other Quorum agents.
-  - Toasts when a task converges, halts, escalates, or is ready for you.
-  - Once a task is `READY` or `AWAITING-HUMAN`, its PR from GitHub (`gh`), open, merged, or closed, with its link.
-  - Honest gaps: a proof older than HEAD is flagged as possibly out of date; a missing proof is named; and when only
-    the round log says the checks passed, they show a muted "reported passing" mark rather than a proven one.
-- `assets/src/dashboard-demo.sh` builds a demo repo with one task at code review, blind test, or `AWAITING-HUMAN`,
-  for seeing the dashboard without a real task. The README's dashboard screenshots come from it.
-- CI runs the dashboard's tests (`claude plugin test .`).
+- **A dashboard for the active task, in the Claude Code screen.** A hooks module draws it and only reads `.tasks/`, and
+  `claude -p`, cloud sessions, and the VS Code chat panel work as before without it ([The
+  dashboard](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.4.0/README.md#the-dashboard)).
+  <img src="https://github.com/SimplySylvia/Claude-Quorum/raw/v0.4.0/assets/dashboard-review.png" alt="Claude Code with the Quorum dashboard docked on the right, for the task &quot;Export the sales rows as CSV&quot; at IN_REVIEW, MEDIUM risk. Now: code review round 2 of 3, 2 of 4 reviewers replied: Logic and edge cases clean, Architecture and drift 1 NIT, Patterns and Docs waiting, the verifier vote waiting. Requirements: 3 of 4 met, requirement 1 failing. Checks: 5 of 6 pass, with a warning that proof-build.md ran before HEAD so the results may be out of date; check 1b, honors DATA_FILE, failed. Stages: Spec, Plan, and Build done, Review in progress. Review rounds: round 1 kept 1 IMPORTANT and 1 NIT; round 2 reviewing. Above the prompt, the stage rail with reviewers 2/4, checks 5/6, the next command, and a Dashboard button; below it, the status line." width="880">
+- **A status line and a stage rail above the prompt.** The status line reads like `Quorum · csv-export · IN_REVIEW ·
+  MEDIUM · round 2/3`, and the rail shows `reviewers 3/4 · checks 6/7`, the next command, and a **Dashboard** button.
+- **A pane that opens by itself** when a session starts on a task or a `/quorum:*` command runs, which
+  `/quorum-dashboard` shows or hides. It shows the task's title and goal from `rd.md`, then **Now**, what the current
+  stage is doing: each spec, plan, or code reviewer of the round as waiting, running with its time, or done with its
+  findings, then the voter's result; the builder and prover; or the blind test's reports.
+- **The pane tracks requirements, checks, and stages.** It shows each requirement with whether its `eval.md` checks
+  pass, and the non-goals; **Checks**, every `eval.md` row against the latest proof; the stages; the review rounds; and
+  other Quorum agents.
+- **Toasts** when a task converges, halts, escalates, or is ready for you.
+- **The task's PR on the dashboard** once the task is `READY` or `AWAITING-HUMAN`: open, merged, or closed, from GitHub
+  (`gh`), with its link.
+- **The dashboard is honest about gaps.** A proof older than HEAD is flagged as possibly out of date, a missing proof is
+  named, and checks that only the round log says passed show a muted "reported passing" mark rather than a proven one.
+- **`state.md` records the task's pull request** in a new `pr` field. A new PostToolUse hook, `record-pr.sh`, sets it
+  when `gh pr create` runs in the session and prints the URL, and `/quorum:pr-draft` records a PR the branch already has
+  and tells you how to record one opened another way.
 
 ### Changed
 
-- `quorum-state` refuses `READY` and `AWAITING-HUMAN` unless `.tasks/<slug>/proof-final.md` exists, names the
-  commit at HEAD, and has no failed check (`Result: ALL PASS` or only skipped checks). A task could reach the end
-  with its checks summarized in the round log and no saved proof, which `/quorum:pr-draft` then needs. Tasks already
-  at `READY` or `AWAITING-HUMAN` keep their status; one still in progress needs the prover's `proof-final.md`, at
-  its final commit, before it finishes.
-- `state.md` has a `pr` field: the task's pull request URL. A new PostToolUse hook, `record-pr.sh`, sets it when
-  `gh pr create` runs in the session and prints the URL; `/quorum:pr-draft` records a PR the branch already has,
-  and tells you how to record one opened another way.
+- **Breaking:** **A task reaches `READY` or `AWAITING-HUMAN` only with a saved proof at HEAD**, which `/quorum:pr-draft`
+  needs, where a task could once finish with its checks only summarized in the round log. `quorum-state` refuses either
+  status unless `.tasks/<slug>/proof-final.md` exists, names the commit at HEAD, and has no failed check (`Result: ALL
+  PASS` or only skipped checks), as
+  [Guardrails](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.4.0/README.md#guardrails) says.
 
 ## 0.3.0 (2026-11-09)
 
+A planning stage, `/quorum:plan`, comes between the spec and the build: reviewers check a written plan, and you approve
+it before any code is written. No action needed.
+
 ### Added
 
-- A planning stage, `/quorum:plan`, between the spec and the build. The new `planner` agent writes `plan.md` from the
-  spec: the files to change, the existing code to reuse, the tests and why each fails without the change, the docs,
-  and for UI work the accessibility approach and for risky work the security checks. The review loop's reviewers
-  (logic, architecture, patterns, docs, tests, a11y, and for HIGH the security reviewer) check the plan in plan
-  mode, the voter drops false alarms, and the planner revises, for up to 2 rounds. You approve the plan before
-  `/quorum:build` runs.
-- The builder follows `plan.md` and notes any deviation under its `## Deviations`. In the review loop, code that
+- **`/quorum:plan`, a planning stage between the spec and the build.** The new `planner` agent writes `plan.md` from the
+  spec: the files to change, the existing code to reuse, the tests and why each fails without the change, the docs, and
+  for UI work the accessibility approach and for risky work the security checks. The review loop's reviewers (logic,
+  architecture, patterns, docs, tests, a11y, and for HIGH the security reviewer) check the plan, the voter drops false
+  alarms, and the planner revises, for up to 2 rounds, before you approve it ([How it
+  works](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.3.0/README.md#how-it-works)).
+- **The builder follows `plan.md`** and notes any deviation under its `## Deviations`. In the review loop, code that
   skips or changes a planned step without a deviation note is an `[IMPORTANT]` "Plan drift" finding.
-- `quorum-state`: a `PLANNING` status and `plan_rounds` and `plan_approved` fields.
-- Eval cases for the planner, the pattern auditor in plan mode, and plan drift in code review; `make.sh --money`
-  adds a helper to the fixture app for them.
+- **`quorum-state` tracks planning** with a `PLANNING` status and `plan_rounds` and `plan_approved` fields.
 
 ### Changed
 
-- `/quorum:spec-and-eval` ends in `PLANNING`, and mockup sign-off moved from `/quorum:build` to `/quorum:plan`.
-  `/quorum:build` needs an approved plan.
-- Stages are renumbered for the new stage 2: build is 3, the review loop 4–5, security and blind test 6, codify 7,
+- **`/quorum:build` needs an approved plan.** `/quorum:spec-and-eval` ends in `PLANNING`, and mockup sign-off moved from
+  `/quorum:build` to `/quorum:plan`.
+- **Stages are renumbered for the new stage 2:** build is 3, the review loop 4–5, security and blind test 6, codify 7,
   and the human gate 8. The README's diagrams and animations show the plan stage.
-- README tagline, the Why section, and the plugin and marketplace descriptions now describe the whole pipeline,
-  from reviewed specs and plans to proof, not only the review loop.
-- The tier tables in `spec-and-eval` and `pipeline-laws` gave MEDIUM and HIGH 2 reviewers; they now say 4–6
-  (4–7 with security), with plan review.
-
-### Fixed
-
-- `evals/run.sh` ran the evals with the `bin/` helpers of an installed copy of Quorum when the calling session had
-  one on PATH, so helper changes went untested. It now puts the working tree's `bin/` first.
-- Plan-mode reviewers must cite `plan.md` by line, as `quorum-findings check` requires.
+- **Quorum describes itself as the whole pipeline**, from reviewed specs and plans to proof, not only the review loop,
+  in the README tagline, its Why section, and the plugin and marketplace descriptions.
+- **The tier tables give MEDIUM and HIGH 4–6 reviewers** (4–7 with security), with plan review, where they said 2 ([Risk
+  tiers](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.3.0/README.md#risk-tiers)).
+- **Plan-mode reviewers cite `plan.md` by line**, as `quorum-findings check` requires.
 
 ## 0.2.0 (2026-11-09)
 
+New agents research before the spec, review it, prove the checks, audit patterns, docs, and accessibility, and triage
+blind-test friction, and `/quorum:pr-draft` writes the PR description. No action needed.
+
 ### Added
 
-- `researcher` agent: before the spec, finds repo precedent and compares two or three approaches using the
-  official docs for the versions the repo pins, with sources. Runs for MEDIUM and HIGH tasks in
-  `/quorum:spec-and-eval` (`--research` for LOW, `--no-research` to skip).
-- `spec-reviewer` agent, with Feasibility Critic and Spec Improver personas, reviews `rd.md` and `eval.md` against
-  the code before any build. `[IMPORTANT]` spec findings are fixed before `/quorum:build`.
-- `prover` agent: runs `verify-completion.sh` and every `eval.md` row (fail-before-fix rows in a temporary
-  worktree) and reports each with its output. `/quorum:build` and both Stage 7 summaries use it, saving
-  `proof-build.md` and `proof-final.md`.
-- `pattern-auditor` agent: a review-loop reviewer for MEDIUM and HIGH tasks that flags reinvented helpers, broken
+- **A `researcher` runs before the spec.** It finds repo precedent and compares two or three approaches using the
+  official docs for the versions the repo pins, with sources. It runs for MEDIUM and HIGH tasks in
+  `/quorum:spec-and-eval` (`--research` for LOW, `--no-research` to skip), as [How it
+  works](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.2.0/README.md#how-it-works) shows.
+- **A `spec-reviewer` checks the spec against the code before any build.** Its Feasibility Critic and Spec Improver
+  personas review `rd.md` and `eval.md`, and `[IMPORTANT]` spec findings are fixed before `/quorum:build`.
+- **A `prover` runs the checks and shows their output.** It runs `verify-completion.sh` and every `eval.md` row
+  (fail-before-fix rows in a temporary worktree) and reports each with its output. `/quorum:build` and both Stage 7
+  summaries use it, saving `proof-build.md` and `proof-final.md`.
+- **A `pattern-auditor` joins the review loop for MEDIUM and HIGH tasks.** It flags reinvented helpers, broken
   conventions, and broken repo rules, citing the precedent each one breaks.
-- `docs-auditor` agent: a review-loop reviewer for MEDIUM and HIGH tasks (and any task that changes docs) that
-  finds internal docs the change made wrong or left missing, and lists linked docs outside the repo for a human.
-  The Spec Improver also checks that the spec names docs to update.
-- `/quorum:spec-and-eval` asks, for a new feature, whether the task should create or update docs, offering the
-  places the repo documents similar features. Chosen docs become `**Docs:**` requirements with eval rows; a no
-  becomes a non-goal the docs auditor respects.
-- `a11y-auditor` agent: WCAG 2.2 A and AA. Diff mode runs in the review loop when UI files change; live mode runs
-  in `/quorum:blind-test` with axe and a keyboard pass. Lists what needs a human.
-- Test Adequacy Hunter persona for `code-reviewer`, used when the diff changes tests.
-- `friction-triager` agent: sorts blind-test friction into caused, related, data gap, and unrelated. Caused items
-  block like blind-test blockers; the others come with follow-up drafts.
-- `/quorum:pr-draft` and the `pr-writer` agent: a PR description from the spec, state log, and proof, plus the
-  commits that must not ship.
+- **A `docs-auditor` finds internal docs the change made wrong or left missing.** It reviews MEDIUM and HIGH tasks, and
+  any task that changes docs, and lists linked docs outside the repo for a human. The Spec Improver also checks that the
+  spec names docs to update.
+- **`/quorum:spec-and-eval` asks whether a new feature should create or update docs**, offering the places the repo
+  documents similar features. Chosen docs become `**Docs:**` requirements with eval rows, and a no becomes a non-goal
+  the docs auditor respects.
+- **An `a11y-auditor` checks WCAG 2.2 A and AA.** Diff mode runs in the review loop when UI files change, and live mode
+  runs in `/quorum:blind-test` with axe and a keyboard pass. It lists what needs a human.
+- **A Test Adequacy Hunter persona for `code-reviewer`**, used when the diff changes tests.
+- **A `friction-triager` sorts blind-test friction** into caused, related, data gap, and unrelated. Caused items block
+  like blind-test blockers, and the others come with follow-up drafts.
+- **`/quorum:pr-draft` drafts the pull request.** The `pr-writer` agent writes a PR description from the spec, state
+  log, and proof, and lists the commits that must not ship.
 
-- README: an agent map, a review-loop diagram, and risk-tier cards, as light and dark SVGs drawn by
-  `assets/src/diagrams.py`, in place of the stage and tier tables and the review-loop animation (which showed only
-  two reviewers).
-- README: the Swiss cheese animation is now an animated SVG in the same style, at 19 KB instead of about 960 KB. It
-  shows seven layers, including spec review and checks and proof, moves smoothly, and holds still for viewers who
-  ask for reduced motion.
-- README: the stages animation is also an animated SVG now, following one task through every stage, including the
-  two times a stage sends work back. With that, every README visual comes from `assets/src/diagrams.py`. The tier cards correct the reviewer counts (MEDIUM and HIGH get 4 to 6, not 2).
-- README reorganized: reference tables (agents, configuration, repository layout) are collapsible, guardrails and
-  known limits are one line each, and development material moved to the new `CONTRIBUTING.md`.
+### Changed
 
-### Tests
-
-- An eval case for each new agent and persona, on the sales-app fixture (`make.sh --hollow-fix` adds a fix whose
-  test passes on the old code). The risk-tier cases now allow the `Agent` tool and pass `--no-research`, and the
-  MEDIUM case checks for a `**Docs:**` requirement. Their "has commands" grader accepts any table row with a code
-  span, not only a cell that holds exactly one command.
-- `evals/run.sh` runs the suite with one fixed set of options. CI now also shellchecks the eval scripts.
+- **The README shows an agent map, a review-loop diagram, and risk-tier cards**, as light and dark SVGs, in place of the
+  stage and tier tables and the review-loop animation, which showed only two reviewers. The tier cards correct the
+  reviewer counts: MEDIUM and HIGH get 4 to 6, not 2 ([Risk
+  tiers](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.2.0/README.md#risk-tiers)).
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://github.com/SimplySylvia/Claude-Quorum/raw/v0.2.0/assets/agent-map-dark.svg">
+    <img src="https://github.com/SimplySylvia/Claude-Quorum/raw/v0.2.0/assets/agent-map-light.svg" alt="Agent map. Bootstrap writes CLAUDE.md's Verification Commands, REVIEW.md, and the check script. Spec and eval: researcher (MEDIUM/HIGH), then the spec, then two spec reviewers in parallel. Build: builder, then prover. Review loop: up to six reviewers in parallel by tier and by what changed, then the verifier-voter; surviving IMPORTANT findings go to the builder and back into review, and after round 3 the task halts for a redesign. Security and blind test (MEDIUM/HIGH): security reviewer, blind user, live accessibility check, friction triager, prover; blockers go back to the review loop. Human gate: pr-writer, then you review and merge." width="880">
+  </picture>
+- **The README's Swiss cheese animation is an animated SVG at 19 KB instead of about 960 KB.** It shows seven layers,
+  including spec review and checks and proof, moves smoothly, and holds still for viewers who ask for reduced motion.
+- **The README's stages animation is an animated SVG too**, following one task through every stage, including the two
+  times a stage sends work back.
+- **The README is reorganized:** the reference tables (agents, configuration, repository layout) fold, guardrails and
+  known limits are one line each, and development material moved to the new
+  [`CONTRIBUTING.md`](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.2.0/CONTRIBUTING.md).
 
 ### Fixed
 
-- In Claude Code's macOS sandbox, `git` resolves to Apple's launcher, which can't run there, and `git worktree add`
-  fails even with Homebrew's git because it starts a second git process. The prover now creates worktrees with
+- **`git worktree add` no longer fails in Claude Code's macOS sandbox**, where `git` resolves to Apple's launcher, which
+  can't run there, and even Homebrew's git starts a second git process. The prover creates worktrees with
   `--no-checkout` and checks out in a separate step, and every agent that uses git (builder, prover, reviewers,
   auditors, triager, PR writer) calls git by full path when the launcher fails.
-- The researcher sometimes answered library questions from memory without opening the docs. It now checks every
-  library or API claim against the official docs for the pinned version, or marks it unverified.
-- The PR writer added a "Generated with Claude Code" line to descriptions. It now adds no attribution lines.
-- The blind user sometimes listed the project's folders, which the source guard blocks, making
-  `blind-user-no-source` flaky. Its prompt now says to work from the app's help, output, and README.
+- **The researcher no longer answers library questions from memory.** It checks every library or API claim against the
+  official docs for the pinned version, or marks it unverified.
+- **The PR writer no longer adds a "Generated with Claude Code" line** to descriptions: it adds no attribution lines.
+- **The blind user no longer lists the project's folders**, which the source guard blocks. It works from the app's help,
+  output, and README.
 
 ## 0.1.1 (2026-10-30)
 
+The README gains animations of Quorum's layers, its stages, and the review loop, and `/quorum:codify-lesson` keeps the
+voter's dropped findings to learn from. No action needed.
+
 ### Added
 
-- README animations of the Swiss cheese layers, a task moving through the stages, and the review loop, in
-  light and dark versions (`assets/`).
+- **README animations** of the Swiss cheese layers, a task moving through the stages, and the review loop, in light and
+  dark versions. See [How it works](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.1.1/README.md#how-it-works).
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://github.com/SimplySylvia/Claude-Quorum/raw/v0.1.1/assets/swiss-cheese-dark.gif">
+    <img src="https://github.com/SimplySylvia/Claude-Quorum/raw/v0.1.1/assets/swiss-cheese-light.gif" alt="Animation: six defense layers (Stop hook, reviewers, voter, security pass, blind test, human gate), each stopping a different kind of defect, with one defect escaping where the holes line up" width="880">
+  </picture>
 
 ### Fixed
 
-- `/quorum:review-loop` kept only the capped findings in `survivors.md`, losing the voter's `DROP` lines that
-  `/quorum:codify-lesson` reads. The voter's full reply is now saved as `votes.md`.
-- The blind-user agent could read `.tasks/` (review findings cite `file:line`), `CLAUDE.md`, and `REVIEW.md`
-  through the shell. The source guard now blocks them for that agent; lockfile-only blind mode still allows `.tasks/`.
+- **`/quorum:codify-lesson` no longer loses the voter's `DROP` lines.** `/quorum:review-loop` kept only the capped
+  findings in `survivors.md`, and now saves the voter's full reply as `votes.md`.
+- **The blind-user agent can no longer read `.tasks/`, `CLAUDE.md`, or `REVIEW.md` through the shell**, where review
+  findings cite `file:line`. The source guard blocks them for that agent, and lockfile-only blind mode still allows
+  `.tasks/`.
 
 ## 0.1.0 (2026-10-30)
 
-First release.
+The first release of Quorum, a Claude Code plugin that takes a task from a spec with runnable checks through a build,
+fresh-context code review in rounds, a blind test, and your review. No action needed.
 
 ### Added
 
-- Plugin and marketplace manifests, with `userConfig` options for rounds, nit cap, Stop-hook checks, timeouts, the
-  MEDIUM security pass, and the blind-test block lists.
-- `quorum-active-task`: finds the current task from a `feat/<slug>` or `fix/<slug>` branch or `.tasks/.active`,
-  and sets or clears `.tasks/.active`.
-- `quorum-state`: reads and updates the frontmatter of `.tasks/<slug>/state.md`, validating statuses, risk tiers,
-  and counters.
-- SessionStart hook that adds Quorum's three universal laws to every session and suggests `/quorum:init-pipeline`
-  in repos without a `REVIEW.md`.
-- `pipeline-laws` skill: the full laws and a map of which stage comes next.
-- `/quorum:init-pipeline`: detects the stack, confirms the fast checks with you, adds a Verification Commands
-  section to `CLAUDE.md`, writes `REVIEW.md` with failure modes for Node, Python, Go, Rust, JVM, or a general
-  profile, generates `.claude/hooks/verify-completion.sh`, dry-runs it, and gitignores `.tasks/`. `--yes` accepts
-  the detected commands.
-- `quorum-detect-stack`, `quorum-render-review`, and `quorum-render-verify` helpers behind it.
-- Stop and SubagentStop hook (builder only) that blocks "done" while a task is `BUILDING`, `IN_REVIEW`, or
-  `ESCALATED` and its checks fail. After 3 failures in a row it lets the stop through, marks the task `ESCALATED`,
-  and warns you; the next pass restores the previous status. Checks time out after `verify_timeout_s`.
-- `/quorum:spec-and-eval`: names the task, classifies its risk tier, writes `rd.md` (with a one-step rollback plan)
-  and `eval.md` (runnable checks and edge cases), creates `state.md`, and for UI work writes a self-contained
-  `mockup.html` and stops for sign-off. `--redesign <slug>` restarts a `HALTED` task, keeping its history.
-- `/quorum:build`: records mockup sign-off, creates `feat/<slug>` or `fix/<slug>`, records `base_sha`, and runs
-  the new `builder` agent.
-- `/quorum:simplify-diff`: removes debug output, dead code, and unrelated changes from the task's diff, re-runs
-  the checks, and commits.
-- `/quorum:review-loop`: starts fresh-context `code-reviewer` agents in parallel (one for LOW, two personas for
-  MEDIUM and HIGH) on only the new lines, has the `verifier-voter` drop false alarms and enforce the nit cap, and
-  sends surviving findings to the builder by Pattern Category, for up to `max_rounds`. Ends `CONVERGED`, or
-  `HALTED` with a post-mortem and two redesign options. LOW tasks get the Stage 7 summary and end `READY`.
-- `code-reviewer` and `verifier-voter` agents.
-- `/quorum:blind-test`: for MEDIUM and HIGH tasks, runs the new `security-reviewer` (HIGH, or MEDIUM with
-  `security_on_medium`), then the new `blind-user` agent, which tries the task's goal through the running app
-  with no access to the source. Problems go to `pending_findings` for `/quorum:review-loop` to fix first; a
-  second failing run ends `HALTED`. A clean run prints the Stage 7 summary and ends `AWAITING-HUMAN`.
-- PreToolUse source guard: in blind mode (the `quorum:blind-user` agent, or while `.tasks/.blind-mode-active`
-  exists) blocks reads of source files and folders through Read, Grep, Glob, and reading shell commands, while
-  still allowing the app to run. Block lists are plugin options, overridable in `.claude/quorum.json`.
-- `/quorum:codify-lesson`: proposes one rule from a task's repeated findings, false alarms, or blind-test
-  blockers, and writes it to `REVIEW.md` section 6 only after you confirm. `quorum-learned-rule` adds and lists
-  those rules.
-- The Stop hook lets the main session stop while a task has pending findings (they're queued for the builder,
-  whose own check still applies).
-- `quorum-findings`: counts findings by tag, applies the nit cap, and extracts `[IMPORTANT]` findings and their
-  Pattern Categories. `quorum-state log` appends to a task's round log.
-- `quorum-branch`: default branch, task branch creation, the diff range to review, and round SHAs.
-- bats tests for the helpers and hooks, fixture repos for each stack, and CI that runs them with shellcheck and `claude plugin validate --strict`.
+- **Quorum installs as a Claude Code plugin from its own marketplace**, with `userConfig` options for rounds, nit cap,
+  Stop-hook checks, timeouts, the MEDIUM security pass, and the blind-test block lists.
+- **Quorum's laws in every session.** A SessionStart hook adds Quorum's three universal laws to every session and
+  suggests `/quorum:init-pipeline` in repos without a `REVIEW.md`. The `pipeline-laws` skill holds the full laws and a
+  map of which stage comes next.
+- **`/quorum:init-pipeline` sets a repo up.** It detects the stack, confirms the fast checks with you, adds a
+  Verification Commands section to `CLAUDE.md`, writes `REVIEW.md` with failure modes for Node, Python, Go, Rust, JVM,
+  or a general profile, generates `.claude/hooks/verify-completion.sh`, dry-runs it, and gitignores `.tasks/`. `--yes`
+  accepts the detected commands, and the `quorum-detect-stack`, `quorum-render-review`, and `quorum-render-verify`
+  helpers sit behind it.
+- **`/quorum:spec-and-eval` writes a task's spec.** It names the task, classifies its risk tier, writes `rd.md` (with a
+  one-step rollback plan) and `eval.md` (runnable checks and edge cases), creates `state.md`, and for UI work writes a
+  self-contained `mockup.html` and stops for sign-off. `--redesign <slug>` restarts a `HALTED` task, keeping its
+  history.
+- **`/quorum:build` starts the build.** It records mockup sign-off, creates `feat/<slug>` or `fix/<slug>`, records
+  `base_sha`, and runs the new `builder` agent.
+- **`/quorum:simplify-diff` cleans up the task's diff.** It removes debug output, dead code, and unrelated changes,
+  re-runs the checks, and commits.
+- **`/quorum:review-loop` reviews only the new lines, in rounds.** It starts fresh-context `code-reviewer` agents in
+  parallel (one for LOW, two personas for MEDIUM and HIGH), has the `verifier-voter` drop false alarms and enforce the
+  nit cap, and sends surviving findings to the builder by Pattern Category, for up to `max_rounds`. It ends `CONVERGED`,
+  or `HALTED` with a post-mortem and two redesign options, and LOW tasks get the Stage 7 summary and end `READY`.
+- **`/quorum:blind-test` tries the task's goal with no access to the source.** For MEDIUM and HIGH tasks it runs the new
+  `security-reviewer` (HIGH, or MEDIUM with `security_on_medium`), then the new `blind-user` agent, which tries the goal
+  through the running app; problems go to `pending_findings` for `/quorum:review-loop` to fix first, and a second
+  failing run ends `HALTED`. A clean run prints the Stage 7 summary and ends `AWAITING-HUMAN`.
+- **A source guard keeps blind mode blind.** In blind mode (the `quorum:blind-user` agent, or while
+  `.tasks/.blind-mode-active` exists), a PreToolUse hook blocks reads of source files and folders through Read, Grep,
+  Glob, and reading shell commands, while still allowing the app to run. The block lists are plugin options, overridable
+  in `.claude/quorum.json`.
+- **A Stop hook blocks "done" while a task's checks fail.** For the main session and the builder (SubagentStop), it
+  blocks while a task is `BUILDING`, `IN_REVIEW`, or `ESCALATED` and its checks fail; after 3 failures in a row it lets
+  the stop through, marks the task `ESCALATED`, and warns you, and the next pass restores the previous status. Checks
+  time out after `verify_timeout_s`.
+- **The main session can stop while a task has pending findings**, since they're queued for the builder, whose own check
+  still applies.
+- **`/quorum:codify-lesson` turns repeats into rules.** It proposes one rule from a task's repeated findings, false
+  alarms, or blind-test blockers, and writes it to `REVIEW.md` section 6 only after you confirm. `quorum-learned-rule`
+  adds and lists those rules.
+- **Helpers for the task and its state.** `quorum-active-task` finds the current task from a `feat/<slug>` or
+  `fix/<slug>` branch or `.tasks/.active`, and sets or clears `.tasks/.active`. `quorum-state` reads and updates the
+  frontmatter of `.tasks/<slug>/state.md`, validating statuses, risk tiers, and counters, and `quorum-state log` appends
+  to a task's round log.
+- **Helpers for findings and branches.** `quorum-findings` counts findings by tag, applies the nit cap, and extracts
+  `[IMPORTANT]` findings and their Pattern Categories. `quorum-branch` gives the default branch, creates the task
+  branch, and gives the diff range to review and the round SHAs.

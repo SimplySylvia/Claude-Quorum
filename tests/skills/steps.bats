@@ -96,6 +96,45 @@ reports_sites() {
   awk '/^\*\*Reports\.\*\*/ { f = 1 } f && /^[[:space:]]*$/ { f = 0 } !f' "$REPO_ROOT/$1"
 }
 
+# The prompt in file $1 holding anchor $2: from that line to the next blank one, `>` and indentation dropped,
+# joined with single spaces, cut from the anchor to the first $3 after it ($3 empty: to the end; not found: empty).
+prompt_at() {
+  awk -v a="$2" 'index($0, a) { f = 1 } f && /^[[:space:]>]*$/ { exit } f' "$REPO_ROOT/$1" \
+    | sed 's/^[[:space:]>]*//' | tr '\n' ' ' | tr -s ' ' | awk -v a="$2" -v e="$3" \
+      '{ s = substr($0, index($0, a)); if (e != "") { i = index(s, e); s = i ? substr(s, 1, i - 1) : "" } print s }'
+}
+
+@test "every step that starts an agent applying the test rule names its file" {
+  # One row per prompt that starts a planner, builder, code reviewer, voter or spec reviewer: the file, an anchor
+  # that occurs once in it, where the prompt ends if not at a blank line, and the form of the rule's path there.
+  while IFS='|' read -r f anchor end form; do
+    [ -n "$f" ] || continue
+    [ "$(grep -cF -- "$anchor" "$REPO_ROOT/$f")" -eq 1 ] || {
+      echo "$f: the anchor isn't there exactly once: $anchor"; return 1; }
+    p=$(prompt_at "$f" "$anchor" "$end")
+    [ -n "$p" ] || { echo "$f: no prompt at: $anchor"; return 1; }
+    [[ "$p" == *"$form"* ]] || { echo "$f: the prompt at '$anchor' doesn't name $form"; return 1; }
+  done <<'PROMPTS'
+skills/spec-and-eval/steps.md|Review `.tasks/<slug>/rd.md` and `.tasks/<slug>/eval.md` before any||<plugin root>/skills/pipeline-laws/tests.md
+skills/plan/steps.md|Write the implementation plan in the template below||<plugin root>/skills/pipeline-laws/tests.md
+skills/plan/steps.md|If it reports an `ERROR`,|Report file:|<plugin root>/skills/pipeline-laws/tests.md
+skills/plan/steps.md|Whenever you start the planner to revise the plan|(`plan_rounds` from|<plugin root>/skills/pipeline-laws/tests.md
+skills/plan/steps.md|Review the implementation plan `.tasks/<slug>/plan.md` before||<plugin root>/skills/pipeline-laws/tests.md
+skills/plan/steps.md|Candidate findings on the plan:||<plugin root>/skills/pipeline-laws/tests.md
+skills/build/steps.md|Build task `<slug>` from its approved plan.||<plugin root>/skills/pipeline-laws/tests.md
+skills/build/steps.md|Build task `<slug>` from its spec; it's on the fast path||<plugin root>/skills/pipeline-laws/tests.md
+skills/build/steps.md|Build step K of task `<slug>`'s approved plan||<plugin root>/skills/pipeline-laws/tests.md
+skills/review-loop/steps.md|Review the diff range `<RANGE>`||<plugin root>/skills/pipeline-laws/tests.md
+skills/review-loop/steps.md|Candidate findings: `.tasks/<slug>/review/round-<N>/in-scope.md`||<plugin root>/skills/pipeline-laws/tests.md
+skills/review-loop/steps.md|Fix the `[IMPORTANT]` findings in `<findings file>`||<plugin root>/skills/pipeline-laws/tests.md
+skills/review-loop/steps.md|The builder disputes these kept findings||<plugin root>/skills/pipeline-laws/tests.md
+skills/review-loop/steps.md|say exactly what stops you|when it hands back|<plugin root>/skills/pipeline-laws/tests.md
+skills/review/SKILL.md|Standalone review. Persona: <persona>.||${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/tests.md
+skills/review/SKILL.md|Standalone review. Candidate findings:||${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/tests.md
+skills/review/SKILL.md|Standalone review, `<id>`. Fix the||${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/tests.md
+PROMPTS
+}
+
 @test "each of the nine files that save a report names its Report file" {
   # One line per save site: the file, then the line its step must hold.
   while IFS='|' read -r f want; do
@@ -213,6 +252,22 @@ SITES
     spec-reviewer planner; do
     grep -qF 'on the line after' "$REPO_ROOT/agents/$a.md" || { echo "agents/$a.md doesn't say on the line after"; return 1; }
     ! grep -n 'at the top' "$REPO_ROOT/agents/$a.md" || { echo "agents/$a.md still says at the top"; return 1; }
+  done
+}
+
+@test "the five agents that apply the test rule hold the same fallback paragraph" {
+  # One paragraph copied on purpose, so one test that the copies match (the shared test rule's rule 2).
+  paragraph_of() { awk '/^<!-- test-rule -->$/ { p = 1; next } /^<!-- \/test-rule -->$/ { exit } p' "$1"; }
+  first=$(paragraph_of "$REPO_ROOT/agents/builder.md")
+  for a in builder planner code-reviewer verifier-voter spec-reviewer; do
+    f="$REPO_ROOT/agents/$a.md"
+    [ "$(grep -c '^<!-- test-rule -->$' "$f")" -eq 1 ] || { echo "agents/$a.md has no single opening marker"; return 1; }
+    [ "$(grep -c '^<!-- /test-rule -->$' "$f")" -eq 1 ] || { echo "agents/$a.md has no single closing marker"; return 1; }
+    p=$(paragraph_of "$f")
+    [ -n "$p" ] || { echo "agents/$a.md has an empty fallback paragraph"; return 1; }
+    [ "$p" = "$first" ] || { echo "agents/$a.md words the fallback paragraph differently"; return 1; }
+    [ "$(printf '%s\n' "$p" | grep -c 'skills/pipeline-laws/tests\.md')" -eq 1 ] || {
+      echo "agents/$a.md's fallback paragraph doesn't name the rule's path once"; return 1; }
   done
 }
 
@@ -500,6 +555,9 @@ skills/map/SKILL.md|review|.tasks/map-<slug>/tasks-review/round-<N>/votes.md'
     done
   done
 }
+
+# The five kinds of risky logic: a value the shared test rule and the reference guide must share, on one line.
+RISKY_KINDS='a branch, a loop, a parser, money, security'
 
 # One section of a file: from the line that starts with $2 to the line before the next "## " heading.
 section() {
@@ -868,9 +926,13 @@ bullet() {
     [ "$(printf '%s\n' "$checklist" | grep -c "^- \*\*$name")" -eq 1 ] \
       || { echo "the Build checklist doesn't have one bullet that starts: - **$name"; return 1; }
   done
-  # The five kinds of risky logic, together on one line.
-  printf '%s\n' "$checklist" | grep -qF 'a branch, a loop, a parser, money, security' \
-    || { echo "the Build checklist doesn't list the five kinds of risky logic on one line"; return 1; }
+  # The five kinds of risky logic, on one line, once in each shared file, and only pointed to from the builder.
+  [ "$(grep -cF "$RISKY_KINDS" "$REPO_ROOT/skills/pipeline-laws/tests.md")" -eq 1 ] \
+    || { echo "skills/pipeline-laws/tests.md doesn't list the five kinds of risky logic on one line, once"; return 1; }
+  [ "$(grep -cF "$RISKY_KINDS" "$REPO_ROOT/guides/reference.md")" -eq 1 ] \
+    || { echo "guides/reference.md doesn't list the five kinds of risky logic on one line, once"; return 1; }
+  [ "$(grep -cF "$RISKY_KINDS" "$agent")" -eq 0 ] \
+    || { echo "agents/builder.md lists the five kinds of risky logic instead of pointing to the test rule"; return 1; }
   # The reply names what was not checked, before the open questions.
   items=$(section agents/builder.md '## Your final reply')
   not=$(printf '%s\n' "$items" | grep -n -m1 -E '^[0-9]+\. \*\*Not verified:\*\*' | cut -d: -f1)
@@ -934,10 +996,15 @@ persona() {
     [[ "$cell" == *"$word"* ]] \
       || { echo "skills/review-loop/steps.md: the Test Adequacy Hunter's When cell doesn't hold: $word"; return 1; }
   done
-  # Each persona's own bullet: the five kinds and the Pattern Category are in both.
+  # The five kinds of risky logic, on one line, once in each shared file, and only pointed to from the code reviewer.
   hunter=$(persona 'Test Adequacy Hunter')
-  [ "$(printf '%s\n' "$hunter" | grep -c -F 'a branch, a loop, a parser, money, security')" -eq 1 ] \
-    || { echo "agents/code-reviewer.md: the Test Adequacy Hunter doesn't list the five kinds of risky logic on one line, once"; return 1; }
+  [ "$(grep -cF "$RISKY_KINDS" "$REPO_ROOT/skills/pipeline-laws/tests.md")" -eq 1 ] \
+    || { echo "skills/pipeline-laws/tests.md doesn't list the five kinds of risky logic on one line, once"; return 1; }
+  [ "$(grep -cF "$RISKY_KINDS" "$REPO_ROOT/guides/reference.md")" -eq 1 ] \
+    || { echo "guides/reference.md doesn't list the five kinds of risky logic on one line, once"; return 1; }
+  [ "$(grep -cF "$RISKY_KINDS" "$REPO_ROOT/agents/code-reviewer.md")" -eq 0 ] \
+    || { echo "agents/code-reviewer.md lists the five kinds of risky logic instead of pointing to the test rule"; return 1; }
+  # The Pattern Category, once in each persona's own bullet.
   [ "$(printf '%s\n' "$hunter" | grep -c -F 'Risky logic without a test')" -eq 1 ] \
     || { echo "agents/code-reviewer.md: the Test Adequacy Hunter doesn't have one line with the Pattern Category: Risky logic without a test"; return 1; }
   [ "$(persona 'Logic & Edge-Case Hunter' | grep -c -F 'Risky logic without a test')" -eq 1 ] \

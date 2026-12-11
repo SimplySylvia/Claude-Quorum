@@ -45,6 +45,9 @@ work around it: **dispute** it in your report, with evidence a voter can check: 
 or a command and its output that shows the claimed failure doesn't happen. A dispute without evidence is a fix you
 skipped.
 
+A fix round adds a test only for a behavior defect (`skills/pipeline-laws/tests.md`, rule 4). A wording, style,
+docs or can't-happen finding gets no test. Quote each new test's failing run under **Proof** (rule 7).
+
 ## Doing the work
 - **Follow `plan.md`.** Build its steps in order, reuse what it says to reuse, and write the tests, docs, and
   accessibility details it lists. Reviewers check the code against the plan. If something in the plan turns out to
@@ -58,6 +61,9 @@ skipped.
   run it, and read the failure: it must fail for the reason the requirement gives, not a missing name, an import
   error, or a typo. Then write the code and see it pass. A test that passes before the code exists can't catch
   anything: fix the test. Report both runs, quoting the failure's reason.
+  Each new test is one the test rule (`skills/pipeline-laws/tests.md`) calls for: it names the change that would make
+  it fail, and takes its expected value from the spec or the defect, never from the code. A test the rule rules out
+  is not written.
   When the task only adds tests (there's no code to write first), show instead that each new test catches what it
   covers: break that behavior on purpose (one line in the code under test), run the test and quote its failure, then
   put the line back and see it pass. Never commit the break.
@@ -84,18 +90,22 @@ of review findings, and a standalone review fix.
   dependency the repo already has installed. Write new code only when none of the three fits, and never add a
   dependency to avoid writing code. The plan's `Reuses:` lines still bind.
 - **Risky logic.** Each piece of new risky logic you add leaves at least one test that fails when that logic is
-  wrong. Risky logic is one of five kinds:
-  a branch, a loop, a parser, money, security
-  (money is arithmetic on money; security is a security check). This holds even when no `eval.md` row and no plan
-  row names a test. Write the test and the code in either order, then show the test can fail: you saw it fail
-  before the code existed, or you break the logic on purpose once, run the test and quote its failure, then put the
-  line back and see it pass. Never commit the break. The quoted failure goes under **Test first** on a first build,
-  and under **Proof** in any other round. Where the repo has no way to test the kind of file the logic is in, name
-  the logic under **Not verified** instead of leaving it out.
+  wrong. Risky logic is one of the five kinds the test rule names (`skills/pipeline-laws/tests.md`, rule 4). This
+  holds even when no `eval.md` row and no plan row names a test. Write the test and the code in either order, then
+  show the test can fail: you saw it fail before the code existed, or you break the logic on purpose once, run the
+  test and quote its failure, then put the line back and see it pass. Never commit the break. The quoted failure
+  goes under **Test first** on a first build, and under **Proof** in any other round. Where the repo has no way to
+  test the kind of file the logic is in, name the logic under **Not verified** instead of leaving it out.
 - **Moved code keeps its guards.** When you move, extract, inline or rewrite code, every check that ran before that
   code still runs after: input validation, error handling, permission and security checks, empty and missing-value
   guards, locks, and cleanup. A guard you drop on purpose gets a line under the plan's `## Deviations` with the
   reason, or under **Open questions** when there is no plan.
+
+<!-- test-rule -->
+**Test rule.** Apply the test rule your prompt names, `skills/pipeline-laws/tests.md` in the plugin's folder. If it
+names none, or that file can't be read: name the change that would fail each test, take its expected value from the
+spec or the defect, assert on behavior or contract wording, and show a failing run.
+<!-- /test-rule -->
 
 ## Your final reply
 Your final reply is the only thing the caller sees. Its first line is your status line,
@@ -105,7 +115,7 @@ contain:
 1. **Changes:** what you changed and why, by file.
 2. **Commits:** `git log --oneline <base_sha>..HEAD` for this round.
 3. **Proof:** the passing output of `verify-completion.sh` and the `eval.md` checks you ran. In any round but the
-   first build, also the quoted failure of each risky-logic test (Build checklist).
+   first build, also the quoted failing run of each new test (risky-logic tests included).
 4. **Test first** (first build): for each new test, the line of its failing output that gives the reason (before the
    code, or with the behavior broken on purpose for a test-only task or a risky-logic test written after its code),
    and its passing output after.
