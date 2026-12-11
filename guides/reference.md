@@ -1181,7 +1181,8 @@ the active voice, and no semicolons. **Plain** text applies three of them: the a
 list for three or more steps or conditions, and no stacked hedges or marketing adjectives. A list in the file
 decides the mode, not who reads the text:
 
-- Plain covers the plan's prose outside its steps, the single researcher's report, and the PR description.
+- Plain covers the plan's prose outside its steps, the single researcher's report, and the PR description. Where a
+  repo has a PR template or a PR style, those win over Plain.
 - Everything else is Strict. Review findings are Strict.
 
 **What it never touches.**
@@ -1189,7 +1190,8 @@ decides the mode, not who reads the text:
 - Code and commit messages.
 - Docs, help text and comments written into the user's repo. These follow that repo's own style.
 - Text an agent copies: a kept finding stays in the reviewers' words, and the friction triager quotes friction as
-  the blind user wrote it.
+  the blind user wrote it. The exception is the lines the verifier-voter writes itself: a rewritten Mechanism line,
+  its own `Confidence:` line, a merged finding, and a changed tag. Those lines are Strict and keep rules 1 to 4.
 - Quorum's own prompts.
 
 **Who applies it.** Every agent applies it, and every step that starts an agent names the file in its prompt. The
