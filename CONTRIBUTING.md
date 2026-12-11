@@ -9,15 +9,32 @@ Hooks read JSON on stdin, so tests feed fixture hook input and check the exit co
 ```bash
 bats -r tests/                                # every hook, bin/ helper, and the stage steps
 assets/src/run-bats.sh -r tests/              # bats in parallel when GNU parallel is installed
+assets/src/run-bats.sh --per-file tests/      # each file as its own bats, CPU-count at a time; no GNU parallel needed
+assets/src/run-bats.sh --changed              # only the test files your change can affect (see below)
 shellcheck hooks/*.sh bin/* libexec/* evals/run.sh evals/_fixture/make.sh evals/*/scaffold.sh assets/src/*.sh
 assets/src/validate-strict.sh .               # claude plugin validate --strict; warnings fail but the bin/ one
 claude plugin test .                          # the dashboard's tests in tests/dashboard/, against the engine
 ```
 
-CI runs all four on every pull request and every push to `main`: bats and shellcheck on Linux and on macOS (system
-bash 3.2). A Windows job, on the same two events, runs `tests/bin/quorum-branch.bats`, `tests/bin/worktrees.bats`,
-`tests/bin/worktree-link.bats` and `tests/hooks/worktrees.bats` under Git Bash in both link modes: the default one,
-where `ln -s` copies a folder and a junction is made in its place, and native symlinks.
+CI runs all four on every pull request and every push to `main`. The whole bats suite runs on Linux, on macOS
+(system bash 3.2) and on Windows under Git Bash, each split into parts that run as jobs side by side
+(`assets/src/run-bats.sh --per-file --shard K/N tests/`: 3 parts each on Linux and macOS, 10 on Windows, where each
+process start costs far more). `--shard` balances the parts by each file's seconds in `tests/timings.tsv`; when a
+file gets much slower or faster, or a new one is added, refresh it from a full run with
+`assets/src/run-bats.sh --per-file -j 4 tests/ | assets/src/run-bats.sh --timings > tests/timings.tsv`. A stale table
+only makes the parts less even. The Windows parts run in the default link mode, where `ln -s` copies a folder and a
+junction is made in its place; one more Windows job runs `tests/bin/quorum-branch.bats`, `tests/bin/worktrees.bats`,
+`tests/bin/worktree-link.bats` and `tests/hooks/worktrees.bats` with native symlinks.
+
+**While you work, run only what your change can affect.** Each test here runs Quorum's scripts end to end, and each
+script starts many processes, so a test takes from about a second (Linux) to tens of seconds (Windows), and the whole
+suite takes many minutes even on Linux. `assets/src/run-bats.sh --changed` runs, CPU-count at a time, only the test
+files that name a file changed since your branch left `origin/main` (committed, uncommitted or untracked; `--base
+REF` for another branch), or name a script that runs or sources one, so a change to `libexec/git-probe.sh` reaches the
+tests of every script that uses it. `--list` prints the files without running them. A change to one hook or one
+`bin/` script typically runs one to three files, in seconds to a few minutes; a change to a core script such as
+`bin/quorum-state` or a `libexec/` library runs most of the suite, as it should. It matches names, not behaviour, so
+leave the whole suite to CI before you merge.
 
 `hooks/save-report.sh` runs on `SubagentStop` for the file the last `Report file:` line of an agent's prompt names,
 under `.tasks/`, which the agent Writes itself. It takes one of three branches: it keeps a file changed after the
@@ -29,8 +46,8 @@ transcript's start with `START`. A step that starts an agent whose report is kep
 waits up to 10 seconds for it, then checks it with `quorum-report-check`.
 
 **Windows note.** Run the checks under Git Bash, with `shellcheck` and `jq` installed and on its `PATH`, and with
-Bats from npm at the version CI's Windows job pins (`npm install -g bats@1.13.0`). One command runs the four files
-that job runs, in its order:
+Bats from npm at the version CI's Windows jobs pin (`npm install -g bats@1.13.0`). One command runs the four worktree
+files, in the order CI's native-symlink job runs them:
 `bats tests/bin/quorum-branch.bats tests/bin/worktrees.bats tests/bin/worktree-link.bats tests/hooks/worktrees.bats`.
 In the default link mode `ln -s` copies, so two of the 103 tests are skipped ("ln -s copies here", one in
 `tests/bin/worktree-link.bats` and one in `tests/bin/worktrees.bats`). A good run exits 0. With its output piped or
@@ -52,12 +69,28 @@ repeat points at the machine, not your change: in the second run above one test 
 once, and the file then passed alone three times in a row. A run that was interrupted can be finished the same way,
 one file at a time.
 
-Every bats file was run once under Git Bash in the default link mode, on one machine, on 2026-11-25: 400 tests in 39
-files. Eight files outside the job had a failing test in that count, so take them as failing on Windows:
-`tests/assets/dashboard-demo.bats`, `tests/assets/run-bats.bats`, `tests/bin/quorum-active-task.bats`,
-`tests/bin/quorum-files.bats`, `tests/bin/quorum-render-review.bats`, `tests/bin/quorum-state.bats`,
-`tests/hooks/protect-checks.bats` and `tests/hooks/stop-verify.bats`. The remaining 27 files passed locally under
-Git Bash on that date and are not run on Windows by CI.
+**The whole suite on Windows.** Run it through `assets/src/run-bats.sh`, not `bats` itself. npm's `bats` launcher
+starts Bats from a `C:\` path, and from there Bats 1.13 starts a subshell for every command it traces, which made
+each test several times slower; `run-bats.sh` runs npm's Bats script with Git Bash's own `bash` instead. GNU
+parallel isn't in Git Bash, so `bats --jobs` isn't either: `assets/src/run-bats.sh --per-file tests/` runs the files
+side by side, one `bats` each, prints a line as each file ends and then every failing test. The whole suite is slow
+there: each process start costs about 30 to 60 ms under Git Bash against about 1 ms on Linux, the scripts and tests
+start thousands, and more files at once help less than the CPU count suggests (on one 16-CPU machine, 14
+copies of one file at once took 3.2 times as long as one). The times in `tests/timings.tsv`, from 4 files at a time
+on that machine, add up to about 2.5 hours. Use `--changed` locally and leave the whole suite to CI.
+
+Every test runs on Windows, but a few steps whose case can't arise there. Each is behind a probe in
+`tests/helpers.bash` that names why, and runs on macOS and Linux: `on_windows` for a `\`, `"`, tab or newline in a
+file name, which NTFS can't hold; `ln_links` for a symlink, which Git Bash's `ln -s` makes only with the right to
+(Developer Mode, and `MSYS=winsymlinks:nativestrict`), and copies otherwise; `git_filemode` for an exec bit, which Git
+for Windows doesn't track. A read-only folder and an unreadable file do run there: `deny_write` and `deny_read` use
+`chmod` where it works and deny entries in the file's ACL (through `icacls`) where it doesn't. The one whole test
+skipped there is all about a newline in a folder name; others skip, as anywhere, when headless Chrome or another
+tool is missing.
+
+Under Git Bash, `jq.exe` ends each line it prints with CRLF unless given `--binary`, and a POSIX path holding a `'`
+reaches a native program unconverted. So a script that reads `jq -r` output takes `--binary` where the `jq` accepts
+it (as `hooks/save-report.sh` does; tests have `jqb`), and one that hands a native tool a file gives it on stdin.
 
 `.gitattributes` keeps every text file LF on every platform,
 whatever `core.autocrlf` says, because `shellcheck` and `claude plugin validate` reject CRLF. The vendored libraries
