@@ -4,6 +4,16 @@ All notable changes to this plugin. Versions match `version` in `.claude-plugin/
 installed copy, run `claude plugin marketplace update quorum`, then `claude plugin update quorum@quorum`, and restart
 Claude Code.
 
+## 0.15.1 (2026-12-10)
+
+On Windows, the dashboard of a session working in a task's worktree shows that task again. No action needed.
+
+### Fixed
+
+- **On Windows, the dashboard of a session inside a task's worktree shows that task.** Git for Windows names a
+  worktree's git dir as `C:/…`, which the dashboard took for a relative path, so it found neither the task's branch
+  nor the main working tree's `.tasks/`, and showed "No active Quorum task".
+
 ## 0.15.0 (2026-12-10)
 
 A run can now end by merging the task into your local default branch, side-by-side tasks warn about the files they
