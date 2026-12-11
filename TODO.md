@@ -219,6 +219,13 @@ anywhere.
 - **claude.ai and the bin/ folder.** Claude Code 2.1.337's `plugin validate` warns that claude.ai refuses a plugin
   with files in `bin/`, though Claude Code loads it. CI's validate step lets that one warning through. To publish on
   claude.ai, move the helpers out of `bin/` and call them by path from every skill, agent and hook.
+- **Evals for the shared writing rule.** `skills/pipeline-laws/writing.md` has no graded eval yet. The cases make real
+  model calls, so they run on the Mac with `evals/run.sh --case <name> --runs 3`. Add three cases, each graded on
+  what the agent writes, never on pinned wording:
+  - a kept hedge: the pr-writer keeps "may have failed" or "not verified" at its strength;
+  - a verbatim identifier with the finding format intact: the code-reviewer keeps a path or name as written, and its
+    finding head and body labels still parse;
+  - one meaning per term: the friction-triager or the prover uses "check" and "row" with the glossary's meanings.
 
 ## 11. Deep research: what's left
 
