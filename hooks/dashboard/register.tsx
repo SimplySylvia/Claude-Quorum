@@ -16,8 +16,8 @@ import type { EngineInterface, Register, Timer } from 'claude-code'
 import type { Blind, ChangedFile, Check, FileList, Findings, FindingsView, MapReview, MapTask, MapTaskRun, MapTicket, MapView, Now, OtherTask, PlanNote, PlanView, PullRequest, QuorumAgent, Review, Reviewer, Round, RoundKept, RunMarker, Section, Snapshot, Stage } from '../../types'
 import {
   GLYPH, ROLE_LABEL, STAGES, branchFromHead, isStaleProof, packedRef, checksNoteFromLog, isPrStage, isReportedPass, parsePr, prDetail, prFromUrl, prNext, count, countFindings, countRequirements, evalRows, expectedProof, isHookActive, joinChecks, parseSpec, requirementState, list, nextStep, parseBlind,
-  parseFrontmatter, parseProof, reviewer, roleOf, roundReviewers, scalar, slugFromHead, spendOf, modelMismatches, choiceLabel, normalizePath, isFinished, countPlanSteps, parsePlanSteps, SLICE_AT, stageFor, stages, tokenCount,
-  nextCommand, openByDefault, problemsOf, splitTicket, ago, isReviewId, isReviewRunning, latestRun, liveReview, shortRange, plural, voterNext, parseFileList, stepProgress, buildingStep, editPath, unmetNote, unmetNow, unmetWords, checksRow, blindSummary, whoseMove, isStuck,
+  parseFrontmatter, parseProof, reviewer, roleOf, roundReviewers, scalar, slugFromHead, spendOf, modelMismatches, choiceLabel, isFinished, countPlanSteps, parsePlanSteps, SLICE_AT, stageFor, stages, tokenCount,
+  nextCommand, openByDefault, problemsOf, splitTicket, ago, isReviewId, isReviewRunning, latestRun, liveReview, shortRange, plural, voterNext, parseFileList, stepProgress, buildingStep, editPath, absPath, unmetNote, unmetNow, unmetWords, checksRow, blindSummary, whoseMove, isStuck,
   sessionsNote,
 } from './task'
 import { awaitingFrom, awaitingOf, cellWidth, changeHeader, cutEnd, confidenceRow, footprint, glue, iconsOn, isBigTree, isEditShown, markText, markWords, roundKept, runEnds, slashes, stepFindings, stepRows, trackFindings, treeHeader, treeRows, wrap } from './tree'
@@ -186,13 +186,14 @@ const REVIEW_FILES = ['logic.md', 'architecture.md', 'patterns.md', 'docs.md', '
 const readOr = ($: EngineInterface, path: string) => $.fs.read(path).catch(() => null)
 
 // The session's git dir, and the root whose .tasks/ it uses (bin/quorum-active-task --root): for a linked worktree,
-// whose .git is a file naming its git dir and whose commondir leads to the main one, the main working tree.
+// whose .git is a file naming its git dir and whose commondir leads to the main one, the main working tree. Git for
+// Windows names the git dir as `C:/…`, which is absolute too.
 async function gitPaths($: EngineInterface, root: string): Promise<{ gitdir: string; tasksRoot: string; isLinked: boolean }> {
   const pointer = /^gitdir:\s*(.+)$/m.exec((await readOr($, `${root}/.git`)) ?? '')?.[1]?.trim()
   if (!pointer) return { gitdir: `${root}/.git`, tasksRoot: root, isLinked: false }
-  const gitdir = pointer.startsWith('/') ? pointer : normalizePath(`${root}/${pointer}`)
+  const gitdir = absPath(pointer, root)
   const common = ((await readOr($, `${gitdir}/commondir`)) ?? '').trim()
-  const main = common ? normalizePath(common.startsWith('/') ? common : `${gitdir}/${common}`) : ''
+  const main = common ? absPath(common, gitdir) : ''
   return main.endsWith('/.git') ? { gitdir, tasksRoot: main.slice(0, -'/.git'.length), isLinked: true } : { gitdir, tasksRoot: root, isLinked: false }
 }
 

@@ -482,16 +482,21 @@ export function normalizePath(path: string): string {
   return `/${out.join('/')}`
 }
 
+// `p` as an absolute path, joined to `base` when it's relative. Either slash reads as `/`, and `.` and `..` are
+// resolved in the POSIX and the `X:/` form (a `..` past the top stops there).
+export function absPath(p: string, base: string): string {
+  const s = slashes(p)
+  const joined = s.startsWith('/') || /^[A-Za-z]:\//.test(s) ? s : `${slashes(base)}/${s}`
+  return /^[A-Za-z]:\//.test(joined) ? `${joined.slice(0, 2)}${normalizePath(joined.slice(2))}` : normalizePath(joined)
+}
+
 // The repo-relative path an Edit, Write or NotebookEdit changed, or null when it is outside the task. Either slash
 // reads as `/`; a relative path is joined to the session's cwd; `.` and `..` are resolved in the POSIX and the
 // `X:/` form (a `..` past the top stops there), which repoPath leaves alone. Null when the path is a root itself,
 // under none of them, or under .tasks/.
 export function editPath(raw: string, cwd: string, roots: string[]): string | null {
   const isAbs = (p: string) => p.startsWith('/') || /^[A-Za-z]:\//.test(p)
-  const p = slashes(raw)
-  const joined = isAbs(p) ? p : `${slashes(cwd)}/${p}`
-  const abs = /^[A-Za-z]:\//.test(joined) ? `${joined.slice(0, 2)}${normalizePath(joined.slice(2))}` : normalizePath(joined)
-  const rel = repoPath(abs, roots)
+  const rel = repoPath(absPath(raw, cwd), roots)
   return rel === '' || isAbs(rel) || rel.startsWith('.tasks/') ? null : rel
 }
 
