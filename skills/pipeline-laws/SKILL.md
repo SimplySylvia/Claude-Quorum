@@ -88,3 +88,9 @@ run with `--models`, asks again.
 
 `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/tests.md` is the test rule. Every stage that writes, plans, asks for or
 judges a test applies it: which tests to write, what each must show, and which tests are not written.
+
+## Writing
+
+`${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/writing.md` is the writing rule. Every agent applies it to the text it
+writes. Every step that starts an agent names it, apart from the blind user's. The blind user applies the fallback
+paragraph in its agent file.
