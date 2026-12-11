@@ -137,7 +137,8 @@ stop_key() {
   printf 'VERIFY %s\n' "$VERIFY" >>"$keyf"
   printf '%s\n' "$VERIFY" >>"$keyf.paths"
   kgit hash-object --no-filters --stdin-paths <"$keyf.paths" >>"$keyf" 2>/dev/null || return 1
-  t=$(jq -r .version "$HERE/../.claude-plugin/plugin.json" 2>/dev/null) || return 1
+  # On stdin: under Git Bash a path holding a ' (a user folder's, say) reaches jq.exe unconverted.
+  t=$(jq -r .version < "$HERE/../.claude-plugin/plugin.json" 2>/dev/null) || return 1
   printf 'KTREE %s\ntimeout %s\nversion %s\n' "$KTREE" "$timeout_s" "$t" >>"$keyf" || return 1
   t=$(kgit hash-object --stdin <"$keyf" 2>/dev/null) && [ -n "$t" ] || return 1
   printf '%s\n' "$t"

@@ -55,8 +55,9 @@ CODE=${TASK_CODE:-$ROOT}
 dirs=${CLAUDE_PLUGIN_OPTION_BLIND_BLOCK_DIRS:-src,app,lib,packages,Source,Content}
 exts=${CLAUDE_PLUGIN_OPTION_BLIND_BLOCK_EXTS:-ts,tsx,js,jsx,py,rs,go,cpp,h,java,kt,rb}
 if [ -f "$ROOT/.claude/quorum.json" ]; then
-  d=$(jq -r '.blind_block_dirs // empty' "$ROOT/.claude/quorum.json" 2>/dev/null); [ -z "$d" ] || dirs=$d
-  e=$(jq -r '.blind_block_exts // empty' "$ROOT/.claude/quorum.json" 2>/dev/null); [ -z "$e" ] || exts=$e
+  # On stdin, not as an argument: under Git Bash a path holding a ' reaches jq.exe unconverted, which it can't open.
+  d=$(jq -r '.blind_block_dirs // empty' < "$ROOT/.claude/quorum.json" 2>/dev/null); [ -z "$d" ] || dirs=$d
+  e=$(jq -r '.blind_block_exts // empty' < "$ROOT/.claude/quorum.json" 2>/dev/null); [ -z "$e" ] || exts=$e
 fi
 
 block() {

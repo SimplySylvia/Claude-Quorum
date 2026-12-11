@@ -39,7 +39,9 @@ protected_extras() {
   local raw=$1 more="" all g rc=0 old_ifs=$IFS
   case "$raw" in \$\{*) raw="" ;; esac
   if [ -f "$2" ]; then
-    if ! more=$(jq -r '.protected_paths // empty' "$2" 2>/dev/null); then more=""; rc=2; fi
+    # On stdin, not as an argument: under Git Bash a path holding a ' reaches jq.exe unconverted, as /c/..., which it
+    # can't open.
+    if ! more=$(jq -r '.protected_paths // empty' < "$2" 2>/dev/null); then more=""; rc=2; fi
   fi
   all="$raw,$more"
   set -f; IFS=$', \t\n\r'

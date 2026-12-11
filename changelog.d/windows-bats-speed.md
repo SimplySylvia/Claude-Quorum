@@ -35,3 +35,10 @@
 - **`quorum-render-review --from-detect` finds the stack's profile on Windows.** It read the stack names with
   `jq -r`, which under Windows ended each with `\r`, so no profile matched and the script stopped with "unknown
   profile". It passes `--binary` to that `jq` the same way.
+- **A `quorum.json` or `plugin.json` under a path holding a `'` is read on Windows.** Under Git Bash such a path
+  reached `jq.exe` unconverted, as `/c/...`, which it can't open, so the protect-checks hook silently dropped the
+  `protected_paths` from `quorum.json`, the blind-test block hook its `blind_block_dirs` and `blind_block_exts`,
+  and the stop hook couldn't read the plugin's version. They now give jq the file on stdin.
+- **`quorum-files record` counts a file Windows won't let it read as `bin`.** It asked `[ -r ]`, which under Git Bash
+  reads the mode bits and not the ACL, so git then failed on the file and the whole list was dropped. It now opens
+  the file to find out.

@@ -151,8 +151,9 @@ if [ "$base" != - ]; then
     # as 1 line; git diff --no-index can't count a link to a directory, so no link goes through it.
     if [ -L "$CODE/$p" ]; then printf '%s\tA\t1\t0\t-\t1\n' "$p"; continue; fi
     [ -f "$CODE/$p" ] || continue
-    # A file this user can't read has no line count git can give; it's counted as bin, like a binary file.
-    if [ ! -r "$CODE/$p" ]; then printf '%s\tA\tbin\tbin\t-\t1\n' "$p"; continue; fi
+    # A file this user can't read has no line count git can give; it's counted as bin, like a binary file. Opened to
+    # find out, not [ -r ]: under Git Bash that reads the mode bits, not the ACL that denies the read.
+    if ! { : < "$CODE/$p"; } 2>/dev/null; then printf '%s\tA\tbin\tbin\t-\t1\n' "$p"; continue; fi
     # The -z record is the rename form: "ADDED<TAB>REMOVED<TAB>", then /dev/null, then the path.
     s=0; git -C "$CODE" diff --no-index --no-ext-diff --numstat -z -- /dev/null "$p" > "$scratch/one" 2>/dev/null || s=$?
     [ "$s" -le 1 ] || skip "$fail"
