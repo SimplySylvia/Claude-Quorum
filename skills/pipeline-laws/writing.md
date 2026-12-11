@@ -37,8 +37,10 @@ Sources).
    - text an agent copies. A kept finding stays in the reviewers' words. The exception is the lines the
      verifier-voter writes itself: a rewritten Mechanism line, its own `Confidence:` line, a merged finding, and a
      changed tag. Those lines are Strict and keep rules 1–4. Rule 1 binds them to what the voter checked in the
-     code, not to the reviewer's wording or confidence. The friction triager quotes friction as the blind user
-     wrote it.
+     code, not to the reviewer's wording or confidence. So the voter's check can change a hedge in those lines.
+     For example, a reviewer writes "may have failed". The voter sees the failure in the code and writes "failed".
+     A voter that cannot confirm the failure keeps "may have failed". The friction triager quotes friction as the
+     blind user wrote it.
    - Quorum's own prompts. An agent quotes a prompt as it is, even where the prompt uses a word that the glossary
      gives another meaning.
 6. **Two modes, decided by list.** **Strict** text applies all six style limits of rule 7, and **Plain** text

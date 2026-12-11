@@ -1192,6 +1192,9 @@ decides the mode, not who reads the text:
 - Text an agent copies: a kept finding stays in the reviewers' words, and the friction triager quotes friction as
   the blind user wrote it. The exception is the lines the verifier-voter writes itself: a rewritten Mechanism line,
   its own `Confidence:` line, a merged finding, and a changed tag. Those lines are Strict and keep rules 1 to 4.
+  Rule 1 binds them to what the voter checked in the code, not to the reviewer's wording or confidence. So a
+  reviewer's "may have failed" becomes "failed" when the voter sees the failure in the code, and stays "may have
+  failed" when the voter cannot confirm it.
 - Quorum's own prompts.
 
 **Who applies it.** Every agent applies it, and every step that starts an agent names the file in its prompt. The
