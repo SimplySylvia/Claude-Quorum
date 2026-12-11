@@ -34,7 +34,7 @@ set -uo pipefail
 # are guides/reference.md's quorum-ticket paragraph.
 
 die() { echo "quorum-ticket: $*" >&2; exit 2; }
-HERE=$(cd "$(dirname "$0")" && pwd)
+case $0 in */*) HERE=$(cd "${0%/*}" && pwd) ;; *) HERE=$(pwd) ;; esac  # dirname "$0", without a dirname process
 
 # The defs the programs share. strip is a local def, since jq 1.6 has no builtin for it. clean drops the ranges
 # guides/reference.md lists and keeps tab, newline and every other codepoint, so no other visible character is removed.
@@ -192,6 +192,11 @@ case "${1:-}" in
     exit 0 ;;
 esac
 command -v jq >/dev/null 2>&1 || die "needs jq"
+# jq gets --binary, which keeps LF line ends on Windows (jq.exe writes CRLF without it), only when the jq on PATH
+# accepts it (macOS's /usr/bin/jq doesn't), as hooks/save-report.sh does.
+binary=
+if jq --binary -n empty >/dev/null 2>&1; then binary=--binary; fi
+jqb() { jq ${binary:+"$binary"} "$@"; }
 
 task=""
 if [ "${1:-}" = "--task" ]; then task=${2:-}; [ -n "$task" ] || die "--task needs a slug"; shift 2; fi
@@ -205,7 +210,7 @@ case "${1:-}" in
     ROOT=$("$HERE/quorum-active-task" --root)
     DIR="$ROOT/.tasks/$task"
     [ -d "$DIR" ] || die "no task folder .tasks/$task in the repo root"
-    out=$(jq -Rrs --arg date "$(date -u +%Y-%m-%d)" "$JQ_LIB $SAVE_JQ")
+    out=$(jqb -Rrs --arg date "$(date -u +%Y-%m-%d)" "$JQ_LIB $SAVE_JQ")
     rc=$?
     if [ "$rc" -ne 0 ]; then
       [ "$rc" -eq 2 ] && exit 2
@@ -244,7 +249,7 @@ case "${1:-}" in
     json=$(gh api -H 'Accept: application/vnd.github.full+json' "$path") || exit 1
     printf '%s' "$json" | jq -e 'type == "object" and has("pull_request")' >/dev/null 2>&1 \
       && die "$ref is a pull request, not an issue"
-    out=$(printf '%s' "$json" | jq -r "$JQ_LIB $GH_JSON_JQ") || exit 1
+    out=$(printf '%s' "$json" | jqb -r "$JQ_LIB $GH_JSON_JQ") || exit 1
     past=${out%%$'\n'*}
     printf '%s\n' "${out#*$'\n'}"
     if [ "$past" -gt 0 ]; then echo "quorum-ticket: $past criteria past AC30 not printed" >&2; fi

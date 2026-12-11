@@ -15,7 +15,12 @@ setup() {
 teardown() { cleanup_repo; }
 
 edit() { jq -n --arg t "${2:-Edit}" --arg p "$1" '{hook_event_name: "PreToolUse", tool_name: $t, tool_input: {file_path: $p}}' | "$HOOKS/protect-checks.sh"; }
-bash_cmd() { jq -n --arg c "$1" '{hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: {command: $c}}' | "$HOOKS/protect-checks.sh"; }
+# MSYS2_ARG_CONV_EXCL: Git Bash would otherwise rewrite a command holding /word (as "$BIN"/quorum-state) into a
+# Windows path on its way to jq.exe, so the hook would get a command no session sends.
+bash_cmd() {
+  MSYS2_ARG_CONV_EXCL='*' jq -n --arg c "$1" \
+    '{hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: {command: $c}}' | "$HOOKS/protect-checks.sh"
+}
 # aw AGENT PATH [SESSION] [CONTENT]: AGENT's Write of PATH, from the current folder, in SESSION (default s1).
 aw() {
   jq -n --arg a "$1" --arg p "$2" --arg s "${3:-s1}" --arg c "${4:-x}" \
@@ -341,7 +346,8 @@ aw() {
 }
 
 @test "a root with a space and quotes still blocks an edit to the check script" {
-  R="$BATS_TEST_TMPDIR/a b'c\"d"
+  # NTFS holds no " in a name: on Windows the root holds the space and the ' alone.
+  if on_windows; then R="$BATS_TEST_TMPDIR/a b'c"; else R="$BATS_TEST_TMPDIR/a b'c\"d"; fi
   mkdir -p "$R"; cd "$R"
   git init -q -b main
   git -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m init

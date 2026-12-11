@@ -86,16 +86,27 @@ no_temp() {
   start_build
   printf 'x\n' > ok.txt
   mkdir dir; echo d > dir/d.txt; git add dir/d.txt; git commit -q -m dir
-  ln -s dir dirlink; ln -s nowhere dangling
-  printf 'secret\n' > unreadable.txt; chmod 000 unreadable.txt
+  # The links need ln -s to make one: where it copies (Git Bash without the right to make symlinks), there is no
+  # untracked link to count, and only the unreadable file is checked.
+  links=no
+  if ln_links; then ln -s dir dirlink; ln -s nowhere dangling; links=yes; fi
+  # As root, or as an elevated Windows administrator, the file stays readable and counts its one line.
+  printf 'secret\n' > unreadable.txt
+  if deny_read unreadable.txt; then counts='bin bin'; else counts='1 0'; fi
 
   run --separate-stderr record
+  allow_read unreadable.txt
   [ "$status" -eq 0 ]; [ -z "$stderr" ]
   [ "$(row ok.txt)" = "$(want A 1 0 ok.txt - - -)" ]
-  [ "$(row dangling)" = "$(want A 1 0 dangling - - -)" ]
-  [ "$(row dirlink)" = "$(want A 1 0 dirlink - - -)" ]
-  [ "$(row unreadable.txt)" = "$(want A bin bin unreadable.txt - - -)" ]
-  [ "$(paths)" = "dangling dir/d.txt dirlink ok.txt unreadable.txt " ]
+  # shellcheck disable=SC2086  # two fields
+  [ "$(row unreadable.txt)" = "$(want A $counts unreadable.txt - - -)" ]
+  if [ "$links" = yes ]; then
+    [ "$(row dangling)" = "$(want A 1 0 dangling - - -)" ]
+    [ "$(row dirlink)" = "$(want A 1 0 dirlink - - -)" ]
+    [ "$(paths)" = "dangling dir/d.txt dirlink ok.txt unreadable.txt " ]
+  else
+    [ "$(paths)" = "dir/d.txt ok.txt unreadable.txt " ]
+  fi
 }
 
 @test "record diffs against the merge-base, so a rebase adds no upstream files" {
@@ -262,12 +273,13 @@ MD
   kept
   qs clear worktree
 
-  # The task folder can't be written.
-  chmod a-w "$WORK/.tasks/demo"
-  run --separate-stderr record
-  chmod u+w "$WORK/.tasks/demo"
-  [ "$status" -eq 0 ]; [ "${#stderr_lines[@]}" -eq 1 ]
-  kept
+  # The task folder can't be written (where it can be made so: not as root or an elevated Windows administrator).
+  if deny_write "$WORK/.tasks/demo"; then
+    run --separate-stderr record
+    allow_write "$WORK/.tasks/demo"
+    [ "$status" -eq 0 ]; [ "${#stderr_lines[@]}" -eq 1 ]
+    kept
+  fi
 
   run "$BIN/quorum-files" frobnicate; [ "$status" -ne 0 ]
   run "$BIN/quorum-files" record --task '../x'; [ "$status" -ne 0 ]
@@ -282,13 +294,18 @@ MD
   [ "$status" -eq 0 ]; [ -z "$stderr" ]
   [ "$(wc -l < "$LIST" | tr -d ' ')" = 1 ]
 
-  # A space and unicode, committed and untracked; a tab, committed, and a newline, untracked.
+  # A space and unicode, committed and untracked; a tab, committed, and a newline, untracked, which record leaves out
+  # with one stderr line. NTFS holds no tab or newline in a name, so on Windows those two paths can't exist.
   mkdir docs; echo n > "docs/café notes.md"; commit "docs/café notes.md"
   echo n > "naïve file.txt"
-  tab=$(printf 'tab\there.txt'); nl=$(printf 'new\nline.txt')
-  echo t > "$tab"; commit "$tab"; echo l > "$nl"
+  warned=0
+  if ! on_windows; then
+    tab=$(printf 'tab\there.txt'); nl=$(printf 'new\nline.txt')
+    echo t > "$tab"; commit "$tab"; echo l > "$nl"
+    warned=1
+  fi
   run --separate-stderr record
-  [ "$status" -eq 0 ]; [ "${#stderr_lines[@]}" -eq 1 ]
+  [ "$status" -eq 0 ]; [ "${#stderr_lines[@]}" -eq "$warned" ]
   [ "$(row "docs/café notes.md")" = "$(want A 1 0 "docs/café notes.md" - - -)" ]
   [ "$(row "naïve file.txt")" = "$(want A 1 0 "naïve file.txt" - - -)" ]
   [ "$(paths)" = "docs/café notes.md naïve file.txt " ]

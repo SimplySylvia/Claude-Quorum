@@ -25,7 +25,7 @@
 set -euo pipefail
 
 die() { echo "quorum-run: $*" >&2; exit 2; }
-HERE=$(cd "$(dirname "$0")" && pwd)
+case $0 in */*) HERE=$(cd "${0%/*}" && pwd) ;; *) HERE=$(pwd) ;; esac  # dirname "$0", without a dirname process
 valid_session() { printf '%s' "$1" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9_-]*$'; }
 DIR="$("$HERE/quorum-active-task" --main)/.tasks/.run-sessions"
 

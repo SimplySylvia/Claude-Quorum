@@ -220,8 +220,9 @@ function world(on: On, files: Record<string, string>, root = '/repo', mtimes: Re
   // Paths are relative to `root`, or absolute (a worktree's session reads the main working tree's .tasks/).
   const abs = (path: string) => (path.startsWith('/') ? path : `${root}/${path}`)
   // The path the engine asked for, in the POSIX form `files` is keyed by: on Windows it resolves `/repo/x` to
-  // `C:\repo\x` before a hook sees it.
-  const posix = (path: string) => path.replace(/^[A-Za-z]:(?=[\\/])/, '').replace(/\\/g, '/')
+  // `C:\repo\x` before a hook sees it, and elsewhere it takes a `C:/repo/x` a hook names (Git for Windows' form) as
+  // relative, `<cwd>/C:/repo/x`, so everything up to the drive goes.
+  const posix = (path: string) => path.replace(/^(?:.*[\\/])?[A-Za-z]:(?=[\\/])/, '').replace(/\\/g, '/')
   const file = (path: string) => Object.entries(files).find(([k]) => abs(k) === path)?.[1]
   const mtime = (path: string) => Object.entries(mtimes).find(([k]) => abs(k) === path)?.[1] ?? 1
   // The entries directly under `dir`, from the paths beneath it.

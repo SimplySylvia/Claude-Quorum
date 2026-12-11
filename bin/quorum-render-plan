@@ -40,7 +40,11 @@
 # Bash 3.2 compatible.
 set -euo pipefail
 
-HERE=$(cd "$(dirname "$0")" && pwd)
+case $0 in */*) HERE=$(cd "${0%/*}" && pwd) ;; *) HERE=$(pwd) ;; esac  # dirname "$0", without a dirname process
+# Probed once here and exported, so quorum-active-task and quorum-state, run below, don't each run git --version.
+# shellcheck source=libexec/git-probe.sh
+. "$HERE/../libexec/git-probe.sh"
+quorum_git_probe
 PLUGIN=$(cd "$HERE/.." && pwd)
 TEMPLATES="$PLUGIN/skills/plan/templates"
 SLUG_RE='^[A-Za-z0-9][A-Za-z0-9._-]*$'
@@ -91,13 +95,24 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+# The active task, the root and the code from one `quorum-active-task --all` (each process costs tens of milliseconds
+# under Git Bash); when it fails (a path holding a newline), from the separate modes, as before.
+if all=$("$HERE/quorum-active-task" --all 2>/dev/null); then
+  { IFS= read -r active; IFS= read -r ROOT; IFS= read -r code; } <<EOF
+$all
+EOF
+else
+  active=$("$HERE/quorum-active-task" 2>/dev/null) || active=''
+  ROOT=$("$HERE/quorum-active-task" --root)
+  code=$("$HERE/quorum-active-task" --code 2>/dev/null) || code=''
+fi
 if [ -z "$task" ]; then
-  task=$("$HERE/quorum-active-task" 2>/dev/null) ||
+  task=$active
+  [ -n "$task" ] ||
     { say "no active task (pass --task SLUG, or run it on a feat/<slug> or fix/<slug> branch)"; exit 2; }
 fi
 [[ $task =~ $SLUG_RE ]] || { say "invalid slug: $task"; exit 2; }
 
-ROOT=$("$HERE/quorum-active-task" --root)
 # ${ROOT%/}: run from /, or with a CLAUDE_PROJECT_DIR ending in /, the path has one slash.
 DIR="${ROOT%/}/.tasks/$task"
 STALE="$DIR/plan.html"
@@ -107,6 +122,7 @@ tmp=''
 cleanup() {
   local rc=$?
   if [ -n "$tmp" ]; then rm -f "$tmp"; fi
+  if [ -n "${hdir:-}" ]; then rm -rf "$hdir"; fi
   if [ "$rc" -ne 0 ] && [ -z "$out" ]; then
     rm -f "$STALE" 2>/dev/null || say "could not remove $STALE"
   fi
@@ -132,21 +148,28 @@ for l in $HL_LANGS; do HL_FILES+=("$HL/$l.min.js"); done
 for f in "$TEMPLATE" "$PURIFY" "$MARKED" "${HL_FILES[@]}" "$PLAN_MD" "$PAGE_JS"; do
   [ -f "$f" ] || fail "missing $f"
 done
-# An inlined file must not end its own script element early, nor open one.
-for f in "$PLAN_MD" "$PAGE_JS" "$PURIFY" "$MARKED" "${HL_FILES[@]}"; do
-  if LC_ALL=C grep -Eqi '</script' "$f"; then fail "$f contains </script"; fi
-  if LC_ALL=C grep -Eqi '<script' "$f"; then fail "$f contains <script"; fi
-done
+# An inlined file must not end its own script element early, nor open one. One grep looks at them all; only when it
+# finds one does the loop name the first file and what it holds.
+if LC_ALL=C grep -Eqi '</?script' "$PLAN_MD" "$PAGE_JS" "$PURIFY" "$MARKED" "${HL_FILES[@]}"; then
+  for f in "$PLAN_MD" "$PAGE_JS" "$PURIFY" "$MARKED" "${HL_FILES[@]}"; do
+    if LC_ALL=C grep -Eqi '</script' "$f"; then fail "$f contains </script"; fi
+    if LC_ALL=C grep -Eqi '<script' "$f"; then fail "$f contains <script"; fi
+  done
+fi
 
 # The highlighter's ES files hold an export statement, which a classic script can't, so each is wrapped. HL_AWK, in
 # mode core or lang (with lang its name), drops the file's trailing whitespace and blank lines, requires it to end
 # with exactly one final export (core: export{<name> as default}; lang: export default hljsGrammar;) and takes that
 # export off, refuses any other line holding an import or export statement (not the keyword strings the grammars
 # list), and prints the file as one piece: const hljs=(()=>{<core>;return <name>})(); or
-# hljs.registerLanguage("<lang>",(()=>{<file>;return hljsGrammar})());. Exit 3: a core without one final export; 4:
-# a language without one; 5: another import or export statement.
+# hljs.registerLanguage("<lang>",(()=>{<file>;return hljsGrammar})());. It reads the core and then each language
+# file in one pass (one process, not ten), with langs their names in that order, and prints the pieces one after
+# another. A refused file ends it with exit code*16+i, i the file's place (1 for the core) and code 3: a core without
+# one final export; 4: a language without one; 5: another import or export statement.
 # shellcheck disable=SC2016  # awk's $0, for awk to expand
 HL_AWK='
+  BEGIN { nl = split(langs, L, " ") }
+  FNR == 1 && NR > 1 { wrap() }
   { line[++n] = $0 }
   # last(re): line k, the last line holding more than whitespace, ends with a match of re not after a name character.
   function last(re,   t) {
@@ -154,69 +177,102 @@ HL_AWK='
     while (t == "" && k > 1) { k--; t = line[k]; sub(/[[:space:]]+$/, "", t) }
     return match(t, re) && (RSTART == 1 || substr(t, RSTART - 1, 1) !~ /[A-Za-z0-9_$]/)
   }
-  END {
-    if (mode == "core") { end_re = "export[{][A-Za-z_$][A-Za-z0-9_$]* as default[}];$"; no_end = 3 }
+  # wrap: the file just read (the f-th) as one piece, or exit code*16+f. An exit in a main rule still runs END, which
+  # then wraps nothing more.
+  function wrap(   i, id, pre, post) {
+    f++
+    if (f == 1) { end_re = "export[{][A-Za-z_$][A-Za-z0-9_$]* as default[}];$"; no_end = 3 }
     else { end_re = "export default hljsGrammar;$"; no_end = 4 }
-    if (n == 0 || !last(end_re)) exit no_end
+    if (n == 0 || !last(end_re)) { refused = 1; exit no_end * 16 + f }
     n = k; sub(/[[:space:]]+$/, "", line[n])
     id = substr(line[n], RSTART + 7, RLENGTH - 20)
     line[n] = substr(line[n], 1, RSTART - 1)
-    if (last(end_re)) exit no_end
-    for (i = 1; i <= n; i++) if (line[i] ~ /(^|[;}])[[:space:]]*(import|export)[[:space:]{*]/) exit 5
-    if (mode == "core") { pre = "const hljs=(()=>{"; post = ";return " id "})();" }
-    else { pre = "hljs.registerLanguage(\"" lang "\",(()=>{"; post = ";return hljsGrammar})());" }
+    if (last(end_re)) { refused = 1; exit no_end * 16 + f }
+    for (i = 1; i <= n; i++)
+      if (line[i] ~ /(^|[;}])[[:space:]]*(import|export)[[:space:]{*]/) { refused = 1; exit 5 * 16 + f }
+    if (f == 1) { pre = "const hljs=(()=>{"; post = ";return " id "})();" }
+    else { pre = "hljs.registerLanguage(\"" L[f - 1] "\",(()=>{"; post = ";return hljsGrammar})());" }
     for (i = 1; i <= n; i++) print (i == 1 ? pre : "") line[i] (i == n ? post : "")
-  }'
-hl=''
-# hl_piece MODE LANG FILE: FILE wrapped by HL_AWK, added to hl on its own line, or a refusal naming FILE.
-hl_piece() {
-  local piece rc=0
-  piece=$(LC_ALL=C awk -v mode="$1" -v lang="$2" "$HL_AWK" "$3") || rc=$?
-  case "$rc" in
-    0) ;;
-    3) fail "$3 doesn't end with one export{<name> as default};" ;;
-    4) fail "$3 doesn't end with one export default hljsGrammar;" ;;
-    5) fail "$3 has an import or export statement before its final export" ;;
-    *) fail "can't read $3" ;;
+    n = 0
+  }
+  END { if (NR > 0 && !refused) wrap() }'
+# An empty file never reaches awk's per-file rules, and an unreadable one stops it, so both are refused here first,
+# with the words a one-file run gave them.
+for f in "${HL_FILES[@]}"; do
+  [ -r "$f" ] || fail "can't read $f"
+  if [ ! -s "$f" ]; then
+    if [ "$f" = "$HL/core.min.js" ]; then fail "$f doesn't end with one export{<name> as default};"; fi
+    fail "$f doesn't end with one export default hljsGrammar;"
+  fi
+done
+rc=0
+hl=$(LC_ALL=C awk -v langs="$HL_LANGS" "$HL_AWK" "${HL_FILES[@]}") || rc=$?
+if [ "$rc" -ne 0 ]; then
+  f=${HL_FILES[$((rc % 16 - 1))]:-}
+  case "$((rc / 16))" in
+    3) fail "$f doesn't end with one export{<name> as default};" ;;
+    4) fail "$f doesn't end with one export default hljsGrammar;" ;;
+    5) fail "$f has an import or export statement before its final export" ;;
+    *) fail "can't read the highlighter files" ;;
   esac
-  hl=${hl:+$hl$'\n'}$piece
-}
-hl_piece core '' "$HL/core.min.js"
-for l in $HL_LANGS; do hl_piece lang "$l" "$HL/$l.min.js"; done
+fi
 # The wrap adds no tag, but the script it makes is checked as the files were.
 if LC_ALL=C grep -Eqi '</script' <<< "$hl"; then fail "the wrapped highlighter contains </script"; fi
 if LC_ALL=C grep -Eqi '<script' <<< "$hl"; then fail "the wrapped highlighter contains <script"; fi
 
-# sha256_b64: the base64 sha256 of stdin.
+# sha256_files FILE...: one line per FILE, in order, starting with its hex sha256: openssl dgst -r, shasum or
+# sha256sum, whichever is there first. All three take several files in one run, so the five hashes below cost one
+# process, not two each.
 if command -v openssl >/dev/null 2>&1; then
-  sha256_b64() { openssl dgst -sha256 -binary | openssl base64 -A; }
+  sha256_files() { openssl dgst -sha256 -r "$@"; }
+elif command -v shasum >/dev/null 2>&1; then
+  sha256_files() { shasum -a 256 "$@"; }
+elif command -v sha256sum >/dev/null 2>&1; then
+  sha256_files() { sha256sum "$@"; }
 else
-  if command -v shasum >/dev/null 2>&1; then
-    sha256_hex() { shasum -a 256 | cut -c 1-64; }
-  elif command -v sha256sum >/dev/null 2>&1; then
-    sha256_hex() { sha256sum | cut -c 1-64; }
-  else
-    fail "no sha256 tool (openssl, shasum or sha256sum)"
-  fi
-  # shellcheck disable=SC2059  # the escapes are the format, built from hex digits only
-  sha256_b64() { printf "$(sha256_hex | sed 's/../\\x&/g')" | base64 | tr -d '\n'; }
+  fail "no sha256 tool (openssl, shasum or sha256sum)"
 fi
+# HEX2B64_AWK: each line's first 64 characters, a hex sha256, as base64.
+# shellcheck disable=SC2016  # awk's $0, for awk to expand
+HEX2B64_AWK='
+  BEGIN { b64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"; hex = "0123456789abcdef" }
+  {
+    h = tolower(substr($0, 1, 64))
+    if (h !~ /^[0-9a-f]+$/ || length(h) != 64) exit 1
+    for (i = 0; i < 32; i++)
+      byte[i] = (index(hex, substr(h, 2 * i + 1, 1)) - 1) * 16 + index(hex, substr(h, 2 * i + 2, 1)) - 1
+    out = ""
+    for (i = 0; i < 32; i += 3) {
+      v = byte[i] * 65536 + (i + 1 < 32 ? byte[i + 1] * 256 : 0) + (i + 2 < 32 ? byte[i + 2] : 0)
+      out = out substr(b64, int(v / 262144) % 64 + 1, 1) substr(b64, int(v / 4096) % 64 + 1, 1)
+      out = out (i + 1 < 32 ? substr(b64, int(v / 64) % 64 + 1, 1) : "=")
+      out = out (i + 2 < 32 ? substr(b64, v % 64 + 1, 1) : "=")
+    }
+    print out
+  }'
 
 # The template's parts around its marker lines, each alone on its line: part 1 up to the CSP marker, part 2 up to
-# <style>, part 3 the CSS, part 4 from </style> to the scripts marker, part 5 the rest. Each part is printed as is.
+# <style>, part 3 the CSS, part 4 from </style> to the scripts marker, part 5 the rest. Each part is kept as is, every
+# line with its newline. One awk pass prints the five, each ended by a \001 byte (a template holding one is refused),
+# then how many parts it reached: 5 when every marker is there.
 # shellcheck disable=SC2016  # awk's $0, for awk to expand
 PARTS_AWK='
+  index($0, "\001") { soh = 1 }
   { t = $0; sub(/^[ \t]+/, "", t); sub(/[ \t\r]+$/, "", t) }
   p == 1 && t == "<!-- quorum:csp -->" { p = 2; next }
   p == 2 && t == "<style>" { p = 3; next }
   p == 3 && t == "</style>" { p = 4; next }
   p == 4 && t == "<!-- quorum:scripts -->" { p = 5; next }
-  p == want { print }
-  END { if (want == 0) print p }'
-part() { awk -v p=1 -v want="$1" "$PARTS_AWK" "$TEMPLATE"; }
-[ "$(part 0)" = 5 ] || fail "$TEMPLATE lacks its marker lines (quorum:csp, <style>, </style>, quorum:scripts)"
+  { part[p] = part[p] $0 "\n" }
+  END { for (i = 1; i <= 5; i++) printf "%s%c", part[i], 1; print (soh ? "soh" : p) }'
+part1='' part2='' part3='' part4='' part5='' parts=''
+{ IFS= read -r -d $'\001' part1; IFS= read -r -d $'\001' part2; IFS= read -r -d $'\001' part3
+  IFS= read -r -d $'\001' part4; IFS= read -r -d $'\001' part5; IFS= read -r parts; } < <(awk -v p=1 "$PARTS_AWK" "$TEMPLATE") || true
+[ "$parts" != soh ] || fail "$TEMPLATE holds a \\001 byte"
+[ "$parts" = 5 ] || fail "$TEMPLATE lacks its marker lines (quorum:csp, <style>, </style>, quorum:scripts)"
 
-css=$(part 3)
+# The CSS without its trailing newlines, as $(...) gave it: in one step, not one copy of the CSS per newline.
+css=${part3%"${part3##*[!$'\n']}"}
 
 # state.md's reads: quorum-state get exits 1 without state.md, which must not end the script.
 rounds=$("$HERE/quorum-state" --task "$task" --root "$ROOT" get plan_rounds 2>/dev/null) || rounds=''
@@ -225,7 +281,6 @@ case "$rounds" in
   *) current=$((10#$rounds)) ;;
 esac
 worktree=$("$HERE/quorum-state" --task "$task" --root "$ROOT" get worktree 2>/dev/null) || worktree=''
-code=$("$HERE/quorum-active-task" --code 2>/dev/null) || code=''
 
 # ticketUrl: ticket.md's first `- **URL:** ` line before its first `## ` line, trimmed, when it is an https URL of at
 # most 2,048 bytes; else empty (null in the data).
@@ -261,7 +316,7 @@ done
 icons=0
 for f in "$TEMPLATES"/vendor/lucide/*.svg; do
   [ -f "$f" ] || continue
-  name=$(basename "$f" .svg)
+  name=${f##*/}; name=${name%.svg}
   args+=(--arg "n$icons" "$name" --rawfile "i$icons" "$f")
   icons=$((icons + 1))
 done
@@ -277,11 +332,21 @@ data=$(jq -n -r "${args[@]}" '{
     ticketUrl: (if $ticketUrl == "" then null else $ticketUrl end)
   } | tojson | split("<") | join("\\u003c")') || fail "can't read the files of $task"
 
-style_hash=$(printf '%s' "$css" | sha256_b64)
-purify_hash=$(sha256_b64 < "$PURIFY")
-marked_hash=$(sha256_b64 < "$MARKED")
-hl_hash=$(printf '%s' "$hl" | sha256_b64)
-module_hash=$(cat "$PLAN_MD" "$PAGE_JS" | sha256_b64)
+# The five texts, under fixed names in a folder of their own, hashed in one run from inside it: no path reaches the
+# tool, so none needs converting (under Git Bash a native openssl can't open a /c/... path holding a ').
+hdir=$(mktemp -d "${TMPDIR:-/tmp}/quorum-render-plan.XXXXXX") || fail "can't make a temporary folder"
+printf '%s' "$css" > "$hdir/1"
+cat "$PURIFY" > "$hdir/2"
+cat "$MARKED" > "$hdir/3"
+printf '%s' "$hl" > "$hdir/4"
+cat "$PLAN_MD" "$PAGE_JS" > "$hdir/5"
+hashes=$(cd "$hdir" && sha256_files 1 2 3 4 5 | awk "$HEX2B64_AWK") || fail "can't hash the page's inline parts"
+rm -rf "$hdir"; hdir=''
+{ IFS= read -r style_hash; IFS= read -r purify_hash; IFS= read -r marked_hash; IFS= read -r hl_hash
+  IFS= read -r module_hash; } <<EOF
+$hashes
+EOF
+[ -n "$module_hash" ] || fail "can't hash the page's inline parts"
 csp="default-src 'none'; script-src 'sha256-$purify_hash' 'sha256-$marked_hash' 'sha256-$hl_hash' 'sha256-$module_hash'; style-src 'sha256-$style_hash'; img-src 'none'; base-uri 'none'; form-action 'none'"
 
 if [ -n "$out" ]; then
@@ -297,17 +362,17 @@ tmp=$(mktemp "$target_dir/.plan.html.XXXXXX" 2>/dev/null) || { tmp=''; fail "can
 # No byte between a tag and its text, so each hash above is of exactly the element's text. Under set -e, a command
 # here that fails ends the script, and the EXIT trap removes the temporary file.
 {
-  part 1
+  printf '%s' "$part1"
   printf '<meta http-equiv="Content-Security-Policy" content="%s">\n' "$csp"
-  part 2
+  printf '%s' "$part2"
   printf '<style>%s</style>\n' "$css"
-  part 4
+  printf '%s' "$part4"
   printf '<script>'; cat "$PURIFY"; printf '</script>\n'
   printf '<script>'; cat "$MARKED"; printf '</script>\n'
   printf '<script>%s</script>\n' "$hl"
   printf '<script type="application/json" id="plan-data">%s</script>\n' "$data"
   printf '<script type="module">'; cat "$PLAN_MD" "$PAGE_JS"; printf '</script>\n'
-  part 5
+  printf '%s' "$part5"
 } > "$tmp"
 # mktemp makes the file 0600; give the page the mode a plain redirect would, so it can be shared or served.
 chmod "$(printf '%o' $((0666 & ~$(umask))))" "$tmp" || fail "can't set the mode of $tmp"

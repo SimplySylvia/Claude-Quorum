@@ -40,9 +40,11 @@
 set -euo pipefail
 
 die() { echo "quorum-findings: $*" >&2; exit 1; }
-HERE=$(cd "$(dirname "$0")" && pwd)
+case $0 in */*) HERE=$(cd "${0%/*}" && pwd) ;; *) HERE=$(pwd) ;; esac  # dirname "$0", without a dirname process
 # Through quorum-git, so a sandbox that hides the real git behind Apple's launcher doesn't break this script.
-git() { "$HERE/quorum-git" "$@"; }
+# shellcheck source=libexec/git-probe.sh
+. "$HERE/../libexec/git-probe.sh"
+git() { quorum_git_via "$HERE/quorum-git" "$@"; }
 cmd=${1:-}; shift || true
 
 # Normalize into records: TAG<TAB>header line<TAB>body (body lines joined with \037)

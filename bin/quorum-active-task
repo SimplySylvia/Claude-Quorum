@@ -41,9 +41,9 @@ set -euo pipefail
 
 die() { echo "quorum-active-task: $*" >&2; exit 1; }
 
-HERE=$(cd "$(dirname "$0")" && pwd)
+case $0 in */*) HERE=$(cd "${0%/*}" && pwd) ;; *) HERE=$(pwd) ;; esac  # dirname "$0", without a dirname process
 # Through quorum-git, so a sandbox that hides the real git behind Apple's launcher doesn't break this script.
-git() { "$HERE/quorum-git" "$@"; }
+git() { quorum_git_via "$HERE/quorum-git" "$@"; }
 # shellcheck source=libexec/git-probe.sh
 . "$HERE/../libexec/git-probe.sh"
 quorum_git_probe
@@ -53,15 +53,29 @@ quorum_git_probe
 # rev-parse for all three; a second for the two dirs only when there's no work tree; and when the line count is off
 # (a path holding a newline), the three separate calls this script made before. Call it in the main shell, never
 # inside $(...), or the memo entry is lost.
+# An entry is found first by DIR as given (this script never changes its directory, so the same string names the same
+# folder all run long), then by the folder's physical path, which costs a subshell.
 MEMO_N=0
+rp_hit() {
+  RP_TOP=${MEMO_TOP[$1]}; RP_COMMON=${MEMO_COMMON[$1]}; RP_GITDIR=${MEMO_GITDIR[$1]}
+  RP_HAS_TOP=${MEMO_HAS_TOP[$1]}; RP_HAS_DIRS=${MEMO_HAS_DIRS[$1]}
+}
 rp() {
   local key out i want got rest
+  i=0
+  while [ "$i" -lt "$MEMO_N" ]; do
+    if [ "${MEMO_ARG[$i]}" = "$1" ]; then rp_hit "$i"; return 0; fi
+    i=$((i + 1))
+  done
   if key=$(CDPATH='' cd -- "$1" 2>/dev/null && pwd -P && printf x); then key=${key%x}; key=${key%$'\n'}; else key=$1; fi
   i=0
   while [ "$i" -lt "$MEMO_N" ]; do
     if [ "${MEMO_KEY[$i]}" = "$key" ]; then
-      RP_TOP=${MEMO_TOP[$i]}; RP_COMMON=${MEMO_COMMON[$i]}; RP_GITDIR=${MEMO_GITDIR[$i]}
-      RP_HAS_TOP=${MEMO_HAS_TOP[$i]}; RP_HAS_DIRS=${MEMO_HAS_DIRS[$i]}
+      rp_hit "$i"
+      # The next lookup by this string finds it at once.
+      MEMO_ARG[MEMO_N]=$1; MEMO_KEY[MEMO_N]=$key; MEMO_TOP[MEMO_N]=$RP_TOP; MEMO_COMMON[MEMO_N]=$RP_COMMON
+      MEMO_GITDIR[MEMO_N]=$RP_GITDIR; MEMO_HAS_TOP[MEMO_N]=$RP_HAS_TOP; MEMO_HAS_DIRS[MEMO_N]=$RP_HAS_DIRS
+      MEMO_N=$((MEMO_N + 1))
       return 0
     fi
     i=$((i + 1))
@@ -94,7 +108,8 @@ rp() {
   elif [ "$want" -eq 2 ]; then
     RP_COMMON=${out%%$'\n'*}; RP_GITDIR=${out#*$'\n'}; RP_HAS_DIRS=1
   fi
-  MEMO_KEY[MEMO_N]=$key; MEMO_TOP[MEMO_N]=$RP_TOP; MEMO_COMMON[MEMO_N]=$RP_COMMON; MEMO_GITDIR[MEMO_N]=$RP_GITDIR
+  MEMO_ARG[MEMO_N]=$1; MEMO_KEY[MEMO_N]=$key; MEMO_TOP[MEMO_N]=$RP_TOP; MEMO_COMMON[MEMO_N]=$RP_COMMON
+  MEMO_GITDIR[MEMO_N]=$RP_GITDIR
   MEMO_HAS_TOP[MEMO_N]=$RP_HAS_TOP; MEMO_HAS_DIRS[MEMO_N]=$RP_HAS_DIRS
   MEMO_N=$((MEMO_N + 1))
 }
@@ -110,8 +125,11 @@ main_tree() {
   case "$COMMON" in */.git) MAIN_TREE=$(dirname "$COMMON") ;; *) MAIN_TREE=$1 ;; esac
 }
 
-valid_slug() { printf '%s' "$1" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._-]*$'; }
-valid_session() { printf '%s' "$1" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9_-]*$'; }
+# In bash, not grep: no process. The patterns sit in variables, as bash 3.2's =~ needs.
+SLUG_PAT='^[A-Za-z0-9][A-Za-z0-9._-]*$'
+SESSION_PAT='^[A-Za-z0-9][A-Za-z0-9_-]*$'
+valid_slug() { [[ $1 =~ $SLUG_PAT ]]; }
+valid_session() { [[ $1 =~ $SESSION_PAT ]]; }
 
 if [ -n "${CLAUDE_PROJECT_DIR:-}" ] && [ -d "$CLAUDE_PROJECT_DIR" ]; then project=$CLAUDE_PROJECT_DIR
 elif toplevel .; then project=$TOP
@@ -145,7 +163,10 @@ read_slug() {
   local slug
   RS=
   [ -f "$1" ] || return 0
-  slug=$(head -n 1 "$1" 2>/dev/null | tr -d '[:space:]') || slug=
+  # Line 1 without its whitespace, read in bash: no head or tr process.
+  slug=
+  { IFS= read -r slug || :; } 2>/dev/null < "$1" || slug=
+  slug=${slug//[[:space:]]/}
   if [ -n "$slug" ] && valid_slug "$slug" && [ -d "$TASKS/$slug" ]; then RS=$slug; fi
   return 0
 }

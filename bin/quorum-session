@@ -23,7 +23,7 @@
 set -euo pipefail
 
 die() { echo "quorum-session: $*" >&2; exit 2; }
-HERE=$(cd "$(dirname "$0")" && pwd)
+case $0 in */*) HERE=$(cd "${0%/*}" && pwd) ;; *) HERE=$(pwd) ;; esac  # dirname "$0", without a dirname process
 command -v jq >/dev/null 2>&1 || die "needs jq"
 PROJECTS="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects"
 project=${CLAUDE_PROJECT_DIR:-$("$HERE/quorum-active-task" --code 2>/dev/null || pwd)}

@@ -2,6 +2,10 @@
 load ../helpers
 bats_require_minimum_version 1.5.0
 
+# The checks below are python3, which on Windows reads and writes text, stdout included, in the ANSI code page
+# (cp1252) unless told otherwise; the page and its inputs are UTF-8. quorum-render-plan itself runs no python.
+export PYTHONUTF8=1
+
 VENDOR="$REPO_ROOT/skills/plan/templates/vendor"
 TEMPLATES="$REPO_ROOT/skills/plan/templates"
 FIX="$REPO_ROOT/tests/fixtures/render-plan"
@@ -204,17 +208,40 @@ only_files() {
   [ "$(cd "$dir" && ls -A | sort | tr '\n' ' ')" = "$(printf '%s\n' "$@" | sort | tr '\n' ' ')" ]
 }
 
-# tools_path DIR [NAME...]: DIR holding a link to every command on PATH but the NAMEs, the first of each name
-# winning as on PATH.
+# tools_path DIR [NAME...]: set TOOLS_PATH to a PATH that finds every command PATH finds, in the same order, but the
+# NAMEs. A folder on PATH that holds no NAME (or NAME.exe) stays on it as it is. One that holds a NAME is replaced by
+# a folder under DIR with an entry for each of its other files: a link where `ln -s` makes one, else, for each
+# executable file, a #!/bin/sh script that runs it by its full path. Nothing is copied: Git Bash's `ln -s` copies, and
+# linking every command on PATH into one folder copied all of C:\WINDOWS there.
 tools_path() {
-  local dir=$1 d n; shift
-  mkdir -p "$dir"
-  local IFS=:
+  local dir=$1 d f b n hit links= i=0 seen=: IFS=:
+  local -a files
+  shift
+  TOOLS_PATH=
+  if ln_links; then links=1; fi
   for d in $PATH; do
+    # A folder PATH names again finds nothing its first place didn't.
+    case $seen in *":$d:"*) continue ;; esac
+    seen="$seen$d:"
     [ -d "$d" ] || continue
-    ln -s "$d"/* "$dir"/ 2>/dev/null || true
+    hit=
+    for n in "$@"; do if [ -e "$d/$n" ] || [ -e "$d/$n.exe" ]; then hit=1; fi; done
+    if [ -z "$hit" ]; then TOOLS_PATH="$TOOLS_PATH${TOOLS_PATH:+:}$d"; continue; fi
+    i=$((i + 1)); mkdir -p "$dir/$i"; files=()
+    for f in "$d"/*; do
+      [ -e "$f" ] || [ -L "$f" ] || continue
+      b=${f##*/}
+      for n in "$@"; do case $b in "$n" | "$n.exe") continue 2 ;; esac; done
+      if [ -n "$links" ]; then files+=("$f"); continue; fi
+      [ -f "$f" ] && [ -x "$f" ] || continue
+      printf '#!/bin/sh\nexec '\''%s'\'' "$@"\n' "${f//\'/\'\\\'\'}" > "$dir/$i/${b%.exe}"
+      files+=("$dir/$i/${b%.exe}")
+    done
+    if [ "${#files[@]}" -gt 0 ]; then
+      if [ -n "$links" ]; then ln -s "${files[@]}" "$dir/$i/"; else chmod +x "${files[@]}"; fi
+    fi
+    TOOLS_PATH="$TOOLS_PATH${TOOLS_PATH:+:}$dir/$i"
   done
-  for n in "$@"; do rm -f "$dir/$n"; done
 }
 
 FIXTURE_FILES="plan.md rd.md ticket.md files.tsv state.md plan-review"
@@ -377,7 +404,10 @@ PY
   grep -qx 'worktree: /tmp/wt-x' "$T/state.md"
   render
   [ "$status" -eq 0 ]
-  [ "$(data_json "$PAGE" | jq -c .roots)" = "$(jq -nc --arg r "$(root)" --arg c "$("$BIN/quorum-active-task" --code)" '[$r, $c, "/tmp/wt-x"]')" ]
+  # The script hands the worktree to jq with --arg, so the expected list does too: Git Bash spells /tmp/wt-x as a
+  # Windows path on its way to jq.exe (a real worktree there is already git's C:/... spelling).
+  want=$(jq -nc --arg r "$(root)" --arg c "$("$BIN/quorum-active-task" --code)" --arg w /tmp/wt-x '[$r, $c, $w]')
+  [ "$(data_json "$PAGE" | jq -c .roots)" = "$want" ]
 }
 
 @test "--out writes to the given file" {
@@ -515,13 +545,12 @@ PY
 }
 
 @test "a stale plan.html it can't remove is reported" {
-  [ "$(id -u)" -ne 0 ] || skip "root writes through any mode"
   render
   [ "$status" -eq 0 ]
   : > "$T/plan.md"
-  chmod a-w "$T"
+  deny_write "$T" "$PAGE" || skip "this user writes through any mode or ACL (root, or an elevated Windows admin)"
   render
-  chmod u+w "$T"
+  allow_write "$T" "$PAGE"
   [ "$status" -eq 1 ]
   want="quorum-render-plan: no plan.md for $SLUG"
   [ "${stderr/"$want"/}" != "$stderr" ]
@@ -531,10 +560,9 @@ PY
 }
 
 @test "an unwritable task folder exits 1 and leaves no file" {
-  [ "$(id -u)" -ne 0 ] || skip "root writes through any mode"
-  chmod a-w "$T"
+  deny_write "$T" || skip "this user writes through any mode or ACL (root, or an elevated Windows admin)"
   render
-  chmod u+w "$T"
+  allow_write "$T"
   [ "$status" -eq 1 ]
   [ "${stderr#"quorum-render-plan: "}" != "$stderr" ]
   [ -z "$output" ]
@@ -600,8 +628,8 @@ PY
   # The vendored icons, sorted by name, each with its file's text.
   # The glob's order for file and file-text depends on the locale's collation, so the names are compared sorted.
   [ "$(jq -c '[.icons[].name] | sort' "$BATS_TEST_TMPDIR/d.json")" = '["book","circle-check","circle-question-mark","code","compass","database","external-link","eye","file","file-text","flask-conical","folder","git-branch","git-commit-horizontal","grid-3x3","history","house","layers","lightbulb","link","list-checks","lock","map","message-square","monitor","scale","server","shapes","shield","target","ticket","triangle-alert","workflow","zap"]' ]
-  for name in $(jq -r '.icons[].name' "$BATS_TEST_TMPDIR/d.json"); do
-    jq -j --arg n "$name" '.icons[] | select(.name == $n) | .text' "$BATS_TEST_TMPDIR/d.json" | cmp - "$VENDOR/lucide/$name.svg"
+  for name in $(jqb -r '.icons[].name' "$BATS_TEST_TMPDIR/d.json"); do
+    jqb -j --arg n "$name" '.icons[] | select(.name == $n) | .text' "$BATS_TEST_TMPDIR/d.json" | cmp - "$VENDOR/lucide/$name.svg"
   done
   [ "$(jq -r .slug "$BATS_TEST_TMPDIR/d.json")" = "$SLUG" ]
   [ "$(jq -r .current "$BATS_TEST_TMPDIR/d.json")" = 1 ]
@@ -797,9 +825,9 @@ PY
     rm -rf "$BATS_TEST_TMPDIR/path"
     # shellcheck disable=SC2086
     tools_path "$BATS_TEST_TMPDIR/path" $gone
-    if [ "$gone" = 'openssl shasum' ] && [ ! -e "$BATS_TEST_TMPDIR/path/sha256sum" ]; then continue; fi
+    if [ "$gone" = 'openssl shasum' ] && ! (PATH=$TOOLS_PATH; command -v sha256sum >/dev/null); then continue; fi
     rm "$PAGE"
-    PATH="$BATS_TEST_TMPDIR/path" render
+    PATH="$TOOLS_PATH" render
     echo "without $gone: $stderr"
     [ "$status" -eq 0 ]
     [ "$(csp_of "$PAGE")" = "$(cat "$BATS_TEST_TMPDIR/openssl.csp")" ]
@@ -808,7 +836,7 @@ PY
 
 @test "no sha256 tool exits 1 and writes nothing" {
   tools_path "$BATS_TEST_TMPDIR/path" openssl shasum sha256sum
-  PATH="$BATS_TEST_TMPDIR/path" render
+  PATH="$TOOLS_PATH" render
   [ "$status" -eq 1 ]
   [ "$stderr" = "quorum-render-plan: no sha256 tool (openssl, shasum or sha256sum)" ]
   [ ! -e "$PAGE" ]

@@ -178,14 +178,14 @@ MD
   SNAPSHOT=$snapshot python3 - <<'PY'
 import os
 p = ".tasks/csv-export/rd.md"
-s = open(p).read()
+s = open(p, encoding="utf-8", newline="").read()
 ticket = ("- **Ticket:** acme/sales-report#12 · https://github.com/acme/sales-report/issues/12 · snapshot "
           + os.environ["SNAPSHOT"] + " in ticket.md\n")
 s = s.replace("- **UI change:** no. It's a CLI command.\n", "- **UI change:** no. It's a CLI command.\n" + ticket, 1)
 criteria = ("## Ticket criteria\n- AC1 → 1, 3\n- AC2 → 2\n"
             "- AC3 → left out: a nightly run is a scheduler's job, not the CLI's; SALES-15\n\n")
 s = s.replace("## Non-goals\n", criteria + "## Non-goals\n", 1)
-open(p, "w").write(s)
+open(p, "w", encoding="utf-8", newline="").write(s)
 PY
   cat > "$task/plan.md" <<'MD'
 # Plan: Export the sales rows as CSV (SALES-12)
@@ -361,9 +361,9 @@ if [ "$stage" != plan ]; then
   state set base_sha "$(git rev-parse HEAD)"
   python3 - <<'PY'
 p = "app/report.py"
-s = open(p).read()
+s = open(p, encoding="utf-8", newline="").read()
 s = s.replace("import json\n", "import csv\nimport json\n", 1)
-open(p, "w").write(s)
+open(p, "w", encoding="utf-8", newline="").write(s)
 PY
   # shellcheck disable=SC2016  # the backticks are literal Markdown
   printf '\n- `python3 app/report.py export [DATA_FILE]`: the rows as CSV\n' >> README.md
@@ -571,9 +571,9 @@ if [ "$map" = 1 ]; then
   m init "Export the sales rows everywhere"
   python3 - <<'PY'
 p = ".tasks/map-csv-everywhere/map.md"
-s = open(p).read()
+s = open(p, encoding="utf-8", newline="").read()
 s = s.replace("## Destination\n\n", "## Destination\n\nEvery place that shows the sales rows can export them, with each task ready to spec.\n\n", 1)
-open(p, "w").write(s)
+open(p, "w", encoding="utf-8", newline="").write(s)
 PY
   m new grilling "Which formats count as everywhere" "Is CSV enough, or do users also need a spreadsheet file or a PDF?"
   m new research "How spreadsheets treat formula cells" "Which leading characters make a spreadsheet run a cell as a formula?"

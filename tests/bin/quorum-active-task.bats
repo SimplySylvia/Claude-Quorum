@@ -69,21 +69,22 @@ teardown() { cleanup_repo; }
 }
 
 # all_modes LABEL [VAR=VALUE ...]: from the current directory, run each mode once with the counting shim on PATH and
-# append "LABEL MODE rc=N" and its output to ACTUAL, with $WORK's physical and logical paths both written as $WORK.
+# append "LABEL MODE rc=N" and its output to ACTUAL, with $WORK's physical and logical paths and git's spelling of it
+# (C:/... under Git Bash) all written as $WORK.
 # After each run, check the shim's log: at most one rev-parse call in all per -C directory, except in the dotgit and
 # bare situations, which have no work tree: there a directory may also get one dirs-only call after its one
 # `rev-parse --show-toplevel` call.
 all_modes() {
-  local label=$1 m out rc w max=1; shift
+  local label=$1 m out rc w g max=1; shift
   case $label in dotgit|bare) max=2 ;; esac
-  w=$(cd "$WORK" && pwd -P)
+  w=$(cd "$WORK" && pwd -P); g=$(git_root "$WORK")
   for m in "" --root --code --main --list; do
     : > "$GIT_LOG"
     if out=$(env "$@" PATH="$SHIM:$PATH" QUORUM_GIT_CANDIDATES="$SHIM/git" "$BIN/quorum-active-task" $m 2>&1); then rc=0; else rc=$?; fi
     ACTUAL="$ACTUAL$label ${m:-default} rc=$rc
 $out
 "
-    ACTUAL=${ACTUAL//"$w"/\$WORK}; ACTUAL=${ACTUAL//"$WORK"/\$WORK}
+    ACTUAL=${ACTUAL//"$g"/\$WORK}; ACTUAL=${ACTUAL//"$w"/\$WORK}; ACTUAL=${ACTUAL//"$WORK"/\$WORK}
     if ! awk -v max="$max" '/ rev-parse / { d = ""; for (i = 1; i < NF; i++) if ($i == "-C") { d = $(i + 1); break }
               n[d]++; if (/--show-toplevel/) t[d]++; else o[d]++ }
               END { for (d in n) if (n[d] > max || t[d] > 1 || o[d] > 1) bad = 1; exit bad }' "$GIT_LOG"; then
@@ -174,6 +175,9 @@ EOF
 }
 
 @test "a repo path with a newline resolves as at the base commit, and --all refuses it" {
+  # MSYS maps a newline in a name to another character, which native git then can't find: the path this test is
+  # about can't exist on Windows.
+  if on_windows; then skip "NTFS holds no newline in a folder name"; fi
   dir="$BATS_TEST_TMPDIR/a
 b"
   mkdir -p "$dir/sub"; cd "$dir"
@@ -203,7 +207,7 @@ $("$BIN/quorum-active-task" --main)
 rc=0" ]
   done
   # No task: an empty first line, exit 0, and each IFS= read -r gets its own field.
-  cd "$WORK"; rm .tasks/.active; w=$(pwd -P)
+  cd "$WORK"; rm .tasks/.active; w=$(git_root)
   out=$("$BIN/quorum-active-task" --all; echo "rc=$?")
   [ "$out" = "
 $w

@@ -18,7 +18,7 @@
 set -euo pipefail
 
 die() { echo "bench-hooks.sh: $*" >&2; exit 1; }
-HERE=$(cd "$(dirname "$0")" && pwd)
+case $0 in */*) HERE=$(cd "${0%/*}" && pwd) ;; *) HERE=$(pwd) ;; esac  # dirname "$0", without a dirname process
 PLUGIN="$HERE/../.."
 while [ $# -gt 0 ]; do
   case "$1" in

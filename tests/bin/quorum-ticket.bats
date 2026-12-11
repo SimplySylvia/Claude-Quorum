@@ -495,7 +495,7 @@ MD
 
   # With no gh on PATH: a PATH holding only what the script needs.
   mkdir "$BATS_TEST_TMPDIR/nogh"
-  for t in bash jq dirname; do ln -s "$(type -P "$t")" "$BATS_TEST_TMPDIR/nogh/$t"; done
+  tool_links "$BATS_TEST_TMPDIR/nogh" bash jq dirname
   PATH="$BATS_TEST_TMPDIR/nogh" "$BIN/quorum-ticket" gh 12 > "$(IN out)" 2> "$(IN err)" && st=0 || st=$?
   [ "$st" -eq 1 ]
   [ ! -s "$(IN out)" ]
@@ -558,8 +558,9 @@ MD
   ghrun 12
   [ "$st" -eq 0 ]
   crit > "$(IN got)"
+  # tr: jq.exe ends each line with CRLF on Windows; the script's output, which jq writes with --binary there, doesn't.
   jq -nr '"pq", ([97, 55295, 98], [97, 57344, 98], [97, 1114111, 98] | implode), "a&#0;b", "a&#xD800;b", "a&#xDFFF;b",
-    "a&#x110000;b"' > "$(IN want)"
+    "a&#x110000;b"' | tr -d '\r' > "$(IN want)"
   diff "$(IN want)" "$(IN got)"
 
   # The URL follows save's rule: only https, with no whitespace, in 200 characters or fewer; else none. The ID comes
@@ -772,7 +773,7 @@ MD
   # A PATH of only the tools the help needs, so jq isn't found though the system has it. type -P, since command -v
   # printf names the builtin.
   mkdir "$BATS_TEST_TMPDIR/nojq"
-  for t in bash awk sed dirname printf env; do ln -s "$(type -P "$t")" "$BATS_TEST_TMPDIR/nojq/$t"; done
+  tool_links "$BATS_TEST_TMPDIR/nojq" bash awk sed dirname printf env
   for flag in -h --help; do
     PATH="$BATS_TEST_TMPDIR/nojq" "$BIN/quorum-ticket" "$flag" > "$(IN out)" 2> "$(IN err)" && st=0 || st=$?
     [ "$st" -eq 0 ]
@@ -796,8 +797,9 @@ MD
   done
 
   # Through a symlinked copy whose name holds & and \, which ${var//PLUGIN_DIR/$dir} and awk -v would mangle, the last
-  # line names that copy's guides/reference.md.
+  # line names that copy's guides/reference.md. NTFS holds no \ in a name, so on Windows it holds the & alone.
   link="$BATS_TEST_TMPDIR"/'plug&\x'
+  if on_windows; then link="$BATS_TEST_TMPDIR"/'plug&x'; fi
   ln -s "$REPO_ROOT" "$link"
   mkdir "$BATS_TEST_TMPDIR/scratch"
   (cd "$BATS_TEST_TMPDIR/scratch" && PATH="$BATS_TEST_TMPDIR/nojq" "$link/bin/quorum-ticket" --help) > "$(IN out)"

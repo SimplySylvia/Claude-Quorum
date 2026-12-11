@@ -173,7 +173,8 @@ state() { CLAUDE_PROJECT_DIR="$DEMO/$1" "$BIN/quorum-state" --task csv-export "$
 }
 
 @test "--help prints a repo path holding & and \\ as it is" {
-  d="$DEMO"'/a&b\c'
+  # \ is a path separator on Windows, not a character a name can hold: there the path holds & alone.
+  if on_windows; then d="$DEMO"'/a&b'; else d="$DEMO"'/a&b\c'; fi
   mkdir -p "$d/assets/src"
   cp "$SCRIPT" "$d/assets/src/"
   run "$d/assets/src/dashboard-demo.sh" --help
@@ -284,7 +285,7 @@ def norm(s):
     return re.sub(r"(?<![0-9A-Za-z])[0-9a-f]{7,39}(?![0-9A-Za-z])", "<short>", s)
 want = export("DEMO_MAP") or {}
 keys = ["map-csv-everywhere/map.md", "map-csv-everywhere/tasks.md", "csv-export/state.md"]
-keys += sorted(os.path.relpath(f, root) for f in glob.glob(root + "/map-csv-everywhere/tickets/*.md"))
+keys += sorted(os.path.relpath(f, root).replace(os.sep, "/") for f in glob.glob(root + "/map-csv-everywhere/tickets/*.md"))
 bad = 0
 for k in keys:
     got = norm(open(root + "/" + k, encoding="utf-8").read())

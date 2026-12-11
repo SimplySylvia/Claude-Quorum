@@ -135,9 +135,9 @@ trap 'rc=$?
     exit 2
   fi' EXIT
 
-HERE=$(cd "$(dirname "$0")" && pwd)
+case $0 in */*) HERE=$(cd "${0%/*}" && pwd) ;; *) HERE=$(pwd) ;; esac  # dirname "$0", without a dirname process
 # Through quorum-git, so a sandbox that hides the real git behind Apple's launcher doesn't break this script.
-git() { "$HERE/quorum-git" "$@"; }
+git() { quorum_git_via "$HERE/quorum-git" "$@"; }
 # shellcheck source=libexec/git-probe.sh
 . "$HERE/../libexec/git-probe.sh"
 TAB=$'\t' NL=$'\n'
@@ -465,11 +465,21 @@ fi
 
 # plan and branch. From here on nothing stops a stage: every failure is a `skip`.
 git rev-parse --is-inside-work-tree >/dev/null 2>&1 || skip "not in a git repo"
+# One quorum-active-task --all for the active task and the main tree (each process start costs tens of milliseconds
+# under Git Bash); when it fails (a path holding a newline), the separate calls, as before.
+all_ok=0 active='' MAIN=''
+if all=$("$HERE/quorum-active-task" --all 2>/dev/null); then
+  all_ok=1
+  { IFS= read -r active; IFS= read -r _; IFS= read -r _; IFS= read -r MAIN; } <<EOF
+$all
+EOF
+fi
 if [ -z "$task" ]; then
-  task=$("$HERE/quorum-active-task" 2>/dev/null) \
+  task=$active
+  [ -n "$task" ] || task=$("$HERE/quorum-active-task" 2>/dev/null) \
     || skip "no active task; name one with --task SLUG, the name of its folder under .tasks/"
 fi
-MAIN=$("$HERE/quorum-active-task" --main 2>/dev/null) || skip "can't find the main working tree"
+[ "$all_ok" = 1 ] || MAIN=$("$HERE/quorum-active-task" --main 2>/dev/null) || skip "can't find the main working tree"
 DIR="$MAIN/.tasks/$task"
 [ -f "$DIR/state.md" ] || skip "no state.md for task $task"
 # Before files.tsv is read, so that FRAG decides which planned paths are left out. It also sets def.

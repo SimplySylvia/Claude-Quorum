@@ -4,6 +4,11 @@ BIN="$REPO_ROOT/bin"
 HOOKS="$REPO_ROOT/hooks"
 unset CLAUDE_CODE_SESSION_ID
 
+# Git for Windows turns core.autocrlf on, and git then warns on stderr about files with LF line ends, which a test
+# that wants no stderr would take for the script's own output. Every git in the tests runs with it off, as it is
+# elsewhere.
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.autocrlf GIT_CONFIG_VALUE_0=false
+
 make_repo() {
   WORK="$(mktemp -d)"
   cd "$WORK"
@@ -24,6 +29,100 @@ ln_links() {
   rm -rf "$d"; mkdir -p "$d/target"
   ln -s "$d/target" "$d/link" 2>/dev/null || true
   [ -L "$d/link" ]
+}
+
+# on_windows: is this bash on Windows (Git Bash, MSYS2, Cygwin)? NTFS holds no \, ", tab or newline in a name (MSYS
+# maps them to other characters, which native git and jq don't name the same), so a step about such a name can't run
+# there: the case it checks can't arise. Cached.
+on_windows() {
+  if [ -z "${ON_WINDOWS_:-}" ]; then
+    case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) ON_WINDOWS_=yes ;; *) ON_WINDOWS_=no ;; esac
+  fi
+  [ "$ON_WINDOWS_" = yes ]
+}
+
+# git_filemode [DIR]: does git track the exec bit in DIR's repository? Git for Windows sets core.filemode false,
+# since NTFS has no exec bit for chmod +x to set.
+git_filemode() { [ "$(command git -C "${1:-.}" config --get core.filemode)" != false ]; }
+
+# deny_write DIR [FILE...]: make DIR refuse new entries, renames and deletions, as chmod a-w does. Where chmod a-w
+# doesn't stop a write (NTFS under Git Bash), a deny entry in DIR's ACL does instead; there each FILE named, in DIR,
+# also gets a deny on its deletion, since a Windows file's own ACL lets it be deleted (a deny on every file in DIR
+# would also stop MSYS opening them, unlike chmod). allow_write DIR [FILE...] undoes either. Run allow_write before
+# any assertion, so a failing test doesn't leave a folder its cleanup can't remove.
+# It returns 1, with DIR writable again, when neither stops a write: as root, or as an elevated Windows administrator
+# (Git Bash then holds the backup and restore privileges, which pass every ACL check, as on GitHub's Windows runners).
+# A step that needs the folder unwritable runs only when it returns 0.
+deny_write() {
+  local dir=$1 f; shift
+  chmod a-w "$dir"
+  if ( : > "$dir/.deny-probe" ) 2>/dev/null; then
+    rm -f "$dir/.deny-probe"; chmod u+w "$dir"
+    command -v icacls >/dev/null 2>&1 && on_windows || return 1
+    acl_deny "$dir" '(WD,AD,DC)'
+    for f in "$@"; do acl_deny "$f" '(D)'; done
+    if ( : > "$dir/.deny-probe" ) 2>/dev/null; then
+      rm -f "$dir/.deny-probe"; allow_write "$dir" "$@"; return 1
+    fi
+  fi
+}
+allow_write() {
+  local dir=$1 f; shift
+  if command -v icacls >/dev/null 2>&1 && on_windows; then
+    for f in "$@"; do acl_allow "$f"; done
+    acl_allow "$dir"
+  fi
+  chmod u+w "$dir"
+}
+# deny_read FILE / allow_read FILE: make FILE unreadable, as chmod 000 does, or readable again (mode 600); on NTFS,
+# where chmod doesn't stop a read, through a deny entry in its ACL. readable FILE: can FILE be opened for reading?
+# (Under Git Bash [ -r ] goes by the mode bits, not by the ACL.) deny_read returns 1, with FILE readable again, when
+# neither stops a read (root, or an elevated Windows administrator, as deny_write says).
+deny_read() {
+  chmod 000 "$1"
+  if readable "$1"; then
+    chmod 600 "$1"
+    command -v icacls >/dev/null 2>&1 && on_windows || return 1
+    acl_deny "$1" '(R)'
+    if readable "$1"; then allow_read "$1"; return 1; fi
+  fi
+}
+allow_read() {
+  if command -v icacls >/dev/null 2>&1 && on_windows; then acl_allow "$1"; fi
+  chmod 600 "$1"
+}
+readable() { { : < "$1"; } 2>/dev/null; }
+# acl_deny PATH RIGHTS / acl_allow PATH: add, or remove, a deny entry for Everyone (S-1-1-0) in PATH's ACL. The
+# arguments go to icacls as they are, not turned into Windows paths by MSYS.
+acl_deny() {
+  MSYS2_ARG_CONV_EXCL='*' icacls "$(cygpath -w "$1")" /deny "*S-1-1-0:$2" >/dev/null ||
+    { echo "acl_deny: icacls failed on $1" >&2; return 1; }
+}
+acl_allow() { MSYS2_ARG_CONV_EXCL='*' icacls "$(cygpath -w "$1")" /remove:d '*S-1-1-0' >/dev/null; }
+
+# jqb ARG...: jq with --binary where the jq on PATH accepts it, so jq.exe on Windows writes LF, not CRLF, as the
+# scripts' own jq calls do (macOS's /usr/bin/jq rejects the option).
+jqb() {
+  if [ -z "${JQB_FLAG+x}" ]; then
+    JQB_FLAG=
+    if jq --binary -n empty >/dev/null 2>&1; then JQB_FLAG=--binary; fi
+  fi
+  jq ${JQB_FLAG:+"$JQB_FLAG"} "$@"
+}
+
+# tool_links DIR NAME...: put each NAME, as `type -P` finds it, in DIR: a link where `ln -s` makes one, else a
+# #!/bin/sh script that runs it by its full path. Git Bash's `ln -s` copies, and a copied .exe can't load its DLLs
+# when PATH holds only DIR.
+tool_links() {
+  local dir=$1 t p links=; shift
+  mkdir -p "$dir"
+  if ln_links; then links=1; fi
+  for t in "$@"; do
+    p=$(type -P "$t") || { echo "tool_links: no $t on PATH" >&2; return 1; }
+    if [ -n "$links" ]; then ln -s "$p" "$dir/$t"; continue; fi
+    printf '#!/bin/sh\nexec '\''%s'\'' "$@"\n' "${p//\'/\'\\\'\'}" > "$dir/$t"
+    chmod +x "$dir/$t"
+  done
 }
 
 # git_shim DIR: write DIR/git, a counting git that appends its arguments to $GIT_LOG as one line, then runs the git

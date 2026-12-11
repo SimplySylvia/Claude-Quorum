@@ -34,9 +34,9 @@ trap 'rm -rf "$tmp" "$scratch"' EXIT
 
 die() { echo "quorum-files: $*" >&2; exit 2; }
 skip() { echo "quorum-files: $*; kept the earlier list" >&2; exit 0; }
-HERE=$(cd "$(dirname "$0")" && pwd)
+case $0 in */*) HERE=$(cd "${0%/*}" && pwd) ;; *) HERE=$(pwd) ;; esac  # dirname "$0", without a dirname process
 # Through quorum-git, so a sandbox that hides the real git behind Apple's launcher doesn't break this script.
-git() { "$HERE/quorum-git" "$@"; }
+git() { quorum_git_via "$HERE/quorum-git" "$@"; }
 # shellcheck source=libexec/git-probe.sh
 . "$HERE/../libexec/git-probe.sh"
 TAB=$'\t' NL=$'\n'
@@ -52,20 +52,35 @@ while [ $# -gt 0 ]; do
 done
 [ "$cmd" = record ] || die "$USAGE"
 quorum_git_probe
+# One quorum-active-task --all for the active task, the root and the code (each process start costs tens of
+# milliseconds under Git Bash); when it fails (a path holding a newline), the separate calls, as before.
+all_ok=0 active='' ROOT='' all_code=''
+if all=$("$HERE/quorum-active-task" --all 2>/dev/null); then
+  all_ok=1
+  { IFS= read -r active; IFS= read -r ROOT; IFS= read -r all_code; } <<EOF
+$all
+EOF
+fi
+SLUG_PAT='^[A-Za-z0-9][A-Za-z0-9._-]*$'
 if [ -n "$task" ]; then
-  printf '%s' "$task" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._-]*$' || die "invalid slug: $task"
+  [[ $task =~ $SLUG_PAT ]] || die "invalid slug: $task"
+elif [ -n "$active" ]; then
+  task=$active
 else
   task=$("$HERE/quorum-active-task" 2>/dev/null) || skip "no active task"
 fi
 
-ROOT=$("$HERE/quorum-active-task" --root 2>/dev/null) || skip "can't find the repo root"
+[ "$all_ok" = 1 ] || ROOT=$("$HERE/quorum-active-task" --root 2>/dev/null) || skip "can't find the repo root"
 DIR="$ROOT/.tasks/$task"
 [ -f "$DIR/state.md" ] || skip "no state.md for task $task"
 scratch=$(mktemp -d "$DIR/.files.XXXXXX" 2>/dev/null) || skip "can't write to .tasks/$task"
-state() { "$HERE/quorum-state" --task "$task" "$@" 2>/dev/null; }
+state() { "$HERE/quorum-state" --task "$task" --root "$ROOT" "$@" 2>/dev/null; }
 
 wt=$(state get worktree) || skip "can't read .tasks/$task/state.md"
-if [ -n "$wt" ]; then CODE=$wt; else CODE=$("$HERE/quorum-active-task" --code 2>/dev/null) || skip "can't find the code tree"; fi
+if [ -n "$wt" ]; then CODE=$wt
+elif [ "$all_ok" = 1 ]; then CODE=$all_code
+else CODE=$("$HERE/quorum-active-task" --code 2>/dev/null) || skip "can't find the code tree"
+fi
 [ -d "$CODE" ] || skip "the code tree $CODE doesn't exist"
 fail="git failed in $CODE"
 head=$(git -C "$CODE" rev-parse HEAD 2>/dev/null) || skip "$fail"
@@ -136,8 +151,9 @@ if [ "$base" != - ]; then
     # as 1 line; git diff --no-index can't count a link to a directory, so no link goes through it.
     if [ -L "$CODE/$p" ]; then printf '%s\tA\t1\t0\t-\t1\n' "$p"; continue; fi
     [ -f "$CODE/$p" ] || continue
-    # A file this user can't read has no line count git can give; it's counted as bin, like a binary file.
-    if [ ! -r "$CODE/$p" ]; then printf '%s\tA\tbin\tbin\t-\t1\n' "$p"; continue; fi
+    # A file this user can't read has no line count git can give; it's counted as bin, like a binary file. Opened to
+    # find out, not [ -r ]: under Git Bash that reads the mode bits, not the ACL that denies the read.
+    if ! { : < "$CODE/$p"; } 2>/dev/null; then printf '%s\tA\tbin\tbin\t-\t1\n' "$p"; continue; fi
     # The -z record is the rename form: "ADDED<TAB>REMOVED<TAB>", then /dev/null, then the path.
     s=0; git -C "$CODE" diff --no-index --no-ext-diff --numstat -z -- /dev/null "$p" > "$scratch/one" 2>/dev/null || s=$?
     [ "$s" -le 1 ] || skip "$fail"
