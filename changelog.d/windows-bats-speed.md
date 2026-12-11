@@ -12,6 +12,12 @@
   `quorum_git_via` in `libexec/git-probe.sh`; `quorum-git` still runs whenever a candidate is needed or the probe's
   answer is from another `PATH`. Under Git Bash this took about a third off a `quorum-active-task` or `quorum-branch`
   call.
+- **Fewer `quorum-active-task` runs.** `quorum-branch`, `quorum-files`, `quorum-overlap`, `quorum-plan`,
+  `quorum-state` and `quorum-validate` take the task, root, code and main tree from one `quorum-active-task --all`
+  instead of two or three separate calls (the separate calls stay for a path holding a newline, and for the
+  messages when there is no active task), and `quorum-files`, `quorum-plan`, `quorum-reviews` and `quorum-validate`
+  pass the root they found to `quorum-state --root` instead of having it look the root up again. `quorum-active-task`
+  itself looks a folder up once per run and checks slugs without starting `grep`.
 
 ### Fixed
 

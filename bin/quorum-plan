@@ -25,9 +25,22 @@ usage() { awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' 
 case "${1:-}" in -h|--help) usage; exit 0 ;; esac
 task=""
 if [ "${1:-}" = "--task" ]; then task=${2:-}; [ -n "$task" ] || die "--task needs a slug"; shift 2; fi
+# One quorum-active-task --all for the active task and the root (each process start costs tens of milliseconds under
+# Git Bash); when it fails (a path holding a newline), the separate calls, as before.
+if all=$("$HERE/quorum-active-task" --all 2>/dev/null); then
+  { IFS= read -r active; IFS= read -r ROOT; } <<EOF
+$all
+EOF
+else
+  active='' ROOT=''
+fi
+[ -n "$task" ] || task=$active
+# No active task: the call that says so, as before.
 [ -n "$task" ] || task=$("$HERE/quorum-active-task") || exit 2
-printf '%s' "$task" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._-]*$' || die "invalid slug: $task"
-PLAN="$("$HERE/quorum-active-task" --root)/.tasks/$task/plan.md"
+SLUG_PAT='^[A-Za-z0-9][A-Za-z0-9._-]*$'
+[[ $task =~ $SLUG_PAT ]] || die "invalid slug: $task"
+[ -n "$ROOT" ] || ROOT=$("$HERE/quorum-active-task" --root)
+PLAN="$ROOT/.tasks/$task/plan.md"
 
 # shellcheck disable=SC2016  # awk's $0, for awk to expand, not the shell
 STEPS_AWK='$0 == "## Steps" { sec = 1; next } !sec { next } /^#{1,2}[ \t]/ { exit }'
@@ -44,10 +57,10 @@ esac
 case "$cmd" in
   steps) steps ;;
   sliced)
-    [ "$("$HERE/quorum-state" --task "$task" get fast 2>/dev/null)" != true ] || exit 1
+    [ "$("$HERE/quorum-state" --task "$task" --root "$ROOT" get fast 2>/dev/null)" != true ] || exit 1
     [ "$(steps | wc -l | tr -d ' ')" -ge "$SLICE_AT" ] ;;
   next)
-    built=" $("$HERE/quorum-state" --task "$task" get built_steps 2>/dev/null | tr '\n' ' ') "
+    built=" $("$HERE/quorum-state" --task "$task" --root "$ROOT" get built_steps 2>/dev/null | tr '\n' ' ') "
     for n in $(steps); do
       case "$built" in *" $n "*) ;; *) printf '%s\n' "$n"; exit 0 ;; esac
     done

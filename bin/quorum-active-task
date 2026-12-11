@@ -163,7 +163,10 @@ read_slug() {
   local slug
   RS=
   [ -f "$1" ] || return 0
-  slug=$(head -n 1 "$1" 2>/dev/null | tr -d '[:space:]') || slug=
+  # Line 1 without its whitespace, read in bash: no head or tr process.
+  slug=
+  { IFS= read -r slug || :; } 2>/dev/null < "$1" || slug=
+  slug=${slug//[[:space:]]/}
   if [ -n "$slug" ] && valid_slug "$slug" && [ -d "$TASKS/$slug" ]; then RS=$slug; fi
   return 0
 }

@@ -151,11 +151,19 @@ quorum_git_probe
 case "$cmd" in
   busy|sweep) ;;
   *)
+    # Without --root and --task, one quorum-active-task --all for both (each process start costs tens of milliseconds
+    # under Git Bash); when it fails (a path holding a newline) or names no task, the separate calls, as before.
+    if [ -z "$ROOT" ] && [ -z "$task" ] && all=$("$HERE/quorum-active-task" --all 2>/dev/null); then
+      { IFS= read -r task; IFS= read -r ROOT; } <<EOF
+$all
+EOF
+    fi
     [ -n "$ROOT" ] || ROOT=$("$HERE/quorum-active-task" --root)
     if [ -z "$task" ]; then
       task=$("$HERE/quorum-active-task") || exit 1
     fi
-    printf '%s' "$task" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._-]*$' || die "invalid slug: $task"
+    SLUG_PAT='^[A-Za-z0-9][A-Za-z0-9._-]*$'
+    [[ $task =~ $SLUG_PAT ]] || die "invalid slug: $task"
     FILE="$ROOT/.tasks/$task/state.md" ;;
 esac
 

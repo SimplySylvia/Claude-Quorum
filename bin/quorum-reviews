@@ -27,7 +27,8 @@ printf '%s' "$session" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9_-]*$' || session=""
 ROOT=$("$HERE/quorum-active-task" --root)
 TASKS="$ROOT/.tasks"
 [ -d "$TASKS" ] || exit 0
-state() { "$HERE/quorum-state" --task "$@"; }
+# --root: the root found above, not a second quorum-active-task run for each call.
+state() { local t=$1; shift; "$HERE/quorum-state" --task "$t" --root "$ROOT" "$@"; }
 
 for file in "$TASKS"/review-*/state.md; do
   [ -f "$file" ] || continue

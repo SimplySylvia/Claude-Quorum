@@ -44,9 +44,21 @@ task=""
 if [ "${1:-}" = "--task" ]; then task=${2:-}; [ -n "$task" ] || die "--task needs a slug"; shift 2; fi
 what=${1:-}
 case "$what" in spec|plan|proof) ;; *) die "usage: quorum-validate [--task SLUG] spec|plan|proof" ;; esac
-ROOT=$("$HERE/quorum-active-task" --root)
+# One quorum-active-task --all for the active task and the root (each process start costs tens of milliseconds under
+# Git Bash); when it fails (a path holding a newline), the separate calls, as before.
+if all=$("$HERE/quorum-active-task" --all 2>/dev/null); then
+  { IFS= read -r active; IFS= read -r ROOT; } <<EOF
+$all
+EOF
+else
+  active='' ROOT=$("$HERE/quorum-active-task" --root)
+fi
+[ -n "$task" ] || task=$active
+# No active task: the call that says so, as before.
 [ -n "$task" ] || task=$("$HERE/quorum-active-task") || exit 2
-printf '%s' "$task" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._-]*$' || die "invalid slug: $task (a slug is a letter or digit, then letters, digits, '.', '_' or '-')"
+SLUG_PAT='^[A-Za-z0-9][A-Za-z0-9._-]*$'
+[[ $task =~ $SLUG_PAT ]] ||
+  die "invalid slug: $task (a slug is a letter or digit, then letters, digits, '.', '_' or '-')"
 DIR="$ROOT/.tasks/$task"
 [ -f "$DIR/rd.md" ] || die "no rd.md for task $task"
 
@@ -410,7 +422,7 @@ EOF
       # A delete of a path that isn't a file at HEAD; skipped when there's no code tree to look in.
       if [ -n "$deletes" ]; then
         quorum_git_probe
-        CODE=$("$HERE/quorum-state" --task "$task" get worktree 2>/dev/null) || CODE=""
+        CODE=$("$HERE/quorum-state" --task "$task" --root "$ROOT" get worktree 2>/dev/null) || CODE=""
         [ -n "$CODE" ] || CODE=$("$HERE/quorum-active-task" --code 2>/dev/null) || CODE=""
         if [ -n "$CODE" ] && [ -d "$CODE" ]; then
           while read -r s p; do
@@ -458,7 +470,7 @@ $finals
 EOF
       fi
     fi
-    if [ "$("$HERE/quorum-state" --task "$task" get bug 2>/dev/null)" = true ]; then
+    if [ "$("$HERE/quorum-state" --task "$task" --root "$ROOT" get bug 2>/dev/null)" = true ]; then
       bug=$(sed -n 's/^Bug:[[:space:]]*//p' "$DIR/proof-final.md" | head -n 1)
       case "$bug" in
         VERIFIED*) ;;
