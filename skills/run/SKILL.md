@@ -180,7 +180,8 @@ changes the status except `set status MERGED` after a passing check, and Quorum 
      re-prove it where the task's branch is checked out. With a `worktree` (`quorum-state --task <slug> get
      worktree`), call `EnterWorktree` with it first; with none, `<main>` must be on the task's branch, or else say
      how to check it out (`git -C <main> switch <branch>`) and stop. Start `quorum:prover` with the final-proof
-     prompt, as `<plugin root>/skills/pr-draft/steps.md` step 3 does, with the base commit
+     prompt, as `<plugin root>/skills/pr-draft/steps.md` step 3 does (it names the writing rule,
+     `<plugin root>/skills/pipeline-laws/writing.md`), with the base commit
      `git merge-base <branch> <default>` (`quorum-state --task <slug> get base_sha` when that fails); Report file:
      `.tasks/<slug>/proof-final.md`; check it with `quorum-report-check proof .tasks/<slug>/proof-final.md` (once
      more on a failure, then stop), and show its `Result:` line and the path. Starting the prover once more because

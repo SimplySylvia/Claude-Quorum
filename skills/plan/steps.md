@@ -62,14 +62,16 @@ up to now. Then start `quorum:planner` with:
 > Task `<slug>`. Write the implementation plan in the template below. Read `CLAUDE.md`, `REVIEW.md`,
 > `.tasks/<slug>/rd.md`, `.tasks/<slug>/eval.md`, `.tasks/<slug>/history.md`, and `.tasks/<slug>/research.md`,
 > `.tasks/<slug>/decisions.md`, and `.tasks/<slug>/mockup.html` if they exist. Apply the shared test rule,
-> `<plugin root>/skills/pipeline-laws/tests.md`. <the template, with TITLE, SLUG, and RISK filled in>
+> `<plugin root>/skills/pipeline-laws/tests.md`. Apply the shared writing rule,
+> `<plugin root>/skills/pipeline-laws/writing.md`. <the template, with TITLE, SLUG, and RISK filled in>
 
 Report file: `.tasks/<slug>/plan.md`. When it has handed back, check the plan with
 `quorum-report-check plan .tasks/<slug>/plan.md`. On a failure, `rm -f` the plan and its marker and start the planner
 anew with the same prompt, as **Reports.** says; a second failure stops. Then `quorum-validate --task <slug> plan`:
 every step must name the requirements it serves, and every requirement must have a step. If it reports an `ERROR`,
 start the planner once more with those lines as findings to answer and the shared test rule,
-`<plugin root>/skills/pipeline-laws/tests.md`, before the reviewers see it, and
+`<plugin root>/skills/pipeline-laws/tests.md`, and the shared writing rule,
+`<plugin root>/skills/pipeline-laws/writing.md`, before the reviewers see it, and
 Report file: `.tasks/<slug>/plan.md`. Don't remove `plan.md` here: the planner revises it. Copy it first
 (`cp .tasks/<slug>/plan.md .tasks/<slug>/plan-prev.md`), then `rm -f .tasks/<slug>/plan.md.from-reply` and start
 it. When the planner has handed back, check about once a second, for up to 10 seconds, until `plan.md` is not empty
@@ -110,7 +112,8 @@ the voter with `reviewer_model`; the planner runs on the session's model.
    > Mode: plan. Persona: <persona>. Task: `<slug>`. Review the implementation plan `.tasks/<slug>/plan.md` before
    > any code is written: does it meet `.tasks/<slug>/rd.md` and `.tasks/<slug>/eval.md`, and is it right for this
    > repo? Read `REVIEW.md` and `CLAUDE.md` first, and the code the plan names. This is plan round <N>. Apply the
-   > shared test rule, `<plugin root>/skills/pipeline-laws/tests.md`.
+   > shared test rule, `<plugin root>/skills/pipeline-laws/tests.md`. Apply the shared writing rule,
+   > `<plugin root>/skills/pipeline-laws/writing.md`.
 
 2. Report file: `.tasks/<slug>/plan-review/round-<N>/<file>`, one per reviewer, with `<file>` from the table. Check
    each with `quorum-report-check review .tasks/<slug>/plan-review/round-<N>/<file>`, starting a reviewer whose file
@@ -124,7 +127,8 @@ the voter with `reviewer_model`; the planner runs on the session's model.
 
    > Task: `<slug>`. Candidate findings on the plan: `.tasks/<slug>/plan-review/round-<N>/candidates.md`. Read
    > `REVIEW.md`, `.tasks/<slug>/rd.md`, and `.tasks/<slug>/plan.md`, check each finding against the plan and the
-   > code it names, and vote. Apply the shared test rule, `<plugin root>/skills/pipeline-laws/tests.md`.
+   > code it names, and vote. Apply the shared test rule, `<plugin root>/skills/pipeline-laws/tests.md`. Apply
+   > the shared writing rule, `<plugin root>/skills/pipeline-laws/writing.md`.
 
    Report file: `.tasks/<slug>/plan-review/round-<N>/votes.md`. Check it with
    `quorum-report-check review .tasks/<slug>/plan-review/round-<N>/votes.md`; a second failure stops as sub-step 2
@@ -138,7 +142,8 @@ the voter with `reviewer_model`; the planner runs on the session's model.
 
 Whenever you start the planner to revise the plan, here or in step 6, tell it: "Write `## Changes in round
 <plan_rounds + 1>`; if plan.md already has that heading, add your lines under it. Apply the shared test rule,
-`<plugin root>/skills/pipeline-laws/tests.md`." (`plan_rounds` from
+`<plugin root>/skills/pipeline-laws/tests.md`. Apply the shared writing rule,
+`<plugin root>/skills/pipeline-laws/writing.md`." (`plan_rounds` from
 `quorum-state get plan_rounds`). It only grows in step 4, so two revisions with no review between them share one
 Changes section. Every planner revision rewrites `plan.md` and is checked as the first bullet below says.
 

@@ -135,6 +135,54 @@ skills/review/SKILL.md|Standalone review, `<id>`. Fix the||${CLAUDE_PLUGIN_ROOT}
 PROMPTS
 }
 
+@test "every step that starts an agent names the writing rule's file" {
+  # One row per agent-start prompt (plan.md's list, req 8), plus run's re-proof sentence; the blind user's has none.
+  while IFS='|' read -r f anchor end form; do
+    [ -n "$f" ] || continue
+    [ "$(grep -cF -- "$anchor" "$REPO_ROOT/$f")" -eq 1 ] || {
+      echo "$f: the anchor isn't there exactly once: $anchor"; return 1; }
+    p=$(prompt_at "$f" "$anchor" "$end")
+    [ -n "$p" ] || { echo "$f: no prompt at: $anchor"; return 1; }
+    [[ "$p" == *"$form"* ]] || { echo "$f: the prompt at '$anchor' doesn't name $form"; return 1; }
+  done <<'PROMPTS'
+skills/spec-and-eval/steps.md|Question: what's the best way to <the request> in this repo?||<plugin root>/skills/pipeline-laws/writing.md
+skills/spec-and-eval/steps.md|Review `.tasks/<slug>/rd.md` and `.tasks/<slug>/eval.md` before any||<plugin root>/skills/pipeline-laws/writing.md
+skills/plan/steps.md|Write the implementation plan in the template below||<plugin root>/skills/pipeline-laws/writing.md
+skills/plan/steps.md|If it reports an `ERROR`,|Report file:|<plugin root>/skills/pipeline-laws/writing.md
+skills/plan/steps.md|Whenever you start the planner to revise the plan|(`plan_rounds` from|<plugin root>/skills/pipeline-laws/writing.md
+skills/plan/steps.md|Review the implementation plan `.tasks/<slug>/plan.md` before||<plugin root>/skills/pipeline-laws/writing.md
+skills/plan/steps.md|Candidate findings on the plan:||<plugin root>/skills/pipeline-laws/writing.md
+skills/build/steps.md|Build task `<slug>` from its approved plan.||<plugin root>/skills/pipeline-laws/writing.md
+skills/build/steps.md|Build task `<slug>` from its spec; it's on the fast path||<plugin root>/skills/pipeline-laws/writing.md
+skills/build/steps.md|Build step K of task `<slug>`'s approved plan||<plugin root>/skills/pipeline-laws/writing.md
+skills/build/steps.md|every row in `.tasks/<slug>/eval.md` except||<plugin root>/skills/pipeline-laws/writing.md
+skills/review-loop/steps.md|Review the diff range `<RANGE>`||<plugin root>/skills/pipeline-laws/writing.md
+skills/review-loop/steps.md|Candidate findings: `.tasks/<slug>/review/round-<N>/in-scope.md`||<plugin root>/skills/pipeline-laws/writing.md
+skills/review-loop/steps.md|Fix the `[IMPORTANT]` findings in `<findings file>`||<plugin root>/skills/pipeline-laws/writing.md
+skills/review-loop/steps.md|The builder disputes these kept findings||<plugin root>/skills/pipeline-laws/writing.md
+skills/review-loop/steps.md|say exactly what stops you|when it hands back|<plugin root>/skills/pipeline-laws/writing.md
+skills/review-loop/steps.md|Final proof. Task `<slug>`. Base commit||<plugin root>/skills/pipeline-laws/writing.md
+skills/blind-test/steps.md|for exploitable vulnerabilities||<plugin root>/skills/pipeline-laws/writing.md
+skills/blind-test/steps.md|Mode: live. Task `<slug>`.||<plugin root>/skills/pipeline-laws/writing.md
+skills/blind-test/steps.md|Sort every||<plugin root>/skills/pipeline-laws/writing.md
+skills/blind-test/steps.md|Final proof. Task `<slug>`. Base commit||<plugin root>/skills/pipeline-laws/writing.md
+skills/pr-draft/steps.md|Final proof. Task `<slug>`. Base commit||<plugin root>/skills/pipeline-laws/writing.md
+skills/pr-draft/steps.md|Merged-base check. Task `<slug>`.||<plugin root>/skills/pipeline-laws/writing.md
+skills/pr-draft/steps.md|Draft the PR title and description||<plugin root>/skills/pipeline-laws/writing.md
+skills/research/steps.md|Lens: `<lens>`. Sub-question:||<plugin root>/skills/pipeline-laws/writing.md
+skills/research/steps.md|Claims to check:||<plugin root>/skills/pipeline-laws/writing.md
+skills/review/SKILL.md|Standalone review. Persona: <persona>.||${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/writing.md
+skills/review/SKILL.md|Standalone review. Candidate findings:||${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/writing.md
+skills/review/SKILL.md|Standalone review, `<id>`. Fix the||${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/writing.md
+skills/map/SKILL.md|Read `CLAUDE.md` first. Answer the||<plugin root>/skills/pipeline-laws/writing.md
+skills/map/SKILL.md|Facts for a decision. Map `<slug>`||<plugin root>/skills/pipeline-laws/writing.md
+skills/map/SKILL.md|Mode: decision. Persona: Feasibility Critic.||<plugin root>/skills/pipeline-laws/writing.md
+skills/map/SKILL.md|Mode: map. Persona: <persona>.||<plugin root>/skills/pipeline-laws/writing.md
+skills/map/SKILL.md|Candidate findings on the task breakdown:||<plugin root>/skills/pipeline-laws/writing.md
+skills/run/SKILL.md|Start `quorum:prover` with the final-proof|Report file:|<plugin root>/skills/pipeline-laws/writing.md
+PROMPTS
+}
+
 @test "each of the nine files that save a report names its Report file" {
   # One line per save site: the file, then the line its step must hold.
   while IFS='|' read -r f want; do
