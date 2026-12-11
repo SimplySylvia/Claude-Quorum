@@ -150,9 +150,10 @@ dump (How it works lists its parts, then its connections, and Build waves each w
   wave and every step it comes after.
 - **The criteria matrix:** a row per requirement and a column per step, with builds, enables and `✓ test` cells. A
   band per criterion comes first, then the left-out criteria, then a `Plan` band for the plan's own requirements.
-  A `Verified by` column names each requirement's tests, or else its eval.md rows from the plan's Requirement
-  coverage, which the legend explains when one starts with `row` or `rows`, and two totals rows count each step's requirements and
-  tests. On a plan with more steps than fit, the table scrolls sideways in its own region.
+  A `Verified by` column names each requirement's tests, or else its cell from the plan's Requirement coverage:
+  eval.md rows, which the legend explains when one starts with `row` or `rows`, or the `tests.md` rule that rules a
+  test out, shown as written. Two totals rows count each step's requirements and tests. On a plan with more steps
+  than fit, the table scrolls sideways in its own region.
 - **The file panel:** `File changes`, with the file counts, a bar and filter chips by kind, and a folder tree. Each
   file shows its `+N −M` lines changed so far, from `files.tsv` (a planned delete, the lines it will remove), a
   change badge, and an `S<n>` chip per step. Pointing at or focusing a step card lights its files. The panel sits

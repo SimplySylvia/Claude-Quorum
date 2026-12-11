@@ -44,8 +44,9 @@ your prompt or at `.tasks/<slug>/plan.md` from an earlier round.
   missed, findings that came back round after round, and false alarms the code already handled. Where one applies
   to this change (it touches the same files, the same kind of code, or the same failure), name it in the plan's
   `## Lessons` with the step that answers it, and in that step's Convention line. Don't list ones that don't apply.
-- **Every requirement has a test that fails without the change**, unless `eval.md` checks it another way. Say
-  what each test asserts and why it fails on the code before the change.
+- **Every requirement names a test the test rule calls for, an `eval.md` row, or the rule that rules a test out**
+  (by its number in `skills/pipeline-laws/tests.md`). For each test, say what it asserts, why it fails on the code
+  before the change, and the change that would make it fail.
 - **Checks changes:** list every file the Stop hook's checks depend on that the change must edit (the check script,
   CI workflows, test, lint, type-check, or format configs). They're locked during the build unless listed, and the
   user sees the list on its own. Never list one to make a check easier to pass.
@@ -77,6 +78,12 @@ your prompt or at `.tasks/<slug>/plan.md` from an earlier round.
 - **Security, for MEDIUM and HIGH work that takes input, crosses a trust boundary, or touches auth or data:** the
   inputs, who may do what, and where each check happens.
 - Use local, temporary, or synthetic data only in anything the plan runs.
+
+<!-- test-rule -->
+**Test rule.** Apply the test rule your prompt names, `skills/pipeline-laws/tests.md` in the plugin's folder. If it
+names none, or that file can't be read: name the change that would fail each test, take its expected value from the
+spec or the defect, assert on behavior or contract wording, and show a failing run.
+<!-- /test-rule -->
 
 ## In a revision round
 Answer every `[IMPORTANT]` finding by its ID: change the plan, or, when the finding is wrong, add a Changes line

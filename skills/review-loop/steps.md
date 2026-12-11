@@ -103,7 +103,7 @@ Let N = `quorum-state get round` + 1. Stop the loop if N > max_rounds (see step 
    > (`git diff <RANGE>`) in this repo. Read `REVIEW.md`, `CLAUDE.md`, `.tasks/<slug>/rd.md`,
    > `.tasks/<slug>/eval.md`, and `.tasks/<slug>/plan.md`, and check the change against the plan. This is round
    > <N> <for N > 1: "; earlier rounds already reviewed the rest of the branch, so review only these lines and
-   > their immediate callers">.
+   > their immediate callers">. Apply the shared test rule, `<plugin root>/skills/pipeline-laws/tests.md`.
 
    A task on the fast path (`quorum-state get fast` is `true`) has no plan: start only the Logic & Edge-Case Hunter,
    and in its prompt replace the `plan.md` part with "There's no `plan.md` (fast path): check the change against
@@ -127,7 +127,8 @@ Let N = `quorum-state get round` + 1. Stop the loop if N > max_rounds (see step 
    with:
 
    > Task: `<slug>`. Candidate findings: `.tasks/<slug>/review/round-<N>/in-scope.md`. Read `REVIEW.md` and
-   > `.tasks/<slug>/rd.md`, check each finding against the code, and vote.
+   > `.tasks/<slug>/rd.md`, check each finding against the code, and vote. Apply the shared test rule,
+   > `<plugin root>/skills/pipeline-laws/tests.md`.
 
    Report file: `.tasks/<slug>/review/round-<N>/votes.md` (it keeps the `## Dropped` lines, which `/quorum:codify-lesson`
    reads). Check it with `quorum-report-check review .tasks/<slug>/review/round-<N>/votes.md`; a second failure
@@ -157,7 +158,7 @@ Start `quorum:builder` with:
 > Each has a Pattern Category: fix the cited line and every other instance of that pattern in the files this task
 > touched (`git diff --name-only <base_sha>`). Check each against the code first, and dispute with evidence any
 > that's wrong instead of fixing it. Run the checks and commit one fix commit. Categories:
-> <`quorum-findings categories <file>`>.
+> <`quorum-findings categories <file>`>. Apply the shared test rule, `<plugin root>/skills/pipeline-laws/tests.md`.
 
 Report file: `.tasks/<slug>/review/builder.md`, which is `<path>` here. Before each start of the builder (for
 pending findings, in each round, and after a dispute), and before asking it again, run
@@ -189,15 +190,16 @@ file, not from the reply: `disputed.md` is the **Disputed** section of `.tasks/<
 
 > Task: `<slug>`. The builder disputes these kept findings, with evidence: `.tasks/<slug>/review/round-<N>/disputed.md`.
 > Read `REVIEW.md` and `.tasks/<slug>/rd.md`, check each finding and the builder's evidence against the code, and
-> vote KEEP if the finding stands or DROP if the evidence shows it's wrong.
+> vote KEEP if the finding stands or DROP if the evidence shows it's wrong. Apply the shared test rule,
+> `<plugin root>/skills/pipeline-laws/tests.md`.
 
 Report file: `.tasks/<slug>/review/round-<N>/disputes.md`. Check it with
 `quorum-report-check review .tasks/<slug>/review/round-<N>/disputes.md`; a second failure stops the loop as step 2's
 sub-step 4 does, naming the voter. Start the builder once more with the findings it kept ("The voter kept these after
-your dispute: fix them, or say exactly what stops you"); when it hands back, `quorum-files record` again, then wait
-for its report and check it as above. The ones it dropped are disputes upheld: log how many with the round, and
-they count toward lessons (step 7). The next round's reviewers still check the whole fix, so a wrong drop shows up
-again.
+your dispute: fix them, or say exactly what stops you. Apply the shared test rule,
+`<plugin root>/skills/pipeline-laws/tests.md`."); when it hands back, `quorum-files record` again, then wait for its
+report and check it as above. The ones it dropped are disputes upheld: log how many with the round, and they count
+toward lessons (step 7). The next round's reviewers still check the whole fix, so a wrong drop shows up again.
 
 ## 5. HALTED
 

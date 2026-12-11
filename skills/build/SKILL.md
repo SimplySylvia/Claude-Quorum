@@ -18,6 +18,7 @@ build's question; never on the build's own judgment, and `--yes` does not choose
 
 The steps use these values. A setting that still reads as `${user_config…}` wasn't set: use its default.
 
+- `<plugin root>`: `${CLAUDE_PLUGIN_ROOT}`
 - `<arguments>`: `$ARGUMENTS`
 - `<session>`: `${CLAUDE_SESSION_ID}`
 - `<worktrees>`: ${user_config.worktrees} (default `false`)

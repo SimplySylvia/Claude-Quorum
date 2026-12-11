@@ -41,8 +41,9 @@
      ```
 
 ## Tests
-<!-- One row per requirement eval.md doesn't already check another way. -->
-| Requirement | Test (file and name) | What it asserts | Why it fails without the change |
+<!-- One row per test the test rule calls for that eval.md doesn't already check; its last cell names the change that
+     would fail it. -->
+| Requirement | Test (file and name) | What it asserts | Why it fails without the change, and the change that would fail it |
 |---|---|---|---|
 | 1 | | | |
 
@@ -82,7 +83,7 @@
 - **Request (shared):** <!-- the fields and types both sides agree on --> …
 
 ## Requirement coverage
-| Requirement | Steps | Tests or eval.md rows |
+| Requirement | Steps | Tests, eval.md rows, or the rule that rules a test out |
 |---|---|---|
 | 1 | | |
 

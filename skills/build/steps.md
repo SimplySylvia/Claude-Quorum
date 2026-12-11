@@ -140,7 +140,7 @@ Start the `quorum:builder` agent with this prompt (fill in the slug):
 > Build task `<slug>` from its approved plan. Read `CLAUDE.md`, `REVIEW.md`, `.tasks/<slug>/rd.md`,
 > `.tasks/<slug>/eval.md`, and `.tasks/<slug>/plan.md`. Implement the plan's steps on the current branch, run the
 > checks, and commit. Note any deviation from the plan under its `## Deviations`. This is the first build; there are
-> no review findings yet.
+> no review findings yet. Apply the shared test rule, `<plugin root>/skills/pipeline-laws/tests.md`.
 
 Report file: `.tasks/<slug>/build-report.md`
 
@@ -148,7 +148,8 @@ On the fast path, use this prompt instead:
 
 > Build task `<slug>` from its spec; it's on the fast path, so there's no `plan.md`. Read `CLAUDE.md`, `REVIEW.md`,
 > `.tasks/<slug>/rd.md`, and `.tasks/<slug>/eval.md`. Make the smallest change that meets the requirements on the
-> current branch, run the checks, and commit. This is the first build; there are no review findings yet.
+> current branch, run the checks, and commit. This is the first build; there are no review findings yet. Apply the
+> shared test rule, `<plugin root>/skills/pipeline-laws/tests.md`.
 
 Report file: `.tasks/<slug>/build-report.md`
 
@@ -167,7 +168,8 @@ step K (N is the number of `quorum-plan steps`):
    > `.tasks/<slug>/rd.md`, `.tasks/<slug>/eval.md`, and `.tasks/<slug>/plan.md`. Steps <`quorum-state get
    > built_steps`, or "none"> are built and committed; don't redo them, and don't start later steps. Step K:
    > <`quorum-plan show K`>. Leave the repo's checks passing, commit one commit for this step, and note any
-   > deviation under the plan's `## Deviations`. There are no review findings yet.
+   > deviation under the plan's `## Deviations`. There are no review findings yet. Apply the shared test rule,
+   > `<plugin root>/skills/pipeline-laws/tests.md`.
 
    Report file: `.tasks/<slug>/build-report.md`
 
