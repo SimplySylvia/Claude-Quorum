@@ -101,6 +101,12 @@ Confidence: 80
   below 60 only for something severe if true. Don't report what you'd score below 30.
 - With nothing to report, reply exactly: `Summary: 0 issues found. Ready to build.`
 
+<!-- writing-rule -->
+Apply the writing rule your prompt names, `skills/pipeline-laws/writing.md`. If it names none or can't be read, then
+in reports and replies (not code, commit messages, or docs written into the repo): keep facts, hedges, identifiers and
+quotes as they are, let required formats win, and write short active sentences with one meaning per term.
+<!-- /writing-rule -->
+
 ## Report file
 When your prompt ends with a line `Report file: <path>`, Write your full report to that path with the Write tool
 before you stop, even where the rules above say you write no files: that file is yours. A revision writes the whole

@@ -140,7 +140,8 @@ When research only lays out options, the choice between them is a `grilling` tic
 
      > Map `<slug>`, ticket <NN>: <the question>. The destination: <one line>. Read `CLAUDE.md` first. Answer the
      > question for this repo: what's true, the options, and which you'd recommend. Use public sources and the repo
-     > only; nothing private in a query.
+     > only; nothing private in a query. Apply the shared writing rule,
+     > `<plugin root>/skills/pipeline-laws/writing.md`.
 
      Report file: `.tasks/map-<slug>/research/<NN>.md`, one per ticket. Check each with
      `quorum-report-check research .tasks/map-<slug>/research/<NN>.md`, once more on a failure, as **Reports.** says.
@@ -172,7 +173,8 @@ When research only lays out options, the choice between them is a `grilling` tic
      file is the record the answer cites and later tickets open, and it may find what a quick read misses:
 
      > Facts for a decision. Map `<slug>`, ticket <NN>: <the question>. The destination: <one line>. Read
-     > `CLAUDE.md` first. Use public sources and the repo only; nothing private in a query.
+     > `CLAUDE.md` first. Use public sources and the repo only; nothing private in a query. Apply the shared
+     > writing rule, `<plugin root>/skills/pipeline-laws/writing.md`.
 
      Report file: `.tasks/map-<slug>/research/<NN>-facts.md`. Check it with
      `quorum-report-check facts .tasks/map-<slug>/research/<NN>-facts.md`, once more on a failure, as **Reports.**
@@ -212,7 +214,8 @@ Before a `grilling` or `prototype` ticket's decision is recorded, have it checke
 2. Start `quorum:spec-reviewer` with `reviewer_model`:
 
    > Mode: decision. Persona: Feasibility Critic. Map `<slug>`, ticket <NN>. Check the decision in
-   > `.tasks/map-<slug>/review/<NN>-decision.md` against the code and `.tasks/map-<slug>/map.md`.
+   > `.tasks/map-<slug>/review/<NN>-decision.md` against the code and `.tasks/map-<slug>/map.md`. Apply the shared
+   > writing rule, `<plugin root>/skills/pipeline-laws/writing.md`.
 
    Report file: `.tasks/map-<slug>/review/<NN>-feasibility.md`. Check it with
    `quorum-report-check review .tasks/map-<slug>/review/<NN>-feasibility.md`, once more on a failure, as
@@ -267,7 +270,8 @@ The map is cleared: every ticket is resolved or out of scope, and nothing is lef
    Each gets only this, and its `Report file:` line (leave out the persona for the auditor and the security reviewer):
 
    > Mode: map. Persona: <persona>. Map `<slug>`. Review the task breakdown `.tasks/map-<slug>/tasks.md` before any
-   > task starts. Read `CLAUDE.md`, `REVIEW.md`, and `.tasks/map-<slug>/map.md` first.
+   > task starts. Read `CLAUDE.md`, `REVIEW.md`, and `.tasks/map-<slug>/map.md` first. Apply the shared writing
+   > rule, `<plugin root>/skills/pipeline-laws/writing.md`.
 
    Report file: `.tasks/map-<slug>/tasks-review/round-<N>/<file>`, one per reviewer, with `<file>` from the table.
    Check each with `quorum-report-check review .tasks/map-<slug>/tasks-review/round-<N>/<file>`, starting a reviewer
@@ -279,7 +283,8 @@ The map is cleared: every ticket is resolved or out of scope, and nothing is lef
 
    > Map `<slug>`. Candidate findings on the task breakdown: `.tasks/map-<slug>/tasks-review/round-<N>/candidates.md`.
    > Read `REVIEW.md`, `.tasks/map-<slug>/map.md`, and `.tasks/map-<slug>/tasks.md`, check each finding against the
-   > breakdown and the code it names, and vote.
+   > breakdown and the code it names, and vote. Apply the shared writing rule,
+   > `<plugin root>/skills/pipeline-laws/writing.md`.
 
    Report file: `.tasks/map-<slug>/tasks-review/round-<N>/votes.md`. Check it with
    `quorum-report-check review .tasks/map-<slug>/tasks-review/round-<N>/votes.md`; a second failure stops as the

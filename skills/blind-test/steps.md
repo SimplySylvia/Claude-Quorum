@@ -125,7 +125,8 @@ Run it when the risk is HIGH, or MEDIUM and `<security_on_medium>` is `true` (if
 placeholder, it's off). Start `quorum:security-reviewer` with:
 
 > Task `<slug>`. Review the diff range `<base_sha>..HEAD` for exploitable vulnerabilities. Read `REVIEW.md`,
-> `CLAUDE.md`, and `.tasks/<slug>/rd.md` first.
+> `CLAUDE.md`, and `.tasks/<slug>/rd.md` first. Apply the shared writing rule,
+> `<plugin root>/skills/pipeline-laws/writing.md`.
 
 Report file: `.tasks/<slug>/blind/security-<run>.md`; check it with
 `quorum-report-check review .tasks/<slug>/blind/security-<run>.md`. A second failure stops the run (**A stop in a
@@ -153,7 +154,8 @@ counted run.**, section 0). Every finding in it blocks.
    changes markup, components, or styles). With the app still running, start `quorum:a11y-auditor`:
 
    > Mode: live. Task `<slug>`. Start here: <URL>. Check the screens in this goal: <goal>. Read `CLAUDE.md`,
-   > `REVIEW.md`, and `.tasks/<slug>/rd.md` first.
+   > `REVIEW.md`, and `.tasks/<slug>/rd.md` first. Apply the shared writing rule,
+   > `<plugin root>/skills/pipeline-laws/writing.md`.
 
    Report file: `.tasks/<slug>/blind/a11y-<run>.md`. Check it with
    `quorum-report-check review-live .tasks/<slug>/blind/a11y-<run>.md`, and on a failure start the auditor once
@@ -166,7 +168,7 @@ counted run.**, section 0). Every finding in it blocks.
 If the blind report has any `FRICTION:` lines, start `quorum:friction-triager`:
 
 > Task `<slug>`. Diff range `<base_sha>..HEAD`. Blind report: `.tasks/<slug>/blind/blind-<run>.md`. Sort every
-> friction item and draft follow-ups.
+> friction item and draft follow-ups. Apply the shared writing rule, `<plugin root>/skills/pipeline-laws/writing.md`.
 
 Report file: `.tasks/<slug>/blind/triage-<run>.md`; check it with
 `quorum-report-check triage .tasks/<slug>/blind/triage-<run>.md`. A second failure stops the run (**A stop in a
@@ -200,7 +202,7 @@ record` printed to stderr, if it printed one.
 
    > Final proof. Task `<slug>`. Base commit `<quorum-state get base_sha>`. Run `bash .claude/hooks/verify-completion.sh`
    > and every row in `.tasks/<slug>/eval.md`, then give each requirement in `.tasks/<slug>/rd.md` a verdict. Read
-   > `CLAUDE.md` first.
+   > `CLAUDE.md` first. Apply the shared writing rule, `<plugin root>/skills/pipeline-laws/writing.md`.
 
    Report file: `.tasks/<slug>/proof-final.md`; check it with `quorum-report-check proof .tasks/<slug>/proof-final.md`,
    and show its `Result:` line and the path. A second failure stops as section 0 says: a counted run by **A stop in

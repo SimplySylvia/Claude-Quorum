@@ -102,6 +102,12 @@ Reply with the complete plan: first the line `Plan: <n> steps`, where `<n>` is t
 Keep it as short as it can be while still concrete: keep code to a signature, or a Sketch or Diff of at most 15
 lines.
 
+<!-- writing-rule -->
+Apply the writing rule your prompt names, `skills/pipeline-laws/writing.md`. If it names none or can't be read, then
+in reports and replies (not code, commit messages, or docs written into the repo): keep facts, hedges, identifiers and
+quotes as they are, let required formats win, and write short active sentences with one meaning per term.
+<!-- /writing-rule -->
+
 ## Report file
 When your prompt ends with a line `Report file: <path>`, Write your full report to that path with the Write tool
 before you stop, even where the rules above say you write no files: that file is yours. A revision writes the whole

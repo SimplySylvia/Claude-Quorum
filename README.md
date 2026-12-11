@@ -113,6 +113,8 @@ these layers it gets:
 A blind test blocks only on [real defects](guides/how-it-works.md#what-a-blind-test-blocks-on); reading-comfort
 friction becomes a follow-up. [How Quorum works](guides/how-it-works.md) has both workflows and the full agent map.
 
+Every agent writes its reports to [the shared writing rule](skills/pipeline-laws/writing.md), based on ASD-STE100.
+
 ### You approve the plan
 
 Before any code is written, the plan stage writes `.tasks/<slug>/plan.html`. It's an offline, read-only page with

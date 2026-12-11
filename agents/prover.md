@@ -42,6 +42,12 @@ place of `## Report`; `## Rules` and `## Report file` still apply.
   Don't invent a substitute.
 - Repeat-run rows (for example "10 consecutive runs") report the count that passed.
 
+<!-- writing-rule -->
+Apply the writing rule your prompt names, `skills/pipeline-laws/writing.md`. If it names none or can't be read, then
+in reports and replies (not code, commit messages, or docs written into the repo): keep facts, hedges, identifiers and
+quotes as they are, let required formats win, and write short active sentences with one meaning per term.
+<!-- /writing-rule -->
+
 ## Report
 Reply with exactly these sections (a merged-base check replies in its own form instead):
 

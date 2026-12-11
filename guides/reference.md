@@ -5,7 +5,8 @@
 Jump to: [Commands](#commands) · [Shared flags](#flags-every-command-shares) · [Agents](#agents) ·
 [Configuration](#configuration) · [Files](#files-each-agent-leaves) · [plan.md](#planmd-format) ·
 [Plan page](#the-plan-page) · [Helpers](#helpers) · [Layout](#repository-layout) ·
-[Merging](#merging-and-working-alongside-other-tasks) · [Shared test rule](#the-shared-test-rule)
+[Merging](#merging-and-working-alongside-other-tasks) · [Shared test rule](#the-shared-test-rule) ·
+[Shared writing rule](#the-shared-writing-rule)
 
 ## Commands
 
@@ -1125,12 +1126,13 @@ that file differ, the file governs. For the kinds of contract wording in this re
    which is never committed. Whoever writes the test quotes the line of the failure that gives its reason.
 
 So a change that only rewords a sentence in an agent or skill file gets no new test, unless the sentence is
-contract wording. Two such sentences already have tests in `tests/skills/steps.bats`, which fail if one copy is
-reworded: the fallback paragraph the five agents that apply the rule hold word for word, and the list of the five
-kinds of risky logic below, which `tests.md` and this page must both hold word for word. A test for a new parser
-branch names the change that would make it fail, takes its expected value from the spec, and shows a failing run,
-either before the branch's code exists or by breaking the branch once, quoting the failure and putting the line
-back.
+contract wording. Three such sentences already have tests in `tests/skills/steps.bats`, which fail if one copy is
+reworded: the fallback paragraph the five agents that apply the rule hold word for word, the list of the five
+kinds of risky logic below, which `tests.md` and this page must both hold word for word, and the
+[writing rule's](#the-shared-writing-rule) fallback paragraph, which all 15 agents hold word for word. A test for a
+new parser branch names the change that would make it fail, takes its expected value from the spec, and shows a
+failing run, either before the branch's code exists or by breaking the branch once, quoting the failure and putting
+the line back.
 
 **Risky logic.** Risky logic is one of these five kinds; money means arithmetic on money, and security a security
 check:
@@ -1158,3 +1160,57 @@ taken from the code, or a new test where a table row would do) is a `[NIT]` with
 
 **What stays.** A bug fix still needs its test that fails before the fix, and a simplify pass
 ([`skills/simplify-diff/steps.md`](../skills/simplify-diff/steps.md)) still keeps every test.
+
+## The shared writing rule
+
+Every Quorum agent applies one writing rule to the text it writes, kept in one file:
+[`skills/pipeline-laws/writing.md`](../skills/pipeline-laws/writing.md). This section summarises it. If this section
+and that file differ, the file governs. The rule is based on ASD-STE100 Simplified Technical English, and its wording
+is Quorum's own. The file's Sources section names ASD-STE100 Issue 9 and the two open-source writing skills the rule
+draws on.
+
+**What it protects first.** Rules 1 to 4 come before any style limit:
+
+1. Keep the meaning: every fact, number, condition and hedge stays at the strength it had. "May have failed" stays
+   "may have failed". Rule 5 names the one exception, the lines the verifier-voter writes itself.
+2. Keep the words of what you quote: code, commands, paths, identifiers, error text and quoted output.
+3. Required formats win over every other rule: any line, label, heading or value that a `bin/` helper, a hook or the
+   dashboard reads keeps its words, order and punctuation.
+4. Findings stay parseable: a finding's body is one block, and no one rewords a Pattern Category name, in any round.
+
+**Two modes (rules 6 and 7).** **Strict** text applies all six style limits of rule 7:
+
+- an instruction has 20 words or fewer, and a description 25 or fewer;
+- a sentence gives one instruction;
+- the active voice, with the actor named;
+- no semicolons;
+- a list for three or more steps or conditions;
+- no stacked hedges, marketing adjectives, phrasal verbs, or nouns made from verbs.
+
+**Plain** text applies three of them: the active voice with the actor named, a list for three or more steps or
+conditions, and no stacked hedges or marketing adjectives. A list in the file decides the mode, not who reads the
+text:
+
+- Plain covers the plan's prose outside its steps, the single researcher's report, and the PR description. Where a
+  repo has a PR template or a PR style, those win over Plain.
+- Everything else is Strict. Review findings are Strict.
+
+**What it never touches (rule 5).**
+
+- Code and commit messages.
+- Docs, help text and comments written into the user's repo. These follow that repo's own style.
+- Text an agent copies: a kept finding stays in the reviewers' words, and the friction triager quotes friction as
+  the blind user wrote it. The exception is the lines the verifier-voter writes itself: a rewritten Mechanism line,
+  its own `Confidence:` line, a merged finding, and a changed tag. Those lines are Strict and keep rules 1 to 4.
+  Rule 1 binds them to what the voter checked in the code, not to the reviewer's wording or confidence. So a
+  reviewer's "may have failed" becomes "failed" when the voter sees the failure in the code, and stays "may have
+  failed" when the voter cannot confirm it.
+- Quorum's own prompts.
+
+**Who applies it.** Every agent applies it, and every step that starts an agent names the file in its prompt. The
+blind user is the exception: its prompt names no file from Quorum's source, so the blind test stays blind. It
+applies the fallback paragraph in its agent file.
+
+**The fallback paragraph.** Each of the 15 agent files keeps one short paragraph, the same in all 15, for an agent
+whose prompt names no rule or can't read the file. The test "the 15 agents hold the same writing rule fallback
+paragraph" in `tests/skills/steps.bats` fails if one copy differs.
