@@ -1,0 +1,18 @@
+### Changed
+
+- **`quorum-render-plan` starts far fewer processes.** It gets the active task, the root and the code from one
+  `quorum-active-task --all` (the separate calls stay for a path holding a newline), reads the page template in one
+  pass instead of six, wraps the ten highlighter files in one pass instead of ten, checks the inlined files for a
+  script tag with one `grep` (the per-file check runs only when that finds one, so the message still names the file),
+  and names the icons without `basename`. The page is byte for byte the same. Under Git Bash, where each process
+  costs tens of milliseconds, a render took about 45% less time on the machine it was timed on.
+
+### Fixed
+
+- **`quorum-ticket` writes LF line ends on Windows.** `jq.exe` ends each line with CRLF unless given `--binary`, so
+  `save` wrote a `ticket.md` with CRLF line ends and `gh` printed them; the scripts that read `ticket.md` then saw a
+  stray `\r`. It now passes `--binary` when the `jq` on `PATH` accepts it, as `hooks/save-report.sh` does (macOS's
+  `/usr/bin/jq` doesn't).
+- **`quorum-render-review --from-detect` finds the stack's profile on Windows.** It read the stack names with
+  `jq -r`, which under Windows ended each with `\r`, so no profile matched and the script stopped with "unknown
+  profile". It passes `--binary` to that `jq` the same way.
