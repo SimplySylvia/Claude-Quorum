@@ -26,6 +26,16 @@ ln_links() {
   [ -L "$d/link" ]
 }
 
+# jqb ARG...: jq with --binary where the jq on PATH accepts it, so jq.exe on Windows writes LF, not CRLF, as the
+# scripts' own jq calls do (macOS's /usr/bin/jq rejects the option).
+jqb() {
+  if [ -z "${JQB_FLAG+x}" ]; then
+    JQB_FLAG=
+    if jq --binary -n empty >/dev/null 2>&1; then JQB_FLAG=--binary; fi
+  fi
+  jq ${JQB_FLAG:+"$JQB_FLAG"} "$@"
+}
+
 # tool_links DIR NAME...: put each NAME, as `type -P` finds it, in DIR: a link where `ln -s` makes one, else a
 # #!/bin/sh script that runs it by its full path. Git Bash's `ln -s` copies, and a copied .exe can't load its DLLs
 # when PATH holds only DIR.
