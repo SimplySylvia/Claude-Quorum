@@ -36,7 +36,7 @@ die() { echo "quorum-files: $*" >&2; exit 2; }
 skip() { echo "quorum-files: $*; kept the earlier list" >&2; exit 0; }
 HERE=$(cd "$(dirname "$0")" && pwd)
 # Through quorum-git, so a sandbox that hides the real git behind Apple's launcher doesn't break this script.
-git() { "$HERE/quorum-git" "$@"; }
+git() { quorum_git_via "$HERE/quorum-git" "$@"; }
 # shellcheck source=libexec/git-probe.sh
 . "$HERE/../libexec/git-probe.sh"
 TAB=$'\t' NL=$'\n'

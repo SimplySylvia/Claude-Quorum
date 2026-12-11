@@ -92,7 +92,7 @@ KTREE=${VERIFY%/.claude/hooks/verify-completion.sh}
 STAMP="$ROOT/.tasks/$task/verify-pass"
 NL='
 '
-kgit() { GIT_OPTIONAL_LOCKS=0 "$BIN/quorum-git" -C "$KTREE" "$@"; }
+kgit() { GIT_OPTIONAL_LOCKS=0 quorum_git_via "$BIN/quorum-git" -C "$KTREE" "$@"; }
 
 # stop_key: print the key of the tree the checks run in, or return 1 when there is none. Every failure here only
 # turns the skip off: nothing is opened that isn't a readable regular file, and no object is written.

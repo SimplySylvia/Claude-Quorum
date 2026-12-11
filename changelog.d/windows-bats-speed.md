@@ -6,6 +6,12 @@
   script tag with one `grep` (the per-file check runs only when that finds one, so the message still names the file),
   and names the icons without `basename`. The page is byte for byte the same. Under Git Bash, where each process
   costs tens of milliseconds, a render took about 45% less time on the machine it was timed on.
+- **The scripts run git without starting `quorum-git` first, when the git on `PATH` works.** Every script that
+  reaches git through `bin/quorum-git` (so a sandbox that hides the real git behind Apple's launcher doesn't break
+  it) now runs the `PATH` git itself once the git probe under this `PATH` has chosen it, through the new
+  `quorum_git_via` in `libexec/git-probe.sh`; `quorum-git` still runs whenever a candidate is needed or the probe's
+  answer is from another `PATH`. Under Git Bash this took about a third off a `quorum-active-task` or `quorum-branch`
+  call.
 
 ### Fixed
 
