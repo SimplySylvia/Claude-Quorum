@@ -289,16 +289,36 @@ tokens, compacting only near 966K. Quorum's own fixed cost is small (about 2.4K 
 descriptions, three skills and the session-start laws). The cost is long sessions, and Quorum can help end them. Run
 each item as its own task, in a fresh session.
 
-- **A fresh session per task.** A task's state is all in `.tasks/`, so a new session loses nothing. When a run
-  ends a task (merged, PR drafted, or stopped at the end gate), halts, or leaves a map's next task ready,
-  `skills/run/SKILL.md` section 4 ends its summary with: start the next one in a fresh session (`/clear`, then
-  `/quorum:run`, with `--map <map>` for a map). When the task on show has ended and the session's context is over
-  about 150K (`$.session.usage()`, which costs nothing), the dashboard's Next fills `/clear`; after the clear,
-  `session.start` refreshes and Next shows the real command. Between stages with a large context, a Compact button
-  calls `$.session.compact({ instructions })` with the slug, the status, the open findings and the next stage (it
-  rejects while a turn runs, so only between turns). Needs the dashboard's tests and the pane width check.
+- **A map run goes on to the next task in a fresh session.** Today `/quorum:run --map <map>` takes one task, and
+  its end gate ends the run, so between tasks the user answers the end gate, then types `/clear` and the run again.
+  A task's state is all in `.tasks/`, so a new session loses nothing. Decided with the user on 2026-12-11:
+  1. **The opt-in is a choice at the end gate.** In a map run, when another task of the map would be ready once
+     this one merges (`quorum-map --map <map> next-task`), the end gate adds "Merge, then start the next task in a
+     fresh session" to its choices. The merge stays the user's choice, and for MEDIUM and HIGH the question still
+     says the human review comes first. No setting.
+  2. **The run leaves a `next` line.** Only after the merge check passes and the task is `MERGED`, the run writes
+     `next: /quorum:run --map <map>` and the flags the user typed (`--worktree`, `--research` and the others, never
+     `--switch-anyway`) to its run marker (`bin/quorum-run`), then ends its turn.
+  3. **The dashboard goes on.** At the turn's end it reads that line, shows "Next task of map <map> in a fresh
+     session · Cancel" for about 5 seconds, then runs `$.command.run({ command: 'clear' })` and the next
+     `/quorum:run` the same way. `$.command.run` runs a built-in command as if typed, once the session is idle, and
+     the mod keeps running across a `/clear` (the session goes on under a new id with no `session.start`).
+  4. **It never goes on** after a halt, an escalation, a failed or unfinished merge check, a PR draft, a stop, or
+     when no task is ready: then the usual summary.
+  5. **Fallback.** Where `$.command.run` refuses (an older Claude Code, a surface that doesn't allow it), Next fills
+     `/clear` instead; after the clear, Next shows the real command.
+  6. **Also:** outside a map, when a task has ended and the context is over about 150K (`$.session.usage()`, which
+     costs nothing), Next fills `/clear`. Between stages with a large context, a Compact button calls
+     `$.session.compact({ instructions })` with the slug, the status, the open findings and the next stage (it
+     rejects while a turn runs).
+
+  Check first, live in the terminal and in Desktop's Code tab, that `$.command.run` runs `clear` and then a plugin
+  command, and that the mod keeps its state across the clear. Use the autopilot words of map `dashboard-live` task
+  7 (decision 13) for the countdown, not new ones. Touches `skills/run/SKILL.md` (the end gate and section 4),
+  `bin/quorum-run`, `hooks/dashboard/register.tsx` and `run.ts`, the dashboard's tests and the pane width check,
+  and a changelog fragment.
   Request:
-  `/quorum:run A fresh session per task, and a Compact between stages (TODO.md section 15, first item)`
+  `/quorum:run A map run goes on to the next task in a fresh session (TODO.md section 15, first item)`
 - **Read less of the stage steps.** A full run reads about 40K tokens of instructions into the main session
   (`skills/run/SKILL.md` and each stage's `steps.md`), and they are sent again on every later request. Two cuts,
   about 6-7K a run: the "Reports" paragraph (2,051 characters, the same in the steps of spec-and-eval, plan, build,
