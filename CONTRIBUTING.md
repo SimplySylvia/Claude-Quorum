@@ -36,6 +36,16 @@ tests of every script that uses it. `--list` prints the files without running th
 `bin/quorum-state` or a `libexec/` library runs most of the suite, as it should. It matches names, not behaviour, so
 leave the whole suite to CI before you merge.
 
+**How long the suite takes.** Splitting the suite into parts in CI, and starting fewer processes in the scripts, made
+both faster in 0.15.2. The Windows CI row measures more now: all 47 test files, where it ran 4 before.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/test-speed-dark.svg">
+    <img src="assets/test-speed-light.svg" alt="Bar chart of test and script times before and with Quorum 0.15.2. CI wall time: the whole CI run went from 42.3 to 9.3 minutes, the Linux suite from 12.8 to 4.6, the macOS suite from 24.7 to 9.2, and the Windows suite from 42.2 minutes for 4 of 47 test files to 8 minutes for all 47. Under Git Bash on one Windows desktop: a plan page renders in 1.55 s instead of 5.2 s, the slowest test takes 49 s instead of 176 s, the quorum-validate tests 143 s instead of 249 s, and finding the active task 233 ms instead of 484 ms." width="880">
+  </picture>
+</p>
+
 **What a test must do.** Every new test follows [the shared test rule](guides/reference.md#the-shared-test-rule),
 whose text is `skills/pipeline-laws/tests.md`; that file governs if the two differ. A test names the change that
 would make it fail, and takes its expected value from the spec or the defect, never from the code. Its author
@@ -344,7 +354,8 @@ claude plugin install quorum@quorum
 Every diagram in the README and `guides/` is an SVG drawn by `assets/src/diagrams.py`, in a light and a dark version: the Swiss
 cheese and stages animations, the agent map (with the `/quorum:review`, `/quorum:research`, and `/quorum:map` bands),
 the review loop, the risk-tier cards, where `/quorum:run` stops, the map flow from a problem to merged code, and
-the two workflow walkthroughs (a feature and a bug fix: what you type, and what runs).
+the two workflow walkthroughs (a feature and a bug fix: what you type, and what runs), and the test-speed chart in
+Tests above (its measured times are `SPEED`).
 After changing the layers or stages, which agents a command starts, how a review round works, what a tier gets,
 where `run` stops to ask, the steps of a map, or what a workflow runs (`FEATURE_STEPS`, `BUG_STEPS`), update the
 lists in that script and run it:
