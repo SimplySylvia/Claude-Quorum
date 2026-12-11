@@ -26,6 +26,21 @@ ln_links() {
   [ -L "$d/link" ]
 }
 
+# tool_links DIR NAME...: put each NAME, as `type -P` finds it, in DIR: a link where `ln -s` makes one, else a
+# #!/bin/sh script that runs it by its full path. Git Bash's `ln -s` copies, and a copied .exe can't load its DLLs
+# when PATH holds only DIR.
+tool_links() {
+  local dir=$1 t p links=; shift
+  mkdir -p "$dir"
+  if ln_links; then links=1; fi
+  for t in "$@"; do
+    p=$(type -P "$t") || { echo "tool_links: no $t on PATH" >&2; return 1; }
+    if [ -n "$links" ]; then ln -s "$p" "$dir/$t"; continue; fi
+    printf '#!/bin/sh\nexec '\''%s'\'' "$@"\n' "${p//\'/\'\\\'\'}" > "$dir/$t"
+    chmod +x "$dir/$t"
+  done
+}
+
 # git_shim DIR: write DIR/git, a counting git that appends its arguments to $GIT_LOG as one line, then runs the git
 # that was on PATH when the shim was made. Put DIR first on PATH (and in QUORUM_GIT_CANDIDATES) to count git calls.
 git_shim() {
