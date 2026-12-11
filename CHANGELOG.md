@@ -4,6 +4,20 @@ All notable changes to this plugin. Versions match `version` in `.claude-plugin/
 installed copy, run `claude plugin marketplace update quorum`, then `claude plugin update quorum@quorum`, and restart
 Claude Code.
 
+## 0.16.0 (2026-12-11)
+
+Every agent now follows one shared writing rule, so reports and findings come back shorter and plainer, with their
+facts, hedges and formats kept as they were. No action needed.
+
+### Added
+
+- **One shared writing rule for the text every agent writes.** `skills/pipeline-laws/writing.md` first keeps every
+  fact, hedge, quoted identifier and format a helper reads, then applies short-sentence limits based on ASD-STE100
+  Simplified Technical English: strictly for findings and reports, more lightly for plan prose, research and the PR
+  description, where your repo's PR template wins. It never touches your code, commit messages or the docs written
+  into your repo. See [The shared writing
+  rule](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.16.0/guides/reference.md#the-shared-writing-rule).
+
 ## 0.15.2 (2026-12-10)
 
 Quorum's scripts and hooks run faster, most of all on Windows, and four Windows-only failures are fixed. No action
