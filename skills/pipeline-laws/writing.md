@@ -5,7 +5,8 @@ Every Quorum agent applies this rule to the text it writes. The rules are number
 Sources).
 
 1. **Keep the meaning.** Keep every fact, number, condition and hedge at the strength it had. "May have failed"
-   stays "may have failed", and "not verified" stays "not verified". Add no fact.
+   stays "may have failed", and "not verified" stays "not verified". Add no fact. Rule 5 names the one exception:
+   the lines the verifier-voter writes itself.
 2. **Keep the words of what you quote.** Keep these exactly as written: code, commands, paths, identifiers, error
    text, quoted output, and text quoted from another agent or a source.
 3. **Required formats win over every other rule here.** A required format is any line, label, heading or value that
@@ -36,7 +37,7 @@ Sources).
      repo's own style.
    - text an agent copies. A kept finding stays in the reviewers' words. The exception is the lines the
      verifier-voter writes itself: a rewritten Mechanism line, its own `Confidence:` line, a merged finding, and a
-     changed tag. Those lines are Strict and keep rules 1–4. Rule 1 binds them to what the voter checked in the
+     changed tag. Those lines are Strict and keep rules 1 to 4. Rule 1 binds them to what the voter checked in the
      code, not to the reviewer's wording or confidence. So the voter's check can change a hedge in those lines.
      For example, a reviewer writes "may have failed". The voter sees the failure in the code and writes "failed".
      A voter that cannot confirm the failure keeps "may have failed". The friction triager quotes friction as the
@@ -74,7 +75,7 @@ Sources).
 
    Strict text applies all six limits. Plain text applies only three: the active voice with the actor named, a list
    for three or more steps or conditions, and no stacked hedges or marketing adjectives. Plain text also keeps rules
-   1–4 and the glossary.
+   1 to 4 and the glossary.
 8. **One meaning per term.** Use each term with the meaning the glossary gives. The glossary binds what agents
    write, not Quorum's prompts. An agent quotes a prompt as it is (rule 5). So a prompt may say "the `eval.md`
    checks", and the agent writes "row".
@@ -87,7 +88,7 @@ Sources).
 | stage | One Quorum command's part of a task, such as spec, plan, build, review or blind test. | |
 | step | A numbered step of `plan.md`. | "stage step N", for a stage's numbered instruction |
 | round | One pass of a loop. Always say its kind: review round, plan round or fix round. | |
-| finding | One problem a reviewer reports, with a tag, a `file:line` and a Pattern Category. | |
+| finding | One problem a reviewer reports, with a tag, a `file:line`, and for `[IMPORTANT]` a Pattern Category. | |
 | requirement | A numbered requirement in `rd.md`. | |
 | check | A Stop-hook check in `.claude/hooks/verify-completion.sh`. | "row N", for a row of `eval.md` |
 | row | A numbered row of `eval.md`'s checks table. | "check", for a Stop-hook check |

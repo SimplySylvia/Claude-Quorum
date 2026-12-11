@@ -1166,26 +1166,36 @@ taken from the code, or a new test where a table row would do) is a `[NIT]` with
 Every Quorum agent applies one writing rule to the text it writes, kept in one file:
 [`skills/pipeline-laws/writing.md`](../skills/pipeline-laws/writing.md). This section summarises it. If this section
 and that file differ, the file governs. The rule is based on ASD-STE100 Simplified Technical English, and its wording
-is Quorum's own.
+is Quorum's own. The file's Sources section names ASD-STE100 Issue 9 and the two open-source writing skills the rule
+draws on.
 
 **What it protects first.** Rules 1 to 4 come before any style limit:
 
-1. Keep the meaning: every fact, number, condition and hedge stays at the strength it had.
+1. Keep the meaning: every fact, number, condition and hedge stays at the strength it had. "May have failed" stays
+   "may have failed". Rule 5 names the one exception, the lines the verifier-voter writes itself.
 2. Keep the words of what you quote: code, commands, paths, identifiers, error text and quoted output.
 3. Required formats win over every other rule: any line, label, heading or value that a `bin/` helper, a hook or the
    dashboard reads keeps its words, order and punctuation.
-4. Findings stay parseable: a finding's body is one block, and no one rewords a Pattern Category name.
+4. Findings stay parseable: a finding's body is one block, and no one rewords a Pattern Category name, in any round.
 
-**Two modes.** **Strict** text applies all six style limits of rule 7, such as 20 words or fewer for an instruction,
-the active voice, and no semicolons. **Plain** text applies three of them: the active voice with the actor named, a
-list for three or more steps or conditions, and no stacked hedges or marketing adjectives. A list in the file
-decides the mode, not who reads the text:
+**Two modes (rules 6 and 7).** **Strict** text applies all six style limits of rule 7:
+
+- an instruction has 20 words or fewer, and a description 25 or fewer;
+- a sentence gives one instruction;
+- the active voice, with the actor named;
+- no semicolons;
+- a list for three or more steps or conditions;
+- no stacked hedges, marketing adjectives, phrasal verbs, or nouns made from verbs.
+
+**Plain** text applies three of them: the active voice with the actor named, a list for three or more steps or
+conditions, and no stacked hedges or marketing adjectives. A list in the file decides the mode, not who reads the
+text:
 
 - Plain covers the plan's prose outside its steps, the single researcher's report, and the PR description. Where a
   repo has a PR template or a PR style, those win over Plain.
 - Everything else is Strict. Review findings are Strict.
 
-**What it never touches.**
+**What it never touches (rule 5).**
 
 - Code and commit messages.
 - Docs, help text and comments written into the user's repo. These follow that repo's own style.
