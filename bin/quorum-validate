@@ -97,10 +97,24 @@ ticket_criteria() {
 # covers ID N: an eval or proof row id ID names requirement N.
 covers() {
   local id
-  for id in $(printf '%s' "$1" | tr ',' ' '); do
+  # Unquoted on purpose: split (and globbed) as $(printf '%s' "$1" | tr ',' ' ') was, without starting a process.
+  # shellcheck disable=SC2086
+  for id in ${1//,/ }; do
     case "$id" in "$2"|"$2"[a-z]) return 0 ;; esac
   done
   return 1
+}
+
+# field N ROW: sets FIELD to ROW's Nth tab-separated field, as cut -f N prints it (the whole ROW when it holds no
+# tab; empty past its last field), in bash: no process for each row.
+field() {
+  local s=$2 i=1
+  case "$s" in *$'\t'*) ;; *) FIELD=$s; return 0 ;; esac
+  while [ "$i" -lt "$1" ]; do
+    case "$s" in *$'\t'*) s=${s#*$'\t'} ;; *) FIELD=''; return 0 ;; esac
+    i=$((i + 1))
+  done
+  FIELD=${s%%$'\t'*}
 }
 
 # eval.md's Task checks: sets header, body (the rows with an id), and ccol and pcol, the Command and Passes when
@@ -273,6 +287,9 @@ case "$what" in
     eval_table
     [ -n "$body" ] || error "eval.md has no rows under ## Task checks"
     [ -n "$ccol" ] && [ -n "$pcol" ] || error "eval.md's Task checks table needs Command and Passes when columns"
+    GREP_P_RE='(^|[^a-z])grep[[:space:]]+(-[A-Za-z]*P|--perl-regexp)'
+    MKTEMP_RE='(^|[^a-z])mktemp([[:space:]]|$)'
+    TIMEOUT_RE='(^|[^a-z-])timeout[[:space:]]+[0-9]'
     for n in $nums; do
       found=0
       while IFS="$(printf '\t')" read -r id _; do covers "$id" "$n" && { found=1; break; }; done <<EOF
@@ -282,23 +299,24 @@ EOF
     done
     while IFS= read -r row; do
       [ -n "$row" ] || continue
-      id=$(printf '%s' "$row" | cut -f1)
+      field 1 "$row"; id=$FIELD
       named=0; for n in $nums; do covers "$id" "$n" && named=1; done
       [ "$id" = fast ] || [ "$named" = 1 ] || error "eval.md row $id names no requirement in rd.md"
       if [ -n "$ccol" ] && [ -n "$pcol" ]; then
-        cmd=$(printf '%s' "$row" | cut -f"$ccol" | tr -d '`[:space:]')
-        pass=$(printf '%s' "$row" | cut -f"$pcol" | tr -d '[:space:]')
+        field "$ccol" "$row"; full=$FIELD
+        cmd=${full//[\`[:space:]]/}
+        field "$pcol" "$row"; pass=${FIELD//[[:space:]]/}
         [ -n "$cmd" ] || error "eval.md row $id has no command"
         [ -n "$pass" ] || error "eval.md row $id doesn't say what passing looks like"
-        full=$(printf '%s' "$row" | cut -f"$ccol")
-        # Commands that break on a common machine, or in Claude Code's sandbox, before any code is wrong.
-        if printf '%s' "$full" | grep -Eq '(^|[^a-z])grep[[:space:]]+(-[A-Za-z]*P|--perl-regexp)'; then
+        # Commands that break on a common machine, or in Claude Code's sandbox, before any code is wrong. The
+        # patterns sit in variables, as bash 3.2's =~ needs; =~ finds them anywhere, as grep -q did.
+        if [[ $full =~ $GREP_P_RE ]]; then
           error "eval.md row $id uses grep -P, which macOS grep doesn't have; use grep -E"
         fi
-        if printf '%s' "$full" | grep -Eq '(^|[^a-z])mktemp([[:space:]]|$)'; then
+        if [[ $full =~ $MKTEMP_RE ]]; then
           warn "eval.md row $id uses mktemp; a sandbox can block the system temp folder: use a folder under .tasks/$task/tmp/"
         fi
-        if printf '%s' "$full" | grep -Eq '(^|[^a-z-])timeout[[:space:]]+[0-9]'; then
+        if [[ $full =~ $TIMEOUT_RE ]]; then
           warn "eval.md row $id uses timeout, which macOS doesn't have"
         fi
       fi

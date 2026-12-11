@@ -18,6 +18,10 @@
   messages when there is no active task), and `quorum-files`, `quorum-plan`, `quorum-reviews` and `quorum-validate`
   pass the root they found to `quorum-state --root` instead of having it look the root up again. `quorum-active-task`
   itself looks a folder up once per run and checks slugs without starting `grep`.
+- **`quorum-validate spec` checks the eval.md table without a process per row.** It split each row's fields and
+  looked for `grep -P`, `mktemp` and `timeout` with `printf | cut | tr` and `grep` for every row and every id; it now
+  does that in bash, with the same results. On the slowest test of the suite this took the run from about 176 s to
+  49 s under Git Bash.
 
 ### Fixed
 
