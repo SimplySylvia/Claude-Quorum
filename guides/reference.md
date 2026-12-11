@@ -2,26 +2,388 @@
 
 [← Back to the README](../README.md)
 
+Jump to: [Commands](#commands) · [Shared flags](#flags-every-command-shares) · [Agents](#agents) ·
+[Configuration](#configuration) · [Files](#files-each-agent-leaves) · [plan.md](#planmd-format) ·
+[Plan page](#the-plan-page) · [Helpers](#helpers) · [Layout](#repository-layout) ·
+[Merging](#merging-and-working-alongside-other-tasks) · [Shared test rule](#the-shared-test-rule)
+
 ## Commands
 
-| Command | What it does | Options |
+Walkthroughs: [Running a task](running-a-task.md), [Reviewing a diff](reviewing-a-diff.md),
+[Research and maps](research-and-maps.md), [Learning from mistakes](learning-from-mistakes.md).
+
+### Flags every command shares
+
+| Flag | Used by | What it does |
 |---|---|---|
-| `/quorum:init-pipeline` | Bootstraps a repo: the Verification Commands in `CLAUDE.md`, or in `AGENTS.md` if you choose (keeping `CLAUDE.md` importing `AGENTS.md`), `REVIEW.md`, `verify-completion.sh`, `.tasks/` | `--yes` |
-| `/quorum:run [<request>]` | Takes a task through every stage, or continues the active one | `--fast`, `--bug`, `--worktree`, `--switch-anyway`, `--deep-research [quick\|standard\|deep]`, `--research`, `--no-research`, `--map <map>`, `--from-ticket <ref>`, `--until <stage>`, `--yes`, `--models` |
-| `/quorum:spec-and-eval <request>` | Stage 1: the tier, research, `rd.md`, `eval.md`, and the spec review | `--bug`, `--research`, `--no-research`, `--deep-research [...]`, `--from-research <slug> [<n>]`, `--from-map <map> <n>`, `--from-ticket <ref>`, `--redesign <slug>`, `--models` |
-| `/quorum:plan` | Stage 2: `plan.md`, reviewed and approved. It shows [the overlap report](#overlap-report) before the approval | `--yes`, `--models` |
-| `/quorum:build` | Stage 3: the build, on `feat/<slug>` or `fix/<slug>`. It shows [the overlap report](#overlap-report) when the build ends | `--worktree`, `--switch-anyway` |
-| `/quorum:simplify-diff` | Strips debug code and needless abstractions, and reruns the checks. It keeps what is on its keep-list and reuses existing code before it keeps new code: [A simplify pass keeps the guards](guardrails.md#simplify-keep-list) names the six kinds of code it never removes | |
-| `/quorum:review-loop` | Stages 4–5: the reviewers, the voter, and the builder, up to 3 rounds | `--models` |
-| `/quorum:blind-test` | Stage 6, MEDIUM/HIGH: the security pass, the blind user, live accessibility checks. It also runs before review round 1, as the early blind test: the blind user and the friction triage only. After a clean early run, with nothing but test files changed since and no UI change, the later blind user is skipped | `--models` |
-| `/quorum:pr-draft` | Stage 8: the PR description from the spec and the proof. Before the description is written, it re-proves a stale proof, [checks the base](#base-check) (the default branch: it stops on a conflict, and when both changed the same files it runs the check script on a temporary merge), and shows [the overlap report](#overlap-report) | `--models` |
-| `/quorum:review [<PR> \| <range>]` | Reviews any diff, with no task | `--comment`, `--fix`, `--tier LOW\|MEDIUM\|HIGH`, `--yes`, `--models` |
-| `/quorum:simplify` | Simplifies the current branch's own commits against the default branch, with no task, and leaves its edits uncommitted. A task's own pass is `/quorum:simplify-diff`. It needs the check script `/quorum:init-pipeline` writes: [its guardrail](guardrails.md#simplify-any-branch) says what else it needs first, what it never edits, when it puts every file back, and how to keep or drop its edits | |
-| `/quorum:research <question>` | Researches whether and how, creating no task | `--effort quick\|standard\|deep`, `--yes` |
-| `/quorum:map <problem> \| <map> [<ticket>]` | Charts an effort as decisions, works one ticket, or hands off its tasks | `--revise "<what changed>"`, `--yes` |
-| `/quorum:codify-lesson [<what went wrong>]` | Turns one lesson into a check or a rule | `--audit [--days N]` |
-| `/quorum:retro [<task> \| <map>]` | Finds what the next build should do differently | `--session [<id>]`, `--since YYYY-MM-DD` |
-| `/quorum-dashboard` | Shows or hides the dashboard pane | |
+| `--yes` | `init-pipeline`, `run`, `plan`, `review`, `research`, `map` | Only when you type it. The command takes its own proposals and recommended answers without asking, and says what it chose. It never answers these: a HIGH tier, the requirements drawn from a ticket, unlocking a check file, the busy-tree question, the run's end gate (it never picks the merge), or a write by `codify-lesson` or `retro`. In `run`, a HIGH task's plan approval always asks. |
+| `--models` | `run`, `spec-and-eval`, `plan`, `review-loop`, `blind-test`, `pr-draft`, `review` | Asks again which model the reviewers and helpers run on, instead of using the task's recorded choice. In `run`, it asks only in the first stage that starts them. Why each model: [Models](how-it-works.md#models). |
+
+### /quorum:init-pipeline
+
+Bootstraps a repo, once: the Verification Commands in `CLAUDE.md` (or in `AGENTS.md` if you choose, with `CLAUDE.md`
+importing it), `REVIEW.md`, `.claude/hooks/verify-completion.sh`, and a gitignored `.tasks/`.
+
+    /quorum:init-pipeline [--yes]
+
+| Flag | What it does |
+|---|---|
+| `--yes` | Accepts the detected commands, skips empty ones, and writes without asking. A new section goes in `CLAUDE.md`. |
+
+### /quorum:run
+
+Takes a task through every stage, or continues the active one.
+
+    /quorum:run [<request> | --map <map> | --from-ticket <ref>] [flags]
+
+| Flag | Values | What it does |
+|---|---|---|
+| `--until` | `spec` `plan` `build` `review` `blind` `pr` | Stops after that stage. Run again with no request to continue. `build` stops after the simplify pass, before the early blind test. |
+| `--fast` | | LOW only: a short spec with no spec reviewers, no plan round, and one reviewer. Dropped for MEDIUM, HIGH, or `--from-ticket`. |
+| `--bug` | | Reproduces the bug first. Done only at `Bug: VERIFIED`. |
+| `--worktree` | | Builds the task in its own git worktree, `.claude/worktrees/<slug>`. |
+| `--switch-anyway` | | Switches a [busy main working tree](running-a-task.md#busy-tree)'s branch all the same. Only you choose it. |
+| `--research` / `--no-research` | | Turns the researcher on or off. Default: on for MEDIUM and HIGH, off for LOW. |
+| `--deep-research` | `quick` `standard` `deep` | Lensed researchers in parallel, every claim checked against its source. Default `standard`. |
+| `--map` | `<map>` | Starts the next ready task of a cleared map. |
+| `--from-ticket` | `<ref>` | Starts from a ticket. Can't be combined with a request or `--map`. See [`quorum-ticket`](#quorum-ticket). |
+| `--yes`, `--models` | | See [Flags every command shares](#flags-every-command-shares). |
+
+Notes: it never pushes or opens a PR. It ends at the end gate: merge into the local default branch
+([the local merge](#local-merge)), draft a PR, or stop. Where it stops to ask: [Running a task](running-a-task.md).
+
+### /quorum:spec-and-eval
+
+Stage 1: the tier, research, `rd.md`, `eval.md`, and the spec review.
+
+    /quorum:spec-and-eval <request> [flags]
+
+| Flag | Values | What it does |
+|---|---|---|
+| `--bug`, `--research`, `--no-research`, `--deep-research` | | As in [`run`](#quorumrun). |
+| `--from-research` | `<slug> [<n>]` | Starts from an earlier `/quorum:research` report and its candidate `<n>`, without researching again. |
+| `--from-map` | `<map> <n>` | Starts task `<n>` of a cleared map's `tasks.md`, from the map's decisions. |
+| `--from-ticket` | `<ref>` | Starts from a ticket, saved as quoted data in `ticket.md`. |
+| `--redesign` | `<slug>` | Restarts a `HALTED` task from one of its redesign options. The old state is kept as `state.halted-<n>.md`. |
+| `--models` | | See [shared flags](#flags-every-command-shares). |
+
+### /quorum:plan
+
+Stage 2: `plan.md`, reviewed and approved. It shows [the overlap report](#overlap-report) before the approval.
+
+    /quorum:plan [<slug>] [--yes] [--models]
+
+| Flag | What it does |
+|---|---|
+| `--yes` | Approves a plan with no `[IMPORTANT]` findings left and nothing in `## Checks changes`, without asking. Any notes are recorded as not read ([Dashboard](dashboard.md#notes-and-the-approval-summary-details)). |
+| `--models` | See [shared flags](#flags-every-command-shares). |
+
+### /quorum:build
+
+Stage 3: the build, on `feat/<slug>` or `fix/<slug>`. It records `base_sha`, runs the builder, and shows
+[the overlap report](#overlap-report) when the build ends.
+
+    /quorum:build [<slug>] [--worktree] [--switch-anyway]
+
+| Flag | What it does |
+|---|---|
+| `--worktree` | As in `run`. The `worktrees` setting does this for every task. |
+| `--switch-anyway` | As in `run`. |
+
+### /quorum:simplify-diff
+
+Strips debug code and needless abstractions, and reruns the checks. It keeps what is on its keep-list and reuses
+existing code before it keeps new code: [A simplify pass keeps the guards](guardrails.md#simplify-keep-list). No
+flags.
+
+### /quorum:review-loop
+
+Stages 4–5: the reviewers, the voter, and the builder, up to `max_rounds` rounds (default 3).
+
+    /quorum:review-loop [--models]
+
+### /quorum:blind-test
+
+Stage 6, MEDIUM and HIGH only: the security pass, the blind user, and live accessibility checks.
+
+    /quorum:blind-test [--models]
+
+Notes: it also runs before review round 1 as the early blind test: the blind user and the triage only. What blocks
+and when: [What a blind test blocks on](how-it-works.md#what-a-blind-test-blocks-on).
+
+The later blind user is skipped only when all of these hold:
+
+- the early run was clean: the blind user reported a result, and nothing went to the review loop;
+- every file changed since is a test file, or none changed (a Markdown file never counts as a test file);
+- the task isn't a UI change.
+
+Then `state.md` logs `## Blind test skipped`. A security pass that is due still runs.
+
+### /quorum:pr-draft
+
+Stage 8: the PR description from the spec and the proof, saved to `.tasks/<slug>/pr.md`. It never pushes or opens
+the PR. Before the description is written, it re-proves a stale proof, [checks the base](#base-check) (it stops on a
+conflict, and when both branches changed the same files it runs the check script on a temporary merge), and shows
+[the overlap report](#overlap-report).
+
+    /quorum:pr-draft [<slug>] [--models]
+
+### /quorum:review
+
+Reviews any diff, with no task: the current branch, a PR number or URL, or a git range.
+
+    /quorum:review [<PR> | <range>] [flags]
+
+| Flag | Values | What it does |
+|---|---|---|
+| `--tier` | `LOW` `MEDIUM` `HIGH` | Sets the tier, which picks the reviewers. Without it, the tier is proposed for you to confirm. |
+| `--comment` | | Posts the kept `[IMPORTANT]` findings on the PR after you approve. Needs a PR target. |
+| `--fix` | | The builder fixes the kept `[IMPORTANT]` findings, with the Stop hook checking its work. Needs `verify-completion.sh`, a clean working tree, and a branch other than the default. |
+| `--yes`, `--models` | | See [shared flags](#flags-every-command-shares). With `--yes`, it takes its proposed tier. |
+
+### /quorum:simplify
+
+Simplifies the current branch's own commits against the default branch, with no task, and leaves its edits
+uncommitted. A task's own pass is `/quorum:simplify-diff`. It needs the check script `/quorum:init-pipeline` writes.
+[Its guardrail](guardrails.md#simplify-any-branch) says what else it needs first, what it never edits, when it puts
+every file back, and how to keep or drop its edits. No flags.
+
+### /quorum:research
+
+Researches whether and how, creating no task.
+
+    /quorum:research <question> [--effort quick|standard|deep] [--yes]
+
+| Flag | Values | What it does |
+|---|---|---|
+| `--effort` | `quick` `standard` `deep` | Default `standard`. `quick`: 2 researchers, 1 round. `standard`: 3, up to 2 rounds. `deep`: up to 6, up to 2 rounds. |
+| `--yes` | | Skips the one gate, approving the sub-questions. |
+
+### /quorum:map
+
+Charts an effort as decision tickets, works one ticket, or hands off its tasks once nothing is left to decide.
+
+    /quorum:map <problem> [--yes]
+    /quorum:map <map> [<ticket>]
+    /quorum:map <map> --revise "<what changed>"
+
+| Form | What it does |
+|---|---|
+| no arguments | Lists the maps; asks which to work on, or what to chart |
+| `<problem>` | Charts a new map. `--yes` takes its recommended answers, never answering a `grilling` or `prototype` ticket |
+| `<map> [<ticket>]` | Works that ticket, else the first on the frontier; hands off the tasks once the map is cleared |
+| `--revise` | Reopens a decision, keeping the old answer as `## Earlier answer` |
+
+### /quorum:codify-lesson
+
+Turns one lesson into a check or a rule. It writes only after you confirm.
+
+    /quorum:codify-lesson [<what went wrong>]
+    /quorum:codify-lesson --audit [--days N]
+
+| Flag | What it does |
+|---|---|
+| `--audit` | Proposes retiring learned rules no review has cited in `N` days (default 90), and steering lines that do nothing. |
+
+### /quorum:retro
+
+Finds what the next build should do differently. It writes only after you say yes.
+
+    /quorum:retro [<task> | <map>] [--session [<id>]] [--since YYYY-MM-DD]
+
+| Flag | What it covers |
+|---|---|
+| `<task>` or `<map>` | It, and the sessions that worked on it |
+| `--session [<id>]` | That session (default: this one), and the tasks and maps it worked on |
+| `--since` | Every task, review, map and session since that date |
+
+### /quorum-dashboard
+
+Shows or hides the dashboard pane. No flags. See [Dashboard](dashboard.md).
+
+## Agents
+
+| Agent | Sees | Job | Modes |
+|---|---|---|---|
+| `researcher` | the request, the repo, official docs online; for a ticket task, the ticket's title and summary as quoted data | Repo precedent and two or three approaches with sources; recommends one | Deep research: one sub-question through one lens, every claim's evidence in its findings file (it can write only its research folders and the task's `research.md`). Map decision: only the facts it rests on, no recommendation |
+| `source-verifier` | the claims a script couldn't settle, and the pinned versions | Reopens each cited page: supported, unsupported (dropped), wrong version, or unreachable | |
+| `spec-reviewer` | `rd.md`, `eval.md`, research, a map's decisions, `ticket.md`, the code | Feasibility Critic (does the spec match the code?) or Spec Improver (clear, testable, covered?) | Decision mode: checks a map's decision against the code and the map |
+| `planner` | `rd.md`, `eval.md`, research, a map's decisions, mockup, the code, plan-review findings | Writes `plan.md` (files, reuse, tests, docs, a11y, security; expand–contract for wide refactors) and revises it | |
+| `builder` | spec, plan, checks, `CLAUDE.md`, surviving findings | Builds from `plan.md` and fixes code; one commit per round; notes deviations from the plan. Works from [a build checklist](#the-builders-build-checklist) and says what it did not verify. Its tests follow [the shared test rule](#the-shared-test-rule) | |
+| `prover` | `eval.md`, `CLAUDE.md` | Runs the `eval.md` checks its prompt names, fail-before-fix rows in a temporary worktree; reports PASS/FAIL with output; for the PR draft, the merged-base check on a temporary merge | The build proof leaves out `Final proof only.` rows; the final proof runs all |
+| `code-reviewer` | diff · plan · map; spec, `CLAUDE.md`, `REVIEW.md` | Logic & edge cases; architecture, security & drift; or test adequacy. Flags code that drifts from the plan. Reads a diff through [five detail lenses and a lean lens](#the-reviewers-lenses), and judges tests by [the shared test rule](#the-shared-test-rule) | Map mode: tasks that aren't real slices or wait on the wrong things |
+| `pattern-auditor` | diff · plan · map; `CLAUDE.md`, `REVIEW.md`, repo rules, the rest of the repo | Reinvented helpers, broken conventions and repo rules; every finding cites the precedent | Plan and map modes |
+| `docs-auditor` | diff · plan; the repo's docs, `CLAUDE.md`, `REVIEW.md` | Docs the change made wrong or left missing; lists linked docs outside the repo | Plan mode |
+| `a11y-auditor` | the plan, the diff, or the running app | WCAG 2.2 A and AA, with a list of what needs a human | Plan, diff, and live modes |
+| `verifier-voter` | candidate findings on the plan, the code, or a map's tasks; spec or map, `REVIEW.md` | Opens each cited `file:line`; keeps or drops it | |
+| `security-reviewer` | plan · branch diff · map (with a HIGH task); spec, `CLAUDE.md`, `REVIEW.md` | Exploitable vulnerabilities only; every finding blocks | Plan and map modes |
+| `blind-user` | the user goal and the app's entry point | Uses the running app; blocked from reading source | |
+| `friction-triager` | blind report, spec, branch diff | Sorts friction into CAUSED, CAUSED-LOW, RELATED, DATA-GAP, or UNRELATED ([meaning](how-it-works.md#what-a-blind-test-blocks-on)); drafts follow-ups | |
+| `pr-writer` | spec, state log, proof, diff, the repo's PR template | Drafts the PR description, ending with its merge danger (a one-way or two-way door, and the blast radius), and lists commits that must not ship | |
+
+### Hand-backs and the report check <a id="report-check"></a>
+
+Each stage ends an agent's prompt with a line `Report file: <path>`. The agent Writes its full report to that path
+and hands back one line: its report's status line, then ` · ` (a space, a middle dot, a space), then the path, for
+example `Summary: 1 IMPORTANT, 0 NIT, 0 PRE-EXISTING · .tasks/<slug>/review/round-1/logic.md`. The status line is
+the report's first line, except for the prover's proof and the blind user's report, whose status line is their
+`Result:` line. With no `Report file:` line, an agent replies with its full report. The rules are in each file in
+[`agents/`](../agents/), under `## Report file`.
+
+The stage then checks the file with `quorum-report-check <kind> <file>`
+([`bin/quorum-report-check`](../bin/quorum-report-check)). It exits 0 when the file is a well-formed report of
+that kind, and 1 with one line on stderr naming the file and the first thing wrong when it isn't: a wrong first
+line is quoted, a wrongly worded `Summary:` line names the part that doesn't match, and a count that doesn't match
+says only lines starting `[IMPORTANT]`, `[NIT]` or `[PRE-EXISTING]` count. It exits 2, with a usage line naming
+every kind, for a usage error, an empty kind (`no kind given`) or an unknown kind; an unknown kind names a near match
+when there is one (`reveiw` suggests `review`), and kinds are lower case. With no arguments it exits 2 and prints
+the kinds and what each kind's report needs on stderr. `quorum-report-check --help` prints the same on stdout, as in
+the table below, names the three exits, and exits 0. A finding's ` — Pattern Category:` may use a plain hyphen in
+place of the em dash. CRLF line endings and a leading UTF-8 byte-order mark (what PowerShell's `Out-File -Encoding
+utf8` writes) read the same as a plain file. Before any kind's own checks, a file that is missing,
+empty, or a bare hand-back (only the one line an agent hands back, saved in place of its report) fails every kind. A
+file the report hook saved from the agent's reply, with a `<file>.from-reply` marker beside it, passes when its
+content does.
+
+| Kind | Agents | Passes when |
+|---|---|---|
+| `review` | `code-reviewer`, `pattern-auditor`, `docs-auditor`, `a11y-auditor`, `security-reviewer`, `spec-reviewer`, `verifier-voter` | The first line is `Summary: <i> IMPORTANT, <n> NIT, <p> PRE-EXISTING` with counts equal to the tagged findings, or `Summary: 0 issues found.` with no tagged finding; and `quorum-findings check` passes |
+| `review-live` | `a11y-auditor` in live mode (the blind test) | As `review`, without `quorum-findings check`: live findings cite a URL and a selector, not `file:line` |
+| `proof` | `prover` | A first `Proof: <slug> at <sha>` line, a `Result:` line, a table row, and a `Working tree unchanged:` line |
+| `merged-base` | `prover` (the merged-base check) | The first line is `Merged-base check: PASS`, `FAIL` or `NOT CHECKED (<reason>)`, and it is the only such line |
+| `blind` | `blind-user` | `Goal:` first, then `Result: REACHED` or `Result: NOT REACHED`, and the `Blockers:`, `Friction:` and `Steps:` lines |
+| `triage` | `friction-triager` | `Triage:` first, and the `CAUSED:`, `RELATED:`, `DATA-GAP:`, `UNRELATED:` and `Follow-up drafts:` lines |
+| `verify` | `source-verifier` | `Checked: <n> claims` first, and the `\| Claim \| Verdict \|` table header |
+| `pr` | `pr-writer` | `Title:` first, a `Drop before merging:` line, and a `---` line with text after it |
+| `research` | `researcher` (report mode) | `Research: recommends` first, and the `Question:`, `Options:`, `Recommendation:` and `Sources` lines |
+| `facts` | `researcher` (facts mode) | `Facts:` first, and the `Question:` and `What the code does today:` lines |
+| `plan` | `planner` | `Plan: <n> steps` first, with `<n>` equal to the steps under `## Steps` |
+| `build` | `builder` | `Built:` first, with its `Not verified:` part |
+
+When a report fails, the stage tries once more. It starts an agent that changes nothing but its report anew, with
+the same prompt, after removing the file. It asks the builder, whose commits are already made, to Write its report
+only. A revising planner's `plan.md` is put back from `plan-prev.md` before the planner is started once more. A
+second failure stops the step, naming the report and the helper's line, instead of going on without it. The one
+exception is the early blind run, which marks itself blocked (`early_blind blocked`) and goes on, since it never
+halts the task. Outside a user gate, a stage shows the hand-back's status line and path, not the file, and takes
+what it decides on from the file with helpers and greps.
+
+### The builder's build checklist
+
+The `builder` follows four rules in every build and every fix round. This passage summarises them: the rules
+themselves are in [`agents/builder.md`](../agents/builder.md) ("Build checklist" and "Your final reply"), and where
+the build shows the Not verified item is in [`skills/build/steps.md`](../skills/build/steps.md). If this passage and
+those files differ, the files govern.
+
+- **Reach.** Before it changes a function, a command, a flag, a file or output format, or the wording of a rule, it
+  finds the callers (by searching the repo for the name) and the sibling forms: other places that do the same thing
+  in another form, such as a copy of the logic in another script or the same sentence in another file. It changes
+  each one that needs it, or leaves it on purpose.
+- **Reuse.** Before it writes new code the plan does not name, it uses what exists, in this order: what the repo
+  has, then the language's standard library, then a dependency the repo already has installed. It never adds a
+  dependency to avoid writing code.
+- **Risky logic.** Risky logic is one of the five kinds [the shared test rule](#the-shared-test-rule) names. Each
+  new piece leaves at least one test that fails when the logic is wrong, even when no `eval.md` row and no plan row
+  names a test. The builder shows the test can fail: it saw it fail before
+  the code existed, or it breaks the logic once, quotes the failure, and puts the line back.
+- **Moved code keeps its guards.** When it moves, extracts, inlines or rewrites code, every check that ran before
+  still runs after: input validation, error handling, permission and security checks, empty and missing-value
+  guards, locks, and cleanup.
+
+The builder's report has a **Not verified** item: what it did not check. It names each of these that applies:
+
+- `eval.md` rows it did not run, and why;
+- platforms, shells or modes the change runs on that it did not run;
+- risky logic left with no test;
+- callers and sibling forms it found and did not open.
+
+When there is nothing to name, the item reads `Not verified: nothing`. The builder's full report is saved in
+`.tasks/<slug>/build-report.md` (each sliced step's over the last), and its status line, the report's first line,
+holds the item: `Built: <n> commits, last <short sha>; Not verified: <the item>`. `/quorum:build` shows the item in
+one of three places, each of them on screen, in the chat. On the two one-line forms (the line a `/quorum:run` keeps,
+and a sliced build's step line) an item that is `nothing` is left out, so a line with no `not verified` note means
+the builder named nothing unverified. A report with no `Not verified:` part fails
+[`quorum-report-check build`](#report-check), so the builder is asked once more to Write its report.
+
+| Build | Where the item is shown | When the item is `nothing` |
+|---|---|---|
+| One builder (a whole plan, or the fast path) | In the `/quorum:build` reply on screen, by name, with the builder's status line and the path `.tasks/<slug>/build-report.md` | Shown as it is |
+| The same build inside a `/quorum:run`, which keeps one line per stage | On that line, as `; not verified: <the item>` | Left out |
+| A sliced build (one builder per step) | On each step's line, as `; not verified: <the item>` after the commit | Left out |
+
+A first build's report is saved as `.tasks/<slug>/build-report.md`, a fix round's (in `/quorum:review-loop`) as
+`.tasks/<slug>/review/builder.md`, each over the last, and a `/quorum:review --fix` builder's as
+`.tasks/<id>/fix-report.md`. The review loop does not show a round's item, so read it there.
+
+### The reviewers' lenses
+
+The `code-reviewer` reads a diff through five detail lenses and a lean lens. This passage summarises them: the
+lenses themselves are in [`agents/code-reviewer.md`](../agents/code-reviewer.md) ("Personas"). If this passage and
+that file differ, the file governs.
+
+Each `code-reviewer` is started with one of three personas: the Logic & Edge-Case Hunter, the Architecture,
+Security & Drift Hunter, or the Test Adequacy Hunter. The Persona column says which one carries each lens.
+
+| Lens | Persona | Runs on | Looks for |
+|---|---|---|---|
+| **Sibling call forms** | Logic & Edge-Case Hunter | every tier, the fast path and a standalone `/quorum:review` | When the diff changes what a function, command, flag or format does or takes: another form of the same thing (another caller, a copy of the logic, another flag or mode) that the change did not update and that now behaves wrongly |
+| **Fix-introduced defects** | Logic & Edge-Case Hunter | every tier, the fast path and a standalone `/quorum:review` | When the range is a fix: a new defect the fix brings, such as a guard that now rejects valid input, a path that is no longer reached, or the old bug moved to another line |
+| **Two readers of one input** | Logic & Edge-Case Hunter | every tier, the fast path and a standalone `/quorum:review` | Two pieces of code that read or parse the same input (a file, a field, a flag, an environment variable, a state key) and would disagree about it after the change |
+| **Fail-open paths and silent failures** | Logic & Edge-Case Hunter | every tier, the fast path and a standalone `/quorum:review` | A failed command, an empty result or an exception treated as success or as "nothing to do": a swallowed error, an empty catch, a fallback that hides a failure |
+| **A check weakened inline** | Logic & Edge-Case Hunter | every tier, the fast path and a standalone `/quorum:review` | A change that makes a check pass by loosening it, in the code or in its tests: a relaxed assertion, an added skip, a new lint-ignore comment, a widened tolerance or timeout, an error caught so a test passes |
+| **Lean** | Architecture, Security & Drift Hunter | MEDIUM and HIGH reviews, in a task or a standalone `/quorum:review`; not LOW or the fast path | Over-built code on lines the diff changed: code that does more than the requirement needs, such as an option or parameter nothing uses, an abstraction with one user, handling for a case that cannot happen, or a setting nobody sets |
+
+The Test Adequacy Hunter carries none of these six lenses. The paths the range changes decide when it runs: a test path
+(one with `test`, `spec`, `__tests__`, `e2e` or `cypress` in it) starts it on LOW, MEDIUM and HIGH, even when it is also
+a docs path (a root `.md` file, or anything under the root's `changelog.d/`, `guides/` or `docs/`), and on MEDIUM and
+HIGH so does any other path that is not a docs path; it never runs on the fast path. It and the Logic & Edge-Case Hunter
+both report new risky logic with no test (one of the five kinds [the shared test rule](#the-shared-test-rule) names)
+as an `[IMPORTANT]` finding.
+
+The range is the diff range of one review round (the whole branch in round 1, then only the lines added since) or, in a
+standalone `/quorum:review`, the branch, the pull request or the range it was given. The rule is applied to each round's
+range, so a later round whose range changes only docs paths, none of them a test path, does not start the Test Adequacy
+Hunter, and on MEDIUM and HIGH one whose range changes code does. A `.md` file in a subfolder outside `changelog.d/`,
+`guides/` and `docs/`, such as `skills/review/SKILL.md`, is not a docs path. A test path is one that contains one of its
+five words anywhere, inside a longer word too: `app/contest.py` is a test path, and so is `guides/testing.md`.
+
+A finding's tag says whether it blocks: in a task, an `[IMPORTANT]` finding blocks the task and goes to the builder to
+fix (a standalone `/quorum:review` only reports it, unless it was given `--fix`); a `[NIT]` never blocks. A finding of
+risky logic with no test sits at the line of the new logic, not at a test file's line, and its Pattern Category, the
+name a finding gives to its kind of problem, is `Risky logic without a test`. When both personas report the same logic,
+the `verifier-voter` merges the two into one finding, so the builder gets one.
+
+The rule for when it runs is the same in a task's review loop and in a standalone `/quorum:review`, which has no fast
+path: the reviewer table in [`skills/review/SKILL.md`](../skills/review/SKILL.md) has the same row. Where the Test
+Adequacy Hunter does not run (the fast path, and a LOW review that changes no test path), the Logic & Edge-Case Hunter,
+which runs on every review, still reports untested risky logic. Prose is not risky logic: neither persona reports
+Markdown instructions, such as a `steps.md` or an agent file, as logic with no test, whether or not the repo has tests
+that read them. Such a file is not a docs path, though, so on a MEDIUM or HIGH review a change to one still starts the
+Test Adequacy Hunter.
+
+The tiers in "Runs on" (LOW, MEDIUM and HIGH) are explained under [Risk tiers](how-it-works.md#risk-tiers), and the fast
+path under [Two workflows, start to finish](how-it-works.md#two-workflows-start-to-finish). The rule for when the Test
+Adequacy Hunter runs is its row of the reviewer table in
+[`skills/review-loop/steps.md`](../skills/review-loop/steps.md); if this passage and that row differ, the row governs.
+
+A lean finding is always a `[NIT]`, never `[IMPORTANT]`: it never blocks, the builder is not asked to fix it, and it
+counts toward the nit cap (`nit_cap`, 2 by default, in the Configuration table below), so it is listed only when it is
+among the most confident nits kept. With more than `nit_cap` nits in one review round, a lean finding can be left out of
+the review.
+
+A finding on a lint-ignore line the change added or changed is kept for the vote: the `verifier-voter`'s check of
+the findings that remain, each against the code, with a vote of KEEP or DROP. `quorum-findings scope`, the step
+before the vote that drops findings on lines the change does not change, drops one on a lint-ignore line the
+change did not touch.
+
+A finding's `Mechanism:` line states the concrete failure: the input or state, and what goes wrong. A finding of risky
+logic with no test has no failing input: its `Mechanism:` says where a test was looked for, and one change to the logic
+that every test would still pass. The Logic & Edge-Case Hunter says in each finding's Mechanism how it confirmed it: by
+a read-only command, or by tracing the input through the code by reading.
+
+The lenses apply to a review of a diff, not to plan mode or map mode.
+
+## Merging and working alongside other tasks
 
 ### The overlap report <a id="overlap-report"></a>
 
@@ -341,197 +703,9 @@ starts when the helper exits 4 is the full final proof, on the task's branch, be
 This section summarises the headers of [`bin/quorum-state`](../bin/quorum-state) and
 [`bin/quorum-branch`](../bin/quorum-branch). If they differ, the headers govern.
 
-<details>
-<summary><b>Agents</b>: what each of the 15 sees and does, the hand-back and the report check, the builder's build
-checklist, and the reviewers' lenses</summary>
+## Configuration
 
-| Agent | Sees | Job |
-|---|---|---|
-| `researcher` | the request, the repo, official docs online; for a ticket task, the ticket's title and summary as quoted data | Repo precedent and two or three approaches with sources; recommends one. In deep research, one sub-question through one lens, with every claim's evidence in its findings file (it can write only its research folders and the task's `research.md`). For a map's decision, only the facts it rests on, with no recommendation |
-| `source-verifier` | the claims a script couldn't settle, and the pinned versions | Reopens each cited page: supported, unsupported (dropped), wrong version, or unreachable |
-| `spec-reviewer` | `rd.md`, `eval.md`, research, a map's decisions, a ticket's snapshot (`ticket.md`), the code | Feasibility Critic (does the spec match the code?) or Spec Improver (clear, testable, covered?). In decision mode, checks a map's decision against the code and the map |
-| `planner` | `rd.md`, `eval.md`, research, a map's decisions, mockup, the code, plan-review findings | Writes `plan.md` (files, reuse, tests, docs, a11y, security; expand–contract for wide refactors) and revises it |
-| `builder` | spec, plan, checks, `CLAUDE.md`, surviving findings | Builds from `plan.md` and fixes code; one commit per round; notes deviations from the plan. It works from a build checklist of four rules (reach, reuse, a test for risky logic, moved code keeps its guards) and reports what it did not verify; the build stage shows that **Not verified** item from its report's status line. See [The builder's build checklist](#the-builders-build-checklist), under this table. Its tests follow [the shared test rule](#the-shared-test-rule) |
-| `prover` | `eval.md`, `CLAUDE.md` | Runs the eval.md checks its prompt names (the build proof leaves out `Final proof only.` rows; the final proof runs all), fail-before-fix rows in a temporary worktree; reports PASS/FAIL with output; and, for the PR draft, the merged-base check on a temporary merge |
-| `code-reviewer` | its diff range, the plan, or a map's `tasks.md`; spec, `CLAUDE.md`, `REVIEW.md` | Logic & edge cases; architecture, security & drift; or test adequacy. Flags code that drifts from the plan, and in map mode tasks that aren't real slices or wait on the wrong things. It also reads a diff through five detail lenses and a lean lens: see [The reviewers' lenses](#the-reviewers-lenses), under this table. It judges tests by [the shared test rule](#the-shared-test-rule) |
-| `pattern-auditor` | its diff range, the plan, or a map's `tasks.md`; `CLAUDE.md`, `REVIEW.md`, repo rules, the rest of the repo | Reinvented helpers, broken conventions and repo rules; every finding cites the precedent |
-| `docs-auditor` | its diff range or the plan, the repo's docs, `CLAUDE.md`, `REVIEW.md` | Docs the change made wrong or left missing; lists linked docs outside the repo |
-| `a11y-auditor` | the plan (plan mode), its diff range (diff mode), or the running app (live mode) | WCAG 2.2 A and AA, with a list of what needs a human |
-| `verifier-voter` | candidate findings on the plan, the code, or a map's tasks; spec or map, `REVIEW.md` | Opens each cited `file:line`; keeps or drops it |
-| `security-reviewer` | the plan, the branch diff, or a map's `tasks.md` with a HIGH task; spec, `CLAUDE.md`, `REVIEW.md` | Exploitable vulnerabilities only; every finding blocks |
-| `blind-user` | the user goal and the app's entry point | Uses the running app; blocked from reading source |
-| `friction-triager` | blind report, spec, branch diff | Sorts friction into caused, CAUSED-LOW (caused, but only reading comfort: a follow-up, never blocking), related, data gap, or unrelated; drafts follow-ups |
-| `pr-writer` | spec, state log, proof, diff, the repo's PR template | Drafts the PR description, ending with its merge danger (a one-way or two-way door, and the blast radius), and lists commits that must not ship |
-
-### Hand-backs and the report check <a id="report-check"></a>
-
-Each stage ends an agent's prompt with a line `Report file: <path>`. The agent Writes its full report to that path
-and hands back one line: its report's status line, then ` · ` (a space, a middle dot, a space), then the path, for
-example `Summary: 1 IMPORTANT, 0 NIT, 0 PRE-EXISTING · .tasks/<slug>/review/round-1/logic.md`. The status line is
-the report's first line, except for the prover's proof and the blind user's report, whose status line is their
-`Result:` line. With no `Report file:` line, an agent replies with its full report. The rules are in each file in
-[`agents/`](../agents/), under `## Report file`.
-
-The stage then checks the file with `quorum-report-check <kind> <file>`
-([`bin/quorum-report-check`](../bin/quorum-report-check)). It exits 0 when the file is a well-formed report of
-that kind, and 1 with one line on stderr naming the file and the first thing wrong when it isn't: a wrong first
-line is quoted, a wrongly worded `Summary:` line names the part that doesn't match, and a count that doesn't match
-says only lines starting `[IMPORTANT]`, `[NIT]` or `[PRE-EXISTING]` count. It exits 2, with a usage line naming
-every kind, for a usage error, an empty kind (`no kind given`) or an unknown kind; an unknown kind names a near match
-when there is one (`reveiw` suggests `review`), and kinds are lower case. With no arguments it exits 2 and prints
-the kinds and what each kind's report needs on stderr. `quorum-report-check --help` prints the same on stdout, as in
-the table below, names the three exits, and exits 0. A finding's ` — Pattern Category:` may use a plain hyphen in
-place of the em dash. CRLF line endings and a leading UTF-8 byte-order mark (what PowerShell's `Out-File -Encoding
-utf8` writes) read the same as a plain file. Before any kind's own checks, a file that is missing,
-empty, or a bare hand-back (only the one line an agent hands back, saved in place of its report) fails every kind. A
-file the report hook saved from the agent's reply, with a `<file>.from-reply` marker beside it, passes when its
-content does.
-
-| Kind | Agents | Passes when |
-|---|---|---|
-| `review` | `code-reviewer`, `pattern-auditor`, `docs-auditor`, `a11y-auditor`, `security-reviewer`, `spec-reviewer`, `verifier-voter` | The first line is `Summary: <i> IMPORTANT, <n> NIT, <p> PRE-EXISTING` with counts equal to the tagged findings, or `Summary: 0 issues found.` with no tagged finding; and `quorum-findings check` passes |
-| `review-live` | `a11y-auditor` in live mode (the blind test) | As `review`, without `quorum-findings check`: live findings cite a URL and a selector, not `file:line` |
-| `proof` | `prover` | A first `Proof: <slug> at <sha>` line, a `Result:` line, a table row, and a `Working tree unchanged:` line |
-| `merged-base` | `prover` (the merged-base check) | The first line is `Merged-base check: PASS`, `FAIL` or `NOT CHECKED (<reason>)`, and it is the only such line |
-| `blind` | `blind-user` | `Goal:` first, then `Result: REACHED` or `Result: NOT REACHED`, and the `Blockers:`, `Friction:` and `Steps:` lines |
-| `triage` | `friction-triager` | `Triage:` first, and the `CAUSED:`, `RELATED:`, `DATA-GAP:`, `UNRELATED:` and `Follow-up drafts:` lines |
-| `verify` | `source-verifier` | `Checked: <n> claims` first, and the `\| Claim \| Verdict \|` table header |
-| `pr` | `pr-writer` | `Title:` first, a `Drop before merging:` line, and a `---` line with text after it |
-| `research` | `researcher` (report mode) | `Research: recommends` first, and the `Question:`, `Options:`, `Recommendation:` and `Sources` lines |
-| `facts` | `researcher` (facts mode) | `Facts:` first, and the `Question:` and `What the code does today:` lines |
-| `plan` | `planner` | `Plan: <n> steps` first, with `<n>` equal to the steps under `## Steps` |
-| `build` | `builder` | `Built:` first, with its `Not verified:` part |
-
-When a report fails, the stage tries once more. It starts an agent that changes nothing but its report anew, with
-the same prompt, after removing the file. It asks the builder, whose commits are already made, to Write its report
-only. A revising planner's `plan.md` is put back from `plan-prev.md` before the planner is started once more. A
-second failure stops the step, naming the report and the helper's line, instead of going on without it. The one
-exception is the early blind run, which marks itself blocked (`early_blind blocked`) and goes on, since it never
-halts the task. Outside a user gate, a stage shows the hand-back's status line and path, not the file, and takes
-what it decides on from the file with helpers and greps.
-
-### The builder's build checklist
-
-The `builder` follows four rules in every build and every fix round. This passage summarises them: the rules
-themselves are in [`agents/builder.md`](../agents/builder.md) ("Build checklist" and "Your final reply"), and where
-the build shows the Not verified item is in [`skills/build/steps.md`](../skills/build/steps.md). If this passage and
-those files differ, the files govern.
-
-- **Reach.** Before it changes a function, a command, a flag, a file or output format, or the wording of a rule, it
-  finds the callers (by searching the repo for the name) and the sibling forms: other places that do the same thing
-  in another form, such as a copy of the logic in another script or the same sentence in another file. It changes
-  each one that needs it, or leaves it on purpose.
-- **Reuse.** Before it writes new code the plan does not name, it uses what exists, in this order: what the repo
-  has, then the language's standard library, then a dependency the repo already has installed. It never adds a
-  dependency to avoid writing code.
-- **Risky logic.** Risky logic is one of the five kinds [the shared test rule](#the-shared-test-rule) names. Each
-  new piece leaves at least one test that fails when the logic is wrong, even when no `eval.md` row and no plan row
-  names a test. The builder shows the test can fail: it saw it fail before
-  the code existed, or it breaks the logic once, quotes the failure, and puts the line back.
-- **Moved code keeps its guards.** When it moves, extracts, inlines or rewrites code, every check that ran before
-  still runs after: input validation, error handling, permission and security checks, empty and missing-value
-  guards, locks, and cleanup.
-
-The builder's report has a **Not verified** item: what it did not check. It names each of these that applies:
-
-- `eval.md` rows it did not run, and why;
-- platforms, shells or modes the change runs on that it did not run;
-- risky logic left with no test;
-- callers and sibling forms it found and did not open.
-
-When there is nothing to name, the item reads `Not verified: nothing`. The builder's full report is saved in
-`.tasks/<slug>/build-report.md` (each sliced step's over the last), and its status line, the report's first line,
-holds the item: `Built: <n> commits, last <short sha>; Not verified: <the item>`. `/quorum:build` shows the item in
-one of three places, each of them on screen, in the chat. On the two one-line forms (the line a `/quorum:run` keeps,
-and a sliced build's step line) an item that is `nothing` is left out, so a line with no `not verified` note means
-the builder named nothing unverified. A report with no `Not verified:` part fails
-[`quorum-report-check build`](#report-check), so the builder is asked once more to Write its report.
-
-| Build | Where the item is shown | When the item is `nothing` |
-|---|---|---|
-| One builder (a whole plan, or the fast path) | In the `/quorum:build` reply on screen, by name, with the builder's status line and the path `.tasks/<slug>/build-report.md` | Shown as it is |
-| The same build inside a `/quorum:run`, which keeps one line per stage | On that line, as `; not verified: <the item>` | Left out |
-| A sliced build (one builder per step) | On each step's line, as `; not verified: <the item>` after the commit | Left out |
-
-A first build's report is saved as `.tasks/<slug>/build-report.md`, a fix round's (in `/quorum:review-loop`) as
-`.tasks/<slug>/review/builder.md`, each over the last, and a `/quorum:review --fix` builder's as
-`.tasks/<id>/fix-report.md`. The review loop does not show a round's item, so read it there.
-
-### The reviewers' lenses
-
-The `code-reviewer` reads a diff through five detail lenses and a lean lens. This passage summarises them: the
-lenses themselves are in [`agents/code-reviewer.md`](../agents/code-reviewer.md) ("Personas"). If this passage and
-that file differ, the file governs.
-
-Each `code-reviewer` is started with one of three personas: the Logic & Edge-Case Hunter, the Architecture,
-Security & Drift Hunter, or the Test Adequacy Hunter. The Persona column says which one carries each lens.
-
-| Lens | Persona | Runs on | Looks for |
-|---|---|---|---|
-| **Sibling call forms** | Logic & Edge-Case Hunter | every tier, the fast path and a standalone `/quorum:review` | When the diff changes what a function, command, flag or format does or takes: another form of the same thing (another caller, a copy of the logic, another flag or mode) that the change did not update and that now behaves wrongly |
-| **Fix-introduced defects** | Logic & Edge-Case Hunter | every tier, the fast path and a standalone `/quorum:review` | When the range is a fix: a new defect the fix brings, such as a guard that now rejects valid input, a path that is no longer reached, or the old bug moved to another line |
-| **Two readers of one input** | Logic & Edge-Case Hunter | every tier, the fast path and a standalone `/quorum:review` | Two pieces of code that read or parse the same input (a file, a field, a flag, an environment variable, a state key) and would disagree about it after the change |
-| **Fail-open paths and silent failures** | Logic & Edge-Case Hunter | every tier, the fast path and a standalone `/quorum:review` | A failed command, an empty result or an exception treated as success or as "nothing to do": a swallowed error, an empty catch, a fallback that hides a failure |
-| **A check weakened inline** | Logic & Edge-Case Hunter | every tier, the fast path and a standalone `/quorum:review` | A change that makes a check pass by loosening it, in the code or in its tests: a relaxed assertion, an added skip, a new lint-ignore comment, a widened tolerance or timeout, an error caught so a test passes |
-| **Lean** | Architecture, Security & Drift Hunter | MEDIUM and HIGH reviews, in a task or a standalone `/quorum:review`; not LOW or the fast path | Over-built code on lines the diff changed: code that does more than the requirement needs, such as an option or parameter nothing uses, an abstraction with one user, handling for a case that cannot happen, or a setting nobody sets |
-
-The Test Adequacy Hunter carries none of these six lenses. The paths the range changes decide when it runs: a test path
-(one with `test`, `spec`, `__tests__`, `e2e` or `cypress` in it) starts it on LOW, MEDIUM and HIGH, even when it is also
-a docs path (a root `.md` file, or anything under the root's `changelog.d/`, `guides/` or `docs/`), and on MEDIUM and
-HIGH so does any other path that is not a docs path; it never runs on the fast path. It and the Logic & Edge-Case Hunter
-both report new risky logic with no test (one of the five kinds [the shared test rule](#the-shared-test-rule) names)
-as an `[IMPORTANT]` finding.
-
-The range is the diff range of one review round (the whole branch in round 1, then only the lines added since) or, in a
-standalone `/quorum:review`, the branch, the pull request or the range it was given. The rule is applied to each round's
-range, so a later round whose range changes only docs paths, none of them a test path, does not start the Test Adequacy
-Hunter, and on MEDIUM and HIGH one whose range changes code does. A `.md` file in a subfolder outside `changelog.d/`,
-`guides/` and `docs/`, such as `skills/review/SKILL.md`, is not a docs path. A test path is one that contains one of its
-five words anywhere, inside a longer word too: `app/contest.py` is a test path, and so is `guides/testing.md`.
-
-A finding's tag says whether it blocks: in a task, an `[IMPORTANT]` finding blocks the task and goes to the builder to
-fix (a standalone `/quorum:review` only reports it, unless it was given `--fix`); a `[NIT]` never blocks. A finding of
-risky logic with no test sits at the line of the new logic, not at a test file's line, and its Pattern Category, the
-name a finding gives to its kind of problem, is `Risky logic without a test`. When both personas report the same logic,
-the `verifier-voter` merges the two into one finding, so the builder gets one.
-
-The rule for when it runs is the same in a task's review loop and in a standalone `/quorum:review`, which has no fast
-path: the reviewer table in [`skills/review/SKILL.md`](../skills/review/SKILL.md) has the same row. Where the Test
-Adequacy Hunter does not run (the fast path, and a LOW review that changes no test path), the Logic & Edge-Case Hunter,
-which runs on every review, still reports untested risky logic. Prose is not risky logic: neither persona reports
-Markdown instructions, such as a `steps.md` or an agent file, as logic with no test, whether or not the repo has tests
-that read them. Such a file is not a docs path, though, so on a MEDIUM or HIGH review a change to one still starts the
-Test Adequacy Hunter.
-
-The tiers in "Runs on" (LOW, MEDIUM and HIGH) are explained under [Risk tiers](how-it-works.md#risk-tiers), and the fast
-path under [Two workflows, start to finish](how-it-works.md#two-workflows-start-to-finish). The rule for when the Test
-Adequacy Hunter runs is its row of the reviewer table in
-[`skills/review-loop/steps.md`](../skills/review-loop/steps.md); if this passage and that row differ, the row governs.
-
-A lean finding is always a `[NIT]`, never `[IMPORTANT]`: it never blocks, the builder is not asked to fix it, and it
-counts toward the nit cap (`nit_cap`, 2 by default, in the Configuration table below), so it is listed only when it is
-among the most confident nits kept. With more than `nit_cap` nits in one review round, a lean finding can be left out of
-the review.
-
-A finding on a lint-ignore line the change added or changed is kept for the vote: the `verifier-voter`'s check of
-the findings that remain, each against the code, with a vote of KEEP or DROP. `quorum-findings scope`, the step
-before the vote that drops findings on lines the change does not change, drops one on a lint-ignore line the
-change did not touch.
-
-A finding's `Mechanism:` line states the concrete failure: the input or state, and what goes wrong. A finding of risky
-logic with no test has no failing input: its `Mechanism:` says where a test was looked for, and one change to the logic
-that every test would still pass. The Logic & Edge-Case Hunter says in each finding's Mechanism how it confirmed it: by
-a read-only command, or by tracing the input through the code by reading.
-
-The lenses apply to a review of a diff, not to plan mode or map mode.
-
-</details>
-
-<details>
-<summary><b>Configuration</b>: plugin options and their defaults</summary>
-
-Set through Claude Code's plugin options; defaults are in `.claude-plugin/plugin.json`. A repo can override the
-blind-test block lists in `.claude/quorum.json`, which helps in monorepos.
+Set through Claude Code's plugin options. Defaults are in `.claude-plugin/plugin.json`.
 
 | Option | Default | What it does |
 |---|---|---|
@@ -540,162 +714,393 @@ blind-test block lists in `.claude/quorum.json`, which helps in monorepos.
 | `stop_hook_enabled` | `true` | Turn the Stop-hook check off for a while |
 | `verify_timeout_s` | `300` | Timeout for `verify-completion.sh` |
 | `security_on_medium` | `false` | Also run the security pass for MEDIUM tasks |
-| `reviewer_model` | `ask` | Model for the spec, plan, code, and security reviewers and the voter: `ask`, `inherit`, or a model name |
-| `helper_model` | `ask` | Model for the PR writer and the friction triager: `ask`, `inherit`, or a model name |
-| `secret_guard` | `true` | Block reading credential files and committing lines that look like secrets |
-| `protected_paths` | (none) | More check files a task can't change while it builds or is in review, and that `/quorum:simplify` never edits, as comma-separated globs |
-| `mechanical_model` | (none: the session's model) | Model for the steps of a large plan that the plan marks mechanical; a mid-tier model at the least |
-| `worktrees` | `false` | Build each task in its own git worktree (see [More than one task at a time](running-a-task.md#more-than-one-task-at-a-time)) |
+| `reviewer_model` | `ask` | Model for the reviewers: spec, plan, code and security reviewers, the pattern, docs and accessibility auditors, the voter and the source verifier¹ |
+| `helper_model` | `ask` | Model for the PR writer and the friction triager¹ |
+| `mechanical_model` | (none: the session's model) | Model for the steps of a large plan that the plan marks mechanical; a mid-tier model at the least¹ |
+| `secret_guard` | `true` | Block reading credential files and committing lines that look like secrets ([Guardrails](guardrails.md)) |
+| `protected_paths` | (none) | More check files a task can't change while it builds or is in review, and that `/quorum:simplify` never edits, as comma-separated globs ([Guardrails](guardrails.md)) |
+| `worktrees` | `false` | Build each task in its own git worktree ([More than one task at a time](running-a-task.md#more-than-one-task-at-a-time)) |
 | `file_icons` | `off` | Icons in the dashboard's file tree: `off` or `nerd`; `nerd` needs a Nerd Font in the terminal |
-| `blind_block_dirs` | `src,app,lib,packages,Source,Content` | Folders the blind user can't read |
-| `blind_block_exts` | `ts,tsx,js,jsx,py,rs,go,cpp,h,java,kt,rb` | File types the blind user can't read |
+| `blind_block_dirs` | `src,app,lib,packages,Source,Content` | Folders the blind user can't read² |
+| `blind_block_exts` | `ts,tsx,js,jsx,py,rs,go,cpp,h,java,kt,rb` | File types the blind user can't read² |
+
+¹ `reviewer_model` and `helper_model` take `ask`, `inherit`, or a model name. Why each:
+[Models](how-it-works.md#models).
+² A repo can override the two block lists in `.claude/quorum.json`, which helps in monorepos.
+
+### Choosing models
+
+The first task in a repo asks for the reviewer and helper models. The choices are the models Claude Code offers at
+that moment. The answers go in the task's `state.md`, and every later command on the task uses them.
+
+Each command that starts reviewers or helpers takes the first of these that is set:
+
+1. `--models` on the command: it asks again.
+2. The task's choice in `state.md`.
+3. The repo's remembered choice in `.claude/quorum.json` (`quorum-config`). Each answer is saved there, so later
+   tasks don't ask. Commit the file to share the choice with your team.
+4. The `reviewer_model` and `helper_model` options, set to `inherit` or a model name, for every repo.
+5. Otherwise it asks. With `--yes`, it uses `inherit` instead and says so.
+
+If a recorded model is retired, Quorum asks again. Why each choice: [Models](how-it-works.md#models).
+
+**Slow checks.** Mark a slow `eval.md` row `Final proof only.` so only the final proof runs it. The Stop hook skips
+its checks when nothing changed since they last passed. Both: [Known limits](guardrails.md#known-limits).
+
+## Files each agent leaves
+
+Paths are under `.tasks/<slug>/` unless they say otherwise.
+
+<details>
+<summary>Files each agent leaves in <code>.tasks/</code></summary>
+
+| Command | Agent | File |
+|---|---|---|
+| `spec-and-eval` | `researcher` | `research.md`; with `--deep-research`, also `research/<n>-<lens>.md` per researcher and `research/verify.md` |
+| | `spec-reviewer` (both personas) | `spec-review/feasibility.md`, `spec-review/improver.md` |
+| `plan` | `planner` | `plan.md` (while it revises, `plan-prev.md` is the plan as it was) |
+| | plan reviewers and `verifier-voter`, per round | `plan-review/round-<n>/*.md`, `votes.md`, `survivors.md` |
+| `build` | `builder` | `build-report.md` |
+| | `prover` | `proof-build.md` |
+| `review-loop` | reviewers, per round | `review/round-<n>/logic.md`, `architecture.md`, `patterns.md`, `docs.md`, `tests.md`, `a11y.md`, all in `candidates.md` |
+| | `verifier-voter` | `review/round-<n>/votes.md`, then `survivors.md` |
+| | `builder` (fixing a round's findings) | `review/builder.md`, its last report; `review/round-<n>/disputed.md` is made from it |
+| | `prover` (LOW) | `proof-final.md` |
+| `blind-test`, the early blind test (before review round 1) | `blind-user`, `friction-triager` | `blind/early-<n>.md`, `blind/early-triage-<n>.md`; `blind/server-early-<n>.log` when the app is a server |
+| `blind-test`, after review | `security-reviewer`, `blind-user`, `a11y-auditor`, `friction-triager` | `blind/security-<n>.md`, `blind-<n>.md`, `a11y-<n>.md`, `triage-<n>.md`; when the blind user is skipped, only `blind/security-skipped.md`, where a security pass is due |
+| | `prover` | `proof-final.md` |
+| `pr-draft` | `pr-writer` | `pr.md`, `pr-body.md` |
+| | `prover` (a stale proof, or the default branch changed the task's files) | `proof-final.md` (a re-proof), `proof-merge.md` (the merged-base check); see [the base check](#base-check) |
+| `review --fix` (no task) | `builder` | `.tasks/<id>/fix-report.md` |
+| `research` (no task) | `researcher` per lens, `source-verifier` | `.tasks/research-<slug>/`: `question.md`, `evidence.md`, `research/*.md`, `research.md` |
+| `map` (no task) | `researcher`, `spec-reviewer` (decision mode) | `.tasks/map-<slug>/`: `research/<NN>.md`, `research/<NN>-facts.md`, `research-<NN>/` for deep research, `review/<NN>-feasibility.md` |
+| | map-mode reviewers and `verifier-voter` | `.tasks/map-<slug>/tasks-review/round-<n>/*.md`, `votes.md`, `survivors.md` |
 
 </details>
 
+Each agent Writes its report to its file and hands back one line: the report's status line and the path. If it
+stops without doing so, `hooks/save-report.sh` asks it once, then saves its reply there with a `.from-reply` marker.
+The stage waits up to 10 seconds for the file, then runs [the report check](#report-check) on it.
+
+With a ticket, `rd.md` gains a `- **Ticket:**` line and a `## Ticket criteria` section. It maps each criterion to
+requirements or to `left out: <why>`.
+
+A plan with 4 or more steps is built a step at a time. `state.md` records each built step in `built_steps`, so a
+cut-off build or a new session picks up at the next step.
+
+### `files.tsv`
+
+`quorum-files record` writes the task's changed files to `.tasks/<slug>/files.tsv`. The dashboard's file tree reads
+it. Each row holds:
+
+| Field | What it holds |
+|---|---|
+| Letter | The file's git letter |
+| Lines | The lines it adds and removes against the merge-base with the default branch |
+| Steps | The plan steps whose line names it. A file a step names but the change doesn't touch yet gets a planned row |
+| Fix | Whether it changed since the last review round |
+
+Before the build starts, the list holds only the planned rows. It's recorded at these points:
+
+| Stage | When |
+|---|---|
+| Plan | The start of each review round, and before the approval |
+| Build | After each builder and each built step |
+| Review loop | Each round's start, and after each fix |
+| Blind test | Before the blind user, and before the final proof |
+
+A failed record prints one line and never stops the stage.
+
+## plan.md format
+
+| Part | What it holds |
+|---|---|
+| `## At a glance` | `- **Decide:**` lines: each question only you can answer, with its recommended answer. Or `- **Decide:** none` |
+| Each step | Its files. A file it removes is written `` `path` (delete) `` |
+| Under each step, indented | `Why:`, `Depends on:` (`none`, `step N`, or `steps N, M`), and a `Commit:` subject. Optionally a `Sketch:` or `Diff:` of at most 15 lines |
+| `## Flow`, `## Contract` (optional) | A change that crosses components, or the frontend/backend boundary |
+| `## Changes in round <n>` | What a revision changed. Each line cites the findings it answers, as `(answers A1)` |
+
+Plan reviewers number their findings with an `ID:` line, such as `ID: A1`. [`quorum-validate`](#quorum-validate)
+checks the format before any reviewer starts.
+
+## The plan page
+
+`plan.html` is written by [`quorum-render-plan`](#quorum-render-plan). The plan stage renders it each time it saves
+a new `plan.md` (the first plan, each revision, and each change from your approval answers) or a plan-review round's
+findings. The approval message gives the path it printed last. While the page exists, the dashboard's Plan tab
+links to it, with a button that copies its path.
+
+The page shows the whole plan in the order you review it, in folds:
+
+| Part | What it shows |
+|---|---|
+| Section list (left) | Links grouped as Why, Plan, Review and Detail; the `Kinds of work`; Expand all and Collapse all |
+| Pills under the title | The risk, the scope, the review's findings, the criteria mapped, and the open questions and checks changes |
+| Revision line | While a revision awaits review, a line under the title says so. The Review pill names the round its findings are from and how many the revision answers (`Review round 1: 2 important · 0 nits, 2 answered in round 2`). Each finding it answers reads `answered in round <n>` |
+| Ticket card | The ticket's summary and criteria |
+| Design | The How it works chart and the contract card |
+| Build waves | The waves chart |
+| Steps | `in build order`. Each card opens to its Why, Meets, Files, Tests, Review and planned commit |
+| Criteria matrix | A `Verified by` column names each requirement's tests |
+| Decide | What you need to decide |
+| Plan history | A block per review round |
+| File changes | Every file the plan touches |
+
 <details>
-<summary><b>Repository layout</b>: where the plugin's parts live</summary>
+<summary>Chart rules</summary>
+
+Each chart's content is also written out as text. It's hidden on screen, but a screen reader reads it and a text
+dump keeps it. How it works lists its parts, then its connections. Build waves lists each wave's steps.
+
+- **How it works:** a box per component in frontend, backend and data lanes, coloured by kind. Grey S-curve arrows
+  join them, lighter where they cross lanes. Each label sits in a pill on its arrow, cut at 24 characters; the text
+  list has the whole label. A legend names each kind. When an arrow crosses lanes, the legend says what a lighter
+  arrow means. Then a contract card shows the Contract's endpoint and each side.
+- **Build waves:** a band per wave, with `· <k> in parallel` on a wave of several steps. Grey S-curve arrows join
+  each step to the steps that depend on it. An arrow another dependency already implies is left out: a step on
+  steps 3 and 4, where step 4 comes after step 3, gets only the arrow from step 4. Each step card names its wave and
+  every step it comes after.
+- **The criteria matrix:** a row per requirement and a column per step, with builds, enables and `✓ test` cells. A
+  band per criterion comes first, then the left-out criteria, then a `Plan` band for the plan's own requirements.
+  The `Verified by` column names each requirement's tests. Without tests, it names its cell from the plan's
+  Requirement coverage: eval.md rows, which the legend explains when one starts with `row` or `rows`, or the
+  `tests.md` rule that rules a test out, shown as written. Two totals rows count each
+  step's requirements and tests. When the steps don't fit, the table scrolls sideways in its own region.
+- **The file panel:** `File changes`, with the file counts, a bar, filter chips by kind, and a folder tree. Each file
+  shows its `+N −M` lines changed so far, from `files.tsv` (for a planned delete, the lines it will remove), a change
+  badge, and an `S<n>` chip per step. Pointing at or focusing a step card lights its files. The panel sits in a
+  right column from 900 px wide.
+
+</details>
+
+## Helpers
+
+These are in `bin/`, on the Bash PATH while the plugin is enabled. From a terminal, run one by its path.
+
+| Helper | What it does |
+|---|---|
+| `quorum-active-task` | Resolves, sets, or clears the active task: this session's, below |
+| `quorum-branch` | The default branch; starts a task's branch or worktree; [merges it locally](#local-merge) |
+| `quorum-config` | Reads and writes `.claude/quorum.json` |
+| `quorum-detect-stack` | Detects the stack and its fast checks |
+| [`quorum-files`](#quorum-files) | Records a task's changed files |
+| `quorum-findings` | Parses review findings |
+| `quorum-git` | Runs git where a sandbox hides it |
+| `quorum-imports-agents` | Does `CLAUDE.md` import `AGENTS.md`? |
+| `quorum-learned-rule` | Manages `REVIEW.md`'s Learned Rules |
+| `quorum-lessons` | Lessons worth codifying; what earlier work learned |
+| `quorum-map` | Reads and updates a map |
+| `quorum-overlap` | [The overlap report](#overlap-report) |
+| `quorum-plan` | Reads `plan.md`'s steps |
+| [`quorum-render-plan`](#quorum-render-plan) | Writes `plan.html` |
+| `quorum-render-review` | Prints a new `REVIEW.md` |
+| `quorum-render-verify` | Prints a repo's `verify-completion.sh` |
+| `quorum-report-check` | [Checks a saved report](#report-check) for its kind |
+| `quorum-research-check` | Checks research claims |
+| `quorum-reviews` | Tidies up unfinished `/quorum:review` runs |
+| `quorum-run` | Marks a `/quorum:run` session, for the run guard |
+| `quorum-secrets` | Finds secrets before they're read or committed |
+| `quorum-session` | Summarizes session logs, for `/quorum:retro` |
+| `quorum-simplify` | `/quorum:simplify` runs it; by hand, only `undo` or `finish` after a cut-off pass ([guardrail](guardrails.md#simplify-any-branch)) |
+| `quorum-state` | Reads and updates `state.md`; `sweep` [marks merged tasks](#merged-sweep) |
+| [`quorum-ticket`](#quorum-ticket) | Reads and saves a ticket's snapshot |
+| [`quorum-validate`](#quorum-validate) | Checks spec, plan, and final proof against each other |
+
+**The session's own task.** `quorum-active-task` takes `CLAUDE_CODE_SESSION_ID` as the session id. With an id, it
+resolves the task's branch, then the session's pointer, `.tasks/.active-sessions/<id>`, and never `.tasks/.active`.
+With no id (a terminal, CI), the branch, then `.tasks/.active`. In a task's worktree, only the branch. The guards,
+`stop-verify.sh` and `record-pr.sh` export their stdin `session_id` as the variable when it isn't already a valid
+id and that session's pointer exists in the `.tasks/` under the folder `quorum-active-task --root` prints; with no
+pointer they resolve `.tasks/.active`, as a session's Bash with no id does. `session-end.sh` removes the pointer:
+[One session per task](running-a-task.md#parallel-work).
+
+### quorum-files
+
+    quorum-files record [--task SLUG]
+
+Writes [`files.tsv`](#filestsv). Without `--task`, the slug comes from `quorum-active-task`.
+
+### quorum-render-plan
+
+    quorum-render-plan [--task SLUG] [--out FILE]
+
+Writes a task's `plan.html`, a read-only page of its plan for the browser, and prints its absolute path. The plan
+skill runs it after it saves the plan or a review round's findings.
+
+| Flag | What it does |
+|---|---|
+| `--task SLUG` | The task to render. Default: the active task |
+| `--out FILE` | Writes to `FILE` instead of `.tasks/<slug>/plan.html`. The folder must already exist; it isn't created |
+| `-h`, `--help` | Prints the usage |
+
+**Inputs.** The task's `plan.md`, and when they exist: `rd.md`, `ticket.md`, `files.tsv`, and
+`plan-review/round-<n>/survivors.md` for each round from 1 to state.md's `plan_rounds`. A missing one isn't an
+error.
+
+**Where to run it.** Inside the task's repo, even with `--out`: the task is found from the working directory (or
+`CLAUDE_PROJECT_DIR`). Elsewhere, or with a mistyped slug, `no task folder <path> for <slug>` names the folder it
+looked for, says to check the slug and `cd` into the repo, and lists up to 10 tasks there with a `plan.md`.
+
+**Output.** Written through a temporary file and `mv`, with a new file's mode (0644 under the usual umask 022), not
+the temporary file's 0600, so it can be shared or served.
+
+**Safety.** The page fetches nothing, has no form, and changes nothing. DOMPurify cleans its Markdown, code and
+icons. The ticket link is drawn as the page loads, only for an `https://` URL of at most 2,048 characters. In the
+file, the URL sits only in the data block's `ticketUrl`, never in an `href`.
+
+| Exit | When |
+|---|---|
+| 0 | The page is written |
+| 1 | No task folder; no or empty `plan.md`; a missing template or vendored file; a template without its marker lines; an inlined file holding `<script` or `</script` in any case; a highlighter file whose exports differ; no sha256 tool (openssl, shasum or sha256sum); a page it couldn't write |
+| 2 | An unknown argument (with the usage on stderr); an invalid slug; no active task |
+
+Each error is one `quorum-render-plan: <why>` line on stderr. A failed render without `--out`, once the slug is
+known, removes the earlier `plan.html`, so no stale page stays linked. How it's built:
+[CONTRIBUTING.md](../CONTRIBUTING.md).
+
+### quorum-ticket
+
+Reads and saves a ticket's snapshot for `--from-ticket`. This section is the full rules `--help` points to. `--help`
+prints the usage, the snapshot format, an example and the two stderr lines, and works without jq. Without jq, every
+other subcommand exits 2 with `needs jq`.
+
+    quorum-ticket gh <ref>
+    quorum-ticket --task <slug> save < snapshot
+    quorum-ticket -h | --help
+
+#### `gh`: read a GitHub issue
+
+| Ref | Example |
+|---|---|
+| An issue number, in the current repo | `12` |
+| `owner/repo#n` | `octo/app#12` |
+| An issue URL | `https://github.com/owner/repo/issues/n` |
+
+Any other ref exits 2 and runs nothing. For an issue number, a working git goes first on PATH (as `quorum-git` puts
+it), so a sandbox's broken git launcher doesn't fail gh's repo lookup.
+
+It makes one `gh api -H 'Accept: application/vnd.github.full+json'` call, reading only `title`, `state`,
+`labels[].name`, `html_url`, `body_html`, and whether a `pull_request` key is there. Never the raw Markdown body,
+`body_text`, or the comment thread.
+
+**What the HTML hides.** gh reads the rendered HTML, so what GitHub leaves out of it (HTML comments, link reference
+definitions) isn't there. gh takes no text from inside `<pre>` or `<rp>`. Other text a browser hides or renders as
+something else (such as TeX in inline math) can still arrive; the step 6 confirmation shows it in the saved summary
+and criteria.
+
+| Field | Rule |
+|---|---|
+| Priority | The first label that is `p0`–`p4`, `urgent`, `high`, `medium` or `low` in any case, optionally after `priority` and any run of `:`, space, `/` or `-`. Kept as written (`Priority: P1` stays `Priority: P1`), else `none` |
+| Status | The issue's state, in lower case |
+| Summary | The first paragraph whose text isn't empty, outside lists, quotes, tables and `<details>`, and before the criteria heading |
+| Criteria | The list items, nested ones included, under the first heading whose text holds "acceptance criteria" in any case, up to the next heading. An empty item is dropped |
+| URL | Kept only when it is https with no whitespace and 200 characters or fewer, else `none` |
+| ID | `owner/repo#n`, taken from the printed URL. A URL printed as `none` gives ID `none` |
+
+**HTML to text.** Tags are removed (a `>` inside a quoted attribute doesn't end one), and each run of whitespace
+becomes one space. The entities `&amp;`, `&lt;`, `&gt;`, `&quot;`, `&#39;`, `&apos;`, `&nbsp;`, `&#N;` and `&#xH;` are
+decoded once, in `body_html` text only, before cleaning. Any other entity, such as `&copy;`, stays as written. A
+`<!--` that decoding and cleaning leave in the text (GitHub showed it as text) is printed as `&lt;!--`, so `save`
+doesn't read it as a comment opener.
+
+**Caps**, the same as `save`'s:
+
+| Field | Limit |
+|---|---|
+| Title, Status, Priority | 200 characters |
+| Summary | 600 characters, cut at a word, ending in `…` |
+| Criteria | At most 30, of at most 300 characters each |
+
+**Output shape.** A summary starting `## ` gets one leading space, so `save` doesn't read it as a heading. An issue
+with no criteria gets an empty `## Acceptance criteria` heading, which `save`'s input needs last. A URL set to none
+shows only on stdout, as `- **URL:** none`; only `save` reports it.
+
+| gh exits | When |
+|---|---|
+| 2, nothing on stdout | The issue is a pull request; a bad ref |
+| 1, nothing on stdout | gh is missing or fails |
+
+Its one stderr line is `quorum-ticket: <N> criteria past AC30 not printed`, when the issue lists more than 30.
+
+#### `save`: write `ticket.md`
+
+Reads a snapshot on stdin and writes `.tasks/<slug>/ticket.md` in the repo root, with the data comment and today's
+UTC date as its `Snapshot:` line.
+
+| Part | Where `save` reads it |
+|---|---|
+| Header fields | Only the lines before the first `## ` line. The first line of each field wins; a missing field becomes `none` |
+| Summary | From `## Summary` to the last criteria heading or another `## ` heading |
+| Criteria | One per `- ` line, from the last `## Acceptance criteria` heading to the next `## ` heading. With none, it writes `- none: the ticket lists no acceptance criteria` |
+
+It removes HTML comments (`<!--` to the next `-->`, across lines, and an unclosed `<!--` to the end) from the summary
+and the criteria, never from the header fields.
+
+Its one stderr line is `quorum-ticket: wrote .tasks/<slug>/ticket.md in the repo root` (`replaced` when one
+existed). It adds ` (URL set to none: the snapshot has no https link)` and ` (<N> criteria past AC30 not saved)`
+when they apply.
+
+| save exits | When |
+|---|---|
+| 2 | A missing or bad slug; a missing task folder; empty or blank stdin (`save read no snapshot on stdin`); a snapshot with no Title |
+| 1 | jq can't read the snapshot; the file can't be written |
+
+#### Characters stripped, in `gh` and `save`
+
+Every value loses these:
+
+| Kind | Code points |
+|---|---|
+| Control characters | C0 except tab and newline, DEL, C1 |
+| Tag characters | U+E0000–U+E007F |
+| Zero-width | U+200B–U+200F, U+2060–U+2064, U+FEFF |
+| Bidi controls | U+202A–U+202E, U+2066–U+2069 |
+| Variation selectors | U+FE00–U+FE0F, U+E0100–U+E01EF |
+| Fillers | U+034F, U+115F, U+1160, U+180E, U+3164, U+FFA0 |
+
+Then two or more spaces become one. A tab becomes a space in the fields and criteria, while a summary's tabs stay.
+The ends of each value and of each summary line are trimmed. Nothing else is removed, so what's left of a terminal
+escape sequence, such as `[31m` after its ESC is dropped, stays visible in the text.
+
+### quorum-validate
+
+    quorum-validate [--task SLUG] spec | plan | proof
+
+Checks the spec, the plan and the final proof against each other, with no model. The reviewers start only after
+it passes. It prints one `ERROR:` or `WARN:` line per problem, and exits 1 on any `ERROR`.
+
+| Check | Applies to |
+|---|---|
+| Every requirement has a check, and every check a requirement | `spec` |
+| Vague words in a requirement (a warning) | `spec` |
+| With a ticket: the Ticket line names `ticket.md`'s ID. `## Ticket criteria` lists each criterion once, mapped (`- AC<n> → <requirements>`) or left out (`- AC<n> → left out: <why>`), with no id `ticket.md` lacks and only requirement numbers `rd.md` has. Or the single `- none:` line when the ticket lists no criteria | `spec` |
+| Every step names the requirements it serves, and every requirement has a step | `plan` |
+| Every line of a step is indented, and every fence closed | `plan` with `## At a glance` |
+| Each step has a `Why:`, a `Commit:`, and a `Depends on:` naming earlier steps | `plan` with `## At a glance` |
+| Each Decide line carries a recommended answer | `plan` with `## At a glance` |
+| The steps a risk or `## Changes` line names exist. The finding IDs a Changes round cites are in the previous round's survivors | `plan` with `## At a glance` |
+| A verdict for every requirement, each MET with its evidence; `Bug: VERIFIED` for a bug fix; every `Final proof only.` row reported PASS | `proof` |
+
+Each ticket criterion is settled and confirmed at the spec stage, so the plan check doesn't look at them.
+
+## Repository layout
 
 | Path | What |
 |---|---|
 | `.claude-plugin/plugin.json` | Plugin manifest, including the `userConfig` options |
 | `.claude-plugin/marketplace.json` | Marketplace manifest (lists this repo as its only plugin) |
-| `skills/` | `init-pipeline`, `spec-and-eval`, `plan`, `build`, `simplify-diff`, `review-loop`, `blind-test`, `pr-draft`, `codify-lesson`, `retro`, `review`, `simplify`, `research`, `map`, `run`, and the model-invocable `pipeline-laws`, `debugging`, and `grilling`. Each stage `run` chains keeps its instructions in `steps.md`, which its `SKILL.md` and `run` both follow |
-| `agents/` | `researcher`, `spec-reviewer`, `planner`, `builder`, `prover`, `code-reviewer`, `pattern-auditor`, `docs-auditor`, `a11y-auditor`, `verifier-voter`, `security-reviewer`, `blind-user`, `friction-triager`, `pr-writer`, `source-verifier` |
-| `hooks/` | `hooks.json` plus `session-laws.sh`, `block-source-read.sh`, `protect-checks.sh`, `map-guard.sh`, `run-guard.sh`, `secret-guard.sh` (all three read commands with `shell-words.sh`), `stop-verify.sh`, `save-report.sh` (an agent Writes its own report to the file the last `Report file:` line of its prompt names, under `.tasks/`; when it stops, the hook keeps a file written after the agent started, or else asks a Quorum agent once, never the builder, then saves its reply there with an empty `.from-reply` marker), `report-scope.sh` (the report path rule and each agent's report folders, sourced by `protect-checks.sh`, `block-source-read.sh` and `save-report.sh`), `record-pr.sh`, `session-end.sh`, `task-context.sh` (the guards and `stop-verify.sh` source it to resolve the task once per run), and `dashboard/`, the dashboard's hooks module |
+| `skills/` | The 15 commands' skills, and the model-invocable `pipeline-laws`, `debugging`, and `grilling`. Each stage `run` chains keeps its instructions in `steps.md` |
+| `agents/` | The 15 [agents](#agents) |
+| `hooks/` | `hooks.json`; `session-laws.sh`, `block-source-read.sh`, `protect-checks.sh`, `map-guard.sh`, `run-guard.sh`, `secret-guard.sh`, `stop-verify.sh`, `save-report.sh`, `report-scope.sh`, `record-pr.sh`, `session-end.sh`, `task-context.sh`, `shell-words.sh`; and `dashboard/`, the dashboard's hooks module. What the guards do: [Guardrails](guardrails.md) |
 | `types/` | The type contract for the values the dashboard keeps in the session |
-| `bin/` | `quorum-branch`, `quorum-detect-stack`, `quorum-findings`, `quorum-learned-rule`, `quorum-render-review`, `quorum-render-verify`, `quorum-render-plan`, `quorum-active-task`, `quorum-state`, `quorum-reviews`, `quorum-lessons`, `quorum-secrets`, `quorum-validate`, `quorum-config`, `quorum-plan`, `quorum-map`, `quorum-run`, `quorum-session`, `quorum-research-check`, `quorum-report-check` ([the report check](#report-check)), `quorum-files`, `quorum-overlap` ([the overlap report](#overlap-report)), `quorum-simplify` (`/quorum:simplify` runs it; by hand, only `quorum-simplify undo` or `quorum-simplify finish` after a pass that was cut off), `quorum-git`, `quorum-imports-agents`, `quorum-ticket`. Each is on the Bash PATH of the Claude Code session while the plugin is enabled, not on the PATH of your own terminal: to run one by hand, ask Claude to run it |
-| `libexec/` | `git`, which `quorum-git` (and `quorum-ticket gh` for an issue number) puts first on PATH when it runs a real git by full path, so git's own child processes (`git worktree add` starts some) reach it too; `git-probe.sh`, which the helpers and hooks source to find a working git once and export the answer; `protected-globs.sh`, the protected check files `hooks/protect-checks.sh` and `quorum-simplify` both read, and the one reader of the `protected_paths` extras they both use |
-| `guides/` | The guides the README links to: how it works, running a task, research and maps, reviewing, learning, the dashboard, guardrails, and this reference |
+| `bin/` | 26 [helpers](#helpers), on the Bash PATH while the plugin is enabled |
+| `libexec/` | Git support for `quorum-git` and the helpers |
+| `guides/` | The guides the README links to |
 | `tests/` | bats tests for every hook and helper, `claude plugin test` tests for the dashboard, fixture repos per stack, and `e2e/sales-app`, a small runnable app for live end-to-end runs |
-| `evals/` | `claude plugin eval` suite: risk tiering, one case per agent and per reviewer lens, the spec, plan, build, and run paths, research, maps, the retro, voter false-alarm drops, blind-mode source reads, and a near-miss (listed in [CONTRIBUTING.md](../CONTRIBUTING.md#evals)) |
-| `assets/` | The animations and diagrams in the README and the guides, in light and dark versions; `assets/src/diagrams.py` draws the diagrams, `assets/src/dashboard-demo.sh` builds a demo task for the dashboard, `assets/src/run-bats.sh` runs bats in parallel when it can, `assets/src/bench-hooks.sh` counts the hooks' git processes, and `assets/src/release.sh` gathers the changelog fragments in `changelog.d/` into `CHANGELOG.md` and sets the version for a release |
+| `evals/` | The `claude plugin eval` suite (listed in [CONTRIBUTING.md](../CONTRIBUTING.md#evals)) |
+| `assets/` | The README's and guides' animations and diagrams, in light and dark versions, and the scripts in `assets/src/` |
 | [`CONTRIBUTING.md`](../CONTRIBUTING.md) · [`CHANGELOG.md`](../CHANGELOG.md) · [`TODO.md`](../TODO.md) · [`LICENSE`](../LICENSE) | Development guide · release notes · planned features · MIT license |
-
-`quorum-files record` writes the task's changed files to `.tasks/<slug>/files.tsv`, the list the dashboard's file
-tree reads. Each row holds a file's git letter, the lines it adds and removes against the merge-base with the
-default branch, the plan steps whose line names it (a file a step names but the change doesn't touch yet gets a
-planned row), and whether it changed since the last review round. Before the build starts, the list holds only the
-planned rows. The plan records it at the start of each review round and before the approval, the build after each
-builder and each built step, the review loop at each round's start and after each fix, and the blind test before
-the blind user and before the final proof. A failed record prints one line and never stops the stage.
-
-`quorum-render-plan [--task SLUG] [--out FILE]` writes a task's `plan.html`, a read-only page of its plan to open in
-a browser while the plan is reviewed. Without `--task`, the slug comes from `quorum-active-task`. It reads the
-task's `plan.md`, and its `rd.md`, `ticket.md`, `files.tsv` and `plan-review/round-<n>/survivors.md` for each round
-from 1 to state.md's `plan_rounds` when they exist (a missing one isn't an error), and builds the page from the
-template `skills/plan/templates/plan.html`: a hash-based Content-Security-Policy, the vendored DOMPurify and marked,
-the vendored highlight.js wrapped into one classic script, the inputs and the vendored Lucide icons as one JSON
-block with every `<` written `\u003c`, then `hooks/dashboard/plan-md.js` and `skills/plan/templates/plan-page.js` in
-one module script, each inlined file copied unchanged, except the highlighter's ES files, wrapped into one script.
-The page fetches nothing, has no form and changes nothing; its Markdown, highlighted code and icons go through
-DOMPurify, and the ticket's link is drawn only for an `https://` URL of at most 2,048 characters, by the page as it
-loads, from the data block's `ticketUrl` (so in the page file the URL is only in that JSON, not in an `href`). It
-writes `.tasks/<slug>/plan.html`, or `FILE` with `--out` (whose folder must already exist; it isn't created),
-through a temporary file beside it and `mv`, and prints the page's absolute path. The page gets the mode a new file
-gets, 0666 less the umask (0644 under the usual 022), not the temporary file's 0600, so it can be shared or served
-like any other file. Run it inside the repo that holds the task, with or without `--out`: the task is found from the
-working directory (or `CLAUDE_PROJECT_DIR`), wherever `FILE` is. Elsewhere, or with a mistyped slug,
-`no task folder <path> for <slug>` names the folder it looked for and says to check the slug and to `cd` into the
-repo first, and lists the tasks under that `.tasks/` that have a `plan.md` (up to 10). It exits 0 once the page is
-written; 1 for no task folder, no or empty `plan.md`, a missing template or
-vendored file, a template without its marker lines, an inlined file holding `<script` or `</script` in any case, a
-highlighter file whose exports differ, no sha256 tool (openssl, shasum or sha256sum), or a page it couldn't write;
-and 2 for an unknown argument (with the usage on stderr), an invalid slug or no active task. Each error is one
-`quorum-render-plan: <why>` line on stderr. A render that fails once the slug is known, without `--out`, removes the
-task's earlier `plan.html`, so no stale page stays linked. `-h` or `--help` prints the usage. The plan skill runs it
-each time it saves the plan or a review round's findings.
-
-`quorum-ticket` reads and saves a ticket's snapshot for `--from-ticket`. `quorum-ticket --help` prints a short help
-(the usage, the snapshot format, an example and its two stderr lines) and works without jq; this paragraph is the
-full rules it points to. Without jq, every other subcommand exits 2 with `needs jq`. `quorum-ticket gh <ref>` takes
-an issue number (in the current repo), `owner/repo#n` or a `https://github.com/owner/repo/issues/n` URL; any other
-ref exits 2 and runs nothing. For an issue number, where gh runs git to find the current repo, a working git goes
-first on PATH as `quorum-git` puts it, so a sandbox's broken git launcher doesn't fail the call. It makes one
-`gh api -H 'Accept: application/vnd.github.full+json'` call and reads only
-`title`, `state`, `labels[].name`, `html_url`, `body_html` and whether a `pull_request` key is there: never the raw
-Markdown body, `body_text` or the comment thread. A pull request exits 2 with nothing on stdout, and gh exits 1 with
-nothing on stdout when gh is missing or fails. Because gh reads the issue's rendered HTML, what GitHub's HTML leaves
-out (HTML comments, link reference definitions) isn't there, and gh takes no text from inside `<pre>` or `<rp>`.
-Other text a browser renders as hidden or as something else (for example TeX in inline math) can still arrive: the
-step 6 confirmation shows it to you in the saved summary and criteria. The Priority is the first label that is
-`p0`–`p4`, `urgent`, `high`, `medium` or `low` in any case, optionally after `priority` and any run of `:`, space,
-`/` or `-`, kept as written (`Priority: P1` stays `Priority: P1`), else `none`; the Status is the issue's state in
-lower case. The summary is the first paragraph whose text isn't empty, outside lists, quotes, tables and `<details>`
-and before the criteria heading. The criteria are the list items, nested ones included, under the first heading
-whose text holds "acceptance criteria" in any case, up to the next heading; an empty item is dropped. Tags are
-removed (a `>` inside a quoted attribute doesn't end one), each run of whitespace in the text becomes one space, and
-the entities `&amp;`, `&lt;`, `&gt;`, `&quot;`, `&#39;`, `&apos;`, `&nbsp;`, `&#N;` and `&#xH;` are decoded once, in
-`body_html` text only, before cleaning; any other entity, such as `&copy;`, stays as written. A `<!--` that the
-decoding and cleaning leave in that text (GitHub showed it as text) is printed as `&lt;!--`, so `save` doesn't
-read it as a comment opener and cut the text after it. gh caps what it prints
-as `save` does: the Title, Status and Priority at 200 characters, the summary at 600 (cut at a word, ending in `…`),
-and at most 30 criteria of at most 300 characters each. It keeps the URL only when it is https with no whitespace
-and 200 characters or fewer, else prints `none`, and takes the ID `owner/repo#n` from the printed URL, so a URL
-printed as `none` gives ID `none`. A summary starting `## ` is printed after one space, so `save` doesn't read it as
-a heading, and an issue that lists no criteria gets an empty `## Acceptance criteria` heading, because `save`'s input
-format needs that heading last. A URL set to none shows only on gh's stdout, as `- **URL:** none`, and only `save`
-reports it: gh's one stderr line is `quorum-ticket: <N> criteria past AC30 not printed`, when the issue lists more
-than 30. `quorum-ticket --task <slug> save` reads a snapshot on stdin and writes `.tasks/<slug>/ticket.md` in the
-repo root, with the data comment and today's UTC date as its `Snapshot:` line. It reads the header fields only from
-the lines before the first `## ` line, the first line of each field winning and a missing field becoming `none`; the
-summary from `## Summary` to the last criteria heading or another `## ` heading; and the criteria, one per `- `
-line, from the last `## Acceptance criteria` heading to the next `## ` heading, writing `- none: the ticket lists no
-acceptance criteria` when there are none. It prints one line on stderr, `quorum-ticket: wrote .tasks/<slug>/ticket.md in the
-repo root` (`replaced` when one existed), adding ` (URL set to none: the snapshot has no https link)` and ` (<N>
-criteria past AC30 not saved)` when they apply. It removes HTML comments (`<!--` to the next `-->`, across lines, and
-an unclosed `<!--` to the end) from the summary and the criteria, never from the header fields. It exits 2 on a
-missing or bad slug, a missing task folder, empty or blank stdin (`save read no snapshot on stdin`) or a snapshot with
-no Title, and exits 1 when jq can't read the snapshot or the file can't be written. Every value, in gh and in
-`save`, loses its control characters (C0 but tab and newline, DEL, C1) and the invisible ones a model still reads:
-the tag characters U+E0000–U+E007F, the zero-width characters U+200B–U+200F, U+2060–U+2064 and U+FEFF,
-the bidi controls U+202A–U+202E and U+2066–U+2069, the variation selectors U+FE00–U+FE0F and U+E0100–U+E01EF, and the
-fillers U+034F, U+115F, U+1160, U+180E, U+3164 and U+FFA0.
-Then two or more spaces become one, a tab becomes a space in the fields and criteria while a summary's tabs
-stay, and the ends of each value and of each summary line are trimmed. Nothing else is removed, so what's left of a
-terminal escape sequence, such as `[31m` after its ESC is dropped, stays visible in the text.
-
-</details>
-
-<details>
-<summary><b>Speed: what the helpers share</b>: how the hooks and helpers avoid repeating work</summary>
-
-- **One git probe per process tree.** `quorum-git`, the `bin/` helpers and the hooks source `libexec/git-probe.sh`,
-  which finds a working git once (the one on PATH, else a candidate from `QUORUM_GIT_CANDIDATES`) and exports it as
-  `QUORUM_GIT_USE`, with `QUORUM_GIT_PROBE` holding the key it was found under: `PATH` and the candidates. A child
-  reuses the answer only when the key matches its own `PATH` and candidates and the value is `git` or an executable
-  absolute path; anything else, such as a stale export from another shell, means a fresh probe.
-- **One task lookup per hook.** `quorum-active-task --all` prints the slug, root, code and main trees on four lines,
-  with an empty first line when there's no active task, from one `rev-parse` per directory. It exits 1 with no
-  output when a path holds a newline, and `hooks/task-context.sh` then asks the four single modes instead.
-  `quorum-state --root DIR`, given right after `--task SLUG`, takes DIR as the root that holds `.tasks/` instead of
-  resolving it again.
-- **The session's own task.** `quorum-active-task` takes `CLAUDE_CODE_SESSION_ID` as the session id. With an id, it
-  resolves the task's branch, then the session's pointer, `.tasks/.active-sessions/<id>`, and never `.tasks/.active`.
-  With no id (a terminal, CI), the branch, then `.tasks/.active`. In a task's worktree, only the branch. The guards,
-  `stop-verify.sh` and `record-pr.sh` export their stdin `session_id` as the variable when it isn't already a valid
-  id and that session's pointer exists in the `.tasks/` under the folder `quorum-active-task --root` prints; with no
-  pointer they resolve `.tasks/.active`, as a session's Bash with no id does. `session-end.sh` removes the pointer:
-  [One session per task](running-a-task.md#parallel-work).
-- **The stop check skips an unchanged tree.** After a pass, `stop-verify.sh` writes a key for the tree to
-  `.tasks/<task>/verify-pass`, and a later stop with the same key exits at once without running the checks. Any
-  failure deletes the stamp. What the key covers, and what turns the skip off, is in
-  [Guardrails](guardrails.md#known-limits).
-- **`Final proof only.` rows.** An `eval.md` row whose Passes when starts with `Final proof only.` is left out of the
-  build proof and reported `SKIPPED` with Evidence `final proof only`; the final proof runs it, and
-  `quorum-validate proof` fails a `proof-final.md` that doesn't report it `PASS`. Use it for a full suite that takes
-  minutes.
-- **Parallel bats.** `assets/src/run-bats.sh -r tests/` runs `bats --jobs N`, N the CPU count, when GNU parallel is
-  installed, and plain `bats` with the same arguments otherwise.
-- **The benchmark.** `assets/src/bench-hooks.sh` counts the git processes and the median time of each PreToolUse
-  hook for one Bash call, on a temporary repo with a building task. `--plugin DIR` measures another checkout, such
-  as a worktree of an older commit.
-
-**Upgrading from 0.11.** Nothing in an existing repo has to change: its `eval.md`, `verify-completion.sh` and tasks
-keep working, and the stop skip and the shared probe need no setup. To opt in to the rest, mark slow `eval.md` rows
-`Final proof only.` and run bats with `assets/src/run-bats.sh`.
-
-</details>
-
 ## The shared test rule
 
 Every Quorum stage that asks for a test, writes one, or judges one applies the same rule, kept in one file:

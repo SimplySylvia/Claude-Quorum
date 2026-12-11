@@ -31,6 +31,9 @@ jobs:
         run: brew install bats-core shellcheck jq
       - name: shellcheck
         run: shellcheck hooks/*.sh bin/* libexec/* evals/run.sh evals/_fixture/make.sh evals/*/scaffold.sh assets/src/*.sh
+      - name: release notes
+        # A bump without its CHANGELOG section fails here, before the release workflow would publish it.
+        run: assets/src/release-notes.sh check
       - name: bats
         run: bats -r tests/
 
