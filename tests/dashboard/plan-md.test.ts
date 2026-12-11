@@ -431,6 +431,35 @@ test('parsePlan drops placeholder bullets from its list fields', () => {
   expect(mixed.risks).toEqual([{ text: 'A large file is slow (step 1).', steps: [1] }])
 })
 
+test('parsePlan drops a None bullet that gives its reason after a full stop or a dash', () => {
+  const plan = (sections: Record<string, string[]>) =>
+    ['# Plan: Placeholders', '', ...Object.entries(sections).flatMap(([h, bs]) => [`## ${h}`, ...bs, ''])].join('\n')
+  const only = [
+    '- None. The change is internal.', '- NONE — the change is internal (ünïcode)', '- none – nothing here',
+    '- None - nothing here', '- None apply. No risk', '- None apply — no risk', '- None—x', '- None —', '- None -',
+    '- None .',
+  ]
+  const p = parsePlan(plan({
+    'Checks changes': only, Docs: only, Accessibility: only, Lessons: only, Security: only,
+    'Risks and open questions': only,
+  }))
+  expect(p.checksChanges).toEqual([])
+  expect(p.docs).toEqual([])
+  expect(p.accessibility).toEqual([])
+  expect(p.lessons).toEqual([])
+  expect(p.security).toEqual([])
+  expect(p.risks).toEqual([])
+
+  const entries = parsePlan(plan({ Docs: [
+    '- None. why', '- Nonetheless x', '- Nonexistent x', '- None-shot x', '- None.md x', '- Docs: none needed x',
+    '- Docs: none — see the guide', '- None -x', '- None- x',
+  ] }))
+  expect(entries.docs).toEqual([
+    'Nonetheless x', 'Nonexistent x', 'None-shot x', 'None.md x', 'Docs: none needed x', 'Docs: none — see the guide',
+    'None -x', 'None- x',
+  ])
+})
+
 test('parsePlan joins a head field\'s indented wrapped lines on to the line before', () => {
   const p = parsePlan([
     '# Plan: Wrapped',
@@ -994,6 +1023,17 @@ test('the plan page model gives the header counts summaries line counts and veri
   expect(md.pendingRevision(v, 2)).toBe(null)
   expect(md.pendingRevision(v, 0)).toBe(null)
   expect(md.pendingRevision(pageView({ plan: '## Steps\n' }), 1)).toBe(null)
+})
+
+test('a plan whose Checks changes is None with a reason has no checks change in its header', () => {
+  const none = pageView({ plan: '# Plan: Checks\n\n## Checks changes\n- None. The checks stay as they are.\n' })
+  expect(md.checksRows(none)).toEqual([])
+  expect(md.pageHeader(none, 1).checks).toBe(0)
+  expect(md.planHeader(none).items).not.toContain('checks change')
+
+  const real = pageView({ plan: '# Plan: Checks\n\n## Checks changes\n- `.github/workflows/ci.yml`: a new job.\n' })
+  expect(md.pageHeader(real, 1).checks).toBe(1)
+  expect(md.planHeader(real).items).toContain('checks change')
 })
 
 test('the folder helpers place paths sort by code point and merge single-child chains', () => {
