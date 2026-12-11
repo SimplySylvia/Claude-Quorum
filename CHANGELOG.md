@@ -4,6 +4,90 @@ All notable changes to this plugin. Versions match `version` in `.claude-plugin/
 installed copy, run `claude plugin marketplace update quorum`, then `claude plugin update quorum@quorum`, and restart
 Claude Code.
 
+## 0.15.0 (2026-12-10)
+
+A run can now end by merging the task into your local default branch, side-by-side tasks warn about the files they
+share, agents write their own reports, and one shared test rule means fewer, sharper tests. No action needed.
+
+### Added
+
+- **The end gate: merge locally, draft a PR, or stop.** A finished `/quorum:run` asks one question, also with
+  `--yes`, which never picks the merge. `quorum-branch merge` refuses unless the task is finished, its proof is of
+  the branch tip and git predicts no conflict, and the run then runs the checks again on the default branch. When
+  they fail, the merge stays and the run shows the command that undoes it. It never pushes. See
+  [the local merge](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.15.0/guides/reference.md#merging-and-working-alongside-other-tasks).
+- **A `MERGED` status.** A task whose work reached the default branch, through the end gate, a PR merged on GitHub,
+  or a merge by hand, is marked `MERGED` by `quorum-state sweep` when the next `/quorum:run` or
+  `/quorum:spec-and-eval` starts, and only when its proof is of what merged. The dashboard shows it green, with a
+  `merged; done` toast. See [the MERGED status](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.15.0/guides/reference.md#merging-and-working-alongside-other-tasks).
+- **The overlap report.** `quorum-overlap` lists the files a task shares with the other unmerged tasks, and whether
+  merging them would conflict. The plan approval, the end of the build and the PR draft show it. It only warns. See
+  [the overlap report](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.15.0/guides/reference.md#merging-and-working-alongside-other-tasks).
+- **The PR draft checks the base.** Before it writes the description, `/quorum:pr-draft` proves a stale proof again
+  and stops on a conflict with the default branch, naming the files. When both changed the same files, it runs the
+  check script on a temporary merge. Quorum never rebases or merges the default branch in for you. See
+  [the base check](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.15.0/guides/reference.md#merging-and-working-alongside-other-tasks).
+- **`/quorum:simplify`: a simplify pass on any branch, with no task.** It simplifies the current branch's own
+  commits and leaves its edits uncommitted for you to keep or drop. It never edits check files, tests or protected
+  paths, and puts every file back when it does. See
+  [its guardrail](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.15.0/guides/guardrails.md#what-a-simplify-pass-keeps).
+- **`--switch-anyway`.** For `/quorum:build`, `/quorum:run` and `quorum-branch start`, it switches a busy main
+  working tree's branch all the same. Only you choose it: `--yes` never does.
+- **`quorum-report-check`.** It checks an agent's saved report for its kind before a stage relies on it, so a lost
+  or malformed review can't converge silently. See [the report check](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.15.0/guides/reference.md#agents).
+- **One shared test rule.** `skills/pipeline-laws/tests.md` says when a new test is called for and what it must
+  do. The spec, the plan, the builder, the reviewers and the voter all apply it, so a PR carries fewer tests that
+  each catch a real defect. A bug fix still needs a test that fails before the fix. See
+  [the shared test rule](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.15.0/guides/reference.md#the-shared-test-rule).
+- **A guide to working two tasks at once.** [Running a task](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.15.0/guides/running-a-task.md#more-than-one-task-at-a-time) says what a
+  worktree isolates and what it doesn't, what the busy-tree refusal, the overlap report and the base check tell
+  you, and why to keep one session per task.
+
+### Changed
+
+- **Agents write their own reports and hand back one line.** Each report-writing agent Writes its full report to
+  the file its prompt names, and may write only its own report. The chat shows one line per agent: the status line
+  and the path. If an agent stops without writing the file, the report hook asks it once, then saves its reply
+  there with a `.from-reply` marker.
+- **The builder works from a build checklist, and says what it did not verify.** Its four rules: reach the callers
+  and sibling forms, reuse before writing new code, test risky logic, and keep moved code's guards. The build's line
+  shows its **Not verified** item. See
+  [the build checklist](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.15.0/guides/reference.md#the-builders-build-checklist).
+- **The code reviewer reads a diff through five detail lenses and a lean lens.** Sibling call forms, defects a fix
+  brings, two readers of one input, fail-open paths, and checks weakened inline. On MEDIUM and HIGH reviews, the
+  lean lens flags over-built code, always as a nit. See [the lenses](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.15.0/guides/reference.md#the-reviewers-lenses).
+- **The Test Adequacy Hunter starts when code changes, not only when tests do.** On MEDIUM and HIGH reviews, any
+  change outside the docs starts it, and new risky logic with no test is an `[IMPORTANT]` finding.
+- **A simplify pass keeps the guards, and reuses before it keeps new code.** It never removes validation, error
+  handling, security checks, accessibility, tests, or code that is there on purpose. Before it keeps new code, it
+  tries the repo's own code, the standard library and the installed dependencies. It writes what it kept and what
+  it replaced to `simplify.md`.
+- **A busy main working tree keeps its branch.** `quorum-branch start` refuses (exit 5) to switch the main working
+  tree while another task there is building, in review, in a blind test or escalated, or while a
+  `/quorum:review --fix` runs. The build then asks how to go on: a worktree, switch anyway, or stop. See
+  [the busy tree](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.15.0/guides/running-a-task.md#more-than-one-task-at-a-time).
+- **Each Claude Code session has its own active task.** A session's task is kept in
+  `.tasks/.active-sessions/<session id>`, so two sessions in one working tree no longer pick up each other's task.
+  The hooks and the dashboard follow the session's own task. A terminal or CI uses `.tasks/.active`, as before.
+- **A worktree needs only the bootstrap files that exist.** `--worktree` refuses only for a bootstrap file that is
+  in the main working tree and not committed on the branch it starts from, so a repo with no `CLAUDE.md` can use
+  worktrees. On Windows, the task's folder link is a directory junction, which needs no administrator right.
+- **`quorum-branch start` and `remove` refuse before they touch anything.** Each refusal says what's wrong and
+  changes nothing. `remove` also removes a worktree that a failed start left at `.claude/worktrees/<slug>`.
+- **Changelog notes in a file per change, for contributors.** A change adds its notes in `changelog.d/<slug>.md`,
+  and `assets/src/release.sh <version>` gathers them and sets the version, so two tasks don't conflict on the
+  changelog. See [Releasing](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.15.0/CONTRIBUTING.md#releasing).
+
+### Fixed
+
+- **On Windows, a stage inside a task's worktree no longer reads as outside it.** The worktree's path is now
+  recorded as `quorum-active-task` spells it (`C:/…`). A worktree started earlier keeps the old spelling until it is
+  started again.
+- **A task's folder is no longer copied, then deleted, under Git Bash on Windows.** `start --worktree` now makes a
+  real link or puts everything back, and `remove` deletes only the link.
+- **A merged `fix/` task reads as merged**, and `quorum-branch is-merged` gives the same answer from inside a
+  task's worktree.
+
 ## 0.14.1 (2026-12-10)
 
 The plan page works with classic scrollbars, and the guides are about half as long. No action needed.
