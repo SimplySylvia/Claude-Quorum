@@ -130,11 +130,13 @@ function requirementNumbers(list) {
   return out
 }
 
-// A placeholder bullet, with a trailing `.` removed: `None` or `None apply`, alone or with a reason in parentheses or
-// after a colon, or anything starting `Not applicable`, in any case.
+// A placeholder bullet, with a trailing `.` removed: `None` or `None apply` (any case), alone or with only spaces
+// after it, or followed by a reason in parentheses, after a colon, after a full stop and a space, after an em dash
+// (—) or an en dash (–), or after a hyphen with a space before it and a space or the end after it (`None-shot`,
+// `None.md`, `None- x` and `None -x` stay entries); or anything starting `Not applicable`, in any case.
 function isPlaceholder(b) {
   const t = b.replace(/\.$/, '')
-  return /^none( apply)?\s*(\(.*\)|:.*)?$/i.test(t) || /^not applicable\b/i.test(t)
+  return /^none( apply)?(\s*(\(.*\)|:.*|\.(\s.*)?|[—–].*)?|\s+-(\s.*)?)$/i.test(t) || /^not applicable\b/i.test(t)
 }
 
 // A section's column-0 bullets, each with the indented lines after it joined on, comments and fences left out.
