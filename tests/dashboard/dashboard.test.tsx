@@ -919,7 +919,9 @@ test('in a task\'s worktree, the pane shows that task, from the main tree\'s .ta
   await pane.unmount()
 })
 
-// Git for Windows writes a worktree's .git as `gitdir: C:/…`, a drive path, which is absolute too.
+// Git for Windows writes a worktree's .git as `gitdir: C:/…`, a drive path, which is absolute too. Only Windows reads
+// a drive path as absolute (elsewhere the engine joins it to the working directory, and git never writes one there),
+// so the test runs on Windows alone.
 test('in a task\'s worktree on Windows, the pane shows that task from a C:/ gitdir', async ($, on) => {
   world(on, {
     '.git': 'gitdir: C:/repo/.git/worktrees/export-csv\n',
@@ -929,6 +931,7 @@ test('in a task\'s worktree on Windows, the pane shows that task from a C:/ gitd
     '/repo/.tasks/export-csv/rd.md': RD,
   }, '/repo/.claude/worktrees/export-csv', {}, ['/repo/.tasks/export-csv'])
   await $.session.start({ cwd: '/repo/.claude/worktrees/export-csv', surface: 'terminal', isInteractive: true })
+  if ((globalThis as { process?: { platform?: string } }).process?.platform !== 'win32') return
   const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
   expect(await pane.find({ type: 'Text', text: /^export-csv · $/ })).toBeDefined()
   expect(await pane.find({ type: 'Text', text: /^No active Quorum task$/ })).toBeUndefined()
