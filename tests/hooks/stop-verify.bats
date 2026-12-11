@@ -261,11 +261,13 @@ must_rerun() {
   must_rerun
   git checkout -q -f main
   must_rerun; must_skip
-  # So does a newline in an untracked path.
-  touch "$(printf 'a\nb')"
-  must_rerun
-  [ ! -e .tasks/demo/verify-pass ]
-  must_rerun
+  # So does a newline in an untracked path (NTFS holds no newline in a name, so not on Windows).
+  if ! on_windows; then
+    touch "$(printf 'a\nb')"
+    must_rerun
+    [ ! -e .tasks/demo/verify-pass ]
+    must_rerun
+  fi
 }
 
 @test "a second stop with nothing changed skips the checks silently, and a failure deletes the stamp" {
@@ -304,10 +306,14 @@ must_rerun() {
   must_rerun; must_skip
   echo u > u.txt                      # a new untracked file
   must_rerun; must_skip
-  chmod +x t.txt                      # a tracked file's mode
-  must_rerun; must_skip
-  chmod +x u.txt                      # an untracked file's mode
-  must_rerun; must_skip
+  # A file's mode, tracked then untracked: only where git tracks the exec bit (Git for Windows doesn't, as NTFS has
+  # none for chmod +x to set).
+  if git_filemode; then
+    chmod +x t.txt
+    must_rerun; must_skip
+    chmod +x u.txt
+    must_rerun; must_skip
+  fi
   git rm -q --cached t.txt
   must_rerun; must_skip
   echo '# edited' >> .claude/hooks/verify-completion.sh   # the verify script, untracked
@@ -382,13 +388,16 @@ bounded_stop() {
     bounded_stop; [ "$rc" -eq 0 ]; [ "$ran" = "$second" ]
     bounded_stop; [ "$rc" -eq 0 ]; [ "$ran" = "$second" ]
   }
-  ln -s d dl
-  check_entry
-  rm dl
-  if [ "$(id -u)" -ne 0 ]; then
-    echo secret > unreadable; chmod 000 unreadable
+  # The link needs ln -s to make one: where it copies (Git Bash without the right to make symlinks), not this part.
+  if ln_links; then
+    ln -s d dl
     check_entry
-    chmod 600 unreadable; rm unreadable
+    rm dl
+  fi
+  if [ "$(id -u)" -ne 0 ]; then
+    echo secret > unreadable; deny_read unreadable
+    check_entry
+    allow_read unreadable; rm unreadable
   fi
   mkfifo ff
   check_entry
@@ -412,19 +421,30 @@ bounded_stop() {
   must_rerun; must_rerun
   git -C mod checkout -q -- s.txt
   must_rerun; must_skip
-  touch a '"a"'
-  must_rerun; must_rerun
+  # A leading " (NTFS holds no " in a name, so not on Windows).
+  if ! on_windows; then
+    touch a '"a"'
+    must_rerun; must_rerun
+  fi
 }
 
 @test "the key reads untracked links and modes in the checks' tree when the session's cwd is a subdirectory" {
   counting_check
-  mkdir sub; echo x > x; ln -s a l
+  # The link parts need ln -s to make a link, and the mode part git to track the exec bit: on Git Bash without the
+  # right to make symlinks, and in Git for Windows, which doesn't track it, only the rest runs.
+  links=no; if ln_links; then links=yes; fi
+  mkdir sub; echo x > x
+  if [ "$links" = yes ]; then ln -s a l; fi
   stop_in_sub() { jq -n --arg c "$WORK/sub" '{hook_event_name: "Stop", stop_hook_active: false, cwd: $c}' | "$HOOKS/stop-verify.sh"; }
   must_rerun stop_in_sub; must_skip stop_in_sub
-  chmod +x x
-  must_rerun stop_in_sub; must_skip stop_in_sub
-  ln -sfn b l
-  must_rerun stop_in_sub; must_skip stop_in_sub
+  if git_filemode; then
+    chmod +x x
+    must_rerun stop_in_sub; must_skip stop_in_sub
+  fi
+  if [ "$links" = yes ]; then
+    ln -sfn b l
+    must_rerun stop_in_sub; must_skip stop_in_sub
+  fi
 }
 
 # idle_beside_demo: .active names idle (PLANNING); demo (BUILDING) is named only by sess-a's pointer.

@@ -549,9 +549,9 @@ PY
   render
   [ "$status" -eq 0 ]
   : > "$T/plan.md"
-  chmod a-w "$T"
+  deny_write "$T" "$PAGE"
   render
-  chmod u+w "$T"
+  allow_write "$T" "$PAGE"
   [ "$status" -eq 1 ]
   want="quorum-render-plan: no plan.md for $SLUG"
   [ "${stderr/"$want"/}" != "$stderr" ]
@@ -562,9 +562,9 @@ PY
 
 @test "an unwritable task folder exits 1 and leaves no file" {
   [ "$(id -u)" -ne 0 ] || skip "root writes through any mode"
-  chmod a-w "$T"
+  deny_write "$T"
   render
-  chmod u+w "$T"
+  allow_write "$T"
   [ "$status" -eq 1 ]
   [ "${stderr#"quorum-render-plan: "}" != "$stderr" ]
   [ -z "$output" ]

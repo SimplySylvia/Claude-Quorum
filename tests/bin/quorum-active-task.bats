@@ -175,6 +175,9 @@ EOF
 }
 
 @test "a repo path with a newline resolves as at the base commit, and --all refuses it" {
+  # MSYS maps a newline in a name to another character, which native git then can't find: the path this test is
+  # about can't exist on Windows.
+  if on_windows; then skip "NTFS holds no newline in a folder name"; fi
   dir="$BATS_TEST_TMPDIR/a
 b"
   mkdir -p "$dir/sub"; cd "$dir"

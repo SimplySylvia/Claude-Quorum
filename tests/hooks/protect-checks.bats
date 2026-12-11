@@ -346,7 +346,8 @@ aw() {
 }
 
 @test "a root with a space and quotes still blocks an edit to the check script" {
-  R="$BATS_TEST_TMPDIR/a b'c\"d"
+  # NTFS holds no " in a name: on Windows the root holds the space and the ' alone.
+  if on_windows; then R="$BATS_TEST_TMPDIR/a b'c"; else R="$BATS_TEST_TMPDIR/a b'c\"d"; fi
   mkdir -p "$R"; cd "$R"
   git init -q -b main
   git -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m init

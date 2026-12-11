@@ -26,6 +26,62 @@ ln_links() {
   [ -L "$d/link" ]
 }
 
+# on_windows: is this bash on Windows (Git Bash, MSYS2, Cygwin)? NTFS holds no \, ", tab or newline in a name (MSYS
+# maps them to other characters, which native git and jq don't name the same), so a step about such a name can't run
+# there: the case it checks can't arise. Cached.
+on_windows() {
+  if [ -z "${ON_WINDOWS_:-}" ]; then
+    case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) ON_WINDOWS_=yes ;; *) ON_WINDOWS_=no ;; esac
+  fi
+  [ "$ON_WINDOWS_" = yes ]
+}
+
+# git_filemode [DIR]: does git track the exec bit in DIR's repository? Git for Windows sets core.filemode false,
+# since NTFS has no exec bit for chmod +x to set.
+git_filemode() { [ "$(command git -C "${1:-.}" config --get core.filemode)" != false ]; }
+
+# deny_write DIR [FILE...]: make DIR refuse new entries, renames and deletions, as chmod a-w does. Where chmod a-w
+# doesn't stop a write (NTFS under Git Bash), a deny entry in DIR's ACL does instead; there each FILE named, in DIR,
+# also gets a deny on its deletion, since a Windows file's own ACL lets it be deleted (a deny on every file in DIR
+# would also stop MSYS opening them, unlike chmod). allow_write DIR [FILE...] undoes either. Run allow_write before
+# any assertion, so a failing test doesn't leave a folder its cleanup can't remove.
+deny_write() {
+  local dir=$1 f; shift
+  chmod a-w "$dir"
+  if ( : > "$dir/.deny-probe" ) 2>/dev/null; then
+    rm -f "$dir/.deny-probe"; chmod u+w "$dir"
+    acl_deny "$dir" '(WD,AD,DC)'
+    for f in "$@"; do acl_deny "$f" '(D)'; done
+  fi
+}
+allow_write() {
+  local dir=$1 f; shift
+  if command -v icacls >/dev/null 2>&1 && on_windows; then
+    for f in "$@"; do acl_allow "$f"; done
+    acl_allow "$dir"
+  fi
+  chmod u+w "$dir"
+}
+# deny_read FILE / allow_read FILE: make FILE unreadable, as chmod 000 does, or readable again (mode 600); on NTFS,
+# where chmod doesn't stop a read, through a deny entry in its ACL. readable FILE: can FILE be opened for reading?
+# (Under Git Bash [ -r ] goes by the mode bits, not by the ACL.)
+deny_read() {
+  chmod 000 "$1"
+  if readable "$1"; then chmod 600 "$1"; acl_deny "$1" '(R)'; fi
+}
+allow_read() {
+  if command -v icacls >/dev/null 2>&1 && on_windows; then acl_allow "$1"; fi
+  chmod 600 "$1"
+}
+readable() { { : < "$1"; } 2>/dev/null; }
+# acl_deny PATH RIGHTS / acl_allow PATH: add, or remove, a deny entry for Everyone (S-1-1-0) in PATH's ACL. The
+# arguments go to icacls as they are, not turned into Windows paths by MSYS.
+acl_deny() {
+  MSYS2_ARG_CONV_EXCL='*' icacls "$(cygpath -w "$1")" /deny "*S-1-1-0:$2" >/dev/null ||
+    { echo "acl_deny: icacls failed on $1" >&2; return 1; }
+}
+acl_allow() { MSYS2_ARG_CONV_EXCL='*' icacls "$(cygpath -w "$1")" /remove:d '*S-1-1-0' >/dev/null; }
+
 # jqb ARG...: jq with --binary where the jq on PATH accepts it, so jq.exe on Windows writes LF, not CRLF, as the
 # scripts' own jq calls do (macOS's /usr/bin/jq rejects the option).
 jqb() {

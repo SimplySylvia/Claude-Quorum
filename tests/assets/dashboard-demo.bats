@@ -173,7 +173,8 @@ state() { CLAUDE_PROJECT_DIR="$DEMO/$1" "$BIN/quorum-state" --task csv-export "$
 }
 
 @test "--help prints a repo path holding & and \\ as it is" {
-  d="$DEMO"'/a&b\c'
+  # \ is a path separator on Windows, not a character a name can hold: there the path holds & alone.
+  if on_windows; then d="$DEMO"'/a&b'; else d="$DEMO"'/a&b\c'; fi
   mkdir -p "$d/assets/src"
   cp "$SCRIPT" "$d/assets/src/"
   run "$d/assets/src/dashboard-demo.sh" --help
