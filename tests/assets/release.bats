@@ -189,7 +189,7 @@ want() {
   refused "no fragment to release" README.md
 }
 
-@test "it runs no git command and says the commit and the tag are yours" {
+@test "it runs no git command and says the commit is yours and the workflow tags" {
   new_root
   git -C "$T" init -q
   git -C "$T" add -A
