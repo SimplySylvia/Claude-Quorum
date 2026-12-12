@@ -12,7 +12,8 @@ cause first. This skill fixes the failure in front of you; it never starts `/quo
 
 Run the exact failing command yourself and watch it fail. Note the command, and trim it to the smallest one that
 still fails (one test, one input). A failure you can't reproduce isn't understood yet: say what you ran and what
-happened, and ask for the missing piece (the input, the environment, the steps) instead of fixing blind.
+happened, and ask for the missing piece (the input, the environment, the steps; AskUserQuestion where it's offered,
+worded as `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` says) instead of fixing blind.
 
 ## 2. Read the whole error
 

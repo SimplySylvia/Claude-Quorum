@@ -31,9 +31,10 @@ Do this once, before the skill starts its first agent from either group, for the
 
 ## Ask
 
-Ask both questions in one prompt (AskUserQuestion), and only the ones still unresolved. Build the options from the
-values your Agent tool's `model` parameter accepts right now, not from a list in this file, plus **Session model**
-(`inherit`). Describe each option in a few words: how capable, fast, and costly it is relative to the others.
+Ask both questions in one prompt (AskUserQuestion where it's offered, worded as
+`${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` says), and only the ones still unresolved. Build the options
+from the values your Agent tool's `model` parameter accepts right now, not from a list in this file, plus **Session
+model** (`inherit`). Describe each option in a few words: how capable, fast, and costly it is relative to the others.
 
 - **Reviewers:** recommend **Session model**. Reviewers decide what gets fixed and what ships, so a weaker model
   here misses bugs.
