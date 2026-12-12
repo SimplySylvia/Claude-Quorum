@@ -4208,11 +4208,12 @@ if (mode === 'tab') {
   await size(1280, mode === 'keys' && arg ? Number(arg) : 800)
   await go()
   // qPath(li): a panel row's path, its folders' merged names then its own name; qShown(): the shown files' paths,
-  // sorted, and each shown folder's path with its count.
+  // sorted, and each shown folder's path with its count. Shown means drawn (the row has a box), not only free of a
+  // hidden attribute: a stylesheet display rule can draw a row the filter marked hidden.
   await js(`(() => {
     const up = e => { const out = []; for (let f = e.parentElement.closest('li.folder'); f !== null; f = f.parentElement.closest('li.folder')) out.unshift(f.querySelector(':scope > button .dir').textContent); return out.join('') }
     window.qPath = li => up(li) + (li.classList.contains('folder') ? li.querySelector(':scope > button .dir').textContent : li.querySelector('.name').textContent)
-    const shown = e => e.closest('[hidden]') === null
+    const shown = e => e.getClientRects().length > 0
     window.qShown = () => { const p = document.getElementById('file-panel')
       return { files: [...p.querySelectorAll('li.file')].filter(shown).map(qPath).sort().join(' '),
         dirs: [...p.querySelectorAll('li.folder')].filter(shown).map(f => qPath(f) + ' ' + f.querySelector(':scope > button .dcount').textContent).join(', ') } }

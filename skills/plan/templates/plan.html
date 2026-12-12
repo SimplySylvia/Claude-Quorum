@@ -482,6 +482,8 @@ ol.history { list-style: none; margin: 4px 0 0 10px; padding: 0; border-left: 2p
 #file-panel .file { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 30px; padding: 3px 8px; border-radius: 7px; font-size: 13px; transition: background-color 0.15s; }
 #file-panel .file:hover { background: var(--bg-code); }
 #file-panel .file.lit { background: var(--bg-lit); box-shadow: inset 2px 0 0 var(--fg-link); }
+/* The hidden attribute the kind filter and a folded folder set wins over a display rule such as the row's flex. */
+#file-panel [hidden] { display: none !important; }
 #file-panel .kinds, #file-panel .schips, #file-panel .est { display: inline-flex; align-items: center; gap: 3px; flex: none; }
 #file-panel .kinds [data-icon] { margin-right: 0; }
 #file-panel .name { font: 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; flex: 1; min-width: 0; overflow-wrap: anywhere; }

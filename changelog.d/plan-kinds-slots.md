@@ -16,3 +16,9 @@
   build, tests or changelog before the older path rules.
 - **The planner names the new kinds.** The plan template and the planner list the core kinds (frontend, backend,
   data, tests, build, infra, ci, docs, changelog) and the plugin kinds (agents, skills, hooks, scripts).
+
+### Fixed
+
+- **A kind filter hides the files it leaves out.** In the plan page's File changes panel, a file without the pressed
+  kind stayed in view next to its folder's matching files, and a file outside any folder stayed in view under every
+  kind; it is now hidden.
