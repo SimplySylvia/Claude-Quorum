@@ -4,7 +4,27 @@ export type Frontmatter = Record<string, string | string[]>
 
 export type Findings = { important: number; nit: number; preExisting: number }
 
-export type Stage = { name: string; state: 'done' | 'active' | 'waiting' | 'stuck' | 'todo' | 'skipped' }
+// `next`: the current stage, not begun, that the Next command starts (`◎`).
+export type Stage = { name: string; state: 'done' | 'active' | 'next' | 'waiting' | 'stuck' | 'todo' | 'skipped' }
+
+// What a task's folder says of where its stage rail stands (hooks/dashboard/task.ts railMarks), all read under
+// .tasks/<slug>/: plan.md, state.md's counters and lists, proof-build.md's rows, simplify.md, .blind-mode-active,
+// review/pending-*.md, pr.md, and whether proof-final.md fails at HEAD.
+export type RailMarks = {
+  hasPlan: boolean
+  planSteps: number
+  planRounds: number
+  round: number
+  built: number[]
+  buildProof: 'none' | 'pass' | 'fail' | 'open'
+  hasSimplify: boolean
+  hasBlindMarker: boolean
+  isEarlyBlind: boolean
+  hasBaseSha: boolean
+  hasPendingReview: boolean
+  isPrDone: boolean
+  isFinalFailing: boolean
+}
 
 export type Round = { n: number; findings: Findings | null; candidates: number | null }
 

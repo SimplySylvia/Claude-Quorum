@@ -9,8 +9,9 @@ import {
   roundReviewers, slugFromHead, spendOf, stageFor, stageOf, stages, tokenCount,
   keptFindings, countPlanSteps, normalizePath, modelMismatches, choiceLabel, nextCommand, openByDefault, problemsOf, splitTicket, ago, isReviewId, latestRun, liveReview, shortRange,
   plural, voterNext, parseFileList, parsePlanSteps, editPath, unmetNote, checksRow, sessionsNote, blindSummary,
-  expectedProof, isFinished, isPrStage, whoseMove,
+  expectedProof, isFinished, isPrStage, whoseMove, GLYPH, railMarks, railOf,
 } from '../../hooks/dashboard/task'
+import type { RailFacts } from '../../hooks/dashboard/task'
 import {
   awaitingFrom, awaitingOf, cellWidth, changeHeader, confidenceRow, cutChain, cutEnd, cutMiddle, disputeDrops, footprint, glue, iconsOn, isBigTree, markText, markWords, repoPath, roundKept, isEditShown, runEnds, splitLoc, stepFindings, stepRows, trackFindings, treeHeader, treeRows, wrap,
 } from '../../hooks/dashboard/tree'
@@ -21,7 +22,7 @@ import {
 } from '../../hooks/dashboard/map'
 import { fitRun, gateNow, nextStop, runForms, runView, stoppedAt, stripControls } from '../../hooks/dashboard/run'
 import * as pv from '../../hooks/dashboard/plan-view'
-import type { ChangedFile, FileList, FindingsView, MapStates, MapTaskRun, MapTicket, MapView, PlanTab, TreeFinding } from '../../types'
+import type { ChangedFile, FileList, FindingsView, MapStates, MapTaskRun, MapTicket, MapView, PlanTab, RailMarks, TreeFinding } from '../../types'
 import { DEMO_DONE } from './fixtures/demo-done'
 import { DEMO_MAP, DEMO_MAP_TASKS, DEMO_MAP_TICKETS } from './fixtures/demo-map'
 import { DEMO_PLAN, DEMO_PLAN_SHOW } from './fixtures/demo-plan'
@@ -592,6 +593,165 @@ describe('task helpers', () => {
       `${head}\nM\t86\t3\tsrc/a.ts\t-\t1\t2\n`,
     ]) expect(parseFileList(bad)).toBeNull()
   })
+})
+
+// The stage rail from the status and the task folder's markers (railOf). `marks` starts with every marker absent.
+const noMarks: RailMarks = {
+  hasPlan: false, planSteps: 0, planRounds: 0, round: 0, built: [], buildProof: 'none', hasSimplify: false, hasBlindMarker: false,
+  isEarlyBlind: false, hasBaseSha: false, hasPendingReview: false, isPrDone: false, isFinalFailing: false,
+}
+const railAt = (status: string, risk = 'HIGH', marks: Partial<RailMarks> = {}, facts: Partial<RailFacts> = {}) => {
+  const stage = stageFor(parseFrontmatter(`---\nstatus: ${status}\nround: ${marks.round ?? 0}\n---\n`))
+  return railOf({ status, risk, stage, isFast: false, maxRounds: 3, prDetail: '', isAgentRunning: false, marks: { ...noMarks, ...marks }, ...facts })
+}
+const railText = (r: ReturnType<typeof railOf>) => r.stages.map(s => GLYPH[s.state][0]).join('')
+const CURRENT_MARKS = ['active', 'next', 'waiting', 'stuck']
+const railCurrent = (r: ReturnType<typeof railOf>) => r.stages.find(s => CURRENT_MARKS.includes(s.state))
+const proofText = (rev: string, results: string[], verdicts: string[] = []) => [
+  `Proof: t at ${rev}`, 'Result: done', '', '| # | Check | Result | Evidence |', '|---|---|---|---|',
+  ...results.map((r, i) => `| ${i + 1} | check ${i + 1} | ${r} | out |`),
+  ...(verdicts.length ? ['', '## Requirements', '| Req | Verdict | Evidence |', '|---|---|---|', ...verdicts.map((v, i) => `| R${i + 1} | ${v} | e |`)] : []),
+].join('\n')
+const railFilesOf = (f: Partial<Parameters<typeof railMarks>[1]> = {}) => ({ plan: '', hasSimplify: false, hasBlindMarker: false, hasPendingReview: false, isPrDrafted: false, ...f })
+
+test('SPECCING sits on Spec and a mockup sign-off on Plan', () => {
+  const speccing = railAt('SPECCING')
+  expect(railText(speccing)).toBe('●○○○○○')
+  expect(speccing.label).toBe('Spec')
+  // The sign-off comes after the spec has finished: Spec ✓, Plan current, though STAGE_OF keeps it at 0.
+  const signoff = railAt('DRAFT-AWAITING-VISUAL-SIGNOFF')
+  expect(railText(signoff)).toBe('✓◎○○○○')
+  expect(signoff.label).toBe('Plan')
+  expect(railText(railAt('DRAFT-AWAITING-VISUAL-SIGNOFF', 'HIGH', { hasPlan: true }))).toBe('✓●○○○○')
+  // An older PLANNING task draws the spec finished, with or without plan.md.
+  expect(railText(railAt('PLANNING'))).toBe('✓◎○○○○')
+  expect(railText(railAt('PLANNING', 'HIGH', { hasPlan: true }))).toBe('✓●○○○○')
+  expect(whoseMove('SPECCING')).toBe('claude')
+  expect(nextStep('SPECCING', 'HIGH')).toBe('The spec is being written; spec-and-eval <slug> resumes it if it stopped')
+  expect(nextStep('SPECCING', 'HIGH')).not.toContain('/quorum:')
+})
+
+test('a stage counts finished only by its marker', () => {
+  const building = (m: Partial<RailMarks>) => railAt('BUILDING', 'HIGH', { hasBaseSha: true, ...m })
+  const none = building({})
+  expect(railText(none)).toBe('✓✓●○○○')
+  expect(none.label).toBe('Build')
+  const failing = building({ buildProof: 'fail' })
+  expect(railText(failing)).toBe('✓✓✗○○○')
+  expect(failing.label).toBe('Build · checks failing')
+  expect(failing.isFailing).toBe(true)
+  // A sliced plan isn't built until built_steps holds every step, whatever the proof says.
+  const short = building({ buildProof: 'pass', planSteps: 5, built: [1, 2, 3] })
+  expect(railText(short)).toBe('✓✓●○○○')
+  expect(short.label).toBe('Build 3/5')
+  const built = building({ buildProof: 'pass', planSteps: 5, built: [1, 2, 3, 4, 5] })
+  expect(railText(built)).toBe('✓✓◎○○○')
+  expect(built.label).toBe('Build · simplify next')
+  expect(railText(building({ buildProof: 'pass', planSteps: 5, built: [1, 2, 3, 4, 5], hasSimplify: true }))).toBe('✓✓✓◎○○')
+  // A proof of SKIPPED rows alone doesn't finish Build.
+  expect(railText(building({ buildProof: 'open', hasSimplify: true }))).toBe('✓✓●○○○')
+  // A status past BUILDING is never railText back on Build for a missing proof.
+  const review = railAt('IN_REVIEW', 'HIGH', { round: 1 })
+  expect(review.stages[2]?.state).toBe('done')
+  expect(railCurrent(review)?.name).toBe('Review')
+
+  expect(railMarks({}, railFilesOf({ proofBuild: proofText('abc1234', ['PASS', 'SKIPPED']) }), '').buildProof).toBe('pass')
+  expect(railMarks({}, railFilesOf({ proofBuild: proofText('abc1234', ['SKIPPED', 'SKIPPED']) }), '').buildProof).toBe('open')
+  expect(railMarks({}, railFilesOf({ proofBuild: proofText('abc1234', ['PASS', 'FAIL', 'SKIPPED']) }), '').buildProof).toBe('fail')
+  expect(railMarks({}, railFilesOf({ proofBuild: proofText('abc1234', []) }), '').buildProof).toBe('open')
+  expect(railMarks({}, railFilesOf(), '').buildProof).toBe('none')
+  const fm = parseFrontmatter('---\nstatus: BUILDING\nbase_sha: null\nbuilt_steps: [1, 2]\nplan_rounds: 2\nround: 1\nearly_blind: blocked\n---\n')
+  const m = railMarks(fm, railFilesOf({ plan: '## Steps\n1. **a**\n2. **b**\n' }), '')
+  expect(m).toMatchObject({ hasPlan: true, planSteps: 2, planRounds: 2, round: 1, built: [1, 2], hasBaseSha: false, isEarlyBlind: true })
+  expect(railMarks(parseFrontmatter('---\nbase_sha: abc\n---\n'), railFilesOf({ plan: '  \n' }), '')).toMatchObject({ hasPlan: false, hasBaseSha: true, isEarlyBlind: false })
+  // An empty pr.md (isPrDrafted false) doesn't finish PR, so READY waits on its Next.
+  const empty = railMarks({}, railFilesOf({ isPrDrafted: false }), '')
+  expect(empty.isPrDone).toBe(false)
+  expect(railText(railAt('READY', 'HIGH', empty))).toBe('✓✓✓✓✓◎')
+  expect(railText(railAt('READY', 'HIGH', railMarks({}, railFilesOf({ isPrDrafted: true }), '')))).toBe('✓✓✓✓✓◆')
+  // proof-final.md fails only at HEAD: a FAIL row or a verdict other than MET.
+  const head = 'abc1234def5678abc1234def5678abc1234def56'
+  expect(railMarks({}, railFilesOf({ proofFinal: proofText('abc1234', ['PASS', 'FAIL']) }), head).isFinalFailing).toBe(true)
+  expect(railMarks({}, railFilesOf({ proofFinal: proofText('abc1234', ['PASS'], ['MET', 'MISSING']) }), head).isFinalFailing).toBe(true)
+  expect(railMarks({}, railFilesOf({ proofFinal: proofText('abc1234', ['PASS'], ['MET']) }), head).isFinalFailing).toBe(false)
+  expect(railMarks({}, railFilesOf({ proofFinal: proofText('0001234', ['FAIL']) }), head).isFinalFailing).toBe(false)
+  expect(railMarks({}, railFilesOf({ proofFinal: proofText('abc1234', ['FAIL']) }), '').isFinalFailing).toBe(false)
+  const blind = railAt('CONVERGED', 'HIGH', { isFinalFailing: true }, { isAgentRunning: true })
+  expect(railText(blind)).toBe('✓✓✓✓✗○')
+  expect([blind.label, blind.isFailing]).toEqual(['Blind test · checks failing', true])
+  const low = railAt('CONVERGED', 'LOW', { isFinalFailing: true, round: 1 })
+  expect(railText(low)).toBe('✓✓✓✗–○')
+  expect(low.label).toBe('Review · checks failing')
+  // HALTED keeps stageFor's stage and today's label, and isn't a failing proof.
+  const halted = railAt('HALTED', 'HIGH', { round: 2, buildProof: 'fail' })
+  expect(railText(halted)).toBe('✓✓✓✗○○')
+  expect([halted.label, halted.isFailing]).toEqual(['Review 2/3', false])
+})
+
+test('a started task has exactly one current mark', () => {
+  const STATUSES = ['SPECCING', 'DRAFT-AWAITING-VISUAL-SIGNOFF', 'PLANNING', 'BUILDING', 'IN_REVIEW', 'CONVERGED', 'BLIND-TEST', 'READY', 'AWAITING-HUMAN', 'HALTED', 'ESCALATED']
+  const allOn: RailMarks = {
+    hasPlan: true, planSteps: 5, planRounds: 1, round: 2, built: [1, 2, 3, 4, 5], buildProof: 'pass', hasSimplify: true, hasBlindMarker: true,
+    isEarlyBlind: true, hasBaseSha: true, hasPendingReview: true, isPrDone: true, isFinalFailing: true,
+  }
+  // Each marker present and absent, against both all-absent and all-present, and each build proof.
+  const flip = (base: RailMarks, key: keyof RailMarks): RailMarks => {
+    const v = base[key]
+    return { ...base, [key]: typeof v === 'boolean' ? !v : Array.isArray(v) ? (v.length ? [] : [1, 2, 3, 4, 5]) : typeof v === 'number' ? (v ? 0 : 5) : v }
+  }
+  const variants: RailMarks[] = []
+  for (const base of [noMarks, allOn]) {
+    variants.push(base)
+    for (const key of Object.keys(base) as (keyof RailMarks)[]) variants.push(flip(base, key))
+    for (const buildProof of ['none', 'pass', 'fail', 'open'] as const) variants.push({ ...base, buildProof })
+  }
+  for (const status of STATUSES) {
+    for (const risk of ['LOW', 'MEDIUM', 'HIGH']) {
+      for (const isFast of [false, true]) {
+        for (const marks of variants) {
+          for (const isAgentRunning of [false, true]) {
+            const r = railAt(status, risk, marks, { isFast, isAgentRunning })
+            const n = r.stages.filter(s => CURRENT_MARKS.includes(s.state)).length
+            if (n !== 1) throw new Error(`${status} ${risk} fast=${isFast} agent=${isAgentRunning} ${JSON.stringify(marks)}: ${railText(r)}`)
+          }
+        }
+      }
+    }
+  }
+  expect(railAt('MERGED').stages.filter(s => CURRENT_MARKS.includes(s.state))).toEqual([])
+  expect(railAt('MERGED').label).toBe('')
+  expect(GLYPH.next).toEqual(['◎', 'claude'])
+  // A skipped stage stays – before the current one, and the current stage takes its mark even where it'd be skipped.
+  expect(railText(railAt('BUILDING', 'LOW', { hasBaseSha: true }, { isFast: true }))).toBe('✓–●○–○')
+  expect(railText(railAt('READY', 'LOW'))).toBe('✓✓✓✓–◎')
+  expect(railText(railAt('PLANNING', 'LOW', {}, { isFast: true }))).toBe('✓◎○○–○')
+})
+
+test('the early blind test is the start of Review', () => {
+  const simplified = { hasBaseSha: true, buildProof: 'pass' as const, hasSimplify: true }
+  const medium = (m: Partial<RailMarks> = {}, facts: Partial<RailFacts> = {}) => railAt('BUILDING', 'MEDIUM', { ...simplified, ...m }, facts)
+  expect(railText(medium())).toBe('✓✓✓◎○○')
+  expect(medium().label).toBe('Review next')
+  for (const r of [medium({ hasBlindMarker: true }), medium({ isEarlyBlind: true }), medium({}, { isAgentRunning: true })]) {
+    expect(railText(r)).toBe('✓✓✓●○○')
+    expect(r.label).toBe('Review · early blind')
+  }
+  // LOW has no early blind test.
+  const low = railAt('BUILDING', 'LOW', { ...simplified, hasBlindMarker: true })
+  expect(railText(low)).toBe('✓✓✓◎–○')
+  expect(low.label).toBe('Review next')
+  const lowRunning = railAt('BUILDING', 'LOW', simplified, { isAgentRunning: true })
+  expect(railText(lowRunning)).toBe('✓✓✓●–○')
+  expect(lowRunning.label).toBe('Review')
+  // After the early blind test, round 1 starts with no findings pending.
+  const blocked = railAt('IN_REVIEW', 'MEDIUM', { ...simplified, isEarlyBlind: true })
+  expect(railText(blocked)).toBe('✓✓✓◎○○')
+  expect(blocked.label).toBe('Review next')
+  const pending = railAt('IN_REVIEW', 'MEDIUM', { ...simplified, isEarlyBlind: true, hasPendingReview: true })
+  expect(railText(pending)).toBe('✓✓✓●○○')
+  const round1 = railAt('IN_REVIEW', 'MEDIUM', { ...simplified, isEarlyBlind: true, round: 1 })
+  expect(railText(round1)).toBe('✓✓✓●○○')
+  expect(round1.label).toBe('Review 1/3')
 })
 
 const reviewState = (status: string, risk = 'MEDIUM', session = 'sess-a') => `---
