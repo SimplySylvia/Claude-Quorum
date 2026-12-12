@@ -807,11 +807,53 @@ export function plannedFiles(v) {
   return out
 }
 
-// A path's kinds of work: a copy of the step's `Kind:` list when it has one, else the first path rule that matches,
-// else [] (which the page labels `other`). Backslashes read as `/`.
+const INFRA_NAME = /^(.+\.tf|.+\.tf\.json|.+\.tofu|\.terraform\.lock\.hcl|Chart\.yaml|kustomization\.ya?ml|Dockerfile|.+\.Dockerfile|(docker-)?compose\.ya?ml|cdk\.json|Pulumi(\..+)?\.yaml)$/
+const CI_NAME = /^(Jenkinsfile|\.gitlab-ci\.yml|azure-pipelines\.yml)$/
+const BUILD_NAMES = new Set(['package.json', 'package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', 'Cargo.toml', 'Cargo.lock',
+  'go.mod', 'go.sum', 'pyproject.toml', 'poetry.lock', 'uv.lock', 'Gemfile', 'Gemfile.lock', 'build.gradle', 'build.gradle.kts',
+  'settings.gradle', 'settings.gradle.kts', 'pom.xml', 'pubspec.yaml', 'pubspec.lock', 'composer.json', 'composer.lock'])
+const TEST_DIRS = ['tests', 'test', '__tests__', 'e2e']
+const TEST_NAME = /\.(test|spec)\.|_test\.go$|^test_.*\.py$|\.bats$/
+const FIRST_FOLDER_KIND = new Map([['agents', 'agents'], ['skills', 'skills'], ['hooks', 'hooks'], ['bin', 'scripts'],
+  ['libexec', 'scripts'], ['modules', 'infra'], ['policies', 'infra']])
+
+// Every kind whose rule matches the slashed path p, once each: the stack-specific names (infra, ci, build, tests,
+// changelog, in that order), then, only when folders is true, the plugin and infra folders.
+function ruleKinds(p, folders) {
+  const segs = p.split('/')
+  const name = segs[segs.length - 1] ?? ''
+  const dirs = segs.slice(0, -1)
+  const out = []
+  if (INFRA_NAME.test(name)) out.push('infra')
+  if (CI_NAME.test(name) || ['.buildkite/', '.circleci/', '.github/workflows/'].some(d => p.startsWith(d))) out.push('ci')
+  if (BUILD_NAMES.has(name)) out.push('build')
+  if (dirs.some(d => TEST_DIRS.includes(d)) || TEST_NAME.test(name)) out.push('tests')
+  if (p.startsWith('changelog.d/') || name === 'CHANGELOG.md') out.push('changelog')
+  if (folders) {
+    const first = dirs.length > 0 ? FIRST_FOLDER_KIND.get(dirs[0] ?? '') : undefined
+    if (first !== undefined) out.push(first)
+    if (dirs.includes('templates') || dirs.includes('crds')) out.push('infra')
+  }
+  return [...new Set(out)]
+}
+
+// A path's kinds of work. In a step with a `Kind:` list, a file takes the listed kinds its name or folder rules
+// match, else the listed kinds no other file of the step matched, else the whole list. Without a list, the first
+// stack-specific name rule decides, then today's path rules, else [] (which the page labels `other`). Backslashes
+// read as `/`.
 export function fileKinds(path, step) {
-  if (step && step.kind && step.kind.length > 0) return [...step.kind]
   const p = slashes(path)
+  if (step && step.kind && step.kind.length > 0) {
+    const listed = q => step.kind.filter(k => ruleKinds(q, true).includes(k))
+    const own = listed(p)
+    if (own.length > 0) return own
+    const others = (step.files ?? []).filter(f => f.path !== path)
+    const claimed = new Set(others.flatMap(f => listed(slashes(f.path))))
+    const rest = step.kind.filter(k => !claimed.has(k))
+    return rest.length > 0 ? rest : [...step.kind]
+  }
+  const named = ruleKinds(p, false)
+  if (named.length > 0) return [named[0]]
   const segs = p.split('/')
   const dirs = segs.slice(0, -1)
   if (p.startsWith('.github/')) return ['ci']
@@ -834,6 +876,30 @@ export function stepKinds(step) {
 // A path's kinds: the union of fileKinds(path, s) over every step s that names it.
 export function pathKinds(path, steps) {
   return union(steps.filter(s => s.files.some(f => f.path === path)).map(s => fileKinds(path, s)))
+}
+
+// Each known kind's home colour slot (plan.html's `.k-s<n>`): today's five keep today's colours, and a plugin kind
+// shares a core kind's home.
+const HOME_SLOT = new Map([['frontend', 1], ['build', 2], ['backend', 3], ['tests', 4], ['ci', 5], ['data', 6],
+  ['infra', 7], ['changelog', 8], ['docs', 9], ['skills', 1], ['scripts', 3], ['hooks', 6], ['agents', 7]])
+const SLOTS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+
+// Each kind of the plan but `other` and '' with its colour slot, in plan order (each step's kinds, then its files',
+// then the Flow nodes'). A known kind takes its home slot when no earlier kind holds it; a kind whose home is held,
+// and a kind the page doesn't know, take the lowest free slot that is no known kind's home in this plan, else the
+// lowest free slot; past ten kinds, slots repeat from 1.
+export function kindSlots(plan) {
+  const kinds = union([...plan.steps.flatMap(s => [s.kind, ...s.files.map(f => fileKinds(f.path, s))]),
+    plan.flow.nodes.map(n => n.kind)]).filter(k => k !== '' && k !== 'other')
+  const wanted = new Set(kinds.filter(k => HOME_SLOT.has(k)).map(k => HOME_SLOT.get(k)))
+  const held = new Set()
+  return kinds.map((k, i) => {
+    const home = HOME_SLOT.get(k)
+    const slot = home !== undefined && !held.has(home) ? home
+      : SLOTS.find(n => !held.has(n) && !wanted.has(n)) ?? SLOTS.find(n => !held.has(n)) ?? (i % 10) + 1
+    held.add(slot)
+    return [k, slot]
+  })
 }
 
 // A path's mark from files.tsv: its letter, `D −<removed>` for a delete with a line count, `?` for a path it doesn't
@@ -910,11 +976,11 @@ export function fileCounts(v) {
   return { files: planned.length, added, edited, deleted, steps: v.plan.steps.length, recorded, line }
 }
 
-// The kinds every view lists first, in this order.
-const KIND_ORDER = ['frontend', 'backend', 'data', 'ci', 'docs']
+// The kinds every view lists first, in this order: the core kinds, then the plugin kinds.
+const KIND_ORDER = ['frontend', 'backend', 'data', 'tests', 'build', 'infra', 'ci', 'docs', 'changelog', 'agents', 'skills', 'hooks', 'scripts']
 
-// Each planned path with its kinds (`other` for none), and each kind present with its file count: the five first, then
-// the rest first-seen, then `other`, which a step's literal `Kind: other` joins.
+// Each planned path with its kinds (`other` for none), and each kind present with its file count: KIND_ORDER's first,
+// then the rest first-seen, then `other`, which a step's literal `Kind: other` joins.
 export function panelKinds(v) {
   const files = plannedFiles(v).map(f => {
     const kinds = pathKinds(f.path, v.plan.steps)

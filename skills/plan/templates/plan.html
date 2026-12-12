@@ -26,11 +26,17 @@
   --border-control: #7d8590;
   --border-focus: #8ab4f8;
   --border-parallel: #6cb6ff;
-  --fg-kind-frontend: #c58af9;
-  --fg-kind-backend: #56b6c2;
-  --fg-kind-data: #f78c6c;
-  --fg-kind-ci: #e8b04b;
-  --fg-kind-docs: #9aa4ae;
+  /* The ten kind colour slots; plan-md.js's kindSlots gives each kind of a plan one (.k-s<n> below). */
+  --fg-kind-1: #c58af9;
+  --fg-kind-2: #7aa2f7;
+  --fg-kind-3: #56b6c2;
+  --fg-kind-4: #7ee787;
+  --fg-kind-5: #e8b04b;
+  --fg-kind-6: #f78c6c;
+  --fg-kind-7: #ff7eb6;
+  --fg-kind-8: #d4b483;
+  --fg-kind-9: #9aa4ae;
+  --fg-kind-10: #c3e88d;
   --fg-kind-other: #b0b7c3;
   --fg-hl-keyword: #ff7b72;
   --fg-hl-string: #a5d6ff;
@@ -62,14 +68,29 @@
   --bg-lane-b: #15181d;
   --bg-wave: #1c1f25;
   --bg-wave-parallel: #1d242f;
-  --bg-tint-frontend: #272434;
-  --bg-tint-backend: #1d282f;
-  --bg-tint-data: #2b2427;
-  --bg-tint-ci: #2a2824;
-  --bg-tint-docs: #23262d;
+  /* Each kind slot's tint is its --fg-kind-<n> at 9% over --bg-card, and its contract band colour the same at 10%,
+     a mix failing the contrast case stepped down by the lightness rule above --bg-pre, its mix named beside it. */
+  --bg-tint-1: #272434;
+  --bg-tint-2: #202633;
+  --bg-tint-3: #1d282f;
+  --bg-tint-4: #202c29;
+  --bg-tint-5: #2a2824;
+  --bg-tint-6: #2b2427;
+  --bg-tint-7: #2c232e;
+  --bg-tint-8: #282829;
+  --bg-tint-9: #23262d;
+  --bg-tint-10: #242a27; /* 9% mix #262d2a */
   --bg-tint-other: #25282f;
-  --bg-band-frontend: #282536;
-  --bg-band-backend: #1d2a30;
+  --bg-band-1: #282536;
+  --bg-band-2: #212836;
+  --bg-band-3: #1d2a30;
+  --bg-band-4: #1f2c27; /* 10% mix #212f2a */
+  --bg-band-5: #2c2924;
+  --bg-band-6: #2d2528;
+  --bg-band-7: #2e242f;
+  --bg-band-8: #2a292a;
+  --bg-band-9: #24282e;
+  --bg-band-10: #262c28; /* 10% mix #282f2b */
   --fg-blue: #9cc3ff;
   --fg-amber: #f2cc8f;
   --fg-red: #ff8a80;
@@ -196,11 +217,16 @@ pre .ctx { color: var(--fg-diff-ctx); }
 .hljs-type, .hljs-title.class_, .hljs-built_in { color: var(--fg-hl-type); }
 .hljs-tag, .hljs-name, .hljs-attr { color: var(--fg-hl-tag); }
 .hljs-meta { color: var(--fg-hl-meta); }
-.k-frontend { --k: var(--fg-kind-frontend); --tint: var(--bg-tint-frontend); }
-.k-backend { --k: var(--fg-kind-backend); --tint: var(--bg-tint-backend); }
-.k-data { --k: var(--fg-kind-data); --tint: var(--bg-tint-data); }
-.k-ci { --k: var(--fg-kind-ci); --tint: var(--bg-tint-ci); }
-.k-docs { --k: var(--fg-kind-docs); --tint: var(--bg-tint-docs); }
+.k-s1 { --k: var(--fg-kind-1); --tint: var(--bg-tint-1); --band: var(--bg-band-1); }
+.k-s2 { --k: var(--fg-kind-2); --tint: var(--bg-tint-2); --band: var(--bg-band-2); }
+.k-s3 { --k: var(--fg-kind-3); --tint: var(--bg-tint-3); --band: var(--bg-band-3); }
+.k-s4 { --k: var(--fg-kind-4); --tint: var(--bg-tint-4); --band: var(--bg-band-4); }
+.k-s5 { --k: var(--fg-kind-5); --tint: var(--bg-tint-5); --band: var(--bg-band-5); }
+.k-s6 { --k: var(--fg-kind-6); --tint: var(--bg-tint-6); --band: var(--bg-band-6); }
+.k-s7 { --k: var(--fg-kind-7); --tint: var(--bg-tint-7); --band: var(--bg-band-7); }
+.k-s8 { --k: var(--fg-kind-8); --tint: var(--bg-tint-8); --band: var(--bg-band-8); }
+.k-s9 { --k: var(--fg-kind-9); --tint: var(--bg-tint-9); --band: var(--bg-band-9); }
+.k-s10 { --k: var(--fg-kind-10); --tint: var(--bg-tint-10); --band: var(--bg-band-10); }
 .k-other { --k: var(--fg-kind-other); --tint: var(--bg-tint-other); }
 .kind { white-space: nowrap; }
 .kind [data-icon] { color: var(--k); margin-right: 0.25em; }
@@ -242,14 +268,13 @@ pre .ctx { color: var(--fg-diff-ctx); }
 .gloss { color: var(--fg-muted); font-size: 13.5px; max-width: 90ch; margin: 0 0 12px; }
 /* The Contract card (mockup.html:149-150, :206-210): the endpoint row on the frontend to backend band, then a 112px
    label column with each label in its side's colour. */
-.contract { background: var(--bg-card); border: 1px solid var(--border-line); border-radius: 12px; overflow: hidden; margin: 0 0 20px; }
-.contract .ep { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 14px 20px; border-bottom: 1px solid var(--border-line); background: linear-gradient(90deg, var(--bg-band-frontend), var(--bg-band-backend)); font: 600 15px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
-.contract .verb { background: var(--fg-kind-backend); color: var(--bg-page); border-radius: 4px; padding: 0 8px; font-size: 12px; }
+.contract { --band-start: var(--band); background: var(--bg-card); border: 1px solid var(--border-line); border-radius: 12px; overflow: hidden; margin: 0 0 20px; }
+.contract .ep { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 14px 20px; border-bottom: 1px solid var(--border-line); background: linear-gradient(90deg, var(--band-start), var(--band)); font: 600 15px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+.contract .verb { background: var(--k); color: var(--bg-page); border-radius: 4px; padding: 0 8px; font-size: 12px; }
 .contract ul { list-style: none; margin: 0; padding: 16px 20px; display: grid; gap: 8px; font-size: 14px; }
 .contract li { display: grid; grid-template-columns: 112px minmax(0, 1fr); column-gap: 16px; }
 .contract .k { color: var(--fg-muted); }
-.contract .side-frontend { color: var(--fg-kind-frontend); font-weight: 600; }
-.contract .side-backend { color: var(--fg-kind-backend); font-weight: 600; }
+.contract .side-frontend, .contract .side-backend { color: var(--k); font-weight: 600; }
 /* The Steps section (mockup.html:140-143, :1119) and a step card's row (:109, :111-117, :130-139): a 5px stripe in its
    kind's colour or the --kbar blend; a grid of the chevron, the badge and title (the h3, a subgrid spanning every
    row), the wave line and summary line under the title, and the chips on the right; under 36rem the chips go under. */
@@ -457,6 +482,8 @@ ol.history { list-style: none; margin: 4px 0 0 10px; padding: 0; border-left: 2p
 #file-panel .file { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 30px; padding: 3px 8px; border-radius: 7px; font-size: 13px; transition: background-color 0.15s; }
 #file-panel .file:hover { background: var(--bg-code); }
 #file-panel .file.lit { background: var(--bg-lit); box-shadow: inset 2px 0 0 var(--fg-link); }
+/* The hidden attribute the kind filter and a folded folder set wins over a display rule such as the row's flex. */
+#file-panel [hidden] { display: none !important; }
 #file-panel .kinds, #file-panel .schips, #file-panel .est { display: inline-flex; align-items: center; gap: 3px; flex: none; }
 #file-panel .kinds [data-icon] { margin-right: 0; }
 #file-panel .name { font: 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; flex: 1; min-width: 0; overflow-wrap: anywhere; }

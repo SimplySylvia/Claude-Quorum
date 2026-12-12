@@ -133,13 +133,19 @@ function icon(name) {
   return h('span', { 'data-icon': name }, svg)
 }
 
-// Each kind with a colour and icon of its own, to its class; every other kind is k-other.
-const KIND_CLASS = Object.freeze(new Map([
-  ['frontend', 'k-frontend'], ['backend', 'k-backend'], ['data', 'k-data'], ['ci', 'k-ci'], ['docs', 'k-docs'],
-]))
+// Each kind's colour slot in this plan, from kindSlots, to its class k-s<n>; a kind without one (other, a kindless
+// step, file or node) is k-other. The class comes from the slot's number alone, never from the plan's text.
+const SLOT = new Map(kindSlots(view.plan))
+const kindClass = kind => (SLOT.has(kind) ? `k-s${SLOT.get(kind)}` : 'k-other')
+// Each kind's icon; `unknown` is the icon of every kind without an entry of its own.
 const KIND_ICON = Object.freeze(new Map([
-  ['k-frontend', 'monitor'], ['k-backend', 'server'], ['k-data', 'database'], ['k-ci', 'zap'], ['k-docs', 'book'], ['k-other', 'shapes'],
+  ['frontend', 'monitor'], ['backend', 'server'], ['data', 'database'], ['ci', 'zap'], ['docs', 'book'],
+  ['tests', 'flask-conical'], ['changelog', 'history'], ['skills', 'workflow'], ['scripts', 'code'], ['build', 'package'],
+  ['infra', 'cloud'], ['agents', 'bot'], ['hooks', 'anchor'], ['other', 'shapes'], ['unknown', 'sparkle'],
 ]))
+const kindIconName = kind => KIND_ICON.get(kind) ?? KIND_ICON.get('unknown')
+// A colour class's slot as its custom properties name it: `7` for k-s7, `other` for k-other.
+const slotName = cls => (cls === 'k-other' ? 'other' : cls.slice(3))
 
 // The page's other icons, by what each marks, to its vendored file's name.
 const PAGE_ICON = Object.freeze(new Map([
@@ -155,7 +161,7 @@ const PAGE_ICON = Object.freeze(new Map([
 const RISK_CLASS = Object.freeze(new Map([['LOW', 'risk-low'], ['MEDIUM', 'risk-medium'], ['HIGH', 'risk-high']]))
 
 // Kinds of work as their colour classes, each once in order; no kind gives k-other.
-const kindClasses = kinds => [...new Set(kinds.length === 0 ? ['k-other'] : kinds.map(k => KIND_CLASS.get(k) ?? 'k-other'))]
+const kindClasses = kinds => [...new Set(kinds.length === 0 ? ['k-other'] : kinds.map(kindClass))]
 
 // The stops of a vertical blend across colour classes, as the mockup's (mockup.html:955-956): each class solid at its
 // own end, mixed through the middle; offsets in percent. The charts' gradients and the CSS ones share it.
@@ -169,20 +175,18 @@ function kindStops(classes) {
 }
 
 // A CSS blend of the colour classes at kindStops' offsets, at the angle `deg`, for a --kbar or --kg property: each
-// class is one of KIND_CLASS's or k-other, so the custom property it names is the page's own.
+// class is a k-s<n> from kindClass, n from 1 to 10, or k-other, so the property slotName names is one the page defines.
 const kindGradient = (classes, deg) =>
-  `linear-gradient(${deg}deg, ${kindStops(classes).map(t => `var(--fg-kind-${t.cls.slice(2)}) ${t.offset}%`).join(', ')})`
+  `linear-gradient(${deg}deg, ${kindStops(classes).map(t => `var(--fg-kind-${slotName(t.cls)}) ${t.offset}%`).join(', ')})`
 
 // A kind of work as its icon and its name as text, in the kind's colour class.
 function kindLabel(kind) {
-  const cls = KIND_CLASS.get(kind) ?? 'k-other'
-  return h('span', { class: `kind ${cls}` }, icon(KIND_ICON.get(cls)), kind)
+  return h('span', { class: `kind ${kindClass(kind)}` }, icon(kindIconName(kind)), kind)
 }
 
 // A kind of work as its icon in the kind's colour, its name for a screen reader alone.
 function kindIcon(kind) {
-  const cls = KIND_CLASS.get(kind) ?? 'k-other'
-  return h('span', { class: `kind ${cls}` }, icon(KIND_ICON.get(cls)), h('span', { class: 'sr-only' }, kind))
+  return h('span', { class: `kind ${kindClass(kind)}` }, icon(kindIconName(kind)), h('span', { class: 'sr-only' }, kind))
 }
 
 // ---- The header: the eyebrow, the title and the pills.
@@ -672,7 +676,7 @@ function flowChart(v) {
     return feeds.length === 0 || fwd.some(e => e.to === n.name) ? n.column : Math.max(0, Math.min(...feeds) - 1)
   }
   const index = new Map(g.nodes.map((n, i) => [n.name, i]))
-  const lanes = g.lanes.map(k => ({ name: k === '' ? 'Other' : capitalised(k), cls: kindClasses(k === '' ? [] : [k])[0] }))
+  const lanes = g.lanes.map(k => ({ name: k === '' ? 'Other' : capitalised(k), kind: k === '' ? 'other' : k, cls: kindClasses(k === '' ? [] : [k])[0] }))
   const chart = laneChart({
     id: 'flow-chart',
     cells: g.nodes.map(n => {
@@ -698,7 +702,7 @@ function flowChart(v) {
   return h('div', { class: 'chart-card' },
     chartRegion('How it works, chart', svg, chart.width),
     h('ul', { class: 'legend' },
-      lanes.map(l => h('li', { class: `kind ${l.cls}` }, icon(KIND_ICON.get(l.cls)), l.name)),
+      lanes.map(l => h('li', { class: `kind ${l.cls}` }, icon(kindIconName(l.kind)), l.name)),
       h('li', null, 'dashed = existing code'),
       chart.cross ? h('li', null, 'lighter arrow = crosses lanes') : null))
 }
@@ -756,7 +760,7 @@ function wavesChart(v, ws) {
   return h('div', { class: 'chart-card' },
     chartRegion('Build waves, chart', svg, chart.width),
     h('ul', { class: 'legend' },
-      kinds.map(k => { const cls = KIND_CLASS.get(k) ?? 'k-other'; return h('li', { class: `kind ${cls}` }, icon(KIND_ICON.get(cls)), k) }),
+      kinds.map(k => h('li', { class: `kind ${kindClass(k)}` }, icon(kindIconName(k)), k)),
       h('li', { class: 'par' }, 'dashed band = steps that can build in parallel')))
 }
 
@@ -768,20 +772,25 @@ const SIDE_CLASS = Object.freeze(new Map([['frontend', 'side-frontend'], ['backe
 
 // The Contract card, under its p.subh label: the endpoint row, its method in a chip, then one list of the items in the
 // plan's order, each its label in its side's colour (with the side as text for any other side) and its text, all as
-// text. Null for a plan with no Contract.
+// text. The card and the frontend labels take frontend's slot class, the endpoint row and the backend labels backend's,
+// each its home slot (1 or 3) in a plan without that kind. Null for a plan with no Contract.
 function contractCard(v) {
   const c = v.plan.contract
   const { method, path } = c.endpoint
   if (method === '' && path === '' && c.items.length === 0) return null
+  const front = `k-s${SLOT.get('frontend') ?? 1}`
+  const back = `k-s${SLOT.get('backend') ?? 3}`
+  const slotOf = new Map([['side-frontend', front], ['side-backend', back]])
   const item = it => {
     const cls = SIDE_CLASS.get(it.side.toLowerCase())
+    const slot = slotOf.get(cls)
     return h('li', null,
-      h('span', { class: `k ${cls ?? 'side-other'}` }, it.label, cls === undefined && it.side !== '' ? ` (${it.side})` : null, h('span', { class: 'sr-only' }, ': ')),
+      h('span', { class: `k ${cls ?? 'side-other'}${slot === undefined ? '' : ` ${slot}`}` }, it.label, cls === undefined && it.side !== '' ? ` (${it.side})` : null, h('span', { class: 'sr-only' }, ': ')),
       ' ', h('span', null, codeSpans(it.text)))
   }
   return [h('p', { id: 'contract-label', class: 'subh' }, icon(PAGE_ICON.get('link')), 'Contract'),
-    h('div', { class: 'contract', role: 'group', 'aria-labelledby': 'contract-label' },
-      method === '' && path === '' ? null : h('div', { class: 'ep' }, method === '' ? null : [h('span', { class: 'verb' }, method), ' '], path),
+    h('div', { class: `contract ${front}`, role: 'group', 'aria-labelledby': 'contract-label' },
+      method === '' && path === '' ? null : h('div', { class: `ep ${back}` }, method === '' ? null : [h('span', { class: 'verb' }, method), ' '], path),
       c.items.length === 0 ? null : h('ul', null, c.items.map(item)))]
 }
 
@@ -1244,7 +1253,7 @@ function filePanel(v) {
     }))
   const tree = list(root, { class: 'tree' })
   const bar = h('div', { class: 'bar', 'aria-hidden': 'true' }, pk.kinds.map(k => {
-    const seg = h('span', { class: KIND_CLASS.get(k.kind) ?? 'k-other' })
+    const seg = h('span', { class: kindClass(k.kind) })
     seg.style.setProperty('--n', String(k.files))
     return seg
   }))

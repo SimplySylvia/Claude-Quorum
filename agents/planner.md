@@ -64,6 +64,9 @@ your prompt or at `.tasks/<slug>/plan.md` from an earlier round.
 - **Every step has Why, Depends on, and Commit.** Why is one sentence giving the constraint behind the step;
   Depends on is exactly `none`, `step N`, or `steps N, M`, naming only earlier steps; Commit is the step's commit
   subject. Indent every line of a step, its fences included, under its numbered line.
+- **Give each step a `Kind:`.** Take it from the core kinds (frontend, backend, data, tests, build, infra, ci, docs,
+  changelog) or the plugin kinds (agents, skills, hooks, scripts), or name another kind when none of these fits. In
+  a step with a `Kind:` list, a file's own name or folder picks among the listed kinds.
 - **Mark deleted files.** Write a file a step deletes as `` `path` (delete) ``, the marker outside the backticks.
 - **Every risk names its steps.** End each line under Risks and open questions with `(step N)` or `(steps N, M)`.
 - **Sketch and Diff only where they help.** Add a Sketch (a fenced block with a language) or a Diff (a fenced diff
