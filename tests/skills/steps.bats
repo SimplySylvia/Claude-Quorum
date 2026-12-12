@@ -1220,3 +1220,28 @@ pr_step() { awk -v a="$1" -v b="$2" 'index($0, b) == 1 { f = 0 } index($0, a) ==
     || { echo "agents/pr-writer.md has no line reading proof-merge.md only when"; return 1; }
   if grep -n -F 'newest' "$w"; then echo "agents/pr-writer.md still says newest"; return 1; fi
 }
+
+@test "spec-and-eval inits SPECCING, a status quorum-state accepts" {
+  # Step 4.1 and the Redesign each init the task; any word after `init <RISK> ` counts, a placeholder included.
+  f="$REPO_ROOT/skills/spec-and-eval/steps.md"
+  n=$(grep -cE 'init <RISK> [^ `.,;)]+' "$f")
+  [ "$n" -ge 2 ] || { echo "steps.md has $n init <RISK> lines, not 2 or more"; return 1; }
+  words=$(grep -oE 'init <RISK> [^ `.,;)]+' "$f" | sed 's/.* //' | sort -u)
+  [ "$words" = SPECCING ] || { echo "steps.md inits: $words"; return 1; }
+  make_repo
+  "$BIN/quorum-state" --task t init LOW "$words"
+  [ "$("$BIN/quorum-state" --task t get status)" = SPECCING ] || { cleanup_repo; return 1; }
+  cleanup_repo
+}
+
+@test "run's SPECCING row follows spec-and-eval with the --until name run.ts maps it to" {
+  # The --until cell is a value two files share: run's table and RUN_STAGE_OF in the dashboard's run.ts.
+  row=$(grep -F '| `SPECCING` |' "$REPO_ROOT/skills/run/SKILL.md")
+  [ -n "$row" ] || { echo "run/SKILL.md has no SPECCING row"; return 1; }
+  printf '%s\n' "$row" | awk -F'|' '{print $3}' | grep -qF '`spec-and-eval`' \
+    || { echo "the SPECCING row doesn't follow spec-and-eval: $row"; return 1; }
+  until_name=$(printf '%s\n' "$row" | awk -F'|' '{print $5}' | tr -d '` ')
+  mapped=$(sed -n "s/^  SPECCING: '\([a-z]*\)',\$/\1/p" "$REPO_ROOT/hooks/dashboard/run.ts")
+  [ -n "$mapped" ] || { echo "run.ts has no SPECCING line in RUN_STAGE_OF"; return 1; }
+  [ "$until_name" = "$mapped" ] || { echo "run's --until cell is '$until_name', run.ts maps SPECCING to '$mapped'"; return 1; }
+}

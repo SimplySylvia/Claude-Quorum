@@ -10,6 +10,8 @@ for what each part is.
 - **The file count** needs the band's own width to be 110 columns, not the terminal's. A docked pane narrows the
   band; undock or close it, or widen the terminal, to see the count.
 - **What's wrong:** a narrow band shows only the first problem, so an unmet requirement comes first.
+- **Outside a run,** a band too wide for its row gives way in a stopped run's order: the problem is cut first, then
+  the slug goes, then the dots with their label, then the extras. The badge and the buttons stay.
 - **An unmet requirement** shows on the band, the stepper and the Now title only from a proof that isn't stale, since
   a stale proof's failures may already be fixed. The Requirements section shows it either way. With more than one:
   `converged with 2 requirements unmet` and ` · 2 unmet`.
@@ -35,8 +37,10 @@ for what each part is.
   security reports when written. An amber row opens by itself; a press's choice is kept per task.
 - **No row** for a LOW task, a task with no blind run, the Blind test stage itself, or a task whose later blind user
   was skipped. The early blind test isn't counted as a run.
-- **During the early blind test** the task is still `BUILDING`, so the pane shows Build. After it, the title reads
-  `Code review, round 0 of 3` until round 1 starts.
+- **The early blind test** is the start of Review: the task is still `BUILDING`, and the stage reads
+  `Review · early blind`. After it, the title reads `Code review, round 0 of 3` until round 1 starts.
+- **simplify-diff** belongs to Build: once every step is built, the stage reads `Build · simplify next`.
+- **A failing proof** reads `<stage> · checks failing`, marked `✗`, with no **▶ Next**.
 
 ## Folding sections and toasts
 
@@ -131,10 +135,12 @@ cut summary doesn't fit, or on another surface the whole one doesn't, the questi
 - **With a problem on the band,** the words drop a size: the 90-to-109 form at 110 columns or more, and the under-90
   form below.
 - **Cut forms:** on a crowded band the shortest form is cut at the end (`▸▸ plan…`). The run's words never wrap to a
-  second row. The badge, **▶ Next** and **Dashboard** always stay. For a stopped run, the problem's words give way
-  first, and `run stopped` is never cut.
+  second row. The badge, **▶ Next** and **Dashboard** always stay, except that there is no **▶ Next** while a
+  failing proof reads `checks failing`. For a stopped run, the problem's words give way first, and `run stopped` is
+  never cut.
 - **A stopped run's Next** adds `--until <stage>`, then `--yes`, so the continued run stops where the first would
-  have. It reads `▶ /quorum:run --until review` at 110 columns or more, and `▶ Next` under.
+  have. It reads `▶ /quorum:run --until review` at 110 columns or more, and `▶ Next` under. It's absent while a
+  failing proof reads `checks failing`.
 
 ### The Run card and the Now card
 
@@ -148,6 +154,8 @@ cut summary doesn't fit, or on another surface the whole one doesn't, the questi
 - The Now card has no Next button while the run goes or waits. While going it reads `the run goes on by itself` and `next stop: …`; while waiting, the Run card's
   waiting line, amber and bold. Stopped, its button reads `▶ Next: /quorum:run --until review`, or
   `▶ Next: /quorum:run …` where the flags don't fit. The Task card doesn't change.
+- While a failing proof reads `checks failing`, the Now card has no button, and its Next line reads
+  `Fix the failing checks, then rerun the stage`.
 
 ## Announcements
 
@@ -163,7 +171,7 @@ cut summary doesn't fit, or on another surface the whole one doesn't, the questi
 
 | The run's end reads | When |
 |---|---|
-| `run ended · PR drafted` | The task's `pr.md` exists, whatever the status |
+| `run ended · PR drafted` | The task's `pr.md` holds text that isn't blank, whatever the status |
 | `run ended · plan approved` | A `BUILDING` task whose build hasn't started (no `base_sha`), as after `--until plan` |
 | `run ended · spec written` | The same on the fast path, as after `--fast … --until spec` |
 | `run ended · <status>` | Otherwise |

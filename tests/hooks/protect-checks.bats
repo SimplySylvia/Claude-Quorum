@@ -56,6 +56,8 @@ aw() {
   run edit pytest.ini; [ "$status" -eq 2 ]
   "$BIN/quorum-state" --task demo set status PLANNING
   run edit pytest.ini; [ "$status" -eq 0 ]
+  "$BIN/quorum-state" --task demo set status SPECCING
+  run edit pytest.ini; [ "$status" -eq 0 ]
   "$BIN/quorum-state" --task demo set status ESCALATED
   run edit .claude/hooks/verify-completion.sh; [ "$status" -eq 0 ]
   "$BIN/quorum-active-task" --clear

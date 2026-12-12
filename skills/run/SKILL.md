@@ -120,6 +120,7 @@ says stop, after the stage `--until` names, or after 12 stages in one run (then 
 | Status | Stage to follow | Arguments | `--until` name |
 |---|---|---|---|
 | no task | `spec-and-eval` | the request, or with `--map`, `--from-map <map> <n>` for the next ready task, or with `--from-ticket <ref>`, that flag; plus `--research`, `--no-research`, `--deep-research`, `--models`, `--yes`, `--fast`, and `--bug` as given | `spec` |
+| `SPECCING` | `spec-and-eval` (the resume form) | the slug, plus `--yes` as given | `spec` |
 | `DRAFT-AWAITING-VISUAL-SIGNOFF`, `PLANNING` | `plan` | the slug, plus `--yes` as given unless the risk is HIGH | `plan` |
 | `BUILDING`, `base_sha` not set | `build` | the slug, plus `--worktree` and `--switch-anyway` as given | `build` |
 | `BUILDING`, `base_sha` set, and `quorum-plan next` prints a step (a sliced build that stopped partway) | `build` | the slug, plus `--switch-anyway` as given | `build` |
@@ -167,14 +168,14 @@ changes the status except `set status MERGED` after a passing check, and Quorum 
    (`quorum-state --task <slug> clear merge_check`) and ask the end gate again, or stop. When it was reverted, say
    too that the task's commits are still in `<default>`, so once the key is clear `quorum-state sweep` counts the
    task as merged and `quorum-branch merge` exits 13; to merge its work again, revert the revert first.
-3. **A task with a `pr`:** as before, follow `pr-draft` with the slug unless `.tasks/<slug>/pr.md` already exists,
-   then stop. No merge is offered: the PR's merge is the user's, and `quorum-state sweep` marks the task `MERGED`.
+3. **A task with a `pr`:** as before, follow `pr-draft` with the slug unless `.tasks/<slug>/pr.md` holds text that isn't
+   blank (`grep -q '[^[:space:]]' .tasks/<slug>/pr.md`), then stop. No merge is offered: the PR's merge is the user's, and `quorum-state sweep` marks the task `MERGED`.
 4. **Otherwise, one question** (AskUserQuestion where it's offered, worded as
    `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` says), always asked: with `--yes` too, which never picks
    the merge, and nothing in the request answers it. The choices are: merge into the local `<default>`; draft a PR (when
-   `.tasks/<slug>/pr.md` already exists: keep the drafted PR and show its commands); or stop. For MEDIUM and HIGH,
+   `.tasks/<slug>/pr.md` holds text that isn't blank: keep the drafted PR and show its commands); or stop. For MEDIUM and HIGH,
    the question says that the human review in the summary comes first, so choosing the merge records the user's
-   review as done. Draft a PR: follow `pr-draft` with the slug (unless `pr.md` exists), then stop. Stop: stop. On
+   review as done. Draft a PR: follow `pr-draft` with the slug (unless `pr.md` holds text that isn't blank, `grep -q '[^[:space:]]' .tasks/<slug>/pr.md`), then stop. Stop: stop. On
    the merge, log a block with `quorum-state --task <slug> log`: `## Local merge`, the choice, and, for MEDIUM and
    HIGH, that the user's review is done. The merge commit and the check's result are logged under it later.
 5. **The merge.** Write `.tasks/<slug>/tmp/merge-message.txt`: `Merge <branch>: <rd.md's title>` (the branch is

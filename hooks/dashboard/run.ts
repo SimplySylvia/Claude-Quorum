@@ -15,6 +15,7 @@ const RUN_STAGES: RunStage[] = ['spec', 'plan', 'build', 'review', 'blind', 'pr'
 
 // The run stage each status sits at. Not task.ts's STAGE_OF: a run's mockup sign-off belongs to the plan's stops.
 const RUN_STAGE_OF: Record<string, RunStage> = {
+  SPECCING: 'spec',
   'DRAFT-AWAITING-VISUAL-SIGNOFF': 'plan',
   PLANNING: 'plan',
   BUILDING: 'build',
@@ -46,11 +47,14 @@ export function parseRunMarker(text: string): RunMarker {
 }
 
 // Where the run stops next, in its long words and the words for a narrow band; null for a status no run goes on
-// from (HALTED, ESCALATED, any other).
-export function nextStop(status: string, risk: string, until: RunStage | '', isYes: boolean): { long: string; short: string } | null {
+// from (HALTED, ESCALATED, any other). At SPECCING the spec is still being written: the run stops at its end under
+// `--until spec`, else where it stops once the spec ends, at BUILDING on the fast path (it has no plan), else at
+// PLANNING.
+export function nextStop(status: string, risk: string, until: RunStage | '', isYes: boolean, isFast = false): { long: string; short: string } | null {
   const at = RUN_STAGE_OF[status]
   if (!at) return null
   const same = (word: string) => ({ long: word, short: word })
+  if (status === 'SPECCING') return until === 'spec' ? same('end of spec') : nextStop(isFast ? 'BUILDING' : 'PLANNING', risk, until, isYes)
   if (status === 'DRAFT-AWAITING-VISUAL-SIGNOFF') return same(until === 'spec' ? 'end of spec' : 'mockup sign-off')
   if (status === 'PLANNING') {
     if (until === 'spec') return same('end of spec')
@@ -83,9 +87,10 @@ export type RunView = {
   gate: string
 }
 
-// The run's state. Stopped wins over waiting, and a status reason over a turn reason.
-export function runView(marker: RunMarker, status: string, risk: string, turn: RunTurn): RunView {
-  const rest = { stop: nextStop(status, risk, marker.until, marker.isYes), gate: gateNow(status) }
+// The run's state. Stopped wins over waiting, and a status reason over a turn reason. `isFast` is the task's fast
+// flag, for nextStop.
+export function runView(marker: RunMarker, status: string, risk: string, turn: RunTurn, isFast = false): RunView {
+  const rest = { stop: nextStop(status, risk, marker.until, marker.isYes, isFast), gate: gateNow(status) }
   if (status === 'ESCALATED' || status === 'HALTED') return { state: 'stopped', reason: status, ...rest }
   if (turn.ended === 'error' || turn.ended === 'refusal' || turn.ended === 'aborted') return { state: 'stopped', reason: turn.ended, ...rest }
   return { state: turn.asking > 0 || turn.isIdle ? 'waiting' : 'going', reason: null, ...rest }
@@ -136,9 +141,9 @@ export function stoppedText(slug: string, reason: Exclude<NonNullable<RunView['r
   return withSlug(slug, `run stopped · ${stopRow(reason)}`)
 }
 
-// Where a run stopped, for its end's announcement: `PR drafted` once the task's pr.md exists; for a BUILDING task
-// whose build hasn't started (its state.md has no base_sha) `plan approved`, or `spec written` on the fast path,
-// which has no plan; else the status.
+// Where a run stopped, for its end's announcement: `PR drafted` once the task's pr.md holds text that isn't blank; for a
+// BUILDING task whose build hasn't started (its state.md has no base_sha) `plan approved`, or `spec written` on the
+// fast path, which has no plan; else the status.
 export function stoppedAt(status: string, isPrDrafted: boolean, hasBase: boolean, isFast: boolean): string {
   if (isPrDrafted) return 'PR drafted'
   if (status !== 'BUILDING' || hasBase) return status

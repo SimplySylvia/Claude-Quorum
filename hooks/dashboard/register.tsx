@@ -16,10 +16,11 @@ import type { EngineInterface, Register, Timer } from 'claude-code'
 import type { Blind, ChangedFile, Check, FileList, Findings, FindingsView, MapReview, MapTask, MapTaskRun, MapTicket, MapView, Now, OtherTask, PlanNote, PlanView, PullRequest, QuorumAgent, Review, Reviewer, Round, RoundKept, RunMarker, Section, Snapshot, Stage } from '../../types'
 import {
   GLYPH, ROLE_LABEL, STAGES, branchFromHead, isStaleProof, packedRef, checksNoteFromLog, isPrStage, isReportedPass, parsePr, prDetail, prFromUrl, prNext, count, countFindings, countRequirements, evalRows, expectedProof, isHookActive, joinChecks, parseSpec, requirementState, list, nextStep, parseBlind,
-  parseFrontmatter, parseProof, reviewer, roleOf, roundReviewers, scalar, slugFromHead, spendOf, modelMismatches, choiceLabel, isFinished, countPlanSteps, parsePlanSteps, SLICE_AT, stageFor, stages, tokenCount,
+  parseFrontmatter, parseProof, reviewer, roleOf, roundReviewers, scalar, slugFromHead, spendOf, modelMismatches, choiceLabel, isFinished, countPlanSteps, parsePlanSteps, stageFor, tokenCount,
   nextCommand, openByDefault, problemsOf, splitTicket, ago, isReviewId, isReviewRunning, latestRun, liveReview, shortRange, plural, voterNext, parseFileList, stepProgress, buildingStep, editPath, absPath, unmetNote, unmetNow, unmetWords, checksRow, blindSummary, whoseMove, isStuck,
-  sessionsNote,
+  sessionsNote, railMarks, railOf, FAILING_NEXT,
 } from './task'
+import type { RailFiles } from './task'
 import { awaitingFrom, awaitingOf, cellWidth, changeHeader, cutEnd, confidenceRow, footprint, glue, iconsOn, isBigTree, isEditShown, markText, markWords, roundKept, runEnds, slashes, stepFindings, stepRows, trackFindings, treeHeader, treeRows, wrap } from './tree'
 import type { StepLine, TreeChange, TreeEdit, TreePart } from './tree'
 import { isClosed, isFrontier, isHandoffOf, isMapSlug, isSessionId, joinGists, mapPhase, mapStepper, mapWaits, mergedCount, nextStates, nowTicket, parseMapMd, parseTaskStates, parseTasksMd, parseTicket, readyTasks, statesOf, taskDots, taskRow, taskState, ticketOrder, ticketRow, ticketSummary, wrapWhole } from './map'
@@ -41,7 +42,7 @@ const FRAME_MARK_COLOR: Record<string, string> = { '!': 'error', '?': 'warning',
 // The Plan card's hint while the Plan tab is up: the engine adds the tab without showing it, so the person moves to it.
 const PLAN_TAB_HINT = 'Plan tab open: Shift+Tab past ✕ to the Plan tab, then Enter (or click it)'
 // Change a tag when its value's fields change: it declines what an earlier version stored.
-const task = atom({ plugin: 'quorum', key: 'task' } as const, null, { shape: 'task-19' })
+const task = atom({ plugin: 'quorum', key: 'task' } as const, null, { shape: 'task-20' })
 const agents = atom({ plugin: 'quorum', key: 'agents' } as const, [], { shape: 'agents-3' })
 const pr = atom({ plugin: 'quorum', key: 'pr' } as const, null, { shape: 'pr-1' })
 const reviews = atom({ plugin: 'quorum', key: 'reviews' } as const, [], { shape: 'reviews-3' })
@@ -54,7 +55,7 @@ const sessionTasks = atom({ plugin: 'quorum', key: 'sessiontasks' } as const, []
 // `map-<map slug>:ticket:<NN>`, `map-<map slug>:decisions`, `map-<map slug>:finished` and `map-<map slug>:merged`.
 const sections = atom({ plugin: 'quorum', key: 'sections' } as const, {}, { shape: 'sections-1' })
 // The map on show: this session's map (its map-session marker names it), else the task's; null for none.
-const map = atom({ plugin: 'quorum', key: 'map' } as const, null, { shape: 'map-1' })
+const map = atom({ plugin: 'quorum', key: 'map' } as const, null, { shape: 'map-2' })
 // The last `quorum-map tasks` result, for the map its slug names.
 const mapStates = atom({ plugin: 'quorum', key: 'mapstates' } as const, null, { shape: 'mapstates-1' })
 // This session's /quorum:run, as its marker reads (`quorum-run enter` writes it, `leave` removes it); null outside a run.
@@ -241,6 +242,17 @@ async function readFiles($: EngineInterface, dir: string, names: string[]): Prom
   return out
 }
 
+// The rail's markers in a task folder that no other reader returns (task.ts railMarks): whether simplify.md and
+// .blind-mode-active exist, whether review/ holds a pending-<n>.md, and whether pr.md holds text that isn't blank.
+async function railFiles($: EngineInterface, dir: string): Promise<Pick<RailFiles, 'hasSimplify' | 'hasBlindMarker' | 'hasPendingReview' | 'isPrDrafted'>> {
+  return {
+    hasSimplify: await $.fs.exists(`${dir}/simplify.md`),
+    hasBlindMarker: await $.fs.exists(`${dir}/.blind-mode-active`),
+    hasPendingReview: (await $.fs.list(`${dir}/review`).catch(() => [])).some(e => /^pending-\d+\.md$/.test(e.name)),
+    isPrDrafted: ((await readOr($, `${dir}/pr.md`)) ?? '').trim() !== '',
+  }
+}
+
 // One round of a plan or code review, as its files stand: what the voter kept, the candidates it voted on, and the
 // findings it dropped on dispute (null while a file isn't written), and whether the round's folder exists yet.
 type RoundFiles = { n: number; survivors: string | null; candidates: string | null; disputes: string | null; exists: boolean }
@@ -369,6 +381,7 @@ async function snapshot(
   const proof = proofFile ? parseProof(proofs[proofFile] ?? '', proofFile) : null
   // The recorded change, and the code review's findings tree.
   const files = parseFileList((await readOr($, `${dir}/files.tsv`)) ?? '')
+  const rail = await railFiles($, dir)
   const codeView = treeOf(histories.code, histories.roots)
   const rereview = await rereviewOf($, dir, files, codeView)
   if (status === 'PLANNING' || status === 'BUILDING') {
@@ -379,7 +392,7 @@ async function snapshot(
   return {
     slug,
     branch,
-    prDrafted: await $.fs.exists(`${dir}/pr.md`),
+    prDrafted: rail.isPrDrafted,
     prUrl: scalar(fm, 'pr'),
     risk,
     isFast: scalar(fm, 'fast') === 'true',
@@ -419,6 +432,7 @@ async function snapshot(
     rereview,
     mapSlug: isMapSlug(scalar(fm, 'map')) ? scalar(fm, 'map') : '',
     mapTask: count(fm, 'map_task'),
+    marks: railMarks(fm, { plan, proofBuild: proofs['proof-build.md'], proofFinal: proofs['proof-final.md'], ...rail }, head),
   }
 }
 
@@ -471,6 +485,7 @@ async function readMap($: EngineInterface, root: string, slug: string, sessionRo
     const runFiles = parseFileList((await readOr($, `${at}/files.tsv`)) ?? '')
     // The run's own roots, as snapshot() builds a task's, so a path under its worktree reads repo-relative.
     const codeView = treeOf(history, [sessionRoot, root, scalar(fm, 'worktree')])
+    const plan = (await readOr($, `${at}/plan.md`)) ?? ''
     runs.push({
       n,
       slug: e.name,
@@ -483,7 +498,9 @@ async function readMap($: EngineInterface, root: string, slug: string, sessionRo
       rounds: history.map(roundOf),
       codeView,
       rereview: await rereviewOf($, at, runFiles, codeView),
-      hasPlan: countPlanSteps((await readOr($, `${at}/plan.md`)) ?? '') > 0,
+      hasPlan: countPlanSteps(plan) > 0,
+      // No HEAD: a row's own final proof can't be checked against one, so it never fails here (proof-final.md unread).
+      marks: railMarks(fm, { plan, proofBuild: (await readOr($, `${at}/proof-build.md`)) ?? undefined, ...await railFiles($, at) }, ''),
     })
   }
   return { slug, title, destination, decisions, outOfScope, tickets: joinGists(parsed, decisions, outOfScope), tasks, review, runs, isSession }
@@ -737,9 +754,19 @@ function nowTitle(now: Now, maxRounds: number): string {
   }
 }
 
-// The stage rail, with the PR stage done once GitHub says the PR merged.
-const railFor = (t: Snapshot, known: PullRequest | null): Stage[] =>
-  stages(t.status, t.risk, t.stage, t.isFast).map(s => (s.name === 'PR' && known?.state === 'MERGED' ? { ...s, state: 'done' } : s))
+// The stage rail with the current stage's label (railOf), and the PR stage done once GitHub says the PR merged, which
+// leaves a current PR stage with no label. `isAgentRunning`: an entry in the agents atom has no end.
+function railFor(t: Snapshot, known: PullRequest | null, isAgentRunning: boolean): { stages: Stage[]; label: string; isFailing: boolean } {
+  const r = railOf({ status: t.status, risk: t.risk, stage: t.stage, isFast: t.isFast, maxRounds: t.maxRounds, prDetail: prDetail(known, t.prDrafted), isAgentRunning, marks: t.marks })
+  if (known?.state !== 'MERGED') return r
+  const prStage = r.stages.find(s => s.name === 'PR')
+  const isCurrent = prStage !== undefined && !['done', 'todo', 'skipped'].includes(prStage.state)
+  return {
+    stages: r.stages.map(s => (s.name === 'PR' ? { ...s, state: 'done' } : s)),
+    label: isCurrent ? '' : r.label,
+    isFailing: isCurrent ? false : r.isFailing,
+  }
+}
 
 const nextFor = (t: Snapshot, known: PullRequest | null) => (isPrStage(t.status) ? prNext(known, t.prDrafted, t.next) : t.next)
 
@@ -1339,15 +1366,11 @@ export const register: Register = (on, options) => {
     }
     if (!t) return next(e)
     const known = prOf(t, await read($, pr))
-    const rail = railFor(t, known)
-    const current = rail.find(s => s.state === 'active' || s.state === 'stuck' || s.state === 'waiting')
-    const currentLabel = !current ? ''
-      : current.name === 'Review' && t.round > 0 ? `Review ${t.round}/${t.maxRounds}`
-        : current.name === 'PR' ? prDetail(known, t.prDrafted) || 'PR'
-          : current.name
+    const { stages: rail, label: currentLabel, isFailing } = railFor(t, known, (await read($, agents)).some(a => a.endedAt === null))
     const problems = problemsOf(t)
     const progress = [reviewerProgress(t.now), checkProgress(t.checks, t.proof !== null, t.isProofStale)].filter(Boolean).join(' · ')
-    const command = nextCommand(nextFor(t, known))
+    // No Next while a proof fails: the checks are fixed first.
+    const command = isFailing ? null : nextCommand(nextFor(t, known))
     // The recorded change's file count, once the build has a base (the Task card's footprint line).
     const fp = t.files ? footprint(t.files, t.rounds, t.head, awaitingOf(t.codeView, t.rereview)) : null
     // Each item's text as drawn, '' for one not on show at this width.
@@ -1360,31 +1383,31 @@ export const register: Register = (on, options) => {
     const reviewText = r && columns >= 110 ? `${r.id}: ${reviewProgress(r)}` : ''
     // During a run: its words in Next's place while it goes or waits, and `run stopped` beside a Next once it stopped.
     const marker = await read($, run)
-    const view = marker ? runView(marker, t.status, t.risk, runTurn) : null
+    const view = marker ? runView(marker, t.status, t.risk, runTurn, t.isFast) : null
     const isStopped = view?.state === 'stopped'
     const words = view ? runForms(view, columns, problem !== '') : null
     // A stopped run's Next continues it with the flags it was started with. /quorum:run doesn't continue a halted
-    // task, so HALTED keeps the status's own Next.
-    const nextCmd = !marker || !view ? command : !isStopped ? '' : view.reason === 'HALTED' ? command : runCommand(marker)
+    // task, so HALTED keeps the status's own Next. A failing proof has none.
+    const nextCmd = isFailing ? '' : !marker || !view ? command : !isStopped ? '' : view.reason === 'HALTED' ? command : runCommand(marker)
     const nextLabel = columns >= 110 ? `▶ ${nextCmd}` : '▶ Next'
-    const fit = view
-      ? fitRun(columns, {
-        badge,
-        id,
-        rail: `${rail.map(s => GLYPH[s.state][0]).join('')}${currentLabel ? ` ${currentLabel}` : ''}`,
-        extras: [progressText, filesText, reviewText],
-        problem,
-        buttons: [...(nextCmd ? [nextLabel] : []), 'Dashboard'],
-      }, words?.forms ?? [], isStopped)
-      : null
-    const hasExtras = fit?.hasExtras ?? true
-    const shownProblem = fit ? fit.problem : problem
+    // Outside a run the row gives way as a stopped run's does: the problem is cut, then the slug goes, then the dots
+    // with their label, then the extras.
+    const fit = fitRun(columns, {
+      badge,
+      id,
+      rail: `${rail.map(s => GLYPH[s.state][0]).join('')}${currentLabel ? ` ${currentLabel}` : ''}`,
+      extras: [progressText, filesText, reviewText],
+      problem,
+      buttons: [...(nextCmd ? [nextLabel] : []), 'Dashboard'],
+    }, view ? words?.forms ?? [] : [], view ? isStopped : true)
+    const hasExtras = fit.hasExtras
+    const shownProblem = fit.problem
 
     return (
       <Box flexDirection="row" gap={2}>
         <Text backgroundColor={whoseMove(t.status)} color="inverseText" bold>{badge}</Text>
-        {id && (fit?.hasId ?? true) ? <Text dimColor>{id}</Text> : null}
-        {fit?.hasRail ?? true ? (
+        {id && fit.hasId ? <Text dimColor>{id}</Text> : null}
+        {fit.hasRail ? (
           <Text>
             {rail.map(s => {
               const [glyph, color] = GLYPH[s.state]
@@ -1397,7 +1420,7 @@ export const register: Register = (on, options) => {
         {filesText && hasExtras ? <Text dimColor>{filesText}</Text> : null}
         {shownProblem ? <Text color="error">{shownProblem}</Text> : null}
         {reviewText && hasExtras ? <Text dimColor>{reviewText}</Text> : null}
-        {fit?.words && words ? <Box flexShrink={0}><Text color={words.color} bold={words.isBold} wrap="truncate-end">{fit.words}</Text></Box> : null}
+        {fit.words && words ? <Box flexShrink={0}><Text color={words.color} bold={words.isBold} wrap="truncate-end">{fit.words}</Text></Box> : null}
         <Box flexDirection="row" gap={1}>
           {nextCmd ? <Button key="next" variant="primary" label={nextLabel} onPress={() => void fillPrompt($, nextCmd)} /> : null}
           <Button key="open" label="Dashboard" onPress={() => open($, true)} />
@@ -2032,7 +2055,9 @@ export const register: Register = (on, options) => {
         const rowKey = `${scope}:maptask:${task.n}`
         const isOpenable = (!isShown || mp.isSession) && run !== null && run.files !== null && (isMerged || isFinished(run.status))
         const isRowOpen = isOpenable && (folds[rowKey] ?? false)
-        const row = taskRow(task, run, state, taskDots(run, task.tier, isMerged), isShown, isOpenable, isRowOpen, treeWidth)
+        // Only the task on show knows its agent and its final proof at HEAD.
+        const live = { isAgentRunning: !mp.isSession && isShown && isRunning, isFinalFailing: isShown && t !== null ? t.marks.isFinalFailing : false }
+        const row = taskRow(task, run, state, taskDots(run, task.tier, isMerged, live), isShown, isOpenable, isRowOpen, treeWidth)
         const text = <Text wrap="truncate-end">{partsOf(rowKey, row.parts)}</Text>
         return [
           isOpenable
@@ -2259,7 +2284,7 @@ export const register: Register = (on, options) => {
       )
     }
     const known = prOf(t, await read($, pr))
-    const rail = railFor(t, known)
+    const { stages: rail, label: railLabel, isFailing } = railFor(t, known, crew.some(a => a.endedAt === null))
     const n = t.now
     const spec = t.spec
     // The recorded change as the tree joins it: `rows` of it, against the plan's steps. Null without a list.
@@ -2451,11 +2476,12 @@ export const register: Register = (on, options) => {
     // The Now card's border says whose move it is: green when the task is MERGED, amber when it waits on the person,
     // red when it's stuck.
     const nowColor = whoseMove(t.status)
-    const next = nextFor(t, known)
+    // While a proof fails, the Next line says to fix the checks, with no button.
+    const next = isFailing ? FAILING_NEXT : nextFor(t, known)
     const command = nextCommand(next)
     // During a run: the Run card's rows, and the color its state has on the band.
     const marker = await read($, run)
-    const view = marker ? runView(marker, t.status, t.risk, runTurn) : null
+    const view = marker ? runView(marker, t.status, t.risk, runTurn, t.isFast) : null
     const runRows = marker && view ? runCardRows(marker, view) : []
     const runColor = view?.state === 'waiting' || view?.reason === 'aborted' ? 'warning' : view?.state === 'stopped' ? 'error' : 'claude'
     // The Now card's last row. A run that goes or waits has no Next: lines say so in its place. A stopped run's Next
@@ -2464,7 +2490,7 @@ export const register: Register = (on, options) => {
     const runLines = !view || view.state === 'stopped' ? null
       : view.state === 'waiting' ? runRows.slice(2)
         : ['the run goes on by itself', ...(view.stop ? [`next stop: ${view.stop.long}`] : [])]
-    const nowCommand = marker && view?.state === 'stopped' && view.reason !== 'HALTED' ? runCommand(marker) : command
+    const nowCommand = !isFailing && marker && view?.state === 'stopped' && view.reason !== 'HALTED' ? runCommand(marker) : command
     const nowNext = nowCommand === command ? next : nowCommand
     // The button's label names the command it fills; a run's flags that don't fit the card beside it read as `…`
     // (the Run card's second row has them).
@@ -2547,20 +2573,23 @@ export const register: Register = (on, options) => {
           <Text dimColor> · {t.risk || 'no risk tier'}{spec?.isUi ? ' · UI change' : ''}</Text>
         </Text>
         {spec?.goal ? <Text dimColor wrap="truncate-end">{spec.goal}</Text> : null}
-        <Text>
+        {/* One Box per stage in a wrapping row, so a long label wraps between stages, never mid-word. */}
+        <Box key="task-card:stepper" flexDirection="row" flexWrap="wrap">
           {rail.map((s, i) => {
-            // From CONVERGED on, a requirement a current proof leaves unmet turns Review's tick into a `!`.
-            const [glyph, color] = s.name === 'Review' && unmet.length > 0 ? ['!', 'warning'] : GLYPH[s.state]
-            const sliced = t.planSteps >= SLICE_AT && !t.isFast && s.state === 'active'
-            const label = s.name === 'Review' && t.round > 0 ? `${s.name} ${t.round}/${t.maxRounds}`
-              : s.name === 'Build' && sliced ? `${s.name} ${t.builtSteps}/${t.planSteps}` : s.name
+            // From CONVERGED on, a requirement a current proof leaves unmet turns Review's tick into a `!`; a current
+            // Review keeps its mark.
+            const [glyph, color] = s.name === 'Review' && s.state === 'done' && unmet.length > 0 ? ['!', 'warning'] : GLYPH[s.state]
+            const isCurrent = s.state === 'active' || s.state === 'next' || s.state === 'waiting' || s.state === 'stuck'
+            const label = isCurrent && railLabel ? railLabel : s.name === 'Review' && t.round > 0 ? `${s.name} ${t.round}/${t.maxRounds}` : s.name
             return (
-              <Text key={s.name} color={color} bold={s.state === 'active' || s.state === 'stuck'} dimColor={s.state === 'todo' || s.state === 'skipped'}>
-                {i > 0 ? <Text dimColor> ─ </Text> : null}{glyph}{label}
-              </Text>
+              <Box key={`task-card:stepper:${s.name}`}>
+                <Text color={color} bold={s.state === 'active' || s.state === 'next' || s.state === 'stuck'} dimColor={s.state === 'todo' || s.state === 'skipped'}>
+                  {i > 0 ? <Text dimColor> ─ </Text> : null}{glyph}{label}
+                </Text>
+              </Box>
             )
           })}
-        </Text>
+        </Box>
         {stageDetails(t, known) ? <Text dimColor wrap="truncate-end">{stageDetails(t, known)}</Text> : null}
         {fp ? <Box key="footprint" flexDirection="row" flexWrap="wrap">{fpItems('footprint')}</Box> : null}
         {known && known.number > 0 && known.url ? (

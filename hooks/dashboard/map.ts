@@ -4,7 +4,7 @@
 // through statesOf, so another map's result reads as no states. No `$` here, so tests can call it directly.
 
 import type { MapLine, MapStates, MapTask, MapTaskRun, MapTicket, MapView } from '../../types'
-import { GLYPH, plural, section, stages, whoseMove } from './task'
+import { GLYPH, plural, railOf, section, stages, whoseMove } from './task'
 import { awaitingOf, cellWidth, cutEnd, footprint, wrap, wrapWords } from './tree'
 import type { TreePart } from './tree'
 
@@ -309,15 +309,21 @@ export function taskState(task: MapTask, m: MapView, s: MapStates | null, isAgen
 // The stage names short enough for a task row: `Blind test` reads `Blind`.
 const SHORT_STAGES: Record<string, string> = { 'Blind test': 'Blind' }
 
-// A task's six stage dots from its state.md, as the Task card's stepper places them (every stage to do before a
-// run exists), and the current stage's short name: `done` once merged, '' with no stage under way.
-export function taskDots(run: MapTaskRun | null, tier: string, isMerged: boolean): { parts: TreePart[]; stage: string } {
-  const rail = (run ? stages(run.status, run.risk || tier, run.stage, run.isFast) : stages('', tier, -1))
-    .map(st => (isMerged && st.state !== 'skipped' ? { ...st, state: 'done' as const } : st))
+// A task's six stage dots from its state.md and its folder's markers, placed by the same rail as the band's (railOf;
+// every stage to do before a run exists), and the current stage's short name: `done` once merged, '' with no stage
+// under way. `live` holds what only the task on show knows: whether its agent runs, and whether its final proof fails
+// at HEAD. `spoken` says the stage's state in words: `<stage> next` at ◎, `<stage>, checks failing` while its proof
+// fails, else the same as `stage`.
+export function taskDots(run: MapTaskRun | null, tier: string, isMerged: boolean, live = { isAgentRunning: false, isFinalFailing: false }): { parts: TreePart[]; stage: string; spoken: string } {
+  const r = run
+    ? railOf({ status: run.status, risk: run.risk || tier, stage: run.stage, isFast: run.isFast, maxRounds: 0, prDetail: '', isAgentRunning: live.isAgentRunning, marks: { ...run.marks, isFinalFailing: live.isFinalFailing } })
+    : { stages: stages('', tier, -1), isFailing: false }
+  const rail = r.stages.map(st => (isMerged && st.state !== 'skipped' ? { ...st, state: 'done' as const } : st))
   const parts = rail.map(st => { const [text, color] = GLYPH[st.state]; return { text, color } })
-  if (isMerged) return { parts, stage: 'done' }
-  const at = rail.find(st => st.state === 'active' || st.state === 'waiting' || st.state === 'stuck')
-  return { parts, stage: at ? SHORT_STAGES[at.name] ?? at.name : '' }
+  if (isMerged) return { parts, stage: 'done', spoken: 'done' }
+  const at = rail.find(st => st.state === 'active' || st.state === 'next' || st.state === 'waiting' || st.state === 'stuck')
+  const stage = at ? SHORT_STAGES[at.name] ?? at.name : ''
+  return { parts, stage, spoken: at?.state === 'next' ? `${stage} next` : r.isFailing ? `${stage}, checks failing` : stage }
 }
 
 // The stage dots' columns on a task row: six dots, a space, and the stage name padded to 6.
@@ -325,21 +331,22 @@ const DOTS_WIDTH = 13
 
 // A task row of the map's task list, `width` columns wide: a `▸`/`▾` lead when it opens, its state mark, `<n>
 // <request>` cut at the end (bold for the task on show), and on the right its six stage dots and stage name. `sub` is
-// its second line, `    <word> · PR #N · <tier> · <footprint>` without what's missing, cut to `width`; `label` says
-// the row in words.
-export function taskRow(task: MapTask, run: MapTaskRun | null, state: { word: string; mark: string; color: string } | null, dots: { parts: TreePart[]; stage: string }, isShown: boolean, isOpenable: boolean, isOpen: boolean, width: number): { parts: TreePart[]; sub: string; label: string } {
+// its second line, `    <word> · <spoken> · PR #N · <tier> · <footprint>` without what's missing, cut to `width`,
+// where the stage's state in words (`Build next`, `Build, checks failing`) shows only when it says more than the
+// stage's name; `label` says the row in words.
+export function taskRow(task: MapTask, run: MapTaskRun | null, state: { word: string; mark: string; color: string } | null, dots: { parts: TreePart[]; stage: string; spoken: string }, isShown: boolean, isOpenable: boolean, isOpen: boolean, width: number): { parts: TreePart[]; sub: string; label: string } {
   const lead: TreePart = isOpenable ? { text: isOpen ? '▾ ' : '▸ ', dim: true } : { text: '  ' }
   const mark: TreePart[] = state ? [{ text: state.mark, color: state.color }, { text: ' ' }] : [{ text: '  ' }]
   const title = cutEnd(`${task.n} ${task.request}`, width - 4 - DOTS_WIDTH - 1)
   const gap = ' '.repeat(Math.max(1, width - 4 - cellWidth(title) - DOTS_WIDTH))
   const tier = run?.risk || task.tier
   const fp = run?.files ? footprint(run.files, run.rounds, '', awaitingOf(run.codeView, run.rereview)) : null
-  const sub = [state?.word ?? '', run?.pr ? `PR #${run.pr}` : '', tier, fp ? fp.parts.map(p => p.map(x => x.text).join('')).join(' · ') : '']
+  const sub = [state?.word ?? '', dots.spoken !== dots.stage ? dots.spoken : '', run?.pr ? `PR #${run.pr}` : '', tier, fp ? fp.parts.map(p => p.map(x => x.text).join('')).join(' · ') : '']
     .filter(Boolean).join(' · ')
   return {
     parts: [lead, ...mark, { text: title, bold: isShown }, { text: gap }, ...dots.parts, { text: ` ${dots.stage.padEnd(6)}`, dim: true }],
     sub: sub ? cutEnd(`    ${sub}`, width) : '',
-    label: [`Task ${task.n}`, task.request, state?.word ?? '', dots.stage, tier, isOpenable ? (isOpen ? 'open' : 'folded') : ''].filter(Boolean).join(', '),
+    label: [`Task ${task.n}`, task.request, state?.word ?? '', dots.spoken, tier, isOpenable ? (isOpen ? 'open' : 'folded') : ''].filter(Boolean).join(', '),
   }
 }
 

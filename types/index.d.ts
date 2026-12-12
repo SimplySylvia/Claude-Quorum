@@ -4,7 +4,27 @@ export type Frontmatter = Record<string, string | string[]>
 
 export type Findings = { important: number; nit: number; preExisting: number }
 
-export type Stage = { name: string; state: 'done' | 'active' | 'waiting' | 'stuck' | 'todo' | 'skipped' }
+// `next`: the current stage, not begun, that the Next command starts (`◎`).
+export type Stage = { name: string; state: 'done' | 'active' | 'next' | 'waiting' | 'stuck' | 'todo' | 'skipped' }
+
+// What a task's folder says of where its stage rail stands (hooks/dashboard/task.ts railMarks), all read under
+// .tasks/<slug>/: plan.md, state.md's counters and lists, proof-build.md's rows, simplify.md, .blind-mode-active,
+// review/pending-*.md, pr.md, and whether proof-final.md fails at HEAD.
+export type RailMarks = {
+  hasPlan: boolean
+  planSteps: number
+  planRounds: number
+  round: number
+  built: number[]
+  buildProof: 'none' | 'pass' | 'fail' | 'open'
+  hasSimplify: boolean
+  hasBlindMarker: boolean
+  isEarlyBlind: boolean
+  hasBaseSha: boolean
+  hasPendingReview: boolean
+  isPrDone: boolean
+  isFinalFailing: boolean
+}
 
 export type Round = { n: number; findings: Findings | null; candidates: number | null }
 
@@ -107,7 +127,7 @@ export type PlanStep = { n: number; title: string; requirements: number[]; from:
 export type Snapshot = {
   slug: string
   branch: string
-  // pr.md exists: /quorum:pr-draft has run.
+  // pr.md holds text that isn't blank: /quorum:pr-draft has run.
   prDrafted: boolean
   // state.md's `pr`: the PR's URL once recorded, else ''.
   prUrl: string
@@ -162,6 +182,8 @@ export type Snapshot = {
   // from that map as its task `mapTask`. It has a map only when both are set.
   mapSlug: string
   mapTask: number
+  // What the task folder says of where the stage rail stands (task.ts railMarks); prDrafted is its isPrDone.
+  marks: RailMarks
 }
 
 // A standalone review (/quorum:review), from .tasks/review-<id>/: its latest run's reviewers and voter, as for a
@@ -242,6 +264,8 @@ export type MapTaskRun = {
   // The files of codeView's kept IMPORTANT findings that are awaiting re-review, as a Snapshot's `rereview`.
   rereview: string[]
   hasPlan: boolean
+  // Its rail's markers from its own folder (railMarks with no HEAD, so isFinalFailing is always false here).
+  marks: RailMarks
 }
 
 // The latest tasks-review/round-N/ of the map's task breakdown; `exists` is false before any round.
