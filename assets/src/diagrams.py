@@ -685,8 +685,8 @@ def draw_stages(theme):
 # /quorum:run: the stages it chains, and where it stops. Each stage: (name, [(kind, text)]), kind "ask" (it asks
 # you and waits) or "halt" (it stops; you decide what next). RUN_TAGS: the small "when it runs" line in a stage's box.
 RUN_STAGES = [
-    ("Spec", [("ask", "one proposal: slug, tier, research, docs; models once per repo. --yes: all but HIGH"),
-              ("ask", "a follow-up round only if your answers open new questions"),
+    ("Spec", [("ask", "lists its choices, asks each open one, the tier always; models once per repo. --yes: only a HIGH tier"),
+              ("ask", "another round for choices past four, or new questions your answers open"),
               ("ask", "from a ticket: the requirements drawn from it, after the spec review, even with --yes")]),
     ("Plan", [("ask", "mockup sign-off (UI)"),
               ("ask", "plan approval, with its open questions. --yes approves a clean plan, except HIGH"),
@@ -777,7 +777,7 @@ def draw_run(theme):
         s.text(LEFT + 4 + mono_w("--deep-research", TAG + 0.5) + 10, ly + 4, text, size=TAG + 0.5, color="muted")
     return s.svg(int(ly + 16), "/quorum:run: spec, plan, build, simplify, the early blind test for MEDIUM and HIGH tasks, review loop, "
                  "blind test, end gate, in order. "
-                 "It stops to ask at the spec (one proposal of slug, tier, research, and docs, and the models the first time in a repo; --yes accepts all but a HIGH tier; a follow-up round only if your answers open new questions) "
+                 "It stops to ask at the spec (it lists the choices it made and asks each open one as its own question, the tier always, and the models the first time in a repo; with --yes it asks only a HIGH tier; another round for choices past four, or new questions your answers open) "
                  "and the plan (mockup sign-off for UI, plan approval with the plan's open questions; --yes approves a clean plan except for HIGH), "
                  "and, for a task from a ticket, after the spec review, to confirm the requirements drawn from it and "
                  "the criteria left out, even with --yes, "
