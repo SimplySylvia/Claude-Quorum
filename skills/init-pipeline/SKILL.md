@@ -34,8 +34,9 @@ Templates live in `${CLAUDE_PLUGIN_ROOT}/skills/init-pipeline/templates/`. The `
 - Note the **title** for any `CLAUDE.md` this skill creates (steps 3 and 4): the repo root folder's name
   (`basename "$(git rev-parse --show-toplevel)"`). It's the same with or without `--yes`.
 - If both `REVIEW.md` and `.claude/hooks/verify-completion.sh` exist, the repo is already bootstrapped. Say so, and
-  offer to re-detect the commands and update the Verification Commands section and the check script. Never rewrite an
-  existing `REVIEW.md` (step 4) without the user asking.
+  offer to re-detect the commands and update the Verification Commands section and the check script
+  (AskUserQuestion where it's offered, worded as `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` says).
+  Never rewrite an existing `REVIEW.md` (step 4) without the user asking.
 - Note which files hold a `## Verification Commands` section, a heading line outside any ```` ``` ```` or `~~~` fence:
   a regular `CLAUDE.md`, `AGENTS.md`, or a symlinked `CLAUDE.md`'s target. A section in `AGENTS.md` is Quorum's when
   `CLAUDE.md` imports `AGENTS.md` or links to it, or when there is no `CLAUDE.md` (the one this skill creates imports
@@ -48,10 +49,15 @@ setup, build, typecheck, lint, test, dev: the command and where it came from (`s
 
 ## 3. Confirm the commands
 
-- Ask the user to confirm or correct each command in one question, unless `--yes`. Offer "none" for any that don't
-  apply. For a `null` command, ask what to use, or "none".
-- In a monorepo (`monorepo` is `nx` or `turbo`), point out that whole-repo commands can be slow, and offer the
-  affected-only form if the user wants it (for example `npx nx affected -t test`).
+- Show the detected commands as a list in the message, each with its source (`sources`). A free-text answer
+  corrects one.
+- Unless `--yes`, ask one question per command that needs a choice (AskUserQuestion where it's offered, worded as
+  `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` says; this holds for every question in this step, the
+  import, symlink, which-file and section questions included). A **command that needs a choice** is a `null`
+  command (nothing in the repo defines it: ask what to use), or, in a monorepo (`monorepo` is `nx` or `turbo`), a
+  whole-repo command that has an affected-only form (whole-repo commands can be slow: offer the affected-only form,
+  for example `npx nx affected -t test`). Offer "none" as an option where the command may not apply. With no
+  command that needs a choice, ask nothing here; step 5 still asks before anything is written.
 - **Setup** is what a fresh checkout needs before the checks can run, usually installing dependencies from the
   lockfile. A task built in its own git worktree (the `worktrees` option, or `--worktree`) runs it there first.
   "none" is fine when the checks need nothing installed.
@@ -127,7 +133,8 @@ Write drafts to a temporary folder first.
 
 Show `diff -u` of each existing file against its draft, `AGENTS.md` and an edited `CLAUDE.md` included, and the full
 text of each new file. For a replaced symlinked `CLAUDE.md`, show the link's target, then the new file's full text.
-Ask the user to confirm before writing (skip with `--yes`).
+Ask the user to confirm before writing (AskUserQuestion where it's offered, worded as
+`${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` says; skip with `--yes`).
 
 ## 6. Write
 
@@ -153,9 +160,10 @@ Run `bash .claude/hooks/verify-completion.sh` from the repo root and show the re
 
 - If it passes, say so.
 - If it fails, show which checks failed and the last lines of output. Explain that during a task the Stop hook
-  will block "done" until these pass. Offer to change the commands. Don't fix the repo's code here.
+  will block "done" until these pass. Offer to change the commands (AskUserQuestion where it's offered, worded as
+  `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` says). Don't fix the repo's code here.
 - If a tool is missing (for example `command not found`), say which one and how the repo expects it to be installed
-  if its README says. Otherwise ask.
+  if its README says. Otherwise ask, worded the same way.
 
 ## 8. Wrap up
 

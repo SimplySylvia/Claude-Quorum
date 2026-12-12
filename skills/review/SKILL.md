@@ -56,7 +56,7 @@ Pick the range to review, the review's id, and its intent:
 | Target | Range | Id | Intent |
 |---|---|---|---|
 | nothing | `$(git merge-base HEAD <default>)..HEAD`, where `<default>` is `quorum-branch default`. On the default branch itself there's nothing to compare: ask for a PR or range and stop | `review-<branch>` | the commit messages: `git log --format='%s%n%n%b' <range>` |
-| a PR number or URL | read it with `gh pr view <pr> --json number,title,body,url,headRefOid,baseRefName`. If `headRefOid` isn't `git rev-parse HEAD`, ask the user whether to check it out with `gh pr checkout <number>` (it needs a clean working tree); if they say no, stop. Then `$(git merge-base HEAD origin/<baseRefName>)..HEAD`, fetching the base branch first if `origin/<baseRefName>` is missing | `review-pr-<number>` | the PR's title and description |
+| a PR number or URL | read it with `gh pr view <pr> --json number,title,body,url,headRefOid,baseRefName`. If `headRefOid` isn't `git rev-parse HEAD`, ask the user whether to check it out with `gh pr checkout <number>` (it needs a clean working tree; AskUserQuestion where it's offered, worded as `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` says); if they say no, stop. Then `$(git merge-base HEAD origin/<baseRefName>)..HEAD`, fetching the base branch first if `origin/<baseRefName>` is missing | `review-pr-<number>` | the PR's title and description |
 | a range | as given, after `git rev-parse --verify` passes for both ends | `review-<short sha of the end>` | the commit messages in the range |
 
 In an id, replace every character other than letters, digits, `.`, `_`, and `-` with `-` (so `feat/csv-export`
@@ -69,7 +69,8 @@ With `--tier`, use it. Otherwise propose one from what the range changes (`git d
 where it isn't clear), with a one-line reason, using `/quorum:spec-and-eval`'s rule: anything a user can see or run
 (a command, flag, endpoint, page, or output format) is at least **MEDIUM**; auth, money, data deletion or
 migration, security boundaries, and build pipelines are **HIGH**; **LOW** is only what a user can't reach (docs,
-tests, internal refactors covered by tests). Ask the user to confirm or change it (skip with `--yes`).
+tests, internal refactors covered by tests). Ask the user to confirm or change it (AskUserQuestion where it's
+offered, worded as `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` says; skip with `--yes`).
 
 ## 4. The review's folder
 
@@ -174,7 +175,8 @@ Post only `[IMPORTANT]` findings, and `[PRE-EXISTING]` or `[NIT]` ones only if t
    their `file:line`.
 2. Write the request to `run-<N>/comments.json`: `{"commit_id": "<end SHA>", "event": "COMMENT", "body": "<summary
    line, then the findings that couldn't go inline>", "comments": [...]}`.
-3. **Show the user every comment and the summary body, and ask before posting.** Post nothing without a yes.
+3. **Show the user every comment and the summary body, and ask before posting** (AskUserQuestion where it's
+   offered, worded as `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` says). Post nothing without a yes.
 4. Post with `gh api --method POST repos/{owner}/{repo}/pulls/<number>/reviews --input run-<N>/comments.json`,
    then give the review's URL from the response.
 

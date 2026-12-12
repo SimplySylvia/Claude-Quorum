@@ -35,7 +35,8 @@ file's status line (its first line, or the `Result:` line of a proof or a blind 
 
 1. Read `CLAUDE.md`, `REVIEW.md`, `<research dir>/history.md` if it has anything, and enough of the code to know
    what the question touches. Find the versions the lockfile or manifest pins.
-2. Ask a clarifying question only if its answer would change what gets researched, and ask it once.
+2. Ask a clarifying question only if its answer would change what gets researched, and ask it once
+   (AskUserQuestion where it's offered, worded as `<plugin root>/skills/pipeline-laws/asking.md` says).
 3. Propose the sub-questions: as many as the effort allows (below), each with one lens:
 
    | Lens | Answers | Never gets |
@@ -47,7 +48,8 @@ file's status line (its first line, or the `Result:` line of a proof or a blind 
 
    Use `counter` only once there's a leading option: in the gap round, or when the question already names one.
 4. Show the sub-questions, the effort, and what it costs (researchers and rounds), and ask the user to approve or
-   edit them (AskUserQuestion where it's offered). This is the one gate. With `--yes`, go on and say so.
+   edit them (AskUserQuestion where it's offered, worded as `<plugin root>/skills/pipeline-laws/asking.md` says).
+   This is the one gate. With `--yes`, go on and say so.
 
 ## 2. Effort
 

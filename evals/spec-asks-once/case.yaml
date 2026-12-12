@@ -1,6 +1,6 @@
 schema_version: "1.1"
 name: spec-asks-once
-description: Given a request that says what to build and why, /quorum:spec-and-eval proposes the slug, tier, research choice, docs, and models together and asks once, instead of one question at a time.
+description: Given a request that says what to build and why, /quorum:spec-and-eval lists the choices it decided, and asks each open choice, the risk tier among them, as its own question in one AskUserQuestion call. Each option says what happens.
 tags: [spec, questions]
 context:
   scaffold_script: scaffold.sh

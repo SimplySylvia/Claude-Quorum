@@ -32,8 +32,8 @@ first, then wait. Outside a user gate, show the hand-back (the status line and t
 what the step decides on from the file with helpers and greps. If a reply is not one line holding ` · `, show the
 file's status line (its first line, or the `Result:` line of a proof or a blind report) and the path in its place.
 
-`<arguments>` may also contain `--yes` (only when the user typed it): then accept your proposed slug, tier, and
-spec without asking, and say what you chose.
+`<arguments>` may also contain `--yes` (only when the user typed it): then accept your proposed choices and spec
+without asking, and say what you chose, except a **HIGH** tier, which step 3 still asks.
 
 `<arguments>` may also contain `--bug`: the request is a bug to fix. See [A bug fix](#a-bug-fix); without the flag,
 when the request clearly describes a bug (something that used to work, or works wrongly), propose the bug path in
@@ -78,7 +78,8 @@ is cut off, show what it printed (the slugs printed so far are `MERGED`, and the
 on, whatever it returned.
 
 **Merged worktrees.** `quorum-branch merged` lists tasks whose work merged while their git worktree is still there.
-If it lists any, ask the user which to remove (AskUserQuestion, one option per task, any number). For each yes, run
+If it lists any, ask the user which to remove (AskUserQuestion where it's offered, one option per task, any number,
+worded as `<plugin root>/skills/pipeline-laws/asking.md` says). For each yes, run
 `quorum-branch remove <slug>`; exit 3 means it has uncommitted changes: show them and leave it. Any other non-zero
 exit is a refusal: show what it printed and leave the worktree. Remove nothing without a yes.
 
@@ -89,11 +90,12 @@ Read the request, then the code it touches. Questions follow Quorum's grilling h
 recommended answer, and never ask what the request, a map's decisions, or the code already settles. Ask only what
 would change what gets built:
 
-- **Why, first.** If the request doesn't say what problem it solves or who it's for, ask that, in one question,
-  before anything else, and wait. The answer shapes the requirements more than any process choice. With `--yes`,
-  infer it from the request and say what you assumed.
+- **Why, first.** If the request doesn't say what problem it solves or who it's for, ask that, in one question
+  (AskUserQuestion where it's offered, worded as `<plugin root>/skills/pipeline-laws/asking.md` says), before
+  anything else, and wait. The answer shapes the requirements more than any process choice. With `--yes`, infer it
+  from the request and say what you assumed.
 - **What it should do**, where the request leaves a real choice open (for example an output format, or how to
-  treat untrusted input). Ask these in the same message as step 3's proposal, each with the option you recommend.
+  treat untrusted input). Ask these in step 3's call, each as its own question with the option you recommend.
 
 ## 3. Propose, then ask once
 
@@ -103,36 +105,57 @@ Work out everything else yourself, and state it as a proposal the user can corre
   `.tasks/`.
 - **Risk tier,** with a one-line reason. Ask yourself: **"What happens to the user or system if this change
   breaks?"** (the rules are below).
-- **Research:** yes for MEDIUM and HIGH, no for LOW, unless `<arguments>` says `--research` or `--no-research`.
+- **Research:** yes for MEDIUM and HIGH, no for LOW, unless `<arguments>` says `--research`, `--deep-research` or
+  `--from-research` (yes) or `--no-research` (no).
   For a ticket task (`--from-ticket`), no unless `--research` or `--deep-research` is given.
 - **Docs,** for a task that adds something people can use (step 5.2 says how to choose the places).
 - **A bug fix,** when the request describes one and `--bug` wasn't given: propose treating it as one (see
   [A bug fix](#a-bug-fix)).
-- **The fast path,** for a LOW task without `--fast` and not started from a ticket: offer it as an option ("or take the fast path: a short spec,
-  no plan round, one reviewer"). Choosing it means the same as `--fast`.
+- **The fast path** depends on the tier (MEDIUM and HIGH drop it), so it is not a question of its own. Where it may
+  apply (no `--fast`, not started from a ticket, and not a redesign of a ticket task), the tier question offers
+  `LOW, fast path` as its own option, whatever tier you propose: a short spec, no plan round, one reviewer. Picking
+  it means the same as `--fast`. With `--fast` given, the LOW option's description says it takes the fast path. The
+  tier question then has at most four options: LOW, LOW with the fast path, MEDIUM and HIGH.
 - **Models:** resolve both as in `<plugin root>/skills/pipeline-laws/models.md` (configured defaults:
   `reviewer_model` = <reviewer_model>, `helper_model` = <helper_model>). Only a choice nothing resolved needs a
   question; a repo remembers its last answers.
 
-Then ask **once**, with AskUserQuestion where it's offered (otherwise in the same message): one question to
-confirm or change the proposal, plus each open question from step 2 and each unresolved model choice, four at
-most in one call. Never ask the slug, tier, research, or docs one at a time.
+**Show the proposal, then ask.** Show the proposal as a list in the message, each item in plain words with its
+code name after it. A free-text answer corrects an item. Then ask each open choice as its own question, four
+at most in one call, with AskUserQuestion where it's offered (otherwise numbered in the same message), worded
+as `<plugin root>/skills/pipeline-laws/asking.md` says:
+- **The risk tier,** always, first: the tiers as options, yours first with its reason, each saying what it
+  costs the user (the tiers table below). Where the fast path may apply, `LOW, fast path` is its own option.
+- **Each other open choice:** research (unless an argument settled it: `--research`, `--no-research`,
+  `--deep-research` or `--from-research`), docs (step 5.2), the bug path, each open
+  question from step 2, and each unresolved model choice.
+  - Research shares the tier's call, because its answer doesn't depend on the tier. Its options are "Research
+    first" and "No research". The recommended one is the proposal's research default, as the Research item above,
+    [A bug fix](#a-bug-fix), [From a map](#from-a-map) and [From a ticket](#from-a-ticket) set it, not the tier
+    alone. Its description gives that default's reason, for example "the map's research already answered what
+    this task needs", or "research is the default for MEDIUM and HIGH". Either answer holds at any tier the user
+    picks. A free-text answer that defers to the default takes the proposal's default, worked out again for the
+    tier picked where the default follows the tier.
+- The slug, and anything with no real alternative, stay in the list. A choice that depends on the tier answer
+  waits for the next round. With more than four, ask the tier and the three that change the requirements
+  most, and ask the rest in the next call.
 
-With `--yes`, accept the proposal without asking and say what you chose, except a **HIGH** tier, which always needs
-the user's yes: the confirm question names HIGH and its reason.
+With `--yes` and a **HIGH** tier, ask only the tier question, and list every other choice you took. With `--yes`
+and any other tier, ask nothing, and list the choices you took.
 
-**Follow-up rounds.** That question is the first grilling round. If the answers open questions that couldn't be
-asked before them (a choice that raises another, or an answer too vague to write a requirement from), grill on, one
-round at a time, as the grilling skill says, until nothing that changes the requirements is open. Most specs need no
-second round. Never ask the proposal again. With `--yes`, take your recommended answers and list them.
+**Follow-up rounds.** Step 3's call is the first grilling round. Grill on, one round at a time, as the grilling
+skill says, for the choices left over past four, for new questions that the answers open (a choice that raises
+another, or an answer too vague to write a requirement from), and for a choice that depends on the tier answer,
+until nothing that changes the requirements is open. Most specs need no second round. Never ask a choice that step
+3 settled again. With `--yes`, take your recommended answers and list them.
 
 **The tiers:**
 
 | Tier | Typical changes | Gets |
 |---|---|---|
 | LOW | Copy or style tweak, docs, an isolated test, new code behind an off-by-default flag | Plan and code review by 1 reviewer, plus 1 per tests, UI, or docs touched; no human line review if green |
-| MEDIUM | A user-facing workflow, an API endpoint, state logic | Research; plan and code review by 4–6 reviewers; blind test; focused human review |
-| HIGH | Auth, money, destructive migrations, security boundaries, core state machines, build pipelines | Research; plan and code review by 4–7 reviewers, including security; blocking security pass; blind test; human architectural sign-off |
+| MEDIUM | A user-facing workflow, an API endpoint, state logic | Research by default; plan and code review by 4–6 reviewers; blind test; focused human review |
+| HIGH | Auth, money, destructive migrations, security boundaries, core state machines, build pipelines | Research by default; plan and code review by 4–7 reviewers, including security; blocking security pass; blind test; human architectural sign-off |
 
 Anything a user can see or run is at least **MEDIUM**: a new or changed command, flag, endpoint, page, or output
 format, even when it's additive and read-only. **LOW** is only for changes a user can't reach: docs and copy, tests,
@@ -141,8 +164,9 @@ migrating data is **HIGH**. When in doubt between two tiers, pick the higher one
 
 ## 4. Research the approach
 
-Do this when step 3's proposal, as the user confirmed it, includes research: by default for MEDIUM and HIGH, and for
-LOW only with `--research`. `--no-research` skips it, and so does the fast path unless `--research` is given.
+Do this when step 3 settled research as yes, on any tier and on the fast path: by the user's answer to the research
+question, by `--research`, `--deep-research` or `--from-research`, or, with `--yes`, by the proposal's default.
+`--no-research` skips it.
 
 1. `quorum-state --task <slug> init <RISK> <STATUS>`, where STATUS is `DRAFT-AWAITING-VISUAL-SIGNOFF` for a UI
    change and `PLANNING` otherwise. Then `quorum-active-task --set <slug>`, and
@@ -160,7 +184,8 @@ LOW only with `--research`. `--no-research` skips it, and so does the fast path 
    **Deep research** (`--deep-research [quick|standard|deep]` in `<arguments>`): instead of sub-steps 2 and 3, read
    `<plugin root>/skills/research/steps.md` and follow it with `<research dir>` = `.tasks/<slug>/`, the request as
    the question, and the effort given (default `standard`). Then ask which approach the spec should take, as in
-   sub-step 3. Deep mode is for a new dependency, a choice between architectures, a security-sensitive integration,
+   sub-step 3 (AskUserQuestion where it's offered, worded as `<plugin root>/skills/pipeline-laws/asking.md` says).
+   Deep mode is for a new dependency, a choice between architectures, a security-sensitive integration,
    or a field the repo has no precedent in; for anything less, one researcher is enough, and you may say so.
    For a ticket task with `--deep-research` (see [From a ticket](#from-a-ticket)), the question is the request in
    your own words, not the ticket's text, and holds no URL from the ticket; no sub-question holds one either,
@@ -182,7 +207,8 @@ LOW only with `--research`. `--no-research` skips it, and so does the fast path 
 3. Report file: `.tasks/<slug>/research.md`. Check it with
    `quorum-report-check research .tasks/<slug>/research.md`, once more on a failure, as **Reports.** says. This is a
    gate: show the user the file in full, with the options and the recommendation, and
-   ask which approach the spec should take, as a grilling round: the approach (the recommendation first), plus each
+   ask which approach the spec should take, as a grilling round (AskUserQuestion where it's offered, worded as
+   `<plugin root>/skills/pipeline-laws/asking.md` says): the approach (the recommendation first), plus each
    item under the research's **Assumptions to confirm**, each with what you'd assume. A confirmed assumption can
    become a requirement or an edge case; one the user rejects or leaves open never goes into the spec as fact.
 
@@ -195,7 +221,8 @@ LOW only with `--research`. `--no-research` skips it, and so does the fast path 
    - First look where the repo documents similar features (`README*`, `docs/`, runbooks, `.env.example`, API
      docs, `CHANGELOG*`, `CLAUDE.md`) and offer those places as the choices, each with what it would say in one
      line. Always include "No docs for this task".
-   - These are part of step 3's single question, not a separate one. With `--yes`, choose the places where the
+   - An open docs choice is one of step 3's questions. Its options are those places and "No docs for this task".
+     With `--yes`, choose the places where the
      repo documents similar features (none if it doesn't), and say what you chose.
    - Each doc chosen becomes a numbered requirement starting with **Docs:**, naming the file and what it covers,
      for example "**Docs:** add the `--since` flag to the Options table in `docs/cli.md`".
@@ -259,16 +286,20 @@ LOW only with `--research`. `--no-research` skips it, and so does the fast path 
 4. Fix every `[IMPORTANT]` in `rd.md` or `eval.md`, or ask the user about any you think is wrong. Apply the
    `[NIT]` suggestions you agree with. A finding only the user can settle (what a requirement should mean, whether
    something is in scope, a trade-off between two requirements) goes to them as one grilling round, with each
-   finding and the fix you recommend, before you change the spec. Run the reviewers once more only if you changed a
+   finding and the fix you recommend, before you change the spec. Ask with AskUserQuestion where it's offered,
+   worded as `<plugin root>/skills/pipeline-laws/asking.md` says. Run the reviewers once more only if you changed a
    requirement's meaning.
 5. Show the user both files, what the reviewers found and what you changed, and ask for corrections before going
-   on. `quorum-state log` a short block: the two summary lines and what changed.
+   on (AskUserQuestion where it's offered, worded as `<plugin root>/skills/pipeline-laws/asking.md` says).
+   `quorum-state log` a short block: the two summary lines and what changed.
    Whenever `.tasks/<slug>/ticket.md` exists or the run has `--from-ticket`, ask this even under `--yes`
    (a `--redesign` of a ticket task too), showing the ticket's saved summary and each criterion with its mapped
    requirements or `left out: <why>`, as [From a ticket](#from-a-ticket) item 7 says.
 
 Only on the fast path (`--fast` in `<arguments>`, a LOW tier, and no `.tasks/<slug>/ticket.md`), do step 1 only:
-no spec reviewers. Show the user both files and ask for corrections (with `--yes`, go on and say so), then `quorum-state log` a block:
+no spec reviewers. Show the user both files and ask for corrections (AskUserQuestion where it's offered, worded as
+`<plugin root>/skills/pipeline-laws/asking.md` says; with `--yes`, go on and say so), then `quorum-state log` a
+block:
 `## Spec (fast path)` and the number of requirements.
 
 ## 7. UI work: mockup gate
@@ -289,7 +320,8 @@ With `--bug`, or when the user accepts step 3's proposal to treat the request as
 1. **Reproduce it first,** before step 3's proposal: find the smallest command that shows the bug on the current
    code (a test, a CLI call, a request), run it, and quote what it prints next to what it should print. Use the
    `quorum:debugging` skill's first two steps. If you can't make it happen, say what you tried and ask for what's
-   missing (the input, the steps, the environment), and stop: a fix for a bug nobody reproduced can't be proven.
+   missing (the input, the steps, the environment; AskUserQuestion where it's offered, worded as
+   `<plugin root>/skills/pipeline-laws/asking.md` says), and stop: a fix for a bug nobody reproduced can't be proven.
    Reproducing it isn't fixing it: when you find the cause, write it into `## The bug` (step 3), not into the code.
 2. In step 4.1, also `quorum-state --task <slug> set bug true`. The build then uses `fix/<slug>`.
 3. **`rd.md`** gets a `## The bug` section after the goal: what happens, what should happen, and the reproduction
@@ -309,10 +341,11 @@ handed off. The map already made the decisions this task rests on, so these chan
 1. **Before step 2,** check `quorum-map --map <map> tasks`. Task `<n>`'s state must be `ready`. If it's `blocked`,
    say which tasks it waits on and that they must merge first (a branch made now wouldn't have their code), and
    stop. If a task already started from it, say which (its slug and status), and stop.
-2. **The request** is task `<n>`'s line, and the map's destination says why: don't ask it again. Propose its tier
-   as the map gave it (the usual tier rules still apply, and HIGH still needs the user's yes), and research as
-   **no** unless `--research` or `--deep-research` is given: the map's research tickets already answered what it
-   needed.
+2. **The request** is task `<n>`'s line, and the map's destination says why: don't ask it again. Ask its tier as
+   step 3's tier question, with the map's tier as the recommended option (the usual tier rules still apply, and HIGH
+   still needs the user's yes): `<plugin root>/skills/pipeline-laws/asking.md` rule 2 names this exception. Propose
+   research as **no**, the research question's recommended option, unless `--research` or `--deep-research` is
+   given: the map's research tickets already answered what it needed.
 3. **Don't ask what the map decided.** Run `quorum-map --map <map> decisions <n>`: the destination, what's out of
    scope, and each decision the task cites. Read it before step 2, and cite it instead of asking again.
 4. **In step 4.1,** save that output to `.tasks/<slug>/decisions.md`, then `quorum-state --task <slug> set map
@@ -349,11 +382,13 @@ is one of the three forms `quorum-ticket gh` reads: an issue number (in the curr
    - Exit 2 saying the ref "isn't a GitHub issue reference" (for example a Linear id or URL): read it through a
      connected tracker MCP, taking only the ID (the tracker's identifier, such as `ENG-123`, or `none`), title,
      summary, status, priority, URL and acceptance criteria, never comments. With no MCP for that tracker, or one
-     that can't read it, ask the user to paste the ticket.
+     that can't read it, ask the user to paste the ticket (AskUserQuestion where it's offered, worded as
+     `<plugin root>/skills/pipeline-laws/asking.md` says).
    - Any other exit 2 (such as `quorum-ticket: needs jq`): show its stderr, and the stage stops, since `save`
      would fail the same way.
    - Exit 1 (gh couldn't read the GitHub ref: a missing issue, no network, no auth, or no gh): show its stderr and
-     ask the user to paste the ticket.
+     ask the user to paste the ticket (AskUserQuestion where it's offered, worded as
+     `<plugin root>/skills/pipeline-laws/asking.md` says).
 4. **Saving it, after step 4.1 creates the task** (step 5.1 runs it when research is off), the way it was read
    before step 2:
    - A GitHub ref read by `quorum-ticket gh`: run `quorum-ticket gh '<ref>' | quorum-ticket --task <slug> save`,
@@ -369,11 +404,13 @@ is one of the three forms `quorum-ticket gh` reads: an issue number (in the curr
    - `save` prints one line on stderr saying what it wrote. Note the count in any `<N> criteria past AC30 not
      saved` it adds, for the step 6 confirmation.
    - If the save command exits non-zero, show its stderr, write no Ticket line or Ticket criteria, and ask, even
-     under `--yes`, whether to retry or to take the pasted path. If the user takes neither, or both fail, the spec
+     under `--yes`, whether to retry or to take the pasted path (AskUserQuestion where it's offered, worded as
+     `<plugin root>/skills/pipeline-laws/asking.md` says). If the user takes neither, or both fail, the spec
      stage stops without going on.
    - Ticket text never goes into a heredoc, an `echo`, or any other command line.
-5. **Defaults.** The request is the ticket's title and summary: don't ask it again. Research is off unless
-   `--research` or `--deep-research` is given; when it runs, step 4.2's prompt carries the note, and with
+5. **Defaults.** The request is the ticket's title and summary: don't ask it again. Research is off by default:
+   step 3's research question recommends No research, unless `--research` or `--deep-research` is given; when it
+   runs, step 4.2's prompt carries the note, and with
    `--deep-research` step 4's Deep research paragraph says what changes. `--from-ticket` turns off `--fast`, as a
    MEDIUM or HIGH tier does, and so does a `--redesign` of a task whose `ticket.md` exists, so a ticket task always
    gets the spec reviewers, a plan round and the step 6 confirmation. Step 6's fast-path paragraph never applies
@@ -390,7 +427,8 @@ is one of the three forms `quorum-ticket gh` reads: an issue number (in the curr
    - `quorum-validate --task <slug> spec` (step 5.6) checks both against `ticket.md`.
 7. **The confirmation, at step 6's "show the user both files" question,** asked even under `--yes` whenever
    `ticket.md` exists or the run has `--from-ticket` (a `--redesign` of a ticket task too, and a run whose save
-   failed). It shows:
+   failed), with AskUserQuestion where it's offered, worded as `<plugin root>/skills/pipeline-laws/asking.md`
+   says. It shows:
    - `ticket.md`'s saved summary as written;
    - each criterion's saved text with its mapped requirement numbers, or `left out: <why>`;
    - when the ticket lists no criteria, that the requirements come from its summary;
@@ -404,7 +442,8 @@ is one of the three forms `quorum-ticket gh` reads: an issue number (in the curr
 `--redesign <slug>` restarts a task whose status is `HALTED`.
 
 1. Check `quorum-state --task <slug> get status` is `HALTED`. Read the post-mortem and the two redesign options at the
-   end of `state.md`, and ask the user which option to take (or their own), with the one you recommend and why. Then
+   end of `state.md`, and ask the user which option to take (or their own), with the one you recommend and why
+   (AskUserQuestion where it's offered, worded as `<plugin root>/skills/pipeline-laws/asking.md` says). Then
    grill on what the chosen design leaves open, as in step 3's follow-up rounds, before rewriting the spec.
 2. Keep the history: move `state.md` to the first free `state.halted-<n>.md`.
 3. Rewrite `rd.md` (and `eval.md` if the checks change) for the chosen design. Keep the same risk tier unless the

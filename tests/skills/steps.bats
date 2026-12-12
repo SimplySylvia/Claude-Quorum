@@ -65,6 +65,17 @@ VALUES="plugin root|session|arguments|max_rounds|nit_cap|security_on_medium|revi
   done
 }
 
+@test "every skill file that names AskUserQuestion points to skills/pipeline-laws/asking.md" {
+  rule="$REPO_ROOT/skills/pipeline-laws/asking.md"; bad=""
+  while IFS= read -r f; do
+    [ "$f" = "$rule" ] && continue
+    if [ ! -f "$rule" ] || ! grep -qF 'skills/pipeline-laws/asking.md' "$f"; then bad="$bad ${f#"$REPO_ROOT"/}"; fi
+  done < <(grep -rlF AskUserQuestion "$REPO_ROOT/skills")
+  [ -f "$rule" ] || echo "skills/pipeline-laws/asking.md is missing"
+  [ -z "$bad" ] || { echo "names AskUserQuestion without a pointer to an existing asking.md:$bad"; return 1; }
+  [ -f "$rule" ]
+}
+
 @test "every quorum-map command the map skill and the stage steps name exists" {
   make_repo
   "$BIN/quorum-map" --map m init >/dev/null
