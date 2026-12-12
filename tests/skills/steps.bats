@@ -1209,3 +1209,16 @@ pr_step() { awk -v a="$1" -v b="$2" 'index($0, b) == 1 { f = 0 } index($0, a) ==
     || { echo "agents/pr-writer.md has no line reading proof-merge.md only when"; return 1; }
   if grep -n -F 'newest' "$w"; then echo "agents/pr-writer.md still says newest"; return 1; fi
 }
+
+@test "spec-and-eval inits SPECCING, a status quorum-state accepts" {
+  # Step 4.1 and the Redesign each init the task; any word after `init <RISK> ` counts, a placeholder included.
+  f="$REPO_ROOT/skills/spec-and-eval/steps.md"
+  n=$(grep -cE 'init <RISK> [^ `.,;)]+' "$f")
+  [ "$n" -ge 2 ] || { echo "steps.md has $n init <RISK> lines, not 2 or more"; return 1; }
+  words=$(grep -oE 'init <RISK> [^ `.,;)]+' "$f" | sed 's/.* //' | sort -u)
+  [ "$words" = SPECCING ] || { echo "steps.md inits: $words"; return 1; }
+  make_repo
+  "$BIN/quorum-state" --task t init LOW "$words"
+  [ "$("$BIN/quorum-state" --task t get status)" = SPECCING ] || { cleanup_repo; return 1; }
+  cleanup_repo
+}
