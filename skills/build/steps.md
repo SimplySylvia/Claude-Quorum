@@ -211,6 +211,7 @@ Then start `quorum:prover`:
 
 Report file: `.tasks/<slug>/proof-build.md`; check it with `quorum-report-check proof .tasks/<slug>/proof-build.md`,
 and show its `Result:` line and the path. If any row fails (its `| FAIL |` rows), say which, and offer to start the
-builder again with the failures.
+builder again with the failures. Once that builder is done, start `quorum:prover` again with the same prompt and
+Report file, and check the new `.tasks/<slug>/proof-build.md` as before, so the proof shows the retried build.
 
 The next steps are `/quorum:simplify-diff`, then `/quorum:review-loop`; for a MEDIUM or HIGH task the early blind test (`/quorum:blind-test`) comes first, between the two.

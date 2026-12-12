@@ -43,8 +43,9 @@ page's path. If the render fails, say so in one line and go on: it doesn't stop 
 
 ## 1. Check the status
 
-`quorum-state get status` must be `PLANNING` or `DRAFT-AWAITING-VISUAL-SIGNOFF`. For any other status, say what it
-is and which command comes next (see the `pipeline-laws` skill's stage map), then stop.
+`quorum-state get status` must be `PLANNING` or `DRAFT-AWAITING-VISUAL-SIGNOFF`. At `SPECCING` the spec isn't
+finished: say so, say that `/quorum:spec-and-eval <slug>` resumes it, and stop, writing nothing. For any other
+status, say what it is and which command comes next (see the `pipeline-laws` skill's stage map), then stop.
 
 ## 2. Mockup sign-off (UI tasks)
 
