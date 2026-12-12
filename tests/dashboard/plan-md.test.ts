@@ -847,6 +847,62 @@ test('panelKinds labels a kindless file other and lists kinds in chip order', ()
   ].join('\n') }))
   expect(odd.files.map(f => f.kinds)).toEqual([['other'], ['other'], ['client', 'frontend'], ['zeta'], ['zeta']])
   expect(odd.kinds).toEqual([{ kind: 'frontend', files: 1 }, { kind: 'client', files: 1 }, { kind: 'zeta', files: 2 }, { kind: 'other', files: 2 }])
+
+  // The new kinds sit in the chip order too: frontend, then tests, then scripts, whatever order the steps name them.
+  const plugin = md.panelKinds(visView({ plan: [
+    '## Steps',
+    '1. **A** — `bin/a` · requirements: 1',
+    '   - Kind: scripts',
+    '2. **B** — `tests/a.bats` · requirements: 1',
+    '   - Kind: tests',
+    '3. **C** — `web/a.tsx` · requirements: 1',
+    '   - Kind: frontend',
+    '',
+  ].join('\n') }))
+  expect(plugin.kinds.map(k => k.kind)).toEqual(['frontend', 'tests', 'scripts'])
+})
+
+test('kindSlots gives each kind its home slot or the first free slot in plan order', () => {
+  // One step per Kind: list, each with one file of its own.
+  const plan = (kinds: string[][], flow: string[] = []) => parsePlan([
+    '## Steps',
+    ...kinds.flatMap((k, i) => [`${i + 1}. **S${i + 1}** — \`lib/f${i + 1}.txt\` · requirements: 1`, ...(k.length > 0 ? [`   - Kind: ${k.join(', ')}`] : [])]),
+    ...(flow.length > 0 ? ['', '## Flow', ...flow] : []),
+    '',
+  ].join('\n'))
+  const slots = (kinds: string[][], flow: string[] = []) => md.kindSlots(plan(kinds, flow))
+
+  // Today's five kinds keep today's slots, so today's colours: frontend 1, backend 3, data 6, ci 5, docs 9.
+  expect(slots([['frontend'], ['backend'], ['data'], ['ci'], ['docs']]))
+    .toEqual([['frontend', 1], ['backend', 3], ['data', 6], ['ci', 5], ['docs', 9]])
+  // The new core kinds take their homes: tests 4, build 2, infra 7, changelog 8; the plugin kinds theirs when free.
+  expect(slots([['tests', 'build'], ['infra'], ['changelog']])).toEqual([['tests', 4], ['build', 2], ['infra', 7], ['changelog', 8]])
+  expect(slots([['skills'], ['scripts'], ['hooks'], ['agents']])).toEqual([['skills', 1], ['scripts', 3], ['hooks', 6], ['agents', 7]])
+  // A kind whose home an earlier kind holds takes the lowest slot no kind holds and no known kind of the plan calls
+  // home: skills skips 1 (frontend's) and 2 (build's, reserved though build comes later).
+  expect(slots([['frontend'], ['skills'], ['build']])).toEqual([['frontend', 1], ['skills', 3], ['build', 2]])
+  // An unknown kind does the same, and a mixed-case word is unknown.
+  expect(slots([['backend'], ['zeta'], ['frontend'], ['Tests']])).toEqual([['backend', 3], ['zeta', 2], ['frontend', 1], ['Tests', 4]])
+  // When only reserved homes are free, a kind takes the lowest free one; past ten kinds, slots repeat from 1.
+  const unknown = Array.from({ length: 8 }, (_, i) => [`u${i + 1}`])
+  expect(slots([['frontend'], ...unknown, ['skills'], ['docs']])).toEqual([
+    ['frontend', 1], ['u1', 2], ['u2', 3], ['u3', 4], ['u4', 5], ['u5', 6], ['u6', 7], ['u7', 8], ['u8', 10], ['skills', 9], ['docs', 1],
+  ])
+  const twelve = Array.from({ length: 12 }, (_, i) => [`k${i + 1}`])
+  expect(slots(twelve).map(([, n]) => n)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 1, 2])
+  // `other` and kindless steps and files take no slot and aren't counted.
+  expect(slots([['other'], [], ['data']])).toEqual([['data', 6]])
+  expect(slots([['other'], []])).toEqual([])
+  // A step without Kind: gives its files' kinds, and Flow kinds come after every step's kinds, kindless nodes
+  // left out.
+  const bare = parsePlan('## Steps\n1. **A** — `infra/main.tf`, `web/a.tsx` · requirements: 1\n')
+  expect(md.kindSlots(bare)).toEqual([['infra', 7], ['frontend', 1]])
+  expect(slots([['docs']], ['- mailer (client, new) -> api (backend, new): send', '- api -> inbox: delivers']))
+    .toEqual([['docs', 9], ['client', 1], ['backend', 3]])
+  // The same plan always gets the same slots.
+  const p = plan([['zeta'], ['skills'], ['frontend']])
+  expect(md.kindSlots(p)).toEqual(md.kindSlots(p))
+  expect(md.kindSlots(p)).toEqual([['zeta', 2], ['skills', 1], ['frontend', 3]])
 })
 
 test('waveSummary counts parallel steps and names each step\'s wave', () => {

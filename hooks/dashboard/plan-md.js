@@ -878,6 +878,30 @@ export function pathKinds(path, steps) {
   return union(steps.filter(s => s.files.some(f => f.path === path)).map(s => fileKinds(path, s)))
 }
 
+// Each known kind's home colour slot (plan.html's `.k-s<n>`): today's five keep today's colours, and a plugin kind
+// shares a core kind's home.
+const HOME_SLOT = new Map([['frontend', 1], ['build', 2], ['backend', 3], ['tests', 4], ['ci', 5], ['data', 6],
+  ['infra', 7], ['changelog', 8], ['docs', 9], ['skills', 1], ['scripts', 3], ['hooks', 6], ['agents', 7]])
+const SLOTS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+
+// Each kind of the plan but `other` and '' with its colour slot, in plan order (each step's kinds, then its files',
+// then the Flow nodes'). A known kind takes its home slot when no earlier kind holds it; a kind whose home is held,
+// and a kind the page doesn't know, take the lowest free slot that is no known kind's home in this plan, else the
+// lowest free slot; past ten kinds, slots repeat from 1.
+export function kindSlots(plan) {
+  const kinds = union([...plan.steps.flatMap(s => [s.kind, ...s.files.map(f => fileKinds(f.path, s))]),
+    plan.flow.nodes.map(n => n.kind)]).filter(k => k !== '' && k !== 'other')
+  const wanted = new Set(kinds.filter(k => HOME_SLOT.has(k)).map(k => HOME_SLOT.get(k)))
+  const held = new Set()
+  return kinds.map((k, i) => {
+    const home = HOME_SLOT.get(k)
+    const slot = home !== undefined && !held.has(home) ? home
+      : SLOTS.find(n => !held.has(n) && !wanted.has(n)) ?? SLOTS.find(n => !held.has(n)) ?? (i % 10) + 1
+    held.add(slot)
+    return [k, slot]
+  })
+}
+
 // A path's mark from files.tsv: its letter, `D −<removed>` for a delete with a line count, `?` for a path it doesn't
 // list, and '' without files.tsv.
 export function fileMark(path, files) {
@@ -952,11 +976,11 @@ export function fileCounts(v) {
   return { files: planned.length, added, edited, deleted, steps: v.plan.steps.length, recorded, line }
 }
 
-// The kinds every view lists first, in this order.
-const KIND_ORDER = ['frontend', 'backend', 'data', 'ci', 'docs']
+// The kinds every view lists first, in this order: the core kinds, then the plugin kinds.
+const KIND_ORDER = ['frontend', 'backend', 'data', 'tests', 'build', 'infra', 'ci', 'docs', 'changelog', 'agents', 'skills', 'hooks', 'scripts']
 
-// Each planned path with its kinds (`other` for none), and each kind present with its file count: the five first, then
-// the rest first-seen, then `other`, which a step's literal `Kind: other` joins.
+// Each planned path with its kinds (`other` for none), and each kind present with its file count: KIND_ORDER's first,
+// then the rest first-seen, then `other`, which a step's literal `Kind: other` joins.
 export function panelKinds(v) {
   const files = plannedFiles(v).map(f => {
     const kinds = pathKinds(f.path, v.plan.steps)

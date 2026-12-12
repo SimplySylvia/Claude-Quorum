@@ -4922,7 +4922,7 @@ PY
 @test "the nav is grouped why plan review detail with a kinds of work legend" {
   needs_chrome
   needs_node
-  # The demo: every section, with a ticket; kinds backend, docs and tests (k-other).
+  # The demo: every section, with a ticket; kinds backend, tests (k-other) and docs.
   use_demo
   render
   [ "$status" -eq 0 ]
@@ -4932,7 +4932,7 @@ PY
       ["#steps", "Steps", "list-checks"], ["#criteria", "Criteria → steps", "grid-3x3"]]],
     ["Review", [["#decide", "Decide", "circle-question-mark"], ["#risks", "Top risks", "triangle-alert"]]],
     ["Detail", [["#rest", "The rest of the plan", "file-text"], ["#history", "Plan history", "history"]]],
-    ["Kinds of work", [["backend", "server", "#56b6c2"], ["docs", "book", "#9aa4ae"], ["tests", "shapes", "#b0b7c3"]]]]' \
+    ["Kinds of work", [["backend", "server", "#56b6c2"], ["tests", "shapes", "#b0b7c3"], ["docs", "book", "#9aa4ae"]]]]' \
     '[["#step-1", "1", "kn k-backend", "#56b6c2", "Replace the legacy writer with an export command", [["kind k-backend", "server", "backend"]]],
       ["#step-2", "2", "kn k-backend", "#56b6c2", "Quote every field", [["kind k-backend", "server", "backend"]]],
       ["#step-3", "3", "kn k-other", "#b0b7c3", "Tests for quoting and the empty file", [["kind k-other", "shapes", "tests"]]],
@@ -6954,15 +6954,15 @@ PY
 @test "the file panel header has coloured stats a kind bar and icon filter chips" {
   needs_chrome
   needs_node
-  # The demo: 5 files, 1 new, 3 edited and 1 deleted, of backend, docs and tests (k-other) kinds.
+  # The demo: 5 files, 1 new, 3 edited and 1 deleted, of backend, tests (k-other) and docs kinds.
   use_demo
   render
   [ "$status" -eq 0 ]
   probe "$FILES_JS" > "$BATS_TEST_TMPDIR/p.json"
   probe_py "$BATS_TEST_TMPDIR/p.json" '{"count": "5 files", "stats": "1 new 3 edited 1 deleted",
     "bs": [["st-new", "1", "#8fe39a"], ["st-edit", "3", "#9cc3ff"], ["st-del", "1", "#ff8a80"]],
-    "segs": [["k-backend", 3], ["k-docs", 1], ["k-other", 1]],
-    "chips": [["backend", "server", "k-backend"], ["docs", "book", "k-docs"], ["tests", "shapes", "k-other"]],
+    "segs": [["k-backend", 3], ["k-other", 1], ["k-docs", 1]],
+    "chips": [["backend", "server", "k-backend"], ["tests", "shapes", "k-other"], ["docs", "book", "k-docs"]],
     "dirs": [["app/ 3", "3", [" files"]], ["tests/ 1", "1", [" file"]]]}' <<< "$FILES_CHECK"
   # The visuals fixture: six kinds, a file of two kinds counted under each, and the merged .github/workflows/ folder.
   use_visuals
@@ -7046,8 +7046,8 @@ PY
   probe "$FILES_JS" > "$BATS_TEST_TMPDIR/p.json"
   probe_py "$BATS_TEST_TMPDIR/p.json" '{"count": "5 files", "stats": "1 new 3 edited 1 deleted",
     "bs": [["st-new", "1", "#8fe39a"], ["st-edit", "3", "#9cc3ff"], ["st-del", "1", "#ff8a80"]],
-    "segs": [["k-backend", 3], ["k-docs", 1], ["k-other", 1]],
-    "chips": [["backend", "server", "k-backend"], ["docs", "book", "k-docs"], ["tests", "shapes", "k-other"]],
+    "segs": [["k-backend", 3], ["k-other", 1], ["k-docs", 1]],
+    "chips": [["backend", "server", "k-backend"], ["tests", "shapes", "k-other"], ["docs", "book", "k-docs"]],
     "files": [
       ["export_cli.py", false, "none", [["k-backend", "server", "backend"]], ["+40", "−0"], ["new", "new"], null, [["S1", "S1, step 1", "#step-1", "k-backend"]]],
       ["legacy_csv.py", true, "line-through", [["k-backend", "server", "backend"]], ["+0", "−12"], ["delete", "del"], null, [["S1", "S1, step 1", "#step-1", "k-backend"]]],
