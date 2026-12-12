@@ -522,28 +522,109 @@ test('planWaves puts each step in the earliest wave its dependencies and files a
   expect(md.planWaves([])).toEqual([])
 })
 
-test('fileKinds takes a step Kind first and falls back to the first matching path rule', () => {
-  const files = (paths: string[]) => paths.map(path => ({ path, deleted: false }))
+test("fileKinds picks a file's kinds from its step's Kind list", () => {
+  const step = (kind: string[], paths: string[]) => ({ kind, files: paths.map(path => ({ path, deleted: false })) })
   const kind = ['data', 'ci']
-  const got = md.fileKinds('web/a.tsx', { kind })
+  const got = md.fileKinds('web/a.tsx', { kind, files: [] })
   expect(got).toEqual(['data', 'ci'])
   expect(got).not.toBe(kind)
-  expect(md.fileKinds('web/a.tsx', { kind: [] })).toEqual(['frontend'])
+  expect(md.fileKinds('web/a.tsx', { kind: [], files: [] })).toEqual(['frontend'])
+
+  // A Kind: docs step's changelog.d/ and tests/ files stay docs.
+  const docs = step(['docs'], ['changelog.d/x.md', 'tests/a.bats'])
+  expect(md.fileKinds('changelog.d/x.md', docs)).toEqual(['docs'])
+  expect(md.fileKinds('tests/a.bats', docs)).toEqual(['docs'])
+  // A file's folder or name picks among the listed kinds; an unmatched file takes the kinds no other file claimed.
+  const sd = step(['skills', 'docs'], ['skills/plan/SKILL.md', 'README.md'])
+  expect(md.fileKinds('skills/plan/SKILL.md', sd)).toEqual(['skills'])
+  expect(md.fileKinds('README.md', sd)).toEqual(['docs'])
+  expect(md.fileKinds('agents/planner.md', step(['agents', 'docs'], ['agents/planner.md', 'README.md']))).toEqual(['agents'])
+  const hst = step(['hooks', 'scripts', 'tests'], ['hooks/a.sh', 'bin/x', 'libexec/y', 'tests/a.bats'])
+  expect(['hooks/a.sh', 'bin/x', 'libexec/y', 'tests/a.bats'].map(p => md.fileKinds(p, hst)))
+    .toEqual([['hooks'], ['scripts'], ['scripts'], ['tests']])
+  // When every listed kind went to another file, the unmatched file takes the whole list.
+  const ic = step(['infra', 'ci'], ['Dockerfile', '.gitlab-ci.yml', 'notes.txt'])
+  expect(['Dockerfile', '.gitlab-ci.yml', 'notes.txt'].map(p => md.fileKinds(p, ic))).toEqual([['infra'], ['ci'], ['infra', 'ci']])
+  // Today's path rules don't run in a Kind: step, so an old plan's files each take the whole list.
+  const fd = step(['frontend', 'docs'], ['web/a.tsx', 'README.md'])
+  expect(['web/a.tsx', 'README.md'].map(p => md.fileKinds(p, fd))).toEqual([['frontend', 'docs'], ['frontend', 'docs']])
+  // templates/ is infra at any depth; modules/ only as the first folder, as are the plugin folders.
+  expect(md.fileKinds('chart/templates/dep.yaml', step(['infra', 'docs'], ['chart/templates/dep.yaml', 'README.md']))).toEqual(['infra'])
+  expect(md.fileKinds('modules/vpc/main.go', step(['infra', 'backend'], ['modules/vpc/main.go', 'server/a.js']))).toEqual(['infra'])
+  expect(md.fileKinds('tests/hooks/x.bats', step(['hooks', 'tests'], ['hooks/a.sh', 'tests/hooks/x.bats']))).toEqual(['tests'])
+  expect(md.fileKinds('lib/modules/a.ts', step(['infra', 'docs'], ['lib/modules/a.ts', 'README.md']))).toEqual(['infra', 'docs'])
+  // A file that matches two listed kinds takes both, in the list's order.
+  expect(md.fileKinds('skills/plan/templates/plan.html', step(['infra', 'skills'], ['skills/plan/templates/plan.html'])))
+    .toEqual(['infra', 'skills'])
+  // Backslashes read as `/`.
+  expect(md.fileKinds('skills\\plan\\SKILL.md', step(['skills', 'docs'], ['skills\\plan\\SKILL.md', 'README.md']))).toEqual(['skills'])
+})
+
+test('fileKinds without a Kind reads stack-specific names first', () => {
+  const files = (paths: string[]) => paths.map(path => ({ path, deleted: false }))
   expect(md.fileKinds('web/a.tsx', null)).toEqual(['frontend'])
-  expect(md.fileKinds('.github/x.md')).toEqual(['ci'])
-  expect(md.fileKinds('web/README.md')).toEqual(['docs'])
-  expect(md.fileKinds('web/docs/a.png')).toEqual(['docs'])
-  expect(md.fileKinds('server/db/a.js')).toEqual(['data'])
-  expect(md.fileKinds('server/queries/x.js')).toEqual(['data'])
-  expect(md.fileKinds('server/a.js')).toEqual(['backend'])
-  expect(md.fileKinds('server\\a.js')).toEqual(['backend'])
-  expect(md.fileKinds('web/a.tsx')).toEqual(['frontend'])
-  expect(md.fileKinds('shared/a.ts')).toEqual(['frontend', 'backend'])
-  expect(md.fileKinds('lib/a.ts')).toEqual([])
+  const rows: [string, string[]][] = [
+    ['.github/x.md', ['ci']],
+    ['web/README.md', ['docs']],
+    ['web/docs/a.png', ['docs']],
+    ['server/db/a.js', ['data']],
+    ['server/queries/x.js', ['data']],
+    ['server/a.js', ['backend']],
+    ['server\\a.js', ['backend']],
+    ['web/a.tsx', ['frontend']],
+    ['shared/a.ts', ['frontend', 'backend']],
+    ['lib/a.ts', []],
+    ['main.tf', ['infra']],
+    ['infra\\main.tf', ['infra']],
+    ['x.tf.json', ['infra']],
+    ['x.tofu', ['infra']],
+    ['.terraform.lock.hcl', ['infra']],
+    ['deploy/Chart.yaml', ['infra']],
+    ['k8s/kustomization.yml', ['infra']],
+    ['Dockerfile', ['infra']],
+    ['api.Dockerfile', ['infra']],
+    ['compose.yaml', ['infra']],
+    ['docker-compose.yml', ['infra']],
+    ['cdk.json', ['infra']],
+    ['Pulumi.yaml', ['infra']],
+    ['Pulumi.dev.yaml', ['infra']],
+    ['tests/Dockerfile', ['infra']],
+    ['Jenkinsfile', ['ci']],
+    ['.gitlab-ci.yml', ['ci']],
+    ['azure-pipelines.yml', ['ci']],
+    ['.circleci/config.yml', ['ci']],
+    ['.buildkite/pipeline.yml', ['ci']],
+    ['.github/workflows/a.yml', ['ci']],
+    ['package.json', ['build']],
+    ['web/package.json', ['build']],
+    ['Cargo.lock', ['build']],
+    ['go.mod', ['build']],
+    ['pyproject.toml', ['build']],
+    ['settings.gradle.kts', ['build']],
+    ['pubspec.yaml', ['build']],
+    ['tests/a.bats', ['tests']],
+    ['tests/README.md', ['tests']],
+    ['web/a.test.tsx', ['tests']],
+    ['server/a.spec.ts', ['tests']],
+    ['pkg/a_test.go', ['tests']],
+    ['src/test_a.py', ['tests']],
+    ['web/__tests__/a.js', ['tests']],
+    ['e2e/login.ts', ['tests']],
+    ['changelog.d/x.md', ['changelog']],
+    ['CHANGELOG.md', ['changelog']],
+    ['docs/changelog.d/x.md', ['docs']],
+    ['skills/plan/SKILL.md', ['docs']],
+    ['hooks/a.sh', []],
+    ['bin/quorum-x', []],
+    ['chart/templates/dep.yaml', []],
+    ['modules/vpc/main.go', []],
+  ]
+  for (const [path, want] of rows) expect([path, md.fileKinds(path)]).toEqual([path, want])
 
   expect(md.stepKinds({ kind: ['ci'], files: files(['web/a.tsx']) })).toEqual(['ci'])
   expect(md.stepKinds({ kind: [], files: files(['server/a.js', 'web/a.tsx', 'shared/a.ts', 'lib/a.ts']) }))
     .toEqual(['backend', 'frontend'])
+  expect(md.stepKinds({ kind: [], files: files(['main.tf', 'tests/a.bats', 'web/a.tsx']) })).toEqual(['infra', 'tests', 'frontend'])
   const steps = [
     { kind: [], files: files(['web/a.tsx']) },
     { kind: ['data', 'frontend'], files: files(['web/a.tsx', 'server/a.js']) },

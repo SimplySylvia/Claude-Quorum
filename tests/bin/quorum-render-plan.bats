@@ -3497,12 +3497,12 @@ need("fourth risk" not in risks.text(), "a fourth risk was drawn")
 p = panel()
 need((count(p), stats(p)) == ("8 files", "3 new 2 edited 2 deleted"), "panel counts %r" % [count(p), stats(p)])
 got = [(path, r["kinds"], r["badge"], r["from"], r["est"], r["gone"], [a for a, _, _ in r["steps"]]) for path, r in files_of(tree_rows(p)).items()]
-bt = ["backend", "tests"]
-want = [("app/columns.py", ["backend"], "renamed", "from app/cols.py", "", False, ["S3"]),
-        ("app/legacy.py", bt, "del", "", "+0 −12", True, ["S2"]), ("app/report.py", bt, "edit", "", "", False, ["S1", "S2"]),
-        ("app/routes.py", ["backend"], "new", "", "", False, ["S1"]), ("assets/logo.png", bt, "del", "", "", True, ["S2"]),
-        ("docs/export.md", ["docs"], "new", "", "", False, ["S4"]), ("docs/unlisted.md", bt, "", "", "", False, ["S2"]),
-        ("tests/test_report.py", bt, "new", "", "", False, ["S2"])]
+b = ["backend"]
+want = [("app/columns.py", b, "renamed", "from app/cols.py", "", False, ["S3"]),
+        ("app/legacy.py", b, "del", "", "+0 −12", True, ["S2"]), ("app/report.py", b, "edit", "", "", False, ["S1", "S2"]),
+        ("app/routes.py", b, "new", "", "", False, ["S1"]), ("assets/logo.png", b, "del", "", "", True, ["S2"]),
+        ("docs/export.md", ["docs"], "new", "", "", False, ["S4"]), ("docs/unlisted.md", b, "", "", "", False, ["S2"]),
+        ("tests/test_report.py", ["tests"], "new", "", "", False, ["S2"])]
 need(got == want, "panel rows %r" % got)
 rest = byid("rest")
 sub = {}
