@@ -19,7 +19,7 @@ stops only where you must decide.
 | It stops for | When |
 |---|---|
 | Why the change is wanted | At the spec, only when the request doesn't say |
-| One proposal: the slug, risk tier, research, docs for a new feature, and for LOW the fast path | At the spec, together with any open design questions. A follow-up round comes only if your answers open new questions |
+| The spec proposal: it lists the choices it decided, such as the slug, and asks each open choice as its own question, up to four at a time. The risk tier is always asked, and where the fast path may apply, the tier question offers LOW with the fast path as its own option | At the spec, together with any open design questions. A later round comes for choices left over, or for questions that your answers open |
 | The reviewer and helper models | At the spec, the first time in a repo only. `--models` asks again. Why: [Models](how-it-works.md#models); settings: [Choosing models](reference.md#choosing-models) |
 | The research sub-questions | With `--deep-research`, before the researchers start |
 | Mockup sign-off | UI tasks, before planning, always |
@@ -29,7 +29,7 @@ stops only where you must decide.
 | Your review | MEDIUM and HIGH tasks stop at `AWAITING-HUMAN`, and your review comes before the end gate |
 | The end gate: merge locally, draft a PR, or stop | At the end of a task with no PR. Always asked, also with `--yes` |
 
-With `--yes`, it accepts the proposal, the research sub-questions, and a plan with no `[IMPORTANT]` finding left.
+With `--yes`, it takes the spec choices it lists, the research sub-questions, and a plan with no `[IMPORTANT]` finding left.
 It still asks about a HIGH tier, a HIGH plan, a ticket's requirements, and a failed ticket save.
 
 It never pushes or opens a PR. It ends at the end gate, one question: merge the task into the local default branch,
