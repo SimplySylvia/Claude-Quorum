@@ -1360,7 +1360,7 @@ export const register: Register = (on, options) => {
     const reviewText = r && columns >= 110 ? `${r.id}: ${reviewProgress(r)}` : ''
     // During a run: its words in Next's place while it goes or waits, and `run stopped` beside a Next once it stopped.
     const marker = await read($, run)
-    const view = marker ? runView(marker, t.status, t.risk, runTurn) : null
+    const view = marker ? runView(marker, t.status, t.risk, runTurn, t.isFast) : null
     const isStopped = view?.state === 'stopped'
     const words = view ? runForms(view, columns, problem !== '') : null
     // A stopped run's Next continues it with the flags it was started with. /quorum:run doesn't continue a halted
@@ -2455,7 +2455,7 @@ export const register: Register = (on, options) => {
     const command = nextCommand(next)
     // During a run: the Run card's rows, and the color its state has on the band.
     const marker = await read($, run)
-    const view = marker ? runView(marker, t.status, t.risk, runTurn) : null
+    const view = marker ? runView(marker, t.status, t.risk, runTurn, t.isFast) : null
     const runRows = marker && view ? runCardRows(marker, view) : []
     const runColor = view?.state === 'waiting' || view?.reason === 'aborted' ? 'warning' : view?.state === 'stopped' ? 'error' : 'claude'
     // The Now card's last row. A run that goes or waits has no Next: lines say so in its place. A stopped run's Next

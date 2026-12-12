@@ -7165,6 +7165,45 @@ test("the run's next stop comes from the status, the risk, --until and --yes", (
   }
 })
 
+test('a run at SPECCING stops at the end of spec with --until spec, else as at PLANNING', () => {
+  // rd.md requirement 6: `end of spec` under --until spec; on the fast path, the stop at BUILDING; else the stop at
+  // PLANNING. The spec has no gate of its own.
+  const same = (word: string) => ({ long: word, short: word })
+  const LAST = { long: 'PR drafted, then your review', short: 'your review' }
+
+  for (const isFast of [false, true]) {
+    for (const isYes of [false, true]) {
+      for (const risk of ['LOW', 'MEDIUM', 'HIGH']) expect(nextStop('SPECCING', risk, 'spec', isYes, isFast)).toEqual(same('end of spec'))
+    }
+  }
+
+  // Not fast: as at PLANNING, so plan approval unless --yes skips it, and HIGH always asks it.
+  expect(nextStop('SPECCING', 'MEDIUM', '', false)).toEqual(same('plan approval'))
+  expect(nextStop('SPECCING', 'LOW', '', false)).toEqual(same('plan approval'))
+  expect(nextStop('SPECCING', 'LOW', '', true)).toEqual(same('PR drafted'))
+  expect(nextStop('SPECCING', 'LOW', 'plan', true)).toEqual(same('end of plan'))
+  expect(nextStop('SPECCING', 'MEDIUM', 'build', true)).toEqual(same('end of build'))
+  expect(nextStop('SPECCING', 'HIGH', '', true)).toEqual(same('plan approval'))
+  expect(nextStop('SPECCING', 'HIGH', 'review', true)).toEqual(same('plan approval'))
+
+  // The fast path has no plan: as at BUILDING, with or without --yes, and never plan approval.
+  for (const isYes of [false, true]) {
+    expect(nextStop('SPECCING', 'LOW', '', isYes, true)).toEqual(same('PR drafted'))
+    expect(nextStop('SPECCING', 'LOW', 'build', isYes, true)).toEqual(same('end of build'))
+    expect(nextStop('SPECCING', 'LOW', 'review', isYes, true)).toEqual(same('end of review'))
+    expect(nextStop('SPECCING', 'MEDIUM', '', isYes, true)).toEqual(LAST)
+    for (const until of ['', 'plan', 'build', 'review', 'blind', 'pr'] as const) {
+      for (const risk of ['LOW', 'MEDIUM']) {
+        const stop = nextStop('SPECCING', risk, until, isYes, true)
+        expect(stop).toEqual(nextStop('BUILDING', risk, until, isYes))
+        expect(stop?.long).not.toBe('plan approval')
+      }
+    }
+  }
+
+  expect(gateNow('SPECCING')).toBe('')
+})
+
 test('merged: nextStop is null', () => {
   for (const until of ['', 'spec', 'plan', 'build', 'review', 'blind', 'pr'] as const) {
     for (const isYes of [false, true]) {
@@ -9596,6 +9635,33 @@ test('during a run the Now card draws no Next, and says the run goes on by itsel
   expect(n.filled).toBe('/quorum:build ')
   expect(n.lines).toEqual([])
   expect(n.task).toBe(taskInRun)
+})
+
+test('a fast run at SPECCING names the build\'s stop on the band and the Now card', async ($, on) => {
+  // A LOW task on the fast path, its spec being written, beside a going run with no flags. The fast path has no
+  // plan, so the run's next stop is the one it has at BUILDING, never plan approval.
+  const fastLow = (status: string) => calm(status).replace('risk: MEDIUM', 'risk: LOW\nfast: true')
+  const files: Record<string, string> = { ...inRun('SPECCING'), [STATE_MD]: fastLow('SPECCING') }
+  runWorld(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  const drawn = async () => {
+    const band = await $.ui.mount(bandAt(120))
+    const words = (await runWords(band)).map(x => x.text)
+    await band.unmount()
+    const pane = await $.ui.mount(paneAt(44))
+    const lines = (await pane.findAll({ type: 'Box' })).filter(b => /^now-run:\d+$/.test(b.key ?? '')).map(b => b.text)
+    await pane.unmount()
+    return { words, stop: lines.filter(l => l.startsWith('next stop:')) }
+  }
+
+  const atSpec = await drawn()
+  expect(atSpec.words).toHaveLength(1)
+  expect(atSpec.stop).toHaveLength(1)
+  for (const text of [...atSpec.words, ...atSpec.stop]) expect(text).not.toContain('plan approval')
+
+  await reload($, files, { ...inRun('BUILDING'), [STATE_MD]: fastLow('BUILDING') })
+  expect(atSpec).toEqual(await drawn())
+  expect(atSpec).toEqual({ words: ['autopilot · next stop: PR drafted'], stop: ['next stop: PR drafted'] })
 })
 
 test('no state of the run is told by color alone', async ($, on) => {
