@@ -32,6 +32,14 @@ teardown() { cleanup_repo; }
   [ "$output" = "DRAFT-AWAITING-VISUAL-SIGNOFF" ]
 }
 
+@test "init and set status take SPECCING" {
+  "$BIN/quorum-state" --task demo init HIGH SPECCING
+  run "$BIN/quorum-state" get status; [ "$output" = "SPECCING" ]
+  "$BIN/quorum-state" set status PLANNING
+  "$BIN/quorum-state" set status SPECCING
+  run "$BIN/quorum-state" get status; [ "$output" = "SPECCING" ]
+}
+
 @test "a task can start in PLANNING and record its plan rounds and approval" {
   "$BIN/quorum-state" --task demo init MEDIUM PLANNING
   run "$BIN/quorum-state" get status;        [ "$output" = "PLANNING" ]
@@ -567,6 +575,7 @@ holder() {
 
 @test "busy: not busy for other statuses, a task not started, a task in a worktree, a kind review folder and a folder with no state.md" {
   # Started tasks in each status that is not a busy one.
+  holder speccing SPECCING
   holder planning PLANNING
   holder converged CONVERGED
   holder ready READY
