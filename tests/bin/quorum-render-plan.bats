@@ -90,6 +90,43 @@ open(path, "w", encoding="utf-8").write(new)
 PY
 }
 
+# kind_step N TITLE FILES KIND: step N of a Steps section, titled TITLE, on FILES (as the step line writes them), for
+# requirement 1, with no dependency, and a `Kind: KIND` line unless KIND is empty.
+kind_step() {
+  printf '%s. **%s** — %s · requirements: 1\n   - Why: %s.\n   - Depends on: none\n   - Commit: %s\n' "$1" "$2" "$3" "$2" "$2"
+  [ -z "$4" ] || printf '   - Kind: %s\n' "$4"
+}
+
+# swap_steps STEPS: put STEPS in place of the task plan's Steps section, up to its Tests heading, as use_wave_of_four
+# does.
+swap_steps() {
+  python3 - "$T/plan.md" "$1" <<'PY'
+import re, sys
+path, steps = sys.argv[1], sys.argv[2]
+plan = open(path, encoding="utf-8").read()
+new, k = re.subn(r"## Steps\n.*?\n## Tests\n", lambda m: "## Steps\n" + steps.rstrip("\n") + "\n\n## Tests\n", plan, flags=re.S)
+assert k == 1
+open(path, "w", encoding="utf-8").write(new)
+PY
+}
+
+# use_visuals_new_kinds: the visuals fixture whose step 4 also holds tests/export.test.js and ui/widget.txt, under
+# `Kind: docs, ci, tests, widgets`: its CI file is ci, its test file tests (slot 4), and its other two files docs and
+# widgets, a kind the page doesn't know. It adds files and kinds but no step, so the matrix keeps its four step columns.
+use_visuals_new_kinds() {
+  use_visuals
+  python3 - "$T/plan.md" <<'PY'
+import sys
+path = sys.argv[1]
+plan = open(path, encoding="utf-8").read()
+for old, new in (("`.github/workflows/ci.yml` · requirements: 4", "`.github/workflows/ci.yml`, `tests/export.test.js`, `ui/widget.txt` · requirements: 4"),
+                 ("   - Commit: Document the export\n", "   - Commit: Document the export\n   - Kind: docs, ci, tests, widgets\n")):
+    assert plan.count(old) == 1, old
+    plan = plan.replace(old, new)
+open(path, "w", encoding="utf-8").write(plan)
+PY
+}
+
 # COLLIDING_FLOW: a Flow whose pills collide where they first land: `one` and `two` on flat parallel arrows 20 px
 # apart, the two `d -> c` back edges on one channel, and the two self edges of `z`, a part with no other edge, on one
 # channel.
@@ -1840,6 +1877,34 @@ need([e for e in doc.all("svg") if e.attrs.get("id") == "flow-chart"], "the Flow
 PY
 }
 
+@test "each kind has its own icon and an unknown kind the sparkle" {
+  needs_chrome
+  use_visuals
+  local steps="" n=0 k
+  for k in frontend backend data tests build infra ci docs changelog agents skills hooks scripts widgets; do
+    n=$((n + 1))
+    steps="$steps$(kind_step "$n" "Build the $k part" "\`src/$k.txt\`" "$k")"$'\n'
+  done
+  swap_steps "$steps$(kind_step 15 'Build the shared part' '`lib/a.ts`' '')"
+  render
+  [ "$status" -eq 0 ]
+  dump_dom "$PAGE"
+  dom_py "$DOM" <<'PY'
+# rd.md requirement 4: each kind's Lucide icon, sparkle for a kind the page doesn't know (widgets), and shapes for a
+# kindless step, whose chip reads other.
+want = [("frontend", "monitor"), ("backend", "server"), ("data", "database"), ("tests", "flask-conical"), ("build", "package"),
+        ("infra", "cloud"), ("ci", "zap"), ("docs", "book"), ("changelog", "history"), ("agents", "bot"), ("skills", "workflow"),
+        ("hooks", "anchor"), ("scripts", "code"), ("widgets", "sparkle"), ("other", "shapes")]
+got = []
+for d in steps():
+    chips = [s for s in d.elkids()[0].all("span") if {"kind", "tag"} <= set((s.attrs.get("class") or "").split())]
+    for c in chips:
+        icons = [i.attrs["data-icon"] for i in c.all("span") if "data-icon" in i.attrs]
+        got.append((norm(c.text()), icons[0] if len(icons) == 1 else icons))
+need(got == want, "the step chips' kinds and icons %r" % got)
+PY
+}
+
 @test "the build waves chart draws a band per wave and a summary line" {
   needs_chrome
   use_visuals
@@ -2289,7 +2354,7 @@ PY
 @test "filter chips folders and step chips work from the keyboard with visible focus" {
   needs_chrome
   needs_node
-  use_visuals
+  use_visuals_new_kinds
   render
   [ "$status" -eq 0 ]
   run live keys
@@ -2304,7 +2369,7 @@ PY
 @test "under forced colours, light or dark, every chart colour comes from the system palette" {
   needs_chrome
   needs_node
-  use_visuals
+  use_visuals_new_kinds
   render
   [ "$status" -eq 0 ]
   run live forced
@@ -4256,7 +4321,9 @@ if (mode === 'tab') {
     if (row.tag !== 'tr' || row.outline === 'none') fails.push(`Enter on the R link of a group row focuses ${row.tag}#${row.id} with outline ${row.outline}`)
     else if (row.clip !== null) fails.push(`the focus ring of ${row.id} is clipped by ${row.clip}`)
     const reach = await js(`qCtl.map(c => ({ name: c.textContent.trim(), seen: qSeen.has(c), outline: qSeen.get(c) ?? '', w: c.getBoundingClientRect().width, h: c.getBoundingClientRect().height }))`)
-    if (reach.length !== 23) fails.push(`want All and 6 kind chips, 8 folders and 8 step chips in the panel, found ${reach.length} controls`)
+    // use_visuals_new_kinds' plan: its ten files in ten folders, of today's six kinds and tests and widgets.
+    if (reach.length !== 29) fails.push(`want All and 8 kind chips, 10 folders and 10 step chips in the panel, found ${reach.length} controls`)
+    for (const k of ['tests', 'widgets']) if (!reach.some(c => c.name === k)) fails.push(`the panel has no ${k} chip`)
     for (const c of reach) {
       if (!c.seen) fails.push(`Tab never reaches ${c.name}`)
       else if (c.outline === 'none' || c.outline === '') fails.push(`${c.name} has no focus outline`)
@@ -4275,6 +4342,15 @@ if (mode === 'tab') {
     await js(`qChip('All').focus(); 0`)
     await enter()
     if (await pressedOf('data') !== 'false' || await pressedOf('All') !== 'true') fails.push(`Enter on All leaves data ${await pressedOf('data')} and All ${await pressedOf('All')}`)
+    // The new kinds' chips, tests (slot 4) and widgets (a kind the page doesn't know), toggle the same way.
+    for (const k of ['tests', 'widgets']) {
+      if (!(await js(`qChip(${JSON.stringify(k)}) !== undefined`))) continue
+      await js(`qChip(${JSON.stringify(k)}).focus(); 0`)
+      await enter()
+      if (await pressedOf(k) !== 'true') fails.push(`Enter on the ${k} chip leaves it unpressed`)
+      await key(' ', 'Space', 32, ' ')
+      if (await pressedOf(k) !== 'false') fails.push(`Space on the pressed ${k} chip leaves it pressed`)
+    }
     const folder = `document.querySelector('#file-panel li.folder > button')`
     const folderState = () => js(`(() => { const b = ${folder}; return b.getAttribute('aria-expanded') + ' ' + document.getElementById(b.getAttribute('aria-controls')).hidden })()`)
     await js(`${folder}.focus(); 0`)
@@ -4309,8 +4385,16 @@ if (mode === 'tab') {
   // under CanvasText strokes in one of the two palettes.
   await size(1280, 800)
   await go()
+  // use_visuals_new_kinds' plan: the panel has a tests and a widgets chip, and no kind icon keeps a slot colour.
+  const chipKinds = await js(`[...document.querySelectorAll('#file-panel .chips button .kind')].map(c => c.textContent.trim())`)
+  for (const k of ['tests', 'widgets']) if (!chipKinds.includes(k)) fails.push(`the panel has no ${k} chip, only ${chipKinds.join(', ')}`)
+  const SLOTS = ['#c58af9', '#7aa2f7', '#56b6c2', '#7ee787', '#e8b04b', '#f78c6c', '#ff7eb6', '#d4b483', '#9aa4ae', '#c3e88d']
+    .map(x => `rgb(${[1, 3, 5].map(i => parseInt(x.slice(i, i + 2), 16)).join(', ')})`)
   for (const scheme of ['light', 'dark']) {
     await send('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }, { name: 'prefers-color-scheme', value: scheme }] })
+    const kept = await js(`[...document.querySelectorAll('.kind [data-icon]')].map(i => [i.closest('.kind').textContent.trim(), getComputedStyle(i).color])`)
+    if (kept.length === 0) fails.push(`${scheme}: no kind icon to check`)
+    for (const [kind, colour] of kept.filter(([, c]) => SLOTS.includes(c)).slice(0, 6)) fails.push(`${scheme}: the ${kind} icon keeps the slot colour ${colour}`)
     const r = await js(`(() => {
       const probe = document.createElement('div')
       probe.style.cssText = 'forced-color-adjust: none; background-color: Canvas; color: CanvasText'
@@ -5403,6 +5487,184 @@ PY
      ["Export row: one row of the export, with its columns", "side-shared", "", "Export row:", "#a3aab3", []],
      ["Retries (ops): three, a minute apart", "side-other", "", "Retries (ops):", "#a3aab3", []],
      ["Rate limit: one export a minute per person", "side-other", "", "Rate limit:", "#a3aab3", []]]]' <<< "$CONTRACT_CHECK"
+}
+
+@test "the contract card takes frontend's and backend's home slots when the plan has neither" {
+  needs_chrome
+  needs_node
+  use_visuals
+  # The plan's only kind is skills, whose home is frontend's slot 1; without files.tsv no file names a step it drops.
+  rm "$T/files.tsv"
+  swap_steps "$(kind_step 1 'Write the export skill' '`skills/export/SKILL.md`' skills)"
+  swap_flow '- planner (skills, new, step 1) -> runner (skills, new, step 1): hands off'
+  render
+  [ "$status" -eq 0 ]
+  probe "$CONTRACT_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" '["POST /export", "POST", "k-s1", "k-s3",
+    [["Request: the filters the form holds", "side-frontend", "k-s1", "Request:", "#c58af9", []],
+     ["Job: the job id and its status", "side-backend", "k-s3", "Job:", "#56b6c2", []],
+     ["Export row: one row of the export, with its columns", "side-shared", "", "Export row:", "#a3aab3", []],
+     ["Rate limit: one export a minute per person", "side-other", "", "Rate limit:", "#a3aab3", []]]]' <<< "$CONTRACT_CHECK"
+}
+
+# MOVED_JS: each place the page colours a kind, as [place, kind, colour] in `recs`: every kind chip's and icon's
+# colour (kindLabel's text and icon, kindIcon's icon, the legends' icons), each step's stripe or --kbar blend, each
+# chart box's edge and stripe or its gradient's stops, each How it works lane's stripe and name, the file panel's step
+# chips, bar and filter chips, the nav's step numbers, each matrix header's border and each built cell's pill, and the
+# contract card's verb chip and side labels; each built matrix cell's tint by its column's first kind in `tints`; a
+# place whose kinds and colours don't pair one to one in `odd`; the contract card's and endpoint row's classes and the
+# band's colours. A place's kind is the name it shows, or its step's kinds (from the step card's chips), or for a How
+# it works box the kind its Flow line gives that part.
+MOVED_JS="$PROBE_JS"$'\n'$(cat <<'JS'
+const recs = [], tints = [], odd = []
+const css = (e, p, pseudo) => getComputedStyle(e, pseudo)[p]
+const cols = v => [...(v || '').matchAll(/rgba?\([^)]*\)/g)].map(m => m[0]).filter((c, i, a) => i === 0 || a[i - 1] !== c)
+const add = (place, kinds, colours) => {
+  if (kinds === undefined || colours.length !== kinds.length) odd.push(`${place}: kinds ${kinds}, colours ${colours.join(' ')}`)
+  else kinds.forEach((k, i) => recs.push([place, k, colours[i]]))
+}
+const stepKinds = new Map([...document.querySelectorAll('details.step')].map(d => [d.id.slice(5), [...d.querySelectorAll(':scope > summary span.kind.tag')].map(tx)]))
+const card = e => e.closest('.chart-card')
+const where = e => e.closest('#file-panel .chips') ? 'filter chip' : e.closest('#file-panel') ? 'file row' : e.closest('nav .sub') ? 'nav step'
+  : e.closest('nav') ? 'nav kinds' : e.closest('.matrix') ? 'matrix header' : e.closest('details.step > summary') ? 'step chip'
+  : e.closest('details.step') ? 'step body' : card(e)?.querySelector('#flow-chart') ? 'flow legend' : card(e)?.querySelector('#waves-chart') ? 'waves legend' : 'elsewhere'
+for (const e of document.querySelectorAll('span.kind, li.kind')) {
+  const i = e.querySelector(':scope > [data-icon]')
+  add(where(e) + ' icon', [tx(e).toLowerCase()], i === null ? [] : [css(i, 'color')])
+  if (e.matches('.tag, .matrix th.sc .kind')) add(where(e) + ' text', [tx(e).toLowerCase()], [css(e, 'color')])
+}
+for (const d of document.querySelectorAll('details.step')) {
+  const img = css(d, 'backgroundImage', '::before')
+  add(img === 'none' ? 'step stripe' : 'step --kbar', stepKinds.get(d.id.slice(5)), img === 'none' ? [css(d, 'backgroundColor', '::before')] : cols(img))
+}
+const paint = (place, g, kinds) => {
+  const ref = g.style.getPropertyValue('--paint').match(/#([^)"']+)/)
+  if (ref !== null) return add(place + ' gradient', kinds, cols([...document.getElementById(ref[1]).querySelectorAll('stop')].map(s => css(s, 'stopColor')).join(' ')))
+  add(place + ' box', kinds, [css(g.querySelector(':scope > rect.box'), 'stroke')])
+  add(place + ' stripe', kinds, [css(g.querySelector(':scope > rect.stripe'), 'fill')])
+}
+for (const g of document.querySelectorAll('#waves-chart .node')) paint('waves', g, stepKinds.get(tx(g.querySelector('tspan.n'))))
+const FLOW = new Map([['web form', 'frontend'], ['export api', 'backend'], ['planner', 'skills'], ['widget', 'widgets']])
+for (const g of document.querySelectorAll('#flow-chart .node')) paint('flow', g, [FLOW.get(tx(g.querySelector('text.name')))])
+for (const l of document.querySelectorAll('#flow-chart .lane')) {
+  const kind = tx(l.querySelector('.lane-name')).toLowerCase()
+  add('flow lane stripe', [kind], [css(l.querySelector('rect.stripe'), 'fill')])
+  add('flow lane name', [kind], [css(l.querySelector('.lane-name'), 'fill')])
+}
+for (const a of document.querySelectorAll('#file-panel a.schip')) add('file panel step chip', (stepKinds.get(tx(a).slice(1)) ?? []).slice(0, 1), [css(a, 'color')])
+for (const s of document.querySelectorAll('nav .sub .kn')) add('nav step number', (stepKinds.get(tx(s)) ?? []).slice(0, 1), [css(s, 'color')])
+add('file panel bar', [...document.querySelectorAll('#file-panel .chips button span.kind')].map(tx),
+  [...document.querySelectorAll('#file-panel .bar > span')].map(s => css(s, 'backgroundColor')))
+const heads = [...document.querySelectorAll('.matrix thead th.sc')].map(th => ({ th, kinds: [...th.querySelectorAll('span.kind')].map(tx) }))
+for (const { th, kinds } of heads) add('matrix header border', kinds, cols(css(th, 'borderImageSource')))
+for (const tr of document.querySelectorAll('.matrix tbody tr[id^="req-"]')) {
+  [...tr.querySelectorAll('td.cell')].forEach((td, i) => {
+    if (!td.classList.contains('b')) return
+    tints.push([heads[i].kinds[0], css(td, 'backgroundColor')])
+    add('matrix builds pill', heads[i].kinds.slice(0, 1), [css(td.querySelector('.pill.builds'), 'backgroundColor')])
+  })
+}
+const contract = document.querySelector('div.contract'), ep = contract.querySelector(':scope > div.ep')
+add('contract verb chip', ['backend'], [css(ep.querySelector('.verb'), 'backgroundColor')])
+for (const k of contract.querySelectorAll('.side-frontend')) add('contract request label', ['frontend'], [css(k, 'color')])
+for (const k of contract.querySelectorAll('.side-backend')) add('contract job label', ['backend'], [css(k, 'color')])
+return { recs, tints, odd, card: contract.getAttribute('class'), ep: ep.getAttribute('class'), band: cols(css(ep, 'backgroundImage')) }
+JS
+)
+
+# MOVED_CHECK: python for probe_py on MOVED_JS's JSON, for the plan of "a kind moved off its home slot shows one colour
+# everywhere on the page". rd.md requirements 1 to 3: skills and scripts come first and take their home slots, 1 and 3;
+# frontend and backend, whose homes those hold, take 2 and 4, the lowest slots that no kind holds and that are no
+# known kind's home; widgets, a kind the page doesn't know, takes 5. Requirement 8: each kind shows its slot's colour
+# in every place, and the contract card follows frontend's and backend's slots.
+MOVED_CHECK=$(cat <<'PY'
+want = {"skills": "#c58af9", "scripts": "#56b6c2", "frontend": "#7aa2f7", "backend": "#7ee787", "widgets": "#e8b04b"}
+tint = {"skills": "#272434", "scripts": "#1d282f", "frontend": "#202633", "backend": "#202c29", "widgets": "#2a2824"}
+need(R["odd"] == [], "kinds and colours that don't pair: %r" % R["odd"])
+seen = {}
+for place, kind, colour in R["recs"]:
+    need(kind in want, "%s shows the kind %r" % (place, kind))
+    need(hexof(colour) == want[kind], "%s: %s is %s, not %s" % (place, kind, hexof(colour), want[kind]))
+    seen.setdefault(place, set()).add(kind)
+for kind, colour in R["tints"]:
+    need(kind in tint and hexof(colour) == tint[kind], "a built matrix cell of %s is %s, not %s" % (kind, hexof(colour), tint.get(kind)))
+every, firsts, flow = set(want), {"skills", "scripts", "frontend", "widgets"}, {"frontend", "backend", "skills", "widgets"}
+places = {
+    "step chip icon": every, "step chip text": every, "step stripe": {"skills", "scripts", "widgets"}, "step --kbar": {"frontend", "backend"},
+    "waves box": {"skills", "scripts", "widgets"}, "waves stripe": {"skills", "scripts", "widgets"}, "waves gradient": {"frontend", "backend"},
+    "waves legend icon": every, "flow box": flow, "flow stripe": flow, "flow lane stripe": flow, "flow lane name": flow, "flow legend icon": flow,
+    "file panel step chip": firsts, "file row icon": every, "file panel bar": every, "filter chip icon": every,
+    "nav step number": firsts, "nav step icon": every, "nav kinds icon": every,
+    "matrix header icon": every, "matrix header text": every, "matrix header border": every, "matrix builds pill": firsts,
+    "contract verb chip": {"backend"}, "contract request label": {"frontend"}, "contract job label": {"backend"},
+}
+for place, kinds in places.items():
+    need(seen.get(place, set()) == kinds, "%s shows %r, want %r" % (place, sorted(seen.get(place, set())), sorted(kinds)))
+need({k for k, _ in R["tints"]} == firsts, "built matrix cells in the columns of %r" % sorted({k for k, _ in R["tints"]}))
+need((R["card"], R["ep"]) == ("contract k-s2", "ep k-s4"), "the contract card %r and its endpoint row %r" % (R["card"], R["ep"]))
+need([hexof(c) for c in R["band"]] == ["#212836", "#1f2c27"], "the contract band %r" % R["band"])
+print("ok")
+PY
+)
+
+@test "a kind moved off its home slot shows one colour everywhere on the page" {
+  needs_chrome
+  needs_node
+  use_visuals
+  # Without files.tsv the file panel lists only the plan's files, each in its step's kinds.
+  rm "$T/files.tsv"
+  swap_steps "$(kind_step 1 'Write the export skill' '`skills/export/SKILL.md`' skills)
+$(kind_step 2 'Script the export' '`bin/export`' scripts)
+$(kind_step 3 'Add the export button and api' '`web/ExportButton.tsx`, `server/export.js`' 'frontend, backend')
+$(kind_step 4 'Draw the export widget' '`ui/widget.txt`' widgets)"
+  swap_flow '- web form (frontend, existing, step 3) -> export api (backend, new, step 3): POST /export
+- export api -> planner (skills, new, step 1): hands off
+- planner -> widget (widgets, new, step 4): draws'
+  render
+  [ "$status" -eq 0 ]
+  probe "$MOVED_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" <<< "$MOVED_CHECK"
+}
+
+# FIVE_JS: the file panel's kind chips in order, each with its icon's name and colour, and the colour of each built
+# cell in the matrix's R1 row, in column order.
+FIVE_JS="$PROBE_JS"$'\n'$(cat <<'JS'
+const chips = [...document.querySelectorAll('#file-panel .chips button span.kind')].map(c => {
+  const i = c.querySelector(':scope > [data-icon]')
+  return { kind: tx(c), icon: i && i.getAttribute('data-icon'), colour: i && getComputedStyle(i).color }
+})
+const row = document.getElementById('req-1')
+return { chips, tints: row && [...row.querySelectorAll('td.cell.b')].map(td => getComputedStyle(td).backgroundColor) }
+JS
+)
+
+@test "a plan of today's five kinds renders with today's colours icons and tints" {
+  needs_chrome
+  needs_node
+  use_visuals
+  # A step for each of today's five kinds and a kindless one, each on one file no rule of rd.md requirement 7 matches,
+  # all building requirement 1, and a Flow of frontend, backend and data parts.
+  rm "$T/files.tsv"
+  swap_steps "$(kind_step 1 'Add the export button' '`src/button.txt`' frontend)
+$(kind_step 2 'Serve the export api' '`src/api.txt`' backend)
+$(kind_step 3 'Queue the export jobs' '`src/jobs.txt`' data)
+$(kind_step 4 'Check the export' '`src/check.txt`' ci)
+$(kind_step 5 'Document the export' '`src/guide.txt`' docs)
+$(kind_step 6 'Share the export types' '`lib/a.ts`' '')"
+  swap_flow '- web form (frontend, existing, step 1) -> export api (backend, new, step 2): POST /export
+- export api -> job queue (data, new, step 3): enqueue'
+  render
+  [ "$status" -eq 0 ]
+  probe "$FIVE_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" <<'PY'
+# rd.md requirement 9: today's chip order, icons, colours and tints for frontend, backend, data, ci, docs and other.
+want = [("frontend", "monitor", "#c58af9", "#272434"), ("backend", "server", "#56b6c2", "#1d282f"), ("data", "database", "#f78c6c", "#2b2427"),
+        ("ci", "zap", "#e8b04b", "#2a2824"), ("docs", "book", "#9aa4ae", "#23262d"), ("other", "shapes", "#b0b7c3", "#25282f")]
+got = [(c["kind"], c["icon"], c["colour"] and hexof(c["colour"])) for c in R["chips"]]
+need(got == [w[:3] for w in want], "the file panel's kind chips %r" % got)
+need([hexof(c) for c in R["tints"] or []] == [w[3] for w in want], "the built cells of R1 %r" % R["tints"])
+print("ok")
+PY
 }
 
 # WAVES_JS: the Build waves fold's facts: its summary, the gloss, the chart card, each box with its number, title,
