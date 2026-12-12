@@ -627,7 +627,7 @@ PY
   [ "$(jq -c 'keys' "$BATS_TEST_TMPDIR/d.json")" = '["current","files","icons","plan","rd","roots","slug","survivors","ticket","ticketUrl"]' ]
   # The vendored icons, sorted by name, each with its file's text.
   # The glob's order for file and file-text depends on the locale's collation, so the names are compared sorted.
-  [ "$(jq -c '[.icons[].name] | sort' "$BATS_TEST_TMPDIR/d.json")" = '["book","circle-check","circle-question-mark","code","compass","database","external-link","eye","file","file-text","flask-conical","folder","git-branch","git-commit-horizontal","grid-3x3","history","house","layers","lightbulb","link","list-checks","lock","map","message-square","monitor","scale","server","shapes","shield","target","ticket","triangle-alert","workflow","zap"]' ]
+  [ "$(jq -c '[.icons[].name] | sort' "$BATS_TEST_TMPDIR/d.json")" = '["anchor","book","bot","circle-check","circle-question-mark","cloud","code","compass","database","external-link","eye","file","file-text","flask-conical","folder","git-branch","git-commit-horizontal","grid-3x3","history","house","layers","lightbulb","link","list-checks","lock","map","message-square","monitor","package","scale","server","shapes","shield","sparkle","target","ticket","triangle-alert","workflow","zap"]' ]
   for name in $(jqb -r '.icons[].name' "$BATS_TEST_TMPDIR/d.json"); do
     jqb -j --arg n "$name" '.icons[] | select(.name == $n) | .text' "$BATS_TEST_TMPDIR/d.json" | cmp - "$VENDOR/lucide/$name.svg"
   done
