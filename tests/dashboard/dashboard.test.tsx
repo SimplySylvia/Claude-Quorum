@@ -5650,8 +5650,10 @@ const mapView = (over: Partial<MapView> = {}): MapView => ({
 const tk = (n: string, status: string, over: Partial<MapTicket> = {}): MapTicket => ({
   n, title: `Ticket ${n}`, type: 'research', blockedBy: [], status, answeredBy: status === 'resolved' ? 'agent' : '', question: 'Why?', gist: '', ...over,
 })
+// A map task's run: its build has a base_sha, and every other marker is absent unless `over.marks` says otherwise.
 const mapRun = (n: number, slug: string, status: string, over: Partial<MapTaskRun> = {}): MapTaskRun => ({
-  n, slug, status, risk: 'MEDIUM', stage: stageOf(status, undefined), isFast: false, pr: null, files: null, rounds: [], codeView: null, rereview: [], hasPlan: false, ...over,
+  n, slug, status, risk: 'MEDIUM', stage: stageOf(status, undefined), isFast: false, pr: null, files: null, rounds: [], codeView: null, rereview: [], hasPlan: false,
+  marks: { ...noMarks, hasBaseSha: true }, ...over,
 })
 const voted = (important: number | null) => ({
   round: 1, exists: true, reviewers: [], voter: { role: 'voter', findings: important === null ? null : { important, nit: 0, preExisting: 0 } }, survivors: null,
@@ -6441,7 +6443,8 @@ test("the map's task list folds during a task, opens at a hand-off, and shows ea
   expect(await isOpen()).toBe(true)
   d = await $.ui.mount(AT_100)
   expect(mark(await taskRow(d, 1))).toMatchObject({ text: '◆', color: 'warning' })
-  expect((await taskRow(d, 1))?.sub).toMatch(/^ {4}your move · MEDIUM · /)
+  // With no pr.md yet, its PR stage is next, and the second line says so.
+  expect((await taskRow(d, 1))?.sub).toMatch(/^ {4}your move · PR next · MEDIUM · /)
   await d.unmount()
   await press(MAP_TASKS)
   expect(await isOpen()).toBe(false)
@@ -6535,7 +6538,7 @@ test("the map's task list folds during a task, opens at a hand-off, and shows ea
   await runs.at(-1)?.answer(tasksOut('AWAITING-HUMAN', 'merged', 'merged'))
   d = await $.ui.mount(AT_100)
   const shownKey = `${MAP_SCOPE}:maptask:1`
-  expect((await d.find({ type: 'Button', key: shownKey }))?.props.label).toBe('Task 1, Export the sales rows as CSV, your move, PR, MEDIUM, folded')
+  expect((await d.find({ type: 'Button', key: shownKey }))?.props.label).toBe('Task 1, Export the sales rows as CSV, your move, PR next, MEDIUM, folded')
   expect((await treeButtons(d)).some(b => b.key?.startsWith('export-csv:tree:'))).toBe(false)
   await d.press({ key: shownKey })
   expect((await treeButtons(d)).some(b => b.key?.startsWith('export-csv:tree:app/'))).toBe(true)
@@ -7092,7 +7095,8 @@ test("the map pane's order and folded rows follow the layout, and fit at 50 colu
 })
 
 test('one mark per state: ◆ for your turn, ● while an agent works', async ($, on) => {
-  const files: Record<string, string> = onMap('AWAITING-HUMAN')
+  // At the PR handoff with pr.md drafted, so its PR stage waits on the user too.
+  const files: Record<string, string> = { ...onMap('AWAITING-HUMAN'), '.tasks/export-csv/pr.md': '## Summary\nExport customers as CSV.\n' }
   const seen = world(on, files)
   let answer = tasksOut('AWAITING-HUMAN', 'blocked', 'blocked')
   on('process.run', (_, e) => {
@@ -7163,6 +7167,126 @@ test('one mark per state: ◆ for your turn, ● while an agent works', async ($
     expect(title).toContain('waiting for you')
     expect(title.replace(/^Now · /, '').startsWith('◆ ')).toBe(true)
   }
+})
+
+// The csv-import task, the map's task 2, in `status` with state.md's `extra` lines, in its own folder.
+const IMPORT_DIR = '.tasks/csv-import'
+const importState = (status: string, extra = '') => state(status, `map: csv-everywhere\nmap_task: 2\n${extra}`).replace('slug: export-csv', 'slug: csv-import')
+// The map's task rows 1 and 2 at 100 columns, with the task list opened first.
+async function mapRows($: Engine) {
+  const d = await $.ui.mount(AT_100)
+  if (!(await d.find({ type: 'Button', key: MAP_TASKS }))?.text.startsWith('▾')) await d.press({ key: MAP_TASKS })
+  const out = { one: await taskRow(d, 1), two: await taskRow(d, 2) }
+  await d.unmount()
+  return out
+}
+// A row's six stage dots, as drawn: the six parts before its stage name.
+const rowDots = (row: Awaited<ReturnType<typeof taskRow>>) => (row?.parts ?? []).slice(-7, -1).map(p => p.text).join('')
+
+test("the map's status mark never shows the next glyph", async ($, on) => {
+  // The status mark: ◆, ●, ○, ✓ or ✗ for every state, with or without an agent, never ◎. SPECCING reads speccing.
+  const tasks = parseTasksMd(TASKS_MD)
+  const m = mapView({ tasks })
+  const second = tasks[1] as (typeof tasks)[number]
+  for (const st of ['SPECCING', 'DRAFT-AWAITING-VISUAL-SIGNOFF', 'PLANNING', 'BUILDING', 'IN_REVIEW', 'CONVERGED', 'BLIND-TEST', 'READY', 'AWAITING-HUMAN', 'HALTED', 'ESCALATED', 'merged', 'ready', 'blocked']) {
+    for (const isRunning of [false, true]) expect(['◆', '●', '○', '✓', '✗']).toContain(taskState(second, m, statesFor('csv-everywhere', { 2: st }), isRunning)?.mark)
+  }
+  expect(taskState(second, m, statesFor('csv-everywhere', { 2: 'SPECCING' }), true)).toEqual({ word: 'speccing', mark: '●', color: 'claude' })
+  expect(taskState(second, m, statesFor('csv-everywhere', { 2: 'SPECCING' }), false)).toEqual({ word: 'speccing', mark: '○', color: 'inactive' })
+
+  // The dots come from the rail, so they can show ◎, and the current stage is found by any of ●, ◎, ◆ and ✗, by its
+  // short name only. `spoken` says a next or failing stage in words.
+  const glyphs = (d: { parts: { text: string }[] }) => d.parts.map(p => p.text).join('')
+  const run = (status: string, marks: Partial<RailMarks> = {}, over: Partial<MapTaskRun> = {}) => mapRun(1, 'csv-export', status, { marks: { ...noMarks, hasBaseSha: true, ...marks }, ...over })
+  const dots = (r: MapTaskRun, live?: { isAgentRunning: boolean; isFinalFailing: boolean }) => {
+    const d = taskDots(r, 'MEDIUM', false, live)
+    return { glyphs: glyphs(d), stage: d.stage, spoken: d.spoken }
+  }
+  const built = taskDots(run('BUILDING', { buildProof: 'pass' }), 'MEDIUM', false)
+  expect(built.parts[2]).toEqual({ text: '◎', color: 'claude' })
+  expect(dots(run('BUILDING', { buildProof: 'pass' }))).toEqual({ glyphs: '✓✓◎○○○', stage: 'Build', spoken: 'Build next' })
+  expect(dots(run('BUILDING'))).toEqual({ glyphs: '✓✓●○○○', stage: 'Build', spoken: 'Build' })
+  expect(dots(run('READY', { isPrDone: true }))).toEqual({ glyphs: '✓✓✓✓✓◆', stage: 'PR', spoken: 'PR' })
+  expect(dots(run('HALTED', {}, { stage: 3 }))).toEqual({ glyphs: '✓✓✓✗○○', stage: 'Review', spoken: 'Review' })
+  expect(dots(run('BUILDING', { buildProof: 'fail' }))).toEqual({ glyphs: '✓✓✗○○○', stage: 'Build', spoken: 'Build, checks failing' })
+  // Never a long label: `Blind`, not `Blind test`, and `Review`, not `Review · early blind`.
+  expect(dots(run('CONVERGED'))).toEqual({ glyphs: '✓✓✓✓◎○', stage: 'Blind', spoken: 'Blind next' })
+  expect(dots(run('CONVERGED'), { isAgentRunning: true, isFinalFailing: false })).toEqual({ glyphs: '✓✓✓✓●○', stage: 'Blind', spoken: 'Blind' })
+  expect(dots(run('CONVERGED'), { isAgentRunning: false, isFinalFailing: true })).toEqual({ glyphs: '✓✓✓✓✗○', stage: 'Blind', spoken: 'Blind, checks failing' })
+  expect(dots(run('BUILDING', { buildProof: 'pass', hasSimplify: true, hasBlindMarker: true }))).toEqual({ glyphs: '✓✓✓●○○', stage: 'Review', spoken: 'Review' })
+
+  // readMap reads each task's markers from its own folder. Task 1 is on show, so its row is a Box that doesn't open;
+  // task 2 is in review after its early blind test, with no pending findings yet.
+  const at = '.tasks/export-csv'
+  const reviewing = importState('IN_REVIEW', 'early_blind: blocked\n').replace(/^round: 2$/m, 'round: 0')
+  const base = { ...onMap('BUILDING'), [`${at}/proof-build.md`]: proofWith([1, 2, 3, 4]), [`${IMPORT_DIR}/state.md`]: reviewing }
+  const files: Record<string, string> = { ...base }
+  world(on, files)
+  on('process.run', (_, e) => {
+    if (!isQuorumMap(e.argv)) throw new Error('gh: command not found')
+    return { value: exited(0, tasksOut('BUILDING', 'IN_REVIEW', 'blocked')) }
+  })
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await settle()
+  // Task 1 built, with no simplify.md: ◎ on Build, the first line keeps `Build`, and the drawn second line says it.
+  let rows = await mapRows($)
+  expect(rows.one?.type).toBe('Box')
+  expect(rowDots(rows.one)).toBe('✓✓◎○○○')
+  expect(rows.one?.text).toMatch(/^ {2}○ 1 Export the sales rows as CSV +✓✓◎○○○ Build +$/)
+  expect(cellWidth(rows.one?.text ?? '')).toBe(AT_100.props.bodyColumns - 4)
+  expect(rows.one?.sub).toBe('    building · Build next · MEDIUM')
+  expect(rowDots(rows.two)).toBe('✓✓✓◎○○')
+  expect(rows.two?.sub).toBe('    in review · Review next · MEDIUM')
+  // simplify.md and the early blind test's marker at MEDIUM: ● on Review; task 2 with a pending-<n>.md: ● on Review.
+  await reload($, files, { ...base, [`${at}/simplify.md`]: 'Simplify: nothing to change\n', [`${at}/.blind-mode-active`]: '', [`${IMPORT_DIR}/review/pending-1.md`]: 'x\n' })
+  await settle()
+  rows = await mapRows($)
+  expect(rowDots(rows.one)).toBe('✓✓✓●○○')
+  expect(rows.one?.text).toMatch(/✓✓✓●○○ Review$/)
+  expect(rows.one?.sub).toBe('    building · MEDIUM')
+  expect(rowDots(rows.two)).toBe('✓✓✓●○○')
+  expect(rows.two?.sub).toBe('    in review · MEDIUM')
+  // A FAIL row in task 1's build proof: ✗ on Build, and the second line says the checks fail. Task 2 at READY: ◎ on PR
+  // with an empty pr.md, ◆ once its pr.md holds text.
+  const ready = { ...base, [`${at}/proof-build.md`]: proofWith([1, 2, 4], [3]), [`${IMPORT_DIR}/state.md`]: importState('READY'), [`${IMPORT_DIR}/pr.md`]: '\n' }
+  await reload($, files, ready)
+  await settle()
+  rows = await mapRows($)
+  expect(rowDots(rows.one)).toBe('✓✓✗○○○')
+  expect(rows.one?.text).toMatch(/✓✓✗○○○ Build +$/)
+  expect(rows.one?.sub).toBe('    building · Build, checks failing · MEDIUM')
+  expect(rowDots(rows.two)).toBe('✓✓✓✓✓◎')
+  expect(rows.two?.sub).toContain(' · PR next · ')
+  await reload($, files, { ...ready, [`${IMPORT_DIR}/pr.md`]: '## Summary\nImport the rows.\n' })
+  await settle()
+  rows = await mapRows($)
+  expect(rowDots(rows.two)).toBe('✓✓✓✓✓◆')
+  expect(rows.two?.sub).not.toContain('next')
+})
+
+test('only the task on show draws its failing final proof on the map', async ($, on) => {
+  // Task 1 (on show) and task 2 both at CONVERGED, each with a final proof at HEAD that fails requirement 3's check.
+  const failing = proofWith([1, 2, 4], [3])
+  const shown = onMap('CONVERGED')
+  const files: Record<string, string> = {
+    ...shown, ...reqTask('CONVERGED', { final: failing }), [STATE_MD]: shown[STATE_MD] ?? '',
+    [`${IMPORT_DIR}/state.md`]: importState('CONVERGED'), [`${IMPORT_DIR}/proof-final.md`]: failing,
+  }
+  world(on, files)
+  on('process.run', (_, e) => {
+    if (!isQuorumMap(e.argv)) throw new Error('gh: command not found')
+    return { value: exited(0, tasksOut('CONVERGED', 'CONVERGED', 'blocked')) }
+  })
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await settle()
+  const { one, two } = await mapRows($)
+  // The task on show checks its final proof against HEAD: ✗ on Blind test.
+  expect(rowDots(one)).toBe('✓✓✓✓✗○')
+  expect(one?.sub).toContain('Blind, checks failing')
+  // Task 2 has no HEAD to check its proof against, so its Blind test is next, not failing.
+  expect(rowDots(two)).toBe('✓✓✓✓◎○')
+  expect(two?.sub).toContain('Blind next')
+  expect(two?.sub).not.toContain('checks failing')
 })
 
 test("the map's rows are Buttons labelled in words", async ($, on) => {
@@ -12289,4 +12413,117 @@ test('the band reads each marker from the task folder', async ($, on) => {
   await reload($, files, { ...ready, [`${at}/pr.md`]: '## Summary\nExport customers as CSV.\n' })
   expect(await bandRail($)).toMatch(/^✓✓✓✓✓◆ pr\.md drafted/)
   expect(seen.filled).toEqual([])
+})
+
+test('each situation draws its mark and label', async ($, on) => {
+  const at = '.tasks/export-csv'
+  const PASS = proofWith([1, 2, 3, 4])
+  const FAIL = proofWith([1, 2, 4], [3])
+  const SIMPLIFY = { [`${at}/simplify.md`]: 'Simplify: nothing to change\n' }
+  const LOW = (s: string) => s.replace('risk: MEDIUM', 'risk: LOW')
+  const NO_BASE = (s: string) => s.replace(/^base_sha: abc123\n/m, '')
+  const ROUND_0 = (s: string) => s.replace(/^round: 2$/m, 'round: 0')
+  const FRESH = (s: string) => ROUND_0(s).replace(/^plan_rounds: 2$/m, 'plan_rounds: 0')
+  // One case per row of requirement 11's table, in its order. state.md is MEDIUM, round 2, plan_rounds 2, with a
+  // base_sha, unless `edit` changes it; `extra` adds lines; `files` adds files to the task folder.
+  type Case = { status: string; edit?: (s: string) => string; extra?: string; files?: Record<string, string>; isRunning?: boolean; rail: string; label: string }
+  const cases: Case[] = [
+    { status: 'ESCALATED', extra: 'escalated_from: IN_REVIEW\n', rail: '✓✓✓✗○○', label: 'Review 2/3' },
+    { status: 'HALTED', edit: s => s.replace('blind_runs: 0', 'blind_runs: 1'), rail: '✓✓✓✓✗○', label: 'Blind test' },
+    { status: 'BUILDING', files: { [`${at}/proof-build.md`]: FAIL }, rail: '✓✓✗○○○', label: 'Build · checks failing' },
+    { status: 'CONVERGED', files: { [`${at}/proof-final.md`]: FAIL }, rail: '✓✓✓✓✗○', label: 'Blind test · checks failing' },
+    { status: 'BLIND-TEST', files: { [`${at}/proof-final.md`]: FAIL }, rail: '✓✓✓✓✗○', label: 'Blind test · checks failing' },
+    { status: 'SPECCING', edit: FRESH, rail: '●○○○○○', label: 'Spec' },
+    { status: 'PLANNING', edit: FRESH, rail: '✓◎○○○○', label: 'Plan' },
+    { status: 'DRAFT-AWAITING-VISUAL-SIGNOFF', edit: FRESH, rail: '✓◎○○○○', label: 'Plan' },
+    // A redesigned task: its old plan.md and state.md moved aside.
+    { status: 'PLANNING', edit: FRESH, files: { [`${at}/plan.halted-1.md`]: EDIT_PLAN, [`${at}/state.halted-1.md`]: state('HALTED') }, rail: '✓◎○○○○', label: 'Plan' },
+    { status: 'PLANNING', edit: FRESH, files: { [PLAN]: EDIT_PLAN }, rail: '✓●○○○○', label: 'Plan' },
+    { status: 'PLANNING', edit: ROUND_0, rail: '✓●○○○○', label: 'Plan' },
+    { status: 'PLANNING', edit: FRESH, isRunning: true, rail: '✓●○○○○', label: 'Plan' },
+    { status: 'BUILDING', edit: NO_BASE, rail: '✓✓◎○○○', label: 'Build' },
+    // The fast path: a LOW task with no base_sha and no agent running.
+    { status: 'BUILDING', edit: s => LOW(NO_BASE(ROUND_0(s))), extra: 'fast: true\n', rail: '✓–◎○–○', label: 'Build' },
+    { status: 'BUILDING', rail: '✓✓●○○○', label: 'Build' },
+    { status: 'BUILDING', extra: builtSteps(1), files: { [PLAN]: '# Plan\n\n## Steps\n1. a\n2. b\n3. c\n4. d\n', [`${at}/proof-build.md`]: PASS }, rail: '✓✓●○○○', label: 'Build 1/4' },
+    { status: 'BUILDING', files: { [`${at}/proof-build.md`]: PASS }, rail: '✓✓◎○○○', label: 'Build · simplify next' },
+    { status: 'BUILDING', files: { [`${at}/proof-build.md`]: PASS }, isRunning: true, rail: '✓✓●○○○', label: 'Build · simplify next' },
+    { status: 'BUILDING', files: { [`${at}/proof-build.md`]: PASS, ...SIMPLIFY, [`${at}/.blind-mode-active`]: '' }, rail: '✓✓✓●○○', label: 'Review · early blind' },
+    { status: 'BUILDING', extra: 'early_blind: passed\n', files: { [`${at}/proof-build.md`]: PASS, ...SIMPLIFY }, rail: '✓✓✓●○○', label: 'Review · early blind' },
+    { status: 'BUILDING', files: { [`${at}/proof-build.md`]: PASS, ...SIMPLIFY }, isRunning: true, rail: '✓✓✓●○○', label: 'Review · early blind' },
+    { status: 'BUILDING', edit: LOW, files: { [`${at}/proof-build.md`]: PASS, ...SIMPLIFY }, isRunning: true, rail: '✓✓✓●–○', label: 'Review' },
+    { status: 'BUILDING', files: { [`${at}/proof-build.md`]: PASS, ...SIMPLIFY }, rail: '✓✓✓◎○○', label: 'Review next' },
+    { status: 'BUILDING', edit: LOW, files: { [`${at}/proof-build.md`]: PASS, ...SIMPLIFY, [`${at}/.blind-mode-active`]: '' }, rail: '✓✓✓◎–○', label: 'Review next' },
+    { status: 'IN_REVIEW', edit: ROUND_0, extra: 'early_blind: blocked\n', rail: '✓✓✓◎○○', label: 'Review next' },
+    { status: 'IN_REVIEW', rail: '✓✓✓●○○', label: 'Review 2/3' },
+    { status: 'IN_REVIEW', edit: ROUND_0, rail: '✓✓✓●○○', label: 'Review' },
+    { status: 'CONVERGED', edit: LOW, rail: '✓✓✓●–○', label: 'Review 2/3' },
+    { status: 'CONVERGED', rail: '✓✓✓✓◎○', label: 'Blind test' },
+    { status: 'CONVERGED', isRunning: true, rail: '✓✓✓✓●○', label: 'Blind test' },
+    { status: 'BLIND-TEST', rail: '✓✓✓✓●○', label: 'Blind test' },
+    { status: 'READY', rail: '✓✓✓✓✓◎', label: 'PR' },
+    { status: 'AWAITING-HUMAN', files: { [`${at}/pr.md`]: '' }, rail: '✓✓✓✓✓◎', label: 'PR' },
+    { status: 'READY', files: { [`${at}/pr.md`]: '## Summary\nExport customers as CSV.\n' }, rail: '✓✓✓✓✓◆', label: 'pr.md drafted' },
+  ]
+  // The task folder's files as railMarks takes them, for the map row's dots of the same situation.
+  const railFilesFrom = (f: Record<string, string>) => ({
+    plan: f[PLAN] ?? '', proofBuild: f[`${at}/proof-build.md`], proofFinal: f[`${at}/proof-final.md`],
+    hasSimplify: f[`${at}/simplify.md`] !== undefined, hasBlindMarker: f[`${at}/.blind-mode-active`] !== undefined,
+    hasPendingReview: Object.keys(f).some(k => /^\.tasks\/export-csv\/review\/pending-\d+\.md$/.test(k)), isPrDrafted: (f[`${at}/pr.md`] ?? '').trim() !== '',
+  })
+  // The current stage's label on the band, and its Box in the stepper, with whether each is bold.
+  const looks = async (name: string, label: string) => {
+    const band = await $.ui.mount(bandAt(140))
+    const bandBold = (await band.findAll({ type: 'Text' })).find(x => x.text === ` ${label}`)?.props?.bold
+    await band.unmount()
+    const pane = await $.ui.mount(paneAt(120))
+    const box = await pane.find({ type: 'Box', key: `task-card:stepper:${name}` })
+    await pane.unmount()
+    return { bandBold, stepper: box?.text, stepperBold: (box?.children[0] as Part | undefined)?.props?.bold }
+  }
+
+  const files: Record<string, string> = {}
+  const seen = world(on, files)
+  on('agent.spawn', (_, e) => ({ model: 'claude-opus-5-5', agentId: e.description }))
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  for (const c of cases) {
+    const text = (c.edit ?? (s => s))(state(c.status, c.extra ?? '').replace('pending_findings: ["app/report.py:42"]', 'pending_findings: []'))
+    const next = { ...reqTask(c.status), [STATE_MD]: text, ...c.files }
+    await reload($, files, next)
+    if (c.isRunning) {
+      seen.live.push('b1')
+      await $.agent.spawn({ tool_use_id: 'b1', ...BUILDER })
+    }
+    const where = `${c.status} ${c.rail} ${c.label}`
+    const i = [...c.rail].findIndex(g => '●◎◆✗'.includes(g))
+    const mark = [...c.rail][i] ?? ''
+    const name = STAGES[i] ?? ''
+    // The band and the stepper. Each check carries the case, so a failure names it.
+    expect([where, await bandRail($)]).toEqual([where, `${c.rail} ${c.label}`])
+    const look = await looks(name, c.label)
+    expect([where, look.stepper]).toEqual([where, `${i > 0 ? ' ─ ' : ''}${mark}${c.label}`])
+    if (mark === '◎') expect([where, look.bandBold, look.stepperBold]).toEqual([where, true, true])
+    // The map row's dots for the same situation, as the task on show: the same rail, with the stage's short name.
+    const fm = parseFrontmatter(text)
+    const marks = railMarks(fm, railFilesFrom(next), AT_HEAD)
+    const run = mapRun(1, 'export-csv', c.status, { risk: String(fm.risk), stage: stageFor(fm), isFast: fm.fast === 'true', marks: { ...marks, isFinalFailing: false } })
+    const dots = taskDots(run, 'MEDIUM', false, { isAgentRunning: c.isRunning ?? false, isFinalFailing: marks.isFinalFailing })
+    expect([where, dots.parts.map(p => p.text).join(''), dots.stage]).toEqual([where, c.rail, name === 'Blind test' ? 'Blind' : name])
+    if (c.isRunning) {
+      seen.live.length = 0
+      await finish($, 'b1')
+    }
+  }
+
+  // A map row not on show: a passing proof-build.md with no simplify.md draws ◎ on Build with the short name, and a
+  // failing proof-final.md makes no ✗, since the row has no HEAD to check it against.
+  const notShown = (status: string, f: Record<string, string>) => {
+    const fm = parseFrontmatter(state(status))
+    return taskDots(mapRun(2, 'csv-import', status, { stage: stageFor(fm), marks: railMarks(fm, railFilesFrom(f), '') }), 'MEDIUM', false)
+  }
+  const built = notShown('BUILDING', { [`${at}/proof-build.md`]: PASS })
+  expect([built.parts.map(p => p.text).join(''), built.stage]).toEqual(['✓✓◎○○○', 'Build'])
+  const converged = notShown('CONVERGED', { [`${at}/proof-final.md`]: FAIL })
+  expect([converged.parts.map(p => p.text).join(''), converged.stage]).toEqual(['✓✓✓✓◎○', 'Blind'])
 })

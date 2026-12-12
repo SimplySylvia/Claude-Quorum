@@ -264,6 +264,8 @@ export type MapTaskRun = {
   // The files of codeView's kept IMPORTANT findings that are awaiting re-review, as a Snapshot's `rereview`.
   rereview: string[]
   hasPlan: boolean
+  // Its rail's markers from its own folder (railMarks with no HEAD, so isFinalFailing is always false here).
+  marks: RailMarks
 }
 
 // The latest tasks-review/round-N/ of the map's task breakdown; `exists` is false before any round.

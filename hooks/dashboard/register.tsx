@@ -55,7 +55,7 @@ const sessionTasks = atom({ plugin: 'quorum', key: 'sessiontasks' } as const, []
 // `map-<map slug>:ticket:<NN>`, `map-<map slug>:decisions`, `map-<map slug>:finished` and `map-<map slug>:merged`.
 const sections = atom({ plugin: 'quorum', key: 'sections' } as const, {}, { shape: 'sections-1' })
 // The map on show: this session's map (its map-session marker names it), else the task's; null for none.
-const map = atom({ plugin: 'quorum', key: 'map' } as const, null, { shape: 'map-1' })
+const map = atom({ plugin: 'quorum', key: 'map' } as const, null, { shape: 'map-2' })
 // The last `quorum-map tasks` result, for the map its slug names.
 const mapStates = atom({ plugin: 'quorum', key: 'mapstates' } as const, null, { shape: 'mapstates-1' })
 // This session's /quorum:run, as its marker reads (`quorum-run enter` writes it, `leave` removes it); null outside a run.
@@ -485,6 +485,7 @@ async function readMap($: EngineInterface, root: string, slug: string, sessionRo
     const runFiles = parseFileList((await readOr($, `${at}/files.tsv`)) ?? '')
     // The run's own roots, as snapshot() builds a task's, so a path under its worktree reads repo-relative.
     const codeView = treeOf(history, [sessionRoot, root, scalar(fm, 'worktree')])
+    const plan = (await readOr($, `${at}/plan.md`)) ?? ''
     runs.push({
       n,
       slug: e.name,
@@ -497,7 +498,9 @@ async function readMap($: EngineInterface, root: string, slug: string, sessionRo
       rounds: history.map(roundOf),
       codeView,
       rereview: await rereviewOf($, at, runFiles, codeView),
-      hasPlan: countPlanSteps((await readOr($, `${at}/plan.md`)) ?? '') > 0,
+      hasPlan: countPlanSteps(plan) > 0,
+      // No HEAD: a row's own final proof can't be checked against one, so it never fails here (proof-final.md unread).
+      marks: railMarks(fm, { plan, proofBuild: (await readOr($, `${at}/proof-build.md`)) ?? undefined, ...await railFiles($, at) }, ''),
     })
   }
   return { slug, title, destination, decisions, outOfScope, tickets: joinGists(parsed, decisions, outOfScope), tasks, review, runs, isSession }
@@ -2052,7 +2055,9 @@ export const register: Register = (on, options) => {
         const rowKey = `${scope}:maptask:${task.n}`
         const isOpenable = (!isShown || mp.isSession) && run !== null && run.files !== null && (isMerged || isFinished(run.status))
         const isRowOpen = isOpenable && (folds[rowKey] ?? false)
-        const row = taskRow(task, run, state, taskDots(run, task.tier, isMerged), isShown, isOpenable, isRowOpen, treeWidth)
+        // Only the task on show knows its agent and its final proof at HEAD.
+        const live = { isAgentRunning: !mp.isSession && isShown && isRunning, isFinalFailing: isShown && t !== null ? t.marks.isFinalFailing : false }
+        const row = taskRow(task, run, state, taskDots(run, task.tier, isMerged, live), isShown, isOpenable, isRowOpen, treeWidth)
         const text = <Text wrap="truncate-end">{partsOf(rowKey, row.parts)}</Text>
         return [
           isOpenable
