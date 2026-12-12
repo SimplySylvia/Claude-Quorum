@@ -4,6 +4,42 @@ All notable changes to this plugin. Versions match `version` in `.claude-plugin/
 installed copy, run `claude plugin marketplace update quorum`, then `claude plugin update quorum@quorum`, and restart
 Claude Code.
 
+## 0.17.0 (2026-12-11)
+
+The plan page now gives tests, build, infra, changelog and plugin work (agents, skills, hooks, scripts) a colour and
+icon of their own, so you can tell at a glance which steps and files touch which part of your project. No action
+needed.
+
+### Added
+
+- **The plan page colours eight more kinds.** tests, build, infra, changelog, agents, skills, hooks and scripts each
+  show in their own colour and icon in place of grey `shapes`, and frontend, backend, data, ci and docs keep the
+  colours they had. Each kind on a plan gets one of ten colour slots, used the same way across the page. See [The plan
+  page](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.17.0/guides/reference.md#the-plan-page).
+- **A kind the page doesn't know gets a free colour.** It takes a colour slot no other kind on the plan holds, and a
+  sparkle icon, in place of grey. `other` stays grey. See [The plan
+  page](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.17.0/guides/reference.md#the-plan-page).
+
+### Changed
+
+- **A file's kind comes from its own name.** In a step with a `Kind:` list, each file takes the listed kinds its name
+  or folder matches, so in `Kind: hooks, tests` the file `tests/a.bats` is tests and `hooks/a.sh` is hooks. Without
+  `Kind:`, names such as `main.tf`, `Dockerfile`, `package.json`, a `tests/` folder and `CHANGELOG.md` give infra,
+  build, tests or changelog first. See [The plan
+  page](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.17.0/guides/reference.md#the-plan-page).
+- **The planner names the new kinds.** The plan template and the planner list the core kinds (frontend, backend,
+  data, tests, build, infra, ci, docs, changelog) and the plugin kinds (agents, skills, hooks, scripts).
+
+### Fixed
+
+- **A kind filter hides the files it leaves out.** In the plan page's File changes panel, a file without the pressed
+  kind no longer stays in view, whether it sits in a folder with matching files or outside any folder. See [The plan
+  page](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.17.0/guides/reference.md#the-plan-page).
+- **A "None. <why>" placeholder no longer counts as an entry.** A bullet under a plan's Checks changes, Docs,
+  Accessibility, Lessons, Security or Risks that is `None` or `None apply` with its reason after a full stop, a dash
+  or a spaced hyphen is now treated as empty, so the plan page header no longer says "1 checks change" and neither the
+  plan page nor the dashboard lists it.
+
 ## 0.16.0 (2026-12-11)
 
 Every agent now follows one shared writing rule, so reports and findings come back shorter and plainer, with their
