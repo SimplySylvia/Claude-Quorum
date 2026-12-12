@@ -64,6 +64,8 @@ Then one AskUserQuestion call asks three questions.
      parts. No security pass.
    - `LOW`: 1 reviewer checks the plan and the code, plus 1 for each of tests, UI or docs the task touches. You
      skip a line-by-line review if every check passes.
+   - `LOW, fast path`: A short spec, no plan round, and 1 reviewer checks the code. You skip a line-by-line review
+     if every check passes.
 2. Header `Research`. Question: "Should a researcher study the approach before the spec is written? It adds one
    agent run and a wait."
    - `No research (Recommended)`: The spec is written now. The map's research already answered what this task

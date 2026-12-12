@@ -105,7 +105,8 @@ Work out everything else yourself, and state it as a proposal the user can corre
   `.tasks/`.
 - **Risk tier,** with a one-line reason. Ask yourself: **"What happens to the user or system if this change
   breaks?"** (the rules are below).
-- **Research:** yes for MEDIUM and HIGH, no for LOW, unless `<arguments>` says `--research` or `--no-research`.
+- **Research:** yes for MEDIUM and HIGH, no for LOW, unless `<arguments>` says `--research`, `--deep-research` or
+  `--from-research` (yes) or `--no-research` (no).
   For a ticket task (`--from-ticket`), no unless `--research` or `--deep-research` is given.
 - **Docs,** for a task that adds something people can use (step 5.2 says how to choose the places).
 - **A bug fix,** when the request describes one and `--bug` wasn't given: propose treating it as one (see
@@ -125,7 +126,8 @@ at most in one call, with AskUserQuestion where it's offered (otherwise numbered
 as `<plugin root>/skills/pipeline-laws/asking.md` says:
 - **The risk tier,** always, first: the tiers as options, yours first with its reason, each saying what it
   costs the user (the tiers table below). Where the fast path may apply, `LOW, fast path` is its own option.
-- **Each other open choice:** research (unless an argument settled it), docs (step 5.2), the bug path, each open
+- **Each other open choice:** research (unless an argument settled it: `--research`, `--no-research`,
+  `--deep-research` or `--from-research`), docs (step 5.2), the bug path, each open
   question from step 2, and each unresolved model choice.
   - Research shares the tier's call, because its answer doesn't depend on the tier. Its options are "Research
     first" and "No research". The recommended one is the proposal's research default, as the Research item above,
@@ -163,8 +165,8 @@ migrating data is **HIGH**. When in doubt between two tiers, pick the higher one
 ## 4. Research the approach
 
 Do this when step 3 settled research as yes, on any tier and on the fast path: by the user's answer to the research
-question, by `--research` or `--deep-research`, or, with `--yes`, by the proposal's default. `--no-research` skips
-it.
+question, by `--research`, `--deep-research` or `--from-research`, or, with `--yes`, by the proposal's default.
+`--no-research` skips it.
 
 1. `quorum-state --task <slug> init <RISK> <STATUS>`, where STATUS is `DRAFT-AWAITING-VISUAL-SIGNOFF` for a UI
    change and `PLANNING` otherwise. Then `quorum-active-task --set <slug>`, and
