@@ -4409,7 +4409,7 @@ if (mode === 'tab') {
   // under CanvasText strokes in one of the two palettes.
   await size(1280, 800)
   await go()
-  // use_visuals_new_kinds' plan: the panel has a tests and a widgets chip, and no kind icon keeps a slot colour.
+  // The plan from use_visuals_new_kinds: the panel has a tests and a widgets chip, and no kind icon keeps a slot colour.
   const chipKinds = await js(`[...document.querySelectorAll('#file-panel .chips button .kind')].map(c => c.textContent.trim())`)
   for (const k of ['tests', 'widgets']) if (!chipKinds.includes(k)) fails.push(`the panel has no ${k} chip, only ${chipKinds.join(', ')}`)
   const SLOTS = ['#c58af9', '#7aa2f7', '#56b6c2', '#7ee787', '#e8b04b', '#f78c6c', '#ff7eb6', '#d4b483', '#9aa4ae', '#c3e88d']
@@ -5542,7 +5542,7 @@ PY
 MOVED_JS="$PROBE_JS"$'\n'$(cat <<'JS'
 const recs = [], tints = [], odd = []
 const css = (e, p, pseudo) => getComputedStyle(e, pseudo)[p]
-const cols = v => [...(v || '').matchAll(/rgba?\([^)]*\)/g)].map(m => m[0]).filter((c, i, a) => i === 0 || a[i - 1] !== c)
+const cols = v => [...(v || '').matchAll(/rgba?\x28[^\x29]*\x29/g)].map(m => m[0]).filter((c, i, a) => i === 0 || a[i - 1] !== c)
 const add = (place, kinds, colours) => {
   if (kinds === undefined || colours.length !== kinds.length) odd.push(`${place}: kinds ${kinds}, colours ${colours.join(' ')}`)
   else kinds.forEach((k, i) => recs.push([place, k, colours[i]]))
@@ -5562,7 +5562,7 @@ for (const d of document.querySelectorAll('details.step')) {
   add(img === 'none' ? 'step stripe' : 'step --kbar', stepKinds.get(d.id.slice(5)), img === 'none' ? [css(d, 'backgroundColor', '::before')] : cols(img))
 }
 const paint = (place, g, kinds) => {
-  const ref = g.style.getPropertyValue('--paint').match(/#([^)"']+)/)
+  const ref = g.style.getPropertyValue('--paint').match(/#([^\x29\x22\x27]+)/)
   if (ref !== null) return add(place + ' gradient', kinds, cols([...document.getElementById(ref[1]).querySelectorAll('stop')].map(s => css(s, 'stopColor')).join(' ')))
   add(place + ' box', kinds, [css(g.querySelector(':scope > rect.box'), 'stroke')])
   add(place + ' stripe', kinds, [css(g.querySelector(':scope > rect.stripe'), 'fill')])
@@ -5604,7 +5604,7 @@ JS
 MOVED_CHECK=$(cat <<'PY'
 want = {"skills": "#c58af9", "scripts": "#56b6c2", "frontend": "#7aa2f7", "backend": "#7ee787", "widgets": "#e8b04b"}
 tint = {"skills": "#272434", "scripts": "#1d282f", "frontend": "#202633", "backend": "#202c29", "widgets": "#2a2824"}
-need(R["odd"] == [], "kinds and colours that don't pair: %r" % R["odd"])
+need(R["odd"] == [], "kinds and colours that do not pair: %r" % R["odd"])
 seen = {}
 for place, kind, colour in R["recs"]:
     need(kind in want, "%s shows the kind %r" % (place, kind))
