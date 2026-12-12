@@ -30,7 +30,8 @@ dashboard.
 ## 2. Evidence from the running app
 
 When the question is about how the app behaves when it runs (performance, errors, load, cost), code and docs
-aren't enough. Ask the user which connected tools to use, if any: an observability MCP server, logs, a profiler's
+aren't enough. Ask the user which connected tools to use, if any (AskUserQuestion where it's offered, worded as
+`${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` says): an observability MCP server, logs, a profiler's
 output, a dashboard export. Gather what they point you to yourself, and save a summary to
 `.tasks/research-<slug>/evidence.md`: the numbers, where each came from, and the time range. Keep it to what the
 question needs: no personal, customer, or patient data, no credentials, and nothing from it in a search query. Skip
@@ -68,9 +69,10 @@ candidate, give the command that starts it: `/quorum:spec-and-eval --from-resear
 yourself: the user decides which, if any.
 
 If the report lists **Assumptions to confirm**, offer to settle them now, as one grilling round
-(`${CLAUDE_PLUGIN_ROOT}/skills/grilling/SKILL.md`): each assumption, with what you'd assume. Mark each answer in
-`research.md` (confirmed, rejected, or left open, and by the user), and say if an answer changes the viability or a
-candidate. A task started from it then reads the answers, not the guesses. With `--yes`, skip this.
+(`${CLAUDE_PLUGIN_ROOT}/skills/grilling/SKILL.md`, with AskUserQuestion where it's offered, worded as
+`${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` says): each assumption, with what you'd assume. Mark each
+answer in `research.md` (confirmed, rejected, or left open, and by the user), and say if an answer changes the
+viability or a candidate. A task started from it then reads the answers, not the guesses. With `--yes`, skip this.
 
 If the candidates are many and depend on each other, or the viability rests on decisions only the user can make,
 suggest `/quorum:map` instead: charting them as a map keeps those decisions apart from any one task.

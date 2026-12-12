@@ -95,3 +95,8 @@ judges a test applies it: which tests to write, what each must show, and which t
 `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/writing.md` is the writing rule. Every agent applies it to the text it
 writes. Every step that starts an agent names it, apart from the blind user's. The blind user applies the fallback
 paragraph in its agent file.
+
+## Asking
+
+`${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` is the asking rule. The session running a skill applies it to
+every question it asks the user, with AskUserQuestion or in plain text where the tool isn't offered.

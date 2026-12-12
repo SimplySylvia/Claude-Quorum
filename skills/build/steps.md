@@ -71,7 +71,8 @@ build another task here meanwhile.
 2. **Set it up.** A new worktree has no installed dependencies. Run the **Setup** command from the Verification Commands
    in `CLAUDE.md`, or `AGENTS.md` when `CLAUDE.md` imports it, in the worktree: `cd <path> && <setup>`. If that
    section has no Setup line, ask the user once what a fresh checkout needs (offer `quorum-detect-stack`'s `setup`,
-   and "nothing"), run it, and offer to add the answer as `- **Setup:** <command>` to the Verification Commands in
+   and "nothing"; AskUserQuestion where it's offered, worded as `<plugin root>/skills/pipeline-laws/asking.md`
+   says), run it, and offer to add the answer as `- **Setup:** <command>` to the Verification Commands in
    the main working tree, in whichever of the two files holds the section. If it
    fails, show the output and stop: the checks can't pass without it.
 3. **Move in.** Call `EnterWorktree` with `path` set to the worktree, so this session and every agent after it
@@ -103,7 +104,8 @@ anyway" at the question below. Never pass it on your own judgment, and `--yes` d
 
 **Exit 5 means the main working tree is busy:** another task there is building, in review, in a blind test or
 escalated, or a `/quorum:review --fix` is running, so `start` did not switch the branch and recorded nothing. Show
-what it printed, then ask the user with AskUserQuestion which way to go:
+what it printed, then ask the user with AskUserQuestion which way to go, worded as
+`<plugin root>/skills/pipeline-laws/asking.md` says:
 
 - **A worktree:** build this task in its own worktree. Follow "In its own worktree" above.
 - **Switch anyway:** run `quorum-branch start` again with `--switch-anyway`. The other task's builder and reviewers
@@ -211,7 +213,9 @@ Then start `quorum:prover`:
 
 Report file: `.tasks/<slug>/proof-build.md`; check it with `quorum-report-check proof .tasks/<slug>/proof-build.md`,
 and show its `Result:` line and the path. If any row fails (its `| FAIL |` rows), say which, and offer to start the
-builder again with the failures. Once that builder is done, start `quorum:prover` again with the same prompt and
-Report file, and check the new `.tasks/<slug>/proof-build.md` as before, so the proof shows the retried build.
+builder again with the failures (AskUserQuestion where it's offered, worded as
+`<plugin root>/skills/pipeline-laws/asking.md` says). Once that builder is done, start `quorum:prover` again with
+the same prompt and Report file, and check the new `.tasks/<slug>/proof-build.md` as before, so the proof shows the
+retried build.
 
 The next steps are `/quorum:simplify-diff`, then `/quorum:review-loop`; for a MEDIUM or HIGH task the early blind test (`/quorum:blind-test`) comes first, between the two.

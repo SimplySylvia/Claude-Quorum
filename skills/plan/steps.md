@@ -51,6 +51,7 @@ status, say what it is and which command comes next (see the `pipeline-laws` ski
 
 If the status is `DRAFT-AWAITING-VISUAL-SIGNOFF`, ask the user whether they've reviewed
 `.tasks/<slug>/mockup.html` and approve it. Never assume approval.
+Ask with AskUserQuestion where it's offered, worded as `<plugin root>/skills/pipeline-laws/asking.md` says.
 
 - If they approve: `quorum-state set signoff <today, YYYY-MM-DD>`, then `quorum-state set status PLANNING`.
 - If they want changes: update `mockup.html` with them and ask again. Don't plan yet.
@@ -170,6 +171,7 @@ Changes section. Every planner revision rewrites `plan.md` and is checked as the
   as is, or tell you what to change, with the choice you recommend for each. Revise once more only if they ask;
   then run `quorum-validate --task <slug> plan` on the revised plan, and on an `ERROR` have the planner rewrite once,
   as in step 3.
+  Ask with AskUserQuestion where it's offered, worded as `<plugin root>/skills/pipeline-laws/asking.md` says.
 - **Nothing `[IMPORTANT]` left:** go to step 6.
 
 ## 6. Approval
@@ -187,6 +189,9 @@ unlocks those files for the build, which otherwise can't touch the checks.
 
 **Terms.** Plan notes are `.tasks/<slug>/plan-notes.md`, which the dashboard's Plan tab writes. A note is a
 `## Step <n>: <title>` or `## Whole plan` section of that file with text in it.
+
+**Questions.** Ask each question in this step with AskUserQuestion, or in chat where a paragraph below says so,
+worded as `<plugin root>/skills/pipeline-laws/asking.md` says. Its rule 9 keeps the fixed text this step sets.
 
 **No answer.** No answer is a dismissed dialog, a failed call, or a result with `afkTimeoutMs` or `followUp` set
 (an idle auto-resolve or a request for more questions is never an answer). For a question asked in chat, it is a

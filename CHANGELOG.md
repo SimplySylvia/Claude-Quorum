@@ -4,6 +4,22 @@ All notable changes to this plugin. Versions match `version` in `.claude-plugin/
 installed copy, run `claude plugin marketplace update quorum`, then `claude plugin update quorum@quorum`, and restart
 Claude Code.
 
+## 0.17.1 (2026-12-12)
+
+Quorum's questions to you now ask one decision each, in plain words, and each option says what happens. No action
+needed.
+
+### Changed
+
+- **Each question asks one decision, in plain words.** It says when your answer costs you more stops, agent runs or
+  review work, and each option says what happens when you pick it. See [Questions to the
+  user](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.17.1/guides/reference.md#questions-to-the-user).
+- **The spec step lists what it decided, then asks each open choice on its own.** You correct the list in a reply,
+  and the risk tier is always asked, with the fast path as one of its options. See [Running a
+  task](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.17.1/guides/running-a-task.md).
+- **Research runs when you pick it at the spec, on any tier.** Before, a LOW task needed `--research`. See [How it
+  works](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.17.1/guides/how-it-works.md).
+
 ## 0.17.0 (2026-12-11)
 
 The plan page now gives tests, build, infra, changelog and plugin work (agents, skills, hooks, scripts) a colour and
