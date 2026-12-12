@@ -58,6 +58,11 @@ Notes: it never pushes or opens a PR. It ends at the end gate: merge into the lo
 Stage 1: the tier, research, `rd.md`, `eval.md`, and the spec review.
 
     /quorum:spec-and-eval <request> [flags]
+    /quorum:spec-and-eval <slug> [--yes] [--models]
+
+The task is `SPECCING` while its spec is being written; `/quorum:plan` refuses it. The `<slug>` form resumes a
+`SPECCING` task whose spec was cut off, from its saved answers in `request.md`, asking nothing already saved. At
+any other status it says which command comes next.
 
 | Flag | Values | What it does |
 |---|---|---|
@@ -65,7 +70,7 @@ Stage 1: the tier, research, `rd.md`, `eval.md`, and the spec review.
 | `--from-research` | `<slug> [<n>]` | Starts from an earlier `/quorum:research` report and its candidate `<n>`, without researching again. |
 | `--from-map` | `<map> <n>` | Starts task `<n>` of a cleared map's `tasks.md`, from the map's decisions. |
 | `--from-ticket` | `<ref>` | Starts from a ticket, saved as quoted data in `ticket.md`. |
-| `--redesign` | `<slug>` | Restarts a `HALTED` task from one of its redesign options. The old state is kept as `state.halted-<n>.md`. |
+| `--redesign` | `<slug>` | Restarts a `HALTED` task from one of its redesign options, at `SPECCING`. The old state is kept as `state.halted-<n>.md`. `proof-build.md`, `proof-final.md`, `simplify.md`, `plan.md` and `spec-review/` move aside with the same `<n>`, such as `plan.halted-<n>.md`. |
 | `--models` | | See [shared flags](#flags-every-command-shares). |
 
 ### /quorum:plan

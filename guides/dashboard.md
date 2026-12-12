@@ -25,7 +25,7 @@ The **band** is one row above the prompt:
 | Part | Shows |
 |---|---|
 | Badge | The task's status |
-| Dots | A dot per stage, with the current one by name |
+| Dots | A dot per stage, with the current one by name. The current stage is marked `●` (working), `◎` (next: the stage **▶ Next** starts), `◆` (your move) or `✗` (stuck, or checks failing), and its name says more where it can, such as `Build · simplify next` or `Build · checks failing` |
 | Progress | Such as `Review 2/3` or `checks 24/24`; `checks stale` when the proof is stale (never for a `MERGED` task) |
 | File count | `12 files`, once the band is 110 columns wide or more |
 | What's wrong | In red. An unmet requirement comes first: `R3 unmet`, or `2 unmet` |
@@ -46,7 +46,7 @@ footprint line sums up the change, such as `12 files · +268 −11 · 1 importan
 | `no findings`, `not reviewed yet` | The vote kept none; no round has voted yet |
 | `as of a1b2c3d` | The list was recorded at an older commit |
 
-From `CONVERGED` on, a requirement a current proof leaves unmet shows as `!` on the Review stage, as
+From `CONVERGED` on, a requirement a current proof leaves unmet shows as `!` on the Review stage once it's finished, as
 `converged with requirement 3 unmet` under the stepper, and as ` · R3 unmet` in the Now card's title.
 
 ### The Now card
@@ -79,7 +79,8 @@ A section with a problem opens by itself.
 
 ### Next, toasts and reviews
 
-- **▶ Next** puts the next command in your prompt to send or edit. It never sends it.
+- **▶ Next** puts the next command in your prompt to send or edit. It never sends it. There is none while the spec
+  is being written (`SPECCING`), or while a failing proof reads `<stage> · checks failing`.
 - **Toasts** say when a task converges, halts, escalates, is ready for you, or is marked merged. During a run, see
   [Announcements](#announcements).
 - **`/quorum:review`** gets its own card, with its reviewers, its findings tree, and the builder during `--fix`.
@@ -162,7 +163,8 @@ bold:
 
 On a narrow band the slug and stage dots go first, so you may see `◆ waiting` alone (the Task card still names the
 task). A stopped run reads `run stopped`, in red (amber after Esc), and **▶ Next** is back with `/quorum:run` and the
-run's flags. A `HALTED` task keeps its own Next, since `/quorum:run` doesn't continue it.
+run's flags, except while a failing proof reads `<stage> · checks failing`: then there is no Next. A `HALTED` task
+keeps its own Next, since `/quorum:run` doesn't continue it.
 
 ### The Run card
 
@@ -203,9 +205,12 @@ Task states refresh every couple of minutes:
 | ready | `ready` | `○` dim |
 | blocked | `after task 1, 2` (the blockers not merged yet) | `○` dim |
 | `DRAFT-AWAITING-VISUAL-SIGNOFF`, `READY`, `AWAITING-HUMAN` | `your move` | `◆` amber |
-| `PLANNING`, `BUILDING`, `IN_REVIEW`, `CONVERGED`, `BLIND-TEST` | the status in words (`in review`) | `●` while an agent of the task on show runs, else `○` dim |
+| `SPECCING`, `PLANNING`, `BUILDING`, `IN_REVIEW`, `CONVERGED`, `BLIND-TEST` | the status in words (`speccing`, `in review`) | `●` while an agent of the task on show runs, else `○` dim |
 | `HALTED`, `ESCALATED` | `halted`, `escalated` | `✗` red |
 | unknown, or no state yet | none | none |
+
+A task row's stage dots use the band's marks. When its stage is next or its checks fail, the row's second line
+names that in words, such as `Build next` or `Build, checks failing`.
 
 ### The map session
 
