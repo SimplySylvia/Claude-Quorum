@@ -12,6 +12,7 @@ FIX="$REPO_ROOT/tests/fixtures/render-plan"
 VFIX="$REPO_ROOT/tests/fixtures/render-plan-visuals"
 DFIX="$REPO_ROOT/tests/fixtures/render-plan-demo"
 SHFIX="$REPO_ROOT/tests/fixtures/render-plan-showcase"
+PKFIX="$REPO_ROOT/tests/fixtures/render-plan-plugin-kinds"
 SLUG=report-csv
 
 setup() {
@@ -51,6 +52,17 @@ use_showcase() {
   T="$WORK/.tasks/$SLUG"
   rm -rf "$T"
   cp -R "$SHFIX" "$T"
+  PAGE="$T/plan.html"
+}
+
+# use_plugin_kinds: switch the case to the plugin kinds demo's task, plugin-kinds-demo: steps of agents, skills,
+# hooks, scripts, tests, changelog, docs and an unknown kind, and a kindless step on main.tf and package.json. The
+# blind test starts from the same folder (rd.md, "User goal for the blind test").
+use_plugin_kinds() {
+  SLUG=plugin-kinds-demo
+  T="$WORK/.tasks/$SLUG"
+  rm -rf "$T"
+  cp -R "$PKFIX" "$T"
   PAGE="$T/plan.html"
 }
 
@@ -5663,6 +5675,36 @@ want = [("frontend", "monitor", "#c58af9", "#272434"), ("backend", "server", "#5
 got = [(c["kind"], c["icon"], c["colour"] and hexof(c["colour"])) for c in R["chips"]]
 need(got == [w[:3] for w in want], "the file panel's kind chips %r" % got)
 need([hexof(c) for c in R["tints"] or []] == [w[3] for w in want], "the built cells of R1 %r" % R["tints"])
+print("ok")
+PY
+}
+
+# PLUGIN_JS: the file panel's kind chips, each with its kind, its class, its icon and its icon's colour.
+PLUGIN_JS="$PROBE_JS"$'\n'$(cat <<'JS'
+return { chips: [...document.querySelectorAll('#file-panel .chips button span.kind')].map(c => {
+  const i = c.querySelector(':scope > [data-icon]')
+  return { kind: tx(c), cls: c.getAttribute('class'), icon: i && i.getAttribute('data-icon'), colour: i && getComputedStyle(i).color }
+}) }
+JS
+)
+
+@test "the plugin kinds demo plan renders each kind in its slot with its icon" {
+  needs_chrome
+  needs_node
+  use_plugin_kinds
+  render
+  [ "$status" -eq 0 ]
+  probe "$PLUGIN_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" <<'PY'
+# rd.md requirements 2 to 5 and 11: each kind in chip order, in the slot kindSlots gives it, with its icon. Plan order
+# is agents, skills, hooks, tests, scripts, changelog, docs, i18n, infra, build: i18n, a kind the page doesn't know,
+# takes 5, the lowest slot no known kind of the plan has as its home, and infra, whose home 7 agents holds, takes 10.
+want = [("tests", "k-s4", "flask-conical", "#7ee787"), ("build", "k-s2", "package", "#7aa2f7"), ("infra", "k-s10", "cloud", "#c3e88d"),
+        ("docs", "k-s9", "book", "#9aa4ae"), ("changelog", "k-s8", "history", "#d4b483"), ("agents", "k-s7", "bot", "#ff7eb6"),
+        ("skills", "k-s1", "workflow", "#c58af9"), ("hooks", "k-s6", "anchor", "#f78c6c"), ("scripts", "k-s3", "code", "#56b6c2"),
+        ("i18n", "k-s5", "sparkle", "#e8b04b")]
+got = [(c["kind"], c["cls"], c["icon"], c["colour"] and hexof(c["colour"])) for c in R["chips"]]
+need(got == [(k, "kind " + c, i, h) for k, c, i, h in want], "the file panel's kind chips %r" % got)
 print("ok")
 PY
 }
