@@ -171,7 +171,7 @@ cut summary doesn't fit, or on another surface the whole one doesn't, the questi
 
 | The run's end reads | When |
 |---|---|
-| `run ended · PR drafted` | The task's `pr.md` exists and isn't empty, whatever the status |
+| `run ended · PR drafted` | The task's `pr.md` holds text that isn't blank, whatever the status |
 | `run ended · plan approved` | A `BUILDING` task whose build hasn't started (no `base_sha`), as after `--until plan` |
 | `run ended · spec written` | The same on the fast path, as after `--fast … --until spec` |
 | `run ended · <status>` | Otherwise |

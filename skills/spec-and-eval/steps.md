@@ -106,7 +106,9 @@ before that. Then:
     5. Step 6.4, fixing the findings the saved reviews hold, then step 6.5's corrections question and its log block
        (on the fast path, step 6's fast-path paragraph).
     6. For a UI change (`rd.md`'s `UI change:` line says yes), step 7 when `.tasks/<slug>/mockup.html` is missing.
-    7. Then [step 8](#8-end-status).
+       A redesign (a `state.halted-<n>.md` is in the task's folder) skips this item.
+    7. Then [step 8](#8-end-status). A redesign goes to [Redesign](#redesign) step 4 instead, so a cut redesign ends
+       at `PLANNING`, as one that wasn't cut does.
 
 **Merged tasks.** In a `/quorum:run` session, skip it: the run's step 1 has just swept. Otherwise run
 `quorum-state sweep` in a Bash call with a 600000 ms timeout: it checks every finished task, and `gh` for those with
@@ -185,10 +187,14 @@ migrating data is **HIGH**. When in doubt between two tiers, pick the higher one
 Do this when step 3's proposal, as the user confirmed it, includes research: by default for MEDIUM and HIGH, and for
 LOW only with `--research`. `--no-research` skips it, and so does the fast path unless `--research` is given.
 
-1. `quorum-state --task <slug> init <RISK> SPECCING`, on every path, the fast path included: the spec is unfinished
-   until [step 8](#8-end-status) sets its end status. Then `quorum-active-task --set <slug>`, and
+1. One Bash call joined with `&&`: `quorum-state --task <slug> init <RISK> SPECCING`, on every path, the fast path
+   included (the spec is unfinished until [step 8](#8-end-status) sets its end status); then one
+   `quorum-state --task <slug> set <key> <value>` for each key the task's path records: `fast true` on the fast
+   path, `bug true` for a bug fix ([A bug fix](#a-bug-fix) item 2), and `map <map>` and `map_task <n>` for a map
+   task ([From a map](#from-a-map) item 4); then `quorum-active-task --set <slug>`. No cut can land between the init
+   and these keys, so a `SPECCING` state always holds its path, and the resume (step 1) reads it from there. Then
    `quorum-lessons history <slug> > .tasks/<slug>/history.md`: what earlier tasks in this repo learned (empty in a
-   new repo). On the fast path, then `quorum-state --task <slug> set fast true`.
+   new repo).
 
    For a ticket task, [From a ticket](#from-a-ticket) item 4's save runs next, before `request.md`, so a
    `request.md` made from ticket text never exists without its `ticket.md`.
@@ -358,7 +364,7 @@ With `--bug`, or when the user accepts step 3's proposal to treat the request as
    `quorum:debugging` skill's first two steps. If you can't make it happen, say what you tried and ask for what's
    missing (the input, the steps, the environment), and stop: a fix for a bug nobody reproduced can't be proven.
    Reproducing it isn't fixing it: when you find the cause, write it into `## The bug` (step 3), not into the code.
-2. In step 4.1, also `quorum-state --task <slug> set bug true`. The build then uses `fix/<slug>`.
+2. Step 4.1's joined call also runs `quorum-state --task <slug> set bug true`. The build then uses `fix/<slug>`.
 3. **`rd.md`** gets a `## The bug` section after the goal: what happens, what should happen, and the reproduction
    command with its output today. Requirement 1 is the fix, stated as what the reproduction shows afterwards, for
    example "**Fixed:** `report.py export data/empty.json` prints the header row and exits 0". Add a requirement
@@ -382,8 +388,8 @@ handed off. The map already made the decisions this task rests on, so these chan
    needed.
 3. **Don't ask what the map decided.** Run `quorum-map --map <map> decisions <n>`: the destination, what's out of
    scope, and each decision the task cites. Read it before step 2, and cite it instead of asking again.
-4. **In step 4.1,** save that output to `.tasks/<slug>/decisions.md`, then `quorum-state --task <slug> set map
-   <map>` and `quorum-state --task <slug> set map_task <n>`.
+4. **In step 4.1,** save that output to `.tasks/<slug>/decisions.md` before the joined call, and the call also runs
+   `quorum-state --task <slug> set map <map>` and `quorum-state --task <slug> set map_task <n>`.
 5. **In step 5,** each decision that constrains this task becomes a requirement or a non-goal, in its own words,
    and the map's out-of-scope items that touch this task become non-goals. If the code shows a decision can't be
    met as the map made it, say so and ask; don't plan around it. `/quorum:map <map> --revise` reopens it.

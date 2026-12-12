@@ -1693,10 +1693,15 @@ test('a finished task shows its PR from GitHub, asking again only after the TTL 
   await $.tool.call({ tool: 'Bash', command: 'gh pr view 33807' })
   await settle()
   const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  // Merged: every stage's dot is ticked.
+  // Merged: every stage's dot is ticked, and the PR stage it finished has no label left beside it.
   const dots = await band.findAll({ type: 'Text', text: /^[✓●○◆✗–]$/ })
   expect(dots.map(d => d.text).join('')).toBe('✓✓✓✓✓✓')
+  expect(await band.find({ type: 'Text', text: /PR #33807/ })).toBeUndefined()
   await band.unmount()
+  // The merged PR ticks the PR stage only: a task back in review keeps its own stage's label.
+  await reload($, files, repo('IN_REVIEW'))
+  await settle()
+  expect(await bandRail($)).toBe('✓✓✓●○✓ Review 2/3')
 })
 
 test('a PR recorded in state.md is asked about by its URL, and shown even without gh', async ($, on) => {
@@ -7122,9 +7127,12 @@ test('one mark per state: ◆ for your turn, ● while an agent works', async ($
   await openList(d, MAP_TASKS)
   expect(await marks(d, 'export-csv:maptask:1')).toEqual({ mark: { text: '◆', color: 'warning' }, dot: { text: '◆', color: 'warning' } })
   await d.unmount()
-  // Building, with a builder running: ● in the accent colour, on both.
+  // Building, with a builder running: ● in the accent colour, on both. With no base_sha yet the Build dot is ◎ until
+  // an agent runs, so the ● there is the builder's.
+  const unstarted = (f: Record<string, string>) => ({ ...f, [STATE_MD]: (f[STATE_MD] ?? '').replace('base_sha: abc123\n', '') })
+  expect(unstarted(onMap('BUILDING'))[STATE_MD]).not.toContain('base_sha')
   answer = tasksOut('BUILDING', 'blocked', 'blocked')
-  await reload($, files, onMap('BUILDING'))
+  await reload($, files, unstarted(onMap('BUILDING')))
   await settle()
   seen.live.push('b1')
   await $.agent.spawn({ tool_use_id: 'b1', ...BUILDER })
@@ -7136,11 +7144,11 @@ test('one mark per state: ◆ for your turn, ● while an agent works', async ($
   seen.live.length = 0
 
   // In a map session, with the same task on show and a researcher running: the running agent is the map's, so the
-  // task's row gets ○, not ●.
-  await reload($, files, { ...onMap('BUILDING'), '.tasks/.map-sessions/sess-a': 'csv-everywhere\n' })
+  // task's row gets ○, not ●, and its unstarted Build dot stays ◎.
+  await reload($, files, { ...unstarted(onMap('BUILDING')), '.tasks/.map-sessions/sess-a': 'csv-everywhere\n' })
   await $.agent.spawn(RESEARCHER)
   d = await $.ui.mount(ON_TERMINAL)
-  expect((await marks(d, `${MAP_SCOPE}:maptask:1`)).mark).toEqual({ text: '○', color: 'inactive' })
+  expect(await marks(d, `${MAP_SCOPE}:maptask:1`)).toEqual({ mark: { text: '○', color: 'inactive' }, dot: { text: '◎', color: 'claude' } })
   await d.unmount()
 
   // Tickets: a claimed grilling ticket waits on the user (◆), a claimed research ticket's agent works (●).
@@ -12366,6 +12374,12 @@ test('the new labels fit the band and the stepper', async ($, on) => {
     expect(current).toBeDefined()
     for (const text of Object.values(stepper.stages)) expect(cellWidth(text)).toBeLessThanOrEqual(40)
   }
+  // Outside a run the row gives way in a stopped run's order: the problem is cut before the slug or the dots go. At
+  // 120 columns BLIND-TEST's row is too wide by a few columns, so only its problem is cut.
+  const row = await bandRow($, 120)
+  expect(row.texts).toContain('export-csv · MEDIUM')
+  expect(row.texts).toContain('✓✓✓✓✗○ Blind test · checks failing')
+  expect(row.texts[row.texts.length - 1]).toMatch(/…$/)
   // With colours ignored, the next, working and to-do rails still differ in their text.
   await reload($, files, simplified)
   const nextRail = await bandRail($)
@@ -12442,6 +12456,7 @@ test('each situation draws its mark and label', async ($, on) => {
     { status: 'PLANNING', edit: ROUND_0, rail: '✓●○○○○', label: 'Plan' },
     { status: 'PLANNING', edit: FRESH, isRunning: true, rail: '✓●○○○○', label: 'Plan' },
     { status: 'BUILDING', edit: NO_BASE, rail: '✓✓◎○○○', label: 'Build' },
+    { status: 'BUILDING', edit: NO_BASE, isRunning: true, rail: '✓✓●○○○', label: 'Build' },
     // The fast path: a LOW task with no base_sha and no agent running.
     { status: 'BUILDING', edit: s => LOW(NO_BASE(ROUND_0(s))), extra: 'fast: true\n', rail: '✓–◎○–○', label: 'Build' },
     { status: 'BUILDING', rail: '✓✓●○○○', label: 'Build' },
@@ -12455,6 +12470,7 @@ test('each situation draws its mark and label', async ($, on) => {
     { status: 'BUILDING', files: { [`${at}/proof-build.md`]: PASS, ...SIMPLIFY }, rail: '✓✓✓◎○○', label: 'Review next' },
     { status: 'BUILDING', edit: LOW, files: { [`${at}/proof-build.md`]: PASS, ...SIMPLIFY, [`${at}/.blind-mode-active`]: '' }, rail: '✓✓✓◎–○', label: 'Review next' },
     { status: 'IN_REVIEW', edit: ROUND_0, extra: 'early_blind: blocked\n', rail: '✓✓✓◎○○', label: 'Review next' },
+    { status: 'IN_REVIEW', edit: ROUND_0, extra: 'early_blind: blocked\n', isRunning: true, rail: '✓✓✓●○○', label: 'Review' },
     { status: 'IN_REVIEW', rail: '✓✓✓●○○', label: 'Review 2/3' },
     { status: 'IN_REVIEW', edit: ROUND_0, rail: '✓✓✓●○○', label: 'Review' },
     { status: 'CONVERGED', edit: LOW, rail: '✓✓✓●–○', label: 'Review 2/3' },

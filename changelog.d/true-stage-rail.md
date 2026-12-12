@@ -21,5 +21,5 @@
   the Now card says to fix the failing checks, then rerun the stage.
 - **A retried build is proved again.** After the builder fixes a failing build proof, `/quorum:build` starts
   the prover again and checks the new `proof-build.md`.
-- **An empty `pr.md` no longer counts as drafted,** on the dashboard or in `/quorum:run`. A run at `READY` with an
-  empty `pr.md` drafts the PR.
+- **An empty or blank `pr.md` no longer counts as drafted,** on the dashboard or in `/quorum:run`. A run at `READY`
+  with an empty or blank `pr.md` drafts the PR.
