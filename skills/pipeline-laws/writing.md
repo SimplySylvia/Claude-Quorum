@@ -1,8 +1,8 @@
 # The shared writing rule
 
-Every Quorum agent applies this rule to the text it writes. The rules are numbered, and stages cite them by number
-("rule 3", "rule 6"), so the numbers don't change. The rule is based on ASD-STE100 Simplified Technical English (see
-Sources).
+Every Quorum agent applies this rule to the text it writes. Rule 9 also binds the session that runs a skill, for the
+questions it asks the user. The rules are numbered, and stages cite them by number ("rule 3", "rule 6"), so the
+numbers don't change. The rule is based on ASD-STE100 Simplified Technical English (see Sources).
 
 1. **Keep the meaning.** Keep every fact, number, condition and hedge at the strength it had. "May have failed"
    stays "may have failed", and "not verified" stays "not verified". Add no fact. Rule 5 names the one exception:
@@ -79,6 +79,10 @@ Sources).
 8. **One meaning per term.** Use each term with the meaning the glossary gives. The glossary binds what agents
    write, not Quorum's prompts. An agent quotes a prompt as it is (rule 5). So a prompt may say "the `eval.md`
    checks", and the agent writes "row".
+9. **Questions to the user.** The session that runs a skill applies
+   `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` to every question it asks the user, with AskUserQuestion or
+   in plain text. Rule 9 binds that session. Rules 1 to 8 still bind only agents. For a question, the limits in
+   `asking.md` win over rule 7's limits.
 
 ## Glossary
 
