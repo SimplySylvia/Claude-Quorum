@@ -163,8 +163,8 @@ task's files and the Plan tab's model: the plan.md parser
 Plan box counts and draws with, from `planViewOf` and `coverageOf` through `planHeader`, `waveRows`,
 `plannedFiles`, `fileMark`, `planStepFindings`, `criteriaRows`, `criteriaCounts`, `riskRows` and `historyRows`,
 with their helpers (`plural`, `stepList`, `andList`, `clip`, `requirementTitle`, `slashes`, `repoPath`, `splitLoc`).
-It also holds the plan page's views: the kinds (`fileKinds`, `stepKinds`, `pathKinds`), `fileCounts`, `panelKinds`,
-`waveSummary`, `matrixRows` and `flowGraph`, the page's derived values (`cutAt`, `stepSummary`, `findingCounts`,
+It also holds the plan page's views: the kinds (`fileKinds`, `stepKinds`, `pathKinds`, `kindSlots`), `fileCounts`,
+`panelKinds`, `waveSummary`, `matrixRows` and `flowGraph`, the page's derived values (`cutAt`, `stepSummary`, `findingCounts`,
 `checksRows`, `pageHeader`, `testRows`, `stepTests`, `stepMeets`, `stepRisks`, `plannedCommit`, `lineCounts`,
 `verifiedBy`, `matrixTotals`, `pendingRevision` and `planHistory`), and the folder rules (`byCodePoint`, `sortedByName`, `placePath`,
 `mergeChain`, `filesUnder`), which tree.ts imports. task.ts, tree.ts, run.ts and plan-view.ts re-export what they
