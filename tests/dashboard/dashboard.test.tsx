@@ -9,7 +9,7 @@ import {
   roundReviewers, slugFromHead, spendOf, stageFor, stageOf, stages, tokenCount,
   keptFindings, countPlanSteps, normalizePath, modelMismatches, choiceLabel, nextCommand, openByDefault, problemsOf, splitTicket, ago, isReviewId, latestRun, liveReview, shortRange,
   plural, voterNext, parseFileList, parsePlanSteps, editPath, unmetNote, checksRow, sessionsNote, blindSummary,
-  expectedProof, isFinished, isPrStage, whoseMove, GLYPH, railMarks, railOf,
+  expectedProof, isFinished, isPrStage, whoseMove, GLYPH, railMarks, railOf, STAGES,
 } from '../../hooks/dashboard/task'
 import type { RailFacts } from '../../hooks/dashboard/task'
 import {
@@ -1937,7 +1937,8 @@ test('from CONVERGED on a requirement unmet by a current proof shows on the step
     const requirements = (await pane.find({ type: 'Button', key: REQS }))?.text ?? ''
     await pane.unmount()
     const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
-    const problem = (await band.findAll({ type: 'Text' })).find(t => t.props.color === 'error')?.text ?? ''
+    // The problem, not the rail's ✗ (a failing final proof at HEAD draws one).
+    const problem = (await band.findAll({ type: 'Text' })).find(t => t.props.color === 'error' && t.text !== GLYPH.stuck[0])?.text ?? ''
     await band.unmount()
     return { review: review?.text ?? '', reviewColor: review?.props.color, details, title, problem, requirements }
   }
@@ -2089,7 +2090,8 @@ test('a stale proof reads as stale in the summary, the badges and the band, and 
     const warning = (await pane.findAll({ type: 'Text' })).find(t => / ran at .*: these results may be out of date$/.test(t.text))?.text
     await pane.unmount()
     const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
-    const progress = (await band.findAll({ type: 'Text' })).find(t => /(^| · )checks \S+$/.test(t.text))?.text
+    // The dim progress, not the rail's ` Build · checks failing` label (a FAIL row draws it).
+    const progress = (await band.findAll({ type: 'Text' })).find(t => t.props.dimColor === true && /(^| · )checks \S+$/.test(t.text))?.text
     await band.unmount()
     return { summary: summary?.text, color: summary?.props.color, text: row?.text ?? '', label: row?.props.label, pass, fail, warning, progress }
   }
@@ -12126,4 +12128,165 @@ test('frameLines counts a row\'s 40-column lines by display width', () => {
   expect(pv.frameLines('中'.repeat(20))).toBe(1)
   expect(pv.frameLines('中'.repeat(21))).toBe(2)
   expect(pv.frameLines(`${'a'.repeat(39)} abcdef`)).toBe(2)
+})
+
+// ---- The true stage rail on the band, the Task card and the Now card (task.ts railOf, register.tsx railFor)
+
+// The band's stage dots with the current stage's label, as one text ('' when the dots aren't drawn).
+const bandRail = async ($: Engine, columns = 140) => (await bandRow($, columns)).texts.find(x => /^[✓●◎◆✗○–]{6}/.test(x)) ?? ''
+// Whether the band and the pane draw a Next button, and the Now card's `Next:` line (null with a button there).
+async function nextsAt($: Engine, columns: number) {
+  const band = await $.ui.mount(bandAt(columns))
+  const onBand = (await band.find({ type: 'Button', key: 'next' })) !== undefined
+  await band.unmount()
+  const pane = await $.ui.mount(paneAt(columns))
+  const onPane = (await pane.find({ type: 'Button', key: 'next' })) !== undefined
+  const texts = (await pane.findAll({ type: 'Text' })).map(x => x.text)
+  await pane.unmount()
+  const line = texts.find(x => x.startsWith('Next: '))
+  return { onBand, onPane, line: line === undefined ? null : line.slice('Next: '.length) }
+}
+// The Task card's stepper at `columns`: the row's flexWrap, and each stage Box's text by stage name.
+async function stepperAt($: Engine, columns: number) {
+  const pane = await $.ui.mount(paneAt(columns))
+  const row = await pane.find({ type: 'Box', key: 'task-card:stepper' })
+  const stages: Record<string, string> = {}
+  for (const name of STAGES) stages[name] = (await pane.find({ type: 'Box', key: `task-card:stepper:${name}` }))?.text ?? ''
+  await pane.unmount()
+  return { wrap: row?.props.flexWrap, stages }
+}
+const FAILING_LINE = 'Fix the failing checks, then rerun the stage'
+
+test('no Next is drawn while the spec is being written', async ($, on) => {
+  const files: Record<string, string> = { ...repo('SPECCING'), [STATE_MD]: calm('SPECCING') }
+  const { seen } = runWorld(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  for (const columns of [80, 120]) {
+    expect(await nextsAt($, columns)).toEqual({ onBand: false, onPane: false, line: 'The spec is being written; spec-and-eval <slug> resumes it if it stopped' })
+  }
+  // A /quorum:run stopped at SPECCING draws its own Next, which continues the run and so the spec.
+  await reload($, files, { ...files, [RUN_MARKER]: RUN_SINCE })
+  await endTurn($, 'error')
+  expect((await bandRow($, 120)).buttons).toEqual(['▶ /quorum:run', 'Dashboard'])
+  const band = await $.ui.mount(bandAt(80))
+  await band.press({ key: 'next' })
+  await settle()
+  await band.unmount()
+  expect(seen.filled.at(-1)).toBe('/quorum:run ')
+})
+
+test('LOW at CONVERGED stays on Review', async ($, on) => {
+  const low = (files: Record<string, string>) => ({ ...files, [STATE_MD]: calm('CONVERGED').replace('risk: MEDIUM', 'risk: LOW') })
+  const files = low(reqTask('CONVERGED', { build: proofWith([1, 2, 3, 4]) }))
+  world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  expect(await bandRail($)).toBe('✓✓✓●–○ Review 2/3')
+  let stepper = await stepperAt($, 50)
+  expect(stepper.stages.Review).toBe(' ─ ●Review 2/3')
+  expect(stepper.stages['Blind test']).toBe(' ─ –Blind test')
+  // A final proof at HEAD failing requirement 3's check: the current Review takes ✗ and checks failing, not the `!`
+  // a finished Review takes for an unmet requirement.
+  await reload($, files, low(reqTask('CONVERGED', { final: proofWith([1, 2, 4], [3]) })))
+  expect(await bandRail($)).toBe('✓✓✓✗–○ Review · checks failing')
+  stepper = await stepperAt($, 50)
+  expect(stepper.stages.Review).toBe(' ─ ✗Review · checks failing')
+  expect(Object.values(stepper.stages).join('')).not.toContain('!')
+})
+
+test('a failing proof reads checks failing with no Next', async ($, on) => {
+  const calmed = (status: string, files: Record<string, string>) => ({ ...files, [STATE_MD]: calm(status) })
+  const files = calmed('BUILDING', reqTask('BUILDING', { build: proofWith([1, 2, 4], [3]) }))
+  const { seen } = runWorld(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  const failing = { onBand: false, onPane: false, line: FAILING_LINE }
+  expect(await bandRail($)).toBe('✓✓✗○○○ Build · checks failing')
+  for (const columns of [80, 120]) expect(await nextsAt($, columns)).toEqual(failing)
+  // Even a stopped run draws no Next while the proof fails.
+  await reload($, files, { ...files, [RUN_MARKER]: RUN_SINCE })
+  await endTurn($, 'error')
+  expect((await bandRow($, 120)).buttons).toEqual(['Dashboard'])
+  expect(await nextsAt($, 120)).toEqual(failing)
+  await reload($, files, files)
+  // A final proof at HEAD with a FAIL row, or a requirement verdict that isn't MET.
+  for (const status of ['CONVERGED', 'BLIND-TEST']) {
+    for (const final of [proofWith([1, 2, 4], [3]), proofWith([1, 2, 3, 4], [], { 1: 'MET', 2: 'MET', 3: 'MISSING', 4: 'MET' })]) {
+      await reload($, files, calmed(status, reqTask(status, { final })))
+      expect(await bandRail($)).toBe('✓✓✓✓✗○ Blind test · checks failing')
+      for (const columns of [80, 120]) expect(await nextsAt($, columns)).toEqual(failing)
+    }
+    // The same proof at another commit: no ✗, and the Next is back.
+    await reload($, files, calmed(status, reqTask(status, { final: proofWith([1, 2, 4], [3]), head: '9'.repeat(40) })))
+    expect(await bandRail($)).not.toContain('✗')
+    expect((await nextsAt($, 120)).line).not.toBe(FAILING_LINE)
+  }
+  expect(seen.filled).toEqual([])
+})
+
+test('the new labels fit the band and the stepper', async ($, on) => {
+  // MEDIUM BUILDING past its build and simplify-diff, with the early blind test's marker; and BLIND-TEST with a failing
+  // final proof at HEAD. Both keep state.md's pending finding, so the band has a problem to cut too.
+  const simplified = { ...reqTask('BUILDING', { build: proofWith([1, 2, 3, 4]) }), '.tasks/export-csv/simplify.md': 'Simplify: nothing to change\n' }
+  const early = { ...simplified, '.tasks/export-csv/.blind-mode-active': '' }
+  const blind = reqTask('BLIND-TEST', { final: proofWith([1, 2, 4], [3]) })
+  const files = { ...early }
+  world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  for (const [next, label] of [[early, 'Review · early blind'], [blind, 'Blind test · checks failing']] as const) {
+    await reload($, files, next)
+    expect(await bandRail($)).toContain(label)
+    for (const columns of [80, 100, 120]) expect((await bandRow($, columns)).width).toBeLessThanOrEqual(columns)
+    // At the pane's tested width the stepper wraps between stages, and each stage's label is whole on one line.
+    const stepper = await stepperAt($, 44)
+    expect(stepper.wrap).toBe('wrap')
+    const current = Object.values(stepper.stages).find(x => x.includes(label))
+    expect(current).toBeDefined()
+    for (const text of Object.values(stepper.stages)) expect(cellWidth(text)).toBeLessThanOrEqual(40)
+  }
+  // With colours ignored, the next, working and to-do rails still differ in their text.
+  await reload($, files, simplified)
+  const nextRail = await bandRail($)
+  await reload($, files, early)
+  const workingRail = await bandRail($)
+  expect(nextRail.slice(0, 6)).toBe('✓✓✓◎○○')
+  expect(workingRail.slice(0, 6)).toBe('✓✓✓●○○')
+  expect(new Set([GLYPH.next[0], GLYPH.active[0], GLYPH.todo[0]]).size).toBe(3)
+})
+
+test('the band reads each marker from the task folder', async ($, on) => {
+  const at = '.tasks/export-csv'
+  const proof = proofWith([1, 2, 3, 4])
+  const building = { ...reqTask('BUILDING', { build: proof }), [`${at}/simplify.md`]: 'Simplify: nothing to change\n' }
+  const files: Record<string, string> = { ...building, [`${at}/.blind-mode-active`]: '' }
+  const { seen } = runWorld(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  expect(await bandRail($)).toBe('✓✓✓●○○ Review · early blind')
+  await reload($, files, building)
+  expect(await bandRail($)).toBe('✓✓✓◎○○ Review next')
+  // A marker of that name outside the task folder counts for nothing.
+  await reload($, files, { ...building, '.tasks/.blind-mode-active': '', '.tasks/other/.blind-mode-active': '' })
+  expect(await bandRail($)).toBe('✓✓✓◎○○ Review next')
+
+  // IN_REVIEW round 0 after the early blind test: next until a review/pending-<n>.md is written.
+  const inReview = { ...building, [STATE_MD]: state('IN_REVIEW', 'early_blind: blocked\n').replace(/^round: 2$/m, 'round: 0') }
+  await reload($, files, inReview)
+  expect(await bandRail($)).toBe('✓✓✓◎○○ Review next')
+  await reload($, files, { ...inReview, [`${at}/review/pending-findings.md`]: 'x\n', [`${at}/review/old-pending-1.md`]: 'x\n' })
+  expect(await bandRail($)).toBe('✓✓✓◎○○ Review next')
+  await reload($, files, { ...inReview, [`${at}/review/pending-1.md`]: '[IMPORTANT] app/report.py:3 — Pattern Category: X\n' })
+  expect(await bandRail($)).toBe('✓✓✓●○○ Review')
+
+  // READY: an empty pr.md isn't drafted, on the rail or in the Now card's Next; one with text is.
+  const PR_NEXT = 'Push the branch and open the PR with pr.md (gh pr create)'
+  const ready = reqTask('READY', { build: proof })
+  for (const pr of [undefined, '', '  \n']) {
+    await reload($, files, pr === undefined ? ready : { ...ready, [`${at}/pr.md`]: pr })
+    expect(await bandRail($)).toBe('✓✓✓✓✓◎ PR')
+    const pane = await $.ui.mount(paneAt(120))
+    const texts = (await pane.findAll({ type: 'Text' })).map(x => x.text).join('\n')
+    await pane.unmount()
+    expect(texts).not.toContain(PR_NEXT)
+  }
+  await reload($, files, { ...ready, [`${at}/pr.md`]: '## Summary\nExport customers as CSV.\n' })
+  expect(await bandRail($)).toMatch(/^✓✓✓✓✓◆ pr\.md drafted/)
+  expect(seen.filled).toEqual([])
 })

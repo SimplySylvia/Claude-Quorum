@@ -127,7 +127,7 @@ export type PlanStep = { n: number; title: string; requirements: number[]; from:
 export type Snapshot = {
   slug: string
   branch: string
-  // pr.md exists: /quorum:pr-draft has run.
+  // pr.md holds text that isn't blank: /quorum:pr-draft has run.
   prDrafted: boolean
   // state.md's `pr`: the PR's URL once recorded, else ''.
   prUrl: string
@@ -182,6 +182,8 @@ export type Snapshot = {
   // from that map as its task `mapTask`. It has a map only when both are set.
   mapSlug: string
   mapTask: number
+  // What the task folder says of where the stage rail stands (task.ts railMarks); prDrafted is its isPrDone.
+  marks: RailMarks
 }
 
 // A standalone review (/quorum:review), from .tasks/review-<id>/: its latest run's reviewers and voter, as for a
