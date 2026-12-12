@@ -881,25 +881,30 @@ for b in bgs:
     for f in borders:
         if ratio(props[f], props[b]) < 3: bad.append((f, b, round(ratio(props[f], props[b]), 2)))
 assert not bad, "pairs under AA: %r" % bad
-kinds = ["fg-kind-" + k for k in ("frontend", "backend", "data", "ci", "docs", "other")]
+# The ten kind colour slots and other's grey (rd.md requirement 1).
+SLOTS = [str(n) for n in range(1, 11)]
+kinds = ["fg-kind-" + k for k in SLOTS + ["other"]]
 hls = ["fg-hl-" + k for k in ("keyword", "string", "number", "comment", "title", "type", "tag", "meta")]
 missing = [n for n in kinds + hls if n not in props]
 assert not missing, "no :root colour for %r" % missing
 # The mockup's palette (mockup.html:13, :72-215), each colour the page draws as a property of its own: the mockup's
 # rgba and color-mix fills flattened over the card, and a colour that fails a pair here replaced by the nearest
 # lightness of its hue that passes (rd.md requirement 17).
-tints = ["bg-tint-" + k for k in ("frontend", "backend", "data", "ci", "docs", "other")]
-palette = tints + ["bg-pre", "bg-blue", "bg-amber", "bg-red", "bg-green", "bg-badge", "bg-group", "bg-lane-a", "bg-lane-b",
-    "bg-wave", "bg-wave-parallel", "bg-band-frontend", "bg-band-backend", "fg-blue", "fg-amber", "fg-red", "fg-green",
+tints = ["bg-tint-" + k for k in SLOTS + ["other"]]
+bands = ["bg-band-" + k for k in SLOTS]
+palette = tints + bands + ["bg-pre", "bg-blue", "bg-amber", "bg-red", "bg-green", "bg-badge", "bg-group", "bg-lane-a", "bg-lane-b",
+    "bg-wave", "bg-wave-parallel", "fg-blue", "fg-amber", "fg-red", "fg-green",
     "fg-red-soft", "border-line", "border-blue", "border-amber", "border-red", "border-green", "border-dashed",
     "border-ticket", "border-focus-strong", "border-arrow", "border-arrow-cross", "border-pill", "fg-pill", "fg-pill-cross"]
 unset = [n for n in palette if n not in props]
 assert not unset, "no :root colour for %r" % unset
 # The pill edge replaces the mockup colour that fails 3:1, which its line names.
 assert re.search(r"--border-pill:\s*#[0-9a-fA-F]{6};\s*/\* mockup #2f353e \*/", root.group(1)), "--border-pill does not name its mockup colour #2f353e"
-# Each kind's class gives var(--tint) its flattened 9% tint.
-for k in ("frontend", "backend", "data", "ci", "docs", "other"):
-    assert re.search(r"\.k-%s \{[^}]*--tint: var\(--bg-tint-%s\);" % (k, k), outside), ".k-%s sets no --tint" % k
+# Each slot's class gives var(--k) its colour, var(--tint) its flattened 9% tint and var(--band) its 10% band colour;
+# k-other gives its grey and tint.
+for n in SLOTS:
+    assert re.search(r"\.k-s%s \{ --k: var\(--fg-kind-%s\); --tint: var\(--bg-tint-%s\); --band: var\(--bg-band-%s\); \}" % (n, n, n, n), outside), ".k-s%s does not set --k, --tint and --band" % n
+assert re.search(r"\.k-other \{[^}]*--tint: var\(--bg-tint-other\);", outside), ".k-other sets no --tint"
 # Each rule outside :root that sets both a background and a color: the pair it draws, with var(--k) read as each
 # kind's colour.
 def resolve(name):
@@ -1797,17 +1802,17 @@ PY
 cards = [e for e in doc.all("div") if e.attrs.get("role") == "group" and e.attrs.get("aria-labelledby") == "contract-label"]
 need(len(cards) == 1, "want one contract card, found %d" % len(cards))
 card = cards[0]
-need(card.attrs.get("class") == "contract", "the contract card isn't a div.contract")
+need(card.attrs.get("class") == "contract k-s1", "the contract card's class %r" % card.attrs.get("class"))
 label = byid("contract-label")
 need(norm(label.text()) == "Contract" and label.tag == "p" and label.attrs.get("class") == "subh" and not label.within(card), "the card's label")
 need([e for e in doc.all() if e is label or e is card] == [label, card], "the label isn't before the card")
 kids = card.elkids()
-need([(k.tag, k.attrs.get("class")) for k in kids] == [("div", "ep"), ("ul", None)], "the card holds %r" % [(k.tag, k.attrs.get("class")) for k in kids])
+need([(k.tag, k.attrs.get("class")) for k in kids] == [("div", "ep k-s3"), ("ul", None)], "the card holds %r" % [(k.tag, k.attrs.get("class")) for k in kids])
 need(norm(kids[0].text()) == "POST /export", "the endpoint %r" % norm(kids[0].text()))
 need([(s.tag, s.attrs.get("class"), norm(s.text())) for s in kids[0].elkids()] == [("span", "verb", "POST")], "the method chip")
 # One list in the plan's order, each label classed by its side and any other side as side-other.
 items = [(li.elkids()[0].attrs.get("class"), norm(li.text())) for li in kids[1].elkids()]
-need(items == [("k side-frontend", "Request: the filters the form holds"), ("k side-backend", "Job: the job id and its status"),
+need(items == [("k side-frontend k-s1", "Request: the filters the form holds"), ("k side-backend k-s3", "Job: the job id and its status"),
                ("k side-shared", "Export row: one row of the export, with its columns"), ("k side-other", "Rate limit: one export a minute per person")],
      "items %r" % items)
 need(not [e for e in card.all() if e.tag in ("h1", "h2", "h3", "h4", "h5", "h6")], "a heading in the contract card")
@@ -1830,7 +1835,7 @@ PY
   dom_py "$DOM" <<'PY'
 # A step card's blocks are groups too, so the card is found by its label and class.
 need(not [e for e in doc.all() if (e.attrs.get("role") == "group" and e.attrs.get("aria-labelledby") == "contract-label") or e.attrs.get("id") == "contract-label"
-          or e.attrs.get("class") == "contract"], "a contract card without a Contract")
+          or "contract" in (e.attrs.get("class") or "").split()], "a contract card without a Contract")
 need([e for e in doc.all("svg") if e.attrs.get("id") == "flow-chart"], "the Flow chart went with the Contract")
 PY
 }
@@ -2039,7 +2044,7 @@ got = {n: rows[n][0] for n in rows}
 need(got == want, "cells %r" % got)
 # Each pill is its own span in a cell classed by its step's first kind: builds in a built cell, ✓ test after it,
 # enables outlined; a blank cell is empty.
-first = ["k-frontend", "k-backend", "k-data", "k-docs"]
+first = ["k-s1", "k-s3", "k-s6", "k-s9"]
 for n, (cells, tds) in rows.items():
     for i, (text, td) in enumerate(zip(cells, tds)):
         ps = pills(td)
@@ -2188,7 +2193,7 @@ for t, b in cs:
 segs = bar(p)
 need(all(len(c) == 1 for c, _ in segs), "a bar segment without exactly one kind class: %r" % segs)
 got = [(c[0], n) for c, n in segs]
-need(got == [("k-frontend", 2), ("k-backend", 2), ("k-data", 1), ("k-ci", 1), ("k-docs", 1), ("k-other", 2)], "bar segments %r" % got)
+need(got == [("k-s1", 2), ("k-s3", 2), ("k-s6", 1), ("k-s5", 1), ("k-s9", 1), ("k-other", 2)], "bar segments %r" % got)
 rows = tree_rows(p)
 need([(r[0], r[1]) for r in rows] == [
     ("dir", ".github/workflows/"), ("file", ".github/workflows/ci.yml"), ("dir", "app/"), ("file", "app/old.py"),
@@ -3368,7 +3373,9 @@ need("delivers ok-label <img…" in flow, "the flow chart's labels: %r" % flow)
 print("inert: flow-label")
 card = [e for e in MAIN.all("div") if e.attrs.get("role") == "group" and e.attrs.get("aria-labelledby") == "contract-label"]
 need(len(card) == 1, "no contract card")
-ep = [norm(e.text()) for e in card[0].els("div") if e.attrs.get("class") == "ep"]
+eps = [e for e in card[0].els("div") if "ep" in (e.attrs.get("class") or "").split()]
+need([e.attrs.get("class") for e in eps] == ["ep k-s3"], "the card's endpoint class: %r" % [e.attrs.get("class") for e in eps])
+ep = [norm(e.text()) for e in eps]
 need(len(ep) == 1 and ep[0].startswith("POST /export ok-endpoint <img src=x onerror=") and "<svg onload=" in ep[0], "the card's endpoint: %r" % ep)
 parts = [norm(e.text()) for e in card[0].all("li")]
 print("inert: contract-endpoint")
@@ -3415,7 +3422,7 @@ label = [e for e in design.elkids() if e.attrs.get("id") == "contract-label"]
 need(len(label) == 1 and norm(label[0].text()) == "Contract" and design.elkids().index(label[0]) + 1 == design.elkids().index(card[0]), "the contract label")
 kids = card[0].elkids()
 items = [(li.elkids()[0].attrs.get("class"), norm(li.text())) for li in kids[1].elkids()] if len(kids) == 2 else None
-need([norm(k.text()) for k in kids[:1]] == ["GET /report.csv"] and items == [("k side-backend", "Response: the rows as CSV, with a header row")],
+need([norm(k.text()) for k in kids[:1]] == ["GET /report.csv"] and items == [("k side-backend k-s3", "Response: the rows as CSV, with a header row")],
      "contract %r %r" % ([norm(k.text()) for k in kids[:1]], items))
 waves = [u for u in byid("waves").elkids() if u.tag == "ul"]
 need(len(waves) == 1 and [norm(li.text()) for li in waves[0].elkids()] == ["wave 1: steps 1 and 3", "wave 2: steps 2 and 4"], "waves")
@@ -4904,7 +4911,7 @@ need(R["subIn"] == ["#steps"], "the sub-list sits under %r" % R["subIn"])
 rows = [[s["href"], s["kn"], s["knCls"], hexof(s["knColor"]), s["title"], [k[:3] for k in s["kinds"]]] for s in R["sub"]]
 need(rows == sub, "steps sub-list %r" % rows)
 need(not [s for s in R["sub"] if s["titleKids"] != 0 or s["knWeight"] != "700" or s["fontSize"] != "13px" or s["grid"] != 3], "a step link %r" % R["sub"])
-KIND = {"k-frontend": "#c58af9", "k-backend": "#56b6c2", "k-data": "#f78c6c", "k-ci": "#e8b04b", "k-docs": "#9aa4ae", "k-other": "#b0b7c3"}
+KIND = {"k-s1": "#c58af9", "k-s3": "#56b6c2", "k-s6": "#f78c6c", "k-s5": "#e8b04b", "k-s9": "#9aa4ae", "k-s4": "#7ee787", "k-other": "#b0b7c3"}
 need(not [s for s in R["sub"] for k in s["kinds"] if hexof(k[3]) != KIND[k[0].split()[-1]]], "a step kind icon not in its colour %r" % R["sub"])
 # The current link on load is Overview: a 2px #8ab4f8 left border on the card2 #1d2128, text #e6e8eb and its icon in
 # the link colour (mockup.html:244-246, :345); another link keeps a transparent 2px border, muted, unfilled.
@@ -4922,7 +4929,7 @@ PY
 @test "the nav is grouped why plan review detail with a kinds of work legend" {
   needs_chrome
   needs_node
-  # The demo: every section, with a ticket; kinds backend, tests (k-other) and docs.
+  # The demo: every section, with a ticket; kinds backend, tests (k-s4) and docs.
   use_demo
   render
   [ "$status" -eq 0 ]
@@ -4932,11 +4939,11 @@ PY
       ["#steps", "Steps", "list-checks"], ["#criteria", "Criteria → steps", "grid-3x3"]]],
     ["Review", [["#decide", "Decide", "circle-question-mark"], ["#risks", "Top risks", "triangle-alert"]]],
     ["Detail", [["#rest", "The rest of the plan", "file-text"], ["#history", "Plan history", "history"]]],
-    ["Kinds of work", [["backend", "server", "#56b6c2"], ["tests", "shapes", "#b0b7c3"], ["docs", "book", "#9aa4ae"]]]]' \
-    '[["#step-1", "1", "kn k-backend", "#56b6c2", "Replace the legacy writer with an export command", [["kind k-backend", "server", "backend"]]],
-      ["#step-2", "2", "kn k-backend", "#56b6c2", "Quote every field", [["kind k-backend", "server", "backend"]]],
-      ["#step-3", "3", "kn k-other", "#b0b7c3", "Tests for quoting and the empty file", [["kind k-other", "shapes", "tests"]]],
-      ["#step-4", "4", "kn k-docs", "#9aa4ae", "The README names export", [["kind k-docs", "book", "docs"]]]]' <<< "$NAV_CHECK"
+    ["Kinds of work", [["backend", "server", "#56b6c2"], ["tests", "flask-conical", "#7ee787"], ["docs", "book", "#9aa4ae"]]]]' \
+    '[["#step-1", "1", "kn k-s3", "#56b6c2", "Replace the legacy writer with an export command", [["kind k-s3", "server", "backend"]]],
+      ["#step-2", "2", "kn k-s3", "#56b6c2", "Quote every field", [["kind k-s3", "server", "backend"]]],
+      ["#step-3", "3", "kn k-s4", "#7ee787", "Tests for quoting and the empty file", [["kind k-s4", "flask-conical", "tests"]]],
+      ["#step-4", "4", "kn k-s9", "#9aa4ae", "The README names export", [["kind k-s9", "book", "docs"]]]]' <<< "$NAV_CHECK"
   # The visuals fixture: a two-kind step numbered in its first kind with both icons; no Decide or Top risks, so no
   # Review group, and six kinds.
   use_visuals
@@ -4949,7 +4956,7 @@ need("Review" not in groups and groups[:2] == ["Why", "Plan"] and groups[-1] == 
 k = [x[0] for x in R["groups"][-1]["kinds"]]
 need(k == ["frontend", "backend", "data", "ci", "docs", "other"], "visuals kinds %r" % k)
 s1 = R["sub"][0]
-need((s1["kn"], s1["knCls"], [x[:3] for x in s1["kinds"]]) == ("1", "kn k-frontend", [["kind k-frontend", "monitor", "frontend"], ["kind k-backend", "server", "backend"]]), "step 1 %r" % s1)
+need((s1["kn"], s1["knCls"], [x[:3] for x in s1["kinds"]]) == ("1", "kn k-s1", [["kind k-s1", "monitor", "frontend"], ["kind k-s3", "server", "backend"]]), "step 1 %r" % s1)
 print("ok")
 PY
   # render-plan with no ticket: Why holds Overview alone.
@@ -5026,7 +5033,7 @@ JS
 CH_LINE=$(sed -n 's/^const CH = Object.freeze({.* line: \([0-9][0-9]*\),.*/\1/p' "$TEMPLATES/plan-page.js")
 FLOW_CHECK="$PATH_PY"$'\n'$(cat <<'PY'
 line = float(sys.argv[2])
-KIND = {"frontend": "#c58af9", "backend": "#56b6c2", "data": "#f78c6c", "other": "#b0b7c3"}
+KIND = {"k-s1": "#c58af9", "k-s2": "#7aa2f7", "k-s3": "#56b6c2", "k-s6": "#f78c6c", "k-other": "#b0b7c3"}
 need(R.get("svg") is not None, "no svg#flow-chart")
 # A muted uppercase heading with the workflow icon, then the chart card: card background, radius 12px, padding 16px
 # (mockup.html:118, :281, :1079).
@@ -5043,7 +5050,7 @@ need(s["maxWidth"] == "100%" and s["minWidth"] == "%dpx" % int(0.5 * s["width"] 
 # Each box filled #1d2128 and edged 1.5px in its kind colour, rx 10, with a 6px stripe in that colour (mockup.html:1004-1005).
 for n in R["nodes"]:
     b, st = n["box"], n["stripe"]
-    kind = [k for k in KIND if "k-" + k in n["cls"].split()]
+    kind = [k for k in KIND if k in n["cls"].split()]
     need(len(kind) == 1, "%s: classes %r" % (n["name"], n["cls"]))
     col = KIND[kind[0]]
     need((hexof(b["fill"]), hexof(b["stroke"]), b["strokeWidth"], b["rx"]) == ("#1d2128", col, "1.5px", "10"), "%s's box %r" % (n["name"], b))
@@ -5069,9 +5076,10 @@ for e in R["edges"]:
     if l is not None:
         need(l["fontSize"] == "11px" and l["texts"] == 1, "label %r" % l)
         need(l["crosses"] == [], "the label %r overlaps %r" % (l["text"], l["crosses"]))
-# Lane bands alternate #1a1e24 and #15181d, each with a 4px stripe and its capitalised name in its kind colour.
+# Lane bands alternate #1a1e24 and #15181d, each with a 4px stripe and its capitalised name in its kind colour, each
+# fixture's lanes in their kinds' home slots.
 for i, ln in enumerate(R["lanes"]):
-    col = KIND.get(ln["name"].lower(), KIND["other"])
+    col = KIND[{"frontend": "k-s1", "backend": "k-s3", "data": "k-s6"}.get(ln["name"].lower(), "k-other")]
     need(hexof(ln["band"]) == ("#1a1e24", "#15181d")[i % 2], "lane %s's band %r" % (ln["name"], ln["band"]))
     need(ln["stripe"] is not None and ln["stripe"]["width"] == "4" and hexof(ln["stripe"]["fill"]) == col and hexof(ln["nameFill"]) == col, "lane %r" % ln)
 PY
@@ -5090,7 +5098,7 @@ need([n["name"] for n in R["nodes"]] == ["shell", "export command", "spreadsheet
 # A name over 12 characters wraps at 12, a tspan per line; each box has its new or existing mark.
 need([[t["text"] for t in n["nameLines"]] for n in R["nodes"]] == [["shell"], ["export", "command"], ["spreadsheet"], ["sales data"], ["csv writer"]], "box name lines %r" % [n["nameLines"] for n in R["nodes"]])
 need(all(len(n["marks"]) == 1 for n in R["nodes"]), "box marks %r" % [n["marks"] for n in R["nodes"]])
-need([n["cls"] for n in R["nodes"]] == ["node k-frontend existing", "node k-backend", "node k-frontend existing", "node k-data existing", "node k-backend existing"], "box classes %r" % [n["cls"] for n in R["nodes"]])
+need([n["cls"] for n in R["nodes"]] == ["node k-s1 existing", "node k-s3", "node k-s1 existing", "node k-s6 existing", "node k-s3 existing"], "box classes %r" % [n["cls"] for n in R["nodes"]])
 need([(e["from"], e["label"]["title"], e["label"]["text"]) for e in R["edges"]] == [("shell", "report.py export", "report.py export"),
      ("spreadsheet", "GET /export.csv while report.py export --serve runs", "GET /export.csv while…"),
      ("export command", "load(DATA_FILE)", "load(DATA_FILE)"), ("export command", "quotes every field", "quotes every field")],
@@ -5202,7 +5210,7 @@ $PATH_PY
 # Each part's lane, from the fixture's Flow.
 LANE = {"use_demo": {"shell": "frontend", "export command": "backend", "spreadsheet": "frontend", "sales data": "data", "csv writer": "backend"},
         "use_visuals": {"web form": "frontend", "export api": "backend", "job queue": "data", "audit log": "data", "mailer": "client", "inbox": ""}}[sys.argv[2]]
-KINDS = {"#c58af9", "#56b6c2", "#f78c6c", "#e8b04b", "#9aa4ae", "#b0b7c3"}
+KINDS = {"#c58af9", "#7aa2f7", "#56b6c2", "#7ee787", "#e8b04b", "#f78c6c", "#ff7eb6", "#d4b483", "#9aa4ae", "#c3e88d", "#b0b7c3"}
 seen = set()
 for cid in ("flow-chart", "waves-chart"):
     c = R[cid]
@@ -5311,7 +5319,7 @@ const ul = card.querySelector(':scope > ul')
 return {
   label: label && { tag: label.localName, cls: label.getAttribute('class'), text: tx(label), icon: ic && ic.getAttribute('data-icon'),
     beforeCard: label.nextElementSibling === card },
-  card: { role: card.getAttribute('role'), labelledby: card.getAttribute('aria-labelledby'), kids: [...card.children].map(e => e.localName + '.' + (e.getAttribute('class') || '')),
+  card: { cls: card.getAttribute('class'), role: card.getAttribute('role'), labelledby: card.getAttribute('aria-labelledby'), kids: [...card.children].map(e => e.localName + '.' + (e.getAttribute('class') || '')),
     ...st(card, 'borderTopLeftRadius', 'backgroundColor', 'borderTopColor', 'borderTopWidth', 'overflow') },
   ep: ep && { text: tx(ep), verbFirst: ep.firstElementChild === verb,
     ...st(ep, 'backgroundImage', 'fontWeight', 'fontSize', 'fontFamily', 'paddingTop', 'paddingLeft', 'borderBottomColor', 'borderBottomWidth') },
@@ -5326,17 +5334,18 @@ return {
 JS
 )
 
-# CONTRACT_CHECK: python for probe_py on CONTRACT_JS's JSON, given the endpoint's text, its method, and each item as
-# [text, side class, label text, colour, code spans], as argv 2 on as JSON (rd.md requirement 6).
+# CONTRACT_CHECK: python for probe_py on CONTRACT_JS's JSON, given the endpoint's text, its method, the card's slot
+# class (frontend's), the endpoint row's slot class (backend's), and each item as [text, side class, slot class (""
+# for a shared or other side), label text, colour, code spans], as argv 2 on as JSON (rd.md requirements 6 and 8).
 CONTRACT_CHECK=$(cat <<'PY'
-endpoint, method, items = json.loads(sys.argv[2])
+endpoint, method, card_slot, ep_slot, items = json.loads(sys.argv[2])
 # The label: a muted uppercase p.subh `Contract` with the link icon, just before the card.
 l = R["label"]
 need(l is not None and (l["tag"], l["cls"], l["text"], l["icon"], l["beforeCard"]) == ("p", "subh", "Contract", "link", True), "the card's label %r" % l)
 # The card: a group named by that label, the card colour #171a20, radius 12px (mockup.html:206), edged 1px in #687488
 # for the mockup's #2a2f37 (rd.md requirement 17), its endpoint row then its list.
 c = R["card"]
-need(c is not None and (c["role"], c["labelledby"], c["kids"]) == ("group", "contract-label", ["div.ep", "ul."]), "the card %r" % c)
+need(c is not None and (c["cls"], c["role"], c["labelledby"], c["kids"]) == ("contract " + card_slot, "group", "contract-label", ["div.ep " + ep_slot, "ul."]), "the card %r" % c)
 need((c["borderTopLeftRadius"], hexof(c["backgroundColor"]), hexof(c["borderTopColor"]), c["borderTopWidth"], c["overflow"]) == ("12px", "#171a20", "#687488", "1px", "hidden"), "the card's style %r" % c)
 # The top row: 600 15px mono, padded 14px 20px, on the frontend to backend band (the mockup's .10 tints flattened over
 # the card, mockup.html:207), the method chip first: #56b6c2 behind #0f1115, radius 4px, 12px, padded 0 8px (:208).
@@ -5353,11 +5362,11 @@ need((hexof(v["backgroundColor"]), hexof(v["color"]), v["borderTopLeftRadius"], 
 # (mockup.html:150, :210), its `: ` hidden for screen readers; the text a cell of its own with code spans as code.
 its = R["items"]
 need(its is not None and len(its) == len(items), "items %r" % its)
-for got, (text, cls, label, colour, code) in zip(its, items):
+for got, (text, cls, slot, label, colour, code) in zip(its, items):
     need((got["tag"], got["text"], got["cells"], got["display"], got["fontSize"]) == ("li", text, 2, "grid", "14px"), "item %r" % got)
     need(got["gridTemplateColumns"].split()[0] == "112px" and len(got["gridTemplateColumns"].split()) == 2, "item %r's columns %r" % (text, got["gridTemplateColumns"]))
     k = got["k"]
-    need((k["tag"], k["cls"], k["text"], k["sr"]) == ("span", "k " + cls, label, ": "), "item %r's label %r" % (text, k))
+    need((k["tag"], k["cls"], k["text"], k["sr"]) == ("span", "k " + cls + (" " + slot if slot else ""), label, ": "), "item %r's label %r" % (text, k))
     need(hexof(k["color"]) == colour and k["fontWeight"] == ("600" if colour != "#a3aab3" else "400"), "item %r's label colour %r" % (text, k))
     need(got["v"]["code"] == code, "item %r's code spans %r" % (text, got["v"]))
 print("ok")
@@ -5371,9 +5380,9 @@ PY
   render
   [ "$status" -eq 0 ]
   probe "$CONTRACT_JS" > "$BATS_TEST_TMPDIR/p.json"
-  probe_py "$BATS_TEST_TMPDIR/p.json" '["GET /export.csv", "GET",
-    [["Request: a spreadsheet'"'"'s import from URL, while report.py export --serve runs", "side-frontend", "Request:", "#c58af9", ["report.py export --serve"]],
-     ["Response: the rows as CSV with a header row", "side-backend", "Response:", "#56b6c2", []]]]' <<< "$CONTRACT_CHECK"
+  probe_py "$BATS_TEST_TMPDIR/p.json" '["GET /export.csv", "GET", "k-s1", "k-s3",
+    [["Request: a spreadsheet'"'"'s import from URL, while report.py export --serve runs", "side-frontend", "k-s1", "Request:", "#c58af9", ["report.py export --serve"]],
+     ["Response: the rows as CSV with a header row", "side-backend", "k-s3", "Response:", "#56b6c2", []]]]' <<< "$CONTRACT_CHECK"
   # The visuals fixture: a shared item, one with no side and one with a side of its own, which reads ` (ops)` after its
   # label in the muted colour, as no side does.
   use_visuals
@@ -5388,12 +5397,12 @@ PY
   render
   [ "$status" -eq 0 ]
   probe "$CONTRACT_JS" > "$BATS_TEST_TMPDIR/p.json"
-  probe_py "$BATS_TEST_TMPDIR/p.json" '["POST /export", "POST",
-    [["Request: the filters the form holds", "side-frontend", "Request:", "#c58af9", []],
-     ["Job: the job id and its status", "side-backend", "Job:", "#56b6c2", []],
-     ["Export row: one row of the export, with its columns", "side-shared", "Export row:", "#a3aab3", []],
-     ["Retries (ops): three, a minute apart", "side-other", "Retries (ops):", "#a3aab3", []],
-     ["Rate limit: one export a minute per person", "side-other", "Rate limit:", "#a3aab3", []]]]' <<< "$CONTRACT_CHECK"
+  probe_py "$BATS_TEST_TMPDIR/p.json" '["POST /export", "POST", "k-s1", "k-s3",
+    [["Request: the filters the form holds", "side-frontend", "k-s1", "Request:", "#c58af9", []],
+     ["Job: the job id and its status", "side-backend", "k-s3", "Job:", "#56b6c2", []],
+     ["Export row: one row of the export, with its columns", "side-shared", "", "Export row:", "#a3aab3", []],
+     ["Retries (ops): three, a minute apart", "side-other", "", "Retries (ops):", "#a3aab3", []],
+     ["Rate limit: one export a minute per person", "side-other", "", "Rate limit:", "#a3aab3", []]]]' <<< "$CONTRACT_CHECK"
 }
 
 # WAVES_JS: the Build waves fold's facts: its summary, the gloss, the chart card, each box with its number, title,
@@ -5451,7 +5460,7 @@ JS
 # [name, icon, colour] and the summary line, as argv 2 on as JSON.
 WAVES_CHECK="$PATH_PY"$'\n'$(cat <<'PY'
 want_boxes, want_bands, want_legend, line = json.loads(sys.argv[2])
-KIND = {"k-frontend": "#c58af9", "k-backend": "#56b6c2", "k-data": "#f78c6c", "k-ci": "#e8b04b", "k-docs": "#9aa4ae", "k-other": "#b0b7c3"}
+KIND = {"k-s1": "#c58af9", "k-s3": "#56b6c2", "k-s6": "#f78c6c", "k-s5": "#e8b04b", "k-s9": "#9aa4ae", "k-s4": "#7ee787", "k-other": "#b0b7c3"}
 need(R.get("svg") is not None, "no svg#waves-chart in a #waves fold")
 # The fold: the summary's h3 with waveSummary's line as its muted 14px 400 count (mockup.html:90, :1089), then the
 # mockup's gloss (:1090) in the muted 13.5px of .gloss, 90ch wide (:138, :279), then the chart card, then the waves list.
@@ -5528,10 +5537,10 @@ PY
   [ "$status" -eq 0 ]
   probe "$WAVES_JS" > "$BATS_TEST_TMPDIR/p.json"
   probe_py "$BATS_TEST_TMPDIR/p.json" "$(cat <<'J'
-[[[1, "Replace the legacy…", "backend · 3 files", ["k-backend"]], [3, "Tests for quoting…", "tests · 1 file", ["k-other"]],
-  [4, "The README names…", "docs · 1 file", ["k-docs"]], [2, "Quote every field", "backend · 1 file", ["k-backend"]]],
+[[[1, "Replace the legacy…", "backend · 3 files", ["k-s3"]], [3, "Tests for quoting…", "tests · 1 file", ["k-s4"]],
+  [4, "The README names…", "docs · 1 file", ["k-s9"]], [2, "Quote every field", "backend · 1 file", ["k-s3"]]],
  [["Wave 1 · 3 in parallel", true], ["Wave 2", false]],
- [["backend", "server", "#56b6c2"], ["tests", "shapes", "#b0b7c3"], ["docs", "book", "#9aa4ae"]],
+ [["backend", "server", "#56b6c2"], ["tests", "flask-conical", "#7ee787"], ["docs", "book", "#9aa4ae"]],
  "4 steps in 2 waves · 3 can run in parallel"]
 J
 )" <<PY
@@ -5546,9 +5555,9 @@ PY
   [ "$status" -eq 0 ]
   probe "$WAVES_JS" > "$BATS_TEST_TMPDIR/p.json"
   probe_py "$BATS_TEST_TMPDIR/p.json" "$(cat <<'J'
-[[[1, "Add the export button", "frontend + backend · 2 files", ["k-frontend", "k-backend"]],
-  [4, "Document the export", "docs + ci · 2 files", ["k-docs", "k-ci"]],
-  [2, "Serve the export api", "backend · 1 file", ["k-backend"]], [3, "Queue the export jobs", "data · 3 files", ["k-data"]]],
+[[[1, "Add the export button", "frontend + backend · 2 files", ["k-s1", "k-s3"]],
+  [4, "Document the export", "docs + ci · 2 files", ["k-s9", "k-s5"]],
+  [2, "Serve the export api", "backend · 1 file", ["k-s3"]], [3, "Queue the export jobs", "data · 3 files", ["k-s6"]]],
  [["Wave 1 · 2 in parallel", true], ["Wave 2", false], ["Wave 3", false]],
  [["frontend", "monitor", "#c58af9"], ["backend", "server", "#56b6c2"], ["data", "database", "#f78c6c"], ["docs", "book", "#9aa4ae"], ["ci", "zap", "#e8b04b"]],
  "4 steps in 3 waves · 2 can run in parallel"]
@@ -5658,7 +5667,7 @@ JS
 # wave line, parallel, summary line or null, chips as [text, classes, colour, icon or null]], as argv 2 on as JSON.
 STEPS_CHECK=$(cat <<'PY'
 want = json.loads(sys.argv[2])
-KIND = {"k-frontend": "#c58af9", "k-backend": "#56b6c2", "k-data": "#f78c6c", "k-ci": "#e8b04b", "k-docs": "#9aa4ae", "k-other": "#b0b7c3"}
+KIND = {"k-s1": "#c58af9", "k-s3": "#56b6c2", "k-s6": "#f78c6c", "k-s5": "#e8b04b", "k-s9": "#9aa4ae", "k-s4": "#7ee787", "k-other": "#b0b7c3"}
 def rgb(h):
     return "rgb(%d, %d, %d)" % tuple(int(h[i:i + 2], 16) for i in (1, 3, 5))
 need(R["section"] is not None, "no section#steps")
@@ -5738,7 +5747,7 @@ sec = R["section"]
 need(sec is not None, "no section#steps")
 need((sec["parent"], sec["after"]) == ("plan", "waves"), "section#steps sits in #%s after #%s" % (sec["parent"], sec["after"]))
 need(sec["kids"] == ["h3#steps-title", "span.count", "button", "button"] + ["details#step-%d.step %s" % (n, k) for n, k in
-     ((1, "k-backend"), (2, "k-backend"), (3, "k-other"), (4, "k-docs"))], "section#steps holds %r" % sec["kids"])
+     ((1, "k-s3"), (2, "k-s3"), (3, "k-s4"), (4, "k-s9"))], "section#steps holds %r" % sec["kids"])
 # The heading `Steps` with the list-checks icon, 600 15px, and the count in the muted 14px (mockup.html:140-141, :1119).
 h = R["h3"]
 need((h["id"], h["text"], h["icon"], h["fontSize"], h["fontWeight"]) == ("steps-title", "Steps", "list-checks", "15px", "600"), "the heading %r" % h)
@@ -5767,20 +5776,20 @@ PY
   use_demo
   render
   [ "$status" -eq 0 ]
-  # The demo: a single-kind stripe, step 3's `tests` kind as k-other under its own name, and two Whys over 110 cut at
+  # The demo: a single-kind stripe, step 3's `tests` kind in slot 4 with its flask icon, and two Whys over 110 cut at
   # a space.
   probe "$STEPS_JS" > "$BATS_TEST_TMPDIR/p.json"
   probe_py "$BATS_TEST_TMPDIR/p.json" "$(cat <<'J'
-[[1, ["k-backend"], "Replace the legacy writer with an export command", "wave 1 · starts first · parallel with steps 3, 4", true,
+[[1, ["k-s3"], "Replace the legacy writer with an export command", "wave 1 · starts first · parallel with steps 3, 4", true,
   "app/legacy_csv.py never quotes a field and nothing imports it; the command reads DATA_FILE through load()…",
-  [["backend", "kind k-backend tag", "#56b6c2", "server"], ["3 files", "tag", "#a3aab3", null]]],
- [2, ["k-backend"], "Quote every field", "wave 2 · after step 1", false, "a customer name with a comma or a quote must stay one column.",
-  [["backend", "kind k-backend tag", "#56b6c2", "server"], ["1 file", "tag", "#a3aab3", null]]],
- [3, ["k-other"], "Tests for quoting and the empty file", "wave 1 · starts first · parallel with steps 1, 4", true,
+  [["backend", "kind k-s3 tag", "#56b6c2", "server"], ["3 files", "tag", "#a3aab3", null]]],
+ [2, ["k-s3"], "Quote every field", "wave 2 · after step 1", false, "a customer name with a comma or a quote must stay one column.",
+  [["backend", "kind k-s3 tag", "#56b6c2", "server"], ["1 file", "tag", "#a3aab3", null]]],
+ [3, ["k-s4"], "Tests for quoting and the empty file", "wave 1 · starts first · parallel with steps 1, 4", true,
   "eval rows 2 and 3 need a test each, for a name with a comma, one with a quote, and an empty file. It only…",
-  [["tests", "kind k-other tag", "#b0b7c3", "shapes"], ["1 file", "tag", "#a3aab3", null]]],
- [4, ["k-docs"], "The README names export", "wave 1 · starts first · parallel with steps 1, 3", true, "users look for a command in the README\u0027s list.",
-  [["docs", "kind k-docs tag", "#9aa4ae", "book"], ["1 file", "tag", "#a3aab3", null]]]]
+  [["tests", "kind k-s4 tag", "#7ee787", "flask-conical"], ["1 file", "tag", "#a3aab3", null]]],
+ [4, ["k-s9"], "The README names export", "wave 1 · starts first · parallel with steps 1, 3", true, "users look for a command in the README\u0027s list.",
+  [["docs", "kind k-s9 tag", "#9aa4ae", "book"], ["1 file", "tag", "#a3aab3", null]]]]
 J
 )" <<PY
 $STEPS_CHECK
@@ -5792,15 +5801,15 @@ PY
   [ "$status" -eq 0 ]
   probe "$STEPS_JS" > "$BATS_TEST_TMPDIR/p.json"
   probe_py "$BATS_TEST_TMPDIR/p.json" "$(cat <<'J'
-[[1, ["k-frontend", "k-backend"], "Add the export button", "wave 1 · starts first · parallel with step 4", true,
+[[1, ["k-s1", "k-s3"], "Add the export button", "wave 1 · starts first · parallel with step 4", true,
   "<pre><code>def shown(): return 1</code></pre> the button starts an export.",
-  [["frontend", "kind k-frontend tag", "#c58af9", "monitor"], ["backend", "kind k-backend tag", "#56b6c2", "server"], ["2 files", "tag", "#a3aab3", null]]],
- [2, ["k-backend"], "Serve the export api", "wave 2 · after step 1", false, "the api takes the button\u0027s request and starts a job.",
-  [["backend", "kind k-backend tag", "#56b6c2", "server"], ["1 file", "tag", "#a3aab3", null]]],
- [3, ["k-data"], "Queue the export jobs", "wave 3 · after step 2", false, "a long export runs as a job, and the old exporter goes.",
-  [["data", "kind k-data tag", "#f78c6c", "database"], ["3 files", "tag", "#a3aab3", null]]],
- [4, ["k-docs", "k-ci"], "Document the export", "wave 1 · starts first · parallel with step 1", true, "people find the export from the guide, and CI checks the guide.",
-  [["docs", "kind k-docs tag", "#9aa4ae", "book"], ["ci", "kind k-ci tag", "#e8b04b", "zap"], ["2 files", "tag", "#a3aab3", null]]]]
+  [["frontend", "kind k-s1 tag", "#c58af9", "monitor"], ["backend", "kind k-s3 tag", "#56b6c2", "server"], ["2 files", "tag", "#a3aab3", null]]],
+ [2, ["k-s3"], "Serve the export api", "wave 2 · after step 1", false, "the api takes the button\u0027s request and starts a job.",
+  [["backend", "kind k-s3 tag", "#56b6c2", "server"], ["1 file", "tag", "#a3aab3", null]]],
+ [3, ["k-s6"], "Queue the export jobs", "wave 3 · after step 2", false, "a long export runs as a job, and the old exporter goes.",
+  [["data", "kind k-s6 tag", "#f78c6c", "database"], ["3 files", "tag", "#a3aab3", null]]],
+ [4, ["k-s9", "k-s5"], "Document the export", "wave 1 · starts first · parallel with step 1", true, "people find the export from the guide, and CI checks the guide.",
+  [["docs", "kind k-s9 tag", "#9aa4ae", "book"], ["ci", "kind k-s5 tag", "#e8b04b", "zap"], ["2 files", "tag", "#a3aab3", null]]]]
 J
 )" <<PY
 $STEPS_CHECK
@@ -5808,7 +5817,7 @@ print("ok")
 PY
   # A copy of render-plan with step 3's Kind line removed, so its one file, app/columns.py, matching no path rule,
   # leaves it kindless (`other`), and step 2's Why a 120-code-point first word, cut at 109 with `…`; step 2's `tests`
-  # kind is a k-other chip under its own name, its stripe a blend of backend and other.
+  # kind is a k-s4 chip with its flask icon, its stripe a blend of backend and tests.
   SLUG=report-csv
   T="$WORK/.tasks/$SLUG"
   PAGE="$T/plan.html"
@@ -5826,14 +5835,14 @@ PY
   [ "$status" -eq 0 ]
   probe "$STEPS_JS" > "$BATS_TEST_TMPDIR/p.json"
   probe_py "$BATS_TEST_TMPDIR/p.json" "$(cat <<J
-[[1, ["k-backend"], "Add the CSV route", "wave 1 · starts first · parallel with step 3", true, "the report needs a route that answers with a file.",
-  [["backend", "kind k-backend tag", "#56b6c2", "server"], ["2 files", "tag", "#a3aab3", null]]],
- [2, ["k-backend", "k-other"], "Use the writer", "wave 2 · after step 1 · parallel with step 4", true, "${word:0:109}…",
-  [["backend", "kind k-backend tag", "#56b6c2", "server"], ["tests", "kind k-other tag", "#b0b7c3", "shapes"], ["5 files", "tag", "#a3aab3", null]]],
+[[1, ["k-s3"], "Add the CSV route", "wave 1 · starts first · parallel with step 3", true, "the report needs a route that answers with a file.",
+  [["backend", "kind k-s3 tag", "#56b6c2", "server"], ["2 files", "tag", "#a3aab3", null]]],
+ [2, ["k-s3", "k-s4"], "Use the writer", "wave 2 · after step 1 · parallel with step 4", true, "${word:0:109}…",
+  [["backend", "kind k-s3 tag", "#56b6c2", "server"], ["tests", "kind k-s4 tag", "#7ee787", "flask-conical"], ["5 files", "tag", "#a3aab3", null]]],
  [3, ["k-other"], "Name the columns", "wave 1 · starts first · parallel with step 1", true, "the first row names the columns.",
   [["other", "kind k-other tag", "#b0b7c3", "shapes"], ["1 file", "tag", "#a3aab3", null]]],
- [4, ["k-docs"], "Document the route step-four-control", "wave 2 · after step 3 · parallel with step 2", true, "people find the route from the guide.",
-  [["docs", "kind k-docs tag", "#9aa4ae", "book"], ["1 file", "tag", "#a3aab3", null]]]]
+ [4, ["k-s9"], "Document the route step-four-control", "wave 2 · after step 3 · parallel with step 2", true, "people find the route from the guide.",
+  [["docs", "kind k-s9 tag", "#9aa4ae", "book"], ["1 file", "tag", "#a3aab3", null]]]]
 J
 )" <<PY
 $STEPS_CHECK
@@ -5854,14 +5863,14 @@ PY
   [ "$status" -eq 0 ]
   probe "$STEPS_JS" > "$BATS_TEST_TMPDIR/p.json"
   probe_py "$BATS_TEST_TMPDIR/p.json" "$(cat <<'J'
-[[1, ["k-backend"], "Add the CSV route", "wave 1 · starts first · parallel with step 3", true, "the report needs a route that answers with a file.",
-  [["backend", "kind k-backend tag", "#56b6c2", "server"], ["2 files", "tag", "#a3aab3", null]]],
- [2, ["k-backend", "k-other"], "Use the writer", "wave 2 · after step 1 · parallel with step 4", true, "the csv writer quotes commas. <pre><code>x = 1</code></pre>",
-  [["backend", "kind k-backend tag", "#56b6c2", "server"], ["tests", "kind k-other tag", "#b0b7c3", "shapes"], ["5 files", "tag", "#a3aab3", null]]],
- [3, ["k-backend"], "Name the columns", "wave 1 · starts first · parallel with step 1", true, "the first row names the columns.",
-  [["backend", "kind k-backend tag", "#56b6c2", "server"], ["checks change", "tag red", "#ffb4ab", null], ["2 files", "tag", "#a3aab3", null]]],
- [4, ["k-docs"], "Document the route step-four-control", "wave 2 · after step 3 · parallel with step 2", true, "people find the route from the guide.",
-  [["docs", "kind k-docs tag", "#9aa4ae", "book"], ["mechanical", "tag", "#a3aab3", null], ["1 file", "tag", "#a3aab3", null]]]]
+[[1, ["k-s3"], "Add the CSV route", "wave 1 · starts first · parallel with step 3", true, "the report needs a route that answers with a file.",
+  [["backend", "kind k-s3 tag", "#56b6c2", "server"], ["2 files", "tag", "#a3aab3", null]]],
+ [2, ["k-s3", "k-s4"], "Use the writer", "wave 2 · after step 1 · parallel with step 4", true, "the csv writer quotes commas. <pre><code>x = 1</code></pre>",
+  [["backend", "kind k-s3 tag", "#56b6c2", "server"], ["tests", "kind k-s4 tag", "#7ee787", "flask-conical"], ["5 files", "tag", "#a3aab3", null]]],
+ [3, ["k-s3"], "Name the columns", "wave 1 · starts first · parallel with step 1", true, "the first row names the columns.",
+  [["backend", "kind k-s3 tag", "#56b6c2", "server"], ["checks change", "tag red", "#ffb4ab", null], ["2 files", "tag", "#a3aab3", null]]],
+ [4, ["k-s9"], "Document the route step-four-control", "wave 2 · after step 3 · parallel with step 2", true, "people find the route from the guide.",
+  [["docs", "kind k-s9 tag", "#9aa4ae", "book"], ["mechanical", "tag", "#a3aab3", null], ["1 file", "tag", "#a3aab3", null]]]]
 J
 )" <<PY
 $STEPS_CHECK
@@ -6146,8 +6155,8 @@ JS
 # and the two totals rows.
 MATRIX_CHECK=$(cat <<'PY'
 h2, count, heads, bands, totals = json.loads(sys.argv[2])
-KIND = {"k-frontend": "#c58af9", "k-backend": "#56b6c2", "k-data": "#f78c6c", "k-ci": "#e8b04b", "k-docs": "#9aa4ae", "k-other": "#b0b7c3"}
-TINT = {"k-frontend": "#272434", "k-backend": "#1d282f", "k-data": "#2b2427", "k-ci": "#2a2824", "k-docs": "#23262d", "k-other": "#25282f"}
+KIND = {"k-s1": "#c58af9", "k-s3": "#56b6c2", "k-s6": "#f78c6c", "k-s5": "#e8b04b", "k-s9": "#9aa4ae", "k-s4": "#7ee787", "k-other": "#b0b7c3"}
+TINT = {"k-s1": "#272434", "k-s3": "#1d282f", "k-s6": "#2b2427", "k-s5": "#2a2824", "k-s9": "#23262d", "k-s4": "#202c29", "k-other": "#25282f"}
 def rgb(h):
     return "rgb(%d, %d, %d)" % tuple(int(h[i:i + 2], 16) for i in (1, 3, 5))
 # The section: the h2 first with the grid icon and the title, then the muted count; the table in its named region.
@@ -6262,8 +6271,8 @@ PY
   probe "$MATRIX_JS" > "$BATS_TEST_TMPDIR/p.json"
   probe_py "$BATS_TEST_TMPDIR/p.json" "$(cat <<'J'
 ["Requirements → steps", "4 requirements",
- [["Step 1 Add the CSV… backend", ["k-backend"], ["backend"]], ["Step 2 Use the writer backend, tests", ["k-backend", "k-other"], ["backend", "tests"]],
-  ["Step 3 Name the columns backend", ["k-backend"], ["backend"]], ["Step 4 Document the… docs", ["k-docs"], ["docs"]]],
+ [["Step 1 Add the CSV… backend", ["k-s3"], ["backend"]], ["Step 2 Use the writer backend, tests", ["k-s3", "k-s4"], ["backend", "tests"]],
+  ["Step 3 Name the columns backend", ["k-s3"], ["backend"]], ["Step 4 Document the… docs", ["k-s9"], ["docs"]]],
  [[null, "all",
    [["req-1", "R1", "A CSV route", ["B", "", "", ""], "—", []], ["req-2", "R2", "Quoting", ["e", "B", "", ""], "—", []],
     ["req-3", "R3", "Header row", ["", "", "B", "B"], "—", []], ["req-4", "R4", "Encoding", ["", "", "", ""], "—", []]]]],
@@ -6278,8 +6287,8 @@ J
   probe "$MATRIX_JS" > "$BATS_TEST_TMPDIR/p.json"
   probe_py "$BATS_TEST_TMPDIR/p.json" "$(cat <<'J'
 ["Ticket criteria → requirements → steps", "2 of 3 criteria mapped · 4 requirements",
- [["Step 1 Replace the… backend", ["k-backend"], ["backend"]], ["Step 2 Quote every… backend", ["k-backend"], ["backend"]],
-  ["Step 3 Tests for… tests", ["k-other"], ["tests"]], ["Step 4 The README… docs", ["k-docs"], ["docs"]]],
+ [["Step 1 Replace the… backend", ["k-s3"], ["backend"]], ["Step 2 Quote every… backend", ["k-s3"], ["backend"]],
+  ["Step 3 Tests for… tests", ["k-s4"], ["tests"]], ["Step 4 The README… docs", ["k-s9"], ["docs"]]],
  [["AC1 `report.py export` prints the rows as CSV with a header row → R1, R3", "criterion",
    [["req-1", "R1", "Export prints CSV", ["B", "", "", ""], "rows 1, 1b", []],
     ["req-3", "R3", "An empty file still has a header", ["B", "", "Bt", ""], "test_export_empty", [["test_export_empty", "#step-3"]]]]],
@@ -6313,8 +6322,8 @@ PY
   probe "$MATRIX_JS" > "$BATS_TEST_TMPDIR/p.json"
   probe_py "$BATS_TEST_TMPDIR/p.json" "$(cat <<'J'
 ["Ticket criteria → requirements → steps", "2 of 3 criteria mapped · 5 requirements",
- [["Step 1 Add the export… frontend, backend", ["k-frontend", "k-backend"], ["frontend", "backend"]], ["Step 2 Serve the… backend", ["k-backend"], ["backend"]],
-  ["Step 3 Queue the… data", ["k-data"], ["data"]], ["Step 4 Document the… docs, ci", ["k-docs", "k-ci"], ["docs", "ci"]]],
+ [["Step 1 Add the export… frontend, backend", ["k-s1", "k-s3"], ["frontend", "backend"]], ["Step 2 Serve the… backend", ["k-s3"], ["backend"]],
+  ["Step 3 Queue the… data", ["k-s6"], ["data"]], ["Step 4 Document the… docs, ci", ["k-s9", "k-s5"], ["docs", "ci"]]],
  [["AC1 A button starts an export through the api. → R1, R2", "criterion",
    [["req-1", "R1", "An export button", ["Bt", "Bt", "", ""], "the button starts an export", [["the button starts an export", "#step-1"]]],
     ["req-2", "R2", "An export api", ["e", "B", "", ""], "—", []]]],
@@ -6862,7 +6871,7 @@ JS
 # segments and chips, and the folders and file rows when given (each row checked for its style either way).
 FILES_CHECK=$(cat <<'PY'
 want = json.loads(sys.argv[2])
-KC = {"k-frontend": "#c58af9", "k-backend": "#56b6c2", "k-data": "#f78c6c", "k-ci": "#e8b04b", "k-docs": "#9aa4ae", "k-other": "#b0b7c3"}
+KC = {"k-s1": "#c58af9", "k-s3": "#56b6c2", "k-s6": "#f78c6c", "k-s5": "#e8b04b", "k-s9": "#9aa4ae", "k-s4": "#7ee787", "k-other": "#b0b7c3"}
 # The frame: the card #171a20 edged in #687488 for the mockup #2a2f37, radius 12px, padded 16px 14px 12px (mockup.html:292).
 pn = R["panel"]
 need(pn is not None and (hexof(pn["backgroundColor"]), hexof(pn["borderTopColor"]), pn["borderTopLeftRadius"], pn["paddingTop"], pn["paddingRight"], pn["paddingBottom"])
@@ -6954,15 +6963,15 @@ PY
 @test "the file panel header has coloured stats a kind bar and icon filter chips" {
   needs_chrome
   needs_node
-  # The demo: 5 files, 1 new, 3 edited and 1 deleted, of backend, tests (k-other) and docs kinds.
+  # The demo: 5 files, 1 new, 3 edited and 1 deleted, of backend, tests (k-s4) and docs kinds.
   use_demo
   render
   [ "$status" -eq 0 ]
   probe "$FILES_JS" > "$BATS_TEST_TMPDIR/p.json"
   probe_py "$BATS_TEST_TMPDIR/p.json" '{"count": "5 files", "stats": "1 new 3 edited 1 deleted",
     "bs": [["st-new", "1", "#8fe39a"], ["st-edit", "3", "#9cc3ff"], ["st-del", "1", "#ff8a80"]],
-    "segs": [["k-backend", 3], ["k-other", 1], ["k-docs", 1]],
-    "chips": [["backend", "server", "k-backend"], ["tests", "shapes", "k-other"], ["docs", "book", "k-docs"]],
+    "segs": [["k-s3", 3], ["k-s4", 1], ["k-s9", 1]],
+    "chips": [["backend", "server", "k-s3"], ["tests", "flask-conical", "k-s4"], ["docs", "book", "k-s9"]],
     "dirs": [["app/ 3", "3", [" files"]], ["tests/ 1", "1", [" file"]]]}' <<< "$FILES_CHECK"
   # The visuals fixture: six kinds, a file of two kinds counted under each, and the merged .github/workflows/ folder.
   use_visuals
@@ -6971,8 +6980,8 @@ PY
   probe "$FILES_JS" > "$BATS_TEST_TMPDIR/p.json"
   probe_py "$BATS_TEST_TMPDIR/p.json" '{"count": "8 files", "stats": "2 new 3 edited 2 deleted",
     "bs": [["st-new", "2", "#8fe39a"], ["st-edit", "3", "#9cc3ff"], ["st-del", "2", "#ff8a80"]],
-    "segs": [["k-frontend", 2], ["k-backend", 2], ["k-data", 1], ["k-ci", 1], ["k-docs", 1], ["k-other", 2]],
-    "chips": [["frontend", "monitor", "k-frontend"], ["backend", "server", "k-backend"], ["data", "database", "k-data"], ["ci", "zap", "k-ci"], ["docs", "book", "k-docs"], ["other", "shapes", "k-other"]],
+    "segs": [["k-s1", 2], ["k-s3", 2], ["k-s6", 1], ["k-s5", 1], ["k-s9", 1], ["k-other", 2]],
+    "chips": [["frontend", "monitor", "k-s1"], ["backend", "server", "k-s3"], ["data", "database", "k-s6"], ["ci", "zap", "k-s5"], ["docs", "book", "k-s9"], ["other", "shapes", "k-other"]],
     "dirs": [[".github/workflows/ 1", "1", [" file"]], ["app/ 1", "1", [" file"]], ["assets/ 1", "1", [" file"]], ["docs/ 1", "1", [" file"]], ["server/ 2", "2", [" files"]], ["queries/ 1", "1", [" file"]], ["shared/ 1", "1", [" file"]], ["web/ 1", "1", [" file"]]]}' <<< "$FILES_CHECK"
   # Without files.tsv: no stats but the words no change record.
   rm "$T/files.tsv"
@@ -7046,14 +7055,14 @@ PY
   probe "$FILES_JS" > "$BATS_TEST_TMPDIR/p.json"
   probe_py "$BATS_TEST_TMPDIR/p.json" '{"count": "5 files", "stats": "1 new 3 edited 1 deleted",
     "bs": [["st-new", "1", "#8fe39a"], ["st-edit", "3", "#9cc3ff"], ["st-del", "1", "#ff8a80"]],
-    "segs": [["k-backend", 3], ["k-other", 1], ["k-docs", 1]],
-    "chips": [["backend", "server", "k-backend"], ["tests", "shapes", "k-other"], ["docs", "book", "k-docs"]],
+    "segs": [["k-s3", 3], ["k-s4", 1], ["k-s9", 1]],
+    "chips": [["backend", "server", "k-s3"], ["tests", "flask-conical", "k-s4"], ["docs", "book", "k-s9"]],
     "files": [
-      ["export_cli.py", false, "none", [["k-backend", "server", "backend"]], ["+40", "−0"], ["new", "new"], null, [["S1", "S1, step 1", "#step-1", "k-backend"]]],
-      ["legacy_csv.py", true, "line-through", [["k-backend", "server", "backend"]], ["+0", "−12"], ["delete", "del"], null, [["S1", "S1, step 1", "#step-1", "k-backend"]]],
-      ["report.py", false, "none", [["k-backend", "server", "backend"]], ["+14", "−3"], ["edit", "edit"], null, [["S1", "S1, step 1", "#step-1", "k-backend"], ["S2", "S2, step 2", "#step-2", "k-backend"]]],
-      ["test_report.py", false, "none", [["k-other", "shapes", "tests"]], [], ["edit", "edit"], null, [["S3", "S3, step 3", "#step-3", "k-other"]]],
-      ["README.md", false, "none", [["k-docs", "book", "docs"]], [], ["edit", "edit"], null, [["S4", "S4, step 4", "#step-4", "k-docs"]]]]}' <<< "$FILES_CHECK"
+      ["export_cli.py", false, "none", [["k-s3", "server", "backend"]], ["+40", "−0"], ["new", "new"], null, [["S1", "S1, step 1", "#step-1", "k-s3"]]],
+      ["legacy_csv.py", true, "line-through", [["k-s3", "server", "backend"]], ["+0", "−12"], ["delete", "del"], null, [["S1", "S1, step 1", "#step-1", "k-s3"]]],
+      ["report.py", false, "none", [["k-s3", "server", "backend"]], ["+14", "−3"], ["edit", "edit"], null, [["S1", "S1, step 1", "#step-1", "k-s3"], ["S2", "S2, step 2", "#step-2", "k-s3"]]],
+      ["test_report.py", false, "none", [["k-s4", "flask-conical", "tests"]], [], ["edit", "edit"], null, [["S3", "S3, step 3", "#step-3", "k-s4"]]],
+      ["README.md", false, "none", [["k-s9", "book", "docs"]], [], ["edit", "edit"], null, [["S4", "S4, step 4", "#step-4", "k-s9"]]]]}' <<< "$FILES_CHECK"
   # The visuals fixture: a rename with its old path, a bin delete with no count, a two-kind file, a path files.tsv
   # does not list (no badge), and a two-kind step whose chip takes its first kind.
   use_visuals
@@ -7062,17 +7071,17 @@ PY
   probe "$FILES_JS" > "$BATS_TEST_TMPDIR/p.json"
   probe_py "$BATS_TEST_TMPDIR/p.json" '{"count": "8 files", "stats": "2 new 3 edited 2 deleted",
     "bs": [["st-new", "2", "#8fe39a"], ["st-edit", "3", "#9cc3ff"], ["st-del", "2", "#ff8a80"]],
-    "segs": [["k-frontend", 2], ["k-backend", 2], ["k-data", 1], ["k-ci", 1], ["k-docs", 1], ["k-other", 2]],
-    "chips": [["frontend", "monitor", "k-frontend"], ["backend", "server", "k-backend"], ["data", "database", "k-data"], ["ci", "zap", "k-ci"], ["docs", "book", "k-docs"], ["other", "shapes", "k-other"]],
+    "segs": [["k-s1", 2], ["k-s3", 2], ["k-s6", 1], ["k-s5", 1], ["k-s9", 1], ["k-other", 2]],
+    "chips": [["frontend", "monitor", "k-s1"], ["backend", "server", "k-s3"], ["data", "database", "k-s6"], ["ci", "zap", "k-s5"], ["docs", "book", "k-s9"], ["other", "shapes", "k-other"]],
     "files": [
-      ["ci.yml", false, "none", [["k-ci", "zap", "ci"]], [], null, null, [["S4", "S4, step 4", "#step-4", "k-docs"]]],
-      ["old.py", true, "line-through", [["k-other", "shapes", "other"]], ["+0", "−12"], ["delete", "del"], null, [["S3", "S3, step 3", "#step-3", "k-data"]]],
-      ["logo.png", true, "line-through", [["k-other", "shapes", "other"]], [], ["delete", "del"], null, [["S3", "S3, step 3", "#step-3", "k-data"]]],
-      ["export.md", false, "none", [["k-docs", "book", "docs"]], [], ["edit", "edit"], null, [["S4", "S4, step 4", "#step-4", "k-docs"]]],
-      ["jobs.js", false, "none", [["k-data", "database", "data"]], [], ["new", "new"], null, [["S3", "S3, step 3", "#step-3", "k-data"]]],
-      ["export.js", false, "none", [["k-backend", "server", "backend"]], [], ["renamed", "renamed"], "from server/exports.js", [["S2", "S2, step 2", "#step-2", "k-backend"]]],
-      ["export.ts", false, "none", [["k-frontend", "monitor", "frontend"], ["k-backend", "server", "backend"]], [], ["edit", "edit"], null, [["S1", "S1, step 1", "#step-1", "k-frontend"]]],
-      ["ExportButton.tsx", false, "none", [["k-frontend", "monitor", "frontend"]], [], ["new", "new"], null, [["S1", "S1, step 1", "#step-1", "k-frontend"]]]]}' <<< "$FILES_CHECK"
+      ["ci.yml", false, "none", [["k-s5", "zap", "ci"]], [], null, null, [["S4", "S4, step 4", "#step-4", "k-s9"]]],
+      ["old.py", true, "line-through", [["k-other", "shapes", "other"]], ["+0", "−12"], ["delete", "del"], null, [["S3", "S3, step 3", "#step-3", "k-s6"]]],
+      ["logo.png", true, "line-through", [["k-other", "shapes", "other"]], [], ["delete", "del"], null, [["S3", "S3, step 3", "#step-3", "k-s6"]]],
+      ["export.md", false, "none", [["k-s9", "book", "docs"]], [], ["edit", "edit"], null, [["S4", "S4, step 4", "#step-4", "k-s9"]]],
+      ["jobs.js", false, "none", [["k-s6", "database", "data"]], [], ["new", "new"], null, [["S3", "S3, step 3", "#step-3", "k-s6"]]],
+      ["export.js", false, "none", [["k-s3", "server", "backend"]], [], ["renamed", "renamed"], "from server/exports.js", [["S2", "S2, step 2", "#step-2", "k-s3"]]],
+      ["export.ts", false, "none", [["k-s1", "monitor", "frontend"], ["k-s3", "server", "backend"]], [], ["edit", "edit"], null, [["S1", "S1, step 1", "#step-1", "k-s1"]]],
+      ["ExportButton.tsx", false, "none", [["k-s1", "monitor", "frontend"]], [], ["new", "new"], null, [["S1", "S1, step 1", "#step-1", "k-s1"]]]]}' <<< "$FILES_CHECK"
   # Without files.tsv: no counts and no badges, and the hint still says why.
   use_demo
   rm "$T/files.tsv"
