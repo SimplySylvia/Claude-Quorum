@@ -1792,6 +1792,17 @@ PY
 $CHART_PY
 lanes, boxes, edges = chart("flow-chart")
 need(lanes == ["Frontend", "Backend", "Data", "Client", "Other"], "lanes %r" % lanes)
+# rd.md requirement 4: the legend gives each lane its kind's icon, sparkle for a kind the page doesn't know (client)
+# and shapes for the Other lane.
+card = byid("flow-chart").parent
+while card is not None and "chart-card" not in (card.attrs.get("class") or "").split():
+    card = card.parent
+need(card is not None, "the flow chart has no chart card")
+legend = [(norm(li.text()), [i.attrs["data-icon"] for i in li.all("span") if "data-icon" in i.attrs])
+          for u in card.all("ul") if "legend" in (u.attrs.get("class") or "").split()
+          for li in u.elkids() if "kind" in (li.attrs.get("class") or "").split()]
+need(legend == [("Frontend", ["monitor"]), ("Backend", ["server"]), ("Data", ["database"]), ("Client", ["sparkle"]), ("Other", ["shapes"])],
+     "the flow legend's lanes and icons %r" % legend)
 texts = [b["texts"] for b in boxes]
 need(texts == [["web form", "existing · step 1"], ["export api", "new · step 2"], ["job queue", "new · step 3"],
                ["audit log", "existing"], ["mailer", "new"], ["inbox"]], "node texts %r" % texts)

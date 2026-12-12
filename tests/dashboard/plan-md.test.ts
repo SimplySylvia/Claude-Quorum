@@ -556,6 +556,11 @@ test("fileKinds picks a file's kinds from its step's Kind list", () => {
   // A file that matches two listed kinds takes both, in the list's order.
   expect(md.fileKinds('skills/plan/templates/plan.html', step(['infra', 'skills'], ['skills/plan/templates/plan.html'])))
     .toEqual(['infra', 'skills'])
+  // A step passed without `files` has no other files: a match takes its kinds, no match the whole list.
+  // The cast stands for an untyped JS caller; the typed callers always pass `files`.
+  const noFiles = { kind: ['hooks', 'docs'] } as Parameters<typeof md.fileKinds>[1]
+  expect(md.fileKinds('hooks/a.sh', noFiles)).toEqual(['hooks'])
+  expect(md.fileKinds('x.txt', noFiles)).toEqual(['hooks', 'docs'])
   // Backslashes read as `/`.
   expect(md.fileKinds('skills\\plan\\SKILL.md', step(['skills', 'docs'], ['skills\\plan\\SKILL.md', 'README.md']))).toEqual(['skills'])
 })
