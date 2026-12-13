@@ -234,6 +234,9 @@ export type QuorumAgent = {
   tokensOut: number
 }
 
+// One tool call a recorded agent asked for: the tool's name, and its name and first argument, masked and cut.
+export type AgentCall = { tool: string; words: string }
+
 // What the agents since the last /quorum:* command used, and how many ran on each model.
 export type Spend = { agents: number; tokensIn: number; tokensCached: number; tokensOut: number; models: [string, number][] }
 

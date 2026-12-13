@@ -1,0 +1,40 @@
+// The dashboard's tab set: the four pane ids in their order, their titles, which tabs are due for a task's status,
+// which an unasked open or a reopen opens, and which listed tabs must close and reopen behind a missing one so the
+// tab row keeps the set's order. No `$` here, so tests can call it directly.
+
+export const QUORUM_PANE = 'quorum-dashboard'
+export const PLAN_PANE = 'quorum-plan'
+export const AGENTS_PANE = 'quorum-agents'
+export const FILES_PANE = 'quorum-files'
+
+// The set's order, which is the tab row's order.
+const SET: readonly string[] = [QUORUM_PANE, PLAN_PANE, AGENTS_PANE, FILES_PANE]
+
+export const TAB_TITLE: Record<string, string> = {
+  [QUORUM_PANE]: 'Quorum',
+  [PLAN_PANE]: 'Plan',
+  [AGENTS_PANE]: 'Agents',
+  [FILES_PANE]: 'Files',
+}
+
+// The tabs the set opens for a task's status, in set order: Plan only while the task plans or builds.
+export function dueTabs(status: string): string[] {
+  return SET.filter(id => id !== PLAN_PANE || status === 'PLANNING' || status === 'BUILDING')
+}
+
+// The due tabs an unasked open opens: none once Quorum was closed by hand, else the ones not closed by hand.
+export function unaskedTabs(due: string[], closed: string[]): string[] {
+  return closed.includes(QUORUM_PANE) ? [] : due.filter(id => !closed.includes(id))
+}
+
+// The due tabs a reopen opens: with Quorum up, the ones not up; with Quorum not up, all of them.
+export function reopenTabs(due: string[], up: string[]): string[] {
+  return up.includes(QUORUM_PANE) ? due.filter(id => !up.includes(id)) : [...due]
+}
+
+// The listed tabs that sit after the first of `ids` not listed, in set order: an open of that tab puts it last, so
+// these close and reopen behind it. [] when every one of `ids` is listed.
+export function reopenAfter(ids: string[], listed: string[]): string[] {
+  const first = SET.findIndex(id => ids.includes(id) && !listed.includes(id))
+  return first < 0 ? [] : SET.slice(first + 1).filter(id => listed.includes(id))
+}
