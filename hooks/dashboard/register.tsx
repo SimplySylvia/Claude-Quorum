@@ -8,7 +8,8 @@
 // git, or GitHub through `gh` when a task records a PR, whether a task merged. The skills and bin/ scripts stay the source of truth.
 // Beside it, the Plan pane shows a PLANNING or BUILDING task's plan: opened at the plan question and from the Plan
 // card's button, closed once the plan is done with. The dashboard's one write is the Plan pane's: on a note's submit,
-// while the task is PLANNING, it writes .tasks/<slug>/plan-notes.md and nothing else.
+// while the task is PLANNING, it writes .tasks/<slug>/plan-notes.md and nothing else. The Files pane draws the task on
+// show's file tree, from the same render as the dashboard's pane.
 
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, Timer, TurnStepResult } from 'claude-code'
@@ -33,7 +34,7 @@ import { COMMAND_SKILLS, normalizeSkill, requestArgs, toolWords, typedCommand } 
 import { badgeFor, isApproveWait, nextOf } from './badge'
 import type { Badge } from './badge'
 import { LOG_CALLS, QUIET_MS, READS_MAX, REVIEWER_TYPES, callOf, lensOf, modelWord, readsOf, reportPathOf, secs } from './agents'
-import { AGENTS_PANE } from './tabs'
+import { AGENTS_PANE, FILES_PANE } from './tabs'
 
 const PANE = 'quorum-dashboard'
 const COMMAND = 'quorum-dashboard'
@@ -2101,7 +2102,9 @@ export const register: Register = (on, options) => {
     )
   })
 
-  on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
+  // The Quorum pane and the Files pane share one render, so the Files tab draws the task's tree exactly as the Quorum
+  // tab draws it. `pane` 'files' draws only the task on show's tree (stageTree), never a map session's cards.
+  for (const [requestId, pane] of [[PANE, 'quorum'], [FILES_PANE, 'files']] as const) on('ui.render', { component: 'Pane', requestId }, async ($, e) => {
     const { Box, Button, Link, Text } = $.ui.resolve(e)
     const t = await read($, task)
     const all = await read($, reviews)
@@ -2493,7 +2496,16 @@ export const register: Register = (on, options) => {
     // summary, no task line), the map's Now card, Tickets, Tasks (once tasks.md exists), Decisions, then a running
     // review, past reviews and the other tasks (the task on show first). Above the prompt the Now card comes first,
     // and the finished tickets and merged tasks fold to one row each, so the open work stays in view.
-    if (m?.isSession) {
+    // The Files pane never draws the map's cards: with no task on show it says so here, and with one it draws the
+    // task's tree below, in a map session or not.
+    if (pane === 'files' && !t) {
+      return (
+        <Box flexDirection="column">
+          {wrapWhole('No active Quorum task', treeWidth, treeWidth).map((l, i) => <Text key={`files-empty-${i}`}>{l}</Text>)}
+        </Box>
+      )
+    }
+    if (pane === 'quorum' && m?.isSession) {
       const scopeOf = `map-${m.slug}`
       const isInline = e.props.placement === 'inline'
       const phase = mapPhase(m)
@@ -2825,6 +2837,32 @@ export const register: Register = (on, options) => {
       )
     }
     const isPlanning = n.kind === 'plan' && t.status === 'PLANNING'
+    // The stage's tree, as the Now card draws it under the stage's rows, and as the Files pane draws it alone: from
+    // round 1, Plan's planned files with the plan review's findings, and Review's change (or, from Blind test on, the
+    // Files row); Build's change; a blind run's Files row, or after a HALTED one the Review tree; done's Files row.
+    // Null in any other stage, and while no change is recorded.
+    const stageTree = () => {
+      if ((n.kind === 'plan' || n.kind === 'review') && n.round > 0) {
+        return n.kind === 'plan'
+          ? findingsTree(t.slug, n.tree, t.risk === 'HIGH', treeWidth, planChange, planChange ? changeHeader('plan', planChange, t.planSteps) : undefined, selectedStep)
+          : filesRow ?? codeTree(n.tree)
+      }
+      if (n.kind === 'build') return codeTree(null)
+      if (n.kind === 'blind') return t.status === 'HALTED' && codeChange ? codeTree(t.codeView) : filesRow
+      if (n.kind === 'done') return filesRow
+      return null
+    }
+    if (pane === 'files') {
+      const tree = stageTree()
+      return (
+        <Box flexDirection="column">
+          {tree ?? [
+            ...wrapWhole('No file has changed yet', treeWidth, treeWidth).map((l, i) => <Text key={`files-none-${i}`}>{l}</Text>),
+            ...wrapWhole('The tree appears once the build records its first file.', treeWidth, treeWidth).map((l, i) => <Text key={`files-hint-${i}`} dimColor>{l}</Text>),
+          ]}
+        </Box>
+      )
+    }
     const { title, ticket } = splitTicket(spec?.title || t.slug)
 
     const shown = new Set<string>([
@@ -3003,9 +3041,7 @@ export const register: Register = (on, options) => {
             {/* While round N+1 reviews, the tree shows round N, whose drops aren't this round's. */}
             {roundVoter(n)}
             {isPlanning ? null : stepsPart({ isPressable: t.files !== null, filesKey: n.kind === 'review' && filesRow ? filesKey : undefined })}
-            {n.kind === 'plan'
-              ? findingsTree(t.slug, n.tree, t.risk === 'HIGH', treeWidth, planChange, planChange ? changeHeader('plan', planChange, t.planSteps) : undefined, selectedStep)
-              : filesRow ?? codeTree(n.tree)}
+            {stageTree()}
           </Box>
         )}
         {n.kind === 'build' && (
@@ -3017,7 +3053,7 @@ export const register: Register = (on, options) => {
               return line(role, agent.endedAt === null ? 'running' : 'done', label, `${agent.endedAt === null ? 'running' : 'took'} ${seconds(agent, clockNow)}`)
             })}
             {stepsPart({ isPressable: t.files !== null })}
-            {codeTree(null)}
+            {stageTree()}
           </Box>
         )}
         {n.kind === 'blind' && (
@@ -3025,7 +3061,7 @@ export const register: Register = (on, options) => {
             {blindRows(n.blind, false, treeWidth)}
             {/* HALTED after a blind run: the Review tree, unfolded, under the blind test's rows. */}
             {stepsPart({ isPressable: t.files !== null, filesKey: t.status !== 'HALTED' && filesRow ? filesKey : undefined })}
-            {t.status === 'HALTED' && codeChange ? codeTree(t.codeView) : filesRow}
+            {stageTree()}
           </Box>
         )}
         {n.kind === 'done' && !(known && known.number > 0) && (
@@ -3033,7 +3069,7 @@ export const register: Register = (on, options) => {
         )}
         {n.kind === 'done' && n.blind ? blindRow(n.blind) : null}
         {n.kind === 'done' && stepsPart({ isPressable: t.files !== null, filesKey })}
-        {n.kind === 'done' ? filesRow : null}
+        {n.kind === 'done' ? stageTree() : null}
         {runLines ? (
           <Box key="now-run" flexDirection="column" marginTop={1}>
             {runLines.flatMap(row => wrap(row, treeWidth, treeWidth)).map((l, i) => (

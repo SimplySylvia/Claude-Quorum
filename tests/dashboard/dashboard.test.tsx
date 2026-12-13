@@ -29,6 +29,7 @@ import { DEMO_DONE } from './fixtures/demo-done'
 import { DEMO_MAP, DEMO_MAP_TASKS, DEMO_MAP_TICKETS } from './fixtures/demo-map'
 import { DEMO_PLAN, DEMO_PLAN_SHOW } from './fixtures/demo-plan'
 import { NO_MAP_BASELINE } from './fixtures/no-map-baseline'
+import { STAGE_TREES } from './fixtures/stage-trees'
 import { FILES_TSV, PLAN_NOTES, PLAN_TAB, RD_NONE, RD_TICKET, SURVIVORS_1, SURVIVORS_2, TICKET_MD } from './fixtures/plan-tab'
 
 // A character the terminal draws two cells wide: a Private Use Area icon, or an East Asian wide or fullwidth one (Han,
@@ -6204,6 +6205,75 @@ test('a task with no map and a session with no map session draw as they did', as
   const emptyBand = await draw(ON_BAND)
   const rows = { reviewPane, reviewInline, reviewBand, emptyPane, emptyBand }
   expect(rows).toEqual(NO_MAP_BASELINE)
+})
+
+// ---- The Files pane
+
+// The Files pane as the terminal mounts it, at `columns` body columns.
+const filesAt = (columns = 50) => ({ ...PANE, requestId: 'quorum-files', props: { ...PANE.props, title: 'Files', bodyColumns: columns }, surface: 'terminal' }) as const
+async function filesDrawn($: Engine, columns = 50): Promise<DrawnRow[]> {
+  const pane = await $.ui.mount(filesAt(columns))
+  const rows = await drawnRows(pane)
+  await pane.unmount()
+  return rows
+}
+// The change the Review stage's task recorded: three files over the plan's three steps.
+const STAGE_CHANGE = [fileRow('M', '5', '1', 'app/report.py', '1'), fileRow('A', '9', '0', 'app/util.py', '2'), fileRow('M', '2', '0', 'README.md', '2,3')]
+
+// The fixtures and the presses are the ones fixtures/stage-trees.ts was recorded with, against the Quorum pane.
+test('the Files tab draws the tree the Quorum tab drew', async ($, on) => {
+  const files: Record<string, string> = {}
+  world(on, files)
+  on('process.run', () => { throw new Error('gh: command not found') })
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await settle()
+  const at = async (next: Record<string, string>) => {
+    await reload($, files, next)
+    await settle()
+  }
+  const press = async (pane: typeof ON_TERMINAL | ReturnType<typeof filesAt>, key: string) => {
+    const d = await $.ui.mount(pane)
+    await d.press({ key })
+    await d.unmount()
+    await settle()
+  }
+
+  // Plan round 1: the plan's tree, with the plan review's finding on plan.md.
+  await at({ ...inRounds([survivorsMd(impAt('.tasks/export-csv/plan.md:14', 'Plan skips the docs step'))], { dir: 'plan-review' }), [PLAN]: STEPS_PLAN, [LIST]: filesTsv(STEPS_FILES, { base: '-' }) })
+  expect(await filesDrawn($)).toEqual(STAGE_TREES.plan)
+  // Review round 2, its vote not in: round 1's tree over the change.
+  await at({ ...inRounds([survivorsMd(impAt('app/report.py:42'), nitAt('app/report.py:7')), null], { extra: builtSteps(1, 2, 3) }), [PLAN]: STEPS_PLAN, [LIST]: filesTsv(STAGE_CHANGE) })
+  expect(await filesDrawn($)).toEqual(STAGE_TREES.review)
+  // Blind test: the folded Files row.
+  await at(atHandoff({ status: 'BLIND-TEST' }))
+  expect(await filesDrawn($)).toEqual(STAGE_TREES.blind)
+  // Done: the Files row, pressed open here, on the Files pane.
+  await at(atHandoff())
+  await press(filesAt(), 'export-csv:files')
+  expect(await filesDrawn($)).toEqual(STAGE_TREES.done)
+  // Build: app/b.ts being edited, and step 2 pressed on the Quorum pane, whose step rows light its files.
+  await at(editTask())
+  await edit($, '/repo/app/b.ts')
+  await press(ON_TERMINAL, 'export-csv:step:2')
+  expect(await filesDrawn($)).toEqual(STAGE_TREES.build)
+
+  // A map session with the Build task on show: the Quorum pane is the map's, and the Files pane still the task's tree.
+  await at({ ...editTask(), ...mapFiles(), '.tasks/.map-sessions/sess-a': 'csv-everywhere\n' })
+  expect(await look($, async p => p.find({ type: 'Box', key: 'map-card' }))).toBeDefined()
+  const inSessionRows = await filesDrawn($)
+  expect(inSessionRows).toEqual(STAGE_TREES.build)
+  expect(inSessionRows.some(r => (r.key ?? '').startsWith('map-card'))).toBe(false)
+
+  // A task with no recorded change: no file has changed yet, wrapped whole at the pane's width.
+  await at(repo('DRAFT-AWAITING-VISUAL-SIGNOFF'))
+  expect((await filesDrawn($)).filter(r => r.type === 'Text')).toEqual([
+    { type: 'Text', text: 'No file has changed yet' },
+    { type: 'Text', text: 'The tree appears once the build records its', dimColor: true },
+    { type: 'Text', text: 'first file.', dimColor: true },
+  ])
+  // No task on show.
+  await at({ '.git/HEAD': 'ref: refs/heads/main\n' })
+  expect((await filesDrawn($)).map(r => r.text)).toEqual(['No active Quorum task'])
 })
 
 // ---- Maps (hooks/dashboard/map.ts)
