@@ -8591,6 +8591,117 @@ PY
   done
 }
 
+# ---- Targets and type below 60rem (rd.md requirements 10 and 11)
+
+# PAGES_JS: the start of a phone probe that visits each page: each(fn) follows each tab of the Plan pages nav in turn,
+# opens every fold, and calls fn with the tab text; desc(e) names an element for a message.
+PAGES_JS="$PROBE_JS"$'\n'$(cat <<'JS'
+const wait = ms => new Promise(r => setTimeout(r, ms))
+const desc = e => `${e.localName}${e.className && typeof e.className === "string" ? "." + e.className.trim().split(/\s+/).join(".") : ""} "${(tx(e) || "").slice(0, 40)}" in ${e.parentElement.closest("[id]")?.id ?? "body"}`
+const each = async fn => {
+  for (const tab of document.querySelectorAll(`nav[aria-label="Plan pages"] a`)) {
+    tab.click()
+    await wait(100)
+    document.querySelectorAll("details").forEach(d => { d.open = true })
+    await wait(150)
+    fn(tx(tab))
+  }
+}
+JS
+)
+
+# TARGETS_JS: each drawn a, button and summary under 44 px on each page or the tab bar, as [tab, element, width,
+# height, why], where why is the exception rd.md requirement 10 gives it, or null: inline (an a in a p or li of a
+# Markdown block whose line holds other text), header (a matrix header link) or skip (the skip link off-screen).
+TARGETS_JS="$PAGES_JS"$'\n'$(cat <<'JS'
+const rows = []
+await each(page => {
+  for (const e of document.querySelectorAll("a, button, summary")) {
+    if (e.getClientRects().length === 0) continue
+    const r = e.getBoundingClientRect()
+    if (r.width >= 44 && r.height >= 44) continue
+    const line = e.localName === "a" ? e.closest("p, li") : null
+    let why = null
+    if (line !== null && line.closest(".md, [data-md]") !== null && tx(line) !== tx(e)) why = "inline"
+    else if (e.localName === "a" && e.closest(".matrix thead") !== null) why = "header"
+    else if (e.classList.contains("skip") && (r.right <= 0 || r.bottom <= 0 || r.left >= innerWidth || r.top >= innerHeight)) why = "skip"
+    rows.push([page, desc(e), Math.round(r.width * 10) / 10, Math.round(r.height * 10) / 10, why])
+  }
+})
+return rows
+JS
+)
+
+@test "at phone widths every control is at least 44 pixels" {
+  needs_chrome
+  needs_node
+  use_showcase
+  # A Docs bullet that is only a link: its line holds no other text, so it is no inline exception.
+  python3 - "$T/plan.md" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p, encoding="utf-8").read()
+assert s.count("## Docs\n") == 1
+open(p, "w", encoding="utf-8").write(s.replace("## Docs\n", "## Docs\n- [step 3](#step-3)\n"))
+PY
+  render
+  [ "$status" -eq 0 ]
+  for w in 320 390 430; do
+    PHONE_SIZE=$w,844 phone_probe "$TARGETS_JS" > "$BATS_TEST_TMPDIR/p.json"
+    probe_py "$BATS_TEST_TMPDIR/p.json" "$w" <<'PY'
+w = sys.argv[2]
+need({r[0] for r in R} <= {"Approve", "Plan", "Steps", "Review", "Files"}, "%s: rows from %r" % (w, {r[0] for r in R}))
+small = [r[:4] for r in R if r[4] is None]
+need(not small, "%s: %d controls under 44 px: %r" % (w, len(small), small[:25]))
+print("ok")
+PY
+  done
+  # The wide panel keeps its 24 px chips.
+  chips="$PROBE_JS"$'\n'$(cat <<'JS'
+return [...document.querySelectorAll("#file-panel .chips button, #file-panel a.schip")].map(e => [tx(e), getComputedStyle(e).minHeight, e.getBoundingClientRect().height])
+JS
+)
+  probe "$chips" > "$BATS_TEST_TMPDIR/w.json"
+  probe_py "$BATS_TEST_TMPDIR/w.json" <<'PY'
+need(len(R) > 10, "only %d panel chips at 1440" % len(R))
+grown = [r for r in R if r[1] != "24px" or not 24 <= r[2] < 44]
+need(not grown, "panel chips at 1440 not kept at 24 px: %r" % grown)
+print("ok")
+PY
+}
+
+# TYPE_JS: the body font size and line height, and each drawn element on each page that holds text in a font under
+# 12 px, as [tab, element, size].
+TYPE_JS="$PAGES_JS"$'\n'$(cat <<'JS'
+const b = getComputedStyle(document.body)
+const small = new Map()
+await each(page => {
+  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+  for (let n = walk.nextNode(); n !== null; n = walk.nextNode()) {
+    const e = n.parentElement
+    if (n.textContent.trim() === "" || e.getClientRects().length === 0) continue
+    const fs = parseFloat(getComputedStyle(e).fontSize)
+    if (fs < 12) small.set(`${page} ${desc(e)}`, fs)
+  }
+})
+return { size: parseFloat(b.fontSize), lh: parseFloat(b.lineHeight), small: [...small] }
+JS
+)
+
+@test "below 60rem body text is 16 pixels and no text is under 12" {
+  needs_chrome
+  needs_node
+  use_showcase
+  render
+  [ "$status" -eq 0 ]
+  phone_probe "$TYPE_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" <<'PY'
+need(R["size"] >= 16 and R["lh"] >= 1.5 * R["size"], "the body is %r px with a %r px line height" % (R["size"], R["lh"]))
+need(not R["small"], "%d texts under 12 px at 390: %r" % (len(R["small"]), R["small"][:25]))
+print("ok")
+PY
+}
+
 @test "a plan with no Flow Contract Kind or criteria draws one waves band and one matrix band" {
   needs_chrome
   use_visuals

@@ -68,13 +68,21 @@ function regions(frag, tag, name) {
 }
 
 // `text` as Markdown into `el`: parsed, sanitized with the Markdown config above, each link given rel="noopener noreferrer", each code
-// block and table made a region named after `label` (the field's name, such as `Why, step 2`).
+// block and table made a region named after `label` (the field's name, such as `Why, step 2`). `el` is marked
+// data-md, a Markdown block, and each link that is the only text of its paragraph or list item data-alone: below
+// 60rem a link in a line with other text keeps its line height, and every other link is a 44px target (rd.md
+// requirement 10), which CSS alone can't tell apart.
 function markdown(el, text, label) {
   const frag = DOMPurify.sanitize(marked.parse(text), CONFIG)
   frag.querySelectorAll('a').forEach(a => a.setAttribute('rel', 'noopener noreferrer'))
   regions(frag, 'pre', `${label}, code block`)
   regions(frag, 'table', `${label}, table`)
   el.replaceChildren(frag)
+  el.setAttribute('data-md', '')
+  el.querySelectorAll('a').forEach(a => {
+    const line = a.closest('p, li')
+    if (line === null || !el.contains(line) || line.textContent.trim() === a.textContent.trim()) a.setAttribute('data-alone', '')
+  })
   return el
 }
 
