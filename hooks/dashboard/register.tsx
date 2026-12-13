@@ -32,7 +32,8 @@ import { mask } from './mask'
 import { COMMAND_SKILLS, normalizeSkill, requestArgs, toolWords, typedCommand } from './skill'
 import { badgeFor, isApproveWait, nextOf } from './badge'
 import type { Badge } from './badge'
-import { LOG_CALLS, READS_MAX, REVIEWER_TYPES, callOf, lensOf, readsOf, reportPathOf } from './agents'
+import { LOG_CALLS, QUIET_MS, READS_MAX, REVIEWER_TYPES, callOf, lensOf, modelWord, readsOf, reportPathOf, secs } from './agents'
+import { AGENTS_PANE } from './tabs'
 
 const PANE = 'quorum-dashboard'
 const COMMAND = 'quorum-dashboard'
@@ -791,7 +792,7 @@ function railFor(t: Snapshot, known: PullRequest | null, isAgentRunning: boolean
 
 const nextFor = (t: Snapshot, known: PullRequest | null) => (isPrStage(t.status) ? prNext(known, t.prDrafted, t.next) : t.next)
 
-const seconds = (a: QuorumAgent, now: number) => `${Math.max(0, Math.round(((a.endedAt ?? now) - a.startedAt) / 1000))}s`
+const seconds = (a: QuorumAgent, now: number) => secs((a.endedAt ?? now) - a.startedAt)
 
 // Re-read the task, the reviews, and the other tasks, and redraw. Announce a run's halt, escalation and end, and
 // toast the other status changes worth interrupting for. The task's and the marker's writes and that decision run
@@ -2032,6 +2033,70 @@ export const register: Register = (on, options) => {
         {risksBox}
         {moreBox}
         {notesBox}
+      </Box>
+    )
+  })
+
+  // The Agents tab: one row per recorded agent, newest last. A row's head is a plain Button that folds its log; under
+  // it its model, time, tokens and call count, its current call with the 2 calls before it dim, the time that call has
+  // run or, after QUIET_MS with no step and no chunk, how long it has been quiet, and once ended its report's first
+  // line. Unfolded, its last LOG_CALLS calls and its latest answer follow. Each line is cut to the body by cells.
+  on('ui.render', { component: 'Pane', requestId: AGENTS_PANE }, async ($, e) => {
+    const { Box, Button, Text } = $.ui.resolve(e)
+    const crew = await read($, agents)
+    const folds = await read($, sections)
+    await read($, clock) // redraw on each tick
+    const now = await $.clock.now()
+    const W = e.props.bodyColumns ?? 50
+    const textLine = (key: string, text: string, look: { color?: string; dimColor?: boolean } = {}) => (
+      <Text key={key} color={look.color} dimColor={look.dimColor}>{cutEnd(text, W)}</Text>
+    )
+    if (crew.length === 0) {
+      return (
+        <Box flexDirection="column">
+          {wrapWhole('No Quorum agent has run yet', W, W).map((l, i) => <Text key={`agents-none-${i}`}>{l}</Text>)}
+          {wrapWhole('Agents appear here when a stage starts one.', W, W).map((l, i) => <Text key={`agents-hint-${i}`} dimColor>{l}</Text>)}
+        </Box>
+      )
+    }
+    // The latest answer under an unfolded log, wrapped and cut after 4 lines.
+    const answerLines = (answer: string) => {
+      const lines = wrap(`answer: ${answer}`, W - 4, W - 4)
+      return lines.length <= 4 ? lines : [...lines.slice(0, 3), cutEnd(`${lines[3]}…`, W - 4)]
+    }
+    const row = (a: QuorumAgent) => {
+      const key = `agent:${a.id}`
+      const isRunning = a.endedAt === null
+      const isOpen = folds[key] === true
+      const head = `${ROLE_LABEL[a.role] ?? a.type}${a.lens ? ` · ${a.lens}` : ''}`
+      const calls = plural(a.callCount, 'call')
+      // The current call: the last one asked, while the agent runs and no step has started since.
+      const current = isRunning && a.callSince !== null ? a.calls.at(-1) : undefined
+      const trail = current ? a.calls.slice(-3, -1) : a.calls.slice(-2)
+      // Quiet: running with no step and no streamed chunk for QUIET_MS.
+      const lastSign = Math.max(a.stepAt, chunkAt.get(a.id) ?? 0)
+      const isQuiet = isRunning && now - lastSign >= QUIET_MS
+      const lastTool = a.calls.at(-1)?.tool
+      const first = a.callCount - a.calls.length + 1
+      return [
+        <Button key={key} plain hover={{ color: 'claude' }} label={`${head}, ${calls}, ${isRunning ? 'running' : 'done'}, ${isOpen ? 'unfolded' : 'folded'}`} onPress={() => void update($, sections, f => ({ ...f, [key]: !isOpen }))}>
+          <Text color={isRunning ? 'claude' : 'success'}>{isRunning ? '●' : '✓'}</Text>
+          <Text>{` ${cutEnd(head, W - 2)}`}</Text>
+        </Button>,
+        textLine(`${key}:facts`, `  ${[modelWord(a.model), seconds(a, now), `${tokenCount(a.tokensIn + a.tokensOut)} tok`, calls].filter(Boolean).join(' · ')}`),
+        current ? textLine(`${key}:call`, `  ▸ ${current.words}`) : null,
+        ...trail.map((c, i) => textLine(`${key}:trail-${i}`, `    ${c.words}`, { dimColor: true })),
+        isQuiet
+          ? textLine(`${key}:quiet`, `  quiet ${secs(now - lastSign)}${lastTool ? ` since ${lastTool}` : ''}`, { color: 'warning' })
+          : current && a.callSince !== null ? textLine(`${key}:running`, `  running ${secs(now - a.callSince)}`) : null,
+        isRunning ? null : a.outcome !== null ? textLine(`${key}:outcome`, `  ${a.outcome}`) : textLine(`${key}:outcome`, '  no report', { dimColor: true }),
+        ...(isOpen ? a.calls.map((c, i) => textLine(`${key}:log-${i}`, `    ${first + i} ${c.words}`)) : []),
+        ...(isOpen && a.answer ? answerLines(a.answer).map((l, i) => textLine(`${key}:answer-${i}`, `    ${l}`)) : []),
+      ]
+    }
+    return (
+      <Box flexDirection="column" gap={1}>
+        {crew.map(a => <Box key={`agent-row:${a.id}`} flexDirection="column">{row(a)}</Box>)}
       </Box>
     )
   })

@@ -1661,7 +1661,8 @@ function stateWrites(on: On, key?: string) {
 const lastAgents = (sets: { key: string; value: unknown }[]) => (sets.filter(s => s.key === 'agents').at(-1)?.value ?? []) as QuorumAgent[]
 
 // A step the fake engine answers: the chunks it streams, its text, its tool calls and its usage.
-type FakeStep = { chunks?: TurnStepChunk[]; answer?: string; toolUses?: { name: string; input: Record<string, unknown> }[]; usage?: { input_tokens: number; output_tokens: number; cache_read_input_tokens: number; cache_creation_input_tokens: number } }
+// `holdChunks` and `holdEnd`, when given, hold the step before its first chunk and before its end until they resolve.
+type FakeStep = { chunks?: TurnStepChunk[]; answer?: string; toolUses?: { name: string; input: Record<string, unknown> }[]; usage?: { input_tokens: number; output_tokens: number; cache_read_input_tokens: number; cache_creation_input_tokens: number }; holdChunks?: Promise<void>; holdEnd?: Promise<void> }
 // The engine beneath the dashboard's turn.step hook: each step answers the next FakeStep queued (an empty one when
 // none is), and `answered` holds each step object it returned. `step()` streams one request to its end and gives the
 // chunks it yielded and the step it returned, read from the stream's end (the kit's `result` stays unset);
@@ -1673,7 +1674,9 @@ function stepEngine(on: On, $: Engine) {
   on('turn.step', async function* (_, e) {
     atStart?.()
     const s = queue.shift() ?? {}
+    if (s.holdChunks) await s.holdChunks
     for (const chunk of s.chunks ?? []) yield chunk
+    if (s.holdEnd) await s.holdEnd
     const result: TurnStepResult = {
       turnId: e.turnId, index: e.index, answer: s.answer ?? '', stopReason: s.toolUses?.length ? 'tool_use' as const : 'end_turn' as const,
       toolUses: (s.toolUses ?? []).map((u, i) => ({ id: `u${i}`, name: u.name, input: u.input })),
@@ -1837,6 +1840,8 @@ test('an ended agent\'s outcome is its report\'s first line', async ($, on) => {
   on('turn.complete', (_, e) => ({ text: e.answer }))
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   const outcome = (id: string) => lastAgents(writes).find(a => a.id === id)!.outcome
+  // The agent's row on the Agents tab, as one text.
+  const drawn = async (id: string) => (await agentRow($, id)).map(r => r.text).join('\n')
   // A Bash call that names quorum-state makes the dashboard refresh.
   const refreshed = () => $.tool.call({ tool: 'Bash', command: 'quorum-state get status' })
   const LINE = 'Summary: 1 IMPORTANT, 0 NIT, 0 PRE-EXISTING'
@@ -1848,15 +1853,19 @@ test('an ended agent\'s outcome is its report\'s first line', async ($, on) => {
   await endTurn($, 'answer', 'r1')
   await settle()
   expect(outcome('r1')).toBe(LINE)
+  expect(await drawn('r1')).toContain(LINE)
 
   // A report missing at the agent's end reads as none, and the next refresh after it is written shows it.
   await spawnPrompted($, 'r2', 'quorum:code-reviewer', 'Persona: Logic.\nReport file: .tasks/x/review/arch.md')
   await endTurn($, 'answer', 'r2')
   await settle()
   expect(outcome('r2')).toBeNull()
+  expect(await drawn('r2')).toContain('no report')
   files['.tasks/x/review/arch.md'] = 'Summary: 0 issues found. Ready to land.\n'
   await refreshed()
   expect(outcome('r2')).toBe('Summary: 0 issues found. Ready to land.')
+  expect(await drawn('r2')).toContain('Summary: 0 issues found. Ready to land.')
+  expect(await drawn('r2')).not.toContain('no report')
 
   // The session root's copy comes before the worktree's.
   await spawnPrompted($, 'r3', 'quorum:code-reviewer', 'Persona: Logic.\nReport file: .tasks/x/review/two.md')
@@ -1876,6 +1885,7 @@ test('an ended agent\'s outcome is its report\'s first line', async ($, on) => {
   await refreshed()
   await settle()
   for (const i of bad.keys()) expect(outcome(`bad${i}`)).toBeNull()
+  for (const i of bad.keys()) expect(await drawn(`bad${i}`)).toContain('no report')
   expect(seen.fileReads.filter(p => p.endsWith('/etc/passwd') || p.endsWith('.tasks/x/rd.md') || p.endsWith('/x/.tasks/a.md'))).toEqual([])
 
   // With no task on show, the session root's report is read.
@@ -1886,6 +1896,284 @@ test('an ended agent\'s outcome is its report\'s first line', async ($, on) => {
   await endTurn($, 'answer', 'r4')
   await settle()
   expect(outcome('r4')).toBe('Summary: C')
+})
+
+// The Agents pane as the terminal mounts it, at `columns` body columns.
+const agentsAt = (columns = 50) => ({ ...PANE, requestId: 'quorum-agents', props: { ...PANE.props, title: 'Agents', bodyColumns: columns }, surface: 'terminal' }) as const
+// What the Agents pane draws, in order.
+async function agentsDrawn($: Engine, columns = 50): Promise<DrawnRow[]> {
+  const pane = await $.ui.mount(agentsAt(columns))
+  const rows = await drawnRows(pane)
+  await pane.unmount()
+  return rows
+}
+// One agent's row on the Agents pane: what is drawn after its `agent-row:<id>` Box and before the next row's.
+async function agentRow($: Engine, id: string, columns = 50): Promise<DrawnRow[]> {
+  const rows = await agentsDrawn($, columns)
+  const from = rows.findIndex(r => r.type === 'Box' && r.key === `agent-row:${id}`)
+  if (from < 0) return []
+  const to = rows.findIndex((r, i) => i > from && r.type === 'Box' && (r.key ?? '').startsWith('agent-row:'))
+  return rows.slice(from + 1, to < 0 ? undefined : to)
+}
+// A promise the test resolves when it chooses.
+function gate() {
+  let open = () => {}
+  const promise = new Promise<void>(resolve => { open = resolve })
+  return { promise, open: () => open() }
+}
+// A half of a surrogate pair standing alone: a character cut in half.
+const HALF = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/
+const usage = (input_tokens: number, output_tokens: number) => ({ input_tokens, output_tokens, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 })
+
+test('an Agents row shows role, model, time, tokens, call, trail and count', async ($, on) => {
+  world(on, repo('IN_REVIEW'), '/repo', {}, [], { clock: false })
+  const clock = mock.clock(on)
+  on('agent.spawn', (_, e) => ({ model: 'claude-opus-5-5', agentId: e.tool_use_id }))
+  const engine = stepEngine(on, $)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+
+  // With no agent, the tab says none has run.
+  expect((await agentsDrawn($)).map(r => r.text)).toContain('No Quorum agent has run yet')
+
+  // A Logic reviewer spawned at 0 s makes 3 calls in a step ending at 10 s and 2 in one ending at 30 s; drawn at 42 s.
+  await spawnPrompted($, 'a1', 'quorum:code-reviewer', 'Persona: Logic & Edge-Case Hunter. Task: export-csv.')
+  await clock.set(10_000)
+  await engine.step('a1', { toolUses: [{ name: 'Grep', input: { pattern: 'def write_rows' } }, { name: 'Glob', input: { pattern: '**/*.ts' } }, readUse('hooks/w.ts')], usage: usage(50_000, 10_000) })
+  await clock.set(30_000)
+  await engine.step('a1', { toolUses: [readUse('hooks/v.ts'), readUse('hooks/x.ts')], usage: usage(25_000, 5_000) })
+  await clock.set(42_000)
+  const row = await agentRow($, 'a1')
+  const texts = row.filter(r => r.type === 'Text')
+  // The head names the role with its persona's lens, as the Quorum tab does.
+  expect(row.find(r => r.type === 'Button')?.text).toMatch(/^● Logic & edge cases$/)
+  // Model, elapsed time, tokens in and out, and the call count.
+  expect(texts.some(r => /^\s*opus · 42s · 90k tok · 5 calls$/.test(r.text))).toBe(true)
+  // The current call, the 2 calls before it dim, and nothing older.
+  expect(texts.some(r => /^\s*▸ Read hooks\/x\.ts$/.test(r.text))).toBe(true)
+  const trail = texts.filter(r => r.dimColor === true && /^\s*(Read|Glob|Grep) /.test(r.text)).map(r => r.text.trim())
+  expect(trail).toEqual(['Read hooks/w.ts', 'Read hooks/v.ts'])
+  expect(texts.some(r => /Glob|Grep/.test(r.text))).toBe(false)
+  // The current call runs from the end of the step that asked for it.
+  expect(texts.some(r => /^\s*running 12s$/.test(r.text))).toBe(true)
+
+  // A research agent's lens follows its role.
+  await spawnPrompted($, 'r1', 'quorum:researcher', 'Lens: `docs`. Sub-question: about x. Budget: 8 tool calls.')
+  expect((await agentRow($, 'r1')).find(r => r.type === 'Button')?.text).toMatch(/^● Researcher · docs$/)
+})
+
+test('Agents rows fit the pane at 38 and 120 columns', async ($, on) => {
+  world(on, repo('IN_REVIEW'))
+  on('agent.spawn', (_, e) => ({ model: 'claude-opus-5-5', agentId: e.tool_use_id }))
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  const engine = stepEngine(on, $)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  const wide = 'docs/表計算のエクスポート/😀報告書😀の一覧表計算のエクスポート😀.md'
+
+  // A running agent: a 10,000-character Bash argument and wide paths in its calls, its trail and its answer.
+  await spawnPrompted($, 'a1', 'quorum:code-reviewer', 'Persona: Logic & Edge-Case Hunter. Task: export-csv.')
+  await engine.step('a1', { toolUses: [bashUse(`echo ${'x'.repeat(10_000)}`), readUse(wide), bashUse(`cat ${'表'.repeat(300)}`), readUse(wide)], answer: `${'表計算😀'.repeat(200)} ${'y'.repeat(5_000)}` })
+  // An ended one with a lens as wide as it may be, and no report.
+  await spawnPrompted($, 'a2', 'quorum:researcher', `Lens: ${'表計算'.repeat(20)}. Sub-question: x.`)
+  await engine.step('a2', { toolUses: [readUse(wide)] })
+  await endTurn($, 'answer', 'a2')
+
+  // Both logs unfolded, so their lines are measured too; a fold stays as pressed across mounts.
+  const pane = await $.ui.mount(agentsAt())
+  await pane.press({ key: 'agent:a1' })
+  await pane.press({ key: 'agent:a2' })
+  await pane.unmount()
+  for (const columns of [38, 120]) {
+    const rows = await agentsDrawn($, columns)
+    expect(rows.some(r => /^\s*answer:/.test(r.text))).toBe(true)
+    for (const r of rows.filter(r => r.type === 'Text' || r.type === 'Button')) {
+      expect({ columns, text: r.text, isWithin: cols(r.text) <= columns, isWhole: !HALF.test(r.text) }).toEqual({ columns, text: r.text, isWithin: true, isWhole: true })
+    }
+  }
+})
+
+test('a call runs from its step\'s end and an agent goes quiet after 90 s', async ($, on) => {
+  const seen = world(on, repo('IN_REVIEW'), '/repo', {}, [], { clock: false })
+  const clock = mock.clock(on)
+  on('agent.spawn', (_, e) => ({ model: 'claude-opus-5-5', agentId: e.tool_use_id }))
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  const engine = stepEngine(on, $)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  const lines = async (id: string) => (await agentRow($, id)).filter(r => r.type === 'Text')
+  const has = async (id: string, re: RegExp) => (await lines(id)).some(r => re.test(r.text))
+  const quiet = async (id: string) => (await lines(id)).filter(r => /quiet/.test(r.text)).map(r => ({ text: r.text.trim(), color: r.color }))
+
+  // A call asked at a step ending at 10 s reads `running 12s` at 22 s.
+  await spawnPrompted($, 'a1', 'quorum:code-reviewer', 'Persona: Logic.')
+  await clock.set(10_000)
+  await engine.step('a1', { toolUses: [readUse('hooks/x.ts')] })
+  await clock.set(22_000)
+  expect(await has('a1', /^\s*running 12s$/)).toBe(true)
+  // It stops counting when the agent's next step starts.
+  const held = gate()
+  const next = engine.step('a1', { answer: 'reading', holdEnd: held.promise })
+  await clock.settle()
+  expect(await has('a1', /running/)).toBe(false)
+  expect(await has('a1', /▸/)).toBe(false)
+  await clock.set(30_000)
+  expect(await has('a1', /running/)).toBe(false)
+  held.open()
+  await next
+
+  // A running agent whose last step ended at T with a call: quiet at T + 91 s, not at T + 89 s, in the warning colour.
+  const T = 100_000
+  await clock.set(T)
+  await spawnPrompted($, 'q1', 'quorum:code-reviewer', 'Persona: Logic.')
+  await engine.step('q1', { toolUses: [readUse('hooks/q.ts')] })
+  await clock.set(T + 89_000)
+  expect(await quiet('q1')).toEqual([])
+  expect(await has('q1', /^\s*running 89s$/)).toBe(true)
+  await clock.set(T + 91_000)
+  expect(await quiet('q1')).toEqual([{ text: 'quiet 91s since Read', color: 'warning' }])
+  // Quiet takes the running line's place.
+  expect(await has('q1', /running/)).toBe(false)
+
+  // A step that starts at T2 and streams a chunk at T2 + 80 s: quiet only from T2 + 170 s.
+  const T2 = 300_000
+  await clock.set(T2)
+  const chunked = gate()
+  const ending = gate()
+  const step = engine.step('q1', { chunks: [{ kind: 'text', index: 0, text: 'still here' }], holdChunks: chunked.promise, holdEnd: ending.promise })
+  await clock.settle()
+  await clock.set(T2 + 80_000)
+  chunked.open()
+  await clock.settle()
+  await clock.set(T2 + 169_000)
+  expect(await quiet('q1')).toEqual([])
+  await clock.set(T2 + 171_000)
+  expect(await quiet('q1')).toEqual([{ text: 'quiet 91s since Read', color: 'warning' }])
+  ending.open()
+  await step
+
+  // After the agent's turn.complete: no current call and no quiet, however long after.
+  await engine.step('q1', { toolUses: [readUse('hooks/r.ts')] })
+  await endTurn($, 'answer', 'q1')
+  await clock.set(T2 + 600_000)
+  expect(await has('q1', /▸|quiet|running/)).toBe(false)
+
+  // After settleAgents ends an agent the engine no longer lists: the same.
+  await spawnPrompted($, 'q2', 'quorum:code-reviewer', 'Persona: Logic.')
+  await engine.step('q2', { toolUses: [readUse('hooks/s.ts')] })
+  await clock.set(T2 + 700_000)
+  expect(await has('q2', /▸/)).toBe(true)
+  expect(await quiet('q2')).toEqual([{ text: 'quiet 100s since Read', color: 'warning' }])
+  seen.live = []
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  expect(await has('q2', /▸|quiet|running/)).toBe(false)
+})
+
+test('a press unfolds an agent\'s last 20 calls and its answer', async ($, on) => {
+  // Every $.store write, by key: the log is never stored there.
+  const storeKeys: string[] = []
+  const register = on as unknown as (event: string, hook: unknown) => void
+  register('store.set', async (_: unknown, e: { key: string }, next: (e: unknown) => Promise<unknown>) => {
+    storeKeys.push(e.key)
+    return next(e)
+  })
+  const seen = world(on, repo('IN_REVIEW'))
+  on('agent.spawn', (_, e) => ({ model: 'claude-opus-5-5', agentId: e.tool_use_id }))
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  on('skill.prompt', (_, e) => ({ text: e.text }))
+  const engine = stepEngine(on, $)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+
+  // 25 calls over 5 steps; the last step's text is the latest answer.
+  await spawnPrompted($, 'a1', 'quorum:code-reviewer', 'Persona: Logic & Edge-Case Hunter. Task: export-csv.')
+  await engine.step('a1', { answer: 'Starting.' })
+  for (let s = 0; s < 5; s++) {
+    await engine.step('a1', { toolUses: Array.from({ length: 5 }, (_, i) => readUse(`src/f${s * 5 + i + 1}.ts`)), answer: s === 4 ? 'All 25 files read.' : '' })
+  }
+  const pane = await $.ui.mount(agentsAt())
+  const label = async (id: string) => String((await pane.find({ type: 'Button', key: `agent:${id}` }))?.props.label ?? '')
+  const texts = async () => (await pane.findAll({ type: 'Text' })).map(t => t.text)
+  const log = async () => (await texts()).filter(t => /^\s*\d+ Read src\//.test(t)).map(t => t.trim())
+  expect(await label('a1')).toMatch(/^Logic & edge cases, .*\bfolded$/)
+  expect(await label('a1')).not.toMatch(/unfolded/)
+  expect(await log()).toEqual([])
+
+  // A press unfolds the last 20 calls in order, numbered, then the latest answer.
+  await pane.press({ key: 'agent:a1' })
+  expect(await label('a1')).toMatch(/^Logic & edge cases, .*\bunfolded$/)
+  expect(await log()).toEqual(Array.from({ length: 20 }, (_, i) => `${i + 6} Read src/f${i + 6}.ts`))
+  expect((await texts()).some(t => /^\s*answer: All 25 files read\.$/.test(t))).toBe(true)
+  // A second press folds it.
+  await pane.press({ key: 'agent:a1' })
+  expect(await label('a1')).not.toMatch(/unfolded/)
+  expect(await log()).toEqual([])
+  expect((await texts()).some(t => /answer:/.test(t))).toBe(false)
+  await pane.press({ key: 'agent:a1' })
+  await pane.unmount()
+  // Nothing of the run went to $.store or to a file.
+  expect(storeKeys).toEqual([])
+  expect(seen.writes).toEqual([])
+
+  // A 31st agent drops the first, and its log with it.
+  for (let i = 2; i <= 31; i++) await spawnPrompted($, `a${i}`, 'quorum:code-reviewer', 'Persona: Logic.')
+  let rows = await agentsDrawn($)
+  expect(rows.some(r => r.key === 'agent:a1')).toBe(false)
+  expect(rows.some(r => /src\/f/.test(r.text))).toBe(false)
+
+  // A /quorum:* command drops the ended agents and their logs; a running one stays.
+  await engine.step('a2', { toolUses: [readUse('src/ended.ts')], answer: 'Ended.' })
+  await endTurn($, 'answer', 'a2')
+  const again = await $.ui.mount(agentsAt())
+  await again.press({ key: 'agent:a2' })
+  expect((await again.findAll({ type: 'Text' })).some(t => /^\s*1 Read src\/ended\.ts$/.test(t.text))).toBe(true)
+  await again.unmount()
+  await $.skill.prompt({ skill: 'quorum:build', text: 'the skill', pluginName: 'quorum' })
+  rows = await agentsDrawn($)
+  expect(rows.some(r => r.key === 'agent:a2')).toBe(false)
+  expect(rows.some(r => /src\/ended\.ts|Ended\./.test(r.text))).toBe(false)
+  expect(rows.some(r => r.key === 'agent:a3')).toBe(true)
+  expect(storeKeys).toEqual([])
+  expect(seen.writes).toEqual([])
+})
+
+test('the Agents tab never stores a secret', async ($, on) => {
+  // Every value the dashboard stores in $.state, as written.
+  const stored: string[] = []
+  const register = on as unknown as (event: string, matcher: unknown, hook: unknown) => void
+  register('state.set', { plugin: 'quorum' }, async (_: unknown, e: { value: unknown }, next: (e: unknown) => Promise<unknown>) => {
+    stored.push(JSON.stringify(e.value))
+    return next(e)
+  })
+  world(on, repo('IN_REVIEW'))
+  on('agent.spawn', (_, e) => ({ model: 'claude-opus-5-5', agentId: e.tool_use_id }))
+  const engine = stepEngine(on, $)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  // The tokens are built here, so the repo's secret scan finds none in this file.
+  const sk = 'sk-ant-' + 'api03-' + 'b'.repeat(40)
+  const gh = 'ghp_' + 'c'.repeat(36)
+  const tok = 'q7'.repeat(12)
+  const secrets = ['sk-ant-', sk, 'ghp_', gh, tok]
+
+  await spawnPrompted($, 'a1', 'quorum:code-reviewer', 'Persona: Logic.')
+  await engine.step('a1', {
+    toolUses: [
+      bashUse(`curl -H "Authorization: Bearer ${sk}" https://api.example.test/v1`),
+      bashUse(`GITHUB_TOKEN=${gh} gh pr list`),
+      { name: 'WebFetch', input: { url: `https://api.example.test/x?token=${tok}` } },
+      readUse('/tmp/a b/c.ts'),
+    ],
+    answer: `The header held ${sk} in plain text.`,
+  })
+  const pane = await $.ui.mount(agentsAt(120))
+  await pane.press({ key: 'agent:a1' })
+  const drawn = (await pane.findAll({ type: 'Text' })).map(t => t.text).join('\n')
+  await pane.unmount()
+
+  expect(secrets.filter(s => stored.join('\n').includes(s))).toEqual([])
+  expect(secrets.filter(s => drawn.includes(s))).toEqual([])
+  // The masked calls and answer are drawn with the mask's mark; a path is kept as it is.
+  expect(drawn).toContain('Authorization: ••••')
+  expect(drawn).toContain('GITHUB_TOKEN=••••')
+  expect(drawn).toContain('?token=••••')
+  expect(drawn).toContain('The header held •••• in plain text.')
+  expect(drawn).toContain('Read /tmp/a b/c.ts')
 })
 
 test('the round\'s reviewers show waiting, running, then their findings', async ($, on) => {
