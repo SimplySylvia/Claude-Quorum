@@ -55,3 +55,10 @@ repeat() { printf "$1%.0s" $(seq "$2"); }
   echo 'x = 2' >> old.py && git add old.py
   run "$BIN/quorum-secrets" staged; [ "$status" -eq 0 ]
 }
+
+@test "the dashboard mask's copy of the pattern lines matches this script's" {
+  pattern_lines() { grep -E 're\[n\] = |generic = ' "$1"; }
+  run diff <(pattern_lines "$BIN/quorum-secrets") <(pattern_lines "$REPO_ROOT/tests/dashboard/fixtures/quorum-secrets.ts")
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$(pattern_lines "$BIN/quorum-secrets" | wc -l)" -eq 9 ]
+}
