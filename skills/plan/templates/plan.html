@@ -549,8 +549,23 @@ ol.history { list-style: none; margin: 4px 0 0 10px; padding: 0; border-left: 2p
   .tabs a > [data-icon] { margin: 0; opacity: 1; }
   .tabs a > [data-icon] svg { width: 20px; height: 20px; }
   .tabs a:focus-visible { outline-offset: -2px; }
-  /* A file's name keeps room for a few characters: at 320 px a rename's badge and from line left it 1 px. */
-  #file-panel .name { min-width: 8ch; }
+  /* The Files page (rd.md requirement 8c, mockup.html:393-411): the kind chips in one row that scrolls sideways, each
+     folder a 48px button, and each file on two lines: its kinds, each its 14px icon in its colour, and its name, then
+     its badge, line counts and a rename's from line, with its 44px step chips spanning both lines at the right. A
+     badge spans the first two columns, so a name starts right after its kinds. */
+  #file-panel .chip-row { overflow-x: auto; margin: 12px 0 10px; padding: 4px; }
+  #file-panel .chip-row > .chips { flex-wrap: nowrap; margin: 0; }
+  #file-panel .chips button { flex: none; }
+  #file-panel .folder > button { min-height: 48px; }
+  #file-panel .file { display: grid; grid-template-columns: auto auto auto minmax(0, 1fr) auto; gap: 2px 8px; padding: 6px 8px; }
+  #file-panel .file > .kinds { grid-area: 1 / 1; }
+  #file-panel .file > .name { grid-area: 1 / 2 / 2 / 5; }
+  #file-panel .file > .badge { grid-area: 2 / 1 / 3 / 3; justify-self: start; }
+  #file-panel .file > .est { grid-area: 2 / 3; }
+  #file-panel .file > .from { grid-area: 2 / 4; }
+  #file-panel .file > .schips { grid-area: 1 / 5 / 3 / 6; gap: 4px; }
+  #file-panel .kinds [data-icon] svg { width: 14px; height: 14px; }
+  #file-panel a.schip { min-width: 44px; min-height: 44px; border-radius: 8px; }
   /* The matrix as cards (rd.md requirement 6): the table's parts become blocks, each requirement row a card of its Req
      and title, then a line per step it names, each led by its Step link, then its Verified by tests. The header row is
      hidden visually but kept for a screen reader, a blank cell is not drawn, and the generated labels have empty alt

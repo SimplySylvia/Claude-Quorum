@@ -7861,7 +7861,8 @@ const h2 = head && head.querySelector(":scope > h2#files-title")
 const count = head && head.querySelector(":scope > span.count")
 const stats = p.querySelector(":scope > p.stats")
 const bar = p.querySelector(":scope > div.bar")
-const group = p.querySelector(":scope > div.chips")
+const row = p.querySelector(":scope > div.chip-row")
+const group = row && row.querySelector(":scope > div.chips")
 const chip = b => { const ic = b.querySelector("[data-icon]")
   return { text: tx(b), pressed: b.getAttribute("aria-pressed"), icon: ic && ic.getAttribute("data-icon"), iconColor: ic && getComputedStyle(ic).color, ticks: b.querySelectorAll(".tick").length,
     ...st(b, "color", "backgroundColor", "borderTopWidth", "borderTopColor", "borderTopLeftRadius", "fontSize") } }
@@ -7882,6 +7883,7 @@ return {
   stats: stats && { text: tx(stats), ...st(stats, "fontSize", "color"), bs: [...stats.querySelectorAll("b")].map(b => [b.parentElement.className, tx(b), getComputedStyle(b).color]) },
   bar: bar && { hidden: bar.getAttribute("aria-hidden"), ...st(bar, "height", "borderTopLeftRadius", "columnGap", "backgroundColor"),
     segs: [...bar.children].map(s => [s.className, getComputedStyle(s).flexGrow, getComputedStyle(s).backgroundColor]) },
+  region: row && { role: row.getAttribute("role"), label: row.getAttribute("aria-label") },
   group: group && { role: group.getAttribute("role"), label: group.getAttribute("aria-label") }, drawn, one, all,
   dirs: tree && [...tree.querySelectorAll("li.folder > button")].map(b => { const ic = b.querySelector("[data-icon]"), d = b.querySelector("span.dir"), n = b.querySelector("span.dcount")
     return { text: vis(b), icon: ic && ic.getAttribute("data-icon"), iconColor: ic && getComputedStyle(ic).color, dir: d && st(d, "fontSize", "fontWeight", "fontFamily"),
@@ -7912,7 +7914,7 @@ KC = {"k-s1": "#c58af9", "k-s3": "#56b6c2", "k-s6": "#f78c6c", "k-s5": "#e8b04b"
 pn = R["panel"]
 need(pn is not None and (hexof(pn["backgroundColor"]), hexof(pn["borderTopColor"]), pn["borderTopLeftRadius"], pn["paddingTop"], pn["paddingRight"], pn["paddingBottom"])
      == ("#171a20", "#687488", "12px", "16px", "14px", "12px"), "panel frame %r" % pn)
-need(R["kids"] == ["div.head", "p.stats", "div.bar", "div.chips", "p.sr-only", "ul.tree", "p.hint"], "panel parts %r" % R["kids"])
+need(R["kids"] == ["div.head", "p.stats", "div.bar", "div.chip-row", "p.sr-only", "ul.tree", "p.hint"], "panel parts %r" % R["kids"])
 # The heading: the file icon and File changes at 650 15px, then the muted count beside it (mockup.html:293-294, :1216).
 hd = R["head"]
 need(hd is not None and (hd["display"], hd["columnGap"]) == ("flex", "10px"), "panel head %r" % hd)
@@ -7930,6 +7932,8 @@ need([[c, g, hexof(col)] for c, g, col in b["segs"]] == [[c, str(n), KC[c]] for 
 # The chips: a group named Show files by kind of All and each kind with its icon in its colour, no tick; unpressed
 # muted and transparent, edged 1px in #687488 (mockup #2a2f37); pressed 2px edged in #6a7484 (mockup #4a515c) on
 # #1d2128 in #e6e8eb; 12px, radius 999px (mockup.html:300-304). All is pressed while no kind is.
+# The chips sit in a row region named Kinds of work, which scrolls sideways on a phone (rd.md requirement 8c).
+need(R["region"] == {"role": "region", "label": "Kinds of work"}, "chip row %r" % R["region"])
 need(R["group"] == {"role": "group", "label": "Show files by kind"}, "chip group %r" % R["group"])
 def chips(cs, pressed):
     got = []
@@ -8511,6 +8515,80 @@ JS
   probe_py "$BATS_TEST_TMPDIR/p.json" <<'PY'
 need(R == [["Diff", True], ["Sketch", True], ["Commit", True]], "after Collapse all, the code of step 3 draws %r" % R)
 PY
+}
+
+# ---- The file panel below 60rem (rd.md requirement 8c)
+
+# TREE_JS: on the Files page, each folder button and its height; each file row: its box, its name and badge boxes, the
+# name decoration, each kind icon with its width, its colour and the colour of var(--k) on its kind, and each step
+# chip box; the kind chip row: its role, name, tabindex, overflow, widths and each chip top; the page sideways
+# overflow; then, after pressing backend, each file row with its kinds and whether it is drawn, and each folder
+# with whether it is drawn and whether a file under it is.
+TREE_JS="$PROBE_JS"$'\n'$(cat <<'JS'
+document.querySelector('nav[aria-label="Plan pages"] a[href="#page-files"]').click()
+await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
+const p = document.getElementById('file-panel')
+const box = e => e !== null && e.getClientRects().length > 0
+const rc = e => { const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, right: r.right, w: r.width, h: r.height } }
+const kcol = k => { const s = document.createElement('span'); s.style.color = 'var(--k)'; k.append(s); const c = getComputedStyle(s).color; s.remove(); return c }
+const kinds = li => [...li.querySelectorAll('.kinds .sr-only')].map(tx)
+const row = p.querySelector('.chip-row')
+const drawn = {
+  folders: [...p.querySelectorAll('li.folder > button')].map(b => [tx(b.querySelector('.dir')), rc(b).h]),
+  files: [...p.querySelectorAll('li.file')].map(li => {
+    const name = li.querySelector('.name'), badge = li.querySelector('.badge')
+    return { name: tx(name), row: rc(li), nm: rc(name), badge: badge && rc(badge), deco: getComputedStyle(name).textDecorationLine, gone: name.classList.contains('gone'),
+      kinds: [...li.querySelectorAll('.kinds > .kind')].map(k => { const svg = k.querySelector('svg')
+        return [tx(k), svg && svg.getBoundingClientRect().width, svg && getComputedStyle(svg).color, kcol(k)] }),
+      chips: [...li.querySelectorAll('a.schip')].map(a => [tx(a), rc(a)]) }
+  }),
+  row: row && { role: row.getAttribute('role'), label: row.getAttribute('aria-label'), tabindex: row.getAttribute('tabindex'), overflowX: getComputedStyle(row).overflowX,
+    sw: row.scrollWidth, cw: row.clientWidth, tops: [...row.querySelectorAll('button')].map(b => Math.round(rc(b).top)) },
+  page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+}
+const backend = [...p.querySelectorAll('.chips button')].find(b => tx(b.querySelector('.kind')) === 'backend')
+backend.click()
+return { ...drawn,
+  pressed: [...p.querySelectorAll('li.file')].map(li => [tx(li.querySelector('.name')), kinds(li), box(li)]),
+  dirs: [...p.querySelectorAll('li.folder')].map(f => [tx(f.querySelector(':scope > button .dir')), box(f), [...f.querySelectorAll('li.file')].some(box)]) }
+JS
+)
+
+@test "below 60rem each file is two lines with its step chips at the right" {
+  needs_chrome
+  needs_node
+  use_showcase
+  render
+  [ "$status" -eq 0 ]
+  for w in 320 390 430; do
+    PHONE_SIZE=$w,844 phone_probe "$TREE_JS" > "$BATS_TEST_TMPDIR/p.json"
+    probe_py "$BATS_TEST_TMPDIR/p.json" "$w" <<'PY'
+w = sys.argv[2]
+need(R["folders"] and all(h >= 48 for _, h in R["folders"]), "%s: folder buttons under 48 px: %r" % (w, R["folders"]))
+fs = R["files"]
+need(len(fs) == 13, "%s: %d file rows, not the 13 of files.tsv" % (w, len(fs)))
+for f in fs:
+    n = f["name"]
+    # Line one is the kinds and the name, line two the change and the line counts.
+    need(f["badge"] is not None and f["badge"]["top"] >= f["nm"]["bottom"] - 0.5, "%s: %s has its badge %r beside its name %r, not below" % (w, n, f["badge"], f["nm"]))
+    need((f["deco"] == "line-through") == f["gone"], "%s: %s is drawn %r, a delete %r" % (w, n, f["deco"], f["gone"]))
+    # Each kind is its 14 px icon in the colour of its kind, not a dot.
+    need(f["kinds"] and all(k[1] == 14 and k[2] == k[3] for k in f["kinds"]), "%s: %s kind icons %r" % (w, n, f["kinds"]))
+    # Each step chip is a 44 px target at the row end.
+    need(f["chips"] and all(c["w"] >= 44 and c["h"] >= 44 and f["row"]["right"] - c["right"] <= 16 for _, c in f["chips"]),
+         "%s: %s step chips %r in a row ending at %r" % (w, n, f["chips"], f["row"]["right"]))
+need(len([f for f in fs if f["gone"]]) == 2, "%s: the two deletes are not struck: %r" % (w, [f["name"] for f in fs if f["gone"]]))
+r = R["row"]
+need(r is not None and (r["role"], r["label"], r["tabindex"]) == ("region", "Kinds of work", None), "%s: the kind chip row %r" % (w, r))
+need(r["overflowX"] in ("auto", "scroll") and len(set(r["tops"])) == 1, "%s: the kind chips are not one row that scrolls: %r" % (w, r))
+need(R["page"] <= 0, "%s: the page scrolls sideways by %r" % (w, R["page"]))
+# Pressing backend shows only the backend files and the folders that hold one.
+shown = [n for n, k, b in R["pressed"] if b]
+need(shown and all(("backend" in k) == b for n, k, b in R["pressed"]), "%s: after backend, the files drawn %r" % (w, R["pressed"]))
+need(all(d == any_ for _, d, any_ in R["dirs"]) and not all(d for _, d, _ in R["dirs"]), "%s: after backend, the folders drawn %r" % (w, R["dirs"]))
+print("ok")
+PY
+  done
 }
 
 @test "a plan with no Flow Contract Kind or criteria draws one waves band and one matrix band" {

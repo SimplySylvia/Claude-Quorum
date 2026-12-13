@@ -1305,9 +1305,10 @@ function fileRow(v, file) {
 
 // The file panel, as the mockup's (mockup.html:1215-1223): the File changes heading with fileCounts' file count, its
 // new, edited and deleted stats (or `no change record` without files.tsv), a bar of a segment per kind growing by its
-// file count and a chip per kind, both from panelKinds, after an All chip; then the planned paths as a tree, folders
-// before files, each folder a button with its merged chain's name and file count, controlling its list (ids counted,
-// never made from a path); then the hint. Null for a plan that names no file.
+// file count and a chip per kind, both from panelKinds, after an All chip, in a row region named Kinds of work (it
+// scrolls sideways below 60rem, rd.md requirement 8c, and its chips take focus); then the planned paths as a tree,
+// folders before files, each folder a button with its merged chain's name and file count, controlling its list (ids
+// counted, never made from a path); then the hint. Null for a plan that names no file.
 // A folder button folds its list. A kind chip toggles its pressed state, and All clears them all; All is pressed while
 // no kind is. The tree then shows the files having any pressed kind (every file with none pressed), hides each folder
 // left with none, and gives each folder the count it shows; a status line reads out what is shown. The heading's count
@@ -1392,7 +1393,7 @@ function filePanel(v) {
       ? spaced([stat('st-new', counts.added, 'new'), stat('st-edit', counts.edited, 'edited'), stat('st-del', counts.deleted, 'deleted')])
       : 'no change record'),
     bar,
-    chips,
+    h('div', { class: 'chip-row', role: 'region', 'aria-label': 'Kinds of work' }, chips),
     status,
     tree,
     h('p', { class: 'hint' }, '+N −M are the lines changed so far, from files.tsv; a planned delete shows the lines it will remove, and any other file shows none until it changes.'))
