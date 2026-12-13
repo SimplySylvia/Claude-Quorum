@@ -1,5 +1,5 @@
 import { describe, expect, mock, test } from 'claude-code/testing'
-import type { AgentStatus, On, UiNotifyResult } from 'claude-code'
+import type { AgentStatus, On, TurnStepChunk, TurnStepResult, UiNotifyResult } from 'claude-code'
 import type { ElementQuery, Engine, FoundElement } from 'claude-code/testing'
 
 import {
@@ -24,7 +24,7 @@ import { fitRun, gateNow, nextStop, runForms, runView, stoppedAt, stripControls 
 import type { RunView } from '../../hooks/dashboard/run'
 import * as pv from '../../hooks/dashboard/plan-view'
 import * as badge from '../../hooks/dashboard/badge'
-import type { ChangedFile, FileList, FindingsView, MapStates, MapTaskRun, MapTicket, MapView, PlanTab, RailMarks, SkillRecord, TreeFinding } from '../../types'
+import type { ChangedFile, FileList, FindingsView, MapStates, MapTaskRun, MapTicket, MapView, PlanTab, QuorumAgent, RailMarks, SkillRecord, TreeFinding } from '../../types'
 import { DEMO_DONE } from './fixtures/demo-done'
 import { DEMO_MAP, DEMO_MAP_TASKS, DEMO_MAP_TICKETS } from './fixtures/demo-map'
 import { DEMO_PLAN, DEMO_PLAN_SHOW } from './fixtures/demo-plan'
@@ -1560,9 +1560,12 @@ test('token counts read in a few characters', () => {
   expect(tokenCount(1_400_000)).toBe('1.4M')
 })
 
+// A QuorumAgent's live fields before its first step: no lens, report path, outcome, calls, answer or reads.
+const NO_LIVE = { lens: '', reportPath: '', outcome: null, calls: [], callCount: 0, callSince: null, stepAt: 0, answer: '', reads: [], readsAll: false }
+
 test('spend totals the agents\' tokens and counts them by model, most used first', () => {
   const agent = (id: string, model: string, tokensIn: number, tokensCached: number, tokensOut: number) =>
-    ({ id, type: 'code-reviewer', role: 'logic', description: id, model, startedAt: 0, endedAt: 1, tokensIn, tokensCached, tokensOut })
+    ({ id, type: 'code-reviewer', role: 'logic', description: id, model, startedAt: 0, endedAt: 1, tokensIn, tokensCached, tokensOut, ...NO_LIVE })
   const spend = spendOf([agent('a', 'opus', 100, 50, 10), agent('b', 'haiku', 20, 0, 5), agent('c', 'haiku', 30, 10, 5)])
   expect(spend.agents).toBe(3)
   expect(spend.tokensIn).toBe(150)
@@ -1574,7 +1577,7 @@ test('spend totals the agents\' tokens and counts them by model, most used first
 
 test('a model choice matches the model the engine reports by alias, and inherit is never a mismatch', () => {
   const agent = (type: string, model: string) =>
-    ({ id: type, type, role: type, description: type, model, startedAt: 0, endedAt: 1, tokensIn: 0, tokensCached: 0, tokensOut: 0 })
+    ({ id: type, type, role: type, description: type, model, startedAt: 0, endedAt: 1, tokensIn: 0, tokensCached: 0, tokensOut: 0, ...NO_LIVE })
   const crew = [agent('code-reviewer', 'claude-haiku-5-5'), agent('pr-writer', 'claude-sonnet-5-5'), agent('pr-writer', 'claude-sonnet-5-5'), agent('prover', 'claude-opus-5-5')]
   expect(modelMismatches(crew, 'haiku', 'haiku')).toEqual(['helpers chose haiku, but 2 ran on claude-sonnet-5-5'])
   expect(modelMismatches(crew, 'claude-haiku-5-5', 'inherit')).toEqual([])
@@ -1641,6 +1644,248 @@ test('an agent on another model than the task chose is flagged, and opens Spend 
   // The voter ran on haiku as chosen, and the builder always runs on the session's model.
   expect(await pane.find({ type: 'Text', text: /^⚠ reviewers chose haiku, but 1 ran on claude-opus-5-5$/ })).toBeDefined()
   await pane.unmount()
+})
+
+// Every write of a quorum atom, recorded on its way to the engine: its key and the value stored. With `key`, only that
+// atom's. Registered before world(), as the folds' writes are.
+function stateWrites(on: On, key?: string) {
+  const sets: { key: string; value: unknown }[] = []
+  const register = on as unknown as (event: string, matcher: unknown, hook: unknown) => void
+  register('state.set', key === undefined ? { plugin: 'quorum' } : { plugin: 'quorum', key }, async (_: unknown, e: { key: string; value: { value?: unknown } }, next: (e: unknown) => Promise<unknown>) => {
+    sets.push({ key: e.key, value: e.value.value })
+    return next(e)
+  })
+  return sets
+}
+// The agents atom as the dashboard last wrote it, from a stateWrites record.
+const lastAgents = (sets: { key: string; value: unknown }[]) => (sets.filter(s => s.key === 'agents').at(-1)?.value ?? []) as QuorumAgent[]
+
+// A step the fake engine answers: the chunks it streams, its text, its tool calls and its usage.
+type FakeStep = { chunks?: TurnStepChunk[]; answer?: string; toolUses?: { name: string; input: Record<string, unknown> }[]; usage?: { input_tokens: number; output_tokens: number; cache_read_input_tokens: number; cache_creation_input_tokens: number } }
+// The engine beneath the dashboard's turn.step hook: each step answers the next FakeStep queued (an empty one when
+// none is), and `answered` holds each step object it returned. `step()` streams one request to its end and gives the
+// chunks it yielded and the step it returned, read from the stream's end (the kit's `result` stays unset);
+// `onStart`, when given, runs as the engine starts the step.
+function stepEngine(on: On, $: Engine) {
+  const queue: FakeStep[] = []
+  const answered: TurnStepResult[] = []
+  let atStart: (() => void) | null = null
+  on('turn.step', async function* (_, e) {
+    atStart?.()
+    const s = queue.shift() ?? {}
+    for (const chunk of s.chunks ?? []) yield chunk
+    const result: TurnStepResult = {
+      turnId: e.turnId, index: e.index, answer: s.answer ?? '', stopReason: s.toolUses?.length ? 'tool_use' as const : 'end_turn' as const,
+      toolUses: (s.toolUses ?? []).map((u, i) => ({ id: `u${i}`, name: u.name, input: u.input })),
+      usage: s.usage ? { ...s.usage, model: e.model } : null,
+    }
+    answered.push(result)
+    return result
+  })
+  const step = async (agentId: string | undefined, s: FakeStep = {}, onStart: (() => void) | null = null) => {
+    queue.push(s)
+    atStart = onStart
+    const stream = $.turn.step({ turnId: 't', index: 0, model: 'm', messageCount: 1, ...(agentId === undefined ? {} : { agentId }) })
+    const chunks: TurnStepChunk[] = []
+    let r = await stream.next()
+    for (; !r.done; r = await stream.next()) chunks.push(r.value)
+    return { chunks, result: r.value }
+  }
+  return { step, answered }
+}
+const spawnPrompted = ($: Engine, id: string, subagentType: string, prompt: string) =>
+  $.agent.spawn({ tool_use_id: id, prompt, description: id, subagentType, parentModel: 'claude-opus-5-5', provider: { plugin: 'quorum', tier: 'user' }, background: false, fork: false })
+const readUse = (file_path: string) => ({ name: 'Read', input: { file_path } })
+const bashUse = (command: string) => ({ name: 'Bash', input: { command } })
+
+test('turn.step records a recorded agent\'s calls with at most two writes', async ($, on) => {
+  const writes = stateWrites(on)
+  // While set, every agents write throws.
+  let isFailing = false
+  const register = on as unknown as (event: string, matcher: unknown, hook: unknown) => void
+  register('state.set', { plugin: 'quorum', key: 'agents' }, async (_: unknown, e: unknown, next: (e: unknown) => Promise<unknown>) => {
+    if (isFailing) throw new Error('state: test')
+    return next(e)
+  })
+  const seen = world(on, repo('IN_REVIEW'))
+  on('agent.spawn', (_, e) => ({ model: 'claude-opus-5-5', agentId: e.tool_use_id }))
+  const engine = stepEngine(on, $)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await spawnPrompted($, 'a1', 'quorum:code-reviewer', 'Persona: Logic & Edge-Case Hunter. Task: export-csv.')
+
+  // A recorded agent's step: every chunk passes through in order, the same step comes back, with no file touched.
+  const chunks: TurnStepChunk[] = [{ kind: 'text', index: 0, text: 'Two ' }, { kind: 'text', index: 0, text: 'files' }, { kind: 'text', index: 0, text: ' read.' }]
+  let from = writes.length
+  const fsFrom = seen.fsLog.length
+  const got = await engine.step('a1', {
+    chunks, answer: 'Two files read.', toolUses: [readUse('hooks/x.ts'), { name: 'Grep', input: { pattern: 'def', path: 'hooks' } }],
+    usage: { input_tokens: 1000, output_tokens: 200, cache_read_input_tokens: 300, cache_creation_input_tokens: 400 },
+  })
+  expect(got.chunks).toEqual(chunks)
+  // The kit hands each side its own copy, so the same step reads as an equal one.
+  expect(got.result).toEqual(engine.answered.at(-1)!)
+  const during = writes.slice(from)
+  expect(during.filter(w => w.key === 'agents').length).toBeLessThanOrEqual(2)
+  expect(during.filter(w => w.key !== 'agents')).toEqual([])
+  expect(seen.fsLog.slice(fsFrom)).toEqual([])
+  let a1 = lastAgents(writes).find(a => a.id === 'a1')!
+  expect(a1.calls.map(c => c.tool)).toEqual(['Read', 'Grep'])
+  expect(a1.calls[0]!.words).toContain('hooks/x.ts')
+  expect(a1.callCount).toBe(2)
+  expect(a1.answer).toBe('Two files read.')
+  expect([a1.tokensIn, a1.tokensCached, a1.tokensOut]).toEqual([1700, 300, 200])
+
+  // A step of an agent the atom doesn't hold, and the main session's own, write nothing.
+  from = writes.length
+  await engine.step('zz', { toolUses: [readUse('hooks/y.ts')], answer: 'other' })
+  await engine.step(undefined, { toolUses: [readUse('hooks/y.ts')], answer: 'main' })
+  expect(writes.slice(from)).toEqual([])
+
+  // A step with text, then one with a call and no text: the answer stays, the calls grow by one.
+  await engine.step('a1', { answer: 'checking' })
+  await engine.step('a1', { toolUses: [readUse('hooks/z.ts')] })
+  a1 = lastAgents(writes).find(a => a.id === 'a1')!
+  expect(a1.answer).toBe('checking')
+  expect(a1.calls.length).toBe(3)
+
+  // A throwing atom write: the step still comes back, and nothing is thrown.
+  isFailing = true
+  const failed = await engine.step('a1', { toolUses: [readUse('hooks/w.ts')], answer: 'late' })
+  isFailing = false
+  expect(failed.result).toEqual(engine.answered.at(-1)!)
+})
+
+test('a step for an agent dropped meanwhile writes nothing', async ($, on) => {
+  const writes = stateWrites(on, 'agents')
+  world(on, repo('IN_REVIEW'))
+  on('agent.spawn', (_, e) => ({ model: 'claude-opus-5-5', agentId: e.tool_use_id }))
+  const engine = stepEngine(on, $)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  for (let i = 0; i <= 30; i++) await spawnPrompted($, `a${i}`, 'quorum:code-reviewer', 'Persona: Logic.')
+
+  const from = writes.length
+  await engine.step('a0', { toolUses: [readUse('hooks/x.ts')], answer: 'late', usage: { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } })
+  expect(writes.length - from).toBe(0)
+  const all = lastAgents(writes)
+  expect(all.length).toBe(30)
+  expect(all.some(a => a.id === 'a0')).toBe(false)
+})
+
+test('a recorded agent\'s current call runs from its step\'s end until its next step, its end or its settle', async ($, on) => {
+  const writes = stateWrites(on, 'agents')
+  const seen = world(on, repo('IN_REVIEW'))
+  on('agent.spawn', (_, e) => ({ model: 'claude-opus-5-5', agentId: e.tool_use_id }))
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  const engine = stepEngine(on, $)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await spawnPrompted($, 'a1', 'quorum:code-reviewer', 'Persona: Logic.')
+  await spawnPrompted($, 'a2', 'quorum:code-reviewer', 'Persona: Logic.')
+  const since = (id: string) => lastAgents(writes).find(a => a.id === id)!.callSince
+
+  // The world's clock reads 1000: a step that asks for a call starts it then.
+  await engine.step('a1', { toolUses: [readUse('hooks/x.ts')] })
+  expect(since('a1')).toBe(1000)
+  // The next step ends it as the engine starts that step, and a step with no call starts none.
+  let atStart: number | null | undefined
+  await engine.step('a1', { answer: 'done reading' }, () => { atStart = since('a1') })
+  expect(atStart).toBeNull()
+  expect(since('a1')).toBeNull()
+  // The agent's turn.complete ends it.
+  await engine.step('a1', { toolUses: [readUse('hooks/y.ts')] })
+  await endTurn($, 'answer', 'a1')
+  expect(since('a1')).toBeNull()
+  // settleAgents ends it for an agent the engine no longer lists.
+  await engine.step('a2', { toolUses: [readUse('hooks/y.ts')] })
+  expect(since('a2')).toBe(1000)
+  seen.live = []
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  expect(since('a2')).toBeNull()
+})
+
+test('reviewer reads are recorded for coverage', async ($, on) => {
+  const writes = stateWrites(on, 'agents')
+  world(on, repo('IN_REVIEW'))
+  on('agent.spawn', (_, e) => ({ model: 'claude-opus-5-5', agentId: e.tool_use_id }))
+  const engine = stepEngine(on, $)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await spawnPrompted($, 'c1', 'quorum:code-reviewer', 'Persona: Logic.')
+  await spawnPrompted($, 'b1', 'quorum:builder', 'Task export-csv.')
+  await spawnPrompted($, 'c2', 'quorum:pattern-auditor', 'Task export-csv.')
+  const agent = (id: string) => lastAgents(writes).find(a => a.id === id)!
+
+  await engine.step('c1', { toolUses: [readUse('hooks/a.ts'), { name: 'Grep', input: { pattern: 'x', path: 'hooks' } }, bashUse('cat bin/x'), bashUse('git diff main -- tests/b.ts'), readUse('hooks/a.ts')] })
+  expect(agent('c1').reads).toEqual(['hooks/a.ts', 'hooks', 'bin/x', 'tests/b.ts'])
+  expect(agent('c1').readsAll).toBe(false)
+  await engine.step('c1', { toolUses: [bashUse('git diff abc123..HEAD')] })
+  expect(agent('c1').readsAll).toBe(true)
+
+  await engine.step('b1', { toolUses: [readUse('hooks/a.ts')] })
+  expect(agent('b1').reads).toEqual([])
+
+  await engine.step('c2', { toolUses: Array.from({ length: 250 }, (_, i) => readUse(`src/f${i}.ts`)) })
+  expect(agent('c2').reads.length).toBe(200)
+})
+
+test('an ended agent\'s outcome is its report\'s first line', async ($, on) => {
+  const writes = stateWrites(on, 'agents')
+  // The task's worktree is /wt: its roots are the session root (/repo) and then /wt.
+  const files: Record<string, string> = repo('IN_REVIEW')
+  files['.tasks/export-csv/state.md'] = state('IN_REVIEW', 'worktree: /wt\n')
+  const seen = world(on, files)
+  on('agent.spawn', (_, e) => ({ model: 'claude-opus-5-5', agentId: e.tool_use_id }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  const outcome = (id: string) => lastAgents(writes).find(a => a.id === id)!.outcome
+  // A Bash call that names quorum-state makes the dashboard refresh.
+  const refreshed = () => $.tool.call({ tool: 'Bash', command: 'quorum-state get status' })
+  const LINE = 'Summary: 1 IMPORTANT, 0 NIT, 0 PRE-EXISTING'
+
+  // No run marker and the main turn still running: no refresh follows the agent's end, yet the report it wrote shows.
+  await startTurn($)
+  await spawnPrompted($, 'r1', 'quorum:code-reviewer', 'Persona: Logic.\nReport file: .tasks/x/review/logic.md\n')
+  files['.tasks/x/review/logic.md'] = `${LINE}\n\n[IMPORTANT] app/report.py:42 — x\n`
+  await endTurn($, 'answer', 'r1')
+  await settle()
+  expect(outcome('r1')).toBe(LINE)
+
+  // A report missing at the agent's end reads as none, and the next refresh after it is written shows it.
+  await spawnPrompted($, 'r2', 'quorum:code-reviewer', 'Persona: Logic.\nReport file: .tasks/x/review/arch.md')
+  await endTurn($, 'answer', 'r2')
+  await settle()
+  expect(outcome('r2')).toBeNull()
+  files['.tasks/x/review/arch.md'] = 'Summary: 0 issues found. Ready to land.\n'
+  await refreshed()
+  expect(outcome('r2')).toBe('Summary: 0 issues found. Ready to land.')
+
+  // The session root's copy comes before the worktree's.
+  await spawnPrompted($, 'r3', 'quorum:code-reviewer', 'Persona: Logic.\nReport file: .tasks/x/review/two.md')
+  files['.tasks/x/review/two.md'] = 'Summary: A\n'
+  files['/wt/.tasks/x/review/two.md'] = 'Summary: B\n'
+  await endTurn($, 'answer', 'r3')
+  await settle()
+  expect(outcome('r3')).toBe('Summary: A')
+
+  // A path save-report.sh's rule refuses is never kept, so never read.
+  const bad = ['../etc/passwd', '.tasks/x/rd.md', 'C:/x/.tasks/a.md']
+  files['.tasks/x/rd.md'] = 'Summary: never\n'
+  for (const [i, path] of bad.entries()) {
+    await spawnPrompted($, `bad${i}`, 'quorum:code-reviewer', `Persona: Logic.\nReport file: ${path}`)
+    await endTurn($, 'answer', `bad${i}`)
+  }
+  await refreshed()
+  await settle()
+  for (const i of bad.keys()) expect(outcome(`bad${i}`)).toBeNull()
+  expect(seen.fileReads.filter(p => p.endsWith('/etc/passwd') || p.endsWith('.tasks/x/rd.md') || p.endsWith('/x/.tasks/a.md'))).toEqual([])
+
+  // With no task on show, the session root's report is read.
+  delete files['.tasks/export-csv/state.md']
+  await refreshed()
+  await spawnPrompted($, 'r4', 'quorum:code-reviewer', 'Persona: Logic.\nReport file: .tasks/y/c.md')
+  files['.tasks/y/c.md'] = 'Summary: C\n'
+  await endTurn($, 'answer', 'r4')
+  await settle()
+  expect(outcome('r4')).toBe('Summary: C')
 })
 
 test('the round\'s reviewers show waiting, running, then their findings', async ($, on) => {

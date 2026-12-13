@@ -11,7 +11,7 @@
 // while the task is PLANNING, it writes .tasks/<slug>/plan-notes.md and nothing else.
 
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register, Timer } from 'claude-code'
+import type { EngineInterface, Register, Timer, TurnStepResult } from 'claude-code'
 
 import type { Blind, ChangedFile, Check, FileList, Findings, FindingsView, MapReview, MapTask, MapTaskRun, MapTicket, MapView, Now, OtherTask, PlanNote, PlanView, PullRequest, QuorumAgent, Review, Reviewer, Round, RoundKept, RunMarker, Section, SkillRecord, Snapshot, Stage } from '../../types'
 import {
@@ -32,6 +32,7 @@ import { mask } from './mask'
 import { COMMAND_SKILLS, normalizeSkill, requestArgs, toolWords, typedCommand } from './skill'
 import { badgeFor, isApproveWait, nextOf } from './badge'
 import type { Badge } from './badge'
+import { LOG_CALLS, READS_MAX, REVIEWER_TYPES, callOf, lensOf, readsOf, reportPathOf } from './agents'
 
 const PANE = 'quorum-dashboard'
 const COMMAND = 'quorum-dashboard'
@@ -47,7 +48,7 @@ const FRAME_MARK_COLOR: Record<string, string> = { '!': 'error', '?': 'warning',
 const PLAN_TAB_HINT = 'Plan tab open: Shift+Tab past ✕ to the Plan tab, then Enter (or click it)'
 // Change a tag when its value's fields change: it declines what an earlier version stored.
 const task = atom({ plugin: 'quorum', key: 'task' } as const, null, { shape: 'task-20' })
-const agents = atom({ plugin: 'quorum', key: 'agents' } as const, [], { shape: 'agents-3' })
+const agents = atom({ plugin: 'quorum', key: 'agents' } as const, [], { shape: 'agents-4' })
 const pr = atom({ plugin: 'quorum', key: 'pr' } as const, null, { shape: 'pr-1' })
 const reviews = atom({ plugin: 'quorum', key: 'reviews' } as const, [], { shape: 'reviews-3' })
 const otherTasks = atom({ plugin: 'quorum', key: 'others' } as const, [], { shape: 'others-1' })
@@ -90,6 +91,13 @@ let mapRun = { inFlight: '', queued: '' }
 // Bumped every second while a Quorum agent runs, so the pane's running times count up.
 const clock = atom({ plugin: 'quorum', key: 'now' } as const, 0)
 let ticker: Timer | null = null
+// When each recorded agent's latest streamed chunk came, by agent id, and the agents whose turn has ended, so a clock
+// read that resolves late never notes a chunk for an ended agent. Memory only: a reload starts both empty.
+const chunkAt = new Map<string, number>()
+const doneIds = new Set<string>()
+// The most cells an agent's stored answer and its report's first line take.
+const ANSWER_CELLS = 400
+const OUTCOME_CELLS = 200
 // The plan step whose files the tree highlights, chosen by a press on its row. Kept in memory only, never stored.
 let selected: { slug: string; n: number } | null = null
 // The Plan pane's note boxes, by `<slug>:step:<n>` or `<slug>:whole`: the text typed and not yet saved, and the
@@ -875,6 +883,8 @@ async function refresh($: EngineInterface, maxRounds: number, forcePr = false, o
   if (after) void lookupPr($, after, forcePr).catch(() => undefined)
   // The same for quorum-map, run again at once when the task on show changes status.
   if (shown) void lookupMapStates($, shown.slug, tasksRoot, shown.tasks ?? [], isStatusChange).catch(() => undefined)
+  // An ended agent's report, saved after its end, shows from this read on.
+  await readOutcomes($)
   return after
 }
 
@@ -899,9 +909,113 @@ function keepTicking($: EngineInterface, all: QuorumAgent[]) {
 async function settleAgents($: EngineInterface): Promise<QuorumAgent[]> {
   const live = new Set((await $.agent.list()).filter(a => a.status !== 'completed' && a.status !== 'failed' && a.status !== 'killed').map(a => a.id))
   const now = await $.clock.now()
-  const all = await update($, agents, list => list.map(a => (a.endedAt === null && !live.has(a.id) ? { ...a, endedAt: now } : a)))
+  const all = await update($, agents, list => list.map(a => (a.endedAt === null && !live.has(a.id) ? { ...a, endedAt: now, callSince: null } : a)))
   keepTicking($, all)
   return all
+}
+
+// Whether the agents atom holds `id`, read with no write: a step of any other agent records nothing. False when the
+// read fails.
+async function isRecorded($: EngineInterface, id: string): Promise<boolean> {
+  try {
+    return (await read($, agents)).some(a => a.id === id)
+  } catch {
+    return false
+  }
+}
+
+// A recorded agent's step starts: its current call has ended. One agents write; a failure leaves the atom as it was.
+async function endCall($: EngineInterface, id: string) {
+  try {
+    const now = await $.clock.now()
+    await update($, agents, all => all.map(a => (a.id === id ? { ...a, callSince: null, stepAt: now } : a)))
+  } catch {
+    // The dashboard only watches: the call stays current until the step's end writes.
+  }
+}
+
+// A recorded agent's step streamed a chunk: note its time in memory, with no write and nothing awaited. A clock read
+// that resolves after the agent's end notes nothing.
+function noteChunk($: EngineInterface, id: string) {
+  void $.clock.now().then(now => {
+    if (!doneIds.has(id)) chunkAt.set(id, now)
+  }).catch(() => undefined)
+}
+
+// A recorded agent's step ended: add its usage to the tokens, its calls to the log (the last LOG_CALLS), its text that
+// isn't empty as the answer, and for a reviewer the files its calls tried to read. One agents write, built from the
+// atom's value inside `update`; a failure leaves the atom as it was.
+async function recordStep($: EngineInterface, id: string, step: TurnStepResult) {
+  try {
+    const now = await $.clock.now()
+    const used = step.usage
+    const uses = step.toolUses
+    const calls = uses.map(callOf)
+    const answer = step.answer ? cutEnd(mask(step.answer), ANSWER_CELLS) : ''
+    await update($, agents, all => all.map(a => {
+      if (a.id !== id) return a
+      let reads = a.reads
+      let readsAll = a.readsAll
+      if (REVIEWER_TYPES.includes(a.type)) {
+        for (const use of uses) {
+          const r = readsOf(use)
+          reads = [...reads, ...r.paths.filter((p, i) => !reads.includes(p) && r.paths.indexOf(p) === i)].slice(0, READS_MAX)
+          readsAll = readsAll || r.isAll
+        }
+      }
+      const cached = used ? used.cache_read_input_tokens : 0
+      return {
+        ...a,
+        tokensIn: a.tokensIn + (used ? used.input_tokens + cached + used.cache_creation_input_tokens : 0),
+        tokensCached: a.tokensCached + cached,
+        tokensOut: a.tokensOut + (used ? used.output_tokens : 0),
+        calls: [...a.calls, ...calls].slice(-LOG_CALLS),
+        callCount: a.callCount + calls.length,
+        callSince: calls.length ? now : null,
+        stepAt: now,
+        answer: answer || a.answer,
+        reads,
+        readsAll,
+      }
+    }))
+  } catch {
+    // The dashboard only watches: the step's calls and usage go unrecorded.
+  }
+}
+
+// Where an ended agent's report may be: the task's roots in the order a task's files are read, or with no task on
+// show the session root and the root whose .tasks/ it uses; no '' and no repeats.
+async function outcomeRoots($: EngineInterface): Promise<string[]> {
+  const t = await read($, task)
+  let roots = t?.roots
+  if (!roots) {
+    const sessionRoot = await $.session.root()
+    roots = [sessionRoot, (await gitPaths($, sessionRoot)).tasksRoot]
+  }
+  return [...new Set(roots.filter(r => r !== ''))]
+}
+
+// Each ended agent with a report path and no outcome yet: the first line of the first `<root>/<reportPath>` found,
+// masked and cut. One agents write lands every outcome found; an agent whose file is missing is read again next time.
+// Never in turn.step. Failures are caught.
+async function readOutcomes($: EngineInterface) {
+  try {
+    const due = (await read($, agents)).filter(a => a.endedAt !== null && a.reportPath !== '' && a.outcome === null)
+    if (!due.length) return
+    const roots = await outcomeRoots($)
+    const found = new Map<string, string>()
+    for (const a of due) {
+      for (const root of roots) {
+        const text = await readOr($, `${root}/${a.reportPath}`)
+        if (text === null) continue
+        found.set(a.id, cutEnd(mask(text.split('\n')[0] ?? ''), OUTCOME_CELLS))
+        break
+      }
+    }
+    if (found.size) await update($, agents, all => all.map(a => (a.outcome === null && found.has(a.id) ? { ...a, outcome: found.get(a.id)! } : a)))
+  } catch {
+    // The dashboard only watches: the rows read `no report` until a later read finds the file.
+  }
 }
 
 // Record a successful Edit, Write or NotebookEdit of a file of the task, in Build or review, as its current edit:
@@ -1371,36 +1485,49 @@ export const register: Register = (on, options) => {
     if (spawned.deny === undefined && spawned.agentId && e.subagentType.startsWith('quorum:')) {
       // The run's work has started: its quiet start is over.
       isQuiet = false
+      const startedAt = await $.clock.now()
       const agent: QuorumAgent = {
         id: spawned.agentId,
         type: e.subagentType.slice('quorum:'.length),
         role: roleOf(e.subagentType.slice('quorum:'.length), e.prompt),
         description: mask(e.description),
         model: spawned.model,
-        startedAt: await $.clock.now(),
+        startedAt,
         endedAt: null,
         tokensIn: 0,
         tokensCached: 0,
         tokensOut: 0,
+        lens: lensOf(e.prompt),
+        reportPath: reportPathOf(e.prompt),
+        outcome: null,
+        calls: [],
+        callCount: 0,
+        callSince: null,
+        stepAt: startedAt,
+        answer: '',
+        reads: [],
+        readsAll: false,
       }
       keepTicking($, await update($, agents, all => [...all, agent].slice(-30)))
     }
     return spawned
   }).catch(($, e, next) => next(e))
 
-  // Each request a Quorum agent makes: pass the stream through untouched, then add what it used to the agent's
-  // totals. A streaming hook can't fall back with .catch, so a failed update is dropped here instead.
+  // Each request a recorded Quorum agent makes: its current call ends as the step starts (one agents write), each
+  // streamed chunk passes through untouched with its time noted in memory, and the step's usage, calls, text and a
+  // reviewer's reads are recorded at its end (one more). Reads and writes no file. A streaming hook can't fall back
+  // with .catch, so each helper catches its own failures; the stream's own failures pass through untouched.
   on('turn.step', async function* ($, e, next) {
-    const step = yield* next(e)
-    const used = step.usage
-    if (e.agentId !== undefined && used) {
-      const id = e.agentId
-      const cached = used.cache_read_input_tokens
-      const input = used.input_tokens + cached + used.cache_creation_input_tokens
-      await update($, agents, all => all.some(a => a.id === id)
-        ? all.map(a => (a.id === id ? { ...a, tokensIn: a.tokensIn + input, tokensCached: a.tokensCached + cached, tokensOut: a.tokensOut + used.output_tokens } : a))
-        : all).catch(() => undefined)
+    // The recorded agent this step is for, else null (the main session's, or an agent the atom doesn't hold).
+    const ours = e.agentId !== undefined && (await isRecorded($, e.agentId)) ? e.agentId : null
+    if (ours !== null) await endCall($, ours)
+    const stream = next(e)
+    for await (const chunk of stream) {
+      if (ours !== null) noteChunk($, ours)
+      yield chunk
     }
+    const step = await stream.result
+    if (ours !== null) await recordStep($, ours, step)
     return step
   })
 
@@ -1415,8 +1542,12 @@ export const register: Register = (on, options) => {
     if (e.agentId !== undefined) {
       const id = e.agentId
       const now = await $.clock.now()
-      const all = await update($, agents, list => list.map(a => (a.id === id && a.endedAt === null ? { ...a, endedAt: now } : a)))
+      const all = await update($, agents, list => list.map(a => (a.id === id && a.endedAt === null ? { ...a, endedAt: now, callSince: null } : a)))
+      chunkAt.delete(id)
+      doneIds.add(id)
       keepTicking($, all)
+      // A report saved before the agent's end shows now, with no other refresh.
+      if (all.some(a => a.id === id && a.reportPath !== '')) void readOutcomes($)
       // A Quorum agent ended after the main session's turn ended with an answer: read again as after that turn's
       // end, and the run starts to wait there if this was the last one running and no turn has started.
       if (all.some(a => a.id === id) && runTurn.ended === 'answer') await setReread($, turnNo, maxRounds)
