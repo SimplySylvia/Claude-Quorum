@@ -527,7 +527,7 @@ PY
   [ "$status" -eq 0 ]
   # Bash 3.2 ignores a failed [[ ]] that isn't a test's last command, so these use [ with a substitution, or
   # end with || return 1 where the pattern is # (which ${output/#/} would read as an anchor).
-  usage="quorum-render-plan [--task SLUG] [--out FILE]"
+  usage="quorum-render-plan [--task SLUG] [--out FILE] [--open]"
   [ "${output/"$usage"/}" != "$output" ]
   [ -z "$stderr" ]
   # A usage block with an example to run by the script's own path, not the page's internals.
@@ -548,14 +548,191 @@ PY
   run --separate-stderr "$RP" --bogus
   [ "$status" -eq 2 ]
   [ -z "$output" ]
-  [ "$stderr" = "quorum-render-plan: unknown argument: --bogus; usage: quorum-render-plan [--task SLUG] [--out FILE] (--help for more)" ]
+  [ "$stderr" = "quorum-render-plan: unknown argument: --bogus; usage: quorum-render-plan [--task SLUG] [--out FILE] [--open] (--help for more)" ]
   run --separate-stderr "$RP" --task
   [ "$status" -eq 2 ]
-  [ "$stderr" = "quorum-render-plan: --task needs a slug; usage: quorum-render-plan [--task SLUG] [--out FILE] (--help for more)" ]
+  [ "$stderr" = "quorum-render-plan: --task needs a slug; usage: quorum-render-plan [--task SLUG] [--out FILE] [--open] (--help for more)" ]
   run --separate-stderr "$RP" --task "$SLUG" --out
   [ "$status" -eq 2 ]
-  [ "$stderr" = "quorum-render-plan: --out needs a file; usage: quorum-render-plan [--task SLUG] [--out FILE] (--help for more)" ]
+  [ "$stderr" = "quorum-render-plan: --out needs a file; usage: quorum-render-plan [--task SLUG] [--out FILE] [--open] (--help for more)" ]
   [ ! -e "$PAGE" ]
+}
+
+# open_stubs: make STUBS, a folder of stubs for uname, open, cmd and xdg-open, so no --open case reaches a real
+# browser. uname prints $STUB_UNAME. Each opener appends "NAME ARG... @ PWD" to $OPENED and exits $STUB_RC (default 0).
+open_stubs() {
+  STUBS="$BATS_TEST_TMPDIR/stubs"
+  OPENED="$BATS_TEST_TMPDIR/opened"
+  mkdir -p "$STUBS"
+  printf '#!/bin/sh\necho "$STUB_UNAME"\n' > "$STUBS/uname"
+  for n in open cmd xdg-open; do
+    cat > "$STUBS/$n" <<'SH'
+#!/bin/sh
+{ printf %s "${0##*/}"; for a in "$@"; do printf ' %s' "$a"; done; printf ' @ %s\n' "$(pwd)"; } >> "$OPENED"
+exit "${STUB_RC:-0}"
+SH
+  done
+  chmod +x "$STUBS"/*
+}
+
+# open_render UNAME [NAME=VALUE...] -- [ARGS...]: render the fixture task with the stubs first on PATH (before
+# $OPEN_PATH when set, else PATH), uname printing UNAME, and none of the variables that stop --open set but the
+# NAME=VALUEs given.
+open_render() {
+  local u=$1
+  local -a envs=()
+  shift
+  while [ $# -gt 0 ] && [ "$1" != -- ]; do envs+=("$1"); shift; done
+  shift
+  run --separate-stderr env -u CI -u SSH_CONNECTION -u SSH_TTY -u CLAUDE_CODE_REMOTE_SESSION_ID -u DISPLAY \
+    -u WAYLAND_DISPLAY PATH="$STUBS:${OPEN_PATH:-$PATH}" STUB_UNAME="$u" OPENED="$OPENED" ${envs[@]+"${envs[@]}"} \
+    "$RP" --task "$SLUG" "$@"
+}
+
+# task_pwd: the task folder as pwd prints it from inside, as the stubs log it.
+task_pwd() { (cd "$(root)/.tasks/$SLUG" && pwd); }
+
+@test "render --open on Darwin calls open with the page path" {
+  open_stubs
+  open_render Darwin -- --open
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(root)/.tasks/$SLUG/plan.html" ]
+  [ -z "$stderr" ]
+  [ "$(cat "$OPENED")" = "open $output @ $(task_pwd)" ]
+}
+
+@test "render --open on Git Bash for Windows runs cmd /c start with the base name from the task folder" {
+  open_stubs
+  for u in MINGW64_NT-10.0 MSYS_NT-10.0 CYGWIN_NT-10.0; do
+    rm -f "$OPENED"
+    open_render "$u" -- --open
+    echo "$u: $status $stderr"
+    [ "$status" -eq 0 ]
+    [ "$output" = "$(root)/.tasks/$SLUG/plan.html" ]
+    [ -z "$stderr" ]
+    # No absolute path reaches cmd: only the base name, from inside the folder.
+    [ "$(cat "$OPENED")" = "cmd /c start plan.html @ $(task_pwd)" ]
+  done
+}
+
+@test "render --open on Linux with a display calls xdg-open" {
+  open_stubs
+  for display in DISPLAY=:0 WAYLAND_DISPLAY=wayland-0; do
+    rm -f "$OPENED"
+    open_render Linux "$display" -- --open
+    echo "$display: $status $stderr"
+    [ "$status" -eq 0 ]
+    [ "$output" = "$(root)/.tasks/$SLUG/plan.html" ]
+    [ -z "$stderr" ]
+    [ "$(cat "$OPENED")" = "xdg-open $output @ $(task_pwd)" ]
+  done
+}
+
+@test "render --open leaves an opener still running after 2 s to run and exits" {
+  open_stubs
+  # An xdg-open that waits on the browser it starts, as the generic one does.
+  cat > "$STUBS/xdg-open" <<'SH'
+#!/bin/sh
+echo $$ > "$OPENED.pid"
+exec sleep 30
+SH
+  t0=$(now)
+  # Bats waits on any process that holds its fd 3, so the render gets none.
+  open_render Linux DISPLAY=:0 -- --open 3>&-
+  took "$t0" 10 "a render with --open and an opener still running"
+  [ -s "$OPENED.pid" ]
+  kill "$(cat "$OPENED.pid")" 2>/dev/null || true
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(root)/.tasks/$SLUG/plan.html" ]
+  [ -z "$stderr" ]
+}
+
+@test "render --open on a remote, CI or headless machine opens nothing and says why" {
+  open_stubs
+  for row in 'Darwin SSH_CONNECTION=10.0.0.1 22 10.0.0.2 22' 'Darwin SSH_TTY=/dev/pts/0' \
+    'Darwin CLAUDE_CODE_REMOTE_SESSION_ID=session_1' 'Darwin CI=true' 'Linux'; do
+    u=${row%% *}
+    set --
+    if [ "$u" != "$row" ]; then set -- "${row#* }"; fi
+    rm -f "$OPENED"
+    open_render "$u" "$@" -- --open
+    echo "$row: $status $stderr"
+    [ "$status" -eq 0 ]
+    [ "$output" = "$(root)/.tasks/$SLUG/plan.html" ]
+    [ ! -e "$OPENED" ]
+    [ "${#stderr_lines[@]}" -eq 1 ]
+    # The line names the variable that stopped it, or the missing display.
+    name=${1%%=*}
+    [ "${stderr/"${name:-DISPLAY}"/}" != "$stderr" ]
+  done
+}
+
+@test "render --open with an opener that fails or is missing prints one line and exits 0" {
+  open_stubs
+  open_render Darwin STUB_RC=3 -- --open
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(root)/.tasks/$SLUG/plan.html" ]
+  [ "$(cat "$OPENED")" = "open $output @ $(task_pwd)" ]
+  [ "${#stderr_lines[@]}" -eq 1 ]
+  [ "${stderr/3/}" != "$stderr" ]
+  # No open, xdg-open or cmd anywhere on PATH: only the uname stub.
+  rm "$STUBS/open" "$STUBS/cmd" "$STUBS/xdg-open" "$OPENED"
+  tools_path "$BATS_TEST_TMPDIR/path" open xdg-open cmd
+  OPEN_PATH=$TOOLS_PATH open_render Darwin -- --open
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(root)/.tasks/$SLUG/plan.html" ]
+  [ "${#stderr_lines[@]}" -eq 1 ]
+  [ "${stderr/open/}" != "$stderr" ]
+  [ ! -e "$OPENED" ]
+}
+
+@test "render --open left out calls no opener" {
+  open_stubs
+  for u in Darwin MINGW64_NT-10.0 Linux; do
+    open_render "$u" DISPLAY=:0 --
+    [ "$status" -eq 0 ]
+    [ "$output" = "$(root)/.tasks/$SLUG/plan.html" ]
+    [ -z "$stderr" ]
+  done
+  [ ! -e "$OPENED" ]
+}
+
+@test "render --open after a failed render opens nothing and exits as the render does" {
+  open_stubs
+  rm "$T/plan.md"
+  open_render Darwin --
+  [ "$status" -eq 1 ]
+  without_status=$status without_output=$output without_stderr=$stderr
+  open_render Darwin -- --open
+  [ "$status" -eq "$without_status" ]
+  [ "$output" = "$without_output" ]
+  [ "$stderr" = "$without_stderr" ]
+  [ ! -e "$OPENED" ]
+}
+
+@test "render --open with --out opens the given file" {
+  open_stubs
+  mkdir out
+  open_render Darwin -- --out out/page.html --open
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(cd out && pwd)/page.html" ]
+  [ -z "$stderr" ]
+  [ "$(cat "$OPENED")" = "open $output @ $(cd out && pwd)" ]
+  # On Windows, the file's base name from the file's folder.
+  rm "$OPENED"
+  open_render MINGW64_NT-10.0 -- --out out/page.html --open
+  [ "$status" -eq 0 ]
+  [ "$(cat "$OPENED")" = "cmd /c start page.html @ $(cd out && pwd)" ]
+}
+
+@test "render --open on Windows opens nothing for a file name cmd would read as a command" {
+  open_stubs
+  open_render MINGW64_NT-10.0 -- --out "$BATS_TEST_TMPDIR/a&b.html" --open
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(cd "$BATS_TEST_TMPDIR" && pwd)/a&b.html" ]
+  [ -s "$BATS_TEST_TMPDIR/a&b.html" ]
+  [ "${#stderr_lines[@]}" -eq 1 ]
+  [ ! -e "$OPENED" ]
 }
 
 @test "an invalid slug exits 2" {

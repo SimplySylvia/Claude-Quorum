@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Write a task's plan.html, a read-only page of its plan that opens in a browser offline, and print its path.
 #
-#   quorum-render-plan [--task SLUG] [--out FILE]
+#   quorum-render-plan [--task SLUG] [--out FILE] [--open]
 #
 #   --task SLUG   the task to render (default: the one the feat/SLUG or fix/SLUG branch names, else .tasks/.active)
 #   --out FILE    write the page to FILE instead of .tasks/SLUG/plan.html (FILE's folder must already exist);
 #                 the task is still found from the working directory, wherever FILE is, so cd into its repo first
+#   --open        then open the page in the default browser (not over SSH, in CI or a cloud session, or with no display)
 #   -h, --help    print this help
 #
 # Run it from the repo root or anywhere inside it; /quorum:plan runs it after each plan.md and review round. While
@@ -50,7 +51,7 @@ PLUGIN=$(cd "$HERE/.." && pwd)
 TEMPLATES="$PLUGIN/skills/plan/templates"
 SLUG_RE='^[A-Za-z0-9][A-Za-z0-9._-]*$'
 
-USAGE="usage: quorum-render-plan [--task SLUG] [--out FILE] (--help for more)"
+USAGE="usage: quorum-render-plan [--task SLUG] [--out FILE] [--open] (--help for more)"
 # The help: the header comment up to its first blank line, without its "# " marks and with PLUGIN_DIR as the
 # plugin's folder (ENVIRON and index/substr, as quorum-ticket does, so no character in the path is expanded).
 usage() {
@@ -62,6 +63,39 @@ usage() {
 }
 say() { echo "quorum-render-plan: $*" >&2; }
 fail() { say "$*"; exit 1; }
+# open_page FILE: open FILE in the default browser, or say on stderr why not. Always returns 0. Nothing opens over SSH,
+# in CI or a cloud session, on Linux with no display, or on Windows for a base name outside A-Za-z0-9._- (cmd would
+# read other characters as its own syntax). Windows runs cmd /c start BASE from FILE's folder, as quorum-branch runs
+# mklink, so no path reaches cmd's command line. An opener still running after 2 s is left running: the generic
+# xdg-open waits on the browser it starts.
+open_page() {
+  local dir=${1%/*} base=${1##*/} why='' pid i=0 rc=0
+  if [ -n "${SSH_CONNECTION+set}" ]; then why='SSH_CONNECTION is set'
+  elif [ -n "${SSH_TTY+set}" ]; then why='SSH_TTY is set'
+  elif [ -n "${CLAUDE_CODE_REMOTE_SESSION_ID+set}" ]; then why='CLAUDE_CODE_REMOTE_SESSION_ID is set'
+  elif [ -n "${CI+set}" ]; then why='CI is set'
+  fi
+  if [ -z "$why" ]; then
+    case $(uname -s 2>/dev/null) in
+      Darwin) set -- open "$1" ;;
+      MINGW* | MSYS* | CYGWIN*)
+        set -- cmd /c start "$base"
+        [[ $base =~ ^[A-Za-z0-9._-]+$ ]] || why="cmd would read characters in the file name $base as commands" ;;
+      *)
+        set -- xdg-open "$1"
+        [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] || why="no display (DISPLAY and WAYLAND_DISPLAY are unset)" ;;
+    esac
+  fi
+  [ -z "$why" ] || { say "not opening the page: $why"; return 0; }
+  command -v "$1" >/dev/null 2>&1 || { say "can't open the page: no $1 command"; return 0; }
+  (cd "$dir" && MSYS2_ARG_CONV_EXCL='*' exec "$@") </dev/null >/dev/null 2>&1 &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 20 ]; do sleep 0.1; i=$((i + 1)); done
+  if kill -0 "$pid" 2>/dev/null; then return 0; fi
+  wait "$pid" || rc=$?
+  [ "$rc" -eq 0 ] || say "can't open the page: $1 exited $rc"
+  return 0
+}
 bad_usage() { say "$*; $USAGE"; exit 2; }
 # plan_tasks DIR: the tail of the no-task-folder error. "; tasks there with a plan.md: a, b, c" names DIR's folders
 # that hold a plan.md and whose name is a slug, sorted bytewise, at most 10 then ", …"; with none, or no DIR,
@@ -87,10 +121,12 @@ plan_tasks() {
 
 task=''
 out=''
+open=''
 while [ $# -gt 0 ]; do
   case "$1" in
     --task) [ $# -ge 2 ] && [ -n "$2" ] || bad_usage "--task needs a slug"; task=$2; shift 2 ;;
     --out) [ $# -ge 2 ] && [ -n "$2" ] || bad_usage "--out needs a file"; out=$2; shift 2 ;;
+    --open) open=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) bad_usage "unknown argument: $1" ;;
   esac
@@ -394,3 +430,4 @@ chmod "$(printf '%o' $((0666 & ~$(umask))))" "$tmp" || fail "can't set the mode 
 mv -f "$tmp" "$target" || fail "can't write $target"
 tmp=''
 printf '%s\n' "$target"
+if [ -n "$open" ]; then open_page "$target"; fi
