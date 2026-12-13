@@ -13297,3 +13297,132 @@ test("a stopped run's Next never carries --yes from the marker", async ($, on) =
   await band.unmount()
   expect(seen.filled).toEqual(['/quorum:run --until build '])
 })
+
+// ---- Your move above a question, and the Now card while a question is open
+
+const YOUR_MOVE = /^◆ your move · /
+// A plan whose frame the terminal's cut leaves at exactly 12 rows (the Approach on one row), so the your-move line
+// makes it give up one more.
+const FULL_FRAME: FrameFix = { approach: 'Three steps. The route first, then the writer and the header row.', decide: [LONG_DECIDE, LONG_DECIDE], risk: 'Slow.' }
+
+test('a question during a Quorum command draws your move above the dialog', async ($, on) => {
+  const held = heldQuestions(on)
+  const files = frameRepo(FULL_FRAME)
+  badgeWorld(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  // The dialog as drawn while a main-session question is open; the question is answered after.
+  const asking = async (o: { source?: string | null; questions?: unknown[] } = {}) => {
+    const asked = ask($)
+    await settle()
+    const f = await frameAt($, 'terminal', o)
+    held.answer()
+    await asked
+    return f
+  }
+  const OTHER = { source: null }
+
+  // No skill record: the frame alone, no line, filling the 12 rows.
+  let f = await asking()
+  expect(f.rows[0]?.startsWith('Quorum · plan for export-csv')).toBe(true)
+  expect(f.rows.filter(r => YOUR_MOVE.test(r))).toEqual([])
+  expect(f.lines).toBe(12)
+
+  // A live record but no question open: no line.
+  await typed($, 'quorum:plan', '')
+  f = await frameAt($, 'terminal')
+  expect(f.rows.filter(r => YOUR_MOVE.test(r))).toEqual([])
+
+  // The plan approval: the line first, bold in warning, then the frame cut so both fit 12 terminal rows.
+  f = await asking()
+  expect(f.rows[0]).toBe('◆ your move · approve the plan')
+  expect([f.kids[0]?.type, f.kids[0]?.props?.color, f.kids[0]?.props?.bold]).toEqual(['Text', 'warning', true])
+  expect(f.rows[1]?.startsWith('Quorum · plan for export-csv')).toBe(true)
+  expect(f.rows.filter(r => r.startsWith('? Decide'))).toHaveLength(2)
+  expect(f.lines).toBeLessThanOrEqual(12)
+  // The line holds no Button and nothing that takes the focus: the dialog, the one engine node and the last child,
+  // keeps its keys.
+  expect(f.all.filter(e => ['Button', 'Input', 'Select', 'Client'].includes(e.type ?? '') || e.props?.autoFocus !== undefined)).toEqual([])
+  expect(f.engines).toBe(1)
+  expect(f.kids.at(-1)?.type).toBe('engine')
+
+  // Any other question: the line alone above the dialog.
+  f = await asking(OTHER)
+  expect(f.rows).toEqual(['◆ your move · answer below'])
+  expect(f.kids.map(k => k.type)).toEqual(['Text', 'engine'])
+
+  // At DRAFT-AWAITING-VISUAL-SIGNOFF: sign off the mockup.
+  files[STATE_MD] = state('DRAFT-AWAITING-VISUAL-SIGNOFF')
+  await rereadTask($)
+  f = await asking(OTHER)
+  expect(f.rows).toEqual(['◆ your move · sign off the mockup'])
+
+  // Once the turn ends the record is no longer live: the engine's dialog alone.
+  await startTurn($)
+  await endTurn($)
+  f = await asking(OTHER)
+  expect(f.root.type).toBe('engine')
+})
+
+// The Now card as the pane draws it at its default width (50 columns, a 46-cell tree): its border and its title line.
+async function nowCard($: Engine) {
+  const d = await $.ui.mount(ON_TERMINAL)
+  const border = (await d.find({ type: 'Box', key: 'now' }))?.props.borderColor
+  const title = (await d.findAll({ type: 'Text' })).find(x => x.text.startsWith('Now · '))?.text ?? ''
+  await d.unmount()
+  return { border, title }
+}
+
+test('the Now card turns amber while a question is open', async ($, on) => {
+  // AskUserQuestion calls stay open until the test answers or fails them, oldest first.
+  const open: { answer: () => void; fail: () => void }[] = []
+  on('tool.call', { tool: 'AskUserQuestion' }, () => new Promise<{ result: Record<string, never> }>((resolve, reject) => {
+    open.push({ answer: () => resolve({ result: {} }), fail: () => reject(new Error('the dialog failed')) })
+  }))
+  // PLANNING before its first round, where the title is longest.
+  const files = { ...at('PLANNING'), [STATE_MD]: calm('PLANNING').replace('plan_rounds: 2', 'plan_rounds: 0') }
+  badgeWorld(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  const calmCard = await nowCard($)
+  expect(calmCard.border).toBe('claude')
+  expect(calmCard.title).not.toContain('question open')
+  const isAmber = async () => {
+    const card = await nowCard($)
+    expect(card.border).toBe('warning')
+    // The words come first, so the end-of-line cut never takes them.
+    expect(card.title.startsWith('Now · question open · ')).toBe(true)
+  }
+
+  // From the call until it returns.
+  let asked = ask($)
+  await settle()
+  await isAmber()
+  open.shift()?.answer()
+  await asked
+  expect(await nowCard($)).toEqual(calmCard)
+
+  // Until it fails: the call ends with the error.
+  const failed = ask($).then(() => 'answered', () => 'failed')
+  await settle()
+  await isAmber()
+  open.shift()?.fail()
+  expect(await failed).toBe('failed')
+  expect(await nowCard($)).toEqual(calmCard)
+
+  // Until the main turn's end, when Esc closed the dialog without a result.
+  await startTurn($)
+  asked = ask($)
+  await settle()
+  await isAmber()
+  await endTurn($)
+  expect(await nowCard($)).toEqual(calmCard)
+  open.shift()?.answer()
+  await asked
+  expect(await nowCard($)).toEqual(calmCard)
+
+  // A subagent's question changes nothing.
+  asked = ask($, 'sub-1')
+  await settle()
+  expect(await nowCard($)).toEqual(calmCard)
+  open.shift()?.answer()
+  await asked
+})

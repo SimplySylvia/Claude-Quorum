@@ -1068,11 +1068,12 @@ async function announceWaiting($: EngineInterface): Promise<void> {
   }
 }
 
-// The main session's turn `turn` ended: note how, and that no main turn runs, unless a later turn has started.
-// Awaits nothing, so no turn can start between the check and the write. Never throws.
+// The main session's turn `turn` ended: note how, that no main turn runs, and that no question is open (Esc closed a
+// dialog with no result), unless a later turn has started. Awaits nothing, so no turn can start between the check and
+// the write. Never throws.
 function noteTurnEnd($: EngineInterface, reason: RunTurn['ended'], turn: number) {
   if (turn !== turnNo) return
-  runTurn = { ...runTurn, ended: reason, isIdle: false, isRunning: false }
+  runTurn = { ...runTurn, asking: 0, ended: reason, isIdle: false, isRunning: false }
   redraw($)
 }
 
@@ -1600,21 +1601,30 @@ export const register: Register = (on, options) => {
   // the terminal's 12 rows (fitFrame); any other dialog draws as the engine draws it. The dialog is the engine's, so
   // the matcher names every plugin. It reads its atoms here, so a saved note draws it again. No toast or notice: the
   // band and announceWaiting already say the plan waits for approval.
+  // Your move: while the skill record is live and a main-session question is open (runTurn.asking), a first line
+  // `◆ your move · <ask>` says what the person answers, since the terminal draws no band beside a dialog. It is a Text
+  // with no Button, so the dialog keeps its keys; the frame under it gives up one of its 12 rows.
   on('ui.render', { component: 'AskUserQuestion', plugin: '*' }, async ($, e, next) => {
     const first: unknown = e.props.questions[0]
     const header = typeof first === 'object' && first !== null ? (first as { header?: unknown }).header : undefined
-    if (e.props.metadataSource !== APPROVAL_SOURCE || header !== APPROVAL_HEADER) return next(e)
+    const isApproval = e.props.metadataSource === APPROVAL_SOURCE
+    if (!isApproval && runTurn.asking === 0) return next(e)
     const t = await read($, task)
-    const tab = await read($, planTab)
+    const ask = runTurn.asking > 0 && (await liveRecord($))?.state === 'live'
+      ? isApproval ? 'approve the plan' : t?.status === 'DRAFT-AWAITING-VISUAL-SIGNOFF' ? 'sign off the mockup' : 'answer below'
+      : null
+    const tab = isApproval && header === APPROVAL_HEADER ? await read($, planTab) : null
     const v = tab?.view ?? null
-    if (!t || t.status !== 'PLANNING' || t.steps.length === 0 || !v || v.slug !== t.slug || v.plan.steps.length === 0) return next(e)
-    const rows = fitFrame(frameRows(v, { slug: t.slug, risk: t.risk, planRounds: t.planRounds }, tab?.notes ?? []), e.surface)
-    if (rows === null) return next(e)
+    const rows = t && t.status === 'PLANNING' && t.steps.length > 0 && v && v.slug === t.slug && v.plan.steps.length > 0
+      ? fitFrame(frameRows(v, { slug: t.slug, risk: t.risk, planRounds: t.planRounds }, tab?.notes ?? []), e.surface, ask ? 1 : 0)
+      : null
+    if (rows === null && ask === null) return next(e)
     const { Box, Text } = $.ui.resolve(e)
     const dialog = await next(e)
     return (
       <Box flexDirection="column">
-        {rows.map((r, i) => (r.kind === 'title'
+        {ask ? <Text key="your-move" color="warning" bold>◆ your move · {ask}</Text> : null}
+        {(rows ?? []).map((r, i) => (r.kind === 'title'
           ? <Text key={`frame:${i}`} bold>{r.text}</Text>
           : (
             <Text key={`frame:${i}`}>
@@ -2639,9 +2649,10 @@ export const register: Register = (on, options) => {
     const requirements = (spec?.requirements ?? []).map(r => ({ ...r, ...requirementState(r.n, t.checks, t.proof?.verdicts) }))
     const met = requirements.filter(r => r.state === 'pass').length
 
-    // The Now card's border says whose move it is: green when the task is MERGED, amber when it waits on the person,
-    // red when it's stuck.
-    const nowColor = whoseMove(t.status)
+    // The Now card's border says whose move it is: green when the task is MERGED, amber when it waits on the person
+    // (a main-session question open included), red when it's stuck.
+    const isAsking = runTurn.asking > 0
+    const nowColor = isAsking ? 'warning' : whoseMove(t.status)
     // While a proof fails, the Next line says to fix the checks, with no button.
     const next = isFailing ? FAILING_NEXT : nextFor(t, known)
     // During a run: the Run card's rows, and the color its state has on the band.
@@ -2778,6 +2789,8 @@ export const register: Register = (on, options) => {
       <Box key="now" borderStyle="round" borderColor={nowColor} flexDirection="column" paddingX={1}>
         <Text wrap="truncate-end">
           <Text bold>Now · </Text>
+          {/* First, so the end-of-line cut never takes the words the amber border stands for. */}
+          {isAsking ? <Text bold color={nowColor}>question open · </Text> : null}
           <Text bold color={nowColor}>{nowTitle(n, t.maxRounds)}</Text>
           {unmet.length > 0 ? <Text color="warning"> · {unmetWords(unmet).short}</Text> : null}
         </Text>
