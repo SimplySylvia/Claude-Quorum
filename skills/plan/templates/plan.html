@@ -9,8 +9,9 @@
   The template of a task's plan.html. bin/quorum-render-plan prints it line by line, with the page's
   CSP meta element in place of the quorum:csp line, this style element with its text unchanged, and in place
   of the quorum:scripts line: DOMPurify, marked, the vendored highlight.js wrapped into one classic script, the
-  task's files as one JSON block (id plan-data) and a module holding hooks/dashboard/plan-md.js then plan-page.js.
-  Each marker, the style tag and its end tag stay alone on their lines. Every colour is a custom property in :root, named --fg-* (text), --bg-* (backgrounds) or --border-*
+  task's files as one JSON block (id plan-data) and a module holding hooks/dashboard/plan-md.js then plan-page.js,
+  and in place of the quorum:noscript line, after main: a noscript block of plan.md as escaped text, for a viewer
+  that runs no scripts. Each marker, the style tag and its end tag stay alone on their lines. Every colour is a custom property in :root, named --fg-* (text), --bg-* (backgrounds) or --border-*
   (focus and control borders), so the bats contrast case checks every pair.
 -->
 <style>
@@ -120,6 +121,9 @@ code { color: var(--fg-code); background: var(--bg-code); border-radius: 4px; pa
 pre { background: var(--bg-code); border-radius: 6px; padding: 0.75rem 1rem; overflow-x: auto; }
 pre code { padding: 0; }
 pre { overflow-wrap: normal; }
+/* The no-script copy of plan.md: a pre box whose lines wrap, across every column of the grid layouts. */
+noscript .noscript-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+body > noscript { grid-column: 1 / -1; }
 .scroll { overflow-x: auto; }
 body { overflow-wrap: anywhere; }
 h2 { font-size: 18px; font-weight: 600; line-height: 1.3; margin: 0; }
@@ -545,5 +549,6 @@ ol.history { list-style: none; margin: 4px 0 0 10px; padding: 0; border-left: 2p
 <p class="sr-only" role="status" id="fold-status"></p>
 </nav>
 <main id="main" tabindex="-1"></main>
+<!-- quorum:noscript -->
 </body>
 </html>

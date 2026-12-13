@@ -3276,7 +3276,7 @@ edit("plan.md", [
     ("answers with a file.", "answers with a file. ok-why " + payload),
     ("simpler to read.", "simpler to read. ok-tradeoff " + payload),
     ("flag? (recommended:", "flag? ok-decide %s (recommended:" % payload),
-    ("slow to build", "slow to build ok-risk " + payload),
+    ("slow to build", "slow to build ok-risk " + payload + " </noscript> </script>"),
     ("the CSV route and its columns.", "the CSV route and its columns. ok-docs " + payload),
     ("history-positive-control (answers", "history-positive-control ok-history %s (answers" % payload),
     ("1. **Add the CSV route**", "1. **ok-st <b>x</b> Add the CSV route ok-title " + payload + "**"),
@@ -3291,6 +3291,8 @@ edit("ticket.md", [("> they can open in a spreadsheet.", "> they can open in a s
 PY
   render
   [ "$status" -eq 0 ]
+  # plan.md's </noscript> is written as text, so the page holds only the no-script block's own end tag.
+  [ "$(python3 -c 'import sys; print(open(sys.argv[1], "rb").read().lower().count(b"</noscript"))' "$PAGE")" -eq 1 ]
   python3 - "$PAGE" "$T/no-csp.html" <<'PY'
 import re, sys
 page = open(sys.argv[1], encoding="utf-8").read()
@@ -3854,7 +3856,8 @@ const js = async expr => {
   if (r.exceptionDetails) end(1, `page threw: ${JSON.stringify(r.exceptionDetails).slice(0, 300)}`)
   return r.result.value
 }
-const size = (w, h) => send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false })
+// size(w, h, mobile): a mobile viewport applies the page's viewport meta, as a phone does.
+const size = (w, h, mobile = false) => send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile })
 const go = async (hash = '') => {
   await send('Page.navigate', { url: 'about:blank' })
   await sleep(100)
@@ -4482,6 +4485,12 @@ if (mode === 'tab') {
   await size(1440, 1100)
   await go()
   console.log(JSON.stringify(await js(`(() => {\n${arg}\n})()`)))
+} else if (mode === 'noscript') {
+  // As probe, but at 390×844 on a mobile viewport with the page's own scripts disabled before it loads.
+  await size(390, 844, true)
+  await send('Emulation.setScriptExecutionDisabled', { value: true })
+  await go()
+  console.log(JSON.stringify(await js(`(() => {\n${arg}\n})()`)))
 } else fails.push(`unknown mode ${mode}`)
 
 end(fails.length > 0 ? 1 : 0, fails.join('\n'))
@@ -4492,6 +4501,9 @@ live() { node --input-type=module -e "$CDP_JS" "$CHROME" "$BATS_TEST_TMPDIR/cdp-
 # probe JS: CDP_JS's probe mode on $PAGE, printing as JSON what the function body JS returns. Each call gets a new
 # profile, so a killed Chrome's DevToolsActivePort is never read again.
 probe() { node --input-type=module -e "$CDP_JS" "$CHROME" "$(mktemp -d "$BATS_TEST_TMPDIR/cdp-probe.XXXXXX")" "file://$PAGE" probe "$1" 3>&-; }
+
+# noscript_probe JS: as probe, in CDP_JS's noscript mode: 390×844, mobile, with the page's scripts disabled.
+noscript_probe() { node --input-type=module -e "$CDP_JS" "$CHROME" "$(mktemp -d "$BATS_TEST_TMPDIR/cdp-probe.XXXXXX")" "file://$PAGE" noscript "$1" 3>&-; }
 
 # PROBE_JS: the helpers a probe body starts with: st(el, prop...) is el's computed values of the props (null for no
 # el), and tx(el) its text with whitespace runs as one space.
@@ -7577,6 +7589,111 @@ PY
   size=$(wc -c < "$PAGE" | tr -d " ")
   echo "the page is $size bytes"
   [ "$size" -lt 614400 ]
+  # A plan.md of 600 lines, which the page holds twice (in its data and as its no-script text), stays under it too.
+  python3 - "$T/plan.md" <<'PY'
+import sys
+path = sys.argv[1]
+n = len(open(path, encoding="utf-8").read().splitlines())
+pad = "".join("- note %d: a line of padding about as long as a line of a real plan\n" % k for k in range(1, 600 - n))
+open(path, "a", encoding="utf-8").write("\n## Notes\n" + pad)
+PY
+  [ "$(wc -l < "$T/plan.md")" -ge 600 ]
+  render
+  [ "$status" -eq 0 ]
+  size=$(wc -c < "$PAGE" | tr -d " ")
+  echo "the page of a 600-line plan is $size bytes"
+  [ "$size" -lt 614400 ]
+}
+
+@test "a plan.md of blank lines gives an empty noscript text" {
+  printf '\n\n\n' > "$T/plan.md"
+  render
+  [ "$status" -eq 0 ]
+  python3 - "$PAGE" <<'PY'
+import re, sys
+page = open(sys.argv[1], encoding="utf-8").read()
+got = re.findall(r'<pre class="noscript-text">(.*?)</pre>', page, re.S)
+assert got == [""], "the no-script text is %r" % [g[:80] for g in got]
+PY
+}
+
+@test "a long plan.md renders in about the time of a short one" {
+  use_visuals
+  t0=$(now)
+  render
+  [ "$status" -eq 0 ]
+  # The plain render's time plus 2 s, so a machine whose plain render is slow still passes.
+  limit=$(python3 -c 'import sys, time; print(time.time() - float(sys.argv[1]) + 2)' "$t0")
+  python3 - "$T/plan.md" <<'PY'
+import sys
+pad = "".join("- note %d: a line of padding that reads about as long as a line of a real plan does\n" % n for n in range(1, 1800))
+open(sys.argv[1], "a", encoding="utf-8").write("\n## Notes\n" + pad)
+PY
+  [ "$(wc -c < "$T/plan.md")" -ge 150000 ]
+  t0=$(now)
+  render
+  [ "$status" -eq 0 ]
+  took "$t0" "$limit" "the long render"
+}
+
+# NOSCRIPT_JS: a probe body giving the body children in order, the no-script block, its lead line and text, the
+# text box and its widths, the page widths, and the box of the Plan pages nav.
+NOSCRIPT_JS="$PROBE_JS"$'\n'$(cat <<'JS'
+const kids = [...document.body.children]
+const ns = kids.filter(e => e.tagName === `NOSCRIPT`)
+const pre = document.querySelector(`noscript pre.noscript-text`)
+const tabs = document.querySelector(`nav[aria-label="Plan pages"]`)
+return {
+  order: kids.map(e => e.tagName.toLowerCase()),
+  noscripts: ns.length,
+  blockRects: ns.length === 1 ? ns[0].getClientRects().length : null,
+  lead: tx(document.querySelector(`noscript p.noscript-lead`)),
+  text: pre === null ? null : pre.textContent,
+  textRects: pre === null ? 0 : pre.getClientRects().length,
+  textWidths: pre === null ? null : [pre.scrollWidth, pre.clientWidth],
+  pageWidths: [document.documentElement.scrollWidth, document.documentElement.clientWidth],
+  tabRects: tabs === null ? 0 : tabs.getClientRects().length,
+}
+JS
+)
+
+@test "with scripts off the page shows plan.md as wrapped text" {
+  needs_chrome
+  needs_node
+  use_showcase
+  python3 - "$T/plan.md" <<'PY'
+import sys
+path = sys.argv[1]
+plan = open(path, encoding="utf-8").read()
+assert max(len(l) for l in plan.splitlines()) >= 200, "no line of 200 characters, which only wrapping keeps in the window"
+old = "2. **Stream rows out as CSV lines**"
+assert plan.count(old) == 1
+open(path, "w", encoding="utf-8").write(plan.replace(old, "2. **Stream rows out as CSV lines, café 報告**"))
+PY
+  render
+  [ "$status" -eq 0 ]
+  noscript_probe "$NOSCRIPT_JS" > "$BATS_TEST_TMPDIR/off.json"
+  probe "$NOSCRIPT_JS" > "$BATS_TEST_TMPDIR/on.json"
+  probe_py "$BATS_TEST_TMPDIR/off.json" "$BATS_TEST_TMPDIR/on.json" "$T/plan.md" <<'PY'
+off = R
+on = json.load(open(sys.argv[2], encoding="utf-8"))
+plan = open(sys.argv[3], encoding="utf-8").read()
+# Scripts off, at 390 px on a phone viewport: the lead line, then plan.md as text that wraps in the window.
+need(off["noscripts"] == 1, "scripts off: %r noscript blocks in body" % off["noscripts"])
+need(off["lead"] == "This page needs scripts to draw the plan. Here is plan.md as text.", "scripts off: the lead line reads %r" % off["lead"])
+titles = re.findall(r"^\d+\. \*\*(.+?)\*\*", plan, re.M)
+need(len(titles) == 6 and "Stream rows out as CSV lines, café 報告" in titles, "the copy's step titles %r" % titles)
+for t in titles:
+    need(t in (off["text"] or ""), "scripts off: the no-script text lacks the step title %r" % t)
+need(off["textRects"] > 0, "scripts off: the no-script text has no box")
+need(off["textWidths"][0] == off["textWidths"][1], "scripts off: the no-script text scrolls sideways (scrollWidth, clientWidth) %r" % off["textWidths"])
+need(off["pageWidths"][0] <= off["pageWidths"][1], "scripts off: the page scrolls sideways (scrollWidth, clientWidth) %r" % off["pageWidths"])
+need(off["tabRects"] == 0, "scripts off: the Plan pages nav has a box")
+# Scripts on: the block draws nothing, and it comes after main, so a DOM dump reads the drawn page first.
+need(on["noscripts"] == 1 and on["blockRects"] == 0, "scripts on: noscript blocks %r, with %r boxes" % (on["noscripts"], on["blockRects"]))
+o = on["order"]
+need("main" in o and "noscript" in o and o.index("noscript") > o.index("main"), "scripts on: the body children are %r" % o)
+PY
 }
 
 @test "a 20-step 300-file plan renders and draws in time" {
