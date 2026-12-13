@@ -94,7 +94,10 @@ with a recommended answer.
 **The plan page.** Each time the plan is written, revised or reviewed, Quorum renders it as
 `.tasks/<slug>/plan.html`, and the approval question gives the path. Open it in a browser to read the whole plan. The
 page is read-only, so you still approve in the terminal. The dashboard's Plan tab links to it. A failed render
-prints one line, and the plan stage goes on. The [README](../README.md#you-approve-the-plan) gives a tour.
+prints one line, and the plan stage goes on. When the plan is ready for approval, the page opens itself once in your
+default browser; set the `open_plan_page` option to `false` to turn that off. Over Remote Control, the page arrives
+as a file you can save and open on your phone, where it reads as five pages with a tab bar at the bottom. The
+[README](../README.md#you-approve-the-plan) gives a tour.
 
 **The question.** After plan review, Quorum asks `Approve plan`. Write notes in the dashboard's Plan tab before it
 asks. While it asks, type a note as your answer instead, which counts as Revise.
