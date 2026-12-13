@@ -881,25 +881,31 @@ const testCell = text => codeSpans(text.replace(/\.$/, ''))
 
 // A step card's sections under its row, as the mockup's (mockup.html:1100-1116), each a group named by its p.lbl:
 // Why; Trade-offs and risks (its Trade-off and the top risks naming it); Meets; the Diff, then the Sketch; Reuses,
-// Follows and Files; its tests by file; this round's findings on it; and the planned commit. Markdown goes through
-// markdown(); requirement titles, test cells, findings and the commit are text. Sibling blocks, lines and list items
-// are spaced(), so a text dump reads each apart.
+// Follows and Files; its tests, each a block with its file; this round's findings on it; and the planned commit. The
+// Diff, the Sketch and the Commit box each sit in a code fold of its own, whose summary names the part, its path or
+// language and its line count, under a `Code` label; then the row of the previous step's link, Close and the next
+// step's link. The folds' summaries, the Code label and the row show below 60rem only. Each part carries its band
+// (data-band), which arrange() orders by the width. Markdown goes through markdown(); requirement titles, test cells,
+// findings and the commit are text. Sibling blocks, lines and list items are spaced(), so a text dump reads each apart.
 function stepBody(v, s) {
   const id = name => `step-${s.n}-${name}`
   const apart = (...kids) => spaced(kids.flat(Infinity).filter(k => k !== null))
-  const group = (name, cls, iconName, label, ...kids) => h('div', { class: cls, role: 'group', 'aria-labelledby': id(name) },
+  const group = (name, cls, iconName, label, ...kids) => h('div', { class: cls, role: 'group', 'aria-labelledby': id(name), 'data-band': name },
     apart(h('p', { class: 'lbl', id: id(name) }, icon(PAGE_ICON.get(iconName)), label), kids))
   const md = (text, label) => markdown(h('div', { class: 'md' }), text, label)
   const box = (lang, pre) => h('div', { class: 'codebox' }, apart(lang === '' ? null : h('span', { class: 'lang' }, lang), pre))
+  const codeFold = (name, part, facts, content) => h('details', { id: id(`${name}-code`), class: 'codefold', open: name === 'diff' ? '' : null },
+    spaced([h('summary', null, h('span', { class: 'part' }, part), h('span', { class: 'sub' }, facts.filter(f => f !== '').map(f => ` · ${f}`).join(''))), content]))
   const risks = stepRisks(v, s)
   const meets = stepMeets(v, s)
   const tests = stepTests(v, s)
   const findings = planStepFindings(v, s)
   const reqLink = n => h('a', { class: 'tag rl', href: `#req-${n}` }, `R${n}`)
+  const pair = (band, iconName, label, value) => h('div', { class: 'pair', 'data-band': band }, spaced([h('span', { class: 'k' }, icon(PAGE_ICON.get(iconName)), label), value]))
   const kv = [
-    s.reuses === '' ? null : [h('span', { class: 'k' }, icon(PAGE_ICON.get('link')), 'Reuses'), md(s.reuses, `Reuses, step ${s.n}`)],
-    s.convention === '' ? null : [h('span', { class: 'k' }, icon(PAGE_ICON.get('compass')), 'Follows'), md(s.convention, `Convention, step ${s.n}`)],
-    s.files.length === 0 ? null : [h('span', { class: 'k' }, icon(PAGE_ICON.get('file')), 'Files'), h('ul', { class: 'files' }, apart(s.files.map(f => stepFile(v, f))))],
+    s.reuses === '' ? null : pair('reuses', 'link', 'Reuses', md(s.reuses, `Reuses, step ${s.n}`)),
+    s.convention === '' ? null : pair('follows', 'compass', 'Follows', md(s.convention, `Convention, step ${s.n}`)),
+    s.files.length === 0 ? null : pair('files', 'file', 'Files', h('ul', { class: 'files' }, apart(s.files.map(f => stepFile(v, f))))),
   ].filter(x => x !== null)
   let sketch = null
   if (s.sketch !== null) {
@@ -907,10 +913,22 @@ function stepBody(v, s) {
     colour(sketch.firstElementChild, s.sketch.lang.split(/\s+/)[0])
   }
   let commit = null
+  const commitLines = s.commit === '' ? [] : plannedCommit(s).split('\n')
   if (s.commit !== '') {
-    commit = code('Commit', s.n, plannedCommit(s).split('\n'), false)
+    commit = code('Commit', s.n, commitLines, false)
     colour(commit.firstElementChild, 'bash')
   }
+  const hasCode = s.diff !== null || sketch !== null || commit !== null
+  const steps = v.plan.steps
+  const at = steps.indexOf(s)
+  const prev = steps[at - 1]
+  const next = steps[at + 1]
+  const close = h('button', { type: 'button', class: 'close' }, 'Close')
+  close.addEventListener('click', () => {
+    const card = close.closest('details.step')
+    shut(card)
+    card.firstElementChild.focus({ preventScroll: true })
+  })
   return h('div', { class: 'sbody' }, apart(
     s.why === '' ? null : group('why', 'callout blue', 'bulb', 'Why', md(s.why, `Why, step ${s.n}`)),
     s.tradeOff === '' && risks.length === 0 ? null : group('risks', 'callout amber', 'scale', 'Trade-offs and risks',
@@ -920,18 +938,62 @@ function stepBody(v, s) {
       h('a', { href: `#req-${m.n}` }, h('strong', null, `R${m.n}`)), ' ',
       h('span', null, m.title === '' ? null : h('span', { class: 'rt' }, m.title),
         h('span', { class: 'from' }, m.from.length > 0 ? ` · from ${m.from.join(', ')}` : ' · the plan\'s own'))))))),
+    hasCode ? h('p', { class: 'lbl code-lbl', 'data-band': 'code' }, icon(PAGE_ICON.get('code')), 'Code') : null,
     s.diff === null ? null : group('diff', 'sec', 'code', s.diff.path === '' ? 'Diff' : ['Diff · ', h('code', null, s.diff.path)],
-      box('planned change · removed lines in red', code('Diff', s.n, s.diff.code, true))),
-    sketch === null ? null : group('sketch', 'sec', 'code', 'Sketch', box(s.sketch.lang, sketch)),
-    kv.length === 0 ? null : h('div', { class: 'sec kv' }, spaced(kv.flat())),
+      codeFold('diff', 'Diff', [s.diff.path, plural(s.diff.code.length, 'line')], box('planned change · removed lines in red', code('Diff', s.n, s.diff.code, true)))),
+    sketch === null ? null : group('sketch', 'sec', 'code', 'Sketch',
+      codeFold('sketch', 'Sketch', [s.sketch.lang, plural(s.sketch.code.length, 'line')], box(s.sketch.lang, sketch))),
+    kv.length === 0 ? null : h('div', { class: 'sec kv', 'data-band': 'kv' }, spaced(kv)),
     tests.length === 0 ? null : group('tests', 'sec', 'flask', 'Tests', tests.map(g => h('div', { class: 'run' }, apart(
-      g.file === '' ? null : h('p', { class: 'file' }, g.file),
-      g.tests.map(t => [h('p', { class: 'name' }, spaced([t.name, ...t.reqs.map(reqLink)])),
-        h('p', { class: 'why' }, 'Asserts ', testCell(t.asserts), '. Fails without the change: ', testCell(t.whyFails), '.')]))))),
+      g.tests.map(t => h('div', { class: 'test' }, apart(
+        g.file === '' ? null : h('p', { class: 'file' }, g.file),
+        h('p', { class: 'name' }, spaced([t.name, ...t.reqs.map(reqLink)])),
+        h('p', { class: 'why' }, h('span', { class: 'asserts' }, 'Asserts ', testCell(t.asserts), '.'), ' ',
+          h('span', { class: 'fails' }, 'Fails without the change: ', testCell(t.whyFails), '.'))))))))),
     findings.length === 0 ? null : group('review', 'sec', 'message', `Review, round ${data.current}`, h('ul', { class: 'finds' }, apart(findings.map(f =>
       h('li', null, spaced([findingTag(f.tag, f.id), h('span', null, f.title), answered(f.id)].filter(n => n !== null))))))),
-    commit === null ? null : group('commit', 'sec', 'commit', 'Commit', box('planned commit · the builder may deviate', commit))))
+    commit === null ? null : group('commit', 'sec', 'commit', 'Commit',
+      codeFold('commit', 'Planned commit', [plural(commitLines.length, 'line')], box('planned commit · the builder may deviate', commit))),
+    h('div', { class: 'step-row', 'data-band': 'row' }, spaced([
+      prev === undefined ? null : h('a', { class: 'prev', href: `#step-${prev.n}` }, `‹ Step ${prev.n}`),
+      close,
+      next === undefined ? null : h('a', { class: 'next', href: `#step-${next.n}` }, `Step ${next.n} ›`),
+    ].filter(n => n !== null)))))
 }
+
+// A step body's bands in the order of each width: the wide one as the cards have always read, the narrow one as the
+// mockup's frame C2 (mockup.html:347-357), with the label grid's pairs first among the facts and the Commit fold in
+// the Code band. The Tab order follows the visual order (WCAG 2.4.3), so the DOM is rebuilt, not reordered by CSS.
+const BANDS = Object.freeze({
+  wide: Object.freeze(['why', 'risks', 'meets', 'code', 'diff', 'sketch', 'kv', 'tests', 'review', 'commit', 'row']),
+  narrow: Object.freeze(['why', 'risks', 'meets', 'kv', 'code', 'diff', 'sketch', 'commit', 'tests', 'review', 'row']),
+})
+const PAIRS = Object.freeze({ wide: Object.freeze(['reuses', 'follows', 'files']), narrow: Object.freeze(['files', 'reuses', 'follows']) })
+
+// Rebuild a step body, and its label grid, in the order of the width: narrow (below 60rem) or wide, spaced() apart.
+function arrange(body, narrow) {
+  const sort = (el, order) => {
+    const kids = [...el.children]
+    el.replaceChildren(...spaced(order.flatMap(band => kids.filter(k => k.dataset.band === band))))
+  }
+  sort(body, narrow ? BANDS.narrow : BANDS.wide)
+  const kv = body.querySelector(':scope > .kv')
+  if (kv !== null) sort(kv, narrow ? PAIRS.narrow : PAIRS.wide)
+}
+
+// Close a step card. Its summary, pinned at the window's top while the card was open below 60rem, drops back to its
+// place, which may be above the window: it is scrolled into view there.
+function shut(card) {
+  card.open = false
+  const summary = card.firstElementChild
+  if (summary.getBoundingClientRect().top < 0) summary.scrollIntoView({ block: 'start' })
+}
+
+// The pinned summary's height, as --pin-h on its card while the card is open, for the scroll margin of the controls
+// in its body: a summary's height changes with its title's lines and the width.
+const pins = new ResizeObserver(entries => {
+  for (const e of entries) e.target.parentElement.style.setProperty('--pin-h', `${e.target.offsetHeight}px`)
+})
 
 // A step card, striped in its kinds' colours (a blend of two or more; a kindless step is k-other). Its summary: the h3
 // of its number badge and title; the wave line, from waveSummary's entry `w` for the step: its wave, the steps it comes
@@ -960,6 +1022,19 @@ function stepCard(v, s, w) {
     ].filter(n => n !== null))),
     stepBody(v, s))
   if (classes.length > 1) card.style.setProperty('--kbar', kindGradient(classes, 180))
+  // Following the summary of an open card closes it through shut(), which brings back a summary that was pinned; an
+  // open card's summary is measured for its body's scroll margin.
+  const head = card.firstElementChild
+  head.addEventListener('click', e => {
+    if (!card.open) return
+    e.preventDefault()
+    shut(card)
+  })
+  card.addEventListener('toggle', e => {
+    if (e.target !== card) return
+    if (card.open) pins.observe(head)
+    else pins.unobserve(head)
+  })
   return card
 }
 
@@ -1413,8 +1488,9 @@ function drawNav(v) {
   }
 
   const status = document.getElementById('fold-status')
+  // Collapse all leaves the code folds open while wide, where they draw no summary to open them again.
   const setAll = (isOpen, said) => {
-    document.querySelectorAll('main details').forEach(d => { d.open = isOpen })
+    document.querySelectorAll('main details').forEach(d => { d.open = isOpen || (WIDE.matches && d.classList.contains('codefold')) })
     status.textContent = said
   }
   document.getElementById('expand-all').addEventListener('click', () => setAll(true, 'Every section open'))
@@ -1658,6 +1734,12 @@ onLayout(wide => {
     if (wide) svg.removeAttribute('aria-hidden')
     else svg.setAttribute('aria-hidden', 'true')
   }
+})
+// The step bodies in the width's order, and their code folds: every one open while wide, where they draw no summary;
+// below 60rem the Diff open and the Sketch and the Commit closed (rd.md requirement 8b).
+onLayout(wide => {
+  for (const body of document.querySelectorAll('details.step > .sbody')) arrange(body, !wide)
+  for (const f of document.querySelectorAll('details.codefold')) f.open = wide || f.id.endsWith('-diff-code')
 })
 // A control focused inside a region that scrolls sideways, such as a Verified by link in a matrix wider than its region,
 // is scrolled fully into the region: Chrome leaves a partly shown one where it is, its focus ring cut off.

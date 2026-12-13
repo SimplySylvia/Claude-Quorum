@@ -348,6 +348,9 @@ details.step > .sbody { padding: 16px 24px 20px; }
 .run .why { margin-top: 2px; color: var(--fg-muted); }
 a.tag.rl { color: var(--fg-muted); text-decoration: none; font: 12px -apple-system, system-ui, sans-serif; }
 .sbody .finds li { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; margin: 4px 0; font-size: 14px; }
+/* A code fold holds its box flush; the label grid's pairs leave its two columns to their label and value. */
+.sbody details.codefold { margin: 0; }
+.sbody .kv > .pair { display: contents; }
 @media (max-width: 36rem) {
   details.step > summary { grid-template-columns: 14px 28px minmax(0, 1fr); padding: 12px 12px 12px 14px; }
   details.step > summary > .tags { grid-column: 3; grid-row: 4; justify-content: flex-start; }
@@ -578,6 +581,45 @@ ol.history { list-style: none; margin: 4px 0 0 10px; padding: 0; border-left: 2p
   ul.chart-list { list-style: none; margin: 0 0 16px; padding: 0; }
   ul.chart-list > li { margin: 0 0 8px; padding: 8px 12px; background: var(--bg-card); border: 1px solid var(--k, var(--border-line)); border-left-width: 4px; border-radius: 8px; }
   ul.chart-list > li > span { color: var(--k); font-weight: 600; }
+  /* The step cards (rd.md requirement 8b, mockup.html:155-214, :347-357): a closed card's summary of its number, title
+     and chevron, then its wave line, its summary line in two lines at most and its chips; an open card's summary pinned
+     at the window's top while its body scrolls under it. The body's bands keep their labels and lose their borders;
+     the Diff, Sketch and Commit are folds under the Code label, each named by its summary; each test is a block; the
+     row of the previous step, Close and the next step ends the card. A control in an open body stops below the pinned
+     summary when it takes focus. */
+  details.step { overflow: clip; }
+  details.step::before { z-index: 2; }
+  details.step > summary { grid-template-columns: 32px minmax(0, 1fr) 28px; gap: 4px 12px; align-items: start; min-height: 56px; padding: 12px 12px 12px 18px; }
+  details.step > summary::before { grid-column: 3; grid-row: 1; justify-self: center; width: auto; margin: 0; line-height: 28px; }
+  details.step > summary > h3 { grid-column: 1 / 3; grid-row: 1; grid-template-rows: none; }
+  details.step .num { grid-row: 1; }
+  details.step .title { grid-row: 1; align-self: center; }
+  details.step .waits { grid-column: 2 / 4; grid-row: 2; }
+  details.step .first { grid-column: 2 / 4; grid-row: 3; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+  details.step > summary > .tags { grid-column: 2 / 4; grid-row: 4; justify-content: flex-start; }
+  details.step[open] > summary { position: sticky; top: 0; z-index: 1; background: var(--bg-card); }
+  details.step > .sbody { padding: 4px 14px 12px 18px; }
+  .sbody .callout, .sbody .sec { border: 0; border-radius: 0; margin: 16px 0 0; padding: 0; }
+  .sbody .callout { padding: 10px 14px; border-radius: 8px; }
+  .sbody > :first-child { margin-top: 12px; }
+  .sbody .tag { border-color: transparent; }
+  .sbody > .code-lbl { margin: 16px 0 8px; }
+  .sbody > :is([data-band="diff"], [data-band="sketch"], [data-band="commit"]) { margin: 0 0 8px; }
+  .sbody > :is([data-band="diff"], [data-band="sketch"], [data-band="commit"]) > .lbl { display: none; }
+  .sbody details.codefold { border: 1px solid var(--border-line); border-radius: 10px; background: var(--bg-pre); }
+  .sbody details.codefold > summary { display: flex; flex-wrap: wrap; align-items: center; column-gap: 4px; min-height: 44px; padding: 6px 12px; font-weight: 600; }
+  .sbody details.codefold > summary .sub { font: 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 400; color: var(--fg-muted); overflow-wrap: anywhere; }
+  .sbody details.codefold > .codebox { border: 0; border-top: 1px solid var(--border-line); border-radius: 0 0 10px 10px; }
+  .sbody .kv { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .sbody .run { background: none; border: 0; border-radius: 0; padding: 0; margin: 0; }
+  .sbody .test { display: block; background: var(--bg-code); border-radius: 8px; padding: 10px 12px; margin: 0 0 8px; }
+  .sbody .test .why > span { display: block; }
+  .step-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 16px 0 0; }
+  .step-row > * { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; padding: 0 8px; border: 0; border-radius: 8px; background: var(--bg-code); color: var(--fg-link); font-weight: 600; text-decoration: none; }
+  .step-row > .prev { grid-column: 1; }
+  .step-row > .close { grid-column: 2; color: var(--fg-text); }
+  .step-row > .next { grid-column: 3; }
+  details.step[open] > .sbody :is(a, button, summary, [tabindex]) { scroll-margin-top: calc(var(--pin-h, 0px) + 8px); }
 }
 @media (min-width: 60rem) {
   body { display: grid; grid-template-columns: 220px minmax(0, 1fr) 320px; column-gap: 32px; align-items: start; padding: 32px 32px 48px; }
@@ -587,6 +629,8 @@ ol.history { list-style: none; margin: 4px 0 0 10px; padding: 0; border-left: 2p
   body > aside { grid-column: 3; grid-row: 1 / 3; position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; margin: 0; scroll-padding: 6px; }
   #file-panel { margin: 0; }
   .tabs, .empty-page, .page-top, .matrix .cell-step { display: none; }
+  /* The step cards as they have always looked: no fold summary, Code label or step row, one file line per file. */
+  .sbody .codefold > summary, .sbody .code-lbl, .step-row, .run .test + .test > .file { display: none; }
   .chart-list { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 }
 </style>

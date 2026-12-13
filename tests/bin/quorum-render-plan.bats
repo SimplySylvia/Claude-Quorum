@@ -1386,7 +1386,7 @@ def byid(i):
     return found[0]
 MAIN = byid("main")
 def steps():
-    return [d for d in MAIN.els("details") if d.attrs.get("id", "").startswith("step-")]
+    return [d for d in MAIN.els("details") if d.attrs.get("class", "").split()[:1] == ["step"]]
 PY
 )
 dom_py() { python3 -c "$DOM_PRELUDE"$'\n'"$(cat)" "$@"; }
@@ -1536,17 +1536,21 @@ for c, title, wait in zip(cards, titles, waits):
     need([k.tag + "." + k.attrs.get("class", "") for k in s.elkids()] == ["h3.", "span.waits", "span.first", "span.tags"], "%s: summary holds %r" % (c.attrs["id"], [k.tag for k in s.elkids()]))
     rest = norm(s.text()).replace(title, "", 1).strip()
     need(rest == wait, "%s: summary says %r, want %r" % (c.attrs["id"], rest, wait))
-# The card body: no dl; each block a group named by its p.lbl, but the label grid of Reuses, Follows and Files.
+# The card body: no dl; each block a group named by its p.lbl, but the label grid of Reuses, Follows and Files, a
+# label and value pair each, and the Code label and the step row, which show below 60rem only.
 def blocks(card):
     need(not card.els("dl"), "%s still has a dl" % card.attrs["id"])
     body = [k for k in card.elkids() if k.attrs.get("class") == "sbody"]
     need(len(body) == 1, "%s: want one div.sbody" % card.attrs["id"])
     out = []
     for g in body[0].elkids():
+        if g.attrs.get("class") in ("lbl code-lbl", "step-row"):
+            continue
         if g.attrs.get("class") == "sec kv":
-            kids = g.elkids()
-            need([k.attrs.get("class") for k in kids[::2]] == ["k"] * (len(kids) // 2), "%s: the label grid isn't label, value pairs" % card.attrs["id"])
-            out += [(norm(kids[i].text()), kids[i + 1]) for i in range(0, len(kids), 2)]
+            pairs = [k.elkids() for k in g.elkids()]
+            need(all(k.attrs.get("class") == "pair" for k in g.elkids()) and all(len(p) == 2 and p[0].attrs.get("class") == "k" for p in pairs),
+                 "%s: the label grid isn't label, value pairs" % card.attrs["id"])
+            out += [(norm(p[0].text()), p[1]) for p in pairs]
             continue
         lbl = g.elkids()[0]
         need(lbl.tag == "p" and lbl.attrs.get("class") == "lbl" and g.attrs.get("role") == "group" and g.attrs.get("aria-labelledby") == lbl.attrs.get("id"),
@@ -1623,19 +1627,23 @@ need(cards, "no step cards")
 for c in cards:
     grids = [d for d in c.all("div") if d.attrs.get("class") == "sec kv"]
     need(len(grids) == 1, "%s: want one label grid" % c.attrs["id"])
-    kids = grids[0].kids
-    els = [k for k in kids if isinstance(k, El)]
-    need(els and [k.attrs.get("class") == "k" for k in els] == [i % 2 == 0 for i in range(len(els))], "%s: the grid isn't label, value pairs" % c.attrs["id"])
-    for i, k in enumerate(kids):
-        if isinstance(k, str) or i == len(kids) - 1:
-            continue
-        need(i + 2 < len(kids) and blank(kids[i + 1]) and isinstance(kids[i + 2], El),
-             "%s: %r isn't followed by whitespace then an element: %r" % (c.attrs["id"], norm(k.text()), [x if isinstance(x, str) else x.tag for x in kids[i + 1:i + 3]]))
-    need(isinstance(kids[-1], El) and kids[-1].attrs.get("class") != "k", "%s: the grid doesn't end with a value" % c.attrs["id"])
+    # The grid holds a pair per label, each its label and its value: whitespace between two pairs, and between a label
+    # and its value.
+    pairs = [k for k in grids[0].kids if isinstance(k, El)]
+    need(pairs and all(p.attrs.get("class") == "pair" for p in pairs), "%s: the grid isn't label, value pairs" % c.attrs["id"])
+    for kids in [grids[0].kids] + [p.kids for p in pairs]:
+        for i, k in enumerate(kids):
+            if isinstance(k, str) or i == len(kids) - 1:
+                continue
+            need(i + 2 < len(kids) and blank(kids[i + 1]) and isinstance(kids[i + 2], El),
+                 "%s: %r isn't followed by whitespace then an element: %r" % (c.attrs["id"], norm(k.text()), [x if isinstance(x, str) else x.tag for x in kids[i + 1:i + 3]]))
+        need(isinstance(kids[-1], El), "%s: the grid or a pair doesn't end with an element" % c.attrs["id"])
+    need(all(len([k for k in p.kids if isinstance(k, El)]) == 2 and p.elkids()[0].attrs.get("class") == "k" for p in pairs), "%s: a pair isn't a label then its value" % c.attrs["id"])
 one = norm(cards[0].text())
 need("backend 2 files" in one and "Reuses app/report.py:12 load(path)" in one and "Files edit app/report.py new app/routes.py" in one, "step 1 runs its labels and values together: %r" % one)
 # Each block's label and its first line apart too.
-for part in ("Why the report", "Trade-offs and risks slower", "Meets R1", "Sketch python def", "Commit planned commit · the builder may deviate git add"):
+for part in ("Why the report", "Trade-offs and risks slower", "Meets R1", "Sketch Sketch · python · 2 lines python def",
+             "Commit Planned commit · 2 lines planned commit · the builder may deviate git add"):
     need(part in one, "step 1 has no %r: %r" % (part, one))
 PY
 }
@@ -3946,6 +3954,8 @@ need(all(d.elkids() and d.elkids()[0].tag == "summary" for d in folds), "a detai
 state = {d.attrs.get("id"): "open" in d.attrs for d in folds}
 want = {"ticket": False, "design": True, "waves": True, "step-1": False, "step-2": False, "step-3": False, "step-4": False,
         "risks": True, "rest": False, "history": False}
+# Each Diff, Sketch and Commit in a step body is a code fold of its own, open in the wide layout (rd.md requirement 8b).
+want.update({"step-%s-code" % f: True for f in ("1-sketch", "1-commit", "2-diff", "2-commit", "3-commit", "4-commit")})
 need(state == want, "folds %r" % state)
 navs = [n for n in doc.els("nav") if n.attrs.get("aria-label") == "Plan sections"]
 need(len(navs) == 1, "want one nav named Plan sections")
@@ -4092,8 +4102,9 @@ if (mode === 'tab') {
   await go()
   const held = await js(`[...document.querySelectorAll('details[tabindex]')].map(d => d.id)`)
   if (held.length > 0) fails.push(`folds with a tabindex, which takes their summary out of the Tab order: ${held}`)
-  // Tab through the page once, noting each summary that takes focus.
-  await js(`window.qSum = [...document.querySelectorAll('summary')]; window.qSeen = new Set(); 0`)
+  // Tab through the page once, noting each summary that takes focus. The code folds of a step body draw no summary in
+  // the wide layout (rd.md requirement 8b), so theirs are left out.
+  await js(`window.qSum = [...document.querySelectorAll('summary:not(.codefold > summary)')]; window.qSeen = new Set(); 0`)
   const total = await js('qSum.length')
   for (let i = 0; i < 300; i++) {
     await tab()
@@ -4891,6 +4902,26 @@ if (mode === 'tab') {
     s = await state()
     shows('1280 with a step chip focused to 390', s, 'Approve')
     if (s.focus !== 'title') fails.push(`1280 with a step chip focused to 390: focus on ${s.focus}, not the Approve heading`)
+    // Narrow with step 2 open, its Sketch and Commit folds closed, on Review, then wide: the folds open above the
+    // Review heading before the page scrolls to it, so its top still ends between 0 and 84 px. Scroll anchoring is
+    // off, as in Safari before 18, since in Chrome it would hold the heading in place whatever the order.
+    await size(390, 844, true)
+    await load()
+    await js(`document.documentElement.style.overflowAnchor = 'none'; document.getElementById('step-2').open = true; 0`)
+    await press(tabOf('Review'))
+    await size(1280, 844)
+    await sleep(400)
+    const rtop = await js(`document.querySelector('#criteria h2').getBoundingClientRect().top`)
+    if (!(rtop >= 0 && rtop <= 84.4)) fails.push(`390 on Review with step 2 open to 1280: the top of the Review heading is ${rtop}, not between 0 and 84`)
+    // Narrow on Steps with step 3 open and the first link of its Meets band focused, then wide: the body is rebuilt in
+    // the wide order, and that link keeps focus.
+    await size(390, 844, true)
+    await load()
+    await press(tabOf('Steps'))
+    await js(`document.getElementById('step-3').open = true; window.qMeets = document.querySelector('#step-3 ul.reqs a'); qMeets.focus(); 0`)
+    await size(1280, 844)
+    await sleep(400)
+    if (!(await js('document.activeElement === qMeets'))) fails.push(`390 on Steps with a Meets link of step 3 focused to 1280: focus on ${await js('qDescribe(document.activeElement)')}`)
   } else {
     // Row 4: at width ARG, on each page, the end of the page scrolls above the bar, each control Tab reaches lands above it,
     // and each link to another page leaves its focused target above it.
@@ -4947,6 +4978,113 @@ if (mode === 'tab') {
       }
     }
   }
+} else if (mode === 'cards') {
+  // Row 8b: the step cards below 60rem on the Steps page of the showcase fixture (mockup.html:337-357), then at 1280.
+  const toSteps = `document.querySelector('nav[aria-label="Plan pages"] a[href="#page-steps"]').click()`
+  const openFrom3 = `for (const n of [3, 4, 5, 6]) document.getElementById('step-' + n).open = true`
+  const click = async (x, y) => {
+    for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 })
+    await sleep(150)
+  }
+  const backTab = async () => {
+    for (const type of ['rawKeyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, modifiers: 8 })
+    await sleep(80)
+  }
+  await size(390, 844, true)
+  await go()
+  await js(`${toSteps}; 0`)
+  await sleep(100)
+  // Each closed summary is at least 56 px tall, and its summary line two lines at most.
+  const closed = await js(`[...document.querySelectorAll('details.step')].map(d => { const s = d.firstElementChild, f = s.querySelector('.first')
+    return [d.id, s.getBoundingClientRect().height, f === null ? 0 : f.getBoundingClientRect().height / parseFloat(getComputedStyle(f).lineHeight)] })`)
+  if (closed.length !== 6) fails.push(`${closed.length} step cards, not 6`)
+  for (const [id, tall, lines] of closed) {
+    if (tall < 56) fails.push(`${id}: the closed summary is ${tall} px tall, under 56`)
+    if (!(lines <= 2.05)) fails.push(`${id}: the summary line runs ${lines} lines, more than two`)
+  }
+  // Step 3 open, and steps 4 to 6 so the page runs on below it: 600 px into its body, its summary is pinned at the top.
+  await js(`${openFrom3}; 0`)
+  await sleep(200)
+  const scrollIn = `(() => { const s = document.querySelector('#step-3 > summary'); scrollTo(0, s.getBoundingClientRect().bottom + scrollY + 600)
+    const r = s.getBoundingClientRect(); return [r.top, r.left + r.width / 2, r.top + 20] })()`
+  let at = await js(scrollIn)
+  if (Math.abs(at[0]) > 0.5) fails.push(`600 px into the body of step 3, its summary has its top at ${at[0]}, not pinned at 0`)
+  // The bands draw no border inside the card, but the code folds and the test blocks.
+  const boxed = await js(`[...document.querySelectorAll('#step-3 > .sbody *')].filter(e => e.closest('.codefold, .test') === null && e.getClientRects().length > 0)
+    .filter(e => { const c = getComputedStyle(e); return ['Top', 'Right', 'Bottom', 'Left'].some(k => parseFloat(c['border' + k + 'Width']) > 0 && c['border' + k + 'Style'] !== 'none' && c['border' + k + 'Color'] !== 'rgba(0, 0, 0, 0)') })
+    .map(e => e.localName + '.' + e.className)`)
+  if (boxed.length > 0) fails.push(`the body of step 3 draws a border on ${boxed.join(', ')}`)
+  // The Diff fold open, the Sketch and Commit folds closed, each summary at least 44 px tall.
+  const folds = await js(`['diff', 'sketch', 'commit'].map(p => { const f = document.getElementById('step-3-' + p + '-code'); return f && [p, f.open, f.firstElementChild.getBoundingClientRect().height] })`)
+  for (const [i, p] of ['diff', 'sketch', 'commit'].entries()) {
+    const f = folds[i]
+    if (f === null) { fails.push(`no step-3-${p}-code fold`); continue }
+    if (f[1] !== (p === 'diff') || f[2] < 44) fails.push(`the ${p} fold of step 3 is ${f[1] ? 'open' : 'closed'} with a ${f[2]} px summary`)
+  }
+  // The row last in the body: the previous step, Close and the next step, each at least 44 px; none before step 1 or after step 6.
+  const rows = await js(`[1, 3, 6].map(n => { const r = document.querySelector('#step-' + n + ' > .sbody > .step-row')
+    return r && { last: r === r.parentElement.lastElementChild, items: [...r.children].map(e => [e.localName, e.textContent.trim(), e.getAttribute('href'), e.getBoundingClientRect().width, e.getBoundingClientRect().height]) } })`)
+  const wantRows = [[['button', 'Close', null], ['a', 'Step 2 ›', '#step-2']],
+    [['a', '‹ Step 2', '#step-2'], ['button', 'Close', null], ['a', 'Step 4 ›', '#step-4']],
+    [['a', '‹ Step 5', '#step-5'], ['button', 'Close', null]]]
+  for (const [i, n] of [1, 3, 6].entries()) {
+    const r = rows[i]
+    if (r === null || !r.last || JSON.stringify(r.items.map(x => x.slice(0, 3))) !== JSON.stringify(wantRows[i])) fails.push(`step ${n} ends with ${JSON.stringify(r)}`)
+    else if (n === 3) for (const x of r.items) if (x[3] < 44 || x[4] < 44) fails.push(`${x[1]} in the row of step 3 is ${x[3]} by ${x[4]} px`)
+  }
+  // A click on the pinned summary closes step 3, focuses its summary and shows it between the top and the tab bar.
+  at = await js(scrollIn)
+  await click(at[1], at[2])
+  const shut = await js(`(() => { const d = document.getElementById('step-3'), s = d.firstElementChild, r = s.getBoundingClientRect()
+    return { open: d.open, focused: document.activeElement === s, top: r.top, bottom: r.bottom, bar: document.querySelector('nav[aria-label="Plan pages"]').getBoundingClientRect().top } })()`)
+  if (shut.open || !shut.focused || shut.top < -0.5 || shut.bottom > shut.bar + 0.5) fails.push(`the click on the pinned summary of step 3 leaves it ${shut.open ? 'open' : 'closed'}, ${shut.focused ? '' : 'not '}focused, at ${shut.top} to ${shut.bottom} with the bar at ${shut.bar}`)
+  // Following Step 4 › opens step 4 and focuses its summary, with no history entry.
+  await js(`document.getElementById('step-3').open = true; document.getElementById('step-4').open = false; 0`)
+  await sleep(100)
+  const len = await js('history.length')
+  // focusOn: focus the element `sel` names and say whether there is one.
+  const focusOn = sel => js(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (e !== null) e.focus(); return e !== null })()`)
+  if (await focusOn('#step-3 .step-row a.next')) {
+    await enter()
+    await sleep(150)
+    const next = await js(`[document.getElementById('step-4').open, document.activeElement === document.querySelector('#step-4 > summary'), history.length]`)
+    if (!next[0] || !next[1] || next[2] !== len) fails.push(`Step 4 › leaves step 4 ${next[0] ? 'open' : 'closed'}, its summary ${next[1] ? '' : 'not '}focused, history.length ${len} to ${next[2]}`)
+  } else fails.push('step 3 has no Step 4 › link')
+  // Close closes step 3 and focuses its summary.
+  if (await focusOn('#step-3 .step-row button')) {
+    await enter()
+    await sleep(150)
+    const closedBy = await js(`[document.getElementById('step-3').open, document.activeElement === document.querySelector('#step-3 > summary')]`)
+    if (closedBy[0] || !closedBy[1]) fails.push(`Close leaves step 3 ${closedBy[0] ? 'open' : 'closed'}, its summary ${closedBy[1] ? '' : 'not '}focused`)
+  } else fails.push('step 3 has no Close button')
+  // At 320, from Step 4 › at the end of step 3 back to its summary by Shift+Tab: each control comes in from above, where
+  // only its scroll margin keeps it clear of the pinned summary, and the Tab order runs up the page.
+  await size(320, 844, true)
+  await go()
+  await js(`${toSteps}; ${openFrom3}; 0`)
+  await sleep(200)
+  const ready = await js(`(() => { const r = document.querySelector('#step-3 .step-row'); if (r === null) return false
+    scrollTo(0, r.getBoundingClientRect().bottom + scrollY - innerHeight + 100); r.querySelector('a.next').focus(); return true })()`)
+  if (!ready) fails.push('320: step 3 has no step row to start from')
+  let last = Infinity
+  let reached = !ready
+  for (let i = 0; i < 80 && !reached; i++) {
+    await backTab()
+    const f = await js(`(() => { const e = document.activeElement, s = document.querySelector('#step-3 > summary'), r = e.getBoundingClientRect()
+      return { head: e === s, inCard: document.getElementById('step-3').contains(e), what: e.localName + ' ' + (e.textContent || '').trim().slice(0, 30), top: r.top, docTop: r.top + scrollY, pin: s.getBoundingClientRect().bottom } })()`)
+    if (f.head) { reached = true; break }
+    if (!f.inCard) { fails.push(`320: Shift+Tab leaves step 3 for ${f.what}`); break }
+    if (f.top < f.pin - 0.5) fails.push(`320: Shift+Tab to ${f.what} puts its top at ${f.top}, above the bottom of the pinned summary, ${f.pin}`)
+    if (f.docTop > last + 0.5) fails.push(`320: Shift+Tab to ${f.what} goes down the page, to ${f.docTop} from ${last}`)
+    last = f.docTop
+  }
+  if (!reached) fails.push('320: Shift+Tab from Step 4 › never reaches the summary of step 3')
+  // At 1280 the bodies draw no fold summary, Code label or step row.
+  await size(1280, 844)
+  await go()
+  const wide = await js(`(() => { document.querySelectorAll('details.step').forEach(d => { d.open = true })
+    return [...document.querySelectorAll('details.codefold > summary, .sbody .code-lbl, .step-row')].filter(e => e.getClientRects().length > 0).map(e => e.closest('details.step').id + ' ' + e.localName + '.' + e.className) })()`)
+  if (wide.length > 0) fails.push(`1280 draws ${wide.join(', ')}`)
 } else fails.push(`unknown mode ${mode}`)
 
 end(fails.length > 0 ? 1 : 0, fails.join('\n'))
@@ -6551,13 +6689,14 @@ need([(b["type"], b["text"], b["fontSize"], b["borderTopLeftRadius"], hexof(b["b
      [("button", "Open all", "13px", "6px", "#687488", "#171a20"), ("button", "Close all", "13px", "6px", "#687488", "#171a20")], "the buttons %r" % R["buttons"])
 # Open all opens every step card and Close all closes them; no other fold changes, and each says so in #fold-status.
 before = R["before"]
-steps = [k for k in before if k.startswith("step-")]
+steps = [k for k in before if re.match(r"step-\d+$", k)]
 need(len(steps) == 4 and not any(before[k] for k in steps), "the folds before %r" % before)
-others = {k: v for k, v in before.items() if k not in steps}
+# The code folds inside the step cards, step-<n>-<part>-code, aren't other folds.
+others = {k: v for k, v in before.items() if not k.startswith("step-")}
 need(others == {"ticket": False, "design": True, "waves": True, "risks": True, "rest": False, "history": False}, "the other folds %r" % others)
 for click, isOpen, said in zip(R["clicks"], (True, False), ("Every step open", "Every step closed")):
     need(all(click["folds"][k] is isOpen for k in steps), "after %r the step cards are %r" % (said, click["folds"]))
-    need({k: v for k, v in click["folds"].items() if k not in steps} == others, "%r changed another fold: %r" % (said, click["folds"]))
+    need({k: v for k, v in click["folds"].items() if not k.startswith("step-")} == others, "%r changed another fold: %r" % (said, click["folds"]))
     need(click["said"] == said, "the status line reads %r, not %r" % (click["said"], said))
 print("ok")
 PY
@@ -6697,15 +6836,15 @@ const cards = [...document.querySelectorAll('details.step')].map(d => {
         pre: pre && { label: pre.getAttribute('aria-label'), role: pre.getAttribute('role'), tabindex: pre.getAttribute('tabindex'), text: pre.textContent },
         ...st(b, 'backgroundColor', 'borderTopLeftRadius') }
     }),
-    kv: q('div.kv > span.k').map(k => [tx(k), ic(k)]),
+    kv: q('div.kv > div.pair > span.k').map(k => [tx(k), ic(k)]),
     kvCols: body && body.querySelector('div.kv') && getComputedStyle(body.querySelector('div.kv')).gridTemplateColumns.split(' ')[0],
     files: q('ul.files > li').map(li => {
       const op = li.querySelector('span.op')
       return { op: op && [tx(op), getComputedStyle(op).color], path: tx(li.querySelector('span.fp')),
         counts: [...li.querySelectorAll('span.ea, span.ed')].map(c => [c.getAttribute('class'), tx(c), tx(c.querySelector('.sr-only')), getComputedStyle(c).color]) }
     }),
-    runs: q('div.run').map(r => ({ file: tx(r.querySelector(':scope > p.file')), bg: getComputedStyle(r).backgroundColor,
-      tests: [...r.querySelectorAll(':scope > p.name')].map(n => ({ text: tx(n), raw: n.textContent, links: [...n.querySelectorAll('a.tag')].map(a => [tx(a), a.getAttribute('href')]),
+    runs: q('div.run').map(r => ({ file: tx(r.querySelector(':scope > div.test > p.file')), bg: getComputedStyle(r).backgroundColor,
+      tests: [...r.querySelectorAll(':scope > div.test > p.name')].map(n => ({ text: tx(n), raw: n.textContent, links: [...n.querySelectorAll('a.tag')].map(a => [tx(a), a.getAttribute('href')]),
         before: getComputedStyle(n, '::before').content, ...st(n, 'fontWeight', 'fontSize', 'fontFamily', 'color'),
         why: n.nextElementSibling && n.nextElementSibling.matches('p.why') ? tx(n.nextElementSibling) : null })) })),
     finds: q('ul.finds > li').map(li => {
@@ -6739,7 +6878,7 @@ for n, blocks, meets, kv, files, tests, finds, commit in want:
     got = [[b["cls"], b["label"], b["icon"]] for b in c["blocks"]]
     need(got == blocks, "%s, blocks %r, want %r" % (name, got, blocks))
     for b in c["blocks"]:
-        if b["cls"] == "sec kv":
+        if b["cls"] in ("sec kv", "lbl code-lbl", "step-row"):
             continue
         need(b["role"] == "group" and b["named"], "%s: %r is not a group named by its label" % (name, b["label"]))
         # Why on #111b2a and Trade-offs on #241d10 (mockup.html:161-162), radius 8px, edged in the blue and amber borders
@@ -6809,26 +6948,26 @@ PY
   # lists; steps 1 and 2 build R3 and R2 but list no test file, so they show no Tests block.
   probe "$CARD_JS" > "$BATS_TEST_TMPDIR/p.json"
   probe_py "$BATS_TEST_TMPDIR/p.json" "$(cat <<'J'
-[[1, [["callout blue", "Why", "lightbulb"], ["callout amber", "Trade-offs and risks", "scale"], ["sec", "Meets", "target"],
-      ["sec", "Diff · app/report.py", "code"], ["sec kv", null, null], ["sec", "Review, round 1", "message-square"], ["sec", "Commit", "git-commit-horizontal"]],
+[[1, [["callout blue", "Why", "lightbulb"], ["callout amber", "Trade-offs and risks", "scale"], ["sec", "Meets", "target"], ["lbl code-lbl", null, null],
+      ["sec", "Diff · app/report.py", "code"], ["sec kv", null, null], ["sec", "Review, round 1", "message-square"], ["sec", "Commit", "git-commit-horizontal"], ["step-row", null, null]],
   [["R1 Export prints CSV · from AC1", "#req-1"], ["R3 An empty file still has a header · from AC1", "#req-3"]],
   [["Reuses", "link"], ["Files", "file"]],
   [["edit", "app/report.py", []], ["new", "app/export_cli.py", []], ["delete", "app/legacy_csv.py", [["+0 lines added", "lines added"], ["−12 lines removed", "lines removed"]]]],
   [], [["tag red", "important L1", "Ignored argument answered in round 2"]],
   "git add app/report.py app/export_cli.py app/legacy_csv.py\ngit commit -m \"Add the export command and delete the legacy CSV writer\""],
- [2, [["callout blue", "Why", "lightbulb"], ["callout amber", "Trade-offs and risks", "scale"], ["sec", "Meets", "target"], ["sec kv", null, null],
-      ["sec", "Review, round 1", "message-square"], ["sec", "Commit", "git-commit-horizontal"]],
+ [2, [["callout blue", "Why", "lightbulb"], ["callout amber", "Trade-offs and risks", "scale"], ["sec", "Meets", "target"], ["lbl code-lbl", null, null], ["sec kv", null, null],
+      ["sec", "Review, round 1", "message-square"], ["sec", "Commit", "git-commit-horizontal"], ["step-row", null, null]],
   [["R2 Fields are quoted · from AC2", "#req-2"]], [["Follows", "compass"], ["Files", "file"]], [["edit", "app/report.py", []]], [],
   [["tag red", "important T2", "Untested quote character answered in round 2"]],
   "git add app/report.py\ngit commit -m \"Quote export fields with csv.writer\""],
- [3, [["callout blue", "Why", "lightbulb"], ["sec", "Meets", "target"], ["sec kv", null, null], ["sec", "Tests", "flask-conical"],
-      ["sec", "Commit", "git-commit-horizontal"]],
+ [3, [["callout blue", "Why", "lightbulb"], ["sec", "Meets", "target"], ["lbl code-lbl", null, null], ["sec kv", null, null], ["sec", "Tests", "flask-conical"],
+      ["sec", "Commit", "git-commit-horizontal"], ["step-row", null, null]],
   [["R2 Fields are quoted · from AC2", "#req-2"], ["R3 An empty file still has a header · from AC1", "#req-3"]],
   [["Reuses", "link"], ["Files", "file"]], [["edit", "tests/test_report.py", []]],
   [["tests/test_report.py", [["test_export_quotes R2", [["R2", "#req-2"]], "Asserts A name with a comma and one with a quote each stay one column. Fails without the change: There is no export command."],
                              ["test_export_empty R3", [["R3", "#req-3"]], "Asserts An empty file exports only the header row. Fails without the change: There is no export command."]]]],
   [], "git add tests/test_report.py\ngit commit -m \"Test export quoting and the empty file\""],
- [4, [["callout blue", "Why", "lightbulb"], ["sec", "Meets", "target"], ["sec kv", null, null], ["sec", "Commit", "git-commit-horizontal"]],
+ [4, [["callout blue", "Why", "lightbulb"], ["sec", "Meets", "target"], ["lbl code-lbl", null, null], ["sec kv", null, null], ["sec", "Commit", "git-commit-horizontal"], ["step-row", null, null]],
   [["R4 Docs: add export to the commands in README.md. · the plan\u0027s own", "#req-4"]], [["Files", "file"]], [["edit", "README.md", []]], [], [],
   "git add README.md\ngit commit -m \"Name export in the README\""]]
 J
@@ -6846,23 +6985,23 @@ PY
   [ "$status" -eq 0 ]
   probe "$CARD_JS" > "$BATS_TEST_TMPDIR/p.json"
   probe_py "$BATS_TEST_TMPDIR/p.json" "$(cat <<'J'
-[[1, [["callout blue", "Why", "lightbulb"], ["sec", "Meets", "target"], ["sec", "Diff · web/ExportButton.tsx", "code"], ["sec", "Sketch", "code"],
-      ["sec kv", null, null], ["sec", "Tests", "flask-conical"], ["sec", "Commit", "git-commit-horizontal"]],
+[[1, [["callout blue", "Why", "lightbulb"], ["sec", "Meets", "target"], ["lbl code-lbl", null, null], ["sec", "Diff · web/ExportButton.tsx", "code"], ["sec", "Sketch", "code"],
+      ["sec kv", null, null], ["sec", "Tests", "flask-conical"], ["sec", "Commit", "git-commit-horizontal"], ["step-row", null, null]],
   [["R1 An export button · from AC1", "#req-1"]], [["Files", "file"]], [["new", "web/ExportButton.tsx", []], ["edit", "shared/export.ts", []]],
   [["web/ExportButton.test.tsx", [["the button starts an export R1", [["R1", "#req-1"]], "Asserts A click posts to the export api. Fails without the change: There is no button."]]]],
   [], "git add web/ExportButton.tsx shared/export.ts\ngit commit -m \"Add the export button\""],
- [2, [["callout blue", "Why", "lightbulb"], ["sec", "Meets", "target"], ["sec", "Sketch", "code"], ["sec kv", null, null], ["sec", "Tests", "flask-conical"],
-      ["sec", "Commit", "git-commit-horizontal"]],
+ [2, [["callout blue", "Why", "lightbulb"], ["sec", "Meets", "target"], ["lbl code-lbl", null, null], ["sec", "Sketch", "code"], ["sec kv", null, null], ["sec", "Tests", "flask-conical"],
+      ["sec", "Commit", "git-commit-horizontal"], ["step-row", null, null]],
   [["R1 An export button · from AC1", "#req-1"], ["R2 An export api · from AC1, AC2", "#req-2"]], [["Files", "file"]], [["renamed", "server/export.js", []]],
   [["web/ExportButton.test.tsx", [["the button starts an export R1", [["R1", "#req-1"]], "Asserts A click posts to the export api. Fails without the change: There is no button."]]]],
   [], "git add server/export.js\ngit commit -m \"Serve the export api\""],
- [3, [["callout blue", "Why", "lightbulb"], ["sec", "Meets", "target"], ["sec", "Sketch", "code"], ["sec kv", null, null], ["sec", "Tests", "flask-conical"],
-      ["sec", "Commit", "git-commit-horizontal"]],
+ [3, [["callout blue", "Why", "lightbulb"], ["sec", "Meets", "target"], ["lbl code-lbl", null, null], ["sec", "Sketch", "code"], ["sec kv", null, null], ["sec", "Tests", "flask-conical"],
+      ["sec", "Commit", "git-commit-horizontal"], ["step-row", null, null]],
   [["R3 A job queue · from AC2", "#req-3"]], [["Files", "file"]],
   [["new", "server/queries/jobs.js", []], ["delete", "app/old.py", [["+0 lines added", "lines added"], ["−12 lines removed", "lines removed"]]], ["delete", "assets/logo.png", []]],
   [["server/queries/jobs.test.js", [["a job is queued R3", [["R3", "#req-3"]], "Asserts The export is queued as one job. Fails without the change: There is no queue."]]]],
   [], "git add server/queries/jobs.js app/old.py assets/logo.png\ngit commit -m \"Queue the export jobs\""],
- [4, [["callout blue", "Why", "lightbulb"], ["sec", "Meets", "target"], ["sec kv", null, null], ["sec", "Commit", "git-commit-horizontal"]],
+ [4, [["callout blue", "Why", "lightbulb"], ["sec", "Meets", "target"], ["lbl code-lbl", null, null], ["sec kv", null, null], ["sec", "Commit", "git-commit-horizontal"], ["step-row", null, null]],
   [["R4 Docs · the plan\u0027s own", "#req-4"]], [["Files", "file"]], [["edit", "docs/export.md", []], [null, ".github/workflows/ci.yml", []]], [], [],
   "git add docs/export.md .github/workflows/ci.yml\ngit commit -m \"Document the export\""]]
 J
@@ -8340,6 +8479,39 @@ now() { python3 -c 'import time; print(time.time())'; }
 
 # took T0 LIMIT: fails, naming what took how long, unless less than LIMIT seconds have passed since T0.
 took() { python3 -c 'import sys, time; t = time.time() - float(sys.argv[1]); sys.exit(0 if t < float(sys.argv[2]) else "%s took %.2f s, not under %s s" % (sys.argv[3], t, sys.argv[2]))' "$@"; }
+
+@test "below 60rem a step card pins its summary folds its code and links its neighbours" {
+  needs_chrome
+  needs_node
+  use_showcase
+  render
+  [ "$status" -eq 0 ]
+  run live cards
+  echo "$output"
+  [ "$status" -eq 0 ]
+}
+
+# COLLAPSED_JS: Collapse all in the wide layout, then step 3 opened: whether its Diff, Sketch and Commit code each show.
+# checkVisibility, since Chrome gives a pre in a closed fold whose summary has no box a client rect all the same.
+COLLAPSED_JS=$(cat <<'JS'
+document.getElementById("collapse-all").click()
+document.getElementById("step-3").open = true
+return ["Diff", "Sketch", "Commit"].map(p => { const e = document.querySelector("pre[aria-label=\"" + p + ", step 3\"]"); return [p, e !== null && e.checkVisibility()] })
+JS
+)
+
+@test "in the wide layout Collapse all leaves each step code box shown" {
+  needs_chrome
+  needs_node
+  use_showcase
+  render
+  [ "$status" -eq 0 ]
+  # The code folds draw no summary while wide, so a fold Collapse all closed could not be opened again.
+  PROBE_SIZE=1280,844 probe "$COLLAPSED_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" <<'PY'
+need(R == [["Diff", True], ["Sketch", True], ["Commit", True]], "after Collapse all, the code of step 3 draws %r" % R)
+PY
+}
 
 @test "a plan with no Flow Contract Kind or criteria draws one waves band and one matrix band" {
   needs_chrome
