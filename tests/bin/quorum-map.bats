@@ -178,3 +178,28 @@ MD
   [ "$(qm tasks | cut -f1-3 | tr '\t\n' ' |')" = "1 merged meter|2 ready -|" ]
   [ "$(qm next-task)" = 2 ]
 }
+
+@test "tasks reads every task folder in one pass, not one quorum-state run per folder" {
+  cat > .tasks/map-billing/tasks.md <<'MD'
+# Tasks: Usage billing
+
+1. Count API calls per team at the gateway · tier: MEDIUM · blocked by: none · decisions: 02
+2. Bill each team's owner monthly · tier: HIGH · blocked by: 1 · decisions: 01, 02
+3. Email the invoice · tier: LOW · blocked by: 2 · decisions: none
+MD
+  # Many folders of other maps and none, one with the same task number, one with no frontmatter.
+  for i in $(seq 1 60); do mkdir -p ".tasks/other-$i"; printf -- '---\nslug: other-%s\nmap: shipping\nmap_task: 1\nstatus: MERGED\n---\n' "$i" > ".tasks/other-$i/state.md"; done
+  mkdir -p .tasks/loose; printf 'no frontmatter\nmap: billing\nmap_task: 3\n' > .tasks/loose/state.md
+  # Task 1 is MERGED, with quoted values; task 2 is building.
+  mkdir -p .tasks/meter .tasks/invoice
+  printf -- '---\nslug: meter\nmap: "billing"\nmap_task: "1"  \nstatus: MERGED # done\n---\n' > .tasks/meter/state.md
+  printf -- '---\nslug: invoice\nmap: billing\nmap_task: 2\nstatus: BUILDING\n---\n' > .tasks/invoice/state.md
+
+  # A copy of bin/ whose quorum-state logs each run, to count them.
+  local b="$BATS_TEST_TMPDIR/q/bin"; mkdir -p "$BATS_TEST_TMPDIR/q"; cp -R "$BIN" "$b"; cp -R "$BIN/../libexec" "$BATS_TEST_TMPDIR/q/libexec"; mv "$b/quorum-state" "$b/quorum-state.real"
+  printf '#!/usr/bin/env bash\necho run >> "%s/state-runs"\nexec "$(dirname "$0")/quorum-state.real" "$@"\n' "$BATS_TEST_TMPDIR" > "$b/quorum-state"; chmod +x "$b/quorum-state"
+
+  [ "$("$b/quorum-map" --map billing tasks | cut -f1-3 | tr '\t\n' ' |')" = "1 merged meter|2 BUILDING invoice|3 blocked -|" ]
+  # Only the unmerged started task (invoice) pays for quorum-branch's merge check, which reads its state itself.
+  [ "$(wc -l < "$BATS_TEST_TMPDIR/state-runs" | tr -d ' ')" -le 4 ]
+}
