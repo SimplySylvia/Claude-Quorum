@@ -892,8 +892,8 @@ page adds a browser history entry, so Back returns to the page before. A page wi
 stays pinned at the top while you scroll its body. Each card's Diff, Sketch and Commit are folds of their own, and
 it ends with links to the steps before and after. The criteria matrix is drawn as a card per requirement, with a
 `Step <n>` line per step that builds or enables it. The charts are not drawn: their text lists show as coloured
-cards. Each file in the tree takes two lines. Links, buttons and fold headers are at least 44 px, and text at least
-12 px.
+cards. Each file in the tree takes two lines, and its step chips a line of their own below when three or more steps
+name it. Links, buttons and fold headers are at least 44 px, and text at least 12 px.
 
 **Without scripts.** The page shows `This page needs scripts to draw the plan. Here is plan.md as text.` and then
 plan.md as plain text, wrapped to the window.
