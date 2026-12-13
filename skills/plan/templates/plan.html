@@ -113,7 +113,7 @@
 }
 * { box-sizing: border-box; }
 html { background: var(--bg-page); color: var(--fg-text); }
-body { margin: 0 auto; max-width: 90rem; padding: 1.5rem 1rem 3rem; font: 15px/1.6 -apple-system, system-ui, sans-serif; }
+body { margin: 0; padding: 1.5rem 1rem 3rem; font: 15px/1.6 -apple-system, system-ui, sans-serif; }
 h1 { font-size: 30px; line-height: 1.25; margin: 0 0 12px; }
 a { color: var(--fg-link); }
 code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.875rem; }
@@ -165,6 +165,8 @@ h2 > [data-icon] svg { width: 18px; height: 18px; vertical-align: -3px; }
 .callout li + li { margin-top: 4px; }
 .callout > :first-child { margin-top: 0; }
 .callout > :last-child { margin-bottom: 0; }
+/* The page spans the window, so prose keeps a readable line: no paragraph or list wider than 90ch. */
+.md p, .md ul, .md ol, .callout p { max-width: 90ch; }
 .card { background: var(--bg-card); border: 1px solid var(--border-control); border-radius: 8px; padding: 0.75rem 1rem; }
 /* The ticket card (mockup.html:180-190, :231-236, :338): the link floats at the top right, first in the DOM so Tab
    reaches it first. The summary is a flex box, so it narrows beside the float; the opened body starts below it and
@@ -408,12 +410,14 @@ th, td { border: 1px solid var(--border-control); padding: 0.25rem 0.5rem; text-
 .matrix th[scope="row"] { color: var(--fg-text); font-weight: 400; text-align: left; }
 /* The matrix (mockup.html:191-200): each step column 76px, its header's title and kinds (a kind a line, the comma
    between them for a screen reader) breaking inside a word only when a font draws one wider than the column, so no
-   font widens it; the Requirement column at least 8rem and a test name never broken inside a word, so a six-step plan
-   fits its column at 1440; a wider plan or a narrower screen scrolls the region. */
+   font widens it; the Requirement column at least 8rem, Verified by at least 14rem and a test name never broken inside
+   a word; a table wider than its column, such as a six-step plan's, scrolls the region. */
 .matrix tbody th[scope="row"] { min-width: 8rem; }
 .matrix td.cell { padding: 10px 4px; text-align: center; border-left: 1px solid var(--border-line); }
 .matrix td.cell.b { background: var(--tint); }
 .matrix td.chk { font-size: 13px; color: var(--fg-muted); }
+/* Verified by gets room for its test names: at least 14rem, its header and each cell. */
+.matrix th.vb, .matrix td.chk { min-width: 14rem; }
 .matrix td.chk a, .matrix td.chk span { display: block; font: 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: normal; }
 .matrix td.chk a { color: var(--fg-muted); }
 .matrix tfoot th, .matrix tfoot td { background: var(--bg-code); color: var(--fg-muted); font-size: 12px; font-weight: 400; text-align: center; border-bottom: 0; }
@@ -424,14 +428,14 @@ th, td { border: 1px solid var(--border-control); padding: 0.25rem 0.5rem; text-
 .pill.test { color: var(--fg-green); font-size: 11px; font-weight: 600; padding: 0 2px; }
 .pill.enables { color: var(--fg-muted); border: 1px dashed var(--border-dashed); padding: 0 8px; }
 .legend .pill.builds { background: var(--fg-link); }
-/* Decide and Top risks (mockup.html:89-101, :238, :279, :333-335, :344, :1157-1164): Decide an amber callout whose
-   heading and icons are amber, its gloss muted; Top risks a section with its count, over a plain callout. */
-#decide { margin: 32px 0 16px; }
-#decide > summary { margin: 0 0 8px; }
-#decide > summary h2 { font-size: 15px; color: var(--fg-amber); }
-#decide > summary h2 > [data-icon], #decide li > [data-icon] { color: var(--fg-amber); }
-#decide li > [data-icon] { margin-right: 6px; }
-#decide li > p, #risks li > p { margin: 0; }
+/* Ready to approve and Top risks (mockup.html:89-101, :238, :279, :333-335, :344, :1157-1164): Ready to approve an
+   amber callout first in main, under the header as the ticket card was, whose heading and icons are amber, its gloss
+   muted; Top risks a section with its count, over a plain callout. */
+#ready { margin: 0 0 16px; }
+#ready > h2 { margin: 0 0 8px; font-size: 15px; color: var(--fg-amber); }
+#ready > h2 > [data-icon], #ready li > [data-icon] { color: var(--fg-amber); }
+#ready li > [data-icon] { margin-right: 6px; }
+#ready li > p, #risks li > p { margin: 0; }
 #risks { margin: 32px 0 0; }
 #risks > summary { margin: 0 0 16px; }
 .section-list { margin: 0.5rem 0; padding-left: 1.25rem; }

@@ -1414,12 +1414,12 @@ want = ["Risk HIGH", "Scope 4 steps · 8 files: 3 new, 2 deleted", "Review round
         "2 of 3 criteria mapped, 1 left out", "1 open question · 1 checks change → Decide"]
 need(got == want, "pills %r, want %r" % (got, want))
 links = [[a.attrs.get("href") for a in li.els("a")] for li in items]
-need(links == [[], [], [], ["#criteria"], ["#decide"]], "pill links %r" % links)
-# The Checks changes list moved to Decide, whose lock line names the path.
+need(links == [[], [], [], ["#criteria"], ["#ready"]], "pill links %r" % links)
+# The Checks changes list moved to Ready to approve, whose lock line names the path.
 need(not [e for e in doc.all() if e.attrs.get("id") == "checks-label"], "the header still draws its Checks changes label")
 need([u for u in h.els("ul") if u.attrs.get("aria-labelledby")] == [], "the header still draws a Checks changes list")
-locks = [norm(li.text()) for li in byid("decide").els("li") if norm(li.text()).startswith("Checks changes:")]
-need(len(locks) == 1 and locks[0].startswith("Checks changes: approving unlocks .github/workflows/ci.yml for the build."), "Checks changes in Decide: %r" % locks)
+locks = [norm(li.text()) for li in byid("ready").els("li") if norm(li.text()).startswith("Checks changes:")]
+need(len(locks) == 1 and locks[0].startswith("Checks changes: approving unlocks .github/workflows/ci.yml for the build."), "Checks changes in Ready to approve: %r" % locks)
 need(not [e for e in h.all() if e.tag in ("h2", "h3", "h4")], "a heading other than the h1 in the header")
 PY
   rm "${T:?}/ticket.md"
@@ -1520,10 +1520,9 @@ PY
   [ "$status" -eq 0 ]
   dump_dom "$PAGE"
   dom_py "$DOM" <<'PY'
-plan = byid("plan")
 cards = steps()
 need([c.attrs["id"] for c in cards] == ["step-1", "step-2", "step-3", "step-4"], "cards: %r" % [c.attrs["id"] for c in cards])
-need(all(c.within(plan) and "open" not in c.attrs for c in cards), "a step card is open or outside The plan")
+need(all(c.within(byid("steps")) and "open" not in c.attrs for c in cards), "a step card is open or outside Steps")
 titles = ["1 Add the CSV route", "2 Use the writer", "3 Name the columns", "4 Document the route step-four-control"]
 waits = ["wave 1 · starts first · parallel with step 3 the report needs a route that answers with a file. backend 2 files",
          "wave 2 · after step 1 · parallel with step 4 the csv writer quotes commas. <pre><code>x = 1</code></pre> backend tests 5 files",
@@ -3668,16 +3667,17 @@ PY
   dump_dom "$PAGE"
   dom_py "$DOM" <<'PY'
 heads = [(e.tag, norm(e.text())) for e in doc.all() if e.tag in ("h1", "h2", "h3", "h4", "h5", "h6")]
-want = [("h1", "Export the report as CSV"), ("h2", "github · octo/app#12 Export the report as CSV"), ("h2", "The plan"), ("h3", "Design"), ("h3", "Build waves"),
+want = [("h1", "Export the report as CSV"), ("h2", "Ready to approve"), ("h2", "github · octo/app#12 Export the report as CSV"), ("h2", "The plan"),
+        ("h3", "Design"), ("h3", "Build waves"),
         ("h3", "Steps"), ("h3", "1 Add the CSV route"), ("h3", "2 Use the writer"), ("h3", "3 Name the columns"),
         ("h3", "4 Document the route step-four-control"), ("h2", "Ticket criteria → requirements → steps"),
-        ("h2", "What you need to decide"), ("h2", "Top risks 3"), ("h2", "The rest of the plan docs · accessibility · security · lessons · checks changes"),
+        ("h2", "Top risks 3"), ("h2", "The rest of the plan docs · accessibility · security · lessons · checks changes"),
         ("h3", "Docs"), ("h3", "Accessibility"), ("h3", "Security"), ("h3", "Lessons"), ("h3", "Checks changes"),
         ("h2", "Plan history 1 round of review"), ("h3", "Round 1"), ("h3", "Round 2"), ("h2", "File changes")]
 need(heads == want, "headings %r" % heads)
 # The sections themselves, in main in that order, then the file panel after main.
-order = [e.attrs.get("id") for e in MAIN.all() if e.attrs.get("id") in ("ticket", "plan", "steps", "criteria", "decide", "risks", "files", "rest", "history")]
-need(order == ["ticket", "plan", "steps", "criteria", "decide", "risks", "rest", "history"], "sections %r" % order)
+order = [e.attrs.get("id") for e in MAIN.all() if e.attrs.get("id") in ("ready", "ticket", "plan", "steps", "criteria", "decide", "risks", "files", "rest", "history")]
+need(order == ["ready", "ticket", "plan", "steps", "criteria", "risks", "rest", "history"], "sections %r" % order)
 files = byid("files-title")
 need(not files.within(MAIN) and [e for e in doc.all() if e is MAIN or e is files] == [MAIN, files], "the File changes heading isn't after main")
 design = byid("design")
@@ -3755,11 +3755,12 @@ want = [("AC1 The report downloads as a CSV file, with commas quoted. → R1, R2
         ("Plan The plan\u0027s own requirements · no ticket criterion asked for these", [("R4", "Encoding", ["", "", "", ""], "—")])]
 need(got == want, "criteria bands %r" % got)
 need(totals(t) == [["requirements this step builds", "1", "1", "1", "1", ""], ["tests this step adds", "0", "0", "0", "0", ""]], "totals %r" % totals(t))
-dec = byid("decide")
-need(dec.tag == "details" and dec.within(MAIN) and "open" in dec.attrs, "#decide is not an open details")
+dec = byid("ready")
+need(dec.tag == "section" and dec.within(MAIN), "#ready is not a section in main")
 need([norm(li.text()) for li in dec.els("li")] == ["Open question: Ship the route behind a flag? (recommended: yes, off by default)",
+     "Findings left: 2 important, 0 nits",
      "Checks changes: approving unlocks .github/workflows/ci.yml for the build. Checks files (CI, test and lint config) are locked during the build unless the approved plan names them."],
-     "decide %r" % norm(dec.text()))
+     "ready %r" % norm(dec.text()))
 risks = byid("risks")
 need(risks.tag == "details" and "open" in risks.attrs, "#risks is not an open details")
 items = [li for d in risks.elkids() if d.tag == "div" for o in d.elkids() if o.tag == "ol" for li in o.elkids()]
@@ -3817,7 +3818,8 @@ need(got == want, "no-ticket bands %r" % got)
 froms = [norm(s.text()) for s in MAIN.all("span") if s.attrs.get("class") == "from"]
 need(len(froms) == 4 and all(f == "· the plan's own" for f in froms), "no-ticket Meets lines %r" % froms)
 PY
-  # Nothing to show: no Decide, risks or the rest's sections, no rd.md and no ticket. Those sections aren't drawn.
+  # Nothing to show: no Decide, risks or the rest's sections, no rd.md and no ticket. Those sections aren't drawn, and
+  # Ready to approve, always drawn, still is.
   rm "${T:?}/rd.md"
   python3 - "$T/plan.md" <<'PY'
 import re, sys
@@ -3836,7 +3838,7 @@ PY
 ids = {e.attrs.get("id") for e in doc.all()}
 for gone in ("criteria", "decide", "risks", "rest"):
     need(gone not in ids, "#%s is drawn with nothing to show" % gone)
-for kept in ("plan", "file-panel", "history"):
+for kept in ("ready", "plan", "file-panel", "history"):
     need(kept in ids, "#%s is missing" % kept)
 nav = [a.attrs.get("href") for a in doc.all("a") if a.within(doc.els("nav")[0])]
 need(not [h for h in nav if h in ("#criteria", "#decide", "#risks", "#rest")], "the nav links a section that isn't drawn: %r" % nav)
@@ -3934,14 +3936,14 @@ folds = doc.els("details")
 need(all(d.elkids() and d.elkids()[0].tag == "summary" for d in folds), "a details without its summary first")
 state = {d.attrs.get("id"): "open" in d.attrs for d in folds}
 want = {"ticket": False, "design": True, "waves": True, "step-1": False, "step-2": False, "step-3": False, "step-4": False,
-        "decide": True, "risks": True, "rest": False, "history": False}
+        "risks": True, "rest": False, "history": False}
 need(state == want, "folds %r" % state)
 navs = doc.els("nav")
 need(len(navs) == 1 and navs[0].attrs.get("aria-label") == "Plan sections", "want one nav named Plan sections")
 nav = navs[0]
 hrefs = [a.attrs.get("href") for a in nav.els("a")]
-need(hrefs == ["#top", "#ticket", "#plan", "#design", "#waves", "#steps", "#step-1", "#step-2", "#step-3", "#step-4", "#criteria",
-               "#decide", "#risks", "#rest", "#history"], "nav links %r" % hrefs)
+need(hrefs == ["#top", "#ready", "#ticket", "#plan", "#design", "#waves", "#steps", "#step-1", "#step-2", "#step-3", "#step-4", "#criteria",
+               "#risks", "#rest", "#history"], "nav links %r" % hrefs)
 # A link's focus goes to its target's first child: a fold's summary, left in the Tab order (no tabindex on the
 # details), or a section's h2 (h3 for the steps) with tabindex -1; the header (#top) is focused itself, with tabindex -1.
 for h in hrefs:
@@ -3954,7 +3956,7 @@ for h in hrefs:
     else:
         need(f.tag == ("h3" if h == "#steps" else "h2") and f.attrs.get("tabindex") == "-1", "%s's heading is not focusable as a target" % h)
 texts = [norm(a.text()) for a in nav.els("a")]
-need(texts[6] == "1 Add the CSV route backend" and texts[2] == "The plan" and texts[0] == "Overview", "nav link texts %r" % texts)
+need(texts[7] == "1 Add the CSV route backend" and texts[3] == "The plan" and texts[1] == "Ready to approve" and texts[0] == "Overview", "nav link texts %r" % texts)
 need(norm(byid("step-1").elkids()[0].els("h3")[0].text()) == "1 Add the CSV route", "step 1's h3 reads %r" % norm(byid("step-1").elkids()[0].els("h3")[0].text()))
 buttons = nav.els("button")
 need([(b.attrs.get("type"), norm(b.text())) for b in buttons] == [("button", "Expand all"), ("button", "Collapse all")], "buttons")
@@ -4324,14 +4326,14 @@ if (mode === 'tab') {
   }
   await followEnter('#history')
   await until('#history', L('smoke: after following #history'))
-  // Following the skip link scrolls main, which opens with the ticket card, into view: no target holds main, so the
-  // Scrolled rule gives #ticket, the first link inside main.
+  // Following the skip link scrolls main, which opens with Ready to approve, into view: no target holds main, so the
+  // Scrolled rule gives #ready, the first link inside main.
   await js(`document.querySelector('a.skip').focus(); 0`)
   await enter()
   await settle()
-  if (await until('#ticket', L('smoke: after following the skip link to #main'))) {
+  if (await until('#ready', L('smoke: after following the skip link to #main'))) {
     const s = await scrolled()
-    if (s !== '#ticket') fails.push(L(`smoke: after following the skip link to #main, the Scrolled rule gives ${s}, not #ticket (${await where()})`))
+    if (s !== '#ready') fails.push(L(`smoke: after following the skip link to #main, the Scrolled rule gives ${s}, not #ready (${await where()})`))
   }
 } else if (mode === 'scroll') {
   // Every named region in main whose content is wider than it is the element that scrolls: nothing inside it scrolls
@@ -4517,13 +4519,16 @@ if (mode === 'tab') {
     const summaries = await js(`[...document.querySelectorAll('details.step > summary')].filter(s => qSeen.has(s)).length`)
     if (summaries === 0) fails.push('Tab reaches no step card summary')
     for (const c of await js('qClip')) fails.push(`the focus ring of ${c} is clipped`)
-    // Enter on the R<n> link of a criterion focuses its matrix row, whose ring the rounded table must not clip.
+    // Enter on the R<n> link of a criterion focuses its matrix row, whose ring the rounded table must not clip. A row
+    // wider than the matrix region, which then scrolls sideways (Verified by keeps its 14rem), can't show its whole
+    // ring there, so only that region may cut it.
     await js(`document.querySelector('.matrix .gmeta a').focus(); 0`)
     await enter()
     await sleep(100)
-    const row = await js(`(() => { const e = document.activeElement; return { tag: e.localName, id: e.id, outline: getComputedStyle(e).outlineStyle, clip: qClipOf(e) } })()`)
+    const row = await js(`(() => { const e = document.activeElement, reg = e.closest('.scroll')
+      return { tag: e.localName, id: e.id, outline: getComputedStyle(e).outlineStyle, clip: qClipOf(e), wide: reg !== null && e.getBoundingClientRect().width > reg.clientWidth } })()`)
     if (row.tag !== 'tr' || row.outline === 'none') fails.push(`Enter on the R link of a group row focuses ${row.tag}#${row.id} with outline ${row.outline}`)
-    else if (row.clip !== null) fails.push(`the focus ring of ${row.id} is clipped by ${row.clip}`)
+    else if (row.clip !== null && !(row.wide && row.clip === 'div.scroll')) fails.push(`the focus ring of ${row.id} is clipped by ${row.clip}`)
     const reach = await js(`qCtl.map(c => ({ name: c.textContent.trim(), seen: qSeen.has(c), outline: qSeen.get(c) ?? '', w: c.getBoundingClientRect().width, h: c.getBoundingClientRect().height }))`)
     // use_visuals_new_kinds' plan: its ten files in ten folders, of today's six kinds and tests and widgets.
     if (reach.length !== 29) fails.push(`want All and 8 kind chips, 10 folders and 10 step chips in the panel, found ${reach.length} controls`)
@@ -4657,9 +4662,10 @@ if (mode === 'tab') {
     else if (Math.abs(row.gap - 0.75 * r.rem) > 1) fails.push(`${row.name}: the gap is ${row.gap} px, not ${0.75 * r.rem} within 1 px`)
   }
 } else if (mode === 'probe') {
-  // ARG is a function body: run at 1440×1100 once the page has drawn, it returns the computed styles and DOM facts a
-  // case checks, printed here as JSON.
-  await size(1440, 1100)
+  // ARG is a function body: run at 1440×1100, or at PROBE_SIZE when set (such as 2560,1440), once the page has drawn,
+  // it returns the computed styles and DOM facts a case checks, printed here as JSON.
+  const [pw, ph] = (process.env.PROBE_SIZE || '1440,1100').split(',').map(Number)
+  await size(pw, ph)
   await go()
   console.log(JSON.stringify(await js(`(() => {\n${arg}\n})()`)))
 } else if (mode === 'noscript') {
@@ -4676,7 +4682,8 @@ JS
 live() { node --input-type=module -e "$CDP_JS" "$CHROME" "$BATS_TEST_TMPDIR/cdp-profile-$1${2:+-$2}" "file://$PAGE" "$@" 3>&-; }
 
 # probe JS: CDP_JS's probe mode on $PAGE, printing as JSON what the function body JS returns. Each call gets a new
-# profile, so a killed Chrome's DevToolsActivePort is never read again.
+# profile, so a killed Chrome's DevToolsActivePort is never read again. PROBE_SIZE, when set (such as 2560,1440), is
+# the window size in place of 1440×1100.
 probe() { node --input-type=module -e "$CDP_JS" "$CHROME" "$(mktemp -d "$BATS_TEST_TMPDIR/cdp-probe.XXXXXX")" "file://$PAGE" probe "$1" 3>&-; }
 
 # noscript_probe JS: as probe, in CDP_JS's noscript mode: 390×844, mobile, with the page's scripts disabled.
@@ -4767,7 +4774,8 @@ else:
 ps = R["pills"]
 need(ps is not None, "no ul.pills named Plan summary in the header")
 need([p["text"] for p in ps] == texts, "pills %r, want %r" % ([p["text"] for p in ps], texts))
-# Risk, Scope and Review, then the coverage pill with a ticket, then the Decide pill (each case here has a question).
+# Risk, Scope and Review, then the coverage pill with a ticket, then the pill to Ready to approve (each case here has a
+# question).
 coverage = any("criteria mapped" in t for t in texts)
 icons = ["shield", "layers", "eye"] + (["circle-check"] if coverage else []) + ["circle-question-mark"]
 need([p["icon"] for p in ps] == icons, "icons %r, want %r" % ([p["icon"] for p in ps], icons))
@@ -4783,7 +4791,7 @@ for p in ps:
     need(p["b"] is not None and p["b"]["fontWeight"] == "600", "%s: no 600 value %r" % (p["text"], p["b"]))
 need([p["text"] for p in ps if p["warn"]] == warns, "warn pills %r, want %r" % ([p["text"] for p in ps if p["warn"]], warns))
 hrefs = [p["href"] for p in ps]
-need(hrefs == [None, None, None] + (["#criteria"] if coverage else []) + ["#decide"], "pill links %r" % hrefs)
+need(hrefs == [None, None, None] + (["#criteria"] if coverage else []) + ["#ready"], "pill links %r" % hrefs)
 # The risk word: as written, in its tier's colour (mockup.html:88), or the plain #e6e8eb with no tier class.
 rb = ps[0]["b"]
 want = {"#8fe39a": "risk-low", "#f2cc8f": "risk-medium", "#ff8a80": "risk-high", None: None}[risk]
@@ -4956,12 +4964,12 @@ PY
   probe "$APPROACH_JS" > "$BATS_TEST_TMPDIR/p.json"
   probe_py "$BATS_TEST_TMPDIR/p.json" "Research's recommendation, the standard library's csv.writer. The export command replaces the unquoted writer in app/legacy_csv.py, then quotes every field; the tests and the README follow." <<< "$APPROACH_CHECK"
   # The section spacing (mockup.html:89, :221, :256, :283): The plan 32px under the header, its h2 16px above its
-  # callout; Design 32px below, Build waves right under it; the matrix, Decide, Top risks, the rest and the history
-  # each 32px below what comes before.
+  # callout; Design 32px below, Build waves right under it; the matrix, Top risks, the rest and the history each 32px
+  # below what comes before. Ready to approve, first in main, sits right under the header.
   probe "$SPACING_JS" > "$BATS_TEST_TMPDIR/p.json"
   probe_py "$BATS_TEST_TMPDIR/p.json" <<'PY'
 need(R["callout"] == "callout plain" and R["h2ToCallout"] == 16, "The plan h2 to its callout %r" % R)
-need(R["margins"] == {"plan": "32px", "design": "32px", "waves": "0px", "criteria": "32px", "decide": "32px", "risks": "32px", "rest": "32px", "history": "32px"}, "section margins %r" % R["margins"])
+need(R["margins"] == {"ready": "0px", "plan": "32px", "design": "32px", "waves": "0px", "criteria": "32px", "risks": "32px", "rest": "32px", "history": "32px"}, "section margins %r" % R["margins"])
 need(all(g is not None and g >= 32 for g in R["above"].values()), "space above each section %r" % R["above"])
 print("ok")
 PY
@@ -4979,8 +4987,8 @@ const g = id => document.getElementById(id)
 const h2 = document.querySelector('#plan > h2'), call = h2 && h2.nextElementSibling
 const gap = (a, b) => Math.round(b.getBoundingClientRect().top - a.getBoundingClientRect().bottom)
 return { callout: call && call.className, h2ToCallout: call && gap(h2, call),
-  margins: Object.fromEntries(['plan', 'design', 'waves', 'criteria', 'decide', 'risks', 'rest', 'history'].map(id => [id, g(id) && getComputedStyle(g(id)).marginTop])),
-  above: Object.fromEntries(['criteria', 'decide', 'risks', 'rest', 'history'].map(id => { const e = g(id), p = e && e.previousElementSibling; return [id, e && p && gap(p, e)] })) }
+  margins: Object.fromEntries(['ready', 'plan', 'design', 'waves', 'criteria', 'risks', 'rest', 'history'].map(id => [id, g(id) && getComputedStyle(g(id)).marginTop])),
+  above: Object.fromEntries(['criteria', 'risks', 'rest', 'history'].map(id => { const e = g(id), p = e && e.previousElementSibling; return [id, e && p && gap(p, e)] })) }
 JS
 )
 
@@ -5231,18 +5239,18 @@ PY
   render
   [ "$status" -eq 0 ]
   probe "$NAV_JS" > "$BATS_TEST_TMPDIR/p.json"
-  probe_py "$BATS_TEST_TMPDIR/p.json" '[["Why", [["#top", "Overview", "house"], ["#ticket", "Ticket", "ticket"]]],
+  probe_py "$BATS_TEST_TMPDIR/p.json" '[["Why", [["#top", "Overview", "house"], ["#ready", "Ready to approve", "circle-question-mark"], ["#ticket", "Ticket", "ticket"]]],
     ["Plan", [["#plan", "The plan", "map"], ["#design", "Design", "layers"], ["#waves", "Build waves", "git-branch"],
       ["#steps", "Steps", "list-checks"], ["#criteria", "Criteria → steps", "grid-3x3"]]],
-    ["Review", [["#decide", "Decide", "circle-question-mark"], ["#risks", "Top risks", "triangle-alert"]]],
+    ["Review", [["#risks", "Top risks", "triangle-alert"]]],
     ["Detail", [["#rest", "The rest of the plan", "file-text"], ["#history", "Plan history", "history"]]],
     ["Kinds of work", [["backend", "server", "#56b6c2"], ["tests", "flask-conical", "#7ee787"], ["docs", "book", "#9aa4ae"]]]]' \
     '[["#step-1", "1", "kn k-s3", "#56b6c2", "Replace the legacy writer with an export command", [["kind k-s3", "server", "backend"]]],
       ["#step-2", "2", "kn k-s3", "#56b6c2", "Quote every field", [["kind k-s3", "server", "backend"]]],
       ["#step-3", "3", "kn k-s4", "#7ee787", "Tests for quoting and the empty file", [["kind k-s4", "flask-conical", "tests"]]],
       ["#step-4", "4", "kn k-s9", "#9aa4ae", "The README names export", [["kind k-s9", "book", "docs"]]]]' <<< "$NAV_CHECK"
-  # The visuals fixture: a two-kind step numbered in its first kind with both icons; no Decide or Top risks, so no
-  # Review group, and six kinds.
+  # The visuals fixture: a two-kind step numbered in its first kind with both icons; no Top risks, so no Review group,
+  # and six kinds.
   use_visuals
   render
   [ "$status" -eq 0 ]
@@ -5256,7 +5264,7 @@ s1 = R["sub"][0]
 need((s1["kn"], s1["knCls"], [x[:3] for x in s1["kinds"]]) == ("1", "kn k-s1", [["kind k-s1", "monitor", "frontend"], ["kind k-s3", "server", "backend"]]), "step 1 %r" % s1)
 print("ok")
 PY
-  # render-plan with no ticket: Why holds Overview alone.
+  # render-plan with no ticket: Why holds Overview and Ready to approve.
   SLUG=report-csv T="$WORK/.tasks/report-csv" PAGE="$WORK/.tasks/report-csv/plan.html"
   rm "$T/ticket.md"
   render
@@ -5264,7 +5272,7 @@ PY
   probe "$NAV_JS" > "$BATS_TEST_TMPDIR/p.json"
   probe_py "$BATS_TEST_TMPDIR/p.json" <<'PY'
 g = R["groups"][0]
-need((g["text"], [l[:3] for l in g["links"]]) == ("Why", [["#top", "Overview", "house"]]), "Why with no ticket %r" % g)
+need((g["text"], [l[:3] for l in g["links"]]) == ("Why", [["#top", "Overview", "house"], ["#ready", "Ready to approve", "circle-question-mark"]]), "Why with no ticket %r" % g)
 need(not [l for x in R["groups"] if x["links"] for l in x["links"] if l[0] == "#ticket"], "a Ticket link with no ticket")
 print("ok")
 PY
@@ -6247,10 +6255,10 @@ PY
   [ "$status" -eq 0 ]
   probe "$STEPS_JS" > "$BATS_TEST_TMPDIR/p.json"
   probe_py "$BATS_TEST_TMPDIR/p.json" <<'PY'
-# The section: in #plan after the Build waves fold, its heading, count and buttons first, then a card per step.
+# The section: in main after The plan, its heading, count and buttons first, then a card per step.
 sec = R["section"]
 need(sec is not None, "no section#steps")
-need((sec["parent"], sec["after"]) == ("plan", "waves"), "section#steps sits in #%s after #%s" % (sec["parent"], sec["after"]))
+need((sec["parent"], sec["after"]) == ("main", "plan"), "section#steps sits in #%s after #%s" % (sec["parent"], sec["after"]))
 need(sec["kids"] == ["h3#steps-title", "span.count", "button", "button"] + ["details#step-%d.step %s" % (n, k) for n, k in
      ((1, "k-s3"), (2, "k-s3"), (3, "k-s4"), (4, "k-s9"))], "section#steps holds %r" % sec["kids"])
 # The heading `Steps` with the list-checks icon, 600 15px, and the count in the muted 14px (mockup.html:140-141, :1119).
@@ -6266,7 +6274,7 @@ before = R["before"]
 steps = [k for k in before if k.startswith("step-")]
 need(len(steps) == 4 and not any(before[k] for k in steps), "the folds before %r" % before)
 others = {k: v for k, v in before.items() if k not in steps}
-need(others == {"ticket": False, "design": True, "waves": True, "decide": True, "risks": True, "rest": False, "history": False}, "the other folds %r" % others)
+need(others == {"ticket": False, "design": True, "waves": True, "risks": True, "rest": False, "history": False}, "the other folds %r" % others)
 for click, isOpen, said in zip(R["clicks"], (True, False), ("Every step open", "Every step closed")):
     need(all(click["folds"][k] is isOpen for k in steps), "after %r the step cards are %r" % (said, click["folds"]))
     need({k: v for k, v in click["folds"].items() if k not in steps} == others, "%r changed another fold: %r" % (said, click["folds"]))
@@ -6842,15 +6850,15 @@ PY
 J
 )" <<< "$MATRIX_CHECK"
   # The demo's four steps and the showcase's six (mockup.html:191-200): each step column at most 90px, the Requirement
-  # column at least 200px for four steps and its 8rem minimum (128px) for six, no test name broken inside a word, and
-  # every link in a group row or Verified by underlined, and no step header wider than its 76px column at the table's
-  # narrowest, whatever the font, since a header's title and kinds break anywhere. At 1440 the showcase's table fits
-  # its named region with no sideways scroll, every Verified by name in view, with room to spare at its narrowest.
+  # column at least its 8rem minimum (128px), no test name broken inside a word, and every link in a group row or
+  # Verified by underlined, and no step header wider than its 76px column at the table's narrowest, whatever the font,
+  # since a header's title and kinds break anywhere. At 1440 the showcase's table, its Verified by column 14rem, is
+  # wider than its named region, which scrolls sideways inside itself with no page-wide horizontal scroll.
   use_demo
   render
   [ "$status" -eq 0 ]
   probe "$MATRIX_FIT_JS" > "$BATS_TEST_TMPDIR/p.json"
-  probe_py "$BATS_TEST_TMPDIR/p.json" 4 200 <<< "$MATRIX_FIT_CHECK"
+  probe_py "$BATS_TEST_TMPDIR/p.json" 4 128 <<< "$MATRIX_FIT_CHECK"
   use_showcase
   render
   [ "$status" -eq 0 ]
@@ -6858,17 +6866,10 @@ J
   probe_py "$BATS_TEST_TMPDIR/p.json" 6 128 <<< "$MATRIX_FIT_CHECK"
   probe_py "$BATS_TEST_TMPDIR/p.json" <<'PY'
 need((R["region"]["role"], R["region"]["labelledby"]) == ("region", "criteria-caption"), "the showcase matrix region %r" % R["region"])
-# The parts of the table that never break (each pill, as `pills never break inside a word`; the Req chip; a Verified
-# by name, in monospace) are the only widths the host's fonts still set. A classic scrollbar beside the page, as on a
-# Linux runner, takes 15px from the region: 757px, not macOS's 772px. The table's narrowest is 704px on macOS, and 722px
-# in the worst case, a classic scrollbar with the matrix in Verdana and Courier New, wider than a Linux runner's DejaVu
-# (35px to spare; 758px, overflowing, before the step cells' side padding went from 7px to 4px), so no sideways scroll
-# on any of them. At least 8px to spare leaves room for a wider font while a
-# layout regression, such as the Requirement column's minimum raised to 11rem (48px more), fails it.
-need(R["overflow"] == 0, "the showcase matrix overflows its %r px region by %r px" % (R["regionWidth"], R["overflow"]))
-need(R["regionWidth"] - R["tableMin"] >= 8, "the showcase matrix at its narrowest is %r px of its %r px region, under 8px to spare" % (R["tableMin"], R["regionWidth"]))
-W = R["worst"]
-need(W["regionWidth"] - W["tableMin"] >= 8, "with a classic scrollbar and Verdana, the showcase matrix at its narrowest is %r px of its %r px region, under 8px to spare" % (W["tableMin"], W["regionWidth"]))
+# Verified by at 14rem makes the six-step table wider than its region at 1440 (rd.md requirement 7 over the fit): the
+# region scrolls sideways inside itself, and the page itself has no horizontal scroll.
+need(R["overflow"] > 0, "the showcase matrix fits its %r px region; this case expects the 14rem Verified by column to overflow it" % R["regionWidth"])
+need(R["page"] <= 0, "the page scrolls sideways by %r px" % R["page"])
 print("ok")
 PY
   # A step whose cut title is one word, wider than the column in any font, so only the title breaking inside a word
@@ -6885,8 +6886,8 @@ PY
 
 # MATRIX_FIT_JS: the matrix's step column widths and Requirement column width at 1440, the words of each Verified by
 # name drawn across two lines, each group row and Verified by link's text decoration, each step column's width at the
-# table's narrowest with the pills set aside, the table's width at its narrowest, and its region and how far the table
-# overflows it.
+# table's narrowest with the pills set aside, its region and how far the table overflows it, and how far the page
+# scrolls sideways.
 MATRIX_FIT_JS=$(cat <<'JS'
 const t = document.querySelector('table.matrix'), reg = t.parentElement
 const ths = [...t.querySelectorAll('thead th')]
@@ -6907,8 +6908,8 @@ const broken = [...t.querySelectorAll('td.chk a, td.chk span')].flatMap(e => {
 return { steps: ths.filter(th => th.classList.contains('sc')).map(th => th.getBoundingClientRect().width),
   requirement: ths[1].getBoundingClientRect().width, requirementText: ths[1].textContent.trim(), broken,
   links: [...t.querySelectorAll('.gmeta a, td.chk a')].map(a => getComputedStyle(a).textDecorationLine),
-  regionWidth: reg.clientWidth, overflow: reg.scrollWidth - reg.clientWidth, headers: headers(), tableMin: narrowest(),
-  worst: worst(),
+  regionWidth: reg.clientWidth, overflow: reg.scrollWidth - reg.clientWidth, headers: headers(),
+  page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
   region: { role: reg.getAttribute('role'), labelledby: reg.getAttribute('aria-labelledby') } }
 // Each step column at the narrowest the table can be with its pills set aside, so the step headers alone set it:
 // measured with width min-content and the pills hidden for a moment.
@@ -6920,27 +6921,6 @@ function headers() {
   pills.forEach(p => p.style.removeProperty('display'))
   t.style.width = was
   return w
-}
-// The width of the table at the narrowest it can be, pills and all.
-function narrowest() {
-  const was = t.style.width
-  t.style.width = 'min-content'
-  const w = t.getBoundingClientRect().width
-  t.style.width = was
-  return w
-}
-// The region width and the narrowest table on a host that draws a classic 15px scrollbar beside the page, as Linux,
-// Windows and macOS with scroll bars always shown do, with the matrix in Verdana and Courier New, wider than the
-// DejaVu of a Linux runner: a constructed sheet, which the CSP of the page allows, set for the measure and taken off.
-function worst() {
-  const sheet = new CSSStyleSheet()
-  sheet.replaceSync(`::-webkit-scrollbar { width: 15px; height: 15px; } ::-webkit-scrollbar-thumb { background: gray; }
-    .matrix, .matrix * { font-family: Verdana !important; }
-    .matrix thead th.sc a, .matrix .acl, .matrix td.chk a, .matrix td.chk span { font-family: "Courier New" !important; }`)
-  document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet]
-  const out = { regionWidth: reg.clientWidth, tableMin: narrowest() }
-  document.adoptedStyleSheets = document.adoptedStyleSheets.filter(x => x !== sheet)
-  return out
 }
 JS
 )
@@ -6957,6 +6937,41 @@ need(R["links"] and all(d == "underline" for d in R["links"]), "matrix links wit
 print("ok")
 PY
 )
+
+# VERIFIED_JS: the Verified by header's text and width, and each piece of a Verified by name between spaces and
+# slashes that the browser draws across more than one line.
+VERIFIED_JS=$(cat <<'JS'
+const th = document.querySelector("table.matrix thead tr:first-child th:last-child")
+const broken = [...document.querySelectorAll("table.matrix td.chk a, table.matrix td.chk span")].flatMap(e => {
+  const node = e.firstChild
+  if (node === null || node.nodeType !== 3) return []
+  return [...node.data.matchAll(/[^ \/]+/g)].filter(m => {
+    const r = document.createRange()
+    r.setStart(node, m.index)
+    r.setEnd(node, m.index + m[0].length)
+    return r.getClientRects().length > 1
+  }).map(m => m[0])
+})
+return { text: th && th.textContent.trim(), width: th && th.getBoundingClientRect().width, names: document.querySelectorAll("table.matrix td.chk a, table.matrix td.chk span").length, broken }
+JS
+)
+
+@test "the Verified by column is at least 14rem and its test names never break inside a word" {
+  needs_chrome
+  needs_node
+  use_showcase
+  render
+  [ "$status" -eq 0 ]
+  for size in 1280,800 1440,1100; do
+    PROBE_SIZE=$size probe "$VERIFIED_JS" > "$BATS_TEST_TMPDIR/p.json"
+    probe_py "$BATS_TEST_TMPDIR/p.json" "$size" <<'PY'
+need(R["text"] == "Verified by", "%s: the last header is %r" % (sys.argv[2], R["text"]))
+need(R["width"] >= 224, "%s: the Verified by column is %r px, under 14rem" % (sys.argv[2], R["width"]))
+need(R["names"] > 0 and R["broken"] == [], "%s: of %r test names, broken inside a word: %r" % (sys.argv[2], R["names"], R["broken"]))
+print("ok")
+PY
+  done
+}
 
 @test "a followed requirement or criterion link focuses its target" {
   needs_chrome
@@ -6979,16 +6994,15 @@ JS
   [ "$(cat "$BATS_TEST_TMPDIR/p.json")" = '["req-2","req-3","ac-1",true]' ]
 }
 
-# DECIDE_JS: Decide's fold and callout, its heading, and each li: its lead, lock icon, code, links and gloss; and
+# DECIDE_JS: the Ready to approve callout, its heading, and each li: its lead, lock icon, code, links and gloss; and
 # whether the header still draws a Checks changes list.
 DECIDE_JS="$PROBE_JS"$'\n'$(cat <<'JS'
-const d = document.getElementById("decide")
-const sum = d && d.querySelector(":scope > summary")
-const h2 = sum && sum.querySelector(":scope > h2")
+const d = document.getElementById("ready")
+const h2 = d && d.querySelector(":scope > h2")
 const ic = h2 && h2.querySelector(":scope > [data-icon]")
 const ul = d && d.querySelector(":scope > ul")
 return {
-  decide: d && { tag: d.localName, open: d.open, cls: d.getAttribute("class"), inMain: d.parentElement.id === "main", sumFirst: d.firstElementChild === sum,
+  decide: d && { tag: d.localName, cls: d.getAttribute("class"), inMain: d.parentElement.id === "main", h2First: d.firstElementChild === h2,
     ...st(d, "backgroundColor", "borderTopColor", "borderTopWidth", "borderTopStyle", "borderTopLeftRadius", "paddingTop", "paddingLeft", "marginTop") },
   h2: h2 && { text: tx(h2), icon: ic && ic.getAttribute("data-icon"), iconFirst: h2.firstElementChild === ic, iconColor: ic && getComputedStyle(ic).color, ...st(h2, "color", "fontSize", "fontWeight") },
   rows: ul && [...ul.children].map(li => {
@@ -7008,15 +7022,15 @@ JS
 DECIDE_CHECK=$(cat <<'PY'
 rows = json.loads(sys.argv[2])
 d = R["decide"]
-need(d is not None and (d["tag"], d["open"], d["inMain"], d["sumFirst"]) == ("details", True, True, True), "no open details#decide in main led by its summary: %r" % d)
+need(d is not None and (d["tag"], d["inMain"], d["h2First"]) == ("section", True, True), "no section#ready in main led by its h2: %r" % d)
 # The amber callout (mockup.html:94-95, :335): #241d10 behind, edged 1px in #92712c for the mockup #6b5320 (rd.md
-# requirement 17), radius 10px, padded 16px 20px, 32px above.
+# requirement 17), radius 10px, padded 16px 20px, first in main with no space above.
 need(set((d["cls"] or "").split()) == {"callout", "amber"}, "decide class %r" % d["cls"])
 need((hexof(d["backgroundColor"]), hexof(d["borderTopColor"]), d["borderTopWidth"], d["borderTopStyle"]) == ("#241d10", "#92712c", "1px", "solid"), "decide colours %r" % d)
-need((d["borderTopLeftRadius"], d["paddingTop"], d["paddingLeft"], d["marginTop"]) == ("10px", "16px", "20px", "32px"), "decide box %r" % d)
+need((d["borderTopLeftRadius"], d["paddingTop"], d["paddingLeft"], d["marginTop"]) == ("10px", "16px", "20px", "0px"), "decide box %r" % d)
 # The heading: the circle-question-mark icon then the title, 15px 600 in #f2cc8f, the icon too (mockup.html:98-99, :334).
 h = R["h2"]
-need(h is not None and h["text"] == "What you need to decide" and h["icon"] == "circle-question-mark" and h["iconFirst"], "decide heading %r" % h)
+need(h is not None and h["text"] == "Ready to approve" and h["icon"] == "circle-question-mark" and h["iconFirst"], "decide heading %r" % h)
 need((hexof(h["color"]), hexof(h["iconColor"]), h["fontSize"], h["fontWeight"]) == ("#f2cc8f", "#f2cc8f", "15px", "600"), "decide heading style %r" % h)
 got = R["rows"]
 need(got is not None and len(got) == len(rows), "decide rows %r, want %d" % (got and [g["text"] for g in got], len(rows)))
@@ -7027,11 +7041,11 @@ for g, (text, code, links) in zip(got, rows):
     need(hexof(g["color"]) == "#e6e8eb", "%s: colour %r" % (text, g["color"]))
     need(g["code"] == code and g["links"] == links, "%s: code %r links %r" % (text, g["code"], g["links"]))
     s = g["strong"]
-    lead = "Checks changes:" if text.startswith("Checks changes:") else "Open question:"
+    lead = "Checks changes:" if text.startswith("Checks changes:") else "Findings left:" if text.startswith("Findings left:") else "Open question:"
     need(s is not None and s["text"] == lead and int(s["fontWeight"]) >= 600, "%s: lead %r" % (text, s))
-    if lead == "Open question:":
-        need(g["lock"] is None, "%s: an open question with an icon %r" % (text, g["lock"]))
-        need(g["gloss"] is None, "%s: an open question with the gloss" % text)
+    if lead != "Checks changes:":
+        need(g["lock"] is None, "%s: a line with an icon %r" % (text, g["lock"]))
+        need(g["gloss"] is None, "%s: a line with the gloss" % text)
         continue
     # A checks change: led by the hidden lock icon in #f2cc8f (mockup.html:344), the first such row ending with the
     # muted 13.5px gloss (mockup.html:279, :1160).
@@ -7051,11 +7065,13 @@ PY
   needs_chrome
   needs_node
   gloss="Checks files (CI, test and lint config) are locked during the build unless the approved plan names them."
-  # render-plan: no step lists .github/workflows/ci.yml, so the line unlocks it for the build.
+  # render-plan: no step lists .github/workflows/ci.yml, so the line unlocks it for the build. Its last round keeps two
+  # important findings.
   render
   [ "$status" -eq 0 ]
   probe "$DECIDE_JS" > "$BATS_TEST_TMPDIR/p.json"
   probe_py "$BATS_TEST_TMPDIR/p.json" "[[\"Open question: Ship the route behind a flag? (recommended: yes, off by default)\", [], []],
+    [\"Findings left: 2 important, 0 nits\", [], []],
     [\"Checks changes: approving unlocks .github/workflows/ci.yml for the build. $gloss\", [\".github/workflows/ci.yml\"], []]]" <<< "$DECIDE_CHECK"
   # A copy whose step 3 Files list holds the path: the line ends `for step 3.`, linking to the step.
   python3 - "$FIX/plan.md" > "$T/plan.md" <<'PY'
@@ -7069,9 +7085,10 @@ PY
   [ "$status" -eq 0 ]
   probe "$DECIDE_JS" > "$BATS_TEST_TMPDIR/p.json"
   probe_py "$BATS_TEST_TMPDIR/p.json" "[[\"Open question: Ship the route behind a flag? (recommended: yes, off by default)\", [], []],
+    [\"Findings left: 2 important, 0 nits\", [], []],
     [\"Checks changes: approving unlocks .github/workflows/ci.yml for step 3. $gloss\", [\".github/workflows/ci.yml\"], [[\"#step-3\", \"step 3\"]]]]" <<< "$DECIDE_CHECK"
-  # No open question and two Checks changes bullets, one with no code span: Decide is still drawn, the second line's
-  # path as text with no gloss.
+  # No open question and two Checks changes bullets, one with no code span: the callout lists them after the findings,
+  # the second line's path as text with no gloss.
   python3 - "$FIX/plan.md" > "$T/plan.md" <<'PY'
 import sys
 text = open(sys.argv[1], encoding="utf-8").read()
@@ -7084,14 +7101,108 @@ PY
   render
   [ "$status" -eq 0 ]
   probe "$DECIDE_JS" > "$BATS_TEST_TMPDIR/p.json"
-  probe_py "$BATS_TEST_TMPDIR/p.json" "[[\"Checks changes: approving unlocks .github/workflows/ci.yml for the build. $gloss\", [\".github/workflows/ci.yml\"], []],
+  probe_py "$BATS_TEST_TMPDIR/p.json" "[[\"Findings left: 2 important, 0 nits\", [], []],
+    [\"Checks changes: approving unlocks .github/workflows/ci.yml for the build. $gloss\", [\".github/workflows/ci.yml\"], []],
     [\"Checks changes: approving unlocks lint.toml for the build.\", [], []]]" <<< "$DECIDE_CHECK"
-  # The demo: one open question with a code span, and no Checks changes.
+  # The demo: one open question with a code span, two important findings, and no Checks changes.
   use_demo
   render
   [ "$status" -eq 0 ]
   probe "$DECIDE_JS" > "$BATS_TEST_TMPDIR/p.json"
-  probe_py "$BATS_TEST_TMPDIR/p.json" "[[\"Open question: Should export print to stdout or take an --out FILE? (recommended: stdout, so it pipes like summary)\", [\"export\", \"--out FILE\", \"summary\"], []]]" <<< "$DECIDE_CHECK"
+  probe_py "$BATS_TEST_TMPDIR/p.json" "[[\"Open question: Should export print to stdout or take an --out FILE? (recommended: stdout, so it pipes like summary)\", [\"export\", \"--out FILE\", \"summary\"], []],
+    [\"Findings left: 2 important, 0 nits\", [], []]]" <<< "$DECIDE_CHECK"
+}
+
+# READY_JS: main's first child, the places of #ready and #plan among main's children, the callout's tag and heading,
+# the text of each of its list items and paragraphs, its controls, and whether any element keeps the id decide.
+READY_JS="$PROBE_JS"$'\n'$(cat <<'JS'
+const main = document.getElementById("main"), r = document.getElementById("ready"), kids = [...main.children]
+return { first: main.firstElementChild && main.firstElementChild.id, ready: kids.indexOf(r), plan: kids.indexOf(document.getElementById("plan")),
+  tag: r && r.localName, heading: r && tx(r.querySelector(":scope > h2")),
+  rows: r && [...r.querySelectorAll(":scope > ul > li")].map(tx), paras: r && [...r.querySelectorAll(":scope > p")].map(tx),
+  controls: r && r.querySelectorAll("button, form, input, select, textarea").length, decide: document.getElementById("decide") !== null }
+JS
+)
+
+# READY_CHECK: python for probe_py on READY_JS's JSON, defining ready(rows, paras): the callout is a section, first in
+# main and before #plan, headed Ready to approve, with these list items and paragraphs and no control.
+READY_CHECK=$(cat <<'PY'
+GLOSS = "Checks files (CI, test and lint config) are locked during the build unless the approved plan names them."
+def ready(rows, paras):
+    need(R["first"] == "ready" and R["tag"] == "section", "main starts with %r, a %r, not section#ready" % (R["first"], R["tag"]))
+    need(0 <= R["ready"] < R["plan"], "#ready is child %r of main and #plan child %r" % (R["ready"], R["plan"]))
+    need(R["heading"] == "Ready to approve", "heading %r" % R["heading"])
+    need(R["rows"] == rows, "rows %r, want %r" % (R["rows"], rows))
+    need(R["paras"] == paras, "paragraphs %r, want %r" % (R["paras"], paras))
+    need(R["controls"] == 0, "%r controls in the callout" % R["controls"])
+    need(not R["decide"], "an element keeps the id decide")
+    print("ok")
+PY
+)
+
+@test "Ready to approve is the first section and lists decide findings and checks" {
+  needs_chrome
+  needs_node
+  use_showcase
+  # The last round keeps one important and one nit finding: the rd's own example line.
+  cat > "$T/plan-review/round-2/survivors.md" <<'MD'
+Summary: 1 IMPORTANT, 1 NIT, 0 PRE-EXISTING
+
+[IMPORTANT] .tasks/stream-report-export/plan.md:62 — Pattern Category: Cursor left open
+Confidence: 80
+ID: L1
+Mechanism: step 1 opens a cursor that no step closes when the download stops early.
+
+[NIT] .tasks/stream-report-export/plan.md:137 — Pattern Category: Error responses undocumented
+Confidence: 55
+ID: D1
+Mechanism: step 6 should list the 403 and 400 responses.
+MD
+  render
+  [ "$status" -eq 0 ]
+  probe "$READY_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" <<PY
+$READY_CHECK
+ready(["Open question: Include the report's comments? The plan leaves them out: they need a second query per row (ticket AC7). (recommended: leave them out, as REP-150)",
+       "Findings left: 1 important, 1 nit",
+       "Checks changes: approving unlocks .github/workflows/ci.yml for step 5. " + GLOSS], [])
+PY
+}
+
+# ready_row CHECKS FINDING ROWS PARAS: render the base fixture with no Decide line, CHECKS in place of its Checks
+# changes bullet, and a last round holding FINDING (printf %b text, or none); then check that Ready to approve holds the
+# list items ROWS and the paragraphs PARAS, each a python list.
+ready_row() {
+  python3 - "$FIX/plan.md" "$1" > "$T/plan.md" <<'PY'
+import sys
+text = open(sys.argv[1], encoding="utf-8").read()
+for old, new in (("- **Decide:** Ship the route behind a flag? (recommended: yes, off by default)", "- **Decide:** none"),
+                 ("- `.github/workflows/ci.yml`: runs the new test file.\n", sys.argv[2] + "\n")):
+    assert text.count(old) == 1, old
+    text = text.replace(old, new)
+sys.stdout.write(text)
+PY
+  printf 'Summary: 0 IMPORTANT, 0 NIT, 0 PRE-EXISTING\n%b' "$2" > "$T/plan-review/round-1/survivors.md"
+  render
+  [ "$status" -eq 0 ]
+  probe "$READY_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" <<PY
+$READY_CHECK
+ready($3, $4)
+PY
+}
+
+@test "Ready to approve says nothing is open when nothing is" {
+  needs_chrome
+  needs_node
+  # No Decide line, no finding and no checks change: only the Nothing open line.
+  ready_row '- None' '' '[]' '["Nothing open: the plan is ready to approve."]'
+  # A nit left and nothing else: its count, and no Nothing open line.
+  ready_row '- None' '\n[NIT] .tasks/report-csv/plan.md:50 — Pattern Category: Column order unstated\nConfidence: 60\nID: P5\nMechanism: no step names the column order.\n' \
+    '["Findings left: 0 important, 1 nit"]' '[]'
+  # A checks change and nothing else: its line, and no Nothing open line.
+  ready_row '- `.github/workflows/ci.yml`: runs the new test file.' '' \
+    '["Findings left: 0 important, 0 nits", "Checks changes: approving unlocks .github/workflows/ci.yml for the build. " + GLOSS]' '[]'
 }
 
 # RISKS_JS: the Top risks fold, its heading and count, the plain callout and each numbered risk with its links.
@@ -7916,6 +8027,51 @@ p = panel()
 need(len(files_of(tree_rows(p))) == 300, "%d file rows" % len(files_of(tree_rows(p))))
 need((count(p), stats(p)) == ("300 files", "300 new 0 edited 0 deleted"), "counts %r" % [count(p), stats(p)])
 need(len(steps()) == 20, "%d step cards" % len(steps()))
+PY
+}
+
+# WIDE_JS: the span from main's left edge to the file panel's right edge, and the computed max-width of each prose
+# block (a Markdown paragraph or list, a callout paragraph or list, a gloss, the ticket summary) beside 90ch measured
+# in its own font.
+WIDE_JS=$(cat <<'JS'
+const main = document.getElementById("main"), panel = document.getElementById("file-panel")
+const prose = [...document.querySelectorAll(".md p, .md ul, .md ol, .callout p, .callout ul, .callout ol, .gloss, #ticket .summary")]
+// Measured in body with the block's own font, since a block in a closed fold draws no box of its own.
+const ch90 = e => {
+  const s = document.createElement("span")
+  s.style.cssText = "position: absolute; display: block; width: 90ch; visibility: hidden"
+  s.style.font = getComputedStyle(e).font
+  document.body.append(s)
+  const w = s.getBoundingClientRect().width
+  s.remove()
+  return w
+}
+return { span: panel.getBoundingClientRect().right - main.getBoundingClientRect().left,
+  prose: prose.map(e => ({ what: e.localName + "." + e.className + " in " + (e.closest("[id]") || document.body).id, max: getComputedStyle(e).maxWidth, ch90: ch90(e) })) }
+JS
+)
+
+@test "the page uses the full window and keeps prose under 90ch" {
+  needs_chrome
+  needs_node
+  # The template caps no body rule at 90rem.
+  run python3 - "$TEMPLATES/plan.html" <<'PY'
+import re, sys
+css = open(sys.argv[1], encoding="utf-8").read()
+capped = [m.group(0) for m in re.finditer(r"(?m)^\s*body\s*\{[^}]*\}", css) if re.search(r"max-width:\s*90rem", m.group(0))]
+sys.exit("body capped: %r" % capped if capped else 0)
+PY
+  [ "$status" -eq 0 ]
+  use_showcase
+  render
+  [ "$status" -eq 0 ]
+  PROBE_SIZE=2560,1440 probe "$WIDE_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" <<'PY'
+need(R["span"] > 2000, "main to the file panel spans %r px at 2560, not over 2000" % R["span"])
+need(len(R["prose"]) > 0, "no prose block")
+over = [(p["what"], p["max"], round(p["ch90"], 1)) for p in R["prose"] if not (p["max"].endswith("px") and float(p["max"][:-2]) <= p["ch90"] + 0.5)]
+need(over == [], "prose blocks wider than 90ch: %r" % over[:8])
+print("ok")
 PY
 }
 

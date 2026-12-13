@@ -199,8 +199,8 @@ const answered = id => answers(id) ? h('span', { class: 'answered' }, `answered 
 
 // The eyebrow before the h1; while a revision awaits review, a line saying the page shows it; then pageHeader's pills:
 // Risk, Scope and Review (`Review round <n>: …, <a> answered in round <m>` while a revision awaits review), then a link to
-// the matrix with a ticket and to Decide with a question or a checks change (naming only the ones there are), each in
-// the warn style when it needs the reader.
+// the matrix with a ticket and to Ready to approve with a question or a checks change (naming only the ones there
+// are), each in the warn style when it needs the reader.
 function drawHeader(v) {
   const head = pageHeader(v, data.current)
   const top = document.getElementById('top')
@@ -220,7 +220,7 @@ function drawHeader(v) {
   if (c !== null) pills.push(link(c.leftOut > 0, '#criteria', 'check', `${c.mapped} of ${c.total}`, `criteria mapped, ${c.leftOut} left out`))
   if (head.questions > 0 || head.checks > 0) {
     const asks = [head.questions > 0 ? plural(head.questions, 'open question') : null, head.checks > 0 ? plural(head.checks, 'checks change') : null]
-    pills.push(link(true, '#decide', 'help', asks.filter(a => a !== null).join(' · '), '→ Decide'))
+    pills.push(link(true, '#ready', 'help', asks.filter(a => a !== null).join(' · '), '→ Decide'))
   }
   top.prepend(h('p', { class: 'eyebrow' }, head.eyebrow))
   if (revision !== null) top.append(h('p', { class: 'revised' }, `This draft is round ${revision.round}'s revision, after round ${data.current}'s review, and is not reviewed yet.`))
@@ -975,18 +975,18 @@ function stepsSection(v, ws) {
     steps.map((s, i) => stepCard(v, s, ws.steps[i])))
 }
 
-function thePlan(v) {
+// The plan: its heading, the Approach, Design and Build waves, from the waveSummary result `ws` the step cards also
+// read. The Steps section follows it in main.
+function thePlan(v, ws) {
   const approach = v.plan.approach === '' ? null : markdown(h('div', { class: 'callout plain' }), v.plan.approach, 'Approach')
-  const ws = waveSummary(v)
   return h('section', { id: 'plan' },
     h('h2', null, icon(PAGE_ICON.get('map')), 'The plan'),
     approach,
     design(v),
-    waves(v, ws),
-    stepsSection(v, ws))
+    waves(v, ws))
 }
 
-// ---- After the step cards: criteria, Decide, risks, the rest and history, each drawn only with something to show.
+// ---- After the step cards: criteria, risks, the rest and history, each drawn only with something to show.
 
 // A fold of its own: a native details, its summary holding the section's h2 (`head`, its text or its nodes).
 function fold(id, head, isOpen, ...kids) {
@@ -1062,7 +1062,7 @@ function criteria(v) {
       if (classes.length > 1) th.style.setProperty('--kg', kindGradient(classes, 90))
       return th
     }),
-    h('th', { scope: 'col' }, 'Verified by'))
+    h('th', { scope: 'col', class: 'vb' }, 'Verified by'))
   const rowNs = new Set(m.bands.flatMap(b => b.rows.map(r => r.n)))
   const verified = new Map(verifiedBy(v).map(r => [r.n, r]))
   // The legend glosses `rows` only when a fallback cell's coverage checks text starts with `row` or `rows`.
@@ -1105,23 +1105,27 @@ function criteria(v) {
         fallback ? h('li', null, h('b', null, 'rows'), ' eval.md checks, from Requirement coverage in plan.md, where no test names the requirement') : null)]))
 }
 
-// Decide (mockup.html:1158-1160): an open amber callout, drawn with an open question or a checks change. Each
-// question bold-led `Open question:` with its recommendation; then each checksRows row led by the lock, unlocking its
-// path (code when the bullet's was) for the step whose Files list holds it, or for the build as the Plan tab's frame
-// says, the first such row ending with the mockup's gloss.
-function decide(v) {
+// Ready to approve (mockup.html:1158-1160): an amber callout first in main, always drawn, holding no control. Each
+// open question bold-led `Open question:` with its recommendation; then the findings the current round keeps, as
+// findingCounts counts them; then each checksRows row led by the lock, unlocking its path (code when the bullet's was)
+// for the step whose Files list holds it, or for the build as the Plan tab's frame says, the first such row ending with
+// the mockup's gloss. With no question, finding or checks change, one line says nothing is open.
+function readyToApprove(v) {
   const qs = v.plan.decide
   const checks = checksRows(v)
-  if (qs.length === 0 && checks.length === 0) return null
+  const { important, nits } = findingCounts(v)
+  const head = h('h2', null, icon(PAGE_ICON.get('help')), 'Ready to approve')
+  if (qs.length === 0 && important === 0 && nits === 0 && checks.length === 0) {
+    return h('section', { id: 'ready', class: 'callout amber' }, head, h('p', null, 'Nothing open: the plan is ready to approve.'))
+  }
   const questions = qs.map((d, i) => mdLine(h('li'), [h('strong', null, 'Open question:'), ' '],
     d.recommended === '' ? d.question : `${d.question} (recommended: ${d.recommended})`, `Decide ${i + 1}`, []))
+  const left = h('li', null, h('strong', null, 'Findings left:'), ` ${important} important, ${plural(nits, 'nit')}`)
   const locks = checks.map((r, i) => h('li', null, icon(PAGE_ICON.get('lock')), h('strong', null, 'Checks changes:'),
     ' approving unlocks ', r.coded ? h('code', null, r.path) : r.path, ' for ',
     r.step === null ? 'the build' : h('a', { href: `#step-${r.step}` }, `step ${r.step}`), '.',
     i === 0 ? [' ', h('span', { class: 'gloss' }, 'Checks files (CI, test and lint config) are locked during the build unless the approved plan names them.')] : null))
-  const d = fold('decide', [icon(PAGE_ICON.get('help')), 'What you need to decide'], true, h('ul', null, questions, locks))
-  d.classList.add('callout', 'amber')
-  return d
+  return h('section', { id: 'ready', class: 'callout amber' }, head, h('ul', null, questions, left, locks))
 }
 
 // Top risks (mockup.html:1163-1164): open, its count beside the heading, and riskRows numbered in a plain callout,
@@ -1378,10 +1382,10 @@ function drawNav(v) {
   if (kinds !== null) kinds[0].classList.add('kinds-lbl')
   const nav = document.querySelector('nav')
   nav.prepend(...[
-    group('why', 'Why', [item('top', 'home', 'Overview'), item('ticket', 'ticket', 'Ticket')]),
+    group('why', 'Why', [item('top', 'home', 'Overview'), item('ready', 'help', 'Ready to approve'), item('ticket', 'ticket', 'Ticket')]),
     group('plan', 'Plan', [item('plan', 'map', 'The plan'), item('design', 'layers', 'Design'), item('waves', 'branch', 'Build waves'),
       item('steps', 'list', 'Steps', steps), item('criteria', 'grid', 'Criteria → steps')]),
-    group('review', 'Review', [item('decide', 'help', 'Decide'), item('risks', 'alert', 'Top risks')]),
+    group('review', 'Review', [item('risks', 'alert', 'Top risks')]),
     group('detail', 'Detail', [item('rest', 'doc', 'The rest of the plan'), item('history', 'history', 'Plan history')]),
     kinds,
   ].filter(g => g !== null).flat())
@@ -1460,12 +1464,19 @@ const pageTitle = view.plan.title === '' ? `Plan: ${data.slug}` : view.plan.titl
 document.getElementById('title').textContent = pageTitle
 document.title = pageTitle
 drawHeader(view)
-document.getElementById('main').append(...[ticketCard(view), thePlan(view), criteria(view), decide(view), risks(view),
-  theRest(view), history(view), footer()].filter(x => x !== null))
+const ws = waveSummary(view)
+document.getElementById('main').append(...[readyToApprove(view), ticketCard(view), thePlan(view, ws), stepsSection(view, ws),
+  criteria(view), risks(view), theRest(view), history(view), footer()].filter(x => x !== null))
 const panel = filePanel(view)
 if (panel !== null) {
   document.getElementById('main').after(panel)
   lightSteps(view)
 }
 drawNav(view)
+// A control focused inside a region that scrolls sideways, such as a Verified by link in a matrix wider than its region,
+// is scrolled fully into the region: Chrome leaves a partly shown one where it is, its focus ring cut off.
+document.addEventListener('focusin', e => {
+  const up = e.target.parentElement
+  if (up !== null && up.closest('.scroll') !== null) e.target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+})
 if (location.hash.length > 1) goTo(location.hash.slice(1))
