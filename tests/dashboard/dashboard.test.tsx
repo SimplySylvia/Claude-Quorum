@@ -24,7 +24,7 @@ import { fitRun, gateNow, nextStop, runForms, runView, stoppedAt, stripControls 
 import type { RunView } from '../../hooks/dashboard/run'
 import * as pv from '../../hooks/dashboard/plan-view'
 import * as badge from '../../hooks/dashboard/badge'
-import type { ChangedFile, FileList, FindingsView, MapStates, MapTaskRun, MapTicket, MapView, PlanTab, RailMarks, TreeFinding } from '../../types'
+import type { ChangedFile, FileList, FindingsView, MapStates, MapTaskRun, MapTicket, MapView, PlanTab, RailMarks, SkillRecord, TreeFinding } from '../../types'
 import { DEMO_DONE } from './fixtures/demo-done'
 import { DEMO_MAP, DEMO_MAP_TASKS, DEMO_MAP_TICKETS } from './fixtures/demo-map'
 import { DEMO_PLAN, DEMO_PLAN_SHOW } from './fixtures/demo-plan'
@@ -12675,4 +12675,223 @@ test('each situation draws its mark and label', async ($, on) => {
   expect([built.parts.map(p => p.text).join(''), built.stage]).toEqual(['✓✓◎○○○', 'Build'])
   const converged = notShown('CONVERGED', { [`${at}/proof-final.md`]: FAIL })
   expect([converged.parts.map(p => p.text).join(''), converged.stage]).toEqual(['✓✓✓✓◎○', 'Blind'])
+})
+
+// ---- The skill record: the command skill a session runs, from prompt.submit and skill.prompt (register.tsx)
+
+// The `skill` atom's record as the dashboard last stored it, unwrapped from its shape (null before any write). The
+// kit's engine `$` reads no state, so a state.set hook beneath the dashboard keeps each write that went through.
+function skillRecords(on: On): () => SkillRecord | null {
+  let last: SkillRecord | null = null
+  const register = on as unknown as (event: string, matcher: unknown, hook: unknown) => void
+  register('state.set', { plugin: 'quorum', key: 'skill' }, async (_: unknown, e: { value: unknown }, next: (e: unknown) => Promise<unknown>) => {
+    const r = await next(e)
+    const v = e.value as { shape?: string; value?: unknown } | null
+    last = (v !== null && typeof v === 'object' && 'shape' in v ? v.value : v) as SkillRecord | null
+    return r
+  })
+  return () => last
+}
+// The engine beneath prompt.submit and skill.prompt. A submission runs `below.inside` inside its `next(e)` first, as
+// the engine runs the skill's prompt and the turn's start there (research.md, case 1), then enters (`below.answer`,
+// else its text back) unless `below.drop` is set. A skill's prompt reads as its text, and a turn starts.
+function submitWorld(on: On) {
+  const below: { drop: string | null; inside: (() => Promise<unknown>) | null; answer: { text: string; context?: string[] } | null } = { drop: null, inside: null, answer: null }
+  on('prompt.submit', async (_, e) => {
+    const inside = below.inside
+    below.inside = null
+    if (inside) await inside()
+    return below.drop !== null ? { drop: below.drop } : (below.answer ?? { text: e.text })
+  })
+  on('skill.prompt', (_, e) => ({ text: e.text }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  return below
+}
+// A typed slash command, as the engine raises it: `command` set, from the person's Enter; `turnId` when typed over a
+// running turn.
+const typed = ($: Engine, name: string, args: string, turnId?: string) =>
+  $.prompt.submit({ text: `/${name} ${args}`.trimEnd(), command: { name, args }, origin: { kind: 'composer' }, wait: false, ...(turnId ? { turnId } : {}) })
+// A Quorum skill's prompt, as the engine expands it.
+const skillPrompt = ($: Engine, skill: string, text = 'the skill', pluginName: string | undefined = 'quorum') =>
+  $.skill.prompt({ skill, text, ...(pluginName ? { pluginName } : {}) })
+
+test('prompt.submit and skill.prompt write one skill record keyed by the normalized name', async ($, on) => {
+  const skillRecord = skillRecords(on)
+  const below = submitWorld(on)
+  const seen = world(on, repo('IN_REVIEW'))
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  expect(skillRecord()).toBeNull()
+
+  // A typed /quorum:plan: skill.prompt runs inside prompt.submit's next(e); one record with the typed arguments.
+  below.inside = async () => { await skillPrompt($, 'quorum:plan'); await startTurn($) }
+  await typed($, 'quorum:plan', 'x --flag')
+  expect(skillRecord()).toMatchObject({ name: 'quorum:plan', args: 'x --flag', session: 'sess-a', state: 'live' })
+
+  // skill.prompt alone, named without the plugin's prefix: the record has no arguments. A later typed command of the
+  // same name sets them, and skill.prompt never clears them.
+  await skillPrompt($, 'build')
+  expect(skillRecord()).toMatchObject({ name: 'quorum:build', args: '', state: 'live' })
+  await typed($, 'quorum:build', 'demo')
+  expect(skillRecord()).toMatchObject({ name: 'quorum:build', args: 'demo' })
+  await skillPrompt($, 'quorum:build')
+  expect(skillRecord()).toMatchObject({ name: 'quorum:build', args: 'demo' })
+  // A bare command's empty arguments replace the old ones: `e.command.args` always sets them.
+  await typed($, 'quorum:build', '')
+  expect(skillRecord()).toMatchObject({ name: 'quorum:build', args: '' })
+
+  // map, research and retro name their request in the text.
+  await skillPrompt($, 'quorum:map', 'Run the map. The request: `demo --yes`. Then stop.')
+  expect(skillRecord()).toMatchObject({ name: 'quorum:map', args: 'demo --yes' })
+
+  // Skills and commands that aren't command skills leave a live quorum:run record and the pane as they are.
+  await typed($, 'quorum:run', '--until build')
+  const running = skillRecord()
+  expect(running).toMatchObject({ name: 'quorum:run', args: '--until build', state: 'live' })
+  const opened = seen.opened
+  await skillPrompt($, 'quorum:debugging')
+  await skillPrompt($, 'grilling')
+  await skillPrompt($, 'commit', 'the skill', undefined)
+  await typed($, 'compact', '')
+  await typed($, 'quorum:pipeline-laws', 'x')
+  expect(skillRecord()).toEqual(running)
+  expect(seen.opened).toBe(opened)
+
+  // A main-session tool call puts its masked words on the live record; a subagent's doesn't, and a main turn's start
+  // clears them. The token is built here, so the repo's secret scan finds none in this file.
+  const hidden = 'ghp_' + 'a'.repeat(36)
+  await $.tool.call({ tool: 'Bash', command: `GH_TOKEN=${hidden} gh pr view` })
+  const tool = skillRecord()!.tool
+  expect([tool.startsWith('Bash GH_TOKEN='), tool.includes(hidden.slice(0, 8))]).toEqual([true, false])
+  await $.tool.call({ tool: 'Bash', command: 'git status', agentId: 'agent-1' })
+  expect(skillRecord()!.tool).toBe(tool)
+  await startTurn($)
+  expect(skillRecord()).toMatchObject({ name: 'quorum:run', tool: '' })
+})
+
+test('the first-word fallback records only a typed command skill', async ($, on) => {
+  const skillRecord = skillRecords(on)
+  submitWorld(on)
+  world(on, repo('IN_REVIEW'))
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  const said = (text: string, kind: 'composer' | 'bridge' | 'sdk' | 'task-notification' | 'scheduled-trigger' = 'composer', isMeta?: true) =>
+    $.prompt.submit({ text, origin: { kind } as never, wait: false, ...(isMeta ? { isMeta } : {}) })
+
+  let n = 0
+  for (const kind of ['composer', 'bridge', 'sdk'] as const) {
+    for (const text of ['quorum:plan x', '/quorum:plan x']) {
+      await said(text, kind)
+      const r = skillRecord()
+      expect([kind, text, r?.name, r?.args]).toEqual([kind, text, 'quorum:plan', 'x'])
+      expect(r!.n).toBeGreaterThan(n)
+      n = r!.n
+    }
+  }
+  const before = skillRecord()
+  await said('quorum:build x', 'composer', true)
+  await said('quorum:build x', 'task-notification')
+  await said('quorum:build x', 'scheduled-trigger')
+  await said('quorum:pipeline-laws x')
+  await said('quorum:buildx x')
+  await said('quorum:build-it x')
+  await said('please run quorum:build x')
+  expect(skillRecord()).toEqual(before)
+})
+
+test('prompt.submit records only an entered command, and a held one at its own turn', async ($, on) => {
+  // A write of the skill atom throws while `fails` is set.
+  let fails = false
+  const register = on as unknown as (event: string, matcher: unknown, hook: unknown) => void
+  register('state.set', { plugin: 'quorum', key: 'skill' }, async (_: unknown, e: unknown, next: (e: unknown) => Promise<unknown>) => {
+    if (fails) throw new Error('state.set: test')
+    return next(e)
+  })
+  const skillRecord = skillRecords(on)
+  const below = submitWorld(on)
+  world(on, repo('IN_REVIEW'))
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+
+  // A dropped submission records nothing.
+  below.drop = 'no'
+  expect(await typed($, 'quorum:build', 'a')).toEqual({ drop: 'no' })
+  expect(skillRecord()).toBeNull()
+  below.drop = null
+
+  // Typed over a running turn: nothing at Enter, and a live record stays; the next main turn.start records it.
+  await typed($, 'quorum:build', 'b')
+  const live = skillRecord()
+  expect(live).toMatchObject({ name: 'quorum:build', args: 'b', state: 'live' })
+  await typed($, 'quorum:plan', 'p1', 'turn-1')
+  expect(skillRecord()).toEqual(live)
+  await startTurn($)
+  expect(skillRecord()).toMatchObject({ name: 'quorum:plan', args: 'p1', state: 'live' })
+
+  // When its skill.prompt comes before the turn starts, that writes it, with the held arguments.
+  await typed($, 'quorum:review-loop', 'r', 'turn-2')
+  await skillPrompt($, 'quorum:review-loop')
+  const fromSkill = skillRecord()
+  expect(fromSkill).toMatchObject({ name: 'quorum:review-loop', args: 'r' })
+  await startTurn($)
+  expect(skillRecord()?.n).toBe(fromSkill!.n)
+
+  // A second held submission replaces the first.
+  await typed($, 'quorum:plan', 'one', 'turn-3')
+  await typed($, 'quorum:build', 'two', 'turn-3')
+  await startTurn($)
+  expect(skillRecord()).toMatchObject({ name: 'quorum:build', args: 'two' })
+
+  // A held one is dropped when another submission starts the next main turn.
+  await typed($, 'quorum:plan', 'h', 'turn-4')
+  const kept = skillRecord()
+  await $.prompt.submit({ text: 'hello', origin: { kind: 'composer' }, wait: false })
+  await startTurn($)
+  expect(skillRecord()).toEqual(kept)
+
+  // The hook returns what next(e) returned, also when the atom's write throws. The kit's engine hands back a copy, so
+  // the check is deep-equal: a context the bottom attached comes back whole.
+  below.answer = { text: '/quorum:plan x', context: ['from below'] }
+  fails = true
+  const got = await typed($, 'quorum:plan', 'x')
+  fails = false
+  expect(got).toEqual({ text: '/quorum:plan x', context: ['from below'] })
+  expect(skillRecord()).toEqual(kept)
+})
+
+test('the old skill hook\'s jobs run once per command', async ($, on) => {
+  const below = submitWorld(on)
+  const seen = world(on, repo('IN_REVIEW'))
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await settle()
+
+  // skill.prompt alone runs the jobs once: the pane opens, and the agent list is settled.
+  let opened = seen.opened
+  let listed = seen.listed
+  await skillPrompt($, 'quorum:plan')
+  await settle()
+  expect(seen.opened - opened).toBe(1)
+  const listedOnce = seen.listed - listed
+
+  // A typed command seen by both hooks, skill.prompt inside prompt.submit's next(e): once.
+  opened = seen.opened
+  listed = seen.listed
+  below.inside = async () => { await skillPrompt($, 'quorum:plan'); await startTurn($) }
+  await typed($, 'quorum:plan', 'x')
+  await settle()
+  expect([seen.opened - opened, seen.listed - listed]).toEqual([1, listedOnce])
+
+  // Two in a row: twice.
+  opened = seen.opened
+  for (let i = 0; i < 2; i++) {
+    below.inside = async () => { await skillPrompt($, 'quorum:plan') }
+    await typed($, 'quorum:plan', 'x')
+  }
+  await settle()
+  expect(seen.opened - opened).toBe(2)
+
+  // A dropped one: not at all.
+  opened = seen.opened
+  below.drop = 'no'
+  await typed($, 'quorum:plan', 'x')
+  below.drop = null
+  await settle()
+  expect(seen.opened).toBe(opened)
 })

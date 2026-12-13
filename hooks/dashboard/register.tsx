@@ -13,7 +13,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, Timer } from 'claude-code'
 
-import type { Blind, ChangedFile, Check, FileList, Findings, FindingsView, MapReview, MapTask, MapTaskRun, MapTicket, MapView, Now, OtherTask, PlanNote, PlanView, PullRequest, QuorumAgent, Review, Reviewer, Round, RoundKept, RunMarker, Section, Snapshot, Stage } from '../../types'
+import type { Blind, ChangedFile, Check, FileList, Findings, FindingsView, MapReview, MapTask, MapTaskRun, MapTicket, MapView, Now, OtherTask, PlanNote, PlanView, PullRequest, QuorumAgent, Review, Reviewer, Round, RoundKept, RunMarker, Section, SkillRecord, Snapshot, Stage } from '../../types'
 import {
   GLYPH, ROLE_LABEL, STAGES, branchFromHead, isStaleProof, packedRef, checksNoteFromLog, isPrStage, isReportedPass, parsePr, prDetail, prFromUrl, prNext, count, countFindings, countRequirements, evalRows, expectedProof, isHookActive, joinChecks, parseSpec, requirementState, list, nextStep, parseBlind,
   parseFrontmatter, parseProof, reviewer, roleOf, roundReviewers, scalar, slugFromHead, spendOf, modelMismatches, choiceLabel, isFinished, countPlanSteps, parsePlanSteps, stageFor, tokenCount,
@@ -28,6 +28,8 @@ import { BUTTON_FRAME, endedText, fitRun, gateNow, parseRunMarker, runCardRows, 
 import type { RunTurn } from './run'
 import { coverageOf, criteriaRows, fileHref, fileMark, fitFrame, FRAME_LABEL_WIDTH, frameRows, historyRows, planHeader, plannedFiles, planViewOf, riskRows, stepFindings as planStepFindings, stepList, waveRows } from './plan-view'
 import { parsePlanNotes, setPlanNote } from './plan-md.js'
+import { mask } from './mask'
+import { COMMAND_SKILLS, normalizeSkill, requestArgs, toolWords, typedCommand } from './skill'
 
 const PANE = 'quorum-dashboard'
 const COMMAND = 'quorum-dashboard'
@@ -66,6 +68,16 @@ const run = atom({ plugin: 'quorum', key: 'run' } as const, null, { shape: 'run-
 // refresh that doesn't list it placed clears it; and `notes`, the task's plan-notes.md while it is PLANNING, else [].
 // Its own tag, so the task atom's stays.
 const planTab = atom({ plugin: 'quorum', key: 'plantab' } as const, null, { shape: 'plantab-5' })
+// The command skill this session last started (SkillRecord), written by the prompt.submit and skill.prompt hooks;
+// null before any.
+const skill = atom({ plugin: 'quorum', key: 'skill' } as const, null, { shape: 'skill-1' })
+// A typed command submission whose jobs (runJobs) are owed: whichever hook runs them sets `isDone` first, so they run
+// once per submission. Memory only; a session start clears it.
+type Job = { name: string; isDone: boolean }
+let pending: Job | null = null
+// The one command typed over a running turn: recorded at the next main turn.start, or by its skill.prompt if that
+// comes first; `job` is its pending entry. Memory only; a session start clears it.
+let held: { name: string; args: string; job: Job } | null = null
 // How long a PR lookup stands before the next refresh asks GitHub again.
 const PR_TTL_MS = 2 * 60 * 1000
 // How long a `quorum-map tasks` attempt stands before the next refresh runs it again.
@@ -915,6 +927,31 @@ async function noteEdit($: EngineInterface, rawPath: string, agentId: string | u
   }
 }
 
+// Start a skill record of `name`: live, with `args`, or with no `args` (undefined) the args of a record of the same
+// name and session that isn't ended ('' else); its tool words stay only from a live one of the same name. An `args`
+// of '' sets ''. `n` is the stored one plus 1.
+async function writeRecord($: EngineInterface, name: string, args?: string): Promise<void> {
+  const at = await $.clock.now()
+  const session = await $.session.id().catch(() => '')
+  await update($, skill, (r): SkillRecord => {
+    const same = r !== null && r.name === name && r.session === session && r.state !== 'ended'
+    return { name, args: args ?? (same ? r.args : ''), at, n: (r?.n ?? 0) + 1, session, state: 'live', tool: same && r.state === 'live' ? r.tool : '' }
+  })
+}
+
+// What a command skill's start owes, once per submission: a fresh agent list, a refresh, and the pane opened unasked.
+async function runJobs($: EngineInterface, maxRounds: number): Promise<void> {
+  await update($, agents, all => all.filter(a => a.endedAt === null))
+  await refresh($, maxRounds)
+  void open($)
+}
+
+// This session's skill record while it isn't ended, else null.
+async function liveRecord($: EngineInterface): Promise<SkillRecord | null> {
+  const r = await read($, skill)
+  return r !== null && r.state !== 'ended' && r.session === (await $.session.id().catch(() => '')) ? r : null
+}
+
 // Redraw for a change of `runTurn`, which no atom holds. Never throws.
 function redraw($: EngineInterface) {
   try {
@@ -1137,6 +1174,8 @@ export const register: Register = (on, options) => {
     selected = null
     noteDrafts = {}
     noteErrors = {}
+    pending = null
+    held = null
     turnNo++
     runTurn = { asking: 0, ended: null, isIdle: false }
     reread?.cancel()
@@ -1182,12 +1221,78 @@ export const register: Register = (on, options) => {
     return { text: t ? `Quorum dashboard opened for ${t.slug}.` : r ? `Quorum dashboard opened for ${r.id}.` : 'Quorum dashboard opened. No active task yet.' }
   }).catch(() => ({ text: 'Quorum dashboard: could not open; run claude --debug for the reason.' }))
 
-  // A /quorum:* command starting: refresh, start a fresh agent list, and open the pane unasked.
+  // A typed command skill (typedCommand), once it entered: run the jobs (runJobs) unless its skill.prompt did, and
+  // write the skill record, or hold it until the next main turn starts when it was typed over a running turn. A
+  // dropped one records nothing. It returns what next(e) returned; nothing before next(e) throws.
+  on('prompt.submit', async ($, e, next) => {
+    const cmd = typedCommand(e)
+    // Another submission starts the next main turn, so a held command no longer does.
+    if (!e.turnId) held = null
+    const mine = cmd ? { name: cmd.name, isDone: false } : null
+    if (mine) pending = mine
+    const result = await next(e)
+    try {
+      if (!cmd || !mine) return result
+      if (result.drop !== undefined) {
+        if (pending === mine) pending = null
+        return result
+      }
+      if (!mine.isDone) {
+        mine.isDone = true
+        await runJobs($, maxRounds)
+      }
+      if (e.turnId) held = { ...cmd, job: mine }
+      else {
+        if (pending === mine) pending = null
+        await writeRecord($, cmd.name, cmd.args)
+      }
+    } catch {
+      // The prompt entered; the record waits for the next command.
+    }
+    return result
+  })
+
+  // A command skill (COMMAND_SKILLS) starting: write the skill record unless prompt.submit did, and run the jobs
+  // (runJobs) once per submission.
   on('skill.prompt', async ($, e, next) => {
-    if (e.pluginName === 'quorum' || e.skill.startsWith('quorum:')) {
-      await update($, agents, all => all.filter(a => a.endedAt === null))
-      await refresh($, maxRounds)
-      void open($)
+    const name = normalizeSkill(e.skill, e.pluginName)
+    if (!COMMAND_SKILLS.includes(name)) return next(e)
+    try {
+      if (pending?.name === name) {
+        const job = pending
+        pending = null
+        if (!job.isDone) {
+          job.isDone = true
+          await runJobs($, maxRounds)
+        }
+      } else await runJobs($, maxRounds)
+      if (held?.name === name) {
+        const h = held
+        held = null
+        await writeRecord($, h.name, h.args)
+      } else {
+        const asked = requestArgs(e.text)
+        await writeRecord($, name, asked === '' ? undefined : asked)
+      }
+    } catch {
+      // The skill runs; the next command writes the record.
+    }
+    return next(e)
+  })
+
+  // A main-session tool call while this session's skill record stands: its masked words (toolWords) are the record's
+  // `tool`. A failed write leaves the last words.
+  on('tool.call', async ($, e, next) => {
+    if (e.agentId === undefined) {
+      try {
+        const r = await liveRecord($)
+        if (r) {
+          const words = toolWords(e as unknown as Record<string, unknown>)
+          await update($, skill, x => (x !== null && x.n === r.n ? { ...x, tool: words } : x))
+        }
+      } catch {
+        // The dashboard only watches.
+      }
     }
     return next(e)
   })
@@ -1237,7 +1342,7 @@ export const register: Register = (on, options) => {
         id: spawned.agentId,
         type: e.subagentType.slice('quorum:'.length),
         role: roleOf(e.subagentType.slice('quorum:'.length), e.prompt),
-        description: e.description,
+        description: mask(e.description),
         model: spawned.model,
         startedAt: await $.clock.now(),
         endedAt: null,
@@ -1293,12 +1398,25 @@ export const register: Register = (on, options) => {
 
   // The main session's turn begins: the run goes on, so a wait, a dead turn or a quiet start is over. A pending re-read stays: it
   // still sees a late ESCALATED, and can't start a wait in a turn that hasn't ended.
-  on('turn.start', ($, e, next) => {
+  // A command typed over the last turn (held) is recorded now, and the record's tool words start over.
+  on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined) {
       turnNo++
       runTurn = { asking: 0, ended: null, isIdle: false }
       isQuiet = false
       redraw($)
+      try {
+        if (held) {
+          const h = held
+          held = null
+          if (pending === h.job) pending = null
+          await writeRecord($, h.name, h.args)
+        }
+        const session = await $.session.id().catch(() => '')
+        await update($, skill, r => (r !== null && r.session === session && r.tool !== '' ? { ...r, tool: '' } : r))
+      } catch {
+        // The turn goes on; the record keeps its last words.
+      }
     }
     return next(e)
   })

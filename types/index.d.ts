@@ -508,6 +508,12 @@ export type RunStage = 'spec' | 'plan' | 'build' | 'review' | 'blind' | 'pr'
 // started ('' when line 1 isn't a time), the stage `--until` named ('' for none), and whether `--yes` was given.
 export type RunMarker = { since: string; until: RunStage | ''; isYes: boolean }
 
+// The command skill (COMMAND_SKILLS) a session last started: its normalized name, its masked arguments ('' for none),
+// when it was written, `n`, the count of record starts (each write that starts a record stores the stored `n` plus 1),
+// the session that wrote it, whether it runs (`live`), waits between turns (`paused`) or is done (`ended`), and `tool`,
+// the masked words of the last main-session tool call of the current main turn ('' for none).
+export type SkillRecord = { name: string; args: string; at: number; n: number; session: string; state: 'live' | 'paused' | 'ended'; tool: string }
+
 declare module 'claude-code' {
   interface PluginState {
     quorum: {
@@ -532,6 +538,8 @@ declare module 'claude-code' {
       mapstates: Shaped<MapStates | null>
       // This session's /quorum:run, as its marker reads; null outside a run.
       run: Shaped<RunMarker | null>
+      // The command skill this session last started (SkillRecord); null before any.
+      skill: Shaped<SkillRecord | null>
       // The Plan pane: `openedFor`, the slug of the task it was last opened for ('' for none recorded), and `view`,
       // the plan on show while the task is PLANNING or BUILDING, else null, and `isUp`, whether the pane was last seen placed.
       plantab: Shaped<PlanTab | null>
