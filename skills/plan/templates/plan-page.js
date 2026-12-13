@@ -1654,8 +1654,10 @@ function pageOfId(id) {
   return el.closest('[data-page]')?.dataset.page ?? null
 }
 
-// Show page `name` at its top, its heading focused.
+// Show page `name` at its top, its heading focused, and release the followed link, so a later widening marks the
+// section in view.
 function topOf(name) {
+  follow(null)
   showPage(name)
   scrollTo(0, 0)
   pageHead(shown)?.focus({ preventScroll: true })

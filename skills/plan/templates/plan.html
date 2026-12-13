@@ -598,10 +598,9 @@ ol.history { list-style: none; margin: 4px 0 0 10px; padding: 0; border-left: 2p
   ul.chart-list > li > span { color: var(--k); font-weight: 600; }
   /* The step cards (rd.md requirement 8b, mockup.html:155-214, :347-357): a closed card's summary of its number, title
      and chevron, then its wave line, its summary line in two lines at most and its chips; an open card's summary pinned
-     at the window's top while its body scrolls under it. The body's bands keep their labels and lose their borders;
-     the Diff, Sketch and Commit are folds under the Code label, each named by its summary; each test is a block; the
-     row of the previous step, Close and the next step ends the card. A control in an open body stops below the pinned
-     summary when it takes focus. */
+     at the window's top while its body scrolls under it, in a window at least 30rem tall (below). The body's bands keep
+     their labels and lose their borders; the Diff, Sketch and Commit are folds under the Code label, each named by its
+     summary; each test is a block; the row of the previous step, Close and the next step ends the card. */
   details.step { overflow: clip; }
   details.step::before { z-index: 2; }
   details.step > summary { grid-template-columns: 32px minmax(0, 1fr) 28px; gap: 4px 12px; align-items: start; min-height: 56px; padding: 12px 12px 12px 18px; }
@@ -612,7 +611,6 @@ ol.history { list-style: none; margin: 4px 0 0 10px; padding: 0; border-left: 2p
   details.step .waits { grid-column: 2 / 4; grid-row: 2; }
   details.step .first { grid-column: 2 / 4; grid-row: 3; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
   details.step > summary > .tags { grid-column: 2 / 4; grid-row: 4; justify-content: flex-start; }
-  details.step[open] > summary { position: sticky; top: 0; z-index: 1; background: var(--bg-card); }
   details.step > .sbody { padding: 4px 14px 12px 18px; }
   .sbody .callout, .sbody .sec { border: 0; border-radius: 0; margin: 16px 0 0; padding: 0; }
   .sbody .callout { padding: 10px 14px; border-radius: 8px; }
@@ -634,7 +632,6 @@ ol.history { list-style: none; margin: 4px 0 0 10px; padding: 0; border-left: 2p
   .step-row > .prev { grid-column: 1; }
   .step-row > .close { grid-column: 2; color: var(--fg-text); }
   .step-row > .next { grid-column: 3; }
-  details.step[open] > .sbody :is(a, button, summary, [tabindex]) { scroll-margin-top: calc(var(--pin-h, 0px) + 8px); }
   /* Targets and type (rd.md requirements 10 and 11): 16px body text, every control on a page or the tab bar a 44px
      target, and no text under 12px. A link takes a display so its size applies; only a link in a line of Markdown
      with other text stays inline at its line height, WCAG's inline exception, as markdown() marks it. */
@@ -648,6 +645,13 @@ ol.history { list-style: none; margin: 4px 0 0 10px; padding: 0; border-left: 2p
   #file-panel button { min-height: 44px; min-width: 44px; }
   .skip:focus-visible { display: inline-flex; align-items: center; min-height: 44px; }
   .pill, .pill.test, .ea, .ed, .codebox .lang, #file-panel .badge, #file-panel a.schip, #file-panel .dcount, .matrix thead th.sc .stt { font-size: 12px; }
+}
+/* The pinned step summary (rd.md requirement 8b), only in a window at least 30rem tall: at 320 by 256, a 1280 by 1024
+   window at 400% zoom, a pinned summary and the tab bar would cover the whole window (WCAG 1.4.10, 2.4.11). A control
+   in an open body stops below the pinned summary when it takes focus. */
+@media (max-width: 59.99rem) and (min-height: 30rem) {
+  details.step[open] > summary { position: sticky; top: 0; z-index: 1; background: var(--bg-card); }
+  details.step[open] > .sbody :is(a, button, summary, [tabindex]) { scroll-margin-top: calc(var(--pin-h, 0px) + 8px); }
 }
 @media (min-width: 60rem) {
   body { display: grid; grid-template-columns: 220px minmax(0, 1fr) 320px; column-gap: 32px; align-items: start; padding: 32px 32px 48px; }

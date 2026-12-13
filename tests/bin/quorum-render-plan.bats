@@ -4798,10 +4798,13 @@ if (mode === 'tab') {
     let s = await state()
     shows('Enter on Steps', s, 'Steps')
     if (s.focus !== 'steps-title' || s.y !== 0 || s.len !== s0.len + 1) fails.push(`Enter on Steps: focus on ${s.focus}, scrollY ${s.y}, history.length ${s0.len} to ${s.len}`)
-    s0 = s
+    // Scrolled to the end of the Steps page, Enter on Steps again goes back to its top.
+    const down = await js('scrollTo(0, document.documentElement.scrollHeight); scrollY')
+    if (!(down > 0)) fails.push(`the Steps page does not scroll: scrollY ${down}`)
+    s0 = await state()
     await press(tabOf('Steps'))
     s = await state()
-    if (s.focus !== 'steps-title' || s.len !== s0.len) fails.push(`Enter on Steps again: focus on ${s.focus}, history.length ${s0.len} to ${s.len}`)
+    if (s.focus !== 'steps-title' || s.y !== 0 || s.len !== s0.len) fails.push(`Enter on Steps again from scrollY ${s0.y}: focus on ${s.focus}, scrollY ${s.y}, history.length ${s0.len} to ${s.len}`)
     await press(tabOf('Review'))
     s0 = await state()
     shows('Enter on Review', s0, 'Review')
@@ -4913,6 +4916,20 @@ if (mode === 'tab') {
     await sleep(400)
     const rtop = await js(`document.querySelector('#criteria h2').getBoundingClientRect().top`)
     if (!(rtop >= 0 && rtop <= 84.4)) fails.push(`390 on Review with step 2 open to 1280: the top of the Review heading is ${rtop}, not between 0 and 84`)
+    // Narrow on Review, a Step 2 link followed, then the Review tab, then wide: the tab released the followed link, so
+    // the section nav marks the section in view, Criteria, and narrowing again shows Review.
+    await size(390, 844, true)
+    await load()
+    await press(tabOf('Review'))
+    await press(`document.querySelector('#risks a[href="#step-2"]')`)
+    await press(tabOf('Review'))
+    await size(1280, 844)
+    await sleep(400)
+    const marked = await js(`[...document.querySelectorAll('nav[aria-label="Plan sections"] a[aria-current="true"]')].map(a => a.getAttribute('href')).join(' ')`)
+    if (marked !== '#criteria') fails.push(`390 on Review after a Step 2 link and the Review tab to 1280: the section nav marks ${marked || 'nothing'}, not #criteria`)
+    await size(390, 844, true)
+    await sleep(400)
+    shows('390 on Review after a Step 2 link and the Review tab to 1280 and back', await state(), 'Review')
     // Narrow on Steps with step 3 open and the first link of its Meets band focused, then wide: the body is rebuilt in
     // the wide order, and that link keeps focus.
     await size(390, 844, true)
@@ -5079,6 +5096,18 @@ if (mode === 'tab') {
     last = f.docTop
   }
   if (!reached) fails.push('320: Shift+Tab from Step 4 › never reaches the summary of step 3')
+  // At 320×256, a 1280×1024 window at 400% zoom, an open card's summary is not pinned, so each control in the body of
+  // step 3, focused from 300 px into that body, shows whole between the bottom of the summary and the top of the tab bar.
+  await size(320, 256, true)
+  await go()
+  await js(`${toSteps}; ${openFrom3}; 0`)
+  await sleep(200)
+  const hidden = await js(`(() => { const s = document.querySelector('#step-3 > summary'), bar = document.querySelector('nav[aria-label="Plan pages"]').getBoundingClientRect().top
+    scrollTo(0, s.getBoundingClientRect().bottom + scrollY + 300)
+    return [...document.querySelectorAll('#step-3 > .sbody :is(a, button, summary)')].filter(e => e.getClientRects().length > 0).map(e => { e.focus()
+      const r = e.getBoundingClientRect(), pin = Math.max(0, s.getBoundingClientRect().bottom)
+      return r.top < pin - 0.5 || r.bottom > bar + 0.5 ? e.localName + ' ' + e.textContent.trim().slice(0, 20) + ' at ' + r.top + ' to ' + r.bottom + ', the summary ending at ' + pin + ' and the bar at ' + bar : null }).filter(x => x !== null) })()`)
+  if (hidden.length > 0) fails.push(`320×256: focused controls in step 3 are not whole between its summary and the bar: ${hidden.join('; ')}`)
   // At 1280 the bodies draw no fold summary, Code label or step row.
   await size(1280, 844)
   await go()
@@ -7589,14 +7618,14 @@ ready(["Open question: Include the report's comments? The plan leaves them out: 
 PY
 }
 
-# ready_row CHECKS FINDING ROWS PARAS: render the base fixture with no Decide line, CHECKS in place of its Checks
-# changes bullet, and a last round holding FINDING (printf %b text, or none); then check that Ready to approve holds the
-# list items ROWS and the paragraphs PARAS, each a python list.
+# ready_row CHECKS FINDING ROWS PARAS [DECIDE]: render the base fixture with its Decide line's text DECIDE (none when
+# not given), CHECKS in place of its Checks changes bullet, and a last round holding FINDING (printf %b text, or none);
+# then check that Ready to approve holds the list items ROWS and the paragraphs PARAS, each a python list.
 ready_row() {
-  python3 - "$FIX/plan.md" "$1" > "$T/plan.md" <<'PY'
+  python3 - "$FIX/plan.md" "$1" "${5:-none}" > "$T/plan.md" <<'PY'
 import sys
 text = open(sys.argv[1], encoding="utf-8").read()
-for old, new in (("- **Decide:** Ship the route behind a flag? (recommended: yes, off by default)", "- **Decide:** none"),
+for old, new in (("- **Decide:** Ship the route behind a flag? (recommended: yes, off by default)", "- **Decide:** " + sys.argv[3]),
                  ("- `.github/workflows/ci.yml`: runs the new test file.\n", sys.argv[2] + "\n")):
     assert text.count(old) == 1, old
     text = text.replace(old, new)
@@ -7623,6 +7652,13 @@ PY
   # A checks change and nothing else: its line, and no Nothing open line.
   ready_row '- `.github/workflows/ci.yml`: runs the new test file.' '' \
     '["Findings left: 0 important, 0 nits", "Checks changes: approving unlocks .github/workflows/ci.yml for the build. " + GLOSS]' '[]'
+  # An open question and nothing else: its line, and no Nothing open line.
+  ready_row '- None' '' \
+    '["Open question: Ship the route behind a flag? (recommended: yes, off by default)", "Findings left: 0 important, 0 nits"]' '[]' \
+    'Ship the route behind a flag? (recommended: yes, off by default)'
+  # An important finding and nothing else: its count, and no Nothing open line.
+  ready_row '- None' '\n[IMPORTANT] .tasks/report-csv/plan.md:50 — Pattern Category: Cursor left open\nConfidence: 80\nID: L1\nMechanism: no step closes the cursor.\n' \
+    '["Findings left: 1 important, 0 nits"]' '[]'
 }
 
 # RISKS_JS: the Top risks fold, its heading and count, the plain callout and each numbered risk with its links.
