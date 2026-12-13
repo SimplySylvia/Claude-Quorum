@@ -8627,6 +8627,70 @@ PY
   done
 }
 
+# CROWDED_JS: the file row of tests/dashboard/dashboard.test.tsx: its box, its name's box, the width of 12ch and of
+# the whole name on one line in the name's font, its badge and line counts boxes, each step chip's text and box, and
+# the page's sideways overflow. CROWDED_PHONE_JS opens the Files page first.
+CROWDED_JS="$PROBE_JS"$'\n'$(cat <<'JS'
+const rc = e => { if (e === null) return null; const r = e.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, w: r.width, h: r.height } }
+const li = [...document.querySelectorAll('#file-panel li.file')].find(e => tx(e.querySelector('.name')) === 'dashboard.test.tsx')
+if (li === undefined) return null
+const name = li.querySelector('.name')
+const measure = (text, css) => { const s = document.createElement('span'); s.style.cssText = 'position: absolute; white-space: nowrap; ' + css; s.style.font = getComputedStyle(name).font; s.textContent = text; document.body.append(s); const w = s.getBoundingClientRect().width; s.remove(); return w }
+return { row: rc(li), nm: rc(name), ch12: measure('', 'width: 12ch'), line: measure(name.textContent, ''),
+  badge: rc(li.querySelector('.badge')), est: rc(li.querySelector('.est')),
+  chips: [...li.querySelectorAll('a.schip')].map(a => [tx(a), rc(a)]),
+  page: document.documentElement.scrollWidth - document.documentElement.clientWidth }
+JS
+)
+CROWDED_PHONE_JS="$PROBE_JS"$'\n'"document.querySelector('nav[aria-label=\"Plan pages\"] a[href=\"#page-files\"]').click()
+await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"$'\n'"${CROWDED_JS#"$PROBE_JS"}"
+
+# CROWDED_PY: the checks on CROWDED_JS's row at the size in argv 2 (wide, or a phone width) (rd.md requirements 1 and
+# 2 of plan-file-row-chips): six chips S2 to S7; the name's box at least 12ch wide, or its one-line width when that is
+# shorter; no chip over the name (or, below 60rem, the badge or line counts); every chip inside the row; when wide, a
+# chip not beside the name starts below it; below 60rem, each chip at least 44 x 44 and no sideways page scroll.
+CROWDED_PY=$(cat <<'PY'
+w = sys.argv[2]
+need(R is not None, "%s: no dashboard.test.tsx row" % w)
+need([t for t, _ in R["chips"]] == ["S2", "S3", "S4", "S5", "S6", "S7"], "%s: the step chips read %r" % (w, [t for t, _ in R["chips"]]))
+nm, row = R["nm"], R["row"]
+need(nm["w"] >= min(R["ch12"], R["line"]) - 0.5, "%s: the name's box is %.1f px wide, under 12ch (%.1f) and its one-line width (%.1f)" % (w, nm["w"], R["ch12"], R["line"]))
+meets = lambda a, b: a["left"] < b["right"] - 0.5 and b["left"] < a["right"] - 0.5 and a["top"] < b["bottom"] - 0.5 and b["top"] < a["bottom"] - 0.5
+others = [("name", nm)] + ([] if w == "wide" else [(k, R[k]) for k in ("badge", "est") if R[k] is not None])
+for t, c in R["chips"]:
+    for k, b in others:
+        need(not meets(c, b), "%s: chip %s %r overlaps the %s %r" % (w, t, c, k, b))
+    need(c["left"] >= row["left"] - 0.5 and c["right"] <= row["right"] + 0.5 and c["top"] >= row["top"] - 0.5 and c["bottom"] <= row["bottom"] + 0.5,
+         "%s: chip %s %r is not inside the row %r" % (w, t, c, row))
+    if w == "wide":
+        need(c["left"] >= nm["right"] - 0.5 or c["top"] >= nm["bottom"] - 0.5, "%s: chip %s %r is neither beside the name %r nor below it" % (w, t, c, nm))
+    else:
+        need(c["w"] >= 44 and c["h"] >= 44, "%s: chip %s is %.1f x %.1f, under 44 x 44" % (w, t, c["w"], c["h"]))
+need(w == "wide" or R["page"] <= 0, "%s: the page scrolls sideways by %r" % (w, R["page"]))
+print("ok")
+PY
+)
+
+@test "a file six steps name keeps a readable name and wraps its step chips" {
+  needs_chrome
+  needs_node
+  use_visuals
+  local steps n
+  steps="$(kind_step 1 'Add the route' '`app/report.py`' backend)"$'\n'
+  for n in 2 3 4 5 6 7; do steps="$steps$(kind_step "$n" "Test part $n" '`tests/dashboard/dashboard.test.tsx`' tests)"$'\n'; done
+  swap_steps "$steps"
+  printf '# quorum-files 1 head=%s base=- since=- recorded=1764720000\nM\t4\t1\tapp/report.py\t-\t1\t-\nM\t-\t-\ttests/dashboard/dashboard.test.tsx\t-\t2,3,4,5,6,7\t-\n' \
+    aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa > "$T/files.tsv"
+  render
+  [ "$status" -eq 0 ]
+  probe "$CROWDED_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" wide <<<"$CROWDED_PY"
+  for w in 320 390; do
+    PHONE_SIZE=$w,844 phone_probe "$CROWDED_PHONE_JS" > "$BATS_TEST_TMPDIR/p.json"
+    probe_py "$BATS_TEST_TMPDIR/p.json" "$w" <<<"$CROWDED_PY"
+  done
+}
+
 # ---- Targets and type below 60rem (rd.md requirements 10 and 11)
 
 # PAGES_JS: the start of a phone probe that visits each page: each(fn) follows each tab of the Plan pages nav in turn,
