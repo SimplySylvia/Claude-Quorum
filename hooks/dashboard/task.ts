@@ -642,11 +642,6 @@ export function tokenCount(n: number): string {
   return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`
 }
 
-// The Quorum command in a "next step" text, for the Next button to put in the prompt; null when there's none.
-export function nextCommand(next: string): string | null {
-  return /\/quorum:[a-z][a-z-]*/.exec(next)?.[0] ?? null
-}
-
 // A title ending in a ticket id in parentheses, "Export the rows (SALES-12)", split into the title and the id.
 export function splitTicket(title: string): { title: string; ticket: string } {
   const m = /^(.*\S)\s*\(([A-Z][A-Z0-9]*-\d+)\)\s*$/.exec(title)

@@ -17,19 +17,21 @@ import type { Blind, ChangedFile, Check, FileList, Findings, FindingsView, MapRe
 import {
   GLYPH, ROLE_LABEL, STAGES, branchFromHead, isStaleProof, packedRef, checksNoteFromLog, isPrStage, isReportedPass, parsePr, prDetail, prFromUrl, prNext, count, countFindings, countRequirements, evalRows, expectedProof, isHookActive, joinChecks, parseSpec, requirementState, list, nextStep, parseBlind,
   parseFrontmatter, parseProof, reviewer, roleOf, roundReviewers, scalar, slugFromHead, spendOf, modelMismatches, choiceLabel, isFinished, countPlanSteps, parsePlanSteps, stageFor, tokenCount,
-  nextCommand, openByDefault, problemsOf, splitTicket, ago, isReviewId, isReviewRunning, latestRun, liveReview, shortRange, plural, voterNext, parseFileList, stepProgress, buildingStep, editPath, absPath, unmetNote, unmetNow, unmetWords, checksRow, blindSummary, whoseMove, isStuck,
+  openByDefault, problemsOf, splitTicket, ago, isReviewId, isReviewRunning, latestRun, liveReview, shortRange, plural, voterNext, parseFileList, stepProgress, buildingStep, editPath, absPath, unmetNote, unmetNow, unmetWords, checksRow, blindSummary, whoseMove, isStuck,
   sessionsNote, railMarks, railOf, FAILING_NEXT,
 } from './task'
 import type { RailFiles } from './task'
 import { awaitingFrom, awaitingOf, cellWidth, changeHeader, cutEnd, confidenceRow, footprint, glue, iconsOn, isBigTree, isEditShown, markText, markWords, roundKept, runEnds, slashes, stepFindings, stepRows, trackFindings, treeHeader, treeRows, wrap } from './tree'
 import type { StepLine, TreeChange, TreeEdit, TreePart } from './tree'
 import { isClosed, isFrontier, isHandoffOf, isMapSlug, isSessionId, joinGists, mapPhase, mapStepper, mapWaits, mergedCount, nextStates, nowTicket, parseMapMd, parseTaskStates, parseTasksMd, parseTicket, readyTasks, statesOf, taskDots, taskRow, taskState, ticketOrder, ticketRow, ticketSummary, wrapWhole } from './map'
-import { BUTTON_FRAME, endedText, fitRun, gateNow, parseRunMarker, runCardRows, runCommand, runForms, runToast, runView, stoppedAt, stoppedText, stripControls, waitingText, withSlug } from './run'
+import { BUTTON_FRAME, endedText, fitRun, gateNow, parseRunMarker, runCardRows, runForms, runToast, runView, stoppedAt, stoppedText, stripControls, waitingText, withSlug } from './run'
 import type { RunTurn } from './run'
 import { coverageOf, criteriaRows, fileHref, fileMark, fitFrame, FRAME_LABEL_WIDTH, frameRows, historyRows, planHeader, plannedFiles, planViewOf, riskRows, stepFindings as planStepFindings, stepList, waveRows } from './plan-view'
 import { parsePlanNotes, setPlanNote } from './plan-md.js'
 import { mask } from './mask'
 import { COMMAND_SKILLS, normalizeSkill, requestArgs, toolWords, typedCommand } from './skill'
+import { badgeFor, isApproveWait, nextOf } from './badge'
+import type { Badge } from './badge'
 
 const PANE = 'quorum-dashboard'
 const COMMAND = 'quorum-dashboard'
@@ -952,6 +954,37 @@ async function liveRecord($: EngineInterface): Promise<SkillRecord | null> {
   return r !== null && r.state !== 'ended' && r.session === (await $.session.id().catch(() => '')) ? r : null
 }
 
+// At the end of the main turn `turn`, settle the live skill record `owned` (its `n`, read at that end; null for none)
+// once no Quorum agent is live: ended with no task on show, at MERGED, at a plan waiting on approval, or at a finished
+// stage (the current mark `next`, `waiting` or `stuck`), and paused at an unfinished one (`active`). The write checks
+// the turn and the record inside the update, so a turn started since, or a newer command's record, stays as it is.
+async function settleRecord($: EngineInterface, turn: number, owned: number | null): Promise<void> {
+  if (owned === null) return
+  const all = await settleAgents($).catch(() => read($, agents))
+  if (all.some(a => a.endedAt === null)) return
+  const t = await read($, task)
+  let state: 'ended' | 'paused' = 'ended'
+  if (t && t.status !== 'MERGED' && !isApproveWait(t.status, t.marks)) {
+    const current = railFor(t, prOf(t, await read($, pr)), false).stages.find(s => s.state !== 'done' && s.state !== 'todo' && s.state !== 'skipped')
+    if (current?.state === 'active') state = 'paused'
+  }
+  await update($, skill, r => (turn === turnNo && r?.n === owned && r.state === 'live' ? { ...r, state } : r))
+}
+
+// The task badge the band and the Now card draw (badgeFor), with what decided it: the rail, the type of the latest
+// started Quorum agent still running (null while this session's standalone review runs, since its agents leave the
+// task badge alone), and this session's skill record's state and tool words (no state for a standalone review's
+// record, `quorum:review`).
+async function badgeNow($: EngineInterface, t: Snapshot, known: PullRequest | null): Promise<{ badge: Badge; rail: ReturnType<typeof railFor>; agentType: string | null; record: 'live' | 'paused' | null; tool: string }> {
+  const isReviewing = liveReview(await read($, reviews)) !== null
+  const agentType = isReviewing ? null : (await read($, agents)).findLast(a => a.endedAt === null)?.type ?? null
+  const r = await liveRecord($)
+  const record = r && r.name !== 'quorum:review' && r.state !== 'ended' ? r.state : null
+  const rail = railFor(t, known, agentType !== null)
+  const badge = badgeFor({ slug: t.slug, status: t.status, risk: t.risk, isFast: t.isFast, blindRuns: t.blindRuns, marks: t.marks, rail, agentType, record })
+  return { badge, rail, agentType, record, tool: record === 'live' ? r?.tool ?? '' : '' }
+}
+
 // Redraw for a change of `runTurn`, which no atom holds. Never throws.
 function redraw($: EngineInterface) {
   try {
@@ -1035,11 +1068,11 @@ async function announceWaiting($: EngineInterface): Promise<void> {
   }
 }
 
-// The main session's turn `turn` ended: note how, unless a later turn has started. Awaits nothing, so no turn can
-// start between the check and the write. Never throws.
+// The main session's turn `turn` ended: note how, and that no main turn runs, unless a later turn has started.
+// Awaits nothing, so no turn can start between the check and the write. Never throws.
 function noteTurnEnd($: EngineInterface, reason: RunTurn['ended'], turn: number) {
   if (turn !== turnNo) return
-  runTurn = { ...runTurn, ended: reason, isIdle: false }
+  runTurn = { ...runTurn, ended: reason, isIdle: false, isRunning: false }
   redraw($)
 }
 
@@ -1390,19 +1423,27 @@ export const register: Register = (on, options) => {
     } else {
       // Before the refresh, which awaits: a turn that starts while the task is read resets what this wrote.
       noteTurnEnd($, e.reason, turn)
+      // The skill record this turn owns, as it stood at its end: only that one is settled.
+      const owned = await liveRecord($).then(r => r?.n ?? null, () => null)
       await refresh($, maxRounds, false, e.reason === 'error' || e.reason === 'refusal' ? { died: e.reason } : {})
       await setReread($, turn, maxRounds)
+      try {
+        await settleRecord($, turn, owned)
+      } catch {
+        // The record stays as it was; the next turn's end settles it.
+      }
     }
     return done
   })
 
   // The main session's turn begins: the run goes on, so a wait, a dead turn or a quiet start is over. A pending re-read stays: it
   // still sees a late ESCALATED, and can't start a wait in a turn that hasn't ended.
-  // A command typed over the last turn (held) is recorded now, and the record's tool words start over.
+  // A command typed over the last turn (held) is recorded now, a paused record is live again, and the record's tool
+  // words start over.
   on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined) {
       turnNo++
-      runTurn = { asking: 0, ended: null, isIdle: false }
+      runTurn = { asking: 0, ended: null, isIdle: false, isRunning: true }
       isQuiet = false
       redraw($)
       try {
@@ -1413,7 +1454,9 @@ export const register: Register = (on, options) => {
           await writeRecord($, h.name, h.args)
         }
         const session = await $.session.id().catch(() => '')
-        await update($, skill, r => (r !== null && r.session === session && r.tool !== '' ? { ...r, tool: '' } : r))
+        await update($, skill, r => (r !== null && r.session === session && (r.tool !== '' || r.state === 'paused')
+          ? { ...r, tool: '', state: r.state === 'paused' ? 'live' : r.state }
+          : r))
       } catch {
         // The turn goes on; the record keeps its last words.
       }
@@ -1484,15 +1527,18 @@ export const register: Register = (on, options) => {
     }
     if (!t) return next(e)
     const known = prOf(t, await read($, pr))
-    const { stages: rail, label: currentLabel, isFailing } = railFor(t, known, (await read($, agents)).some(a => a.endedAt === null))
+    // The badge's words, colour and Next from the status, the markers, the running agent and the skill record; the
+    // raw status is the Task card's.
+    const now = await badgeNow($, t, known)
+    const { stages: rail, label: currentLabel } = now.rail
     const problems = problemsOf(t)
     const progress = [reviewerProgress(t.now), checkProgress(t.checks, t.proof !== null, t.isProofStale)].filter(Boolean).join(' · ')
-    // No Next while a proof fails: the checks are fixed first.
-    const command = isFailing ? null : nextCommand(nextFor(t, known))
     // The recorded change's file count, once the build has a base (the Task card's footprint line).
     const fp = t.files ? footprint(t.files, t.rounds, t.head, awaitingOf(t.codeView, t.rereview)) : null
     // Each item's text as drawn, '' for one not on show at this width.
-    const badge = ` ${t.status || 'no status'} `
+    const badge = ` ${columns >= 110 ? now.badge.long : now.badge.short} `
+    // While a command runs with no agent, the words of its last tool call in this turn, after the rail.
+    const trail = now.record === 'live' && now.agentType === null ? now.tool : ''
     const id = columns >= 90 ? `${t.slug} · ${t.risk}` : ''
     const progressText = columns >= 110 ? progress : ''
     const filesText = columns >= 110 && fp ? plural(fp.files, 'file') : ''
@@ -1504,9 +1550,9 @@ export const register: Register = (on, options) => {
     const view = marker ? runView(marker, t.status, t.risk, runTurn, t.isFast) : null
     const isStopped = view?.state === 'stopped'
     const words = view ? runForms(view, columns, problem !== '') : null
-    // A stopped run's Next continues it with the flags it was started with. /quorum:run doesn't continue a halted
-    // task, so HALTED keeps the status's own Next. A failing proof has none.
-    const nextCmd = isFailing ? '' : !marker || !view ? command : !isStopped ? '' : view.reason === 'HALTED' ? command : runCommand(marker)
+    // Next only at a ready, sign-off, halted or merged moment, with nothing running (nextOf): a stopped run's ready
+    // stage continues it with `/quorum:run` and its `--until`, never `--yes`.
+    const nextCmd = nextOf(now.badge, { view, until: marker?.until ?? '' }, e.props.isWorking || now.agentType !== null || now.record === 'live')
     const nextLabel = columns >= 110 ? `▶ ${nextCmd}` : '▶ Next'
     // Outside a run the row gives way as a stopped run's does: the problem is cut, then the slug goes, then the dots
     // with their label, then the extras.
@@ -1517,13 +1563,14 @@ export const register: Register = (on, options) => {
       extras: [progressText, filesText, reviewText],
       problem,
       buttons: [...(nextCmd ? [nextLabel] : []), 'Dashboard'],
+      trail,
     }, view ? words?.forms ?? [] : [], view ? isStopped : true)
     const hasExtras = fit.hasExtras
     const shownProblem = fit.problem
 
     return (
       <Box flexDirection="row" gap={2}>
-        <Text backgroundColor={whoseMove(t.status)} color="inverseText" bold>{badge}</Text>
+        <Text backgroundColor={now.badge.color} color="inverseText" bold>{badge}</Text>
         {id && fit.hasId ? <Text dimColor>{id}</Text> : null}
         {fit.hasRail ? (
           <Text>
@@ -1534,6 +1581,7 @@ export const register: Register = (on, options) => {
             {currentLabel ? <Text bold> {currentLabel}</Text> : null}
           </Text>
         ) : null}
+        {fit.trail ? <Text dimColor wrap="truncate-end">{fit.trail}</Text> : null}
         {progressText && hasExtras ? <Text dimColor>{progressText}</Text> : null}
         {filesText && hasExtras ? <Text dimColor>{filesText}</Text> : null}
         {shownProblem ? <Text color="error">{shownProblem}</Text> : null}
@@ -2596,23 +2644,29 @@ export const register: Register = (on, options) => {
     const nowColor = whoseMove(t.status)
     // While a proof fails, the Next line says to fix the checks, with no button.
     const next = isFailing ? FAILING_NEXT : nextFor(t, known)
-    const command = nextCommand(next)
     // During a run: the Run card's rows, and the color its state has on the band.
     const marker = await read($, run)
     const view = marker ? runView(marker, t.status, t.risk, runTurn, t.isFast) : null
     const runRows = marker && view ? runCardRows(marker, view) : []
     const runColor = view?.state === 'waiting' || view?.reason === 'aborted' ? 'warning' : view?.state === 'stopped' ? 'error' : 'claude'
-    // The Now card's last row. A run that goes or waits has no Next: lines say so in its place. A stopped run's Next
-    // fills /quorum:run with the run's flags, but HALTED keeps the status's own, since /quorum:run doesn't continue a
-    // halted task.
+    // The Now card's last row. A run that goes or waits has no Next: lines say so in its place. Its Next is the
+    // band's (nextOf), hidden while a main turn runs as the band's is while Claude works: a stopped run's ready stage
+    // fills /quorum:run with its `--until`, and HALTED keeps its redesign, since /quorum:run doesn't continue a halted
+    // task.
     const runLines = !view || view.state === 'stopped' ? null
       : view.state === 'waiting' ? runRows.slice(2)
         : ['the run goes on by itself', ...(view.stop ? [`next stop: ${view.stop.long}`] : [])]
-    const nowCommand = !isFailing && marker && view?.state === 'stopped' && view.reason !== 'HALTED' ? runCommand(marker) : command
-    const nowNext = nowCommand === command ? next : nowCommand
+    const shownBadge = await badgeNow($, t, known)
+    const nowCommand = nextOf(shownBadge.badge, { view, until: marker?.until ?? '' }, runTurn.isRunning === true || shownBadge.agentType !== null || shownBadge.record === 'live')
+    // Beside the button, the status's own words unless they are its command or name another one (a stopped run's
+    // Next), else that it fills the prompt; with no button, those words alone.
+    const named: string[] = next.match(/\/quorum:[a-z][a-z-]*/g) ?? []
+    const nowNext = nowCommand !== null && next !== nowCommand && (named.length === 0 || named.includes(nowCommand.split(' ')[0] ?? '')) ? next : 'fills the prompt'
     // The button's label names the command it fills; a run's flags that don't fit the card beside it read as `…`
-    // (the Run card's second row has them).
-    const nowLabel = nowCommand !== command && cellWidth(`▶ Next: ${nowCommand}`) + BUTTON_FRAME > treeWidth ? '▶ Next: /quorum:run …' : `▶ Next: ${nowCommand}`
+    // (the Run card's second row has them), and any other command is cut at the end.
+    const nowFull = `▶ Next: ${nowCommand ?? ''}`
+    const nowLabel = cellWidth(nowFull) + BUTTON_FRAME <= treeWidth ? nowFull
+      : nowCommand?.startsWith('/quorum:run') ? '▶ Next: /quorum:run …' : cutEnd(nowFull, treeWidth - BUTTON_FRAME)
 
 
     const failedRequirements = requirements.filter(r => r.state === 'fail')
@@ -2784,8 +2838,8 @@ export const register: Register = (on, options) => {
           <Box flexDirection="row" gap={1} marginTop={1}>
             {nowCommand
               ? <Button key="next" variant="primary" label={nowLabel} onPress={() => void fillPrompt($, nowCommand)} />
-              : <Text><Text dimColor>Next: </Text><Text>{nowNext}</Text></Text>}
-            {nowCommand ? <Text dimColor wrap="truncate-end">{nowNext === nowCommand ? 'fills the prompt' : nowNext}</Text> : null}
+              : <Text><Text dimColor>Next: </Text><Text>{next}</Text></Text>}
+            {nowCommand ? <Text dimColor wrap="truncate-end">{nowNext}</Text> : null}
           </Box>
         )}
       </Box>
