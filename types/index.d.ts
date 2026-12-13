@@ -76,7 +76,7 @@ export type ChangedFile = {
 export type FileList = { head: string; base: string; since: string; recorded: number; files: ChangedFile[] }
 
 // The pane's foldable sections. Each opens by itself while it holds a problem; a click overrides that.
-export type Section = 'tasks' | 'requirements' | 'checks' | 'rounds' | 'reviews' | 'spend' | 'agents'
+export type Section = 'tasks' | 'requirements' | 'checks' | 'rounds' | 'reviews' | 'spend'
 
 // One reviewer of the current round: `findings` is null until its reply is saved.
 export type Reviewer = { role: string; findings: Findings | null }

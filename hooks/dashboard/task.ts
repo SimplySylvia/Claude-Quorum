@@ -696,7 +696,6 @@ export function openByDefault(t: Snapshot): Record<Section, boolean> {
     rounds: t.status === 'HALTED' && t.round > 0,
     reviews: false,
     spend: false,
-    agents: false,
   }
 }
 

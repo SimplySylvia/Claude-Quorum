@@ -1420,7 +1420,7 @@ test('a ticket id in the title moves out of it', () => {
 test('sections open by themselves only while they hold a problem', () => {
   const base = { spec: null, checks: [], proof: null, isProofStale: false, expectedProof: '', stopBlocks: 0, status: 'IN_REVIEW', pending: 0 }
   const t = (extra: object) => ({ ...base, ...extra }) as unknown as Parameters<typeof openByDefault>[0]
-  expect(openByDefault(t({}))).toEqual({ tasks: false, requirements: false, checks: false, rounds: false, reviews: false, spend: false, agents: false })
+  expect(openByDefault(t({}))).toEqual({ tasks: false, requirements: false, checks: false, rounds: false, reviews: false, spend: false })
   expect(openByDefault(t({ isProofStale: true })).checks).toBe(true)
   expect(openByDefault(t({ expectedProof: 'proof-final.md' })).checks).toBe(true)
   expect(openByDefault(t({ pending: 1 })).checks).toBe(true)
@@ -2860,11 +2860,10 @@ test('a reload marks agents the engine no longer runs as finished', async ($, on
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
   expect(await pane.find({ type: 'Text', text: /^1 running · 1 done$/ })).toBeDefined()
-  await pane.press({ key: 'toggle-agents' })
-  const marks = await pane.findAll({ type: 'Text', text: /^[●✓] $/ })
-  // The two builders, under Other agents, are drawn last.
-  expect(marks.slice(-2).map(m => m.text)).toEqual(['✓ ', '● '])
   await pane.unmount()
+  // The Agents pane draws the two builders, oldest first: `gone` ended, `alive` still running.
+  const heads = (await agentsDrawn($)).filter(r => r.type === 'Button' && (r.key ?? '').startsWith('agent:')).map(r => r.text.slice(0, 2))
+  expect(heads).toEqual(['✓ ', '● '])
 })
 
 describe('findings tree helpers', () => {
@@ -4917,7 +4916,7 @@ test('during Plan the Now card lists the steps with their files and requirements
   let all = await texts(pane)
   const title = all.findIndex(x => x.startsWith('Now · '))
   const header = all.indexOf('Plan steps')
-  const hint = all.indexOf('press a step to highlight its files')
+  const hint = all.findIndex(x => x.startsWith('press a step to light its files'))
   const replied = all.findIndex(x => / replied$/.test(x))
   const voter = all.findIndex(x => /Verifier vote/.test(x))
   expect(title).toBeGreaterThan(-1)
@@ -4939,7 +4938,7 @@ test('during Plan the Now card lists the steps with their files and requirements
   expect(now).toBeGreaterThan(-1)
   expect(all.slice(now + 1, all.indexOf('Plan steps')).every(x => all[now]?.includes(x))).toBe(true)
   expect(all.indexOf('Plan steps')).toBeGreaterThan(now)
-  expect(await pane.find({ type: 'Text', text: 'press a step to highlight its files' })).toBeUndefined()
+  expect(await hintOf(pane)).toBe('')
   expect(await stepRow(pane, 1)).toMatch(/^○ 1 Read the rows +1 file · req 1, 2$/)
   await pane.unmount()
 
@@ -5121,7 +5120,7 @@ test('from review on the steps fold to one row that a press opens', async ($, on
   const all = await texts(pane)
   const fold = all.indexOf('▸ Plan steps  2 of 3 built')
   expect(fold).toBeGreaterThan(all.findIndex(x => /Verifier vote/.test(x)))
-  expect(await pane.find({ type: 'Text', text: 'press a step to highlight its files' })).toBeUndefined()
+  expect(await hintOf(pane)).toBe('')
   const tree = await lookFiles($, async p => ({ keys: await buttonKeys(p), treeKeys: await treeKeys(p), all: await texts(p) }))
   expect(tree.keys[0]).toBe(tree.treeKeys[0])
   expect(tree.all[0]).toBe('the verifier kept these in round 1')
@@ -5130,7 +5129,7 @@ test('from review on the steps fold to one row that a press opens', async ($, on
   await pane.press({ key: STEPS_FOLD })
   expect(await rowOf(pane, STEPS_FOLD)).toBe('▾ Plan steps  2 of 3 built')
   expect((await pane.find({ type: 'Button', key: STEPS_FOLD }))?.props.label).toBe('Plan steps, 2 of 3 steps built, open')
-  expect(await pane.find({ type: 'Text', text: 'press a step to highlight its files' })).toBeDefined()
+  expect(await hintOf(pane)).toBe('press a step to light its files in the Files tab')
   expect(await stepRow(pane, 1)).toMatch(/^✓ 1 Read the rows +1 file · req 1, 2$/)
   expect(await stepRow(pane, 2)).toMatch(/^✓ 2 Quote commas +2 files · req 2 +$/)
   expect(await stepRow(pane, 3)).toMatch(/^○ 3 Docs +1 file +$/)
@@ -5235,7 +5234,7 @@ test('pressing a step highlights its files and opens their folders, and a second
   expect((await tree.find({ type: 'Button', key: B }))?.props.label).toContain('held open for step 2')
   expect((await tree.find({ type: 'Button', key: `${TREE}b/deep/` }))?.props.label).toContain('held open for step 2')
   for (const key of STEP2) expect(await isLit(tree, key)).toBe(true)
-  expect(await pane.find({ type: 'Text', text: "step 2's files are highlighted" })).toBeDefined()
+  expect(await hintOf(pane)).toBe("step 2's files are lit in the Files tab")
   expect((await treeButtons(tree)).filter(b => b.text.includes('▎')).map(b => b.key)).toEqual(STEP2)
   // The lit row's columns don't move: the bar takes the lead's last space.
   expect(((await rowOf(tree, `${TREE}b/x.ts`)) ?? '').replace('▎', ' ')).toMatch(/^○ M {5}x\.ts/)
@@ -5249,7 +5248,7 @@ test('pressing a step highlights its files and opens their folders, and a second
   expect(await indexOf(tree, B)).toBe(before)
   expect((await tree.find({ type: 'Button', key: B }))?.props.label).not.toContain('held open')
   for (const key of STEP2) expect(await tree.find({ type: 'Button', key })).toBeUndefined()
-  expect(await pane.find({ type: 'Text', text: 'press a step to highlight its files' })).toBeDefined()
+  expect(await hintOf(pane)).toBe('press a step to light its files in the Files tab')
 
   // Step 1 then step 3 moves the highlight.
   await pane.press({ key: `${STEP}1` })
@@ -5261,14 +5260,14 @@ test('pressing a step highlights its files and opens their folders, and a second
   expect(await tree.find({ type: 'Button', key: `${TREE}a/f00.ts` })).toBeUndefined()
   expect(await rowOf(tree, `${TREE}a/`)).toMatch(/▸ a\//)
   expect(await isLit(tree, `${TREE}c/z.ts`)).toBe(true)
-  expect(await pane.find({ type: 'Text', text: "step 3's files are highlighted" })).toBeDefined()
+  expect(await hintOf(pane)).toBe("step 3's files are lit in the Files tab")
 
   // A step with no files selects nothing, and doesn't throw.
   await pane.press({ key: `${STEP}4` })
   await remount()
   expect((await treeButtons(tree)).some(b => b.text.includes('▎'))).toBe(false)
   expect(await rowOf(tree, `${TREE}c/`)).toMatch(/▸ c\//)
-  expect(await pane.find({ type: 'Text', text: 'press a step to highlight its files' })).toBeDefined()
+  expect(await hintOf(pane)).toBe('press a step to light its files in the Files tab')
   await pane.unmount()
   await tree.unmount()
 
@@ -5302,7 +5301,7 @@ test('pressing a step highlights its files and opens their folders, and a second
     if (status === 'IN_REVIEW') expect(await rowOf(pane, STEPS_FOLD)).toMatch(/^▾ Plan steps/)
     expect(await pane.find({ type: 'Text', text: /Quote commas/ })).toBeDefined()
     expect(await pane.find({ type: 'Button', key: `${STEP}2` })).toBeUndefined()
-    expect(await pane.find({ type: 'Text', text: /press a step|files are highlighted/ })).toBeUndefined()
+    expect(await hintOf(pane)).toBe('')
     await pane.unmount()
   }
 })
@@ -6302,6 +6301,181 @@ test('the Files tab draws the tree the Quorum tab drew', async ($, on) => {
   // No task on show.
   await at({ '.git/HEAD': 'ref: refs/heads/main\n' })
   expect((await filesDrawn($)).map(r => r.text)).toEqual(['No active Quorum task'])
+})
+
+// ---- The Quorum tab: its cards, and the Agents and Files summary lines
+
+// The step hint's wrapped lines, joined: '' when no hint is drawn.
+const hintOf = async (pane: Drawn) => (await pane.findAll({ type: 'Box' })).filter(b => (b.key ?? '').startsWith('export-csv:steps-hint')).map(b => b.text).join(' ')
+const keysOf = (rows: DrawnRow[]) => rows.flatMap(r => (r.key === undefined ? [] : [r.key]))
+
+// The stage fixtures and presses are row 8's, whose tree rows fixtures/stage-trees.ts recorded on the Quorum pane.
+test('the Quorum tab draws no task tree and no Other agents fold', async ($, on) => {
+  const files: Record<string, string> = {}
+  world(on, files)
+  on('process.run', (_, e) => {
+    if (!isQuorumMap(e.argv)) throw new Error('gh: command not found')
+    return { value: exited(0, tasksOut('AWAITING-HUMAN', 'merged', 'ready')) }
+  })
+  on('agent.spawn', (_, e) => ({ model: 'claude-opus-5-5', agentId: e.tool_use_id }))
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await settle()
+  const at = async (next: Record<string, string>) => {
+    await reload($, files, next)
+    await settle()
+  }
+  // A running agent no card names: the Other agents fold listed it at every stage.
+  await spawnPrompted($, 'w1', 'quorum:pr-writer', 'Draft the PR.')
+  const quorumRows = async () => {
+    const d = await $.ui.mount(ON_TERMINAL)
+    const rows = await drawnRows(d)
+    await d.unmount()
+    return rows
+  }
+  // The Task and Now cards are drawn; no keyed row of the stage's recorded tree, no key line, no Other agents row.
+  const check = async (stage: keyof typeof STAGE_TREES) => {
+    const rows = await quorumRows()
+    const keys = keysOf(rows)
+    expect({ stage, header: keys.includes('header'), now: keys.includes('now') }).toEqual({ stage, header: true, now: true })
+    expect({ stage, tree: keys.filter(k => keysOf(STAGE_TREES[stage]).includes(k)) }).toEqual({ stage, tree: [] })
+    expect({ stage, key: rows.filter(r => /^key: /.test(r.text)).map(r => r.text) }).toEqual({ stage, key: [] })
+    expect({ stage, agents: rows.filter(r => /Other agents/.test(r.text) || r.key === 'toggle-agents').map(r => r.text) }).toEqual({ stage, agents: [] })
+  }
+
+  await at({ ...inRounds([survivorsMd(impAt('.tasks/export-csv/plan.md:14', 'Plan skips the docs step'))], { dir: 'plan-review' }), [PLAN]: STEPS_PLAN, [LIST]: filesTsv(STEPS_FILES, { base: '-' }) })
+  await check('plan')
+  await at({ ...inRounds([survivorsMd(impAt('app/report.py:42'), nitAt('app/report.py:7')), null], { extra: builtSteps(1, 2, 3) }), [PLAN]: STEPS_PLAN, [LIST]: filesTsv(STAGE_CHANGE) })
+  await check('review')
+  await at(atHandoff({ status: 'BLIND-TEST' }))
+  await check('blind')
+  await at(atHandoff())
+  await check('done')
+  await at(editTask())
+  await edit($, '/repo/app/b.ts')
+  const d = await $.ui.mount(ON_TERMINAL)
+  await d.press({ key: 'export-csv:step:2' })
+  await d.unmount()
+  await check('build')
+
+  // A map's task on show at the PR handoff: the Map card's Tasks list still opens merged task 2's tree.
+  const importTask = {
+    '.tasks/csv-import/state.md': '---\nslug: csv-import\nrisk: MEDIUM\nstatus: AWAITING-HUMAN\nround: 1\nmap: csv-everywhere\nmap_task: 2\npr: https://github.com/acme/app/pull/55\n---\n',
+    '.tasks/csv-import/files.tsv': filesTsv([fileRow('A', '12', '0', 'src/a.ts')]),
+  }
+  await at({ ...onMap('AWAITING-HUMAN'), [LIST]: filesTsv(STAGE_CHANGE), ...importTask })
+  let pane = await $.ui.mount(AT_100)
+  await pane.press({ key: 'export-csv:maptask:2' })
+  expect((await treeKeys(pane)).some(k => k.startsWith('csv-import:tree:src/'))).toBe(true)
+  expect((await treeKeys(pane)).some(k => k.startsWith(TREE))).toBe(false)
+  await pane.unmount()
+
+  // A standalone review's card still draws its tree.
+  await at(inRuns('review-pr-12', 'REVIEWING', [{ end: 'b2b2b2b', survivors: survivorsMd(impAt('app/x.py:3')) }]))
+  pane = await $.ui.mount(ON_TERMINAL)
+  expect(await treeKeys(pane)).toEqual(['review-pr-12:tree:app/', 'review-pr-12:tree:app/x.py', 'review-pr-12:tree:app/x.py:3#0'])
+  await pane.unmount()
+})
+
+test("the Quorum tab's summary lines name the Agents and Files tabs", async ($, on) => {
+  // Round 1 kept 1 IMPORTANT finding over a change of 8 files.
+  const R1 = '.tasks/export-csv/review/round-1/survivors.md'
+  const eight = Array.from({ length: 8 }, (_, i) => fileRow('M', '2', '1', `app/f${i}.ts`))
+  const files: Record<string, string> = { ...inRounds([survivorsMd(impAt('app/f0.ts:3'))]), [LIST]: filesTsv(eight) }
+  world(on, files, '/repo', { [R1]: VOTED_BEFORE })
+  on('agent.spawn', (_, e) => ({ model: 'claude-opus-5-5', agentId: e.tool_use_id }))
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  const line = async (key: string) => look($, p => boxText(p, key))
+
+  // No agent yet. The tab names are drawn, in bold, not only put in a label.
+  expect(await line('summary:agents')).toBe('Agents tab  none has run yet')
+  expect(await line('summary:files')).toBe('Files tab  8 files · 1 important open')
+  const drawn = await look($, drawnRows)
+  expect(drawn.filter(r => r.type === 'Text' && /^(Agents|Files) tab$/.test(r.text))).toEqual([
+    { type: 'Text', text: 'Agents tab', bold: true },
+    { type: 'Text', text: 'Files tab', bold: true },
+  ])
+  // Both lines come right after the Now card.
+  expect(keysOf(drawn).filter(k => ['header', 'now', 'summary:agents', 'summary:files'].includes(k))).toEqual(['header', 'now', 'summary:agents', 'summary:files'])
+
+  // 7 agents, 4 of them ended.
+  for (const id of ['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7']) await spawnPrompted($, id, 'quorum:code-reviewer', 'Persona: Logic.')
+  for (const id of ['a1', 'a2', 'a3', 'a4']) await endTurn($, 'answer', id)
+  expect(await line('summary:agents')).toBe('Agents tab  3 running · 4 done')
+
+  // At 38 body columns no line of the pane is wider than the body. A Text drawn with wrap="truncate-end", and a
+  // Button whose row is one, is cut at its box's edge by the engine, so only the texts inside it may run on.
+  const AT_38 = { ...ON_TERMINAL, props: { ...ON_TERMINAL.props, bodyColumns: 38 } }
+  const narrowPane = await $.ui.mount(AT_38)
+  const narrow = await narrowPane.findAll({})
+  await narrowPane.unmount()
+  const isCut = (r: FoundElement) => r.props.wrap === 'truncate-end' || (r.type === 'Button' && (r.children[0] as Part | undefined)?.props?.wrap === 'truncate-end')
+  expect(narrow.some(r => r.key === 'summary:files')).toBe(true)
+  expect(narrow.filter(r => (r.type === 'Text' || r.type === 'Button') && !isCut(r) && cols(r.text) > 38).map(r => r.text)).toEqual([])
+
+  // 2 IMPORTANT findings, a.ts's awaiting re-review (round 1's fix changed it after the vote): the line reads them as
+  // the Task card's footprint does.
+  const twoKept = survivorsMd(impAt('src/a.ts:3'), impAt('src/b.ts:1', 'Wrong env var'))
+  await reload($, files, {
+    ...inRounds([twoKept], { extra: builtSteps(1) }),
+    [PLAN]: planMd(1),
+    [LIST]: filesTsv([fileRow('M', '4', '1', 'src/a.ts', '1', '1'), fileRow('M', '1', '0', 'src/b.ts', '1', '0')], { since: 'def456' }),
+  })
+  const wide = await $.ui.mount(AT_80)
+  expect(await boxText(wide, 'summary:files')).toBe('Files tab  2 files · 1 important open · 1 awaiting re-review')
+  await wide.unmount()
+  // At 50 columns the summary is cut by cells at the body's edge.
+  expect(await line('summary:files')).toBe('Files tab  2 files · 1 important open · 1 awaitin…')
+  expect(await look($, footprintOf)).toBe('2 files · +5 −1 · 1 important · 1 awaiting re-review')
+
+  // No vote yet; no recorded change; no task on show.
+  await reload($, files, { ...inRounds([null]), [LIST]: filesTsv(eight) })
+  expect(await line('summary:files')).toBe('Files tab  8 files · not reviewed yet')
+  await reload($, files, repo('IN_REVIEW'))
+  expect(await line('summary:files')).toBe('Files tab  no file has changed yet')
+  await reload($, files, { '.git/HEAD': 'ref: refs/heads/main\n' })
+  expect(await line('summary:files')).toBeUndefined()
+
+  // A map session's Now card has the Agents line under it, and the Files line only with a task on show.
+  const mapLines = async () => look($, async p => keysOf(await drawnRows(p)).filter(k => k === 'map-now' || k.startsWith('summary:')))
+  await reload($, files, inSession())
+  expect(await mapLines()).toEqual(['map-now', 'summary:agents'])
+  expect(await line('summary:agents')).toBe('Agents tab  3 running · 4 done')
+  await reload($, files, { ...editTask(), ...mapFiles(), '.tasks/.map-sessions/sess-a': 'csv-everywhere\n' })
+  expect(await mapLines()).toEqual(['map-now', 'summary:agents', 'summary:files'])
+  expect(await line('summary:files')).toBe('Files tab  4 files · not reviewed yet')
+})
+
+test('a step press lights its files in the Files tab', async ($, on) => {
+  // Build at step 1 built: step 2 names app/a.ts, app/b.ts, nb/x.ipynb and wt.ts.
+  const files: Record<string, string> = editTask()
+  world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  let pane = await $.ui.mount(ON_TERMINAL)
+  expect(await hintOf(pane)).toBe('press a step to light its files in the Files tab')
+  await pane.press({ key: `${STEP}2` })
+  expect(await hintOf(pane)).toBe("step 2's files are lit in the Files tab")
+  // The Quorum pane draws no tree; the Files pane lights step 2's files.
+  expect(await treeKeys(pane)).toEqual([])
+  await pane.unmount()
+  expect(await lookFiles($, barred)).toEqual(['app/a.ts', 'app/b.ts', 'nb/x.ipynb', 'wt.ts'])
+  // A second press clears it.
+  pane = await $.ui.mount(ON_TERMINAL)
+  await pane.press({ key: `${STEP}2` })
+  expect(await hintOf(pane)).toBe('press a step to light its files in the Files tab')
+  await pane.unmount()
+
+  // Done, with the Files row folded: a press on step 2 in the opened steps fold opens the Files row in the Files pane.
+  await reload($, files, atHandoff())
+  expect(await lookFiles($, async p => (await p.find({ type: 'Button', key: FILES_ROW }))?.props.label)).toMatch(/folded$/)
+  pane = await $.ui.mount(ON_TERMINAL)
+  await pane.press({ key: STEPS_FOLD })
+  expect(await hintOf(pane)).toBe('press a step to light its files in the Files tab')
+  await pane.press({ key: `${STEP}2` })
+  expect(await pane.find({ type: 'Button', key: FILES_ROW })).toBeUndefined()
+  await pane.unmount()
+  expect(await lookFiles($, async p => (await p.find({ type: 'Button', key: FILES_ROW }))?.props.label)).toMatch(/open$/)
+  expect(await lookFiles($, barred)).toEqual(['app/util.py', 'README.md'])
 })
 
 // ---- Maps (hooks/dashboard/map.ts)

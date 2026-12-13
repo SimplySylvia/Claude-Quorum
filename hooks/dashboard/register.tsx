@@ -2103,7 +2103,8 @@ export const register: Register = (on, options) => {
   })
 
   // The Quorum pane and the Files pane share one render, so the Files tab draws the task's tree exactly as the Quorum
-  // tab draws it. `pane` 'files' draws only the task on show's tree (stageTree), never a map session's cards.
+  // tab drew it. `pane` 'files' draws only the task on show's tree (stageTree), never a map session's cards; the
+  // 'quorum' pane draws the cards, with a line naming the Agents and Files tabs under the Now card.
   for (const [requestId, pane] of [[PANE, 'quorum'], [FILES_PANE, 'files']] as const) on('ui.render', { component: 'Pane', requestId }, async ($, e) => {
     const { Box, Button, Link, Text } = $.ui.resolve(e)
     const t = await read($, task)
@@ -2278,12 +2279,12 @@ export const register: Register = (on, options) => {
     // Spend opens while an agent ran on another model than the task chose.
     const mismatches = t ? modelMismatches(crew, t.reviewerModel, t.helperModel) : []
     const defaults: Record<Section, boolean> = t ? { ...openByDefault(t), spend: mismatches.length > 0 }
-      : { tasks: true, requirements: false, checks: false, rounds: false, reviews: true, spend: false, agents: false }
+      : { tasks: true, requirements: false, checks: false, rounds: false, reviews: true, spend: false }
     const scope = t?.slug ?? ''
     const isOpen = (id: Section) => folds[`${scope}:${id}`] ?? defaults[id]
     // `name`: the toggle's label, when its on-screen summary isn't in words or its note may be cut or moved under the
     // row; its state goes last. `layout`: the note as drawn, beside the summary or on its own line under the row; the
-    // label keeps the whole `note`.
+    // label keeps the whole `note`. The row is cut at the pane's edge, as the other folding rows are.
     const fold = (id: Section, label: string, summary: [string, string], note: string, body: () => unknown, name?: string, layout?: { beside: string; under: string }) => {
       const open = isOpen(id)
       const beside = layout ? layout.beside : note
@@ -2296,10 +2297,12 @@ export const register: Register = (on, options) => {
             label={name === undefined ? undefined : `${name}${note ? `, ${note}` : ''}, ${open ? 'open' : 'folded'}`}
             onPress={() => void update($, sections, all => ({ ...all, [`${scope}:${id}`]: !open }))}
           >
-            <Text dimColor>{open ? '▾ ' : '▸ '}</Text>
-            <Text bold>{label.padEnd(15)}</Text>
-            <Text color={summary[1]}>{summary[0]}</Text>
-            {beside ? <Text color={defaults[id] ? 'warning' : undefined} dimColor={!defaults[id]}>  {beside}</Text> : null}
+            <Text wrap="truncate-end">
+              <Text dimColor>{open ? '▾ ' : '▸ '}</Text>
+              <Text bold>{label.padEnd(15)}</Text>
+              <Text color={summary[1]}>{summary[0]}</Text>
+              {beside ? <Text color={defaults[id] ? 'warning' : undefined} dimColor={!defaults[id]}>  {beside}</Text> : null}
+            </Text>
           </Button>
           {layout?.under ? <Text key={`${id}-note`} color={defaults[id] ? 'warning' : undefined} dimColor={!defaults[id]} wrap="truncate-end">  {layout.under}</Text> : null}
           {open ? <Box flexDirection="column" marginLeft={2}>{body() as never}</Box> : null}
@@ -2405,7 +2408,7 @@ export const register: Register = (on, options) => {
 
     // A map's task list, kept open or folded under `<scope>:maptasks`: `▸ Tasks  M of N merged`, then the key line and
     // a row per tasks.md task with its second line. A row opens to its read-only file tree when its change is recorded
-    // and it merged or finished, and it isn't the task on show outside a map session (whose Now card holds its tree). With `foldMerged` (above the prompt in a map session),
+    // and it merged or finished, and it isn't the task on show outside a map session (whose tree the Files tab holds). With `foldMerged` (above the prompt in a map session),
     // the merged tasks fold under one `<scope>:merged` row after the key line, `▸ ✓ N merged tasks`. In a map session
     // (`mp.isSession`) no row gets the agent `●`, since the running agents are the map's and the agents atom records
     // no task.
@@ -2491,6 +2494,32 @@ export const register: Register = (on, options) => {
         ))}
       </Box>,
     ]
+
+    // The footprint of a task's recorded change (null before the build has a base), with the IMPORTANT findings
+    // awaiting re-review read as the tree reads them.
+    const footprintOf = (task: Snapshot) => (task.files ? footprint(task.files, task.rounds, task.head, awaitingOf(task.codeView, task.rereview)) : null)
+    // Under the Now card, a line per tab that took a part of it: `Agents tab` with how many recorded agents run and
+    // how many are done, and, with a task on show, `Files tab` with its change's files and open IMPORTANT findings.
+    // The tab names are drawn, bold; each summary is cut by cells to the pane's body.
+    const bodyWidth = e.props.bodyColumns ?? 50
+    const summaryLine = (key: string, tab: string, text: string) => (
+      <Box key={key}>
+        <Text><Text bold>{tab}</Text><Text>  </Text><Text>{cutEnd(text, bodyWidth - cellWidth(tab) - 2)}</Text></Text>
+      </Box>
+    )
+    const summaryLines = (task: Snapshot | null) => {
+      const runs = crew.filter(a => a.endedAt === null).length
+      const fp = task ? footprintOf(task) : null
+      const changed = !fp || fp.files === 0 ? 'no file has changed yet'
+        : fp.important === null ? `${plural(fp.files, 'file')} · not reviewed yet`
+          : `${plural(fp.files, 'file')} · ${fp.important} important open${fp.awaiting > 0 ? ` · ${fp.awaiting} awaiting re-review` : ''}`
+      return (
+        <Box key="summary" flexDirection="column">
+          {summaryLine('summary:agents', 'Agents tab', crew.length === 0 ? 'none has run yet' : `${runs} running · ${crew.length - runs} done`)}
+          {task ? summaryLine('summary:files', 'Files tab', changed) : null}
+        </Box>
+      )
+    }
 
     // A map session takes the pane, even with a task on show: the Map card (with the Destination and the tickets'
     // summary, no task line), the map's Now card, Tickets, Tasks (once tasks.md exists), Decisions, then a running
@@ -2624,7 +2653,7 @@ export const register: Register = (on, options) => {
       )
       return (
         <Box flexDirection="column" gap={1}>
-          {isInline ? [nowBox, mapCard] : [mapCard, nowBox]}
+          {isInline ? [nowBox, summaryLines(t), mapCard] : [mapCard, nowBox, summaryLines(t)]}
           {m.tickets.length > 0 ? (
             <Box key={`${ticketsKey}-section`} flexDirection="column">
               {sectionRow(ticketsKey, 'Tickets', summary, isTicketsOpen)}
@@ -2698,7 +2727,7 @@ export const register: Register = (on, options) => {
     const codeTree = (view: FindingsView | null) => findingsTree(t.slug, view, t.risk === 'HIGH', treeWidth, codeChange, view ? undefined : buildHeader, selectedStep, shownEdit)
     // The footprint: the change's files, lines, and latest verdict, once the build has a base. Each item is its own
     // Text after a ` · `, so a wrapped line breaks only between items.
-    const fp = t.files ? footprint(t.files, t.rounds, t.head, awaitingOf(t.codeView, t.rereview)) : null
+    const fp = footprintOf(t)
     const fpItems = (key: string) => (fp?.parts ?? []).map((parts, i) => (
       <Text key={`${key}-${i}`}>{i > 0 ? <Text dimColor> · </Text> : null}{partsOf(`${key}-${i}`, parts)}</Text>
     ))
@@ -2783,14 +2812,16 @@ export const register: Register = (on, options) => {
       if (selected && filesKey && folds[filesKey] !== true) void update($, sections, all => ({ ...all, [filesKey]: true }))
       $.ui.invalidate('ui.render')
     }
-    // `isPressable`: a file tree is drawn under the rows, so each row is a Button and the hint says what a press
-    // does; without one they are plain rows. From Review on, the list folds to one row.
+    // `isPressable`: the Files tab draws a file tree for the rows, so each row is a Button and the hint says what a
+    // press does; without one they are plain rows. From Review on, the list folds to one row.
     const stepsPart = (opts: { isPressable: boolean; filesKey?: string }) => {
       if (t.isFast || t.steps.length === 0) return null
       const isFolding = FOLDED_STEPS.includes(t.status)
       if (!isFolding && t.status !== 'PLANNING' && t.status !== 'BUILDING') return null
+      // The hint names the tab the lit files are on, wrapped whole.
       const hint = opts.isPressable
-        ? <Text dimColor wrap="truncate-end">{selectedStep === null ? 'press a step to highlight its files' : `step ${selectedStep}'s files are highlighted`}</Text>
+        ? wrapWhole(selectedStep === null ? 'press a step to light its files in the Files tab' : `step ${selectedStep}'s files are lit in the Files tab`, treeWidth, treeWidth)
+          .map((l, j) => <Box key={`${t.slug}:steps-hint-${j}`}><Text dimColor>{l}</Text></Box>)
         : null
       const lines = stepLines()
       const rows = stepRows(lines, treeWidth).map(row => {
@@ -2837,7 +2868,7 @@ export const register: Register = (on, options) => {
       )
     }
     const isPlanning = n.kind === 'plan' && t.status === 'PLANNING'
-    // The stage's tree, as the Now card draws it under the stage's rows, and as the Files pane draws it alone: from
+    // The stage's tree, as the Files pane draws it (the Quorum pane names the Files tab in its place): from
     // round 1, Plan's planned files with the plan review's findings, and Review's change (or, from Blind test on, the
     // Files row); Build's change; a blind run's Files row, or after a HALTED one the Review tree; done's Files row.
     // Null in any other stage, and while no change is recorded.
@@ -2865,14 +2896,6 @@ export const register: Register = (on, options) => {
     }
     const { title, ticket } = splitTicket(spec?.title || t.slug)
 
-    const shown = new Set<string>([
-      ...(n.kind === 'plan' || n.kind === 'review' ? [...n.reviewers.map(r => r.role), 'voter']
-        : n.kind === 'spec' ? n.reviewers.map(r => r.role)
-          : n.kind === 'build' ? ['builder', 'prover']
-            : n.kind === 'blind' ? ['blind', 'a11y', 'security', 'triage'] : []),
-      ...(rv ? [...rv.reviewers.map(r => r.role), 'voter', ...(rv.status === 'FIXING' ? ['builder'] : [])] : []),
-    ])
-    const others = crew.filter(a => !shown.has(a.role)).slice(-6)
     const spend = spendOf(crew)
     const taskChecks = t.checks.filter(c => c.id !== 'fast').length
     const passed = t.checks.filter(c => c.result === 'PASS').length
@@ -2949,7 +2972,6 @@ export const register: Register = (on, options) => {
     const lastRound = roundGroups.at(-1)?.[1].at(-1)
     const roundsSummary = roundGroups.map(([g, rs]) => `${g} ${rs.map(roundText).join(' · ')}`).join('  ')
     const roundsName = `Review rounds, ${roundGroups.map(([g, rs]) => `${g} ${rs.map(roundWords).join(', ')}`).join('; ')}`
-    const running = others.filter(a => a.endedAt === null).length
 
     // The Map card, above the Task card, when the task was started from a map whose files read (the map on show is
     // that map, not this session's own). Each line is its own keyed Box: the title cut by cells before the slug, the
@@ -3027,8 +3049,8 @@ export const register: Register = (on, options) => {
           <Text bold color={nowColor}>{nowTitle(n, t.maxRounds)}</Text>
           {unmet.length > 0 ? <Text color="warning"> · {unmetWords(unmet).short}</Text> : null}
         </Text>
-        {/* Before the first round, and in Plan throughout, the steps sit under the title, so the reviewer and voter
-            rows run straight into the tree's header. */}
+        {/* Before the first round, and in Plan throughout, the steps sit under the title, above the reviewer and
+            voter rows. */}
         {(n.kind === 'plan' || n.kind === 'review') && (n.round === 0 || isPlanning) && stepsPart({ isPressable: n.round > 0 && t.files !== null })}
         {n.kind === 'spec' && <Text dimColor>{plural(n.requirements, 'requirement')} in rd.md · {plural(taskChecks, 'check')} in eval.md</Text>}
         {n.kind === 'spec' && n.reviewers.map(r => reviewerLine(r))}
@@ -3041,7 +3063,6 @@ export const register: Register = (on, options) => {
             {/* While round N+1 reviews, the tree shows round N, whose drops aren't this round's. */}
             {roundVoter(n)}
             {isPlanning ? null : stepsPart({ isPressable: t.files !== null, filesKey: n.kind === 'review' && filesRow ? filesKey : undefined })}
-            {stageTree()}
           </Box>
         )}
         {n.kind === 'build' && (
@@ -3053,15 +3074,12 @@ export const register: Register = (on, options) => {
               return line(role, agent.endedAt === null ? 'running' : 'done', label, `${agent.endedAt === null ? 'running' : 'took'} ${seconds(agent, clockNow)}`)
             })}
             {stepsPart({ isPressable: t.files !== null })}
-            {stageTree()}
           </Box>
         )}
         {n.kind === 'blind' && (
           <Box flexDirection="column">
             {blindRows(n.blind, false, treeWidth)}
-            {/* HALTED after a blind run: the Review tree, unfolded, under the blind test's rows. */}
             {stepsPart({ isPressable: t.files !== null, filesKey: t.status !== 'HALTED' && filesRow ? filesKey : undefined })}
-            {stageTree()}
           </Box>
         )}
         {n.kind === 'done' && !(known && known.number > 0) && (
@@ -3069,7 +3087,6 @@ export const register: Register = (on, options) => {
         )}
         {n.kind === 'done' && n.blind ? blindRow(n.blind) : null}
         {n.kind === 'done' && stepsPart({ isPressable: t.files !== null, filesKey })}
-        {n.kind === 'done' ? stageTree() : null}
         {runLines ? (
           <Box key="now-run" flexDirection="column" marginTop={1}>
             {runLines.flatMap(row => wrap(row, treeWidth, treeWidth)).map((l, i) => (
@@ -3104,7 +3121,8 @@ export const register: Register = (on, options) => {
     // During a run the Run card comes first, docked and above the prompt. Then: docked, the Map card sits above the
     // Task card; above the prompt, the Now card comes first and the Map card last. Without a Map card the order is
     // the Task card, then the Now card.
-    const cards = mapCard ? (e.props.placement === 'inline' ? [now, header, mapCard] : [mapCard, header, now]) : [header, now]
+    const summary = summaryLines(t)
+    const cards = mapCard ? (e.props.placement === 'inline' ? [now, summary, header, mapCard] : [mapCard, header, now, summary]) : [header, now, summary]
 
     return (
       <Box flexDirection="column" gap={1}>
@@ -3195,15 +3213,6 @@ export const register: Register = (on, options) => {
               ...mismatches.map((m, i) => <Text key={`mismatch-${i}`} color="warning" wrap="truncate-end">⚠ {m}</Text>),
             ])}
 
-          {others.length > 0 && fold('agents', 'Other agents',
-            [running > 0 ? `${running} running · ${others.length - running} done` : `${others.length} done`, running > 0 ? 'claude' : 'text'], '',
-            () => others.map(a => (
-              <Text key={a.id} wrap="truncate-end">
-                <Text color={a.endedAt === null ? 'claude' : 'success'}>{a.endedAt === null ? '●' : '✓'} </Text>
-                <Text>{a.type}</Text>
-                <Text dimColor>  {a.description} · {seconds(a, clockNow)}{a.tokensIn + a.tokensOut > 0 ? ` · ${tokenCount(a.tokensIn + a.tokensOut)} tokens` : ''}</Text>
-              </Text>
-            )))}
         </Box>
       </Box>
     )
