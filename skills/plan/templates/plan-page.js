@@ -1352,12 +1352,15 @@ const focusTarget = el => (el.localName === 'details' || el.localName === 'secti
 // element, and to release the followed link when no nav target holds it (the skip link's main, a missing id).
 let follow = () => {}
 
-// Open `id`'s fold and every fold around it, mark its link, then focus its target: a summary, a heading or main.
+// Open `id`'s fold and every fold around it, mark its link, then focus its target: a summary, a heading or main; for
+// a page's anchor (#page-<name>), that page's heading.
 function goTo(id) {
   const el = document.getElementById(id)
   if (el !== null) for (let d = el.closest('details'); d !== null; d = d.parentElement.closest('details')) d.open = true
   follow(el)
-  if (el !== null) focusTarget(el)?.focus()
+  if (el === null) return
+  if (el.classList.contains('page-top')) pageHead(el.dataset.page)?.focus()
+  else focusTarget(el)?.focus()
 }
 
 // The nav, as the mockup's (mockup.html:1230-1238): the Why, Plan, Review and Detail groups, each a label naming its
@@ -1380,7 +1383,7 @@ function drawNav(v) {
   }
   const kinds = group('kinds', 'Kinds of work', panelKinds(v).kinds.map(k => h('li', null, kindLabel(k.kind))), 'lg')
   if (kinds !== null) kinds[0].classList.add('kinds-lbl')
-  const nav = document.querySelector('nav')
+  const nav = document.querySelector('nav[aria-label="Plan sections"]')
   nav.prepend(...[
     group('why', 'Why', [item('top', 'home', 'Overview'), item('ready', 'help', 'Ready to approve'), item('ticket', 'ticket', 'Ticket')]),
     group('plan', 'Plan', [item('plan', 'map', 'The plan'), item('design', 'layers', 'Design'), item('waves', 'branch', 'Build waves'),
@@ -1404,17 +1407,20 @@ function drawNav(v) {
   document.getElementById('expand-all').addEventListener('click', () => setAll(true, 'Every section open'))
   document.getElementById('collapse-all').addEventListener('click', () => setAll(false, 'Every section closed'))
 
-  // A link to `#id` opens the folds around its target and focuses its summary or heading. The sanitizer keeps an a
-  // whose URL it dropped, with no href, so a null href is passed over.
+  // A link to `#id` goes through navigate, and a hash the browser changes (Back, Forward, a typed hash) through route.
+  // The sanitizer keeps an a whose URL it dropped, with no href, so a null href is passed over.
   document.addEventListener('click', e => {
     const a = e.target instanceof Element ? e.target.closest('a') : null
     if (a === null) return
     const href = a.getAttribute('href')
-    if (href !== null && href[0] === '#') goTo(href.slice(1))
+    if (href !== null && href[0] === '#') navigate(href.slice(1), e)
   })
-  window.addEventListener('hashchange', () => goTo(location.hash.slice(1)))
+  window.addEventListener('hashchange', route)
+  window.addEventListener('popstate', route)
 
-  // The current link. A followed link (`at`) is set only by a follow, and is released only by a follow that no nav
+  // The current link, in the wide layout only: in the narrow one the section nav is not shown, so no link is marked,
+  // and the tab bar's aria-current="page" is the only marker. The last link marked in the wide layout is kept in
+  // wideAt, for layout to show its page when the window narrows. A followed link (`at`) is set only by a follow, and is released only by a follow that no nav
   // target holds or by the reader's own scrolling: a wheel, a touchmove, an arrow key, Page Up, Page Down, Home or
   // End, or Space outside a button or summary (keys in a form control or editable text act on it, so they are left
   // out). Otherwise the current link is the Scrolled rule's: the first one at the top of the page, the last one at its
@@ -1429,7 +1435,8 @@ function drawNav(v) {
     return i
   }
   const mark = () => {
-    const current = at >= 0 ? at : scrolled()
+    const current = !WIDE.matches ? -1 : at >= 0 ? at : scrolled()
+    if (current >= 0) wideAt = targets[current]
     links.forEach((a, i) => {
       if (i === current) a.setAttribute('aria-current', 'true')
       else a.removeAttribute('aria-current')
@@ -1460,6 +1467,157 @@ function drawNav(v) {
   mark()
 }
 
+// ---- The pages: below 60rem the page is five pages under a bottom tab bar, one shown at a time, each change of page a
+// history entry; from 60rem every section shows at once beside the section nav.
+
+// The five pages in the tab bar's order, each with its tab's label and its vendored icon's name.
+const PAGES = Object.freeze([
+  Object.freeze({ name: 'approve', label: 'Approve', icon: PAGE_ICON.get('check') }),
+  Object.freeze({ name: 'plan', label: 'Plan', icon: PAGE_ICON.get('map') }),
+  Object.freeze({ name: 'steps', label: 'Steps', icon: PAGE_ICON.get('list') }),
+  Object.freeze({ name: 'review', label: 'Review', icon: PAGE_ICON.get('grid') }),
+  Object.freeze({ name: 'files', label: 'Files', icon: 'folder' }),
+])
+const isPage = name => PAGES.some(p => p.name === name)
+const isPageAnchor = id => PAGES.some(p => `page-${p.name}` === id)
+
+// The wide layout, as the stylesheet's 60rem rules draw it.
+const WIDE = matchMedia('(min-width: 60rem)')
+
+// The page shown (in the narrow layout; kept in the wide one for when it narrows), and the section nav's target the
+// wide layout last marked, which drawNav's mark keeps.
+let shown = null
+let wideAt = null
+
+// Each part of the page by the page it belongs to, by selector.
+const PAGE_PARTS = Object.freeze([
+  ['header#top', 'approve'], ['#ready', 'approve'], ['.ticket-card', 'approve'], ['.foot', 'approve'],
+  ['#plan', 'plan'], ['#steps', 'steps'],
+  ['#criteria', 'review'], ['#risks', 'review'], ['#rest', 'review'], ['#history', 'review'],
+  ['#file-panel', 'files'],
+])
+
+// A page's heading, the one its tab focuses: the first heading of its first part, or the summary holding it.
+function pageHead(name) {
+  const first = document.querySelector(`[data-page="${name}"]:not(.page-top)`)
+  const head = first === null ? null : first.matches('h1, h2, h3') ? first : first.querySelector('h1, h2, h3')
+  return head?.closest('summary') ?? head
+}
+
+// Mark each part with its page. A page with no part drawn gets a section of its heading and one line saying so,
+// Files' after main where the panel would be, the others' in main before the footer. Each page then gets its anchor,
+// an empty span#page-<name> just before its first part, and its heading, when not a summary, a tabindex of -1.
+function placePages() {
+  for (const [sel, name] of PAGE_PARTS) document.querySelector(sel)?.setAttribute('data-page', name)
+  const main = document.getElementById('main')
+  const heads = { steps: 'Steps', review: 'Review', files: 'File changes' }
+  for (const [name, text] of Object.entries(heads)) {
+    if (document.querySelector(`[data-page="${name}"]`) !== null) continue
+    const empty = h('section', { class: 'empty-page', 'data-page': name },
+      h('h2', { id: name === 'files' ? 'files-title' : null }, text), h('p', null, 'Nothing on this page for this plan.'))
+    if (name === 'files') main.after(empty)
+    else main.insertBefore(empty, main.querySelector(':scope > .foot'))
+  }
+  for (const p of PAGES) {
+    document.querySelector(`[data-page="${p.name}"]`).before(h('span', { class: 'page-top', id: `page-${p.name}`, 'data-page': p.name }))
+    const head = pageHead(p.name)
+    if (head !== null && head.localName !== 'summary') head.setAttribute('tabindex', '-1')
+  }
+}
+
+// The tab bar, last in body: a nav of a link per page, each its icon and its label.
+const tabLinks = new Map()
+function drawTabs() {
+  const items = PAGES.map(p => {
+    const a = h('a', { href: `#page-${p.name}` }, icon(p.icon), h('span', null, p.label))
+    tabLinks.set(p.name, a)
+    return h('li', null, a)
+  })
+  document.body.append(h('nav', { class: 'tabs', 'aria-label': 'Plan pages' }, h('ul', null, items)))
+}
+
+// Show page `name` (one PAGES holds, else Approve): its tab current, and in the narrow layout every other page's parts
+// marked page-off, which the stylesheet hides there. The wide layout marks none, so no part is hidden when it narrows.
+function showPage(name) {
+  shown = isPage(name) ? name : 'approve'
+  for (const [n, a] of tabLinks) {
+    if (n === shown) a.setAttribute('aria-current', 'page')
+    else a.removeAttribute('aria-current')
+  }
+  const narrow = !WIDE.matches
+  for (const el of document.querySelectorAll('[data-page]')) el.classList.toggle('page-off', narrow && el.dataset.page !== shown)
+}
+
+// The page of the element with id `id`: undefined when no element has it, null for an element on no page (main, the
+// section nav), else the page of the element's closest part.
+function pageOfId(id) {
+  const el = document.getElementById(id)
+  if (el === null) return undefined
+  return el.closest('[data-page]')?.dataset.page ?? null
+}
+
+// Show page `name` at its top, its heading focused.
+function topOf(name) {
+  showPage(name)
+  scrollTo(0, 0)
+  pageHead(shown)?.focus({ preventScroll: true })
+}
+
+// Follow `#id` from a link. Wide: as goTo does. Narrow: show the page holding the target with one history entry, or
+// with none when it is the page shown, then focus the target; a missing id shows Approve, and an element on no page
+// (main) keeps the page shown. Each entry records its page, so Back to an entry on no page shows that page again.
+// (window.history, since history is the Plan history section's function.)
+function navigate(id, e) {
+  if (WIDE.matches) return goTo(id)
+  e.preventDefault()
+  const page = pageOfId(id)
+  const into = page === undefined ? 'approve' : page ?? shown
+  window.history[into === shown ? 'replaceState' : 'pushState']({ page: into }, '', `#${id}`)
+  if (page === undefined || isPageAnchor(id)) topOf(into)
+  else {
+    showPage(into)
+    goTo(id)
+  }
+}
+
+// Show what the URL's hash names, for Back, Forward, a typed hash and a load with a hash. Wide: as goTo does. Narrow:
+// an empty hash or a missing id shows Approve at its top; an element on no page shows the page the history entry
+// recorded (Approve when it recorded none) and focuses it; anything else shows its page, then focuses it, a page
+// anchor at its page's top. Back can fire popstate and hashchange both; a second run shows and focuses the same.
+function route() {
+  const id = location.hash.slice(1)
+  if (WIDE.matches) return goTo(id)
+  const page = id === '' ? undefined : pageOfId(id)
+  if (page === undefined) return topOf('approve')
+  if (isPageAnchor(id)) return topOf(page)
+  showPage(page ?? window.history.state?.page)
+  goTo(id)
+}
+
+// Functions to run on each change of layout, after the page is chosen and before focus and scroll are settled; each
+// gets whether the layout is wide.
+const layoutFns = []
+const onLayout = fn => layoutFns.push(fn)
+
+// Lay the page out for the window's width. At load (`changed` false) it only runs the onLayout functions. Narrowing
+// shows the page of the section the wide nav last marked; widening shows every part. Then the onLayout functions,
+// then focus: the element focused before, when it is still drawn, else the shown page's heading (focus on body stays);
+// last, widening scrolls the shown page's heading to the top, after anything above it has changed. Neither adds a
+// history entry or changes the hash.
+function layout(changed) {
+  const wide = WIDE.matches
+  window.history.scrollRestoration = wide ? 'auto' : 'manual'
+  const was = document.activeElement
+  if (changed) showPage(wide ? shown : wideAt?.closest('[data-page]')?.dataset.page ?? shown)
+  for (const fn of layoutFns) fn(wide)
+  if (!changed) return
+  if (was !== null && was !== document.body) {
+    if (was.getClientRects().length > 0) was.focus({ preventScroll: true })
+    else pageHead(shown)?.focus({ preventScroll: true })
+  }
+  if (wide) pageHead(shown)?.scrollIntoView({ block: 'start' })
+}
+
 const pageTitle = view.plan.title === '' ? `Plan: ${data.slug}` : view.plan.title
 document.getElementById('title').textContent = pageTitle
 document.title = pageTitle
@@ -1473,10 +1631,21 @@ if (panel !== null) {
   lightSteps(view)
 }
 drawNav(view)
+placePages()
+drawTabs()
 // A control focused inside a region that scrolls sideways, such as a Verified by link in a matrix wider than its region,
 // is scrolled fully into the region: Chrome leaves a partly shown one where it is, its focus ring cut off.
 document.addEventListener('focusin', e => {
   const up = e.target.parentElement
   if (up !== null && up.closest('.scroll') !== null) e.target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
 })
-if (location.hash.length > 1) goTo(location.hash.slice(1))
+layout(false)
+WIDE.addEventListener('change', () => layout(true))
+if (location.hash.length > 1) {
+  route()
+  // After a load with a hash naming an element that takes no focus (a section), Chrome clears the focus once the load
+  // completes, a frame after the load event: route again two frames after it, when focus is on body.
+  addEventListener('load', () => requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (document.activeElement === document.body) route()
+  })), { once: true })
+} else showPage('approve')

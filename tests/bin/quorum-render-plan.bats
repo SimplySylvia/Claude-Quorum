@@ -1290,12 +1290,13 @@ needs_chrome() { CHROME=$(find_chrome) || skip "no headless Chrome"; }
 # dump_dom PAGE [#HASH]: the DOM Chrome draws from PAGE, in $DOM, with the plan-data block's text emptied, so a check
 # reads only what the page drew. Chrome runs in the background (bounded_stop's shape in tests/hooks/stop-verify.bats),
 # its output to files and fd 3 closed so a left-over process can't hold bats; still running after 60 s, it is killed
-# and the case fails with `chrome timed out`. DOM_SIZE, when set (such as 800,600), is Chrome's window size.
+# and the case fails with `chrome timed out`. DOM_SIZE (such as 800,600) is Chrome's window size, 1440,1100 when
+# unset, so a dump reads the wide layout, where every section shows.
 dump_dom() {
   local page=$1 hash=${2:-} pid i rc=0
   local args=(--headless --virtual-time-budget=5000 --no-first-run "--user-data-dir=$BATS_TEST_TMPDIR/chrome-profile")
   [ "$(id -u)" -ne 0 ] || args+=(--no-sandbox)
-  [ -z "${DOM_SIZE:-}" ] || args+=("--window-size=$DOM_SIZE")
+  args+=("--window-size=${DOM_SIZE:-1440,1100}")
   DOM="$BATS_TEST_TMPDIR/dom.html"
   "$CHROME" "${args[@]}" --dump-dom "file://$page$hash" > "$DOM" 2> "$BATS_TEST_TMPDIR/chrome.err" 3>&- &
   pid=$!
@@ -2541,7 +2542,7 @@ need("files" not in ids, "a #files fold is drawn")
 need(not [a for a in doc.all("a") if a.attrs.get("href") == "#files"], "a link to #files")
 need(not [e for e in (MAIN, doc.els("nav")[0]) if "File changes" in norm(e.text())], "File changes is still in main or the nav")
 need(norm(byid("files-title").text()) == "File changes", "the panel heading isn't File changes")
-body = doc.els("body")[0].elkids()
+body = [e for e in doc.els("body")[0].elkids() if "page-top" not in (e.attrs.get("class") or "").split()]
 at = body.index(MAIN)
 need(at + 1 < len(body) and body[at + 1].attrs.get("id") == "file-panel" and body[at + 1].tag == "aside", "the panel isn't the element right after main")
 PY
@@ -3938,8 +3939,8 @@ state = {d.attrs.get("id"): "open" in d.attrs for d in folds}
 want = {"ticket": False, "design": True, "waves": True, "step-1": False, "step-2": False, "step-3": False, "step-4": False,
         "risks": True, "rest": False, "history": False}
 need(state == want, "folds %r" % state)
-navs = doc.els("nav")
-need(len(navs) == 1 and navs[0].attrs.get("aria-label") == "Plan sections", "want one nav named Plan sections")
+navs = [n for n in doc.els("nav") if n.attrs.get("aria-label") == "Plan sections"]
+need(len(navs) == 1, "want one nav named Plan sections")
 nav = navs[0]
 hrefs = [a.attrs.get("href") for a in nav.els("a")]
 need(hrefs == ["#top", "#ready", "#ticket", "#plan", "#design", "#waves", "#steps", "#step-1", "#step-2", "#step-3", "#step-4", "#criteria",
@@ -3960,7 +3961,8 @@ need(texts[7] == "1 Add the CSV route backend" and texts[3] == "The plan" and te
 need(norm(byid("step-1").elkids()[0].els("h3")[0].text()) == "1 Add the CSV route", "step 1's h3 reads %r" % norm(byid("step-1").elkids()[0].els("h3")[0].text()))
 buttons = nav.els("button")
 need([(b.attrs.get("type"), norm(b.text())) for b in buttons] == [("button", "Expand all"), ("button", "Collapse all")], "buttons")
-need([e for e in nav.all() if e.attrs.get("role") == "status"], "no status element in the nav")
+status = byid("fold-status")
+need(status.attrs.get("role") == "status" and status.parent.tag == "body" and not [n for n in doc.els("nav") if status.within(n)], "the status element is not in body outside the navs")
 levels = [int(e.tag[1]) for e in doc.all() if e.tag in ("h1", "h2", "h3", "h4", "h5", "h6")]
 need(levels[0] == 1 and all(b <= a + 1 for a, b in zip(levels, levels[1:])), "a heading level skips: %r" % levels)
 PY
@@ -4044,9 +4046,6 @@ const go = async (hash = '') => {
   await send('Page.navigate', { url: url + hash })
   await loaded
   await sleep(300)
-  // At 320 px the file panel sits below the plan, taller than the window even with its folders folded, so the spy
-  // run hides it: following #rest or #risks then still leaves the page at its end, as the checks below need.
-  if (mode === 'spy' && arg === '320') await js(`document.getElementById('file-panel').hidden = true; 0`)
 }
 const key = async (key, code, vk, text) => {
   await send('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', key, code, windowsVirtualKeyCode: vk, text })
@@ -4058,7 +4057,7 @@ const enter = () => key('Enter', 'Enter', 13, '\r')
 await send('Page.enable')
 const fails = []
 // The nav links marked current, joined, so two marked links never read as one.
-const current = () => js(`[...document.querySelectorAll('nav a[aria-current="true"]')].map(a => a.getAttribute('href')).join(' ')`)
+const current = () => js(`[...document.querySelectorAll('nav[aria-label="Plan sections"] a[aria-current="true"]')].map(a => a.getAttribute('href')).join(' ')`)
 // until: poll the marked link every 50 ms for up to 3 s; false, with a failure, if it never reads `want`.
 const until = async (want, label) => {
   let got = ''
@@ -4119,9 +4118,9 @@ if (mode === 'tab') {
   }
   // Following each nav link by keyboard focuses something named, in its target, and marks exactly that link: the
   // innermost target for the links inside #plan.
-  const hrefs = await js(`[...document.querySelectorAll('nav a')].map(a => a.getAttribute('href'))`)
+  const hrefs = await js(`[...document.querySelectorAll('nav[aria-label="Plan sections"] a')].map(a => a.getAttribute('href'))`)
   for (const href of hrefs) {
-    await js(`document.querySelector('nav a[href="${href}"]').focus(); 0`)
+    await js(`document.querySelector('nav[aria-label="Plan sections"] a[href="${href}"]').focus(); 0`)
     await enter()
     const got = await js(`(() => { const e = document.activeElement, t = document.getElementById(${JSON.stringify(href.slice(1))})
       const name = (e.getAttribute('aria-label') || e.textContent || '').trim()
@@ -4140,18 +4139,29 @@ if (mode === 'tab') {
   await go('#main')
   at = await js('window.qReady')
   if (at !== 'main') fails.push(`opening the page at #main focuses ${at}, not main`)
+} else if (mode === 'spy' && arg === '320') {
+  // At 320 the section nav is not shown, and the tab bar alone marks the current place: at load, opened at a
+  // fragment, and after a follow.
+  await size(320, 640, true)
+  for (const hash of ['', '#rest', '#risks', '#step-2']) {
+    await go(hash)
+    const r = await js(`[[...document.querySelectorAll('[aria-current]')].map(e => (e.closest('nav')?.getAttribute('aria-label') ?? e.localName) + ' ' + e.getAttribute('aria-current')),
+      document.querySelector('nav[aria-label="Plan sections"]').getClientRects().length]`)
+    if (r[0].join() !== 'Plan pages page' || r[1] !== 0) fails.push(`320 at ${hash || 'load'}: aria-current on ${r[0].join(', ') || 'nothing'}, the section nav ${r[1] ? 'drawn' : 'not drawn'}`)
+  }
 } else if (mode === 'spy') {
   // At one size (ARG), with the folds as they load. A distinguishing check fails unless the Scrolled rule gives a
-  // link other than the followed one; a smoke check is one where both rules agree.
-  const sizes = { 1280: [1280, 800], 320: [320, 640] }
+  // link other than the followed one; a smoke check is one where both rules agree. The resize holds stay in the wide
+  // layout, where the section nav marks a link.
+  const sizes = { 1280: [1280, 800] }
   if (sizes[arg] === undefined) end(1, `unknown spy size ${arg}`)
   const [w, h] = sizes[arg]
-  const other = sizes[arg === '1280' ? 320 : 1280]
+  const other = [1024, 700]
   const L = s => `${w}: ${s}`
-  const link = href => `document.querySelector('nav a[href="${href}"]')`
+  const link = href => `document.querySelector('nav[aria-label="Plan sections"] a[href="${href}"]')`
   // The Scrolled rule, as this test computes it: the first link at the top, the last at the end, else the last whose
   // target starts at or above a line a tenth of the way down the window.
-  const scrolled = () => js(`(() => { const a = [...document.querySelectorAll('nav a')].map(x => x.getAttribute('href'))
+  const scrolled = () => js(`(() => { const a = [...document.querySelectorAll('nav[aria-label="Plan sections"] a')].map(x => x.getAttribute('href'))
     if (scrollY === 0) return a[0]
     if (scrollY + innerHeight >= document.documentElement.scrollHeight - 2) return a[a.length - 1]
     let at = a[0]
@@ -4204,7 +4214,7 @@ if (mode === 'tab') {
 
   await size(w, h)
   await go()
-  const [first, last] = await js(`(() => { const a = [...document.querySelectorAll('nav a')]; return [a[0].getAttribute('href'), a[a.length - 1].getAttribute('href')] })()`)
+  const [first, last] = await js(`(() => { const a = [...document.querySelectorAll('nav[aria-label="Plan sections"] a')]; return [a[0].getAttribute('href'), a[a.length - 1].getAttribute('href')] })()`)
 
   // Distinguishing: opening the page at a fragment, and following its link by Enter and by click, marks that link.
   for (const hash of ['#rest', '#risks']) {
@@ -4362,29 +4372,37 @@ if (mode === 'tab') {
     if (!(left > 0)) fails.push(`${r.name}: ArrowRight with focus on it left its scrollLeft at ${left}`)
   }
 } else if (mode === 'reflow') {
-  // At 320 CSS px with every fold open, no element makes the page wider than the viewport (WCAG 1.4.10).
-  await size(320, 640)
+  // At 320 CSS px on a mobile viewport with every fold open, on each of the five pages, no element makes the page
+  // wider than the viewport (WCAG 1.4.10).
+  await size(320, 640, true)
   await go()
   await js(`document.getElementById('expand-all').click(); 0`)
-  const wide = await js(`[document.documentElement.scrollWidth, innerWidth]`)
-  if (wide[0] > wide[1]) fails.push(`the page is ${wide[0]} px wide at a ${wide[1]} px viewport`)
-  // Content wider than its box, outside the screen-reader-only text, is only in or inside a named region.
-  const spill = await js(`[...document.body.querySelectorAll('*')].filter(e => e.scrollWidth > e.clientWidth && e.closest('.sr-only') === null
-      && e.closest('[role="region"][aria-label], [role="region"][aria-labelledby]') === null)
-    .map(e => e.localName + (e.id ? '#' + e.id : '') + (e.className && typeof e.className === 'string' ? '.' + e.className.split(' ').join('.') : '') + ' ' + e.scrollWidth + '>' + e.clientWidth)`)
-  if (spill.length > 0) fails.push(`content overflows outside a named region: ${spill.slice(0, 10).join(', ')}`)
-  // ARG, when set, names a region whose content is wider than it, so it scrolls inside itself.
-  if (arg) {
-    const r = await js(`(() => { const e = document.querySelector('[role="region"][aria-label=' + ${JSON.stringify(JSON.stringify(arg))} + ']')
-      return e === null ? null : [e.scrollWidth, e.clientWidth] })()`)
-    if (r === null) fails.push(`no region named ${arg}`)
-    else if (r[0] <= r[1]) fails.push(`${arg} doesn't scroll: its content is ${r[0]} px in a ${r[1]} px box`)
+  let region = null
+  for (const page of ['approve', 'plan', 'steps', 'review', 'files']) {
+    await js(`document.querySelector('nav[aria-label="Plan pages"] a[href="#page-${page}"]').click(); 0`)
+    const wide = await js(`[document.documentElement.scrollWidth, innerWidth]`)
+    if (wide[0] > wide[1]) fails.push(`${page}: the page is ${wide[0]} px wide at a ${wide[1]} px viewport`)
+    // Content wider than its box, outside the screen-reader-only text, is only in or inside a named region.
+    const spill = await js(`[...document.body.querySelectorAll('*')].filter(e => e.scrollWidth > e.clientWidth && e.closest('.sr-only') === null
+        && e.closest('[role="region"][aria-label], [role="region"][aria-labelledby]') === null)
+      .map(e => e.localName + (e.id ? '#' + e.id : '') + (e.className && typeof e.className === 'string' ? '.' + e.className.split(' ').join('.') : '') + ' ' + e.scrollWidth + '>' + e.clientWidth)`)
+    if (spill.length > 0) fails.push(`${page}: content overflows outside a named region: ${spill.slice(0, 10).join(', ')}`)
+    // ARG, when set, names a region whose content is wider than it, so it scrolls inside itself, on the page it is on.
+    if (arg) {
+      const r = await js(`(() => { const e = document.querySelector('[role="region"][aria-label=' + ${JSON.stringify(JSON.stringify(arg))} + ']')
+        return e === null || e.getClientRects().length === 0 ? null : [e.scrollWidth, e.clientWidth] })()`)
+      if (r !== null) region = r
+    }
   }
+  if (arg && region === null) fails.push(`no region named ${arg} is drawn on any page`)
+  else if (arg && region[0] <= region[1]) fails.push(`${arg} does not scroll: its content is ${region[0]} px in a ${region[1]} px box`)
 } else if (mode === 'narrow') {
   // At 800 px the file panel comes below the plan; at 1280 px it is a column to the right of the plan.
   for (const [w, h] of [[800, 600], [1280, 800]]) {
     await size(w, h)
     await go()
+    // At 800 the panel is on the Files page.
+    if (w === 800) await js(`document.querySelector('nav[aria-label="Plan pages"] a[href="#page-files"]').click(); 0`)
     const r = await js(`(() => { const m = document.querySelector('main').getBoundingClientRect(), p = document.getElementById('file-panel')
       if (p === null) return null
       const b = p.getBoundingClientRect()
@@ -4674,6 +4692,252 @@ if (mode === 'tab') {
   await send('Emulation.setScriptExecutionDisabled', { value: true })
   await go()
   console.log(JSON.stringify(await js(`(() => {\n${arg}\n})()`)))
+} else if (mode === 'phone') {
+  // As probe, but at 390×844 on a mobile viewport, and ARG may await.
+  await size(390, 844, true)
+  await go()
+  console.log(JSON.stringify(await js(`(async () => {\n${arg}\n})()`)))
+} else if (mode === 'tabs' || mode === 'pages' || mode === 'layout' || mode === 'under') {
+  // The pages below 60rem (rd.md requirements 1 to 4), on the showcase fixture. The parts each page shows, as rd.md
+  // requirement 1 names them; qState() reads which pages have every part drawn (all), any part drawn (any), the tabs
+  // marked aria-current="page", the hash, history.length, scrollY and what holds focus.
+  const PARTS = { Approve: ['header#top', '#ready', '.ticket-card'], Plan: ['#plan', '#design', '#waves'], Steps: ['#steps'],
+    Review: ['#criteria', '#risks', '#rest', '#history'], Files: ['#file-panel'] }
+  const TABS = 'nav[aria-label="Plan pages"]'
+  const tabOf = name => `document.querySelector('${TABS} a[href="#page-${name.toLowerCase()}"]')`
+  const setup = () => js(`(() => { window.qParts = ${JSON.stringify(PARTS)}
+    const on = e => e !== null && e.getClientRects().length > 0
+    window.qDescribe = e => e === null ? 'nothing' : e.id ? e.id : e.localName === 'summary' ? e.parentElement.id + ' summary' : e.localName + ' in ' + (e.parentElement.closest('[id]')?.id ?? 'body')
+    window.qState = () => { const pages = Object.entries(qParts).map(([n, sels]) => [n, sels.map(s => on(document.querySelector(s)))])
+      return { all: pages.filter(([, b]) => b.every(x => x)).map(([n]) => n).join(' '), any: pages.filter(([, b]) => b.some(x => x)).map(([n]) => n).join(' '),
+        current: [...document.querySelectorAll('${TABS} a')].filter(a => a.getAttribute('aria-current') === 'page').map(a => a.textContent.trim()).join(' '),
+        hash: location.hash, len: history.length, y: scrollY, focus: qDescribe(document.activeElement) } }
+    return 0 })()`)
+  const load = async (hash = '') => { await go(hash); await setup() }
+  const state = () => js('qState()')
+  // shows: a failure unless page `name` alone is drawn, in full, with its tab alone current.
+  const shows = (label, s, name) => {
+    if (s.all !== name || s.any !== name || s.current !== name) fails.push(`${label}: drawn ${s.any || 'nothing'} (in full ${s.all || 'nothing'}), current tab ${s.current || 'none'}, not ${name} alone`)
+  }
+  const press = async sel => { await js(`${sel}.focus(); 0`); await enter(); await sleep(150) }
+  if (mode === 'tabs') {
+    // Row 1: at each width, the bar, its five links, Approve alone at load, and each tab showing its page alone.
+    for (const w of [320, 390, 430, 920]) {
+      const L = s => `${w}: ${s}`
+      await size(w, 844, w < 768)
+      await load()
+      const bar = await js(`(() => { const n = document.querySelector('${TABS}'); if (n === null) return null
+        const r = n.getBoundingClientRect(), sec = document.querySelector('nav[aria-label="Plan sections"]')
+        return { bottom: r.bottom, height: r.height, inner: innerHeight, pos: getComputedStyle(n).position,
+          links: [...n.querySelectorAll('a')].map(a => [a.textContent.trim(), a.getAttribute('href'), a.querySelector('[data-icon] svg') !== null]),
+          section: [...sec.querySelectorAll('a')].map(a => a.getAttribute('href')), sectionBox: sec.getClientRects().length } })()`)
+      if (bar === null) { fails.push(L('no nav labelled Plan pages')); continue }
+      if (bar.pos !== 'fixed' || Math.abs(bar.bottom - bar.inner) > 0.5) fails.push(L(`the tab bar is ${bar.pos} with its bottom at ${bar.bottom}, not fixed at the window bottom ${bar.inner}`))
+      if (bar.height < 56) fails.push(L(`the tab bar is ${bar.height} px tall, under 56`))
+      const want = [['Approve', '#page-approve'], ['Plan', '#page-plan'], ['Steps', '#page-steps'], ['Review', '#page-review'], ['Files', '#page-files']]
+      if (JSON.stringify(bar.links.map(l => l.slice(0, 2))) !== JSON.stringify(want)) fails.push(L(`the tab links are ${JSON.stringify(bar.links)}`))
+      if (!bar.links.every(l => l[2])) fails.push(L('a tab link has no icon'))
+      if (bar.sectionBox !== 0) fails.push(L('the Plan sections nav has a box'))
+      const shared = bar.links.filter(l => bar.section.includes(l[1]))
+      if (shared.length > 0) fails.push(L(`tab links ${shared.map(l => l[1])} are section nav links too`))
+      shows(L('at load'), await state(), 'Approve')
+      for (const [name] of want) {
+        await js(`${tabOf(name)}.click(); 0`)
+        await sleep(100)
+        shows(L(`after choosing ${name}`), await state(), name)
+        // The current tab alone has a 3px top bar that is not transparent.
+        const bars = await js(`[...document.querySelectorAll('${TABS} a')].map(a => [a.textContent.trim(), getComputedStyle(a).borderTopWidth, getComputedStyle(a).borderTopColor])`)
+        for (const [t, bw, bc] of bars) {
+          const seen = bw === '3px' && bc !== 'rgba(0, 0, 0, 0)'
+          if (seen !== (t === name)) fails.push(L(`on ${name}, the top bar of the ${t} tab is ${bw} ${bc}`))
+        }
+        // One column: no part of the page starts left of main or ends past its right edge.
+        const off = await js(`(() => { const m = document.getElementById('main').getBoundingClientRect()
+          return [...document.querySelectorAll(qParts[${JSON.stringify(name)}].join(', '))].map(e => [e.id || e.className, e.getBoundingClientRect()])
+            .filter(([, r]) => r.left < m.left - 1 || r.right > m.right + 1).map(([n, r]) => n + ' ' + r.left + '-' + r.right + ' beside main ' + m.left + '-' + m.right) })()`)
+        if (off.length > 0) fails.push(L(`on ${name}: ${off.join(', ')}`))
+        if (name === 'Steps') {
+          const sib = await js(`(() => { const s = document.getElementById('steps'), kids = [...document.getElementById('main').children]
+            return s.parentElement.id === 'main' && kids.indexOf(s) > kids.indexOf(document.getElementById('plan')) })()`)
+          if (!sib) fails.push(L('#steps is not a child of main after #plan'))
+          if (w === 390) {
+            // Open all is heard: its status line is drawn on the Steps page.
+            await js(`[...document.querySelectorAll('#steps > button')].find(b => b.textContent.trim() === 'Open all').click(); 0`)
+            const st = await js(`(() => { const s = document.getElementById('fold-status'); return [s.textContent, s.offsetParent !== null] })()`)
+            if (st[0] !== 'Every step open' || !st[1]) fails.push(L(`after Open all, #fold-status reads ${JSON.stringify(st[0])} and is ${st[1] ? '' : 'not '}drawn`))
+          }
+        }
+      }
+    }
+  } else if (mode === 'pages') {
+    // Row 2: at 390×844, keys only, each change of page one history entry, Back and Forward, and loads with a hash.
+    await size(390, 844, true)
+    await load()
+    let s0 = await state()
+    await press(tabOf('Steps'))
+    let s = await state()
+    shows('Enter on Steps', s, 'Steps')
+    if (s.focus !== 'steps-title' || s.y !== 0 || s.len !== s0.len + 1) fails.push(`Enter on Steps: focus on ${s.focus}, scrollY ${s.y}, history.length ${s0.len} to ${s.len}`)
+    s0 = s
+    await press(tabOf('Steps'))
+    s = await state()
+    if (s.focus !== 'steps-title' || s.len !== s0.len) fails.push(`Enter on Steps again: focus on ${s.focus}, history.length ${s0.len} to ${s.len}`)
+    await press(tabOf('Review'))
+    s0 = await state()
+    shows('Enter on Review', s0, 'Review')
+    await press(`document.querySelector('#risks a[href="#step-2"]')`)
+    s = await state()
+    shows('Enter on a Step 2 link on Review', s, 'Steps')
+    if (s.focus !== 'step-2 summary' || s.len !== s0.len + 1 || !(await js(`document.getElementById('step-2').open`))) fails.push(`Enter on a Step 2 link on Review: focus on ${s.focus}, history.length ${s0.len} to ${s.len}, step 2 open ${await js(`document.getElementById('step-2').open`)}`)
+    await js('history.back(); 0')
+    await sleep(400)
+    shows('Back from step 2', await state(), 'Review')
+    await js('history.forward(); 0')
+    await sleep(400)
+    shows('Forward to step 2', await state(), 'Steps')
+    // The skip link keeps the page shown and adds no entry.
+    await press(tabOf('Review'))
+    s0 = await state()
+    await press(`document.querySelector('a.skip')`)
+    s = await state()
+    shows('Enter on the skip link on Review', s, 'Review')
+    if (s.focus !== 'main' || s.len !== s0.len) fails.push(`Enter on the skip link on Review: focus on ${s.focus}, history.length ${s0.len} to ${s.len}`)
+    // Steps, the skip link, Files, then Back: the entry on main shows the page it recorded.
+    await load()
+    await press(tabOf('Steps'))
+    await press(`document.querySelector('a.skip')`)
+    await press(tabOf('Files'))
+    await js('history.back(); 0')
+    await sleep(400)
+    s = await state()
+    shows('Steps, the skip link, Files, then Back', s, 'Steps')
+    if (s.hash !== '#main') fails.push(`Steps, the skip link, Files, then Back: the hash is ${s.hash}, not #main`)
+    // From Approve at load, Steps then Back shows Approve.
+    await load()
+    await press(tabOf('Steps'))
+    await js('history.back(); 0')
+    await sleep(400)
+    shows('Steps then Back from a load', await state(), 'Approve')
+    // A file panel step chip shows Steps and focuses that step.
+    await load()
+    await press(tabOf('Files'))
+    await press(`document.querySelector('#file-panel a.schip[href="#step-3"]')`)
+    s = await state()
+    shows('Enter on the S3 chip', s, 'Steps')
+    if (s.focus !== 'step-3 summary') fails.push(`Enter on the S3 chip focuses ${s.focus}`)
+    // Loads with a hash.
+    for (const [hash, page, focus] of [['#req-2', 'Review', 'req-2'], ['#file-panel', 'Files', null], ['#ready', 'Approve', 'h2 in ready'],
+      ['#decide', 'Approve', 'title'], ['#nothing', 'Approve', 'title'], ['#main', 'Approve', null]]) {
+      await load(hash)
+      s = await state()
+      shows(`loading ${hash}`, s, page)
+      if (focus !== null && s.focus !== focus) fails.push(`loading ${hash} focuses ${s.focus}, not ${focus}`)
+    }
+  } else if (mode === 'layout') {
+    // Row 3: from 60rem every part shows beside the section nav with no tab bar; a resize across 60rem keeps the
+    // page, the focus and the history as requirement 3 says.
+    const all = Object.values(PARTS).flat()
+    const wideState = () => js(`(() => { const sec = document.querySelector('nav[aria-label="Plan sections"]'), n = sec.getBoundingClientRect(), m = document.getElementById('main').getBoundingClientRect()
+      return { tabs: document.querySelector('${TABS}').getClientRects().length, missing: ${JSON.stringify(all)}.filter(s => { const e = document.querySelector(s); return e === null || e.getClientRects().length === 0 }),
+        navRight: n.right, mainLeft: m.left, pos: getComputedStyle(sec).position } })()`)
+    for (const w of [960, 1280, 1440]) {
+      await size(w, 844)
+      await load()
+      const r = await wideState()
+      if (r.tabs !== 0) fails.push(`${w}: the Plan pages nav has a box`)
+      if (r.missing.length > 0) fails.push(`${w}: not drawn: ${r.missing.join(', ')}`)
+      if (!(r.navRight <= r.mainLeft) || r.pos !== 'sticky') fails.push(`${w}: the section nav ends at ${r.navRight}, main starts at ${r.mainLeft}, and the nav is ${r.pos}`)
+    }
+    // Narrow on Steps, then wide: every part drawn, the Steps heading at the top.
+    await size(390, 844, true)
+    await load()
+    await press(tabOf('Steps'))
+    let s0 = await state()
+    await size(1280, 844)
+    await sleep(400)
+    let r = await wideState()
+    let s = await state()
+    if (r.missing.length > 0) fails.push(`390 on Steps to 1280: not drawn: ${r.missing.join(', ')}`)
+    const top = await js(`document.getElementById('steps-title').getBoundingClientRect().top`)
+    if (!(top >= 0 && top <= 84.4)) fails.push(`390 on Steps to 1280: the top of the Steps heading is ${top}, not between 0 and 84`)
+    if (s.len !== s0.len || s.hash !== s0.hash) fails.push(`390 on Steps to 1280: history.length ${s0.len} to ${s.len}, hash ${s0.hash} to ${s.hash}`)
+    // Wide, scrolled so the section nav marks Top risks, then narrow: Review.
+    await size(1280, 844)
+    await load()
+    await js(`document.getElementById('rest').open = true; document.getElementById('history').open = true; document.getElementById('risks').scrollIntoView(); 0`)
+    if (await until('#risks', '1280 scrolled to Top risks')) {
+      s0 = await state()
+      await size(390, 844, true)
+      await sleep(400)
+      s = await state()
+      shows('1280 on Top risks to 390', s, 'Review')
+      if (s.len !== s0.len || s.hash !== s0.hash) fails.push(`1280 on Top risks to 390: history.length ${s0.len} to ${s.len}, hash ${s0.hash} to ${s.hash}`)
+    }
+    // A focused file panel step chip, hidden by narrowing, hands focus to the heading of the page shown.
+    await size(1280, 844)
+    await load()
+    await js(`document.querySelector('#file-panel a.schip').focus(); 0`)
+    await size(390, 844, true)
+    await sleep(400)
+    s = await state()
+    shows('1280 with a step chip focused to 390', s, 'Approve')
+    if (s.focus !== 'title') fails.push(`1280 with a step chip focused to 390: focus on ${s.focus}, not the Approve heading`)
+  } else {
+    // Row 4: at width ARG, on each page, the end of the page scrolls above the bar, each control Tab reaches lands above it,
+    // and each link to another page leaves its focused target above it.
+    const w = Number(arg)
+    await size(w, 844, true)
+    await load()
+    const barTop = await js(`document.querySelector('${TABS}').getBoundingClientRect().top`)
+    for (const name of Object.keys(PARTS)) {
+      const L = s => `${w}, ${name}: ${s}`
+      await js(`${tabOf(name)}.click(); 0`)
+      await sleep(100)
+      const end = await js(`(() => { scrollTo(0, document.documentElement.scrollHeight)
+        const drawn = [...document.querySelectorAll('body *')].filter(e => e.checkVisibility() && e.closest('${TABS}, .sr-only, .skip') === null)
+        return Math.max(...drawn.map(e => e.getBoundingClientRect().bottom)) })()`)
+      if (end > barTop + 0.5) fails.push(L(`scrolled to the end, the page ends at ${end}, below the top of the bar, ${barTop}`))
+      // The Tab order from the heading of the page to the bar.
+      const n = await js(`(() => { window.qOrder = []; scrollTo(0, 0); ${tabOf(name)}.click(); return 0 })()`)
+      for (let i = 0; i < 200; i++) {
+        await tab()
+        const done = await js(`(() => { const e = document.activeElement
+          if (e === document.body || e.closest('${TABS}') !== null || qOrder.includes(e)) return true
+          if (!e.classList.contains('skip')) qOrder.push(e)
+          return false })()`)
+        if (done) break
+      }
+      const count = await js('qOrder.length')
+      if (count === 0) fails.push(L('Tab reaches no control on the page'))
+      // Each control, from the one before it, with the page scrolled so its top is 40 px above the window bottom,
+      // inside the bar: Tab must scroll it clear of the bar. A control taller than the room above the bar is left out.
+      for (let i = 0; i < count; i++) {
+        const ready = await js(`(() => { const e = qOrder[${i}], r = e.getBoundingClientRect()
+          if (r.height > ${barTop} - 16) return false
+          ;(${i} === 0 ? document.querySelector('${TABS} a[aria-current="page"]') : qOrder[${i - 1}]).focus({ preventScroll: true })
+          scrollBy(0, e.getBoundingClientRect().top - (innerHeight - 40))
+          return true })()`)
+        if (!ready) continue
+        await tab()
+        const got = await js(`(() => { const e = document.activeElement, r = e.getBoundingClientRect()
+          return { same: e === qOrder[${i}], what: qDescribe(e) + ' ' + (e.textContent || '').trim().slice(0, 30), top: r.top, bottom: r.bottom } })()`)
+        if (!got.same) continue
+        if (got.bottom > barTop + 0.5) fails.push(L(`Tab to ${got.what} leaves its bottom at ${got.bottom}, below the top of the bar, ${barTop}`))
+      }
+      // Each link on the page to a part of another page.
+      const hrefs = await js(`(() => { const page = Object.entries(qParts).find(([n]) => n === ${JSON.stringify(name)})[1]
+        const mine = e => page.some(s => document.querySelector(s)?.contains(e))
+        return [...new Set([...document.querySelectorAll('a[href^="#"]')].filter(a => a.getClientRects().length > 0 && a.closest('${TABS}, .skip') === null)
+          .map(a => a.getAttribute('href')).filter(h => { const t = document.getElementById(h.slice(1)); return t !== null && !mine(t) }))] })()`)
+      for (const href of hrefs) {
+        await js(`${tabOf(name)}.click(); 0`)
+        await js(`[...document.querySelectorAll('a[href="${href}"]')].find(a => a.getClientRects().length > 0 && a.closest('${TABS}') === null).click(); 0`)
+        await sleep(100)
+        const got = await js(`(() => { const e = document.activeElement, r = e.getBoundingClientRect(); return { what: qDescribe(e), top: r.top, bottom: r.bottom } })()`)
+        if (got.what === 'body' || got.bottom > barTop + 0.5 || got.top < -0.5) fails.push(L(`following ${href} focuses ${got.what} at ${got.top} to ${got.bottom}, not above the top of the bar, ${barTop}`))
+      }
+    }
+  }
 } else fails.push(`unknown mode ${mode}`)
 
 end(fails.length > 0 ? 1 : 0, fails.join('\n'))
@@ -4685,6 +4949,9 @@ live() { node --input-type=module -e "$CDP_JS" "$CHROME" "$BATS_TEST_TMPDIR/cdp-
 # profile, so a killed Chrome's DevToolsActivePort is never read again. PROBE_SIZE, when set (such as 2560,1440), is
 # the window size in place of 1440×1100.
 probe() { node --input-type=module -e "$CDP_JS" "$CHROME" "$(mktemp -d "$BATS_TEST_TMPDIR/cdp-probe.XXXXXX")" "file://$PAGE" probe "$1" 3>&-; }
+
+# phone_probe JS: as probe, in CDP_JS's phone mode: 390x844, mobile, and JS may await.
+phone_probe() { node --input-type=module -e "$CDP_JS" "$CHROME" "$(mktemp -d "$BATS_TEST_TMPDIR/cdp-probe.XXXXXX")" "file://$PAGE" phone "$1" 3>&-; }
 
 # noscript_probe JS: as probe, in CDP_JS's noscript mode: 390×844, mobile, with the page's scripts disabled.
 noscript_probe() { node --input-type=module -e "$CDP_JS" "$CHROME" "$(mktemp -d "$BATS_TEST_TMPDIR/cdp-probe.XXXXXX")" "file://$PAGE" noscript "$1" 3>&-; }
@@ -4981,14 +5248,15 @@ PY
 }
 
 # SPACING_JS: the space under The plan's h2 to its callout, each section's top margin, and the space from the element
-# before each later section to it.
+# before each later section to it, past a page anchor (span.page-top), which draws nothing.
 SPACING_JS="$PROBE_JS"$'\n'$(cat <<'JS'
 const g = id => document.getElementById(id)
+const before = e => { let p = e.previousElementSibling; while (p !== null && p.classList.contains('page-top')) p = p.previousElementSibling; return p }
 const h2 = document.querySelector('#plan > h2'), call = h2 && h2.nextElementSibling
 const gap = (a, b) => Math.round(b.getBoundingClientRect().top - a.getBoundingClientRect().bottom)
 return { callout: call && call.className, h2ToCallout: call && gap(h2, call),
   margins: Object.fromEntries(['ready', 'plan', 'design', 'waves', 'criteria', 'risks', 'rest', 'history'].map(id => [id, g(id) && getComputedStyle(g(id)).marginTop])),
-  above: Object.fromEntries(['criteria', 'risks', 'rest', 'history'].map(id => { const e = g(id), p = e && e.previousElementSibling; return [id, e && p && gap(p, e)] })) }
+  above: Object.fromEntries(['criteria', 'risks', 'rest', 'history'].map(id => { const e = g(id), p = e && before(e); return [id, e && p && gap(p, e)] })) }
 JS
 )
 
@@ -5179,6 +5447,7 @@ return {
   current: [...nav.querySelectorAll('a[aria-current="true"]')].map(a => { const i = a.querySelector('[data-icon]'); return [a.getAttribute('href'), plain(a), i && getComputedStyle(i).color] }),
   other: plain(nav.querySelector('a[href="#design"]')),
   buttons: [...nav.querySelectorAll(':scope > .nav-buttons > button')].map(b => tx(b)),
+  status: (s => s && [s.parentElement.localName, s.closest('nav') !== null])(document.getElementById('fold-status')),
 }
 JS
 )
@@ -5209,7 +5478,9 @@ need(got == want, "nav groups %r" % got)
 kinds = [g for g in R["groups"] if g["kinds"] is not None]
 lists = [o for o in R["order"] if o.startswith("ul")]
 need(R["order"][:2 * len(want)] == [x for g in want for x in (("p.lbl.kinds-lbl", "ul.lg") if g[0] == "Kinds of work" else ("p.lbl", "ul"))], "nav children %r" % R["order"])
-need(R["order"][2 * len(want):] == ["div.nav-buttons", "p.sr-only"] and R["buttons"] == ["Expand all", "Collapse all"], "after the groups %r, buttons %r" % (R["order"], R["buttons"]))
+need(R["order"][2 * len(want):] == ["div.nav-buttons"] and R["buttons"] == ["Expand all", "Collapse all"], "after the groups %r, buttons %r" % (R["order"], R["buttons"]))
+# The fold status line is a child of body outside both navs, so it is heard at every width.
+need(R["status"] == ["body", False], "the fold status line sits in %r" % R["status"])
 # The steps sub-list under the Steps link: the number in its first kind colour, bold; the whole title; the kind icons
 # with their names; 13px in three grid columns (mockup.html:247-248).
 need(R["subIn"] == ["#steps"], "the sub-list sits under %r" % R["subIn"])
@@ -6166,7 +6437,7 @@ const status = document.getElementById('fold-status')
 const before = folds()
 const clicks = buttons.map(b => { b.click(); return { folds: folds(), said: status.textContent } })
 return {
-  section: { parent: sec.parentElement.id, after: sec.previousElementSibling && sec.previousElementSibling.id,
+  section: { parent: sec.parentElement.id, after: (p => p && p.id)([...sec.parentElement.children].slice(0, [...sec.parentElement.children].indexOf(sec)).filter(e => !e.classList.contains('page-top')).pop()),
     kids: [...sec.children].map(e => e.localName + (e.id ? '#' + e.id : '') + (e.getAttribute('class') ? '.' + e.getAttribute('class') : '')) },
   h3: h3 && { id: h3.id, text: tx(h3), icon: ic(h3), ...st(h3, 'fontSize', 'fontWeight') },
   count: count && { text: tx(count), ...st(count, 'color', 'fontSize') },
@@ -7753,9 +8024,8 @@ PY
   needs_chrome
   needs_node
   # The rest keeps one part, Docs, so following #rest at 1280 by 800 still leaves the page at its end, which the checks
-  # from #rest need, and following #risks at 320 by 640 does too, with the revision's longer footer and the sections'
-  # 32px spacing: Top risks keeps one risk. With two, a Linux runner's wider fonts and classic scrollbar put the page's
-  # end 29px below the window after following #risks.
+  # from #rest need; Top risks keeps one risk. At 320 by 640 the run checks only that the tab bar alone marks the
+  # current place.
   python3 - "$T/plan.md" <<'PY'
 import re, sys
 p = open(sys.argv[1], encoding="utf-8").read()
@@ -7775,6 +8045,116 @@ PY
   run live spy 320
   echo "$output"
   [ "$status" -eq 0 ]
+}
+
+# ---- The pages below 60rem: a bottom tab bar over five pages (rd.md requirements 1 to 5b)
+
+@test "below 60rem a bottom tab bar shows one of five pages" {
+  needs_chrome
+  needs_node
+  use_showcase
+  render
+  [ "$status" -eq 0 ]
+  run live tabs
+  echo "$output"
+  [ "$status" -eq 0 ]
+}
+
+@test "tabs R links and hashes change pages and Back returns" {
+  needs_chrome
+  needs_node
+  use_showcase
+  render
+  [ "$status" -eq 0 ]
+  run live pages
+  echo "$output"
+  [ "$status" -eq 0 ]
+}
+
+@test "from 60rem every section shows with the nav on the left and no tab bar" {
+  needs_chrome
+  needs_node
+  use_showcase
+  render
+  [ "$status" -eq 0 ]
+  run live layout
+  echo "$output"
+  [ "$status" -eq 0 ]
+}
+
+@test "below 60rem nothing is hidden under the tab bar" {
+  needs_chrome
+  needs_node
+  use_showcase
+  render
+  [ "$status" -eq 0 ]
+  for w in 320 390 430; do
+    run live under "$w"
+    echo "$output"
+    [ "$status" -eq 0 ]
+  done
+}
+
+# EMPTY_JS: after `const page = <name>`, follow that tab and return the tab count, what holds focus (its tag, text and
+# whether it is drawn), how many drawn elements read the empty line, and whether the header is drawn.
+EMPTY_JS=$(cat <<'JS'
+const tabs = [...document.querySelectorAll('nav[aria-label="Plan pages"] a')]
+tabs.find(a => a.getAttribute('href') === '#page-' + page).click()
+const f = document.activeElement
+const drawn = e => e.getClientRects().length > 0
+return { tabs: tabs.length, focus: [f.localName, f.textContent.trim(), drawn(f)],
+  lines: [...document.querySelectorAll('body *')].filter(e => drawn(e) && e.children.length === 0 && e.textContent.trim() === 'Nothing on this page for this plan.').length,
+  header: drawn(document.getElementById('top')) }
+JS
+)
+
+@test "a page with nothing to show keeps its tab and says so" {
+  needs_chrome
+  needs_node
+  # Files: the base fixture with no file path in plan.md (no Diff either), and no risks, rest or history.
+  python3 - "$T/plan.md" <<'PY'
+import re, sys
+p = open(sys.argv[1], encoding="utf-8").read()
+p = p[:p.index("## Docs\n")]
+p, n = re.subn(r" — `[^\n]*? · requirements:", " · requirements:", p)
+assert n == 4, n
+p, n = re.subn(r"   - Diff: `app/report.py`\n     ```diff\n(?:[^\n]*\n)*?     ```\n", "", p)
+assert n == 1, n
+open(sys.argv[1], "w", encoding="utf-8").write(p)
+PY
+  rm -rf "$T/plan-review"
+  render
+  [ "$status" -eq 0 ]
+  phone_probe "const page = 'files'"$'\n'"$EMPTY_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" <<'PY'
+need(R["tabs"] == 5, "%r tabs" % R["tabs"])
+need(R["focus"] == ["h2", "File changes", True], "following Files focuses %r" % R["focus"])
+need(R["lines"] == 1 and not R["header"], "Files shows %r empty lines, the header drawn %r" % (R["lines"], R["header"]))
+print("ok")
+PY
+  # Review: a fresh copy with no requirements in rd.md, no ticket, no risks or rest, and no review rounds.
+  cp -R "$FIX/." "$T"
+  rm -rf "$T/plan-review" "$T/ticket.md" "$T/state.md"
+  python3 - "$T/plan.md" "$T/rd.md" <<'PY'
+import re, sys
+p = open(sys.argv[1], encoding="utf-8").read()
+p, n = re.subn(r"^## (Docs|Accessibility|Lessons|Checks changes|Security|Risks and open questions|Changes in round 2)\n(?:- [^\n]*\n)*\n?", "", p, flags=re.M)
+assert n == 7, n
+open(sys.argv[1], "w", encoding="utf-8").write(p)
+r = open(sys.argv[2], encoding="utf-8").read()
+r, n = re.subn(r"^## Requirements\n.*?(?=^## )", "", r, flags=re.S | re.M)
+assert n == 1, n
+open(sys.argv[2], "w", encoding="utf-8").write(r)
+PY
+  render
+  [ "$status" -eq 0 ]
+  phone_probe "const page = 'review'"$'\n'"$EMPTY_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" <<'PY'
+need(R["tabs"] == 5, "%r tabs" % R["tabs"])
+need(R["focus"] == ["h2", "Review", True], "following Review focuses %r" % R["focus"])
+need(R["lines"] == 1 and not R["header"], "Review shows %r empty lines, the header drawn %r" % (R["lines"], R["header"]))
+print("ok")
+PY
 }
 
 # ---- Edge-case plans, size and scale
