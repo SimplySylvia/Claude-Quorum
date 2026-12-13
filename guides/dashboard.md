@@ -46,7 +46,7 @@ The badge's words fall in four groups, each with its colour:
 - **Ready**, amber: `ready to plan`, `ready to build`, `ready to simplify`, `ready for review`,
   `ready for blind test` or `ready to draft PR`.
 - **Stuck**, red: `halted · Review round 3`, `escalated · Build`, or `Build · checks failing`.
-- A `MERGED` task reads `merged`, in green.
+- A `MERGED` task reads `merged`, in green, and so does a task whose PR GitHub reports merged.
 - Under 110 columns the badge has a short form, such as `build 2/4`, `approve`, `ready` or `failing`.
 
 All the words are in the [reference](dashboard-reference.md#the-band-and-the-task-card).

@@ -816,6 +816,8 @@ test('the badge reads your move, ready and stuck words', () => {
     ['escalated', badgeAt('ESCALATED', { marks: { round: 1 } }), 'escalated · Review', 'escalated', 'error', null],
     ['checks failing', badgeAt('BUILDING', { marks: { hasBaseSha: true, buildProof: 'fail' } }), 'Build · checks failing', 'failing', 'error', null],
     ['merged', badgeAt('MERGED'), 'merged', 'merged', 'success', dash('/quorum:retro')],
+    // A state.md with no status: no status, in the accent colour as before, though the rail places a stage.
+    ['no status', badgeAt(''), 'no status', 'no status', 'claude', null],
   ]
   for (const [name, b, long, short, color, command] of rows) {
     expect([name, b.long, b.short, b.color, b.command]).toEqual([name, long, short, color, command])
@@ -1828,6 +1830,8 @@ test('a finished task shows its PR from GitHub, asking again only after the TTL 
   expect(dots.map(d => d.text).join('')).toBe('✓✓✓✓✓✓')
   expect(await band.find({ type: 'Text', text: /PR #33807/ })).toBeUndefined()
   await band.unmount()
+  // Every stage done before the sweep sets MERGED: the badge reads merged, as at MERGED, not a running `no status`.
+  expect(await bandBadge($, 140)).toMatchObject({ badge: ' merged ', color: 'success', buttons: ['▶ /quorum:retro', 'Dashboard'] })
   // The merged PR ticks the PR stage only: a task back in review keeps its own stage's label.
   await reload($, files, repo('IN_REVIEW'))
   await settle()
@@ -8725,6 +8729,12 @@ test("the band never overflows during a run: the run's words are cut at the end"
       expect(fitRun(taken + 2 + 1, base, waits, false).words).toBe('')
     }
   }
+  // A trail gets what the rest leaves it, 2 from the badge: whole, cut at the end, or '' when not even its first
+  // word and the cut's mark fit.
+  const trailed = { ...base, trail: 'Bash grep foo' }
+  expect(fitRun(taken + 2 + 13, trailed, [], false).trail).toBe('Bash grep foo')
+  expect(fitRun(taken + 2 + 5, trailed, [], false).trail).toBe('Bash…')
+  expect(fitRun(taken + 2 + 4, trailed, [], false).trail).toBe('')
   // No forms (a going run with no next stop): no words, and nothing thrown, at any width.
   for (const columns of [0, 1, 20, 120]) expect(fitRun(columns, base, [], false).words).toBe('')
   expect(fitRun(120, base, [], true).words).toBe('')
@@ -12753,6 +12763,11 @@ test('prompt.submit and skill.prompt write one skill record keyed by the normali
   expect(skillRecord()).toMatchObject({ name: 'quorum:build', args: 'demo' })
   await skillPrompt($, 'quorum:build')
   expect(skillRecord()).toMatchObject({ name: 'quorum:build', args: 'demo' })
+  // The same skill in another session starts its own record: the arguments aren't carried over.
+  seen.session = 'sess-b'
+  await skillPrompt($, 'quorum:build')
+  expect(skillRecord()).toMatchObject({ name: 'quorum:build', args: '', session: 'sess-b' })
+  seen.session = 'sess-a'
   // A bare command's empty arguments replace the old ones: `e.command.args` always sets them.
   await typed($, 'quorum:build', '')
   expect(skillRecord()).toMatchObject({ name: 'quorum:build', args: '' })
@@ -13055,10 +13070,14 @@ test("a running agent's role picks the word within the stage", async ($, on) => 
     [at('BUILDING'), 'prover', 'proving'],
     [at('CONVERGED'), 'prover', 'final proof'],
     [at('BLIND-TEST'), 'prover', 'final proof'],
+    [at('READY'), 'prover', 'final proof'],
+    [at('AWAITING-HUMAN'), 'prover', 'final proof'],
     [blindRun1, 'blind-user', 'blind test 1'],
     [blindRun1, 'a11y-auditor', 'blind test 1'],
     [blindRun1, 'security-reviewer', 'blind test 1'],
     [at('BUILDING'), 'blind-user', 'early blind test'],
+    [at('BUILDING'), 'a11y-auditor', 'early blind test'],
+    [at('BUILDING'), 'security-reviewer', 'early blind test'],
     [at('BLIND-TEST'), 'friction-triager', 'triaging'],
     [at('READY'), 'pr-writer', 'drafting PR'],
     // A role not in the list: the stage verb.
@@ -13186,11 +13205,14 @@ test('the badge follows the records, not isWorking', async ($, on) => {
     return seeded === null ? r : { value: { value: { shape: 'skill-1', value: seeded }, version: r.value.version } }
   })
   const files: Record<string, string> = at('BUILDING')
-  badgeWorld(on, files)
+  const { seen } = badgeWorld(on, files)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
 
   // The stored record is read back: `building`, with no hook event before the band.
   expect((await bandBadge($, 140)).badge).toBe(' building ')
+  // Another session's live record leaves this band alone: no record, so the active Build reads paused.
+  seeded = { ...seeded, session: 'sess-b' }
+  expect((await bandBadge($, 140)).badge).toBe(' Build · paused ')
   seeded = null
   expect((await bandBadge($, 140)).badge).toBe(' Build · paused ')
 
@@ -13205,6 +13227,13 @@ test('the badge follows the records, not isWorking', async ($, on) => {
   expect(skillRecord()).toMatchObject({ name: 'quorum:build', state: 'live', session: 'sess-a' })
   expect((await bandBadge($, 140)).badge).toBe(' building ')
   await startTurn($)
+  await endTurn($)
+  // A main turn's start in another session leaves this session's paused record paused.
+  expect(skillRecord()).toMatchObject({ state: 'paused', session: 'sess-a' })
+  seen.session = 'sess-b'
+  await startTurn($)
+  expect(skillRecord()).toMatchObject({ state: 'paused', session: 'sess-a' })
+  seen.session = 'sess-a'
   await endTurn($)
 
   // A background Quorum agent with isWorking false: the agent's word.

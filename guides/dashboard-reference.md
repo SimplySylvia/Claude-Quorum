@@ -39,7 +39,8 @@ for what each part is.
 | `HALTED` | `halted · <stage> round N` (the round on Plan and Review only) | `halted` | `/quorum:spec-and-eval --redesign <slug>` |
 | `ESCALATED` | `escalated · <stage>` | `escalated` | none |
 | A failing proof | `<stage> · checks failing` | `failing` | none |
-| `MERGED` | `merged` | `merged` | `/quorum:retro` |
+| `MERGED`, or a PR GitHub reports merged | `merged` | `merged` | `/quorum:retro` |
+| No status in `state.md` | `no status` | `no status` | none |
 
 - **Colours:** running in the Claude color, your move and ready in amber, stuck in red, merged in green.
 - **Which word:** the running Quorum agent's role picks it. While a Quorum command runs with no agent, the badge is

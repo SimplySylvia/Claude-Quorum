@@ -258,6 +258,10 @@ export function railOf(f: RailFacts): { stages: Stage[]; label: string; isFailin
   return { stages: rail, label: name ? label : '', isFailing: name ? isFailing : false }
 }
 
+// The rail's current stage: the first whose mark isn't done, todo or skipped. Undefined when every stage is one of
+// those: MERGED, or a task whose PR GitHub reports merged before the sweep sets MERGED (railFor).
+export const currentStage = (stages: Stage[]): Stage | undefined => stages.find(s => s.state !== 'done' && s.state !== 'todo' && s.state !== 'skipped')
+
 export function nextStep(status: string, risk: string): string {
   if (status === 'CONVERGED' && risk === 'LOW') return 'LOW tasks already have their summary'
   return NEXT[status] ?? '/quorum:spec-and-eval'

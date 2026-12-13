@@ -6,7 +6,7 @@
 import type { RailMarks, RunStage, Stage } from '../../types'
 import { RUN_STAGES } from './run'
 import type { RunView } from './run'
-import { SLICE_AT, hasEarlyBlind, isBuilt } from './task'
+import { SLICE_AT, currentStage, hasEarlyBlind, isBuilt } from './task'
 
 // Where a Next command comes from: a `Next:` line in a file (research.md), the halted task's redesign, the
 // dashboard's own command for the stage, or a stopped run's marker.
@@ -121,13 +121,16 @@ function readyWord(f: BadgeFacts, stage: string): [string, string] | null {
   return null
 }
 
-// The badge: the first rule that fits, in order. The stage is the rail's current one, the stage whose mark isn't
-// done, todo or skipped.
+// The badge: the first rule that fits, in order. The stage is the rail's current one (currentStage).
 export function badgeFor(f: BadgeFacts): Badge {
   const { status, marks: m } = f
-  if (status === 'MERGED') return make('merged', 'merged', 'merged', dashboard('/quorum:retro'))
-  const current = f.rail.stages.find(s => s.state !== 'done' && s.state !== 'todo' && s.state !== 'skipped')
-  const stage = current?.name ?? ''
+  // No status: in the accent colour as before, whatever stage the rail places it at.
+  if (status === '') return make('running', 'no status', 'no status')
+  // MERGED, and a task with no current stage: every stage done, as GitHub reports its PR merged before the sweep sets
+  // MERGED (railFor).
+  const current = currentStage(f.rail.stages)
+  if (status === 'MERGED' || !current) return make('merged', 'merged', 'merged', dashboard('/quorum:retro'))
+  const stage = current.name
   if (f.agentType !== null || f.record === 'live') {
     const word = (f.agentType !== null ? roleWord(f, f.agentType) : null) ?? stageVerb(f, stage)
     if (word) return make('running', ...word)
@@ -141,8 +144,6 @@ export function badgeFor(f: BadgeFacts): Badge {
   if (status === 'DRAFT-AWAITING-VISUAL-SIGNOFF') return make('move', 'sign off the mockup', 'sign off', dashboard('/quorum:plan'))
   // Before the paused record: a plan waiting on approval isn't `Plan · paused`.
   if (isApproveWait(status, m)) return make('move', 'approve the plan', 'approve')
-  // No current stage: no status, in the accent colour as before.
-  if (!current) return make('running', 'no status', 'no status')
   if (f.record === 'paused') return make('move', `${stage} · paused`, 'paused')
   if (current.state === 'next') {
     const ready = readyWord(f, stage)

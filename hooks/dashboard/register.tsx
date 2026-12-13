@@ -18,7 +18,7 @@ import {
   GLYPH, ROLE_LABEL, STAGES, branchFromHead, isStaleProof, packedRef, checksNoteFromLog, isPrStage, isReportedPass, parsePr, prDetail, prFromUrl, prNext, count, countFindings, countRequirements, evalRows, expectedProof, isHookActive, joinChecks, parseSpec, requirementState, list, nextStep, parseBlind,
   parseFrontmatter, parseProof, reviewer, roleOf, roundReviewers, scalar, slugFromHead, spendOf, modelMismatches, choiceLabel, isFinished, countPlanSteps, parsePlanSteps, stageFor, tokenCount,
   openByDefault, problemsOf, splitTicket, ago, isReviewId, isReviewRunning, latestRun, liveReview, shortRange, plural, voterNext, parseFileList, stepProgress, buildingStep, editPath, absPath, unmetNote, unmetNow, unmetWords, checksRow, blindSummary, whoseMove, isStuck,
-  sessionsNote, railMarks, railOf, FAILING_NEXT,
+  sessionsNote, railMarks, railOf, currentStage, FAILING_NEXT,
 } from './task'
 import type { RailFiles } from './task'
 import { awaitingFrom, awaitingOf, cellWidth, changeHeader, cutEnd, confidenceRow, footprint, glue, iconsOn, isBigTree, isEditShown, markText, markWords, roundKept, runEnds, slashes, stepFindings, stepRows, trackFindings, treeHeader, treeRows, wrap } from './tree'
@@ -773,8 +773,7 @@ function nowTitle(now: Now, maxRounds: number): string {
 function railFor(t: Snapshot, known: PullRequest | null, isAgentRunning: boolean): { stages: Stage[]; label: string; isFailing: boolean } {
   const r = railOf({ status: t.status, risk: t.risk, stage: t.stage, isFast: t.isFast, maxRounds: t.maxRounds, prDetail: prDetail(known, t.prDrafted), isAgentRunning, marks: t.marks })
   if (known?.state !== 'MERGED') return r
-  const prStage = r.stages.find(s => s.name === 'PR')
-  const isCurrent = prStage !== undefined && !['done', 'todo', 'skipped'].includes(prStage.state)
+  const isCurrent = currentStage(r.stages)?.name === 'PR'
   return {
     stages: r.stages.map(s => (s.name === 'PR' ? { ...s, state: 'done' } : s)),
     label: isCurrent ? '' : r.label,
@@ -965,7 +964,7 @@ async function settleRecord($: EngineInterface, turn: number, owned: number | nu
   const t = await read($, task)
   let state: 'ended' | 'paused' = 'ended'
   if (t && t.status !== 'MERGED' && !isApproveWait(t.status, t.marks)) {
-    const current = railFor(t, prOf(t, await read($, pr)), false).stages.find(s => s.state !== 'done' && s.state !== 'todo' && s.state !== 'skipped')
+    const current = currentStage(railFor(t, prOf(t, await read($, pr)), false).stages)
     if (current?.state === 'active') state = 'paused'
   }
   await update($, skill, r => (turn === turnNo && r?.n === owned && r.state === 'live' ? { ...r, state } : r))
