@@ -8628,8 +8628,8 @@ PY
 }
 
 # CROWDED_JS: the file row of tests/dashboard/dashboard.test.tsx: its box, its name's box, the width of 12ch and of
-# the whole name on one line in the name's font, its badge and line counts boxes, each step chip's text and box, and
-# the page's sideways overflow. CROWDED_PHONE_JS opens the Files page first.
+# the whole name on one line in the name's font, its badge, line counts and rename's from line boxes, each step chip's
+# text and box, and the page's sideways overflow. CROWDED_PHONE_JS opens the Files page first.
 CROWDED_JS="$PROBE_JS"$'\n'$(cat <<'JS'
 const rc = e => { if (e === null) return null; const r = e.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, w: r.width, h: r.height } }
 const li = [...document.querySelectorAll('#file-panel li.file')].find(e => tx(e.querySelector('.name')) === 'dashboard.test.tsx')
@@ -8637,7 +8637,7 @@ if (li === undefined) return null
 const name = li.querySelector('.name')
 const measure = (text, css) => { const s = document.createElement('span'); s.style.cssText = 'position: absolute; white-space: nowrap; ' + css; s.style.font = getComputedStyle(name).font; s.textContent = text; document.body.append(s); const w = s.getBoundingClientRect().width; s.remove(); return w }
 return { row: rc(li), nm: rc(name), ch12: measure('', 'width: 12ch'), line: measure(name.textContent, ''),
-  badge: rc(li.querySelector('.badge')), est: rc(li.querySelector('.est')),
+  badge: rc(li.querySelector('.badge')), est: rc(li.querySelector('.est')), from: rc(li.querySelector('.from')),
   chips: [...li.querySelectorAll('a.schip')].map(a => [tx(a), rc(a)]),
   page: document.documentElement.scrollWidth - document.documentElement.clientWidth }
 JS
@@ -8647,7 +8647,8 @@ await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"$'
 
 # CROWDED_PY: the checks on CROWDED_JS's row at the size in argv 2 (wide, or a phone width) (rd.md requirements 1 and
 # 2 of plan-file-row-chips): six chips S2 to S7; the name's box at least 12ch wide, or its one-line width when that is
-# shorter; no chip over the name (or, below 60rem, the badge or line counts); every chip inside the row; when wide, a
+# shorter; no chip over the name (or, below 60rem, the badge, line counts or from line, each of which must be drawn);
+# every chip inside the row; when wide, a
 # chip not beside the name starts below it; below 60rem, each chip at least 44 x 44 and no sideways page scroll.
 CROWDED_PY=$(cat <<'PY'
 w = sys.argv[2]
@@ -8656,7 +8657,9 @@ need([t for t, _ in R["chips"]] == ["S2", "S3", "S4", "S5", "S6", "S7"], "%s: th
 nm, row = R["nm"], R["row"]
 need(nm["w"] >= min(R["ch12"], R["line"]) - 0.5, "%s: the name's box is %.1f px wide, under 12ch (%.1f) and its one-line width (%.1f)" % (w, nm["w"], R["ch12"], R["line"]))
 meets = lambda a, b: a["left"] < b["right"] - 0.5 and b["left"] < a["right"] - 0.5 and a["top"] < b["bottom"] - 0.5 and b["top"] < a["bottom"] - 0.5
-others = [("name", nm)] + ([] if w == "wide" else [(k, R[k]) for k in ("badge", "est") if R[k] is not None])
+if w != "wide":
+    need(all(R[k] is not None for k in ("badge", "est", "from")), "%s: the row lacks its badge, line counts or from line: %r" % (w, {k: R[k] for k in ("badge", "est", "from")}))
+others = [("name", nm)] + ([] if w == "wide" else [(k, R[k]) for k in ("badge", "est", "from")])
 for t, c in R["chips"]:
     for k, b in others:
         need(not meets(c, b), "%s: chip %s %r overlaps the %s %r" % (w, t, c, k, b))
@@ -8679,7 +8682,7 @@ PY
   steps="$(kind_step 1 'Add the route' '`app/report.py`' backend)"$'\n'
   for n in 2 3 4 5 6 7; do steps="$steps$(kind_step "$n" "Test part $n" '`tests/dashboard/dashboard.test.tsx`' tests)"$'\n'; done
   swap_steps "$steps"
-  printf '# quorum-files 1 head=%s base=- since=- recorded=1764720000\nM\t4\t1\tapp/report.py\t-\t1\t-\nM\t-\t-\ttests/dashboard/dashboard.test.tsx\t-\t2,3,4,5,6,7\t-\n' \
+  printf '# quorum-files 1 head=%s base=- since=- recorded=1764720000\nM\t4\t1\tapp/report.py\t-\t1\t-\nR\t12\t3\ttests/dashboard/dashboard.test.tsx\ttests/old/dashboard.test.tsx\t2,3,4,5,6,7\t-\n' \
     aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa > "$T/files.tsv"
   render
   [ "$status" -eq 0 ]
