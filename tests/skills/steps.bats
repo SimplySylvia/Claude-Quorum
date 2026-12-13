@@ -4,7 +4,7 @@ load ../helpers
 # Each stage /quorum:run chains keeps its instructions in steps.md. Placeholders are only filled in inside a
 # SKILL.md, so a value a step uses must be given by the stage's SKILL.md and by run's.
 STAGES="spec-and-eval plan build simplify-diff review-loop blind-test pr-draft"
-VALUES="plugin root|session|arguments|max_rounds|nit_cap|security_on_medium|reviewer_model|helper_model|worktrees|mechanical_model"
+VALUES="plugin root|session|arguments|max_rounds|nit_cap|security_on_medium|reviewer_model|helper_model|worktrees|mechanical_model|open_plan_page"
 
 @test "every stage has a steps.md, and its SKILL.md points to it" {
   for s in $STAGES; do
@@ -353,8 +353,9 @@ SITES
 
 @test "the plan stage renders plan.html after each save of plan.md or survivors.md" {
   steps="$REPO_ROOT/skills/plan/steps.md"
-  # One standing rule names the render, so the save points are named in one place.
-  [ "$(grep -c 'quorum-render-plan --task' "$steps")" -eq 1 ]
+  # One standing rule names the render, so the save points are named in one place. The --open run before the first
+  # approval call is not a standing render.
+  [ "$(grep -c 'quorum-render-plan --task <slug>`' "$steps")" -eq 1 ]
   rule=$(awk '/^\*\*plan\.html\.\*\*/ { on = 1 } on && /^$/ { exit } on' "$steps" | tr '\n' ' ' | tr -s ' ')
   for want in 'quorum-render-plan --task' 'Once a new `plan.md` is in place' 'after the wait' 'survivors.md'; do
     [[ "$rule" == *"$want"* ]] || { echo "the plan.html rule doesn't say: $want"; return 1; }

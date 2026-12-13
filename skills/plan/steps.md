@@ -184,6 +184,22 @@ is in `.tasks/<slug>/plan.md` and the page at the path `quorum-render-plan` prin
 reads the plan from this. If `## Checks changes` names any file, show that list on its own and say that approving
 unlocks those files for the build, which otherwise can't touch the checks.
 
+**Open and send the page.** This runs only when an approval call follows (never on a `--yes` run that makes none),
+and only once in this run of the stage: right before its first approval call. It runs after any **Earlier grilling
+round** and the render of the plan.md that round revised, so the page shows the final Decide lines. A revised plan's
+later approval call in the same run opens and sends nothing.
+
+- When `<open_plan_page>` is `true`, run `quorum-render-plan --task <slug> --open`. It renders the page again, prints
+  its path and opens it in the default browser. The renders the **plan.html** paragraph asks for stay without
+  `--open`.
+- When the session has the `SendUserFile` tool, send the page at the path the last render printed, with
+  `display: "attach"` and a one-line caption that names the task (`Plan page for <slug>`). When the tool's result
+  says the file was not delivered, say so in one line, and never say it was sent. When the session has no
+  `SendUserFile` tool, send nothing and say nothing about it.
+
+When the last render failed, open nothing and send nothing. A failed open or a failed send never stops the stage:
+make the approval call as usual.
+
 **Terms.** Plan notes are `.tasks/<slug>/plan-notes.md`, which the dashboard's Plan tab writes. A note is a
 `## Step <n>: <title>` or `## Whole plan` section of that file with text in it.
 
