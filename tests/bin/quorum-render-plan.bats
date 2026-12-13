@@ -2242,11 +2242,14 @@ PY
 # MATRIX_PY: matrix() reads #criteria's table from the dump: its column headers' text, and each tbody as a band
 # (title, rows), its title the text of the group row's rowgroup th spanning every column (None for a band with no
 # group row), and each row (Req, row header, [cell text], [cell], Verified by): a requirement row's cells are its step
-# cells, a left-out row's its one reason cell, with Verified by None. totals(t) is each tfoot row's text. pills(td) is
-# a cell's pills as (text, classes).
+# cells, a left-out row's its one reason cell, with Verified by None; a cell's text leaves out its Step link, which
+# only the narrow cards show (pilltext). totals(t) is each tfoot row's text. pills(td) is a cell's pills as (text,
+# classes).
 MATRIX_PY=$(cat <<'PY'
 def classes(e):
     return e.attrs.get("class", "").split()
+def pilltext(td):
+    return norm("".join(k if isinstance(k, str) else k.text() for k in td.kids if not (isinstance(k, El) and "cell-step" in classes(k))))
 def matrix():
     crit = byid("criteria")
     tables = crit.els("table")
@@ -2278,7 +2281,7 @@ def matrix():
             left = "colspan" in ks[2].attrs
             cells = ks[2:] if left else ks[2:-1]
             need(left or classes(ks[-1]) == ["chk"], "a row without its Verified by: %r" % norm(tr.text()))
-            rows.append((norm(ks[0].text()), norm(ks[1].text()), [norm(k.text()) for k in cells], cells, None if left else norm(ks[-1].text())))
+            rows.append((norm(ks[0].text()), norm(ks[1].text()), [pilltext(k) for k in cells], cells, None if left else norm(ks[-1].text())))
         bands.append((title, rows))
     return t, [norm(th.text()) for th in cols[2:-1]], bands
 def totals(t):
@@ -2313,7 +2316,10 @@ first = ["k-s1", "k-s3", "k-s6", "k-s9"]
 for n, (cells, tds) in rows.items():
     for i, (text, td) in enumerate(zip(cells, tds)):
         ps = pills(td)
-        need(classes(td) == ["cell", first[i]] + (["b"] if text.startswith("builds") else []), "row %s step %d: classes %r" % (n, i + 1, classes(td)))
+        need(classes(td) == ["cell", first[i]] + (["b"] if text.startswith("builds") else ["blank"] if text == "" else []), "row %s step %d: classes %r" % (n, i + 1, classes(td)))
+        if text != "":
+            steps = [(norm(a.text()), a.attrs.get("href")) for a in td.els("a") if "cell-step" in classes(a)]
+            need(steps == [("Step %d" % (i + 1), "#step-%d" % (i + 1))], "row %s step %d: Step link %r" % (n, i + 1, steps))
         if text == "":
             need(not td.kids, "row %s step %d: a blank cell holds %r" % (n, i + 1, td.kids))
         elif text == "enables":
@@ -3072,7 +3078,9 @@ for i in ("flow-chart", "waves-chart"):
     # out the same too.
     assert i == "flow-chart" or 'id="waves-chart-grad-1"' in found[0], (i, "no gradient")
     assert i == "flow-chart" or 'id="waves-chart-arrow-1"' in found[0], (i, "no marker")
-    print(found[0])
+    # Below 60rem (800) the page marks each svg aria-hidden (rd.md requirement 8): the drawing is what must match.
+    head, rest = found[0].split(">", 1)
+    print(head.replace(' aria-hidden="true"', "") + ">" + rest)
 PY
   done
   cmp "$BATS_TEST_TMPDIR/charts-800,600.svg" "$BATS_TEST_TMPDIR/charts-1400,900.svg"
@@ -4693,8 +4701,9 @@ if (mode === 'tab') {
   await go()
   console.log(JSON.stringify(await js(`(() => {\n${arg}\n})()`)))
 } else if (mode === 'phone') {
-  // As probe, but at 390×844 on a mobile viewport, and ARG may await.
-  await size(390, 844, true)
+  // As probe, but at 390×844, or at PHONE_SIZE when set (such as 320,844), on a mobile viewport, and ARG may await.
+  const [fw, fh] = (process.env.PHONE_SIZE || '390,844').split(',').map(Number)
+  await size(fw, fh, true)
   await go()
   console.log(JSON.stringify(await js(`(async () => {\n${arg}\n})()`)))
 } else if (mode === 'tabs' || mode === 'pages' || mode === 'layout' || mode === 'under') {
@@ -4950,7 +4959,7 @@ live() { node --input-type=module -e "$CDP_JS" "$CHROME" "$BATS_TEST_TMPDIR/cdp-
 # the window size in place of 1440×1100.
 probe() { node --input-type=module -e "$CDP_JS" "$CHROME" "$(mktemp -d "$BATS_TEST_TMPDIR/cdp-probe.XXXXXX")" "file://$PAGE" probe "$1" 3>&-; }
 
-# phone_probe JS: as probe, in CDP_JS's phone mode: 390x844, mobile, and JS may await.
+# phone_probe JS: as probe, in CDP_JS's phone mode: 390x844 (or PHONE_SIZE, such as 320,844), mobile, and JS may await.
 phone_probe() { node --input-type=module -e "$CDP_JS" "$CHROME" "$(mktemp -d "$BATS_TEST_TMPDIR/cdp-probe.XXXXXX")" "file://$PAGE" phone "$1" 3>&-; }
 
 # noscript_probe JS: as probe, in CDP_JS's noscript mode: 390×844, mobile, with the page's scripts disabled.
@@ -6248,7 +6257,7 @@ KIND = {"k-s1": "#c58af9", "k-s3": "#56b6c2", "k-s6": "#f78c6c", "k-s5": "#e8b04
 need(R.get("svg") is not None, "no svg#waves-chart in a #waves fold")
 # The fold: the summary's h3 with waveSummary's line as its muted 14px 400 count (mockup.html:90, :1089), then the
 # mockup's gloss (:1090) in the muted 13.5px of .gloss, 90ch wide (:138, :279), then the chart card, then the waves list.
-need(R["kids"] == ["summary", "p.gloss", "div.chart-card", "ul.sr-only"], "the Build waves fold holds %r" % R["kids"])
+need(R["kids"] == ["summary", "p.gloss", "div.chart-card", "ul.chart-list"], "the Build waves fold holds %r" % R["kids"])
 c = R["summary"]["count"]
 need(R["summary"]["h3"] == "Build waves" and c is not None and c["text"] == line and R["summary"]["text"] == "Build waves " + line, "the summary %r" % R["summary"])
 need((hexof(c["color"]), c["fontSize"], c["fontWeight"]) == ("#a3aab3", "14px", "400"), "the count's style %r" % c)
@@ -6907,7 +6916,8 @@ const h2 = sec && sec.querySelector(":scope > h2")
 const t = sec && sec.querySelector("table.matrix")
 const rule = sel => { for (const s of document.styleSheets) for (const r of s.cssRules) if (r.selectorText === sel) return r.style; return null }
 const pill = p => ({ cls: p.getAttribute("class"), text: tx(p), ...st(p, "backgroundColor", "color", "borderTopStyle", "borderTopColor", "borderTopLeftRadius", "fontSize", "fontWeight") })
-const cell = c => ({ tag: c.localName, cls: c.getAttribute("class"), scope: c.getAttribute("scope"), colspan: c.getAttribute("colspan"), text: tx(c),
+const bare = c => { const k = c.cloneNode(true); k.querySelectorAll("a.cell-step").forEach(a => a.remove()); return tx(k) }
+const cell = c => ({ tag: c.localName, cls: c.getAttribute("class"), scope: c.getAttribute("scope"), colspan: c.getAttribute("colspan"), text: bare(c),
   pills: [...c.querySelectorAll("span.pill")].map(pill), links: [...c.querySelectorAll("a")].map(a => [tx(a), a.getAttribute("href")]),
   ...st(c, "backgroundColor", "color") })
 return {
@@ -7003,7 +7013,7 @@ for b in R["bands"]:
             mark = ""
             # A built cell tinted 9% of its kind (mockup.html:199), flattened; builds filled in the kind, ✓ test in green,
             # enables outlined dashed in muted (:268-270).
-            need(x["cls"] in ("cell " + k, "cell %s b" % k), "row %s step %d class %r" % (r["id"], i + 1, x["cls"]))
+            need(x["cls"] in ("cell " + k, "cell %s b" % k, "cell %s blank" % k), "row %s step %d class %r" % (r["id"], i + 1, x["cls"]))
             if "b" in x["cls"].split():
                 need(hexof(x["backgroundColor"]) == TINT[k], "row %s step %d tint %r" % (r["id"], i + 1, x["backgroundColor"]))
                 need(p[0]["text"] == "builds" and (hexof(p[0]["backgroundColor"]), hexof(p[0]["color"]), p[0]["borderTopLeftRadius"], p[0]["fontWeight"]) == (KIND[k], "#0f1115", "999px", "600"),
@@ -7020,7 +7030,7 @@ for b in R["bands"]:
                          "row %s step %d enables %r" % (r["id"], i + 1, p))
                     mark = "e"
                 else:
-                    need(x["text"] == "", "row %s step %d blank cell %r" % (r["id"], i + 1, x["text"]))
+                    need(x["text"] == "" and x["cls"] == "cell %s blank" % k, "row %s step %d blank cell %r %r" % (r["id"], i + 1, x["text"], x["cls"]))
             marks.append(mark)
         out.append([r["id"], cs[0]["text"], cs[1]["text"], marks, cs[-1]["text"], cs[-1]["links"]])
     got.append([g["cells"][0]["text"] if g else None, b["cls"], out])
@@ -8155,6 +8165,172 @@ need(R["focus"] == ["h2", "Review", True], "following Review focuses %r" % R["fo
 need(R["lines"] == 1 and not R["header"], "Review shows %r empty lines, the header drawn %r" % (R["lines"], R["header"]))
 print("ok")
 PY
+}
+
+# ---- The matrix and the charts below 60rem (rd.md requirements 6 and 8)
+
+# CARDS_JS: on the Review page, the matrix region's widths, the page's sideways overflow, the header row's box and
+# its step links' tabindex, each group row's box, and each requirement row: its display, its Req and title when
+# drawn, each step cell (its pills, its box, its Step link with the href of its column's header link), and its
+# Verified by cell; then each totals row's step cells, and the zero colour.
+CARDS_JS="$PROBE_JS"$'\n'$(cat <<'JS'
+document.querySelector('nav[aria-label="Plan pages"] a[href="#page-review"]').click()
+await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
+const box = e => e !== null && e.getClientRects().length > 0
+const before = e => getComputedStyle(e, '::before').content
+const t = document.querySelector('#criteria table.matrix'), reg = t.parentElement
+const heads = [...t.querySelectorAll('thead th.sc')].map(th => th.querySelector('a'))
+const hr = t.tHead.getBoundingClientRect()
+return {
+  region: [reg.scrollWidth, reg.clientWidth],
+  page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  head: { display: getComputedStyle(t.tHead).display, w: hr.width, h: hr.height, tabindex: heads.map(a => a.getAttribute('tabindex')) },
+  groups: [...t.querySelectorAll('tr.grp')].map(tr => box(tr) && tr.getBoundingClientRect().height > 1),
+  rows: [...t.querySelectorAll('tbody tr[id^="req-"]')].map(tr => ({
+    id: tr.id, display: getComputedStyle(tr).display,
+    req: box(tr.cells[0]) ? tx(tr.cells[0]) : null, title: box(tr.cells[1]) ? tx(tr.cells[1]) : null,
+    cells: [...tr.querySelectorAll('td.cell')].map((td, i) => {
+      const a = td.querySelector('a.cell-step')
+      return { box: box(td), pills: [...td.querySelectorAll('.pill')].map(p => [tx(p), box(p)]),
+        link: a && { text: tx(a), href: a.getAttribute('href'), head: heads[i].getAttribute('href'), box: box(a),
+          target: document.getElementById(a.getAttribute('href').slice(1)) !== null, h: a.getBoundingClientRect().height } }
+    }),
+    chk: (() => { const c = tr.querySelector('td.chk'); return { box: box(c), before: before(c), names: [...c.querySelectorAll('a, span')].map(e => [tx(e), box(e)]) } })(),
+  })),
+  totals: [...t.tFoot.rows].map(r => ({ head: box(r.cells[0]) ? tx(r.cells[0]) : null,
+    cells: [...r.querySelectorAll('td[data-step]')].map(td => ({ step: td.dataset.step, before: before(td), text: tx(td), box: box(td),
+      zero: td.classList.contains('zero'), color: getComputedStyle(td).color })) })),
+  heads: heads.map(a => a.getAttribute('href')),
+  zero: getComputedStyle(document.documentElement).getPropertyValue('--fg-red-soft').trim(),
+}
+JS
+)
+
+@test "below 60rem each requirement is a card with a line per step and its tests" {
+  needs_chrome
+  needs_node
+  use_showcase
+  render
+  [ "$status" -eq 0 ]
+  for w in 320 390 430; do
+    PHONE_SIZE=$w,844 phone_probe "$CARDS_JS" > "$BATS_TEST_TMPDIR/p.json"
+    probe_py "$BATS_TEST_TMPDIR/p.json" "$w" <<'PY'
+w = sys.argv[2]
+need(R["region"][0] == R["region"][1] and R["page"] <= 0, "%s: the matrix region %r scrolls sideways, the page by %r" % (w, R["region"], R["page"]))
+# The header row: hidden visually but not display none, its step links out of the Tab order.
+hd = R["head"]
+need(hd["display"] != "none" and hd["w"] <= 1 and hd["h"] <= 1, "%s: the header row %r" % (w, hd))
+need(hd["tabindex"] and all(x == "-1" for x in hd["tabindex"]), "%s: header link tabindex %r" % (w, hd["tabindex"]))
+need(R["groups"] and all(R["groups"]), "%s: group rows drawn %r" % (w, R["groups"]))
+need(R["rows"], "%s: no requirement rows" % w)
+for r in R["rows"]:
+    n = r["id"]
+    need(r["display"] != "table-row" and r["req"] == "R" + n[4:] and r["title"], "%s %s: the card %r" % (w, n, (r["display"], r["req"], r["title"])))
+    for i, c in enumerate(r["cells"]):
+        if not c["pills"]:
+            need(not c["box"], "%s %s step column %d: an empty cell is drawn" % (w, n, i + 1))
+            continue
+        # A step line: its Step link, to the step its column's header names, at least 44 px tall, then its pills.
+        k = c["link"]
+        need(c["box"] and k is not None and k["box"], "%s %s step column %d: no drawn Step link in %r" % (w, n, i + 1, c))
+        need(k["href"] == k["head"] and k["text"] == "Step " + k["head"].split("-")[-1] and k["target"],
+             "%s %s step column %d: link %r" % (w, n, i + 1, k))
+        need(k["h"] >= 44, "%s %s step column %d: the Step link is %r px tall" % (w, n, i + 1, k["h"]))
+        need(all(b for _, b in c["pills"]), "%s %s step column %d: a pill not drawn %r" % (w, n, i + 1, c["pills"]))
+    ch = r["chk"]
+    need(ch["box"] and "Verified by" in ch["before"] and all(b for _, b in ch["names"]), "%s %s: Verified by %r" % (w, n, ch))
+# The totals: each step's count, labelled with its step, on both rows; a zero test count keeps the zero colour.
+need(len(R["totals"]) == 2, "%s: totals %r" % (w, R["totals"]))
+zeros = 0
+for row in R["totals"]:
+    need(row["head"] and [c["step"] for c in row["cells"]] == ["Step " + h.split("-")[-1] for h in R["heads"]], "%s: totals row %r" % (w, row))
+    for c in row["cells"]:
+        need(c["box"] and c["step"] in c["before"] and re.fullmatch(r"\d+", c["text"]), "%s: total %r" % (w, c))
+        if row["head"] == "tests this step adds" and c["text"] == "0":
+            need(c["zero"] and hexof(c["color"]) == R["zero"].lower(), "%s: a zero test count %r, want %s" % (w, c, R["zero"]))
+            zeros += 1
+need(zeros > 0, "%s: the showcase has no zero test count to check" % w)
+print("ok")
+PY
+  done
+  # From 60rem the matrix is today's table: rows are table rows, no Step line, the header links in the Tab order.
+  PROBE_SIZE=1280,800 probe "const t = document.querySelector('#criteria table.matrix')
+return { rows: [...t.querySelectorAll('tbody tr')].map(tr => getComputedStyle(tr).display),
+  steps: [...t.querySelectorAll('a.cell-step')].filter(a => a.getClientRects().length > 0).length,
+  tabindex: [...t.querySelectorAll('thead a')].map(a => a.getAttribute('tabindex')) }" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" <<'PY'
+need(R["rows"] and all(d == "table-row" for d in R["rows"]), "at 1280 rows %r" % R["rows"])
+need(R["steps"] == 0 and all(x is None for x in R["tabindex"]), "at 1280: %r Step lines drawn, header tabindex %r" % (R["steps"], R["tabindex"]))
+print("ok")
+PY
+}
+
+# CHARTS_JS: on the Plan page, each chart svg's box and aria-hidden, the Parts, Flow and waves lists and the labels
+# (drawn, not clipped, and their sideways overflow), the page's sideways overflow, each lane's colour from the How it
+# works legend, each step's kind colour from the section nav, and each list item's text, border and spans.
+CHARTS_JS="$PROBE_JS"$'\n'$(cat <<'JS'
+const tabs = document.querySelector('nav[aria-label="Plan pages"]')
+if (tabs !== null) tabs.querySelector('a[href="#page-plan"]').click()
+await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
+const box = e => e !== null && e.getClientRects().length > 0
+const parts = document.querySelector('#design ul[aria-labelledby="parts-label"]')
+const flow = document.querySelector('#design ul[aria-labelledby="flow-label"]')
+const waves = document.querySelector('#waves > ul')
+const lists = [parts, document.getElementById('parts-label'), flow, document.getElementById('flow-label'), waves]
+const item = li => ({ text: tx(li), border: getComputedStyle(li).borderLeftColor, spans: [...li.querySelectorAll('span')].map(s => [tx(s), getComputedStyle(s).color]) })
+return {
+  svgs: ['flow-chart', 'waves-chart'].map(id => { const s = document.getElementById(id); return [box(s), s.getAttribute('aria-hidden')] }),
+  lists: lists.map(e => ({ id: e.id, shown: box(e) && e.getBoundingClientRect().width > 1 && getComputedStyle(e).clip === 'auto', over: e.scrollWidth - e.clientWidth })),
+  page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  lanes: Object.fromEntries([...document.querySelectorAll('#design .chart-card .legend li.kind')].map(li => [tx(li).toLowerCase(), getComputedStyle(li.querySelector('[data-icon]')).color])),
+  steps: Object.fromEntries([...document.querySelectorAll('nav[aria-label="Plan sections"] .sub .kn')].map(s => [tx(s), getComputedStyle(s).color])),
+  parts: [...parts.children].map(item), flow: [...flow.children].map(item), waves: [...waves.children].map(item),
+}
+JS
+)
+
+@test "below 60rem the charts show their parts flow and waves as lists" {
+  needs_chrome
+  needs_node
+  use_visuals
+  render
+  [ "$status" -eq 0 ]
+  phone_probe "$CHARTS_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" <<'PY'
+need(R["svgs"] == [[False, "true"], [False, "true"]], "the chart svgs at 390 %r" % R["svgs"])
+need(all(l["shown"] and l["over"] <= 0 for l in R["lists"]) and R["page"] <= 0, "the lists at 390 %r, the page overflows by %r" % (R["lists"], R["page"]))
+lanes = R["lanes"]
+need(len(lanes) >= 2, "lanes %r" % lanes)
+# Each part in its kind's colour, as the chart's lane for that kind; each Flow item in its source part's.
+kind = {}
+for p in R["parts"]:
+    name, facts = p["text"].split(": ", 1)
+    kind[name] = facts.split(", ")[0].lower()
+    need(p["border"] == lanes.get(kind[name]), "part %r: border %r, want the %s lane's %r" % (p["text"], p["border"], kind[name], lanes.get(kind[name])))
+need(len(kind) >= 2 and R["flow"], "parts %r, flow %r" % (R["parts"], R["flow"]))
+for f in R["flow"]:
+    src = f["text"].split(" → ")[0]
+    need(f["border"] == lanes.get(kind.get(src)), "flow %r: border %r, want %s's %r" % (f["text"], f["border"], src, lanes.get(kind.get(src))))
+# Each wave: one span per step it names, each in that step's kind colour.
+need(R["waves"], "no waves")
+for wv in R["waves"]:
+    ns = re.findall(r"\d+", wv["text"].split(": ", 1)[1])
+    need([s for s, _ in wv["spans"]] == ns, "wave %r: spans %r" % (wv["text"], wv["spans"]))
+    need(all(c == R["steps"][s] for s, c in wv["spans"]), "wave %r: span colours %r, want %r" % (wv["text"], wv["spans"], R["steps"]))
+print("ok")
+PY
+  # From 60rem the svgs are drawn and named, and the lists are screen-reader only.
+  for size in 1280,800 1440,1100; do
+    PROBE_SIZE=$size probe "const box = e => e !== null && e.getClientRects().length > 0
+const sr = e => { const s = getComputedStyle(e); return s.position === 'absolute' && s.width === '1px' && s.height === '1px' && s.clip === 'rect(0px, 0px, 0px, 0px)' }
+return { svgs: ['flow-chart', 'waves-chart'].map(id => { const s = document.getElementById(id); return [box(s), s.getAttribute('aria-hidden')] }),
+  lists: [...document.querySelectorAll('#design > p.label, #design > ul, #waves > ul')].map(sr) }" > "$BATS_TEST_TMPDIR/p.json"
+    probe_py "$BATS_TEST_TMPDIR/p.json" "$size" <<'PY'
+need(R["svgs"] == [[True, None], [True, None]], "the chart svgs at %s %r" % (sys.argv[2], R["svgs"]))
+need(len(R["lists"]) == 5 and all(R["lists"]), "the lists at %s are not screen-reader only %r" % (sys.argv[2], R["lists"]))
+print("ok")
+PY
+  done
 }
 
 # ---- Edge-case plans, size and scale

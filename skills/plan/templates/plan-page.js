@@ -804,33 +804,43 @@ function partText(n) {
   return `${n.name}: ${facts.filter(f => f !== null).join(', ')}`
 }
 
+// A Flow node's kind class, as its lane in the How it works chart: a kindless node, or a name no node has, is k-other.
+const partClass = n => kindClasses(n === undefined || n.kind === '' ? [] : [n.kind])[0]
+
 // Design: the How it works heading and chart, the Flow's every node and every edge as lists (the implied edges too),
-// then the Contract card.
+// each part in its kind's class and each edge in its source part's, then the Contract card. The lists are chart-list:
+// shown in place of the chart below 60rem, for a screen reader only from 60rem.
 function design(v) {
-  const edges = v.plan.flow.edges.map(e => h('li', null, `${e.from} → ${e.to}: ${e.label}`))
-  const parts = v.plan.flow.nodes.map(n => h('li', null, partText(n)))
+  const byName = new Map(v.plan.flow.nodes.map(n => [n.name, n]))
+  const edges = v.plan.flow.edges.map(e => h('li', { class: partClass(byName.get(e.from)) }, `${e.from} → ${e.to}: ${e.label}`))
+  const parts = v.plan.flow.nodes.map(n => h('li', { class: partClass(n) }, partText(n)))
   const card = contractCard(v)
   if (edges.length === 0 && card === null) return null
   const count = [edges.length > 0 ? 'how it works' : null, card === null ? null : 'the frontend ↔ backend contract'].filter(c => c !== null).join(' · ')
   return h('details', { open: '', id: 'design' },
     h('summary', null, spaced([h('h3', null, icon(PAGE_ICON.get('layers')), 'Design'), h('span', { class: 'count' }, count)])),
     edges.length > 0 ? [h('p', { class: 'subh' }, icon(PAGE_ICON.get('workflow')), 'How it works'), flowChart(v),
-      h('p', { id: 'parts-label', class: 'label sr-only' }, 'Parts'), h('ul', { class: 'sr-only', 'aria-labelledby': 'parts-label' }, parts),
-      h('p', { id: 'flow-label', class: 'label sr-only' }, 'Flow'), h('ul', { class: 'sr-only', 'aria-labelledby': 'flow-label' }, edges)] : null,
+      h('p', { id: 'parts-label', class: 'label chart-list' }, 'Parts'), h('ul', { class: 'chart-list', 'aria-labelledby': 'parts-label' }, parts),
+      h('p', { id: 'flow-label', class: 'label chart-list' }, 'Flow'), h('ul', { class: 'chart-list', 'aria-labelledby': 'flow-label' }, edges)] : null,
     card)
 }
 
 // Build waves: the heading with waveSummary's line as its count, the mockup's gloss (mockup.html:1090), the chart, then
-// each wave as a list item, for a screen reader and a text dump only, as the mockup shows only the chart.
+// each wave as a list item, as waveRows words it (`wave 1: steps 1, 3 and 4`) with each step number a span in its
+// step's first kind class: a chart-list, shown in place of the chart below 60rem and for a screen reader only from
+// 60rem, as the mockup shows only the chart.
 function waves(v, ws) {
-  const rows = waveRows(v)
-  if (rows.length === 0) return null
+  if (ws.waves.length === 0) return null
+  const byN = new Map(v.plan.steps.map(st => [st.n, st]))
+  const num = n => h('span', { class: kindClasses(stepKinds(byN.get(n)))[0] }, String(n))
+  const items = ws.waves.map((wave, i) => h('li', null, `wave ${i + 1}: ${wave.length === 1 ? 'step' : 'steps'} `,
+    wave.map((n, j) => [j === 0 ? null : j === wave.length - 1 ? ' and ' : ', ', num(n)])))
   return h('details', { open: '', id: 'waves' },
     h('summary', null, spaced([h('h3', null, icon(PAGE_ICON.get('branch')), 'Build waves'), h('span', { class: 'count' }, ws.line)])),
     h('p', { class: 'gloss' }, 'A step joins the earliest wave after every step it depends on. Steps in the same wave don\'t depend on each other ' +
       'and touch no file in common, so they could be built at the same time. Today Quorum builds them one after another.'),
     wavesChart(v, ws),
-    h('ul', { class: 'sr-only' }, rows.map(r => h('li', null, r))))
+    h('ul', { class: 'chart-list' }, items))
 }
 
 // A Sketch or Diff as a scrollable region; a Diff's lines each in a span classed by how it starts (`@@` a hunk, `+` an
@@ -1025,14 +1035,17 @@ function bandTitle(b, hasRow) {
   return spaced([h('span', { class: 'acl' }, parts[0]), h('span', { class: 'gtx' }, parts[1], again), reqs].filter(n => n !== null))
 }
 
-// A matrix cell's pills, each named in text, in a cell classed by the step's first kind: builds filled in that kind's
-// colour with ✓ test beside it when the step's own tests cover the requirement, and the cell tinted; or an outlined
-// enables; nothing in a blank cell.
-function matrixCell(c, cls) {
+// A matrix cell of step n's column, in a cell classed by the step's first kind: a `Step <n>` link to its card, shown
+// only below 60rem where the row is a card, then its pills, each named in text: builds filled in that kind's colour
+// with ✓ test beside it when the step's own tests cover the requirement, and the cell tinted; or an outlined enables.
+// A cell with neither is blank: empty, and not drawn below 60rem.
+function matrixCell(c, cls, n) {
+  const step = () => [h('a', { class: 'cell-step', href: `#step-${n}` }, `Step ${n}`), ' ']
   if (c.builds) {
-    return h('td', { class: `cell ${cls} b` }, h('span', { class: 'pill builds' }, 'builds'), c.test ? [' ', h('span', { class: 'pill test' }, '✓ test')] : null)
+    return h('td', { class: `cell ${cls} b` }, step(), h('span', { class: 'pill builds' }, 'builds'), c.test ? [' ', h('span', { class: 'pill test' }, '✓ test')] : null)
   }
-  return h('td', { class: `cell ${cls}` }, c.enables ? h('span', { class: 'pill enables' }, 'enables') : null)
+  if (c.enables) return h('td', { class: `cell ${cls}` }, step(), h('span', { class: 'pill enables' }, 'enables'))
+  return h('td', { class: `cell ${cls} blank` })
 }
 
 // The criteria matrix (mockup.html:191-204, :261-278, :1123-1155): Req, Requirement, a column per step and Verified by.
@@ -1081,12 +1094,12 @@ function criteria(v) {
       b.leftOut.map(l => h('tr', null, h('td', { class: 'req' }, l.id), h('th', { scope: 'row' }, l.text),
         h('td', { colspan: m.steps.length + 1 }, `left out · ${l.reason}`))),
       b.rows.map(r => h('tr', { id: `req-${r.n}`, tabindex: '-1' }, h('td', { class: 'req' }, `R${r.n}`), h('th', { scope: 'row' }, r.title ?? ''),
-        r.cells.map((c, i) => matrixCell(c, firstKind[i])),
+        r.cells.map((c, i) => matrixCell(c, firstKind[i], m.steps[i].n)),
         h('td', { class: 'chk' }, check(r.n)))))
   })
   const totals = matrixTotals(v)
   const total = (label, key) => h('tr', null, h('th', { scope: 'row', colspan: 2 }, label),
-    totals.map(t => h('td', { class: t[key] === 0 && key === 'tests' ? 'zero' : null }, String(t[key]))), h('td'))
+    totals.map(t => h('td', { class: t[key] === 0 && key === 'tests' ? 'zero' : null, 'data-step': `Step ${t.step}` }, String(t[key]))), h('td'))
   const table = h('table', { class: 'matrix' },
     h('caption', { id: 'criteria-caption' }, caption),
     h('thead', null, head),
@@ -1633,6 +1646,19 @@ if (panel !== null) {
 drawNav(view)
 placePages()
 drawTabs()
+// Below 60rem the matrix's header row is hidden visually, so its step links leave the Tab order, and the charts are
+// not displayed, so they leave the accessibility tree while their lists stand for them (rd.md requirements 6 and 8).
+onLayout(wide => {
+  for (const a of document.querySelectorAll('.matrix thead a')) {
+    if (wide) a.removeAttribute('tabindex')
+    else a.setAttribute('tabindex', '-1')
+  }
+  for (const svg of [document.getElementById('flow-chart'), document.getElementById('waves-chart')]) {
+    if (svg === null) continue
+    if (wide) svg.removeAttribute('aria-hidden')
+    else svg.setAttribute('aria-hidden', 'true')
+  }
+})
 // A control focused inside a region that scrolls sideways, such as a Verified by link in a matrix wider than its region,
 // is scrolled fully into the region: Chrome leaves a partly shown one where it is, its focus ring cut off.
 document.addEventListener('focusin', e => {
