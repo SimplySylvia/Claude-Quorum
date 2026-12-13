@@ -5,7 +5,7 @@
 While a task is active, Quorum shows where it is without you asking:
 
 <p align="center">
-  <img src="../assets/dashboard-review.png" alt="Claude Code with the Quorum dashboard docked on the right, for the task csv-export mid-review. From the top: the Map card for the map it came from; the Task card at IN_REVIEW, Review round 2 of 3, with 2 findings awaiting re-review and 1 nit; the Now card with the reviewers' progress, the folded Plan steps row and the file tree, where app/report.py holds a security finding; a Next button for /quorum:review-loop; Requirements 3 of 4 met; and stale Checks. Above the prompt, the band, with 1 check failing in red." width="880">
+  <img src="../assets/dashboard-review.png" alt="Claude Code with the Quorum dashboard docked on the right, for the task csv-export mid-review. From the top: the Map card for the map it came from; the Task card at IN_REVIEW, Review round 2 of 3, with 2 findings awaiting re-review and 1 nit; the Now card with the reviewers' progress, the folded Plan steps row and the file tree, where app/report.py holds a security finding; Requirements 3 of 4 met; and stale Checks. Above the prompt, the band, with 1 check failing in red." width="880">
 </p>
 <p align="center">
   <img src="../assets/dashboard-done.png" alt="The same task finished, at AWAITING-HUMAN with PR #42. The Map card's Tasks list is open, with task 1 your move, task 2 after task 1, and task 3 ready. The Now card's border is amber because the task waits on you, with folded rows for the blind test (run 1, reached, 0 blockers, 0 caused), Plan steps and Files. Every section is folded, with nothing wrong. The band shows PR #42." width="880">
@@ -24,8 +24,9 @@ The **band** is one row above the prompt:
 
 | Part | Shows |
 |---|---|
-| Badge | The task's status |
+| Badge | What Quorum is doing, such as `building N/M`, or whose move it is, such as `approve the plan` or `ready to build`. The status is on the Task card |
 | Dots | A dot per stage, with the current one by name. The current stage is marked `●` (working), `◎` (next: the stage **▶ Next** starts), `◆` (your move) or `✗` (stuck, or checks failing), and its name says more where it can, such as `Build · simplify next` or `Build · checks failing` |
+| Tool words | While a Quorum command runs with no agent, the last tool call of this turn, masked, such as `Bash git status`. Dim; the first part to give way |
 | Progress | Such as `Review 2/3` or `checks 24/24`; `checks stale` when the proof is stale (never for a `MERGED` task) |
 | File count | `12 files`, once the band is 110 columns wide or more |
 | What's wrong | In red. An unmet requirement comes first: `R3 unmet`, or `2 unmet` |
@@ -33,6 +34,22 @@ The **band** is one row above the prompt:
 
 The **pane** opens by itself during a task; `/quorum-dashboard` shows or hides it. It docks beside the chat in a
 wide fullscreen terminal, and sits above the prompt otherwise.
+
+### The badge
+
+The badge's words fall in four groups, each with its colour:
+
+- **Running**, in the Claude color: what Quorum is doing, such as `researching`, `plan review · round 2`,
+  `building 2/4`, `reviewing · round 1`, `fixing · round 1`, `proving` or `blind test 1`.
+- **Your move**, amber: `approve the plan`, `sign off the mockup`, `review the PR`, or `<stage> · paused` when a
+  stage stopped before it finished.
+- **Ready**, amber: `ready to plan`, `ready to build`, `ready to simplify`, `ready for review`,
+  `ready for blind test` or `ready to draft PR`.
+- **Stuck**, red: `halted · Review round 3`, `escalated · Build`, or `Build · checks failing`.
+- A `MERGED` task reads `merged`, in green.
+- Under 110 columns the badge has a short form, such as `build 2/4`, `approve`, `ready` or `failing`.
+
+All the words are in the [reference](dashboard-reference.md#the-band-and-the-task-card).
 
 ### The Task card
 
@@ -53,7 +70,8 @@ From `CONVERGED` on, a requirement a current proof leaves unmet shows as `!` on 
 
 What the current stage is doing: each reviewer's progress and findings, the voter's verdict, the next step, the
 plan's steps, and the [file tree](#the-file-tree). Its border is green once the task is `MERGED`, amber when it's
-your move, and red when the task is stuck.
+your move, and red when the task is stuck. While a question is open in the chat, it's amber, and its title starts
+`Now · question open`.
 
 **▸ Blind test** (MEDIUM and HIGH tasks, at `READY` and `AWAITING-HUMAN`) shows the last blind run, such as
 `▸ Blind test  run 1 · reached · 0 blockers · 0 caused`. It's green when the run reached the goal and nothing blocks.
@@ -79,8 +97,11 @@ A section with a problem opens by itself.
 
 ### Next, toasts and reviews
 
-- **▶ Next** puts the next command in your prompt to send or edit. It never sends it. There is none while the spec
-  is being written (`SPECCING`), or while a failing proof reads `<stage> · checks failing`.
+- **▶ Next** puts the next command in your prompt to send or edit. It never sends it.
+- **Next shows** at a ready badge, at `sign off the mockup`, on a halted task, and on a merged one.
+- **Next hides** while a Quorum agent runs, while a Quorum command runs, and while Claude is working on a turn.
+- **Next fills only the allowed commands:** a Quorum command, with no `--yes`, from a short list (see the
+  [reference](dashboard-reference.md#the-band-and-the-task-card)). Any other command gives no Next.
 - **Toasts** say when a task converges, halts, escalates, is ready for you, or is marked merged. During a run, see
   [Announcements](#announcements).
 - **`/quorum:review`** gets its own card, with its reviewers, its findings tree, and the builder during `--fix`.
@@ -162,9 +183,9 @@ bold:
 | under 90 | `▸▸ plan approval` | `◆ plan approval` | `◆ waiting` |
 
 On a narrow band the slug and stage dots go first, so you may see `◆ waiting` alone (the Task card still names the
-task). A stopped run reads `run stopped`, in red (amber after Esc), and **▶ Next** is back with `/quorum:run` and the
-run's flags, except while a failing proof reads `<stage> · checks failing`: then there is no Next. A `HALTED` task
-keeps its own Next, since `/quorum:run` doesn't continue it.
+task). A stopped run reads `run stopped`, in red (amber after Esc). Its **▶ Next** shows only at a finished stage, where
+the badge reads ready, with `/quorum:run` and its `--until <stage>`; it never adds `--yes`. A `HALTED` task keeps its own Next, since
+`/quorum:run` doesn't continue it.
 
 ### The Run card
 
@@ -265,3 +286,11 @@ title, the verifier's confidence, and a **copy path** button.
 The tree shows only the task's changed files and the files its findings name. For a whole-repo tree that animates
 as Claude reads and writes, try [claude-code-filetree](https://github.com/data-goblin/claude-code-filetree), a
 separate mod that runs beside this one.
+
+## Guarded logins
+
+- On a guarded login (Team or Enterprise, or managed settings), Claude Code skips a mod's `skill.prompt` hook
+  ([the admin docs](https://code.claude.com/docs/en/plugins/mods/admin.md)).
+- On a guarded login the dashboard also reads the typed command (`prompt.submit`), so it is expected to work the
+  same. It was not run on such a login.
+- On a guarded login with `allowManagedModsOnly`, the dashboard is off, and Quorum's shell hooks keep running.
