@@ -7,11 +7,55 @@ for what each part is.
 
 ## The band and the Task card
 
+- **The badge never shows the raw status; the Task card does.**
+- **▶ Next** fills only the commands in the table below, plus `/quorum:spec-and-eval --redesign <slug>` when
+  halted and `/quorum:run [--until <stage>]` for a stopped run; any other command gives no Next.
+
+| Situation | Badge | Under 110 columns | ▶ Next |
+|---|---|---|---|
+| A researcher or source verifier runs | `researching` | `research` | none |
+| The spec is written, or the spec reviewer runs | `speccing`, `spec review` | `spec`, `spec rev` | none |
+| The planner runs | `planning` | `plan` | none |
+| The plan's reviewers or voter run | `plan review · round N` | `plan rN` | none |
+| A builder builds step N of a plan of M steps | `building N/M` | `build N/M` | none |
+| A plan not built a step at a time is built | `building` | `build` | none |
+| simplify-diff runs | `simplifying` | `simplify` | none |
+| The code's reviewers run, or the voter | `reviewing · round N`, `voting · round N` | `review rN`, `vote rN` | none |
+| A builder fixes findings | `fixing · round N` | `fix rN` | none |
+| The prover runs | `proving`, or `final proof` from `CONVERGED` on | `proof` | none |
+| A blind test runs | `blind test N`, or `early blind test` in `BUILDING` | `blind N`, `early blind` | none |
+| The friction triager runs | `triaging` | `triage` | none |
+| The PR is drafted | `drafting PR` | `PR` | none |
+| The plan waits on approval | `approve the plan` | `approve` | none |
+| The mockups wait on you | `sign off the mockup` | `sign off` | `/quorum:plan` |
+| The PR waits on your review | `review the PR` | `your review` | none |
+| A stage stopped before it finished | `<stage> · paused` | `paused` | none |
+| Plan is next | `ready to plan` | `ready` | `/quorum:plan` |
+| Build is next | `ready to build` | `ready` | `/quorum:build` |
+| Every step is built | `ready to simplify` | `ready` | `/quorum:simplify-diff` |
+| Review is next | `ready for review` | `ready` | `/quorum:review-loop` |
+| A blind test is next | `ready for blind test` | `ready` | `/quorum:blind-test` |
+| The PR is next | `ready to draft PR` | `ready` | `/quorum:pr-draft` |
+| `HALTED` | `halted · <stage> round N` (the round on Plan and Review only) | `halted` | `/quorum:spec-and-eval --redesign <slug>` |
+| `ESCALATED` | `escalated · <stage>` | `escalated` | none |
+| A failing proof | `<stage> · checks failing` | `failing` | none |
+| `MERGED`, or a PR GitHub reports merged | `merged` | `merged` | `/quorum:retro` |
+| No status in `state.md` | `no status` | `no status` | none |
+
+- **Colours:** running in the Claude color, your move and ready in amber, stuck in red, merged in green.
+- **Which word:** the running Quorum agent's role picks it. While a Quorum command runs with no agent, the badge is
+  the stage's word, such as `building`.
+- **A `/quorum:review` beside the task:** its agents neither change the task's badge nor hide its Next.
+- **A new session** on a task in mid-stage reads `<stage> · paused`.
+- **▶ Next hides** while a Quorum agent runs, while a Quorum command runs, and while Claude is working.
+- **A Quorum question** while a Quorum command runs draws `◆ your move · <ask>` above the dialog: `approve the plan`,
+  `sign off the mockup`, or `answer below`. It holds no button, and the dialog keeps the keyboard.
 - **The file count** needs the band's own width to be 110 columns, not the terminal's. A docked pane narrows the
   band; undock or close it, or widen the terminal, to see the count.
 - **What's wrong:** a narrow band shows only the first problem, so an unmet requirement comes first.
-- **Outside a run,** a band too wide for its row gives way in a stopped run's order: the problem is cut first, then
-  the slug goes, then the dots with their label, then the extras. The badge and the buttons stay.
+- **Outside a run,** a band too wide for its row gives way in a stopped run's order: the tool words go first, then the
+  problem is cut, then the slug goes, then the dots with their label, then the extras. The badge and the buttons
+  stay.
 - **An unmet requirement** shows on the band, the stepper and the Now title only from a proof that isn't stale, since
   a stale proof's failures may already be fixed. The Requirements section shows it either way. With more than one:
   `converged with 2 requirements unmet` and ` · 2 unmet`.
@@ -105,7 +149,7 @@ round); the Approach (at most two rows); a `!` row per Checks file; a `?` row pe
 answer; Scope (steps, files, new files, the review's important findings and nits); the top Risk; and `✎` Notes, such
 as `2 pending: step 3, whole plan · details in the Plan tab`. Notes typed in the dialog aren't counted.
 
-On a small terminal it's cut to 12 rows of 40 columns. The title, Checks and Decide rows always stay. When even the
+On a small terminal it's cut to 12 rows of 40 columns, or 11 when the `◆ your move` line sits above it. The title, Checks and Decide rows always stay. When even the
 cut summary doesn't fit, or on another surface the whole one doesn't, the question shows without it.
 
 ## During a /quorum:run
@@ -135,12 +179,15 @@ cut summary doesn't fit, or on another surface the whole one doesn't, the questi
 - **With a problem on the band,** the words drop a size: the 90-to-109 form at 110 columns or more, and the under-90
   form below.
 - **Cut forms:** on a crowded band the shortest form is cut at the end (`▸▸ plan…`). The run's words never wrap to a
-  second row. The badge, **▶ Next** and **Dashboard** always stay, except that there is no **▶ Next** while a
-  failing proof reads `checks failing`. For a stopped run, the problem's words give way first, and `run stopped` is
-  never cut.
-- **A stopped run's Next** adds `--until <stage>`, then `--yes`, so the continued run stops where the first would
-  have. It reads `▶ /quorum:run --until review` at 110 columns or more, and `▶ Next` under. It's absent while a
-  failing proof reads `checks failing`.
+  second row. The badge, **▶ Next** (when it shows; see
+  [the band and the Task card](#the-band-and-the-task-card)) and **Dashboard** always stay. For a stopped run, the
+  problem's words give way first, and `run stopped` is never cut.
+- **A stopped run's Next** adds `--until <stage>` and never `--yes`, so the continued run stops where the first would
+  have.
+- It shows only at a finished stage, where the badge reads ready. It reads `▶ /quorum:run --until review` at 110
+  columns or more, and `▶ Next` under.
+- Stopped at an unfinished stage, the badge reads `<stage> · paused` and there is no Next. There is none on
+  `ESCALATED` or while a failing proof reads `checks failing`.
 
 ### The Run card and the Now card
 
@@ -152,8 +199,9 @@ cut summary doesn't fit, or on another surface the whole one doesn't, the questi
   `ESCALATED · fix the checks, then /quorum:run` (`/quorum:run` stops again until the checks pass), or
   `HALTED · see the post-mortem`.
 - The Now card has no Next button while the run goes or waits. While going it reads `the run goes on by itself` and `next stop: …`; while waiting, the Run card's
-  waiting line, amber and bold. Stopped, its button reads `▶ Next: /quorum:run --until review`, or
-  `▶ Next: /quorum:run …` where the flags don't fit. The Task card doesn't change.
+  waiting line, amber and bold. Stopped at a finished stage, its button reads `▶ Next: /quorum:run --until review`,
+  or `▶ Next: /quorum:run …` where the flags don't fit; stopped at an unfinished stage or on `ESCALATED`, it has no
+  button. The Task card doesn't change.
 - While a failing proof reads `checks failing`, the Now card has no button, and its Next line reads
   `Fix the failing checks, then rerun the stage`.
 

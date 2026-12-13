@@ -11,7 +11,7 @@ import { cellWidth, cutEnd } from './tree'
 export { stripControls } from './plan-md.js'
 
 // The stages `--until` takes, in the run's order: a stage's index is its place in the run.
-const RUN_STAGES: RunStage[] = ['spec', 'plan', 'build', 'review', 'blind', 'pr']
+export const RUN_STAGES: RunStage[] = ['spec', 'plan', 'build', 'review', 'blind', 'pr']
 
 // The run stage each status sits at. Not task.ts's STAGE_OF: a run's mockup sign-off belongs to the plan's stops.
 const RUN_STAGE_OF: Record<string, RunStage> = {
@@ -76,7 +76,9 @@ export function gateNow(status: string): string {
 // What the main session's turn tells of a run, kept in memory by register.tsx: how many of its questions are open,
 // how its last turn ended (null while one runs), and whether the wait after an `answer` end has begun (it begins at
 // a re-read that finds no Quorum agent running: a turn that ended with its agents at work is a run going on).
-export type RunTurn = { asking: number; ended: 'answer' | 'error' | 'refusal' | 'aborted' | null; isIdle: boolean }
+// `isRunning`: a main turn runs, from its `turn.start` to its `turn.complete` (unset after a session start), in or
+// out of a run; the Now card hides Next while it does.
+export type RunTurn = { asking: number; ended: 'answer' | 'error' | 'refusal' | 'aborted' | null; isIdle: boolean; isRunning?: boolean }
 
 // A run as the band and the pane show it: its state, why it stopped (null unless stopped), where it stops next
 // (nextStop) and the gate open now (gateNow).
@@ -167,14 +169,8 @@ export function runToast(status: string, risk: string, until: RunStage | ''): st
   return null
 }
 
-// The run's own flags as the marker recorded them, `--until <stage>` then `--yes`.
+// The run's own flags as the marker recorded them, `--until <stage>` then `--yes`, for the Run card.
 const runFlags = (marker: RunMarker) => [marker.until ? `--until ${marker.until}` : '', marker.isYes ? '--yes' : ''].filter(Boolean)
-
-// The command that continues a stopped run: /quorum:run with the flags it was started with, so the run stops where
-// it would have.
-export function runCommand(marker: RunMarker): string {
-  return ['/quorum:run', ...runFlags(marker)].join(' ')
-}
 
 // The Run card's rows: `Run · autopilot` or `Run · stopped` with the start time when the marker has one (`since`
 // it, or `started` at it for a stopped run, where `since` would read as when the run stopped), how the
@@ -197,8 +193,8 @@ export const BUTTON_FRAME = 4
 
 // The band's row during a run, each top-level item's text as it would be drawn ('' for one not drawn): the status
 // badge, the slug and risk, the stage dots with the stage's name, the progress, file count and review texts, the
-// problem, and the buttons' labels.
-export type RunRow = { badge: string; id: string; rail: string; extras: string[]; problem: string; buttons: string[] }
+// problem, and the buttons' labels; and `trail`, the last tool call's words beside the badge, when there are any.
+export type RunRow = { badge: string; id: string; rail: string; extras: string[]; problem: string; buttons: string[]; trail?: string }
 
 // Fit the row and the run's words (`forms`, longest first; [] for none) to `columns`: what is drawn of the words and
 // of the problem, and whether the slug, the stage dots and the extras stay. A text counts as its cells, a button as
@@ -210,10 +206,11 @@ export type RunRow = { badge: string; id: string; rail: string; extras: string[]
 // not even that can be drawn there are no words, and the slug and the dots are back, to go only while the row is
 // too wide without any words; then the problem is cut, and last the extras go.
 // Stopped: the words stay whole, the problem is cut first, then the slug goes, the dots, and the extras. The badge
-// and the buttons always stay.
-export function fitRun(columns: number, row: RunRow, forms: string[], isStopped: boolean): { words: string; problem: string; hasId: boolean; hasRail: boolean; hasExtras: boolean } {
+// and the buttons always stay. A row with a trail gets it back last, fitted to what the rest leaves it, so it never
+// makes anything else go: cut at the end, or '' when not even its first word and the cut's mark fit.
+export function fitRun(columns: number, row: RunRow, forms: string[], isStopped: boolean): { words: string; problem: string; hasId: boolean; hasRail: boolean; hasExtras: boolean; trail?: string } {
   const buttons = row.buttons.reduce((n, label) => n + cellWidth(label) + BUTTON_FRAME, 0) + Math.max(0, row.buttons.length - 1)
-  const fit = { words: '', problem: row.problem, hasId: true, hasRail: true, hasExtras: true }
+  const fit: ReturnType<typeof fitRun> = { words: '', problem: row.problem, hasId: true, hasRail: true, hasExtras: true }
   // The columns left for `words` and `problem` beside every other item on show, each item 2 from the one before.
   const room = (words: string, problem: string) => {
     const texts = [row.badge, fit.hasId ? row.id : '', fit.hasRail ? row.rail : '', ...(fit.hasExtras ? row.extras : []), problem, words].filter(Boolean)
@@ -271,5 +268,11 @@ export function fitRun(columns: number, row: RunRow, forms: string[], isStopped:
   if (isWide()) fit.hasRail = false
   if (!isStopped) cutProblem()
   if (isWide()) fit.hasExtras = false
+  if (row.trail !== undefined) {
+    // The trail is one more item, 2 from the one before it.
+    const left = room(fit.words, fit.problem) - 2
+    const trail = row.trail
+    fit.trail = trail && (cellWidth(trail) <= left || left >= cellWidth(trail.split(' ')[0] ?? '') + 1) ? cutEnd(trail, left) : ''
+  }
   return fit
 }
