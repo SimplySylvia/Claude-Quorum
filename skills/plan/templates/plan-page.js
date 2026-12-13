@@ -68,13 +68,21 @@ function regions(frag, tag, name) {
 }
 
 // `text` as Markdown into `el`: parsed, sanitized with the Markdown config above, each link given rel="noopener noreferrer", each code
-// block and table made a region named after `label` (the field's name, such as `Why, step 2`).
+// block and table made a region named after `label` (the field's name, such as `Why, step 2`). `el` is marked
+// data-md, a Markdown block, and each link that is the only text of its paragraph or list item data-alone: below
+// 60rem a link in a line with other text keeps its line height, and every other link is a 44px target (rd.md
+// requirement 10), which CSS alone can't tell apart.
 function markdown(el, text, label) {
   const frag = DOMPurify.sanitize(marked.parse(text), CONFIG)
   frag.querySelectorAll('a').forEach(a => a.setAttribute('rel', 'noopener noreferrer'))
   regions(frag, 'pre', `${label}, code block`)
   regions(frag, 'table', `${label}, table`)
   el.replaceChildren(frag)
+  el.setAttribute('data-md', '')
+  el.querySelectorAll('a').forEach(a => {
+    const line = a.closest('p, li')
+    if (line === null || !el.contains(line) || line.textContent.trim() === a.textContent.trim()) a.setAttribute('data-alone', '')
+  })
   return el
 }
 
@@ -199,8 +207,8 @@ const answered = id => answers(id) ? h('span', { class: 'answered' }, `answered 
 
 // The eyebrow before the h1; while a revision awaits review, a line saying the page shows it; then pageHeader's pills:
 // Risk, Scope and Review (`Review round <n>: …, <a> answered in round <m>` while a revision awaits review), then a link to
-// the matrix with a ticket and to Decide with a question or a checks change (naming only the ones there are), each in
-// the warn style when it needs the reader.
+// the matrix with a ticket and to Ready to approve with a question or a checks change (naming only the ones there
+// are), each in the warn style when it needs the reader.
 function drawHeader(v) {
   const head = pageHeader(v, data.current)
   const top = document.getElementById('top')
@@ -220,7 +228,7 @@ function drawHeader(v) {
   if (c !== null) pills.push(link(c.leftOut > 0, '#criteria', 'check', `${c.mapped} of ${c.total}`, `criteria mapped, ${c.leftOut} left out`))
   if (head.questions > 0 || head.checks > 0) {
     const asks = [head.questions > 0 ? plural(head.questions, 'open question') : null, head.checks > 0 ? plural(head.checks, 'checks change') : null]
-    pills.push(link(true, '#decide', 'help', asks.filter(a => a !== null).join(' · '), '→ Decide'))
+    pills.push(link(true, '#ready', 'help', asks.filter(a => a !== null).join(' · '), '→ Decide'))
   }
   top.prepend(h('p', { class: 'eyebrow' }, head.eyebrow))
   if (revision !== null) top.append(h('p', { class: 'revised' }, `This draft is round ${revision.round}'s revision, after round ${data.current}'s review, and is not reviewed yet.`))
@@ -804,33 +812,43 @@ function partText(n) {
   return `${n.name}: ${facts.filter(f => f !== null).join(', ')}`
 }
 
+// A Flow node's kind class, as its lane in the How it works chart: a kindless node, or a name no node has, is k-other.
+const partClass = n => kindClasses(n === undefined || n.kind === '' ? [] : [n.kind])[0]
+
 // Design: the How it works heading and chart, the Flow's every node and every edge as lists (the implied edges too),
-// then the Contract card.
+// each part in its kind's class and each edge in its source part's, then the Contract card. The lists are chart-list:
+// shown in place of the chart below 60rem, for a screen reader only from 60rem.
 function design(v) {
-  const edges = v.plan.flow.edges.map(e => h('li', null, `${e.from} → ${e.to}: ${e.label}`))
-  const parts = v.plan.flow.nodes.map(n => h('li', null, partText(n)))
+  const byName = new Map(v.plan.flow.nodes.map(n => [n.name, n]))
+  const edges = v.plan.flow.edges.map(e => h('li', { class: partClass(byName.get(e.from)) }, `${e.from} → ${e.to}: ${e.label}`))
+  const parts = v.plan.flow.nodes.map(n => h('li', { class: partClass(n) }, partText(n)))
   const card = contractCard(v)
   if (edges.length === 0 && card === null) return null
   const count = [edges.length > 0 ? 'how it works' : null, card === null ? null : 'the frontend ↔ backend contract'].filter(c => c !== null).join(' · ')
   return h('details', { open: '', id: 'design' },
     h('summary', null, spaced([h('h3', null, icon(PAGE_ICON.get('layers')), 'Design'), h('span', { class: 'count' }, count)])),
     edges.length > 0 ? [h('p', { class: 'subh' }, icon(PAGE_ICON.get('workflow')), 'How it works'), flowChart(v),
-      h('p', { id: 'parts-label', class: 'label sr-only' }, 'Parts'), h('ul', { class: 'sr-only', 'aria-labelledby': 'parts-label' }, parts),
-      h('p', { id: 'flow-label', class: 'label sr-only' }, 'Flow'), h('ul', { class: 'sr-only', 'aria-labelledby': 'flow-label' }, edges)] : null,
+      h('p', { id: 'parts-label', class: 'label chart-list' }, 'Parts'), h('ul', { class: 'chart-list', 'aria-labelledby': 'parts-label' }, parts),
+      h('p', { id: 'flow-label', class: 'label chart-list' }, 'Flow'), h('ul', { class: 'chart-list', 'aria-labelledby': 'flow-label' }, edges)] : null,
     card)
 }
 
 // Build waves: the heading with waveSummary's line as its count, the mockup's gloss (mockup.html:1090), the chart, then
-// each wave as a list item, for a screen reader and a text dump only, as the mockup shows only the chart.
+// each wave as a list item, as waveRows words it (`wave 1: steps 1, 3 and 4`) with each step number a span in its
+// step's first kind class: a chart-list, shown in place of the chart below 60rem and for a screen reader only from
+// 60rem, as the mockup shows only the chart.
 function waves(v, ws) {
-  const rows = waveRows(v)
-  if (rows.length === 0) return null
+  if (ws.waves.length === 0) return null
+  const byN = new Map(v.plan.steps.map(st => [st.n, st]))
+  const num = n => h('span', { class: kindClasses(stepKinds(byN.get(n)))[0] }, String(n))
+  const items = ws.waves.map((wave, i) => h('li', null, `wave ${i + 1}: ${wave.length === 1 ? 'step' : 'steps'} `,
+    wave.map((n, j) => [j === 0 ? null : j === wave.length - 1 ? ' and ' : ', ', num(n)])))
   return h('details', { open: '', id: 'waves' },
     h('summary', null, spaced([h('h3', null, icon(PAGE_ICON.get('branch')), 'Build waves'), h('span', { class: 'count' }, ws.line)])),
     h('p', { class: 'gloss' }, 'A step joins the earliest wave after every step it depends on. Steps in the same wave don\'t depend on each other ' +
       'and touch no file in common, so they could be built at the same time. Today Quorum builds them one after another.'),
     wavesChart(v, ws),
-    h('ul', { class: 'sr-only' }, rows.map(r => h('li', null, r))))
+    h('ul', { class: 'chart-list' }, items))
 }
 
 // A Sketch or Diff as a scrollable region; a Diff's lines each in a span classed by how it starts (`@@` a hunk, `+` an
@@ -871,25 +889,31 @@ const testCell = text => codeSpans(text.replace(/\.$/, ''))
 
 // A step card's sections under its row, as the mockup's (mockup.html:1100-1116), each a group named by its p.lbl:
 // Why; Trade-offs and risks (its Trade-off and the top risks naming it); Meets; the Diff, then the Sketch; Reuses,
-// Follows and Files; its tests by file; this round's findings on it; and the planned commit. Markdown goes through
-// markdown(); requirement titles, test cells, findings and the commit are text. Sibling blocks, lines and list items
-// are spaced(), so a text dump reads each apart.
+// Follows and Files; its tests, each a block with its file; this round's findings on it; and the planned commit. The
+// Diff, the Sketch and the Commit box each sit in a code fold of its own, whose summary names the part, its path or
+// language and its line count, under a `Code` label; then the row of the previous step's link, Close and the next
+// step's link. The folds' summaries, the Code label and the row show below 60rem only. Each part carries its band
+// (data-band), which arrange() orders by the width. Markdown goes through markdown(); requirement titles, test cells,
+// findings and the commit are text. Sibling blocks, lines and list items are spaced(), so a text dump reads each apart.
 function stepBody(v, s) {
   const id = name => `step-${s.n}-${name}`
   const apart = (...kids) => spaced(kids.flat(Infinity).filter(k => k !== null))
-  const group = (name, cls, iconName, label, ...kids) => h('div', { class: cls, role: 'group', 'aria-labelledby': id(name) },
+  const group = (name, cls, iconName, label, ...kids) => h('div', { class: cls, role: 'group', 'aria-labelledby': id(name), 'data-band': name },
     apart(h('p', { class: 'lbl', id: id(name) }, icon(PAGE_ICON.get(iconName)), label), kids))
   const md = (text, label) => markdown(h('div', { class: 'md' }), text, label)
   const box = (lang, pre) => h('div', { class: 'codebox' }, apart(lang === '' ? null : h('span', { class: 'lang' }, lang), pre))
+  const codeFold = (name, part, facts, content) => h('details', { id: id(`${name}-code`), class: 'codefold', open: name === 'diff' ? '' : null },
+    spaced([h('summary', null, h('span', { class: 'part' }, part), h('span', { class: 'sub' }, facts.filter(f => f !== '').map(f => ` · ${f}`).join(''))), content]))
   const risks = stepRisks(v, s)
   const meets = stepMeets(v, s)
   const tests = stepTests(v, s)
   const findings = planStepFindings(v, s)
   const reqLink = n => h('a', { class: 'tag rl', href: `#req-${n}` }, `R${n}`)
+  const pair = (band, iconName, label, value) => h('div', { class: 'pair', 'data-band': band }, spaced([h('span', { class: 'k' }, icon(PAGE_ICON.get(iconName)), label), value]))
   const kv = [
-    s.reuses === '' ? null : [h('span', { class: 'k' }, icon(PAGE_ICON.get('link')), 'Reuses'), md(s.reuses, `Reuses, step ${s.n}`)],
-    s.convention === '' ? null : [h('span', { class: 'k' }, icon(PAGE_ICON.get('compass')), 'Follows'), md(s.convention, `Convention, step ${s.n}`)],
-    s.files.length === 0 ? null : [h('span', { class: 'k' }, icon(PAGE_ICON.get('file')), 'Files'), h('ul', { class: 'files' }, apart(s.files.map(f => stepFile(v, f))))],
+    s.reuses === '' ? null : pair('reuses', 'link', 'Reuses', md(s.reuses, `Reuses, step ${s.n}`)),
+    s.convention === '' ? null : pair('follows', 'compass', 'Follows', md(s.convention, `Convention, step ${s.n}`)),
+    s.files.length === 0 ? null : pair('files', 'file', 'Files', h('ul', { class: 'files' }, apart(s.files.map(f => stepFile(v, f))))),
   ].filter(x => x !== null)
   let sketch = null
   if (s.sketch !== null) {
@@ -897,10 +921,22 @@ function stepBody(v, s) {
     colour(sketch.firstElementChild, s.sketch.lang.split(/\s+/)[0])
   }
   let commit = null
+  const commitLines = s.commit === '' ? [] : plannedCommit(s).split('\n')
   if (s.commit !== '') {
-    commit = code('Commit', s.n, plannedCommit(s).split('\n'), false)
+    commit = code('Commit', s.n, commitLines, false)
     colour(commit.firstElementChild, 'bash')
   }
+  const hasCode = s.diff !== null || sketch !== null || commit !== null
+  const steps = v.plan.steps
+  const at = steps.indexOf(s)
+  const prev = steps[at - 1]
+  const next = steps[at + 1]
+  const close = h('button', { type: 'button', class: 'close' }, 'Close')
+  close.addEventListener('click', () => {
+    const card = close.closest('details.step')
+    shut(card)
+    card.firstElementChild.focus({ preventScroll: true })
+  })
   return h('div', { class: 'sbody' }, apart(
     s.why === '' ? null : group('why', 'callout blue', 'bulb', 'Why', md(s.why, `Why, step ${s.n}`)),
     s.tradeOff === '' && risks.length === 0 ? null : group('risks', 'callout amber', 'scale', 'Trade-offs and risks',
@@ -910,18 +946,62 @@ function stepBody(v, s) {
       h('a', { href: `#req-${m.n}` }, h('strong', null, `R${m.n}`)), ' ',
       h('span', null, m.title === '' ? null : h('span', { class: 'rt' }, m.title),
         h('span', { class: 'from' }, m.from.length > 0 ? ` · from ${m.from.join(', ')}` : ' · the plan\'s own'))))))),
+    hasCode ? h('p', { class: 'lbl code-lbl', 'data-band': 'code' }, icon(PAGE_ICON.get('code')), 'Code') : null,
     s.diff === null ? null : group('diff', 'sec', 'code', s.diff.path === '' ? 'Diff' : ['Diff · ', h('code', null, s.diff.path)],
-      box('planned change · removed lines in red', code('Diff', s.n, s.diff.code, true))),
-    sketch === null ? null : group('sketch', 'sec', 'code', 'Sketch', box(s.sketch.lang, sketch)),
-    kv.length === 0 ? null : h('div', { class: 'sec kv' }, spaced(kv.flat())),
+      codeFold('diff', 'Diff', [s.diff.path, plural(s.diff.code.length, 'line')], box('planned change · removed lines in red', code('Diff', s.n, s.diff.code, true)))),
+    sketch === null ? null : group('sketch', 'sec', 'code', 'Sketch',
+      codeFold('sketch', 'Sketch', [s.sketch.lang, plural(s.sketch.code.length, 'line')], box(s.sketch.lang, sketch))),
+    kv.length === 0 ? null : h('div', { class: 'sec kv', 'data-band': 'kv' }, spaced(kv)),
     tests.length === 0 ? null : group('tests', 'sec', 'flask', 'Tests', tests.map(g => h('div', { class: 'run' }, apart(
-      g.file === '' ? null : h('p', { class: 'file' }, g.file),
-      g.tests.map(t => [h('p', { class: 'name' }, spaced([t.name, ...t.reqs.map(reqLink)])),
-        h('p', { class: 'why' }, 'Asserts ', testCell(t.asserts), '. Fails without the change: ', testCell(t.whyFails), '.')]))))),
+      g.tests.map(t => h('div', { class: 'test' }, apart(
+        g.file === '' ? null : h('p', { class: 'file' }, g.file),
+        h('p', { class: 'name' }, spaced([t.name, ...t.reqs.map(reqLink)])),
+        h('p', { class: 'why' }, h('span', { class: 'asserts' }, 'Asserts ', testCell(t.asserts), '.'), ' ',
+          h('span', { class: 'fails' }, 'Fails without the change: ', testCell(t.whyFails), '.'))))))))),
     findings.length === 0 ? null : group('review', 'sec', 'message', `Review, round ${data.current}`, h('ul', { class: 'finds' }, apart(findings.map(f =>
       h('li', null, spaced([findingTag(f.tag, f.id), h('span', null, f.title), answered(f.id)].filter(n => n !== null))))))),
-    commit === null ? null : group('commit', 'sec', 'commit', 'Commit', box('planned commit · the builder may deviate', commit))))
+    commit === null ? null : group('commit', 'sec', 'commit', 'Commit',
+      codeFold('commit', 'Planned commit', [plural(commitLines.length, 'line')], box('planned commit · the builder may deviate', commit))),
+    h('div', { class: 'step-row', 'data-band': 'row' }, spaced([
+      prev === undefined ? null : h('a', { class: 'prev', href: `#step-${prev.n}` }, `‹ Step ${prev.n}`),
+      close,
+      next === undefined ? null : h('a', { class: 'next', href: `#step-${next.n}` }, `Step ${next.n} ›`),
+    ].filter(n => n !== null)))))
 }
+
+// A step body's bands in the order of each width: the wide one as the cards have always read, the narrow one as the
+// mockup's frame C2 (mockup.html:347-357), with the label grid's pairs first among the facts and the Commit fold in
+// the Code band. The Tab order follows the visual order (WCAG 2.4.3), so the DOM is rebuilt, not reordered by CSS.
+const BANDS = Object.freeze({
+  wide: Object.freeze(['why', 'risks', 'meets', 'code', 'diff', 'sketch', 'kv', 'tests', 'review', 'commit', 'row']),
+  narrow: Object.freeze(['why', 'risks', 'meets', 'kv', 'code', 'diff', 'sketch', 'commit', 'tests', 'review', 'row']),
+})
+const PAIRS = Object.freeze({ wide: Object.freeze(['reuses', 'follows', 'files']), narrow: Object.freeze(['files', 'reuses', 'follows']) })
+
+// Rebuild a step body, and its label grid, in the order of the width: narrow (below 60rem) or wide, spaced() apart.
+function arrange(body, narrow) {
+  const sort = (el, order) => {
+    const kids = [...el.children]
+    el.replaceChildren(...spaced(order.flatMap(band => kids.filter(k => k.dataset.band === band))))
+  }
+  sort(body, narrow ? BANDS.narrow : BANDS.wide)
+  const kv = body.querySelector(':scope > .kv')
+  if (kv !== null) sort(kv, narrow ? PAIRS.narrow : PAIRS.wide)
+}
+
+// Close a step card. Its summary, pinned at the window's top while the card was open below 60rem, drops back to its
+// place, which may be above the window: it is scrolled into view there.
+function shut(card) {
+  card.open = false
+  const summary = card.firstElementChild
+  if (summary.getBoundingClientRect().top < 0) summary.scrollIntoView({ block: 'start' })
+}
+
+// The pinned summary's height, as --pin-h on its card while the card is open, for the scroll margin of the controls
+// in its body: a summary's height changes with its title's lines and the width.
+const pins = new ResizeObserver(entries => {
+  for (const e of entries) e.target.parentElement.style.setProperty('--pin-h', `${e.target.offsetHeight}px`)
+})
 
 // A step card, striped in its kinds' colours (a blend of two or more; a kindless step is k-other). Its summary: the h3
 // of its number badge and title; the wave line, from waveSummary's entry `w` for the step: its wave, the steps it comes
@@ -950,6 +1030,19 @@ function stepCard(v, s, w) {
     ].filter(n => n !== null))),
     stepBody(v, s))
   if (classes.length > 1) card.style.setProperty('--kbar', kindGradient(classes, 180))
+  // Following the summary of an open card closes it through shut(), which brings back a summary that was pinned; an
+  // open card's summary is measured for its body's scroll margin.
+  const head = card.firstElementChild
+  head.addEventListener('click', e => {
+    if (!card.open) return
+    e.preventDefault()
+    shut(card)
+  })
+  card.addEventListener('toggle', e => {
+    if (e.target !== card) return
+    if (card.open) pins.observe(head)
+    else pins.unobserve(head)
+  })
   return card
 }
 
@@ -975,18 +1068,18 @@ function stepsSection(v, ws) {
     steps.map((s, i) => stepCard(v, s, ws.steps[i])))
 }
 
-function thePlan(v) {
+// The plan: its heading, the Approach, Design and Build waves, from the waveSummary result `ws` the step cards also
+// read. The Steps section follows it in main.
+function thePlan(v, ws) {
   const approach = v.plan.approach === '' ? null : markdown(h('div', { class: 'callout plain' }), v.plan.approach, 'Approach')
-  const ws = waveSummary(v)
   return h('section', { id: 'plan' },
     h('h2', null, icon(PAGE_ICON.get('map')), 'The plan'),
     approach,
     design(v),
-    waves(v, ws),
-    stepsSection(v, ws))
+    waves(v, ws))
 }
 
-// ---- After the step cards: criteria, Decide, risks, the rest and history, each drawn only with something to show.
+// ---- After the step cards: criteria, risks, the rest and history, each drawn only with something to show.
 
 // A fold of its own: a native details, its summary holding the section's h2 (`head`, its text or its nodes).
 function fold(id, head, isOpen, ...kids) {
@@ -1025,14 +1118,17 @@ function bandTitle(b, hasRow) {
   return spaced([h('span', { class: 'acl' }, parts[0]), h('span', { class: 'gtx' }, parts[1], again), reqs].filter(n => n !== null))
 }
 
-// A matrix cell's pills, each named in text, in a cell classed by the step's first kind: builds filled in that kind's
-// colour with ✓ test beside it when the step's own tests cover the requirement, and the cell tinted; or an outlined
-// enables; nothing in a blank cell.
-function matrixCell(c, cls) {
+// A matrix cell of step n's column, in a cell classed by the step's first kind: a `Step <n>` link to its card, shown
+// only below 60rem where the row is a card, then its pills, each named in text: builds filled in that kind's colour
+// with ✓ test beside it when the step's own tests cover the requirement, and the cell tinted; or an outlined enables.
+// A cell with neither is blank: empty, and not drawn below 60rem.
+function matrixCell(c, cls, n) {
+  const step = () => [h('a', { class: 'cell-step', href: `#step-${n}` }, `Step ${n}`), ' ']
   if (c.builds) {
-    return h('td', { class: `cell ${cls} b` }, h('span', { class: 'pill builds' }, 'builds'), c.test ? [' ', h('span', { class: 'pill test' }, '✓ test')] : null)
+    return h('td', { class: `cell ${cls} b` }, step(), h('span', { class: 'pill builds' }, 'builds'), c.test ? [' ', h('span', { class: 'pill test' }, '✓ test')] : null)
   }
-  return h('td', { class: `cell ${cls}` }, c.enables ? h('span', { class: 'pill enables' }, 'enables') : null)
+  if (c.enables) return h('td', { class: `cell ${cls}` }, step(), h('span', { class: 'pill enables' }, 'enables'))
+  return h('td', { class: `cell ${cls} blank` })
 }
 
 // The criteria matrix (mockup.html:191-204, :261-278, :1123-1155): Req, Requirement, a column per step and Verified by.
@@ -1062,7 +1158,7 @@ function criteria(v) {
       if (classes.length > 1) th.style.setProperty('--kg', kindGradient(classes, 90))
       return th
     }),
-    h('th', { scope: 'col' }, 'Verified by'))
+    h('th', { scope: 'col', class: 'vb' }, 'Verified by'))
   const rowNs = new Set(m.bands.flatMap(b => b.rows.map(r => r.n)))
   const verified = new Map(verifiedBy(v).map(r => [r.n, r]))
   // The legend glosses `rows` only when a fallback cell's coverage checks text starts with `row` or `rows`.
@@ -1081,12 +1177,12 @@ function criteria(v) {
       b.leftOut.map(l => h('tr', null, h('td', { class: 'req' }, l.id), h('th', { scope: 'row' }, l.text),
         h('td', { colspan: m.steps.length + 1 }, `left out · ${l.reason}`))),
       b.rows.map(r => h('tr', { id: `req-${r.n}`, tabindex: '-1' }, h('td', { class: 'req' }, `R${r.n}`), h('th', { scope: 'row' }, r.title ?? ''),
-        r.cells.map((c, i) => matrixCell(c, firstKind[i])),
+        r.cells.map((c, i) => matrixCell(c, firstKind[i], m.steps[i].n)),
         h('td', { class: 'chk' }, check(r.n)))))
   })
   const totals = matrixTotals(v)
   const total = (label, key) => h('tr', null, h('th', { scope: 'row', colspan: 2 }, label),
-    totals.map(t => h('td', { class: t[key] === 0 && key === 'tests' ? 'zero' : null }, String(t[key]))), h('td'))
+    totals.map(t => h('td', { class: t[key] === 0 && key === 'tests' ? 'zero' : null, 'data-step': `Step ${t.step}` }, String(t[key]))), h('td'))
   const table = h('table', { class: 'matrix' },
     h('caption', { id: 'criteria-caption' }, caption),
     h('thead', null, head),
@@ -1105,23 +1201,27 @@ function criteria(v) {
         fallback ? h('li', null, h('b', null, 'rows'), ' eval.md checks, from Requirement coverage in plan.md, where no test names the requirement') : null)]))
 }
 
-// Decide (mockup.html:1158-1160): an open amber callout, drawn with an open question or a checks change. Each
-// question bold-led `Open question:` with its recommendation; then each checksRows row led by the lock, unlocking its
-// path (code when the bullet's was) for the step whose Files list holds it, or for the build as the Plan tab's frame
-// says, the first such row ending with the mockup's gloss.
-function decide(v) {
+// Ready to approve (mockup.html:1158-1160): an amber callout first in main, always drawn, holding no control. Each
+// open question bold-led `Open question:` with its recommendation; then the findings the current round keeps, as
+// findingCounts counts them; then each checksRows row led by the lock, unlocking its path (code when the bullet's was)
+// for the step whose Files list holds it, or for the build as the Plan tab's frame says, the first such row ending with
+// the mockup's gloss. With no question, finding or checks change, one line says nothing is open.
+function readyToApprove(v) {
   const qs = v.plan.decide
   const checks = checksRows(v)
-  if (qs.length === 0 && checks.length === 0) return null
+  const { important, nits } = findingCounts(v)
+  const head = h('h2', null, icon(PAGE_ICON.get('help')), 'Ready to approve')
+  if (qs.length === 0 && important === 0 && nits === 0 && checks.length === 0) {
+    return h('section', { id: 'ready', class: 'callout amber' }, head, h('p', null, 'Nothing open: the plan is ready to approve.'))
+  }
   const questions = qs.map((d, i) => mdLine(h('li'), [h('strong', null, 'Open question:'), ' '],
     d.recommended === '' ? d.question : `${d.question} (recommended: ${d.recommended})`, `Decide ${i + 1}`, []))
+  const left = h('li', null, h('strong', null, 'Findings left:'), ` ${important} important, ${plural(nits, 'nit')}`)
   const locks = checks.map((r, i) => h('li', null, icon(PAGE_ICON.get('lock')), h('strong', null, 'Checks changes:'),
     ' approving unlocks ', r.coded ? h('code', null, r.path) : r.path, ' for ',
     r.step === null ? 'the build' : h('a', { href: `#step-${r.step}` }, `step ${r.step}`), '.',
     i === 0 ? [' ', h('span', { class: 'gloss' }, 'Checks files (CI, test and lint config) are locked during the build unless the approved plan names them.')] : null))
-  const d = fold('decide', [icon(PAGE_ICON.get('help')), 'What you need to decide'], true, h('ul', null, questions, locks))
-  d.classList.add('callout', 'amber')
-  return d
+  return h('section', { id: 'ready', class: 'callout amber' }, head, h('ul', null, questions, left, locks))
 }
 
 // Top risks (mockup.html:1163-1164): open, its count beside the heading, and riskRows numbered in a plain callout,
@@ -1213,9 +1313,10 @@ function fileRow(v, file) {
 
 // The file panel, as the mockup's (mockup.html:1215-1223): the File changes heading with fileCounts' file count, its
 // new, edited and deleted stats (or `no change record` without files.tsv), a bar of a segment per kind growing by its
-// file count and a chip per kind, both from panelKinds, after an All chip; then the planned paths as a tree, folders
-// before files, each folder a button with its merged chain's name and file count, controlling its list (ids counted,
-// never made from a path); then the hint. Null for a plan that names no file.
+// file count and a chip per kind, both from panelKinds, after an All chip, in a row region named Kinds of work (it
+// scrolls sideways below 60rem, rd.md requirement 8c, and its chips take focus); then the planned paths as a tree,
+// folders before files, each folder a button with its merged chain's name and file count, controlling its list (ids
+// counted, never made from a path); then the hint. Null for a plan that names no file.
 // A folder button folds its list. A kind chip toggles its pressed state, and All clears them all; All is pressed while
 // no kind is. The tree then shows the files having any pressed kind (every file with none pressed), hides each folder
 // left with none, and gives each folder the count it shows; a status line reads out what is shown. The heading's count
@@ -1300,7 +1401,7 @@ function filePanel(v) {
       ? spaced([stat('st-new', counts.added, 'new'), stat('st-edit', counts.edited, 'edited'), stat('st-del', counts.deleted, 'deleted')])
       : 'no change record'),
     bar,
-    chips,
+    h('div', { class: 'chip-row', role: 'region', 'aria-label': 'Kinds of work' }, chips),
     status,
     tree,
     h('p', { class: 'hint' }, '+N −M are the lines changed so far, from files.tsv; a planned delete shows the lines it will remove, and any other file shows none until it changes.'))
@@ -1348,12 +1449,15 @@ const focusTarget = el => (el.localName === 'details' || el.localName === 'secti
 // element, and to release the followed link when no nav target holds it (the skip link's main, a missing id).
 let follow = () => {}
 
-// Open `id`'s fold and every fold around it, mark its link, then focus its target: a summary, a heading or main.
+// Open `id`'s fold and every fold around it, mark its link, then focus its target: a summary, a heading or main; for
+// a page's anchor (#page-<name>), that page's heading.
 function goTo(id) {
   const el = document.getElementById(id)
   if (el !== null) for (let d = el.closest('details'); d !== null; d = d.parentElement.closest('details')) d.open = true
   follow(el)
-  if (el !== null) focusTarget(el)?.focus()
+  if (el === null) return
+  if (el.classList.contains('page-top')) pageHead(el.dataset.page)?.focus()
+  else focusTarget(el)?.focus()
 }
 
 // The nav, as the mockup's (mockup.html:1230-1238): the Why, Plan, Review and Detail groups, each a label naming its
@@ -1376,12 +1480,12 @@ function drawNav(v) {
   }
   const kinds = group('kinds', 'Kinds of work', panelKinds(v).kinds.map(k => h('li', null, kindLabel(k.kind))), 'lg')
   if (kinds !== null) kinds[0].classList.add('kinds-lbl')
-  const nav = document.querySelector('nav')
+  const nav = document.querySelector('nav[aria-label="Plan sections"]')
   nav.prepend(...[
-    group('why', 'Why', [item('top', 'home', 'Overview'), item('ticket', 'ticket', 'Ticket')]),
+    group('why', 'Why', [item('top', 'home', 'Overview'), item('ready', 'help', 'Ready to approve'), item('ticket', 'ticket', 'Ticket')]),
     group('plan', 'Plan', [item('plan', 'map', 'The plan'), item('design', 'layers', 'Design'), item('waves', 'branch', 'Build waves'),
       item('steps', 'list', 'Steps', steps), item('criteria', 'grid', 'Criteria → steps')]),
-    group('review', 'Review', [item('decide', 'help', 'Decide'), item('risks', 'alert', 'Top risks')]),
+    group('review', 'Review', [item('risks', 'alert', 'Top risks')]),
     group('detail', 'Detail', [item('rest', 'doc', 'The rest of the plan'), item('history', 'history', 'Plan history')]),
     kinds,
   ].filter(g => g !== null).flat())
@@ -1393,24 +1497,28 @@ function drawNav(v) {
   }
 
   const status = document.getElementById('fold-status')
+  // Collapse all leaves the code folds open while wide, where they draw no summary to open them again.
   const setAll = (isOpen, said) => {
-    document.querySelectorAll('main details').forEach(d => { d.open = isOpen })
+    document.querySelectorAll('main details').forEach(d => { d.open = isOpen || (WIDE.matches && d.classList.contains('codefold')) })
     status.textContent = said
   }
   document.getElementById('expand-all').addEventListener('click', () => setAll(true, 'Every section open'))
   document.getElementById('collapse-all').addEventListener('click', () => setAll(false, 'Every section closed'))
 
-  // A link to `#id` opens the folds around its target and focuses its summary or heading. The sanitizer keeps an a
-  // whose URL it dropped, with no href, so a null href is passed over.
+  // A link to `#id` goes through navigate, and a hash the browser changes (Back, Forward, a typed hash) through route.
+  // The sanitizer keeps an a whose URL it dropped, with no href, so a null href is passed over.
   document.addEventListener('click', e => {
     const a = e.target instanceof Element ? e.target.closest('a') : null
     if (a === null) return
     const href = a.getAttribute('href')
-    if (href !== null && href[0] === '#') goTo(href.slice(1))
+    if (href !== null && href[0] === '#') navigate(href.slice(1), e)
   })
-  window.addEventListener('hashchange', () => goTo(location.hash.slice(1)))
+  window.addEventListener('hashchange', route)
+  window.addEventListener('popstate', route)
 
-  // The current link. A followed link (`at`) is set only by a follow, and is released only by a follow that no nav
+  // The current link, in the wide layout only: in the narrow one the section nav is not shown, so no link is marked,
+  // and the tab bar's aria-current="page" is the only marker. The last link marked in the wide layout is kept in
+  // wideAt, for layout to show its page when the window narrows. A followed link (`at`) is set only by a follow, and is released only by a follow that no nav
   // target holds or by the reader's own scrolling: a wheel, a touchmove, an arrow key, Page Up, Page Down, Home or
   // End, or Space outside a button or summary (keys in a form control or editable text act on it, so they are left
   // out). Otherwise the current link is the Scrolled rule's: the first one at the top of the page, the last one at its
@@ -1425,7 +1533,8 @@ function drawNav(v) {
     return i
   }
   const mark = () => {
-    const current = at >= 0 ? at : scrolled()
+    const current = !WIDE.matches ? -1 : at >= 0 ? at : scrolled()
+    if (current >= 0) wideAt = targets[current]
     links.forEach((a, i) => {
       if (i === current) a.setAttribute('aria-current', 'true')
       else a.removeAttribute('aria-current')
@@ -1456,16 +1565,206 @@ function drawNav(v) {
   mark()
 }
 
+// ---- The pages: below 60rem the page is five pages under a bottom tab bar, one shown at a time, each change of page a
+// history entry; from 60rem every section shows at once beside the section nav.
+
+// The five pages in the tab bar's order, each with its tab's label and its vendored icon's name.
+const PAGES = Object.freeze([
+  Object.freeze({ name: 'approve', label: 'Approve', icon: PAGE_ICON.get('check') }),
+  Object.freeze({ name: 'plan', label: 'Plan', icon: PAGE_ICON.get('map') }),
+  Object.freeze({ name: 'steps', label: 'Steps', icon: PAGE_ICON.get('list') }),
+  Object.freeze({ name: 'review', label: 'Review', icon: PAGE_ICON.get('grid') }),
+  Object.freeze({ name: 'files', label: 'Files', icon: 'folder' }),
+])
+const isPage = name => PAGES.some(p => p.name === name)
+const isPageAnchor = id => PAGES.some(p => `page-${p.name}` === id)
+
+// The wide layout, as the stylesheet's 60rem rules draw it.
+const WIDE = matchMedia('(min-width: 60rem)')
+
+// The page shown (in the narrow layout; kept in the wide one for when it narrows), and the section nav's target the
+// wide layout last marked, which drawNav's mark keeps.
+let shown = null
+let wideAt = null
+
+// Each part of the page by the page it belongs to, by selector.
+const PAGE_PARTS = Object.freeze([
+  ['header#top', 'approve'], ['#ready', 'approve'], ['.ticket-card', 'approve'], ['.foot', 'approve'],
+  ['#plan', 'plan'], ['#steps', 'steps'],
+  ['#criteria', 'review'], ['#risks', 'review'], ['#rest', 'review'], ['#history', 'review'],
+  ['#file-panel', 'files'],
+])
+
+// A page's heading, the one its tab focuses: the first heading of its first part, or the summary holding it.
+function pageHead(name) {
+  const first = document.querySelector(`[data-page="${name}"]:not(.page-top)`)
+  const head = first === null ? null : first.matches('h1, h2, h3') ? first : first.querySelector('h1, h2, h3')
+  return head?.closest('summary') ?? head
+}
+
+// Mark each part with its page. A page with no part drawn gets a section of its heading and one line saying so,
+// Files' after main where the panel would be, the others' in main before the footer. Each page then gets its anchor,
+// an empty span#page-<name> just before its first part, and its heading, when not a summary, a tabindex of -1.
+function placePages() {
+  for (const [sel, name] of PAGE_PARTS) document.querySelector(sel)?.setAttribute('data-page', name)
+  const main = document.getElementById('main')
+  const heads = { steps: 'Steps', review: 'Review', files: 'File changes' }
+  for (const [name, text] of Object.entries(heads)) {
+    if (document.querySelector(`[data-page="${name}"]`) !== null) continue
+    const empty = h('section', { class: 'empty-page', 'data-page': name },
+      h('h2', { id: name === 'files' ? 'files-title' : null }, text), h('p', null, 'Nothing on this page for this plan.'))
+    if (name === 'files') main.after(empty)
+    else main.insertBefore(empty, main.querySelector(':scope > .foot'))
+  }
+  for (const p of PAGES) {
+    document.querySelector(`[data-page="${p.name}"]`).before(h('span', { class: 'page-top', id: `page-${p.name}`, 'data-page': p.name }))
+    const head = pageHead(p.name)
+    if (head !== null && head.localName !== 'summary') head.setAttribute('tabindex', '-1')
+  }
+}
+
+// The tab bar, last in body: a nav of a link per page, each its icon and its label.
+const tabLinks = new Map()
+function drawTabs() {
+  const items = PAGES.map(p => {
+    const a = h('a', { href: `#page-${p.name}` }, icon(p.icon), h('span', null, p.label))
+    tabLinks.set(p.name, a)
+    return h('li', null, a)
+  })
+  document.body.append(h('nav', { class: 'tabs', 'aria-label': 'Plan pages' }, h('ul', null, items)))
+}
+
+// Show page `name` (one PAGES holds, else Approve): its tab current, and in the narrow layout every other page's parts
+// marked page-off, which the stylesheet hides there. The wide layout marks none, so no part is hidden when it narrows.
+function showPage(name) {
+  shown = isPage(name) ? name : 'approve'
+  for (const [n, a] of tabLinks) {
+    if (n === shown) a.setAttribute('aria-current', 'page')
+    else a.removeAttribute('aria-current')
+  }
+  const narrow = !WIDE.matches
+  for (const el of document.querySelectorAll('[data-page]')) el.classList.toggle('page-off', narrow && el.dataset.page !== shown)
+}
+
+// The page of the element with id `id`: undefined when no element has it, null for an element on no page (main, the
+// section nav), else the page of the element's closest part.
+function pageOfId(id) {
+  const el = document.getElementById(id)
+  if (el === null) return undefined
+  return el.closest('[data-page]')?.dataset.page ?? null
+}
+
+// Show page `name` at its top, its heading focused, and release the followed link, so a later widening marks the
+// section in view.
+function topOf(name) {
+  follow(null)
+  showPage(name)
+  scrollTo(0, 0)
+  pageHead(shown)?.focus({ preventScroll: true })
+}
+
+// Follow `#id` from a link. Wide: as goTo does. Narrow: show the page holding the target with one history entry, or
+// with none when it is the page shown, then focus the target; a missing id shows Approve, and an element on no page
+// (main) keeps the page shown. Each entry records its page, so Back to an entry on no page shows that page again.
+// (window.history, since history is the Plan history section's function.)
+function navigate(id, e) {
+  if (WIDE.matches) return goTo(id)
+  e.preventDefault()
+  const page = pageOfId(id)
+  const into = page === undefined ? 'approve' : page ?? shown
+  window.history[into === shown ? 'replaceState' : 'pushState']({ page: into }, '', `#${id}`)
+  if (page === undefined || isPageAnchor(id)) topOf(into)
+  else {
+    showPage(into)
+    goTo(id)
+  }
+}
+
+// Show what the URL's hash names, for Back, Forward, a typed hash and a load with a hash. Wide: as goTo does. Narrow:
+// an empty hash or a missing id shows Approve at its top; an element on no page shows the page the history entry
+// recorded (Approve when it recorded none) and focuses it; anything else shows its page, then focuses it, a page
+// anchor at its page's top. Back can fire popstate and hashchange both; a second run shows and focuses the same.
+function route() {
+  const id = location.hash.slice(1)
+  if (WIDE.matches) return goTo(id)
+  const page = id === '' ? undefined : pageOfId(id)
+  if (page === undefined) return topOf('approve')
+  if (isPageAnchor(id)) return topOf(page)
+  showPage(page ?? window.history.state?.page)
+  goTo(id)
+}
+
+// Functions to run on each change of layout, after the page is chosen and before focus and scroll are settled; each
+// gets whether the layout is wide.
+const layoutFns = []
+const onLayout = fn => layoutFns.push(fn)
+
+// Lay the page out for the window's width. At load (`changed` false) it only runs the onLayout functions. Narrowing
+// shows the page of the section the wide nav last marked; widening shows every part. Then the onLayout functions,
+// then focus: the element focused before, when it is still drawn, else the shown page's heading (focus on body stays);
+// last, widening scrolls the shown page's heading to the top, after anything above it has changed. Neither adds a
+// history entry or changes the hash.
+function layout(changed) {
+  const wide = WIDE.matches
+  window.history.scrollRestoration = wide ? 'auto' : 'manual'
+  const was = document.activeElement
+  if (changed) showPage(wide ? shown : wideAt?.closest('[data-page]')?.dataset.page ?? shown)
+  for (const fn of layoutFns) fn(wide)
+  if (!changed) return
+  if (was !== null && was !== document.body) {
+    if (was.getClientRects().length > 0) was.focus({ preventScroll: true })
+    else pageHead(shown)?.focus({ preventScroll: true })
+  }
+  if (wide) pageHead(shown)?.scrollIntoView({ block: 'start' })
+}
+
 const pageTitle = view.plan.title === '' ? `Plan: ${data.slug}` : view.plan.title
 document.getElementById('title').textContent = pageTitle
 document.title = pageTitle
 drawHeader(view)
-document.getElementById('main').append(...[ticketCard(view), thePlan(view), criteria(view), decide(view), risks(view),
-  theRest(view), history(view), footer()].filter(x => x !== null))
+const ws = waveSummary(view)
+document.getElementById('main').append(...[readyToApprove(view), ticketCard(view), thePlan(view, ws), stepsSection(view, ws),
+  criteria(view), risks(view), theRest(view), history(view), footer()].filter(x => x !== null))
 const panel = filePanel(view)
 if (panel !== null) {
   document.getElementById('main').after(panel)
   lightSteps(view)
 }
 drawNav(view)
-if (location.hash.length > 1) goTo(location.hash.slice(1))
+placePages()
+drawTabs()
+// Below 60rem the matrix's header row is hidden visually, so its step links leave the Tab order, and the charts are
+// not displayed, so they leave the accessibility tree while their lists stand for them (rd.md requirements 6 and 8).
+onLayout(wide => {
+  for (const a of document.querySelectorAll('.matrix thead a')) {
+    if (wide) a.removeAttribute('tabindex')
+    else a.setAttribute('tabindex', '-1')
+  }
+  for (const svg of [document.getElementById('flow-chart'), document.getElementById('waves-chart')]) {
+    if (svg === null) continue
+    if (wide) svg.removeAttribute('aria-hidden')
+    else svg.setAttribute('aria-hidden', 'true')
+  }
+})
+// The step bodies in the width's order, and their code folds: every one open while wide, where they draw no summary;
+// below 60rem the Diff open and the Sketch and the Commit closed (rd.md requirement 8b).
+onLayout(wide => {
+  for (const body of document.querySelectorAll('details.step > .sbody')) arrange(body, !wide)
+  for (const f of document.querySelectorAll('details.codefold')) f.open = wide || f.id.endsWith('-diff-code')
+})
+// A control focused inside a region that scrolls sideways, such as a Verified by link in a matrix wider than its region,
+// is scrolled fully into the region: Chrome leaves a partly shown one where it is, its focus ring cut off.
+document.addEventListener('focusin', e => {
+  const up = e.target.parentElement
+  if (up !== null && up.closest('.scroll') !== null) e.target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+})
+layout(false)
+WIDE.addEventListener('change', () => layout(true))
+if (location.hash.length > 1) {
+  route()
+  // After a load with a hash naming an element that takes no focus (a section), Chrome clears the focus once the load
+  // completes, a frame after the load event: route again two frames after it, when focus is on body.
+  addEventListener('load', () => requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (document.activeElement === document.body) route()
+  })), { once: true })
+} else showPage('approve')

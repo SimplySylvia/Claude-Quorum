@@ -194,14 +194,16 @@ plain browser JavaScript that builds every section from plan-md.js's results and
 Markdown, highlighted code and icons. `bin/quorum-render-plan` inlines both, with plan-md.js and the vendored
 libraries, into `.tasks/<slug>/plan.html`; `tests/bin/quorum-render-plan.bats` covers it, and its DOM cases open the
 page in headless Chrome and skip with `no headless Chrome` where none is found. Its live cases drive Chrome from
-node 22 or later (for its global `WebSocket` and `fetch`), and skip on an older node or none. The scroll case hides
-the file panel in its 320 px run, where the folded panel below main would keep the page from its end.
+node 22 or later (for its global `WebSocket` and `fetch`), and skip on an older node or none. They run at 1440 by
+1100, or at `PROBE_SIZE` when a case sets it (such as `2560,1440`); the phone cases run at 390 by 844 on a mobile
+viewport, or at `PHONE_SIZE` (such as `320,844`). The spy case's 320 px run checks that the tab bar alone marks the
+current page.
 
 `bin/quorum-render-plan` builds the page from the template, in this order: a hash-based Content-Security-Policy;
 the vendored DOMPurify and marked; the vendored highlight.js, wrapped into one classic script; the inputs and the
 vendored Lucide icons as one JSON block, with every `<` written `\u003c`; then `hooks/dashboard/plan-md.js` and
-`skills/plan/templates/plan-page.js` in one module script. Each inlined file is copied unchanged, except the
-highlighter's ES files.
+`skills/plan/templates/plan-page.js` in one module script; then, after `main`, a `<noscript>` block of plan.md as
+escaped text. Each inlined file is copied unchanged, except the highlighter's ES files.
 
 **Vendored libraries.** marked 18.4.0 (`marked.umd.js`) and DOMPurify 3.5.1 (`purify.min.js`) live in
 `skills/plan/templates/vendor/`, byte for byte as npm published them, with their licenses beside them unmodified:
@@ -404,9 +406,9 @@ The README's `assets/plan-page.png` is the showcase plan, the signed-off mockup'
 `bin/quorum-render-plan --task stream-report-export --out <file>` there. Open the page in headless Chrome at a 1440
 by 1100 viewport and a device scale of 2. Take it at the top of the page, with Design and Build waves folded and
 step 1's card opened, then scale it to 2200 pixels wide (`sips -Z 2200`). That frame shows the section list with
-its five kinds of work, the header pills, the ticket card, the approach, the Design and Build waves headings, the
-opened card's first sections and the File changes panel. The page is dark only. Retake it in the same commit as any
-change to `plan.html` or `plan-page.js`.
+its five kinds of work, the header pills, the Ready to approve callout, the ticket card, the approach, the Design and
+Build waves headings, the opened card's first sections and the File changes panel. The page is dark only. Retake it
+in the same change as any change to `plan.html` or `plan-page.js`, after the last such change.
 
 ## Releasing
 

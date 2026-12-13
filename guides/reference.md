@@ -727,6 +727,7 @@ Set through Claude Code's plugin options. Defaults are in `.claude-plugin/plugin
 | `protected_paths` | (none) | More check files a task can't change while it builds or is in review, and that `/quorum:simplify` never edits, as comma-separated globs ([Guardrails](guardrails.md)) |
 | `worktrees` | `false` | Build each task in its own git worktree ([More than one task at a time](running-a-task.md#more-than-one-task-at-a-time)) |
 | `file_icons` | `off` | Icons in the dashboard's file tree: `off` or `nerd`; `nerd` needs a Nerd Font in the terminal |
+| `open_plan_page` | `true` | Open [the plan page](#the-plan-page) in the default browser once, when a plan is ready for your approval. Turn it off on a remote or headless machine |
 | `blind_block_dirs` | `src,app,lib,packages,Source,Content` | Folders the blind user can't read² |
 | `blind_block_exts` | `ts,tsx,js,jsx,py,rs,go,cpp,h,java,kt,rb` | File types the blind user can't read² |
 
@@ -835,29 +836,31 @@ checks the format before any reviewer starts.
 `plan.html` is written by [`quorum-render-plan`](#quorum-render-plan). The plan stage renders it each time it saves
 a new `plan.md` (the first plan, each revision, and each change from your approval answers) or a plan-review round's
 findings. The approval message gives the path it printed last. While the page exists, the dashboard's Plan tab
-links to it, with a button that copies its path.
+links to it, with a button that copies its path. When `open_plan_page` is on, the plan stage opens the page in your
+browser once, right before it asks you to approve.
 
-The page shows the whole plan in the order you review it, in folds:
+The page uses the full window width and shows the whole plan in the order you review it, in folds:
 
 | Part | What it shows |
 |---|---|
 | Section list (left) | Links grouped as Why, Plan, Review and Detail; the `Kinds of work`; Expand all and Collapse all |
-| Pills under the title | The risk, the scope, the review's findings, the criteria mapped, and the open questions and checks changes |
+| Pills under the title | The risk, the scope, the review's findings, the criteria mapped, and a last pill for the open questions and checks changes that links to Ready to approve |
 | Revision line | While a revision awaits review, a line under the title says so. The Review pill names the round its findings are from and how many the revision answers (`Review round 1: 2 important · 0 nits, 2 answered in round 2`). Each finding it answers reads `answered in round <n>` |
+| Ready to approve | Each open Decide line, the findings left (`Findings left: 1 important, 1 nit`), and each Checks changes file with the step whose approval unlocks it. With none of these, `Nothing open: the plan is ready to approve.` |
 | Ticket card | The ticket's summary and criteria |
 | Design | The How it works chart and the contract card |
 | Build waves | The waves chart |
 | Steps | `in build order`. Each card opens to its Why, Meets, Files, Tests, Review and planned commit |
 | Criteria matrix | A `Verified by` column names each requirement's tests |
-| Decide | What you need to decide |
 | Plan history | A block per review round |
 | File changes | Every file the plan touches |
 
 <details>
 <summary>Chart rules</summary>
 
-Each chart's content is also written out as text. It's hidden on screen, but a screen reader reads it and a text
-dump keeps it. How it works lists its parts, then its connections. Build waves lists each wave's steps.
+Each chart's content is also written out as text. From 60rem wide it's hidden on screen, but a screen reader reads
+it and a text dump keeps it. Below 60rem the text lists show as cards in place of the charts. How it works lists its
+parts, then its connections. Build waves lists each wave's steps.
 
 - **How it works:** a box per component in frontend, backend and data lanes, coloured by kind. Grey S-curve arrows
   join them, lighter where they cross lanes. Each label sits in a pill on its arrow, cut at 24 characters; the text
@@ -876,9 +879,24 @@ dump keeps it. How it works lists its parts, then its connections. Build waves l
 - **The file panel:** `File changes`, with the file counts, a bar, filter chips by kind, and a folder tree. Each file
   shows its `+N −M` lines changed so far, from `files.tsv` (for a planned delete, the lines it will remove), a change
   badge, and an `S<n>` chip per step. Pointing at or focusing a step card lights its files. The panel sits in a
-  right column from 900 px wide.
+  right column from 60rem wide. Below that it is the Files page, where each file shows its kind icons.
 
 </details>
+
+**On a phone.** Below 60rem wide, a bottom tab bar, `Plan pages`, splits the page into five pages and shows one at a
+time: **Approve** (the title, pills, Ready to approve and the ticket card), **Plan** (The plan, Design and Build
+waves), **Steps**, **Review** (Requirements → steps, Top risks, The rest and Plan history) and **Files** (the file
+panel). The section list is not shown. A link to a part on another page shows that page first, and each change of
+page adds a browser history entry, so Back returns to the page before. A page with nothing for this plan says
+`Nothing on this page for this plan.` On the Steps page, in a window at least 30rem tall, an open step card's header
+stays pinned at the top while you scroll its body. Each card's Diff, Sketch and Commit are folds of their own, and
+it ends with links to the steps before and after. The criteria matrix is drawn as a card per requirement, with a
+`Step <n>` line per step that builds or enables it. The charts are not drawn: their text lists show as coloured
+cards. Each file in the tree takes two lines. Links, buttons and fold headers are at least 44 px, and text at least
+12 px.
+
+**Without scripts.** The page shows `This page needs scripts to draw the plan. Here is plan.md as text.` and then
+plan.md as plain text, wrapped to the window.
 
 ## Helpers
 
@@ -929,16 +947,25 @@ Writes [`files.tsv`](#filestsv). Without `--task`, the slug comes from `quorum-a
 
 ### quorum-render-plan
 
-    quorum-render-plan [--task SLUG] [--out FILE]
+    quorum-render-plan [--task SLUG] [--out FILE] [--open]
 
 Writes a task's `plan.html`, a read-only page of its plan for the browser, and prints its absolute path. The plan
-skill runs it after it saves the plan or a review round's findings.
+skill runs it after it saves the plan or a review round's findings, and with `--open` right before its first
+approval call when `open_plan_page` is on.
 
 | Flag | What it does |
 |---|---|
 | `--task SLUG` | The task to render. Default: the active task |
 | `--out FILE` | Writes to `FILE` instead of `.tasks/<slug>/plan.html`. The folder must already exist; it isn't created |
+| `--open` | After the render, opens the page in the default browser: `open` on macOS, `cmd /c start <name>` from the page's folder on Git Bash for Windows, `xdg-open` on Linux. With `--out`, it opens `FILE` |
 | `-h`, `--help` | Prints the usage |
+
+**When `--open` opens nothing.** Over SSH (`SSH_CONNECTION` or `SSH_TTY` set), in CI (`CI` set), in a cloud session
+(`CLAUDE_CODE_REMOTE_SESSION_ID` set), on Linux with neither `DISPLAY` nor `WAYLAND_DISPLAY` set, on Windows for a
+file name with a character outside `A-Z a-z 0-9 . _ -`, or when the opener command is missing. Each prints one
+stderr line saying why, and the render still exits 0 and prints the path. An opener that fails within 2 s prints
+one line. One still running after 2 s is left to run and prints nothing, since `xdg-open` can wait on the browser
+it starts. A failed render opens nothing.
 
 **Inputs.** The task's `plan.md`, and when they exist: `rd.md`, `ticket.md`, `files.tsv`, and
 `plan-review/round-<n>/survivors.md` for each round from 1 to state.md's `plan_rounds`. A missing one isn't an
@@ -952,8 +979,9 @@ looked for, says to check the slug and `cd` into the repo, and lists up to 10 ta
 the temporary file's 0600, so it can be shared or served.
 
 **Safety.** The page fetches nothing, has no form, and changes nothing. DOMPurify cleans its Markdown, code and
-icons. The ticket link is drawn as the page loads, only for an `https://` URL of at most 2,048 characters. In the
-file, the URL sits only in the data block's `ticketUrl`, never in an `href`.
+icons. jq's `@html` escapes the plain-text copy of plan.md in the `<noscript>` block. The ticket link is drawn as
+the page loads, only for an `https://` URL of at most 2,048 characters. In the file, the URL sits only in the data
+block's `ticketUrl`, never in an `href`.
 
 | Exit | When |
 |---|---|

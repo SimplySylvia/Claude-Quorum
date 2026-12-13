@@ -18,3 +18,4 @@ The steps use these values. A setting that still reads as `${user_config…}` wa
 - `<security_on_medium>`: ${user_config.security_on_medium} (default `false`)
 - `<reviewer_model>`: ${user_config.reviewer_model} (default `ask`)
 - `<helper_model>`: ${user_config.helper_model} (default `ask`)
+- `<open_plan_page>`: ${user_config.open_plan_page} (default `true`)

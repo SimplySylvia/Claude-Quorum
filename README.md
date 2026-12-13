@@ -125,7 +125,7 @@ Plan tab shows the same plan. You answer in the terminal: **Approve**, **Revise*
 typed), or **Change the spec**.
 
 <p align="center">
-  <img src="assets/plan-page.png" alt="The plan page for a 6-step CSV export task: a section list on the left, risk and review pills under the title, step 1's card open, and a File changes panel listing 13 files on the right." width="880">
+  <img src="assets/plan-page.png" alt="The plan page for a 6-step CSV export task: a section list on the left, risk and review pills under the title, a Ready to approve callout with the open question, the findings left and the checks change, step 1's card open, and a File changes panel listing 13 files on the right." width="880">
 </p>
 
 See [Running a task](guides/running-a-task.md#approving-the-plan) and [the Plan tab](guides/dashboard.md#the-plan-tab).

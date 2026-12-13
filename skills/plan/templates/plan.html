@@ -9,8 +9,9 @@
   The template of a task's plan.html. bin/quorum-render-plan prints it line by line, with the page's
   CSP meta element in place of the quorum:csp line, this style element with its text unchanged, and in place
   of the quorum:scripts line: DOMPurify, marked, the vendored highlight.js wrapped into one classic script, the
-  task's files as one JSON block (id plan-data) and a module holding hooks/dashboard/plan-md.js then plan-page.js.
-  Each marker, the style tag and its end tag stay alone on their lines. Every colour is a custom property in :root, named --fg-* (text), --bg-* (backgrounds) or --border-*
+  task's files as one JSON block (id plan-data) and a module holding hooks/dashboard/plan-md.js then plan-page.js,
+  and in place of the quorum:noscript line, after main: a noscript block of plan.md as escaped text, for a viewer
+  that runs no scripts. Each marker, the style tag and its end tag stay alone on their lines. Every colour is a custom property in :root, named --fg-* (text), --bg-* (backgrounds) or --border-*
   (focus and control borders), so the bats contrast case checks every pair.
 -->
 <style>
@@ -112,7 +113,7 @@
 }
 * { box-sizing: border-box; }
 html { background: var(--bg-page); color: var(--fg-text); }
-body { margin: 0 auto; max-width: 90rem; padding: 1.5rem 1rem 3rem; font: 15px/1.6 -apple-system, system-ui, sans-serif; }
+body { margin: 0; padding: 1.5rem 1rem 3rem; font: 15px/1.6 -apple-system, system-ui, sans-serif; }
 h1 { font-size: 30px; line-height: 1.25; margin: 0 0 12px; }
 a { color: var(--fg-link); }
 code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.875rem; }
@@ -120,6 +121,9 @@ code { color: var(--fg-code); background: var(--bg-code); border-radius: 4px; pa
 pre { background: var(--bg-code); border-radius: 6px; padding: 0.75rem 1rem; overflow-x: auto; }
 pre code { padding: 0; }
 pre { overflow-wrap: normal; }
+/* The no-script copy of plan.md: a pre box whose lines wrap, across every column of the grid layouts. */
+noscript .noscript-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+body > noscript { grid-column: 1 / -1; }
 .scroll { overflow-x: auto; }
 body { overflow-wrap: anywhere; }
 h2 { font-size: 18px; font-weight: 600; line-height: 1.3; margin: 0; }
@@ -161,6 +165,8 @@ h2 > [data-icon] svg { width: 18px; height: 18px; vertical-align: -3px; }
 .callout li + li { margin-top: 4px; }
 .callout > :first-child { margin-top: 0; }
 .callout > :last-child { margin-bottom: 0; }
+/* The page spans the window, so prose keeps a readable line: no paragraph or list wider than 90ch. */
+.md p, .md ul, .md ol, .callout p { max-width: 90ch; }
 .card { background: var(--bg-card); border: 1px solid var(--border-control); border-radius: 8px; padding: 0.75rem 1rem; }
 /* The ticket card (mockup.html:180-190, :231-236, :338): the link floats at the top right, first in the DOM so Tab
    reaches it first. The summary is a flex box, so it narrows beside the float; the opened body starts below it and
@@ -342,6 +348,9 @@ details.step > .sbody { padding: 16px 24px 20px; }
 .run .why { margin-top: 2px; color: var(--fg-muted); }
 a.tag.rl { color: var(--fg-muted); text-decoration: none; font: 12px -apple-system, system-ui, sans-serif; }
 .sbody .finds li { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; margin: 4px 0; font-size: 14px; }
+/* A code fold holds its box flush; the label grid's pairs leave its two columns to their label and value. */
+.sbody details.codefold { margin: 0; }
+.sbody .kv > .pair { display: contents; }
 @media (max-width: 36rem) {
   details.step > summary { grid-template-columns: 14px 28px minmax(0, 1fr); padding: 12px 12px 12px 14px; }
   details.step > summary > .tags { grid-column: 3; grid-row: 4; justify-content: flex-start; }
@@ -404,12 +413,14 @@ th, td { border: 1px solid var(--border-control); padding: 0.25rem 0.5rem; text-
 .matrix th[scope="row"] { color: var(--fg-text); font-weight: 400; text-align: left; }
 /* The matrix (mockup.html:191-200): each step column 76px, its header's title and kinds (a kind a line, the comma
    between them for a screen reader) breaking inside a word only when a font draws one wider than the column, so no
-   font widens it; the Requirement column at least 8rem and a test name never broken inside a word, so a six-step plan
-   fits its column at 1440; a wider plan or a narrower screen scrolls the region. */
+   font widens it; the Requirement column at least 8rem, Verified by at least 14rem and a test name never broken inside
+   a word; a table wider than its column, such as a six-step plan's, scrolls the region. */
 .matrix tbody th[scope="row"] { min-width: 8rem; }
 .matrix td.cell { padding: 10px 4px; text-align: center; border-left: 1px solid var(--border-line); }
 .matrix td.cell.b { background: var(--tint); }
 .matrix td.chk { font-size: 13px; color: var(--fg-muted); }
+/* Verified by gets room for its test names: at least 14rem, its header and each cell. */
+.matrix th.vb, .matrix td.chk { min-width: 14rem; }
 .matrix td.chk a, .matrix td.chk span { display: block; font: 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: normal; }
 .matrix td.chk a { color: var(--fg-muted); }
 .matrix tfoot th, .matrix tfoot td { background: var(--bg-code); color: var(--fg-muted); font-size: 12px; font-weight: 400; text-align: center; border-bottom: 0; }
@@ -420,14 +431,14 @@ th, td { border: 1px solid var(--border-control); padding: 0.25rem 0.5rem; text-
 .pill.test { color: var(--fg-green); font-size: 11px; font-weight: 600; padding: 0 2px; }
 .pill.enables { color: var(--fg-muted); border: 1px dashed var(--border-dashed); padding: 0 8px; }
 .legend .pill.builds { background: var(--fg-link); }
-/* Decide and Top risks (mockup.html:89-101, :238, :279, :333-335, :344, :1157-1164): Decide an amber callout whose
-   heading and icons are amber, its gloss muted; Top risks a section with its count, over a plain callout. */
-#decide { margin: 32px 0 16px; }
-#decide > summary { margin: 0 0 8px; }
-#decide > summary h2 { font-size: 15px; color: var(--fg-amber); }
-#decide > summary h2 > [data-icon], #decide li > [data-icon] { color: var(--fg-amber); }
-#decide li > [data-icon] { margin-right: 6px; }
-#decide li > p, #risks li > p { margin: 0; }
+/* Ready to approve and Top risks (mockup.html:89-101, :238, :279, :333-335, :344, :1157-1164): Ready to approve an
+   amber callout first in main, under the header as the ticket card was, whose heading and icons are amber, its gloss
+   muted; Top risks a section with its count, over a plain callout. */
+#ready { margin: 0 0 16px; }
+#ready > h2 { margin: 0 0 8px; font-size: 15px; color: var(--fg-amber); }
+#ready > h2 > [data-icon], #ready li > [data-icon] { color: var(--fg-amber); }
+#ready li > [data-icon] { margin-right: 6px; }
+#ready li > p, #risks li > p { margin: 0; }
 #risks { margin: 32px 0 0; }
 #risks > summary { margin: 0 0 16px; }
 .section-list { margin: 0.5rem 0; padding-left: 1.25rem; }
@@ -516,21 +527,143 @@ ol.history { list-style: none; margin: 4px 0 0 10px; padding: 0; border-left: 2p
   #file-panel .file.lit { border-left-color: Highlight; }
   nav a { border-left-color: Canvas; }
   nav a[aria-current="true"] { border-left-color: Highlight; }
+  .tabs a { border-top-color: Canvas; }
+  .tabs a[aria-current="page"] { border-top-color: Highlight; }
 }
-@media (min-width: 900px) {
-  body { display: grid; grid-template-columns: minmax(0, 1fr) 18rem; column-gap: 2rem; align-items: start; }
-  body > header { grid-column: 1; grid-row: 1; }
-  body > nav { grid-column: 1; grid-row: 2; }
-  body > main { grid-column: 1; grid-row: 3; }
-  body > aside { grid-column: 2; grid-row: 1 / 4; position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; margin: 0; scroll-padding: 6px; }
-  #file-panel { margin: 0; }
+/* The pages (rd.md requirements 1 to 4): a page's anchor takes no place in the layout. Below 60rem the page is one
+   column showing one page, the parts of the others page-off, under a tab bar fixed at the bottom, the current tab
+   marked by a 3px top bar as well as its colour; the window's end and a focused control keep clear of the bar. */
+.page-top { position: absolute; }
+@media (max-width: 59.99rem) {
+  html { scroll-padding-bottom: 72px; }
+  body { padding-bottom: 88px; }
+  body > nav[aria-label="Plan sections"] { display: none; }
+  [data-page].page-off { display: none !important; }
+  .empty-page { margin: 0 0 16px; }
+  .empty-page > h2 { margin: 0 0 8px; }
+  .tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 2; height: 64px; margin: 0; padding: 0; background: var(--bg-card); border: 0; border-top: 1px solid var(--border-line); border-radius: 0; font-size: 12px; }
+  .tabs ul { display: flex; height: 100%; }
+  .tabs li { flex: 1 1 0; min-width: 0; }
+  .tabs a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; height: 100%; padding: 0 2px; border-left: 0; border-top: 3px solid transparent; border-radius: 0; color: var(--fg-muted); line-height: 1.2; }
+  .tabs a[aria-current="page"] { border-top-color: var(--border-focus); color: var(--fg-link); }
+  .tabs a > [data-icon] { margin: 0; opacity: 1; }
+  .tabs a > [data-icon] svg { width: 20px; height: 20px; }
+  .tabs a:focus-visible { outline-offset: -2px; }
+  /* The Files page (rd.md requirement 8c, mockup.html:393-411): the kind chips in one row that scrolls sideways, each
+     folder a 48px button, and each file on two lines: its kinds, each its 14px icon in its colour, and its name, then
+     its badge, line counts and a rename's from line, with its 44px step chips spanning both lines at the right. A
+     badge spans the first two columns, so a name starts right after its kinds. */
+  #file-panel .chip-row { overflow-x: auto; margin: 12px 0 10px; padding: 4px; }
+  #file-panel .chip-row > .chips { flex-wrap: nowrap; margin: 0; }
+  #file-panel .chips button { flex: none; }
+  #file-panel .folder > button { min-height: 48px; }
+  #file-panel .file { display: grid; grid-template-columns: auto auto auto minmax(0, 1fr) auto; gap: 2px 8px; padding: 6px 8px; }
+  #file-panel .file > .kinds { grid-area: 1 / 1; }
+  #file-panel .file > .name { grid-area: 1 / 2 / 2 / 5; }
+  #file-panel .file > .badge { grid-area: 2 / 1 / 3 / 3; justify-self: start; }
+  #file-panel .file > .est { grid-area: 2 / 3; }
+  #file-panel .file > .from { grid-area: 2 / 4; }
+  #file-panel .file > .schips { grid-area: 1 / 5 / 3 / 6; gap: 4px; }
+  #file-panel .kinds [data-icon] svg { width: 14px; height: 14px; }
+  #file-panel a.schip { min-width: 44px; min-height: 44px; border-radius: 8px; }
+  /* The matrix as cards (rd.md requirement 6): the table's parts become blocks, each requirement row a card of its Req
+     and title, then a line per step it names, each led by its Step link, then its Verified by tests. The header row is
+     hidden visually but kept for a screen reader, a blank cell is not drawn, and the generated labels have empty alt
+     text, so the column headers name the cells once. */
+  .matrix, .matrix caption, .matrix tbody, .matrix tfoot, .matrix tr, .matrix th, .matrix td { display: block; }
+  .matrix { background: none; border: 0; border-radius: 0; overflow: visible; }
+  .matrix thead { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+  .matrix th, .matrix td { border: 0; padding: 0; text-align: left; }
+  .matrix tbody th[scope="row"], .matrix th.vb, .matrix td.chk { min-width: 0; }
+  .matrix tr.grp { margin: 16px 0 8px; }
+  .matrix tr.grp th { background: none; border: 0; padding: 0; }
+  .matrix tbody tr:not(.grp) { background: var(--bg-card); border: 1px solid var(--border-line); border-radius: 10px; padding: 12px; margin: 0 0 12px; }
+  .matrix td.req { display: inline; width: auto; padding: 0 8px 0 0; }
+  .matrix tbody th[scope="row"] { display: inline; }
+  .matrix td.cell { margin: 8px 0 0; padding: 0 8px; border: 0; border-radius: 6px; }
+  .matrix td.cell.blank { display: none; }
+  .matrix .cell-step { display: inline-flex; align-items: center; min-height: 44px; margin-right: 4px; font-weight: 600; }
+  .matrix td.chk { margin: 8px 0 0; }
+  .matrix td.chk::before { content: "Verified by" / ""; display: block; font-weight: 600; color: var(--fg-text); }
+  .matrix td.chk a, .matrix td.chk span { overflow-wrap: anywhere; }
+  .matrix tfoot tr { display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 8px 12px; background: var(--bg-code); border-radius: 10px; margin: 0 0 8px; }
+  .matrix tfoot th[scope="row"] { flex: 0 0 100%; }
+  .matrix tfoot td:not([data-step]) { display: none; }
+  .matrix tfoot td[data-step]::before { content: attr(data-step) " " / ""; }
+  /* The charts as lists (rd.md requirement 8): the svgs are not drawn and each list item is a card edged in its kind's
+     colour; a wave's step numbers each in their step's kind colour. */
+  .chart-card { display: none; }
+  ul.chart-list { list-style: none; margin: 0 0 16px; padding: 0; }
+  ul.chart-list > li { margin: 0 0 8px; padding: 8px 12px; background: var(--bg-card); border: 1px solid var(--k, var(--border-line)); border-left-width: 4px; border-radius: 8px; }
+  ul.chart-list > li > span { color: var(--k); font-weight: 600; }
+  /* The step cards (rd.md requirement 8b, mockup.html:155-214, :347-357): a closed card's summary of its number, title
+     and chevron, then its wave line, its summary line in two lines at most and its chips; an open card's summary pinned
+     at the window's top while its body scrolls under it, in a window at least 30rem tall (below). The body's bands keep
+     their labels and lose their borders; the Diff, Sketch and Commit are folds under the Code label, each named by its
+     summary; each test is a block; the row of the previous step, Close and the next step ends the card. */
+  details.step { overflow: clip; }
+  details.step::before { z-index: 2; }
+  details.step > summary { grid-template-columns: 32px minmax(0, 1fr) 28px; gap: 4px 12px; align-items: start; min-height: 56px; padding: 12px 12px 12px 18px; }
+  details.step > summary::before { grid-column: 3; grid-row: 1; justify-self: center; width: auto; margin: 0; line-height: 28px; }
+  details.step > summary > h3 { grid-column: 1 / 3; grid-row: 1; grid-template-rows: none; }
+  details.step .num { grid-row: 1; }
+  details.step .title { grid-row: 1; align-self: center; }
+  details.step .waits { grid-column: 2 / 4; grid-row: 2; }
+  details.step .first { grid-column: 2 / 4; grid-row: 3; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+  details.step > summary > .tags { grid-column: 2 / 4; grid-row: 4; justify-content: flex-start; }
+  details.step > .sbody { padding: 4px 14px 12px 18px; }
+  .sbody .callout, .sbody .sec { border: 0; border-radius: 0; margin: 16px 0 0; padding: 0; }
+  .sbody .callout { padding: 10px 14px; border-radius: 8px; }
+  .sbody > :first-child { margin-top: 12px; }
+  .sbody .tag { border-color: transparent; }
+  .sbody > .code-lbl { margin: 16px 0 8px; }
+  .sbody > :is([data-band="diff"], [data-band="sketch"], [data-band="commit"]) { margin: 0 0 8px; }
+  .sbody > :is([data-band="diff"], [data-band="sketch"], [data-band="commit"]) > .lbl { display: none; }
+  .sbody details.codefold { border: 1px solid var(--border-line); border-radius: 10px; background: var(--bg-pre); }
+  .sbody details.codefold > summary { display: flex; flex-wrap: wrap; align-items: center; column-gap: 4px; min-height: 44px; padding: 6px 12px; font-weight: 600; }
+  .sbody details.codefold > summary .sub { font: 12.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 400; color: var(--fg-muted); overflow-wrap: anywhere; }
+  .sbody details.codefold > .codebox { border: 0; border-top: 1px solid var(--border-line); border-radius: 0 0 10px 10px; }
+  .sbody .kv { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .sbody .run { background: none; border: 0; border-radius: 0; padding: 0; margin: 0; }
+  .sbody .test { display: block; background: var(--bg-code); border-radius: 8px; padding: 10px 12px; margin: 0 0 8px; }
+  .sbody .test .why > span { display: block; }
+  .step-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 16px 0 0; }
+  .step-row > * { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; padding: 0 8px; border: 0; border-radius: 8px; background: var(--bg-code); color: var(--fg-link); font-weight: 600; text-decoration: none; }
+  .step-row > .prev { grid-column: 1; }
+  .step-row > .close { grid-column: 2; color: var(--fg-text); }
+  .step-row > .next { grid-column: 3; }
+  /* Targets and type (rd.md requirements 10 and 11): 16px body text, every control on a page or the tab bar a 44px
+     target, and no text under 12px. A link takes a display so its size applies; only a link in a line of Markdown
+     with other text stays inline at its line height, WCAG's inline exception, as markdown() marks it. */
+  body { font-size: 16px; line-height: 1.5; }
+  :is([data-page], .tabs) :is(button, summary) { min-height: 44px; min-width: 44px; }
+  [data-page] a { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; }
+  /* A flex box drops the spaces between its text and its elements, as in a header pill's `6 of 7 criteria`, so a link
+     that can hold both is an inline block, its padding centring one line in 44px. */
+  .pills a, :is(.md, [data-md]) a { display: inline-block; box-sizing: border-box; padding-block: max(0px, (44px - 1lh) / 2); }
+  :is(.md, [data-md]) :is(p, li) a:not([data-alone]) { display: inline; min-height: 0; min-width: 0; padding-block: 0; }
+  #file-panel button { min-height: 44px; min-width: 44px; }
+  .skip:focus-visible { display: inline-flex; align-items: center; min-height: 44px; }
+  .pill, .pill.test, .ea, .ed, .codebox .lang, #file-panel .badge, #file-panel a.schip, #file-panel .dcount, .matrix thead th.sc .stt { font-size: 12px; }
+}
+/* The pinned step summary (rd.md requirement 8b), only in a window at least 30rem tall: at 320 by 256, a 1280 by 1024
+   window at 400% zoom, a pinned summary and the tab bar would cover the whole window (WCAG 1.4.10, 2.4.11). A control
+   in an open body stops below the pinned summary when it takes focus. */
+@media (max-width: 59.99rem) and (min-height: 30rem) {
+  details.step[open] > summary { position: sticky; top: 0; z-index: 1; background: var(--bg-card); }
+  details.step[open] > .sbody :is(a, button, summary, [tabindex]) { scroll-margin-top: calc(var(--pin-h, 0px) + 8px); }
 }
 @media (min-width: 60rem) {
-  body { grid-template-columns: 220px minmax(0, 1fr) 320px; column-gap: 32px; padding: 32px 32px 48px; }
+  body { display: grid; grid-template-columns: 220px minmax(0, 1fr) 320px; column-gap: 32px; align-items: start; padding: 32px 32px 48px; }
   body > header { grid-column: 2; grid-row: 1; }
   body > nav { grid-column: 1; grid-row: 1 / 3; position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; margin: 0; scroll-padding: 6px; }
   body > main { grid-column: 2; grid-row: 2; }
-  body > aside { grid-column: 3; grid-row: 1 / 3; }
+  body > aside { grid-column: 3; grid-row: 1 / 3; position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; margin: 0; scroll-padding: 6px; }
+  #file-panel { margin: 0; }
+  .tabs, .empty-page, .page-top, .matrix .cell-step { display: none; }
+  /* The step cards as they have always looked: no fold summary, Code label or step row, one file line per file. */
+  .sbody .codefold > summary, .sbody .code-lbl, .step-row, .run .test + .test > .file { display: none; }
+  .chart-list { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 }
 </style>
 <!-- quorum:scripts -->
@@ -542,8 +675,9 @@ ol.history { list-style: none; margin: 4px 0 0 10px; padding: 0; border-left: 2p
 </header>
 <nav aria-label="Plan sections">
 <div class="nav-buttons"><button type="button" id="expand-all">Expand all</button><button type="button" id="collapse-all">Collapse all</button></div>
-<p class="sr-only" role="status" id="fold-status"></p>
 </nav>
+<p class="sr-only" role="status" id="fold-status"></p>
 <main id="main" tabindex="-1"></main>
+<!-- quorum:noscript -->
 </body>
 </html>

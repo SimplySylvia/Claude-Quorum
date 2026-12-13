@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Write a task's plan.html, a read-only page of its plan that opens in a browser offline, and print its path.
 #
-#   quorum-render-plan [--task SLUG] [--out FILE]
+#   quorum-render-plan [--task SLUG] [--out FILE] [--open]
 #
 #   --task SLUG   the task to render (default: the one the feat/SLUG or fix/SLUG branch names, else .tasks/.active)
 #   --out FILE    write the page to FILE instead of .tasks/SLUG/plan.html (FILE's folder must already exist);
 #                 the task is still found from the working directory, wherever FILE is, so cd into its repo first
+#   --open        then open the page in the default browser (not over SSH, in CI or a cloud session, or with no display)
 #   -h, --help    print this help
 #
 # Run it from the repo root or anywhere inside it; /quorum:plan runs it after each plan.md and review round. While
@@ -31,7 +32,8 @@
 # Content-Security-Policy, the vendored DOMPurify and marked, the vendored highlight.js wrapped into one classic
 # script that colours each Sketch, the inputs (the task's files) and the vendored Lucide icons (vendor/lucide/*.svg,
 # each as {name, text}) as one JSON block whose every < is written \u003c, and hooks/dashboard/plan-md.js and
-# skills/plan/templates/plan-page.js in one module script. The inlined files go in unchanged, except the
+# skills/plan/templates/plan-page.js in one module script; and after main, a noscript block of plan.md as text with
+# <>&'" escaped, which a viewer that runs no scripts shows in place of the drawn page. The inlined files go in unchanged, except the
 # highlighter's ES files, which are wrapped into one classic script after marked: the core's final
 # export{<name> as default}; and each language's final export default hljsGrammar; are taken off, and a file whose
 # exports differ, or that holds another import or export statement, is refused. Any inlined file holding <script or
@@ -49,7 +51,7 @@ PLUGIN=$(cd "$HERE/.." && pwd)
 TEMPLATES="$PLUGIN/skills/plan/templates"
 SLUG_RE='^[A-Za-z0-9][A-Za-z0-9._-]*$'
 
-USAGE="usage: quorum-render-plan [--task SLUG] [--out FILE] (--help for more)"
+USAGE="usage: quorum-render-plan [--task SLUG] [--out FILE] [--open] (--help for more)"
 # The help: the header comment up to its first blank line, without its "# " marks and with PLUGIN_DIR as the
 # plugin's folder (ENVIRON and index/substr, as quorum-ticket does, so no character in the path is expanded).
 usage() {
@@ -61,6 +63,39 @@ usage() {
 }
 say() { echo "quorum-render-plan: $*" >&2; }
 fail() { say "$*"; exit 1; }
+# open_page FILE: open FILE in the default browser, or say on stderr why not. Always returns 0. Nothing opens over SSH,
+# in CI or a cloud session, on Linux with no display, or on Windows for a base name outside A-Za-z0-9._- (cmd would
+# read other characters as its own syntax). Windows runs cmd /c start BASE from FILE's folder, as quorum-branch runs
+# mklink, so no path reaches cmd's command line. An opener still running after 2 s is left running: the generic
+# xdg-open waits on the browser it starts.
+open_page() {
+  local dir=${1%/*} base=${1##*/} why='' pid i=0 rc=0
+  if [ -n "${SSH_CONNECTION+set}" ]; then why='SSH_CONNECTION is set'
+  elif [ -n "${SSH_TTY+set}" ]; then why='SSH_TTY is set'
+  elif [ -n "${CLAUDE_CODE_REMOTE_SESSION_ID+set}" ]; then why='CLAUDE_CODE_REMOTE_SESSION_ID is set'
+  elif [ -n "${CI+set}" ]; then why='CI is set'
+  fi
+  if [ -z "$why" ]; then
+    case $(uname -s 2>/dev/null) in
+      Darwin) set -- open "$1" ;;
+      MINGW* | MSYS* | CYGWIN*)
+        set -- cmd /c start "$base"
+        [[ $base =~ ^[A-Za-z0-9._-]+$ ]] || why="cmd would read characters in the file name $base as commands" ;;
+      *)
+        set -- xdg-open "$1"
+        [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] || why="no display (DISPLAY and WAYLAND_DISPLAY are unset)" ;;
+    esac
+  fi
+  [ -z "$why" ] || { say "not opening the page: $why"; return 0; }
+  command -v "$1" >/dev/null 2>&1 || { say "can't open the page: no $1 command"; return 0; }
+  (cd "$dir" && MSYS2_ARG_CONV_EXCL='*' exec "$@") </dev/null >/dev/null 2>&1 &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 20 ]; do sleep 0.1; i=$((i + 1)); done
+  if kill -0 "$pid" 2>/dev/null; then return 0; fi
+  wait "$pid" || rc=$?
+  [ "$rc" -eq 0 ] || say "can't open the page: $1 exited $rc"
+  return 0
+}
 bad_usage() { say "$*; $USAGE"; exit 2; }
 # plan_tasks DIR: the tail of the no-task-folder error. "; tasks there with a plan.md: a, b, c" names DIR's folders
 # that hold a plan.md and whose name is a slug, sorted bytewise, at most 10 then ", …"; with none, or no DIR,
@@ -86,10 +121,12 @@ plan_tasks() {
 
 task=''
 out=''
+open=''
 while [ $# -gt 0 ]; do
   case "$1" in
     --task) [ $# -ge 2 ] && [ -n "$2" ] || bad_usage "--task needs a slug"; task=$2; shift 2 ;;
     --out) [ $# -ge 2 ] && [ -n "$2" ] || bad_usage "--out needs a file"; out=$2; shift 2 ;;
+    --open) open=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) bad_usage "unknown argument: $1" ;;
   esac
@@ -252,9 +289,9 @@ HEX2B64_AWK='
   }'
 
 # The template's parts around its marker lines, each alone on its line: part 1 up to the CSP marker, part 2 up to
-# <style>, part 3 the CSS, part 4 from </style> to the scripts marker, part 5 the rest. Each part is kept as is, every
-# line with its newline. One awk pass prints the five, each ended by a \001 byte (a template holding one is refused),
-# then how many parts it reached: 5 when every marker is there.
+# <style>, part 3 the CSS, part 4 from </style> to the scripts marker, part 5 from there to the noscript marker, part
+# 6 the rest. Each part is kept as is, every line with its newline. One awk pass prints the six, each ended by a \001
+# byte (a template holding one is refused), then how many parts it reached: 6 when every marker is there.
 # shellcheck disable=SC2016  # awk's $0, for awk to expand
 PARTS_AWK='
   index($0, "\001") { soh = 1 }
@@ -263,13 +300,15 @@ PARTS_AWK='
   p == 2 && t == "<style>" { p = 3; next }
   p == 3 && t == "</style>" { p = 4; next }
   p == 4 && t == "<!-- quorum:scripts -->" { p = 5; next }
+  p == 5 && t == "<!-- quorum:noscript -->" { p = 6; next }
   { part[p] = part[p] $0 "\n" }
-  END { for (i = 1; i <= 5; i++) printf "%s%c", part[i], 1; print (soh ? "soh" : p) }'
-part1='' part2='' part3='' part4='' part5='' parts=''
+  END { for (i = 1; i <= 6; i++) printf "%s%c", part[i], 1; print (soh ? "soh" : p) }'
+part1='' part2='' part3='' part4='' part5='' part6='' parts=''
 { IFS= read -r -d $'\001' part1; IFS= read -r -d $'\001' part2; IFS= read -r -d $'\001' part3
-  IFS= read -r -d $'\001' part4; IFS= read -r -d $'\001' part5; IFS= read -r parts; } < <(awk -v p=1 "$PARTS_AWK" "$TEMPLATE") || true
+  IFS= read -r -d $'\001' part4; IFS= read -r -d $'\001' part5; IFS= read -r -d $'\001' part6
+  IFS= read -r parts; } < <(awk -v p=1 "$PARTS_AWK" "$TEMPLATE") || true
 [ "$parts" != soh ] || fail "$TEMPLATE holds a \\001 byte"
-[ "$parts" = 5 ] || fail "$TEMPLATE lacks its marker lines (quorum:csp, <style>, </style>, quorum:scripts)"
+[ "$parts" = 6 ] || fail "$TEMPLATE lacks its marker lines (quorum:csp, <style>, </style>, quorum:scripts, quorum:noscript)"
 
 # The CSS without its trailing newlines, as $(...) gave it: in one step, not one copy of the CSS per newline.
 css=${part3%"${part3##*[!$'\n']}"}
@@ -321,8 +360,13 @@ for f in "$TEMPLATES"/vendor/lucide/*.svg; do
   icons=$((icons + 1))
 done
 args+=(--argjson icons "$icons")
+# The same run then prints plan.md with <>&'" escaped (@html), for the noscript block. Line 1 is the data, which
+# holds no raw newline (and ends with a CR under jq.exe, which writes each LF as CRLF: taken off); the rest is the
+# text, without the trailing newlines $(...) drops, and empty for a plan.md of only blank lines. read and one
+# substring split them, each in time linear in the data's length (${both%%$'\n'*} and ${both#*$'\n'} take time
+# quadratic in it under Git Bash).
 # shellcheck disable=SC2016  # jq's variables, for jq to expand
-data=$(jq -n -r "${args[@]}" '{
+both=$(jq -n -r "${args[@]}" '({
     slug: $slug,
     current: $current,
     roots: ([$root, $code, $worktree] | map(select(. != ""))),
@@ -330,7 +374,11 @@ data=$(jq -n -r "${args[@]}" '{
     survivors: [range(1; $current + 1) as $n | { round: $n, text: ($ARGS.named["s\($n)"] // null) }],
     icons: [range(0; $icons) as $i | { name: $ARGS.named["n\($i)"], text: $ARGS.named["i\($i)"] }],
     ticketUrl: (if $ticketUrl == "" then null else $ticketUrl end)
-  } | tojson | split("<") | join("\\u003c")') || fail "can't read the files of $task"
+  } | tojson | split("<") | join("\\u003c")), ($plan | @html)') ||
+  fail "can't read the files of $task"
+IFS= read -r data <<< "$both" || true
+text=${both:${#data}+1}
+data=${data%$'\r'}
 
 # The five texts, under fixed names in a folder of their own, hashed in one run from inside it: no path reaches the
 # tool, so none needs converting (under Git Bash a native openssl can't open a /c/... path holding a ').
@@ -373,9 +421,13 @@ tmp=$(mktemp "$target_dir/.plan.html.XXXXXX" 2>/dev/null) || { tmp=''; fail "can
   printf '<script type="application/json" id="plan-data">%s</script>\n' "$data"
   printf '<script type="module">'; cat "$PLAN_MD" "$PAGE_JS"; printf '</script>\n'
   printf '%s' "$part5"
+  printf '<noscript><p class="noscript-lead">This page needs scripts to draw the plan. Here is plan.md as text.</p>'
+  printf '<pre class="noscript-text">%s</pre></noscript>\n' "$text"
+  printf '%s' "$part6"
 } > "$tmp"
 # mktemp makes the file 0600; give the page the mode a plain redirect would, so it can be shared or served.
 chmod "$(printf '%o' $((0666 & ~$(umask))))" "$tmp" || fail "can't set the mode of $tmp"
 mv -f "$tmp" "$target" || fail "can't write $target"
 tmp=''
 printf '%s\n' "$target"
+if [ -n "$open" ]; then open_page "$target"; fi
