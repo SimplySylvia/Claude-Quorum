@@ -883,11 +883,12 @@ time: **Approve** (the title, pills, Ready to approve and the ticket card), **Pl
 waves), **Steps**, **Review** (Requirements → steps, Top risks, The rest and Plan history) and **Files** (the file
 panel). The section list is not shown. A link to a part on another page shows that page first, and each change of
 page adds a browser history entry, so Back returns to the page before. A page with nothing for this plan says
-`Nothing on this page for this plan.` On the Steps page, an open step card's header stays pinned at the top while
-you scroll its body, its Diff, Sketch and Commit are folds of their own, and it ends with links to the steps before
-and after. The criteria matrix is drawn as a card per requirement, with a `Step <n>` line per step that builds or
-enables it. The charts are not drawn: their text lists show as coloured cards. Each file in the tree takes two lines.
-Links, buttons and fold headers are at least 44 px, and text at least 12 px.
+`Nothing on this page for this plan.` On the Steps page, in a window at least 30rem tall, an open step card's header
+stays pinned at the top while you scroll its body. Each card's Diff, Sketch and Commit are folds of their own, and
+it ends with links to the steps before and after. The criteria matrix is drawn as a card per requirement, with a
+`Step <n>` line per step that builds or enables it. The charts are not drawn: their text lists show as coloured
+cards. Each file in the tree takes two lines. Links, buttons and fold headers are at least 44 px, and text at least
+12 px.
 
 **Without scripts.** The page shows `This page needs scripts to draw the plan. Here is plan.md as text.` and then
 plan.md as plain text, wrapped to the window.
