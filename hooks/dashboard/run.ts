@@ -11,7 +11,7 @@ import { cellWidth, cutEnd } from './tree'
 export { stripControls } from './plan-md.js'
 
 // The stages `--until` takes, in the run's order: a stage's index is its place in the run.
-const RUN_STAGES: RunStage[] = ['spec', 'plan', 'build', 'review', 'blind', 'pr']
+export const RUN_STAGES: RunStage[] = ['spec', 'plan', 'build', 'review', 'blind', 'pr']
 
 // The run stage each status sits at. Not task.ts's STAGE_OF: a run's mockup sign-off belongs to the plan's stops.
 const RUN_STAGE_OF: Record<string, RunStage> = {

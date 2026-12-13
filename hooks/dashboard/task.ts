@@ -181,6 +181,19 @@ export function railMarks(fm: Frontmatter, f: RailFiles, head: string): RailMark
   }
 }
 
+// Whether the build is finished: proof-build.md passes, and on a sliced plan built_steps holds every step, whatever
+// the proof says.
+export function isBuilt(m: RailMarks, isFast: boolean): boolean {
+  const isSliced = m.planSteps >= SLICE_AT && !isFast
+  return m.buildProof === 'pass' && (!isSliced || Array.from({ length: m.planSteps }, (_, i) => i + 1).every(n => m.built.includes(n)))
+}
+
+// Whether the task has an early blind test before its review loop. A LOW or fast task has none (skills/run: it goes
+// from simplify-diff to review-loop).
+export function hasEarlyBlind(risk: string, isFast: boolean): boolean {
+  return (risk === 'MEDIUM' || risk === 'HIGH') && !isFast
+}
+
 // What railOf places a task by: its status and risk, `stage` from stageFor (used for HALTED, ESCALATED and any status
 // the table below doesn't name), the PR stage's line (prDetail), whether a Quorum agent is running, and its markers.
 export type RailFacts = { status: string; risk: string; stage: number; isFast: boolean; maxRounds: number; prDetail: string; isAgentRunning: boolean; marks: RailMarks }
@@ -197,11 +210,11 @@ export function railOf(f: RailFacts): { stages: Stage[]; label: string; isFailin
   if (status === 'MERGED' || status === '') return { stages: stages(status, risk, f.stage, isFast), label: '', isFailing: false }
   const at = (name: typeof STAGES[number]) => STAGES.indexOf(name)
   const isSliced = m.planSteps >= SLICE_AT && !isFast
-  const isBuilt = m.buildProof === 'pass' && (!isSliced || Array.from({ length: m.planSteps }, (_, i) => i + 1).every(n => m.built.includes(n)))
+  const isBuildDone = isBuilt(m, isFast)
   const isPlanning = status === 'PLANNING' || status === 'DRAFT-AWAITING-VISUAL-SIGNOFF'
   const current = status === 'SPECCING' ? at('Spec')
     : isPlanning ? at('Plan')
-      : status === 'BUILDING' ? (isBuilt && m.hasSimplify ? at('Review') : at('Build'))
+      : status === 'BUILDING' ? (isBuildDone && m.hasSimplify ? at('Review') : at('Build'))
         : status === 'IN_REVIEW' ? at('Review')
           : status === 'CONVERGED' ? (risk === 'LOW' ? at('Review') : at('Blind test'))
             : status === 'BLIND-TEST' ? at('Blind test')
@@ -213,8 +226,7 @@ export function railOf(f: RailFacts): { stages: Stage[]; label: string; isFailin
   const named = name === 'Review' ? review : name === 'PR' ? f.prDetail || 'PR' : name
   const isBuilding = status === 'BUILDING' && name === 'Build'
   const isReviewing = status === 'BUILDING' && name === 'Review'
-  // A LOW or fast task has no early blind test (skills/run: it goes from simplify-diff to review-loop).
-  const isEarly = (risk === 'MEDIUM' || risk === 'HIGH') && !isFast && (m.hasBlindMarker || m.isEarlyBlind || isRunning)
+  const isEarly = hasEarlyBlind(risk, isFast) && (m.hasBlindMarker || m.isEarlyBlind || isRunning)
   // Requirement 11's table, in its order: the first row that fits wins, the ✗ rows first.
   const place = (): [Stage['state'], string, boolean] => {
     if (isStuck(status)) return ['stuck', named, false]
@@ -223,7 +235,7 @@ export function railOf(f: RailFacts): { stages: Stage[]; label: string; isFailin
     if (status === 'SPECCING') return ['active', 'Spec', false]
     if (isPlanning) return [!m.hasPlan && m.planRounds === 0 && !isRunning ? 'next' : 'active', 'Plan', false]
     if (isBuilding && !m.hasBaseSha && !isRunning) return ['next', 'Build', false]
-    if (isBuilding && !isBuilt) return ['active', isSliced ? `Build ${m.built.length}/${m.planSteps}` : 'Build', false]
+    if (isBuilding && !isBuildDone) return ['active', isSliced ? `Build ${m.built.length}/${m.planSteps}` : 'Build', false]
     if (isBuilding) return [isRunning ? 'active' : 'next', 'Build · simplify next', false]
     if (isReviewing && isEarly) return ['active', 'Review · early blind', false]
     if (isReviewing) return isRunning ? ['active', 'Review', false] : ['next', 'Review next', false]

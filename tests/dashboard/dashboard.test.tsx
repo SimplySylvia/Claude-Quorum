@@ -21,7 +21,9 @@ import {
   parseMapMd, parseTaskStates, parseTasksMd, parseTicket, readyTasks, statesOf, taskDots, taskState, ticketOrder, ticketRow, ticketStatus, ticketSummary, wrapWhole,
 } from '../../hooks/dashboard/map'
 import { fitRun, gateNow, nextStop, runForms, runView, stoppedAt, stripControls } from '../../hooks/dashboard/run'
+import type { RunView } from '../../hooks/dashboard/run'
 import * as pv from '../../hooks/dashboard/plan-view'
+import * as badge from '../../hooks/dashboard/badge'
 import type { ChangedFile, FileList, FindingsView, MapStates, MapTaskRun, MapTicket, MapView, PlanTab, RailMarks, TreeFinding } from '../../types'
 import { DEMO_DONE } from './fixtures/demo-done'
 import { DEMO_MAP, DEMO_MAP_TASKS, DEMO_MAP_TICKETS } from './fixtures/demo-map'
@@ -752,6 +754,137 @@ test('the early blind test is the start of Review', () => {
   const round1 = railAt('IN_REVIEW', 'MEDIUM', { ...simplified, isEarlyBlind: true, round: 1 })
   expect(railText(round1)).toBe('✓✓✓●○○')
   expect(round1.label).toBe('Review 1/3')
+})
+
+// The badge from the status, the markers, the running agent and the skill record (badge.badgeFor). `marks` starts
+// with every marker absent; the rail is railAt's, with an agent running when `agentType` is set.
+type BadgeAt = { risk?: string; isFast?: boolean; blindRuns?: number; marks?: Partial<RailMarks>; facts?: Partial<RailFacts>; agentType?: string | null; record?: 'live' | 'paused' | null }
+const badgeAt = (status: string, o: BadgeAt = {}) => {
+  const risk = o.risk ?? 'HIGH'
+  const isFast = o.isFast ?? false
+  const marks = { ...noMarks, ...o.marks }
+  const agentType = o.agentType ?? null
+  const rail = railAt(status, risk, marks, { isFast, isAgentRunning: agentType !== null, ...o.facts })
+  return badge.badgeFor({ slug: 'demo', status, risk, isFast, blindRuns: o.blindRuns ?? 0, marks, rail, agentType, record: o.record ?? null })
+}
+const marksOf = (fm: string, files: Partial<Parameters<typeof railMarks>[1]> = {}) => railMarks(parseFrontmatter(`---\n${fm}\n---\n`), railFilesOf(files), '')
+const allPass = proofText('abc1234', ['PASS', 'PASS'])
+
+test('the stage comes from the status and the markers, not the skill name', () => {
+  // Under a live record of quorum:run, the same for every stage: only the status and the markers pick the stage.
+  const live = (status: string, o: BadgeAt = {}) => badgeAt(status, { record: 'live', ...o })
+  const built = marksOf('status: BUILDING\nbase_sha: abc', { proofBuild: allPass })
+  const simplified = marksOf('status: BUILDING\nbase_sha: abc', { proofBuild: allPass, hasSimplify: true })
+  const rows: [string, ReturnType<typeof badge.badgeFor>, string, string][] = [
+    ['BUILDING, all-PASS proof, no simplify.md', live('BUILDING', { risk: 'MEDIUM', marks: built }), 'simplifying', 'simplify'],
+    ['BUILDING, simplify.md, MEDIUM', live('BUILDING', { risk: 'MEDIUM', marks: simplified }), 'early blind test', 'early blind'],
+    ['IN_REVIEW round 2', live('IN_REVIEW', { marks: marksOf('status: IN_REVIEW\nround: 2') }), 'reviewing · round 2', 'review r2'],
+    ['BLIND-TEST, blind_runs 1', live('BLIND-TEST', { blindRuns: 1 }), 'blind test 1', 'blind 1'],
+    ['a prover after CONVERGED', live('CONVERGED', { agentType: 'prover' }), 'final proof', 'proof'],
+    // A LOW task has no early blind test, so its Review at BUILDING is the review loop.
+    ['BUILDING, simplify.md, LOW', live('BUILDING', { risk: 'LOW', marks: simplified }), 'reviewing', 'review'],
+  ]
+  for (const [name, b, long, short] of rows) {
+    expect([name, b.long, b.short]).toEqual([name, long, short])
+    expect([name, b.tone, b.color, b.command]).toEqual([name, 'running', 'claude', null])
+  }
+})
+
+test('the badge reads your move, ready and stuck words', () => {
+  const plan = { hasPlan: true, planSteps: 3 }
+  const built = { hasBaseSha: true, buildProof: 'pass' as const }
+  const dash = (text: string) => ({ source: 'dashboard', text })
+  // One row per fixture: name, badge, long, short, colour, command.
+  const rows: [string, ReturnType<typeof badge.badgeFor>, string, string, string, { source: string; text: string } | null][] = [
+    ['planning', badgeAt('PLANNING', { record: 'live', marks: plan }), 'planning', 'plan', 'claude', null],
+    ['a sliced build', badgeAt('BUILDING', { agentType: 'builder', marks: { hasBaseSha: true, planSteps: 4, built: [1] } }), 'building 2/4', 'build 2/4', 'claude', null],
+    // PLANNING with plan steps and a plan round waits on approval, though Plan's mark is active: not `Plan · paused`.
+    ['approve the plan', badgeAt('PLANNING', { marks: { ...plan, planRounds: 1 } }), 'approve the plan', 'approve', 'warning', null],
+    ['sign off', badgeAt('DRAFT-AWAITING-VISUAL-SIGNOFF'), 'sign off the mockup', 'sign off', 'warning', dash('/quorum:plan')],
+    ['a paused record', badgeAt('BUILDING', { record: 'paused', marks: { hasBaseSha: true } }), 'Build · paused', 'paused', 'warning', null],
+    // A new session on a task in mid-stage: no record, no agent, the current mark active.
+    ['IN_REVIEW, nothing running', badgeAt('IN_REVIEW', { marks: { round: 1 } }), 'Review · paused', 'paused', 'warning', null],
+    ['review the PR', badgeAt('READY', { marks: { isPrDone: true } }), 'review the PR', 'your review', 'warning', null],
+    ['ready to plan', badgeAt('PLANNING'), 'ready to plan', 'ready', 'warning', dash('/quorum:plan')],
+    ['ready to build', badgeAt('BUILDING'), 'ready to build', 'ready', 'warning', dash('/quorum:build')],
+    ['ready to simplify', badgeAt('BUILDING', { marks: built }), 'ready to simplify', 'ready', 'warning', dash('/quorum:simplify-diff')],
+    ['ready for review', badgeAt('IN_REVIEW', { risk: 'MEDIUM', marks: { isEarlyBlind: true } }), 'ready for review', 'ready', 'warning', dash('/quorum:review-loop')],
+    ['ready for blind test', badgeAt('CONVERGED', { marks: { round: 1 } }), 'ready for blind test', 'ready', 'warning', dash('/quorum:blind-test')],
+    ['ready to draft PR', badgeAt('READY'), 'ready to draft PR', 'ready', 'warning', dash('/quorum:pr-draft')],
+    ['halted in Review', badgeAt('HALTED', { marks: { round: 3 } }), 'halted · Review round 3', 'halted', 'error', { source: 'halted', text: '/quorum:spec-and-eval --redesign demo' }],
+    ['halted in Spec', badgeAt('HALTED', { facts: { stage: 0 } }), 'halted · Spec', 'halted', 'error', { source: 'halted', text: '/quorum:spec-and-eval --redesign demo' }],
+    ['escalated', badgeAt('ESCALATED', { marks: { round: 1 } }), 'escalated · Review', 'escalated', 'error', null],
+    ['checks failing', badgeAt('BUILDING', { marks: { hasBaseSha: true, buildProof: 'fail' } }), 'Build · checks failing', 'failing', 'error', null],
+    ['merged', badgeAt('MERGED'), 'merged', 'merged', 'success', dash('/quorum:retro')],
+  ]
+  for (const [name, b, long, short, color, command] of rows) {
+    expect([name, b.long, b.short, b.color, b.command]).toEqual([name, long, short, color, command])
+  }
+  // Every long form differs; a short form never repeats across the groups.
+  expect(new Set(rows.map(r => r[1].long)).size).toBe(rows.length)
+  const groupOf = new Map<string, string>()
+  for (const [name, b] of rows) {
+    const seen = groupOf.get(b.short)
+    if (seen !== undefined && seen !== b.tone) throw new Error(`${name}: short form ${b.short} is in ${seen} and ${b.tone}`)
+    groupOf.set(b.short, b.tone)
+  }
+  expect([...new Set(rows.map(r => r[1].tone))].sort()).toEqual(['merged', 'move', 'ready', 'running', 'stuck'])
+  // Review at BUILDING, every step built and simplified, no blind marker: the early blind test comes first on MEDIUM
+  // or HIGH, the review loop on LOW.
+  const reviewNext = { hasBaseSha: true, buildProof: 'pass' as const, planSteps: 4, built: [1, 2, 3, 4], hasSimplify: true }
+  const high = badgeAt('BUILDING', { risk: 'HIGH', marks: reviewNext })
+  expect([high.long, high.command]).toEqual(['ready for blind test', dash('/quorum:blind-test')])
+  const low = badgeAt('BUILDING', { risk: 'LOW', marks: reviewNext })
+  expect([low.long, low.command]).toEqual(['ready for review', dash('/quorum:review-loop')])
+})
+
+test('nextCommand accepts only each source\'s allowlist', () => {
+  const accepts: [badge.NextSource, string][] = [
+    ['file', '/quorum:map demo'],
+    ['file', '/quorum:spec-and-eval --from-research demo 2'],
+    ['file', '/quorum:map demo-2.x'],
+    ['halted', '/quorum:spec-and-eval --redesign demo'],
+    ['dashboard', '/quorum:plan'], ['dashboard', '/quorum:build'], ['dashboard', '/quorum:simplify-diff'], ['dashboard', '/quorum:review-loop'],
+    ['dashboard', '/quorum:blind-test'], ['dashboard', '/quorum:pr-draft'], ['dashboard', '/quorum:retro'],
+    ['run', '/quorum:run'], ['run', '/quorum:run --until build'],
+    ...['spec', 'plan', 'review', 'blind', 'pr'].map((s): [badge.NextSource, string] => ['run', `/quorum:run --until ${s}`]),
+  ]
+  for (const [source, text] of accepts) expect([source, badge.nextCommand(source, text)]).toEqual([source, text])
+  // Spaces round the line are trimmed.
+  expect(badge.nextCommand('file', '  /quorum:map demo \n')).toBe('/quorum:map demo')
+  const refuses: [badge.NextSource, string][] = [
+    ['file', '/quorum:map demo --yes'], ['file', '/quorum:run --yes'], ['file', '/quorum:build demo'], ['file', '/quorum:map demo; rm -rf x'],
+    ['file', '/quorum:map demo\n/quorum:build'], ['file', '/quorum:map de mo'], ['file', '/quorum:map \'demo\''], ['file', '/quorum:map'],
+    ['file', '/quorum:spec-and-eval --from-research demo'], ['file', '/quorum:spec-and-eval --from-research demo x'], ['file', 'Next: /quorum:map demo'],
+    ['file', '/quorum:map Demo'], ['file', '/quorum:plan'],
+    ['halted', '/quorum:spec-and-eval --redesign'], ['halted', '/quorum:spec-and-eval --redesign demo --yes'], ['halted', '/quorum:spec-and-eval --redesign "demo"'],
+    ['halted', '/quorum:spec-and-eval --redesign de mo'], ['halted', '/quorum:spec-and-eval --redesign demo\n/quorum:build'], ['halted', '/quorum:map demo'],
+    ['dashboard', '/quorum:plan demo'], ['dashboard', '/quorum:build --yes'], ['dashboard', '/quorum:planx'], ['dashboard', '/quorum:run'],
+    ['dashboard', '/quorum:map demo'], ['dashboard', '/quorum:review'], ['dashboard', '/quorum:plan; rm -rf x'], ['dashboard', '/quorum:plan\n/quorum:build'],
+    ['run', '/quorum:run --yes'], ['run', '/quorum:run --until build --yes'], ['run', '/quorum:run --until ship'], ['run', '/quorum:map demo'],
+    ['run', '/quorum:run\n/quorum:build'], ['run', '/quorum:run; rm -rf x'], ['run', '/quorum:run --until'],
+  ]
+  for (const [source, text] of refuses) expect([source, text, badge.nextCommand(source, text)]).toEqual([source, text, null])
+
+  // nextOf: hidden while anything runs or a run goes or waits; a stopped run's Next by its reason.
+  const ready = badgeAt('BUILDING', { marks: { hasBaseSha: true, buildProof: 'pass' } })
+  const paused = badgeAt('BUILDING', { record: 'paused', marks: { hasBaseSha: true } })
+  const halted = badgeAt('HALTED', { marks: { round: 3 } })
+  const stopped = (reason: RunView['reason']): RunView => ({ state: 'stopped', reason, stop: null, gate: '' })
+  expect(badge.nextOf(ready, { view: null, until: '' }, false)).toBe('/quorum:simplify-diff')
+  expect(badge.nextOf(ready, { view: null, until: '' }, true)).toBeNull()
+  expect(badge.nextOf(paused, { view: null, until: '' }, false)).toBeNull()
+  for (const state of ['going', 'waiting'] as const) {
+    expect(badge.nextOf(ready, { view: { state, reason: null, stop: null, gate: '' }, until: 'build' }, false)).toBeNull()
+  }
+  expect(badge.nextOf(ready, { view: stopped('error'), until: 'build' }, false)).toBe('/quorum:run --until build')
+  expect(badge.nextOf(ready, { view: stopped('aborted'), until: '' }, false)).toBe('/quorum:run')
+  expect(badge.nextOf(paused, { view: stopped('refusal'), until: 'build' }, false)).toBeNull()
+  expect(badge.nextOf(halted, { view: stopped('HALTED'), until: 'build' }, false)).toBe('/quorum:spec-and-eval --redesign demo')
+  expect(badge.nextOf(badgeAt('ESCALATED', { marks: { round: 1 } }), { view: stopped('ESCALATED'), until: 'build' }, false)).toBeNull()
+  // A slug the halted pattern refuses gives no Next.
+  const odd = badge.badgeFor({ slug: 'De mo', status: 'HALTED', risk: 'HIGH', isFast: false, blindRuns: 0, marks: noMarks, rail: railAt('HALTED'), agentType: null, record: null })
+  expect(badge.nextOf(odd, { view: null, until: '' }, false)).toBeNull()
 })
 
 const reviewState = (status: string, risk = 'MEDIUM', session = 'sess-a') => `---
