@@ -1,6 +1,6 @@
 import { describe, expect, mock, test } from 'claude-code/testing'
 import type { AgentStatus, On, TurnStepChunk, TurnStepResult, UiNotifyResult } from 'claude-code'
-import type { ElementQuery, Engine, FoundElement } from 'claude-code/testing'
+import type { ElementQuery, Engine, FoundElement, Plugin } from 'claude-code/testing'
 
 import {
   countFindings, countRequirements, evalRows, isReportedPass, isStaleProof, packedRef, joinChecks, nextStep, parseBlind, parseFrontmatter, parsePr,
@@ -348,6 +348,11 @@ function world(on: On, files: Record<string, string>, root = '/repo', mtimes: Re
   on('prompt.fill', (_, e) => { seen.filled.push(e.text); return { isFilled: true, origin: e.origin } })
   return seen
 }
+
+// How often the Quorum pane was opened: each open of the set opens it once.
+const quorumOpens = (seen: { panes: { id: string }[] }) => seen.panes.filter(p => p.id === 'quorum-dashboard').length
+// The set's pane ids in its order, the tab row's.
+const SET_IDS = ['quorum-dashboard', 'quorum-plan', 'quorum-agents', 'quorum-files']
 
 const repo = (status: string) => ({
   '.git/HEAD': 'ref: refs/heads/feat/export-csv\n',
@@ -914,7 +919,8 @@ test('this session\'s review with no task shows in the band and the pane: review
     return <Text>engine</Text>
   })
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
-  expect(seen.opened).toBe(1)
+  await settle()
+  expect(quorumOpens(seen)).toBe(1)
 
   // Before its first run folder: the card says so, and nothing has replied.
   let pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
@@ -1048,6 +1054,7 @@ test('another session\'s running review never takes the band, or opens the pane 
     return <Text>engine</Text>
   })
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await settle()
   expect(seen.opened).toBe(0)
   const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
   expect((await band.find({ type: 'Text', text: /engine/ }))?.text).toBe('engine')
@@ -1062,8 +1069,9 @@ test('the band and pane show the active task, and Quorum keeps no status line', 
   const seen = world(on, repo('IN_REVIEW'))
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
 
+  await settle()
   expect(seen.status).toEqual([undefined])
-  expect(seen.opened).toBe(1)
+  expect(quorumOpens(seen)).toBe(1)
 
   const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
   expect(await band.find({ type: 'Text', text: /^ Review · paused $/ })).toBeDefined()
@@ -1385,6 +1393,7 @@ test('with no task the band is the engine\'s and the status line is clear', asyn
     return <Text>engine</Text>
   })
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await settle()
   expect(seen.status.at(-1)).toBeUndefined()
   expect(seen.opened).toBe(0)
 
@@ -7531,7 +7540,7 @@ test("this session's map session marker makes the map take the pane, and another
   await settle()
 
   // No task: the map takes the pane, which opens by itself, with the Map card, the Now card, Tickets and Decisions.
-  expect(seen.opened).toBe(1)
+  expect(quorumOpens(seen)).toBe(1)
   let d = await $.ui.mount(ON_TERMINAL)
   for (const key of ['map-card', 'map-now']) expect(await d.find({ type: 'Box', key })).toBeDefined()
   for (const key of [`${MAP_SCOPE}:tickets`, `${MAP_SCOPE}:decisions`]) expect(await d.find({ type: 'Button', key })).toBeDefined()
@@ -11386,6 +11395,8 @@ const NO_STEPS = '# Plan: Nothing yet\n\n- **Risk tier:** MEDIUM\n\n## Steps\n'
 // The opens and closes of the Plan pane the world recorded.
 const planOpens = (seen: Seen) => seen.panes.filter(p => p.id === PLAN_ID)
 const planCloses = (seen: Seen) => seen.closes.filter(c => c.id === PLAN_ID).length
+// The Plan pane's open in an unasked open of the set (a session start, a command skill's jobs): no focus.
+const UNASKED_PLAN = { id: PLAN_ID, title: 'Plan', focus: undefined }
 // A Bash command that names a .tasks/ path rereads the task; the Plan pane's own check runs after it, unawaited.
 async function rereadTask($: Engine, command = 'bin/quorum-state get status') {
   await $.tool.call({ tool: 'Bash', command })
@@ -11435,16 +11446,18 @@ test('the Plan pane opens as quorum-plan titled Plan and a rejected open never t
   const files = planRepo()
   const seen = world(on, files)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
-  expect(planOpens(seen)).toEqual([])
+  await settle()
+  // The session start's open of the set opens it unasked, with no focus.
+  expect(planOpens(seen)).toEqual([UNASKED_PLAN])
   await pressPlan($)
-  expect(planOpens(seen)).toEqual([{ id: PLAN_ID, title: 'Plan', focus: true }])
+  expect(planOpens(seen)).toEqual([UNASKED_PLAN, { id: PLAN_ID, title: 'Plan', focus: true }])
   expect(seen.up).toContain(PLAN_ID)
 
   // Another mod holds the id: the open rejects, and the press resolves all the same.
   seen.up = seen.up.filter(id => id !== PLAN_ID)
   seen.refused = [PLAN_ID]
   await pressPlan($)
-  expect(planOpens(seen)).toHaveLength(2)
+  expect(planOpens(seen)).toHaveLength(3)
   expect(seen.up).not.toContain(PLAN_ID)
   let pane = await $.ui.mount(ON_TERMINAL)
   expect(await pane.find({ type: 'Text', text: 'Plan steps' })).toBeDefined()
@@ -11476,7 +11489,8 @@ test('the plan question opens the Plan pane with focus and nothing else when the
   const seen = world(on, files)
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
-  expect(planOpens(seen)).toEqual([])
+  await settle()
+  expect(planOpens(seen)).toEqual([UNASKED_PLAN])
   // Ask a question, check what opened while it is held, then answer it.
   const during = async (agentId?: string) => {
     const before = planOpens(seen).length
@@ -11597,7 +11611,7 @@ test('the Plan card shows a Plan button that always opens the Plan pane with foc
 })
 
 // The Plan card's hint while the Plan tab is up, as rd.md 10b words it.
-const PLAN_TAB_HINT = 'Plan tab open: Shift+Tab past ✕ to the Plan tab, then Enter (or click it)'
+const PLAN_TAB_HINT = 'Plan tab open: Shift+Tab past ✕ and the tabs right of Plan, then Enter (or click it)'
 
 test('the Plan card says where the Plan tab is while it is open', async ($, on) => {
   const held = heldQuestions(on)
@@ -11755,8 +11769,9 @@ test('the Plan pane closes once the task is past BUILDING or no longer on show',
   const written = planTabWrites(on)
   const files = { ...planRepo(), ...planTask('alpha', 'PLANNING'), ...planTask('beta', 'PLANNING') }
   const seen = world(on, files)
-  // After a module reload, the pane is up and no slug is recorded: a PLANNING task's refresh keeps it.
-  seen.up = [PLAN_ID]
+  // After a module reload, the set is up and no slug is recorded: a PLANNING task's refresh keeps it. (With every tab
+  // up, the session start's open of the set closes and reopens none.)
+  seen.up = ['quorum-dashboard', PLAN_ID, 'quorum-agents', 'quorum-files']
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   await rereadTask($)
   expect(planCloses(seen)).toBe(0)
@@ -11841,13 +11856,19 @@ test('the Plan pane closes once the task is past BUILDING or no longer on show',
   // refresh read alpha from the atom: that refresh closes nothing, and neither does the next.
   await alphaThenBeta()
   before = planCloses(seen)
+  // Drawn before the pane list is held, since the draw reads that list for the Plan button.
+  const drawn = await $.ui.mount(ON_TERMINAL)
   seen.panesHeld = true
   await rereadTask($)
   written.holdWrite('beta')
-  await pressPlan($)
+  // Its press redraws, and that draw waits for the held list, so the press settles only after the release.
+  const pressedB = drawn.press({ key: 'plan-open' })
+  await settle()
   written.holdRead()
   seen.panesHeld = false
   seen.releasePanes()
+  await pressedB
+  await drawn.unmount()
   await settle()
   written.releaseWrite()
   await settle()
@@ -11866,33 +11887,39 @@ test('the Plan pane closes once the task is past BUILDING or no longer on show',
 // `/quorum-dashboard` as the person types it at a 120-column terminal.
 const DASHBOARD_COMMAND = { command: 'quorum-dashboard', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 120 } } as const
 
-test('the dashboard command and session start leave the Plan pane alone', async ($, on) => {
+test('the dashboard command and session start open and close the Plan pane with the set', async ($, on) => {
   const files = planRepo()
   const seen = world(on, files)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
-  expect(seen.panes.map(p => p.id)).toEqual(['quorum-dashboard'])
+  await settle()
+  expect(seen.panes.map(p => p.id)).toEqual(SET_IDS)
   const was = { notified: seen.notified.length, toasts: seen.toasts.length }
   await pressPlan($)
-  expect(seen.up).toEqual(['quorum-dashboard', PLAN_ID])
-  // The command closes only the dashboard, then opens only it.
+  expect(seen.up).toEqual(SET_IDS)
+  // With every due tab up the command closes the whole set, each pane its own close; then it opens the set again.
   const panes = seen.panes.length
   await $.command.run(DASHBOARD_COMMAND)
-  expect(seen.closes).toEqual([{ id: 'quorum-dashboard', origin: 'plugin' }])
-  expect(seen.up).toEqual([PLAN_ID])
+  await settle()
+  expect(seen.closes.map(c => c.id).sort()).toEqual([...SET_IDS].sort())
+  expect(seen.closes.every(c => c.origin === 'plugin')).toBe(true)
+  expect(seen.up).toEqual([])
   await $.command.run(DASHBOARD_COMMAND)
-  expect(seen.panes.slice(panes).map(p => p.id)).toEqual(['quorum-dashboard'])
-  expect(seen.up).toEqual([PLAN_ID, 'quorum-dashboard'])
+  await settle()
+  expect(seen.panes.slice(panes).map(p => p.id)).toEqual(SET_IDS)
+  expect(seen.up).toEqual(SET_IDS)
   // Opening and closing the Plan pane raises no announcement.
   files['.tasks/export-csv/state.md'] = state('IN_REVIEW')
   await rereadTask($)
-  expect(seen.up).toEqual(['quorum-dashboard'])
+  expect(seen.up).toEqual(['quorum-dashboard', 'quorum-agents', 'quorum-files'])
   expect(seen.notified.length).toBe(was.notified)
   expect(seen.toasts.slice(was.toasts).filter(t => /plan/i.test(t))).toEqual([])
-  // A session start opens only the dashboard.
+  // A session start at PLANNING opens the set, Plan in its place.
   files['.tasks/export-csv/state.md'] = state('PLANNING')
   const opened = seen.panes.length
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
-  expect(seen.panes.slice(opened).map(p => p.id)).toEqual(['quorum-dashboard'])
+  await settle()
+  expect(seen.panes.slice(opened).map(p => p.id)).toEqual(SET_IDS)
+  expect(seen.up).toEqual(SET_IDS)
 })
 
 test('the Plan pane rereads the plan when the plan skill waits for the saved file', async ($, on) => {
@@ -13585,6 +13612,7 @@ test('prompt.submit and skill.prompt write one skill record keyed by the normali
   await typed($, 'quorum:run', '--until build')
   const running = skillRecord()
   expect(running).toMatchObject({ name: 'quorum:run', args: '--until build', state: 'live' })
+  await settle()
   const opened = seen.opened
   await skillPrompt($, 'quorum:debugging')
   await skillPrompt($, 'grilling')
@@ -13592,6 +13620,7 @@ test('prompt.submit and skill.prompt write one skill record keyed by the normali
   await typed($, 'compact', '')
   await typed($, 'quorum:pipeline-laws', 'x')
   expect(skillRecord()).toEqual(running)
+  await settle()
   expect(seen.opened).toBe(opened)
 
   // A main-session tool call puts its masked words on the live record; a subagent's doesn't, and a main turn's start
@@ -13701,37 +13730,37 @@ test('the old skill hook\'s jobs run once per command', async ($, on) => {
   await settle()
 
   // skill.prompt alone runs the jobs once: the pane opens, and the agent list is settled.
-  let opened = seen.opened
+  let opened = quorumOpens(seen)
   let listed = seen.listed
   await skillPrompt($, 'quorum:plan')
   await settle()
-  expect(seen.opened - opened).toBe(1)
+  expect(quorumOpens(seen) - opened).toBe(1)
   const listedOnce = seen.listed - listed
 
   // A typed command seen by both hooks, skill.prompt inside prompt.submit's next(e): once.
-  opened = seen.opened
+  opened = quorumOpens(seen)
   listed = seen.listed
   below.inside = async () => { await skillPrompt($, 'quorum:plan'); await startTurn($) }
   await typed($, 'quorum:plan', 'x')
   await settle()
-  expect([seen.opened - opened, seen.listed - listed]).toEqual([1, listedOnce])
+  expect([quorumOpens(seen) - opened, seen.listed - listed]).toEqual([1, listedOnce])
 
   // Two in a row: twice.
-  opened = seen.opened
+  opened = quorumOpens(seen)
   for (let i = 0; i < 2; i++) {
     below.inside = async () => { await skillPrompt($, 'quorum:plan') }
     await typed($, 'quorum:plan', 'x')
   }
   await settle()
-  expect(seen.opened - opened).toBe(2)
+  expect(quorumOpens(seen) - opened).toBe(2)
 
   // A dropped one: not at all.
-  opened = seen.opened
+  opened = quorumOpens(seen)
   below.drop = 'no'
   await typed($, 'quorum:plan', 'x')
   below.drop = null
   await settle()
-  expect(seen.opened).toBe(opened)
+  expect(quorumOpens(seen)).toBe(opened)
 })
 
 // ---- The band's badge and Next, drawn from the status, the rail, the running agent and the skill record
@@ -14259,4 +14288,328 @@ test('the Now card turns amber while a question is open', async ($, on) => {
   expect(await nowCard($)).toEqual(calmCard)
   open.shift()?.answer()
   await asked
+})
+
+// ---- The four tabs open and close as one set
+
+// Another plugin whose `/close <id>` closes that pane: its close reaches the dashboard's `ui.close` hooks, as the
+// person's does.
+const closer: Plugin = {
+  name: 'closer',
+  register: on => {
+    on('command.run', { command: 'close' }, async ($, e) => {
+      await $.ui.close({ id: e.args })
+      return { text: '' }
+    })
+  },
+}
+// A close by hand of the pane `id`, through the closer plugin, then what the dashboard does after it. The kit's `$`
+// has no `ui.close` of its own, so another plugin's close stands for the person's.
+async function closeByHand($: Engine, id: string) {
+  await $.command.run({ ...DASHBOARD_COMMAND, command: 'close', args: id })
+  await settle()
+  await settle()
+}
+// A press of the band's Dashboard button, drawn now.
+async function pressDashboardButton($: Engine) {
+  const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await band.press({ key: 'open' })
+  await band.unmount()
+  await settle()
+}
+// The plan skill's approval question, held open by heldQuestions until answered.
+const askApproval = ($: Engine) => $.tool.call({
+  tool: 'AskUserQuestion',
+  questions: [{ question: 'Approve the plan?', header: 'Approve plan', options: [{ label: 'Approve', description: 'Approve it' }, { label: 'Revise', description: 'Revise it' }], multiSelect: false }],
+  metadata: { source: 'quorum-plan-approval' },
+})
+// A command skill's prompt, as the engine expands it, then what its jobs open.
+async function jobs($: Engine) {
+  await skillPrompt($, 'quorum:plan')
+  await settle()
+}
+// Each tab's open as the set makes it, `focus` on the first only.
+const TABS = [
+  { id: 'quorum-dashboard', title: 'Quorum' },
+  { id: 'quorum-plan', title: 'Plan' },
+  { id: 'quorum-agents', title: 'Agents' },
+  { id: 'quorum-files', title: 'Files' },
+]
+const opensOf = (ids: string[], isFocused: boolean) => TABS.filter(t => ids.includes(t.id)).map((t, i) => ({ ...t, focus: isFocused && i === 0 ? true as const : undefined }))
+const QAF = ['quorum-dashboard', 'quorum-agents', 'quorum-files']
+
+test('the dashboard opens its tabs in the order Quorum, Plan, Agents, Files', { plugins: [closer] }, async ($, on) => {
+  const marks = stateWrites(on, 'handclosed')
+  const held = heldQuestions(on)
+  on('skill.prompt', (_, e) => ({ text: e.text }))
+  const files = planRepo()
+  const seen = world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await settle()
+  const to = async (status: string) => {
+    files['.tasks/export-csv/state.md'] = state(status)
+    await rereadTask($)
+  }
+
+  // At PLANNING, with every due tab up, the command closes them; run again, it opens the four in order, only
+  // Quorum's open asking for focus.
+  await $.command.run(DASHBOARD_COMMAND)
+  await settle()
+  expect(seen.up).toEqual([])
+  let from = seen.panes.length
+  await $.command.run(DASHBOARD_COMMAND)
+  await settle()
+  expect(seen.panes.slice(from)).toEqual(opensOf(SET_IDS, true))
+  expect(seen.up).toEqual(SET_IDS)
+  // Plan's open recorded its slug: a refresh at BUILDING keeps the pane, one at IN_REVIEW closes it.
+  const shut = planCloses(seen)
+  await to('BUILDING')
+  expect(planCloses(seen)).toBe(shut)
+  await to('IN_REVIEW')
+  expect(planCloses(seen)).toBe(shut + 1)
+  expect(seen.up).toEqual(QAF)
+  // At IN_REVIEW the set is three tabs.
+  await $.command.run(DASHBOARD_COMMAND)
+  await settle()
+  expect(seen.up).toEqual([])
+  from = seen.panes.length
+  await $.command.run(DASHBOARD_COMMAND)
+  await settle()
+  expect(seen.panes.slice(from)).toEqual(opensOf(QAF, true))
+
+  // (a) The set opened at SPECCING, then a command skill at PLANNING: Plan opens in its place, Agents and Files
+  // closing and reopening behind it with no hand-close mark, so the next command skill opens them again.
+  await to('SPECCING')
+  await $.command.run(DASHBOARD_COMMAND)
+  await settle()
+  expect(seen.up).toEqual([])
+  await jobs($)
+  expect(seen.up).toEqual(QAF)
+  await to('PLANNING')
+  await jobs($)
+  expect(seen.up).toEqual(SET_IDS)
+  expect(marks.filter(m => (m.value as string[]).some(id => id === 'quorum-agents' || id === 'quorum-files'))).toEqual([])
+  from = seen.panes.length
+  await jobs($)
+  expect(seen.panes.slice(from).map(p => p.id)).toEqual(SET_IDS)
+
+  // (b) All four up: a command skill and a plan question close nothing and leave the order as it is.
+  const closes = seen.closes.length
+  await jobs($)
+  const asked = askApproval($)
+  await settle()
+  await settle()
+  expect(seen.closes.slice(closes)).toEqual([])
+  expect(seen.up).toEqual(SET_IDS)
+  held.answer()
+  await asked
+
+  // (c) The person closes Plan, then presses the Plan button: Plan opens with focus in its place, and Agents and
+  // Files reopen behind it with none.
+  await closeByHand($, PLAN_ID)
+  expect(seen.up).toEqual(QAF)
+  from = seen.panes.length
+  await pressPlan($)
+  await settle()
+  expect(seen.up).toEqual(SET_IDS)
+  expect(seen.panes.slice(from)).toEqual([{ id: PLAN_ID, title: 'Plan', focus: true }, ...opensOf(['quorum-agents', 'quorum-files'], false)])
+
+  // No other pane id is ever opened.
+  expect(seen.panes.filter(p => !SET_IDS.includes(p.id))).toEqual([])
+})
+
+test('unasked opens skip a tab closed by hand', { plugins: [closer] }, async ($, on) => {
+  on('skill.prompt', (_, e) => ({ text: e.text }))
+  const files = planRepo()
+  const seen = world(on, files)
+  const to = async (status: string) => {
+    files['.tasks/export-csv/state.md'] = state(status)
+    await rereadTask($)
+  }
+  // A session start and a command skill each open the set, Plan in it at PLANNING, with no focus.
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await settle()
+  expect(seen.panes).toEqual(opensOf(SET_IDS, false))
+  let from = seen.panes.length
+  await jobs($)
+  expect(seen.panes.slice(from)).toEqual(opensOf(SET_IDS, false))
+
+  // A close the dashboard makes itself (a refresh closing Plan past BUILDING) is no hand close: back at PLANNING the
+  // next command skill opens Plan again.
+  await to('IN_REVIEW')
+  expect(seen.up).toEqual(QAF)
+  await to('PLANNING')
+  from = seen.panes.length
+  await jobs($)
+  expect(seen.panes.slice(from).map(p => p.id)).toContain(PLAN_ID)
+  expect(seen.up).toEqual(SET_IDS)
+
+  // The person closes Files: the next command skill opens the rest, not Files.
+  await closeByHand($, 'quorum-files')
+  expect(seen.up).toEqual(['quorum-dashboard', PLAN_ID, 'quorum-agents'])
+  from = seen.panes.length
+  await jobs($)
+  expect(seen.panes.slice(from).map(p => p.id)).toEqual(['quorum-dashboard', PLAN_ID, 'quorum-agents'])
+  expect(seen.up).toEqual(['quorum-dashboard', PLAN_ID, 'quorum-agents'])
+
+  // The person closes Quorum: the next two command skills open nothing, and a session start opens the whole set.
+  await closeByHand($, 'quorum-dashboard')
+  expect(seen.up).toEqual([])
+  from = seen.panes.length
+  await jobs($)
+  await jobs($)
+  expect(seen.panes.slice(from)).toEqual([])
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await settle()
+  expect(seen.panes.slice(from)).toEqual(opensOf(SET_IDS, false))
+})
+
+test('the command and the Dashboard button reopen missing tabs', { plugins: [closer] }, async ($, on) => {
+  const held = heldQuestions(on)
+  on('skill.prompt', (_, e) => ({ text: e.text }))
+  const files: Record<string, string> = repo('IN_REVIEW')
+  const seen = world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await settle()
+  expect(seen.up).toEqual(QAF)
+
+  // Quorum up and Files closed by hand: the command opens only Files, and forgets its mark, so the next command skill
+  // opens it again.
+  await closeByHand($, 'quorum-files')
+  let from = seen.panes.length
+  const opened = await $.command.run(DASHBOARD_COMMAND)
+  await settle()
+  expect(seen.panes.slice(from)).toEqual(opensOf(['quorum-files'], true))
+  expect(opened).toMatchObject({ text: expect.stringContaining('Files') })
+  from = seen.panes.length
+  await jobs($)
+  expect(seen.panes.slice(from).map(p => p.id)).toContain('quorum-files')
+
+  // Quorum closed by hand: the Dashboard button opens the whole set, Quorum first with focus, and (a) forgets every
+  // mark, so the next command skill opens the set again.
+  await closeByHand($, 'quorum-dashboard')
+  expect(seen.up).toEqual([])
+  from = seen.panes.length
+  await pressDashboardButton($)
+  expect(seen.panes.slice(from)).toEqual(opensOf(QAF, true))
+  from = seen.panes.length
+  await jobs($)
+  expect(seen.panes.slice(from)).toEqual(opensOf(QAF, false))
+
+  // Every due tab up: the button opens nothing new and closes nothing; the command closes every pane and says so.
+  let closes = seen.closes.length
+  from = seen.panes.length
+  await pressDashboardButton($)
+  expect(seen.panes.slice(from)).toEqual(opensOf(['quorum-dashboard'], true))
+  expect(seen.closes.slice(closes)).toEqual([])
+  const closed = await $.command.run(DASHBOARD_COMMAND)
+  await settle()
+  expect(closed).toMatchObject({ text: expect.stringContaining('closed') })
+  expect(seen.up).toEqual([])
+  expect(seen.closes.slice(closes).map(c => c.id).sort()).toEqual([...SET_IDS].sort())
+
+  // (b) Every due pane listed but held undrawn: the command opens them, Quorum's open with focus, closes nothing and
+  // doesn't say closed; in the same state the button opens Agents and Files too.
+  seen.up = [...QAF]
+  seen.unplaced = [...QAF]
+  closes = seen.closes.length
+  from = seen.panes.length
+  const unplaced = await $.command.run(DASHBOARD_COMMAND)
+  await settle()
+  expect(seen.panes.slice(from)).toEqual(opensOf(QAF, true))
+  expect(seen.closes.slice(closes)).toEqual([])
+  expect(unplaced).not.toMatchObject({ text: expect.stringContaining('closed') })
+  seen.unplaced = [...QAF]
+  from = seen.panes.length
+  await pressDashboardButton($)
+  expect(seen.panes.slice(from)).toEqual(opensOf(QAF, true))
+  expect(seen.closes.slice(closes)).toEqual([])
+  seen.unplaced = []
+
+  // (c) At PLANNING with the four up, the person closes Agents, then the command: the tab row keeps the set's order.
+  files['.tasks/export-csv/state.md'] = state('PLANNING')
+  files['.tasks/export-csv/plan.md'] = PLAN_TAB
+  await rereadTask($)
+  await $.command.run(DASHBOARD_COMMAND)
+  await settle()
+  expect(seen.up).toEqual(SET_IDS)
+  await closeByHand($, 'quorum-agents')
+  await $.command.run(DASHBOARD_COMMAND)
+  await settle()
+  expect(seen.up).toEqual(SET_IDS)
+
+  // (d) With a plan question open the person closes Quorum (Plan stays), then the command: Quorum goes before Plan.
+  const asked = askApproval($)
+  await settle()
+  await closeByHand($, 'quorum-dashboard')
+  expect(seen.up).toEqual([PLAN_ID])
+  await $.command.run(DASHBOARD_COMMAND)
+  await settle()
+  expect(seen.up).toEqual(SET_IDS)
+  held.answer()
+  await asked
+})
+
+test('closing Quorum closes the other tabs, and Plan only without a plan question', { plugins: [closer] }, async ($, on) => {
+  const written = planTabWrites(on)
+  const held = heldQuestions(on)
+  const files = planRepo()
+  const seen = world(on, files)
+  const reopen = async () => {
+    await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+    await settle()
+    await settle()
+    expect(seen.up).toEqual(SET_IDS)
+  }
+  await reopen()
+  expect(written.last()?.value?.isUp).toBe(true)
+
+  // The person closes Quorum: Agents, Files and Plan close too, and the Plan mark reads down.
+  await closeByHand($, 'quorum-dashboard')
+  expect(seen.up).toEqual([])
+  expect(seen.closes.map(c => c.id).sort()).toEqual([...SET_IDS].sort())
+  expect(written.last()?.value?.isUp).toBe(false)
+
+  // With the plan approval question open at PLANNING, Plan stays up.
+  await reopen()
+  let asked = askApproval($)
+  await settle()
+  await closeByHand($, 'quorum-dashboard')
+  expect(seen.up).toEqual([PLAN_ID])
+  held.answer()
+  await asked
+
+  // Asked and answered: the question is over, so Plan closes with Quorum.
+  await reopen()
+  asked = askApproval($)
+  await settle()
+  held.answer()
+  await asked
+  await closeByHand($, 'quorum-dashboard')
+  expect(seen.up).toEqual([])
+
+  // The command's close does the same, each pane closed by the command itself; with a question open Plan stays.
+  await reopen()
+  let closes = seen.closes.length
+  await $.command.run(DASHBOARD_COMMAND)
+  await settle()
+  expect(seen.up).toEqual([])
+  expect(seen.closes.slice(closes).map(c => c.id).sort()).toEqual([...SET_IDS].sort())
+  await reopen()
+  asked = askApproval($)
+  await settle()
+  await $.command.run(DASHBOARD_COMMAND)
+  await settle()
+  expect(seen.up).toEqual([PLAN_ID])
+  held.answer()
+  await asked
+
+  // A close of Agents, Files or Plan closes only that pane.
+  for (const id of ['quorum-agents', 'quorum-files', PLAN_ID]) {
+    await reopen()
+    closes = seen.closes.length
+    await closeByHand($, id)
+    expect(seen.closes.slice(closes).map(c => c.id)).toEqual([id])
+    expect(seen.up).toEqual(SET_IDS.filter(x => x !== id))
+  }
 })

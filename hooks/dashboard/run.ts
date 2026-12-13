@@ -77,8 +77,9 @@ export function gateNow(status: string): string {
 // how its last turn ended (null while one runs), and whether the wait after an `answer` end has begun (it begins at
 // a re-read that finds no Quorum agent running: a turn that ended with its agents at work is a run going on).
 // `isRunning`: a main turn runs, from its `turn.start` to its `turn.complete` (unset after a session start), in or
-// out of a run; the Now card hides Next while it does.
-export type RunTurn = { asking: number; ended: 'answer' | 'error' | 'refusal' | 'aborted' | null; isIdle: boolean; isRunning?: boolean }
+// out of a run; the Now card hides Next while it does. `approvals`: how many of the open questions are the plan
+// skill's approval call (unset reads as 0); a Quorum tab close leaves the Plan tab up while one is open at PLANNING.
+export type RunTurn = { asking: number; ended: 'answer' | 'error' | 'refusal' | 'aborted' | null; isIdle: boolean; isRunning?: boolean; approvals?: number }
 
 // A run as the band and the pane show it: its state, why it stopped (null unless stopped), where it stops next
 // (nextStop) and the gate open now (gateNow).

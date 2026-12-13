@@ -565,6 +565,8 @@ declare module 'claude-code' {
       // The Plan pane: `openedFor`, the slug of the task it was last opened for ('' for none recorded), and `view`,
       // the plan on show while the task is PLANNING or BUILDING, else null, and `isUp`, whether the pane was last seen placed.
       plantab: Shaped<PlanTab | null>
+      // The set's pane ids the person closed by hand, which an unasked open skips; a session start empties it.
+      handclosed: Shaped<string[]>
     }
   }
 }

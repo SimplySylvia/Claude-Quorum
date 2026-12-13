@@ -1,7 +1,9 @@
-// Quorum's dashboard: a band above the prompt, and a pane with what the current stage is doing (each reviewer of the
-// round, the blind test's reports), how the task's checks stand, its stages, review rounds and running agents, and
-// standalone reviews (/quorum:review): the one running now, and the ones before it; the Map card of the map a task was
-// started from, and, in a /quorum:map session, the map itself. During a /quorum:run the band and the pane show the
+// Quorum's dashboard: a band above the prompt, and four tabs that open and close as one set, in the order Quorum,
+// Plan, Agents, Files (Plan only while the task plans or builds). The Quorum tab shows what the current stage is
+// doing (each reviewer of the round, the blind test's reports), how the task's checks stand, its stages, review
+// rounds and running agents, and standalone reviews (/quorum:review): the one running now, and the ones before it;
+// the Map card of the map a task was started from, and, in a /quorum:map session, the map itself. During a
+// /quorum:run the band and the pane show the
 // run: its next stop, that it waits on the person, or that it stopped; and the run's stops are announced (a
 // notification, or a toast when it can't be sent). It reads .tasks/, and runs two commands in the
 // background: `gh` for the task's PR, and the plugin's `bin/quorum-map tasks` for the map's task states, which asks
@@ -9,7 +11,9 @@
 // Beside it, the Plan pane shows a PLANNING or BUILDING task's plan: opened at the plan question and from the Plan
 // card's button, closed once the plan is done with. The dashboard's one write is the Plan pane's: on a note's submit,
 // while the task is PLANNING, it writes .tasks/<slug>/plan-notes.md and nothing else. The Files pane draws the task on
-// show's file tree, from the same render as the dashboard's pane.
+// show's file tree, from the same render as the Quorum pane, and the Agents pane each recorded Quorum agent's calls.
+// Closing the Quorum tab closes the others; a tab the person closed by hand stays closed until /quorum-dashboard or
+// the band's Dashboard button reopens it.
 
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, Timer, TurnStepResult } from 'claude-code'
@@ -34,20 +38,20 @@ import { COMMAND_SKILLS, normalizeSkill, requestArgs, toolWords, typedCommand } 
 import { badgeFor, isApproveWait, nextOf } from './badge'
 import type { Badge } from './badge'
 import { LOG_CALLS, QUIET_MS, READS_MAX, REVIEWER_TYPES, callOf, lensOf, modelWord, readsOf, reportPathOf, secs } from './agents'
-import { AGENTS_PANE, FILES_PANE } from './tabs'
+// The set's pane ids. PLAN_PANE: the plan of a PLANNING or BUILDING task. It changes only .tasks/<slug>/plan-notes.md,
+// on a note's submit, while the task is PLANNING.
+import { AGENTS_PANE, FILES_PANE, PLAN_PANE, QUORUM_PANE as PANE, TAB_TITLE, dueTabs, reopenAfter, reopenTabs, unaskedTabs } from './tabs'
 
-const PANE = 'quorum-dashboard'
 const COMMAND = 'quorum-dashboard'
-// The Plan pane, a second pane beside the dashboard: the plan of a PLANNING or BUILDING task. It changes only
-// .tasks/<slug>/plan-notes.md, on a note's submit, while the task is PLANNING.
-const PLAN_PANE = 'quorum-plan'
+// This plugin's name, as `next.origin.plugin` gives it on the dashboard's own calls.
+const OWN = 'quorum'
 // The plan skill's approval call: its `metadata.source` and its first question's header (skills/plan/steps.md).
 const APPROVAL_SOURCE = 'quorum-plan-approval'
 const APPROVAL_HEADER = 'Approve plan'
 // The approval frame's marks: a check file it unlocks, an open question, the notes. The mark carries the meaning.
 const FRAME_MARK_COLOR: Record<string, string> = { '!': 'error', '?': 'warning', '✎': 'claude' }
 // The Plan card's hint while the Plan tab is up: the engine adds the tab without showing it, so the person moves to it.
-const PLAN_TAB_HINT = 'Plan tab open: Shift+Tab past ✕ to the Plan tab, then Enter (or click it)'
+const PLAN_TAB_HINT = 'Plan tab open: Shift+Tab past ✕ and the tabs right of Plan, then Enter (or click it)'
 // Change a tag when its value's fields change: it declines what an earlier version stored.
 const task = atom({ plugin: 'quorum', key: 'task' } as const, null, { shape: 'task-20' })
 const agents = atom({ plugin: 'quorum', key: 'agents' } as const, [], { shape: 'agents-4' })
@@ -73,6 +77,11 @@ const run = atom({ plugin: 'quorum', key: 'run' } as const, null, { shape: 'run-
 // refresh that doesn't list it placed clears it; and `notes`, the task's plan-notes.md while it is PLANNING, else [].
 // Its own tag, so the task atom's stays.
 const planTab = atom({ plugin: 'quorum', key: 'plantab' } as const, null, { shape: 'plantab-5' })
+// The set's tabs the person closed by hand, by pane id: a close of the pane that reached its `ui.close` hook (the
+// person's or another plugin's, not the dashboard's own, which `next.origin` names). An unasked open skips them, and
+// opens nothing while Quorum is among them; /quorum-dashboard and the Dashboard button forget the ones they reopen
+// (every one when Quorum wasn't up), and a session start forgets them all.
+const handClosed = atom({ plugin: 'quorum', key: 'handclosed' } as const, [], { shape: 'handclosed-1' })
 // The command skill this session last started (SkillRecord), written by the prompt.submit and skill.prompt hooks;
 // null before any.
 const skill = atom({ plugin: 'quorum', key: 'skill' } as const, null, { shape: 'skill-1' })
@@ -1056,11 +1065,11 @@ async function writeRecord($: EngineInterface, name: string, args?: string): Pro
   })
 }
 
-// What a command skill's start owes, once per submission: a fresh agent list, a refresh, and the pane opened unasked.
+// What a command skill's start owes, once per submission: a fresh agent list, a refresh, and the set opened unasked.
 async function runJobs($: EngineInterface, maxRounds: number): Promise<void> {
   await update($, agents, all => all.filter(a => a.endedAt === null))
   await refresh($, maxRounds)
-  void open($)
+  void openUnasked($)
 }
 
 // This session's skill record while it isn't ended, else null.
@@ -1188,7 +1197,7 @@ async function announceWaiting($: EngineInterface): Promise<void> {
 // the write. Never throws.
 function noteTurnEnd($: EngineInterface, reason: RunTurn['ended'], turn: number) {
   if (turn !== turnNo) return
-  runTurn = { ...runTurn, asking: 0, ended: reason, isIdle: false, isRunning: false }
+  runTurn = { ...runTurn, asking: 0, approvals: 0, ended: reason, isIdle: false, isRunning: false }
   redraw($)
 }
 
@@ -1248,16 +1257,16 @@ function open($: EngineInterface, focus?: true) {
   return $.ui.open({ id: PANE, title: 'Quorum', ...(focus ? { focus } : {}) })
 }
 
-// Open the Plan pane for task `slug`, with focus, and record the slug. The open comes before any await, so a press's
-// open is the person's, and the slug is written in the same run; the in-flight count drops once the `isUp` mark's
-// write has settled too. A refused or unplaced open clears the mark, and a placed one sets it unless a close of the
-// pane came after the call. It does nothing else. Never awaited by its callers, and never throws.
-async function openPlan($: EngineInterface, slug: string): Promise<void> {
+// Open the Plan pane for task `slug`, with focus when `focus` is true, and record the slug. The open comes before any
+// await, so a press's open is the person's, and the slug is written in the same run; the in-flight count drops once
+// the `isUp` mark's write has settled too. A refused or unplaced open clears the mark, and a placed one sets it unless
+// a close of the pane came after the call. It does nothing else. Never throws.
+async function openPlan($: EngineInterface, slug: string, focus: boolean): Promise<void> {
   planOpening++
   planOpens++
   try {
     const shutsAt = planShuts
-    const opening = $.ui.open({ id: PLAN_PANE, title: 'Plan', focus: true })
+    const opening = $.ui.open({ id: PLAN_PANE, title: TAB_TITLE[PLAN_PANE], ...(focus ? { focus } : {}) })
     const written = update($, planTab, p => ({ openedFor: slug, view: p?.view ?? null, isUp: p?.isUp ?? false, notes: p?.notes ?? [] }))
     const [opened] = await Promise.allSettled([opening, written])
     const isPlaced = opened.status === 'fulfilled' && opened.value.isPlaced
@@ -1269,15 +1278,114 @@ async function openPlan($: EngineInterface, slug: string): Promise<void> {
   }
 }
 
-// The plan question: open the Plan pane for a PLANNING task with steps. The mod's only open of its own, so after
-// the person closes it nothing reopens it until the next question. Never awaited by its caller, and never throws.
+// The plan question: open the Plan pane for a PLANNING task with steps, with focus, through openTabs, so it keeps its
+// place in the set. An unasked open skips a Plan closed by hand; the next question opens it all the same. Never
+// awaited by its caller, and never throws.
 async function openPlanAtQuestion($: EngineInterface): Promise<void> {
   try {
     const t = await read($, task)
-    if (t && t.status === 'PLANNING' && t.steps.length > 0) await openPlan($, t.slug)
+    if (!t || t.status !== 'PLANNING' || t.steps.length === 0) return
+    const listed = (await $.ui.panes()).map(p => p.id)
+    await openTabs($, [PLAN_PANE], t.slug, true, listed)
   } catch {
     // As openPlan.
   }
+}
+
+// The set's ids in its order, which is the tab row's.
+const TAB_ORDER = Object.keys(TAB_TITLE)
+
+// The ids of `panes` that are up: listed and placed. A listed pane held undrawn counts as missing.
+function upOf(panes: readonly { id: string; isPlaced: boolean }[]): string[] {
+  return panes.filter(p => p.isPlaced).map(p => p.id)
+}
+
+// Close Plan as the dashboard's own close: counted in planShuts before and after it takes effect, with its `isUp` mark
+// cleared, as syncPlanPane's close does. Never throws.
+async function shutPlan($: EngineInterface): Promise<void> {
+  planShuts++
+  try {
+    await $.ui.close({ id: PLAN_PANE })
+  } catch {
+    // A refused close leaves the pane up; the next refresh looks again.
+  } finally {
+    planShuts++
+  }
+  await update($, planTab, p => (p && p.isUp ? { ...p, isUp: false } : p)).catch(() => undefined)
+}
+
+// Open the set's tabs `ids` (in set order) for task `slug`, Plan through openPlan, with focus on the first only when
+// `isFocusFirst`. `listed`: the ids the engine lists. An open of a tab not listed puts it last in the tab row, so the
+// listed tabs after the first such one (reopenAfter) close and reopen behind it, in set order and with no focus.
+// Those closes are the dashboard's own, so its `ui.close` hooks set no hand-close mark for them. The closes and every
+// open before the first reopened tab are called before any await, so a press's own opens are the person's; the
+// reopened tabs open once their closes have settled, so a close never lands after its tab's reopen. Resolves once all
+// have settled; never throws.
+async function openTabs($: EngineInterface, ids: string[], slug: string, isFocusFirst: boolean, listed: string[]): Promise<void> {
+  const calls: Promise<unknown>[] = []
+  const openOne = (id: string, focus: boolean) => (id === PLAN_PANE ? openPlan($, slug, focus) : $.ui.open({ id, title: TAB_TITLE[id] ?? id, ...(focus ? { focus } : {}) }))
+  try {
+    const again = reopenAfter(ids, listed)
+    const closes = again.map(id => (id === PLAN_PANE ? shutPlan($) : $.ui.close({ id })))
+    const opens = TAB_ORDER.filter(id => ids.includes(id) || again.includes(id))
+    const firstAgain = opens.findIndex(id => again.includes(id))
+    const now = firstAgain < 0 ? opens : opens.slice(0, firstAgain)
+    now.forEach((id, i) => calls.push(openOne(id, isFocusFirst && i === 0)))
+    if (firstAgain >= 0) {
+      await Promise.allSettled(closes)
+      for (const id of opens.slice(firstAgain)) calls.push(openOne(id, false))
+    }
+  } catch {
+    // The dashboard only watches: the command and the Dashboard button stay the way in.
+  }
+  await Promise.allSettled(calls)
+}
+
+// Forget the hand closes of the tabs `opened`, or every one when Quorum wasn't up (`isQuorumUp` false). Never throws.
+async function forgetClosed($: EngineInterface, opened: string[], isQuorumUp: boolean): Promise<void> {
+  await update($, handClosed, marks => (isQuorumUp ? marks.filter(id => !opened.includes(id)) : [])).catch(() => undefined)
+}
+
+// The unasked open (a session start, a command skill's jobs): the due tabs the person didn't close by hand, none while
+// Quorum is among those, with no focus. Never throws.
+async function openUnasked($: EngineInterface): Promise<void> {
+  try {
+    const t = await read($, task)
+    const ids = unaskedTabs(dueTabs(t?.status ?? ''), await read($, handClosed))
+    if (ids.length === 0) return
+    const listed = (await $.ui.panes()).map(p => p.id)
+    await openTabs($, ids, t?.slug ?? '', false, listed)
+  } catch {
+    // The dashboard only watches: the command opens it.
+  }
+}
+
+// Close Agents and Files, and Plan unless a plan question is open (an approval call while the task on show is
+// PLANNING). The dashboard's own closes: they set no hand-close mark. Never throws.
+async function closeRest($: EngineInterface): Promise<void> {
+  try {
+    const t = await read($, task)
+    const isAsked = (runTurn.approvals ?? 0) > 0 && t?.status === 'PLANNING'
+    const closes: Promise<unknown>[] = [AGENTS_PANE, FILES_PANE].map(id => $.ui.close({ id }))
+    if (!isAsked) closes.push(shutPlan($))
+    await Promise.allSettled(closes)
+  } catch {
+    // A refused close leaves its pane up.
+  }
+}
+
+// A press of the band's Dashboard button, with the due tabs, the ones up and the ones listed as its draw read them:
+// it reopens the missing tabs (reopenTabs) with focus on the first, before any await, then forgets their hand closes
+// (every one when Quorum wasn't up) and redraws. With none missing it only brings Quorum forward. Never closes one.
+async function pressDashboard($: EngineInterface, due: string[], up: string[], listed: string[], slug: string): Promise<void> {
+  const ids = reopenTabs(due, up)
+  if (ids.length === 0) {
+    await open($, true).catch(() => undefined)
+    return
+  }
+  await openTabs($, ids, slug, true, listed)
+  await forgetClosed($, ids, up.includes(PANE))
+  redraw($)
 }
 
 // Close the Plan pane once the plan is done with: when it is up and no task is on show (`t`), the task on show isn't
@@ -1318,8 +1426,9 @@ export const register: Register = (on, options) => {
   const fileIcons = options.file_icons
 
   on('session.start', async ($, e, next) => {
-    await $.command.register({ name: COMMAND, description: "Show or hide the Quorum task dashboard" })
+    await $.command.register({ name: COMMAND, description: "Open the Quorum dashboard's missing tabs, or close every tab when all are up" })
     await settleAgents($)
+    await update($, handClosed, () => []).catch(() => undefined)
     selected = null
     noteDrafts = {}
     noteErrors = {}
@@ -1337,17 +1446,32 @@ export const register: Register = (on, options) => {
     if ((await read($, mapStates)) !== null) await update($, mapStates, s => (s === null ? s : { ...s, ready: null, isHandoff: false }))
     // The band above the prompt says it all, so Quorum keeps no status line; clear one an earlier version set.
     $.ui.status(undefined)
-    if ((await refresh($, maxRounds, false, { isStart: true })) || liveReview(await read($, reviews)) || (await read($, map))?.isSession) void open($)
+    if ((await refresh($, maxRounds, false, { isStart: true })) || liveReview(await read($, reviews)) || (await read($, map))?.isSession) void openUnasked($)
     return next(e)
   })
 
-  // A close of the Plan pane, whatever its origin (the person's or another plugin's; the mod's own closes don't reach
-  // its own hooks, so syncPlanPane counts those): count it, clear the `isUp` mark, pass the close on, and count it
-  // again once the close has taken effect. A failed write is caught, so the close is never refused or held past it.
+  // A close of the Quorum, Agents or Files pane by hand (the person's or another plugin's; not the dashboard's own,
+  // which `next.origin` names, and not an unload, which is no one's): mark it closed by hand, pass the close on, and
+  // redraw. Quorum's close then closes the rest of the set (closeRest). A failed write is caught, so the close is
+  // never refused.
+  for (const id of [PANE, AGENTS_PANE, FILES_PANE]) on('ui.close', { id }, async ($, e, next) => {
+    const isHand = e.origin.kind !== 'unload' && next.origin.plugin !== OWN
+    if (isHand) await update($, handClosed, marks => (marks.includes(id) ? marks : [...marks, id])).catch(() => undefined)
+    const result = await next(e)
+    redraw($)
+    if (isHand && id === PANE) void closeRest($)
+    return result
+  })
+
+  // A close of the Plan pane, whatever its origin (the person's, another plugin's, or the dashboard's own, which
+  // syncPlanPane and shutPlan count as well): count it, clear the `isUp` mark, mark it closed by hand (not the
+  // dashboard's own close, which `next.origin` names, nor an unload), pass the close on, count it again once the close
+  // has taken effect, and redraw. A failed write is caught, so the close is never refused or held past it.
   on('ui.close', { id: PLAN_PANE }, async ($, e, next) => {
     planShuts++
     try {
       await update($, planTab, p => (p && p.isUp ? { ...p, isUp: false } : p))
+      if (e.origin.kind !== 'unload' && next.origin.plugin !== OWN) await update($, handClosed, marks => (marks.includes(PLAN_PANE) ? marks : [...marks, PLAN_PANE]))
     } catch {
       // The next refresh reads the pane list again.
     }
@@ -1355,19 +1479,28 @@ export const register: Register = (on, options) => {
       return await next(e)
     } finally {
       planShuts++
+      redraw($)
     }
   })
 
+  // `/quorum-dashboard`: with every due tab up, close the set; else open the missing tabs (reopenTabs), the first with
+  // focus, and forget their hand closes (every one when Quorum wasn't up).
   on('command.run', { command: COMMAND }, async $ => {
-    const panes = await $.ui.panes()
-    if (panes.some(p => p.id === PANE)) {
-      await $.ui.close({ id: PANE })
-      return { text: 'Quorum dashboard closed.' }
-    }
     const t = await refresh($, maxRounds)
     const r = liveReview(await read($, reviews))
-    await open($)
-    return { text: t ? `Quorum dashboard opened for ${t.slug}.` : r ? `Quorum dashboard opened for ${r.id}.` : 'Quorum dashboard opened. No active task yet.' }
+    const panes = await $.ui.panes()
+    const up = upOf(panes)
+    const due = dueTabs(t?.status ?? '')
+    if (due.every(id => up.includes(id))) {
+      await $.ui.close({ id: PANE })
+      await closeRest($)
+      return { text: 'Quorum dashboard closed.' }
+    }
+    const ids = reopenTabs(due, up)
+    await openTabs($, ids, t?.slug ?? '', true, panes.map(p => p.id))
+    await forgetClosed($, ids, up.includes(PANE))
+    const names = ids.map(id => TAB_TITLE[id] ?? id).join(', ')
+    return { text: t ? `Quorum dashboard opened for ${t.slug}: ${names}.` : r ? `Quorum dashboard opened for ${r.id}: ${names}.` : `Quorum dashboard opened: ${names}. No active task yet.` }
   }).catch(() => ({ text: 'Quorum dashboard: could not open; run claude --debug for the reason.' }))
 
   // A typed command skill (typedCommand), once it entered: run the jobs (runJobs) unless its skill.prompt did, and
@@ -1601,7 +1734,9 @@ export const register: Register = (on, options) => {
   on('tool.call', { tool: 'AskUserQuestion' }, async ($, e, next) => {
     if (e.agentId !== undefined) return next(e)
     const turn = turnNo
-    runTurn = { ...runTurn, asking: runTurn.asking + 1 }
+    // The plan skill's approval call, which keeps the Plan tab up through a Quorum tab close (closeRest).
+    const isApproval = e.metadata?.source === APPROVAL_SOURCE
+    runTurn = { ...runTurn, asking: runTurn.asking + 1, ...(isApproval ? { approvals: (runTurn.approvals ?? 0) + 1 } : {}) }
     redraw($)
     // Not awaited: the dialog opens without waiting for the announcement, or for the Plan pane.
     void announceWaiting($)
@@ -1611,7 +1746,7 @@ export const register: Register = (on, options) => {
     } finally {
       // A turn that started since has dropped this question from the count already.
       if (turn === turnNo) {
-        runTurn = { ...runTurn, asking: Math.max(0, runTurn.asking - 1) }
+        runTurn = { ...runTurn, asking: Math.max(0, runTurn.asking - 1), ...(isApproval ? { approvals: Math.max(0, (runTurn.approvals ?? 0) - 1) } : {}) }
         redraw($)
       }
     }
@@ -1630,6 +1765,9 @@ export const register: Register = (on, options) => {
     if ((!t && !r && !m?.isSession) || e.props.hasSurvey) return next(e)
     const { Box, Button, Text } = $.ui.resolve(e)
     const columns = e.props.bodyColumns ?? 120
+    // The Dashboard button's press (pressDashboard) works from the panes as this draw lists them.
+    const panes = await $.ui.panes().catch(() => [])
+    const pressOpen = () => pressDashboard($, dueTabs(t?.status ?? ''), upOf(panes), panes.map(p => p.id), t?.slug ?? '')
     // A map session: four items, so the band never crowds. The badge is amber while the map waits on the person; the
     // phase dots, then the current phase by name.
     if (m?.isSession) {
@@ -1643,7 +1781,7 @@ export const register: Register = (on, options) => {
             {phases.map((p, i) => <Text key={`phase-${i}`} color={p[0]?.color}>{p[0]?.text}</Text>)}
             <Text bold>{current?.[1]?.text ?? ''}</Text>
           </Text>
-          <Button key="open" label="Dashboard" onPress={() => open($, true)} />
+          <Button key="open" label="Dashboard" onPress={pressOpen} />
         </Box>
       )
     }
@@ -1654,7 +1792,7 @@ export const register: Register = (on, options) => {
           <Text backgroundColor="claude" color="inverseText" bold> {r.status} </Text>
           {columns >= 90 ? <Text dimColor>{r.id} · {r.risk}</Text> : null}
           <Text bold>{reviewProgress(r)}</Text>
-          <Button key="open" label="Dashboard" onPress={() => open($, true)} />
+          <Button key="open" label="Dashboard" onPress={pressOpen} />
         </Box>
       )
     }
@@ -1722,7 +1860,7 @@ export const register: Register = (on, options) => {
         {fit.words && words ? <Box flexShrink={0}><Text color={words.color} bold={words.isBold} wrap="truncate-end">{fit.words}</Text></Box> : null}
         <Box flexDirection="row" gap={1}>
           {nextCmd ? <Button key="next" variant="primary" label={nextLabel} onPress={() => void fillPrompt($, nextCmd)} /> : null}
-          <Button key="open" label="Dashboard" onPress={() => open($, true)} />
+          <Button key="open" label="Dashboard" onPress={pressOpen} />
         </Box>
       </Box>
     )
@@ -2116,6 +2254,8 @@ export const register: Register = (on, options) => {
     const m = await read($, map)
     const ms = await read($, mapStates)
     const tab = await read($, planTab)
+    // The panes the engine lists, for the Plan button's open (openTabs); the Files pane has no such button.
+    const listed = pane === 'quorum' ? (await $.ui.panes().catch(() => [])).map(p => p.id) : []
     await read($, clock) // redraw on each tick
     const clockNow = await $.clock.now()
 
@@ -2836,7 +2976,7 @@ export const register: Register = (on, options) => {
           <Box key={`${t.slug}:steps-list`} flexDirection="column">
             <Box flexDirection="row" gap={2}>
               <Text bold>Plan steps</Text>
-              <Button key="plan-open" label="Plan" onPress={() => void openPlan($, t.slug)} />
+              <Button key="plan-open" label="Plan" onPress={() => void openTabs($, [PLAN_PANE], t.slug, true, listed)} />
             </Box>
             {tab?.isUp === true ? wrapWhole(PLAN_TAB_HINT, treeWidth, treeWidth).map((line, j) => <Box key={`plan-tab-hint-${j}`}><Text dimColor>{line}</Text></Box>) : null}
             {hint}
