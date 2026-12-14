@@ -6,7 +6,7 @@ import {
   countFindings, countRequirements, evalRows, isReportedPass, isStaleProof, packedRef, joinChecks, nextStep, parseBlind, parseFrontmatter, parsePr,
   parseProof, parseSpec, prDetail, prFromUrl, prNext,
   requirementState, roleOf,
-  roundReviewers, slugFromHead, spendOf, stageFor, stageOf, stages, tokenCount,
+  roundReviewers, withRunning, slugFromHead, spendOf, stageFor, stageOf, stages, tokenCount,
   keptFindings, countPlanSteps, normalizePath, modelMismatches, choiceLabel, openByDefault, problemsOf, splitTicket, ago, isReviewId, latestRun, liveReview, shortRange,
   plural, voterNext, parseFileList, parsePlanSteps, editPath, unmetNote, checksRow, sessionsNote, blindSummary,
   expectedProof, isFinished, isPrStage, whoseMove, GLYPH, railMarks, railOf, STAGES,
@@ -2239,6 +2239,104 @@ test('the round\'s reviewers show waiting, running, then their findings', async 
   await pane.press({ key: 'export-csv:tree:app/report.py:42#0:copy' })
   expect(seen.copied).toEqual(['app/report.py:42'])
   await pane.unmount()
+})
+
+test('a conditional reviewer that runs is in the roster and the count before it replies', async ($, on) => {
+  // MEDIUM, code review round 2: logic, architecture, patterns and docs always run; tests runs too here, with no
+  // reply yet. The blind test saw `reviewers 1/4` while five ran.
+  const files: Record<string, string> = repo('IN_REVIEW')
+  world(on, files)
+  on('agent.spawn', (_, e) => ({ model: 'claude-opus-5-5', agentId: e.tool_use_id }))
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await spawnPrompted($, 'l1', 'quorum:code-reviewer', 'Persona: Logic & Edge-Case Hunter.\nReport file: .tasks/export-csv/review/round-2/logic.md')
+  await spawnPrompted($, 't1', 'quorum:code-reviewer', 'Persona: Test Adequacy Hunter.\nReport file: .tasks/export-csv/review/round-2/tests.md')
+  let pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await pane.find({ type: 'Text', text: /^reviewers 0\/5 replied$/ })).toBeDefined()
+  expect(await pane.find({ type: 'Text', text: /^● Test adequacy\s+running 0s$/ })).toBeDefined()
+  await pane.unmount()
+  let band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await band.find({ type: 'Text', text: /^reviewers 0\/5$/ })).toBeDefined()
+  await band.unmount()
+
+  // Its reply keeps it in the roster after it ends; an ended agent with no reply adds no row.
+  files['.tasks/export-csv/review/round-2/tests.md'] = SURVIVORS
+  await endTurn($, 'answer', 't1')
+  await $.tool.call({ tool: 'Write', file_path: '/repo/.tasks/export-csv/review/round-2/tests.md', content: SURVIVORS })
+  pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await pane.find({ type: 'Text', text: /^reviewers 1\/5 replied$/ })).toBeDefined()
+  await pane.unmount()
+  await spawnPrompted($, 'a1', 'quorum:a11y-auditor', 'Report file: .tasks/export-csv/review/round-2/a11y.md')
+  await endTurn($, 'answer', 'a1')
+  band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await band.find({ type: 'Text', text: /^reviewers 1\/5$/ })).toBeDefined()
+  await band.unmount()
+
+  // Before round 1, as while the early blind test's a11y auditor runs, a running agent joins no roster.
+  files['.tasks/export-csv/state.md'] = state('IN_REVIEW').replace('round: 2', 'round: 0')
+  await $.tool.call({ tool: 'Bash', command: 'quorum-state get status' })
+  await spawnPrompted($, 'a2', 'quorum:a11y-auditor', 'Report file: .tasks/export-csv/blind/a11y-1.md')
+  band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await band.find({ type: 'Text', text: /^reviewers 0\/4$/ })).toBeDefined()
+  await band.unmount()
+})
+
+test("a running conditional reviewer joins its round's roster once", () => {
+  const rv = (...roles: string[]) => roles.map(role => ({ role, findings: null }))
+  const replied = { role: 'logic', findings: { important: 1, nit: 0, preExisting: 0 } }
+  const rows: { kind: 'plan' | 'review' | 'standalone' | 'breakdown'; reviewers: ReturnType<typeof rv>; running: string[]; out: string[] }[] = [
+    // A conditional reviewer (docs, tests, a11y, security) joins last, in that order, once.
+    { kind: 'review', reviewers: rv('logic', 'architecture', 'patterns', 'docs'), running: ['a11y', 'tests', 'tests'], out: ['logic', 'architecture', 'patterns', 'docs', 'tests', 'a11y'] },
+    { kind: 'plan', reviewers: rv('logic'), running: ['docs', 'security'], out: ['logic', 'docs', 'security'] },
+    { kind: 'standalone', reviewers: rv('logic'), running: ['tests'], out: ['logic', 'tests'] },
+    // Not a reviewer, or one already in the roster: no change.
+    { kind: 'review', reviewers: rv('logic', 'docs'), running: ['voter', 'builder', 'docs', 'logic'], out: ['logic', 'docs'] },
+    // A task breakdown's only conditional reviewer is security.
+    { kind: 'breakdown', reviewers: rv('architecture', 'patterns'), running: ['tests', 'security'], out: ['architecture', 'patterns', 'security'] },
+  ]
+  for (const row of rows) expect({ ...row, out: withRunning(row.kind, row.reviewers, row.running).map(r => r.role) }).toEqual(row)
+  // A reply stays as it was; a joined reviewer has none.
+  expect(withRunning('review', [replied], ['tests'])).toEqual([replied, { role: 'tests', findings: null }])
+})
+
+test('an agent that runs again after its turn ended reads as running', async ($, on) => {
+  // save-report.sh blocks a Quorum agent's first stop with no fresh report: its turn ends, and it goes on working.
+  // The blind test saw `Agents tab  0 running · 26 done` and `○ Verifier vote  waiting` while the voter ran.
+  const files: Record<string, string> = repo('IN_REVIEW')
+  world(on, files)
+  const engine = stepEngine(on, $)
+  on('agent.spawn', (_, e) => ({ model: 'claude-opus-5-5', agentId: e.tool_use_id }))
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  const line = async (key: string) => look($, p => boxText(p, key))
+  const voterRow = () => look($, p => p.find({ type: 'Text', text: /^. Verifier vote/ }).then(r => r?.text))
+  await spawnPrompted($, 'v1', 'quorum:verifier-voter', 'Task: export-csv.\nReport file: .tasks/export-csv/review/round-2/votes.md')
+  await endTurn($, 'answer', 'v1')
+  expect(await line('summary:agents')).toMatch(/0 running · 1 done$/)
+
+  await engine.step('v1', { toolUses: [readUse('/repo/app/report.py')] })
+  expect(await line('summary:agents')).toMatch(/1 running · 0 done$/)
+  expect(await voterRow()).toMatch(/^● Verifier vote\s+running/)
+  const heads = (await agentsDrawn($)).filter(r => r.type === 'Button' && (r.key ?? '').startsWith('agent:')).map(r => r.text.slice(0, 2))
+  expect(heads).toEqual(['● '])
+
+  // Its next end ends it again.
+  await endTurn($, 'answer', 'v1')
+  expect(await line('summary:agents')).toMatch(/0 running · 1 done$/)
+})
+
+test("repeated agents' rows name their stage and round", async ($, on) => {
+  const files: Record<string, string> = repo('IN_REVIEW')
+  world(on, files)
+  on('agent.spawn', (_, e) => ({ model: 'claude-opus-5-5', agentId: e.tool_use_id }))
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await spawnPrompted($, 'p1', 'quorum:planner', 'Report file: .tasks/export-csv/plan.md')
+  await spawnPrompted($, 'l1', 'quorum:code-reviewer', 'Persona: Logic.\nReport file: .tasks/export-csv/plan-review/round-1/logic.md')
+  await spawnPrompted($, 'p2', 'quorum:planner', 'Report file: .tasks/export-csv/plan.md')
+  await spawnPrompted($, 'l2', 'quorum:code-reviewer', 'Persona: Logic.\nReport file: .tasks/export-csv/review/round-1/logic.md')
+  const heads = (await agentsDrawn($, 80)).filter(r => r.type === 'Button' && (r.key ?? '').startsWith('agent:')).map(r => r.text.slice(2))
+  expect(heads).toEqual(['planner · #1', 'Logic & edge cases · plan r1', 'planner · #2', 'Logic & edge cases · code r1'])
 })
 
 test('the pane opens with what the task is: title, goal, requirements, and what is out of scope', async ($, on) => {
@@ -14576,6 +14674,49 @@ test('the command and the Dashboard button reopen missing tabs', { plugins: [clo
   expect(written.last()?.value?.isUp).toBe(true)
   held.answer()
   await asked
+})
+
+// A press of the button keyed `key` on the Quorum pane, mounted for it.
+async function pressOn($: Engine, key: string) {
+  const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await pane.press({ key })
+  await pane.unmount()
+}
+test("the Quorum tab's Agents and Files lines say a closed tab is closed and reopen it", { plugins: [closer] }, async ($, on) => {
+  on('skill.prompt', (_, e) => ({ text: e.text }))
+  const files: Record<string, string> = repo('IN_REVIEW')
+  const seen = world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await settle()
+  const line = async (key: string) => look($, p => boxText(p, key))
+  expect(await line('summary:agents')).toBe('Agents tab  none has run yet')
+
+  // Agents closed by hand: its line says so and how to reopen it; a press of the line's tab name opens it, with focus,
+  // and forgets its mark, so the next command skill opens it again.
+  await closeByHand($, 'quorum-agents')
+  expect(await line('summary:agents')).toMatch(/^Agents tab {2}closed, press to reopen · /)
+  let from = seen.panes.length
+  await pressOn($, 'open-quorum-agents')
+  await settle()
+  // Files, to its right, closes and reopens behind it, so the tab row keeps the set's order.
+  expect(seen.panes.slice(from)[0]).toEqual(opensOf(['quorum-agents'], true)[0])
+  expect(seen.up).toEqual(QAF)
+  expect(await line('summary:agents')).toBe('Agents tab  none has run yet')
+  await closeByHand($, 'quorum-files')
+  expect(await line('summary:files')).toMatch(/^Files tab {2}closed, press to reopen · /)
+  from = seen.panes.length
+  await pressOn($, 'open-quorum-files')
+  await settle()
+  expect(seen.panes.slice(from)).toEqual(opensOf(['quorum-files'], true))
+  await closeByHand($, 'quorum-agents')
+  from = seen.panes.length
+  await jobs($)
+  expect(seen.panes.slice(from).map(p => p.id)).not.toContain('quorum-agents')
+  await pressOn($, 'open-quorum-agents')
+  await settle()
+  from = seen.panes.length
+  await jobs($)
+  expect(seen.panes.slice(from).map(p => p.id)).toContain('quorum-agents')
 })
 
 test('closing Quorum closes the other tabs, and Plan only without a plan question', { plugins: [closer] }, async ($, on) => {

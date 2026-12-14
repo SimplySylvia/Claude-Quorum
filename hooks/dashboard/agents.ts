@@ -1,6 +1,6 @@
 // The Agents tab's pure model: the report path a prompt's `Report file:` line names, when save-report.sh's path rule
-// keeps it; the research lens a prompt gives; a tool call's masked words; the files a reviewer's call tried to read;
-// and the time and model words a row shows. No `$` here, so tests can call it directly.
+// keeps it; the stage and round that path names; the research lens a prompt gives; a tool call's masked words; the
+// files a reviewer's call tried to read; and the time and model words a row shows, with repeated heads told apart. No `$` here, so tests can call it directly.
 
 import type { AgentCall } from '../../types'
 import { mask } from './mask'
@@ -35,6 +35,40 @@ export function reportPathOf(prompt: string): string {
   if (line === undefined) return ''
   const path = line.slice('Report file: '.length).replace(/\\/g, '/').replace(/[ \t\r]+$/, '')
   return reportPathOk(path) ? path : ''
+}
+
+// Where an agent's work belongs, read from its report path (the stages' `Report file:` lines): each pattern, matched
+// against the path after `.tasks/<dir>/`, and the words it gives from its number.
+const WHERE: readonly [RegExp, (n: string) => string][] = [
+  [/^spec-review\//, () => 'spec'],
+  [/^plan-review\/round-(\d+)\//, n => `plan r${n}`],
+  [/^review\/round-(\d+)\//, n => `code r${n}`],
+  [/^tasks-review\/round-(\d+)\//, n => `tasks r${n}`],
+  [/^run-(\d+)\//, n => `run ${n}`],
+  [/^blind\/early-(?:triage-)?(\d+)\.md$/, n => `early blind ${n}`],
+  [/^blind\/(?:blind|triage|a11y|security)-(\d+)\.md$/, n => `blind ${n}`],
+  [/^(?:research\/(\d+)(?:-facts)?|review\/(\d+)-feasibility)\.md$/, n => `ticket ${n}`],
+]
+
+// The stage and round a report path names, such as `plan r2`, `code r1`, `spec`, `blind 1` or `ticket 03`; '' for a
+// path that names none (plan.md, review/builder.md) and for ''.
+export function whereOf(reportPath: string): string {
+  const rest = reportPath.split('/').slice(2).join('/')
+  for (const [pattern, words] of WHERE) {
+    const m = pattern.exec(rest)
+    if (m) return words(m.slice(1).find(g => g !== undefined) ?? '')
+  }
+  return ''
+}
+
+// Row heads, each one that repeats followed by ` · #<n>`, its place among the repeats: so no two rows read the same.
+export function headsOf(heads: string[]): string[] {
+  const seen: Record<string, number> = {}
+  return heads.map(head => {
+    if (heads.indexOf(head) === heads.lastIndexOf(head)) return head
+    seen[head] = (seen[head] ?? 0) + 1
+    return `${head} · #${seen[head]}`
+  })
 }
 
 // The lens a prompt's `Lens:` gives: its first backticked word, else its text up to a `.` or the line's end. Masked,

@@ -21,7 +21,7 @@ import type { EngineInterface, Register, Timer, TurnStepResult } from 'claude-co
 import type { Blind, ChangedFile, Check, FileList, Findings, FindingsView, MapReview, MapTask, MapTaskRun, MapTicket, MapView, Now, OtherTask, PlanNote, PlanView, PullRequest, QuorumAgent, Review, Reviewer, Round, RoundKept, RunMarker, Section, SkillRecord, Snapshot, Stage } from '../../types'
 import {
   GLYPH, ROLE_LABEL, STAGES, branchFromHead, isStaleProof, packedRef, checksNoteFromLog, isPrStage, isReportedPass, parsePr, prDetail, prFromUrl, prNext, count, countFindings, countRequirements, evalRows, expectedProof, isHookActive, joinChecks, parseSpec, requirementState, list, nextStep, parseBlind,
-  parseFrontmatter, parseProof, reviewer, roleOf, roundReviewers, scalar, slugFromHead, spendOf, modelMismatches, choiceLabel, isFinished, countPlanSteps, parsePlanSteps, stageFor, tokenCount,
+  parseFrontmatter, parseProof, reviewer, roleOf, roundReviewers, withRunning, scalar, slugFromHead, spendOf, modelMismatches, choiceLabel, isFinished, countPlanSteps, parsePlanSteps, stageFor, tokenCount,
   openByDefault, problemsOf, splitTicket, ago, isReviewId, isReviewRunning, latestRun, liveReview, shortRange, plural, voterNext, parseFileList, stepProgress, buildingStep, editPath, absPath, unmetNote, unmetNow, unmetWords, checksRow, blindSummary, whoseMove, isStuck,
   sessionsNote, railMarks, railOf, currentStage, FAILING_NEXT,
 } from './task'
@@ -37,7 +37,7 @@ import { mask } from './mask'
 import { COMMAND_SKILLS, normalizeSkill, requestArgs, toolWords, typedCommand } from './skill'
 import { badgeFor, isApproveWait, nextOf } from './badge'
 import type { Badge } from './badge'
-import { LOG_CALLS, QUIET_MS, READS_MAX, REVIEWER_TYPES, callOf, lensOf, modelWord, readsOf, reportPathOf, secs } from './agents'
+import { LOG_CALLS, QUIET_MS, READS_MAX, REVIEWER_TYPES, callOf, headsOf, lensOf, modelWord, readsOf, reportPathOf, secs, whereOf } from './agents'
 // The set's pane ids. PLAN_PANE: the plan of a PLANNING or BUILDING task. It changes only .tasks/<slug>/plan-notes.md,
 // on a note's submit, while the task is PLANNING.
 import { AGENTS_PANE, FILES_PANE, PLAN_PANE, QUORUM_PANE as PANE, TAB_ORDER, TAB_TITLE, dueTabs, reopenAfter, reopenTabs, unaskedTabs } from './tabs'
@@ -756,6 +756,22 @@ const roundText = (r: Round) => `r${r.n} ${r.findings === null ? 'reviewing' : r
 const roundWords = (r: Round) => `round ${r.n}: ${r.findings === null ? (r.candidates === null ? 'reviewing' : 'voting')
   : markWords({ important: r.findings.important, nit: 0, preExisting: 0 })}`
 
+// Each recorded agent's row head, by id: its role's label, the lens its prompt gives, and the stage and round its
+// report path names (whereOf), with a repeated head told apart by its place among the repeats (headsOf).
+function agentHeads(crew: QuorumAgent[]): Map<string, string> {
+  const heads = headsOf(crew.map(a => [ROLE_LABEL[a.role] ?? a.type, a.lens, whereOf(a.reportPath)].filter(Boolean).join(' · ')))
+  return new Map(crew.map((a, i) => [a.id, heads[i] ?? a.type]))
+}
+
+// The roles of the recorded agents still running.
+const runningRoles = (crew: QuorumAgent[]) => crew.filter(a => a.endedAt === null).map(a => a.role)
+// A plan or code round's Now, from round 1 on, with the conditional reviewers that run joined to its roster
+// (withRunning); any other Now as it is.
+const nowWith = (now: Now, running: string[]): Now =>
+  ((now.kind === 'plan' || now.kind === 'review') && now.round > 0 ? { ...now, reviewers: withRunning(now.kind, now.reviewers, running) } : now)
+// A standalone review with the conditional reviewers that run joined to its roster, once its run has started.
+const reviewWith = (r: Review, running: string[]): Review => (r.run > 0 ? { ...r, reviewers: withRunning('standalone', r.reviewers, running) } : r)
+
 // How many of the round's reviewers have replied, for the band and the pane.
 function reviewerProgress(now: Now): string {
   if (now.kind !== 'plan' && now.kind !== 'review' && now.kind !== 'spec') return ''
@@ -935,11 +951,15 @@ async function isRecorded($: EngineInterface, id: string): Promise<boolean> {
   }
 }
 
-// A recorded agent's step starts: its current call has ended. One agents write; a failure leaves the atom as it was.
+// A recorded agent's step starts: its current call has ended. An agent marked ended runs again, as after a stop
+// save-report.sh blocked (its turn ended, and it goes on): it reads as running, its outcome is read again at its next
+// end, and the clock ticks. One agents write; a failure leaves the atom as it was.
 async function endCall($: EngineInterface, id: string) {
   try {
     const now = await $.clock.now()
-    await update($, agents, all => all.map(a => (a.id === id ? { ...a, callSince: null, stepAt: now } : a)))
+    const all = await update($, agents, list => list.map(a => (a.id === id ? { ...a, callSince: null, stepAt: now, ...(a.endedAt === null ? {} : { endedAt: null, outcome: null }) } : a)))
+    doneIds.delete(id)
+    keepTicking($, all)
   } catch {
     // The dashboard only watches: the call stays current until the step's end writes.
   }
@@ -1768,7 +1788,10 @@ export const register: Register = (on, options) => {
   // run the problem gives way first, and `run stopped` and Next stay whole.
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const t = await read($, task)
-    const r = liveReview(await read($, reviews))
+    // A running reviewer that hasn't replied yet counts in its round (nowWith, reviewWith).
+    const running = runningRoles(await read($, agents))
+    const live = liveReview(await read($, reviews))
+    const r = live && reviewWith(live, running)
     const m = await read($, map)
     if ((!t && !r && !m?.isSession) || e.props.hasSurvey) return next(e)
     const { Box, Button, Text } = $.ui.resolve(e)
@@ -1811,7 +1834,7 @@ export const register: Register = (on, options) => {
     const now = await badgeNow($, t, known)
     const { stages: rail, label: currentLabel } = now.rail
     const problems = problemsOf(t)
-    const progress = [reviewerProgress(t.now), checkProgress(t.checks, t.proof !== null, t.isProofStale)].filter(Boolean).join(' · ')
+    const progress = [reviewerProgress(nowWith(t.now, running)), checkProgress(t.checks, t.proof !== null, t.isProofStale)].filter(Boolean).join(' · ')
     // The recorded change's file count, once the build has a base (the Task card's footprint line).
     const fp = t.files ? footprint(t.files, t.rounds, t.head, awaitingOf(t.codeView, t.rereview)) : null
     // Each item's text as drawn, '' for one not on show at this width.
@@ -2211,11 +2234,12 @@ export const register: Register = (on, options) => {
       const lines = wrap(`answer: ${answer}`, W - 4, W - 4)
       return lines.length <= 4 ? lines : [...lines.slice(0, 3), cutEnd(`${lines[3]}…`, W - 4)]
     }
+    const heads = agentHeads(crew)
     const row = (a: QuorumAgent) => {
       const key = `agent:${a.id}`
       const isRunning = a.endedAt === null
       const isOpen = folds[key] === true
-      const head = `${ROLE_LABEL[a.role] ?? a.type}${a.lens ? ` · ${a.lens}` : ''}`
+      const head = heads.get(a.id) ?? a.type
       const calls = plural(a.callCount, 'call')
       // The current call: the last one asked, while the agent runs and no step has started since.
       const current = isRunning && a.callSince !== null ? a.calls.at(-1) : undefined
@@ -2258,11 +2282,14 @@ export const register: Register = (on, options) => {
     const rv = liveReview(all)
     const past = all.filter(r => r !== rv)
     const crew = await read($, agents)
+    // A running reviewer that hasn't replied yet is in its round's roster (nowWith, reviewWith).
+    const running = runningRoles(crew)
     const folds = await read($, sections)
     const m = await read($, map)
     const ms = await read($, mapStates)
     const tab = await read($, planTab)
-    // The panes the engine lists, for the Plan button's open (openTabs); the Files pane has no such button.
+    // The panes the engine lists, for the Plan button's open and the summary lines' (openTabs); the Files pane has no
+    // such button.
     const listed = pane === 'quorum' ? (await $.ui.panes().catch(() => [])).map(p => p.id) : []
     await read($, clock) // redraw on each tick
     const clockNow = await $.clock.now()
@@ -2517,6 +2544,7 @@ export const register: Register = (on, options) => {
     const reviewCard = rv && (() => {
       const builder = crew.findLast(a => a.role === 'builder')
       const important = rv.survivors?.important ?? 0
+      const roster = reviewWith(rv, running).reviewers
       return (
         <Box key="review" borderStyle="round" borderColor="claude" flexDirection="column" paddingX={1}>
           <Text wrap="truncate-end">
@@ -2528,8 +2556,8 @@ export const register: Register = (on, options) => {
           </Text>
           {rv.run === 0 ? <Text dimColor>Picking the reviewers</Text> : (
             <Box flexDirection="column">
-              <Text dimColor>reviewers {rv.reviewers.filter(r => r.findings !== null).length}/{rv.reviewers.length} replied</Text>
-              {rv.reviewers.map(r => reviewerLine(r))}
+              <Text dimColor>reviewers {roster.filter(r => r.findings !== null).length}/{roster.length} replied</Text>
+              {roster.map(r => reviewerLine(r))}
               {voterLine('standalone', rv.survivors, rv.run, 0, rv.status, 0)}
               {rv.status === 'FIXING'
                 ? line('builder', builder?.endedAt === null ? 'running' : builder ? 'done' : 'waiting', 'Builder',
@@ -2648,13 +2676,28 @@ export const register: Register = (on, options) => {
     const footprintOf = (task: Snapshot) => (task.files ? footprint(task.files, task.rounds, task.head, awaitingOf(task.codeView, task.rereview)) : null)
     // Under the Now card, a line per tab that took a part of it: `Agents tab` with how many recorded agents run and
     // how many are done, and, with a task on show, `Files tab` with its change's files and open IMPORTANT findings.
-    // The tab names are drawn, bold; each summary is cut by cells to the pane's body.
+    // The tab names are drawn bold, each a plain button that opens its tab with focus (openTabs, before any await) and
+    // forgets its hand close, as the Dashboard button does; a tab the engine doesn't list starts its summary with
+    // `closed, press to reopen`, so the way back is in the pane. Each summary is cut by cells to the pane's body.
     const bodyWidth = e.props.bodyColumns ?? 50
-    const summaryLine = (key: string, tab: string, text: string) => (
-      <Box key={key}>
-        <Text><Text bold>{tab}</Text><Text>  </Text><Text>{cutEnd(text, bodyWidth - cellWidth(tab) - 2)}</Text></Text>
-      </Box>
-    )
+    const openTab = (id: string) => {
+      const opening = openTabs($, [id], t?.slug ?? '', true, listed)
+      void opening.then(() => forgetClosed($, [id], true)).then(() => redraw($))
+    }
+    const summaryLine = (key: string, id: string, text: string) => {
+      const tab = `${TAB_TITLE[id] ?? id} tab`
+      const isClosed = !listed.includes(id)
+      const summary = isClosed ? `closed, press to reopen · ${text}` : text
+      return (
+        <Box key={key} flexDirection="row">
+          <Button key={`open-${id}`} plain hover={{ color: 'claude' }} label={isClosed ? `${tab}, closed, press to reopen` : `${tab}, press to show it`} onPress={() => openTab(id)}>
+            <Text bold>{tab}</Text>
+          </Button>
+          <Text>  </Text>
+          <Text>{cutEnd(summary, bodyWidth - cellWidth(tab) - 2)}</Text>
+        </Box>
+      )
+    }
     const summaryLines = (task: Snapshot | null) => {
       const runs = crew.filter(a => a.endedAt === null).length
       const fp = task ? footprintOf(task) : null
@@ -2663,8 +2706,8 @@ export const register: Register = (on, options) => {
           : `${plural(fp.files, 'file')} · ${fp.important} important open${fp.awaiting > 0 ? ` · ${fp.awaiting} awaiting re-review` : ''}`
       return (
         <Box key="summary" flexDirection="column">
-          {summaryLine('summary:agents', 'Agents tab', crew.length === 0 ? 'none has run yet' : `${runs} running · ${crew.length - runs} done`)}
-          {task ? summaryLine('summary:files', 'Files tab', changed) : null}
+          {summaryLine('summary:agents', AGENTS_PANE, crew.length === 0 ? 'none has run yet' : `${runs} running · ${crew.length - runs} done`)}
+          {task ? summaryLine('summary:files', FILES_PANE, changed) : null}
         </Box>
       )
     }
@@ -2697,7 +2740,8 @@ export const register: Register = (on, options) => {
           if (!tk) return { title: 'between tickets', body: [{ text: `${m.tickets.filter(x => isFrontier(x, m.tickets)).length} ready` }] }
           const title = tk.type === 'grilling' ? `◆ waiting for you · answer ${glue(`ticket ${tk.n}`)}`
             : tk.type === 'prototype' ? `◆ waiting for you · pick a variant for ${glue(`ticket ${tk.n}`)}` : `${glue(`ticket ${tk.n}`)} · ${tk.type}`
-          const agentLines = crew.filter(a => a.endedAt === null).map(a => ({ node: line(a.role, 'running', ROLE_LABEL[a.role] ?? a.role, `running ${seconds(a, clockNow)}`) }))
+          const heads = agentHeads(crew)
+          const agentLines = crew.filter(a => a.endedAt === null).map(a => ({ node: line(a.id, 'running', heads.get(a.id) ?? a.role, `running ${seconds(a, clockNow)}`) }))
           return { title, body: [{ text: tk.title, isPlain: true as const }, { text: tk.question }, ...agentLines].filter(l => !('text' in l) || l.text !== '') }
         }
         const review = m.review
@@ -2705,7 +2749,7 @@ export const register: Register = (on, options) => {
           if (!review?.exists) return { title: 'hand off · writing the task breakdown', body: [] }
           return {
             title: 'hand off · reviewing the task breakdown',
-            body: [...review.reviewers.map(r => ({ node: reviewerLine(r) })), { node: voterLine('breakdown', review.survivors, review.round, 0, '', 0) }],
+            body: [...withRunning('breakdown', review.reviewers, running).map(r => ({ node: reviewerLine(r) })), { node: voterLine('breakdown', review.survivors, review.round, 0, '', 0) }],
           }
         }
         const ready = readyTasks(m, ms).map(x => ({ text: `ready: task ${x.n} ${x.request}` }))
@@ -2845,7 +2889,7 @@ export const register: Register = (on, options) => {
     }
     const known = prOf(t, await read($, pr))
     const { stages: rail, label: railLabel, isFailing } = railFor(t, known, crew.some(a => a.endedAt === null))
-    const n = t.now
+    const n = nowWith(t.now, running)
     const spec = t.spec
     // The recorded change as the tree joins it: `rows` of it, against the plan's steps. Null without a list.
     const changeOf = (rows: ChangedFile[], rereview: string[]): TreeChange | null =>

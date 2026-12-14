@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { callOf, lensOf, modelWord, readsOf, reportPathOf, secs } from '../../hooks/dashboard/agents'
+import { callOf, headsOf, lensOf, modelWord, readsOf, reportPathOf, secs, whereOf } from '../../hooks/dashboard/agents'
 import { MASKED } from '../../hooks/dashboard/mask'
 
 // A token shaped like a GitHub one is assembled at run time, so this file holds none for a secret scan.
@@ -27,6 +27,42 @@ test('the report path rule keeps only the paths report_path_ok keeps', () => {
     { prompt: 'See the Report file: .tasks/a/b.md line', out: '' },
   ]
   for (const row of rows) expect({ prompt: row.prompt, out: reportPathOf(row.prompt) }).toEqual(row)
+})
+
+test("a report path names the stage and round its agent's work belongs to", () => {
+  // The paths are the stages' `Report file:` lines (skills/*/steps.md, skills/map/SKILL.md), filled in.
+  const rows: { path: string; out: string }[] = [
+    { path: '.tasks/export-csv/spec-review/feasibility.md', out: 'spec' },
+    { path: '.tasks/export-csv/plan-review/round-2/logic.md', out: 'plan r2' },
+    { path: '.tasks/export-csv/plan-review/round-1/votes.md', out: 'plan r1' },
+    { path: '.tasks/export-csv/review/round-1/tests.md', out: 'code r1' },
+    { path: '.tasks/export-csv/review/round-3/disputes.md', out: 'code r3' },
+    { path: '.tasks/map-csv/tasks-review/round-1/architecture.md', out: 'tasks r1' },
+    { path: '.tasks/review-pr-12/run-2/logic.md', out: 'run 2' },
+    { path: '.tasks/export-csv/blind/early-2.md', out: 'early blind 2' },
+    { path: '.tasks/export-csv/blind/early-triage-2.md', out: 'early blind 2' },
+    { path: '.tasks/export-csv/blind/blind-1.md', out: 'blind 1' },
+    { path: '.tasks/export-csv/blind/triage-1.md', out: 'blind 1' },
+    { path: '.tasks/export-csv/blind/a11y-1.md', out: 'blind 1' },
+    { path: '.tasks/map-csv/research/03.md', out: 'ticket 03' },
+    { path: '.tasks/map-csv/research/03-facts.md', out: 'ticket 03' },
+    { path: '.tasks/map-csv/review/03-feasibility.md', out: 'ticket 03' },
+    // No stage or round in the path.
+    { path: '.tasks/export-csv/plan.md', out: '' },
+    { path: '.tasks/export-csv/review/builder.md', out: '' },
+    { path: '', out: '' },
+  ]
+  for (const row of rows) expect({ path: row.path, out: whereOf(row.path) }).toEqual(row)
+})
+
+test('repeated row heads get their place among the repeats', () => {
+  const rows: { heads: string[]; out: string[] }[] = [
+    { heads: ['planner', 'Logic · plan r1', 'planner', 'Logic · code r1'], out: ['planner · #1', 'Logic · plan r1', 'planner · #2', 'Logic · code r1'] },
+    { heads: ['a', 'b', 'a', 'a'], out: ['a · #1', 'b', 'a · #2', 'a · #3'] },
+    { heads: ['a', 'b'], out: ['a', 'b'] },
+    { heads: [], out: [] },
+  ]
+  for (const row of rows) expect({ heads: row.heads, out: headsOf(row.heads) }).toEqual(row)
 })
 
 test("a prompt's lens is its Lens word", () => {

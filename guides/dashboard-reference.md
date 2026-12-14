@@ -112,6 +112,12 @@ BUILDING; the other three are due always.
   refresh reads again, so a report saved after the agent ended shows at the next refresh.
 - **The time** of a current call counts from the end of the step that asked for it. The call ends at the agent's next
   step, at the end of its turn, or when the dashboard marks it ended. An ended agent shows no `▸` line and no quiet.
+- **Running again:** an agent whose turn ended and that makes another request, as after `save-report.sh` blocks its
+  stop, reads as running again, and its outcome is read again at its next end.
+- **Stage and round** come from the report path: `spec-review/` reads `spec`, `plan-review/round-N/` `plan rN`,
+  `review/round-N/` `code rN`, `tasks-review/round-N/` `tasks rN`, `run-N/` `run N`, `blind/early-N.md` and
+  `blind/early-triage-N.md` `early blind N`, `blind/<kind>-N.md` `blind N`, and a map's `research/NN.md`,
+  `research/NN-facts.md` and `review/NN-feasibility.md` `ticket NN`. Other paths, such as `plan.md`, give none.
 - **Width:** no line is wider than the tab's body; a call's argument is cut by cells to fit, at 38 columns too.
 - **The answer** under an unfolded log is wrapped and cut after 4 lines. A step with no text keeps the last answer.
 - **Reviewers' reads:** for each reviewer, the dashboard also notes the files its calls tried to read, up to 200.

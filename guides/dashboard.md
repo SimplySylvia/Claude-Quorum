@@ -43,8 +43,8 @@ in a wide fullscreen terminal, and sits above the prompt otherwise.
 | Files | The task's file tree. See [The file tree](#the-file-tree) |
 
 - **The tabs open by themselves** when a session starts and at each `/quorum:*` command, without taking the keyboard.
-- **A tab you close by hand stays closed** until `/quorum-dashboard` or the **Dashboard** button reopens it, or a new
-  session starts. Once you close the Quorum tab, no tab opens by itself until then.
+- **A tab you close by hand stays closed** until `/quorum-dashboard`, the **Dashboard** button or its line under the
+  Now card reopens it, or a new session starts. Once you close the Quorum tab, no tab opens by itself until then.
 - **`/quorum-dashboard`** opens the missing tabs, or closes every tab when all are up. The **Dashboard** button opens
   the missing tabs too, and never closes one.
 - **Closing the Quorum tab** (its `✕` or ctrl+x x) closes the other three, but Plan stays while the plan question is
@@ -88,10 +88,12 @@ From `CONVERGED` on, a requirement a current proof leaves unmet shows as `!` on 
 ### The Now card
 
 What the current stage is doing: each reviewer's progress and findings, the voter's verdict, the next step, and the
-plan's steps. Its border is green once the task is `MERGED`, amber when it's your move, and red when the task is
+plan's steps. A reviewer that runs only on some tasks (docs, tests, accessibility, security) joins the round's list
+and its `reviewers 1/5` count as soon as it runs, before it replies. Its border is green once the task is `MERGED`, amber when it's your move, and red when the task is
 stuck. While a question is open in the chat, it's amber, and its title starts `Now · question open`.
 
-Under it, a line names each of the other tabs:
+Under it, a line names each of the other tabs. Press the tab's name to show that tab, or to reopen it when you closed
+it; a closed tab's line starts `closed, press to reopen`.
 
 | Line | Reads |
 |---|---|
@@ -190,7 +192,7 @@ One row per Quorum agent this session started, the last 30, newest last. With no
 
 | Line | Shows |
 |---|---|
-| Head | `●` running or `✓` done, the agent's role (a reviewer's from its prompt's `Persona:`), and, after `·`, the lens a prompt's `Lens:` line gives |
+| Head | `●` running or `✓` done, the agent's role (a reviewer's from its prompt's `Persona:`), and, after `·`, the lens a prompt's `Lens:` line gives and the stage and round its report belongs to, such as `plan r2`, `code r1`, `spec` or `blind 1`. A head that would still repeat ends `· #2` |
 | Facts | Its model, time, tokens and calls, such as `sonnet · 42s · 18k tok · 7 calls` |
 | Current call | While it runs, `▸ <tool> <argument>`, with its 2 calls before that, dim, under it |
 | Time | `running 4s`, counted from the end of the step that asked for the call |
