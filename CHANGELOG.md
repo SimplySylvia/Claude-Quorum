@@ -4,6 +4,18 @@ All notable changes to this plugin. Versions match `version` in `.claude-plugin/
 installed copy, run `claude plugin marketplace update quorum`, then `claude plugin update quorum@quorum`, and restart
 Claude Code.
 
+## 0.18.1 (2026-12-14)
+
+`/quorum:run` now moves a finished build of a small plan on to review, where before it could loop back to the build.
+No action needed.
+
+### Fixed
+
+- **`/quorum:run` no longer sends a finished build of a 1-3 step plan back to `build`.** One builder builds a plan
+  that small in a single pass, and the run now moves it on to `simplify-diff` and review, where before it could go
+  back to `build` until the run's 12-stage limit. See [What runs after the
+  build](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.18.1/guides/running-a-task.md#what-runs-after-the-build).
+
 ## 0.18.0 (2026-12-14)
 
 Finding a map's next task is fast again, and the secret guard no longer blocks varlock's committed `.env.schema`.
