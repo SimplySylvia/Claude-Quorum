@@ -14414,6 +14414,24 @@ test('the dashboard opens its tabs in the order Quorum, Plan, Agents, Files', { 
   expect(seen.up).toEqual(SET_IDS)
   expect(seen.panes.slice(from)).toEqual([{ id: PLAN_ID, title: 'Plan', focus: true }, ...opensOf(['quorum-agents', 'quorum-files'], false)])
 
+  // (d) The press reopens Agents and Files before it awaits their closes: the engine holds an open made after a
+  // press's first await undrawn below 110 columns, with no tab (live-check.md). Closes that land after their reopens
+  // are made good once they have: the tabs open again behind Plan.
+  await closeByHand($, PLAN_ID)
+  from = seen.panes.length
+  const pane = await $.ui.mount(ON_TERMINAL)
+  seen.closesHeld = true
+  const pressed = pane.press({ key: 'plan-open' })
+  await settle()
+  expect(seen.panes.slice(from).map(p => p.id)).toEqual([PLAN_ID, 'quorum-agents', 'quorum-files'])
+  seen.closesHeld = false
+  seen.releaseCloses()
+  await pressed
+  await pane.unmount()
+  await settle()
+  await settle()
+  expect(seen.up).toEqual(SET_IDS)
+
   // No other pane id is ever opened.
   expect(seen.panes.filter(p => !SET_IDS.includes(p.id))).toEqual([])
 })
@@ -14465,6 +14483,7 @@ test('unasked opens skip a tab closed by hand', { plugins: [closer] }, async ($,
 })
 
 test('the command and the Dashboard button reopen missing tabs', { plugins: [closer] }, async ($, on) => {
+  const written = planTabWrites(on)
   const held = heldQuestions(on)
   on('skill.prompt', (_, e) => ({ text: e.text }))
   const files: Record<string, string> = repo('IN_REVIEW')
@@ -14546,6 +14565,15 @@ test('the command and the Dashboard button reopen missing tabs', { plugins: [clo
   await $.command.run(DASHBOARD_COMMAND)
   await settle()
   expect(seen.up).toEqual(SET_IDS)
+
+  // (e) The same, with Plan's close and open refused: Plan stays up, first, and its mark still reads up.
+  await closeByHand($, 'quorum-dashboard')
+  seen.refused = [PLAN_ID]
+  await $.command.run(DASHBOARD_COMMAND)
+  await settle()
+  seen.refused = []
+  expect(seen.up).toEqual([PLAN_ID, 'quorum-dashboard', 'quorum-agents', 'quorum-files'])
+  expect(written.last()?.value?.isUp).toBe(true)
   held.answer()
   await asked
 })

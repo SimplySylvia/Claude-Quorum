@@ -1317,23 +1317,34 @@ async function shutPlan($: EngineInterface): Promise<void> {
 // Open the set's tabs `ids` (in set order) for task `slug`, Plan through openPlan, with focus on the first only when
 // `isFocusFirst`. `listed`: the ids the engine lists. An open of a tab not listed puts it last in the tab row, so the
 // listed tabs after the first such one (reopenAfter) close and reopen behind it, in set order and with no focus.
-// Those closes are the dashboard's own, so its `ui.close` hooks set no hand-close mark for them. The closes and every
-// open before the first reopened tab are called before any await, so a press's own opens are the person's; the
-// reopened tabs open once their closes have settled, so a close never lands after its tab's reopen. Resolves once all
-// have settled; never throws.
-async function openTabs($: EngineInterface, ids: string[], slug: string, isFocusFirst: boolean, listed: string[]): Promise<void> {
+// Those closes are the dashboard's own, so its `ui.close` hooks set no hand-close mark for them. The closes and all
+// the opens are called before any await: the engine counts only a press's opens before its first await as the
+// person's, and holds a later one undrawn below 110 columns, with no tab (live-check.md). Once all have settled, the
+// Plan `isUp` mark, which its close cleared, is set from the pane list, and the reopened tabs whose close landed after
+// their reopen (the test kit's engine does that) are opened again, once (`isRetry`): that time the reopened tabs wait
+// for their closes. Resolves once all have settled; never throws.
+async function openTabs($: EngineInterface, ids: string[], slug: string, isFocusFirst: boolean, listed: string[], isRetry = false): Promise<void> {
   const calls: Promise<unknown>[] = []
   const openOne = (id: string, focus: boolean) => (id === PLAN_PANE ? openPlan($, slug, focus) : $.ui.open({ id, title: TAB_TITLE[id] ?? id, ...(focus ? { focus } : {}) }))
   try {
     const again = reopenAfter(ids, listed)
     const closes = again.map(id => (id === PLAN_PANE ? shutPlan($) : $.ui.close({ id })))
     const opens = TAB_ORDER.filter(id => ids.includes(id) || again.includes(id))
-    const firstAgain = opens.findIndex(id => again.includes(id))
+    const firstAgain = isRetry ? opens.findIndex(id => again.includes(id)) : -1
     const now = firstAgain < 0 ? opens : opens.slice(0, firstAgain)
     now.forEach((id, i) => calls.push(openOne(id, isFocusFirst && i === 0)))
     if (firstAgain >= 0) {
       await Promise.allSettled(closes)
       for (const id of opens.slice(firstAgain)) calls.push(openOne(id, false))
+    } else if (again.length > 0) {
+      await Promise.allSettled([...closes, ...calls])
+      const panes = await $.ui.panes()
+      const lost = again.filter(id => !panes.some(p => p.id === id))
+      if (again.includes(PLAN_PANE) && !lost.includes(PLAN_PANE)) {
+        const isPlaced = panes.some(p => p.id === PLAN_PANE && p.isPlaced)
+        await update($, planTab, p => (p === null ? p : { ...p, isUp: isPlaced }))
+      }
+      if (lost.length > 0) calls.push(openTabs($, lost, slug, false, panes.map(p => p.id), true))
     }
   } catch {
     // The dashboard only watches: the command and the Dashboard button stay the way in.
