@@ -14807,6 +14807,25 @@ test("the Quorum tab's Agents and Files lines say a closed tab is closed and reo
   expect(seen.panes.slice(from).map(p => p.id)).toContain('quorum-agents')
 })
 
+test("the Quorum tab's Agents and Files lines offer a reopen for a tab held undrawn", { plugins: [closer] }, async ($, on) => {
+  const files: Record<string, string> = repo('IN_REVIEW')
+  const seen = world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await settle()
+  const line = async (key: string) => look($, p => boxText(p, key))
+  // The engine lists Agents and Files but holds them undrawn, with no tab (live-check.md): each line reads closed and
+  // its tab name is the button that opens it.
+  seen.unplaced = ['quorum-agents', 'quorum-files']
+  expect(await line('summary:agents')).toMatch(/^Agents tab {2}closed, press to reopen · /)
+  expect(await line('summary:files')).toMatch(/^Files tab {2}closed, press to reopen · /)
+  expect(await look($, p => p.find({ type: 'Button', key: 'open-quorum-agents' }))).toBeDefined()
+  const from = seen.panes.length
+  await pressOn($, 'open-quorum-agents')
+  await settle()
+  expect(seen.panes.slice(from)[0]).toEqual(opensOf(['quorum-agents'], true)[0])
+  expect(await line('summary:agents')).toBe('Agents tab  none has run yet')
+})
+
 test('closing Quorum closes the other tabs, and Plan only without a plan question', { plugins: [closer] }, async ($, on) => {
   const written = planTabWrites(on)
   const held = heldQuestions(on)

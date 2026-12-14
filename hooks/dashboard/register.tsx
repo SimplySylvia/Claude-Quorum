@@ -2289,9 +2289,11 @@ export const register: Register = (on, options) => {
     const m = await read($, map)
     const ms = await read($, mapStates)
     const tab = await read($, planTab)
-    // The panes the engine lists, for the Plan button's open and the summary lines' (openTabs); the Files pane has no
-    // such button.
-    const listed = pane === 'quorum' ? (await $.ui.panes().catch(() => [])).map(p => p.id) : []
+    // The panes the engine lists, for the Plan button's open and the summary lines' (openTabs), and the ones of them
+    // that are up (upOf), for the summary lines; the Files pane has no such button.
+    const panes = pane === 'quorum' ? await $.ui.panes().catch(() => []) : []
+    const listed = panes.map(p => p.id)
+    const up = upOf(panes)
     await read($, clock) // redraw on each tick
     const clockNow = await $.clock.now()
 
@@ -2677,11 +2679,11 @@ export const register: Register = (on, options) => {
     const footprintOf = (task: Snapshot) => (task.files ? footprint(task.files, task.rounds, task.head, awaitingOf(task.codeView, task.rereview)) : null)
     // Under the Now card, a line per tab that took a part of it: `Agents tab` with how many recorded agents run and
     // how many are done, and, with a task on show, `Files tab` with its change's files and open IMPORTANT findings.
-    // The tab names are drawn bold. A tab the engine doesn't list starts its summary with `closed, press to reopen`, and
-    // its name is a plain button that opens it with focus (openTabs, before any await) and forgets its hand close, as
-    // the Dashboard button does, so the way back is in the pane. A tab that is up gets no button: the engine refuses
-    // the focus of an open pressed in a pane, so a press could not show it. Each summary is cut by cells to the pane's
-    // body.
+    // The tab names are drawn bold. A tab that isn't up (upOf: a listed pane held undrawn has no tab) starts its
+    // summary with `closed, press to reopen`, and its name is a plain button that opens it with focus (openTabs, before
+    // any await) and forgets its hand close, as the Dashboard button does, so the way back is in the pane. A tab that
+    // is up gets no button: the engine refuses the focus of an open pressed in a pane, so a press could not show it.
+    // Each summary is cut by cells to the pane's body.
     const bodyWidth = e.props.bodyColumns ?? 50
     const openTab = (id: string) => {
       const opening = openTabs($, [id], t?.slug ?? '', true, listed)
@@ -2689,7 +2691,7 @@ export const register: Register = (on, options) => {
     }
     const summaryLine = (key: string, id: string, text: string) => {
       const tab = `${TAB_TITLE[id] ?? id} tab`
-      const isClosed = !listed.includes(id)
+      const isClosed = !up.includes(id)
       const summary = isClosed ? `closed, press to reopen · ${text}` : text
       return (
         <Box key={key} flexDirection="row">
