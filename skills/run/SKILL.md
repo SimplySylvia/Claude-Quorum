@@ -5,12 +5,12 @@ description: >-
   default branch, draft a PR, or stop), stopping only where you must decide (the tier, the models, docs, the
   requirements drawn from a ticket, mockup sign-off, plan approval, a halt, the human review, and the end gate).
   Starts a new task from a request, or the next ready task of a cleared /quorum:map with --map, or continues the
-  active one from wherever it stopped. With --fast, a LOW task takes the fast path: a short spec, a build, one
-  reviewer, and the proof, with no plan round. Follows the same steps as each stage command, keeps every gate and
-  check, never pushes, opens or merges a PR, and merges into the local default branch only when the user chooses it
-  at the end gate.
+  active one, or the task you name by its slug, from wherever it stopped. With --fast, a LOW task takes the fast
+  path: a short spec, a build, one reviewer, and the proof, with no plan round. Follows the same steps as each stage
+  command, keeps every gate and check, never pushes, opens or merges a PR, and merges into the local default branch
+  only when the user chooses it at the end gate.
 disable-model-invocation: true
-argument-hint: "[<what to build> | --map <map> | --from-ticket <ref>] [--bug] [--deep-research [quick|standard|deep]] [--fast] [--worktree] [--switch-anyway] [--until spec|plan|build|review|blind|pr] [--yes] [--research | --no-research] [--models]"
+argument-hint: "[<what to build> | <slug> | --map <map> | --from-ticket <ref>] [--bug] [--deep-research [quick|standard|deep]] [--fast] [--worktree] [--switch-anyway] [--until spec|plan|build|review|blind|pr] [--yes] [--research | --no-research] [--models]"
 ---
 
 # Run the pipeline
@@ -38,7 +38,8 @@ The stage steps use these. A setting that still reads as `${user_config…}` was
 - `<open_plan_page>`: ${user_config.open_plan_page} (default `true`)
 - `<arguments>`: what this skill passes to each stage (the **Arguments** column below), not its own.
 
-This run's own arguments: `$ARGUMENTS`. They hold an optional request (what to build), and these flags:
+This run's own arguments: `$ARGUMENTS`. They hold an optional request (what to build), which may instead be an
+existing task's slug, which continues that task (section 1, **A task's slug**), and these flags:
 `--until <stage>`, `--yes` (only when the user typed it), `--research` or `--no-research`, `--models`, `--fast`,
 `--worktree`, `--switch-anyway` (only when the user typed it), `--bug`, `--deep-research [quick|standard|deep]`,
 `--map <map>`, and `--from-ticket <ref>`.
@@ -88,9 +89,43 @@ run starts a new task; for a MEDIUM or HIGH task, or with `--from-ticket`, it's 
   in one line (`Marked MERGED: a b`). On exit 3, show its stderr line. On any other non-zero exit, or when the call is
   cut off, show what it printed: the slugs printed so far are `MERGED`, and the next sweep checks the rest. Go on in
   every case.
-- **A request and an active task** (a request, or `--from-ticket <ref>`, and `quorum-active-task` prints a slug
-  whose status isn't `READY`, `AWAITING-HUMAN`, `HALTED`, or `MERGED`): ask whether to continue that task or start
-  the new one (AskUserQuestion where it's offered, worded as `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md`
+- **A task's slug.** Let `<main>` be `quorum-active-task --main`. The request continues an existing task, not a new
+  one, when all three hold, checked in this order:
+  1. The request is exactly one word that matches `^[a-z0-9][a-z0-9.-]*$`. Check the match first, and build no path
+     from the word before it.
+  2. `<main>/.tasks/<word>/state.md` exists. `<main>` holds every task's folder, so a session in a task's worktree
+     finds them too.
+  3. `quorum-state --task <word> --root <main> get kind` doesn't print `review` (a standalone review's folder isn't
+     a task to continue).
+
+  A one-word request that names an existing task continues it, even when the user meant a new request with the same
+  word. A word that names no task stays a request for a new task. For a slug:
+  - With `--map` or `--from-ticket`, say the slug can't be combined with them, run
+    `quorum-run leave ${CLAUDE_SESSION_ID}`, and stop. This stop prints no resume card.
+  - Otherwise run `quorum-active-task --set <slug>`, then `quorum-active-task`. A stderr line from `--set` about
+    another session's pointer is a warning: its exit is still 0. Decide on `--set`'s exit and the next output.
+  - If `--set` exits non-zero, or `quorum-active-task` prints anything but `<slug>`, another task holds this working
+    tree. Let `<code>` be `quorum-active-task --code`. The stop message first names what holds the tree:
+    - when `<code>` differs from `<main>`, the worktree `<code>`: this session is in another task's worktree;
+    - when `<code>` is `<main>`, the branch `git -C <main> branch --show-current` prints, another task's `feat/` or
+      `fix/` branch. (On any other branch, `--set` makes `quorum-active-task` print `<slug>`.)
+
+    Then it gives the fix, from where the task's code is: `quorum-state --task <slug> --root <main> get worktree`.
+    When `worktree` is set, say to start a session in that path. When it isn't, the code is in `<main>`: when
+    `<code>` differs from `<main>`, say to start a session in `<main>`. When `<main>` is on another task's `feat/` or
+    `fix/` branch, name that branch (if not named already) and give `git switch <default>` in `<main>` (`<default>`
+    as `quorum-branch default --strict` prints it), and say that this takes the main working tree off that task,
+    which is still building there. Then say `/quorum:run <slug>` continues, run
+    `quorum-run leave ${CLAUDE_SESSION_ID}`, and stop. This stop prints no resume card. For example:
+    - in `<main>` on `feat/other`, with the task's worktree set: "`<main>` is on `feat/other`, task other's branch.
+      Start a session in `<worktree>`."
+    - in task bar's worktree, with no worktree set for the task: "This session is in `<code>`, task bar's worktree.
+      Start a session in `<main>`."
+  - Else go to section 2 with the run's flags as given, and skip **A request and an active task**. A `MERGED` task
+    stops at its row. A `HALTED` one stops at its row, which names the redesign command.
+- **A request and an active task** (a request other than a task's slug, or `--from-ticket <ref>`, and
+  `quorum-active-task` prints a slug whose status isn't `READY`, `AWAITING-HUMAN`, `HALTED`, or `MERGED`): ask
+  whether to continue that task or start the new one (AskUserQuestion where it's offered, worded as `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md`
   says). Starting the new one leaves the old task's files as they are; it only stops being active
   (`quorum-active-task --clear`).
 - **No request and no active task:** if `quorum-active-task --list` shows unfinished tasks (a status other than
