@@ -6,7 +6,7 @@
 #   quorum-state [--task SLUG] get KEY               scalar value (empty for null), or list items one per line; an
 #                                                    unknown KEY notes it on stderr and exits 0
 #   quorum-state [--task SLUG] set KEY VALUE         set a scalar (validated: status, risk, fast, counters, pr, models,
-#                                                    merge_check)
+#                                                    merge_check, escalated_cause)
 #   quorum-state [--task SLUG] incr KEY              add 1 to a counter and print the new value
 #   quorum-state [--task SLUG] push KEY VALUE        append to a list (round_shas, pending_findings, unlocked, built_steps)
 #   quorum-state [--task SLUG] last KEY              last list item (exit 1 if the list is empty)
@@ -101,11 +101,12 @@ case $0 in */*) HERE=$(cd "${0%/*}" && pwd) ;; *) HERE=$(pwd) ;; esac  # dirname
 git() { quorum_git_via "$HERE/quorum-git" "$@"; }
 # shellcheck source=libexec/git-probe.sh
 . "$HERE/../libexec/git-probe.sh"
-ORDER="slug kind range session risk fast bug map map_task status worktree round base_sha round_shas stop_blocks signoff"
-ORDER="$ORDER plan_rounds plan_approved pending_findings unlocked built_steps blind_runs early_blind_sha early_blind"
-ORDER="$ORDER escalated_from reviewer_model helper_model research_decision pr merge_check"
+ORDER="slug kind range session risk fast bug map map_task status worktree round base_sha round_shas stop_blocks"
+ORDER="$ORDER stop_timeouts signoff plan_rounds plan_approved pending_findings unlocked built_steps blind_runs"
+ORDER="$ORDER early_blind_sha early_blind escalated_from escalated_cause reviewer_model helper_model research_decision"
+ORDER="$ORDER pr merge_check"
 LISTS=" round_shas pending_findings unlocked built_steps "
-COUNTERS=" round stop_blocks plan_rounds blind_runs map_task "
+COUNTERS=" round stop_blocks stop_timeouts plan_rounds blind_runs map_task "
 STATUSES=" SPECCING DRAFT-AWAITING-VISUAL-SIGNOFF PLANNING BUILDING IN_REVIEW CONVERGED BLIND-TEST READY AWAITING-HUMAN MERGED"
 STATUSES="$STATUSES HALTED ESCALATED REVIEWING FIXING REVIEWED INTERRUPTED "
 BUSY_STATUSES=" BUILDING IN_REVIEW BLIND-TEST ESCALATED "
@@ -401,6 +402,7 @@ validate_scalar() { # key value
     fast|bug) case "$2" in true|false) ;; *) die "$1 must be true or false" ;; esac ;;
     map) printf '%s' "$2" | grep -Eq '^[a-z0-9][a-z0-9.-]*$' || die "map must be a map slug" ;;
     research_decision) case "$2" in changed|confirmed) ;; *) die "research_decision must be changed or confirmed" ;; esac ;;
+    escalated_cause) case "$2" in failed|timeout|killed) ;; *) die "escalated_cause must be failed, timeout or killed" ;; esac ;;
     early_blind) case "$2" in clean|blocked) ;; *) die "early_blind must be clean or blocked" ;; esac ;;
     worktree) case "$2" in /*|[A-Za-z]:/*) ;; *) die "worktree must be an absolute path" ;; esac ;;
     range) printf '%s' "$2" | grep -Eq '^[^[:space:]]+$' || die "range must be one git range, with no spaces" ;;
@@ -578,9 +580,9 @@ case "$cmd" in
     case "$status" in READY|AWAITING-HUMAN) require_proof "$status" ;; esac
     mkdir -p "$(dirname "$FILE")"
     {
-      printf -- '---\nslug: %s\nrisk: %s\nstatus: %s\nround: 0\nbase_sha: null\nround_shas: []\nstop_blocks: 0\n' "$task" "$risk" "$status"
+      printf -- '---\nslug: %s\nrisk: %s\nstatus: %s\nround: 0\nbase_sha: null\nround_shas: []\nstop_blocks: 0\nstop_timeouts: 0\n' "$task" "$risk" "$status"
       printf -- 'signoff: null\nplan_rounds: 0\nplan_approved: null\npending_findings: []\nblind_runs: 0\n'
-      printf -- 'escalated_from: null\nreviewer_model: null\nhelper_model: null\npr: null\n---\n# %s\n' "$task"
+      printf -- 'escalated_from: null\nescalated_cause: null\nreviewer_model: null\nhelper_model: null\npr: null\n---\n# %s\n' "$task"
     } > "$FILE" ;;
 
   get)
@@ -605,7 +607,7 @@ case "$cmd" in
 
   incr)
     key=${1:-}; [ -n "$key" ] || die "incr needs a key"; need_file
-    is_in "$key" "$COUNTERS" || die "$key is not a counter (round, stop_blocks, plan_rounds, blind_runs)"
+    is_in "$key" "$COUNTERS" || die "$key is not a counter (round, stop_blocks, stop_timeouts, plan_rounds, blind_runs)"
     cur=$("$0" --task "$task" --root "$ROOT" get "$key"); cur=${cur:-0}
     printf '%s' "$cur" | grep -Eq '^[0-9]+$' || die "$key is not an integer: $cur"
     new=$((cur + 1))
