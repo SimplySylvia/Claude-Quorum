@@ -321,7 +321,7 @@ must_rerun() {
 @test "limits: limit option: stop_block_limit readings" {
   touch .fail
   # VALUE:LIMIT, the limit each value reads as (rd.md requirement 6), seen in the reason's count.
-  for row in 5:5 3.0:3 99:10 2.5:3 abc:3 :3 08:8; do
+  for row in 5:5 3.0:3 99:10 2.5:3 abc:3 :3 08:8 99999999999999999999:10; do
     "$BIN/quorum-state" --task demo set stop_blocks 0
     CLAUDE_PLUGIN_OPTION_STOP_BLOCK_LIMIT=${row%%:*} run stop
     [ "$status" -eq 2 ]
@@ -459,6 +459,17 @@ EOF
   [[ "$output" == *"Timeout 1 of 3 in a row"* ]]
 }
 
+@test "limits: retry skipped: the first run's time counts against the hook's own limit" {
+  copy_plugin
+  # H=65, t=3: without the first run's time r = min(6, 5) = 5 > 3 and a retry runs. With it, r <= 2 and it's skipped.
+  jq '.hooks.Stop[0].hooks[0].timeout = 65' "$REPO_ROOT/hooks/hooks.json" > "$plugin/hooks/hooks.json"
+  echo 'sleep 30' | verify_script
+  CLAUDE_PLUGIN_OPTION_VERIFY_TIMEOUT_S=3 run stop_copy Stop 3>&-
+  [ "$status" -eq 2 ]
+  [ "$(runs)" = 1 ]
+  [[ "$output" == *"The retry was skipped: the hook's own limit (65s) leaves no room for a longer run."* ]]
+}
+
 @test "limits: the hook's limit comes from its own event's entry, else 1800" {
   copy_plugin
   echo 'sleep 30' | verify_script
@@ -468,6 +479,15 @@ EOF
   [ "$status" -eq 2 ]
   [ "$(runs)" = 2 ]
   [[ "$output" == *"the retry timed out after 2s"* ]]
+  # A timeout of 0 or a non-number reads as 1800.
+  for v in 0 '"x"'; do
+    jq --argjson v "$v" '.hooks.Stop[0].hooks[0].timeout = $v' "$REPO_ROOT/hooks/hooks.json" > "$plugin/hooks/hooks.json"
+    rm "$SV/runs"; zero
+    CLAUDE_PLUGIN_OPTION_VERIFY_TIMEOUT_S=1 run stop_copy Stop 3>&-
+    [ "$status" -eq 2 ]
+    [ "$(runs)" = 2 ]
+    [[ "$output" == *"the retry timed out after 2s"* ]]
+  done
   # With no hooks.json the limit reads as 1800.
   rm "$plugin/hooks/hooks.json" "$SV/runs"; zero
   CLAUDE_PLUGIN_OPTION_VERIFY_TIMEOUT_S=1 run stop_copy Stop 3>&-
@@ -675,6 +695,7 @@ EOF
   [[ "$m" == "Quorum: task 'demo' is already ESCALATED, so the Stop hook is letting this stop through."* ]]
   [[ "$m" != *"stop_block_limit"* ]]
   [[ "$m" != *"has marked"* ]]
+  [[ "$m" == *"So far verification checks have failed 3 times in a row."* ]]
   [[ "$m" == *"fix the environment or the failing checks"* ]]
   # A failure after the limit was raised to 5 still lets the stop through.
   rm "$SV/slow"
@@ -683,6 +704,27 @@ EOF
   [ "$(st status)" = ESCALATED ]
   [ "$(st stop_blocks)" = 4 ]
   [ "$(escalations)" = 1 ]
+  # Escalated by timeouts: one more timed-out stop names the timeouts and their counter, with the timeout advice.
+  "$BIN/quorum-state" --task demo set status BUILDING
+  "$BIN/quorum-state" --task demo clear escalated_from
+  "$BIN/quorum-state" --task demo clear escalated_cause
+  zero; "$BIN/quorum-state" --task demo set stop_timeouts 2
+  : > "$SV/slow"; rm -f "$SV/gc"
+  CLAUDE_PLUGIN_OPTION_VERIFY_TIMEOUT_S=1 run stop 3>&-
+  gone "$SV/gc"
+  [ "$status" -eq 0 ]
+  [ "$(st escalated_cause)" = timeout ]
+  [ "$(st stop_timeouts)" = 3 ]
+  rm -f "$SV/gc"
+  CLAUDE_PLUGIN_OPTION_VERIFY_TIMEOUT_S=1 run stop 3>&-
+  gone "$SV/gc"
+  [ "$status" -eq 0 ]
+  [ "$(st stop_timeouts)" = 4 ]
+  [ "$(st stop_blocks)" = 0 ]
+  m=$(printf '%s' "$output" | jq -r .systemMessage)
+  [[ "$m" == *"already ESCALATED"*"So far verify-completion.sh timed out 4 times in a row."* ]]
+  [[ "$m" == *"verify_timeout_s"* ]]
+  [[ "$m" != *"fix the environment or the failing checks"* ]]
 }
 
 @test "the stop key covers the plugin version" {
