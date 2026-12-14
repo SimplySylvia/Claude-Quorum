@@ -28,7 +28,10 @@
    - Commit: <the step's commit subject> <!-- required -->
      <!-- A build of four or more steps commits each step under this subject. An unsliced build makes a single
           commit, and that isn't a deviation. -->
-   - Kind: backend <!-- optional: one or more of frontend, backend, data, ci, docs, comma-separated -->
+   - Kind: backend <!-- optional: one or more kinds, comma-separated -->
+     <!-- Core kinds: frontend, backend, data, tests, build, infra, ci, docs, changelog. Plugin kinds: agents,
+          skills, hooks, scripts. Name another kind when none of these fits. In a step with a Kind: list, a file's
+          own name or folder picks among the listed kinds. -->
    - Sketch: <!-- optional: a fenced block with a language, at most 15 lines, where it makes the step clearer -->
      ```ts
      export function exportRows(rows: Row[]): string

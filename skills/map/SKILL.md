@@ -68,9 +68,10 @@ file's status line (its first line, or the `Result:` line of a proof or a blind 
 Work from the main working tree (`quorum-active-task --main`); read `CLAUDE.md` if there is one.
 
 - **No arguments:** show `quorum-map list` (slug, open, resolved, frontier), and ask which map to work on, or
-  what to chart. If `quorum-map sessions` lists a session other than `${CLAUDE_SESSION_ID}`, show it with its map
-  and when it started: a session ending removes its own, so one left over is either still open or crashed, and the
-  guard blocks building in it if it's resumed. Ask whether it's over; `quorum-map leave <session>` only with a yes.
+  what to chart (AskUserQuestion where it's offered, worded as `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md`
+  says). If `quorum-map sessions` lists a session other than `${CLAUDE_SESSION_ID}`, show it with its map and when
+  it started: a session ending removes its own, so one left over is either still open or crashed, and the guard
+  blocks building in it if it's resumed. Ask whether it's over; `quorum-map leave <session>` only with a yes.
 - **A map slug** (`.tasks/map-<slug>/` exists): [Work through the map](#work-through-the-map), on the ticket named
   after it if there is one. With `--revise`, [Revise a decision](#revise-a-decision).
 - **Anything else** is a new idea: [Chart the map](#chart-the-map).
@@ -114,22 +115,29 @@ When research only lays out options, the choice between them is a `grilling` tic
 
 ## Chart the map
 
-1. **Name the destination.** Grill depth-first (follow `${CLAUDE_PLUGIN_ROOT}/skills/grilling/SKILL.md`) until the
-   end of the whole map, not this session, is one or two concrete lines: for example "a set of Quorum tasks that
+1. **Name the destination.** Grill depth-first (follow `${CLAUDE_PLUGIN_ROOT}/skills/grilling/SKILL.md`, with
+   AskUserQuestion where it's offered, worded as `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` says) until
+   the end of the whole map, not this session, is one or two concrete lines: for example "a set of Quorum tasks that
    bill teams monthly for API calls", or "a decision on which queue to adopt". Ask in the same round what's
    clearly out of scope. Bound it: one epic, not the whole product. A map scoped too wide goes stale before it's
    half done.
-2. **Survey the way.** Grill again, **breadth-first**: across every area the destination touches, find the open
-   decisions, what each waits on, and the first ones you could take now. Look facts up yourself; read the code
+2. **Survey the way.** Grill again, **breadth-first** (AskUserQuestion where it's offered, worded as
+   `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` says): across every area the destination touches, find the
+   open decisions, what each waits on, and the first ones you could take now. Look facts up yourself; read the code
    areas the destination touches.
 3. **Too small for a map?** If the survey finds no fog (the way is clear and fits one task), say so and suggest
    `/quorum:spec-and-eval` or `/quorum:run` with a one-line request; if one approach question is all that's open,
    `/quorum:research`. Write nothing, and stop.
-4. **Propose, and ask once.** A slug (kebab-case, `.tasks/map-<slug>/` must not exist), the destination, the
-   tickets with their types and blockers (marking each `research` ticket **deep** when a choice of architecture, a
-   new dependency, or a security-sensitive integration rests on it), **at most 8** (the rest stays fog: a map charted in full goes stale as early
-   answers change later questions), Not yet specified, and Out of scope. Ask the user to confirm or change it
-   (AskUserQuestion where it's offered). If `.tasks/` isn't gitignored, say so: tickets quote the code.
+4. **Propose, then ask only what's open.** Work out a slug (kebab-case, `.tasks/map-<slug>/` must not exist), the
+   destination, the tickets with their types and blockers (marking each `research` ticket **deep** when a choice of
+   architecture, a new dependency, or a security-sensitive integration rests on it), **at most 8** (the rest stays
+   fog: a map charted in full goes stale as early answers change later questions), Not yet specified, and Out of
+   scope. Show them as a list in the message, each item in plain words with its code name after it; a free-text
+   answer corrects an item. Then ask only the open choices, one decision per question, four at most in one call
+   (AskUserQuestion where it's offered, worded as `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` says): for
+   example a ticket's type or blocker you couldn't settle, or an item that may sit in or out of scope. With no open
+   choice, ask one question: write the map as listed, or stop. With `--yes`, ask nothing and write it as listed. If
+   `.tasks/` isn't gitignored, say so: tickets quote the code.
 5. **Write it.** `quorum-map --map <slug> init "<title>"`, then `quorum-map enter`. Fill in Destination, Notes, and
    Not yet specified in `map.md`. Create each ticket with `quorum-map --map <slug> new <type> "<title>"
    "<question>"`, then wire blockers in a second pass with `quorum-map --map <slug> block <n> <blocker>...` (the
@@ -164,7 +172,8 @@ When research only lays out options, the choice between them is a `grilling` tic
 2. If `quorum-map --map <slug> cleared` passes and Not yet specified is empty, go to [Hand off](#hand-off).
 3. **Choose the ticket:** the one the user named, else the first on the frontier. If the frontier is empty but the
    map isn't cleared, every open ticket is claimed or waits on a claimed one. Say which, and ask whether a claim is
-   stale (a session that ended without resolving it); `quorum-map release <n>` only with a yes.
+   stale (a session that ended without resolving it), with AskUserQuestion where it's offered, worded as
+   `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` says; `quorum-map release <n>` only with a yes.
 4. **Claim it** with `quorum-map --map <slug> claim <n>`, before any other work, so another session skips it.
 5. **Resolve it by its type** (the `Type:` line, not the wording). Open the tickets it waits on, and any resolved
    ticket it relates to, as you need them.
@@ -180,14 +189,17 @@ When research only lays out options, the choice between them is a `grilling` tic
      `quorum-report-check facts .tasks/map-<slug>/research/<NN>-facts.md`, once more on a failure, as **Reports.**
      says. A question about priorities, scope, or what users want skips this. Then grill depth-first on this
      ticket's question only, as
-     `${CLAUDE_PLUGIN_ROOT}/skills/grilling/SKILL.md` says, citing the facts: questions that don't wait on them can
-     go first. When you have the decision, [check it](#check-a-decision), then resolve with `user`, the decision as
-     the gist, and in the answer the decision, the reasons, what it rules out, and the facts file if there is one.
+     `${CLAUDE_PLUGIN_ROOT}/skills/grilling/SKILL.md` says (AskUserQuestion where it's offered, worded as
+     `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` says), citing the facts: questions that don't wait on
+     them can go first. When you have the decision, [check it](#check-a-decision), then resolve with `user`, the
+     decision as the gist, and in the answer the decision, the reasons, what it rules out, and the facts file if
+     there is one.
    - `prototype`: build the cheapest thing that answers it, in one self-contained HTML file in
      `.tasks/map-<slug>/prototypes/<NN>-<name>.html`: for a look, two or three variants side by side or behind a
      toggle (`${CLAUDE_PLUGIN_ROOT}/skills/spec-and-eval/templates/mockup.html` is a starting point); for a
      behavior, buttons that step a state model through the cases that are hard to picture. No external fonts,
-     scripts, or images. Ask the user to open it and choose, and never choose for them. [Check the
+     scripts, or images. Ask the user to open it and choose (AskUserQuestion where it's offered, worded as
+     `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` says), and never choose for them. [Check the
      choice](#check-a-decision), then resolve with `user`, their choice, and the file's path.
    - `research`: as in charting step 6.
    - `task`: say exactly what must happen. Do it yourself only when it changes nothing in the repo and nothing
@@ -197,7 +209,8 @@ When research only lays out options, the choice between them is a `grilling` tic
 6. **Clear the fog it lifted.** Each Not yet specified item the answer made sharp becomes a ticket (create, then
    block), and leaves that section. If the answer shows a ticket sits beyond the destination, `quorum-map rule-out
    <n> "<why>"`. If it changes another open ticket's question, edit that ticket; if it undoes a resolved decision,
-   ask the user, then [revise it](#revise-a-decision). Run `quorum-map check` and fix every `ERROR`.
+   ask the user (AskUserQuestion where it's offered, worded as `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md`
+   says), then [revise it](#revise-a-decision). Run `quorum-map check` and fix every `ERROR`.
 7. **One ticket per session.** Stop after one (research tickets aren't counted): `quorum-map leave`, then show the
    decision, what it unblocked, and the new frontier by name. The next step is `/quorum:map <slug>` again, in a
    fresh session, so each decision gets a clear context.
@@ -220,7 +233,8 @@ Before a `grilling` or `prototype` ticket's decision is recorded, have it checke
    Report file: `.tasks/map-<slug>/review/<NN>-feasibility.md`. Check it with
    `quorum-report-check review .tasks/map-<slug>/review/<NN>-feasibility.md`, once more on a failure, as
    **Reports.** says; a second failure stops before the decision is recorded.
-3. If it reports an `[IMPORTANT]`, take each to the user as one grilling round, with the change you recommend: keep
+3. If it reports an `[IMPORTANT]`, take each to the user as one grilling round (AskUserQuestion where it's offered,
+   worded as `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` says), with the change you recommend: keep
    the decision as it is, change it, or reopen an earlier decision it contradicts ([Revise a
    decision](#revise-a-decision)). Apply the `[NIT]`s you agree with to the wording. The user's answer is final: you
    don't check it twice.
@@ -229,8 +243,9 @@ Before a `grilling` or `prototype` ticket's decision is recorded, have it checke
 
 When the user says a decision was wrong, or something it rested on changed: `quorum-map --map <slug> reopen <n>
 "<what changed>"`. It keeps the old answer as `## Earlier answer`, takes the line out of Decisions so far, and prints
-the resolved tickets downstream of it. Show those and ask which rest on the old answer (AskUserQuestion, any number);
-reopen each one the user picks. Then work the reopened ticket as usual. A map redesigned more than once is probably
+the resolved tickets downstream of it. Show those and ask which rest on the old answer (AskUserQuestion where it's
+offered, any number, worded as `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` says); reopen each one the
+user picks. Then work the reopened ticket as usual. A map redesigned more than once is probably
 scoped wrong; say so.
 
 ## Hand off
@@ -289,10 +304,11 @@ The map is cleared: every ticket is resolved or out of scope, and nothing is lef
    Report file: `.tasks/map-<slug>/tasks-review/round-<N>/votes.md`. Check it with
    `quorum-report-check review .tasks/map-<slug>/tasks-review/round-<N>/votes.md`; a second failure stops as the
    reviewers' does, naming the voter. Then `quorum-findings cap <nit_cap> votes.md > survivors.md`.
-4. **Grill the breakdown,** in one round: each surviving `[IMPORTANT]` with the fix you recommend, plus whether the
-   granularity is right, whether each blocking edge is real, and which tasks to merge or split. Revise until the user
-   approves it, and run `quorum-map check` again. If the answers changed which tasks there are or what they wait on,
-   review once more (N = 2); never a third time.
+4. **Grill the breakdown,** in one round (AskUserQuestion where it's offered, worded as
+   `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` says): each surviving `[IMPORTANT]` with the fix you
+   recommend, plus whether the granularity is right, whether each blocking edge is real, and which tasks to merge or
+   split. Revise until the user approves it, and run `quorum-map check` again. If the answers changed which tasks
+   there are or what they wait on, review once more (N = 2); never a third time.
 5. `quorum-map leave`, then show the tasks with `quorum-map --map <slug> tasks`. Each starts with
    `/quorum:spec-and-eval --from-map <slug> <n>`, once the tasks it waits on have merged; `/quorum:run --map <slug>`
    takes the next ready one through the whole pipeline. Start nothing yourself.

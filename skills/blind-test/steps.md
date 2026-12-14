@@ -225,8 +225,9 @@ record` printed to stderr, if it printed one.
    only the newest, grouped by file, each group headed by its file name, latest run first: the `triage-<n>.md` files
    from the highest `<n>` down, then the `early-triage-<n>.md` files from the highest `<n>` down (numbers compared as
    numbers); an item that repeats is listed under each file it appears in (offer to file them where the user tracks
-   work, and file nothing without a yes), the accessibility pass's "Needs a human" list, and non-blocking review
-   findings.
+   work, and file nothing without a yes; AskUserQuestion where it's offered, worded as
+   `<plugin root>/skills/pipeline-laws/asking.md` says), the accessibility pass's "Needs a human" list, and
+   non-blocking review findings.
 
 After a skipped run the blind report is `blind/early-<n>.md`, `<n>` the newest early run: item 2 says the later blind
 user was skipped and names that report, and item 6 takes the CAUSED-LOW, RELATED and DATA-GAP items and their

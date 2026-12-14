@@ -78,7 +78,8 @@ blind-test blocker first, then a halt or an escalation, then a repeated round, t
 numbered list, most severe first, each in three lines: what happened (with its evidence), the fix in its exact
 form (the check line, the rule, the pointer, the command), and why a cheaper form won't do.
 
-Then ask which to apply: AskUserQuestion, any number, at most 4 options per question (ask again for the rest).
+Then ask which to apply: AskUserQuestion where it's offered, any number, at most 4 options per question (ask again
+for the rest), worded as `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` says.
 
 ## 5. Apply what's chosen
 

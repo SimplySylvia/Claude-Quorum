@@ -6,7 +6,7 @@ Jump to: [Commands](#commands) · [Shared flags](#flags-every-command-shares) ·
 [Configuration](#configuration) · [Files](#files-each-agent-leaves) · [plan.md](#planmd-format) ·
 [Plan page](#the-plan-page) · [Helpers](#helpers) · [Layout](#repository-layout) ·
 [Merging](#merging-and-working-alongside-other-tasks) · [Shared test rule](#the-shared-test-rule) ·
-[Shared writing rule](#the-shared-writing-rule)
+[Shared writing rule](#the-shared-writing-rule) · [Questions to the user](#questions-to-the-user)
 
 ## Commands
 
@@ -612,6 +612,13 @@ another `default --strict` failure; 3 when no default branch is known (the curre
 marked. With no task to check it doesn't ask `default --strict`. `/quorum:run` and `/quorum:spec-and-eval` run it
 at their step 1.
 
+<a id="state-index"></a>**`quorum-state index`** reads every task of the main working tree in one pass and prints
+a line `SLUG<TAB>KIND<TAB>MAP<TAB>MAP_TASK<TAB>STATUS` for each `.tasks/<slug>/state.md`, a task built in its own
+worktree included (reached through its link), in slug order (the C order, whatever the locale), with `-` for a key
+that is unset or null. A folder whose name isn't a slug, or with no readable `state.md`, is left out. It takes no
+arguments, `--task` or `--root`, needs no active task, and exits 0, with nothing printed when there is no task.
+`quorum-map tasks` and `next-task` read it once per call, instead of a `quorum-state` call per key and task folder.
+
 `quorum-branch is-merged`, and so `quorum-branch merged`, `quorum-map` and the [overlap report](#overlap-report)
 (`quorum-overlap`), take a task stored `MERGED` as merged without asking `gh` or git. For any other task,
 `is-merged` decides as before: GitHub says its `pr` merged, or else its branch has commits and all of them are on
@@ -904,7 +911,7 @@ These are in `bin/`, on the Bash PATH while the plugin is enabled. From a termin
 | `quorum-secrets` | Finds secrets before they're read or committed |
 | `quorum-session` | Summarizes session logs, for `/quorum:retro` |
 | `quorum-simplify` | `/quorum:simplify` runs it; by hand, only `undo` or `finish` after a cut-off pass ([guardrail](guardrails.md#simplify-any-branch)) |
-| `quorum-state` | Reads and updates `state.md`; `sweep` [marks merged tasks](#merged-sweep) |
+| `quorum-state` | Reads and updates `state.md`; `sweep` [marks merged tasks](#merged-sweep); `index` [lists every task](#state-index) |
 | [`quorum-ticket`](#quorum-ticket) | Reads and saves a ticket's snapshot |
 | [`quorum-validate`](#quorum-validate) | Checks spec, plan, and final proof against each other |
 
@@ -1164,10 +1171,10 @@ taken from the code, or a new test where a table row would do) is a `[NIT]` with
 ## The shared writing rule
 
 Every Quorum agent applies one writing rule to the text it writes, kept in one file:
-[`skills/pipeline-laws/writing.md`](../skills/pipeline-laws/writing.md). This section summarises it. If this section
-and that file differ, the file governs. The rule is based on ASD-STE100 Simplified Technical English, and its wording
-is Quorum's own. The file's Sources section names ASD-STE100 Issue 9 and the two open-source writing skills the rule
-draws on.
+[`skills/pipeline-laws/writing.md`](../skills/pipeline-laws/writing.md). Its rule 9 also binds the session that runs
+a skill, for the questions it asks the user. This section summarises it. If this section and that file differ, the
+file governs. The rule is based on ASD-STE100 Simplified Technical English, and its wording is Quorum's own. The
+file's Sources section names ASD-STE100 Issue 9 and the two open-source writing skills the rule draws on.
 
 **What it protects first.** Rules 1 to 4 come before any style limit:
 
@@ -1209,8 +1216,36 @@ text:
 
 **Who applies it.** Every agent applies it, and every step that starts an agent names the file in its prompt. The
 blind user is the exception: its prompt names no file from Quorum's source, so the blind test stays blind. It
-applies the fallback paragraph in its agent file.
+applies the fallback paragraph in its agent file. Rule 9 binds the session that runs a skill too, for its questions
+to the user: [Questions to the user](#questions-to-the-user) sums it up.
 
 **The fallback paragraph.** Each of the 15 agent files keeps one short paragraph, the same in all 15, for an agent
 whose prompt names no rule or can't read the file. The test "the 15 agents hold the same writing rule fallback
 paragraph" in `tests/skills/steps.bats` fails if one copy differs.
+
+### Questions to the user
+
+Rule 9 points to a second file, [`skills/pipeline-laws/asking.md`](../skills/pipeline-laws/asking.md). The session
+that runs a skill applies it to every question it asks you, with AskUserQuestion, or in plain text where the tool
+isn't offered. The grilling skill decides when to ask and what to ask, and `asking.md` decides how each question is
+worded. This part summarises it. If this part and that file differ, the file governs.
+
+1. One question asks one decision. One call holds at most 4 questions and counts as asking once. More open decisions
+   go to a later call.
+2. What is already decided goes in the message before the call, as a short list you can correct. Only real choices
+   become questions. A map task's risk tier is the one exception: the spec step asks it, with the map's tier as the
+   recommended option.
+3. Plain words come first, and the code name follows in backticks. A Quorum term you may not know is never used
+   alone.
+4. If an answer adds stops, agent runs or review work for you, the question says so.
+5. Each option's description says what happens when you pick it.
+6. A recommended option comes first, its label ends in "(Recommended)", and the question or its description gives
+   the reason.
+7. No option is a catch-all such as "Change something", since the tool already offers a free-text answer.
+8. A header has 12 characters or fewer. A question has 30 words or fewer and makes sense without the message above
+   it.
+9. Text a skill fixes on purpose stays, such as the plan approval call's header `Approve plan`, its question and its
+   labels.
+
+The file also holds a before-and-after example, the spec step's old single question rewritten as a list and three
+questions, and a table of plain words for the Quorum terms that reach you in questions.

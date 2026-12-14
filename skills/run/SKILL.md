@@ -89,7 +89,8 @@ run starts a new task; for a MEDIUM or HIGH task, or with `--from-ticket`, it's 
   every case.
 - **A request and an active task** (a request, or `--from-ticket <ref>`, and `quorum-active-task` prints a slug
   whose status isn't `READY`, `AWAITING-HUMAN`, `HALTED`, or `MERGED`): ask whether to continue that task or start
-  the new one. Starting the new one leaves the old task's files as they are; it only stops being active
+  the new one (AskUserQuestion where it's offered, worded as `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md`
+  says). Starting the new one leaves the old task's files as they are; it only stops being active
   (`quorum-active-task --clear`).
 - **No request and no active task:** if `quorum-active-task --list` shows unfinished tasks (a status other than
   `READY`, `AWAITING-HUMAN`, `HALTED`, and `MERGED`), for example ones building in their own worktrees, ask whether to
@@ -97,7 +98,9 @@ run starts a new task; for a MEDIUM or HIGH task, or with `--from-ticket`, it's 
   and `quorum-map --map <map> next-task` finds a ready task in it, offer that too. Otherwise ask what to build, then
   go on with the answer as the request. Also offer, as tasks to continue, each `READY` or `AWAITING-HUMAN` task whose
   check after a local merge failed or never reported (`quorum-state --task <slug> get merge_check` prints `failed`
-  for a task `--list` shows), with `quorum-active-task --set <slug>`: the end gate takes it up again.
+  for a task `--list` shows), with `quorum-active-task --set <slug>`: the end gate takes it up again. Ask each of
+  these with AskUserQuestion where it's offered, worded as `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md`
+  says.
 - Tell the user, in one line, what will happen: the stages ahead (on the fast path: spec, build, review, end gate),
   where it will stop to ask, and that `--until` stops it earlier.
 
@@ -146,8 +149,9 @@ changes the status except `set status MERGED` after a passing check, and Quorum 
    undone: go to (2). When a commit on `<default>` reverts it (`git -C <main> log --oneline -F --grep "This reverts
    commit <merge commit>" <merge commit>..refs/heads/<default>` prints a line), don't decide from that alone, since
    a revert can itself be reverted (and that one reverted again): show the lines it printed, and give the question
-   below a third choice, that the merge's work is no longer on `<default>`, which goes to (2). Ask
-   (AskUserQuestion): run `verify-completion.sh` again on the default branch, or stop. Run it only when `<main>` is
+   below a third choice, that the merge's work is no longer on `<default>`, which goes to (2). Ask (AskUserQuestion
+   where it's offered, worded as `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` says): run
+   `verify-completion.sh` again on the default branch, or stop. Run it only when `<main>` is
    on `<default>` (`git -C <main> branch --show-current`) and has no tracked changes, the helper's exit-11 rule
    (`git -C <main> status --porcelain --untracked-files=no` prints nothing), since the check reads the tree's files,
    not the commit; otherwise name the branch it is on, or the paths it printed, and stop. At this rerun and at the
@@ -158,14 +162,16 @@ changes the status except `set status MERGED` after a passing check, and Quorum 
    On a failure, or a check that doesn't finish, keep the key, and show the failed checks and the undo, as in (6).
 2. **The check after a local merge failed or didn't finish, and the merge is undone** (`merge_check` is `failed`,
    and `is-merged` exits non-zero, or (1) found its merge commit gone, or the user chose there that its work is no
-   longer on `<default>`). Say the merge is no longer on the default branch, and ask: clear `merge_check`
+   longer on `<default>`). Say the merge is no longer on the default branch, and ask (AskUserQuestion where it's
+   offered, worded as `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` says): clear `merge_check`
    (`quorum-state --task <slug> clear merge_check`) and ask the end gate again, or stop. When it was reverted, say
    too that the task's commits are still in `<default>`, so once the key is clear `quorum-state sweep` counts the
    task as merged and `quorum-branch merge` exits 13; to merge its work again, revert the revert first.
 3. **A task with a `pr`:** as before, follow `pr-draft` with the slug unless `.tasks/<slug>/pr.md` already exists,
    then stop. No merge is offered: the PR's merge is the user's, and `quorum-state sweep` marks the task `MERGED`.
-4. **Otherwise, one question** (AskUserQuestion), always asked: with `--yes` too, which never picks the merge, and
-   nothing in the request answers it. The choices are: merge into the local `<default>`; draft a PR (when
+4. **Otherwise, one question** (AskUserQuestion where it's offered, worded as
+   `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` says), always asked: with `--yes` too, which never picks
+   the merge, and nothing in the request answers it. The choices are: merge into the local `<default>`; draft a PR (when
    `.tasks/<slug>/pr.md` already exists: keep the drafted PR and show its commands); or stop. For MEDIUM and HIGH,
    the question says that the human review in the summary comes first, so choosing the merge records the user's
    review as done. Draft a PR: follow `pr-draft` with the slug (unless `pr.md` exists), then stop. Stop: stop. On
@@ -228,10 +234,11 @@ changes the status except `set status MERGED` after a passing check, and Quorum 
   reviewers and the proof behind it. A run that fixes the code itself is a run without its checks. If the user
   wants a quick change with no pipeline, say that's outside `/quorum:run`, and stop the run (below) so they can
   make it themselves.
-- **Gates are the user's.** Every question a stage's steps ask (the slug, tier, and research choice; the models;
+- **Gates are the user's.** Every question a stage's steps ask (the spec's tier and open choices; the models;
   docs; a grilling round; the requirements drawn from a ticket; mockup sign-off; plan approval; checking out,
-  posting, or filing anything), and the end gate's, ask it and wait. Ask with AskUserQuestion where the choices are
-  known, so the run goes on in the same turn after the answer.
+  posting, or filing anything), and the end gate's, ask it and wait. Ask with AskUserQuestion where it's offered
+  and the choices are known, worded as `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` says, so the run
+  goes on in the same turn after the answer.
 - **`--yes` doesn't cover HIGH or a ticket.** With `--yes`, the spec steps accept your proposals without asking,
   except that you still ask the user to confirm a HIGH tier, the requirements drawn from a ticket (whenever the task
   has a `ticket.md` or the run has `--from-ticket`, even on the fast path) and what to do when a ticket's save

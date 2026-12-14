@@ -78,8 +78,9 @@ lint rule, the pattern (glob, regex, message), or the line.
 
 ## 4. Confirm, then write
 
-Show the user the rule and where it would go, and ask. **Never write without a yes**, even if they passed `--yes`
-to another command.
+Show the user the rule and where it would go, and ask (AskUserQuestion where it's offered, worded as
+`${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` says). **Never write without a yes**, even if they passed
+`--yes` to another command.
 
 - **A check to wire in:** only when no task is `BUILDING` or `IN_REVIEW` (then the check script is locked: say to
   add it after the task). Add the line to `.claude/hooks/verify-completion.sh`, run the script, and show its output;
@@ -108,7 +109,8 @@ A rule nobody cites any more costs every reviewer's attention for nothing. With 
    editing the file, after the same yes).
 3. If nothing is stale, say so and stop.
 4. For each stale rule, check before proposing: does the code it guards still exist, and has it a test or lint
-   rule now? Show the stale rules with what you found, and ask which to remove (AskUserQuestion, one option per
-   rule, any number). A rule the user keeps stays as it is.
+   rule now? Show the stale rules with what you found, and ask which to remove (AskUserQuestion where it's offered,
+   one option per rule, any number, worded as `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` says). A rule
+   the user keeps stays as it is.
 5. Remove each one they choose with `quorum-learned-rule remove "<rule>"`, and show what was removed. Remove
    nothing without a yes.

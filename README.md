@@ -114,6 +114,8 @@ A blind test blocks only on [real defects](guides/how-it-works.md#what-a-blind-t
 friction becomes a follow-up. [How Quorum works](guides/how-it-works.md) has both workflows and the full agent map.
 
 Every agent writes its reports to [the shared writing rule](skills/pipeline-laws/writing.md), based on ASD-STE100.
+Questions to the user follow [`asking.md`](skills/pipeline-laws/asking.md): one decision each, in plain words, with
+what each option does.
 
 ### You approve the plan
 

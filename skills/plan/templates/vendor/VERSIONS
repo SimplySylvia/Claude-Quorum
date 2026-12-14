@@ -15,9 +15,12 @@ highlight/yaml.min.js	@highlightjs/cdn-assets	11.12.0	https://registry.npmjs.org
 highlight/diff.min.js	@highlightjs/cdn-assets	11.12.0	https://registry.npmjs.org/@highlightjs/cdn-assets/-/cdn-assets-11.12.0.tgz	package/es/languages/diff.min.js	cbd7cf3b49bee36d6a0cf97789a7c5e68fbfd4231e86a81966f9b78c7bc127d0
 highlight/markdown.min.js	@highlightjs/cdn-assets	11.12.0	https://registry.npmjs.org/@highlightjs/cdn-assets/-/cdn-assets-11.12.0.tgz	package/es/languages/markdown.min.js	73cb474b4687421a0949ded1ba8314ec74c26058688dc7f6154084240352cc79
 LICENSE-highlightjs	@highlightjs/cdn-assets	11.12.0	https://registry.npmjs.org/@highlightjs/cdn-assets/-/cdn-assets-11.12.0.tgz	package/LICENSE	6c081431591d9df696c82dc598fe1423765b8a299b200ed00b281afd0f64c490
+lucide/anchor.svg	lucide-static	1.88.0	https://registry.npmjs.org/lucide-static/-/lucide-static-1.88.0.tgz	package/icons/anchor.svg	87301319549724488f167b38173b59108963aab51181986868db82123d176959
 lucide/book.svg	lucide-static	1.88.0	https://registry.npmjs.org/lucide-static/-/lucide-static-1.88.0.tgz	package/icons/book.svg	36cd96917b3f913039449f2e65b5b03d4371c59d992c6aeb9107b9b6f67f1acb
+lucide/bot.svg	lucide-static	1.88.0	https://registry.npmjs.org/lucide-static/-/lucide-static-1.88.0.tgz	package/icons/bot.svg	363a768944bdaf338740d13ddc58d592ab82d51b38725ef152235ce6eb2f7e74
 lucide/circle-check.svg	lucide-static	1.88.0	https://registry.npmjs.org/lucide-static/-/lucide-static-1.88.0.tgz	package/icons/circle-check.svg	63a563e3abdee86a96592262d1ebd5283cc5bacaa91df2b62adcaf4c33fd6842
 lucide/circle-question-mark.svg	lucide-static	1.88.0	https://registry.npmjs.org/lucide-static/-/lucide-static-1.88.0.tgz	package/icons/circle-question-mark.svg	1f08949cb75f0e1092888078dcabbf554df7da9a196dad0d6461580aac8bac68
+lucide/cloud.svg	lucide-static	1.88.0	https://registry.npmjs.org/lucide-static/-/lucide-static-1.88.0.tgz	package/icons/cloud.svg	977957d123aabfccfa3c63daa7dc0869db61302422a2d75b8f4153e2e27adefd
 lucide/code.svg	lucide-static	1.88.0	https://registry.npmjs.org/lucide-static/-/lucide-static-1.88.0.tgz	package/icons/code.svg	b1b32a24e0dc4968e281681a5266ba34cc653c1e4b8601429b1cd5fae9226bb8
 lucide/compass.svg	lucide-static	1.88.0	https://registry.npmjs.org/lucide-static/-/lucide-static-1.88.0.tgz	package/icons/compass.svg	dd78f8b5797ef92bb4cce6bfb172776b37ff2c91da587ad4b646d6b521699925
 lucide/database.svg	lucide-static	1.88.0	https://registry.npmjs.org/lucide-static/-/lucide-static-1.88.0.tgz	package/icons/database.svg	c20e6d51a48adce5aa8209f3a3b85dcdb6e2d419cd0eba6310b52d1b961fa8d3
@@ -40,10 +43,12 @@ lucide/lock.svg	lucide-static	1.88.0	https://registry.npmjs.org/lucide-static/-/
 lucide/map.svg	lucide-static	1.88.0	https://registry.npmjs.org/lucide-static/-/lucide-static-1.88.0.tgz	package/icons/map.svg	6d7758ef1c38ea4538e7ed37bde4e5fab1b3125dceef1e3e9f378a62c756ba7d
 lucide/message-square.svg	lucide-static	1.88.0	https://registry.npmjs.org/lucide-static/-/lucide-static-1.88.0.tgz	package/icons/message-square.svg	793888343f542f9daeaa6a4780377c2cb46de0be3a0aa6cc755dfac5e03214e5
 lucide/monitor.svg	lucide-static	1.88.0	https://registry.npmjs.org/lucide-static/-/lucide-static-1.88.0.tgz	package/icons/monitor.svg	4baaf28ebe4345a71e8cc4d7cfaab8b82b454d37543a26f637debe8e1c7aab21
+lucide/package.svg	lucide-static	1.88.0	https://registry.npmjs.org/lucide-static/-/lucide-static-1.88.0.tgz	package/icons/package.svg	041e75a4fba28edc1fe4f43eee9adde7d55c0959ef9a1ca9028c540a59a5db7d
 lucide/scale.svg	lucide-static	1.88.0	https://registry.npmjs.org/lucide-static/-/lucide-static-1.88.0.tgz	package/icons/scale.svg	12a1165659cd07d434320f562aaf8ba763c726a27be9779447536540a5b2b8e1
 lucide/server.svg	lucide-static	1.88.0	https://registry.npmjs.org/lucide-static/-/lucide-static-1.88.0.tgz	package/icons/server.svg	6fa8de93988eb3d72479921d37cb732026418fd2a0b2545e7ddb0bdd995dd9c0
 lucide/shapes.svg	lucide-static	1.88.0	https://registry.npmjs.org/lucide-static/-/lucide-static-1.88.0.tgz	package/icons/shapes.svg	f1338c1fafe8f65fe080eb80f29b20fbf6f52bad6f9880c07c462a5833bf2b00
 lucide/shield.svg	lucide-static	1.88.0	https://registry.npmjs.org/lucide-static/-/lucide-static-1.88.0.tgz	package/icons/shield.svg	47bf1e05bca03a87f1fc778e2c46602fae1c83a5bec3ef7038062495b24b3b0b
+lucide/sparkle.svg	lucide-static	1.88.0	https://registry.npmjs.org/lucide-static/-/lucide-static-1.88.0.tgz	package/icons/sparkle.svg	45849b91e15a2bdfc08c45794113d76c54a06e727aa866c47ac5419a5e5561c0
 lucide/target.svg	lucide-static	1.88.0	https://registry.npmjs.org/lucide-static/-/lucide-static-1.88.0.tgz	package/icons/target.svg	32cb9d866191e8efaabfd47f0955c0ae4f47d0a7865ea55a0a4816a8aaa49c8b
 lucide/ticket.svg	lucide-static	1.88.0	https://registry.npmjs.org/lucide-static/-/lucide-static-1.88.0.tgz	package/icons/ticket.svg	a8357f530f29940b44c3e89a9d0f05a5bdd0e1c9996d32b91d33878323ad7e43
 lucide/triangle-alert.svg	lucide-static	1.88.0	https://registry.npmjs.org/lucide-static/-/lucide-static-1.88.0.tgz	package/icons/triangle-alert.svg	948e0bbb989947c93d13993fe48153c92d31b830dd61cc31f2c31efca669fea9

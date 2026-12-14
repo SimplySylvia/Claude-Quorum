@@ -28,13 +28,12 @@ A question that depends on another one still open belongs in a later round, not 
 
 Ask the whole frontier at once, in one message. With AskUserQuestion, that's up to 4 questions per call; if the
 frontier holds more, ask the 4 whose answers unblock the most, and the rest next round. Without it, number them in
-one message. Each question:
+one message. Each question, worded as `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` says:
 
 - **A short title**, and one or two sentences: what's being decided and why it matters here. No more. Long
   questions tire people and hide why you're asking.
-- **The choices**, when there are a few, each in a few words.
-- **Your recommended answer**, first (with AskUserQuestion, label it "(Recommended)"), and one line on why. Word the
-  question so "yes" accepts it.
+- **The choices**, when there are a few, each in a few words that say what happens when it's picked.
+- **Your recommended answer**, first (with AskUserQuestion, label it "(Recommended)"), and one line on why.
 
 Then wait. Each round's answers reshape the tree: work out the new frontier before the next round.
 
@@ -59,5 +58,7 @@ Then wait. Each round's answers reshape the tree: work out the new frontier befo
 ## Ending
 
 Stop when the frontier is empty: every branch either decided, ruled out of scope, or left open on purpose as a known
-gap. Then list the decisions in a few lines and ask whether anything's wrong. Don't act on them before the user
-confirms, unless the step that sent you here says what comes next.
+gap. Then list the decisions in a few lines, so the user can correct any of them, and ask only what is still open
+(AskUserQuestion where it's offered, worded as `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` says). A
+free-text answer corrects a decision. With nothing still open, end on the list and wait for the reply. Don't act on
+them before the user confirms, unless the step that sent you here says what comes next.

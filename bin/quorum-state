@@ -31,6 +31,14 @@
 #                                                    review-fix<TAB>ID while a /quorum:review --fix runs. It takes no
 #                                                    --task or --root and needs no active task: it answers for the main
 #                                                    working tree. Exit 0 busy, 1 free (no output), 2 cannot answer
+#   quorum-state index                               every task of the main working tree, read in one pass: a line
+#                                                    SLUG<TAB>KIND<TAB>MAP<TAB>MAP_TASK<TAB>STATUS for each
+#                                                    .tasks/<slug>/state.md (a task in its own worktree reached
+#                                                    through its link), in slug order (the C order, whatever the
+#                                                    locale), with - for a key that is unset or null. A folder whose name isn't a
+#                                                    slug, or with no readable state.md, is left out. Exit 0, with
+#                                                    nothing printed when there is no task. It takes no arguments,
+#                                                    --task or --root, and needs no active task
 #   quorum-state sweep                               mark MERGED every task of the main working tree whose work
 #                                                    merged: each .tasks/<slug> whose status is READY or
 #                                                    AWAITING-HUMAN, a task in its own worktree included (reached
@@ -116,8 +124,8 @@ is_in() { case "$2" in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
 valid_slug() { local LC_ALL=C; case $1 in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*) return 1 ;; esac; }
 known_key() { is_in "$1" " $ORDER "; }
 
-# Is the command `busy` or `sweep`? Settled before anything below can exit 1: the command word is the first argument
-# left once each --task or --root is skipped together with the argument after it.
+# Is the command `busy`, `sweep` or `index`? Settled before anything below can exit 1: the command word is the first
+# argument left once each --task or --root is skipped together with the argument after it.
 word=""; skip=0
 for arg in "$@"; do
   if [ "$skip" = 1 ]; then skip=0; continue; fi
@@ -129,6 +137,9 @@ if [ "$word" = busy ] && [ "${1:-}" != busy ]; then
 fi
 if [ "$word" = sweep ] && [ "${1:-}" != sweep ]; then
   die "sweep takes no --task or --root: it checks every task of the main working tree"
+fi
+if [ "$word" = index ] && [ "${1:-}" != index ]; then
+  die "index takes no --task or --root: it reads every task of the main working tree"
 fi
 
 task=""
@@ -143,13 +154,14 @@ if [ "${1:-}" = "--task" ]; then
 fi
 [ "${1:-}" != "--root" ] || die "--root needs --task SLUG before it"
 cmd=${1:-}
-[ -n "$cmd" ] || die "missing command (path, init, get, set, incr, push, last, clear, log, proof-check, busy, sweep)"
+[ -n "$cmd" ] || die "missing command (path, init, get, set, incr, push, last, clear, log, proof-check, busy, sweep, index)"
 shift
 
 quorum_git_probe
-# busy and sweep look at the main working tree, not at a task: no root and no active task are looked up for them.
+# busy, sweep and index look at the main working tree, not at a task: no root and no active task are looked up for
+# them.
 case "$cmd" in
-  busy|sweep) ;;
+  busy|sweep|index) ;;
   *)
     # Without --root and --task, one quorum-active-task --all for both (each process start costs tens of milliseconds
     # under Git Bash); when it fails (a path holding a newline) or names no task, the separate calls, as before.
@@ -536,6 +548,36 @@ sweep_cmd() {
   exit 0
 }
 
+# index: one line per task of the main working tree, read in one pass (the header says what it prints). A caller
+# that needs several tasks' keys reads them from here instead of a quorum-state process per key and task: each
+# process start asks quorum-active-task for the root, and quorum-map's task list paid that thousands of times.
+# One parse per file, and no other process per file.
+index_cmd() {
+  [ $# -eq 0 ] || die "index takes no arguments: it reads every task of the main working tree"
+  local main d name file tag k v kind mp mt st
+  main=$("$HERE/quorum-active-task" --main) || die "index: cannot find the main working tree"
+  # The C order for the glob below, so the order never depends on the locale (as busy and sweep sort theirs).
+  local LC_ALL=C
+  if [ -z "$main" ] || [ ! -d "$main/.tasks" ]; then exit 0; fi
+  # No trailing slash in the glob: with it, the C order puts meter-again/ before meter/ ('-' sorts before '/').
+  for d in "$main"/.tasks/*; do
+    # A link is followed, as sweep does: a task in its own worktree is read through it.
+    [ -d "$d" ] || continue
+    name=${d##*/}
+    valid_slug "$name" || continue
+    file=$d/state.md
+    if [ ! -f "$file" ] || [ ! -r "$file" ]; then continue; fi
+    kind=-; mp=-; mt=-; st=-
+    while IFS=$'\t' read -r tag k v; do
+      [ "$tag" = S ] || continue
+      if [ -z "$v" ] || [ "$v" = null ]; then continue; fi
+      case "$k" in kind) kind=$v ;; map) mp=$v ;; map_task) mt=$v ;; status) st=$v ;; esac
+    done < <(parse "$file" 2>/dev/null)
+    printf '%s\t%s\t%s\t%s\t%s\n' "$name" "$kind" "$mp" "$mt" "$st"
+  done
+  exit 0
+}
+
 # sweep_unreadable NAME: note a folder whose status can't be read, with its control characters as `?`, so the one
 # stderr line stays one line. No process is started.
 sweep_unreadable() {
@@ -554,6 +596,7 @@ sweep_bad_exit() {
 # ---------------------------------------------------------------- commands
 if [ "$cmd" = busy ]; then busy_cmd "$@"; fi
 if [ "$cmd" = sweep ]; then sweep_cmd "$@"; fi
+if [ "$cmd" = index ]; then index_cmd "$@"; fi
 if [ "$cmd" = proof-check ]; then proof_check_cmd "$@"; fi
 # Scratch files live in .tasks/, which is always writable (Claude Code's Bash sandbox can block the system temp dir).
 # path and get only read, and make none: that saves three process starts (mkdir, mktemp, rm) on the commonest calls.

@@ -121,7 +121,7 @@ confirm. The tier decides how many layers the task gets. When in doubt between t
 
 | Tier | For | What it adds |
 |---|---|---|
-| LOW | Changes a user can't reach: docs and copy, tests, internal refactors covered by existing tests, code behind an off-by-default flag | Two spec reviewers. One plan reviewer and one code reviewer, plus one for each of tests, UI or docs it touches. Research only with `--research`. No security pass, no blind test, and no human line review if green |
+| LOW | Changes a user can't reach: docs and copy, tests, internal refactors covered by existing tests, code behind an off-by-default flag | Two spec reviewers. One plan reviewer and one code reviewer, plus one for each of tests, UI or docs it touches. Research only with `--research`, or when you pick it at the spec. No security pass, no blind test, and no human line review if green |
 | MEDIUM | Anything a user can see or run: a new or changed command, flag, endpoint, page or output format | Research. Four to six plan reviewers and code reviewers. A blind test with live accessibility checks and friction triage. A focused human review. A security pass only with `security_on_medium` |
 | HIGH | Data, money or security: auth, money, deleting, overwriting or migrating data, security boundaries, core state machines, build pipelines | Everything MEDIUM gets, plus the security reviewer on the plan, a blocking security pass, and a human architectural sign-off |
 
@@ -138,9 +138,9 @@ code review and the proof.
 ## Where Quorum asks you
 
 Quorum asks you only for decisions, and asks them in **grilling rounds**. A round holds every question it can ask
-now, in one message, each with a recommended answer worded so "yes" accepts it. It looks facts up rather than
-asking, never asks again what you or a map already decided, and holds a question that depends on an open one for
-the next round.
+now, in one message, each asking one decision in plain words, with the recommended answer first and what each option
+does, as [`asking.md`](../skills/pipeline-laws/asking.md) says. It looks facts up rather than asking, never asks
+again what you or a map already decided, and holds a question that depends on an open one for the next round.
 
 [It stops for](running-a-task.md#one-command-quorumrun) lists when each round comes. Rounds also come after
 research, to confirm each assumption before it goes into a spec as fact; on a spec-review finding only you can
