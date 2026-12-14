@@ -23,7 +23,7 @@ import {
   GLYPH, ROLE_LABEL, STAGES, branchFromHead, isStaleProof, packedRef, checksNoteFromLog, isPrStage, isReportedPass, parsePr, prDetail, prFromUrl, prNext, count, countFindings, countRequirements, evalRows, expectedProof, isHookActive, joinChecks, parseSpec, requirementState, list, nextStep, parseBlind,
   parseFrontmatter, parseProof, reviewer, roleOf, roundReviewers, withRunning, scalar, slugFromHead, spendOf, modelMismatches, choiceLabel, isFinished, countPlanSteps, parsePlanSteps, stageFor, tokenCount,
   openByDefault, problemsOf, splitTicket, ago, isReviewId, isReviewRunning, latestRun, liveReview, shortRange, plural, voterNext, parseFileList, stepProgress, buildingStep, editPath, absPath, unmetNote, unmetNow, unmetWords, checksRow, blindSummary, whoseMove, isStuck,
-  sessionsNote, railMarks, railOf, currentStage, FAILING_NEXT,
+  sessionsNote, railMarks, railOf, currentStage, FAILING_NEXT, causeOf, escalatedToast, stopHookNote,
 } from './task'
 import type { RailFiles } from './task'
 import { awaitingFrom, awaitingOf, cellWidth, changeHeader, cutAround, cutEnd, confidenceRow, footprint, glue, iconsOn, isBigTree, isEditShown, markText, markWords, roundKept, runEnds, slashes, stepFindings, stepRows, trackFindings, treeHeader, treeRows, wrap } from './tree'
@@ -53,7 +53,7 @@ const FRAME_MARK_COLOR: Record<string, string> = { '!': 'error', '?': 'warning',
 // The Plan card's hint while the Plan tab is up: the engine adds the tab without showing it, so the person moves to it.
 const PLAN_TAB_HINT = 'Plan tab open: Shift+Tab past ✕ and the tabs right of Plan, then Enter (or click it)'
 // Change a tag when its value's fields change: it declines what an earlier version stored.
-const task = atom({ plugin: 'quorum', key: 'task' } as const, null, { shape: 'task-20' })
+const task = atom({ plugin: 'quorum', key: 'task' } as const, null, { shape: 'task-21' })
 const agents = atom({ plugin: 'quorum', key: 'agents' } as const, [], { shape: 'agents-4' })
 const pr = atom({ plugin: 'quorum', key: 'pr' } as const, null, { shape: 'pr-1' })
 const reviews = atom({ plugin: 'quorum', key: 'reviews' } as const, [], { shape: 'reviews-3' })
@@ -197,11 +197,11 @@ function clearEdit() {
 
 // Statuses worth interrupting for: the toasts outside a run. In a run `runToast` words three of them (CONVERGED,
 // READY and AWAITING-HUMAN say what the run does next), and a halt or an escalation is announced. A halt comes from
-// the review loop's round cap, blind test, or Change the spec at plan approval, so its toast names no cause.
+// the review loop's round cap, blind test, or Change the spec at plan approval, so its toast names no cause. An
+// escalation's toast names the Stop hook's cause (escalatedToast), so it isn't here.
 const TOASTS: Record<string, string> = {
   CONVERGED: 'review converged',
   HALTED: 'HALTED; see the post-mortem',
-  ESCALATED: 'ESCALATED: the Stop-hook checks failed 3 times',
   READY: 'READY for /quorum:pr-draft',
   'AWAITING-HUMAN': 'waiting for your review',
   MERGED: 'merged; done',
@@ -447,10 +447,12 @@ async function snapshot(
     signoff: scalar(fm, 'signoff'),
     blindRuns,
     stopBlocks: count(fm, 'stop_blocks'),
+    stopTimeouts: count(fm, 'stop_timeouts'),
+    escalatedCause: causeOf(fm),
     pending: list(fm, 'pending_findings').length,
     rounds: histories.code.map(roundOf),
     planReviewRounds: histories.plan.filter(h => h.exists).map(roundOf),
-    next: nextStep(status, risk),
+    next: nextStep(status, risk, causeOf(fm)),
     now: await nowFor($, dir, { stage, risk, round, maxRounds, planRounds, blindRuns, codeView, rereview }, rd, histories),
     spec,
     checks: joinChecks(evalRows(evalMd), proof),
@@ -873,10 +875,12 @@ async function refresh($: EngineInterface, maxRounds: number, forcePr = false, o
     if (after && isStatusChange) {
       if ((marker || wasInRun) && (after.status === 'HALTED' || after.status === 'ESCALATED')) {
         // In a run at this read or the one before: announced, with no status toast.
-        announce($, stoppedText(after.slug, after.status))
+        announce($, stoppedText(after.slug, after.status, after.escalatedCause))
       } else if (marker) {
         const words = runToast(after.status, after.risk, marker.until)
         if (words !== null) $.ui.toast(withSlug(after.slug, words))
+      } else if (after.status === 'ESCALATED') {
+        $.ui.toast(`${after.slug}: ${escalatedToast(after.escalatedCause, after.stopBlocks, after.stopTimeouts)}`)
       } else if (TOASTS[after.status]) {
         // Claude Code draws toasts under the plugin's name ("quorum"), so the text doesn't repeat it.
         $.ui.toast(`${after.slug}: ${TOASTS[after.status]}`)
@@ -1850,7 +1854,7 @@ export const register: Register = (on, options) => {
     const reviewText = r && columns >= 110 ? `${r.id}: ${reviewProgress(r)}` : ''
     // During a run: its words in Next's place while it goes or waits, and `run stopped` beside a Next once it stopped.
     const marker = await read($, run)
-    const view = marker ? runView(marker, t.status, t.risk, runTurn, t.isFast) : null
+    const view = marker ? runView(marker, t.status, t.risk, runTurn, t.isFast, t.escalatedCause) : null
     const isStopped = view?.state === 'stopped'
     const words = view ? runForms(view, columns, problem !== '') : null
     // Next only at a ready, sign-off, halted or merged moment, with nothing running (nextOf): a stopped run's ready
@@ -3138,7 +3142,7 @@ export const register: Register = (on, options) => {
     const next = isFailing ? FAILING_NEXT : nextFor(t, known)
     // During a run: the Run card's rows, and the color its state has on the band.
     const marker = await read($, run)
-    const view = marker ? runView(marker, t.status, t.risk, runTurn, t.isFast) : null
+    const view = marker ? runView(marker, t.status, t.risk, runTurn, t.isFast, t.escalatedCause) : null
     const runRows = marker && view ? runCardRows(marker, view) : []
     const runColor = view?.state === 'waiting' || view?.reason === 'aborted' ? 'warning' : view?.state === 'stopped' ? 'error' : 'claude'
     // The Now card's last row. A run that goes or waits has no Next: lines say so in its place. Its Next is the
@@ -3183,9 +3187,11 @@ export const register: Register = (on, options) => {
       ? [`${passed}/${t.checks.length} pass`, passed < t.checks.length ? 'error' : t.isProofStale ? 'warning' : 'success']
       : t.expectedProof ? ['no proof saved', 'warning']
         : isReported ? [`${t.checks.length} reported passing`, 'subtle'] : [`${taskChecks} not run yet`, 'inactive']
+    // The Stop hook's blocks and timeouts in a row, while its checks run on the task's status.
+    const stopNote = isHookActive(t.status) ? stopHookNote(t.stopBlocks, t.stopTimeouts) : ''
     const checksNote = t.isProofStale ? 'proof older than HEAD'
       : !t.proof && t.expectedProof ? `${t.expectedProof} missing`
-        : t.stopBlocks > 0 && isHookActive(t.status) ? `Stop hook blocked ${plural(t.stopBlocks, 'time')}`
+        : stopNote ? stopNote
           : t.pending > 0 ? `${plural(t.pending, 'finding')} pending`
             : (t.checks.find(c => c.result === 'FAIL') ? `✗ ${t.checks.find(c => c.result === 'FAIL')?.id} ${t.checks.find(c => c.result === 'FAIL')?.label}` : '')
     // The row as drawn, within the pane: the note gives way first, then the rev.
@@ -3402,7 +3408,7 @@ export const register: Register = (on, options) => {
                 <Box flexShrink={1}><Text dimColor={c.result === null} wrap="truncate-end">{c.label}</Text></Box>
               </Box>
             )),
-            t.stopBlocks > 0 && isHookActive(t.status) ? <Text key="blocks" color="warning">Stop hook blocked {plural(t.stopBlocks, 'time')} in a row</Text> : null,
+            stopNote ? <Text key="blocks" color="warning">{stopNote} in a row</Text> : null,
             t.pending > 0 ? <Text key="pending" color="warning">{plural(t.pending, 'finding')} pending for the builder</Text> : null,
           ], checksName, checksLayout ? { beside: checksLayout.note, under: '' } : undefined)}
 

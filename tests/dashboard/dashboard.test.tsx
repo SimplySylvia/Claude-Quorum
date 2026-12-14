@@ -8,7 +8,7 @@ import {
   requirementState, roleOf,
   roundReviewers, withRunning, slugFromHead, spendOf, stageFor, stageOf, stages, tokenCount,
   keptFindings, countPlanSteps, normalizePath, modelMismatches, choiceLabel, openByDefault, problemsOf, splitTicket, ago, isReviewId, latestRun, liveReview, shortRange,
-  plural, voterNext, parseFileList, parsePlanSteps, editPath, unmetNote, checksRow, sessionsNote, blindSummary,
+  plural, voterNext, parseFileList, parsePlanSteps, editPath, unmetNote, checksRow, sessionsNote, blindSummary, stopHookNote,
   expectedProof, isFinished, isPrStage, whoseMove, GLYPH, railMarks, railOf, STAGES,
 } from '../../hooks/dashboard/task'
 import type { RailFacts } from '../../hooks/dashboard/task'
@@ -20,7 +20,7 @@ import {
   MAX_TICKET_DEPTH, isClosed, isFrontier, isHandoffOf, isMapSlug, isSessionId, joinGists, mapPhase, mapStepper, mapWaits, mergedCount, nextStates, nowTicket, openBlockers,
   parseMapMd, parseTaskStates, parseTasksMd, parseTicket, readyTasks, statesOf, taskDots, taskState, ticketOrder, ticketRow, ticketStatus, ticketSummary, wrapWhole,
 } from '../../hooks/dashboard/map'
-import { fitRun, gateNow, nextStop, runForms, runView, stoppedAt, stripControls } from '../../hooks/dashboard/run'
+import { fitRun, gateNow, nextStop, runCardRows, runForms, runView, stopRow, stoppedAt, stoppedText, stripControls } from '../../hooks/dashboard/run'
 import type { RunView } from '../../hooks/dashboard/run'
 import * as pv from '../../hooks/dashboard/plan-view'
 import * as badge from '../../hooks/dashboard/badge'
@@ -1122,7 +1122,7 @@ test('a HALTED or ESCALATED task stays on the stage it stopped at, across a rest
   world(on, files)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   let pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await pane.find({ type: 'Text', text: /Fix the failing checks/ })).toBeDefined()
+  expect(await pane.find({ type: 'Text', text: /Find why the checks fail, then fix it/ })).toBeDefined()
   await pane.unmount()
 
   files['.tasks/export-csv/state.md'] = state('HALTED').replace('blind_runs: 0', 'blind_runs: 2')
@@ -1428,7 +1428,7 @@ test('a ticket id in the title moves out of it', () => {
 })
 
 test('sections open by themselves only while they hold a problem', () => {
-  const base = { spec: null, checks: [], proof: null, isProofStale: false, expectedProof: '', stopBlocks: 0, status: 'IN_REVIEW', pending: 0 }
+  const base = { spec: null, checks: [], proof: null, isProofStale: false, expectedProof: '', stopBlocks: 0, stopTimeouts: 0, status: 'IN_REVIEW', pending: 0 }
   const t = (extra: object) => ({ ...base, ...extra }) as unknown as Parameters<typeof openByDefault>[0]
   expect(openByDefault(t({}))).toEqual({ tasks: false, requirements: false, checks: false, rounds: false, reviews: false, spend: false })
   expect(openByDefault(t({ isProofStale: true })).checks).toBe(true)
@@ -1436,6 +1436,7 @@ test('sections open by themselves only while they hold a problem', () => {
   expect(openByDefault(t({ pending: 1 })).checks).toBe(true)
   expect(openByDefault(t({ stopBlocks: 2, status: 'BUILDING' })).checks).toBe(true)
   expect(openByDefault(t({ stopBlocks: 2, status: 'AWAITING-HUMAN' })).checks).toBe(false)
+  expect(openByDefault(t({ stopTimeouts: 2, status: 'BUILDING' })).checks).toBe(true)
   expect(openByDefault(t({ status: 'HALTED', round: 2 })).rounds).toBe(true)
 })
 
@@ -2550,6 +2551,25 @@ test('checks join eval.md with the latest proof', async ($, on) => {
   const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
   expect(await band.find({ type: 'Text', text: /^checks 4\/5$/ })).toBeDefined()
   await band.unmount()
+})
+
+test('escalated_cause, stop_timeouts: a task with only timeouts shows the Stop-hook line in both places', async ($, on) => {
+  expect(stopHookNote(0, 0)).toBe('')
+  expect(stopHookNote(2, 0)).toBe('Stop hook blocked 2 times')
+  expect(stopHookNote(0, 1)).toBe('Stop hook timed out 1 time')
+  expect(stopHookNote(1, 3)).toBe('Stop hook blocked 1 time, timed out 3 times')
+  const files: Record<string, string> = repo('BUILDING')
+  files['.tasks/export-csv/state.md'] = state('BUILDING').replace('stop_blocks: 0', 'stop_blocks: 0\nstop_timeouts: 2')
+  files['.tasks/export-csv/proof-build.md'] = PROOF
+  world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  // Wide enough that checksRow keeps the whole note beside `4/5 pass @ 1a2b3c4`.
+  const pane = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: 80 }, surface: 'terminal' })
+  // The Checks row's note, and the open section's line.
+  expect(await pane.find({ type: 'Text', text: /^\s*Stop hook timed out 2 times$/ })).toBeDefined()
+  expect(await pane.find({ type: 'Text', text: /^Stop hook timed out 2 times in a row$/ })).toBeDefined()
+  expect(await pane.find({ type: 'Text', text: /Stop hook blocked/ })).toBeUndefined()
+  await pane.unmount()
 })
 
 test('a finished task with no proof file says so, shows the log, and hides stale Stop-hook blocks', async ($, on) => {
@@ -9875,7 +9895,7 @@ test("the band never overflows during a run: the run's words are cut at the end"
 // ---- A run's announcements: the channel, a halt or an escalation, the run's end, and the quiet toasts
 
 const HALTED_TEXT = 'export-csv: run stopped · HALTED · see the post-mortem'
-const ESCALATED_TEXT = 'export-csv: run stopped · ESCALATED · fix the checks, then /quorum:run'
+const ESCALATED_TEXT = 'export-csv: run stopped · ESCALATED · find why the checks fail, then /quorum:run'
 const START = { cwd: '/repo', surface: 'terminal', isInteractive: true } as const
 const ON_MAIN = 'ref: refs/heads/main\n'
 const ON_TASK = 'ref: refs/heads/feat/export-csv\n'
@@ -10869,7 +10889,7 @@ test('outside a run the toasts read as before and nothing is announced', async (
   expect(seen.toasts).toEqual([
     'export-csv: review converged',
     'export-csv: HALTED; see the post-mortem',
-    'export-csv: ESCALATED: the Stop-hook checks failed 3 times',
+    'export-csv: ESCALATED: the Stop-hook checks failed',
     'export-csv: READY for /quorum:pr-draft',
     'export-csv: waiting for your review',
     'export-csv: merged; done',
@@ -10886,6 +10906,54 @@ test('outside a run the toasts read as before and nothing is announced', async (
   await clock.advance(REREAD_MS)
   await to('HALTED')
   expect(seen.notified).toEqual([])
+})
+
+test('escalated_cause: the escalation toast names the cause', async ($, on) => {
+  const files: Record<string, string> = repo('IN_REVIEW')
+  const { seen, clock } = runWorld(on, files)
+  await $.session.start(START)
+  const to = async (text: string) => {
+    files[STATE_MD] = text
+    await readAgain($)
+    await clock.settle()
+  }
+  const escalated = (counts: string) => calm('ESCALATED').replace('stop_blocks: 0\n', `${counts}\n`)
+  for (const counts of [
+    'stop_blocks: 0\nstop_timeouts: 3\nescalated_cause: timeout',
+    'stop_blocks: 1\nstop_timeouts: 2\nescalated_cause: killed',
+    'stop_blocks: 3\nstop_timeouts: 1\nescalated_cause: failed',
+    'stop_blocks: 3\nstop_timeouts: 0\nescalated_cause: null',
+  ]) {
+    await to(calm('IN_REVIEW'))
+    await to(escalated(counts))
+  }
+  expect(seen.toasts).toEqual([
+    'export-csv: ESCALATED: the Stop-hook checks timed out 3 times in a row',
+    'export-csv: ESCALATED: the system ended the Stop-hook checks 2 times in a row',
+    'export-csv: ESCALATED: the Stop-hook checks failed 3 times in a row',
+    'export-csv: ESCALATED: the Stop-hook checks failed',
+  ])
+  expect(seen.notified).toEqual([])
+})
+
+test('escalated_cause: the Run card row and the next step name the cause', () => {
+  expect(stopRow('ESCALATED')).toBe('ESCALATED · find why the checks fail, then /quorum:run')
+  expect(stopRow('ESCALATED', '')).toBe('ESCALATED · find why the checks fail, then /quorum:run')
+  expect(stopRow('ESCALATED', 'failed')).toBe('ESCALATED · find why the checks fail, then /quorum:run')
+  expect(stopRow('ESCALATED', 'timeout')).toBe('ESCALATED · checks timed out: raise verify_timeout_s, then /quorum:run')
+  expect(stopRow('ESCALATED', 'killed')).toBe('ESCALATED · the system ended the checks: raise verify_timeout_s, then /quorum:run')
+  expect(stopRow('HALTED', 'timeout')).toBe('HALTED · see the post-mortem')
+  expect(stoppedText('export-csv', 'ESCALATED', 'killed')).toBe('export-csv: run stopped · ESCALATED · the system ended the checks: raise verify_timeout_s, then /quorum:run')
+  // The Run card's last row carries the cause, and only an escalation keeps it.
+  const marker = { since: '', until: '', isYes: false } as const
+  const turn = { asking: 0, ended: null, isIdle: false }
+  const view = runView(marker, 'ESCALATED', 'HIGH', turn, false, 'timeout')
+  expect(runCardRows(marker, view).at(-1)).toBe('ESCALATED · checks timed out: raise verify_timeout_s, then /quorum:run')
+  expect(runView(marker, 'HALTED', 'HIGH', turn, false, 'timeout').cause).toBeUndefined()
+  for (const cause of ['timeout', 'killed'] as const) expect(nextStep('ESCALATED', 'HIGH', cause)).toContain('verify_timeout_s')
+  for (const cause of ['failed', ''] as const) expect(nextStep('ESCALATED', 'HIGH', cause)).not.toContain('verify_timeout_s')
+  expect(nextStep('ESCALATED', 'HIGH')).not.toContain('verify_timeout_s')
+  expect(nextStep('BUILDING', 'HIGH', 'timeout')).toBe(nextStep('BUILDING', 'HIGH'))
 })
 
 test('a message is sent without control characters', async ($, on) => {
@@ -11005,11 +11073,11 @@ test('the Run card sits on top of the pane and says how the run was started', as
     expect(c.look('Run · ')).toMatchObject({ bold: true })
     await startTurn($)
   }
-  // Stopped on the status: ESCALATED says to fix the checks first, since /quorum:run stops again until they pass,
-  // and HALTED points at the post-mortem.
+  // Stopped on the status: ESCALATED says to find why the checks fail first, since /quorum:run stops again until they
+  // pass, and HALTED points at the post-mortem.
   await reload($, files, inRun('ESCALATED', `${RUN_SINCE}until blind\nyes\n`))
   c = await card()
-  expect(c.rows).toEqual([STOPPED, 'started with --until blind --yes', 'ESCALATED · fix the checks, then /quorum:run'])
+  expect(c.rows).toEqual([STOPPED, 'started with --until blind --yes', 'ESCALATED · find why the checks fail, then /quorum:run'])
   expect(c.border).toBe('error')
   expect(c.lines.join(' ')).not.toContain('continues it')
   await reload($, files, inRun('HALTED', ''))

@@ -5,7 +5,7 @@
 // and the texts of the run's announcements (waiting on the person, stopped, ended) and of its quiet status toasts.
 // No `$` here, so tests can call it directly.
 
-import type { RunMarker, RunStage } from '../../types'
+import type { EscalatedCause, RunMarker, RunStage } from '../../types'
 import { cellWidth, cutEnd } from './tree'
 
 export { stripControls } from './plan-md.js'
@@ -82,19 +82,21 @@ export function gateNow(status: string): string {
 export type RunTurn = { asking: number; ended: 'answer' | 'error' | 'refusal' | 'aborted' | null; isIdle: boolean; isRunning?: boolean; approvals?: number }
 
 // A run as the band and the pane show it: its state, why it stopped (null unless stopped), where it stops next
-// (nextStop) and the gate open now (gateNow).
+// (nextStop) and the gate open now (gateNow); on an escalation, the cause the Stop hook recorded.
 export type RunView = {
   state: 'going' | 'waiting' | 'stopped'
   reason: 'ESCALATED' | 'HALTED' | 'error' | 'refusal' | 'aborted' | null
   stop: { long: string; short: string } | null
   gate: string
+  cause?: EscalatedCause
 }
 
 // The run's state. Stopped wins over waiting, and a status reason over a turn reason. `isFast` is the task's fast
-// flag, for nextStop.
-export function runView(marker: RunMarker, status: string, risk: string, turn: RunTurn, isFast = false): RunView {
+// flag, for nextStop; `cause` its escalated_cause, kept only on ESCALATED.
+export function runView(marker: RunMarker, status: string, risk: string, turn: RunTurn, isFast = false, cause: EscalatedCause = ''): RunView {
   const rest = { stop: nextStop(status, risk, marker.until, marker.isYes, isFast), gate: gateNow(status) }
-  if (status === 'ESCALATED' || status === 'HALTED') return { state: 'stopped', reason: status, ...rest }
+  if (status === 'ESCALATED') return { state: 'stopped', reason: status, cause, ...rest }
+  if (status === 'HALTED') return { state: 'stopped', reason: status, ...rest }
   if (turn.ended === 'error' || turn.ended === 'refusal' || turn.ended === 'aborted') return { state: 'stopped', reason: turn.ended, ...rest }
   return { state: turn.asking > 0 || turn.isIdle ? 'waiting' : 'going', reason: null, ...rest }
 }
@@ -122,10 +124,16 @@ export function runForms(view: RunView, columns: number, hasProblem: boolean): {
 // continue a halted task, and stops again on an escalated one until its checks pass.
 const WHY = { error: 'API error', refusal: 'refused', aborted: 'interrupted' }
 
-// Why a run stopped and what continues it: the Run card's last row, and the end of a stop's announcement.
-export function stopRow(reason: NonNullable<RunView['reason']>): string {
+// Why a run stopped and what continues it: the Run card's last row, and the end of a stop's announcement. An
+// escalation's row names its cause: a timeout or a kill is fixed by raising verify_timeout_s, a failure (or no cause
+// recorded) by finding why the checks fail.
+export function stopRow(reason: NonNullable<RunView['reason']>, cause: EscalatedCause = ''): string {
   if (reason === 'HALTED') return 'HALTED · see the post-mortem'
-  if (reason === 'ESCALATED') return 'ESCALATED · fix the checks, then /quorum:run'
+  if (reason === 'ESCALATED') {
+    if (cause === 'timeout') return 'ESCALATED · checks timed out: raise verify_timeout_s, then /quorum:run'
+    if (cause === 'killed') return 'ESCALATED · the system ended the checks: raise verify_timeout_s, then /quorum:run'
+    return 'ESCALATED · find why the checks fail, then /quorum:run'
+  }
   return `${WHY[reason]} · /quorum:run continues it`
 }
 
@@ -140,8 +148,8 @@ export function waitingText(slug: string, gate: string): string {
 }
 
 // The announcement of a run that stopped: a halt, an escalation, or a turn that died.
-export function stoppedText(slug: string, reason: Exclude<NonNullable<RunView['reason']>, 'aborted'>): string {
-  return withSlug(slug, `run stopped · ${stopRow(reason)}`)
+export function stoppedText(slug: string, reason: Exclude<NonNullable<RunView['reason']>, 'aborted'>, cause: EscalatedCause = ''): string {
+  return withSlug(slug, `run stopped · ${stopRow(reason, cause)}`)
 }
 
 // Where a run stopped, for its end's announcement: `PR drafted` once the task's pr.md holds text that isn't blank; for a
@@ -182,7 +190,7 @@ export function runCardRows(marker: RunMarker, view: RunView): string[] {
   const head = `Run · ${isStopped ? 'stopped' : 'autopilot'}${marker.since ? ` · ${isStopped ? 'started' : 'since'} ${marker.since}` : ''}`
   const flags = runFlags(marker)
   const started = flags.length > 0 ? `started with ${flags.join(' ')}` : 'stops only where you must decide'
-  const last = view.reason ? stopRow(view.reason)
+  const last = view.reason ? stopRow(view.reason, view.cause)
     : view.state === 'waiting' ? (view.gate ? `waiting for you: ${view.gate}` : 'waiting for you')
       : view.stop ? `next stop: ${view.stop.long}` : ''
   return [head, started, ...(last ? [last] : [])]

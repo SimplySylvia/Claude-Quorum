@@ -124,6 +124,10 @@ export type Now =
 // plan.md lines it spans, from its numbered line to its last indented line.
 export type PlanStep = { n: number; title: string; requirements: number[]; from: number; to: number }
 
+// Why the Stop hook escalated a task (state.md's escalated_cause): its checks failed, timed out, or were ended by the
+// system; '' for none, or a task escalated before the hook recorded a cause.
+export type EscalatedCause = '' | 'failed' | 'timeout' | 'killed'
+
 export type Snapshot = {
   slug: string
   branch: string
@@ -155,6 +159,9 @@ export type Snapshot = {
   signoff: string
   blindRuns: number
   stopBlocks: number
+  // The Stop hook's timeouts in a row, counted apart from its blocks, and why it escalated the task.
+  stopTimeouts: number
+  escalatedCause: EscalatedCause
   pending: number
   rounds: Round[]
   // The plan review rounds with a folder on disk (plan-review/round-<N>/).
