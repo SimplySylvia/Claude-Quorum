@@ -384,13 +384,13 @@ it reads the same in the app, a terminal and `claude -p`. Its fields, in this or
 - **Branch:** what `quorum-branch branch-of <slug>` prints, in backticks. Then, when `worktree` is set, its path in
   backticks, as it is.
 - **Owed:** each `pending_findings` entry as `quorum-state` prints it. Each row of the last proof file's checks table
-  (`| # | Check | Result | Evidence |`) whose Result isn't `PASS`, as `row <#>`. Each row of a final proof's
-  requirements table (`| Req | Verdict | Evidence |`) whose Verdict isn't `MET`, as `req <n>`. For a MEDIUM or HIGH
-  task at `READY` or `AWAITING-HUMAN`, `human review`, unless the review is logged as done: the last
-  `review done at <tip>` line in `state.md` names the branch's tip now. Case 4 logs that line only when the user
-  chose the merge, so a refused merge (case 5) leaves the review off. Once the branch gets a commit the user didn't
-  see (a merge refused with exit 8 goes back to review), or when no such line exists, the review is owed again. The
-  end-of-task bullets above use this same test, so the card and the bullets agree.
+  (`| # | Check | Result | Evidence |`) whose Result isn't `PASS` (a `SKIPPED` row included), as `row <#>`. Each row of
+  a final proof's requirements table (`| Req | Verdict | Evidence |`) whose Verdict isn't `MET`, as `req <n>`. For a
+  MEDIUM or HIGH task at `READY` or `AWAITING-HUMAN`, `human review`, unless the review is logged as done: the last
+  `review done at <tip>` line in `state.md` names the branch's tip now. Case 4 logs that line only when the user chose
+  the merge, so a refused merge (case 5) leaves the review off. Once the branch gets a commit the user didn't see (a
+  merge refused with exit 8 goes back to review), or when no such line exists, the review is owed again. The end-of-task
+  bullets above use this same test, so the card and the bullets agree.
 - **Proof:** the last proof file's name in backticks, then its `Result:` line.
 
 **Where the values come from.** Read every value when you write the card, never from memory:
