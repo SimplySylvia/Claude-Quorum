@@ -1955,7 +1955,7 @@ test('an Agents row shows role, model, time, tokens, call, trail and count', asy
   const row = await agentRow($, 'a1')
   const texts = row.filter(r => r.type === 'Text')
   // The head names the role with its persona's lens, as the Quorum tab does.
-  expect(row.find(r => r.type === 'Button')?.text).toMatch(/^● Logic & edge cases$/)
+  expect(row.find(r => r.type === 'Button')?.text).toMatch(/^● ▸ Logic & edge cases$/)
   // Model, elapsed time, tokens in and out, and the call count.
   expect(texts.some(r => /^\s*opus · 42s · 90k tok · 5 calls$/.test(r.text))).toBe(true)
   // The current call, the 2 calls before it dim, and nothing older.
@@ -1968,7 +1968,7 @@ test('an Agents row shows role, model, time, tokens, call, trail and count', asy
 
   // A research agent's lens follows its role.
   await spawnPrompted($, 'r1', 'quorum:researcher', 'Lens: `docs`. Sub-question: about x. Budget: 8 tool calls.')
-  expect((await agentRow($, 'r1')).find(r => r.type === 'Button')?.text).toMatch(/^● Researcher · docs$/)
+  expect((await agentRow($, 'r1')).find(r => r.type === 'Button')?.text).toMatch(/^● ▸ Researcher · docs$/)
 })
 
 test('Agents rows fit the pane at 38 and 120 columns', async ($, on) => {
@@ -2001,6 +2001,54 @@ test('Agents rows fit the pane at 38 and 120 columns', async ($, on) => {
   }
 })
 
+// The blind test read `▸ Bash cd "C:/Users/Sylvia/AppD…` and `Summary: 1 IMPORTANT, 1 NIT, 0 PR…` at 40 columns, and
+// the head of a fold row with no `▸` or `▾`.
+test('an Agents row draws its fold state and keeps its calls and outcome readable', async ($, on) => {
+  const files: Record<string, string> = repo('IN_REVIEW')
+  world(on, files)
+  on('agent.spawn', (_, e) => ({ model: 'claude-opus-5-5', agentId: e.tool_use_id }))
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  const engine = stepEngine(on, $)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  const COMMAND = 'cd "C:/Users/dev/scratch/blind-sales2" && git diff main..HEAD'
+  const LINE = 'Summary: 1 IMPORTANT, 1 NIT, 0 PRE-EXISTING'
+  // A row's Text lines at 40 columns, each checked to fit, and their characters but spaces joined in order, since a
+  // wrap may split a long word between lines.
+  const words = async (id: string) => {
+    const texts = (await agentRow($, id, 40)).filter(r => r.type === 'Text')
+    for (const r of texts) expect({ text: r.text, isWithin: cols(r.text) <= 40 }).toEqual({ text: r.text, isWithin: true })
+    return { texts, joined: texts.map(r => r.text).join('').replace(/\s/g, '') }
+  }
+  const bare = (text: string) => text.replace(/\s/g, '')
+
+  // A running agent: a Write, a Read, then the Bash call it runs now.
+  await spawnPrompted($, 'r1', 'quorum:code-reviewer', 'Persona: Logic & Edge-Case Hunter. Task: export-csv.')
+  await engine.step('r1', { toolUses: [{ name: 'Write', input: { file_path: 'C:/Users/dev/scratch/out/report-summary.md' } }, readUse('a.ts'), bashUse(COMMAND)] })
+  // The head draws its fold state, as every other fold row does.
+  const head = async () => (await agentRow($, 'r1', 40)).find(r => r.type === 'Button')?.text
+  expect(await head()).toMatch(/^● ▸ Logic & edge cases$/)
+  // The current call shows whole, the command after the `cd` included.
+  expect((await words('r1')).joined).toContain(bare(`▸ Bash ${COMMAND}`))
+  // A trail call too wide keeps its start and its end, so the file name shows.
+  const trail = (await words('r1')).texts.filter(r => r.dimColor === true && /^\s+Write /.test(r.text)).map(r => r.text.trim())
+  expect(trail[0]).toMatch(/^Write C:\/.*….*report-summary\.md$/)
+  // Unfolded, the head says so and each logged call shows whole.
+  const pane = await $.ui.mount(agentsAt(40))
+  await pane.press({ key: 'agent:r1' })
+  await pane.unmount()
+  expect(await head()).toMatch(/^● ▾ Logic & edge cases$/)
+  const log = (await words('r1')).joined
+  expect(log).toContain(bare('1 Write C:/Users/dev/scratch/out/report-summary.md'))
+  expect(log).toContain(bare(`3 Bash ${COMMAND}`))
+
+  // An ended agent's outcome shows whole.
+  await spawnPrompted($, 'e1', 'quorum:code-reviewer', 'Persona: Logic.\nReport file: .tasks/x/review/logic.md\n')
+  files['.tasks/x/review/logic.md'] = `${LINE}\n`
+  await endTurn($, 'answer', 'e1')
+  await settle()
+  expect((await words('e1')).joined).toContain(bare(LINE))
+})
+
 test('a call runs from its step\'s end and an agent goes quiet after 90 s', async ($, on) => {
   const seen = world(on, repo('IN_REVIEW'), '/repo', {}, [], { clock: false })
   const clock = mock.clock(on)
@@ -2023,7 +2071,7 @@ test('a call runs from its step\'s end and an agent goes quiet after 90 s', asyn
   const next = engine.step('a1', { answer: 'reading', holdEnd: held.promise })
   await clock.settle()
   expect(await has('a1', /running/)).toBe(false)
-  expect(await has('a1', /▸/)).toBe(false)
+  expect(await has('a1', /▸ \S/)).toBe(false)
   await clock.set(30_000)
   expect(await has('a1', /running/)).toBe(false)
   held.open()
@@ -2063,17 +2111,17 @@ test('a call runs from its step\'s end and an agent goes quiet after 90 s', asyn
   await engine.step('q1', { toolUses: [readUse('hooks/r.ts')] })
   await endTurn($, 'answer', 'q1')
   await clock.set(T2 + 600_000)
-  expect(await has('q1', /▸|quiet|running/)).toBe(false)
+  expect(await has('q1', /▸ \S|quiet|running/)).toBe(false)
 
   // After settleAgents ends an agent the engine no longer lists: the same.
   await spawnPrompted($, 'q2', 'quorum:code-reviewer', 'Persona: Logic.')
   await engine.step('q2', { toolUses: [readUse('hooks/s.ts')] })
   await clock.set(T2 + 700_000)
-  expect(await has('q2', /▸/)).toBe(true)
+  expect(await has('q2', /▸ \S/)).toBe(true)
   expect(await quiet('q2')).toEqual([{ text: 'quiet 100s since Read', color: 'warning' }])
   seen.live = []
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
-  expect(await has('q2', /▸|quiet|running/)).toBe(false)
+  expect(await has('q2', /▸ \S|quiet|running/)).toBe(false)
 })
 
 test('a press unfolds an agent\'s last 20 calls and its answer', async ($, on) => {
@@ -2412,7 +2460,7 @@ test("repeated agents' rows name their stage and round", async ($, on) => {
   await spawnPrompted($, 'l1', 'quorum:code-reviewer', 'Persona: Logic.\nReport file: .tasks/export-csv/plan-review/round-1/logic.md')
   await spawnPrompted($, 'p2', 'quorum:planner', 'Report file: .tasks/export-csv/plan.md')
   await spawnPrompted($, 'l2', 'quorum:code-reviewer', 'Persona: Logic.\nReport file: .tasks/export-csv/review/round-1/logic.md')
-  const heads = (await agentsDrawn($, 80)).filter(r => r.type === 'Button' && (r.key ?? '').startsWith('agent:')).map(r => r.text.slice(2))
+  const heads = (await agentsDrawn($, 80)).filter(r => r.type === 'Button' && (r.key ?? '').startsWith('agent:')).map(r => r.text.slice(4))
   expect(heads).toEqual(['planner · #1', 'Logic & edge cases · plan r1', 'planner · #2', 'Logic & edge cases · code r1'])
 })
 

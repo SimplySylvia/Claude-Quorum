@@ -237,7 +237,7 @@ export function cutEnd(text: string, max: number): string {
 }
 
 // `stem` cut in the middle with `…`, keeping `suffix` whole, to at most `max` columns.
-function cutAround(stem: string, suffix: string, max: number): string {
+export function cutAround(stem: string, suffix: string, max: number): string {
   if (cellWidth(stem + suffix) <= max) return stem + suffix
   const room = max - cellWidth(suffix) - 1
   if (room < 2) return cutEnd(stem + suffix, max)

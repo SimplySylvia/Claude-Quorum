@@ -26,7 +26,7 @@ import {
   sessionsNote, railMarks, railOf, currentStage, FAILING_NEXT,
 } from './task'
 import type { RailFiles } from './task'
-import { awaitingFrom, awaitingOf, cellWidth, changeHeader, cutEnd, confidenceRow, footprint, glue, iconsOn, isBigTree, isEditShown, markText, markWords, roundKept, runEnds, slashes, stepFindings, stepRows, trackFindings, treeHeader, treeRows, wrap } from './tree'
+import { awaitingFrom, awaitingOf, cellWidth, changeHeader, cutAround, cutEnd, confidenceRow, footprint, glue, iconsOn, isBigTree, isEditShown, markText, markWords, roundKept, runEnds, slashes, stepFindings, stepRows, trackFindings, treeHeader, treeRows, wrap } from './tree'
 import type { StepLine, TreeChange, TreeEdit, TreePart } from './tree'
 import { isClosed, isFrontier, isHandoffOf, isMapSlug, isSessionId, joinGists, mapPhase, mapStepper, mapWaits, mergedCount, nextStates, nowTicket, parseMapMd, parseTaskStates, parseTasksMd, parseTicket, readyTasks, statesOf, taskDots, taskRow, taskState, ticketOrder, ticketRow, ticketSummary, wrapWhole } from './map'
 import { BUTTON_FRAME, endedText, fitRun, gateNow, parseRunMarker, runCardRows, runForms, runToast, runView, stoppedAt, stoppedText, stripControls, waitingText, withSlug } from './run'
@@ -2208,10 +2208,12 @@ export const register: Register = (on, options) => {
     )
   })
 
-  // The Agents tab: one row per recorded agent, newest last. A row's head is a plain Button that folds its log; under
-  // it its model, time, tokens and call count, its current call with the 2 calls before it dim, the time that call has
-  // run or, after QUIET_MS with no step and no chunk, how long it has been quiet, and once ended its report's first
-  // line. Unfolded, its last LOG_CALLS calls and its latest answer follow. Each line is cut to the body by cells.
+  // The Agents tab: one row per recorded agent, newest last. A row's head is a plain Button that folds its log, drawn
+  // `▸` folded or `▾` unfolded as every fold row is; under it its model, time, tokens and call count, its current call
+  // with the 2 calls before it dim, the time that call has run or, after QUIET_MS with no step and no chunk, how long
+  // it has been quiet, and once ended its report's first line. Unfolded, its last LOG_CALLS calls and its latest answer
+  // follow. Lines wrap to the body by cells, so nothing in them is cut; only a dim trail call is cut, in the middle,
+  // since the unfolded log shows it whole.
   on('ui.render', { component: 'Pane', requestId: AGENTS_PANE }, async ($, e) => {
     const { Box, Button, Text } = $.ui.resolve(e)
     const crew = await read($, agents)
@@ -2219,9 +2221,11 @@ export const register: Register = (on, options) => {
     await read($, clock) // redraw on each tick
     const now = await $.clock.now()
     const W = e.props.bodyColumns ?? 50
-    const textLine = (key: string, text: string, look: { color?: string; dimColor?: boolean } = {}) => (
-      <Text key={key} color={look.color} dimColor={look.dimColor}>{cutEnd(text, W)}</Text>
-    )
+    // `text` wrapped whole: its first line indented by `indent`, the rest by `hang`.
+    const textLines = (key: string, text: string, indent: number, hang: number, look: { color?: string; dimColor?: boolean } = {}) =>
+      wrapWhole(text, W - indent, W - hang).map((l, j) => (
+        <Text key={j === 0 ? key : `${key}-${j}`} color={look.color} dimColor={look.dimColor}>{`${' '.repeat(j === 0 ? indent : hang)}${l}`}</Text>
+      ))
     if (crew.length === 0) {
       return (
         <Box flexDirection="column">
@@ -2250,20 +2254,23 @@ export const register: Register = (on, options) => {
       const isQuiet = isRunning && now - lastSign >= QUIET_MS
       const lastTool = a.calls.at(-1)?.tool
       const first = a.callCount - a.calls.length + 1
+      const facts = [modelWord(a.model), seconds(a, now), `${tokenCount(a.tokensIn + a.tokensOut)} tok`, calls].filter(Boolean)
       return [
         <Button key={key} plain hover={{ color: 'claude' }} label={`${head}, ${calls}, ${isRunning ? 'running' : 'done'}, ${isOpen ? 'unfolded' : 'folded'}`} onPress={() => void update($, sections, f => ({ ...f, [key]: !isOpen }))}>
           <Text color={isRunning ? 'claude' : 'success'}>{isRunning ? '●' : '✓'}</Text>
-          <Text>{` ${cutEnd(head, W - 2)}`}</Text>
+          <Text dimColor>{isOpen ? ' ▾' : ' ▸'}</Text>
+          <Text>{` ${cutEnd(head, W - 4)}`}</Text>
         </Button>,
-        textLine(`${key}:facts`, `  ${[modelWord(a.model), seconds(a, now), `${tokenCount(a.tokensIn + a.tokensOut)} tok`, calls].filter(Boolean).join(' · ')}`),
-        current ? textLine(`${key}:call`, `  ▸ ${current.words}`) : null,
-        ...trail.map((c, i) => textLine(`${key}:trail-${i}`, `    ${c.words}`, { dimColor: true })),
-        isQuiet
-          ? textLine(`${key}:quiet`, `  quiet ${secs(now - lastSign)}${lastTool ? ` since ${lastTool}` : ''}`, { color: 'warning' })
-          : current && a.callSince !== null ? textLine(`${key}:running`, `  running ${secs(now - a.callSince)}`) : null,
-        isRunning ? null : a.outcome !== null ? textLine(`${key}:outcome`, `  ${a.outcome}`) : textLine(`${key}:outcome`, '  no report', { dimColor: true }),
-        ...(isOpen ? a.calls.map((c, i) => textLine(`${key}:log-${i}`, `    ${first + i} ${c.words}`)) : []),
-        ...(isOpen && a.answer ? answerLines(a.answer).map((l, i) => textLine(`${key}:answer-${i}`, `    ${l}`)) : []),
+        // Each fact glued whole, with its ` ·` after it, so a wrap breaks only between facts.
+        ...textLines(`${key}:facts`, facts.map((f, i) => glue(i < facts.length - 1 ? `${f} ·` : f)).join(' '), 2, 2),
+        ...(current ? textLines(`${key}:call`, `▸ ${current.words}`, 2, 4) : []),
+        ...trail.map((c, i) => <Text key={`${key}:trail-${i}`} dimColor>{`    ${cutAround(c.words, '', W - 4)}`}</Text>),
+        ...(isQuiet
+          ? textLines(`${key}:quiet`, `quiet ${secs(now - lastSign)}${lastTool ? ` since ${lastTool}` : ''}`, 2, 2, { color: 'warning' })
+          : current && a.callSince !== null ? textLines(`${key}:running`, `running ${secs(now - a.callSince)}`, 2, 2) : []),
+        ...(isRunning ? [] : a.outcome !== null ? textLines(`${key}:outcome`, a.outcome, 2, 2) : textLines(`${key}:outcome`, 'no report', 2, 2, { dimColor: true })),
+        ...(isOpen ? a.calls.flatMap((c, i) => textLines(`${key}:log-${i}`, `${first + i} ${c.words}`, 4, 5 + String(first + i).length)) : []),
+        ...(isOpen && a.answer ? answerLines(a.answer).map((l, i) => <Text key={`${key}:answer-${i}`}>{`    ${l}`}</Text>) : []),
       ]
     }
     return (
