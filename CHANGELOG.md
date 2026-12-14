@@ -4,6 +4,29 @@ All notable changes to this plugin. Versions match `version` in `.claude-plugin/
 installed copy, run `claude plugin marketplace update quorum`, then `claude plugin update quorum@quorum`, and restart
 Claude Code.
 
+## 0.18.0 (2026-12-14)
+
+Finding a map's next task is fast again, and the secret guard no longer blocks varlock's committed `.env.schema`.
+No action needed.
+
+### Added
+
+- **`quorum-state index` lists every task in one pass.** It prints one line per task in the main working tree with
+  its kind, map, map task and status. See
+  [Helpers](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.18.0/guides/reference.md#helpers).
+
+### Fixed
+
+- **Finding a map's next task takes a fraction of a second, not many seconds.** On an 18-task map in a repo with 42
+  task folders, `quorum-map next-task` took about 17 seconds and now takes about 0.3, with the same output, so the
+  dashboard's Tasks tab no longer runs out of time on a map that size. A failed read of the tasks now stops
+  `quorum-map` with one line, where it could have offered a started task as ready. See [Mapping a large
+  effort](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.18.0/guides/research-and-maps.md#mapping-a-large-effort).
+- **The secret guard no longer blocks varlock's `.env.schema`.** Like `.env.example`, it's a committed file that
+  declares your env vars and holds no real values. Only that exact name is exempt: `.env.schema.local` is still
+  blocked, and a commit that adds a key to `.env.schema` is still stopped. See [What blocks
+  you](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.18.0/guides/guardrails.md#what-blocks-you).
+
 ## 0.17.1 (2026-12-12)
 
 Quorum's questions to you now ask one decision each, in plain words, and each option says what happens. No action
