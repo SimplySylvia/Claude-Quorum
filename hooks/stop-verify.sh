@@ -21,8 +21,8 @@
 # 3. Run verify-completion.sh with a timeout (verify_timeout_s, default 300). After a pass whose key is the same
 #    before and after the run, write the key to the stamp atomically; otherwise, and on any failure, delete it.
 # 4. On failure, count it in stop_blocks and exit 2 with the failing output, so Claude keeps working.
-# 5. Loop guard: on the 3rd failure in a row, let the stop through, save the status in escalated_from, set
-#    ESCALATED, and warn the user. A broken environment can't trap a session.
+# 5. Loop guard: on the stop_block_limit-th failure in a row (default 3), let the stop through, save the status in
+#    escalated_from, set ESCALATED, and warn the user. A broken environment can't trap a session.
 # 6. On success (a pass or a skip), reset stop_blocks if it isn't 0 and restore the status from escalated_from.
 # Bash 3.2 compatible.
 set -uo pipefail
@@ -33,7 +33,6 @@ BIN="$HERE/../bin"
 . "$HERE/task-context.sh"
 # shellcheck source=libexec/git-probe.sh
 . "$HERE/../libexec/git-probe.sh"
-MAX_BLOCKS=3
 
 input=$(cat 2>/dev/null || true)
 event=$(printf '%s' "$input" | jq -r '.hook_event_name // "Stop"' 2>/dev/null || echo Stop)
@@ -82,8 +81,20 @@ if [ -n "$worktree" ] && [ -d "$worktree" ]; then CODE=$worktree; fi
 VERIFY="$CODE/.claude/hooks/verify-completion.sh"
 [ -f "$VERIFY" ] || VERIFY="$ROOT/.claude/hooks/verify-completion.sh"
 
-timeout_s=${CLAUDE_PLUGIN_OPTION_VERIFY_TIMEOUT_S:-300}
-case "$timeout_s" in ''|*[!0-9]*) timeout_s=300 ;; esac
+# opt_int VALUE: print VALUE as a decimal whole number, or fail. Takes digits, optionally then "." and zeros.
+# No input ever reaches $(( )), so 08 is 8 and no text is evaluated.
+opt_int() {
+  local v=$1
+  case $v in *.*) case ${v#*.} in ''|*[!0]*) return 1 ;; esac; v=${v%%.*} ;; esac
+  case $v in ''|*[!0-9]*) return 1 ;; esac
+  v=${v#"${v%%[!0]*}"}               # drop leading zeros
+  [ ${#v} -le 6 ] || v=999999        # past every clamp, with no overflow
+  printf '%s\n' "${v:-0}"
+}
+limit=$(opt_int "${CLAUDE_PLUGIN_OPTION_STOP_BLOCK_LIMIT:-}") || limit=3
+if [ "$limit" -lt 1 ]; then limit=1; elif [ "$limit" -gt 10 ]; then limit=10; fi
+timeout_s=$(opt_int "${CLAUDE_PLUGIN_OPTION_VERIFY_TIMEOUT_S:-}") || timeout_s=300
+if [ "$timeout_s" -eq 0 ]; then timeout_s=300; elif [ "$timeout_s" -gt 1700 ]; then timeout_s=1700; fi
 
 out=$(mktemp); marker="$out.timeout"; keyf="$out.key"
 trap 'rm -f "$out" "$marker" "$keyf" "$keyf.paths" "$keyf.diff" "$keyf.others"' EXIT
@@ -192,7 +203,7 @@ if [ -e "$marker" ]; then
   echo "verify-completion.sh timed out after ${timeout_s}s (verify_timeout_s)." >>"$out"
 fi
 
-if [ "$blocks" -ge "$MAX_BLOCKS" ]; then
+if [ "$blocks" -ge "$limit" ]; then
   if [ "$status" != ESCALATED ]; then
     state set escalated_from "$status"
     state set status ESCALATED
@@ -206,7 +217,7 @@ fi
   echo "BLOCKED: Project verification checks failed. Fix all failing tests, typechecks, and linters and output the passing proof before finishing."
   echo "Find the root cause first (the quorum:debugging skill): reproduce the failure, read the whole error, and check what changed. Don't weaken a check to make it pass."
   echo "After fixing, if your prompt ended with a Report file: line, Write your whole report (what you changed, your commits, and the passing check output) to that file again, then hand back one line as before. Otherwise restate your full report: your next reply replaces your previous one."
-  echo "Failure $blocks of $MAX_BLOCKS in a row for task '$task'. Last 50 lines of .claude/hooks/verify-completion.sh:"
+  echo "Failure $blocks of $limit in a row for task '$task'. Last 50 lines of .claude/hooks/verify-completion.sh:"
   tail -n 50 "$out"
 } >&2
 exit 2

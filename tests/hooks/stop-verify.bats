@@ -326,6 +326,39 @@ must_rerun() {
   must_rerun; must_skip
 }
 
+@test "limits: limit option: stop_block_limit readings" {
+  touch .fail
+  # VALUE:LIMIT, the limit each value reads as (rd.md requirement 6), seen in the reason's count.
+  for row in 5:5 3.0:3 99:10 2.5:3 abc:3 :3 08:8; do
+    "$BIN/quorum-state" --task demo set stop_blocks 0
+    CLAUDE_PLUGIN_OPTION_STOP_BLOCK_LIMIT=${row%%:*} run stop
+    [ "$status" -eq 2 ]
+    [[ "$output" == *"Failure 1 of ${row#*:} in a row"* ]]
+  done
+  # 1, and 0 clamped up to 1, let the first failure through as ESCALATED.
+  for v in 1 0; do
+    "$BIN/quorum-state" --task demo set stop_blocks 0
+    CLAUDE_PLUGIN_OPTION_STOP_BLOCK_LIMIT=$v run stop
+    [ "$status" -eq 0 ]
+    [ "$(st status)" = ESCALATED ]
+    "$BIN/quorum-state" --task demo set status BUILDING
+    "$BIN/quorum-state" --task demo clear escalated_from
+  done
+}
+
+@test "limits: limit option: verify_timeout_s readings" {
+  counting_check
+  # The stamp's key holds the timeout as read, so a skip shows two values read the same.
+  CLAUDE_PLUGIN_OPTION_VERIFY_TIMEOUT_S=5000 must_rerun
+  CLAUDE_PLUGIN_OPTION_VERIFY_TIMEOUT_S=1700 must_skip
+  CLAUDE_PLUGIN_OPTION_VERIFY_TIMEOUT_S=1699 must_rerun
+  # VALUE:SAME, a value and the plain number it reads as.
+  for row in 600.0:600 0:300 08:8; do
+    CLAUDE_PLUGIN_OPTION_VERIFY_TIMEOUT_S=${row%%:*} must_rerun
+    CLAUDE_PLUGIN_OPTION_VERIFY_TIMEOUT_S=${row#*:} must_skip
+  done
+}
+
 @test "the stop key covers the plugin version" {
   counting_check
   echo one > t.txt; git add t.txt; commit -m t
