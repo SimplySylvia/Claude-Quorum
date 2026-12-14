@@ -32,7 +32,9 @@
     card ([During a /quorum:run](dashboard.md#during-a-quorumrun)).
   - `/quorum:run` again ends it only when that run continues the escalated task. It does when that task is active
     and you give no request (or answer that you want to continue it), or when no task is active, you give no
-    request, and you pick it. With another task active, the guard holds for that run as for any other.
+    request, and you pick it. It also does when you name the escalated task by its slug (`/quorum:run <slug>`)
+    and no other task's branch or worktree holds this working tree. With another task active, a run that doesn't
+    name the escalated task by its slug is guarded as any other.
 - **Quorum merges only when you choose it at the run's end gate.** The merge goes into the local default branch,
   after `quorum-branch merge`'s checks (see [the local merge](reference.md#local-merge)), and `--yes` never picks it.
   Quorum never rebases, resolves a conflict, undoes a merge, or pushes. When the default branch has moved since the

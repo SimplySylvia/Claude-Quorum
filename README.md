@@ -63,8 +63,9 @@ Then, in the repo you want to protect:
 /quorum:run Add a CSV export to the sales report # spec → plan → build → blind test → review → blind test → end gate
 ```
 
-`/quorum:run` stops only where you must decide, and running it again continues where the task stopped. It never
-pushes or opens the PR, and ends at the end gate: merge the task into the local default branch, draft a PR, or stop.
+`/quorum:run` stops only where you must decide, and running it again, or `/quorum:run <slug>` from a new session,
+continues where the task stopped. It never pushes or opens the PR, and ends at the end gate: merge the task into
+the local default branch, draft a PR, or stop.
 
 | You have | Run |
 |---|---|

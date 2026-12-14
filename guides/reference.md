@@ -33,13 +33,14 @@ importing it), `REVIEW.md`, `.claude/hooks/verify-completion.sh`, and a gitignor
 
 ### /quorum:run
 
-Takes a task through every stage, or continues the active one.
+Takes a task through every stage, or continues the active one or the task you name by its slug.
 
     /quorum:run [<request> | --map <map> | --from-ticket <ref>] [flags]
+    /quorum:run <slug> [flags]
 
 | Flag | Values | What it does |
 |---|---|---|
-| `--until` | `spec` `plan` `build` `review` `blind` `pr` | Stops after that stage. Run again with no request to continue. `build` stops after the simplify pass, before the early blind test. |
+| `--until` | `spec` `plan` `build` `review` `blind` `pr` | Stops after that stage. Run again with no request, or `/quorum:run <slug>`, to continue. `build` stops after the simplify pass, before the early blind test. |
 | `--fast` | | LOW only: a short spec with no spec reviewers, no plan round, and one reviewer. Dropped for MEDIUM, HIGH, or `--from-ticket`. |
 | `--bug` | | Reproduces the bug first. Done only at `Bug: VERIFIED`. |
 | `--worktree` | | Builds the task in its own git worktree, `.claude/worktrees/<slug>`. |
