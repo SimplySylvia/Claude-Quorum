@@ -212,7 +212,9 @@ changes the status except `set status MERGED` after a passing check, and Quorum 
    the question says that the human review in the summary comes first, so choosing the merge records the user's
    review as done. Draft a PR: follow `pr-draft` with the slug (unless `pr.md` holds text that isn't blank, `grep -q '[^[:space:]]' .tasks/<slug>/pr.md`), then stop. Stop: stop. On
    the merge, log a block with `quorum-state --task <slug> log`: `## Local merge`, the choice, and, for MEDIUM and
-   HIGH, that the user's review is done. The merge commit and the check's result are logged under it later.
+   HIGH, the line `review done at <tip>`, where `<tip>` is what `git rev-parse <branch>` prints (the branch is
+   `quorum-branch branch-of <slug>`): the user reviewed that commit, and no later one. The merge commit and the
+   check's result are logged under it later.
 5. **The merge.** Write `.tasks/<slug>/tmp/merge-message.txt`: `Merge <branch>: <rd.md's title>` (the branch is
    `quorum-branch branch-of <slug>`), a blank line, one or two lines on what the task does, and the session's commit
    trailers when it has them. Run `quorum-branch merge <slug> --message-file .tasks/<slug>/tmp/merge-message.txt`,
@@ -351,7 +353,8 @@ task (the end gate answered: merge, PR, or stop), say these, before the card whe
 
 - after a merge: what was merged (the merge commit on `<default>`), the check's result, and, on a failure, the undo;
 - after a PR draft: the PR commands the `pr-draft` steps gave, for the user to run;
-- for MEDIUM and HIGH, unless the user chose the merge, that the human review in the summary comes first;
+- for MEDIUM and HIGH, unless the review is logged as done (below), that the human review in the summary comes
+  first;
 - the lessons the stages suggested (the review loop's and the blind test's), once each.
 
 The card is the run's last message, after these bullets where both apply.
@@ -383,9 +386,11 @@ it reads the same in the app, a terminal and `claude -p`. Its fields, in this or
 - **Owed:** each `pending_findings` entry as `quorum-state` prints it. Each row of the last proof file's checks table
   (`| # | Check | Result | Evidence |`) whose Result isn't `PASS`, as `row <#>`. Each row of a final proof's
   requirements table (`| Req | Verdict | Evidence |`) whose Verdict isn't `MET`, as `req <n>`. For a MEDIUM or HIGH
-  task at `READY` or `AWAITING-HUMAN`, `human review`, unless `state.md` has a `## Local merge` block: case 4 logs
-  that block only when the user chose the merge, and it records the review as done, so a refused merge (case 5) or a
-  later stop leaves the review off the card, as the end-of-task bullets above leave it off.
+  task at `READY` or `AWAITING-HUMAN`, `human review`, unless the review is logged as done: the last
+  `review done at <tip>` line in `state.md` names the branch's tip now. Case 4 logs that line only when the user
+  chose the merge, so a refused merge (case 5) leaves the review off. Once the branch gets a commit the user didn't
+  see (a merge refused with exit 8 goes back to review), or when no such line exists, the review is owed again. The
+  end-of-task bullets above use this same test, so the card and the bullets agree.
 - **Proof:** the last proof file's name in backticks, then its `Result:` line.
 
 **Where the values come from.** Read every value when you write the card, never from memory:
@@ -393,7 +398,8 @@ it reads the same in the app, a terminal and `claude -p`. Its fields, in this or
 - `status`, `round`, `risk`, `worktree`, `pending_findings`, `stop_blocks` and `escalated_from` with
   `quorum-state --task <slug> get <key>`;
 - the branch with `quorum-branch branch-of <slug>`;
-- whether the review is logged as done with `grep -q '^## Local merge' .tasks/<slug>/state.md`;
+- whether the review is logged as done: the last line `grep '^review done at ' .tasks/<slug>/state.md | tail -n 1`
+  prints names the same commit as `git rev-parse <branch>`;
 - the proof from the last proof file: the newer by modification time of `.tasks/<slug>/proof-build.md` and
   `.tasks/<slug>/proof-final.md`, which is the first line `ls -t` prints for the two that exist:
 
