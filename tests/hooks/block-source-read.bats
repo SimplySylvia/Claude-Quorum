@@ -167,3 +167,54 @@ bash_cmd() { call Bash "$(jq -n --arg c "$1" '{command: $c}')" "${2-quorum:blind
   "$BIN/quorum-active-task" --clear
   run wr .tasks/demo/blind/blind-1.md;                                      [ "$status" -eq 2 ]
 }
+
+# A session opened on a non-git folder above the repo: the hook runs from that folder ($PARENT, from nest_repo), with
+# CLAUDE_PROJECT_DIR set to PROJECT, and the input names session s1, agent quorum:builder and the input's cwd CWD.
+# above_read PROJECT CWD PATH: that session's Read of PATH. LIMIT, when set, runs the hook under `timeout LIMIT`.
+above_read() {
+  jq -n --arg c "$2" --arg p "$3" \
+    '{hook_event_name: "PreToolUse", tool_name: "Read", agent_type: "quorum:builder", session_id: "s1", cwd: $c,
+      tool_input: {file_path: $p}}' \
+    | (cd "$PARENT" && CLAUDE_PROJECT_DIR="$1" ${LIMIT:+timeout "$LIMIT"} "$HOOKS/block-source-read.sh")
+}
+# The task demo, blind, and this session's pointer to it, in the repo below the project folder.
+blind_above() {
+  nest_repo
+  mkdir -p src .tasks/demo .tasks/.active-sessions
+  touch .tasks/demo/.blind-mode-active
+  printf 'demo\n' > .tasks/.active-sessions/s1
+}
+
+@test "a project folder above the repo: the task's blind marker blocks a source Read" {
+  blind_above
+  # Claude Code gives the project folder and the input's paths in one spelling: under Git Bash a /tmp path reaches
+  # jq.exe as C:/…, so the folder goes in its drive spelling there. Elsewhere pwd -W fails.
+  up=$(cd "$PARENT" && pwd -W 2>/dev/null) || up=$PARENT
+  run above_read "$up" "$WORK" "$WORK/src/a.ts";        [ "$status" -eq 2 ]
+  [[ "$output" == *"BLOCKED BY BLIND-TEST HOOK"* ]]
+  run above_read "$up" "$WORK/src" "$WORK/src/a.ts";    [ "$status" -eq 2 ]
+  [[ "$output" == *"BLOCKED BY BLIND-TEST HOOK"* ]]
+}
+
+@test "a backslash cwd under a project folder above the repo still finds the marker (Git Bash only)" {
+  on_windows || skip "a backslash path is a Windows spelling"
+  blind_above
+  # As Claude Code gives them on Windows: the project folder and the cwd with backslashes. Without the walk's own
+  # stop a path it can't climb would spin, which timeout turns into 124.
+  LIMIT=10 run above_read "$(cygpath -w "$PARENT")" "$(cygpath -w "$WORK/src")" "$WORK/src/a.ts"
+  [ "$status" -eq 2 ]
+}
+
+@test "with no marker, the hook starts no git" {
+  mkdir -p src
+  SHIM="$BATS_TEST_TMPDIR/shim"; git_shim "$SHIM"; export GIT_LOG="$BATS_TEST_TMPDIR/git.log"; : > "$GIT_LOG"
+  # The cwd lies inside the project folder, so the walk takes a step: under Git Bash a /tmp path reaches jq.exe as
+  # C:/…, so the folder goes in its drive spelling there, as Claude Code gives it. Elsewhere pwd -W fails.
+  repo=$(cd "$WORK" && pwd -W 2>/dev/null) || repo=$WORK
+  run bash -c 'jq -n --arg c "$1/src" "{hook_event_name: \"PreToolUse\", tool_name: \"Read\", agent_type: \"quorum:builder\",
+    cwd: \$c, tool_input: {file_path: \"src/a.ts\"}}" |
+    env PATH="$2:$PATH" QUORUM_GIT_CANDIDATES="$2/git" CLAUDE_PROJECT_DIR="$1" "$3/block-source-read.sh"' \
+    _ "$repo" "$SHIM" "$HOOKS"
+  [ "$status" -eq 0 ]
+  [ ! -s "$GIT_LOG" ]
+}
