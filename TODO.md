@@ -280,3 +280,53 @@ and the docs don't. Two small follow-ups, the second after the first:
 - **Other harnesses.** Superpowers runs in 15, spec-kit in 43, OpenSpec in 35, Compound Engineering in 14. Quorum's
   hooks and the dashboard are Claude Code features, so this means a reduced Quorum elsewhere (the laws,
   `/quorum:review`, and the voter): worth it only once the core is settled.
+
+## 15. Context size
+
+From a context audit on 2026-12-11. Across Nov 11–Dec 10, this repo's sessions used about 7.0B input tokens, and
+68% of their requests were over 200K. The largest session ran 12 `/quorum:run` tasks one after another and used 2.5B
+tokens, compacting only near 966K. Quorum's own fixed cost is small (about 2.4K tokens a request: the agents'
+descriptions, three skills and the session-start laws). The cost is long sessions, and Quorum can help end them. Run
+each item as its own task, in a fresh session.
+
+- **A map run goes on to the next task in a fresh session.** Today `/quorum:run --map <map>` takes one task, and
+  its end gate ends the run, so between tasks the user answers the end gate, then types `/clear` and the run again.
+  A task's state is all in `.tasks/`, so a new session loses nothing. Decided with the user on 2026-12-11:
+  1. **The opt-in is a choice at the end gate.** In a map run, when another task of the map would be ready once
+     this one merges (`quorum-map --map <map> next-task`), the end gate adds "Merge, then start the next task in a
+     fresh session" to its choices. The merge stays the user's choice, and for MEDIUM and HIGH the question still
+     says the human review comes first. No setting.
+  2. **The run leaves a `next` line.** Only after the merge check passes and the task is `MERGED`, the run writes
+     `next: /quorum:run --map <map>` and the flags the user typed (`--worktree`, `--research` and the others, never
+     `--switch-anyway`) to its run marker (`bin/quorum-run`), then ends its turn.
+  3. **The dashboard goes on.** At the turn's end it reads that line, shows "Next task of map <map> in a fresh
+     session · Cancel" for about 5 seconds, then runs `$.command.run({ command: 'clear' })` and the next
+     `/quorum:run` the same way. `$.command.run` runs a built-in command as if typed, once the session is idle, and
+     the mod keeps running across a `/clear` (the session goes on under a new id with no `session.start`).
+  4. **It never goes on** after a halt, an escalation, a failed or unfinished merge check, a PR draft, a stop, or
+     when no task is ready: then the usual summary.
+  5. **Fallback.** Where `$.command.run` refuses (an older Claude Code, a surface that doesn't allow it), Next fills
+     `/clear` instead; after the clear, Next shows the real command.
+  6. **Also:** outside a map, when a task has ended and the context is over about 150K (`$.session.usage()`, which
+     costs nothing), Next fills `/clear`. Between stages with a large context, a Compact button calls
+     `$.session.compact({ instructions })` with the slug, the status, the open findings and the next stage (it
+     rejects while a turn runs).
+
+  Check first, live in the terminal and in Desktop's Code tab, that `$.command.run` runs `clear` and then a plugin
+  command, and that the mod keeps its state across the clear. Use the autopilot words of map `dashboard-live` task
+  7 (decision 13) for the countdown, not new ones. Touches `skills/run/SKILL.md` (the end gate and section 4),
+  `bin/quorum-run`, `hooks/dashboard/register.tsx` and `run.ts`, the dashboard's tests and the pane width check,
+  and a changelog fragment.
+  Request:
+  `/quorum:run A map run goes on to the next task in a fresh session (TODO.md section 15, first item)`
+- **Read less of the stage steps.** A full run reads about 40K tokens of instructions into the main session
+  (`skills/run/SKILL.md` and each stage's `steps.md`), and they are sent again on every later request. Two cuts,
+  about 6-7K a run: the "Reports" paragraph (2,051 characters, the same in the steps of spec-and-eval, plan, build,
+  review-loop, blind-test, pr-draft and research, and in `skills/map/SKILL.md` and `skills/review/SKILL.md`) moves to
+  one shared file each stage reads once; and the sections that only sometimes apply move to their own files, read
+  when they do: spec-and-eval's "From a ticket" (about 1.7K tokens), "From a map", "A bug fix" and "Redesign", and
+  blind-test's "Early run". Keep the links that point at them (`#from-a-ticket` and the others in
+  `skills/spec-and-eval/steps.md`) working, and check `tests/skills/steps.bats`, `bin/quorum-state`,
+  `bin/quorum-simplify` and `hooks/dashboard/register.tsx`, which read the steps files.
+  Request:
+  `/quorum:run Read less of the stage steps (TODO.md section 15, second item)`

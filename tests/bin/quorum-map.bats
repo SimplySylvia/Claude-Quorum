@@ -1,5 +1,6 @@
 #!/usr/bin/env bats
 load ../helpers
+bats_require_minimum_version 1.5.0
 
 setup() {
   make_repo
@@ -177,4 +178,88 @@ MD
   sed -i.bak 's/^status: .*/status: MERGED/' .tasks/meter/state.md; rm -f .tasks/meter/state.md.bak
   [ "$(qm tasks | cut -f1-3 | tr '\t\n' ' |')" = "1 merged meter|2 ready -|" ]
   [ "$(qm next-task)" = 2 ]
+}
+
+# counting_bin: a copy of the plugin's bin/ and libexec/ under $BATS_TEST_TMPDIR/plug whose quorum-state logs each
+# call's arguments, one line per call, to $BATS_TEST_TMPDIR/calls, then runs the real one. With INDEX_FAILS set, its
+# index fails.
+counting_bin() {
+  local p=$BATS_TEST_TMPDIR/plug
+  mkdir -p "$p"
+  cp -R "$BIN" "$p/bin"; cp -R "$REPO_ROOT/libexec" "$p/libexec"
+  mv "$p/bin/quorum-state" "$p/bin/quorum-state.real"
+  cat > "$p/bin/quorum-state" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$CALLS"
+if [ -n "${INDEX_FAILS:-}" ] && [ "${1:-}" = index ]; then echo "quorum-state: index: broken" >&2; exit 1; fi
+exec "${0%/*}/quorum-state.real" "$@"
+SH
+  chmod +x "$p/bin/quorum-state"
+  export CALLS=$BATS_TEST_TMPDIR/calls
+  : > "$CALLS"
+}
+two_tasks() {
+  cat > .tasks/map-billing/tasks.md <<'MD'
+# Tasks: Usage billing
+
+1. Count API calls per team at the gateway · tier: MEDIUM · blocked by: none · decisions: 02
+2. Bill each team's owner monthly · tier: HIGH · blocked by: 1 · decisions: 01, 02
+MD
+}
+
+@test "tasks: reads every task's state once, so the number of quorum-state calls doesn't grow with other task folders" {
+  two_tasks
+  "$BIN/quorum-state" --task meter init MEDIUM BUILDING
+  "$BIN/quorum-state" --task meter set map billing
+  "$BIN/quorum-state" --task meter set map_task 1
+  counting_bin
+  qm2() { "$BATS_TEST_TMPDIR/plug/bin/quorum-map" --map billing "$@"; }
+  [ "$(qm2 tasks | cut -f1-3 | tr '\t\n' ' |')" = "1 BUILDING meter|2 blocked -|" ]
+  few=$(wc -l < "$CALLS")
+  [ "$(grep -cx index "$CALLS")" -eq 1 ]
+  # 30 more tasks, none of them this map's: the same calls as before.
+  for i in $(seq 1 30); do mkdir -p ".tasks/old-$i"; printf -- '---\nstatus: MERGED\nrisk: LOW\n---\n' > ".tasks/old-$i/state.md"; done
+  : > "$CALLS"
+  [ "$(qm2 tasks | cut -f1-3 | tr '\t\n' ' |')" = "1 BUILDING meter|2 blocked -|" ]
+  [ "$(wc -l < "$CALLS")" -eq "$few" ]
+  [ "$(grep -cx index "$CALLS")" -eq 1 ]
+  # next-task reads the index once too.
+  : > "$CALLS"
+  run qm2 next-task; [ "$status" -eq 1 ]
+  [ "$(grep -cx index "$CALLS")" -eq 1 ]
+}
+
+@test "tasks: a stored MERGED task asks no merge check, and the first folder for a map task is the one it reads" {
+  two_tasks
+  for s in meter meter-again; do
+    "$BIN/quorum-state" --task "$s" init MEDIUM BUILDING
+    "$BIN/quorum-state" --task "$s" set map billing
+    "$BIN/quorum-state" --task "$s" set map_task 1
+  done
+  sed -i.bak 's/^status: .*/status: MERGED/' .tasks/meter/state.md; rm -f .tasks/meter/state.md.bak
+  # Another map's task 2 is not this map's task 2.
+  "$BIN/quorum-state" --task other init LOW PLANNING
+  "$BIN/quorum-state" --task other set map payroll
+  "$BIN/quorum-state" --task other set map_task 2
+  counting_bin
+  out=$("$BATS_TEST_TMPDIR/plug/bin/quorum-map" --map billing tasks | cut -f1-3 | tr '\t\n' ' |')
+  [ "$out" = "1 merged meter|2 ready -|" ]
+  # The only quorum-state call is the index: a MERGED task needs no is-merged, which would read its state.
+  [ "$(cat "$CALLS")" = index ]
+}
+
+@test "tasks: a started task with no status shows an empty state, and a failed index stops with one line" {
+  two_tasks
+  mkdir -p .tasks/meter
+  printf -- '---\nmap: billing\nmap_task: 1\n---\n' > .tasks/meter/state.md
+  [ "$(qm tasks | head -n 1 | cut -f1-3)" = "$(printf '1\t\tmeter')" ]
+  counting_bin
+  run --separate-stderr env INDEX_FAILS=1 "$BATS_TEST_TMPDIR/plug/bin/quorum-map" --map billing tasks
+  [ "$status" -eq 2 ]
+  [ -z "$output" ]
+  [[ "$stderr" == *"index: broken"* ]]
+  [[ "$stderr" == *"quorum-map: cannot read the tasks' states (quorum-state index failed)"* ]]
+  run --separate-stderr env INDEX_FAILS=1 "$BATS_TEST_TMPDIR/plug/bin/quorum-map" --map billing next-task
+  [ "$status" -ne 0 ]
+  [ -z "$output" ]
 }

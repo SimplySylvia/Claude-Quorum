@@ -612,6 +612,13 @@ another `default --strict` failure; 3 when no default branch is known (the curre
 marked. With no task to check it doesn't ask `default --strict`. `/quorum:run` and `/quorum:spec-and-eval` run it
 at their step 1.
 
+<a id="state-index"></a>**`quorum-state index`** reads every task of the main working tree in one pass and prints
+a line `SLUG<TAB>KIND<TAB>MAP<TAB>MAP_TASK<TAB>STATUS` for each `.tasks/<slug>/state.md`, a task built in its own
+worktree included (reached through its link), in slug order (the C order, whatever the locale), with `-` for a key
+that is unset or null. A folder whose name isn't a slug, or with no readable `state.md`, is left out. It takes no
+arguments, `--task` or `--root`, needs no active task, and exits 0, with nothing printed when there is no task.
+`quorum-map tasks` and `next-task` read it once per call, instead of a `quorum-state` call per key and task folder.
+
 `quorum-branch is-merged`, and so `quorum-branch merged`, `quorum-map` and the [overlap report](#overlap-report)
 (`quorum-overlap`), take a task stored `MERGED` as merged without asking `gh` or git. For any other task,
 `is-merged` decides as before: GitHub says its `pr` merged, or else its branch has commits and all of them are on
@@ -904,7 +911,7 @@ These are in `bin/`, on the Bash PATH while the plugin is enabled. From a termin
 | `quorum-secrets` | Finds secrets before they're read or committed |
 | `quorum-session` | Summarizes session logs, for `/quorum:retro` |
 | `quorum-simplify` | `/quorum:simplify` runs it; by hand, only `undo` or `finish` after a cut-off pass ([guardrail](guardrails.md#simplify-any-branch)) |
-| `quorum-state` | Reads and updates `state.md`; `sweep` [marks merged tasks](#merged-sweep) |
+| `quorum-state` | Reads and updates `state.md`; `sweep` [marks merged tasks](#merged-sweep); `index` [lists every task](#state-index) |
 | [`quorum-ticket`](#quorum-ticket) | Reads and saves a ticket's snapshot |
 | [`quorum-validate`](#quorum-validate) | Checks spec, plan, and final proof against each other |
 
