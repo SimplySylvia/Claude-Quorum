@@ -134,3 +134,14 @@ EOF2';                                                                          
   [ "$status" -eq 2 ]
   [[ "$output" == *"BLOCKED BY QUORUM"* ]]
 }
+
+@test "a project folder above the repo still holds the run to its stages" {
+  # A session opened on a non-git folder above the repo: CLAUDE_PROJECT_DIR is that folder, the hook runs from it,
+  # and the input names the repo as its cwd.
+  nest_repo
+  task csv-export PLANNING
+  run bash -c 'jq -n --arg c "$1" '\''{session_id: "s1", cwd: $c, tool_name: "Edit", tool_input: {file_path: "app/report.py"}}'\'' \
+    | (cd "$2" && CLAUDE_PROJECT_DIR="$2" "$3/run-guard.sh")' _ "$WORK" "$PARENT" "$HOOKS"
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"BLOCKED BY QUORUM"* ]]
+}

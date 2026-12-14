@@ -5,6 +5,9 @@
 # creates as a fallback exists: .tasks/<slug>/.blind-mode-active, for calls in the session whose directory (the
 # input's cwd) resolves to that task, so a blind test in one task's worktree doesn't blind a session working on
 # another; or .tasks/.blind-mode-active, from older runs, for every call. Otherwise it exits 0 at once.
+# Markers are looked for in the repo the input's cwd resolves to, also when the session was opened on a non-git folder
+# above it (CLAUDE_PROJECT_DIR is then that folder): before any git, in each folder from the cwd up to that folder,
+# and after, in the repo quorum-active-task takes as the root by its project-folder rule.
 # Paths count relative to the working tree the call is in (a task's worktree, or the root).
 #
 # In blind mode it blocks (exit 2):
@@ -37,14 +40,37 @@ BIN="$HERE/../bin"
 . "$HERE/../libexec/git-probe.sh"
 input=$(cat)
 
-agent=$(printf '%s' "$input" | jq -r '.agent_type // empty' 2>/dev/null)
-markers() { for m in "$ROOT"/.tasks/.blind-mode-active "$ROOT"/.tasks/*/.blind-mode-active; do [ -e "$m" ] && return 0; done; return 1; }
-if [ "$agent" != "quorum:blind-user" ] && ! markers; then exit 0; fi
-cwd=$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null)
+agent='' cwd=''
+{ IFS= read -r agent; IFS= read -r cwd; } <<EOF
+$(printf '%s' "$input" | jq -r '(.agent_type // ""), (.cwd // "")' 2>/dev/null)
+EOF
+agent=${agent%$'\r'} cwd=${cwd%$'\r'}
+# markers DIR: is there a blind-mode marker in DIR's .tasks/?
+markers() { for m in "$1"/.tasks/.blind-mode-active "$1"/.tasks/*/.blind-mode-active; do [ -e "$m" ] && return 0; done; return 1; }
+# blind_markers: a marker under $ROOT, or in a folder from the input's cwd upward that lies strictly inside $ROOT (the
+# repo below a project folder above it). File tests and string compares only: this runs on nearly every tool call.
+blind_markers() {
+  local d prev
+  markers "$ROOT" && return 0
+  report_drive "${cwd//\\//}"; d=${REPORT_D%/}
+  while [ -n "$d" ] && report_inside "$d" "$ROOT"; do
+    markers "$d" && return 0
+    prev=$d; d=${d%/*}
+    [ "$d" != "$prev" ] || break  # a step that changes nothing would never end
+  done
+  return 1
+}
+if [ "$agent" != "quorum:blind-user" ] && ! blind_markers; then exit 0; fi
 if [ -n "$cwd" ] && [ -d "$cwd" ]; then cd "$cwd" 2>/dev/null || true; fi
 quorum_git_probe
 task_session "$input" "$BIN"
 task_context "$BIN"
+# A session opened on a non-git folder above the repo: the helper took the repo below it as the root, so the markers,
+# quorum.json and source paths are the repo's, as when CLAUDE_PROJECT_DIR is the repo.
+if [ -n "${CLAUDE_PROJECT_DIR:-}" ]; then
+  report_project
+  [ -n "$REPORT_PROJECT" ] || ROOT=${TASK_ROOT//\\//}
+fi
 if [ "$agent" != "quorum:blind-user" ] && [ ! -e "$ROOT/.tasks/.blind-mode-active" ]; then
   task=$TASK_SLUG; [ -n "$task" ] || exit 0
   [ -e "$ROOT/.tasks/$task/.blind-mode-active" ] || exit 0

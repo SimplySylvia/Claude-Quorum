@@ -117,7 +117,7 @@ unlocked=$(task_state "$task" get unlocked 2>/dev/null || true)
 
 # protected PATH: prints PATH relative to the code if it's protected and not unlocked.
 protected() {
-  local p=${1//\\//} g project=${CLAUDE_PROJECT_DIR:-/nonexistent}
+  local p=${1//\\//} g project=${REPORT_PROJECT:-${TASK_MAIN:-/nonexistent}}
   # an absolute path may name the working tree through a symlink (macOS /var is /private/var)
   p=${p#"$CODE"/}; p=${p#"$(pwd -P)"/}; p=${p#"$(pwd)"/}; p=${p#"${project//\\//}"/}
   while [ "${p#./}" != "$p" ]; do p=${p#./}; done
@@ -142,6 +142,10 @@ block() {
   exit 2
 }
 
+# The project folder strips its prefix in protected(). A non-git folder above the repo is dropped (report_project),
+# and the task's main tree strips in its place, so a check file named through the main tree from a worktree still
+# counts.
+report_project
 case "$tool" in
   Edit|Write|NotebookEdit)
     path=$(printf '%s' "$input" | jq -r '.tool_input.file_path // .tool_input.notebook_path // empty')

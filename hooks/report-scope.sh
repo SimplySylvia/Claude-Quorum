@@ -18,10 +18,11 @@
 #                          (T any segment, M `map-*`, R `research-*`).
 # report_rel PATH          prints PATH relative to the root it is under, which must leave a rest starting `.tasks/`;
 #                          else returns 1. A relative PATH is joined to the current folder. The roots are TASK_CODE,
-#                          TASK_ROOT, TASK_MAIN and CLAUDE_PROJECT_DIR, each as written and as `pwd -P` gives it, and,
-#                          when none fits and TASK_SLUG is set, also the task's worktree. A root that is empty or not
-#                          a directory is never used. `\` counts as `/`, a `C:` drive as `/c`, and `.` or `..` segments
-#                          refuse the path. The longest root that prefixes the path counts.
+#                          TASK_ROOT, TASK_MAIN and CLAUDE_PROJECT_DIR (unless the task's main tree lies inside it, a
+#                          non-git folder above the repo: report_project), each as written and as `pwd -P` gives it,
+#                          and, when none fits and TASK_SLUG is set, also the task's worktree. A root that is empty
+#                          or not a directory is never used. `\` counts as `/`, a `C:` drive as `/c`, and `.` or `..`
+#                          segments refuse the path. The longest root that prefixes the path counts.
 # report_own_task SEG SESSION
 #                          0 when SEG is the active task (TASK_SLUG), or a review whose state.md has kind review,
 #                          status REVIEWING and this session.
@@ -35,7 +36,7 @@
 #                          TASK_SLUG (else `<task>`), `map-<map>` or `research-<slug>`, and a trailing `/**` as `/`.
 # Bash 3.2 compatible.
 
-REPORT_ROWS=() REPORT_OWN='' REPORT_D='' REPORT_ROOTS=''
+REPORT_ROWS=() REPORT_OWN='' REPORT_D='' REPORT_ROOTS='' REPORT_PROJECT=''
 
 report_path_ok() {
   local path=$1
@@ -174,6 +175,36 @@ report_strip() {
   return 1
 }
 
+# report_inside A B [phys]: 0 when folder A lies strictly inside folder B. Both are compared with `\` as `/`, a `C:`
+# drive as `/c` and no trailing `/`. With phys, and only when that leaves them different and neither inside the
+# other, they are compared again as `cd && pwd -P` gives them (macOS /var is /private/var; Git Bash spells git's
+# C:/…/Temp as /tmp), so a B that is A or lies inside it starts no subshell. A B of `/` becomes empty and so holds
+# every folder but `/`, as quorum-active-task's project-folder rule takes it. An empty A or B argument returns 1.
+report_inside() {
+  local a b
+  report_drive "${1//\\//}"; a=${REPORT_D%/}
+  report_drive "${2//\\//}"; b=${REPORT_D%/}
+  [ -n "$a" ] && [ -n "$2" ] || return 1
+  case "$a" in "$b"/*) return 0 ;; esac
+  [ "${3:-}" = phys ] && [ "$a" != "$b" ] || return 1
+  case "$b" in "$a"/*) return 1 ;; esac
+  a=$(cd -- "$1" 2>/dev/null && pwd -P) && b=$(cd -- "$2" 2>/dev/null && pwd -P) || return 1
+  report_drive "${a//\\//}"; a=${REPORT_D%/}
+  report_drive "${b//\\//}"; b=${REPORT_D%/}
+  case "$a" in "$b"/*) return 0 ;; esac
+  return 1
+}
+
+# report_project: sets REPORT_PROJECT to CLAUDE_PROJECT_DIR, or to empty when the task's main tree (TASK_MAIN) lies
+# inside it. That happens only when quorum-active-task took the repo below a non-git project folder as the root
+# (its project-folder rule): a git CLAUDE_PROJECT_DIR is in its own main tree, never above it.
+report_project() {
+  REPORT_PROJECT=${CLAUDE_PROJECT_DIR:-}
+  if [ -n "$REPORT_PROJECT" ] && [ -n "${TASK_MAIN:-}" ] && report_inside "$TASK_MAIN" "$REPORT_PROJECT" phys; then
+    REPORT_PROJECT=''
+  fi
+}
+
 report_rel() {
   local p=${1//\\//} wt
   case "/$p/" in */../*|*/./*) return 1 ;; esac
@@ -183,7 +214,8 @@ report_rel() {
   report_add_root "${TASK_CODE:-}"
   report_add_root "${TASK_ROOT:-}"
   report_add_root "${TASK_MAIN:-}"
-  report_add_root "${CLAUDE_PROJECT_DIR:-}"
+  report_project
+  report_add_root "$REPORT_PROJECT"
   report_strip "$p" && return 0
   [ -n "${TASK_SLUG:-}" ] || return 1
   wt=$(task_state "$TASK_SLUG" get worktree 2>/dev/null) || wt=''

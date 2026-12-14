@@ -81,8 +81,9 @@
 #   (e) `proof-check --tip` holds: the proof is of the branch tip (its reason is printed as it is).
 # Setting MERGED on a task already MERGED checks nothing and changes nothing. No PR is needed. `init` refuses
 # MERGED: a new task can't start merged. Moving a task out of MERGED is unchecked, as from any status. quorum-branch
-# answers for the repo of the current directory (or CLAUDE_PROJECT_DIR) and reads each task from its main working
-# tree, not from --root: with a --root that isn't that tree, quorum-branch finds no task and (d) refuses.
+# answers for the repo of the current directory (or CLAUDE_PROJECT_DIR, by quorum-active-task's project-folder rule)
+# and reads each task from its main working tree, not from --root: with a --root that isn't that tree, quorum-branch
+# finds no task and (d) refuses.
 # A standalone review (/quorum:review) keeps its state in .tasks/review-<id>/ with `kind: review`, the `range` it
 # reviewed, the `session` running it (a Claude Code session id), and status REVIEWING, FIXING (its builder is fixing
 # the kept findings), REVIEWED, or INTERRUPTED (a run that never finished; see quorum-reviews). No `kind` is a task.

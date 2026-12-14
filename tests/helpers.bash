@@ -19,6 +19,21 @@ make_repo() {
 
 cleanup_repo() { rm -rf "$WORK"; }
 
+# nest_repo [NAME]: move the test repo into a non-git folder PARENT=$BATS_TEST_TMPDIR/NAME (default parent), as
+# PARENT/repo, the layout of a session opened on a folder above the repo. GIT_CEILING_DIRECTORIES keeps git from
+# finding a repository above $BATS_TEST_TMPDIR, so PARENT is in none. Call it before any fixture that stores the
+# repo's absolute path (a git worktree, quorum-branch start).
+nest_repo() {
+  export GIT_CEILING_DIRECTORIES="$BATS_TEST_TMPDIR"
+  PARENT="$BATS_TEST_TMPDIR/${1:-parent}"
+  mkdir -p "$PARENT"
+  cd "$BATS_TEST_TMPDIR"  # Windows can't move the folder a process is in
+  mv "$WORK" "$PARENT/repo"
+  WORK="$PARENT/repo"
+  cd "$WORK"
+  unset CLAUDE_PROJECT_DIR
+}
+
 # git_root [DIR]: print the root of the working tree DIR (default: the current folder) is in, as git spells it. This
 # is the spelling quorum-active-task prints: C:/… under Git Bash, the text of `pwd -P` on Linux and macOS.
 git_root() { git -C "${1:-.}" rev-parse --show-toplevel; }

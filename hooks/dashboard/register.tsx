@@ -219,9 +219,10 @@ const REVIEW_FILES = ['logic.md', 'architecture.md', 'patterns.md', 'docs.md', '
 
 const readOr = ($: EngineInterface, path: string) => $.fs.read(path).catch(() => null)
 
-// The session's git dir, and the root whose .tasks/ it uses (bin/quorum-active-task --root): for a linked worktree,
-// whose .git is a file naming its git dir and whose commondir leads to the main one, the main working tree. Git for
-// Windows names the git dir as `C:/…`, which is absolute too.
+// The session's git dir, and the root whose .tasks/ it uses (bin/quorum-active-task --root, except in a session opened
+// on a non-git folder above the repo: there the helper may take the cwd's repo and this keeps that folder): for a
+// linked worktree, whose .git is a file naming its git dir and whose commondir leads to the main one, the main working
+// tree. Git for Windows names the git dir as `C:/…`, which is absolute too.
 async function gitPaths($: EngineInterface, root: string): Promise<{ gitdir: string; tasksRoot: string; isLinked: boolean }> {
   const pointer = /^gitdir:\s*(.+)$/m.exec((await readOr($, `${root}/.git`)) ?? '')?.[1]?.trim()
   if (!pointer) return { gitdir: `${root}/.git`, tasksRoot: root, isLinked: false }
@@ -231,10 +232,10 @@ async function gitPaths($: EngineInterface, root: string): Promise<{ gitdir: str
   return main.endsWith('/.git') ? { gitdir, tasksRoot: main.slice(0, -'/.git'.length), isLinked: true } : { gitdir, tasksRoot: root, isLinked: false }
 }
 
-// The slug bin/quorum-active-task would print: a feat/ or fix/ branch with a task folder, then, for a valid session
-// id, this session's pointer (.tasks/.active-sessions/<id>) and never .tasks/.active, else .tasks/.active. Both
-// belong to the main working tree, so a linked worktree never falls back to them. `root` is the session's project
-// root, which follows the session into a worktree; `session` is the session's id.
+// The slug bin/quorum-active-task would print, with the same exception: a feat/ or fix/ branch with a task folder,
+// then, for a valid session id, this session's pointer (.tasks/.active-sessions/<id>) and never .tasks/.active, else
+// .tasks/.active. Both belong to the main working tree, so a linked worktree never falls back to them. `root` is the
+// session's project root, which follows the session into a worktree; `session` is the session's id.
 async function activeSlug(
   $: EngineInterface, root: string, session: string,
 ): Promise<{ slug: string; branch: string; head: string; tasksRoot: string }> {

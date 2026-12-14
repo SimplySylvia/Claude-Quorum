@@ -624,9 +624,9 @@ at their step 1.
 `is-merged` decides as before: GitHub says its `pr` merged, or else its branch has commits and all of them are on
 the default branch.
 
-`quorum-branch` answers for the repo of the current directory (or `CLAUDE_PROJECT_DIR`) and reads each task from
-its main working tree, not from `quorum-state`'s `--root`: with a `--root` that isn't that tree, `quorum-branch`
-finds no task and (d) refuses.
+`quorum-branch` answers for the repo of the current directory (or `CLAUDE_PROJECT_DIR`; see [the project
+folder](#project-folder)) and reads each task from its main working tree, not from `quorum-state`'s `--root`: with a
+`--root` that isn't that tree, `quorum-branch` finds no task and (d) refuses.
 
 #### The local merge at the run's end gate <a id="local-merge"></a>
 
@@ -938,9 +938,19 @@ These are in `bin/`, on the Bash PATH while the plugin is enabled. From a termin
 resolves the task's branch, then the session's pointer, `.tasks/.active-sessions/<id>`, and never `.tasks/.active`.
 With no id (a terminal, CI), the branch, then `.tasks/.active`. In a task's worktree, only the branch. The guards,
 `stop-verify.sh` and `record-pr.sh` export their stdin `session_id` as the variable when it isn't already a valid
-id and that session's pointer exists in the `.tasks/` under the folder `quorum-active-task --root` prints; with no
-pointer they resolve `.tasks/.active`, as a session's Bash with no id does. `session-end.sh` removes the pointer:
-[One session per task](running-a-task.md#parallel-work).
+id and that session's pointer exists in the `.tasks/` under the folder `quorum-active-task --root` prints when asked
+with that id; with no pointer they resolve `.tasks/.active`, as a session's Bash with no id does. `session-end.sh`
+removes the pointer: [One session per task](running-a-task.md#parallel-work). <a id="project-folder"></a>**The
+project folder.** `quorum-active-task --root` prints the root, the folder whose `.tasks/` Quorum uses. When
+`CLAUDE_PROJECT_DIR` names a directory, that directory is the root, with one exception. When that directory is in no
+git work tree, the current directory's repository has its top folder inside it (compared as physical paths, so
+`C:\x`, `C:/x` and `/c/x` match, and `C:/a/bc` is not inside `C:/a/b`), and that repository's main working tree
+holds this session's pointer (`.tasks/.active-sessions/<id>`), the root is that repository. This is for a session
+opened on a folder that holds the repo, where Claude Code sets `CLAUDE_PROJECT_DIR` to that folder. The pointer is
+the gate because a repository's author can't predict or commit it, so a repo cloned there only to be read never
+becomes the root, and no hook runs its scripts. With no session id there is no exception. With no
+`CLAUDE_PROJECT_DIR`, the root is the repository the current directory is in, else the current directory. For a
+linked git worktree, the root is the main working tree.
 
 ### quorum-files
 
@@ -975,8 +985,9 @@ it starts. A failed render opens nothing.
 error.
 
 **Where to run it.** Inside the task's repo, even with `--out`: the task is found from the working directory (or
-`CLAUDE_PROJECT_DIR`). Elsewhere, or with a mistyped slug, `no task folder <path> for <slug>` names the folder it
-looked for, says to check the slug and `cd` into the repo, and lists up to 10 tasks there with a `plan.md`.
+`CLAUDE_PROJECT_DIR`; see [the project folder](#project-folder)). Elsewhere, or with a mistyped slug,
+`no task folder <path> for <slug>` names the folder it looked for, says to check the slug and `cd` into the repo, and
+lists up to 10 tasks there with a `plan.md`.
 
 **Output.** Written through a temporary file and `mv`, with a new file's mode (0644 under the usual umask 022), not
 the temporary file's 0600, so it can be shared or served.

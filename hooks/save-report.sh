@@ -19,11 +19,11 @@
 # stop that gets this far ends by touching `<path>.last-stop`, so a builder Write counts as fresh at that stop only,
 # and the file ends with whichever came last, the builder's own Write or its last stop's reply.
 #
-# The path is relative to the task root (`quorum-active-task --root` from the input's `cwd`: the main working tree,
-# or a task's own worktree) and must pass report_path_ok (report-scope.sh): a file under `.tasks/`, never `rd.md`,
-# `eval.md` or `state.md` in any letter case, and no segment that starts or ends with a dot, since this hook writes
-# with no tool call for protect-checks.sh to see. The path is checked as written, and links are followed: the main
-# tree's `.tasks/<slug>` is a link into the worktree of a task that has one.
+# The path is relative to the task root (`quorum-active-task --root` from the input's `cwd`, for the input's session:
+# the main working tree, or a task's own worktree) and must pass report_path_ok (report-scope.sh): a file under
+# `.tasks/`, never `rd.md`, `eval.md` or `state.md` in any letter case, and no segment that starts or ends with a
+# dot, since this hook writes with no tool call for protect-checks.sh to see. The path is checked as written, and
+# links are followed: the main tree's `.tasks/<slug>` is a link into the worktree of a task that has one.
 #
 # Anything else exits 0 without a word, neither blocking nor writing: no jq, input or a transcript it can't read, an
 # empty `agent_type` or a transcript that isn't there (Claude Code fires both beside an agent's own stop), no such
@@ -40,6 +40,8 @@ case $0 in */*) HERE=$(cd "${0%/*}" && pwd) ;; *) HERE=$(pwd) ;; esac  # dirname
 BIN="$HERE/../bin"
 # shellcheck source=hooks/report-scope.sh
 . "$HERE/report-scope.sh" || exit 0
+# shellcheck source=hooks/task-context.sh
+. "$HERE/task-context.sh" || exit 0
 
 command -v jq || exit 0
 # One probe: without --binary jq on Windows writes CRLF line ends, but some jqs reject the option.
@@ -69,6 +71,7 @@ done
 report_path_ok "$path" || exit 0
 
 cd "$cwd" || exit 0
+task_session "$input" "$BIN"
 root=$("$BIN/quorum-active-task" --root) || exit 0
 [ -n "$root" ] || exit 0
 target="$root/$path"
