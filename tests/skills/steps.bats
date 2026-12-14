@@ -1246,3 +1246,19 @@ pr_step() { awk -v a="$1" -v b="$2" 'index($0, b) == 1 { f = 0 } index($0, a) ==
   [ -n "$mapped" ] || { echo "run.ts has no SPECCING line in RUN_STAGE_OF"; return 1; }
   [ "$until_name" = "$mapped" ] || { echo "run's --until cell is '$until_name', run.ts maps SPECCING to '$mapped'"; return 1; }
 }
+
+@test "resume card: section 4 names each field of the card" {
+  # The card's title and six labels are a value section 4 and the guide's example share. Section 4's tokens go
+  # first, so a copy of only skills and tests (eval row 8) names the section 4 token it lost.
+  run_text=$(section_line skills/run/SKILL.md '## 4. When it stops')
+  guide_text=$(section_line guides/running-a-task.md '## Where it stops')
+  fields=('Resume card ·' '**Status:**' '**Why it stopped:**' '**Resume:**' '**Branch:**' '**Owed:**' '**Proof:**')
+  for want in "${fields[@]}" '/quorum:run <slug>' '/quorum:spec-and-eval --redesign <slug>' \
+      'ESCALATED (from <escalated_from>)' 'proof-build.md' 'proof-final.md' 'quorum-branch branch-of' \
+      '`status`' '`round`' '`risk`' '`worktree`' '`pending_findings`' '`stop_blocks`' '`escalated_from`'; do
+    holds "$run_text" "$want" || { echo "skills/run/SKILL.md section 4 doesn't name: $want"; return 1; }
+  done
+  for want in "${fields[@]}"; do
+    holds "$guide_text" "$want" || { echo "guides/running-a-task.md doesn't name: $want"; return 1; }
+  done
+}

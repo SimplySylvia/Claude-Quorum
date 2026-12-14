@@ -43,8 +43,39 @@ hold ([the MERGED status](reference.md#merged-status)). The run's and the spec's
 GitHub, a merge by hand) is marked by the next Quorum command.
 
 `--until <stage>` (`spec`, `plan`, `build`, `review`, `blind`, or `pr`) stops it after that stage. `--until build`
-stops after the simplify pass, before the early blind test. Run it again with no request to pick up from the
-task's status, so you can mix it with the single-stage commands.
+stops after the simplify pass, before the early blind test. Run it again with no request, or `/quorum:run <slug>`,
+to pick up from the task's status, so you can mix it with the single-stage commands.
+
+**The resume card.** A run that stops on a task before the task is done ends with a resume card. No card prints:
+
+- after a merge, or when the run drafts a PR or keeps an existing draft;
+- on a task that is already `MERGED`;
+- when the run stops before any task exists (for example, no `REVIEW.md`, or you stop at the first question);
+- when `/quorum:run <slug>` can't continue the task: the slug with `--map` or `--from-ticket`, or another task
+  holding this working tree. The message names the fix, then `/quorum:run <slug>`;
+- when the Stop hook escalates the task at the run's own turn end. The next `/quorum:run` that continues the task
+  prints the card.
+
+Where AskUserQuestion isn't offered (`claude -p`), a gate's question also prints the card first and the numbered
+question last, once the task exists. A MEDIUM task stopped by `--until plan` ends with:
+
+```markdown
+**Resume card · csv-export**
+
+- **Status:** BUILDING · round 0 · MEDIUM
+- **Why it stopped:** --until plan
+- **Resume:** `/quorum:run csv-export`
+- **Branch:** not created yet
+- **Owed:** nothing
+- **Proof:** no proof yet
+```
+
+Branch reads `not created yet` before the build makes the branch. Owed reads `nothing` when nothing is owed. Proof
+reads `no proof yet` before the first proof.
+
+`/quorum:run <slug>` picks the task up from a new session, in the main working tree or the task's worktree. A halted
+task's card gives `/quorum:spec-and-eval --redesign <slug>` instead. An escalated task stays stopped until a passing
+check restores its status.
 
 Between stages it prints one line per stage. Agents' full reports stay in `.tasks/<slug>/`.
 
