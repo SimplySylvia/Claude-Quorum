@@ -320,6 +320,8 @@ aw() {
   . "$HOOKS/report-scope.sh"
   run report_inside /x/y /;          [ "$status" -eq 0 ]
   run report_inside "$WORK" / phys;  [ "$status" -eq 0 ]
+  # A B that is / only once resolved (a symlink to /) holds every folder too, in the physical pass.
+  run report_inside "$WORK" /. phys; [ "$status" -eq 0 ]
   run report_inside / /;             [ "$status" -eq 1 ]
   run report_inside /x/y "";         [ "$status" -eq 1 ]
   run report_inside "" /;            [ "$status" -eq 1 ]
