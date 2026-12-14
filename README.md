@@ -78,7 +78,7 @@ pushes or opens the PR, and ends at the end gate: merge the task into the local 
 | A question: is it worth doing, and which way? | `/quorum:research <question>` |
 | An effort too big for one task | `/quorum:map <the problem>` |
 | A mistake to turn into a check or a rule | `/quorum:codify-lesson`, or `/quorum:retro` for a finished task |
-| The dashboard pane to show or hide | `/quorum-dashboard` |
+| The dashboard's tabs to open or close | `/quorum-dashboard` |
 
 Every command is user-only: Claude never starts one on its own. Every option, agent, and setting is in the
 [Reference](guides/reference.md).

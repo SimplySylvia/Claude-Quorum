@@ -66,6 +66,57 @@ for what each part is.
 - **A file the plan marks `(delete)`** counts as changed, with its lines removed, from the start if it's a text file:
   the plan records it before the build deletes it. The folded Files row has the same summary.
 
+## The tabs
+
+The set's order is `Quorum │ Plan │ Agents │ Files`. Plan is due only while the task on show is PLANNING or
+BUILDING; the other three are due always.
+
+| What happens | Tabs afterwards | Shown, and where the keyboard is |
+|---|---|---|
+| A session starts on a task at PLANNING | `Quorum │ Plan │ Agents │ Files`. The start forgets every hand close first | The keyboard stays in the prompt |
+| A `/quorum:*` command, after you closed Files by hand | `Quorum │ Plan │ Agents`: Files stays closed | The keyboard stays in the prompt |
+| A `/quorum:*` command, after you closed Quorum by hand | None | The keyboard stays in the prompt |
+| `/quorum-dashboard` with Quorum up and a due tab missing | The missing tabs open, and their hand closes are forgotten | The first tab it opened, with the keyboard |
+| `/quorum-dashboard` with Quorum not up | Every due tab opens, and every hand close is forgotten | Quorum, with the keyboard |
+| The **Dashboard** button with a due tab missing | As `/quorum-dashboard` | The last tab it opened (Files when it opens the set). The keyboard stays on the button |
+| `/quorum-dashboard` with every due tab up | All close; Plan stays while the plan question is open. It answers `Quorum dashboard closed.` | The keyboard goes back to the prompt |
+| The **Dashboard** button with every due tab up | Unchanged | Unchanged |
+| The task leaves BUILDING, or another task comes on show | Plan closes by [its own rule](#the-plan-tab) | Unchanged |
+
+- **Its answer:** an open names what it opened, such as `Quorum dashboard opened for csv-export: Agents, Files.`
+- **A hand close** is a close of a tab that the dashboard didn't make: its `✕`, ctrl+x x, or another plugin's close.
+  Closing the Quorum tab by hand also closes Agents and Files, and Plan unless the plan question is open.
+- **The order holds:** a tab that opens while tabs to its right are up closes and reopens them behind it, so the row
+  keeps the set's order. Those closes and reopens aren't hand closes.
+- **The Dashboard button with every tab up** asks Claude Code to show Quorum, but Claude Code keeps the shown tab
+  while the keyboard is on the button. Reach Quorum with ctrl+x tab: from Files, twice.
+- **Held tabs:** Claude Code draws a tab that opens by itself only at 144 columns or more, or at 110 once you've
+  opened that tab yourself and not closed it by hand since. A held tab shows nothing, not even its title in the tab
+  row: with every tab held, only the band shows. `/quorum-dashboard` and the **Dashboard** button open them as asked,
+  so they draw at any width. A wider terminal draws them too.
+- **Shift+Tab** in a tab's body goes to the `✕`, then to the other tabs from right to left, leaving out the shown one,
+  then back into the body. From Quorum it's `✕`, Files, Agents, Plan; from Files it's `✕`, Agents, Plan, Quorum.
+  Enter shows the tab. Enter on the `✕` closes the shown tab.
+- **ctrl+x tab** from the band goes into the shown tab. Each next press shows and goes into the next tab to the
+  right, from Files back to Quorum, until all four are visited; the next goes to the prompt. From the prompt it goes
+  to the band first.
+- **ctrl+x x** closes the tab the keyboard is in: on Quorum, the set, as above; on another tab, only that one.
+- **The tab row** fits all four titles in a 38-column body, with no title cut.
+
+### The Agents tab
+
+- **The outcome** comes from the agent's report: the path on its prompt's last `Report file:` line, kept only when
+  `save-report.sh` would accept it (a relative path under `.tasks/`, not `rd.md`, `eval.md` or `state.md`). Once the
+  agent ended, the dashboard reads the file's first line under the session's folder, then the project's, then the
+  task's worktree, masks it and cuts it to the width. Until it finds the file, the row reads `no report`, and each
+  refresh reads again, so a report saved after the agent ended shows at the next refresh.
+- **The time** of a current call counts from the end of the step that asked for it. The call ends at the agent's next
+  step, at the end of its turn, or when the dashboard marks it ended. An ended agent shows no `▸` line and no quiet.
+- **Width:** no line is wider than the tab's body; a call's argument is cut by cells to fit, at 38 columns too.
+- **The answer** under an unfolded log is wrapped and cut after 4 lines. A step with no text keeps the last answer.
+- **Reviewers' reads:** for each reviewer, the dashboard also notes the files its calls tried to read, up to 200.
+  Nothing shows them yet.
+
 ## The Blind test row
 
 - **Where:** under the Now card's title (or under the "Every stage is done" line, shown until a PR is known), above
@@ -117,12 +168,16 @@ note's submit.
   `/quorum:run --map` too), while the task is PLANNING with at least one step.
 - **Width:** Claude Code places a pane it wasn't asked for only at 144 columns or more, or at 110 once you've opened
   it yourself and not closed it by hand since. When it doesn't fit, nothing happens: no toast, no retry.
-- **Closed by you** while a question waits, it stays closed until the next question. A new session doesn't open it.
-  `/quorum-dashboard` toggles only the dashboard, not the Plan pane.
+- **With the set:** a session's start and each `/quorum:*` command open it with the other tabs while the task is
+  PLANNING or BUILDING. `/quorum-dashboard` and the **Dashboard** button open it when it's missing.
+- **Closed by you,** it stays closed through the set's opens until `/quorum-dashboard`, the **Dashboard** button or the
+  next plan question opens it. Closing the Quorum tab closes it too, except while the plan question is open. See
+  [The tabs](#the-tabs).
 - **The `Plan` button** (beside the **Plan steps** title, the Plan card) adds the tab without showing it. The
   keyboard stays on the button, and a second press never makes a second tab. A dim hint row reads
-  `Plan tab open: Shift+Tab past ✕ to the Plan tab, then Enter (or click it)`. The first Shift+Tab lands on the
-  pane's `✕`, where Enter would close the dashboard. The hint goes when the tab closes (ctrl+x x, or its `✕`).
+  `Plan tab open: Shift+Tab past ✕ and the tabs right of Plan, then Enter (or click it)`. The first Shift+Tab lands
+  on the pane's `✕`, where Enter would close the dashboard; the next ones on Files and Agents when they're up, then
+  Plan. The hint goes when the tab closes (ctrl+x x, or its `✕`).
 - **`plan.html`:** the link shows once [`quorum-render-plan`](reference.md#quorum-render-plan) writes the page, and goes if a failed render removes it.
 
 | Box | Details |
@@ -306,7 +361,9 @@ The status alone means the run stops there, and the run's-end message follows.
 - **Review:** a task HALTED after review or blind test, or ESCALATED during review, shows this tree unfolded. One halted
   at plan approval shows the Plan tree.
 - **Pressing a step** again clears it; pressing another switches.
-- **No tree** in Spec, or before a list is recorded. A fast-path task has no Plan steps list.
+- **The Files tab** draws the tree at its own width. With no task on show it reads `No active Quorum task`.
+- **No tree** in Spec, or before a list is recorded: the Files tab reads `No file has changed yet` and
+  `The tree appears once the build records its first file.` A fast-path task has no Plan steps list.
 - **Progress:** a file several steps name is `✓` only when all are built. A build not sliced into steps counts every
   step built once its proof exists. A task with no plan shows only `●`.
 - **Line counts:** `bin` also marks a new file you can't read. A planned file shows none.
