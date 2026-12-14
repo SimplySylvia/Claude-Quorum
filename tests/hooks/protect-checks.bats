@@ -405,12 +405,14 @@ aw() {
 
 # A session opened on a non-git folder above the repo: CLAUDE_PROJECT_DIR is that folder ($PARENT, from nest_repo),
 # the hook runs from it, and the input names session s1 and the repo as its cwd.
-# above TOOL AGENT PATH: that session's AGENT sends TOOL on PATH.
+# above TOOL AGENT PATH [CWD]: that session's AGENT sends TOOL on PATH, with the input's cwd CWD (default the repo).
+# PROJECT, when set, takes the place of $PARENT, so the same input can be sent with the repo as the project folder.
 above() {
-  jq -n --arg t "$1" --arg a "$2" --arg p "$3" --arg c "$WORK" \
+  local project=${PROJECT:-$PARENT}
+  jq -n --arg t "$1" --arg a "$2" --arg p "$3" --arg c "${4:-$WORK}" \
     '{hook_event_name: "PreToolUse", tool_name: $t, agent_type: $a, session_id: "s1", cwd: $c,
       tool_input: {file_path: $p, content: "x", old_string: "x", new_string: "y"}}' \
-    | (cd "$PARENT" && CLAUDE_PROJECT_DIR="$PARENT" "$HOOKS/protect-checks.sh")
+    | (cd "$project" && CLAUDE_PROJECT_DIR="$project" "$HOOKS/protect-checks.sh")
 }
 
 @test "a project folder above the repo: report Write, eval.md and verify-completion.sh" {
@@ -422,4 +424,38 @@ above() {
   [[ "$output" == *"BLOCKED BY QUORUM"* ]]
   run above Edit quorum:builder "$WORK/.claude/hooks/verify-completion.sh";   [ "$status" -eq 2 ]
   [[ "$output" == *"BLOCKED BY QUORUM"* ]]
+}
+
+@test "a project folder above the repo is no report root and holds no protected file" {
+  "$BIN/quorum-state" --task demo set base_sha "$(git rev-parse HEAD)"
+  nest_repo
+  mkdir -p .tasks/.active-sessions; printf 'demo\n' > .tasks/.active-sessions/s1
+  # Under Git Bash a /tmp path reaches jq.exe as C:/…, while CLAUDE_PROJECT_DIR keeps /tmp: send the folder in the
+  # drive spelling Claude Code gives both in, so the paths name it as the project folder does. Elsewhere pwd -W fails.
+  up=$(cd "$PARENT" && pwd -W 2>/dev/null) || up=$PARENT
+  PROJECT=$up run above Write quorum:code-reviewer "$up/.tasks/demo/review/x.md";     [ "$status" -eq 2 ]
+  [[ "$output" == *"BLOCKED BY QUORUM"* ]]
+  PROJECT=$WORK run above Write quorum:code-reviewer "$up/.tasks/demo/review/x.md";   [ "$status" -eq 2 ]
+  PROJECT=$up run above Edit quorum:builder "$up/.claude/hooks/verify-completion.sh"; [ "$status" -eq 0 ]
+  PROJECT=$WORK run above Edit quorum:builder "$up/.claude/hooks/verify-completion.sh"; [ "$status" -eq 0 ]
+}
+
+@test "a project folder above the repo, from the task's worktree: the main tree's eval.md stays protected" {
+  nest_repo
+  # The fixture of "a report Write into the task's worktree…": demo in its own worktree, which records base_sha.
+  echo ".tasks/" > .gitignore
+  git add -A && git -c user.name=t -c user.email=t@example.com commit -qm bootstrap
+  "$BIN/quorum-branch" start demo --worktree >/dev/null
+  mkdir -p .tasks/.active-sessions; printf 'demo\n' > .tasks/.active-sessions/s1
+  WT="$WORK/.claude/worktrees/demo"
+  main=$(git_root "$WORK")
+  # As Claude Code sets it in a hook: from the worktree, task_session looks for the pointer under the worktree's
+  # .tasks/, while it lives in the main tree's, so the input's id alone would never reach the helper.
+  export CLAUDE_CODE_SESSION_ID=s1
+  run above Edit quorum:builder "$main/.tasks/demo/eval.md" "$WT";                    [ "$status" -eq 2 ]
+  [[ "$output" == *"BLOCKED BY QUORUM"* ]]
+  # The repo as the project folder, in the drive spelling Claude Code gives under Git Bash (see the test above).
+  # $PARENT keeps /tmp there, so the run above compares the folders by their physical paths.
+  repo=$(cd "$WORK" && pwd -W 2>/dev/null) || repo=$WORK
+  PROJECT=$repo run above Edit quorum:builder "$main/.tasks/demo/eval.md" "$WT";      [ "$status" -eq 2 ]
 }
