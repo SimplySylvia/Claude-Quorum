@@ -49,6 +49,7 @@ to pick up from the task's status, so you can mix it with the single-stage comma
 **The resume card.** A run that stops on a task before the task is done ends with a resume card. No card prints:
 
 - after a merge, or when the run drafts a PR or keeps an existing draft;
+- on a task that is already `MERGED`;
 - when the run stops before any task exists (for example, no `REVIEW.md`, or you stop at the first question);
 - when `/quorum:run <slug>` can't continue the task: the slug with `--map` or `--from-ticket`, or another task
   holding this working tree. The message names the fix, then `/quorum:run <slug>`;
