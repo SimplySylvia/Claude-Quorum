@@ -194,7 +194,7 @@ One row per Quorum agent this session started, the last 30, newest last. With no
 |---|---|
 | Head | `●` running or `✓` done, `▸` with its log folded or `▾` unfolded, the agent's role (a reviewer's from its prompt's `Persona:`), and, after `·`, the lens a prompt's `Lens:` line gives and the stage and round its report belongs to, such as `plan r2`, `code r1`, `spec` or `blind 1`. A head that would still repeat ends `· #2` |
 | Facts | Its model, time, tokens and calls, such as `sonnet · 42s · 18k tok · 7 calls` |
-| Current call | While it runs, `▸ <tool> <argument>`, wrapped onto more lines when it's wide, with its 2 calls before that, dim, under it. A dim call too wide for one line keeps its start and its end, so a file name shows; the unfolded log shows it whole |
+| Current call | While it runs, `▸ <tool> <argument>`, wrapped onto more lines when it's wide, with its 2 calls before that, dim, under it. A dim call too wide for one line keeps its start and its end, so a file name shows; the unfolded log shows its first 200 cells, wrapped |
 | Time | `running 4s`, counted from the end of the step that asked for the call |
 | Quiet | `quiet 95s since Bash`, amber, once a running agent has had no step and streamed nothing for 90 s. Its next step or streamed text ends it |
 | Outcome | Once it ended, the first line of the report it saved, or `no report` while there is none |

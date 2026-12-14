@@ -108,8 +108,8 @@ BUILDING; the other three are due always.
 - **The outcome** comes from the agent's report: the path on its prompt's last `Report file:` line, kept only when
   `save-report.sh` would accept it (a relative path under `.tasks/`, not `rd.md`, `eval.md` or `state.md`). Once the
   agent ended, the dashboard reads the file's first line under the session's folder, then the project's, then the
-  task's worktree, masks it and wraps it to the width. Until it finds the file, the row reads `no report`, and each
-  refresh reads again, so a report saved after the agent ended shows at the next refresh.
+  task's worktree, masks it, keeps its first 200 cells and wraps it to the width. Until it finds the file, the row
+  reads `no report`, and each refresh reads again, so a report saved after the agent ended shows at the next refresh.
 - **The time** of a current call counts from the end of the step that asked for it. The call ends at the agent's next
   step, at the end of its turn, or when the dashboard marks it ended. An ended agent shows no `▸` line and no quiet.
 - **Running again:** an agent whose turn ended and that makes another request, as after `save-report.sh` blocks its
@@ -119,8 +119,9 @@ BUILDING; the other three are due always.
   `blind/early-triage-N.md` `early blind N`, `blind/<kind>-N.md` `blind N`, and a map's `research/NN.md`,
   `research/NN-facts.md` and `review/NN-feasibility.md` `ticket NN`. Other paths, such as `plan.md`, give none.
 - **Width:** no line is wider than the tab's body, at 38 columns too. The facts, the current call, the outcome and each
-  call of an unfolded log wrap onto more lines by cells, so nothing in them is cut. A dim trail call too wide for its
-  line is cut in the middle, keeping its start and its end. A call's tool and argument keep their first 200 cells.
+  call of an unfolded log wrap onto more lines by cells instead of being cut at the width. A dim trail call too wide
+  for its line is cut in the middle, keeping its start and its end. A call's tool and argument, and the outcome, keep
+  their first 200 cells.
 - **The answer** under an unfolded log is wrapped and cut after 4 lines. A step with no text keeps the last answer.
 - **Reviewers' reads:** for each reviewer, the dashboard also notes the files its calls tried to read, up to 200.
   Nothing shows them yet.

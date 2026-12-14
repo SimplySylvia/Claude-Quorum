@@ -2001,6 +2001,23 @@ test('Agents rows fit the pane at 38 and 120 columns', async ($, on) => {
   }
 })
 
+test('an Agents row\'s facts wrap only between facts', async ($, on) => {
+  world(on, repo('IN_REVIEW'), '/repo', {}, [], { clock: false })
+  const clock = mock.clock(on)
+  on('agent.spawn', (_, e) => ({ model: 'claude-sonnet-5', agentId: e.tool_use_id }))
+  const engine = stepEngine(on, $)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+
+  // `sonnet · 1234s · 123k tok · 456 calls` is 37 cells, one more than the 36 a 38-column pane leaves after the indent.
+  await spawnPrompted($, 'a1', 'quorum:code-reviewer', 'Persona: Logic.')
+  await engine.step('a1', { toolUses: Array.from({ length: 456 }, (_, i) => readUse(`f${i}.ts`)), usage: usage(100_000, 23_000) })
+  await clock.set(1_234_000)
+  const texts = (await agentRow($, 'a1', 38)).filter(r => r.type === 'Text').map(r => r.text)
+  const at = texts.findIndex(t => /^\s*sonnet /.test(t))
+  // Each fact stays whole on one line, and the ` ·` after a fact ends its line rather than starting the next.
+  expect(texts.slice(at, at + 2).map(t => t.trim())).toEqual(['sonnet · 1234s · 123k tok ·', '456 calls'])
+})
+
 // The blind test read `▸ Bash cd "C:/Users/Sylvia/AppD…` and `Summary: 1 IMPORTANT, 1 NIT, 0 PR…` at 40 columns, and
 // the head of a fold row with no `▸` or `▾`.
 test('an Agents row draws its fold state and keeps its calls and outcome readable', async ($, on) => {
