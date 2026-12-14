@@ -900,7 +900,7 @@ refused() {
   [ "$("$BIN/quorum-state" --task alpha get status)" = READY ]
   run "$BIN/quorum-state"
   [ "$status" -eq 1 ]
-  out_has "busy, sweep)"
+  out_has "busy, sweep, index)"
 }
 
 @test "sweep: marks the merged READY and AWAITING-HUMAN tasks in slug order and leaves the rest" {
