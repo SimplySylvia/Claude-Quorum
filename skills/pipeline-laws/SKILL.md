@@ -37,7 +37,7 @@ through these stages in order when the user starts it.
 | `AWAITING-HUMAN` | You review; end gate: merge into the local default branch, or `/quorum:pr-draft`, PR review+merge |
 | `MERGED` | Done. Optionally `/quorum:retro` or `/quorum:codify-lesson` |
 | `HALTED` | The user picks a redesign from the post-mortem, then `/quorum:spec-and-eval --redesign <slug>` |
-| `ESCALATED` | The Stop-hook checks failed 3 times in a row. Fix the environment or the failing checks; the next pass restores the previous status |
+| `ESCALATED` | The Stop-hook checks failed, or timed out, `stop_block_limit` times in a row (default 3). `escalated_cause` says which. Fix the environment or the failing checks, or raise `verify_timeout_s` for timeouts. The next pass restores the previous status |
 
 At `READY` or `AWAITING-HUMAN`, optionally `/quorum:retro` (every improvement this task points to) or
 `/quorum:codify-lesson` (one lesson).

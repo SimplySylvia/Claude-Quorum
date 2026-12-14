@@ -2,7 +2,7 @@
 // the stage rail, count findings the way bin/quorum-findings does, and read the specs, proofs, and reports the skills
 // save in .tasks/<slug>/. No `$` here, so tests can call them directly.
 
-import type { Blind, Check, Findings, Frontmatter, PlanStep, Proof, PullRequest, QuorumAgent, RailMarks, Requirement, Reviewer, Section, Snapshot, Spec, Spend, Stage, Verdict } from '../../types'
+import type { Blind, Check, EscalatedCause, Findings, Frontmatter, PlanStep, Proof, PullRequest, QuorumAgent, RailMarks, Requirement, Reviewer, Section, Snapshot, Spec, Spend, Stage, Verdict } from '../../types'
 import { clip, countPlanSteps, parseRequirements, plain, plural, repoPath, section, slashes, tableRows } from './plan-md.js'
 import { cellWidth, cutEnd } from './tree'
 
@@ -41,7 +41,13 @@ const NEXT: Record<string, string> = {
   'AWAITING-HUMAN': 'Review the files in the summary, then /quorum:pr-draft',
   MERGED: 'Done. Optionally /quorum:retro or /quorum:codify-lesson',
   HALTED: 'Pick a redesign from the post-mortem, then /quorum:spec-and-eval --redesign',
-  ESCALATED: 'Fix the failing checks; the next pass restores the status',
+  ESCALATED: 'Find why the checks fail, then fix it; the next pass restores the status',
+}
+
+// The ESCALATED next step for a cause the Stop hook recorded; a failure, or no cause, keeps NEXT's.
+const ESCALATED_NEXT: Partial<Record<EscalatedCause, string>> = {
+  timeout: 'Raise verify_timeout_s (1700 at most); the next pass restores the status',
+  killed: 'The system ended the checks: free memory or raise verify_timeout_s; the next pass restores the status',
 }
 
 export const isStuck = (status: string) => status === 'HALTED' || status === 'ESCALATED'
@@ -112,6 +118,27 @@ export const scalar = (fm: Frontmatter, key: string) => {
 }
 
 export const count = (fm: Frontmatter, key: string) => Number(scalar(fm, key)) || 0
+
+// state.md's escalated_cause: one of the three causes the Stop hook records, else '' (none, null, or anything else).
+export const causeOf = (fm: Frontmatter): EscalatedCause => {
+  const v = scalar(fm, 'escalated_cause')
+  return v === 'failed' || v === 'timeout' || v === 'killed' ? v : ''
+}
+
+// The toast for a task the Stop hook escalated outside a run: the cause and its count in a row. No cause (a task
+// escalated before the hook recorded one) names no count, since the limit it reached isn't known.
+export function escalatedToast(cause: EscalatedCause, blocks: number, timeouts: number): string {
+  if (cause === 'failed') return `ESCALATED: the Stop-hook checks failed ${plural(blocks, 'time')} in a row`
+  if (cause === 'timeout') return `ESCALATED: the Stop-hook checks timed out ${plural(timeouts, 'time')} in a row`
+  if (cause === 'killed') return `ESCALATED: the system ended the Stop-hook checks ${plural(timeouts, 'time')} in a row`
+  return 'ESCALATED: the Stop-hook checks failed'
+}
+
+// The Stop hook's counts in a row, as the task view words them: the blocks, the timeouts, or both; '' for neither.
+export function stopHookNote(blocks: number, timeouts: number): string {
+  const parts = [blocks > 0 ? `blocked ${plural(blocks, 'time')}` : '', timeouts > 0 ? `timed out ${plural(timeouts, 'time')}` : ''].filter(Boolean)
+  return parts.length > 0 ? `Stop hook ${parts.join(', ')}` : ''
+}
 
 export const list = (fm: Frontmatter, key: string) => {
   const v = fm[key]
@@ -262,8 +289,10 @@ export function railOf(f: RailFacts): { stages: Stage[]; label: string; isFailin
 // those: MERGED, or a task whose PR GitHub reports merged before the sweep sets MERGED (railFor).
 export const currentStage = (stages: Stage[]): Stage | undefined => stages.find(s => s.state !== 'done' && s.state !== 'todo' && s.state !== 'skipped')
 
-export function nextStep(status: string, risk: string): string {
+export function nextStep(status: string, risk: string, cause: EscalatedCause = ''): string {
   if (status === 'CONVERGED' && risk === 'LOW') return 'LOW tasks already have their summary'
+  const escalated = status === 'ESCALATED' ? ESCALATED_NEXT[cause] : undefined
+  if (escalated) return escalated
   return NEXT[status] ?? '/quorum:spec-and-eval'
 }
 
@@ -699,7 +728,7 @@ export function openByDefault(t: Snapshot): Record<Section, boolean> {
     checks: (t.proof !== null && t.checks.some(c => c.result === 'FAIL'))
       || t.isProofStale
       || (t.proof === null && t.expectedProof !== '')
-      || (t.stopBlocks > 0 && isHookActive(t.status))
+      || ((t.stopBlocks > 0 || t.stopTimeouts > 0) && isHookActive(t.status))
       || t.pending > 0,
     // A task halted at plan approval has no review round to show.
     rounds: t.status === 'HALTED' && t.round > 0,

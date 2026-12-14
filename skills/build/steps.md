@@ -134,8 +134,9 @@ its last ` · `, or its first line if it has none). Then run
 `quorum-report-check build .tasks/<slug>/build-report.md`. A file that never matches, or one that fails the check,
 is a failed report: ask the same builder again, without starting it anew, to Write its report only, then wait and
 check the same way. A second failure stops the build: say which report failed and show the line the helper printed.
-If `quorum-state get status` prints `ESCALATED` after the builder hands back, the checks kept failing: stop and say
-so (a sliced build says which step, as below), without the wait or the check.
+If `quorum-state get status` prints `ESCALATED` after the builder hands back, the Stop hook escalated the task (its
+checks failed or timed out `stop_block_limit` times in a row): stop and say so (a sliced build says which step, as
+below), without the wait or the check.
 
 Start the `quorum:builder` agent with this prompt (fill in the slug):
 
@@ -187,9 +188,9 @@ step K (N is the number of `quorum-plan steps`):
    `quorum-files record` line, the line gains `; not verified: <the item, joined on one line>` from the status
    line's `Not verified:` part, and nothing when that part is `nothing`.
 
-If a step can't be finished (the checks keep failing and the task escalates), stop and say which step. The next
-`/quorum:build` or `/quorum:run` starts at that step, not at the beginning. When `quorum-plan next` prints
-nothing, every step is built: go on to the proof.
+If a step can't be finished (the Stop hook escalates the task after failed or timed-out checks), stop and say which
+step. The next `/quorum:build` or `/quorum:run` starts at that step, not at the beginning. When `quorum-plan next`
+prints nothing, every step is built: go on to the proof.
 
 ## 4. Report
 

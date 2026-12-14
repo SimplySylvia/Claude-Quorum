@@ -166,7 +166,7 @@ says stop, after the stage `--until` names, or after 12 stages in one run (then 
 | `READY`, `AWAITING-HUMAN` | the end gate (below) | the slug | `pr` |
 | `HALTED` | stop: show the post-mortem's two redesign options, and say `/quorum:spec-and-eval --redesign <slug>` restarts it | | |
 | `MERGED` | stop: the task is done (with `--map`, the next ready task is the next run's) | | |
-| `ESCALATED` | stop, without `quorum-run leave`: run `quorum-run escalated ${CLAUDE_SESSION_ID}` in its place (section 4); show the last check failure; the user fixes the environment or the checks, then runs `/quorum:run` again | | |
+| `ESCALATED` | stop, without `quorum-run leave`: run `quorum-run escalated ${CLAUDE_SESSION_ID}` in its place (section 4); show the last check output and `escalated_cause`. The user fixes the cause (the environment, the failing checks, or a `verify_timeout_s` too low for this machine), then runs `/quorum:run` again | | |
 
 `--models` asks again only in the first stage of this run that starts reviewers or helpers; drop it after that.
 
@@ -377,8 +377,11 @@ it reads the same in the app, a terminal and `claude -p`. Its fields, in this or
   `ESCALATED (from <escalated_from>) · round <round> · <risk>`.
 - **Why it stopped:** one line naming the stop: the gate's or the end gate's choice, `--until <stage>`, the halt,
   the 12-stage cap, the precondition that failed and what fixes it, the user ended it, or the escalation. On an
-  escalation it reads, from `state.md` only,
-  `the checks failed <stop_blocks> times in a row (escalated from <escalated_from>)`.
+  escalation it reads, from `state.md` only, by `escalated_cause`:
+  - `failed`, or empty (a task escalated before the cause was kept):
+    `the checks failed <stop_blocks> times in a row (escalated from <escalated_from>)`.
+  - `timeout`: `the checks timed out <stop_timeouts> times in a row (escalated from <escalated_from>)`.
+  - `killed`: `the system ended the checks <stop_timeouts> times in a row (escalated from <escalated_from>)`.
 - **Resume:** the exact command in backticks: `/quorum:spec-and-eval --redesign <slug>` for a `HALTED` task, and
   `/quorum:run <slug>` for every other status the card prints at, `ESCALATED` included.
 - **Branch:** what `quorum-branch branch-of <slug>` prints, in backticks. Then, when `worktree` is set, its path in
@@ -395,8 +398,8 @@ it reads the same in the app, a terminal and `claude -p`. Its fields, in this or
 
 **Where the values come from.** Read every value when you write the card, never from memory:
 
-- `status`, `round`, `risk`, `worktree`, `pending_findings`, `stop_blocks` and `escalated_from` with
-  `quorum-state --task <slug> get <key>`;
+- `status`, `round`, `risk`, `worktree`, `pending_findings`, `stop_blocks`, `stop_timeouts`, `escalated_cause` and
+  `escalated_from` with `quorum-state --task <slug> get <key>`;
 - the branch with `quorum-branch branch-of <slug>`;
 - whether the review is logged as done: the last line `grep '^review done at ' .tasks/<slug>/state.md | tail -n 1`
   prints names the same commit as `git rev-parse <branch>`;

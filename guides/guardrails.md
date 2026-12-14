@@ -19,14 +19,14 @@
   builder makes it. Quorum's agents aren't affected. The guard ends with the run or the session.
 
   **After an escalation.** A run that stops on an escalation marks its marker (`quorum-run escalated <session id>`).
-  The guard ignores a marked session, so you can fix the checks by hand there, whichever task is active. Running
+  The guard ignores a marked session, so you can fix the cause by hand there, whichever task is active. Running
   `/quorum:run` again starts the guard again.
 
-  One case can't be marked: the Stop hook escalates the task (the checks failed three times in a row) as the run's
-  own turn ends, and the run has no turn left. Then the guard holds as for any run. You can still fix the escalated
-  task by hand while it's active and its build has started. The guard blocks you while no task is active, or while
-  the active task hasn't started its build (the escalated task, if it escalated before the build, or another one).
-  Two things end that:
+  One case can't be marked: the Stop hook escalates the task (the checks failed or timed out `stop_block_limit`
+  times in a row) as the run's own turn ends, and the run has no turn left. Then the guard holds as for any run.
+  You can still fix the escalated task by hand while it's active and its build has started. The guard blocks you
+  while no task is active, or while the active task hasn't started its build (the escalated task, if it escalated
+  before the build, or another one). Two things end that:
 
   - `quorum-run leave <session id>` ends it in every case. It also takes the stopped run off the band and the Run
     card ([During a /quorum:run](dashboard.md#during-a-quorumrun)).
@@ -53,10 +53,12 @@
 
 ### What a task must prove
 
-- **Proof before done.** The Stop hook blocks finishing a task until the repo's fast checks pass. After 3 failures
-  in a row it lets you go and marks the task `ESCALATED`. `READY` and `AWAITING-HUMAN` need the prover's
-  `proof-final.md`, run at the current commit, with no failed check. A `--bug` task also needs the reproduction
-  passing, and failing without the fix (`Bug: VERIFIED`).
+- **Proof before done.** The Stop hook blocks finishing a task until the repo's fast checks pass. A check run that
+  times out is retried once with up to twice the time. A timeout, or a run the system ends (status 137 or 143),
+  counts in `stop_timeouts`, apart from failures in `stop_blocks`. When either reaches `stop_block_limit` (default
+  3), the hook lets you go and marks the task `ESCALATED`, naming the cause. `READY` and `AWAITING-HUMAN` need the
+  prover's `proof-final.md`, run at the current commit, with no failed check. A `--bug` task also needs the
+  reproduction passing, and failing without the fix (`Bug: VERIFIED`).
 - **Every requirement gets a verdict:** MET, PARTIAL, MISSING, or CONTRADICTS. MET needs the passing checks and the
   `file:line` that does the work, wired in, not a stub. Anything else goes back to the review loop. The proof also
   lists code no requirement asked for.

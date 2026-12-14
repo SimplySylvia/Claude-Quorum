@@ -424,6 +424,61 @@ out_has() {
   run "$BIN/quorum-state" --task demo set research_decision maybe; [ "$status" -eq 1 ]
 }
 
+@test "stop_timeouts and escalated_cause: init writes them next to stop_blocks and escalated_from" {
+  "$BIN/quorum-state" --task demo init MEDIUM
+  grep -A1 '^stop_blocks: 0$' .tasks/demo/state.md | grep -q '^stop_timeouts: 0$'
+  grep -A1 '^escalated_from: null$' .tasks/demo/state.md | grep -q '^escalated_cause: null$'
+  run "$BIN/quorum-state" get stop_timeouts;   [ "$output" = "0" ]
+  run "$BIN/quorum-state" get escalated_cause; [ "$status" -eq 0 ]; [ -z "$output" ]
+  run "$BIN/quorum-state" incr stop_timeouts;  [ "$output" = "1" ]
+  run "$BIN/quorum-state" get stop_blocks;     [ "$output" = "0" ]
+  run "$BIN/quorum-state" set stop_timeouts two; [ "$status" -eq 1 ]
+}
+
+@test "stop_timeouts and escalated_cause: a state.md written without them reads 0 and empty, and incr works" {
+  cat > .tasks/demo/state.md <<'STATE'
+---
+slug: demo
+risk: MEDIUM
+status: BUILDING
+round: 0
+stop_blocks: 2
+escalated_from: null
+---
+# demo
+STATE
+  run "$BIN/quorum-state" get stop_timeouts;   [ "$status" -eq 0 ]; [ -z "$output" ]
+  run "$BIN/quorum-state" get escalated_cause; [ "$status" -eq 0 ]; [ -z "$output" ]
+  run "$BIN/quorum-state" incr stop_timeouts;  [ "$status" -eq 0 ]; [ "$output" = "1" ]
+  run "$BIN/quorum-state" get stop_timeouts;   [ "$output" = "1" ]
+  run "$BIN/quorum-state" get stop_blocks;     [ "$output" = "2" ]
+  grep -A1 '^stop_blocks: 2$' .tasks/demo/state.md | grep -q '^stop_timeouts: 1$'
+}
+
+@test "stop_timeouts and escalated_cause: escalated_cause takes failed, timeout or killed, and clears to null" {
+  "$BIN/quorum-state" --task demo init MEDIUM
+  for cause in failed timeout killed; do
+    "$BIN/quorum-state" set escalated_cause "$cause"
+    [ "$("$BIN/quorum-state" get escalated_cause)" = "$cause" ]
+  done
+  for bad in failure TIMEOUT '' 'killed x'; do
+    run "$BIN/quorum-state" set escalated_cause "$bad"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"escalated_cause must be failed, timeout or killed"* ]]
+  done
+  [ "$("$BIN/quorum-state" get escalated_cause)" = killed ]
+  "$BIN/quorum-state" clear escalated_cause
+  run "$BIN/quorum-state" get escalated_cause; [ -z "$output" ]
+  grep -q '^escalated_cause: null$' .tasks/demo/state.md
+}
+
+@test "stop_timeouts and escalated_cause: incr's error names stop_timeouts among the counters" {
+  "$BIN/quorum-state" --task demo init LOW
+  run "$BIN/quorum-state" incr status
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"(round, stop_blocks, stop_timeouts, plan_rounds, blind_runs)"* ]]
+}
+
 @test "early_blind and early_blind_sha record the early blind test" {
   "$BIN/quorum-state" --task demo init MEDIUM
   "$BIN/quorum-state" --task demo set early_blind_sha abc1234

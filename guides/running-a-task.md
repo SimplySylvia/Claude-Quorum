@@ -263,11 +263,12 @@ what Quorum leaves to you or to other tools.
   resolves the task's branch, then that pointer, never `.tasks/.active`. A session with no task of its own is told
   which task another session has and the `--set` command that makes it its own. `/clear` and resume start a new
   session id, so set the task again there. When both sessions take the same task, they still clash on:
-  - **The Stop hook's `stop_blocks` count.** It is one counter in the task's `state.md`, and every failed check
-    run of either session, or of their agents, adds to it. The third failure in a row across both lets the stop
-    through and marks the task `ESCALATED`, though neither session failed three times. A pass in either session
-    resets it to 0 and restores the status from before, which clears an escalation the other session hit. The
-    count is read and then set with no lock, so two failures at the same moment can count as one.
+  - **The Stop hook's `stop_blocks` and `stop_timeouts` counts.** They are two counters in the task's `state.md`.
+    A failed check run of either session, or of their agents, adds to `stop_blocks`. A timed-out or killed run adds
+    to `stop_timeouts`. When either count reaches `stop_block_limit` (default 3) across both sessions, the stop goes
+    through and the task is marked `ESCALATED`, though neither session reached the limit alone. A pass in either
+    session resets both to 0 and restores the status from before, which clears an escalation the other session hit.
+    Each count is read and then set with no lock, so two failures at the same moment can count as one.
   - **The check-file guard (`hooks/protect-checks.sh`).** It reads the task's status on each call and blocks edits
     to check files only while the task is `BUILDING` or `IN_REVIEW` (`rd.md` and `eval.md` once the build has
     started). So it follows the task, not the session: while either session has the task building or in review,

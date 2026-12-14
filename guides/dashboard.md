@@ -227,8 +227,8 @@ While this session is in a `/quorum:run`, the band and the pane say so, and the 
 
 Only this session's run shows, and nothing of it shows in a [map session](#the-map-session). An escalated run stays
 on show, reading `run stopped`, until you run `/quorum:run` again, end the session, or run
-`quorum-run leave <session id>`. To fix the checks by hand, see [Guardrails](guardrails.md): in one case the run
-guard still holds.
+`quorum-run leave <session id>`. To fix an escalated task by hand, see [Guardrails](guardrails.md): in one case the
+run guard still holds.
 
 ### The band
 
@@ -250,7 +250,9 @@ the badge reads ready, with `/quorum:run` and its `--until <stage>`; it never ad
 
 A **Run card** heads the pane during a run. It says the state (`Run · autopilot · since 14:02`), the flags
 (`started with --until review --yes`), and what's next or why it stopped, such as
-`ESCALATED · fix the checks, then /quorum:run`. Its border is amber while the run waits and red when it stops.
+`ESCALATED · find why the checks fail, then /quorum:run`. A timeout reads
+`ESCALATED · checks timed out: raise verify_timeout_s, then /quorum:run`. Its border is amber while the run waits and
+red when it stops.
 
 ### Announcements
 
@@ -261,7 +263,7 @@ a toast when Claude Code can't send one:
 |---|---|
 | A question or your move, at a named gate | `csv-export: waiting for you · plan approval`, or `… · mockup sign-off` |
 | The same with no gate open | `csv-export: the run is waiting for you` |
-| The task halts, or escalates | `csv-export: run stopped · HALTED · see the post-mortem`, or `… · ESCALATED · fix the checks, then /quorum:run` |
+| The task halts, or escalates | `csv-export: run stopped · HALTED · see the post-mortem`, or `… · ESCALATED · find why the checks fail, then /quorum:run` (a timeout: `… · ESCALATED · checks timed out: raise verify_timeout_s, then /quorum:run`) |
 | The turn dies on an API error, or is refused | `csv-export: run stopped · API error · /quorum:run continues it`, or `… · refused · …` |
 | The run ends | `csv-export: run ended · AWAITING-HUMAN`, or where it stopped: `PR drafted`, `plan approved`, `spec written` |
 

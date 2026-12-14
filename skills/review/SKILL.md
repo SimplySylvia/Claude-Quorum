@@ -210,8 +210,8 @@ Only when `[IMPORTANT]` findings survive.
    second failure still goes through step 3, then `quorum-state --task <id> set status INTERRUPTED`, and stops: say
    which report failed and show the line the helper printed.
 3. **Always** remove the marker afterwards, even if the builder or its report failed: `rm -f .tasks/.review-fix-active`.
-4. If the status is now `ESCALATED` (the checks failed 3 times in a row), say so, show the last failure, and stop.
-   Otherwise `quorum-state --task <id> set status REVIEWED`, log the builder's commits
+4. If the status is now `ESCALATED` (the checks failed or timed out `stop_block_limit` times in a row), say so,
+   show the last failure, and stop. Otherwise `quorum-state --task <id> set status REVIEWED`, log the builder's commits
    (`git log --oneline <range end>..HEAD`) with `quorum-state --task <id> log`, and show the builder's status line
    and the path `.tasks/<id>/fix-report.md`.
 5. Offer to review the fix with `/quorum:review <fix commit's parent>..HEAD`. Don't start it yourself.
