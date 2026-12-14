@@ -168,7 +168,7 @@ BUILDING; the other three are due always.
 |---|---|
 | `CONVERGED` | `review converged` |
 | `HALTED` | `HALTED; see the post-mortem` |
-| `ESCALATED` | `ESCALATED: the Stop-hook checks failed 3 times` |
+| `ESCALATED` | `ESCALATED: the Stop-hook checks failed <n> times in a row`, `ESCALATED: the Stop-hook checks timed out <n> times in a row`, or `ESCALATED: the system ended the Stop-hook checks <n> times in a row`, by the cause; `ESCALATED: the Stop-hook checks failed` when no cause was recorded |
 | `READY` | `READY for /quorum:pr-draft` |
 | `AWAITING-HUMAN` | `waiting for your review` |
 | `MERGED` | `merged; done` |
@@ -227,7 +227,7 @@ cut summary doesn't fit, or on another surface the whole one doesn't, the questi
 - **Going** lasts until the run's last Quorum agent ends, even after its turn ends.
 - **Waiting:** an open question reads as waiting, whether agents work or not.
 - **An escalated run** stays on show until a new `/quorum:run` ends on anything but an escalation, the session ends,
-  or you run `quorum-run leave <session id>`. If you fix the checks by hand and the status leaves `ESCALATED` first,
+  or you run `quorum-run leave <session id>`. If you fix the cause by hand and the status leaves `ESCALATED` first,
   the band reads the run as waiting on you until then. What the run guard allows meanwhile is in
   [Guardrails](guardrails.md).
 - **A halted run** ends itself: once its turn is over, nothing of it shows.
@@ -266,8 +266,11 @@ cut summary doesn't fit, or on another surface the whole one doesn't, the questi
   shows only the flags you gave, or reads `stops only where you must decide`. Its border is plain while going, amber
   while waiting and after an interrupt, and red for any other stop. Long rows wrap.
 - Stopped, its state row reads `API error · /quorum:run continues it` (or `refused`, `interrupted`),
-  `ESCALATED · fix the checks, then /quorum:run` (`/quorum:run` stops again until the checks pass), or
-  `HALTED · see the post-mortem`.
+  `HALTED · see the post-mortem`, or on an escalation one row by the cause (`/quorum:run` stops again until the
+  checks pass):
+  - a failure, or no cause recorded: `ESCALATED · find why the checks fail, then /quorum:run`;
+  - a timeout: `ESCALATED · checks timed out: raise verify_timeout_s, then /quorum:run`;
+  - a run the system ended: `ESCALATED · the system ended the checks: raise verify_timeout_s, then /quorum:run`.
 - The Now card has no Next button while the run goes or waits. While going it reads `the run goes on by itself` and `next stop: …`; while waiting, the Run card's
   waiting line, amber and bold. Stopped at a finished stage, its button reads `▶ Next: /quorum:run --until review`,
   or `▶ Next: /quorum:run …` where the flags don't fit; stopped at an unfinished stage or on `ESCALATED`, it has no

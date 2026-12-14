@@ -720,7 +720,8 @@ Set through Claude Code's plugin options. Defaults are in `.claude-plugin/plugin
 | `max_rounds` | `3` | Hard cap on review-loop rounds |
 | `nit_cap` | `2` | Most `[NIT]` findings per review pass |
 | `stop_hook_enabled` | `true` | Turn the Stop-hook check off for a while |
-| `verify_timeout_s` | `300` | Timeout for `verify-completion.sh` |
+| `verify_timeout_s` | `300` | Timeout for `verify-completion.sh`, in seconds. A value above 1700 reads as 1700. A run that times out is retried once with up to twice the time |
+| `stop_block_limit` | `3` | How many failed or timed-out check runs in a row (each kind counted apart) the Stop hook blocks before it lets the stop through and marks the task `ESCALATED`, 1 to 10 |
 | `security_on_medium` | `false` | Also run the security pass for MEDIUM tasks |
 | `reviewer_model` | `ask` | Model for the reviewers: spec, plan, code and security reviewers, the pattern, docs and accessibility auditors, the voter and the source verifier¹ |
 | `helper_model` | `ask` | Model for the PR writer and the friction triager¹ |
