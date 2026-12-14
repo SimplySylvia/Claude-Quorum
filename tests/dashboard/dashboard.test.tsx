@@ -29,6 +29,7 @@ import { DEMO_DONE } from './fixtures/demo-done'
 import { DEMO_MAP, DEMO_MAP_TASKS, DEMO_MAP_TICKETS } from './fixtures/demo-map'
 import { DEMO_PLAN, DEMO_PLAN_SHOW } from './fixtures/demo-plan'
 import { NO_MAP_BASELINE } from './fixtures/no-map-baseline'
+import { tabKeysHint } from '../../hooks/dashboard/tabs'
 import { STAGE_TREES } from './fixtures/stage-trees'
 import { FILES_TSV, PLAN_NOTES, PLAN_TAB, RD_NONE, RD_TICKET, SURVIVORS_1, SURVIVORS_2, TICKET_MD } from './fixtures/plan-tab'
 
@@ -2028,6 +2029,8 @@ test('an Agents row draws its fold state and keeps its calls and outcome readabl
   const engine = stepEngine(on, $)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   const COMMAND = 'cd "C:/Users/dev/scratch/blind-sales2" && git diff main..HEAD'
+  // What the row shows of it: the command, without the leading `cd` and its folder.
+  const SHOWN = 'git diff main..HEAD'
   const LINE = 'Summary: 1 IMPORTANT, 1 NIT, 0 PRE-EXISTING'
   // A row's Text lines at 40 columns, each checked to fit, and their characters but spaces joined in order, since a
   // wrap may split a long word between lines.
@@ -2044,8 +2047,9 @@ test('an Agents row draws its fold state and keeps its calls and outcome readabl
   // The head draws its fold state, as every other fold row does.
   const head = async () => (await agentRow($, 'r1', 40)).find(r => r.type === 'Button')?.text
   expect(await head()).toMatch(/^● ▸ Logic & edge cases$/)
-  // The current call shows whole, the command after the `cd` included.
-  expect((await words('r1')).joined).toContain(bare(`▸ Bash ${COMMAND}`))
+  // The current call shows whole: the command, its leading `cd` left out.
+  expect((await words('r1')).joined).toContain(bare(`▸ Bash ${SHOWN}`))
+  expect((await words('r1')).joined.includes('blind-sales2')).toBe(false)
   // A trail call too wide keeps its start and its end, so the file name shows.
   const trail = (await words('r1')).texts.filter(r => r.dimColor === true && /^\s+Write /.test(r.text)).map(r => r.text.trim())
   expect(trail[0]).toMatch(/^Write C:\/.*….*report-summary\.md$/)
@@ -2056,7 +2060,7 @@ test('an Agents row draws its fold state and keeps its calls and outcome readabl
   expect(await head()).toMatch(/^● ▾ Logic & edge cases$/)
   const log = (await words('r1')).joined
   expect(log).toContain(bare('1 Write C:/Users/dev/scratch/out/report-summary.md'))
-  expect(log).toContain(bare(`3 Bash ${COMMAND}`))
+  expect(log).toContain(bare(`3 Bash ${SHOWN}`))
 
   // An ended agent's outcome shows whole.
   await spawnPrompted($, 'e1', 'quorum:code-reviewer', 'Persona: Logic.\nReport file: .tasks/x/review/logic.md\n')
@@ -5147,6 +5151,11 @@ const STEP = 'export-csv:step:'
 const stepRow = async (pane: Drawn, n: number) => (await pane.find({ key: `${STEP}${n}` }))?.text
 const stepLabel = async (pane: Drawn, n: number) => ((await pane.find({ key: `${STEP}${n}` }))?.props?.label as string | undefined) ?? ''
 const texts = async (pane: Drawn) => (await pane.findAll({ type: 'Text' })).map(x => x.text)
+// A pane's texts but its keys line's, the Text in each `tab-keys-<n>` Box.
+const textsUnderKeys = async (pane: Drawn) => {
+  const keys = new Set((await pane.findAll({ type: 'Box' })).filter(b => (b.key ?? '').startsWith('tab-keys-')).map(b => b.text))
+  return (await texts(pane)).filter(x => !keys.has(x))
+}
 
 test('during Plan the Now card lists the steps with their files and requirements above the tree', async ($, on) => {
   const planning = (rounds: string[], extra: Record<string, string> = {}) =>
@@ -5177,8 +5186,8 @@ test('during Plan the Now card lists the steps with their files and requirements
   expect(replied).toBeGreaterThan(all.findIndex(x => /^○ 3 Docs/.test(x)))
   expect(voter).toBeGreaterThan(replied)
   await pane.unmount()
-  // The tree's header is the Files pane's first row.
-  expect((await lookFiles($, texts))[0]).toBe('3 steps · 3 files, 1 new')
+  // The tree's header is the Files pane's first row under its keys line.
+  expect((await lookFiles($, textsUnderKeys))[0]).toBe('3 steps · 3 files, 1 new')
 
   // Before the first round: directly under the Now title, with no hint.
   await reload($, files, planning([], { [LIST]: filesTsv(STEPS_FILES, { base: '-' }) }))
@@ -5371,7 +5380,7 @@ test('from review on the steps fold to one row that a press opens', async ($, on
   const fold = all.indexOf('▸ Plan steps  2 of 3 built')
   expect(fold).toBeGreaterThan(all.findIndex(x => /Verifier vote/.test(x)))
   expect(await hintOf(pane)).toBe('')
-  const tree = await lookFiles($, async p => ({ keys: await buttonKeys(p), treeKeys: await treeKeys(p), all: await texts(p) }))
+  const tree = await lookFiles($, async p => ({ keys: await buttonKeys(p), treeKeys: await treeKeys(p), all: await textsUnderKeys(p) }))
   expect(tree.keys[0]).toBe(tree.treeKeys[0])
   expect(tree.all[0]).toBe('the verifier kept these in round 1')
 
@@ -6488,11 +6497,13 @@ test('a task with no map and a session with no map session draw as they did', as
 
 // The Files pane as the terminal mounts it, at `columns` body columns.
 const filesAt = (columns = 50) => ({ ...PANE, requestId: 'quorum-files', props: { ...PANE.props, title: 'Files', bodyColumns: columns }, surface: 'terminal' }) as const
+// What the Files pane draws under its keys line, in order: the keys line's `tab-keys` Boxes and the Text in each are
+// left out ("every tab names the keys to reach a tab and to close one" checks them).
 async function filesDrawn($: Engine, columns = 50): Promise<DrawnRow[]> {
   const pane = await $.ui.mount(filesAt(columns))
   const rows = await drawnRows(pane)
   await pane.unmount()
-  return rows
+  return rows.filter((r, i) => !(r.key ?? '').startsWith('tab-keys') && !(i > 0 && r.type === 'Text' && (rows[i - 1]!.key ?? '').startsWith('tab-keys-')))
 }
 // The change the Review stage's task recorded: three files over the plan's three steps.
 const STAGE_CHANGE = [fileRow('M', '5', '1', 'app/report.py', '1'), fileRow('A', '9', '0', 'app/util.py', '2'), fileRow('M', '2', '0', 'README.md', '2,3')]
@@ -11623,6 +11634,8 @@ test('a run whose agents are still working is going, not waiting', async ($, on)
 // ---- The Plan pane: opened at the plan question and from the Plan card, closed once the plan is done with
 
 const PLAN_ID = 'quorum-plan'
+// The Plan pane's keys line, last in its first box.
+const PLAN_KEYS = tabKeysHint(PLAN_ID)
 // The Plan pane as a terminal surface draws it, `columns` wide, docked or above the prompt.
 const planPaneAt = (columns = 50, placement: 'dock' | 'inline' = 'dock') => ({ ...PANE, requestId: PLAN_ID, props: { ...PANE.props, title: 'Plan', bodyColumns: columns, placement }, surface: 'terminal' }) as const
 // Task `slug` at `status` with the plan-tab fixtures: a four-step plan (one Decide line, a Checks changes entry), an
@@ -12213,8 +12226,8 @@ test('the Plan header counts covered requirements and flags open questions and c
   const header = async (columns = 50) => {
     const pane = await $.ui.mount(planPaneAt(columns))
     const box = await pane.find({ key: 'plan:header' })
-    // The header box's own rows, or with no header the whole pane's.
-    const rows = box ? (box.children ?? []).flat(9).filter(isDrawing).map(drawingText) : (await pane.findAll({ type: 'Text' })).map(x => x.text)
+    // The header box's own rows but its last, the keys line (PLAN_KEYS), or with no header the whole pane's.
+    const rows = box ? (box.children ?? []).flat(9).filter(isDrawing).filter(c => !String(c.props?.key ?? '').startsWith('planrow:tab-keys-')).map(drawingText) : (await pane.findAll({ type: 'Text' })).map(x => x.text)
     const title = (await pane.findAll({ type: 'Text' })).find(x => x.props.bold === true)?.text
     await pane.unmount()
     return { box, rows, title }
@@ -12259,7 +12272,8 @@ test('the Plan header counts covered requirements and flags open questions and c
   await rereadTask($)
   h = await header()
   expect(h.box).toBeUndefined()
-  expect(h.rows).toEqual(['No plan to show yet.'])
+  expect(h.rows[0]).toBe('No plan to show yet.')
+  expect(h.rows.slice(1).join(' ')).toBe(PLAN_KEYS)
 })
 
 test('the Plan pane draws a wrapped Approach whole, its continuation line included', async ($, on) => {
@@ -12380,9 +12394,10 @@ test('the Plan header links plan.html with a copy button while the page exists',
   const fileLinks = async (pane: Awaited<ReturnType<typeof planDrawn>>['pane']) => (await pane.findAll({ type: 'Link' }))
     .filter(l => String(l.props.href).startsWith('file:')).map(l => [l.props.href, l.props.label])
   let { pane } = await planDrawn($)
-  // The row is the Header box's last, after its items: a Link labelled plan.html and, beside it, the copy button.
+  // The row is the Header box's last before the keys line, after its items: a Link labelled plan.html and, beside it,
+  // the copy button.
   const header = await pane.find({ key: 'plan:header' })
-  const last = (header?.children ?? []).flat(9).filter(isDrawing).pop()
+  const last = (header?.children ?? []).flat(9).filter(isDrawing).filter(c => !String(c.props?.key ?? '').startsWith('planrow:tab-keys-')).pop()
   expect(last?.props?.key).toBe('planrow:header:html')
   expect(await fileLinks(pane)).toEqual([['file:///my%20repo/.tasks/export-csv/plan.html', 'plan.html']])
   const row = await pane.find({ key: 'planrow:header:html' })
@@ -13015,12 +13030,13 @@ test('the Plan pane shows a no-plan box and survives missing and hostile inputs'
   const files: Record<string, string> = {}
   world(on, files)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
-  // No task on show, then a plan.md with no steps: one box, its only text the no-plan line.
+  // No task on show, then a plan.md with no steps: one box, its texts the no-plan line and the keys line.
   const noPlan = async () => {
     const w = await planWalk($)
     expect(w.boxes.map(b => b.border)).toEqual(['round'])
     expect((await w.pane.findAll({ type: 'Box' })).filter(b => b.props.borderStyle !== undefined)).toHaveLength(1)
-    expect(w.texts.map(x => x.text)).toEqual(['No plan to show yet.'])
+    expect(w.texts[0]?.text).toBe('No plan to show yet.')
+    expect(w.texts.slice(1).map(x => x.text).join(' ')).toBe(PLAN_KEYS)
     await w.pane.unmount()
   }
   await noPlan()
@@ -14953,4 +14969,48 @@ test('closing Quorum closes the other tabs, and Plan only without a plan questio
     expect(seen.closes.slice(closes).map(c => c.id)).toEqual([id])
     expect(seen.up).toEqual(SET_IDS.filter(x => x !== id))
   }
+})
+
+// Blind test 2: only the Plan card named a key to move between tabs, and the person found no way to close one tab.
+// Each tab draws its own keys line (tabKeysHint, whose words tabs.test.ts checks), dim and wrapped whole: Quorum's,
+// whose ctrl+x x closes the dashboard, on the Quorum tab, and each other tab's on that tab.
+test('every tab names the keys to reach a tab and to close one', async ($, on) => {
+  const files = planRepo()
+  world(on, files)
+  on('process.run', () => { throw new Error('gh: command not found') })
+  on('agent.spawn', (_, e) => ({ model: 'claude-opus-5-5', agentId: e.tool_use_id }))
+  const start = async () => {
+    await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+    await settle()
+  }
+  // The hint's lines on a pane at `columns`: each a dim Text in its own `tab-keys-<n>` Box (`planrow:tab-keys-<n>` in
+  // the Plan pane, whose rows are all `planrow:` Boxes).
+  const keysOn = async (at: (columns: number) => Parameters<Engine['ui']['mount']>[0], columns: number) => {
+    const d = await $.ui.mount(at(columns))
+    const boxes = (await d.findAll({ type: 'Box' })).filter(b => /^(planrow:)?tab-keys-/.test(b.key ?? ''))
+    const texts = (await d.findAll({ type: 'Text' })).filter(t => t.props.dimColor === true)
+    await d.unmount()
+    return { lines: boxes.map(b => b.text), isDim: boxes.every(b => texts.some(t => t.text === b.text)) }
+  }
+  const quorumAt = (columns: number) => ({ ...ON_TERMINAL, props: { ...ON_TERMINAL.props, bodyColumns: columns } })
+  const check = async (what: string, at: (columns: number) => Parameters<Engine['ui']['mount']>[0], id: string) => {
+    for (const columns of [38, 120]) {
+      const { lines, isDim } = await keysOn(at, columns)
+      expect({ what, columns, hint: lines.join(' '), isDim }).toEqual({ what, columns, hint: tabKeysHint(id), isDim: true })
+      expect({ what, columns, wide: lines.filter(l => cellWidth(l) > columns) }).toEqual({ what, columns, wide: [] })
+    }
+  }
+  await start()
+  await check('Quorum, a task', quorumAt, 'quorum-dashboard')
+  await check('Plan', planPaneAt, PLAN_ID)
+  await check('Agents, none run', agentsAt, 'quorum-agents')
+  await check('Files, a task', filesAt, 'quorum-files')
+  await spawnPrompted($, 'a1', 'quorum:code-reviewer', 'Persona: Logic & Edge-Case Hunter. Task: export-csv.')
+  await check('Agents, one running', agentsAt, 'quorum-agents')
+  // With no task on show.
+  for (const k of Object.keys(files)) delete files[k]
+  files['.git/HEAD'] = 'ref: refs/heads/main\n'
+  await start()
+  await check('Quorum, no task', quorumAt, 'quorum-dashboard')
+  await check('Files, no task', filesAt, 'quorum-files')
 })

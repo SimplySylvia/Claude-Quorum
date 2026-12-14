@@ -2,11 +2,13 @@
 
 - **An Agents tab.** One live row per Quorum agent this session started: its role and lens, the stage and round it
   works for (`plan r2`, `code r1`), model, time, tokens and
-  calls, the current call with the two before it, and once it ended, the first line of its saved report. A running
+  calls, the current call with the two before it (a Bash command without its leading `cd <folder> &&`), and once it ended, the first line of its saved report. A running
   agent with no step for 90 s reads `quiet 95s since Bash` in amber.
 - **An agent's log.** Press a row to unfold its last 20 calls and its latest answer. Every call's argument and every
   answer are masked before the dashboard keeps them, and the log is never written to a file.
 - **A Files tab.** The task's file tree has a tab of its own.
+- **Each tab names its keys.** A dim line in each tab says Shift+Tab reaches the tab row, Enter shows a tab, and
+  ctrl+x x closes the tab you're in (on Quorum, the whole dashboard).
 
 ### Changed
 

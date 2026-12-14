@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { AGENTS_PANE, dueTabs, FILES_PANE, PLAN_PANE, QUORUM_PANE, reopenAfter, reopenTabs, TAB_TITLE, unaskedTabs } from '../../hooks/dashboard/tabs'
+import { AGENTS_PANE, dueTabs, FILES_PANE, PLAN_PANE, QUORUM_PANE, reopenAfter, reopenTabs, TAB_TITLE, tabKeysHint, unaskedTabs } from '../../hooks/dashboard/tabs'
 
 const Q = QUORUM_PANE, P = PLAN_PANE, A = AGENTS_PANE, F = FILES_PANE
 
@@ -47,4 +47,15 @@ test('the listed tabs after the first missing one reopen behind it, in set order
     { why: 'Files missing last', ids: [F], listed: [Q, P, A], out: [] },
   ]
   for (const row of rows) expect({ why: row.why, out: reopenAfter(row.ids, row.listed) }).toEqual({ why: row.why, out: row.out })
+})
+
+// guides/dashboard-reference.md, The tabs: Shift+Tab in a tab's body reaches the tab row, Enter shows a tab, and
+// ctrl+x x closes the tab the keyboard is in: on Quorum, the dashboard; on another tab, only that one. The key names
+// are Claude Code's own bindings; Quorum's line differs from the others', since its close does.
+test('each tab names the keys to reach a tab and to close one', () => {
+  for (const id of [Q, P, A, F]) {
+    for (const key of ['Shift+Tab', 'Enter', 'ctrl+x x']) expect({ id, key, named: tabKeysHint(id).includes(key) }).toEqual({ id, key, named: true })
+  }
+  expect(tabKeysHint(Q) === tabKeysHint(A)).toBe(false)
+  expect([tabKeysHint(P), tabKeysHint(F)]).toEqual([tabKeysHint(A), tabKeysHint(A)])
 })

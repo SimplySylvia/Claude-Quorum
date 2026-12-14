@@ -51,6 +51,11 @@ in a wide fullscreen terminal, and sits above the prompt otherwise.
   open. Closing another tab closes only that tab.
 - **To reach a tab,** press Shift+Tab in the shown tab. It goes to the `✕`, then to the other tabs from right to left:
   from Quorum, Files, then Agents, then Plan. Press Enter, or click the tab, to show it.
+- **To close one tab,** show it, then press ctrl+x x while the keyboard is in it, or Shift+Tab to its `✕` and press
+  Enter. ctrl+x tab moves the keyboard from the band into the shown tab.
+- **Each tab names these keys** in a dim line: at the top of Agents and Files, at the end of Plan's header box, and
+  under the Agents and Files lines on Quorum. It reads `In this tab: Shift+Tab to the tab row, then Enter to show one · ctrl+x x to close this
+  tab`, and on Quorum it ends `to close the dashboard`.
 - **Under 144 columns,** Claude Code may hold a tab that opens by itself and not draw it, not even its title. Run
   `/quorum-dashboard` or press **Dashboard** to show it. See the [reference](dashboard-reference.md#the-tabs).
 
@@ -93,7 +98,8 @@ and its `reviewers 1/5` count as soon as it runs, before it replies. Its border 
 stuck. While a question is open in the chat, it's amber, and its title starts `Now · question open`.
 
 Under it, a line names each of the other tabs. A closed tab's line starts `closed, press to reopen`: press the tab's
-name to reopen it. To show a tab that is open, press Shift+Tab to reach the tab row.
+name to reopen it. To show a tab that is open, press Shift+Tab to reach the tab row. A dim line under them names the
+keys.
 
 | Line | Reads |
 |---|---|
@@ -194,7 +200,7 @@ One row per Quorum agent this session started, the last 30, newest last. With no
 |---|---|
 | Head | `●` running or `✓` done, `▸` with its log folded or `▾` unfolded, the agent's role (a reviewer's from its prompt's `Persona:`), and, after `·`, the lens a prompt's `Lens:` line gives and the stage and round its report belongs to, such as `plan r2`, `code r1`, `spec` or `blind 1`. A head that would still repeat ends `· #2` |
 | Facts | Its model, time, tokens and calls, such as `sonnet · 42s · 18k tok · 7 calls` |
-| Current call | While it runs, `▸ <tool> <argument>`, wrapped onto more lines when it's wide, with its 2 calls before that, dim, under it. A dim call too wide for one line keeps its start and its end, so a file name shows; the unfolded log shows its first 200 cells, wrapped |
+| Current call | While it runs, `▸ <tool> <argument>`, wrapped onto more lines when it's wide, with its 2 calls before that, dim, under it. A Bash command's leading `cd <folder> &&` (or `;`) is left out, so the command itself shows. A dim call too wide for one line keeps its start and its end, so a file name shows; the unfolded log shows its first 200 cells, wrapped |
 | Time | `running 4s`, counted from the end of the step that asked for the call |
 | Quiet | `quiet 95s since Bash`, amber, once a running agent has had no step and streamed nothing for 90 s. Its next step or streamed text ends it |
 | Outcome | Once it ended, the first line of the report it saved, or `no report` while there is none |

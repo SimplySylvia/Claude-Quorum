@@ -101,6 +101,10 @@ BUILDING; the other three are due always.
   right, from Files back to Quorum, until all four are visited; the next goes to the prompt. From the prompt it goes
   to the band first.
 - **ctrl+x x** closes the tab the keyboard is in: on Quorum, the set, as above; on another tab, only that one.
+- **The keys line:** each tab draws, dim and wrapped whole, `In this tab: Shift+Tab to the tab row, then Enter to show
+  one · ctrl+x x to close this tab`. Agents and Files draw it first, and Plan last in its Header box (or its no-plan
+  box). Quorum draws it under its Agents and Files lines, or under the empty card with no task, ending `ctrl+x x to
+  close the dashboard`.
 - **The tab row** fits all four titles in a 38-column body, with no title cut.
 
 ### The Agents tab
@@ -112,6 +116,8 @@ BUILDING; the other three are due always.
   reads `no report`, and each refresh reads again, so a report saved after the agent ended shows at the next refresh.
 - **The time** of a current call counts from the end of the step that asked for it. The call ends at the agent's next
   step, at the end of its turn, or when the dashboard marks it ended. An ended agent shows no `▸` line and no quiet.
+- **A Bash call's words** leave out each leading `cd <folder>` segment that ends in `&&` or `;`, so the row shows
+  what the command does and not the folder it runs in. A `cd` with nothing after it, or one followed by `||`, stays.
 - **Running again:** an agent whose turn ended and that makes another request, as after `save-report.sh` blocks its
   stop, reads as running again, and its outcome is read again at its next end.
 - **Stage and round** come from the report path: `spec-review/` reads `spec`, `plan-review/round-N/` `plan rN`,

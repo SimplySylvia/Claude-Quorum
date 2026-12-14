@@ -38,3 +38,10 @@ export function reopenAfter(ids: string[], listed: string[]): string[] {
   const first = TAB_ORDER.findIndex(id => ids.includes(id) && !listed.includes(id))
   return first < 0 ? [] : TAB_ORDER.slice(first + 1).filter(id => listed.includes(id))
 }
+
+// The keys line each tab draws, since Claude Code's tab row names none: Shift+Tab from a tab's body reaches the tab
+// row, where Enter shows a tab, and ctrl+x x closes the tab the keyboard is in. On Quorum that close is a hand close of
+// Quorum, which closes the dashboard (closeRest); on another tab it closes only that one.
+export function tabKeysHint(id: string): string {
+  return `In this tab: Shift+Tab to the tab row, then Enter to show one · ctrl+x x to close ${id === QUORUM_PANE ? 'the dashboard' : 'this tab'}`
+}

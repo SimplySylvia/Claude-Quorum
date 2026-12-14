@@ -80,10 +80,23 @@ export function lensOf(prompt: string): string {
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 
-// A tool call as a row shows it: the tool's masked name, and toolWords' masked words. The input is spread first, so
-// its own `tool` key can't replace the tool's name.
+// A leading `cd <folder>` segment that `&&` or `;` ends, the folder one word, quoted or not.
+const LEADING_CD = /^\s*cd[ \t]+(?:"[^"]*"|'[^']*'|[^\s;&|"']+)[ \t]*(?:&&|;)\s*/
+
+// A Bash command without its leading `cd <folder> &&` segments, so its words start with what it does, not the folder
+// it runs in. A cd with nothing after it is the command itself, and stays.
+function withoutCd(command: string): string {
+  let rest = command
+  for (let m = LEADING_CD.exec(rest); m !== null && m[0].length < rest.length; m = LEADING_CD.exec(rest)) rest = rest.slice(m[0].length)
+  return rest
+}
+
+// A tool call as a row shows it: the tool's masked name, and toolWords' masked words, a Bash command's without its
+// leading cd. The input is spread first, so its own `tool` key can't replace the tool's name.
 export function callOf(use: { name: string; input: unknown }): AgentCall {
-  return { tool: cutEnd(mask(use.name), TOOL_CELLS), words: toolWords({ ...(isObject(use.input) ? use.input : {}), tool: use.name }) }
+  const input = isObject(use.input) ? use.input : {}
+  const shown = use.name === 'Bash' && typeof input.command === 'string' ? { ...input, command: withoutCd(input.command) } : input
+  return { tool: cutEnd(mask(use.name), TOOL_CELLS), words: toolWords({ ...shown, tool: use.name }) }
 }
 
 // A shell command read into segments of words. Quotes group a word and are dropped; `\` stays a character, so a

@@ -122,6 +122,19 @@ test("a call's tool keeps its name and its words are masked", () => {
   expect(callOf({ name: 'x'.repeat(60), input: {} }).tool).toBe(`${'x'.repeat(39)}…`)
 })
 
+// Blind test 2: a Bash call led by `cd "<worktree>" &&` showed only the path, cut, and not what the command does.
+test("a Bash call's words drop its leading cd, so the command shows", () => {
+  const dir = 'C:/Users/someone/AppData/Local/Temp/claude/worktrees/dashboard-engine-tabs'
+  expect(callOf({ name: 'Bash', input: { command: `cd "${dir}" && cat CLAUDE.md` } }).words).toBe('Bash cat CLAUDE.md')
+  expect(callOf({ name: 'Bash', input: { command: `cd ${dir}; cd 'sub dir' && git diff --stat` } }).words).toBe('Bash git diff --stat')
+  // A cd with nothing after it, or one whose failure the command handles, is the command itself.
+  expect(callOf({ name: 'Bash', input: { command: 'cd /repo' } }).words).toBe('Bash cd /repo')
+  expect(callOf({ name: 'Bash', input: { command: 'cd /repo || exit 1' } }).words).toBe('Bash cd /repo || exit 1')
+  // Only Bash's command loses it, and only at its start.
+  expect(callOf({ name: 'Bash', input: { command: 'make && cd out && ls' } }).words).toBe('Bash make && cd out && ls')
+  expect(callOf({ name: 'Grep', input: { pattern: 'cd a && b' } }).words).toBe('Grep cd a && b')
+})
+
 test('a model id reads as its family word', () => {
   const rows = [
     { id: 'claude-opus-5-5', out: 'opus' },

@@ -40,7 +40,7 @@ import type { Badge } from './badge'
 import { LOG_CALLS, QUIET_MS, READS_MAX, REVIEWER_TYPES, callOf, headsOf, lensOf, modelWord, readsOf, reportPathOf, secs, whereOf } from './agents'
 // The set's pane ids. PLAN_PANE: the plan of a PLANNING or BUILDING task. It changes only .tasks/<slug>/plan-notes.md,
 // on a note's submit, while the task is PLANNING.
-import { AGENTS_PANE, FILES_PANE, PLAN_PANE, QUORUM_PANE as PANE, TAB_ORDER, TAB_TITLE, dueTabs, reopenAfter, reopenTabs, unaskedTabs } from './tabs'
+import { AGENTS_PANE, FILES_PANE, PLAN_PANE, QUORUM_PANE as PANE, TAB_ORDER, TAB_TITLE, dueTabs, reopenAfter, reopenTabs, tabKeysHint, unaskedTabs } from './tabs'
 
 const COMMAND = 'quorum-dashboard'
 // This plugin's name, as `next.origin.plugin` gives it on the dashboard's own calls.
@@ -1987,9 +1987,11 @@ export const register: Register = (on, options) => {
         {j === 0 && l.startsWith(`${label}:`) ? [<Text key="label" dimColor>{`${label}:`}</Text>, <Text key="text">{l.slice(label.length + 1)}</Text>] : <Text>{l}</Text>}
       </Box>
     ))
+    // The keys line (tabKeysHint), dim, last in the first box: the Header, or the no-plan box.
+    const keysLine = planProse('tab-keys', tabKeysHint(PLAN_PANE), 0, { dimColor: true })
     const v = tab?.view ?? null
     if (!v || v.plan.steps.length === 0) {
-      return <Box key="plan:empty" borderStyle="round" flexDirection="column" paddingX={1}>{planProse('empty', 'No plan to show yet.', 0)}</Box>
+      return <Box key="plan:empty" borderStyle="round" flexDirection="column" paddingX={1}>{planProse('empty', 'No plan to show yet.', 0)}{keysLine}</Box>
     }
     // Notes are taken only while the plan on show waits for approval.
     const canNote = t?.status === 'PLANNING' && t.slug === v.slug
@@ -2196,6 +2198,7 @@ export const register: Register = (on, options) => {
               </Box>
             )
             : null}
+          {keysLine}
         </Box>
         {ticketBox}
         {planBox}
@@ -2226,11 +2229,16 @@ export const register: Register = (on, options) => {
       wrapWhole(text, W - indent, W - hang).map((l, j) => (
         <Text key={j === 0 ? key : `${key}-${j}`} color={look.color} dimColor={look.dimColor}>{`${' '.repeat(j === 0 ? indent : hang)}${l}`}</Text>
       ))
+    // The keys line (tabKeysHint), first.
+    const keysLine = <Box key="tab-keys" flexDirection="column">{wrapWhole(tabKeysHint(AGENTS_PANE), W, W).map((l, i) => <Box key={`tab-keys-${i}`}><Text dimColor>{l}</Text></Box>)}</Box>
     if (crew.length === 0) {
       return (
-        <Box flexDirection="column">
-          {wrapWhole('No Quorum agent has run yet', W, W).map((l, i) => <Text key={`agents-none-${i}`}>{l}</Text>)}
-          {wrapWhole('Agents appear here when a stage starts one.', W, W).map((l, i) => <Text key={`agents-hint-${i}`} dimColor>{l}</Text>)}
+        <Box flexDirection="column" gap={1}>
+          {keysLine}
+          <Box key="agents-none" flexDirection="column">
+            {wrapWhole('No Quorum agent has run yet', W, W).map((l, i) => <Text key={`agents-none-${i}`}>{l}</Text>)}
+            {wrapWhole('Agents appear here when a stage starts one.', W, W).map((l, i) => <Text key={`agents-hint-${i}`} dimColor>{l}</Text>)}
+          </Box>
         </Box>
       )
     }
@@ -2275,6 +2283,7 @@ export const register: Register = (on, options) => {
     }
     return (
       <Box flexDirection="column" gap={1}>
+        {keysLine}
         {crew.map(a => <Box key={`agent-row:${a.id}`} flexDirection="column">{row(a)}</Box>)}
       </Box>
     )
@@ -2690,8 +2699,10 @@ export const register: Register = (on, options) => {
     // summary with `closed, press to reopen`, and its name is a plain button that opens it with focus (openTabs, before
     // any await) and forgets its hand close, as the Dashboard button does, so the way back is in the pane. A tab that
     // is up gets no button: the engine refuses the focus of an open pressed in a pane, so a press could not show it.
-    // Each summary is cut by cells to the pane's body.
+    // Each summary is cut by cells to the pane's body. Under them, the keys line (tabKeysHint): the Quorum tab draws it
+    // there, or under its empty card with no task, and the Files tab draws it first.
     const bodyWidth = e.props.bodyColumns ?? 50
+    const keysLine = <Box key="tab-keys" flexDirection="column">{wrapWhole(tabKeysHint(pane === 'files' ? FILES_PANE : PANE), bodyWidth, bodyWidth).map((l, i) => <Box key={`tab-keys-${i}`}><Text dimColor>{l}</Text></Box>)}</Box>
     const openTab = (id: string) => {
       const opening = openTabs($, [id], t?.slug ?? '', true, listed)
       void opening.then(() => forgetClosed($, [id], true))
@@ -2722,6 +2733,7 @@ export const register: Register = (on, options) => {
         <Box key="summary" flexDirection="column">
           {summaryLine('summary:agents', AGENTS_PANE, crew.length === 0 ? 'none has run yet' : `${runs} running · ${crew.length - runs} done`)}
           {task ? summaryLine('summary:files', FILES_PANE, changed) : null}
+          {keysLine}
         </Box>
       )
     }
@@ -2734,8 +2746,11 @@ export const register: Register = (on, options) => {
     // task's tree below, in a map session or not.
     if (pane === 'files' && !t) {
       return (
-        <Box flexDirection="column">
-          {wrapWhole('No active Quorum task', treeWidth, treeWidth).map((l, i) => <Text key={`files-empty-${i}`}>{l}</Text>)}
+        <Box flexDirection="column" gap={1}>
+          {keysLine}
+          <Box flexDirection="column">
+            {wrapWhole('No active Quorum task', treeWidth, treeWidth).map((l, i) => <Text key={`files-empty-${i}`}>{l}</Text>)}
+          </Box>
         </Box>
       )
     }
@@ -2896,6 +2911,7 @@ export const register: Register = (on, options) => {
               <Text dimColor>/quorum:spec-and-eval or /quorum:run starts one; /quorum:review reviews any diff.</Text>
             </Box>
           )}
+          {keysLine}
           {reviewsFold}
           {tasksFold}
         </Box>
@@ -3092,11 +3108,14 @@ export const register: Register = (on, options) => {
     if (pane === 'files') {
       const tree = stageTree()
       return (
-        <Box flexDirection="column">
-          {tree ?? [
-            ...wrapWhole('No file has changed yet', treeWidth, treeWidth).map((l, i) => <Text key={`files-none-${i}`}>{l}</Text>),
-            ...wrapWhole('The tree appears once the build records its first file.', treeWidth, treeWidth).map((l, i) => <Text key={`files-hint-${i}`} dimColor>{l}</Text>),
-          ]}
+        <Box flexDirection="column" gap={1}>
+          {keysLine}
+          <Box flexDirection="column">
+            {tree ?? [
+              ...wrapWhole('No file has changed yet', treeWidth, treeWidth).map((l, i) => <Text key={`files-none-${i}`}>{l}</Text>),
+              ...wrapWhole('The tree appears once the build records its first file.', treeWidth, treeWidth).map((l, i) => <Text key={`files-hint-${i}`} dimColor>{l}</Text>),
+            ]}
+          </Box>
         </Box>
       )
     }
