@@ -218,3 +218,18 @@ blind_above() {
   [ "$status" -eq 0 ]
   [ ! -s "$GIT_LOG" ]
 }
+
+@test "a marker in a sibling folder that shares the repo's name as a prefix starts no git" {
+  # <repo>x is not inside <repo>: the walk from its cwd must not reach its marker.
+  SIB="${WORK}x"; mkdir -p "$SIB/src" "$SIB/.tasks/demo"; touch "$SIB/.tasks/demo/.blind-mode-active"
+  SHIM="$BATS_TEST_TMPDIR/shim"; git_shim "$SHIM"; export GIT_LOG="$BATS_TEST_TMPDIR/git.log"; : > "$GIT_LOG"
+  repo=$(cd "$WORK" && pwd -W 2>/dev/null) || repo=$WORK
+  sib=$(cd "$SIB" && pwd -W 2>/dev/null) || sib=$SIB
+  run bash -c 'jq -n --arg c "$2/src" "{hook_event_name: \"PreToolUse\", tool_name: \"Read\", agent_type: \"quorum:builder\",
+    cwd: \$c, tool_input: {file_path: \"src/a.ts\"}}" |
+    env PATH="$3:$PATH" QUORUM_GIT_CANDIDATES="$3/git" CLAUDE_PROJECT_DIR="$1" "$4/block-source-read.sh"' \
+    _ "$repo" "$sib" "$SHIM" "$HOOKS"
+  rm -rf "$SIB"
+  [ "$status" -eq 0 ]
+  [ ! -s "$GIT_LOG" ]
+}

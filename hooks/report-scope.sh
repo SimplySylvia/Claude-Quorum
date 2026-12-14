@@ -178,19 +178,19 @@ report_strip() {
 # report_inside A B [phys]: 0 when folder A lies strictly inside folder B. Both are compared with `\` as `/`, a `C:`
 # drive as `/c` and no trailing `/`. With phys, and only when that leaves them different and neither inside the
 # other, they are compared again as `cd && pwd -P` gives them (macOS /var is /private/var; Git Bash spells git's
-# C:/…/Temp as /tmp), so a B that is A or lies inside it starts no subshell.
+# C:/…/Temp as /tmp), so a B that is A or lies inside it starts no subshell. A B of `/` becomes empty and so holds
+# every folder but `/`, as quorum-active-task's project-folder rule takes it. An empty A or B argument returns 1.
 report_inside() {
   local a b
   report_drive "${1//\\//}"; a=${REPORT_D%/}
   report_drive "${2//\\//}"; b=${REPORT_D%/}
-  [ -n "$a" ] && [ -n "$b" ] || return 1
+  [ -n "$a" ] && [ -n "$2" ] || return 1
   case "$a" in "$b"/*) return 0 ;; esac
   [ "${3:-}" = phys ] && [ "$a" != "$b" ] || return 1
   case "$b" in "$a"/*) return 1 ;; esac
   a=$(cd -- "$1" 2>/dev/null && pwd -P) && b=$(cd -- "$2" 2>/dev/null && pwd -P) || return 1
   report_drive "${a//\\//}"; a=${REPORT_D%/}
   report_drive "${b//\\//}"; b=${REPORT_D%/}
-  [ -n "$b" ] || return 1
   case "$a" in "$b"/*) return 0 ;; esac
   return 1
 }

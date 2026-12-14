@@ -313,6 +313,24 @@ aw() {
   done
 }
 
+@test "report_inside counts the filesystem root as holding every other folder, as quorum-active-task does" {
+  # shellcheck source=hooks/task-context.sh
+  . "$HOOKS/task-context.sh"
+  # shellcheck source=hooks/report-scope.sh
+  . "$HOOKS/report-scope.sh"
+  run report_inside /x/y /;          [ "$status" -eq 0 ]
+  run report_inside "$WORK" / phys;  [ "$status" -eq 0 ]
+  run report_inside / /;             [ "$status" -eq 1 ]
+  run report_inside /x/y "";         [ "$status" -eq 1 ]
+  run report_inside "" /;            [ "$status" -eq 1 ]
+  # A sibling that shares the folder's name as a prefix is not inside it.
+  run report_inside /ax /a;          [ "$status" -eq 1 ]
+  run report_inside /a/x /a;         [ "$status" -eq 0 ]
+  # A project folder of / holds the task's main tree, so report_project drops it, as the helper takes the repo.
+  CLAUDE_PROJECT_DIR=/ TASK_MAIN=$WORK report_project
+  [ -z "$REPORT_PROJECT" ]
+}
+
 @test "an allowed report Write still meets the pattern rules; other plugins' agents are unaffected" {
   "$BIN/quorum-learned-rule" pattern add ".tasks/demo/review/*" "DO NOT SHIP" "Reports never say DO NOT SHIP." >/dev/null
   run aw quorum:code-reviewer .tasks/demo/review/logic.md s1 "DO NOT SHIP";  [ "$status" -eq 2 ]
