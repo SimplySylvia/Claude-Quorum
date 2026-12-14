@@ -24,7 +24,7 @@ import { fitRun, gateNow, nextStop, runCardRows, runForms, runView, stopRow, sto
 import type { RunView } from '../../hooks/dashboard/run'
 import * as pv from '../../hooks/dashboard/plan-view'
 import * as badge from '../../hooks/dashboard/badge'
-import type { ChangedFile, FileList, FindingsView, MapStates, MapTaskRun, MapTicket, MapView, PlanTab, QuorumAgent, RailMarks, SkillRecord, TreeFinding } from '../../types'
+import type { ChangedFile, FileList, FindingsView, MapStates, MapTaskRun, MapTicket, MapView, PlanTab, QuorumAgent, RailMarks, ShowFilter, SkillRecord, TreeFinding } from '../../types'
 import { DEMO_DONE } from './fixtures/demo-done'
 import { DEMO_MAP, DEMO_MAP_TASKS, DEMO_MAP_TICKETS } from './fixtures/demo-map'
 import { DEMO_PLAN, DEMO_PLAN_SHOW } from './fixtures/demo-plan'
@@ -3402,8 +3402,8 @@ describe('findings tree helpers', () => {
     const build = treeRows(null, opts({ change: change(files) }))
     expect(build.map(r => r.key)).toEqual(['s:tree:src/', ...['a.ts', 'b.ts', 'c.ts', 'd.ts', 'logo.png', 'two.ts'].map(n => `s:tree:src/${n}`), 's:tree:new.ts'])
     for (const r of build) expect(width(rowText(r))).toBe(46)
-    expect(rowText(row(build, 'src/'))).toMatch(/^ {4}▾ src\/ +6 files {3}$/)
-    expect(row(build, 'src/').label).toBe('src/ folder, 6 files, open')
+    expect(rowText(row(build, 'src/'))).toMatch(/^ {4}▾ src\/ +\(\+104 −4\) {3}$/)
+    expect(row(build, 'src/').label).toBe('src/ folder, 6 files, 104 lines added, 4 removed, open')
     expect(rowText(row(build, 'src/a.ts'))).toMatch(/^✓ M {5}a\.ts + \+86 −3 s1$/)
     expect(rowText(row(build, 'src/b.ts'))).toMatch(/^○ A {5}b\.ts + {3}\+12 s2$/)
     expect(rowText(row(build, 'src/c.ts'))).toMatch(/^○ A {5}c\.ts + {8}s2$/)
@@ -3471,7 +3471,7 @@ describe('findings tree helpers', () => {
     expect(part(row(review, 'src/a.ts'), '↻1')?.color).toBe('warning')
     expect(row(review, 'src/a.ts').label).toBe('src/a.ts, step 1 built, modified, 86 lines added, 3 removed, 1 awaiting re-review, 1 fixed, open')
     expect(row(review, 'src/a.ts').label).not.toContain('fixed, awaiting')
-    expect(row(review, 'src/').label).toBe('src/ folder, 6 files, 1 awaiting re-review, 1 fixed, 1 nit, open')
+    expect(row(review, 'src/').label).toBe('src/ folder, 6 files, 104 lines added, 4 removed, 2 open findings, 1 awaiting re-review, 1 fixed, 1 nit, open')
     const awaiting = row(review, 'src/a.ts:41#0')
     expect(rowText(awaiting)).toBe(`${' '.repeat(10)}↻ :41 Ignored argument`)
     expect(awaiting.parts.find(p => p.text === '↻')?.color).toBe('warning')
@@ -3529,11 +3529,11 @@ describe('findings tree helpers', () => {
     const noStep = at(36)
     expect(text(noStep, 'src/b.ts')).not.toContain('s12')
     expect(text(noStep, 'src/b.ts')).toMatch(/\+1 {6}n1$/)
-    expect(text(noStep, 'src/')).toContain('2 files')
-    // 30: the line counts go, and the folder's file count with them.
+    expect(text(noStep, 'src/')).toContain('(+12346 −6789)')
+    // 30: the line counts go, and the folder's rollup with them.
     const noCounts = at(30)
     expect(text(noCounts, long)).not.toContain('+12345')
-    expect(text(noCounts, 'src/')).not.toContain('files')
+    expect(text(noCounts, 'src/')).not.toContain('(')
     expect(text(noCounts, 'src/b.ts')).toMatch(/b\.ts +n1$/)
     for (const [w, rows] of [[60, wide], [46, no], [36, noStep], [30, noCounts]] as const) {
       for (const r of rows.filter(r => r.kind !== 'finding')) expect(width(rowText(r))).toBe(w)
@@ -4310,6 +4310,107 @@ async function partOf(pane: Drawn, key: string, text: string): Promise<Part | un
   return inner.find((c): c is Part => typeof c === 'object' && c !== null && (c as Part).children.join('') === text)
 }
 
+// The Review fixture (eval.md): base `b`×40, head `c`×40. export.ts and stream.ts under src/report/, an unplanned
+// util.ts, a binary docs/a.png, an added test, a rename, and a planned src/later.ts not changed yet.
+const REVIEW_TSV = filesTsv([
+  fileRow('M', '86', '3', 'src/report/export.ts', '1'),
+  fileRow('M', '41', '0', 'src/report/stream.ts', '3'),
+  fileRow('M', '4', '0', 'src/util.ts'),
+  fileRow('A', 'bin', 'bin', 'docs/a.png', '2'),
+  fileRow('A', '73', '0', 'tests/new.test.ts', '4'),
+  fileRow('R', '2', '1', 'src/renamed.ts', '2', '-', 'src/old.ts'),
+  fileRow('A', '-', '-', 'src/later.ts', '4'),
+])
+// Round 1 kept two IMPORTANT findings on export.ts. Round 2 keeps :120 (open), so :88 is fixed by it, plus a nit on
+// util.ts and a nit with no location (the `other` group). A fixed finding needs a later round, so round 2 is voted.
+const REVIEW_R1 = survivorsMd(impAt('src/report/export.ts:88', 'Unquoted cells'), impAt('src/report/export.ts:120', 'Empty report'))
+const REVIEW_R2 = survivorsMd(impAt('src/report/export.ts:120', 'Empty report'), nitAt('src/util.ts:3'), '[NIT] Summary wording')
+
+test('a Files tab folder row rolls up its lines and open findings', () => {
+  const view = trackFindings([roundKept(1, REVIEW_R1, '', null), roundKept(2, REVIEW_R2, '', null)], ['/repo'], 'round')
+  const change: TreeChange = { files: parseFileList(REVIEW_TSV)?.files ?? [], hasPlan: true, built: [], allBuilt: true, rereview: [] }
+  const rows = (show: ShowFilter, width = 120) => treeRows(view, { scope: 's', width, icons: false, isHigh: false, folds: {}, change, show })
+  const rowOf = (rs: TreeRow[], path: string) => rs.find(r => r.key === `s:tree:${path}`) as TreeRow
+  const textOf = (r: TreeRow) => r.parts.map(p => p.text).join('')
+  const cells = (text: string) => [...text].reduce((n, c) => n + (TWO_CELLS.test(c) ? 2 : 1), 0)
+  // The rollup drawn on a row, or '' with none.
+  const rollupOf = (r: TreeRow) => /\([^)]*\)/.exec(textOf(r))?.[0] ?? ''
+
+  const all = rows('all')
+  // export.ts +86 −3 and stream.ts +41; the open IMPORTANT at :120 counts, the fixed one at :88 doesn't.
+  expect(rollupOf(rowOf(all, 'src/report/'))).toBe('(+127 −3 · 1 open)')
+  expect(textOf(rowOf(all, 'src/report/'))).not.toContain('files')
+  // src/ adds util.ts (+4, its nit open), renamed.ts (+2 −1), and later.ts (not changed yet, nothing).
+  expect(rollupOf(rowOf(all, 'src/'))).toBe('(+133 −4 · 2 open)')
+  expect(rollupOf(rowOf(all, 'tests/'))).toBe('(+73)')
+  // A binary file adds nothing: no rollup, and no `1 file` either.
+  expect(rollupOf(rowOf(all, 'docs/'))).toBe('')
+  expect(textOf(rowOf(all, 'docs/'))).not.toContain('file')
+  const part = (r: TreeRow, text: string) => r.parts.find(p => p.text === text)
+  expect(part(rowOf(all, 'src/report/'), '+127')?.color).toBe('success')
+  expect(part(rowOf(all, 'src/report/'), '−3')?.color).toBe('error')
+  expect(part(rowOf(all, 'src/report/'), '(')?.dim).toBe(true)
+  expect(part(rowOf(all, 'src/report/'), ' · 1 open')?.dim).toBe(true)
+  expect(rowOf(all, 'src/report/').label).toBe('src/report/ folder, 2 files, 127 lines added, 3 removed, 1 open finding, 1 important, 1 fixed, open')
+  expect(rowOf(all, 'src/').label).toBe('src/ folder, 5 files, 133 lines added, 4 removed, 2 open findings, 1 important, 1 fixed, 1 nit, open')
+  expect(rowOf(all, 'tests/').label).toBe('tests/ folder, 1 file, 73 lines added, open')
+  expect(rowOf(all, 'docs/').label).toBe('docs/ folder, 1 file, open')
+
+  // Only the shown files count: under findings, export.ts and util.ts.
+  const findings = rows('findings')
+  expect(rollupOf(rowOf(findings, 'src/'))).toBe('(+90 −3 · 2 open)')
+  expect(rowOf(findings, 'src/').label).toMatch(/^src\/ folder, 2 files, 90 lines added, 3 removed, 2 open findings,/)
+  expect(rollupOf(rowOf(rows('unplanned'), 'src/'))).toBe('(+4 · 1 open)')
+  expect(rowOf(rows('unplanned'), 'src/').label).toMatch(/^src\/ folder, 1 file, 4 lines added, 1 open finding,/)
+
+  // Narrowing the pane drops `· K open` first, then the rollup, and never brings either back. A file row keeps its
+  // line counts whenever a rollup draws.
+  const seen: string[] = []
+  for (let w = 120; w >= 24; w--) {
+    const at = rows('all', w)
+    for (const r of at.filter(r => r.kind !== 'finding')) expect(cells(textOf(r))).toBeLessThanOrEqual(w)
+    const end = rollupOf(rowOf(at, 'src/report/'))
+    const form = end === '(+127 −3 · 1 open)' ? 'full' : end === '(+127 −3)' ? 'lines' : end === '' ? 'none' : `other ${end}`
+    if (seen.at(-1) !== form) seen.push(form)
+    if (form !== 'none') expect(textOf(rowOf(at, 'src/report/export.ts'))).toContain('+86 −3')
+  }
+  expect(seen).toEqual(['full', 'lines', 'none'])
+})
+
+test('treeRows keeps only the files a show filter shows, their folders unfolded', () => {
+  const view = trackFindings([roundKept(1, REVIEW_R1, '', null), roundKept(2, REVIEW_R2, '', null)], ['/repo'], 'round')
+  const change: TreeChange = { files: parseFileList(REVIEW_TSV)?.files ?? [], hasPlan: true, built: [], allBuilt: true, rereview: [] }
+  const base = { scope: 's', width: 80, icons: false, isHigh: false, folds: {}, change }
+  const shown = (rows: TreeRow[], kind: TreeRow['kind']) => rows.filter(r => r.kind === kind).map(r => r.key.slice('s:tree:'.length))
+  const at = (show: ShowFilter, extra: Partial<Parameters<typeof treeRows>[1]> = {}) => treeRows(view, { ...base, ...extra, show })
+  expect(shown(at('all'), 'file')).toEqual(['docs/a.png', 'src/report/export.ts', 'src/report/stream.ts', 'src/later.ts', 'src/renamed.ts', 'src/util.ts', 'tests/new.test.ts'])
+  // A fixed finding counts; a dropped one doesn't. The `other` group stays only under all and findings.
+  expect(shown(at('findings'), 'file')).toEqual(['src/report/export.ts', 'src/util.ts'])
+  expect(shown(at('findings'), 'other')).toEqual([':other'])
+  expect(shown(at('changed'), 'file')).toEqual(['docs/a.png', 'src/report/export.ts', 'src/report/stream.ts', 'src/renamed.ts', 'src/util.ts', 'tests/new.test.ts'])
+  expect(shown(at('changed'), 'other')).toEqual([])
+  expect(shown(at('unplanned'), 'file')).toEqual(['src/util.ts'])
+  expect(shown(at('not-yet'), 'file')).toEqual(['src/later.ts'])
+  // A folder with no shown file has no row.
+  expect(shown(at('unplanned'), 'folder')).toEqual(['src/'])
+  const onlyDropped = trackFindings([roundKept(1, survivorsMd(impAt('src/util.ts:3')), 'DROP [IMPORTANT] src/util.ts:3 — handled', null)], ['/repo'], 'round')
+  expect(shown(treeRows(onlyDropped, { ...base, show: 'findings' }), 'file')).toEqual([])
+  // A filter holds every folder open, whatever its stored fold.
+  expect(shown(at('findings', { folds: { 's:tree:src/': false, 's:tree:src/report/': false } }), 'file')).toEqual(['src/report/export.ts', 'src/util.ts'])
+  // In a 16-file tree a clean folder starts folded under all, and still shows its fixed finding's file under findings.
+  const many = [...Array.from({ length: 15 }, (_, i) => fileRow('M', '1', '0', `clean/f${String(i).padStart(2, '0')}.ts`, '1')), fileRow('M', '1', '0', 'src/fixed/x.ts', '1')]
+  const fixed = trackFindings([roundKept(1, survivorsMd(impAt('src/fixed/x.ts:1')), '', null), roundKept(2, survivorsMd(nitAt('clean/f00.ts:1')), '', null)], ['/repo'], 'round')
+  const big = { ...base, change: { ...change, files: parseFileList(filesTsv(many))?.files ?? [] } }
+  expect(shown(treeRows(fixed, { ...big, show: 'all' }), 'file')).not.toContain('src/fixed/x.ts')
+  expect(shown(treeRows(fixed, { ...big, show: 'findings' }), 'file')).toEqual(['clean/f00.ts', 'src/fixed/x.ts'])
+  // The live row of a file the list doesn't hold shows under all and changed only; a listed file only when kept.
+  const live = { path: 'src/new.ts', isFlash: false }
+  for (const show of ['all', 'changed'] as const) expect(shown(at(show, { edit: live }), 'file')).toContain('src/new.ts')
+  for (const show of ['findings', 'unplanned', 'not-yet'] as const) expect(shown(at(show, { edit: live }), 'file')).not.toContain('src/new.ts')
+  expect(shown(at('not-yet', { edit: { path: 'src/util.ts', isFlash: false } }), 'file')).toEqual(['src/later.ts'])
+  expect(shown(at('unplanned', { edit: { path: 'src/util.ts', isFlash: false } }), 'file')).toEqual(['src/util.ts'])
+})
+
 test('a quorum-files command refreshes the dashboard', async ($, on) => {
   const files = { ...inRounds([], { status: 'BUILDING', extra: builtSteps(1) }), [PLAN]: planMd(1), [LIST]: filesTsv([fileRow('A', '-', '-', 'src/a.ts', '1')]) }
   world(on, files)
@@ -4342,7 +4443,7 @@ test('a file row reads progress, git letter, name, line counts, step, and marks,
   world(on, files)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   let pane = await $.ui.mount(filesOf(ON_TERMINAL))
-  expect(await rowOf(pane, `${TREE}src/`)).toMatch(/^ {4}▾ src\/ +4 files {3}$/)
+  expect(await rowOf(pane, `${TREE}src/`)).toMatch(/^ {4}▾ src\/ +\(\+99 −4\) {3}$/)
   expect(await rowOf(pane, `${TREE}src/a.ts`)).toMatch(/^✓ M {5}a\.ts +\+86 −3 s1$/)
   expect(await rowOf(pane, `${TREE}src/b.ts`)).toMatch(/^○ A {5}b\.ts +\+12 s2$/)
   expect(await rowOf(pane, `${TREE}src/c.ts`)).toMatch(/^○ A {5}c\.ts +s2$/)
@@ -4366,7 +4467,7 @@ test('a file row reads progress, git letter, name, line counts, step, and marks,
   pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await rowOf(pane, `${TREE}src/a.ts`)).toMatch(/^✓ M {5}a\.ts +\+86 −3 s1 {6}✗1$/)
   expect(await rowOf(pane, `${TREE}src/a.ts:3#0`)).toMatch(/✗ :3 Unescaped CSV fields$/)
-  expect(await rowOf(pane, `${TREE}src/`)).toMatch(/ 4 files {9}✗1$/)
+  expect(await rowOf(pane, `${TREE}src/`)).toMatch(/ \(\+99 −4 · 1 open\) {9}✗1$/)
   await pane.unmount()
 
   // With no plan the progress column is gone.
@@ -4397,7 +4498,7 @@ test('the line-count, step, and mark columns keep their minimum widths and line 
   // Where a row's line counts, step, and marks end, in columns. Each column is right-aligned, so a column that ends
   // at the same column on every row starts at the same column too.
   const ends = (text: string) => ({
-    count: /^.*(?:[+−]\d+|bin|\d+ files?)/.exec(text)?.[0].length ?? -1,
+    count: /^.*(?:[+−]\d+|bin|\d+ files?|\))/.exec(text)?.[0].length ?? -1,
     step: /^.*\bs\d+/.exec(text)?.[0].length ?? -1,
     marks: /^.*[✗↻✓np]\d+/.exec(text)?.[0].length ?? -1,
   })
@@ -4423,7 +4524,7 @@ test('the line-count, step, and mark columns keep their minimum widths and line 
   const [folder = '', w = '', top = ''] = await Promise.all([`${TREE}deep/`, `${TREE}deep/w.ts`, `${TREE}top.ts`].map(async k => (await rowOf(pane, k)) ?? ''))
   expect(w).toMatch(/ \+12345 −6789 s12  ✗1  n1$/)
   expect(top).toMatch(/ {11}\+1  s1 {6}n1$/)
-  expect(folder).toMatch(/^ {4}▾ deep\/ +1 file {6}✗1  n1$/)
+  expect(folder).toMatch(/^ {4}▾ deep\/ +\(\+12345 −6789\) {6}✗1  n1$/)
   for (const row of [folder, w, top]) {
     expect(ends(row).count).toBe(ends(w).count)
     expect(ends(row).marks).toBe(46)
@@ -4489,7 +4590,7 @@ test('during review the tree joins the recorded change with the findings of the 
   expect(await pane.find({ type: 'Text', text: /^the verifier kept these in round 1$/ })).toBeDefined()
   // The finding on a recorded file sits under its row; the one on a file the list doesn't hold still shows.
   expect(await treeKeys(pane)).toEqual([`${TREE}app/`, `${TREE}app/cli.py`, `${TREE}app/cli.py:3#0`, `${TREE}app/report.py`, `${TREE}app/report.py:42#0`, `${TREE}app/util.py`])
-  expect(await rowOf(pane, `${TREE}app/`)).toMatch(/ 3 files {5}✗1  n1$/)
+  expect(await rowOf(pane, `${TREE}app/`)).toMatch(/ \(\+45 −2 · 2 open\) {5}✗1  n1$/)
   expect(await rowOf(pane, `${TREE}app/report.py`)).toMatch(/^✓ M {5}report\.py +\+40 −2 s1  ✗1 {4}$/)
   expect(await rowOf(pane, `${TREE}app/report.py:42#0`)).toMatch(/✗ :42 Unescaped CSV fields$/)
   expect(await rowOf(pane, `${TREE}app/cli.py`)).toMatch(/^ {8}cli\.py +n1$/)

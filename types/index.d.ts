@@ -57,6 +57,11 @@ export type TreeFinding = {
 // disputes.md dropped, and every finding to draw.
 export type FindingsView = { unit: 'round' | 'run'; round: number; kept: number; dropped: number; findings: TreeFinding[] }
 
+// The Files tab's show filter: which file rows the tree keeps. `all`, every one; `findings`, a file with a finding
+// that isn't dropped; `changed`, one whose list row has line counts; `unplanned`, one no plan step names; `not-yet`,
+// a planned file not changed yet.
+export type ShowFilter = 'all' | 'findings' | 'changed' | 'unplanned' | 'not-yet'
+
 // One row of .tasks/<slug>/files.tsv (bin/quorum-files record): the git letter, lines added and removed (`bin` for
 // a binary file, null while the file is only planned), the repo-relative path and, for a rename, the old one (''
 // otherwise), the plan steps whose line names it (ascending), and whether it changed since the last round sha

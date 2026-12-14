@@ -5,7 +5,7 @@
 // marks the rows around it share. A `/quorum:review` has no recorded change, so its tree holds only the findings'
 // files. No `$` here, so tests can call it directly.
 
-import type { ChangedFile, FileList, Findings, FindingsView, PathFolder, PlanStep, Round, RoundKept, TreeFinding } from '../../types'
+import type { ChangedFile, FileList, Findings, FindingsView, PathFolder, PlanStep, Round, RoundKept, ShowFilter, TreeFinding } from '../../types'
 import { andList, byCodePoint, filesUnder, findingsInSpan, keptFindings, mergeChain, placePath, plural, repoPath, sortedByName, splitLoc } from './plan-md.js'
 import { isStaleProof } from './task'
 
@@ -36,8 +36,8 @@ export type TreeEdit = { path: string; isFlash: boolean }
 
 // `selected`: the plan step whose files are lit, each with a `▎` before its bold name, their folders held open.
 // `edit`: the file being edited, shown `●` and `editing` with its folders held open, as a live row when the list
-// doesn't hold it, and lit in the claude colour while it flashes.
-export type TreeOptions = { scope: string; width: number; icons: boolean; isHigh: boolean; folds: Record<string, boolean>; change?: TreeChange | null; selected?: number | null; edit?: TreeEdit | null }
+// doesn't hold it, and lit in the claude colour while it flashes. `show`: the file rows the tree keeps (absent, all).
+export type TreeOptions = { scope: string; width: number; icons: boolean; isHigh: boolean; folds: Record<string, boolean>; change?: TreeChange | null; selected?: number | null; edit?: TreeEdit | null; show?: ShowFilter }
 
 // ---- Paths
 
@@ -525,7 +525,21 @@ type Entry = {
   isHidden: boolean
   // Why a folder is open whatever its fold says: it holds the file being edited, or the selected step's files.
   hold: 'editing' | { step: number } | null
+  // A folder's lines and open findings over the files it shows, with a recorded change; null otherwise.
+  rollup: Rollup | null
 }
+
+type Rollup = { added: number; removed: number; open: number }
+
+// A folder's rollup, `(+N −M · K open)`, a zero part left out; `· K open` only `withOpen`. None ([]) when all are zero.
+const rollupParts = (r: Rollup, withOpen: boolean): TreePart[] => {
+  const shown = lineParts(r.added, r.removed)
+  const open = withOpen && r.open ? [{ text: `${shown.length ? ' · ' : ''}${r.open} open`, dim: true }] : []
+  return shown.length + open.length ? [{ text: '(', dim: true }, ...shown, ...open, { text: ')', dim: true }] : []
+}
+
+// The rollup in words, for a folder's label.
+const rollupWords = (r: Rollup) => [...(r.added || r.removed ? [lineWords(r.added, r.removed)] : []), ...(r.open ? [plural(r.open, 'open finding')] : [])]
 
 const stateWord = (isOpen: boolean) => (isOpen ? 'open' : 'folded')
 
@@ -538,16 +552,34 @@ const pad = (n: number): TreePart[] => (n > 0 ? [{ text: ' '.repeat(n) }] : [])
 // Folder, file, and `other` rows are `width` wide, ending in one right-aligned column per mark the view has; with a
 // security finding in the view, the ✗ and ↻ columns end in one more, a `!` where the count holds one. With a
 // recorded change, each row also leads with its progress and git letter, and ends with its line counts and step
-// before the marks; with no findings view (Build), there are no marks.
+// before the marks; with no findings view (Build), there are no marks. With a recorded change that has rows, a folder
+// row's count column holds its rollup over the files it shows in place of its file count. A `show` filter other than
+// `all` keeps only its file rows, and the folders holding them, all unfolded.
 export function treeRows(view: FindingsView | null, o: TreeOptions): TreeRow[] {
   const ch = o.change ?? null
   if (!view && !ch) return []
   const rereview = ch?.rereview ?? []
-  const { root, other } = build(view?.findings ?? [], ch?.files ?? [])
-  // Measured before the live row goes in, so it never tips the tree past 15 files.
+  const show = o.show ?? 'all'
+  const first = build(view?.findings ?? [], ch?.files ?? [])
+  // Measured on the whole tree before the live row goes in, so neither a filter nor the live row changes it.
   const isBig = isBigTree(view, ch)
-  // The edited file's node, placed as a live row (no file) when the list doesn't hold it.
-  const edited = o.edit && ch ? placePath(root, o.edit.path, newFile) : null
+  const isKept = (n: FileNode) => show === 'all'
+    || (show === 'findings' ? n.findings.some(f => f.state !== 'dropped')
+      : show === 'changed' ? n.file?.added != null
+        : progressOf(n.file, ch) === (show === 'unplanned' ? '*' : '○'))
+  const kept = filesUnder(first.root).filter(isKept)
+  // A filter builds the tree again over the kept files, so folders with none vanish and chains merge over what shows.
+  const { root, other } = show === 'all' ? first
+    : {
+      root: build(kept.flatMap(n => n.findings), kept.flatMap(n => (n.file ? [n.file] : []))).root,
+      other: show === 'findings' && first.other.some(f => f.state !== 'dropped') ? first.other : [],
+    }
+  // The edited file's node, placed as a live row (no file) when the list doesn't hold it: under `all` or `changed`
+  // only. A listed one is placed only when the filter keeps it.
+  const known = o.edit && ch ? placePath(first.root, o.edit.path, newFile) : null
+  const isPlaced = !!known && (kept.includes(known) || (!known.file && (show === 'all' || show === 'changed')))
+  const edited = o.edit && isPlaced ? placePath(root, o.edit.path, newFile) : null
+  const hasRollup = !!ch && ch.files.length > 0
   const isEdited = (e: { kind: string; path: string }) => edited !== null && e.kind === 'file' && e.path === edited.path
   const sel = o.selected ?? null
   const isLit = (f: ChangedFile | null) => sel !== null && !!f && f.steps.includes(sel)
@@ -562,21 +594,27 @@ export function treeRows(view: FindingsView | null, o: TreeOptions): TreeRow[] {
       // A folder holding the edited file or the selected step's files is held open; the stored fold is kept for when
       // the hold ends.
       const hold = edited !== null && nodes.includes(edited) ? 'editing' : sel !== null && nodes.some(f => isLit(f.file)) ? { step: sel } : null
-      const isOpen = hold !== null || (o.folds[key] ?? (!isBig || hasProblem()))
-      entries.push({ kind: 'folder', key, path: node.path, name, depth, counts: countOf(under(node), rereview), files: nodes.length, findings: [], file: null, isOpen, isHidden, hold })
+      // A filter shows every kept file, so it holds each folder open.
+      const isOpen = show !== 'all' || hold !== null || (o.folds[key] ?? (!isBig || hasProblem()))
+      const rollup = hasRollup ? {
+        added: nodes.reduce((n, f) => n + lines(f.file?.added ?? null), 0),
+        removed: nodes.reduce((n, f) => n + lines(f.file?.removed ?? null), 0),
+        open: nodes.reduce((n, f) => n + f.findings.filter(x => x.state === 'open').length, 0),
+      } : null
+      entries.push({ kind: 'folder', key, path: node.path, name, depth, counts: countOf(under(node), rereview), files: nodes.length, findings: [], file: null, isOpen, isHidden, hold, rollup })
       walk(node, depth + 1, isHidden || !isOpen)
     }
     for (const file of sortedByName(dir.files)) {
       const key = `${o.scope}:tree:${file.path}`
       const c = countOf(file.findings, rereview)
       const isOpen = o.folds[key] ?? (c.important + c.awaiting + c.nit + c.preExisting + c.dropped > 0 || (o.isHigh && c.fixed > 0))
-      entries.push({ kind: 'file', key, path: file.path, name: file.name, depth, counts: c, files: 1, findings: [...file.findings].sort(byLine), file: file.file, isOpen, isHidden, hold: null })
+      entries.push({ kind: 'file', key, path: file.path, name: file.name, depth, counts: c, files: 1, findings: [...file.findings].sort(byLine), file: file.file, isOpen, isHidden, hold: null, rollup: null })
     }
   }
   walk(root, 0, false)
   if (other.length > 0) {
     const key = `${o.scope}:tree::other`
-    entries.push({ kind: 'other', key, path: ':other', name: 'other', depth: 0, counts: countOf(other, rereview), files: 0, findings: other, file: null, isOpen: o.folds[key] ?? true, isHidden: false, hold: null })
+    entries.push({ kind: 'other', key, path: ':other', name: 'other', depth: 0, counts: countOf(other, rereview), files: 0, findings: other, file: null, isOpen: o.folds[key] ?? true, isHidden: false, hold: null, rollup: null })
   }
 
   // Columns are measured over every row, folded or not, so a fold never moves one.
@@ -598,7 +636,8 @@ export function treeRows(view: FindingsView | null, o: TreeOptions): TreeRow[] {
   ].filter(p => p.text !== '')
 
   // The change's columns: progress and letter at the start; the unplanned word, line counts, and step before the marks.
-  const countText = (e: Entry): TreePart[] => (e.kind === 'folder' ? [{ text: plural(e.files, 'file'), dim: true }] : countParts(e.file))
+  // A folder with a rollup measures nothing here: its rollup takes the room the row has left (below).
+  const countText = (e: Entry): TreePart[] => (e.kind === 'folder' ? (e.rollup ? [] : [{ text: plural(e.files, 'file'), dim: true }]) : countParts(e.file))
   const stepText = (e: Entry) => (e.file && e.file.steps.length > 0 ? `s${Math.min(...e.file.steps)}` : '')
   const isUnplanned = (e: Entry) => e.kind === 'file' && (progressOf(e.file, ch) === '*' || (isEdited(e) && !e.file && !!ch?.hasPlan))
   // The word slot: `editing` and `unplanned`, each when it applies.
@@ -639,9 +678,8 @@ export function treeRows(view: FindingsView | null, o: TreeOptions): TreeRow[] {
       { text: ' ' },
     ]
   }
-  const rightOf = (e: Entry): TreePart[] => {
+  const rightOf = (e: Entry, count = countText(e)): TreePart[] => {
     if (!ch) return [...(e.kind === 'folder' ? [{ text: `${plural(e.files, 'file')}  `, dim: true }] : []), ...markParts(e.counts)]
-    const count = countText(e)
     const step = stepText(e)
     return [
       ...(hasWord && wordsOf(e).length > 0 ? [...wordsOf(e), { text: ' ' }] : []),
@@ -650,6 +688,19 @@ export function treeRows(view: FindingsView | null, o: TreeOptions): TreeRow[] {
       ...(hasStep ? [...pad(stepWidth - cellWidth(step)), ...(step ? [{ text: step }] : [])] : []),
       ...(view ? [...(hasCount || hasStep ? [{ text: '  ' }] : []), ...markParts(e.counts)] : []),
     ]
+  }
+  // A row's right block, a folder's rollup in it. `space` is the room left of the block with the name uncut. The
+  // rollup takes the count column and any room the name leaves, right-aligned to that column's end (with no count
+  // column, before the marks): whole, then without `· K open`, then not at all. A name that doesn't fit gets none.
+  const rollupRight = (e: Entry, space: number): TreePart[] => {
+    const right = rightOf(e)
+    if (!e.rollup) return right
+    const free = space - widthOf(right)
+    const slot = (hasCount ? countWidth : 0) + free
+    const gap = !hasCount && view ? 2 : 0
+    const fits = [rollupParts(e.rollup, true), rollupParts(e.rollup, false)].find(p => p.length > 0 && widthOf(p) + gap <= slot)
+    if (free < 0 || !fits) return right
+    return hasCount ? rightOf(e, fits) : [...fits, ...(gap ? [{ text: '  ' }] : []), ...right]
   }
 
   const rows: TreeRow[] = []
@@ -666,7 +717,7 @@ export function treeRows(view: FindingsView | null, o: TreeOptions): TreeRow[] {
     const leadParts: TreePart[] = flash ? [{ text: fold.slice(0, -1) }, { text: '▎', color: 'claude' }] : [{ text: lead }]
     const cols = leadOf(e)
     const icon = !o.icons || e.kind === 'other' ? null : e.kind === 'folder' ? folderIcon(e.isOpen) : fileIcon(e.name)
-    const right = rightOf(e)
+    const right = rollupRight(e, o.width - 1 - widthOf(cols) - cellWidth(lead) - (icon ? 3 : 0) - cellWidth(e.name))
     const room = o.width - widthOf(right) - 1 - widthOf(cols) - cellWidth(lead) - (icon ? 3 : 0)
     const name = e.kind === 'folder' ? cutChain(e.name, room) : e.kind === 'file' ? cutMiddle(e.name, room) : e.name
     const nameStyle = flash ? { bold: true, color: 'claude' } : lit ? { bold: true } : {}
@@ -678,7 +729,7 @@ export function treeRows(view: FindingsView | null, o: TreeOptions): TreeRow[] {
       ...(isEdited(e) ? ['editing'] : []),
       ...(isEdited(e) && !e.file && isUnplanned(e) ? ['unplanned'] : []),
       ...(lit ? [`in step ${sel}`] : []),
-      ...(e.kind === 'folder' ? [plural(e.files, 'file')] : []),
+      ...(e.kind === 'folder' ? [plural(e.files, 'file'), ...(e.rollup ? rollupWords(e.rollup) : [])] : []),
       ...(e.file && ch ? fileWords(e.file, ch) : []),
       ...counts,
       ...(e.kind !== 'file' || hasFindings ? [stateWord(e.isOpen)] : []),
