@@ -650,6 +650,19 @@ EOF
   [[ "$m" != *"A timeout is not a failed check."* ]]
   [[ "$m" == *"(now 30, 1700 at most)"* ]]
   [[ "$m" == *"restores status BUILDING."* ]]
+  # Escalated by kills: one more killed stop names the kills and stop_timeouts, with the low-memory advice.
+  CLAUDE_PLUGIN_OPTION_VERIFY_TIMEOUT_S=30 run stop 3>&-
+  [ "$status" -eq 0 ]
+  [ "$(st status)" = ESCALATED ]
+  [ "$(st escalated_cause)" = killed ]
+  [ "$(st stop_timeouts)" = 4 ]
+  [ "$(st stop_blocks)" = 0 ]
+  [ "$(escalations)" = 1 ]
+  m=$(printf '%s' "$output" | jq -r .systemMessage)
+  [[ "$m" == *"already ESCALATED"*"So far the system ended verify-completion.sh 4 times in a row."* ]]
+  [[ "$m" == *"A run can be killed for low memory."* ]]
+  [[ "$m" == *"verify_timeout_s"* ]]
+  [[ "$m" != *"fix the environment or the failing checks"* ]]
 }
 
 @test "limits: escalates on failures: cause failed, one log line, and today's advice" {
