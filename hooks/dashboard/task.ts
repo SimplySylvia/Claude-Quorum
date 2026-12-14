@@ -426,6 +426,15 @@ export function roundReviewers(kind: 'plan' | 'review' | 'standalone' | 'breakdo
   return roles.map(role => reviewer(role, files[`${role}.md`]))
 }
 
+// The round's reviewers (roundReviewers) with each conditional one a running agent is (`running`, the roles of the
+// recorded agents still running) though it has left no reply yet, so the roster and its count hold every reviewer at
+// work. A joined one comes last, in roundReviewers' order, with no findings.
+export function withRunning(kind: 'plan' | 'review' | 'standalone' | 'breakdown', reviewers: Reviewer[], running: string[]): Reviewer[] {
+  const conditional = kind === 'breakdown' ? ['security'] : ['docs', 'tests', 'a11y', 'security']
+  const joined = conditional.filter(role => running.includes(role) && !reviewers.some(r => r.role === role))
+  return [...reviewers, ...joined.map(role => reviewer(role, undefined))]
+}
+
 export function reviewer(role: string, text: string | undefined): Reviewer {
   return text === undefined ? { role, findings: null } : { role, findings: countFindings(text) }
 }
@@ -696,7 +705,6 @@ export function openByDefault(t: Snapshot): Record<Section, boolean> {
     rounds: t.status === 'HALTED' && t.round > 0,
     reviews: false,
     spend: false,
-    agents: false,
   }
 }
 

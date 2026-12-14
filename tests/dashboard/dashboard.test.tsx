@@ -1,12 +1,12 @@
 import { describe, expect, mock, test } from 'claude-code/testing'
-import type { AgentStatus, On, UiNotifyResult } from 'claude-code'
-import type { ElementQuery, Engine, FoundElement } from 'claude-code/testing'
+import type { AgentStatus, On, TurnStepChunk, TurnStepResult, UiNotifyResult } from 'claude-code'
+import type { ElementQuery, Engine, FoundElement, Plugin } from 'claude-code/testing'
 
 import {
   countFindings, countRequirements, evalRows, isReportedPass, isStaleProof, packedRef, joinChecks, nextStep, parseBlind, parseFrontmatter, parsePr,
   parseProof, parseSpec, prDetail, prFromUrl, prNext,
   requirementState, roleOf,
-  roundReviewers, slugFromHead, spendOf, stageFor, stageOf, stages, tokenCount,
+  roundReviewers, withRunning, slugFromHead, spendOf, stageFor, stageOf, stages, tokenCount,
   keptFindings, countPlanSteps, normalizePath, modelMismatches, choiceLabel, openByDefault, problemsOf, splitTicket, ago, isReviewId, latestRun, liveReview, shortRange,
   plural, voterNext, parseFileList, parsePlanSteps, editPath, unmetNote, checksRow, sessionsNote, blindSummary,
   expectedProof, isFinished, isPrStage, whoseMove, GLYPH, railMarks, railOf, STAGES,
@@ -24,11 +24,13 @@ import { fitRun, gateNow, nextStop, runForms, runView, stoppedAt, stripControls 
 import type { RunView } from '../../hooks/dashboard/run'
 import * as pv from '../../hooks/dashboard/plan-view'
 import * as badge from '../../hooks/dashboard/badge'
-import type { ChangedFile, FileList, FindingsView, MapStates, MapTaskRun, MapTicket, MapView, PlanTab, RailMarks, SkillRecord, TreeFinding } from '../../types'
+import type { ChangedFile, FileList, FindingsView, MapStates, MapTaskRun, MapTicket, MapView, PlanTab, QuorumAgent, RailMarks, SkillRecord, TreeFinding } from '../../types'
 import { DEMO_DONE } from './fixtures/demo-done'
 import { DEMO_MAP, DEMO_MAP_TASKS, DEMO_MAP_TICKETS } from './fixtures/demo-map'
 import { DEMO_PLAN, DEMO_PLAN_SHOW } from './fixtures/demo-plan'
 import { NO_MAP_BASELINE } from './fixtures/no-map-baseline'
+import { tabKeysHint } from '../../hooks/dashboard/tabs'
+import { STAGE_TREES } from './fixtures/stage-trees'
 import { FILES_TSV, PLAN_NOTES, PLAN_TAB, RD_NONE, RD_TICKET, SURVIVORS_1, SURVIVORS_2, TICKET_MD } from './fixtures/plan-tab'
 
 // A character the terminal draws two cells wide: a Private Use Area icon, or an East Asian wide or fullwidth one (Han,
@@ -347,6 +349,11 @@ function world(on: On, files: Record<string, string>, root = '/repo', mtimes: Re
   on('prompt.fill', (_, e) => { seen.filled.push(e.text); return { isFilled: true, origin: e.origin } })
   return seen
 }
+
+// How often the Quorum pane was opened: each open of the set opens it once.
+const quorumOpens = (seen: { panes: { id: string }[] }) => seen.panes.filter(p => p.id === 'quorum-dashboard').length
+// The set's pane ids in its order, the tab row's.
+const SET_IDS = ['quorum-dashboard', 'quorum-plan', 'quorum-agents', 'quorum-files']
 
 const repo = (status: string) => ({
   '.git/HEAD': 'ref: refs/heads/feat/export-csv\n',
@@ -913,7 +920,8 @@ test('this session\'s review with no task shows in the band and the pane: review
     return <Text>engine</Text>
   })
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
-  expect(seen.opened).toBe(1)
+  await settle()
+  expect(quorumOpens(seen)).toBe(1)
 
   // Before its first run folder: the card says so, and nothing has replied.
   let pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
@@ -1047,6 +1055,7 @@ test('another session\'s running review never takes the band, or opens the pane 
     return <Text>engine</Text>
   })
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await settle()
   expect(seen.opened).toBe(0)
   const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
   expect((await band.find({ type: 'Text', text: /engine/ }))?.text).toBe('engine')
@@ -1061,8 +1070,9 @@ test('the band and pane show the active task, and Quorum keeps no status line', 
   const seen = world(on, repo('IN_REVIEW'))
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
 
+  await settle()
   expect(seen.status).toEqual([undefined])
-  expect(seen.opened).toBe(1)
+  expect(quorumOpens(seen)).toBe(1)
 
   const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
   expect(await band.find({ type: 'Text', text: /^ Review · paused $/ })).toBeDefined()
@@ -1384,6 +1394,7 @@ test('with no task the band is the engine\'s and the status line is clear', asyn
     return <Text>engine</Text>
   })
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await settle()
   expect(seen.status.at(-1)).toBeUndefined()
   expect(seen.opened).toBe(0)
 
@@ -1419,7 +1430,7 @@ test('a ticket id in the title moves out of it', () => {
 test('sections open by themselves only while they hold a problem', () => {
   const base = { spec: null, checks: [], proof: null, isProofStale: false, expectedProof: '', stopBlocks: 0, status: 'IN_REVIEW', pending: 0 }
   const t = (extra: object) => ({ ...base, ...extra }) as unknown as Parameters<typeof openByDefault>[0]
-  expect(openByDefault(t({}))).toEqual({ tasks: false, requirements: false, checks: false, rounds: false, reviews: false, spend: false, agents: false })
+  expect(openByDefault(t({}))).toEqual({ tasks: false, requirements: false, checks: false, rounds: false, reviews: false, spend: false })
   expect(openByDefault(t({ isProofStale: true })).checks).toBe(true)
   expect(openByDefault(t({ expectedProof: 'proof-final.md' })).checks).toBe(true)
   expect(openByDefault(t({ pending: 1 })).checks).toBe(true)
@@ -1560,9 +1571,12 @@ test('token counts read in a few characters', () => {
   expect(tokenCount(1_400_000)).toBe('1.4M')
 })
 
+// A QuorumAgent's live fields before its first step: no lens, report path, outcome, calls, answer or reads.
+const NO_LIVE = { lens: '', reportPath: '', outcome: null, calls: [], callCount: 0, callSince: null, stepAt: 0, answer: '', reads: [], readsAll: false }
+
 test('spend totals the agents\' tokens and counts them by model, most used first', () => {
   const agent = (id: string, model: string, tokensIn: number, tokensCached: number, tokensOut: number) =>
-    ({ id, type: 'code-reviewer', role: 'logic', description: id, model, startedAt: 0, endedAt: 1, tokensIn, tokensCached, tokensOut })
+    ({ id, type: 'code-reviewer', role: 'logic', description: id, model, startedAt: 0, endedAt: 1, tokensIn, tokensCached, tokensOut, ...NO_LIVE })
   const spend = spendOf([agent('a', 'opus', 100, 50, 10), agent('b', 'haiku', 20, 0, 5), agent('c', 'haiku', 30, 10, 5)])
   expect(spend.agents).toBe(3)
   expect(spend.tokensIn).toBe(150)
@@ -1574,7 +1588,7 @@ test('spend totals the agents\' tokens and counts them by model, most used first
 
 test('a model choice matches the model the engine reports by alias, and inherit is never a mismatch', () => {
   const agent = (type: string, model: string) =>
-    ({ id: type, type, role: type, description: type, model, startedAt: 0, endedAt: 1, tokensIn: 0, tokensCached: 0, tokensOut: 0 })
+    ({ id: type, type, role: type, description: type, model, startedAt: 0, endedAt: 1, tokensIn: 0, tokensCached: 0, tokensOut: 0, ...NO_LIVE })
   const crew = [agent('code-reviewer', 'claude-haiku-5-5'), agent('pr-writer', 'claude-sonnet-5-5'), agent('pr-writer', 'claude-sonnet-5-5'), agent('prover', 'claude-opus-5-5')]
   expect(modelMismatches(crew, 'haiku', 'haiku')).toEqual(['helpers chose haiku, but 2 ran on claude-sonnet-5-5'])
   expect(modelMismatches(crew, 'claude-haiku-5-5', 'inherit')).toEqual([])
@@ -1643,6 +1657,604 @@ test('an agent on another model than the task chose is flagged, and opens Spend 
   await pane.unmount()
 })
 
+// Every write of a quorum atom, recorded on its way to the engine: its key and the value stored. With `key`, only that
+// atom's. Registered before world(), as the folds' writes are.
+function stateWrites(on: On, key?: string) {
+  const sets: { key: string; value: unknown }[] = []
+  const register = on as unknown as (event: string, matcher: unknown, hook: unknown) => void
+  register('state.set', key === undefined ? { plugin: 'quorum' } : { plugin: 'quorum', key }, async (_: unknown, e: { key: string; value: { value?: unknown } }, next: (e: unknown) => Promise<unknown>) => {
+    sets.push({ key: e.key, value: e.value.value })
+    return next(e)
+  })
+  return sets
+}
+// The agents atom as the dashboard last wrote it, from a stateWrites record.
+const lastAgents = (sets: { key: string; value: unknown }[]) => (sets.filter(s => s.key === 'agents').at(-1)?.value ?? []) as QuorumAgent[]
+
+// A step the fake engine answers: the chunks it streams, its text, its tool calls and its usage.
+// `holdChunks` and `holdEnd`, when given, hold the step before its first chunk and before its end until they resolve.
+type FakeStep = { chunks?: TurnStepChunk[]; answer?: string; toolUses?: { name: string; input: Record<string, unknown> }[]; usage?: { input_tokens: number; output_tokens: number; cache_read_input_tokens: number; cache_creation_input_tokens: number }; holdChunks?: Promise<void>; holdEnd?: Promise<void> }
+// The engine beneath the dashboard's turn.step hook: each step answers the next FakeStep queued (an empty one when
+// none is), and `answered` holds each step object it returned. `step()` streams one request to its end and gives the
+// chunks it yielded and the step it returned, read from the stream's end (the kit's `result` stays unset);
+// `onStart`, when given, runs as the engine starts the step.
+function stepEngine(on: On, $: Engine) {
+  const queue: FakeStep[] = []
+  const answered: TurnStepResult[] = []
+  let atStart: (() => void) | null = null
+  on('turn.step', async function* (_, e) {
+    atStart?.()
+    const s = queue.shift() ?? {}
+    if (s.holdChunks) await s.holdChunks
+    for (const chunk of s.chunks ?? []) yield chunk
+    if (s.holdEnd) await s.holdEnd
+    const result: TurnStepResult = {
+      turnId: e.turnId, index: e.index, answer: s.answer ?? '', stopReason: s.toolUses?.length ? 'tool_use' as const : 'end_turn' as const,
+      toolUses: (s.toolUses ?? []).map((u, i) => ({ id: `u${i}`, name: u.name, input: u.input })),
+      usage: s.usage ? { ...s.usage, model: e.model } : null,
+    }
+    answered.push(result)
+    return result
+  })
+  const step = async (agentId: string | undefined, s: FakeStep = {}, onStart: (() => void) | null = null) => {
+    queue.push(s)
+    atStart = onStart
+    const stream = $.turn.step({ turnId: 't', index: 0, model: 'm', messageCount: 1, ...(agentId === undefined ? {} : { agentId }) })
+    const chunks: TurnStepChunk[] = []
+    let r = await stream.next()
+    for (; !r.done; r = await stream.next()) chunks.push(r.value)
+    return { chunks, result: r.value }
+  }
+  return { step, answered }
+}
+const spawnPrompted = ($: Engine, id: string, subagentType: string, prompt: string) =>
+  $.agent.spawn({ tool_use_id: id, prompt, description: id, subagentType, parentModel: 'claude-opus-5-5', provider: { plugin: 'quorum', tier: 'user' }, background: false, fork: false })
+const readUse = (file_path: string) => ({ name: 'Read', input: { file_path } })
+const bashUse = (command: string) => ({ name: 'Bash', input: { command } })
+
+test('turn.step records a recorded agent\'s calls with at most two writes', async ($, on) => {
+  const writes = stateWrites(on)
+  // While set, every agents write throws.
+  let isFailing = false
+  const register = on as unknown as (event: string, matcher: unknown, hook: unknown) => void
+  register('state.set', { plugin: 'quorum', key: 'agents' }, async (_: unknown, e: unknown, next: (e: unknown) => Promise<unknown>) => {
+    if (isFailing) throw new Error('state: test')
+    return next(e)
+  })
+  const seen = world(on, repo('IN_REVIEW'))
+  on('agent.spawn', (_, e) => ({ model: 'claude-opus-5-5', agentId: e.tool_use_id }))
+  const engine = stepEngine(on, $)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await spawnPrompted($, 'a1', 'quorum:code-reviewer', 'Persona: Logic & Edge-Case Hunter. Task: export-csv.')
+
+  // A recorded agent's step: every chunk passes through in order, the same step comes back, with no file touched.
+  const chunks: TurnStepChunk[] = [{ kind: 'text', index: 0, text: 'Two ' }, { kind: 'text', index: 0, text: 'files' }, { kind: 'text', index: 0, text: ' read.' }]
+  let from = writes.length
+  const fsFrom = seen.fsLog.length
+  const got = await engine.step('a1', {
+    chunks, answer: 'Two files read.', toolUses: [readUse('hooks/x.ts'), { name: 'Grep', input: { pattern: 'def', path: 'hooks' } }],
+    usage: { input_tokens: 1000, output_tokens: 200, cache_read_input_tokens: 300, cache_creation_input_tokens: 400 },
+  })
+  expect(got.chunks).toEqual(chunks)
+  // The kit hands each side its own copy, so the same step reads as an equal one.
+  expect(got.result).toEqual(engine.answered.at(-1)!)
+  const during = writes.slice(from)
+  expect(during.filter(w => w.key === 'agents').length).toBeLessThanOrEqual(2)
+  expect(during.filter(w => w.key !== 'agents')).toEqual([])
+  expect(seen.fsLog.slice(fsFrom)).toEqual([])
+  let a1 = lastAgents(writes).find(a => a.id === 'a1')!
+  expect(a1.calls.map(c => c.tool)).toEqual(['Read', 'Grep'])
+  expect(a1.calls[0]!.words).toContain('hooks/x.ts')
+  expect(a1.callCount).toBe(2)
+  expect(a1.answer).toBe('Two files read.')
+  expect([a1.tokensIn, a1.tokensCached, a1.tokensOut]).toEqual([1700, 300, 200])
+
+  // A step of an agent the atom doesn't hold, and the main session's own, write nothing.
+  from = writes.length
+  await engine.step('zz', { toolUses: [readUse('hooks/y.ts')], answer: 'other' })
+  await engine.step(undefined, { toolUses: [readUse('hooks/y.ts')], answer: 'main' })
+  expect(writes.slice(from)).toEqual([])
+
+  // A step with text, then one with a call and no text: the answer stays, the calls grow by one.
+  await engine.step('a1', { answer: 'checking' })
+  await engine.step('a1', { toolUses: [readUse('hooks/z.ts')] })
+  a1 = lastAgents(writes).find(a => a.id === 'a1')!
+  expect(a1.answer).toBe('checking')
+  expect(a1.calls.length).toBe(3)
+
+  // A throwing atom write: the step still comes back, and nothing is thrown.
+  isFailing = true
+  const failed = await engine.step('a1', { toolUses: [readUse('hooks/w.ts')], answer: 'late' })
+  isFailing = false
+  expect(failed.result).toEqual(engine.answered.at(-1)!)
+})
+
+test('a step for an agent dropped meanwhile writes nothing', async ($, on) => {
+  const writes = stateWrites(on, 'agents')
+  world(on, repo('IN_REVIEW'))
+  on('agent.spawn', (_, e) => ({ model: 'claude-opus-5-5', agentId: e.tool_use_id }))
+  const engine = stepEngine(on, $)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  for (let i = 0; i <= 30; i++) await spawnPrompted($, `a${i}`, 'quorum:code-reviewer', 'Persona: Logic.')
+
+  const from = writes.length
+  await engine.step('a0', { toolUses: [readUse('hooks/x.ts')], answer: 'late', usage: { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } })
+  expect(writes.length - from).toBe(0)
+  const all = lastAgents(writes)
+  expect(all.length).toBe(30)
+  expect(all.some(a => a.id === 'a0')).toBe(false)
+})
+
+test('a recorded agent\'s current call runs from its step\'s end until its next step, its end or its settle', async ($, on) => {
+  const writes = stateWrites(on, 'agents')
+  const seen = world(on, repo('IN_REVIEW'))
+  on('agent.spawn', (_, e) => ({ model: 'claude-opus-5-5', agentId: e.tool_use_id }))
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  const engine = stepEngine(on, $)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await spawnPrompted($, 'a1', 'quorum:code-reviewer', 'Persona: Logic.')
+  await spawnPrompted($, 'a2', 'quorum:code-reviewer', 'Persona: Logic.')
+  const since = (id: string) => lastAgents(writes).find(a => a.id === id)!.callSince
+
+  // The world's clock reads 1000: a step that asks for a call starts it then.
+  await engine.step('a1', { toolUses: [readUse('hooks/x.ts')] })
+  expect(since('a1')).toBe(1000)
+  // The next step ends it as the engine starts that step, and a step with no call starts none.
+  let atStart: number | null | undefined
+  await engine.step('a1', { answer: 'done reading' }, () => { atStart = since('a1') })
+  expect(atStart).toBeNull()
+  expect(since('a1')).toBeNull()
+  // The agent's turn.complete ends it.
+  await engine.step('a1', { toolUses: [readUse('hooks/y.ts')] })
+  await endTurn($, 'answer', 'a1')
+  expect(since('a1')).toBeNull()
+  // settleAgents ends it for an agent the engine no longer lists.
+  await engine.step('a2', { toolUses: [readUse('hooks/y.ts')] })
+  expect(since('a2')).toBe(1000)
+  seen.live = []
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  expect(since('a2')).toBeNull()
+})
+
+test('reviewer reads are recorded for coverage', async ($, on) => {
+  const writes = stateWrites(on, 'agents')
+  world(on, repo('IN_REVIEW'))
+  on('agent.spawn', (_, e) => ({ model: 'claude-opus-5-5', agentId: e.tool_use_id }))
+  const engine = stepEngine(on, $)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await spawnPrompted($, 'c1', 'quorum:code-reviewer', 'Persona: Logic.')
+  await spawnPrompted($, 'b1', 'quorum:builder', 'Task export-csv.')
+  await spawnPrompted($, 'c2', 'quorum:pattern-auditor', 'Task export-csv.')
+  const agent = (id: string) => lastAgents(writes).find(a => a.id === id)!
+
+  await engine.step('c1', { toolUses: [readUse('hooks/a.ts'), { name: 'Grep', input: { pattern: 'x', path: 'hooks' } }, bashUse('cat bin/x'), bashUse('git diff main -- tests/b.ts'), readUse('hooks/a.ts')] })
+  expect(agent('c1').reads).toEqual(['hooks/a.ts', 'hooks', 'bin/x', 'tests/b.ts'])
+  expect(agent('c1').readsAll).toBe(false)
+  await engine.step('c1', { toolUses: [bashUse('git diff abc123..HEAD')] })
+  expect(agent('c1').readsAll).toBe(true)
+
+  await engine.step('b1', { toolUses: [readUse('hooks/a.ts')] })
+  expect(agent('b1').reads).toEqual([])
+
+  await engine.step('c2', { toolUses: Array.from({ length: 250 }, (_, i) => readUse(`src/f${i}.ts`)) })
+  expect(agent('c2').reads.length).toBe(200)
+})
+
+test('an ended agent\'s outcome is its report\'s first line', async ($, on) => {
+  const writes = stateWrites(on, 'agents')
+  // The task's worktree is /wt: its roots are the session root (/repo) and then /wt.
+  const files: Record<string, string> = repo('IN_REVIEW')
+  files['.tasks/export-csv/state.md'] = state('IN_REVIEW', 'worktree: /wt\n')
+  const seen = world(on, files)
+  on('agent.spawn', (_, e) => ({ model: 'claude-opus-5-5', agentId: e.tool_use_id }))
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  const outcome = (id: string) => lastAgents(writes).find(a => a.id === id)!.outcome
+  // The agent's row on the Agents tab, as one text.
+  const drawn = async (id: string) => (await agentRow($, id)).map(r => r.text).join('\n')
+  // A Bash call that names quorum-state makes the dashboard refresh.
+  const refreshed = () => $.tool.call({ tool: 'Bash', command: 'quorum-state get status' })
+  const LINE = 'Summary: 1 IMPORTANT, 0 NIT, 0 PRE-EXISTING'
+
+  // No run marker and the main turn still running: no refresh follows the agent's end, yet the report it wrote shows.
+  await startTurn($)
+  await spawnPrompted($, 'r1', 'quorum:code-reviewer', 'Persona: Logic.\nReport file: .tasks/x/review/logic.md\n')
+  files['.tasks/x/review/logic.md'] = `${LINE}\n\n[IMPORTANT] app/report.py:42 — x\n`
+  await endTurn($, 'answer', 'r1')
+  await settle()
+  expect(outcome('r1')).toBe(LINE)
+  expect(await drawn('r1')).toContain(LINE)
+
+  // A report missing at the agent's end reads as none, and the next refresh after it is written shows it.
+  await spawnPrompted($, 'r2', 'quorum:code-reviewer', 'Persona: Logic.\nReport file: .tasks/x/review/arch.md')
+  await endTurn($, 'answer', 'r2')
+  await settle()
+  expect(outcome('r2')).toBeNull()
+  expect(await drawn('r2')).toContain('no report')
+  files['.tasks/x/review/arch.md'] = 'Summary: 0 issues found. Ready to land.\n'
+  await refreshed()
+  expect(outcome('r2')).toBe('Summary: 0 issues found. Ready to land.')
+  expect(await drawn('r2')).toContain('Summary: 0 issues found. Ready to land.')
+  expect(await drawn('r2')).not.toContain('no report')
+
+  // The session root's copy comes before the worktree's.
+  await spawnPrompted($, 'r3', 'quorum:code-reviewer', 'Persona: Logic.\nReport file: .tasks/x/review/two.md')
+  files['.tasks/x/review/two.md'] = 'Summary: A\n'
+  files['/wt/.tasks/x/review/two.md'] = 'Summary: B\n'
+  await endTurn($, 'answer', 'r3')
+  await settle()
+  expect(outcome('r3')).toBe('Summary: A')
+
+  // A path save-report.sh's rule refuses is never kept, so never read.
+  const bad = ['../etc/passwd', '.tasks/x/rd.md', 'C:/x/.tasks/a.md']
+  files['.tasks/x/rd.md'] = 'Summary: never\n'
+  for (const [i, path] of bad.entries()) {
+    await spawnPrompted($, `bad${i}`, 'quorum:code-reviewer', `Persona: Logic.\nReport file: ${path}`)
+    await endTurn($, 'answer', `bad${i}`)
+  }
+  await refreshed()
+  await settle()
+  for (const i of bad.keys()) expect(outcome(`bad${i}`)).toBeNull()
+  for (const i of bad.keys()) expect(await drawn(`bad${i}`)).toContain('no report')
+  expect(seen.fileReads.filter(p => p.endsWith('/etc/passwd') || p.endsWith('.tasks/x/rd.md') || p.endsWith('/x/.tasks/a.md'))).toEqual([])
+
+  // With no task on show, the session root's report is read.
+  delete files['.tasks/export-csv/state.md']
+  await refreshed()
+  await spawnPrompted($, 'r4', 'quorum:code-reviewer', 'Persona: Logic.\nReport file: .tasks/y/c.md')
+  files['.tasks/y/c.md'] = 'Summary: C\n'
+  await endTurn($, 'answer', 'r4')
+  await settle()
+  expect(outcome('r4')).toBe('Summary: C')
+})
+
+// The Agents pane as the terminal mounts it, at `columns` body columns.
+const agentsAt = (columns = 50) => ({ ...PANE, requestId: 'quorum-agents', props: { ...PANE.props, title: 'Agents', bodyColumns: columns }, surface: 'terminal' }) as const
+// What the Agents pane draws, in order.
+async function agentsDrawn($: Engine, columns = 50): Promise<DrawnRow[]> {
+  const pane = await $.ui.mount(agentsAt(columns))
+  const rows = await drawnRows(pane)
+  await pane.unmount()
+  return rows
+}
+// One agent's row on the Agents pane: what is drawn after its `agent-row:<id>` Box and before the next row's.
+async function agentRow($: Engine, id: string, columns = 50): Promise<DrawnRow[]> {
+  const rows = await agentsDrawn($, columns)
+  const from = rows.findIndex(r => r.type === 'Box' && r.key === `agent-row:${id}`)
+  if (from < 0) return []
+  const to = rows.findIndex((r, i) => i > from && r.type === 'Box' && (r.key ?? '').startsWith('agent-row:'))
+  return rows.slice(from + 1, to < 0 ? undefined : to)
+}
+// A promise the test resolves when it chooses.
+function gate() {
+  let open = () => {}
+  const promise = new Promise<void>(resolve => { open = resolve })
+  return { promise, open: () => open() }
+}
+// A half of a surrogate pair standing alone: a character cut in half.
+const HALF = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/
+const usage = (input_tokens: number, output_tokens: number) => ({ input_tokens, output_tokens, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 })
+
+test('an Agents row shows role, model, time, tokens, call, trail and count', async ($, on) => {
+  world(on, repo('IN_REVIEW'), '/repo', {}, [], { clock: false })
+  const clock = mock.clock(on)
+  on('agent.spawn', (_, e) => ({ model: 'claude-opus-5-5', agentId: e.tool_use_id }))
+  const engine = stepEngine(on, $)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+
+  // With no agent, the tab says none has run.
+  expect((await agentsDrawn($)).map(r => r.text)).toContain('No Quorum agent has run yet')
+
+  // A Logic reviewer spawned at 0 s makes 3 calls in a step ending at 10 s and 2 in one ending at 30 s; drawn at 42 s.
+  await spawnPrompted($, 'a1', 'quorum:code-reviewer', 'Persona: Logic & Edge-Case Hunter. Task: export-csv.')
+  await clock.set(10_000)
+  await engine.step('a1', { toolUses: [{ name: 'Grep', input: { pattern: 'def write_rows' } }, { name: 'Glob', input: { pattern: '**/*.ts' } }, readUse('hooks/w.ts')], usage: usage(50_000, 10_000) })
+  await clock.set(30_000)
+  await engine.step('a1', { toolUses: [readUse('hooks/v.ts'), readUse('hooks/x.ts')], usage: usage(25_000, 5_000) })
+  await clock.set(42_000)
+  const row = await agentRow($, 'a1')
+  const texts = row.filter(r => r.type === 'Text')
+  // The head names the role with its persona's lens, as the Quorum tab does.
+  expect(row.find(r => r.type === 'Button')?.text).toMatch(/^● ▸ Logic & edge cases$/)
+  // Model, elapsed time, tokens in and out, and the call count.
+  expect(texts.some(r => /^\s*opus · 42s · 90k tok · 5 calls$/.test(r.text))).toBe(true)
+  // The current call, the 2 calls before it dim, and nothing older.
+  expect(texts.some(r => /^\s*▸ Read hooks\/x\.ts$/.test(r.text))).toBe(true)
+  const trail = texts.filter(r => r.dimColor === true && /^\s*(Read|Glob|Grep) /.test(r.text)).map(r => r.text.trim())
+  expect(trail).toEqual(['Read hooks/w.ts', 'Read hooks/v.ts'])
+  expect(texts.some(r => /Glob|Grep/.test(r.text))).toBe(false)
+  // The current call runs from the end of the step that asked for it.
+  expect(texts.some(r => /^\s*running 12s$/.test(r.text))).toBe(true)
+
+  // A research agent's lens follows its role.
+  await spawnPrompted($, 'r1', 'quorum:researcher', 'Lens: `docs`. Sub-question: about x. Budget: 8 tool calls.')
+  expect((await agentRow($, 'r1')).find(r => r.type === 'Button')?.text).toMatch(/^● ▸ Researcher · docs$/)
+})
+
+test('Agents rows fit the pane at 38 and 120 columns', async ($, on) => {
+  world(on, repo('IN_REVIEW'))
+  on('agent.spawn', (_, e) => ({ model: 'claude-opus-5-5', agentId: e.tool_use_id }))
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  const engine = stepEngine(on, $)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  const wide = 'docs/表計算のエクスポート/😀報告書😀の一覧表計算のエクスポート😀.md'
+
+  // A running agent: a 10,000-character Bash argument and wide paths in its calls, its trail and its answer.
+  await spawnPrompted($, 'a1', 'quorum:code-reviewer', 'Persona: Logic & Edge-Case Hunter. Task: export-csv.')
+  await engine.step('a1', { toolUses: [bashUse(`echo ${'x'.repeat(10_000)}`), readUse(wide), bashUse(`cat ${'表'.repeat(300)}`), readUse(wide)], answer: `${'表計算😀'.repeat(200)} ${'y'.repeat(5_000)}` })
+  // An ended one with a lens as wide as it may be, and no report.
+  await spawnPrompted($, 'a2', 'quorum:researcher', `Lens: ${'表計算'.repeat(20)}. Sub-question: x.`)
+  await engine.step('a2', { toolUses: [readUse(wide)] })
+  await endTurn($, 'answer', 'a2')
+
+  // Both logs unfolded, so their lines are measured too; a fold stays as pressed across mounts.
+  const pane = await $.ui.mount(agentsAt())
+  await pane.press({ key: 'agent:a1' })
+  await pane.press({ key: 'agent:a2' })
+  await pane.unmount()
+  for (const columns of [38, 120]) {
+    const rows = await agentsDrawn($, columns)
+    expect(rows.some(r => /^\s*answer:/.test(r.text))).toBe(true)
+    for (const r of rows.filter(r => r.type === 'Text' || r.type === 'Button')) {
+      expect({ columns, text: r.text, isWithin: cols(r.text) <= columns, isWhole: !HALF.test(r.text) }).toEqual({ columns, text: r.text, isWithin: true, isWhole: true })
+    }
+  }
+})
+
+test('an Agents row\'s facts wrap only between facts', async ($, on) => {
+  world(on, repo('IN_REVIEW'), '/repo', {}, [], { clock: false })
+  const clock = mock.clock(on)
+  on('agent.spawn', (_, e) => ({ model: 'claude-sonnet-5', agentId: e.tool_use_id }))
+  const engine = stepEngine(on, $)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+
+  // `sonnet · 1234s · 123k tok · 456 calls` is 37 cells, one more than the 36 a 38-column pane leaves after the indent.
+  await spawnPrompted($, 'a1', 'quorum:code-reviewer', 'Persona: Logic.')
+  await engine.step('a1', { toolUses: Array.from({ length: 456 }, (_, i) => readUse(`f${i}.ts`)), usage: usage(100_000, 23_000) })
+  await clock.set(1_234_000)
+  const texts = (await agentRow($, 'a1', 38)).filter(r => r.type === 'Text').map(r => r.text)
+  const at = texts.findIndex(t => /^\s*sonnet /.test(t))
+  // Each fact stays whole on one line, and the ` ·` after a fact ends its line rather than starting the next.
+  expect(texts.slice(at, at + 2).map(t => t.trim())).toEqual(['sonnet · 1234s · 123k tok ·', '456 calls'])
+})
+
+// The blind test read `▸ Bash cd "C:/Users/Sylvia/AppD…` and `Summary: 1 IMPORTANT, 1 NIT, 0 PR…` at 40 columns, and
+// the head of a fold row with no `▸` or `▾`.
+test('an Agents row draws its fold state and keeps its calls and outcome readable', async ($, on) => {
+  const files: Record<string, string> = repo('IN_REVIEW')
+  world(on, files)
+  on('agent.spawn', (_, e) => ({ model: 'claude-opus-5-5', agentId: e.tool_use_id }))
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  const engine = stepEngine(on, $)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  const COMMAND = 'cd "C:/Users/dev/scratch/blind-sales2" && git diff main..HEAD'
+  // What the row shows of it: the command, without the leading `cd` and its folder.
+  const SHOWN = 'git diff main..HEAD'
+  const LINE = 'Summary: 1 IMPORTANT, 1 NIT, 0 PRE-EXISTING'
+  // A row's Text lines at 40 columns, each checked to fit, and their characters but spaces joined in order, since a
+  // wrap may split a long word between lines.
+  const words = async (id: string) => {
+    const texts = (await agentRow($, id, 40)).filter(r => r.type === 'Text')
+    for (const r of texts) expect({ text: r.text, isWithin: cols(r.text) <= 40 }).toEqual({ text: r.text, isWithin: true })
+    return { texts, joined: texts.map(r => r.text).join('').replace(/\s/g, '') }
+  }
+  const bare = (text: string) => text.replace(/\s/g, '')
+
+  // A running agent: a Write, a Read, then the Bash call it runs now.
+  await spawnPrompted($, 'r1', 'quorum:code-reviewer', 'Persona: Logic & Edge-Case Hunter. Task: export-csv.')
+  await engine.step('r1', { toolUses: [{ name: 'Write', input: { file_path: 'C:/Users/dev/scratch/out/report-summary.md' } }, readUse('a.ts'), bashUse(COMMAND)] })
+  // The head draws its fold state, as every other fold row does.
+  const head = async () => (await agentRow($, 'r1', 40)).find(r => r.type === 'Button')?.text
+  expect(await head()).toMatch(/^● ▸ Logic & edge cases$/)
+  // The current call shows whole: the command, its leading `cd` left out.
+  expect((await words('r1')).joined).toContain(bare(`▸ Bash ${SHOWN}`))
+  expect((await words('r1')).joined.includes('blind-sales2')).toBe(false)
+  // A trail call too wide keeps its start and its end, so the file name shows.
+  const trail = (await words('r1')).texts.filter(r => r.dimColor === true && /^\s+Write /.test(r.text)).map(r => r.text.trim())
+  expect(trail[0]).toMatch(/^Write C:\/.*….*report-summary\.md$/)
+  // Unfolded, the head says so and each logged call shows whole.
+  const pane = await $.ui.mount(agentsAt(40))
+  await pane.press({ key: 'agent:r1' })
+  await pane.unmount()
+  expect(await head()).toMatch(/^● ▾ Logic & edge cases$/)
+  const log = (await words('r1')).joined
+  expect(log).toContain(bare('1 Write C:/Users/dev/scratch/out/report-summary.md'))
+  expect(log).toContain(bare(`3 Bash ${SHOWN}`))
+
+  // An ended agent's outcome shows whole.
+  await spawnPrompted($, 'e1', 'quorum:code-reviewer', 'Persona: Logic.\nReport file: .tasks/x/review/logic.md\n')
+  files['.tasks/x/review/logic.md'] = `${LINE}\n`
+  await endTurn($, 'answer', 'e1')
+  await settle()
+  expect((await words('e1')).joined).toContain(bare(LINE))
+})
+
+test('a call runs from its step\'s end and an agent goes quiet after 90 s', async ($, on) => {
+  const seen = world(on, repo('IN_REVIEW'), '/repo', {}, [], { clock: false })
+  const clock = mock.clock(on)
+  on('agent.spawn', (_, e) => ({ model: 'claude-opus-5-5', agentId: e.tool_use_id }))
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  const engine = stepEngine(on, $)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  const lines = async (id: string) => (await agentRow($, id)).filter(r => r.type === 'Text')
+  const has = async (id: string, re: RegExp) => (await lines(id)).some(r => re.test(r.text))
+  const quiet = async (id: string) => (await lines(id)).filter(r => /quiet/.test(r.text)).map(r => ({ text: r.text.trim(), color: r.color }))
+
+  // A call asked at a step ending at 10 s reads `running 12s` at 22 s.
+  await spawnPrompted($, 'a1', 'quorum:code-reviewer', 'Persona: Logic.')
+  await clock.set(10_000)
+  await engine.step('a1', { toolUses: [readUse('hooks/x.ts')] })
+  await clock.set(22_000)
+  expect(await has('a1', /^\s*running 12s$/)).toBe(true)
+  // It stops counting when the agent's next step starts.
+  const held = gate()
+  const next = engine.step('a1', { answer: 'reading', holdEnd: held.promise })
+  await clock.settle()
+  expect(await has('a1', /running/)).toBe(false)
+  expect(await has('a1', /▸ \S/)).toBe(false)
+  await clock.set(30_000)
+  expect(await has('a1', /running/)).toBe(false)
+  held.open()
+  await next
+
+  // A running agent whose last step ended at T with a call: quiet at T + 91 s, not at T + 89 s, in the warning colour.
+  const T = 100_000
+  await clock.set(T)
+  await spawnPrompted($, 'q1', 'quorum:code-reviewer', 'Persona: Logic.')
+  await engine.step('q1', { toolUses: [readUse('hooks/q.ts')] })
+  await clock.set(T + 89_000)
+  expect(await quiet('q1')).toEqual([])
+  expect(await has('q1', /^\s*running 89s$/)).toBe(true)
+  await clock.set(T + 91_000)
+  expect(await quiet('q1')).toEqual([{ text: 'quiet 91s since Read', color: 'warning' }])
+  // Quiet takes the running line's place.
+  expect(await has('q1', /running/)).toBe(false)
+
+  // A step that starts at T2 and streams a chunk at T2 + 80 s: quiet only from T2 + 170 s.
+  const T2 = 300_000
+  await clock.set(T2)
+  const chunked = gate()
+  const ending = gate()
+  const step = engine.step('q1', { chunks: [{ kind: 'text', index: 0, text: 'still here' }], holdChunks: chunked.promise, holdEnd: ending.promise })
+  await clock.settle()
+  await clock.set(T2 + 80_000)
+  chunked.open()
+  await clock.settle()
+  await clock.set(T2 + 169_000)
+  expect(await quiet('q1')).toEqual([])
+  await clock.set(T2 + 171_000)
+  expect(await quiet('q1')).toEqual([{ text: 'quiet 91s since Read', color: 'warning' }])
+  ending.open()
+  await step
+
+  // After the agent's turn.complete: no current call and no quiet, however long after.
+  await engine.step('q1', { toolUses: [readUse('hooks/r.ts')] })
+  await endTurn($, 'answer', 'q1')
+  await clock.set(T2 + 600_000)
+  expect(await has('q1', /▸ \S|quiet|running/)).toBe(false)
+
+  // After settleAgents ends an agent the engine no longer lists: the same.
+  await spawnPrompted($, 'q2', 'quorum:code-reviewer', 'Persona: Logic.')
+  await engine.step('q2', { toolUses: [readUse('hooks/s.ts')] })
+  await clock.set(T2 + 700_000)
+  expect(await has('q2', /▸ \S/)).toBe(true)
+  expect(await quiet('q2')).toEqual([{ text: 'quiet 100s since Read', color: 'warning' }])
+  seen.live = []
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  expect(await has('q2', /▸ \S|quiet|running/)).toBe(false)
+})
+
+test('a press unfolds an agent\'s last 20 calls and its answer', async ($, on) => {
+  // Every $.store write, by key: the log is never stored there.
+  const storeKeys: string[] = []
+  const register = on as unknown as (event: string, hook: unknown) => void
+  register('store.set', async (_: unknown, e: { key: string }, next: (e: unknown) => Promise<unknown>) => {
+    storeKeys.push(e.key)
+    return next(e)
+  })
+  const seen = world(on, repo('IN_REVIEW'))
+  on('agent.spawn', (_, e) => ({ model: 'claude-opus-5-5', agentId: e.tool_use_id }))
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  on('skill.prompt', (_, e) => ({ text: e.text }))
+  const engine = stepEngine(on, $)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+
+  // 25 calls over 5 steps; the last step's text is the latest answer.
+  await spawnPrompted($, 'a1', 'quorum:code-reviewer', 'Persona: Logic & Edge-Case Hunter. Task: export-csv.')
+  await engine.step('a1', { answer: 'Starting.' })
+  for (let s = 0; s < 5; s++) {
+    await engine.step('a1', { toolUses: Array.from({ length: 5 }, (_, i) => readUse(`src/f${s * 5 + i + 1}.ts`)), answer: s === 4 ? 'All 25 files read.' : '' })
+  }
+  const pane = await $.ui.mount(agentsAt())
+  const label = async (id: string) => String((await pane.find({ type: 'Button', key: `agent:${id}` }))?.props.label ?? '')
+  const texts = async () => (await pane.findAll({ type: 'Text' })).map(t => t.text)
+  const log = async () => (await texts()).filter(t => /^\s*\d+ Read src\//.test(t)).map(t => t.trim())
+  expect(await label('a1')).toMatch(/^Logic & edge cases, .*\bfolded$/)
+  expect(await label('a1')).not.toMatch(/unfolded/)
+  expect(await log()).toEqual([])
+
+  // A press unfolds the last 20 calls in order, numbered, then the latest answer.
+  await pane.press({ key: 'agent:a1' })
+  expect(await label('a1')).toMatch(/^Logic & edge cases, .*\bunfolded$/)
+  expect(await log()).toEqual(Array.from({ length: 20 }, (_, i) => `${i + 6} Read src/f${i + 6}.ts`))
+  expect((await texts()).some(t => /^\s*answer: All 25 files read\.$/.test(t))).toBe(true)
+  // A second press folds it.
+  await pane.press({ key: 'agent:a1' })
+  expect(await label('a1')).not.toMatch(/unfolded/)
+  expect(await log()).toEqual([])
+  expect((await texts()).some(t => /answer:/.test(t))).toBe(false)
+  await pane.press({ key: 'agent:a1' })
+  await pane.unmount()
+  // Nothing of the run went to $.store or to a file.
+  expect(storeKeys).toEqual([])
+  expect(seen.writes).toEqual([])
+
+  // A 31st agent drops the first, and its log with it.
+  for (let i = 2; i <= 31; i++) await spawnPrompted($, `a${i}`, 'quorum:code-reviewer', 'Persona: Logic.')
+  let rows = await agentsDrawn($)
+  expect(rows.some(r => r.key === 'agent:a1')).toBe(false)
+  expect(rows.some(r => /src\/f/.test(r.text))).toBe(false)
+
+  // A /quorum:* command drops the ended agents and their logs; a running one stays.
+  await engine.step('a2', { toolUses: [readUse('src/ended.ts')], answer: 'Ended.' })
+  await endTurn($, 'answer', 'a2')
+  const again = await $.ui.mount(agentsAt())
+  await again.press({ key: 'agent:a2' })
+  expect((await again.findAll({ type: 'Text' })).some(t => /^\s*1 Read src\/ended\.ts$/.test(t.text))).toBe(true)
+  await again.unmount()
+  await $.skill.prompt({ skill: 'quorum:build', text: 'the skill', pluginName: 'quorum' })
+  rows = await agentsDrawn($)
+  expect(rows.some(r => r.key === 'agent:a2')).toBe(false)
+  expect(rows.some(r => /src\/ended\.ts|Ended\./.test(r.text))).toBe(false)
+  expect(rows.some(r => r.key === 'agent:a3')).toBe(true)
+  expect(storeKeys).toEqual([])
+  expect(seen.writes).toEqual([])
+})
+
+test('the Agents tab never stores a secret', async ($, on) => {
+  // Every value the dashboard stores in $.state, as written.
+  const stored: string[] = []
+  const register = on as unknown as (event: string, matcher: unknown, hook: unknown) => void
+  register('state.set', { plugin: 'quorum' }, async (_: unknown, e: { value: unknown }, next: (e: unknown) => Promise<unknown>) => {
+    stored.push(JSON.stringify(e.value))
+    return next(e)
+  })
+  world(on, repo('IN_REVIEW'))
+  on('agent.spawn', (_, e) => ({ model: 'claude-opus-5-5', agentId: e.tool_use_id }))
+  const engine = stepEngine(on, $)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  // The tokens are built here, so the repo's secret scan finds none in this file.
+  const sk = 'sk-ant-' + 'api03-' + 'b'.repeat(40)
+  const gh = 'ghp_' + 'c'.repeat(36)
+  const tok = 'q7'.repeat(12)
+  const secrets = ['sk-ant-', sk, 'ghp_', gh, tok]
+
+  await spawnPrompted($, 'a1', 'quorum:code-reviewer', 'Persona: Logic.')
+  await engine.step('a1', {
+    toolUses: [
+      bashUse(`curl -H "Authorization: Bearer ${sk}" https://api.example.test/v1`),
+      bashUse(`GITHUB_TOKEN=${gh} gh pr list`),
+      { name: 'WebFetch', input: { url: `https://api.example.test/x?token=${tok}` } },
+      readUse('/tmp/a b/c.ts'),
+    ],
+    answer: `The header held ${sk} in plain text.`,
+  })
+  const pane = await $.ui.mount(agentsAt(120))
+  await pane.press({ key: 'agent:a1' })
+  const drawn = (await pane.findAll({ type: 'Text' })).map(t => t.text).join('\n')
+  await pane.unmount()
+
+  expect(secrets.filter(s => stored.join('\n').includes(s))).toEqual([])
+  expect(secrets.filter(s => drawn.includes(s))).toEqual([])
+  // The masked calls and answer are drawn with the mask's mark; a path is kept as it is.
+  expect(drawn).toContain('Authorization: ••••')
+  expect(drawn).toContain('GITHUB_TOKEN=••••')
+  expect(drawn).toContain('?token=••••')
+  expect(drawn).toContain('The header held •••• in plain text.')
+  expect(drawn).toContain('Read /tmp/a b/c.ts')
+})
+
 test('the round\'s reviewers show waiting, running, then their findings', async ($, on) => {
   const files: Record<string, string> = repo('IN_REVIEW')
   const seen = world(on, files)
@@ -1686,14 +2298,191 @@ test('the round\'s reviewers show waiting, running, then their findings', async 
   await $.tool.call({ tool: 'Bash', command: 'quorum-findings cap 2 votes.md > .tasks/export-csv/review/round-2/survivors.md' })
   pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
   expect(await pane.find({ type: 'Text', text: /^✗ Verifier vote\s+kept ✗1 n1 → fix round$/ })).toBeDefined()
-  // Each kept finding, as a row under its file with its mark, line, and Pattern Category; opened, a copy button
-  // for its location.
+  await pane.unmount()
+  // Each kept finding, as a row under its file with its mark, line, and Pattern Category, in the Files pane; opened,
+  // a copy button for its location.
+  pane = await $.ui.mount(filesOf({ ...PANE, surface: 'terminal' }))
   expect((await pane.find({ type: 'Button', key: 'export-csv:tree:app/report.py' }))?.text).toMatch(/^ {4}report\.py +✗1 {2}n1$/)
   expect((await pane.find({ type: 'Button', key: 'export-csv:tree:app/report.py:42#0' }))?.text).toMatch(/✗ :42 Unescaped CSV fields$/)
   await pane.press({ key: 'export-csv:tree:app/report.py:42#0' })
   await pane.press({ key: 'export-csv:tree:app/report.py:42#0:copy' })
   expect(seen.copied).toEqual(['app/report.py:42'])
   await pane.unmount()
+})
+
+test('a conditional reviewer that runs is in the roster and the count before it replies', async ($, on) => {
+  // MEDIUM, code review round 2: logic, architecture, patterns and docs always run; tests runs too here, with no
+  // reply yet. The blind test saw `reviewers 1/4` while five ran.
+  const files: Record<string, string> = repo('IN_REVIEW')
+  world(on, files)
+  on('agent.spawn', (_, e) => ({ model: 'claude-opus-5-5', agentId: e.tool_use_id }))
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await spawnPrompted($, 'l1', 'quorum:code-reviewer', 'Persona: Logic & Edge-Case Hunter.\nReport file: .tasks/export-csv/review/round-2/logic.md')
+  await spawnPrompted($, 't1', 'quorum:code-reviewer', 'Persona: Test Adequacy Hunter.\nReport file: .tasks/export-csv/review/round-2/tests.md')
+  let pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await pane.find({ type: 'Text', text: /^reviewers 0\/5 replied$/ })).toBeDefined()
+  expect(await pane.find({ type: 'Text', text: /^● Test adequacy\s+running 0s$/ })).toBeDefined()
+  await pane.unmount()
+  let band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await band.find({ type: 'Text', text: /^reviewers 0\/5$/ })).toBeDefined()
+  await band.unmount()
+
+  // Its reply keeps it in the roster after it ends; an ended agent with no reply adds no row.
+  files['.tasks/export-csv/review/round-2/tests.md'] = SURVIVORS
+  await endTurn($, 'answer', 't1')
+  await $.tool.call({ tool: 'Write', file_path: '/repo/.tasks/export-csv/review/round-2/tests.md', content: SURVIVORS })
+  pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await pane.find({ type: 'Text', text: /^reviewers 1\/5 replied$/ })).toBeDefined()
+  await pane.unmount()
+  await spawnPrompted($, 'a1', 'quorum:a11y-auditor', 'Report file: .tasks/export-csv/review/round-2/a11y.md')
+  await endTurn($, 'answer', 'a1')
+  band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await band.find({ type: 'Text', text: /^reviewers 1\/5$/ })).toBeDefined()
+  await band.unmount()
+
+  // Before round 1, as while the early blind test's a11y auditor runs, a running agent joins no roster.
+  files['.tasks/export-csv/state.md'] = state('IN_REVIEW').replace('round: 2', 'round: 0')
+  await $.tool.call({ tool: 'Bash', command: 'quorum-state get status' })
+  await spawnPrompted($, 'a2', 'quorum:a11y-auditor', 'Report file: .tasks/export-csv/blind/a11y-1.md')
+  band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await band.find({ type: 'Text', text: /^reviewers 0\/4$/ })).toBeDefined()
+  await band.unmount()
+})
+
+test("a conditional reviewer that runs joins a standalone review's roster once its run has started", async ($, on) => {
+  const id = 'review-abc1234'
+  // A LOW standalone review with no task, so Logic is its only reviewer: picking its reviewers (run 0), then run 1
+  // with Logic's reply in.
+  const atRun = (run: number): Record<string, string> => ({
+    '.git/HEAD': 'ref: refs/heads/main\n',
+    [`.tasks/${id}/state.md`]: `---\nslug: ${id}\nkind: review\nrange: 1a2b3c4..b2b2b2b\nsession: sess-a\nrisk: LOW\nstatus: REVIEWING\nround: 0\n---\n${run > 0 ? '## Run 1 (1a2b3c4..b2b2b2b, LOW)\n' : ''}`,
+    ...(run > 0 ? { [`.tasks/${id}/run-1/logic.md`]: NOTHING_KEPT } : {}),
+  })
+  const files = atRun(0)
+  world(on, files)
+  on('agent.spawn', (_, e) => ({ model: 'claude-opus-5-5', agentId: e.tool_use_id }))
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  const bandCount = async () => {
+    const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+    const text = (await band.find({ type: 'Text', text: /^reviewers \d+\/\d+$|^voter voting$/ }))?.text
+    await band.unmount()
+    return text
+  }
+  const cardCount = () => look($, p => p.find({ type: 'Text', text: /^reviewers \d+\/\d+ replied$/ }).then(r => r?.text))
+  const tests = (n: number) => spawnPrompted($, `t${n}`, 'quorum:code-reviewer', `Persona: Test Adequacy Hunter.\nReport file: .tasks/${id}/run-1/tests.md`)
+
+  // Picking the reviewers: a running reviewer joins no roster yet.
+  expect(await bandCount()).toBe('reviewers 0/1')
+  await tests(1)
+  expect(await bandCount()).toBe('reviewers 0/1')
+  await endTurn($, 'answer', 't1')
+
+  // Run 1: the card and the band count a running reviewer before it replies.
+  for (const k of Object.keys(files)) delete files[k]
+  Object.assign(files, atRun(1))
+  await $.tool.call({ tool: 'Write', file_path: `/repo/.tasks/${id}/state.md`, content: '' })
+  // Logic, its only reviewer, has replied: the band moves on to the voter.
+  expect(await cardCount()).toBe('reviewers 1/1 replied')
+  expect(await bandCount()).toBe('voter voting')
+  await tests(2)
+  expect(await cardCount()).toBe('reviewers 1/2 replied')
+  expect(await bandCount()).toBe('reviewers 1/2')
+})
+
+test("a running conditional reviewer joins its round's roster once", () => {
+  const rv = (...roles: string[]) => roles.map(role => ({ role, findings: null }))
+  const replied = { role: 'logic', findings: { important: 1, nit: 0, preExisting: 0 } }
+  const rows: { kind: 'plan' | 'review' | 'standalone' | 'breakdown'; reviewers: ReturnType<typeof rv>; running: string[]; out: string[] }[] = [
+    // A conditional reviewer (docs, tests, a11y, security) joins last, in that order, once.
+    { kind: 'review', reviewers: rv('logic', 'architecture', 'patterns', 'docs'), running: ['a11y', 'tests', 'tests'], out: ['logic', 'architecture', 'patterns', 'docs', 'tests', 'a11y'] },
+    { kind: 'plan', reviewers: rv('logic'), running: ['docs', 'security'], out: ['logic', 'docs', 'security'] },
+    { kind: 'standalone', reviewers: rv('logic'), running: ['tests'], out: ['logic', 'tests'] },
+    // Not a reviewer, or one already in the roster: no change.
+    { kind: 'review', reviewers: rv('logic', 'docs'), running: ['voter', 'builder', 'docs', 'logic'], out: ['logic', 'docs'] },
+    // A task breakdown's only conditional reviewer is security.
+    { kind: 'breakdown', reviewers: rv('architecture', 'patterns'), running: ['tests', 'security'], out: ['architecture', 'patterns', 'security'] },
+  ]
+  for (const row of rows) expect({ ...row, out: withRunning(row.kind, row.reviewers, row.running).map(r => r.role) }).toEqual(row)
+  // A reply stays as it was; a joined reviewer has none.
+  expect(withRunning('review', [replied], ['tests'])).toEqual([replied, { role: 'tests', findings: null }])
+})
+
+test('an agent that runs again after its turn ended reads as running', async ($, on) => {
+  // save-report.sh blocks a Quorum agent's first stop with no fresh report: its turn ends, and it goes on working.
+  // The blind test saw `Agents tab  0 running · 26 done` and `○ Verifier vote  waiting` while the voter ran.
+  const files: Record<string, string> = repo('IN_REVIEW')
+  world(on, files, '/repo', {}, [], { clock: false })
+  const clock = mock.clock(on)
+  // Each tick of the running clock writes the time.
+  const ticks = stateWrites(on, 'now')
+  const engine = stepEngine(on, $)
+  on('agent.spawn', (_, e) => ({ model: 'claude-opus-5-5', agentId: e.tool_use_id }))
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  const line = async (key: string) => look($, p => boxText(p, key))
+  const voterRow = () => look($, p => p.find({ type: 'Text', text: /^. Verifier vote/ }).then(r => r?.text))
+  await spawnPrompted($, 'v1', 'quorum:verifier-voter', 'Task: export-csv.\nReport file: .tasks/export-csv/review/round-2/votes.md')
+  await endTurn($, 'answer', 'v1')
+  expect(await line('summary:agents')).toMatch(/0 running · 1 done$/)
+
+  await engine.step('v1', { toolUses: [readUse('/repo/app/report.py')] })
+  expect(await line('summary:agents')).toMatch(/1 running · 0 done$/)
+  expect(await voterRow()).toMatch(/^● Verifier vote\s+running/)
+  const heads = (await agentsDrawn($)).filter(r => r.type === 'Button' && (r.key ?? '').startsWith('agent:')).map(r => r.text.slice(0, 2))
+  expect(heads).toEqual(['● '])
+
+  // Its next end ends it again.
+  await endTurn($, 'answer', 'v1')
+  expect(await line('summary:agents')).toMatch(/0 running · 1 done$/)
+
+  // An agent whose report is read at its end, then steps again: the clock ticks again, a chunk it streams keeps it
+  // from going quiet, and its next end reads the report it rewrote.
+  const drawn = async (id: string) => (await agentRow($, id)).map(r => r.text).join('\n')
+  await spawnPrompted($, 'r1', 'quorum:code-reviewer', 'Persona: Logic.\nReport file: .tasks/x/review/logic.md')
+  await engine.step('r1', { toolUses: [readUse('/repo/app/report.py')] })
+  files['.tasks/x/review/logic.md'] = 'Summary: first\n'
+  await endTurn($, 'answer', 'r1')
+  await clock.settle()
+  expect(await drawn('r1')).toContain('Summary: first')
+  let from = ticks.length
+  await clock.advance(3000)
+  expect(ticks.length).toBe(from)
+
+  const T = clock.now()
+  const chunked = gate()
+  const ending = gate()
+  const step = engine.step('r1', { chunks: [{ kind: 'text', index: 0, text: 'still here' }], holdChunks: chunked.promise, holdEnd: ending.promise })
+  await clock.settle()
+  from = ticks.length
+  await clock.set(T + 80_000)
+  expect(ticks.length).toBeGreaterThan(from)
+  chunked.open()
+  await clock.settle()
+  await clock.set(T + 91_000)
+  expect(await drawn('r1')).not.toMatch(/quiet/)
+  ending.open()
+  await step
+
+  files['.tasks/x/review/logic.md'] = 'Summary: second\n'
+  await endTurn($, 'answer', 'r1')
+  await clock.settle()
+  expect(await drawn('r1')).toContain('Summary: second')
+})
+
+test("repeated agents' rows name their stage and round", async ($, on) => {
+  const files: Record<string, string> = repo('IN_REVIEW')
+  world(on, files)
+  on('agent.spawn', (_, e) => ({ model: 'claude-opus-5-5', agentId: e.tool_use_id }))
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await spawnPrompted($, 'p1', 'quorum:planner', 'Report file: .tasks/export-csv/plan.md')
+  await spawnPrompted($, 'l1', 'quorum:code-reviewer', 'Persona: Logic.\nReport file: .tasks/export-csv/plan-review/round-1/logic.md')
+  await spawnPrompted($, 'p2', 'quorum:planner', 'Report file: .tasks/export-csv/plan.md')
+  await spawnPrompted($, 'l2', 'quorum:code-reviewer', 'Persona: Logic.\nReport file: .tasks/export-csv/review/round-1/logic.md')
+  const heads = (await agentsDrawn($, 80)).filter(r => r.type === 'Button' && (r.key ?? '').startsWith('agent:')).map(r => r.text.slice(4))
+  expect(heads).toEqual(['planner · #1', 'Logic & edge cases · plan r1', 'planner · #2', 'Logic & edge cases · code r1'])
 })
 
 test('the pane opens with what the task is: title, goal, requirements, and what is out of scope', async ($, on) => {
@@ -2324,11 +3113,10 @@ test('a reload marks agents the engine no longer runs as finished', async ($, on
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
   expect(await pane.find({ type: 'Text', text: /^1 running · 1 done$/ })).toBeDefined()
-  await pane.press({ key: 'toggle-agents' })
-  const marks = await pane.findAll({ type: 'Text', text: /^[●✓] $/ })
-  // The two builders, under Other agents, are drawn last.
-  expect(marks.slice(-2).map(m => m.text)).toEqual(['✓ ', '● '])
   await pane.unmount()
+  // The Agents pane draws the two builders, oldest first: `gone` ended, `alive` still running.
+  const heads = (await agentsDrawn($)).filter(r => r.type === 'Button' && (r.key ?? '').startsWith('agent:')).map(r => r.text.slice(0, 2))
+  expect(heads).toEqual(['✓ ', '● '])
 })
 
 describe('findings tree helpers', () => {
@@ -2826,6 +3614,8 @@ function inRounds(rounds: (string | null)[], o: TreeFixture = {}): Record<string
 
 type Drawn = { find: (q: ElementQuery) => Promise<FoundElement | undefined>; findAll: (q: ElementQuery) => Promise<FoundElement[]> }
 const ON_TERMINAL = { ...PANE, surface: 'terminal' } as const
+// The Files pane at `at`'s props and surface: the tab that draws the task on show's tree.
+const filesOf = <T extends { props: object }>(at: T) => ({ ...at, requestId: 'quorum-files' as const, props: { ...at.props, title: 'Files' as const } })
 const TREE = 'export-csv:tree:'
 // The tree's rows (folders, files, `other`, and findings): each is a Button, whose text is the row as drawn.
 const treeButtons = async (pane: Drawn) => (await pane.findAll({ type: 'Button' })).filter(b => b.key?.includes(':tree:') && !b.key.endsWith(':copy'))
@@ -2865,7 +3655,7 @@ test('kept findings show as a tree of their files, from the project root, with s
   const survivors = survivorsMd(nitAt('README.md:1'), nitAt('src/export/csv.ts:8'), impAt(`${C}/Table.tsx:20`), nitAt(`${C}/Table.tsx:5`), nitAt(`${C}/Button.tsx:10`, 'Spacing'), nitAt(`${C}/Button.tsx:3`))
   world(on, inRounds([survivors]))
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
-  const pane = await $.ui.mount(ON_TERMINAL)
+  const pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await treeKeys(pane)).toEqual([
     `${TREE}${C}/`, `${TREE}${C}/Button.tsx`, `${TREE}${C}/Button.tsx:3#0`, `${TREE}${C}/Button.tsx:10#0`,
     `${TREE}${C}/Table.tsx`, `${TREE}${C}/Table.tsx:5#0`, `${TREE}${C}/Table.tsx:20#0`,
@@ -2897,7 +3687,7 @@ test("a finding's path is read repo-relative, so ./, the roots, and the task's w
   for (const [k, v] of Object.entries(task)) if (k.startsWith('.tasks/')) files[`/repo/${k}`] = v
   world(on, files, '/repo/.claude/worktrees/export-csv')
   await $.session.start({ cwd: '/repo/.claude/worktrees/export-csv', surface: 'terminal', isInteractive: true })
-  const pane = await $.ui.mount(ON_TERMINAL)
+  const pane = await $.ui.mount(filesOf(ON_TERMINAL))
   const keys = await treeKeys(pane)
   expect(keys.filter(k => k.startsWith(`${TREE}app/x.py:`))).toHaveLength(5)
   expect(keys).toContain(`${TREE}app/x.py`)
@@ -2910,15 +3700,15 @@ test('while the next round reviews, the tree keeps the last voted round and says
   const files: Record<string, string> = repo('IN_REVIEW')
   world(on, files)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
-  let pane = await $.ui.mount(ON_TERMINAL)
+  expect(await look($, async p => p.find({ type: 'Text', text: /^○ Verifier vote\s+waiting$/ }))).toBeDefined()
+  let pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await pane.find({ type: 'Text', text: /^the verifier kept these in round 1$/ })).toBeDefined()
-  expect(await pane.find({ type: 'Text', text: /^○ Verifier vote\s+waiting$/ })).toBeDefined()
   expect(await treeKeys(pane)).toContain(`${TREE}app/report.py:42#0`)
   await pane.unmount()
 
   files['.tasks/export-csv/review/round-1/survivors.md'] = NOTHING_KEPT
   await $.tool.call({ tool: 'Write', file_path: '/repo/.tasks/export-csv/review/round-1/survivors.md', content: NOTHING_KEPT })
-  pane = await $.ui.mount(ON_TERMINAL)
+  pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await pane.find({ type: 'Text', text: /^the verifier kept nothing in round 1$/ })).toBeDefined()
   expect(await pane.find({ type: 'Text', text: /^key:/ })).toBeUndefined()
   expect(await treeKeys(pane)).toEqual([])
@@ -2929,7 +3719,7 @@ test('a folder rolls up its findings by mark beside its file count, and the key 
   const files = inRounds([survivorsMd(impAt('src/a.ts:1'), nitAt('src/b.ts:2'))])
   world(on, files)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
-  let pane = await $.ui.mount(ON_TERMINAL)
+  let pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await rowOf(pane, `${TREE}src/`)).toMatch(/ 2 files {2}✗1 {2}n1$/)
   expect(await rowOf(pane, `${TREE}src/a.ts`)).toMatch(/ ✗1 {4}$/)
   expect(await pane.find({ type: 'Text', text: /^key: ✗ important {2}n nit$/ })).toBeDefined()
@@ -2939,7 +3729,7 @@ test('a folder rolls up its findings by mark beside its file count, and the key 
   // Right-aligned: a two-digit count widens its column for every row.
   const tenNits = Array.from({ length: 10 }, (_, i) => nitAt(`src/a.ts:${i + 2}`, `Naming ${i}`))
   await reload($, files, inRounds([survivorsMd(impAt('src/a.ts:1'), ...tenNits, nitAt('src/b.ts:1'))]))
-  pane = await $.ui.mount(ON_TERMINAL)
+  pane = await $.ui.mount(filesOf(ON_TERMINAL))
   const folder = await rowOf(pane, `${TREE}src/`) ?? ''
   const a = await rowOf(pane, `${TREE}src/a.ts`) ?? ''
   const b = await rowOf(pane, `${TREE}src/b.ts`) ?? ''
@@ -2959,7 +3749,7 @@ test('a finding fixed since an earlier round shows ✓ under its file, folded un
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   const fixedRow = `${TREE}app/x.py:3#0`
   // MEDIUM: the folder is open, and the file shows ✓1, folded.
-  let pane = await $.ui.mount(ON_TERMINAL)
+  let pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await rowOf(pane, `${TREE}app/`)).toMatch(/^▾ app\//)
   expect(await rowOf(pane, `${TREE}app/x.py`)).toMatch(/^ {2}▸ x\.py +✓1 {4}$/)
   expect((await treeKeys(pane)).filter(k => k.startsWith(`${TREE}app/x.py:`))).toEqual([])
@@ -2967,32 +3757,32 @@ test('a finding fixed since an earlier round shows ✓ under its file, folded un
 
   // HIGH: the fixed row shows without a press.
   await reload($, files, inRounds([r1, elsewhere], { risk: 'HIGH' }))
-  pane = await $.ui.mount(ON_TERMINAL)
+  pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await rowOf(pane, fixedRow)).toMatch(/✓ :3 round 1 → fixed by round 2$/)
   await pane.unmount()
 
   // Kept in rounds 1 and 2, gone in round 3.
   await reload($, files, inRounds([r1, r1, elsewhere], { risk: 'HIGH' }))
-  pane = await $.ui.mount(ON_TERMINAL)
+  pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await rowOf(pane, fixedRow)).toMatch(/✓ :3 round 2 → fixed by round 3$/)
   await pane.unmount()
 
   // IMPORTANT in round 1, a NIT in round 2, gone in round 3: the round is the last that kept it as IMPORTANT.
   await reload($, files, inRounds([r1, survivorsMd(nitAt('app/x.py:3', 'Unescaped CSV fields')), elsewhere], { risk: 'HIGH' }))
-  pane = await $.ui.mount(ON_TERMINAL)
+  pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await rowOf(pane, fixedRow)).toMatch(/✓ :3 round 1 → fixed by round 3$/)
   await pane.unmount()
 
   // Fixed by round 2, shown under round 3.
   await reload($, files, inRounds([survivorsMd(impAt('app/x.py:3'), nitAt('lib/z.py:5')), elsewhere, elsewhere], { risk: 'HIGH' }))
-  pane = await $.ui.mount(ON_TERMINAL)
+  pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await pane.find({ type: 'Text', text: /^the verifier kept these in round 3$/ })).toBeDefined()
   expect(await rowOf(pane, fixedRow)).toMatch(/✓ :3 round 1 → fixed by round 2$/)
   await pane.unmount()
 
   // Round 2 kept nothing: the fix still shows, and the key names only ✓.
   await reload($, files, inRounds([r1, NOTHING_KEPT]))
-  pane = await $.ui.mount(ON_TERMINAL)
+  pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await pane.find({ type: 'Text', text: /^the verifier kept nothing in round 2$/ })).toBeDefined()
   expect(await pane.find({ type: 'Text', text: /^key: ✓ fixed this run$/ })).toBeDefined()
   expect(await rowOf(pane, `${TREE}app/x.py`)).toMatch(/x\.py +✓1$/)
@@ -3008,21 +3798,21 @@ test('a finding whose line moved, or whose severity changed, is not shown as fix
   world(on, files)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   const noFix = async (pane: Drawn) => expect((await allRows(pane)).some(t => t.includes('✓'))).toBe(false)
-  let pane = await $.ui.mount(ON_TERMINAL)
+  let pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await rowOf(pane, `${TREE}app/x.py`)).toMatch(/x\.py +✗1 *$/)
   expect(await rowOf(pane, `${TREE}app/x.py:6#0`)).toMatch(/✗ :6 Unescaped CSV fields$/)
   await noFix(pane)
   await pane.unmount()
 
   await reload($, files, inRounds([survivorsMd(impAt('app/x.py:3')), survivorsMd(nitAt('app/x.py:3', 'Unescaped CSV fields'))]))
-  pane = await $.ui.mount(ON_TERMINAL)
+  pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await rowOf(pane, `${TREE}app/x.py`)).toMatch(/x\.py +n1 *$/)
   await noFix(pane)
   await pane.unmount()
 
   // Two kept, one left: the one kept pairs with the nearest line, so :3 is the fixed one.
   await reload($, files, inRounds([survivorsMd(impAt('app/x.py:3'), impAt('app/x.py:9')), survivorsMd(impAt('app/x.py:8'))]))
-  pane = await $.ui.mount(ON_TERMINAL)
+  pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await rowOf(pane, `${TREE}app/x.py`)).toMatch(/x\.py +✗1 {2}✓1$/)
   expect(await rowOf(pane, `${TREE}app/x.py:3#0`)).toMatch(/✓ :3 round 1 → fixed by round 2$/)
   expect(await rowOf(pane, `${TREE}app/x.py:8#0`)).toMatch(/✗ :8 /)
@@ -3030,7 +3820,7 @@ test('a finding whose line moved, or whose severity changed, is not shown as fix
 
   // Kept in round 1, gone in round 2, back in round 3: open again.
   await reload($, files, inRounds([survivorsMd(impAt('app/x.py:3')), survivorsMd(nitAt('lib/z.py:5')), survivorsMd(impAt('app/x.py:3'))]))
-  pane = await $.ui.mount(ON_TERMINAL)
+  pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await rowOf(pane, `${TREE}app/x.py`)).toMatch(/x\.py +✗1$/)
   await noFix(pane)
   await pane.unmount()
@@ -3042,7 +3832,7 @@ test('a finding dropped on dispute reads as dropped, not fixed', async ($, on) =
   const files = inRounds([survivorsMd(impAt('app/x.py:3')), survivorsMd(nitAt('lib/z.py:5'))], { disputes: drop })
   world(on, files)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
-  let pane = await $.ui.mount(ON_TERMINAL)
+  let pane = await $.ui.mount(filesOf(ON_TERMINAL))
   const dropped = await pane.find({ type: 'Button', key: `${TREE}app/x.py:3#0` })
   expect(dropped?.text).toBe('      · :3 dropped on dispute in round 1')
   // Dim throughout: the row's Text, and every part of it.
@@ -3055,7 +3845,7 @@ test('a finding dropped on dispute reads as dropped, not fixed', async ($, on) =
   // Dropped in the round on show, while the builder fixes the rest: dim at once, and out of the counts.
   const survivors = survivorsMd(impAt('app/x.py:3'), nitAt('lib/z.py:5'))
   await reload($, files, inRounds([survivors], { disputes: drop, status: 'FIXING' }))
-  pane = await $.ui.mount(ON_TERMINAL)
+  pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await rowOf(pane, `${TREE}app/x.py:3#0`)).toBe('      · :3 dropped on dispute in round 1')
   const rows = await allRows(pane)
   expect(rows.some(t => t.includes('✗'))).toBe(false)
@@ -3070,8 +3860,8 @@ test('a finding dropped on dispute reads as dropped, not fixed', async ($, on) =
   expect(droppedRows).toBe(1)
   expect(marks + droppedRows).toBe(important + nit + preExisting)
   // The voter row says what it dropped, so its counts reconcile with the tree's.
-  expect(await pane.find({ type: 'Text', text: /^✗ Verifier vote\s+kept ✗1 n1 · 1 dropped on dispute → fix round$/ })).toBeDefined()
   await pane.unmount()
+  expect(await look($, async p => p.find({ type: 'Text', text: /^✗ Verifier vote\s+kept ✗1 n1 · 1 dropped on dispute → fix round$/ }))).toBeDefined()
 })
 
 test('a finding is one line, cut at the end; a press shows it in full with a copy path button', async ($, on) => {
@@ -3080,7 +3870,7 @@ test('a finding is one line, cut at the end; a press shows it in full with a cop
   const seen = world(on, inRounds([`${survivorsMd(impAt('app/x.py:22', title))}Confidence: 92\n`]))
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   const key = `${TREE}app/x.py:22#0`
-  const pane = await $.ui.mount(ON_TERMINAL)
+  const pane = await $.ui.mount(filesOf(ON_TERMINAL))
   const cut = await rowOf(pane, key) ?? ''
   expect(cut).toEndWith('…')
   expect(cols(cut)).toBeLessThanOrEqual(46)
@@ -3108,7 +3898,7 @@ test('a press folds or opens a folder or file, and the choice survives a new rou
   world(on, files)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   const folder = `${TREE}src/export/`
-  let pane = await $.ui.mount(ON_TERMINAL)
+  let pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await pane.find({ type: 'Button', key: `${folder}csv.ts` })).toBeDefined()
   await pane.press({ key: folder })
   expect(await pane.find({ type: 'Button', key: `${folder}csv.ts` })).toBeUndefined()
@@ -3120,7 +3910,7 @@ test('a press folds or opens a folder or file, and the choice survives a new rou
   const r2 = survivorsMd(nitAt('src/export/csv.ts:8'))
   files['.tasks/export-csv/review/round-2/survivors.md'] = r2
   await $.tool.call({ tool: 'Write', file_path: '/repo/.tasks/export-csv/review/round-2/survivors.md', content: r2 })
-  pane = await $.ui.mount(ON_TERMINAL)
+  pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await pane.find({ type: 'Text', text: /^the verifier kept these in round 2$/ })).toBeDefined()
   expect(await pane.find({ type: 'Button', key: folder })).toBeDefined()
   expect(await pane.find({ type: 'Button', key: `${folder}csv.ts` })).toBeUndefined()
@@ -3133,8 +3923,8 @@ test('a press folds or opens a folder or file, and the choice survives a new rou
 test("plan-review findings sit under the task's plan.md", async ($, on) => {
   world(on, inRounds([survivorsMd(impAt('.tasks/export-csv/plan.md:14', 'Plan skips the docs step'))], { dir: 'plan-review' }))
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
-  const pane = await $.ui.mount(ON_TERMINAL)
-  expect(await pane.find({ type: 'Text', text: /Plan review, round 1 of 2/ })).toBeDefined()
+  expect(await look($, async p => p.find({ type: 'Text', text: /Plan review, round 1 of 2/ }))).toBeDefined()
+  const pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await treeKeys(pane)).toEqual([`${TREE}.tasks/export-csv/`, `${TREE}.tasks/export-csv/plan.md`, `${TREE}.tasks/export-csv/plan.md:14#0`])
   expect(await rowOf(pane, `${TREE}.tasks/export-csv/plan.md:14#0`)).toMatch(/✗ :14 Plan skips the docs step$/)
   await pane.unmount()
@@ -3143,7 +3933,7 @@ test("plan-review findings sit under the task's plan.md", async ($, on) => {
 test('with file_icons set to nerd, the terminal shows file type icons, and other surfaces and off show none', { options: { file_icons: 'nerd' } }, async ($, on) => {
   world(on, inRounds([survivorsMd(impAt('src/a.ts:1'), nitAt('src/a.test.ts:2'), nitAt('README.md:3'))]))
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
-  let pane = await $.ui.mount(ON_TERMINAL)
+  let pane = await $.ui.mount(filesOf(ON_TERMINAL))
   // Each icon is its own Text, in its file type's colour.
   const icon = await pane.find({ type: 'Text', text: /^$/ })
   expect(icon?.props.color).toBe('#519aba')
@@ -3153,7 +3943,7 @@ test('with file_icons set to nerd, the terminal shows file type icons, and other
   expect((await allRows(pane)).some(r => r.includes(''))).toBe(false)
   await pane.unmount()
   // Another surface draws no icon, even with nerd set.
-  const other = await $.ui.mount({ ...PANE, surface: 'vscode' })
+  const other = await $.ui.mount(filesOf({ ...PANE, surface: 'vscode' }))
   expect(await rowOf(other, `${TREE}src/a.ts`)).toBeDefined()
   for (const t of await other.findAll({ type: 'Text' })) expect(t.text).not.toMatch(PUA)
   for (const r of await allRows(other)) expect(r).not.toMatch(PUA)
@@ -3174,7 +3964,7 @@ test('no tree row is wider than the card, with or without icons', { options: { f
   const key = `${TREE}${chain}/${long}:12#0`
   // With nerd on the terminal (icons on), then on vscode (icons off). The open finding stays open across mounts.
   for (const surface of ['terminal', 'vscode'] as const) {
-    const pane = await $.ui.mount({ ...PANE, surface })
+    const pane = await $.ui.mount(filesOf({ ...PANE, surface }))
     if (!(await pane.find({ type: 'Box', key: `${key}:detail` }))) {
       expect(await rowOf(pane, key)).toEndWith('…')
       await pane.press({ key })
@@ -3199,7 +3989,7 @@ test('every tree row is a labelled button, and the copy button reads copy path',
   const files = inRounds([survivorsMd(impAt('app/x.py:3')), `${survivorsMd(nitAt('src/a.ts:1'), impAt('src/b.ts:2'))}`])
   world(on, files)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
-  const pane = await $.ui.mount(ON_TERMINAL)
+  const pane = await $.ui.mount(filesOf(ON_TERMINAL))
   const buttons = (await pane.findAll({ type: 'Button' })).filter(b => b.key?.includes(':tree:'))
   expect(buttons.length).toBeGreaterThan(4)
   for (const b of buttons) {
@@ -3246,29 +4036,29 @@ test('tree edge cases: no vote yet, a root file, an outside path, no location, m
   const files = inRounds([null])
   world(on, files)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
-  let pane = await $.ui.mount(ON_TERMINAL)
+  let pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await treeKeys(pane)).toEqual([])
   expect(await pane.find({ type: 'Text', text: /^key:|^the verifier kept/ })).toBeUndefined()
-  expect(await pane.find({ type: 'Text', text: /^✓ Logic & edge cases\s+clean$/ })).toBeDefined()
   await pane.unmount()
+  expect(await look($, async p => p.find({ type: 'Text', text: /^✓ Logic & edge cases\s+clean$/ }))).toBeDefined()
 
   // A round counter ahead of the folders on disk: round 1's tree, and nothing throws.
   const ahead = inRounds([survivorsMd(impAt('app/x.py:3'))])
   ahead['.tasks/export-csv/state.md'] = (ahead['.tasks/export-csv/state.md'] ?? '').replace(/^round: \d+$/m, 'round: 2').replace(/^plan_rounds: \d+$/m, 'plan_rounds: 2')
   ahead['.tasks/export-csv/plan-review/round-1/survivors.md'] = NOTHING_KEPT
   await reload($, files, ahead)
-  pane = await $.ui.mount(ON_TERMINAL)
+  pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await pane.find({ type: 'Text', text: /^the verifier kept these in round 1$/ })).toBeDefined()
   expect(await treeKeys(pane)).toContain(`${TREE}app/x.py:3#0`)
-  expect(await pane.find({ type: 'Text', text: /^plan r1 clean  code r1 ✗1 · r2 reviewing$/ })).toBeDefined()
   await pane.unmount()
+  expect(await look($, async p => p.find({ type: 'Text', text: /^plan r1 clean  code r1 ✗1 · r2 reviewing$/ }))).toBeDefined()
 
   // A root file, a path outside the roots, no location, 12 findings on one file, and unicode names.
   const astral = `${'😀'.repeat(40)}.md`
   const many = Array.from({ length: 12 }, (_, i) => nitAt(`lib/many.py:${i + 1}`, `Naming ${i}`))
   const survivors = survivorsMd(nitAt('README.md:3'), nitAt('/repo2/app/x.py:1'), '[NIT] Summary wording', ...many, nitAt('docs/café/naïve.md:2'), nitAt(`docs/${astral}:1`))
   await reload($, files, inRounds([survivors]))
-  pane = await $.ui.mount(ON_TERMINAL)
+  pane = await $.ui.mount(filesOf(ON_TERMINAL))
   const keys = await treeKeys(pane)
   expect(keys).toContain(`${TREE}README.md`)
   expect(await rowOf(pane, `${TREE}README.md`)).toMatch(/^ {2}README\.md /)
@@ -3504,7 +4294,7 @@ test('a quorum-files command refreshes the dashboard', async ($, on) => {
   const files = { ...inRounds([], { status: 'BUILDING', extra: builtSteps(1) }), [PLAN]: planMd(1), [LIST]: filesTsv([fileRow('A', '-', '-', 'src/a.ts', '1')]) }
   world(on, files)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
-  let pane = await $.ui.mount(ON_TERMINAL)
+  let pane = await $.ui.mount(filesOf(ON_TERMINAL))
   // Step 1 is built but a.ts isn't changed yet: ○, not ✓.
   expect(await rowOf(pane, `${TREE}src/a.ts`)).toMatch(/^○ A {5}a\.ts +s1$/)
   expect(await pane.find({ type: 'Button', key: `${TREE}src/b.ts` })).toBeUndefined()
@@ -3512,7 +4302,7 @@ test('a quorum-files command refreshes the dashboard', async ($, on) => {
 
   files[LIST] = filesTsv([fileRow('A', '12', '0', 'src/a.ts', '1'), fileRow('M', '1', '1', 'src/b.ts')])
   await $.tool.call({ tool: 'Bash', command: 'quorum-files record' })
-  pane = await $.ui.mount(ON_TERMINAL)
+  pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await rowOf(pane, `${TREE}src/a.ts`)).toMatch(/^✓ A {5}a\.ts +\+12 s1$/)
   expect(await rowOf(pane, `${TREE}src/b.ts`)).toMatch(/^\* M {5}b\.ts +unplanned +\+1 −1 {3}$/)
   await pane.unmount()
@@ -3531,7 +4321,7 @@ test('a file row reads progress, git letter, name, line counts, step, and marks,
   const files: Record<string, string> = { ...task({ status: 'BUILDING', extra: builtSteps(1) }), [PLAN]: planMd(2) }
   world(on, files)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
-  let pane = await $.ui.mount(ON_TERMINAL)
+  let pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await rowOf(pane, `${TREE}src/`)).toMatch(/^ {4}▾ src\/ +4 files {3}$/)
   expect(await rowOf(pane, `${TREE}src/a.ts`)).toMatch(/^✓ M {5}a\.ts +\+86 −3 s1$/)
   expect(await rowOf(pane, `${TREE}src/b.ts`)).toMatch(/^○ A {5}b\.ts +\+12 s2$/)
@@ -3553,7 +4343,7 @@ test('a file row reads progress, git letter, name, line counts, step, and marks,
 
   // In review, a finding on a.ts adds its marks after the step, and the folder rolls it up.
   await reload($, files, { ...task({ extra: builtSteps(1, 2) }, [survivorsMd(impAt('src/a.ts:3'))]), [PLAN]: planMd(2) })
-  pane = await $.ui.mount(ON_TERMINAL)
+  pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await rowOf(pane, `${TREE}src/a.ts`)).toMatch(/^✓ M {5}a\.ts +\+86 −3 s1 {6}✗1$/)
   expect(await rowOf(pane, `${TREE}src/a.ts:3#0`)).toMatch(/✗ :3 Unescaped CSV fields$/)
   expect(await rowOf(pane, `${TREE}src/`)).toMatch(/ 4 files {9}✗1$/)
@@ -3562,7 +4352,7 @@ test('a file row reads progress, git letter, name, line counts, step, and marks,
   // With no plan the progress column is gone.
   const noSteps = rows.map(r => r.split('\t').map((f, i) => (i === 5 ? '-' : f)).join('\t'))
   await reload($, files, task({ status: 'BUILDING' }, [], noSteps))
-  pane = await $.ui.mount(ON_TERMINAL)
+  pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await rowOf(pane, `${TREE}src/a.ts`)).toMatch(/^M {5}a\.ts +\+86 −3 {3}$/)
   expect(await rowOf(pane, `${TREE}src/d.ts`)).toMatch(/^M {5}d\.ts +\+1 −1 {3}$/)
   await pane.unmount()
@@ -3570,7 +4360,7 @@ test('a file row reads progress, git letter, name, line counts, step, and marks,
   // A 3-step plan is built in one go: with no built_steps, its proof-build.md marks every planned file built, and
   // every changed one ✓. The planned-only c.ts stays ○.
   await reload($, files, { ...task({ status: 'BUILDING' }), [PLAN]: planMd(3), '.tasks/export-csv/proof-build.md': PROOF })
-  pane = await $.ui.mount(ON_TERMINAL)
+  pane = await $.ui.mount(filesOf(ON_TERMINAL))
   for (const f of ['src/a.ts', 'src/b.ts', 'img/logo.png']) expect(await rowOf(pane, `${TREE}${f}`)).toMatch(/^✓ /)
   expect(await rowOf(pane, `${TREE}src/c.ts`)).toMatch(/^○ /)
   expect((await pane.find({ type: 'Button', key: `${TREE}src/c.ts` }))?.props.label).toBe('src/c.ts, step 2 built, not changed yet, added')
@@ -3578,7 +4368,7 @@ test('a file row reads progress, git letter, name, line counts, step, and marks,
   await pane.unmount()
   // A 4-step plan is sliced: its steps are built only once built_steps names them.
   await reload($, files, { ...task({ status: 'BUILDING' }), [PLAN]: planMd(4), '.tasks/export-csv/proof-build.md': PROOF })
-  pane = await $.ui.mount(ON_TERMINAL)
+  pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await rowOf(pane, `${TREE}src/a.ts`)).toMatch(/^○ /)
   await pane.unmount()
 })
@@ -3597,7 +4387,7 @@ test('the line-count, step, and mark columns keep their minimum widths and line 
   const files: Record<string, string> = { ...inRounds([survivorsMd(nitAt('src/b.ts:1'))]), [LIST]: filesTsv([fileRow('M', '1', '0', `src/${long}`), fileRow('M', '1', '0', 'src/b.ts')]) }
   world(on, files)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
-  let pane = await $.ui.mount(ON_TERMINAL)
+  let pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await rowOf(pane, `${TREE}src/${long}`)).toMatch(/^M {5}l+…l+\.ts {6}\+1 {11}$/)
   expect(await rowOf(pane, `${TREE}src/b.ts`)).toMatch(/^M {5}b\.ts +\+1 {9}n1$/)
   expect(cols(await rowOf(pane, `${TREE}src/${long}`) ?? '')).toBe(46)
@@ -3609,7 +4399,7 @@ test('the line-count, step, and mark columns keep their minimum widths and line 
     [PLAN]: planMd(12),
     [LIST]: filesTsv([fileRow('M', '12345', '6789', 'deep/w.ts', '12'), fileRow('M', '1', '0', 'top.ts', '1')]),
   })
-  pane = await $.ui.mount(ON_TERMINAL)
+  pane = await $.ui.mount(filesOf(ON_TERMINAL))
   const [folder = '', w = '', top = ''] = await Promise.all([`${TREE}deep/`, `${TREE}deep/w.ts`, `${TREE}top.ts`].map(async k => (await rowOf(pane, k)) ?? ''))
   expect(w).toMatch(/ \+12345 −6789 s12  ✗1  n1$/)
   expect(top).toMatch(/ {11}\+1  s1 {6}n1$/)
@@ -3636,8 +4426,8 @@ test('the tree shows the planned files during Plan and the change so far during 
   }
   world(on, files)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
-  let pane = await $.ui.mount(ON_TERMINAL)
-  expect(await pane.find({ type: 'Text', text: /Plan review, round 1 of 2/ })).toBeDefined()
+  expect(await look($, async p => p.find({ type: 'Text', text: /Plan review, round 1 of 2/ }))).toBeDefined()
+  let pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await pane.find({ type: 'Text', text: /^2 steps · 3 files, 1 new$/ })).toBeDefined()
   expect(await treeKeys(pane)).toEqual([
     `${TREE}.tasks/export-csv/`, `${TREE}.tasks/export-csv/plan.md`, `${TREE}.tasks/export-csv/plan.md:14#0`,
@@ -3652,7 +4442,7 @@ test('the tree shows the planned files during Plan and the change so far during 
   // Build: the change so far against the plan, with no findings.
   const change = [fileRow('M', '40', '2', 'app/report.py', '1'), fileRow('A', '5', '0', 'app/util.py'), fileRow('M', '-', '-', 'README.md', '2'), fileRow('A', '-', '-', 'tests/test_report.py', '2')]
   await reload($, files, { ...inRounds([], { status: 'BUILDING', extra: builtSteps(1) }), [PLAN]: planMd(2), [LIST]: filesTsv(change) })
-  pane = await $.ui.mount(ON_TERMINAL)
+  pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await pane.find({ type: 'Text', text: /^1 of 3 planned files changed · 1 unplanned$/ })).toBeDefined()
   expect(await treeKeys(pane)).toEqual([`${TREE}app/`, `${TREE}app/report.py`, `${TREE}app/util.py`, `${TREE}tests/`, `${TREE}tests/test_report.py`, `${TREE}README.md`])
   expect(await rowOf(pane, `${TREE}app/report.py`)).toMatch(/^✓ M {5}report\.py +\+40 −2 s1$/)
@@ -3663,7 +4453,7 @@ test('the tree shows the planned files during Plan and the change so far during 
 
   // Spec has no tree, even with a list.
   await reload($, files, { ...inRounds([], { status: 'DRAFT-AWAITING-VISUAL-SIGNOFF' }), [PLAN]: planMd(2), [LIST]: filesTsv(change) })
-  pane = await $.ui.mount(ON_TERMINAL)
+  pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await treeKeys(pane)).toEqual([])
   await pane.unmount()
 })
@@ -3675,7 +4465,7 @@ test('during review the tree joins the recorded change with the findings of the 
   const files: Record<string, string> = task([kept])
   world(on, files)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
-  let pane = await $.ui.mount(ON_TERMINAL)
+  let pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await pane.find({ type: 'Text', text: /^the verifier kept these in round 1$/ })).toBeDefined()
   // The finding on a recorded file sits under its row; the one on a file the list doesn't hold still shows.
   expect(await treeKeys(pane)).toEqual([`${TREE}app/`, `${TREE}app/cli.py`, `${TREE}app/cli.py:3#0`, `${TREE}app/report.py`, `${TREE}app/report.py:42#0`, `${TREE}app/util.py`])
@@ -3688,15 +4478,15 @@ test('during review the tree joins the recorded change with the findings of the 
 
   // Before any round has voted, the header is the Build one.
   await reload($, files, task([null]))
-  pane = await $.ui.mount(ON_TERMINAL)
+  pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await pane.find({ type: 'Text', text: /^1 of 1 planned file changed · 1 unplanned$/ })).toBeDefined()
   expect(await treeKeys(pane)).toEqual([`${TREE}app/`, `${TREE}app/report.py`, `${TREE}app/util.py`])
   await pane.unmount()
 
   // HALTED during blind test: the Review tree, under the blind-test rows.
   await reload($, files, task([kept], { status: 'HALTED', extra: `${builtSteps(1)}blind_runs: 1\n` }))
-  pane = await $.ui.mount(ON_TERMINAL)
-  expect(await pane.find({ type: 'Text', text: /Blind test, run 1/ })).toBeDefined()
+  expect(await look($, async p => p.find({ type: 'Text', text: /Blind test, run 1/ }))).toBeDefined()
+  pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await pane.find({ type: 'Text', text: /^the verifier kept these in round 1$/ })).toBeDefined()
   expect(await rowOf(pane, `${TREE}app/report.py`)).toMatch(/^✓ M {5}report\.py +\+40 −2 s1  ✗1 {4}$/)
   await pane.unmount()
@@ -3721,14 +4511,14 @@ test('past 15 files clean folders start folded and folders with problems stay op
   const files: Record<string, string> = task(12)
   world(on, files, '/repo', mtimes)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
-  let pane = await $.ui.mount(ON_TERMINAL)
+  let pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await leads(pane)).toEqual(['▾', '▾', '▾', '▾'])
   expect(await pane.find({ type: 'Box', key: 'export-csv:tree-big' })).toBeUndefined()
   await pane.unmount()
 
   // 16 files: only clean/ starts folded, and the header says why.
   await reload($, files, task(13))
-  pane = await $.ui.mount(ON_TERMINAL)
+  pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await leads(pane)).toEqual(['▾', '▸', '▾', '▾'])
   expect((await pane.find({ type: 'Box', key: 'export-csv:tree-big' }))?.text).toBe('clean folders folded (15+ files)')
   expect(await rowOf(pane, `${TREE}fix/`)).toMatch(/↻1/)
@@ -3738,7 +4528,7 @@ test('past 15 files clean folders start folded and folders with problems stay op
   expect(await pane.find({ type: 'Button', key: `${TREE}clean/f00.ts` })).toBeDefined()
   await pane.unmount()
   await reload($, files, task(13))
-  pane = await $.ui.mount(ON_TERMINAL)
+  pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect((await leads(pane))[1]).toBe('▾')
   expect(await pane.find({ type: 'Button', key: `${TREE}clean/f00.ts` })).toBeDefined()
   await pane.unmount()
@@ -3746,7 +4536,7 @@ test('past 15 files clean folders start folded and folders with problems stay op
   // Recorded in the second round 1 voted, but before its survivors.md: no ↻, and fix/ stays open for its ✗.
   mtimes[SURVIVORS_AT] = RECORDED * 1000 + 500
   await reload($, files, task(13))
-  pane = await $.ui.mount(ON_TERMINAL)
+  pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await rowOf(pane, `${TREE}fix/`)).toMatch(/✗1/)
   expect(await rowOf(pane, `${TREE}fix/`)).not.toMatch(/↻/)
   expect((await leads(pane))[2]).toBe('▾')
@@ -3773,7 +4563,7 @@ test('no file row is wider than the card with every column and icons', { options
   world(on, files, '/repo', { '.tasks/export-csv/review/round-2/survivors.md': VOTED_BEFORE })
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   for (const surface of ['terminal', 'vscode'] as const) {
-    const pane = await $.ui.mount({ ...PANE, surface })
+    const pane = await $.ui.mount(filesOf({ ...PANE, surface }))
     const buttons = await treeButtons(pane)
     const boxes = (await pane.findAll({ type: 'Box' })).filter(b => /:tree-(header|big|key-\d+)$/.test(b.key ?? ''))
     expect(buttons.some(b => PUA.test(b.text))).toBe(surface === 'terminal')
@@ -3809,20 +4599,20 @@ test('the dashboard reads files.tsv from .tasks only, and a missing or malformed
     return { value: { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
-  let pane = await $.ui.mount(ON_TERMINAL)
+  let pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await rowOf(pane, `${TREE}src/b.ts`)).toMatch(/^✓ A {5}b\.ts +\+5 s1 {8}$/)
   expect(await rowOf(pane, `${TREE}src/a.ts`)).toMatch(/^✓ M /)
-  expect(await footprintOf(pane)).toBe('2 files · +7 −1 · 1 nit')
   await pane.unmount()
+  expect(await look($, footprintOf)).toBe('2 files · +7 −1 · 1 nit')
 
   // Missing, a bad header, or a row with 3 fields: no file rows, no footprint, and bundle 13's findings tree.
   for (const list of [null, good.replace('# quorum-files 1 ', '# quorum-files 2 '), `${good}M\t1\tsrc/c.ts\n`]) {
     await reload($, files, task(list))
-    pane = await $.ui.mount(ON_TERMINAL)
+    pane = await $.ui.mount(filesOf(ON_TERMINAL))
     expect(await pane.find({ type: 'Button', key: `${TREE}src/b.ts` })).toBeUndefined()
     expect(await rowOf(pane, `${TREE}src/a.ts`)).toMatch(/^ +a\.ts +n1$/)
-    expect(await footprintOf(pane)).toBeUndefined()
     await pane.unmount()
+    expect(await look($, footprintOf)).toBeUndefined()
   }
   // Every read is under .tasks/ or git's own files, the list was one of them, and no git ran.
   expect(seen.reads).toContain('/repo/.tasks/export-csv/files.tsv')
@@ -3836,16 +4626,16 @@ test('after the review converges the files fold to one row that a press opens', 
   world(on, files)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   // Every stage is done: the Files row, folded, after the done text; no file rows.
-  let pane = await $.ui.mount(ON_TERMINAL)
-  expect(await pane.find({ type: 'Text', text: /^Every stage is done/ })).toBeDefined()
+  expect(await look($, async p => p.find({ type: 'Text', text: /^Every stage is done/ }))).toBeDefined()
+  let pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await rowOf(pane, FILES_ROW)).toBe('▸ Files  3 files · +99 −4 · 1 nit')
   expect(await treeKeys(pane)).toEqual([])
   await pane.unmount()
 
   // CONVERGED: the Files row replaces the Review tree, under the round's rows.
   await reload($, files, task('CONVERGED'))
-  pane = await $.ui.mount(ON_TERMINAL)
-  expect(await pane.find({ type: 'Text', text: /^✓ Verifier vote\s+kept n1 → converges$/ })).toBeDefined()
+  expect(await look($, async p => p.find({ type: 'Text', text: /^✓ Verifier vote\s+kept n1 → converges$/ }))).toBeDefined()
+  pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await rowOf(pane, FILES_ROW)).toBe('▸ Files  3 files · +99 −4 · 1 nit')
   expect(await treeKeys(pane)).toEqual([])
   expect(await pane.find({ type: 'Text', text: /^the verifier kept/ })).toBeUndefined()
@@ -3853,8 +4643,8 @@ test('after the review converges the files fold to one row that a press opens', 
 
   // BLIND-TEST, after the blind run's rows: a press opens the Review tree, and the choice survives a refresh.
   await reload($, files, task('BLIND-TEST', 'blind_runs: 1\n'))
-  pane = await $.ui.mount(ON_TERMINAL)
-  expect(await pane.find({ type: 'Text', text: /Blind test, run 1/ })).toBeDefined()
+  expect(await look($, async p => p.find({ type: 'Text', text: /Blind test, run 1/ }))).toBeDefined()
+  pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await rowOf(pane, FILES_ROW)).toBe('▸ Files  3 files · +99 −4 · 1 nit')
   expect(await treeKeys(pane)).toEqual([])
   await pane.press({ key: FILES_ROW })
@@ -3863,7 +4653,7 @@ test('after the review converges the files fold to one row that a press opens', 
   expect(await treeKeys(pane)).toEqual([`${TREE}src/`, `${TREE}src/a.ts`, `${TREE}src/a.ts:1#0`, `${TREE}src/b.ts`, `${TREE}src/d.ts`])
   await pane.unmount()
   await reload($, files, task('BLIND-TEST', 'blind_runs: 1\n'))
-  pane = await $.ui.mount(ON_TERMINAL)
+  pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await rowOf(pane, FILES_ROW)).toMatch(/^▾ Files/)
   expect(await treeKeys(pane)).toContain(`${TREE}src/a.ts`)
   await pane.press({ key: FILES_ROW })
@@ -3872,14 +4662,14 @@ test('after the review converges the files fold to one row that a press opens', 
 
   // HALTED: the full tree, and no Files row.
   await reload($, files, task('HALTED'))
-  pane = await $.ui.mount(ON_TERMINAL)
+  pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await pane.find({ type: 'Button', key: FILES_ROW })).toBeUndefined()
   expect(await treeKeys(pane)).toContain(`${TREE}src/a.ts:1#0`)
   await pane.unmount()
 
   // Spec: no tree, and no Files row.
   await reload($, files, task('DRAFT-AWAITING-VISUAL-SIGNOFF'))
-  pane = await $.ui.mount(ON_TERMINAL)
+  pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await pane.find({ type: 'Button', key: FILES_ROW })).toBeUndefined()
   expect(await treeKeys(pane)).toEqual([])
   await pane.unmount()
@@ -3890,15 +4680,15 @@ test('file tree edge cases: an empty list, only planned files, a deleted file wi
   const files: Record<string, string> = { ...inRounds([], { status: 'BUILDING' }), [LIST]: filesTsv([]) }
   world(on, files)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
-  let pane = await $.ui.mount(ON_TERMINAL)
+  let pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await treeKeys(pane)).toEqual([])
-  expect(await footprintOf(pane)).toBe('0 files · not reviewed yet')
   await pane.unmount()
+  expect(await look($, footprintOf)).toBe('0 files · not reviewed yet')
   await reload($, files, { ...inRounds([], { status: 'BUILDING' }), [LIST]: filesTsv([], { base: '-' }) })
-  pane = await $.ui.mount(ON_TERMINAL)
+  pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await treeKeys(pane)).toEqual([])
-  expect(await footprintOf(pane)).toBeUndefined()
   await pane.unmount()
+  expect(await look($, footprintOf)).toBeUndefined()
 
   // Only planned files, before any change: every row ○, its letter dim, and no counts.
   await reload($, files, {
@@ -3906,13 +4696,13 @@ test('file tree edge cases: an empty list, only planned files, a deleted file wi
     [PLAN]: planMd(2),
     [LIST]: filesTsv([fileRow('M', '-', '-', 'app/report.py', '1'), fileRow('A', '-', '-', 'app/new.py', '2')]),
   })
-  pane = await $.ui.mount(ON_TERMINAL)
+  pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await rowOf(pane, `${TREE}app/report.py`)).toMatch(/^○ M {5}report\.py +s1$/)
   expect(await rowOf(pane, `${TREE}app/new.py`)).toMatch(/^○ A {5}new\.py +s2$/)
   expect((await partOf(pane, `${TREE}app/report.py`, 'M'))?.props?.dimColor).toBe(true)
   expect((await partOf(pane, `${TREE}app/new.py`, 'A'))?.props?.dimColor).toBe(true)
-  expect(await footprintOf(pane)).toBe('0 files · not reviewed yet')
   await pane.unmount()
+  expect(await look($, footprintOf)).toBe('0 files · not reviewed yet')
 
   // A deleted file with a finding: D with its removed count, and the finding under it.
   await reload($, files, {
@@ -3920,7 +4710,7 @@ test('file tree edge cases: an empty list, only planned files, a deleted file wi
     [PLAN]: planMd(1),
     [LIST]: filesTsv([fileRow('D', '0', '5', 'app/gone.py', '1')]),
   })
-  pane = await $.ui.mount(ON_TERMINAL)
+  pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await treeKeys(pane)).toEqual([`${TREE}app/`, `${TREE}app/gone.py`, `${TREE}app/gone.py:4#0`])
   expect(await rowOf(pane, `${TREE}app/gone.py`)).toMatch(/^✓ D {5}gone\.py +−5 s1 {6}✗1$/)
   expect(await rowOf(pane, `${TREE}app/gone.py:4#0`)).toMatch(/✗ :4 Unescaped CSV fields$/)
@@ -3928,10 +4718,10 @@ test('file tree edge cases: an empty list, only planned files, a deleted file wi
 
   // A path with a space and unicode renders as written.
   await reload($, files, { ...inRounds([], { status: 'BUILDING', extra: builtSteps(1) }), [PLAN]: planMd(1), [LIST]: filesTsv([fileRow('A', '3', '0', 'docs/café notes.md', '1')]) })
-  pane = await $.ui.mount(ON_TERMINAL)
+  pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await rowOf(pane, `${TREE}docs/café notes.md`)).toMatch(/^✓ A {5}café notes\.md +\+3 s1$/)
-  expect(await footprintOf(pane)).toBe('1 file · +3 · not reviewed yet')
   await pane.unmount()
+  expect(await look($, footprintOf)).toBe('1 file · +3 · not reviewed yet')
 })
 
 test('a kept important finding whose file changed since the round shows as awaiting re-review', async ($, on) => {
@@ -3958,77 +4748,83 @@ test('a kept important finding whose file changed since the round shows as await
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
 
   // Round 1's fix changed a.ts after the vote: ↻, in the finding row, the key, the labels, and the voter's verdict.
-  let pane = await $.ui.mount(ON_TERMINAL)
+  let pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await rowOf(pane, `${TREE}src/a.ts:3#0`)).toMatch(/^\s*↻ :3 Unescaped CSV fields$/)
   expect(await rowOf(pane, `${TREE}src/a.ts`)).toMatch(/ s1 {6}↻1$/)
   expect((await pane.find({ type: 'Box', key: 'export-csv:tree-key-0' }))?.text).toBe('key: ↻ awaiting re-review')
   expect(await label(pane, `${TREE}src/a.ts`)).toContain('1 awaiting re-review')
   expect(await label(pane, `${TREE}src/`)).toContain('1 awaiting re-review')
   expect(await label(pane, `${TREE}src/a.ts:3#0`)).toContain('awaiting re-review')
-  expect(await voter(pane)).toMatch(/^↻ Verifier vote\s+kept ↻1 → re-review$/)
   expect((await pane.find({ type: 'Text', text: /^↻1$/ }))?.props.color).toBe('warning')
-  // During round 1's fix, the reviewer that raised it says so, with the • glyph.
-  expect(await logic(pane)).toMatch(/^• Logic & edge cases\s+↻1 found ✗1$/)
-  // The footprint counts it as awaiting re-review too, not as important.
-  expect(await footprintOf(pane)).toBe('2 files · +5 −1 · 1 awaiting re-review')
-  expect((await pane.find({ type: 'Text', text: /^1 awaiting re-review$/ }))?.props.color).toBe('warning')
   await pane.unmount()
+  let quorum = await $.ui.mount(ON_TERMINAL)
+  expect(await voter(quorum)).toMatch(/^↻ Verifier vote\s+kept ↻1 → re-review$/)
+  expect((await quorum.find({ type: 'Text', text: /^↻1$/ }))?.props.color).toBe('warning')
+  // During round 1's fix, the reviewer that raised it says so, with the • glyph.
+  expect(await logic(quorum)).toMatch(/^• Logic & edge cases\s+↻1 found ✗1$/)
+  // The footprint counts it as awaiting re-review too, not as important.
+  expect(await footprintOf(quorum)).toBe('2 files · +5 −1 · 1 awaiting re-review')
+  expect((await quorum.find({ type: 'Text', text: /^1 awaiting re-review$/ }))?.props.color).toBe('warning')
+  await quorum.unmount()
 
   // So does the folded Files row from Blind test on.
   await reload($, files, task([kept], '1', 'CONVERGED'))
-  pane = await $.ui.mount(ON_TERMINAL)
+  pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await label(pane, FILES_ROW)).toBe('Files, 2 files, 5 lines added, 1 removed, 1 awaiting re-review, folded')
   await pane.unmount()
 
   // Round 2 starts reviewing with no vote yet: the voter row keeps round 1's verdict, labelled, and the reviewer
   // rows are round 2's own.
   await reload($, files, task([kept, null], '1'))
-  pane = await $.ui.mount(ON_TERMINAL)
-  expect(await voter(pane)).toMatch(/^↻ Verifier vote\s+round 1: kept ↻1 → re-review$/)
-  expect(await logic(pane)).toMatch(/^✓ Logic & edge cases\s+clean$/)
-  await pane.unmount()
+  quorum = await $.ui.mount(ON_TERMINAL)
+  expect(await voter(quorum)).toMatch(/^↻ Verifier vote\s+round 1: kept ↻1 → re-review$/)
+  expect(await logic(quorum)).toMatch(/^✓ Logic & edge cases\s+clean$/)
+  await quorum.unmount()
 
   // FIX 0: the fix didn't touch a.ts, so it's ✗ and a fix round; in round 2 with no vote, the voter waits.
   await reload($, files, task([kept], '0'))
-  pane = await $.ui.mount(ON_TERMINAL)
+  pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await rowOf(pane, `${TREE}src/a.ts:3#0`)).toMatch(/^\s*✗ :3 /)
-  expect(await voter(pane)).toMatch(/^✗ Verifier vote\s+kept ✗1 → fix round$/)
-  expect(await logic(pane)).toMatch(/^✗ Logic & edge cases\s+✗1$/)
-  expect(await footprintOf(pane)).toBe('2 files · +5 −1 · 1 important')
   expect(await pane.find({ type: 'Text', text: /awaiting re-review/ })).toBeUndefined()
   await pane.unmount()
+  quorum = await $.ui.mount(ON_TERMINAL)
+  expect(await voter(quorum)).toMatch(/^✗ Verifier vote\s+kept ✗1 → fix round$/)
+  expect(await logic(quorum)).toMatch(/^✗ Logic & edge cases\s+✗1$/)
+  expect(await footprintOf(quorum)).toBe('2 files · +5 −1 · 1 important')
+  expect(await quorum.find({ type: 'Text', text: /awaiting re-review/ })).toBeUndefined()
+  await quorum.unmount()
   await reload($, files, task([kept, null], '0'))
-  pane = await $.ui.mount(ON_TERMINAL)
-  expect(await voter(pane)).toMatch(/^○ Verifier vote\s+waiting$/)
-  await pane.unmount()
+  quorum = await $.ui.mount(ON_TERMINAL)
+  expect(await voter(quorum)).toMatch(/^○ Verifier vote\s+waiting$/)
+  await quorum.unmount()
 
   // Recorded in the second round 1 voted, but before its survivors.md was written: no ↻ (a gate that compares
   // seconds with milliseconds would say there is).
   mtimes[R1] = RECORDED * 1000 + 500
   await reload($, files, task([kept], '1'))
-  pane = await $.ui.mount(ON_TERMINAL)
+  pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await rowOf(pane, `${TREE}src/a.ts:3#0`)).toMatch(/^\s*✗ :3 /)
-  expect(await voter(pane)).toMatch(/^✗ Verifier vote\s+kept ✗1 → fix round$/)
   await pane.unmount()
+  expect(await look($, voter)).toMatch(/^✗ Verifier vote\s+kept ✗1 → fix round$/)
 
   // Round 2 kept the IMPORTANT again after the list was recorded: ✗ and a fix round, though FIX is 1.
   mtimes[R1] = VOTED_BEFORE
   mtimes[R2] = RECORDED * 1000 + 5000
   await reload($, files, task([kept, kept], '1'))
-  pane = await $.ui.mount(ON_TERMINAL)
+  pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await rowOf(pane, `${TREE}src/a.ts:3#0`)).toMatch(/^\s*✗ :3 /)
-  expect(await voter(pane)).toMatch(/^✗ Verifier vote\s+kept ✗1 → fix round$/)
   await pane.unmount()
+  expect(await look($, voter)).toMatch(/^✗ Verifier vote\s+kept ✗1 → fix round$/)
 
   // One fixed (✓, round 1's :9) and one awaiting re-review (↻, round 2's :3) on the same file.
   mtimes[R2] = VOTED_BEFORE
   await reload($, files, task([survivorsMd(impAt('src/a.ts:3'), impAt('src/a.ts:9', 'Wrong env var')), kept], '1'))
-  pane = await $.ui.mount(ON_TERMINAL)
+  pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await rowOf(pane, `${TREE}src/a.ts`)).toMatch(/↻1  ✓1$/)
   expect(await label(pane, `${TREE}src/a.ts`)).toContain('1 awaiting re-review, 1 fixed')
   expect((await pane.find({ type: 'Box', key: 'export-csv:tree-key-0' }))?.text).toBe('key: ↻ awaiting re-review  ✓ fixed this run')
-  expect(await voter(pane)).toMatch(/^↻ Verifier vote\s+kept ↻1 → re-review$/)
   await pane.unmount()
+  expect(await look($, voter)).toMatch(/^↻ Verifier vote\s+kept ↻1 → re-review$/)
 })
 
 // ---- Security findings in the tree
@@ -4051,7 +4847,7 @@ test('a security finding shows its word, a ! on the counts above it, and the key
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
 
   // The finding row: `security` in error before its title, and its kind in the label.
-  let pane = await $.ui.mount(ON_TERMINAL)
+  let pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await rowOf(pane, `${TREE}app/report.py:44#0`)).toMatch(/✗ :44 security CSV formula injection$/)
   expect((await partsAt(pane, `${TREE}app/report.py:44#0`)).find(p => p.text === 'security ')?.props.color).toBe('error')
   expect(await labelAt(pane, `${TREE}app/report.py:44#0`)).toContain('CSV formula injection, security: injection')
@@ -4072,7 +4868,7 @@ test('a security finding shows its word, a ! on the counts above it, and the key
     [LIST]: filesTsv([fileRow('M', '4', '1', 'app/report.py', '1', '1')], { since: 'def456' }),
   }
   await reload($, files, awaiting)
-  pane = await $.ui.mount(ON_TERMINAL)
+  pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await rowOf(pane, `${TREE}app/report.py`)).toMatch(/ ↻2!$/)
   expect(await rowOf(pane, `${TREE}app/`)).toMatch(/ ↻2!$/)
   expect(await labelAt(pane, `${TREE}app/report.py`)).toContain('2 awaiting re-review, 1 of them security')
@@ -4082,20 +4878,20 @@ test('a security finding shows its word, a ! on the counts above it, and the key
   // Without the Security: line, no ! and no word, and the key has no `! security`.
   const plain = survivorsMd(impAt('app/report.py:42'), impAt('app/report.py:44', 'CSV formula injection'))
   await reload($, files, inRounds([plain]))
-  pane = await $.ui.mount(ON_TERMINAL)
+  pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect((await allRows(pane)).some(t => t.includes('!') || t.includes('security'))).toBe(false)
   expect(await treeKeyLine(pane)).toBe('key: ✗ important')
   await pane.unmount()
 
   // A Unicode kind is read verbatim into the label.
   await reload($, files, inRounds([survivorsMd(secAt('app/report.py:44', 'CSV formula injection', 'injection — “quoted”'))]))
-  pane = await $.ui.mount(ON_TERMINAL)
+  pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await labelAt(pane, `${TREE}app/report.py:44#0`)).toContain('security: injection — “quoted”')
   await pane.unmount()
 
   // A NIT with a Security: line shows the word, but only IMPORTANT counts get a !, so no key entry either.
   await reload($, files, inRounds([survivorsMd(`${nitAt('app/report.py:7')}\nSecurity: injection`)]))
-  pane = await $.ui.mount(ON_TERMINAL)
+  pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await rowOf(pane, `${TREE}app/report.py:7#0`)).toMatch(/n :7 security Naming$/)
   expect(await rowOf(pane, `${TREE}app/report.py`)).not.toContain('!')
   expect(await rowOf(pane, `${TREE}app/`)).not.toContain('!')
@@ -4104,7 +4900,7 @@ test('a security finding shows its word, a ! on the counts above it, and the key
 
   // An IMPORTANT with no file:line goes under `other`, with the word and `✗1!`.
   await reload($, files, inRounds([survivorsMd('[IMPORTANT] Pattern Category: No auth\nSecurity: auth bypass')]))
-  pane = await $.ui.mount(ON_TERMINAL)
+  pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await rowOf(pane, `${TREE}:other`)).toMatch(/other +✗1!$/)
   expect(await rowOf(pane, `${TREE}:other:#0`)).toMatch(/✗ \(no location\) security No auth$/)
   expect(await labelAt(pane, `${TREE}:other:#0`)).toContain('with no location: No auth, security: auth bypass')
@@ -4112,7 +4908,7 @@ test('a security finding shows its word, a ! on the counts above it, and the key
 
   // A Security: line after a blank line and a prose line belongs to no finding.
   await reload($, files, inRounds([survivorsMd(`${impAt('app/report.py:44', 'CSV formula injection')}\n\nThe export is fine otherwise.\nSecurity: injection`)]))
-  pane = await $.ui.mount(ON_TERMINAL)
+  pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect((await allRows(pane)).some(t => t.includes('!') || t.includes('security'))).toBe(false)
   await pane.unmount()
 
@@ -4128,7 +4924,7 @@ test('a fixed or dropped security finding keeps its word muted and adds no !', a
   const files = inRounds([survivorsMd(impAt('app/report.py:42'), secAt('app/report.py:44', 'CSV formula injection')), survivorsMd(impAt('app/report.py:42'))])
   world(on, files)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
-  let pane = await $.ui.mount(ON_TERMINAL)
+  let pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await rowOf(pane, `${TREE}app/report.py:44#0`)).toMatch(/✓ :44 security round 1 → fixed by round/)
   const fixed = (await partsAt(pane, `${TREE}app/report.py:44#0`)).find(p => p.text === 'security ')
   expect(fixed?.props.dimColor).toBe(true)
@@ -4142,7 +4938,7 @@ test('a fixed or dropped security finding keeps its word muted and adds no !', a
   // Dropped on dispute in round 1: dim throughout, the word included, and no !.
   const drop = { 1: 'DROP [IMPORTANT] app/x.py:3 — (b) handled by the caller\n' }
   await reload($, files, inRounds([survivorsMd(secAt('app/x.py:3', 'SQL injection')), survivorsMd(nitAt('lib/z.py:5'))], { disputes: drop }))
-  pane = await $.ui.mount(ON_TERMINAL)
+  pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await rowOf(pane, `${TREE}app/x.py:3#0`)).toMatch(/^ {6}· :3 security dropped on dispute in/)
   const parts = await partsAt(pane, `${TREE}app/x.py:3#0`)
   expect(parts.find(p => p.text === 'security ')?.props.dimColor).toBe(true)
@@ -4158,7 +4954,7 @@ test('the security marks fit at 50 columns and line up', { options: { file_icons
   world(on, files)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   const check = async () => {
-    const pane = await $.ui.mount(ON_TERMINAL)
+    const pane = await $.ui.mount(filesOf(ON_TERMINAL))
     for (const t of await allRows(pane)) expect(cols(t)).toBeLessThanOrEqual(46)
     const a = [...(await rowOf(pane, `${TREE}app/export/report.py`) ?? '')]
     const b = [...(await rowOf(pane, `${TREE}lib/util.py`) ?? '')]
@@ -4196,7 +4992,7 @@ test('the review card shows security findings the same way', async ($, on) => {
 test('a plan-review security finding shows under the task folder', async ($, on) => {
   world(on, inRounds([survivorsMd('[IMPORTANT] .tasks/export-csv/plan.md:12 — Pattern Category: Auth bypass\nSecurity: auth bypass')], { dir: 'plan-review' }))
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
-  const pane = await $.ui.mount(ON_TERMINAL)
+  const pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await rowOf(pane, `${TREE}.tasks/export-csv/`)).toMatch(/ ✗1!$/)
   expect(await rowOf(pane, `${TREE}.tasks/export-csv/plan.md`)).toMatch(/ ✗1!$/)
   expect(await rowOf(pane, `${TREE}.tasks/export-csv/plan.md:12#0`)).toMatch(/✗ :12 security Auth bypass$/)
@@ -4283,7 +5079,7 @@ test('file rows and the files row are labelled in words and the key names the le
   world(on, files)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   const label = async (pane: Drawn, key: string) => (await pane.find({ type: 'Button', key }))?.props.label as string | undefined
-  let pane = await $.ui.mount(ON_TERMINAL)
+  let pane = await $.ui.mount(filesOf(ON_TERMINAL))
   const a = await label(pane, `${TREE}src/a.ts`) ?? ''
   for (const w of ['step 1 built', 'modified', '86 lines added, 3 removed', '1 nit']) expect(a).toContain(w)
   expect(await label(pane, `${TREE}b.ts`)).toContain('renamed from old.ts')
@@ -4297,7 +5093,7 @@ test('file rows and the files row are labelled in words and the key names the le
 
   // The folded Files row spells out its footprint and its state.
   await reload($, files, task('CONVERGED'))
-  pane = await $.ui.mount(ON_TERMINAL)
+  pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await label(pane, FILES_ROW)).toBe('Files, 3 files, 99 lines added, 4 removed, 1 nit, folded')
   await pane.press({ key: FILES_ROW })
   expect(await label(pane, FILES_ROW)).toBe('Files, 3 files, 99 lines added, 4 removed, 1 nit, open')
@@ -4315,12 +5111,12 @@ test('every file row and the files row is a button a key press reaches', async (
     expect((before?.props.label as string).trim()).not.toBe('')
     await pane.press({ key })
   }
-  let pane = await $.ui.mount(ON_TERMINAL)
+  let pane = await $.ui.mount(filesOf(ON_TERMINAL))
   // A clean file row, a file row with a finding, and a folder row.
   for (const key of [`${TREE}src/b.ts`, `${TREE}src/a.ts`, `${TREE}src/`]) await reach(pane, key)
   await pane.unmount()
   await reload($, files, task('CONVERGED'))
-  pane = await $.ui.mount(ON_TERMINAL)
+  pane = await $.ui.mount(filesOf(ON_TERMINAL))
   await reach(pane, FILES_ROW)
   // Open, it shows the tree (src/ as the press above left it, folded).
   expect(await treeKeys(pane)).toEqual([`${TREE}src/`])
@@ -4355,6 +5151,11 @@ const STEP = 'export-csv:step:'
 const stepRow = async (pane: Drawn, n: number) => (await pane.find({ key: `${STEP}${n}` }))?.text
 const stepLabel = async (pane: Drawn, n: number) => ((await pane.find({ key: `${STEP}${n}` }))?.props?.label as string | undefined) ?? ''
 const texts = async (pane: Drawn) => (await pane.findAll({ type: 'Text' })).map(x => x.text)
+// A pane's texts but its keys line's, the Text in each `tab-keys-<n>` Box.
+const textsUnderKeys = async (pane: Drawn) => {
+  const keys = new Set((await pane.findAll({ type: 'Box' })).filter(b => (b.key ?? '').startsWith('tab-keys-')).map(b => b.text))
+  return (await texts(pane)).filter(x => !keys.has(x))
+}
 
 test('during Plan the Now card lists the steps with their files and requirements above the tree', async ($, on) => {
   const planning = (rounds: string[], extra: Record<string, string> = {}) =>
@@ -4364,7 +5165,7 @@ test('during Plan the Now card lists the steps with their files and requirements
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
 
   // Round 1: directly under the Now title and before the reviewer rows, a row per step and the hint; the tree's
-  // header follows the voter row, so it doesn't read as the steps' header.
+  // header heads the Files pane, so it doesn't read as the steps' header.
   let pane = await $.ui.mount(ON_TERMINAL)
   expect(await stepRow(pane, 1)).toMatch(/^○ 1 Read the rows +1 file · req 1, 2$/)
   expect(await stepRow(pane, 2)).toMatch(/^○ 2 Quote commas +2 files · req 2 {3}$/)
@@ -4373,21 +5174,20 @@ test('during Plan the Now card lists the steps with their files and requirements
   let all = await texts(pane)
   const title = all.findIndex(x => x.startsWith('Now · '))
   const header = all.indexOf('Plan steps')
-  const hint = all.indexOf('press a step to highlight its files')
+  const hint = all.findIndex(x => x.startsWith('press a step to light its files'))
   const replied = all.findIndex(x => / replied$/.test(x))
   const voter = all.findIndex(x => /Verifier vote/.test(x))
-  const tree = all.indexOf('3 steps · 3 files, 1 new')
   expect(title).toBeGreaterThan(-1)
   expect(all.slice(title + 1, header).every(x => all[title]?.includes(x))).toBe(true)
   expect(header).toBeGreaterThan(title)
-  expect(hint).toBe(header + 1)
+  // Plan, which the session start opened, is up: its tab hint sits between the header and the steps hint.
+  expect(all.slice(header + 1, hint).join(' ')).toBe(PLAN_TAB_HINT)
   expect(all.findIndex(x => /^○ 1 Read the rows/.test(x))).toBeGreaterThan(hint)
   expect(replied).toBeGreaterThan(all.findIndex(x => /^○ 3 Docs/.test(x)))
   expect(voter).toBeGreaterThan(replied)
-  // The tree's header is the first row after the voter row's own texts.
-  expect(tree).toBeGreaterThan(voter)
-  expect(all.slice(voter + 1, tree).every(x => all[voter]?.includes(x))).toBe(true)
   await pane.unmount()
+  // The tree's header is the Files pane's first row under its keys line.
+  expect((await lookFiles($, textsUnderKeys))[0]).toBe('3 steps · 3 files, 1 new')
 
   // Before the first round: directly under the Now title, with no hint.
   await reload($, files, planning([], { [LIST]: filesTsv(STEPS_FILES, { base: '-' }) }))
@@ -4397,7 +5197,7 @@ test('during Plan the Now card lists the steps with their files and requirements
   expect(now).toBeGreaterThan(-1)
   expect(all.slice(now + 1, all.indexOf('Plan steps')).every(x => all[now]?.includes(x))).toBe(true)
   expect(all.indexOf('Plan steps')).toBeGreaterThan(now)
-  expect(await pane.find({ type: 'Text', text: 'press a step to highlight its files' })).toBeUndefined()
+  expect(await hintOf(pane)).toBe('')
   expect(await stepRow(pane, 1)).toMatch(/^○ 1 Read the rows +1 file · req 1, 2$/)
   await pane.unmount()
 
@@ -4437,9 +5237,9 @@ test('a plan finding is counted on the step whose lines include it', async ($, o
   expect(await stepLabel(pane, 2)).toMatch(/^step 2, Quote commas, .*, 1 important$/)
   expect(await stepLabel(pane, 3)).toMatch(/^step 3, Docs, /)
   expect(await stepLabel(pane, 3)).not.toMatch(/important|nit|awaiting|pre-existing/)
-  // Every finding still shows under plan.md in the tree.
-  for (const line of [2, 6, 8, 10]) expect(await rowOf(pane, `${TREE}.tasks/export-csv/plan.md:${line}#0`)).toBeDefined()
   await pane.unmount()
+  // Every finding still shows under plan.md in the tree.
+  for (const line of [2, 6, 8, 10]) expect(await lookFiles($, async p => rowOf(p, `${TREE}.tasks/export-csv/plan.md:${line}#0`))).toBeDefined()
 
   // Both ends of step 2's span count, and the lines just outside it don't.
   const step2 = parsePlanSteps(STEPS_PLAN)[1]
@@ -4570,26 +5370,25 @@ test('from review on the steps fold to one row that a press opens', async ($, on
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   const buttonKeys = async (pane: Drawn) => (await pane.findAll({ type: 'Button' })).map(b => b.key ?? '')
 
-  // IN_REVIEW: one folded Button row, after the voter row and directly above the tree; no step rows.
+  // IN_REVIEW: one folded Button row, after the voter row; no step rows. The tree heads the Files pane.
   let pane = await $.ui.mount(ON_TERMINAL)
   expect(await rowOf(pane, STEPS_FOLD)).toBe('▸ Plan steps  2 of 3 built')
   expect((await pane.find({ type: 'Button', key: STEPS_FOLD }))?.props.label).toBe('Plan steps, 2 of 3 steps built, folded')
   expect(await foldCount(pane, '2 of 3 built')).not.toBe('success')
   for (const n of [1, 2, 3]) expect(await stepRow(pane, n)).toBeUndefined()
-  let keys = await buttonKeys(pane)
-  expect(keys[keys.indexOf(STEPS_FOLD) + 1]).toBe((await treeKeys(pane))[0])
   const all = await texts(pane)
   const fold = all.indexOf('▸ Plan steps  2 of 3 built')
   expect(fold).toBeGreaterThan(all.findIndex(x => /Verifier vote/.test(x)))
-  const after = all.slice(fold + 1).filter(x => !['▸ ', 'Plan steps', '  ', '2 of 3 built'].includes(x))
-  expect(after[0]).toBe('the verifier kept these in round 1')
-  expect(await pane.find({ type: 'Text', text: 'press a step to highlight its files' })).toBeUndefined()
+  expect(await hintOf(pane)).toBe('')
+  const tree = await lookFiles($, async p => ({ keys: await buttonKeys(p), treeKeys: await treeKeys(p), all: await textsUnderKeys(p) }))
+  expect(tree.keys[0]).toBe(tree.treeKeys[0])
+  expect(tree.all[0]).toBe('the verifier kept these in round 1')
 
   // A press opens the list: the hint, then each step with its built mark.
   await pane.press({ key: STEPS_FOLD })
   expect(await rowOf(pane, STEPS_FOLD)).toBe('▾ Plan steps  2 of 3 built')
   expect((await pane.find({ type: 'Button', key: STEPS_FOLD }))?.props.label).toBe('Plan steps, 2 of 3 steps built, open')
-  expect(await pane.find({ type: 'Text', text: 'press a step to highlight its files' })).toBeDefined()
+  expect(await hintOf(pane)).toBe('press a step to light its files in the Files tab')
   expect(await stepRow(pane, 1)).toMatch(/^✓ 1 Read the rows +1 file · req 1, 2$/)
   expect(await stepRow(pane, 2)).toMatch(/^✓ 2 Quote commas +2 files · req 2 +$/)
   expect(await stepRow(pane, 3)).toMatch(/^○ 3 Docs +1 file +$/)
@@ -4604,14 +5403,13 @@ test('from review on the steps fold to one row that a press opens', async ($, on
   expect(await stepRow(pane, 1)).toBeUndefined()
   await pane.unmount()
 
-  // AWAITING-HUMAN: directly above the folded Files row.
+  // AWAITING-HUMAN: folded, and the folded Files row heads the Files pane.
   await reload($, files, task('AWAITING-HUMAN'))
   pane = await $.ui.mount(ON_TERMINAL)
   expect(await rowOf(pane, STEPS_FOLD)).toBe('▸ Plan steps  2 of 3 built')
-  keys = await buttonKeys(pane)
-  expect(keys[keys.indexOf(STEPS_FOLD) + 1]).toBe(FILES_ROW)
   for (const n of [1, 2, 3]) expect(await stepRow(pane, n)).toBeUndefined()
   await pane.unmount()
+  expect((await lookFiles($, buttonKeys))[0]).toBe(FILES_ROW)
 
   // inBothReviews keeps a plan-review IMPORTANT at plan.md:14, inside step 2, and a builder runs: opened, the
   // rows show only built and not-yet marks, with no findings.
@@ -4668,73 +5466,89 @@ test('pressing a step highlights its files and opens their folders, and a second
   // In the tree's order: b/deep/ before b/'s own files.
   const STEP2 = [`${TREE}b/deep/y.ts`, `${TREE}b/x.ts`]
   const indexOf = async (pane: Drawn, key: string) => (await treeKeys(pane)).indexOf(key)
+  // A step press stays on the Quorum pane; the tree is read from the Files pane, mounted after it.
   let pane = await $.ui.mount(ON_TERMINAL)
+  let tree = await $.ui.mount(filesOf(ON_TERMINAL))
+  const remount = async () => {
+    await tree.unmount()
+    tree = await $.ui.mount(filesOf(ON_TERMINAL))
+  }
   expect(await pane.find({ type: 'Button', key: `${STEP}2` })).toBeDefined()
-  expect(await rowOf(pane, B)).toMatch(/▸ b\//)
-  for (const key of STEP2) expect(await pane.find({ type: 'Button', key })).toBeUndefined()
-  const before = await indexOf(pane, B)
+  expect(await rowOf(tree, B)).toMatch(/▸ b\//)
+  for (const key of STEP2) expect(await tree.find({ type: 'Button', key })).toBeUndefined()
+  const before = await indexOf(tree, B)
   expect(before).toBeGreaterThan(-1)
   const stepBefore = (await stepRow(pane, 2)) ?? ''
   expect(stepBefore).toMatch(/^○ 2 Two /)
 
   // Step 2: its files are lit, and the folders above them are held open, in place.
   await pane.press({ key: `${STEP}2` })
+  await remount()
   // The step's own row is marked as its files are, in place: a `▎` in the space before its bold title.
   expect(await stepRow(pane, 2)).toBe(stepBefore.replace('2 Two', '2▎Two'))
   expect((await partOf(pane, `${STEP}2`, 'Two'))?.props?.bold).toBe(true)
   for (const n of [1, 3, 4]) expect(await stepRow(pane, n)).not.toContain('▎')
-  expect(await rowOf(pane, B)).toMatch(/▾ b\//)
-  expect(await indexOf(pane, B)).toBe(before)
-  expect((await pane.find({ type: 'Button', key: B }))?.props.label).toContain('held open for step 2')
-  expect((await pane.find({ type: 'Button', key: `${TREE}b/deep/` }))?.props.label).toContain('held open for step 2')
-  for (const key of STEP2) expect(await isLit(pane, key)).toBe(true)
-  expect(await pane.find({ type: 'Text', text: "step 2's files are highlighted" })).toBeDefined()
-  expect((await treeButtons(pane)).filter(b => b.text.includes('▎')).map(b => b.key)).toEqual(STEP2)
+  expect(await rowOf(tree, B)).toMatch(/▾ b\//)
+  expect(await indexOf(tree, B)).toBe(before)
+  expect((await tree.find({ type: 'Button', key: B }))?.props.label).toContain('held open for step 2')
+  expect((await tree.find({ type: 'Button', key: `${TREE}b/deep/` }))?.props.label).toContain('held open for step 2')
+  for (const key of STEP2) expect(await isLit(tree, key)).toBe(true)
+  expect(await hintOf(pane)).toBe("step 2's files are lit in the Files tab")
+  expect((await treeButtons(tree)).filter(b => b.text.includes('▎')).map(b => b.key)).toEqual(STEP2)
   // The lit row's columns don't move: the bar takes the lead's last space.
-  expect(((await rowOf(pane, `${TREE}b/x.ts`)) ?? '').replace('▎', ' ')).toMatch(/^○ M {5}x\.ts/)
+  expect(((await rowOf(tree, `${TREE}b/x.ts`)) ?? '').replace('▎', ' ')).toMatch(/^○ M {5}x\.ts/)
 
   // A second press clears both.
   await pane.press({ key: `${STEP}2` })
+  await remount()
   expect(await stepRow(pane, 2)).toBe(stepBefore)
   expect((await partOf(pane, `${STEP}2`, 'Two'))?.props?.bold).not.toBe(true)
-  expect(await rowOf(pane, B)).toMatch(/▸ b\//)
-  expect(await indexOf(pane, B)).toBe(before)
-  expect((await pane.find({ type: 'Button', key: B }))?.props.label).not.toContain('held open')
-  for (const key of STEP2) expect(await pane.find({ type: 'Button', key })).toBeUndefined()
-  expect(await pane.find({ type: 'Text', text: 'press a step to highlight its files' })).toBeDefined()
+  expect(await rowOf(tree, B)).toMatch(/▸ b\//)
+  expect(await indexOf(tree, B)).toBe(before)
+  expect((await tree.find({ type: 'Button', key: B }))?.props.label).not.toContain('held open')
+  for (const key of STEP2) expect(await tree.find({ type: 'Button', key })).toBeUndefined()
+  expect(await hintOf(pane)).toBe('press a step to light its files in the Files tab')
 
   // Step 1 then step 3 moves the highlight.
   await pane.press({ key: `${STEP}1` })
-  expect(await isLit(pane, `${TREE}a/f00.ts`)).toBe(true)
-  expect(await rowOf(pane, `${TREE}c/`)).toMatch(/▸ c\//)
+  await remount()
+  expect(await isLit(tree, `${TREE}a/f00.ts`)).toBe(true)
+  expect(await rowOf(tree, `${TREE}c/`)).toMatch(/▸ c\//)
   await pane.press({ key: `${STEP}3` })
-  expect(await pane.find({ type: 'Button', key: `${TREE}a/f00.ts` })).toBeUndefined()
-  expect(await rowOf(pane, `${TREE}a/`)).toMatch(/▸ a\//)
-  expect(await isLit(pane, `${TREE}c/z.ts`)).toBe(true)
-  expect(await pane.find({ type: 'Text', text: "step 3's files are highlighted" })).toBeDefined()
+  await remount()
+  expect(await tree.find({ type: 'Button', key: `${TREE}a/f00.ts` })).toBeUndefined()
+  expect(await rowOf(tree, `${TREE}a/`)).toMatch(/▸ a\//)
+  expect(await isLit(tree, `${TREE}c/z.ts`)).toBe(true)
+  expect(await hintOf(pane)).toBe("step 3's files are lit in the Files tab")
 
   // A step with no files selects nothing, and doesn't throw.
   await pane.press({ key: `${STEP}4` })
-  expect((await treeButtons(pane)).some(b => b.text.includes('▎'))).toBe(false)
-  expect(await rowOf(pane, `${TREE}c/`)).toMatch(/▸ c\//)
-  expect(await pane.find({ type: 'Text', text: 'press a step to highlight its files' })).toBeDefined()
+  await remount()
+  expect((await treeButtons(tree)).some(b => b.text.includes('▎'))).toBe(false)
+  expect(await rowOf(tree, `${TREE}c/`)).toMatch(/▸ c\//)
+  expect(await hintOf(pane)).toBe('press a step to light its files in the Files tab')
   await pane.unmount()
+  await tree.unmount()
 
   // READY with the Files row folded and the steps fold opened: a step press opens Files to show its lit files.
   const changed = [fileRow('M', '5', '1', 'app/report.py', '1'), fileRow('A', '9', '0', 'app/util.py', '2'), fileRow('M', '2', '0', 'README.md', '2,3')]
   await reload($, files, { ...inRounds([survivorsMd(nitAt('app/report.py:1'))], { status: 'READY', extra: builtSteps(1, 2, 3) }), [PLAN]: STEPS_PLAN, [LIST]: filesTsv(changed) })
   pane = await $.ui.mount(ON_TERMINAL)
   await pane.press({ key: STEPS_FOLD })
-  expect((await pane.find({ type: 'Button', key: FILES_ROW }))?.props.label).toMatch(/folded$/)
-  expect(await treeKeys(pane)).toEqual([])
+  tree = await $.ui.mount(filesOf(ON_TERMINAL))
+  expect((await tree.find({ type: 'Button', key: FILES_ROW }))?.props.label).toMatch(/folded$/)
+  expect(await treeKeys(tree)).toEqual([])
   await pane.press({ key: `${STEP}2` })
-  expect((await pane.find({ type: 'Button', key: FILES_ROW }))?.props.label).toMatch(/open$/)
-  for (const key of [`${TREE}app/util.py`, `${TREE}README.md`]) expect(await isLit(pane, key)).toBe(true)
-  expect(((await rowOf(pane, `${TREE}app/report.py`)) ?? '')).not.toContain('▎')
+  await remount()
+  expect((await tree.find({ type: 'Button', key: FILES_ROW }))?.props.label).toMatch(/open$/)
+  for (const key of [`${TREE}app/util.py`, `${TREE}README.md`]) expect(await isLit(tree, key)).toBe(true)
+  expect(((await rowOf(tree, `${TREE}app/report.py`)) ?? '')).not.toContain('▎')
   await pane.press({ key: `${STEP}2` })
-  expect((await treeButtons(pane)).some(b => b.text.includes('▎'))).toBe(false)
-  expect((await pane.find({ type: 'Button', key: FILES_ROW }))?.props.label).toMatch(/open$/)
+  await remount()
+  expect((await treeButtons(tree)).some(b => b.text.includes('▎'))).toBe(false)
+  expect((await tree.find({ type: 'Button', key: FILES_ROW }))?.props.label).toMatch(/open$/)
   await pane.unmount()
+  await tree.unmount()
 
   // No tree under the rows: PLANNING before the first round, and IN_REVIEW at round 0 with the fold opened. The
   // rows are drawn, but not as Buttons, and nothing invites a press.
@@ -4746,7 +5560,7 @@ test('pressing a step highlights its files and opens their folders, and a second
     if (status === 'IN_REVIEW') expect(await rowOf(pane, STEPS_FOLD)).toMatch(/^▾ Plan steps/)
     expect(await pane.find({ type: 'Text', text: /Quote commas/ })).toBeDefined()
     expect(await pane.find({ type: 'Button', key: `${STEP}2` })).toBeUndefined()
-    expect(await pane.find({ type: 'Text', text: /press a step|files are highlighted/ })).toBeUndefined()
+    expect(await hintOf(pane)).toBe('')
     await pane.unmount()
   }
 })
@@ -4769,8 +5583,10 @@ test('step rows and the folded row are labelled in words', async ($, on) => {
   await pane.press({ key: `${STEP}2` })
   expect(await stepLabel(pane, 2)).toBe('step 2, Quote commas, not built yet, 2 files, requirement 2, 1 important, selected')
   expect(await stepLabel(pane, 1)).not.toContain('selected')
-  for (const key of [`${TREE}app/util.py`, `${TREE}README.md`]) expect((await pane.find({ type: 'Button', key }))?.props.label).toMatch(/^[^,]+, in step 2, /)
-  expect((await pane.find({ type: 'Button', key: `${TREE}app/report.py` }))?.props.label).not.toContain('in step')
+  const tree = await $.ui.mount(filesOf(ON_TERMINAL))
+  for (const key of [`${TREE}app/util.py`, `${TREE}README.md`]) expect((await tree.find({ type: 'Button', key }))?.props.label).toMatch(/^[^,]+, in step 2, /)
+  expect((await tree.find({ type: 'Button', key: `${TREE}app/report.py` }))?.props.label).not.toContain('in step')
+  await tree.unmount()
   await pane.press({ key: `${STEP}2` })
   await pane.unmount()
 
@@ -4917,12 +5733,14 @@ const edit = ($: Engine, file_path: string, agentId?: string) =>
   $.tool.call({ tool: 'Edit', file_path, old_string: 'a', new_string: 'b', ...(agentId ? { agentId } : {}) })
 const finish = ($: Engine, agentId?: string) =>
   $.turn.complete({ ...(agentId ? { agentId } : {}), turnId: 'x', answer: 'done', reason: 'answer', durationMs: 1, isAborted: false })
-async function look<T>($: Engine, read: (pane: Drawn) => Promise<T>): Promise<T> {
-  const pane = await $.ui.mount(ON_TERMINAL)
+// Mounts `at` (the Quorum pane unless given), reads it, and unmounts it. lookFiles reads the Files pane, the task's tree.
+async function look<T>($: Engine, read: (pane: Drawn) => Promise<T>, at: typeof ON_TERMINAL | ReturnType<typeof filesOf<typeof ON_TERMINAL>> = ON_TERMINAL): Promise<T> {
+  const pane = await $.ui.mount(at)
   const out = await read(pane)
   await pane.unmount()
   return out
 }
+const lookFiles = <T,>($: Engine, read: (pane: Drawn) => Promise<T>) => look($, read, filesOf(ON_TERMINAL))
 
 test('an Edit, Write, or NotebookEdit in Build or review marks that file, and denied, failed, .tasks, and other-stage calls do not', async ($, on) => {
   const files = editTask()
@@ -4943,43 +5761,43 @@ test('an Edit, Write, or NotebookEdit in Build or review marks that file, and de
   await edit($, '/repo/.tasks/export-csv/notes.md')
   await edit($, '/elsewhere/x.ts')
   await edit($, '/repo/../etc/x.ts')
-  expect(await look($, dotted)).toEqual([])
-  expect(await look($, async p => p.find({ type: 'Text', text: /editing/ }))).toBeUndefined()
+  expect(await lookFiles($, dotted)).toEqual([])
+  expect(await lookFiles($, async p => p.find({ type: 'Text', text: /editing/ }))).toBeUndefined()
 
   // An absolute path under the repo, then a Write, a relative path, a NotebookEdit, a ./ path, and the worktree.
   await edit($, '/repo/app/a.ts')
-  expect(await look($, dotted)).toEqual(['app/a.ts'])
-  expect(await look($, async p => rowOf(p, `${TREE}app/a.ts`))).toContain('editing')
-  expect(await look($, async p => (await p.find({ type: 'Button', key: `${TREE}app/a.ts` }))?.props.label)).toMatch(/^app\/a\.ts, editing, /)
+  expect(await lookFiles($, dotted)).toEqual(['app/a.ts'])
+  expect(await lookFiles($, async p => rowOf(p, `${TREE}app/a.ts`))).toContain('editing')
+  expect(await lookFiles($, async p => (await p.find({ type: 'Button', key: `${TREE}app/a.ts` }))?.props.label)).toMatch(/^app\/a\.ts, editing, /)
   await $.tool.call({ tool: 'Write', file_path: '/repo/app/b.ts', content: '' })
-  expect(await look($, dotted)).toEqual(['app/b.ts'])
+  expect(await lookFiles($, dotted)).toEqual(['app/b.ts'])
   await edit($, 'app/a.ts')
-  expect(await look($, dotted)).toEqual(['app/a.ts'])
+  expect(await lookFiles($, dotted)).toEqual(['app/a.ts'])
   await $.tool.call({ tool: 'NotebookEdit', notebook_path: '/repo/nb/x.ipynb', new_source: '' })
-  expect(await look($, dotted)).toEqual(['nb/x.ipynb'])
+  expect(await lookFiles($, dotted)).toEqual(['nb/x.ipynb'])
   await edit($, './app/b.ts')
-  expect(await look($, dotted)).toEqual(['app/b.ts'])
+  expect(await lookFiles($, dotted)).toEqual(['app/b.ts'])
   await edit($, '/wt/export-csv/wt.ts')
-  expect(await look($, dotted)).toEqual(['wt.ts'])
+  expect(await lookFiles($, dotted)).toEqual(['wt.ts'])
 
   // The cwd isn't the root: a relative path is read against the cwd, so no live a.ts row appears at the top.
   o.cwd = '/repo/app'
   await edit($, 'a.ts')
-  expect(await look($, dotted)).toEqual(['app/a.ts'])
-  expect(await look($, async p => p.find({ type: 'Button', key: `${TREE}a.ts` }))).toBeUndefined()
-  expect(await look($, async p => p.find({ type: 'Text', text: /editing unplanned/ }))).toBeUndefined()
+  expect(await lookFiles($, dotted)).toEqual(['app/a.ts'])
+  expect(await lookFiles($, async p => p.find({ type: 'Button', key: `${TREE}a.ts` }))).toBeUndefined()
+  expect(await lookFiles($, async p => p.find({ type: 'Text', text: /editing unplanned/ }))).toBeUndefined()
   o.cwd = undefined
 
   // A Write under .tasks/ still refreshes the task.
   files[LIST] = filesTsv([...EDIT_FILES, fileRow('A', '2', '0', 'app/c.ts', '2')])
   await $.tool.call({ tool: 'Write', file_path: '/repo/.tasks/export-csv/files.tsv', content: '' })
-  expect(await look($, async p => rowOf(p, `${TREE}app/c.ts`))).toMatch(/c\.ts/)
+  expect(await lookFiles($, async p => rowOf(p, `${TREE}app/c.ts`))).toMatch(/c\.ts/)
 
   // In PLANNING an Edit records nothing, even once the task is back in Build.
   await reload($, files, editTask('PLANNING', ''))
   await edit($, '/repo/app/b.ts')
   await reload($, files, editTask())
-  expect(await look($, dotted)).toEqual([])
+  expect(await lookFiles($, dotted)).toEqual([])
 
   // editPath on its own: either slash, `.` and `..` resolved, and nothing outside the roots or under .tasks/.
   expect(editPath('a.ts', '/repo/app', ['/repo'])).toBe('app/a.ts')
@@ -5002,48 +5820,48 @@ test('the edited file flashes for 2.5 s then keeps its dot until another file is
 
   // A builder's edit: the dot, the word, and the lit row.
   await edit($, '/repo/app/a.ts', 'b1')
-  expect(await look($, dotted)).toEqual(['app/a.ts'])
-  expect(await look($, words)).toBe(true)
-  expect(await look($, barred)).toEqual(['app/a.ts'])
-  expect(await look($, async p => isLit(p, `${TREE}app/a.ts`))).toBe(true)
+  expect(await lookFiles($, dotted)).toEqual(['app/a.ts'])
+  expect(await lookFiles($, words)).toBe(true)
+  expect(await lookFiles($, barred)).toEqual(['app/a.ts'])
+  expect(await lookFiles($, async p => isLit(p, `${TREE}app/a.ts`))).toBe(true)
   // 2.5 s on: the highlight is gone, the dot and the word stay.
   await clock.advance(2500)
-  expect(await look($, barred)).toEqual([])
-  expect(await look($, dotted)).toEqual(['app/a.ts'])
-  expect(await look($, words)).toBe(true)
+  expect(await lookFiles($, barred)).toEqual([])
+  expect(await lookFiles($, dotted)).toEqual(['app/a.ts'])
+  expect(await lookFiles($, words)).toBe(true)
   // Another agent finishing leaves them; another file edited moves them; the editing agent finishing clears them.
   await finish($, 'b2')
-  expect(await look($, dotted)).toEqual(['app/a.ts'])
+  expect(await lookFiles($, dotted)).toEqual(['app/a.ts'])
   await edit($, '/repo/app/b.ts', 'b1')
-  expect(await look($, dotted)).toEqual(['app/b.ts'])
+  expect(await lookFiles($, dotted)).toEqual(['app/b.ts'])
   await finish($, 'b1')
-  expect(await look($, dotted)).toEqual([])
-  expect(await look($, words)).toBe(false)
+  expect(await lookFiles($, dotted)).toEqual([])
+  expect(await lookFiles($, words)).toBe(false)
 
   // A main-session edit clears on a turn.complete with no agentId.
   await edit($, '/repo/app/a.ts')
-  expect(await look($, dotted)).toEqual(['app/a.ts'])
+  expect(await lookFiles($, dotted)).toEqual(['app/a.ts'])
   await finish($)
-  expect(await look($, dotted)).toEqual([])
+  expect(await lookFiles($, dotted)).toEqual([])
 
   // Crossed pairs: a subagent's edit outlives the main session's turn, and a main-session edit outlives a subagent's.
   await edit($, '/repo/app/a.ts', 'b1')
   await finish($)
-  expect(await look($, dotted)).toEqual(['app/a.ts'])
-  expect(await look($, words)).toBe(true)
+  expect(await lookFiles($, dotted)).toEqual(['app/a.ts'])
+  expect(await lookFiles($, words)).toBe(true)
   await edit($, '/repo/app/b.ts')
   await finish($, 'b1')
-  expect(await look($, dotted)).toEqual(['app/b.ts'])
-  expect(await look($, words)).toBe(true)
+  expect(await lookFiles($, dotted)).toEqual(['app/b.ts'])
+  expect(await lookFiles($, words)).toBe(true)
 
   // Leaving Build and review clears them, and coming back to review shows no old edit.
   await reload($, files, editTask('CONVERGED'))
-  expect(await look($, dotted)).toEqual([])
-  expect(await look($, words)).toBe(false)
+  expect(await lookFiles($, dotted)).toEqual([])
+  expect(await lookFiles($, words)).toBe(false)
   await reload($, files, { ...inRounds([survivorsMd(nitAt('app/a.ts:1'))], { extra: builtSteps(1) }), [PLAN]: EDIT_PLAN, [LIST]: filesTsv(EDIT_FILES) })
-  expect(await look($, async p => rowOf(p, `${TREE}app/b.ts`))).toBeDefined()
-  expect(await look($, dotted)).toEqual([])
-  expect(await look($, words)).toBe(false)
+  expect(await lookFiles($, async p => rowOf(p, `${TREE}app/b.ts`))).toBeDefined()
+  expect(await lookFiles($, dotted)).toEqual([])
+  expect(await lookFiles($, words)).toBe(false)
 })
 
 test('the flash schedules one redraw and leaves no timer running', async ($, on) => {
@@ -5080,12 +5898,12 @@ test('the flash schedules one redraw and leaves no timer running', async ($, on)
   // 3. The first edit's deadline: its timer was cancelled, so nothing redraws and b.ts still flashes.
   await clock.set(2500)
   expect(redraws).toBe(before)
-  expect(await look($, barred)).toEqual(['app/b.ts'])
+  expect(await lookFiles($, barred)).toEqual(['app/b.ts'])
   // 4. The second's: exactly one redraw, and the flash is over while the dot stays.
   await clock.set(3500)
   expect(redraws).toBe(before + 1)
-  expect(await look($, barred)).toEqual([])
-  expect(await look($, dotted)).toEqual(['app/b.ts'])
+  expect(await lookFiles($, barred)).toEqual([])
+  expect(await lookFiles($, dotted)).toEqual(['app/b.ts'])
   // 5. No timer left.
   const after = redraws
   await clock.advance(10000)
@@ -5106,18 +5924,18 @@ test('in Build a file whose steps are all built and not being built shows its pr
 
   // Step 1 is being built: its file shows the dot.
   await edit($, '/repo/app/a.ts', 'b1')
-  expect(await look($, dotted)).toEqual(['app/a.ts'])
+  expect(await lookFiles($, dotted)).toEqual(['app/a.ts'])
   // Step 1 built, step 2 being built: a.ts shows ✓, no dot and no editing.
   files['.tasks/export-csv/state.md'] = at(builtSteps(1))['.tasks/export-csv/state.md'] ?? ''
   await $.tool.call({ tool: 'Bash', command: 'quorum-state --task export-csv push built_steps 1' })
-  const row = await look($, async p => rowOf(p, `${TREE}app/a.ts`))
+  const row = await lookFiles($, async p => rowOf(p, `${TREE}app/a.ts`))
   expect(row).toMatch(/^✓ M/)
   expect(row).not.toContain('editing')
-  expect(await look($, dotted)).toEqual([])
+  expect(await lookFiles($, dotted)).toEqual([])
   // A file of step 2, the one being built, keeps the dot.
   await edit($, '/repo/app/b.ts', 'b1')
-  expect(await look($, dotted)).toEqual(['app/b.ts'])
-  expect(await look($, async p => rowOf(p, `${TREE}app/b.ts`))).toContain('editing')
+  expect(await lookFiles($, dotted)).toEqual(['app/b.ts'])
+  expect(await lookFiles($, async p => rowOf(p, `${TREE}app/b.ts`))).toContain('editing')
 })
 
 test('in review an edited planned file shows the dot and editing even though its steps are built', async ($, on) => {
@@ -5125,11 +5943,11 @@ test('in review an edited planned file shows the dot and editing even though its
   const counted = STEPS_FILES.map(r => r.replace('\t-\t-\t', '\t1\t0\t'))
   world(on, { ...inRounds([survivorsMd(nitAt('app/report.py:1'))]), [PLAN]: STEPS_PLAN, [LIST]: filesTsv(counted), '.tasks/export-csv/proof-build.md': PROOF })
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
-  expect(await look($, async p => rowOf(p, `${TREE}README.md`))).toMatch(/^✓/)
+  expect(await lookFiles($, async p => rowOf(p, `${TREE}README.md`))).toMatch(/^✓/)
   await edit($, '/repo/README.md')
-  expect(await look($, dotted)).toEqual(['README.md'])
-  expect(await look($, async p => rowOf(p, `${TREE}README.md`))).toContain('editing')
-  expect(await look($, async p => (await p.find({ type: 'Button', key: `${TREE}README.md` }))?.props.label)).toMatch(/^README\.md, editing, /)
+  expect(await lookFiles($, dotted)).toEqual(['README.md'])
+  expect(await lookFiles($, async p => rowOf(p, `${TREE}README.md`))).toContain('editing')
+  expect(await lookFiles($, async p => (await p.find({ type: 'Button', key: `${TREE}README.md` }))?.props.label)).toMatch(/^README\.md, editing, /)
 })
 
 test('an edited file missing from the list shows as a live unplanned row until the next record', async ($, on) => {
@@ -5140,17 +5958,17 @@ test('an edited file missing from the list shows as a live unplanned row until t
   const written = seen.writes.length
   await edit($, '/repo/app/new.ts')
   // Under app/, ● with no letter, the name, and editing unplanned, with no counts or step.
-  const live = await look($, async p => rowOf(p, `${TREE}app/new.ts`))
+  const live = await lookFiles($, async p => rowOf(p, `${TREE}app/new.ts`))
   // The fixed clock keeps the flash on, so the lead's last column may hold its bar.
   expect(live).toMatch(/^● {6}[ ▎]new\.ts +editing unplanned *$/)
-  expect(await look($, treeKeys)).toContain(`${TREE}app/new.ts`)
+  expect(await lookFiles($, treeKeys)).toContain(`${TREE}app/new.ts`)
   // The edit wrote nothing: no fs.write reached the engine, and no file changed.
   expect(seen.writes.slice(written)).toEqual([])
   expect(JSON.stringify(files)).toBe(before)
   // The next record replaces it with the recorded row: its letter and counts.
   files[LIST] = filesTsv([...STEPS_FILES, fileRow('A', '7', '0', 'app/new.ts', '-')])
   await $.tool.call({ tool: 'Bash', command: 'quorum-files record' })
-  const recorded = await look($, async p => rowOf(p, `${TREE}app/new.ts`))
+  const recorded = await lookFiles($, async p => rowOf(p, `${TREE}app/new.ts`))
   expect(recorded).toMatch(/^● A +[ ▎]new\.ts +editing unplanned +\+7/)
 })
 
@@ -5162,15 +5980,15 @@ test('the current edit and step selection are not stored', async ($, on) => {
   let pane = await $.ui.mount(ON_TERMINAL)
   await pane.press({ key: `${STEP}2` })
   expect(await stepLabel(pane, 2)).toContain('selected')
-  expect(await dotted(pane)).toEqual(['app/a.ts'])
-  expect((await barred(pane)).length).toBeGreaterThan(0)
   await pane.unmount()
+  expect(await lookFiles($, dotted)).toEqual(['app/a.ts'])
+  expect((await lookFiles($, barred)).length).toBeGreaterThan(0)
 
   // A new session on the same stored atoms: no dot, no highlight, no selection.
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  expect(await lookFiles($, dotted)).toEqual([])
+  expect(await lookFiles($, barred)).toEqual([])
   pane = await $.ui.mount(ON_TERMINAL)
-  expect(await dotted(pane)).toEqual([])
-  expect(await barred(pane)).toEqual([])
   expect(await stepLabel(pane, 2)).not.toContain('selected')
   expect(await stepLabel(pane, 2)).toMatch(/^step 2, /)
   await pane.unmount()
@@ -5606,17 +6424,19 @@ test('the demo handoff shows the blind run row, the stamped checks and the fixed
   expect(all.slice(title + 1, all.indexOf(row ?? ''))).toEqual(['Now · ', 'Waiting for you'])
   // The final proof ran at HEAD, and says so.
   expect(await pane.find({ type: 'Text', text: `6/6 pass @ ${DEMO_HEAD.slice(0, 7)}` })).toBeDefined()
+  await pane.unmount()
 
   // Round 1's security finding, fixed by round 2, in the opened Files tree with its word muted.
-  await pane.press({ key: 'csv-export:files' })
+  const tree = await $.ui.mount(filesOf(AT_80))
+  await tree.press({ key: 'csv-export:files' })
   const report = 'csv-export:tree:app/report.py'
   const fixed = `${report}:44#0`
-  if (await pane.find({ type: 'Button', key: report }) === undefined) await pane.press({ key: 'csv-export:tree:app/' })
-  if (await pane.find({ type: 'Button', key: fixed }) === undefined) await pane.press({ key: report })
-  expect(await rowOf(pane, fixed)).toMatch(/✓ :44 security round 1 → fixed by round 2/)
-  expect(await labelAt(pane, fixed)).toContain('CSV formula injection, security: injection')
-  expect((await partsAt(pane, fixed)).find(p => p.text === 'security ')?.props.dimColor).toBe(true)
-  await pane.unmount()
+  if (await tree.find({ type: 'Button', key: report }) === undefined) await tree.press({ key: 'csv-export:tree:app/' })
+  if (await tree.find({ type: 'Button', key: fixed }) === undefined) await tree.press({ key: report })
+  expect(await rowOf(tree, fixed)).toMatch(/✓ :44 security round 1 → fixed by round 2/)
+  expect(await labelAt(tree, fixed)).toContain('CSV formula injection, security: injection')
+  expect((await partsAt(tree, fixed)).find(p => p.text === 'security ')?.props.dimColor).toBe(true)
+  await tree.unmount()
 })
 
 // Every drawn element, in findAll order: each Text with its look, each Button with its key and label, and each keyed
@@ -5671,6 +6491,252 @@ test('a task with no map and a session with no map session draw as they did', as
   const emptyBand = await draw(ON_BAND)
   const rows = { reviewPane, reviewInline, reviewBand, emptyPane, emptyBand }
   expect(rows).toEqual(NO_MAP_BASELINE)
+})
+
+// ---- The Files pane
+
+// The Files pane as the terminal mounts it, at `columns` body columns.
+const filesAt = (columns = 50) => ({ ...PANE, requestId: 'quorum-files', props: { ...PANE.props, title: 'Files', bodyColumns: columns }, surface: 'terminal' }) as const
+// What the Files pane draws under its keys line, in order: the keys line's `tab-keys` Boxes and the Text in each are
+// left out ("every tab names the keys to reach a tab and to close one" checks them).
+async function filesDrawn($: Engine, columns = 50): Promise<DrawnRow[]> {
+  const pane = await $.ui.mount(filesAt(columns))
+  const rows = await drawnRows(pane)
+  await pane.unmount()
+  return rows.filter((r, i) => !(r.key ?? '').startsWith('tab-keys') && !(i > 0 && r.type === 'Text' && (rows[i - 1]!.key ?? '').startsWith('tab-keys-')))
+}
+// The change the Review stage's task recorded: three files over the plan's three steps.
+const STAGE_CHANGE = [fileRow('M', '5', '1', 'app/report.py', '1'), fileRow('A', '9', '0', 'app/util.py', '2'), fileRow('M', '2', '0', 'README.md', '2,3')]
+
+// The fixtures and the presses are the ones fixtures/stage-trees.ts was recorded with, against the Quorum pane.
+test('the Files tab draws the tree the Quorum tab drew', async ($, on) => {
+  const files: Record<string, string> = {}
+  world(on, files)
+  on('process.run', () => { throw new Error('gh: command not found') })
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await settle()
+  const at = async (next: Record<string, string>) => {
+    await reload($, files, next)
+    await settle()
+  }
+  const press = async (pane: typeof ON_TERMINAL | ReturnType<typeof filesAt>, key: string) => {
+    const d = await $.ui.mount(pane)
+    await d.press({ key })
+    await d.unmount()
+    await settle()
+  }
+
+  // Plan round 1: the plan's tree, with the plan review's finding on plan.md.
+  await at({ ...inRounds([survivorsMd(impAt('.tasks/export-csv/plan.md:14', 'Plan skips the docs step'))], { dir: 'plan-review' }), [PLAN]: STEPS_PLAN, [LIST]: filesTsv(STEPS_FILES, { base: '-' }) })
+  expect(await filesDrawn($)).toEqual(STAGE_TREES.plan)
+  // Review round 2, its vote not in: round 1's tree over the change.
+  await at({ ...inRounds([survivorsMd(impAt('app/report.py:42'), nitAt('app/report.py:7')), null], { extra: builtSteps(1, 2, 3) }), [PLAN]: STEPS_PLAN, [LIST]: filesTsv(STAGE_CHANGE) })
+  expect(await filesDrawn($)).toEqual(STAGE_TREES.review)
+  // Blind test: the folded Files row.
+  await at(atHandoff({ status: 'BLIND-TEST' }))
+  expect(await filesDrawn($)).toEqual(STAGE_TREES.blind)
+  // Done: the Files row, pressed open here, on the Files pane.
+  await at(atHandoff())
+  await press(filesAt(), 'export-csv:files')
+  expect(await filesDrawn($)).toEqual(STAGE_TREES.done)
+  // Build: app/b.ts being edited, and step 2 pressed on the Quorum pane, whose step rows light its files.
+  await at(editTask())
+  await edit($, '/repo/app/b.ts')
+  await press(ON_TERMINAL, 'export-csv:step:2')
+  expect(await filesDrawn($)).toEqual(STAGE_TREES.build)
+
+  // A map session with the Build task on show: the Quorum pane is the map's, and the Files pane still the task's tree.
+  await at({ ...editTask(), ...mapFiles(), '.tasks/.map-sessions/sess-a': 'csv-everywhere\n' })
+  expect(await look($, async p => p.find({ type: 'Box', key: 'map-card' }))).toBeDefined()
+  const inSessionRows = await filesDrawn($)
+  expect(inSessionRows).toEqual(STAGE_TREES.build)
+  expect(inSessionRows.some(r => (r.key ?? '').startsWith('map-card'))).toBe(false)
+
+  // A task with no recorded change: no file has changed yet, wrapped whole at the pane's width.
+  await at(repo('DRAFT-AWAITING-VISUAL-SIGNOFF'))
+  expect((await filesDrawn($)).filter(r => r.type === 'Text')).toEqual([
+    { type: 'Text', text: 'No file has changed yet' },
+    { type: 'Text', text: 'The tree appears once the build records its', dimColor: true },
+    { type: 'Text', text: 'first file.', dimColor: true },
+  ])
+  // No task on show.
+  await at({ '.git/HEAD': 'ref: refs/heads/main\n' })
+  expect((await filesDrawn($)).map(r => r.text)).toEqual(['No active Quorum task'])
+})
+
+// ---- The Quorum tab: its cards, and the Agents and Files summary lines
+
+// The step hint's wrapped lines, joined: '' when no hint is drawn.
+const hintOf = async (pane: Drawn) => (await pane.findAll({ type: 'Box' })).filter(b => (b.key ?? '').startsWith('export-csv:steps-hint')).map(b => b.text).join(' ')
+const keysOf = (rows: DrawnRow[]) => rows.flatMap(r => (r.key === undefined ? [] : [r.key]))
+
+// The stage fixtures and presses are row 8's, whose tree rows fixtures/stage-trees.ts recorded on the Quorum pane.
+test('the Quorum tab draws no task tree and no Other agents fold', async ($, on) => {
+  const files: Record<string, string> = {}
+  world(on, files)
+  on('process.run', (_, e) => {
+    if (!isQuorumMap(e.argv)) throw new Error('gh: command not found')
+    return { value: exited(0, tasksOut('AWAITING-HUMAN', 'merged', 'ready')) }
+  })
+  on('agent.spawn', (_, e) => ({ model: 'claude-opus-5-5', agentId: e.tool_use_id }))
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await settle()
+  const at = async (next: Record<string, string>) => {
+    await reload($, files, next)
+    await settle()
+  }
+  // A running agent no card names: the Other agents fold listed it at every stage.
+  await spawnPrompted($, 'w1', 'quorum:pr-writer', 'Draft the PR.')
+  const quorumRows = async () => {
+    const d = await $.ui.mount(ON_TERMINAL)
+    const rows = await drawnRows(d)
+    await d.unmount()
+    return rows
+  }
+  // The Task and Now cards are drawn; no keyed row of the stage's recorded tree, no key line, no Other agents row.
+  const check = async (stage: keyof typeof STAGE_TREES) => {
+    const rows = await quorumRows()
+    const keys = keysOf(rows)
+    expect({ stage, header: keys.includes('header'), now: keys.includes('now') }).toEqual({ stage, header: true, now: true })
+    expect({ stage, tree: keys.filter(k => keysOf(STAGE_TREES[stage]).includes(k)) }).toEqual({ stage, tree: [] })
+    expect({ stage, key: rows.filter(r => /^key: /.test(r.text)).map(r => r.text) }).toEqual({ stage, key: [] })
+    expect({ stage, agents: rows.filter(r => /Other agents/.test(r.text) || r.key === 'toggle-agents').map(r => r.text) }).toEqual({ stage, agents: [] })
+  }
+
+  await at({ ...inRounds([survivorsMd(impAt('.tasks/export-csv/plan.md:14', 'Plan skips the docs step'))], { dir: 'plan-review' }), [PLAN]: STEPS_PLAN, [LIST]: filesTsv(STEPS_FILES, { base: '-' }) })
+  await check('plan')
+  await at({ ...inRounds([survivorsMd(impAt('app/report.py:42'), nitAt('app/report.py:7')), null], { extra: builtSteps(1, 2, 3) }), [PLAN]: STEPS_PLAN, [LIST]: filesTsv(STAGE_CHANGE) })
+  await check('review')
+  await at(atHandoff({ status: 'BLIND-TEST' }))
+  await check('blind')
+  await at(atHandoff())
+  await check('done')
+  await at(editTask())
+  await edit($, '/repo/app/b.ts')
+  const d = await $.ui.mount(ON_TERMINAL)
+  await d.press({ key: 'export-csv:step:2' })
+  await d.unmount()
+  await check('build')
+
+  // A map's task on show at the PR handoff: the Map card's Tasks list still opens merged task 2's tree.
+  const importTask = {
+    '.tasks/csv-import/state.md': '---\nslug: csv-import\nrisk: MEDIUM\nstatus: AWAITING-HUMAN\nround: 1\nmap: csv-everywhere\nmap_task: 2\npr: https://github.com/acme/app/pull/55\n---\n',
+    '.tasks/csv-import/files.tsv': filesTsv([fileRow('A', '12', '0', 'src/a.ts')]),
+  }
+  await at({ ...onMap('AWAITING-HUMAN'), [LIST]: filesTsv(STAGE_CHANGE), ...importTask })
+  let pane = await $.ui.mount(AT_100)
+  await pane.press({ key: 'export-csv:maptask:2' })
+  expect((await treeKeys(pane)).some(k => k.startsWith('csv-import:tree:src/'))).toBe(true)
+  expect((await treeKeys(pane)).some(k => k.startsWith(TREE))).toBe(false)
+  await pane.unmount()
+
+  // A standalone review's card still draws its tree.
+  await at(inRuns('review-pr-12', 'REVIEWING', [{ end: 'b2b2b2b', survivors: survivorsMd(impAt('app/x.py:3')) }]))
+  pane = await $.ui.mount(ON_TERMINAL)
+  expect(await treeKeys(pane)).toEqual(['review-pr-12:tree:app/', 'review-pr-12:tree:app/x.py', 'review-pr-12:tree:app/x.py:3#0'])
+  await pane.unmount()
+})
+
+test("the Quorum tab's summary lines name the Agents and Files tabs", async ($, on) => {
+  // Round 1 kept 1 IMPORTANT finding over a change of 8 files.
+  const R1 = '.tasks/export-csv/review/round-1/survivors.md'
+  const eight = Array.from({ length: 8 }, (_, i) => fileRow('M', '2', '1', `app/f${i}.ts`))
+  const files: Record<string, string> = { ...inRounds([survivorsMd(impAt('app/f0.ts:3'))]), [LIST]: filesTsv(eight) }
+  world(on, files, '/repo', { [R1]: VOTED_BEFORE })
+  on('agent.spawn', (_, e) => ({ model: 'claude-opus-5-5', agentId: e.tool_use_id }))
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  const line = async (key: string) => look($, p => boxText(p, key))
+
+  // No agent yet. The tab names are drawn, in bold, not only put in a label.
+  expect(await line('summary:agents')).toBe('Agents tab  none has run yet')
+  expect(await line('summary:files')).toBe('Files tab  8 files · 1 important open')
+  const drawn = await look($, drawnRows)
+  expect(drawn.filter(r => r.type === 'Text' && /^(Agents|Files) tab$/.test(r.text))).toEqual([
+    { type: 'Text', text: 'Agents tab', bold: true },
+    { type: 'Text', text: 'Files tab', bold: true },
+  ])
+  // Both lines come right after the Now card.
+  expect(keysOf(drawn).filter(k => ['header', 'now', 'summary:agents', 'summary:files'].includes(k))).toEqual(['header', 'now', 'summary:agents', 'summary:files'])
+
+  // 7 agents, 4 of them ended.
+  for (const id of ['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7']) await spawnPrompted($, id, 'quorum:code-reviewer', 'Persona: Logic.')
+  for (const id of ['a1', 'a2', 'a3', 'a4']) await endTurn($, 'answer', id)
+  expect(await line('summary:agents')).toBe('Agents tab  3 running · 4 done')
+
+  // At 38 body columns no line of the pane is wider than the body. A Text drawn with wrap="truncate-end", and a
+  // Button whose row is one, is cut at its box's edge by the engine, so only the texts inside it may run on.
+  const AT_38 = { ...ON_TERMINAL, props: { ...ON_TERMINAL.props, bodyColumns: 38 } }
+  const narrowPane = await $.ui.mount(AT_38)
+  const narrow = await narrowPane.findAll({})
+  await narrowPane.unmount()
+  const isCut = (r: FoundElement) => r.props.wrap === 'truncate-end' || (r.type === 'Button' && (r.children[0] as Part | undefined)?.props?.wrap === 'truncate-end')
+  expect(narrow.some(r => r.key === 'summary:files')).toBe(true)
+  expect(narrow.filter(r => (r.type === 'Text' || r.type === 'Button') && !isCut(r) && cols(r.text) > 38).map(r => r.text)).toEqual([])
+
+  // 2 IMPORTANT findings, a.ts's awaiting re-review (round 1's fix changed it after the vote): the line reads them as
+  // the Task card's footprint does.
+  const twoKept = survivorsMd(impAt('src/a.ts:3'), impAt('src/b.ts:1', 'Wrong env var'))
+  await reload($, files, {
+    ...inRounds([twoKept], { extra: builtSteps(1) }),
+    [PLAN]: planMd(1),
+    [LIST]: filesTsv([fileRow('M', '4', '1', 'src/a.ts', '1', '1'), fileRow('M', '1', '0', 'src/b.ts', '1', '0')], { since: 'def456' }),
+  })
+  const wide = await $.ui.mount(AT_80)
+  expect(await boxText(wide, 'summary:files')).toBe('Files tab  2 files · 1 important open · 1 awaiting re-review')
+  await wide.unmount()
+  // At 50 columns the summary is cut by cells at the body's edge.
+  expect(await line('summary:files')).toBe('Files tab  2 files · 1 important open · 1 awaitin…')
+  expect(await look($, footprintOf)).toBe('2 files · +5 −1 · 1 important · 1 awaiting re-review')
+
+  // No vote yet; no recorded change; no task on show.
+  await reload($, files, { ...inRounds([null]), [LIST]: filesTsv(eight) })
+  expect(await line('summary:files')).toBe('Files tab  8 files · not reviewed yet')
+  await reload($, files, repo('IN_REVIEW'))
+  expect(await line('summary:files')).toBe('Files tab  no file has changed yet')
+  await reload($, files, { '.git/HEAD': 'ref: refs/heads/main\n' })
+  expect(await line('summary:files')).toBeUndefined()
+
+  // A map session's Now card has the Agents line under it, and the Files line only with a task on show.
+  const mapLines = async () => look($, async p => keysOf(await drawnRows(p)).filter(k => k === 'map-now' || k.startsWith('summary:')))
+  await reload($, files, inSession())
+  expect(await mapLines()).toEqual(['map-now', 'summary:agents'])
+  expect(await line('summary:agents')).toBe('Agents tab  3 running · 4 done')
+  await reload($, files, { ...editTask(), ...mapFiles(), '.tasks/.map-sessions/sess-a': 'csv-everywhere\n' })
+  expect(await mapLines()).toEqual(['map-now', 'summary:agents', 'summary:files'])
+  expect(await line('summary:files')).toBe('Files tab  4 files · not reviewed yet')
+})
+
+test('a step press lights its files in the Files tab', async ($, on) => {
+  // Build at step 1 built: step 2 names app/a.ts, app/b.ts, nb/x.ipynb and wt.ts.
+  const files: Record<string, string> = editTask()
+  world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  let pane = await $.ui.mount(ON_TERMINAL)
+  expect(await hintOf(pane)).toBe('press a step to light its files in the Files tab')
+  await pane.press({ key: `${STEP}2` })
+  expect(await hintOf(pane)).toBe("step 2's files are lit in the Files tab")
+  // The Quorum pane draws no tree; the Files pane lights step 2's files.
+  expect(await treeKeys(pane)).toEqual([])
+  await pane.unmount()
+  expect(await lookFiles($, barred)).toEqual(['app/a.ts', 'app/b.ts', 'nb/x.ipynb', 'wt.ts'])
+  // A second press clears it.
+  pane = await $.ui.mount(ON_TERMINAL)
+  await pane.press({ key: `${STEP}2` })
+  expect(await hintOf(pane)).toBe('press a step to light its files in the Files tab')
+  await pane.unmount()
+
+  // Done, with the Files row folded: a press on step 2 in the opened steps fold opens the Files row in the Files pane.
+  await reload($, files, atHandoff())
+  expect(await lookFiles($, async p => (await p.find({ type: 'Button', key: FILES_ROW }))?.props.label)).toMatch(/folded$/)
+  pane = await $.ui.mount(ON_TERMINAL)
+  await pane.press({ key: STEPS_FOLD })
+  expect(await hintOf(pane)).toBe('press a step to light its files in the Files tab')
+  await pane.press({ key: `${STEP}2` })
+  expect(await pane.find({ type: 'Button', key: FILES_ROW })).toBeUndefined()
+  await pane.unmount()
+  expect(await lookFiles($, async p => (await p.find({ type: 'Button', key: FILES_ROW }))?.props.label)).toMatch(/open$/)
+  expect(await lookFiles($, barred)).toEqual(['app/util.py', 'README.md'])
 })
 
 // ---- Maps (hooks/dashboard/map.ts)
@@ -6726,7 +7792,7 @@ test("this session's map session marker makes the map take the pane, and another
   await settle()
 
   // No task: the map takes the pane, which opens by itself, with the Map card, the Now card, Tickets and Decisions.
-  expect(seen.opened).toBe(1)
+  expect(quorumOpens(seen)).toBe(1)
   let d = await $.ui.mount(ON_TERMINAL)
   for (const key of ['map-card', 'map-now']) expect(await d.find({ type: 'Box', key })).toBeDefined()
   for (const key of [`${MAP_SCOPE}:tickets`, `${MAP_SCOPE}:decisions`]) expect(await d.find({ type: 'Button', key })).toBeDefined()
@@ -6825,6 +7891,7 @@ test("the map's Now card says what the session is doing in each phase", async ($
     return { value: exited(0, tasksOut('ready', 'blocked', 'ready')) }
   })
   on('agent.spawn', (_, e) => ({ model: 'claude-opus-5-5', agentId: e.description }))
+  on('turn.complete', (_, e) => ({ text: e.answer }))
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   await settle()
   const now = async () => {
@@ -6873,6 +7940,12 @@ test("the map's Now card says what the session is doing in each phase", async ($
   expect(n.lines[0]).toMatch(/^✓ Architecture & drift\s+clean$/)
   expect(n.lines[1]).toMatch(/^○ Patterns\s+waiting$/)
   expect(n.lines[2]).toMatch(/^○ Verifier vote\s+waiting$/)
+  // A security reviewer that runs joins the breakdown's roster before it replies.
+  await spawnPrompted($, 's1', 'quorum:security-reviewer', `Report file: ${review}/security.md`)
+  n = await now()
+  expect(n.lines.length).toBe(4)
+  expect(n.lines[2]).toMatch(/^● Security\b.*running/)
+  await endTurn($, 'answer', 's1')
 
   // Tasks, with no task started: the user approves the breakdown; what the round kept, then the ready tasks.
   await reload($, files, inSession({ tickets: closed }, { [`${review}/votes.md`]: NOTHING_KEPT, [`${review}/survivors.md`]: NOTHING_KEPT }))
@@ -10561,6 +11634,8 @@ test('a run whose agents are still working is going, not waiting', async ($, on)
 // ---- The Plan pane: opened at the plan question and from the Plan card, closed once the plan is done with
 
 const PLAN_ID = 'quorum-plan'
+// The Plan pane's keys line, last in its first box.
+const PLAN_KEYS = tabKeysHint(PLAN_ID)
 // The Plan pane as a terminal surface draws it, `columns` wide, docked or above the prompt.
 const planPaneAt = (columns = 50, placement: 'dock' | 'inline' = 'dock') => ({ ...PANE, requestId: PLAN_ID, props: { ...PANE.props, title: 'Plan', bodyColumns: columns, placement }, surface: 'terminal' }) as const
 // Task `slug` at `status` with the plan-tab fixtures: a four-step plan (one Decide line, a Checks changes entry), an
@@ -10581,6 +11656,8 @@ const NO_STEPS = '# Plan: Nothing yet\n\n- **Risk tier:** MEDIUM\n\n## Steps\n'
 // The opens and closes of the Plan pane the world recorded.
 const planOpens = (seen: Seen) => seen.panes.filter(p => p.id === PLAN_ID)
 const planCloses = (seen: Seen) => seen.closes.filter(c => c.id === PLAN_ID).length
+// The Plan pane's open in an unasked open of the set (a session start, a command skill's jobs): no focus.
+const UNASKED_PLAN = { id: PLAN_ID, title: 'Plan', focus: undefined }
 // A Bash command that names a .tasks/ path rereads the task; the Plan pane's own check runs after it, unawaited.
 async function rereadTask($: Engine, command = 'bin/quorum-state get status') {
   await $.tool.call({ tool: 'Bash', command })
@@ -10630,16 +11707,18 @@ test('the Plan pane opens as quorum-plan titled Plan and a rejected open never t
   const files = planRepo()
   const seen = world(on, files)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
-  expect(planOpens(seen)).toEqual([])
+  await settle()
+  // The session start's open of the set opens it unasked, with no focus.
+  expect(planOpens(seen)).toEqual([UNASKED_PLAN])
   await pressPlan($)
-  expect(planOpens(seen)).toEqual([{ id: PLAN_ID, title: 'Plan', focus: true }])
+  expect(planOpens(seen)).toEqual([UNASKED_PLAN, { id: PLAN_ID, title: 'Plan', focus: true }])
   expect(seen.up).toContain(PLAN_ID)
 
   // Another mod holds the id: the open rejects, and the press resolves all the same.
   seen.up = seen.up.filter(id => id !== PLAN_ID)
   seen.refused = [PLAN_ID]
   await pressPlan($)
-  expect(planOpens(seen)).toHaveLength(2)
+  expect(planOpens(seen)).toHaveLength(3)
   expect(seen.up).not.toContain(PLAN_ID)
   let pane = await $.ui.mount(ON_TERMINAL)
   expect(await pane.find({ type: 'Text', text: 'Plan steps' })).toBeDefined()
@@ -10671,7 +11750,8 @@ test('the plan question opens the Plan pane with focus and nothing else when the
   const seen = world(on, files)
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
-  expect(planOpens(seen)).toEqual([])
+  await settle()
+  expect(planOpens(seen)).toEqual([UNASKED_PLAN])
   // Ask a question, check what opened while it is held, then answer it.
   const during = async (agentId?: string) => {
     const before = planOpens(seen).length
@@ -10792,7 +11872,7 @@ test('the Plan card shows a Plan button that always opens the Plan pane with foc
 })
 
 // The Plan card's hint while the Plan tab is up, as rd.md 10b words it.
-const PLAN_TAB_HINT = 'Plan tab open: Shift+Tab past ✕ to the Plan tab, then Enter (or click it)'
+const PLAN_TAB_HINT = 'Plan tab open: Shift+Tab past ✕ and the tabs right of Plan, then Enter (or click it)'
 
 test('the Plan card says where the Plan tab is while it is open', async ($, on) => {
   const held = heldQuestions(on)
@@ -10950,8 +12030,9 @@ test('the Plan pane closes once the task is past BUILDING or no longer on show',
   const written = planTabWrites(on)
   const files = { ...planRepo(), ...planTask('alpha', 'PLANNING'), ...planTask('beta', 'PLANNING') }
   const seen = world(on, files)
-  // After a module reload, the pane is up and no slug is recorded: a PLANNING task's refresh keeps it.
-  seen.up = [PLAN_ID]
+  // After a module reload, the set is up and no slug is recorded: a PLANNING task's refresh keeps it. (With every tab
+  // up, the session start's open of the set closes and reopens none.)
+  seen.up = ['quorum-dashboard', PLAN_ID, 'quorum-agents', 'quorum-files']
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   await rereadTask($)
   expect(planCloses(seen)).toBe(0)
@@ -11036,13 +12117,19 @@ test('the Plan pane closes once the task is past BUILDING or no longer on show',
   // refresh read alpha from the atom: that refresh closes nothing, and neither does the next.
   await alphaThenBeta()
   before = planCloses(seen)
+  // Drawn before the pane list is held, since the draw reads that list for the Plan button.
+  const drawn = await $.ui.mount(ON_TERMINAL)
   seen.panesHeld = true
   await rereadTask($)
   written.holdWrite('beta')
-  await pressPlan($)
+  // Its press redraws, and that draw waits for the held list, so the press settles only after the release.
+  const pressedB = drawn.press({ key: 'plan-open' })
+  await settle()
   written.holdRead()
   seen.panesHeld = false
   seen.releasePanes()
+  await pressedB
+  await drawn.unmount()
   await settle()
   written.releaseWrite()
   await settle()
@@ -11061,33 +12148,39 @@ test('the Plan pane closes once the task is past BUILDING or no longer on show',
 // `/quorum-dashboard` as the person types it at a 120-column terminal.
 const DASHBOARD_COMMAND = { command: 'quorum-dashboard', args: '', origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 120 } } as const
 
-test('the dashboard command and session start leave the Plan pane alone', async ($, on) => {
+test('the dashboard command and session start open and close the Plan pane with the set', async ($, on) => {
   const files = planRepo()
   const seen = world(on, files)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
-  expect(seen.panes.map(p => p.id)).toEqual(['quorum-dashboard'])
+  await settle()
+  expect(seen.panes.map(p => p.id)).toEqual(SET_IDS)
   const was = { notified: seen.notified.length, toasts: seen.toasts.length }
   await pressPlan($)
-  expect(seen.up).toEqual(['quorum-dashboard', PLAN_ID])
-  // The command closes only the dashboard, then opens only it.
+  expect(seen.up).toEqual(SET_IDS)
+  // With every due tab up the command closes the whole set, each pane its own close; then it opens the set again.
   const panes = seen.panes.length
   await $.command.run(DASHBOARD_COMMAND)
-  expect(seen.closes).toEqual([{ id: 'quorum-dashboard', origin: 'plugin' }])
-  expect(seen.up).toEqual([PLAN_ID])
+  await settle()
+  expect(seen.closes.map(c => c.id).sort()).toEqual([...SET_IDS].sort())
+  expect(seen.closes.every(c => c.origin === 'plugin')).toBe(true)
+  expect(seen.up).toEqual([])
   await $.command.run(DASHBOARD_COMMAND)
-  expect(seen.panes.slice(panes).map(p => p.id)).toEqual(['quorum-dashboard'])
-  expect(seen.up).toEqual([PLAN_ID, 'quorum-dashboard'])
+  await settle()
+  expect(seen.panes.slice(panes).map(p => p.id)).toEqual(SET_IDS)
+  expect(seen.up).toEqual(SET_IDS)
   // Opening and closing the Plan pane raises no announcement.
   files['.tasks/export-csv/state.md'] = state('IN_REVIEW')
   await rereadTask($)
-  expect(seen.up).toEqual(['quorum-dashboard'])
+  expect(seen.up).toEqual(['quorum-dashboard', 'quorum-agents', 'quorum-files'])
   expect(seen.notified.length).toBe(was.notified)
   expect(seen.toasts.slice(was.toasts).filter(t => /plan/i.test(t))).toEqual([])
-  // A session start opens only the dashboard.
+  // A session start at PLANNING opens the set, Plan in its place.
   files['.tasks/export-csv/state.md'] = state('PLANNING')
   const opened = seen.panes.length
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
-  expect(seen.panes.slice(opened).map(p => p.id)).toEqual(['quorum-dashboard'])
+  await settle()
+  expect(seen.panes.slice(opened).map(p => p.id)).toEqual(SET_IDS)
+  expect(seen.up).toEqual(SET_IDS)
 })
 
 test('the Plan pane rereads the plan when the plan skill waits for the saved file', async ($, on) => {
@@ -11133,8 +12226,8 @@ test('the Plan header counts covered requirements and flags open questions and c
   const header = async (columns = 50) => {
     const pane = await $.ui.mount(planPaneAt(columns))
     const box = await pane.find({ key: 'plan:header' })
-    // The header box's own rows, or with no header the whole pane's.
-    const rows = box ? (box.children ?? []).flat(9).filter(isDrawing).map(drawingText) : (await pane.findAll({ type: 'Text' })).map(x => x.text)
+    // The header box's own rows but its last, the keys line (PLAN_KEYS), or with no header the whole pane's.
+    const rows = box ? (box.children ?? []).flat(9).filter(isDrawing).filter(c => !String(c.props?.key ?? '').startsWith('planrow:tab-keys-')).map(drawingText) : (await pane.findAll({ type: 'Text' })).map(x => x.text)
     const title = (await pane.findAll({ type: 'Text' })).find(x => x.props.bold === true)?.text
     await pane.unmount()
     return { box, rows, title }
@@ -11179,7 +12272,8 @@ test('the Plan header counts covered requirements and flags open questions and c
   await rereadTask($)
   h = await header()
   expect(h.box).toBeUndefined()
-  expect(h.rows).toEqual(['No plan to show yet.'])
+  expect(h.rows[0]).toBe('No plan to show yet.')
+  expect(h.rows.slice(1).join(' ')).toBe(PLAN_KEYS)
 })
 
 test('the Plan pane draws a wrapped Approach whole, its continuation line included', async ($, on) => {
@@ -11300,9 +12394,10 @@ test('the Plan header links plan.html with a copy button while the page exists',
   const fileLinks = async (pane: Awaited<ReturnType<typeof planDrawn>>['pane']) => (await pane.findAll({ type: 'Link' }))
     .filter(l => String(l.props.href).startsWith('file:')).map(l => [l.props.href, l.props.label])
   let { pane } = await planDrawn($)
-  // The row is the Header box's last, after its items: a Link labelled plan.html and, beside it, the copy button.
+  // The row is the Header box's last before the keys line, after its items: a Link labelled plan.html and, beside it,
+  // the copy button.
   const header = await pane.find({ key: 'plan:header' })
-  const last = (header?.children ?? []).flat(9).filter(isDrawing).pop()
+  const last = (header?.children ?? []).flat(9).filter(isDrawing).filter(c => !String(c.props?.key ?? '').startsWith('planrow:tab-keys-')).pop()
   expect(last?.props?.key).toBe('planrow:header:html')
   expect(await fileLinks(pane)).toEqual([['file:///my%20repo/.tasks/export-csv/plan.html', 'plan.html']])
   const row = await pane.find({ key: 'planrow:header:html' })
@@ -11935,12 +13030,13 @@ test('the Plan pane shows a no-plan box and survives missing and hostile inputs'
   const files: Record<string, string> = {}
   world(on, files)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
-  // No task on show, then a plan.md with no steps: one box, its only text the no-plan line.
+  // No task on show, then a plan.md with no steps: one box, its texts the no-plan line and the keys line.
   const noPlan = async () => {
     const w = await planWalk($)
     expect(w.boxes.map(b => b.border)).toEqual(['round'])
     expect((await w.pane.findAll({ type: 'Box' })).filter(b => b.props.borderStyle !== undefined)).toHaveLength(1)
-    expect(w.texts.map(x => x.text)).toEqual(['No plan to show yet.'])
+    expect(w.texts[0]?.text).toBe('No plan to show yet.')
+    expect(w.texts.slice(1).map(x => x.text).join(' ')).toBe(PLAN_KEYS)
     await w.pane.unmount()
   }
   await noPlan()
@@ -12780,6 +13876,7 @@ test('prompt.submit and skill.prompt write one skill record keyed by the normali
   await typed($, 'quorum:run', '--until build')
   const running = skillRecord()
   expect(running).toMatchObject({ name: 'quorum:run', args: '--until build', state: 'live' })
+  await settle()
   const opened = seen.opened
   await skillPrompt($, 'quorum:debugging')
   await skillPrompt($, 'grilling')
@@ -12787,6 +13884,7 @@ test('prompt.submit and skill.prompt write one skill record keyed by the normali
   await typed($, 'compact', '')
   await typed($, 'quorum:pipeline-laws', 'x')
   expect(skillRecord()).toEqual(running)
+  await settle()
   expect(seen.opened).toBe(opened)
 
   // A main-session tool call puts its masked words on the live record; a subagent's doesn't, and a main turn's start
@@ -12896,37 +13994,37 @@ test('the old skill hook\'s jobs run once per command', async ($, on) => {
   await settle()
 
   // skill.prompt alone runs the jobs once: the pane opens, and the agent list is settled.
-  let opened = seen.opened
+  let opened = quorumOpens(seen)
   let listed = seen.listed
   await skillPrompt($, 'quorum:plan')
   await settle()
-  expect(seen.opened - opened).toBe(1)
+  expect(quorumOpens(seen) - opened).toBe(1)
   const listedOnce = seen.listed - listed
 
   // A typed command seen by both hooks, skill.prompt inside prompt.submit's next(e): once.
-  opened = seen.opened
+  opened = quorumOpens(seen)
   listed = seen.listed
   below.inside = async () => { await skillPrompt($, 'quorum:plan'); await startTurn($) }
   await typed($, 'quorum:plan', 'x')
   await settle()
-  expect([seen.opened - opened, seen.listed - listed]).toEqual([1, listedOnce])
+  expect([quorumOpens(seen) - opened, seen.listed - listed]).toEqual([1, listedOnce])
 
   // Two in a row: twice.
-  opened = seen.opened
+  opened = quorumOpens(seen)
   for (let i = 0; i < 2; i++) {
     below.inside = async () => { await skillPrompt($, 'quorum:plan') }
     await typed($, 'quorum:plan', 'x')
   }
   await settle()
-  expect(seen.opened - opened).toBe(2)
+  expect(quorumOpens(seen) - opened).toBe(2)
 
   // A dropped one: not at all.
-  opened = seen.opened
+  opened = quorumOpens(seen)
   below.drop = 'no'
   await typed($, 'quorum:plan', 'x')
   below.drop = null
   await settle()
-  expect(seen.opened).toBe(opened)
+  expect(quorumOpens(seen)).toBe(opened)
 })
 
 // ---- The band's badge and Next, drawn from the status, the rail, the running agent and the skill record
@@ -13454,4 +14552,465 @@ test('the Now card turns amber while a question is open', async ($, on) => {
   expect(await nowCard($)).toEqual(calmCard)
   open.shift()?.answer()
   await asked
+})
+
+// ---- The four tabs open and close as one set
+
+// Another plugin whose `/close <id>` closes that pane: its close reaches the dashboard's `ui.close` hooks, as the
+// person's does.
+const closer: Plugin = {
+  name: 'closer',
+  register: on => {
+    on('command.run', { command: 'close' }, async ($, e) => {
+      await $.ui.close({ id: e.args })
+      return { text: '' }
+    })
+  },
+}
+// A close by hand of the pane `id`, through the closer plugin, then what the dashboard does after it. The kit's `$`
+// has no `ui.close` of its own, so another plugin's close stands for the person's.
+async function closeByHand($: Engine, id: string) {
+  await $.command.run({ ...DASHBOARD_COMMAND, command: 'close', args: id })
+  await settle()
+  await settle()
+}
+// A press of the band's Dashboard button, drawn now.
+async function pressDashboardButton($: Engine) {
+  const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await band.press({ key: 'open' })
+  await band.unmount()
+  await settle()
+}
+// The plan skill's approval question, held open by heldQuestions until answered.
+const askApproval = ($: Engine) => $.tool.call({
+  tool: 'AskUserQuestion',
+  questions: [{ question: 'Approve the plan?', header: 'Approve plan', options: [{ label: 'Approve', description: 'Approve it' }, { label: 'Revise', description: 'Revise it' }], multiSelect: false }],
+  metadata: { source: 'quorum-plan-approval' },
+})
+// A command skill's prompt, as the engine expands it, then what its jobs open.
+async function jobs($: Engine) {
+  await skillPrompt($, 'quorum:plan')
+  await settle()
+}
+// Each tab's open as the set makes it, `focus` on the first only.
+const TABS = [
+  { id: 'quorum-dashboard', title: 'Quorum' },
+  { id: 'quorum-plan', title: 'Plan' },
+  { id: 'quorum-agents', title: 'Agents' },
+  { id: 'quorum-files', title: 'Files' },
+]
+const opensOf = (ids: string[], isFocused: boolean) => TABS.filter(t => ids.includes(t.id)).map((t, i) => ({ ...t, focus: isFocused && i === 0 ? true as const : undefined }))
+const QAF = ['quorum-dashboard', 'quorum-agents', 'quorum-files']
+
+test('the dashboard opens its tabs in the order Quorum, Plan, Agents, Files', { plugins: [closer] }, async ($, on) => {
+  const marks = stateWrites(on, 'handclosed')
+  const held = heldQuestions(on)
+  on('skill.prompt', (_, e) => ({ text: e.text }))
+  const files = planRepo()
+  const seen = world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await settle()
+  const to = async (status: string) => {
+    files['.tasks/export-csv/state.md'] = state(status)
+    await rereadTask($)
+  }
+
+  // At PLANNING, with every due tab up, the command closes them; run again, it opens the four in order, only
+  // Quorum's open asking for focus.
+  await $.command.run(DASHBOARD_COMMAND)
+  await settle()
+  expect(seen.up).toEqual([])
+  let from = seen.panes.length
+  await $.command.run(DASHBOARD_COMMAND)
+  await settle()
+  expect(seen.panes.slice(from)).toEqual(opensOf(SET_IDS, true))
+  expect(seen.up).toEqual(SET_IDS)
+  // Plan's open recorded its slug: a refresh at BUILDING keeps the pane, one at IN_REVIEW closes it.
+  const shut = planCloses(seen)
+  await to('BUILDING')
+  expect(planCloses(seen)).toBe(shut)
+  await to('IN_REVIEW')
+  expect(planCloses(seen)).toBe(shut + 1)
+  expect(seen.up).toEqual(QAF)
+  // At IN_REVIEW the set is three tabs.
+  await $.command.run(DASHBOARD_COMMAND)
+  await settle()
+  expect(seen.up).toEqual([])
+  from = seen.panes.length
+  await $.command.run(DASHBOARD_COMMAND)
+  await settle()
+  expect(seen.panes.slice(from)).toEqual(opensOf(QAF, true))
+
+  // (a) The set opened at SPECCING, then a command skill at PLANNING: Plan opens in its place, Agents and Files
+  // closing and reopening behind it with no hand-close mark, so the next command skill opens them again.
+  await to('SPECCING')
+  await $.command.run(DASHBOARD_COMMAND)
+  await settle()
+  expect(seen.up).toEqual([])
+  await jobs($)
+  expect(seen.up).toEqual(QAF)
+  await to('PLANNING')
+  await jobs($)
+  expect(seen.up).toEqual(SET_IDS)
+  expect(marks.filter(m => (m.value as string[]).some(id => id === 'quorum-agents' || id === 'quorum-files'))).toEqual([])
+  from = seen.panes.length
+  await jobs($)
+  expect(seen.panes.slice(from).map(p => p.id)).toEqual(SET_IDS)
+
+  // (b) All four up: a command skill and a plan question close nothing and leave the order as it is.
+  const closes = seen.closes.length
+  await jobs($)
+  const asked = askApproval($)
+  await settle()
+  await settle()
+  expect(seen.closes.slice(closes)).toEqual([])
+  expect(seen.up).toEqual(SET_IDS)
+  held.answer()
+  await asked
+
+  // (c) The person closes Plan, then presses the Plan button: Plan opens with focus in its place, and Agents and
+  // Files reopen behind it with none.
+  await closeByHand($, PLAN_ID)
+  expect(seen.up).toEqual(QAF)
+  from = seen.panes.length
+  await pressPlan($)
+  await settle()
+  expect(seen.up).toEqual(SET_IDS)
+  expect(seen.panes.slice(from)).toEqual([{ id: PLAN_ID, title: 'Plan', focus: true }, ...opensOf(['quorum-agents', 'quorum-files'], false)])
+
+  // (d) The press reopens Agents and Files before it awaits their closes: the engine holds an open made after a
+  // press's first await undrawn below 110 columns, with no tab (live-check.md). Closes that land after their reopens
+  // are made good once they have: the tabs open again behind Plan.
+  await closeByHand($, PLAN_ID)
+  from = seen.panes.length
+  const pane = await $.ui.mount(ON_TERMINAL)
+  seen.closesHeld = true
+  const pressed = pane.press({ key: 'plan-open' })
+  await settle()
+  expect(seen.panes.slice(from).map(p => p.id)).toEqual([PLAN_ID, 'quorum-agents', 'quorum-files'])
+  seen.closesHeld = false
+  seen.releaseCloses()
+  await pressed
+  await pane.unmount()
+  await settle()
+  await settle()
+  expect(seen.up).toEqual(SET_IDS)
+
+  // No other pane id is ever opened.
+  expect(seen.panes.filter(p => !SET_IDS.includes(p.id))).toEqual([])
+})
+
+test('unasked opens skip a tab closed by hand', { plugins: [closer] }, async ($, on) => {
+  on('skill.prompt', (_, e) => ({ text: e.text }))
+  const files = planRepo()
+  const seen = world(on, files)
+  const to = async (status: string) => {
+    files['.tasks/export-csv/state.md'] = state(status)
+    await rereadTask($)
+  }
+  // A session start and a command skill each open the set, Plan in it at PLANNING, with no focus.
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await settle()
+  expect(seen.panes).toEqual(opensOf(SET_IDS, false))
+  let from = seen.panes.length
+  await jobs($)
+  expect(seen.panes.slice(from)).toEqual(opensOf(SET_IDS, false))
+
+  // A close the dashboard makes itself (a refresh closing Plan past BUILDING) is no hand close: back at PLANNING the
+  // next command skill opens Plan again.
+  await to('IN_REVIEW')
+  expect(seen.up).toEqual(QAF)
+  await to('PLANNING')
+  from = seen.panes.length
+  await jobs($)
+  expect(seen.panes.slice(from).map(p => p.id)).toContain(PLAN_ID)
+  expect(seen.up).toEqual(SET_IDS)
+
+  // The person closes Files: the next command skill opens the rest, not Files.
+  await closeByHand($, 'quorum-files')
+  expect(seen.up).toEqual(['quorum-dashboard', PLAN_ID, 'quorum-agents'])
+  from = seen.panes.length
+  await jobs($)
+  expect(seen.panes.slice(from).map(p => p.id)).toEqual(['quorum-dashboard', PLAN_ID, 'quorum-agents'])
+  expect(seen.up).toEqual(['quorum-dashboard', PLAN_ID, 'quorum-agents'])
+
+  // The person closes Quorum: the next two command skills open nothing, and a session start opens the whole set.
+  await closeByHand($, 'quorum-dashboard')
+  expect(seen.up).toEqual([])
+  from = seen.panes.length
+  await jobs($)
+  await jobs($)
+  expect(seen.panes.slice(from)).toEqual([])
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await settle()
+  expect(seen.panes.slice(from)).toEqual(opensOf(SET_IDS, false))
+})
+
+test('the command and the Dashboard button reopen missing tabs', { plugins: [closer] }, async ($, on) => {
+  const written = planTabWrites(on)
+  const held = heldQuestions(on)
+  on('skill.prompt', (_, e) => ({ text: e.text }))
+  const files: Record<string, string> = repo('IN_REVIEW')
+  const seen = world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await settle()
+  expect(seen.up).toEqual(QAF)
+
+  // Quorum up and Files closed by hand: the command opens only Files, and forgets its mark, so the next command skill
+  // opens it again.
+  await closeByHand($, 'quorum-files')
+  let from = seen.panes.length
+  const opened = await $.command.run(DASHBOARD_COMMAND)
+  await settle()
+  expect(seen.panes.slice(from)).toEqual(opensOf(['quorum-files'], true))
+  expect(opened).toMatchObject({ text: expect.stringContaining('Files') })
+  from = seen.panes.length
+  await jobs($)
+  expect(seen.panes.slice(from).map(p => p.id)).toContain('quorum-files')
+
+  // Quorum closed by hand: the Dashboard button opens the whole set, Quorum first with focus, and (a) forgets every
+  // mark, so the next command skill opens the set again.
+  await closeByHand($, 'quorum-dashboard')
+  expect(seen.up).toEqual([])
+  from = seen.panes.length
+  await pressDashboardButton($)
+  expect(seen.panes.slice(from)).toEqual(opensOf(QAF, true))
+  from = seen.panes.length
+  await jobs($)
+  expect(seen.panes.slice(from)).toEqual(opensOf(QAF, false))
+
+  // Every due tab up: the button opens nothing new and closes nothing; the command closes every pane and says so.
+  let closes = seen.closes.length
+  from = seen.panes.length
+  await pressDashboardButton($)
+  expect(seen.panes.slice(from)).toEqual(opensOf(['quorum-dashboard'], true))
+  expect(seen.closes.slice(closes)).toEqual([])
+  const closed = await $.command.run(DASHBOARD_COMMAND)
+  await settle()
+  expect(closed).toMatchObject({ text: expect.stringContaining('closed') })
+  expect(seen.up).toEqual([])
+  expect(seen.closes.slice(closes).map(c => c.id).sort()).toEqual([...SET_IDS].sort())
+
+  // (b) Every due pane listed but held undrawn: the command opens them, Quorum's open with focus, closes nothing and
+  // doesn't say closed; in the same state the button opens Agents and Files too.
+  seen.up = [...QAF]
+  seen.unplaced = [...QAF]
+  closes = seen.closes.length
+  from = seen.panes.length
+  const unplaced = await $.command.run(DASHBOARD_COMMAND)
+  await settle()
+  expect(seen.panes.slice(from)).toEqual(opensOf(QAF, true))
+  expect(seen.closes.slice(closes)).toEqual([])
+  expect(unplaced).not.toMatchObject({ text: expect.stringContaining('closed') })
+  seen.unplaced = [...QAF]
+  from = seen.panes.length
+  await pressDashboardButton($)
+  expect(seen.panes.slice(from)).toEqual(opensOf(QAF, true))
+  expect(seen.closes.slice(closes)).toEqual([])
+  seen.unplaced = []
+
+  // (c) At PLANNING with the four up, the person closes Agents, then the command: the tab row keeps the set's order.
+  files['.tasks/export-csv/state.md'] = state('PLANNING')
+  files['.tasks/export-csv/plan.md'] = PLAN_TAB
+  await rereadTask($)
+  await $.command.run(DASHBOARD_COMMAND)
+  await settle()
+  expect(seen.up).toEqual(SET_IDS)
+  await closeByHand($, 'quorum-agents')
+  await $.command.run(DASHBOARD_COMMAND)
+  await settle()
+  expect(seen.up).toEqual(SET_IDS)
+
+  // (d) With a plan question open the person closes Quorum (Plan stays), then the command: Quorum goes before Plan.
+  const asked = askApproval($)
+  await settle()
+  await closeByHand($, 'quorum-dashboard')
+  expect(seen.up).toEqual([PLAN_ID])
+  await $.command.run(DASHBOARD_COMMAND)
+  await settle()
+  expect(seen.up).toEqual(SET_IDS)
+
+  // (e) The same, with Plan's close and open refused: Plan stays up, first, and its mark still reads up.
+  await closeByHand($, 'quorum-dashboard')
+  seen.refused = [PLAN_ID]
+  await $.command.run(DASHBOARD_COMMAND)
+  await settle()
+  seen.refused = []
+  expect(seen.up).toEqual([PLAN_ID, 'quorum-dashboard', 'quorum-agents', 'quorum-files'])
+  expect(written.last()?.value?.isUp).toBe(true)
+  held.answer()
+  await asked
+})
+
+// A press of the button keyed `key` on the Quorum pane, mounted for it.
+async function pressOn($: Engine, key: string) {
+  const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await pane.press({ key })
+  await pane.unmount()
+}
+test("the Quorum tab's Agents and Files lines say a closed tab is closed and reopen it", { plugins: [closer] }, async ($, on) => {
+  on('skill.prompt', (_, e) => ({ text: e.text }))
+  const files: Record<string, string> = repo('IN_REVIEW')
+  const seen = world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await settle()
+  const line = async (key: string) => look($, p => boxText(p, key))
+  expect(await line('summary:agents')).toBe('Agents tab  none has run yet')
+  // A tab that is up has no button: a press in the pane can't show another tab.
+  expect(await look($, p => p.find({ type: 'Button', key: 'open-quorum-agents' }))).toBeUndefined()
+  expect(await look($, p => p.find({ type: 'Button', key: 'open-quorum-files' }))).toBeUndefined()
+
+  // Agents closed by hand: its line says so and how to reopen it; a press of the line's tab name opens it, with focus,
+  // and forgets its mark, so the next command skill opens it again.
+  await closeByHand($, 'quorum-agents')
+  expect(await line('summary:agents')).toMatch(/^Agents tab {2}closed, press to reopen · /)
+  let from = seen.panes.length
+  await pressOn($, 'open-quorum-agents')
+  await settle()
+  // Files, to its right, closes and reopens behind it, so the tab row keeps the set's order.
+  expect(seen.panes.slice(from)[0]).toEqual(opensOf(['quorum-agents'], true)[0])
+  expect(seen.up).toEqual(QAF)
+  expect(await line('summary:agents')).toBe('Agents tab  none has run yet')
+  await closeByHand($, 'quorum-files')
+  expect(await line('summary:files')).toMatch(/^Files tab {2}closed, press to reopen · /)
+  from = seen.panes.length
+  await pressOn($, 'open-quorum-files')
+  await settle()
+  expect(seen.panes.slice(from)).toEqual(opensOf(['quorum-files'], true))
+  await closeByHand($, 'quorum-agents')
+  from = seen.panes.length
+  await jobs($)
+  expect(seen.panes.slice(from).map(p => p.id)).not.toContain('quorum-agents')
+  await pressOn($, 'open-quorum-agents')
+  await settle()
+  from = seen.panes.length
+  await jobs($)
+  expect(seen.panes.slice(from).map(p => p.id)).toContain('quorum-agents')
+})
+
+test("the Quorum tab's Agents and Files lines offer a reopen for a tab held undrawn", { plugins: [closer] }, async ($, on) => {
+  const files: Record<string, string> = repo('IN_REVIEW')
+  const seen = world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await settle()
+  const line = async (key: string) => look($, p => boxText(p, key))
+  // The engine lists Agents and Files but holds them undrawn, with no tab (live-check.md): each line reads closed and
+  // its tab name is the button that opens it.
+  seen.unplaced = ['quorum-agents', 'quorum-files']
+  expect(await line('summary:agents')).toMatch(/^Agents tab {2}closed, press to reopen · /)
+  expect(await line('summary:files')).toMatch(/^Files tab {2}closed, press to reopen · /)
+  expect(await look($, p => p.find({ type: 'Button', key: 'open-quorum-agents' }))).toBeDefined()
+  const from = seen.panes.length
+  await pressOn($, 'open-quorum-agents')
+  await settle()
+  expect(seen.panes.slice(from)[0]).toEqual(opensOf(['quorum-agents'], true)[0])
+  expect(await line('summary:agents')).toBe('Agents tab  none has run yet')
+})
+
+test('closing Quorum closes the other tabs, and Plan only without a plan question', { plugins: [closer] }, async ($, on) => {
+  const written = planTabWrites(on)
+  const held = heldQuestions(on)
+  const files = planRepo()
+  const seen = world(on, files)
+  const reopen = async () => {
+    await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+    await settle()
+    await settle()
+    expect(seen.up).toEqual(SET_IDS)
+  }
+  await reopen()
+  expect(written.last()?.value?.isUp).toBe(true)
+
+  // The person closes Quorum: Agents, Files and Plan close too, and the Plan mark reads down.
+  await closeByHand($, 'quorum-dashboard')
+  expect(seen.up).toEqual([])
+  expect(seen.closes.map(c => c.id).sort()).toEqual([...SET_IDS].sort())
+  expect(written.last()?.value?.isUp).toBe(false)
+
+  // With the plan approval question open at PLANNING, Plan stays up.
+  await reopen()
+  let asked = askApproval($)
+  await settle()
+  await closeByHand($, 'quorum-dashboard')
+  expect(seen.up).toEqual([PLAN_ID])
+  held.answer()
+  await asked
+
+  // Asked and answered: the question is over, so Plan closes with Quorum.
+  await reopen()
+  asked = askApproval($)
+  await settle()
+  held.answer()
+  await asked
+  await closeByHand($, 'quorum-dashboard')
+  expect(seen.up).toEqual([])
+
+  // The command's close does the same, each pane closed by the command itself; with a question open Plan stays.
+  await reopen()
+  let closes = seen.closes.length
+  await $.command.run(DASHBOARD_COMMAND)
+  await settle()
+  expect(seen.up).toEqual([])
+  expect(seen.closes.slice(closes).map(c => c.id).sort()).toEqual([...SET_IDS].sort())
+  await reopen()
+  asked = askApproval($)
+  await settle()
+  await $.command.run(DASHBOARD_COMMAND)
+  await settle()
+  expect(seen.up).toEqual([PLAN_ID])
+  held.answer()
+  await asked
+
+  // A close of Agents, Files or Plan closes only that pane.
+  for (const id of ['quorum-agents', 'quorum-files', PLAN_ID]) {
+    await reopen()
+    closes = seen.closes.length
+    await closeByHand($, id)
+    expect(seen.closes.slice(closes).map(c => c.id)).toEqual([id])
+    expect(seen.up).toEqual(SET_IDS.filter(x => x !== id))
+  }
+})
+
+// Blind test 2: only the Plan card named a key to move between tabs, and the person found no way to close one tab.
+// Each tab draws its own keys line (tabKeysHint, whose words tabs.test.ts checks), dim and wrapped whole: Quorum's,
+// whose ctrl+x x closes the dashboard, on the Quorum tab, and each other tab's on that tab.
+test('every tab names the keys to reach a tab and to close one', async ($, on) => {
+  const files = planRepo()
+  world(on, files)
+  on('process.run', () => { throw new Error('gh: command not found') })
+  on('agent.spawn', (_, e) => ({ model: 'claude-opus-5-5', agentId: e.tool_use_id }))
+  const start = async () => {
+    await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+    await settle()
+  }
+  // The hint's lines on a pane at `columns`: each a dim Text in its own `tab-keys-<n>` Box (`planrow:tab-keys-<n>` in
+  // the Plan pane, whose rows are all `planrow:` Boxes).
+  const keysOn = async (at: (columns: number) => Parameters<Engine['ui']['mount']>[0], columns: number) => {
+    const d = await $.ui.mount(at(columns))
+    const boxes = (await d.findAll({ type: 'Box' })).filter(b => /^(planrow:)?tab-keys-/.test(b.key ?? ''))
+    const texts = (await d.findAll({ type: 'Text' })).filter(t => t.props.dimColor === true)
+    await d.unmount()
+    return { lines: boxes.map(b => b.text), isDim: boxes.every(b => texts.some(t => t.text === b.text)) }
+  }
+  const quorumAt = (columns: number) => ({ ...ON_TERMINAL, props: { ...ON_TERMINAL.props, bodyColumns: columns } })
+  const check = async (what: string, at: (columns: number) => Parameters<Engine['ui']['mount']>[0], id: string) => {
+    for (const columns of [38, 120]) {
+      const { lines, isDim } = await keysOn(at, columns)
+      expect({ what, columns, hint: lines.join(' '), isDim }).toEqual({ what, columns, hint: tabKeysHint(id), isDim: true })
+      expect({ what, columns, wide: lines.filter(l => cellWidth(l) > columns) }).toEqual({ what, columns, wide: [] })
+    }
+  }
+  await start()
+  await check('Quorum, a task', quorumAt, 'quorum-dashboard')
+  await check('Plan', planPaneAt, PLAN_ID)
+  await check('Agents, none run', agentsAt, 'quorum-agents')
+  await check('Files, a task', filesAt, 'quorum-files')
+  await spawnPrompted($, 'a1', 'quorum:code-reviewer', 'Persona: Logic & Edge-Case Hunter. Task: export-csv.')
+  await check('Agents, one running', agentsAt, 'quorum-agents')
+  // With no task on show.
+  for (const k of Object.keys(files)) delete files[k]
+  files['.git/HEAD'] = 'ref: refs/heads/main\n'
+  await start()
+  await check('Quorum, no task', quorumAt, 'quorum-dashboard')
+  await check('Files, no task', filesAt, 'quorum-files')
 })

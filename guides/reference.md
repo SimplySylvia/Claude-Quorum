@@ -206,7 +206,8 @@ Finds what the next build should do differently. It writes only after you say ye
 
 ### /quorum-dashboard
 
-Shows or hides the dashboard pane. No flags. See [Dashboard](dashboard.md).
+Opens the dashboard's missing tabs (Quorum, Plan while the task is PLANNING or BUILDING, Agents and Files), or closes
+every tab when all are up. No flags. See [Dashboard](dashboard.md#the-band-and-the-pane).
 
 ## Agents
 

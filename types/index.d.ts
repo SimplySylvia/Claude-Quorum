@@ -76,7 +76,7 @@ export type ChangedFile = {
 export type FileList = { head: string; base: string; since: string; recorded: number; files: ChangedFile[] }
 
 // The pane's foldable sections. Each opens by itself while it holds a problem; a click overrides that.
-export type Section = 'tasks' | 'requirements' | 'checks' | 'rounds' | 'reviews' | 'spend' | 'agents'
+export type Section = 'tasks' | 'requirements' | 'checks' | 'rounds' | 'reviews' | 'spend'
 
 // One reviewer of the current round: `findings` is null until its reply is saved.
 export type Reviewer = { role: string; findings: Findings | null }
@@ -232,7 +232,29 @@ export type QuorumAgent = {
   tokensIn: number
   tokensCached: number
   tokensOut: number
+  // The research lens its prompt's `Lens:` gives, masked; '' for none.
+  lens: string
+  // The path its prompt's `Report file:` line names, when save-report.sh's path rule keeps it; '' for none.
+  reportPath: string
+  // Its report's first line, masked and cut, read once it has ended; null until a read finds the file.
+  outcome: string | null
+  // Its last LOG_CALLS calls, oldest first, and how many it made in all.
+  calls: AgentCall[]
+  callCount: number
+  // When the step that asked for its current call ended; null while no call runs.
+  callSince: number | null
+  // When its last step started or ended (its spawn before any step).
+  stepAt: number
+  // Its latest step's text that wasn't empty, masked and cut; '' before any.
+  answer: string
+  // A reviewer's reads: the paths it tried to read, masked, at most READS_MAX, and whether a `git diff` range read
+  // every changed file. Other types keep [] and false.
+  reads: string[]
+  readsAll: boolean
 }
+
+// One tool call a recorded agent asked for: the tool's name, and its name and first argument, masked and cut.
+export type AgentCall = { tool: string; words: string }
 
 // What the agents since the last /quorum:* command used, and how many ran on each model.
 export type Spend = { agents: number; tokensIn: number; tokensCached: number; tokensOut: number; models: [string, number][] }
@@ -543,6 +565,8 @@ declare module 'claude-code' {
       // The Plan pane: `openedFor`, the slug of the task it was last opened for ('' for none recorded), and `view`,
       // the plan on show while the task is PLANNING or BUILDING, else null, and `isUp`, whether the pane was last seen placed.
       plantab: Shaped<PlanTab | null>
+      // The set's pane ids the person closed by hand, which an unasked open skips; a session start empties it.
+      handclosed: Shaped<string[]>
     }
   }
 }

@@ -5,10 +5,10 @@
 While a task is active, Quorum shows where it is without you asking:
 
 <p align="center">
-  <img src="../assets/dashboard-review.png" alt="Claude Code with the Quorum dashboard docked on the right, for the task csv-export mid-review. From the top: the Map card for the map it came from; the Task card at IN_REVIEW, Review round 2 of 3, with 2 findings awaiting re-review and 1 nit; the Now card with the reviewers' progress, the folded Plan steps row and the file tree, where app/report.py holds a security finding; Requirements 3 of 4 met; and stale Checks. Above the prompt, the band, with 1 check failing in red." width="880">
+  <img src="../assets/dashboard-review.png" alt="Claude Code with the Quorum dashboard docked on the right, its Quorum tab shown, for the task csv-export mid-review. From the top: the Map card for the map it came from; the Task card at IN_REVIEW, Review round 2 of 3, with 2 findings awaiting re-review and 1 nit; the Now card with the reviewers' progress and the folded Plan steps row; the Agents and Files lines under it, since the file tree is on the Files tab; Requirements 3 of 4 met; and stale Checks. Above the prompt, the band, with 1 check failing in red." width="880">
 </p>
 <p align="center">
-  <img src="../assets/dashboard-done.png" alt="The same task finished, at AWAITING-HUMAN with PR #42. The Map card's Tasks list is open, with task 1 your move, task 2 after task 1, and task 3 ready. The Now card's border is amber because the task waits on you, with folded rows for the blind test (run 1, reached, 0 blockers, 0 caused), Plan steps and Files. Every section is folded, with nothing wrong. The band shows PR #42." width="880">
+  <img src="../assets/dashboard-done.png" alt="The same task finished, at AWAITING-HUMAN with PR #42. The Map card's Tasks list is open, with task 1 your move, task 2 after task 1, and task 3 ready. The Now card's border is amber because the task waits on you, with folded rows for the blind test (run 1, reached, 0 blockers, 0 caused) and Plan steps; the Files row is on the Files tab. Every section is folded, with nothing wrong. The band shows PR #42." width="880">
 </p>
 
 <sub>Both are the demo task from `assets/src/dashboard-demo.sh` (see [CONTRIBUTING.md](../CONTRIBUTING.md)): mid-review, and
@@ -32,8 +32,32 @@ The **band** is one row above the prompt:
 | What's wrong | In red. An unmet requirement comes first: `R3 unmet`, or `2 unmet` |
 | Buttons | **▶ Next** and **Dashboard**. [During a `/quorum:run`](#during-a-quorumrun) the run's words replace Next |
 
-The **pane** opens by itself during a task; `/quorum-dashboard` shows or hides it. It docks beside the chat in a
-wide fullscreen terminal, and sits above the prompt otherwise.
+The **pane** opens by itself during a task, as four tabs: `Quorum │ Plan │ Agents │ Files`. It docks beside the chat
+in a wide fullscreen terminal, and sits above the prompt otherwise.
+
+| Tab | Shows |
+|---|---|
+| Quorum | The Run, Map, Task and Now cards and the folds, with an Agents line and a Files line under the Now card |
+| Plan | The whole plan, only while the task is PLANNING or BUILDING. See [The Plan tab](#the-plan-tab) |
+| Agents | What each Quorum agent is doing, live. See [The Agents tab](#the-agents-tab) |
+| Files | The task's file tree. See [The file tree](#the-file-tree) |
+
+- **The tabs open by themselves** when a session starts and at each `/quorum:*` command, without taking the keyboard.
+- **A tab you close by hand stays closed** until `/quorum-dashboard`, the **Dashboard** button or its line under the
+  Now card reopens it, or a new session starts. Once you close the Quorum tab, no tab opens by itself until then.
+- **`/quorum-dashboard`** opens the missing tabs, or closes every tab when all are up. The **Dashboard** button opens
+  the missing tabs too, and never closes one.
+- **Closing the Quorum tab** (its `✕` or ctrl+x x) closes the other three, but Plan stays while the plan question is
+  open. Closing another tab closes only that tab.
+- **To reach a tab,** press Shift+Tab in the shown tab. It goes to the `✕`, then to the other tabs from right to left:
+  from Quorum, Files, then Agents, then Plan. Press Enter, or click the tab, to show it.
+- **To close one tab,** show it, then press ctrl+x x while the keyboard is in it, or Shift+Tab to its `✕` and press
+  Enter. ctrl+x tab moves the keyboard from the band into the shown tab.
+- **Each tab names these keys** in a dim line: at the top of Agents and Files, at the end of Plan's header box, and
+  under the Agents and Files lines on Quorum. It reads `In this tab: Shift+Tab to the tab row, then Enter to show one · ctrl+x x to close this
+  tab`, and on Quorum it ends `to close the dashboard`.
+- **Under 144 columns,** Claude Code may hold a tab that opens by itself and not draw it, not even its title. Run
+  `/quorum-dashboard` or press **Dashboard** to show it. See the [reference](dashboard-reference.md#the-tabs).
 
 ### The badge
 
@@ -68,10 +92,19 @@ From `CONVERGED` on, a requirement a current proof leaves unmet shows as `!` on 
 
 ### The Now card
 
-What the current stage is doing: each reviewer's progress and findings, the voter's verdict, the next step, the
-plan's steps, and the [file tree](#the-file-tree). Its border is green once the task is `MERGED`, amber when it's
-your move, and red when the task is stuck. While a question is open in the chat, it's amber, and its title starts
-`Now · question open`.
+What the current stage is doing: each reviewer's progress and findings, the voter's verdict, the next step, and the
+plan's steps. A reviewer that runs only on some tasks (docs, tests, accessibility, security) joins the round's list
+and its `reviewers 1/5` count as soon as it runs, before it replies. Its border is green once the task is `MERGED`, amber when it's your move, and red when the task is
+stuck. While a question is open in the chat, it's amber, and its title starts `Now · question open`.
+
+Under it, a line names each of the other tabs. A closed tab's line starts `closed, press to reopen`: press the tab's
+name to reopen it. To show a tab that is open, press Shift+Tab to reach the tab row. A dim line under them names the
+keys.
+
+| Line | Reads |
+|---|---|
+| `Agents tab` | `3 running · 4 done`, or `none has run yet` |
+| `Files tab` | `12 files · 1 important open`, `12 files · not reviewed yet`, or `no file has changed yet`. It adds `· 1 awaiting re-review` when a fix changed a finding's file. No task on show: no line |
 
 **▸ Blind test** (MEDIUM and HIGH tasks, at `READY` and `AWAITING-HUMAN`) shows the last blind run, such as
 `▸ Blind test  run 1 · reached · 0 blockers · 0 caused`. It's green when the run reached the goal and nothing blocks.
@@ -93,7 +126,7 @@ A section with a problem opens by itself.
 | Checks | `24/24 pass @ eb6c1c1`, plus `· stale` when that commit isn't HEAD. A stale proof never reads as passing |
 | Review rounds | The plan's rounds and the code's, side by side |
 | Spend | Tokens and models used; a warning when an agent ran on a model the task didn't choose |
-| Other tasks, Other agents | The repo's other unfinished tasks; other agents this session ran |
+| Other tasks | The repo's other unfinished tasks |
 
 ### Next, toasts and reviews
 
@@ -124,10 +157,13 @@ while the question waits, type a note as its free-text answer instead, which cou
 While a task's plan waits for you, a pane titled **Plan** shows the whole plan beside the dashboard. It writes only
 `.tasks/<slug>/plan-notes.md`, while the task is PLANNING. A revised plan shows as soon as the planner saves it.
 
-- **It opens** at each question the plan skill asks, if the terminal is wide enough.
+- **It opens** with the other tabs while the task is PLANNING or BUILDING, and at each question the plan skill asks,
+  if the terminal is wide enough.
 - **The `Plan` button** beside the **Plan steps** title adds it as a tab at any width, while the task is PLANNING or
-  BUILDING. Press Shift+Tab twice (past the `✕`), then Enter, to show it.
-- **It closes** once the task leaves BUILDING (or PLANNING, for a halt), or another task or none is on show.
+  BUILDING. To show it, press Shift+Tab past the `✕` and the tabs to the right of Plan (Files and Agents when they're
+  up), then Enter.
+- **It closes** once the task leaves BUILDING (or PLANNING, for a halt), or another task or none is on show. Closing
+  the Quorum tab closes it too, except while the plan question is open.
 
 Its boxes are a header (requirements covered, open questions, and a link to `plan.html`), the ticket, the approach
 and build waves with a fold per step, the criteria, Decide, top risks, and More. See the
@@ -154,6 +190,29 @@ and build waves with a fold per step, the criteria, Decide, top risks, and More.
 - **Revise with no notes** asks in chat what to change.
 - **The approval summary** above `Approve plan` shows the approach, Checks files, open questions, scope, the top risk
   and your notes. See the [reference](dashboard-reference.md#the-approval-summary).
+
+## The Agents tab
+
+One row per Quorum agent this session started, the last 30, newest last. With none, it reads
+`No Quorum agent has run yet`.
+
+| Line | Shows |
+|---|---|
+| Head | `●` running or `✓` done, `▸` with its log folded or `▾` unfolded, the agent's role (a reviewer's from its prompt's `Persona:`), and, after `·`, the lens a prompt's `Lens:` line gives and the stage and round its report belongs to, such as `plan r2`, `code r1`, `spec` or `blind 1`. A head that would still repeat ends `· #2` |
+| Facts | Its model, time, tokens and calls, such as `sonnet · 42s · 18k tok · 7 calls` |
+| Current call | While it runs, `▸ <tool> <argument>`, wrapped onto more lines when it's wide, with its 2 calls before that, dim, under it. A Bash command's leading `cd <folder> &&` (or `;`) is left out, so the command itself shows. A dim call too wide for one line keeps its start and its end, so a file name shows; the unfolded log shows its first 200 cells, wrapped |
+| Time | `running 4s`, counted from the end of the step that asked for the call |
+| Quiet | `quiet 95s since Bash`, amber, once a running agent has had no step and streamed nothing for 90 s. Its next step or streamed text ends it |
+| Outcome | Once it ended, the first line of the report it saved, or `no report` while there is none |
+
+- **Press a row** (click it, or Enter once it has the keyboard) to unfold its log: its last 20 calls, then its latest
+  answer. Press it again to fold it.
+- **Masked:** every call's argument and every answer pass the same mask as the band's tool words before the dashboard
+  keeps them. Paths stay as they are.
+- **Never saved:** the log lives in memory only. It's never written to a file, and it goes when its agent leaves the
+  list: past the last 30, or, once the agent ended, at the next `/quorum:*` command.
+
+See the [reference](dashboard-reference.md#the-agents-tab) for where the outcome comes from.
 
 ## During a /quorum:run
 
@@ -242,12 +301,14 @@ tasks and `▸ Decisions`. The [reference](dashboard-reference.md#the-map-sessio
 
 ## The file tree
 
-The Now card shows the change as one tree: what each plan step will touch, what the build has changed, and where the
+The Files tab shows the change as one tree: what each plan step will touch, what the build has changed, and where the
 review's findings land. It updates when a stage records `.tasks/<slug>/files.tsv` (see the
-[reference](reference.md#filestsv)), and as [a file is edited](#the-file-being-edited). Above it, a **Plan steps** list
-(`○ 2 Export endpoint  ✗1  2 files · req 1, 2`) marks each step `✓` built, `●` being built, or `○` not yet; press a
-step to highlight its files. From review on, the list folds to `▸ Plan steps  3 of 3 built`, and after the review
-converges the tree folds to `▸ Files  7 files · +268 −11 · 1 nit · 1 pre`.
+[reference](reference.md#filestsv)), and as [a file is edited](#the-file-being-edited). On the Quorum tab, a
+**Plan steps** list (`○ 2 Export endpoint  ✗1  2 files · req 1, 2`) marks each step `✓` built, `●` being built, or
+`○` not yet; press a step to light its files in the Files tab. From review on, the list folds to
+`▸ Plan steps  3 of 3 built`, and after the review converges the Files tab's tree folds to
+`▸ Files  7 files · +268 −11 · 1 nit · 1 pre`. Until a stage records the list, the Files tab reads
+`No file has changed yet`.
 
 A file row reads `✓ M report.py  +86 −3  s3  ✗1`:
 

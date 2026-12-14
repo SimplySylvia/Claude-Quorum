@@ -237,7 +237,7 @@ export function cutEnd(text: string, max: number): string {
 }
 
 // `stem` cut in the middle with `…`, keeping `suffix` whole, to at most `max` columns.
-function cutAround(stem: string, suffix: string, max: number): string {
+export function cutAround(stem: string, suffix: string, max: number): string {
   if (cellWidth(stem + suffix) <= max) return stem + suffix
   const room = max - cellWidth(suffix) - 1
   if (room < 2) return cutEnd(stem + suffix, max)
@@ -807,8 +807,9 @@ export function awaitingFrom(reply: string, view: FindingsView | null, rereview:
 // and binary lines left out; a text file the plan marks `(delete)` counts from the start, with its lines removed),
 // the latest voted round's kept findings by severity (or `no findings`, or `not reviewed yet`), and `as of` the
 // list's commit when HEAD has moved on. `awaiting` of its IMPORTANT findings are awaiting re-review (awaitingOf), and
-// read so, as the tree and key read them. Each item's parts, and its words for a label.
-export function footprint(list: FileList, rounds: Round[], head: string, awaiting = 0): { files: number; parts: TreePart[][]; words: string[] } | null {
+// read so, as the tree and key read them. Each item's parts, and its words for a label; and the counts the Quorum tab's
+// Files line reads: the open IMPORTANT findings not awaiting re-review (null before a vote), and those awaiting it.
+export function footprint(list: FileList, rounds: Round[], head: string, awaiting = 0): { files: number; important: number | null; awaiting: number; parts: TreePart[][]; words: string[] } | null {
   if (list.base === '') return null
   const rows = list.files.filter(f => f.added !== null)
   const added = rows.reduce((n, f) => n + lines(f.added), 0)
@@ -817,15 +818,15 @@ export function footprint(list: FileList, rounds: Round[], head: string, awaitin
   const items: { parts: TreePart[]; word: string }[] = [item(plural(rows.length, 'file'))]
   if (added || removed) items.push({ parts: lineParts(added, removed), word: lineWords(added, removed) })
   const voted = rounds.filter(r => r.findings !== null).at(-1)?.findings
+  const waiting = voted ? Math.min(awaiting, voted.important) : 0
   if (!voted) items.push(item('not reviewed yet', undefined, { dim: true }))
   else if (voted.important + voted.nit + voted.preExisting === 0) items.push(item('no findings', undefined, { color: 'success' }))
   else {
-    const waiting = Math.min(awaiting, voted.important)
     if (voted.important > waiting) items.push(item(`${voted.important - waiting} important`, undefined, { color: 'error' }))
     if (waiting) items.push(item(`${waiting} awaiting re-review`, undefined, { color: 'warning' }))
     if (voted.nit) items.push(item(plural(voted.nit, 'nit'), undefined, { dim: true }))
     if (voted.preExisting) items.push(item(`${voted.preExisting} pre`, `${voted.preExisting} pre-existing`, { dim: true }))
   }
   if (isStaleProof(list.head, head)) items.push(item(`as of ${list.head.slice(0, 7)}`, undefined, { dim: true }))
-  return { files: rows.length, parts: items.map(i => i.parts), words: items.map(i => i.word) }
+  return { files: rows.length, important: voted ? voted.important - waiting : null, awaiting: waiting, parts: items.map(i => i.parts), words: items.map(i => i.word) }
 }
