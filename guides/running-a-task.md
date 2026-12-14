@@ -46,7 +46,15 @@ GitHub, a merge by hand) is marked by the next Quorum command.
 stops after the simplify pass, before the early blind test. Run it again with no request, or `/quorum:run <slug>`,
 to pick up from the task's status, so you can mix it with the single-stage commands.
 
-**The resume card.** Every stop before the task is done ends with a resume card, except a merge or a drafted PR.
+**The resume card.** A run that stops on a task before the task is done ends with a resume card. No card prints:
+
+- after a merge, or when the run drafts a PR or keeps an existing draft;
+- when the run stops before any task exists (for example, no `REVIEW.md`, or you stop at the first question);
+- when `/quorum:run <slug>` can't continue the task: the slug with `--map` or `--from-ticket`, or another task
+  holding this working tree. The message names the fix, then `/quorum:run <slug>`;
+- when the Stop hook escalates the task at the run's own turn end. The next `/quorum:run` that continues the task
+  prints the card.
+
 Where AskUserQuestion isn't offered (`claude -p`), a gate's question also prints the card first and the numbered
 question last, once the task exists. A MEDIUM task stopped by `--until plan` ends with:
 
