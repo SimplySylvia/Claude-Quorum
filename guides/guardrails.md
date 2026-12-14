@@ -45,8 +45,9 @@
   can't lift it, because the agent writes them.
 - **Secrets stay out.** In every session, a hook blocks reading `.env` and other credential files. It blocks a
   commit whose new lines look like a key or token, and a web query or URL that holds one. It names the file, line,
-  and kind, never the value. A fake value in a test passes with `quorum: allow-secret` on its line. The
-  `secret_guard` option turns it off.
+  and kind, never the value. Committed templates aren't credential files: `.env.example`, `.env.sample`,
+  `.env.template`, `.env.dist`, `.env.defaults`, and varlock's `.env.schema`. A fake value in a test passes with
+  `quorum: allow-secret` on its line. The `secret_guard` option turns it off.
 - **Asks before writing** to `CLAUDE.md`, `AGENTS.md`, `REVIEW.md`, or `~/.claude/CLAUDE.md`, with a diff first.
 
 ### What a task must prove
