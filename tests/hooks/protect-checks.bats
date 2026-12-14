@@ -402,3 +402,24 @@ aw() {
   [ "$status" -eq 2 ]
   [[ "$output" == *"BLOCKED BY QUORUM"* ]]
 }
+
+# A session opened on a non-git folder above the repo: CLAUDE_PROJECT_DIR is that folder ($PARENT, from nest_repo),
+# the hook runs from it, and the input names session s1 and the repo as its cwd.
+# above TOOL AGENT PATH: that session's AGENT sends TOOL on PATH.
+above() {
+  jq -n --arg t "$1" --arg a "$2" --arg p "$3" --arg c "$WORK" \
+    '{hook_event_name: "PreToolUse", tool_name: $t, agent_type: $a, session_id: "s1", cwd: $c,
+      tool_input: {file_path: $p, content: "x", old_string: "x", new_string: "y"}}' \
+    | (cd "$PARENT" && CLAUDE_PROJECT_DIR="$PARENT" "$HOOKS/protect-checks.sh")
+}
+
+@test "a project folder above the repo: report Write, eval.md and verify-completion.sh" {
+  "$BIN/quorum-state" --task demo set base_sha "$(git rev-parse HEAD)"
+  nest_repo
+  mkdir -p .tasks/.active-sessions; printf 'demo\n' > .tasks/.active-sessions/s1
+  run above Write quorum:code-reviewer "$WORK/.tasks/demo/review/x.md";       [ "$status" -eq 0 ]
+  run above Edit quorum:builder "$WORK/.tasks/demo/eval.md";                  [ "$status" -eq 2 ]
+  [[ "$output" == *"BLOCKED BY QUORUM"* ]]
+  run above Edit quorum:builder "$WORK/.claude/hooks/verify-completion.sh";   [ "$status" -eq 2 ]
+  [[ "$output" == *"BLOCKED BY QUORUM"* ]]
+}

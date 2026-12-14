@@ -533,3 +533,15 @@ old() { [ -e "$1" ] || : > "$1"; touch -d "2020-01-01T$2Z" "$1"; }
   [ "$(written)" = "$(printf '.tasks/x/%s\n' a1.md a1.md.from-reply a2.md a2.md.from-reply)" ]
   [ -z "$(find .tasks/x/a1.md.from-reply -newer "$BATS_TEST_TMPDIR/ref")" ]
 }
+
+@test "a project folder above the repo saves the report in the repo" {
+  # A session opened on a non-git folder above the repo: CLAUDE_PROJECT_DIR is that folder and the hook runs from it,
+  # while the input (stop_input) names session s1 and the repo as its cwd.
+  nest_repo
+  mkdir -p .tasks/demo .tasks/.active-sessions; printf 'demo\n' > .tasks/.active-sessions/s1
+  cd "$PARENT"; export CLAUDE_PROJECT_DIR="$PARENT"
+  run try 'Report file: .tasks/demo/review/x.md'
+  [ "$status" -eq 0 ]
+  [ "$(cat "$WORK/.tasks/demo/review/x.md")" = "the report" ]
+  [ ! -e "$PARENT/.tasks" ]
+}
