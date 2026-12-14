@@ -33,7 +33,8 @@
 #    the status in escalated_from, set ESCALATED, record escalated_cause (the kind of the run this stop counted),
 #    log a line naming the cause, the count, stop_block_limit and verify_timeout_s, and warn the user, naming the
 #    cause. A broken environment can't trap a session. A task already ESCALATED when the hook started gets no retry,
-#    and every run that doesn't pass lets the stop through, with the warning for the stored cause and no new log line.
+#    and every run that doesn't pass lets the stop through, with a warning that says the task is already ESCALATED and
+#    names the stored cause, and no new log line.
 # 6. On success (a pass or a skip), reset stop_blocks and stop_timeouts where they aren't 0, clear escalated_cause
 #    when it's set, and restore the status from escalated_from.
 # Bash 3.2 compatible.
@@ -268,11 +269,11 @@ else n=$(state incr stop_timeouts); other=$(state get stop_blocks 2>/dev/null)
 fi
 n=${n:-0}
 
-escalate=no
+escalate=no already=no
 if [ "$status" = ESCALATED ]; then
   # Already escalated: the message names the stored cause (empty reads failed, a task escalated before the key
   # existed) and that cause's counter. The cause and the log stay as they are.
-  escalate=yes
+  escalate=yes already=yes
   cause=$(state get escalated_cause 2>/dev/null)
   case $cause in
     timeout|killed) count=$(state get stop_timeouts 2>/dev/null) ;;
@@ -289,18 +290,24 @@ elif [ "$n" -ge "$limit" ] 2>/dev/null || [ "${other:-0}" -ge "$limit" ] 2>/dev/
   state log "Stop hook: ESCALATED after $words, $n in a row (stop_block_limit $limit, verify_timeout_s ${timeout_s}s)." || true
 fi
 if [ "$escalate" = yes ]; then
-  through="so the Stop hook is letting this stop through and has marked task '$task' ESCALATED."
   prev=$(state get escalated_from)
   case $cause in
+    timeout) what="verify-completion.sh timed out $count times in a row" ;;
+    killed) what="the system ended verify-completion.sh $count times in a row" ;;
+    *) what="verification checks have failed $count times in a row" ;;
+  esac
+  if [ "$already" = yes ]; then
+    # The count is the stored cause's counter now, not the one that reached the limit, so it isn't the reason.
+    msg="Quorum: task '$task' is already ESCALATED, so the Stop hook is letting this stop through. So far $what."
+  else
+    msg="Quorum: $what (stop_block_limit $limit), so the Stop hook is letting this stop through and has marked task '$task' ESCALATED."
+  fi
+  case $cause in
     timeout|killed)
-      if [ "$cause" = timeout ]; then
-        msg="Quorum: verify-completion.sh timed out $count times in a row (stop_block_limit $limit), $through A timeout is not a failed check."
-      else
-        msg="Quorum: the system ended verify-completion.sh $count times in a row (stop_block_limit $limit), $through A run can be killed for low memory."
-      fi
+      if [ "$cause" = timeout ]; then msg="$msg A timeout is not a failed check."; else msg="$msg A run can be killed for low memory."; fi
       msg="$msg Raise verify_timeout_s in the plugin options (now $timeout_s, 1700 at most). If the new value isn't picked up, start a new session. The next passing run restores status $prev." ;;
     *)
-      msg="Quorum: verification checks have failed $count times in a row (stop_block_limit $limit), $through Find the cause before changing more code (the quorum:debugging skill: reproduce, read the whole error, check what changed), then fix the environment or the failing checks; the next passing run restores status $prev." ;;
+      msg="$msg Find the cause before changing more code (the quorum:debugging skill: reproduce, read the whole error, check what changed), then fix the environment or the failing checks; the next passing run restores status $prev." ;;
   esac
   jq -n --arg m "$msg" '{systemMessage: $m}'
   exit 0
@@ -327,11 +334,12 @@ fi
       echo "Find the root cause first (the quorum:debugging skill): reproduce the failure, read the whole error, and check what changed. Don't weaken a check to make it pass."
       ;;
   esac
-  echo "After fixing, if your prompt ended with a Report file: line, Write your whole report (what you changed, your commits, and the passing check output) to that file again, then hand back one line as before. Otherwise restate your full report: your next reply replaces your previous one."
+  if [ "$kind" = failed ]; then when="After fixing"; else when="Once the checks pass"; fi
+  echo "$when, if your prompt ended with a Report file: line, Write your whole report (what you changed, your commits, and the passing check output) to that file again, then hand back one line as before. Otherwise restate your full report: your next reply replaces your previous one."
   if [ "$kind" = failed ]; then
-    echo "Failure $n of $limit in a row for task '$task'. Last 50 lines of .claude/hooks/verify-completion.sh:"
+    echo "Failure $n of $limit in a row for task '$task'. Last 50 lines of the run's output (.claude/hooks/verify-completion.sh):"
   else
-    echo "Timeout $n of $limit in a row for task '$task'. Last 50 lines of .claude/hooks/verify-completion.sh:"
+    echo "Timeout $n of $limit in a row for task '$task'. Last 50 lines of the run's output (.claude/hooks/verify-completion.sh):"
   fi
   tail -n 50 "$out"
 } >&2

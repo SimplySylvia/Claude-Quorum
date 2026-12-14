@@ -670,7 +670,12 @@ EOF
   [ "$(st stop_timeouts)" = 1 ]
   [ "$(st stop_blocks)" = 3 ]
   [ "$(escalations)" = 1 ]
-  printf '%s' "$output" | jq -e '.systemMessage | startswith("Quorum: verification checks have failed 3 times in a row (stop_block_limit 3)")'
+  # The message gives the task's being ESCALATED as the reason, not the count and the limit.
+  m=$(printf '%s' "$output" | jq -r .systemMessage)
+  [[ "$m" == "Quorum: task 'demo' is already ESCALATED, so the Stop hook is letting this stop through."* ]]
+  [[ "$m" != *"stop_block_limit"* ]]
+  [[ "$m" != *"has marked"* ]]
+  [[ "$m" == *"fix the environment or the failing checks"* ]]
   # A failure after the limit was raised to 5 still lets the stop through.
   rm "$SV/slow"
   CLAUDE_PLUGIN_OPTION_STOP_BLOCK_LIMIT=5 CLAUDE_PLUGIN_OPTION_VERIFY_TIMEOUT_S=30 run stop 3>&-
