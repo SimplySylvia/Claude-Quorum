@@ -10,6 +10,7 @@ setup() {
   "$BIN/quorum-active-task" --set demo
   "$BIN/quorum-state" --task demo init MEDIUM BUILDING
   export CLAUDE_PROJECT_DIR="$WORK"
+  export SV="$BATS_TEST_TMPDIR"   # read by the hand-written checks of the timeout tests
 }
 teardown() { cleanup_repo; }
 
@@ -106,15 +107,6 @@ st() { "$BIN/quorum-state" --task demo get "$1"; }
   CLAUDE_PLUGIN_OPTION_STOP_HOOK_ENABLED=false run stop
   [ "$status" -eq 0 ]
   [ "$(st stop_blocks)" = "0" ]
-}
-
-@test "a check that runs past verify_timeout_s is killed and counts as a failure" {
-  "$BIN/quorum-render-verify" --check 'slow=sleep 30' > .claude/hooks/verify-completion.sh
-  start=$(date +%s)
-  CLAUDE_PLUGIN_OPTION_VERIFY_TIMEOUT_S=1 run stop
-  [ "$status" -eq 2 ]
-  [[ "$output" == *"timed out after 1s"* ]]
-  [ $(( $(date +%s) - start )) -lt 10 ]
 }
 
 @test "hooks.json wires Stop and the builder's SubagentStop to this script" {
@@ -357,6 +349,210 @@ must_rerun() {
     CLAUDE_PLUGIN_OPTION_VERIFY_TIMEOUT_S=${row%%:*} must_rerun
     CLAUDE_PLUGIN_OPTION_VERIFY_TIMEOUT_S=${row#*:} must_skip
   done
+}
+
+# Timeouts, kills and the retry. These checks are hand-written verify-completion.sh scripts, so a script's own kill
+# or exit status reaches the hook as it is (quorum-render-verify runs each check under bash -c and ends with exit 1).
+# SV, outside the checks' tree, holds the runs counter, the scripts' own markers and their grandchildren's pids. A
+# run meant to time out uses a small verify_timeout_s; one meant to fail or be killed uses 30.
+# verify_script: write stdin as verify-completion.sh, after a line that counts the run in $SV/runs (setup exports SV).
+verify_script() {
+  { printf '#!/usr/bin/env bash\necho run >> "$SV/runs"\n'; cat; } > .claude/hooks/verify-completion.sh
+}
+# gone PIDFILE: the pid in PIDFILE stops running within 5 s. A pid still running is killed, so it outlives no test.
+gone() {
+  local p i
+  [ -s "$1" ] || { echo "no pid in $1"; return 1; }
+  p=$(cat "$1")
+  for i in $(seq 1 50); do kill -0 "$p" 2>/dev/null || return 0; sleep 0.1; done
+  kill -KILL "$p" 2>/dev/null
+  echo "pid $p from $1 is still running"
+  return 1
+}
+# A run that ends at once can beat its watchdog's TERM trap, which leaves the watchdog's sleep running for up to the
+# run's limit. These tests run the hook with 3>&-, so that sleep doesn't hold bats' fd 3, which bats waits on.
+zero() { "$BIN/quorum-state" --task demo set stop_blocks 0; "$BIN/quorum-state" --task demo set stop_timeouts 0; }
+# copy_plugin: a copy of the plugin in $plugin, whose hooks.json a test can change. stop_copy EVENT stops with it.
+copy_plugin() {
+  plugin="$BATS_TEST_TMPDIR/plugin"
+  mkdir -p "$plugin"
+  cp -R "$REPO_ROOT/hooks" "$REPO_ROOT/bin" "$REPO_ROOT/libexec" "$REPO_ROOT/.claude-plugin" "$plugin/"
+}
+stop_copy() { echo "{\"hook_event_name\":\"$1\",\"agent_type\":\"quorum:builder\"}" | "$plugin/hooks/stop-verify.sh"; }
+
+@test "limits: retry passes: the first run's tree ends, both counters reset, and the stamp keeps verify_timeout_s" {
+  "$BIN/quorum-state" --task demo set stop_blocks 1
+  "$BIN/quorum-state" --task demo set stop_timeouts 1
+  # The first run starts a grandchild and sleeps past the limit. The retry passes only once that grandchild is gone.
+  verify_script <<'EOF'
+if [ ! -e "$SV/first" ]; then
+  : > "$SV/first"
+  bash -c 'sleep 30 & echo $! > "$SV/gc"'
+  sleep 30
+fi
+for i in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$(cat "$SV/gc")" 2>/dev/null || exit 0; sleep 0.2; done
+echo "the first run's grandchild is still running"; exit 1
+EOF
+  CLAUDE_PLUGIN_OPTION_VERIFY_TIMEOUT_S=3 run stop 3>&-
+  [ -s "$SV/gc" ]
+  gone "$SV/gc"
+  [ "$status" -eq 0 ]
+  [ "$(runs)" = 2 ]
+  [ "$(st stop_blocks)" = 0 ]
+  [ "$(st stop_timeouts)" = 0 ]
+  # The stamp's key holds verify_timeout_s (3), not the retry's limit, so the next stop at 3 skips.
+  CLAUDE_PLUGIN_OPTION_VERIFY_TIMEOUT_S=3 must_skip
+}
+
+@test "limits: retry times out: it counts in stop_timeouts, shows the retry's output, and ends the retry's tree" {
+  verify_script <<'EOF'
+if [ ! -e "$SV/first" ]; then : > "$SV/first"; echo "a line the first run printed"; sleep 30; fi
+echo "a line only the retry printed"
+bash -c "$GC"
+sleep 30
+EOF
+  # The second row's grandchild ignores TERM, so only the KILL after the run's group TERM ends it.
+  for GC in 'sleep 30 & echo $! > "$SV/gc"' '(trap "" TERM; exec sleep 30) & echo $! > "$SV/gc"'; do
+    export GC
+    rm -f "$SV/first" "$SV/gc"; zero
+    start=$(date +%s)
+    CLAUDE_PLUGIN_OPTION_VERIFY_TIMEOUT_S=2 run stop 3>&-
+    [ -s "$SV/gc" ]
+    gone "$SV/gc"
+    [ "$status" -eq 2 ]
+    [ "$(st stop_timeouts)" = 1 ]
+    [ "$(st stop_blocks)" = 0 ]
+    [[ "$output" == *"timed out after 2s (verify_timeout_s)"* ]]
+    [[ "$output" == *"the retry timed out after 4s"* ]]
+    [[ "$output" == *"a line only the retry printed"* ]]
+    [[ "$output" != *"a line the first run printed"* ]]
+    [[ "$output" == *"Timeout 1 of 3 in a row"* ]]
+    [ $(( $(date +%s) - start )) -lt 20 ]
+  done
+}
+
+@test "limits: a hook ended by a signal ends its run's tree" {
+  verify_script <<'EOF'
+bash -c 'sleep 30 & echo $! > "$SV/gc"'
+sleep 30
+EOF
+  echo '{"hook_event_name":"Stop","stop_hook_active":false}' > "$SV/stop.json"
+  CLAUDE_PLUGIN_OPTION_VERIFY_TIMEOUT_S=30 "$HOOKS/stop-verify.sh" < "$SV/stop.json" > "$SV/hook.out" 2>&1 3>&- &
+  hp=$!
+  for i in $(seq 1 100); do [ -s "$SV/gc" ] && break; sleep 0.1; done
+  [ -s "$SV/gc" ]
+  kill -TERM "$hp"
+  wait "$hp" || true
+  gone "$SV/gc"
+}
+
+@test "limits: retry skipped: with no room under the hook's own limit, the checks run once" {
+  copy_plugin
+  jq '.hooks.Stop[0].hooks[0].timeout = 61' "$REPO_ROOT/hooks/hooks.json" > "$plugin/hooks/hooks.json"
+  echo 'sleep 30' | verify_script
+  CLAUDE_PLUGIN_OPTION_VERIFY_TIMEOUT_S=1 run stop_copy Stop 3>&-
+  [ "$status" -eq 2 ]
+  [ "$(runs)" = 1 ]
+  [ "$(st stop_timeouts)" = 1 ]
+  [ "$(st stop_blocks)" = 0 ]
+  [[ "$output" == *"The retry was skipped: the hook's own limit (61s) leaves no room for a longer run."* ]]
+  [[ "$output" == *"Timeout 1 of 3 in a row"* ]]
+}
+
+@test "limits: the hook's limit comes from its own event's entry, else 1800" {
+  copy_plugin
+  echo 'sleep 30' | verify_script
+  # Only the Stop entry is at 61: the builder's SubagentStop entry still gives room for a retry.
+  jq '.hooks.Stop[0].hooks[0].timeout = 61' "$REPO_ROOT/hooks/hooks.json" > "$plugin/hooks/hooks.json"
+  CLAUDE_PLUGIN_OPTION_VERIFY_TIMEOUT_S=1 run stop_copy SubagentStop 3>&-
+  [ "$status" -eq 2 ]
+  [ "$(runs)" = 2 ]
+  [[ "$output" == *"the retry timed out after 2s"* ]]
+  # With no hooks.json the limit reads as 1800.
+  rm "$plugin/hooks/hooks.json" "$SV/runs"; zero
+  CLAUDE_PLUGIN_OPTION_VERIFY_TIMEOUT_S=1 run stop_copy Stop 3>&-
+  [ "$status" -eq 2 ]
+  [ "$(runs)" = 2 ]
+  [[ "$output" == *"the retry timed out after 2s"* ]]
+}
+
+@test "limits: a failed retry blocks as a failure with the retry's output" {
+  verify_script <<'EOF'
+if [ ! -e "$SV/first" ]; then : > "$SV/first"; sleep 30; fi
+echo "the retry's own failure"; exit 1
+EOF
+  CLAUDE_PLUGIN_OPTION_VERIFY_TIMEOUT_S=1 run stop 3>&-
+  [ "$status" -eq 2 ]
+  [ "$(runs)" = 2 ]
+  [ "$(st stop_blocks)" = 1 ]
+  [ "$(st stop_timeouts)" = 0 ]
+  [[ "$output" == *"Failure 1 of 3 in a row"* ]]
+  [[ "$output" == *"the retry's own failure"* ]]
+}
+
+@test "limits: a retry the system kills counts as killed" {
+  verify_script <<'EOF'
+if [ ! -e "$SV/first" ]; then : > "$SV/first"; sleep 30; fi
+kill -KILL $$
+EOF
+  CLAUDE_PLUGIN_OPTION_VERIFY_TIMEOUT_S=1 run stop 3>&-
+  [ "$status" -eq 2 ]
+  [ "$(runs)" = 2 ]
+  [ "$(st stop_timeouts)" = 1 ]
+  [ "$(st stop_blocks)" = 0 ]
+  [[ "$output" == *"(status 137, signal KILL)"* ]]
+}
+
+@test "limits: killed run: no retry, counted in stop_timeouts" {
+  echo 'kill -KILL $$' | verify_script
+  CLAUDE_PLUGIN_OPTION_VERIFY_TIMEOUT_S=30 run stop 3>&-
+  [ "$status" -eq 2 ]
+  [ "$(runs)" = 1 ]
+  [ "$(st stop_timeouts)" = 1 ]
+  [ "$(st stop_blocks)" = 0 ]
+  [[ "$output" == *"The system ended verify-completion.sh (status 137, signal KILL) before it finished. This is not a failed check."* ]]
+  [[ "$output" == *"Timeout 1 of 3 in a row"* ]]
+}
+
+@test "limits: exit 137 and exit 143: a script's own kill status reads as killed" {
+  # STATUS:SIGNAL, the signal name each status gives (rd.md requirement 4).
+  for row in 137:KILL 143:TERM; do
+    zero; rm -f "$SV/runs"
+    echo "exit ${row%%:*}" | verify_script
+    CLAUDE_PLUGIN_OPTION_VERIFY_TIMEOUT_S=30 run stop 3>&-
+    [ "$status" -eq 2 ]
+    [ "$(runs)" = 1 ]
+    [ "$(st stop_timeouts)" = 1 ]
+    [ "$(st stop_blocks)" = 0 ]
+    [[ "$output" == *"(status ${row%%:*}, signal ${row#*:})"* ]]
+  done
+}
+
+@test "limits: failure after timeouts: neither counter resets the other" {
+  verify_script <<'EOF'
+if [ -e "$SV/slow" ]; then sleep 30; fi
+echo "1 test failed"; exit 1
+EOF
+  # A timeout, then a failure.
+  : > "$SV/slow"
+  CLAUDE_PLUGIN_OPTION_VERIFY_TIMEOUT_S=1 run stop 3>&-
+  [ "$status" -eq 2 ]
+  rm "$SV/slow"
+  CLAUDE_PLUGIN_OPTION_VERIFY_TIMEOUT_S=30 run stop 3>&-
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"Failure 1 of 3 in a row"* ]]
+  [ "$(st stop_blocks)" = 1 ]
+  [ "$(st stop_timeouts)" = 1 ]
+  # A failure, then a timeout.
+  zero
+  CLAUDE_PLUGIN_OPTION_VERIFY_TIMEOUT_S=30 run stop 3>&-
+  [ "$status" -eq 2 ]
+  : > "$SV/slow"
+  CLAUDE_PLUGIN_OPTION_VERIFY_TIMEOUT_S=1 run stop 3>&-
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"Timeout 1 of 3 in a row"* ]]
+  [ "$(st stop_blocks)" = 1 ]
+  [ "$(st stop_timeouts)" = 1 ]
 }
 
 @test "the stop key covers the plugin version" {
