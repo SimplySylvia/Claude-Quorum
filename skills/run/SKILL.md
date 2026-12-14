@@ -383,7 +383,9 @@ it reads the same in the app, a terminal and `claude -p`. Its fields, in this or
 - **Owed:** each `pending_findings` entry as `quorum-state` prints it. Each row of the last proof file's checks table
   (`| # | Check | Result | Evidence |`) whose Result isn't `PASS`, as `row <#>`. Each row of a final proof's
   requirements table (`| Req | Verdict | Evidence |`) whose Verdict isn't `MET`, as `req <n>`. For a MEDIUM or HIGH
-  task at `READY` or `AWAITING-HUMAN`, `human review`.
+  task at `READY` or `AWAITING-HUMAN`, `human review`, unless `state.md` has a `## Local merge` block: case 4 logs
+  that block only when the user chose the merge, and it records the review as done, so a refused merge (case 5) or a
+  later stop leaves the review off the card, as the end-of-task bullets above leave it off.
 - **Proof:** the last proof file's name in backticks, then its `Result:` line.
 
 **Where the values come from.** Read every value when you write the card, never from memory:
@@ -391,6 +393,7 @@ it reads the same in the app, a terminal and `claude -p`. Its fields, in this or
 - `status`, `round`, `risk`, `worktree`, `pending_findings`, `stop_blocks` and `escalated_from` with
   `quorum-state --task <slug> get <key>`;
 - the branch with `quorum-branch branch-of <slug>`;
+- whether the review is logged as done with `grep -q '^## Local merge' .tasks/<slug>/state.md`;
 - the proof from the last proof file: the newer by modification time of `.tasks/<slug>/proof-build.md` and
   `.tasks/<slug>/proof-final.md`, which is the first line `ls -t` prints for the two that exist:
 
