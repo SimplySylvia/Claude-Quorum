@@ -40,7 +40,7 @@ import type { Badge } from './badge'
 import { LOG_CALLS, QUIET_MS, READS_MAX, REVIEWER_TYPES, callOf, lensOf, modelWord, readsOf, reportPathOf, secs } from './agents'
 // The set's pane ids. PLAN_PANE: the plan of a PLANNING or BUILDING task. It changes only .tasks/<slug>/plan-notes.md,
 // on a note's submit, while the task is PLANNING.
-import { AGENTS_PANE, FILES_PANE, PLAN_PANE, QUORUM_PANE as PANE, TAB_TITLE, dueTabs, reopenAfter, reopenTabs, unaskedTabs } from './tabs'
+import { AGENTS_PANE, FILES_PANE, PLAN_PANE, QUORUM_PANE as PANE, TAB_ORDER, TAB_TITLE, dueTabs, reopenAfter, reopenTabs, unaskedTabs } from './tabs'
 
 const COMMAND = 'quorum-dashboard'
 // This plugin's name, as `next.origin.plugin` gives it on the dashboard's own calls.
@@ -1291,9 +1291,6 @@ async function openPlanAtQuestion($: EngineInterface): Promise<void> {
     // As openPlan.
   }
 }
-
-// The set's ids in its order, which is the tab row's.
-const TAB_ORDER = Object.keys(TAB_TITLE)
 
 // The ids of `panes` that are up: listed and placed. A listed pane held undrawn counts as missing.
 function upOf(panes: readonly { id: string; isPlaced: boolean }[]): string[] {

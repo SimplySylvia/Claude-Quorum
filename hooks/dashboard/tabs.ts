@@ -8,7 +8,7 @@ export const AGENTS_PANE = 'quorum-agents'
 export const FILES_PANE = 'quorum-files'
 
 // The set's order, which is the tab row's order.
-const SET: readonly string[] = [QUORUM_PANE, PLAN_PANE, AGENTS_PANE, FILES_PANE]
+export const TAB_ORDER: readonly string[] = [QUORUM_PANE, PLAN_PANE, AGENTS_PANE, FILES_PANE]
 
 export const TAB_TITLE: Record<string, string> = {
   [QUORUM_PANE]: 'Quorum',
@@ -19,7 +19,7 @@ export const TAB_TITLE: Record<string, string> = {
 
 // The tabs the set opens for a task's status, in set order: Plan only while the task plans or builds.
 export function dueTabs(status: string): string[] {
-  return SET.filter(id => id !== PLAN_PANE || status === 'PLANNING' || status === 'BUILDING')
+  return TAB_ORDER.filter(id => id !== PLAN_PANE || status === 'PLANNING' || status === 'BUILDING')
 }
 
 // The due tabs an unasked open opens: none once Quorum was closed by hand, else the ones not closed by hand.
@@ -35,6 +35,6 @@ export function reopenTabs(due: string[], up: string[]): string[] {
 // The listed tabs that sit after the first of `ids` not listed, in set order: an open of that tab puts it last, so
 // these close and reopen behind it. [] when every one of `ids` is listed.
 export function reopenAfter(ids: string[], listed: string[]): string[] {
-  const first = SET.findIndex(id => ids.includes(id) && !listed.includes(id))
-  return first < 0 ? [] : SET.slice(first + 1).filter(id => listed.includes(id))
+  const first = TAB_ORDER.findIndex(id => ids.includes(id) && !listed.includes(id))
+  return first < 0 ? [] : TAB_ORDER.slice(first + 1).filter(id => listed.includes(id))
 }
