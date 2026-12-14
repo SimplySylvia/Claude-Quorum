@@ -648,7 +648,7 @@ subsection() {
 }
 
 @test "a built MEDIUM or HIGH task goes to simplify-diff, the early blind test, then review-loop" {
-  row=$(grep -F '| `BUILDING`, `base_sha` set, every step built |' "$REPO_ROOT/skills/run/SKILL.md")
+  row=$(grep -F '| `BUILDING`, `base_sha` set, and the build finished: `quorum-plan sliced` fails (one builder built the whole plan), or `quorum-plan next` prints nothing (every step of a sliced plan is built) |' "$REPO_ROOT/skills/run/SKILL.md")
   [ "$(printf '%s\n' "$row" | wc -l | tr -d ' ')" -eq 1 ]
   stage=$(printf '%s' "$row" | awk -F '|' '{ print $3 }')
   until=$(printf '%s' "$row" | awk -F '|' '{ print $5 }')
@@ -668,6 +668,18 @@ subsection() {
   for s in blind-test review-loop; do
     grep '^description:' "$REPO_ROOT/skills/$s/SKILL.md" | grep -qi 'early' || { echo "$s/SKILL.md's description doesn't name the early run"; return 1; }
   done
+}
+
+@test "run sends a built task back to build only when a sliced build stopped partway" {
+  # built_steps is pushed only for a sliced plan (build's step 3), so after one builder builds a plan of 1-3 steps,
+  # `quorum-plan next` still prints 1. Read alone it would send the finished task back to build until the stage cap.
+  partway=$(grep -F '| `BUILDING`, `base_sha` set, `quorum-plan sliced` succeeds, and `quorum-plan next` prints a step (a sliced build that stopped partway) | `build` |' "$REPO_ROOT/skills/run/SKILL.md")
+  [ "$(printf '%s\n' "$partway" | wc -l | tr -d ' ')" -eq 1 ] || { echo "the partway row doesn't require a sliced plan"; return 1; }
+  # No other row routes on `quorum-plan next` alone.
+  [ "$(grep -c '^| `BUILDING`, `base_sha` set' "$REPO_ROOT/skills/run/SKILL.md")" -eq 2 ]
+  grep -F '| `BUILDING` |' "$REPO_ROOT/skills/pipeline-laws/SKILL.md" \
+    | grep -qF '(`quorum-plan sliced` succeeds and `quorum-plan next` prints a step)' \
+    || { echo "pipeline-laws' BUILDING row sends an unsliced finished build back to build"; return 1; }
 }
 
 @test "every stage that starts from BUILDING removes a blind marker a cut-off blind test left" {
