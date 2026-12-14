@@ -555,6 +555,131 @@ EOF
   [ "$(st stop_timeouts)" = 1 ]
 }
 
+# escalations: the number of escalation lines quorum-state log appended to state.md's body.
+escalations() { grep -c '^Stop hook: ESCALATED after ' .tasks/demo/state.md || true; }
+
+@test "limits: pass resets: both counters, escalated_cause and the status" {
+  verify_script <<'EOF'
+if [ -e "$SV/fail" ]; then echo "1 test failed"; exit 1; fi
+if [ -e "$SV/slow" ]; then sleep 30; fi
+echo ok
+EOF
+  : > "$SV/fail"
+  CLAUDE_PLUGIN_OPTION_VERIFY_TIMEOUT_S=30 run stop 3>&-
+  [ "$status" -eq 2 ]
+  rm "$SV/fail"; : > "$SV/slow"
+  "$BIN/quorum-state" --task demo set stop_timeouts 2
+  CLAUDE_PLUGIN_OPTION_VERIFY_TIMEOUT_S=1 run stop 3>&-
+  [ "$status" -eq 0 ]
+  [ "$(st status)" = ESCALATED ]
+  [ "$(st escalated_cause)" = timeout ]
+  [ "$(st stop_blocks)" = 1 ]
+  [ "$(st stop_timeouts)" = 3 ]
+  rm "$SV/slow"
+  CLAUDE_PLUGIN_OPTION_VERIFY_TIMEOUT_S=30 run stop 3>&-
+  [ "$status" -eq 0 ]
+  [ "$(st stop_blocks)" = 0 ]
+  [ "$(st stop_timeouts)" = 0 ]
+  [ -z "$(st escalated_cause)" ]
+  [ "$(st status)" = BUILDING ]
+}
+
+@test "limits: escalates on timeouts: cause timeout, one log line, and the message names verify_timeout_s" {
+  echo 'sleep 30' | verify_script
+  "$BIN/quorum-state" --task demo set stop_timeouts 2
+  CLAUDE_PLUGIN_OPTION_VERIFY_TIMEOUT_S=1 run stop 3>&-
+  [ "$status" -eq 0 ]
+  [ "$(st status)" = ESCALATED ]
+  [ "$(st escalated_from)" = BUILDING ]
+  [ "$(st escalated_cause)" = timeout ]
+  [ "$(escalations)" = 1 ]
+  grep -qF 'Stop hook: ESCALATED after repeated timeouts, 3 in a row (stop_block_limit 3, verify_timeout_s 1s).' .tasks/demo/state.md
+  m=$(printf '%s' "$output" | jq -r .systemMessage)
+  [[ "$m" == "Quorum: verify-completion.sh timed out 3 times in a row (stop_block_limit 3), so the Stop hook"* ]]
+  [[ "$m" == *"A timeout is not a failed check."* ]]
+  [[ "$m" == *"(now 1, 1700 at most)"* ]]
+  [[ "$m" == *"start a new session"* ]]
+  [[ "$m" == *"restores status BUILDING."* ]]
+  # The limit lowered below stop_blocks: the stop counted a timeout, so the cause is timeout, not failed.
+  "$BIN/quorum-state" --task demo set status BUILDING
+  "$BIN/quorum-state" --task demo clear escalated_from
+  "$BIN/quorum-state" --task demo clear escalated_cause
+  "$BIN/quorum-state" --task demo set stop_blocks 3
+  "$BIN/quorum-state" --task demo set stop_timeouts 0
+  CLAUDE_PLUGIN_OPTION_STOP_BLOCK_LIMIT=2 CLAUDE_PLUGIN_OPTION_VERIFY_TIMEOUT_S=1 run stop 3>&-
+  [ "$status" -eq 0 ]
+  [ "$(st status)" = ESCALATED ]
+  [ "$(st escalated_cause)" = timeout ]
+  [ "$(escalations)" = 2 ]
+  grep -qF 'Stop hook: ESCALATED after repeated timeouts, 1 in a row (stop_block_limit 2, verify_timeout_s 1s).' .tasks/demo/state.md
+}
+
+@test "limits: escalates on kills: cause killed, one log line, and the message names verify_timeout_s" {
+  echo 'kill -KILL $$' | verify_script
+  "$BIN/quorum-state" --task demo set stop_timeouts 2
+  CLAUDE_PLUGIN_OPTION_VERIFY_TIMEOUT_S=30 run stop 3>&-
+  [ "$status" -eq 0 ]
+  [ "$(runs)" = 1 ]
+  [ "$(st status)" = ESCALATED ]
+  [ "$(st escalated_cause)" = killed ]
+  [ "$(escalations)" = 1 ]
+  grep -qF 'Stop hook: ESCALATED after killed runs, 3 in a row (stop_block_limit 3, verify_timeout_s 30s).' .tasks/demo/state.md
+  m=$(printf '%s' "$output" | jq -r .systemMessage)
+  [[ "$m" == "Quorum: the system ended verify-completion.sh 3 times in a row (stop_block_limit 3), so the Stop hook"* ]]
+  [[ "$m" == *"A run can be killed for low memory."* ]]
+  [[ "$m" != *"A timeout is not a failed check."* ]]
+  [[ "$m" == *"(now 30, 1700 at most)"* ]]
+  [[ "$m" == *"restores status BUILDING."* ]]
+}
+
+@test "limits: escalates on failures: cause failed, one log line, and today's advice" {
+  touch .fail
+  "$BIN/quorum-state" --task demo set stop_blocks 2
+  CLAUDE_PLUGIN_OPTION_VERIFY_TIMEOUT_S=30 run stop 3>&-
+  [ "$status" -eq 0 ]
+  [ "$(st status)" = ESCALATED ]
+  [ "$(st escalated_cause)" = failed ]
+  [ "$(escalations)" = 1 ]
+  grep -qF 'Stop hook: ESCALATED after failed checks, 3 in a row (stop_block_limit 3, verify_timeout_s 30s).' .tasks/demo/state.md
+  m=$(printf '%s' "$output" | jq -r .systemMessage)
+  [[ "$m" == "Quorum: verification checks have failed 3 times in a row (stop_block_limit 3), so the Stop hook"* ]]
+  [[ "$m" == *"fix the environment or the failing checks"* ]]
+  [[ "$m" != *"verify_timeout_s"* ]]
+}
+
+@test "limits: escalated stays open: no retry, no log line, the cause kept, and a raised limit still lets it through" {
+  verify_script <<'EOF'
+if [ -e "$SV/slow" ]; then bash -c 'sleep 30 & echo $! > "$SV/gc"'; sleep 30; fi
+echo "1 test failed"; exit 1
+EOF
+  "$BIN/quorum-state" --task demo set stop_blocks 2
+  CLAUDE_PLUGIN_OPTION_VERIFY_TIMEOUT_S=30 run stop 3>&-
+  [ "$status" -eq 0 ]
+  [ "$(st status)" = ESCALATED ]
+  [ "$(st escalated_cause)" = failed ]
+  [ "$(escalations)" = 1 ]
+  # A timeout on the escalated task: one run, counted in stop_timeouts, and the stored cause names the message.
+  rm "$SV/runs"; : > "$SV/slow"
+  CLAUDE_PLUGIN_OPTION_VERIFY_TIMEOUT_S=2 run stop 3>&-
+  [ -s "$SV/gc" ]
+  gone "$SV/gc"
+  [ "$status" -eq 0 ]
+  [ "$(runs)" = 1 ]
+  [ "$(st status)" = ESCALATED ]
+  [ "$(st escalated_cause)" = failed ]
+  [ "$(st stop_timeouts)" = 1 ]
+  [ "$(st stop_blocks)" = 3 ]
+  [ "$(escalations)" = 1 ]
+  printf '%s' "$output" | jq -e '.systemMessage | startswith("Quorum: verification checks have failed 3 times in a row (stop_block_limit 3)")'
+  # A failure after the limit was raised to 5 still lets the stop through.
+  rm "$SV/slow"
+  CLAUDE_PLUGIN_OPTION_STOP_BLOCK_LIMIT=5 CLAUDE_PLUGIN_OPTION_VERIFY_TIMEOUT_S=30 run stop 3>&-
+  [ "$status" -eq 0 ]
+  [ "$(st status)" = ESCALATED ]
+  [ "$(st stop_blocks)" = 4 ]
+  [ "$(escalations)" = 1 ]
+}
+
 @test "the stop key covers the plugin version" {
   counting_check
   echo one > t.txt; git add t.txt; commit -m t

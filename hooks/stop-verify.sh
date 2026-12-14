@@ -30,10 +30,12 @@
 #    stop_blocks, a timeout or a killed run in stop_timeouts; neither resets the other. Exit 2 with the kind's
 #    reason and the last run's output, so Claude keeps working.
 # 5. Loop guard: when stop_blocks or stop_timeouts reaches stop_block_limit (default 3), let the stop through, save
-#    the status in escalated_from, set ESCALATED, and warn the user. A broken environment can't trap a session. A
-#    task already ESCALATED when the hook started gets no retry, and every run that doesn't pass lets the stop through.
-# 6. On success (a pass or a skip), reset stop_blocks and stop_timeouts where they aren't 0 and restore the status
-#    from escalated_from.
+#    the status in escalated_from, set ESCALATED, record escalated_cause (the kind of the run this stop counted),
+#    log a line naming the cause, the count, stop_block_limit and verify_timeout_s, and warn the user, naming the
+#    cause. A broken environment can't trap a session. A task already ESCALATED when the hook started gets no retry,
+#    and every run that doesn't pass lets the stop through, with the warning for the stored cause and no new log line.
+# 6. On success (a pass or a skip), reset stop_blocks and stop_timeouts where they aren't 0, clear escalated_cause
+#    when it's set, and restore the status from escalated_from.
 # Bash 3.2 compatible.
 set -uo pipefail
 
@@ -181,6 +183,7 @@ stop_key() {
 passed() {
   [ "$(state get stop_blocks)" = "0" ] || state set stop_blocks 0
   case "$(state get stop_timeouts)" in ''|0) ;; *) state set stop_timeouts 0 ;; esac
+  [ -z "$(state get escalated_cause)" ] || state clear escalated_cause
   if [ "$status" = ESCALATED ]; then
     prev=$(state get escalated_from)
     state set status "${prev:-IN_REVIEW}"
@@ -266,14 +269,39 @@ fi
 n=${n:-0}
 
 escalate=no
-if [ "$status" = ESCALATED ]; then escalate=yes
-elif [ "$n" -ge "$limit" ] 2>/dev/null || [ "${other:-0}" -ge "$limit" ] 2>/dev/null; then
+if [ "$status" = ESCALATED ]; then
+  # Already escalated: the message names the stored cause (empty reads failed, a task escalated before the key
+  # existed) and that cause's counter. The cause and the log stay as they are.
   escalate=yes
+  cause=$(state get escalated_cause 2>/dev/null)
+  case $cause in
+    timeout|killed) count=$(state get stop_timeouts 2>/dev/null) ;;
+    *) cause=failed; count=$(state get stop_blocks 2>/dev/null) ;;
+  esac
+  count=${count:-0}
+elif [ "$n" -ge "$limit" ] 2>/dev/null || [ "${other:-0}" -ge "$limit" ] 2>/dev/null; then
+  # The cause is the kind of the run this stop counted, whichever counter reached the limit.
+  escalate=yes cause=$kind count=$n
   state set escalated_from "$status"
   state set status ESCALATED
+  state set escalated_cause "$kind"
+  case $kind in timeout) words='repeated timeouts' ;; killed) words='killed runs' ;; *) words='failed checks' ;; esac
+  state log "Stop hook: ESCALATED after $words, $n in a row (stop_block_limit $limit, verify_timeout_s ${timeout_s}s)." || true
 fi
 if [ "$escalate" = yes ]; then
-  msg="Quorum: verification checks have failed $n times in a row, so the Stop hook is letting this stop through and has marked task '$task' ESCALATED. Find the cause before changing more code (the quorum:debugging skill: reproduce, read the whole error, check what changed), then fix the environment or the failing checks; the next passing run restores status $(state get escalated_from)."
+  through="so the Stop hook is letting this stop through and has marked task '$task' ESCALATED."
+  prev=$(state get escalated_from)
+  case $cause in
+    timeout|killed)
+      if [ "$cause" = timeout ]; then
+        msg="Quorum: verify-completion.sh timed out $count times in a row (stop_block_limit $limit), $through A timeout is not a failed check."
+      else
+        msg="Quorum: the system ended verify-completion.sh $count times in a row (stop_block_limit $limit), $through A run can be killed for low memory."
+      fi
+      msg="$msg Raise verify_timeout_s in the plugin options (now $timeout_s, 1700 at most). If the new value isn't picked up, start a new session. The next passing run restores status $prev." ;;
+    *)
+      msg="Quorum: verification checks have failed $count times in a row (stop_block_limit $limit), $through Find the cause before changing more code (the quorum:debugging skill: reproduce, read the whole error, check what changed), then fix the environment or the failing checks; the next passing run restores status $prev." ;;
+  esac
   jq -n --arg m "$msg" '{systemMessage: $m}'
   exit 0
 fi
