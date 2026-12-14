@@ -1339,7 +1339,8 @@ async function shutPlan($: EngineInterface): Promise<void> {
 // person's, and holds a later one undrawn below 110 columns, with no tab (live-check.md). Once all have settled, the
 // Plan `isUp` mark, which its close cleared, is set from the pane list, and the reopened tabs whose close landed after
 // their reopen (the test kit's engine does that) are opened again, once (`isRetry`): that time the reopened tabs wait
-// for their closes. Resolves once all have settled; never throws.
+// for their closes. Once all have settled it redraws, since a pane the engine now lists changes what the Quorum pane
+// draws and no atom holds the list. Resolves once all have settled; never throws.
 async function openTabs($: EngineInterface, ids: string[], slug: string, isFocusFirst: boolean, listed: string[], isRetry = false): Promise<void> {
   const calls: Promise<unknown>[] = []
   const openOne = (id: string, focus: boolean) => (id === PLAN_PANE ? openPlan($, slug, focus) : $.ui.open({ id, title: TAB_TITLE[id] ?? id, ...(focus ? { focus } : {}) }))
@@ -1367,6 +1368,7 @@ async function openTabs($: EngineInterface, ids: string[], slug: string, isFocus
     // The dashboard only watches: the command and the Dashboard button stay the way in.
   }
   await Promise.allSettled(calls)
+  redraw($)
 }
 
 // Forget the hand closes of the tabs `opened`, or every one when Quorum wasn't up (`isQuorumUp` false). Never throws.
@@ -1404,7 +1406,7 @@ async function closeRest($: EngineInterface): Promise<void> {
 
 // A press of the band's Dashboard button, with the due tabs, the ones up and the ones listed as its draw read them:
 // it reopens the missing tabs (reopenTabs) with focus on the first, before any await, then forgets their hand closes
-// (every one when Quorum wasn't up) and redraws. With none missing it only brings Quorum forward. Never closes one.
+// (every one when Quorum wasn't up). With none missing it only brings Quorum forward. Never closes one.
 async function pressDashboard($: EngineInterface, due: string[], up: string[], listed: string[], slug: string): Promise<void> {
   const ids = reopenTabs(due, up)
   if (ids.length === 0) {
@@ -1413,7 +1415,6 @@ async function pressDashboard($: EngineInterface, due: string[], up: string[], l
   }
   await openTabs($, ids, slug, true, listed)
   await forgetClosed($, ids, up.includes(PANE))
-  redraw($)
 }
 
 // Close the Plan pane once the plan is done with: when it is up and no task is on show (`t`), the task on show isn't
@@ -2676,13 +2677,15 @@ export const register: Register = (on, options) => {
     const footprintOf = (task: Snapshot) => (task.files ? footprint(task.files, task.rounds, task.head, awaitingOf(task.codeView, task.rereview)) : null)
     // Under the Now card, a line per tab that took a part of it: `Agents tab` with how many recorded agents run and
     // how many are done, and, with a task on show, `Files tab` with its change's files and open IMPORTANT findings.
-    // The tab names are drawn bold, each a plain button that opens its tab with focus (openTabs, before any await) and
-    // forgets its hand close, as the Dashboard button does; a tab the engine doesn't list starts its summary with
-    // `closed, press to reopen`, so the way back is in the pane. Each summary is cut by cells to the pane's body.
+    // The tab names are drawn bold. A tab the engine doesn't list starts its summary with `closed, press to reopen`, and
+    // its name is a plain button that opens it with focus (openTabs, before any await) and forgets its hand close, as
+    // the Dashboard button does, so the way back is in the pane. A tab that is up gets no button: the engine refuses
+    // the focus of an open pressed in a pane, so a press could not show it. Each summary is cut by cells to the pane's
+    // body.
     const bodyWidth = e.props.bodyColumns ?? 50
     const openTab = (id: string) => {
       const opening = openTabs($, [id], t?.slug ?? '', true, listed)
-      void opening.then(() => forgetClosed($, [id], true)).then(() => redraw($))
+      void opening.then(() => forgetClosed($, [id], true))
     }
     const summaryLine = (key: string, id: string, text: string) => {
       const tab = `${TAB_TITLE[id] ?? id} tab`
@@ -2690,9 +2693,11 @@ export const register: Register = (on, options) => {
       const summary = isClosed ? `closed, press to reopen · ${text}` : text
       return (
         <Box key={key} flexDirection="row">
-          <Button key={`open-${id}`} plain hover={{ color: 'claude' }} label={isClosed ? `${tab}, closed, press to reopen` : `${tab}, press to show it`} onPress={() => openTab(id)}>
-            <Text bold>{tab}</Text>
-          </Button>
+          {isClosed ? (
+            <Button key={`open-${id}`} plain hover={{ color: 'claude' }} label={`${tab}, closed, press to reopen`} onPress={() => openTab(id)}>
+              <Text bold>{tab}</Text>
+            </Button>
+          ) : <Text bold>{tab}</Text>}
           <Text>  </Text>
           <Text>{cutEnd(summary, bodyWidth - cellWidth(tab) - 2)}</Text>
         </Box>

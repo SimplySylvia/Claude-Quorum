@@ -92,8 +92,8 @@ plan's steps. A reviewer that runs only on some tasks (docs, tests, accessibilit
 and its `reviewers 1/5` count as soon as it runs, before it replies. Its border is green once the task is `MERGED`, amber when it's your move, and red when the task is
 stuck. While a question is open in the chat, it's amber, and its title starts `Now · question open`.
 
-Under it, a line names each of the other tabs. Press the tab's name to show that tab, or to reopen it when you closed
-it; a closed tab's line starts `closed, press to reopen`.
+Under it, a line names each of the other tabs. A closed tab's line starts `closed, press to reopen`: press the tab's
+name to reopen it. To show a tab that is open, press Shift+Tab to reach the tab row.
 
 | Line | Reads |
 |---|---|

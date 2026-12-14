@@ -15,7 +15,7 @@
   closed until `/quorum-dashboard`, the **Dashboard** button, its line in the Quorum tab or a new session reopens it. Closing the Quorum tab
   closes the others, but Plan stays while the plan question is open.
 - **The file tree moved to the Files tab.** The Quorum tab shows an Agents line and a Files line under the Now card
-  instead. Press a line's tab name to show that tab; a closed tab's line says `closed, press to reopen`.
+  instead. A closed tab's line says `closed, press to reopen`; press its tab name to reopen it.
 
 ### Fixed
 

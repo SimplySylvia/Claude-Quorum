@@ -2281,6 +2281,47 @@ test('a conditional reviewer that runs is in the roster and the count before it 
   await band.unmount()
 })
 
+test("a conditional reviewer that runs joins a standalone review's roster once its run has started", async ($, on) => {
+  const id = 'review-abc1234'
+  // A LOW standalone review with no task, so Logic is its only reviewer: picking its reviewers (run 0), then run 1
+  // with Logic's reply in.
+  const atRun = (run: number): Record<string, string> => ({
+    '.git/HEAD': 'ref: refs/heads/main\n',
+    [`.tasks/${id}/state.md`]: `---\nslug: ${id}\nkind: review\nrange: 1a2b3c4..b2b2b2b\nsession: sess-a\nrisk: LOW\nstatus: REVIEWING\nround: 0\n---\n${run > 0 ? '## Run 1 (1a2b3c4..b2b2b2b, LOW)\n' : ''}`,
+    ...(run > 0 ? { [`.tasks/${id}/run-1/logic.md`]: NOTHING_KEPT } : {}),
+  })
+  const files = atRun(0)
+  world(on, files)
+  on('agent.spawn', (_, e) => ({ model: 'claude-opus-5-5', agentId: e.tool_use_id }))
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  const bandCount = async () => {
+    const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
+    const text = (await band.find({ type: 'Text', text: /^reviewers \d+\/\d+$|^voter voting$/ }))?.text
+    await band.unmount()
+    return text
+  }
+  const cardCount = () => look($, p => p.find({ type: 'Text', text: /^reviewers \d+\/\d+ replied$/ }).then(r => r?.text))
+  const tests = (n: number) => spawnPrompted($, `t${n}`, 'quorum:code-reviewer', `Persona: Test Adequacy Hunter.\nReport file: .tasks/${id}/run-1/tests.md`)
+
+  // Picking the reviewers: a running reviewer joins no roster yet.
+  expect(await bandCount()).toBe('reviewers 0/1')
+  await tests(1)
+  expect(await bandCount()).toBe('reviewers 0/1')
+  await endTurn($, 'answer', 't1')
+
+  // Run 1: the card and the band count a running reviewer before it replies.
+  for (const k of Object.keys(files)) delete files[k]
+  Object.assign(files, atRun(1))
+  await $.tool.call({ tool: 'Write', file_path: `/repo/.tasks/${id}/state.md`, content: '' })
+  // Logic, its only reviewer, has replied: the band moves on to the voter.
+  expect(await cardCount()).toBe('reviewers 1/1 replied')
+  expect(await bandCount()).toBe('voter voting')
+  await tests(2)
+  expect(await cardCount()).toBe('reviewers 1/2 replied')
+  expect(await bandCount()).toBe('reviewers 1/2')
+})
+
 test("a running conditional reviewer joins its round's roster once", () => {
   const rv = (...roles: string[]) => roles.map(role => ({ role, findings: null }))
   const replied = { role: 'logic', findings: { important: 1, nit: 0, preExisting: 0 } }
@@ -2303,7 +2344,10 @@ test('an agent that runs again after its turn ended reads as running', async ($,
   // save-report.sh blocks a Quorum agent's first stop with no fresh report: its turn ends, and it goes on working.
   // The blind test saw `Agents tab  0 running · 26 done` and `○ Verifier vote  waiting` while the voter ran.
   const files: Record<string, string> = repo('IN_REVIEW')
-  world(on, files)
+  world(on, files, '/repo', {}, [], { clock: false })
+  const clock = mock.clock(on)
+  // Each tick of the running clock writes the time.
+  const ticks = stateWrites(on, 'now')
   const engine = stepEngine(on, $)
   on('agent.spawn', (_, e) => ({ model: 'claude-opus-5-5', agentId: e.tool_use_id }))
   on('turn.complete', (_, e) => ({ text: e.answer }))
@@ -2323,6 +2367,39 @@ test('an agent that runs again after its turn ended reads as running', async ($,
   // Its next end ends it again.
   await endTurn($, 'answer', 'v1')
   expect(await line('summary:agents')).toMatch(/0 running · 1 done$/)
+
+  // An agent whose report is read at its end, then steps again: the clock ticks again, a chunk it streams keeps it
+  // from going quiet, and its next end reads the report it rewrote.
+  const drawn = async (id: string) => (await agentRow($, id)).map(r => r.text).join('\n')
+  await spawnPrompted($, 'r1', 'quorum:code-reviewer', 'Persona: Logic.\nReport file: .tasks/x/review/logic.md')
+  await engine.step('r1', { toolUses: [readUse('/repo/app/report.py')] })
+  files['.tasks/x/review/logic.md'] = 'Summary: first\n'
+  await endTurn($, 'answer', 'r1')
+  await clock.settle()
+  expect(await drawn('r1')).toContain('Summary: first')
+  let from = ticks.length
+  await clock.advance(3000)
+  expect(ticks.length).toBe(from)
+
+  const T = clock.now()
+  const chunked = gate()
+  const ending = gate()
+  const step = engine.step('r1', { chunks: [{ kind: 'text', index: 0, text: 'still here' }], holdChunks: chunked.promise, holdEnd: ending.promise })
+  await clock.settle()
+  from = ticks.length
+  await clock.set(T + 80_000)
+  expect(ticks.length).toBeGreaterThan(from)
+  chunked.open()
+  await clock.settle()
+  await clock.set(T + 91_000)
+  expect(await drawn('r1')).not.toMatch(/quiet/)
+  ending.open()
+  await step
+
+  files['.tasks/x/review/logic.md'] = 'Summary: second\n'
+  await endTurn($, 'answer', 'r1')
+  await clock.settle()
+  expect(await drawn('r1')).toContain('Summary: second')
 })
 
 test("repeated agents' rows name their stage and round", async ($, on) => {
@@ -5029,7 +5106,8 @@ test('during Plan the Now card lists the steps with their files and requirements
   expect(title).toBeGreaterThan(-1)
   expect(all.slice(title + 1, header).every(x => all[title]?.includes(x))).toBe(true)
   expect(header).toBeGreaterThan(title)
-  expect(hint).toBe(header + 1)
+  // Plan, which the session start opened, is up: its tab hint sits between the header and the steps hint.
+  expect(all.slice(header + 1, hint).join(' ')).toBe(PLAN_TAB_HINT)
   expect(all.findIndex(x => /^○ 1 Read the rows/.test(x))).toBeGreaterThan(hint)
   expect(replied).toBeGreaterThan(all.findIndex(x => /^○ 3 Docs/.test(x)))
   expect(voter).toBeGreaterThan(replied)
@@ -7737,6 +7815,7 @@ test("the map's Now card says what the session is doing in each phase", async ($
     return { value: exited(0, tasksOut('ready', 'blocked', 'ready')) }
   })
   on('agent.spawn', (_, e) => ({ model: 'claude-opus-5-5', agentId: e.description }))
+  on('turn.complete', (_, e) => ({ text: e.answer }))
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   await settle()
   const now = async () => {
@@ -7785,6 +7864,12 @@ test("the map's Now card says what the session is doing in each phase", async ($
   expect(n.lines[0]).toMatch(/^✓ Architecture & drift\s+clean$/)
   expect(n.lines[1]).toMatch(/^○ Patterns\s+waiting$/)
   expect(n.lines[2]).toMatch(/^○ Verifier vote\s+waiting$/)
+  // A security reviewer that runs joins the breakdown's roster before it replies.
+  await spawnPrompted($, 's1', 'quorum:security-reviewer', `Report file: ${review}/security.md`)
+  n = await now()
+  expect(n.lines.length).toBe(4)
+  expect(n.lines[2]).toMatch(/^● Security\b.*running/)
+  await endTurn($, 'answer', 's1')
 
   // Tasks, with no task started: the user approves the breakdown; what the round kept, then the ready tasks.
   await reload($, files, inSession({ tickets: closed }, { [`${review}/votes.md`]: NOTHING_KEPT, [`${review}/survivors.md`]: NOTHING_KEPT }))
@@ -14690,6 +14775,9 @@ test("the Quorum tab's Agents and Files lines say a closed tab is closed and reo
   await settle()
   const line = async (key: string) => look($, p => boxText(p, key))
   expect(await line('summary:agents')).toBe('Agents tab  none has run yet')
+  // A tab that is up has no button: a press in the pane can't show another tab.
+  expect(await look($, p => p.find({ type: 'Button', key: 'open-quorum-agents' }))).toBeUndefined()
+  expect(await look($, p => p.find({ type: 'Button', key: 'open-quorum-files' }))).toBeUndefined()
 
   // Agents closed by hand: its line says so and how to reopen it; a press of the line's tab name opens it, with focus,
   // and forgets its mark, so the next command skill opens it again.
