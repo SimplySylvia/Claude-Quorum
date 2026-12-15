@@ -4567,7 +4567,14 @@ test('the Files tab starts on findings in Review and keeps a chosen filter until
   await reload($, files, reviewRepo())
   expect(await current()).toEqual(['findings'])
 
-  // A press holds for its own task only: another task, or another stage, gets the default.
+  // A press holds for its own task only: a refresh that shows another task in another stage leaves it, so the
+  // task's return in the same stage finds it again.
+  await reload($, files, reviewRepo())
+  await pressShow($, 'changed')
+  await reload($, files, { ...reviewRepo(), '.git/HEAD': 'ref: refs/heads/feat/import-xls\n', '.tasks/import-xls/state.md': slugState('import-xls', 'BUILDING') })
+  await reload($, files, reviewRepo())
+  expect(await current()).toEqual(['changed'])
+  // Another task, or another stage, gets the default.
   expect(showOf({ slug: 'export-csv', stage: 'Review', filter: 'changed' }, 'export-csv', 'Review', 'findings')).toBe('changed')
   expect(showOf({ slug: 'other-task', stage: 'Review', filter: 'changed' }, 'export-csv', 'Review', 'findings')).toBe('findings')
   expect(showOf({ slug: 'export-csv', stage: 'Build', filter: 'changed' }, 'export-csv', 'Review', 'findings')).toBe('findings')
@@ -4962,6 +4969,28 @@ test('a long diff is cut only at hunk edges, with Show all to 400', async ($, on
   // A binary file, and a diff with no hunk.
   expect(await diffOf($, 'docs/a.png')).toMatchObject({ code: [], lines: ['binary file: no diff'] })
   expect(await diffOf($, 'tests/new.test.ts')).toMatchObject({ code: [], lines: ['no changes against base'] })
+})
+
+test('diffs cut at the pane\'s 100000 characters say so, with no Show all, and leave the rows below them drawn', async ($, on) => {
+  const { git } = diffWorld(on, reviewRepo())
+  // A minified file's one 300000-character line, and two hunks of 60000 characters: either is cut by characters,
+  // and the 400-line view draws no more lines than the 20-line one.
+  const out: Record<string, string> = {
+    'src/report/export.ts': `@@ -0,0 +1 @@\n+${'m'.repeat(300_000)}\n`,
+    'src/report/stream.ts': `@@ -1,1 +1,1 @@\n+${'x'.repeat(60_000)}\n@@ -9,1 +9,1 @@\n+${'y'.repeat(60_000)}\n`,
+  }
+  git.answer = argv => (argv[1] === 'check-ignore' ? exited(1) : exited(0, out[argv.at(-1) ?? ''] ?? ''))
+  await $.session.start(START)
+  await pressShow($, 'all')
+  // The engine draws 100000 characters of the pane in all: with export.ts open, the rows below it stay drawn, so
+  // stream.ts can be pressed, and with both open, each diff ends with its note.
+  for (const path of Object.keys(out)) await pressFiles($, `${TREE}${path}`)
+  const both = []
+  for (const path of Object.keys(out)) both.push(await diffOf($, path, filesAt(120)))
+  expect(both.map(d => ({ showAll: d.showAll, lines: d.lines }))).toEqual(Array(2).fill({ showAll: undefined, lines: ['diff too long: cut to fit the pane'] }))
+  expect(both.reduce((n, d) => n + d.code[0]!.length, 0)).toBeLessThan(100_000)
+  // Each diff gets half of what the tree leaves: stream.ts's first 60000-character hunk is cut at its line's end.
+  expect(both[1]!.code[0]!.startsWith('@@ -1,0 +1,1 @@\n+xxx')).toBe(true)
 })
 
 test("the diff is drawn by one Code element under the file's findings", async ($, on) => {

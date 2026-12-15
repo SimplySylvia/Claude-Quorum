@@ -349,9 +349,10 @@ as `No file has findings`, with `press a to show all` under it.
 In the terminal, press a changed file to open its diff under its findings, and press it again to close it. The diff
 is git's, against the task's base, drawn with Claude Code's diff colours. git runs for one file at a time.
 A press shows whole hunks up to 20 lines, then a **Show all** button that draws the diff to 400 lines; past that it
-ends with `diff too long: 396 of 600 lines shown`. A diff also stops at 100 000 characters, the most Claude Code draws
-in one block, so a very long line, such as a minified file's, is cut at its end. After **Show all**, the focus goes
-back to the file's row.
+ends with `diff too long: 396 of 600 lines shown`. Claude Code draws 100 000 characters of a pane in all, so the open
+diffs share what the tree's rows leave, and a very long line, such as a minified file's, is cut at its end. A diff cut
+there ends with `diff too long: cut to fit the pane` and offers no **Show all**, since 400 lines would draw no more.
+After **Show all**, the focus goes back to the file's row.
 
 An open diff can also read one line: `loading diff…` while git runs; `diff failed: …` with git's first error line; `diff timed out after 10 s`, since git stops after 10 seconds; `diff refused: the path isn't inside the repo`; `diff refused: the path is ignored`, for an added file git ignores, such as a `.env`; `binary file: no diff`; `no changes against base`; `no diff yet`, for a file that can't show a diff yet, such as one only planned; `press to load the diff`, after a reload; or `changed since this diff · press to refresh`.
 

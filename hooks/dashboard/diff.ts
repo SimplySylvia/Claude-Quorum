@@ -15,6 +15,12 @@ type DiffRow = Pick<ChangedFile, 'letter' | 'path' | 'oldPath'>
 export const DIFF_TIMEOUT_MS = 10_000, REFRESH_MAX_MS = 1_000, FIRST_LINES = 20, ALL_LINES = 400, CACHE_MAX = 20
 // Code draws at most this many characters of one source; a cut first hunk's rewritten header gets HEADER_ROOM of them.
 export const CODE_MAX_CHARS = 100_000
+// The engine draws CODE_MAX_CHARS of a pane's text in all, Code's sources and every other Text together. PANE_ROOM:
+// what the Files pane's open diffs leave for its own text besides the tree rows (its header, key, filter line, and
+// each diff's status, Show all and too-long lines).
+export const PANE_ROOM = 5_000
+// The too-long note of a diff cut at the characters the pane leaves it rather than at its lines.
+export const CHAR_CUT_TEXT = 'diff too long: cut to fit the pane'
 const HEADER_ROOM = 64
 export const GIT_ENV = { GIT_OPTIONAL_LOCKS: '0', GIT_LITERAL_PATHSPECS: '1' }
 const DIFF = ['git', 'diff', '--no-ext-diff', '--no-textconv', '--no-color']
@@ -158,8 +164,9 @@ export function cleanDiff(stdout: string): CleanDiff {
 // The first view of a diff: whole hunks (a hunk counts as its `@@` line plus its body) while the total stays at most
 // `limit` lines and its source (the lines joined with `\n`) at most `maxChars`, Code's limit for one drawing; and
 // always the first. A first hunk over either keeps the body lines that fit both, the first that doesn't fit cut at its
-// end to the room left, and its header is written out from them. `total` is the size of every hunk.
-export function cutDiff(hunks: Hunk[], limit: number, maxChars = CODE_MAX_CHARS): { lines: string[]; isCut: boolean; shown: number; total: number } {
+// end to the room left, and its header is written out from them. `total` is the size of every hunk. `isCharCut`: the
+// characters, not the lines, left something out, so a longer `limit` draws no more.
+export function cutDiff(hunks: Hunk[], limit: number, maxChars = CODE_MAX_CHARS): { lines: string[]; isCut: boolean; isCharCut: boolean; shown: number; total: number } {
   const size = (h: Hunk) => 1 + h.lines.length
   const chars = (h: Hunk) => h.lines.reduce((n, l) => n + 1 + l.length, h.header.length)
   const total = hunks.reduce((n, h) => n + size(h), 0)
@@ -167,6 +174,7 @@ export function cutDiff(hunks: Hunk[], limit: number, maxChars = CODE_MAX_CHARS)
   if (first && (size(first) > limit || chars(first) > maxChars)) {
     const body: string[] = []
     let room = maxChars - HEADER_ROOM
+    let isCharCut = false
     for (const l of first.lines.slice(0, Math.max(0, limit - 1))) {
       if (1 + l.length <= room) {
         body.push(l)
@@ -174,10 +182,11 @@ export function cutDiff(hunks: Hunk[], limit: number, maxChars = CODE_MAX_CHARS)
         continue
       }
       if (room >= 2) body.push(cutChars(l, room - 1))
+      isCharCut = true
       break
     }
     const lines = [withCounts(first.header, body), ...body]
-    return { lines, isCut: true, shown: lines.length, total }
+    return { lines, isCut: true, isCharCut, shown: lines.length, total }
   }
   const lines: string[] = []
   let used = 0
@@ -187,7 +196,8 @@ export function cutDiff(hunks: Hunk[], limit: number, maxChars = CODE_MAX_CHARS)
     lines.push(hunks[k]!.header, ...hunks[k]!.lines)
     k++
   }
-  return { lines, isCut: k < hunks.length, shown: lines.length, total }
+  const isCharCut = k < hunks.length && lines.length + size(hunks[k]!) <= limit
+  return { lines, isCut: k < hunks.length, isCharCut, shown: lines.length, total }
 }
 
 // A run that resolved with a failing exit: its first stderr line that isn't blank once cleaned, or its exit code.

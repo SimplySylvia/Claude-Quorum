@@ -399,10 +399,11 @@ The status alone means the run stops there, and the run's-end message follows.
   A tree with no recorded list keeps `N files`.
 - **A file's diff** (terminal only): press a file that has line counts, once the list records a base, to open its
   diff under its findings; press again to close it. It draws whole hunks to 20 lines, and **Show all** to 400, then
-  puts the focus back on the file's row. Either view stops at 100 000 characters, cutting a too-long line at its end. One
-  diff runs at a time, for 10 s at most; the last 20 diffs shown stay cached. The lines a diff can read:
+  puts the focus back on the file's row. The pane draws 100 000 characters in all, and its open diffs share what its
+  rows leave, a too-long line cut at its end. One diff runs at a time, for 10 s at most; the last 20 diffs shown stay
+  cached. The lines a diff can read:
   - `loading diff…` while git runs. After a failed run: `diff failed: …` with git's first error line, `diff failed: exit N` when git printed none, `diff timed out after 10 s`, or `diff failed: git could not start`. Before a run: `press to load the diff` after a reload, or once the cache dropped it. A press on a failed or unloaded diff runs it.
-  - `binary file: no diff`, `no changes against base`, `diff too long: K of T lines shown` past 400 lines, and `no diff yet` for an unfolded file that can't show one, such as a file only planned.
+  - `binary file: no diff`, `no changes against base`, `diff too long: K of T lines shown` past 400 lines, `diff too long: cut to fit the pane` when the characters cut it (then with no **Show all**, which would draw the same lines), and `no diff yet` for an unfolded file that can't show one, such as a file only planned.
   - `diff refused: the path isn't inside the repo`: the list's path, or a renamed file's old path, is empty, absolute,
     holds `..` or a control character, or names `.git`. It also shows for a file inside the repo whose path holds a
     `:`, a name that ends in a dot or a space, a folder named `git~N`, or an invisible format character
