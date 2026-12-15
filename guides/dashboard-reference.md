@@ -390,14 +390,16 @@ The status alone means the run stops there, and the run's-end message follows.
   starts folded, and the header adds `clean folders folded (15+ files)`. A folder holding the edited file or the
   selected step's files stays open. Any other filter draws every shown file's folders open.
 - **Filters:** the Files tab's filter line, `show all  findings  changed  unplanned  not yet`, sets which files the tree shows: `a` every file, `f` files with a finding that isn't dropped, `h` files with changed lines, `u` files no plan step names, `n` files not changed yet. In Review, while a finding isn't dropped, the tree starts on `show findings`; otherwise on `show all`. A filter that shows no file reads `No file has findings`, `No file has changed`, `No file is unplanned` or `No file is waiting to change`, with `press a to show all` under it.
-  Press the key with the Files tab focused, or Tab to the filter and press Enter. Each filter's label says what it
+  Press the key with the Files tab focused, or Tab to the filter and press Enter; either way the focus then sits on
+  that filter's Button, and the next Tab moves on from it. Each filter's label says what it
   shows; the current one's adds `current` and how many files it shows. A pressed filter holds for its task and stage,
   through a reload, and lapses when the stage changes.
 - **Folder rollups:** with a recorded list, a folder's Lines column reads `(+N −M · K open)`: the lines its files add
   and remove, and its open findings, a zero part left out. In a narrow pane it drops `· K open`, then the whole rollup.
   A tree with no recorded list keeps `N files`.
 - **A file's diff** (terminal only): press a file that has line counts, once the list records a base, to open its
-  diff under its findings; press again to close it. It draws whole hunks to 20 lines, and **Show all** to 400. One
+  diff under its findings; press again to close it. It draws whole hunks to 20 lines, and **Show all** to 400, then
+  puts the focus back on the file's row. One
   diff runs at a time, for 10 s at most; the last 20 diffs shown stay cached. The lines a diff can read:
   - `loading diff…` while git runs. After a failed run: `diff failed: …` with git's first error line, `diff failed: exit N` when git printed none, `diff timed out after 10 s`, or `diff failed: git could not start`. Before a run: `press to load the diff` after a reload, or once the cache dropped it. A press on a failed or unloaded diff runs it.
   - `binary file: no diff`, `no changes against base`, `diff too long: K of T lines shown` past 400 lines, and `no diff yet` for an unfolded file that can't show one, such as a file only planned.

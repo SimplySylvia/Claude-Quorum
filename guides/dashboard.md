@@ -337,6 +337,9 @@ current filter in brackets. Press a key with the Files tab focused, or Tab to a 
 | `unplanned` | `u` | files no plan step names |
 | `not yet` | `n` | files not changed yet |
 
+After a key or an Enter, the focus is on that filter's Button, so the next Tab moves on from that filter, and Enter
+presses whatever Tab reached.
+
 In Review, while a finding isn't dropped, the tree starts on `show findings`; otherwise on `show all`. A filter you
 press holds until the stage changes, through a reload. A filter that shows no file says so in place of the rows, such
 as `No file has findings`, with `press a to show all` under it.
@@ -346,7 +349,7 @@ as `No file has findings`, with `press a to show all` under it.
 In the terminal, press a changed file to open its diff under its findings, and press it again to close it. The diff
 is git's, against the task's base, drawn with Claude Code's diff colours. git runs for one file at a time.
 A press shows whole hunks up to 20 lines, then a **Show all** button that draws the diff to 400 lines; past that it
-ends with `diff too long: 396 of 600 lines shown`.
+ends with `diff too long: 396 of 600 lines shown`. After **Show all**, the focus goes back to the file's row.
 
 An open diff can also read one line: `loading diff…` while git runs; `diff failed: …` with git's first error line; `diff timed out after 10 s`, since git stops after 10 seconds; `diff refused: the path isn't inside the repo`; `diff refused: the path is ignored`, for an added file git ignores, such as a `.env`; `binary file: no diff`; `no changes against base`; `no diff yet`, for a file that can't show a diff yet, such as one only planned; `press to load the diff`, after a reload; or `changed since this diff · press to refresh`.
 
