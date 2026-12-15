@@ -1232,3 +1232,24 @@ pr_step() { awk -v a="$1" -v b="$2" 'index($0, b) == 1 { f = 0 } index($0, a) ==
     || { echo "agents/pr-writer.md has no line reading proof-merge.md only when"; return 1; }
   if grep -n -F 'newest' "$w"; then echo "agents/pr-writer.md still says newest"; return 1; fi
 }
+
+@test "the writing rule keeps its nine numbered rules and points to its lists" {
+  w="$REPO_ROOT/skills/pipeline-laws/writing.md"; x="$REPO_ROOT/skills/pipeline-laws/writing-extra.md"
+  [ -f "$x" ]
+  # Stages cite the rules by number, so all nine stay, in order, in the file every agent reads.
+  for n in 1 2 3 4 5 6 7 8 9; do
+    [ "$(grep -c "^$n\. \*\*" "$w")" -eq 1 ] || { echo "rule $n is not in writing.md exactly once"; return 1; }
+  done
+  [ "$(grep -c 'writing-extra\.md' "$w")" -ge 3 ]
+  # The catalogues live in one file, not both: a copy in writing.md would put the saving back and invite drift.
+  for s in 'Merged-base check:' 'learned rule: "' 'quorum-findings` reads'; do
+    grep -qF "$s" "$x" || { echo "writing-extra.md lost: $s"; return 1; }
+    grep -qF "$s" "$w" && { echo "writing.md took back: $s"; return 1; }
+  done
+  # Every glossary term sits in exactly one of the two tables.
+  terms() { awk -F'|' '/^\| [a-z]/ { gsub(/^ +| +$/, "", $2); print $2 }' "$1" | sort; }
+  [ -z "$(comm -12 <(terms "$w") <(terms "$x"))" ] || { echo "a glossary term is in both files"; return 1; }
+  [ "$(cat <(terms "$w") <(terms "$x") | sort -u | wc -l | tr -d ' ')" -eq 14 ]
+  # The split only pays if the file every agent reads is the smaller one.
+  [ "$(wc -c < "$w")" -lt 6600 ]
+}

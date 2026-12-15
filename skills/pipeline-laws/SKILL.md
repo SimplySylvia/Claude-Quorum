@@ -93,7 +93,8 @@ judges a test applies it: which tests to write, what each must show, and which t
 
 `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/writing.md` is the writing rule. Every agent applies it to the text it
 writes. Every step that starts an agent names it, apart from the blind user's. The blind user applies the fallback
-paragraph in its agent file.
+paragraph in its agent file. `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/writing-extra.md` holds the lists the rule
+points to. An agent reads it only when it needs one of them, so no run pays for the catalogues it does not use.
 
 ## Asking
 
