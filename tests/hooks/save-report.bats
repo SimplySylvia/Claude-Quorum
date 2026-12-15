@@ -347,7 +347,7 @@ control() {
   [ "$status" -eq 0 ]
   [ "${lines[0]}" = '^quorum:builder$' ]
   [[ "${lines[1]}" == *"/hooks/stop-verify.sh" ]] || return 1
-  [ "${lines[2]}" = 2 ]
+  [ "${lines[2]}" = 3 ]   # the builder's checks, this hook, then save-usage.sh
   [ -x "$HOOKS/save-report.sh" ]
 }
 

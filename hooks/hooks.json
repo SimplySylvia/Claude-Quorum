@@ -116,6 +116,15 @@
             "timeout": 10
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/save-usage.sh",
+            "timeout": 10
+          }
+        ]
       }
     ]
   },
