@@ -5,7 +5,7 @@
 // marks the rows around it share. A `/quorum:review` has no recorded change, so its tree holds only the findings'
 // files. No `$` here, so tests can call it directly.
 
-import type { ChangedFile, FileList, Findings, FindingsView, PathFolder, PlanStep, Round, RoundKept, ShowFilter, TreeFinding } from '../../types'
+import type { ChangedFile, FileList, FilesShow, Findings, FindingsView, PathFolder, PlanStep, Round, RoundKept, ShowFilter, TreeFinding } from '../../types'
 import { andList, byCodePoint, filesUnder, findingsInSpan, keptFindings, mergeChain, placePath, plural, repoPath, sortedByName, splitLoc } from './plan-md.js'
 import { isStaleProof } from './task'
 
@@ -812,6 +812,55 @@ function keyLines(entries: { glyph: TreePart; word: string }[], width: number): 
   if (line.length > 0) key.push(line)
   return key
 }
+
+// ---- The Files tab's show filter
+
+// The filters in their order on the filter line: the word drawn, the hotkey, and what it shows, for the label.
+export const SHOW_FILTERS: { filter: ShowFilter; word: string; hotkey: string; what: string }[] = [
+  { filter: 'all', word: 'all', hotkey: 'a', what: 'every file' },
+  { filter: 'findings', word: 'findings', hotkey: 'f', what: 'files with a finding that is not dropped' },
+  { filter: 'changed', word: 'changed', hotkey: 'h', what: 'files with changed lines' },
+  { filter: 'unplanned', word: 'unplanned', hotkey: 'u', what: 'files no plan step names' },
+  { filter: 'not-yet', word: 'not yet', hotkey: 'n', what: 'files not changed yet' },
+]
+// The line a filter that shows no file draws in place of the rows.
+export const SHOW_EMPTY: Record<Exclude<ShowFilter, 'all'>, string> = {
+  findings: 'No file has findings',
+  changed: 'No file has changed',
+  unplanned: 'No file is unplanned',
+  'not-yet': 'No file is waiting to change',
+}
+// The cells a plain Button with a hotkey draws before its label: the hotkey, a colon and a space (`a: `).
+export const HOTKEY_CELLS = 3
+
+// The filter line's items, `[word]` for the current filter, laid out after `show ` (5 cells) and wrapping between
+// items onto lines indented 5. An item takes its hotkey prefix and its text; items are 2 apart.
+export function showLines(current: ShowFilter, width: number): { filter: ShowFilter; hotkey: string; text: string }[][] {
+  const lines: { filter: ShowFilter; hotkey: string; text: string }[][] = []
+  let line: { filter: ShowFilter; hotkey: string; text: string }[] = []
+  let w = 5
+  for (const f of SHOW_FILTERS) {
+    const text = f.filter === current ? `[${f.word}]` : f.word
+    const item = HOTKEY_CELLS + cellWidth(text)
+    if (line.length > 0 && w + 2 + item > width) {
+      lines.push(line)
+      line = []
+      w = 5
+    }
+    w += (line.length > 0 ? 2 : 0) + item
+    line.push({ filter: f.filter, hotkey: f.hotkey, text })
+  }
+  if (line.length > 0) lines.push(line)
+  return lines
+}
+
+// The filter a stage starts on: `findings` in Review while the view holds a finding that isn't dropped, else `all`.
+export const showDefault = (status: string, view: FindingsView | null): ShowFilter =>
+  status === 'IN_REVIEW' && !!view?.findings.some(f => f.state !== 'dropped') ? 'findings' : 'all'
+
+// The filter in force: the one pressed, while its task and stage are the ones on show, else `fallback`.
+export const showOf = (stored: FilesShow | null, slug: string, stage: string, fallback: ShowFilter): ShowFilter =>
+  stored && stored.slug === slug && stored.stage === stage ? stored.filter : fallback
 
 // The tree's header, and its key: the marks the view shows, in order, and `! security` while a `!` shows, then on
 // their own lines the lead marks the change shows (`✓ built  ○ not yet  ● editing  * unplanned`), the edited row as

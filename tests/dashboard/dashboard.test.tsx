@@ -3852,6 +3852,7 @@ test('a finding dropped on dispute reads as dropped, not fixed', async ($, on) =
   const files = inRounds([survivorsMd(impAt('app/x.py:3')), survivorsMd(nitAt('lib/z.py:5'))], { disputes: drop })
   world(on, files)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await pressShow($, 'all') // Review starts on findings; these checks read the whole tree
   let pane = await $.ui.mount(filesOf(ON_TERMINAL))
   const dropped = await pane.find({ type: 'Button', key: `${TREE}app/x.py:3#0` })
   expect(dropped?.text).toBe('      · :3 dropped on dispute in round 1')
@@ -3917,6 +3918,7 @@ test('a press folds or opens a folder or file, and the choice survives a new rou
   const files = inRounds([survivorsMd(nitAt('src/export/csv.ts:8'), impAt('src/export/json.ts:3'), nitAt('app/x.py:1')), null])
   world(on, files)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await pressShow($, 'all') // Review starts on findings; these checks read the whole tree
   const folder = `${TREE}src/export/`
   let pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await pane.find({ type: 'Button', key: `${folder}csv.ts` })).toBeDefined()
@@ -4009,6 +4011,7 @@ test('every tree row is a labelled button, and the copy button reads copy path',
   const files = inRounds([survivorsMd(impAt('app/x.py:3')), `${survivorsMd(nitAt('src/a.ts:1'), impAt('src/b.ts:2'))}`])
   world(on, files)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await pressShow($, 'all') // Review starts on findings; these checks read the whole tree
   const pane = await $.ui.mount(filesOf(ON_TERMINAL))
   const buttons = (await pane.findAll({ type: 'Button' })).filter(b => b.key?.includes(':tree:'))
   expect(buttons.length).toBeGreaterThan(4)
@@ -4411,6 +4414,231 @@ test('treeRows keeps only the files a show filter shows, their folders unfolded'
   expect(shown(at('unplanned', { edit: { path: 'src/util.ts', isFlash: false } }), 'file')).toEqual(['src/util.ts'])
 })
 
+// ---- The Files tab's show filter line
+
+// The Review fixture as a task: IN_REVIEW (or `status`), round 2 voted, all four plan steps built.
+const reviewRepo = (status = 'IN_REVIEW') => ({ ...inRounds([REVIEW_R1, REVIEW_R2], { status, extra: builtSteps(1, 2, 3, 4) }), [PLAN]: planMd(4), [LIST]: REVIEW_TSV })
+// The filter Buttons a pane draws, in order.
+const showButtons = async (pane: Drawn) => (await pane.findAll({ type: 'Button' })).filter(b => (b.key ?? '').startsWith('files-show:'))
+// The filter drawn current: the Button whose text is in brackets, by its key's filter.
+const currentShow = async (pane: Drawn) => (await showButtons(pane)).filter(b => /^\[.*\]$/.test(b.text)).map(b => (b.key ?? '').slice('files-show:'.length))
+// The file rows a tree draws: tree keys that aren't a folder, a finding or the `other` group, by path.
+const fileRowsOf = async (pane: Drawn) => (await treeKeys(pane)).filter(k => !k.endsWith('/') && !k.includes('#') && !k.endsWith('::other')).map(k => k.slice(TREE.length))
+// Presses the filter Button `filter` on a Files pane mounted for the press.
+async function pressShow($: Engine, filter: ShowFilter, at: ReturnType<typeof filesOf<typeof ON_TERMINAL>> | ReturnType<typeof filesAt> = filesOf(ON_TERMINAL)) {
+  const pane = await $.ui.mount(at)
+  await pane.press({ key: `files-show:${filter}` })
+  await pane.unmount()
+}
+
+test('the Files tab draws a show filter line with hotkeys a f h u n', async ($, on) => {
+  world(on, reviewRepo())
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  const pane = await $.ui.mount(filesOf(ON_TERMINAL))
+  const buttons = await showButtons(pane)
+  expect(buttons.map(b => [b.key, b.props.hotkey, b.props.plain])).toEqual([
+    ['files-show:all', 'a', true], ['files-show:findings', 'f', true], ['files-show:changed', 'h', true], ['files-show:unplanned', 'u', true], ['files-show:not-yet', 'n', true],
+  ])
+  expect(buttons.map(b => String(b.props.label).split(',')[0])).toEqual([
+    'show all: every file', 'show findings: files with a finding that is not dropped', 'show changed: files with changed lines',
+    'show unplanned: files no plan step names', 'show not yet: files not changed yet',
+  ])
+  // One in brackets, the current one, which its label says; the others dim.
+  expect(buttons.map(b => b.text)).toEqual(['all', '[findings]', 'changed', 'unplanned', 'not yet'])
+  expect(buttons.filter(b => String(b.props.label).includes(', current')).map(b => b.key)).toEqual(['files-show:findings'])
+  expect(buttons.map(b => b.props.dimColor)).toEqual([true, false, true, true, true])
+  // The line starts `show `, under the tree's key.
+  const lines = (await pane.findAll({ type: 'Box' })).filter(b => /^export-csv:show-\d+$/.test(b.key ?? ''))
+  expect(lines[0]?.text.startsWith('show all  [findings]')).toBe(true)
+  // No Button in the Files pane takes c (group by commit is task 5's).
+  expect((await pane.findAll({ type: 'Button' })).filter(b => b.props.hotkey === 'c')).toEqual([])
+  await pane.unmount()
+})
+
+test('each show filter keeps only its files and their folders', async ($, on) => {
+  const files = reviewRepo()
+  world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  const drawn = async () => look($, async p => ({ files: await fileRowsOf(p), keys: await treeKeys(p) }), filesOf(ON_TERMINAL))
+  const seven = ['docs/a.png', 'src/report/export.ts', 'src/report/stream.ts', 'src/later.ts', 'src/renamed.ts', 'src/util.ts', 'tests/new.test.ts']
+  const expected: [ShowFilter, string[]][] = [
+    ['findings', ['src/report/export.ts', 'src/util.ts']],
+    ['changed', seven.filter(p => p !== 'src/later.ts')],
+    ['unplanned', ['src/util.ts']],
+    ['not-yet', ['src/later.ts']],
+    ['all', seven],
+  ]
+  for (const [filter, paths] of expected) {
+    await pressShow($, filter)
+    const d = await drawn()
+    expect({ filter, files: d.files }).toEqual({ filter, files: paths })
+    // The `other` group: under all and findings only.
+    expect({ filter, other: d.keys.includes(`${TREE}:other`) }).toEqual({ filter, other: filter === 'all' || filter === 'findings' })
+    if (filter === 'unplanned') expect(d.keys.filter(k => k.endsWith('/'))).toEqual([`${TREE}src/`])
+  }
+
+  // A 16-file tree: src/fixed/ holds only a fixed finding and starts folded under all; findings draws its file.
+  const many = [...Array.from({ length: 15 }, (_, i) => fileRow('M', '1', '0', `clean/f${String(i).padStart(2, '0')}.ts`, '1')), fileRow('M', '1', '0', 'src/fixed/x.ts', '1')]
+  await reload($, files, { ...inRounds([survivorsMd(impAt('src/fixed/x.ts:1')), survivorsMd(nitAt('clean/f00.ts:1'))], { extra: builtSteps(1) }), [PLAN]: planMd(1), [LIST]: filesTsv(many) })
+  await pressShow($, 'all')
+  expect((await drawn()).files).not.toContain('src/fixed/x.ts')
+  await pressShow($, 'findings')
+  expect((await drawn()).files).toEqual(['clean/f00.ts', 'src/fixed/x.ts'])
+
+  // A live edit row the list doesn't hold, at IN_REVIEW: under all and changed only.
+  await reload($, files, reviewRepo())
+  await edit($, '/repo/src/new.ts')
+  for (const filter of ['all', 'changed', 'findings', 'unplanned', 'not-yet'] as const) {
+    await pressShow($, filter)
+    expect({ filter, live: (await drawn()).files.includes('src/new.ts') }).toEqual({ filter, live: filter === 'all' || filter === 'changed' })
+  }
+})
+
+test('a show filter with no match says so and keeps the filter line', async ($, on) => {
+  // Two planned files, both changed, and a round that kept nothing.
+  const planned = filesTsv([fileRow('M', '5', '1', 'app/report.py', '1'), fileRow('A', '9', '0', 'app/util.py', '2')])
+  world(on, { ...inRounds([NOTHING_KEPT], { extra: builtSteps(1, 2) }), [PLAN]: planMd(2), [LIST]: planned })
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  const check = async (filter: ShowFilter, line: string) => {
+    await pressShow($, filter)
+    const pane = await $.ui.mount(filesOf(ON_TERMINAL))
+    const texts = (await pane.findAll({ type: 'Text' })).map(t => t.text)
+    expect({ filter, line: texts.includes(line), hint: texts.includes('press a to show all') }).toEqual({ filter, line: true, hint: true })
+    // The header and the filter line stay; no file row is drawn.
+    expect(texts).toContain('the verifier kept nothing in round 1')
+    expect((await showButtons(pane)).length).toBe(5)
+    expect(await fileRowsOf(pane)).toEqual([])
+    const current = (await showButtons(pane)).find(b => b.key === `files-show:${filter}`)
+    expect(String(current?.props.label)).toMatch(new RegExp(`, current, ${line.replace(/^N/, 'n')}$`))
+    await pane.unmount()
+  }
+  await check('unplanned', 'No file is unplanned')
+  await check('findings', 'No file has findings')
+  // Pressing all brings the rows back.
+  await pressShow($, 'all')
+  expect(await look($, fileRowsOf, filesOf(ON_TERMINAL))).toEqual(['app/report.py', 'app/util.py'])
+  expect(await look($, async p => (await p.findAll({ type: 'Text' })).some(t => t.text === 'press a to show all'), filesOf(ON_TERMINAL))).toBe(false)
+})
+
+test('the Files tab starts on findings in Review and keeps a chosen filter until the stage changes', async ($, on) => {
+  const files = reviewRepo()
+  world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  const current = () => look($, currentShow, filesOf(ON_TERMINAL))
+  // In Review with a kept finding: findings.
+  expect(await current()).toEqual(['findings'])
+  // In Review with only a dropped finding, and in Build: all.
+  await reload($, files, { ...inRounds([survivorsMd(impAt('src/util.ts:3'))], { disputes: { 1: 'DROP [IMPORTANT] src/util.ts:3 — handled\n' }, extra: builtSteps(1, 2, 3, 4) }), [PLAN]: planMd(4), [LIST]: REVIEW_TSV })
+  expect(await current()).toEqual(['all'])
+  await reload($, files, reviewRepo('BUILDING'))
+  expect(await current()).toEqual(['all'])
+
+  // A press holds through a redraw and a module reload (a session start keeps the atoms) while the stage stays.
+  await reload($, files, reviewRepo())
+  expect(await current()).toEqual(['findings'])
+  await pressShow($, 'changed')
+  expect(await current()).toEqual(['changed'])
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  expect(await current()).toEqual(['changed'])
+
+  // CONVERGED puts the rail on Blind test: that stage's default, all. The Files row is folded there; press it open.
+  await reload($, files, reviewRepo('CONVERGED'))
+  const pane = await $.ui.mount(filesOf(ON_TERMINAL))
+  await pane.press({ key: 'export-csv:files' })
+  expect(await currentShow(pane)).toEqual(['all'])
+  await pane.unmount()
+})
+
+test('the Files tab keeps grouping by folder with no group switch', async ($, on) => {
+  world(on, reviewRepo())
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await pressShow($, 'all')
+  const pane = await $.ui.mount(filesOf(ON_TERMINAL))
+  // The same rows treeRows gives the task's view and change with no filter, in the pane's width (50 less 4).
+  const view = trackFindings([roundKept(1, REVIEW_R1, '', null), roundKept(2, REVIEW_R2, '', null)], ['/repo'], 'round')
+  const change: TreeChange = { files: parseFileList(REVIEW_TSV)?.files ?? [], hasPlan: true, built: [1, 2, 3, 4], allBuilt: true, rereview: [] }
+  const rows = treeRows(view, { scope: 'export-csv', width: 46, icons: false, isHigh: false, folds: {}, change })
+  expect((await treeButtons(pane)).map(b => [b.key, b.text])).toEqual(rows.map(r => [r.key, r.parts.map(p => p.text).join('')]))
+  // No group switch: no line reads `by folder` or `by commit`.
+  expect((await pane.findAll({ type: 'Text' })).filter(t => /\bby (folder|commit)\b/.test(t.text))).toEqual([])
+  await pane.unmount()
+})
+
+// A drawn element's text with each plain hotkey Button's `k: ` added, as the terminal paints it (FoundElement.text
+// leaves the hotkey prefix out).
+type PaintedNode = { type?: string; props?: Record<string, unknown>; children?: unknown[] }
+const paintedOf = (node: unknown): string => {
+  if (typeof node === 'string') return node
+  if (typeof node !== 'object' || node === null) return ''
+  const d = node as PaintedNode
+  const hotkey = d.props?.hotkey
+  return `${typeof hotkey === 'string' ? `${hotkey}: ` : ''}${(d.children ?? []).map(paintedOf).join('')}`
+}
+
+test('the Files tab with filters, rollups and a diff fits 38 and 120 columns', async ($, on) => {
+  const wide = fileRow('M', '7', '0', 'src/报告/导出数据处理模块.ts', '1')
+  world(on, { ...reviewRepo(), [LIST]: filesTsv([...REVIEW_TSV.trim().split('\n').slice(1), wide]) })
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  // A lone surrogate is half a character.
+  const isWhole = (text: string) => !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(text)
+  for (const columns of [38, 120]) {
+    // The tree's width: the body less the pane's 4 columns, so a line that fits it fits the body.
+    const width = columns - 4
+    for (const filter of ['all', 'findings', 'changed', 'unplanned', 'not-yet'] as const) {
+      await pressShow($, filter, filesAt(columns))
+      const pane = await $.ui.mount(filesAt(columns))
+      const lines = (await pane.findAll({ type: 'Box' })).filter(b => /^export-csv:show-(\d+|empty-\d+|hint-\d+)$/.test(b.key ?? ''))
+      const drawn = [...lines.map(b => (b.children ?? []).map(paintedOf).join('')), ...(await treeButtons(pane)).map(b => b.text)]
+      for (const text of drawn) expect({ columns, filter, text, fits: cols(text) <= width && isWhole(text) }).toEqual({ columns, filter, text, fits: true })
+      const show = lines.filter(b => /show-\d+$/.test(b.key ?? ''))
+      // At 38 the filter line wraps between Buttons: each line holds whole items, every filter once.
+      if (columns === 38) expect(show.length).toBeGreaterThan(1)
+      else expect(show.length).toBe(1)
+      expect((await showButtons(pane)).length).toBe(5)
+      if (filter === 'all' || filter === 'changed' || filter === 'findings') expect(await rowOf(pane, `${TREE}src/report/export.ts`)).toContain('+86 −3')
+      await pane.unmount()
+    }
+  }
+})
+
+test('Files tab controls are labelled for the keyboard', async ($, on) => {
+  world(on, reviewRepo())
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  let pane = await $.ui.mount(filesOf(ON_TERMINAL))
+  const labels = (await showButtons(pane)).map(b => [b.props.hotkey, b.props.label])
+  expect(labels).toEqual([
+    ['a', 'show all: every file'],
+    ['f', 'show findings: files with a finding that is not dropped, current, 2 files shown'],
+    ['h', 'show changed: files with changed lines'],
+    ['u', 'show unplanned: files no plan step names'],
+    ['n', 'show not yet: files not changed yet'],
+  ])
+  // A filter press sets the filter. It also moves the focus to the pressed Button (`$.ui.focus`), which this kit
+  // can't answer: its call rejects with `no implementation for ui.focus` whatever hook the test registers, and the
+  // press still lands.
+  await pane.press({ key: 'files-show:changed' })
+  await pane.unmount()
+  pane = await $.ui.mount(filesOf(ON_TERMINAL))
+  expect((await showButtons(pane)).find(b => b.key === 'files-show:changed')?.props.label).toBe('show changed: files with changed lines, current, 6 files shown')
+  await pane.unmount()
+})
+
+test('the filter hotkeys work only while the Files pane draws them', async ($, on) => {
+  world(on, reviewRepo('BUILDING'))
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  const files = await $.ui.mount(filesOf(ON_TERMINAL))
+  expect(await currentShow(files)).toEqual(['all'])
+  // The Button with hotkey f is findings'.
+  const f = (await showButtons(files)).find(b => b.props.hotkey === 'f')
+  await files.press({ key: f?.key ?? '' })
+  expect(await currentShow(files)).toEqual(['findings'])
+  await files.unmount()
+  // The Quorum pane draws none of the five hotkeys.
+  const quorum = await $.ui.mount(ON_TERMINAL)
+  expect((await quorum.findAll({ type: 'Button' })).filter(b => ['a', 'f', 'h', 'u', 'n'].includes(String(b.props.hotkey)))).toEqual([])
+  await quorum.unmount()
+})
+
 test('a quorum-files command refreshes the dashboard', async ($, on) => {
   const files = { ...inRounds([], { status: 'BUILDING', extra: builtSteps(1) }), [PLAN]: planMd(1), [LIST]: filesTsv([fileRow('A', '-', '-', 'src/a.ts', '1')]) }
   world(on, files)
@@ -4464,6 +4692,7 @@ test('a file row reads progress, git letter, name, line counts, step, and marks,
 
   // In review, a finding on a.ts adds its marks after the step, and the folder rolls it up.
   await reload($, files, { ...task({ extra: builtSteps(1, 2) }, [survivorsMd(impAt('src/a.ts:3'))]), [PLAN]: planMd(2) })
+  await pressShow($, 'all') // Review starts on findings; the folder rolls up every file
   pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await rowOf(pane, `${TREE}src/a.ts`)).toMatch(/^✓ M {5}a\.ts +\+86 −3 s1 {6}✗1$/)
   expect(await rowOf(pane, `${TREE}src/a.ts:3#0`)).toMatch(/✗ :3 Unescaped CSV fields$/)
@@ -4508,6 +4737,7 @@ test('the line-count, step, and mark columns keep their minimum widths and line 
   const files: Record<string, string> = { ...inRounds([survivorsMd(nitAt('src/b.ts:1'))]), [LIST]: filesTsv([fileRow('M', '1', '0', `src/${long}`), fileRow('M', '1', '0', 'src/b.ts')]) }
   world(on, files)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await pressShow($, 'all') // Review starts on findings; these checks read the whole tree
   let pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await rowOf(pane, `${TREE}src/${long}`)).toMatch(/^M {5}l+…l+\.ts {6}\+1 {11}$/)
   expect(await rowOf(pane, `${TREE}src/b.ts`)).toMatch(/^M {5}b\.ts +\+1 {9}n1$/)
@@ -4586,6 +4816,7 @@ test('during review the tree joins the recorded change with the findings of the 
   const files: Record<string, string> = task([kept])
   world(on, files)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await pressShow($, 'all') // Review starts on findings; these checks read the whole tree
   let pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await pane.find({ type: 'Text', text: /^the verifier kept these in round 1$/ })).toBeDefined()
   // The finding on a recorded file sits under its row; the one on a file the list doesn't hold still shows.
@@ -4632,6 +4863,7 @@ test('past 15 files clean folders start folded and folders with problems stay op
   const files: Record<string, string> = task(12)
   world(on, files, '/repo', mtimes)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await pressShow($, 'all') // Review starts on findings; these checks read the whole tree
   let pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await leads(pane)).toEqual(['▾', '▾', '▾', '▾'])
   expect(await pane.find({ type: 'Box', key: 'export-csv:tree-big' })).toBeUndefined()
@@ -4720,6 +4952,7 @@ test('the dashboard reads files.tsv from .tasks only, and a missing or malformed
     return { value: { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await pressShow($, 'all') // Review starts on findings; these checks read the whole tree
   let pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await rowOf(pane, `${TREE}src/b.ts`)).toMatch(/^✓ A {5}b\.ts +\+5 s1 {8}$/)
   expect(await rowOf(pane, `${TREE}src/a.ts`)).toMatch(/^✓ M /)
@@ -5045,6 +5278,7 @@ test('a fixed or dropped security finding keeps its word muted and adds no !', a
   const files = inRounds([survivorsMd(impAt('app/report.py:42'), secAt('app/report.py:44', 'CSV formula injection')), survivorsMd(impAt('app/report.py:42'))])
   world(on, files)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await pressShow($, 'all') // Review starts on findings; these checks read the whole tree
   let pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await rowOf(pane, `${TREE}app/report.py:44#0`)).toMatch(/✓ :44 security round 1 → fixed by round/)
   const fixed = (await partsAt(pane, `${TREE}app/report.py:44#0`)).find(p => p.text === 'security ')
@@ -5199,6 +5433,7 @@ test('file rows and the files row are labelled in words and the key names the le
   const files: Record<string, string> = task()
   world(on, files)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await pressShow($, 'all') // Review starts on findings; these checks read the whole tree
   const label = async (pane: Drawn, key: string) => (await pane.find({ type: 'Button', key }))?.props.label as string | undefined
   let pane = await $.ui.mount(filesOf(ON_TERMINAL))
   const a = await label(pane, `${TREE}src/a.ts`) ?? ''
@@ -5226,6 +5461,7 @@ test('every file row and the files row is a button a key press reaches', async (
   const files: Record<string, string> = task()
   world(on, files)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await pressShow($, 'all') // Review starts on findings; these checks read the whole tree
   const reach = async (pane: Drawn & { press: (q: { key: string }) => Promise<unknown> }, key: string) => {
     const before = await pane.find({ type: 'Button', key })
     expect(typeof before?.props.label).toBe('string')
@@ -5502,7 +5738,7 @@ test('from review on the steps fold to one row that a press opens', async ($, on
   expect(fold).toBeGreaterThan(all.findIndex(x => /Verifier vote/.test(x)))
   expect(await hintOf(pane)).toBe('')
   const tree = await lookFiles($, async p => ({ keys: await buttonKeys(p), treeKeys: await treeKeys(p), all: await textsUnderKeys(p) }))
-  expect(tree.keys[0]).toBe(tree.treeKeys[0])
+  expect(tree.keys.find(k => !k.startsWith('files-show:'))).toBe(tree.treeKeys[0])
   expect(tree.all[0]).toBe('the verifier kept these in round 1')
 
   // A press opens the list: the hint, then each step with its built mark.
@@ -5980,6 +6216,7 @@ test('the edited file flashes for 2.5 s then keeps its dot until another file is
   expect(await lookFiles($, dotted)).toEqual([])
   expect(await lookFiles($, words)).toBe(false)
   await reload($, files, { ...inRounds([survivorsMd(nitAt('app/a.ts:1'))], { extra: builtSteps(1) }), [PLAN]: EDIT_PLAN, [LIST]: filesTsv(EDIT_FILES) })
+  await pressShow($, 'all') // Review starts on findings, which leaves out b.ts
   expect(await lookFiles($, async p => rowOf(p, `${TREE}app/b.ts`))).toBeDefined()
   expect(await lookFiles($, dotted)).toEqual([])
   expect(await lookFiles($, words)).toBe(false)
@@ -6064,6 +6301,7 @@ test('in review an edited planned file shows the dot and editing even though its
   const counted = STEPS_FILES.map(r => r.replace('\t-\t-\t', '\t1\t0\t'))
   world(on, { ...inRounds([survivorsMd(nitAt('app/report.py:1'))]), [PLAN]: STEPS_PLAN, [LIST]: filesTsv(counted), '.tasks/export-csv/proof-build.md': PROOF })
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await pressShow($, 'all') // Review starts on findings; these checks read the whole tree
   expect(await lookFiles($, async p => rowOf(p, `${TREE}README.md`))).toMatch(/^✓/)
   await edit($, '/repo/README.md')
   expect(await lookFiles($, dotted)).toEqual(['README.md'])
@@ -6624,7 +6862,16 @@ async function filesDrawn($: Engine, columns = 50): Promise<DrawnRow[]> {
   const pane = await $.ui.mount(filesAt(columns))
   const rows = await drawnRows(pane)
   await pane.unmount()
-  return rows.filter((r, i) => !(r.key ?? '').startsWith('tab-keys') && !(i > 0 && r.type === 'Text' && (rows[i - 1]!.key ?? '').startsWith('tab-keys-')))
+  // The show filter line (files-filters-diff) is left out too, from each `:show-N` Box to the next keyed row that isn't
+  // one of its Buttons, and its text taken out of the Boxes that hold it: its own tests check it.
+  const isLine = (r: DrawnRow) => /:show-\d+$/.test(r.key ?? '')
+  let inLine = false
+  const kept = rows.filter(r => {
+    if (isLine(r)) inLine = true
+    else if (r.type !== 'Text' && !(r.key ?? '').startsWith('files-show:')) inLine = false
+    return !inLine
+  }).map(r => (r.type === 'Box' ? { ...r, text: rows.filter(isLine).reduce((t, line) => t.replace(line.text, ''), r.text) } : r))
+  return kept.filter((r, i) => !(r.key ?? '').startsWith('tab-keys') && !(i > 0 && r.type === 'Text' && (kept[i - 1]!.key ?? '').startsWith('tab-keys-')))
 }
 // The change the Review stage's task recorded: three files over the plan's three steps.
 const STAGE_CHANGE = [fileRow('M', '5', '1', 'app/report.py', '1'), fileRow('A', '9', '0', 'app/util.py', '2'), fileRow('M', '2', '0', 'README.md', '2,3')]
@@ -6652,6 +6899,8 @@ test('the Files tab draws the tree the Quorum tab drew', async ($, on) => {
   expect(await filesDrawn($)).toEqual(STAGE_TREES.plan)
   // Review round 2, its vote not in: round 1's tree over the change.
   await at({ ...inRounds([survivorsMd(impAt('app/report.py:42'), nitAt('app/report.py:7')), null], { extra: builtSteps(1, 2, 3) }), [PLAN]: STEPS_PLAN, [LIST]: filesTsv(STAGE_CHANGE) })
+  // Review starts on findings; the recording drew every file.
+  await press(filesAt(), 'files-show:all')
   expect(await filesDrawn($)).toEqual(STAGE_TREES.review)
   // Blind test: the folded Files row.
   await at(atHandoff({ status: 'BLIND-TEST' }))

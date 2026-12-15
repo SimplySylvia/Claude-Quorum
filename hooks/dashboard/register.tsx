@@ -18,7 +18,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, Timer, TurnStepResult } from 'claude-code'
 
-import type { Blind, ChangedFile, Check, FileList, Findings, FindingsView, MapReview, MapTask, MapTaskRun, MapTicket, MapView, Now, OtherTask, PlanNote, PlanView, PullRequest, QuorumAgent, Review, Reviewer, Round, RoundKept, RunMarker, Section, SkillRecord, Snapshot, Stage } from '../../types'
+import type { Blind, ChangedFile, Check, FileList, Findings, FindingsView, ShowFilter, MapReview, MapTask, MapTaskRun, MapTicket, MapView, Now, OtherTask, PlanNote, PlanView, PullRequest, QuorumAgent, Review, Reviewer, Round, RoundKept, RunMarker, Section, SkillRecord, Snapshot, Stage } from '../../types'
 import {
   GLYPH, ROLE_LABEL, STAGES, branchFromHead, isStaleProof, packedRef, checksNoteFromLog, isPrStage, isReportedPass, parsePr, prDetail, prFromUrl, prNext, count, countFindings, countRequirements, evalRows, expectedProof, isHookActive, joinChecks, parseSpec, requirementState, list, nextStep, parseBlind,
   parseFrontmatter, parseProof, reviewer, roleOf, roundReviewers, withRunning, scalar, slugFromHead, spendOf, modelMismatches, choiceLabel, isFinished, countPlanSteps, parsePlanSteps, stageFor, tokenCount,
@@ -26,7 +26,7 @@ import {
   sessionsNote, railMarks, railOf, currentStage, FAILING_NEXT, causeOf, escalatedToast, stopHookNote,
 } from './task'
 import type { RailFiles } from './task'
-import { awaitingFrom, awaitingOf, cellWidth, changeHeader, cutAround, cutEnd, confidenceRow, footprint, glue, iconsOn, isBigTree, isEditShown, markText, markWords, roundKept, runEnds, slashes, stepFindings, stepRows, trackFindings, treeHeader, treeRows, wrap } from './tree'
+import { SHOW_EMPTY, SHOW_FILTERS, awaitingFrom, awaitingOf, cellWidth, changeHeader, cutAround, cutEnd, confidenceRow, footprint, glue, iconsOn, isBigTree, isEditShown, markText, markWords, roundKept, runEnds, showDefault, showLines, showOf, slashes, stepFindings, stepRows, trackFindings, treeHeader, treeRows, wrap } from './tree'
 import type { StepLine, TreeChange, TreeEdit, TreePart } from './tree'
 import { isClosed, isFrontier, isHandoffOf, isMapSlug, isSessionId, joinGists, mapPhase, mapStepper, mapWaits, mergedCount, nextStates, nowTicket, parseMapMd, parseTaskStates, parseTasksMd, parseTicket, readyTasks, statesOf, taskDots, taskRow, taskState, ticketOrder, ticketRow, ticketSummary, wrapWhole } from './map'
 import { BUTTON_FRAME, endedText, fitRun, gateNow, parseRunMarker, runCardRows, runForms, runToast, runView, stoppedAt, stoppedText, stripControls, waitingText, withSlug } from './run'
@@ -77,6 +77,9 @@ const run = atom({ plugin: 'quorum', key: 'run' } as const, null, { shape: 'run-
 // refresh that doesn't list it placed clears it; and `notes`, the task's plan-notes.md while it is PLANNING, else [].
 // Its own tag, so the task atom's stays.
 const planTab = atom({ plugin: 'quorum', key: 'plantab' } as const, null, { shape: 'plantab-5' })
+// The Files tab's show filter the person pressed (FilesShow): it holds for the task and rail stage it was pressed in,
+// so it outlives a reload and lapses at a stage change; null before any press. A session start leaves it.
+const filesShow = atom({ plugin: 'quorum', key: 'filesshow' } as const, null, { shape: 'filesshow-1' })
 // The set's tabs the person closed by hand, by pane id: a close of the pane that reached its `ui.close` hook (the
 // person's or another plugin's, not the dashboard's own, which `next.origin` names). An unasked open skips them, and
 // opens nothing while Quorum is among them; /quorum-dashboard and the Dashboard button forget the ones they reopen
@@ -2306,6 +2309,7 @@ export const register: Register = (on, options) => {
     // A running reviewer that hasn't replied yet is in its round's roster (nowWith, reviewWith).
     const running = runningRoles(crew)
     const folds = await read($, sections)
+    const stored = await read($, filesShow)
     const m = await read($, map)
     const ms = await read($, mapStates)
     const tab = await read($, planTab)
@@ -2333,20 +2337,48 @@ export const register: Register = (on, options) => {
       <Text key={`${key}:${i}`} color={p.color} dimColor={p.dim} bold={p.bold}>{p.text}</Text>
     ))
     // With a recorded `change`, the tree holds its files too, and `header` (the Plan or Build one) replaces the
-    // findings header. Past 15 files a line says the clean folders start folded.
+    // findings header. Past 15 files a line says the clean folders start folded (under `show all` only).
     // `selected`: the plan step whose files are highlighted, their folders held open. `edit`: the file being edited.
-    const findingsTree = (id: string, view: FindingsView | null, isHigh: boolean, width: number, change: TreeChange | null = null, header?: string, selected: number | null = null, edit: TreeEdit | null = null) => {
+    // `show` (the Files pane only): the filter in force and what a filter Button's press does. With it, a filter line
+    // follows the key, the rows are the filter's, and a filter that keeps no row says so in their place.
+    const findingsTree = (id: string, view: FindingsView | null, isHigh: boolean, width: number, change: TreeChange | null = null, header?: string, selected: number | null = null, edit: TreeEdit | null = null, show: { filter: ShowFilter; onShow: (f: ShowFilter) => void } | null = null) => {
       const head = treeHeader(view, width, change, edit)
       if (!head) return null
       const title = header ?? head.header
+      const filter = show?.filter ?? 'all'
+      const rows = treeRows(view, { scope: id, width, icons: iconsOn(fileIcons, e.surface), isHigh, folds, change, selected, edit, show: filter })
+      const isEmpty = filter !== 'all' && rows.length === 0
+      // The current filter's result, for its Button's label: how many files it shows, or the empty line's words.
+      const result = filter === 'all' || !isEmpty ? `${plural(rows.filter(r => r.kind === 'file').length, 'file')} shown` : SHOW_EMPTY[filter].replace(/^N/, 'n')
+      const filterLine = show ? showLines(filter, width).map((items, i) => (
+        <Box key={`${id}:show-${i}`} flexDirection="row">
+          <Text dimColor>{i === 0 ? 'show ' : '     '}</Text>
+          {items.flatMap((item, j) => {
+            const f = SHOW_FILTERS.find(x => x.filter === item.filter)
+            const isCurrent = item.filter === filter
+            const label = `show ${f?.word ?? item.filter}: ${f?.what ?? ''}${isCurrent ? `, current, ${result}` : ''}`
+            return [
+              ...(j > 0 ? [<Text key={`${id}:show-${i}-gap-${j}`}>  </Text>] : []),
+              <Button key={`files-show:${item.filter}`} plain hotkey={item.hotkey} dimColor={!isCurrent} label={label} onPress={() => show.onShow(item.filter)}>
+                <Text>{item.text}</Text>
+              </Button>,
+            ]
+          })}
+        </Box>
+      )) : []
       return (
         <Box key={`${id}:tree`} flexDirection="column">
           {title ? <Box key={`${id}:tree-header`}><Text dimColor wrap="truncate-end">{title}</Text></Box> : null}
-          {isBigTree(view, change) ? <Box key={`${id}:tree-big`}><Text dimColor wrap="truncate-end">clean folders folded (15+ files)</Text></Box> : null}
+          {filter === 'all' && isBigTree(view, change) ? <Box key={`${id}:tree-big`}><Text dimColor wrap="truncate-end">clean folders folded (15+ files)</Text></Box> : null}
           {head.key.map((parts, i) => (
             <Box key={`${id}:tree-key-${i}`}><Text wrap="truncate-end">{partsOf(`${id}:tree-key-${i}`, parts)}</Text></Box>
           ))}
-          {treeRows(view, { scope: id, width, icons: iconsOn(fileIcons, e.surface), isHigh, folds, change, selected, edit }).flatMap(row => {
+          {filterLine}
+          {isEmpty ? [
+            ...wrapWhole(SHOW_EMPTY[filter], width, width).map((l, i) => <Box key={`${id}:show-empty-${i}`}><Text>{l}</Text></Box>),
+            ...wrapWhole('press a to show all', width, width).map((l, i) => <Box key={`${id}:show-hint-${i}`}><Text dimColor>{l}</Text></Box>),
+          ] : null}
+          {rows.flatMap(row => {
             // A finding dropped on dispute is drawn dim throughout.
             const isDim = row.kind === 'finding' && row.parts.every(p => p.dim)
             const confidence = row.kind === 'finding' && row.isOpen ? confidenceRow(row, width) : []
@@ -2923,6 +2955,15 @@ export const register: Register = (on, options) => {
     }
     const known = prOf(t, await read($, pr))
     const { stages: rail, label: railLabel, isFailing } = railFor(t, known, crew.some(a => a.endedAt === null))
+    // The Files pane's show filter for a tree over `view`: the one pressed for this task in the rail's current stage,
+    // else the stage's default. A press stores it and moves the focus to its Button. The Quorum pane draws none.
+    const stageName = currentStage(rail)?.name ?? ''
+    const showFor = (view: FindingsView | null) => (pane === 'files' ? {
+      filter: showOf(stored, t.slug, stageName, showDefault(t.status, view)),
+      onShow: (filter: ShowFilter) => void update($, filesShow, () => ({ slug: t.slug, stage: stageName, filter }))
+        .then(() => $.ui.focus({ requestId: FILES_PANE, key: `files-show:${filter}` }))
+        .catch(() => undefined),
+    } : null)
     const n = nowWith(t.now, running)
     const spec = t.spec
     // The recorded change as the tree joins it: `rows` of it, against the plan's steps. Null without a list.
@@ -2950,7 +2991,7 @@ export const register: Register = (on, options) => {
     const shownEdit: TreeEdit | null = edit && edit.slug === t.slug && EDIT_STATUSES.includes(t.status) && codeChange && isEditShown(edit.path, codeChange, t.status === 'BUILDING', beingBuilt)
       ? { path: edit.path, isFlash: clockNow - edit.at < FLASH_MS }
       : null
-    const codeTree = (view: FindingsView | null) => findingsTree(t.slug, view, t.risk === 'HIGH', treeWidth, codeChange, view ? undefined : buildHeader, selectedStep, shownEdit)
+    const codeTree = (view: FindingsView | null) => findingsTree(t.slug, view, t.risk === 'HIGH', treeWidth, codeChange, view ? undefined : buildHeader, selectedStep, shownEdit, showFor(view))
     // The footprint: the change's files, lines, and latest verdict, once the build has a base. Each item is its own
     // Text after a ` · `, so a wrapped line breaks only between items.
     const fp = footprintOf(t)
@@ -3101,7 +3142,7 @@ export const register: Register = (on, options) => {
     const stageTree = () => {
       if ((n.kind === 'plan' || n.kind === 'review') && n.round > 0) {
         return n.kind === 'plan'
-          ? findingsTree(t.slug, n.tree, t.risk === 'HIGH', treeWidth, planChange, planChange ? changeHeader('plan', planChange, t.planSteps) : undefined, selectedStep)
+          ? findingsTree(t.slug, n.tree, t.risk === 'HIGH', treeWidth, planChange, planChange ? changeHeader('plan', planChange, t.planSteps) : undefined, selectedStep, null, showFor(n.tree))
           : filesRow ?? codeTree(n.tree)
       }
       if (n.kind === 'build') return codeTree(null)
