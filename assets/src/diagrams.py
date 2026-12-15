@@ -184,8 +184,8 @@ def draw_map(theme):
     t = band("review", "4–5", "Review loop", "/quorum:review-loop", 252,
              ["up to 3 rounds,", "new lines only each round"])
     reviewers = [("code-reviewer: logic", "always"), ("code-reviewer: architecture", "MEDIUM/HIGH"),
-                 ("pattern-auditor", "MEDIUM/HIGH"), ("docs-auditor", "MEDIUM/HIGH, or docs change"),
-                 ("code-reviewer: tests", "code or tests"), ("a11y-auditor: diff", "UI change")]
+                 ("docs-auditor", "docs change"), ("code-reviewer: tests", "code or tests"),
+                 ("a11y-auditor: diff", "UI change")]
     cw = max(chip_w(*r) for r in reviewers)
     gx, gy, gw = CONTENT, t + 12, 2 * cw + 36
     group(gx, gy, gw, 228, "reviewers in parallel, checking the code against the plan")
@@ -336,8 +336,8 @@ LAYERS = [
     ("Spec review", [("yes", "2 spec reviewers"), ("yes", "2 spec reviewers"), ("yes", "2 spec reviewers")]),
     ("Plan review", [("some", "1 reviewer, +1 per tests/UI/docs"), ("yes", "4–6 reviewers + voter"),
                      ("yes", "5–7, with security")]),
-    ("Code review", [("some", "1 reviewer, +1 per tests/UI/docs change"), ("yes", "4–6 reviewers + voter"),
-                     ("yes", "4–6 reviewers + voter")]),
+    ("Code review", [("some", "1 reviewer, +1 per tests/UI/docs change"), ("yes", "3–5 reviewers + voter"),
+                     ("yes", "3–5 reviewers + voter")]),
     ("Security pass", [("no", "none"), ("some", "if security_on_medium"), ("yes", "every finding blocks")]),
     ("Blind test", [("no", "none"), ("yes", "+ live a11y, friction triage"), ("yes", "+ live a11y, friction triage")]),
     ("Human review", [("no", "not needed if green"), ("some", "focused review"), ("yes", "architectural sign-off")]),
@@ -432,8 +432,8 @@ def draw_loop(theme):
     gh = 150
     s.rect(bx - 30, y, bw + 60, gh, "band", dash="4 3")
     s.text(bx - 18, y + 18, "reviewers in parallel, each with a fresh context", size=TAG, color="muted")
-    chips = [("logic", "always"), ("architecture", "MEDIUM/HIGH"), ("patterns", "MEDIUM/HIGH"),
-             ("docs", "MEDIUM/HIGH, or docs"), ("tests", "code or tests"), ("a11y", "UI change")]
+    chips = [("logic", "always"), ("architecture", "MEDIUM/HIGH"), ("docs", "docs change"),
+             ("tests", "code or tests"), ("a11y", "UI change")]
     colw = (bw + 36) / 3
     for i, (label, tag) in enumerate(chips):
         ccx = bx - 18 + colw * (i % 3) + colw / 2

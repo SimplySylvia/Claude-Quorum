@@ -106,14 +106,13 @@ placeholders for `/quorum:init-pipeline` to fill in). Call this `<RULES>` below.
    |---|---|---|---|
    | `quorum:code-reviewer` | **Logic & Edge-Case Hunter** | always | `logic.md` |
    | `quorum:code-reviewer` | **Architecture, Security & Drift Hunter** | MEDIUM, HIGH | `architecture.md` |
-   | `quorum:pattern-auditor` | (none) | MEDIUM, HIGH | `patterns.md` |
-   | `quorum:docs-auditor` | (none) | MEDIUM, HIGH, or any tier when the range changes docs | `docs.md` |
+   | `quorum:docs-auditor` | (none) | any tier when the range changes a docs path (defined in the Test Adequacy Hunter row below) | `docs.md` |
    | `quorum:code-reviewer` | **Test Adequacy Hunter** | MEDIUM, HIGH: the range changes a test path (paths with `test`, `spec`, `__tests__`, `e2e`, `cypress`), or any path that is not a docs path; LOW: the range changes a test path; never on the fast path. A docs path is a root `.md` file, or anything under the root's `changelog.d/`, `guides/` or `docs/` | `tests.md` |
    | `quorum:a11y-auditor` | mode **diff** | the range changes UI (markup, components, styles: for example `.tsx`, `.jsx`, `.vue`, `.svelte`, `.html`, `.css`) | `a11y.md` |
    | `quorum:security-reviewer` | (none) | HIGH, or MEDIUM with `${user_config.security_on_medium}` `true` | `security.md` |
 
    Each gets only this, and its `Report file:` line from step 2 (fill in the values; leave out the persona line for
-   the auditors and the security reviewer, and use "Mode: diff" for the a11y auditor):
+   the docs auditor and the security reviewer, and use "Mode: diff" for the a11y auditor):
 
    > Standalone review. Persona: <persona>. Review the diff range `<range>` (`git diff <range>`) in this repo.
    > There's no task spec or plan: the change's intent is in `.tasks/<id>/intent.md`. Read `<RULES>` and follow it,

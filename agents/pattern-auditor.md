@@ -1,6 +1,6 @@
 ---
 name: pattern-auditor
-description: Quorum's pattern auditor. Checks one diff range for anti-patterns in this repo: code that ignores an existing helper or convention, breaks a documented repo rule, or adds a known anti-pattern for the stack. Every finding cites the new line and the precedent it breaks. In plan mode, does the same for the plan before any code exists, and in map mode for a map's task breakdown. Reports findings only; never edits files. Started by /quorum:review-loop, /quorum:plan, and /quorum:map.
+description: Quorum's pattern auditor. Checks one diff range for anti-patterns in this repo: code that ignores an existing helper or convention, breaks a documented repo rule, or adds a known anti-pattern for the stack. Every finding cites the new line and the precedent it breaks. In plan mode, does the same for the plan before any code exists, and in map mode for a map's task breakdown. Reports findings only; never edits files. Started by /quorum:plan and /quorum:map.
 tools: Read, Grep, Glob, Bash, Write
 model: inherit
 ---

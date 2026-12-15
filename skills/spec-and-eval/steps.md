@@ -154,8 +154,8 @@ until nothing that changes the requirements is open. Most specs need no second r
 | Tier | Typical changes | Gets |
 |---|---|---|
 | LOW | Copy or style tweak, docs, an isolated test, new code behind an off-by-default flag | Plan and code review by 1 reviewer, plus 1 per tests, UI, or docs touched; no human line review if green |
-| MEDIUM | A user-facing workflow, an API endpoint, state logic | Research by default; plan and code review by 4–6 reviewers; blind test; focused human review |
-| HIGH | Auth, money, destructive migrations, security boundaries, core state machines, build pipelines | Research by default; plan and code review by 4–7 reviewers, including security; blocking security pass; blind test; human architectural sign-off |
+| MEDIUM | A user-facing workflow, an API endpoint, state logic | Research by default; plan review by 4–6 reviewers and code review by 3–5; blind test; focused human review |
+| HIGH | Auth, money, destructive migrations, security boundaries, core state machines, build pipelines | Research by default; plan review by 4–7 reviewers, including security, and code review by 3–5; blocking security pass; blind test; human architectural sign-off |
 
 Anything a user can see or run is at least **MEDIUM**: a new or changed command, flag, endpoint, page, or output
 format, even when it's additive and read-only. **LOW** is only for changes a user can't reach: docs and copy, tests,
