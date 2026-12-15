@@ -99,10 +99,11 @@ Let N = `quorum-state get round` + 1. Stop the loop if N > max_rounds (see step 
    the docs auditor), never your own notes or the builder's report:
 
    > Persona: <persona, or "Mode: diff" for the a11y auditor>. Task: `<slug>`. Review the diff range `<RANGE>`
-   > (`git diff <RANGE>`) in this repo. Read `REVIEW.md`, `CLAUDE.md`, `.tasks/<slug>/rd.md` and
-   > `.tasks/<slug>/eval.md`. For the plan, run `quorum-plan --task <slug> steps-in-range <RANGE>`: the steps whose
-   > files this range touches. Read `.tasks/<slug>/plan.md` itself when that prints nothing, or when the range
-   > changes a file those steps don't name. Check the change against the plan. This is round
+   > (`git diff <RANGE>`) in this repo. Read `REVIEW.md` and `CLAUDE.md`. For the spec and the checks, run
+   > `quorum-review-brief --task <slug> <RANGE>`; for the plan, `quorum-plan --task <slug> steps-in-range <RANGE>`.
+   > Both keep only what this range touches: read `.tasks/<slug>/rd.md`, `.tasks/<slug>/eval.md` or
+   > `.tasks/<slug>/plan.md` themselves when a brief leaves out something you need, or when the range changes a
+   > file no printed step names. Check the change against the plan. This is round
    > <N> <for N > 1: "; earlier rounds already reviewed the rest of the branch, so review only these lines and
    > their immediate callers">. Apply the shared test rule, `<plugin root>/skills/pipeline-laws/tests.md`. Apply
    > the shared writing rule, `<plugin root>/skills/pipeline-laws/writing.md`.

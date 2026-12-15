@@ -929,6 +929,7 @@ These are in `bin/`, on the Bash PATH while the plugin is enabled. From a termin
 | `quorum-render-verify` | Prints a repo's `verify-completion.sh` |
 | `quorum-report-check` | [Checks a saved report](#report-check) for its kind |
 | `quorum-research-check` | Checks research claims |
+| `quorum-review-brief` | The part of `rd.md` and `eval.md` a diff range's reviewer needs |
 | `quorum-reviews` | Tidies up unfinished `/quorum:review` runs |
 | `quorum-run` | Marks a `/quorum:run` session, for the run guard |
 | `quorum-secrets` | Finds secrets before they're read or committed |
@@ -1126,7 +1127,7 @@ Each ticket criterion is settled and confirmed at the spec stage, so the plan ch
 | `agents/` | The 15 [agents](#agents) |
 | `hooks/` | `hooks.json`; `session-laws.sh`, `block-source-read.sh`, `protect-checks.sh`, `map-guard.sh`, `run-guard.sh`, `secret-guard.sh`, `stop-verify.sh`, `save-report.sh`, `report-scope.sh`, `record-pr.sh`, `save-usage.sh`, `usage-scan.sh`, `session-end.sh`, `task-context.sh`, `shell-words.sh`; and `dashboard/`, the dashboard's hooks module. What the guards do: [Guardrails](guardrails.md) |
 | `types/` | The type contract for the values the dashboard keeps in the session |
-| `bin/` | 27 [helpers](#helpers), on the Bash PATH while the plugin is enabled |
+| `bin/` | 28 [helpers](#helpers), on the Bash PATH while the plugin is enabled |
 | `libexec/` | Git support for `quorum-git` and the helpers |
 | `guides/` | The guides the README links to |
 | `tests/` | bats tests for every hook and helper, `claude plugin test` tests for the dashboard, fixture repos per stack, and `e2e/sales-app`, a small runnable app for live end-to-end runs |
