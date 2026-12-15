@@ -389,36 +389,24 @@ The status alone means the run stops there, and the run's-end message follows.
 - **Big changes:** under `show all` only, past 15 files, a folder with no open or `↻` finding and no unplanned file
   starts folded, and the header adds `clean folders folded (15+ files)`. A folder holding the edited file or the
   selected step's files stays open. Any other filter draws every shown file's folders open.
-- **Filters:** the Files tab's filter line, `show all  findings  changed  unplanned  not yet`, sets which files the
-  tree shows: `a` every file, `f` files with a finding that isn't dropped, `h` files with changed lines, `u` files no
-  plan step names, `n` files not changed yet. Press the key with the Files tab focused, or Tab to the filter and press
-  Enter. Each filter's label says what it shows; the current one's adds `current` and how many files it shows.
-- **The Review default:** in Review, while a finding isn't dropped, the tree starts on `show findings`; otherwise on
-  `show all`. A pressed filter holds for its task and stage, through a reload, and lapses when the stage changes.
-- **An empty filter** reads `No file has findings`, `No file has changed`, `No file is unplanned` or
-  `No file is waiting to change`, with `press a to show all` under it.
+- **Filters:** the Files tab's filter line, `show all  findings  changed  unplanned  not yet`, sets which files the tree shows: `a` every file, `f` files with a finding that isn't dropped, `h` files with changed lines, `u` files no plan step names, `n` files not changed yet. In Review, while a finding isn't dropped, the tree starts on `show findings`; otherwise on `show all`. A filter that shows no file reads `No file has findings`, `No file has changed`, `No file is unplanned` or `No file is waiting to change`, with `press a to show all` under it.
+  Press the key with the Files tab focused, or Tab to the filter and press Enter. Each filter's label says what it
+  shows; the current one's adds `current` and how many files it shows. A pressed filter holds for its task and stage,
+  through a reload, and lapses when the stage changes.
 - **Folder rollups:** with a recorded list, a folder's Lines column reads `(+N −M · K open)`: the lines its files add
   and remove, and its open findings, a zero part left out. In a narrow pane it drops `· K open`, then the whole rollup.
   A tree with no recorded list keeps `N files`.
 - **A file's diff** (terminal only): press a file that has line counts, once the list records a base, to open its
   diff under its findings; press again to close it. It draws whole hunks to 20 lines, and **Show all** to 400. One
   diff runs at a time, for 10 s at most; the last 20 diffs shown stay cached. The lines a diff can read:
-  - `loading diff…` while git runs.
-  - `press to load the diff` after a reload, or once the cache dropped it. A press runs it.
-  - `no diff yet` for an unfolded file that can't show one, such as a file only planned.
-  - `binary file: no diff`, and `no changes against base`.
-  - `diff too long: K of T lines shown` past 400 lines.
-  - `diff failed: …` with git's first error line, or `diff failed: exit N` when git printed none. A press runs it
-    again.
-  - `diff timed out after 10 s`, and `diff failed: git could not start`.
+  - `loading diff…` while git runs. After a failed run: `diff failed: …` with git's first error line, `diff failed: exit N` when git printed none, `diff timed out after 10 s`, or `diff failed: git could not start`. Before a run: `press to load the diff` after a reload, or once the cache dropped it. A press on a failed or unloaded diff runs it.
+  - `binary file: no diff`, `no changes against base`, `diff too long: K of T lines shown` past 400 lines, and `no diff yet` for an unfolded file that can't show one, such as a file only planned.
   - `diff refused: the path isn't inside the repo`: the list's path, or a renamed file's old path, is empty, absolute,
     holds `..` or a control character, or names `.git`. It also shows for a file inside the repo whose path holds a
     `:`, a name that ends in a dot or a space, a folder named `git~N`, or an invisible format character
     (U+200C–U+200F, U+202A–U+202E, U+206A–U+206F, U+FEFF), since those can name `.git` on Windows or HFS+. git
     never runs for it.
-  - `diff refused: the path is ignored`: an added file git ignores, such as a `.env`.
-  - `changed since this diff · press to refresh`: HEAD or the file moved since the diff, and its last run took more
-    than 1 s, so the turn's end didn't run it again. A faster one runs again on its own.
+  - `diff refused: the path is ignored`: an added file git ignores, such as a `.env`. Under a drawn diff, `changed since this diff · press to refresh` means HEAD or the file moved since the diff, and its last run took more than 1 s, so the turn's end didn't run it again; a press runs it, and a faster one runs again on its own.
 - **Desktop, VS Code and mobile** get the filters and the rollups, and no diff: a press there folds or opens the file.
 - **`file_icons`** needs a [Nerd Font](https://www.nerdfonts.com/) (v3), and shows in the terminal only.
 - **The file being edited** is highlighted for a moment in Claude's accent colour. `● editing` moves to the next file

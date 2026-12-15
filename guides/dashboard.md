@@ -326,8 +326,8 @@ Set the `file_icons` [option](reference.md) to `nerd` for file icons.
 
 ### Filtering the tree
 
-Under the key, a filter line reads `show all  findings  changed  unplanned  not yet`, with the current filter in
-brackets. Press `a`, `f`, `h`, `u` or `n` with the Files tab focused, or Tab to a filter and press Enter:
+Under the key, a filter line reads `show all  findings  changed  unplanned  not yet`, keyed `a f h u n`, with the
+current filter in brackets. Press a key with the Files tab focused, or Tab to a filter and press Enter:
 
 | Filter | Key | Shows |
 |---|---|---|
@@ -343,21 +343,17 @@ as `No file has findings`, with `press a to show all` under it.
 
 ### A file's diff
 
-In the terminal, press a changed file to open its diff under its findings, and press it again to close it. A press
-on a diff that failed, reads `press to load the diff`, or reads the stale line below runs it again instead. The diff
-is git's, against the task's base, drawn with Claude Code's diff colours. It shows whole hunks up to 20 lines, then a
-**Show all** button that draws it to 400 lines; past that it ends with `diff too long: 396 of 600 lines shown`. While
-git runs, the file reads `loading diff…`. git runs for one file at a time, and stops after 10 seconds.
+In the terminal, press a changed file to open its diff under its findings, and press it again to close it. The diff
+is git's, against the task's base, drawn with Claude Code's diff colours. git runs for one file at a time.
+A press shows whole hunks up to 20 lines, then a **Show all** button that draws the diff to 400 lines; past that it
+ends with `diff too long: 396 of 600 lines shown`.
 
-A diff that can't draw says why in one line: `diff failed: …` with git's first error line, `diff timed out after
-10 s`, `diff refused: the path isn't inside the repo`, `diff refused: the path is ignored` (an added file git
-ignores, such as a `.env`), `binary file: no diff`, or `no changes against base`. A file that can't show a diff yet,
-such as one only planned, reads `no diff yet` when you open it.
+An open diff can also read one line: `loading diff…` while git runs; `diff failed: …` with git's first error line; `diff timed out after 10 s`, since git stops after 10 seconds; `diff refused: the path isn't inside the repo`; `diff refused: the path is ignored`, for an added file git ignores, such as a `.env`; `binary file: no diff`; `no changes against base`; `no diff yet`, for a file that can't show a diff yet, such as one only planned; `press to load the diff`, after a reload; or `changed since this diff · press to refresh`.
 
-At a turn's end, an open diff whose file or HEAD moved runs again on its own when its last run took at most a second.
-A slower one reads `changed since this diff · press to refresh`. After a reload an open diff reads
-`press to load the diff`. The desktop app, VS Code and mobile get the filters and rollups, and no diff: there a press
-folds or opens the file.
+A press on a diff that failed, reads `press to load the diff`, or reads `changed since this diff` runs it again. At a
+turn's end, an open diff whose file or HEAD moved runs again on its own when its last run took at most a second; a
+slower one reads `changed since this diff · press to refresh`. The desktop app, VS Code and mobile get the filters and
+rollups, and no diff: there a press folds or opens the file.
 
 ### The file being edited
 
