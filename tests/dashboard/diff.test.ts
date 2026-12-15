@@ -167,3 +167,25 @@ test("cutDiff keeps whole hunks and rewrites a cut first hunk's header", () => {
   }
   expect(cutFirst).toBeGreaterThan(0)
 })
+
+test("cutDiff keeps the drawn source within Code's 100000 characters", () => {
+  // Code draws 100000 characters of source in all, and a diff cut mid-hunk doesn't parse: a minified file's one long
+  // changed line is cut at its end, the hunk's header written out from what is kept.
+  const long = [hunkOf('@@ -1 +1 @@', [`-${'a'.repeat(300_000)}`, `+${'b'.repeat(300_000)}`])]
+  for (const limit of [20, 400]) {
+    const got = cutDiff(long, limit)
+    const source = got.lines.join('\n')
+    expect(source.length).toBeLessThanOrEqual(100_000)
+    expect(got.isCut).toBe(true)
+    expect(got.lines[0]).toBe(`@@ -1,1 +1,${got.lines.length - 2} @@`)
+    expect(got.lines[1]?.startsWith('-aaa')).toBe(true)
+    expect(got.lines.slice(1).every(l => l[0] === '-' || l[0] === '+')).toBe(true)
+  }
+  // Whole hunks stop where the next would pass the limit: two hunks of 60000 characters draw the first alone.
+  const two = [hunkOf('@@ -1,1 +1,1 @@', [`+${'x'.repeat(60_000)}`]), hunkOf('@@ -9,1 +9,1 @@', [`+${'y'.repeat(60_000)}`])]
+  expect(cutDiff(two, 400)).toEqual({ lines: [two[0]!.header, ...two[0]!.lines], isCut: true, shown: 2, total: 4 })
+  // A cut never splits a character in two.
+  const wide = cutDiff([hunkOf('@@ -1,1 +1,1 @@', [`+${'😀'.repeat(60_000)}`])], 20)
+  expect(wide.lines.join('\n').length).toBeLessThanOrEqual(100_000)
+  expect(/[\uD800-\uDBFF]$/.test(wide.lines[1] ?? '')).toBe(false)
+})

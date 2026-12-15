@@ -13,7 +13,7 @@ import {
 } from '../../hooks/dashboard/task'
 import type { RailFacts } from '../../hooks/dashboard/task'
 import {
-  awaitingFrom, awaitingOf, cellWidth, changeHeader, confidenceRow, cutChain, cutEnd, cutMiddle, disputeDrops, footprint, glue, iconsOn, isBigTree, markText, markWords, repoPath, roundKept, isEditShown, runEnds, splitLoc, stepFindings, stepRows, trackFindings, treeHeader, treeRows, wrap,
+  awaitingFrom, awaitingOf, cellWidth, changeHeader, confidenceRow, cutChain, cutEnd, cutMiddle, disputeDrops, footprint, glue, iconsOn, isBigTree, markText, markWords, repoPath, roundKept, isEditShown, runEnds, showOf, splitLoc, stepFindings, stepRows, trackFindings, treeHeader, treeRows, wrap,
 } from '../../hooks/dashboard/tree'
 import type { TreeChange, TreeRow } from '../../hooks/dashboard/tree'
 import {
@@ -4375,6 +4375,12 @@ test('a Files tab folder row rolls up its lines and open findings', () => {
   expect(rollupOf(rowOf(rows('unplanned'), 'src/'))).toBe('(+4 · 1 open)')
   expect(rowOf(rows('unplanned'), 'src/').label).toMatch(/^src\/ folder, 1 file, 4 lines added, 1 open finding,/)
 
+  // A dropped finding isn't open: util.ts's IMPORTANT dropped on dispute leaves src/ with export.ts's one.
+  const withDrop = trackFindings([roundKept(1, survivorsMd(impAt('src/report/export.ts:120', 'Empty report'), impAt('src/util.ts:3')), 'DROP [IMPORTANT] src/util.ts:3 — handled', null)], ['/repo'], 'round')
+  const dropRows = treeRows(withDrop, { scope: 's', width: 120, icons: false, isHigh: false, folds: {}, change, show: 'all' })
+  expect(rollupOf(rowOf(dropRows, 'src/'))).toBe('(+133 −4 · 1 open)')
+  expect(rowOf(dropRows, 'src/').label).toMatch(/^src\/ folder, 5 files, 133 lines added, 4 removed, 1 open finding,/)
+
   // Narrowing the pane drops `· K open` first, then the rollup, and never brings either back. A file row keeps its
   // line counts whenever a rollup draws.
   const seen: string[] = []
@@ -4556,6 +4562,15 @@ test('the Files tab starts on findings in Review and keeps a chosen filter until
   await pane.press({ key: 'export-csv:files' })
   expect(await currentShow(pane)).toEqual(['all'])
   await pane.unmount()
+
+  // The blind test sends it back to IN_REVIEW: the stage changed twice, so Review's default, not the old press.
+  await reload($, files, reviewRepo())
+  expect(await current()).toEqual(['findings'])
+
+  // A press holds for its own task only: another task, or another stage, gets the default.
+  expect(showOf({ slug: 'export-csv', stage: 'Review', filter: 'changed' }, 'export-csv', 'Review', 'findings')).toBe('changed')
+  expect(showOf({ slug: 'other-task', stage: 'Review', filter: 'changed' }, 'export-csv', 'Review', 'findings')).toBe('findings')
+  expect(showOf({ slug: 'export-csv', stage: 'Build', filter: 'changed' }, 'export-csv', 'Review', 'findings')).toBe('findings')
 })
 
 test('the Files tab keeps grouping by folder with no group switch', async ($, on) => {
@@ -4967,15 +4982,19 @@ test("the diff is drawn by one Code element under the file's findings", async ($
 })
 
 test('one diff run at a time, the latest press queued', async ($, on) => {
-  const list = [...Array.from({ length: 9 }, (_, i) => fileRow('M', '1', '0', `src/f${i + 1}.ts`)), fileRow('A', '3', '0', 'src/new.ts')]
+  const untracked = ['src/new.ts', 'src/new2.ts', 'src/new3.ts', 'src/new4.ts', 'src/new5.ts']
+  const list = [...Array.from({ length: 9 }, (_, i) => fileRow('M', '1', '0', `src/f${i + 1}.ts`)), ...untracked.map(p => fileRow('A', '3', '0', p))]
   const files: Record<string, string> = { ...inRounds([], { status: 'BUILDING', extra: builtSteps(1) }), [PLAN]: planMd(1), [LIST]: filesTsv(list) }
   const { seen, git, clock } = diffWorld(on, files)
   const answers: Record<string, GitAnswer> = { 'src/f1.ts': 'hold', 'src/f3.ts': 'hold' }
+  // The untracked files' check-ignore and --no-index answers, by path: exit 1 and a hunk unless set here.
+  const ignoreAnswers: Record<string, GitAnswer> = { 'src/new2.ts': { ...exited(128), stderr: 'fatal: x\n' }, 'src/new4.ts': new Error('spawn git ENOENT') }
+  const noIndexAnswers: Record<string, GitAnswer> = { 'src/new3.ts': exited(2), 'src/new5.ts': new Error('spawn git ENOENT') }
   git.answer = argv => {
     const path = argv.at(-1) ?? ''
-    if (argv[1] === 'check-ignore') return exited(1)
-    if (argv.includes('--no-index')) return exited(1, hunkAt(1, 2, 'untracked'))
-    if (path === 'src/new.ts') return exited(0, '')
+    if (argv[1] === 'check-ignore') return ignoreAnswers[path] ?? exited(1)
+    if (argv.includes('--no-index')) return noIndexAnswers[path] ?? exited(1, hunkAt(1, 2, 'untracked'))
+    if (untracked.includes(path)) return exited(0, '')
     return answers[path] ?? exited(0, hunkAt(1, 3, path))
   }
   const press = (n: number | string) => pressFiles($, `${TREE}${typeof n === 'number' ? `src/f${n}.ts` : n}`)
@@ -5009,6 +5028,17 @@ test('one diff run at a time, the latest press queued', async ($, on) => {
   expect((await d(5)).lines).toEqual(['diff failed: exit 2'])
   await press('src/new.ts')
   expect((await diffOf($, 'src/new.ts')).code).toEqual(['@@ -1,1 +1,1 @@\n untracked1.0'])
+  // A check-ignore that fails or doesn't start can't say the file isn't ignored: it reads failed, and no --no-index
+  // runs. A --no-index exit other than 0 or 1, or one that doesn't start, reads failed too.
+  const noIndexRuns = (p: string) => git.of(p).filter(r => r.argv.includes('--no-index'))
+  await press('src/new2.ts')
+  expect({ lines: (await diffOf($, 'src/new2.ts')).lines, noIndex: noIndexRuns('src/new2.ts') }).toEqual({ lines: ['diff failed: fatal: x'], noIndex: [] })
+  await press('src/new4.ts')
+  expect({ lines: (await diffOf($, 'src/new4.ts')).lines, noIndex: noIndexRuns('src/new4.ts') }).toEqual({ lines: ['diff failed: git could not start'], noIndex: [] })
+  await press('src/new3.ts')
+  expect({ lines: (await diffOf($, 'src/new3.ts')).lines, code: (await diffOf($, 'src/new3.ts')).code }).toEqual({ lines: ['diff failed: exit 2'], code: [] })
+  await press('src/new5.ts')
+  expect((await diffOf($, 'src/new5.ts')).lines).toEqual(['diff failed: git could not start'])
   // A run that rejects after 10 s timed out; one that rejects at once didn't start.
   answers['src/f6.ts'] = 'hold'
   await press(6)
@@ -5178,6 +5208,26 @@ test('a cached diff redraws without git and refreshes when HEAD or the file move
   await drain()
   expect((await diffOf($, 'src/w.ts')).lines).toEqual([])
   expect(runsOf('src/w.ts')).toBe(1)
+  // A cached diff that matches HEAD again: w is stale at C, and a press runs it there (1 500 ms again), so A's and C's
+  // diffs are both cached. HEAD back at A draws A's diff with no stale line and no run.
+  const codeAtA = (await diffOf($, 'src/w.ts')).code
+  moveHead()
+  await endTurn($)
+  await drain()
+  expect((await diffOf($, 'src/w.ts', filesAt(120))).lines).toEqual([STALE])
+  held.add('src/w.ts')
+  await press('src/w.ts')
+  clock.now += 1_500
+  held.delete('src/w.ts')
+  git.held.shift()?.release(exited(0, hunkAt(1, 3, 'w2')))
+  await drain()
+  expect(runsOf('src/w.ts')).toBe(2)
+  expect((await diffOf($, 'src/w.ts')).code).not.toEqual(codeAtA)
+  files[REF] = atA!
+  await endTurn($)
+  await drain()
+  expect(await diffOf($, 'src/w.ts', filesAt(120))).toMatchObject({ code: codeAtA, lines: [] })
+  expect(runsOf('src/w.ts')).toBe(2)
   await press('src/w.ts')
 
   // Overlapping refreshes: x and y are open with fast diffs, and v's press holds the one run. With x's stat held, a HEAD

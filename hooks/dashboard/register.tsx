@@ -1135,6 +1135,12 @@ async function refresh($: EngineInterface, maxRounds: number, forcePr = false, o
     }
     return { isStatusChange }
   })
+  // A Files tab filter press holds only while its task stays in the stage it was pressed in: once this read finds that
+  // task in another stage, the press is forgotten, so a later return to that stage starts on its default again.
+  if (after) {
+    const stage = currentStage(railFor(after, prOf(after, await read($, pr)), false).stages)?.name ?? ''
+    await update($, filesShow, s => (s && s.slug === after.slug && s.stage !== stage ? null : s))
+  }
   const found = await reviewsSnapshot($, tasksRoot, session, sessionRoot)
   await update($, reviews, () => found)
   const shown = await mapToShow($, tasksRoot, session, sessionRoot, after)
