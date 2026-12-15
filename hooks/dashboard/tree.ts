@@ -15,10 +15,15 @@ export { findingsInSpan, repoPath, slashes, splitLoc } from './plan-md.js'
 export type TreePart = { text: string; color?: string; dim?: boolean; bold?: boolean }
 
 // One pressable row of the tree. `more` holds an open finding's wrapped title past its first line, each line with
-// its hanging indent; `copy` is its `path:line`, or null without a location.
+// its hanging indent; `copy` is its `path:line`, or null without a location. `path`: a folder's or file's path ('' for
+// a finding); `file`: a file row's list row (null for a file the list doesn't hold, and for any other row); `indent`:
+// the column a file row's findings start at (0 for any other row).
 export type TreeRow = {
   key: string
   kind: 'folder' | 'file' | 'other' | 'finding'
+  path: string
+  file: ChangedFile | null
+  indent: number
   isOpen: boolean
   label: string
   parts: TreePart[]
@@ -735,10 +740,11 @@ export function treeRows(view: FindingsView | null, o: TreeOptions): TreeRow[] {
       ...(e.kind !== 'file' || hasFindings ? [stateWord(e.isOpen)] : []),
       ...(e.hold === 'editing' ? ['held open while editing'] : e.hold ? [`held open for step ${e.hold.step}`] : []),
     ].join(', ')
-    rows.push({ key: e.key, kind: e.kind, isOpen: e.isOpen, label, parts: fit([...left, { text: ' '.repeat(gap) }, ...right], o.width), more: [], copy: null, confidence: null })
+    // Findings sit two columns in from their file's name.
+    const at = e.kind === 'file' ? widthOf(cols) + cellWidth(lead) + (icon ? 3 : 0) + 2 : 0
+    rows.push({ key: e.key, kind: e.kind, path: e.path, file: e.kind === 'file' ? e.file : null, indent: at, isOpen: e.isOpen, label, parts: fit([...left, { text: ' '.repeat(gap) }, ...right], o.width), more: [], copy: null, confidence: null })
     if (e.kind === 'folder' || !e.isOpen) continue
 
-    // Findings sit two columns in from their file's name.
     const indent = ' '.repeat(widthOf(cols) + cellWidth(lead) + (icon ? 3 : 0) + 2)
     const seen = new Map<string, number>()
     for (const f of e.findings) {
@@ -765,6 +771,9 @@ export function treeRows(view: FindingsView | null, o: TreeOptions): TreeRow[] {
       rows.push({
         key,
         kind: 'finding',
+        path: '',
+        file: null,
+        indent: 0,
         isOpen,
         label: [`${TAG_WORD[f.tag]} ${loc ? `at ${loc}` : 'with no location'}: ${f.title}`, ...(f.security === null ? [] : [`security: ${f.security}`]), ...(status ? [status] : []), ...(awaits ? ['awaiting re-review'] : []), stateWord(isOpen)].join(', '),
         parts: fit([...prefix, ...word, body], o.width),

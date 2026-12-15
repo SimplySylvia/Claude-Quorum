@@ -5,9 +5,11 @@
 // the Map card of the map a task was started from, and, in a /quorum:map session, the map itself. During a
 // /quorum:run the band and the pane show the
 // run: its next stop, that it waits on the person, or that it stopped; and the run's stops are announced (a
-// notification, or a toast when it can't be sent). It reads .tasks/, and runs two commands in the
-// background: `gh` for the task's PR, and the plugin's `bin/quorum-map tasks` for the map's task states, which asks
-// git, or GitHub through `gh` when a task records a PR, whether a task merged. The skills and bin/ scripts stay the source of truth.
+// notification, or a toast when it can't be sent). It reads .tasks/, and runs three commands in the
+// background: `gh` for the task's PR, the plugin's `bin/quorum-map tasks` for the map's task states, which asks
+// git, or GitHub through `gh` when a task records a PR, whether a task merged, and, only on a press of a changed file
+// in the terminal Files tab, one at a time, `git diff` for that file in the task's code tree. The skills and bin/
+// scripts stay the source of truth.
 // Beside it, the Plan pane shows a PLANNING or BUILDING task's plan: opened at the plan question and from the Plan
 // card's button, closed once the plan is done with. The dashboard's one write is the Plan pane's: on a note's submit,
 // while the task is PLANNING, it writes .tasks/<slug>/plan-notes.md and nothing else. The Files pane draws the task on
@@ -27,7 +29,9 @@ import {
 } from './task'
 import type { RailFiles } from './task'
 import { SHOW_EMPTY, SHOW_FILTERS, awaitingFrom, awaitingOf, cellWidth, changeHeader, cutAround, cutEnd, confidenceRow, footprint, glue, iconsOn, isBigTree, isEditShown, markText, markWords, roundKept, runEnds, showDefault, showLines, showOf, slashes, stepFindings, stepRows, trackFindings, treeHeader, treeRows, wrap } from './tree'
-import type { StepLine, TreeChange, TreeEdit, TreePart } from './tree'
+import type { StepLine, TreeChange, TreeEdit, TreePart, TreeRow } from './tree'
+import { ALL_LINES, CACHE_MAX, DIFF_TIMEOUT_MS, FIRST_LINES, GIT_ENV, cleanDiff, cutDiff, diffArgv, failedText, ignoreArgv, pathsOk, rejectedText, untrackedArgv } from './diff'
+import type { CleanDiff } from './diff'
 import { isClosed, isFrontier, isHandoffOf, isMapSlug, isSessionId, joinGists, mapPhase, mapStepper, mapWaits, mergedCount, nextStates, nowTicket, parseMapMd, parseTaskStates, parseTasksMd, parseTicket, readyTasks, statesOf, taskDots, taskRow, taskState, ticketOrder, ticketRow, ticketSummary, wrapWhole } from './map'
 import { BUTTON_FRAME, endedText, fitRun, gateNow, parseRunMarker, runCardRows, runForms, runToast, runView, stoppedAt, stoppedText, stripControls, waitingText, withSlug } from './run'
 import type { RunTurn } from './run'
@@ -80,6 +84,10 @@ const planTab = atom({ plugin: 'quorum', key: 'plantab' } as const, null, { shap
 // The Files tab's show filter the person pressed (FilesShow): it holds for the task and rail stage it was pressed in,
 // so it outlives a reload and lapses at a stage change; null before any press. A session start leaves it.
 const filesShow = atom({ plugin: 'quorum', key: 'filesshow' } as const, null, { shape: 'filesshow-1' })
+// The Files tab's open diffs, by `<slug>\t<path>`, in the order they were opened. A diff's text never enters it: that
+// stays in `diffRun`'s module memory. A session start leaves it, so an open diff with no result since then reads
+// `press to load the diff`.
+const diffsOpen = atom({ plugin: 'quorum', key: 'diffsopen' } as const, [], { shape: 'diffsopen-1' })
 // The set's tabs the person closed by hand, by pane id: a close of the pane that reached its `ui.close` hook (the
 // person's or another plugin's, not the dashboard's own, which `next.origin` names). An unasked open skips them, and
 // opens nothing while Quorum is among them; /quorum-dashboard and the Dashboard button forget the ones they reopen
@@ -102,6 +110,19 @@ const MAP_TTL_MS = 120_000
 // The `quorum-map tasks` run in flight, by map slug ('' for none), and the map whose run waits for it to end.
 // Kept in memory only; a session start replaces it, so a run from before only settles its own.
 let mapRun = { inFlight: '', queued: '' }
+// The Files tab's diff runs, by `<slug>\t<path>`: the one in flight ('' for none), the one a press asked for next (a
+// later press replaces it), and the refreshes waiting after it, in turn. `outcomes`: each file's last result since the
+// load (a diff by its cache key, a failure's line, or an ignored path). `cache`: the cleaned diffs by cache key, the
+// least recently shown first, at most CACHE_MAX, each with how long its real run took. `stale`: the files whose cached
+// diff HEAD or the file has passed. `full`: the files drawn to ALL_LINES after a `Show all`. Memory only; a session
+// start replaces it, so a run from before only settles its own.
+type DiffOutcome = { kind: 'diff'; cacheKey: string; tookMs: number } | { kind: 'failed'; text: string } | { kind: 'ignored' }
+type Cached = { diff: CleanDiff; tookMs: number }
+const newDiffRun = () => ({
+  inFlight: '', pressSlot: '', queue: [] as string[], outcomes: new Map<string, DiffOutcome>(),
+  cache: new Map<string, Cached>(), stale: new Set<string>(), full: new Set<string>(),
+})
+let diffRun = newDiffRun()
 // Bumped every second while a Quorum agent runs, so the pane's running times count up.
 const clock = atom({ plugin: 'quorum', key: 'now' } as const, 0)
 let ticker: Timer | null = null
@@ -730,6 +751,175 @@ async function lookupMapStates($: EngineInterface, slug: string, root: string, t
     const shown = queued ? await read($, map).catch(() => null) : null
     if (shown && shown.slug === queued && run === mapRun) void lookupMapStates($, queued, root, shown.tasks ?? [], true).catch(() => undefined)
   }
+}
+
+// ---- The Files tab's diff on press
+
+// The folder git runs in: the task's worktree (state.md's `worktree`, the task atom's `roots[2]`) while its `.git`
+// exists, else the session's root.
+async function codeTreeOf($: EngineInterface, t: Snapshot): Promise<string> {
+  const worktree = t.roots[2] ?? ''
+  if (worktree !== '' && (await $.fs.stat(`${worktree}/.git`).then(() => true, () => false))) return worktree
+  return $.session.root()
+}
+
+// HEAD's commit in the code tree `root`, '' when it can't be read.
+async function treeHead($: EngineInterface, root: string): Promise<string> {
+  const { gitdir } = await gitPaths($, root)
+  const headFile = (await readOr($, `${gitdir}/HEAD`)) ?? ''
+  return headCommit($, gitdir, headFile, branchFromHead(headFile))
+}
+
+// A file's diff as cached: its path and old path, the base, HEAD, and the file's mtime (0 when it has none, as a
+// deleted file). Only a row whose paths passed `diffArgv` comes here, so the stat stays inside the code tree.
+async function cacheKeyOf($: EngineInterface, tree: string, head: string, base: string, f: ChangedFile): Promise<string> {
+  const mtime = await $.fs.stat(`${tree}/${f.path}`).then(s => s.mtimeMs, () => 0)
+  return [f.path, f.oldPath, base, head, String(mtime)].join('\t')
+}
+
+// A file can show a diff once its list row has line counts and the list has a base.
+const canDiff = (f: ChangedFile | null, base: string): f is ChangedFile => f !== null && f.added !== null && base !== ''
+
+// What an open diff draws, first match first: refused paths; a cached diff; a run pending; the last failure; an
+// ignored path; else nothing since the load, so a press loads it.
+type DiffView = 'refused' | 'code' | 'loading' | 'press' | 'failed' | 'ignored'
+function diffView(k: string, f: ChangedFile): DiffView {
+  const run = diffRun
+  const outcome = run.outcomes.get(k)
+  if (!pathsOk(f)) return 'refused'
+  if (outcome?.kind === 'diff' && run.cache.has(outcome.cacheKey)) return 'code'
+  if (run.inFlight === k || run.pressSlot === k || run.queue.includes(k)) return 'loading'
+  if (outcome?.kind === 'failed') return 'failed'
+  if (outcome?.kind === 'ignored') return 'ignored'
+  return 'press'
+}
+
+// The cached diff an open diff draws, under view `code`.
+function cachedOf(k: string): Cached | null {
+  const outcome = diffRun.outcomes.get(k)
+  return outcome?.kind === 'diff' ? diffRun.cache.get(outcome.cacheKey) ?? null : null
+}
+
+// The one status line an open diff draws, and its row's label repeats: '' for a diff drawn as plain `Code`.
+function diffStatus(k: string, f: ChangedFile): string {
+  const view = diffView(k, f)
+  if (view === 'refused') return "diff refused: the path isn't inside the repo"
+  if (view === 'loading') return 'loading diff…'
+  if (view === 'press') return 'press to load the diff'
+  if (view === 'ignored') return 'diff refused: the path is ignored'
+  if (view === 'failed') {
+    const outcome = diffRun.outcomes.get(k)
+    return outcome?.kind === 'failed' ? outcome.text : ''
+  }
+  const diff = cachedOf(k)?.diff
+  if (diff && diff.hunks.length === 0) return diff.isBinary ? 'binary file: no diff' : 'no changes against base'
+  return diffRun.stale.has(k) ? 'changed since this diff · press to refresh' : ''
+}
+
+// Start the next diff run when none is in flight: the press slot's, else the queue's first. Never awaits the run,
+// and claims `inFlight` before it starts, so only one runs at a time.
+function pump($: EngineInterface): void {
+  const run = diffRun
+  if (run.inFlight !== '') return
+  let k = run.pressSlot
+  if (k !== '') run.pressSlot = ''
+  else k = run.queue.shift() ?? ''
+  if (k === '') return
+  run.inFlight = k
+  void runJob($, k, run).catch(() => undefined).finally(() => {
+    if (run === diffRun) {
+      run.inFlight = ''
+      pump($)
+    }
+  })
+}
+
+// A terminal press on file row `rowKey`, whose diff is `k`. A closed diff opens, its row unfolds, and a run is asked
+// for (none for a refused path). An open one that reads `press to load the diff`, a failure, or the stale line is
+// asked for again, the row staying unfolded. Any other open diff closes and its row folds: it leaves the queue and the
+// press slot; a run in flight still caches its result, and draws nothing.
+async function pressDiff($: EngineInterface, k: string, rowKey: string, f: ChangedFile): Promise<void> {
+  const run = diffRun
+  const view = diffView(k, f)
+  const ask = () => {
+    if (run !== diffRun) return
+    run.pressSlot = k
+    pump($)
+    redraw($)
+  }
+  if (!(await read($, diffsOpen)).includes(k)) {
+    await update($, diffsOpen, keys => (keys.includes(k) ? keys : [...keys, k]))
+    await update($, sections, all => ({ ...all, [rowKey]: true }))
+    if (view !== 'refused') ask()
+    return
+  }
+  if (view === 'press' || view === 'failed' || (view === 'code' && run.stale.has(k))) return ask()
+  run.queue = run.queue.filter(x => x !== k)
+  if (run.pressSlot === k) run.pressSlot = ''
+  run.full.delete(k)
+  await update($, diffsOpen, keys => keys.filter(x => x !== k))
+  await update($, sections, all => ({ ...all, [rowKey]: false }))
+}
+
+// One file's diff: the row is read now, so a row that changed while the run waited is checked again, and git runs
+// only with the argv `diffArgv` gives it. A cached diff for the same key needs no run. The result is kept, and drawn
+// while the file's diff is still open.
+async function runJob($: EngineInterface, k: string, run: typeof diffRun): Promise<void> {
+  const t = await read($, task)
+  const open = await read($, diffsOpen)
+  const tab = k.indexOf('\t')
+  const slug = k.slice(0, tab)
+  const path = k.slice(tab + 1)
+  if (!t || t.slug !== slug || !open.includes(k)) return
+  const base = t.files?.base ?? ''
+  const f = t.files?.files.find(x => x.path === path) ?? null
+  if (!canDiff(f, base)) return
+  const argv = diffArgv(f, base)
+  if (argv === null) return
+  const tree = await codeTreeOf($, t)
+  const start = await $.clock.now()
+  const cacheKey = await cacheKeyOf($, tree, await treeHead($, tree), base, f)
+  const hit = run.cache.get(cacheKey)
+  const outcome: DiffOutcome = hit ? { kind: 'diff', cacheKey, tookMs: hit.tookMs } : await runGit($, f, argv, tree, start, cacheKey, run)
+  run.outcomes.set(k, outcome)
+  if (outcome.kind === 'diff') run.stale.delete(k)
+  if (run === diffRun && (await read($, diffsOpen)).includes(k)) redraw($)
+}
+
+// git's runs for one file: its tracked diff, and for an `A` row that printed nothing, `check-ignore` then the
+// untracked form. A run that rejects reads as timed out or not started, by its own time; a failing exit, as its
+// stderr or code. A diff is cached, the oldest dropped past CACHE_MAX; a failure is not.
+async function runGit($: EngineInterface, f: ChangedFile, argv: string[], tree: string, start: number, cacheKey: string, run: typeof diffRun): Promise<DiffOutcome> {
+  const exec = async (args: string[]) => {
+    const runStart = await $.clock.now()
+    try {
+      return { ran: await $.process.run(args, { cwd: tree, env: GIT_ENV, timeoutMs: DIFF_TIMEOUT_MS }) }
+    } catch {
+      return { rejected: rejectedText((await $.clock.now()) - runStart) }
+    }
+  }
+  const tracked = await exec(argv)
+  if (!tracked.ran) return { kind: 'failed', text: tracked.rejected ?? '' }
+  if (tracked.ran.exitCode !== 0) return { kind: 'failed', text: failedText(tracked.ran.stderr, tracked.ran.exitCode) }
+  let stdout = tracked.ran.stdout
+  if (f.letter === 'A' && stdout.trim() === '') {
+    const check = await exec(ignoreArgv(f.path))
+    if (!check.ran) return { kind: 'failed', text: check.rejected ?? '' }
+    if (check.ran.exitCode === 0) return { kind: 'ignored' }
+    if (check.ran.exitCode !== 1) return { kind: 'failed', text: failedText(check.ran.stderr, check.ran.exitCode) }
+    const untracked = await exec(untrackedArgv(f.path))
+    if (!untracked.ran) return { kind: 'failed', text: untracked.rejected ?? '' }
+    if (untracked.ran.exitCode !== 0 && untracked.ran.exitCode !== 1) return { kind: 'failed', text: failedText(untracked.ran.stderr, untracked.ran.exitCode) }
+    stdout = untracked.ran.stdout
+  }
+  const tookMs = (await $.clock.now()) - start
+  run.cache.delete(cacheKey)
+  run.cache.set(cacheKey, { diff: cleanDiff(stdout), tookMs })
+  for (const old of run.cache.keys()) {
+    if (run.cache.size <= CACHE_MAX) break
+    run.cache.delete(old)
+  }
+  return { kind: 'diff', cacheKey, tookMs }
 }
 
 // What the stepper can't say: a requirement a current proof leaves unmet, the fast path, the mockup sign-off, the plan's
@@ -1479,6 +1669,8 @@ export const register: Register = (on, options) => {
     // A run from before settles only its own record. The first result after a reload only records the ready set;
     // the attempt's time stays, so the 2-minute wait still holds.
     mapRun = { inFlight: '', queued: '' }
+    // A diff run from before settles only its own memory; the open diffs stay, each reading `press to load the diff`.
+    diffRun = newDiffRun()
     if ((await read($, mapStates)) !== null) await update($, mapStates, s => (s === null ? s : { ...s, ready: null, isHandoff: false }))
     // The band above the prompt says it all, so Quorum keeps no status line; clear one an earlier version set.
     $.ui.status(undefined)
@@ -2300,7 +2492,7 @@ export const register: Register = (on, options) => {
   // tab drew it. `pane` 'files' draws only the task on show's tree (stageTree), never a map session's cards; the
   // 'quorum' pane draws the cards, with a line naming the Agents and Files tabs under the Now card.
   for (const [requestId, pane] of [[PANE, 'quorum'], [FILES_PANE, 'files']] as const) on('ui.render', { component: 'Pane', requestId }, async ($, e) => {
-    const { Box, Button, Link, Text } = $.ui.resolve(e)
+    const { Box, Button, Code, Link, Text } = $.ui.resolve(e)
     const t = await read($, task)
     const all = await read($, reviews)
     const rv = liveReview(all)
@@ -2310,6 +2502,7 @@ export const register: Register = (on, options) => {
     const running = runningRoles(crew)
     const folds = await read($, sections)
     const stored = await read($, filesShow)
+    const opened = await read($, diffsOpen)
     const m = await read($, map)
     const ms = await read($, mapStates)
     const tab = await read($, planTab)
@@ -2339,15 +2532,83 @@ export const register: Register = (on, options) => {
     // With a recorded `change`, the tree holds its files too, and `header` (the Plan or Build one) replaces the
     // findings header. Past 15 files a line says the clean folders start folded (under `show all` only).
     // `selected`: the plan step whose files are highlighted, their folders held open. `edit`: the file being edited.
-    // `show` (the Files pane only): the filter in force and what a filter Button's press does. With it, a filter line
-    // follows the key, the rows are the filter's, and a filter that keeps no row says so in their place.
-    const findingsTree = (id: string, view: FindingsView | null, isHigh: boolean, width: number, change: TreeChange | null = null, header?: string, selected: number | null = null, edit: TreeEdit | null = null, show: { filter: ShowFilter; onShow: (f: ShowFilter) => void } | null = null) => {
+    // `show` (the Files pane only): the filter in force, what a filter Button's press does, and the list's base ('' for
+    // none). With it, a filter line follows the key, the rows are the filter's, and a filter that keeps no row says so
+    // in their place; and in the terminal a press on a changed file opens its diff under its findings (diffBlock).
+    const findingsTree = (id: string, view: FindingsView | null, isHigh: boolean, width: number, change: TreeChange | null = null, header?: string, selected: number | null = null, edit: TreeEdit | null = null, show: { filter: ShowFilter; onShow: (f: ShowFilter) => void; base: string } | null = null) => {
       const head = treeHeader(view, width, change, edit)
       if (!head) return null
       const title = header ?? head.header
       const filter = show?.filter ?? 'all'
       const rows = treeRows(view, { scope: id, width, icons: iconsOn(fileIcons, e.surface), isHigh, folds, change, selected, edit, show: filter })
       const isEmpty = filter !== 'all' && rows.length === 0
+      // A file's diff: in the Files pane on the terminal only. Elsewhere a file press folds or opens it, as any row's.
+      const isDiffs = show !== null && e.surface === 'terminal'
+      const base = show?.base ?? ''
+      // A diff's key: the task and the list row's own path, which runJob finds the row by.
+      const keyOf = (row: TreeRow & { file: ChangedFile }) => `${id}\t${row.file.path}`
+      const isDiffRow = (row: TreeRow): row is TreeRow & { file: ChangedFile } => isDiffs && row.kind === 'file' && canDiff(row.file, base)
+      // A file row that can show a diff says whether it's open, and once open, its status line.
+      const labelOf = (row: TreeRow) => {
+        if (!isDiffRow(row)) return row.label
+        const k = keyOf(row)
+        if (!opened.includes(k)) return `${row.label}, diff closed`
+        const status = diffStatus(k, row.file)
+        return `${row.label}, diff open${status ? `, ${status}` : ''}`
+      }
+      const onRow = (row: TreeRow) => {
+        if (isDiffRow(row)) void pressDiff($, keyOf(row), row.key, row.file).catch(() => undefined)
+        else void update($, sections, all => ({ ...all, [row.key]: !row.isOpen }))
+      }
+      // The file row whose diff block goes after row `i`: the file itself, or its last finding row; none mid-findings.
+      const ownerAt = (i: number) => {
+        if (!isDiffs || rows[i + 1]?.kind === 'finding') return null
+        let j = i
+        while (j > 0 && rows[j]!.kind === 'finding') j--
+        return rows[j]?.kind === 'file' ? rows[j]! : null
+      }
+      // Under a file's findings: `no diff yet` for an unfolded file that can't show a diff; for an open diff, its status
+      // line, then its `Code` cut at hunk edges, with `Show all` or the too-long note. Each line is indented to the
+      // findings' column and cut to the tree's width. Drawing a cached diff marks it the most recently shown.
+      const diffBlock = (row: TreeRow) => {
+        const pad = ' '.repeat(Math.min(row.indent, width))
+        const line = (key: string, text: string, isDim: boolean) => (
+          <Box key={key}><Text dimColor={isDim}>{pad}{cutEnd(text, width - pad.length)}</Text></Box>
+        )
+        if (!isDiffRow(row)) return row.isOpen ? [line(`${row.key}:no-diff`, 'no diff yet', true)] : []
+        const k = keyOf(row)
+        if (!opened.includes(k)) return []
+        const view = diffView(k, row.file)
+        const status = diffStatus(k, row.file)
+        const run = diffRun
+        const out = status ? [line(`${row.key}:diff-status`, status, view === 'press' || (view === 'code' && run.stale.has(k)))] : []
+        const outcome = run.outcomes.get(k)
+        const entry = view === 'code' && outcome?.kind === 'diff' ? run.cache.get(outcome.cacheKey) : undefined
+        if (!entry || outcome?.kind !== 'diff') return out
+        run.cache.delete(outcome.cacheKey)
+        run.cache.set(outcome.cacheKey, entry)
+        if (entry.diff.hunks.length === 0) return out
+        const isFull = run.full.has(k)
+        const cut = cutDiff(entry.diff.hunks, isFull ? ALL_LINES : FIRST_LINES)
+        const showAll = () => {
+          diffRun.full.add(k)
+          redraw($)
+          void $.ui.focus({ requestId: FILES_PANE, key: row.key }).catch(() => undefined)
+        }
+        return [
+          ...out,
+          <Box key={`${row.key}:diff`} width={width}><Code source={cut.lines.join('\n')} format="diff" path={row.file.path} /></Box>,
+          ...(cut.isCut && !isFull ? [
+            <Box key={`${row.key}:show-all-line`} flexDirection="row">
+              <Text>{' '.repeat(Math.min(row.indent, Math.max(0, width - 8)))}</Text>
+              <Button key={`${row.key}:show-all`} plain hover={{ color: 'claude' }} label={`Show all, ${cutDiff(entry.diff.hunks, ALL_LINES).shown} lines of the diff`} onPress={showAll}>
+                <Text>Show all</Text>
+              </Button>
+            </Box>,
+          ] : []),
+          ...(cut.isCut && isFull ? [line(`${row.key}:diff-long`, `diff too long: ${cut.shown} of ${cut.total} lines shown`, true)] : []),
+        ]
+      }
       // The current filter's result, for its Button's label: how many files it shows, or the empty line's words.
       const result = filter === 'all' || !isEmpty ? `${plural(rows.filter(r => r.kind === 'file').length, 'file')} shown` : SHOW_EMPTY[filter].replace(/^N/, 'n')
       const filterLine = show ? showLines(filter, width).map((items, i) => (
@@ -2378,12 +2639,13 @@ export const register: Register = (on, options) => {
             ...wrapWhole(SHOW_EMPTY[filter], width, width).map((l, i) => <Box key={`${id}:show-empty-${i}`}><Text>{l}</Text></Box>),
             ...wrapWhole('press a to show all', width, width).map((l, i) => <Box key={`${id}:show-hint-${i}`}><Text dimColor>{l}</Text></Box>),
           ] : null}
-          {rows.flatMap(row => {
+          {rows.flatMap((row, i) => {
             // A finding dropped on dispute is drawn dim throughout.
             const isDim = row.kind === 'finding' && row.parts.every(p => p.dim)
             const confidence = row.kind === 'finding' && row.isOpen ? confidenceRow(row, width) : []
+            const owner = ownerAt(i)
             return [
-              <Button key={row.key} plain hover={{ color: 'claude' }} label={row.label} onPress={() => void update($, sections, all => ({ ...all, [row.key]: !row.isOpen }))}>
+              <Button key={row.key} plain hover={{ color: 'claude' }} label={labelOf(row)} onPress={() => onRow(row)}>
                 <Text wrap="truncate-end" dimColor={isDim}>{partsOf(row.key, row.parts)}</Text>
               </Button>,
               ...(row.kind === 'finding' && row.isOpen ? row.more.map((text, i) => (
@@ -2396,6 +2658,7 @@ export const register: Register = (on, options) => {
                   {row.copy === null ? null : copy(`${row.key}:copy`, row.copy, 'copy path')}
                 </Box>
               ) : null,
+              ...(owner ? diffBlock(owner) : []),
             ]
           })}
         </Box>
@@ -2960,6 +3223,7 @@ export const register: Register = (on, options) => {
     const stageName = currentStage(rail)?.name ?? ''
     const showFor = (view: FindingsView | null) => (pane === 'files' ? {
       filter: showOf(stored, t.slug, stageName, showDefault(t.status, view)),
+      base: t.files?.base ?? '',
       onShow: (filter: ShowFilter) => void update($, filesShow, () => ({ slug: t.slug, stage: stageName, filter }))
         .then(() => $.ui.focus({ requestId: FILES_PANE, key: `files-show:${filter}` }))
         .catch(() => undefined),
