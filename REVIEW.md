@@ -30,7 +30,7 @@ Every finding must be prefixed with exactly one of these tags:
 - **Dashboard (`hooks/dashboard/`):**
   - A hook that awaits slow work on the turn path, or throws and is silently skipped.
   - An atom whose fields changed without its `shape` tag being bumped.
-  - Reading outside `.tasks/` or git's own files.
+  - Reading outside `.tasks/` or git's own files. The Files tab's diff adds three reads, and only these: git's output for the task's code tree, the `$.fs.stat` mtime of a file whose diff is open, and the `$.fs.stat` of `<worktree>/.git`. Any other read is still a finding.
   - A render that doesn't fit the tested pane width.
 - **Docs and release:**
   - A change to a skill, an agent, a hook, or a script in `bin/` or `libexec/` without a changelog fragment, `changelog.d/<slug>.md` (`CONTRIBUTING.md`, "Releasing").

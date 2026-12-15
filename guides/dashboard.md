@@ -318,10 +318,46 @@ A file row reads `✓ M report.py  +86 −3  s3  ✗1`:
 |---|---|
 | Progress | `✓` built and changed, `○` not yet, `●` being edited, `*` changed though no step names it (`unplanned`) |
 | Letter | `M` modified, `A` added, `D` deleted, `R` renamed; dim while only planned |
-| Lines | `+86 −3`, or `bin` for a binary file. A folder shows its file count |
+| Lines | `+86 −3`, or `bin` for a binary file. A folder shows its rollup, `(+12 −3 · 1 open)`: the lines its files add and remove, and its open findings. In a narrow pane it drops `· 1 open`, then the whole rollup |
 | Step | `s3`, the lowest step that names the file |
 
-Past 15 files, clean folders start folded. Set the `file_icons` [option](reference.md) to `nerd` for file icons.
+Under `show all`, past 15 files, clean folders start folded. Any other filter draws every shown file's folders open.
+Set the `file_icons` [option](reference.md) to `nerd` for file icons.
+
+### Filtering the tree
+
+Under the key, a filter line reads `show all  findings  changed  unplanned  not yet`, with the current filter in
+brackets. Press `a`, `f`, `h`, `u` or `n` with the Files tab focused, or Tab to a filter and press Enter:
+
+| Filter | Key | Shows |
+|---|---|---|
+| `all` | `a` | every file |
+| `findings` | `f` | files with a finding that isn't dropped |
+| `changed` | `h` | files with changed lines |
+| `unplanned` | `u` | files no plan step names |
+| `not yet` | `n` | files not changed yet |
+
+In Review, while a finding isn't dropped, the tree starts on `show findings`; otherwise on `show all`. A filter you
+press holds until the stage changes, through a reload. A filter that shows no file says so in place of the rows, such
+as `No file has findings`, with `press a to show all` under it.
+
+### A file's diff
+
+In the terminal, press a changed file to open its diff under its findings, and press it again to close it. A press
+on a diff that failed, reads `press to load the diff`, or reads the stale line below runs it again instead. The diff
+is git's, against the task's base, drawn with Claude Code's diff colours. It shows whole hunks up to 20 lines, then a
+**Show all** button that draws it to 400 lines; past that it ends with `diff too long: 396 of 600 lines shown`. While
+git runs, the file reads `loading diff…`. git runs for one file at a time, and stops after 10 seconds.
+
+A diff that can't draw says why in one line: `diff failed: …` with git's first error line, `diff timed out after
+10 s`, `diff refused: the path isn't inside the repo`, `diff refused: the path is ignored` (an added file git
+ignores, such as a `.env`), `binary file: no diff`, or `no changes against base`. A file that can't show a diff yet,
+such as one only planned, reads `no diff yet` when you open it.
+
+At a turn's end, an open diff whose file or HEAD moved runs again on its own when its last run took at most a second.
+A slower one reads `changed since this diff · press to refresh`. After a reload an open diff reads
+`press to load the diff`. The desktop app, VS Code and mobile get the filters and rollups, and no diff: there a press
+folds or opens the file.
 
 ### The file being edited
 
@@ -343,8 +379,10 @@ The findings the verifier kept sit under their files, and under **other** with n
 | `security` (red), `!` after a count (`✗2!`) | Its body has a `Security: <kind>` line (see [`REVIEW.md`](../REVIEW.md), section 1) |
 | dim, `dropped on dispute in round 1` | The voter dropped it after the builder disputed it |
 
-Folders roll up their findings (`src/  2 files  ✗1  n1`). Press a row to fold or open it, or a finding for its full
-title, the verifier's confidence, and a **copy path** button.
+Folders roll up their findings (`src/  (+12 · 1 open)  ✗1  n1`). A tree with no recorded list yet keeps the file
+count (`src/  2 files  ✗1  n1`). Press a row to fold or open it, or a finding for its full title, the verifier's
+confidence, and a **copy path** button. In the terminal, a press on a changed file opens its diff
+([above](#a-files-diff)).
 
 The tree shows only the task's changed files and the files its findings name. For a whole-repo tree that animates
 as Claude reads and writes, try [claude-code-filetree](https://github.com/data-goblin/claude-code-filetree), a
