@@ -95,6 +95,15 @@ Let N = `quorum-state get round` + 1. Stop the loop if N > max_rounds (see step 
    | `quorum:code-reviewer` | **Test Adequacy Hunter** | MEDIUM, HIGH: the range changes a test path (paths with `test`, `spec`, `__tests__`, `e2e`, `cypress`), or any path that is not a docs path; LOW: the range changes a test path; never on the fast path. A docs path is a root `.md` file, or anything under the root's `changelog.d/`, `guides/` or `docs/` | `tests.md` |
    | `quorum:a11y-auditor` | mode **diff** | the range changes UI (markup, components, styles: for example `.tsx`, `.jsx`, `.vue`, `.svelte`, `.html`, `.css`) | `a11y.md` |
 
+   **Rounds after the first.** On N > 1 the range holds only the last round's fix. Reviewing it needs the Logic &
+   Edge-Case Hunter, which always runs; the Test Adequacy Hunter, when its own When rule matches the new range; and
+   of the other three, only the ones that raised a finding the last round kept, since they're the ones who can say
+   whether the fix answers it. Run
+   `quorum-findings raised-by .tasks/<slug>/review/round-<N-1>/survivors.md .tasks/<slug>/review/round-<N-1>/architecture.md .tasks/<slug>/review/round-<N-1>/docs.md .tasks/<slug>/review/round-<N-1>/a11y.md`
+   and start each reviewer it names whose own When rule also matches the new range. It names none when the last
+   round's findings were all the two always-run hunters'. If `survivors.md` of round N-1 isn't there (an
+   interrupted run), fall back to the table's own When rules, as at round 1.
+
    Each gets only this, and its `Report file:` line from sub-step 4 (fill in the values; leave out the persona line for
    the docs auditor), never your own notes or the builder's report:
 
