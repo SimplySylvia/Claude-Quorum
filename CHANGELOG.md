@@ -4,6 +4,18 @@ All notable changes to this plugin. Versions match `version` in `.claude-plugin/
 installed copy, run `claude plugin marketplace update quorum`, then `claude plugin update quorum@quorum`, and restart
 Claude Code.
 
+## 0.18.2 (2026-12-15)
+
+A review round no longer stops when a background agent hands back its report without writing the report file.
+No action needed.
+
+### Fixed
+
+- **A background agent that hands back without writing its report no longer stops the round.** In the desktop app,
+  the report hook now saves that agent's hand-back to its report file, where before the reply was lost and the
+  stage stopped. Agents are also told to write the file before they hand back. See [When the hooks
+  run](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.18.2/guides/guardrails.md#when-the-hooks-run).
+
 ## 0.18.1 (2026-12-14)
 
 `/quorum:run` now moves a finished build of a small plan on to review, where before it could loop back to the build.
