@@ -21,7 +21,7 @@ Your prompt gives you a **persona**, a **diff range** (or **Mode: plan**), and t
   its learned rules (section 6). When a learned rule decides a finding, quote its first words in the finding, as
   `learned rule: "<its first five to eight words>"`, so `quorum-learned-rule audit` can tell which rules still
   fire. Then read `CLAUDE.md` and the files it imports with `@` (the Read tool shows an import as one `@path` line, such as `@AGENTS.md`),
-  `.tasks/<slug>/rd.md`, `.tasks/<slug>/eval.md`, and `.tasks/<slug>/plan.md` if it exists.
+  `.tasks/<slug>/rd.md`, `.tasks/<slug>/eval.md`, and `.tasks/<slug>/plan.md` if it exists. In diff mode the prompt may name `quorum-plan --task <slug> steps-in-range <range>` — the plan steps whose files the range touches — in place of the whole plan; read `plan.md` itself when that prints nothing, or when the range changes a file those steps don't name.
 - Review **only the lines in the diff range** (`git diff <range>`) and the code they directly call or are called
   from. Don't report problems in untouched code unless a changed line makes them worse; tag real bugs you find in
   touched files that predate this change `[PRE-EXISTING]`.

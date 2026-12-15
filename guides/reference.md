@@ -923,7 +923,7 @@ These are in `bin/`, on the Bash PATH while the plugin is enabled. From a termin
 | `quorum-lessons` | Lessons worth codifying; what earlier work learned |
 | `quorum-map` | Reads and updates a map |
 | `quorum-overlap` | [The overlap report](#overlap-report) |
-| `quorum-plan` | Reads `plan.md`'s steps |
+| `quorum-plan` | Reads `plan.md`'s steps, whole or only the ones a diff range touches |
 | [`quorum-render-plan`](#quorum-render-plan) | Writes `plan.html` |
 | `quorum-render-review` | Prints a new `REVIEW.md` |
 | `quorum-render-verify` | Prints a repo's `verify-completion.sh` |

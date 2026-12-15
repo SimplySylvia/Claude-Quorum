@@ -22,7 +22,7 @@ Your prompt gives you a **diff range** (or **Mode: plan**) and the task slug.
   learned rule decides a finding, quote its first words in the finding, as `learned rule: "<its first five to
   eight words>"`, so `quorum-learned-rule audit` can tell which rules still fire. Then read
   `CLAUDE.md` and the files it imports with `@` (the Read tool shows an import as one `@path` line, such as `@AGENTS.md`), every rules file it or `REVIEW.md` points to (for example `.claude/rules/*.md`), the lint config,
-  `.tasks/<slug>/rd.md`, and `.tasks/<slug>/plan.md` if it exists.
+  `.tasks/<slug>/rd.md`, and `.tasks/<slug>/plan.md` if it exists. In diff mode the prompt may name `quorum-plan --task <slug> steps-in-range <range>` — the plan steps whose files the range touches — in place of the whole plan; read `plan.md` itself when that prints nothing, or when the range changes a file those steps don't name.
 - Review **only the lines in the diff range**. For each new function, component, hook, query, type, test helper,
   or error-handling block, search the repo for an existing one that does the same job (`rg` by name, by the
   library calls it makes, and by the strings it uses).
