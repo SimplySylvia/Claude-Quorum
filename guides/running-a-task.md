@@ -51,7 +51,8 @@ Between stages it prints one line per stage. Agents' full reports stay in `.task
 **Agents write their own reports.** Each stage ends an agent's prompt with a line `Report file: <path>`. The agent
 Writes its full report to that file and hands back one line: the report's status line and the path. If it stops
 without doing so, `hooks/save-report.sh` asks it once, then saves its reply there with a `.from-reply` marker (the
-builder isn't asked: its last report wins). The stage then checks the file with `quorum-report-check`, asks once
+builder isn't asked: its last report wins; nor is an agent whose run ended with its SubagentHandback call, as a
+background agent's does in the desktop app: its hand-back is saved at once). The stage then checks the file with `quorum-report-check`, asks once
 more when it is missing or fails, and stops on a second failure. See [the report check](reference.md#report-check).
 
 ## Kinds of task

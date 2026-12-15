@@ -154,8 +154,9 @@
   report, in its own task's report folders.
 - **The report hook keeps reports.** When any agent stops, and its prompt has a `Report file:` line, the hook keeps
   the report the agent wrote to that file under `.tasks/`. If the agent wrote none, it blocks the stop once to ask
-  for it (never the builder's), then saves the reply there with a `.from-reply` marker. It never writes `rd.md`,
-  `eval.md`, `state.md`, or a path with a part that starts or ends with a dot.
+  for it (never the builder's, nor an agent whose run ended with its SubagentHandback call, which a block can't
+  resume), then saves the reply there with a `.from-reply` marker. It never writes `rd.md`, `eval.md`, `state.md`,
+  or a path with a part that starts or ends with a dot.
 - **In a worktree, the guards follow the task.** The Stop hook runs the task's worktree's `verify-completion.sh`. A
   blind test blinds only the sessions working on its own task. The task's folder moves into the worktree, because
   Claude Code lets a session in a worktree write only inside it.

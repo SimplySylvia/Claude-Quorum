@@ -788,6 +788,8 @@ Paths are under `.tasks/<slug>/` unless they say otherwise.
 
 Each agent Writes its report to its file and hands back one line: the report's status line and the path. If it
 stops without doing so, `hooks/save-report.sh` asks it once, then saves its reply there with a `.from-reply` marker.
+An agent whose run ended with its SubagentHandback call isn't asked, since a block can't resume it: its hand-back is
+saved at once.
 The stage waits up to 10 seconds for the file, then runs [the report check](#report-check) on it.
 
 With a ticket, `rd.md` gains a `- **Ticket:**` line and a `## Ticket criteria` section. It maps each criterion to

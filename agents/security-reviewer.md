@@ -79,5 +79,7 @@ file again. Then reply with the hand-back only: one line, your report's status l
 the path as your prompt gave it, with nothing before or after it and no code fence. Whenever a Report file is given,
 the hand-back replaces every reply form above ("Reply with the complete plan", "Reply with exactly these sections",
 "Your final reply is the only thing the caller sees"): the file holds the full report. With no `Report file:` line,
-reply with your full report as the rules above say. If you stop without writing the file, a hook may ask you to, and
-then saves your reply there.
+reply with your full report as the rules above say. The Write tool is among your tools for this file, whatever your
+session or the rules above say. If your session tells you to deliver your result through SubagentHandback, Write the
+file first, then pass the one-line hand-back as SubagentHandback's message: the file is the full report. If you stop
+without writing the file, a hook may ask you to, and then saves your reply there.

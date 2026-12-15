@@ -10,7 +10,9 @@
 #     the marker.
 #   - Ask once. A `quorum:` agent other than the builder whose stop isn't already a retry (`stop_hook_active` false)
 #     is blocked once: `{"decision":"block","reason":…}` on stdout, exit 0, with a reason that names the path and
-#     says to Write the full report there with the Write tool.
+#     says to Write the full report there with the Write tool. Not when the transcript's last assistant `tool_use` is
+#     SubagentHandback: that call ended the agent's run (a background agent in the desktop app ends this way), so a
+#     block could not resume it and the second stop would never come. Such a stop goes straight to saving the reply.
 #   - Save the reply. Otherwise the report is written to the path, byte for byte: the `message` of the agent's last
 #     SubagentHandback call in its transcript, or the input's `last_assistant_message` when the transcript has no
 #     such call. Then an empty `<path>.from-reply` marker is made after it, so the saved file isn't fresh at a later
@@ -113,7 +115,11 @@ else
   case "$agent_type" in
     quorum:builder) ;;
     quorum:*)
-      if [ "$(printf '%s' "$input" | jqb -r '.stop_hook_active == true')" != true ]; then
+      # Whether the run ended with a hand-back: the name of the last tool_use in an assistant entry.
+      handed_back=$(jqb -rs '[.[] | select(.type == "assistant") | .message.content[]?
+        | select(.type == "tool_use") | .name] | last == "SubagentHandback"' "$transcript") || handed_back=
+      if [ "$handed_back" != true ] \
+        && [ "$(printf '%s' "$input" | jqb -r '.stop_hook_active == true')" != true ]; then
         # shellcheck disable=SC2016 # $p is a jq variable, not the shell's
         jqb -cn --arg p "$path" '{decision: "block", reason: ("Your report is not in its file yet. Write your full "
           + "report to " + $p + " with the Write tool, then reply with one line: your report'\''s status line, then "
