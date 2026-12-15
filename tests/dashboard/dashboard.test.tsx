@@ -202,7 +202,8 @@ const settle = async () => {
 // `seen.refused` have their open and close answer `{ deny }`. `seen.unplaced` holds the ids `ui.panes` lists with
 // `isPlaced: false`: an unplaced open adds its id, any other open or close that isn't refused removes it, and a test
 // may write it. While `seen.panesHeld` is true each `ui.panes` answer waits for `seen.releasePanes()`; it is built at
-// that release, or when the call is made if `seen.panesAtCall` is true too. While `seen.closesHeld` is true a close
+// that release, or when the call is made if `seen.panesAtCall` is true too. While `seen.statHeld` names a path, each
+// `fs.stat` of it waits for `seen.releaseStat()` before it answers. While `seen.closesHeld` is true a close
 // that isn't refused is recorded at once but takes effect, and answers, only at `seen.releaseCloses()`. `seen.focusCalls` counts `ui.focus` calls; `seen.fileReads` lists the paths
 // `fs.read` was asked for (`seen.reads` also has the exists, stat and list calls). `seen.fsLog` records `read <path>`,
 // `exists <path>` and `write <path>` in call order, for every path, so a test filters it to the path it checks.
@@ -214,13 +215,15 @@ function world(on: On, files: Record<string, string>, root = '/repo', mtimes: Re
     notify: 'sent' as 'sent' | 'bell' | 'unsent' | 'reject' | 'throw' | 'held', held: [] as ((answer: UiNotifyResult) => void)[], toastFails: '' as '' | 'throw' | 'deny', copyFails: '' as '' | 'throw' | 'deny', opened: 0, ticks: 0, live: [] as string[], listedAs: {} as Record<string, { type?: string; status?: AgentStatus }>, listed: 0, listFails: false, copied: [] as string[], filled: [] as string[], draft: '', reads: [] as string[], writes: [] as string[],
     panes: [] as { id: string; title: string | undefined; focus: true | undefined }[], closes: [] as { id: string; origin: string }[], up: [] as string[], refused: [] as string[],
     paneAnswer: 'placed' as 'placed' | 'unplaced' | 'held', panesHeld: false, panesAtCall: false, closesHeld: false, unplaced: [] as string[], focusCalls: 0, fileReads: [] as string[],
-    fsLog: [] as string[], readFails: {} as Record<string, string>, writeFails: '',
+    fsLog: [] as string[], readFails: {} as Record<string, string>, writeFails: '', statHeld: '',
     release: () => { for (const go of heldOpens.splice(0)) go() },
     releasePanes: () => { for (const go of heldPanes.splice(0)) go() },
+    releaseStat: () => { for (const go of heldStats.splice(0)) go() },
     releaseCloses: () => { for (const go of heldCloses.splice(0)) go() },
   }
   const heldOpens: (() => void)[] = []
   const heldPanes: (() => void)[] = []
+  const heldStats: (() => void)[] = []
   const heldCloses: (() => void)[] = []
   // Paths are relative to `root`, or absolute (a worktree's session reads the main working tree's .tasks/).
   const abs = (path: string) => (path.startsWith('/') ? path : `${root}/${path}`)
@@ -254,8 +257,14 @@ function world(on: On, files: Record<string, string>, root = '/repo', mtimes: Re
   on('fs.stat', (_, e) => {
     const path = posix(e.path)
     seen.reads.push(path)
-    if (file(path) === undefined) throw new Error(`ENOENT: ${e.path}`)
-    return { value: { kind: 'file' as const, size: 0, mtimeMs: mtime(path), isLink: false } }
+    const answer = () => {
+      if (file(path) === undefined) throw new Error(`ENOENT: ${e.path}`)
+      return { value: { kind: 'file' as const, size: 0, mtimeMs: mtime(path), isLink: false } }
+    }
+    if (seen.statHeld !== '' && path === seen.statHeld) {
+      return new Promise<ReturnType<typeof answer>>(resolve => { heldStats.push(() => resolve(Promise.resolve().then(answer))) })
+    }
+    return answer()
   })
   on('session.root', () => ({ value: root }))
   on('session.cwd', () => ({ value: o.cwd ?? root }))
@@ -4716,9 +4725,9 @@ function gitRuns(on: On) {
   return git
 }
 // A world for the diff tests: `world()` with a fake clock the test moves (`clock.now`), a turn's end the engine
-// answers, and the fake git.
-function diffWorld(on: On, files: Record<string, string>) {
-  const seen = world(on, files, '/repo', {}, [], { clock: false })
+// answers, and the fake git. `mtimes` is `world()`'s, which a test may write to move a file's mtime.
+function diffWorld(on: On, files: Record<string, string>, mtimes: Record<string, number> = {}) {
+  const seen = world(on, files, '/repo', mtimes, [], { clock: false })
   const clock = { now: 1_000 }
   on('clock.now', () => ({ value: clock.now }))
   on('clock.every', () => ({ deny: 'test' }))
@@ -4960,7 +4969,7 @@ test("the diff is drawn by one Code element under the file's findings", async ($
 test('one diff run at a time, the latest press queued', async ($, on) => {
   const list = [...Array.from({ length: 9 }, (_, i) => fileRow('M', '1', '0', `src/f${i + 1}.ts`)), fileRow('A', '3', '0', 'src/new.ts')]
   const files: Record<string, string> = { ...inRounds([], { status: 'BUILDING', extra: builtSteps(1) }), [PLAN]: planMd(1), [LIST]: filesTsv(list) }
-  const { git, clock } = diffWorld(on, files)
+  const { seen, git, clock } = diffWorld(on, files)
   const answers: Record<string, GitAnswer> = { 'src/f1.ts': 'hold', 'src/f3.ts': 'hold' }
   git.answer = argv => {
     const path = argv.at(-1) ?? ''
@@ -4987,6 +4996,9 @@ test('one diff run at a time, the latest press queued', async ($, on) => {
   git.held.shift()?.release(exited(0, hunkAt(1, 3, 'f3')))
   await drain()
   expect((await d(3)).code).toHaveLength(1)
+  // f1's and f3's later runs (the refreshes a HEAD move queues) answer at once.
+  delete answers['src/f1.ts']
+  delete answers['src/f3.ts']
 
   // A failing exit reads its first stderr line, or its code; a --no-index exit 1 is a diff.
   answers['src/f4.ts'] = { ...exited(128), stderr: 'fatal: bad revision\n' }
@@ -5047,6 +5059,147 @@ test('one diff run at a time, the latest press queued', async ($, on) => {
   await press(1)
   expect(git.runs).toHaveLength(before + 1)
   expect(await d(1)).toMatchObject({ code: ['@@ -1,2 +1,2 @@\n src/f1.ts1.0\n src/f1.ts1.1'], lines: [] })
+
+  // A press runs before the refreshes: f1 and f2 have diffs and f3's press is held; a HEAD move's turn end queues f1
+  // and f2; a press on f5 takes the press slot; when f3 ends, f5 runs, then f1 and f2.
+  await press(2)
+  answers['src/f3.ts'] = 'hold'
+  await press(3)
+  files['.git/refs/heads/feat/export-csv'] = `${'e'.repeat(40)}\n`
+  const queued = git.runs.length
+  await endTurn($)
+  await drain()
+  await press(5)
+  git.held.shift()?.release(exited(0, hunkAt(1, 3, 'f3')))
+  await drain()
+  expect(git.runs.slice(queued - 1).map(r => r.argv.at(-1))).toEqual(['src/f3.ts', 'src/f5.ts', 'src/f1.ts', 'src/f2.ts'])
+
+  // A file closed while its refresh reads its stat: the refresh finds it closed, and it never runs.
+  seen.statHeld = '/repo/src/f1.ts'
+  files['.git/refs/heads/feat/export-csv'] = `${'f'.repeat(40)}\n`
+  const f1Runs = git.of('src/f1.ts').length
+  await endTurn($)
+  await press(1)
+  expect((await d(1)).label).toMatch(/, diff closed$/)
+  seen.statHeld = ''
+  seen.releaseStat()
+  await drain()
+  expect(git.of('src/f1.ts')).toHaveLength(f1Runs)
+})
+
+test('a cached diff redraws without git and refreshes when HEAD or the file moves', async ($, on) => {
+  const paths = ['src/x.ts', 'src/y.ts', 'src/z.ts', 'src/w.ts', 'src/v.ts']
+  const files: Record<string, string> = {
+    ...inRounds([], { status: 'BUILDING', extra: builtSteps(1) }), [PLAN]: planMd(1),
+    [LIST]: filesTsv(paths.map(p => fileRow('M', '1', '0', p))), ...Object.fromEntries(paths.map(p => [p, 'text\n'])),
+  }
+  const mtimes: Record<string, number> = {}
+  const { seen, git, clock } = diffWorld(on, files, mtimes)
+  const held = new Set<string>()
+  git.answer = argv => (held.has(argv.at(-1) ?? '') ? 'hold' : exited(0, hunkAt(1, 3, argv.at(-1) ?? '')))
+  const REF = '.git/refs/heads/feat/export-csv'
+  let heads = 0
+  const moveHead = () => { files[REF] = `${(++heads % 16).toString(16).repeat(40)}\n` }
+  const press = (p: string) => pressFiles($, `${TREE}${p}`)
+  const runsOf = (p: string) => git.of(p).length
+  // Read at 120 columns, so the line isn't cut.
+  const STALE = 'changed since this diff · press to refresh'
+  await $.session.start(START)
+
+  // A close and a reopen with HEAD and the mtime unchanged: no new run.
+  await press('src/x.ts')
+  await press('src/x.ts')
+  await press('src/x.ts')
+  expect(runsOf('src/x.ts')).toBe(1)
+  expect((await diffOf($, 'src/x.ts')).code).toHaveLength(1)
+
+  // A HEAD move, then a turn's end: x runs again once. The hook resolves while that run is held, and x keeps drawing
+  // its cached diff, with no `loading diff…`.
+  moveHead()
+  held.add('src/x.ts')
+  await endTurn($)
+  await drain()
+  expect(runsOf('src/x.ts')).toBe(2)
+  expect(await diffOf($, 'src/x.ts')).toMatchObject({ code: [expect.any(String)], lines: [] })
+  held.delete('src/x.ts')
+  git.held.shift()?.release(exited(0, hunkAt(1, 3, 'x2')))
+  await drain()
+
+  // An mtime move, then an agent's hand-back: x runs again once.
+  mtimes['src/x.ts'] = 2
+  await endTurn($, 'answer', 'agent-1')
+  await drain()
+  expect(runsOf('src/x.ts')).toBe(3)
+
+  // Two files open: one HEAD move runs both again, in the order they were opened.
+  await press('src/y.ts')
+  moveHead()
+  const two = git.runs.length
+  await endTurn($)
+  await drain()
+  expect(git.runs.slice(two).map(r => r.argv.at(-1))).toEqual(['src/x.ts', 'src/y.ts'])
+
+  // z's run takes 1 500 ms. A close and a reopen (a cache hit) keep that time, so a HEAD move draws the stale line and
+  // runs nothing; the next press runs it once, the row staying unfolded.
+  held.add('src/z.ts')
+  await press('src/z.ts')
+  clock.now += 1_500
+  held.delete('src/z.ts')
+  git.held.shift()?.release(exited(0, hunkAt(1, 3, 'z')))
+  await drain()
+  await press('src/z.ts')
+  await press('src/z.ts')
+  expect(runsOf('src/z.ts')).toBe(1)
+  moveHead()
+  await endTurn($)
+  await drain()
+  expect(await diffOf($, 'src/z.ts', filesAt(120))).toMatchObject({ code: [expect.any(String)], lines: [STALE] })
+  expect(runsOf('src/z.ts')).toBe(1)
+  await press('src/z.ts')
+  expect(runsOf('src/z.ts')).toBe(2)
+  expect(await diffOf($, 'src/z.ts')).toMatchObject({ code: [expect.any(String)], lines: [] })
+  expect((await diffOf($, 'src/z.ts')).label).toMatch(/, diff open$/)
+
+  // Stale cleared: w's 1 500 ms run at HEAD A goes stale at B, and HEAD back at A clears the line with no run.
+  for (const p of ['src/x.ts', 'src/y.ts', 'src/z.ts']) await press(p)
+  held.add('src/w.ts')
+  await press('src/w.ts')
+  clock.now += 1_500
+  held.delete('src/w.ts')
+  git.held.shift()?.release(exited(0, hunkAt(1, 3, 'w')))
+  await drain()
+  const atA = files[REF]
+  moveHead()
+  await endTurn($)
+  await drain()
+  expect((await diffOf($, 'src/w.ts', filesAt(120))).lines).toEqual([STALE])
+  files[REF] = atA!
+  await endTurn($)
+  await drain()
+  expect((await diffOf($, 'src/w.ts')).lines).toEqual([])
+  expect(runsOf('src/w.ts')).toBe(1)
+  await press('src/w.ts')
+
+  // Overlapping refreshes: x and y are open with fast diffs, and v's press holds the one run. With x's stat held, a HEAD
+  // move, a turn's end and an agent's hand-back both start a refresh; once the stat answers, both find x waiting in
+  // the queue. x's refresh fails (not cached), and after v ends x has run once since the move.
+  await press('src/x.ts')
+  await press('src/y.ts')
+  held.add('src/v.ts')
+  await press('src/v.ts')
+  seen.statHeld = '/repo/src/x.ts'
+  moveHead()
+  const xRuns = runsOf('src/x.ts')
+  await endTurn($)
+  await endTurn($, 'answer', 'agent-1')
+  seen.statHeld = ''
+  seen.releaseStat()
+  await drain()
+  git.answer = argv => (argv.at(-1) === 'src/x.ts' ? { ...exited(128), stderr: 'fatal: x\n' } : exited(0, hunkAt(1, 3, argv.at(-1) ?? '')))
+  git.held.shift()?.release(exited(0, hunkAt(1, 3, 'v')))
+  await drain()
+  expect(runsOf('src/x.ts')).toBe(xRuns + 1)
+  expect((await diffOf($, 'src/x.ts')).lines).toEqual(['diff failed: fatal: x'])
 })
 
 test('diff text never enters an atom and the cache keeps 20', { timeoutMs: 60_000 }, async ($, on) => {

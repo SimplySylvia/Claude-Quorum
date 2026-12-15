@@ -30,7 +30,7 @@ import {
 import type { RailFiles } from './task'
 import { SHOW_EMPTY, SHOW_FILTERS, awaitingFrom, awaitingOf, cellWidth, changeHeader, cutAround, cutEnd, confidenceRow, footprint, glue, iconsOn, isBigTree, isEditShown, markText, markWords, roundKept, runEnds, showDefault, showLines, showOf, slashes, stepFindings, stepRows, trackFindings, treeHeader, treeRows, wrap } from './tree'
 import type { StepLine, TreeChange, TreeEdit, TreePart, TreeRow } from './tree'
-import { ALL_LINES, CACHE_MAX, DIFF_TIMEOUT_MS, FIRST_LINES, GIT_ENV, cleanDiff, cutDiff, diffArgv, failedText, ignoreArgv, pathsOk, rejectedText, untrackedArgv } from './diff'
+import { ALL_LINES, CACHE_MAX, DIFF_TIMEOUT_MS, FIRST_LINES, GIT_ENV, REFRESH_MAX_MS, cleanDiff, cutDiff, diffArgv, failedText, ignoreArgv, pathsOk, rejectedText, untrackedArgv } from './diff'
 import type { CleanDiff } from './diff'
 import { isClosed, isFrontier, isHandoffOf, isMapSlug, isSessionId, joinGists, mapPhase, mapStepper, mapWaits, mergedCount, nextStates, nowTicket, parseMapMd, parseTaskStates, parseTasksMd, parseTicket, readyTasks, statesOf, taskDots, taskRow, taskState, ticketOrder, ticketRow, ticketSummary, wrapWhole } from './map'
 import { BUTTON_FRAME, endedText, fitRun, gateNow, parseRunMarker, runCardRows, runForms, runToast, runView, stoppedAt, stoppedText, stripControls, waitingText, withSlug } from './run'
@@ -884,6 +884,50 @@ async function runJob($: EngineInterface, k: string, run: typeof diffRun): Promi
   run.outcomes.set(k, outcome)
   if (outcome.kind === 'diff') run.stale.delete(k)
   if (run === diffRun && (await read($, diffsOpen)).includes(k)) redraw($)
+}
+
+// At a turn's end or an agent's hand-back: each open diff of the task on show whose last result is a diff, its row
+// still listed with paths that pass, is checked against HEAD and its file's mtime now. After the reads, a key still
+// open and not pending already: an unchanged cache key clears the stale line; a cached one becomes the outcome with no
+// run; else a last run of at most REFRESH_MAX_MS queues a re-run, in open order, and a longer one draws the stale line.
+// The checks and pushes have no await between them, so two refreshes never queue a file twice.
+async function refreshDiffs($: EngineInterface): Promise<void> {
+  const run = diffRun
+  const t = await read($, task)
+  const base = t?.files?.base ?? ''
+  if (!t || base === '') return
+  const prefix = `${t.slug}\t`
+  const kept = (await read($, diffsOpen)).flatMap(k => {
+    const f = k.startsWith(prefix) ? t.files?.files.find(x => x.path === k.slice(prefix.length)) ?? null : null
+    return run.outcomes.get(k)?.kind === 'diff' && f !== null && pathsOk(f) ? [{ k, f }] : []
+  })
+  if (kept.length === 0) return
+  const tree = await codeTreeOf($, t)
+  const head = await treeHead($, tree)
+  const keyed: { k: string; cacheKey: string }[] = []
+  for (const { k, f } of kept) keyed.push({ k, cacheKey: await cacheKeyOf($, tree, head, base, f) })
+  const open = await read($, diffsOpen)
+  if (run !== diffRun) return
+  let changed = false
+  for (const { k, cacheKey } of keyed) {
+    const outcome = run.outcomes.get(k)
+    if (outcome?.kind !== 'diff' || !open.includes(k) || run.inFlight === k || run.pressSlot === k || run.queue.includes(k)) continue
+    const hit = run.cache.get(cacheKey)
+    if (cacheKey === outcome.cacheKey) {
+      changed = run.stale.delete(k) || changed
+    } else if (hit) {
+      run.outcomes.set(k, { kind: 'diff', cacheKey, tookMs: hit.tookMs })
+      run.stale.delete(k)
+      changed = true
+    } else if (outcome.tookMs <= REFRESH_MAX_MS) {
+      run.queue.push(k)
+    } else if (!run.stale.has(k)) {
+      run.stale.add(k)
+      changed = true
+    }
+  }
+  pump($)
+  if (changed) redraw($)
 }
 
 // git's runs for one file: its tracked diff, and for an `A` row that printed nothing, `check-ignore` then the
@@ -1927,6 +1971,8 @@ export const register: Register = (on, options) => {
         // The record stays as it was; the next turn's end settles it.
       }
     }
+    // Not awaited: the refresh's git runs end after the hook returns.
+    void refreshDiffs($).catch(() => undefined)
     return done
   })
 
