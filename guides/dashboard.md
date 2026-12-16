@@ -318,7 +318,7 @@ A file row reads `✓ M report.py  +86 −3  s3  ✗1`:
 |---|---|
 | Progress | `✓` built and changed, `○` not yet, `●` being edited, `*` changed though no step names it (`unplanned`) |
 | Letter | `M` modified, `A` added, `D` deleted, `R` renamed; dim while only planned |
-| Lines | `+86 −3`, or `bin` for a binary file. A folder shows its rollup, `(+12 −3 · 1 open)`: the lines its files add and remove, and its open findings. In a narrow pane it drops `· 1 open`, then the whole rollup |
+| Lines | `+86 −3`, or `bin` for a binary file. A folder shows its rollup, `(+12 −3 · 1 open)`: the lines its files add and remove, and its open findings. A folder whose rollup is all zero keeps its `N files`. In a narrow pane it drops `· 1 open`, then the whole rollup |
 | Step | `s3`, the lowest step that names the file |
 
 Under `show all`, past 15 files, clean folders start folded. Any other filter draws every shown file's folders open.
@@ -348,10 +348,12 @@ as `No file has findings`, with `press a to show all` under it.
 
 In the terminal, press a changed file to open its diff under its findings, and press it again to close it. The diff
 is git's, against the task's base, drawn with Claude Code's diff colours. git runs for one file at a time.
-A press shows whole hunks up to 20 lines, then a **Show all** button that draws the diff to 400 lines; past that it
-ends with `diff too long: 396 of 600 lines shown`. Claude Code draws 100 000 characters of a pane in all, so the open
-diffs share what the tree's rows leave, and a very long line, such as a minified file's, is cut at its end. A diff cut
-there ends with `diff too long: cut to fit the pane` and offers no **Show all**, since 400 lines would draw no more.
+One diff is open at a time: opening another file's diff closes the one that was open, and a filter that hides the
+open file closes its diff.
+A press shows whole hunks up to 20 lines. When anything is cut, a **Show all** button follows, which draws the diff to
+400 lines; when 400 lines still cut it, it ends with `diff too long: 396 of 600 lines shown`.
+Each diff line is cut at 120 characters, ending with `…`, and a row ends at the pane's edge with no wrap, so a very
+long line, such as a minified file's, takes one row.
 After **Show all**, the focus goes back to the file's row.
 
 An open diff can also read one line: `loading diff…` while git runs; `diff failed: …` with git's first error line; `diff timed out after 10 s`, since git stops after 10 seconds; `diff refused: the path isn't inside the repo`; `diff refused: the path is ignored`, for an added file git ignores, such as a `.env`; `binary file: no diff`; `no changes against base`; `no diff yet`, for a file that can't show a diff yet, such as one only planned; `press to load the diff`, after a reload; or `changed since this diff · press to refresh`.
@@ -382,9 +384,10 @@ The findings the verifier kept sit under their files, and under **other** with n
 | dim, `dropped on dispute in round 1` | The voter dropped it after the builder disputed it |
 
 Folders roll up their findings (`src/  (+12 · 1 open)  ✗1  n1`). A tree with no recorded list yet keeps the file
-count (`src/  2 files  ✗1  n1`). Press a row to fold or open it, or a finding for its full title, the verifier's
-confidence, and a **copy path** button. In the terminal, a press on a changed file opens its diff
-([above](#a-files-diff)).
+count (`src/  2 files  ✗1  n1`), and so does a folder whose rollup is all zero. Press a row to fold or open
+it. Under any filter but `show all`, folders stay open, and a press on a folder changes nothing. Press a finding
+for its full title, the verifier's confidence, and a **copy path** button. In the terminal, a press on a changed
+file opens its diff ([above](#a-files-diff)).
 
 The tree shows only the task's changed files and the files its findings name. For a whole-repo tree that animates
 as Claude reads and writes, try [claude-code-filetree](https://github.com/data-goblin/claude-code-filetree), a

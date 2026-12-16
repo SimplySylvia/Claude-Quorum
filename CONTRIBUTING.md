@@ -157,7 +157,8 @@ the typed command, `badge.ts` the badge's words, colour and Next, with Next's pe
 Agents tab's pure model (the report path rule, the lens, a call's masked words, a reviewer's reads and the seconds
 format), `tabs.ts` the four pane ids, their titles, which tabs are due, open unasked or reopen, and which listed tabs
 a missing one goes before, `diff.ts` the Files tab diff's pure parts (the path check `isRepoPath` and `pathsOk`,
-git's argv forms, `cleanDiff`'s hunk reader, the hunk-edge cut `cutDiff`, and the failure lines), and `plan-view.ts`
+git's argv forms, `cleanDiff`'s hunk reader, the hunk-edge cut `cutDiff`, the 120-character line cut `cutLine`,
+and the failure lines), and `plan-view.ts`
 re-exports the Plan tab's model under its old names and adds `fileHref`, the `file://` link to plan.html, and the
 approval frame drawn above the plan approval question: its rows (`frameRows`, `frameText`) and their cut to the
 terminal's 12 rows at 40 columns, less any rows reserved above it (`frameLines`, `fitFrame`); `register.tsx` hooks
