@@ -269,6 +269,23 @@ SITES
   grep -qF 'rm -f <path> <path>.from-reply <path>.last-stop' "$REPO_ROOT/skills/review-loop/steps.md"
 }
 
+@test "every agent that edits or runs code names its tools, so it carries none of the user's other tools" {
+  # An agent with no tools: line starts with every tool in the user's setup, MCP servers included, and carries their
+  # definitions through each call. The blind user and the a11y auditor keep that: they drive the app with whatever
+  # browser tools the user has.
+  fm() { awk 'NR == 1 { next } /^---$/ { exit } { print }' "$REPO_ROOT/agents/$1.md"; }
+  [ "$(fm builder | grep '^tools:')" = 'tools: Read, Grep, Glob, Edit, Write, NotebookEdit, Bash, TaskStop, Skill' ]
+  [ "$(fm prover | grep '^tools:')" = 'tools: Read, Grep, Glob, Write, Bash, TaskStop' ]
+  # The prover still never edits.
+  fm prover | grep -qx 'disallowedTools: Edit, NotebookEdit, Agent'
+  # Every other agent but the two that need the browser has a list too.
+  for f in "$REPO_ROOT"/agents/*.md; do
+    a=$(basename "$f" .md)
+    case "$a" in blind-user|a11y-auditor) continue ;; esac
+    fm "$a" | grep -q '^tools: ' || { echo "agents/$a.md has no tools: line"; return 1; }
+  done
+}
+
 @test "every agent definition says to Write its full report to the Report file, then hand back one line" {
   # One section, the same words in each: the agent writes the file with its Write tool and hands back its status
   # line and the path; a hook saves its reply there only when it stops without writing it.

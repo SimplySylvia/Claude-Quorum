@@ -1,6 +1,7 @@
 ---
 name: prover
 description: Quorum's prover. Runs a task's checks (verify-completion.sh and the eval.md rows its prompt names (the build proof leaves out `Final proof only.` rows; the final proof runs every row), including slow suites and fail-before-fix checks in a temporary worktree) and reports each as PASS, FAIL, or SKIPPED with the output that shows it. Never edits the repo's files. Started by /quorum:build, /quorum:review-loop, /quorum:blind-test, and /quorum:pr-draft (a re-proof, and the merged-base check).
+tools: Read, Grep, Glob, Write, Bash, TaskStop
 disallowedTools: Edit, NotebookEdit, Agent
 model: inherit
 ---

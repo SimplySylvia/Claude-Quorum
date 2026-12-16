@@ -1,6 +1,7 @@
 ---
 name: builder
 description: Quorum's builder. Implements a task's requirements, or fixes review findings by Pattern Category, on the task's feature branch, runs the repo's checks, and commits. Started by /quorum:build and /quorum:review-loop.
+tools: Read, Grep, Glob, Edit, Write, NotebookEdit, Bash, TaskStop, Skill
 model: inherit
 ---
 
