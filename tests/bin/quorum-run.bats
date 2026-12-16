@@ -1,5 +1,6 @@
 #!/usr/bin/env bats
 load ../helpers
+bats_require_minimum_version 1.5.0
 
 setup() { make_repo; }
 teardown() { cleanup_repo; }
@@ -226,4 +227,38 @@ is_start_time() { [[ "$1" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}\ [0-9]{2}:[0-9]{2}$ ]];
   run "$BIN/quorum-run" enter s1 --deep-research extreme
   [ "$status" -eq 2 ]
   [ "$(cat .tasks/.run-sessions/s1)" = "sentinel" ]
+}
+
+# enter's fallback adoption after a clear: old-1 was cleared with a run marker, and new-1's transcript names old-1
+# (clear_fixture).
+@test "enter adopts then carries the old run's settings" {
+  clear_fixture
+  mkdir -p .tasks/.run-sessions
+  printf '2001-01-01 00:00\nuntil review\nyes\nslug x\n' > .tasks/.run-sessions/old-1
+  git worktree add -q "$BATS_TEST_TMPDIR/wt" -b wt-branch
+  cd "$BATS_TEST_TMPDIR/wt"
+  run --separate-stderr env CLAUDE_CODE_SESSION_ID=new-1 "$BIN/quorum-run" enter new-1
+  cd "$WORK"
+  [ "$status" -eq 0 ]
+  [ "$stderr" = "Cleared 2 requests · x carried over at ? · next /quorum:run · found by /quorum:run" ]
+  [ ! -e .tasks/.run-sessions/old-1 ]
+  line1=$(sed -n 1p .tasks/.run-sessions/new-1)
+  is_start_time "$line1"
+  [ "$line1" != "2001-01-01 00:00" ]
+  [ "$(sed -n '2,$p' .tasks/.run-sessions/new-1)" = "$(printf 'until review\nyes\nslug x\ncarried')" ]
+  [ ! -e "$BATS_TEST_TMPDIR/wt/.tasks" ]
+}
+
+@test "enter refused adopts nothing" {
+  clear_fixture
+  mkdir -p .tasks/.run-sessions .tasks/.active-sessions
+  printf '2001-01-01 00:00\nyes\n' > .tasks/.run-sessions/old-1
+  printf 'demo\n' > .tasks/.active-sessions/old-1
+  run --separate-stderr env CLAUDE_CODE_SESSION_ID=new-1 "$BIN/quorum-run" enter new-1 --switch-anyway
+  [ "$status" -eq 2 ]
+  [[ "$stderr" != *"found by"* ]]
+  [ "$(cat .tasks/.run-sessions/old-1)" = "$(printf '2001-01-01 00:00\nyes')" ]
+  [ -f .tasks/.active-sessions/old-1 ]
+  [ ! -e .tasks/.run-sessions/new-1 ]
+  [ ! -e .tasks/.active-sessions/new-1 ]
 }

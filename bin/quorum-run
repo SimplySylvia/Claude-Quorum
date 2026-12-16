@@ -13,8 +13,11 @@
 #   quorum-run leave SESSION    remove it (hooks/session-end.sh also does when the session ends, except on a clear)
 #   quorum-run sessions         SESSION<TAB>STARTED (YYYY-MM-DD HH:MM) for each marked session
 #
-# enter takes the run's own flags in any order: --until STAGE (spec, plan, build, review, blind or pr), --yes,
-# --research, --no-research, --deep-research [quick|standard|deep] (standard when no level follows) and --models.
+# enter first adopts the files of the session a clear ended, when this session has none and its transcript names that
+# one (libexec/adopt.sh's quorum_adopt_fallback, after every argument is checked), and says so on stderr with
+# `· found by /quorum:run`. It takes the run's own flags in any order: --until STAGE (spec, plan, build, review, blind
+# or pr), --yes, --research, --no-research, --deep-research [quick|standard|deep] (standard when no level follows) and
+# --models.
 # The marker's lines:
 #   1  the start time, YYYY-MM-DD HH:MM
 #   then, each only when its flag was given and in this order: `until STAGE`, `yes`, `research`, `no-research`,
@@ -42,7 +45,9 @@ case $0 in */*) HERE=$(cd "${0%/*}" && pwd) ;; *) HERE=$(pwd) ;; esac  # dirname
 valid_session() { printf '%s' "$1" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9_-]*$'; }
 # has_line FILE LINE: FILE holds LINE as a whole line, with any CR ignored.
 has_line() { tr -d '\r' < "$1" | grep -qx "$2"; }
-DIR="$("$HERE/quorum-active-task" --main)/.tasks/.run-sessions"
+# marker_dir: set DIR to the main working tree's .tasks/.run-sessions. Each command calls it once; enter calls it after
+# its fallback adoption, which can move the pointer that makes a repo below the project folder the root.
+marker_dir() { DIR="$("$HERE/quorum-active-task" --main)/.tasks/.run-sessions"; }
 
 case "${1:-}" in
   enter)
@@ -69,6 +74,12 @@ case "${1:-}" in
         *) die "unknown argument '$1': enter takes --until STAGE, --yes, --research, --no-research, --deep-research [LEVEL] and --models" ;;
       esac
     done
+    # Every argument is valid: adopt a cleared session's files first, so a refused enter adopts nothing, and the
+    # adopted marker's saved lines carry below.
+    # shellcheck source=libexec/adopt.sh
+    . "$HERE/../libexec/adopt.sh"
+    quorum_adopt_fallback "$HERE" "$session" /quorum:run || true
+    marker_dir
     mkdir -p "$DIR"
     marker="$DIR/$session"; tmp="$DIR/.$session.tmp"
     if [ -z "$stage$yes$research$no_research$deep$models" ] && [ -f "$marker" ] && has_line "$marker" adopted; then
@@ -92,6 +103,7 @@ case "${1:-}" in
   slug)
     valid_session "${2:-}" || die "slug needs a session id"
     printf '%s' "${3:-}" | grep -Eq '^[a-z0-9][a-z0-9.-]*$' || die "slug needs a slug matching ^[a-z0-9][a-z0-9.-]*\$"
+    marker_dir
     marker="$DIR/$2"; tmp="$DIR/.$2.tmp"
     [ -f "$marker" ] || exit 1
     drop=""
@@ -109,6 +121,7 @@ case "${1:-}" in
     mv -f "$tmp" "$marker" ;;
   stage)
     valid_session "${2:-}" || die "stage needs a session id"
+    marker_dir
     marker="$DIR/$2"; tmp="$DIR/.$2.tmp"
     [ -f "$marker" ] || exit 1
     awk '
@@ -120,15 +133,19 @@ case "${1:-}" in
     mv -f "$tmp" "$marker" ;;
   saved)
     valid_session "${2:-}" || die "saved needs a session id"
+    marker_dir
     [ -f "$DIR/$2" ] || exit 1
     awk 'NR > 1 { sub(/\r$/, ""); print }' "$DIR/$2" ;;
   escalated)
     valid_session "${2:-}" || die "escalated needs a session id"
+    marker_dir
     if [ -f "$DIR/$2" ] && ! has_line "$DIR/$2" escalated; then echo escalated >> "$DIR/$2"; fi ;;
   leave)
     valid_session "${2:-}" || die "leave needs a session id"
+    marker_dir
     rm -f "$DIR/$2" ;;
   sessions)
+    marker_dir
     for f in "$DIR"/*; do
       [ -f "$f" ] || continue
       printf '%s\t%s\n' "$(basename "$f")" "$(head -n 1 "$f")"

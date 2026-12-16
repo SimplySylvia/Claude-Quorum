@@ -34,27 +34,6 @@ wait_usage() {
   return 1
 }
 
-# clear_log FILE OLD [LINE] [VIA]: a new session's transcript, as Claude Code 2.1.348 writes it: mode and
-# session-owner records, then the derived-from record naming OLD with VIA (clear) on LINE (3), then one more record.
-clear_log() {
-  local i=3
-  {
-    printf '%s\n' '{"type":"mode","mode":"default"}' '{"type":"session-owner","owner":"t"}'
-    while [ "$i" -lt "${3:-3}" ]; do printf '{"type":"meta","n":%d}\n' "$i"; i=$((i + 1)); done
-    printf '{"type":"derived-from","v":1,"sessionId":"new-1","sessions":[{"type":"claude_code_session","id":"%s","via":"%s"}]}\n' "$2" "${4:-clear}"
-    printf '%s\n' '{"type":"api-request-route"}'
-  } > "$1"
-}
-# old_log ID [DIR]: the old session's transcript in DIR (LOGS), with 2 requests (3 assistant lines, one repeated).
-old_log() {
-  local dir=${2:-$LOGS}
-  mkdir -p "$dir"
-  {
-    printf '%s\n' '{"type":"user","timestamp":"2026-01-02T03:04:05.000Z","uuid":"u1","message":{"content":"hi"}}'
-    printf '{"type":"assistant","timestamp":"2026-01-02T03:04:%s.000Z","requestId":"%s","uuid":"%s","message":{"model":"claude-opus-5-5","usage":{"input_tokens":1,"cache_creation_input_tokens":0,"cache_read_input_tokens":10,"output_tokens":5}}}\n' \
-      10 req_A a1 11 req_A a2 12 req_B a3
-  } > "$dir/$1.jsonl"
-}
 # old_files ID [pointer] [run] [map]: ID's files: a pointer to demo, a run marker with `yes` and `slug demo`, and a
 # map marker in map billing.
 old_files() {

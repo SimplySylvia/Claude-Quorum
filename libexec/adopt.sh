@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2034  # QA_LINE is set for the scripts that source this file
-# Sourced by hooks/prompt-adopt.sh: after a clear, move the cleared session's files to the new session id and build
-# the line that says so. Not run on its own. This file only defines functions; sourcing it runs nothing.
+# Sourced by hooks/prompt-adopt.sh, and for the fallback by quorum-active-task --adopt, quorum-run enter and
+# quorum-map enter: after a clear, move the cleared session's files to the new session id and build the line that says
+# so. Not run on its own. This file only defines functions; sourcing it runs nothing.
 #
 # A session's files are its pointer (.tasks/.active-sessions/<id>), its run marker (.tasks/.run-sessions/<id>) and its
 # map marker (.tasks/.map-sessions/<id>), all in the main working tree. hooks/session-end.sh keeps them on a clear, and
@@ -29,6 +30,13 @@
 #     A moved run marker gives `next /quorum:run` (`the run carried over` with no slug). A moved pointer alone names
 #     the command for its status; with no valid slug it reads `the task carried over · next /quorum:run`. A moved map
 #     marker alone gives `map <map> carried over · next /quorum:map <map>`.
+# quorum_adopt_fallback BIN NEW BY [ROOT MAIN]
+#     the adoption a command makes when the first prompt's hook hasn't (the desktop app writes the transcript only
+#     after that hook runs). ROOT and MAIN are the new session's, else read from
+#     `CLAUDE_CODE_SESSION_ID=NEW BIN/quorum-active-task --all`. When NEW is a valid id with no file in MAIN/.tasks, it
+#     reads the old id from NEW's own transcript (quorum_adopt_log, then quorum_adopt_old_id) and runs quorum_adopt on
+#     that one id. After an adoption it prints `QA_LINE · found by BY` on stderr and returns 0. Every other case returns
+#     1 and prints nothing. It writes no usage row: the hook does.
 # Every helper's stderr goes to /dev/null. Bash 3.2 compatible.
 
 QA_ROOT='' QA_MAIN='' QA_LOG='' QA_LINE=''
@@ -149,5 +157,26 @@ EOF
       fi ;;
   esac
   QA_LINE="$head · $middle · next $cmd"
+  return 0
+}
+
+quorum_adopt_fallback() {
+  local bin=$1 new=$2 by=$3 root=${4:-} main=${5:-} out kind new_log old
+  [[ $new =~ $QA_ID_PAT ]] || return 1
+  if [ -z "$main" ]; then
+    out=$(CLAUDE_CODE_SESSION_ID="$new" "$bin/quorum-active-task" --all 2>/dev/null) || return 1
+    { IFS= read -r _; IFS= read -r root; IFS= read -r _; IFS= read -r main; } <<EOF
+$out
+EOF
+    [ -n "$main" ] || return 1
+  fi
+  for kind in active run map; do
+    if [ -e "$main/.tasks/.$kind-sessions/$new" ]; then return 1; fi
+  done
+  # The new session's own transcript names the old id; QA_LOG, which quorum_adopt sets, is the old id's.
+  new_log=$(quorum_adopt_log "$bin" "$root" "$new") || return 1
+  old=$(quorum_adopt_old_id "$new_log" "$new") || return 1
+  quorum_adopt "$bin" "$old" "$new" || return 1
+  printf '%s · found by %s\n' "$QA_LINE" "$by" >&2 || true
   return 0
 }

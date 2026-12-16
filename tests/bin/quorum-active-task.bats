@@ -492,3 +492,123 @@ dotgit --list rc=0
 EXPECTED
   diff "$BATS_TEST_TMPDIR/expected" "$BATS_TEST_TMPDIR/actual"
 }
+
+# --adopt: the fallback adoption after a clear, for a session whose first prompt's hook didn't adopt. old-1 was
+# cleared with a pointer to demo (BUILDING); new-1's transcript names old-1 (clear_fixture).
+adopt_setup() {
+  "$BIN/quorum-state" --task demo init LOW BUILDING
+  point old-1 demo
+  clear_fixture "$@"
+}
+ADOPT_LINE='Cleared 2 requests · demo carried over at BUILDING · next /quorum:run'
+
+@test "adopt: --adopt moves the files, prints the slug, and ends the line found by quorum-active-task --adopt" {
+  adopt_setup
+  "$BIN/quorum-run" enter old-1 --yes
+  run_before=$(cat .tasks/.run-sessions/old-1)
+  as new-1 --adopt
+  [ "$status" -eq 0 ]
+  [ "$output" = demo ]
+  [ "$stderr" = "$ADOPT_LINE · found by quorum-active-task --adopt" ]
+  [ ! -e .tasks/.active-sessions/old-1 ]
+  [ ! -e .tasks/.run-sessions/old-1 ]
+  [ "$(cat .tasks/.active-sessions/new-1)" = demo ]
+  [ "$(cat .tasks/.run-sessions/new-1)" = "$run_before"$'\n'adopted ]
+}
+
+@test "adopt: --by /quorum:plan ends the line found by /quorum:plan" {
+  adopt_setup
+  as new-1 --adopt --by /quorum:plan
+  [ "$status" -eq 0 ]
+  [ "$output" = demo ]
+  [ "$stderr" = "$ADOPT_LINE · found by /quorum:plan" ]
+}
+
+@test "adopt: the line counts the old transcript's requests" {
+  adopt_setup
+  as new-1 --adopt
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == "Cleared 2 requests · "* ]]
+}
+
+@test "adopt: a session that already has a pointer adopts nothing" {
+  adopt_setup
+  mkdir -p .tasks/mine; point new-1 mine
+  as new-1 --adopt
+  [ "$status" -eq 0 ]
+  [ "$output" = mine ]
+  [ -z "$stderr" ]
+  [ "$(cat .tasks/.active-sessions/old-1)" = demo ]
+}
+
+@test "adopt: no transcript gives plain quorum-active-task's output and exit" {
+  adopt_setup
+  rm "$LOGS/new-1.jsonl"
+  as new-1
+  plain_status=$status plain_output=$output plain_stderr=$stderr
+  [ "$plain_status" -eq 1 ]
+  as new-1 --adopt
+  [ "$status" -eq "$plain_status" ]
+  [ "$output" = "$plain_output" ]
+  [ "$stderr" = "$plain_stderr" ]
+  [ -f .tasks/.active-sessions/old-1 ]
+  [ ! -e .tasks/.active-sessions/new-1 ]
+}
+
+@test "adopt: plain, --main, --root, --code and --all move nothing with the same fixture" {
+  adopt_setup
+  for m in "" --main --root --code --all; do
+    as new-1 $m
+    [ -f .tasks/.active-sessions/old-1 ]
+    [ ! -e .tasks/.active-sessions/new-1 ]
+    [[ "$stderr" != *"found by"* ]]
+  done
+}
+
+# The pointer moves into the repo, which then becomes the root: the slug is read with the root resolved again.
+@test "adopt: with CLAUDE_PROJECT_DIR set to a folder that holds the repo, --adopt prints the adopted slug" {
+  nest_repo
+  adopt_setup "$PARENT"
+  export CLAUDE_PROJECT_DIR="$PARENT"
+  as new-1 --adopt
+  [ "$status" -eq 0 ]
+  [ "$output" = demo ]
+  [ "$stderr" = "$ADOPT_LINE · found by quorum-active-task --adopt" ]
+  [ -f .tasks/.active-sessions/new-1 ]
+  [ ! -e "$PARENT/.tasks" ]
+}
+
+# --adopt finds the session's own transcript with CLAUDE_PROJECT_DIR set, so quorum-session never runs
+# quorum-active-task (which would run --adopt's own resolution again).
+@test "adopt: a copy of quorum-session beside a quorum-active-task stub that fails still finds the transcript" {
+  adopt_setup
+  stub="$BATS_TEST_TMPDIR/stub"; mkdir -p "$stub"
+  cp "$BIN/quorum-session" "$stub/"
+  printf '#!/bin/sh\n: > "%s/called"\nexit 99\n' "$stub" > "$stub/quorum-active-task"
+  chmod +x "$stub/quorum-active-task"
+  run bash -c '. "$1/../libexec/adopt.sh"; quorum_adopt_log "$2" "$3" new-1' _ "$BIN" "$stub" "$(git_root)"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$LOGS/new-1.jsonl" ]
+  [ ! -e "$stub/called" ]
+}
+
+@test "adopt: --by with no command exits 1 and moves nothing" {
+  adopt_setup
+  as new-1 --adopt --by
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == quorum-active-task:* ]]
+  as new-1 --adopt --by ''
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == quorum-active-task:* ]]
+  [ -f .tasks/.active-sessions/old-1 ]
+  [ ! -e .tasks/.active-sessions/new-1 ]
+}
+
+@test "adopt: an unknown argument after --adopt exits 1 and moves nothing" {
+  adopt_setup
+  as new-1 --adopt --set demo
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == quorum-active-task:* ]]
+  [ -f .tasks/.active-sessions/old-1 ]
+  [ ! -e .tasks/.active-sessions/new-1 ]
+}
