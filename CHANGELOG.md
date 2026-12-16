@@ -4,6 +4,66 @@ All notable changes to this plugin. Versions match `version` in `.claude-plugin/
 installed copy, run `claude plugin marketplace update quorum`, then `claude plugin update quorum@quorum`, and restart
 Claude Code.
 
+## 0.19.0 (2026-12-15)
+
+A code review reads less and starts fewer reviewers, a third model group runs the second-opinion agents on a model
+you choose, and every agent's token use is now recorded per task. No action needed.
+
+### Added
+
+- **A third model group.** `standard_model` ("second opinion") sits between the deciding reviewers and the helpers:
+  the pattern, docs and accessibility auditors, the source verifier, and the spec reviewer as the Spec Improver run
+  on it instead of the deciding model. It defaults to `ask`, so the first task in a repo asks for three choices
+  instead of two and remembers them in `.claude/quorum.json`. See
+  [Choosing models](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.19.0/guides/reference.md#choosing-models).
+- **`model_overrides` pulls one agent out of its group.** The plugin option takes comma-separated `<agent>=<model>`
+  pairs, such as `docs-auditor=inherit,pr-writer=inherit`. A pair beats the group for every task in the repo, and is
+  never asked for. See [Choosing models](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.19.0/guides/reference.md#choosing-models).
+- **`quorum-plan steps-in-range <range>` prints only the plan steps a diff range touches**, with the plan's title.
+  A diff-mode reviewer reads that instead of the whole `plan.md`, the largest thing it used to read, and falls back
+  to the whole plan when the range changes a file no printed step names. See [Helpers](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.19.0/guides/reference.md#helpers).
+- **`quorum-review-brief` prints the part of a spec a reviewer needs.** It keeps the requirements the range's plan
+  steps claim and the checks for them, dropping the rollback plan, the blind-test goal and the fast checks. Scoped
+  to one plan step it measured 63% smaller than `rd.md` and `eval.md` together; a whole-branch range keeps every
+  requirement and saves 3%. See [Helpers](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.19.0/guides/reference.md#helpers).
+- **`quorum-findings raised-by KEPT FILE...` names the reviewers whose findings survived the vote.** Findings are
+  matched by `file:line`, so the voter rewording a header doesn't lose one. See
+  [Helpers](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.19.0/guides/reference.md#helpers).
+- **A task records what each agent spent.** When an agent stops, a `SubagentStop` hook appends one row to
+  `.tasks/<slug>/usage.tsv`: the agent, when it ran, the models it used, how many API responses it took, and its
+  input, cache write, cache read and output tokens. No transcript text is kept, and a response spanning several
+  lines is counted once. See [usage.tsv](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.19.0/guides/reference.md#usagetsv).
+- **`quorum-usage` reads those records.** It prints a table for the active task, `--task <slug>` for another,
+  `--all` for every task and session, and `--raw` for the rows. Tokens are counted, never priced, and the four
+  token columns are separate meters that are never added together. See [usage.tsv](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.19.0/guides/reference.md#usagetsv).
+
+### Changed
+
+- **A code review round runs fewer reviewers.** The pattern auditor no longer runs on a diff, keeping its place in
+  plan and map mode; the docs auditor runs on a diff only when the range changes a docs path. Across 357 measured
+  diff-mode runs of the two, 6 findings survived. A MEDIUM or HIGH round is now 3 to 5 reviewers, was 4 to 6. See
+  [The reviewers' lenses](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.19.0/guides/reference.md#the-reviewers-lenses).
+- **A review round after the first starts fewer reviewers still.** It runs the Logic & Edge-Case Hunter always, the
+  Test Adequacy Hunter when the fix touches code or tests, and of the architecture, docs and accessibility
+  reviewers only those whose findings the last round kept. The range holds only that fix, so a reviewer that found
+  nothing in it has nothing to re-check. See [The reviewers' lenses](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.19.0/guides/reference.md#the-reviewers-lenses).
+- **One hook runs the three guards that watch the same tools.** `protect-checks.sh`, `map-guard.sh` and
+  `run-guard.sh` were three entries on one matcher, so every Edit, Write, NotebookEdit and Bash call started three
+  shells and looked the active task up three times; one hook now does it once, cutting 9 git processes per call to
+  3. The first guard to refuse a call ends the hook, where a call breaking two rules used to print both refusals.
+  See [When the hooks run](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.19.0/guides/guardrails.md#when-the-hooks-run).
+- **The build proof no longer re-runs `verify-completion.sh` on a tree the builder just checked.**
+  `quorum-verify-stamp current` exits 0 when the stamp matches the tree, and `show` prints both keys; it runs no
+  checks and writes no stamp. Only the build proof reads it — the final proofs and the PR-draft re-proof still run
+  the script. See [What a task must prove](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.19.0/guides/guardrails.md#what-a-task-must-prove).
+- **The writing rule every agent reads is smaller.** `skills/pipeline-laws/writing.md` keeps all nine rules, the
+  mode lists and the colliding glossary terms, at 5,821 bytes instead of 8,019. The catalogues it only pointed to
+  moved to `writing-extra.md`, which an agent reads when it needs them, so a run no longer pays for them. The rules
+  themselves are unchanged. See [Agents](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.19.0/guides/reference.md#agents).
+- **The dashboard's Spend line names all three model groups**, and a model mismatch is reported per group. A spec
+  reviewer is no longer checked for a mismatch, since its group follows its persona. See
+  [Choosing models](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.19.0/guides/reference.md#choosing-models).
+
 ## 0.18.2 (2026-12-15)
 
 A review round no longer stops when a background agent hands back its report without writing the report file.
