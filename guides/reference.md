@@ -740,6 +740,7 @@ Set through Claude Code's plugin options. Defaults are in `.claude-plugin/plugin
 | `worktrees` | `false` | Build each task in its own git worktree ([More than one task at a time](running-a-task.md#more-than-one-task-at-a-time)) |
 | `file_icons` | `off` | Icons in the dashboard's file tree: `off` or `nerd`; `nerd` needs a Nerd Font in the terminal |
 | `open_plan_page` | `true` | Open [the plan page](#the-plan-page) in the default browser once, when a plan is ready for your approval. Turn it off on a remote or headless machine |
+| `clear_gate` | `30` | How many API requests a session's context must hold, since its last compaction, before a stage offers a `/clear`, 0 to 1000. 0 turns the offers off |
 | `blind_block_dirs` | `src,app,lib,packages,Source,Content` | Folders the blind user can't read² |
 | `blind_block_exts` | `ts,tsx,js,jsx,py,rs,go,cpp,h,java,kt,rb` | File types the blind user can't read² |
 
@@ -963,7 +964,7 @@ These are in `bin/`, on the Bash PATH while the plugin is enabled. From a termin
 | `quorum-reviews` | Tidies up unfinished `/quorum:review` runs |
 | `quorum-run` | Marks a `/quorum:run` session, for the run guard |
 | `quorum-secrets` | Finds secrets before they're read or committed |
-| `quorum-session` | Summarizes session logs, for `/quorum:retro` |
+| `quorum-session` | Summarizes session logs, for `/quorum:retro`. `requests` counts the API requests a session's context holds since its last compaction |
 | `quorum-simplify` | `/quorum:simplify` runs it; by hand, only `undo` or `finish` after a cut-off pass ([guardrail](guardrails.md#simplify-any-branch)) |
 | `quorum-state` | Reads and updates `state.md`; `sweep` [marks merged tasks](#merged-sweep); `index` [lists every task](#state-index) |
 | [`quorum-ticket`](#quorum-ticket) | Reads and saves a ticket's snapshot |

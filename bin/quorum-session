@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Find and summarize Claude Code session logs, for /quorum:retro: what a session spent its tool calls on, without
-# its content.
+# its content. Also count the API requests a session's context holds, for a stage deciding whether to offer a /clear.
 #
 #   quorum-session path [SESSION_ID]       the session's log: the one with that id in any project, else this
 #                                          project's newest. Exit 1 if there's none
@@ -16,10 +16,21 @@
 #     reread<TAB>PATH<TAB>READS            files read 3 or more times
 #     hunt<TAB>LONGEST<TAB>RUNS            the longest run of Read, Grep, and Glob calls with no edit between them,
 #                                          and how many runs reached 8
+#   quorum-session requests [--check] [--gate N] [SESSION_ID | FILE]
+#                                          one line, a whole number: the API requests the session's context holds,
+#                                          that is the assistant lines after the log's last compact_boundary (or in
+#                                          the whole log), one per requestId, else per uuid. Options and the argument
+#                                          go in any order. A FILE wins over an id of the same name. With no argument
+#                                          the id is $CLAUDE_CODE_SESSION_ID; never this project's newest log.
+#                                          Exit 0. With --check, exit 0 when the gate is above 0 and the count is at
+#                                          or over it, else 3. The gate is --gate N, else $CLAUDE_PLUGIN_OPTION_CLEAR_GATE, else
+#                                          30 (0 to 1000; 0 turns offers off). Exit 1 with no log, no id, or a log it
+#                                          can't read; exit 2 for an invalid id or a bad option
 #
 # Logs live in ${CLAUDE_CONFIG_DIR:-~/.claude}/projects/<the project's path, with every character but letters and
 # digits as ->/<session id>.jsonl. The summary reads tool names, file paths, and error first lines only: never the
-# prompts, replies, or file contents. Bash 3.2 compatible.
+# prompts, replies, or file contents. requests reads only each line's type, subtype, requestId and uuid. Bash 3.2
+# compatible.
 set -euo pipefail
 
 die() { echo "quorum-session: $*" >&2; exit 2; }
@@ -29,6 +40,18 @@ PROJECTS="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects"
 project=${CLAUDE_PROJECT_DIR:-$("$HERE/quorum-active-task" --code 2>/dev/null || pwd)}
 DIR="$PROJECTS/$(printf '%s' "$project" | sed 's/[^A-Za-z0-9]/-/g')"
 valid_id() { printf '%s' "$1" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9_-]*$'; }
+
+# opt_int VALUE: print VALUE as a decimal whole number, or fail. Takes digits, optionally then "." and zeros.
+# No input ever reaches $(( )), so 08 is 8 and no text is evaluated. A copy of hooks/stop-verify.sh's opt_int: keep
+# the two the same.
+opt_int() {
+  local v=$1
+  case $v in *.*) case ${v#*.} in ''|*[!0]*) return 1 ;; esac; v=${v%%.*} ;; esac
+  case $v in ''|*[!0-9]*) return 1 ;; esac
+  v=${v#"${v%%[!0]*}"}               # drop leading zeros
+  [ ${#v} -le 6 ] || v=999999        # past every clamp, with no overflow
+  printf '%s\n' "${v:-0}"
+}
 
 find_log() { # [ID]
   local f
@@ -109,5 +132,51 @@ case "$cmd" in
         printf "hunt\t%d\t%d\n", longest, runs
       }' ;;
 
-  *) die "usage: quorum-session path [ID] | list [--since YYYY-MM-DD] | summary [ID | FILE]" ;;
+  requests)
+    check=0 gate="" has_arg=0 arg=""
+    while [ $# -gt 0 ]; do
+      case $1 in
+        --check) [ "$check" = 0 ] || die "requests: --check given twice"; check=1 ;;
+        --gate)
+          [ -z "$gate" ] || die "requests: --gate given twice"
+          [ $# -ge 2 ] || die "requests: --gate needs a number"
+          gate=$(opt_int "$2") && [ "$gate" -le 1000 ] || die "requests: --gate needs a whole number from 0 to 1000: $2"
+          shift ;;
+        -*) die "requests: unknown option: $1" ;;
+        *) [ "$has_arg" = 0 ] || die "requests: one SESSION_ID or FILE only"; has_arg=1; arg=$1 ;;
+      esac
+      shift
+    done
+    [ -n "$gate" ] && [ "$check" = 0 ] && die "requests: --gate needs --check"
+    if [ "$has_arg" = 1 ] && [ -f "$arg" ]; then log=$arg
+    else
+      if [ "$has_arg" = 1 ]; then id=$arg
+      else
+        id=${CLAUDE_CODE_SESSION_ID:-}
+        [ -n "$id" ] || { echo "quorum-session: no session id: give one, or set CLAUDE_CODE_SESSION_ID" >&2; exit 1; }
+      fi
+      valid_id "$id" || die "invalid session id: $id"
+      log=$(find_log "$id") || { echo "quorum-session: no session log for $id" >&2; exit 1; }
+    fi
+    [ -r "$log" ] || { echo "quorum-session: can't read $log" >&2; exit 1; }
+    # Keys go out through tojson, so none holds a newline or equals B. awk strips the CR Windows jq adds.
+    # shellcheck disable=SC2016  # $t is jq's, not the shell's
+    n=$(jq -rR 'fromjson? // empty
+          | .type? as $t
+          | if $t == "system" and .subtype? == "compact_boundary" then "B"
+            elif $t == "assistant" then (((.requestId? | strings) // (.uuid? | strings)) // empty | tojson)
+            else empty end' 2>/dev/null < "$log" \
+        | awk '{ sub(/\r$/, "") }
+               $0 == "B" { split("", seen); n = 0; next }
+               !($0 in seen) { seen[$0] = 1; n++ }
+               END { print n + 0 }') || exit 1
+    printf '%s\n' "$n"
+    [ "$check" = 1 ] || exit 0
+    if [ -z "$gate" ]; then
+      gate=$(opt_int "${CLAUDE_PLUGIN_OPTION_CLEAR_GATE:-}") && [ "$gate" -le 1000 ] || gate=30
+    fi
+    if [ "$gate" -gt 0 ] && [ "$n" -ge "$gate" ]; then exit 0; fi
+    exit 3 ;;
+
+  *) die "usage: quorum-session path [ID] | list [--since YYYY-MM-DD] | summary [ID | FILE] | requests [--check] [--gate N] [ID | FILE]" ;;
 esac
