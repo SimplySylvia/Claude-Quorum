@@ -341,6 +341,72 @@ aw() {
   run aw code-reviewer app/x.py;                                             [ "$status" -eq 0 ]
 }
 
+# ac TOOL AGENT ARG: AGENT's Edit or NotebookEdit of the path ARG, or its Bash call of the command ARG.
+ac() {
+  local key=file_path
+  case "$1" in NotebookEdit) key=notebook_path ;; Bash) key=command ;; esac
+  MSYS2_ARG_CONV_EXCL='*' jq -n --arg t "$1" --arg a "$2" --arg k "$key" --arg v "$3" \
+    '{hook_event_name: "PreToolUse", tool_name: $t, agent_type: $a, session_id: "s1", tool_input: {($k): $v}}' |
+    "$HOOKS/protect-checks.sh"
+}
+
+@test "run notes: the main session writes a task's notes.md while it builds" {
+  run edit .tasks/demo/notes.md Write;                  [ "$status" -eq 0 ]
+  run edit .tasks/demo/notes.md;                        [ "$status" -eq 0 ]
+  run bash_cmd 'echo hi >> .tasks/demo/notes.md';       [ "$status" -eq 0 ]
+}
+
+@test "run notes: a subagent can't Write, Edit, NotebookEdit or append to a task's notes.md" {
+  msg="only the run's main session writes .tasks/<slug>/notes.md"
+  run aw quorum:builder .tasks/demo/notes.md;                          [ "$status" -eq 2 ]; [[ "$output" == *"$msg"* ]]
+  [[ "$output" == *"quorum:builder can't change .tasks/demo/notes.md."* ]]
+  run ac Edit quorum:builder .tasks/demo/notes.md;                     [ "$status" -eq 2 ]; [[ "$output" == *"$msg"* ]]
+  run ac NotebookEdit quorum:builder .tasks/demo/notes.md;             [ "$status" -eq 2 ]; [[ "$output" == *"$msg"* ]]
+  run ac Bash quorum:builder 'echo hi >> .tasks/demo/notes.md';        [ "$status" -eq 2 ]; [[ "$output" == *"$msg"* ]]
+  run aw general-purpose .tasks/demo/notes.md;                         [ "$status" -eq 2 ]; [[ "$output" == *"$msg"* ]]
+}
+
+@test "run notes: a subagent is blocked at PLANNING and with no task active" {
+  "$BIN/quorum-state" --task demo set status PLANNING
+  run aw quorum:builder .tasks/demo/notes.md;  [ "$status" -eq 2 ]; [[ "$output" == *"only the run's main session"* ]]
+  "$BIN/quorum-active-task" --clear
+  run aw quorum:builder .tasks/demo/notes.md;  [ "$status" -eq 2 ]; [[ "$output" == *"only the run's main session"* ]]
+}
+
+@test "run notes: every spelling of a path to a task's notes.md is blocked like the plain one" {
+  for p in '.tasks\demo\notes.md' "${WORK//\//\\}\\.tasks\\demo\\notes.md" "$WORK/.tasks/other/notes.md" \
+    .tasks/demo/plan-review/../notes.md .tasks/demo/./notes.md .tasks//demo/notes.md .tasks/demo/NOTES.md; do
+    run aw quorum:builder "$p"
+    [ "$status" -eq 2 ] || { echo "not blocked: $p"; false; }
+    [[ "$output" == *"only the run's main session"* ]]
+  done
+  run ac Bash quorum:builder 'cd .tasks/demo && echo hi >> notes.md';  [ "$status" -eq 2 ]
+  [[ "$output" == *"only the run's main session"* ]]
+}
+
+@test "run notes: a Bash call is blocked when any of its write targets is a task's notes.md" {
+  run ac Bash quorum:builder 'echo x | tee log.txt .tasks/demo/notes.md'
+  [ "$status" -eq 2 ]; [[ "$output" == *"only the run's main session"* ]]
+}
+
+@test "run notes: a copy or move of a notes.md into a task folder's top level is blocked" {
+  for c in 'cp /tmp/notes.md .tasks/demo/' 'cp /tmp/notes.md .tasks/demo' 'mv x/NOTES.md .tasks/demo/.' \
+    'install -m 644 /tmp/notes.md .tasks/demo/' 'cd .tasks && cp /tmp/notes.md demo' \
+    "cp 'C:\\Users\\me\\notes.md' .tasks/demo/" "cp /tmp/notes.md '.tasks\\other\\'" \
+    "cp /tmp/notes.md \"$WORK/.tasks/demo\""; do
+    run ac Bash quorum:builder "$c"
+    [ "$status" -eq 2 ] || { echo "not blocked: $c"; false; }
+    [[ "$output" == *"only the run's main session"* ]]
+  done
+  run ac Bash quorum:builder 'cp /tmp/log.txt .tasks/demo/';                [ "$status" -eq 0 ]
+  run ac Bash quorum:builder 'cp /tmp/notes.md .tasks/demo/plan-review/';   [ "$status" -eq 0 ]
+}
+
+@test "run notes: a notes.md below a task folder's top level is not this rule's" {
+  run aw quorum:builder .tasks/demo/plan-review/round-1/notes.md
+  [ "$status" -eq 0 ]; [[ "$output" != *"only the run"* ]]
+}
+
 @test "quorum-state with --root can't push unlocked either" {
   run bash_cmd "quorum-state --task demo --root \"$WORK\" push unlocked x";                              [ "$status" -eq 2 ]
   run bash_cmd 'quorum-state --task $(cat .tasks/.active) push unlocked .claude/hooks/verify-completion.sh'; [ "$status" -eq 2 ]

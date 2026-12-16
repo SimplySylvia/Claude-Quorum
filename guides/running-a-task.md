@@ -25,12 +25,14 @@ stops only where you must decide.
 | Mockup sign-off | UI tasks, before planning, always |
 | The requirements drawn from a ticket | With `--from-ticket`, or a `--redesign` of a ticket task, after the spec review. Also when saving the ticket fails |
 | Plan approval, with the plan's Decide questions | After plan review |
+| A note that would change the spec | After the spec, when a message you type during the run would add, drop or contradict a requirement or a check. Also with `--yes`. See [Steering a run with a note](#steering-a-run-with-a-note) |
 | A halt | The review loop or blind test runs out of rounds, the Stop hook escalates, or you choose Change the spec |
 | Your review | MEDIUM and HIGH tasks stop at `AWAITING-HUMAN`, and your review comes before the end gate |
 | The end gate: merge locally, draft a PR, or stop | At the end of a task with no PR. Always asked, also with `--yes` |
 
 With `--yes`, it takes the spec choices it lists, the research sub-questions, and a plan with no `[IMPORTANT]` finding left.
-It still asks about a HIGH tier, a HIGH plan, a ticket's requirements, and a failed ticket save.
+It still asks about a HIGH tier, a HIGH plan, a ticket's requirements, a failed ticket save, and a note's spec-change
+question.
 
 It never pushes or opens a PR. It ends at the end gate, one question: merge the task into the local default branch,
 draft a PR (it ends with the draft and the commands to run), or stop. `--yes` never picks the merge. The merge goes
@@ -85,6 +87,43 @@ without doing so, `hooks/save-report.sh` asks it once, then saves its reply ther
 builder isn't asked: its last report wins; nor is an agent whose run ended with its SubagentHandback call, as a
 background agent's does in the desktop app: its hand-back is saved at once). The stage then checks the file with `quorum-report-check`, asks once
 more when it is missing or fails, and stops on a second failure. See [the report check](reference.md#report-check).
+
+## Steering a run with a note
+
+You can steer `/quorum:run` while it works, without stopping it: type a message, and the run saves it as a note.
+
+- **What becomes a note:** a plain message you type while `/quorum:run` works, once the task exists and its status
+  isn't `SPECCING`.
+- **What isn't a note:**
+  - An answer to an open question.
+  - A request to stop the run: the run stops.
+  - A question about the run: the run answers it and saves nothing. A message that both asks and steers is answered
+    and saved.
+  - A slash command: it runs as usual. An empty message is ignored.
+  - A message typed before the task exists, or at `SPECCING`: it goes into the spec, as a correction to the proposal
+    or an answer in a grilling round.
+- **Where it's saved:** `.tasks/<slug>/notes.md`, under `## Notes`. Each note has a heading of the time, the task's
+  status and the review round, then your message quoted word for word. A saved note is never edited.
+- **The reply:** one line, `Saved for <stage> (<agent>)`, naming the next agent that will read the note, for example
+  `Saved for review round 2 (the builder's fix pass)`.
+  - An agent already running doesn't see the note: its prompt is fixed.
+  - When no agent that reads notes is left to start, the reply is `Saved for the end gate`.
+  - While the task halts after a `Change the spec` answer (below), the reply is `Saved, but the task is halting for
+    --redesign, which moves notes.md aside: say it again in the redesign.`
+- **Who reads it:** every agent the run starts after the note, but the blind user. The blind user must know nothing
+  of the code, and a note may hold hints about it.
+- **The spec wins:** where a note conflicts with `rd.md` or `eval.md`, the agents follow the spec.
+- **When a note would change the spec:** if the run judges that a note adds, drops or contradicts a requirement or
+  a check, it names it (`req <n>` or `row <#>`) and asks at once, before it starts the next agent:
+  - **Keep as a note**, or no answer: the note stays a steer, the spec wins, and the run goes on.
+  - **Change the spec**: the run moves the note under `## Sent with Change the spec, <date>`, logs a post-mortem
+    with two redesign options, halts the task, and ends with `/quorum:spec-and-eval --redesign <slug>`.
+  - The redesign moves `notes.md` aside as `notes.halted-<n>.md`, so the new design starts with no notes.
+  - While the question is open, a question about the run is answered and the question is asked again. A new note or
+    a request to stop counts as no answer.
+  - `--yes` never answers this question.
+- **Only the run writes it:** the check-file guard blocks any agent's write to `.tasks/<slug>/notes.md`, with the
+  limits in [Guardrails](guardrails.md#known-limits). Only the run's main session writes it.
 
 ## Kinds of task
 
@@ -275,7 +314,8 @@ what Quorum leaves to you or to other tools.
     started). So it follows the task, not the session: while either session has the task building or in review,
     the other is blocked too. When either session moves the task out of those statuses (for example the Stop hook
     marks it `ESCALATED`), the guard lifts for both, even for a session still mid-build. A path on the task's
-    `unlocked` list is unlocked for both sessions.
+    `unlocked` list is unlocked for both sessions. It also blocks every agent's write to a task's
+    `.tasks/<slug>/notes.md`, at every status and in every session: only the run's main session writes it.
   - **The blind-test marker (`.tasks/<slug>/.blind-mode-active`).** While it exists, every session whose
     directory resolves to the task is blinded: no Read, Edit or Write of source paths, no Grep or Glob outside
     `.tasks/`, and no reading commands on source in Bash. So the other session can't read or edit the code during

@@ -151,11 +151,13 @@
 
 ### When the hooks run
 
-- **Quiet outside a task.** The secret guard, the report hook and the limit on agents' Writes run in every session.
-  The rest act only while a task is building, in review, or escalated, a blind test is running, or the session is in
-  `/quorum:run` or a map.
+- **Quiet outside a task.** The secret guard, the report hook, the limit on agents' Writes and the rule that only the
+  run's main session writes a task's `notes.md` run in every session. The rest act only while a task is building, in
+  review, or escalated, a blind test is running, or the session is in `/quorum:run` or a map.
 - **Agents write only their own reports.** In every session, `protect-checks` lets a Quorum agent Write only its own
-  report, in its own task's report folders.
+  report, in its own task's report folders. No agent writes `.tasks/<slug>/notes.md`, by Edit, Write, NotebookEdit
+  or a plain Bash write (a redirect, `tee`, or a `cp`, `mv`, `install` or `ln` to the file or into its folder), at
+  any status: only the run's main session does ([Known limits](#known-limits)).
 - **The report hook keeps reports.** When any agent stops, and its prompt has a `Report file:` line, the hook keeps
   the report the agent wrote to that file under `.tasks/`. If the agent wrote none, it blocks the stop once to ask
   for it (never the builder's, nor an agent whose run ended with its SubagentHandback call, which a block can't
@@ -171,6 +173,9 @@
 - **The check, map, and secret guards read commands; they don't sandbox them.** They catch the plain forms
   (`cat .env`, `sed -i` on a config, `--no-verify`). They miss a script written to hide what it does, and a test
   script in `package.json` or `pyproject.toml`. `Grep` over a folder can still show lines from a `.env` in it.
+- **The notes guard reads Bash commands too, and misses the same forms.** A redirect glued to the word before it
+  (`echo x>>.tasks/<slug>/notes.md`), a copy of a whole folder that holds a `notes.md` (`cp -r`), and a script that
+  writes the file still get through.
 - **The run guard watches edits, not Bash.** It blocks Edit, Write and commits before the build. A Bash write
   (`sed -i`, a redirect) still gets through, because a run's spec and plan write many `.tasks/` files from Bash.
 - **A crashed map session stays guarded.** A crashed session can't remove its map-session marker, so the guard

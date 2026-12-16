@@ -139,8 +139,8 @@ See [Running a task](guides/running-a-task.md#approving-the-plan) and [the Plan 
 - **Every requirement gets a verdict,** with the `file:line` that does the work.
 - **Secrets stay out.** Reading credential files and committing what looks like a key are blocked.
 - **Maps don't build.** A map session can only write its own plans.
-- **Quiet outside a task.** Only the secret guard, the report hook and the limit on agents' Writes run when no task
-  is active.
+- **Quiet outside a task.** Only the secret guard, the report hook, the limit on agents' Writes and the rule that only
+  the run's main session writes a task's `notes.md` run when no task is active.
 
 The full list, and what the guards don't catch, is in [Guardrails and known limits](guides/guardrails.md).
 

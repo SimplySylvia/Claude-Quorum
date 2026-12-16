@@ -269,6 +269,19 @@ SITES
   grep -qF 'rm -f <path> <path>.from-reply <path>.last-stop' "$REPO_ROOT/skills/review-loop/steps.md"
 }
 
+@test "run notes: the run, the shared Reports rule and the guard name the same notes file and Sent heading" {
+  # The run writes the file and moves a note under the Sent heading, the shared rule tells each agent to read the
+  # file but not that section, and the guard keeps agents from writing it: the three must name the same values.
+  run_skill=$(tr '\n' ' ' < "$REPO_ROOT/skills/run/SKILL.md" | tr -s ' ')
+  rule=$(reports_rule skills/review-loop/steps.md)
+  guard=$(cat "$REPO_ROOT/hooks/protect-checks.sh")
+  for want in '.tasks/<slug>/notes.md' '## Sent with Change the spec'; do
+    [[ "$run_skill" == *"$want"* ]] || { echo "skills/run/SKILL.md doesn't name: $want"; return 1; }
+    [[ "$rule" == *"$want"* ]] || { echo "the Reports rule doesn't name: $want"; return 1; }
+  done
+  [[ "$guard" == *'.tasks/<slug>/notes.md'* ]] || { echo "hooks/protect-checks.sh doesn't name: .tasks/<slug>/notes.md"; return 1; }
+}
+
 @test "every agent definition says to Write its full report to the Report file, then hand back one line" {
   # One section, the same words in each: the agent writes the file with its Write tool and hands back its status
   # line and the path; a hook saves its reply there only when it stops without writing it.

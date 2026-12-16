@@ -278,11 +278,14 @@ changes the status except `set status MERGED` after a passing check, and Quorum 
   docs; a grilling round; the requirements drawn from a ticket; mockup sign-off; plan approval; checking out,
   posting, or filing anything), and the end gate's, ask it and wait. Ask with AskUserQuestion where it's offered
   and the choices are known, worded as `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` says, so the run
-  goes on in the same turn after the answer.
+  goes on in the same turn after the answer. Building, reviewing and proving never stop to ask, with two
+  exceptions: the busy main working tree (`quorum-branch start` exits 5) and a note's spec-change question
+  (**A note that would change the spec.**, below).
 - **`--yes` doesn't cover HIGH or a ticket.** With `--yes`, the spec steps accept your proposals without asking,
   except that you still ask the user to confirm a HIGH tier, the requirements drawn from a ticket (whenever the task
   has a `ticket.md` or the run has `--from-ticket`, even on the fast path) and what to do when a ticket's save
-  fails. Plan approval for a HIGH task always asks (the table leaves `--yes` out).
+  fails. Plan approval for a HIGH task always asks (the table leaves `--yes` out). `--yes` never answers a note's
+  spec-change question (below).
 - **Don't hand off.** When a stage's steps end by telling the user which command to run next, don't: go round the
   loop, which reaches that stage by its status. A stage's steps that say "stop" end that stage, not the run, unless
   the status didn't change (a precondition failed): then stop the run, say why, and what fixes it, and run
@@ -293,6 +296,82 @@ changes the status except `set status MERGED` after a passing check, and Quorum 
   gate's content in full (the research options, the spec review, the plan, the summary before human review), and
   for everything else one line per stage: what ran and its result, for example
   `▸ Review round 1: 1 IMPORTANT kept (Unescaped CSV fields) → builder`.
+- **A message typed during a run is a note.** Once the task exists and `quorum-state --task <slug> get status` isn't
+  `SPECCING`, a plain message the user types while the run works is a note, except for these:
+  - An answer to an open question is not a note: an AskUserQuestion answer, or a plain-text reply that picks one of
+    the question's choices.
+  - A request to stop the run is not a note: stop as section 4 says, as "the user ends the run".
+  - A question about the run is not a note: answer it and save nothing. A message that both asks and steers is
+    answered and saved.
+  - A slash command runs as it always does. An empty or whitespace-only message is ignored.
+
+  With no task yet, or at `SPECCING`, the message goes into the spec through the spec stage's own steps (a
+  correction to the proposal, or an answer in a grilling round), and no `notes.md` is written.
+
+  To save a note, read the heading's values with commands that hold no part of the message:
+  `date '+%Y-%m-%d %H:%M'`, `quorum-state --task <slug> get status` and `quorum-state --task <slug> get round` (`0`
+  before the first review round). With no `.tasks/<slug>/notes.md`, Write it in this shape:
+
+  ```markdown
+  # Notes
+
+  ## Notes
+
+  ### <YYYY-MM-DD HH:MM> · <status> · round <round>
+
+  > <the message, word for word>
+  ```
+
+  With a file, Read it and Edit it so that the note goes in as the last `###` entry inside `## Notes`. When a
+  `## Sent with Change the spec` heading exists, the Edit's old_string is the first such heading line, and the new
+  entry goes just above it. Otherwise the new entry goes after the last entry, at the end of the file (the Edit's
+  old_string is the last entry, from its `###` line to the end of the file). Save it with the Write or Edit tool
+  only: the message goes in word for word, each line as `> ` (an empty line as `>`), and never in `echo`, a heredoc
+  or a redirect. A saved note is never edited or reworded. When the Write or Edit fails, say so in one line and give
+  no `Saved for` reply.
+
+  Then reply with one line, `Saved for <stage> (<agent>)`, naming the next agent the run expects to start with the
+  note in its prompt, read from the loop's row and the stage's steps: for example `Saved for plan (the planner)` or
+  `Saved for review round 2 (the builder's fix pass)`. Never name an agent already running: its prompt is fixed.
+  Never name `quorum:blind-user`, which never reads notes: when the blind user is next, name the first agent after it
+  that reads them. When no further agent that reads notes will start, name the end gate: `Saved for the end gate`.
+  Between a `Change the spec` answer and the halt (the bullet below), no agent will start, so a note saved then gets
+  this reply in place of `Saved for`, and is not judged for the spec-change question: `Saved, but the task is
+  halting for --redesign, which moves notes.md aside: say it again in the redesign.`
+
+  Every agent you start after a note carries the notes line, as the shared **Reports.** rule says
+  (`skills/review-loop/steps.md`, **Reports.**): the end gate's prover included, `quorum:blind-user` never.
+- **A note that would change the spec.** After the reply, judge whether the note adds, drops or contradicts an
+  `rd.md` requirement or an `eval.md` row. Only then, name it (`req <n>`, `row <#>`) and ask at once, before you start
+  the next agent: `Keep as a note` or `Change the spec`. Ask with AskUserQuestion where it's offered, worded as
+  `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` says, and as a numbered plain-text question otherwise.
+  Never decide alone, and never ask on a note you don't judge to change the spec. No step writes a note's text into
+  `rd.md` or `eval.md`.
+  - `Keep as a note`, or no answer, leaves the note in `## Notes`: the spec wins, and the run goes on. No answer is a
+    dismissed dialog, a failed call, or a result with `afkTimeoutMs` or `followUp` set, as `skills/plan/steps.md`'s
+    **No answer.** reads it. A `followUp` result's text is then sorted as any other message. `--yes` never answers
+    this question.
+  - While the plain-text question is open, a message that picks neither choice is sorted as the bullet above says,
+    and what it is decides the question:
+    - A question about the run: answer it, save nothing, and ask the spec-change question again. It stays open.
+    - A message saved as a note (one that steers, or both asks and steers): it closes the question as no answer, so
+      the first note stays a steer. The new note gets its `Saved for` reply and is judged next.
+    - A request to stop: it closes the question as no answer, and the run stops as section 4 says.
+    - An empty message is ignored, and the question stays open.
+  - `Change the spec` runs these, in this order:
+    1. Edit `notes.md` to move the entry from `## Notes` to the `## Sent with Change the spec, <YYYY-MM-DD>` section
+       at the end of the file, with the date from `date '+%Y-%m-%d'`. When today's section exists, add the entry
+       under it; otherwise start that section at the end of the file.
+    2. Write `.tasks/<slug>/tmp/post-mortem.md`: a `## Post-mortem` block that quotes the note, names what it
+       changes, and offers two redesign options, the spec changed as the note asks or the spec as it stands. Log it
+       with `quorum-state --task <slug> log < .tasks/<slug>/tmp/post-mortem.md`, so no command line holds the note.
+    3. `quorum-state --task <slug> set status HALTED`.
+    4. `quorum-active-task --clear`.
+    5. `quorum-run leave ${CLAUDE_SESSION_ID}`.
+    6. Tell the user to type `/quorum:spec-and-eval --redesign <slug>`, and end with section 4's resume card.
+
+    When an agent you started is still running, do 1 and 2 at once and start no other agent. Do 3 to 6 once each
+    running agent hands back and its report is checked. A note saved in that wait gets the halting reply (above).
 - **Never** push, open or merge a PR, or change the default branch except by the end gate's merge. The run never
   pushes, and merges into the local default branch only when the user chooses it at the end gate; it never runs
   that merge's undo.

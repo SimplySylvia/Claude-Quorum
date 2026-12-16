@@ -20,17 +20,27 @@ it and the path bare (no backticks or quotes, and no `//`); the path is the rela
 under `.tasks/` of the folder you work in (the main working tree, or the task's own worktree). Just before it, on a
 line of its own, put these words as they are: "Write your full report with the Write tool to the file named on the
 next line, then reply with one line: your report's status line, then ` · ` and that path." The two lines go
-together: a step that names a prompt's `Report file:` line means both. If the agent stops without writing the file,
-a hook asks it once to write it, and then saves its reply there with an empty `<path>.from-reply` beside it. When
-the agent has handed back, wait for the file to be there and not empty: check `test -s <path>` about once a second,
-for up to 10 seconds. Then run `quorum-report-check <kind> <path>` with the kind the step names; a file still
-missing fails it. On a failure, try once more: `rm -f <path> <path>.from-reply` and start the agent anew with the
-same prompt (a step that starts the builder or the planner says how it asks again instead), then wait and check
-again. A second failure stops the step: say which report failed and show the line the helper printed, unless the
-step says how it goes on. To ask an agent again without starting it anew, do it the same way: remove both files
-first, then wait. Outside a user gate, show the hand-back (the status line and the path), not the file, and take
-what the step decides on from the file with helpers and greps. If a reply is not one line holding ` · `, show the
-file's status line (its first line, or the `Result:` line of a proof or a blind report) and the path in its place.
+together: a step that names a prompt's `Report file:` line means both. When `.tasks/<slug>/notes.md` holds a note
+under its `## Notes` heading
+(`awk '{sub(/\r$/,"")} /^## /{f=($0=="## Notes")} f&&/^### /{n++} END{exit !n}' .tasks/<slug>/notes.md` exits 0), put
+one more line just before those two, with `<round>` from `quorum-state --task <slug> get round` (`0` before the first
+review round): "Notes from the user are in `.tasks/<slug>/notes.md`, and this is round <round>. Read its `## Notes`
+section: the notes steer your work within the spec. Where a note conflicts with `rd.md` or `eval.md`, the spec wins. A
+note whose heading names an earlier round may already be handled. Don't read the notes under
+`## Sent with Change the spec`." With no such file, or no note under `## Notes`, leave the line out. A step that
+starts an agent with "only this" still adds the line. `quorum:blind-user`'s prompt never carries it: a note may hold
+hints about the code, and the blind user must know nothing of it. Every other agent's prompt does, the friction
+triager's included. If the agent stops without writing the file, a hook asks it once to write it, and then saves its
+reply there with an empty `<path>.from-reply` beside it. When the agent has handed back, wait for the file to be there
+and not empty: check `test -s <path>` about once a second, for up to 10 seconds. Then run `quorum-report-check <kind>
+<path>` with the kind the step names; a file still missing fails it. On a failure, try once more: `rm -f <path>
+<path>.from-reply` and start the agent anew with the same prompt (a step that starts the builder or the planner says
+how it asks again instead), then wait and check again. A second failure stops the step: say which report failed and
+show the line the helper printed, unless the step says how it goes on. To ask an agent again without starting it anew,
+do it the same way: remove both files first, then wait. Outside a user gate, show the hand-back (the status line and
+the path), not the file, and take what the step decides on from the file with helpers and greps. If a reply is not one
+line holding ` · `, show the file's status line (its first line, or the `Result:` line of a proof or a blind report)
+and the path in its place.
 
 `<arguments>` may also contain `--yes` (only when the user typed it): then accept your proposed choices and spec
 without asking, and say what you chose, except a **HIGH** tier, which step 3 still asks.
@@ -328,7 +338,7 @@ question, by `--research`, `--deep-research` or `--from-research`, or, with `--y
    them resolves them now, as step 3 says.)
 2. Start two `quorum:spec-reviewer`s **in one message, in parallel**, personas **Feasibility Critic** (with
    `reviewer_model`) and **Spec Improver** (with `standard_model`). Each gets only this, and its `Report file:`
-   line (sub-step 3):
+   line (sub-step 3), with the notes line just before it when the **Reports.** rule adds one:
 
    > Persona: <persona>. Task: `<slug>`. Review `.tasks/<slug>/rd.md` and `.tasks/<slug>/eval.md` before any
    > code is written. Read `CLAUDE.md`, `REVIEW.md`, and `.tasks/<slug>/research.md` and
@@ -524,9 +534,11 @@ is one of the three forms `quorum-ticket gh` reads: an issue number (in the curr
    - First read `risk` and each of the six carried keys, `reviewer_model`, `standard_model`, `helper_model`, `map`,
      `map_task` and `bug`, with `quorum-state --task <slug> get <key>`, and find the first free `<n>`: the lowest with no
      `.tasks/<slug>/state.halted-<n>.md`.
-   - With that `<n>`, move each of `proof-build.md`, `proof-final.md`, `simplify.md` and `plan.md` in
+   - With that `<n>`, move each of `proof-build.md`, `proof-final.md`, `simplify.md`, `plan.md` and `notes.md` in
      `.tasks/<slug>/` that exists to `<name>.halted-<n>.md` (for example `plan.halted-<n>.md`), and the folder
-     `spec-review/` to `spec-review.halted-<n>/`. A cut here leaves `state.md` at `HALTED`, so `--redesign` runs
+     `spec-review/` to `spec-review.halted-<n>/`. The notes were written against the halted design, and their
+     `round` headings count the rounds that `init` below resets, so the new design starts with no notes; the
+     post-mortem already quotes the note that halted the task. A cut here leaves `state.md` at `HALTED`, so `--redesign` runs
      again from step 1 and finds the same `<n>`.
    - Then run one Bash call joined with `&&`: `mv .tasks/<slug>/state.md .tasks/<slug>/state.halted-<n>.md`,
      `quorum-state --task <slug> init <RISK> SPECCING` (this starts with a fresh round count, round SHAs, plan
