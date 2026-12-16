@@ -9,6 +9,10 @@
 #   quorum-plan [--task SLUG] mechanical N   exit 0 if step N is marked "· mechanical": it copies a pattern the
 #                                            plan names, or changes one file the plan specifies completely
 #   quorum-plan [--task SLUG] show N         step N's text: its line and the indented lines under it
+#   quorum-plan [--task SLUG] steps-in-range RANGE
+#                                            the plan's title and only the steps whose files the diff range touches,
+#                                            for a reviewer that needs the plan but not all of it; nothing (exit 1)
+#                                            when no step names a file the range changes
 #   quorum-plan -h | --help                  this help
 #
 # Without --task, the slug comes from quorum-active-task.
@@ -18,6 +22,10 @@ set -euo pipefail
 
 die() { echo "quorum-plan: $*" >&2; exit 2; }
 case $0 in */*) HERE=$(cd "${0%/*}" && pwd) ;; *) HERE=$(pwd) ;; esac  # dirname "$0", without a dirname process
+# Through quorum-git, so a sandbox that hides the real git behind Apple's launcher doesn't break steps-in-range.
+git() { quorum_git_via "$HERE/quorum-git" "$@"; }
+# shellcheck source=libexec/git-probe.sh
+. "$HERE/../libexec/git-probe.sh"
 SLICE_AT=4
 # The help: the header comment up to its first line that doesn't start with #, without its "# " marks.
 usage() { awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0"; }
@@ -27,12 +35,11 @@ task=""
 if [ "${1:-}" = "--task" ]; then task=${2:-}; [ -n "$task" ] || die "--task needs a slug"; shift 2; fi
 # One quorum-active-task --all for the active task and the root (each process start costs tens of milliseconds under
 # Git Bash); when it fails (a path holding a newline), the separate calls, as before.
+active='' ROOT='' ALL_CODE=''
 if all=$("$HERE/quorum-active-task" --all 2>/dev/null); then
-  { IFS= read -r active; IFS= read -r ROOT; } <<EOF
+  { IFS= read -r active; IFS= read -r ROOT; IFS= read -r ALL_CODE; } <<EOF
 $all
 EOF
-else
-  active='' ROOT=''
 fi
 [ -n "$task" ] || task=$active
 # No active task: the call that says so, as before.
@@ -50,8 +57,8 @@ steps() { steps_section | sed -n 's/^\([0-9][0-9]*\)\.[[:space:]].*/\1/p'; }
 cmd=${1:-}
 case "$cmd" in
   -h|--help) usage; exit 0 ;;
-  steps|sliced|next|mechanical|show) [ -f "$PLAN" ] || die "no plan.md for task $task" ;;
-  *) die "usage: quorum-plan [--task SLUG] steps | sliced | next | mechanical N | show N" ;;
+  steps|sliced|next|mechanical|show|steps-in-range) [ -f "$PLAN" ] || die "no plan.md for task $task" ;;
+  *) die "usage: quorum-plan [--task SLUG] steps | sliced | next | mechanical N | show N | steps-in-range RANGE" ;;
 esac
 
 case "$cmd" in
@@ -73,4 +80,57 @@ case "$cmd" in
     [ -n "$text" ] || die "plan.md has no step $n"
     if [ "$cmd" = show ]; then printf '%s\n' "$text"
     else NL=$'\n'; first=${text%%"$NL"*}; grep -Eq '·[[:space:]]*mechanical' <<< "$first"; fi ;;
+  steps-in-range)
+    range=${2:-}
+    [ -n "$range" ] || die "steps-in-range needs a diff range"
+    case "$range" in -*) die "steps-in-range needs a diff range, not an option: $range" ;; esac
+    quorum_git_probe
+    wt=$("$HERE/quorum-state" --task "$task" --root "$ROOT" get worktree 2>/dev/null) || wt=''
+    if [ -n "$wt" ]; then CODE=$wt
+    elif [ -n "$ALL_CODE" ]; then CODE=$ALL_CODE
+    else CODE=$("$HERE/quorum-active-task" --code) || exit 2
+    fi
+    [ -d "$CODE" ] || die "no code tree at $CODE"
+    # Both sides of a rename (-M, and every field after the letter), so a step that still names the old path counts.
+    names=$(git -C "$CODE" diff --no-ext-diff --name-status -M "$range" -- 2>/dev/null) ||
+      die "git diff $range failed in $CODE"
+    changed=$(printf '%s\n' "$names" | awk -F '\t' 'NF > 1 { for (i = 2; i <= NF; i++) if ($i != "") print $i }')
+    title=$(awk '/^# / { print; exit }' "$PLAN")
+    # The same reading of a step's own line as quorum-files' plan join: the backticked paths after the first " — "
+    # and before " · requirements:". A step that names no changed file is left out, head stays 0, and the exit is 1.
+    # Through the environment, not -v: awk's -v takes no literal newline, and the list is one path a line.
+    steps_section | QUORUM_CHANGED=$changed QUORUM_TITLE=$title awk '
+      function hit(line,   i, j, k, m, p, q, s, part) {
+        i = index(line, " — ")
+        if (!i) return 0
+        s = substr(line, i + length(" — "))
+        j = index(s, " · requirements:")
+        if (j) s = substr(s, 1, j - 1)
+        k = split(s, part, "`")
+        for (m = 2; m < k; m += 2) {
+          p = part[m]
+          if (p == "" || p ~ /[ \t]/ || p ~ /^-/ || p ~ /\/$/) continue
+          sub(/:[0-9]+$/, "", p)
+          if (p == ".tasks" || p ~ /^\.tasks\//) continue
+          if (p in c) return 1
+          for (q in c) if (index(q, p "/") == 1) return 1  # a step that names a folder
+        }
+        return 0
+      }
+      BEGIN {
+        title = ENVIRON["QUORUM_TITLE"]
+        n = split(ENVIRON["QUORUM_CHANGED"], a, "\n")
+        for (i = 1; i <= n; i++) if (a[i] != "") c[a[i]] = 1
+      }
+      /^[0-9]+\.[ \t]/ {
+        on = hit($0)
+        if (!on) next
+        if (!head) { if (title != "") { print title; print "" } print "## Steps"; head = 1 } else print ""
+        print
+        next
+      }
+      on && /^[ \t]*$/ { next }
+      on && /^[ \t]/ { print; next }
+      /^[^ \t]/ { on = 0 }
+      END { exit(head ? 0 : 1) }' ;;
 esac

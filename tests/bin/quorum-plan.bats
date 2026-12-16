@@ -186,7 +186,7 @@ MD
   done
   run qp bogus
   [ "$status" -eq 2 ]
-  [ "$output" = 'quorum-plan: usage: quorum-plan [--task SLUG] steps | sliced | next | mechanical N | show N' ]
+  [ "$output" = 'quorum-plan: usage: quorum-plan [--task SLUG] steps | sliced | next | mechanical N | show N | steps-in-range RANGE' ]
 }
 
 @test "--help after --task prints the command list" {
@@ -198,4 +198,87 @@ MD
     done
     [ "$output" = "$(qp --help)" ]
   done
+}
+
+# steps-in-range: the plan a diff-mode reviewer actually needs.
+
+gitc() { git -c user.name=t -c user.email=t@example.com "$@"; }
+
+@test "steps-in-range prints the title and only the steps whose files the range touches" {
+  mkdir -p app tests
+  echo one > app/report.py
+  echo one > README.md
+  gitc add -A && gitc commit -qm one
+  echo two >> app/report.py
+  gitc commit -qam two
+  run qp steps-in-range HEAD~1..HEAD
+  [ "$status" -eq 0 ]
+  [ "${lines[0]}" = '# Plan: Export CSV' ]
+  [ "${lines[1]}" = '## Steps' ]
+  [ "${lines[2]}" = '1. **Add write_csv()** — `app/report.py` · requirements: 1' ]
+  [ "${lines[3]}" = '   - Reuses: `app/report.py:14` money()' ]
+  [ "${lines[4]}" = '   - Convention: no broad except' ]
+  [ "${lines[5]}" = '2. **Add the export command** — `app/report.py` · requirements: 1, 2' ]
+  [ "${#lines[@]}" -eq 6 ]  # bats drops the blank line between the two steps
+  # The blank line is really there: the steps read as a plan, not as one run-on list.
+  qp steps-in-range HEAD~1..HEAD > "$BATS_TEST_TMPDIR/out.md"
+  [ -z "$(awk '/^2[.] / { print prev; exit } { prev = $0 }' "$BATS_TEST_TMPDIR/out.md")" ]
+}
+
+@test "steps-in-range leaves out the plan's other sections and the steps the range doesn't touch" {
+  echo one > README.md
+  gitc add -A && gitc commit -qm one
+  echo two >> README.md
+  gitc commit -qam two
+  run qp steps-in-range HEAD~1..HEAD
+  [ "$status" -eq 0 ]
+  [ "${lines[2]}" = '4. **Document it** — `README.md` · requirements: 3' ]
+  [ "${#lines[@]}" -eq 3 ]
+  [[ "$output" != *"## Tests"* ]]
+  [[ "$output" != *"not a step"* ]]
+}
+
+@test "steps-in-range prints nothing and exits 1 when no step names a changed file" {
+  echo one > other.txt
+  gitc add -A && gitc commit -qm one
+  echo two >> other.txt
+  gitc commit -qam two
+  run qp steps-in-range HEAD~1..HEAD
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+}
+
+@test "steps-in-range keeps a step that names the old path of a renamed file" {
+  mkdir -p app
+  echo one > app/report.py
+  gitc add -A && gitc commit -qm one
+  gitc mv app/report.py app/reporting.py
+  gitc commit -qm rename
+  run qp steps-in-range HEAD~1..HEAD
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'1. **Add write_csv()**'* ]]
+}
+
+@test "steps-in-range keeps a step that names the folder a changed file sits in" {
+  python3 - <<'PY'
+p = ".tasks/demo/plan.md"; s = open(p).read()
+s = s.replace("4. **Document it** — `README.md`", "4. **Document it** — `docs`")
+open(p, "w").write(s)
+PY
+  mkdir -p docs
+  echo one > docs/guide.md
+  gitc add -A && gitc commit -qm one
+  echo two >> docs/guide.md
+  gitc commit -qam two
+  run qp steps-in-range HEAD~1..HEAD
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'4. **Document it**'* ]]
+  [[ "$output" != *'1. **Add write_csv()**'* ]]
+}
+
+@test "steps-in-range needs a range, and never takes one for an option" {
+  run qp steps-in-range; [ "$status" -eq 2 ]
+  run qp steps-in-range --output=/tmp/x; [ "$status" -eq 2 ]
+  run qp steps-in-range no-such-ref..HEAD; [ "$status" -eq 2 ]
+  [[ "$output" == *"git diff"* ]]
 }
