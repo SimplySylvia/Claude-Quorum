@@ -6,8 +6,9 @@
 **Git:** if a `git` command fails with an `xcode-select` or `xcrun` error (a sandbox hiding the real git), run it
 as `quorum-git`, on your PATH, with the same arguments. Quorum's own helpers already do.
 
-Work on the active task (`quorum-active-task`) from the repo root. You orchestrate: you don't test the app or
-review the code yourself, and you never give the blind user anything from the source.
+Work on the active task (`quorum-active-task --adopt --by /quorum:blind-test`) from the repo root. When it prints a
+line on stderr, say that line to the user. You orchestrate: you don't test the app or review the code yourself, and
+you never give the blind user anything from the source.
 
 **Worktree.** If `quorum-state get worktree` prints a path and `quorum-active-task --code` prints another, the
 task's code is in its own git worktree: call `EnterWorktree` with that `path` first, so you and the agents you start

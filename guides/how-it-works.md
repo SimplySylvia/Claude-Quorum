@@ -20,6 +20,13 @@ doesn't help. Quorum has one mechanism for each:
   separate prover runs the spec's checks and shows their output, including that each new test fails without the fix.
 - **Reviews never end.** Builder and reviewer can argue for dozens of rounds over the same nits. Quorum caps the
   loop at 3 rounds and nits at 2, and a voter drops weak findings.
+- **It loses its place when the context is cleared.** A `/clear` starts a new session id, and the task, the run and
+  the map belonged to the old one. So a clear keeps the old session's pointer and markers. At the new session's first
+  prompt, the `prompt-adopt.sh` hook moves them to the new id and says which task carried over, at which stage, and
+  what to type next. In the desktop app the transcript isn't written yet at the first prompt, so the hook tries
+  again at the second. Otherwise the first Quorum command finds the task: `/quorum:run`, `/quorum:map`, or a stage.
+  Nothing is picked up when the session starts: the transcript line that names the old session is written only
+  after that.
 - **Lessons don't stick.** A bug fixed today comes back next week. Quorum turns it into the cheapest thing that
   stops it, a check before a sentence, and each new plan reads what earlier tasks learned. See
   [Learning from mistakes](learning-from-mistakes.md).

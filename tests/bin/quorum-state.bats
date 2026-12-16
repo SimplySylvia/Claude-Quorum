@@ -507,6 +507,26 @@ STATE
   ! grep -q '^early_blind' .tasks/other/state.md
 }
 
+@test "simplified: set then get prints the SHA" {
+  "$BIN/quorum-state" --task demo init MEDIUM
+  "$BIN/quorum-state" --task demo set simplified 0123abc
+  [ "$("$BIN/quorum-state" --task demo get simplified)" = 0123abc ]
+  sha=0123456789abcdef0123456789abcdef01234567
+  "$BIN/quorum-state" --task demo set simplified "$sha"
+  [ "$("$BIN/quorum-state" --task demo get simplified)" = "$sha" ]
+}
+
+@test "simplified: a value that is not a commit SHA is refused" {
+  "$BIN/quorum-state" --task demo init MEDIUM
+  cp .tasks/demo/state.md "$BATS_TEST_TMPDIR/before.md"
+  for bad in main abc123 ABCDEF0 "0123abc 4567def" g123456; do
+    run "$BIN/quorum-state" --task demo set simplified "$bad"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"simplified must be a commit SHA"* ]]
+    cmp -s .tasks/demo/state.md "$BATS_TEST_TMPDIR/before.md"
+  done
+}
+
 @test "root skips resolving the root, and incr passes it on" {
   "$BIN/quorum-state" --task demo init MEDIUM
   # A copy whose quorum-active-task always fails: only --root can tell it where the task lives.

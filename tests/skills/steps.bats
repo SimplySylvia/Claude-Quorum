@@ -1309,3 +1309,42 @@ pr_step() { awk -v a="$1" -v b="$2" 'index($0, b) == 1 { f = 0 } index($0, a) ==
   # The split only pays if the file every agent reads is the smaller one.
   [ "$(wc -c < "$w")" -lt 6600 ]
 }
+
+@test "steps: clear-keeps-task every stage's task lookup adopts a cleared session's task" {
+  # A stage typed first after a clear finds no task unless its lookup adopts: each anchored line must run
+  # `quorum-active-task --adopt --by /quorum:<stage>` and keep no plain `quorum-active-task`.
+  while IFS='|' read -r file anchor stage; do
+    [ -n "$file" ] || continue
+    lines=$(grep -F -- "$anchor" "$REPO_ROOT/$file") || { echo "$file has no line with: $anchor"; return 1; }
+    while IFS= read -r line; do
+      holds "$line" "quorum-active-task --adopt --by /quorum:$stage" \
+        || { echo "$file: the lookup doesn't adopt: $line"; return 1; }
+      if holds "$line" '`quorum-active-task`'; then echo "$file: a plain lookup is left: $line"; return 1; fi
+    done <<< "$lines"
+  done <<'ROWS'
+skills/blind-test/steps.md|Work on the active task|blind-test
+skills/review-loop/steps.md|Work on the active task|review-loop
+skills/simplify-diff/steps.md|Work on the active task|simplify-diff
+skills/build/steps.md|Use the slug in|build
+skills/plan/steps.md|Use the slug in|plan
+skills/pr-draft/steps.md|Use the slug in|pr-draft
+skills/pipeline-laws/SKILL.md|Find the active task with|pipeline-laws
+skills/run/SKILL.md|prints a slug whose status isn't|run
+skills/spec-and-eval/steps.md|At `SPECCING`, the spec goes on|spec-and-eval
+ROWS
+}
+
+@test "steps: clear-keeps-task the run names the marker's slug, stage and saved commands" {
+  f="$REPO_ROOT/skills/run/SKILL.md"
+  for want in 'quorum-run slug' 'quorum-run stage' 'quorum-run saved'; do
+    grep -qF -- "$want" "$f" || { echo "run/SKILL.md doesn't name: $want"; return 1; }
+  done
+}
+
+@test "steps: clear-keeps-task simplify-diff records its run and the finished-build row reads it" {
+  grep -qF 'set simplified' "$REPO_ROOT/skills/simplify-diff/steps.md" \
+    || { echo "simplify-diff/steps.md doesn't name: set simplified"; return 1; }
+  row=$(grep -F 'the build finished' "$REPO_ROOT/skills/run/SKILL.md")
+  [ -n "$row" ] || { echo "run/SKILL.md has no finished-build row"; return 1; }
+  holds "$row" 'simplified' || { echo "the finished-build row doesn't name simplified: $row"; return 1; }
+}

@@ -12,6 +12,13 @@
 #   quorum-active-task --all      the slug, root, code and main, one per line in that order, with an empty first
 #                                 line when there's no active task; exit 1 with no output when a path holds a newline
 #   quorum-active-task --list     every task (not standalone reviews): SLUG<TAB>STATUS<TAB>WORKTREE, one per line
+#   quorum-active-task --adopt [--by CMD]
+#                                 as plain quorum-active-task, but first, when the session has an id and no pointer,
+#                                 run marker or map marker, adopt the files of the session its transcript says was
+#                                 cleared (libexec/adopt.sh's quorum_adopt_fallback). After an adoption it prints the
+#                                 line `Cleared … · found by CMD` on stderr (CMD defaults to quorum-active-task
+#                                 --adopt) and resolves the root and slug again with the moved pointer. Every other
+#                                 mode never adopts.
 #
 # The session id is CLAUDE_CODE_SESSION_ID, which Claude Code sets in its Bash and hook subprocesses. An id is known
 # when it matches ^[A-Za-z0-9][A-Za-z0-9_-]*$; empty, unset or any other value means no id, with no error. With an
@@ -306,6 +313,22 @@ case "${1:-}" in
       rm -f "$TASKS/.active"
     fi
     exit 0 ;;
+  --adopt)
+    by='quorum-active-task --adopt'
+    shift
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --by) [ -n "${2:-}" ] || die "--by needs a command"; by=$2; shift 2 ;;
+        *) die "unknown argument: $1" ;;
+      esac
+    done
+    if [ -n "$SESSION" ]; then
+      # Sourced here only, so the other modes never read it.
+      # shellcheck source=libexec/adopt.sh
+      . "$HERE/../libexec/adopt.sh"
+      # The pointer has moved: resolve the root, main tree and slug again with it.
+      if quorum_adopt_fallback "$HERE" "$SESSION" "$by" "$ROOT" "$MAIN"; then exec "$HERE/quorum-active-task"; fi
+    fi ;;
   "") ;;
   *) die "unknown argument: $1" ;;
 esac

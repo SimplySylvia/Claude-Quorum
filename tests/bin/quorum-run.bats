@@ -1,5 +1,6 @@
 #!/usr/bin/env bats
 load ../helpers
+bats_require_minimum_version 1.5.0
 
 setup() { make_repo; }
 teardown() { cleanup_repo; }
@@ -95,4 +96,169 @@ teardown() { cleanup_repo; }
   [ ! -e .tasks/.run-sessions/fresh ]
   run "$BIN/quorum-run" escalated;        [ "$status" -eq 2 ]
   run "$BIN/quorum-run" escalated '../x'; [ "$status" -eq 2 ]
+}
+
+# A start-time line, as enter writes line 1.
+is_start_time() { [[ "$1" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}\ [0-9]{2}:[0-9]{2}$ ]]; }
+
+@test "saved: enter writes research, no-research, deep-research deep and models lines below until and yes, in a fixed order" {
+  "$BIN/quorum-run" enter s1 --models --deep-research deep --no-research --research --yes --until build
+  is_start_time "$(sed -n 1p .tasks/.run-sessions/s1)"
+  [ "$(sed -n '2,$p' .tasks/.run-sessions/s1)" = "$(printf 'until build\nyes\nresearch\nno-research\ndeep-research deep\nmodels')" ]
+  "$BIN/quorum-run" enter s2 --deep-research quick
+  [ "$(sed -n '2,$p' .tasks/.run-sessions/s2)" = "deep-research quick" ]
+}
+
+@test "saved: enter --deep-research with no level writes deep-research standard" {
+  "$BIN/quorum-run" enter s1 --deep-research --yes
+  [ "$(sed -n '2,$p' .tasks/.run-sessions/s1)" = "$(printf 'yes\ndeep-research standard')" ]
+  "$BIN/quorum-run" enter s2 --deep-research
+  [ "$(sed -n '2,$p' .tasks/.run-sessions/s2)" = "deep-research standard" ]
+}
+
+@test "saved: enter with no flags on a marker with adopted keeps the saved lines, writes carried in its place, drops escalated and writes a new start time" {
+  mkdir -p .tasks/.run-sessions
+  printf '2001-01-01 00:00\r\nuntil review\r\nyes\r\nresearch\r\nescalated\r\nslug x\r\nstages 2\r\nadopted\r\n' > .tasks/.run-sessions/s1
+  "$BIN/quorum-run" enter s1
+  line1=$(sed -n 1p .tasks/.run-sessions/s1)
+  is_start_time "$line1"; [ "$line1" != "2001-01-01 00:00" ]
+  [ "$(sed -n '2,$p' .tasks/.run-sessions/s1)" = "$(printf 'until review\nyes\nresearch\nslug x\nstages 2\ncarried')" ]
+  [ ! -e .tasks/.run-sessions/.s1.tmp ]
+}
+
+@test "saved: enter on a marker with carried and adopted writes one carried line" {
+  mkdir -p .tasks/.run-sessions
+  printf '2001-01-01 00:00\nyes\nslug x\ncarried\nadopted\n' > .tasks/.run-sessions/s1
+  "$BIN/quorum-run" enter s1
+  [ "$(grep -cx carried .tasks/.run-sessions/s1)" = 1 ]
+  [ "$(grep -cE '^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}$' .tasks/.run-sessions/s1)" = 1 ]
+  [ "$(sed -n '2,$p' .tasks/.run-sessions/s1)" = "$(printf 'yes\nslug x\ncarried')" ]
+}
+
+@test "saved: enter with no flags on a marker with escalated and yes but no adopted writes the start time alone" {
+  mkdir -p .tasks/.run-sessions
+  printf '2001-01-01 00:00\nyes\nslug x\nescalated\n' > .tasks/.run-sessions/s1
+  "$BIN/quorum-run" enter s1
+  [ "$(wc -l < .tasks/.run-sessions/s1 | tr -d ' ')" = 1 ]
+  is_start_time "$(cat .tasks/.run-sessions/s1)"
+}
+
+@test "saved: enter with a flag on a marker with adopted writes only that flag" {
+  mkdir -p .tasks/.run-sessions
+  printf '2001-01-01 00:00\nuntil review\nyes\nslug x\nadopted\n' > .tasks/.run-sessions/s1
+  "$BIN/quorum-run" enter s1 --models
+  [ "$(sed -n '2,$p' .tasks/.run-sessions/s1)" = "models" ]
+}
+
+@test "saved: stage counts 1, 2, 3" {
+  "$BIN/quorum-run" enter s1 --yes
+  for n in 1 2 3; do
+    run "$BIN/quorum-run" stage s1; [ "$status" -eq 0 ]; [ -z "$output" ]
+    [ "$(grep -c '^stages ' .tasks/.run-sessions/s1)" = 1 ]
+    grep -qx "stages $n" .tasks/.run-sessions/s1
+  done
+  [ "$(sed -n 2p .tasks/.run-sessions/s1)" = "yes" ]
+}
+
+@test "saved: slug saves the slug, refuses Bad/Slug with exit 2, and saved prints every line but the start time" {
+  "$BIN/quorum-run" enter s1 --until plan --yes
+  "$BIN/quorum-run" slug s1 my-task
+  "$BIN/quorum-run" slug s1 my-task.2
+  [ "$(grep -c '^slug ' .tasks/.run-sessions/s1)" = 1 ]
+  run "$BIN/quorum-run" slug s1 Bad/Slug
+  [ "$status" -eq 2 ]; [[ "$output" == quorum-run:* ]]
+  run "$BIN/quorum-run" saved s1
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf 'until plan\nyes\nslug my-task.2')" ]
+}
+
+@test "saved: saved strips the CR from each line" {
+  mkdir -p .tasks/.run-sessions
+  printf '2001-01-01 00:00\r\nyes\r\nslug x\r\n' > .tasks/.run-sessions/s1
+  "$BIN/quorum-run" saved s1 > "$WORK/saved.out"
+  # Compared byte for byte: a command substitution can drop the CR on some shells.
+  printf 'yes\nslug x\n' | cmp - "$WORK/saved.out"
+}
+
+@test "saved: slug with another slug on a carried marker drops yes, until and stages" {
+  mkdir -p .tasks/.run-sessions
+  printf '2001-01-01 00:00\nuntil review\nyes\nresearch\nslug x\nstages 3\ncarried\n' > .tasks/.run-sessions/s1
+  "$BIN/quorum-run" slug s1 y
+  [ "$(sed -n '2,$p' .tasks/.run-sessions/s1)" = "$(printf 'research\nslug y\ncarried')" ]
+  # A carried marker with no saved slug drops them too.
+  printf '2001-01-01 00:00\nuntil review\nyes\nstages 3\ncarried\n' > .tasks/.run-sessions/s2
+  "$BIN/quorum-run" slug s2 y
+  [ "$(sed -n '2,$p' .tasks/.run-sessions/s2)" = "$(printf 'carried\nslug y')" ]
+  # A marker written with --yes, not carried, keeps them.
+  "$BIN/quorum-run" enter s3 --until review --yes
+  "$BIN/quorum-run" stage s3
+  "$BIN/quorum-run" slug s3 y
+  [ "$(sed -n '2,$p' .tasks/.run-sessions/s3)" = "$(printf 'until review\nyes\nstages 1\nslug y')" ]
+}
+
+@test "saved: slug with the saved slug on a carried marker keeps yes, until and stages" {
+  mkdir -p .tasks/.run-sessions
+  printf '2001-01-01 00:00\nuntil review\nyes\nslug x\nstages 3\ncarried\n' > .tasks/.run-sessions/s1
+  "$BIN/quorum-run" slug s1 x
+  [ "$(sed -n '2,$p' .tasks/.run-sessions/s1)" = "$(printf 'until review\nyes\nslug x\nstages 3\ncarried')" ]
+}
+
+@test "saved: slug, stage and saved with no marker exit 1 and create nothing; a bad session id exits 2" {
+  for cmd in "slug fresh x" "stage fresh" "saved fresh"; do
+    # shellcheck disable=SC2086
+    run "$BIN/quorum-run" $cmd
+    [ "$status" -eq 1 ]; [ -z "$output" ]
+    [ ! -e .tasks/.run-sessions/fresh ]
+  done
+  [ -z "$(ls -A .tasks/.run-sessions 2>/dev/null)" ]
+  for cmd in "slug ../x y" "stage ../x" "saved ../x" "slug" "stage" "saved"; do
+    # shellcheck disable=SC2086
+    run "$BIN/quorum-run" $cmd
+    [ "$status" -eq 2 ]
+  done
+}
+
+@test "saved: --switch-anyway is refused with exit 2 and the marker unchanged" {
+  "$BIN/quorum-run" enter s1 --yes
+  printf 'sentinel\n' > .tasks/.run-sessions/s1
+  run "$BIN/quorum-run" enter s1 --switch-anyway
+  [ "$status" -eq 2 ]; [[ "$output" == quorum-run:* ]]
+  [ "$(cat .tasks/.run-sessions/s1)" = "sentinel" ]
+  run "$BIN/quorum-run" enter s1 --deep-research extreme
+  [ "$status" -eq 2 ]
+  [ "$(cat .tasks/.run-sessions/s1)" = "sentinel" ]
+}
+
+# enter's fallback adoption after a clear: old-1 was cleared with a run marker, and new-1's transcript names old-1
+# (clear_fixture).
+@test "enter adopts then carries the old run's settings" {
+  clear_fixture
+  mkdir -p .tasks/.run-sessions
+  printf '2001-01-01 00:00\nuntil review\nyes\nslug x\n' > .tasks/.run-sessions/old-1
+  git worktree add -q "$BATS_TEST_TMPDIR/wt" -b wt-branch
+  cd "$BATS_TEST_TMPDIR/wt"
+  run --separate-stderr env CLAUDE_CODE_SESSION_ID=new-1 "$BIN/quorum-run" enter new-1
+  cd "$WORK"
+  [ "$status" -eq 0 ]
+  [ "$stderr" = "Cleared 2 requests · x carried over at ? · next /quorum:run · found by /quorum:run" ]
+  [ ! -e .tasks/.run-sessions/old-1 ]
+  line1=$(sed -n 1p .tasks/.run-sessions/new-1)
+  is_start_time "$line1"
+  [ "$line1" != "2001-01-01 00:00" ]
+  [ "$(sed -n '2,$p' .tasks/.run-sessions/new-1)" = "$(printf 'until review\nyes\nslug x\ncarried')" ]
+  [ ! -e "$BATS_TEST_TMPDIR/wt/.tasks" ]
+}
+
+@test "enter refused adopts nothing" {
+  clear_fixture
+  mkdir -p .tasks/.run-sessions .tasks/.active-sessions
+  printf '2001-01-01 00:00\nyes\n' > .tasks/.run-sessions/old-1
+  printf 'demo\n' > .tasks/.active-sessions/old-1
+  run --separate-stderr env CLAUDE_CODE_SESSION_ID=new-1 "$BIN/quorum-run" enter new-1 --switch-anyway
+  [ "$status" -eq 2 ]
+  [[ "$stderr" != *"found by"* ]]
+  [ "$(cat .tasks/.run-sessions/old-1)" = "$(printf '2001-01-01 00:00\nyes')" ]
+  [ -f .tasks/.active-sessions/old-1 ]
+  [ ! -e .tasks/.run-sessions/new-1 ]
+  [ ! -e .tasks/.active-sessions/new-1 ]
 }

@@ -263,3 +263,29 @@ MD
   [ "$status" -ne 0 ]
   [ -z "$output" ]
 }
+
+# enter's fallback adoption after a clear: old-1 was cleared with a pointer, and new-1's transcript names old-1
+# (clear_fixture). Above the repo, only the moved pointer makes the repo the root, so enter must resolve it again.
+@test "enter adopts above the repo and writes the marker in the repo" {
+  nest_repo
+  mkdir -p .tasks/.active-sessions; printf 'demo\n' > .tasks/.active-sessions/old-1
+  clear_fixture "$PARENT"
+  run --separate-stderr env CLAUDE_PROJECT_DIR="$PARENT" CLAUDE_CODE_SESSION_ID=new-1 "$BIN/quorum-map" enter new-1 billing
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == "Cleared 2 requests · "*" · found by /quorum:map" ]]
+  [ "$(cat .tasks/.map-sessions/new-1)" = billing ]
+  [ ! -e .tasks/.active-sessions/old-1 ]
+  [ -f .tasks/.active-sessions/new-1 ]
+  [ ! -e "$PARENT/.tasks" ]
+}
+
+@test "enter refused adopts nothing" {
+  mkdir -p .tasks/.active-sessions; printf 'demo\n' > .tasks/.active-sessions/old-1
+  clear_fixture
+  run --separate-stderr env CLAUDE_CODE_SESSION_ID=new-1 "$BIN/quorum-map" enter new-1 Bad/Slug
+  [ "$status" -eq 2 ]
+  [[ "$stderr" != *"found by"* ]]
+  [ -f .tasks/.active-sessions/old-1 ]
+  [ ! -e .tasks/.active-sessions/new-1 ]
+  [ ! -e .tasks/.map-sessions/new-1 ]
+}

@@ -20,7 +20,7 @@ import {
   MAX_TICKET_DEPTH, isClosed, isFrontier, isHandoffOf, isMapSlug, isSessionId, joinGists, mapPhase, mapStepper, mapWaits, mergedCount, nextStates, nowTicket, openBlockers,
   parseMapMd, parseTaskStates, parseTasksMd, parseTicket, readyTasks, statesOf, taskDots, taskState, ticketOrder, ticketRow, ticketStatus, ticketSummary, wrapWhole,
 } from '../../hooks/dashboard/map'
-import { fitRun, gateNow, nextStop, runCardRows, runForms, runView, stopRow, stoppedAt, stoppedText, stripControls } from '../../hooks/dashboard/run'
+import { fitRun, gateNow, nextStop, parseRunMarker, runCardRows, runForms, runView, stopRow, stoppedAt, stoppedText, stripControls } from '../../hooks/dashboard/run'
 import type { RunView } from '../../hooks/dashboard/run'
 import * as pv from '../../hooks/dashboard/plan-view'
 import * as badge from '../../hooks/dashboard/badge'
@@ -8737,6 +8737,13 @@ test('merged: nextStop is null', () => {
       expect(nextStop('MERGED', 'LOW', until, isYes)).toBeNull()
     }
   }
+})
+
+test('parseRunMarker reads a marker with saved settings', () => {
+  // The lines bin/quorum-run writes below `until` and `yes`: the run's other flags, its slug and stage count, and
+  // the adoption's `adopted` and `carried`. The dashboard still reads the stage and --yes, as before.
+  const marker = '2026-12-16 09:30\nuntil review\nyes\nresearch\nno-research\ndeep-research deep\nmodels\nslug my-task\nstages 3\ncarried\nadopted\n'
+  expect(parseRunMarker(marker)).toEqual({ since: '09:30', until: 'review', isYes: true })
 })
 
 test('the gate open now is named for mockup sign-off and plan approval only', () => {
