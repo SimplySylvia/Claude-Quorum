@@ -3524,10 +3524,12 @@ export const register: Register = (on, options) => {
     }
     if (pane === 'files') {
       const tree = stageTree()
+      // The tree scrolls under the keys line: an open diff can push rows past the pane, and the engine's scrolling
+      // Box counts the rows below what shows.
       return (
         <Box flexDirection="column" gap={1}>
           {keysLine}
-          <Box flexDirection="column">
+          <Box flexDirection="column" overflowY="scroll">
             {tree ?? [
               ...wrapWhole('No file has changed yet', treeWidth, treeWidth).map((l, i) => <Text key={`files-none-${i}`}>{l}</Text>),
               ...wrapWhole('The tree appears once the build records its first file.', treeWidth, treeWidth).map((l, i) => <Text key={`files-hint-${i}`} dimColor>{l}</Text>),

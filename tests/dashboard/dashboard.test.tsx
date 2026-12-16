@@ -5220,6 +5220,32 @@ test("the diff is drawn by one Code element under the file's findings", async ($
     .toEqual([['diff', 'src/report/stream.ts']])
 })
 
+test('the Files tab scrolls its tree, so rows a long diff pushes down are counted below it', async ($, on) => {
+  diffWorld(on, reviewRepo())
+  await $.session.start(START)
+  await pressShow($, 'all')
+  await pressFiles($, `${TREE}src/report/export.ts`)
+  // The engine's scrolling Box counts the rows below what shows (overflowY: 'scroll'): the pane holds one, and it
+  // holds every tree row, the rows after the open diff included, and the diff, while the keys line stays above it.
+  const keysIn = (node: unknown): string[] => {
+    if (typeof node !== 'object' || node === null) return []
+    const n = node as { type?: string; props?: { key?: string }; children?: unknown[] }
+    return [...(n.type === 'Button' && n.props?.key ? [n.props.key] : []), ...(n.children ?? []).flatMap(keysIn)]
+  }
+  const drawn = await lookFiles($, async p => {
+    const scrolls = (await p.findAll({ type: 'Box' })).filter(b => b.props.overflowY === 'scroll')
+    const inside = scrolls.flatMap(b => b.children.flatMap(keysIn))
+    const rows = await treeKeys(p)
+    return {
+      scrolls: scrolls.length,
+      rowsInside: rows.length > 0 && rows.every(k => inside.includes(k)),
+      hasCode: scrolls.some(b => JSON.stringify(b.children).includes('"Code"')),
+      keysOutside: !scrolls.some(b => JSON.stringify(b.children).includes('"tab-keys"')),
+    }
+  })
+  expect(drawn).toEqual({ scrolls: 1, rowsInside: true, hasCode: true, keysOutside: true })
+})
+
 test('one diff run at a time, the latest press queued', async ($, on) => {
   const untracked = ['src/new.ts', 'src/new2.ts', 'src/new3.ts', 'src/new4.ts', 'src/new5.ts']
   const list = [...Array.from({ length: 10 }, (_, i) => fileRow('M', '1', '0', `src/f${i + 1}.ts`)), ...untracked.map(p => fileRow('A', '3', '0', p))]

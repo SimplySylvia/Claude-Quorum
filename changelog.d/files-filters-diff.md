@@ -9,7 +9,8 @@
   to 20 lines, then **Show all** to 400. One diff is open at a time, and each line is cut at 120 characters. It
   reads `loading diff…` while git runs, says why when it can't draw (a failure, a 10 s timeout, a path outside the
   repo or ignored), and runs again at a turn's end when the file or HEAD moved, or reads
-  `changed since this diff · press to refresh`.
+  `changed since this diff · press to refresh`. The tree scrolls under the tab's keys line, and a row under it counts
+  the rows a long diff pushes below the view.
 
 ### Changed
 

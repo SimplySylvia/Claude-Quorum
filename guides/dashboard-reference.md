@@ -402,7 +402,8 @@ The status alone means the run stops there, and the run's-end message follows.
   diff under its findings; press again to close it. One diff is open at a time: opening another file's diff closes it, and so
   does a filter that hides its file. It draws whole hunks to 20 lines; after any cut, **Show all** draws it to 400,
   then puts the focus back on the file's row. Each line is cut at 120 characters with `…`, and the pane's edge ends
-  each row, with no wrap. One diff runs at a time, for 10 s at most; the last 20 diffs shown stay cached. The lines
+  each row, with no wrap. The tree scrolls under the keys line, and a row under it counts the rows below the view.
+  One diff runs at a time, for 10 s at most; the last 20 diffs shown stay cached. The lines
   a diff can read:
   - `loading diff…` while git runs. After a failed run: `diff failed: …` with git's first error line, `diff failed: exit N` when git printed none, `diff timed out after 10 s`, or `diff failed: git could not start`. Before a run: `press to load the diff` after a reload, or once the cache dropped it. A press on a failed or unloaded diff runs it.
   - `binary file: no diff`, `no changes against base`, `diff too long: K of T lines shown` when 400 lines still cut it, and `no diff yet` for an unfolded file that can't show one, such as a file only planned.

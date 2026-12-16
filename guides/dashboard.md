@@ -355,6 +355,8 @@ A press shows whole hunks up to 20 lines. When anything is cut, a **Show all** b
 Each diff line is cut at 120 characters, ending with `…`, and a row ends at the pane's edge with no wrap, so a very
 long line, such as a minified file's, takes one row.
 After **Show all**, the focus goes back to the file's row.
+The tree scrolls under the tab's keys line, so a long diff doesn't hide the rows after it: a row under the tree
+counts the rows below the view, and the scroll keys, the wheel and Tab reach them.
 
 An open diff can also read one line: `loading diff…` while git runs; `diff failed: …` with git's first error line; `diff timed out after 10 s`, since git stops after 10 seconds; `diff refused: the path isn't inside the repo`; `diff refused: the path is ignored`, for an added file git ignores, such as a `.env`; `binary file: no diff`; `no changes against base`; `no diff yet`, for a file that can't show a diff yet, such as one only planned; `press to load the diff`, after a reload; or `changed since this diff · press to refresh`.
 
