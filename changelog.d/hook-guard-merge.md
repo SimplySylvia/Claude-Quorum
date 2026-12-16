@@ -1,3 +1,5 @@
+### Changed
+
 - One hook now runs the three guards that watch the same tools. `protect-checks.sh`, `map-guard.sh` and
   `run-guard.sh` used to be three `hooks.json` entries on the same matcher, so every Edit, Write, NotebookEdit
   and Bash call started three shells, read the same input three times, and looked the active task up three
