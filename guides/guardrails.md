@@ -151,11 +151,12 @@
 
 ### When the hooks run
 
-- **Quiet outside a task.** The secret guard, the report hook and the limit on agents' Writes run in every session.
-  The rest act only while a task is building, in review, or escalated, a blind test is running, or the session is in
-  `/quorum:run` or a map.
+- **Quiet outside a task.** The secret guard, the report hook, the limit on agents' Writes and the rule that only the
+  run's main session writes a task's `notes.md` run in every session. The rest act only while a task is building, in
+  review, or escalated, a blind test is running, or the session is in `/quorum:run` or a map.
 - **Agents write only their own reports.** In every session, `protect-checks` lets a Quorum agent Write only its own
-  report, in its own task's report folders.
+  report, in its own task's report folders. No agent writes `.tasks/<slug>/notes.md`, by Edit, Write, NotebookEdit
+  or a Bash write, at any status: only the run's main session does.
 - **The report hook keeps reports.** When any agent stops, and its prompt has a `Report file:` line, the hook keeps
   the report the agent wrote to that file under `.tasks/`. If the agent wrote none, it blocks the stop once to ask
   for it (never the builder's, nor an agent whose run ended with its SubagentHandback call, which a block can't

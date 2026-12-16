@@ -146,10 +146,12 @@ again what you or a map already decided, and holds a question that depends on an
 research, to confirm each assumption before it goes into a spec as fact; on a spec-review finding only you can
 settle; when choosing a redesign for a halted task; and throughout a map.
 
-Building, reviewing and proving never stop to ask, except when the build finds the main working tree busy
-(`quorum-branch start` exits 5): it asks whether to use a worktree, switch anyway, or stop. `--yes` takes the
-recommended answers and lists them, but a HIGH tier, a ticket's requirements, a map's grilling and prototype
-tickets, the busy-tree question and the run's end gate still need you, and `--yes` never picks the merge. The
+Building, reviewing and proving never stop to ask, with two exceptions, and `--yes` never answers either: the build
+finds the main working tree busy (`quorum-branch start` exits 5) and asks whether to use a worktree, switch anyway,
+or stop; and during `/quorum:run`, a [note](running-a-task.md#steering-a-run-with-a-note) that would change the spec
+asks Keep as a note or Change the spec. `--yes` takes the recommended answers and lists them, but a HIGH tier, a ticket's requirements, a map's
+grilling and prototype tickets, the busy-tree question, a note's spec-change question and the run's end gate still
+need you, and `--yes` never picks the merge. The
 `grilling` skill also works on its own: ask Claude to grill you on a plan.
 
 ## Models

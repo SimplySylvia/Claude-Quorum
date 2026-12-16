@@ -17,7 +17,7 @@ Walkthroughs: [Running a task](running-a-task.md), [Reviewing a diff](reviewing-
 
 | Flag | Used by | What it does |
 |---|---|---|
-| `--yes` | `init-pipeline`, `run`, `plan`, `review`, `research`, `map` | Only when you type it. The command takes its own proposals and recommended answers without asking, and says what it chose. It never answers these: a HIGH tier, the requirements drawn from a ticket, unlocking a check file, the busy-tree question, the run's end gate (it never picks the merge), or a write by `codify-lesson` or `retro`. In `run`, a HIGH task's plan approval always asks. |
+| `--yes` | `init-pipeline`, `run`, `plan`, `review`, `research`, `map` | Only when you type it. The command takes its own proposals and recommended answers without asking, and says what it chose. It never answers these: a HIGH tier, the requirements drawn from a ticket, unlocking a check file, the busy-tree question, a note's spec-change question in `run`, the run's end gate (it never picks the merge), or a write by `codify-lesson` or `retro`. In `run`, a HIGH task's plan approval always asks. |
 | `--models` | `run`, `spec-and-eval`, `plan`, `review-loop`, `blind-test`, `pr-draft`, `review` | Asks again which model each agent group runs on, instead of using the task's recorded choice. In `run`, it asks only in the first stage that starts them. Why each model: [Models](how-it-works.md#models). |
 
 ### /quorum:init-pipeline
@@ -71,7 +71,7 @@ any other status it says which command comes next.
 | `--from-research` | `<slug> [<n>]` | Starts from an earlier `/quorum:research` report and its candidate `<n>`, without researching again. |
 | `--from-map` | `<map> <n>` | Starts task `<n>` of a cleared map's `tasks.md`, from the map's decisions. |
 | `--from-ticket` | `<ref>` | Starts from a ticket, saved as quoted data in `ticket.md`. |
-| `--redesign` | `<slug>` | Restarts a `HALTED` task from one of its redesign options, at `SPECCING`. The old state is kept as `state.halted-<n>.md`. `proof-build.md`, `proof-final.md`, `simplify.md`, `plan.md` and `spec-review/` move aside with the same `<n>`, such as `plan.halted-<n>.md`. |
+| `--redesign` | `<slug>` | Restarts a `HALTED` task from one of its redesign options, at `SPECCING`. The old state is kept as `state.halted-<n>.md`. `proof-build.md`, `proof-final.md`, `simplify.md`, `plan.md`, `notes.md` and `spec-review/` move aside with the same `<n>`, such as `plan.halted-<n>.md`. |
 | `--models` | | See [shared flags](#flags-every-command-shares). |
 
 ### /quorum:plan
