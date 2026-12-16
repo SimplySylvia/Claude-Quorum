@@ -1,18 +1,27 @@
 # Choosing the models for a task's agents
 
-Models change often, so Quorum never names one. Each task records two choices in `state.md`, and the skills pass
-them to the agents they start. The repo remembers the last answers, so a new task only asks when nothing is
-remembered or configured:
+Models change often, so Quorum never names one. Agents are grouped by what their answer decides, each group has
+its own choice recorded in `state.md`, and the skills pass it to the agents they start. The repo remembers the last
+answers, so a new task only asks when nothing is remembered or configured:
 
-| Choice | `state.md` key | Agents |
-|---|---|---|
-| Reviewers | `reviewer_model` | `spec-reviewer`, `code-reviewer`, `pattern-auditor`, `docs-auditor`, `a11y-auditor`, `security-reviewer`, `verifier-voter`, `source-verifier` |
-| Helpers | `helper_model` | `friction-triager`, `pr-writer` |
+| Group | What its agents do | `state.md` key | Agents |
+|---|---|---|---|
+| Deciding | Judge what ships. A weaker model here misses bugs. | `reviewer_model` | `code-reviewer`, `security-reviewer`, `verifier-voter`, `spec-reviewer` as the **Feasibility Critic** |
+| Second opinion | Answer one narrow question against a named rule, a path list or a cited page, for a decider to weigh. | `standard_model` | `pattern-auditor`, `docs-auditor`, `a11y-auditor`, `source-verifier`, `spec-reviewer` as the **Spec Improver** |
+| Helper | Summarize and sort what other agents found. | `helper_model` | `friction-triager`, `pr-writer` |
 
 Every other agent (`researcher`, `planner`, `builder`, `prover`, `blind-user`) always runs on the session's model.
 
 Each value is `inherit` (the session's model) or a value the Agent tool's `model` parameter accepts.
 Run `quorum-state` with `--task <slug>` when the skill works on a task that isn't the active one.
+
+## Overrides for one agent
+
+`model_overrides` (a plugin option, which a skill passes in as a value) holds comma-separated `<agent>=<model>`
+pairs, where `<agent>` is the agent's name without the `quorum:` prefix and `<model>` is `inherit` or a model the
+Agent tool accepts: `docs-auditor=inherit,pr-writer=inherit`. A pair beats the agent's group for every task in the
+repo, nothing is asked for it, and nothing is recorded. Ignore a pair whose name is not an agent above, and say so
+in one line the first time you start an agent. One agent may appear once; if it appears twice, the last pair wins.
 
 ## Resolve the choices
 
@@ -23,7 +32,8 @@ Do this once, before the skill starts its first agent from either group, for the
 2. **`quorum-state get <key>` prints a value:** use it.
 3. **The repo remembers one:** `quorum-config get <key>` prints a value (from `.claude/quorum.json`, where an
    earlier task's answer was saved). Use it and record it with `quorum-state set <key> <value>`.
-4. **The configured default** (the skill gives it, from `reviewer_model` or `helper_model` in the plugin options) is
+4. **The configured default** (the skill gives it, from `reviewer_model`, `standard_model` or `helper_model` in
+   the plugin options) is
    set, not `ask`, and doesn't read as a `${user_config…}` placeholder: use it and record it with
    `quorum-state set <key> <value>`.
 5. **Otherwise ask** (below). With `--yes` and nothing recorded, remembered, or configured, use `inherit` without
@@ -31,13 +41,15 @@ Do this once, before the skill starts its first agent from either group, for the
 
 ## Ask
 
-Ask both questions in one prompt (AskUserQuestion where it's offered, worded as
+Ask the questions in one prompt (AskUserQuestion where it's offered, worded as
 `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` says), and only the ones still unresolved. Build the options
 from the values your Agent tool's `model` parameter accepts right now, not from a list in this file, plus **Session
 model** (`inherit`). Describe each option in a few words: how capable, fast, and costly it is relative to the others.
 
-- **Reviewers:** recommend **Session model**. Reviewers decide what gets fixed and what ships, so a weaker model
+- **Deciding:** recommend **Session model**. These agents decide what gets fixed and what ships, so a weaker model
   here misses bugs.
+- **Second opinion:** recommend the strongest option below the session's model. Each of these reads the diff
+  against one named rule or path list, and a decider weighs what it says.
 - **Helpers:** recommend the fastest option. Their work is summarizing and sorting what other agents found.
 
 Record each answer with `quorum-state set <key> <value>`, where the value is exactly what you'll pass as `model`, or
@@ -47,9 +59,11 @@ line: "Remembered for this repo in `.claude/quorum.json`; `--models` asks again"
 
 ## Use them
 
-- Starting an agent in a group: pass the group's value as the Agent tool's `model` parameter. For `inherit`, leave
+- Starting an agent in a group: pass the group's value as the Agent tool's `model` parameter, unless
+  `model_overrides` names that agent, in which case pass the override's value instead. For `inherit`, leave
   `model` out.
 - If the Agent tool rejects a recorded value (a model was retired), ask that question again, record the new value,
   and start the agent again.
 - Name the choices in one line when the skill starts its first agent, for example
-  "Reviewers: Session model · helpers: <value> (run the command with `--models` to change them)".
+  "Deciding: Session model · second opinion: <value> · helpers: <value> (run the command with
+  `--models` to change them)", and name any override that applied.

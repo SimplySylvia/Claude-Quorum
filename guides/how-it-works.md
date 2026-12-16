@@ -154,15 +154,19 @@ tickets, the busy-tree question and the run's end gate still need you, and `--ye
 
 ## Models
 
-Models change often, so Quorum names none. The first task in a repo asks for two choices, from the models Claude
+Models change often, so Quorum names none. The first task in a repo asks for three choices, from the models Claude
 Code offers at that moment:
 
-- **Reviewers** (spec, plan, code, accessibility and security reviewers, the voter and the source verifier) decide
-  what gets fixed, so your session's model is recommended.
-- **Helpers** (the PR writer and the friction triager) only summarize and sort, so the fastest model is recommended.
+- **Deciding** (the code, security and spec reviewers as the Feasibility Critic, and the voter) judge what ships,
+  so your session's model is recommended.
+- **Second opinion** (the pattern, docs and accessibility auditors, the source verifier, and the spec reviewer as
+  the Spec Improver) each answer one narrow question against a named rule, path list or cited page, for a decider
+  to weigh, so the strongest model below your session's is recommended.
+- **Helpers** (the friction triager and the PR writer) only summarize and sort, so the fastest model is recommended.
 
-The researcher, planner, builder, prover and blind user always use your session's model. Where the choice is stored
-and how to change it: [Choosing models](reference.md#choosing-models).
+The researcher, planner, builder, prover and blind user always use your session's model. One agent can be pulled
+out of its group with the `model_overrides` setting, which is never asked for. Where the choices are stored and
+how to change them: [Choosing models](reference.md#choosing-models).
 
 ## What it sets up in your repo
 

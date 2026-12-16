@@ -28,9 +28,11 @@ Keep each round's files in `.tasks/<slug>/review/round-<N>/`.
 unfinished as `INTERRUPTED`, and removes a `--fix` marker it left, which would otherwise point this task's builder
 at the review. If it prints ids, mention them in one line.
 
-**Models.** Before the first reviewer, resolve the task's reviewer model as in
-`<plugin root>/skills/pipeline-laws/models.md` (configured defaults: `reviewer_model` = <reviewer_model>, `helper_model` = <helper_model>) (`--models` in
-`<arguments>` asks again). Start every reviewer and the voter with `reviewer_model`; the builder and the prover run on
+**Models.** Before the first reviewer, resolve the task's model choices as in
+`<plugin root>/skills/pipeline-laws/models.md` (configured defaults: `reviewer_model` = <reviewer_model>, `standard_model` = <standard_model>, `helper_model` = <helper_model>,
+`model_overrides` = <model_overrides>) (`--models` in
+`<arguments>` asks again). Start each reviewer with its group's value: the code reviewers and the voter with
+`reviewer_model`, the docs and accessibility auditors with `standard_model`. The builder and the prover run on
 the session's model.
 
 **Reports.** Where a step says `Report file: <path>`, the agent writes its full report to that path itself and hands
