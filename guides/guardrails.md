@@ -195,6 +195,10 @@
   - **No skip** with a dirty submodule, a nested repo, or an untracked name holding a newline or a leading quote.
   - After a pass, a later stop with the same key exits at once. Any failure deletes the `verify-pass` stamp.
   - The stamp is trusted like `state.md`: an agent that can write `.tasks/` can already change the task's status.
+  - **Reading the stamp:** `quorum-verify-stamp current` exits 0 when the stamp matches the tree, and
+    `quorum-verify-stamp show` prints the stamped key and the tree's. It computes the key the Stop hook does, from
+    the same `hooks/verify-key.sh`, and never runs the checks or writes a stamp. The build proof reads it and
+    reports `verify-completion.sh` `PASS` without running it again; a final proof never does, and runs the script.
 - **A worktree gets committed files only.** `CLAUDE.md`, `REVIEW.md` and `.claude/hooks/verify-completion.sh` must
   be committed, and so must `AGENTS.md` when `CLAUDE.md` imports it, or the file a symlinked `CLAUDE.md` points to.
   If they aren't, the build says so and builds in the main working tree.

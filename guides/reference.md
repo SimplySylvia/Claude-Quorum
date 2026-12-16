@@ -942,6 +942,7 @@ These are in `bin/`, on the Bash PATH while the plugin is enabled. From a termin
 | `quorum-state` | Reads and updates `state.md`; `sweep` [marks merged tasks](#merged-sweep); `index` [lists every task](#state-index) |
 | [`quorum-ticket`](#quorum-ticket) | Reads and saves a ticket's snapshot |
 | [`quorum-usage`](#usage-tsv) | Prints what a task's agents spent: responses, tokens, and time |
+| `quorum-verify-stamp` | Says whether `verify-completion.sh` has already passed on exactly this tree |
 | [`quorum-validate`](#quorum-validate) | Checks spec, plan, and final proof against each other |
 
 **The session's own task.** `quorum-active-task` takes `CLAUDE_CODE_SESSION_ID` as the session id. With an id, it
@@ -1129,9 +1130,9 @@ Each ticket criterion is settled and confirmed at the spec stage, so the plan ch
 | `.claude-plugin/marketplace.json` | Marketplace manifest (lists this repo as its only plugin) |
 | `skills/` | The 15 commands' skills, and the model-invocable `pipeline-laws`, `debugging`, and `grilling`. Each stage `run` chains keeps its instructions in `steps.md` |
 | `agents/` | The 15 [agents](#agents) |
-| `hooks/` | `hooks.json`; `session-laws.sh`, `block-source-read.sh`, `pretool-guards.sh` (which runs `protect-checks.sh`, `map-guard.sh` and `run-guard.sh`), `secret-guard.sh`, `stop-verify.sh`, `save-report.sh`, `report-scope.sh`, `record-pr.sh`, `save-usage.sh`, `usage-scan.sh`, `session-end.sh`, `task-context.sh`, `shell-words.sh`, `guard-prelude.sh`; and `dashboard/`, the dashboard's hooks module. What the guards do: [Guardrails](guardrails.md) |
+| `hooks/` | `hooks.json`; `session-laws.sh`, `block-source-read.sh`, `pretool-guards.sh` (which runs `protect-checks.sh`, `map-guard.sh` and `run-guard.sh`), `secret-guard.sh`, `stop-verify.sh`, `save-report.sh`, `report-scope.sh`, `record-pr.sh`, `save-usage.sh`, `usage-scan.sh`, `session-end.sh`, `task-context.sh`, `shell-words.sh`, `guard-prelude.sh`, `verify-key.sh`; and `dashboard/`, the dashboard's hooks module. What the guards do: [Guardrails](guardrails.md) |
 | `types/` | The type contract for the values the dashboard keeps in the session |
-| `bin/` | 28 [helpers](#helpers), on the Bash PATH while the plugin is enabled |
+| `bin/` | 29 [helpers](#helpers), on the Bash PATH while the plugin is enabled |
 | `libexec/` | Git support for `quorum-git` and the helpers |
 | `guides/` | The guides the README links to |
 | `tests/` | bats tests for every hook and helper, `claude plugin test` tests for the dashboard, fixture repos per stack, and `e2e/sales-app`, a small runnable app for live end-to-end runs |
