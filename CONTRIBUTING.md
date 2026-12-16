@@ -11,6 +11,7 @@ bats -r tests/                                # every hook, bin/ helper, and the
 assets/src/run-bats.sh -r tests/              # bats in parallel when GNU parallel is installed
 assets/src/run-bats.sh --per-file tests/      # each file as its own bats, CPU-count at a time; no GNU parallel needed
 assets/src/run-bats.sh --changed              # only the test files your change can affect (see below)
+assets/src/bats-linux.sh --per-file tests/    # the same runs in a Linux container: minutes, not hours, on Windows
 shellcheck hooks/*.sh bin/* libexec/* evals/run.sh evals/_fixture/make.sh evals/*/scaffold.sh assets/src/*.sh
 assets/src/validate-strict.sh .               # claude plugin validate --strict; warnings fail but the bin/ one
 claude plugin test .                          # the dashboard's tests in tests/dashboard/, against the engine
@@ -121,7 +122,19 @@ side by side, one `bats` each, prints a line as each file ends and then every fa
 there: each process start costs about 30 to 60 ms under Git Bash against about 1 ms on Linux, the scripts and tests
 start thousands, and more files at once help less than the CPU count suggests (on one 16-CPU machine, 14
 copies of one file at once took 3.2 times as long as one). The times in `tests/timings.tsv`, from 4 files at a time
-on that machine, add up to about 2.5 hours. Use `--changed` locally and leave the whole suite to CI.
+on that machine, add up to about 2.5 hours.
+
+**Faster on Windows: a Linux container.** `assets/src/bats-linux.sh` takes `run-bats.sh`'s arguments and runs it in
+a Linux container with Docker, from the working tree as it is: uncommitted and untracked files go in, with LF line
+endings, and nothing is written back. On a 16-CPU Windows desktop the whole suite took 59 s there
+(`assets/src/bats-linux.sh --per-file -j 4 tests/`) where it takes about 2.5 hours under Git Bash.
+`assets/src/bats-linux.sh --changed` works out the test files on your machine, where the branch's history is, and
+runs them in the container. The image, `assets/src/bats-linux.Dockerfile`, holds the test tools (Bats 1.13.0 from
+npm, as on Windows, plus python3, gawk and the `en_US.UTF-8` locale). The first run builds it, which takes a few
+minutes, and so does the first run after the Dockerfile changes; later runs reuse it. Without Docker, or with its
+engine not running, the script says so and runs natively; it never starts Docker Desktop itself. `BATS_LINUX=native`
+skips the container. The container is Linux, so it can't test what only Windows does: the four worktree files'
+junctions and native symlinks are left to CI's Windows jobs.
 
 Every test runs on Windows, but a few steps whose case can't arise there. Each is behind a probe in
 `tests/helpers.bash` that names why, and runs on macOS and Linux: `on_windows` for a `\`, `"`, tab or newline in a
