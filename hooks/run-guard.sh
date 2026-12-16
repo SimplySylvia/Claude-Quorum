@@ -25,28 +25,21 @@
 # starts a new one is guarded as any run.
 #
 # Without a run session, or on any failure to tell, it exits 0 at once. Bash 3.2 compatible.
+#
+# hooks.json runs this through pretool-guards.sh, which reads the input and resolves the task context once for the
+# three guards that share this matcher. It still runs on its own, which is how the tests run it.
 set -uo pipefail
 
 case $0 in */*) HERE=$(cd "${0%/*}" && pwd) ;; *) HERE=$(pwd) ;; esac  # dirname "$0", without a dirname process
 BIN="$HERE/../bin"
-# shellcheck source=hooks/shell-words.sh
-. "$HERE/shell-words.sh"
-# shellcheck source=hooks/task-context.sh
-. "$HERE/task-context.sh"
-# shellcheck source=libexec/git-probe.sh
-. "$HERE/../libexec/git-probe.sh"
-
-input=$(cat 2>/dev/null || true)
-tool=$(printf '%s' "$input" | jq -r '.tool_name // empty' 2>/dev/null) || exit 0
-case "$tool" in Edit|Write|NotebookEdit|Bash) ;; *) exit 0 ;; esac
-[ -z "$(printf '%s' "$input" | jq -r '.agent_type // empty' 2>/dev/null)" ] || exit 0
-session=$(printf '%s' "$input" | jq -r '.session_id // empty' 2>/dev/null)
+if [ -z "${QUORUM_GUARD_DISPATCH:-}" ]; then
+  # Running alone: read the input and the helpers itself, as pretool-guards.sh does when it runs the three together.
+  # shellcheck source=hooks/guard-prelude.sh
+  . "$HERE/guard-prelude.sh"
+fi
+[ -z "$agent" ] || exit 0
 printf '%s' "$session" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9_-]*$' || exit 0
-cwd=$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null)
-if [ -n "$cwd" ] && [ -d "$cwd" ]; then cd "$cwd" 2>/dev/null || exit 0; fi
-quorum_git_probe
-task_session "$input" "$BIN"
-task_context "$BIN"
+guard_context
 MAIN=$TASK_MAIN; [ -n "$MAIN" ] || exit 0
 MARKER="$MAIN/.tasks/.run-sessions/$session"
 [ -f "$MARKER" ] || exit 0
