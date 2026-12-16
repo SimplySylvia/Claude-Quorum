@@ -104,9 +104,25 @@ bash_cmd() { call Bash "$(jq -n --arg c "$1" '{command: $c}')" "${2-quorum:blind
   [ "$status" -eq 0 ]
 }
 
-@test "hooks.json wires every file-reading tool to this hook" {
-  run jq -r '.hooks.PreToolUse[0].matcher' "$HOOKS/hooks.json"
-  [ "$output" = "Read|Grep|Glob|Bash|Edit|Write|NotebookEdit" ]
+@test "hooks.json wires every file-reading tool to this hook, through pretool-guards.sh" {
+  run jq -r '.hooks.PreToolUse[] | select(.hooks[].command | endswith("/hooks/pretool-guards.sh")) | .matcher' \
+    "$HOOKS/hooks.json"
+  [ "$status" -eq 0 ]
+  for t in Read Grep Glob Bash Edit Write NotebookEdit; do [[ "|$output|" == *"|$t|"* ]]; done
+  # and the dispatcher runs this hook for each of them
+  touch .tasks/.blind-mode-active
+  for t in Read Edit Write NotebookEdit; do
+    run bash -c 'jq -n --arg t "$2" "{tool_name: \$t, tool_input: {file_path: \"app/report.py\"}}" | "$1"' _ \
+      "$HOOKS/pretool-guards.sh" "$t"
+    [ "$status" -eq 2 ]; [[ "$output" == *"BLOCKED BY BLIND-TEST HOOK"* ]]
+  done
+  for t in Grep Glob; do
+    run bash -c 'jq -n --arg t "$2" "{tool_name: \$t, tool_input: {pattern: \"x\"}}" | "$1"' _ "$HOOKS/pretool-guards.sh" "$t"
+    [ "$status" -eq 2 ]; [[ "$output" == *"BLOCKED BY BLIND-TEST HOOK"* ]]
+  done
+  run bash -c 'jq -n "{tool_name: \"Bash\", tool_input: {command: \"cat app/report.py\"}}" | "$1"' _ \
+    "$HOOKS/pretool-guards.sh"
+  [ "$status" -eq 2 ]; [[ "$output" == *"BLOCKED BY BLIND-TEST HOOK"* ]]
 }
 
 @test "the blind-user agent can't read task files or the repo's review notes; README stays readable" {

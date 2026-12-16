@@ -5,6 +5,9 @@
 #   quorum-state --task SLUG init RISK [STATUS]      create state.md (STATUS defaults to BUILDING)
 #   quorum-state [--task SLUG] get KEY               scalar value (empty for null), or list items one per line; an
 #                                                    unknown KEY notes it on stderr and exits 0
+#   quorum-state [--task SLUG] fields KEY...         `get` for several keys from one read: KEY<TAB>VALUE per non-null
+#                                                    scalar and per list item, in the order the keys are given; an
+#                                                    unknown KEY notes it on stderr and is skipped
 #   quorum-state [--task SLUG] set KEY VALUE         set a scalar (validated: status, risk, fast, counters, pr, models,
 #                                                    merge_check)
 #   quorum-state [--task SLUG] incr KEY              add 1 to a counter and print the new value
@@ -155,7 +158,7 @@ if [ "${1:-}" = "--task" ]; then
 fi
 [ "${1:-}" != "--root" ] || die "--root needs --task SLUG before it"
 cmd=${1:-}
-[ -n "$cmd" ] || die "missing command (path, init, get, set, incr, push, last, clear, log, proof-check, busy, sweep, index)"
+[ -n "$cmd" ] || die "missing command (path, init, get, fields, set, incr, push, last, clear, log, proof-check, busy, sweep, index)"
 shift
 
 quorum_git_probe
@@ -600,9 +603,10 @@ if [ "$cmd" = sweep ]; then sweep_cmd "$@"; fi
 if [ "$cmd" = index ]; then index_cmd "$@"; fi
 if [ "$cmd" = proof-check ]; then proof_check_cmd "$@"; fi
 # Scratch files live in .tasks/, which is always writable (Claude Code's Bash sandbox can block the system temp dir).
-# path and get only read, and make none: that saves three process starts (mkdir, mktemp, rm) on the commonest calls.
+# path, get and fields only read, and make none: that saves three process starts (mkdir, mktemp, rm) on the commonest
+# calls.
 case "$cmd" in
-  path|get) recs='' ;;
+  path|get|fields) recs='' ;;
   *)
     mkdir -p "$ROOT/.tasks"
     recs=$(mktemp "$ROOT/.tasks/.quorum-state.XXXXXX"); trap 'rm -f "$recs" "$recs.new"' EXIT ;;
@@ -637,6 +641,25 @@ case "$cmd" in
     else
       parse "$FILE" | awk -F '\t' -v k="$key" '$1 == "S" && $2 == k { v = $3; found = 1 } END { if (found && v != "null") print v }'
     fi ;;
+
+  fields)
+    [ $# -gt 0 ] || die "fields needs a key"; need_file
+    # One parse for every key, then bash alone: a scalar's last value, as get takes it, or each list item in order.
+    records=$(parse "$FILE")
+    for key in "$@"; do
+      known_key "$key" || { echo "quorum-state: unknown key: $key" >&2; continue; }
+      found=0 val=''
+      while IFS=$'\t' read -r kind k v; do
+        [ "$k" = "$key" ] || continue
+        case "$kind" in
+          S) found=1 val=$v ;;
+          L) printf '%s\t%s\n' "$key" "$v" ;;
+        esac
+      done <<EOF
+$records
+EOF
+      if [ "$found" = 1 ] && [ "$val" != null ]; then printf '%s\t%s\n' "$key" "$val"; fi
+    done ;;
 
   set)
     key=${1:-}; [ $# -ge 2 ] || die "set needs a key and a value"; val=$2; need_file

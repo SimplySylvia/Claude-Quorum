@@ -1134,7 +1134,7 @@ Each ticket criterion is settled and confirmed at the spec stage, so the plan ch
 | `.claude-plugin/marketplace.json` | Marketplace manifest (lists this repo as its only plugin) |
 | `skills/` | The 15 commands' skills, and the model-invocable `pipeline-laws`, `debugging`, and `grilling`. Each stage `run` chains keeps its instructions in `steps.md` |
 | `agents/` | The 15 [agents](#agents) |
-| `hooks/` | `hooks.json`; `session-laws.sh`, `block-source-read.sh`, `pretool-guards.sh` (which runs `protect-checks.sh`, `map-guard.sh` and `run-guard.sh`), `secret-guard.sh`, `stop-verify.sh`, `save-report.sh`, `report-scope.sh`, `record-pr.sh`, `save-usage.sh`, `usage-scan.sh`, `session-end.sh`, `task-context.sh`, `shell-words.sh`, `guard-prelude.sh`, `verify-key.sh`; and `dashboard/`, the dashboard's hooks module. What the guards do: [Guardrails](guardrails.md) |
+| `hooks/` | `hooks.json`; `session-laws.sh`, `pretool-guards.sh` (the one PreToolUse hook, which runs `block-source-read.sh`, `protect-checks.sh`, `map-guard.sh`, `run-guard.sh` and `secret-guard.sh`), `stop-verify.sh`, `save-report.sh`, `report-scope.sh`, `record-pr.sh`, `save-usage.sh`, `usage-scan.sh`, `session-end.sh`, `task-context.sh`, `shell-words.sh`, `guard-prelude.sh`, `hook-input.sh`, `verify-key.sh`; and `dashboard/`, the dashboard's hooks module. What the guards do: [Guardrails](guardrails.md) |
 | `types/` | The type contract for the values the dashboard keeps in the session |
 | `bin/` | 29 [helpers](#helpers), on the Bash PATH while the plugin is enabled |
 | `libexec/` | Git support for `quorum-git` and the helpers |

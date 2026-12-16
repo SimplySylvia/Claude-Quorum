@@ -1118,6 +1118,28 @@ refused() {
   [ "$status" -eq 0 ]; [ -z "$output" ]; [ -z "$stderr" ]
 }
 
+@test "fields reads several keys at once, as get reads each" {
+  "$BIN/quorum-state" --task demo init MEDIUM
+  "$BIN/quorum-state" push unlocked 'ci/a b.yml'
+  "$BIN/quorum-state" push unlocked Makefile
+  tab=$(printf '\t')
+  # A null scalar prints nothing, a list prints one line per item, an unknown key is noted and skipped.
+  run --separate-stderr "$BIN/quorum-state" fields status base_sha unlocked plan_round round
+  [ "$status" -eq 0 ]
+  [ "$output" = "status${tab}BUILDING
+unlocked${tab}ci/a b.yml
+unlocked${tab}Makefile
+round${tab}0" ]
+  [ "$stderr" = "quorum-state: unknown key: plan_round" ]
+  "$BIN/quorum-state" set base_sha abc123
+  run "$BIN/quorum-state" fields base_sha
+  [ "$output" = "base_sha${tab}abc123" ]
+  [ "$output" = "base_sha${tab}$("$BIN/quorum-state" get base_sha)" ]
+  # No state file is an error, as it is for get; no key is a usage error.
+  run "$BIN/quorum-state" --task nothing fields status; [ "$status" -eq 1 ]
+  run "$BIN/quorum-state" fields;                        [ "$status" -eq 1 ]
+}
+
 # ---------------------------------------------------------------- index
 @test "index: refuses an argument, --task and --root with one line, exit 1" {
   "$BIN/quorum-state" --task demo init MEDIUM

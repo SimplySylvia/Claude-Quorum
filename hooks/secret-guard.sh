@@ -9,11 +9,13 @@
 #     tracked files). The message names each file:line and the kind of secret, never the secret;
 #   - WebSearch whose query, or WebFetch whose URL, holds a secret (quorum-secrets text): research must never send
 #     one off the machine, and deep research searches a lot.
-# Anything else, and any failure to tell, exits 0. Bash 3.2 compatible.
+# Anything else, and any failure to tell, exits 0. hooks.json runs this through pretool-guards.sh, which reads the
+# input once for every guard; it still runs on its own, which is how the tests run it. Bash 3.2 compatible.
 set -uo pipefail
 
-case "$(printf '%s' "${CLAUDE_PLUGIN_OPTION_SECRET_GUARD:-true}" | tr '[:upper:]' '[:lower:]')" in
-  false|0|no|off) exit 0 ;;
+# The option in any letter case, matched without a tr process.
+case "${CLAUDE_PLUGIN_OPTION_SECRET_GUARD:-true}" in
+  [Ff][Aa][Ll][Ss][Ee]|0|[Nn][Oo]|[Oo][Ff][Ff]) exit 0 ;;
 esac
 
 case $0 in */*) HERE=$(cd "${0%/*}" && pwd) ;; *) HERE=$(pwd) ;; esac  # dirname "$0", without a dirname process
@@ -22,13 +24,17 @@ BIN="$HERE/../bin"
 . "$HERE/shell-words.sh"
 # shellcheck source=libexec/git-probe.sh
 . "$HERE/../libexec/git-probe.sh"
+# shellcheck source=libexec/secret-paths.sh
+. "$HERE/../libexec/secret-paths.sh"
+# shellcheck source=hooks/hook-input.sh
+. "$HERE/hook-input.sh"
 
-input=$(cat 2>/dev/null || true)
-tool=$(printf '%s' "$input" | jq -r '.tool_name // empty' 2>/dev/null) || exit 0
-cwd=$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null)
+# Under pretool-guards.sh the input is already read (QUORUM_HOOK_INPUT); run on its own, it reads it here.
+if [ -z "${QUORUM_HOOK_INPUT:-}" ]; then hook_input || exit 0; fi
 if [ -n "$cwd" ] && [ -d "$cwd" ]; then cd "$cwd" 2>/dev/null || exit 0; fi
 
-secret() { "$BIN/quorum-secrets" path "$1" 2>/dev/null; }
+# quorum-secrets path's own test, sourced: a reading command's every word is checked, and a process each added up.
+secret() { is_secret_path "$1"; }
 block() {
   {
     echo "BLOCKED BY QUORUM: $1"
@@ -39,21 +45,21 @@ block() {
 
 case "$tool" in
   WebSearch|WebFetch)
-    q=$(printf '%s' "$input" | jq -r '.tool_input.query // .tool_input.url // empty')
+    q=$tquery
     if [ -n "$q" ] && ! kinds=$(printf '%s\n' "$q" | "$BIN/quorum-secrets" text 2>/dev/null); then
       [ -n "$kinds" ] && block "this $tool would send what looks like a secret ($(printf '%s' "$kinds" | tr '\n' ',' | sed 's/,$//; s/,/, /g')) off the machine. Search with generic terms only."
     fi ;;
 
   Read)
-    path=$(printf '%s' "$input" | jq -r '.tool_input.file_path // empty')
+    path=$tfile
     if [ -n "$path" ] && secret "$path"; then block "$path is a credential file."; fi ;;
 
   Grep)
-    path=$(printf '%s' "$input" | jq -r '.tool_input.path // empty')
+    path=$tsearch
     if [ -n "$path" ] && secret "$path"; then block "$path is a credential file."; fi ;;
 
   Bash)
-    cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty')
+    cmd=$tcmd
     readers=" cat bat tac head tail less more sed awk gawk grep egrep fgrep rg ag ack strings xxd od hexdump nl cut sort uniq wc diff cmp vi vim nvim view nano emacs code open base64 cp scp rsync curl "
     while IFS= read -r stage; do
       set -f
@@ -72,10 +78,14 @@ case "$tool" in
     done <<EOF
 $(stages "$cmd")
 EOF
-    # a bare "< file" redirect reads it too
-    for w in $(printf '%s' "$cmd" | tr -d "\"'" | awk '{ while (match($0, /<[ ]*[^ <>|;&]+/)) { t = substr($0, RSTART + 1, RLENGTH - 1); gsub(/^ +/, "", t); print t; $0 = substr($0, RSTART + RLENGTH) } }'); do
-      if secret "$w"; then block "this command reads $w, a credential file."; fi
-    done
+    # a bare "< file" redirect reads it too (a command with no < has none, and needs no awk to say so)
+    case "$cmd" in
+      *'<'*)
+        for w in $(printf '%s' "$cmd" | tr -d "\"'" | awk '{ while (match($0, /<[ ]*[^ <>|;&]+/)) { t = substr($0, RSTART + 1, RLENGTH - 1); gsub(/^ +/, "", t); print t; $0 = substr($0, RSTART + RLENGTH) } }'); do
+          if secret "$w"; then block "this command reads $w, a credential file."; fi
+        done
+        ;;
+    esac
     while IFS= read -r stage; do
       flags=$(commit_flags "$stage") || continue
       all=""; printf '%s\n' "$flags" | grep -Eq '^(--all|-[A-Za-z]*a[A-Za-z]*)$' && all=--all

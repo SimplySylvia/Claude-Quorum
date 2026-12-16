@@ -65,7 +65,7 @@ report_block() {
 report=0
 if [ "$tool" = Write ] && report_rows "$agent"; then
   report=1
-  path=$(printf '%s' "$input" | jq -r '.tool_input.file_path // empty' 2>/dev/null) || path=''
+  path=$tfile
   path=${path//\\//}  # on Windows the tool gives an absolute path with backslashes
   if [ "$agent" = quorum:researcher ]; then
     case "$path" in
@@ -88,12 +88,13 @@ if [ "$report" = 1 ]; then
   fi
 fi
 task=$TASK_SLUG; [ -n "$task" ] || exit 0
-status=$(task_state "$task" get status 2>/dev/null) || exit 0
+task_fields "$task" || exit 0  # guard_context read them, once for all three guards
+status=$TASK_STATUS
 case "$status" in BUILDING|IN_REVIEW) ;; *) exit 0 ;; esac
 CODE=$TASK_CODE; [ -n "$CODE" ] || exit 0
 
 SPEC=""
-[ -z "$(task_state "$task" get base_sha 2>/dev/null)" ] || SPEC=".tasks/$task/rd.md .tasks/$task/eval.md"
+[ -z "$TASK_BASE_SHA" ] || SPEC=".tasks/$task/rd.md .tasks/$task/eval.md"
 # The protected globs, glob_match, and protected_extras (the one reader of the protected_paths extras) are in
 # libexec/protected-globs.sh, which bin/quorum-simplify reads too. A file that can't be read is a failure to tell, so
 # the hook exits 0, as its header says.
@@ -103,7 +104,7 @@ PROTECTED="$SPEC ${QUORUM_PROTECTED_GLOBS:-}"
 # When jq can't read quorum.json, its globs are lost, but the option's globs are still printed and the ones above stay.
 extra=$(protected_extras "${CLAUDE_PLUGIN_OPTION_PROTECTED_PATHS:-}" "$CODE/.claude/quorum.json") || true
 PROTECTED="$PROTECTED $extra"
-unlocked=$(task_state "$task" get unlocked 2>/dev/null || true)
+unlocked=$TASK_UNLOCKED
 
 # protected PATH: prints PATH relative to the code if it's protected and not unlocked.
 protected() {
@@ -134,8 +135,7 @@ block() {
 
 case "$tool" in
   Edit|Write|NotebookEdit)
-    path=$(printf '%s' "$input" | jq -r '.tool_input.file_path // .tool_input.notebook_path // empty')
-    path=${path//\\//}
+    path=${tpath//\\//}
     if rel=$(protected "$path"); then block "$tool $rel is a protected check file."; fi
     MAIN=${TASK_MAIN:-$CODE}
     if [ -f "$MAIN/.claude/quorum.json" ] && jq -e '.pattern_rules | length > 0' "$MAIN/.claude/quorum.json" >/dev/null 2>&1; then
@@ -157,9 +157,12 @@ case "$tool" in
     fi ;;
 
   Bash)
-    cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty')
-    joined=$(printf '%s\n' "$cmd" | join_continued)
-    if printf '%s' "$joined" | grep -Eq 'quorum-state([[:space:]]+--task[[:space:]]+[^[:space:]]+)?([[:space:]]+--root[[:space:]]+("[^"]*"|'\''[^'\'']*'\''|(\\.|[^[:space:]])+))?[[:space:]]+(push|set|clear)[[:space:]]+unlocked'; then
+    cmd=$tcmd
+    # The regex below needs both words, so a command without them skips the grep (and, with no backslash, the join).
+    joined=$cmd
+    case "$cmd" in *\\*) joined=$(printf '%s\n' "$cmd" | join_continued) ;; esac
+    if case "$joined" in *quorum-state*unlocked*) true ;; *) false ;; esac &&
+      printf '%s' "$joined" | grep -Eq 'quorum-state([[:space:]]+--task[[:space:]]+[^[:space:]]+)?([[:space:]]+--root[[:space:]]+("[^"]*"|'\''[^'\'']*'\''|(\\.|[^[:space:]])+))?[[:space:]]+(push|set|clear)[[:space:]]+unlocked'; then
       block "only the user unlocks a protected check file."
     fi
     while IFS= read -r stage; do

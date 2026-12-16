@@ -3,15 +3,18 @@
 # everything the three guards that watch Edit, Write, NotebookEdit and Bash do before they look at the call. The
 # caller sets HERE (its own folder) and BIN first. Not run on its own.
 #
-# It sources the helpers all three use, reads the hook's stdin JSON into `input`, sets `tool`, `cwd`, `agent` and
-# `session` from it, and cds to the call's folder. It exits 0 for a tool none of them watches, and for input it
-# can't read, as each guard did for itself.
+# It sources the helpers all three use, has hook-input.sh read the hook's stdin JSON (unless pretool-guards.sh already
+# has: QUORUM_HOOK_INPUT), which sets `input`, `tool`, `cwd`, `agent`, `session`, `tpath`, `tfile` and `tcmd` from one
+# jq, and cds to the call's folder. It exits 0 for a tool none of them watches, and for input it can't read, as each
+# guard did for itself.
 #
-# guard_context   resolves the active task (quorum_git_probe, then task_session, then task_context) and sets
+# guard_context   resolves the active task (quorum_git_probe, then task_session_id, then task_context) and sets
 #                 QUORUM_GUARD_CONTEXT, so a second call does nothing. A guard calls it where it needs the task and
 #                 not before: protect-checks.sh refuses a report-writing agent's stray Write by string tests alone,
 #                 before any lookup, and resolving here would undo that. Under pretool-guards.sh the answer is
-#                 shared, so the three guards resolve it once between them instead of once each.
+#                 shared, so the three guards resolve it once between them instead of once each. When a task is
+#                 active it reads the task's status, base_sha and unlocked too (task_fields), which protect-checks
+#                 and run-guard both need: one quorum-state for the three guards.
 # Bash 3.2 compatible.
 
 # shellcheck source=hooks/shell-words.sh
@@ -23,18 +26,18 @@
 # shellcheck source=hooks/report-scope.sh
 . "$HERE/report-scope.sh"
 
-input=$(cat 2>/dev/null || true)
-tool=$(printf '%s' "$input" | jq -r '.tool_name // empty' 2>/dev/null) || exit 0
+# shellcheck source=hooks/hook-input.sh
+. "$HERE/hook-input.sh"
+
+if [ -z "${QUORUM_HOOK_INPUT:-}" ]; then hook_input || exit 0; fi
 case "$tool" in Edit|Write|NotebookEdit|Bash) ;; *) exit 0 ;; esac
-cwd=$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null)
 if [ -n "$cwd" ] && [ -d "$cwd" ]; then cd "$cwd" 2>/dev/null || exit 0; fi
-agent=$(printf '%s' "$input" | jq -r '.agent_type // empty' 2>/dev/null) || agent=''
-session=$(printf '%s' "$input" | jq -r '.session_id // empty' 2>/dev/null) || session=''
 
 guard_context() {
   [ -z "${QUORUM_GUARD_CONTEXT:-}" ] || return 0
   quorum_git_probe
-  task_session "$input" "$BIN"
+  task_session_id "$session" "$BIN"
   task_context "$BIN"
+  [ -z "$TASK_SLUG" ] || task_fields "$TASK_SLUG" || :
   QUORUM_GUARD_CONTEXT=1
 }

@@ -253,14 +253,17 @@ Edit a stage's behavior in `steps.md`. If a step needs a new setting, add it to 
 
 ## Hooks and helpers
 
-- `map-guard.sh`, `run-guard.sh` and `secret-guard.sh` read commands with `hooks/shell-words.sh`.
+- `map-guard.sh`, `run-guard.sh` and `secret-guard.sh` read commands with `hooks/shell-words.sh`. Its functions
+  print what an awk, sed or tr pipeline printed, but in bash alone for a command with no heredoc or backslash, as
+  most are: they run on every Bash call.
 - `hooks/task-context.sh` resolves the task once per run. The guards and `stop-verify.sh` source it.
-- **One hook for the guards that share a matcher.** `hooks/pretool-guards.sh` is the only `hooks.json` entry
-  on `Edit|Write|NotebookEdit|Bash`. It sources `hooks/guard-prelude.sh`, which reads the input, and runs
-  `protect-checks.sh`, `map-guard.sh` and `run-guard.sh`, each in a subshell so their own variable names stay
-  apart. The prelude's `guard_context` resolves the task on the first guard that asks and remembers the
-  answer, so a call that `protect-checks.sh` can refuse by string tests alone still costs no lookup. A guard
-  run directly sources the prelude itself, which is how the tests run it.
+- **One PreToolUse hook.** `hooks/pretool-guards.sh` is the only PreToolUse entry in `hooks.json`, on every tool a
+  guard watches. It reads the input once, with one jq (`hooks/hook-input.sh`), and runs each guard whose tools take
+  the call, in a subshell so their own variable names stay apart: `block-source-read.sh`, then `protect-checks.sh`,
+  `map-guard.sh` and `run-guard.sh` (after `hooks/guard-prelude.sh`), then `secret-guard.sh`. The prelude's
+  `guard_context` resolves the task, with its status, `base_sha` and `unlocked` from one `quorum-state fields`, on
+  the first guard that asks and remembers the answer, so a call that `protect-checks.sh` can refuse by string tests
+  alone still costs no lookup. A guard run directly reads the input itself, which is how the tests run it.
 - **One git probe per process tree.** `quorum-git`, the `bin/` helpers and the hooks source `libexec/git-probe.sh`.
   It finds a working git once (the one on PATH, else a candidate from `QUORUM_GIT_CANDIDATES`) and exports it as
   `QUORUM_GIT_USE`. `QUORUM_GIT_PROBE` holds the key it was found under: `PATH` and the candidates. A child reuses
