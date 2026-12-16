@@ -4540,6 +4540,11 @@ test('each show filter keeps only its files and their folders', async ($, on) =>
   await drain()
   expect(await codes()).toEqual(['src/report/export.ts'])
   expect((await diffOf($, 'src/report/export.ts')).label).toMatch(/, diff open$/)
+  // all shows export.ts too, so the press from findings back to all keeps its diff open.
+  await pressShow($, 'all')
+  await drain()
+  expect(await codes()).toEqual(['src/report/export.ts'])
+  expect((await diffOf($, 'src/report/export.ts')).label).toMatch(/, diff open$/)
   await pressShow($, 'not-yet')
   await drain()
   await pressShow($, 'all')
@@ -5930,6 +5935,14 @@ test('past 15 files clean folders start folded and folders with problems stay op
   expect((await leads(pane))[1]).toBe('▾')
   expect(await pane.find({ type: 'Button', key: `${TREE}clean/f00.ts` })).toBeDefined()
   await pane.unmount()
+  // With clean/'s stored fold open, all draws f00.ts, so the press back to all keeps the diff opened under changed.
+  await pressShow($, 'changed')
+  await pressFiles($, `${TREE}clean/f00.ts`)
+  await pressShow($, 'all')
+  await drain()
+  expect(await codes()).toEqual(['clean/f00.ts'])
+  expect((await diffOf($, 'clean/f00.ts')).label).toMatch(/, diff open$/)
+  await pressFiles($, `${TREE}clean/f00.ts`)
 
   // Recorded in the second round 1 voted, but before its survivors.md: no ↻, and fix/ stays open for its ✗.
   mtimes[SURVIVORS_AT] = RECORDED * 1000 + 500
