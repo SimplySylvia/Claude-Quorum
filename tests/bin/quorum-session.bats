@@ -106,7 +106,10 @@ gate() {
 
 @test "requests: skip: a CR after each jq line changes nothing" {
   real=$(command -v jq); mkdir -p "$BATS_TEST_TMPDIR/shim"
-  printf '#!/bin/sh\n"%s" "$@" | sed "s/\\r*$/\\r/"\n' "$real" > "$BATS_TEST_TMPDIR/shim/jq"
+  # awk, not sed: BSD sed reads \r as a plain r.
+  # shellcheck disable=SC2016  # $0 and $@ are the shim's, not this shell's
+  { printf '#!/bin/sh\n"%s" "$@" | ' "$real"; printf '%s\n' 'awk '\''{ sub(/\r+$/, ""); printf "%s\r\n", $0 }'\'; } \
+    > "$BATS_TEST_TMPDIR/shim/jq"
   chmod +x "$BATS_TEST_TMPDIR/shim/jq"
   { reqs 2 a; bnd; reqs 1 b; } > "$WORK/t.jsonl"
   run env PATH="$BATS_TEST_TMPDIR/shim:$PATH" "$BIN/quorum-session" requests "$WORK/t.jsonl"
@@ -216,7 +219,9 @@ gate() {
 
 @test "requests: fail: option errors exit 2" {
   F="$WORK/t.jsonl"; reqs 3 > "$F"
-  for args in "-x $F" "--bogus $F" "$F $F" "--check --check $F" "--check --gate 3 --gate 4 $F" "--check $F --gate" \
+  # A file named -x in the cwd: an unknown option alone is still an option, not a FILE.
+  cd "$WORK"; reqs 1 > ./-x
+  for args in "-x" "-x $F" "--bogus $F" "$F $F" "--check --check $F" "--check --gate 3 --gate 4 $F" "--check $F --gate" \
               "--check --gate=5 $F"; do
     # shellcheck disable=SC2086  # each case is a list of words; $WORK holds no space
     run --separate-stderr qs requests $args
