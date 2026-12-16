@@ -4,7 +4,8 @@ load ../helpers
 # Each stage /quorum:run chains keeps its instructions in steps.md. Placeholders are only filled in inside a
 # SKILL.md, so a value a step uses must be given by the stage's SKILL.md and by run's.
 STAGES="spec-and-eval plan build simplify-diff review-loop blind-test pr-draft"
-VALUES="plugin root|session|arguments|max_rounds|nit_cap|security_on_medium|reviewer_model|helper_model|worktrees|mechanical_model"
+VALUES="plugin root|session|arguments|max_rounds|nit_cap|security_on_medium|reviewer_model|standard_model"
+VALUES="$VALUES|helper_model|model_overrides|worktrees|mechanical_model"
 
 @test "every stage has a steps.md, and its SKILL.md points to it" {
   for s in $STAGES; do
@@ -37,7 +38,7 @@ VALUES="plugin root|session|arguments|max_rounds|nit_cap|security_on_medium|revi
     echo "research/steps.md uses a placeholder"; return 1
   fi
   for caller in research spec-and-eval run map; do
-    for v in "plugin root" reviewer_model; do
+    for v in "plugin root" standard_model; do
       grep -qF -- "- \`<$v>\`:" "$REPO_ROOT/skills/$caller/SKILL.md" || { echo "$caller/SKILL.md doesn't give $v"; return 1; }
     done
   done

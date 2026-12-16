@@ -116,9 +116,10 @@ Work out everything else yourself, and state it as a proposal the user can corre
   `LOW, fast path` as its own option, whatever tier you propose: a short spec, no plan round, one reviewer. Picking
   it means the same as `--fast`. With `--fast` given, the LOW option's description says it takes the fast path. The
   tier question then has at most four options: LOW, LOW with the fast path, MEDIUM and HIGH.
-- **Models:** resolve both as in `<plugin root>/skills/pipeline-laws/models.md` (configured defaults:
-  `reviewer_model` = <reviewer_model>, `helper_model` = <helper_model>). Only a choice nothing resolved needs a
-  question; a repo remembers its last answers.
+- **Models:** resolve all three as in `<plugin root>/skills/pipeline-laws/models.md` (configured defaults:
+  `reviewer_model` = <reviewer_model>, `standard_model` = <standard_model>, `helper_model` = <helper_model>,
+  `model_overrides` = <model_overrides>). Only a choice nothing resolved needs a question; a repo remembers its
+  last answers.
 
 **Show the proposal, then ask.** Show the proposal as a list in the message, each item in plain words with its
 code name after it. A free-text answer corrects an item. Then ask each open choice as its own question, four
@@ -267,8 +268,9 @@ question, by `--research`, `--deep-research` or `--from-research`, or, with `--y
 
 1. **Models.** Step 3 resolved both; every later command reuses them. (A redesign that reaches this step without
    them resolves them now, as step 3 says.)
-2. Start two `quorum:spec-reviewer`s **in one message, in parallel**, with `reviewer_model`, personas
-   **Feasibility Critic** and **Spec Improver**. Each gets only this, and its `Report file:` line (sub-step 3):
+2. Start two `quorum:spec-reviewer`s **in one message, in parallel**, personas **Feasibility Critic** (with
+   `reviewer_model`) and **Spec Improver** (with `standard_model`). Each gets only this, and its `Report file:`
+   line (sub-step 3):
 
    > Persona: <persona>. Task: `<slug>`. Review `.tasks/<slug>/rd.md` and `.tasks/<slug>/eval.md` before any
    > code is written. Read `CLAUDE.md`, `REVIEW.md`, and `.tasks/<slug>/research.md` and
@@ -450,6 +452,6 @@ is one of the three forms `quorum-ticket gh` reads: an issue number (in the curr
    user changes it. Then review the new spec as in step 6; write its `quorum-state log` block after the init in step 4.
 4. `quorum-state --task <slug> init <RISK> PLANNING` (this starts with a fresh round count, round SHAs, plan
    rounds, and findings), then `quorum-active-task --set <slug>`. `base_sha` is set again by `/quorum:build`.
-   Carry over the model choices: `quorum-state set` each of `reviewer_model` and `helper_model` that the halted
-   state file recorded.
+   Carry over the model choices: `quorum-state set` each of `reviewer_model`, `standard_model` and `helper_model`
+   that the halted state file recorded.
 5. The next step is `/quorum:plan`: the old `plan.md` was for the design that halted, so it's planned again.

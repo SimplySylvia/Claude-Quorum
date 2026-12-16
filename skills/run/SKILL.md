@@ -32,7 +32,9 @@ The stage steps use these. A setting that still reads as `${user_config…}` was
 - `<nit_cap>`: ${user_config.nit_cap} (default `2`)
 - `<security_on_medium>`: ${user_config.security_on_medium} (default `false`)
 - `<reviewer_model>`: ${user_config.reviewer_model} (default `ask`)
+- `<standard_model>`: ${user_config.standard_model} (default `ask`)
 - `<helper_model>`: ${user_config.helper_model} (default `ask`)
+- `<model_overrides>`: ${user_config.model_overrides} (default empty: no agent overrides its group)
 - `<worktrees>`: ${user_config.worktrees} (default `false`)
 - `<mechanical_model>`: ${user_config.mechanical_model} (default empty: the session's model)
 - `<arguments>`: what this skill passes to each stage (the **Arguments** column below), not its own.

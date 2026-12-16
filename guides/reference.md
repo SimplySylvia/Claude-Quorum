@@ -18,7 +18,7 @@ Walkthroughs: [Running a task](running-a-task.md), [Reviewing a diff](reviewing-
 | Flag | Used by | What it does |
 |---|---|---|
 | `--yes` | `init-pipeline`, `run`, `plan`, `review`, `research`, `map` | Only when you type it. The command takes its own proposals and recommended answers without asking, and says what it chose. It never answers these: a HIGH tier, the requirements drawn from a ticket, unlocking a check file, the busy-tree question, the run's end gate (it never picks the merge), or a write by `codify-lesson` or `retro`. In `run`, a HIGH task's plan approval always asks. |
-| `--models` | `run`, `spec-and-eval`, `plan`, `review-loop`, `blind-test`, `pr-draft`, `review` | Asks again which model the reviewers and helpers run on, instead of using the task's recorded choice. In `run`, it asks only in the first stage that starts them. Why each model: [Models](how-it-works.md#models). |
+| `--models` | `run`, `spec-and-eval`, `plan`, `review-loop`, `blind-test`, `pr-draft`, `review` | Asks again which model each agent group runs on, instead of using the task's recorded choice. In `run`, it asks only in the first stage that starts them. Why each model: [Models](how-it-works.md#models). |
 
 ### /quorum:init-pipeline
 
@@ -722,8 +722,10 @@ Set through Claude Code's plugin options. Defaults are in `.claude-plugin/plugin
 | `stop_hook_enabled` | `true` | Turn the Stop-hook check off for a while |
 | `verify_timeout_s` | `300` | Timeout for `verify-completion.sh` |
 | `security_on_medium` | `false` | Also run the security pass for MEDIUM tasks |
-| `reviewer_model` | `ask` | Model for the reviewers: spec, plan, code and security reviewers, the pattern, docs and accessibility auditors, the voter and the source verifier¹ |
-| `helper_model` | `ask` | Model for the PR writer and the friction triager¹ |
+| `reviewer_model` | `ask` | Model for the agents whose judgment decides what ships: the code, security and spec reviewers (as the Feasibility Critic) and the voter¹ |
+| `standard_model` | `ask` | Model for the second-opinion agents: the pattern, docs and accessibility auditors, the source verifier, and the spec reviewer as the Spec Improver¹ |
+| `helper_model` | `ask` | Model for the friction triager and the PR writer¹ |
+| `model_overrides` | (none) | Per-agent overrides that beat the groups above, as comma-separated `<agent>=<model>` pairs (`docs-auditor=inherit`)¹ |
 | `mechanical_model` | (none: the session's model) | Model for the steps of a large plan that the plan marks mechanical; a mid-tier model at the least¹ |
 | `secret_guard` | `true` | Block reading credential files and committing lines that look like secrets ([Guardrails](guardrails.md)) |
 | `protected_paths` | (none) | More check files a task can't change while it builds or is in review, and that `/quorum:simplify` never edits, as comma-separated globs ([Guardrails](guardrails.md)) |
@@ -732,14 +734,15 @@ Set through Claude Code's plugin options. Defaults are in `.claude-plugin/plugin
 | `blind_block_dirs` | `src,app,lib,packages,Source,Content` | Folders the blind user can't read² |
 | `blind_block_exts` | `ts,tsx,js,jsx,py,rs,go,cpp,h,java,kt,rb` | File types the blind user can't read² |
 
-¹ `reviewer_model` and `helper_model` take `ask`, `inherit`, or a model name. Why each:
-[Models](how-it-works.md#models).
+¹ `reviewer_model`, `standard_model` and `helper_model` take `ask`, `inherit`, or a model name; `model_overrides`
+takes `inherit` or a model name per pair, and is never asked for. Why each: [Models](how-it-works.md#models).
 ² A repo can override the two block lists in `.claude/quorum.json`, which helps in monorepos.
 
 ### Choosing models
 
-The first task in a repo asks for the reviewer and helper models. The choices are the models Claude Code offers at
-that moment. The answers go in the task's `state.md`, and every later command on the task uses them.
+The first task in a repo asks for the deciding, second-opinion and helper models. The choices are the models
+Claude Code offers at that moment. The answers go in the task's `state.md`, and every later command on the task
+uses them. `model_overrides` is never asked for: a pair in it beats the group for every task in the repo.
 
 Each command that starts reviewers or helpers takes the first of these that is set:
 
@@ -747,7 +750,8 @@ Each command that starts reviewers or helpers takes the first of these that is s
 2. The task's choice in `state.md`.
 3. The repo's remembered choice in `.claude/quorum.json` (`quorum-config`). Each answer is saved there, so later
    tasks don't ask. Commit the file to share the choice with your team.
-4. The `reviewer_model` and `helper_model` options, set to `inherit` or a model name, for every repo.
+4. The `reviewer_model`, `standard_model` and `helper_model` options, set to `inherit` or a model name, for every
+   repo.
 5. Otherwise it asks. With `--yes`, it uses `inherit` instead and says so.
 
 If a recorded model is retired, Quorum asks again. Why each choice: [Models](how-it-works.md#models).
