@@ -4482,6 +4482,8 @@ test('the Files tab draws a show filter line with hotkeys a f h u n', async ($, 
 test('each show filter keeps only its files and their folders', async ($, on) => {
   const files = reviewRepo()
   world(on, files)
+  gitRuns(on)
+  const sets = stateWrites(on)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   const drawn = async () => look($, async p => ({ files: await fileRowsOf(p), keys: await treeKeys(p) }), filesOf(ON_TERMINAL))
   const seven = ['docs/a.png', 'src/report/export.ts', 'src/report/stream.ts', 'src/later.ts', 'src/renamed.ts', 'src/util.ts', 'tests/new.test.ts']
@@ -4516,6 +4518,35 @@ test('each show filter keeps only its files and their folders', async ($, on) =>
     await pressShow($, filter)
     expect({ filter, live: (await drawn()).files.includes('src/new.ts') }).toEqual({ filter, live: filter === 'all' || filter === 'changed' })
   }
+
+  // Under findings every folder is held open, so a press on src/ stores no fold and draws the same rows.
+  await reload($, files, reviewRepo())
+  await pressShow($, 'findings')
+  await drain()
+  const before = await drawn()
+  const folds = sets.length
+  await pressFiles($, `${TREE}src/`)
+  expect(sets.slice(folds).filter(s => s.key === 'sections')).toEqual([])
+  expect(await drawn()).toEqual(before)
+
+  // export.ts's diff stays open under a filter that shows it, and closes under one that hides it: back under all it
+  // reads diff closed, no Code draws, and its row keeps its fold (its finding rows still draw).
+  const exportKey = `${TREE}src/report/export.ts`
+  const codes = () => look($, async p => (await p.findAll({ type: 'Code' })).map(c => c.props.path), filesOf(ON_TERMINAL))
+  await pressShow($, 'all')
+  await pressFiles($, exportKey)
+  expect(await codes()).toEqual(['src/report/export.ts'])
+  await pressShow($, 'findings')
+  await drain()
+  expect(await codes()).toEqual(['src/report/export.ts'])
+  expect((await diffOf($, 'src/report/export.ts')).label).toMatch(/, diff open$/)
+  await pressShow($, 'not-yet')
+  await drain()
+  await pressShow($, 'all')
+  await drain()
+  expect((await diffOf($, 'src/report/export.ts')).label).toMatch(/, diff closed$/)
+  expect(await codes()).toEqual([])
+  expect((await drawn()).keys.filter(k => k.startsWith(`${exportKey}:`))).toEqual([`${exportKey}:88#0`, `${exportKey}:120#0`])
 })
 
 test('a show filter with no match says so and keeps the filter line', async ($, on) => {
@@ -4641,23 +4672,30 @@ test('the Files tab with filters, rollups and a diff fits 38 and 120 columns', a
     }
   }
 
-  // With diffs open: export.ts's long diff (a status-free Code and Show all), the CJK file's failure with a long stderr
-  // line, and later.ts unfolded with `no diff yet`. Each diff line fits, and the Code takes the tree's width.
+  // export.ts's long diff open alone (a status-free Code and Show all): its lines fit, and the Code takes the tree's
+  // width. Then the CJK file's failure with a long stderr line, which closes export.ts, and later.ts unfolded with
+  // `no diff yet`: each diff line fits.
   git.answer = argv => (argv.at(-1) === 'src/报告/导出数据处理模块.ts' ? { ...exited(128), stderr: `fatal: ${'很长的错误'.repeat(30)}\n` }
     : exited(0, [hunkAt(1, 6), hunkAt(20, 8), hunkAt(40, 9)].join('')))
   await pressShow($, 'all', filesAt(38))
-  for (const path of ['src/report/export.ts', 'src/报告/导出数据处理模块.ts', 'src/later.ts']) await pressFiles($, `${TREE}${path}`, filesAt(38))
-  for (const columns of [38, 120]) {
+  const diffLines = async (columns: number, keys: string[]) => {
     const width = columns - 4
     const pane = await $.ui.mount(filesAt(columns))
     const lines = (await pane.findAll({ type: 'Box' })).filter(b => /:(no-diff|diff-status|show-all-line|diff-long)$/.test(b.key ?? ''))
-    expect(lines.map(b => (b.key ?? '').replace(/^.*:/, ''))).toEqual(['show-all-line', 'diff-status', 'no-diff'])
+    expect({ columns, keys: lines.map(b => (b.key ?? '').replace(/^.*:/, '')) }).toEqual({ columns, keys })
     const drawn = [...lines.map(b => (b.children ?? []).map(paintedOf).join('')), ...(await treeButtons(pane)).map(b => b.text)]
     for (const text of drawn) expect({ columns, text, fits: cols(text) <= width && isWhole(text) }).toEqual({ columns, text, fits: true })
-    expect((await pane.find({ type: 'Box', key: `${TREE}src/report/export.ts:diff` }))?.props.width).toBe(width)
     expect(await rowOf(pane, `${TREE}src/report/export.ts`)).toContain('+86 −3')
+    return pane
+  }
+  await pressFiles($, `${TREE}src/report/export.ts`, filesAt(38))
+  for (const columns of [38, 120]) {
+    const pane = await diffLines(columns, ['show-all-line'])
+    expect((await pane.find({ type: 'Box', key: `${TREE}src/report/export.ts:diff` }))?.props.width).toBe(columns - 4)
     await pane.unmount()
   }
+  for (const path of ['src/报告/导出数据处理模块.ts', 'src/later.ts']) await pressFiles($, `${TREE}${path}`, filesAt(38))
+  for (const columns of [38, 120]) await (await diffLines(columns, ['diff-status', 'no-diff'])).unmount()
 })
 
 test('Files tab controls are labelled for the keyboard', async ($, on) => {
@@ -4755,12 +4793,16 @@ function gitRuns(on: On) {
   })
   return git
 }
-// A world for the diff tests: `world()` with a fake clock the test moves (`clock.now`), a turn's end the engine
-// answers, and the fake git. `mtimes` is `world()`'s, which a test may write to move a file's mtime.
+// A world for the diff tests: `world()` with a fake clock the test moves (`clock.now`), whose next `clock.fails` reads
+// are refused, a turn's end the engine answers, and the fake git. `mtimes` is `world()`'s, which a test may write to move a file's mtime.
 function diffWorld(on: On, files: Record<string, string>, mtimes: Record<string, number> = {}) {
   const seen = world(on, files, '/repo', mtimes, [], { clock: false })
-  const clock = { now: 1_000 }
-  on('clock.now', () => ({ value: clock.now }))
+  const clock = { now: 1_000, fails: 0 }
+  on('clock.now', () => {
+    if (clock.fails <= 0) return { value: clock.now }
+    clock.fails--
+    return { deny: 'test' }
+  })
   on('clock.every', () => ({ deny: 'test' }))
   on('clock.after', () => ({ value: undefined }))
   on('turn.complete', (_, e) => ({ text: e.answer }))
@@ -4832,6 +4874,54 @@ test('a press on a file opens its findings then its diff, and a second press clo
   expect(await findingRows()).toEqual([`${exportKey}:88#0`, `${exportKey}:120#0`])
   expect(await diffOf($, 'src/report/export.ts')).toMatchObject({ code: [], lines: ['no diff yet'] })
   expect(git.runs.length).toBe(runs)
+})
+
+test("opening a file's diff closes the one that was open", async ($, on) => {
+  const { git } = diffWorld(on, reviewRepo())
+  await $.session.start(START)
+  await pressShow($, 'all')
+  const exportKey = `${TREE}src/report/export.ts`
+  const codes = () => look($, async p => (await p.findAll({ type: 'Code' })).map(c => c.props.path), filesOf(ON_TERMINAL))
+  const findingRows = () => look($, async p => (await treeKeys(p)).filter(k => k.startsWith(`${exportKey}:`)), filesOf(ON_TERMINAL))
+  const label = async (path: string) => (await diffOf($, path)).label
+
+  // export.ts's run is held: a press on stream.ts closes export.ts and starts no run until export.ts's ends, and
+  // export.ts's result then draws nothing.
+  git.answer = argv => (argv.at(-1) === 'src/report/export.ts' ? 'hold' : exited(0, hunkAt(1, 3, argv.at(-1) ?? '')))
+  await pressFiles($, exportKey)
+  await pressFiles($, `${TREE}src/report/stream.ts`)
+  expect(git.runs.map(r => r.argv.at(-1))).toEqual(['src/report/export.ts'])
+  git.held.shift()?.release(exited(0, hunkAt(1, 3, 'export')))
+  await drain()
+  expect(git.runs.map(r => r.argv.at(-1))).toEqual(['src/report/export.ts', 'src/report/stream.ts'])
+  expect(await codes()).toEqual(['src/report/stream.ts'])
+  expect(await label('src/report/export.ts')).toMatch(/, diff closed$/)
+  // A later press on export.ts, HEAD and its mtime unchanged, draws its cached result with no run.
+  await pressFiles($, exportKey)
+  expect(git.of('src/report/export.ts')).toHaveLength(1)
+  expect(await codes()).toEqual(['src/report/export.ts'])
+
+  // With export.ts's diff open, a press on stream.ts leaves one Code, stream.ts's; export.ts reads diff closed and keeps
+  // its fold, its finding rows still drawn.
+  await pressFiles($, `${TREE}src/report/stream.ts`)
+  expect(await codes()).toEqual(['src/report/stream.ts'])
+  expect(await label('src/report/export.ts')).toMatch(/, diff closed$/)
+  expect(await label('src/report/stream.ts')).toMatch(/, diff open$/)
+  expect(await findingRows()).toEqual([`${exportKey}:88#0`, `${exportKey}:120#0`])
+
+  // The swap closes util.ts as a second press would, so Show all is cleared: reopened with HEAD and its mtime
+  // unchanged, it draws its first 20 lines and Show all again, with no new run.
+  git.answer = argv => exited(0, argv.at(-1) === 'src/util.ts' ? hunkAt(1, 31) : hunkAt(1, 3, argv.at(-1) ?? ''))
+  await pressFiles($, `${TREE}src/util.ts`)
+  const first = await diffOf($, 'src/util.ts')
+  expect({ rows: first.code[0]?.split('\n').length, showAll: first.showAll }).toEqual({ rows: 20, showAll: 'Show all, 31 lines of the diff' })
+  await pressFiles($, `${TREE}src/util.ts:show-all`)
+  expect((await diffOf($, 'src/util.ts')).code[0]?.split('\n')).toHaveLength(31)
+  await pressFiles($, `${TREE}src/report/stream.ts`)
+  await pressFiles($, `${TREE}src/util.ts`)
+  const again = await diffOf($, 'src/util.ts')
+  expect({ rows: again.code[0]?.split('\n').length, showAll: again.showAll, runs: git.of('src/util.ts').length })
+    .toEqual({ rows: 20, showAll: 'Show all, 31 lines of the diff', runs: 1 })
 })
 
 test("a file's diff runs git with -- before every path in every form", async ($, on) => {
@@ -4926,14 +5016,15 @@ test('git output is cleaned line by line before Code draws it', async ($, on) =>
   git.answer = argv => exited(0, argv.at(-1) === 'src/report/export.ts' ? noisy : headed)
   await $.session.start(START)
   await pressShow($, 'all')
+  // Each file is read before the next press, which closes it.
   await pressFiles($, `${TREE}src/report/export.ts`)
-  await pressFiles($, `${TREE}src/report/stream.ts`)
   const [source = ''] = (await diffOf($, 'src/report/export.ts')).code
   expect(source.startsWith('@@ -1,3 +1,4 @@\n')).toBe(true)
   expect([...source].filter(c => c !== '\n' && (c < ' ' || (c >= '\u007f' && c <= '\u009f')))).toEqual([])
   expect(source.split('\n')).toHaveLength(6)
   expect(source.split('\n')).toContain(`+${' '.repeat(8)}x`)
   expect(source).not.toContain('diff --git')
+  await pressFiles($, `${TREE}src/report/stream.ts`)
   expect((await diffOf($, 'src/report/stream.ts')).code).toEqual(['@@ -1,1 +1,1 @@\n--- x\n+++y\n@@ -5,1 +5,1 @@\n-a\n+b'])
 })
 
@@ -5007,8 +5098,7 @@ test('a long diff is cut only at hunk edges, with Show all to 400', async ($, on
   const runs = git.of('src/big.ts').length
   files['.git/refs/heads/feat/export-csv'] = `${'9'.repeat(40)}\n`
   await endTurn($)
-  // Every open diff's refresh runs in turn, one at a time.
-  for (let i = 0; i < 8; i++) await drain()
+  await drain()
   expect(git.of('src/big.ts').length).toBe(runs + 1)
   const refreshed = await diffOf($, 'src/big.ts')
   expect({ code: refreshed.code, showAll: refreshed.showAll }).toEqual({ code: [firstOf(20)], showAll: 'Show all, 400 lines of the diff' })
@@ -5098,15 +5188,15 @@ test("the diff is drawn by one Code element under the file's findings", async ($
   const order = await look($, async p => (await p.findAll({})).flatMap(e => (e.type === 'Code' ? [`Code ${String(e.props.path)}`]
     : (e.type === 'Button' || e.type === 'Box') && (e.key ?? '').startsWith(k) ? [`${e.type} ${(e.key ?? '').slice(k.length)}`] : [])), filesOf(ON_TERMINAL))
   expect(order).toEqual(['Button ', 'Button :88#0', 'Button :120#0', 'Box :120#0:detail', 'Button :120#0:copy', 'Box :diff', 'Code src/report/export.ts'])
-  // Two files open: one Code each.
+  // A press on another file: still one Code in the pane, that file's.
   await pressFiles($, `${TREE}src/report/stream.ts`)
   expect(await look($, async p => (await p.findAll({ type: 'Code' })).map(c => [c.props.format, c.props.path]), filesOf(ON_TERMINAL)))
-    .toEqual([['diff', 'src/report/export.ts'], ['diff', 'src/report/stream.ts']])
+    .toEqual([['diff', 'src/report/stream.ts']])
 })
 
 test('one diff run at a time, the latest press queued', async ($, on) => {
   const untracked = ['src/new.ts', 'src/new2.ts', 'src/new3.ts', 'src/new4.ts', 'src/new5.ts']
-  const list = [...Array.from({ length: 9 }, (_, i) => fileRow('M', '1', '0', `src/f${i + 1}.ts`)), ...untracked.map(p => fileRow('A', '3', '0', p))]
+  const list = [...Array.from({ length: 10 }, (_, i) => fileRow('M', '1', '0', `src/f${i + 1}.ts`)), ...untracked.map(p => fileRow('A', '3', '0', p))]
   const files: Record<string, string> = { ...inRounds([], { status: 'BUILDING', extra: builtSteps(1) }), [PLAN]: planMd(1), [LIST]: filesTsv(list) }
   const { seen, git, clock } = diffWorld(on, files)
   const answers: Record<string, GitAnswer> = { 'src/f1.ts': 'hold', 'src/f3.ts': 'hold' }
@@ -5123,29 +5213,47 @@ test('one diff run at a time, the latest press queued', async ($, on) => {
   const press = (n: number | string) => pressFiles($, `${TREE}${typeof n === 'number' ? `src/f${n}.ts` : n}`)
   const d = (n: number) => diffOf($, `src/f${n}.ts`)
   const ran = () => git.runs.map(r => r.argv.at(-1))
+  const runsOf = (n: number) => git.of(`src/f${n}.ts`).length
+  const REF = '.git/refs/heads/feat/export-csv'
   await $.session.start(START)
 
-  // Three presses while the first runs: one run; the first reads loading; the third replaces the second.
+  // Three presses while the first runs: one run. Each press closes the diff open before it, so the third, the open
+  // one, reads loading, and the first two read diff closed.
   await press(1)
   await press(2)
   await press(3)
   expect(ran()).toEqual(['src/f1.ts'])
-  expect((await d(1)).lines).toEqual(['loading diff…'])
+  expect((await d(3)).lines).toEqual(['loading diff…'])
+  for (const n of [1, 2]) expect({ n, label: (await d(n)).label.endsWith(', diff closed') }).toEqual({ n, label: true })
+  // When the first run ends, only the third file's starts: the second, closed by the third's press, never runs.
   git.held.shift()?.release(exited(0, hunkAt(1, 3, 'f1')))
   await drain()
   expect(ran()).toEqual(['src/f1.ts', 'src/f3.ts'])
-  expect((await d(2)).lines).toEqual(['press to load the diff'])
   git.held.shift()?.release(exited(0, hunkAt(1, 3, 'f3')))
   await drain()
   expect((await d(3)).code).toHaveLength(1)
-  // f1's and f3's later runs (the refreshes a HEAD move queues) answer at once.
+  // f1's and f3's later runs answer at once.
   delete answers['src/f1.ts']
   delete answers['src/f3.ts']
 
-  // A failing exit reads its first stderr line, or its code; a --no-index exit 1 is a diff.
+  // A failing exit reads its first stderr line. While f4 is open, the failure isn't cached: it still reads after a
+  // redraw, a turn's end after HEAD moves doesn't run it again, and one press runs it once more, its row still open.
   answers['src/f4.ts'] = { ...exited(128), stderr: 'fatal: bad revision\n' }
   await press(4)
   expect((await d(4)).lines).toEqual(['diff failed: fatal: bad revision'])
+  expect((await d(4)).lines).toEqual(['diff failed: fatal: bad revision'])
+  files[REF] = `${'d'.repeat(40)}\n`
+  await endTurn($)
+  await drain()
+  expect(runsOf(4)).toBe(1)
+  expect((await d(4)).lines).toEqual(['diff failed: fatal: bad revision'])
+  answers['src/f4.ts'] = exited(0, hunkAt(1, 3, 'f4'))
+  await press(4)
+  expect(runsOf(4)).toBe(2)
+  expect(await d(4)).toMatchObject({ code: ['@@ -1,2 +1,2 @@\n f41.0\n f41.1'], lines: [] })
+  expect((await d(4)).label).toMatch(/, diff open$/)
+
+  // An exit code with blank stderr reads the code; a --no-index exit 1 is a diff.
   answers['src/f5.ts'] = exited(2)
   await press(5)
   expect((await d(5)).lines).toEqual(['diff failed: exit 2'])
@@ -5173,37 +5281,67 @@ test('one diff run at a time, the latest press queued', async ($, on) => {
   await press(7)
   expect((await d(7)).lines).toEqual(['diff failed: git could not start'])
 
-  // A failure isn't cached: it still reads after a redraw, a turn's end after HEAD moves doesn't run it again, and one
-  // press runs it once more with its row still open.
-  expect((await d(4)).lines).toEqual(['diff failed: fatal: bad revision'])
-  files['.git/refs/heads/feat/export-csv'] = `${'d'.repeat(40)}\n`
-  await endTurn($)
-  await drain()
-  expect(git.of('src/f4.ts')).toHaveLength(1)
-  answers['src/f4.ts'] = exited(0, hunkAt(1, 3, 'f4'))
-  await press(4)
-  expect(git.of('src/f4.ts')).toHaveLength(2)
-  expect(await d(4)).toMatchObject({ code: ['@@ -1,2 +1,2 @@\n f41.0\n f41.1'], lines: [] })
-  expect((await d(4)).label).toMatch(/, diff open$/)
-
-  // f8 runs, held; f9 waits in the press slot and closes, so it never runs; f8 closes mid-run, so its result is cached
-  // and nothing draws; a reopen draws the cached result with no run.
+  // f8 runs, held. f9's press closes f8 and waits in the press slot; a second press on f9 closes it, so it leaves the
+  // slot and never runs. f8, closed mid-run, caches its result and draws nothing; a reopen draws it with no run.
   answers['src/f8.ts'] = 'hold'
   await press(8)
   await press(9)
   await press(9)
-  await press(8)
   git.held.shift()?.release(exited(0, hunkAt(1, 3, 'f8')))
   await drain()
   expect(git.of('src/f9.ts')).toEqual([])
   expect(await d(8)).toMatchObject({ code: [], lines: [] })
   expect((await d(8)).label).toMatch(/, diff closed$/)
   await press(8)
-  expect(git.of('src/f8.ts')).toHaveLength(1)
+  expect(runsOf(8)).toBe(1)
   expect((await d(8)).code).toHaveLength(1)
 
-  // After a module reload, an open diff with no result since reads `press to load the diff`, and runs only on a press.
-  delete answers['src/f1.ts']
+  // A reopen while the file's own run is held: f9 runs, held; f8's press closes it mid-run, and f9's press reopens
+  // it. No second run starts, f9 reads loading until its run ends, then draws its diff; f8, closed again, runs nothing.
+  answers['src/f9.ts'] = 'hold'
+  await press(9)
+  await press(8)
+  await press(9)
+  expect((await d(9)).lines).toEqual(['loading diff…'])
+  git.held.shift()?.release(exited(0, hunkAt(1, 3, 'f9')))
+  await drain()
+  expect({ f8: runsOf(8), f9: runsOf(9) }).toEqual({ f8: 1, f9: 1 })
+  expect(await d(9)).toMatchObject({ code: ['@@ -1,2 +1,2 @@\n f91.0\n f91.1'], lines: [] })
+
+  // A reopen during a run that fails: HEAD moves, so f8's cached diff no longer serves. f8 runs, held; f9's press
+  // closes it; f8's press reopens it and closes f9. f8 reads loading, and once its one run fails it reads the failure;
+  // f9 runs nothing.
+  files[REF] = `${'1'.repeat(40)}\n`
+  await press(8)
+  await press(9)
+  await press(8)
+  expect((await d(8)).lines).toEqual(['loading diff…'])
+  git.held.shift()?.release({ ...exited(128), stderr: 'fatal: bad revision\n' })
+  await drain()
+  expect({ f8: runsOf(8), f9: runsOf(9) }).toEqual({ f8: 2, f9: 1 })
+  expect((await d(8)).lines).toEqual(['diff failed: fatal: bad revision'])
+
+  // A reopen during a refresh run draws no old diff. f10 draws its Code; a HEAD move and a turn's end start its
+  // refresh run, held; f9's press closes f10, and f10's press reopens it: it reads loading and draws no Code. When the
+  // run ends, f10 draws the new diff with no other run, and f9 runs nothing.
+  await press(10)
+  expect((await d(10)).code).toHaveLength(1)
+  answers['src/f10.ts'] = 'hold'
+  files[REF] = `${'9'.repeat(40)}\n`
+  await endTurn($)
+  await drain()
+  expect(runsOf(10)).toBe(2)
+  await press(9)
+  await press(10)
+  expect(await d(10)).toMatchObject({ code: [], lines: ['loading diff…'] })
+  git.held.shift()?.release(exited(0, hunkAt(1, 3, 'f10b')))
+  await drain()
+  expect(await d(10)).toMatchObject({ code: ['@@ -1,2 +1,2 @@\n f10b1.0\n f10b1.1'], lines: [] })
+  expect({ f9: runsOf(9), f10: runsOf(10) }).toEqual({ f9: 1, f10: 2 })
+
+  // After a module reload, an open diff with no result since reads `press to load the diff`, and runs only on a press,
+  // its row staying open.
+  await press(1)
   const before = git.runs.length
   await $.session.start(START)
   await drain()
@@ -5212,36 +5350,43 @@ test('one diff run at a time, the latest press queued', async ($, on) => {
   await press(1)
   expect(git.runs).toHaveLength(before + 1)
   expect(await d(1)).toMatchObject({ code: ['@@ -1,2 +1,2 @@\n src/f1.ts1.0\n src/f1.ts1.1'], lines: [] })
+  expect((await d(1)).label).toMatch(/, diff open$/)
 
-  // A press runs before the refreshes: f1 and f2 have diffs and f3's press is held; a HEAD move's turn end queues f1
-  // and f2; a press on f5 takes the press slot; when f3 ends, f5 runs, then f1 and f2.
-  await press(2)
-  answers['src/f3.ts'] = 'hold'
-  await press(3)
-  files['.git/refs/heads/feat/export-csv'] = `${'e'.repeat(40)}\n`
+  // A press on another file closes the file whose refresh reads its stat: the refresh finds f1 closed and never
+  // queues it, and only the pressed file runs.
+  seen.statHeld = '/repo/src/f1.ts'
+  files[REF] = `${'e'.repeat(40)}\n`
   const queued = git.runs.length
   await endTurn($)
-  await drain()
   await press(5)
-  git.held.shift()?.release(exited(0, hunkAt(1, 3, 'f3')))
-  await drain()
-  expect(git.runs.slice(queued - 1).map(r => r.argv.at(-1))).toEqual(['src/f3.ts', 'src/f5.ts', 'src/f1.ts', 'src/f2.ts'])
-
-  // A file closed while its refresh reads its stat: the refresh finds it closed, and it never runs.
-  seen.statHeld = '/repo/src/f1.ts'
-  files['.git/refs/heads/feat/export-csv'] = `${'f'.repeat(40)}\n`
-  const f1Runs = git.of('src/f1.ts').length
-  await endTurn($)
-  await press(1)
   expect((await d(1)).label).toMatch(/, diff closed$/)
   seen.statHeld = ''
   seen.releaseStat()
   await drain()
-  expect(git.of('src/f1.ts')).toHaveLength(f1Runs)
+  expect(git.runs.slice(queued).map(r => r.argv.at(-1))).toEqual(['src/f5.ts'])
+
+  // A reopen whose run ends with no result runs again. With the task's worktree set, f8's run waits in the stat of
+  // `/wt/.git`; f9's press closes f8 and f8's press reopens it. The run's clock read then fails, so it sets nothing:
+  // f8 runs once more and draws its diff, and f9 runs nothing.
+  expect((await d(8)).label).toMatch(/, diff closed$/)
+  delete answers['src/f8.ts']
+  await reload($, files, { ...inRounds([], { status: 'BUILDING', extra: `${builtSteps(1)}worktree: /wt\n` }), [PLAN]: planMd(1), [LIST]: filesTsv(list), '/wt/.git': 'gitdir: /repo/.git/worktrees/wt\n' })
+  seen.statHeld = '/wt/.git'
+  const [f8Runs, f9Runs] = [runsOf(8), runsOf(9)]
+  await press(8)
+  await press(9)
+  await press(8)
+  expect((await d(8)).lines).toEqual(['loading diff…'])
+  clock.fails = 1
+  seen.statHeld = ''
+  seen.releaseStat()
+  await drain()
+  expect({ f8: runsOf(8) - f8Runs, f9: runsOf(9) - f9Runs, fails: clock.fails }).toEqual({ f8: 1, f9: 0, fails: 0 })
+  expect(await d(8)).toMatchObject({ code: ['@@ -1,2 +1,2 @@\n src/f8.ts1.0\n src/f8.ts1.1'], lines: [] })
 })
 
 test('a cached diff redraws without git and refreshes when HEAD or the file moves', async ($, on) => {
-  const paths = ['src/x.ts', 'src/y.ts', 'src/z.ts', 'src/w.ts', 'src/v.ts']
+  const paths = ['src/x.ts', 'src/y.ts', 'src/z.ts', 'src/w.ts']
   const files: Record<string, string> = {
     ...inRounds([], { status: 'BUILDING', extra: builtSteps(1) }), [PLAN]: planMd(1),
     [LIST]: filesTsv(paths.map(p => fileRow('M', '1', '0', p))), ...Object.fromEntries(paths.map(p => [p, 'text\n'])),
@@ -5284,13 +5429,13 @@ test('a cached diff redraws without git and refreshes when HEAD or the file move
   await drain()
   expect(runsOf('src/x.ts')).toBe(3)
 
-  // Two files open: one HEAD move runs both again, in the order they were opened.
+  // A press on y closes x: a HEAD move runs only the open file again, never a closed one.
   await press('src/y.ts')
   moveHead()
   const two = git.runs.length
   await endTurn($)
   await drain()
-  expect(git.runs.slice(two).map(r => r.argv.at(-1))).toEqual(['src/x.ts', 'src/y.ts'])
+  expect(git.runs.slice(two).map(r => r.argv.at(-1))).toEqual(['src/y.ts'])
 
   // z's run takes 1 500 ms. A close and a reopen (a cache hit) keep that time, so a HEAD move draws the stale line and
   // runs nothing; the next press runs it once, the row staying unfolded.
@@ -5314,7 +5459,7 @@ test('a cached diff redraws without git and refreshes when HEAD or the file move
   expect((await diffOf($, 'src/z.ts')).label).toMatch(/, diff open$/)
 
   // Stale cleared: w's 1 500 ms run at HEAD A goes stale at B, and HEAD back at A clears the line with no run.
-  for (const p of ['src/x.ts', 'src/y.ts', 'src/z.ts']) await press(p)
+  await press('src/z.ts')
   held.add('src/w.ts')
   await press('src/w.ts')
   clock.now += 1_500
@@ -5353,23 +5498,35 @@ test('a cached diff redraws without git and refreshes when HEAD or the file move
   expect(runsOf('src/w.ts')).toBe(2)
   await press('src/w.ts')
 
-  // Overlapping refreshes: x and y are open with fast diffs, and v's press holds the one run. With x's stat held, a HEAD
-  // move, a turn's end and an agent's hand-back both start a refresh; once the stat answers, both find x waiting in
-  // the queue. x's refresh fails (not cached), and after v ends x has run once since the move.
+  // A file closed, HEAD moved, then pressed reads `loading diff…`, not its old diff, until its one run ends.
+  const wRuns = runsOf('src/w.ts')
+  moveHead()
+  held.add('src/w.ts')
+  await press('src/w.ts')
+  expect(await diffOf($, 'src/w.ts')).toMatchObject({ code: [], lines: ['loading diff…'] })
+  expect(runsOf('src/w.ts')).toBe(wRuns + 1)
+  held.delete('src/w.ts')
+  git.held.shift()?.release(exited(0, hunkAt(1, 3, 'w3')))
+  await drain()
+  expect(await diffOf($, 'src/w.ts')).toMatchObject({ code: ['@@ -1,2 +1,2 @@\n w31.0\n w31.1'], lines: [] })
+  expect(runsOf('src/w.ts')).toBe(wRuns + 1)
+
+  // Overlapping refreshes: x is open with a fast diff. With x's stat held, a HEAD move, then a turn's end and an
+  // agent's hand-back both start a refresh. Once the stat answers, the first queues x's run, held, and the second finds
+  // it in flight. x's refresh fails, which isn't cached, and x has run once since the move.
   await press('src/x.ts')
-  await press('src/y.ts')
-  held.add('src/v.ts')
-  await press('src/v.ts')
+  expect((await diffOf($, 'src/x.ts')).code).toHaveLength(1)
   seen.statHeld = '/repo/src/x.ts'
   moveHead()
+  held.add('src/x.ts')
   const xRuns = runsOf('src/x.ts')
   await endTurn($)
   await endTurn($, 'answer', 'agent-1')
   seen.statHeld = ''
   seen.releaseStat()
   await drain()
-  git.answer = argv => (argv.at(-1) === 'src/x.ts' ? { ...exited(128), stderr: 'fatal: x\n' } : exited(0, hunkAt(1, 3, argv.at(-1) ?? '')))
-  git.held.shift()?.release(exited(0, hunkAt(1, 3, 'v')))
+  expect(runsOf('src/x.ts')).toBe(xRuns + 1)
+  git.held.shift()?.release({ ...exited(128), stderr: 'fatal: x\n' })
   await drain()
   expect(runsOf('src/x.ts')).toBe(xRuns + 1)
   expect((await diffOf($, 'src/x.ts')).lines).toEqual(['diff failed: fatal: x'])
@@ -5413,7 +5570,7 @@ test('diff text never enters an atom and the cache keeps 20', { timeoutMs: 60_00
   expect(git.runs.length).toBe(at + 30)
   // No atom the dashboard wrote holds the diffs' text.
   expect(sets.filter(s => JSON.stringify(s.value).includes('MARK-'))).toEqual([])
-  expect(sets.some(s => s.key === 'diffsopen')).toBe(true)
+  expect(sets.some(s => s.key === 'diffopen')).toBe(true)
 })
 
 test('on Desktop a file press runs no git and draws no diff', async ($, on) => {

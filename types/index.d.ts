@@ -583,8 +583,8 @@ declare module 'claude-code' {
       plantab: Shaped<PlanTab | null>
       // The Files tab's show filter the person pressed, for the task and stage it was pressed in; null before any.
       filesshow: Shaped<FilesShow | null>
-      // The Files tab's open diffs, by `<slug>\t<path>`, in the order they were opened. The diff text is never here.
-      diffsopen: Shaped<string[]>
+      // The Files tab's one open diff, by `<slug>\t<path>`, or '' for none. The diff text is never here.
+      diffopen: Shaped<string>
       // The set's pane ids the person closed by hand, which an unasked open skips; a session start empties it.
       handclosed: Shaped<string[]>
     }
