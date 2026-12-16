@@ -754,7 +754,8 @@ Each command that starts reviewers or helpers takes the first of these that is s
    repo.
 5. Otherwise it asks. With `--yes`, it uses `inherit` instead and says so.
 
-If a recorded model is retired, Quorum asks again. Why each choice: [Models](how-it-works.md#models).
+If a recorded model is retired, Quorum asks again. Why each choice: [Models](how-it-works.md#models). Which agent
+runs on which choice at each stage: [Which model runs at each stage](how-it-works.md#which-model-runs-at-each-stage).
 
 **Slow checks.** Mark a slow `eval.md` row `Final proof only.` so only the final proof runs it. The Stop hook skips
 its checks when nothing changed since they last passed. Both: [Known limits](guardrails.md#known-limits).

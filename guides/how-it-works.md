@@ -164,9 +164,58 @@ Code offers at that moment:
   to weigh, so the strongest model below your session's is recommended.
 - **Helpers** (the friction triager and the PR writer) only summarize and sort, so the fastest model is recommended.
 
-The researcher, planner, builder, prover and blind user always use your session's model. One agent can be pulled
-out of its group with the `model_overrides` setting, which is never asked for. Where the choices are stored and
-how to change them: [Choosing models](reference.md#choosing-models).
+The researcher, planner, builder, prover and blind user always use your session's model, with one exception: when
+a plan of 4 or more steps is built a step at a time, a step the plan marks mechanical runs on `mechanical_model`
+if you set it. One agent can be pulled out of its group with the `model_overrides` setting, which is never asked
+for. Where the choices are stored and how to change them: [Choosing models](reference.md#choosing-models).
+
+### Which model runs at each stage
+
+**Deciding**, **Second opinion** and **Helper** are the three choices above. **Session** is your session's model,
+whatever you chose. A `model_overrides` pair beats the group shown for that agent.
+
+| Stage of `/quorum:run` | Agent | Model |
+|---|---|---|
+| Spec | `researcher` (MEDIUM and HIGH, or when you pick research) | Session |
+| | `source-verifier` (with `--deep-research`) | Second opinion |
+| | `spec-reviewer` as the Feasibility Critic | Deciding |
+| | `spec-reviewer` as the Spec Improver | Second opinion |
+| Plan | `planner` | Session |
+| | `code-reviewer`: logic, architecture, tests | Deciding |
+| | `pattern-auditor`, `docs-auditor`, `a11y-auditor` | Second opinion |
+| | `security-reviewer` (HIGH) | Deciding |
+| | `verifier-voter` | Deciding |
+| Build | `builder` | Session; a mechanical step of a large plan, `mechanical_model` when set |
+| | `prover` | Session |
+| Simplify | none: the session does it | Session |
+| Early blind test (MEDIUM and HIGH) | `blind-user` | Session |
+| | `friction-triager` | Helper |
+| Review loop | `code-reviewer`: logic, architecture, tests | Deciding |
+| | `docs-auditor` (when the range changes docs), `a11y-auditor` (UI changes) | Second opinion |
+| | `verifier-voter` | Deciding |
+| | `builder` fixing the kept findings, and `prover` for a LOW task's proof | Session |
+| Blind test (MEDIUM and HIGH) | `security-reviewer` (HIGH, or MEDIUM with `security_on_medium`) | Deciding |
+| | `blind-user` | Session |
+| | `a11y-auditor`, live (UI changes) | Second opinion |
+| | `friction-triager` | Helper |
+| | `prover` | Session |
+| End gate | `pr-writer` (when you choose a PR) | Helper |
+| | `prover` (a re-proof, or the check on a merged base) | Session |
+
+The commands outside a run use the same groups:
+
+| Command | Deciding | Second opinion | Helper | Session |
+|---|---|---|---|---|
+| `/quorum:review` | code reviewers, security reviewer, voter | docs and accessibility auditors | none | `builder` with `--fix` |
+| `/quorum:research` | none | `source-verifier` | none | the researchers |
+| `/quorum:map` | `spec-reviewer` checking a decision, the code and security reviewers on the breakdown, the voter | `pattern-auditor` on the breakdown | none | the researchers |
+
+`/quorum:research` asks only for the second-opinion model, and `/quorum:map` only for the deciding and
+second-opinion models. A map has no `state.md`, so its answers are kept only in `.claude/quorum.json`.
+
+**To see what actually ran,** open the dashboard's Spend section: it names the three choices and warns, per group,
+when an agent ran on a model the task didn't choose. `quorum-usage` lists each agent's models and tokens from
+[`usage.tsv`](reference.md#usagetsv).
 
 ## What it sets up in your repo
 
