@@ -3,3 +3,4 @@ docs/
 __pycache__/
 /tsconfig.json
 /.tasks/
+/evals-changed/

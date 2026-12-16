@@ -45,7 +45,8 @@ Templates live in `${CLAUDE_PLUGIN_ROOT}/skills/init-pipeline/templates/`. The `
 ## 2. Detect the stack
 
 Run `quorum-detect-stack` and show the user a short table: stack, package manager, monorepo tool, and for each of
-setup, build, typecheck, lint, test, dev: the command and where it came from (`sources`). Detection only reads files.
+setup, build, typecheck, lint, test, dev and test_changed: the command and where it came from (`sources`). Detection
+only reads files.
 
 ## 3. Confirm the commands
 
@@ -54,10 +55,16 @@ setup, build, typecheck, lint, test, dev: the command and where it came from (`s
 - Unless `--yes`, ask one question per command that needs a choice (AskUserQuestion where it's offered, worded as
   `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` says; this holds for every question in this step, the
   import, symlink, which-file and section questions included). A **command that needs a choice** is a `null`
-  command (nothing in the repo defines it: ask what to use), or, in a monorepo (`monorepo` is `nx` or `turbo`), a
-  whole-repo command that has an affected-only form (whole-repo commands can be slow: offer the affected-only form,
-  for example `npx nx affected -t test`). Offer "none" as an option where the command may not apply. With no
-  command that needs a choice, ask nothing here; step 5 still asks before anything is written.
+  command (nothing in the repo defines it: ask what to use). Offer "none" as an option where the command may not
+  apply. With no command that needs a choice, ask nothing here; step 5 still asks before anything is written.
+- **Test, changed only** (`test_changed`) runs only the tests that the changes since a commit reach, for the builds
+  and fixes in between: the Stop hook, the builder and the build proof run it, and the final proof runs the whole
+  test command (unless the `final_checks` option is `ci`). It reads the commit from `$QUORUM_CHECK_BASE`, which
+  Quorum sets, so keep that word in it as detected. Detection fills it for nx
+  (`nx affected -t test --base="$QUORUM_CHECK_BASE"`) and for a test script that is one plain `vitest` or `jest`
+  call. When it's `null`, offer one only if the repo's test tool selects tests by what changed since a git commit,
+  uncommitted edits included, else "none": then every run runs the whole test command, as before. Never invent one
+  that guesses tests from file names.
 - **Setup** is what a fresh checkout needs before the checks can run, usually installing dependencies from the
   lockfile. A task built in its own git worktree (the `worktrees` option, or `--worktree`) runs it there first.
   "none" is fine when the checks need nothing installed.
@@ -126,7 +133,7 @@ Write drafts to a temporary folder first.
 2. **`REVIEW.md`** (only if it doesn't exist): `quorum-detect-stack | quorum-render-review --from-detect`.
    If it exists, leave it unchanged, and never touch its section 6 (Learned Rules).
 3. **`.claude/hooks/verify-completion.sh`**: `quorum-render-verify` with `--typecheck`, `--lint`, and `--test` for
-   each confirmed command that isn't "none".
+   each confirmed command that isn't "none", and `--changed 'test=<test_changed>'` when both test commands are set.
 4. **`.gitignore`**: add a `.tasks/` line if no line already ignores `.tasks` (create the file if needed).
 
 ## 5. Show the diff and confirm

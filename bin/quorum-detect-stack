@@ -3,13 +3,16 @@
 #
 #   { "root": "...", "stacks": ["node", ...], "profile": "node", "package_manager": "pnpm",
 #     "monorepo": "nx" | "turbo" | null,
-#     "commands": { "setup": "...", "build": "...", "typecheck": "...", "lint": "...", "test": "...", "dev": "..." },
+#     "commands": { "setup": "...", "build": "...", "typecheck": "...", "lint": "...", "test": "...", "dev": "...",
+#                   "test_changed": "..." },
 #     "sources": { "test": "package.json scripts.test", ... },
 #     "skip_paths": ["pnpm-lock.yaml", "dist/", ...] }
 #
 # A command is null when nothing in the repo defines it; init-pipeline then asks the user. `setup` installs the
 # dependencies a fresh checkout lacks (a task's new git worktree has only committed files), from the lockfile. Detection only reads
-# files; it never runs the repo's tools. Bash 3.2 compatible.
+# files; it never runs the repo's tools. `test_changed` runs only the tests the changes since $QUORUM_CHECK_BASE
+# reach (committed, uncommitted and untracked), for the changed scope (bin/quorum-checks): nx affected --base, or
+# vitest --changed or jest --changedSince when the test script is one plain call of either. Bash 3.2 compatible.
 #
 #   quorum-detect-stack [DIR]      (default: the repo root from quorum-active-task --root)
 set -euo pipefail
@@ -20,8 +23,8 @@ ROOT=${1:-$("$HERE/quorum-active-task" --root)}
 cd "$ROOT"
 
 stacks=""; profile=""; pm="null"; mono="null"
-c_setup=""; c_build=""; c_typecheck=""; c_lint=""; c_test=""; c_dev=""
-s_setup=""; s_build=""; s_typecheck=""; s_lint=""; s_test=""; s_dev=""
+c_setup=""; c_build=""; c_typecheck=""; c_lint=""; c_test=""; c_dev=""; c_test_changed=""
+s_setup=""; s_build=""; s_typecheck=""; s_lint=""; s_test=""; s_dev=""; s_test_changed=""
 skip=""
 
 add_stack() { stacks="$stacks $1"; [ -n "$profile" ] || profile=$1; }
@@ -57,9 +60,10 @@ if has package.json; then
   if k=$(first_script build); then set_cmd build "$pm run $k" "package.json scripts.$k"; fi
   if k=$(first_script typecheck type-check tsc check-types types); then set_cmd typecheck "$pm run $k" "package.json scripts.$k"; fi
   if k=$(first_script lint); then set_cmd lint "$pm run $k" "package.json scripts.$k"; fi
+  tk=""
   if k=$(first_script test test:unit); then
     # npm's placeholder test script fails on purpose; don't treat it as a real suite
-    case "$(script "$k")" in *"no test specified"*) ;; *) set_cmd test "$pm run $k" "package.json scripts.$k" ;; esac
+    case "$(script "$k")" in *"no test specified"*) ;; *) set_cmd test "$pm run $k" "package.json scripts.$k"; tk=$k ;; esac
   fi
   if k=$(first_script dev start); then set_cmd dev "$pm run $k" "package.json scripts.$k"; fi
   if [ -z "$c_typecheck" ] && has tsconfig.json; then
@@ -67,6 +71,19 @@ if has package.json; then
     set_cmd typecheck "$x tsc --noEmit" "tsconfig.json (no typecheck script)"
   fi
   if has nx.json; then mono=nx; elif has turbo.json; then mono=turbo; fi
+  # The affected-tests form, written to read $QUORUM_CHECK_BASE when the check script runs it.
+  case $pm in npm) x="npx" ;; pnpm) x="pnpm exec" ;; yarn) x="yarn" ;; bun) x="bunx" ;; esac
+  if [ -n "$tk" ] && [ "$mono" = nx ]; then
+    set_cmd test_changed "$x nx affected -t test --base=\"\$QUORUM_CHECK_BASE\"" "nx.json (nx affected)"
+  elif [ -n "$tk" ]; then
+    case "$(script "$tk")" in
+      *'&&'*|*'||'*|*';'*|*'|'*) ;;
+      vitest|'vitest '*) set_cmd test_changed "$x vitest run --changed \"\$QUORUM_CHECK_BASE\" --passWithNoTests" \
+        "package.json scripts.$tk (vitest)" ;;
+      jest|'jest '*) set_cmd test_changed "$x jest --changedSince=\"\$QUORUM_CHECK_BASE\" --passWithNoTests" \
+        "package.json scripts.$tk (jest)" ;;
+    esac
+  fi
   add_skip package-lock.json pnpm-lock.yaml yarn.lock bun.lockb bun.lock node_modules/ dist/ build/ .next/ coverage/ "*.snap"
 fi
 
@@ -156,8 +173,10 @@ jq -n \
   --argjson sbuild "$(json_or_null "$s_build")" --argjson stypecheck "$(json_or_null "$s_typecheck")" \
   --argjson slint "$(json_or_null "$s_lint")" --argjson stest "$(json_or_null "$s_test")" \
   --argjson sdev "$(json_or_null "$s_dev")" \
+  --argjson tchanged "$(json_or_null "$c_test_changed")" --argjson stchanged "$(json_or_null "$s_test_changed")" \
   --argjson skip "$(list_json "$skip")" \
   '{root: $root, stacks: $stacks, profile: $profile, package_manager: $pm, monorepo: $mono,
-    commands: {setup: $setup, build: $build, typecheck: $typecheck, lint: $lint, test: $test, dev: $dev},
-    sources: ({setup: $ssetup, build: $sbuild, typecheck: $stypecheck, lint: $slint, test: $stest, dev: $sdev} | with_entries(select(.value != null))),
+    commands: {setup: $setup, build: $build, typecheck: $typecheck, lint: $lint, test: $test, dev: $dev, test_changed: $tchanged},
+    sources: ({setup: $ssetup, build: $sbuild, typecheck: $stypecheck, lint: $slint, test: $stest, dev: $sdev,
+      test_changed: $stchanged} | with_entries(select(.value != null))),
     skip_paths: $skip}'

@@ -21,7 +21,7 @@ jobs:
       - name: Install shellcheck
         run: sudo apt-get update && sudo apt-get install -y shellcheck
       - name: shellcheck
-        run: shellcheck hooks/*.sh bin/* libexec/* evals/run.sh evals/_fixture/make.sh evals/*/scaffold.sh assets/src/*.sh
+        run: shellcheck hooks/*.sh bin/* libexec/* evals/run.sh evals/changed.sh evals/_fixture/make.sh evals/*/scaffold.sh assets/src/*.sh
       - name: release notes
         # A bump without its CHANGELOG section fails here, before the release workflow would publish it.
         run: assets/src/release-notes.sh check

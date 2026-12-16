@@ -23,7 +23,9 @@ Walkthroughs: [Running a task](running-a-task.md), [Reviewing a diff](reviewing-
 ### /quorum:init-pipeline
 
 Bootstraps a repo, once: the Verification Commands in `CLAUDE.md` (or in `AGENTS.md` if you choose, with `CLAUDE.md`
-importing it), `REVIEW.md`, `.claude/hooks/verify-completion.sh`, and a gitignored `.tasks/`.
+importing it), `REVIEW.md`, `.claude/hooks/verify-completion.sh`, and a gitignored `.tasks/`. When the test tool can
+select tests by what changed since a commit (nx, or a test script that is one `vitest` or `jest` call), it also offers
+a changed-only test command, which builds and fixes run in place of the whole suite.
 
     /quorum:init-pipeline [--yes]
 
@@ -722,6 +724,7 @@ Set through Claude Code's plugin options. Defaults are in `.claude-plugin/plugin
 | `nit_cap` | `2` | Most `[NIT]` findings per review pass |
 | `stop_hook_enabled` | `true` | Turn the Stop-hook check off for a while |
 | `verify_timeout_s` | `300` | Timeout for `verify-completion.sh` |
+| `final_checks` | `full` | What the final proof runs: `full`, or `ci` for only what the task's changes reach, leaving the whole suite to CI ([Known limits](guardrails.md#known-limits)) |
 | `security_on_medium` | `false` | Also run the security pass for MEDIUM tasks |
 | `reviewer_model` | `ask` | Model for the agents whose judgment decides what ships: the code, security and spec reviewers (as the Feasibility Critic) and the voter¹ |
 | `standard_model` | `ask` | Model for the second-opinion agents: the pattern, docs and accessibility auditors, the source verifier, and the spec reviewer as the Spec Improver¹ |
@@ -761,7 +764,9 @@ If a recorded model is retired, Quorum asks again. Why each choice: [Models](how
 runs on which choice at each stage: [Which model runs at each stage](how-it-works.md#which-model-runs-at-each-stage).
 
 **Slow checks.** Mark a slow `eval.md` row `Final proof only.` so only the final proof runs it. The Stop hook skips
-its checks when nothing changed since they last passed. Both: [Known limits](guardrails.md#known-limits).
+its checks when nothing changed since they last passed. Builds and fixes run only the tests the task's changes reach,
+when `verify-completion.sh` has an affected-tests command; the final proof runs the whole script, or leaves it to CI
+with `final_checks: ci`. All three: [Known limits](guardrails.md#known-limits).
 
 ## Files each agent leaves
 
@@ -921,8 +926,9 @@ These are in `bin/`, on the Bash PATH while the plugin is enabled. From a termin
 |---|---|
 | `quorum-active-task` | Resolves, sets, or clears the active task: this session's, below |
 | `quorum-branch` | The default branch; starts a task's branch or worktree; [merges it locally](#local-merge) |
+| `quorum-checks` | Runs `verify-completion.sh` at a scope: `--changed` (what the task's changes reach) or `--full` ([Known limits](guardrails.md#known-limits)) |
 | `quorum-config` | Reads and writes `.claude/quorum.json` |
-| `quorum-detect-stack` | Detects the stack and its fast checks |
+| `quorum-detect-stack` | Detects the stack, its fast checks, and an affected-tests command |
 | [`quorum-files`](#quorum-files) | Records a task's changed files |
 | `quorum-findings` | Parses review findings |
 | `quorum-git` | Runs git where a sandbox hides it |
@@ -934,7 +940,7 @@ These are in `bin/`, on the Bash PATH while the plugin is enabled. From a termin
 | `quorum-plan` | Reads `plan.md`'s steps, whole or only the ones a diff range touches |
 | [`quorum-render-plan`](#quorum-render-plan) | Writes `plan.html` |
 | `quorum-render-review` | Prints a new `REVIEW.md` |
-| `quorum-render-verify` | Prints a repo's `verify-completion.sh` |
+| `quorum-render-verify` | Prints a repo's `verify-completion.sh`, with a changed-scope command per check (`--changed`) |
 | `quorum-report-check` | [Checks a saved report](#report-check) for its kind |
 | `quorum-research-check` | Checks research claims |
 | `quorum-review-brief` | The part of `rd.md` and `eval.md` a diff range's reviewer needs |
@@ -946,7 +952,7 @@ These are in `bin/`, on the Bash PATH while the plugin is enabled. From a termin
 | `quorum-state` | Reads and updates `state.md`; `sweep` [marks merged tasks](#merged-sweep); `index` [lists every task](#state-index) |
 | [`quorum-ticket`](#quorum-ticket) | Reads and saves a ticket's snapshot |
 | [`quorum-usage`](#usage-tsv) | Prints what a task's agents spent: responses, tokens, and time |
-| `quorum-verify-stamp` | Says whether `verify-completion.sh` has already passed on exactly this tree |
+| `quorum-verify-stamp` | Says whether `verify-completion.sh` has already passed on exactly this tree, at a scope |
 | [`quorum-validate`](#quorum-validate) | Checks spec, plan, and final proof against each other |
 
 **The session's own task.** `quorum-active-task` takes `CLAUDE_CODE_SESSION_ID` as the session id. With an id, it

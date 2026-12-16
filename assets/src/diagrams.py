@@ -8,6 +8,7 @@
 - assets/stages-*.svg: an animation of one task moving through the stages, with the stages that send work back.
 - assets/run-*.svg: what /quorum:run chains, and every place it stops to ask you.
 - assets/test-speed-*.svg: how much faster the test suite and the slowest scripts got in 0.15.2, as measured.
+- assets/check-scope-*.svg: which runs of a task's checks run only what its changes reach, and which run everything.
 
 Run it again after adding, renaming, or rewiring an agent, or changing what a tier gets:
     python3 assets/src/diagrams.py
@@ -1236,13 +1237,70 @@ def draw_speed(theme):
         y += 14
     return s.svg(int(y), "Bar chart of test and script times before and with Quorum 0.15.2. " + "; ".join(alt) + ".")
 
+# Each run of a task's checks: who runs it, when, its scope ("changed" or "full"), and the note under it.
+SCOPE = [
+    ("Builder", "while it works, each round", "changed", "quorum-checks --changed"),
+    ("Stop hook", "when the builder or the session finishes", "changed",
+     "skipped when this tree already passed, by the builder's run or an earlier stop"),
+    ("Build proof", "after the build", "changed", "reports the builder's pass on this tree without running it again"),
+    ("Review-loop fixes", "each round's builder", "changed", "the same Stop hook, against the task's base commit"),
+    ("Final proof", "Stage 8, before human review", "full",
+     "quorum-checks --full; with final_checks: ci, only what changed, and the pull request waits on CI"),
+    ("Local merge", "/quorum:run, after merging", "full", "the whole script on the default branch, whatever the setting"),
+]
+
+
+def draw_scope(theme):
+    s = Svg(THEMES[theme])
+    t = THEMES[theme]
+    row_h, top = 50, 8
+    h = 40 + len(SCOPE) * row_h + 8
+    s.rect(LEFT, top, W - 2 * LEFT, h, "band", r=12)
+    s.text(LEFT + 18, top + 26, "A task's checks (.claude/hooks/verify-completion.sh)", size=14, weight=700)
+    s.text(W - LEFT - 18, top + 26, "QUORUM_CHECK_SCOPE", size=TAG + 0.5, color="muted", anchor="end", mono=True)
+    alt = []
+    for k, (who, when, scope, note) in enumerate(SCOPE):
+        ry = top + 40 + k * row_h
+        s.add(f'<line x1="{LEFT + 14}" y1="{ry:.1f}" x2="{W - LEFT - 14}" y2="{ry:.1f}" stroke="{t["line"]}"/>')
+        cx, cy = LEFT + 32, ry + 24
+        if scope == "full":
+            s.add(f'<circle cx="{cx}" cy="{cy}" r="9" fill="{t["go"]}"/>')
+        else:
+            s.add(f'<circle cx="{cx}" cy="{cy}" r="8" fill="none" stroke="{t["go"]}" stroke-width="2"/>'
+                  f'<path d="M{cx},{cy - 8} a8,8 0 0,1 0,16 z" fill="{t["go"]}"/>')
+        s.text(LEFT + 52, ry + 21, who, size=13, weight=600)
+        s.text(LEFT + 52, ry + 38, when, size=TAG, color="muted")
+        s.text(LEFT + 300, ry + 21, "only what the task's changes reach" if scope == "changed" else "everything",
+               size=13, weight=600, color="go" if scope == "full" else "fg")
+        s.text(LEFT + 300, ry + 38, note, size=TAG, color="muted")
+        s.text(W - LEFT - 18, ry + 21, scope, size=TAG + 0.5, mono=True, anchor="end",
+               color="go" if scope == "full" else "muted")
+        alt.append(f"{who}, {when}: {'only what changed' if scope == 'changed' else 'everything'} ({note})")
+    y = top + h + 22
+    for j, (scope, label) in enumerate((("changed", "only the tests the changes since the task's base commit reach, "
+                                         "when the script has a changed-scope command; every other check in full"),
+                                        ("full", "every check, every test"))):
+        lx = LEFT + 4
+        ly = y + j * 20
+        if scope == "full":
+            s.add(f'<circle cx="{lx + 8}" cy="{ly}" r="7" fill="{t["go"]}"/>')
+        else:
+            s.add(f'<circle cx="{lx + 8}" cy="{ly}" r="6.5" fill="none" stroke="{t["go"]}" stroke-width="2"/>'
+                  f'<path d="M{lx + 8},{ly - 6.5} a6.5,6.5 0 0,1 0,13 z" fill="{t["go"]}"/>')
+        s.text(lx + 22, ly + 4, label, size=TAG + 0.5, color="muted")
+    y += 20 + 16
+    return s.svg(int(y), "Which runs of a task's checks run only what its changes reach, and which run everything. "
+                 + "; ".join(alt) + ". Changed means only the tests the changes since the task's base commit reach, "
+                 "when the check script has a changed-scope command, and every other check in full.")
+
 
 if __name__ == "__main__":
     for name in THEMES:
         for base, draw in (("model-groups", draw_models), ("agent-map", draw_map), ("risk-tiers", draw_tiers), ("review-loop", draw_loop),
                            ("swiss-cheese", draw_cheese), ("stages", draw_stages), ("run", draw_run),
                            ("map-flow", draw_flow), ("workflow-feature", draw_feature),
-                           ("workflow-bug", draw_bug), ("test-speed", draw_speed)):
+                           ("workflow-bug", draw_bug), ("test-speed", draw_speed),
+                           ("check-scope", draw_scope)):
             path = os.path.join(OUT, f"{base}-{name}.svg")
             with open(path, "w", encoding="utf-8", newline="\n") as f:  # LF and UTF-8 on Windows too
                 f.write(draw(name))

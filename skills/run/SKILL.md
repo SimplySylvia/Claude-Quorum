@@ -36,6 +36,7 @@ The stage steps use these. A setting that still reads as `${user_config…}` was
 - `<worker_model>`: ${user_config.worker_model} (default `ask`)
 - `<helper_model>`: ${user_config.helper_model} (default `ask`)
 - `<model_overrides>`: ${user_config.model_overrides} (default empty: no agent overrides its group)
+- `<final_checks>`: ${user_config.final_checks} (default `full`)
 - `<worktrees>`: ${user_config.worktrees} (default `false`)
 - `<mechanical_model>`: ${user_config.mechanical_model} (default empty: `worker_model`)
 - `<arguments>`: what this skill passes to each stage (the **Arguments** column below), not its own.
@@ -212,7 +213,8 @@ changes the status except `set status MERGED` after a passing check, and Quorum 
 6. **After a merge** (exit 0, which prints `<default><TAB><merge commit>`), in this order:
    - run `quorum-state --task <slug> set merge_check failed`, and log the merge commit under `## Local merge`, so a
      check that is cut off, times out or never reports leaves the task at (1) and out of the sweep's reach;
-   - run `bash <main>/.claude/hooks/verify-completion.sh`, on `<default>` in the main working tree, as a background
+   - run `bash <main>/.claude/hooks/verify-completion.sh` (the whole script, whatever `<final_checks>` is: no CI sees
+     a local merge), on `<default>` in the main working tree, as a background
      Bash call (`run_in_background`) and wait for it: it takes minutes. The main tree has no tracked changes here,
      since the helper refused them (exit 11), but untracked files aren't checked and stay in the tree:
      an untracked file can make a broken merge pass;

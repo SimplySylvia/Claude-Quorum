@@ -15,12 +15,16 @@
 #    for the tree the checks run in (the repo two levels above the verify script chosen) from
 #    HEAD, the unstaged and staged diffs, the untracked files outside .tasks/ (contents and executable bits, a link
 #    by its target text, anything else by type only, never opened), the verify script's path and content, that
-#    tree's path, verify_timeout_s and the plugin version. When it equals .tasks/<task>/verify-pass, exit 0 with no
-#    output and don't run the checks. Ignored files and tool versions aren't in the key. An unborn HEAD, a git
-#    error, a dirty or moved submodule, an untracked nested repo, an unreadable untracked file, or an untracked name
-#    with a newline or a leading quote gives no key, which only turns the skip off. There's no maximum age.
-# 3. Run verify-completion.sh with a timeout (verify_timeout_s, default 300). After a pass whose key is the same
-#    before and after the run, write the key to the stamp atomically; otherwise, and on any failure, delete it.
+#    tree's path, verify_timeout_s, the plugin version and the scope (step 3). When it equals
+#    .tasks/<task>/verify-pass, exit 0 with no output and don't run the checks. Ignored files and tool versions
+#    aren't in the key. An unborn HEAD, a git error, a dirty or moved submodule, an untracked nested repo, an
+#    unreadable untracked file, or an untracked name with a newline or a leading quote gives no key, which only turns
+#    the skip off. There's no maximum age.
+# 3. Run verify-completion.sh with a timeout (verify_timeout_s, default 300), at the changed scope:
+#    QUORUM_CHECK_SCOPE=changed and QUORUM_CHECK_BASE=<the task's base_sha> in its environment, so a script that reads
+#    them runs only the checks the task's changes reach (full scope, with QUORUM_CHECK_BASE empty, when the task has
+#    no base_sha). After a pass whose key is the same before and after the run, write the key to the stamp
+#    atomically; otherwise, and on any failure, delete it. bin/quorum-checks writes the same stamp after its own pass.
 # 4. On failure, count it in stop_blocks and exit 2 with the failing output, so Claude keeps working.
 # 5. Loop guard: on the 3rd failure in a row, let the stop through, save the status in escalated_from, set
 #    ESCALATED, and warn the user. A broken environment can't trap a session.
@@ -107,34 +111,17 @@ passed() {
   exit 0
 }
 
+# The checks run at the changed scope, against the task's base commit: a script that reads QUORUM_CHECK_SCOPE runs
+# only what the task's changes reach, and one that doesn't runs everything. With no base_sha the scope is full.
+check_scope changed "$(state get base_sha 2>/dev/null || true)"
 before=$(verify_key 2>/dev/null) || before=""
 if [ -n "$before" ] && [ -f "$STAMP" ] && [ "$(head -n 1 "$STAMP" 2>/dev/null)" = "$before" ]; then passed; fi
 
-# Run the checks in the background with a watchdog (macOS has no `timeout` command).
-bash "$VERIFY" >"$out" 2>&1 &
-pid=$!
-# The watchdog's output goes nowhere, so its sleep can't hold the hook's stdout open after the checks finish.
-(
-  trap 'kill "$nap" 2>/dev/null; exit 0' TERM
-  sleep "$timeout_s" & nap=$!
-  wait "$nap"
-  if kill -0 "$pid" 2>/dev/null; then : >"$marker"; pkill -TERM -P "$pid" 2>/dev/null; kill -TERM "$pid" 2>/dev/null; fi
-) >/dev/null 2>&1 &
-watchdog=$!
-wait "$pid"; rc=$?
-kill "$watchdog" 2>/dev/null; wait "$watchdog" 2>/dev/null
+verify_run "$out"; rc=$?
 
-if [ "$rc" -eq 0 ] && [ ! -e "$marker" ]; then
-  after=""; [ -z "$before" ] || after=$(verify_key 2>/dev/null) || after=""
+if [ "$rc" -eq 0 ]; then
   # Stamp-write errors are ignored: the next stop just runs the checks again.
-  if [ -n "$before" ] && [ "$before" = "$after" ]; then
-    tmp=$(mktemp "$STAMP.XXXXXX" 2>/dev/null) || tmp=""
-    if [ -z "$tmp" ] || ! { printf '%s\n' "$after" >"$tmp" && mv -f "$tmp" "$STAMP"; } 2>/dev/null; then
-      rm -f "$tmp" "$STAMP" 2>/dev/null
-    fi
-  else
-    rm -f "$STAMP" 2>/dev/null
-  fi
+  verify_stamp "$STAMP" "$before"
   passed
 fi
 

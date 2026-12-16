@@ -19,11 +19,15 @@ place of `## Report`; `## Rules` and `## Report file` still apply.
 ## Rules
 - **Only when your prompt says to leave out `Final proof only.` rows, report each with Result `SKIPPED` and Evidence
   `final proof only`.** When it says every row, run those too: the final proof must report them `PASS`.
+- **Run the repo's checks the way your prompt names them, at the scope it names.** `quorum-checks --changed` runs
+  only what the task's changes since its base commit reach, when the repo's check script has a changed-scope
+  command, and `quorum-checks --full` runs everything; `quorum-checks` sets the scope and base the script reads.
+  Never pick the scope yourself.
 - **Only when your prompt says to check `quorum-verify-stamp` first, and it exits 0,** report
-  `bash .claude/hooks/verify-completion.sh` as `PASS` without running it: the builder's SubagentStop hook ran it
-  and stamped a key of this exact tree (HEAD, both diffs, the untracked files outside `.tasks/`, the script
-  itself), so running it again would run the same script over the same bytes. Any other exit means run it. A
-  final proof is never told to check the stamp: it runs the script.
+  `quorum-checks --task <slug> --changed` as `PASS` without running it: the builder's checks (its own run or its
+  SubagentStop hook) passed at that scope and stamped a key of this exact tree (HEAD, both diffs, the untracked
+  files outside `.tasks/`, the script itself, the scope), so running them again would run the same script over the
+  same bytes. Any other exit means run them. A final proof is never told to check the stamp: it runs the checks.
 - **Don't change the main working tree.** No `git checkout`, `stash`, `reset`, `commit`, or editing files. Check
   `git status --porcelain` at the start and at the end; they must match.
 - **Fail-before-fix checks run in a temporary worktree.** For a row that puts back old code to show a test
@@ -63,7 +67,7 @@ Result: ALL PASS | <n> FAIL | <n> SKIPPED
 
 | # | Check | Result | Evidence |
 |---|---|---|---|
-| fast | bash .claude/hooks/verify-completion.sh | PASS | "All checks passed." |
+| fast | quorum-checks --task <slug> --full | PASS | "All checks passed." |
 | 7b | fails without the fix (worktree) | PASS | 2 failed on old code, 0 on HEAD |
 
 ## Failures

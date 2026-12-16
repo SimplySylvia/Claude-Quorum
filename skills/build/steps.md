@@ -212,10 +212,10 @@ on whatever it prints, and nothing is asked. With no line printed, say nothing a
 
 Then start `quorum:prover`:
 
-> Task `<slug>`. Run `quorum-verify-stamp --task <slug> current` first. If it exits 0, the builder's own stop check
-> has already run `.claude/hooks/verify-completion.sh` on exactly this tree, so don't run it again: report it with
-> Result `PASS` and Evidence `verify-completion.sh passed on this tree; quorum-verify-stamp current`. If it exits
-> non-zero, run `bash .claude/hooks/verify-completion.sh` and report what it does. Either way, run
+> Task `<slug>`. Run `quorum-verify-stamp --task <slug> current` first. If it exits 0, the builder's checks have
+> already passed at the changed scope on exactly this tree, so don't run them again: report
+> `quorum-checks --task <slug> --changed` with Result `PASS` and Evidence `passed on this tree; quorum-verify-stamp
+> current`. If it exits non-zero, run `quorum-checks --task <slug> --changed` and report what it does. Either way, run
 > every row in `.tasks/<slug>/eval.md` except those whose Passes when starts with `Final proof only.`: the final
 > proof runs those, so report each with Result `SKIPPED` and Evidence `final proof only`. Read `CLAUDE.md` first.
 > Apply the shared writing rule, `<plugin root>/skills/pipeline-laws/writing.md`.

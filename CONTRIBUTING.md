@@ -12,7 +12,7 @@ assets/src/run-bats.sh -r tests/              # bats in parallel when GNU parall
 assets/src/run-bats.sh --per-file tests/      # each file as its own bats, CPU-count at a time; no GNU parallel needed
 assets/src/run-bats.sh --changed              # only the test files your change can affect (see below)
 assets/src/bats-linux.sh --per-file tests/    # the same, in a Linux container; on Windows run-bats.sh does this itself
-shellcheck hooks/*.sh bin/* libexec/* evals/run.sh evals/_fixture/make.sh evals/*/scaffold.sh assets/src/*.sh
+shellcheck hooks/*.sh bin/* libexec/* evals/run.sh evals/changed.sh evals/_fixture/make.sh evals/*/scaffold.sh assets/src/*.sh
 assets/src/validate-strict.sh .               # claude plugin validate --strict; warnings fail but the bin/ one
 claude plugin test .                          # the dashboard's tests in tests/dashboard/, against the engine
 ```
@@ -257,6 +257,13 @@ Edit a stage's behavior in `steps.md`. If a step needs a new setting, add it to 
   print what an awk, sed or tr pipeline printed, but in bash alone for a command with no heredoc or backslash, as
   most are: they run on every Bash call.
 - `hooks/task-context.sh` resolves the task once per run. The guards and `stop-verify.sh` source it.
+- **The check scope.** `hooks/verify-key.sh` holds what `stop-verify.sh`, `bin/quorum-checks` and
+  `bin/quorum-verify-stamp` share: the stamp's key, which ends with the scope and its base commit; `check_scope`,
+  which falls back to the full scope without a base; `verify_run`, which runs the check script with
+  `QUORUM_CHECK_SCOPE` and `QUORUM_CHECK_BASE` under the timeout; and `verify_stamp`, which writes the stamp after a
+  pass on an unchanged tree. `libexec/verify-target.sh` finds the task, its check script and its stamp for the two
+  `bin/` helpers, the way the Stop hook does. This repo's own `.claude/hooks/verify-completion.sh` adds
+  `run-bats.sh --changed` at the changed scope; CI runs the whole bats suite.
 - **One PreToolUse hook.** `hooks/pretool-guards.sh` is the only PreToolUse entry in `hooks.json`, on every tool a
   guard watches. It reads the input once, with one jq (`hooks/hook-input.sh`), and runs each guard whose tools take
   the call, in a subshell so their own variable names stay apart: `block-source-read.sh`, then `protect-checks.sh`,
@@ -342,7 +349,19 @@ each run's workspace and bootstraps for Quorum.
 ```bash
 evals/run.sh                                   # the whole suite
 evals/run.sh --case prover-catches-hollow-test # one case; any other `claude plugin eval` option works too
+evals/run.sh --changed                         # only the cases your branch's changes can reach
+evals/run.sh --changed --list                  # name them, and run nothing
 ```
+
+**Only what changed.** `--changed` asks `evals/changed.sh` which cases a change reaches: the files changed since the
+merge-base with `origin/main` (or `main`; `--base REF` names another), committed or not. Each case reaches the agents
+and skills its own files start (`quorum:NAME`, `/quorum:NAME`, a stage's `skills/NAME/steps.md`), and theirs in
+turn, plus the files they name by path and the `bin/` helpers they name. A change to `hooks/`, `libexec/`,
+`.claude-plugin/` or `evals/_fixture/` reaches every case; a change to a guide, a test or the dashboard reaches none.
+It errs toward running a case: a skill that suggests `/quorum:run` reaches every stage. The selected cases are
+copied into `evals-changed/` (gitignored, removed after the run) and run as one suite, with the report under
+`evals/results/changed-<time>/`. Run `--changed` while you work on an agent or a skill, and the whole suite before a
+release.
 
 **Baselines.** A `baseline-*` case measures what Quorum changes, not one agent: its prompt is what a user would type,
 names no Quorum agent or command, and its graders score the outcome in both arms (`arm: both`). Run it with and
@@ -358,7 +377,7 @@ Quorum's commands are user-only, so a baseline prompt reaches only what fires un
 Every run makes real model calls on your Claude account, so CI doesn't run them. A run stops with partial results
 once it has spent $30; set `QUORUM_EVAL_MAX_COST` to change that (for example `QUORUM_EVAL_MAX_COST=10 evals/run.sh
 --case 'review-*'`). The ceiling is checked before each case starts, so a run can end slightly over it. Run them after any change to a
-skill's instructions or an agent's prompt.
+skill's instructions or an agent's prompt: `--changed` while you work, the whole suite before a release.
 
 **macOS note.** Claude Code's sandbox can't stat Homebrew's files, so PATH lookups fall back to Apple's
 `/usr/bin/git` launcher, which the sandbox can't run either. Every agent that uses git handles this: it calls git by
@@ -379,10 +398,11 @@ Every diagram in the README and `guides/` is an SVG drawn by `assets/src/diagram
 cheese and stages animations, the model groups whose badges the agent map carries (`MODEL_CARDS`), the agent map
 (with the `/quorum:review`, `/quorum:research`, and `/quorum:map` bands, and each agent's model badge),
 the review loop, the risk-tier cards, where `/quorum:run` stops, the map flow from a problem to merged code, and
-the two workflow walkthroughs (a feature and a bug fix: what you type, and what runs), and the test-speed chart in
-Tests above (its measured times are `SPEED`).
+the two workflow walkthroughs (a feature and a bug fix: what you type, and what runs), the test-speed chart in
+Tests above (its measured times are `SPEED`), and which runs of a task's checks are changed-only or full (`SCOPE`).
 After changing the layers or stages, which agents a command starts or which model group an agent is in, how a review round works, what a tier gets,
-where `run` stops to ask, the steps of a map, or what a workflow runs (`FEATURE_STEPS`, `BUG_STEPS`), update the
+where `run` stops to ask, the steps of a map, what a workflow runs (`FEATURE_STEPS`, `BUG_STEPS`), or which runs of
+the checks run only what changed (`SCOPE`), update the
 lists in that script and run it:
 
 ```bash
