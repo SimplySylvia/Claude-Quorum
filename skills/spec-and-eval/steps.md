@@ -524,9 +524,11 @@ is one of the three forms `quorum-ticket gh` reads: an issue number (in the curr
    - First read `risk` and each of the six carried keys, `reviewer_model`, `standard_model`, `helper_model`, `map`,
      `map_task` and `bug`, with `quorum-state --task <slug> get <key>`, and find the first free `<n>`: the lowest with no
      `.tasks/<slug>/state.halted-<n>.md`.
-   - With that `<n>`, move each of `proof-build.md`, `proof-final.md`, `simplify.md` and `plan.md` in
+   - With that `<n>`, move each of `proof-build.md`, `proof-final.md`, `simplify.md`, `plan.md` and `notes.md` in
      `.tasks/<slug>/` that exists to `<name>.halted-<n>.md` (for example `plan.halted-<n>.md`), and the folder
-     `spec-review/` to `spec-review.halted-<n>/`. A cut here leaves `state.md` at `HALTED`, so `--redesign` runs
+     `spec-review/` to `spec-review.halted-<n>/`. The notes were written against the halted design, and their
+     `round` headings count the rounds that `init` below resets, so the new design starts with no notes; the
+     post-mortem already quotes the note that halted the task. A cut here leaves `state.md` at `HALTED`, so `--redesign` runs
      again from step 1 and finds the same `<n>`.
    - Then run one Bash call joined with `&&`: `mv .tasks/<slug>/state.md .tasks/<slug>/state.halted-<n>.md`,
      `quorum-state --task <slug> init <RISK> SPECCING` (this starts with a fresh round count, round SHAs, plan
