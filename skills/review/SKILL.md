@@ -100,8 +100,9 @@ builder runs on the session's model.
 `${CLAUDE_PLUGIN_ROOT}/skills/init-pipeline/templates/REVIEW.md`, sections 1, 2, and 5 (its sections 3 and 4 are
 placeholders for `/quorum:init-pipeline` to fill in). Call this `<RULES>` below.
 
-1. **Start the reviewers in one message, in parallel** — the code reviewers with `reviewer_model`, the docs
-   auditor with `standard_model` (they must not see each other or you). Changed files from `git diff --name-only <range>`:
+1. **Start the reviewers in one message, in parallel** — the code reviewers and the security reviewer with
+   `reviewer_model`, the docs and accessibility auditors with `standard_model`, unless `model_overrides` names
+   the agent (they must not see each other or you). Changed files from `git diff --name-only <range>`:
 
    | Reviewer | Persona or mode | When | Saved as |
    |---|---|---|---|
