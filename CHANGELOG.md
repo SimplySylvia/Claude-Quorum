@@ -4,6 +4,67 @@ All notable changes to this plugin. Versions match `version` in `.claude-plugin/
 installed copy, run `claude plugin marketplace update quorum`, then `claude plugin update quorum@quorum`, and restart
 Claude Code.
 
+## 0.20.0 (2026-12-16)
+
+Builds and review fixes now run only the tests your changes reach, the builder gets a model of its own, and every
+tool call runs its guards in one faster hook. No action needed.
+
+### Added
+
+- **Checks run only on what a task changed, until the final proof.** The builder, the Stop hook, the build proof and
+  each review round's fixes now run your check script at the changed scope, against the task's base commit; the final
+  proof still runs everything. A script whose test command can select tests by what changed runs only those; any
+  other script runs everything, as before. See [A task, stage by stage](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.20.0/guides/how-it-works.md#a-task-stage-by-stage).
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://github.com/SimplySylvia/Claude-Quorum/raw/v0.20.0/assets/check-scope-dark.svg">
+    <img src="https://github.com/SimplySylvia/Claude-Quorum/raw/v0.20.0/assets/check-scope-light.svg" alt="Which runs of a task's checks run only what its changes reach, and which run everything. The builder while it works, the Stop hook when the builder or the session finishes (skipped when the tree already passed), the build proof (which reports the builder's pass without running it again) and each review round's fixes run only the tests the changes since the task's base commit reach, when the check script has a changed-scope command, and every other check in full. The final proof runs everything, unless final_checks is ci: then only what changed, and the pull request waits on CI. A local merge runs the whole script on the default branch, whatever the setting." width="880">
+  </picture>
+</p>
+- **`/quorum:init-pipeline` offers a changed-only test command.** It finds one for nx (`nx affected --base`), and
+  for a test script that is one `vitest` (`--changed`) or `jest` (`--changedSince`) call; run it again on a set-up
+  repo to add one. `quorum-render-verify --changed NAME=CMD` writes it into the check script by hand. See
+  [/quorum:init-pipeline](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.20.0/guides/reference.md#quoruminit-pipeline).
+- **`final_checks` chooses what the final proof runs.** `full`, the default, keeps one whole run before human review.
+  `ci` runs only what changed there too, and the PR description leaves the whole suite to CI as an unchecked item:
+  choose it only when CI runs the whole suite on every pull request and blocks the merge. A local merge always runs
+  the whole script afterwards. See [Known limits](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.20.0/guides/guardrails.md#known-limits).
+- **`quorum-checks --changed | --full` runs a task's checks at a scope.** The builder uses it, and a pass stamps the
+  tree, so its stop right after its own passing run no longer runs the same checks again.
+  `quorum-verify-stamp --full` asks whether a full run passed. See [Helpers](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.20.0/guides/reference.md#helpers).
+- **A worker model for the builder.** `worker_model` is a fourth model group, holding only the builder, which writes
+  the code an approved plan or a review's findings describe. The first task in a repo asks for it once and remembers
+  it; with `--yes` and nothing chosen, the builder stays on your session's model. `/quorum:build` takes `--models`.
+  See [Models](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.20.0/guides/how-it-works.md#models).
+
+### Changed
+
+- **From the second review round on, the builder's fixes run on your session's model,** whatever `worker_model`
+  says: the worker model has had its try at that code. A `model_overrides` pair naming `builder` still beats both,
+  and an empty `mechanical_model` now means the worker model. See [Models](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.20.0/guides/how-it-works.md#models).
+- **The dashboard's Spend line names the worker choice.** The builder is left out of the model mismatch warning,
+  since its later fixes run on your session's model by design. See [Choosing models](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.20.0/guides/reference.md#choosing-models).
+- **The builder and the prover start with only the tools they use.** They used to load every tool in your setup,
+  MCP servers and connectors included: about 56K and 52K tokens of starting context, against 8K to 11K for the
+  reviewers. The builder no longer sees your MCP tools or web search; the prover still never edits.
+- **Faster tool calls: one PreToolUse hook runs every guard.** It reads each call once, and a Bash call now starts
+  14 programs instead of 63 and takes 74 ms instead of 205 ms on Linux, with a larger saving under Git Bash on
+  Windows. What each guard blocks is unchanged; when one call breaks two guards' rules, you see the first refusal.
+  See [When the hooks run](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.20.0/guides/guardrails.md#when-the-hooks-run).
+- **One git process fewer per active-task lookup.** `quorum-active-task` reads the branch from the worktree's `HEAD`
+  file and asks git only when it can't tell, and `quorum-state fields KEY...` reads several keys in one call. See
+  [Helpers](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.20.0/guides/reference.md#helpers).
+
+### Fixed
+
+- **`/quorum:review` starts the accessibility auditor and the security reviewer on their own model choice.** They
+  could run on your session's model instead; they now run on the second-opinion and the deciding model, as in a
+  task's review. See [Choosing models](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.20.0/guides/reference.md#choosing-models).
+- **The secret guard finds a quoted password under mawk.** Where `awk` is mawk 1.3.4 (Ubuntu 24.04's default), a
+  quoted value assigned to a name like `DB_PASSWORD` or `api_key` went into a commit unflagged. See
+  [Known limits](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.20.0/guides/guardrails.md#known-limits).
+
 ## 0.19.0 (2026-12-15)
 
 A code review reads less and starts fewer reviewers, a third model group runs the second-opinion agents on a model
