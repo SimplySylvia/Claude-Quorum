@@ -92,6 +92,11 @@ test('cleanDiff reads hunk bodies by their counts and drops every other line', (
       out: '@@ -1 +1 @@\n-a\n\\ No newline at end of file\n+b\n\\ No newline at end of file\n',
       want: { hunks: [{ header: '@@ -1 +1 @@', lines: ['-a', '\\ No newline at end of file', '+b', '\\ No newline at end of file'] }], isBinary: false },
     },
+    {
+      name: 'a long body line is cut at 120 characters after its controls go and its tabs expand',
+      out: `@@ -0,0 +1,2 @@\n+${'\u0007'.repeat(1_000)}tail\n+\t${'\u0007'.repeat(600)}${'z'.repeat(300)}\n`,
+      want: { hunks: [{ header: '@@ -0,0 +1,2 @@', lines: ['+tail', `+${' '.repeat(8)}${'z'.repeat(110)}…`] }], isBinary: false },
+    },
     { name: 'empty output', out: '', want: { hunks: [], isBinary: false } },
   ]
   for (const row of rows) expect({ name: row.name, got: cleanDiff(row.out) }).toEqual({ name: row.name, got: row.want })
@@ -137,12 +142,12 @@ function randomHunk(rand: () => number, start: number): Hunk {
 test("cutDiff keeps whole hunks and rewrites a cut first hunk's header", () => {
   // eval.md row 10's sizes: 6, 8 and 9 lines draw the first two; 50 hunks of 12 at 400 draw 33; 12 lines draw whole.
   const three = [contextHunk(1, 6), contextHunk(20, 8), contextHunk(40, 9)]
-  expect(cutDiff(three, 20)).toEqual({ lines: [three[0], three[1]].flatMap(h => [h!.header, ...h!.lines]), isCut: true, isCharCut: false, shown: 14, total: 23 })
+  expect(cutDiff(three, 20)).toEqual({ lines: [three[0], three[1]].flatMap(h => [h!.header, ...h!.lines]), isCut: true, shown: 14, total: 23 })
   const fifty = Array.from({ length: 50 }, (_, i) => contextHunk(1 + i * 20, 12))
-  expect({ ...cutDiff(fifty, 400), lines: [] }).toEqual({ lines: [], isCut: true, isCharCut: false, shown: 396, total: 600 })
+  expect({ ...cutDiff(fifty, 400), lines: [] }).toEqual({ lines: [], isCut: true, shown: 396, total: 600 })
   const twelve = [contextHunk(1, 12)]
-  expect(cutDiff(twelve, 20)).toEqual({ lines: [twelve[0]!.header, ...twelve[0]!.lines], isCut: false, isCharCut: false, shown: 12, total: 12 })
-  expect(cutDiff([], 20)).toEqual({ lines: [], isCut: false, isCharCut: false, shown: 0, total: 0 })
+  expect(cutDiff(twelve, 20)).toEqual({ lines: [twelve[0]!.header, ...twelve[0]!.lines], isCut: false, shown: 12, total: 12 })
+  expect(cutDiff([], 20)).toEqual({ lines: [], isCut: false, shown: 0, total: 0 })
 
   const rand = seeded(20261214)
   let cutFirst = 0
@@ -166,33 +171,4 @@ test("cutDiff keeps whole hunks and rewrites a cut first hunk's header", () => {
     }
   }
   expect(cutFirst).toBeGreaterThan(0)
-})
-
-test("cutDiff keeps the drawn source within Code's 100000 characters", () => {
-  // Code draws 100000 characters of source in all, and a diff cut mid-hunk doesn't parse: a minified file's one long
-  // changed line is cut at its end, the hunk's header written out from what is kept.
-  const long = [hunkOf('@@ -1 +1 @@', [`-${'a'.repeat(300_000)}`, `+${'b'.repeat(300_000)}`])]
-  for (const limit of [20, 400]) {
-    const got = cutDiff(long, limit)
-    const source = got.lines.join('\n')
-    expect(source.length).toBeLessThanOrEqual(100_000)
-    expect({ isCut: got.isCut, isCharCut: got.isCharCut }).toEqual({ isCut: true, isCharCut: true })
-    expect(got.lines[0]).toBe(`@@ -1,1 +1,${got.lines.length - 2} @@`)
-    expect(got.lines[1]?.startsWith('-aaa')).toBe(true)
-    expect(got.lines.slice(1).every(l => l[0] === '-' || l[0] === '+')).toBe(true)
-  }
-  // Whole hunks stop where the next would pass the limit: two hunks of 60000 characters draw the first alone.
-  const two = [hunkOf('@@ -1,1 +1,1 @@', [`+${'x'.repeat(60_000)}`]), hunkOf('@@ -9,1 +9,1 @@', [`+${'y'.repeat(60_000)}`])]
-  expect(cutDiff(two, 400)).toEqual({ lines: [two[0]!.header, ...two[0]!.lines], isCut: true, isCharCut: true, shown: 2, total: 4 })
-  // A cut never splits a character in two.
-  const wide = cutDiff([hunkOf('@@ -1,1 +1,1 @@', [`+${'😀'.repeat(60_000)}`])], 20)
-  expect(wide.lines.join('\n').length).toBeLessThanOrEqual(100_000)
-  expect(/[\uD800-\uDBFF]$/.test(wide.lines[1] ?? '')).toBe(false)
-  // The room left shrinks with each kept line: of three 40000-character lines, two are kept whole and the third cut.
-  const forty = (c: string) => `+${c.repeat(40_000)}`
-  const three = cutDiff([hunkOf('@@ -1,0 +1,3 @@', [forty('p'), forty('q'), forty('r')])], 20)
-  expect(three.lines.join('\n').length).toBeLessThanOrEqual(100_000)
-  expect(three.lines.slice(0, 3)).toEqual(['@@ -1,0 +1,3 @@', forty('p'), forty('q')])
-  expect(three.lines[3]?.startsWith('+rrr')).toBe(true)
-  expect(three.lines[3]!.length).toBeLessThan(40_001)
 })

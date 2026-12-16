@@ -1,7 +1,7 @@
 // The Files tab diff's pure parts: the check a path from files.tsv passes before git sees it, git's argv forms for a
 // file's diff (`--` always before the first path), the reader that keeps only hunk bodies from git's output, each
-// line cleaned of tabs and control characters, the cut at hunk edges, and the lines a failed run reads. No `$` here,
-// so tests can call it directly.
+// line cleaned of tabs and control characters and cut to LINE_MAX characters, the cut at hunk edges, and the lines a
+// failed run reads. No `$` here, so tests can call it directly.
 
 import type { ChangedFile } from '../../types'
 import { stripControls } from './plan-md.js'
@@ -13,15 +13,9 @@ export type CleanDiff = { hunks: Hunk[]; isBinary: boolean }
 type DiffRow = Pick<ChangedFile, 'letter' | 'path' | 'oldPath'>
 
 export const DIFF_TIMEOUT_MS = 10_000, REFRESH_MAX_MS = 1_000, FIRST_LINES = 20, ALL_LINES = 400, CACHE_MAX = 20
-// Code draws at most this many characters of one source; a cut first hunk's rewritten header gets HEADER_ROOM of them.
-export const CODE_MAX_CHARS = 100_000
-// The engine draws CODE_MAX_CHARS of a pane's text in all, Code's sources and every other Text together. PANE_ROOM:
-// what the Files pane's open diffs leave for its own text besides the tree rows (its header, key, filter line, and
-// each diff's status, Show all and too-long lines).
-export const PANE_ROOM = 5_000
-// The too-long note of a diff cut at the characters the pane leaves it rather than at its lines.
-export const CHAR_CUT_TEXT = 'diff too long: cut to fit the pane'
-const HEADER_ROOM = 64
+// The longest drawn diff line, in characters (UTF-16 units): 400 lines of it and their newlines are 48 399, within the
+// 100 000 the engine draws of a pane.
+export const LINE_MAX = 120
 export const GIT_ENV = { GIT_OPTIONAL_LOCKS: '0', GIT_LITERAL_PATHSPECS: '1' }
 const DIFF = ['git', 'diff', '--no-ext-diff', '--no-textconv', '--no-color']
 
@@ -86,9 +80,22 @@ function cutChars(text: string, n: number): string {
   return out
 }
 
+// A drawn diff line: its first LINE_MAX - 1 characters, never half a pair, then `…`, once it passes LINE_MAX.
+export const cutLine = (line: string) => (line.length > LINE_MAX ? `${cutChars(line, LINE_MAX - 1)}…` : line)
+
 const cleanLine = (raw: string) => stripControls(expandTabs(raw))
-// A body line's columns count from the one after its first character.
-const cleanBody = (raw: string) => (raw === '' ? ' ' : raw[0] + cleanLine(raw.slice(1)))
+
+// `head` then `rest` cleaned, cut to LINE_MAX. Only a part of `rest` is cleaned, growing until it passes the cut by 2
+// characters or is all of it: a tab's width and a control's removal hang on what comes before them, never after, so the
+// kept characters are the same, and a 4 MiB line costs no more than its cut.
+function cleanCut(head: string, rest: string): string {
+  for (let n = 4 * LINE_MAX; ; n *= 4) {
+    const line = head + cleanLine(rest.slice(0, n))
+    if (n >= rest.length || line.length >= LINE_MAX + 2) return cutLine(line)
+  }
+}
+// A body line's columns count from the one after its first character, which the cut keeps.
+const cleanBody = (raw: string) => (raw === '' ? ' ' : cleanCut(raw[0]!, raw.slice(1)))
 
 const HUNK = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/
 const oldSide = (line: string) => line[0] === ' ' || line[0] === '-'
@@ -104,7 +111,8 @@ function withCounts(header: string, lines: string[]): string {
 // git's output with only its hunks kept, each read by its counts. Outside a body, a `@@` line opens a hunk and a
 // `Binary files … differ` line marks a binary file; every other line is dropped. Inside a body, the raw first
 // character decides; an empty line with room on both sides is a blank context line. A hunk that ends early (another
-// first character, or the output's end) gets its header from its kept lines, and one with none kept is dropped.
+// first character, or the output's end) gets its header from its kept lines, and one with none kept is dropped. Each
+// kept line, its `@@` line too, is cut to LINE_MAX once read; the cut changes no count and no first character.
 export function cleanDiff(stdout: string): CleanDiff {
   const rows = stdout.split('\n')
   if (rows[rows.length - 1] === '') rows.pop()
@@ -149,7 +157,7 @@ export function cleanDiff(stdout: string): CleanDiff {
     const line = cleanLine(raw)
     const m = HUNK.exec(line)
     if (m) {
-      hunk = { header: line, lines: [] }
+      hunk = { header: cutLine(line), lines: [] }
       oldLeft = m[2] === undefined ? 1 : Number(m[2])
       newLeft = m[4] === undefined ? 1 : Number(m[4])
     } else if (/^Binary files .* differ$/.test(line)) {
@@ -162,42 +170,24 @@ export function cleanDiff(stdout: string): CleanDiff {
 }
 
 // The first view of a diff: whole hunks (a hunk counts as its `@@` line plus its body) while the total stays at most
-// `limit` lines and its source (the lines joined with `\n`) at most `maxChars`, Code's limit for one drawing; and
-// always the first. A first hunk over either keeps the body lines that fit both, the first that doesn't fit cut at its
-// end to the room left, and its header is written out from them. `total` is the size of every hunk. `isCharCut`: the
-// characters, not the lines, left something out, so a longer `limit` draws no more.
-export function cutDiff(hunks: Hunk[], limit: number, maxChars = CODE_MAX_CHARS): { lines: string[]; isCut: boolean; isCharCut: boolean; shown: number; total: number } {
+// `limit` lines, and always the first. A first hunk over `limit` keeps its first `limit - 1` body lines, and its header
+// is written out from them. `total` is the size of every hunk.
+export function cutDiff(hunks: Hunk[], limit: number): { lines: string[]; isCut: boolean; shown: number; total: number } {
   const size = (h: Hunk) => 1 + h.lines.length
-  const chars = (h: Hunk) => h.lines.reduce((n, l) => n + 1 + l.length, h.header.length)
   const total = hunks.reduce((n, h) => n + size(h), 0)
   const first = hunks[0]
-  if (first && (size(first) > limit || chars(first) > maxChars)) {
-    const body: string[] = []
-    let room = maxChars - HEADER_ROOM
-    let isCharCut = false
-    for (const l of first.lines.slice(0, Math.max(0, limit - 1))) {
-      if (1 + l.length <= room) {
-        body.push(l)
-        room -= 1 + l.length
-        continue
-      }
-      if (room >= 2) body.push(cutChars(l, room - 1))
-      isCharCut = true
-      break
-    }
+  if (first && size(first) > limit) {
+    const body = first.lines.slice(0, Math.max(0, limit - 1))
     const lines = [withCounts(first.header, body), ...body]
-    return { lines, isCut: true, isCharCut, shown: lines.length, total }
+    return { lines, isCut: true, shown: lines.length, total }
   }
   const lines: string[] = []
-  let used = 0
   let k = 0
-  while (k < hunks.length && lines.length + size(hunks[k]!) <= limit && used + (lines.length > 0 ? 1 : 0) + chars(hunks[k]!) <= maxChars) {
-    used += (lines.length > 0 ? 1 : 0) + chars(hunks[k]!)
+  while (k < hunks.length && lines.length + size(hunks[k]!) <= limit) {
     lines.push(hunks[k]!.header, ...hunks[k]!.lines)
     k++
   }
-  const isCharCut = k < hunks.length && lines.length + size(hunks[k]!) <= limit
-  return { lines, isCut: k < hunks.length, isCharCut, shown: lines.length, total }
+  return { lines, isCut: k < hunks.length, shown: lines.length, total }
 }
 
 // A run that resolved with a failing exit: its first stderr line that isn't blank once cleaned, or its exit code.

@@ -30,7 +30,7 @@ import {
 import type { RailFiles } from './task'
 import { SHOW_EMPTY, SHOW_FILTERS, awaitingFrom, awaitingOf, cellWidth, changeHeader, cutAround, cutEnd, confidenceRow, footprint, glue, iconsOn, isBigTree, isEditShown, markText, markWords, roundKept, runEnds, showDefault, showLines, showOf, slashes, stepFindings, stepRows, trackFindings, treeHeader, treeRows, wrap } from './tree'
 import type { StepLine, TreeChange, TreeEdit, TreePart, TreeRow } from './tree'
-import { ALL_LINES, CACHE_MAX, CHAR_CUT_TEXT, CODE_MAX_CHARS, PANE_ROOM, DIFF_TIMEOUT_MS, FIRST_LINES, GIT_ENV, REFRESH_MAX_MS, cleanDiff, cutDiff, diffArgv, failedText, ignoreArgv, pathsOk, rejectedText, untrackedArgv } from './diff'
+import { ALL_LINES, CACHE_MAX, DIFF_TIMEOUT_MS, FIRST_LINES, GIT_ENV, REFRESH_MAX_MS, cleanDiff, cutDiff, diffArgv, failedText, ignoreArgv, pathsOk, rejectedText, untrackedArgv } from './diff'
 import type { CleanDiff } from './diff'
 import { isClosed, isFrontier, isHandoffOf, isMapSlug, isSessionId, joinGists, mapPhase, mapStepper, mapWaits, mergedCount, nextStates, nowTicket, parseMapMd, parseTaskStates, parseTasksMd, parseTicket, readyTasks, statesOf, taskDots, taskRow, taskState, ticketOrder, ticketRow, ticketSummary, wrapWhole } from './map'
 import { BUTTON_FRAME, endedText, fitRun, gateNow, parseRunMarker, runCardRows, runForms, runToast, runView, stoppedAt, stoppedText, stripControls, waitingText, withSlug } from './run'
@@ -114,8 +114,8 @@ let mapRun = { inFlight: '', queued: '' }
 // later press replaces it), and the refreshes waiting after it, in turn. `outcomes`: each file's last result since the
 // load (a diff by its cache key, a failure's line, or an ignored path). `cache`: the cleaned diffs by cache key, the
 // least recently shown first, at most CACHE_MAX, each with how long its real run took. `stale`: the files whose cached
-// diff HEAD or the file has passed. `full`: the files drawn to ALL_LINES after a `Show all`. Memory only; a session
-// start replaces it, so a run from before only settles its own.
+// diff HEAD or the file has passed. `full`: the files drawn to ALL_LINES after a `Show all`, until their diff closes
+// or runs again. Memory only; a session start replaces it, so a run from before only settles its own.
 type DiffOutcome = { kind: 'diff'; cacheKey: string; tookMs: number } | { kind: 'failed'; text: string } | { kind: 'ignored' }
 type Cached = { diff: CleanDiff; tookMs: number }
 const newDiffRun = () => ({
@@ -881,6 +881,8 @@ async function runJob($: EngineInterface, k: string, run: typeof diffRun): Promi
   const cacheKey = await cacheKeyOf($, tree, await treeHead($, tree), base, f)
   const hit = run.cache.get(cacheKey)
   const outcome: DiffOutcome = hit ? { kind: 'diff', cacheKey, tookMs: hit.tookMs } : await runGit($, f, argv, tree, start, cacheKey, run)
+  // A diff that ran again, a refresh included, draws its first view: Show all is for the run it was pressed on.
+  if (!hit) run.full.delete(k)
   run.outcomes.set(k, outcome)
   if (outcome.kind === 'diff') run.stale.delete(k)
   if (run === diffRun && (await read($, diffsOpen)).includes(k)) redraw($)
@@ -2612,11 +2614,6 @@ export const register: Register = (on, options) => {
         if (isDiffRow(row)) void pressDiff($, keyOf(row), row.key, row.file).catch(() => undefined)
         else void update($, sections, all => ({ ...all, [row.key]: !row.isOpen }))
       }
-      // The engine draws 100000 characters of the pane's text in all, so the open diffs share what the tree leaves:
-      // each row counted at its width and its label, an open finding's lines at the width, and PANE_ROOM for the rest.
-      const openDiffs = rows.filter(r => isDiffRow(r) && opened.includes(keyOf(r))).length
-      const treeChars = rows.reduce((n, r) => n + r.label.length + width * (1 + (r.kind === 'finding' && r.isOpen ? r.more.length + 1 : 0)), PANE_ROOM)
-      const diffChars = Math.max(0, Math.floor((CODE_MAX_CHARS - treeChars) / Math.max(1, openDiffs)))
       // The file row whose diff block goes after row `i`: the file itself, or its last finding row; none mid-findings.
       const ownerAt = (i: number) => {
         if (!isDiffs || rows[i + 1]?.kind === 'finding') return null
@@ -2646,12 +2643,11 @@ export const register: Register = (on, options) => {
         run.cache.set(outcome.cacheKey, entry)
         if (entry.diff.hunks.length === 0) return out
         const isFull = run.full.has(k)
-        const cut = cutDiff(entry.diff.hunks, isFull ? ALL_LINES : FIRST_LINES, diffChars)
-        // Show all only when the 400-line view draws more; else a cut gets the too-long note, which names a cut at
-        // the pane's characters apart from one at 400 lines.
-        const all = isFull ? cut : cutDiff(entry.diff.hunks, ALL_LINES, diffChars)
-        const hasMore = all.shown > cut.shown
-        const long = !hasMore && all.isCut ? (all.isCharCut ? CHAR_CUT_TEXT : `diff too long: ${all.shown} of ${all.total} lines shown`) : ''
+        const cut = cutDiff(entry.diff.hunks, isFull ? ALL_LINES : FIRST_LINES)
+        // Lines are the only cut: Show all follows any cut of the first view, and the 400-line view, when it still
+        // cuts, gets the too-long note. Each line is already cut at LINE_MAX characters (cleanDiff).
+        const all = isFull ? cut : cutDiff(entry.diff.hunks, ALL_LINES)
+        const long = isFull && cut.isCut ? `diff too long: ${cut.shown} of ${cut.total} lines shown` : ''
         const showAll = () => {
           diffRun.full.add(k)
           redraw($)
@@ -2659,8 +2655,8 @@ export const register: Register = (on, options) => {
         }
         return [
           ...out,
-          <Box key={`${row.key}:diff`} width={width}><Code source={cut.lines.join('\n')} format="diff" path={row.file.path} /></Box>,
-          ...(hasMore ? [
+          <Box key={`${row.key}:diff`} width={width}><Code source={cut.lines.join('\n')} format="diff" path={row.file.path} wrap="truncate-end" /></Box>,
+          ...(!isFull && cut.isCut ? [
             <Box key={`${row.key}:show-all-line`} flexDirection="row">
               <Text>{' '.repeat(Math.min(row.indent, Math.max(0, width - 8)))}</Text>
               <Button key={`${row.key}:show-all`} plain hover={{ color: 'claude' }} label={`Show all, ${all.shown} lines of the diff`} onPress={showAll}>

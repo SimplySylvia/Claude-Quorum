@@ -4938,7 +4938,9 @@ test('git output is cleaned line by line before Code draws it', async ($, on) =>
 })
 
 test('a long diff is cut only at hunk edges, with Show all to 400', async ($, on) => {
-  const { git } = diffWorld(on, reviewRepo())
+  // The Review fixture, plus a file whose diff is one 900-line hunk and one whose hunks are 10 and 396 lines.
+  const files: Record<string, string> = { ...reviewRepo(), [LIST]: filesTsv([...REVIEW_TSV.trim().split('\n').slice(1), fileRow('M', '899', '0', 'src/big.ts'), fileRow('M', '404', '0', 'src/two.ts')]) }
+  const { git } = diffWorld(on, files)
   // One 30-line hunk: its body mixes context, removed and added lines, with a `\` line among them.
   const body = Array.from({ length: 29 }, (_, i) => (i === 10 ? '\\ No newline at end of file' : [' c', '-r', '+a'][i % 3]!))
   const counted = (lines: string[]) => `@@ -1,${lines.filter(l => l[0] === ' ' || l[0] === '-').length} +1,${lines.filter(l => l[0] === ' ' || l[0] === '+').length} @@`
@@ -4950,21 +4952,27 @@ test('a long diff is cut only at hunk edges, with Show all to 400', async ($, on
     'src/util.ts': fifty.join(''),
     'src/renamed.ts': hunkAt(1, 12),
     'docs/a.png': 'Binary files a and b differ\n',
+    'src/big.ts': hunkAt(1, 900),
+    'src/two.ts': hunkAt(1, 10) + hunkAt(100, 396),
   }
   git.answer = argv => (argv[1] === 'check-ignore' ? exited(1) : exited(0, out[argv.at(-1) ?? ''] ?? ''))
   await $.session.start(START)
   await pressShow($, 'all')
   const lines = (text: string) => text.trimEnd().split('\n')
-  for (const path of [...Object.keys(out), 'tests/new.test.ts']) await pressFiles($, `${TREE}${path}`)
+  // Each file is pressed, then read before the next press.
+  const open = async (path: string, at: FilesAt = filesOf(ON_TERMINAL)) => {
+    await pressFiles($, `${TREE}${path}`)
+    return diffOf($, path, at)
+  }
   // Hunks of 6, 8 and 9 lines: the first two, 14 lines, then Show all.
-  const e = await diffOf($, 'src/report/export.ts')
+  const e = await open('src/report/export.ts')
   expect(e.code).toEqual([lines(three[0]! + three[1]!).join('\n')])
   expect(e.showAll).toBe('Show all, 23 lines of the diff')
   // One 30-line hunk: its first 20 lines, its header written out from the kept lines.
   const kept = body.slice(0, 19)
-  expect((await diffOf($, 'src/report/stream.ts')).code).toEqual([[counted(kept), ...kept].join('\n')])
+  expect((await open('src/report/stream.ts')).code).toEqual([[counted(kept), ...kept].join('\n')])
   // 50 hunks of 12 lines: Show all draws 33 whole hunks, and says the rest is cut.
-  expect((await diffOf($, 'src/util.ts')).code[0]?.split('\n')).toHaveLength(12)
+  expect((await open('src/util.ts')).code[0]?.split('\n')).toHaveLength(12)
   await pressFiles($, `${TREE}src/util.ts:show-all`)
   // At 120 columns, so the note isn't cut.
   const u = await diffOf($, 'src/util.ts', filesAt(120))
@@ -4972,34 +4980,111 @@ test('a long diff is cut only at hunk edges, with Show all to 400', async ($, on
   expect(u.lines).toEqual(['diff too long: 396 of 600 lines shown'])
   expect(u.showAll).toBeUndefined()
   // A 12-line diff draws whole, with no Show all.
-  const r = await diffOf($, 'src/renamed.ts')
+  const r = await open('src/renamed.ts')
   expect(r).toMatchObject({ code: [lines(hunkAt(1, 12)).join('\n')], lines: [] })
   expect(r.showAll).toBeUndefined()
   // A binary file, and a diff with no hunk.
-  expect(await diffOf($, 'docs/a.png')).toMatchObject({ code: [], lines: ['binary file: no diff'] })
-  expect(await diffOf($, 'tests/new.test.ts')).toMatchObject({ code: [], lines: ['no changes against base'] })
+  expect(await open('docs/a.png')).toMatchObject({ code: [], lines: ['binary file: no diff'] })
+  expect(await open('tests/new.test.ts')).toMatchObject({ code: [], lines: ['no changes against base'] })
+
+  // One 900-line hunk: its first 20 lines, then after Show all its first 400, each under a header written out from
+  // the kept lines, the too-long note, and no Show all.
+  const bigBody = lines(hunkAt(1, 900)).slice(1)
+  const firstOf = (n: number) => [`@@ -1,${n - 1} +1,${n - 1} @@`, ...bigBody.slice(0, n - 1)].join('\n')
+  const b = await open('src/big.ts')
+  expect({ code: b.code, showAll: b.showAll }).toEqual({ code: [firstOf(20)], showAll: 'Show all, 400 lines of the diff' })
+  await pressFiles($, `${TREE}src/big.ts:show-all`)
+  const bAll = await diffOf($, 'src/big.ts', filesAt(120))
+  expect(bAll).toMatchObject({ code: [firstOf(400)], lines: ['diff too long: 400 of 900 lines shown'] })
+  expect(bAll.showAll).toBeUndefined()
+  // A close and a reopen clear Show all: 20 lines and the Button again.
+  await pressFiles($, `${TREE}src/big.ts`)
+  const reopened = await open('src/big.ts')
+  expect({ code: reopened.code, showAll: reopened.showAll }).toEqual({ code: [firstOf(20)], showAll: 'Show all, 400 lines of the diff' })
+  // So does a refresh run: Show all, then a HEAD move and a turn's end run big.ts's diff again.
+  await pressFiles($, `${TREE}src/big.ts:show-all`)
+  expect((await diffOf($, 'src/big.ts')).code).toEqual([firstOf(400)])
+  const runs = git.of('src/big.ts').length
+  files['.git/refs/heads/feat/export-csv'] = `${'9'.repeat(40)}\n`
+  await endTurn($)
+  // Every open diff's refresh runs in turn, one at a time.
+  for (let i = 0; i < 8; i++) await drain()
+  expect(git.of('src/big.ts').length).toBe(runs + 1)
+  const refreshed = await diffOf($, 'src/big.ts')
+  expect({ code: refreshed.code, showAll: refreshed.showAll }).toEqual({ code: [firstOf(20)], showAll: 'Show all, 400 lines of the diff' })
+
+  // Hunks of 10 and 396 lines: the first view draws the first hunk and Show all, though 400 lines draw no more; after
+  // it, the too-long note.
+  const twoFirst = lines(hunkAt(1, 10)).join('\n')
+  const t = await open('src/two.ts')
+  expect({ code: t.code, showAll: t.showAll }).toEqual({ code: [twoFirst], showAll: 'Show all, 10 lines of the diff' })
+  await pressFiles($, `${TREE}src/two.ts:show-all`)
+  const tAll = await diffOf($, 'src/two.ts', filesAt(120))
+  expect(tAll).toMatchObject({ code: [twoFirst], lines: ['diff too long: 10 of 406 lines shown'] })
+  expect(tAll.showAll).toBeUndefined()
 })
 
-test('diffs cut at the pane\'s 100000 characters say so, with no Show all, and leave the rows below them drawn', async ($, on) => {
-  const { git } = diffWorld(on, reviewRepo())
-  // A minified file's one 300000-character line, and two hunks of 60000 characters: either is cut by characters,
-  // and the 400-line view draws no more lines than the 20-line one.
-  const out: Record<string, string> = {
-    'src/report/export.ts': `@@ -0,0 +1 @@\n+${'m'.repeat(300_000)}\n`,
-    'src/report/stream.ts': `@@ -1,1 +1,1 @@\n+${'x'.repeat(60_000)}\n@@ -9,1 +9,1 @@\n+${'y'.repeat(60_000)}\n`,
+test('each drawn diff line is cut at 120 characters and Code ends rows at the pane edge', { timeoutMs: 60_000 }, async ($, on) => {
+  const paths = ['src/lines.ts', 'src/wide.ts', 'src/astral.ts', 'src/huge.ts']
+  const files: Record<string, string> = {
+    ...inRounds([], { status: 'BUILDING', extra: builtSteps(1) }), [PLAN]: planMd(1),
+    [LIST]: filesTsv(paths.map(p => fileRow('M', '1', '0', p))),
   }
-  git.answer = argv => (argv[1] === 'check-ignore' ? exited(1) : exited(0, out[argv.at(-1) ?? ''] ?? ''))
+  const { git } = diffWorld(on, files)
+  const smile = '\u{1F600}'
+  // One hunk: a 300000-character added line, a line of exactly 120, a context line of 300000 spaces, a CJK line,
+  // `+x` then astral characters (its 119th character a pair's first half), and a line of astral characters.
+  const one = ['@@ -1,1 +1,6 @@', `+${'a'.repeat(300_000)}`, `+${'b'.repeat(119)}`, ` ${' '.repeat(300_000)}`, `+${'漢'.repeat(300)}`, `+x${smile.repeat(1_000)}`, `+${smile.repeat(150_000)}`]
+  // 50 hunks of 12 lines, each body line 600 characters: of letters, and of astral characters.
+  const fifty = (fill: (i: number) => string) => Array.from({ length: 50 }, (_, h) => [`@@ -${1 + 20 * h},11 +${1 + 20 * h},11 @@`, ...Array.from({ length: 11 }, (_, i) => ` ${fill(i)}`)].join('\n')).join('\n')
+  const out: Record<string, string> = {
+    'src/lines.ts': one.join('\n'),
+    'src/wide.ts': fifty(i => String(i % 10).repeat(599)),
+    'src/astral.ts': fifty(() => `${smile.repeat(299)}y`),
+    // A first hunk of 30 lines of 300000 characters each.
+    'src/huge.ts': ['@@ -1,29 +1,29 @@', ...Array.from({ length: 29 }, (_, i) => ` ${String(i % 10).repeat(300_000)}`)].join('\n'),
+  }
+  git.answer = argv => exited(0, `${out[argv.at(-1) ?? ''] ?? ''}\n`)
   await $.session.start(START)
-  await pressShow($, 'all')
-  // The engine draws 100000 characters of the pane in all: with export.ts open, the rows below it stay drawn, so
-  // stream.ts can be pressed, and with both open, each diff ends with its note.
-  for (const path of Object.keys(out)) await pressFiles($, `${TREE}${path}`)
-  const both = []
-  for (const path of Object.keys(out)) both.push(await diffOf($, path, filesAt(120)))
-  expect(both.map(d => ({ showAll: d.showAll, lines: d.lines }))).toEqual(Array(2).fill({ showAll: undefined, lines: ['diff too long: cut to fit the pane'] }))
-  expect(both.reduce((n, d) => n + d.code[0]!.length, 0)).toBeLessThan(100_000)
-  // Each diff gets half of what the tree leaves: stream.ts's first 60000-character hunk is cut at its line's end.
-  expect(both[1]!.code[0]!.startsWith('@@ -1,0 +1,1 @@\n+xxx')).toBe(true)
+  const isWhole = (text: string) => !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(text)
+  const open = async (path: string) => {
+    await pressFiles($, `${TREE}${path}`)
+    return diffOf($, path, filesAt(120))
+  }
+
+  // Each long line keeps its first character and its first 118 more, then `…`; the 120-character line stays whole;
+  // the hunk's counts don't change; an astral line is cut before a pair's first half, never inside the pair.
+  const l = await open('src/lines.ts')
+  expect(l.code[0]?.split('\n')).toEqual([
+    '@@ -1,1 +1,6 @@', `+${'a'.repeat(118)}…`, `+${'b'.repeat(119)}`, ` ${' '.repeat(118)}…`, `+${'漢'.repeat(118)}…`, `+x${smile.repeat(58)}…`, `+${smile.repeat(59)}…`,
+  ])
+  expect(l.code[0]!.split('\n').map(x => x.length <= 120 && isWhole(x))).toEqual(Array(7).fill(true))
+  // Code ends each row at the pane's edge.
+  expect(await look($, async p => (await p.findAll({ type: 'Code' })).map(c => c.props.wrap), filesOf(ON_TERMINAL))).toEqual(['truncate-end'])
+
+  // After Show all, 396 lines of 600 characters (letters or astral) draw within 48399 characters, and the too-long
+  // note is a dim line after the Code, not in its source.
+  for (const path of ['src/wide.ts', 'src/astral.ts']) {
+    await open(path)
+    await pressFiles($, `${TREE}${path}:show-all`)
+    const d = await diffOf($, path, filesAt(120))
+    const source = d.code[0] ?? ''
+    expect({ path, rows: source.split('\n').length, fits: source.length <= 48_399, whole: source.split('\n').every(x => x.length <= 120 && isWhole(x)) })
+      .toEqual({ path, rows: 396, fits: true, whole: true })
+    expect(d.lines).toEqual(['diff too long: 396 of 600 lines shown'])
+    expect(source).not.toContain('diff too long')
+    const after = await look($, async p => {
+      const keys = (await p.findAll({ type: 'Box' })).map(b => b.key ?? '')
+      const note = await p.find({ type: 'Box', key: `${TREE}${path}:diff-long` })
+      return { isAfter: keys.indexOf(`${TREE}${path}:diff-long`) > keys.indexOf(`${TREE}${path}:diff`), dim: (note?.children[0] as Part | undefined)?.props?.dimColor }
+    }, filesOf(ON_TERMINAL))
+    expect({ path, ...after }).toEqual({ path, isAfter: true, dim: true })
+  }
+
+  // A first hunk of 30 lines of 300000 characters: 20 lines, each cut, and Show all.
+  const h = await open('src/huge.ts')
+  expect({ rows: h.code[0]?.split('\n').length, head: h.code[0]?.split('\n')[0], long: Math.max(...(h.code[0] ?? '').split('\n').map(x => x.length)), showAll: h.showAll })
+    .toEqual({ rows: 20, head: '@@ -1,19 +1,19 @@', long: 120, showAll: 'Show all, 30 lines of the diff' })
 })
 
 test("the diff is drawn by one Code element under the file's findings", async ($, on) => {
