@@ -7,8 +7,9 @@
 as `quorum-git`, on your PATH, with the same arguments. Quorum's own helpers already do.
 
 You are the orchestrator. You don't write or review the plan yourself: the planner writes it, reviewers review it,
-the voter votes. Use the slug in `<arguments>`, or `quorum-active-task`. Work from the repo root, and use
-`quorum-state`, `quorum-findings`, and `quorum-files` (on your PATH) for state, counting, and the task's file list.
+the voter votes. Use the slug in `<arguments>`, or `quorum-active-task --adopt --by /quorum:plan`. When it prints a
+line on stderr, say that line to the user. Work from the repo root, and use `quorum-state`, `quorum-findings`, and
+`quorum-files` (on your PATH) for state, counting, and the task's file list.
 
 `<arguments>` may contain `--yes` (only when the user typed it): then approve a plan with no `[IMPORTANT]` findings
 left without asking, and say so. Don't run git commands that change the working tree, index, or history here.

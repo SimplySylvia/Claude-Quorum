@@ -6,8 +6,9 @@
 **Git:** if a `git` command fails with an `xcode-select` or `xcrun` error (a sandbox hiding the real git), run it
 as `quorum-git`, on your PATH, with the same arguments. Quorum's own helpers already do.
 
-Reviewers should see the smallest, clearest change that meets the spec. Work on the active task
-(`quorum-active-task`) from the repo root.
+Reviewers should see the smallest, clearest change that meets the spec.
+Work on the active task (`quorum-active-task --adopt --by /quorum:simplify-diff`) from the repo root. When it prints
+a line on stderr, say that line to the user.
 
 **Worktree.** If `quorum-state get worktree` prints a path and `quorum-active-task --code` prints another, the
 task's code is in its own git worktree: call `EnterWorktree` with that `path` first, so you and the agents you start
@@ -45,7 +46,10 @@ variables in a git command: Claude Code refuses a command it can't show stays in
    `kept:` or `replaced:`, with nothing before it:
    `kept: file:line · which of the six kinds · what it is`, or
    `replaced: file:line · what was used · the new code it replaced`. With neither, the file is the one line
-   `Nothing kept by the keep-list, nothing replaced by the reuse ladder.` End your reply with one line that
+   `Nothing kept by the keep-list, nothing replaced by the reuse ladder.` Then record the commit this pass ran on,
+   after your commit if you made one: let `<branch>` be what `quorum-branch branch-of <slug>` prints, and run
+   `quorum-state --task <slug> set simplified "$(git rev-parse <branch>)"`, so `/quorum:run` skips the pass while
+   the branch's tip is unchanged. End your reply with one line that
    gives the two counts and names the file, for example
    `Kept by the keep-list: 1 · replaced by the reuse ladder: 0 · .tasks/<slug>/simplify.md`.
 

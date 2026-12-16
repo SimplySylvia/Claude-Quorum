@@ -19,7 +19,8 @@ description: Quorum's universal engineering laws and stage map. Use when decidin
 
 ## Where a task is, and what comes next
 
-Find the active task with `quorum-active-task` and its status with `quorum-state get status`. Then suggest the
+Find the active task with `quorum-active-task --adopt --by /quorum:pipeline-laws` and its status with
+`quorum-state get status`. When the first prints a line on stderr, say that line to the user. Then suggest the
 next command. Never start one yourself: every Quorum command is run by the user. `/quorum:run` takes a task
 through these stages in order when the user starts it.
 

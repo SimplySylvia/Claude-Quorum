@@ -78,8 +78,11 @@ before that. Then:
 - For any status but `SPECCING`, say what it is and which command comes next (see the `pipeline-laws` skill's stage
   map), and stop, writing nothing.
 - If you know this task's spec is being written in another session right now, say so and stop, writing nothing.
-- At `SPECCING`, the spec goes on where it was cut off. Run no init: run `quorum-active-task --set <slug>`, and ask
-  nothing that `state.md` or the saved files answer.
+- At `SPECCING`, the spec goes on where it was cut off. Run `quorum-active-task --adopt --by /quorum:spec-and-eval`
+  first, so a cleared session's pointer and run marker move to this one before `--set` writes one. Ignore its exit
+  status and what it prints on stdout (no task is normal here), and say its stderr line to the user only when that
+  line starts `Cleared`. Run no init: always run `quorum-active-task --set <slug>` next, and ask nothing that
+  `state.md` or the saved files answer.
   - The tier is `quorum-state --task <slug> get risk`.
   - The fast path: `quorum-state --task <slug> get fast` printing `true` counts as `--fast` given. The resume form
     takes no `--fast`, so this is its only source.

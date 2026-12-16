@@ -72,15 +72,17 @@ Work from the main working tree (`quorum-active-task --main`); read `CLAUDE.md` 
 - **No arguments:** show `quorum-map list` (slug, open, resolved, frontier), and ask which map to work on, or
   what to chart (AskUserQuestion where it's offered, worded as `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md`
   says). If `quorum-map sessions` lists a session other than `${CLAUDE_SESSION_ID}`, show it with its map and when
-  it started: a session ending removes its own, so one left over is either still open or crashed, and the guard
-  blocks building in it if it's resumed. Ask whether it's over; `quorum-map leave <session>` only with a yes.
+  it started: a session ending removes its own, though a clear keeps it for the next session to adopt, so one left
+  over is either still open, crashed, or cleared with no prompt since, and the guard blocks building in it if it's
+  resumed. Ask whether it's over; `quorum-map leave <session>` only with a yes.
 - **A map slug** (`.tasks/map-<slug>/` exists): [Work through the map](#work-through-the-map), on the ticket named
   after it if there is one. With `--revise`, [Revise a decision](#revise-a-decision).
 - **Anything else** is a new idea: [Chart the map](#chart-the-map).
 
 Whenever you start working on a map, run `quorum-map enter ${CLAUDE_SESSION_ID} <slug>`, and before you stop, always
 `quorum-map leave ${CLAUDE_SESSION_ID}`, even after a question or an error. (If the session ends first, a hook
-leaves for it.)
+leaves for it. A clear keeps the marker instead: the next session adopts it at its first prompt, or its first
+`quorum-map enter`.)
 
 ## The map
 
