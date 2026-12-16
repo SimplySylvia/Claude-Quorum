@@ -821,6 +821,27 @@ Before the build starts, the list holds only the planned rows. It's recorded at 
 
 A failed record prints one line and never stops the stage.
 
+<a id="usage-tsv"></a>
+
+### `usage.tsv`
+
+When an agent stops, `hooks/save-usage.sh` reads the agent's own transcript and appends one row to
+`.tasks/<slug>/usage.tsv`. Only counts are kept: the agent, when its run started and ended, the models it used,
+how many API responses it took, and its input, cache write, cache read, and output tokens. No part of the
+transcript's text is written. One response spans several transcript lines, each repeating that response's usage,
+so the hook counts each response once; a line-by-line sum overstates a run by roughly 1.7x. The hook never
+speaks and never fails a stop: anything it can't read, it skips.
+
+When a session ends, `hooks/session-end.sh` records the session's own usage the same way, under
+`.tasks/.usage/<session id>.tsv` with `(session)` in place of an agent. That file is rewritten, not appended: a
+resumed session's transcript already holds the earlier run's turns.
+
+`quorum-usage` prints the active task's table, `--task <slug>` another task's, `--all` every task and session,
+and `--raw` the rows themselves. Tokens are counted, never priced. The four token columns are separate meters,
+so they're read apart and never added. The wall column sums each run's own first-to-last time, so agents that
+ran at once exceed the clock; the span line under the table is the clock. Session rows are never folded into a
+task's table.
+
 ## plan.md format
 
 | Part | What it holds |
@@ -915,6 +936,7 @@ These are in `bin/`, on the Bash PATH while the plugin is enabled. From a termin
 | `quorum-simplify` | `/quorum:simplify` runs it; by hand, only `undo` or `finish` after a cut-off pass ([guardrail](guardrails.md#simplify-any-branch)) |
 | `quorum-state` | Reads and updates `state.md`; `sweep` [marks merged tasks](#merged-sweep); `index` [lists every task](#state-index) |
 | [`quorum-ticket`](#quorum-ticket) | Reads and saves a ticket's snapshot |
+| [`quorum-usage`](#usage-tsv) | Prints what a task's agents spent: responses, tokens, and time |
 | [`quorum-validate`](#quorum-validate) | Checks spec, plan, and final proof against each other |
 
 **The session's own task.** `quorum-active-task` takes `CLAUDE_CODE_SESSION_ID` as the session id. With an id, it
@@ -1102,9 +1124,9 @@ Each ticket criterion is settled and confirmed at the spec stage, so the plan ch
 | `.claude-plugin/marketplace.json` | Marketplace manifest (lists this repo as its only plugin) |
 | `skills/` | The 15 commands' skills, and the model-invocable `pipeline-laws`, `debugging`, and `grilling`. Each stage `run` chains keeps its instructions in `steps.md` |
 | `agents/` | The 15 [agents](#agents) |
-| `hooks/` | `hooks.json`; `session-laws.sh`, `block-source-read.sh`, `protect-checks.sh`, `map-guard.sh`, `run-guard.sh`, `secret-guard.sh`, `stop-verify.sh`, `save-report.sh`, `report-scope.sh`, `record-pr.sh`, `session-end.sh`, `task-context.sh`, `shell-words.sh`; and `dashboard/`, the dashboard's hooks module. What the guards do: [Guardrails](guardrails.md) |
+| `hooks/` | `hooks.json`; `session-laws.sh`, `block-source-read.sh`, `protect-checks.sh`, `map-guard.sh`, `run-guard.sh`, `secret-guard.sh`, `stop-verify.sh`, `save-report.sh`, `report-scope.sh`, `record-pr.sh`, `save-usage.sh`, `usage-scan.sh`, `session-end.sh`, `task-context.sh`, `shell-words.sh`; and `dashboard/`, the dashboard's hooks module. What the guards do: [Guardrails](guardrails.md) |
 | `types/` | The type contract for the values the dashboard keeps in the session |
-| `bin/` | 26 [helpers](#helpers), on the Bash PATH while the plugin is enabled |
+| `bin/` | 27 [helpers](#helpers), on the Bash PATH while the plugin is enabled |
 | `libexec/` | Git support for `quorum-git` and the helpers |
 | `guides/` | The guides the README links to |
 | `tests/` | bats tests for every hook and helper, `claude plugin test` tests for the dashboard, fixture repos per stack, and `e2e/sales-app`, a small runnable app for live end-to-end runs |

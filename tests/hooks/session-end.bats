@@ -77,3 +77,65 @@ pointers() { mkdir -p .tasks/.active-sessions; for id in "$@"; do printf 'b\n' >
   CLAUDE_CODE_SESSION_ID=s1 run end '../x'; [ "$status" -eq 0 ]
   [ -f .tasks/.active-sessions/s1 ] && [ -f .tasks/.active-sessions/s2 ]
 }
+
+# The session's own usage: counts only, written to .tasks/.usage/<session id>.tsv.
+F=tests/fixtures/usage
+ended() {
+  jq -n --arg s "$1" --arg c "$WORK" --arg t "$2" \
+    '{session_id: $s, cwd: $c, transcript_path: $t, hook_event_name: "SessionEnd", reason: "prompt_input_exit"}' \
+    | "$HOOKS/session-end.sh"
+}
+
+@test "session: hook session-end: the session's own usage is recorded as one row" {
+  run ended s1 "$REPO_ROOT/$F/dedup.jsonl"; [ "$status" -eq 0 ]; [ -z "$output" ]
+  [ "$(sed -n 1p .tasks/.usage/s1.tsv)" = '# quorum-usage 1' ]
+  [ "$(sed -n 2p .tasks/.usage/s1.tsv | cut -f1)" = '(session)' ]
+  [ "$(sed -n 2p .tasks/.usage/s1.tsv | cut -f5)" = 3   ]   # requests, counted once each
+  [ "$(sed -n 2p .tasks/.usage/s1.tsv | cut -f8)" = 3000 ]  # cache read
+  [ "$(wc -l < .tasks/.usage/s1.tsv)" -eq 2 ]
+}
+
+@test "session: hook session-end: a second end rewrites the row, it never doubles" {
+  run ended s1 "$REPO_ROOT/$F/dedup.jsonl"
+  run ended s1 "$REPO_ROOT/$F/dedup.jsonl"; [ "$status" -eq 0 ]
+  [ "$(wc -l < .tasks/.usage/s1.tsv)" -eq 2 ]
+  [ "$(sed -n 2p .tasks/.usage/s1.tsv | cut -f5)" = 3 ]
+}
+
+@test "session: hook session-end: each session is its own file" {
+  run ended s1 "$REPO_ROOT/$F/dedup.jsonl"
+  run ended s2 "$REPO_ROOT/$F/two-models.jsonl"; [ "$status" -eq 0 ]
+  [ -f .tasks/.usage/s1.tsv ] && [ -f .tasks/.usage/s2.tsv ]
+  [[ "$(sed -n 2p .tasks/.usage/s2.tsv)" == *+* ]]   # both models named
+}
+
+@test "session: hook session-end: no transcript, none to read, or nothing to count writes no file" {
+  run end s1;                                    [ "$status" -eq 0 ]; [ ! -e .tasks/.usage ]
+  run ended s1 "$WORK/gone.jsonl";               [ "$status" -eq 0 ]; [ ! -e .tasks/.usage ]
+  run ended s1 "$REPO_ROOT/$F/no-turns.jsonl";   [ "$status" -eq 0 ]; [ ! -e .tasks/.usage/s1.tsv ]
+  run ended s1 "$REPO_ROOT/$F/empty.jsonl";      [ "$status" -eq 0 ]; [ ! -e .tasks/.usage/s1.tsv ]
+}
+
+@test "session: hook session-end: usage comes last, so the markers are cleared either way" {
+  run ended s1 "$REPO_ROOT/$F/corrupt.jsonl"; [ "$status" -eq 0 ]
+  [ ! -e .tasks/.map-sessions/s1 ] && [ ! -e .tasks/.run-sessions/s1 ]
+  [ -f .tasks/.usage/s1.tsv ]
+}
+
+@test "session: hook session-end: no part of the transcript's text reaches the row" {
+  run ended s1 "$REPO_ROOT/$F/dedup.jsonl"
+  run grep -c -i -E 'password|secret-token|hello|assistant' .tasks/.usage/s1.tsv
+  [ "$output" = 0 ]
+}
+
+@test "session: hook session-end: a task's own usage is left alone" {
+  mkdir -p .tasks/b; printf '# quorum-usage 1\nkeep\n' > .tasks/b/usage.tsv
+  run ended s1 "$REPO_ROOT/$F/dedup.jsonl"; [ "$status" -eq 0 ]
+  [ "$(sed -n 2p .tasks/b/usage.tsv)" = keep ]
+}
+
+@test "session: hook session-end: an id that isn't a plain name writes no usage file" {
+  run ended '../escaped' "$REPO_ROOT/$F/dedup.jsonl"
+  [ "$status" -eq 0 ]
+  [ ! -e .tasks/.usage ] && [ ! -e .tasks/../escaped.tsv ]
+}

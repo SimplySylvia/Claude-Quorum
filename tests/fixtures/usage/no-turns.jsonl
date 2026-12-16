@@ -1,0 +1,2 @@
+{"type": "user", "timestamp": "2026-01-02T03:04:05.000Z", "uuid": "u1", "message": {"role": "user", "content": [{"type": "text", "text": "hello"}]}}
+{"type": "user", "timestamp": "2026-01-02T03:04:06.000Z", "uuid": "u2", "message": {"role": "user", "content": [{"type": "text", "text": "again"}]}}
