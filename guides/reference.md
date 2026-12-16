@@ -1194,11 +1194,17 @@ taken from the code, or a new test where a table row would do) is a `[NIT]` with
 
 ## The shared writing rule
 
-Every Quorum agent applies one writing rule to the text it writes, kept in one file:
+Every Quorum agent applies one writing rule to the text it writes, kept in
 [`skills/pipeline-laws/writing.md`](../skills/pipeline-laws/writing.md). Its rule 9 also binds the session that runs
 a skill, for the questions it asks the user. This section summarises it. If this section and that file differ, the
-file governs. The rule is based on ASD-STE100 Simplified Technical English, and its wording is Quorum's own. The
-file's Sources section names ASD-STE100 Issue 9 and the two open-source writing skills the rule draws on.
+file governs. The rule is based on ASD-STE100 Simplified Technical English, and its wording is Quorum's own.
+
+The rules themselves are in `writing.md`, which every agent reads.
+[`writing-extra.md`](../skills/pipeline-laws/writing-extra.md) holds the lists it points to: the catalogue of
+required formats, the Strict examples, the rest of the glossary, rule 5's worked example, and the sources, which
+name ASD-STE100 Issue 9 and the two open-source writing skills the rule draws on. An agent reads that second file
+only when it writes a format it is unsure of or uses a term the first file's table does not settle, so the rule's
+per-run cost is the rules alone, not the catalogues.
 
 **What it protects first.** Rules 1 to 4 come before any style limit:
 
