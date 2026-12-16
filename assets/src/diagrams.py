@@ -334,6 +334,73 @@ def draw_map(theme):
                                 "/quorum:map for an effort too big for one task")
 
 
+# The model groups the agent map's badges stand for (skills/pipeline-laws/models.md): (letter, name, what its agents
+# do, why that model, the model recommended, its agents, the setting that holds the choice).
+MODEL_CARDS = [
+    ("D", "Deciding", "Judge what ships: which findings get fixed, and whether the work is done.",
+     "A weaker model here misses bugs.", "your session's model",
+     "code reviewer, security reviewer, verifier-voter, spec reviewer as the Feasibility Critic", "reviewer_model"),
+    ("2", "Second opinion", "Answer one narrow question against a named rule, path list or cited page.",
+     "A decider weighs each answer, so a strong model short of the best is enough.",
+     "the strongest model below your session's",
+     "pattern, docs and accessibility auditors, source verifier, spec reviewer as the Spec Improver",
+     "standard_model"),
+    ("H", "Helper", "Summarize and sort what the other agents found.",
+     "They judge nothing new, so speed matters most.", "the fastest model",
+     "friction triager, PR writer", "helper_model"),
+    ("S", "Session", "Do the work itself: research, plan, build, prove, and try the build as a new user.",
+     "Never asked: they always run on your session's model.", "your session's model, always",
+     "researcher, planner, builder, prover, blind user", "none; mechanical_model can take a large plan's mechanical steps"),
+]
+
+
+def draw_models(theme):
+    s = Svg(THEMES[theme])
+    gap, pad = 12, 14
+    cw = (W - 2 * LEFT - 3 * gap) / 4
+    tw = cw - 2 * pad
+    s.text(LEFT + 4, 24, "The model each agent runs on", size=15, weight=700)
+    s.text(LEFT + 4 + text_w("The model each agent runs on", 15) + 14, 24,
+           "the badge on each agent in the diagrams below", size=13, color="muted")
+    top = 44
+    cards = []
+    for letter, name, does, why, rec, agents, key in MODEL_CARDS:
+        blocks = [("does", wrap(does, TAG + 1, tw), "fg"), ("why", wrap(why, TAG + 1, tw), "muted"),
+                  ("Recommended", wrap(rec, TAG + 1, tw), "fg"), ("Agents", wrap(agents, TAG + 1, tw), "fg"),
+                  ("Setting", wrap(key, TAG, tw), "muted")]
+        cards.append((letter, name, blocks))
+    def height(blocks):
+        h = 48
+        for label, lines, _ in blocks:
+            h += (16 if label[0].isupper() else 0) + len(lines) * 16 + 10
+        return h
+    ch = max(height(b) for _, _, b in cards) + 4
+    for i, (letter, name, blocks) in enumerate(cards):
+        x = LEFT + i * (cw + gap)
+        s.rect(x, top, cw, ch, "band", r=12)
+        s.add(f'<circle cx="{x + pad + 11:.1f}" cy="{top + 26}" r="11" fill="{s.t["m_" + letter]}"/>')
+        s.text(x + pad + 11, top + 31, letter, size=13, color="m_ink", weight=700, anchor="middle")
+        s.text(x + pad + 30, top + 31, name, size=15, weight=700)
+        y = top + 60
+        for label, lines, color in blocks:
+            if label[0].isupper():
+                s.text(x + pad, y, label.upper(), size=TAG - 1, color="muted", weight=700)
+                y += 16
+            for line in lines:
+                s.text(x + pad, y, line, size=TAG if label == "Setting" else TAG + 1, color=color,
+                       mono=label == "Setting" and " " not in line)
+                y += 16
+            y += 10
+    ly = top + ch + 24
+    s.text(LEFT + 4, ly, "The first task in a repo asks for D, 2 and H once, and .claude/quorum.json remembers them; "
+           "--models asks again. model_overrides moves one agent out of its group.", size=TAG + 0.5, color="muted")
+    alt = "; ".join(f"{letter}, {name}: {does} {why} Recommended: {rec}. Agents: {agents}. Setting: {key}"
+                    for letter, name, does, why, rec, agents, key in MODEL_CARDS)
+    return s.svg(int(ly + 14), "The model each agent runs on, the badge on each agent in Quorum's diagrams. " + alt +
+                 ". The first task in a repo asks for D, 2 and H once, and .claude/quorum.json remembers them; "
+                 "--models asks again. model_overrides moves one agent out of its group.")
+
+
 def wrap(text, size, width):
     lines, line = [], ""
     for word in text.split():
@@ -1163,7 +1230,7 @@ def draw_speed(theme):
 
 if __name__ == "__main__":
     for name in THEMES:
-        for base, draw in (("agent-map", draw_map), ("risk-tiers", draw_tiers), ("review-loop", draw_loop),
+        for base, draw in (("model-groups", draw_models), ("agent-map", draw_map), ("risk-tiers", draw_tiers), ("review-loop", draw_loop),
                            ("swiss-cheese", draw_cheese), ("stages", draw_stages), ("run", draw_run),
                            ("map-flow", draw_flow), ("workflow-feature", draw_feature),
                            ("workflow-bug", draw_bug), ("test-speed", draw_speed)):

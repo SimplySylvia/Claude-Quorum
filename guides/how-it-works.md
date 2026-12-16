@@ -71,6 +71,16 @@ fixture app carries two planted bugs; a red stage is one sending the work back:
   </picture>
 </p>
 
+Each agent runs on one of four models, and every agent in the diagrams below carries that model's badge. Why
+each group gets the model it does, and how to change it: [Models](#models).
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../assets/model-groups-dark.svg">
+    <img src="../assets/model-groups-light.svg" alt="The model each agent runs on, the badge on each agent in Quorum's diagrams. D, Deciding: the agents judge what ships, which findings get fixed and whether the work is done; a weaker model here misses bugs, so your session's model is recommended; the code reviewer, security reviewer, verifier-voter, and spec reviewer as the Feasibility Critic; setting reviewer_model. 2, Second opinion: each answers one narrow question against a named rule, path list or cited page, and a decider weighs each answer, so the strongest model below your session's is recommended; the pattern, docs and accessibility auditors, the source verifier, and the spec reviewer as the Spec Improver; setting standard_model. H, Helper: they summarize and sort what the other agents found and judge nothing new, so the fastest model is recommended; the friction triager and PR writer; setting helper_model. S, Session: they do the work itself, research, plan, build, prove, and try the build as a new user, and always run on your session's model without being asked; the researcher, planner, builder, prover and blind user; no setting, but mechanical_model can take a large plan's mechanical steps. The first task in a repo asks for D, 2 and H once, and .claude/quorum.json remembers them; --models asks again; model_overrides moves one agent out of its group." width="880">
+  </picture>
+</p>
+
 Each band below is a command, and the chips are the agents it starts, with when each one runs underneath. No agent
 sees the conversation that produced the code. The [Agents](reference.md#agents) table lists each one, and
 [Files each agent leaves](reference.md#files-each-agent-leaves) what it writes in `.tasks/`.

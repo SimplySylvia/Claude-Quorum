@@ -358,11 +358,12 @@ claude plugin install quorum@quorum
 ## Diagrams
 
 Every diagram in the README and `guides/` is an SVG drawn by `assets/src/diagrams.py`, in a light and a dark version: the Swiss
-cheese and stages animations, the agent map (with the `/quorum:review`, `/quorum:research`, and `/quorum:map` bands),
+cheese and stages animations, the model groups whose badges the agent map carries (`MODEL_CARDS`), the agent map
+(with the `/quorum:review`, `/quorum:research`, and `/quorum:map` bands, and each agent's model badge),
 the review loop, the risk-tier cards, where `/quorum:run` stops, the map flow from a problem to merged code, and
 the two workflow walkthroughs (a feature and a bug fix: what you type, and what runs), and the test-speed chart in
 Tests above (its measured times are `SPEED`).
-After changing the layers or stages, which agents a command starts, how a review round works, what a tier gets,
+After changing the layers or stages, which agents a command starts or which model group an agent is in, how a review round works, what a tier gets,
 where `run` stops to ask, the steps of a map, or what a workflow runs (`FEATURE_STEPS`, `BUG_STEPS`), update the
 lists in that script and run it:
 
