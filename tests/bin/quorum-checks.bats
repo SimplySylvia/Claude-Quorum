@@ -5,6 +5,8 @@ load ../helpers
 # here logs the scope it was run at under .tasks/ (which the stamp's key leaves out), and fails while .fail exists.
 setup() {
   make_repo
+  # The tests commit: a CI runner has no git identity of its own.
+  export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
   mkdir -p .claude/hooks
   cat > .claude/hooks/verify-completion.sh <<'SH'
 #!/usr/bin/env bash

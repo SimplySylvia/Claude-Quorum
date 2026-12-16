@@ -6,6 +6,8 @@ load ../helpers
 # write it rather than faking a key.
 setup() {
   make_repo
+  # The tests commit: a CI runner has no git identity of its own.
+  export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
   mkdir -p .claude/hooks app
   printf '#!/usr/bin/env bash\nexit 0\n' > .claude/hooks/verify-completion.sh
   chmod +x .claude/hooks/verify-completion.sh

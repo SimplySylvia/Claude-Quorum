@@ -5,7 +5,8 @@ load ../helpers
 # a fake docker, which logs each call to $DOCKER_LOG and, for `run`, the names in the tar stream it is sent to
 # $TAR_LIST; `version` prints the engine's OS from $DOCKER_OS, or fails when $DOCKER_DOWN exists, and `image inspect`
 # fails when $NO_IMAGE does. A fake bats logs its
-# arguments to $BATS_LOG, so a native run shows up there, and prints an empty TAP plan.
+# arguments to $BATS_LOG, so a native run shows up there, and prints an empty TAP plan. A fake parallel that isn't GNU
+# parallel keeps run-bats.sh from adding --jobs on a machine that has GNU parallel (GitHub's Ubuntu runners do).
 setup() {
   unset BATS_LINUX
   make_repo
@@ -29,7 +30,8 @@ esac
 FAKE
   printf '#!/bin/sh\nfor a in "$@"; do printf "%%s\\n" "$a"; done > "%s"\necho 1..0\n' "$BATS_LOG" > "$FAKE/bats"
   printf '#!/bin/sh\nexec "%s" "$@"\n' "$(command -v grep)" > "$FAKE/grep"
-  chmod +x "$FAKE/docker" "$FAKE/bats" "$FAKE/grep"
+  printf '#!/bin/sh\nexit 1\n' > "$FAKE/parallel"
+  chmod +x "$FAKE/docker" "$FAKE/bats" "$FAKE/grep" "$FAKE/parallel"
   printf 'ignored.txt\n' > .gitignore
   echo '@test x { :; }' > tests/x.bats
   git add -A && git -c user.name=t -c user.email=t@example.com commit -q -m tree

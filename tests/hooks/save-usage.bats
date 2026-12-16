@@ -120,5 +120,7 @@ rows() { grep -v '^#' .tasks/demo/usage.tsv; }
     '.hooks.SubagentStop[2] | [.matcher, (.hooks | length), .hooks[0].type, .hooks[0].timeout] | @json' \
     "$HOOKS/hooks.json"
   [ "$output" = '[null,1,"command",10]' ]
-  [ -x "$HOOKS/save-usage.sh" ] && [ ! -x "$HOOKS/usage-scan.sh" ]   # one is run, one is sourced
+  # One is run, one is sourced: by the modes git records, since Git Bash reads any file with a #! line as executable.
+  [ "$(git -C "$REPO_ROOT" ls-files -s hooks/save-usage.sh | cut -c1-6)" = 100755 ]
+  [ "$(git -C "$REPO_ROOT" ls-files -s hooks/usage-scan.sh | cut -c1-6)" = 100644 ]
 }
