@@ -4962,7 +4962,9 @@ test("a file's diff runs git with -- before every path in every form", async ($,
 
 test('a file path outside the repo runs no git', async ($, on) => {
   const REFUSED = "diff refused: the path isn't inside the repo"
-  const bad = ['../x.ts', '/etc/passwd', 'C:/x.ts', 'a/../../b.ts', './a.ts', '.git/config', 'src/.GIT/x', 'a\\..\\..\\b.ts']
+  // Each leaves the repo or reaches .git: also by Windows' trailing dot or space, its 8.3 short name, or an NTFS stream.
+  const bad = ['../x.ts', '/etc/passwd', 'C:/x.ts', 'a/../../b.ts', './a.ts', '.git/config', 'src/.GIT/x', 'a\\..\\..\\b.ts',
+    '.git./config', 'GIT~1/config', 'src/.git /x', 'a:b']
   const rows = [
     fileRow('M', '1', '0', 'src/ok.ts'),
     fileRow('R', '2', '1', 'src/renamed.ts', '-', '-', 'src/old.ts'),
@@ -4971,13 +4973,15 @@ test('a file path outside the repo runs no git', async ($, on) => {
     // An R row whose old path is `-`.
     fileRow('R', '1', '1', 'src/kept.ts'),
     fileRow('A', '3', '0', '.env'),
+    fileRow('A', 'bin', 'bin', 'docs/a.png'),
   ]
   const files = { ...inRounds([], { status: 'BUILDING', extra: builtSteps(1) }), [PLAN]: planMd(1), [LIST]: filesTsv(rows) }
   const { git } = diffWorld(on, files)
   git.answer = argv => (argv[1] === 'check-ignore' ? exited(0)
     : argv.at(-1) === 'src/ok.ts' ? 'hold'
       : argv.at(-1) === '.env' ? exited(0, '')
-        : exited(0, hunkAt(1, 3)))
+        : argv.at(-1) === 'docs/a.png' ? exited(0, 'Binary files a and b differ\n')
+          : exited(0, hunkAt(1, 3)))
   await $.session.start(START)
   // Each file is read at 120 columns, so no line is cut.
   // While ok.ts's run is held, renamed.ts waits in the press slot; its old path turns bad in files.tsv, and the turn's
@@ -4992,17 +4996,25 @@ test('a file path outside the repo runs no git', async ($, on) => {
   await drain()
   expect(git.of('src/renamed.ts')).toEqual([])
   expect((await diffOf($, 'src/renamed.ts', filesAt(120))).lines).toEqual([REFUSED])
-  // Each path that leaves the repo, or reaches .git, and each bad old path: a press runs nothing and reads refused.
+  // Each path that leaves the repo, or reaches .git, and each bad old path: a press runs nothing and reads refused, and
+  // a second press runs nothing, removes the refusal line and closes the diff.
   for (const path of [...bad, 'src/moved.ts', 'src/kept.ts']) {
     await pressFiles($, `${TREE}${path}`)
     const d = await diffOf($, path, filesAt(120))
     expect({ path, lines: d.lines, label: d.label.endsWith(`, diff open, ${REFUSED}`) }).toEqual({ path, lines: [REFUSED], label: true })
+    await pressFiles($, `${TREE}${path}`)
+    const again = await diffOf($, path, filesAt(120))
+    expect({ path, lines: again.lines, label: again.label.endsWith(', diff closed') }).toEqual({ path, lines: [], label: true })
   }
   expect(git.runs.map(r => r.argv.at(-1))).toEqual(['src/ok.ts'])
   // An ignored .env: its empty tracked diff, then the check, and no --no-index run.
   await pressFiles($, `${TREE}.env`)
   expect(git.of('.env').map(r => r.argv.slice(0, 3))).toEqual([['git', 'diff', '--no-ext-diff'], ['git', 'check-ignore', '-q']])
   expect((await diffOf($, '.env', filesAt(120))).lines).toEqual(['diff refused: the path is ignored'])
+  // A binary file's path passes: its press runs one diff, which reads as binary.
+  await pressFiles($, `${TREE}docs/a.png`)
+  expect(git.of('docs/a.png').map(r => r.argv.slice(0, 2))).toEqual([['git', 'diff']])
+  expect(await diffOf($, 'docs/a.png', filesAt(120))).toMatchObject({ code: [], lines: ['binary file: no diff'] })
 })
 
 test('git output is cleaned line by line before Code draws it', async ($, on) => {
@@ -5013,7 +5025,13 @@ test('git output is cleaned line by line before Code draws it', async ($, on) =>
   ].join('\n')
   // A body's removed `-- x` and added `++y`, then a second file's header between two hunks.
   const headed = ['@@ -1,1 +1,1 @@', '--- x', '+++y', 'diff --git a/b b/b', '--- a/b', '+++ b/b', '@@ -5,1 +5,1 @@', '-a', '+b', ''].join('\n')
-  git.answer = argv => exited(0, argv.at(-1) === 'src/report/export.ts' ? noisy : headed)
+  // A hunk that a `@@` line ends after two of its five lines a side; a hunk a `@@` line ends with no line kept, then
+  // one the output's end cuts after its `-` line; and an empty line inside a hunk the output's end cuts.
+  const early = ['@@ -1,5 +1,5 @@', ' c1', ' c2', '@@ -9 +9 @@', '-x', '+y', ''].join('\n')
+  const cutOff = ['@@ -5 +5 @@', '@@ -1 +1 @@', '-a', ''].join('\n')
+  const blank = ['@@ -1,4 +1,4 @@', ' a', '', ' b', ''].join('\n')
+  const out: Record<string, string> = { 'src/report/export.ts': noisy, 'src/report/stream.ts': headed, 'src/util.ts': early, 'src/renamed.ts': cutOff, 'tests/new.test.ts': blank }
+  git.answer = argv => exited(0, out[argv.at(-1) ?? ''] ?? '')
   await $.session.start(START)
   await pressShow($, 'all')
   // Each file is read before the next press, which closes it.
@@ -5026,6 +5044,14 @@ test('git output is cleaned line by line before Code draws it', async ($, on) =>
   expect(source).not.toContain('diff --git')
   await pressFiles($, `${TREE}src/report/stream.ts`)
   expect((await diffOf($, 'src/report/stream.ts')).code).toEqual(['@@ -1,1 +1,1 @@\n--- x\n+++y\n@@ -5,1 +5,1 @@\n-a\n+b'])
+  // A hunk that ends early keeps its lines, its header written from them.
+  await pressFiles($, `${TREE}src/util.ts`)
+  expect((await diffOf($, 'src/util.ts')).code).toEqual(['@@ -1,2 +1,2 @@\n c1\n c2\n@@ -9 +9 @@\n-x\n+y'])
+  await pressFiles($, `${TREE}src/renamed.ts`)
+  expect((await diffOf($, 'src/renamed.ts')).code).toEqual(['@@ -1,1 +1,0 @@\n-a'])
+  // The empty line draws as ` ` and counts on both sides.
+  await pressFiles($, `${TREE}tests/new.test.ts`)
+  expect((await diffOf($, 'tests/new.test.ts')).code).toEqual(['@@ -1,3 +1,3 @@\n a\n \n b'])
 })
 
 test('a long diff is cut only at hunk edges, with Show all to 400', async ($, on) => {
