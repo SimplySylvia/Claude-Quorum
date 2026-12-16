@@ -122,8 +122,8 @@ You can steer `/quorum:run` while it works, without stopping it: type a message,
   - While the question is open, a question about the run is answered and the question is asked again. A new note or
     a request to stop counts as no answer.
   - `--yes` never answers this question.
-- **Only the run writes it:** the check-file guard blocks any agent's write to `.tasks/<slug>/notes.md`. Only the
-  run's main session writes it.
+- **Only the run writes it:** the check-file guard blocks any agent's write to `.tasks/<slug>/notes.md`, with the
+  limits in [Guardrails](guardrails.md#known-limits). Only the run's main session writes it.
 
 ## Kinds of task
 

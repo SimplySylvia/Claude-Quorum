@@ -110,8 +110,24 @@ if [ -n "$agent" ]; then
       cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null) || cmd=''
       targets=$(write_targets "$cmd"); base=$(cd_dir "$cmd") ;;
   esac
+  # A cp, mv, install or ln of a notes.md into a folder writes <folder>/notes.md: a target that is a folder (ends in /
+  # or is one) is also read as that path, when another target is named notes.md.
+  name=''
   while IFS= read -r target; do
-    if [ -n "$target" ] && task_notes "$target" "$base"; then
+    case "${target##*/}" in [Nn][Oo][Tt][Ee][Ss].[Mm][Dd]) name=${target##*/} ;; esac
+  done <<EOF
+$targets
+EOF
+  while IFS= read -r target; do
+    dir=''
+    if [ -n "$name" ] && [ -n "$target" ]; then
+      case "$target" in
+        */) dir=$target ;;
+        /*|[A-Za-z]:[/\\]*) [ ! -d "$target" ] || dir=$target ;;
+        *) [ ! -d "${base:-.}/$target" ] || dir=$target ;;
+      esac
+    fi
+    if [ -n "$target" ] && { task_notes "$target" "$base" || { [ -n "$dir" ] && task_notes "${dir%/}/$name" "$base"; }; }; then
       echo "BLOCKED BY QUORUM: only the run's main session writes .tasks/<slug>/notes.md, the user's notes for a task;" \
         "$agent can't change $target." >&2
       echo "Read it when your prompt names it, and say in your report what you would change." >&2

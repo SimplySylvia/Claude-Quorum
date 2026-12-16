@@ -384,6 +384,22 @@ ac() {
   [[ "$output" == *"only the run's main session"* ]]
 }
 
+@test "run notes: a Bash call is blocked when any of its write targets is a task's notes.md" {
+  run ac Bash quorum:builder 'echo x | tee log.txt .tasks/demo/notes.md'
+  [ "$status" -eq 2 ]; [[ "$output" == *"only the run's main session"* ]]
+}
+
+@test "run notes: a copy or move of a notes.md into a task folder's top level is blocked" {
+  for c in 'cp /tmp/notes.md .tasks/demo/' 'cp /tmp/notes.md .tasks/demo' 'mv x/NOTES.md .tasks/demo/.' \
+    'install -m 644 /tmp/notes.md .tasks/demo/' 'cd .tasks && cp /tmp/notes.md demo'; do
+    run ac Bash quorum:builder "$c"
+    [ "$status" -eq 2 ] || { echo "not blocked: $c"; false; }
+    [[ "$output" == *"only the run's main session"* ]]
+  done
+  run ac Bash quorum:builder 'cp /tmp/log.txt .tasks/demo/';                [ "$status" -eq 0 ]
+  run ac Bash quorum:builder 'cp /tmp/notes.md .tasks/demo/plan-review/';   [ "$status" -eq 0 ]
+}
+
 @test "run notes: a notes.md below a task folder's top level is not this rule's" {
   run aw quorum:builder .tasks/demo/plan-review/round-1/notes.md
   [ "$status" -eq 0 ]; [[ "$output" != *"only the run"* ]]
