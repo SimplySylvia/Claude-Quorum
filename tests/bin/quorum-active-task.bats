@@ -93,6 +93,29 @@ $out
   done
 }
 
+@test "the branch is read from HEAD without a git call, and git is asked when HEAD can't say" {
+  SHIM="$BATS_TEST_TMPDIR/shim"; git_shim "$SHIM"; export GIT_LOG="$BATS_TEST_TMPDIR/git.log"
+  mkdir -p .tasks/demo .tasks/other; echo other > .tasks/.active
+  git checkout -q -b feat/demo
+  : > "$GIT_LOG"
+  run env PATH="$SHIM:$PATH" QUORUM_GIT_CANDIDATES="$SHIM/git" "$BIN/quorum-active-task"
+  [ "$status" -eq 0 ]; [ "$output" = demo ]
+  run ! grep -q 'branch' "$GIT_LOG"
+  # Detached: no branch, so the pointer names the task, still without asking git for a branch.
+  git checkout -q --detach
+  : > "$GIT_LOG"
+  run env PATH="$SHIM:$PATH" QUORUM_GIT_CANDIDATES="$SHIM/git" "$BIN/quorum-active-task"
+  [ "$output" = other ]
+  run ! grep -q 'branch' "$GIT_LOG"
+  # A HEAD this can't read (here, a symbolic ref outside refs/heads/): git answers, as before.
+  git checkout -q feat/demo
+  printf 'ref: refs/remotes/origin/feat/demo\n' > .git/HEAD
+  : > "$GIT_LOG"
+  run env PATH="$SHIM:$PATH" QUORUM_GIT_CANDIDATES="$SHIM/git" "$BIN/quorum-active-task"
+  grep -q 'branch --show-current' "$GIT_LOG"
+  printf 'ref: refs/heads/feat/demo\n' > .git/HEAD
+}
+
 @test "each mode prints the same as the base commit with one rev-parse per directory" {
   SHIM="$BATS_TEST_TMPDIR/shim"; git_shim "$SHIM"; export GIT_LOG="$BATS_TEST_TMPDIR/git.log"
   mkdir -p .tasks/demo; "$BIN/quorum-state" --task demo init HIGH; echo demo > .tasks/.active

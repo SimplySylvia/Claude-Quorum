@@ -77,7 +77,7 @@ linux() { PATH="$FAKE:$PATH" "$BASH" assets/src/bats-linux.sh "$@"; }
   [[ "$(tail -1 "$DOCKER_LOG")" == *" bats-linux --per-file -j 2 tests/" ]]
   : > "$DOCKER_LOG"
   run linux --per-file tests/
-  ! grep -q '^build' "$DOCKER_LOG"
+  ! grep -q '^build' "$DOCKER_LOG" || false
 }
 
 @test "the tree it sends holds untracked files and leaves out ignored and deleted ones" {
@@ -89,8 +89,8 @@ linux() { PATH="$FAKE:$PATH" "$BASH" assets/src/bats-linux.sh "$@"; }
   [ "$status" -eq 0 ]
   grep -qx new.txt "$TAR_LIST"
   grep -qx assets/src/bats-linux.sh "$TAR_LIST"
-  ! grep -qx ignored.txt "$TAR_LIST"
-  ! grep -qx tests/x.bats "$TAR_LIST"
+  ! grep -qx ignored.txt "$TAR_LIST" || false
+  ! grep -qx tests/x.bats "$TAR_LIST" || false
 }
 
 @test "--changed picks the test files here and runs them as --per-file in the container" {
@@ -107,7 +107,7 @@ linux() { PATH="$FAKE:$PATH" "$BASH" assets/src/bats-linux.sh "$@"; }
   run linux --changed --base main
   [ "$status" -eq 0 ]
   [[ "$output" == *"nothing changed since main"* ]]
-  ! grep -q '^run' "$DOCKER_LOG"
+  ! grep -q '^run' "$DOCKER_LOG" || false
 }
 
 @test "an engine that runs Windows containers is said and skipped: the run is native" {
@@ -115,7 +115,7 @@ linux() { PATH="$FAKE:$PATH" "$BASH" assets/src/bats-linux.sh "$@"; }
   run linux -r tests/
   [ "$status" -eq 0 ]
   [[ "$output" == *"bats-linux: Docker's engine runs windows containers, not Linux ones; running natively"* ]]
-  ! grep -q '^run' "$DOCKER_LOG"
+  ! grep -q '^run' "$DOCKER_LOG" || false
   [ "$(cat "$BATS_LOG")" = $'-r\ntests/' ]
 }
 

@@ -872,7 +872,7 @@ bullet() {
   for not in 'One round of the review loop' 'review-loop-light.svg'; do
     [[ "$sub" != *"$not"* ]] || { echo "the blocking rules run into the review loop: $not"; return 1; }
   done
-  ! grep -qx 'What a blind test blocks on:' "$REPO_ROOT/$f"
+  ! grep -qx 'What a blind test blocks on:' "$REPO_ROOT/$f" || false
 }
 
 @test "the friction triager splits CAUSED from CAUSED-LOW" {

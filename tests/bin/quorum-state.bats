@@ -445,7 +445,7 @@ out_has() {
   # A task that never had an early run reads as empty, and init doesn't write the keys.
   "$BIN/quorum-state" --task other init MEDIUM
   run "$BIN/quorum-state" --task other get early_blind; [ "$status" -eq 0 ]; [ -z "$output" ]
-  ! grep -q '^early_blind' .tasks/other/state.md
+  ! grep -q '^early_blind' .tasks/other/state.md || false
 }
 
 @test "root skips resolving the root, and incr passes it on" {
