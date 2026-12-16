@@ -114,6 +114,7 @@ if [ -n "$agent" ]; then
   # or is one) is also read as that path, when another target is named notes.md.
   name=''
   while IFS= read -r target; do
+    target=${target//\\//}
     case "${target##*/}" in [Nn][Oo][Tt][Ee][Ss].[Mm][Dd]) name=${target##*/} ;; esac
   done <<EOF
 $targets
@@ -121,7 +122,7 @@ EOF
   while IFS= read -r target; do
     dir=''
     if [ -n "$name" ] && [ -n "$target" ]; then
-      case "$target" in
+      case "${target//\\//}" in
         */) dir=$target ;;
         /*|[A-Za-z]:[/\\]*) [ ! -d "$target" ] || dir=$target ;;
         *) [ ! -d "${base:-.}/$target" ] || dir=$target ;;

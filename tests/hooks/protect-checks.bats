@@ -391,7 +391,9 @@ ac() {
 
 @test "run notes: a copy or move of a notes.md into a task folder's top level is blocked" {
   for c in 'cp /tmp/notes.md .tasks/demo/' 'cp /tmp/notes.md .tasks/demo' 'mv x/NOTES.md .tasks/demo/.' \
-    'install -m 644 /tmp/notes.md .tasks/demo/' 'cd .tasks && cp /tmp/notes.md demo'; do
+    'install -m 644 /tmp/notes.md .tasks/demo/' 'cd .tasks && cp /tmp/notes.md demo' \
+    "cp 'C:\\Users\\me\\notes.md' .tasks/demo/" "cp /tmp/notes.md '.tasks\\other\\'" \
+    "cp /tmp/notes.md \"$WORK/.tasks/demo\""; do
     run ac Bash quorum:builder "$c"
     [ "$status" -eq 2 ] || { echo "not blocked: $c"; false; }
     [[ "$output" == *"only the run's main session"* ]]
