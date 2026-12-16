@@ -17,3 +17,5 @@
 - **A folder row in the Files tab shows its rollup instead of `N files`.** A folder with nothing to roll up keeps
   `N files`.
 - **Clean folders start folded only under `show all`.** Any other filter draws every shown file's folders open.
+- **A review that kept nothing reads `no open findings`,** not `no findings`, on the Task card, the Files row and the
+  map, since the `findings` filter still lists files whose findings are fixed.

@@ -3571,7 +3571,7 @@ describe('findings tree helpers', () => {
     expect(voted?.parts[2]?.[0]?.color).toBe('error')
     expect(voted?.parts[3]?.[0]?.dim).toBe(true)
     const clean = footprint(list(files), [{ n: 1, findings: { important: 1, nit: 0, preExisting: 0 }, candidates: 1 }, { n: 2, findings: { important: 0, nit: 0, preExisting: 0 }, candidates: 0 }], head)
-    expect(items(clean)?.at(-1)).toBe('no findings')
+    expect(items(clean)?.at(-1)).toBe('no open findings')
     // A kept IMPORTANT awaiting re-review is counted as that, as the tree and key count it, not as important.
     const rounds1 = [{ n: 1, findings: { important: 2, nit: 1, preExisting: 0 }, candidates: 3 }]
     const awaits = footprint(list(files), rounds1, head, 1)
@@ -6439,14 +6439,14 @@ test('the task card shows the footprint line, not reviewed yet before a vote, an
   // One that kept nothing.
   await reload($, files, task([NOTHING_KEPT]))
   pane = await $.ui.mount(ON_TERMINAL)
-  expect(await footprintOf(pane)).toBe('3 files · +99 −4 · no findings')
-  expect((await pane.find({ type: 'Text', text: /^no findings$/ }))?.props.color).toBe('success')
+  expect(await footprintOf(pane)).toBe('3 files · +99 −4 · no open findings')
+  expect((await pane.find({ type: 'Text', text: /^no open findings$/ }))?.props.color).toBe('success')
   await pane.unmount()
 
   // HEAD moved on since the list was recorded.
   await reload($, files, task([NOTHING_KEPT], {}, filesTsv(rows), 'd'.repeat(40)))
   pane = await $.ui.mount(ON_TERMINAL)
-  expect(await footprintOf(pane)).toBe('3 files · +99 −4 · no findings · as of ccccccc')
+  expect(await footprintOf(pane)).toBe('3 files · +99 −4 · no open findings · as of ccccccc')
   await pane.unmount()
 
   // A list with base set whose rows are all planned-only.

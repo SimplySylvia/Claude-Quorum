@@ -84,7 +84,7 @@ footprint line sums up the change, such as `12 files · +268 −11 · 1 importan
 |---|---|
 | `1 important`, `1 nit`, `1 pre` | What the latest voted review round kept |
 | `1 awaiting re-review` | An important finding whose file a fix changed |
-| `no findings`, `not reviewed yet` | The vote kept none; no round has voted yet |
+| `no open findings`, `not reviewed yet` | The vote kept none; no round has voted yet |
 | `as of a1b2c3d` | The list was recorded at an older commit |
 
 From `CONVERGED` on, a requirement a current proof leaves unmet shows as `!` on the Review stage once it's finished, as
@@ -332,7 +332,7 @@ current filter in brackets. Press a key with the Files tab focused, or Tab to a 
 | Filter | Key | Shows |
 |---|---|---|
 | `all` | `a` | every file |
-| `findings` | `f` | files with a finding that isn't dropped |
+| `findings` | `f` | files with a finding that isn't dropped, fixed ones (`✓`) included |
 | `changed` | `h` | files with changed lines |
 | `unplanned` | `u` | files no plan step names |
 | `not yet` | `n` | files not changed yet |

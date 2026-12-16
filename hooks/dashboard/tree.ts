@@ -921,7 +921,7 @@ export function awaitingFrom(reply: string, view: FindingsView | null, rereview:
 
 // The Task card's footprint line once the build has a base: the files changed and their lines (planned-only rows
 // and binary lines left out; a text file the plan marks `(delete)` counts from the start, with its lines removed),
-// the latest voted round's kept findings by severity (or `no findings`, or `not reviewed yet`), and `as of` the
+// the latest voted round's kept findings by severity (or `no open findings`, or `not reviewed yet`), and `as of` the
 // list's commit when HEAD has moved on. `awaiting` of its IMPORTANT findings are awaiting re-review (awaitingOf), and
 // read so, as the tree and key read them. Each item's parts, and its words for a label; and the counts the Quorum tab's
 // Files line reads: the open IMPORTANT findings not awaiting re-review (null before a vote), and those awaiting it.
@@ -936,7 +936,7 @@ export function footprint(list: FileList, rounds: Round[], head: string, awaitin
   const voted = rounds.filter(r => r.findings !== null).at(-1)?.findings
   const waiting = voted ? Math.min(awaiting, voted.important) : 0
   if (!voted) items.push(item('not reviewed yet', undefined, { dim: true }))
-  else if (voted.important + voted.nit + voted.preExisting === 0) items.push(item('no findings', undefined, { color: 'success' }))
+  else if (voted.important + voted.nit + voted.preExisting === 0) items.push(item('no open findings', undefined, { color: 'success' }))
   else {
     if (voted.important > waiting) items.push(item(`${voted.important - waiting} important`, undefined, { color: 'error' }))
     if (waiting) items.push(item(`${waiting} awaiting re-review`, undefined, { color: 'warning' }))
