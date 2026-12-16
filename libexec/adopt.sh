@@ -50,9 +50,10 @@ quorum_adopt_old_id() {
   [ -f "$file" ] || return 2
   { : < "$file"; } 2>/dev/null || return 2
   command -v jq >/dev/null 2>&1 || return 2
-  # first(): jq stops at the first match, so no reader downstream closes the pipe early. \A and \z anchor the whole
-  # string: jq's ^ and $ also match at a newline inside it.
-  id=$(head -n 10 "$file" 2>/dev/null | jq -nrR --arg new "$new" 'first(inputs
+  # first(): jq stops at the first match, so no reader downstream closes the pipe early. jq itself closes it early,
+  # though: head's status is ignored, or under pipefail a head still writing a long line would fail the pipeline and
+  # throw away the id jq printed. \A and \z anchor the whole string: jq's ^ and $ also match at a newline inside it.
+  id=$({ head -n 10 "$file" 2>/dev/null || true; } | jq -nrR --arg new "$new" 'first(inputs
       | fromjson? // empty
       | select(type == "object" and .type? == "derived-from")
       | (.sessions? // []) | if type == "array" then .[] else empty end

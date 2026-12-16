@@ -301,6 +301,54 @@ cr_jq() {
   done
 }
 
+@test "prompt-adopt: skip a session_id like ../evil or a/b moves nothing and writes no flag" {
+  # A pointer alone: with two files, both would land on .tasks/evil and the second move's failure would undo the first.
+  old_files old-1 pointer
+  clear_log "$NEWLOG" old-1
+  before=$(snap)
+  for id in '../evil' 'a/b'; do
+    rm -rf "$SCR"
+    hook_in "$id" "$NEWLOG"; hook
+    [ "$status" -eq 0 ]
+    [ -z "$output" ]
+    [ -z "$stderr" ]
+    [ "$(snap)" = "$before" ]
+    [ ! -e .tasks/evil ]
+    [ ! -e "$SCR/quorum-adopt-done" ]
+  done
+}
+
+@test "prompt-adopt: skip an unreadable transcript moves nothing and writes no done flag" {
+  old_files old-1 pointer
+  clear_log "$NEWLOG" old-1
+  before=$(snap)
+  hook_in new-1 "$NEWLOG"
+  deny_read "$NEWLOG" || skip "this account reads a file it may not read"
+  hook
+  allow_read "$NEWLOG"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [ -z "$stderr" ]
+  [ "$(snap)" = "$before" ]
+  [ ! -e "$SCR/quorum-adopt-done" ]
+}
+
+@test "prompt-adopt: adopt a line over the pipe buffer after the record still reads the old id" {
+  old_files old-1 pointer run
+  clear_log "$BATS_TEST_TMPDIR/l.jsonl" old-1
+  # Line 4, inside the 10 lines read, is 1 MiB: jq stops at the record while the reader is still writing.
+  { sed -n 1,3p "$BATS_TEST_TMPDIR/l.jsonl"
+    awk 'BEGIN { s = "x"; while (length(s) < 1048576) s = s s; printf "{\"type\":\"big\",\"pad\":\"%s\"}\n", s }'
+    sed -n '4,$p' "$BATS_TEST_TMPDIR/l.jsonl"; } > "$NEWLOG"
+  [ "$(wc -c < "$NEWLOG")" -gt 1048576 ]
+  hook_in new-1 "$NEWLOG"; hook
+  [ "$status" -eq 0 ]
+  [ ! -e .tasks/.active-sessions/old-1 ]
+  [ -f .tasks/.active-sessions/new-1 ]
+  [ -f .tasks/.run-sessions/new-1 ]
+  [ "$(line)" = 'Cleared the context · demo carried over at BUILDING · next /quorum:run' ]
+}
+
 @test "prompt-adopt: skip a non-JSON line before the record is passed over and the record adopts" {
   old_files old-1 pointer
   clear_log "$BATS_TEST_TMPDIR/l.jsonl" old-1
@@ -394,6 +442,24 @@ EOF
   hook_in new-1 "$NEWLOG"; hook
   [ "$status" -eq 0 ]
   [ "$(line)" = 'Cleared the context · map billing carried over · next /quorum:map billing' ]
+}
+
+@test "prompt-adopt: line a pointer with no valid slug reads the task carried over" {
+  mkdir -p .tasks/.active-sessions; printf 'Bad/Slug\n' > .tasks/.active-sessions/old-1
+  clear_log "$NEWLOG" old-1
+  hook_in new-1 "$NEWLOG"; hook
+  [ "$status" -eq 0 ]
+  [ -f .tasks/.active-sessions/new-1 ]
+  [ "$(line)" = 'Cleared the context · the task carried over · next /quorum:run' ]
+}
+
+@test "prompt-adopt: line a map marker with no valid map reads the map carried over" {
+  mkdir -p .tasks/.map-sessions; printf 'Bad/Map\n' > .tasks/.map-sessions/old-1
+  clear_log "$NEWLOG" old-1
+  hook_in new-1 "$NEWLOG"; hook
+  [ "$status" -eq 0 ]
+  [ -f .tasks/.map-sessions/new-1 ]
+  [ "$(line)" = 'Cleared the context · the map carried over · next /quorum:map' ]
 }
 
 @test "prompt-adopt: line a pointer and a map marker read the task, not the map" {

@@ -47,9 +47,9 @@ variables in a git command: Claude Code refuses a command it can't show stays in
    `kept: file:line · which of the six kinds · what it is`, or
    `replaced: file:line · what was used · the new code it replaced`. With neither, the file is the one line
    `Nothing kept by the keep-list, nothing replaced by the reuse ladder.` Then record the commit this pass ran on,
-   after your commit if you made one: let `<branch>` be what `quorum-branch branch-of <slug>` prints, and run
-   `quorum-state --task <slug> set simplified "$(git rev-parse <branch>)"`, so `/quorum:run` skips the pass while
-   the branch's tip is unchanged. End your reply with one line that
+   after your commit if you made one: let `<branch>` be what `quorum-branch branch-of <slug>` prints, run
+   `git rev-parse <branch>`, then run `quorum-state --task <slug> set simplified <the SHA it printed>` as its own
+   call, so `/quorum:run` skips the pass while the branch's tip is unchanged. End your reply with one line that
    gives the two counts and names the file, for example
    `Kept by the keep-list: 1 · replaced by the reuse ladder: 0 · .tasks/<slug>/simplify.md`.
 

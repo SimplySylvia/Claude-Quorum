@@ -44,7 +44,8 @@ die() { echo "quorum-run: $*" >&2; exit 2; }
 case $0 in */*) HERE=$(cd "${0%/*}" && pwd) ;; *) HERE=$(pwd) ;; esac  # dirname "$0", without a dirname process
 valid_session() { printf '%s' "$1" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9_-]*$'; }
 # has_line FILE LINE: FILE holds LINE as a whole line, with any CR ignored.
-has_line() { tr -d '\r' < "$1" | grep -qx "$2"; }
+# One awk reading the file, not tr | grep -q: under pipefail, grep closing the pipe early could fail the test.
+has_line() { awk -v l="$2" '{ sub(/\r$/, "") } $0 == l { f = 1; exit } END { exit !f }' "$1"; }
 # marker_dir: set DIR to the main working tree's .tasks/.run-sessions. Each command calls it once; enter calls it after
 # its fallback adoption, which can move the pointer that makes a repo below the project folder the root.
 marker_dir() { DIR="$("$HERE/quorum-active-task" --main)/.tasks/.run-sessions"; }
