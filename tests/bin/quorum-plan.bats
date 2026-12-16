@@ -35,7 +35,8 @@ qp() { "$BIN/quorum-plan" "$@"; }
   run qp sliced; [ "$status" -eq 1 ]
   "$BIN/quorum-state" --task demo set fast false
   python3 - <<'PY'
-p = ".tasks/demo/plan.md"; s = open(p).read(); s = s.replace("4. **Document it**", "- **Document it**"); open(p, "w").write(s)
+p = ".tasks/demo/plan.md"; s = open(p, encoding="utf-8", newline="").read(); s = s.replace("4. **Document it**", "- **Document it**")
+open(p, "w", encoding="utf-8", newline="").write(s)
 PY
   run qp sliced; [ "$status" -eq 1 ]
 }
@@ -260,10 +261,11 @@ gitc() { git -c user.name=t -c user.email=t@example.com "$@"; }
 }
 
 @test "steps-in-range keeps a step that names the folder a changed file sits in" {
+  # UTF-8 and no newline translation: Windows' default for open() reads the plan's em dash as three other characters.
   python3 - <<'PY'
-p = ".tasks/demo/plan.md"; s = open(p).read()
+p = ".tasks/demo/plan.md"; s = open(p, encoding="utf-8", newline="").read()
 s = s.replace("4. **Document it** — `README.md`", "4. **Document it** — `docs`")
-open(p, "w").write(s)
+open(p, "w", encoding="utf-8", newline="").write(s)
 PY
   mkdir -p docs
   echo one > docs/guide.md
