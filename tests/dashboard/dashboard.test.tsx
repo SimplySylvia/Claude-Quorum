@@ -535,12 +535,15 @@ describe('task helpers', () => {
   test('a round expects the reviewers its tier gets, plus any conditional one that replied', () => {
     expect(roundReviewers('review', 'LOW', {}).map(r => r.role)).toEqual(['logic'])
     expect(roundReviewers('review', 'MEDIUM', { 'a11y.md': 'Summary: 0 issues found. Ready to land.' }).map(r => r.role))
-      .toEqual(['logic', 'architecture', 'patterns', 'docs', 'a11y'])
+      .toEqual(['logic', 'architecture', 'a11y'])
+    // Diff mode drops the pattern auditor and gets the docs auditor only on a docs-path change, so both are conditional.
+    expect(roundReviewers('review', 'MEDIUM', { 'docs.md': 'Summary: 0 issues found. Ready to land.' }).map(r => r.role))
+      .toEqual(['logic', 'architecture', 'docs'])
     expect(roundReviewers('plan', 'HIGH', {}).map(r => r.role)).toEqual(['logic', 'architecture', 'patterns', 'docs', 'security'])
     expect(roundReviewers('review', 'LOW', { 'logic.md': SURVIVORS })[0]?.findings).toEqual({ important: 1, nit: 1, preExisting: 0 })
     // A standalone review's HIGH tier always gets the security reviewer, as a plan's does; a task's review loop doesn't.
-    expect(roundReviewers('standalone', 'HIGH', {}).map(r => r.role)).toEqual(['logic', 'architecture', 'patterns', 'docs', 'security'])
-    expect(roundReviewers('review', 'HIGH', {}).map(r => r.role)).toEqual(['logic', 'architecture', 'patterns', 'docs'])
+    expect(roundReviewers('standalone', 'HIGH', {}).map(r => r.role)).toEqual(['logic', 'architecture', 'security'])
+    expect(roundReviewers('review', 'HIGH', {}).map(r => r.role)).toEqual(['logic', 'architecture'])
   })
 
   test('reads a standalone review\'s folder, run, and range', () => {
@@ -633,17 +636,17 @@ test('this session\'s review with no task shows in the band and the pane: review
   let band = await $.ui.mount({ ...BAND, surface: 'terminal' })
   expect(await band.find({ type: 'Text', text: /^ REVIEWING $/ })).toBeDefined()
   expect(await band.find({ type: 'Text', text: /^review-pr-12 · MEDIUM$/ })).toBeDefined()
-  expect(await band.find({ type: 'Text', text: /^reviewers 1\/4$/ })).toBeDefined()
+  expect(await band.find({ type: 'Text', text: /^reviewers 1\/2$/ })).toBeDefined()
   expect(await band.find({ type: 'Button', key: 'next' })).toBeUndefined()
   await band.unmount()
   pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
   expect(await pane.find({ type: 'Text', text: /run 1$/ })).toBeDefined()
-  expect(await pane.find({ type: 'Text', text: /reviewers 1\/4 replied/ })).toBeDefined()
+  expect(await pane.find({ type: 'Text', text: /reviewers 1\/2 replied/ })).toBeDefined()
   expect(await pane.find({ type: 'Text', text: /^✗ Logic & edge cases\s+✗1 n1$/ })).toBeDefined()
   expect(await pane.find({ type: 'Text', text: /^○ Verifier vote\s+waiting$/ })).toBeDefined()
   await pane.unmount()
 
-  for (const role of ['architecture', 'patterns', 'docs']) files[`.tasks/review-pr-12/run-1/${role}.md`] = 'Summary: 0 issues found.\n'
+  for (const role of ['architecture', 'docs']) files[`.tasks/review-pr-12/run-1/${role}.md`] = 'Summary: 0 issues found.\n'
   await $.tool.call({ tool: 'Bash', command: 'cat > .tasks/review-pr-12/run-1/candidates.md' })
   band = await $.ui.mount({ ...BAND, surface: 'terminal' })
   expect(await band.find({ type: 'Text', text: /^voter voting$/ })).toBeDefined()
@@ -715,7 +718,7 @@ test('beside an active task, this session\'s review is live and the rest are his
   const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
   expect(await band.find({ type: 'Text', text: /^ IN_REVIEW $/ })).toBeDefined()
   expect(await band.find({ type: 'Text', text: /^export-csv · MEDIUM$/ })).toBeDefined()
-  expect(await band.find({ type: 'Text', text: /^review-pr-12: reviewers 0\/5$/ })).toBeDefined()
+  expect(await band.find({ type: 'Text', text: /^review-pr-12: reviewers 0\/3$/ })).toBeDefined()
   expect((await band.find({ type: 'Button', key: 'next' }))?.text).toBe('▶ /quorum:review-loop')
   await band.unmount()
 
@@ -1362,7 +1365,7 @@ test('the round\'s reviewers show waiting, running, then their findings', async 
 
   let pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
   expect(await pane.find({ type: 'Text', text: /Code review, round 2 of 3/ })).toBeDefined()
-  expect(await pane.find({ type: 'Text', text: /reviewers 0\/4 replied/ })).toBeDefined()
+  expect(await pane.find({ type: 'Text', text: /reviewers 0\/2 replied/ })).toBeDefined()
   await pane.unmount()
 
   expect(seen.ticks).toBe(0)
@@ -1377,12 +1380,12 @@ test('the round\'s reviewers show waiting, running, then their findings', async 
   await $.turn.complete({ agentId: 'a1', turnId: 'x', answer: 'done', reason: 'answer', durationMs: 1, isAborted: false })
   await $.tool.call({ tool: 'Write', file_path: '/repo/.tasks/export-csv/review/round-2/logic.md', content: SURVIVORS })
   pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await pane.find({ type: 'Text', text: /reviewers 1\/4 replied/ })).toBeDefined()
+  expect(await pane.find({ type: 'Text', text: /reviewers 1\/2 replied/ })).toBeDefined()
   expect(await pane.find({ type: 'Text', text: /^✗ Logic & edge cases\s+✗1 n1$/ })).toBeDefined()
   await pane.unmount()
 
   const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  expect(await band.find({ type: 'Text', text: /^reviewers 1\/4$/ })).toBeDefined()
+  expect(await band.find({ type: 'Text', text: /^reviewers 1\/2$/ })).toBeDefined()
   await band.unmount()
 
   // The first interval was cancelled when the agent finished, so the next agent starts a new one.

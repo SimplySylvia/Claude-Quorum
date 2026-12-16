@@ -296,17 +296,21 @@ export const ROLE_LABEL: Record<string, string> = {
 }
 
 // The reviewers a round runs, per skills/plan, skills/review-loop, skills/review (`standalone`) and skills/map's
-// review of a task breakdown (`breakdown`): the ones the tier always gets, plus any conditional one (tests, a11y,
-// security) that left a reply. The breakdown always gets architecture and patterns, and adds only security, for a
-// HIGH task or once it replied. `files` maps a reviewer's file to its text.
+// review of a task breakdown (`breakdown`): the ones the tier always gets, plus any conditional one (patterns,
+// docs, tests, a11y, security) that left a reply. The breakdown always gets architecture and patterns, and adds
+// only security, for a HIGH task or once it replied. Diff mode (`review`, `standalone`) no longer always runs the
+// pattern auditor, and runs the docs auditor only when the range changes a docs path, so both are conditional
+// there and show only once they replied. `files` maps a reviewer's file to its text.
 export function roundReviewers(kind: 'plan' | 'review' | 'standalone' | 'breakdown', risk: string, files: Record<string, string>): Reviewer[] {
   if (kind === 'breakdown') {
     return ['architecture', 'patterns', ...(risk === 'HIGH' || files['security.md'] !== undefined ? ['security'] : [])]
       .map(role => reviewer(role, files[`${role}.md`]))
   }
   const isWide = risk === 'MEDIUM' || risk === 'HIGH'
-  const always = ['logic', ...(isWide ? ['architecture', 'patterns', 'docs'] : []), ...(kind !== 'review' && risk === 'HIGH' ? ['security'] : [])]
-  const roles = [...always, ...['docs', 'tests', 'a11y', 'security'].filter(r => !always.includes(r) && files[`${r}.md`] !== undefined)]
+  const isDiff = kind === 'review' || kind === 'standalone'
+  const wide = isDiff ? ['architecture'] : ['architecture', 'patterns', 'docs']
+  const always = ['logic', ...(isWide ? wide : []), ...(kind !== 'review' && risk === 'HIGH' ? ['security'] : [])]
+  const roles = [...always, ...['patterns', 'docs', 'tests', 'a11y', 'security'].filter(r => !always.includes(r) && files[`${r}.md`] !== undefined)]
   return roles.map(role => reviewer(role, files[`${role}.md`]))
 }
 

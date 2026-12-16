@@ -71,8 +71,8 @@ worktree, switch anyway, or stop.
 | Tier | Typical changes | Gets |
 |---|---|---|
 | LOW | Copy or style, docs, an isolated test, code behind an off-by-default flag | Plan and code review by 1 reviewer, plus 1 per tests, UI, or docs touched; no human line review if green |
-| MEDIUM | A user-facing workflow, an API endpoint, state logic | Research; plan and code review by 4–6 reviewers; blind test; focused human review |
-| HIGH | Auth, money, destructive migrations, security boundaries, core state machines, build pipelines | Research; plan and code review by 4–7 reviewers, including security; blocking security pass; blind test; human architectural sign-off |
+| MEDIUM | A user-facing workflow, an API endpoint, state logic | Research; plan review by 4–6 reviewers and code review by 3–5; blind test; focused human review |
+| HIGH | Auth, money, destructive migrations, security boundaries, core state machines, build pipelines | Research; plan review by 4–7 reviewers, including security, and code review by 3–5; blocking security pass; blind test; human architectural sign-off |
 
 A LOW task can take the **fast path** (`/quorum:run --fast`, recorded as `fast: true` in `state.md`): a short spec
 with no spec reviewers, no plan round (it goes from spec straight to `BUILDING`), and a code review by the Logic &
