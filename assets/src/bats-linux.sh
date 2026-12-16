@@ -12,8 +12,12 @@
 # --changed works out the test files here, where the branch's history is, and runs those in the container.
 # --changed --list, --timings and --shard run here as run-bats.sh does.
 #
-# Without Docker, or with its engine not running, it says so on stderr and runs run-bats.sh natively instead. It
-# never starts the engine. BATS_LINUX=native runs natively without asking Docker. Bash 3.2 compatible.
+# On Windows, run-bats.sh hands its test runs to this script by itself, so the commands that name run-bats.sh run
+# here with nothing else to change.
+#
+# Without Docker, with its engine not running, or with an engine that runs Windows containers, it says so on stderr
+# and runs run-bats.sh natively instead. It never starts the engine. BATS_LINUX=native runs natively without asking
+# Docker. Every native run it starts has BATS_LINUX=native, so run-bats.sh doesn't hand it back. Bash 3.2 compatible.
 set -u
 
 case "$0" in */*) here=${0%/*} ;; *) here=. ;; esac
@@ -24,7 +28,7 @@ cd "$top" || exit 2
 native() {
   [ -n "${1:-}" ] && echo "bats-linux: $1; running natively" >&2
   shift
-  exec "$BASH" "$here/run-bats.sh" "$@"
+  BATS_LINUX=native exec "$BASH" "$here/run-bats.sh" "$@"
 }
 
 reason=
@@ -32,12 +36,14 @@ if [ "${BATS_LINUX:-}" = native ]; then
   native "" "$@"
 fi
 for a in "$@"; do
-  case "$a" in --list|--timings|--shard) exec "$BASH" "$here/run-bats.sh" "$@" ;; esac
+  case "$a" in --list|--timings|--shard) BATS_LINUX=native exec "$BASH" "$here/run-bats.sh" "$@" ;; esac
 done
 if ! command -v docker >/dev/null 2>&1; then
   reason="docker isn't installed"
-elif ! docker version --format '{{.Server.Version}}' >/dev/null 2>&1; then
+elif ! os=$(docker version --format '{{.Server.Os}}' 2>/dev/null); then
   reason="Docker's engine isn't running"
+elif [ "$os" != linux ]; then
+  reason="Docker's engine runs $os containers, not Linux ones"
 fi
 [ -z "$reason" ] || native "$reason" "$@"
 
@@ -60,7 +66,7 @@ if [ "${1:-}" = --changed ]; then
     if [ "${!i}" = -j ]; then n=$((i + 1)); jobs=(-j "${!n}"); fi
     i=$((i + 1))
   done
-  list=$("$BASH" "$here/run-bats.sh" "$@" --list) || exit $?
+  list=$(BATS_LINUX=native "$BASH" "$here/run-bats.sh" "$@" --list) || exit $?
   if ! printf '%s\n' "$list" | grep -q '\.bats$' || printf '%s\n' "$list" | grep -q '^run-bats.sh:'; then
     printf '%s\n' "$list"
     exit 0

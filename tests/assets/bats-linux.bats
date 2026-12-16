@@ -3,9 +3,11 @@ load ../helpers
 
 # assets/src/bats-linux.sh runs in a throwaway repo holding a copy of it, run-bats.sh and the Dockerfile. $FAKE holds
 # a fake docker, which logs each call to $DOCKER_LOG and, for `run`, the names in the tar stream it is sent to
-# $TAR_LIST; `version` fails when $DOCKER_DOWN exists, and `image inspect` when $NO_IMAGE does. A fake bats logs its
+# $TAR_LIST; `version` prints the engine's OS from $DOCKER_OS, or fails when $DOCKER_DOWN exists, and `image inspect`
+# fails when $NO_IMAGE does. A fake bats logs its
 # arguments to $BATS_LOG, so a native run shows up there, and prints an empty TAP plan.
 setup() {
+  unset BATS_LINUX
   make_repo
   mkdir -p assets/src tests
   cp "$REPO_ROOT/assets/src/bats-linux.sh" "$REPO_ROOT/assets/src/run-bats.sh" \
@@ -13,12 +15,13 @@ setup() {
   FAKE="$BATS_TEST_TMPDIR/fake"
   mkdir -p "$FAKE"
   DOCKER_LOG="$BATS_TEST_TMPDIR/docker.log" TAR_LIST="$BATS_TEST_TMPDIR/tar.list" BATS_LOG="$BATS_TEST_TMPDIR/bats.log"
-  DOCKER_DOWN="$BATS_TEST_TMPDIR/down" NO_IMAGE="$BATS_TEST_TMPDIR/noimage"
+  DOCKER_DOWN="$BATS_TEST_TMPDIR/down" NO_IMAGE="$BATS_TEST_TMPDIR/noimage" DOCKER_OS="$BATS_TEST_TMPDIR/os"
+  echo linux > "$DOCKER_OS"
   cat > "$FAKE/docker" <<FAKE
 #!/bin/sh
 echo "\$*" >> "$DOCKER_LOG"
 case "\$1" in
-  version) [ ! -e "$DOCKER_DOWN" ] ;;
+  version) [ ! -e "$DOCKER_DOWN" ] && cat "$DOCKER_OS" ;;
   image) [ ! -e "$NO_IMAGE" ] ;;
   build) cat > /dev/null; rm -f "$NO_IMAGE" ;;
   run) tar -tf - | LC_ALL=C sort > "$TAR_LIST" ;;
@@ -49,7 +52,7 @@ linux() { PATH="$FAKE:$PATH" "$BASH" assets/src/bats-linux.sh "$@"; }
   run linux -r tests/
   [ "$status" -eq 0 ]
   [[ "$output" == *"bats-linux: Docker's engine isn't running; running natively"* ]]
-  [ "$(cat "$DOCKER_LOG")" = "version --format {{.Server.Version}}" ]
+  [ "$(cat "$DOCKER_LOG")" = "version --format {{.Server.Os}}" ]
   [ "$(cat "$BATS_LOG")" = $'-r\ntests/' ]
 }
 
@@ -105,4 +108,33 @@ linux() { PATH="$FAKE:$PATH" "$BASH" assets/src/bats-linux.sh "$@"; }
   [ "$status" -eq 0 ]
   [[ "$output" == *"nothing changed since main"* ]]
   ! grep -q '^run' "$DOCKER_LOG"
+}
+
+@test "an engine that runs Windows containers is said and skipped: the run is native" {
+  echo windows > "$DOCKER_OS"
+  run linux -r tests/
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"bats-linux: Docker's engine runs windows containers, not Linux ones; running natively"* ]]
+  ! grep -q '^run' "$DOCKER_LOG"
+  [ "$(cat "$BATS_LOG")" = $'-r\ntests/' ]
+}
+
+# On Windows (a fake uname says MINGW64), run-bats.sh hands a test run to bats-linux.sh, which runs it in the
+# container; --shard, --list and BATS_LINUX=native stay native, and a native fallback doesn't come back to it.
+@test "on Windows run-bats.sh hands its test runs to the container, and keeps --shard, --list and native runs" {
+  printf '#!/bin/sh\necho MINGW64_NT-10.0\n' > "$FAKE/uname"; chmod +x "$FAKE/uname"
+  run env PATH="$FAKE:$PATH" "$BASH" assets/src/run-bats.sh --per-file -j 2 tests/
+  [ "$status" -eq 0 ]
+  [[ "$(tail -1 "$DOCKER_LOG")" == *" bats-linux --per-file -j 2 tests/" ]]
+  : > "$DOCKER_LOG"
+  run env PATH="$FAKE:$PATH" "$BASH" assets/src/run-bats.sh --per-file --shard 1/1 tests/
+  run env PATH="$FAKE:$PATH" "$BASH" assets/src/run-bats.sh --changed --base main --list
+  run env PATH="$FAKE:$PATH" BATS_LINUX=native "$BASH" assets/src/run-bats.sh -r tests/
+  [ "$status" -eq 0 ]; [ "$(cat "$BATS_LOG")" = $'-r\ntests/' ]
+  [ ! -s "$DOCKER_LOG" ]
+  touch "$DOCKER_DOWN"
+  run env PATH="$FAKE:$PATH" "$BASH" assets/src/run-bats.sh -r tests/
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Docker's engine isn't running; running natively"* ]]
+  [ "$(cat "$BATS_LOG")" = $'-r\ntests/' ]
 }

@@ -70,6 +70,9 @@ jobs:
   # starts cost far more there, so it takes more parts.
   windows:
     name: bats ${{ matrix.shard }}/${{ matrix.shards }} (windows-latest)
+    # These jobs test Git Bash itself, so run-bats.sh doesn't hand the run to a Linux container.
+    env:
+      BATS_LINUX: native
     strategy:
       fail-fast: false
       matrix:
@@ -99,6 +102,9 @@ jobs:
   # The worktree files again with native symlinks, the other link mode.
   windows-symlinks:
     name: bats, worktree files, native symlinks (windows-latest)
+    # These jobs test Git Bash itself, so run-bats.sh doesn't hand the run to a Linux container.
+    env:
+      BATS_LINUX: native
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
