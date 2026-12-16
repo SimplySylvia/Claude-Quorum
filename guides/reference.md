@@ -18,12 +18,14 @@ Walkthroughs: [Running a task](running-a-task.md), [Reviewing a diff](reviewing-
 | Flag | Used by | What it does |
 |---|---|---|
 | `--yes` | `init-pipeline`, `run`, `plan`, `review`, `research`, `map` | Only when you type it. The command takes its own proposals and recommended answers without asking, and says what it chose. It never answers these: a HIGH tier, the requirements drawn from a ticket, unlocking a check file, the busy-tree question, the run's end gate (it never picks the merge), or a write by `codify-lesson` or `retro`. In `run`, a HIGH task's plan approval always asks. |
-| `--models` | `run`, `spec-and-eval`, `plan`, `review-loop`, `blind-test`, `pr-draft`, `review` | Asks again which model each agent group runs on, instead of using the task's recorded choice. In `run`, it asks only in the first stage that starts them. Why each model: [Models](how-it-works.md#models). |
+| `--models` | `run`, `spec-and-eval`, `plan`, `build`, `review-loop`, `blind-test`, `pr-draft`, `review` | Asks again which model each agent group runs on, instead of using the task's recorded choice. In `run`, it asks only in the first stage that starts them. Why each model: [Models](how-it-works.md#models). |
 
 ### /quorum:init-pipeline
 
 Bootstraps a repo, once: the Verification Commands in `CLAUDE.md` (or in `AGENTS.md` if you choose, with `CLAUDE.md`
-importing it), `REVIEW.md`, `.claude/hooks/verify-completion.sh`, and a gitignored `.tasks/`.
+importing it), `REVIEW.md`, `.claude/hooks/verify-completion.sh`, and a gitignored `.tasks/`. When the test tool can
+select tests by what changed since a commit (nx, or a test script that is one `vitest` or `jest` call), it also offers
+a changed-only test command, which builds and fixes run in place of the whole suite.
 
     /quorum:init-pipeline [--yes]
 
@@ -84,12 +86,13 @@ Stage 2: `plan.md`, reviewed and approved. It shows [the overlap report](#overla
 Stage 3: the build, on `feat/<slug>` or `fix/<slug>`. It records `base_sha`, runs the builder, and shows
 [the overlap report](#overlap-report) when the build ends.
 
-    /quorum:build [<slug>] [--worktree] [--switch-anyway]
+    /quorum:build [<slug>] [--worktree] [--switch-anyway] [--models]
 
 | Flag | What it does |
 |---|---|
 | `--worktree` | As in `run`. The `worktrees` setting does this for every task. |
 | `--switch-anyway` | As in `run`. |
+| `--models` | See [shared flags](#flags-every-command-shares). |
 
 ### /quorum:simplify-diff
 
@@ -721,12 +724,14 @@ Set through Claude Code's plugin options. Defaults are in `.claude-plugin/plugin
 | `nit_cap` | `2` | Most `[NIT]` findings per review pass |
 | `stop_hook_enabled` | `true` | Turn the Stop-hook check off for a while |
 | `verify_timeout_s` | `300` | Timeout for `verify-completion.sh` |
+| `final_checks` | `full` | What the final proof runs: `full`, or `ci` for only what the task's changes reach, leaving the whole suite to CI ([Known limits](guardrails.md#known-limits)) |
 | `security_on_medium` | `false` | Also run the security pass for MEDIUM tasks |
 | `reviewer_model` | `ask` | Model for the agents whose judgment decides what ships: the code, security and spec reviewers (as the Feasibility Critic) and the voter¹ |
 | `standard_model` | `ask` | Model for the second-opinion agents: the pattern, docs and accessibility auditors, the source verifier, and the spec reviewer as the Spec Improver¹ |
+| `worker_model` | `ask` | Model for the builder; from the second review round on, its fixes run on the session's model¹ |
 | `helper_model` | `ask` | Model for the friction triager and the PR writer¹ |
 | `model_overrides` | (none) | Per-agent overrides that beat the groups above, as comma-separated `<agent>=<model>` pairs (`docs-auditor=inherit`)¹ |
-| `mechanical_model` | (none: the session's model) | Model for the steps of a large plan that the plan marks mechanical; a mid-tier model at the least¹ |
+| `mechanical_model` | (none: `worker_model`) | Model for the steps of a large plan that the plan marks mechanical¹ |
 | `secret_guard` | `true` | Block reading credential files and committing lines that look like secrets ([Guardrails](guardrails.md)) |
 | `protected_paths` | (none) | More check files a task can't change while it builds or is in review, and that `/quorum:simplify` never edits, as comma-separated globs ([Guardrails](guardrails.md)) |
 | `worktrees` | `false` | Build each task in its own git worktree ([More than one task at a time](running-a-task.md#more-than-one-task-at-a-time)) |
@@ -734,30 +739,34 @@ Set through Claude Code's plugin options. Defaults are in `.claude-plugin/plugin
 | `blind_block_dirs` | `src,app,lib,packages,Source,Content` | Folders the blind user can't read² |
 | `blind_block_exts` | `ts,tsx,js,jsx,py,rs,go,cpp,h,java,kt,rb` | File types the blind user can't read² |
 
-¹ `reviewer_model`, `standard_model` and `helper_model` take `ask`, `inherit`, or a model name; `model_overrides`
-takes `inherit` or a model name per pair, and is never asked for. Why each: [Models](how-it-works.md#models).
-² A repo can override the two block lists in `.claude/quorum.json`, which helps in monorepos.
+¹ `reviewer_model`, `standard_model`, `worker_model` and `helper_model` take `ask`, `inherit`, or a model name;
+`model_overrides` takes `inherit` or a model name per pair, and is never asked for. Why each:
+[Models](how-it-works.md#models). ² A repo can override the two block lists in `.claude/quorum.json`, which helps in
+monorepos.
 
 ### Choosing models
 
-The first task in a repo asks for the deciding, second-opinion and helper models. The choices are the models
+The first task in a repo asks for the deciding, second-opinion, worker and helper models. The choices are the models
 Claude Code offers at that moment. The answers go in the task's `state.md`, and every later command on the task
 uses them. `model_overrides` is never asked for: a pair in it beats the group for every task in the repo.
 
-Each command that starts reviewers or helpers takes the first of these that is set:
+Each command that starts reviewers, the builder or helpers takes the first of these that is set:
 
 1. `--models` on the command: it asks again.
 2. The task's choice in `state.md`.
 3. The repo's remembered choice in `.claude/quorum.json` (`quorum-config`). Each answer is saved there, so later
    tasks don't ask. Commit the file to share the choice with your team.
-4. The `reviewer_model`, `standard_model` and `helper_model` options, set to `inherit` or a model name, for every
-   repo.
+4. The `reviewer_model`, `standard_model`, `worker_model` and `helper_model` options, set to `inherit` or a model
+   name, for every repo.
 5. Otherwise it asks. With `--yes`, it uses `inherit` instead and says so.
 
-If a recorded model is retired, Quorum asks again. Why each choice: [Models](how-it-works.md#models).
+If a recorded model is retired, Quorum asks again. Why each choice: [Models](how-it-works.md#models). Which agent
+runs on which choice at each stage: [Which model runs at each stage](how-it-works.md#which-model-runs-at-each-stage).
 
 **Slow checks.** Mark a slow `eval.md` row `Final proof only.` so only the final proof runs it. The Stop hook skips
-its checks when nothing changed since they last passed. Both: [Known limits](guardrails.md#known-limits).
+its checks when nothing changed since they last passed. Builds and fixes run only the tests the task's changes reach,
+when `verify-completion.sh` has an affected-tests command; the final proof runs the whole script, or leaves it to CI
+with `final_checks: ci`. All three: [Known limits](guardrails.md#known-limits).
 
 ## Files each agent leaves
 
@@ -917,8 +926,9 @@ These are in `bin/`, on the Bash PATH while the plugin is enabled. From a termin
 |---|---|
 | `quorum-active-task` | Resolves, sets, or clears the active task: this session's, below |
 | `quorum-branch` | The default branch; starts a task's branch or worktree; [merges it locally](#local-merge) |
+| `quorum-checks` | Runs `verify-completion.sh` at a scope: `--changed` (what the task's changes reach) or `--full` ([Known limits](guardrails.md#known-limits)) |
 | `quorum-config` | Reads and writes `.claude/quorum.json` |
-| `quorum-detect-stack` | Detects the stack and its fast checks |
+| `quorum-detect-stack` | Detects the stack, its fast checks, and an affected-tests command |
 | [`quorum-files`](#quorum-files) | Records a task's changed files |
 | `quorum-findings` | Parses review findings |
 | `quorum-git` | Runs git where a sandbox hides it |
@@ -930,7 +940,7 @@ These are in `bin/`, on the Bash PATH while the plugin is enabled. From a termin
 | `quorum-plan` | Reads `plan.md`'s steps, whole or only the ones a diff range touches |
 | [`quorum-render-plan`](#quorum-render-plan) | Writes `plan.html` |
 | `quorum-render-review` | Prints a new `REVIEW.md` |
-| `quorum-render-verify` | Prints a repo's `verify-completion.sh` |
+| `quorum-render-verify` | Prints a repo's `verify-completion.sh`, with a changed-scope command per check (`--changed`) |
 | `quorum-report-check` | [Checks a saved report](#report-check) for its kind |
 | `quorum-research-check` | Checks research claims |
 | `quorum-review-brief` | The part of `rd.md` and `eval.md` a diff range's reviewer needs |
@@ -942,7 +952,7 @@ These are in `bin/`, on the Bash PATH while the plugin is enabled. From a termin
 | `quorum-state` | Reads and updates `state.md`; `sweep` [marks merged tasks](#merged-sweep); `index` [lists every task](#state-index) |
 | [`quorum-ticket`](#quorum-ticket) | Reads and saves a ticket's snapshot |
 | [`quorum-usage`](#usage-tsv) | Prints what a task's agents spent: responses, tokens, and time |
-| `quorum-verify-stamp` | Says whether `verify-completion.sh` has already passed on exactly this tree |
+| `quorum-verify-stamp` | Says whether `verify-completion.sh` has already passed on exactly this tree, at a scope |
 | [`quorum-validate`](#quorum-validate) | Checks spec, plan, and final proof against each other |
 
 **The session's own task.** `quorum-active-task` takes `CLAUDE_CODE_SESSION_ID` as the session id. With an id, it
@@ -1130,7 +1140,7 @@ Each ticket criterion is settled and confirmed at the spec stage, so the plan ch
 | `.claude-plugin/marketplace.json` | Marketplace manifest (lists this repo as its only plugin) |
 | `skills/` | The 15 commands' skills, and the model-invocable `pipeline-laws`, `debugging`, and `grilling`. Each stage `run` chains keeps its instructions in `steps.md` |
 | `agents/` | The 15 [agents](#agents) |
-| `hooks/` | `hooks.json`; `session-laws.sh`, `block-source-read.sh`, `pretool-guards.sh` (which runs `protect-checks.sh`, `map-guard.sh` and `run-guard.sh`), `secret-guard.sh`, `stop-verify.sh`, `save-report.sh`, `report-scope.sh`, `record-pr.sh`, `save-usage.sh`, `usage-scan.sh`, `session-end.sh`, `task-context.sh`, `shell-words.sh`, `guard-prelude.sh`, `verify-key.sh`; and `dashboard/`, the dashboard's hooks module. What the guards do: [Guardrails](guardrails.md) |
+| `hooks/` | `hooks.json`; `session-laws.sh`, `pretool-guards.sh` (the one PreToolUse hook, which runs `block-source-read.sh`, `protect-checks.sh`, `map-guard.sh`, `run-guard.sh` and `secret-guard.sh`), `stop-verify.sh`, `save-report.sh`, `report-scope.sh`, `record-pr.sh`, `save-usage.sh`, `usage-scan.sh`, `session-end.sh`, `task-context.sh`, `shell-words.sh`, `guard-prelude.sh`, `hook-input.sh`, `verify-key.sh`; and `dashboard/`, the dashboard's hooks module. What the guards do: [Guardrails](guardrails.md) |
 | `types/` | The type contract for the values the dashboard keeps in the session |
 | `bin/` | 29 [helpers](#helpers), on the Bash PATH while the plugin is enabled |
 | `libexec/` | Git support for `quorum-git` and the helpers |

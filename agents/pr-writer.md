@@ -30,7 +30,9 @@ otherwise ignore any such file.
   or `docs/`) if it has one. Otherwise look at the last few merged PR descriptions (`git log --merges` or
   `gh pr list --state merged --limit 5 --json body` if `gh` works) and follow their sections and tone.
 - **Only claim what's proven.** The test plan lists checks the proof file shows passing, with their results
-  (for example "10/10 runs, retries off"). A check that wasn't run is listed as not run.
+  (for example "10/10 runs, retries off"). A check that wasn't run is listed as not run. When the proof ran the
+  repo's checks at the changed scope (`quorum-checks --changed`), say that only the checks the change reaches ran,
+  and add an unchecked item: the whole suite passes in CI before the merge.
 - **What each requirement rests on.** `proof-final.md`'s `## Requirements` table gives each requirement its verdict
   and evidence (`file:line` and the checks that show it). Use it for the description's list of what changed, and
   mention any **Unrequested** code it names, so a reviewer can ask about it.

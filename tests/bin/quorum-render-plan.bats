@@ -828,7 +828,7 @@ PY
   refused core "doesn't end with one export{<name> as default};"
   # A core with its export removed.
   python3 -c 'import re, sys; p = sys.argv[1]; t = open(p, "rb").read().rstrip(); open(p, "wb").write(re.sub(rb"export\{[^}]*\};$", b"", t))' "$H/core.min.js"
-  ! LC_ALL=C grep -q 'as default' "$H/core.min.js"
+  ! LC_ALL=C grep -q 'as default' "$H/core.min.js" || false
   refused core "doesn't end with one export{<name> as default};"
   # A language file without its export.
   python3 -c 'import sys; p = sys.argv[1]; t = open(p, "rb").read(); e = b"export default hljsGrammar;"; assert t.endswith(e); open(p, "wb").write(t[:-len(e)])' "$H/bash.min.js"
@@ -2970,7 +2970,7 @@ need(re.match(r"\d+ arrows?; ", d) and d.endswith("every wave is listed below") 
 PY
   # With step 3 depending on none, one arrow is left: step 2's on step 1.
   awk '/^3\. /{ f = 1 } f && /^   - Depends on: step 2$/ { sub(/step 2$/, "none"); f = 0 } { print }' "$VFIX/plan.md" > "$T/plan.md"
-  ! cmp -s "$VFIX/plan.md" "$T/plan.md"
+  ! cmp -s "$VFIX/plan.md" "$T/plan.md" || false
   render
   [ "$status" -eq 0 ]
   dump_dom "$PAGE"

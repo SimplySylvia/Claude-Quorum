@@ -201,9 +201,13 @@ record` printed to stderr, if it printed one.
 1. **Verification proof:** first `quorum-files record` (show the line it printed to stderr, if it printed one), then
    start `quorum:prover` with:
 
-   > Final proof. Task `<slug>`. Base commit `<quorum-state get base_sha>`. Run `bash .claude/hooks/verify-completion.sh`
-   > and every row in `.tasks/<slug>/eval.md`, then give each requirement in `.tasks/<slug>/rd.md` a verdict. Read
-   > `CLAUDE.md` first. Apply the shared writing rule, `<plugin root>/skills/pipeline-laws/writing.md`.
+   > Final proof. Task `<slug>`. Base commit `<quorum-state get base_sha>`. Run
+   > `quorum-checks --task <slug> <--full or --changed>` and every row in `.tasks/<slug>/eval.md`, then give each
+   > requirement in `.tasks/<slug>/rd.md` a verdict. Read `CLAUDE.md` first. Apply the shared writing rule,
+   > `<plugin root>/skills/pipeline-laws/writing.md`.
+
+   The checks run at the scope `<final_checks>` sets: `--full`, or `--changed` when it is `ci`, which leaves the
+   whole suite to the repo's CI.
 
    Report file: `.tasks/<slug>/proof-final.md`; check it with `quorum-report-check proof .tasks/<slug>/proof-final.md`,
    and show its `Result:` line and the path. A second failure stops as section 0 says: a counted run by **A stop in

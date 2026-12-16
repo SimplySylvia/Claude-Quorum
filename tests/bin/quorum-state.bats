@@ -47,12 +47,15 @@ teardown() { cleanup_repo; }
   "$BIN/quorum-state" --task demo init MEDIUM PLANNING
   run "$BIN/quorum-state" get reviewer_model; [ "$status" -eq 0 ]; [ -z "$output" ]
   run "$BIN/quorum-state" get standard_model; [ "$status" -eq 0 ]; [ -z "$output" ]
+  run "$BIN/quorum-state" get worker_model;   [ "$status" -eq 0 ]; [ -z "$output" ]
   run "$BIN/quorum-state" get helper_model;   [ "$status" -eq 0 ]; [ -z "$output" ]
   "$BIN/quorum-state" set reviewer_model inherit
   "$BIN/quorum-state" set standard_model claude-sonnet-5-5
+  "$BIN/quorum-state" set worker_model claude-sonnet-5-5
   "$BIN/quorum-state" set helper_model 'claude-haiku-5-5[1m]'
   run "$BIN/quorum-state" get reviewer_model; [ "$output" = "inherit" ]
   run "$BIN/quorum-state" get standard_model; [ "$output" = "claude-sonnet-5-5" ]
+  run "$BIN/quorum-state" get worker_model;   [ "$output" = "claude-sonnet-5-5" ]
   run "$BIN/quorum-state" get helper_model;   [ "$output" = "claude-haiku-5-5[1m]" ]
   "$BIN/quorum-state" clear helper_model
   run "$BIN/quorum-state" get helper_model;   [ -z "$output" ]
@@ -62,6 +65,7 @@ teardown() { cleanup_repo; }
   "$BIN/quorum-state" --task demo init LOW
   run "$BIN/quorum-state" set reviewer_model "two words"; [ "$status" -eq 1 ]
   run "$BIN/quorum-state" set standard_model "two words"; [ "$status" -eq 1 ]
+  run "$BIN/quorum-state" set worker_model "two words";   [ "$status" -eq 1 ]
   run "$BIN/quorum-state" set helper_model -x;            [ "$status" -eq 1 ]
   run "$BIN/quorum-state" set helper_model "";            [ "$status" -eq 1 ]
 }
@@ -441,7 +445,7 @@ out_has() {
   # A task that never had an early run reads as empty, and init doesn't write the keys.
   "$BIN/quorum-state" --task other init MEDIUM
   run "$BIN/quorum-state" --task other get early_blind; [ "$status" -eq 0 ]; [ -z "$output" ]
-  ! grep -q '^early_blind' .tasks/other/state.md
+  ! grep -q '^early_blind' .tasks/other/state.md || false
 }
 
 @test "root skips resolving the root, and incr passes it on" {
@@ -1112,6 +1116,28 @@ refused() {
   [ "$status" -eq 0 ]; [ -z "$output" ]; [ -z "$stderr" ]
   run --separate-stderr "$BIN/quorum-state" get built_steps
   [ "$status" -eq 0 ]; [ -z "$output" ]; [ -z "$stderr" ]
+}
+
+@test "fields reads several keys at once, as get reads each" {
+  "$BIN/quorum-state" --task demo init MEDIUM
+  "$BIN/quorum-state" push unlocked 'ci/a b.yml'
+  "$BIN/quorum-state" push unlocked Makefile
+  tab=$(printf '\t')
+  # A null scalar prints nothing, a list prints one line per item, an unknown key is noted and skipped.
+  run --separate-stderr "$BIN/quorum-state" fields status base_sha unlocked plan_round round
+  [ "$status" -eq 0 ]
+  [ "$output" = "status${tab}BUILDING
+unlocked${tab}ci/a b.yml
+unlocked${tab}Makefile
+round${tab}0" ]
+  [ "$stderr" = "quorum-state: unknown key: plan_round" ]
+  "$BIN/quorum-state" set base_sha abc123
+  run "$BIN/quorum-state" fields base_sha
+  [ "$output" = "base_sha${tab}abc123" ]
+  [ "$output" = "base_sha${tab}$("$BIN/quorum-state" get base_sha)" ]
+  # No state file is an error, as it is for get; no key is a usage error.
+  run "$BIN/quorum-state" --task nothing fields status; [ "$status" -eq 1 ]
+  run "$BIN/quorum-state" fields;                        [ "$status" -eq 1 ]
 }
 
 # ---------------------------------------------------------------- index

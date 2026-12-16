@@ -6,6 +6,8 @@ load ../helpers
 # $BATS_LOG. (Not a link to grep: where `ln -s` copies, as in Git Bash, a copy of grep.exe outside its folder can't
 # load its DLLs with only $FAKE on PATH.)
 setup() {
+  # On Windows, run-bats.sh would hand these runs to bats-linux.sh: the cases here are about its own runs.
+  export BATS_LINUX=native
   FAKE="$BATS_TEST_TMPDIR/fake"
   mkdir -p "$FAKE"
   printf '#!/bin/sh\nexec "%s" "$@"\n' "$(command -v grep)" > "$FAKE/grep"

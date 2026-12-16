@@ -74,3 +74,26 @@ cmd() { detect "$1" | jq -r ".commands.$2 // \"null\""; }
   [ "$(cmd python-uv setup)" = "uv sync" ]
   [ "$(cmd rust setup)" = "null" ]
 }
+
+# A package.json with this test script, in a folder of its own.
+node_with_test() {
+  d="$BATS_TEST_TMPDIR/n$RANDOM"; mkdir -p "$d"; : > "$d/package-lock.json"
+  jq -n --arg t "$1" '{name: "x", scripts: {test: $t}}' > "$d/package.json"
+  "$BIN/quorum-detect-stack" "$d" | jq -r '.commands.test_changed // "null"'
+}
+
+@test "test_changed: the affected-tests form of a vitest, jest or nx test command, reading QUORUM_CHECK_BASE" {
+  [ "$(cmd node-ts test_changed)" = 'pnpm exec vitest run --changed "$QUORUM_CHECK_BASE" --passWithNoTests' ]
+  [ "$(cmd monorepo-nx test_changed)" = 'yarn nx affected -t test --base="$QUORUM_CHECK_BASE"' ]
+  [ "$(node_with_test 'jest --ci')" = 'npx jest --changedSince="$QUORUM_CHECK_BASE" --passWithNoTests' ]
+  detect node-ts | jq -e '.sources.test_changed == "package.json scripts.test (vitest)"'
+}
+
+@test "test_changed: none for a script that does more than one call, another runner, or another stack" {
+  [ "$(node_with_test 'tsc && vitest run')" = null ]
+  [ "$(node_with_test 'mocha')" = null ]
+  [ "$(node_with_test 'jest | tee out')" = null ]
+  [ "$(cmd python-uv test_changed)" = null ]
+  [ "$(cmd go test_changed)" = null ]
+  [ "$(cmd node-npm-default test_changed)" = null ]
+}

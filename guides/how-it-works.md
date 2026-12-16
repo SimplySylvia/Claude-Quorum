@@ -71,6 +71,16 @@ fixture app carries two planted bugs; a red stage is one sending the work back:
   </picture>
 </p>
 
+Each agent runs on one of five models, and every agent in the diagrams below carries that model's badge. Why
+each group gets the model it does, and how to change it: [Models](#models).
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../assets/model-groups-dark.svg">
+    <img src="../assets/model-groups-light.svg" alt="The model each agent runs on, the badge on each agent in Quorum's diagrams. D, Deciding: the agents judge what ships, which findings get fixed and whether the work is done; a weaker model here misses bugs, so your session's model is recommended; the code reviewer, security reviewer, verifier-voter, and spec reviewer as the Feasibility Critic; setting reviewer_model. 2, Second opinion: each answers one narrow question against a named rule, path list or cited page, and a decider weighs each answer, so the strongest model below your session's is recommended; the pattern, docs and accessibility auditors, the source verifier, and the spec reviewer as the Spec Improver; setting standard_model. H, Helper: they summarize and sort what the other agents found and judge nothing new, so the fastest model is recommended; the friction triager and PR writer; setting helper_model. W, Worker: the builder writes the code an approved plan or a review's findings describe, and reviewers and the prover check it, so the strongest model below your session's is recommended; from the second review round on, its fixes run on your session's model; setting worker_model, and mechanical_model can take a large plan's mechanical steps. S, Session: they research, plan, prove, and try the build as a new user, and always run on your session's model without being asked; the researcher, planner, prover and blind user; no setting. The first task in a repo asks for D, 2, W and H once, and .claude/quorum.json remembers them; --models asks again; model_overrides moves one agent out of its group." width="880">
+  </picture>
+</p>
+
 Each band below is a command, and the chips are the agents it starts, with when each one runs underneath. No agent
 sees the conversation that produced the code. The [Agents](reference.md#agents) table lists each one, and
 [Files each agent leaves](reference.md#files-each-agent-leaves) what it writes in `.tasks/`.
@@ -78,7 +88,7 @@ sees the conversation that produced the code. The [Agents](reference.md#agents) 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/agent-map-dark.svg">
-    <img src="../assets/agent-map-light.svg" alt="Agent map. Bootstrap writes CLAUDE.md's Verification Commands, REVIEW.md, and the check script. Spec and eval: researcher (MEDIUM/HIGH, or with --research), then the spec, linted and every check tried once, then two spec reviewers in parallel; --bug reproduces the bug first, --deep-research uses lensed researchers instead, and --from-ticket starts the spec from a ticket. Plan: the planner writes plan.md, also drawn as plan.html and in the dashboard's Plan tab, the same reviewers as the review loop check it in plan mode, the voter drops false alarms, the planner revises up to twice, and you approve it, revise it, or change the spec. Build: builder, test first and with the checks locked, then prover; with --worktree, in the task's own git worktree, and for a plan of 4 or more steps, a builder per step. From the build to the review loop, a MEDIUM or HIGH task gets the early blind test first. Review loop: up to five reviewers in parallel by tier and by what changed, then the verifier-voter; surviving IMPORTANT findings go to the builder and back into review, and after round 3 the task halts for a redesign. Security and blind test (MEDIUM/HIGH): security reviewer, blind user, live accessibility check, friction triager (CAUSED-LOW friction becomes a follow-up), prover; blockers go back to the review loop; its early run, before review, is the blind user and the triage only. Human gate: you review MEDIUM and HIGH tasks, then the end gate: merge into the local default branch, draft a PR (pr-writer, citing each requirement's verdict), or stop. Apart from the stages, review any diff with /quorum:review: the review loop's reviewers by tier, plus security for HIGH (and MEDIUM with security_on_medium), then the verifier-voter, one round, with no task needed; --fix hands the kept findings to the builder, and --comment posts them as a GitHub review after you approve. Research a question, also apart from the stages, with /quorum:research: researchers through four lenses (repo, docs, alternatives, counter) in parallel, then quorum-research-check, the source-verifier, and research.md with viability and candidate tasks, creating no task. Map a large effort, also apart from the stages, with /quorum:map: grilling rounds for the destination and then breadth-first, a researcher per research ticket (deep research for weighty ones), quorum-map check, and tasks.md once the map is cleared; then one ticket per run, with a facts-only researcher before a code question and the spec-reviewer's decision check before it's recorded, where only you answer grilling and prototype tickets; then the map-mode reviewers (architecture, patterns, security for HIGH) and the verifier-voter on the breakdown, and spec-and-eval --from-map for each task once its blockers merge. The band notes that it plans only: a hook blocks building. A last line notes that /quorum:run follows stages 1 to 8 in order by itself, stopping only where you decide." width="880">
+    <img src="../assets/agent-map-light.svg" alt="Agent map. Bootstrap writes CLAUDE.md's Verification Commands, REVIEW.md, and the check script. Spec and eval: researcher (MEDIUM/HIGH, or on any tier when you pick it), then the spec, linted and every check tried once, then two spec reviewers in parallel; --bug reproduces the bug first, --deep-research uses lensed researchers instead, and --from-ticket starts the spec from a ticket. Plan: the planner writes plan.md, also drawn as plan.html and in the dashboard's Plan tab, the same reviewers as the review loop check it in plan mode, the voter drops false alarms, the planner revises up to twice, and you approve it, revise it, or change the spec. Build: builder, test first and with the checks locked, then prover; with --worktree, in the task's own git worktree, and for a plan of 4 or more steps, a builder per step. From the build to the review loop, a MEDIUM or HIGH task gets the early blind test first. Review loop: up to five reviewers in parallel by tier and by what changed, then the verifier-voter; surviving IMPORTANT findings go to the builder and back into review, and after round 3 the task halts for a redesign. Security and blind test (MEDIUM/HIGH): security reviewer, blind user, live accessibility check, friction triager (CAUSED-LOW friction becomes a follow-up), prover; blockers go back to the review loop; its early run, before review, is the blind user and the triage only. Human gate: you review MEDIUM and HIGH tasks, then the end gate: merge into the local default branch, draft a PR (pr-writer, citing each requirement's verdict), or stop. Apart from the stages, review any diff with /quorum:review: the review loop's reviewers by tier, plus security for HIGH (and MEDIUM with security_on_medium), then the verifier-voter, one round, with no task needed; --fix hands the kept findings to the builder, and --comment posts them as a GitHub review after you approve. Research a question, also apart from the stages, with /quorum:research: researchers through four lenses (repo, docs, alternatives, counter) in parallel, then quorum-research-check, the source-verifier, and research.md with viability and candidate tasks, creating no task. Map a large effort, also apart from the stages, with /quorum:map: grilling rounds for the destination and then breadth-first, a researcher per research ticket (deep research for weighty ones), quorum-map check, and tasks.md once the map is cleared; then one ticket per run, with a facts-only researcher before a code question and the spec-reviewer's decision check before it's recorded, where only you answer grilling and prototype tickets; then the map-mode reviewers (architecture, patterns, security for HIGH) and the verifier-voter on the breakdown, and spec-and-eval --from-map for each task once its blockers merge. The band notes that it plans only: a hook blocks building. Each agent carries a badge for the model it runs on: D for the deciding model (the code, security and spec reviewers as the Feasibility Critic, the voter), 2 for the second-opinion model (the pattern, docs and accessibility auditors, the source verifier, the Spec Improver), H for the helper model (the friction triager and the PR writer), W for the worker model (the builder; the review loop's builder carries W and S, the worker model in round 1 and your session's from round 2), and S for your session's model (the researchers, planner, prover and blind user); the review-any-diff and map-mode reviewer chips carry both D and 2. A legend line names the four, and notes that model_overrides can move one agent. A last line notes that /quorum:run follows stages 1 to 8 in order by itself, stopping only where you decide." width="880">
   </picture>
 </p>
 
@@ -87,6 +97,19 @@ end gate: merge the task into the local default branch, draft a PR, or stop. It 
 picks the merge. A merge passes `quorum-branch merge`'s checks and `verify-completion.sh` on the default branch before
 the task is `MERGED`; a drafted PR is yours to push and merge, and `quorum-state sweep` marks it `MERGED` once it
 lands. Quorum never pushes. See [the local merge](reference.md#local-merge).
+
+**The checks run on what changed, until the end.** Rerunning a whole suite after every edit costs time and proves
+little, so each run before the final proof runs only the tests the task's changes reach, when the repo's check
+script has an affected-tests command (`/quorum:init-pipeline` offers one for nx, vitest and jest). The final proof
+runs everything once. With the `final_checks` option set to `ci`, it leaves that to the repo's CI instead.
+[Known limits](guardrails.md#known-limits) says what each needs.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../assets/check-scope-dark.svg">
+    <img src="../assets/check-scope-light.svg" alt="Which runs of a task's checks run only what its changes reach, and which run everything. The builder while it works, the Stop hook when the builder or the session finishes (skipped when the tree already passed), the build proof (which reports the builder's pass without running it again) and each review round's fixes run only the tests the changes since the task's base commit reach, when the check script has a changed-scope command, and every other check in full. The final proof runs everything, unless final_checks is ci: then only what changed, and the pull request waits on CI. A local merge runs the whole script on the default branch, whatever the setting." width="880">
+  </picture>
+</p>
 
 One round of the review loop: the reviewers check the code against the spec and the plan, and the voter drops false
 alarms. The builder fixes each surviving bug class everywhere it appears. The next round looks at just its new lines.
@@ -154,7 +177,7 @@ tickets, the busy-tree question and the run's end gate still need you, and `--ye
 
 ## Models
 
-Models change often, so Quorum names none. The first task in a repo asks for three choices, from the models Claude
+Models change often, so Quorum names none. The first task in a repo asks for four choices, from the models Claude
 Code offers at that moment:
 
 - **Deciding** (the code, security and spec reviewers as the Feasibility Critic, and the voter) judge what ships,
@@ -162,11 +185,68 @@ Code offers at that moment:
 - **Second opinion** (the pattern, docs and accessibility auditors, the source verifier, and the spec reviewer as
   the Spec Improver) each answer one narrow question against a named rule, path list or cited page, for a decider
   to weigh, so the strongest model below your session's is recommended.
+- **Worker** (the builder) writes the code that an approved plan or a review's findings already describe, and
+  reviewers and the prover check what it writes, so the strongest model below your session's is recommended. Not
+  the fastest: the cheapest models take far more turns on multi-step work, and a build that needs another review
+  round costs more than it saved. From the second review round on, the builder's fixes run on your session's
+  model, since the worker model has had its try at that code. When a plan of 4 or more steps is built a step at a
+  time, a step the plan marks mechanical runs on `mechanical_model` if you set it.
 - **Helpers** (the friction triager and the PR writer) only summarize and sort, so the fastest model is recommended.
 
-The researcher, planner, builder, prover and blind user always use your session's model. One agent can be pulled
-out of its group with the `model_overrides` setting, which is never asked for. Where the choices are stored and
-how to change them: [Choosing models](reference.md#choosing-models).
+The researcher, planner, prover and blind user always use your session's model. One agent can be pulled out of its group
+with the `model_overrides` setting, which is never asked for. Where the choices are stored and how to change them:
+[Choosing models](reference.md#choosing-models).
+
+### Which model runs at each stage
+
+**Deciding**, **Second opinion**, **Worker** and **Helper** are the four choices above. **Session** is your session's
+model, whatever you chose. A `model_overrides` pair beats the group shown for that agent.
+
+| Stage of `/quorum:run` | Agent | Model |
+|---|---|---|
+| Spec | `researcher` (MEDIUM and HIGH, or when you pick research) | Session |
+| | `source-verifier` (with `--deep-research`) | Second opinion |
+| | `spec-reviewer` as the Feasibility Critic | Deciding |
+| | `spec-reviewer` as the Spec Improver | Second opinion |
+| Plan | `planner` | Session |
+| | `code-reviewer`: logic, architecture, tests | Deciding |
+| | `pattern-auditor`, `docs-auditor`, `a11y-auditor` | Second opinion |
+| | `security-reviewer` (HIGH) | Deciding |
+| | `verifier-voter` | Deciding |
+| Build | `builder` | Worker; a mechanical step of a large plan, `mechanical_model` when set |
+| | `prover` | Session |
+| Simplify | none: the session does it | Session |
+| Early blind test (MEDIUM and HIGH) | `blind-user` | Session |
+| | `friction-triager` | Helper |
+| Review loop | `code-reviewer`: logic, architecture, tests | Deciding |
+| | `docs-auditor` (when the range changes docs), `a11y-auditor` (UI changes) | Second opinion |
+| | `verifier-voter` | Deciding |
+| | `builder` fixing pending findings or round 1's kept findings | Worker |
+| | `builder` fixing round 2's kept findings or later | Session |
+| | `prover` for a LOW task's proof | Session |
+| Blind test (MEDIUM and HIGH) | `security-reviewer` (HIGH, or MEDIUM with `security_on_medium`) | Deciding |
+| | `blind-user` | Session |
+| | `a11y-auditor`, live (UI changes) | Second opinion |
+| | `friction-triager` | Helper |
+| | `prover` | Session |
+| End gate | `pr-writer` (when you choose a PR) | Helper |
+| | `prover` (a re-proof, or the check on a merged base) | Session |
+
+The commands outside a run use the same groups:
+
+| Command | Deciding | Second opinion | Worker | Helper | Session |
+|---|---|---|---|---|---|
+| `/quorum:review` | code reviewers, security reviewer, voter | docs and accessibility auditors | `builder` with `--fix` | none | none |
+| `/quorum:research` | none | `source-verifier` | none | none | the researchers |
+| `/quorum:map` | `spec-reviewer` checking a decision, the code and security reviewers on the breakdown, the voter | `pattern-auditor` on the breakdown | none | none | the researchers |
+
+`/quorum:research` asks only for the second-opinion model, and `/quorum:map` only for the deciding and
+second-opinion models. A map has no `state.md`, so its answers are kept only in `.claude/quorum.json`.
+
+**To see what actually ran,** open the dashboard's Spend section: it names the four choices and warns, per group,
+when an agent ran on a model the task didn't choose. The builder is left out of that warning, because its fixes
+from round 2 on run on your session's model by design. `quorum-usage` lists each agent's models and tokens from
+[`usage.tsv`](reference.md#usagetsv).
 
 ## What it sets up in your repo
 
@@ -177,7 +257,7 @@ your-repo/
 ├── CLAUDE.md                      # + "## Verification Commands" and a link to REVIEW.md
 ├── REVIEW.md                      # review rules, failure modes for your stack, paths to skip, learned rules
 ├── .claude/
-│   ├── hooks/verify-completion.sh # your fast checks: typecheck, lint, unit tests
+│   ├── hooks/verify-completion.sh # your fast checks: typecheck, lint, unit tests (only what changed, mid-task)
 │   └── quorum.json                # remembered model choices, pattern rules, per-repo overrides
 └── .tasks/                        # always gitignored
     ├── <slug>/                    # a task

@@ -19,5 +19,7 @@ The steps use these values. A setting that still reads as `${user_config…}` wa
 - `<nit_cap>`: ${user_config.nit_cap} (default `2`)
 - `<reviewer_model>`: ${user_config.reviewer_model} (default `ask`)
 - `<standard_model>`: ${user_config.standard_model} (default `ask`)
+- `<worker_model>`: ${user_config.worker_model} (default `ask`)
 - `<helper_model>`: ${user_config.helper_model} (default `ask`)
 - `<model_overrides>`: ${user_config.model_overrides} (default empty: no agent overrides its group)
+- `<final_checks>`: ${user_config.final_checks} (default `full`)
