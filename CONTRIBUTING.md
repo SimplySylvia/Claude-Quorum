@@ -125,18 +125,18 @@ copies of one file at once took 3.2 times as long as one). The times in `tests/t
 on that machine, add up to about 2.5 hours.
 
 **Faster on Windows: a Linux container.** On Windows, `assets/src/run-bats.sh` hands every run that runs tests to
-`assets/src/bats-linux.sh`, so the commands above, and an agent's, need no change. `bats-linux.sh` takes
-`run-bats.sh`'s arguments and runs it in a Linux container with Docker, from the working tree as it is: uncommitted and untracked files go in, with LF line
-endings, and nothing is written back. On a 16-CPU Windows desktop the whole suite took 59 s there
+`assets/src/bats-linux.sh`, so the commands above, and an agent's, need no change. `bats-linux.sh` takes `run-bats.sh`'s
+arguments and runs it in a Linux container with Docker, from the working tree as it is: uncommitted and untracked files
+go in, with LF line endings, and nothing is written back. On a 16-CPU Windows desktop the whole suite took 59 s there
 (`assets/src/bats-linux.sh --per-file -j 4 tests/`) where it takes about 2.5 hours under Git Bash.
-`assets/src/bats-linux.sh --changed` works out the test files on your machine, where the branch's history is, and
-runs them in the container. The image, `assets/src/bats-linux.Dockerfile`, holds the test tools (Bats 1.13.0 from
-npm, as on Windows, plus python3, gawk and the `en_US.UTF-8` locale). The first run builds it, which takes a few
-minutes, and so does the first run after the Dockerfile changes; later runs reuse it. Without Docker, with its
-engine not running, or with an engine set to Windows containers, the script says so and runs natively; it never
-starts Docker Desktop itself. `--shard`, `--list` and `--timings` always run natively, and `BATS_LINUX=native` keeps
-any run native: CI's Windows jobs set it, since they test Git Bash itself. The container is Linux, so it can't test what only Windows does: the four worktree files'
-junctions and native symlinks are left to CI's Windows jobs.
+`assets/src/bats-linux.sh --changed` works out the test files on your machine, where the branch's history is, and runs
+them in the container. The image, `assets/src/bats-linux.Dockerfile`, holds the test tools (Bats 1.13.0 from npm, as on
+Windows, plus python3, gawk and the `en_US.UTF-8` locale). The first run builds it, which takes a few minutes, and so
+does the first run after the Dockerfile changes; later runs reuse it. Without Docker, with its engine not running, or
+with an engine set to Windows containers, the script says so and runs natively; it never starts Docker Desktop itself.
+`--shard`, `--list` and `--timings` always run natively, and `BATS_LINUX=native` keeps any run native: CI's Windows jobs
+set it, since they test Git Bash itself. The container is Linux, so it can't test what only Windows does: the four
+worktree files' junctions and native symlinks are left to CI's Windows jobs.
 
 Every test runs on Windows, but a few steps whose case can't arise there. Each is behind a probe in
 `tests/helpers.bash` that names why, and runs on macOS and Linux: `on_windows` for a `\`, `"`, tab or newline in a
