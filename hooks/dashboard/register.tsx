@@ -2712,7 +2712,7 @@ export const register: Register = (on, options) => {
       // The open diff is read at the press, not at the draw.
       const closeHidden = async (f: ShowFilter) => {
         const k = await read($, diffOpen)
-        if (f === 'all' || !k.startsWith(`${id}\t`)) return
+        if (!k.startsWith(`${id}\t`)) return
         const path = k.slice(id.length + 1)
         if (treeRows(view, { ...opts, show: f }).some(r => r.kind === 'file' && r.file?.path === path)) return
         await closeDiff($, k)

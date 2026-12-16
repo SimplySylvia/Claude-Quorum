@@ -97,6 +97,16 @@ test('cleanDiff reads hunk bodies by their counts and drops every other line', (
       out: `@@ -0,0 +1,2 @@\n+${'\u0007'.repeat(1_000)}tail\n+\t${'\u0007'.repeat(600)}${'z'.repeat(300)}\n`,
       want: { hunks: [{ header: '@@ -0,0 +1,2 @@', lines: ['+tail', `+${' '.repeat(8)}${'z'.repeat(110)}…`] }], isBinary: false },
     },
+    {
+      name: 'a tab widens to the next multiple of 8 columns, counting a wide character as 2 and a control as none',
+      out: '@@ -0,0 +1,3 @@\n+ab\tx\n+中\tx\n+\u0007ab\tx\n',
+      want: { hunks: [{ header: '@@ -0,0 +1,3 @@', lines: [`+ab${' '.repeat(6)}x`, `+中${' '.repeat(6)}x`, `+ab${' '.repeat(6)}x`] }], isBinary: false },
+    },
+    {
+      name: 'a line whose first cleaned part is exactly 120 characters is still cut when more follows',
+      out: `@@ -0,0 +1 @@\n+${'\u0007'.repeat(361)}${'a'.repeat(119)}${'b'.repeat(500)}\n`,
+      want: { hunks: [{ header: '@@ -0,0 +1 @@', lines: [`+${'a'.repeat(118)}…`] }], isBinary: false },
+    },
     { name: 'empty output', out: '', want: { hunks: [], isBinary: false } },
   ]
   for (const row of rows) expect({ name: row.name, got: cleanDiff(row.out) }).toEqual({ name: row.name, got: row.want })

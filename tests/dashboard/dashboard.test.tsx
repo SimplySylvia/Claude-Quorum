@@ -4695,7 +4695,13 @@ test('the Files tab with filters, rollups and a diff fits 38 and 120 columns', a
     await pane.unmount()
   }
   for (const path of ['src/报告/导出数据处理模块.ts', 'src/later.ts']) await pressFiles($, `${TREE}${path}`, filesAt(38))
-  for (const columns of [38, 120]) await (await diffLines(columns, ['diff-status', 'no-diff'])).unmount()
+  // The failure line is cut to the body width with `…` (rd.md requirement 12).
+  for (const columns of [38, 120]) {
+    const pane = await diffLines(columns, ['diff-status', 'no-diff'])
+    const status = (await pane.find({ type: 'Box', key: `${TREE}src/报告/导出数据处理模块.ts:diff-status` }))?.text.trim() ?? ''
+    expect({ columns, status, isCut: /^diff failed: fatal:.*…$/.test(status) }).toEqual({ columns, status, isCut: true })
+    await pane.unmount()
+  }
 })
 
 test('Files tab controls are labelled for the keyboard', async ($, on) => {
@@ -4831,6 +4837,13 @@ async function diffOf($: Engine, path: string, at: FilesAt = filesOf(ON_TERMINAL
     lines: (await p.findAll({ type: 'Box' })).filter(b => [`${key}:no-diff`, `${key}:diff-status`, `${key}:diff-long`].includes(b.key ?? '')).map(b => b.text.trim()),
     showAll: (await p.find({ type: 'Button', key: `${key}:show-all` }))?.props.label,
   }), at as ReturnType<typeof filesOf<typeof ON_TERMINAL>>)
+}
+// Whether a file's diff status line draws dim in the terminal Files pane (at 50 body columns, unless given).
+async function statusDim($: Engine, path: string, at: FilesAt = filesOf(ON_TERMINAL)) {
+  return look($, async p => {
+    const line = await p.find({ type: 'Box', key: `${TREE}${path}:diff-status` })
+    return (line?.children[0] as Part | undefined)?.props?.dimColor
+  }, at as ReturnType<typeof filesOf<typeof ON_TERMINAL>>)
 }
 const DIFF_ARGV = ['git', 'diff', '--no-ext-diff', '--no-textconv', '--no-color']
 const BASE = 'b'.repeat(40)
@@ -5293,6 +5306,7 @@ test('one diff run at a time, the latest press queued', async ($, on) => {
   answers['src/f4.ts'] = { ...exited(128), stderr: 'fatal: bad revision\n' }
   await press(4)
   expect((await d(4)).lines).toEqual(['diff failed: fatal: bad revision'])
+  expect(await statusDim($, 'src/f4.ts')).toBe(false)
   expect((await d(4)).lines).toEqual(['diff failed: fatal: bad revision'])
   files[REF] = `${'d'.repeat(40)}\n`
   await endTurn($)
@@ -5398,6 +5412,7 @@ test('one diff run at a time, the latest press queued', async ($, on) => {
   await $.session.start(START)
   await drain()
   expect(await d(1)).toMatchObject({ code: [], lines: ['press to load the diff'] })
+  expect(await statusDim($, 'src/f1.ts')).toBe(true)
   expect(git.runs).toHaveLength(before)
   await press(1)
   expect(git.runs).toHaveLength(before + 1)
@@ -5504,6 +5519,7 @@ test('a cached diff redraws without git and refreshes when HEAD or the file move
   await endTurn($)
   await drain()
   expect(await diffOf($, 'src/z.ts', filesAt(120))).toMatchObject({ code: [expect.any(String)], lines: [STALE] })
+  expect(await statusDim($, 'src/z.ts', filesAt(120))).toBe(true)
   expect(runsOf('src/z.ts')).toBe(1)
   await press('src/z.ts')
   expect(runsOf('src/z.ts')).toBe(2)
@@ -5877,6 +5893,7 @@ test('past 15 files clean folders start folded and folders with problems stay op
   // 15 files: every folder starts open, as today.
   const files: Record<string, string> = task(12)
   world(on, files, '/repo', mtimes)
+  gitRuns(on)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   await pressShow($, 'all') // Review starts on findings; these checks read the whole tree
   let pane = await $.ui.mount(filesOf(ON_TERMINAL))
@@ -5891,9 +5908,22 @@ test('past 15 files clean folders start folded and folders with problems stay op
   expect((await pane.find({ type: 'Box', key: 'export-csv:tree-big' }))?.text).toBe('clean folders folded (15+ files)')
   expect(await rowOf(pane, `${TREE}fix/`)).toMatch(/↻1/)
   expect(await pane.find({ type: 'Button', key: `${TREE}clean/f00.ts` })).toBeUndefined()
+  await pane.unmount()
+  // A filter holds clean/ open, so f00.ts's diff opens under changed. Back under all, clean/ draws folded with no
+  // stored fold, which hides f00.ts: the press closes its diff, and unfolding clean/ draws it closed with no Code.
+  await pressShow($, 'changed')
+  await pressFiles($, `${TREE}clean/f00.ts`)
+  const codes = () => look($, async p => (await p.findAll({ type: 'Code' })).map(c => c.props.path), filesOf(ON_TERMINAL))
+  expect(await codes()).toEqual(['clean/f00.ts'])
+  await pressShow($, 'all')
+  await drain()
+  pane = await $.ui.mount(filesOf(ON_TERMINAL))
+  expect((await leads(pane))[1]).toBe('▸')
   // A press opens it, and the choice is kept across a refresh.
   await pane.press({ key: `${TREE}clean/` })
   expect(await pane.find({ type: 'Button', key: `${TREE}clean/f00.ts` })).toBeDefined()
+  expect(String((await pane.find({ type: 'Button', key: `${TREE}clean/f00.ts` }))?.props.label)).toMatch(/, diff closed$/)
+  expect(await pane.findAll({ type: 'Code' })).toEqual([])
   await pane.unmount()
   await reload($, files, task(13))
   pane = await $.ui.mount(filesOf(ON_TERMINAL))
