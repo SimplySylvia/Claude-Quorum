@@ -74,7 +74,7 @@ A section with a problem opens by itself.
 | Requirements | `3 of 4 met`, and the first unmet one: `R3 Export honors DATA_FILE unmet, and 1 more`. Red when a final proof leaves one unmet |
 | Checks | `24/24 pass @ eb6c1c1`, plus `· stale` when that commit isn't HEAD. A stale proof never reads as passing |
 | Review rounds | The plan's rounds and the code's, side by side |
-| Spend | Tokens and models used; a warning when an agent ran on a model the task didn't choose |
+| Spend | Tokens and models used; a warning when an agent ran on a model the task didn't choose (never for the builder, whose round-2 fixes run on the session's model by design) |
 | Other tasks, Other agents | The repo's other unfinished tasks; other agents this session ran |
 
 ### Next, toasts and reviews

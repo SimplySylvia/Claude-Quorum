@@ -150,6 +150,8 @@
 - **Quiet outside a task.** The secret guard, the report hook and the limit on agents' Writes run in every session.
   The rest act only while a task is building, in review, or escalated, a blind test is running, or the session is in
   `/quorum:run` or a map.
+- **One refusal at a time.** The guards run one after another in a single hook. When a call breaks two of their
+  rules, you see the first guard's refusal; the second answers if the call is tried again.
 - **Agents write only their own reports.** In every session, `protect-checks` lets a Quorum agent Write only its own
   report, in its own task's report folders.
 - **The report hook keeps reports.** When any agent stops, and its prompt has a `Report file:` line, the hook keeps
