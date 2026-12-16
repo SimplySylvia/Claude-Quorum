@@ -36,6 +36,19 @@
 # forks a subshell for each command it traces, which made each test several times slower under Git Bash.
 set -u
 
+# On Windows, a run that runs tests goes to a Linux container instead: assets/src/bats-linux.sh, where the whole suite
+# takes about a minute instead of hours, and which runs this script here when Docker isn't there. --list, --shard and
+# --timings stay here. BATS_LINUX=native keeps every run here: CI's Windows jobs set it, since they test Git Bash.
+case "$(uname -s 2>/dev/null)" in
+  MINGW* | MSYS* | CYGWIN*)
+    if [ "${BATS_LINUX:-}" != native ] && [ "${1:-}" != --timings ]; then
+      case " $* " in
+        *" --list "* | *" --shard "*) ;;
+        *) d=.; case "$0" in */*) d=${0%/*} ;; esac; exec "$BASH" "$d/bats-linux.sh" "$@" ;;
+      esac
+    fi ;;
+esac
+
 bats=bats
 b=$(command -v bats 2>/dev/null) || b=
 case "$b" in

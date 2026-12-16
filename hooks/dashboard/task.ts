@@ -601,7 +601,8 @@ export function spendOf(agents: QuorumAgent[]): Spend {
 
 // Which of the task's model choices an agent runs on (skills/pipeline-laws/models.md); '' for the session's model.
 // `spec-reviewer` is '' because its group follows its persona, which an agent's type doesn't say: the Feasibility
-// Critic decides, the Spec Improver gives a second opinion.
+// Critic decides, the Spec Improver gives a second opinion. `builder` is '' too: its fixes from round 2 on, and a
+// mechanical step's build, run on another model than `worker_model` by design, which this check can't tell apart.
 export function modelGroup(type: string): 'deciding' | 'second opinion' | 'helpers' | '' {
   if (['code-reviewer', 'security-reviewer', 'verifier-voter'].includes(type)) return 'deciding'
   if (['pattern-auditor', 'docs-auditor', 'a11y-auditor', 'source-verifier'].includes(type)) return 'second opinion'

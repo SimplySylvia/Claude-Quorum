@@ -1,9 +1,9 @@
 #!/usr/bin/env bats
 load ../helpers
 
-# One hook for the three guards that watch Edit, Write, NotebookEdit and Bash. Each is tested on its own in
-# protect-checks.bats, map-guard.bats and run-guard.bats; this covers the dispatch: that each one still fires
-# through it, that the first to block answers, and that the three cost one lookup of the active task, not three.
+# One hook for every guard: block-source-read, the three that watch Edit, Write, NotebookEdit and Bash, and
+# secret-guard. Each is tested on its own in its own file; this covers the dispatch: that each one still fires through
+# it, that the first to block answers, and that the three cost one lookup of the active task, not three.
 setup() {
   make_repo
   mkdir -p app .claude/hooks && echo 'print(1)' > app/report.py
@@ -21,15 +21,46 @@ building() {
   "$BIN/quorum-active-task" --set demo
 }
 
-@test "hooks.json runs this one hook for the four tools the three guards watch" {
-  run jq -r '[.hooks.PreToolUse[] | select(.matcher == "Edit|Write|NotebookEdit|Bash")
-             | .hooks[].command | sub(".*/hooks/"; "")] | @json' "$HOOKS/hooks.json"
+@test "hooks.json runs this one hook, and no other, for every tool a guard watches" {
+  run jq -r '[.hooks.PreToolUse[] | .hooks[].command | sub(".*/hooks/"; "")] | @json' "$HOOKS/hooks.json"
   [ "$status" -eq 0 ]
   [ "$(printf '%s' "$output" | tr -d '\r')" = '["pretool-guards.sh"]' ]
-  # The three it runs are no longer entries of their own.
-  run jq -r '[.hooks.PreToolUse[].hooks[].command] | join(" ")' "$HOOKS/hooks.json"
-  [[ "$output" != *protect-checks.sh* ]]; [[ "$output" != *map-guard.sh* ]]; [[ "$output" != *run-guard.sh* ]]
+  run jq -r '.hooks.PreToolUse[0].matcher' "$HOOKS/hooks.json"
+  [ "$(printf '%s' "$output" | tr -d '\r')" = "Read|Grep|Glob|Bash|Edit|Write|NotebookEdit|WebSearch|WebFetch" ]
   [ -x "$HOOKS/pretool-guards.sh" ]
+}
+
+@test "block-source-read and secret-guard still block through the dispatcher" {
+  pipe() { run bash -c 'printf "%s" "$2" | "$1"' _ "$HOOKS/pretool-guards.sh" "$1"; }
+  pipe '{"tool_name":"Read","tool_input":{"file_path":".env"}}';               [ "$status" -eq 2 ]
+  [[ "$output" == *"secret guard"* ]]
+  pipe '{"tool_name":"Grep","tool_input":{"pattern":"x","path":"id_rsa"}}';    [ "$status" -eq 2 ]
+  pipe '{"tool_name":"Bash","tool_input":{"command":"head -1 a.txt .env"}}';  [ "$status" -eq 2 ]
+  pipe '{"tool_name":"Bash","tool_input":{"command":"wc -l < .npmrc"}}';      [ "$status" -eq 2 ]
+  pipe '{"tool_name":"WebFetch","tool_input":{"url":"https://x.test/?k=AKIAABCDEFGHIJKLMNOP"}}'  # quorum: allow-secret (fake key)
+  [ "$status" -eq 2 ]
+  pipe '{"tool_name":"Read","tool_input":{"file_path":"app/report.py"}}';     [ "$status" -eq 0 ]
+  pipe '{"tool_name":"WebSearch","tool_input":{"query":"bash pattern substitution"}}'; [ "$status" -eq 0 ]
+  # The blind user, and only in blind mode
+  mkdir -p .tasks && touch .tasks/.blind-mode-active
+  pipe '{"tool_name":"Read","tool_input":{"file_path":"app/report.py"}}';     [ "$status" -eq 2 ]
+  [[ "$output" == *"BLOCKED BY BLIND-TEST HOOK"* ]]
+}
+
+@test "a guard reads the same call through the dispatcher as on its own" {
+  # One jq reads the input for every guard (hook-input.sh): a command with quotes, newlines and $, a notebook path,
+  # and a cwd that isn't the hook's own folder all reach each guard as they did when each guard ran its own jq.
+  building
+  mkdir -p sub
+  call=$(jq -n --arg cwd "$WORK/sub" --arg root "$WORK" '{session_id: "s1", cwd: $cwd, tool_name: "Bash",
+    tool_input: {command: "echo \"$HOME\" \u0027a b\u0027\nprintf x > \($root)/.claude/hooks/verify-completion.sh\n"}}')
+  run bash -c 'printf "%s" "$2" | "$1"' _ "$HOOKS/pretool-guards.sh" "$call"
+  [ "$status" -eq 2 ]; [[ "$output" == *"writes .claude/hooks/verify-completion.sh"* ]]
+  run bash -c 'printf "%s" "$2" | "$1"' _ "$HOOKS/protect-checks.sh" "$call"
+  [ "$status" -eq 2 ]; [[ "$output" == *"writes .claude/hooks/verify-completion.sh"* ]]
+  nb='{"session_id":"s1","tool_name":"NotebookEdit","tool_input":{"notebook_path":".claude/hooks/verify-completion.sh"}}'
+  run bash -c 'printf "%s" "$2" | "$1"' _ "$HOOKS/pretool-guards.sh" "$nb"
+  [ "$status" -eq 2 ]; [[ "$output" == *"NotebookEdit .claude/hooks/verify-completion.sh"* ]]
 }
 
 @test "a tool none of the three watches, and input it can't read, pass without a lookup" {

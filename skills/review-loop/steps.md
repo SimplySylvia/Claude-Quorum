@@ -30,11 +30,11 @@ unfinished as `INTERRUPTED`, and removes a `--fix` marker it left, which would o
 at the review. If it prints ids, mention them in one line.
 
 **Models.** Before the first reviewer, resolve the task's model choices as in
-`<plugin root>/skills/pipeline-laws/models.md` (configured defaults: `reviewer_model` = <reviewer_model>, `standard_model` = <standard_model>, `helper_model` = <helper_model>,
-`model_overrides` = <model_overrides>) (`--models` in
+`<plugin root>/skills/pipeline-laws/models.md` (configured defaults: `reviewer_model` = <reviewer_model>, `standard_model` = <standard_model>, `worker_model` = <worker_model>,
+`helper_model` = <helper_model>, `model_overrides` = <model_overrides>) (`--models` in
 `<arguments>` asks again). Start each reviewer with its group's value: the code reviewers and the voter with
-`reviewer_model`, the docs and accessibility auditors with `standard_model`. The builder and the prover run on
-the session's model.
+`reviewer_model`, the docs and accessibility auditors with `standard_model`. Start the builder as section 4
+says. The prover runs on the session's model.
 
 **Reports.** Where a step says `Report file: <path>`, the agent writes its full report to that path itself and hands
 back one line, so you don't retype it. Before you start the agent, and before you ask it again, `rm -f <path>
@@ -179,6 +179,11 @@ Let N = `quorum-state get round` + 1. Stop the loop if N > max_rounds (see step 
 
 ## 4. Starting the builder
 
+**Its model.** For pending findings (section 1) and for round 1's survivors, start it with `worker_model`. For
+the survivors of round 2 or later, start it on the session's model (leave `model` out): the worker model has had
+its try at the code these findings are about, and another round costs a whole panel. `model_overrides` naming
+`builder` beats both. Asking the same builder again keeps the model it started on.
+
 Start `quorum:builder` with:
 
 > Task `<slug>`. Fix the `[IMPORTANT]` findings in `<findings file>` (run `quorum-findings important <file>`).
@@ -255,9 +260,13 @@ Tell the user to pick one and run `/quorum:spec-and-eval --redesign <slug>`. The
 
 1. **Verification proof:** start `quorum:prover` with:
 
-   > Final proof. Task `<slug>`. Base commit `<quorum-state get base_sha>`. Run `bash .claude/hooks/verify-completion.sh`
-   > and every row in `.tasks/<slug>/eval.md`, then give each requirement in `.tasks/<slug>/rd.md` a verdict. Read
-   > `CLAUDE.md` first. Apply the shared writing rule, `<plugin root>/skills/pipeline-laws/writing.md`.
+   > Final proof. Task `<slug>`. Base commit `<quorum-state get base_sha>`. Run
+   > `quorum-checks --task <slug> <--full or --changed>` and every row in `.tasks/<slug>/eval.md`, then give each
+   > requirement in `.tasks/<slug>/rd.md` a verdict. Read `CLAUDE.md` first. Apply the shared writing rule,
+   > `<plugin root>/skills/pipeline-laws/writing.md`.
+
+   The checks run at the scope `<final_checks>` sets: `--full`, or `--changed` when it is `ci`, which leaves the
+   whole suite to the repo's CI.
 
    Report file: `.tasks/<slug>/proof-final.md`; check it with `quorum-report-check proof .tasks/<slug>/proof-final.md`,
    and show its `Result:` line and the path. When every check passes and every requirement is MET, this summary is

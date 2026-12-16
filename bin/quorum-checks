@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# Run the repo's checks, .claude/hooks/verify-completion.sh, at a scope.
+#
+#   quorum-checks [--task SLUG] --changed   only what the task's changes reach: QUORUM_CHECK_SCOPE=changed and
+#                                           QUORUM_CHECK_BASE=<the task's base_sha> in the script's environment
+#   quorum-checks [--task SLUG] --full      everything: QUORUM_CHECK_SCOPE=full and QUORUM_CHECK_BASE empty
+#
+# The task is the one named, else the active one; the script is the one in its worktree when it has one, as the Stop
+# hook (hooks/stop-verify.sh) chooses it. With no base_sha, or no task, --changed runs at the full scope and says so
+# on stderr. The script decides what a scope means: one generated with `quorum-render-verify --changed` runs its
+# affected-tests command at the changed scope, and a script that doesn't read QUORUM_CHECK_SCOPE runs everything
+# at both.
+#
+# It prints the script's output and exits with its exit code, or 124 after verify_timeout_s (default 300). For a
+# task, a pass whose tree is the same before and after the run writes .tasks/<task>/verify-pass, the stamp the Stop
+# hook writes, so the builder's stop after its own passing run doesn't run the same checks again; a failure deletes
+# it. Bash 3.2 compatible.
+set -uo pipefail
+
+die() { echo "quorum-checks: $*" >&2; exit 2; }
+case $0 in */*) HERE=$(cd "${0%/*}" && pwd) ;; *) HERE=$(pwd) ;; esac
+BIN="$HERE"
+# shellcheck source=libexec/git-probe.sh
+. "$HERE/../libexec/git-probe.sh"
+# shellcheck source=hooks/verify-key.sh
+. "$HERE/../hooks/verify-key.sh"
+# shellcheck source=libexec/verify-target.sh
+. "$HERE/../libexec/verify-target.sh"
+
+SLUG=""; SCOPE=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --task) [ $# -ge 2 ] || die "--task needs a slug"; SLUG=$2; shift 2 ;;
+    --changed) SCOPE=changed; shift ;;
+    --full) SCOPE=full; shift ;;
+    -h|--help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) die "unknown argument: $1 (--task SLUG, --changed or --full)" ;;
+  esac
+done
+[ -n "$SCOPE" ] || die "needs a scope: --changed or --full"
+
+quorum_git_probe
+verify_target
+[ -f "$VERIFY" ] || die "no .claude/hooks/verify-completion.sh (run /quorum:init-pipeline)"
+check_scope "$SCOPE" "$BASE"
+if [ "$SCOPE" = changed ] && [ "$kscope" = full ]; then
+  if [ -z "$SLUG" ]; then echo "quorum-checks: no task, so the full scope" >&2
+  else echo "quorum-checks: task '$SLUG' has no base_sha, so the full scope" >&2; fi
+fi
+
+out=$(mktemp) || die "no temporary file"
+keyf="$out.key"
+trap 'rm -f "$out" "$out.timeout" "$keyf" "$keyf.paths" "$keyf.diff" "$keyf.others"' EXIT
+kgit() { GIT_OPTIONAL_LOCKS=0 quorum_git_via "$BIN/quorum-git" -C "$KTREE" "$@"; }
+
+before=""
+[ -z "$SLUG" ] || before=$(verify_key 2>/dev/null) || before=""
+echo "== verify-completion.sh, scope $kscope${kbase:+ (changes since $kbase)}"
+verify_run "$out"; rc=$?
+cat "$out"
+if [ "$rc" -eq 124 ]; then echo "verify-completion.sh timed out after ${timeout_s}s (verify_timeout_s)."; fi
+if [ -n "$SLUG" ] && [ -d "${STAMP%/*}" ]; then
+  if [ "$rc" -eq 0 ]; then verify_stamp "$STAMP" "$before"; else rm -f "$STAMP" 2>/dev/null; fi
+fi
+exit "$rc"

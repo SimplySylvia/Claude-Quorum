@@ -25,7 +25,8 @@
 # .tasks/<own task>/blind/blind-<n>.md or early-<n>.md, as report_write_allowed in report-scope.sh decides; it still
 # can't Read, Edit or search there. This is a safeguard, not a sandbox: running a script that
 # reads source (`python3 peek.py`) gets through, because running code is how a user runs the app.
-# Bash 3.2 compatible.
+# hooks.json runs this through pretool-guards.sh, which reads the input once for every guard; it still runs on its
+# own, which is how the tests run it. Bash 3.2 compatible.
 set -uo pipefail
 
 ROOT=${CLAUDE_PROJECT_DIR:-$(pwd)}
@@ -38,13 +39,11 @@ BIN="$HERE/../bin"
 . "$HERE/report-scope.sh"
 # shellcheck source=libexec/git-probe.sh
 . "$HERE/../libexec/git-probe.sh"
-input=$(cat)
+# shellcheck source=hooks/hook-input.sh
+. "$HERE/hook-input.sh"
+# Under pretool-guards.sh the input is already read (QUORUM_HOOK_INPUT); run on its own, it reads it here.
+if [ -z "${QUORUM_HOOK_INPUT:-}" ]; then hook_input || exit 0; fi
 
-agent='' cwd=''
-{ IFS= read -r agent; IFS= read -r cwd; } <<EOF
-$(printf '%s' "$input" | jq -r '(.agent_type // ""), (.cwd // "")' 2>/dev/null)
-EOF
-agent=${agent%$'\r'} cwd=${cwd%$'\r'}
 # markers DIR: is there a blind-mode marker in DIR's .tasks/?
 markers() { for m in "$1"/.tasks/.blind-mode-active "$1"/.tasks/*/.blind-mode-active; do [ -e "$m" ] && return 0; done; return 1; }
 # blind_markers: a marker under $ROOT, or in a folder from the input's cwd upward that lies strictly inside $ROOT (the
@@ -63,7 +62,7 @@ blind_markers() {
 if [ "$agent" != "quorum:blind-user" ] && ! blind_markers; then exit 0; fi
 if [ -n "$cwd" ] && [ -d "$cwd" ]; then cd "$cwd" 2>/dev/null || true; fi
 quorum_git_probe
-task_session "$input" "$BIN"
+task_session_id "$session" "$BIN"
 task_context "$BIN"
 # A session opened on a non-git folder above the repo: the helper took the repo below it as the root, so the markers,
 # quorum.json and source paths are the repo's, as when CLAUDE_PROJECT_DIR is the repo.
@@ -116,25 +115,22 @@ is_source() {
   return 1
 }
 
-tool=$(printf '%s' "$input" | jq -r '.tool_name // empty')
 case "$tool" in
   Read|Edit|Write|NotebookEdit)
-    path=$(printf '%s' "$input" | jq -r '.tool_input.file_path // .tool_input.notebook_path // empty')
+    path=$tpath
     if [ "$strict" -eq 1 ] && [ "$tool" = Write ]; then
-      session=$(printf '%s' "$input" | jq -r '.session_id // empty' 2>/dev/null) || session=''
       if report_write_allowed quorum:blind-user "$path" "$session"; then exit 0; fi
     fi
     if is_source "$path"; then block "$tool $path"; fi ;;
 
   Grep|Glob)
-    path=$(printf '%s' "$input" | jq -r '.tool_input.path // empty')
-    path=${path//\\//}
+    path=${tsearch//\\//}
     rel=${path#"$CODE"/}; rel=${rel#"$ROOT"/}
     if [ "$strict" -eq 0 ]; then case "$rel" in .tasks|.tasks/*) exit 0 ;; esac; fi
     block "$tool is disabled in blind mode" ;;
 
   Bash)
-    cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty')
+    cmd=$tcmd
     readers=" cat bat tac head tail less more sed awk gawk grep egrep fgrep rg ag ack strings xxd od hexdump nl cut sort uniq wc diff cmp vi vim nvim view nano emacs code open find tree ls file python3 python node ruby perl "
     # One pipeline stage per line.
     printf '%s\n' "$cmd" | awk '{ gsub(/\|\||&&|[|;&]/, "\n"); print }' | while IFS= read -r seg; do

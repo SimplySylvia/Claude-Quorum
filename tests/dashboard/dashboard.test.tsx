@@ -1638,13 +1638,13 @@ test('the pane shows what the command\'s agents used, from each request, and the
   await pane.press({ key: 'toggle-spend' })
   expect(await pane.find({ type: 'Text', text: /^Since the last command; 1\.2M of the input was cached$/ })).toBeDefined()
   expect(await pane.find({ type: 'Text', text: /^claude-opus-5-5 ×1 · claude-haiku-5-5 ×1$/ })).toBeDefined()
-  expect(await pane.find({ type: 'Text', text: /^Chosen: deciding not chosen · second opinion not chosen · helpers not chosen$/ })).toBeDefined()
+  expect(await pane.find({ type: 'Text', text: /^Chosen: deciding not chosen · second opinion not chosen · worker not chosen · helpers not chosen$/ })).toBeDefined()
   await pane.unmount()
 })
 
 test('an agent on another model than the task chose is flagged, and opens Spend by itself', async ($, on) => {
   const files: Record<string, string> = repo('IN_REVIEW')
-  files['.tasks/export-csv/state.md'] = state('IN_REVIEW', 'reviewer_model: haiku\nstandard_model: haiku\nhelper_model: inherit\n')
+  files['.tasks/export-csv/state.md'] = state('IN_REVIEW', 'reviewer_model: haiku\nstandard_model: haiku\nworker_model: claude-sonnet-5-5\nhelper_model: inherit\n')
   world(on, files)
   on('agent.spawn', (_, e) => ({ model: e.subagentType === 'quorum:verifier-voter' ? 'claude-haiku-5-5' : 'claude-opus-5-5', agentId: e.tool_use_id }))
   const spawn = (id: string, subagentType: string, prompt: string) =>
@@ -1656,8 +1656,9 @@ test('an agent on another model than the task chose is flagged, and opens Spend 
 
   const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
   expect(await pane.find({ type: 'Text', text: /^\s*model mismatch$/ })).toBeDefined()
-  expect(await pane.find({ type: 'Text', text: /^Chosen: deciding haiku · second opinion haiku · helpers session model$/ })).toBeDefined()
-  // The voter ran on haiku as chosen, and the builder always runs on the session's model.
+  expect(await pane.find({ type: 'Text', text: /^Chosen: deciding haiku · second opinion haiku · worker claude-sonnet-5-5 · helpers session model$/ })).toBeDefined()
+  // The voter ran on haiku as chosen. The builder ran on the session's model, not the worker choice, and isn't
+  // flagged: from the second review round on it runs there by design.
   expect(await pane.find({ type: 'Text', text: /^⚠ deciding chose haiku, but 1 ran on claude-opus-5-5$/ })).toBeDefined()
   await pane.unmount()
 })

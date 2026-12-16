@@ -25,7 +25,7 @@ if [ -z "${QUORUM_GUARD_DISPATCH:-}" ]; then
   # shellcheck source=hooks/guard-prelude.sh
   . "$HERE/guard-prelude.sh"
 fi
-printf '%s' "$session" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9_-]*$' || exit 0
+valid_id "$session" || exit 0
 guard_context
 MAIN=$TASK_MAIN; [ -n "$MAIN" ] || exit 0
 marker="$MAIN/.tasks/.map-sessions/$session"
@@ -73,10 +73,9 @@ block() {
 
 case "$tool" in
   Edit|Write|NotebookEdit)
-    path=$(printf '%s' "$input" | jq -r '.tool_input.file_path // .tool_input.notebook_path // empty')
-    if rel=$(in_repo "$path"); then block "$tool $rel changes the repository."; fi ;;
+    if rel=$(in_repo "$tpath"); then block "$tool $rel changes the repository."; fi ;;
   Bash)
-    cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty')
+    cmd=$tcmd
     while IFS= read -r stage; do
       if sub=$(git_subcommand "$stage"); then
         case "$sub" in commit|push|merge|rebase|reset|cherry-pick|revert|am|apply) block "git $sub changes the repository." ;; esac

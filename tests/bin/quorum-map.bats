@@ -79,7 +79,7 @@ PY
   [ "$status" -eq 0 ]; [ "$output" = "$(printf '03\tC')" ]
   grep -qx 'Status: open' .tasks/map-billing/tickets/02-b.md
   grep -q '^## Earlier answer (reopened .*: the owner changed their mind)$' .tasks/map-billing/tickets/02-b.md
-  ! grep -qF '(tickets/02-b.md)' .tasks/map-billing/map.md
+  ! grep -qF '(tickets/02-b.md)' .tasks/map-billing/map.md || false
 }
 
 @test "check reports an empty destination, a broken ticket, and a decision missing from the map" {

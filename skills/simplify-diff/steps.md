@@ -36,7 +36,7 @@ variables in a git command: Claude Code refuses a command it can't show stays in
    made. An import line a reuse-ladder replacement needs, added to a file this task already changed, is the one
    exception to "don't touch lines this task didn't change" in the line below.
    Don't change behavior, and don't touch lines this task didn't change.
-4. Run `bash .claude/hooks/verify-completion.sh` and the `eval.md` task checks. If anything fails, undo the
+4. Run `quorum-checks --task <slug> --changed` and the `eval.md` task checks. If anything fails, undo the
    simplification that broke it.
 5. If you changed anything, commit it as one commit following the repo's commit message style (for example
    "Simplify <slug>"). Show `git diff --stat <base_sha>` before and after.

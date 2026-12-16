@@ -11,11 +11,14 @@
 #   timeout_s  the timeout the checks run under, which is part of the key
 #   keyf       a writable temporary path; verify_key also writes "$keyf.paths", ".diff" and ".others"
 #   kgit       a function running git in KTREE
+#   kscope     the scope the checks run at: changed or full (QUORUM_CHECK_SCOPE), part of the key, so a pass of the
+#              changed scope never stands for a full run
+#   kbase      the commit a changed run compares against (QUORUM_CHECK_BASE), empty for full; part of the key
 #
 # verify_key prints the key, or returns 1 when there is none. Every failure here only turns the skip off:
 # nothing is opened that isn't a readable regular file, and no object is written. Bash 3.2 compatible.
 
-# shellcheck disable=SC2154  # KTREE, VERIFY, timeout_s, keyf and kgit come from the caller, as the header says
+# shellcheck disable=SC2154  # KTREE, VERIFY, timeout_s, keyf, kgit, kscope and kbase come from the caller
 
 case ${BASH_SOURCE[0]} in
   */*) QUORUM_VERIFY_KEY_ROOT=$(cd "${BASH_SOURCE[0]%/*}/.." && pwd) ;;
@@ -67,7 +70,55 @@ verify_key() {
   kgit hash-object --no-filters --stdin-paths <"$keyf.paths" >>"$keyf" 2>/dev/null || return 1
   # On stdin: under Git Bash a path holding a ' (a user folder's, say) reaches jq.exe unconverted.
   t=$(jq -r .version < "$QUORUM_VERIFY_KEY_ROOT/.claude-plugin/plugin.json" 2>/dev/null) || return 1
-  printf 'KTREE %s\ntimeout %s\nversion %s\n' "$KTREE" "$timeout_s" "$t" >>"$keyf" || return 1
+  printf 'KTREE %s\ntimeout %s\nversion %s\nscope %s %s\n' "$KTREE" "$timeout_s" "$t" "${kscope:-full}" "${kbase:-}" \
+    >>"$keyf" || return 1
   t=$(kgit hash-object --stdin <"$keyf" 2>/dev/null) && [ -n "$t" ] || return 1
   printf '%s\n' "$t"
+}
+
+# check_scope SCOPE BASE: set kscope and kbase from a scope asked for (changed or full) and the task's base commit.
+# changed needs a base: without one it is full, since there is nothing to compare against.
+check_scope() {
+  kscope=full; kbase=""
+  if [ "$1" = changed ] && [ -n "$2" ]; then kscope=changed; kbase=$2; fi
+}
+
+# verify_run OUT: run VERIFY with QUORUM_CHECK_SCOPE=kscope and QUORUM_CHECK_BASE=kbase in its environment, its
+# output to OUT, under timeout_s with a watchdog (macOS has no `timeout` command). Returns the script's exit code,
+# or 124 when the watchdog stopped it (and then OUT.timeout exists).
+verify_run() {
+  local out=$1 pid watchdog rc
+  rm -f "$out.timeout"
+  QUORUM_CHECK_SCOPE=${kscope:-full} QUORUM_CHECK_BASE=${kbase:-} bash "$VERIFY" >"$out" 2>&1 &
+  pid=$!
+  # The watchdog's output goes nowhere, so its sleep can't hold the caller's stdout open after the checks finish.
+  (
+    trap 'kill "$nap" 2>/dev/null; exit 0' TERM
+    sleep "$timeout_s" & nap=$!
+    wait "$nap"
+    if kill -0 "$pid" 2>/dev/null; then
+      : >"$out.timeout"; pkill -TERM -P "$pid" 2>/dev/null; kill -TERM "$pid" 2>/dev/null
+    fi
+  ) >/dev/null 2>&1 &
+  watchdog=$!
+  wait "$pid"; rc=$?
+  kill "$watchdog" 2>/dev/null; wait "$watchdog" 2>/dev/null
+  if [ -e "$out.timeout" ]; then return 124; fi
+  return "$rc"
+}
+
+# verify_stamp STAMP BEFORE: after a pass, write the key to STAMP atomically when the tree's key is the same as
+# BEFORE, the key from before the run; otherwise delete STAMP. Write errors only delete it.
+verify_stamp() {
+  local after="" tmp
+  [ -z "$2" ] || after=$(verify_key 2>/dev/null) || after=""
+  if [ -n "$2" ] && [ "$2" = "$after" ]; then
+    tmp=$(mktemp "$1.XXXXXX" 2>/dev/null) || tmp=""
+    if [ -z "$tmp" ] || ! { printf '%s\n' "$after" >"$tmp" && mv -f "$tmp" "$1"; } 2>/dev/null; then
+      rm -f "$tmp" "$1" 2>/dev/null
+    fi
+  else
+    rm -f "$1" 2>/dev/null
+  fi
+  return 0
 }

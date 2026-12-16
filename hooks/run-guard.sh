@@ -38,18 +38,22 @@ if [ -z "${QUORUM_GUARD_DISPATCH:-}" ]; then
   . "$HERE/guard-prelude.sh"
 fi
 [ -z "$agent" ] || exit 0
-printf '%s' "$session" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9_-]*$' || exit 0
+valid_id "$session" || exit 0
 guard_context
 MAIN=$TASK_MAIN; [ -n "$MAIN" ] || exit 0
 MARKER="$MAIN/.tasks/.run-sessions/$session"
 [ -f "$MARKER" ] || exit 0
 # The run stopped on an escalation (see the header): its marker stays for the dashboard, and guards nothing.
-if tr -d '\r' < "$MARKER" 2>/dev/null | grep -qx 'escalated'; then exit 0; fi
+# Read in bash, as `tr -d '\r' | grep -qx escalated` read it, without the two processes.
+while IFS= read -r line || [ -n "$line" ]; do
+  [ "${line//$'\r'/}" != escalated ] || exit 0
+done 2>/dev/null < "$MARKER"
 
 # Once the build has started, this guard is done.
 task=$TASK_SLUG
 if [ -n "$task" ]; then
-  base=$(task_state "$task" get base_sha 2>/dev/null || true)
+  task_fields "$task" || :  # guard_context read it, once for all three guards
+  base=$TASK_BASE_SHA
   case "$base" in ''|null) ;; *) exit 0 ;; esac
 fi
 CODE=${TASK_CODE:-$MAIN}
@@ -85,10 +89,9 @@ block() {
 
 case "$tool" in
   Edit|Write|NotebookEdit)
-    path=$(printf '%s' "$input" | jq -r '.tool_input.file_path // .tool_input.notebook_path // empty')
-    if rel=$(in_repo "$path"); then block "$tool $rel changes the code before the build."; fi ;;
+    if rel=$(in_repo "$tpath"); then block "$tool $rel changes the code before the build."; fi ;;
   Bash)
-    cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty')
+    cmd=$tcmd
     while IFS= read -r stage; do
       if sub=$(git_subcommand "$stage"); then
         case "$sub" in commit|merge|rebase|cherry-pick|revert|am|apply) block "git $sub changes the code before the build." ;; esac

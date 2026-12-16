@@ -14,6 +14,7 @@ blind_runs: 0
 escalated_from: null
 reviewer_model: null
 standard_model: null
+worker_model: null
 helper_model: null
 pr: null
 ---

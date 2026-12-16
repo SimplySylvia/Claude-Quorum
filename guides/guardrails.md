@@ -58,8 +58,9 @@
 
 ### What a task must prove
 
-- **Proof before done.** The Stop hook blocks finishing a task until the repo's fast checks pass. A check run that
-  times out is retried once with up to twice the time. A timeout, or a run the system ends (status 137 or 143),
+- **Proof before done.** The Stop hook blocks finishing a task until the repo's fast checks pass, at the changed
+  scope: only the tests the task's changes reach, when the check script has an affected-tests command. A check run
+  that times out is retried once with up to twice the time. A timeout, or a run the system ends (status 137 or 143),
   counts in `stop_timeouts`, apart from failures in `stop_blocks`. When either reaches `stop_block_limit` (default
   3), the hook lets you go and marks the task `ESCALATED`, naming the cause. `READY` and `AWAITING-HUMAN` need the
   prover's `proof-final.md`, run at the current commit, with no failed check. A `--bug` task also needs the
@@ -158,6 +159,8 @@
 - **Quiet outside a task.** The secret guard, the report hook, the limit on agents' Writes and the rule that only the
   run's main session writes a task's `notes.md` run in every session. The rest act only while a task is building, in
   review, or escalated, a blind test is running, or the session is in `/quorum:run` or a map.
+- **One refusal at a time.** The guards run one after another in a single hook. When a call breaks two of their
+  rules, you see the first guard's refusal; the second answers if the call is tried again.
 - **Agents write only their own reports.** In every session, `protect-checks` lets a Quorum agent Write only its own
   report, in its own task's report folders. No agent writes `.tasks/<slug>/notes.md`, by Edit, Write, NotebookEdit
   or a plain Bash write (a redirect, `tee`, or a `cp`, `mv`, `install` or `ln` to the file or into its folder), at
@@ -198,20 +201,33 @@
   under "Needs a human". A clean report isn't a conformance claim.
 - **Keep `verify-completion.sh` fast.** The Stop hook runs it on each finish where its key changed since the last
   pass. Put slow suites in `eval.md`, and mark the slowest `Final proof only.` so only the final proof runs them.
+  - **Only what changed, until the final proof:** the Stop hook, the builder and the build proof run the checks at
+    the changed scope (`quorum-checks --changed`): `QUORUM_CHECK_SCOPE=changed` and `QUORUM_CHECK_BASE=<the task's
+    base commit>` in the script's environment. A check rendered with a changed-scope command
+    (`quorum-render-verify --changed test=…`, which `/quorum:init-pipeline` offers for nx, vitest and jest) runs
+    only the tests those changes reach; every other check runs in full. The final proof runs everything
+    (`quorum-checks --full`), unless `final_checks` is `ci`. A task with no base commit runs in full.
+  - **`final_checks: ci`:** the final proof runs the changed scope too, and the PR description says that the whole
+    suite is left to CI, as an unchecked item. Choose it only when CI runs the whole suite on every pull request and
+    blocks the merge until it passes: Quorum doesn't check that. A local merge (`/quorum:run`) runs the whole script
+    on the default branch after merging, whatever the setting, since no CI sees it.
   - **`Final proof only.` rows:** an `eval.md` row whose Passes when starts with `Final proof only.` is left out of
     the build proof and reported `SKIPPED`, with Evidence `final proof only`. The final proof runs it, and
     `quorum-validate proof` fails a `proof-final.md` that doesn't report it `PASS`. Use it for a full suite that
     takes minutes.
   - **The key:** `HEAD`, the staged and unstaged diffs, untracked files outside `.tasks/`, the verify script,
-    `verify_timeout_s`, and the plugin version. A pass stores it in `.tasks/<task>/verify-pass`.
+    `verify_timeout_s`, the plugin version, and the scope with its base commit. A pass stores it in
+    `.tasks/<task>/verify-pass`: a pass of the Stop hook, or of `quorum-checks` (so the builder's stop after its own
+    passing run doesn't run the same checks again). A pass of the changed scope never stands for a full one.
   - **Not in the key:** ignored files and tool versions. A change to either alone doesn't rerun the checks.
   - **No skip** with a dirty submodule, a nested repo, or an untracked name holding a newline or a leading quote.
   - After a pass, a later stop with the same key exits at once. Any failure deletes the `verify-pass` stamp.
   - The stamp is trusted like `state.md`: an agent that can write `.tasks/` can already change the task's status.
-  - **Reading the stamp:** `quorum-verify-stamp current` exits 0 when the stamp matches the tree, and
-    `quorum-verify-stamp show` prints the stamped key and the tree's. It computes the key the Stop hook does, from
-    the same `hooks/verify-key.sh`, and never runs the checks or writes a stamp. The build proof reads it and
-    reports `verify-completion.sh` `PASS` without running it again; a final proof never does, and runs the script.
+  - **Reading the stamp:** `quorum-verify-stamp current` exits 0 when the stamp matches the tree at the changed
+    scope (`--full` asks about the full scope), and `quorum-verify-stamp show` prints the stamped key and the
+    tree's. It computes the key the Stop hook does, from the same `hooks/verify-key.sh`, and never runs the checks
+    or writes a stamp. The build proof reads it and reports the checks `PASS` without running them again; a final
+    proof never does, and runs them.
 - **A worktree gets committed files only.** `CLAUDE.md`, `REVIEW.md` and `.claude/hooks/verify-completion.sh` must
   be committed, and so must `AGENTS.md` when `CLAUDE.md` imports it, or the file a symlinked `CLAUDE.md` points to.
   If they aren't, the build says so and builds in the main working tree.

@@ -5,7 +5,7 @@ load ../helpers
 # SKILL.md, so a value a step uses must be given by the stage's SKILL.md and by run's.
 STAGES="spec-and-eval plan build simplify-diff review-loop blind-test pr-draft"
 VALUES="plugin root|session|arguments|max_rounds|nit_cap|security_on_medium|reviewer_model|standard_model"
-VALUES="$VALUES|helper_model|model_overrides|worktrees|mechanical_model|open_plan_page"
+VALUES="$VALUES|worker_model|helper_model|model_overrides|worktrees|mechanical_model|open_plan_page|final_checks"
 
 @test "every stage has a steps.md, and its SKILL.md points to it" {
   for s in $STAGES; do
@@ -280,6 +280,23 @@ SITES
     [[ "$rule" == *"$want"* ]] || { echo "the Reports rule doesn't name: $want"; return 1; }
   done
   [[ "$guard" == *'.tasks/<slug>/notes.md'* ]] || { echo "hooks/protect-checks.sh doesn't name: .tasks/<slug>/notes.md"; return 1; }
+}
+
+@test "every agent that edits or runs code names its tools, so it carries none of the user's other tools" {
+  # An agent with no tools: line starts with every tool in the user's setup, MCP servers included, and carries their
+  # definitions through each call. The blind user and the a11y auditor keep that: they drive the app with whatever
+  # browser tools the user has.
+  fm() { awk 'NR == 1 { next } /^---$/ { exit } { print }' "$REPO_ROOT/agents/$1.md"; }
+  [ "$(fm builder | grep '^tools:')" = 'tools: Read, Grep, Glob, Edit, Write, NotebookEdit, Bash, TaskStop, Skill' ]
+  [ "$(fm prover | grep '^tools:')" = 'tools: Read, Grep, Glob, Write, Bash, TaskStop' ]
+  # The prover still never edits.
+  fm prover | grep -qx 'disallowedTools: Edit, NotebookEdit, Agent'
+  # Every other agent but the two that need the browser has a list too.
+  for f in "$REPO_ROOT"/agents/*.md; do
+    a=$(basename "$f" .md)
+    case "$a" in blind-user|a11y-auditor) continue ;; esac
+    fm "$a" | grep -q '^tools: ' || { echo "agents/$a.md has no tools: line"; return 1; }
+  done
 }
 
 @test "every agent definition says to Write its full report to the Report file, then hand back one line" {
@@ -886,7 +903,7 @@ bullet() {
   for not in 'One round of the review loop' 'review-loop-light.svg'; do
     [[ "$sub" != *"$not"* ]] || { echo "the blocking rules run into the review loop: $not"; return 1; }
   done
-  ! grep -qx 'What a blind test blocks on:' "$REPO_ROOT/$f"
+  ! grep -qx 'What a blind test blocks on:' "$REPO_ROOT/$f" || false
 }
 
 @test "the friction triager splits CAUSED from CAUSED-LOW" {

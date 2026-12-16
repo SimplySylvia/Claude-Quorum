@@ -101,8 +101,8 @@ offered, worded as `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` says; 
 
 Resolve the model choices as in `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/models.md` (configured defaults:
 `reviewer_model` = ${user_config.reviewer_model}, `standard_model` = ${user_config.standard_model},
-`model_overrides` = ${user_config.model_overrides}), with `--task <id>`. No helper agent runs here, and the
-builder runs on the session's model.
+`worker_model` = ${user_config.worker_model}, `model_overrides` = ${user_config.model_overrides}), with
+`--task <id>`; resolve `worker_model` only when `--fix` is given. No helper agent runs here.
 
 ## 6. Review
 
@@ -110,8 +110,9 @@ builder runs on the session's model.
 `${CLAUDE_PLUGIN_ROOT}/skills/init-pipeline/templates/REVIEW.md`, sections 1, 2, and 5 (its sections 3 and 4 are
 placeholders for `/quorum:init-pipeline` to fill in). Call this `<RULES>` below.
 
-1. **Start the reviewers in one message, in parallel** — the code reviewers with `reviewer_model`, the docs
-   auditor with `standard_model` (they must not see each other or you). Changed files from `git diff --name-only <range>`:
+1. **Start the reviewers in one message, in parallel** — the code reviewers and the security reviewer with
+   `reviewer_model`, the docs and accessibility auditors with `standard_model`, unless `model_overrides` names
+   the agent (they must not see each other or you). Changed files from `git diff --name-only <range>`:
 
    | Reviewer | Persona or mode | When | Saved as |
    |---|---|---|---|
@@ -198,7 +199,7 @@ Only when `[IMPORTANT]` findings survive.
 1. `quorum-state --task <id> set status FIXING`, then `printf '%s\n%s\n' <id> ${CLAUDE_SESSION_ID} >
    .tasks/.review-fix-active`. While this file exists, the builder's SubagentStop hook in this session runs
    `verify-completion.sh` against this review, so the builder can't hand back with failing checks.
-2. Start `quorum:builder` with:
+2. Start `quorum:builder` with `worker_model` (unless `model_overrides` names `builder`) and:
 
    > Standalone review, `<id>`. Fix the `[IMPORTANT]` findings in `.tasks/<id>/run-<N>/survivors.md` (run
    > `quorum-findings important` on it). Each has a Pattern Category: fix the cited line and every other instance

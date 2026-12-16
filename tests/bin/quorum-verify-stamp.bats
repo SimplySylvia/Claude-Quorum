@@ -6,6 +6,8 @@ load ../helpers
 # write it rather than faking a key.
 setup() {
   make_repo
+  # The tests commit: a CI runner has no git identity of its own.
+  export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
   mkdir -p .claude/hooks app
   printf '#!/usr/bin/env bash\nexit 0\n' > .claude/hooks/verify-completion.sh
   chmod +x .claude/hooks/verify-completion.sh
@@ -135,7 +137,7 @@ stamp_it() {
   run "$BIN/quorum-verify-stamp" --task
   [ "$status" -eq 2 ]; [[ "$output" == *"--task needs a slug"* ]]
   run "$BIN/quorum-verify-stamp" --help
-  [ "$status" -eq 0 ]; [[ "$output" == *"quorum-verify-stamp [--task SLUG] current"* ]]
+  [ "$status" -eq 0 ]; [[ "$output" == *"quorum-verify-stamp [--task SLUG] [--changed|--full] current"* ]]
 }
 
 @test "the stamp the hook wrote is the key quorum-verify-stamp computes, byte for byte" {
@@ -153,4 +155,35 @@ stamp_it() {
   [ ! -f "$BATS_TEST_TMPDIR/ran-again" ]
   run "$BIN/quorum-verify-stamp" current
   [ "$status" -eq 0 ]
+}
+
+# A check script that writes the scope it was run at under .tasks/, which the key leaves out.
+scope_script() {
+  printf '#!/usr/bin/env bash\necho "${QUORUM_CHECK_SCOPE:-unset} ${QUORUM_CHECK_BASE:-none}" >> .tasks/scope.log\nexit 0\n' \
+    > .claude/hooks/verify-completion.sh
+  git add -A && git commit -qm "scope-reporting checks"
+}
+
+@test "with a base_sha the Stop hook runs the changed scope, and its stamp is current for --changed, never --full" {
+  scope_script
+  base=$(git rev-parse HEAD)
+  "$BIN/quorum-state" --task demo set base_sha "$base"
+  stamp_it
+  [ "$(cat .tasks/scope.log)" = "changed $base" ]
+  run "$BIN/quorum-verify-stamp" current; [ "$status" -eq 0 ]
+  run "$BIN/quorum-verify-stamp" --changed current; [ "$status" -eq 0 ]
+  run "$BIN/quorum-verify-stamp" --full current; [ "$status" -eq 1 ]
+  # A new base is a new scope: the old pass doesn't stand for it.
+  git commit -q --allow-empty -m later
+  "$BIN/quorum-state" --task demo set base_sha "$(git rev-parse HEAD)"
+  git reset -q --hard "$base"
+  run "$BIN/quorum-verify-stamp" --changed current; [ "$status" -eq 1 ]
+}
+
+@test "with no base_sha the Stop hook runs the full scope, and its stamp is current for --full too" {
+  scope_script
+  stamp_it
+  [ "$(cat .tasks/scope.log)" = "full none" ]
+  run "$BIN/quorum-verify-stamp" --changed current; [ "$status" -eq 0 ]
+  run "$BIN/quorum-verify-stamp" --full current; [ "$status" -eq 0 ]
 }

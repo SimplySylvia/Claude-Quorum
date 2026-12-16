@@ -35,32 +35,12 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "Read|Grep|Glob|Bash|Edit|Write|NotebookEdit",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/block-source-read.sh",
-            "timeout": 10
-          }
-        ]
-      },
-      {
-        "matcher": "Edit|Write|NotebookEdit|Bash",
+        "matcher": "Read|Grep|Glob|Bash|Edit|Write|NotebookEdit|WebSearch|WebFetch",
         "hooks": [
           {
             "type": "command",
             "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/pretool-guards.sh",
-            "timeout": 15
-          }
-        ]
-      },
-      {
-        "matcher": "Read|Grep|Bash|WebSearch|WebFetch",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/secret-guard.sh",
-            "timeout": 15
+            "timeout": 30
           }
         ]
       }
