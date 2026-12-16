@@ -5,10 +5,10 @@
 While a task is active, Quorum shows where it is without you asking:
 
 <p align="center">
-  <img src="../assets/dashboard-review.png" alt="Claude Code with the Quorum dashboard docked on the right, for the task csv-export mid-review. From the top: the Map card for the map it came from; the Task card at IN_REVIEW, Review round 2 of 3, with 2 findings awaiting re-review and 1 nit; the Now card with the reviewers' progress, the folded Plan steps row and the file tree, where app/report.py holds a security finding; a Next button for /quorum:review-loop; Requirements 3 of 4 met; and stale Checks. Above the prompt, the band, with 1 check failing in red." width="880">
+  <img src="../assets/dashboard-review.png" alt="Claude Code with the Quorum dashboard docked on the right, for the task csv-export mid-review. From the top: the Map card for the map it came from; the Task card at IN_REVIEW, Review round 2 of 3, with 2 findings awaiting re-review and 1 nit; the Now card with the round's reviewers (logic clean, architecture with a nit) and the verifier's round 1 vote, the folded Plan steps row and the file tree, where app/report.py holds a security finding; a Next button for /quorum:review-loop; and Requirements open at 3 of 4 met, with R1 unmet. Above the prompt, the band, with 1 check failing in red." width="880">
 </p>
 <p align="center">
-  <img src="../assets/dashboard-done.png" alt="The same task finished, at AWAITING-HUMAN with PR #42. The Map card's Tasks list is open, with task 1 your move, task 2 after task 1, and task 3 ready. The Now card's border is amber because the task waits on you, with folded rows for the blind test (run 1, reached, 0 blockers, 0 caused), Plan steps and Files. Every section is folded, with nothing wrong. The band shows PR #42." width="880">
+  <img src="../assets/dashboard-done.png" alt="The same task finished, at AWAITING-HUMAN with PR #42. The Map card's Tasks list is open, with task 1 your move, task 2 after task 1, and task 3 ready. The Now card's border is amber because the task waits on you, with folded rows for the blind test (run 1, reached, 0 blockers, 0 caused), Plan steps and Files, and Next: get PR #42 reviewed and merged. Below it, the folded Requirements (4 of 4 met), Checks (6 of 6 pass), Review rounds and Other tasks rows, with nothing wrong. The band shows PR #42." width="880">
 </p>
 
 <sub>Both are the demo task from `assets/src/dashboard-demo.sh` (see [CONTRIBUTING.md](../CONTRIBUTING.md)): mid-review, and

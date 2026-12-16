@@ -133,7 +133,7 @@ def draw_map(theme):
                                                                        "--deep-research: lenses",
                                                                        "--from-ticket: from a ticket"])
     cy = t + 34
-    x = s.row(CONTENT, cy, [("researcher", "MEDIUM/HIGH, or --research", False),
+    x = s.row(CONTENT, cy, [("researcher", "MEDIUM/HIGH, or if you pick it", False),
                             ("rd.md + eval.md", "linted; every check tried once", True)])
     gx = x + ARROW
     s.arrow(f"M{x + 3:.1f},{cy + CHIP_H / 2} H{gx - 3:.1f}")
@@ -332,7 +332,7 @@ TIERS = [
      "Auth, money, deleting or migrating data, security boundaries, core state machines, build pipelines"),
 ]
 LAYERS = [
-    ("Research", [("some", "only with --research"), ("yes", "repo precedent + docs"), ("yes", "repo precedent + docs")]),
+    ("Research", [("some", "if you pick it, or --research"), ("yes", "repo precedent + docs"), ("yes", "repo precedent + docs")]),
     ("Spec review", [("yes", "2 spec reviewers"), ("yes", "2 spec reviewers"), ("yes", "2 spec reviewers")]),
     ("Plan review", [("some", "1 reviewer, +1 per tests/UI/docs"), ("yes", "4–6 reviewers + voter"),
                      ("yes", "5–7, with security")]),
