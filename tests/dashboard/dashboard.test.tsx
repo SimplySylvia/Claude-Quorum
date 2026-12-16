@@ -4348,6 +4348,8 @@ test('a Files tab folder row rolls up its lines and open findings', () => {
   // The rollup drawn on a row, or '' with none.
   const rollupOf = (r: TreeRow) => /\([^)]*\)/.exec(textOf(r))?.[0] ?? ''
 
+  const part = (r: TreeRow, text: string) => r.parts.find(p => p.text === text)
+
   const all = rows('all')
   // export.ts +86 −3 and stream.ts +41; the open IMPORTANT at :120 counts, the fixed one at :88 doesn't.
   expect(rollupOf(rowOf(all, 'src/report/'))).toBe('(+127 −3 · 1 open)')
@@ -4355,10 +4357,9 @@ test('a Files tab folder row rolls up its lines and open findings', () => {
   // src/ adds util.ts (+4, its nit open), renamed.ts (+2 −1), and later.ts (not changed yet, nothing).
   expect(rollupOf(rowOf(all, 'src/'))).toBe('(+133 −4 · 2 open)')
   expect(rollupOf(rowOf(all, 'tests/'))).toBe('(+73)')
-  // A binary file adds nothing: no rollup, and no `1 file` either.
+  // A binary file adds nothing: a rollup of all zeros isn't drawn, and the folder keeps its dim `1 file`.
   expect(rollupOf(rowOf(all, 'docs/'))).toBe('')
-  expect(textOf(rowOf(all, 'docs/'))).not.toContain('file')
-  const part = (r: TreeRow, text: string) => r.parts.find(p => p.text === text)
+  expect(part(rowOf(all, 'docs/'), '1 file')?.dim).toBe(true)
   expect(part(rowOf(all, 'src/report/'), '+127')?.color).toBe('success')
   expect(part(rowOf(all, 'src/report/'), '−3')?.color).toBe('error')
   expect(part(rowOf(all, 'src/report/'), '(')?.dim).toBe(true)
@@ -4372,6 +4373,8 @@ test('a Files tab folder row rolls up its lines and open findings', () => {
   const findings = rows('findings')
   expect(rollupOf(rowOf(findings, 'src/'))).toBe('(+90 −3 · 2 open)')
   expect(rowOf(findings, 'src/').label).toMatch(/^src\/ folder, 2 files, 90 lines added, 3 removed, 2 open findings,/)
+  // A folder counts the files the filter shows: src/report/ holds export.ts and stream.ts, but only export.ts shows.
+  expect(rowOf(findings, 'src/report/').label).toMatch(/^src\/report\/ folder, 1 file, 86 lines added, 3 removed, 1 open finding,/)
   expect(rollupOf(rowOf(rows('unplanned'), 'src/'))).toBe('(+4 · 1 open)')
   expect(rowOf(rows('unplanned'), 'src/').label).toMatch(/^src\/ folder, 1 file, 4 lines added, 1 open finding,/)
 
@@ -4380,6 +4383,12 @@ test('a Files tab folder row rolls up its lines and open findings', () => {
   const dropRows = treeRows(withDrop, { scope: 's', width: 120, icons: false, isHigh: false, folds: {}, change, show: 'all' })
   expect(rollupOf(rowOf(dropRows, 'src/'))).toBe('(+133 −4 · 1 open)')
   expect(rowOf(dropRows, 'src/').label).toMatch(/^src\/ folder, 5 files, 133 lines added, 4 removed, 1 open finding,/)
+
+  // Each part of the rollup's words stands alone: a folder with only removed lines reads `5 removed`.
+  const gone: TreeChange = { files: parseFileList(filesTsv([fileRow('D', '0', '5', 'gone/old.ts')]))?.files ?? [], hasPlan: true, built: [], allBuilt: true, rereview: [] }
+  const goneRow = rowOf(treeRows(null, { scope: 's', width: 120, icons: false, isHigh: false, folds: {}, change: gone, show: 'all' }), 'gone/')
+  expect(rollupOf(goneRow)).toBe('(−5)')
+  expect(goneRow.label).toBe('gone/ folder, 1 file, 5 removed, open')
 
   // Narrowing the pane drops `· K open` first, then the rollup, and never brings either back. A file row keeps its
   // line counts whenever a rollup draws.

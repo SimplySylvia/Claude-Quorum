@@ -543,8 +543,13 @@ const rollupParts = (r: Rollup, withOpen: boolean): TreePart[] => {
   return shown.length + open.length ? [{ text: '(', dim: true }, ...shown, ...open, { text: ')', dim: true }] : []
 }
 
-// The rollup in words, for a folder's label.
-const rollupWords = (r: Rollup) => [...(r.added || r.removed ? [lineWords(r.added, r.removed)] : []), ...(r.open ? [plural(r.open, 'open finding')] : [])]
+// The rollup in words, for a folder's label, each part on its own and a zero one left out: `12 lines added`,
+// `3 removed`, `1 open finding`.
+const rollupWords = (r: Rollup) => [
+  ...(r.added ? [`${plural(r.added, 'line')} added`] : []),
+  ...(r.removed ? [`${r.removed} removed`] : []),
+  ...(r.open ? [plural(r.open, 'open finding')] : []),
+]
 
 const stateWord = (isOpen: boolean) => (isOpen ? 'open' : 'folded')
 
@@ -558,8 +563,8 @@ const pad = (n: number): TreePart[] => (n > 0 ? [{ text: ' '.repeat(n) }] : [])
 // security finding in the view, the ✗ and ↻ columns end in one more, a `!` where the count holds one. With a
 // recorded change, each row also leads with its progress and git letter, and ends with its line counts and step
 // before the marks; with no findings view (Build), there are no marks. With a recorded change that has rows, a folder
-// row's count column holds its rollup over the files it shows in place of its file count. A `show` filter other than
-// `all` keeps only its file rows, and the folders holding them, all unfolded.
+// row's count column holds its rollup over the files it shows in place of its file count, unless the rollup is all
+// zero. A `show` filter other than `all` keeps only its file rows, and the folders holding them, all unfolded.
 export function treeRows(view: FindingsView | null, o: TreeOptions): TreeRow[] {
   const ch = o.change ?? null
   if (!view && !ch) return []
@@ -601,11 +606,13 @@ export function treeRows(view: FindingsView | null, o: TreeOptions): TreeRow[] {
       const hold = edited !== null && nodes.includes(edited) ? 'editing' : sel !== null && nodes.some(f => isLit(f.file)) ? { step: sel } : null
       // A filter shows every kept file, so it holds each folder open.
       const isOpen = show !== 'all' || hold !== null || (o.folds[key] ?? (!isBig || hasProblem()))
-      const rollup = hasRollup ? {
+      const sums = hasRollup ? {
         added: nodes.reduce((n, f) => n + lines(f.file?.added ?? null), 0),
         removed: nodes.reduce((n, f) => n + lines(f.file?.removed ?? null), 0),
         open: nodes.reduce((n, f) => n + f.findings.filter(x => x.state === 'open').length, 0),
       } : null
+      // A rollup of all zeros isn't one: the folder keeps its dim `N files`.
+      const rollup = sums && sums.added + sums.removed + sums.open > 0 ? sums : null
       entries.push({ kind: 'folder', key, path: node.path, name, depth, counts: countOf(under(node), rereview), files: nodes.length, findings: [], file: null, isOpen, isHidden, hold, rollup })
       walk(node, depth + 1, isHidden || !isOpen)
     }
