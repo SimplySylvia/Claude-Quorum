@@ -25,16 +25,21 @@ THEMES = {
     "light": dict(fg="#1f2328", muted="#59636e", line="#d1d9e0", band="#f6f8fa", chip="#ffffff",
                   doc="#eef1f4", go="#0f8a7e", back="#cf222e",
                   low="#1a7f37", medium="#9a6700", high="#cf222e",
-                  page="#ffffff", cheese="#fff8c5", rind="#d4a72c", escape="#bc4c00"),
+                  page="#ffffff", cheese="#fff8c5", rind="#d4a72c", escape="#bc4c00",
+                  m_D="#8250df", m_2="#0969da", m_H="#9a6700", m_S="#59636e", m_ink="#ffffff"),
     "dark": dict(fg="#f0f6fc", muted="#9198a1", line="#3d444d", band="#151b23", chip="#0d1117",
                  doc="#212830", go="#3fb9a6", back="#f85149",
                   low="#3fb950", medium="#d29922", high="#f85149",
-                  page="#0d1117", cheese="#272115", rind="#9e6a03", escape="#db6d28"),
+                  page="#0d1117", cheese="#272115", rind="#9e6a03", escape="#db6d28",
+                  m_D="#a371f7", m_2="#4493f8", m_H="#d29922", m_S="#9198a1", m_ink="#0d1117"),
 }
 
 LABEL, TAG = 13, 11          # font sizes: chip label, the small "when it runs" tag under it
 CHIP_H, ARROW = 32, 20       # chip height, horizontal arrow length between chips
 TAG_H = 17                   # room under a chip for its tag
+BADGE = 15                   # distance between two model badges on a chip's top edge
+# The model each agent runs on (skills/pipeline-laws/models.md): its letter on the agent map, and the legend's name.
+MODELS = {"D": "deciding", "2": "second opinion", "H": "helper", "S": "your session's model"}
 LEFT, CONTENT, RIGHT = 20, 226, 912   # band edges and where chips start
 LANE_IN, LANE_OUT = 934, 960          # right-margin lanes for the loops that send work back
 
@@ -50,7 +55,8 @@ def mono_w(s, size):
     return len(s) * size * 0.62
 
 
-def chip_w(label, tag):
+def chip_w(label, tag, model=None):
+    """model: the MODELS letters its agent runs on, drawn as badges on the chip's top edge, so they take no width."""
     return max(text_w(label, LABEL) + 20, text_w(tag, TAG) + 12 if tag else 0)
 
 
@@ -76,21 +82,28 @@ class Svg:
         self.add(f'<path d="{d}" fill="none" stroke="{self.t[color]}" stroke-width="1.6" '
                  f'stroke-linejoin="round" marker-end="url(#arrow-{color})"/>')
 
-    def chip(self, x, y, label, tag=None, doc=False):
-        """An agent, or with doc=True a file or step. Returns its width."""
-        w = chip_w(label, tag)
+    def badge(self, cx, cy, letter):
+        """A model badge: a disc in the model's colour with its letter."""
+        self.add(f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="7" fill="{self.t["m_" + letter]}"/>')
+        self.text(cx, cy + 3.3, letter, size=9, color="m_ink", weight=700, anchor="middle")
+
+    def chip(self, x, y, label, tag=None, doc=False, model=None):
+        """An agent, or with doc=True a file or step; model: its MODELS letters. Returns its width."""
+        w = chip_w(label, tag, model)
         self.rect(x, y, w, CHIP_H, "doc" if doc else "chip", dash="4 3" if doc else None)
         self.text(x + w / 2, y + 21, label, anchor="middle", weight=400 if doc else 600)
         if tag:
             self.text(x + w / 2, y + CHIP_H + 14, tag, size=TAG, color="muted", anchor="middle")
+        for i, letter in enumerate(model or ""):
+            self.badge(x + w - 9 - (len(model) - 1 - i) * BADGE, y, letter)
         return w
 
     def row(self, x, y, items):
-        """Chips left to right, joined by arrows. items: (label, tag, doc). Returns the right edge."""
-        for i, (label, tag, doc) in enumerate(items):
+        """Chips left to right, joined by arrows. items: (label, tag, doc[, model]). Returns the right edge."""
+        for i, (label, tag, doc, *model) in enumerate(items):
             if i:
                 self.arrow(f"M{x - ARROW + 3:.1f},{y + CHIP_H / 2} H{x - 3:.1f}")
-            x += self.chip(x, y, label, tag, doc) + ARROW
+            x += self.chip(x, y, label, tag, doc, *model) + ARROW
         return x - ARROW
 
     def svg(self, h, label):
@@ -133,39 +146,39 @@ def draw_map(theme):
                                                                        "--deep-research: lenses",
                                                                        "--from-ticket: from a ticket"])
     cy = t + 34
-    x = s.row(CONTENT, cy, [("researcher", "MEDIUM/HIGH, or if you pick it", False),
+    x = s.row(CONTENT, cy, [("researcher", "MEDIUM/HIGH, or if you pick it", False, "S"),
                             ("rd.md + eval.md", "linted; every check tried once", True)])
     gx = x + ARROW
     s.arrow(f"M{x + 3:.1f},{cy + CHIP_H / 2} H{gx - 3:.1f}")
-    reviewers = [("spec-reviewer: feasibility", "does the spec match the code?"),
-                 ("spec-reviewer: improver", "clear, testable, covered?")]
+    reviewers = [("spec-reviewer: feasibility", "does the spec match the code?", "D"),
+                 ("spec-reviewer: improver", "clear, testable, covered?", "2")]
     gw = max(chip_w(*r) for r in reviewers) + 24
     group(gx, t + 10, gw, 130, "in parallel")
-    for i, (label, tag) in enumerate(reviewers):
-        s.chip(gx + 12, t + 34 + i * 52, label, tag)
+    for i, (label, tag, model) in enumerate(reviewers):
+        s.chip(gx + 12, t + 32 + i * 58, label, tag, model=model)
 
     # 2 · Plan: the planner writes plan.md, the same reviewers as the review loop check it, then you approve it.
     t = band("plan", "2", "Plan", "/quorum:plan", 204, ["before any code exists"])
     py = t + 40
-    pw = s.chip(CONTENT, py, "planner", "writes and revises the plan")
+    pw = s.chip(CONTENT, py, "planner", "writes and revises the plan", model="S")
     dx = CONTENT + pw + ARROW
     s.arrow(f"M{CONTENT + pw + 3:.1f},{py + CHIP_H / 2} H{dx - 3:.1f}")
     dw = s.chip(dx, py, "plan.md", "+ plan.html, the Plan tab", doc=True)
-    vx = RIGHT - 14 - chip_w("you approve", "or Revise, Change spec") - ARROW - chip_w("verifier-voter", "drops false alarms")
-    vw = s.chip(vx, py, "verifier-voter", "drops false alarms")
+    vx = RIGHT - 14 - chip_w("you approve", "or Revise, Change spec") - ARROW - chip_w("verifier-voter", "drops false alarms", "D")
+    vw = s.chip(vx, py, "verifier-voter", "drops false alarms", model="D")
     ax = vx + vw + ARROW
     s.arrow(f"M{vx + vw + 3:.1f},{py + CHIP_H / 2} H{ax - 3:.1f}")
     s.chip(ax, py, "you approve", "or Revise, Change spec", doc=True)
-    plan_reviewers = [("logic", "always"), ("architecture", "MEDIUM/HIGH"), ("patterns", "MEDIUM/HIGH"),
-                      ("docs", "MEDIUM/HIGH, or docs"), ("tests", "plan adds tests"), ("a11y", "UI work"),
-                      ("security", "HIGH")]
+    plan_reviewers = [("logic", "always", "D"), ("architecture", "MEDIUM/HIGH", "D"), ("patterns", "MEDIUM/HIGH", "2"),
+                      ("docs", "MEDIUM/HIGH, or docs", "2"), ("tests", "plan adds tests", "D"), ("a11y", "UI work", "2"),
+                      ("security", "HIGH", "D")]
     gy = py + CHIP_H + TAG_H + 16
     widths = [chip_w(*r) for r in plan_reviewers]
     gw = sum(widths) + 8 * (len(widths) - 1) + 24
-    group(CONTENT, gy, gw, 82, "the review loop's reviewers, in plan mode, in parallel")
+    group(CONTENT, gy, gw, 86, "the review loop's reviewers, in plan mode, in parallel")
     cx = CONTENT + 12
-    for (label, tag), w in zip(plan_reviewers, widths):
-        s.chip(cx, gy + 26, label, tag)
+    for (label, tag, model), w in zip(plan_reviewers, widths):
+        s.chip(cx, gy + 30, label, tag, model=model)
         cx += w + 8
     s.arrow(f"M{dx + dw / 2:.1f},{py + CHIP_H + TAG_H + 2} V{gy - 3}")
     s.arrow(f"M{vx + vw / 2:.1f},{gy} V{py + CHIP_H + TAG_H + 5}")
@@ -177,26 +190,27 @@ def draw_map(theme):
     t = band("build", "3", "Build", "/quorum:build", 130, ["then /quorum:simplify-diff",
                                                          "--worktree: in its own worktree",
                                                          "4+ steps: a builder per step"])
-    s.row(CONTENT, t + 28, [("builder", "test first; checks locked, must pass", False),
-                            ("prover", "runs eval.md checks, not final-only", False)])
+    s.row(CONTENT, t + 28, [("builder", "test first; checks locked, must pass", False, "S"),
+                            ("prover", "runs eval.md checks, not final-only", False, "S")])
+    s.text(CONTENT, t + 104, "a step the plan marks mechanical: mechanical_model, when set", size=TAG, color="muted")
 
     # 3–4 · Review loop: reviewers in parallel, the voter, and the builder's fixes.
     t = band("review", "4–5", "Review loop", "/quorum:review-loop", 252,
              ["up to 3 rounds,", "new lines only each round"])
-    reviewers = [("code-reviewer: logic", "always"), ("code-reviewer: architecture", "MEDIUM/HIGH"),
-                 ("docs-auditor", "docs change"), ("code-reviewer: tests", "code or tests"),
-                 ("a11y-auditor: diff", "UI change")]
+    reviewers = [("code-reviewer: logic", "always", "D"), ("code-reviewer: architecture", "MEDIUM/HIGH", "D"),
+                 ("docs-auditor", "docs change", "2"), ("code-reviewer: tests", "code or tests", "D"),
+                 ("a11y-auditor: diff", "UI change", "2")]
     cw = max(chip_w(*r) for r in reviewers)
     gx, gy, gw = CONTENT, t + 12, 2 * cw + 36
     group(gx, gy, gw, 228, "reviewers in parallel, checking the code against the plan")
-    for i, (label, tag) in enumerate(reviewers):
+    for i, (label, tag, model) in enumerate(reviewers):
         cx = gx + 12 + (i % 2) * (cw + 12)
-        s.chip(cx + (cw - chip_w(label, tag)) / 2, gy + 30 + (i // 2) * 66, label, tag)
+        s.chip(cx + (cw - chip_w(label, tag, model)) / 2, gy + 30 + (i // 2) * 66, label, tag, model=model)
     vx, vy = gx + gw + ARROW + 6, gy + 44
     s.arrow(f"M{gx + gw + 3:.1f},{vy + CHIP_H / 2} H{vx - 3:.1f}")
-    vw = s.chip(vx, vy, "verifier-voter", "keeps or drops each finding")
+    vw = s.chip(vx, vy, "verifier-voter", "keeps or drops each finding", model="D")
     fy = vy + 104
-    fw = s.chip(vx, fy, "builder: fix", "every surviving Pattern Category")
+    fw = s.chip(vx, fy, "builder: fix", "every surviving Pattern Category", model="S")
     mid = vx + min(vw, fw) / 2
     s.arrow(f"M{mid:.1f},{vy + CHIP_H + TAG_H + 4} V{fy - 3}", color="back")
     s.text(mid + 8, vy + CHIP_H + TAG_H + 30, "IMPORTANT left", size=TAG, color="back")
@@ -206,24 +220,24 @@ def draw_map(theme):
     t = band("blind", "6", "Security & blind test", "/quorum:blind-test", 130, ["MEDIUM/HIGH only",
                                                                                 "early run before review:",
                                                                                 "blind user and triage only"])
-    s.row(CONTENT, t + 28, [("security-reviewer", "HIGH", False), ("blind-user", "can't read source", False),
-                            ("a11y-auditor: live", "UI change", False), ("friction-triager", "CAUSED-LOW: follow-up", False),
-                            ("prover", "no blockers", False)])
+    s.row(CONTENT, t + 28, [("security-reviewer", "HIGH", False, "D"), ("blind-user", "can't read source", False, "S"),
+                            ("a11y-auditor: live", "UI change", False, "2"),
+                            ("friction-triager", "CAUSED-LOW: follow-up", False, "H"), ("prover", "no blockers", False, "S")])
 
     # 7 · Human gate and end gate (6, retro or codify-lesson, is optional and starts no agents).
     t = band("ship", "8", "Human gate & end gate", "/quorum:pr-draft", 100, ["7 · retro, codify-lesson:", "optional"])
     s.row(CONTENT, t + 28, [("you review", "MEDIUM/HIGH wait for you", True),
                             ("end gate: you choose", "merge locally, draft a PR, or stop", True),
-                            ("pr-writer", "if you choose a PR", False)])
+                            ("pr-writer", "if you choose a PR", False, "H")])
 
     # Any diff: /quorum:review, apart from the task stages (no spine arrow joins it).
     t = band("anydiff", "", "Review any diff", "/quorum:review", 150, ["no task needed,", "one round"])
     ry = t + 28
-    right = s.row(CONTENT, ry, [("the review loop's reviewers", "by tier; + security for HIGH", False),
-                                ("verifier-voter", "keeps or drops each finding", False),
-                                ("builder: fix", "--fix; checks must pass", False)])
-    vx = CONTENT + chip_w("the review loop's reviewers", "by tier; + security for HIGH") + ARROW
-    vw = chip_w("verifier-voter", "keeps or drops each finding")
+    right = s.row(CONTENT, ry, [("the review loop's reviewers", "by tier; + security for HIGH", False, "D2"),
+                                ("verifier-voter", "keeps or drops each finding", False, "D"),
+                                ("builder: fix", "--fix; checks must pass", False, "S")])
+    vx = CONTENT + chip_w("the review loop's reviewers", "by tier; + security for HIGH", "D2") + ARROW
+    vw = chip_w("verifier-voter", "keeps or drops each finding", "D")
     gy = ry + CHIP_H + TAG_H + 22
     s.arrow(f"M{vx + vw / 2:.1f},{ry + CHIP_H + TAG_H + 2} V{gy - 3}")
     s.chip(vx + (vw - chip_w("GitHub review", "--comment, after you approve")) / 2, gy, "GitHub review",
@@ -232,23 +246,23 @@ def draw_map(theme):
     # Research a question: /quorum:research, before any task (also --deep-research inside the spec stage).
     t = band("research", "", "Research a question", "/quorum:research", 216, ["no task; you approve",
                                                                                "the sub-questions"])
-    qy = t + 34
-    lenses = [("researcher: repo", "never told what's built"), ("researcher: docs", "pinned versions"),
-              ("researcher: alternatives", "prior art"), ("researcher: counter", "against the leader")]
+    qy = t + 38
+    lenses = [("researcher: repo", "never told what's built", "S"), ("researcher: docs", "pinned versions", "S"),
+              ("researcher: alternatives", "prior art", "S"), ("researcher: counter", "against the leader", "S")]
     lw = max(chip_w(*r) for r in lenses)
     group(CONTENT, t + 10, lw * 2 + 32, 140, "in parallel, by effort: 2, 3, or up to 6")
-    for i, (label, tag) in enumerate(lenses):
-        s.chip(CONTENT + 12 + (i % 2) * (lw + 8), qy + (i // 2) * 52, label, tag)
+    for i, (label, tag, model) in enumerate(lenses):
+        s.chip(CONTENT + 12 + (i % 2) * (lw + 8), qy + (i // 2) * 58, label, tag, model=model)
     rx = CONTENT + lw * 2 + 32 + ARROW
     s.arrow(f"M{CONTENT + lw * 2 + 35:.1f},{qy + CHIP_H / 2} H{rx - 3:.1f}")
     col = max(chip_w("quorum-research-check", "re-finds every repo quote"),
-              chip_w("source-verifier", "reopens the pages that matter"),
+              chip_w("source-verifier", "reopens the pages that matter", "2"),
               chip_w("research.md", "viability, candidate tasks, gaps"))
-    for i, (label, tag, doc) in enumerate((("quorum-research-check", "re-finds every repo quote", True),
-                                           ("source-verifier", "reopens the pages that matter", False),
-                                           ("research.md", "viability, candidate tasks, gaps", True))):
+    for i, (label, tag, doc, model) in enumerate((("quorum-research-check", "re-finds every repo quote", True, None),
+                                                  ("source-verifier", "reopens the pages that matter", False, "2"),
+                                                  ("research.md", "viability, candidate tasks, gaps", True, None))):
         cy = qy + i * 64
-        s.chip(rx + (col - chip_w(label, tag)) / 2, cy, label, tag, doc=doc)
+        s.chip(rx + (col - chip_w(label, tag, model)) / 2, cy, label, tag, doc=doc, model=model)
         if i:
             s.arrow(f"M{rx + col / 2:.1f},{cy - 64 + CHIP_H + TAG_H + 2} V{cy - 3}")
 
@@ -256,14 +270,14 @@ def draw_map(theme):
     t = band("map", "", "Map a large effort", "/quorum:map", 240, ["plans only: a hook", "blocks building"])
     my, step = t + 28, CHIP_H + TAG_H + 22
     s.row(CONTENT, my, [("grilling rounds", "destination, then breadth", True),
-                        ("researcher", "per research ticket; deep if weighty", False),
+                        ("researcher", "per research ticket; deep if weighty", False, "S"),
                         ("quorum-map check", "no cycles, full index", True)])
-    s.row(CONTENT, my + step, [("researcher: facts", "before a code question", False),
+    s.row(CONTENT, my + step, [("researcher: facts", "before a code question", False, "S"),
                                ("you decide", "one ticket per run", True),
-                               ("spec-reviewer: decision", "checks it against the code", False)])
+                               ("spec-reviewer: decision", "checks it against the code", False, "D")])
     s.row(CONTENT, my + 2 * step, [("tasks.md", "once cleared", True),
-                                   ("reviewers: map mode", "architecture, patterns, security", False),
-                                   ("verifier-voter", "you approve", False),
+                                   ("reviewers: map mode", "architecture, patterns, security", False, "D2"),
+                                   ("verifier-voter", "you approve", False, "D"),
                                    ("--from-map", "once blockers merge", True)])
 
     # Forward flow between bands, down the left of the content column.
@@ -301,11 +315,21 @@ def draw_map(theme):
     s.text(LEFT + 524, ly + 10, "file or step", size=TAG + 0.5, color="muted")
     s.text(LEFT + 632, ly + 10, "grey text under a chip: when it runs", size=TAG + 0.5, color="muted")
     ly += 24
+    x = LEFT + 4
+    s.text(x, ly + 10, "the model it runs on:", size=TAG + 0.5, color="muted")
+    x += text_w("the model it runs on:", TAG + 0.5) + 6
+    for letter, name in MODELS.items():
+        s.badge(x + 8, ly + 6, letter)
+        s.text(x + 22, ly + 10, name, size=TAG + 0.5, color="muted")
+        x += 22 + text_w(name, TAG + 0.5) + 16
+    s.text(x, ly + 10, "· model_overrides can move one agent", size=TAG + 0.5, color="muted")
+    ly += 24
     s.text(LEFT + 4, ly + 10, "/quorum:run", size=TAG + 0.5, mono=True, weight=600)
     s.text(LEFT + 4 + mono_w("/quorum:run", TAG + 0.5) + 8, ly + 10,
            "follows bands 1 to 8 in order by itself, stopping only where you decide (see the run diagram)",
            size=TAG + 0.5, color="muted")
-    return s.svg(int(ly + 26), "Quorum agent map: the agents each command starts, when they run, the loops "
+    return s.svg(int(ly + 26), "Quorum agent map: the agents each command starts, when they run, the model "
+                                "choice each runs on, the loops "
                                 "that send work back, /quorum:review for any diff, /quorum:research, and "
                                 "/quorum:map for an effort too big for one task")
 
