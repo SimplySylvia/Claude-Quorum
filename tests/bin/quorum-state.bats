@@ -47,12 +47,15 @@ teardown() { cleanup_repo; }
   "$BIN/quorum-state" --task demo init MEDIUM PLANNING
   run "$BIN/quorum-state" get reviewer_model; [ "$status" -eq 0 ]; [ -z "$output" ]
   run "$BIN/quorum-state" get standard_model; [ "$status" -eq 0 ]; [ -z "$output" ]
+  run "$BIN/quorum-state" get worker_model;   [ "$status" -eq 0 ]; [ -z "$output" ]
   run "$BIN/quorum-state" get helper_model;   [ "$status" -eq 0 ]; [ -z "$output" ]
   "$BIN/quorum-state" set reviewer_model inherit
   "$BIN/quorum-state" set standard_model claude-sonnet-5-5
+  "$BIN/quorum-state" set worker_model claude-sonnet-5-5
   "$BIN/quorum-state" set helper_model 'claude-haiku-5-5[1m]'
   run "$BIN/quorum-state" get reviewer_model; [ "$output" = "inherit" ]
   run "$BIN/quorum-state" get standard_model; [ "$output" = "claude-sonnet-5-5" ]
+  run "$BIN/quorum-state" get worker_model;   [ "$output" = "claude-sonnet-5-5" ]
   run "$BIN/quorum-state" get helper_model;   [ "$output" = "claude-haiku-5-5[1m]" ]
   "$BIN/quorum-state" clear helper_model
   run "$BIN/quorum-state" get helper_model;   [ -z "$output" ]
@@ -62,6 +65,7 @@ teardown() { cleanup_repo; }
   "$BIN/quorum-state" --task demo init LOW
   run "$BIN/quorum-state" set reviewer_model "two words"; [ "$status" -eq 1 ]
   run "$BIN/quorum-state" set standard_model "two words"; [ "$status" -eq 1 ]
+  run "$BIN/quorum-state" set worker_model "two words";   [ "$status" -eq 1 ]
   run "$BIN/quorum-state" set helper_model -x;            [ "$status" -eq 1 ]
   run "$BIN/quorum-state" set helper_model "";            [ "$status" -eq 1 ]
 }

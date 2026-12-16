@@ -8,9 +8,17 @@ answers, so a new task only asks when nothing is remembered or configured:
 |---|---|---|---|
 | Deciding | Judge what ships. A weaker model here misses bugs. | `reviewer_model` | `code-reviewer`, `security-reviewer`, `verifier-voter`, `spec-reviewer` as the **Feasibility Critic** |
 | Second opinion | Answer one narrow question against a named rule, a path list or a cited page, for a decider to weigh. | `standard_model` | `pattern-auditor`, `docs-auditor`, `a11y-auditor`, `source-verifier`, `spec-reviewer` as the **Spec Improver** |
+| Worker | Write the code an approved plan or a review's findings describe. Reviewers and the prover check it. | `worker_model` | `builder` |
 | Helper | Summarize and sort what other agents found. | `helper_model` | `friction-triager`, `pr-writer` |
 
-Every other agent (`researcher`, `planner`, `builder`, `prover`, `blind-user`) always runs on the session's model.
+Every other agent (`researcher`, `planner`, `prover`, `blind-user`) always runs on the session's model.
+
+Two builder starts leave the worker group:
+
+- **A step the plan marks mechanical**, in a build done a step at a time, runs on `mechanical_model` when that
+  setting is set.
+- **A fix from the second review round on** runs on the session's model: the worker model has had its try at
+  these findings, and another round costs a whole review panel.
 
 Each value is `inherit` (the session's model) or a value the Agent tool's `model` parameter accepts.
 Run `quorum-state` with `--task <slug>` when the skill works on a task that isn't the active one.
@@ -25,15 +33,15 @@ in one line the first time you start an agent. One agent may appear once; if it 
 
 ## Resolve the choices
 
-Do this once, before the skill starts its first agent from either group, for the choices the skill names.
-`/quorum:spec-and-eval` resolves both, so a task asks once, at its start. For each choice:
+Do this once, before the skill starts its first agent from any group, for the choices the skill names.
+`/quorum:spec-and-eval` resolves them all, so a task asks once, at its start. For each choice:
 
 1. **`$ARGUMENTS` contains `--models`:** ask (below), even if a choice is recorded.
 2. **`quorum-state get <key>` prints a value:** use it.
 3. **The repo remembers one:** `quorum-config get <key>` prints a value (from `.claude/quorum.json`, where an
    earlier task's answer was saved). Use it and record it with `quorum-state set <key> <value>`.
-4. **The configured default** (the skill gives it, from `reviewer_model`, `standard_model` or `helper_model` in
-   the plugin options) is
+4. **The configured default** (the skill gives it, from `reviewer_model`, `standard_model`, `worker_model` or
+   `helper_model` in the plugin options) is
    set, not `ask`, and doesn't read as a `${user_config…}` placeholder: use it and record it with
    `quorum-state set <key> <value>`.
 5. **Otherwise ask** (below). With `--yes` and nothing recorded, remembered, or configured, use `inherit` without
@@ -50,6 +58,9 @@ model** (`inherit`). Describe each option in a few words: how capable, fast, and
   here misses bugs.
 - **Second opinion:** recommend the strongest option below the session's model. Each of these reads the diff
   against one named rule or path list, and a decider weighs what it says.
+- **Worker:** recommend the strongest option below the session's model, never the fastest. The plan already says
+  what to build, and reviewers and the prover check the result; the cheapest models take far more turns on
+  multi-step work, and a build that needs another review round costs more than it saved.
 - **Helpers:** recommend the fastest option. Their work is summarizing and sorting what other agents found.
 
 Record each answer with `quorum-state set <key> <value>`, where the value is exactly what you'll pass as `model`, or
@@ -65,5 +76,5 @@ line: "Remembered for this repo in `.claude/quorum.json`; `--models` asks again"
 - If the Agent tool rejects a recorded value (a model was retired), ask that question again, record the new value,
   and start the agent again.
 - Name the choices in one line when the skill starts its first agent, for example
-  "Deciding: Session model · second opinion: <value> · helpers: <value> (run the command with
-  `--models` to change them)", and name any override that applied.
+  "Deciding: Session model · second opinion: <value> · worker: <value> · helpers: <value> (run the
+  command with `--models` to change them)", and name any override that applied.

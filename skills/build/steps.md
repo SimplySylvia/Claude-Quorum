@@ -22,6 +22,12 @@ variables in a git command: Claude Code refuses a command it can't show stays in
 unfinished as `INTERRUPTED`, and removes a `--fix` marker it left, which would otherwise point this task's builder
 at the review. If it prints ids, mention them in one line.
 
+**Models.** Before the first builder, resolve the task's worker model as in
+`<plugin root>/skills/pipeline-laws/models.md` (configured default: `worker_model` = <worker_model>,
+`model_overrides` = <model_overrides>) (`--models` in `<arguments>` asks again); the spec stage has usually
+recorded it. Start every builder below with `worker_model`, unless `model_overrides` names `builder`. The prover
+runs on the session's model.
+
 **Reports.** Where a step says `Report file: <path>`, the agent writes its full report to that path itself and hands
 back one line, so you don't retype it. Before you start the agent, and before you ask it again, `rm -f <path>
 <path>.from-reply`. Make `Report file: <path>` the last line of its prompt, on a line of its own with nothing before
@@ -166,7 +172,7 @@ hold all of it, and a cut-off build would start again from nothing. Instead, whi
 step K (N is the number of `quorum-plan steps`):
 
 1. Start `quorum:builder`, with `<mechanical_model>` as its `model` when `quorum-plan mechanical K` exits 0 and
-   that setting is set (empty, or reading as a placeholder, means the session's model), with:
+   that setting is set (empty, or reading as a placeholder, means `worker_model`), with:
 
    > Build step K of task `<slug>`'s approved plan, and only that step. Read `CLAUDE.md`, `REVIEW.md`,
    > `.tasks/<slug>/rd.md`, `.tasks/<slug>/eval.md`, and `.tasks/<slug>/plan.md`. Steps <`quorum-state get

@@ -26,12 +26,14 @@ THEMES = {
                   doc="#eef1f4", go="#0f8a7e", back="#cf222e",
                   low="#1a7f37", medium="#9a6700", high="#cf222e",
                   page="#ffffff", cheese="#fff8c5", rind="#d4a72c", escape="#bc4c00",
-                  m_D="#8250df", m_2="#0969da", m_H="#9a6700", m_S="#59636e", m_ink="#ffffff"),
+                  m_D="#8250df", m_2="#0969da", m_W="#bf3989", m_H="#9a6700", m_S="#59636e",
+                  m_ink="#ffffff"),
     "dark": dict(fg="#f0f6fc", muted="#9198a1", line="#3d444d", band="#151b23", chip="#0d1117",
                  doc="#212830", go="#3fb9a6", back="#f85149",
                   low="#3fb950", medium="#d29922", high="#f85149",
                   page="#0d1117", cheese="#272115", rind="#9e6a03", escape="#db6d28",
-                  m_D="#a371f7", m_2="#4493f8", m_H="#d29922", m_S="#9198a1", m_ink="#0d1117"),
+                  m_D="#a371f7", m_2="#4493f8", m_W="#db61a2", m_H="#d29922", m_S="#9198a1",
+                  m_ink="#0d1117"),
 }
 
 LABEL, TAG = 13, 11          # font sizes: chip label, the small "when it runs" tag under it
@@ -39,7 +41,7 @@ CHIP_H, ARROW = 32, 20       # chip height, horizontal arrow length between chip
 TAG_H = 17                   # room under a chip for its tag
 BADGE = 15                   # distance between two model badges on a chip's top edge
 # The model each agent runs on (skills/pipeline-laws/models.md): its letter on the agent map, and the legend's name.
-MODELS = {"D": "deciding", "2": "second opinion", "H": "helper", "S": "your session's model"}
+MODELS = {"D": "deciding", "2": "second opinion", "W": "worker", "H": "helper", "S": "your session's model"}
 LEFT, CONTENT, RIGHT = 20, 226, 912   # band edges and where chips start
 LANE_IN, LANE_OUT = 934, 960          # right-margin lanes for the loops that send work back
 
@@ -190,7 +192,7 @@ def draw_map(theme):
     t = band("build", "3", "Build", "/quorum:build", 130, ["then /quorum:simplify-diff",
                                                          "--worktree: in its own worktree",
                                                          "4+ steps: a builder per step"])
-    s.row(CONTENT, t + 28, [("builder", "test first; checks locked, must pass", False, "S"),
+    s.row(CONTENT, t + 28, [("builder", "test first; checks locked, must pass", False, "W"),
                             ("prover", "runs eval.md checks, not final-only", False, "S")])
     s.text(CONTENT, t + 104, "a step the plan marks mechanical: mechanical_model, when set", size=TAG, color="muted")
 
@@ -210,11 +212,13 @@ def draw_map(theme):
     s.arrow(f"M{gx + gw + 3:.1f},{vy + CHIP_H / 2} H{vx - 3:.1f}")
     vw = s.chip(vx, vy, "verifier-voter", "keeps or drops each finding", model="D")
     fy = vy + 104
-    fw = s.chip(vx, fy, "builder: fix", "every surviving Pattern Category", model="S")
+    fw = s.chip(vx, fy, "builder: fix", "every surviving Pattern Category", model="WS")
     mid = vx + min(vw, fw) / 2
     s.arrow(f"M{mid:.1f},{vy + CHIP_H + TAG_H + 4} V{fy - 3}", color="back")
     s.text(mid + 8, vy + CHIP_H + TAG_H + 30, "IMPORTANT left", size=TAG, color="back")
     s.arrow(f"M{vx - 3:.1f},{fy + CHIP_H / 2} H{gx + gw + 3:.1f}", color="back")
+    s.text(vx + fw / 2, fy + CHIP_H + TAG_H + 16, "W in round 1, S from round 2", size=TAG, color="muted",
+           anchor="middle")
 
     # 5 · Security & blind test.
     t = band("blind", "6", "Security & blind test", "/quorum:blind-test", 130, ["MEDIUM/HIGH only",
@@ -235,7 +239,7 @@ def draw_map(theme):
     ry = t + 28
     right = s.row(CONTENT, ry, [("the review loop's reviewers", "by tier; + security for HIGH", False, "D2"),
                                 ("verifier-voter", "keeps or drops each finding", False, "D"),
-                                ("builder: fix", "--fix; checks must pass", False, "S")])
+                                ("builder: fix", "--fix; checks must pass", False, "W")])
     vx = CONTENT + chip_w("the review loop's reviewers", "by tier; + security for HIGH", "D2") + ARROW
     vw = chip_w("verifier-voter", "keeps or drops each finding", "D")
     gy = ry + CHIP_H + TAG_H + 22
@@ -345,19 +349,24 @@ MODEL_CARDS = [
      "the strongest model below your session's",
      "pattern, docs and accessibility auditors, source verifier, spec reviewer as the Spec Improver",
      "standard_model"),
+    ("W", "Worker", "Write the code an approved plan or a review's findings describe.",
+     "Reviewers and the prover check what it writes. The cheapest models take far more turns.",
+     "the strongest model below your session's",
+     "builder; from review round 2, its fixes run on your session's model",
+     "worker_model; mechanical_model can take a large plan's mechanical steps"),
     ("H", "Helper", "Summarize and sort what the other agents found.",
      "They judge nothing new, so speed matters most.", "the fastest model",
      "friction triager, PR writer", "helper_model"),
-    ("S", "Session", "Do the work itself: research, plan, build, prove, and try the build as a new user.",
+    ("S", "Session", "Research, plan, prove, and try the build as a new user.",
      "Never asked: they always run on your session's model.", "your session's model, always",
-     "researcher, planner, builder, prover, blind user", "none; mechanical_model can take a large plan's mechanical steps"),
+     "researcher, planner, prover, blind user", "none"),
 ]
 
 
 def draw_models(theme):
     s = Svg(THEMES[theme])
     gap, pad = 12, 14
-    cw = (W - 2 * LEFT - 3 * gap) / 4
+    cw = (W - 2 * LEFT - (len(MODEL_CARDS) - 1) * gap) / len(MODEL_CARDS)
     tw = cw - 2 * pad
     s.text(LEFT + 4, 24, "The model each agent runs on", size=15, weight=700)
     s.text(LEFT + 4 + text_w("The model each agent runs on", 15) + 14, 24,
@@ -392,12 +401,12 @@ def draw_models(theme):
                 y += 16
             y += 10
     ly = top + ch + 24
-    s.text(LEFT + 4, ly, "The first task in a repo asks for D, 2 and H once, and .claude/quorum.json remembers them; "
+    s.text(LEFT + 4, ly, "The first task in a repo asks for D, 2, W and H once, and .claude/quorum.json remembers them; "
            "--models asks again. model_overrides moves one agent out of its group.", size=TAG + 0.5, color="muted")
     alt = "; ".join(f"{letter}, {name}: {does} {why} Recommended: {rec}. Agents: {agents}. Setting: {key}"
                     for letter, name, does, why, rec, agents, key in MODEL_CARDS)
     return s.svg(int(ly + 14), "The model each agent runs on, the badge on each agent in Quorum's diagrams. " + alt +
-                 ". The first task in a repo asks for D, 2 and H once, and .claude/quorum.json remembers them; "
+                 ". The first task in a repo asks for D, 2, W and H once, and .claude/quorum.json remembers them; "
                  "--models asks again. model_overrides moves one agent out of its group.")
 
 

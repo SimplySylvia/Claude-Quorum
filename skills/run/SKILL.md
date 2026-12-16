@@ -33,10 +33,11 @@ The stage steps use these. A setting that still reads as `${user_config…}` was
 - `<security_on_medium>`: ${user_config.security_on_medium} (default `false`)
 - `<reviewer_model>`: ${user_config.reviewer_model} (default `ask`)
 - `<standard_model>`: ${user_config.standard_model} (default `ask`)
+- `<worker_model>`: ${user_config.worker_model} (default `ask`)
 - `<helper_model>`: ${user_config.helper_model} (default `ask`)
 - `<model_overrides>`: ${user_config.model_overrides} (default empty: no agent overrides its group)
 - `<worktrees>`: ${user_config.worktrees} (default `false`)
-- `<mechanical_model>`: ${user_config.mechanical_model} (default empty: the session's model)
+- `<mechanical_model>`: ${user_config.mechanical_model} (default empty: `worker_model`)
 - `<arguments>`: what this skill passes to each stage (the **Arguments** column below), not its own.
 
 This run's own arguments: `$ARGUMENTS`. They hold an optional request (what to build), and these flags:

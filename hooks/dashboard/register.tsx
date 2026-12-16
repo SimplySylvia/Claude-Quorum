@@ -41,7 +41,7 @@ const FRAME_MARK_COLOR: Record<string, string> = { '!': 'error', '?': 'warning',
 // The Plan card's hint while the Plan tab is up: the engine adds the tab without showing it, so the person moves to it.
 const PLAN_TAB_HINT = 'Plan tab open: Shift+Tab past ✕ to the Plan tab, then Enter (or click it)'
 // Change a tag when its value's fields change: it declines what an earlier version stored.
-const task = atom({ plugin: 'quorum', key: 'task' } as const, null, { shape: 'task-20' })
+const task = atom({ plugin: 'quorum', key: 'task' } as const, null, { shape: 'task-21' })
 const agents = atom({ plugin: 'quorum', key: 'agents' } as const, [], { shape: 'agents-3' })
 const pr = atom({ plugin: 'quorum', key: 'pr' } as const, null, { shape: 'pr-1' })
 const reviews = atom({ plugin: 'quorum', key: 'reviews' } as const, [], { shape: 'reviews-3' })
@@ -392,6 +392,7 @@ async function snapshot(
     hasBuildProof: proofs['proof-build.md'] !== undefined,
     reviewerModel: scalar(fm, 'reviewer_model'),
     standardModel: scalar(fm, 'standard_model'),
+    workerModel: scalar(fm, 'worker_model'),
     helperModel: scalar(fm, 'helper_model'),
     status,
     stage,
@@ -2746,7 +2747,7 @@ export const register: Register = (on, options) => {
               <Text key="since" dimColor>Since the last command; {tokenCount(spend.tokensCached)} of the input was cached</Text>,
               <Text key="models" dimColor wrap="truncate-end">{spend.models.map(([m, k]) => `${m} ×${k}`).join(' · ')}</Text>,
               <Text key="chosen" dimColor wrap="truncate-end">
-                Chosen: deciding {choiceLabel(t.reviewerModel)} · second opinion {choiceLabel(t.standardModel)} · helpers {choiceLabel(t.helperModel)}
+                Chosen: deciding {choiceLabel(t.reviewerModel)} · second opinion {choiceLabel(t.standardModel)} · worker {choiceLabel(t.workerModel)} · helpers {choiceLabel(t.helperModel)}
               </Text>,
               ...mismatches.map((m, i) => <Text key={`mismatch-${i}`} color="warning" wrap="truncate-end">⚠ {m}</Text>),
             ])}
