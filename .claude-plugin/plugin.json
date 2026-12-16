@@ -26,6 +26,7 @@
     "blind_block_dirs": { "type": "string", "title": "Blind test: blocked folders", "description": "Comma-separated folders the blind user may not read.", "default": "src,app,lib,packages,Source,Content" },
     "blind_block_exts": { "type": "string", "title": "Blind test: blocked file types", "description": "Comma-separated file extensions the blind user may not read.", "default": "ts,tsx,js,jsx,py,rs,go,cpp,h,java,kt,rb" },
     "file_icons": { "type": "string", "title": "File icons", "description": "Icons beside the files in the dashboard's file tree: off, or nerd for Nerd Fonts v3 icons. nerd needs a Nerd Font in the terminal.", "default": "off", "options": ["off", "nerd"] },
-    "open_plan_page": { "type": "boolean", "title": "Open the plan page", "description": "Open plan.html in the default browser once, when a plan is ready for your approval. Turn it off on a remote or headless machine.", "default": true }
+    "open_plan_page": { "type": "boolean", "title": "Open the plan page", "description": "Open plan.html in the default browser once, when a plan is ready for your approval. Turn it off on a remote or headless machine.", "default": true },
+    "clear_gate": { "type": "number", "title": "Clear gate (requests)", "description": "How many API requests a session's context must hold (since its last compaction) before a stage offers a /clear. 0 turns the offers off.", "default": 30, "min": 0, "max": 1000 }
   }
 }
