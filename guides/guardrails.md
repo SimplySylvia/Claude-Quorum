@@ -16,7 +16,9 @@
   `protected_paths` option or `.claude/quorum.json`.
 - **A run goes through its stages.** In a `/quorum:run` session, a hook blocks the main session from editing outside
   `.tasks/`, or committing, until the build starts. A fix found while writing the spec goes into the spec, and the
-  builder makes it. Quorum's agents aren't affected. The guard ends with the run or the session.
+  builder makes it. Quorum's agents aren't affected. The guard ends with the run or the session, but a clear keeps
+  the run's marker, and the guard goes on in the new session once it takes the marker over: from the first prompt in
+  the terminal, and from the second prompt or the first Quorum command in the desktop app.
 
   **After an escalation.** A run that stops on an escalation marks its marker (`quorum-run escalated <session id>`).
   The guard ignores a marked session, so you can fix the cause by hand there, whichever task is active. Running
@@ -43,7 +45,9 @@
   `/quorum:pr-draft` again. See [the base check at the PR draft](reference.md#base-check).
 - **Ticket text is quoted data.** No agent follows it as instructions, runs its commands, or opens its links.
 - **Maps don't build.** In a `/quorum:map` session, a hook blocks repo edits outside `.tasks/`, Bash commands that
-  write into the repo, commits, pushes, and starting a task's branch. It ends with the session. The map's Notes
+  write into the repo, commits, pushes, and starting a task's branch. It ends with the session, but a clear keeps
+  the map's marker, and the guard goes on in the new session once it takes the marker over: from the first prompt in
+  the terminal, and from the second prompt or the first Quorum command in the desktop app. The map's Notes
   can't lift it, because the agent writes them.
 - **Secrets stay out.** In every session, a hook blocks reading `.env` and other credential files. It blocks a
   commit whose new lines look like a key or token, and a web query or URL that holds one. It names the file, line,

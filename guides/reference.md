@@ -101,7 +101,10 @@ Stage 3: the build, on `feat/<slug>` or `fix/<slug>`. It records `base_sha`, run
 
 Strips debug code and needless abstractions, and reruns the checks. It keeps what is on its keep-list and reuses
 existing code before it keeps new code: [A simplify pass keeps the guards](guardrails.md#simplify-keep-list). No
-flags.
+flags. A finished pass records the branch tip it ran on in `state.md`'s `simplified` key
+(`quorum-state --task <slug> set simplified <sha>`, which takes only a commit SHA). `/quorum:run` skips the pass
+while `simplified` still matches the branch tip, so a run picked up after a clear doesn't simplify the same code
+twice.
 
 ### /quorum:review-loop
 
@@ -848,7 +851,9 @@ speaks and never fails a stop: anything it can't read, it skips.
 
 When a session ends, `hooks/session-end.sh` records the session's own usage the same way, under
 `.tasks/.usage/<session id>.tsv` with `(session)` in place of an agent. That file is rewritten, not appended: a
-resumed session's transcript already holds the earlier run's turns.
+resumed session's transcript already holds the earlier run's turns. A cleared session's row is written by the next
+session's `hooks/prompt-adopt.sh`, at that session's first prompt (or the next, in the desktop app), in the
+background so the hook's line doesn't wait for the scan: `session-end.sh` writes nothing on a clear.
 
 `quorum-usage` prints the active task's table, `--task <slug>` another task's, `--all` every task and session,
 and `--raw` the rows themselves. Tokens are counted, never priced. The four token columns are separate meters,
@@ -962,7 +967,7 @@ These are in `bin/`, on the Bash PATH while the plugin is enabled. From a termin
 | `quorum-research-check` | Checks research claims |
 | `quorum-review-brief` | The part of `rd.md` and `eval.md` a diff range's reviewer needs |
 | `quorum-reviews` | Tidies up unfinished `/quorum:review` runs |
-| `quorum-run` | Marks a `/quorum:run` session, for the run guard |
+| [`quorum-run`](#quorum-run-marker) | Marks a `/quorum:run` session, for the run guard, and saves the run's settings |
 | `quorum-secrets` | Finds secrets before they're read or committed |
 | `quorum-session` | Summarizes session logs, for `/quorum:retro`. `requests` counts the API requests a session's context holds since its last compaction |
 | `quorum-simplify` | `/quorum:simplify` runs it; by hand, only `undo` or `finish` after a cut-off pass ([guardrail](guardrails.md#simplify-any-branch)) |
@@ -972,13 +977,46 @@ These are in `bin/`, on the Bash PATH while the plugin is enabled. From a termin
 | `quorum-verify-stamp` | Says whether `verify-completion.sh` has already passed on exactly this tree |
 | [`quorum-validate`](#quorum-validate) | Checks spec, plan, and final proof against each other |
 
+<a id="quorum-run-marker"></a>**The run marker.** `quorum-run enter <session> [flags]` writes
+`.tasks/.run-sessions/<session>` in the main working tree. Line 1 is the start time. Then come the run's flags, each
+only when given and in this order: `until <stage>`, `yes`, `research`, `no-research`, `deep-research <level>`
+(`standard` when `--deep-research` has no level) and `models`. Then come any of `slug <slug>`, `stages <n>`,
+`adopted` and `carried`, in the order they were written, and `escalated` once the run stopped on an escalation.
+Besides `enter`, `escalated`, `leave` and `sessions`, it has three subcommands:
+
+| Subcommand | What it does |
+|---|---|
+| `quorum-run slug <session> <slug>` | Writes or replaces the marker's `slug` line, once the run knows its task |
+| `quorum-run stage <session>` | Adds one to the marker's `stages` line, or writes `stages 1`, before each stage the run follows |
+| `quorum-run saved <session>` | Prints the marker's lines but the start time, one per line |
+
+Each exits 1 with no output and writes nothing when the session has no marker. A clear keeps the marker, and the
+adoption that moves it to the new id appends `adopted`. An `enter` with no flag on an adopted marker writes a new start
+time, keeps the saved lines (but `adopted`, `carried` and `escalated`) and appends one `carried` line, so the run's
+settings carry over the clear. `/quorum:run` reads them with `saved`: on a `carried` marker it treats them as given,
+and `yes`, `until` and `stages` count only while the run is on the saved slug (`slug` drops them when the saved slug is missing or differs).
+In every other case `enter` writes the marker afresh with only the flags given.
+
 **The session's own task.** `quorum-active-task` takes `CLAUDE_CODE_SESSION_ID` as the session id. With an id, it
 resolves the task's branch, then the session's pointer, `.tasks/.active-sessions/<id>`, and never `.tasks/.active`.
 With no id (a terminal, CI), the branch, then `.tasks/.active`. In a task's worktree, only the branch. The guards,
 `stop-verify.sh` and `record-pr.sh` export their stdin `session_id` as the variable when it isn't already a valid
 id and that session's pointer exists in the `.tasks/` under the folder `quorum-active-task --root` prints when asked
 with that id; with no pointer they resolve `.tasks/.active`, as a session's Bash with no id does. `session-end.sh`
-removes the pointer: [One session per task](running-a-task.md#parallel-work). <a id="project-folder"></a>**The
+removes the pointer when a session ends, and a clear keeps it for the next session:
+[One session per task](running-a-task.md#parallel-work). <a id="adopt"></a>**After a clear.** The new session takes
+the cleared session's pointer, run marker and map marker, all or none, in this order of chances:
+`hooks/prompt-adopt.sh` at the first prompt, then `quorum-active-task --adopt` at the first Quorum command. Never at
+SessionStart: the new transcript's `derived-from` record with `via: clear`, which names the old id, is written only
+after it. The hook reads the transcript's first 10 lines without waiting. In the desktop app the file isn't there yet
+at the first prompt, so the hook tries again at the second. It follows one hop, only the id the new transcript
+names, and moves nothing when the new id already has a file. After a move it prints one line, as a system message
+and as context for the model: `Cleared <N> requests · <slug> carried over at <status> · next <command>`, ending
+` · picked up at your second prompt` when it took two prompts. `quorum-active-task --adopt [--by <command>]` does the
+same adoption when the hook hasn't, for a session with an id and no pointer or marker, then prints the slug as plain
+`quorum-active-task` does. After a move it prints the line on stderr, ending ` · found by <command>`
+(`quorum-active-task --adopt` by default). The stages run it with `--by /quorum:<stage>`, and `quorum-run enter` and
+`quorum-map enter` make the same fallback, found by `/quorum:run` and `/quorum:map`. <a id="project-folder"></a>**The
 project folder.** `quorum-active-task --root` prints the root, the folder whose `.tasks/` Quorum uses. When
 `CLAUDE_PROJECT_DIR` names a directory, that directory is the root, with one exception. When that directory is in no
 git work tree, the current directory's repository has its top folder inside it (compared as physical paths, so
@@ -1178,10 +1216,10 @@ Each ticket criterion is settled and confirmed at the spec stage, so the plan ch
 | `.claude-plugin/marketplace.json` | Marketplace manifest (lists this repo as its only plugin) |
 | `skills/` | The 15 commands' skills, and the model-invocable `pipeline-laws`, `debugging`, and `grilling`. Each stage `run` chains keeps its instructions in `steps.md` |
 | `agents/` | The 15 [agents](#agents) |
-| `hooks/` | `hooks.json`; `session-laws.sh`, `block-source-read.sh`, `pretool-guards.sh` (which runs `protect-checks.sh`, `map-guard.sh` and `run-guard.sh`), `secret-guard.sh`, `stop-verify.sh`, `save-report.sh`, `report-scope.sh`, `record-pr.sh`, `save-usage.sh`, `usage-scan.sh`, `session-end.sh`, `task-context.sh`, `shell-words.sh`, `guard-prelude.sh`, `verify-key.sh`; and `dashboard/`, the dashboard's hooks module. What the guards do: [Guardrails](guardrails.md) |
+| `hooks/` | `hooks.json`; `session-laws.sh`, `block-source-read.sh`, `pretool-guards.sh` (which runs `protect-checks.sh`, `map-guard.sh` and `run-guard.sh`), `secret-guard.sh`, `stop-verify.sh`, `save-report.sh`, `report-scope.sh`, `record-pr.sh`, `save-usage.sh`, `usage-scan.sh`, `session-end.sh`, `prompt-adopt.sh`, `task-context.sh`, `shell-words.sh`, `guard-prelude.sh`, `verify-key.sh`; and `dashboard/`, the dashboard's hooks module. What the guards do: [Guardrails](guardrails.md) |
 | `types/` | The type contract for the values the dashboard keeps in the session |
 | `bin/` | 29 [helpers](#helpers), on the Bash PATH while the plugin is enabled |
-| `libexec/` | Git support for `quorum-git` and the helpers |
+| `libexec/` | Git support for `quorum-git` and the helpers, and `adopt.sh`, the adoption after a clear that `prompt-adopt.sh` and the helpers share |
 | `guides/` | The guides the README links to |
 | `tests/` | bats tests for every hook and helper, `claude plugin test` tests for the dashboard, fixture repos per stack, and `e2e/sales-app`, a small runnable app for live end-to-end runs |
 | `evals/` | The `claude plugin eval` suite (listed in [CONTRIBUTING.md](../CONTRIBUTING.md#evals)) |

@@ -262,8 +262,12 @@ what Quorum leaves to you or to other tools.
   the active task through `.tasks/.active`: each session that runs `quorum-active-task --set` (through
   `/quorum:spec-and-eval` or `/quorum:run`) gets its own pointer, `.tasks/.active-sessions/<session id>`, and
   resolves the task's branch, then that pointer, never `.tasks/.active`. A session with no task of its own is told
-  which task another session has and the `--set` command that makes it its own. `/clear` and resume start a new
-  session id, so set the task again there. When both sessions take the same task, they still clash on:
+  which task another session has and the `--set` command that makes it its own. A `/clear` starts a new
+  session id, but a clear keeps the task: `hooks/session-end.sh` leaves the old session's pointer and markers, and
+  `hooks/prompt-adopt.sh` moves them to the new id at the first prompt (the second in the desktop app, which writes
+  the transcript later). Otherwise `/quorum:run` or a stage finds the task at its first command
+  (`quorum-active-task --adopt`). A resume also starts a new session id, and nothing carries over: set the task
+  again there with `quorum-active-task --set <slug>`. When both sessions take the same task, they still clash on:
   - **The Stop hook's `stop_blocks` and `stop_timeouts` counts.** They are two counters in the task's `state.md`.
     A failed check run of either session, or of their agents, adds to `stop_blocks`. A timed-out or killed run adds
     to `stop_timeouts`. When either count reaches `stop_block_limit` (default 3) across both sessions, the stop goes
