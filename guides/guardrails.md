@@ -47,8 +47,9 @@
   can't lift it, because the agent writes them.
 - **Secrets stay out.** In every session, a hook blocks reading `.env` and other credential files. It blocks a
   commit whose new lines look like a key or token, and a web query or URL that holds one. It names the file, line,
-  and kind, never the value. A fake value in a test passes with `quorum: allow-secret` on its line. The
-  `secret_guard` option turns it off.
+  and kind, never the value. Committed templates aren't credential files: `.env.example`, `.env.sample`,
+  `.env.template`, `.env.dist`, `.env.defaults`, and varlock's `.env.schema`. A fake value in a test passes with
+  `quorum: allow-secret` on its line. The `secret_guard` option turns it off.
 - **Asks before writing** to `CLAUDE.md`, `AGENTS.md`, `REVIEW.md`, or `~/.claude/CLAUDE.md`, with a diff first.
 
 ### What a task must prove
@@ -157,8 +158,9 @@
   report, in its own task's report folders.
 - **The report hook keeps reports.** When any agent stops, and its prompt has a `Report file:` line, the hook keeps
   the report the agent wrote to that file under `.tasks/`. If the agent wrote none, it blocks the stop once to ask
-  for it (never the builder's), then saves the reply there with a `.from-reply` marker. It never writes `rd.md`,
-  `eval.md`, `state.md`, or a path with a part that starts or ends with a dot.
+  for it (never the builder's, nor an agent whose run ended with its SubagentHandback call, which a block can't
+  resume), then saves the reply there with a `.from-reply` marker. It never writes `rd.md`, `eval.md`, `state.md`,
+  or a path with a part that starts or ends with a dot.
 - **In a worktree, the guards follow the task.** The Stop hook runs the task's worktree's `verify-completion.sh`. A
   blind test blinds only the sessions working on its own task. The task's folder moves into the worktree, because
   Claude Code lets a session in a worktree write only inside it.
@@ -180,7 +182,7 @@
   (`disableAllHooks`, or the plugin's hooks not loaded), for an agent that writes from Bash, or for a symlink inside
   the agent's own report folder, which is followed. A hook that times out lets the call through; a path outside
   every report folder is blocked before any lookup, so only a report-shaped path can get through that way.
-- **Agents add up.** A MEDIUM or HIGH review round runs 4–6 reviewers, a voter, and a builder, for up to 3 rounds,
+- **Agents add up.** A MEDIUM or HIGH review round runs 3–5 reviewers, a voter, and a builder, for up to 3 rounds,
   after research, spec review, and plan review. Maps add their own ([Research and maps](research-and-maps.md)).
   Counts per tier: [Risk tiers](how-it-works.md#risk-tiers). Choosing models: [Models](how-it-works.md#models) and [Configuration](reference.md#choosing-models).
 - **Accessibility checks are partial.** Automated scans find only part of WCAG 2.2. The a11y auditor lists the rest
@@ -197,6 +199,10 @@
   - **No skip** with a dirty submodule, a nested repo, or an untracked name holding a newline or a leading quote.
   - After a pass, a later stop with the same key exits at once. Any failure deletes the `verify-pass` stamp.
   - The stamp is trusted like `state.md`: an agent that can write `.tasks/` can already change the task's status.
+  - **Reading the stamp:** `quorum-verify-stamp current` exits 0 when the stamp matches the tree, and
+    `quorum-verify-stamp show` prints the stamped key and the tree's. It computes the key the Stop hook does, from
+    the same `hooks/verify-key.sh`, and never runs the checks or writes a stamp. The build proof reads it and
+    reports `verify-completion.sh` `PASS` without running it again; a final proof never does, and runs the script.
 - **A worktree gets committed files only.** `CLAUDE.md`, `REVIEW.md` and `.claude/hooks/verify-completion.sh` must
   be committed, and so must `AGENTS.md` when `CLAUDE.md` imports it, or the file a symlinked `CLAUDE.md` points to.
   If they aren't, the build says so and builds in the main working tree.

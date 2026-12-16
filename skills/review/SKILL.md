@@ -89,8 +89,9 @@ offered, worded as `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` says; 
 
 ## 5. Models
 
-Resolve the reviewer model as in `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/models.md` (configured default:
-`reviewer_model` = ${user_config.reviewer_model}), with `--task <id>`. Only the reviewer choice applies here; the
+Resolve the model choices as in `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/models.md` (configured defaults:
+`reviewer_model` = ${user_config.reviewer_model}, `standard_model` = ${user_config.standard_model},
+`model_overrides` = ${user_config.model_overrides}), with `--task <id>`. No helper agent runs here, and the
 builder runs on the session's model.
 
 ## 6. Review
@@ -99,21 +100,20 @@ builder runs on the session's model.
 `${CLAUDE_PLUGIN_ROOT}/skills/init-pipeline/templates/REVIEW.md`, sections 1, 2, and 5 (its sections 3 and 4 are
 placeholders for `/quorum:init-pipeline` to fill in). Call this `<RULES>` below.
 
-1. **Start the reviewers in one message, in parallel**, each with `reviewer_model` (they must not see each other
-   or you). Changed files from `git diff --name-only <range>`:
+1. **Start the reviewers in one message, in parallel** — the code reviewers with `reviewer_model`, the docs
+   auditor with `standard_model` (they must not see each other or you). Changed files from `git diff --name-only <range>`:
 
    | Reviewer | Persona or mode | When | Saved as |
    |---|---|---|---|
    | `quorum:code-reviewer` | **Logic & Edge-Case Hunter** | always | `logic.md` |
    | `quorum:code-reviewer` | **Architecture, Security & Drift Hunter** | MEDIUM, HIGH | `architecture.md` |
-   | `quorum:pattern-auditor` | (none) | MEDIUM, HIGH | `patterns.md` |
-   | `quorum:docs-auditor` | (none) | MEDIUM, HIGH, or any tier when the range changes docs | `docs.md` |
+   | `quorum:docs-auditor` | (none) | any tier when the range changes a docs path (defined in the Test Adequacy Hunter row below) | `docs.md` |
    | `quorum:code-reviewer` | **Test Adequacy Hunter** | MEDIUM, HIGH: the range changes a test path (paths with `test`, `spec`, `__tests__`, `e2e`, `cypress`), or any path that is not a docs path; LOW: the range changes a test path; never on the fast path. A docs path is a root `.md` file, or anything under the root's `changelog.d/`, `guides/` or `docs/` | `tests.md` |
    | `quorum:a11y-auditor` | mode **diff** | the range changes UI (markup, components, styles: for example `.tsx`, `.jsx`, `.vue`, `.svelte`, `.html`, `.css`) | `a11y.md` |
    | `quorum:security-reviewer` | (none) | HIGH, or MEDIUM with `${user_config.security_on_medium}` `true` | `security.md` |
 
    Each gets only this, and its `Report file:` line from step 2 (fill in the values; leave out the persona line for
-   the auditors and the security reviewer, and use "Mode: diff" for the a11y auditor):
+   the docs auditor and the security reviewer, and use "Mode: diff" for the a11y auditor):
 
    > Standalone review. Persona: <persona>. Review the diff range `<range>` (`git diff <range>`) in this repo.
    > There's no task spec or plan: the change's intent is in `.tasks/<id>/intent.md`. Read `<RULES>` and follow it,

@@ -91,9 +91,11 @@ printed, or say that the plan didn't change. A revision never removes `plan.md`.
 First run `quorum-files record`, so the dashboard shows the files the saved plan names. Then let N =
 `quorum-state incr plan_rounds`.
 
-**Models.** In round 1, first resolve the task's reviewer model as in
-`<plugin root>/skills/pipeline-laws/models.md` (configured defaults: `reviewer_model` = <reviewer_model>, `helper_model` = <helper_model>). Start every plan reviewer and
-the voter with `reviewer_model`; the planner runs on the session's model.
+**Models.** In round 1, first resolve the task's model choices as in
+`<plugin root>/skills/pipeline-laws/models.md` (configured defaults: `reviewer_model` = <reviewer_model>, `standard_model` = <standard_model>, `helper_model` = <helper_model>,
+`model_overrides` = <model_overrides>). Start each plan reviewer with
+its group's value: the code reviewers, the security reviewer and the voter with `reviewer_model`, the pattern,
+docs and accessibility auditors with `standard_model`. The planner runs on the session's model.
 
 1. **Start the plan reviewers in one message, in parallel** (they must not see each other or you). Risk tier from
    `quorum-state get risk`; read `plan.md` to see what it touches:

@@ -20,7 +20,7 @@ stops only where you must decide.
 |---|---|
 | Why the change is wanted | At the spec, only when the request doesn't say |
 | The spec proposal: it lists the choices it decided, such as the slug, and asks each open choice as its own question, up to four at a time. The risk tier is always asked, and where the fast path may apply, the tier question offers LOW with the fast path as its own option | At the spec, together with any open design questions. A later round comes for choices left over, or for questions that your answers open |
-| The reviewer and helper models | At the spec, the first time in a repo only. `--models` asks again. Why: [Models](how-it-works.md#models); settings: [Choosing models](reference.md#choosing-models) |
+| The deciding, second-opinion and helper models | At the spec, the first time in a repo only. `--models` asks again. Why: [Models](how-it-works.md#models); settings: [Choosing models](reference.md#choosing-models) |
 | The research sub-questions | With `--deep-research`, before the researchers start |
 | Mockup sign-off | UI tasks, before planning, always |
 | The requirements drawn from a ticket | With `--from-ticket`, or a `--redesign` of a ticket task, after the spec review. Also when saving the ticket fails |
@@ -82,7 +82,8 @@ Between stages it prints one line per stage. Agents' full reports stay in `.task
 **Agents write their own reports.** Each stage ends an agent's prompt with a line `Report file: <path>`. The agent
 Writes its full report to that file and hands back one line: the report's status line and the path. If it stops
 without doing so, `hooks/save-report.sh` asks it once, then saves its reply there with a `.from-reply` marker (the
-builder isn't asked: its last report wins). The stage then checks the file with `quorum-report-check`, asks once
+builder isn't asked: its last report wins; nor is an agent whose run ended with its SubagentHandback call, as a
+background agent's does in the desktop app: its hand-back is saved at once). The stage then checks the file with `quorum-report-check`, asks once
 more when it is missing or fails, and stops on a second failure. See [the report check](reference.md#report-check).
 
 ## Kinds of task

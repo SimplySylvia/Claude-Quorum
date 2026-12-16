@@ -248,6 +248,12 @@ Edit a stage's behavior in `steps.md`. If a step needs a new setting, add it to 
 
 - `map-guard.sh`, `run-guard.sh` and `secret-guard.sh` read commands with `hooks/shell-words.sh`.
 - `hooks/task-context.sh` resolves the task once per run. The guards and `stop-verify.sh` source it.
+- **One hook for the guards that share a matcher.** `hooks/pretool-guards.sh` is the only `hooks.json` entry
+  on `Edit|Write|NotebookEdit|Bash`. It sources `hooks/guard-prelude.sh`, which reads the input, and runs
+  `protect-checks.sh`, `map-guard.sh` and `run-guard.sh`, each in a subshell so their own variable names stay
+  apart. The prelude's `guard_context` resolves the task on the first guard that asks and remembers the
+  answer, so a call that `protect-checks.sh` can refuse by string tests alone still costs no lookup. A guard
+  run directly sources the prelude itself, which is how the tests run it.
 - **One git probe per process tree.** `quorum-git`, the `bin/` helpers and the hooks source `libexec/git-probe.sh`.
   It finds a working git once (the one on PATH, else a candidate from `QUORUM_GIT_CANDIDATES`) and exports it as
   `QUORUM_GIT_USE`. `QUORUM_GIT_PROBE` holds the key it was found under: `PATH` and the candidates. A child reuses

@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# Say whether .claude/hooks/verify-completion.sh has already passed on exactly the tree that's there now.
+#
+#   quorum-verify-stamp [--task SLUG] current   exit 0 when the stamp is current, 1 when it isn't
+#   quorum-verify-stamp [--task SLUG] show      print the stamp's key and the tree's key, or "none" for either
+#
+# The builder's SubagentStop hook (hooks/stop-verify.sh) runs the repo's checks and, on a pass, stamps
+# .tasks/<task>/verify-pass with a key of the tree: HEAD, the staged and unstaged diffs, the untracked files
+# outside .tasks/, the verify script, the tree's path, verify_timeout_s and the plugin version. `current`
+# recomputes that key and compares. When it matches, running the checks again would run the same script over
+# the same bytes, so a stage that has just watched a builder hand back can report the pass instead of
+# spending the time again. Anything unexpected -- no stamp, no task, an unborn HEAD, a dirty submodule, an
+# unreadable untracked file, a git error -- is "not current", so the checks run.
+#
+# `current` never writes the stamp and never runs the checks. Only the Stop hook, which has actually run them,
+# writes it. Bash 3.2 compatible.
+set -uo pipefail
+
+die() { echo "quorum-verify-stamp: $*" >&2; exit 2; }
+case $0 in */*) HERE=$(cd "${0%/*}" && pwd) ;; *) HERE=$(pwd) ;; esac
+BIN="$HERE"
+# shellcheck source=libexec/git-probe.sh
+. "$HERE/../libexec/git-probe.sh"
+# shellcheck source=hooks/verify-key.sh
+. "$HERE/../hooks/verify-key.sh"
+
+SLUG=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --task) [ $# -ge 2 ] || die "--task needs a slug"; SLUG=$2; shift 2 ;;
+    -h|--help) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -*) die "unknown option: $1" ;;
+    *) break ;;
+  esac
+done
+MODE=${1:-}
+case "$MODE" in
+  current|show) ;;
+  '') die "needs a mode: current or show" ;;
+  *) die "unknown mode: $MODE (current or show)" ;;
+esac
+
+quorum_git_probe
+# One lookup for the slug, the root and the code tree, the same four lines hooks/task-context.sh reads. The key is
+# of a path as well as of bytes, so the tree has to be spelled the way the Stop hook spelled it: quorum-active-task
+# resolves the code path, and a root read back from the same call keeps the two in step.
+ALL=$("$BIN/quorum-active-task" --all 2>/dev/null) || ALL=""
+ACTIVE=$(printf '%s\n' "$ALL" | sed -n 1p)
+ROOT=$(printf '%s\n' "$ALL" | sed -n 2p)
+CODE=$(printf '%s\n' "$ALL" | sed -n 3p)
+[ -n "$SLUG" ] || SLUG=$ACTIVE
+[ -n "$ROOT" ] || ROOT=${CLAUDE_PROJECT_DIR:-$(pwd)}
+if [ -z "$SLUG" ]; then
+  [ "$MODE" = show ] && printf 'stamp none\ntree none (no active task)\n'
+  exit 1
+fi
+STAMP="$ROOT/.tasks/$SLUG/verify-pass"
+
+# The checks run in the task's worktree when it has one, with that worktree's verify script. For a task that isn't
+# the active one, --all says nothing about its tree, so ask its own state.
+if [ "$SLUG" != "$ACTIVE" ]; then
+  CODE=$("$BIN/quorum-state" --task "$SLUG" --root "$ROOT" get worktree 2>/dev/null) || CODE=""
+fi
+[ -n "$CODE" ] && [ -d "$CODE" ] || CODE=$ROOT
+VERIFY="$CODE/.claude/hooks/verify-completion.sh"
+[ -f "$VERIFY" ] || VERIFY="$ROOT/.claude/hooks/verify-completion.sh"
+if [ ! -f "$VERIFY" ]; then
+  [ "$MODE" = show ] && printf 'stamp none\ntree none (no verify-completion.sh)\n'
+  exit 1
+fi
+
+timeout_s=${CLAUDE_PLUGIN_OPTION_VERIFY_TIMEOUT_S:-300}
+case "$timeout_s" in ''|*[!0-9]*) timeout_s=300 ;; esac
+
+keyf=$(mktemp) || die "no temporary file"
+trap 'rm -f "$keyf" "$keyf.paths" "$keyf.diff" "$keyf.others"' EXIT
+KTREE=${VERIFY%/.claude/hooks/verify-completion.sh}
+kgit() { GIT_OPTIONAL_LOCKS=0 quorum_git_via "$BIN/quorum-git" -C "$KTREE" "$@"; }
+
+now=$(verify_key 2>/dev/null) || now=""
+was=""
+[ -f "$STAMP" ] && was=$(head -n 1 "$STAMP" 2>/dev/null)
+
+if [ "$MODE" = show ]; then
+  printf 'stamp %s\ntree %s\n' "${was:-none}" "${now:-none}"
+fi
+
+[ -n "$now" ] && [ -n "$was" ] && [ "$now" = "$was" ]

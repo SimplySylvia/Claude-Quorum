@@ -234,69 +234,35 @@ task_lines() {
       printf "%s\t%s\t%s\t%s\t%s\n", n, tier, bl, dec, req
     }' "$DIR/tasks.md"
 }
-# MAP_TASK<TAB>SLUG<TAB>STATUS for each task started from this map, read from every state.md's frontmatter in one awk
-# run (scalars unquoted as quorum-state's parser does). A run of quorum-state per folder took minutes on Windows,
-# past the dashboard's 15 s limit, once a repo had a few dozen task folders.
-map_index() {
-  local files=() f
-  for f in "$TASKS"/*/state.md; do [ -f "$f" ] && files+=("$f"); done
-  [ ${#files[@]} -gt 0 ] || return 0
-  awk -v want="$map" '
-    function unq(v,   out, i, c) {
-      if (substr(v, 1, 1) == "\"") {
-        out = ""
-        for (i = 2; i <= length(v); i++) {
-          c = substr(v, i, 1)
-          if (c == "\\") { i++; out = out substr(v, i, 1); continue }
-          if (c == "\"") break
-          out = out c
-        }
-        return out
-      }
-      sub(/[ \t]+#.*$/, "", v); sub(/[ \t]+$/, "", v)
-      return v
-    }
-    function flush() { if (file != "" && m == want && t != "" && t != "null") print t "\t" slug "\t" (st == "null" ? "" : st) }
-    FNR == 1 {
-      flush(); file = FILENAME; m = ""; t = ""; st = ""; fm = ($0 == "---"); done = !fm
-      slug = FILENAME; sub(/\/state\.md$/, "", slug); sub(/.*\//, "", slug)
-      next
-    }
-    done { next }
-    $0 == "---" { done = 1; next }
-    match($0, /^(map|map_task|status):/) {
-      key = substr($0, 1, RLENGTH - 1); val = substr($0, RLENGTH + 1); sub(/^[ \t]+/, "", val); val = unq(val)
-      if (key == "map") m = val; else if (key == "map_task") t = val; else st = val
-    }
-    END { flush() }' "${files[@]}"
-}
-# The task started from map task N, if any: its slug, from map_index's lines in $index (the first folder wins).
-task_for() {
-  local t s st
-  while IFS="$TAB" read -r t s st; do [ "$t" = "$1" ] && { printf '%s\n' "$s"; return 0; }; done <<< "$index"
-  return 1
-}
-# The status of task slug $1, from $index.
-status_of() {
-  local t s st
-  while IFS="$TAB" read -r t s st; do [ "$s" = "$1" ] && { printf '%s\n' "$st"; return 0; }; done <<< "$index"
+# This map's started tasks, one line each: N<TAB>SLUG<TAB>STATUS (empty for none), the first folder for each N, in
+# the order `quorum-state index` lists them. One index for the whole list: a quorum-state call per key and folder
+# made `tasks` take seconds per map task, more with every task folder the repo kept.
+started_tasks() {
+  "$HERE/quorum-state" index | awk -F '\t' -v m="$map" '
+    $3 == m && $4 != "-" && !seen[$4]++ { st = $5 == "-" ? "" : $5; print $4 "\t" $1 "\t" st }'
 }
 # N<TAB>STATE<TAB>TASK<TAB>BLOCKED_BY<TAB>REQUEST
 task_states() {
-  local lines n bl req slug state merged=" " b ok index
+  local lines started n bl req slug state merged=" " b ok
   lines=$(task_lines)
   [ -n "$lines" ] || return 0
-  index=$(map_index)
-  # First pass: which tasks have merged. A stored MERGED status is merged, as quorum-branch's is_merged reads it first;
-  # only the rest pay for its gh or git check.
+  # A failed index stops here: read as "nothing started", it would offer a started task as ready again.
+  started=$(started_tasks) || die "cannot read the tasks' states (quorum-state index failed)"
+  # slug_of N / status_of N: the started task for map task N, from the index; slug_of fails when none started.
+  slug_of() { printf '%s\n' "$started" | awk -F '\t' -v n="$1" '$1 == n { print $2; f = 1; exit } END { exit !f }'; }
+  status_of() { printf '%s\n' "$started" | awk -F '\t' -v n="$1" '$1 == n { print $3; exit }'; }
+  # First pass: which tasks have merged. A stored MERGED needs no check (quorum-branch is-merged says yes to it
+  # first thing); every other started task asks is-merged, which can find a merge the sweep hasn't marked yet.
   while IFS="$TAB" read -r n _ _ _ _; do
-    slug=$(task_for "$n") || continue
-    if [ "$(status_of "$slug")" = MERGED ] || "$HERE/quorum-branch" is-merged "$slug" >/dev/null 2>&1; then merged="$merged$n "; fi
+    slug=$(slug_of "$n") || continue
+    if [ "$(status_of "$n")" = MERGED ] || "$HERE/quorum-branch" is-merged "$slug" >/dev/null 2>&1; then
+      merged="$merged$n "
+    fi
   done <<< "$lines"
   while IFS="$TAB" read -r n _ bl _ req; do
     slug=""; state=""
-    if slug=$(task_for "$n"); then
-      case "$merged" in *" $n "*) state=merged ;; *) state=$(status_of "$slug") ;; esac
+    if slug=$(slug_of "$n"); then
+      case "$merged" in *" $n "*) state=merged ;; *) state=$(status_of "$n") ;; esac
     else
       slug="-"; ok=1
       if [ "$bl" != "-" ]; then

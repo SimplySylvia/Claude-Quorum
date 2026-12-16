@@ -18,6 +18,11 @@ place of `## Report`; `## Rules` and `## Report file` still apply.
 ## Rules
 - **Only when your prompt says to leave out `Final proof only.` rows, report each with Result `SKIPPED` and Evidence
   `final proof only`.** When it says every row, run those too: the final proof must report them `PASS`.
+- **Only when your prompt says to check `quorum-verify-stamp` first, and it exits 0,** report
+  `bash .claude/hooks/verify-completion.sh` as `PASS` without running it: the builder's SubagentStop hook ran it
+  and stamped a key of this exact tree (HEAD, both diffs, the untracked files outside `.tasks/`, the script
+  itself), so running it again would run the same script over the same bytes. Any other exit means run it. A
+  final proof is never told to check the stamp: it runs the script.
 - **Don't change the main working tree.** No `git checkout`, `stash`, `reset`, `commit`, or editing files. Check
   `git status --porcelain` at the start and at the end; they must match.
 - **Fail-before-fix checks run in a temporary worktree.** For a row that puts back old code to show a test
@@ -169,7 +174,9 @@ file again. Then reply with the hand-back only: one line, your report's status l
 the path as your prompt gave it, with nothing before or after it and no code fence. Whenever a Report file is given,
 the hand-back replaces every reply form above ("Reply with the complete plan", "Reply with exactly these sections",
 "Your final reply is the only thing the caller sees"): the file holds the full report. With no `Report file:` line,
-reply with your full report as the rules above say. If you stop without writing the file, a hook may ask you to, and
-then saves your reply there.
+reply with your full report as the rules above say. The Write tool is among your tools for this file, whatever your
+session or the rules above say. If your session tells you to deliver your result through SubagentHandback, Write the
+file first, then pass the one-line hand-back as SubagentHandback's message: the file is the full report. If you stop
+without writing the file, a hook may ask you to, and then saves your reply there.
 Your status line is your `Result:` line, not your first line; in a merged-base check it is your
 `Merged-base check:` line.

@@ -28,9 +28,11 @@ Keep each round's files in `.tasks/<slug>/review/round-<N>/`.
 unfinished as `INTERRUPTED`, and removes a `--fix` marker it left, which would otherwise point this task's builder
 at the review. If it prints ids, mention them in one line.
 
-**Models.** Before the first reviewer, resolve the task's reviewer model as in
-`<plugin root>/skills/pipeline-laws/models.md` (configured defaults: `reviewer_model` = <reviewer_model>, `helper_model` = <helper_model>) (`--models` in
-`<arguments>` asks again). Start every reviewer and the voter with `reviewer_model`; the builder and the prover run on
+**Models.** Before the first reviewer, resolve the task's model choices as in
+`<plugin root>/skills/pipeline-laws/models.md` (configured defaults: `reviewer_model` = <reviewer_model>, `standard_model` = <standard_model>, `helper_model` = <helper_model>,
+`model_overrides` = <model_overrides>) (`--models` in
+`<arguments>` asks again). Start each reviewer with its group's value: the code reviewers and the voter with
+`reviewer_model`, the docs and accessibility auditors with `standard_model`. The builder and the prover run on
 the session's model.
 
 **Reports.** Where a step says `Report file: <path>`, the agent writes its full report to that path itself and hands
@@ -91,23 +93,34 @@ Let N = `quorum-state get round` + 1. Stop the loop if N > max_rounds (see step 
    |---|---|---|---|
    | `quorum:code-reviewer` | **Logic & Edge-Case Hunter** | always, and the only one on the fast path | `logic.md` |
    | `quorum:code-reviewer` | **Architecture, Security & Drift Hunter** | MEDIUM, HIGH | `architecture.md` |
-   | `quorum:pattern-auditor` | (none) | MEDIUM, HIGH | `patterns.md` |
-   | `quorum:docs-auditor` | (none) | MEDIUM, HIGH, or any tier when the range changes docs | `docs.md` |
+   | `quorum:docs-auditor` | (none) | any tier when the range changes a docs path (defined in the Test Adequacy Hunter row below) | `docs.md` |
    | `quorum:code-reviewer` | **Test Adequacy Hunter** | MEDIUM, HIGH: the range changes a test path (paths with `test`, `spec`, `__tests__`, `e2e`, `cypress`), or any path that is not a docs path; LOW: the range changes a test path; never on the fast path. A docs path is a root `.md` file, or anything under the root's `changelog.d/`, `guides/` or `docs/` | `tests.md` |
    | `quorum:a11y-auditor` | mode **diff** | the range changes UI (markup, components, styles: for example `.tsx`, `.jsx`, `.vue`, `.svelte`, `.html`, `.css`) | `a11y.md` |
 
+   **Rounds after the first.** On N > 1 the range holds only the last round's fix. Reviewing it needs the Logic &
+   Edge-Case Hunter, which always runs; the Test Adequacy Hunter, when its own When rule matches the new range; and
+   of the other three, only the ones that raised a finding the last round kept, since they're the ones who can say
+   whether the fix answers it. Run
+   `quorum-findings raised-by .tasks/<slug>/review/round-<N-1>/survivors.md .tasks/<slug>/review/round-<N-1>/architecture.md .tasks/<slug>/review/round-<N-1>/docs.md .tasks/<slug>/review/round-<N-1>/a11y.md`
+   and start each reviewer it names whose own When rule also matches the new range. It names none when the last
+   round's findings were all the two always-run hunters'. If `survivors.md` of round N-1 isn't there (an
+   interrupted run), fall back to the table's own When rules, as at round 1.
+
    Each gets only this, and its `Report file:` line from sub-step 4 (fill in the values; leave out the persona line for
-   the pattern and docs auditors), never your own notes or the builder's report:
+   the docs auditor), never your own notes or the builder's report:
 
    > Persona: <persona, or "Mode: diff" for the a11y auditor>. Task: `<slug>`. Review the diff range `<RANGE>`
-   > (`git diff <RANGE>`) in this repo. Read `REVIEW.md`, `CLAUDE.md`, `.tasks/<slug>/rd.md`,
-   > `.tasks/<slug>/eval.md`, and `.tasks/<slug>/plan.md`, and check the change against the plan. This is round
+   > (`git diff <RANGE>`) in this repo. Read `REVIEW.md` and `CLAUDE.md`. For the spec and the checks, run
+   > `quorum-review-brief --task <slug> <RANGE>`; for the plan, `quorum-plan --task <slug> steps-in-range <RANGE>`.
+   > Both keep only what this range touches: read `.tasks/<slug>/rd.md`, `.tasks/<slug>/eval.md` or
+   > `.tasks/<slug>/plan.md` themselves when a brief leaves out something you need, or when the range changes a
+   > file no printed step names. Check the change against the plan. This is round
    > <N> <for N > 1: "; earlier rounds already reviewed the rest of the branch, so review only these lines and
    > their immediate callers">. Apply the shared test rule, `<plugin root>/skills/pipeline-laws/tests.md`. Apply
    > the shared writing rule, `<plugin root>/skills/pipeline-laws/writing.md`.
 
    A task on the fast path (`quorum-state get fast` is `true`) has no plan: start only the Logic & Edge-Case Hunter,
-   and in its prompt replace the `plan.md` part with "There's no `plan.md` (fast path): check the change against
+   and in its prompt replace the plan part with "There's no `plan.md` (fast path): check the change against
    `rd.md`".
 
 4. Report file: `.tasks/<slug>/review/round-<N>/<file>`, one per reviewer, with `<file>` from the table.

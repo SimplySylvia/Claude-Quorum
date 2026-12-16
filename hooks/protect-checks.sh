@@ -34,25 +34,18 @@
 # An allowed Write still meets the rules above.
 #
 # Anything else (but for the agents above), and any failure to tell, exits 0 at once. Bash 3.2 compatible.
+#
+# hooks.json runs this through pretool-guards.sh, which reads the input and resolves the task context once for the
+# three guards that share this matcher. It still runs on its own, which is how the tests run it.
 set -uo pipefail
 
 case $0 in */*) HERE=$(cd "${0%/*}" && pwd) ;; *) HERE=$(pwd) ;; esac  # dirname "$0", without a dirname process
 BIN="$HERE/../bin"
-# shellcheck source=hooks/shell-words.sh
-. "$HERE/shell-words.sh"
-# shellcheck source=hooks/task-context.sh
-. "$HERE/task-context.sh"
-# shellcheck source=libexec/git-probe.sh
-. "$HERE/../libexec/git-probe.sh"
-# shellcheck source=hooks/report-scope.sh
-. "$HERE/report-scope.sh"
-
-input=$(cat 2>/dev/null || true)
-tool=$(printf '%s' "$input" | jq -r '.tool_name // empty' 2>/dev/null) || exit 0
-case "$tool" in Edit|Write|NotebookEdit|Bash) ;; *) exit 0 ;; esac
-cwd=$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null)
-if [ -n "$cwd" ] && [ -d "$cwd" ]; then cd "$cwd" 2>/dev/null || exit 0; fi
-agent=$(printf '%s' "$input" | jq -r '.agent_type // empty' 2>/dev/null) || agent=''
+if [ -z "${QUORUM_GUARD_DISPATCH:-}" ]; then
+  # Running alone: read the input and the helpers itself, as pretool-guards.sh does when it runs the three together.
+  # shellcheck source=hooks/guard-prelude.sh
+  . "$HERE/guard-prelude.sh"
+fi
 
 # report_block LINE2: a report-writing agent's Write that isn't its own report.
 report_block() {
@@ -86,11 +79,8 @@ if [ "$tool" = Write ] && report_rows "$agent"; then
   fi
 fi
 
-quorum_git_probe
-task_session "$input" "$BIN"
-task_context "$BIN"
+guard_context
 if [ "$report" = 1 ]; then
-  session=$(printf '%s' "$input" | jq -r '.session_id // empty' 2>/dev/null) || session=''
   if ! report_write_allowed "$agent" "$path" "$session"; then
     if [ -n "$REPORT_OWN" ]; then report_block "Its own task here: $REPORT_OWN."
     else report_block "It has no own task: no task of its own resolves here."

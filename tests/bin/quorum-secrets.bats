@@ -24,6 +24,27 @@ repeat() { printf "$1%.0s" $(seq "$2"); }
   ! "$BIN/quorum-secrets" path 'C:\Users\me\app\.env.example'
 }
 
+@test "path: varlock's .env.schema is not a credential file, by its exact name only" {
+  for p in .env.schema some/dir/.env.schema 'C:\Users\me\app\.env.schema'; do
+    ! "$BIN/quorum-secrets" path "$p" || { echo "flagged $p"; return 1; }
+  done
+  for p in .env .env.local .env.production .env.schema.local .env.local.schema some/dir/.env.schema.prod; do
+    "$BIN/quorum-secrets" path "$p" || { echo "missed $p"; return 1; }
+  done
+}
+
+@test "staged: a key added to .env.schema is still flagged, unless its line says quorum: allow-secret" {
+  {
+    echo '# @defaultSensitive=false'
+    printf 'ANTHROPIC_API_KEY=sk-ant-%s\n' "$(repeat c 24)"
+    printf 'EXAMPLE_KEY=sk-ant-%s # quorum: allow-secret\n' "$(repeat e 24)"
+  } > .env.schema
+  git add .env.schema
+  run "$BIN/quorum-secrets" staged
+  [ "$status" -eq 1 ]
+  [ "$output" = ".env.schema:2: Anthropic API key" ]
+}
+
 @test "staged: each kind of secret on an added line, by file:line and kind only" {
   {
     echo "ok = 1"

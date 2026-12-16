@@ -21,7 +21,7 @@ Your prompt gives you a **diff range** (or **Mode: plan**) and the task slug.
 - Read `REVIEW.md` first and follow it: its paths to skip (section 4) and learned rules (section 6). When a
   learned rule decides a finding, quote its first words in the finding, as `learned rule: "<its first five to
   eight words>"`, so `quorum-learned-rule audit` can tell which rules still fire. Then read
-  `CLAUDE.md` and the files it imports with `@` (the Read tool shows an import as one `@path` line, such as `@AGENTS.md`), `.tasks/<slug>/rd.md`, and `.tasks/<slug>/plan.md` if it exists. The spec's non-goals apply: don't ask for docs about work it rules out.
+  `CLAUDE.md` and the files it imports with `@` (the Read tool shows an import as one `@path` line, such as `@AGENTS.md`), `.tasks/<slug>/rd.md`, and `.tasks/<slug>/plan.md` if it exists. In diff mode the prompt may name `quorum-review-brief --task <slug> <range>` and `quorum-plan --task <slug> steps-in-range <range>` — the requirements, the checks and the plan steps this range touches — in place of the whole files; read `rd.md`, `eval.md` or `plan.md` themselves when a brief leaves out something you need. The spec's non-goals apply: don't ask for docs about work it rules out.
 - **Find what the change touched.** From `git diff <range>`, list the names a reader would search docs for:
   commands, scripts, flags, env vars, config keys, routes and endpoints, GraphQL or API fields, feature flags,
   exported functions and components, file paths, error messages, and user-visible behavior.
@@ -101,5 +101,7 @@ file again. Then reply with the hand-back only: one line, your report's status l
 the path as your prompt gave it, with nothing before or after it and no code fence. Whenever a Report file is given,
 the hand-back replaces every reply form above ("Reply with the complete plan", "Reply with exactly these sections",
 "Your final reply is the only thing the caller sees"): the file holds the full report. With no `Report file:` line,
-reply with your full report as the rules above say. If you stop without writing the file, a hook may ask you to, and
-then saves your reply there.
+reply with your full report as the rules above say. The Write tool is among your tools for this file, whatever your
+session or the rules above say. If your session tells you to deliver your result through SubagentHandback, Write the
+file first, then pass the one-line hand-back as SubagentHandback's message: the file is the full report. If you stop
+without writing the file, a hook may ask you to, and then saves your reply there.

@@ -32,7 +32,9 @@ The stage steps use these. A setting that still reads as `${user_config…}` was
 - `<nit_cap>`: ${user_config.nit_cap} (default `2`)
 - `<security_on_medium>`: ${user_config.security_on_medium} (default `false`)
 - `<reviewer_model>`: ${user_config.reviewer_model} (default `ask`)
+- `<standard_model>`: ${user_config.standard_model} (default `ask`)
 - `<helper_model>`: ${user_config.helper_model} (default `ask`)
+- `<model_overrides>`: ${user_config.model_overrides} (default empty: no agent overrides its group)
 - `<worktrees>`: ${user_config.worktrees} (default `false`)
 - `<mechanical_model>`: ${user_config.mechanical_model} (default empty: the session's model)
 - `<open_plan_page>`: ${user_config.open_plan_page} (default `true`)
@@ -158,8 +160,8 @@ says stop, after the stage `--until` names, or after 12 stages in one run (then 
 | `SPECCING` | `spec-and-eval` (the resume form) | the slug, plus `--yes` as given | `spec` |
 | `DRAFT-AWAITING-VISUAL-SIGNOFF`, `PLANNING` | `plan` | the slug, plus `--yes` as given unless the risk is HIGH | `plan` |
 | `BUILDING`, `base_sha` not set | `build` | the slug, plus `--worktree` and `--switch-anyway` as given | `build` |
-| `BUILDING`, `base_sha` set, and `quorum-plan next` prints a step (a sliced build that stopped partway) | `build` | the slug, plus `--switch-anyway` as given | `build` |
-| `BUILDING`, `base_sha` set, every step built | first `rm -f .tasks/<slug>/.blind-mode-active` and stop any server a cut-off early blind test left running; then `simplify-diff`; then, for a MEDIUM or HIGH task, `blind-test` (its early blind test: the status is still `BUILDING`); then `review-loop`. A LOW or fast-path task goes from `simplify-diff` to `review-loop` | none | `build` (after `simplify-diff`, before the early blind test) |
+| `BUILDING`, `base_sha` set, `quorum-plan sliced` succeeds, and `quorum-plan next` prints a step (a sliced build that stopped partway) | `build` | the slug, plus `--switch-anyway` as given | `build` |
+| `BUILDING`, `base_sha` set, and the build finished: `quorum-plan sliced` fails (one builder built the whole plan), or `quorum-plan next` prints nothing (every step of a sliced plan is built) | first `rm -f .tasks/<slug>/.blind-mode-active` and stop any server a cut-off early blind test left running; then `simplify-diff`; then, for a MEDIUM or HIGH task, `blind-test` (its early blind test: the status is still `BUILDING`); then `review-loop`. A LOW or fast-path task goes from `simplify-diff` to `review-loop` | none | `build` (after `simplify-diff`, before the early blind test) |
 | `IN_REVIEW` | `review-loop` | none | `review` |
 | `CONVERGED` | `blind-test` | none | `blind` |
 | `BLIND-TEST` | an earlier blind test was cut off: `rm -f .tasks/<slug>/.blind-mode-active .tasks/.blind-mode-active`, stop any server it left running, `quorum-state set status CONVERGED`, say so, and follow `blind-test` | none | `blind` |

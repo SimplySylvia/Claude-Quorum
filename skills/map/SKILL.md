@@ -29,9 +29,11 @@ set: use its default.
 
 - `<plugin root>`: `${CLAUDE_PLUGIN_ROOT}`
 - `<reviewer_model>`: ${user_config.reviewer_model} (default `ask`)
+- `<standard_model>`: ${user_config.standard_model} (default `ask`)
+- `<model_overrides>`: ${user_config.model_overrides} (default empty: no agent overrides its group)
 - `<nit_cap>`: ${user_config.nit_cap} (default `2`)
 
-**Models.** Before the first reviewer, voter, or source verifier, resolve `reviewer_model` as
+**Models.** Before the first reviewer or voter, resolve `reviewer_model` and `standard_model` as
 `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/models.md` says. A map has no `state.md`, so record nothing there: only
 `quorum-config` remembers the choice. The researchers run on the session's model.
 
@@ -274,7 +276,8 @@ The map is cleared: every ticket is resolved or out of scope, and nothing is lef
    2. <...> · tier: HIGH · blocked by: 1 · decisions: 01, 03
    ```
 3. **Review the breakdown.** Run `quorum-map check` and fix every `ERROR`. Let N be 1 (2 for a second review). Start,
-   **in one message, in parallel**, with `reviewer_model`:
+   **in one message, in parallel** — the code reviewer and the security reviewer with `reviewer_model`, the
+   pattern auditor with `standard_model`:
 
    | Reviewer | Persona | When | Saved as |
    |---|---|---|---|

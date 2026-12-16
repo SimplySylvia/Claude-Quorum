@@ -159,9 +159,10 @@ Work out everything else yourself, and state it as a proposal the user can corre
   `LOW, fast path` as its own option, whatever tier you propose: a short spec, no plan round, one reviewer. Picking
   it means the same as `--fast`. With `--fast` given, the LOW option's description says it takes the fast path. The
   tier question then has at most four options: LOW, LOW with the fast path, MEDIUM and HIGH.
-- **Models:** resolve both as in `<plugin root>/skills/pipeline-laws/models.md` (configured defaults:
-  `reviewer_model` = <reviewer_model>, `helper_model` = <helper_model>). Only a choice nothing resolved needs a
-  question; a repo remembers its last answers.
+- **Models:** resolve all three as in `<plugin root>/skills/pipeline-laws/models.md` (configured defaults:
+  `reviewer_model` = <reviewer_model>, `standard_model` = <standard_model>, `helper_model` = <helper_model>,
+  `model_overrides` = <model_overrides>). Only a choice nothing resolved needs a question; a repo remembers its
+  last answers.
 
 **Show the proposal, then ask.** Show the proposal as a list in the message, each item in plain words with its
 code name after it. A free-text answer corrects an item. Then ask each open choice as its own question, four
@@ -197,8 +198,8 @@ until nothing that changes the requirements is open. Most specs need no second r
 | Tier | Typical changes | Gets |
 |---|---|---|
 | LOW | Copy or style tweak, docs, an isolated test, new code behind an off-by-default flag | Plan and code review by 1 reviewer, plus 1 per tests, UI, or docs touched; no human line review if green |
-| MEDIUM | A user-facing workflow, an API endpoint, state logic | Research by default; plan and code review by 4–6 reviewers; blind test; focused human review |
-| HIGH | Auth, money, destructive migrations, security boundaries, core state machines, build pipelines | Research by default; plan and code review by 4–7 reviewers, including security; blocking security pass; blind test; human architectural sign-off |
+| MEDIUM | A user-facing workflow, an API endpoint, state logic | Research by default; plan review by 4–6 reviewers and code review by 3–5; blind test; focused human review |
+| HIGH | Auth, money, destructive migrations, security boundaries, core state machines, build pipelines | Research by default; plan review by 4–7 reviewers, including security, and code review by 3–5; blocking security pass; blind test; human architectural sign-off |
 
 Anything a user can see or run is at least **MEDIUM**: a new or changed command, flag, endpoint, page, or output
 format, even when it's additive and read-only. **LOW** is only for changes a user can't reach: docs and copy, tests,
@@ -325,8 +326,9 @@ question, by `--research`, `--deep-research` or `--from-research`, or, with `--y
 
 1. **Models.** Step 3 resolved both; every later command reuses them. (A redesign that reaches this step without
    them resolves them now, as step 3 says.)
-2. Start two `quorum:spec-reviewer`s **in one message, in parallel**, with `reviewer_model`, personas
-   **Feasibility Critic** and **Spec Improver**. Each gets only this, and its `Report file:` line (sub-step 3):
+2. Start two `quorum:spec-reviewer`s **in one message, in parallel**, personas **Feasibility Critic** (with
+   `reviewer_model`) and **Spec Improver** (with `standard_model`). Each gets only this, and its `Report file:`
+   line (sub-step 3):
 
    > Persona: <persona>. Task: `<slug>`. Review `.tasks/<slug>/rd.md` and `.tasks/<slug>/eval.md` before any
    > code is written. Read `CLAUDE.md`, `REVIEW.md`, and `.tasks/<slug>/research.md` and
@@ -519,8 +521,8 @@ is one of the three forms `quorum-ticket gh` reads: an issue number (in the curr
    (AskUserQuestion where it's offered, worded as `<plugin root>/skills/pipeline-laws/asking.md` says). Then
    grill on what the chosen design leaves open, as in step 3's follow-up rounds, before rewriting the spec.
 2. Keep the history, and start the new design at `SPECCING`:
-   - First read `risk` and each of the five carried keys, `reviewer_model`, `helper_model`, `map`, `map_task` and
-     `bug`, with `quorum-state --task <slug> get <key>`, and find the first free `<n>`: the lowest with no
+   - First read `risk` and each of the six carried keys, `reviewer_model`, `standard_model`, `helper_model`, `map`,
+     `map_task` and `bug`, with `quorum-state --task <slug> get <key>`, and find the first free `<n>`: the lowest with no
      `.tasks/<slug>/state.halted-<n>.md`.
    - With that `<n>`, move each of `proof-build.md`, `proof-final.md`, `simplify.md` and `plan.md` in
      `.tasks/<slug>/` that exists to `<name>.halted-<n>.md` (for example `plan.halted-<n>.md`), and the folder

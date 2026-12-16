@@ -457,3 +457,67 @@ MD
     || { echo "no DROP line; stderr: $stderr"; return 1; }
   cleanup_repo
 }
+
+# raised-by: which of a round's reviewers raised a finding that survived the vote.
+
+rb_setup() {
+  D="$BATS_TEST_TMPDIR/rb"; rm -rf "$D"; mkdir -p "$D"
+  printf '%s\n' 'Summary: 1 IMPORTANT, 0 NIT, 0 PRE-EXISTING' '' \
+    '[IMPORTANT] app/report.py:42 — Pattern Category: Unescaped CSV fields' 'Confidence: 90' > "$D/logic.md"
+  printf '%s\n' 'Summary: 0 IMPORTANT, 1 NIT, 0 PRE-EXISTING' '' \
+    '[NIT] app/cli.py:7 — the flag could be named better' 'Confidence: 30' > "$D/architecture.md"
+  printf '%s\n' 'Summary: 0 issues found. Ready to land.' > "$D/docs.md"
+}
+
+@test "raised-by names only the reviewers whose finding survived" {
+  rb_setup
+  printf '%s\n' '[IMPORTANT] app/report.py:42 — Pattern Category: CSV escaping' 'Confidence: 90' > "$D/survivors.md"
+  run qf raised-by "$D/survivors.md" "$D/logic.md" "$D/architecture.md" "$D/docs.md"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$D/logic.md" ]
+}
+
+@test "raised-by matches by file:line, so the voter rewording a header doesn't lose it" {
+  rb_setup
+  printf '%s\n' '[NIT] app/cli.py:7 — a clearer name for the flag' 'Confidence: 30' > "$D/survivors.md"
+  run qf raised-by "$D/survivors.md" "$D/logic.md" "$D/architecture.md"
+  [ "$output" = "$D/architecture.md" ]
+}
+
+@test "raised-by names every reviewer that raised one, in the order given" {
+  rb_setup
+  cat "$D/logic.md" "$D/architecture.md" > "$D/survivors.md"
+  run qf raised-by "$D/survivors.md" "$D/architecture.md" "$D/logic.md"
+  [ "${lines[0]}" = "$D/architecture.md" ]
+  [ "${lines[1]}" = "$D/logic.md" ]
+  [ "${#lines[@]}" -eq 2 ]
+}
+
+@test "raised-by names nobody when nothing survived, and skips a reviewer that didn't run" {
+  rb_setup
+  : > "$D/survivors.md"
+  run qf raised-by "$D/survivors.md" "$D/logic.md" "$D/a11y.md"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  cat "$D/logic.md" > "$D/survivors.md"
+  run qf raised-by "$D/survivors.md" "$D/logic.md" "$D/a11y.md"
+  [ "$output" = "$D/logic.md" ]
+}
+
+@test "raised-by matches a finding with no file:line by its whole header" {
+  rb_setup
+  printf '%s\n' '[PRE-EXISTING] the retry loop has no backoff' 'Confidence: 60' > "$D/architecture.md"
+  printf '%s\n' '[PRE-EXISTING] the retry loop has no backoff' 'Confidence: 60' > "$D/survivors.md"
+  run qf raised-by "$D/survivors.md" "$D/logic.md" "$D/architecture.md"
+  [ "$output" = "$D/architecture.md" ]
+  printf '%s\n' '[PRE-EXISTING] something else entirely' 'Confidence: 60' > "$D/survivors.md"
+  run qf raised-by "$D/survivors.md" "$D/logic.md" "$D/architecture.md"
+  [ -z "$output" ]
+}
+
+@test "raised-by refuses a missing kept file and a call with no reviewer file" {
+  rb_setup
+  run qf raised-by; [ "$status" -eq 1 ]; [[ "$output" == *"needs a kept-findings file"* ]]
+  run qf raised-by "$D/logic.md"; [ "$status" -eq 1 ]; [[ "$output" == *"at least one reviewer file"* ]]
+  run qf raised-by "$D/nosuch.md" "$D/logic.md"; [ "$status" -eq 1 ]; [[ "$output" == *"no such file"* ]]
+}

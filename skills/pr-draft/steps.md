@@ -118,7 +118,8 @@ file's status line (its first line, or the `Result:` line of a proof or a blind 
    the lines it printed to stdout (its stderr lines are not shown). The report only warns: the stage goes on
    whatever it prints, and nothing is asked. With no line printed, say nothing about overlap. Then resolve the
    task's helper model as in
-   `<plugin root>/skills/pipeline-laws/models.md` (configured defaults: `reviewer_model` = <reviewer_model>, `helper_model` = <helper_model>) (`--models` in
+   `<plugin root>/skills/pipeline-laws/models.md` (configured defaults: `reviewer_model` = <reviewer_model>, `standard_model` = <standard_model>, `helper_model` = <helper_model>,
+   `model_overrides` = <model_overrides>) (`--models` in
    `<arguments>` asks again), then start `quorum:pr-writer` with `helper_model` and:
 
    > Task `<slug>`. Base commit `<the task's merge-base>`. Draft the PR title and description, and list any

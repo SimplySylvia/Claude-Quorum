@@ -4,7 +4,8 @@ load ../helpers
 # Each stage /quorum:run chains keeps its instructions in steps.md. Placeholders are only filled in inside a
 # SKILL.md, so a value a step uses must be given by the stage's SKILL.md and by run's.
 STAGES="spec-and-eval plan build simplify-diff review-loop blind-test pr-draft"
-VALUES="plugin root|session|arguments|max_rounds|nit_cap|security_on_medium|reviewer_model|helper_model|worktrees|mechanical_model|open_plan_page"
+VALUES="plugin root|session|arguments|max_rounds|nit_cap|security_on_medium|reviewer_model|standard_model"
+VALUES="$VALUES|helper_model|model_overrides|worktrees|mechanical_model|open_plan_page"
 
 @test "every stage has a steps.md, and its SKILL.md points to it" {
   for s in $STAGES; do
@@ -37,7 +38,7 @@ VALUES="plugin root|session|arguments|max_rounds|nit_cap|security_on_medium|revi
     echo "research/steps.md uses a placeholder"; return 1
   fi
   for caller in research spec-and-eval run map; do
-    for v in "plugin root" reviewer_model; do
+    for v in "plugin root" standard_model; do
       grep -qF -- "- \`<$v>\`:" "$REPO_ROOT/skills/$caller/SKILL.md" || { echo "$caller/SKILL.md doesn't give $v"; return 1; }
     done
   done
@@ -649,7 +650,7 @@ subsection() {
 }
 
 @test "a built MEDIUM or HIGH task goes to simplify-diff, the early blind test, then review-loop" {
-  row=$(grep -F '| `BUILDING`, `base_sha` set, every step built |' "$REPO_ROOT/skills/run/SKILL.md")
+  row=$(grep -F '| `BUILDING`, `base_sha` set, and the build finished: `quorum-plan sliced` fails (one builder built the whole plan), or `quorum-plan next` prints nothing (every step of a sliced plan is built) |' "$REPO_ROOT/skills/run/SKILL.md")
   [ "$(printf '%s\n' "$row" | wc -l | tr -d ' ')" -eq 1 ]
   stage=$(printf '%s' "$row" | awk -F '|' '{ print $3 }')
   until=$(printf '%s' "$row" | awk -F '|' '{ print $5 }')
@@ -669,6 +670,18 @@ subsection() {
   for s in blind-test review-loop; do
     grep '^description:' "$REPO_ROOT/skills/$s/SKILL.md" | grep -qi 'early' || { echo "$s/SKILL.md's description doesn't name the early run"; return 1; }
   done
+}
+
+@test "run sends a built task back to build only when a sliced build stopped partway" {
+  # built_steps is pushed only for a sliced plan (build's step 3), so after one builder builds a plan of 1-3 steps,
+  # `quorum-plan next` still prints 1. Read alone it would send the finished task back to build until the stage cap.
+  partway=$(grep -F '| `BUILDING`, `base_sha` set, `quorum-plan sliced` succeeds, and `quorum-plan next` prints a step (a sliced build that stopped partway) | `build` |' "$REPO_ROOT/skills/run/SKILL.md")
+  [ "$(printf '%s\n' "$partway" | wc -l | tr -d ' ')" -eq 1 ] || { echo "the partway row doesn't require a sliced plan"; return 1; }
+  # No other row routes on `quorum-plan next` alone.
+  [ "$(grep -c '^| `BUILDING`, `base_sha` set' "$REPO_ROOT/skills/run/SKILL.md")" -eq 2 ]
+  grep -F '| `BUILDING` |' "$REPO_ROOT/skills/pipeline-laws/SKILL.md" \
+    | grep -qF '(`quorum-plan sliced` succeeds and `quorum-plan next` prints a step)' \
+    || { echo "pipeline-laws' BUILDING row sends an unsliced finished build back to build"; return 1; }
 }
 
 @test "every stage that starts from BUILDING removes a blind marker a cut-off blind test left" {
@@ -1261,4 +1274,25 @@ pr_step() { awk -v a="$1" -v b="$2" 'index($0, b) == 1 { f = 0 } index($0, a) ==
   for want in "${fields[@]}"; do
     holds "$guide_text" "$want" || { echo "guides/running-a-task.md doesn't name: $want"; return 1; }
   done
+}
+
+@test "the writing rule keeps its nine numbered rules and points to its lists" {
+  w="$REPO_ROOT/skills/pipeline-laws/writing.md"; x="$REPO_ROOT/skills/pipeline-laws/writing-extra.md"
+  [ -f "$x" ]
+  # Stages cite the rules by number, so all nine stay, in order, in the file every agent reads.
+  for n in 1 2 3 4 5 6 7 8 9; do
+    [ "$(grep -c "^$n\. \*\*" "$w")" -eq 1 ] || { echo "rule $n is not in writing.md exactly once"; return 1; }
+  done
+  [ "$(grep -c 'writing-extra\.md' "$w")" -ge 3 ]
+  # The catalogues live in one file, not both: a copy in writing.md would put the saving back and invite drift.
+  for s in 'Merged-base check:' 'learned rule: "' 'quorum-findings` reads'; do
+    grep -qF "$s" "$x" || { echo "writing-extra.md lost: $s"; return 1; }
+    grep -qF "$s" "$w" && { echo "writing.md took back: $s"; return 1; }
+  done
+  # Every glossary term sits in exactly one of the two tables.
+  terms() { awk -F'|' '/^\| [a-z]/ { gsub(/^ +| +$/, "", $2); print $2 }' "$1" | sort; }
+  [ -z "$(comm -12 <(terms "$w") <(terms "$x"))" ] || { echo "a glossary term is in both files"; return 1; }
+  [ "$(cat <(terms "$w") <(terms "$x") | sort -u | wc -l | tr -d ' ')" -eq 14 ]
+  # The split only pays if the file every agent reads is the smaller one.
+  [ "$(wc -c < "$w")" -lt 6600 ]
 }

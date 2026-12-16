@@ -441,17 +441,21 @@ export const ROLE_LABEL: Record<string, string> = {
 }
 
 // The reviewers a round runs, per skills/plan, skills/review-loop, skills/review (`standalone`) and skills/map's
-// review of a task breakdown (`breakdown`): the ones the tier always gets, plus any conditional one (tests, a11y,
-// security) that left a reply. The breakdown always gets architecture and patterns, and adds only security, for a
-// HIGH task or once it replied. `files` maps a reviewer's file to its text.
+// review of a task breakdown (`breakdown`): the ones the tier always gets, plus any conditional one (patterns,
+// docs, tests, a11y, security) that left a reply. The breakdown always gets architecture and patterns, and adds
+// only security, for a HIGH task or once it replied. Diff mode (`review`, `standalone`) no longer always runs the
+// pattern auditor, and runs the docs auditor only when the range changes a docs path, so both are conditional
+// there and show only once they replied. `files` maps a reviewer's file to its text.
 export function roundReviewers(kind: 'plan' | 'review' | 'standalone' | 'breakdown', risk: string, files: Record<string, string>): Reviewer[] {
   if (kind === 'breakdown') {
     return ['architecture', 'patterns', ...(risk === 'HIGH' || files['security.md'] !== undefined ? ['security'] : [])]
       .map(role => reviewer(role, files[`${role}.md`]))
   }
   const isWide = risk === 'MEDIUM' || risk === 'HIGH'
-  const always = ['logic', ...(isWide ? ['architecture', 'patterns', 'docs'] : []), ...(kind !== 'review' && risk === 'HIGH' ? ['security'] : [])]
-  const roles = [...always, ...['docs', 'tests', 'a11y', 'security'].filter(r => !always.includes(r) && files[`${r}.md`] !== undefined)]
+  const isDiff = kind === 'review' || kind === 'standalone'
+  const wide = isDiff ? ['architecture'] : ['architecture', 'patterns', 'docs']
+  const always = ['logic', ...(isWide ? wide : []), ...(kind !== 'review' && risk === 'HIGH' ? ['security'] : [])]
+  const roles = [...always, ...['patterns', 'docs', 'tests', 'a11y', 'security'].filter(r => !always.includes(r) && files[`${r}.md`] !== undefined)]
   return roles.map(role => reviewer(role, files[`${role}.md`]))
 }
 
@@ -596,8 +600,11 @@ export function spendOf(agents: QuorumAgent[]): Spend {
 }
 
 // Which of the task's model choices an agent runs on (skills/pipeline-laws/models.md); '' for the session's model.
-export function modelGroup(type: string): 'reviewers' | 'helpers' | '' {
-  if (['spec-reviewer', 'code-reviewer', 'pattern-auditor', 'docs-auditor', 'a11y-auditor', 'security-reviewer', 'verifier-voter'].includes(type)) return 'reviewers'
+// `spec-reviewer` is '' because its group follows its persona, which an agent's type doesn't say: the Feasibility
+// Critic decides, the Spec Improver gives a second opinion.
+export function modelGroup(type: string): 'deciding' | 'second opinion' | 'helpers' | '' {
+  if (['code-reviewer', 'security-reviewer', 'verifier-voter'].includes(type)) return 'deciding'
+  if (['pattern-auditor', 'docs-auditor', 'a11y-auditor', 'source-verifier'].includes(type)) return 'second opinion'
   if (['friction-triager', 'pr-writer'].includes(type)) return 'helpers'
   return ''
 }
@@ -608,8 +615,8 @@ export const choiceLabel = (choice: string) => (choice === 'inherit' ? 'session 
 // Agents that ran on another model than the task chose for their group, one line per group and model: a choice that
 // didn't take. A choice is often an alias (`haiku`) of the model the engine reports (`claude-haiku-5-5`), so either
 // containing the other is a match. `inherit` and no choice can't be checked against a model name.
-export function modelMismatches(agents: QuorumAgent[], reviewerModel: string, helperModel: string): string[] {
-  const chosen = { reviewers: reviewerModel, helpers: helperModel }
+export function modelMismatches(agents: QuorumAgent[], reviewerModel: string, standardModel: string, helperModel: string): string[] {
+  const chosen = { deciding: reviewerModel, 'second opinion': standardModel, helpers: helperModel }
   const off = new Map<string, number>()
   for (const a of agents) {
     const group = modelGroup(a.type)
@@ -621,7 +628,7 @@ export function modelMismatches(agents: QuorumAgent[], reviewerModel: string, he
   }
   return [...off].map(([key, n]) => {
     const [group = '', model = ''] = key.split('\t')
-    return `${group} chose ${chosen[group as 'reviewers' | 'helpers']}, but ${n} ran on ${model}`
+    return `${group} chose ${chosen[group as 'deciding' | 'second opinion' | 'helpers']}, but ${n} ran on ${model}`
   })
 }
 

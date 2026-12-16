@@ -114,7 +114,8 @@ these layers it gets:
 A blind test blocks only on [real defects](guides/how-it-works.md#what-a-blind-test-blocks-on); reading-comfort
 friction becomes a follow-up. [How Quorum works](guides/how-it-works.md) has both workflows and the full agent map.
 
-Every agent writes its reports to [the shared writing rule](skills/pipeline-laws/writing.md), based on ASD-STE100.
+Every agent writes its reports to [the shared writing rule](skills/pipeline-laws/writing.md), based on ASD-STE100
+(its longer lists sit in [`writing-extra.md`](skills/pipeline-laws/writing-extra.md), read only when needed).
 Questions to the user follow [`asking.md`](skills/pipeline-laws/asking.md): one decision each, in plain words, with
 what each option does.
 

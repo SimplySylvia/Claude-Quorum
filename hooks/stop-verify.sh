@@ -11,7 +11,8 @@
 #    ignored, and the active task is checked as usual.
 #    The task is the one the session's directory (the input's cwd) resolves: in a task's git worktree, that
 #    worktree's. Its checks run in the task's worktree when it has one, with that worktree's verify-completion.sh.
-# 2. Skip: compute a key for the tree the checks run in (the repo two levels above the verify script chosen) from
+# 2. Skip: compute a key (verify_key, in hooks/verify-key.sh, which bin/quorum-verify-stamp shares)
+#    for the tree the checks run in (the repo two levels above the verify script chosen) from
 #    HEAD, the unstaged and staged diffs, the untracked files outside .tasks/ (contents and executable bits, a link
 #    by its target text, anything else by type only, never opened), the verify script's path and content, that
 #    tree's path, verify_timeout_s and the plugin version. When it equals .tasks/<task>/verify-pass, exit 0 with no
@@ -46,6 +47,8 @@ BIN="$HERE/../bin"
 . "$HERE/task-context.sh"
 # shellcheck source=libexec/git-probe.sh
 . "$HERE/../libexec/git-probe.sh"
+# shellcheck source=hooks/verify-key.sh
+. "$HERE/verify-key.sh"
 
 input=$(cat 2>/dev/null || true)
 event=$(printf '%s' "$input" | jq -r '.hook_event_name // "Stop"' 2>/dev/null || echo Stop)
@@ -126,59 +129,8 @@ trap 'exit 130' INT
 
 KTREE=${VERIFY%/.claude/hooks/verify-completion.sh}
 STAMP="$ROOT/.tasks/$task/verify-pass"
-NL='
-'
+# verify_key, in hooks/verify-key.sh, reads KTREE, VERIFY, timeout_s, keyf and kgit.
 kgit() { GIT_OPTIONAL_LOCKS=0 quorum_git_via "$BIN/quorum-git" -C "$KTREE" "$@"; }
-
-# stop_key: print the key of the tree the checks run in, or return 1 when there is none. Every failure here only
-# turns the skip off: nothing is opened that isn't a readable regular file, and no object is written.
-stop_key() {
-  local h p t x n
-  case "$KTREE$VERIFY" in *"$NL"*) return 1 ;; esac
-  : >"$keyf" && : >"$keyf.paths" || return 1
-  h=$(kgit rev-parse --verify -q HEAD 2>/dev/null) && [ -n "$h" ] || return 1
-  printf 'HEAD %s\n' "$h" >>"$keyf"
-  for x in '' --cached; do
-    # shellcheck disable=SC2086  # $x is empty or one flag
-    kgit diff $x --binary --no-color --no-ext-diff --no-textconv --ignore-submodules=none HEAD -- . ':(exclude).tasks' \
-      >"$keyf.diff" 2>/dev/null || return 1
-    # A submodule shows as its commit line, which doesn't change with further edits inside it.
-    if grep -q '^[-+]Subproject commit ' "$keyf.diff"; then return 1; fi
-    n=$(wc -c <"$keyf.diff" | tr -d ' ')
-    printf 'DIFF%s %s\n' "$x" "$n" >>"$keyf" && cat "$keyf.diff" >>"$keyf" || return 1
-  done
-  kgit ls-files -z --others --exclude-standard -- . ':(exclude).tasks' >"$keyf.others" 2>/dev/null || return 1
-  # Each path is relative to KTREE, so every test is on "$KTREE/$p", never on the session's directory.
-  while IFS= read -r -d '' p; do
-    case "$p" in
-      *"$NL"*|'"'*) return 1 ;;   # hash-object --stdin-paths would read a leading quote as C-quoting
-      */) return 1 ;;             # an untracked nested repository, whose contents git doesn't list
-    esac
-    if [ -L "$KTREE/$p" ]; then
-      t=$(readlink "$KTREE/$p" && printf x) || return 1
-      t=${t%x}; t=${t%"$NL"}
-      case "$t" in *"$NL"*) return 1 ;; esac
-      printf 'L %s %s\n' "$p" "$t"
-    elif [ -f "$KTREE/$p" ]; then
-      [ -r "$KTREE/$p" ] || return 1
-      x=-; [ -x "$KTREE/$p" ] && x=x
-      printf 'F %s %s\n' "$p" "$x"
-      printf '%s\n' "$p" >>"$keyf.paths"
-    else
-      t=other
-      if [ -d "$KTREE/$p" ]; then t=dir; elif [ -p "$KTREE/$p" ]; then t=fifo; elif [ -S "$KTREE/$p" ]; then t=socket; fi
-      printf 'T %s %s\n' "$p" "$t"
-    fi
-  done <"$keyf.others" >>"$keyf" || return 1
-  printf 'VERIFY %s\n' "$VERIFY" >>"$keyf"
-  printf '%s\n' "$VERIFY" >>"$keyf.paths"
-  kgit hash-object --no-filters --stdin-paths <"$keyf.paths" >>"$keyf" 2>/dev/null || return 1
-  # On stdin: under Git Bash a path holding a ' (a user folder's, say) reaches jq.exe unconverted.
-  t=$(jq -r .version < "$HERE/../.claude-plugin/plugin.json" 2>/dev/null) || return 1
-  printf 'KTREE %s\ntimeout %s\nversion %s\n' "$KTREE" "$timeout_s" "$t" >>"$keyf" || return 1
-  t=$(kgit hash-object --stdin <"$keyf" 2>/dev/null) && [ -n "$t" ] || return 1
-  printf '%s\n' "$t"
-}
 
 # A pass and a skip share this success path.
 passed() {
@@ -193,7 +145,7 @@ passed() {
   exit 0
 }
 
-before=$(stop_key 2>/dev/null) || before=""
+before=$(verify_key 2>/dev/null) || before=""
 if [ -n "$before" ] && [ -f "$STAMP" ] && [ "$(head -n 1 "$STAMP" 2>/dev/null)" = "$before" ]; then passed; fi
 
 # run_checks LIMIT: run verify-completion.sh into $out in its own process group, with a LIMIT-second watchdog
@@ -229,7 +181,7 @@ hook_limit() {
 # pass_run: the success path of a run that passed. The stamp gets the key from before the first run, which holds
 # verify_timeout_s, never a retry's limit.
 pass_run() {
-  after=""; [ -z "$before" ] || after=$(stop_key 2>/dev/null) || after=""
+  after=""; [ -z "$before" ] || after=$(verify_key 2>/dev/null) || after=""
   # Stamp-write errors are ignored: the next stop just runs the checks again.
   if [ -n "$before" ] && [ "$before" = "$after" ]; then
     tmp=$(mktemp "$STAMP.XXXXXX" 2>/dev/null) || tmp=""
