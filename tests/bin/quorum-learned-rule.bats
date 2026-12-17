@@ -76,6 +76,21 @@ teardown() { cleanup_repo; }
   [[ "${lines[1]}" == *"	kept" ]]
 }
 
+@test "audit dates a rule by its newest citation, whatever order the files are read in" {
+  "$BIN/quorum-learned-rule" add "All CSV output goes through write_csv() in app/report.py." "a, 2026-01-01"
+  for t in a b c; do
+    mkdir -p ".tasks/$t/review/round-1"
+    echo 'DROP [IMPORTANT] app/report.py:9 — (d) learned rule: "All CSV output goes through write_csv()"' > ".tasks/$t/review/round-1/votes.md"
+  done
+  touch -t "$(date -v-50d +%Y%m%d0000 2>/dev/null || date -d '50 days ago' +%Y%m%d0000)" .tasks/a/review/round-1/votes.md
+  touch -t "$(date -v-10d +%Y%m%d0000 2>/dev/null || date -d '10 days ago' +%Y%m%d0000)" .tasks/b/review/round-1/votes.md
+  touch -t "$(date -v-30d +%Y%m%d0000 2>/dev/null || date -d '30 days ago' +%Y%m%d0000)" .tasks/c/review/round-1/votes.md
+  newest=$(date -v-10d +%Y-%m-%d 2>/dev/null || date -d '10 days ago' +%Y-%m-%d)
+  run "$BIN/quorum-learned-rule" audit
+  [ "$status" -eq 0 ]
+  [[ "${lines[0]}" == *"	$newest	"* ]]
+}
+
 @test "pattern rules go in .claude/quorum.json, once each" {
   run "$BIN/quorum-learned-rule" pattern add "app/*.py" "','\.join\(" "Use write_csv(); never join fields by hand." "csv, 2026-11-11"
   [ "$status" -eq 0 ]

@@ -62,6 +62,8 @@ rules() {
   awk '/^## 6\. Learned Rules/ { in6 = 1; next } in6 && /^## / { exit } in6 && /^- / { sub(/^- /, ""); print }' "$FILE"
 }
 norm() { printf '%s' "$1" | sed -E 's/ \([^)]*\)$//' | tr '[:upper:]' '[:lower:]' | tr -s ' '; }
+# cite_match QUOTE KEY: does the normalized quote QUOTE cite the normalized rule KEY? audit and cited both use it.
+cite_match() { [ "${#1}" -ge 10 ] || return 1; case $2 in "$1"*) return 0 ;; esac; return 1; }
 
 case "${1:-}" in
   list) rules ;;
@@ -117,7 +119,11 @@ case "${1:-}" in
       [ -n "$r" ] || continue
       added=$(printf '%s' "$r" | sed -nE 's/.*\(.*([0-9]{4}-[0-9]{2}-[0-9]{2})\)$/\1/p')
       key=$(norm "$r")
-      last=$(printf '%s\n' "$cites" | awk -F '\t' -v key="$key" 'length($2) >= 10 && index(key, $2) == 1 && $1 > m { m = $1 } END { if (m) print m }')
+      last=""
+      while IFS=$'\t' read -r t q; do
+        if [ -z "$t" ] || ! cite_match "$q" "$key"; then continue; fi
+        if [ -z "$last" ] || [ "$t" -gt "$last" ]; then last=$t; fi
+      done <<< "$cites"
       cited=never; [ -z "$last" ] || cited=$(date -r "$last" +%Y-%m-%d 2>/dev/null || date -d "@$last" +%Y-%m-%d)
       old=0
       if [ -n "$added" ] && a=$(epoch_of "$added") && [ -n "$a" ] && [ $(( (now - a) / 86400 )) -gt "$days" ]; then old=1; fi
