@@ -102,6 +102,9 @@ let held: { name: string; args: string; job: Job } | null = null
 // before it is not a live clear.
 const clearedSeen = new Set<string>()
 let clearedLoad: number | null = null
+// The record path of the session id last checked, found once per id and per session start (the root and the git pointer
+// don't change between two starts): a check then costs the id and one read of the record.
+let clearedAt: { id: string; path: string } | null = null
 // How long a PR lookup stands before the next refresh asks GitHub again.
 const PR_TTL_MS = 2 * 60 * 1000
 // How long a `quorum-map tasks` attempt stands before the next refresh runs it again.
@@ -841,9 +844,14 @@ async function checkCleared($: EngineInterface): Promise<void> {
   try {
     if (clearedLoad === null) return
     const id = await $.session.id().catch(() => '')
-    const { tasksRoot } = await gitPaths($, await $.session.root())
-    const path = clearedPath(tasksRoot, id)
-    if (path === null || clearedSeen.has(id)) return
+    if (clearedAt === null || clearedAt.id !== id) {
+      const { tasksRoot } = await gitPaths($, await $.session.root())
+      const found = clearedPath(tasksRoot, id)
+      if (found === null) return
+      clearedAt = { id, path: found }
+    }
+    const { path } = clearedAt
+    if (clearedSeen.has(id)) return
     const record = parseCleared((await readOr($, path)) ?? '')
     if (record === null || clearedSeen.has(id)) return
     clearedSeen.add(id)
@@ -1510,6 +1518,7 @@ export const register: Register = (on, options) => {
 
   on('session.start', async ($, e, next) => {
     clearedLoad = Math.floor((await $.clock.now()) / 1000)
+    clearedAt = null
     await $.command.register({ name: COMMAND, description: "Open the Quorum dashboard's missing tabs, or close every tab when all are up" })
     await settleAgents($)
     await update($, handClosed, () => []).catch(() => undefined)
