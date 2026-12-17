@@ -12,16 +12,16 @@ export const MASKED = '••••'
 export const KEY_SOURCES: readonly string[] = [
   String.raw`(A3T[A-Z0-9]|AKIA|ASIA|ABIA|ACCA)[A-Z0-9]{16}`,
   String.raw`-----BEGIN ([A-Z]+ )*PRIVATE KEY( BLOCK)?-----`,
-  String.raw`(gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,})`,
-  String.raw`xox[abposr]-[A-Za-z0-9-]{10,}`,
-  String.raw`(sk|rk)_live_[A-Za-z0-9]{20,}`,
+  String.raw`(gh[pousr]_[A-Za-z0-9]{36}[A-Za-z0-9]*|github_pat_[A-Za-z0-9_]{22}[A-Za-z0-9_]*)`,
+  String.raw`xox[abposr]-[A-Za-z0-9-]{10}[A-Za-z0-9-]*`,
+  String.raw`(sk|rk)_live_[A-Za-z0-9]{20}[A-Za-z0-9]*`,
   String.raw`AIza[0-9A-Za-z_-]{35}`,
-  String.raw`sk-ant-[A-Za-z0-9_-]{20,}`,
-  String.raw`sk-(proj-)?[A-Za-z0-9]{32,}`,
+  String.raw`sk-ant-[A-Za-z0-9_-]{20}[A-Za-z0-9_-]*`,
+  String.raw`sk-(proj-)?[A-Za-z0-9]{32}[A-Za-z0-9]*`,
 ]
 
 // bin/quorum-secrets' `generic` value, held the same way: `[ \t]` stays a backslash and a `t`.
-export const GENERIC_SOURCE = String.raw`(password|passwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret)["']?[ \t]*[:=][ \t]*["'][^"' \t]{12,}["']`
+export const GENERIC_SOURCE = String.raw`(password|passwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret)["']?[ \t]*[:=][ \t]*["'][^"' \t]{12}[^"' \t]*["']`
 
 // The private-key pattern matches only the header line, so the mask runs from the header through the next END line,
 // or to the end of the text when there is none, to hide the key's body too. No m flag: `$` is the end of the text.
