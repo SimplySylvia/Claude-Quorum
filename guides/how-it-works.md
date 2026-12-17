@@ -28,9 +28,9 @@ doesn't help. Quorum has one mechanism for each:
   Nothing is picked up when the session starts: the transcript line that names the old session is written only
   after that.
 - **It loses its place when the context is compacted.** A compaction, typed or automatic, runs the PreCompact hook
-  (`pre-compact.sh`). It asks the summary to keep, word for word, the task (found from the branch, then the session's
+  (`pre-compact.sh`). It asks the summary to keep the task (found from the branch, then the session's
   pointer outside a worktree, then the run marker's slug), its status and that status's next step, where its state
-  lives, the run's settings, the map's claimed tickets, and any question awaiting an answer. It never blocks, and it
+  lives, the run's settings, the map's claimed tickets, and, word for word, any question awaiting an answer. It never blocks, and it
   says nothing outside a Quorum session. The session start after the compaction repeats the task, stage and next
   command in a `Context compacted · …` line.
 - **Lessons don't stick.** A bug fixed today comes back next week. Quorum turns it into the cheapest thing that

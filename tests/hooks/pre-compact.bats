@@ -236,6 +236,24 @@ one_word() {
   has 'Also keep: the Quorum task is demo, at status IN_REVIEW.' || return 1
 }
 
+@test "pre-compact: task input with no session_id and no cwd falls back to CLAUDE_CODE_SESSION_ID and the current folder" {
+  cf_task demo IN_REVIEW; cf_pointer s1 demo
+  printf '%s' '{"hook_event_name":"PreCompact"}' > "$IN"
+  CLAUDE_CODE_SESSION_ID=s1 hk
+  [ "$status" -eq 0 ]
+  has 'Also keep: the Quorum task is demo, at status IN_REVIEW.' || return 1
+}
+
+@test "pre-compact: task input with no cwd falls back to CLAUDE_PROJECT_DIR before the current folder" {
+  cf_task demo IN_REVIEW; cf_pointer s1 demo
+  printf '%s' '{"session_id":"s1","hook_event_name":"PreCompact"}' > "$IN"
+  mkdir -p "$BATS_TEST_TMPDIR/plain"
+  cd "$BATS_TEST_TMPDIR/plain" || return 1
+  CLAUDE_PROJECT_DIR="$WORK" hk
+  [ "$status" -eq 0 ]
+  has 'Also keep: the Quorum task is demo, at status IN_REVIEW.' || return 1
+}
+
 @test "pre-compact: task a CLAUDE_PROJECT_DIR that is a non-git folder above the repo prints the task" {
   nest_repo
   cf_task demo IN_REVIEW; cf_pointer s1 demo
@@ -371,6 +389,16 @@ one_word() {
   cf_crlf .tasks/map-big/tickets/dx.md
   hk
   has "Also keep: the map's claimed tickets: Bx.md, ax.md, dx.md." || return 1
+}
+
+@test "pre-compact: map claimed tickets stay in byte order under a collating locale" {
+  local loc
+  loc=$(locale -a 2>/dev/null | grep -i -m1 '^en_US\.utf-\?8$') || skip "no en_US UTF-8 locale"
+  cf_map s1 big 'ax:claimed' 'Bx:claimed'
+  inp s1
+  LC_ALL=$loc hk
+  [ "$status" -eq 0 ]
+  has "Also keep: the map's claimed tickets: Bx.md, ax.md." || return 1
 }
 
 @test "pre-compact: map a map with no tickets folder prints the block without a ticket list" {

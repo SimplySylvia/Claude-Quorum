@@ -1,8 +1,8 @@
 ### Added
 
 - **`hooks/pre-compact.sh`, a PreCompact hook that tells the compactor what to keep.** On a typed or automatic
-  compaction it asks the summary to keep, word for word, the task, its status and next step, where its state lives,
-  the run's settings, the map's claimed tickets, and any question awaiting an answer. It never blocks, and it says
+  compaction it asks the summary to keep the task, its status and next step, where its state lives,
+  the run's settings, the map's claimed tickets, and, word for word, any question awaiting an answer. It never blocks, and it says
   nothing outside a Quorum session.
 
 ### Changed
