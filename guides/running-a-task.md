@@ -28,6 +28,7 @@ stops only where you must decide.
 | A note that would change the spec | After the spec, when a message you type during the run would add, drop or contradict a requirement or a check. Also with `--yes`. See [Steering a run with a note](#steering-a-run-with-a-note) |
 | A halt | The review loop or blind test runs out of rounds, the Stop hook escalates, or you choose Change the spec |
 | Your review | MEDIUM and HIGH tasks stop at `AWAITING-HUMAN`, and your review comes before the end gate |
+| A `/clear` offer | After research, between review rounds, and before the PR draft, once the context holds `clear_gate` requests. Never with `--yes`. See [Clearing the context during a run](#clearing-the-context-during-a-run) |
 | The end gate: merge locally, draft a PR, or stop | At the end of a task with no PR. Always asked, also with `--yes` |
 
 With `--yes`, it takes the spec choices it lists, the research sub-questions, and a plan with no `[IMPORTANT]` finding left.
@@ -56,7 +57,8 @@ to pick up from the task's status, so you can mix it with the single-stage comma
 - when `/quorum:run <slug>` can't continue the task: the slug with `--map` or `--from-ticket`, or another task
   holding this working tree. The message names the fix, then `/quorum:run <slug>`;
 - when the Stop hook escalates the task at the run's own turn end. The next `/quorum:run` that continues the task
-  prints the card.
+  prints the card;
+- when the run ends its turn with a `/clear` offer. The offer names the resume command.
 
 Where AskUserQuestion isn't offered (`claude -p`), a gate's question also prints the card first and the numbered
 question last, once the task exists. A MEDIUM task stopped by `--until plan` ends with:
@@ -87,6 +89,29 @@ without doing so, `hooks/save-report.sh` asks it once, then saves its reply ther
 builder isn't asked: its last report wins; nor is an agent whose run ended with its SubagentHandback call, as a
 background agent's does in the desktop app: its hand-back is saved at once). The stage then checks the file with `quorum-report-check`, asks once
 more when it is missing or fails, and stops on a second failure. See [the report check](reference.md#report-check).
+
+## Clearing the context during a run
+
+A long run fills the session's context. At three boundaries the run may end its turn with an offer to start fresh:
+
+- after research, once the approach is saved;
+- between review rounds, after a round's fixes are built;
+- before the PR draft, when you choose to draft a PR at the end gate.
+
+The offer is three plain lines, with no question:
+
+- `This session's context holds <N> requests. Everything is saved in .tasks/<slug>/.` says how big the context is.
+- `To continue with a fresh context: /clear, then <resume>` is the way to start fresh.
+- `To keep going as is: <resume>` continues in this session.
+
+`<resume>` is a bare `/quorum:run` in a run, and the stage's own command outside one.
+
+- `clear_gate` (default 30) sets how many requests the context must hold. `0` turns the offer off.
+- `--yes` never offers.
+- Every boundary over the gate offers again, so a long task can offer more than once.
+- The run's settings carry over a `/clear` and over the resume command typed alone: `--until`, `--yes`, the research
+  flags, `--models`, the task and the stage count.
+- A run typed with new flags starts its settings afresh.
 
 ## Steering a run with a note
 
