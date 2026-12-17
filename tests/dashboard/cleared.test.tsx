@@ -357,3 +357,46 @@ test('an unplaced or throwing place draws nothing more and logs the reason', asy
   expect(await rowTexts(ui as never)).toEqual(['engine'])
   await ui.unmount()
 })
+
+test('cleared check reads .git once per session id', async ($, on) => {
+  const st = arena(on, {})
+  await start($, st, 'sess-r1')
+  await settle()
+  expect(st.seen.reads).toContain(`/repo/${dir}/sess-r1`)
+  await turn($)
+  await settle()
+  const before = st.seen.reads.length
+  await turn($)
+  await settle()
+  const added = st.seen.reads.slice(before)
+  expect(added.filter(p => p.endsWith('/.git') || p.endsWith('/commondir'))).toEqual([])
+  // The second check ran: it read the record path again, so the empty list above is not vacuous.
+  expect(added).toContain(`/repo/${dir}/sess-r1`)
+})
+
+test('a session start works the cleared path out again', async ($, on) => {
+  const files: Record<string, string> = {}
+  const st = arena(on, files)
+  await start($, st, 'sess-r2')
+  await settle()
+  expect(st.seen.reads).toContain('/repo/.git')
+  expect(st.seen.reads).toContain(`/repo/${dir}/sess-r2`)
+  expect(st.placed).toEqual([])
+  files['/repo/.git'] = 'gitdir: /main/.git/worktrees/w'
+  files['/main/.git/worktrees/w/commondir'] = '../..'
+  files[`/main/${dir}/sess-r2`] = recordOf(1)
+  await start($, st, 'sess-r2')
+  await settle()
+  expect(st.placed).toEqual(['cleared-sess-r2'])
+})
+
+test('cleared check of a non-plain id reads no file', async ($, on) => {
+  const st = arena(on, {})
+  await start($, st, 'sess-r3')
+  await settle()
+  st.seen.session = '../x'
+  const before = st.seen.reads.length
+  await turn($)
+  await settle()
+  expect(st.seen.reads.slice(before)).toEqual([])
+})
