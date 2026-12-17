@@ -3,7 +3,8 @@ name: run
 description: >-
   Take a Quorum task through the whole pipeline in one command, from spec to the end gate (merge into the local
   default branch, draft a PR, or stop), stopping only where you must decide (the tier, the models, docs, the
-  requirements drawn from a ticket, mockup sign-off, plan approval, a halt, the human review, and the end gate).
+  requirements drawn from a ticket, mockup sign-off, plan approval, a halt, the human review, a `/clear` offer once
+  the context is large, and the end gate).
   Starts a new task from a request, or the next ready task of a cleared /quorum:map with --map, or continues the
   active one, or the task you name by its slug, from wherever it stopped. With --fast, a LOW task takes the fast
   path: a short spec, a build, one reviewer, and the proof, with no plan round. Follows the same steps as each stage
@@ -40,6 +41,7 @@ The stage steps use these. A setting that still reads as `${user_config…}` was
 - `<worktrees>`: ${user_config.worktrees} (default `false`)
 - `<mechanical_model>`: ${user_config.mechanical_model} (default empty: `worker_model`)
 - `<open_plan_page>`: ${user_config.open_plan_page} (default `true`)
+- `<clear_gate>`: ${user_config.clear_gate} (default `30`)
 - `<arguments>`: what this skill passes to each stage (the **Arguments** column below), not its own.
 
 This run's own arguments: `$ARGUMENTS`. They hold an optional request (what to build), which may instead be an
@@ -87,7 +89,8 @@ run starts a new task; for a MEDIUM or HIGH task, or with `--from-ticket`, it's 
   `--until <stage>`, `--yes`, `--research`, `--no-research`, `--deep-research [level]` and `--models`. When `enter`
   prints a line on stderr (it adopted the task a clear left), say that line to the user. Then read
   `quorum-run saved ${CLAUDE_SESSION_ID}`: the marker's lines but its start time. When they hold a `carried` line,
-  the run carries the settings of the run a clear ended, and its saved lines count as given: `until <stage>`,
+  the run carries the settings of the run that a clear or a `/clear` offer paused, and its saved lines count as
+  given: `until <stage>`,
   `yes`, `research`, `no-research`, `deep-research <level>` and `models` as those flags, `slug <slug>` as the task
   it was on, and `stages <n>` as the stages it already followed. A saved `yes`, `until` and `stages` count only
   while the run is on the saved slug (`quorum-run slug` drops them when the run takes another task).
@@ -154,8 +157,11 @@ run starts a new task; for a MEDIUM or HIGH task, or with `--from-ticket`, it's 
   these with AskUserQuestion where it's offered, worded as `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md`
   says.
 - Tell the user, in one line, what will happen: the stages ahead (on the fast path: spec, build, review, end gate),
-  where it will stop to ask, and that `--until` stops it earlier. When the run carries a cleared run's settings, the
-  line also names each one it carried over (for example `carried over: --until review, --yes, task x, 3 stages`).
+  where it will stop to ask, and that `--until` stops it earlier. When the run carries a carried run's settings (after
+  a clear or an offer), the line also names each one it carried over (for example
+  `carried over: --until review, --yes, task x, 3 stages`). Unless the run has `--yes` (typed or carried) or
+  `<clear_gate>` is `0`, the line also says the run may offer a `/clear` after research, between review rounds and
+  before the PR draft.
 
 ## 2. The loop
 
@@ -193,10 +199,15 @@ stages already followed (then end with the resume card, section 4).
 
 ### The end gate
 
-A `READY` or `AWAITING-HUMAN` task ends here. Read its `merge_check` and `pr` (`quorum-state --task <slug> get
-merge_check`, `get pr`) and take the first case that fits. `<main>` is the main working tree
-(`quorum-active-task --main`) and `<default>` the branch `quorum-branch default --strict` prints. Nothing here
+A `READY` or `AWAITING-HUMAN` task ends here. Read its `merge_check`, `pr` and `end_choice` (`quorum-state --task
+<slug> get merge_check`, `get pr`, `get end_choice`) and take the first case that fits. `<main>` is the main working
+tree (`quorum-active-task --main`) and `<default>` the branch `quorum-branch default --strict` prints. Nothing here
 changes the status except `set status MERGED` after a passing check, and Quorum never runs the undo it shows.
+
+**A saved answer.** When `get end_choice` prints `pr`, first run `quorum-state --task <slug> clear end_choice`. Then,
+when `get pr` prints nothing and `pr.md` holds no text that isn't blank (`grep -q '[^[:space:]]'
+.tasks/<slug>/pr.md`), follow `pr-draft` with the slug without asking, then stop. Otherwise take the first case below
+that fits (case 3 or 4, which keep a drafted PR).
 
 1. **The check after a local merge failed or didn't finish, and the merge is still there** (`merge_check` is
    `failed`, `quorum-branch is-merged <slug>` exits 0, and the undo wasn't run). The task's commits stay in
@@ -224,14 +235,19 @@ changes the status except `set status MERGED` after a passing check, and Quorum 
    (`quorum-state --task <slug> clear merge_check`) and ask the end gate again, or stop. When it was reverted, say
    too that the task's commits are still in `<default>`, so once the key is clear `quorum-state sweep` counts the
    task as merged and `quorum-branch merge` exits 13; to merge its work again, revert the revert first.
-3. **A task with a `pr`:** as before, follow `pr-draft` with the slug unless `.tasks/<slug>/pr.md` holds text that isn't
+3. **A task with a `pr`:** as before, show the learned-rule rows (**Learned-rule rows.**, below), then follow `pr-draft` with the slug unless `.tasks/<slug>/pr.md` holds text that isn't
    blank (`grep -q '[^[:space:]]' .tasks/<slug>/pr.md`), then stop. No merge is offered: the PR's merge is the user's, and `quorum-state sweep` marks the task `MERGED`.
 4. **Otherwise, one question** (AskUserQuestion where it's offered, worded as
-   `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` says), always asked: with `--yes` too, which never picks
+   `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` says, with the **Learned-rule rows.** questions in the same call), always asked: with `--yes` too, which never picks
    the merge, and nothing in the request answers it. The choices are: merge into the local `<default>`; draft a PR (when
    `.tasks/<slug>/pr.md` holds text that isn't blank: keep the drafted PR and show its commands); or stop. For MEDIUM and HIGH,
    the question says that the human review in the summary comes first, so choosing the merge records the user's
-   review as done. Draft a PR: follow `pr-draft` with the slug (unless `pr.md` holds text that isn't blank, `grep -q '[^[:space:]]' .tasks/<slug>/pr.md`), then stop. Stop: stop. On
+   review as done. Draft a PR: when `pr.md` holds text that isn't blank (`grep -q '[^[:space:]]' .tasks/<slug>/pr.md`),
+   keep it. Otherwise, with the run's `--yes` (typed or carried), follow `pr-draft` with the slug at once, then stop.
+   Without `--yes`, run `quorum-session requests --check --gate <clear_gate> ${CLAUDE_SESSION_ID}`. On any exit but
+   0, follow `pr-draft` at once, save nothing, and stop. On exit 0, run
+   `quorum-state --task <slug> set end_choice pr`, then `quorum-active-task --set <slug>`, then
+   `quorum-run offered ${CLAUDE_SESSION_ID}`, and end the turn with the offer in `<plugin root>/skills/pipeline-laws/clear-offer.md`, `<resume>` a bare `/quorum:run`. Stop: stop. On
    the merge, log a block with `quorum-state --task <slug> log`: `## Local merge`, the choice, and, for MEDIUM and
    HIGH, the line `review done at <tip>`, where `<tip>` is what `git rev-parse <branch>` prints (the branch is
    `quorum-branch branch-of <slug>`): the user reviewed that commit, and no later one. The merge commit and the
@@ -275,7 +291,7 @@ changes the status except `set status MERGED` after a passing check, and Quorum 
      an untracked file can make a broken merge pass;
    - log its result (passed, failed, or didn't finish) under `## Local merge`;
    - **on a pass:** `quorum-state --task <slug> clear merge_check`, then `quorum-state --task <slug> set status
-     MERGED`, and say so. If that is refused, show the refusal and leave the status as it is;
+     MERGED`, and say so, then the removals **Learned-rule rows.** names. If that is refused, show the refusal and leave the status as it is;
    - **on a failure, or a check that doesn't finish:** keep `merge_check: failed`, don't set `MERGED`, keep the merge
      commit, and show the failed checks and the undo, for the user to run. The undo is `git reset --keep HEAD~1` on
      `<default>` in the main working tree, only while `git rev-parse refs/heads/<default>` is still the logged merge
@@ -284,8 +300,45 @@ changes the status except `set status MERGED` after a passing check, and Quorum 
 7. **Coming back.** Section 1 offers each `READY` or `AWAITING-HUMAN` task whose `merge_check` is `failed`, so a
    later `/quorum:run` reaches (1) or (2) for it.
 8. **Where the run ends.** Every case ends the run here (section 4), except (2)'s "ask the end gate again" and (5)'s
-   re-proof, which go on. The row's `--until` name stays `pr`. The run never pushes, and merges into the local
+   re-proof, and (4)'s `/clear` offer before the PR draft, which ends the turn but not the run. The row's `--until` name stays `pr`. The run never pushes, and merges into the local
    default branch only when the user chooses it here (section 3's rule); section 4 says what the end gate did.
+
+**Learned-rule rows.** The end gate shows which learned rules decided a finding in this task's reviews, and asks
+whether one was wrong here. Cases (3) and (4) first run `quorum-learned-rule cited <slug>`; case (4) runs it before
+it asks. Each line it prints shows as a row: `- round <round> · <kept|dropped> <finding> · learned rule: <rule>`.
+When nothing prints, the end gate is as it is without this paragraph. A non-zero exit shows `Learned-rule rows
+unavailable: <its stderr line>`, and the end gate goes on as it is without this paragraph.
+
+- **Case (3)** shows the rows only, with no question.
+- **Case (4)**, when a line printed: take the distinct rules in the order they first appear, and number them from 1.
+  Add up to three multi-select questions to the end gate's AskUserQuestion call. Each has header `Wrong here` and its
+  own question text, `Was one of rules <a>-<b> wrong here?` (for example `1-3`, `4-6`, `7-9`; `Was rule <a> wrong
+  here?` for a group of one), so no two questions in the call share a text. Each has the first option `None was
+  wrong`, then up to three rules. A rule's label is its number, a dot, a space and its first words (five at most),
+  such as `3. Dates are ISO 8601 in`; its description is the full rule and the findings it decided (kept or dropped,
+  the finding, the round). A picked label maps back to its rule by the number before the dot. So the call asks about
+  nine rules at most. List any rule past the ninth in the message before the call, with
+  `quorum-learned-rule remove '<rule>'` and `/quorum:codify-lesson`, and don't ask about it. Quote a rule in single
+  quotes, writing each `'` in it as `'\''`: rules often hold backticks, which double quotes would run.
+- **The answer.** `None was wrong` picked with rules counts as the rules picked. No answer (a dismissed dialog or a
+  failed call) counts as none picked. `--yes` never answers these questions. Where AskUserQuestion isn't offered, the
+  same plain-text message numbers the rules the same way, and asks for `none` or the numbers of the rules that were
+  wrong.
+- **Remove, rewrite or keep.** Right after that answer, and before the outcome runs, ask one question per picked
+  rule: remove it, rewrite it, or keep it. Ask in AskUserQuestion calls of at most four questions each until every
+  picked rule has an answer, or number them in one plain-text message. Each question's text names the rule's number,
+  so no two match. No answer means keep.
+- **Remove.** Run `quorum-learned-rule remove '<rule>'` only after (6)'s check passed: after (6)'s pass bullet and
+  before section 4's `quorum-run leave`. That includes the merge after (5)'s exit-4 re-proof. After any other
+  outcome, run nothing and list each rule with its `remove` command, for the user to run. The other outcomes are a
+  PR draft, stop, a refused merge, the re-proof's refused second call, and a check that failed or didn't finish.
+  When `remove` exits non-zero, show its message and go on. After a removal, say that `REVIEW.md` has an
+  uncommitted change to commit or discard before the next merge or task start (`quorum-branch merge` and
+  `quorum-branch start` refuse with exit 11).
+- **Rewrite.** Name `/quorum:codify-lesson` with the rule and the finding it misjudged, for the user to run. Write
+  nothing.
+- Neither choice restores a finding, reopens the review, changes the status, or commits `REVIEW.md`. Say these
+  lines with section 4's end-of-task bullets, before the resume card where one prints.
 
 ## 3. Rules while running
 
@@ -309,13 +362,15 @@ changes the status except `set status MERGED` after a passing check, and Quorum 
 - **Don't hand off.** When a stage's steps end by telling the user which command to run next, don't: go round the
   loop, which reaches that stage by its status. A stage's steps that say "stop" end that stage, not the run, unless
   the status didn't change (a precondition failed): then stop the run, say why, and what fixes it, and run
-  `quorum-run leave` (section 4).
+  `quorum-run leave` (section 4). A `/clear` offer is the exception: there the stage's steps end the turn with the
+  resume command, and the run ends its turn with them.
 - **Keep the chat short.** Agents' reports go to the files the steps name: each agent writes its own, the hook
   asks once and then saves its reply with a `.from-reply` marker, and each step checks the file with
   `quorum-report-check`, starting the agent once more when it fails. In the chat, show a
   gate's content in full (the research options, the spec review, the plan, the summary before human review), and
   for everything else one line per stage: what ran and its result, for example
-  `▸ Review round 1: 1 IMPORTANT kept (Unescaped CSV fields) → builder`.
+  `▸ Review round 1: 1 IMPORTANT kept (Unescaped CSV fields) → builder`. A review round's line is followed by its
+  learned-rule rows (the review loop's step 2, sub-step 6).
 - **A message typed during a run is a note.** Once the task exists and `quorum-state --task <slug> get status` isn't
   `SPECCING`, a plain message the user types while the run works is a note, except for these:
   - An answer to an open question is not a note: an AskUserQuestion answer, or a plain-text reply that picks one of
@@ -416,8 +471,9 @@ so the dashboard keeps reading `run stopped` for someone who comes back later. R
 `quorum-run escalated ${CLAUDE_SESSION_ID}` in its place: it adds the line `escalated` to the marker, and
 `hooks/run-guard.sh` ignores a marker with that line, so the user can edit and commit by hand to fix the checks,
 whichever task is active. `quorum-run enter` writes the marker afresh, so the next `/quorum:run` in this session is
-guarded again. The one exception is a marker adopted after a clear: there an `enter` given no flag keeps the saved
-lines (but `escalated`) and marks them `carried`, so the run's settings carry over the clear. When the Stop hook
+guarded again. There are two exceptions: a marker adopted after a clear, and a marker a `/clear` offer marked
+`offered`. There an `enter` given no flag keeps the saved lines (but `adopted`, `offered`, `carried` and `escalated`)
+and appends one `carried` line, so the run's settings carry over the clear or the resume command. When the Stop hook
 itself escalates the task as the run's own turn ends, the run gets no turn to run
 this in: the marker has no line, and the guard still holds while the active task hasn't started its build (the
 escalated one, when it escalated before `quorum-branch start`, or another) and while none is active. It holds until
@@ -430,6 +486,13 @@ adopt), or when the user runs `quorum-run leave` by hand. On an
 escalation, run `quorum-run escalated ${CLAUDE_SESSION_ID}` first, then print the resume card as the last message.
 A Stop-hook escalation at the run's own turn end prints no card: that turn has no chance to print one. The next
 `/quorum:run` that continues the escalated task (section 2's `ESCALATED` row) prints it.
+
+**A `/clear` offer.** Three boundaries end their turn with one: after the research approach is saved, between review
+rounds, and before the PR draft (the end gate's case 4). It is not an end of the run. It runs
+`quorum-run offered ${CLAUDE_SESSION_ID}` and no `quorum-run leave`, keeps the run marker and the active-task pointer,
+and changes no status. The resume command continues the run: a flagless `enter` keeps an offered marker's saved lines
+and marks them `carried`, as after a clear. A Stop-hook block after a between-rounds offer withdraws it, and
+review-loop's sub-step 8 puts the stage count back with `quorum-run stage`. It is not in the end list above.
 
 **The resume card.** When the run ends with a task (a slug) whose status isn't `MERGED`, its last message is the
 resume card. It prints on:
@@ -444,7 +507,9 @@ resume card. It prints on:
 No card prints on these ends:
 
 - the end gate's merge went through in this run (case 6: its check passed, failed or didn't finish);
-- the end gate drafted a PR, or kept an existing draft (case 3, or case 4's "Draft a PR");
+- the end gate drafted a PR, or kept an existing draft (case 3, or case 4's "Draft a PR", or the PR draft a saved
+  `end_choice` starts);
+- a `/clear` offer (it is not an end of the run);
 - the `MERGED` row;
 - the run ended before any task exists: a missing `REVIEW.md`, `--map` with no ready task, `--from-ticket` with a
   request, the spec stage stopping before it creates the task, or the user stopping at section 1's question;

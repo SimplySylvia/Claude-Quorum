@@ -164,11 +164,33 @@ Let N = `quorum-state get round` + 1. Stop the loop if N > max_rounds (see step 
    `quorum-findings check survivors.md`; if it fails, ask the voter once to fix the format.
 6. **Log the round:** pipe a short block to `quorum-state log`:
    `## Round <N> (<RANGE>)`, the `quorum-findings summary` line, the Pattern Categories, the number of `DROP`
-   lines in `votes.md`, and the number of lines in `out-of-scope.md`.
+   lines in `votes.md`, and the number of lines in `out-of-scope.md`. Before you pipe the block, run
+   `quorum-learned-rule cited <slug> --round <N>`. Each line it prints,
+   `<round><TAB><KEEP|DROP><TAB><rule><TAB><finding>`, becomes one row after the block's `quorum-findings summary`
+   line: `- round <round> · <kept|dropped> <finding> · learned rule: <rule>`. Show the same rows in the chat right
+   under the round's one-line summary (the voter's hand-back line, or in `/quorum:run` the `▸ Review round` line).
+   When it prints nothing, add no row and no heading. A non-zero exit adds one line,
+   `Learned-rule rows unavailable: <its stderr line>`, to the block and the chat, and the round goes on.
 7. **Route:**
    - `quorum-findings count IMPORTANT survivors.md` is 0 → `quorum-state set status CONVERGED`, go to step 6.
    - N = max_rounds → go to step 5 (HALTED).
-   - Otherwise `quorum-branch record`, start the builder (step 4) with `survivors.md`, then start round N+1.
+   - Otherwise `quorum-branch record`, start the builder (step 4) with `survivors.md`, then sub-step 8, then start
+     round N+1.
+8. **Offer a /clear between rounds.** This runs once step 4 is done with this round's builder: its commits are
+   recorded and logged, `review/builder.md` is checked, and any dispute and the second pass are handled. It runs
+   before round N+1's sub-step 1. It never runs after step 1's pending findings, on the `CONVERGED` or `HALTED`
+   routes, or when step 4 stopped the loop.
+   - Run `quorum-run saved <session>`. When it prints a `yes` line, skip this sub-step and run no count.
+   - Otherwise run `quorum-session requests --check --gate <clear_gate> <session>`. On any exit but 0, say nothing
+     about it and start round N+1.
+   - On exit 0, in a `/quorum:run` session, run `quorum-run offered <session>`. Then end the turn with the offer in
+     `<plugin root>/skills/pipeline-laws/clear-offer.md`.
+   - `<resume>` is a bare `/quorum:run` in a run, else a bare `/quorum:review-loop`. The task stays `IN_REVIEW` at
+     round N.
+   - **A Stop-hook block.** When the Stop hook blocks the turn that ended with this offer, say in one line that the
+     offer is withdrawn and the round goes on. In a `/quorum:run` session, run `quorum-run stage <session>` once:
+     `offered` lowered `stages` by one for a resume that now never runs, and this puts the count back. Then start
+     round N+1. Leave the marker's `offered` line.
 
 ## 3. Hand-off rules
 
@@ -235,6 +257,11 @@ your dispute: fix them, or say exactly what stops you. Apply the shared test rul
 `<plugin root>/skills/pipeline-laws/writing.md`."); when it hands back, `quorum-files record` again, then wait for its
 report and check it as above. The ones it dropped are disputes upheld: log how many with the round, and they count
 toward lessons (step 7). The next round's reviewers still check the whole fix, so a wrong drop shows up again.
+
+After the `quorum-report-check review ... disputes.md` check passes, run
+`quorum-learned-rule cited <slug> --round <N> --disputes`. Log its rows with the round's dispute count, and show
+them in the chat in the same row format and with the same nothing and non-zero rules as sub-step 6 of step 2, the
+source of the format.
 
 ## 5. HALTED
 
