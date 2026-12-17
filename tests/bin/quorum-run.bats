@@ -203,19 +203,73 @@ is_start_time() { [[ "$1" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}\ [0-9]{2}:[0-9]{2}$ ]];
   [ "$(sed -n '2,$p' .tasks/.run-sessions/s1)" = "$(printf 'until review\nyes\nslug x\nstages 3\ncarried')" ]
 }
 
-@test "saved: slug, stage and saved with no marker exit 1 and create nothing; a bad session id exits 2" {
-  for cmd in "slug fresh x" "stage fresh" "saved fresh"; do
+@test "saved: slug, stage, saved and offered with no marker exit 1 and create nothing; a bad session id exits 2" {
+  for cmd in "slug fresh x" "stage fresh" "saved fresh" "offered fresh"; do
     # shellcheck disable=SC2086
     run "$BIN/quorum-run" $cmd
     [ "$status" -eq 1 ]; [ -z "$output" ]
     [ ! -e .tasks/.run-sessions/fresh ]
   done
   [ -z "$(ls -A .tasks/.run-sessions 2>/dev/null)" ]
-  for cmd in "slug ../x y" "stage ../x" "saved ../x" "slug" "stage" "saved"; do
+  for cmd in "slug ../x y" "stage ../x" "saved ../x" "offered ../x" "slug" "stage" "saved" "offered"; do
     # shellcheck disable=SC2086
     run "$BIN/quorum-run" $cmd
     [ "$status" -eq 2 ]
   done
+}
+
+@test "offered: appends the offered line once" {
+  "$BIN/quorum-run" enter s1 --yes
+  run "$BIN/quorum-run" offered s1; [ "$status" -eq 0 ]
+  run "$BIN/quorum-run" offered s1; [ "$status" -eq 0 ]
+  [ "$(grep -cx offered .tasks/.run-sessions/s1)" = 1 ]
+  printf '2001-01-01 00:00\r\nyes\r\noffered\r\n' > .tasks/.run-sessions/s2
+  "$BIN/quorum-run" offered s2
+  [ "$(grep -c offered .tasks/.run-sessions/s2)" = 1 ]
+}
+
+@test "offered: lowers stages by one and never below 0" {
+  mkdir -p .tasks/.run-sessions
+  printf '2001-01-01 00:00\nyes\nstages 2\n' > .tasks/.run-sessions/s1
+  "$BIN/quorum-run" offered s1
+  [ "$(sed -n '2,$p' .tasks/.run-sessions/s1)" = "$(printf 'yes\nstages 1\noffered')" ]
+  printf '2001-01-01 00:00\nstages 0\n' > .tasks/.run-sessions/s2
+  "$BIN/quorum-run" offered s2
+  [ "$(sed -n '2,$p' .tasks/.run-sessions/s2)" = "$(printf 'stages 0\noffered')" ]
+  printf '2001-01-01 00:00\nyes\n' > .tasks/.run-sessions/s3
+  "$BIN/quorum-run" offered s3
+  [ "$(sed -n '2,$p' .tasks/.run-sessions/s3)" = "$(printf 'yes\noffered')" ]
+}
+
+@test "offered: enter with no flag keeps the saved lines, drops offered and appends carried" {
+  "$BIN/quorum-run" enter s1 --until review --research
+  "$BIN/quorum-run" slug s1 x
+  "$BIN/quorum-run" stage s1
+  "$BIN/quorum-run" stage s1
+  "$BIN/quorum-run" offered s1
+  "$BIN/quorum-run" enter s1
+  is_start_time "$(sed -n 1p .tasks/.run-sessions/s1)"
+  [ "$(sed -n '2,$p' .tasks/.run-sessions/s1)" = "$(printf 'until review\nresearch\nslug x\nstages 1\ncarried')" ]
+  printf '2001-01-01 00:00\nyes\noffered\nadopted\n' > .tasks/.run-sessions/s2
+  "$BIN/quorum-run" enter s2
+  [ "$(sed -n '2,$p' .tasks/.run-sessions/s2)" = "$(printf 'yes\ncarried')" ]
+}
+
+@test "offered: enter --yes after offered writes the marker afresh" {
+  "$BIN/quorum-run" enter s1 --until plan
+  "$BIN/quorum-run" offered s1
+  "$BIN/quorum-run" enter s1 --yes
+  [ "$(sed -n '2,$p' .tasks/.run-sessions/s1)" = "yes" ]
+}
+
+@test "offered: enter --until plan, slug s, offered, enter, slug s keeps until plan" {
+  "$BIN/quorum-run" enter s1 --until plan
+  "$BIN/quorum-run" slug s1 s
+  "$BIN/quorum-run" offered s1
+  "$BIN/quorum-run" enter s1
+  "$BIN/quorum-run" slug s1 s
+  run "$BIN/quorum-run" saved s1
+  [ "$output" = "$(printf 'until plan\nslug s\ncarried')" ]
 }
 
 @test "saved: --switch-anyway is refused with exit 2 and the marker unchanged" {

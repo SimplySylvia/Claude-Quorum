@@ -121,6 +121,9 @@ rows() { grep -v '^#' .tasks/demo/usage.tsv; }
     "$HOOKS/hooks.json"
   [ "$output" = '[null,1,"command",10]' ]
   # One is run, one is sourced: by the modes git records, since Git Bash reads any file with a #! line as executable.
+  # Skipped on Windows, by the user's choice (2026-12-16): the usage-scan.sh mode read fails there in a parallel bats
+  # run (-j 16) although git records 100644 and the test passes alone. The cause isn't found yet; Linux CI checks it.
+  if on_windows; then skip "the git mode read fails in parallel runs on Windows (cause not found)"; fi
   [ "$(git -C "$REPO_ROOT" ls-files -s hooks/save-usage.sh | cut -c1-6)" = 100755 ]
   [ "$(git -C "$REPO_ROOT" ls-files -s hooks/usage-scan.sh | cut -c1-6)" = 100644 ]
 }
