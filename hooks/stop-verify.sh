@@ -165,6 +165,7 @@ run_checks() {
   set +m; live=$pid
   # The watchdog's output goes nowhere, so its sleep can't hold the hook's stdout open after the checks finish.
   (
+    nap=
     trap 'kill "$nap" 2>/dev/null; exit 0' TERM
     sleep "$1" & nap=$!
     wait "$nap"
