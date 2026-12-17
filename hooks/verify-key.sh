@@ -83,6 +83,16 @@ check_scope() {
   if [ "$1" = changed ] && [ -n "$2" ]; then kscope=changed; kbase=$2; fi
 }
 
+# watchdog_nap LIMIT: a watchdog's wait, run only in its own subshell. Sleeps LIMIT seconds; a TERM (the caller
+# ending the watchdog because its run finished) ends the sleep too and exits the subshell 0, so no sleep is left behind.
+# The one copy of this, for verify_run and the Stop hook's run_checks, keeps nap a single variable.
+watchdog_nap() {
+  local nap=
+  trap 'kill "$nap" 2>/dev/null; exit 0' TERM
+  sleep "$1" & nap=$!
+  wait "$nap"
+}
+
 # verify_run OUT: run VERIFY with QUORUM_CHECK_SCOPE=kscope and QUORUM_CHECK_BASE=kbase in its environment, its
 # output to OUT, under timeout_s with a watchdog (macOS has no `timeout` command). Returns the script's exit code,
 # or 124 when the watchdog stopped it (and then OUT.timeout exists).
@@ -93,9 +103,7 @@ verify_run() {
   pid=$!
   # The watchdog's output goes nowhere, so its sleep can't hold the caller's stdout open after the checks finish.
   (
-    trap 'kill "$nap" 2>/dev/null; exit 0' TERM
-    sleep "$timeout_s" & nap=$!
-    wait "$nap"
+    watchdog_nap "$timeout_s"
     if kill -0 "$pid" 2>/dev/null; then
       : >"$out.timeout"; pkill -TERM -P "$pid" 2>/dev/null; kill -TERM "$pid" 2>/dev/null
     fi
