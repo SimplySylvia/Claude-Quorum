@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2034  # QA_LINE is set for the scripts that source this file
-# Sourced by hooks/prompt-adopt.sh, and for the fallback by quorum-active-task --adopt, quorum-run enter and
-# quorum-map enter: after a clear, move the cleared session's files to the new session id and build the line that says
-# so. Not run on its own. This file only defines functions; sourcing it runs nothing.
+# Sourced by hooks/prompt-adopt.sh and hooks/session-laws.sh (for quorum_adopt_command only), and for the fallback by
+# quorum-active-task --adopt, quorum-run enter and quorum-map enter: after a clear, move the cleared session's files
+# to the new session id and build the line that says so. Not run on its own. This file only defines functions;
+# sourcing it runs nothing.
 #
 # A session's files are its pointer (.tasks/.active-sessions/<id>), its run marker (.tasks/.run-sessions/<id>) and its
 # map marker (.tasks/.map-sessions/<id>), all in the main working tree. hooks/session-end.sh keeps them on a clear, and
