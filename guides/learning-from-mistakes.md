@@ -17,6 +17,11 @@ blind test finds what every reviewer missed. It writes one only after you say ye
   6. a pointer in `CLAUDE.md`, when an agent couldn't find something.
 
   `--audit` offers to retire rules no review has cited in months, and steering lines that do nothing.
+- **A learned rule at work.** Each review round lists the learned rules the voter cited: kept or dropped, the finding,
+  and the round (`quorum-learned-rule cited <slug>` prints them). The run's end gate shows them all again and asks
+  whether a rule was wrong here. "Wrong here" removes the rule, only after a local merge whose check passed (otherwise
+  it gives you the command), or points you to `/quorum:codify-lesson` to rewrite it. It never restores a finding or
+  reopens the review.
 - **`/quorum:retro`** looks back over a task, a map, a session, or everything since a date (`--since <date>`). It's
   adapted from Matt Pocock's
   [retro](https://github.com/mattpocock/skills/blob/main/skills/engineering/retro/SKILL.md).

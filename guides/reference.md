@@ -965,7 +965,7 @@ These are in `bin/`, on the Bash PATH while the plugin is enabled. From a termin
 | `quorum-findings` | Parses review findings |
 | `quorum-git` | Runs git where a sandbox hides it |
 | `quorum-imports-agents` | Does `CLAUDE.md` import `AGENTS.md`? |
-| `quorum-learned-rule` | Manages `REVIEW.md`'s Learned Rules |
+| `quorum-learned-rule` | Manages `REVIEW.md`'s Learned Rules, and shows which rules a task's reviews cited (`cited`) |
 | `quorum-lessons` | Lessons worth codifying; what earlier work learned |
 | `quorum-map` | Reads and updates a map |
 | `quorum-overlap` | [The overlap report](#overlap-report) |
