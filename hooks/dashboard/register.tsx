@@ -2622,7 +2622,7 @@ export const register: Register = (on, options) => {
     // confidence, and a button that copies its `path:line`.
     const treeWidth = Math.max(24, (e.props.bodyColumns ?? 50) - 4)
     const partsOf = (key: string, parts: TreePart[]) => parts.map((p, i) => (
-      <Text key={`${key}:${i}`} color={p.color} dimColor={p.dim} bold={p.bold}>{p.text}</Text>
+      <Text key={`${key}:${i}`} color={p.color} dimColor={p.dim} bold={p.bold} italic={p.italic}>{p.text}</Text>
     ))
     // With a recorded `change`, the tree holds its files too, and `header` (the Plan or Build one) replaces the
     // findings header. Past 15 files a line says the clean folders start folded (under `show all` only).
@@ -2671,7 +2671,7 @@ export const register: Register = (on, options) => {
       const diffBlock = (row: TreeRow) => {
         const pad = ' '.repeat(Math.min(row.indent, width))
         const line = (key: string, text: string, isDim: boolean) => (
-          <Box key={key}><Text color={isDim ? QUIET : undefined}>{pad}{cutEnd(text, width - pad.length)}</Text></Box>
+          <Box key={key}><Text {...(isDim ? QUIET : {})}>{pad}{cutEnd(text, width - pad.length)}</Text></Box>
         )
         if (!isDiffRow(row)) return row.isOpen ? [line(`${row.key}:no-diff`, 'no diff yet', true)] : []
         const k = keyOf(row)
@@ -2724,7 +2724,7 @@ export const register: Register = (on, options) => {
       const result = filter === 'all' || !isEmpty ? `${plural(rows.filter(r => r.kind === 'file').length, 'file')} shown` : SHOW_EMPTY[filter].replace(/^N/, 'n')
       const filterLine = show ? showLines(filter, width).map((items, i) => (
         <Box key={`${id}:show-${i}`} flexDirection="row">
-          <Text color={QUIET}>{i === 0 ? 'show ' : '     '}</Text>
+          <Text {...QUIET}>{i === 0 ? 'show ' : '     '}</Text>
           {items.flatMap((item, j) => {
             const f = SHOW_FILTERS.find(x => x.filter === item.filter)
             const isCurrent = item.filter === filter
@@ -2732,7 +2732,7 @@ export const register: Register = (on, options) => {
             return [
               ...(j > 0 ? [<Text key={`${id}:show-${i}-gap-${j}`}>  </Text>] : []),
               <Button key={`files-show:${item.filter}`} plain hotkey={item.hotkey} label={label} onPress={() => void closeHidden(item.filter).catch(() => undefined).then(() => show.onShow(item.filter))}>
-                <Text color={isCurrent ? undefined : QUIET}>{item.text}</Text>
+                <Text {...(isCurrent ? {} : QUIET)}>{item.text}</Text>
               </Button>,
             ]
           })}
@@ -2748,7 +2748,7 @@ export const register: Register = (on, options) => {
           {filterLine}
           {isEmpty ? [
             ...wrapWhole(SHOW_EMPTY[filter], width, width).map((l, i) => <Box key={`${id}:show-empty-${i}`}><Text>{l}</Text></Box>),
-            ...wrapWhole('press a to show all', width, width).map((l, i) => <Box key={`${id}:show-hint-${i}`}><Text color={QUIET}>{l}</Text></Box>),
+            ...wrapWhole('press a to show all', width, width).map((l, i) => <Box key={`${id}:show-hint-${i}`}><Text {...QUIET}>{l}</Text></Box>),
           ] : null}
           {rows.flatMap((row, i) => {
             // A finding dropped on dispute is drawn dim throughout.

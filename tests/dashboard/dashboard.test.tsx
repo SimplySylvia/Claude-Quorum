@@ -4367,8 +4367,8 @@ test('a Files tab folder row rolls up its lines and open findings', { timeoutMs:
   expect(part(rowOf(all, 'docs/'), '1 file')?.dim).toBe(true)
   expect(part(rowOf(all, 'src/report/'), '+127')?.color).toBe('success')
   expect(part(rowOf(all, 'src/report/'), '−3')?.color).toBe('error')
-  expect(part(rowOf(all, 'src/report/'), '(')?.color).toBe('inactive')
-  expect(part(rowOf(all, 'src/report/'), ' · 1 open')?.color).toBe('inactive')
+  expect(part(rowOf(all, 'src/report/'), '(')).toEqual({ text: '(', italic: true })
+  expect(part(rowOf(all, 'src/report/'), ' · 1 open')).toEqual({ text: ' · 1 open', italic: true })
   expect(rowOf(all, 'src/report/').label).toBe('src/report/ folder, 2 files, 127 lines added, 3 removed, 1 open finding, 1 important, 1 fixed, open')
   expect(rowOf(all, 'src/').label).toBe('src/ folder, 5 files, 133 lines added, 4 removed, 2 open findings, 1 important, 1 fixed, 1 nit, open')
   expect(rowOf(all, 'tests/').label).toBe('tests/ folder, 1 file, 73 lines added, open')
@@ -4472,10 +4472,11 @@ test('the Files tab draws a show filter line with hotkeys a f h u n', async ($, 
     'show all: every file', 'show findings: files with a finding that is not dropped', 'show changed: files with changed lines',
     'show unplanned: files no plan step names', 'show not yet: files not changed yet',
   ])
-  // One in brackets, the current one, which its label says; the others in the quiet grey.
+  // One in brackets, the current one, which its label says; the others quiet: italic, in the text colour.
   expect(buttons.map(b => b.text)).toEqual(['all', '[findings]', 'changed', 'unplanned', 'not yet'])
   expect(buttons.filter(b => String(b.props.label).includes(', current')).map(b => b.key)).toEqual(['files-show:findings'])
-  expect(buttons.map(b => (b.children[0] as Part | undefined)?.props?.color)).toEqual(['inactive', undefined, 'inactive', 'inactive', 'inactive'])
+  expect(buttons.map(b => (b.children[0] as Part | undefined)?.props?.italic)).toEqual([true, undefined, true, true, true])
+  expect(buttons.map(b => (b.children[0] as Part | undefined)?.props?.color)).toEqual([undefined, undefined, undefined, undefined, undefined])
   // The line starts `show `, under the tree's key.
   const lines = (await pane.findAll({ type: 'Box' })).filter(b => /^export-csv:show-\d+$/.test(b.key ?? ''))
   expect(lines[0]?.text.startsWith('show all  [findings]')).toBe(true)
@@ -4848,12 +4849,12 @@ async function diffOf($: Engine, path: string, at: FilesAt = filesOf(ON_TERMINAL
     showAll: (await p.find({ type: 'Button', key: `${key}:show-all` }))?.props.label,
   }), at as ReturnType<typeof filesOf<typeof ON_TERMINAL>>)
 }
-// Whether a file's diff status line draws in the quiet grey in the terminal Files pane (at 50 body columns, unless
+// Whether a file's diff status line draws quiet (italic) in the terminal Files pane (at 50 body columns, unless
 // given).
 async function statusDim($: Engine, path: string, at: FilesAt = filesOf(ON_TERMINAL)) {
   return look($, async p => {
     const line = await p.find({ type: 'Box', key: `${TREE}${path}:diff-status` })
-    return (line?.children[0] as Part | undefined)?.props?.color === 'inactive'
+    return (line?.children[0] as Part | undefined)?.props?.italic === true
   }, at as ReturnType<typeof filesOf<typeof ON_TERMINAL>>)
 }
 const DIFF_ARGV = ['git', 'diff', '--no-ext-diff', '--no-textconv', '--no-color']
@@ -5216,7 +5217,7 @@ test('each drawn diff line is cut at 120 characters and Code ends rows at the pa
     const after = await look($, async p => {
       const keys = (await p.findAll({ type: 'Box' })).map(b => b.key ?? '')
       const note = await p.find({ type: 'Box', key: `${TREE}${path}:diff-long` })
-      return { isAfter: keys.indexOf(`${TREE}${path}:diff-long`) > keys.indexOf(`${TREE}${path}:diff`), dim: (note?.children[0] as Part | undefined)?.props?.color === 'inactive' }
+      return { isAfter: keys.indexOf(`${TREE}${path}:diff-long`) > keys.indexOf(`${TREE}${path}:diff`), dim: (note?.children[0] as Part | undefined)?.props?.italic === true }
     }, filesOf(ON_TERMINAL))
     expect({ path, ...after }).toEqual({ path, isAfter: true, dim: true })
   }
@@ -7865,11 +7866,11 @@ test('the demo handoff shows the blind run row, the stamped checks and the fixed
 // Every drawn element, in findAll order: each Text with its look, each Button with its key and label, and each keyed
 // Box. Text keys aren't included, because the engine doesn't report them, and neither is a prop the element leaves
 // unset, as the no-map baseline recorded them.
-type DrawnRow = { type: string; text: string; key?: string; label?: unknown; color?: unknown; bold?: unknown; dimColor?: unknown; backgroundColor?: unknown }
+type DrawnRow = { type: string; text: string; key?: string; label?: unknown; color?: unknown; bold?: unknown; italic?: unknown; dimColor?: unknown; backgroundColor?: unknown }
 async function drawnRows(d: Drawn): Promise<DrawnRow[]> {
   const set = (row: DrawnRow) => Object.fromEntries(Object.entries(row).filter(([, v]) => v !== undefined)) as DrawnRow
   return (await d.findAll({})).flatMap((e): DrawnRow[] => {
-    if (e.type === 'Text') return [{ type: e.type, text: e.text, color: e.props.color, bold: e.props.bold, dimColor: e.props.dimColor, backgroundColor: e.props.backgroundColor }]
+    if (e.type === 'Text') return [{ type: e.type, text: e.text, color: e.props.color, bold: e.props.bold, italic: e.props.italic, dimColor: e.props.dimColor, backgroundColor: e.props.backgroundColor }]
     if (e.type === 'Button') return [{ type: e.type, key: e.key, text: e.text, label: e.props.label }]
     if (e.type === 'Box' && e.key !== undefined) return [{ type: e.type, key: e.key, text: e.text }]
     return []

@@ -12,7 +12,7 @@ import { isStaleProof } from './task'
 export { findingsInSpan, repoPath, slashes, splitLoc } from './plan-md.js'
 
 // A run of text on a row, drawn as its own Text.
-export type TreePart = { text: string; color?: string; dim?: boolean; bold?: boolean }
+export type TreePart = { text: string; color?: string; dim?: boolean; bold?: boolean; italic?: boolean }
 
 // One pressable row of the tree. `more` holds an open finding's wrapped title past its first line, each line with
 // its hanging indent; `copy` is its `path:line`, or null without a location. `path`: a folder's or file's path ('' for
@@ -537,15 +537,15 @@ type Entry = {
 type Rollup = { added: number; removed: number; open: number }
 
 // A folder's rollup, `(+N −M · K open)`, a zero part left out; `· K open` only `withOpen`. None ([]) when all are zero.
-// The colour of the Files tab's quieter text (a rollup, the filter line, a diff's status line): the theme's `inactive`
-// grey for secondary text, not `dimColor`'s faint text, which measured 1.92:1 on a dark background (WCAG 1.4.3 asks
-// 4.5:1).
-export const QUIET = 'inactive'
+// The look of the Files tab's quieter text (a rollup's brackets and `K open`, the filter line, a diff's status line):
+// italic in the text colour. No grey: `dimColor` and the theme's `inactive` both measured fg 4a5168 on bg 262626,
+// 1.92:1 (WCAG 1.4.3 asks 4.5:1), and the plugin can't read a theme's colours to pick a grey that passes.
+export const QUIET = { italic: true } as const
 
 const rollupParts = (r: Rollup, withOpen: boolean): TreePart[] => {
   const shown = lineParts(r.added, r.removed)
-  const open = withOpen && r.open ? [{ text: `${shown.length ? ' · ' : ''}${r.open} open`, color: QUIET }] : []
-  return shown.length + open.length ? [{ text: '(', color: QUIET }, ...shown, ...open, { text: ')', color: QUIET }] : []
+  const open = withOpen && r.open ? [{ text: `${shown.length ? ' · ' : ''}${r.open} open`, ...QUIET }] : []
+  return shown.length + open.length ? [{ text: '(', ...QUIET }, ...shown, ...open, { text: ')', ...QUIET }] : []
 }
 
 // The rollup in words, for a folder's label, each part on its own and a zero one left out: `12 lines added`,
