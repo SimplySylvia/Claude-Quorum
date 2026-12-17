@@ -1397,3 +1397,22 @@ ROWS
     holds "$s" "$want" || { echo "the end gate lacks: $want" >&2; false; }
   done
 }
+
+@test "a learned rule's rows show in each review round and at the end gate" {
+  f="$REPO_ROOT/skills/review-loop/steps.md"
+  sub6=$(awk '/^6\. \*\*Log the round/ { f = 1 } f && /^7\. / { exit } f' "$f")
+  [ -n "$sub6" ] || { echo "review-loop/steps.md has no sub-step 6"; return 1; }
+  for want in 'quorum-learned-rule cited' '--round'; do
+    holds "$sub6" "$want" || { echo "sub-step 6 doesn't name: $want"; return 1; }
+  done
+  disputes=$(awk '/^\*\*Disputes\.\*\*/ { f = 1 } f && /^## / { exit } f' "$f")
+  [ -n "$disputes" ] || { echo "review-loop/steps.md has no **Disputes.** paragraph"; return 1; }
+  for want in 'quorum-learned-rule cited' '--disputes'; do
+    holds "$disputes" "$want" || { echo "the Disputes paragraph doesn't name: $want"; return 1; }
+  done
+  gate=$(subsection skills/run/SKILL.md '### The end gate')
+  [ -n "$gate" ] || { echo "run/SKILL.md has no end gate"; return 1; }
+  for want in 'quorum-learned-rule cited' 'quorum-learned-rule remove' '/quorum:codify-lesson'; do
+    holds "$gate" "$want" || { echo "the end gate doesn't name: $want"; return 1; }
+  done
+}

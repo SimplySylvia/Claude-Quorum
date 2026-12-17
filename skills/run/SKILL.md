@@ -235,10 +235,10 @@ that fits (case 3 or 4, which keep a drafted PR).
    (`quorum-state --task <slug> clear merge_check`) and ask the end gate again, or stop. When it was reverted, say
    too that the task's commits are still in `<default>`, so once the key is clear `quorum-state sweep` counts the
    task as merged and `quorum-branch merge` exits 13; to merge its work again, revert the revert first.
-3. **A task with a `pr`:** as before, follow `pr-draft` with the slug unless `.tasks/<slug>/pr.md` holds text that isn't
+3. **A task with a `pr`:** as before, show the learned-rule rows (**Learned-rule rows.**, below), then follow `pr-draft` with the slug unless `.tasks/<slug>/pr.md` holds text that isn't
    blank (`grep -q '[^[:space:]]' .tasks/<slug>/pr.md`), then stop. No merge is offered: the PR's merge is the user's, and `quorum-state sweep` marks the task `MERGED`.
 4. **Otherwise, one question** (AskUserQuestion where it's offered, worded as
-   `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` says), always asked: with `--yes` too, which never picks
+   `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` says, with the **Learned-rule rows.** questions in the same call), always asked: with `--yes` too, which never picks
    the merge, and nothing in the request answers it. The choices are: merge into the local `<default>`; draft a PR (when
    `.tasks/<slug>/pr.md` holds text that isn't blank: keep the drafted PR and show its commands); or stop. For MEDIUM and HIGH,
    the question says that the human review in the summary comes first, so choosing the merge records the user's
@@ -291,7 +291,7 @@ that fits (case 3 or 4, which keep a drafted PR).
      an untracked file can make a broken merge pass;
    - log its result (passed, failed, or didn't finish) under `## Local merge`;
    - **on a pass:** `quorum-state --task <slug> clear merge_check`, then `quorum-state --task <slug> set status
-     MERGED`, and say so. If that is refused, show the refusal and leave the status as it is;
+     MERGED`, and say so, then the removals **Learned-rule rows.** names. If that is refused, show the refusal and leave the status as it is;
    - **on a failure, or a check that doesn't finish:** keep `merge_check: failed`, don't set `MERGED`, keep the merge
      commit, and show the failed checks and the undo, for the user to run. The undo is `git reset --keep HEAD~1` on
      `<default>` in the main working tree, only while `git rev-parse refs/heads/<default>` is still the logged merge
@@ -302,6 +302,43 @@ that fits (case 3 or 4, which keep a drafted PR).
 8. **Where the run ends.** Every case ends the run here (section 4), except (2)'s "ask the end gate again" and (5)'s
    re-proof, and (4)'s `/clear` offer before the PR draft, which ends the turn but not the run. The row's `--until` name stays `pr`. The run never pushes, and merges into the local
    default branch only when the user chooses it here (section 3's rule); section 4 says what the end gate did.
+
+**Learned-rule rows.** The end gate shows which learned rules decided a finding in this task's reviews, and asks
+whether one was wrong here. Cases (3) and (4) first run `quorum-learned-rule cited <slug>`; case (4) runs it before
+it asks. Each line it prints shows as a row: `- round <round> · <kept|dropped> <finding> · learned rule: <rule>`.
+When nothing prints, the end gate is as it is without this paragraph. A non-zero exit shows `Learned-rule rows
+unavailable: <its stderr line>`, and the end gate goes on as it is without this paragraph.
+
+- **Case (3)** shows the rows only, with no question.
+- **Case (4)**, when a line printed: take the distinct rules in the order they first appear, and number them from 1.
+  Add up to three multi-select questions to the end gate's AskUserQuestion call. Each has header `Wrong here` and its
+  own question text, `Was one of rules <a>-<b> wrong here?` (for example `1-3`, `4-6`, `7-9`; `Was rule <a> wrong
+  here?` for a group of one), so no two questions in the call share a text. Each has the first option `None was
+  wrong`, then up to three rules. A rule's label is its number, a dot, a space and its first words (five at most),
+  such as `3. Dates are ISO 8601 in`; its description is the full rule and the findings it decided (kept or dropped,
+  the finding, the round). A picked label maps back to its rule by the number before the dot. So the call asks about
+  nine rules at most. List any rule past the ninth in the message before the call, with
+  `quorum-learned-rule remove '<rule>'` and `/quorum:codify-lesson`, and don't ask about it. Quote a rule in single
+  quotes, writing each `'` in it as `'\''`: rules often hold backticks, which double quotes would run.
+- **The answer.** `None was wrong` picked with rules counts as the rules picked. No answer (a dismissed dialog or a
+  failed call) counts as none picked. `--yes` never answers these questions. Where AskUserQuestion isn't offered, the
+  same plain-text message numbers the rules the same way, and asks for `none` or the numbers of the rules that were
+  wrong.
+- **Remove, rewrite or keep.** Right after that answer, and before the outcome runs, ask one question per picked
+  rule: remove it, rewrite it, or keep it. Ask in AskUserQuestion calls of at most four questions each until every
+  picked rule has an answer, or number them in one plain-text message. Each question's text names the rule's number,
+  so no two match. No answer means keep.
+- **Remove.** Run `quorum-learned-rule remove '<rule>'` only after (6)'s check passed: after (6)'s pass bullet and
+  before section 4's `quorum-run leave`. That includes the merge after (5)'s exit-4 re-proof. After any other
+  outcome, run nothing and list each rule with its `remove` command, for the user to run. The other outcomes are a
+  PR draft, stop, a refused merge, the re-proof's refused second call, and a check that failed or didn't finish.
+  When `remove` exits non-zero, show its message and go on. After a removal, say that `REVIEW.md` has an
+  uncommitted change to commit or discard before the next merge or task start (`quorum-branch merge` and
+  `quorum-branch start` refuse with exit 11).
+- **Rewrite.** Name `/quorum:codify-lesson` with the rule and the finding it misjudged, for the user to run. Write
+  nothing.
+- Neither choice restores a finding, reopens the review, changes the status, or commits `REVIEW.md`. Say these
+  lines with section 4's end-of-task bullets, before the resume card where one prints.
 
 ## 3. Rules while running
 
@@ -332,7 +369,8 @@ that fits (case 3 or 4, which keep a drafted PR).
   `quorum-report-check`, starting the agent once more when it fails. In the chat, show a
   gate's content in full (the research options, the spec review, the plan, the summary before human review), and
   for everything else one line per stage: what ran and its result, for example
-  `▸ Review round 1: 1 IMPORTANT kept (Unescaped CSV fields) → builder`.
+  `▸ Review round 1: 1 IMPORTANT kept (Unescaped CSV fields) → builder`. A review round's line is followed by its
+  learned-rule rows (the review loop's step 2, sub-step 6).
 - **A message typed during a run is a note.** Once the task exists and `quorum-state --task <slug> get status` isn't
   `SPECCING`, a plain message the user types while the run works is a note, except for these:
   - An answer to an open question is not a note: an AskUserQuestion answer, or a plain-text reply that picks one of
