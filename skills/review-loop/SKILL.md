@@ -23,3 +23,4 @@ The steps use these values. A setting that still reads as `${user_config…}` wa
 - `<helper_model>`: ${user_config.helper_model} (default `ask`)
 - `<model_overrides>`: ${user_config.model_overrides} (default empty: no agent overrides its group)
 - `<final_checks>`: ${user_config.final_checks} (default `full`)
+- `<clear_gate>`: ${user_config.clear_gate} (default `30`)

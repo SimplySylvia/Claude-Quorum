@@ -99,9 +99,9 @@ sees the conversation that produced the code. The [Agents](reference.md#agents) 
   </picture>
 </p>
 
-**How a task ends.** A finished MEDIUM or HIGH task waits for your review. `/quorum:run` then asks one question, the
+**How a task ends.** A finished MEDIUM or HIGH task waits for your review. `/quorum:run` then asks the
 end gate: merge the task into the local default branch, draft a PR, or stop. It is always asked, and `--yes` never
-picks the merge. A merge passes `quorum-branch merge`'s checks and `verify-completion.sh` on the default branch before
+picks the merge. When a review cited a learned rule, the end gate also shows it and asks whether it was wrong here; see [Learning from mistakes](learning-from-mistakes.md). A merge passes `quorum-branch merge`'s checks and `verify-completion.sh` on the default branch before
 the task is `MERGED`; a drafted PR is yours to push and merge, and `quorum-state sweep` marks it `MERGED` once it
 lands. Quorum never pushes. See [the local merge](reference.md#local-merge).
 

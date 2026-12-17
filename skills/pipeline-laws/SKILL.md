@@ -43,6 +43,11 @@ through these stages in order when the user starts it.
 At `READY` or `AWAITING-HUMAN`, optionally `/quorum:retro` (every improvement this task points to) or
 `/quorum:codify-lesson` (one lesson).
 
+**A `/clear` offer.** A stage may end its turn with an offer to `/clear`: after the research approach is saved,
+between review rounds, and before the PR draft. It does this only once the context holds `clear_gate` requests (default
+30; `0` turns it off), and never with `--yes`. The offer is not a question, and it changes no status. The resume
+command it names continues the task. Its format is in `clear-offer.md`.
+
 A task can build in its own git worktree (`/quorum:build --worktree`, `/quorum:run --worktree`, or the `worktrees`
 setting): its branch is checked out at `.claude/worktrees/<slug>` (`quorum-state get worktree`), and the stages after
 the build work there. The main working tree stays free for specs, plans, and other tasks. The task's folder moves

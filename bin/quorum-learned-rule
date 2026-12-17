@@ -10,6 +10,17 @@
 #                                         that quotes it as `learned rule: "<its first words>"` ("never" if none).
 #                                         A rule is stale when it's older than N days (default 90) and no review
 #                                         cited it in that time
+#   quorum-learned-rule cited <slug> [--round N] [--disputes]
+#                                         one line per learned rule that task <slug>'s review rounds cited, as
+#                                         ROUND<TAB>KEEP|DROP<TAB>RULE<TAB>FINDING, from each round's votes.md then
+#                                         disputes.md under .tasks/<slug>/review/. --round N reads round N only;
+#                                         --disputes leaves out what the same round's votes.md already gave.
+#                                         Prints nothing (exit 0) when no rule was cited, and no header row.
+#                                         It reads the verifier-voter's layout: a finding header line
+#                                         `[IMPORTANT] file:line — ...` with `learned rule: "<first words>"` under it
+#                                         is a KEEP. A `## Dropped` heading, then `DROP [TAG] file:line — ... learned
+#                                         rule: "<first words>"` lines, makes it a DROP. A quote under `## Dropped`
+#                                         with no `DROP ` line above it, or before any finding header, is not read
 #   quorum-learned-rule pattern add GLOB REGEX "MESSAGE" [SRC]
 #                                         record a pattern rule in .claude/quorum.json: while a task builds or is in
 #                                         review, hooks/protect-checks.sh blocks an Edit or Write that puts text
@@ -20,6 +31,11 @@
 # The rule must be one line. Only section 6 is touched; everything else in REVIEW.md is kept byte for byte. The
 # files are the main working tree's. Bash 3.2 compatible.
 set -euo pipefail
+
+# help: the header comment above, as the usage text.
+case "${1:-}" in
+  -h|--help|help) awk 'NR > 1 { if (/^#/) { sub(/^# ?/, ""); print } else exit }' "$0"; exit 0 ;;
+esac
 
 die() { echo "quorum-learned-rule: $*" >&2; exit 1; }
 case $0 in */*) HERE=$(cd "${0%/*}" && pwd) ;; *) HERE=$(pwd) ;; esac  # dirname "$0", without a dirname process
@@ -62,6 +78,8 @@ rules() {
   awk '/^## 6\. Learned Rules/ { in6 = 1; next } in6 && /^## / { exit } in6 && /^- / { sub(/^- /, ""); print }' "$FILE"
 }
 norm() { printf '%s' "$1" | sed -E 's/ \([^)]*\)$//' | tr '[:upper:]' '[:lower:]' | tr -s ' '; }
+# cite_match QUOTE KEY: does the normalized quote QUOTE cite the normalized rule KEY? audit and cited both use it.
+cite_match() { [ "${#1}" -ge 10 ] || return 1; case $2 in "$1"*) return 0 ;; esac; return 1; }
 
 case "${1:-}" in
   list) rules ;;
@@ -117,7 +135,11 @@ case "${1:-}" in
       [ -n "$r" ] || continue
       added=$(printf '%s' "$r" | sed -nE 's/.*\(.*([0-9]{4}-[0-9]{2}-[0-9]{2})\)$/\1/p')
       key=$(norm "$r")
-      last=$(printf '%s\n' "$cites" | awk -F '\t' -v key="$key" 'length($2) >= 10 && index(key, $2) == 1 && $1 > m { m = $1 } END { if (m) print m }')
+      last=""
+      while IFS=$'\t' read -r t q; do
+        if [ -z "$t" ] || ! cite_match "$q" "$key"; then continue; fi
+        if [ -z "$last" ] || [ "$t" -gt "$last" ]; then last=$t; fi
+      done <<< "$cites"
       cited=never; [ -z "$last" ] || cited=$(date -r "$last" +%Y-%m-%d 2>/dev/null || date -d "@$last" +%Y-%m-%d)
       old=0
       if [ -n "$added" ] && a=$(epoch_of "$added") && [ -n "$a" ] && [ $(( (now - a) / 86400 )) -gt "$days" ]; then old=1; fi
@@ -125,5 +147,60 @@ case "${1:-}" in
       verdict=kept; [ "$old" = 1 ] && [ "$recent" = 0 ] && verdict=stale
       printf '%s\t%s\t%s\t%s\n' "$r" "${added:-unknown}" "$cited" "$verdict"
     done < <(rules) ;;
-  *) die "usage: quorum-learned-rule list | add \"RULE\" [SOURCE] | remove \"RULE\" | audit [--days N] | pattern ..." ;;
+  cited)
+    shift
+    slug=""; round=""; disp=0
+    while [ $# -gt 0 ]; do
+      case $1 in
+        --round) printf '%s' "${2:-}" | grep -Eq '^[0-9]+$' || die "--round needs a whole number"; round=$2; shift 2 ;;
+        --disputes) disp=1; shift ;;
+        -h|--help) "$0" --help; exit 0 ;;
+        -*) die "usage: quorum-learned-rule cited <slug> [--round N] [--disputes]" ;;
+        *) [ -z "$slug" ] || die "usage: quorum-learned-rule cited <slug> [--round N] [--disputes]"; slug=$1; shift ;;
+      esac
+    done
+    [ -n "$slug" ] || die "usage: quorum-learned-rule cited <slug> [--round N] [--disputes]"
+    printf '%s' "$slug" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._-]*$' || die "not a task slug: $slug"
+    [ -d "$ROOT/.tasks/$slug" ] || die "no task folder: .tasks/$slug"
+    R=(); K=(); n=0
+    while IFS= read -r r; do R[n]=$r; K[n]=$(norm "$r"); n=$((n + 1)); done < <(rules)
+    [ "$n" -gt 0 ] || exit 0
+    out=""
+    for num in $(for d in "$ROOT/.tasks/$slug/review"/round-*/; do
+        [ -d "$d" ] || continue
+        d=${d%/}; d=${d##*round-}
+        case $d in ''|*[!0-9]*) continue ;; esac
+        printf '%s\n' "$d"
+      done | sort -n); do
+      [ -z "$round" ] || [ "$((10#$num))" -eq "$((10#$round))" ] || continue
+      src=0
+      for name in votes.md disputes.md; do
+        f="$ROOT/.tasks/$slug/review/round-$num/$name"
+        if [ -f "$f" ]; then
+          while IFS=$'\t' read -r kind finding quote; do
+            q=$(norm "$quote")
+            i=0
+            while [ "$i" -lt "$n" ]; do
+              if cite_match "$q" "${K[$i]}"; then
+                out="$out$((10#$num))"$'\t'"$src"$'\t'"$kind"$'\t'"${R[$i]}"$'\t'"$finding"$'\n'
+              fi
+              i=$((i + 1))
+            done
+          done < <(awk '
+            { sub(/\r$/, "") }
+            /^## Dropped[ \t]*$/ { dropped = 1; f = ""; next }
+            !dropped && /^\[(IMPORTANT|NIT|PRE-EXISTING)\] / { f = loc($0) }
+            dropped && /^DROP / { f = loc(substr($0, 6)) }
+            { s = $0; while (f != "" && match(s, /learned rule: "[^"]*"/)) {
+                print (dropped ? "DROP" : "KEEP") "\t" f "\t" substr(s, RSTART + 15, RLENGTH - 16); s = substr(s, RSTART + RLENGTH) } }
+            function loc(x,  i) { i = index(x, " — "); return i ? substr(x, 1, i - 1) : x }' "$f")
+        fi
+        src=1
+      done
+    done
+    [ -z "$out" ] || printf '%s' "$out" | awk -F'\t' -v disp="$disp" '
+      { k = $1 "\t" substr($0, length($1) + length($2) + 3) }
+      $2 == 0 { v[k] = 1 }
+      !(k in seen) && (!disp || ($2 == 1 && !(k in v))) { seen[k] = 1; print k }' ;;
+  *) die "usage: quorum-learned-rule list | add \"RULE\" [SOURCE] | remove \"RULE\" | audit [--days N] | cited <slug> [--round N] [--disputes] | pattern ... (--help lists the output columns)" ;;
 esac
