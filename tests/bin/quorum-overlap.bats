@@ -1399,6 +1399,17 @@ paths_listed() { printf '%s\n' "$output" | grep -c '^  - ' || true; }
   [ "$(paths_listed)" -eq 11 ]
 }
 
+@test "card: conflicts over ten" {
+  many_files 12 n01.txt n02.txt n03.txt n04.txt n05.txt n06.txt n07.txt n08.txt n09.txt n10.txt n11.txt n12.txt
+  ov --task mine branch --card
+  [ "$status" -eq 0 ]
+  out_has '- **other** (`feat/other`): 12 shared, 12 would conflict'
+  out_has "  - \`n10.txt\` $DASH would conflict"
+  out_lacks 'n11.txt'
+  out_has "  - $ELL and 2 more in \`.tasks/mine/overlap.tsv\`"
+  [ "$(paths_listed)" -eq 11 ]
+}
+
 @test "card: exactly ten" {
   many_files 10 n10.txt
   ov --task mine branch --card
@@ -1416,17 +1427,18 @@ paths_listed() { printf '%s\n' "$output" | grep -c '^  - ' || true; }
   wt="$BATS_TEST_TMPDIR/wt"
   if ! git worktree add -q -b 'wip`x' "$wt" main; then echo "git worktree add -b wip\`x failed"; return 1; fi
   "$BIN/quorum-state" --task other set worktree "$(git_root "$wt")"
-  for name in "$(printf '\303\251.txt')" 'a`b' '`x' 'x`'; do
+  for name in "$(printf '\303\251.txt')" 'a`b' 'a`b``c' '`x' 'x`'; do
     odd_edit feat/mine "$name" same || odd_failed
     odd_edit 'wip`x' "$name" same || odd_failed
   done
   ov --task mine branch --card
   [ "$status" -eq 0 ]
-  # Byte order: `x, a`b, x`, then the non-ASCII name.
+  # Byte order: `x, a`b, a`b``c, x`, then the non-ASCII name.
   out_is "**Overlap $DOT mine**" \
-    '- **other** (``wip`x``): 4 shared, 0 would conflict' \
+    '- **other** (``wip`x``): 5 shared, 0 would conflict' \
     '  - `` `x ``' \
     '  - ``a`b``' \
+    '  - ```a`b``c```' \
     '  - `` x` ``' \
     "  - \`$(printf '\303\251').txt\`" \
     '' \
