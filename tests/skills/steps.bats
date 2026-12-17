@@ -1369,3 +1369,10 @@ ROWS
 @test "steps: clear-offer the shared offer file the boundaries name exists" {
   [ -f "$REPO_ROOT/skills/pipeline-laws/clear-offer.md" ]
 }
+
+@test "steps: clear-offer spec-and-eval step 4 checks the gate and marks the run before its offer" {
+  s=$(section skills/spec-and-eval/steps.md '## 4. Research the approach')
+  for want in 'quorum-session requests --check' '<clear_gate>' 'quorum-run slug' 'quorum-run offered' 'skills/pipeline-laws/clear-offer.md'; do
+    holds "$s" "$want" || { echo "step 4 lacks: $want" >&2; false; }
+  done
+}
