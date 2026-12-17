@@ -400,8 +400,8 @@ The status alone means the run stops there, and the run's-end message follows.
   and remove, and its open findings, a zero part left out. In a narrow pane it drops `· K open`, then the whole rollup.
   A tree with no recorded list keeps `N files`, and so does a folder whose rollup is all zero.
 - **A file's diff** (terminal only): press a file that has line counts, once the list records a base, to open its
-  diff under its findings; press again to close it. One diff is open at a time: opening another file's diff closes it, and so
-  does a filter that hides its file. It draws whole hunks to 20 lines; after any cut, **Show all** draws it to 400,
+  diff under its findings; press again to close it and fold the row, which hides its findings too. One diff is open at
+  a time: opening another file's diff closes it, and so does a filter that hides its file. It draws whole hunks to 20 lines; after any cut, **Show all** draws it to 400,
   then puts the focus back on the file's row. Each line is cut at 120 characters with `…`, and the pane's edge ends
   each row, with no wrap. The tree scrolls under the keys line, and a row under it counts the rows below the view.
   One diff runs at a time, for 10 s at most; the last 20 diffs shown stay cached. The lines

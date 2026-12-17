@@ -107,6 +107,11 @@ test('cleanDiff reads hunk bodies by their counts and drops every other line', (
       out: `@@ -0,0 +1 @@\n+${'\u0007'.repeat(361)}${'a'.repeat(119)}${'b'.repeat(500)}\n`,
       want: { hunks: [{ header: '@@ -0,0 +1 @@', lines: [`+${'a'.repeat(118)}…`] }], isBinary: false },
     },
+    {
+      name: 'format characters (Unicode Cf) go with the controls, and take no column before a tab',
+      out: '@@ -0,0 +1,2 @@\u200e\n+a\u200cb\u200fc\u202ad\u202ee\u2060f\u206fg\ufeffh\u00adi\n+\u200b\tx\n',
+      want: { hunks: [{ header: '@@ -0,0 +1,2 @@', lines: ['+abcdefghi', `+${' '.repeat(8)}x`] }], isBinary: false },
+    },
     { name: 'empty output', out: '', want: { hunks: [], isBinary: false } },
   ]
   for (const row of rows) expect({ name: row.name, got: cleanDiff(row.out) }).toEqual({ name: row.name, got: row.want })
@@ -117,6 +122,7 @@ test('a failed diff run reads its first stderr line or its exit code', () => {
   expect(failedText('', 2)).toBe('diff failed: exit 2')
   expect(failedText(' \n\t\n', 2)).toBe('diff failed: exit 2')
   expect(failedText('\u001b[31merror\u001b[0m: no\u0007 such path\n', 1)).toBe('diff failed: [31merror[0m: no such path')
+  expect(failedText('\ufefffatal: \u202ebad\n', 128)).toBe('diff failed: fatal: bad')
   expect(rejectedText(10_000)).toBe('diff timed out after 10 s')
   expect(rejectedText(25_000)).toBe('diff timed out after 10 s')
   expect(rejectedText(9_999)).toBe('diff failed: git could not start')

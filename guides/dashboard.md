@@ -346,8 +346,9 @@ as `No file has findings`, with `press a to show all` under it.
 
 ### A file's diff
 
-In the terminal, press a changed file to open its diff under its findings, and press it again to close it. The diff
-is git's, against the task's base, drawn with Claude Code's diff colours. git runs for one file at a time.
+In the terminal, press a changed file to open its diff under its findings, and press it again to close it. The
+second press also folds the file's row, so its finding rows close with the diff. The diff is git's, against the
+task's base, drawn with Claude Code's diff colours. git runs for one file at a time.
 One diff is open at a time: opening another file's diff closes the one that was open, and a filter that hides the
 open file closes its diff.
 A press shows whole hunks up to 20 lines. When anything is cut, a **Show all** button follows, which draws the diff to

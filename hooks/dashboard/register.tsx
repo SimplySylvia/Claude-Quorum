@@ -28,7 +28,7 @@ import {
   sessionsNote, railMarks, railOf, currentStage, FAILING_NEXT, causeOf, escalatedToast, stopHookNote,
 } from './task'
 import type { RailFiles } from './task'
-import { SHOW_EMPTY, SHOW_FILTERS, awaitingFrom, awaitingOf, cellWidth, changeHeader, cutAround, cutEnd, confidenceRow, footprint, glue, iconsOn, isBigTree, isEditShown, markText, markWords, roundKept, runEnds, showDefault, showLines, showOf, slashes, stepFindings, stepRows, trackFindings, treeHeader, treeRows, wrap } from './tree'
+import { QUIET, SHOW_EMPTY, SHOW_FILTERS, awaitingFrom, awaitingOf, cellWidth, changeHeader, cutAround, cutEnd, confidenceRow, footprint, glue, iconsOn, isBigTree, isEditShown, markText, markWords, roundKept, runEnds, showDefault, showLines, showOf, slashes, stepFindings, stepRows, trackFindings, treeHeader, treeRows, wrap } from './tree'
 import type { StepLine, TreeChange, TreeEdit, TreePart, TreeRow } from './tree'
 import { ALL_LINES, CACHE_MAX, DIFF_TIMEOUT_MS, FIRST_LINES, GIT_ENV, REFRESH_MAX_MS, cleanDiff, cutDiff, diffArgv, failedText, ignoreArgv, pathsOk, rejectedText, untrackedArgv } from './diff'
 import type { CleanDiff } from './diff'
@@ -2671,7 +2671,7 @@ export const register: Register = (on, options) => {
       const diffBlock = (row: TreeRow) => {
         const pad = ' '.repeat(Math.min(row.indent, width))
         const line = (key: string, text: string, isDim: boolean) => (
-          <Box key={key}><Text dimColor={isDim}>{pad}{cutEnd(text, width - pad.length)}</Text></Box>
+          <Box key={key}><Text color={isDim ? QUIET : undefined}>{pad}{cutEnd(text, width - pad.length)}</Text></Box>
         )
         if (!isDiffRow(row)) return row.isOpen ? [line(`${row.key}:no-diff`, 'no diff yet', true)] : []
         const k = keyOf(row)
@@ -2724,15 +2724,15 @@ export const register: Register = (on, options) => {
       const result = filter === 'all' || !isEmpty ? `${plural(rows.filter(r => r.kind === 'file').length, 'file')} shown` : SHOW_EMPTY[filter].replace(/^N/, 'n')
       const filterLine = show ? showLines(filter, width).map((items, i) => (
         <Box key={`${id}:show-${i}`} flexDirection="row">
-          <Text dimColor>{i === 0 ? 'show ' : '     '}</Text>
+          <Text color={QUIET}>{i === 0 ? 'show ' : '     '}</Text>
           {items.flatMap((item, j) => {
             const f = SHOW_FILTERS.find(x => x.filter === item.filter)
             const isCurrent = item.filter === filter
             const label = `show ${f?.word ?? item.filter}: ${f?.what ?? ''}${isCurrent ? `, current, ${result}` : ''}`
             return [
               ...(j > 0 ? [<Text key={`${id}:show-${i}-gap-${j}`}>  </Text>] : []),
-              <Button key={`files-show:${item.filter}`} plain hotkey={item.hotkey} dimColor={!isCurrent} label={label} onPress={() => void closeHidden(item.filter).catch(() => undefined).then(() => show.onShow(item.filter))}>
-                <Text>{item.text}</Text>
+              <Button key={`files-show:${item.filter}`} plain hotkey={item.hotkey} label={label} onPress={() => void closeHidden(item.filter).catch(() => undefined).then(() => show.onShow(item.filter))}>
+                <Text color={isCurrent ? undefined : QUIET}>{item.text}</Text>
               </Button>,
             ]
           })}
@@ -2748,7 +2748,7 @@ export const register: Register = (on, options) => {
           {filterLine}
           {isEmpty ? [
             ...wrapWhole(SHOW_EMPTY[filter], width, width).map((l, i) => <Box key={`${id}:show-empty-${i}`}><Text>{l}</Text></Box>),
-            ...wrapWhole('press a to show all', width, width).map((l, i) => <Box key={`${id}:show-hint-${i}`}><Text dimColor>{l}</Text></Box>),
+            ...wrapWhole('press a to show all', width, width).map((l, i) => <Box key={`${id}:show-hint-${i}`}><Text color={QUIET}>{l}</Text></Box>),
           ] : null}
           {rows.flatMap((row, i) => {
             // A finding dropped on dispute is drawn dim throughout.

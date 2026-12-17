@@ -4367,8 +4367,8 @@ test('a Files tab folder row rolls up its lines and open findings', { timeoutMs:
   expect(part(rowOf(all, 'docs/'), '1 file')?.dim).toBe(true)
   expect(part(rowOf(all, 'src/report/'), '+127')?.color).toBe('success')
   expect(part(rowOf(all, 'src/report/'), '−3')?.color).toBe('error')
-  expect(part(rowOf(all, 'src/report/'), '(')?.dim).toBe(true)
-  expect(part(rowOf(all, 'src/report/'), ' · 1 open')?.dim).toBe(true)
+  expect(part(rowOf(all, 'src/report/'), '(')?.color).toBe('inactive')
+  expect(part(rowOf(all, 'src/report/'), ' · 1 open')?.color).toBe('inactive')
   expect(rowOf(all, 'src/report/').label).toBe('src/report/ folder, 2 files, 127 lines added, 3 removed, 1 open finding, 1 important, 1 fixed, open')
   expect(rowOf(all, 'src/').label).toBe('src/ folder, 5 files, 133 lines added, 4 removed, 2 open findings, 1 important, 1 fixed, 1 nit, open')
   expect(rowOf(all, 'tests/').label).toBe('tests/ folder, 1 file, 73 lines added, open')
@@ -4472,10 +4472,10 @@ test('the Files tab draws a show filter line with hotkeys a f h u n', async ($, 
     'show all: every file', 'show findings: files with a finding that is not dropped', 'show changed: files with changed lines',
     'show unplanned: files no plan step names', 'show not yet: files not changed yet',
   ])
-  // One in brackets, the current one, which its label says; the others dim.
+  // One in brackets, the current one, which its label says; the others in the quiet grey.
   expect(buttons.map(b => b.text)).toEqual(['all', '[findings]', 'changed', 'unplanned', 'not yet'])
   expect(buttons.filter(b => String(b.props.label).includes(', current')).map(b => b.key)).toEqual(['files-show:findings'])
-  expect(buttons.map(b => b.props.dimColor)).toEqual([true, false, true, true, true])
+  expect(buttons.map(b => (b.children[0] as Part | undefined)?.props?.color)).toEqual(['inactive', undefined, 'inactive', 'inactive', 'inactive'])
   // The line starts `show `, under the tree's key.
   const lines = (await pane.findAll({ type: 'Box' })).filter(b => /^export-csv:show-\d+$/.test(b.key ?? ''))
   expect(lines[0]?.text.startsWith('show all  [findings]')).toBe(true)
@@ -4848,11 +4848,12 @@ async function diffOf($: Engine, path: string, at: FilesAt = filesOf(ON_TERMINAL
     showAll: (await p.find({ type: 'Button', key: `${key}:show-all` }))?.props.label,
   }), at as ReturnType<typeof filesOf<typeof ON_TERMINAL>>)
 }
-// Whether a file's diff status line draws dim in the terminal Files pane (at 50 body columns, unless given).
+// Whether a file's diff status line draws in the quiet grey in the terminal Files pane (at 50 body columns, unless
+// given).
 async function statusDim($: Engine, path: string, at: FilesAt = filesOf(ON_TERMINAL)) {
   return look($, async p => {
     const line = await p.find({ type: 'Box', key: `${TREE}${path}:diff-status` })
-    return (line?.children[0] as Part | undefined)?.props?.dimColor
+    return (line?.children[0] as Part | undefined)?.props?.color === 'inactive'
   }, at as ReturnType<typeof filesOf<typeof ON_TERMINAL>>)
 }
 const DIFF_ARGV = ['git', 'diff', '--no-ext-diff', '--no-textconv', '--no-color']
@@ -5215,7 +5216,7 @@ test('each drawn diff line is cut at 120 characters and Code ends rows at the pa
     const after = await look($, async p => {
       const keys = (await p.findAll({ type: 'Box' })).map(b => b.key ?? '')
       const note = await p.find({ type: 'Box', key: `${TREE}${path}:diff-long` })
-      return { isAfter: keys.indexOf(`${TREE}${path}:diff-long`) > keys.indexOf(`${TREE}${path}:diff`), dim: (note?.children[0] as Part | undefined)?.props?.dimColor }
+      return { isAfter: keys.indexOf(`${TREE}${path}:diff-long`) > keys.indexOf(`${TREE}${path}:diff`), dim: (note?.children[0] as Part | undefined)?.props?.color === 'inactive' }
     }, filesOf(ON_TERMINAL))
     expect({ path, ...after }).toEqual({ path, isAfter: true, dim: true })
   }

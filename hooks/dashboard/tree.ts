@@ -537,10 +537,15 @@ type Entry = {
 type Rollup = { added: number; removed: number; open: number }
 
 // A folder's rollup, `(+N −M · K open)`, a zero part left out; `· K open` only `withOpen`. None ([]) when all are zero.
+// The colour of the Files tab's quieter text (a rollup, the filter line, a diff's status line): the theme's `inactive`
+// grey for secondary text, not `dimColor`'s faint text, which measured 1.92:1 on a dark background (WCAG 1.4.3 asks
+// 4.5:1).
+export const QUIET = 'inactive'
+
 const rollupParts = (r: Rollup, withOpen: boolean): TreePart[] => {
   const shown = lineParts(r.added, r.removed)
-  const open = withOpen && r.open ? [{ text: `${shown.length ? ' · ' : ''}${r.open} open`, dim: true }] : []
-  return shown.length + open.length ? [{ text: '(', dim: true }, ...shown, ...open, { text: ')', dim: true }] : []
+  const open = withOpen && r.open ? [{ text: `${shown.length ? ' · ' : ''}${r.open} open`, color: QUIET }] : []
+  return shown.length + open.length ? [{ text: '(', color: QUIET }, ...shown, ...open, { text: ')', color: QUIET }] : []
 }
 
 // The rollup in words, for a folder's label, each part on its own and a zero one left out: `12 lines added`,

@@ -1,7 +1,7 @@
 // The Files tab diff's pure parts: the check a path from files.tsv passes before git sees it, git's argv forms for a
 // file's diff (`--` always before the first path), the reader that keeps only hunk bodies from git's output, each
-// line cleaned of tabs and control characters and cut to LINE_MAX characters, the cut at hunk edges, and the lines a
-// failed run reads. No `$` here, so tests can call it directly.
+// line cleaned of tabs, control characters and format characters and cut to LINE_MAX characters, the cut at hunk
+// edges, and the lines a failed run reads. No `$` here, so tests can call it directly.
 
 import type { ChangedFile } from '../../types'
 import { stripControls } from './plan-md.js'
@@ -20,6 +20,10 @@ export const GIT_ENV = { GIT_OPTIONAL_LOCKS: '0', GIT_LITERAL_PATHSPECS: '1' }
 const DIFF = ['git', 'diff', '--no-ext-diff', '--no-textconv', '--no-color']
 
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/
+// A format character (Unicode Cf: zero-width, bidi and joiner marks, U+FEFF, the soft hyphen, tags): the terminal
+// draws one as U+FFFD, so a diff line drops it as it drops a control character.
+const FORMAT = /\p{Cf}/u
+const FORMATS = /\p{Cf}/gu
 // The code points HFS+ ignores in a name (git's `core.protectHFS` list), so `.g‌it` can't name `.git` there.
 const HFS_IGNORED = /[‌-‏‪-‮⁪-⁯﻿]/
 
@@ -52,8 +56,8 @@ export function diffArgv(f: DiffRow, base: string): string[] | null {
 export const ignoreArgv = (path: string) => ['git', 'check-ignore', '-q', '--', path]
 export const untrackedArgv = (path: string) => [...DIFF, '--no-index', '--', '/dev/null', path]
 
-// Each tab to spaces up to the next multiple of 8 columns from the text's start; a control character takes no column,
-// since `stripControls` removes it next.
+// Each tab to spaces up to the next multiple of 8 columns from the text's start; a control or format character takes
+// no column, since `cleanLine` removes it next.
 function expandTabs(text: string): string {
   let out = ''
   let col = 0
@@ -64,7 +68,7 @@ function expandTabs(text: string): string {
       col += n
     } else {
       out += c
-      if (!CONTROL.test(c)) col += cellWidth(c)
+      if (!CONTROL.test(c) && !FORMAT.test(c)) col += cellWidth(c)
     }
   }
   return out
@@ -83,11 +87,11 @@ function cutChars(text: string, n: number): string {
 // A drawn diff line: its first LINE_MAX - 1 characters, never half a pair, then `…`, once it passes LINE_MAX.
 export const cutLine = (line: string) => (line.length > LINE_MAX ? `${cutChars(line, LINE_MAX - 1)}…` : line)
 
-const cleanLine = (raw: string) => stripControls(expandTabs(raw))
+const cleanLine = (raw: string) => stripControls(expandTabs(raw)).replace(FORMATS, '')
 
 // `head` then `rest` cleaned, cut to LINE_MAX. Only a part of `rest` is cleaned, growing until it passes the cut by 2
-// characters or is all of it: a tab's width and a control's removal hang on what comes before them, never after, so the
-// kept characters are the same, and a 4 MiB line costs no more than its cut.
+// characters or is all of it: a tab's width and a control's or format character's removal hang on what comes before
+// them, never after, so the kept characters are the same, and a 4 MiB line costs no more than its cut.
 function cleanCut(head: string, rest: string): string {
   for (let n = 4 * LINE_MAX; ; n *= 4) {
     const line = head + cleanLine(rest.slice(0, n))
