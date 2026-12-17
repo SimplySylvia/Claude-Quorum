@@ -1272,3 +1272,258 @@ usage_is() {
   err_is "$want run quorum-files record --task mine to write it"
   [ ! -e .tasks/mine/overlap.tsv ]
 }
+
+# The --card tests. The marks are written as bytes so this file stays ASCII.
+DOT=$(printf '\302\267'); DASH=$(printf '\342\200\224'); ELL=$(printf '\342\200\246')
+# card_last SLUG: the card's last line, for the task SLUG.
+card_last() {
+  printf '%s' "Compares other tasks' branches only, not uncommitted work in another session. Full list: \`.tasks/$1/overlap.tsv\`"
+}
+# two_files: this task changes line 1 of f.txt and g.txt; the other changes f.txt line 9 (a clean merge) and g.txt
+# line 1 (a conflict), so the conflict path comes after f.txt in the file and first in the card.
+two_files() {
+  task mine other || return 1
+  branch_edit feat/mine main f.txt 1 mine || return 1
+  branch_edit feat/mine main g.txt 1 mine || return 1
+  branch_edit feat/other main f.txt 9 other || return 1
+  branch_edit feat/other main g.txt 1 other || return 1
+}
+# many_files N CONFLICTING...: feat/mine and feat/other (made from main) both add n01.txt to nN.txt. The two sides
+# hold the same text, except for the files named after N, which hold different text and so conflict on a merge.
+many_files() {
+  local n=$1 i f c; shift
+  task mine other || return 1
+  git branch feat/mine main && git branch feat/other main || return 1
+  for i in $(seq 1 "$n"); do
+    f=$(printf 'n%02d.txt' "$i")
+    c=same; case " $* " in *" $f "*) c=diff ;; esac
+    odd_edit feat/mine "$f" "$c" || return 1
+    if [ "$c" = diff ]; then odd_edit feat/other "$f" other || return 1; else odd_edit feat/other "$f" "$c" || return 1; fi
+  done
+}
+# paths_listed: the number of stdout lines that are a nested path item.
+paths_listed() { printf '%s\n' "$output" | grep -c '^  - ' || true; }
+
+@test "card: same" {
+  two_files
+  task orphan
+  git checkout -q --orphan feat/orphan
+  git commit -qm orphan
+  git checkout -q main
+  ov --task mine branch
+  [ "$status" -eq 0 ]
+  want_rows=$(tail -n +2 .tasks/mine/overlap.tsv)
+  want_err=$stderr
+  [ -n "$want_err" ]
+  ov --task mine branch --card
+  [ "$status" -eq 0 ]
+  [ "$(tail -n +2 .tasks/mine/overlap.tsv)" = "$want_rows" ]
+  [ "$stderr" = "$want_err" ]
+  # The card's paths, without their code fences and marks, are the file's PATH column.
+  card_paths=$(printf '%s\n' "$output" | grep '^  - ' | sed -e "s/ $DASH would conflict\$//" -e 's/^  - `//' -e 's/`$//' | sort)
+  [ "$card_paths" = "$(printf '%s\n' "$want_rows" | cut -f3 | sort)" ]
+}
+
+@test "card: branch conflict" {
+  two_files
+  ov --task mine branch --card
+  [ "$status" -eq 0 ]
+  out_is "**Overlap $DOT mine**" \
+    '- **other** (`feat/other`): 2 shared, 1 would conflict' \
+    "  - \`g.txt\` $DASH would conflict" \
+    '  - `f.txt`' \
+    '' \
+    "$(card_last mine)"
+  if printf '%s\n' "$output" | grep -q '^[<|]'; then echo "a line starts with < or |"; return 1; fi
+  [ -z "$stderr" ]
+}
+
+@test "card: branch clean" {
+  task mine other
+  branch_edit feat/mine main f.txt 1 mine
+  branch_edit feat/other main f.txt 9 other
+  ov --task mine branch --card
+  [ "$status" -eq 0 ]
+  out_is "**Overlap $DOT mine**" \
+    '- **other** (`feat/other`): 1 shared, 0 would conflict' \
+    '  - `f.txt`' \
+    '' \
+    "$(card_last mine)"
+  out_lacks "$DASH"
+}
+
+@test "card: plan" {
+  task mine other
+  printf '# quorum-files 1 head=x base=- since=- recorded=1\nM\t-\t-\tf.txt\t-\t1\t-\n' > .tasks/mine/files.tsv
+  branch_edit feat/other main f.txt 1 other
+  ov --task mine plan --card
+  [ "$status" -eq 0 ]
+  out_is "**Overlap $DOT mine**" \
+    '- **other** (`feat/other`): 1 shared; conflicts are checked when the build ends' \
+    '  - `f.txt`' \
+    '' \
+    "$(card_last mine)"
+  out_lacks "would conflict"
+}
+
+@test "card: two tasks" {
+  task mine abe zed
+  branch_edit feat/mine main f.txt 1 mine
+  branch_edit feat/zed main f.txt 9 zed
+  branch_edit feat/abe main f.txt 9 abe
+  ov --card --task mine branch
+  [ "$status" -eq 0 ]
+  out_is "**Overlap $DOT mine**" \
+    '- **abe** (`feat/abe`): 1 shared, 0 would conflict' \
+    '  - `f.txt`' \
+    '- **zed** (`feat/zed`): 1 shared, 0 would conflict' \
+    '  - `f.txt`' \
+    '' \
+    "$(card_last mine)"
+}
+
+@test "card: more than ten" {
+  many_files 12 n11.txt n12.txt
+  ov --task mine branch --card
+  [ "$status" -eq 0 ]
+  out_is "**Overlap $DOT mine**" \
+    '- **other** (`feat/other`): 12 shared, 2 would conflict' \
+    "  - \`n11.txt\` $DASH would conflict" \
+    "  - \`n12.txt\` $DASH would conflict" \
+    '  - `n01.txt`' '  - `n02.txt`' '  - `n03.txt`' '  - `n04.txt`' '  - `n05.txt`' '  - `n06.txt`' \
+    '  - `n07.txt`' '  - `n08.txt`' \
+    "  - $ELL and 2 more in \`.tasks/mine/overlap.tsv\`" \
+    '' \
+    "$(card_last mine)"
+  # 10 paths and the "more" item.
+  [ "$(paths_listed)" -eq 11 ]
+}
+
+@test "card: exactly ten" {
+  many_files 10 n10.txt
+  ov --task mine branch --card
+  [ "$status" -eq 0 ]
+  [ "$(paths_listed)" -eq 10 ]
+  out_has '- **other** (`feat/other`): 10 shared, 1 would conflict'
+  out_has "  - \`n10.txt\` $DASH would conflict"
+  out_has '  - `n09.txt`'
+  out_lacks "more in"
+}
+
+@test "card: odd names" {
+  task mine other
+  git branch feat/mine main
+  wt="$BATS_TEST_TMPDIR/wt"
+  if ! git worktree add -q -b 'wip`x' "$wt" main; then echo "git worktree add -b wip\`x failed"; return 1; fi
+  "$BIN/quorum-state" --task other set worktree "$(git_root "$wt")"
+  for name in "$(printf '\303\251.txt')" 'a`b' '`x' 'x`'; do
+    odd_edit feat/mine "$name" same || odd_failed
+    odd_edit 'wip`x' "$name" same || odd_failed
+  done
+  ov --task mine branch --card
+  [ "$status" -eq 0 ]
+  # Byte order: `x, a`b, x`, then the non-ASCII name.
+  out_is "**Overlap $DOT mine**" \
+    '- **other** (``wip`x``): 4 shared, 0 would conflict' \
+    '  - `` `x ``' \
+    '  - ``a`b``' \
+    '  - `` x` ``' \
+    "  - \`$(printf '\303\251').txt\`" \
+    '' \
+    "$(card_last mine)"
+}
+
+@test "card: older git" {
+  task a b
+  branch_edit feat/a main f.txt 1 a
+  branch_edit feat/b main f.txt 1 b
+  shim="$BATS_TEST_TMPDIR/old-git"; old_git "$shim"
+  run --separate-stderr env PATH="$shim:$PATH" "$BIN/quorum-overlap" --task a branch --card
+  [ "$status" -eq 0 ]
+  out_is "**Overlap $DOT a**" \
+    '- **b** (`feat/b`): 1 shared, conflict not checked (git older than 2.38)' \
+    '  - `f.txt`' \
+    '' \
+    "$(card_last a)"
+  out_lacks "would conflict"
+}
+
+@test "card: no shared" {
+  task mine other
+  branch_edit feat/mine main f.txt 1 mine
+  branch_edit feat/other main g.txt 1 other
+  ov --task mine branch
+  [ "$status" -eq 0 ]
+  want_err=$stderr
+  [ -n "$want_err" ]
+  ov --task mine branch --card
+  [ "$status" -eq 0 ]
+  out_is "**Overlap $DOT mine:** no file is shared with another task's branch (only branches are compared, not uncommitted work in another session)."
+  [ "$stderr" = "$want_err" ]
+  header_alone mine
+}
+
+@test "card: cannot report" {
+  task mine other
+  branch_edit feat/other main f.txt 9 other
+  old="$BATS_TEST_TMPDIR/old.tsv"
+  printf '# quorum-overlap 1 mode=branch recorded=1\nother\tfeat/other\tf.txt\tclean\n' > "$old"
+  cp "$old" .tasks/mine/overlap.tsv
+  # No branch for this task yet.
+  ov --task mine branch --card
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  one_stderr_line
+  says "task mine has no branch yet"
+  cmp "$old" .tasks/mine/overlap.tsv
+  # No files.tsv.
+  ov --task mine plan --card
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  one_stderr_line
+  says "no files.tsv for task mine"
+  cmp "$old" .tasks/mine/overlap.tsv
+}
+
+@test "card: usage" {
+  ov --card conflict a b
+  [ "$status" -eq 2 ]
+  [ -z "$output" ]
+  usage_said "--card goes only with plan or branch"
+  ov --card --task x base main
+  [ "$status" -eq 2 ]
+  usage_said "--card goes only with plan or branch"
+  ov branch --card --card
+  [ "$status" -eq 2 ]
+  usage_said "--card given twice"
+  # After `conflict` every word is a ref.
+  ov conflict main --card
+  [ "$status" -eq 2 ]
+  one_stderr_line
+  says "quorum-overlap: not a commit: --card"
+}
+
+@test "card: without" {
+  two_files
+  ov --task mine branch
+  [ "$status" -eq 0 ]
+  out_is "overlap: other (feat/other) changes files this branch changes: 2 shared, 1 in conflict" "$LISTED"
+  out_lacks "**Overlap"
+}
+
+@test "explains: --card prints nothing on stdout when the card can't be built" {
+  two_files
+  # An awk that does its work and then fails, when it is given overlap.tsv: the card is drawn, and then the read fails.
+  real=$(command -v awk)
+  shim="$BATS_TEST_TMPDIR/bad-awk"; mkdir -p "$shim"
+  printf '#!/bin/sh\ncase "$*" in *overlap.tsv*) "%s" "$@"; exit 1 ;; esac\nexec "%s" "$@"\n' "$real" "$real" > "$shim/awk"
+  chmod +x "$shim/awk"
+  run --separate-stderr env PATH="$shim:$PATH" "$BIN/quorum-overlap" --task mine branch --card
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [ "$(rows mine)" -eq 3 ]
+  case "$(printf '%s\n' "$stderr" | tail -n 1)" in
+    "quorum-overlap: can't read .tasks/mine/overlap.tsv back"*) ;;
+    *) printf 'stderr was:\n%s\n' "$stderr"; return 1 ;;
+  esac
+}

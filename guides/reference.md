@@ -404,7 +404,8 @@ The lenses apply to a review of a diff, not to plan mode or map mode.
 The overlap report lists the files a task shares with the other unmerged tasks, and whether merging them would
 conflict, before a merge shows it.
 
-When Quorum shows it, and what it compares:
+When Quorum shows it, and what it compares. Each of the three stages shows it as one card (`quorum-overlap plan
+--card`, `quorum-overlap branch --card`, `quorum-overlap --task <slug> branch --card`):
 
 - **At plan approval** (`/quorum:plan`, before it shows you the plan): the files the plan's steps name, as
   `quorum-files record` wrote them to `files.tsv`, with each other unmerged task's changed files.
@@ -418,7 +419,8 @@ When Quorum shows it, and what it compares:
 The commands:
 
 - `quorum-overlap plan` and `quorum-overlap branch` print it, for the active task, or for another with
-  `--task <slug>`. The helper is on the Bash PATH of the Claude Code session while the plugin is enabled, not on the
+  `--task <slug>`. With `--card`, which may stand before or after `plan` or `branch` but not before `conflict` or
+  `base`, stdout is one Markdown card in place of the `overlap:` lines. The helper is on the Bash PATH of the Claude Code session while the plugin is enabled, not on the
   PATH of your own terminal: to run it by hand, ask Claude to run it.
 - `quorum-overlap --task <slug> base <ref>` compares the task's branch with `<ref>`, the commit the default branch is
   at. The PR draft runs it for the base check.
@@ -465,6 +467,21 @@ What it prints:
   overlap: the files are listed in .tasks/<slug>/overlap.tsv
   ```
 
+- With `--card`, one card per call, drawn from the `overlap.tsv` that call wrote (at most 10 files per task, the
+  ones in conflict first; no merge order), for example:
+
+  ```text
+  **Overlap · mine**
+  - **other** (`feat/other`): 2 shared, 1 would conflict
+    - `g.txt` — would conflict
+    - `f.txt`
+
+  Compares other tasks' branches only, not uncommitted work in another session. Full list: `.tasks/mine/overlap.tsv`
+  ```
+
+  With no shared file it is one line: `**Overlap · mine:** no file is shared with another task's branch (only branches
+  are compared, not uncommitted work in another session).`
+
 - On a git older than 2.38 the branch line ends `2 shared, conflict check skipped (git <version> is older than
   2.38)`.
 
@@ -479,7 +496,7 @@ What it changes:
 - In `plan` and `branch`, nothing about the stage: the report warns, and never blocks, asks anything or changes a
   task's status. When it cannot run (for example with no `files.tsv`, or no branch yet), or cannot compare one
   other task, it says why in one line on stderr, which the stage does not show. So a stage that says nothing about
-  overlap found no shared file, or could not run the report.
+  overlap could not run the report: with no shared file, `--card` prints its one line.
 - The conflict check tries the merge inside git's object store, so git keeps some unreachable objects there, which
   `git gc` prunes. No branch, index or working tree changes, and the only file written in the working tree or the
   task's folder is `overlap.tsv` (through a temporary file moved into place).
