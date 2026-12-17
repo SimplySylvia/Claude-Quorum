@@ -452,3 +452,13 @@ EOT
   [ "$status" -eq 0 ]
   [ "$output" = "$(want 1 KEEP "Dates are ISO 8601 in every output. (a, 2026-10-01)" "[IMPORTANT] a.py:3" 1 KEEP "Dates are ISO 8601 in every log line. (b, 2026-10-02)" "[IMPORTANT] a.py:3")" ]
 }
+
+@test "--help prints the cited columns and the votes.md layout it reads, and exits 0" {
+  run "$BIN/quorum-learned-rule" --help
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"ROUND<TAB>KEEP|DROP<TAB>RULE<TAB>FINDING"* ]]
+  [[ "$output" == *'`## Dropped` heading'* ]]
+  run "$BIN/quorum-learned-rule" cited --help
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"ROUND<TAB>KEEP|DROP"* ]]
+}

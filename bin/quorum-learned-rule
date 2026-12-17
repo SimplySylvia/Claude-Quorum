@@ -14,7 +14,13 @@
 #                                         one line per learned rule that task <slug>'s review rounds cited, as
 #                                         ROUND<TAB>KEEP|DROP<TAB>RULE<TAB>FINDING, from each round's votes.md then
 #                                         disputes.md under .tasks/<slug>/review/. --round N reads round N only;
-#                                         --disputes leaves out what the same round's votes.md already gave
+#                                         --disputes leaves out what the same round's votes.md already gave.
+#                                         Prints nothing (exit 0) when no rule was cited, and no header row.
+#                                         It reads the verifier-voter's layout: a finding header line
+#                                         `[IMPORTANT] file:line — ...` with `learned rule: "<first words>"` under it
+#                                         is a KEEP. A `## Dropped` heading, then `DROP [TAG] file:line — ... learned
+#                                         rule: "<first words>"` lines, makes it a DROP. A quote under `## Dropped`
+#                                         with no `DROP ` line above it, or before any finding header, is not read
 #   quorum-learned-rule pattern add GLOB REGEX "MESSAGE" [SRC]
 #                                         record a pattern rule in .claude/quorum.json: while a task builds or is in
 #                                         review, hooks/protect-checks.sh blocks an Edit or Write that puts text
@@ -25,6 +31,11 @@
 # The rule must be one line. Only section 6 is touched; everything else in REVIEW.md is kept byte for byte. The
 # files are the main working tree's. Bash 3.2 compatible.
 set -euo pipefail
+
+# help: the header comment above, as the usage text.
+case "${1:-}" in
+  -h|--help|help) awk 'NR > 1 { if (/^#/) { sub(/^# ?/, ""); print } else exit }' "$0"; exit 0 ;;
+esac
 
 die() { echo "quorum-learned-rule: $*" >&2; exit 1; }
 case $0 in */*) HERE=$(cd "${0%/*}" && pwd) ;; *) HERE=$(pwd) ;; esac  # dirname "$0", without a dirname process
@@ -143,6 +154,7 @@ case "${1:-}" in
       case $1 in
         --round) printf '%s' "${2:-}" | grep -Eq '^[0-9]+$' || die "--round needs a whole number"; round=$2; shift 2 ;;
         --disputes) disp=1; shift ;;
+        -h|--help) "$0" --help; exit 0 ;;
         -*) die "usage: quorum-learned-rule cited <slug> [--round N] [--disputes]" ;;
         *) [ -z "$slug" ] || die "usage: quorum-learned-rule cited <slug> [--round N] [--disputes]"; slug=$1; shift ;;
       esac
@@ -190,5 +202,5 @@ case "${1:-}" in
       { k = $1 "\t" substr($0, length($1) + length($2) + 3) }
       $2 == 0 { v[k] = 1 }
       !(k in seen) && (!disp || ($2 == 1 && !(k in v))) { seen[k] = 1; print k }' ;;
-  *) die "usage: quorum-learned-rule list | add \"RULE\" [SOURCE] | remove \"RULE\" | audit [--days N] | cited <slug> [--round N] [--disputes] | pattern ..." ;;
+  *) die "usage: quorum-learned-rule list | add \"RULE\" [SOURCE] | remove \"RULE\" | audit [--days N] | cited <slug> [--round N] [--disputes] | pattern ... (--help lists the output columns)" ;;
 esac
