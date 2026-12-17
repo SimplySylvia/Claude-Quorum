@@ -102,8 +102,10 @@ let held: { name: string; args: string; job: Job } | null = null
 // before it is not a live clear.
 const clearedSeen = new Set<string>()
 let clearedLoad: number | null = null
-// The record path of the session id last checked, found once per id and per session start (the root and the git pointer
-// don't change between two starts): a check then costs the id and one read of the record.
+// The record path of the session id last checked, kept until another id is checked or a session starts; a check that
+// throws keeps nothing. Safe because the main tree a session's root resolves to doesn't change between two session
+// starts (the root may move into a worktree of the same repo, whose `commondir` leads to the same main tree), so a
+// check then costs one read of the record.
 let clearedAt: { id: string; path: string } | null = null
 // How long a PR lookup stands before the next refresh asks GitHub again.
 const PR_TTL_MS = 2 * 60 * 1000
@@ -839,11 +841,13 @@ const nextFor = (t: Snapshot, known: PullRequest | null) => (isPrStage(t.status)
 const seconds = (a: QuorumAgent, now: number) => secs((a.endedAt ?? now) - a.startedAt)
 
 // Place the cleared divider once, for this session's record, when an app surface is attached. Never awaited by a hook:
-// it logs what it can't do and throws nothing. It reads only this session's own record, never the folder.
+// it logs what it can't do and throws nothing. It reads only this session's own record, never the folder; an id
+// that isn't a plain id reads nothing.
 async function checkCleared($: EngineInterface): Promise<void> {
   try {
     if (clearedLoad === null) return
     const id = await $.session.id().catch(() => '')
+    if (!isSessionId(id)) return
     if (clearedAt === null || clearedAt.id !== id) {
       const { tasksRoot } = await gitPaths($, await $.session.root())
       const found = clearedPath(tasksRoot, id)
