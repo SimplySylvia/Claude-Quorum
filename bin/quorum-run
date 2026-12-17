@@ -6,6 +6,8 @@
 #   quorum-run escalated SESSION
 #                               add the line `escalated` to SESSION's marker, if it has one: the run stopped on an
 #                               escalated task, and the run guard lets the session work by hand
+#   quorum-run asked SESSION    add the line `leftovers-asked` to SESSION's marker, once, if it has one: the leftovers
+#                               question was asked, so a no holds for the rest of the run
 #   quorum-run slug SESSION SLUG
 #                               write or replace the marker's `slug SLUG` line (SLUG matches ^[a-z0-9][a-z0-9.-]*$)
 #   quorum-run stage SESSION    add one to the marker's `stages N` line, or write `stages 1`
@@ -22,10 +24,11 @@
 #   1  the start time, YYYY-MM-DD HH:MM
 #   then, each only when its flag was given and in this order: `until STAGE`, `yes`, `research`, `no-research`,
 #   `deep-research LEVEL`, `models`
-#   then any of `slug SLUG` (quorum-run slug), `stages N` (quorum-run stage), `adopted` and `carried`, in the order
-#   they were written. A clear keeps the marker, and the next session's adoption renames it to the new id and appends
+#   then any of `slug SLUG` (quorum-run slug), `stages N` (quorum-run stage), `leftovers-asked` (quorum-run asked),
+#   `adopted` and `carried`, in the order they were written. A clear keeps the marker, and the next session's adoption renames it to the new id and appends
 #   `adopted`. enter with no flag on a marker with `adopted` writes a new start time, keeps lines 2 onward but
-#   `adopted`, `carried` and `escalated`, and appends one `carried` line: the run's settings carry over the clear.
+#   `adopted`, `carried` and `escalated`, and appends one `carried` line: the run's settings carry over the clear. A carrying enter keeps `leftovers-asked`; a
+#   fresh enter drops it.
 #   slug on a `carried` marker whose saved slug is missing or differs also drops `yes`, `until` and `stages`, since
 #   saved settings apply only to the saved task.
 #   `escalated`, once `quorum-run escalated` ran: /quorum:run stops on an ESCALATED task without leaving, so the
@@ -141,6 +144,11 @@ case "${1:-}" in
     valid_session "${2:-}" || die "escalated needs a session id"
     marker_dir
     if [ -f "$DIR/$2" ] && ! has_line "$DIR/$2" escalated; then echo escalated >> "$DIR/$2"; fi ;;
+  asked)
+    valid_session "${2:-}" || die "asked needs a session id"
+    marker_dir
+    [ -f "$DIR/$2" ] || exit 1
+    has_line "$DIR/$2" leftovers-asked || echo leftovers-asked >> "$DIR/$2" ;;
   leave)
     valid_session "${2:-}" || die "leave needs a session id"
     marker_dir
@@ -151,5 +159,5 @@ case "${1:-}" in
       [ -f "$f" ] || continue
       printf '%s\t%s\n' "$(basename "$f")" "$(head -n 1 "$f")"
     done ;;
-  *) die "usage: quorum-run enter SESSION [--until STAGE] [--yes] [--research] [--no-research] [--deep-research [LEVEL]] [--models] | escalated SESSION | slug SESSION SLUG | stage SESSION | saved SESSION | leave SESSION | sessions" ;;
+  *) die "usage: quorum-run enter SESSION [--until STAGE] [--yes] [--research] [--no-research] [--deep-research [LEVEL]] [--models] | escalated SESSION | asked SESSION | slug SESSION SLUG | stage SESSION | saved SESSION | leave SESSION | sessions" ;;
 esac
