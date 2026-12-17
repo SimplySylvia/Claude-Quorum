@@ -40,6 +40,7 @@ The stage steps use these. A setting that still reads as `${user_config…}` was
 - `<worktrees>`: ${user_config.worktrees} (default `false`)
 - `<mechanical_model>`: ${user_config.mechanical_model} (default empty: `worker_model`)
 - `<open_plan_page>`: ${user_config.open_plan_page} (default `true`)
+- `<clear_gate>`: ${user_config.clear_gate} (default `30`)
 - `<arguments>`: what this skill passes to each stage (the **Arguments** column below), not its own.
 
 This run's own arguments: `$ARGUMENTS`. They hold an optional request (what to build), which may instead be an

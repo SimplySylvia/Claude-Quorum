@@ -5,7 +5,7 @@ load ../helpers
 # SKILL.md, so a value a step uses must be given by the stage's SKILL.md and by run's.
 STAGES="spec-and-eval plan build simplify-diff review-loop blind-test pr-draft"
 VALUES="plugin root|session|arguments|max_rounds|nit_cap|security_on_medium|reviewer_model|standard_model"
-VALUES="$VALUES|worker_model|helper_model|model_overrides|worktrees|mechanical_model|open_plan_page|final_checks"
+VALUES="$VALUES|worker_model|helper_model|model_overrides|worktrees|mechanical_model|open_plan_page|final_checks|clear_gate"
 
 @test "every stage has a steps.md, and its SKILL.md points to it" {
   for s in $STAGES; do
@@ -1364,4 +1364,8 @@ ROWS
   row=$(grep -F 'the build finished' "$REPO_ROOT/skills/run/SKILL.md")
   [ -n "$row" ] || { echo "run/SKILL.md has no finished-build row"; return 1; }
   holds "$row" 'simplified' || { echo "the finished-build row doesn't name simplified: $row"; return 1; }
+}
+
+@test "steps: clear-offer the shared offer file the boundaries name exists" {
+  [ -f "$REPO_ROOT/skills/pipeline-laws/clear-offer.md" ]
 }
