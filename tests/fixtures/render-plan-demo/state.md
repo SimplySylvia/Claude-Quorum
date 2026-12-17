@@ -6,12 +6,14 @@ round: 0
 base_sha: null
 round_shas: []
 stop_blocks: 0
+stop_timeouts: 0
 signoff: null
 plan_rounds: 1
 plan_approved: null
 pending_findings: []
 blind_runs: 0
 escalated_from: null
+escalated_cause: null
 reviewer_model: null
 standard_model: null
 worker_model: null
