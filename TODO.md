@@ -2,7 +2,7 @@
 
 Feature work to come back to, most valuable first. Items 0 to 3, 11, and 12 finish work already shipped; the rest are
 sketches. Each item says why it matters, which mostly comes from comparing Quorum with the plugins people use for
-the same job, from two audits on 2026-11-10:
+the same job, from two audits on 2026-11-10 and a third on 2026-12-17:
 
 - **Superpowers 7.0.2.** It's a set of working habits that start by themselves in any session, where Quorum is a
   pipeline whose gates are enforced by hooks and agents. Take the habits that help a build go right the first time;
@@ -13,6 +13,11 @@ the same job, from two audits on 2026-11-10:
   Almost all of them enforce their process with instructions only; Quorum's blocking hooks, voter, blind user,
   accessibility checks, approved lessons, and dashboard have no open-source equal. Their most common complaint is
   token and context cost, so prefer a lens inside an existing agent, or a script, to a new agent.
+- **Five more plugins, and Quorum's own task history** (the third audit): gstack (`7c20d31`), pstack in `cursor/plugins`
+  (`21fd23b`), mattpocock/skills (`0cf239c`), AStack (`7a47343`) and the 100x engineer skill 0.1.8 (`b0a2278`), read
+  next to the records of 52 Quorum tasks. The claims were checked against the sources and the counts were made again.
+  What the user accepted is section 16, with new bullets in sections 5, 6, 8 and 9. Section 16 is the newest list,
+  not the least valuable: its first group is small changes to do early.
 
 ## Up next: two handed-off maps
 
@@ -106,6 +111,9 @@ cheaper model. Still to do:
 - **Independent steps in parallel.** GSD and Compound Engineering both run independent units as waves of fresh
   workers, each in its own worktree, after checking the units don't touch the same files. Worth it once the
   slices have had a real run on a large task.
+- **Limits and a merger for those workers.** When the parallel workers are built, give each one a cost cap and a time
+  cap (gstack's `crew` stops a lane at $10 or 1,800 seconds), and hand each finished worker's branch to one merger
+  agent, so the main session doesn't do the merges (mattpocock/skills' `implement-spec`). Accepted on 2026-12-17.
 - **Measure it.** Compare one MEDIUM task's context and cost built whole and in slices, with the Spend section.
 
 ## 6. Review lenses chosen by the diff
@@ -118,6 +126,9 @@ when the diff calls for them, not as new agents, since agent count is what peers
 - **A second opinion from another vendor's model** for HIGH tasks, as an option: an adversarial pass through Codex or
   Gemini when its CLI is installed, with findings going through the same voter (Compound Engineering, GSD,
   QualityLayer, ECC). It catches what a single model family is blind to.
+- **Less review for a wording-only change.** A diff that changes only docs gets the core checklist and no lenses. After
+  a full review, a fix that changes only wording isn't verified again (gstack's `review-depth`, which sets depth by risk
+  and not by size; pstack's `autopilot`). Accepted on 2026-12-17.
 
 ## 7. CI mode
 
@@ -138,6 +149,12 @@ let a spec change without starting over.
 - **Revise a spec in place.** `spec-and-eval --revise <slug>` changes `rd.md` and `eval.md` for a task that isn't
   halted, reruns the spec reviewers on the change, and marks the plan for review again. `--redesign` only starts
   over after a halt. Hard-to-update specs are spec-kit's most upvoted issue (#1191).
+- **One call that waits, and a verdict that is reused.** When `/quorum:pr-followup` is built, it watches the PR with one
+  blocking call that ends with a different exit code for each kind of blocker, so the session doesn't poll (pstack's
+  `watch-pr`: conflicts 2, open review threads 3, failing checks 4, timeout 5, the merge gate 6). It keeps a review
+  verdict while the diff's patch id is unchanged (pstack's `shipping`). Accepted on 2026-12-17. Still open: pstack opens
+  the PR early and forbids drafts, the opposite of Quorum's rule that a run never pushes. These details were accepted
+  without changing that rule.
 
 ## 9. `/quorum:diagnose`
 
@@ -147,6 +164,11 @@ happened, with a `path:line` citation for every finding. A Quorum version would 
 `.tasks/<slug>/` (the state log, the rounds, the votes) and answer: which agent repeated work, which finding came
 back and why, where the tokens went (alongside the dashboard's Spend). Read-only, and it never sends anything
 anywhere.
+
+Two details, accepted on 2026-12-17. A reproduction counts only when it is a command that can go red, gives the same
+result every time, is fast, and an agent can run it (mattpocock/skills' `diagnosing-bugs`). And measure before building:
+gstack removed its debugging skill after it scored within three points of a plain prompt (50.0% and 47.2%), in a test
+that could only detect a gain of 10 points.
 
 ## 10. Smaller follow-ups from this release
 
@@ -330,3 +352,197 @@ each item as its own task, in a fresh session.
   `bin/quorum-simplify` and `hooks/dashboard/register.tsx`, which read the steps files.
   Request:
   `/quorum:run Read less of the stage steps (TODO.md section 15, second item)`
+
+## 16. From five more plugins, and from Quorum's own task history
+
+From the audit of 2026-12-17 (see the top of this file): gstack, pstack, mattpocock/skills, AStack and the 100x engineer
+skill, read next to the records of 52 Quorum tasks. The user accepted 34 proposals on 2026-12-17. 30 are the items
+below, and 4 are new bullets in sections 5, 6, 8 and 9. The counts are from the task records; a count "by keyword" is a
+search, not a reading of each finding. Run each item as its own task, in a fresh session.
+
+### Small changes, to do first
+
+1. **A premise check before review round 3.** After two fix rounds that didn't clear an IMPORTANT finding, write down
+   what those fixes assumed about the cause, and test that assumption before the builder fixes again. Today the "Why
+   patches didn't converge" write-up (`skills/review-loop/steps.md:234`) comes only after the cap, and section 5 of the
+   `REVIEW.md` template already promises a rethink when an issue survives 2 fix attempts. 31 of 97 later code-review
+   rounds kept an IMPORTANT finding. From pstack's `principle-attack-the-premise` and Cursor's separate `advisor`
+   plugin. Touches `skills/review-loop/steps.md`. Do it together with item 3 of the halt-rule brief.
+   Request:
+   `/quorum:run A premise check before review round 3 (TODO.md section 16, item 1)`
+2. **One concrete blocking floor.** One sentence in section 2 of `skills/init-pipeline/templates/REVIEW.md` names the
+   harms that make a finding blocking, and `agents/verifier-voter.md` and `agents/friction-triager.md` cite it, so both
+   judge against the same floor. gstack's `review` uses "would fail a test, break production, or lose data or secrets".
+   57 of 75 final blind-test triages hold friction the task caused, and style or the NIT cap is the largest reason the
+   voter drops a code-review finding (128 of about 315).
+   Request:
+   `/quorum:run One concrete blocking floor (TODO.md section 16, item 2)`
+3. **A kind per eval case, set before the run.** A rule case runs once. A behaviour case runs 3 times and passes at 2. A
+   "must never happen" grader fails its case whatever the other graders say. Today no `case.yaml` sets a run count and
+   `evals/run.sh` passes none, so each of the 51 cases runs once, and a flaky case and a broken one look the same. From
+   gstack's case kinds (rule, behavior, judge). Touches each `case.yaml`, `evals/run.sh` and the `graders/` folders.
+   Request:
+   `/quorum:run A kind per eval case (TODO.md section 16, item 3)`
+4. **A test for files no eval reaches.** A free test that every agent file and skill file selects at least one eval case
+   through `evals/changed.sh`. `tests/evals/changed.bats` covers which cases a changed file selects; nothing lists the
+   files that select none. Not counted yet: how many there are. From gstack's touchfile tests and AStack's tests of its
+   change classifier.
+   Request:
+   `/quorum:run A test for files no eval reaches (TODO.md section 16, item 4)`
+5. **A size ceiling per prompt file.** Each agent, skill and steps file may grow to 110% of its size today, and a script
+   resets the ceilings on purpose. One file has a cap now (`skills/pipeline-laws/writing.md`, in
+   `tests/skills/steps.bats`). Do it after section 15's second item, so it holds those savings. From gstack's
+   context-budget ratchet. Touches `tests/skills/steps.bats`.
+   Request:
+   `/quorum:run A size ceiling per prompt file (TODO.md section 16, item 5)`
+6. **One required CI job.** A job that fails when any job it needs failed, was cancelled or is missing. A job with a
+   reason not to run decides that inside itself and exits success, so it is never "skipped". CI has 17 bats jobs on
+   three systems and no single job to mark as required. From 100x's `ci-green`. Touches `.github/workflows/ci.yml`.
+   Request:
+   `/quorum:run One required CI job (TODO.md section 16, item 6)`
+7. **Pull requests run only the bats files they reach.** Each CI job calls `assets/src/run-bats.sh --changed` on a pull
+   request, and the whole suite still runs on `main`. Don't use a `paths:` filter: bats tests read the guides, so a
+   filter would lose coverage. Check first that `--changed` selects the tests that read a changed doc. Do it after item
+   6, so a job with nothing to run still reports. From AStack's `classifyChanges`. Touches `.github/workflows/ci.yml`.
+   Request:
+   `/quorum:run Pull requests run only the bats files they reach (TODO.md section 16, item 7)`
+8. **A failed eval becomes a free test.** A rule in `CONTRIBUTING.md`: when an eval fails and a bats test can catch the
+   same fault, the fix adds that test, so the fault stays guarded at no cost. From gstack's `CONTRIBUTING.md` ("repair
+   with a free regression test").
+   Request:
+   `/quorum:run A failed eval becomes a free test (TODO.md section 16, item 8)`
+9. **A written plan before any paid comparison.** Before the run: the decision each result leads to, the arms, the
+   checks, the rule for excluding a run, and the bar. Then a cheap trial run of every arm and every judge. gstack
+   reports that 23.7% of $28,836 of eval spend "settled nothing", lost to arms and judges that broke and to plans that
+   already existed. The trial run is this audit's addition. Do it before the benchmarks in section 4. From gstack's eval
+   plan and pstack's eval playbook. Touches `CONTRIBUTING.md`, beside the eval instructions.
+   Request:
+   `/quorum:run A written plan before any paid comparison (TODO.md section 16, item 9)`
+10. **A file per rejected idea.** One file per idea, with the reason it was turned down and the earlier requests for it,
+    in a new folder under `guides/` or at the root. It is easier to find, and to reopen with new evidence, than a line
+    in this file. First files: the six ideas turned down in this audit (evals run in CI; findings proven by a run; a
+    destructive-command check in run sessions; a routing eval with a held-out set; a time and token estimate before a
+    run; a walkthrough for setup only a person can do). From mattpocock/skills' `.out-of-scope/`.
+    Request:
+    `/quorum:run A file per rejected idea (TODO.md section 16, item 10)`
+11. **Proof rows say how they were obtained.** Each row of the prover's table says live, by a test, or by reading, as
+    reviewer findings already do, so the human gate sees at a glance what was only read. From Cursor's separate
+    `orchestrate` plugin. Touches `agents/prover.md`, `bin/quorum-validate` and `bin/quorum-report-check`.
+    Request:
+    `/quorum:run Proof rows say how they were obtained (TODO.md section 16, item 11)`
+12. **A new pattern rule must fire on its mistake.** `quorum-learned-rule pattern add` takes the text of the mistake
+    that caused the rule and refuses a pattern that doesn't match it. Today it checks only that the pattern is a valid
+    regular expression (`bin/quorum-learned-rule:41`). From pstack's `correct` ("Prove each new check fails on a real
+    past mistake").
+    Request:
+    `/quorum:run A new pattern rule must fire on its mistake (TODO.md section 16, item 12)`
+13. **The brief is the whole bar.** One line for the builder and the prover: add no check, gate or review round beyond
+    what the brief asks. Its effect isn't measured, so it ships with one eval case that shows whether it changes
+    anything; drop the line if it doesn't. From pstack's `worker.md`. Touches `agents/builder.md` and
+    `agents/prover.md`.
+    Request:
+    `/quorum:run The brief is the whole bar (TODO.md section 16, item 13)`
+
+### Larger work on tests and evals
+
+14. **A script that lists weakened checks.** A new `bin/` helper lists every check a diff weakened: a test removed or
+    skipped, a snapshot regenerated, a placeholder assertion. It lists and never judges. The review loop and the PR
+    draft read it, so a reviewer's judgement becomes a list the PR body can cite. From gstack's `gstack-gate-diff`.
+    Request:
+    `/quorum:run A script that lists weakened checks (TODO.md section 16, item 14)`
+15. **Generated-input tests for hooks and report parsers.** Feed generated input to the guard hooks, which parse shell
+    words, and to the scripts that parse agent reports (`bin/quorum-findings`, `bin/quorum-report-check`), and keep each
+    failing input as a fixed test. Section 10 already records a report with a lowercase tag that reads as clean; fix
+    that bullet in the same task. From gstack's hook fuzz against a slow reference check, and 100x's fuzz targets with
+    replayed seeds (2 of its 7 run over model-written reports). Touches `tests/hooks/` and `tests/bin/`.
+    Request:
+    `/quorum:run Generated-input tests for hooks and report parsers (TODO.md section 16, item 15)`
+16. **A mutation run for the bats suite.** Plant one-edit defects in a helper or hook and count how many the tests
+    catch. The suite has 1,062 tests and no measure of whether they would fail. 100x's `verify mutate` edits JavaScript
+    and TypeScript only, so Quorum's shell helpers need their own list of edits. A script under `assets/src/`, run by
+    hand or weekly, never on every pull request.
+    Request:
+    `/quorum:run A mutation run for the bats suite (TODO.md section 16, item 16)`
+17. **An evidence ledger.** One row per agent and per stage, marked helps, no effect, hurts, untested or safety, with
+    the run that showed it. A free test fails when an agent or stage has no row. It makes "untested" visible and holds
+    the results of section 4. From gstack's `evidence.json`. Touches `evals/` and one new bats file.
+    Request:
+    `/quorum:run An evidence ledger (TODO.md section 16, item 17)`
+18. **A method for paid comparisons.** Outputs are judged blind in both orders, a planted control must lose, an
+    identical pair must tie, a result is "not shown" unless it meets a bar set before the run, and a check confirms that
+    no output gives its arm away. In 100x's own run, five of twenty skill-on pages gave their arm away. Write it with
+    section 4 and item 9. From 100x's `evals/PROTOCOL.md`. Touches `evals/`.
+    Request:
+    `/quorum:run A method for paid comparisons (TODO.md section 16, item 18)`
+
+### Partly in place: build what is left
+
+19. **The prover re-runs the failure for every new test.** Since 0.15.0 every new test is asked for a failing run, the
+    builder writes the test first, the plan says why each test fails without the change, and the reviewer flags a test
+    that can't fail. Left: the prover re-runs the failing case itself for each new test, not only where an `eval.md` row
+    asks. By keyword, about 70 kept IMPORTANT findings are still about a test that passes without the change. Touches
+    `agents/prover.md` and `skills/pipeline-laws/tests.md`.
+    Request:
+    `/quorum:run The prover re-runs the failure for every new test (TODO.md section 16, item 19)`
+20. **One fixed opening for every final report.** The builder, the prover and the PR writer each have their own closing
+    lines, and `quorum-report-check` enforces the builder's. Left: one order for all three, repeated at the top of the
+    PR body: what failed or was skipped, what is unverified, what else changed.
+    Request:
+    `/quorum:run One fixed opening for every final report (TODO.md section 16, item 20)`
+21. **A check that help already answers "which command?".** `pipeline-laws` says which command comes next, and the
+    dashboard fills it in. Left: one eval case that asks which command fits a situation. If the existing skill answers,
+    build nothing more.
+    Request:
+    `/quorum:run An eval case for "which command?" (TODO.md section 16, item 21)`
+22. **A proven recipe for running the app.** Setup writes a "Dev / start:" line into `CLAUDE.md` and never runs it; the
+    blind test reads that line to start the app (`skills/blind-test/steps.md:138`). Left: setup runs the command once
+    and records the health check and the clean-up beside it. 7 of 114 blind runs did not reach the goal; not counted:
+    how many failed at launch. Touches `skills/init-pipeline/`.
+    Request:
+    `/quorum:run A proven recipe for running the app (TODO.md section 16, item 22)`
+23. **Remembered answers to recurring spec questions.** `bin/quorum-config` keeps the model answers per repo in
+    `.claude/quorum.json`. Left: the same file holds answers the user set on purpose for spec questions that come back,
+    and `spec-and-eval` reads them before it asks. Spec questions are about 13% of the 112 mid-run decisions in the
+    records.
+    Request:
+    `/quorum:run Remembered answers to recurring spec questions (TODO.md section 16, item 23)`
+24. **An "It's working if" list per command.** `guides/reference.md` has a section per command and
+    `guides/guardrails.md` has "Known limits". Left: a short list per command of what success looks like. The lists
+    double as plain-word graders for evals.
+    Request:
+    `/quorum:run An "It's working if" list per command (TODO.md section 16, item 24)`
+25. **Fewer sentence pins in the prompt tests.** `tests/skills/steps.bats` has about a dozen structure helpers. Left:
+    move the tests that still pin a whole sentence onto them, so a reworded sentence that keeps its meaning doesn't fail
+    a test. Not counted: how many remain.
+    Request:
+    `/quorum:run Fewer sentence pins in the prompt tests (TODO.md section 16, item 25)`
+26. **A gate tag for evals.** `evals/run.sh --changed` runs only the cases a change reaches, and a run stops at $30
+    (`QUORUM_EVAL_MAX_COST`). Left: a tag in `case.yaml` that names the few cases a release must pass, and a way to run
+    only those.
+    Request:
+    `/quorum:run A gate tag for evals (TODO.md section 16, item 26)`
+
+### From the task history
+
+27. **Trim NITs to the cap before the vote.** `quorum-findings cap` keeps the most confident NITs, but it runs after the
+    vote; the voter reads every NIT and drops those over the cap. Left: trim before the voter reads them. The voter
+    dropped 123 code-review NITs for the cap. Confidence predicts the vote only in part (21% of NITs under 50 were kept,
+    59% of those at 85 and over), so an early trim drops some NITs the voter would have kept.
+    Request:
+    `/quorum:run Trim NITs to the cap before the vote (TODO.md section 16, item 27)`
+28. **A script check on the plan's test table.** `quorum-validate --task <slug> plan` runs before plan review and checks
+    that every requirement has a step. Left: it also checks that every requirement has a row in the Tests table and that
+    the "why it fails without the change" cell is filled. By keyword, about 200 of 529 kept IMPORTANT plan findings are
+    about tests, and the planner already gets the test rule, so more wording is unlikely to help.
+    Request:
+    `/quorum:run A script check on the plan's test table (TODO.md section 16, item 28)`
+29. **The architecture reviewer in every later round** (optional). Replayed over the 97 later code-review rounds,
+    0.19.0's rule for narrowing a round misses 5 of 44 kept findings that can be traced to a reviewer, and 4 of the 5
+    involve architecture. Running that reviewer in every round after the first costs 52 more reviewer runs per 97
+    rounds.
+    Request:
+    `/quorum:run The architecture reviewer in every later round (TODO.md section 16, item 29)`
+30. **Pipeline-cost brief, item 4: close one half, look again at the other.** Not a task: a note for that brief. The
+    code-review half shipped in 0.19.0 in a different form, and the form matters: the logic reviewer alone would have
+    missed every kept finding in 13 of 31 later rounds, and the shipped rule does that in 3. The plan-review half is
+    still open: plan round 2 keeps 2.5 IMPORTANT findings on average, and 16 of 52 keep none.
