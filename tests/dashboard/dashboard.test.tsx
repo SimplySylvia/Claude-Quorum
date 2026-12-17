@@ -1,5 +1,5 @@
 import { describe, expect, mock, test } from 'claude-code/testing'
-import type { AgentStatus, On, TurnStepChunk, TurnStepResult, UiNotifyResult } from 'claude-code'
+import type { On, TurnStepChunk, TurnStepResult } from 'claude-code'
 import type { ElementQuery, Engine, FoundElement, Plugin } from 'claude-code/testing'
 
 import {
@@ -31,6 +31,7 @@ import { DEMO_PLAN, DEMO_PLAN_SHOW } from './fixtures/demo-plan'
 import { NO_MAP_BASELINE } from './fixtures/no-map-baseline'
 import { tabKeysHint } from '../../hooks/dashboard/tabs'
 import { STAGE_TREES } from './fixtures/stage-trees'
+import { settle, world } from './fixtures/world'
 import { FILES_TSV, PLAN_NOTES, PLAN_TAB, RD_NONE, RD_TICKET, SURVIVORS_1, SURVIVORS_2, TICKET_MD } from './fixtures/plan-tab'
 
 // A character the terminal draws two cells wide: a Private Use Area icon, or an East Asian wide or fullwidth one (Han,
@@ -177,178 +178,6 @@ const PANE = {
   requestId: 'quorum-dashboard',
   props: { title: 'Quorum', isFocused: false, bodyColumns: 50, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} },
 } as const
-
-// Lets the dashboard's background PR lookup finish.
-const settle = async () => {
-  for (let i = 0; i < 200; i++) await Promise.resolve()
-}
-
-// Stands for the engine beneath the plugin: a project at /repo holding the files in `files`, each last changed at
-// `mtimes[path]` (1 when not given). Folders are the ones those paths imply.
-// `links`: absolute folders that list as symbolic links, as a task's folder in the main tree does once it has a worktree.
-// `o.cwd`: the session's cwd, read on each call (`root` when not given); `o.clock: false` leaves `clock.now` and
-// `clock.every` to the test, so `mock.clock(on)` can drive time (the engine takes one unmatched hook per event).
-// `seen.session`: the session's id, which a test changes for a `/clear` or a resume. `seen.notified`: the text of
-// every `$.ui.notify`, answered as `seen.notify` says: `sent` through a channel that shows the text, `bell` through
-// the one that only rings, `unsent`, `reject` (the hook's `{ deny }`), `throw` (the hook throws), or `held`, which
-// answers only when the test calls the resolver pushed to `seen.held`. `seen.toastMs`: each toast's `timeoutMs`,
-// beside `seen.toasts`; `seen.toastFails` makes the toast's hook throw or deny after recording it, and `seen.copyFails`
-// does the same for `ui.copy`, after `seen.copied` records the text. `seen.live`: the
-// ids of the agents the engine's own list (`$.agent.list()`) holds, each `running` and a `quorum:code-reviewer` unless `seen.listedAs` gives that id another status or type; `seen.listed`: how often it was asked; `seen.listFails` makes it refuse to answer.
-// Panes: `seen.opened` counts every open, `seen.panes` records each one's id, title and focus, and `seen.closes` each
-// close's id and origin (a refused one too). `seen.up` holds the open ids `ui.panes` lists, an open adding its id at
-// once; a test may write it, as for a pane left up across a reload. An open answers as `seen.paneAnswer` says:
-// `placed`, `unplaced` (`isPlaced: false`), or `held`, pending until the test calls `seen.release()`. The ids in
-// `seen.refused` have their open and close answer `{ deny }`. `seen.unplaced` holds the ids `ui.panes` lists with
-// `isPlaced: false`: an unplaced open adds its id, any other open or close that isn't refused removes it, and a test
-// may write it. While `seen.panesHeld` is true each `ui.panes` answer waits for `seen.releasePanes()`; it is built at
-// that release, or when the call is made if `seen.panesAtCall` is true too. While `seen.closesHeld` is true a close
-// that isn't refused is recorded at once but takes effect, and answers, only at `seen.releaseCloses()`. `seen.focusCalls` counts `ui.focus` calls; `seen.fileReads` lists the paths
-// `fs.read` was asked for (`seen.reads` also has the exists, stat and list calls). `seen.fsLog` records `read <path>`,
-// `exists <path>` and `write <path>` in call order, for every path, so a test filters it to the path it checks.
-// `seen.readFails` maps a path to the message `fs.read` refuses it with, even when the file exists; `fs.write` refuses
-// with `seen.writeFails` when it isn't ''.
-function world(on: On, files: Record<string, string>, root = '/repo', mtimes: Record<string, number> = {}, links: string[] = [], o: { cwd?: string; clock?: false } = {}) {
-  const seen = {
-    status: [] as (string | undefined)[], toasts: [] as string[], toastMs: [] as (number | undefined)[], notified: [] as string[], session: 'sess-a',
-    notify: 'sent' as 'sent' | 'bell' | 'unsent' | 'reject' | 'throw' | 'held', held: [] as ((answer: UiNotifyResult) => void)[], toastFails: '' as '' | 'throw' | 'deny', copyFails: '' as '' | 'throw' | 'deny', opened: 0, ticks: 0, live: [] as string[], listedAs: {} as Record<string, { type?: string; status?: AgentStatus }>, listed: 0, listFails: false, copied: [] as string[], filled: [] as string[], draft: '', reads: [] as string[], writes: [] as string[],
-    panes: [] as { id: string; title: string | undefined; focus: true | undefined }[], closes: [] as { id: string; origin: string }[], up: [] as string[], refused: [] as string[],
-    paneAnswer: 'placed' as 'placed' | 'unplaced' | 'held', panesHeld: false, panesAtCall: false, closesHeld: false, unplaced: [] as string[], focusCalls: 0, fileReads: [] as string[],
-    fsLog: [] as string[], readFails: {} as Record<string, string>, writeFails: '',
-    release: () => { for (const go of heldOpens.splice(0)) go() },
-    releasePanes: () => { for (const go of heldPanes.splice(0)) go() },
-    releaseCloses: () => { for (const go of heldCloses.splice(0)) go() },
-  }
-  const heldOpens: (() => void)[] = []
-  const heldPanes: (() => void)[] = []
-  const heldCloses: (() => void)[] = []
-  // Paths are relative to `root`, or absolute (a worktree's session reads the main working tree's .tasks/).
-  const abs = (path: string) => (path.startsWith('/') ? path : `${root}/${path}`)
-  // The path the engine asked for, in the POSIX form `files` is keyed by: on Windows it resolves `/repo/x` to
-  // `C:\repo\x` before a hook sees it, and elsewhere it takes a `C:/repo/x` a hook names (Git for Windows' form) as
-  // relative, `<cwd>/C:/repo/x`, so everything up to the drive goes.
-  const posix = (path: string) => path.replace(/^(?:.*[\\/])?[A-Za-z]:(?=[\\/])/, '').replace(/\\/g, '/')
-  const file = (path: string) => Object.entries(files).find(([k]) => abs(k) === path)?.[1]
-  const mtime = (path: string) => Object.entries(mtimes).find(([k]) => abs(k) === path)?.[1] ?? 1
-  // The entries directly under `dir`, from the paths beneath it.
-  const entries = (dir: string) => {
-    const prefix = `${dir}/`
-    const names = new Map<string, 'file' | 'dir'>()
-    for (const path of Object.keys(files).map(abs)) {
-      if (!path.startsWith(prefix)) continue
-      const [name, ...rest] = path.slice(prefix.length).split('/')
-      if (name) names.set(name, rest.length > 0 ? 'dir' : 'file')
-    }
-    return [...names].map(([name, kind]) => (links.includes(`${prefix}${name}`)
-      ? { name, kind: 'other' as const, size: 0, mtimeMs: 0, isLink: true }
-      : { name, kind, size: 0, mtimeMs: kind === 'file' ? mtime(`${prefix}${name}`) : 0, isLink: false }))
-  }
-  // `seen.reads`: every path the dashboard read, listed, statted, or checked for.
-  on('fs.list', (_, e) => {
-    const path = posix(e.path)
-    seen.reads.push(path)
-    const found = entries(path)
-    if (found.length === 0) throw new Error(`ENOENT: ${e.path}`)
-    return { value: found }
-  })
-  on('fs.stat', (_, e) => {
-    const path = posix(e.path)
-    seen.reads.push(path)
-    if (file(path) === undefined) throw new Error(`ENOENT: ${e.path}`)
-    return { value: { kind: 'file' as const, size: 0, mtimeMs: mtime(path), isLink: false } }
-  })
-  on('session.root', () => ({ value: root }))
-  on('session.cwd', () => ({ value: o.cwd ?? root }))
-  on('session.id', () => ({ value: seen.session }))
-  on('agent.list', () => { seen.listed++; if (seen.listFails) return { deny: 'test' }; return { value: seen.live.map(id => ({ id, description: '', type: seen.listedAs[id]?.type ?? 'quorum:code-reviewer', status: seen.listedAs[id]?.status ?? 'running', kind: 'local_agent', taskStatus: 'running' as const, label: '', startTime: 0, cwd: o.cwd ?? root, tokenCount: 0, tokenSamples: [0], hasRow: true })) } })
-  // Each period of $.clock.every is one dispatch; refusing the first ends that interval, so this counts intervals.
-  if (o.clock !== false) on('clock.every', () => { seen.ticks++; return { deny: 'test' } })
-  // A $.clock.after timer fires at once on the fixed clock.
-  if (o.clock !== false) on('clock.after', () => ({ value: undefined }))
-  on('fs.read', (_, e) => {
-    const path = posix(e.path)
-    seen.reads.push(path)
-    seen.fileReads.push(path)
-    seen.fsLog.push(`read ${path}`)
-    const failure = seen.readFails[path]
-    if (failure !== undefined) return { deny: failure }
-    const text = file(path)
-    if (text === undefined) throw new Error(`ENOENT: ${e.path}`)
-    return { value: text }
-  })
-  on('fs.exists', (_, e) => { const path = posix(e.path); seen.reads.push(path); seen.fsLog.push(`exists ${path}`); return { value: file(path) !== undefined } })
-  // `seen.writes`: every path the dashboard wrote; the write lands in `files`, in place of any key naming that path,
-  // so a later read gets the new text.
-  on('fs.write', (_, e) => {
-    const path = posix(e.path)
-    seen.writes.push(path)
-    seen.fsLog.push(`write ${path}`)
-    if (seen.writeFails !== '') return { deny: seen.writeFails }
-    for (const k of Object.keys(files)) if (abs(k) === path) delete files[k]
-    files[path] = e.text
-    return { value: undefined }
-  })
-  if (o.clock !== false) on('clock.now', () => ({ value: 1_000 }))
-  on('ui.status', (_, e) => { seen.status.push(e.text); return { value: undefined } })
-  on('ui.toast', (_, e) => {
-    seen.toasts.push(e.text)
-    seen.toastMs.push(e.timeoutMs)
-    if (seen.toastFails === 'throw') throw new Error('toast: test')
-    if (seen.toastFails === 'deny') return { deny: 'test' }
-    return { value: undefined }
-  })
-  on('ui.notify', (_, e) => {
-    seen.notified.push(e.text)
-    if (seen.notify === 'throw') throw new Error('notify: test')
-    if (seen.notify === 'reject') return { deny: 'test' }
-    if (seen.notify === 'held') return new Promise<{ value: UiNotifyResult }>(resolve => { seen.held.push(value => resolve({ value })) })
-    if (seen.notify === 'unsent') return { value: { isSent: false, reason: 'disabled' } }
-    return { value: { isSent: true, channel: seen.notify === 'bell' ? 'terminal_bell' : 'kitty' } }
-  })
-  on('ui.open', (_, e) => {
-    seen.opened++
-    seen.panes.push({ id: e.id, title: e.title, focus: e.focus })
-    if (seen.refused.includes(e.id)) return { deny: 'test' }
-    if (!seen.up.includes(e.id)) seen.up.push(e.id)
-    seen.unplaced = seen.unplaced.filter(id => id !== e.id)
-    if (seen.paneAnswer === 'unplaced') seen.unplaced.push(e.id)
-    if (seen.paneAnswer === 'held') return new Promise<{ value: { isPlaced: true } }>(resolve => { heldOpens.push(() => resolve({ value: { isPlaced: true } })) })
-    return { value: seen.paneAnswer === 'unplaced' ? { isPlaced: false as const, reason: 'below 144 columns' } : { isPlaced: true as const } }
-  })
-  on('ui.close', (_, e) => {
-    seen.closes.push({ id: e.id, origin: e.origin.kind })
-    if (seen.refused.includes(e.id)) return { deny: 'test' }
-    const apply = () => {
-      seen.up = seen.up.filter(id => id !== e.id)
-      seen.unplaced = seen.unplaced.filter(id => id !== e.id)
-      return { value: undefined }
-    }
-    if (seen.closesHeld) return new Promise<ReturnType<typeof apply>>(resolve => { heldCloses.push(() => resolve(apply())) })
-    return apply()
-  })
-  on('ui.panes', () => {
-    const listed = () => ({ value: seen.up.map(id => ({ id, title: id, isShown: true, isFocused: false, isPlaced: !seen.unplaced.includes(id) })) })
-    if (seen.panesHeld && seen.panesAtCall) {
-      const answer = listed()
-      return new Promise<ReturnType<typeof listed>>(resolve => { heldPanes.push(() => resolve(answer)) })
-    }
-    if (seen.panesHeld) return new Promise<ReturnType<typeof listed>>(resolve => { heldPanes.push(() => resolve(listed())) })
-    return listed()
-  })
-  on('ui.focus', () => { seen.focusCalls++; return {} })
-  on('command.register', () => ({ value: { command: 'quorum-dashboard' } }))
-  on('session.start', (_, e) => ({ cwd: e.cwd }))
-  on('tool.call', () => ({ result: {} }))
-  on('ui.copy', (_, e) => {
-    seen.copied.push(e.text)
-    if (seen.copyFails === 'throw') throw new Error('copy: test')
-    if (seen.copyFails === 'deny') return { deny: 'test' }
-    return { value: { isCopied: true as const } }
-  })
-  on('prompt.read', () => ({ value: { text: seen.draft, cursor: seen.draft.length } }))
-  on('prompt.fill', (_, e) => { seen.filled.push(e.text); return { isFilled: true, origin: e.origin } })
-  return seen
-}
 
 // How often the Quorum pane was opened: each open of the set opens it once.
 const quorumOpens = (seen: { panes: { id: string }[] }) => seen.panes.filter(p => p.id === 'quorum-dashboard').length
