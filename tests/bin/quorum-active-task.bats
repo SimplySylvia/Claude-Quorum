@@ -344,11 +344,30 @@ TODAY_LINE='quorum-active-task: no active task (use a feat/<slug> or fix/<slug> 
     id=sess-b; [ "$i" -eq 1 ] && id=sess-c
     line=${stderr_lines[$i]}
     [[ "$line" == "quorum-active-task: session $id also has a as its active task (pointer from "* ]]
-    [[ "$line" == *"$WARN_TAIL" ]]
+    [[ "$line" == *"$WARN_TAIL;"* ]]
     [[ "$line" =~ \(pointer\ from\ $t\)\; ]]
   done
   [[ "$stderr" != *sess-d* ]]
   [ "$(cat .tasks/.active-sessions/sess-z)" = a ]
+}
+
+@test "set warning: the line ends with the removal command and the pointer stays" {
+  mkdir -p .tasks/a; point sess-b a
+  as sess-z --set a
+  [ "$status" -eq 0 ]
+  [ "${#stderr_lines[@]}" -eq 1 ]
+  [[ "${stderr_lines[0]}" == *"to remove its files: quorum-session leftovers --remove sess-b" ]]
+  [ "$(cat .tasks/.active-sessions/sess-b)" = a ]
+}
+
+@test "set warning: a pointer whose name isn't a session id gets no command" {
+  mkdir -p .tasks/a; point 'a b' a; point 'x;y' a
+  as sess-z --set a
+  [ "$status" -eq 0 ]
+  [ "${#stderr_lines[@]}" -eq 2 ]
+  for i in 0 1; do [[ "${stderr_lines[$i]}" == *"$WARN_TAIL" ]]; done
+  [[ "$stderr" != *quorum-session* ]]
+  [ -f ".tasks/.active-sessions/a b" ]; [ -f ".tasks/.active-sessions/x;y" ]
 }
 
 @test "session: --set again in the same session prints no warning" {
