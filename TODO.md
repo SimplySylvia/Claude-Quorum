@@ -123,9 +123,6 @@ when the diff calls for them, not as new agents, since agent count is what peers
 
 - **Data migrations, API contracts, and performance and concurrency** (Compound Engineering's conditional reviewers),
   in the Architecture, Security & Drift Hunter, turned on by migrations, public API files, or hot paths in the diff.
-- **A second opinion from another vendor's model** for HIGH tasks, as an option: an adversarial pass through Codex or
-  Gemini when its CLI is installed, with findings going through the same voter (Compound Engineering, GSD,
-  QualityLayer, ECC). It catches what a single model family is blind to.
 - **Less review for a wording-only change.** A diff that changes only docs gets the core checklist and no lenses. After
   a full review, a fix that changes only wording isn't verified again (gstack's `review-depth`, which sets depth by risk
   and not by size; pstack's `autopilot`). Accepted on 2026-12-17.
@@ -152,9 +149,10 @@ let a spec change without starting over.
 - **One call that waits, and a verdict that is reused.** When `/quorum:pr-followup` is built, it watches the PR with one
   blocking call that ends with a different exit code for each kind of blocker, so the session doesn't poll (pstack's
   `watch-pr`: conflicts 2, open review threads 3, failing checks 4, timeout 5, the merge gate 6). It keeps a review
-  verdict while the diff's patch id is unchanged (pstack's `shipping`). Accepted on 2026-12-17. Still open: pstack opens
-  the PR early and forbids drafts, the opposite of Quorum's rule that a run never pushes. These details were accepted
-  without changing that rule.
+  verdict while the diff's patch id is unchanged (pstack's `shipping`). Accepted on 2026-12-17. Decided with the user on
+  2026-12-17: Quorum doesn't open a PR early, as pstack does. It opens a PR as a draft, or only at the point where a
+  person reviews the work. One draft PR that a map run pushes to after each task was considered and not taken, since no
+  benefit is known yet.
 
 ## 9. `/quorum:diagnose`
 
@@ -420,9 +418,10 @@ search, not a reading of each finding. Run each item as its own task, in a fresh
    `/quorum:run A written plan before any paid comparison (TODO.md section 16, item 9)`
 10. **A file per rejected idea.** One file per idea, with the reason it was turned down and the earlier requests for it,
     in a new folder under `guides/` or at the root. It is easier to find, and to reopen with new evidence, than a line
-    in this file. First files: the six ideas turned down in this audit (evals run in CI; findings proven by a run; a
-    destructive-command check in run sessions; a routing eval with a held-out set; a time and token estimate before a
-    run; a walkthrough for setup only a person can do). From mattpocock/skills' `.out-of-scope/`.
+    in this file. First files: the seven ideas turned down in this audit (a reviewer from another vendor's model, since
+    Quorum uses Claude models only; evals run in CI; findings proven by a run; a destructive-command check in run
+    sessions; a routing eval with a held-out set; a time and token estimate before a run; a walkthrough for setup only a
+    person can do). From mattpocock/skills' `.out-of-scope/`.
     Request:
     `/quorum:run A file per rejected idea (TODO.md section 16, item 10)`
 11. **Proof rows say how they were obtained.** Each row of the prover's table says live, by a test, or by reading, as
