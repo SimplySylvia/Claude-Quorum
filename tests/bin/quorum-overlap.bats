@@ -1399,7 +1399,7 @@ paths_listed() { printf '%s\n' "$output" | grep -c '^  - ' || true; }
   [ "$(paths_listed)" -eq 11 ]
 }
 
-@test "card: conflicts over ten" {
+@test "explains: --card lists at most 10 conflict paths" {
   many_files 12 n01.txt n02.txt n03.txt n04.txt n05.txt n06.txt n07.txt n08.txt n09.txt n10.txt n11.txt n12.txt
   ov --task mine branch --card
   [ "$status" -eq 0 ]
