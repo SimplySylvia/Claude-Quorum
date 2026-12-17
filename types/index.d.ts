@@ -552,6 +552,10 @@ export type SkillRecord = { name: string; args: string; at: number; n: number; s
 // `stage`, `requests` or `at` is null; a missing `moved` or `by` is ''.
 export type ClearedRecord = { line: string; slug: string | null; stage: string | null; requests: string | null; moved: string; by: string; at: number | null }
 
+// The divider on show: the session it is for, the record it draws, and whether the engine placed its row (the dashboard's
+// `cleared` atom). It stays through a reload of the plugin's code, so the render hooks draw it only for `session`.
+export type ClearedShown = { session: string; record: ClearedRecord; isPlaced: boolean }
+
 declare module 'claude-code' {
   interface PluginState {
     quorum: {
@@ -583,6 +587,8 @@ declare module 'claude-code' {
       plantab: Shaped<PlanTab | null>
       // The set's pane ids the person closed by hand, which an unasked open skips; a session start empties it.
       handclosed: Shaped<string[]>
+      // The cleared divider on show (ClearedShown); null for none.
+      cleared: Shaped<ClearedShown | null>
     }
   }
 }

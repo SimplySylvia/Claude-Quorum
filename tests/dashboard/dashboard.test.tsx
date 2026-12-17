@@ -9057,6 +9057,9 @@ test("what a turn's end left to write never lands on the turn that started since
   })
   const reached = () => (gate.waiting.length > 0 ? Promise.resolve() : new Promise<void>(resolve => { gate.arrived.push(resolve) }))
   const open = () => { gate.isShut = false; for (const w of gate.waiting.splice(0)) w() }
+  // The cleared-record check a refresh starts in the background reads its own file; the getter on the task's file counts
+  // every read, so the test lets that check finish before it arms `atRead`.
+  const quiet = () => clock.settle()
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   const GOING = 'autopilot · next stop: plan approval'
   const WAITING = 'autopilot · waiting for you: plan approval'
@@ -9111,6 +9114,7 @@ test("what a turn's end left to write never lands on the turn that started since
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   open()
   await outlived
+  await quiet()
   let isReadAgain = false
   atRead.next = () => { isReadAgain = true }
   await clock.advance(10 * REREAD_MS)
@@ -9122,6 +9126,7 @@ test("what a turn's end left to write never lands on the turn that started since
   // A turn ends with an answer, and its re-read is reading the task when the next turn starts and ends as well:
   // the wait begins at the second turn's own re-read, not at the first's.
   await endTurn($)
+  await quiet()
   let nextTurn: Promise<unknown> = Promise.resolve()
   atRead.next = () => { nextTurn = startTurn($).then(() => endTurn($)) }
   await clock.advance(REREAD_MS)

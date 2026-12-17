@@ -18,7 +18,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, Timer, TurnStepResult } from 'claude-code'
 
-import type { Blind, ChangedFile, Check, FileList, Findings, FindingsView, MapReview, MapTask, MapTaskRun, MapTicket, MapView, Now, OtherTask, PlanNote, PlanView, PullRequest, QuorumAgent, Review, Reviewer, Round, RoundKept, RunMarker, Section, SkillRecord, Snapshot, Stage } from '../../types'
+import type { Blind, ChangedFile, Check, ClearedRecord, FileList, Findings, FindingsView, MapReview, MapTask, MapTaskRun, MapTicket, MapView, Now, OtherTask, PlanNote, PlanView, PullRequest, QuorumAgent, Review, Reviewer, Round, RoundKept, RunMarker, Section, SkillRecord, Snapshot, Stage } from '../../types'
 import {
   GLYPH, ROLE_LABEL, STAGES, branchFromHead, isStaleProof, packedRef, checksNoteFromLog, isPrStage, isReportedPass, parsePr, prDetail, prFromUrl, prNext, count, countFindings, countRequirements, evalRows, expectedProof, isHookActive, joinChecks, parseSpec, requirementState, list, nextStep, parseBlind,
   parseFrontmatter, parseProof, reviewer, roleOf, roundReviewers, withRunning, scalar, slugFromHead, spendOf, modelMismatches, choiceLabel, isFinished, countPlanSteps, parsePlanSteps, stageFor, tokenCount,
@@ -26,7 +26,7 @@ import {
   sessionsNote, railMarks, railOf, currentStage, FAILING_NEXT, causeOf, escalatedToast, stopHookNote,
 } from './task'
 import type { RailFiles } from './task'
-import { awaitingFrom, awaitingOf, cellWidth, changeHeader, cutAround, cutEnd, confidenceRow, footprint, glue, iconsOn, isBigTree, isEditShown, markText, markWords, roundKept, runEnds, slashes, stepFindings, stepRows, trackFindings, treeHeader, treeRows, wrap } from './tree'
+import { awaitingFrom, awaitingOf, cellWidth, changeHeader, cutAround, cutEnd, confidenceRow, fit, footprint, glue, iconsOn, isBigTree, isEditShown, markText, markWords, roundKept, runEnds, slashes, stepFindings, stepRows, trackFindings, treeHeader, treeRows, wrap } from './tree'
 import type { StepLine, TreeChange, TreeEdit, TreePart } from './tree'
 import { isClosed, isFrontier, isHandoffOf, isMapSlug, isSessionId, joinGists, mapPhase, mapStepper, mapWaits, mergedCount, nextStates, nowTicket, parseMapMd, parseTaskStates, parseTasksMd, parseTicket, readyTasks, statesOf, taskDots, taskRow, taskState, ticketOrder, ticketRow, ticketSummary, wrapWhole } from './map'
 import { BUTTON_FRAME, endedText, fitRun, gateNow, parseRunMarker, runCardRows, runForms, runToast, runView, stoppedAt, stoppedText, stripControls, waitingText, withSlug } from './run'
@@ -34,6 +34,7 @@ import type { RunTurn } from './run'
 import { coverageOf, criteriaRows, fileHref, fileMark, fitFrame, FRAME_LABEL_WIDTH, frameRows, historyRows, planHeader, plannedFiles, planViewOf, riskRows, stepFindings as planStepFindings, stepList, waveRows } from './plan-view'
 import { parsePlanNotes, setPlanNote } from './plan-md.js'
 import { mask } from './mask'
+import { clearedParts, clearedPath, clearedRoom, parseCleared } from './cleared'
 import { COMMAND_SKILLS, normalizeSkill, requestArgs, toolWords, typedCommand } from './skill'
 import { badgeFor, isApproveWait, nextOf } from './badge'
 import type { Badge } from './badge'
@@ -85,6 +86,10 @@ const handClosed = atom({ plugin: 'quorum', key: 'handclosed' } as const, [], { 
 // The command skill this session last started (SkillRecord), written by the prompt.submit and skill.prompt hooks;
 // null before any.
 const skill = atom({ plugin: 'quorum', key: 'skill' } as const, null, { shape: 'skill-1' })
+// The divider on show after a clear that carried a task over: the session it is for, the record it draws, and whether
+// the engine placed its row. A session start leaves it, so a reload of the plugin's code still draws it; the render
+// hooks draw it only while `session` is this session's id.
+const cleared = atom({ plugin: 'quorum', key: 'cleared' } as const, null, { shape: 'cleared-1' })
 // A typed command submission whose jobs (runJobs) are owed: whichever hook runs them sets `isDone` first, so they run
 // once per submission. Memory only; a session start clears it.
 type Job = { name: string; isDone: boolean }
@@ -92,6 +97,11 @@ let pending: Job | null = null
 // The one command typed over a running turn: recorded at the next main turn.start, or by its skill.prompt if that
 // comes first; `job` is its pending entry. Memory only; a session start clears it.
 let held: { name: string; args: string; job: Job } | null = null
+// The session ids whose cleared record was read, so each is placed once, for the life of the process (a session start
+// leaves it). `clearedLoad`: the second the plugin's latest session start ran, set at every one; a record written
+// before it is not a live clear.
+const clearedSeen = new Set<string>()
+let clearedLoad: number | null = null
 // How long a PR lookup stands before the next refresh asks GitHub again.
 const PR_TTL_MS = 2 * 60 * 1000
 // How long a `quorum-map tasks` attempt stands before the next refresh runs it again.
@@ -825,6 +835,42 @@ const nextFor = (t: Snapshot, known: PullRequest | null) => (isPrStage(t.status)
 
 const seconds = (a: QuorumAgent, now: number) => secs((a.endedAt ?? now) - a.startedAt)
 
+// Place the cleared divider once, for this session's record, when an app surface is attached. Never awaited by a hook:
+// it logs what it can't do and throws nothing. It reads only this session's own record, never the folder.
+async function checkCleared($: EngineInterface): Promise<void> {
+  try {
+    if (clearedLoad === null) return
+    const id = await $.session.id().catch(() => '')
+    const { tasksRoot } = await gitPaths($, await $.session.root())
+    const path = clearedPath(tasksRoot, id)
+    if (path === null || clearedSeen.has(id)) return
+    const record = parseCleared((await readOr($, path)) ?? '')
+    if (record === null || clearedSeen.has(id)) return
+    clearedSeen.add(id)
+    if (record.at === null || record.at < clearedLoad) return
+    if (!(await $.session.surfaces()).some(s => s !== 'terminal')) {
+      $.ui.log('quorum: cleared divider not placed: no app surface')
+      return
+    }
+    await update($, cleared, () => ({ session: id, record, isPlaced: false }))
+    let why = ''
+    try {
+      const placed = await $.ui.place({ id: `cleared-${id}` })
+      if (placed.isPlaced) {
+        await update($, cleared, c => (c !== null && c.session === id ? { ...c, isPlaced: true } : c))
+        return
+      }
+      why = placed.reason
+    } catch (err) {
+      why = err instanceof Error ? err.message : String(err)
+    }
+    await update($, cleared, c => (c !== null && c.session === id ? null : c))
+    $.ui.log(`quorum: cleared divider not placed: ${why}`)
+  } catch (err) {
+    $.ui.log(`quorum: cleared divider check failed: ${err instanceof Error ? err.message : String(err)}`)
+  }
+}
+
 // Re-read the task, the reviews, and the other tasks, and redraw. Announce a run's halt, escalation and end, and
 // toast the other status changes worth interrupting for. The task's and the marker's writes and that decision run
 // one refresh at a time (inOrder): each refresh decides from what the one before left in both atoms, so one change
@@ -919,6 +965,7 @@ async function refresh($: EngineInterface, maxRounds: number, forcePr = false, o
   if (shown) void lookupMapStates($, shown.slug, tasksRoot, shown.tasks ?? [], isStatusChange).catch(() => undefined)
   // An ended agent's report, saved after its end, shows from this read on.
   await readOutcomes($)
+  void checkCleared($)
   return after
 }
 
@@ -1462,6 +1509,7 @@ export const register: Register = (on, options) => {
   const fileIcons = options.file_icons
 
   on('session.start', async ($, e, next) => {
+    clearedLoad = Math.floor((await $.clock.now()) / 1000)
     await $.command.register({ name: COMMAND, description: "Open the Quorum dashboard's missing tabs, or close every tab when all are up" })
     await settleAgents($)
     await update($, handClosed, () => []).catch(() => undefined)
@@ -1549,6 +1597,7 @@ export const register: Register = (on, options) => {
     const mine = cmd ? { name: cmd.name, isDone: false } : null
     if (mine) pending = mine
     const result = await next(e)
+    void checkCleared($)
     try {
       if (!cmd || !mine) return result
       if (result.drop !== undefined) {
@@ -1748,6 +1797,7 @@ export const register: Register = (on, options) => {
       runTurn = { asking: 0, ended: null, isIdle: false, isRunning: true }
       isQuiet = false
       redraw($)
+      void checkCleared($)
       try {
         if (held) {
           const h = held
@@ -1787,6 +1837,35 @@ export const register: Register = (on, options) => {
       }
     }
   }).catch(($, e, next) => next(e))
+
+  // The row `$.ui.place` made for the cleared divider: empty on the terminal, which shows the hook's line instead,
+  // and on an app surface the rule, the glyph, the record's line and a rule, drawn from the `cleared` atom alone.
+  on('ui.render', { component: 'Placed' }, async ($, e, next) => {
+    const id = await $.session.id().catch(() => '')
+    if (e.props.plugin !== OWN || e.props.id !== `cleared-${id}`) return next(e)
+    const { Box, Text } = $.ui.resolve(e)
+    if (e.surface === 'terminal') return <Box />
+    const shown = await read($, cleared)
+    if (shown === null || shown.session !== id) return next(e)
+    const columns = e.viewport?.columns
+    const rule = (key: string) => (
+      <Box key={key} flexGrow={1} flexShrink={1} minWidth={3}><Text color="claude" wrap="clip">{'─'.repeat(columns ?? 120)}</Text></Box>
+    )
+    return (
+      <Box flexDirection="row" gap={1}>
+        {rule('rule-l')}
+        <Text color="claude">⌫</Text>
+        <Box flexShrink={0}>
+          <Text wrap="truncate-end" maxLines={1}>
+            {fit(clearedParts(shown.record), clearedRoom(columns)).map((p, i) => (
+              <Text key={`part-${i}`} color={p.color} bold={p.bold} mono={p.mono}>{p.text}</Text>
+            ))}
+          </Text>
+        </Box>
+        {rule('rule-r')}
+      </Box>
+    )
+  })
 
   // The band: one row, most important first. A status badge colored by whose move it is, the task, a dot per stage
   // and the current one by name, the round's progress, then Next (it fills the prompt) and Dashboard. During a
