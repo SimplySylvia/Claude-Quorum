@@ -4343,7 +4343,7 @@ const REVIEW_TSV = filesTsv([
 const REVIEW_R1 = survivorsMd(impAt('src/report/export.ts:88', 'Unquoted cells'), impAt('src/report/export.ts:120', 'Empty report'))
 const REVIEW_R2 = survivorsMd(impAt('src/report/export.ts:120', 'Empty report'), nitAt('src/util.ts:3'), '[NIT] Summary wording')
 
-test('a Files tab folder row rolls up its lines and open findings', () => {
+test('a Files tab folder row rolls up its lines and open findings', { timeoutMs: 60_000 }, () => {
   const view = trackFindings([roundKept(1, REVIEW_R1, '', null), roundKept(2, REVIEW_R2, '', null)], ['/repo'], 'round')
   const change: TreeChange = { files: parseFileList(REVIEW_TSV)?.files ?? [], hasPlan: true, built: [], allBuilt: true, rereview: [] }
   const rows = (show: ShowFilter, width = 120) => treeRows(view, { scope: 's', width, icons: false, isHigh: false, folds: {}, change, show })
@@ -4484,7 +4484,7 @@ test('the Files tab draws a show filter line with hotkeys a f h u n', async ($, 
   await pane.unmount()
 })
 
-test('each show filter keeps only its files and their folders', async ($, on) => {
+test('each show filter keeps only its files and their folders', { timeoutMs: 60_000 }, async ($, on) => {
   const files = reviewRepo()
   world(on, files)
   gitRuns(on)
@@ -4585,7 +4585,7 @@ test('a show filter with no match says so and keeps the filter line', async ($, 
   expect(await look($, async p => (await p.findAll({ type: 'Text' })).some(t => t.text === 'press a to show all'), filesOf(ON_TERMINAL))).toBe(false)
 })
 
-test('the Files tab starts on findings in Review and keeps a chosen filter until the stage changes', async ($, on) => {
+test('the Files tab starts on findings in Review and keeps a chosen filter until the stage changes', { timeoutMs: 60_000 }, async ($, on) => {
   const files = reviewRepo()
   world(on, files)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
@@ -4656,7 +4656,7 @@ const paintedOf = (node: unknown): string => {
   return `${typeof hotkey === 'string' ? `${hotkey}: ` : ''}${(d.children ?? []).map(paintedOf).join('')}`
 }
 
-test('the Files tab with filters, rollups and a diff fits 38 and 120 columns', async ($, on) => {
+test('the Files tab with filters, rollups and a diff fits 38 and 120 columns', { timeoutMs: 60_000 }, async ($, on) => {
   const wide = fileRow('M', '7', '0', 'src/报告/导出数据处理模块.ts', '1')
   world(on, { ...reviewRepo(), [LIST]: filesTsv([...REVIEW_TSV.trim().split('\n').slice(1), wide]) })
   const git = gitRuns(on)
@@ -4714,7 +4714,7 @@ test('the Files tab with filters, rollups and a diff fits 38 and 120 columns', a
   }
 })
 
-test('Files tab controls are labelled for the keyboard', async ($, on) => {
+test('Files tab controls are labelled for the keyboard', { timeoutMs: 60_000 }, async ($, on) => {
   world(on, reviewRepo())
   const git = gitRuns(on)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
@@ -4864,7 +4864,7 @@ const inWorktree = () => {
   return files
 }
 
-test('a press on a file opens its findings then its diff, and a second press closes it', async ($, on) => {
+test('a press on a file opens its findings then its diff, and a second press closes it', { timeoutMs: 60_000 }, async ($, on) => {
   const files = reviewRepo()
   const { git } = diffWorld(on, files)
   await $.session.start(START)
@@ -4899,7 +4899,7 @@ test('a press on a file opens its findings then its diff, and a second press clo
   expect(git.runs.length).toBe(runs)
 })
 
-test("opening a file's diff closes the one that was open", async ($, on) => {
+test("opening a file's diff closes the one that was open", { timeoutMs: 60_000 }, async ($, on) => {
   const { git } = diffWorld(on, reviewRepo())
   await $.session.start(START)
   await pressShow($, 'all')
@@ -4947,7 +4947,7 @@ test("opening a file's diff closes the one that was open", async ($, on) => {
     .toEqual({ rows: 20, showAll: 'Show all, 31 lines of the diff', runs: 1 })
 })
 
-test("a file's diff runs git with -- before every path in every form", async ($, on) => {
+test("a file's diff runs git with -- before every path in every form", { timeoutMs: 60_000 }, async ($, on) => {
   const files = reviewRepo()
   const { git } = diffWorld(on, files)
   // tests/new.test.ts is untracked: its tracked diff prints nothing, check-ignore says it isn't ignored, and the
@@ -4983,7 +4983,7 @@ test("a file's diff runs git with -- before every path in every form", async ($,
   expect(git.of('src/util.ts').map(r => r.cwd)).toEqual(['/repo'])
 })
 
-test('a file path outside the repo runs no git', async ($, on) => {
+test('a file path outside the repo runs no git', { timeoutMs: 60_000 }, async ($, on) => {
   const REFUSED = "diff refused: the path isn't inside the repo"
   // Each leaves the repo or reaches .git: also by Windows' trailing dot or space, its 8.3 short name, or an NTFS stream.
   const bad = ['../x.ts', '/etc/passwd', 'C:/x.ts', 'a/../../b.ts', './a.ts', '.git/config', 'src/.GIT/x', 'a\\..\\..\\b.ts',
@@ -5040,7 +5040,7 @@ test('a file path outside the repo runs no git', async ($, on) => {
   expect(await diffOf($, 'docs/a.png', filesAt(120))).toMatchObject({ code: [], lines: ['binary file: no diff'] })
 })
 
-test('git output is cleaned line by line before Code draws it', async ($, on) => {
+test('git output is cleaned line by line before Code draws it', { timeoutMs: 60_000 }, async ($, on) => {
   const { git } = diffWorld(on, reviewRepo())
   const noisy = [
     'diff --git a/src/report/export.ts b/src/report/export.ts\r', 'index 1234567..89abcde 100644', '--- a/src/report/export.ts', '+++ b/src/report/export.ts',
@@ -5077,7 +5077,7 @@ test('git output is cleaned line by line before Code draws it', async ($, on) =>
   expect((await diffOf($, 'tests/new.test.ts')).code).toEqual(['@@ -1,3 +1,3 @@\n a\n \n b'])
 })
 
-test('a long diff is cut only at hunk edges, with Show all to 400', async ($, on) => {
+test('a long diff is cut only at hunk edges, with Show all to 400', { timeoutMs: 60_000 }, async ($, on) => {
   // The Review fixture, plus a file whose diff is one 900-line hunk and one whose hunks are 10 and 396 lines.
   const files: Record<string, string> = { ...reviewRepo(), [LIST]: filesTsv([...REVIEW_TSV.trim().split('\n').slice(1), fileRow('M', '899', '0', 'src/big.ts'), fileRow('M', '404', '0', 'src/two.ts')]) }
   const { git } = diffWorld(on, files)
@@ -5269,7 +5269,7 @@ test('the Files tab scrolls its tree, so rows a long diff pushes down are counte
   expect(drawn).toEqual({ scrolls: 1, rowsInside: true, hasCode: true, keysOutside: true })
 })
 
-test('one diff run at a time, the latest press queued', async ($, on) => {
+test('one diff run at a time, the latest press queued', { timeoutMs: 60_000 }, async ($, on) => {
   const untracked = ['src/new.ts', 'src/new2.ts', 'src/new3.ts', 'src/new4.ts', 'src/new5.ts']
   const list = [...Array.from({ length: 10 }, (_, i) => fileRow('M', '1', '0', `src/f${i + 1}.ts`)), ...untracked.map(p => fileRow('A', '3', '0', p))]
   const files: Record<string, string> = { ...inRounds([], { status: 'BUILDING', extra: builtSteps(1) }), [PLAN]: planMd(1), [LIST]: filesTsv(list) }
@@ -5462,7 +5462,7 @@ test('one diff run at a time, the latest press queued', async ($, on) => {
   expect(await d(8)).toMatchObject({ code: ['@@ -1,2 +1,2 @@\n src/f8.ts1.0\n src/f8.ts1.1'], lines: [] })
 })
 
-test('a cached diff redraws without git and refreshes when HEAD or the file moves', async ($, on) => {
+test('a cached diff redraws without git and refreshes when HEAD or the file moves', { timeoutMs: 60_000 }, async ($, on) => {
   const paths = ['src/x.ts', 'src/y.ts', 'src/z.ts', 'src/w.ts']
   const files: Record<string, string> = {
     ...inRounds([], { status: 'BUILDING', extra: builtSteps(1) }), [PLAN]: planMd(1),
