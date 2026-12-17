@@ -1383,3 +1383,17 @@ ROWS
     holds "$s" "$want" || { echo "section 2 lacks: $want" >&2; false; }
   done
 }
+
+@test "steps: clear-offer the end gate checks the gate and marks the run before its offer" {
+  s=$(subsection skills/run/SKILL.md '### The end gate')
+  for want in 'quorum-session requests --check' '<clear_gate>' 'quorum-run offered' 'skills/pipeline-laws/clear-offer.md'; do
+    holds "$s" "$want" || { echo "the end gate lacks: $want" >&2; false; }
+  done
+}
+
+@test "steps: clear-offer the end gate saves end_choice and clears it before it is used" {
+  s=$(subsection skills/run/SKILL.md '### The end gate')
+  for want in 'set end_choice pr' 'clear end_choice'; do
+    holds "$s" "$want" || { echo "the end gate lacks: $want" >&2; false; }
+  done
+}
