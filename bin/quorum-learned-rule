@@ -10,6 +10,11 @@
 #                                         that quotes it as `learned rule: "<its first words>"` ("never" if none).
 #                                         A rule is stale when it's older than N days (default 90) and no review
 #                                         cited it in that time
+#   quorum-learned-rule cited <slug> [--round N] [--disputes]
+#                                         one line per learned rule that task <slug>'s review rounds cited, as
+#                                         ROUND<TAB>KEEP|DROP<TAB>RULE<TAB>FINDING, from each round's votes.md then
+#                                         disputes.md under .tasks/<slug>/review/. --round N reads round N only;
+#                                         --disputes leaves out what the same round's votes.md already gave
 #   quorum-learned-rule pattern add GLOB REGEX "MESSAGE" [SRC]
 #                                         record a pattern rule in .claude/quorum.json: while a task builds or is in
 #                                         review, hooks/protect-checks.sh blocks an Edit or Write that puts text
@@ -131,5 +136,59 @@ case "${1:-}" in
       verdict=kept; [ "$old" = 1 ] && [ "$recent" = 0 ] && verdict=stale
       printf '%s\t%s\t%s\t%s\n' "$r" "${added:-unknown}" "$cited" "$verdict"
     done < <(rules) ;;
-  *) die "usage: quorum-learned-rule list | add \"RULE\" [SOURCE] | remove \"RULE\" | audit [--days N] | pattern ..." ;;
+  cited)
+    shift
+    slug=""; round=""; disp=0
+    while [ $# -gt 0 ]; do
+      case $1 in
+        --round) printf '%s' "${2:-}" | grep -Eq '^[0-9]+$' || die "--round needs a whole number"; round=$2; shift 2 ;;
+        --disputes) disp=1; shift ;;
+        -*) die "usage: quorum-learned-rule cited <slug> [--round N] [--disputes]" ;;
+        *) [ -z "$slug" ] || die "usage: quorum-learned-rule cited <slug> [--round N] [--disputes]"; slug=$1; shift ;;
+      esac
+    done
+    [ -n "$slug" ] || die "usage: quorum-learned-rule cited <slug> [--round N] [--disputes]"
+    printf '%s' "$slug" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._-]*$' || die "not a task slug: $slug"
+    [ -d "$ROOT/.tasks/$slug" ] || die "no task folder: .tasks/$slug"
+    R=(); K=(); n=0
+    while IFS= read -r r; do R[n]=$r; K[n]=$(norm "$r"); n=$((n + 1)); done < <(rules)
+    [ "$n" -gt 0 ] || exit 0
+    out=""
+    for num in $(for d in "$ROOT/.tasks/$slug/review"/round-*/; do
+        [ -d "$d" ] || continue
+        d=${d%/}; d=${d##*round-}
+        case $d in ''|*[!0-9]*) continue ;; esac
+        printf '%s\n' "$d"
+      done | sort -n); do
+      [ -z "$round" ] || [ "$((10#$num))" -eq "$((10#$round))" ] || continue
+      src=0
+      for name in votes.md disputes.md; do
+        f="$ROOT/.tasks/$slug/review/round-$num/$name"
+        if [ -f "$f" ]; then
+          while IFS=$'\t' read -r kind finding quote; do
+            q=$(norm "$quote")
+            i=0
+            while [ "$i" -lt "$n" ]; do
+              if cite_match "$q" "${K[$i]}"; then
+                out="$out$((10#$num))"$'\t'"$src"$'\t'"$kind"$'\t'"${R[$i]}"$'\t'"$finding"$'\n'
+              fi
+              i=$((i + 1))
+            done
+          done < <(awk '
+            { sub(/\r$/, "") }
+            /^## Dropped[ \t]*$/ { dropped = 1; f = ""; next }
+            !dropped && /^\[(IMPORTANT|NIT|PRE-EXISTING)\] / { f = loc($0) }
+            dropped && /^DROP / { f = loc(substr($0, 6)) }
+            { s = $0; while (f != "" && match(s, /learned rule: "[^"]*"/)) {
+                print (dropped ? "DROP" : "KEEP") "\t" f "\t" substr(s, RSTART + 15, RLENGTH - 16); s = substr(s, RSTART + RLENGTH) } }
+            function loc(x,  i) { i = index(x, " — "); return i ? substr(x, 1, i - 1) : x }' "$f")
+        fi
+        src=1
+      done
+    done
+    [ -z "$out" ] || printf '%s' "$out" | awk -F'\t' -v disp="$disp" '
+      { k = $1 "\t" substr($0, length($1) + length($2) + 3) }
+      $2 == 0 { v[k] = 1 }
+      !(k in seen) && (!disp || ($2 == 1 && !(k in v))) { seen[k] = 1; print k }' ;;
+  *) die "usage: quorum-learned-rule list | add \"RULE\" [SOURCE] | remove \"RULE\" | audit [--days N] | cited <slug> [--round N] [--disputes] | pattern ..." ;;
 esac
