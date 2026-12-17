@@ -34,8 +34,8 @@ With `--yes`, it takes the spec choices it lists, the research sub-questions, an
 It still asks about a HIGH tier, a HIGH plan, a ticket's requirements, a failed ticket save, and a note's spec-change
 question.
 
-It never pushes or opens a PR. It ends at the end gate, one question: merge the task into the local default branch,
-draft a PR (it ends with the draft and the commands to run), or stop. `--yes` never picks the merge. The merge goes
+It never pushes or opens a PR. It ends at the end gate: merge the task into the local default branch,
+draft a PR (it ends with the draft and the commands to run), or stop. `--yes` never picks the merge. When a review cited a learned rule, the end gate also shows it and asks whether it was wrong here; see [Learning from mistakes](learning-from-mistakes.md). The merge goes
 through `quorum-branch merge`'s checks, then the checks run again on the default branch; see
 [the local merge](reference.md#local-merge).
 
