@@ -1376,3 +1376,10 @@ ROWS
     holds "$s" "$want" || { echo "step 4 lacks: $want" >&2; false; }
   done
 }
+
+@test "steps: clear-offer review-loop checks the gate between rounds, reads --yes from the run marker and marks the run" {
+  s=$(section skills/review-loop/steps.md '## 2. Each round')
+  for want in 'quorum-session requests --check' '<clear_gate>' 'quorum-run saved' 'quorum-run offered' 'quorum-run stage' 'skills/pipeline-laws/clear-offer.md'; do
+    holds "$s" "$want" || { echo "section 2 lacks: $want" >&2; false; }
+  done
+}

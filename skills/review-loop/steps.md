@@ -168,7 +168,23 @@ Let N = `quorum-state get round` + 1. Stop the loop if N > max_rounds (see step 
 7. **Route:**
    - `quorum-findings count IMPORTANT survivors.md` is 0 → `quorum-state set status CONVERGED`, go to step 6.
    - N = max_rounds → go to step 5 (HALTED).
-   - Otherwise `quorum-branch record`, start the builder (step 4) with `survivors.md`, then start round N+1.
+   - Otherwise `quorum-branch record`, start the builder (step 4) with `survivors.md`, then sub-step 8, then start
+     round N+1.
+8. **Offer a /clear between rounds.** This runs once step 4 is done with this round's builder: its commits are
+   recorded and logged, `review/builder.md` is checked, and any dispute and the second pass are handled. It runs
+   before round N+1's sub-step 1. It never runs after step 1's pending findings, on the `CONVERGED` or `HALTED`
+   routes, or when step 4 stopped the loop.
+   - Run `quorum-run saved <session>`. When it prints a `yes` line, skip this sub-step and run no count.
+   - Otherwise run `quorum-session requests --check --gate <clear_gate> <session>`. On any exit but 0, say nothing
+     about it and start round N+1.
+   - On exit 0, in a `/quorum:run` session, run `quorum-run offered <session>`. Then end the turn with the offer in
+     `<plugin root>/skills/pipeline-laws/clear-offer.md`.
+   - `<resume>` is a bare `/quorum:run` in a run, else a bare `/quorum:review-loop`. The task stays `IN_REVIEW` at
+     round N.
+   - **A Stop-hook block.** When the Stop hook blocks the turn that ended with this offer, say in one line that the
+     offer is withdrawn and the round goes on. In a `/quorum:run` session, run `quorum-run stage <session>` once:
+     `offered` lowered `stages` by one for a resume that now never runs, and this puts the count back. Then start
+     round N+1. Leave the marker's `offered` line.
 
 ## 3. Hand-off rules
 
