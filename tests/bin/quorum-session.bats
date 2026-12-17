@@ -418,6 +418,11 @@ T=$'\t'
   printf '{"sessionId":"someone-else"}\n' > "$CLAUDE_CONFIG_DIR/sessions/a.json"
   lf
   [ "$status" -eq 0 ]; [[ "${lines[0]}" == *"${T}hints: none" ]]
+  # A longer id holding the leftover id is not that id.
+  printf '{"sessionId":"left-10"}\n' > "$CLAUDE_CONFIG_DIR/sessions/b.json"
+  printf '{"sessionId":"x-left-1"}\n' > "$CLAUDE_CONFIG_DIR/sessions/c.json"
+  lf
+  [ "$status" -eq 0 ]; [[ "${lines[0]}" == *"${T}hints: none" ]]
 }
 
 @test "leftovers: list: lines are in id byte order whatever the locale" {
@@ -516,6 +521,17 @@ T=$'\t'
   [ "${lines[2]}" = "removed .tasks/.map-sessions/p1" ]
   [ "${#lines[@]}" -eq 3 ]
   [ ! -e .tasks/.active-sessions/p1 ]; [ ! -e .tasks/.run-sessions/p1 ]; [ ! -e .tasks/.map-sessions/p1 ]
+}
+
+@test "leftovers: remove: a file that can't be removed exits 3, is named on stderr, and gets no removed line" {
+  ptr p1 x; runm p1 '2026-12-01 10:00\n'
+  deny_write .tasks/.active-sessions .tasks/.active-sessions/p1 || skip "a folder can't be made unwritable here"
+  lf --remove p1
+  allow_write .tasks/.active-sessions .tasks/.active-sessions/p1
+  [ "$status" -eq 3 ]
+  [ -f .tasks/.active-sessions/p1 ]
+  [ "$output" = "removed .tasks/.run-sessions/p1" ]
+  [[ "$stderr" == *"could not remove .tasks/.active-sessions/p1"* ]]
 }
 
 @test "leftovers: remove: another id's files and .tasks/.active are untouched" {

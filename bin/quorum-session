@@ -217,12 +217,17 @@ case "$cmd" in
     T="$("$HERE/quorum-active-task" --main)/.tasks"
 
     if [ -n "$rid" ]; then
-      found=0
+      found=0; failed=0
       for k in active run map; do
         f="$T/.$k-sessions/$rid"
         [ -f "$f" ] || continue
-        if rm -f "$f" 2>/dev/null && [ ! -e "$f" ]; then printf 'removed .tasks/.%s-sessions/%s\n' "$k" "$rid"; found=1; fi
+        if rm -f "$f" 2>/dev/null && [ ! -e "$f" ]; then
+          printf 'removed .tasks/.%s-sessions/%s\n' "$k" "$rid"; found=1
+        else
+          echo "quorum-session: could not remove .tasks/.$k-sessions/$rid" >&2; failed=1
+        fi
       done
+      [ "$failed" = 0 ] || exit 3
       [ "$found" = 1 ] || { echo "quorum-session: no files for session $rid" >&2; exit 1; }
       exit 0
     fi

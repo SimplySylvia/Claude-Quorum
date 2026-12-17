@@ -1042,7 +1042,7 @@ unreadable. HINTS is `hints: session file, transcript` or `hints: none`: a `sess
 or gone. Before listing, it adopts the calling session's own pre-clear id's files (stderr, ending `· found by
 quorum-session leftovers`), so they aren't listed as another session's. It exits 0 and prints nothing when there are
 none. `quorum-session leftovers --remove <id>` removes that id's three files and prints `removed .tasks/<folder>/<id>`
-for each. It exits 1 when it found none, and 2 for no id, an invalid id, the calling session's own id or another
+for each. It exits 1 when it found none, 3 when a file is still there after the attempt (a stderr line names it; the others are still removed), and 2 for no id, an invalid id, the calling session's own id or another
 argument, before it adopts or removes anything. It never removes anything else. `/quorum:run` and `/quorum:map` list
 the leftovers and ask before removing any, in batches of at most 4; `--yes` only shows them. Once the run has asked
 (`quorum-run asked`), `quorum-active-task --set`'s warning asks nothing more. That warning ends with `; to remove its
