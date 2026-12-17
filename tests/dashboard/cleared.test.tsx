@@ -180,6 +180,24 @@ test('two checks started together place once', async ($, on) => {
   expect(st.placed).toEqual(['cleared-sess-c4'])
 })
 
+test('two checks both waiting on the record read place once', async ($, on) => {
+  const files: Record<string, string> = {}
+  const st = arena(on, files)
+  await start($, st, 'sess-c4b')
+  await settle()
+  files[`${dir}/sess-c4b`] = recordOf(5)
+  let open = () => {}
+  st.seen.readGate = new Promise<void>(resolve => { open = resolve })
+  const a = turn($)
+  const b = turn($)
+  for (let i = 0; i < 10 && st.seen.readsWaiting < 2; i++) await settle()
+  expect(st.seen.readsWaiting).toBe(2)
+  open()
+  await Promise.all([a, b])
+  await later()
+  expect(st.placed).toEqual(['cleared-sess-c4b'])
+})
+
 test('a record that appears after the first check places at the next check', async ($, on) => {
   const files: Record<string, string> = {}
   const st = arena(on, files)

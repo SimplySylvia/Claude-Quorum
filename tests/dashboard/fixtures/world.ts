@@ -35,7 +35,7 @@ export function world(on: On, files: Record<string, string>, root = '/repo', mti
     status: [] as (string | undefined)[], toasts: [] as string[], toastMs: [] as (number | undefined)[], notified: [] as string[], session: 'sess-a',
     notify: 'sent' as 'sent' | 'bell' | 'unsent' | 'reject' | 'throw' | 'held', held: [] as ((answer: UiNotifyResult) => void)[], toastFails: '' as '' | 'throw' | 'deny', copyFails: '' as '' | 'throw' | 'deny', opened: 0, ticks: 0, live: [] as string[], listedAs: {} as Record<string, { type?: string; status?: AgentStatus }>, listed: 0, listFails: false, copied: [] as string[], filled: [] as string[], draft: '', reads: [] as string[], writes: [] as string[],
     panes: [] as { id: string; title: string | undefined; focus: true | undefined }[], closes: [] as { id: string; origin: string }[], up: [] as string[], refused: [] as string[],
-    paneAnswer: 'placed' as 'placed' | 'unplaced' | 'held', panesHeld: false, panesAtCall: false, closesHeld: false, unplaced: [] as string[], focusCalls: 0, fileReads: [] as string[],
+    paneAnswer: 'placed' as 'placed' | 'unplaced' | 'held', panesHeld: false, panesAtCall: false, closesHeld: false, unplaced: [] as string[], focusCalls: 0, fileReads: [] as string[], readGate: null as Promise<void> | null, readsWaiting: 0,
     fsLog: [] as string[], readFails: {} as Record<string, string>, writeFails: '',
     release: () => { for (const go of heldOpens.splice(0)) go() },
     releasePanes: () => { for (const go of heldPanes.splice(0)) go() },
@@ -92,10 +92,12 @@ export function world(on: On, files: Record<string, string>, root = '/repo', mti
     seen.reads.push(path)
     seen.fileReads.push(path)
     seen.fsLog.push(`read ${path}`)
+    const gate = seen.readGate !== null && path.includes('.cleared-sessions') ? seen.readGate : null
     const failure = seen.readFails[path]
     if (failure !== undefined) return { deny: failure }
     const text = file(path)
     if (text === undefined) throw new Error(`ENOENT: ${e.path}`)
+    if (gate !== null) { seen.readsWaiting++; return gate.then(() => ({ value: text })) }
     return { value: text }
   })
   on('fs.exists', (_, e) => { const path = posix(e.path); seen.reads.push(path); seen.fsLog.push(`exists ${path}`); return { value: file(path) !== undefined } })
