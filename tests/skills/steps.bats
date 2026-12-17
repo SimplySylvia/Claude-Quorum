@@ -4,7 +4,8 @@ load ../helpers
 # Each stage /quorum:run chains keeps its instructions in steps.md. Placeholders are only filled in inside a
 # SKILL.md, so a value a step uses must be given by the stage's SKILL.md and by run's.
 STAGES="spec-and-eval plan build simplify-diff review-loop blind-test pr-draft"
-VALUES="plugin root|session|arguments|max_rounds|nit_cap|security_on_medium|reviewer_model|helper_model|worktrees|mechanical_model|open_plan_page"
+VALUES="plugin root|session|arguments|max_rounds|nit_cap|security_on_medium|reviewer_model|standard_model"
+VALUES="$VALUES|worker_model|helper_model|model_overrides|worktrees|mechanical_model|open_plan_page|final_checks"
 
 @test "every stage has a steps.md, and its SKILL.md points to it" {
   for s in $STAGES; do
@@ -37,7 +38,7 @@ VALUES="plugin root|session|arguments|max_rounds|nit_cap|security_on_medium|revi
     echo "research/steps.md uses a placeholder"; return 1
   fi
   for caller in research spec-and-eval run map; do
-    for v in "plugin root" reviewer_model; do
+    for v in "plugin root" standard_model; do
       grep -qF -- "- \`<$v>\`:" "$REPO_ROOT/skills/$caller/SKILL.md" || { echo "$caller/SKILL.md doesn't give $v"; return 1; }
     done
   done
@@ -266,6 +267,36 @@ SITES
   done
   # The builder's report also has its stop stamp removed before each start, so an old stamp can't hide a new Write.
   grep -qF 'rm -f <path> <path>.from-reply <path>.last-stop' "$REPO_ROOT/skills/review-loop/steps.md"
+}
+
+@test "run notes: the run, the shared Reports rule and the guard name the same notes file and Sent heading" {
+  # The run writes the file and moves a note under the Sent heading, the shared rule tells each agent to read the
+  # file but not that section, and the guard keeps agents from writing it: the three must name the same values.
+  run_skill=$(tr '\n' ' ' < "$REPO_ROOT/skills/run/SKILL.md" | tr -s ' ')
+  rule=$(reports_rule skills/review-loop/steps.md)
+  guard=$(cat "$REPO_ROOT/hooks/protect-checks.sh")
+  for want in '.tasks/<slug>/notes.md' '## Sent with Change the spec'; do
+    [[ "$run_skill" == *"$want"* ]] || { echo "skills/run/SKILL.md doesn't name: $want"; return 1; }
+    [[ "$rule" == *"$want"* ]] || { echo "the Reports rule doesn't name: $want"; return 1; }
+  done
+  [[ "$guard" == *'.tasks/<slug>/notes.md'* ]] || { echo "hooks/protect-checks.sh doesn't name: .tasks/<slug>/notes.md"; return 1; }
+}
+
+@test "every agent that edits or runs code names its tools, so it carries none of the user's other tools" {
+  # An agent with no tools: line starts with every tool in the user's setup, MCP servers included, and carries their
+  # definitions through each call. The blind user and the a11y auditor keep that: they drive the app with whatever
+  # browser tools the user has.
+  fm() { awk 'NR == 1 { next } /^---$/ { exit } { print }' "$REPO_ROOT/agents/$1.md"; }
+  [ "$(fm builder | grep '^tools:')" = 'tools: Read, Grep, Glob, Edit, Write, NotebookEdit, Bash, TaskStop, Skill' ]
+  [ "$(fm prover | grep '^tools:')" = 'tools: Read, Grep, Glob, Write, Bash, TaskStop' ]
+  # The prover still never edits.
+  fm prover | grep -qx 'disallowedTools: Edit, NotebookEdit, Agent'
+  # Every other agent but the two that need the browser has a list too.
+  for f in "$REPO_ROOT"/agents/*.md; do
+    a=$(basename "$f" .md)
+    case "$a" in blind-user|a11y-auditor) continue ;; esac
+    fm "$a" | grep -q '^tools: ' || { echo "agents/$a.md has no tools: line"; return 1; }
+  done
 }
 
 @test "every agent definition says to Write its full report to the Report file, then hand back one line" {
@@ -649,7 +680,7 @@ subsection() {
 }
 
 @test "a built MEDIUM or HIGH task goes to simplify-diff, the early blind test, then review-loop" {
-  row=$(grep -F '| `BUILDING`, `base_sha` set, every step built |' "$REPO_ROOT/skills/run/SKILL.md")
+  row=$(grep -F '| `BUILDING`, `base_sha` set, and the build finished: `quorum-plan sliced` fails (one builder built the whole plan), or `quorum-plan next` prints nothing (every step of a sliced plan is built) |' "$REPO_ROOT/skills/run/SKILL.md")
   [ "$(printf '%s\n' "$row" | wc -l | tr -d ' ')" -eq 1 ]
   stage=$(printf '%s' "$row" | awk -F '|' '{ print $3 }')
   until=$(printf '%s' "$row" | awk -F '|' '{ print $5 }')
@@ -669,6 +700,18 @@ subsection() {
   for s in blind-test review-loop; do
     grep '^description:' "$REPO_ROOT/skills/$s/SKILL.md" | grep -qi 'early' || { echo "$s/SKILL.md's description doesn't name the early run"; return 1; }
   done
+}
+
+@test "run sends a built task back to build only when a sliced build stopped partway" {
+  # built_steps is pushed only for a sliced plan (build's step 3), so after one builder builds a plan of 1-3 steps,
+  # `quorum-plan next` still prints 1. Read alone it would send the finished task back to build until the stage cap.
+  partway=$(grep -F '| `BUILDING`, `base_sha` set, `quorum-plan sliced` succeeds, and `quorum-plan next` prints a step (a sliced build that stopped partway) | `build` |' "$REPO_ROOT/skills/run/SKILL.md")
+  [ "$(printf '%s\n' "$partway" | wc -l | tr -d ' ')" -eq 1 ] || { echo "the partway row doesn't require a sliced plan"; return 1; }
+  # No other row routes on `quorum-plan next` alone.
+  [ "$(grep -c '^| `BUILDING`, `base_sha` set' "$REPO_ROOT/skills/run/SKILL.md")" -eq 2 ]
+  grep -F '| `BUILDING` |' "$REPO_ROOT/skills/pipeline-laws/SKILL.md" \
+    | grep -qF '(`quorum-plan sliced` succeeds and `quorum-plan next` prints a step)' \
+    || { echo "pipeline-laws' BUILDING row sends an unsliced finished build back to build"; return 1; }
 }
 
 @test "every stage that starts from BUILDING removes a blind marker a cut-off blind test left" {
@@ -860,7 +903,7 @@ bullet() {
   for not in 'One round of the review loop' 'review-loop-light.svg'; do
     [[ "$sub" != *"$not"* ]] || { echo "the blocking rules run into the review loop: $not"; return 1; }
   done
-  ! grep -qx 'What a blind test blocks on:' "$REPO_ROOT/$f"
+  ! grep -qx 'What a blind test blocks on:' "$REPO_ROOT/$f" || false
 }
 
 @test "the friction triager splits CAUSED from CAUSED-LOW" {
@@ -1261,4 +1304,64 @@ pr_step() { awk -v a="$1" -v b="$2" 'index($0, b) == 1 { f = 0 } index($0, a) ==
   for want in "${fields[@]}"; do
     holds "$guide_text" "$want" || { echo "guides/running-a-task.md doesn't name: $want"; return 1; }
   done
+}
+
+@test "the writing rule keeps its nine numbered rules and points to its lists" {
+  w="$REPO_ROOT/skills/pipeline-laws/writing.md"; x="$REPO_ROOT/skills/pipeline-laws/writing-extra.md"
+  [ -f "$x" ]
+  # Stages cite the rules by number, so all nine stay, in order, in the file every agent reads.
+  for n in 1 2 3 4 5 6 7 8 9; do
+    [ "$(grep -c "^$n\. \*\*" "$w")" -eq 1 ] || { echo "rule $n is not in writing.md exactly once"; return 1; }
+  done
+  [ "$(grep -c 'writing-extra\.md' "$w")" -ge 3 ]
+  # The catalogues live in one file, not both: a copy in writing.md would put the saving back and invite drift.
+  for s in 'Merged-base check:' 'learned rule: "' 'quorum-findings` reads'; do
+    grep -qF "$s" "$x" || { echo "writing-extra.md lost: $s"; return 1; }
+    grep -qF "$s" "$w" && { echo "writing.md took back: $s"; return 1; }
+  done
+  # Every glossary term sits in exactly one of the two tables.
+  terms() { awk -F'|' '/^\| [a-z]/ { gsub(/^ +| +$/, "", $2); print $2 }' "$1" | sort; }
+  [ -z "$(comm -12 <(terms "$w") <(terms "$x"))" ] || { echo "a glossary term is in both files"; return 1; }
+  [ "$(cat <(terms "$w") <(terms "$x") | sort -u | wc -l | tr -d ' ')" -eq 14 ]
+  # The split only pays if the file every agent reads is the smaller one.
+  [ "$(wc -c < "$w")" -lt 6600 ]
+}
+
+@test "steps: clear-keeps-task every stage's task lookup adopts a cleared session's task" {
+  # A stage typed first after a clear finds no task unless its lookup adopts: each anchored line must run
+  # `quorum-active-task --adopt --by /quorum:<stage>` and keep no plain `quorum-active-task`.
+  while IFS='|' read -r file anchor stage; do
+    [ -n "$file" ] || continue
+    lines=$(grep -F -- "$anchor" "$REPO_ROOT/$file") || { echo "$file has no line with: $anchor"; return 1; }
+    while IFS= read -r line; do
+      holds "$line" "quorum-active-task --adopt --by /quorum:$stage" \
+        || { echo "$file: the lookup doesn't adopt: $line"; return 1; }
+      if holds "$line" '`quorum-active-task`'; then echo "$file: a plain lookup is left: $line"; return 1; fi
+    done <<< "$lines"
+  done <<'ROWS'
+skills/blind-test/steps.md|Work on the active task|blind-test
+skills/review-loop/steps.md|Work on the active task|review-loop
+skills/simplify-diff/steps.md|Work on the active task|simplify-diff
+skills/build/steps.md|Use the slug in|build
+skills/plan/steps.md|Use the slug in|plan
+skills/pr-draft/steps.md|Use the slug in|pr-draft
+skills/pipeline-laws/SKILL.md|Find the active task with|pipeline-laws
+skills/run/SKILL.md|prints a slug whose status isn't|run
+skills/spec-and-eval/steps.md|At `SPECCING`, the spec goes on|spec-and-eval
+ROWS
+}
+
+@test "steps: clear-keeps-task the run names the marker's slug, stage and saved commands" {
+  f="$REPO_ROOT/skills/run/SKILL.md"
+  for want in 'quorum-run slug' 'quorum-run stage' 'quorum-run saved'; do
+    grep -qF -- "$want" "$f" || { echo "run/SKILL.md doesn't name: $want"; return 1; }
+  done
+}
+
+@test "steps: clear-keeps-task simplify-diff records its run and the finished-build row reads it" {
+  grep -qF 'set simplified' "$REPO_ROOT/skills/simplify-diff/steps.md" \
+    || { echo "simplify-diff/steps.md doesn't name: set simplified"; return 1; }
+  row=$(grep -F 'the build finished' "$REPO_ROOT/skills/run/SKILL.md")
+  [ -n "$row" ] || { echo "run/SKILL.md has no finished-build row"; return 1; }
+  holds "$row" 'simplified' || { echo "the finished-build row doesn't name simplified: $row"; return 1; }
 }

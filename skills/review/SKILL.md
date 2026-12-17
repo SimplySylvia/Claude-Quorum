@@ -28,17 +28,27 @@ it and the path bare (no backticks or quotes, and no `//`); the path is the rela
 under `.tasks/` of the folder you work in (the main working tree, or the task's own worktree). Just before it, on a
 line of its own, put these words as they are: "Write your full report with the Write tool to the file named on the
 next line, then reply with one line: your report's status line, then ` · ` and that path." The two lines go
-together: a step that names a prompt's `Report file:` line means both. If the agent stops without writing the file,
-a hook asks it once to write it, and then saves its reply there with an empty `<path>.from-reply` beside it. When
-the agent has handed back, wait for the file to be there and not empty: check `test -s <path>` about once a second,
-for up to 10 seconds. Then run `quorum-report-check <kind> <path>` with the kind the step names; a file still
-missing fails it. On a failure, try once more: `rm -f <path> <path>.from-reply` and start the agent anew with the
-same prompt (a step that starts the builder or the planner says how it asks again instead), then wait and check
-again. A second failure stops the step: say which report failed and show the line the helper printed, unless the
-step says how it goes on. To ask an agent again without starting it anew, do it the same way: remove both files
-first, then wait. Outside a user gate, show the hand-back (the status line and the path), not the file, and take
-what the step decides on from the file with helpers and greps. If a reply is not one line holding ` · `, show the
-file's status line (its first line, or the `Result:` line of a proof or a blind report) and the path in its place.
+together: a step that names a prompt's `Report file:` line means both. When `.tasks/<slug>/notes.md` holds a note
+under its `## Notes` heading
+(`awk '{sub(/\r$/,"")} /^## /{f=($0=="## Notes")} f&&/^### /{n++} END{exit !n}' .tasks/<slug>/notes.md` exits 0), put
+one more line just before those two, with `<round>` from `quorum-state --task <slug> get round` (`0` before the first
+review round): "Notes from the user are in `.tasks/<slug>/notes.md`, and this is round <round>. Read its `## Notes`
+section: the notes steer your work within the spec. Where a note conflicts with `rd.md` or `eval.md`, the spec wins. A
+note whose heading names an earlier round may already be handled. Don't read the notes under
+`## Sent with Change the spec`." With no such file, or no note under `## Notes`, leave the line out. A step that
+starts an agent with "only this" still adds the line. `quorum:blind-user`'s prompt never carries it: a note may hold
+hints about the code, and the blind user must know nothing of it. Every other agent's prompt does, the friction
+triager's included. If the agent stops without writing the file, a hook asks it once to write it, and then saves its
+reply there with an empty `<path>.from-reply` beside it. When the agent has handed back, wait for the file to be there
+and not empty: check `test -s <path>` about once a second, for up to 10 seconds. Then run `quorum-report-check <kind>
+<path>` with the kind the step names; a file still missing fails it. On a failure, try once more: `rm -f <path>
+<path>.from-reply` and start the agent anew with the same prompt (a step that starts the builder or the planner says
+how it asks again instead), then wait and check again. A second failure stops the step: say which report failed and
+show the line the helper printed, unless the step says how it goes on. To ask an agent again without starting it anew,
+do it the same way: remove both files first, then wait. Outside a user gate, show the hand-back (the status line and
+the path), not the file, and take what the step decides on from the file with helpers and greps. If a reply is not one
+line holding ` · `, show the file's status line (its first line, or the `Result:` line of a proof or a blind report)
+and the path in its place.
 
 ## 1. Preconditions
 
@@ -89,9 +99,10 @@ offered, worded as `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` says; 
 
 ## 5. Models
 
-Resolve the reviewer model as in `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/models.md` (configured default:
-`reviewer_model` = ${user_config.reviewer_model}), with `--task <id>`. Only the reviewer choice applies here; the
-builder runs on the session's model.
+Resolve the model choices as in `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/models.md` (configured defaults:
+`reviewer_model` = ${user_config.reviewer_model}, `standard_model` = ${user_config.standard_model},
+`worker_model` = ${user_config.worker_model}, `model_overrides` = ${user_config.model_overrides}), with
+`--task <id>`; resolve `worker_model` only when `--fix` is given. No helper agent runs here.
 
 ## 6. Review
 
@@ -99,21 +110,22 @@ builder runs on the session's model.
 `${CLAUDE_PLUGIN_ROOT}/skills/init-pipeline/templates/REVIEW.md`, sections 1, 2, and 5 (its sections 3 and 4 are
 placeholders for `/quorum:init-pipeline` to fill in). Call this `<RULES>` below.
 
-1. **Start the reviewers in one message, in parallel**, each with `reviewer_model` (they must not see each other
-   or you). Changed files from `git diff --name-only <range>`:
+1. **Start the reviewers in one message, in parallel** — the code reviewers and the security reviewer with
+   `reviewer_model`, the docs and accessibility auditors with `standard_model`, unless `model_overrides` names
+   the agent (they must not see each other or you). Changed files from `git diff --name-only <range>`:
 
    | Reviewer | Persona or mode | When | Saved as |
    |---|---|---|---|
    | `quorum:code-reviewer` | **Logic & Edge-Case Hunter** | always | `logic.md` |
    | `quorum:code-reviewer` | **Architecture, Security & Drift Hunter** | MEDIUM, HIGH | `architecture.md` |
-   | `quorum:pattern-auditor` | (none) | MEDIUM, HIGH | `patterns.md` |
-   | `quorum:docs-auditor` | (none) | MEDIUM, HIGH, or any tier when the range changes docs | `docs.md` |
+   | `quorum:docs-auditor` | (none) | any tier when the range changes a docs path (defined in the Test Adequacy Hunter row below) | `docs.md` |
    | `quorum:code-reviewer` | **Test Adequacy Hunter** | MEDIUM, HIGH: the range changes a test path (paths with `test`, `spec`, `__tests__`, `e2e`, `cypress`), or any path that is not a docs path; LOW: the range changes a test path; never on the fast path. A docs path is a root `.md` file, or anything under the root's `changelog.d/`, `guides/` or `docs/` | `tests.md` |
    | `quorum:a11y-auditor` | mode **diff** | the range changes UI (markup, components, styles: for example `.tsx`, `.jsx`, `.vue`, `.svelte`, `.html`, `.css`) | `a11y.md` |
    | `quorum:security-reviewer` | (none) | HIGH, or MEDIUM with `${user_config.security_on_medium}` `true` | `security.md` |
 
-   Each gets only this, and its `Report file:` line from step 2 (fill in the values; leave out the persona line for
-   the auditors and the security reviewer, and use "Mode: diff" for the a11y auditor):
+   Each gets only this, and its `Report file:` line from step 2, with the notes line just before it when the
+   **Reports.** rule adds one (fill in the values; leave out the persona line for the docs auditor and the security
+   reviewer, and use "Mode: diff" for the a11y auditor):
 
    > Standalone review. Persona: <persona>. Review the diff range `<range>` (`git diff <range>`) in this repo.
    > There's no task spec or plan: the change's intent is in `.tasks/<id>/intent.md`. Read `<RULES>` and follow it,
@@ -187,7 +199,7 @@ Only when `[IMPORTANT]` findings survive.
 1. `quorum-state --task <id> set status FIXING`, then `printf '%s\n%s\n' <id> ${CLAUDE_SESSION_ID} >
    .tasks/.review-fix-active`. While this file exists, the builder's SubagentStop hook in this session runs
    `verify-completion.sh` against this review, so the builder can't hand back with failing checks.
-2. Start `quorum:builder` with:
+2. Start `quorum:builder` with `worker_model` (unless `model_overrides` names `builder`) and:
 
    > Standalone review, `<id>`. Fix the `[IMPORTANT]` findings in `.tasks/<id>/run-<N>/survivors.md` (run
    > `quorum-findings important` on it). Each has a Pattern Category: fix the cited line and every other instance

@@ -13,26 +13,20 @@
 # agent's own exemption. Not a sandbox: a script can hide what it writes.
 #
 # Without a map session, or on any failure to tell, it exits 0 at once. Bash 3.2 compatible.
+#
+# hooks.json runs this through pretool-guards.sh, which reads the input and resolves the task context once for the
+# three guards that share this matcher. It still runs on its own, which is how the tests run it.
 set -uo pipefail
 
 case $0 in */*) HERE=$(cd "${0%/*}" && pwd) ;; *) HERE=$(pwd) ;; esac  # dirname "$0", without a dirname process
 BIN="$HERE/../bin"
-# shellcheck source=hooks/shell-words.sh
-. "$HERE/shell-words.sh"
-# shellcheck source=hooks/task-context.sh
-. "$HERE/task-context.sh"
-# shellcheck source=libexec/git-probe.sh
-. "$HERE/../libexec/git-probe.sh"
-
-input=$(cat 2>/dev/null || true)
-tool=$(printf '%s' "$input" | jq -r '.tool_name // empty' 2>/dev/null) || exit 0
-case "$tool" in Edit|Write|NotebookEdit|Bash) ;; *) exit 0 ;; esac
-session=$(printf '%s' "$input" | jq -r '.session_id // empty' 2>/dev/null)
-printf '%s' "$session" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9_-]*$' || exit 0
-cwd=$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null)
-if [ -n "$cwd" ] && [ -d "$cwd" ]; then cd "$cwd" 2>/dev/null || exit 0; fi
-quorum_git_probe
-task_context "$BIN"
+if [ -z "${QUORUM_GUARD_DISPATCH:-}" ]; then
+  # Running alone: read the input and the helpers itself, as pretool-guards.sh does when it runs the three together.
+  # shellcheck source=hooks/guard-prelude.sh
+  . "$HERE/guard-prelude.sh"
+fi
+valid_id "$session" || exit 0
+guard_context
 MAIN=$TASK_MAIN; [ -n "$MAIN" ] || exit 0
 marker="$MAIN/.tasks/.map-sessions/$session"
 [ -f "$marker" ] || exit 0
@@ -79,10 +73,9 @@ block() {
 
 case "$tool" in
   Edit|Write|NotebookEdit)
-    path=$(printf '%s' "$input" | jq -r '.tool_input.file_path // .tool_input.notebook_path // empty')
-    if rel=$(in_repo "$path"); then block "$tool $rel changes the repository."; fi ;;
+    if rel=$(in_repo "$tpath"); then block "$tool $rel changes the repository."; fi ;;
   Bash)
-    cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty')
+    cmd=$tcmd
     while IFS= read -r stage; do
       if sub=$(git_subcommand "$stage"); then
         case "$sub" in commit|push|merge|rebase|reset|cherry-pick|revert|am|apply) block "git $sub changes the repository." ;; esac

@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# Say whether .claude/hooks/verify-completion.sh has already passed on exactly the tree that's there now.
+#
+#   quorum-verify-stamp [--task SLUG] [--changed|--full] current   exit 0 when the stamp is current, 1 when not
+#   quorum-verify-stamp [--task SLUG] [--changed|--full] show      print the stamp's key and the tree's key, or
+#                                                                   "none" for either
+#
+# --changed (the default) asks whether the checks passed at the scope the Stop hook runs them at: changed, against
+# the task's base_sha (full when it has none). --full asks whether they passed at the full scope. The scope is part
+# of the key, so a pass of the changed scope is never current for --full.
+#
+# The builder's SubagentStop hook (hooks/stop-verify.sh) runs the repo's checks and, on a pass, stamps
+# .tasks/<task>/verify-pass with a key of the tree: HEAD, the staged and unstaged diffs, the untracked files
+# outside .tasks/, the verify script, the tree's path, verify_timeout_s, the plugin version and the scope. `current`
+# recomputes that key and compares. When it matches, running the checks again would run the same script over
+# the same bytes, so a stage that has just watched a builder hand back can report the pass instead of
+# spending the time again. Anything unexpected -- no stamp, no task, an unborn HEAD, a dirty submodule, an
+# unreadable untracked file, a git error -- is "not current", so the checks run.
+#
+# `current` never writes the stamp and never runs the checks. Only the Stop hook and bin/quorum-checks, which have
+# actually run them, write it. Bash 3.2 compatible.
+set -uo pipefail
+
+die() { echo "quorum-verify-stamp: $*" >&2; exit 2; }
+case $0 in */*) HERE=$(cd "${0%/*}" && pwd) ;; *) HERE=$(pwd) ;; esac
+BIN="$HERE"
+# shellcheck source=libexec/git-probe.sh
+. "$HERE/../libexec/git-probe.sh"
+# shellcheck source=hooks/verify-key.sh
+. "$HERE/../hooks/verify-key.sh"
+# shellcheck source=libexec/verify-target.sh
+. "$HERE/../libexec/verify-target.sh"
+
+SLUG=""; SCOPE=changed
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --task) [ $# -ge 2 ] || die "--task needs a slug"; SLUG=$2; shift 2 ;;
+    --changed) SCOPE=changed; shift ;;
+    --full) SCOPE=full; shift ;;
+    -h|--help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -*) die "unknown option: $1" ;;
+    *) break ;;
+  esac
+done
+MODE=${1:-}
+case "$MODE" in
+  current|show) ;;
+  '') die "needs a mode: current or show" ;;
+  *) die "unknown mode: $MODE (current or show)" ;;
+esac
+
+quorum_git_probe
+verify_target
+if [ -z "$SLUG" ]; then
+  [ "$MODE" = show ] && printf 'stamp none\ntree none (no active task)\n'
+  exit 1
+fi
+if [ ! -f "$VERIFY" ]; then
+  [ "$MODE" = show ] && printf 'stamp none\ntree none (no verify-completion.sh)\n'
+  exit 1
+fi
+
+keyf=$(mktemp) || die "no temporary file"
+trap 'rm -f "$keyf" "$keyf.paths" "$keyf.diff" "$keyf.others"' EXIT
+kgit() { GIT_OPTIONAL_LOCKS=0 quorum_git_via "$BIN/quorum-git" -C "$KTREE" "$@"; }
+check_scope "$SCOPE" "$BASE"
+
+now=$(verify_key 2>/dev/null) || now=""
+was=""
+[ -f "$STAMP" ] && was=$(head -n 1 "$STAMP" 2>/dev/null)
+
+if [ "$MODE" = show ]; then
+  printf 'stamp %s\ntree %s\n' "${was:-none}" "${now:-none}"
+fi
+
+[ -n "$now" ] && [ -n "$was" ] && [ "$now" = "$was" ]

@@ -226,8 +226,9 @@ cut summary doesn't fit, or on another surface the whole one doesn't, the questi
 
 - **Going** lasts until the run's last Quorum agent ends, even after its turn ends.
 - **Waiting:** an open question reads as waiting, whether agents work or not.
-- **An escalated run** stays on show until a new `/quorum:run` ends on anything but an escalation, the session ends,
-  or you run `quorum-run leave <session id>`. If you fix the cause by hand and the status leaves `ESCALATED` first,
+- **An escalated run** stays on show until a new `/quorum:run` ends on anything but an escalation, the session ends
+  (a clear keeps the marker, and the new session takes it over at its first prompt or its first Quorum command), or
+  you run `quorum-run leave <session id>`. If you fix the cause by hand and the status leaves `ESCALATED` first,
   the band reads the run as waiting on you until then. What the run guard allows meanwhile is in
   [Guardrails](guardrails.md).
 - **A halted run** ends itself: once its turn is over, nothing of it shows.

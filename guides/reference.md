@@ -17,13 +17,15 @@ Walkthroughs: [Running a task](running-a-task.md), [Reviewing a diff](reviewing-
 
 | Flag | Used by | What it does |
 |---|---|---|
-| `--yes` | `init-pipeline`, `run`, `plan`, `review`, `research`, `map` | Only when you type it. The command takes its own proposals and recommended answers without asking, and says what it chose. It never answers these: a HIGH tier, the requirements drawn from a ticket, unlocking a check file, the busy-tree question, the run's end gate (it never picks the merge), or a write by `codify-lesson` or `retro`. In `run`, a HIGH task's plan approval always asks. |
-| `--models` | `run`, `spec-and-eval`, `plan`, `review-loop`, `blind-test`, `pr-draft`, `review` | Asks again which model the reviewers and helpers run on, instead of using the task's recorded choice. In `run`, it asks only in the first stage that starts them. Why each model: [Models](how-it-works.md#models). |
+| `--yes` | `init-pipeline`, `run`, `plan`, `review`, `research`, `map` | Only when you type it. The command takes its own proposals and recommended answers without asking, and says what it chose. It never answers these: a HIGH tier, the requirements drawn from a ticket, unlocking a check file, the busy-tree question, a note's spec-change question in `run`, the run's end gate (it never picks the merge), or a write by `codify-lesson` or `retro`. In `run`, a HIGH task's plan approval always asks. |
+| `--models` | `run`, `spec-and-eval`, `plan`, `build`, `review-loop`, `blind-test`, `pr-draft`, `review` | Asks again which model each agent group runs on, instead of using the task's recorded choice. In `run`, it asks only in the first stage that starts them. Why each model: [Models](how-it-works.md#models). |
 
 ### /quorum:init-pipeline
 
 Bootstraps a repo, once: the Verification Commands in `CLAUDE.md` (or in `AGENTS.md` if you choose, with `CLAUDE.md`
-importing it), `REVIEW.md`, `.claude/hooks/verify-completion.sh`, and a gitignored `.tasks/`.
+importing it), `REVIEW.md`, `.claude/hooks/verify-completion.sh`, and a gitignored `.tasks/`. When the test tool can
+select tests by what changed since a commit (nx, or a test script that is one `vitest` or `jest` call), it also offers
+a changed-only test command, which builds and fixes run in place of the whole suite.
 
     /quorum:init-pipeline [--yes]
 
@@ -71,7 +73,7 @@ any other status it says which command comes next.
 | `--from-research` | `<slug> [<n>]` | Starts from an earlier `/quorum:research` report and its candidate `<n>`, without researching again. |
 | `--from-map` | `<map> <n>` | Starts task `<n>` of a cleared map's `tasks.md`, from the map's decisions. |
 | `--from-ticket` | `<ref>` | Starts from a ticket, saved as quoted data in `ticket.md`. |
-| `--redesign` | `<slug>` | Restarts a `HALTED` task from one of its redesign options, at `SPECCING`. The old state is kept as `state.halted-<n>.md`. `proof-build.md`, `proof-final.md`, `simplify.md`, `plan.md` and `spec-review/` move aside with the same `<n>`, such as `plan.halted-<n>.md`. |
+| `--redesign` | `<slug>` | Restarts a `HALTED` task from one of its redesign options, at `SPECCING`. The old state is kept as `state.halted-<n>.md`. `proof-build.md`, `proof-final.md`, `simplify.md`, `plan.md`, `notes.md` and `spec-review/` move aside with the same `<n>`, such as `plan.halted-<n>.md`. |
 | `--models` | | See [shared flags](#flags-every-command-shares). |
 
 ### /quorum:plan
@@ -90,18 +92,22 @@ Stage 2: `plan.md`, reviewed and approved. It shows [the overlap report](#overla
 Stage 3: the build, on `feat/<slug>` or `fix/<slug>`. It records `base_sha`, runs the builder, and shows
 [the overlap report](#overlap-report) when the build ends.
 
-    /quorum:build [<slug>] [--worktree] [--switch-anyway]
+    /quorum:build [<slug>] [--worktree] [--switch-anyway] [--models]
 
 | Flag | What it does |
 |---|---|
 | `--worktree` | As in `run`. The `worktrees` setting does this for every task. |
 | `--switch-anyway` | As in `run`. |
+| `--models` | See [shared flags](#flags-every-command-shares). |
 
 ### /quorum:simplify-diff
 
 Strips debug code and needless abstractions, and reruns the checks. It keeps what is on its keep-list and reuses
 existing code before it keeps new code: [A simplify pass keeps the guards](guardrails.md#simplify-keep-list). No
-flags.
+flags. A finished pass records the branch tip it ran on in `state.md`'s `simplified` key
+(`quorum-state --task <slug> set simplified <sha>`, which takes only a commit SHA). `/quorum:run` skips the pass
+while `simplified` still matches the branch tip, so a run picked up after a clear doesn't simplify the same code
+twice.
 
 ### /quorum:review-loop
 
@@ -220,8 +226,8 @@ every tab when all are up. No flags. See [Dashboard](dashboard.md#the-band-and-t
 | `builder` | spec, plan, checks, `CLAUDE.md`, surviving findings | Builds from `plan.md` and fixes code; one commit per round; notes deviations from the plan. Works from [a build checklist](#the-builders-build-checklist) and says what it did not verify. Its tests follow [the shared test rule](#the-shared-test-rule) | |
 | `prover` | `eval.md`, `CLAUDE.md` | Runs the `eval.md` checks its prompt names, fail-before-fix rows in a temporary worktree; reports PASS/FAIL with output; for the PR draft, the merged-base check on a temporary merge | The build proof leaves out `Final proof only.` rows; the final proof runs all |
 | `code-reviewer` | diff · plan · map; spec, `CLAUDE.md`, `REVIEW.md` | Logic & edge cases; architecture, security & drift; or test adequacy. Flags code that drifts from the plan. Reads a diff through [five detail lenses and a lean lens](#the-reviewers-lenses), and judges tests by [the shared test rule](#the-shared-test-rule) | Map mode: tasks that aren't real slices or wait on the wrong things |
-| `pattern-auditor` | diff · plan · map; `CLAUDE.md`, `REVIEW.md`, repo rules, the rest of the repo | Reinvented helpers, broken conventions and repo rules; every finding cites the precedent | Plan and map modes |
-| `docs-auditor` | diff · plan; the repo's docs, `CLAUDE.md`, `REVIEW.md` | Docs the change made wrong or left missing; lists linked docs outside the repo | Plan mode |
+| `pattern-auditor` | plan · map; `CLAUDE.md`, `REVIEW.md`, repo rules, the rest of the repo | Reinvented helpers, broken conventions and repo rules; every finding cites the precedent | Plan and map modes |
+| `docs-auditor` | diff (only when the range changes a docs path) · plan; the repo's docs, `CLAUDE.md`, `REVIEW.md` | Docs the change made wrong or left missing; lists linked docs outside the repo | Plan mode |
 | `a11y-auditor` | the plan, the diff, or the running app | WCAG 2.2 A and AA, with a list of what needs a human | Plan, diff, and live modes |
 | `verifier-voter` | candidate findings on the plan, the code, or a map's tasks; spec or map, `REVIEW.md` | Opens each cited `file:line`; keeps or drops it | |
 | `security-reviewer` | plan · branch diff · map (with a HIGH task); spec, `CLAUDE.md`, `REVIEW.md` | Exploitable vulnerabilities only; every finding blocks | Plan and map modes |
@@ -619,14 +625,21 @@ another `default --strict` failure; 3 when no default branch is known (the curre
 marked. With no task to check it doesn't ask `default --strict`. `/quorum:run` and `/quorum:spec-and-eval` run it
 at their step 1.
 
+<a id="state-index"></a>**`quorum-state index`** reads every task of the main working tree in one pass and prints
+a line `SLUG<TAB>KIND<TAB>MAP<TAB>MAP_TASK<TAB>STATUS` for each `.tasks/<slug>/state.md`, a task built in its own
+worktree included (reached through its link), in slug order (the C order, whatever the locale), with `-` for a key
+that is unset or null. A folder whose name isn't a slug, or with no readable `state.md`, is left out. It takes no
+arguments, `--task` or `--root`, needs no active task, and exits 0, with nothing printed when there is no task.
+`quorum-map tasks` and `next-task` read it once per call, instead of a `quorum-state` call per key and task folder.
+
 `quorum-branch is-merged`, and so `quorum-branch merged`, `quorum-map` and the [overlap report](#overlap-report)
 (`quorum-overlap`), take a task stored `MERGED` as merged without asking `gh` or git. For any other task,
 `is-merged` decides as before: GitHub says its `pr` merged, or else its branch has commits and all of them are on
 the default branch.
 
-`quorum-branch` answers for the repo of the current directory (or `CLAUDE_PROJECT_DIR`) and reads each task from
-its main working tree, not from `quorum-state`'s `--root`: with a `--root` that isn't that tree, `quorum-branch`
-finds no task and (d) refuses.
+`quorum-branch` answers for the repo of the current directory (or `CLAUDE_PROJECT_DIR`; see [the project
+folder](#project-folder)) and reads each task from its main working tree, not from `quorum-state`'s `--root`: with a
+`--root` that isn't that tree, `quorum-branch` finds no task and (d) refuses.
 
 #### The local merge at the run's end gate <a id="local-merge"></a>
 
@@ -722,40 +735,51 @@ Set through Claude Code's plugin options. Defaults are in `.claude-plugin/plugin
 | `stop_hook_enabled` | `true` | Turn the Stop-hook check off for a while |
 | `verify_timeout_s` | `300` | Timeout for `verify-completion.sh`, in seconds. A value above 1700 reads as 1700. A run that times out is retried once with up to twice the time |
 | `stop_block_limit` | `3` | How many failed or timed-out check runs in a row (each kind counted apart) the Stop hook blocks before it lets the stop through and marks the task `ESCALATED`, 1 to 10 |
+| `final_checks` | `full` | What the final proof runs: `full`, or `ci` for only what the task's changes reach, leaving the whole suite to CI ([Known limits](guardrails.md#known-limits)) |
 | `security_on_medium` | `false` | Also run the security pass for MEDIUM tasks |
-| `reviewer_model` | `ask` | Model for the reviewers: spec, plan, code and security reviewers, the pattern, docs and accessibility auditors, the voter and the source verifier¹ |
-| `helper_model` | `ask` | Model for the PR writer and the friction triager¹ |
-| `mechanical_model` | (none: the session's model) | Model for the steps of a large plan that the plan marks mechanical; a mid-tier model at the least¹ |
+| `reviewer_model` | `ask` | Model for the agents whose judgment decides what ships: the code, security and spec reviewers (as the Feasibility Critic) and the voter¹ |
+| `standard_model` | `ask` | Model for the second-opinion agents: the pattern, docs and accessibility auditors, the source verifier, and the spec reviewer as the Spec Improver¹ |
+| `worker_model` | `ask` | Model for the builder; from the second review round on, its fixes run on the session's model¹ |
+| `helper_model` | `ask` | Model for the friction triager and the PR writer¹ |
+| `model_overrides` | (none) | Per-agent overrides that beat the groups above, as comma-separated `<agent>=<model>` pairs (`docs-auditor=inherit`)¹ |
+| `mechanical_model` | (none: `worker_model`) | Model for the steps of a large plan that the plan marks mechanical¹ |
 | `secret_guard` | `true` | Block reading credential files and committing lines that look like secrets ([Guardrails](guardrails.md)) |
 | `protected_paths` | (none) | More check files a task can't change while it builds or is in review, and that `/quorum:simplify` never edits, as comma-separated globs ([Guardrails](guardrails.md)) |
 | `worktrees` | `false` | Build each task in its own git worktree ([More than one task at a time](running-a-task.md#more-than-one-task-at-a-time)) |
 | `file_icons` | `off` | Icons in the dashboard's file tree: `off` or `nerd`; `nerd` needs a Nerd Font in the terminal |
 | `open_plan_page` | `true` | Open [the plan page](#the-plan-page) in the default browser once, when a plan is ready for your approval. Turn it off on a remote or headless machine |
+| `clear_gate` | `30` | How many API requests a session's context must hold, since its last compaction, before a stage offers a `/clear`, 0 to 1000. 0 turns the offers off |
 | `blind_block_dirs` | `src,app,lib,packages,Source,Content` | Folders the blind user can't read² |
 | `blind_block_exts` | `ts,tsx,js,jsx,py,rs,go,cpp,h,java,kt,rb` | File types the blind user can't read² |
 
-¹ `reviewer_model` and `helper_model` take `ask`, `inherit`, or a model name. Why each:
-[Models](how-it-works.md#models).
-² A repo can override the two block lists in `.claude/quorum.json`, which helps in monorepos.
+¹ `reviewer_model`, `standard_model`, `worker_model` and `helper_model` take `ask`, `inherit`, or a model name;
+`model_overrides` takes `inherit` or a model name per pair, and is never asked for. Why each:
+[Models](how-it-works.md#models). ² A repo can override the two block lists in `.claude/quorum.json`, which helps in
+monorepos.
 
 ### Choosing models
 
-The first task in a repo asks for the reviewer and helper models. The choices are the models Claude Code offers at
-that moment. The answers go in the task's `state.md`, and every later command on the task uses them.
+The first task in a repo asks for the deciding, second-opinion, worker and helper models. The choices are the models
+Claude Code offers at that moment. The answers go in the task's `state.md`, and every later command on the task
+uses them. `model_overrides` is never asked for: a pair in it beats the group for every task in the repo.
 
-Each command that starts reviewers or helpers takes the first of these that is set:
+Each command that starts reviewers, the builder or helpers takes the first of these that is set:
 
 1. `--models` on the command: it asks again.
 2. The task's choice in `state.md`.
 3. The repo's remembered choice in `.claude/quorum.json` (`quorum-config`). Each answer is saved there, so later
    tasks don't ask. Commit the file to share the choice with your team.
-4. The `reviewer_model` and `helper_model` options, set to `inherit` or a model name, for every repo.
+4. The `reviewer_model`, `standard_model`, `worker_model` and `helper_model` options, set to `inherit` or a model
+   name, for every repo.
 5. Otherwise it asks. With `--yes`, it uses `inherit` instead and says so.
 
-If a recorded model is retired, Quorum asks again. Why each choice: [Models](how-it-works.md#models).
+If a recorded model is retired, Quorum asks again. Why each choice: [Models](how-it-works.md#models). Which agent
+runs on which choice at each stage: [Which model runs at each stage](how-it-works.md#which-model-runs-at-each-stage).
 
 **Slow checks.** Mark a slow `eval.md` row `Final proof only.` so only the final proof runs it. The Stop hook skips
-its checks when nothing changed since they last passed. Both: [Known limits](guardrails.md#known-limits).
+its checks when nothing changed since they last passed. Builds and fixes run only the tests the task's changes reach,
+when `verify-completion.sh` has an affected-tests command; the final proof runs the whole script, or leaves it to CI
+with `final_checks: ci`. All three: [Known limits](guardrails.md#known-limits).
 
 ## Files each agent leaves
 
@@ -790,6 +814,8 @@ Paths are under `.tasks/<slug>/` unless they say otherwise.
 
 Each agent Writes its report to its file and hands back one line: the report's status line and the path. If it
 stops without doing so, `hooks/save-report.sh` asks it once, then saves its reply there with a `.from-reply` marker.
+An agent whose run ended with its SubagentHandback call isn't asked, since a block can't resume it: its hand-back is
+saved at once.
 The stage waits up to 10 seconds for the file, then runs [the report check](#report-check) on it.
 
 With a ticket, `rd.md` gains a `- **Ticket:**` line and a `## Ticket criteria` section. It maps each criterion to
@@ -820,6 +846,29 @@ Before the build starts, the list holds only the planned rows. It's recorded at 
 | Blind test | Before the blind user, and before the final proof |
 
 A failed record prints one line and never stops the stage.
+
+<a id="usage-tsv"></a>
+
+### `usage.tsv`
+
+When an agent stops, `hooks/save-usage.sh` reads the agent's own transcript and appends one row to
+`.tasks/<slug>/usage.tsv`. Only counts are kept: the agent, when its run started and ended, the models it used,
+how many API responses it took, and its input, cache write, cache read, and output tokens. No part of the
+transcript's text is written. One response spans several transcript lines, each repeating that response's usage,
+so the hook counts each response once; a line-by-line sum overstates a run by roughly 1.7x. The hook never
+speaks and never fails a stop: anything it can't read, it skips.
+
+When a session ends, `hooks/session-end.sh` records the session's own usage the same way, under
+`.tasks/.usage/<session id>.tsv` with `(session)` in place of an agent. That file is rewritten, not appended: a
+resumed session's transcript already holds the earlier run's turns. A cleared session's row is written by the next
+session's `hooks/prompt-adopt.sh`, at that session's first prompt (or the next, in the desktop app), in the
+background so the hook's line doesn't wait for the scan: `session-end.sh` writes nothing on a clear.
+
+`quorum-usage` prints the active task's table, `--task <slug>` another task's, `--all` every task and session,
+and `--raw` the rows themselves. Tokens are counted, never priced. The four token columns are separate meters,
+so they're read apart and never added. The wall column sums each run's own first-to-last time, so agents that
+ran at once exceed the clock; the span line under the table is the clock. Session rows are never folded into a
+task's table.
 
 ## plan.md format
 
@@ -909,8 +958,9 @@ These are in `bin/`, on the Bash PATH while the plugin is enabled. From a termin
 |---|---|
 | `quorum-active-task` | Resolves, sets, or clears the active task: this session's, below |
 | `quorum-branch` | The default branch; starts a task's branch or worktree; [merges it locally](#local-merge) |
+| `quorum-checks` | Runs `verify-completion.sh` at a scope: `--changed` (what the task's changes reach) or `--full` ([Known limits](guardrails.md#known-limits)) |
 | `quorum-config` | Reads and writes `.claude/quorum.json` |
-| `quorum-detect-stack` | Detects the stack and its fast checks |
+| `quorum-detect-stack` | Detects the stack, its fast checks, and an affected-tests command |
 | [`quorum-files`](#quorum-files) | Records a task's changed files |
 | `quorum-findings` | Parses review findings |
 | `quorum-git` | Runs git where a sandbox hides it |
@@ -919,28 +969,74 @@ These are in `bin/`, on the Bash PATH while the plugin is enabled. From a termin
 | `quorum-lessons` | Lessons worth codifying; what earlier work learned |
 | `quorum-map` | Reads and updates a map |
 | `quorum-overlap` | [The overlap report](#overlap-report) |
-| `quorum-plan` | Reads `plan.md`'s steps |
+| `quorum-plan` | Reads `plan.md`'s steps, whole or only the ones a diff range touches |
 | [`quorum-render-plan`](#quorum-render-plan) | Writes `plan.html` |
 | `quorum-render-review` | Prints a new `REVIEW.md` |
-| `quorum-render-verify` | Prints a repo's `verify-completion.sh` |
+| `quorum-render-verify` | Prints a repo's `verify-completion.sh`, with a changed-scope command per check (`--changed`) |
 | `quorum-report-check` | [Checks a saved report](#report-check) for its kind |
 | `quorum-research-check` | Checks research claims |
+| `quorum-review-brief` | The part of `rd.md` and `eval.md` a diff range's reviewer needs |
 | `quorum-reviews` | Tidies up unfinished `/quorum:review` runs |
-| `quorum-run` | Marks a `/quorum:run` session, for the run guard |
+| [`quorum-run`](#quorum-run-marker) | Marks a `/quorum:run` session, for the run guard, and saves the run's settings |
 | `quorum-secrets` | Finds secrets before they're read or committed |
-| `quorum-session` | Summarizes session logs, for `/quorum:retro` |
+| `quorum-session` | Summarizes session logs, for `/quorum:retro`. `requests` counts the API requests a session's context holds since its last compaction |
 | `quorum-simplify` | `/quorum:simplify` runs it; by hand, only `undo` or `finish` after a cut-off pass ([guardrail](guardrails.md#simplify-any-branch)) |
-| `quorum-state` | Reads and updates `state.md`; `sweep` [marks merged tasks](#merged-sweep) |
+| `quorum-state` | Reads and updates `state.md`; `sweep` [marks merged tasks](#merged-sweep); `index` [lists every task](#state-index) |
 | [`quorum-ticket`](#quorum-ticket) | Reads and saves a ticket's snapshot |
+| [`quorum-usage`](#usage-tsv) | Prints what a task's agents spent: responses, tokens, and time |
+| `quorum-verify-stamp` | Says whether `verify-completion.sh` has already passed on exactly this tree, at a scope |
 | [`quorum-validate`](#quorum-validate) | Checks spec, plan, and final proof against each other |
+
+<a id="quorum-run-marker"></a>**The run marker.** `quorum-run enter <session> [flags]` writes
+`.tasks/.run-sessions/<session>` in the main working tree. Line 1 is the start time. Then come the run's flags, each
+only when given and in this order: `until <stage>`, `yes`, `research`, `no-research`, `deep-research <level>`
+(`standard` when `--deep-research` has no level) and `models`. Then come any of `slug <slug>`, `stages <n>`,
+`adopted` and `carried`, in the order they were written, and `escalated` once the run stopped on an escalation.
+Besides `enter`, `escalated`, `leave` and `sessions`, it has three subcommands:
+
+| Subcommand | What it does |
+|---|---|
+| `quorum-run slug <session> <slug>` | Writes or replaces the marker's `slug` line, once the run knows its task |
+| `quorum-run stage <session>` | Adds one to the marker's `stages` line, or writes `stages 1`, before each stage the run follows |
+| `quorum-run saved <session>` | Prints the marker's lines but the start time, one per line |
+
+Each exits 1 with no output and writes nothing when the session has no marker. A clear keeps the marker, and the
+adoption that moves it to the new id appends `adopted`. An `enter` with no flag on an adopted marker writes a new start
+time, keeps the saved lines (but `adopted`, `carried` and `escalated`) and appends one `carried` line, so the run's
+settings carry over the clear. `/quorum:run` reads them with `saved`: on a `carried` marker it treats them as given,
+and `yes`, `until` and `stages` count only while the run is on the saved slug (`slug` drops them when the saved slug is missing or differs).
+In every other case `enter` writes the marker afresh with only the flags given.
 
 **The session's own task.** `quorum-active-task` takes `CLAUDE_CODE_SESSION_ID` as the session id. With an id, it
 resolves the task's branch, then the session's pointer, `.tasks/.active-sessions/<id>`, and never `.tasks/.active`.
 With no id (a terminal, CI), the branch, then `.tasks/.active`. In a task's worktree, only the branch. The guards,
 `stop-verify.sh` and `record-pr.sh` export their stdin `session_id` as the variable when it isn't already a valid
-id and that session's pointer exists in the `.tasks/` under the folder `quorum-active-task --root` prints; with no
-pointer they resolve `.tasks/.active`, as a session's Bash with no id does. `session-end.sh` removes the pointer:
-[One session per task](running-a-task.md#parallel-work).
+id and that session's pointer exists in the `.tasks/` under the folder `quorum-active-task --root` prints when asked
+with that id; with no pointer they resolve `.tasks/.active`, as a session's Bash with no id does. `session-end.sh`
+removes the pointer when a session ends, and a clear keeps it for the next session:
+[One session per task](running-a-task.md#parallel-work). <a id="adopt"></a>**After a clear.** The new session takes
+the cleared session's pointer, run marker and map marker, all or none, in this order of chances:
+`hooks/prompt-adopt.sh` at the first prompt, then `quorum-active-task --adopt` at the first Quorum command. Never at
+SessionStart: the new transcript's `derived-from` record with `via: clear`, which names the old id, is written only
+after it. The hook reads the transcript's first 10 lines without waiting. In the desktop app the file isn't there yet
+at the first prompt, so the hook tries again at the second. It follows one hop, only the id the new transcript
+names, and moves nothing when the new id already has a file. After a move it prints one line, as a system message
+and as context for the model: `Cleared <N> requests · <slug> carried over at <status> · next <command>`, ending
+` · picked up at your second prompt` when it took two prompts. `quorum-active-task --adopt [--by <command>]` does the
+same adoption when the hook hasn't, for a session with an id and no pointer or marker, then prints the slug as plain
+`quorum-active-task` does. After a move it prints the line on stderr, ending ` · found by <command>`
+(`quorum-active-task --adopt` by default). The stages run it with `--by /quorum:<stage>`, and `quorum-run enter` and
+`quorum-map enter` make the same fallback, found by `/quorum:run` and `/quorum:map`. <a id="project-folder"></a>**The
+project folder.** `quorum-active-task --root` prints the root, the folder whose `.tasks/` Quorum uses. When
+`CLAUDE_PROJECT_DIR` names a directory, that directory is the root, with one exception. When that directory is in no
+git work tree, the current directory's repository has its top folder inside it (compared as physical paths, so
+`C:\x`, `C:/x` and `/c/x` match, and `C:/a/bc` is not inside `C:/a/b`), and that repository's main working tree
+holds this session's pointer (`.tasks/.active-sessions/<id>`), the root is that repository. This is for a session
+opened on a folder that holds the repo, where Claude Code sets `CLAUDE_PROJECT_DIR` to that folder. The pointer is
+the gate because a repository's author can't predict or commit it, so a repo cloned there only to be read never
+becomes the root, and no hook runs its scripts. With no session id there is no exception. With no
+`CLAUDE_PROJECT_DIR`, the root is the repository the current directory is in, else the current directory. For a
+linked git worktree, the root is the main working tree.
 
 ### quorum-files
 
@@ -975,8 +1071,9 @@ it starts. A failed render opens nothing.
 error.
 
 **Where to run it.** Inside the task's repo, even with `--out`: the task is found from the working directory (or
-`CLAUDE_PROJECT_DIR`). Elsewhere, or with a mistyped slug, `no task folder <path> for <slug>` names the folder it
-looked for, says to check the slug and `cd` into the repo, and lists up to 10 tasks there with a `plan.md`.
+`CLAUDE_PROJECT_DIR`; see [the project folder](#project-folder)). Elsewhere, or with a mistyped slug,
+`no task folder <path> for <slug>` names the folder it looked for, says to check the slug and `cd` into the repo, and
+lists up to 10 tasks there with a `plan.md`.
 
 **Output.** Written through a temporary file and `mv`, with a new file's mode (0644 under the usual umask 022), not
 the temporary file's 0600, so it can be shared or served.
@@ -1129,10 +1226,10 @@ Each ticket criterion is settled and confirmed at the spec stage, so the plan ch
 | `.claude-plugin/marketplace.json` | Marketplace manifest (lists this repo as its only plugin) |
 | `skills/` | The 15 commands' skills, and the model-invocable `pipeline-laws`, `debugging`, and `grilling`. Each stage `run` chains keeps its instructions in `steps.md` |
 | `agents/` | The 15 [agents](#agents) |
-| `hooks/` | `hooks.json`; `session-laws.sh`, `block-source-read.sh`, `protect-checks.sh`, `map-guard.sh`, `run-guard.sh`, `secret-guard.sh`, `stop-verify.sh`, `save-report.sh`, `report-scope.sh`, `record-pr.sh`, `session-end.sh`, `task-context.sh`, `shell-words.sh`; and `dashboard/`, the dashboard's hooks module. What the guards do: [Guardrails](guardrails.md) |
+| `hooks/` | `hooks.json`; `session-laws.sh`, `pretool-guards.sh` (the one PreToolUse hook, which runs `block-source-read.sh`, `protect-checks.sh`, `map-guard.sh`, `run-guard.sh` and `secret-guard.sh`), `stop-verify.sh`, `save-report.sh`, `report-scope.sh`, `record-pr.sh`, `save-usage.sh`, `usage-scan.sh`, `session-end.sh`, `prompt-adopt.sh`, `task-context.sh`, `shell-words.sh`, `guard-prelude.sh`, `hook-input.sh`, `verify-key.sh`; and `dashboard/`, the dashboard's hooks module. What the guards do: [Guardrails](guardrails.md) |
 | `types/` | The type contract for the values the dashboard keeps in the session |
-| `bin/` | 26 [helpers](#helpers), on the Bash PATH while the plugin is enabled |
-| `libexec/` | Git support for `quorum-git` and the helpers |
+| `bin/` | 29 [helpers](#helpers), on the Bash PATH while the plugin is enabled |
+| `libexec/` | Git support for `quorum-git` and the helpers, and `adopt.sh`, the adoption after a clear that `prompt-adopt.sh` and the helpers share |
 | `guides/` | The guides the README links to |
 | `tests/` | bats tests for every hook and helper, `claude plugin test` tests for the dashboard, fixture repos per stack, and `e2e/sales-app`, a small runnable app for live end-to-end runs |
 | `evals/` | The `claude plugin eval` suite (listed in [CONTRIBUTING.md](../CONTRIBUTING.md#evals)) |
@@ -1199,11 +1296,17 @@ taken from the code, or a new test where a table row would do) is a `[NIT]` with
 
 ## The shared writing rule
 
-Every Quorum agent applies one writing rule to the text it writes, kept in one file:
+Every Quorum agent applies one writing rule to the text it writes, kept in
 [`skills/pipeline-laws/writing.md`](../skills/pipeline-laws/writing.md). Its rule 9 also binds the session that runs
 a skill, for the questions it asks the user. This section summarises it. If this section and that file differ, the
-file governs. The rule is based on ASD-STE100 Simplified Technical English, and its wording is Quorum's own. The
-file's Sources section names ASD-STE100 Issue 9 and the two open-source writing skills the rule draws on.
+file governs. The rule is based on ASD-STE100 Simplified Technical English, and its wording is Quorum's own.
+
+The rules themselves are in `writing.md`, which every agent reads.
+[`writing-extra.md`](../skills/pipeline-laws/writing-extra.md) holds the lists it points to: the catalogue of
+required formats, the Strict examples, the rest of the glossary, rule 5's worked example, and the sources, which
+name ASD-STE100 Issue 9 and the two open-source writing skills the rule draws on. An agent reads that second file
+only when it writes a format it is unsure of or uses a term the first file's table does not settle, so the rule's
+per-run cost is the rules alone, not the catalogues.
 
 **What it protects first.** Rules 1 to 4 come before any style limit:
 

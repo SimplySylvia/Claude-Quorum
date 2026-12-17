@@ -82,7 +82,7 @@ exec "%s" "$@"
   run env PATH="$P" QUORUM_GIT_CANDIDATES="$C" QUORUM_GIT_USE=git QUORUM_GIT_PROBE="$P"$'\n'"$C" "$BIN/quorum-git" rev-parse HEAD
   [ "$status" -eq 0 ]
   [ $(wc -l < "$GIT_LOG") -eq 1 ]
-  ! grep -q -- '--version' "$GIT_LOG"
+  ! grep -q -- '--version' "$GIT_LOG" || false
 }
 
 @test "a probe exported under another PATH or candidates is ignored" {

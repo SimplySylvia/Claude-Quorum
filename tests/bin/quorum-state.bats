@@ -54,10 +54,16 @@ teardown() { cleanup_repo; }
 @test "init leaves the model choices unset, and set records them" {
   "$BIN/quorum-state" --task demo init MEDIUM PLANNING
   run "$BIN/quorum-state" get reviewer_model; [ "$status" -eq 0 ]; [ -z "$output" ]
+  run "$BIN/quorum-state" get standard_model; [ "$status" -eq 0 ]; [ -z "$output" ]
+  run "$BIN/quorum-state" get worker_model;   [ "$status" -eq 0 ]; [ -z "$output" ]
   run "$BIN/quorum-state" get helper_model;   [ "$status" -eq 0 ]; [ -z "$output" ]
   "$BIN/quorum-state" set reviewer_model inherit
+  "$BIN/quorum-state" set standard_model claude-sonnet-5-5
+  "$BIN/quorum-state" set worker_model claude-sonnet-5-5
   "$BIN/quorum-state" set helper_model 'claude-haiku-5-5[1m]'
   run "$BIN/quorum-state" get reviewer_model; [ "$output" = "inherit" ]
+  run "$BIN/quorum-state" get standard_model; [ "$output" = "claude-sonnet-5-5" ]
+  run "$BIN/quorum-state" get worker_model;   [ "$output" = "claude-sonnet-5-5" ]
   run "$BIN/quorum-state" get helper_model;   [ "$output" = "claude-haiku-5-5[1m]" ]
   "$BIN/quorum-state" clear helper_model
   run "$BIN/quorum-state" get helper_model;   [ -z "$output" ]
@@ -66,6 +72,8 @@ teardown() { cleanup_repo; }
 @test "set refuses a model value with spaces or a leading dash" {
   "$BIN/quorum-state" --task demo init LOW
   run "$BIN/quorum-state" set reviewer_model "two words"; [ "$status" -eq 1 ]
+  run "$BIN/quorum-state" set standard_model "two words"; [ "$status" -eq 1 ]
+  run "$BIN/quorum-state" set worker_model "two words";   [ "$status" -eq 1 ]
   run "$BIN/quorum-state" set helper_model -x;            [ "$status" -eq 1 ]
   run "$BIN/quorum-state" set helper_model "";            [ "$status" -eq 1 ]
 }
@@ -500,7 +508,27 @@ STATE
   # A task that never had an early run reads as empty, and init doesn't write the keys.
   "$BIN/quorum-state" --task other init MEDIUM
   run "$BIN/quorum-state" --task other get early_blind; [ "$status" -eq 0 ]; [ -z "$output" ]
-  ! grep -q '^early_blind' .tasks/other/state.md
+  ! grep -q '^early_blind' .tasks/other/state.md || false
+}
+
+@test "simplified: set then get prints the SHA" {
+  "$BIN/quorum-state" --task demo init MEDIUM
+  "$BIN/quorum-state" --task demo set simplified 0123abc
+  [ "$("$BIN/quorum-state" --task demo get simplified)" = 0123abc ]
+  sha=0123456789abcdef0123456789abcdef01234567
+  "$BIN/quorum-state" --task demo set simplified "$sha"
+  [ "$("$BIN/quorum-state" --task demo get simplified)" = "$sha" ]
+}
+
+@test "simplified: a value that is not a commit SHA is refused" {
+  "$BIN/quorum-state" --task demo init MEDIUM
+  cp .tasks/demo/state.md "$BATS_TEST_TMPDIR/before.md"
+  for bad in main abc123 ABCDEF0 "0123abc 4567def" g123456; do
+    run "$BIN/quorum-state" --task demo set simplified "$bad"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"simplified must be a commit SHA"* ]]
+    cmp -s .tasks/demo/state.md "$BATS_TEST_TMPDIR/before.md"
+  done
 }
 
 @test "root skips resolving the root, and incr passes it on" {
@@ -964,7 +992,7 @@ refused() {
   [ "$("$BIN/quorum-state" --task alpha get status)" = READY ]
   run "$BIN/quorum-state"
   [ "$status" -eq 1 ]
-  out_has "busy, sweep)"
+  out_has "busy, sweep, index)"
 }
 
 @test "sweep: marks the merged READY and AWAITING-HUMAN tasks in slug order and leaves the rest" {
@@ -1172,4 +1200,111 @@ refused() {
   [ "$status" -eq 0 ]; [ -z "$output" ]; [ -z "$stderr" ]
   run --separate-stderr "$BIN/quorum-state" get built_steps
   [ "$status" -eq 0 ]; [ -z "$output" ]; [ -z "$stderr" ]
+}
+
+@test "fields reads several keys at once, as get reads each" {
+  "$BIN/quorum-state" --task demo init MEDIUM
+  "$BIN/quorum-state" push unlocked 'ci/a b.yml'
+  "$BIN/quorum-state" push unlocked Makefile
+  tab=$(printf '\t')
+  # A null scalar prints nothing, a list prints one line per item, an unknown key is noted and skipped.
+  run --separate-stderr "$BIN/quorum-state" fields status base_sha unlocked plan_round round
+  [ "$status" -eq 0 ]
+  [ "$output" = "status${tab}BUILDING
+unlocked${tab}ci/a b.yml
+unlocked${tab}Makefile
+round${tab}0" ]
+  [ "$stderr" = "quorum-state: unknown key: plan_round" ]
+  "$BIN/quorum-state" set base_sha abc123
+  run "$BIN/quorum-state" fields base_sha
+  [ "$output" = "base_sha${tab}abc123" ]
+  [ "$output" = "base_sha${tab}$("$BIN/quorum-state" get base_sha)" ]
+  # No state file is an error, as it is for get; no key is a usage error.
+  run "$BIN/quorum-state" --task nothing fields status; [ "$status" -eq 1 ]
+  run "$BIN/quorum-state" fields;                        [ "$status" -eq 1 ]
+}
+
+# ---------------------------------------------------------------- index
+@test "index: refuses an argument, --task and --root with one line, exit 1" {
+  "$BIN/quorum-state" --task demo init MEDIUM
+  for args in "index now" "--task demo index" "--task demo --root . index" "--root . index"; do
+    # shellcheck disable=SC2086 # the words are split on purpose
+    run --separate-stderr "$BIN/quorum-state" $args
+    [ "$status" -eq 1 ]
+    [ -z "$output" ]
+    [ "${#stderr_lines[@]}" -eq 1 ]
+  done
+  run --separate-stderr "$BIN/quorum-state" index now
+  output=$stderr; out_has "index takes no arguments"
+  run --separate-stderr "$BIN/quorum-state" --task demo index
+  output=$stderr; out_has "index takes no --task or --root"
+  run "$BIN/quorum-state"
+  [ "$status" -eq 1 ]
+  out_has "busy, sweep, index)"
+}
+
+@test "index: one line per task, in slug order, with - for an unset or null key and quoted values read as get reads them" {
+  "$BIN/quorum-state" --task demo init MEDIUM
+  "$BIN/quorum-state" --task meter init HIGH PLANNING
+  "$BIN/quorum-state" --task meter set map billing
+  "$BIN/quorum-state" --task meter set map_task 3
+  "$BIN/quorum-state" --task review-x init LOW REVIEWING
+  "$BIN/quorum-state" --task review-x set kind review
+  # A hand-written file: a quoted map, a null map_task, and a key with a comment after it.
+  mkdir -p .tasks/alpha
+  printf -- '---\nmap: "billing"\nmap_task: null\nstatus: MERGED # done\n---\n' > .tasks/alpha/state.md
+  "$BIN/quorum-active-task" --clear
+  run --separate-stderr "$BIN/quorum-state" index
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+  [ "$output" = "$(printf 'alpha\t-\tbilling\t-\tMERGED\ndemo\t-\t-\t-\tBUILDING\nmeter\t-\tbilling\t3\tPLANNING\nreview-x\treview\t-\t-\tREVIEWING')" ]
+  # Each value is what get prints for it.
+  [ "$("$BIN/quorum-state" --task meter get map_task)" = 3 ]
+  [ "$("$BIN/quorum-state" --task alpha get status)" = MERGED ]
+}
+
+@test "index: leaves out a folder that isn't a slug or has no readable state.md, and prints nothing with no task" {
+  run --separate-stderr "$BIN/quorum-state" index
+  [ "$status" -eq 0 ]; [ -z "$output" ]; [ -z "$stderr" ]
+  "$BIN/quorum-state" --task demo init MEDIUM
+  mkdir -p .tasks/map-billing .tasks/_hidden .tasks/empty
+  printf -- '---\nstatus: READY\n---\n' > .tasks/_hidden/state.md
+  run --separate-stderr "$BIN/quorum-state" index
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(printf 'demo\t-\t-\t-\tBUILDING')" ]
+  [ -z "$stderr" ]
+  # No .tasks/ at all: nothing, exit 0.
+  rm -rf .tasks
+  run --separate-stderr "$BIN/quorum-state" index
+  [ "$status" -eq 0 ]; [ -z "$output" ]; [ -z "$stderr" ]
+}
+
+@test "index: reads the main working tree's tasks from a subfolder and a task's worktree through its link" {
+  ln_links || skip "ln -s makes no links here"
+  "$BIN/quorum-state" --task demo init MEDIUM
+  git worktree add -q "$WORK/.claude/worktrees/wt" -b feat/wt
+  mkdir -p "$WORK/.claude/worktrees/wt/.tasks/wt"
+  printf -- '---\nmap: billing\nmap_task: 2\nstatus: BUILDING\n---\n' > "$WORK/.claude/worktrees/wt/.tasks/wt/state.md"
+  ln -s "$WORK/.claude/worktrees/wt/.tasks/wt" .tasks/wt
+  mkdir -p sub
+  expected=$(printf 'demo\t-\t-\t-\tBUILDING\nwt\t-\tbilling\t2\tBUILDING')
+  run --separate-stderr bash -c 'cd sub && "$0" index' "$BIN/quorum-state"
+  [ "$status" -eq 0 ]; [ "$output" = "$expected" ]; [ -z "$stderr" ]
+  # From inside the worktree, it still answers for the main working tree.
+  run --separate-stderr bash -c 'cd "$1" && "$0" index' "$BIN/quorum-state" "$WORK/.claude/worktrees/wt"
+  [ "$status" -eq 0 ]; [ "$output" = "$expected" ]; [ -z "$stderr" ]
+}
+
+@test "index: slug order is the C order even when the locale sorts the slugs another way" {
+  for s in ab a-z a-low B-up; do mkdir -p ".tasks/$s"; printf -- '---\nstatus: READY\n---\n' > ".tasks/$s/state.md"; done
+  rm -rf .tasks/demo
+  loc=
+  for l in $(locale -a 2>/dev/null | grep -E '^[a-z][a-z]_[A-Z][A-Z]\.(utf8|UTF-8)$'); do
+    locale_order=$(LC_ALL=$l bash -c 'for d in .tasks/[aB]*/; do d=${d%/}; printf "%s " "${d##*/}"; done')
+    [ "$locale_order" = "B-up a-low a-z ab " ] || { loc=$l; break; }
+  done
+  [ -n "$loc" ] || skip "no installed UTF-8 locale sorts these slugs other than in C order"
+  run --separate-stderr env LC_ALL="$loc" "$BIN/quorum-state" index
+  [ "$status" -eq 0 ]
+  [ "$(printf '%s\n' "$output" | cut -f1 | tr '\n' ' ')" = "B-up a-low a-z ab " ]
 }

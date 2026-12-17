@@ -57,7 +57,7 @@ const FRAME_MARK_COLOR: Record<string, string> = { '!': 'error', '?': 'warning',
 // The Plan card's hint while the Plan tab is up: the engine adds the tab without showing it, so the person moves to it.
 const PLAN_TAB_HINT = 'Plan tab open: Shift+Tab past ✕ and the tabs right of Plan, then Enter (or click it)'
 // Change a tag when its value's fields change: it declines what an earlier version stored.
-const task = atom({ plugin: 'quorum', key: 'task' } as const, null, { shape: 'task-21' })
+const task = atom({ plugin: 'quorum', key: 'task' } as const, null, { shape: 'task-23' })
 const agents = atom({ plugin: 'quorum', key: 'agents' } as const, [], { shape: 'agents-4' })
 const pr = atom({ plugin: 'quorum', key: 'pr' } as const, null, { shape: 'pr-1' })
 const reviews = atom({ plugin: 'quorum', key: 'reviews' } as const, [], { shape: 'reviews-3' })
@@ -244,9 +244,10 @@ const REVIEW_FILES = ['logic.md', 'architecture.md', 'patterns.md', 'docs.md', '
 
 const readOr = ($: EngineInterface, path: string) => $.fs.read(path).catch(() => null)
 
-// The session's git dir, and the root whose .tasks/ it uses (bin/quorum-active-task --root): for a linked worktree,
-// whose .git is a file naming its git dir and whose commondir leads to the main one, the main working tree. Git for
-// Windows names the git dir as `C:/…`, which is absolute too.
+// The session's git dir, and the root whose .tasks/ it uses (bin/quorum-active-task --root, except in a session opened
+// on a non-git folder above the repo: there the helper may take the cwd's repo and this keeps that folder): for a
+// linked worktree, whose .git is a file naming its git dir and whose commondir leads to the main one, the main working
+// tree. Git for Windows names the git dir as `C:/…`, which is absolute too.
 async function gitPaths($: EngineInterface, root: string): Promise<{ gitdir: string; tasksRoot: string; isLinked: boolean }> {
   const pointer = /^gitdir:\s*(.+)$/m.exec((await readOr($, `${root}/.git`)) ?? '')?.[1]?.trim()
   if (!pointer) return { gitdir: `${root}/.git`, tasksRoot: root, isLinked: false }
@@ -256,10 +257,10 @@ async function gitPaths($: EngineInterface, root: string): Promise<{ gitdir: str
   return main.endsWith('/.git') ? { gitdir, tasksRoot: main.slice(0, -'/.git'.length), isLinked: true } : { gitdir, tasksRoot: root, isLinked: false }
 }
 
-// The slug bin/quorum-active-task would print: a feat/ or fix/ branch with a task folder, then, for a valid session
-// id, this session's pointer (.tasks/.active-sessions/<id>) and never .tasks/.active, else .tasks/.active. Both
-// belong to the main working tree, so a linked worktree never falls back to them. `root` is the session's project
-// root, which follows the session into a worktree; `session` is the session's id.
+// The slug bin/quorum-active-task would print, with the same exception: a feat/ or fix/ branch with a task folder,
+// then, for a valid session id, this session's pointer (.tasks/.active-sessions/<id>) and never .tasks/.active, else
+// .tasks/.active. Both belong to the main working tree, so a linked worktree never falls back to them. `root` is the
+// session's project root, which follows the session into a worktree; `session` is the session's id.
 async function activeSlug(
   $: EngineInterface, root: string, session: string,
 ): Promise<{ slug: string; branch: string; head: string; tasksRoot: string }> {
@@ -462,6 +463,8 @@ async function snapshot(
     builtList: list(fm, 'built_steps').map(Number).filter(n => Number.isInteger(n) && n > 0),
     hasBuildProof: proofs['proof-build.md'] !== undefined,
     reviewerModel: scalar(fm, 'reviewer_model'),
+    standardModel: scalar(fm, 'standard_model'),
+    workerModel: scalar(fm, 'worker_model'),
     helperModel: scalar(fm, 'helper_model'),
     status,
     stage,
@@ -2878,7 +2881,7 @@ export const register: Register = (on, options) => {
     // A section folds to one row; it opens by itself while it holds a problem, and a click overrides that. With no
     // task, only Reviews can show, and it opens by itself.
     // Spend opens while an agent ran on another model than the task chose.
-    const mismatches = t ? modelMismatches(crew, t.reviewerModel, t.helperModel) : []
+    const mismatches = t ? modelMismatches(crew, t.reviewerModel, t.standardModel, t.helperModel) : []
     const defaults: Record<Section, boolean> = t ? { ...openByDefault(t), spend: mismatches.length > 0 }
       : { tasks: true, requirements: false, checks: false, rounds: false, reviews: true, spend: false }
     const scope = t?.slug ?? ''
@@ -3854,7 +3857,7 @@ export const register: Register = (on, options) => {
               <Text key="since" dimColor>Since the last command; {tokenCount(spend.tokensCached)} of the input was cached</Text>,
               <Text key="models" dimColor wrap="truncate-end">{spend.models.map(([m, k]) => `${m} ×${k}`).join(' · ')}</Text>,
               <Text key="chosen" dimColor wrap="truncate-end">
-                Chosen: reviewers {choiceLabel(t.reviewerModel)} · helpers {choiceLabel(t.helperModel)}
+                Chosen: deciding {choiceLabel(t.reviewerModel)} · second opinion {choiceLabel(t.standardModel)} · worker {choiceLabel(t.workerModel)} · helpers {choiceLabel(t.helperModel)}
               </Text>,
               ...mismatches.map((m, i) => <Text key={`mismatch-${i}`} color="warning" wrap="truncate-end">⚠ {m}</Text>),
             ])}

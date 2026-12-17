@@ -1,0 +1,145 @@
+#!/usr/bin/env bash
+# The part of a task's rd.md and eval.md a diff-mode reviewer needs, and nothing else.
+#
+#   quorum-review-brief [--task SLUG] [RANGE]              the brief on stdout
+#   quorum-review-brief [--task SLUG] --requirements LIST   the brief for the comma-separated requirements LIST
+#   quorum-review-brief -h | --help                         this help
+#
+# Always left out: the template's HTML comments, rd.md's rollback plan and blind-test goal, and eval.md's fast
+# checks and owed runs. None of them says anything about whether a diff is right.
+#
+# With RANGE, the brief keeps only the requirements that range's plan steps claim (`quorum-plan steps-in-range`,
+# then each step's `· requirements:` list) and eval.md's checks for them. A requirement and a check are kept by
+# their number, letters and all: a step that claims `3b` keeps 3, 3b and 3c, so a sub-requirement a step didn't
+# spell out is never dropped. With no RANGE, with no plan, or when the range touches no plan step, every
+# requirement is kept and the first line says so.
+#
+# The first line always names what was kept, so a reviewer that needs more knows to open the two files.
+#
+# Bash 3.2 compatible.
+set -euo pipefail
+
+die() { echo "quorum-review-brief: $*" >&2; exit 2; }
+case $0 in */*) HERE=$(cd "${0%/*}" && pwd) ;; *) HERE=$(pwd) ;; esac  # dirname "$0", without a dirname process
+usage() { awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0"; }
+
+case "${1:-}" in -h|--help) usage; exit 0 ;; esac
+task=""
+if [ "${1:-}" = "--task" ]; then task=${2:-}; [ -n "$task" ] || die "--task needs a slug"; shift 2; fi
+range='' want=''
+USAGE="usage: quorum-review-brief [--task SLUG] [RANGE | --requirements LIST]"
+if [ "${1:-}" = "--requirements" ]; then
+  want=${2:-}; [ -n "$want" ] || die "--requirements needs a list"; shift 2
+elif [ $# -gt 0 ]; then
+  range=$1; case "$range" in -*) die "a range, not an option: $range" ;; esac; shift
+fi
+[ $# -eq 0 ] || die "$USAGE"
+
+active='' ROOT=''
+if all=$("$HERE/quorum-active-task" --all 2>/dev/null); then
+  { IFS= read -r active; IFS= read -r ROOT; } <<EOF
+$all
+EOF
+fi
+[ -n "$task" ] || task=$active
+[ -n "$task" ] || task=$("$HERE/quorum-active-task") || exit 2
+SLUG_PAT='^[A-Za-z0-9][A-Za-z0-9._-]*$'
+[[ $task =~ $SLUG_PAT ]] || die "invalid slug: $task"
+[ -n "$ROOT" ] || ROOT=$("$HERE/quorum-active-task" --root)
+DIR="$ROOT/.tasks/$task"
+RD="$DIR/rd.md" EVAL="$DIR/eval.md"
+[ -f "$RD" ] || die "no rd.md for task $task"
+
+# The kept requirement numbers, as a space-padded list of bare numbers (" 1 2 5 "). Empty means every requirement.
+keep=""
+if [ -n "$want" ]; then
+  keep=$(printf '%s\n' "$want" | awk '{
+    n = split($0, t, /[ ,]+/)
+    for (j = 1; j <= n; j++) if (match(t[j], /^[0-9]+/)) b[substr(t[j], 1, RLENGTH)] = 1
+    for (k in b) printf " %s", k
+  }')
+  [ -n "$keep" ] || die "--requirements needs at least one number: $want"
+elif [ -n "$range" ]; then
+  if steps=$("$HERE/quorum-plan" --task "$task" steps-in-range "$range" 2>/dev/null) && [ -n "$steps" ]; then
+    keep=$(printf '%s\n' "$steps" | awk '
+      /^[0-9]+\.[ \t]/ {
+        i = index($0, "· requirements:")
+        if (!i) next
+        n = split(substr($0, i + length("· requirements:")), t, /[ ,]+/)
+        for (j = 1; j <= n; j++) if (match(t[j], /^[0-9]+/)) b[substr(t[j], 1, RLENGTH)] = 1
+      }
+      END { for (k in b) printf " %s", k }')
+  fi
+fi
+# Ascending, with one space around each number, so `index(keep, " N ")` is an exact match and the note reads in order.
+if [ -n "$keep" ]; then
+  keep=" $(printf '%s' "$keep" | tr ' ' '\n' | grep -v '^$' | sort -n -u | tr '\n' ' ')"
+  keep=${keep% }" "
+fi
+
+if [ -n "$keep" ]; then
+  list=$(printf '%s' "$keep" | tr -s ' ' ',' | sed 's/^,//; s/,$//')
+  note="requirements $list and their checks"
+elif [ -n "$range" ]; then
+  note="every requirement: the range $range touches no plan step"
+else
+  note="every requirement"
+fi
+printf 'Brief of .tasks/%s/rd.md and .tasks/%s/eval.md: %s.\n' "$task" "$task" "$note"
+printf 'The rollback plan, the blind-test goal and the fast checks are left out. Read the two files themselves\n'
+printf 'when you need something this brief leaves out.\n\n'
+
+# Shared by both files: drop an HTML comment block, and drop a "## " section whose heading starts with one of the
+# names in QUORUM_DROP (one a line).
+# shellcheck disable=SC2016  # awk's $0 and its own fields, for awk to expand, not the shell
+SKELETON='
+  BEGIN { n = split(ENVIRON["QUORUM_DROP"], d, "\n") }
+  /^[ \t]*```/ { fence = !fence }
+  !fence && /<!--/ { incomment = 1 }
+  incomment { if (/-->/) incomment = 0; next }
+  /^## / {
+    drop = 0
+    h = substr($0, 4)
+    for (i = 1; i <= n; i++) if (d[i] != "" && index(h, d[i]) == 1) drop = 1
+  }
+  drop { next }
+'
+
+QUORUM_DROP='Rollback plan
+User goal for the blind test' \
+QUORUM_KEEP="$keep" awk "$SKELETON"'
+  # Inside ## Requirements, a requirement runs from its own "N." or "Nb." line to the next one. A ### heading is
+  # held back and printed only when a requirement under it is kept, so no empty group is left behind.
+  BEGIN { keep = ENVIRON["QUORUM_KEEP"]; on = 1 }  # the title and the Risk tier line come before any heading
+  /^## / { req = ($0 == "## Requirements"); pend = ""; on = 1 }
+  req && /^### / { pend = $0; on = 0; next }
+  req && /^[0-9]+[a-z]?\./ {
+    match($0, /^[0-9]+/)
+    on = (keep == "" || index(keep, " " substr($0, 1, RLENGTH) " ") > 0)
+    if (on && pend != "") { print ""; print pend; pend = "" }
+    if (on) print ""
+  }
+  { if (on) print }
+' "$RD" | awk 'NF == 0 { if (blank++) next } NF { blank = 0 } { print }'
+
+printf '\n'
+
+[ -f "$EVAL" ] || exit 0
+QUORUM_DROP='Fast checks
+Owed runs' \
+QUORUM_KEEP="$keep" awk "$SKELETON"'
+  # In a check table, every row but a data row stays; a data row stays when its first cell names a kept number.
+  BEGIN { keep = ENVIRON["QUORUM_KEEP"] }
+  keep != "" && /^\|/ {
+    cell = $0
+    sub(/^\|[ \t]*/, "", cell)
+    sub(/[ \t]*\|.*$/, "", cell)
+    if (cell ~ /^[0-9]/) {
+      hit = 0
+      m = split(cell, t, /[ ,]+/)
+      for (i = 1; i <= m; i++) if (match(t[i], /^[0-9]+/) && index(keep, " " substr(t[i], 1, RLENGTH) " ") > 0) hit = 1
+      if (!hit) next
+    }
+  }
+  { print }
+' "$EVAL" | awk 'NF == 0 { if (blank++) next } NF { blank = 0 } { print }'

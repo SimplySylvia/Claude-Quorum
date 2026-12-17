@@ -4,6 +4,174 @@ All notable changes to this plugin. Versions match `version` in `.claude-plugin/
 installed copy, run `claude plugin marketplace update quorum`, then `claude plugin update quorum@quorum`, and restart
 Claude Code.
 
+## 0.20.0 (2026-12-16)
+
+Builds and review fixes now run only the tests your changes reach, the builder gets a model of its own, and every
+tool call runs its guards in one faster hook. No action needed.
+
+### Added
+
+- **Checks run only on what a task changed, until the final proof.** The builder, the Stop hook, the build proof and
+  each review round's fixes now run your check script at the changed scope, against the task's base commit; the final
+  proof still runs everything. A script whose test command can select tests by what changed runs only those; any
+  other script runs everything, as before. See [A task, stage by stage](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.20.0/guides/how-it-works.md#a-task-stage-by-stage).
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://github.com/SimplySylvia/Claude-Quorum/raw/v0.20.0/assets/check-scope-dark.svg">
+    <img src="https://github.com/SimplySylvia/Claude-Quorum/raw/v0.20.0/assets/check-scope-light.svg" alt="Which runs of a task's checks run only what its changes reach, and which run everything. The builder while it works, the Stop hook when the builder or the session finishes (skipped when the tree already passed), the build proof (which reports the builder's pass without running it again) and each review round's fixes run only the tests the changes since the task's base commit reach, when the check script has a changed-scope command, and every other check in full. The final proof runs everything, unless final_checks is ci: then only what changed, and the pull request waits on CI. A local merge runs the whole script on the default branch, whatever the setting." width="880">
+  </picture>
+</p>
+- **`/quorum:init-pipeline` offers a changed-only test command.** It finds one for nx (`nx affected --base`), and
+  for a test script that is one `vitest` (`--changed`) or `jest` (`--changedSince`) call; run it again on a set-up
+  repo to add one. `quorum-render-verify --changed NAME=CMD` writes it into the check script by hand. See
+  [/quorum:init-pipeline](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.20.0/guides/reference.md#quoruminit-pipeline).
+- **`final_checks` chooses what the final proof runs.** `full`, the default, keeps one whole run before human review.
+  `ci` runs only what changed there too, and the PR description leaves the whole suite to CI as an unchecked item:
+  choose it only when CI runs the whole suite on every pull request and blocks the merge. A local merge always runs
+  the whole script afterwards. See [Known limits](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.20.0/guides/guardrails.md#known-limits).
+- **`quorum-checks --changed | --full` runs a task's checks at a scope.** The builder uses it, and a pass stamps the
+  tree, so its stop right after its own passing run no longer runs the same checks again.
+  `quorum-verify-stamp --full` asks whether a full run passed. See [Helpers](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.20.0/guides/reference.md#helpers).
+- **A worker model for the builder.** `worker_model` is a fourth model group, holding only the builder, which writes
+  the code an approved plan or a review's findings describe. The first task in a repo asks for it once and remembers
+  it; with `--yes` and nothing chosen, the builder stays on your session's model. `/quorum:build` takes `--models`.
+  See [Models](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.20.0/guides/how-it-works.md#models).
+
+### Changed
+
+- **From the second review round on, the builder's fixes run on your session's model,** whatever `worker_model`
+  says: the worker model has had its try at that code. A `model_overrides` pair naming `builder` still beats both,
+  and an empty `mechanical_model` now means the worker model. See [Models](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.20.0/guides/how-it-works.md#models).
+- **The dashboard's Spend line names the worker choice.** The builder is left out of the model mismatch warning,
+  since its later fixes run on your session's model by design. See [Choosing models](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.20.0/guides/reference.md#choosing-models).
+- **The builder and the prover start with only the tools they use.** They used to load every tool in your setup,
+  MCP servers and connectors included: about 56K and 52K tokens of starting context, against 8K to 11K for the
+  reviewers. The builder no longer sees your MCP tools or web search; the prover still never edits.
+- **Faster tool calls: one PreToolUse hook runs every guard.** It reads each call once, and a Bash call now starts
+  14 programs instead of 63 and takes 74 ms instead of 205 ms on Linux, with a larger saving under Git Bash on
+  Windows. What each guard blocks is unchanged; when one call breaks two guards' rules, you see the first refusal.
+  See [When the hooks run](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.20.0/guides/guardrails.md#when-the-hooks-run).
+- **One git process fewer per active-task lookup.** `quorum-active-task` reads the branch from the worktree's `HEAD`
+  file and asks git only when it can't tell, and `quorum-state fields KEY...` reads several keys in one call. See
+  [Helpers](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.20.0/guides/reference.md#helpers).
+
+### Fixed
+
+- **`/quorum:review` starts the accessibility auditor and the security reviewer on their own model choice.** They
+  could run on your session's model instead; they now run on the second-opinion and the deciding model, as in a
+  task's review. See [Choosing models](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.20.0/guides/reference.md#choosing-models).
+- **The secret guard finds a quoted password under mawk.** Where `awk` is mawk 1.3.4 (Ubuntu 24.04's default), a
+  quoted value assigned to a name like `DB_PASSWORD` or `api_key` went into a commit unflagged. See
+  [Known limits](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.20.0/guides/guardrails.md#known-limits).
+
+## 0.19.0 (2026-12-15)
+
+A code review reads less and starts fewer reviewers, a third model group runs the second-opinion agents on a model
+you choose, and every agent's token use is now recorded per task. No action needed.
+
+### Added
+
+- **A third model group.** `standard_model` ("second opinion") sits between the deciding reviewers and the helpers:
+  the pattern, docs and accessibility auditors, the source verifier, and the spec reviewer as the Spec Improver run
+  on it instead of the deciding model. It defaults to `ask`, so the first task in a repo asks for three choices
+  instead of two and remembers them in `.claude/quorum.json`. See
+  [Choosing models](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.19.0/guides/reference.md#choosing-models).
+- **`model_overrides` pulls one agent out of its group.** The plugin option takes comma-separated `<agent>=<model>`
+  pairs, such as `docs-auditor=inherit,pr-writer=inherit`. A pair beats the group for every task in the repo, and is
+  never asked for. See [Choosing models](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.19.0/guides/reference.md#choosing-models).
+- **`quorum-plan steps-in-range <range>` prints only the plan steps a diff range touches**, with the plan's title.
+  A diff-mode reviewer reads that instead of the whole `plan.md`, the largest thing it used to read, and falls back
+  to the whole plan when the range changes a file no printed step names. See [Helpers](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.19.0/guides/reference.md#helpers).
+- **`quorum-review-brief` prints the part of a spec a reviewer needs.** It keeps the requirements the range's plan
+  steps claim and the checks for them, dropping the rollback plan, the blind-test goal and the fast checks. Scoped
+  to one plan step it measured 63% smaller than `rd.md` and `eval.md` together; a whole-branch range keeps every
+  requirement and saves 3%. See [Helpers](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.19.0/guides/reference.md#helpers).
+- **`quorum-findings raised-by KEPT FILE...` names the reviewers whose findings survived the vote.** Findings are
+  matched by `file:line`, so the voter rewording a header doesn't lose one. See
+  [Helpers](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.19.0/guides/reference.md#helpers).
+- **A task records what each agent spent.** When an agent stops, a `SubagentStop` hook appends one row to
+  `.tasks/<slug>/usage.tsv`: the agent, when it ran, the models it used, how many API responses it took, and its
+  input, cache write, cache read and output tokens. No transcript text is kept, and a response spanning several
+  lines is counted once. See [usage.tsv](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.19.0/guides/reference.md#usagetsv).
+- **`quorum-usage` reads those records.** It prints a table for the active task, `--task <slug>` for another,
+  `--all` for every task and session, and `--raw` for the rows. Tokens are counted, never priced, and the four
+  token columns are separate meters that are never added together. See [usage.tsv](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.19.0/guides/reference.md#usagetsv).
+
+### Changed
+
+- **A code review round runs fewer reviewers.** The pattern auditor no longer runs on a diff, keeping its place in
+  plan and map mode; the docs auditor runs on a diff only when the range changes a docs path. Across 357 measured
+  diff-mode runs of the two, 6 findings survived. A MEDIUM or HIGH round is now 3 to 5 reviewers, was 4 to 6. See
+  [The reviewers' lenses](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.19.0/guides/reference.md#the-reviewers-lenses).
+- **A review round after the first starts fewer reviewers still.** It runs the Logic & Edge-Case Hunter always, the
+  Test Adequacy Hunter when the fix touches code or tests, and of the architecture, docs and accessibility
+  reviewers only those whose findings the last round kept. The range holds only that fix, so a reviewer that found
+  nothing in it has nothing to re-check. See [The reviewers' lenses](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.19.0/guides/reference.md#the-reviewers-lenses).
+- **One hook runs the three guards that watch the same tools.** `protect-checks.sh`, `map-guard.sh` and
+  `run-guard.sh` were three entries on one matcher, so every Edit, Write, NotebookEdit and Bash call started three
+  shells and looked the active task up three times; one hook now does it once, cutting 9 git processes per call to
+  3. The first guard to refuse a call ends the hook, where a call breaking two rules used to print both refusals.
+  See [When the hooks run](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.19.0/guides/guardrails.md#when-the-hooks-run).
+- **The build proof no longer re-runs `verify-completion.sh` on a tree the builder just checked.**
+  `quorum-verify-stamp current` exits 0 when the stamp matches the tree, and `show` prints both keys; it runs no
+  checks and writes no stamp. Only the build proof reads it — the final proofs and the PR-draft re-proof still run
+  the script. See [What a task must prove](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.19.0/guides/guardrails.md#what-a-task-must-prove).
+- **The writing rule every agent reads is smaller.** `skills/pipeline-laws/writing.md` keeps all nine rules, the
+  mode lists and the colliding glossary terms, at 5,821 bytes instead of 8,019. The catalogues it only pointed to
+  moved to `writing-extra.md`, which an agent reads when it needs them, so a run no longer pays for them. The rules
+  themselves are unchanged. See [Agents](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.19.0/guides/reference.md#agents).
+- **The dashboard's Spend line names all three model groups**, and a model mismatch is reported per group. A spec
+  reviewer is no longer checked for a mismatch, since its group follows its persona. See
+  [Choosing models](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.19.0/guides/reference.md#choosing-models).
+
+## 0.18.2 (2026-12-15)
+
+A review round no longer stops when a background agent hands back its report without writing the report file.
+No action needed.
+
+### Fixed
+
+- **A background agent that hands back without writing its report no longer stops the round.** In the desktop app,
+  the report hook now saves that agent's hand-back to its report file, where before the reply was lost and the
+  stage stopped. Agents are also told to write the file before they hand back. See [When the hooks
+  run](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.18.2/guides/guardrails.md#when-the-hooks-run).
+
+## 0.18.1 (2026-12-14)
+
+`/quorum:run` now moves a finished build of a small plan on to review, where before it could loop back to the build.
+No action needed.
+
+### Fixed
+
+- **`/quorum:run` no longer sends a finished build of a 1-3 step plan back to `build`.** One builder builds a plan
+  that small in a single pass, and the run now moves it on to `simplify-diff` and review, where before it could go
+  back to `build` until the run's 12-stage limit. See [What runs after the
+  build](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.18.1/guides/running-a-task.md#what-runs-after-the-build).
+
+## 0.18.0 (2026-12-14)
+
+Finding a map's next task is fast again, and the secret guard no longer blocks varlock's committed `.env.schema`.
+No action needed.
+
+### Added
+
+- **`quorum-state index` lists every task in one pass.** It prints one line per task in the main working tree with
+  its kind, map, map task and status. See
+  [Helpers](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.18.0/guides/reference.md#helpers).
+
+### Fixed
+
+- **Finding a map's next task takes a fraction of a second, not many seconds.** On an 18-task map in a repo with 42
+  task folders, `quorum-map next-task` took about 17 seconds and now takes about 0.3, with the same output, so the
+  dashboard's Tasks tab no longer runs out of time on a map that size. A failed read of the tasks now stops
+  `quorum-map` with one line, where it could have offered a started task as ready. See [Mapping a large
+  effort](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.18.0/guides/research-and-maps.md#mapping-a-large-effort).
+- **The secret guard no longer blocks varlock's `.env.schema`.** Like `.env.example`, it's a committed file that
+  declares your env vars and holds no real values. Only that exact name is exempt: `.env.schema.local` is still
+  blocked, and a commit that adds a key to `.env.schema` is still stopped. See [What blocks
+  you](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.18.0/guides/guardrails.md#what-blocks-you).
+
 ## 0.17.1 (2026-12-12)
 
 Quorum's questions to you now ask one decision each, in plain words, and each option says what happens. No action

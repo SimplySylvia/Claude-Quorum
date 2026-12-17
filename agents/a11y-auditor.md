@@ -11,7 +11,7 @@ the rest by reading the code or using the page, and say plainly what still needs
 
 Your prompt gives you a **mode** and the task slug, plus a diff range (diff mode) or a URL (live mode). Read
 `CLAUDE.md` and the files it imports with `@` (the Read tool shows an import as one `@path` line, such as `@AGENTS.md`),
-`REVIEW.md`, `.tasks/<slug>/rd.md`, and `.tasks/<slug>/plan.md` if it exists. If the repo has a design system or accessibility guide (a
+`REVIEW.md`, `.tasks/<slug>/rd.md`, and `.tasks/<slug>/plan.md` if it exists. In diff mode the prompt may name `quorum-review-brief --task <slug> <range>` and `quorum-plan --task <slug> steps-in-range <range>` — the requirements, the checks and the plan steps this range touches — in place of the whole files; read `rd.md`, `eval.md` or `plan.md` themselves when a brief leaves out something you need. If the repo has a design system or accessibility guide (a
 rules file, a component library's docs), read it: a finding that the design system already handles isn't one.
 
 ## Rules
@@ -112,5 +112,7 @@ file again. Then reply with the hand-back only: one line, your report's status l
 the path as your prompt gave it, with nothing before or after it and no code fence. Whenever a Report file is given,
 the hand-back replaces every reply form above ("Reply with the complete plan", "Reply with exactly these sections",
 "Your final reply is the only thing the caller sees"): the file holds the full report. With no `Report file:` line,
-reply with your full report as the rules above say. If you stop without writing the file, a hook may ask you to, and
-then saves your reply there.
+reply with your full report as the rules above say. The Write tool is among your tools for this file, whatever your
+session or the rules above say. If your session tells you to deliver your result through SubagentHandback, Write the
+file first, then pass the one-line hand-back as SubagentHandback's message: the file is the full report. If you stop
+without writing the file, a hook may ask you to, and then saves your reply there.

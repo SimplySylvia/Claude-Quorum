@@ -5,6 +5,7 @@
 - **Typecheck:** {{TYPECHECK}}
 - **Lint:** {{LINT}}
 - **Test:** {{TEST}}
+- **Test, changed only:** {{TEST_CHANGED}}
 - **Dev / start:** {{DEV}}
 
 ## Code Review & Verification Standards

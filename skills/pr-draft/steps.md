@@ -6,8 +6,9 @@
 **Git:** if a `git` command fails with an `xcode-select` or `xcrun` error (a sandbox hiding the real git), run it
 as `quorum-git`, on your PATH, with the same arguments. Quorum's own helpers already do.
 
-Use the slug in `<arguments>`, or `quorum-active-task`. If neither gives one, use the newest task under `.tasks/`
-whose status is `READY` or `AWAITING-HUMAN`, and say which. Work from the repo root.
+Use the slug in `<arguments>`, or `quorum-active-task --adopt --by /quorum:pr-draft`. When it prints a line on
+stderr, say that line to the user. If neither gives one, use the newest task under `.tasks/` whose status is `READY`
+or `AWAITING-HUMAN`, and say which. Work from the repo root.
 
 Don't run git commands that change the working tree, index, or history here, and don't push or create the PR. The
 fetch in step 2 is the one exception: it changes only `refs/remotes/origin/<def>`.
@@ -24,17 +25,27 @@ it and the path bare (no backticks or quotes, and no `//`); the path is the rela
 under `.tasks/` of the folder you work in (the main working tree, or the task's own worktree). Just before it, on a
 line of its own, put these words as they are: "Write your full report with the Write tool to the file named on the
 next line, then reply with one line: your report's status line, then ` · ` and that path." The two lines go
-together: a step that names a prompt's `Report file:` line means both. If the agent stops without writing the file,
-a hook asks it once to write it, and then saves its reply there with an empty `<path>.from-reply` beside it. When
-the agent has handed back, wait for the file to be there and not empty: check `test -s <path>` about once a second,
-for up to 10 seconds. Then run `quorum-report-check <kind> <path>` with the kind the step names; a file still
-missing fails it. On a failure, try once more: `rm -f <path> <path>.from-reply` and start the agent anew with the
-same prompt (a step that starts the builder or the planner says how it asks again instead), then wait and check
-again. A second failure stops the step: say which report failed and show the line the helper printed, unless the
-step says how it goes on. To ask an agent again without starting it anew, do it the same way: remove both files
-first, then wait. Outside a user gate, show the hand-back (the status line and the path), not the file, and take
-what the step decides on from the file with helpers and greps. If a reply is not one line holding ` · `, show the
-file's status line (its first line, or the `Result:` line of a proof or a blind report) and the path in its place.
+together: a step that names a prompt's `Report file:` line means both. When `.tasks/<slug>/notes.md` holds a note
+under its `## Notes` heading
+(`awk '{sub(/\r$/,"")} /^## /{f=($0=="## Notes")} f&&/^### /{n++} END{exit !n}' .tasks/<slug>/notes.md` exits 0), put
+one more line just before those two, with `<round>` from `quorum-state --task <slug> get round` (`0` before the first
+review round): "Notes from the user are in `.tasks/<slug>/notes.md`, and this is round <round>. Read its `## Notes`
+section: the notes steer your work within the spec. Where a note conflicts with `rd.md` or `eval.md`, the spec wins. A
+note whose heading names an earlier round may already be handled. Don't read the notes under
+`## Sent with Change the spec`." With no such file, or no note under `## Notes`, leave the line out. A step that
+starts an agent with "only this" still adds the line. `quorum:blind-user`'s prompt never carries it: a note may hold
+hints about the code, and the blind user must know nothing of it. Every other agent's prompt does, the friction
+triager's included. If the agent stops without writing the file, a hook asks it once to write it, and then saves its
+reply there with an empty `<path>.from-reply` beside it. When the agent has handed back, wait for the file to be there
+and not empty: check `test -s <path>` about once a second, for up to 10 seconds. Then run `quorum-report-check <kind>
+<path>` with the kind the step names; a file still missing fails it. On a failure, try once more: `rm -f <path>
+<path>.from-reply` and start the agent anew with the same prompt (a step that starts the builder or the planner says
+how it asks again instead), then wait and check again. A second failure stops the step: say which report failed and
+show the line the helper printed, unless the step says how it goes on. To ask an agent again without starting it anew,
+do it the same way: remove both files first, then wait. Outside a user gate, show the hand-back (the status line and
+the path), not the file, and take what the step decides on from the file with helpers and greps. If a reply is not one
+line holding ` · `, show the file's status line (its first line, or the `Result:` line of a proof or a blind report)
+and the path in its place.
 
 1. **Check the status.** `quorum-state --task <slug> get status` must be `READY` or `AWAITING-HUMAN`. Otherwise
    say which command comes next (`pipeline-laws` has the stage map) and stop.
@@ -63,9 +74,11 @@ file's status line (its first line, or the `Result:` line of a proof or a blind 
      final-proof prompt (`<plugin root>/skills/blind-test/steps.md`), with the task's merge-base as its base commit:
 
      > Final proof. Task `<slug>`. Base commit `<the task's merge-base>`. Run
-     > `bash .claude/hooks/verify-completion.sh` and every row in `.tasks/<slug>/eval.md`, then give each
+     > `quorum-checks --task <slug> <--full or --changed>` and every row in `.tasks/<slug>/eval.md`, then give each
      > requirement in `.tasks/<slug>/rd.md` a verdict. Read `CLAUDE.md` first. Apply the shared writing rule,
      > `<plugin root>/skills/pipeline-laws/writing.md`.
+
+     The checks run at the scope `<final_checks>` sets, as at Stage 8: `--full`, or `--changed` when it is `ci`.
 
      Report file: `.tasks/<slug>/proof-final.md`; check it with `quorum-report-check proof
      .tasks/<slug>/proof-final.md`, and show its `Result:` line and the path, not the file. Then run `proof-check`
@@ -118,7 +131,8 @@ file's status line (its first line, or the `Result:` line of a proof or a blind 
    the lines it printed to stdout (its stderr lines are not shown). The report only warns: the stage goes on
    whatever it prints, and nothing is asked. With no line printed, say nothing about overlap. Then resolve the
    task's helper model as in
-   `<plugin root>/skills/pipeline-laws/models.md` (configured defaults: `reviewer_model` = <reviewer_model>, `helper_model` = <helper_model>) (`--models` in
+   `<plugin root>/skills/pipeline-laws/models.md` (configured defaults: `reviewer_model` = <reviewer_model>, `standard_model` = <standard_model>, `helper_model` = <helper_model>,
+   `model_overrides` = <model_overrides>) (`--models` in
    `<arguments>` asks again), then start `quorum:pr-writer` with `helper_model` and:
 
    > Task `<slug>`. Base commit `<the task's merge-base>`. Draft the PR title and description, and list any

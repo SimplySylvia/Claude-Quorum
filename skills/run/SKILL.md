@@ -32,9 +32,13 @@ The stage steps use these. A setting that still reads as `${user_config…}` was
 - `<nit_cap>`: ${user_config.nit_cap} (default `2`)
 - `<security_on_medium>`: ${user_config.security_on_medium} (default `false`)
 - `<reviewer_model>`: ${user_config.reviewer_model} (default `ask`)
+- `<standard_model>`: ${user_config.standard_model} (default `ask`)
+- `<worker_model>`: ${user_config.worker_model} (default `ask`)
 - `<helper_model>`: ${user_config.helper_model} (default `ask`)
+- `<model_overrides>`: ${user_config.model_overrides} (default empty: no agent overrides its group)
+- `<final_checks>`: ${user_config.final_checks} (default `full`)
 - `<worktrees>`: ${user_config.worktrees} (default `false`)
-- `<mechanical_model>`: ${user_config.mechanical_model} (default empty: the session's model)
+- `<mechanical_model>`: ${user_config.mechanical_model} (default empty: `worker_model`)
 - `<open_plan_page>`: ${user_config.open_plan_page} (default `true`)
 - `<arguments>`: what this skill passes to each stage (the **Arguments** column below), not its own.
 
@@ -79,7 +83,14 @@ run starts a new task; for a MEDIUM or HIGH task, or with `--from-ticket`, it's 
 ## 1. Before the first stage
 
 - If `REVIEW.md` or `.claude/hooks/verify-completion.sh` is missing, suggest `/quorum:init-pipeline` and stop.
-- Run `quorum-run enter ${CLAUDE_SESSION_ID}`, adding this run's own `--until <stage>` and `--yes` to that one call, only the ones the user gave.
+- Run `quorum-run enter ${CLAUDE_SESSION_ID}`, adding to that one call only the flags the user gave of
+  `--until <stage>`, `--yes`, `--research`, `--no-research`, `--deep-research [level]` and `--models`. When `enter`
+  prints a line on stderr (it adopted the task a clear left), say that line to the user. Then read
+  `quorum-run saved ${CLAUDE_SESSION_ID}`: the marker's lines but its start time. When they hold a `carried` line,
+  the run carries the settings of the run a clear ended, and its saved lines count as given: `until <stage>`,
+  `yes`, `research`, `no-research`, `deep-research <level>` and `models` as those flags, `slug <slug>` as the task
+  it was on, and `stages <n>` as the stages it already followed. A saved `yes`, `until` and `stages` count only
+  while the run is on the saved slug (`quorum-run slug` drops them when the run takes another task).
   Until the task's build starts, `hooks/run-guard.sh` blocks you from editing files outside `.tasks/` or committing:
   the stages before the build read the code, and the builder writes it. It doesn't watch Bash, so don't write the
   code from Bash either.
@@ -123,14 +134,19 @@ run starts a new task; for a MEDIUM or HIGH task, or with `--from-ticket`, it's 
       Start a session in `<main>`."
   - Else go to section 2 with the run's flags as given, and skip **A request and an active task**. A `MERGED` task
     stops at its row. A `HALTED` one stops at its row, which names the redesign command.
+- **The active task.** The two cases below share one lookup, the call the next case names. When it prints a line on
+  stderr (it adopted the task a clear left), say that line to the user.
 - **A request and an active task** (a request other than a task's slug, or `--from-ticket <ref>`, and
-  `quorum-active-task` prints a slug whose status isn't `READY`, `AWAITING-HUMAN`, `HALTED`, or `MERGED`): ask
-  whether to continue that task or start the new one (AskUserQuestion where it's offered, worded as `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md`
-  says). Starting the new one leaves the old task's files as they are; it only stops being active
-  (`quorum-active-task --clear`).
-- **No request and no active task:** if `quorum-active-task --list` shows unfinished tasks (a status other than
-  `READY`, `AWAITING-HUMAN`, `HALTED`, and `MERGED`), for example ones building in their own worktrees, ask whether to
-  continue one of them (`quorum-active-task --set <slug>`) or start a new task. If `quorum-map list` shows a map,
+  `quorum-active-task --adopt --by /quorum:run` prints a slug whose status isn't `READY`, `AWAITING-HUMAN`,
+  `HALTED`, or `MERGED`): ask whether to continue that task or start the new one (AskUserQuestion where it's
+  offered, worded as `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` says). Starting the new one leaves the
+  old task's files as they are; it only stops being active (`quorum-active-task --clear`).
+- **No request and no active task:** when `quorum-run saved` gave a `slug <slug>` line and
+  `<main>/.tasks/<slug>/state.md` exists, that task is the run's, and nothing below is asked: go on as for a
+  request that is a task's slug (above), from `quorum-active-task --set <slug>`. Otherwise, if
+  `quorum-active-task --list` shows unfinished tasks (a status other than `READY`, `AWAITING-HUMAN`, `HALTED`, and
+  `MERGED`), for example ones building in their own worktrees, ask whether to continue one of them
+  (`quorum-active-task --set <slug>`) or start a new task. If `quorum-map list` shows a map,
   and `quorum-map --map <map> next-task` finds a ready task in it, offer that too. Otherwise ask what to build, then
   go on with the answer as the request. Also offer, as tasks to continue, each `READY` or `AWAITING-HUMAN` task whose
   check after a local merge failed or never reported (`quorum-state --task <slug> get merge_check` prints `failed`
@@ -138,7 +154,8 @@ run starts a new task; for a MEDIUM or HIGH task, or with `--from-ticket`, it's 
   these with AskUserQuestion where it's offered, worded as `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md`
   says.
 - Tell the user, in one line, what will happen: the stages ahead (on the fast path: spec, build, review, end gate),
-  where it will stop to ask, and that `--until` stops it earlier.
+  where it will stop to ask, and that `--until` stops it earlier. When the run carries a cleared run's settings, the
+  line also names each one it carried over (for example `carried over: --until review, --yes, task x, 3 stages`).
 
 ## 2. The loop
 
@@ -146,11 +163,15 @@ Repeat: read the status, find its row, follow that stage's `<plugin root>/skills
 arguments, and go round again.
 
 **Keep the slug.** Once the task exists (the active one from step 1, or the one the spec creates), always read its
-status with `quorum-state --task <slug> get status`. Stages clear the active task when they finish (`READY`,
+status with `quorum-state --task <slug> get status`, and run `quorum-run slug ${CLAUDE_SESSION_ID} <slug>` as soon
+as the run knows its task (in section 1, or once the spec creates it). Run `quorum-run stage ${CLAUDE_SESSION_ID}`
+before each stage you follow. The marker keeps the task and the count for a run that a clear carries over. Stages
+clear the active task when they finish (`READY`,
 `AWAITING-HUMAN`, `HALTED`, `MERGED`), so a plain `quorum-state get status` would stop finding it. The "no task" row is
 only for the first stage of a run that starts a new task. If a stage needs the task active and it isn't, set it
 again with `quorum-active-task --set <slug>`. Stop at a row that
-says stop, after the stage `--until` names, or after 12 stages in one run (then end with the resume card, section 4).
+says stop, after the stage `--until` names, or after 12 stages in one run, counting a carried `stages <n>` as
+stages already followed (then end with the resume card, section 4).
 
 | Status | Stage to follow | Arguments | `--until` name |
 |---|---|---|---|
@@ -158,8 +179,8 @@ says stop, after the stage `--until` names, or after 12 stages in one run (then 
 | `SPECCING` | `spec-and-eval` (the resume form) | the slug, plus `--yes` as given | `spec` |
 | `DRAFT-AWAITING-VISUAL-SIGNOFF`, `PLANNING` | `plan` | the slug, plus `--yes` as given unless the risk is HIGH | `plan` |
 | `BUILDING`, `base_sha` not set | `build` | the slug, plus `--worktree` and `--switch-anyway` as given | `build` |
-| `BUILDING`, `base_sha` set, and `quorum-plan next` prints a step (a sliced build that stopped partway) | `build` | the slug, plus `--switch-anyway` as given | `build` |
-| `BUILDING`, `base_sha` set, every step built | first `rm -f .tasks/<slug>/.blind-mode-active` and stop any server a cut-off early blind test left running; then `simplify-diff`; then, for a MEDIUM or HIGH task, `blind-test` (its early blind test: the status is still `BUILDING`); then `review-loop`. A LOW or fast-path task goes from `simplify-diff` to `review-loop` | none | `build` (after `simplify-diff`, before the early blind test) |
+| `BUILDING`, `base_sha` set, `quorum-plan sliced` succeeds, and `quorum-plan next` prints a step (a sliced build that stopped partway) | `build` | the slug, plus `--switch-anyway` as given | `build` |
+| `BUILDING`, `base_sha` set, and the build finished: `quorum-plan sliced` fails (one builder built the whole plan), or `quorum-plan next` prints nothing (every step of a sliced plan is built) | first `rm -f .tasks/<slug>/.blind-mode-active` and stop any server a cut-off early blind test left running; then `simplify-diff`, unless it already ran on this tip: skip it when `quorum-state --task <slug> get simplified` prints what `git rev-parse <branch>` prints (the branch is `quorum-branch branch-of <slug>`); then, for a MEDIUM or HIGH task, `blind-test` (its early blind test: the status is still `BUILDING`); then `review-loop`. A LOW or fast-path task goes from `simplify-diff` to `review-loop` | none | `build` (after `simplify-diff`, before the early blind test) |
 | `IN_REVIEW` | `review-loop` | none | `review` |
 | `CONVERGED` | `blind-test` | none | `blind` |
 | `BLIND-TEST` | an earlier blind test was cut off: `rm -f .tasks/<slug>/.blind-mode-active .tasks/.blind-mode-active`, stop any server it left running, `quorum-state set status CONVERGED`, say so, and follow `blind-test` | none | `blind` |
@@ -247,7 +268,8 @@ changes the status except `set status MERGED` after a passing check, and Quorum 
 6. **After a merge** (exit 0, which prints `<default><TAB><merge commit>`), in this order:
    - run `quorum-state --task <slug> set merge_check failed`, and log the merge commit under `## Local merge`, so a
      check that is cut off, times out or never reports leaves the task at (1) and out of the sweep's reach;
-   - run `bash <main>/.claude/hooks/verify-completion.sh`, on `<default>` in the main working tree, as a background
+   - run `bash <main>/.claude/hooks/verify-completion.sh` (the whole script, whatever `<final_checks>` is: no CI sees
+     a local merge), on `<default>` in the main working tree, as a background
      Bash call (`run_in_background`) and wait for it: it takes minutes. The main tree has no tracked changes here,
      since the helper refused them (exit 11), but untracked files aren't checked and stay in the tree:
      an untracked file can make a broken merge pass;
@@ -276,11 +298,14 @@ changes the status except `set status MERGED` after a passing check, and Quorum 
   docs; a grilling round; the requirements drawn from a ticket; mockup sign-off; plan approval; checking out,
   posting, or filing anything), and the end gate's, ask it and wait. Ask with AskUserQuestion where it's offered
   and the choices are known, worded as `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` says, so the run
-  goes on in the same turn after the answer.
+  goes on in the same turn after the answer. Building, reviewing and proving never stop to ask, with two
+  exceptions: the busy main working tree (`quorum-branch start` exits 5) and a note's spec-change question
+  (**A note that would change the spec.**, below).
 - **`--yes` doesn't cover HIGH or a ticket.** With `--yes`, the spec steps accept your proposals without asking,
   except that you still ask the user to confirm a HIGH tier, the requirements drawn from a ticket (whenever the task
   has a `ticket.md` or the run has `--from-ticket`, even on the fast path) and what to do when a ticket's save
-  fails. Plan approval for a HIGH task always asks (the table leaves `--yes` out).
+  fails. Plan approval for a HIGH task always asks (the table leaves `--yes` out). `--yes` never answers a note's
+  spec-change question (below).
 - **Don't hand off.** When a stage's steps end by telling the user which command to run next, don't: go round the
   loop, which reaches that stage by its status. A stage's steps that say "stop" end that stage, not the run, unless
   the status didn't change (a precondition failed): then stop the run, say why, and what fixes it, and run
@@ -291,6 +316,82 @@ changes the status except `set status MERGED` after a passing check, and Quorum 
   gate's content in full (the research options, the spec review, the plan, the summary before human review), and
   for everything else one line per stage: what ran and its result, for example
   `▸ Review round 1: 1 IMPORTANT kept (Unescaped CSV fields) → builder`.
+- **A message typed during a run is a note.** Once the task exists and `quorum-state --task <slug> get status` isn't
+  `SPECCING`, a plain message the user types while the run works is a note, except for these:
+  - An answer to an open question is not a note: an AskUserQuestion answer, or a plain-text reply that picks one of
+    the question's choices.
+  - A request to stop the run is not a note: stop as section 4 says, as "the user ends the run".
+  - A question about the run is not a note: answer it and save nothing. A message that both asks and steers is
+    answered and saved.
+  - A slash command runs as it always does. An empty or whitespace-only message is ignored.
+
+  With no task yet, or at `SPECCING`, the message goes into the spec through the spec stage's own steps (a
+  correction to the proposal, or an answer in a grilling round), and no `notes.md` is written.
+
+  To save a note, read the heading's values with commands that hold no part of the message:
+  `date '+%Y-%m-%d %H:%M'`, `quorum-state --task <slug> get status` and `quorum-state --task <slug> get round` (`0`
+  before the first review round). With no `.tasks/<slug>/notes.md`, Write it in this shape:
+
+  ```markdown
+  # Notes
+
+  ## Notes
+
+  ### <YYYY-MM-DD HH:MM> · <status> · round <round>
+
+  > <the message, word for word>
+  ```
+
+  With a file, Read it and Edit it so that the note goes in as the last `###` entry inside `## Notes`. When a
+  `## Sent with Change the spec` heading exists, the Edit's old_string is the first such heading line, and the new
+  entry goes just above it. Otherwise the new entry goes after the last entry, at the end of the file (the Edit's
+  old_string is the last entry, from its `###` line to the end of the file). Save it with the Write or Edit tool
+  only: the message goes in word for word, each line as `> ` (an empty line as `>`), and never in `echo`, a heredoc
+  or a redirect. A saved note is never edited or reworded. When the Write or Edit fails, say so in one line and give
+  no `Saved for` reply.
+
+  Then reply with one line, `Saved for <stage> (<agent>)`, naming the next agent the run expects to start with the
+  note in its prompt, read from the loop's row and the stage's steps: for example `Saved for plan (the planner)` or
+  `Saved for review round 2 (the builder's fix pass)`. Never name an agent already running: its prompt is fixed.
+  Never name `quorum:blind-user`, which never reads notes: when the blind user is next, name the first agent after it
+  that reads them. When no further agent that reads notes will start, name the end gate: `Saved for the end gate`.
+  Between a `Change the spec` answer and the halt (the bullet below), no agent will start, so a note saved then gets
+  this reply in place of `Saved for`, and is not judged for the spec-change question: `Saved, but the task is
+  halting for --redesign, which moves notes.md aside: say it again in the redesign.`
+
+  Every agent you start after a note carries the notes line, as the shared **Reports.** rule says
+  (`skills/review-loop/steps.md`, **Reports.**): the end gate's prover included, `quorum:blind-user` never.
+- **A note that would change the spec.** After the reply, judge whether the note adds, drops or contradicts an
+  `rd.md` requirement or an `eval.md` row. Only then, name it (`req <n>`, `row <#>`) and ask at once, before you start
+  the next agent: `Keep as a note` or `Change the spec`. Ask with AskUserQuestion where it's offered, worded as
+  `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` says, and as a numbered plain-text question otherwise.
+  Never decide alone, and never ask on a note you don't judge to change the spec. No step writes a note's text into
+  `rd.md` or `eval.md`.
+  - `Keep as a note`, or no answer, leaves the note in `## Notes`: the spec wins, and the run goes on. No answer is a
+    dismissed dialog, a failed call, or a result with `afkTimeoutMs` or `followUp` set, as `skills/plan/steps.md`'s
+    **No answer.** reads it. A `followUp` result's text is then sorted as any other message. `--yes` never answers
+    this question.
+  - While the plain-text question is open, a message that picks neither choice is sorted as the bullet above says,
+    and what it is decides the question:
+    - A question about the run: answer it, save nothing, and ask the spec-change question again. It stays open.
+    - A message saved as a note (one that steers, or both asks and steers): it closes the question as no answer, so
+      the first note stays a steer. The new note gets its `Saved for` reply and is judged next.
+    - A request to stop: it closes the question as no answer, and the run stops as section 4 says.
+    - An empty message is ignored, and the question stays open.
+  - `Change the spec` runs these, in this order:
+    1. Edit `notes.md` to move the entry from `## Notes` to the `## Sent with Change the spec, <YYYY-MM-DD>` section
+       at the end of the file, with the date from `date '+%Y-%m-%d'`. When today's section exists, add the entry
+       under it; otherwise start that section at the end of the file.
+    2. Write `.tasks/<slug>/tmp/post-mortem.md`: a `## Post-mortem` block that quotes the note, names what it
+       changes, and offers two redesign options, the spec changed as the note asks or the spec as it stands. Log it
+       with `quorum-state --task <slug> log < .tasks/<slug>/tmp/post-mortem.md`, so no command line holds the note.
+    3. `quorum-state --task <slug> set status HALTED`.
+    4. `quorum-active-task --clear`.
+    5. `quorum-run leave ${CLAUDE_SESSION_ID}`.
+    6. Tell the user to type `/quorum:spec-and-eval --redesign <slug>`, and end with section 4's resume card.
+
+    When an agent you started is still running, do 1 and 2 at once and start no other agent. Do 3 to 6 once each
+    running agent hands back and its report is checked. A note saved in that wait gets the halting reply (above).
 - **Never** push, open or merge a PR, or change the default branch except by the end gate's merge. The run never
   pushes, and merges into the local default branch only when the user chooses it at the end gate; it never runs
   that merge's undo.
@@ -315,14 +416,17 @@ so the dashboard keeps reading `run stopped` for someone who comes back later. R
 `quorum-run escalated ${CLAUDE_SESSION_ID}` in its place: it adds the line `escalated` to the marker, and
 `hooks/run-guard.sh` ignores a marker with that line, so the user can edit and commit by hand to fix the checks,
 whichever task is active. `quorum-run enter` writes the marker afresh, so the next `/quorum:run` in this session is
-guarded again. When the Stop hook itself escalates the task as the run's own turn ends, the run gets no turn to run
+guarded again. The one exception is a marker adopted after a clear: there an `enter` given no flag keeps the saved
+lines (but `escalated`) and marks them `carried`, so the run's settings carry over the clear. When the Stop hook
+itself escalates the task as the run's own turn ends, the run gets no turn to run
 this in: the marker has no line, and the guard still holds while the active task hasn't started its build (the
 escalated one, when it escalated before `quorum-branch start`, or another) and while none is active. It holds until
 the user runs `quorum-run leave` by hand, or runs `/quorum:run` again and that run continues the escalated task
 (the active one, the one the user picks in section 1 with none active, or the one named by its slug in section 1),
 which stops here and marks it. A run that continues another task or starts a new one never reaches this row: its
 marker is written afresh and it is guarded as any run. The marker goes when `/quorum:run` is run again and that run
-ends on anything but an escalation, when the session ends, or when the user runs `quorum-run leave` by hand. On an
+ends on anything but an escalation, when the session ends (a clear keeps the marker for the next session to
+adopt), or when the user runs `quorum-run leave` by hand. On an
 escalation, run `quorum-run escalated ${CLAUDE_SESSION_ID}` first, then print the resume card as the last message.
 A Stop-hook escalation at the run's own turn end prints no card: that turn has no chance to print one. The next
 `/quorum:run` that continues the escalated task (section 2's `ESCALATED` row) prints it.

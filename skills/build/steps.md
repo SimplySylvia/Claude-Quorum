@@ -6,7 +6,8 @@
 **Git:** if a `git` command fails with an `xcode-select` or `xcrun` error (a sandbox hiding the real git), run it
 as `quorum-git`, on your PATH, with the same arguments. Quorum's own helpers already do.
 
-Use the slug in `<arguments>`, or `quorum-active-task`. Work from the repo root.
+Use the slug in `<arguments>`, or `quorum-active-task --adopt --by /quorum:build`. When it prints a line on stderr,
+say that line to the user. Work from the repo root.
 
 **Picking up a sliced build.** If `base_sha` is set and `quorum-state get built_steps` lists any step, an earlier
 build stopped partway: do step 1's **A left-over blind marker.** check, then skip to step 3 and build from
@@ -22,6 +23,12 @@ variables in a git command: Claude Code refuses a command it can't show stays in
 unfinished as `INTERRUPTED`, and removes a `--fix` marker it left, which would otherwise point this task's builder
 at the review. If it prints ids, mention them in one line.
 
+**Models.** Before the first builder, resolve the task's worker model as in
+`<plugin root>/skills/pipeline-laws/models.md` (configured default: `worker_model` = <worker_model>,
+`model_overrides` = <model_overrides>) (`--models` in `<arguments>` asks again); the spec stage has usually
+recorded it. Start every builder below with `worker_model`, unless `model_overrides` names `builder`. The prover
+runs on the session's model.
+
 **Reports.** Where a step says `Report file: <path>`, the agent writes its full report to that path itself and hands
 back one line, so you don't retype it. Before you start the agent, and before you ask it again, `rm -f <path>
 <path>.from-reply`. Make `Report file: <path>` the last line of its prompt, on a line of its own with nothing before
@@ -29,17 +36,27 @@ it and the path bare (no backticks or quotes, and no `//`); the path is the rela
 under `.tasks/` of the folder you work in (the main working tree, or the task's own worktree). Just before it, on a
 line of its own, put these words as they are: "Write your full report with the Write tool to the file named on the
 next line, then reply with one line: your report's status line, then ` · ` and that path." The two lines go
-together: a step that names a prompt's `Report file:` line means both. If the agent stops without writing the file,
-a hook asks it once to write it, and then saves its reply there with an empty `<path>.from-reply` beside it. When
-the agent has handed back, wait for the file to be there and not empty: check `test -s <path>` about once a second,
-for up to 10 seconds. Then run `quorum-report-check <kind> <path>` with the kind the step names; a file still
-missing fails it. On a failure, try once more: `rm -f <path> <path>.from-reply` and start the agent anew with the
-same prompt (a step that starts the builder or the planner says how it asks again instead), then wait and check
-again. A second failure stops the step: say which report failed and show the line the helper printed, unless the
-step says how it goes on. To ask an agent again without starting it anew, do it the same way: remove both files
-first, then wait. Outside a user gate, show the hand-back (the status line and the path), not the file, and take
-what the step decides on from the file with helpers and greps. If a reply is not one line holding ` · `, show the
-file's status line (its first line, or the `Result:` line of a proof or a blind report) and the path in its place.
+together: a step that names a prompt's `Report file:` line means both. When `.tasks/<slug>/notes.md` holds a note
+under its `## Notes` heading
+(`awk '{sub(/\r$/,"")} /^## /{f=($0=="## Notes")} f&&/^### /{n++} END{exit !n}' .tasks/<slug>/notes.md` exits 0), put
+one more line just before those two, with `<round>` from `quorum-state --task <slug> get round` (`0` before the first
+review round): "Notes from the user are in `.tasks/<slug>/notes.md`, and this is round <round>. Read its `## Notes`
+section: the notes steer your work within the spec. Where a note conflicts with `rd.md` or `eval.md`, the spec wins. A
+note whose heading names an earlier round may already be handled. Don't read the notes under
+`## Sent with Change the spec`." With no such file, or no note under `## Notes`, leave the line out. A step that
+starts an agent with "only this" still adds the line. `quorum:blind-user`'s prompt never carries it: a note may hold
+hints about the code, and the blind user must know nothing of it. Every other agent's prompt does, the friction
+triager's included. If the agent stops without writing the file, a hook asks it once to write it, and then saves its
+reply there with an empty `<path>.from-reply` beside it. When the agent has handed back, wait for the file to be there
+and not empty: check `test -s <path>` about once a second, for up to 10 seconds. Then run `quorum-report-check <kind>
+<path>` with the kind the step names; a file still missing fails it. On a failure, try once more: `rm -f <path>
+<path>.from-reply` and start the agent anew with the same prompt (a step that starts the builder or the planner says
+how it asks again instead), then wait and check again. A second failure stops the step: say which report failed and
+show the line the helper printed, unless the step says how it goes on. To ask an agent again without starting it anew,
+do it the same way: remove both files first, then wait. Outside a user gate, show the hand-back (the status line and
+the path), not the file, and take what the step decides on from the file with helpers and greps. If a reply is not one
+line holding ` · `, show the file's status line (its first line, or the `Result:` line of a proof or a blind report)
+and the path in its place.
 
 ## 1. Check the status
 
@@ -167,7 +184,7 @@ hold all of it, and a cut-off build would start again from nothing. Instead, whi
 step K (N is the number of `quorum-plan steps`):
 
 1. Start `quorum:builder`, with `<mechanical_model>` as its `model` when `quorum-plan mechanical K` exits 0 and
-   that setting is set (empty, or reading as a placeholder, means the session's model), with:
+   that setting is set (empty, or reading as a placeholder, means `worker_model`), with:
 
    > Build step K of task `<slug>`'s approved plan, and only that step. Read `CLAUDE.md`, `REVIEW.md`,
    > `.tasks/<slug>/rd.md`, `.tasks/<slug>/eval.md`, and `.tasks/<slug>/plan.md`. Steps <`quorum-state get
@@ -207,10 +224,13 @@ on whatever it prints, and nothing is asked. With no line printed, say nothing a
 
 Then start `quorum:prover`:
 
-> Task `<slug>`. Run `bash .claude/hooks/verify-completion.sh` and every row in `.tasks/<slug>/eval.md` except
-> those whose Passes when starts with `Final proof only.`: the final proof runs those, so report each with Result
-> `SKIPPED` and Evidence `final proof only`. Read `CLAUDE.md` first. Apply the shared writing rule,
-> `<plugin root>/skills/pipeline-laws/writing.md`.
+> Task `<slug>`. Run `quorum-verify-stamp --task <slug> current` first. If it exits 0, the builder's checks have
+> already passed at the changed scope on exactly this tree, so don't run them again: report
+> `quorum-checks --task <slug> --changed` with Result `PASS` and Evidence `passed on this tree; quorum-verify-stamp
+> current`. If it exits non-zero, run `quorum-checks --task <slug> --changed` and report what it does. Either way, run
+> every row in `.tasks/<slug>/eval.md` except those whose Passes when starts with `Final proof only.`: the final
+> proof runs those, so report each with Result `SKIPPED` and Evidence `final proof only`. Read `CLAUDE.md` first.
+> Apply the shared writing rule, `<plugin root>/skills/pipeline-laws/writing.md`.
 
 Report file: `.tasks/<slug>/proof-build.md`; check it with `quorum-report-check proof .tasks/<slug>/proof-build.md`,
 and show its `Result:` line and the path. If any row fails (its `| FAIL |` rows), say which, and offer to start the

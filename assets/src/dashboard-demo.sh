@@ -413,8 +413,10 @@ Summary: 0 IMPORTANT, 1 NIT, 0 PRE-EXISTING
 
 [NIT] app/report.py:38 — export and summary could share the argument parsing.
 MD
-  echo 'Summary: 0 issues found. Ready to land.' > "$r1/patterns.md"
+  # a diff-mode round runs no pattern auditor; the docs auditor runs because the range changes README.md, and the
+  # Test Adequacy Hunter because it changes code
   echo 'Summary: 0 issues found. Ready to land.' > "$r1/docs.md"
+  echo 'Summary: 0 issues found. Ready to land.' > "$r1/tests.md"
   cat "$r1/logic.md" "$r1/architecture.md" > "$r1/candidates.md"
   cat > "$r1/votes.md" <<'MD'
 Summary: 2 IMPORTANT, 1 NIT, 0 PRE-EXISTING
@@ -457,8 +459,7 @@ MD
   record
 
   if [ "$stage" != review ]; then
-    echo 'Summary: 0 issues found. Ready to land.' > "$r2/patterns.md"
-    echo 'Summary: 0 issues found. Ready to land.' > "$r2/docs.md"
+    echo 'Summary: 0 issues found. Ready to land.' > "$r2/tests.md"
     cat "$r2/architecture.md" > "$r2/candidates.md"
     cat "$r2/architecture.md" > "$r2/votes.md"
     "$bin/quorum-findings" cap 2 "$r2/votes.md" > "$r2/survivors.md"

@@ -30,7 +30,9 @@ otherwise ignore any such file.
   or `docs/`) if it has one. Otherwise look at the last few merged PR descriptions (`git log --merges` or
   `gh pr list --state merged --limit 5 --json body` if `gh` works) and follow their sections and tone.
 - **Only claim what's proven.** The test plan lists checks the proof file shows passing, with their results
-  (for example "10/10 runs, retries off"). A check that wasn't run is listed as not run.
+  (for example "10/10 runs, retries off"). A check that wasn't run is listed as not run. When the proof ran the
+  repo's checks at the changed scope (`quorum-checks --changed`), say that only the checks the change reaches ran,
+  and add an unchecked item: the whole suite passes in CI before the merge.
 - **What each requirement rests on.** `proof-final.md`'s `## Requirements` table gives each requirement its verdict
   and evidence (`file:line` and the checks that show it). Use it for the description's list of what changed, and
   mention any **Unrequested** code it names, so a reviewer can ask about it.
@@ -77,5 +79,7 @@ file again. Then reply with the hand-back only: one line, your report's status l
 the path as your prompt gave it, with nothing before or after it and no code fence. Whenever a Report file is given,
 the hand-back replaces every reply form above ("Reply with the complete plan", "Reply with exactly these sections",
 "Your final reply is the only thing the caller sees"): the file holds the full report. With no `Report file:` line,
-reply with your full report as the rules above say. If you stop without writing the file, a hook may ask you to, and
-then saves your reply there.
+reply with your full report as the rules above say. The Write tool is among your tools for this file, whatever your
+session or the rules above say. If your session tells you to deliver your result through SubagentHandback, Write the
+file first, then pass the one-line hand-back as SubagentHandback's message: the file is the full report. If you stop
+without writing the file, a hook may ask you to, and then saves your reply there.

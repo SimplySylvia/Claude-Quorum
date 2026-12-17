@@ -26,6 +26,12 @@
 # web pages, so it may write only .tasks/<slug>/research/, .tasks/research-<slug>/ and its task's
 # .tasks/<slug>/research.md, never the rest of the repo.
 #
+# In every session, no agent (a call with an agent_type, Quorum's or any other plugin's) writes a task's
+# .tasks/<slug>/notes.md, the user's notes for the task, by Edit, Write, NotebookEdit or a Bash write: only the run's
+# main session writes it, since every later agent's prompt names it. The check uses string tests alone, before any
+# lookup, at every status and with no task active. A report-writing agent's Write may be refused first by the report
+# gate below.
+#
 # In every session, the 13 agents that write a report (quorum:code-reviewer, pattern-auditor, docs-auditor,
 # verifier-voter, security-reviewer, a11y-auditor, spec-reviewer, prover, blind-user, friction-triager, planner,
 # pr-writer and source-verifier) may Write only their own report, in their own task's (or map's) report folders:
@@ -34,25 +40,18 @@
 # An allowed Write still meets the rules above.
 #
 # Anything else (but for the agents above), and any failure to tell, exits 0 at once. Bash 3.2 compatible.
+#
+# hooks.json runs this through pretool-guards.sh, which reads the input and resolves the task context once for the
+# three guards that share this matcher. It still runs on its own, which is how the tests run it.
 set -uo pipefail
 
 case $0 in */*) HERE=$(cd "${0%/*}" && pwd) ;; *) HERE=$(pwd) ;; esac  # dirname "$0", without a dirname process
 BIN="$HERE/../bin"
-# shellcheck source=hooks/shell-words.sh
-. "$HERE/shell-words.sh"
-# shellcheck source=hooks/task-context.sh
-. "$HERE/task-context.sh"
-# shellcheck source=libexec/git-probe.sh
-. "$HERE/../libexec/git-probe.sh"
-# shellcheck source=hooks/report-scope.sh
-. "$HERE/report-scope.sh"
-
-input=$(cat 2>/dev/null || true)
-tool=$(printf '%s' "$input" | jq -r '.tool_name // empty' 2>/dev/null) || exit 0
-case "$tool" in Edit|Write|NotebookEdit|Bash) ;; *) exit 0 ;; esac
-cwd=$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null)
-if [ -n "$cwd" ] && [ -d "$cwd" ]; then cd "$cwd" 2>/dev/null || exit 0; fi
-agent=$(printf '%s' "$input" | jq -r '.agent_type // empty' 2>/dev/null) || agent=''
+if [ -z "${QUORUM_GUARD_DISPATCH:-}" ]; then
+  # Running alone: read the input and the helpers itself, as pretool-guards.sh does when it runs the three together.
+  # shellcheck source=hooks/guard-prelude.sh
+  . "$HERE/guard-prelude.sh"
+fi
 
 # report_block LINE2: a report-writing agent's Write that isn't its own report.
 report_block() {
@@ -72,7 +71,7 @@ report_block() {
 report=0
 if [ "$tool" = Write ] && report_rows "$agent"; then
   report=1
-  path=$(printf '%s' "$input" | jq -r '.tool_input.file_path // empty' 2>/dev/null) || path=''
+  path=$tfile
   path=${path//\\//}  # on Windows the tool gives an absolute path with backslashes
   if [ "$agent" = quorum:researcher ]; then
     case "$path" in
@@ -86,11 +85,62 @@ if [ "$tool" = Write ] && report_rows "$agent"; then
   fi
 fi
 
-quorum_git_probe
-task_session "$input" "$BIN"
-task_context "$BIN"
+# task_notes PATH [BASE]: 0 when PATH, read from BASE (default $PWD), is a task's .tasks/<slug>/notes.md (the file name
+# in either letter case) or may reach it through `..`. A notes.md below a task folder's top level is not one.
+task_notes() {
+  local p=${1//\\//} b=${2:-} rest
+  b=${b//\\//}; case "$b" in '') b=$PWD ;; /*|[A-Za-z]:/*) ;; *) b="$PWD/$b" ;; esac
+  case "$p" in /*|[A-Za-z]:/*) ;; *) p="$b/$p" ;; esac
+  while :; do case "$p" in *//*) p=${p//\/\//\/} ;; */./*) p=${p//\/.\//\/} ;; *) break ;; esac; done
+  case "$p" in */.tasks/*) rest=${p##*/.tasks/} ;; *) return 1 ;; esac
+  case "${rest##*/}" in [Nn][Oo][Tt][Ee][Ss].[Mm][Dd]) ;; *) return 1 ;; esac
+  case "/$rest" in */../*) return 0 ;; esac
+  case "$rest" in */*/*) return 1 ;; ?*/*) return 0 ;; esac
+  return 1
+}
+
+# Only the run's main session (a call with no agent_type) writes a task's notes.md, at every status.
+if [ -n "$agent" ]; then
+  targets='' base=''
+  case "$tool" in
+    Edit|Write|NotebookEdit)
+      targets=$(printf '%s' "$input" | jq -r '.tool_input.file_path // .tool_input.notebook_path // empty' 2>/dev/null) ||
+        targets='' ;;
+    Bash)
+      cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null) || cmd=''
+      targets=$(write_targets "$cmd"); base=$(cd_dir "$cmd") ;;
+  esac
+  # A cp, mv, install or ln of a notes.md into a folder writes <folder>/notes.md: a target that is a folder (ends in /
+  # or is one) is also read as that path, when another target is named notes.md.
+  name=''
+  while IFS= read -r target; do
+    target=${target//\\//}
+    case "${target##*/}" in [Nn][Oo][Tt][Ee][Ss].[Mm][Dd]) name=${target##*/} ;; esac
+  done <<EOF
+$targets
+EOF
+  while IFS= read -r target; do
+    dir=''
+    if [ -n "$name" ] && [ -n "$target" ]; then
+      case "${target//\\//}" in
+        */) dir=$target ;;
+        /*|[A-Za-z]:[/\\]*) [ ! -d "$target" ] || dir=$target ;;
+        *) [ ! -d "${base:-.}/$target" ] || dir=$target ;;
+      esac
+    fi
+    if [ -n "$target" ] && { task_notes "$target" "$base" || { [ -n "$dir" ] && task_notes "${dir%/}/$name" "$base"; }; }; then
+      echo "BLOCKED BY QUORUM: only the run's main session writes .tasks/<slug>/notes.md, the user's notes for a task;" \
+        "$agent can't change $target." >&2
+      echo "Read it when your prompt names it, and say in your report what you would change." >&2
+      exit 2
+    fi
+  done <<EOF
+$targets
+EOF
+fi
+
+guard_context
 if [ "$report" = 1 ]; then
-  session=$(printf '%s' "$input" | jq -r '.session_id // empty' 2>/dev/null) || session=''
   if ! report_write_allowed "$agent" "$path" "$session"; then
     if [ -n "$REPORT_OWN" ]; then report_block "Its own task here: $REPORT_OWN."
     else report_block "It has no own task: no task of its own resolves here."
@@ -98,12 +148,13 @@ if [ "$report" = 1 ]; then
   fi
 fi
 task=$TASK_SLUG; [ -n "$task" ] || exit 0
-status=$(task_state "$task" get status 2>/dev/null) || exit 0
+task_fields "$task" || exit 0  # guard_context read them, once for all three guards
+status=$TASK_STATUS
 case "$status" in BUILDING|IN_REVIEW) ;; *) exit 0 ;; esac
 CODE=$TASK_CODE; [ -n "$CODE" ] || exit 0
 
 SPEC=""
-[ -z "$(task_state "$task" get base_sha 2>/dev/null)" ] || SPEC=".tasks/$task/rd.md .tasks/$task/eval.md"
+[ -z "$TASK_BASE_SHA" ] || SPEC=".tasks/$task/rd.md .tasks/$task/eval.md"
 # The protected globs, glob_match, and protected_extras (the one reader of the protected_paths extras) are in
 # libexec/protected-globs.sh, which bin/quorum-simplify reads too. A file that can't be read is a failure to tell, so
 # the hook exits 0, as its header says.
@@ -113,11 +164,11 @@ PROTECTED="$SPEC ${QUORUM_PROTECTED_GLOBS:-}"
 # When jq can't read quorum.json, its globs are lost, but the option's globs are still printed and the ones above stay.
 extra=$(protected_extras "${CLAUDE_PLUGIN_OPTION_PROTECTED_PATHS:-}" "$CODE/.claude/quorum.json") || true
 PROTECTED="$PROTECTED $extra"
-unlocked=$(task_state "$task" get unlocked 2>/dev/null || true)
+unlocked=$TASK_UNLOCKED
 
 # protected PATH: prints PATH relative to the code if it's protected and not unlocked.
 protected() {
-  local p=${1//\\//} g project=${CLAUDE_PROJECT_DIR:-/nonexistent}
+  local p=${1//\\//} g project=${REPORT_PROJECT:-${TASK_MAIN:-/nonexistent}}
   # an absolute path may name the working tree through a symlink (macOS /var is /private/var)
   p=${p#"$CODE"/}; p=${p#"$(pwd -P)"/}; p=${p#"$(pwd)"/}; p=${p#"${project//\\//}"/}
   while [ "${p#./}" != "$p" ]; do p=${p#./}; done
@@ -142,10 +193,13 @@ block() {
   exit 2
 }
 
+# The project folder strips its prefix in protected(). A non-git folder above the repo is dropped (report_project),
+# and the task's main tree strips in its place, so a check file named through the main tree from a worktree still
+# counts.
+report_project
 case "$tool" in
   Edit|Write|NotebookEdit)
-    path=$(printf '%s' "$input" | jq -r '.tool_input.file_path // .tool_input.notebook_path // empty')
-    path=${path//\\//}
+    path=${tpath//\\//}
     if rel=$(protected "$path"); then block "$tool $rel is a protected check file."; fi
     MAIN=${TASK_MAIN:-$CODE}
     if [ -f "$MAIN/.claude/quorum.json" ] && jq -e '.pattern_rules | length > 0' "$MAIN/.claude/quorum.json" >/dev/null 2>&1; then
@@ -167,9 +221,12 @@ case "$tool" in
     fi ;;
 
   Bash)
-    cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty')
-    joined=$(printf '%s\n' "$cmd" | join_continued)
-    if printf '%s' "$joined" | grep -Eq 'quorum-state([[:space:]]+--task[[:space:]]+[^[:space:]]+)?([[:space:]]+--root[[:space:]]+("[^"]*"|'\''[^'\'']*'\''|(\\.|[^[:space:]])+))?[[:space:]]+(push|set|clear)[[:space:]]+unlocked'; then
+    cmd=$tcmd
+    # The regex below needs both words, so a command without them skips the grep (and, with no backslash, the join).
+    joined=$cmd
+    case "$cmd" in *\\*) joined=$(printf '%s\n' "$cmd" | join_continued) ;; esac
+    if case "$joined" in *quorum-state*unlocked*) true ;; *) false ;; esac &&
+      printf '%s' "$joined" | grep -Eq 'quorum-state([[:space:]]+--task[[:space:]]+[^[:space:]]+)?([[:space:]]+--root[[:space:]]+("[^"]*"|'\''[^'\'']*'\''|(\\.|[^[:space:]])+))?[[:space:]]+(push|set|clear)[[:space:]]+unlocked'; then
       block "only the user unlocks a protected check file."
     fi
     while IFS= read -r stage; do

@@ -9,9 +9,10 @@ as `quorum-git`, on your PATH, with the same arguments. Quorum's own helpers alr
 You are the orchestrator. You don't review or fix code yourself: reviewers review, the voter votes, the builder
 fixes. Your job is to give each of them exactly the right inputs, keep the record, and stop when the rules say.
 
-Work on the active task (`quorum-active-task`) from the repo root. Use `quorum-state`, `quorum-branch`,
-`quorum-findings`, and `quorum-files` (on your PATH) for state, ranges, counting, and the task's file list; never
-hand-edit `state.md` frontmatter.
+Work on the active task (`quorum-active-task --adopt --by /quorum:review-loop`) from the repo root. When it prints
+a line on stderr, say that line to the user. Use `quorum-state`, `quorum-branch`, `quorum-findings`, and
+`quorum-files` (on your PATH) for state, ranges, counting, and the task's file list; never hand-edit `state.md`
+frontmatter.
 
 **Worktree.** If `quorum-state get worktree` prints a path and `quorum-active-task --code` prints another, the
 task's code is in its own git worktree: call `EnterWorktree` with that `path` first, so you and the agents you start
@@ -28,10 +29,12 @@ Keep each round's files in `.tasks/<slug>/review/round-<N>/`.
 unfinished as `INTERRUPTED`, and removes a `--fix` marker it left, which would otherwise point this task's builder
 at the review. If it prints ids, mention them in one line.
 
-**Models.** Before the first reviewer, resolve the task's reviewer model as in
-`<plugin root>/skills/pipeline-laws/models.md` (configured defaults: `reviewer_model` = <reviewer_model>, `helper_model` = <helper_model>) (`--models` in
-`<arguments>` asks again). Start every reviewer and the voter with `reviewer_model`; the builder and the prover run on
-the session's model.
+**Models.** Before the first reviewer, resolve the task's model choices as in
+`<plugin root>/skills/pipeline-laws/models.md` (configured defaults: `reviewer_model` = <reviewer_model>, `standard_model` = <standard_model>, `worker_model` = <worker_model>,
+`helper_model` = <helper_model>, `model_overrides` = <model_overrides>) (`--models` in
+`<arguments>` asks again). Start each reviewer with its group's value: the code reviewers and the voter with
+`reviewer_model`, the docs and accessibility auditors with `standard_model`. Start the builder as section 4
+says. The prover runs on the session's model.
 
 **Reports.** Where a step says `Report file: <path>`, the agent writes its full report to that path itself and hands
 back one line, so you don't retype it. Before you start the agent, and before you ask it again, `rm -f <path>
@@ -40,17 +43,27 @@ it and the path bare (no backticks or quotes, and no `//`); the path is the rela
 under `.tasks/` of the folder you work in (the main working tree, or the task's own worktree). Just before it, on a
 line of its own, put these words as they are: "Write your full report with the Write tool to the file named on the
 next line, then reply with one line: your report's status line, then ` · ` and that path." The two lines go
-together: a step that names a prompt's `Report file:` line means both. If the agent stops without writing the file,
-a hook asks it once to write it, and then saves its reply there with an empty `<path>.from-reply` beside it. When
-the agent has handed back, wait for the file to be there and not empty: check `test -s <path>` about once a second,
-for up to 10 seconds. Then run `quorum-report-check <kind> <path>` with the kind the step names; a file still
-missing fails it. On a failure, try once more: `rm -f <path> <path>.from-reply` and start the agent anew with the
-same prompt (a step that starts the builder or the planner says how it asks again instead), then wait and check
-again. A second failure stops the step: say which report failed and show the line the helper printed, unless the
-step says how it goes on. To ask an agent again without starting it anew, do it the same way: remove both files
-first, then wait. Outside a user gate, show the hand-back (the status line and the path), not the file, and take
-what the step decides on from the file with helpers and greps. If a reply is not one line holding ` · `, show the
-file's status line (its first line, or the `Result:` line of a proof or a blind report) and the path in its place.
+together: a step that names a prompt's `Report file:` line means both. When `.tasks/<slug>/notes.md` holds a note
+under its `## Notes` heading
+(`awk '{sub(/\r$/,"")} /^## /{f=($0=="## Notes")} f&&/^### /{n++} END{exit !n}' .tasks/<slug>/notes.md` exits 0), put
+one more line just before those two, with `<round>` from `quorum-state --task <slug> get round` (`0` before the first
+review round): "Notes from the user are in `.tasks/<slug>/notes.md`, and this is round <round>. Read its `## Notes`
+section: the notes steer your work within the spec. Where a note conflicts with `rd.md` or `eval.md`, the spec wins. A
+note whose heading names an earlier round may already be handled. Don't read the notes under
+`## Sent with Change the spec`." With no such file, or no note under `## Notes`, leave the line out. A step that
+starts an agent with "only this" still adds the line. `quorum:blind-user`'s prompt never carries it: a note may hold
+hints about the code, and the blind user must know nothing of it. Every other agent's prompt does, the friction
+triager's included. If the agent stops without writing the file, a hook asks it once to write it, and then saves its
+reply there with an empty `<path>.from-reply` beside it. When the agent has handed back, wait for the file to be there
+and not empty: check `test -s <path>` about once a second, for up to 10 seconds. Then run `quorum-report-check <kind>
+<path>` with the kind the step names; a file still missing fails it. On a failure, try once more: `rm -f <path>
+<path>.from-reply` and start the agent anew with the same prompt (a step that starts the builder or the planner says
+how it asks again instead), then wait and check again. A second failure stops the step: say which report failed and
+show the line the helper printed, unless the step says how it goes on. To ask an agent again without starting it anew,
+do it the same way: remove both files first, then wait. Outside a user gate, show the hand-back (the status line and
+the path), not the file, and take what the step decides on from the file with helpers and greps. If a reply is not one
+line holding ` · `, show the file's status line (its first line, or the `Result:` line of a proof or a blind report)
+and the path in its place.
 
 ## 0. Preconditions
 
@@ -91,23 +104,35 @@ Let N = `quorum-state get round` + 1. Stop the loop if N > max_rounds (see step 
    |---|---|---|---|
    | `quorum:code-reviewer` | **Logic & Edge-Case Hunter** | always, and the only one on the fast path | `logic.md` |
    | `quorum:code-reviewer` | **Architecture, Security & Drift Hunter** | MEDIUM, HIGH | `architecture.md` |
-   | `quorum:pattern-auditor` | (none) | MEDIUM, HIGH | `patterns.md` |
-   | `quorum:docs-auditor` | (none) | MEDIUM, HIGH, or any tier when the range changes docs | `docs.md` |
+   | `quorum:docs-auditor` | (none) | any tier when the range changes a docs path (defined in the Test Adequacy Hunter row below) | `docs.md` |
    | `quorum:code-reviewer` | **Test Adequacy Hunter** | MEDIUM, HIGH: the range changes a test path (paths with `test`, `spec`, `__tests__`, `e2e`, `cypress`), or any path that is not a docs path; LOW: the range changes a test path; never on the fast path. A docs path is a root `.md` file, or anything under the root's `changelog.d/`, `guides/` or `docs/` | `tests.md` |
    | `quorum:a11y-auditor` | mode **diff** | the range changes UI (markup, components, styles: for example `.tsx`, `.jsx`, `.vue`, `.svelte`, `.html`, `.css`) | `a11y.md` |
 
-   Each gets only this, and its `Report file:` line from sub-step 4 (fill in the values; leave out the persona line for
-   the pattern and docs auditors), never your own notes or the builder's report:
+   **Rounds after the first.** On N > 1 the range holds only the last round's fix. Reviewing it needs the Logic &
+   Edge-Case Hunter, which always runs; the Test Adequacy Hunter, when its own When rule matches the new range; and
+   of the other three, only the ones that raised a finding the last round kept, since they're the ones who can say
+   whether the fix answers it. Run
+   `quorum-findings raised-by .tasks/<slug>/review/round-<N-1>/survivors.md .tasks/<slug>/review/round-<N-1>/architecture.md .tasks/<slug>/review/round-<N-1>/docs.md .tasks/<slug>/review/round-<N-1>/a11y.md`
+   and start each reviewer it names whose own When rule also matches the new range. It names none when the last
+   round's findings were all the two always-run hunters'. If `survivors.md` of round N-1 isn't there (an
+   interrupted run), fall back to the table's own When rules, as at round 1.
+
+   Each gets only this, and its `Report file:` line from sub-step 4, with the notes line just before it when the
+   **Reports.** rule adds one (fill in the values; leave out the persona line for the docs auditor), never your own
+   notes or the builder's report:
 
    > Persona: <persona, or "Mode: diff" for the a11y auditor>. Task: `<slug>`. Review the diff range `<RANGE>`
-   > (`git diff <RANGE>`) in this repo. Read `REVIEW.md`, `CLAUDE.md`, `.tasks/<slug>/rd.md`,
-   > `.tasks/<slug>/eval.md`, and `.tasks/<slug>/plan.md`, and check the change against the plan. This is round
+   > (`git diff <RANGE>`) in this repo. Read `REVIEW.md` and `CLAUDE.md`. For the spec and the checks, run
+   > `quorum-review-brief --task <slug> <RANGE>`; for the plan, `quorum-plan --task <slug> steps-in-range <RANGE>`.
+   > Both keep only what this range touches: read `.tasks/<slug>/rd.md`, `.tasks/<slug>/eval.md` or
+   > `.tasks/<slug>/plan.md` themselves when a brief leaves out something you need, or when the range changes a
+   > file no printed step names. Check the change against the plan. This is round
    > <N> <for N > 1: "; earlier rounds already reviewed the rest of the branch, so review only these lines and
    > their immediate callers">. Apply the shared test rule, `<plugin root>/skills/pipeline-laws/tests.md`. Apply
    > the shared writing rule, `<plugin root>/skills/pipeline-laws/writing.md`.
 
    A task on the fast path (`quorum-state get fast` is `true`) has no plan: start only the Logic & Edge-Case Hunter,
-   and in its prompt replace the `plan.md` part with "There's no `plan.md` (fast path): check the change against
+   and in its prompt replace the plan part with "There's no `plan.md` (fast path): check the change against
    `rd.md`".
 
 4. Report file: `.tasks/<slug>/review/round-<N>/<file>`, one per reviewer, with `<file>` from the table.
@@ -153,6 +178,11 @@ Let N = `quorum-state get round` + 1. Stop the loop if N > max_rounds (see step 
 - `[NIT]` and `[PRE-EXISTING]` findings never block. List them in the summary for the user.
 
 ## 4. Starting the builder
+
+**Its model.** For pending findings (section 1) and for round 1's survivors, start it with `worker_model`. For
+the survivors of round 2 or later, start it on the session's model (leave `model` out): the worker model has had
+its try at the code these findings are about, and another round costs a whole panel. `model_overrides` naming
+`builder` beats both. Asking the same builder again keeps the model it started on.
 
 Start `quorum:builder` with:
 
@@ -230,9 +260,13 @@ Tell the user to pick one and run `/quorum:spec-and-eval --redesign <slug>`. The
 
 1. **Verification proof:** start `quorum:prover` with:
 
-   > Final proof. Task `<slug>`. Base commit `<quorum-state get base_sha>`. Run `bash .claude/hooks/verify-completion.sh`
-   > and every row in `.tasks/<slug>/eval.md`, then give each requirement in `.tasks/<slug>/rd.md` a verdict. Read
-   > `CLAUDE.md` first. Apply the shared writing rule, `<plugin root>/skills/pipeline-laws/writing.md`.
+   > Final proof. Task `<slug>`. Base commit `<quorum-state get base_sha>`. Run
+   > `quorum-checks --task <slug> <--full or --changed>` and every row in `.tasks/<slug>/eval.md`, then give each
+   > requirement in `.tasks/<slug>/rd.md` a verdict. Read `CLAUDE.md` first. Apply the shared writing rule,
+   > `<plugin root>/skills/pipeline-laws/writing.md`.
+
+   The checks run at the scope `<final_checks>` sets: `--full`, or `--changed` when it is `ci`, which leaves the
+   whole suite to the repo's CI.
 
    Report file: `.tasks/<slug>/proof-final.md`; check it with `quorum-report-check proof .tasks/<slug>/proof-final.md`,
    and show its `Result:` line and the path. When every check passes and every requirement is MET, this summary is

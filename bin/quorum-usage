@@ -1,0 +1,160 @@
+#!/usr/bin/env bash
+# What a task's agents spent: the rows save-usage.sh appends to .tasks/<slug>/usage.tsv.
+#
+#   quorum-usage [--task SLUG]    one task, a line per agent and model: runs, requests, tokens by kind, wall time
+#   quorum-usage --all            every task that has rows, rolled up the same way, plus the session totals
+#   quorum-usage --raw [--task S] the rows themselves, tab-separated, for a spreadsheet; --all prefixes the slug
+#
+# With neither --task nor --all it reads the active task (quorum-active-task). A task with no usage.tsv, or one
+# holding only its header, prints a note and exits 0: no rows is an ordinary state, not an error.
+#
+# Tokens are counted, never priced. There is no cost column and no model rate: what a run costs depends on the
+# plan and the moment, and this file is evidence, not an invoice. REQS is API responses, which is what rate limits
+# and per-request overhead follow; the four token columns are the request's own input, the tokens written to the
+# prompt cache, the tokens read from it, and the output. Cache reads dominate every multi-turn agent and are the
+# cheapest of the four, so a row's four numbers should be read apart, never added together.
+#
+# WALL sums each run's own first-to-last time, so parallel agents are counted once each and the total EXCEEDS the
+# clock. SPAN, printed under the table, is the first start to the last end across every row: that one is the clock,
+# and the gap between the two is the parallelism. Both are read from the transcript's timestamps, so both include
+# whatever the run spent queued.
+#
+# Session rows (.tasks/.usage/<session>.tsv, written by the SessionEnd hook, or for a cleared session by the next
+# session's hooks/prompt-adopt.sh) are the orchestrating session's own turns. A session can span several tasks, so
+# they are never folded into a task's table; --all prints them under it, as their own line.
+#
+# Dates are parsed in awk, from the ISO-8601 UTC the transcripts write, so this works the same whether `date` is
+# GNU's or BSD's, and costs no subprocess per row.
+# Bash 3.2 compatible.
+set -euo pipefail
+
+die() { echo "quorum-usage: $*" >&2; exit 1; }
+
+case $0 in */*) HERE=$(cd "${0%/*}" && pwd) ;; *) HERE=$(pwd) ;; esac  # dirname "$0", without a dirname process
+
+task=''; all=''; raw=''
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --task) [ $# -ge 2 ] || die "--task needs a slug"; task=$2; shift 2 ;;
+    --all) all=1; shift ;;
+    --raw) raw=1; shift ;;
+    -h|--help) sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) die "unknown argument: $1 (see --help)" ;;
+  esac
+done
+[ -z "$all" ] || [ -z "$task" ] || die "--all and --task are not used together"
+
+root=$("$HERE/quorum-active-task" --root) || die "no repository root"
+[ -d "$root/.tasks" ] || die "no .tasks/ under $root"
+
+files=''
+if [ -n "$all" ]; then
+  for f in "$root"/.tasks/*/usage.tsv; do [ -e "$f" ] && files="$files$f"$'\n'; done
+else
+  if [ -z "$task" ]; then
+    task=$("$HERE/quorum-active-task") || die "no active task (pass --task SLUG or --all)"
+  fi
+  printf '%s' "$task" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._-]*$' || die "not a task slug: $task"
+  [ -d "$root/.tasks/$task" ] || die "no such task: $task"
+  f="$root/.tasks/$task/usage.tsv"
+  [ -e "$f" ] && files="$f"$'\n'
+fi
+files=${files%$'\n'}
+
+if [ -z "$files" ]; then
+  if [ -n "$all" ]; then echo "No usage recorded yet."; else echo "No usage recorded for $task yet."; fi
+  exit 0
+fi
+
+# Each row, with its task slug prepended: SLUG AGENT STARTED ENDED MODELS REQS IN CW CR OUT.
+rows() {
+  printf '%s\n' "$files" | while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    s=${f%/usage.tsv}; s=${s##*/}
+    awk -v slug="$s" 'BEGIN { FS = "\t"; OFS = "\t" }
+      { sub(/\r$/, "") }
+      /^#/ || NF < 9 { next }
+      { print slug, $0 }' "$f"
+  done
+}
+
+if [ -n "$raw" ]; then
+  printf '# quorum-usage 1\tTASK\tAGENT\tSTARTED\tENDED\tMODELS\tREQUESTS\tINPUT\tCACHE_WRITE\tCACHE_READ\tOUTPUT\n'
+  rows
+  exit 0
+fi
+
+# Session rows, when --all: the same shape, with the session id in place of a slug and `(session)` as the agent.
+sessions() {
+  [ -n "$all" ] || return 0
+  for f in "$root"/.tasks/.usage/*.tsv; do
+    [ -e "$f" ] || continue
+    s=${f%.tsv}; s=${s##*/}
+    awk -v slug="$s" 'BEGIN { FS = "\t"; OFS = "\t" }
+      { sub(/\r$/, "") }
+      /^#/ || NF < 9 { next }
+      { print slug, $0 }' "$f"
+  done
+}
+
+report() {
+  awk -v title="$1" '
+  function days_from_civil(y, m, d,   era, yoe, doy, doe) {   # Howard Hinnant, proleptic Gregorian
+    if (m <= 2) y -= 1
+    era = int((y >= 0 ? y : y - 399) / 400)
+    yoe = y - era * 400
+    doy = int((153 * (m + (m > 2 ? -3 : 9)) + 2) / 5) + d - 1
+    doe = yoe * 365 + int(yoe / 4) - int(yoe / 100) + doy
+    return era * 146097 + doe - 719468
+  }
+  function epoch(s,   y, mo, d, h, mi, se) {   # YYYY-MM-DDThh:mm:ss[.frac]Z -> seconds, or -1
+    if (s !~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]/) return -1
+    y = substr(s, 1, 4) + 0; mo = substr(s, 6, 2) + 0; d = substr(s, 9, 2) + 0
+    h = substr(s, 12, 2) + 0; mi = substr(s, 15, 2) + 0; se = substr(s, 18, 2) + 0
+    return days_from_civil(y, mo, d) * 86400 + h * 3600 + mi * 60 + se
+  }
+  function hms(t) {
+    if (t < 0) return "-"
+    if (t >= 3600) return sprintf("%dh%02dm", int(t / 3600), int((t % 3600) / 60))
+    if (t >= 60) return sprintf("%dm%02ds", int(t / 60), t % 60)
+    return sprintf("%ds", t)
+  }
+  function comma(n,   s, out) {   # 1234567 -> 1,234,567
+    s = sprintf("%d", n); out = ""
+    while (length(s) > 3) { out = "," substr(s, length(s) - 2) out; s = substr(s, 1, length(s) - 3) }
+    return s out
+  }
+  function short(m) { sub(/^claude-/, "", m); return m }
+  BEGIN { FS = "\t"; lo = ""; hi = "" }
+  {
+    agent = $2; st = $3; en = $4; model = short($5)
+    key = agent "\t" model
+    if (!(key in runs)) { order[++k] = key }
+    runs[key] += 1; reqs[key] += $6; tin[key] += $7; tcw[key] += $8; tcr[key] += $9; tout[key] += $10
+    a = epoch(st); b = epoch(en)
+    if (a >= 0 && b >= a) wall[key] += b - a
+    if (st != "" && (lo == "" || st < lo)) lo = st
+    if (en != "" && en > hi) hi = en
+    nrows += 1
+  }
+  END {
+    if (nrows == 0) { print title ": no rows."; exit 0 }
+    fmt = "%-24s %-13s %5s %6s %11s %11s %12s %11s %8s\n"
+    printf "%s\n\n", title
+    printf fmt, "AGENT", "MODEL", "RUNS", "REQS", "INPUT", "CACHE WR", "CACHE RD", "OUTPUT", "WALL"
+    for (i = 1; i <= k; i++) {
+      key = order[i]; split(key, p, "\t")
+      printf fmt, p[1], p[2], runs[key], reqs[key], comma(tin[key]), comma(tcw[key]), comma(tcr[key]),
+        comma(tout[key]), hms(wall[key])
+      aruns += runs[key]; areqs += reqs[key]; ain += tin[key]; acw += tcw[key]; acr += tcr[key]
+      aout += tout[key]; awall += wall[key]
+    }
+    printf fmt, "TOTAL", "", aruns, areqs, comma(ain), comma(acw), comma(acr), comma(aout), hms(awall)
+    span = (lo == "" || hi == "") ? -1 : epoch(hi) - epoch(lo)
+    printf "\nspan %s (first start to last end; WALL above sums runs that overlap)\n", hms(span)
+  }'
+}
+
+if [ -n "$all" ]; then rows | report "All tasks"; else rows | report "$task"; fi
+s=$(sessions)
+if [ -n "$s" ]; then printf '\n'; printf '%s\n' "$s" | report "Sessions (not attributed to any task)"; fi

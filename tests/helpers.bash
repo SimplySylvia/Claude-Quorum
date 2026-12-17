@@ -19,6 +19,21 @@ make_repo() {
 
 cleanup_repo() { rm -rf "$WORK"; }
 
+# nest_repo [NAME]: move the test repo into a non-git folder PARENT=$BATS_TEST_TMPDIR/NAME (default parent), as
+# PARENT/repo, the layout of a session opened on a folder above the repo. GIT_CEILING_DIRECTORIES keeps git from
+# finding a repository above $BATS_TEST_TMPDIR, so PARENT is in none. Call it before any fixture that stores the
+# repo's absolute path (a git worktree, quorum-branch start).
+nest_repo() {
+  export GIT_CEILING_DIRECTORIES="$BATS_TEST_TMPDIR"
+  PARENT="$BATS_TEST_TMPDIR/${1:-parent}"
+  mkdir -p "$PARENT"
+  cd "$BATS_TEST_TMPDIR"  # Windows can't move the folder a process is in
+  mv "$WORK" "$PARENT/repo"
+  WORK="$PARENT/repo"
+  cd "$WORK"
+  unset CLAUDE_PROJECT_DIR
+}
+
 # git_root [DIR]: print the root of the working tree DIR (default: the current folder) is in, as git spells it. This
 # is the spelling quorum-active-task prints: C:/… under Git Bash, the text of `pwd -P` on Linux and macOS.
 git_root() { git -C "${1:-.}" rev-parse --show-toplevel; }
@@ -132,4 +147,37 @@ git_shim() {
   mkdir -p "$1"
   printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "${GIT_LOG:-/dev/null}"\nexec "%s" "$@"\n' "$real" > "$1/git"
   chmod +x "$1/git"
+}
+
+# Session transcripts for the adoption after a clear (libexec/adopt.sh), shared by the hook and helper tests.
+# clear_log FILE OLD [LINE] [VIA]: a new session's transcript, as Claude Code 2.1.348 writes it: mode and
+# session-owner records, then the derived-from record naming OLD with VIA (clear) on LINE (3), then one more record.
+clear_log() {
+  local i=3
+  {
+    printf '%s\n' '{"type":"mode","mode":"default"}' '{"type":"session-owner","owner":"t"}'
+    while [ "$i" -lt "${3:-3}" ]; do printf '{"type":"meta","n":%d}\n' "$i"; i=$((i + 1)); done
+    printf '{"type":"derived-from","v":1,"sessionId":"new-1","sessions":[{"type":"claude_code_session","id":"%s","via":"%s"}]}\n' "$2" "${4:-clear}"
+    printf '%s\n' '{"type":"api-request-route"}'
+  } > "$1"
+}
+# old_log ID [DIR]: the old session's transcript in DIR (default $LOGS, the test's projects folder), with 2 requests
+# (3 assistant lines, one repeated).
+old_log() {
+  local dir=${2:-$LOGS}
+  mkdir -p "$dir"
+  {
+    printf '%s\n' '{"type":"user","timestamp":"2026-01-02T03:04:05.000Z","uuid":"u1","message":{"content":"hi"}}'
+    printf '{"type":"assistant","timestamp":"2026-01-02T03:04:%s.000Z","requestId":"%s","uuid":"%s","message":{"model":"claude-opus-5-5","usage":{"input_tokens":1,"cache_creation_input_tokens":0,"cache_read_input_tokens":10,"output_tokens":5}}}\n' \
+      10 req_A a1 11 req_A a2 12 req_B a3
+  } > "$dir/$1.jsonl"
+}
+# clear_fixture [PROJECT]: the transcripts of a clear: old-1's, with 2 requests, and new-1's, whose line 3 names old-1,
+# both in the folder Claude Code keeps for PROJECT (default: the repo's root, as git spells it) under a test
+# CLAUDE_CONFIG_DIR. Sets LOGS to that folder.
+clear_fixture() {
+  export CLAUDE_CONFIG_DIR="$BATS_TEST_TMPDIR/claude-config"
+  LOGS="$CLAUDE_CONFIG_DIR/projects/$(printf '%s' "${1:-$(git_root)}" | sed 's/[^A-Za-z0-9]/-/g')"
+  old_log old-1
+  clear_log "$LOGS/new-1.jsonl" old-1
 }

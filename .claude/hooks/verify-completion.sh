@@ -3,6 +3,8 @@
 # The Quorum Stop hook runs this before Claude or the builder may finish a task. It must exit 0 only when every
 # check passes. Keep it fast (typecheck, lint, unit tests); slow suites belong in a task's eval.md.
 # Keep it in sync with the "## Verification Commands" section of CLAUDE.md.
+# QUORUM_CHECK_SCOPE=changed with QUORUM_CHECK_BASE=<commit> (the Stop hook, `quorum-checks --changed`) adds the bats
+# tests the changes since that commit reach; the whole bats suite is CI's (assets/src/run-bats.sh -r tests/).
 set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 1
 
@@ -13,8 +15,12 @@ check() {
 }
 
 check typecheck 't=$(mktemp -d); git ls-files -co --exclude-standard | while IFS= read -r f; do [ -e "$f" ] && mkdir -p "$t/$(dirname "$f")" && cp -p "$f" "$t/$f"; done; assets/src/validate-strict.sh "$t"; s=$?; rm -rf "$t"; exit $s'
-check lint 'shellcheck hooks/*.sh bin/* libexec/* evals/run.sh evals/_fixture/make.sh evals/*/scaffold.sh assets/src/*.sh'
+check lint 'shellcheck hooks/*.sh bin/* libexec/* evals/run.sh evals/changed.sh evals/_fixture/make.sh evals/*/scaffold.sh assets/src/*.sh'
 check test 'claude plugin test .'
+if [ "${QUORUM_CHECK_SCOPE:-full}" = changed ] && [ -n "${QUORUM_CHECK_BASE:-}" ]; then
+  # shellcheck disable=SC2016  # bash -c expands it
+  check bats-changed 'if command -v bats >/dev/null; then assets/src/run-bats.sh --changed --base "$QUORUM_CHECK_BASE"; else echo "bats is not installed: skipped"; fi'
+fi
 
 if [ -n "$failed" ]; then
   echo "FAILED:$failed" >&2

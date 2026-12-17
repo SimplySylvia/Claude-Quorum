@@ -44,7 +44,8 @@ Read `${CLAUDE_PLUGIN_ROOT}/skills/research/steps.md` and follow it, with:
 - `<research dir>`: `.tasks/research-<slug>/`
 - `<effort>`: from `$ARGUMENTS`, else `standard`
 - `<plugin root>`: `${CLAUDE_PLUGIN_ROOT}`
-- `<reviewer_model>`: ${user_config.reviewer_model} (default `ask`)
+- `<standard_model>`: ${user_config.standard_model} (default `ask`)
+- `<model_overrides>`: ${user_config.model_overrides} (default empty: no agent overrides its group)
 
 Give every researcher `evidence.md` too, if you wrote one ("Read `.tasks/research-<slug>/evidence.md`: measurements
 from the running app").

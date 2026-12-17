@@ -917,3 +917,32 @@ stop_as() {
   [ "$status" -eq 2 ]
   [[ "$output" == *"'demo'"* ]]
 }
+
+# A session opened on a non-git folder above the repo: CLAUDE_PROJECT_DIR is that folder ($PARENT, from nest_repo),
+# the hook runs from it, and the input names session s1 and the repo as its cwd.
+stop_above() {
+  jq -n --arg c "$WORK" '{hook_event_name: "Stop", stop_hook_active: false, session_id: "s1", cwd: $c}' \
+    | (cd "$PARENT" && CLAUDE_PROJECT_DIR="$PARENT" "$HOOKS/stop-verify.sh")
+}
+
+@test "a project folder above the repo still runs the checks at Stop" {
+  nest_repo
+  mkdir -p .tasks/.active-sessions; printf 'demo\n' > .tasks/.active-sessions/s1
+  touch .fail
+  run stop_above
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"task 'demo'"* ]]
+}
+
+@test "a nested repo without this session's pointer: Stop runs none of its scripts" {
+  nest_repo
+  git checkout -q -b feat/x
+  "$BIN/quorum-state" --task x init HIGH BUILDING >/dev/null
+  printf 'touch "%s/ran"\nexit 1\n' "$BATS_TEST_TMPDIR" > .claude/hooks/verify-completion.sh
+  # The id also in the environment, as Claude Code sets it in a hook: then only the pointer gate stops the repo
+  # from becoming the root (with the id in the input only, task_session finds no pointer and passes no id).
+  export CLAUDE_CODE_SESSION_ID=s1
+  run stop_above
+  [ "$status" -eq 0 ]
+  [ ! -e "$BATS_TEST_TMPDIR/ran" ]
+}

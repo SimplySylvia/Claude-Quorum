@@ -19,7 +19,8 @@ description: Quorum's universal engineering laws and stage map. Use when decidin
 
 ## Where a task is, and what comes next
 
-Find the active task with `quorum-active-task` and its status with `quorum-state get status`. Then suggest the
+Find the active task with `quorum-active-task --adopt --by /quorum:pipeline-laws` and its status with
+`quorum-state get status`. When the first prints a line on stderr, say that line to the user. Then suggest the
 next command. Never start one yourself: every Quorum command is run by the user. `/quorum:run` takes a task
 through these stages in order when the user starts it.
 
@@ -29,7 +30,7 @@ through these stages in order when the user starts it.
 | `SPECCING` | The spec is being written; `/quorum:spec-and-eval <slug>` resumes it if it stopped |
 | `DRAFT-AWAITING-VISUAL-SIGNOFF` | The user reviews `mockup.html`, then `/quorum:plan`, which records the sign-off |
 | `PLANNING` | `/quorum:plan`: write and review `plan.md`, then approve it |
-| `BUILDING` | `/quorum:build` if no code exists yet, or a large plan's step-by-step build stopped partway (`quorum-plan next` prints a step); otherwise `/quorum:simplify-diff`, then `/quorum:review-loop`; for a MEDIUM or HIGH task the early blind test (`/quorum:blind-test`) comes first, between the two |
+| `BUILDING` | `/quorum:build` if no code exists yet, or a large plan's step-by-step build stopped partway (`quorum-plan sliced` succeeds and `quorum-plan next` prints a step); otherwise `/quorum:simplify-diff`, then `/quorum:review-loop`; for a MEDIUM or HIGH task the early blind test (`/quorum:blind-test`) comes first, between the two |
 | `IN_REVIEW` | `/quorum:review-loop` |
 | `CONVERGED` | `/quorum:blind-test` for MEDIUM or HIGH; LOW tasks already have their summary |
 | `BLIND-TEST` | Wait for `/quorum:blind-test` to finish |
@@ -64,16 +65,17 @@ can be asked now, each with a recommended answer, and nothing the code or an ear
 happens at the spec (the proposal, then follow-ups the answers open), after research (the approach and the
 assumptions to confirm), on spec-review findings only the user can settle, at plan approval (the plan's open
 questions), when choosing a redesign, and throughout a map. Building, reviewing, and proving never stop to ask,
-except that the build asks which way to go when the main working tree is busy (`quorum-branch start` exits 5): a
-worktree, switch anyway, or stop.
+except in two cases: the build asks which way to go when the main working tree is busy (`quorum-branch start` exits
+5): a worktree, switch anyway, or stop; and `/quorum:run` asks whether a note that adds, drops or contradicts a
+requirement or a check stays a note or changes the spec (`skills/run/SKILL.md` section 3).
 
 ## Risk tiers
 
 | Tier | Typical changes | Gets |
 |---|---|---|
 | LOW | Copy or style, docs, an isolated test, code behind an off-by-default flag | Plan and code review by 1 reviewer, plus 1 per tests, UI, or docs touched; no human line review if green |
-| MEDIUM | A user-facing workflow, an API endpoint, state logic | Research; plan and code review by 4–6 reviewers; blind test; focused human review |
-| HIGH | Auth, money, destructive migrations, security boundaries, core state machines, build pipelines | Research; plan and code review by 4–7 reviewers, including security; blocking security pass; blind test; human architectural sign-off |
+| MEDIUM | A user-facing workflow, an API endpoint, state logic | Research; plan review by 4–6 reviewers and code review by 3–5; blind test; focused human review |
+| HIGH | Auth, money, destructive migrations, security boundaries, core state machines, build pipelines | Research; plan review by 4–7 reviewers, including security, and code review by 3–5; blocking security pass; blind test; human architectural sign-off |
 
 A LOW task can take the **fast path** (`/quorum:run --fast`, recorded as `fast: true` in `state.md`): a short spec
 with no spec reviewers, no plan round (it goes from spec straight to `BUILDING`), and a code review by the Logic &
@@ -94,7 +96,8 @@ judges a test applies it: which tests to write, what each must show, and which t
 
 `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/writing.md` is the writing rule. Every agent applies it to the text it
 writes. Every step that starts an agent names it, apart from the blind user's. The blind user applies the fallback
-paragraph in its agent file.
+paragraph in its agent file. `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/writing-extra.md` holds the lists the rule
+points to. An agent reads it only when it needs one of them, so no run pays for the catalogues it does not use.
 
 ## Asking
 

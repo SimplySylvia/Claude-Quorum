@@ -1,11 +1,27 @@
 #!/usr/bin/env bash
 # Sourced by the guard hooks: read a Bash tool call's command line well enough to see what it runs. Not a sandbox:
 # a command can always hide what it does (a script, eval), so the hooks catch the plain forms an agent uses.
-# Bash 3.2 compatible.
+#
+# Each function prints what it always printed, but the common case costs no process: a command with no `<<` has no
+# heredoc to drop, one with no backslash has no continued line to join, and the splitting and quote emptying are
+# done with bash's own pattern substitution, where they took an awk, a sed and a tr. Under Git Bash every process is
+# tens of milliseconds, and these run on every Bash tool call. Bash 3.2 compatible.
 
 # The command without its heredoc bodies: the lines after `<<EOF` (or `<<'EOF'`, `<<-EOF`) up to the terminator are
 # data, such as a reviewer's notes quoting `> app.py`, not commands.
 no_heredocs() {
+  _sw_nh "$1"; printf '%s' "$SW_NH"
+}
+
+# _sw_nh CMD: sets SW_NH to what no_heredocs prints (always newline-ended): CMD and a newline when it holds no `<<`.
+_sw_nh() {
+  case "$1" in
+    *'<<'*) SW_NH=$(_sw_no_heredocs "$1"; echo .); SW_NH=${SW_NH%.} ;;
+    *) SW_NH="$1"$'\n' ;;
+  esac
+}
+
+_sw_no_heredocs() {
   printf '%s\n' "$1" | awk '
     skip != "" { t = $0; if (dash) sub(/^\t+/, "", t); if (t == skip) skip = ""; next }
     { print
@@ -16,20 +32,70 @@ no_heredocs() {
 
 # The command's stages (split at |, ||, &&, ;, &), one per line, with quote characters removed but quoted text kept:
 # for finding the paths a stage names.
-stages() { no_heredocs "$1" | awk '{ gsub(/\|\||&&|[|;&]/, "\n"); print }' | tr -d "\"'"; }
+stages() {
+  local t
+  _sw_nh "$1"; _sw_split "$SW_NH"; t=${SW_SPLIT//\"/}; printf '%s' "${t//\'/}"
+}
+
+# _sw_split TEXT: sets SW_SPLIT to TEXT with each ||, &&, |, ; and & made a newline, as
+# awk '{ gsub(/\|\||&&|[|;&]/, "\n"); print }' makes them: a run of n |'s (or &'s) is ceil(n/2) newlines either way.
+_sw_split() {
+  local nl=$'\n'
+  SW_SPLIT=${1//"||"/$nl}; SW_SPLIT=${SW_SPLIT//"&&"/$nl}
+  SW_SPLIT=${SW_SPLIT//"|"/$nl}; SW_SPLIT=${SW_SPLIT//";"/$nl}; SW_SPLIT=${SW_SPLIT//"&"/$nl}
+}
 
 # cd_dir COMMAND: the directory the command's first `cd` stage moves to, if it names a literal one; for resolving
 # the relative paths the stages after it write. Prints nothing for no cd, a bare `cd`, `cd -`, or a variable.
 cd_dir() {
-  stages "$1" | awk '$1 == "cd" && NF >= 2 && $2 != "-" && $2 !~ /\$/ { print $2; exit }'
+  local line
+  while IFS= read -r line; do
+    set -f
+    # shellcheck disable=SC2086  # word-splitting the stage is the point, as awk splits its fields
+    set -- $line
+    set +f
+    # shellcheck disable=SC2016  # a literal $
+    if [ "${1:-}" = cd ] && [ $# -ge 2 ] && [ "$2" != - ]; then
+      case "$2" in *'$'*) ;; *) printf '%s\n' "$2"; return 0 ;; esac
+    fi
+  done <<EOF
+$(stages "$1")
+EOF
 }
 
 # The same with quoted text emptied: for reading a stage's flags, so `-m "skip -n"` holds no -n.
-bare_stages() { no_heredocs "$1" | bare_split; }
+bare_stages() { _sw_nh "$1"; _sw_bare "$SW_NH"; printf '%s' "$SW_BARE"; }
 
 # bare_split: stdin's lines with quoted text emptied, split into stages, to stdout.
 bare_split() {
   sed -e 's/"[^"]*"/""/g' -e "s/'[^']*'/''/g" | awk '{ gsub(/\|\||&&|[|;&]/, "\n"); print }'
+}
+
+# _sw_bare TEXT: sets SW_BARE to what bare_split prints for TEXT, a newline-ended text, without a process. Line by
+# line, as sed reads it: each "..." emptied to "", left to right, then each '...' to '', then split.
+_sw_bare() {
+  local text=$1 line out=''
+  while [ -n "$text" ]; do
+    case "$text" in
+      *$'\n'*) line=${text%%$'\n'*}; text=${text#*$'\n'} ;;
+      *) line=$text; text='' ;;
+    esac
+    _sw_empty "$line" '"'; _sw_empty "$SW_EMPTY" "'"
+    _sw_split "$SW_EMPTY"
+    out=$out$SW_SPLIT$'\n'
+  done
+  SW_BARE=$out
+}
+
+# _sw_empty LINE Q: sets SW_EMPTY to LINE with the text between each pair of Q's removed, as sed 's/Q[^Q]*Q/QQ/g'.
+_sw_empty() {
+  local s=$1 q=$2 out=''
+  while :; do
+    case "$s" in *"$q"*"$q"*) ;; *) break ;; esac
+    out=$out${s%%"$q"*}$q$q
+    s=${s#*"$q"}; s=${s#*"$q"}
+  done
+  SW_EMPTY=$out$s
 }
 
 # command_heads CMD: each stage's first two words, as `<first><TAB><second>`, one stage per line, after skipping
@@ -76,7 +142,11 @@ join_continued() {
 
 # unlock_stages CMD: CMD's stages for unlock_stage: heredoc bodies removed first (so a body line ending in `\` can't
 # swallow its terminator), then continued lines joined, then quoted text emptied and split as bare_stages does.
-unlock_stages() { no_heredocs "$1" | join_continued | bare_split; }
+unlock_stages() {
+  _sw_nh "$1"
+  case "$SW_NH" in *\\*) SW_NH=$(printf '%s' "$SW_NH" | join_continued; echo .); SW_NH=${SW_NH%.} ;; esac
+  _sw_bare "$SW_NH"; printf '%s' "$SW_BARE"
+}
 
 # unlock_stage STAGE: exit 0 if STAGE runs `quorum-state ... push|set|clear unlocked`, the write that only the user
 # may make. Backslash escapes are read first (`a\ b` is one word, `quorum-st\ate` is quorum-state), and a `sudo`,
@@ -84,15 +154,19 @@ unlock_stages() { no_heredocs "$1" | join_continued | bare_split; }
 # text, which bare_split empties. A `--task` or `--root` value may be a `$(...)` or backtick substitution of several
 # words.
 unlock_stage() {
-  local s after=""
-  s=$(printf '%s\n' "$1" | awk '{
-    out = ""; n = length($0)
-    for (i = 1; i <= n; i++) {
-      c = substr($0, i, 1)
-      if (c == "\\" && i < n) { i++; c = substr($0, i, 1); if (c == " " || c == "\t") c = "_" }
-      out = out c
-    }
-    print out }')
+  local s=$1 after=""
+  # Without a backslash there is nothing to read, and the awk would print the stage as it is.
+  case "$1" in
+    *\\*)
+      s=$(printf '%s\n' "$1" | awk '{
+        out = ""; n = length($0)
+        for (i = 1; i <= n; i++) {
+          c = substr($0, i, 1)
+          if (c == "\\" && i < n) { i++; c = substr($0, i, 1); if (c == " " || c == "\t") c = "_" }
+          out = out c
+        }
+        print out }') ;;
+  esac
   set -f
   # shellcheck disable=SC2086  # word-splitting the stage is the point
   set -- $s

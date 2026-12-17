@@ -55,3 +55,44 @@ render() { "$BIN/quorum-render-verify" "$@" > .claude/hooks/verify-completion.sh
   run shellcheck .claude/hooks/verify-completion.sh
   [ "$status" -eq 0 ]
 }
+
+@test "--changed: the changed scope with a base runs the check's changed command, anything else its own" {
+  render --lint 'echo lint-full' --test 'echo test-full' --changed 'test=echo "test-changed since $QUORUM_CHECK_BASE"'
+  run .claude/hooks/verify-completion.sh
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"test-full"* ]]; [[ "$output" != *"test-changed"* ]]
+  QUORUM_CHECK_SCOPE=changed QUORUM_CHECK_BASE=abc123 run .claude/hooks/verify-completion.sh
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"test-changed since abc123"* ]]; [[ "$output" != *"test-full"* ]]
+  # A check with no changed command runs in full at both scopes.
+  [[ "$output" == *"lint-full"* ]]
+  # The changed scope with no base has nothing to compare against: everything runs.
+  QUORUM_CHECK_SCOPE=changed QUORUM_CHECK_BASE= run .claude/hooks/verify-completion.sh
+  [[ "$output" == *"test-full"* ]]; [[ "$output" != *"test-changed"* ]]
+  QUORUM_CHECK_SCOPE=full QUORUM_CHECK_BASE=abc123 run .claude/hooks/verify-completion.sh
+  [[ "$output" == *"test-full"* ]]; [[ "$output" != *"test-changed"* ]]
+}
+
+@test "--changed: a failing changed command fails the script" {
+  render --test 'true' --changed 'test=exit 4'
+  QUORUM_CHECK_SCOPE=changed QUORUM_CHECK_BASE=abc123 run .claude/hooks/verify-completion.sh
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"FAILED: test"* ]]
+}
+
+@test "--changed refuses a check that isn't given, a second command for one check, and a missing =" {
+  run "$BIN/quorum-render-verify" --test true --changed 'lint=true'
+  [ "$status" -eq 1 ]; [[ "$output" == *"isn't given: lint"* ]]
+  run "$BIN/quorum-render-verify" --test true --changed 'test=true' --changed 'test=false'
+  [ "$status" -eq 1 ]; [[ "$output" == *"given twice"* ]]
+  run "$BIN/quorum-render-verify" --test true --changed 'test'
+  [ "$status" -eq 1 ]; [[ "$output" == *"needs NAME=CMD"* ]]
+}
+
+@test "the generated script with a changed command passes shellcheck" {
+  command -v shellcheck >/dev/null || skip "shellcheck not installed"
+  render --lint 'eslint .' --test 'pnpm run test' --changed 'test=pnpm exec vitest run --changed "$QUORUM_CHECK_BASE"' \
+    --changed 'lint=eslint $(git diff --name-only "$QUORUM_CHECK_BASE")'
+  run shellcheck .claude/hooks/verify-completion.sh
+  [ "$status" -eq 0 ]
+}

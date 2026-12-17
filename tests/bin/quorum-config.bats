@@ -7,8 +7,12 @@ teardown() { cleanup_repo; }
 @test "set records a model choice in .claude/quorum.json, and get reads it back" {
   run "$BIN/quorum-config" get reviewer_model; [ "$status" -eq 0 ]; [ -z "$output" ]
   "$BIN/quorum-config" set reviewer_model inherit
+  "$BIN/quorum-config" set standard_model claude-sonnet-5-5
+  "$BIN/quorum-config" set worker_model claude-sonnet-5-5
   "$BIN/quorum-config" set helper_model claude-haiku-5-5
   [ "$("$BIN/quorum-config" get reviewer_model)" = inherit ]
+  [ "$("$BIN/quorum-config" get standard_model)" = claude-sonnet-5-5 ]
+  [ "$("$BIN/quorum-config" get worker_model)" = claude-sonnet-5-5 ]
   [ "$("$BIN/quorum-config" get helper_model)" = claude-haiku-5-5 ]
   jq -e '.reviewer_model == "inherit"' .claude/quorum.json
 }
@@ -23,6 +27,8 @@ teardown() { cleanup_repo; }
 
 @test "only the model keys can be set, with a value the Agent tool could take" {
   run "$BIN/quorum-config" set protected_paths "*.ini";     [ "$status" -eq 1 ]
+  run "$BIN/quorum-config" set standard_model "two words"; [ "$status" -eq 1 ]
+  run "$BIN/quorum-config" set worker_model "two words";   [ "$status" -eq 1 ]
   run "$BIN/quorum-config" set reviewer_model "two words";  [ "$status" -eq 1 ]
   run "$BIN/quorum-config" set reviewer_model '${user_config.reviewer_model}'; [ "$status" -eq 1 ]
   [ ! -e .claude/quorum.json ]

@@ -347,7 +347,7 @@ control() {
   [ "$status" -eq 0 ]
   [ "${lines[0]}" = '^quorum:builder$' ]
   [[ "${lines[1]}" == *"/hooks/stop-verify.sh" ]] || return 1
-  [ "${lines[2]}" = 2 ]
+  [ "${lines[2]}" = 3 ]   # the builder's checks, this hook, then save-usage.sh
   [ -x "$HOOKS/save-report.sh" ]
 }
 
@@ -413,8 +413,9 @@ old() { [ -e "$1" ] || : > "$1"; touch -d "2020-01-01T$2Z" "$1"; }
 
 @test "a quorum agent with no fresh file is asked once" {
   START=2020-01-01T10:00:00.700Z
-  transcript $'Review.\nReport file: .tasks/x/out.md' 'the reply'
-  run qstop
+  # A plain-text stop, as a foreground agent ends: the block can still resume it.
+  transcript $'Review.\nReport file: .tasks/x/out.md'
+  run qstop '{"last_assistant_message": "the reply"}'
   [ "$status" -eq 0 ]
   [ "$(printf '%s' "$output" | jq -r '.decision')" = block ]
   reason=$(printf '%s' "$output" | jq -r '.reason')
@@ -532,4 +533,80 @@ old() { [ -e "$1" ] || : > "$1"; touch -d "2020-01-01T$2Z" "$1"; }
   [ "$(cat .tasks/x/a1.md)" = "one" ]; [ "$(cat .tasks/x/a2.md)" = "two" ]
   [ "$(written)" = "$(printf '.tasks/x/%s\n' a1.md a1.md.from-reply a2.md a2.md.from-reply)" ]
   [ -z "$(find .tasks/x/a1.md.from-reply -newer "$BATS_TEST_TMPDIR/ref")" ]
+}
+
+@test "a project folder above the repo saves the report in the repo" {
+  # A session opened on a non-git folder above the repo: CLAUDE_PROJECT_DIR is that folder and the hook runs from it,
+  # while the input (stop_input) names session s1 and the repo as its cwd.
+  nest_repo
+  mkdir -p .tasks/demo .tasks/.active-sessions; printf 'demo\n' > .tasks/.active-sessions/s1
+  cd "$PARENT"; export CLAUDE_PROJECT_DIR="$PARENT"
+  run try 'Report file: .tasks/demo/review/x.md'
+  [ "$status" -eq 0 ]
+  [ "$(cat "$WORK/.tasks/demo/review/x.md")" = "the report" ]
+  [ ! -e "$PARENT/.tasks" ]
+}
+
+# A background agent in the desktop app ends its run with SubagentHandback; a block after that call can't resume it.
+@test "a hand-back with no file is saved at once, not asked" {
+  START=2020-01-01T10:00:00.700Z
+  report=$'Summary: 0 issues found. Ready to land.\n'
+  printf '%s' "$report" > "$BATS_TEST_TMPDIR/want"
+  transcript $'Review.\nReport file: .tasks/x/out.md' "$report"
+  run qstop
+  [ "$status" -eq 0 ]; [ -z "$output" ]
+  cmp "$BATS_TEST_TMPDIR/want" .tasks/x/out.md
+  [ -f .tasks/x/out.md.from-reply ]; [ ! -s .tasks/x/out.md.from-reply ]
+  [ "$(written)" = ".tasks/x/out.md"$'\n'".tasks/x/out.md.from-reply" ]
+  # The saved file passes the report check.
+  run "$BIN/quorum-report-check" review .tasks/x/out.md
+  [ "$status" -eq 0 ]
+}
+
+@test "a hand-back after a later tool call is no hand-back: the agent is asked" {
+  START=2020-01-01T10:00:00.700Z
+  transcript $'Review.\nReport file: .tasks/x/out.md' 'an early hand-back'
+  entry '{type: "assistant", message: {role: "assistant", content: [{type: "tool_use", id: "toolu_2", name: "Bash", input: {command: "true"}}]}}'
+  run qstop
+  [ "$status" -eq 0 ]
+  [ "$(printf '%s' "$output" | jq -r '.decision')" = block ]
+  [ -z "$(written)" ]
+}
+
+@test "a hand-back with a fresh file keeps the file and removes the marker" {
+  START=2020-01-01T10:00:00.700Z
+  transcript $'Review.\nReport file: .tasks/x/out.md' 'Summary: 0 issues found. Ready to land. · .tasks/x/out.md'
+  mkdir -p .tasks/x; printf 'mine' > .tasks/x/out.md
+  old .tasks/x/out.md 10:00:01; old .tasks/x/out.md.from-reply 10:00:00
+  run qstop
+  [ "$status" -eq 0 ]; [ -z "$output" ]
+  [ "$(cat .tasks/x/out.md)" = "mine" ]
+  [ "$(written)" = ".tasks/x/out.md" ]
+}
+
+@test "a builder that hands back is not asked, and its stop is stamped" {
+  START=2020-01-01T10:00:00.700Z
+  transcript $'Build.\nReport file: .tasks/x/out.md' 'r1'
+  run stop '{"agent_type": "quorum:builder"}'
+  [ "$status" -eq 0 ]; [ -z "$output" ]
+  [ "$(cat .tasks/x/out.md)" = "r1" ]
+  [ "$(written)" = "$(printf '.tasks/x/%s\n' out.md out.md.from-reply out.md.last-stop)" ]
+  # With a Write after the stamp, the next hand-back keeps the file and stamps again.
+  printf 'mine' > .tasks/x/out.md
+  old .tasks/x/out.md.last-stop 10:00:06; old .tasks/x/out.md.from-reply 10:00:06; old .tasks/x/out.md 10:00:07
+  transcript $'Build.\nReport file: .tasks/x/out.md' 'r2'
+  run stop '{"agent_type": "quorum:builder"}'
+  [ "$status" -eq 0 ]; [ -z "$output" ]
+  [ "$(cat .tasks/x/out.md)" = "mine" ]
+  [ ! -e .tasks/x/out.md.from-reply ]
+  [ -n "$(find .tasks/x/out.md.last-stop -newer .tasks/x/out.md)" ]
+}
+
+@test "a hand-back with an empty message writes nothing and does not block" {
+  START=2020-01-01T10:00:00.700Z
+  transcript $'Review.\nReport file: .tasks/x/out.md' ''
+  run qstop
+  [ "$status" -eq 0 ]; [ -z "$output" ]
+  [ -z "$(written)" ]
+  control
 }
