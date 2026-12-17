@@ -312,3 +312,261 @@ gate() {
     [ "$status" -eq 0 ]; [ "$output" = 3 ]
   done
 }
+
+# leftovers: files other sessions left in the main tree's .tasks.
+lf() { run --separate-stderr "$BIN/quorum-session" leftovers "$@"; }
+# ptr ID LINE1, runm ID CONTENT (printf format), mapm ID LINE1: write one session file.
+ptr() { mkdir -p .tasks/.active-sessions; printf '%s\n' "$2" > ".tasks/.active-sessions/$1"; }
+runm() { mkdir -p .tasks/.run-sessions; printf "$2" > ".tasks/.run-sessions/$1"; }
+mapm() { mkdir -p .tasks/.map-sessions; printf '%s\n' "$2" > ".tasks/.map-sessions/$1"; }
+# snap: every file under .tasks, by name and content.
+snap() { find .tasks | LC_ALL=C sort; find .tasks -type f -exec cat {} +; }
+T=$'\t'
+
+@test "leftovers: list: a pointer gives one pointer line with its slug and mtime" {
+  ptr p1 some-task; touch -t 202612011000 .tasks/.active-sessions/p1
+  lf
+  [ "$status" -eq 0 ]
+  [ "$output" = "pointer${T}p1${T}some-task${T}2026-12-01 10:00${T}hints: none" ]
+}
+
+@test "leftovers: list: a run marker gives one run line with line 1 as TIME and its slug line" {
+  runm r1 '2026-12-01 10:00\nslug some-task\nyes\n'; touch -t 202001010000 .tasks/.run-sessions/r1
+  lf
+  [ "$status" -eq 0 ]
+  [ "$output" = "run${T}r1${T}some-task${T}2026-12-01 10:00${T}hints: none" ]
+}
+
+@test "leftovers: list: a run marker holding escalated is a stopped run" {
+  runm r1 '2026-12-01 10:00\nslug some-task\nescalated\r\n'
+  lf
+  [ "$status" -eq 0 ]
+  [ "$output" = "stopped run${T}r1${T}some-task${T}2026-12-01 10:00${T}hints: none" ]
+}
+
+@test "leftovers: list: a map marker gives one map line with its map slug and mtime" {
+  mapm m1 billing; touch -t 202612011000 .tasks/.map-sessions/m1
+  lf
+  [ "$status" -eq 0 ]
+  [ "$output" = "map${T}m1${T}billing${T}2026-12-01 10:00${T}hints: none" ]
+}
+
+@test "leftovers: list: SLUG is - with no slug line or an empty line 1" {
+  runm r1 '2026-12-01 10:00\n'
+  mkdir -p .tasks/.active-sessions; printf '\n' > .tasks/.active-sessions/p1
+  touch -t 202612011000 .tasks/.active-sessions/p1
+  lf
+  [ "$status" -eq 0 ]
+  [ "${lines[0]}" = "pointer${T}p1${T}-${T}2026-12-01 10:00${T}hints: none" ]
+  [ "${lines[1]}" = "run${T}r1${T}-${T}2026-12-01 10:00${T}hints: none" ]
+}
+
+@test "leftovers: list: TIME is - unless line 1 is YYYY-MM-DD HH:MM" {
+  runm t1 '2026-12-01\nslug x\n'
+  runm t2 'garbage\nslug x\n'
+  runm t3 '2026-12-01 10:00\r\nslug x\r\n'
+  lf
+  [ "$status" -eq 0 ]
+  [ "${lines[0]}" = "run${T}t1${T}x${T}-${T}hints: none" ]
+  [ "${lines[1]}" = "run${T}t2${T}x${T}-${T}hints: none" ]
+  [ "${lines[2]}" = "run${T}t3${T}x${T}2026-12-01 10:00${T}hints: none" ]
+}
+
+@test "leftovers: list: hints: session file for an id a sessions/*.json names, a malformed file ignored" {
+  ptr left-1 x
+  mkdir -p "$CLAUDE_CONFIG_DIR/sessions"
+  printf '{"pid":1,"sessionId":"left-1","cwd":"/x"}\n' > "$CLAUDE_CONFIG_DIR/sessions/a.json"
+  printf '{' > "$CLAUDE_CONFIG_DIR/sessions/bad.json"
+  lf
+  [ "$status" -eq 0 ]
+  [[ "${lines[0]}" == *"${T}hints: session file" ]]
+  # A jq that ends each line in CR, as Windows jq does. awk, not sed: BSD sed reads \r as a plain r.
+  real=$(command -v jq); mkdir -p "$BATS_TEST_TMPDIR/shim"
+  # shellcheck disable=SC2016  # $0 and $@ are the shim's, not this shell's
+  { printf '#!/bin/sh\n"%s" "$@" | ' "$real"; printf '%s\n' 'awk '\''{ sub(/\r+$/, ""); printf "%s\r\n", $0 }'\'; } \
+    > "$BATS_TEST_TMPDIR/shim/jq"
+  chmod +x "$BATS_TEST_TMPDIR/shim/jq"
+  run --separate-stderr env PATH="$BATS_TEST_TMPDIR/shim:$PATH" "$BIN/quorum-session" leftovers
+  [ "$status" -eq 0 ]
+  [[ "${lines[0]}" == *"${T}hints: session file" ]]
+}
+
+@test "leftovers: list: hints: an unreadable sessions file is skipped" {
+  ptr left-1 x
+  mkdir -p "$CLAUDE_CONFIG_DIR/sessions"
+  printf '{"pid":1,"sessionId":"left-1"}\n' > "$CLAUDE_CONFIG_DIR/sessions/a.json"
+  printf '{"pid":2,"sessionId":"other"}\n' > "$CLAUDE_CONFIG_DIR/sessions/b.json"
+  deny_read "$CLAUDE_CONFIG_DIR/sessions/b.json" || skip "a file can't be made unreadable here"
+  lf
+  allow_read "$CLAUDE_CONFIG_DIR/sessions/b.json"
+  [ "$status" -eq 0 ]
+  [[ "${lines[0]}" == *"${T}hints: session file" ]]
+}
+
+@test "leftovers: list: hints: transcript for an id with a log" {
+  ptr s1 x
+  lf
+  [ "$status" -eq 0 ]
+  [[ "${lines[0]}" == *"${T}hints: transcript" ]]
+}
+
+@test "leftovers: list: hints: none with neither, and with no sessions folder" {
+  ptr left-1 x
+  lf
+  [ "$status" -eq 0 ]; [[ "${lines[0]}" == *"${T}hints: none" ]]
+  mkdir -p "$CLAUDE_CONFIG_DIR/sessions"
+  printf '{"sessionId":"someone-else"}\n' > "$CLAUDE_CONFIG_DIR/sessions/a.json"
+  lf
+  [ "$status" -eq 0 ]; [[ "${lines[0]}" == *"${T}hints: none" ]]
+}
+
+@test "leftovers: list: lines are in id byte order whatever the locale" {
+  for i in Z9 a-2 a_2; do ptr "$i" x; done
+  loc=
+  for l in $(locale -a 2>/dev/null | grep -E '^[a-z][a-z]_[A-Z][A-Z]\.(utf8|UTF-8)$'); do
+    locale_order=$(printf 'Z9\na-2\na_2\n' | LC_ALL=$l sort | tr '\n' ' ')
+    [ "$locale_order" = "Z9 a-2 a_2 " ] || { loc=$l; break; }
+  done
+  [ -n "$loc" ] || skip "no installed UTF-8 locale sorts these ids other than in C order"
+  run --separate-stderr env LC_ALL="$loc" "$BIN/quorum-session" leftovers
+  [ "$status" -eq 0 ]
+  [ "$(printf '%s\n' "$output" | cut -f2 | tr '\n' ' ')" = "Z9 a-2 a_2 " ]
+}
+
+@test "leftovers: list: each id's lines are pointer, run, map, and ids are not grouped by kind" {
+  mapm a1 m
+  ptr b1 x
+  ptr c1 x; runm c1 '2026-12-01 10:00\nslug x\n'; mapm c1 m
+  lf
+  [ "$status" -eq 0 ]
+  [ "$(printf '%s\n' "$output" | cut -f1,2 | tr '\t\n' ' _')" = "map a1_pointer b1_pointer c1_run c1_map c1_" ]
+}
+
+@test "leftovers: list: .x.tmp files and dotfiles are skipped" {
+  ptr p1 x
+  ptr .hidden x; ptr .p1.tmp x; ptr a.b x; ptr 'bad name' x
+  mkdir .tasks/.active-sessions/subdir
+  lf
+  [ "$status" -eq 0 ]
+  [ "$(printf '%s\n' "$output" | cut -f2)" = p1 ]
+}
+
+@test "leftovers: list: the calling session's files are not listed" {
+  ptr me-1 x; ptr o1 x; runm me-1 '2026-12-01 10:00\n'
+  run --separate-stderr env CLAUDE_CODE_SESSION_ID=me-1 "$BIN/quorum-session" leftovers
+  [ "$status" -eq 0 ]
+  [ "$(printf '%s\n' "$output" | cut -f2)" = o1 ]
+  [ -z "$stderr" ]
+}
+
+@test "leftovers: list: no leftovers prints nothing and exits 0" {
+  lf; [ "$status" -eq 0 ]; [ -z "$output" ]
+  mkdir -p .tasks/.active-sessions .tasks/.run-sessions .tasks/.map-sessions
+  lf; [ "$status" -eq 0 ]; [ -z "$output" ]
+}
+
+@test "leftovers: list: the folders hold the same files before and after" {
+  ptr p1 x; runm p1 '2026-12-01 10:00\nslug x\n'; mapm m1 y
+  before=$(snap)
+  lf
+  [ "$status" -eq 0 ]
+  [ "$(snap)" = "$before" ]
+}
+
+@test "leftovers: adopt: a via-clear transcript moves the old id's files before listing" {
+  ptr old-1 some-task; runm old-1 '2026-12-01 10:00\nslug some-task\n'
+  clear_fixture
+  run --separate-stderr env CLAUDE_CODE_SESSION_ID=new-1 "$BIN/quorum-session" leftovers
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+  [ ! -e .tasks/.active-sessions/old-1 ]; [ ! -e .tasks/.run-sessions/old-1 ]
+  [ -f .tasks/.active-sessions/new-1 ]; [ -f .tasks/.run-sessions/new-1 ]
+  [ "$(printf '%s\n' "$stderr" | wc -l | tr -d ' ')" -eq 1 ]
+  [[ "$stderr" == *" · found by quorum-session leftovers" ]]
+}
+
+@test "leftovers: adopt: a via other than clear moves nothing and the old id is listed" {
+  ptr old-1 some-task; runm old-1 '2026-12-01 10:00\nslug some-task\n'
+  clear_fixture
+  clear_log "$LOGS/new-1.jsonl" old-1 3 subprocess
+  run --separate-stderr env CLAUDE_CODE_SESSION_ID=new-1 "$BIN/quorum-session" leftovers
+  [ "$status" -eq 0 ]
+  [ "$(printf '%s\n' "$output" | cut -f1,2 | tr '\t\n' ' _')" = "pointer old-1_run old-1_" ]
+  [ -f .tasks/.active-sessions/old-1 ]; [ ! -e .tasks/.active-sessions/new-1 ]
+  [ -z "$stderr" ]
+}
+
+@test "leftovers: adopt: with no calling session every id is listed and nothing moves" {
+  ptr old-1 some-task; runm old-1 '2026-12-01 10:00\nslug some-task\n'
+  clear_fixture
+  unset CLAUDE_CODE_SESSION_ID
+  lf
+  [ "$status" -eq 0 ]
+  [ "$(printf '%s\n' "$output" | cut -f1,2 | tr '\t\n' ' _')" = "pointer old-1_run old-1_" ]
+  [ -f .tasks/.active-sessions/old-1 ]; [ -f .tasks/.run-sessions/old-1 ]
+  [ -z "$stderr" ]
+}
+
+@test "leftovers: remove: removes the id's pointer, run marker and map marker, one line each" {
+  ptr p1 x; runm p1 '2026-12-01 10:00\n'; mapm p1 m
+  lf --remove p1
+  [ "$status" -eq 0 ]
+  [ "${lines[0]}" = "removed .tasks/.active-sessions/p1" ]
+  [ "${lines[1]}" = "removed .tasks/.run-sessions/p1" ]
+  [ "${lines[2]}" = "removed .tasks/.map-sessions/p1" ]
+  [ "${#lines[@]}" -eq 3 ]
+  [ ! -e .tasks/.active-sessions/p1 ]; [ ! -e .tasks/.run-sessions/p1 ]; [ ! -e .tasks/.map-sessions/p1 ]
+}
+
+@test "leftovers: remove: another id's files and .tasks/.active are untouched" {
+  ptr p1 x; ptr p10 x; runm p10 '2026-12-01 10:00\n'; mapm q1 m
+  printf 'some-task\n' > .tasks/.active
+  lf --remove p1
+  [ "$status" -eq 0 ]
+  [ "$output" = "removed .tasks/.active-sessions/p1" ]
+  [ -f .tasks/.active-sessions/p10 ]; [ -f .tasks/.run-sessions/p10 ]; [ -f .tasks/.map-sessions/q1 ]
+  [ "$(cat .tasks/.active)" = some-task ]
+}
+
+@test "leftovers: remove: an id with no files exits 1 and removes nothing" {
+  ptr p1 x
+  lf --remove nope
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+  [ -f .tasks/.active-sessions/p1 ]
+}
+
+@test "leftovers: remove: no id or an invalid id exits 2 and removes nothing" {
+  ptr a x; ptr x x; ptr .x x
+  before=$(snap)
+  for arg in '' '../x' '.x' $'a\nb'; do
+    if [ -z "$arg" ]; then lf --remove; else lf --remove "$arg"; fi
+    [ "$status" -eq 2 ]
+    [ "$(snap)" = "$before" ]
+  done
+}
+
+@test "leftovers: remove: the calling session's own id exits 2 and removes nothing" {
+  ptr me-1 x
+  run --separate-stderr env CLAUDE_CODE_SESSION_ID=me-1 "$BIN/quorum-session" leftovers --remove me-1
+  [ "$status" -eq 2 ]
+  [ -f .tasks/.active-sessions/me-1 ]
+}
+
+@test "leftovers: remove: an unknown argument exits 2" {
+  ptr p1 x
+  lf --bogus; [ "$status" -eq 2 ]
+  lf --remove p1 extra; [ "$status" -eq 2 ]
+  [ -f .tasks/.active-sessions/p1 ]
+  lf p1; [ "$status" -eq 2 ]
+}
+
+@test "leftovers: remove: after a via-clear adoption, --remove of the old id exits 1 and the files are under the calling id" {
+  ptr old-1 some-task; runm old-1 '2026-12-01 10:00\nslug some-task\n'
+  clear_fixture
+  run --separate-stderr env CLAUDE_CODE_SESSION_ID=new-1 "$BIN/quorum-session" leftovers --remove old-1
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+  [ -f .tasks/.active-sessions/new-1 ]; [ -f .tasks/.run-sessions/new-1 ]
+  [ ! -e .tasks/.active-sessions/old-1 ]
+}
