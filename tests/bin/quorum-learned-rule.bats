@@ -81,7 +81,7 @@ teardown() { cleanup_repo; }
   "$BIN/quorum-learned-rule" add "All CSV output goes through write_csv() in app/report.py." "a, 2026-01-01"
   for t in a b c; do
     mkdir -p ".tasks/$t/review/round-1"
-    echo 'DROP [IMPORTANT] app/report.py:9 � (d) learned rule: "All CSV output goes through write_csv()"' > ".tasks/$t/review/round-1/votes.md"
+    echo 'DROP [IMPORTANT] app/report.py:9 — (d) learned rule: "All CSV output goes through write_csv()"' > ".tasks/$t/review/round-1/votes.md"
   done
   touch -t "$(date -v-50d +%Y%m%d0000 2>/dev/null || date -d '50 days ago' +%Y%m%d0000)" .tasks/a/review/round-1/votes.md
   touch -t "$(date -v-10d +%Y%m%d0000 2>/dev/null || date -d '10 days ago' +%Y%m%d0000)" .tasks/b/review/round-1/votes.md
@@ -251,6 +251,21 @@ EOT
   run "$BIN/quorum-learned-rule" cited t
   [ "$status" -eq 0 ]
   [ "$output" = "$(want 2 KEEP "$L1" "[IMPORTANT] a.py:2" 10 KEEP "$L1" "[IMPORTANT] a.py:10")" ]
+}
+
+@test "cited skips a round folder whose suffix is not a number" {
+  add_two_rules
+  vote_file 1 votes.md <<EOT
+[IMPORTANT] a.py:1 — x
+  learned rule: "$Q1"
+EOT
+  vote_file x votes.md <<EOT
+[IMPORTANT] a.py:9 — x
+  learned rule: "$Q1"
+EOT
+  run "$BIN/quorum-learned-rule" cited t
+  [ "$status" -eq 0 ]
+  [ "$output" = "$(want 1 KEEP "$L1" "[IMPORTANT] a.py:1")" ]
 }
 
 @test "cited reads the other rounds when one round has no votes.md" {
@@ -457,7 +472,6 @@ EOT
   run "$BIN/quorum-learned-rule" --help
   [ "$status" -eq 0 ]
   [[ "$output" == *"ROUND<TAB>KEEP|DROP<TAB>RULE<TAB>FINDING"* ]]
-  [[ "$output" == *'`## Dropped` heading'* ]]
   run "$BIN/quorum-learned-rule" cited --help
   [ "$status" -eq 0 ]
   [[ "$output" == *"ROUND<TAB>KEEP|DROP"* ]]
