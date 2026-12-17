@@ -814,6 +814,37 @@ refused() {
   [ "$status" -eq 0 ]; [ -z "$output" ]
 }
 
+@test "end_choice: set pr is read back from the frontmatter, after merge_check" {
+  "$BIN/quorum-state" --task demo init MEDIUM
+  "$BIN/quorum-state" --task demo set merge_check failed
+  run "$BIN/quorum-state" --task demo set end_choice pr
+  [ "$status" -eq 0 ]
+  run "$BIN/quorum-state" --task demo get end_choice
+  [ "$output" = pr ]
+  run grep -c '^end_choice: pr$' .tasks/demo/state.md
+  [ "$output" = 1 ]
+  [ "$(grep -A1 '^merge_check:' .tasks/demo/state.md | tail -n 1)" = "end_choice: pr" ]
+}
+
+@test "end_choice: any value but pr is refused with a message, and the key stays unset" {
+  "$BIN/quorum-state" --task demo init MEDIUM
+  run --separate-stderr "$BIN/quorum-state" --task demo set end_choice merge
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *end_choice* ]]
+  run "$BIN/quorum-state" --task demo get end_choice
+  [ -z "$output" ]
+}
+
+@test "end_choice: clear end_choice sets it to null" {
+  "$BIN/quorum-state" --task demo init MEDIUM
+  "$BIN/quorum-state" --task demo set end_choice pr
+  run "$BIN/quorum-state" --task demo clear end_choice
+  [ "$status" -eq 0 ]
+  [ "$(grep '^end_choice:' .tasks/demo/state.md)" = "end_choice: null" ]
+  run "$BIN/quorum-state" --task demo get end_choice
+  [ -z "$output" ]
+}
+
 @test "merged: proof-check --tip reads a worktree task's branch, and works from the default branch" {
   # A task in its own worktree: --tip, run from the main tree on main, reads the branch the worktree has.
   "$BIN/quorum-state" --task wt init MEDIUM BUILDING

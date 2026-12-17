@@ -604,6 +604,10 @@ the check on the default branch after it passes. So it means that check failed o
 during the check leaves it set. It takes no other value, and `quorum-state --task <slug> clear merge_check` sets it
 to null.
 
+`end_choice` takes only `pr`; any other value is refused. `/quorum:run` saves it when it offers a `/clear` before the
+PR draft. The next end gate clears it and goes to `pr-draft` without asking. `quorum-state --task <slug> clear
+end_choice` sets it to null.
+
 `quorum-state --task <slug> proof-check --tip` runs `proof-check`'s checks against the tip of the task's branch
 (`quorum-branch branch-of`) instead of HEAD, so it works from any branch, the default one included: would the proof
 let the task be set `MERGED`? Exit 0 it would, with nothing printed; 4 it is stale: no failed check, but of another
@@ -991,19 +995,20 @@ These are in `bin/`, on the Bash PATH while the plugin is enabled. From a termin
 `.tasks/.run-sessions/<session>` in the main working tree. Line 1 is the start time. Then come the run's flags, each
 only when given and in this order: `until <stage>`, `yes`, `research`, `no-research`, `deep-research <level>`
 (`standard` when `--deep-research` has no level) and `models`. Then come any of `slug <slug>`, `stages <n>`,
-`adopted` and `carried`, in the order they were written, and `escalated` once the run stopped on an escalation.
-Besides `enter`, `escalated`, `leave` and `sessions`, it has three subcommands:
+`adopted`, `offered` and `carried`, in the order they were written, and `escalated` once the run stopped on an
+escalation. Besides `enter`, `escalated`, `leave` and `sessions`, it has four subcommands:
 
 | Subcommand | What it does |
 |---|---|
 | `quorum-run slug <session> <slug>` | Writes or replaces the marker's `slug` line, once the run knows its task |
 | `quorum-run stage <session>` | Adds one to the marker's `stages` line, or writes `stages 1`, before each stage the run follows |
 | `quorum-run saved <session>` | Prints the marker's lines but the start time, one per line |
+| `quorum-run offered <session>` | Adds the line `offered` unless the marker has it, and lowers `stages` by one, not below 0, when a `/clear` offer ends the turn |
 
 Each exits 1 with no output and writes nothing when the session has no marker. A clear keeps the marker, and the
-adoption that moves it to the new id appends `adopted`. An `enter` with no flag on an adopted marker writes a new start
-time, keeps the saved lines (but `adopted`, `carried` and `escalated`) and appends one `carried` line, so the run's
-settings carry over the clear. `/quorum:run` reads them with `saved`: on a `carried` marker it treats them as given,
+adoption that moves it to the new id appends `adopted`. An `enter` with no flag on a marker with `adopted` or `offered`
+writes a new start time, keeps the saved lines (but `adopted`, `offered`, `carried` and `escalated`) and appends one
+`carried` line, so the run's settings carry over the clear, or the resume command typed after an offer. `/quorum:run` reads them with `saved`: on a `carried` marker it treats them as given,
 and `yes`, `until` and `stages` count only while the run is on the saved slug (`slug` drops them when the saved slug is missing or differs).
 In every other case `enter` writes the marker afresh with only the flags given.
 

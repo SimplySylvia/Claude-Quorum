@@ -5,7 +5,7 @@ load ../helpers
 # SKILL.md, so a value a step uses must be given by the stage's SKILL.md and by run's.
 STAGES="spec-and-eval plan build simplify-diff review-loop blind-test pr-draft"
 VALUES="plugin root|session|arguments|max_rounds|nit_cap|security_on_medium|reviewer_model|standard_model"
-VALUES="$VALUES|worker_model|helper_model|model_overrides|worktrees|mechanical_model|open_plan_page|final_checks"
+VALUES="$VALUES|worker_model|helper_model|model_overrides|worktrees|mechanical_model|open_plan_page|final_checks|clear_gate"
 
 @test "every stage has a steps.md, and its SKILL.md points to it" {
   for s in $STAGES; do
@@ -1364,6 +1364,38 @@ ROWS
   row=$(grep -F 'the build finished' "$REPO_ROOT/skills/run/SKILL.md")
   [ -n "$row" ] || { echo "run/SKILL.md has no finished-build row"; return 1; }
   holds "$row" 'simplified' || { echo "the finished-build row doesn't name simplified: $row"; return 1; }
+}
+
+@test "steps: clear-offer the shared offer file the boundaries name exists" {
+  [ -f "$REPO_ROOT/skills/pipeline-laws/clear-offer.md" ]
+}
+
+@test "steps: clear-offer spec-and-eval step 4 checks the gate and marks the run before its offer" {
+  s=$(section skills/spec-and-eval/steps.md '## 4. Research the approach')
+  for want in 'quorum-session requests --check' '<clear_gate>' 'quorum-run slug' 'quorum-run offered' 'skills/pipeline-laws/clear-offer.md'; do
+    holds "$s" "$want" || { echo "step 4 lacks: $want" >&2; false; }
+  done
+}
+
+@test "steps: clear-offer review-loop checks the gate between rounds, reads --yes from the run marker and marks the run" {
+  s=$(section skills/review-loop/steps.md '## 2. Each round')
+  for want in 'quorum-session requests --check' '<clear_gate>' 'quorum-run saved' 'quorum-run offered' 'quorum-run stage' 'skills/pipeline-laws/clear-offer.md'; do
+    holds "$s" "$want" || { echo "section 2 lacks: $want" >&2; false; }
+  done
+}
+
+@test "steps: clear-offer the end gate checks the gate and marks the run before its offer" {
+  s=$(subsection skills/run/SKILL.md '### The end gate')
+  for want in 'quorum-session requests --check' '<clear_gate>' 'quorum-run offered' 'skills/pipeline-laws/clear-offer.md'; do
+    holds "$s" "$want" || { echo "the end gate lacks: $want" >&2; false; }
+  done
+}
+
+@test "steps: clear-offer the end gate saves end_choice and clears it before it is used" {
+  s=$(subsection skills/run/SKILL.md '### The end gate')
+  for want in 'set end_choice pr' 'clear end_choice'; do
+    holds "$s" "$want" || { echo "the end gate lacks: $want" >&2; false; }
+  done
 }
 
 @test "a learned rule's rows show in each review round and at the end gate" {

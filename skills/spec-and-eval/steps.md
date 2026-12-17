@@ -246,8 +246,8 @@ question, by `--research`, `--deep-research` or `--from-research`, or, with `--y
    again. Copy `.tasks/research-<research slug>/research.md` to `.tasks/<slug>/research.md`, with a first line
    "From `.tasks/research-<research slug>/` (<its date>), candidate <n>: <the candidate's line>", and use the option
    that candidate follows as the approach. Then append `## Approach` to `.tasks/<slug>/request.md` with the Edit
-   tool, naming the candidate and the option it follows. Skip the rest of this step unless the user asks to research
-   again.
+   tool, naming the candidate and the option it follows. Skip sub-steps 2 and 3 unless the user asks to research
+   again, and go to sub-step 4.
 
    **From a map** (`--from-map`): see [From a map](#from-a-map) for what this step adds.
 
@@ -283,6 +283,14 @@ question, by `--research`, `--deep-research` or `--from-research`, or, with `--y
    become a requirement or an edge case; one the user rejects or leaves open never goes into the spec as fact.
    When the user has answered (deep research's approach question too), append `## Approach` to
    `.tasks/<slug>/request.md` with the Edit tool: the approach chosen and each assumption's answer.
+4. **Offer a /clear.** This runs once `## Approach` is in `request.md`: after sub-step 3, after deep research's
+   approach answer, and after `--from-research`, so the resume form (step 1) picks the spec up at `rd.md`. With
+   `--yes` in `<arguments>`, skip it and run no count. Otherwise run
+   `quorum-session requests --check --gate <clear_gate> <session>`. On any exit but 0, say nothing about it and go on
+   to step 5. On exit 0, in a `/quorum:run` session, first run `quorum-run slug <session> <slug>`, then
+   `quorum-run offered <session>`. Then end the turn with the offer in
+   `<plugin root>/skills/pipeline-laws/clear-offer.md`. `<resume>` is a bare `/quorum:run` in a run, else
+   `/quorum:spec-and-eval <slug>`. The status stays `SPECCING`.
 
 ## 5. Write the spec
 
