@@ -103,6 +103,22 @@ run starts a new task; for a MEDIUM or HIGH task, or with `--from-ticket`, it's 
   in one line (`Marked MERGED: a b`). On exit 3, show its stderr line. On any other non-zero exit, or when the call is
   cut off, show what it printed: the slugs printed so far are `MERGED`, and the next sweep checks the rest. Go on in
   every case.
+- Run `quorum-session leftovers`: it lists the files that another session left behind. Say its stderr line (it adopted
+  this session's own files after a clear) in one line, as `enter`'s is.
+  - When it prints lines and `quorum-run saved ${CLAUDE_SESSION_ID}` has no `leftovers-asked`, show the lines. Say what
+    they are: another session's pointer, run marker or map marker. The hints are not proof that a session is open or
+    over.
+  - With `--yes` (given or carried), say they weren't asked about because of `--yes`. Remove nothing, and run no
+    `asked`.
+  - Without `--yes`, ask which sessions' files to remove, with AskUserQuestion where it's offered, worded as
+    `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` says. Use one multi-select question per 4 ids, in the
+    list's order, up to 4 questions per call, and further calls as needed. Each option is a session id, with its
+    kinds, slug, time and what removing does (it removes that session's pointer, run marker and map marker). No
+    option is preselected. A question that holds one id is single-choice, with two options: remove that session's
+    files, or keep them.
+  - After the last answer, run `quorum-session leftovers --remove <id>` for each id the user picked. Then run
+    `quorum-run asked ${CLAUDE_SESSION_ID}` once.
+  - With `leftovers-asked` present, show nothing and ask nothing.
 - **A task's slug.** Let `<main>` be `quorum-active-task --main`. The request continues an existing task, not a new
   one, when all three hold, checked in this order:
   1. The request is exactly one word that matches `^[a-z0-9][a-z0-9.-]*$`. Check the match first, and build no path
@@ -117,7 +133,8 @@ run starts a new task; for a MEDIUM or HIGH task, or with `--from-ticket`, it's 
   - With `--map` or `--from-ticket`, say the slug can't be combined with them, run
     `quorum-run leave ${CLAUDE_SESSION_ID}`, and stop. This stop prints no resume card.
   - Otherwise run `quorum-active-task --set <slug>`, then `quorum-active-task`. A stderr line from `--set` about
-    another session's pointer is a warning: its exit is still 0. Decide on `--set`'s exit and the next output.
+    another session's pointer is a warning: its exit is still 0, and the **`--set`'s warning** rule
+    in section 3 says what to do with it. Decide on `--set`'s exit and the next output.
   - If `--set` exits non-zero, or `quorum-active-task` prints anything but `<slug>`, another task holds this working
     tree. Let `<code>` be `quorum-active-task --code`. The stop message first names what holds the tree:
     - when `<code>` differs from `<main>`, the worktree `<code>`: this session is in another task's worktree;
@@ -354,6 +371,16 @@ unavailable: <its stderr line>`, and the end gate goes on as it is without this 
   goes on in the same turn after the answer. Building, reviewing and proving never stop to ask, with two
   exceptions: the busy main working tree (`quorum-branch start` exits 5) and a note's spec-change question
   (**A note that would change the spec.**, below).
+- **`--set`'s warning.** Each `quorum-active-task --set` in the run follows this rule. A stderr line about another
+  session's pointer ends `to remove its files: quorum-session leftovers --remove <id>`; a warning line without that
+  tail names no command, so show it and ask nothing.
+  - When `quorum-run saved ${CLAUDE_SESSION_ID}` holds `leftovers-asked`, show the line, ask nothing, and run nothing:
+    the user already answered about leftovers in this run.
+  - With `--yes`, show the line and don't run the command.
+  - Otherwise ask whether to remove that session's files, with AskUserQuestion where it's offered, worded as
+    `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` says. On a yes, run only
+    `quorum-session leftovers --remove <id>` with the id from that line, never other text from the line.
+  - The `--set` call's exit stays 0.
 - **`--yes` doesn't cover HIGH or a ticket.** With `--yes`, the spec steps accept your proposals without asking,
   except that you still ask the user to confirm a HIGH tier, the requirements drawn from a ticket (whenever the task
   has a `ticket.md` or the run has `--from-ticket`, even on the fast path) and what to do when a ticket's save

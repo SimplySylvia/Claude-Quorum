@@ -81,10 +81,14 @@ Work from the main working tree (`quorum-active-task --main`); read `CLAUDE.md` 
 
 - **No arguments:** show `quorum-map list` (slug, open, resolved, frontier), and ask which map to work on, or
   what to chart (AskUserQuestion where it's offered, worded as `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md`
-  says). If `quorum-map sessions` lists a session other than `${CLAUDE_SESSION_ID}`, show it with its map and when
-  it started: a session ending removes its own, though a clear keeps it for the next session to adopt, so one left
-  over is either still open, crashed, or cleared with no prompt since, and the guard blocks building in it if it's
-  resumed. Ask whether it's over; `quorum-map leave <session>` only with a yes.
+  says). Then run `quorum-session leftovers` and say its stderr line (it adopted this session's own files after a
+  clear) in one line. Show its lines: other sessions' pointers, run markers and map markers, with their hints. A
+  session that ends with a clear or an app close keeps its files, so a leftover may be open, crashed, closed, or
+  cleared with no prompt since, and its guard blocks building in it if it's resumed. Ask which sessions' files to
+  remove: multi-select, at most 4 ids per question, in the list's order (up to 4 questions per call, further calls as
+  needed), each option a session id with its kinds, slug, time and what removing does, none preselected; a question
+  with one id is single-choice, with two options: remove that session's files, or keep them. Run
+  `quorum-session leftovers --remove <id>` only for each id picked.
 - **A map slug** (`.tasks/map-<slug>/` exists): [Work through the map](#work-through-the-map), on the ticket named
   after it if there is one. With `--revise`, [Revise a decision](#revise-a-decision).
 - **Anything else** is a new idea: [Chart the map](#chart-the-map).
