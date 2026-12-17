@@ -264,17 +264,23 @@ test('the row draws a rule, the glyph, the styled line and a rule, with theme co
   expect(texts[1]).toBe('⌫')
   expect(texts[2]).toBe(LINE)
   expect(texts[texts.length - 1]).toMatch(/^─+$/)
-  const tree = JSON.stringify(await ui.drawn())
-  expect(tree).not.toMatch(/#[0-9a-fA-F]{3}|rgb|Button/)
-  const part = async (text: string) => ui.find({ type: 'Text', text })
-  expect(((await part('2 requests')) as { props?: { bold?: boolean } } | undefined)?.props?.bold ?? (await part('2 requests'))).toBeTruthy()
+  const drawn = await ui.drawn()
+  const types = new Set<string>()
+  const walk = (n: unknown): void => {
+    if (typeof n !== 'object' || n === null) return
+    const { type, children } = n as { type?: string; children?: unknown[] }
+    if (typeof type === 'string') types.add(type)
+    for (const c of children ?? []) walk(c)
+  }
+  walk(drawn)
+  expect([...types].sort()).toEqual(['Box', 'Text'])
+  expect(JSON.stringify(drawn)).not.toMatch(/#[0-9a-fA-F]{3}|rgb/)
   const nodes = await ui.findAll({ type: 'Text' })
-  const style = (text: string) => JSON.stringify(nodes.find(n => n.text === text))
-  expect(style('2 requests')).toContain('bold')
-  expect(style('demo')).toContain('bold')
-  expect(style('/quorum:run')).toContain('mono')
-  expect(style('/quorum:run')).toContain('claude')
-  expect(style(' · picked up at your second prompt')).toContain('warning')
+  const props = (text: string) => (nodes.find(n => n.text === text) as { props?: Record<string, unknown> } | undefined)?.props
+  expect(props('2 requests')).toMatchObject({ bold: true })
+  expect(props('demo')).toMatchObject({ bold: true })
+  expect(props('/quorum:run')).toMatchObject({ mono: true, color: 'claude' })
+  expect(props(' · picked up at your second prompt')).toMatchObject({ color: 'warning' })
   await ui.unmount()
 })
 
