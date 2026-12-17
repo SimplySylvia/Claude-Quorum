@@ -185,8 +185,10 @@
   writes the file still get through.
 - **The run guard watches edits, not Bash.** It blocks Edit, Write and commits before the build. A Bash write
   (`sed -i`, a redirect) still gets through, because a run's spec and plan write many `.tasks/` files from Bash.
-- **A crashed map session stays guarded.** A crashed session can't remove its map-session marker, so the guard
-  still blocks edits if it's resumed. `/quorum:map` with no arguments lists leftover sessions and offers to end them.
+- **A crashed or closed session's run or map guard stays.** A crashed session, or one whose app was closed, can't
+  remove its run or map marker, so the guard still blocks edits if it's resumed. A reopened session hears of its own
+  marker at its start. `/quorum:run` and `/quorum:map` list the leftover files and remove them only on a yes
+  ([details](reference.md#leftovers)).
 - **The blind guard is a safeguard, not a sandbox.** The blind user can't read `.tasks/`, `CLAUDE.md`, `AGENTS.md`,
   `.claude/CLAUDE.md` or `REVIEW.md`, in any letter case, or source. Running a script that reads source gets
   through, because running code is how a user runs the app.
