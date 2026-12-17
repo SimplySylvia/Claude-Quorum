@@ -44,8 +44,10 @@
 #                                          stderr line ending `found by quorum-session leftovers`). Exit 0.
 #                                          With --remove ID, removes that id's pointer, run marker and map marker
 #                                          and prints `removed .tasks/<folder>/ID` for each. Exit 1 when it found
-#                                          none; exit 2, before any adoption, for no ID, an invalid ID, the calling
-#                                          session's own id, or another argument. It never removes anything else.
+#                                          none; exit 3 when a file is still there after the attempt (a stderr line
+#                                          names it; the others are still removed); exit 2, before any adoption,
+#                                          for no ID, an invalid ID, the calling session's own id, or another
+#                                          argument. It never removes anything else.
 #
 # Logs live in ${CLAUDE_CONFIG_DIR:-~/.claude}/projects/<the project's path, with every character but letters and
 # digits as ->/<session id>.jsonl. The summary reads tool names, file paths, and error first lines only: never the

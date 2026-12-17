@@ -534,6 +534,17 @@ T=$'\t'
   [[ "$stderr" == *"could not remove .tasks/.active-sessions/p1"* ]]
 }
 
+@test "leftovers: remove: an id whose only file can't be removed exits 3, not 1" {
+  ptr p1 x
+  deny_write .tasks/.active-sessions .tasks/.active-sessions/p1 || skip "a folder can't be made unwritable here"
+  lf --remove p1
+  allow_write .tasks/.active-sessions .tasks/.active-sessions/p1
+  [ "$status" -eq 3 ]
+  [ -z "$output" ]
+  [ -f .tasks/.active-sessions/p1 ]
+  [[ "$stderr" == *"could not remove .tasks/.active-sessions/p1"* ]]
+}
+
 @test "leftovers: remove: another id's files and .tasks/.active are untouched" {
   ptr p1 x; ptr p10 x; runm p10 '2026-12-01 10:00\n'; mapm q1 m
   printf 'some-task\n' > .tasks/.active
