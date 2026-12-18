@@ -223,6 +223,19 @@ record_sum() { (cd "$REC" && find . -type f -exec cksum {} + | LC_ALL=C sort); }
   refused 2 ".claude/quorum.json"
 }
 
+@test "start: a character device where settings.json would be counts as no file (Claude Code's Linux sandbox)" {
+  # The sandbox binds /dev/null over a missing protected settings path while a command runs.
+  if git ls-files --error-unmatch .claude/settings.json >/dev/null 2>&1; then
+    git rm -q .claude/settings.json && commit -m "no settings file"
+  fi
+  rm -f .claude/settings.json
+  mkdir -p .claude
+  mknod .claude/settings.json c 1 3 2>/dev/null || skip "mknod needs root"
+  simplify start
+  [ "$status" -eq 0 ] || { echo "$stderr"; return 1; }
+  [ -c .claude/settings.json ]
+}
+
 @test "start with an extra argument, no subcommand, or an unknown one gets the usage line and exit 2" {
   usage="usage: quorum-simplify start | mark | guard | undo | finish"
   simplify start extra

@@ -6,8 +6,9 @@
 **Git:** if a `git` command fails with an `xcode-select` or `xcrun` error (a sandbox hiding the real git), run it
 as `quorum-git`, on your PATH, with the same arguments. Quorum's own helpers already do.
 
-Use the slug in `<arguments>`, or `quorum-active-task --adopt --by /quorum:pr-draft`. When it prints a line on
-stderr, say that line to the user. If neither gives one, use the newest task under `.tasks/` whose status is `READY`
+Use the slug in `<arguments>` (or with none, `quorum-active-task --adopt --by /quorum:pr-draft`).
+With a slug, run `quorum-active-task --set <slug>` first, so this session's helpers find the task. When either
+prints a line on stderr, say that line to the user. If neither gives one, use the newest task under `.tasks/` whose status is `READY`
 or `AWAITING-HUMAN`, and say which. Work from the repo root.
 
 Don't run git commands that change the working tree, index, or history here, and don't push or create the PR. The
