@@ -389,6 +389,18 @@ no_ref() { run git show-ref --verify --quiet "refs/heads/$1"; [ "$status" -ne 0 
   no_ref feat/demo
 }
 
+@test "start --worktree: git unable to make the worktree exits 4, keeps no branch, and records nothing" {
+  # A file where git keeps its worktrees stands in for a sandbox that won't let git write .git/worktrees.
+  rm -rf "$(git rev-parse --git-common-dir)/worktrees"
+  : > "$(git rev-parse --git-common-dir)/worktrees"
+  run --separate-stderr "$BIN/quorum-branch" start demo --worktree
+  [ "$status" -eq 4 ]
+  [[ "$stderr" == *"couldn't make a worktree at "*"the task can be built in the main working tree"* ]]
+  no_ref feat/demo
+  [ -z "$("$BIN/quorum-state" --task demo get base_sha)" ]
+  [ -z "$("$BIN/quorum-state" --task demo get worktree)" ]
+}
+
 @test "merged: default --strict exits 3 on the current-branch fallback" {
   git branch -m main trunk
   run --separate-stderr "$BIN/quorum-branch" default --strict

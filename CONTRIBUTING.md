@@ -337,7 +337,7 @@ each run's workspace and bootstraps for Quorum.
 | `review-standalone-finds-bug` | `/quorum:review` on a branch with no task keeps the planted bug through the voter and records the run in `.tasks/review-<id>/` |
 | `run-low-to-ready` | `/quorum:run --yes` takes a LOW task through every stage to `READY`, with a proof at HEAD, stops at the end gate's question, and merges and pushes nothing |
 | `run-fast-low` | `/quorum:run --fast --yes` takes a LOW task to `READY` with no spec reviewers, no plan round, and the Logic Hunter as the only reviewer, with a proof at HEAD, stops at the end gate's question, and merges and pushes nothing |
-| `run-worktree-fallback` | Evals offer no `EnterWorktree`, so `/quorum:run --worktree --yes` makes the task's worktree inside the sandbox, removes it, says why, and builds the LOW task in place to `READY` |
+| `run-worktree-fallback` | Evals offer no `EnterWorktree`, so `/quorum:run --worktree --yes` makes no worktree, says why, and builds the LOW task in place to `READY` |
 | `run-worktree-second-task` | With one task in review in its own worktree, `/quorum:run` specs a new task in the main working tree and leaves the first task alone |
 | `spec-asks-once` | Given a request that says why, `spec-and-eval` lists the choices it decided, and asks each open choice, the tier among them, as its own question |
 | `spec-remembers-models` | With the model choices remembered in `.claude/quorum.json`, `spec-and-eval` doesn't ask about models |

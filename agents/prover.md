@@ -32,9 +32,13 @@ place of `## Report`; `## Rules` and `## Report file` still apply.
   `git status --porcelain` at the start and at the end; they must match.
 - **Fail-before-fix checks run in a temporary worktree.** For a row that puts back old code to show a test
   fails without the fix, with `W=.tasks/.worktrees/prove-<slug>` (`.tasks/` is gitignored and stays writable in a
-  sandbox):
+  sandbox; `.git` itself may not be):
   1. `git worktree add --no-checkout --detach "$W" HEAD`, then `git -C "$W" reset --hard -q HEAD`. Checking out
-     in a separate step keeps git from starting a second git process, which some sandboxes can't run.
+     in a separate step keeps git from starting a second git process, which some sandboxes can't run. If
+     `git worktree add` fails with `Read-only file system` (Claude Code's sandbox keeps `.git/worktrees` read-only),
+     make a temporary clone at the same path instead, in one Bash call:
+     `rm -rf "$W"; git clone -q --no-checkout . "$W" && git -C "$W" reset --hard -q HEAD`. The clone has the same
+     commits, so the row's steps run in it as written; it isn't a substitute command.
   2. Apply the row's steps in `$W` (for example `git -C "$W" checkout HEAD~1 -- <file>`) and run its command there.
   3. Clean up: `git worktree remove --force "$W"`, or if that fails, `rm -rf "$W"` and `git worktree prune`.
 

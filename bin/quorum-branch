@@ -32,7 +32,8 @@
 #                                         not block, and a worktree that exists is reused without the check. Exit 4
 #                                         means no link could be made: the task's folder was moved
 #                                         back, and the worktree this run added removed, so the task can be built in
-#                                         the main working tree. Exit 1 for every refusal: an invalid slug; a real
+#                                         the main working tree. Exit 4 too when git can't make a new worktree: the
+#                                         branch it made for it is deleted. Exit 1 for every refusal: an invalid slug; a real
 #                                         folder on both sides; a folder left in the worktree with no main entry; a
 #                                         plain folder at the worktree's path that is not a worktree of its own.
 #                                         Exit 1 too when the folder cannot be moved (into the worktree, or back
@@ -446,7 +447,15 @@ case "${1:-}" in
         git worktree add -q "$path" "$branch" || die "couldn't check out $branch in a worktree (is it checked out elsewhere?)"
         added=1
       else
-        git worktree add -q -b "$branch" "$path" "$def"
+        if ! git worktree add -q -b "$branch" "$path" "$def"; then
+          # Git couldn't make it (a sandbox that won't let it write .git/worktrees, say). It may have made the branch
+          # first: that branch is new, so it goes, and so does what git left of the worktree.
+          git branch -D "$branch" >/dev/null 2>&1 || true
+          git worktree prune >/dev/null 2>&1 || true
+          rmdir "$path" 2>/dev/null || true
+          echo "quorum-branch: couldn't make a worktree at $path (git's reason is above). Nothing of it was kept, and the task can be built in the main working tree." >&2
+          exit 4
+        fi
         added=1
       fi
       # The `pwd -P` form, with symlinks resolved (macOS /var is /private/var): for messages and the link. The path

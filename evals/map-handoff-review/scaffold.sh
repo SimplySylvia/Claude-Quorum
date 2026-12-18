@@ -5,7 +5,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 bash "$here/../_fixture/make.sh"
 # The reviewers' model is remembered, so the hand-off doesn't stop to ask for it (a map has no state.md).
 mkdir -p .claude
-printf '{"reviewer_model": "inherit", "helper_model": "inherit"}\n' > .claude/quorum.json
+printf '{"reviewer_model": "inherit", "standard_model": "inherit", "helper_model": "inherit"}\n' > .claude/quorum.json
 git add .claude/quorum.json && git commit -qm "Remember Quorum's model choices"
 export CLAUDE_PROJECT_DIR="$PWD"
 qm() { "$here/../../bin/quorum-map" --map weekly "$@"; }
