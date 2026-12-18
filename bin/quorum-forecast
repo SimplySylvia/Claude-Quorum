@@ -1,0 +1,169 @@
+#!/usr/bin/env bash
+# The forecast line: how many review rounds a plan is likely to need, from the earlier merged tasks of the same tier.
+#
+# Usage: quorum-forecast LOW|MEDIUM|HIGH STEPS
+# Example: quorum-forecast MEDIUM 5
+#
+# TIER is the task's risk tier. STEPS is the number of steps in its plan, a whole number of 1 or more.
+#
+# It reads every task's state.md and plan.md under the main working tree's .tasks/, keeps the MERGED tasks of TIER,
+# and prints one line:
+#   Forecast: 3 review rounds (1-7); elapsed build time: not enough history; from 5 earlier MEDIUM tasks of 4-6 steps
+# The rounds are the median and the range of the earlier tasks' `round` (a task with no round, or a round of 0, is
+# left out). The earlier tasks are those whose plan has STEPS in the same band of steps: 1-3, 4-6, 7-9 or 10+.
+# When fewer than 3 tasks are in that band, it uses every earlier task of the tier, and the line ends
+# `from N earlier TIER tasks; too few of <band> steps`.
+#
+# With fewer than 3 earlier tasks of the tier, it prints `Forecast: not enough history (N earlier TIER tasks)`.
+#
+# Exit codes: 0 the line is printed; 1 not enough history (the one line above); 2 a usage error (one line on
+# stderr); 3 the main working tree can't be found.
+#
+# It writes no file and changes nothing.
+set -euo pipefail
+# Notes for maintainers, after `set -euo pipefail` so that --help leaves them out:
+# - One awk reads every task's files (a process per task would be slow under Git Bash); the bash code picks the band
+#   with no process, and a second awk takes the median. No `asort`: CI's macOS awk is BSD awk.
+# - An empty bash array is never expanded: bash 3.2 with `set -u` fails on it, and an awk with no file reads stdin.
+# - The awk prints `-` for an empty field, since `read` with a tab IFS merges two tabs.
+
+case $0 in */*) HERE=$(cd "${0%/*}" && pwd) ;; *) HERE=$(pwd) ;; esac  # dirname "$0", without a dirname process
+# The help: the header comment up to its first line that doesn't start with #, without its "# " marks.
+usage() { awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0"; }
+bad() { echo "quorum-forecast: $1; usage: quorum-forecast LOW|MEDIUM|HIGH STEPS (run quorum-forecast --help for more)" >&2; exit 2; }
+
+SLUG_PAT='^[A-Za-z0-9][A-Za-z0-9._-]*$' NUM_PAT='^[0-9]+$'
+valid_slug() { [[ $1 =~ $SLUG_PAT ]]; }
+
+case "${1:-}" in -h|--help) usage; exit 0 ;; esac
+[ $# -le 2 ] || bad "unexpected third argument '$3'"
+[ $# -eq 2 ] || bad "give TIER and STEPS, $# argument(s) given"
+case $1 in LOW|MEDIUM|HIGH) ;; *) bad "TIER must be LOW, MEDIUM or HIGH, not '$1'" ;; esac
+[[ $2 =~ $NUM_PAT ]] && [ $((10#$2)) -ge 1 ] || bad "STEPS must be a whole number of 1 or more, not '$2'"
+TIER=$1 STEPS=$((10#$2))
+
+# band_of N: set BAND (1-4) and LABEL for a step count.
+band_of() {
+  if [ "$1" -ge 10 ]; then BAND=4; else BAND=$(( ($1 - 1) / 3 + 1 )); fi
+  case $BAND in 1) LABEL=1-3 ;; 2) LABEL=4-6 ;; 3) LABEL=7-9 ;; *) LABEL='10+' ;; esac
+}
+history() { echo "Forecast: not enough history ($1 earlier $TIER tasks)"; exit 1; }
+
+MAIN=$("$HERE/quorum-active-task" --main) || { echo "quorum-forecast: cannot find the main working tree" >&2; exit 3; }
+[ -n "$MAIN" ] && [ -d "$MAIN/.tasks" ] || history 0
+
+# The C order for the glob, so the order never depends on the locale. A link is followed, as quorum-state index does.
+files=()
+LC_ALL=C
+for d in "$MAIN"/.tasks/*; do
+  [ -d "$d" ] || continue
+  valid_slug "${d##*/}" || continue
+  for f in state.md plan.md; do
+    if [ -f "$d/$f" ] && [ -r "$d/$f" ]; then files+=("$d/$f"); fi
+  done
+done
+[ "${#files[@]}" -gt 0 ] || history 0
+
+# slug<TAB>round<TAB>base_sha<TAB>worktree<TAB>steps, for each MERGED task of TIER (- for an empty field).
+# shellcheck disable=SC2016  # awk's $0, for awk to expand, not the shell
+ROWS=$(awk -v tier="$TIER" '
+  function unq(v,   out, i, c) {
+    if (substr(v, 1, 1) == "\"") {
+      out = ""
+      for (i = 2; i <= length(v); i++) {
+        c = substr(v, i, 1)
+        if (c == "\\") { i++; out = out substr(v, i, 1); continue }
+        if (c == "\"") break
+        out = out c
+      }
+      return out
+    }
+    sub(/[ \t]+#.*$/, "", v); sub(/[ \t]+$/, "", v)
+    return v
+  }
+  function field(v) { gsub(/\t/, " ", v); return v == "" ? "-" : v }
+  { sub(/\r$/, "") }
+  FNR == 1 {
+    fm = 0; sec = 0; closed = 0
+    slug = FILENAME; sub(/\/[^\/]*$/, "", slug); sub(/.*\//, "", slug)
+    isplan = (FILENAME ~ /\/plan\.md$/)
+    if (!(slug in seen)) { seen[slug] = ++n; order[n] = slug }
+    if (isplan) hasplan[slug] = 1; else hasstate[slug] = 1
+  }
+  isplan {
+    if (closed) next
+    if ($0 == "## Steps") { sec = 1; next }
+    if (!sec) next
+    if ($0 ~ /^##?[ \t]/) { closed = 1; next }
+    if ($0 ~ /^[0-9]+\.[ \t]/) steps[slug]++
+    next
+  }
+  FNR == 1 { if ($0 == "---") fm = 1; else fm = -1; next }
+  fm == 1 {
+    if ($0 == "---") { fm = 2; next }
+    if (match($0, /^[A-Za-z_][A-Za-z0-9_]*:/)) {
+      key = substr($0, 1, RLENGTH - 1); val = substr($0, RLENGTH + 1); sub(/^[ \t]+/, "", val)
+      if (val ~ /^#/) val = ""
+      quoted = (substr(val, 1, 1) == "\"")
+      val = unq(val)
+      if (!quoted && val == "null") val = ""
+      if (key == "status") st[slug] = val
+      else if (key == "risk") rk[slug] = val
+      else if (key == "round") rd[slug] = val
+      else if (key == "base_sha") bs[slug] = val
+      else if (key == "worktree") wt[slug] = val
+    }
+  }
+  END {
+    for (i = 1; i <= n; i++) {
+      s = order[i]
+      if (!(s in hasstate) || st[s] != "MERGED" || rk[s] != tier) continue
+      printf "%s\t%s\t%s\t%s\t%s\n", s, field(rd[s]), field(bs[s]), field(wt[s]), (steps[s] > 0 ? steps[s] : "-")
+    }
+  }
+' "${files[@]}")
+
+band_of "$STEPS"
+WANT=$BAND WANT_LABEL=$LABEL
+TIER_N=0 BAND_N=0 TIER_R='' BAND_R=''
+TAB=$(printf '\t') NL='
+'
+if [ -n "$ROWS" ]; then
+  while IFS=$TAB read -r _ round _ _ steps; do
+    TIER_N=$((TIER_N + 1))
+    TIER_R="${TIER_R}R$TAB$round$NL"
+    if [ "$steps" != - ]; then
+      band_of "$steps"
+      if [ "$BAND" -eq "$WANT" ]; then BAND_N=$((BAND_N + 1)); BAND_R="${BAND_R}R$TAB$round$NL"; fi
+    fi
+  done <<EOF
+$ROWS
+EOF
+fi
+
+[ "$TIER_N" -ge 3 ] || history "$TIER_N"
+if [ "$BAND_N" -ge 3 ]; then
+  USED_N=$BAND_N USED_R=$BAND_R TAIL="from $USED_N earlier $TIER tasks of $WANT_LABEL steps"
+else
+  USED_N=$TIER_N USED_R=$TIER_R TAIL="from $USED_N earlier $TIER tasks; too few of $WANT_LABEL steps"
+fi
+
+# The rounds above 0, sorted by insertion (no asort): the median, and the range.
+printf '%s' "$USED_R" | awk -F '\t' -v tail="$TAIL" '
+  $2 ~ /^[0-9]+$/ && $2 + 0 > 0 {
+    v = $2 + 0; k = ++c
+    while (k > 1 && a[k - 1] > v) { a[k] = a[k - 1]; k-- }
+    a[k] = v
+  }
+  END {
+    if (c == 0) rd = "review rounds: no data"
+    else {
+      if (c % 2 == 1) med = sprintf("%d", a[(c + 1) / 2])
+      else {
+        s = a[c / 2] + a[c / 2 + 1]
+        med = (s % 2 == 0) ? sprintf("%d", s / 2) : sprintf("%.1f", s / 2)
+      }
+      rd = med " review rounds (" a[1] "-" a[c] ")"
+    }
+    print "Forecast: " rd "; elapsed build time: not enough history; " tail
+  }'
