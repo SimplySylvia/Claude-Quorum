@@ -21,7 +21,9 @@ Claude Code refuses a command it can't show stays inside the worktree.
 
 **Reports.** Where a step says `Report file: <path>`, the agent writes its full report to that path itself and hands
 back one line, so you don't retype it. Before you start the agent, and before you ask it again, `rm -f <path>
-<path>.from-reply`. Make `Report file: <path>` the last line of its prompt, on a line of its own with nothing before
+<path>.from-reply`, with each path written out in full: Claude Code asks before an `rm` whose path holds a
+wildcard or a variable, and a run with no one to answer stops there. Make `Report file: <path>` the last line of
+its prompt, on a line of its own with nothing before
 it and the path bare (no backticks or quotes, and no `//`); the path is the relative one you would save to yourself,
 under `.tasks/` of the folder you work in (the main working tree, or the task's own worktree). Just before it, on a
 line of its own, put these words as they are: "Write your full report with the Write tool to the file named on the
