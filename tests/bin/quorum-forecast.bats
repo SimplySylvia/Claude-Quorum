@@ -195,8 +195,10 @@ logged() { grep -c -e "$1" "$GIT_LOG" || true; }
     task "body$i" MERGED MEDIUM 3 2
     printf 'status: HALTED\nround: 9\n' >> ".tasks/body$i/state.md"
   done
-  mkdir .tasks/nohead
-  printf 'status: MERGED\nrisk: MEDIUM\nround: 9\n' > .tasks/nohead/state.md
+  # A plan.md of 2 steps puts nohead in the band, and a first line that is no key leaves its keys for a reader that
+  # wrongly reads a state.md without a leading ---.
+  task nohead MERGED MEDIUM 9 2
+  printf '# notes\nstatus: MERGED\nrisk: MEDIUM\nround: 9\n' > .tasks/nohead/state.md
   fc MEDIUM 2
   [ "$status" -eq 0 ]
   [[ "$output" == "Forecast: 3 review rounds (3-3)"* ]]
