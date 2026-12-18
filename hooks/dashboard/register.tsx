@@ -1670,6 +1670,24 @@ export function takeKey(which: 'c' | 'k', $: KeyArgs[0], e: KeyArgs[1], next: Ke
   return {}
 }
 
+// Whether the prompt's text is empty: what the prompt hooks set offerKeys.isPromptEmpty from.
+export const isEmptyText = (text: string) => !text.trim()
+
+// Whether the keys show after the band's draw: only on the terminal, and only while the band draws the card's rows
+// uncollapsed. null leaves them to the placed row's own hook (the live card is placed) or to a surface with no keys.
+export function bandKeysShown(surface: string, isPlaced: boolean, hasCard: boolean, isCollapsed: boolean): boolean | null {
+  return surface === 'terminal' && !isPlaced ? hasCard && !isCollapsed : null
+}
+
+// Whether the keys show after a placed row's draw: the live card's row in the viewport (an absent `onScreen` is the
+// surface not saying); null for any other card or surface.
+export function placedKeysShown(surface: string, isLive: boolean, onScreen: unknown): boolean | null {
+  return surface === 'terminal' && isLive ? onScreen !== null : null
+}
+
+// Whether the live card shows the warning line.
+export const isLiveWarned = () => liveOffer !== null && warnedOffer === liveOffer
+
 export function retireOffer() {
   liveOffer = null
   warnedOffer = null
@@ -1679,7 +1697,7 @@ export function retireOffer() {
 }
 
 // The card's form on a surface: the terminal's with keys or with buttons, the app's when probe (a) passed, else none.
-function formOf(surface: string): OfferForm | null {
+export function formOf(surface: string): OfferForm | null {
   if (surface === 'terminal') return CLEAR_KEYS ? 'keys' : 'buttons'
   return CLEAR_APP_CARD ? 'app' : null
 }
@@ -1771,14 +1789,17 @@ export async function pressContinue($: EngineInterface, id: number, isKey = fals
   const card = offers.get(id)
   warnedOffer = null
   redraw($)
-  if (isKey) {
-    const draft = await $.prompt.read().catch(() => null)
-    if (id !== liveOffer) return
-    if (draft !== null && draft.text.trim() !== '') {
-      warnedOffer = id
-      redraw($)
-      return
-    }
+  // The card's own `/clear` fill is not a draft of the person's: it gives way to the resume command, not its arguments.
+  const draft = await $.prompt.read().catch(() => null)
+  if (id !== liveOffer) return
+  if (draft !== null && draft.text === '/clear') {
+    if (card) await $.prompt.fill({ text: `${card.resume} `, cursor: card.resume.length + 1 }).catch(() => undefined)
+    return
+  }
+  if (isKey && draft !== null && draft.text.trim() !== '') {
+    warnedOffer = id
+    redraw($)
+    return
   }
   if (card) await fillPrompt($, card.resume)
 }
@@ -2170,7 +2191,8 @@ export const register: Register = (on, options) => {
     const id = e.props.plugin === OWN ? /^clear-offer-(\d+)$/.exec(e.props.id)?.[1] : undefined
     const card = id === undefined ? undefined : offers.get(Number(id))
     // The keys show while the live card's row is in the viewport (an absent `onScreen` is the surface not saying).
-    if (card && card.id === liveOffer && e.surface === 'terminal') offerKeys.keysShown = e.props.onScreen !== null
+    const shown = card ? placedKeysShown(e.surface, card.id === liveOffer, e.props.onScreen) : null
+    if (shown !== null) offerKeys.keysShown = shown
     return (card && offerCard($, e, card, e.viewport?.columns ?? 80)) ?? next(e)
   }).catch(($, e, next) => next(e))
 
@@ -2180,11 +2202,11 @@ export const register: Register = (on, options) => {
   if (CLEAR_KEYS) {
     on('prompt.edit', async ($, e, next) => {
       const r = await next(e)
-      offerKeys.isPromptEmpty = !r.text.trim()
+      offerKeys.isPromptEmpty = isEmptyText(r.text)
       return r
     }).catch(($, e, next) => next(e))
     on('prompt.change', ($, e, next) => {
-      offerKeys.isPromptEmpty = !e.text.trim()
+      offerKeys.isPromptEmpty = isEmptyText(e.text)
       return next(e)
     }).catch(($, e, next) => next(e))
     on('ui.key', { component: 'Prompt', key: 'c' }, ($, e, next) => takeKey('c', $, e, next)).catch(($, e, next) => next(e))
@@ -2208,7 +2230,8 @@ export const register: Register = (on, options) => {
     const row = await bandItems($, e)
     const card = bandCard($, e)
     // The keys show while the band draws the card's rows; a placed row's own hook sets them for that form.
-    if (e.surface === 'terminal' && !(liveOffer !== null && offers.get(liveOffer)?.isPlaced)) offerKeys.keysShown = card !== null && !e.props.isCollapsed
+    const shown = bandKeysShown(e.surface, liveOffer !== null && offers.get(liveOffer)?.isPlaced === true, card !== null, e.props.isCollapsed === true)
+    if (shown !== null) offerKeys.keysShown = shown
     if (!card) return row ?? next(e)
     const { Box } = $.ui.resolve(e)
     return <Box flexDirection="column">{row}{card}</Box>

@@ -290,13 +290,13 @@ The card reads:
 - `Saved    ✓ <files>`: the files found, or `Saved    .tasks/<slug>/` when none is.
 - Two choices, **Clear now** (`/clear, then <resume>`, `recommended`) and **Continue as is** (`<resume> here · the next boundary offers again`).
 
-**Clear now** puts `/clear` in the prompt. **Continue as is** puts the resume command in the prompt. Each fills only an empty prompt; **Continue as is** keeps text you have typed as the command's arguments, and **Clear now** over other text leaves it and shows `Empty the prompt first, then press Clear now again`. **Nothing is sent**: you press Enter.
+**Clear now** puts `/clear` in the prompt. **Continue as is** puts the resume command in the prompt. **Clear now** and the `c` and `k` keys fill only an empty prompt: **Clear now** over other text leaves it and shows `Empty the prompt first, then press Clear now again`. The **Continue as is** button puts the resume command before text you have typed, which stays as the command's arguments; a `/clear` that **Clear now** put there gives way to it. **Nothing is sent**: you press Enter.
 
 How to reach the choices:
 
-- In the terminal, with the prompt empty, press `c` for Clear now or `k` for Continue as is (the card's hint reads `a key puts its command in the empty prompt; Enter runs it`). In a prompt that holds text the keys type as usual. The keys are on because of the keyboard probe in `.tasks/clear-offer-card/research/probes.md`, probe (b).
-- The choices are also buttons you can click. With the keyboard, `ctrl+x tab` then `Enter` reaches the band's buttons (probe (c)). The prompt held the keys after a press, so there is no key to give it back.
-- In the desktop app, click a button, click the chat input, then press Enter (probe (a): the fill worked; where the focus lands after a press was not noted). The card's hint says so.
+- In the terminal, with the prompt empty, press `c` for Clear now or `k` for Continue as is (the card's hint reads `a key puts its command in the empty prompt; Enter runs it`). In a prompt that holds text the keys type as usual.
+- The choices are also buttons you can click. With a prompt that holds text, the keys are off and the buttons are the way to **Continue as is**. No keyboard route to the card's buttons has been tested.
+- In the desktop app, click a button, click the chat input, then press Enter. The card's hint says so.
 
 A card acts only while it is the live one: the offer of the latest turn that ended with one. The next turn, a `/clear`, or a session start or end stops it. The card then keeps its title, bar and saved row, and drops the choices.
 
@@ -304,7 +304,7 @@ Where a part is missing, the card falls back:
 
 - no `clear_gate` setting above 0: no gate mark and no `· gate <G>`;
 - none of the six files found: `.tasks/<slug>/` as the Saved row;
-- a placed row in the conversation: not used, since the terminal has no keyboard route to a placed row's buttons (probe (c) failed), so the card always draws in the band;
+- a placed row in the conversation: not used, since the terminal has no keyboard route to a placed row's buttons, so the card always draws in the band;
 - a surface that draws no card: the answer's plain text.
 
 ## Announcements

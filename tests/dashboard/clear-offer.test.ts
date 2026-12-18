@@ -88,6 +88,9 @@ test('clear offer card: rows fit with whole commands', () => {
           const bar = [...ctx].filter(c => '█░┃'.includes(c))
           expect(bar.length, at).toBeGreaterThanOrEqual(8)
           expect(bar.indexOf('┃'), at).toBe(Math.floor((30 / Math.max(100, count)) * bar.length))
+          // Requirement 6: the bar draws N against max(100, N); the gate's ┃ takes the place of one cell.
+          const filled = Math.round((count / Math.max(100, count)) * bar.length)
+          expect(bar.filter(c => c === '█').length, at).toBe(bar.indexOf('┃') < filled ? filled - 1 : filled)
 
           const keyed = [...g.clear, ...g.cont].filter(r => /^[ck]  /.test(textOf(r))).map(textOf)
           if (form === 'keys') {

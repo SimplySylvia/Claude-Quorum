@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 import type { On, RenderSurface, UiPlaceResult } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
 
-import { CLEAR_APP_CARD, CLEAR_PLACED_ROW, offerKeys, retireOffer, showOffer as showCard, takeKey } from '../../hooks/dashboard/register'
+import { bandKeysShown, CLEAR_APP_CARD, CLEAR_KEYS, CLEAR_PLACED_ROW, formOf, isEmptyText, isLiveWarned, offerKeys, placedKeysShown, retireOffer, showOffer as showCard, takeKey } from '../../hooks/dashboard/register'
 import { settle, world } from './fixtures/world'
 
 // The /clear offer card on the band or as a placed row, from the turn's answer (step 4). `world` is the engine beneath;
@@ -231,6 +231,34 @@ test('clear offer card: the app draws a card only when probe (a) passed', async 
   if (CLEAR_APP_CARD) expect(app.text).toContain('81 requests')
   const terminal = await card($, k, { surface: 'terminal' })
   expect(terminal.text).toContain('81 requests')
+  // The terminal's keys and their hint are never drawn on the app: no key hook runs there.
+  const rows = Object.values(app.rows)
+  expect(rows.filter(t => /^[ck]  /.test(t))).toEqual([])
+  expect(app.text).not.toContain('a key puts its command')
+})
+
+test('clear offer card: the card form follows the surface', () => {
+  expect(formOf('terminal')).toBe(CLEAR_KEYS ? 'keys' : 'buttons')
+  expect(formOf('desktop')).toBe(CLEAR_APP_CARD ? 'app' : null)
+  expect(formOf('web')).toBe(CLEAR_APP_CARD ? 'app' : null)
+})
+
+test('clear offer card: what sets the keys and the empty-prompt flag', () => {
+  // The band: terminal only, not while collapsed, and not when the live card is placed (that row's own hook decides).
+  expect(bandKeysShown('terminal', false, true, false)).toBe(true)
+  expect(bandKeysShown('terminal', false, true, true)).toBe(false)
+  expect(bandKeysShown('terminal', false, false, false)).toBe(false)
+  expect(bandKeysShown('terminal', true, true, false)).toBe(null)
+  expect(bandKeysShown('desktop', false, true, false)).toBe(null)
+  // A placed row: the live card's, on the terminal, while in the viewport.
+  expect(placedKeysShown('terminal', true, { top: 1 })).toBe(true)
+  expect(placedKeysShown('terminal', true, null)).toBe(false)
+  expect(placedKeysShown('terminal', false, { top: 1 })).toBe(null)
+  expect(placedKeysShown('desktop', true, { top: 1 })).toBe(null)
+  // Whitespace is not a draft.
+  expect(isEmptyText('')).toBe(true)
+  expect(isEmptyText(' \n')).toBe(true)
+  expect(isEmptyText('fix')).toBe(false)
 })
 
 test("clear offer card: the turn's text is returned unchanged", async ($, on) => {
@@ -437,6 +465,11 @@ test('clear offer card: Continue as is fills the resume command and keeps the dr
   k.seen.draft = '/quorum:run '
   await press($, k, 'continue')
   expect(k.seen.filled).toEqual(['/quorum:run'])
+  // The card's own `/clear` fill is not the person's draft: Continue as is replaces it, never takes it as arguments.
+  k.seen.filled.length = 0
+  k.seen.draft = '/clear'
+  await press($, k, 'continue')
+  expect(k.seen.filled).toEqual(['/quorum:run '])
 })
 
 // Row 9, the choices: a card that is not live has none, and a press that outlives its card fills nothing.
@@ -591,6 +624,8 @@ test('clear offer card: c and k fill only over an empty terminal prompt', async 
   k.seen.draft = 'fix'
   k.seen.releasePrompt()
   expect(await landed(k)).toEqual(NOTHING)
+  // ...and the warning shows, so the dropped key says why.
+  expect(isLiveWarned()).toBe(true)
   // The same with c.
   k.seen.draft = ''
   await liveKeys(k)
