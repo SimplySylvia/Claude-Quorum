@@ -188,6 +188,21 @@ logged() { grep -c -e "$1" "$GIT_LOG" || true; }
   [ ! -e "$BATS_TEST_TMPDIR/marker" ]
 }
 
+@test "req3: keys after the closing --- are not read, and a state.md without a leading --- is skipped" {
+  local i
+  merged MEDIUM 2 3 3 3
+  for i in 1 2; do
+    task "body$i" MERGED MEDIUM 3 2
+    printf 'status: HALTED\nround: 9\n' >> ".tasks/body$i/state.md"
+  done
+  mkdir .tasks/nohead
+  printf 'status: MERGED\nrisk: MEDIUM\nround: 9\n' > .tasks/nohead/state.md
+  fc MEDIUM 2
+  [ "$status" -eq 0 ]
+  [[ "$output" == "Forecast: 3 review rounds (3-3)"* ]]
+  [[ "$output" == *"from 5 earlier MEDIUM tasks"* ]]
+}
+
 @test "req3: double-quoted values read as unquoted" {
   local i
   for i in 1 2 3; do
@@ -403,6 +418,7 @@ EOF
   shim
   timed a 0 10; timed b 0 20; timed c 0 30
   task d MERGED MEDIUM 1 2
+  task e MERGED MEDIUM 1 2 "$BASE"
   : > "$GIT_LOG"
   fc HIGH 5
   [ "$status" -eq 1 ]
