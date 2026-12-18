@@ -135,13 +135,13 @@ test('with a record and a desktop surface, one place call after prompt.submit\'s
   expect(st.placed).toEqual(['cleared-sess-c1'])
 })
 
-test('terminal alone or no record places nothing', async ($, on) => {
+test('terminal alone or no record places nothing and logs nothing', async ($, on) => {
   const files: Record<string, string> = { [`${dir}/sess-c2`]: recordOf(5) }
   const st = arena(on, files)
   st.surfaces = ['terminal']
   await start($, st, 'sess-c2')
   await settle()
-  expect([st.placed, st.logs.length > 0]).toEqual([[], true])
+  expect([st.placed, st.logs]).toEqual([[], []])
 
   st.surfaces = ['terminal', 'desktop']
   st.seen.session = 'sess-c2b'
@@ -361,7 +361,8 @@ test('an unplaced or throwing place draws nothing more and logs the reason', asy
   st.place = 'unplaced'
   await start($, st, 'sess-c14')
   await later()
-  expect(st.logs.join('\n')).toContain('quorum: cleared divider not placed: no room')
+  expect(st.logs.join('\n')).toContain('cleared divider not placed: no room')
+  expect(st.logs.some(l => l.startsWith('quorum:'))).toBe(false)
   let ui = await $.ui.mount({ ...placedProps('cleared-sess-c14'), surface: 'desktop' } as never)
   expect(await rowTexts(ui as never)).toEqual(['engine'])
   await ui.unmount()
@@ -370,7 +371,7 @@ test('an unplaced or throwing place draws nothing more and logs the reason', asy
   await turn($)
   await later()
   // The engine words a throw its own way, so the second log is counted, not read.
-  expect(st.logs.filter(l => l.startsWith('quorum: cleared divider not placed: ')).length).toBe(2)
+  expect(st.logs.filter(l => l.startsWith('cleared divider not placed: ')).length).toBe(2)
   ui = await $.ui.mount({ ...placedProps('cleared-sess-c15'), surface: 'desktop' } as never)
   expect(await rowTexts(ui as never)).toEqual(['engine'])
   await ui.unmount()

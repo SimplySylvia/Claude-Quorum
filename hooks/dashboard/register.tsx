@@ -40,7 +40,7 @@ import { coverageOf, criteriaRows, fileHref, fileMark, fitFrame, FRAME_LABEL_WID
 import { parsePlanNotes, setPlanNote } from './plan-md.js'
 import { mask } from './mask'
 import { clearedParts, clearedPath, clearedRoom, parseCleared } from './cleared'
-import { SAVED_FILES, choiceLabels, gateOf, offerRows, parseClearOffer } from './clear-offer'
+import { SAVED_FILES, appOffer, choiceLabels, gateOf, offerRows, parseClearOffer } from './clear-offer'
 import type { OfferForm, OfferView } from './clear-offer'
 import { COMMAND_SKILLS, normalizeSkill, requestArgs, toolWords, typedCommand } from './skill'
 import { badgeFor, isApproveWait, nextOf } from './badge'
@@ -1148,7 +1148,7 @@ const nextFor = (t: Snapshot, known: PullRequest | null) => (isPrStage(t.status)
 const seconds = (a: QuorumAgent, now: number) => secs((a.endedAt ?? now) - a.startedAt)
 
 // Place the cleared divider once, for this session's record, when an app surface is attached. Never awaited by a hook:
-// it logs what it can't do and throws nothing. It reads only this session's own record, never the folder; an id
+// it logs (without a `quorum:` prefix, which the app adds) what it can't do in an app, and throws nothing. It reads only this session's own record, never the folder; an id
 // that isn't a plain id reads nothing.
 async function checkCleared($: EngineInterface): Promise<void> {
   try {
@@ -1167,10 +1167,8 @@ async function checkCleared($: EngineInterface): Promise<void> {
     if (record === null || clearedSeen.has(id)) return
     clearedSeen.add(id)
     if (record.at === null || record.at < clearedLoad) return
-    if (!(await $.session.surfaces()).some(s => s !== 'terminal')) {
-      $.ui.log('quorum: cleared divider not placed: no app surface')
-      return
-    }
+    // A terminal alone draws no divider and says nothing: the hook's own line is the terminal's whole record.
+    if (!(await $.session.surfaces()).some(s => s !== 'terminal')) return
     await update($, cleared, () => ({ session: id, record, isPlaced: false }))
     let why = ''
     try {
@@ -1184,9 +1182,9 @@ async function checkCleared($: EngineInterface): Promise<void> {
       why = err instanceof Error ? err.message : String(err)
     }
     await update($, cleared, c => (c !== null && c.session === id ? null : c))
-    $.ui.log(`quorum: cleared divider not placed: ${why}`)
+    $.ui.log(`cleared divider not placed: ${why}`)
   } catch (err) {
-    $.ui.log(`quorum: cleared divider check failed: ${err instanceof Error ? err.message : String(err)}`)
+    $.ui.log(`cleared divider check failed: ${err instanceof Error ? err.message : String(err)}`)
   }
 }
 
@@ -2019,6 +2017,7 @@ export async function showOffer($: EngineInterface, text: string): Promise<void>
 function offerCard($: EngineInterface, e: RenderOf<'AbovePrompt' | 'Placed'>, card: OfferCard, columns: number) {
   const form = formOf(e.surface)
   if (form === null) return null
+  if (form === 'app') return appOfferCard($, e, card)
   const { Box, Button, Text } = $.ui.resolve(e)
   const rows = offerRows(card, form, columns, { isLive: card.id === liveOffer, isWarned: warnedOffer === card.id, isPlaced: card.isPlaced })
   const draw = (list: typeof rows.head) => list.map(row => (
@@ -2043,6 +2042,63 @@ function offerCard($: EngineInterface, e: RenderOf<'AbovePrompt' | 'Placed'>, ca
         </Button>
       ) : null}
       {draw(rows.foot)}
+    </Box>
+  )
+}
+
+// The app's card (form `app`), after prototypes/05-clear-offer.html "As a card": a bordered card with a header, the
+// context bar and its gate mark, the saved files as chips, and the two choices side by side, each with its words and a
+// native Button (the recommended one primary). Its Boxes are keyed as the terminal card's rows are
+// (`clear-offer:<id>:<row>`), and its Buttons as theirs, so one press path serves both.
+function appOfferCard($: EngineInterface, e: RenderOf<'AbovePrompt' | 'Placed'>, card: OfferCard) {
+  const { Box, Button, Text } = $.ui.resolve(e)
+  const v = appOffer(card, { isLive: card.id === liveOffer, isWarned: warnedOffer === card.id })
+  const labels = choiceLabels(card.resume)
+  const k = (row: string) => `clear-offer:${card.id}:${row}`
+  const press = (key: 'clear' | 'cont') => () => void (key === 'clear' ? pressClear($, card.id) : pressContinue($, card.id))
+  return (
+    <Box key={`clear-offer-card:${card.id}`} flexDirection="column" borderStyle="round" borderColor="claude" padding="md" gap="sm">
+      <Box key={k('title')} flexDirection="row" gap="sm" alignItems="center">
+        <Box borderStyle="round" borderColor="claude" paddingX="xs"><Text color="claude">⌫</Text></Box>
+        <Box flexDirection="column">
+          <Text size="caption" dimColor>{v.eyebrow}</Text>
+          <Text weight="semibold">{v.title}</Text>
+        </Box>
+      </Box>
+      <Box key={k('context')} flexDirection="row" gap="sm" alignItems="center">
+        <Text size="footnote" dimColor>Context</Text>
+        <Box mono width={v.bar.cells} height={1} backgroundColor="subtle">
+          <Box position="absolute" width={v.bar.filled} height={1} backgroundColor="claude" />
+          {v.bar.mark === null ? null : <Box position="absolute" left={v.bar.mark} width={1} height={1} backgroundColor="warning" />}
+        </Box>
+        <Text>{`${v.count} requests`}</Text>
+        {v.gate === null ? null : <Text size="footnote" dimColor>{`gate ${v.gate}`}</Text>}
+      </Box>
+      <Box key={k('saved')} flexDirection="row" gap="sm" alignItems="center">
+        <Text size="footnote" dimColor>Saved</Text>
+        {v.saved.length === 0 ? <Text mono size="footnote">{v.folder}</Text> : <Text color="success">✓</Text>}
+        {v.saved.map(f => (
+          <Box key={`saved-${f}`} borderStyle="round" borderDimColor paddingX="xs"><Text mono size="footnote">{f}</Text></Box>
+        ))}
+      </Box>
+      {v.choices.length === 0 ? null : (
+        <Box flexDirection="row" gap="sm">
+          {v.choices.map(c => (
+            <Box key={k(c.key)} flexDirection="column" flexGrow={1} borderStyle="round" borderColor={c.isRec ? 'claude' : 'subtle'} padding="sm" gap="xs">
+              <Text>
+                <Text weight="semibold">{c.head}</Text>
+                {c.isRec ? <Text size="caption" color="claude">{'  recommended'}</Text> : null}
+              </Text>
+              <Text size="footnote" dimColor>{c.how}</Text>
+              <Button key={k(c.key === 'clear' ? 'clear' : 'continue')} variant={c.isRec ? 'primary' : 'secondary'} label={c.key === 'clear' ? labels.clear : labels.cont} onPress={press(c.key)}>
+                {c.button} <Text mono>{c.cmd}</Text>
+              </Button>
+            </Box>
+          ))}
+        </Box>
+      )}
+      {v.hint === '' ? null : <Box key={k('hint-0')}><Text size="footnote" dimColor>{v.hint}</Text></Box>}
+      {v.warn === null ? null : <Box key={k('warn-0')}><Text color="warning">{v.warn}</Text></Box>}
     </Box>
   )
 }

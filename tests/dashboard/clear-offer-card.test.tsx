@@ -677,3 +677,26 @@ test('clear offer card: the key hook answers without awaiting', async ($, on) =>
   k.seen.releasePrompt()
   expect(await landed(k)).toEqual({ on: [], filled: ['/clear'] })
 })
+
+test("clear offer card: the app's card has native buttons, the recommended one primary, and no terminal rows", async ($, on) => {
+  const k = kit(on)
+  await $.session.start(START)
+  await startTurn($)
+  await endTurn($, { answer: answerWith(24, 'app-b') })
+  await later()
+  if (!CLEAR_APP_CARD) return
+  const ui = await $.ui.mount(bandAt(120, 'desktop'))
+  const buttons = (await ui.findAll({ type: 'Button' })).filter(b => b.key?.startsWith('clear-offer:')) as { key?: string; props?: { variant?: string; plain?: boolean } }[]
+  const boxes = await ui.findAll({ type: 'Box' })
+  await ui.unmount()
+  expect(buttons.map(b => [b.key?.replace(/^clear-offer:\d+:/, ''), b.props?.variant, b.props?.plain])).toEqual([
+    ['clear', 'primary', undefined],
+    ['continue', 'secondary', undefined],
+  ])
+  // A bordered card, not the terminal's plain rows: no block-character bar.
+  expect(boxes.some(b => (b.key ?? '').startsWith('clear-offer-card:'))).toBe(true)
+  const text = boxes.map(b => b.text).join('\n')
+  expect(text).toContain('Fresh context')
+  expect(text).toContain('Keep going')
+  expect(text).not.toMatch(/[█░┃]/)
+})

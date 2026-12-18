@@ -173,12 +173,18 @@ run starts a new task; for a MEDIUM or HIGH task, or with `--from-ticket`, it's 
   for a task `--list` shows), with `quorum-active-task --set <slug>`: the end gate takes it up again. Ask each of
   these with AskUserQuestion where it's offered, worded as `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md`
   says.
-- Tell the user, in one line, what will happen: the stages ahead (on the fast path: spec, build, review, end gate),
-  where it will stop to ask, and that `--until` stops it earlier. When the run carries a carried run's settings (after
-  a clear or an offer), the line also names each one it carried over (for example
-  `carried over: --until review, --yes, task x, 3 stages`). Unless the run has `--yes` (typed or carried) or
-  `<clear_gate>` is `0`, the line also says the run may offer a `/clear` after research, between review rounds and
-  before the PR draft.
+- **The opening line.** Before you follow the first stage, and before any question it asks, send this line as a
+  message of its own. Every run sends it, a continued run and a run after a clear included: it is how the user
+  learns where the run will stop, so never skip it or fold it into a question. Its shape, one line, each part after
+  the first only when it applies:
+
+  `▸ Run <slug or "new task">: <the stages ahead> · stops to ask at <where> · --until <stage> stops it after <stage> · may offer a /clear after research, between review rounds and before the PR draft · carried over: <settings>`
+
+  - **The stages ahead** start at the task's status (on the fast path: spec, build, review, end gate). **Where it
+    stops to ask** names the gates ahead: the spec's questions, plan approval, the end gate.
+  - **The `/clear` part** is there unless the run has `--yes` (typed or carried) or `<clear_gate>` is `0`.
+  - **Carried over** is there when the run carries the settings of a run that a clear or a `/clear` offer paused; it
+    names each one, for example `carried over: --until review, --yes, task x, 3 stages`.
 
 ## 2. The loop
 

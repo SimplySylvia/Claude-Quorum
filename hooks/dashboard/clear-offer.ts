@@ -178,3 +178,47 @@ export function offerRows(
   if (o.isWarned) for (const [i, line] of wrap(OFFER_TEXT.warn, columns, columns).entries()) foot.push(row(`warn-${i}`, part(line, { color: 'warning' })))
   return { head, clear, cont, foot }
 }
+
+// ---- The app's card
+
+// What the app's card shows, after prototypes/05-clear-offer.html's "As a card": a header, the context bar against
+// the gate, the saved files, and the two choices side by side, each with its words and its button. The terminal's
+// forms keep offerRows; the app draws this with its own Boxes and native Buttons (decision 06: the app card's look
+// is this task's own).
+export type AppChoice = { key: 'clear' | 'cont'; head: string; isRec: boolean; how: string; button: string; cmd: string }
+export type AppOffer = {
+  eyebrow: string
+  title: string
+  count: number
+  gate: number | null
+  bar: { cells: number; filled: number; mark: number | null }
+  saved: readonly string[]
+  folder: string
+  choices: AppChoice[]
+  hint: string
+  warn: string | null
+}
+
+export const APP_BAR_CELLS = 24
+
+export function appOffer(v: OfferView, o: { isLive: boolean; isWarned: boolean }): AppOffer {
+  const { filled, mark } = contextBar(v.count, v.gate, APP_BAR_CELLS)
+  const choices: AppChoice[] = o.isLive
+    ? [
+        { key: 'clear', head: 'Fresh context', isRec: true, how: `/clear, then ${v.resume}. The run picks up where it stopped.`, button: 'Clear now', cmd: '/clear' },
+        { key: 'cont', head: 'Keep going', isRec: false, how: `${v.resume} in this session. The next boundary offers again.`, button: 'Continue as is', cmd: v.resume },
+      ]
+    : []
+  return {
+    eyebrow: v.slug,
+    title: OFFER_TEXT.title,
+    count: v.count,
+    gate: v.gate,
+    bar: { cells: APP_BAR_CELLS, filled, mark },
+    saved: v.saved,
+    folder: `.tasks/${v.slug}/`,
+    choices,
+    hint: o.isLive ? hintOf('app', false) : '',
+    warn: o.isWarned ? OFFER_TEXT.warn : null,
+  }
+}
