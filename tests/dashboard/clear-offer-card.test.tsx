@@ -286,6 +286,7 @@ test('clear offer card: only the live offer acts', async ($, on) => {
   expect((await placedCard($, ids[0] ?? 0)).rows).toEqual({})
   expect((await placedCard($, ids[4] ?? 0)).rows).toEqual({})
   expect((await placedCard($, ids[5] ?? 0)).text).toContain('205 requests')
+  await staleChoices($, k)
 })
 
 test('clear offer card: nothing after a clear', async ($, on) => {
@@ -299,6 +300,11 @@ test('clear offer card: nothing after a clear', async ($, on) => {
   await later()
   k.seen.draft = ''
   expect(isLiveCard(await card($, k))).toBe(false)
+  expect(k.seen.filled).toEqual([])
+  // The next turn, with no offer in its answer, fills nothing either: the resume command waits for a press.
+  await startTurn($)
+  await endTurn($, { answer: 'Done. Nothing to offer.' })
+  await later()
   expect(k.seen.filled).toEqual([])
 })
 
@@ -332,4 +338,157 @@ test('clear offer card: failures draw less, never throw', async ($, on) => {
       expect((await d).text).toContain(`${n} requests`)
     }
   }
+  await promptFailures($, k)
 })
+
+// ---- The two choices (step 5): each puts its command in the prompt, never sends it
+
+const SPEC = '/quorum:spec-and-eval csv-export'
+const WARN = 'Empty the prompt first, then press Clear now again'
+// The offer's answer ending, with its own resume command.
+const answerResume = (n: number, slug: string, resume: string) => `Reviewed the change.\n\n${offer(n, slug, resume)}`
+// A live card on show: the handle to press on, the id its keys name, and the card's drawn text.
+async function mountCard($: Engine, k: Kit, columns = 120) {
+  const placed = CLEAR_PLACED_ROW ? k.placed.at(-1) : undefined
+  return $.ui.mount(placed !== undefined ? placedAt(placed, columns) : bandAt(columns))
+}
+async function showOffer($: Engine, n: number, slug: string, resume = '/quorum:run') {
+  await startTurn($)
+  await endTurn($, { answer: answerResume(n, slug, resume) })
+  await later()
+}
+const choiceKeys = async (ui: { findAll: (q: { type: 'Button' }) => Promise<{ key: string | undefined }[]> }) =>
+  (await ui.findAll({ type: 'Button' })).map(b => b.key).filter((key): key is string => key?.startsWith('clear-offer:') === true)
+// The choice keys the card now live draws, read and unmounted.
+async function keysNow($: Engine, k: Kit) {
+  const ui = await mountCard($, k)
+  const keys = await choiceKeys(ui)
+  await ui.unmount()
+  return keys
+}
+// Press a choice of the card now live, then read the card again.
+async function press($: Engine, k: Kit, which: 'clear' | 'continue') {
+  const ui = await mountCard($, k)
+  const key = (await choiceKeys(ui)).find(x => x.endsWith(`:${which}`))
+  expect(key).toBeDefined()
+  await ui.press({ key: key ?? '' })
+  await later()
+  await ui.unmount()
+  return card($, k)
+}
+
+test('clear offer card: buttons name their command', async ($, on) => {
+  const k = kit(on)
+  await $.session.start(START)
+  await showOffer($, 131, 'csv-export', SPEC)
+  const ui = await mountCard($, k)
+  const keys = await choiceKeys(ui)
+  const labels = (await ui.findAll({ type: 'Button' })).filter(b => b.key?.startsWith('clear-offer:')).map(b => (b as { props?: { label?: string } }).props?.label)
+  await ui.unmount()
+  const drawn = await card($, k)
+  expect(keys).toEqual([`clear-offer:${drawn.id}:clear`, `clear-offer:${drawn.id}:continue`])
+  expect(labels).toEqual(['Clear now: puts /clear in the prompt', `Continue as is: puts ${SPEC} in the prompt`])
+  expect(drawn.rows['clear'] ?? '').toContain('recommended')
+})
+
+test('clear offer card: Clear now fills /clear only over an empty prompt', async ($, on) => {
+  const k = kit(on)
+  await $.session.start(START)
+  await showOffer($, 141, 'clear-fill')
+  for (const draft of ['', '  ']) {
+    k.seen.filled.length = 0
+    k.seen.draft = draft
+    const d = await press($, k, 'clear')
+    expect({ draft, filled: k.seen.filled }).toEqual({ draft, filled: ['/clear'] })
+    expect(d.text).not.toContain(WARN)
+  }
+  k.seen.filled.length = 0
+  k.seen.draft = '/clear'
+  expect((await press($, k, 'clear')).text).not.toContain(WARN)
+  expect(k.seen.filled).toEqual([])
+  for (const draft of ['fix the CSV', 'ÉCHEC 🚫']) {
+    k.seen.draft = draft
+    const d = await press($, k, 'clear')
+    expect({ draft, filled: k.seen.filled }).toEqual({ draft, filled: [] })
+    expect(k.seen.draft).toBe(draft)
+    expect(d.text).toContain(WARN)
+  }
+  // Continue as is takes the warning away.
+  expect((await press($, k, 'continue')).text).not.toContain(WARN)
+  // So does a turn start: a later offer's card has none.
+  await press($, k, 'clear')
+  await startTurn($)
+  await endTurn($, { answer: answerWith(142, 'clear-fill-b') })
+  await later()
+  expect((await card($, k)).text).not.toContain(WARN)
+})
+
+test('clear offer card: Continue as is fills the resume command and keeps the draft', async ($, on) => {
+  const k = kit(on)
+  await $.session.start(START)
+  await showOffer($, 151, 'cont-fill')
+  for (const [draft, filled] of [['', '/quorum:run '], ['--models', '/quorum:run --models'], ['ÉCHEC 🚫', '/quorum:run ÉCHEC 🚫']] as const) {
+    k.seen.filled.length = 0
+    k.seen.draft = draft
+    await press($, k, 'continue')
+    expect({ draft, filled: k.seen.filled }).toEqual({ draft, filled: [filled] })
+  }
+  k.seen.filled.length = 0
+  k.seen.draft = '/quorum:run '
+  await press($, k, 'continue')
+  expect(k.seen.filled).toEqual(['/quorum:run'])
+})
+
+// Row 9, the choices: a card that is not live has none, and a press that outlives its card fills nothing.
+async function staleChoices($: Engine, k: Kit) {
+  await showOffer($, 161, 'stale-a')
+  const first = (await card($, k)).id ?? 0
+  await startTurn($)
+  const old = await placedCard($, first)
+  expect(await old.rows['clear']).toBeUndefined()
+  const ui = await $.ui.mount(placedAt(`clear-offer-${first}`, 120))
+  expect(await choiceKeys(ui)).toEqual([])
+  await ui.unmount()
+  if (!CLEAR_PLACED_ROW) expect(await keysNow($, k)).toEqual([])
+  await showOffer($, 162, 'stale-b')
+  const second = (await card($, k)).id ?? 0
+  expect(second).not.toBe(first)
+  expect(await keysNow($, k)).toEqual([`clear-offer:${second}:clear`, `clear-offer:${second}:continue`])
+  k.seen.draft = ''
+  await press($, k, 'clear')
+  expect(k.seen.filled).toEqual(['/clear'])
+
+  // A press whose draft read is still pending when the next turn starts fills nothing.
+  k.seen.filled.length = 0
+  k.seen.promptHeld = true
+  const ui2 = await mountCard($, k)
+  const key = (await choiceKeys(ui2)).find(x => x.endsWith(':clear')) ?? ''
+  const pressed = ui2.press({ key })
+  await later()
+  await startTurn($)
+  k.seen.releasePrompt()
+  await pressed
+  await later()
+  expect(k.seen.filled).toEqual([])
+  await ui2.unmount()
+}
+
+// Row 15, the choices: a prompt that fails or refuses does not break a press.
+async function promptFailures($: Engine, k: Kit) {
+  await showOffer($, 171, 'prompt-fails')
+  k.seen.draftFails = true
+  const warned = await press($, k, 'clear')
+  expect(k.seen.filled).toEqual([])
+  expect(warned.text).toContain(WARN)
+  await press($, k, 'continue')
+  expect(k.seen.filled).toEqual(['/quorum:run '])
+  k.seen.draftFails = false
+  k.seen.draft = ''
+  for (const answer of ['dialog', 'throw'] as const) {
+    k.seen.filled.length = 0
+    k.seen.fillAnswer = answer
+    for (const which of ['clear', 'continue'] as const) {
+      const d = await press($, k, which)
+      expect({ answer, which, filled: k.seen.filled, isWarned: d.text.includes(WARN) }).toEqual({ answer, which, filled: [], isWarned: false })
+    }
+  }}

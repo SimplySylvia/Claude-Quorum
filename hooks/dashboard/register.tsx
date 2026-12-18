@@ -36,7 +36,7 @@ import { coverageOf, criteriaRows, fileHref, fileMark, fitFrame, FRAME_LABEL_WID
 import { parsePlanNotes, setPlanNote } from './plan-md.js'
 import { mask } from './mask'
 import { clearedParts, clearedPath, clearedRoom, parseCleared } from './cleared'
-import { SAVED_FILES, gateOf, offerRows, parseClearOffer } from './clear-offer'
+import { SAVED_FILES, choiceLabels, gateOf, offerRows, parseClearOffer } from './clear-offer'
 import type { OfferForm, OfferView } from './clear-offer'
 import { COMMAND_SKILLS, normalizeSkill, requestArgs, toolWords, typedCommand } from './skill'
 import { badgeFor, isApproveWait, nextOf } from './badge'
@@ -126,6 +126,8 @@ type OfferCard = OfferView & { id: number; isPlaced: boolean }
 const OFFERS_KEPT = 20
 const offers = new Map<number, OfferCard>()
 let liveOffer: number | null = null
+// The card whose Clear now was pressed over a draft: it shows the warning until the next press or retirement.
+let warnedOffer: number | null = null
 let offerEpoch = 0
 // The newest card's id: a card's id is the clock's, or one more than this when the clock has not moved on, so an id
 // is never used twice, not even by a reload's card beside an older row.
@@ -1655,6 +1657,7 @@ type RenderOf<C extends RenderComponent> = RenderInput<C>
 
 function retireOffer() {
   liveOffer = null
+  warnedOffer = null
   offerEpoch++
 }
 
@@ -1690,24 +1693,65 @@ async function showOffer($: EngineInterface, text: string): Promise<void> {
   }
 }
 
-// The card's rows as one column of Boxes, each keyed `clear-offer:<id>:<row>`; null on a surface that draws none.
+// The card as one column: its rows, each a Box keyed `clear-offer:<id>:<row>`, with the two choices' rows each inside a
+// Button keyed `clear-offer:<id>:clear` and `:continue`, the card's only Buttons; null on a surface that draws none.
 // Only the live card draws its choices; an older one keeps the lines that say what the offer was.
 function offerCard($: EngineInterface, e: RenderOf<'AbovePrompt' | 'Placed'>, card: OfferCard, columns: number) {
   const form = formOf(e.surface)
   if (form === null) return null
-  const { Box, Text } = $.ui.resolve(e)
-  const rows = offerRows(card, form, columns, { isLive: card.id === liveOffer, isWarned: false, isPlaced: card.isPlaced })
+  const { Box, Button, Text } = $.ui.resolve(e)
+  const rows = offerRows(card, form, columns, { isLive: card.id === liveOffer, isWarned: warnedOffer === card.id, isPlaced: card.isPlaced })
+  const draw = (list: typeof rows.head) => list.map(row => (
+    <Box key={`clear-offer:${card.id}:${row.key}`}>
+      <Text>
+        {row.parts.map((p, i) => <Text key={`part-${i}`} color={p.color} dimColor={p.isDim} bold={p.isBold}>{p.text}</Text>)}
+      </Text>
+    </Box>
+  ))
+  const labels = choiceLabels(card.resume)
   return (
     <Box flexDirection="column">
-      {[...rows.head, ...rows.clear, ...rows.cont, ...rows.foot].map(row => (
-        <Box key={`clear-offer:${card.id}:${row.key}`}>
-          <Text>
-            {row.parts.map((p, i) => <Text key={`part-${i}`} color={p.color} dimColor={p.isDim} bold={p.isBold}>{p.text}</Text>)}
-          </Text>
-        </Box>
-      ))}
+      {draw(rows.head)}
+      {rows.clear.length > 0 ? (
+        <Button key={`clear-offer:${card.id}:clear`} plain label={labels.clear} onPress={() => void pressClear($, card.id)}>
+          <Box flexDirection="column">{draw(rows.clear)}</Box>
+        </Button>
+      ) : null}
+      {rows.cont.length > 0 ? (
+        <Button key={`clear-offer:${card.id}:continue`} plain label={labels.cont} onPress={() => void pressContinue($, card.id)}>
+          <Box flexDirection="column">{draw(rows.cont)}</Box>
+        </Button>
+      ) : null}
+      {draw(rows.foot)}
     </Box>
   )
+}
+
+// Clear now: /clear alone, only over an empty draft, never sent; for the live card only. A draft it cannot read, or any
+// other text, keeps the draft and shows the warning; a fill that fails or is refused shows nothing.
+async function pressClear($: EngineInterface, id: number): Promise<void> {
+  if (id !== liveOffer) return
+  warnedOffer = null
+  redraw($)
+  const draft = await $.prompt.read().catch(() => null)
+  // A turn may have started while the read waited.
+  if (id !== liveOffer) return
+  if (draft !== null && draft.text === '/clear') return
+  if (draft !== null && draft.text.trim() === '') {
+    await $.prompt.fill({ text: '/clear', cursor: 6 }).catch(() => undefined)
+    return
+  }
+  warnedOffer = id
+  redraw($)
+}
+
+// Continue as is: the resume command through fillPrompt, the draft kept as its arguments; for the live card only.
+async function pressContinue($: EngineInterface, id: number): Promise<void> {
+  if (id !== liveOffer) return
+  const card = offers.get(id)
+  warnedOffer = null
+  redraw($)
+  if (card) await fillPrompt($, card.resume)
 }
 
 // The live card under the band's row, or null: none while a survey owns the band or when the offer's row is placed
