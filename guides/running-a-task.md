@@ -113,6 +113,8 @@ The offer is three plain lines, with no question:
   flags, `--models`, the task and the stage count.
 - A run typed with new flags starts its settings afresh.
 
+With the dashboard, the offer also shows as a card with **Clear now** and **Continue as is**. See [The /clear offer card](dashboard-reference.md#the-clear-offer-card).
+
 ## Steering a run with a note
 
 You can steer `/quorum:run` while it works, without stopping it: type a message, and the run saves it as a note.
@@ -302,8 +304,8 @@ what Quorum leaves to you or to other tools.
   holds it, `quorum-branch start` refuses (exit 5). The refusal names the task (or the `/quorum:review --fix`) that
   holds the tree, and changes nothing. The two ways on are `--worktree` and `--switch-anyway`; what each does and
   risks is in [the busy-tree bullet above](#busy-tree).
-- **The overlap report.** It lists the files another unmerged task changed too. It prints at three stages, and only
-  warns: it never blocks, and nothing is asked. See [the overlap report](reference.md#overlap-report).
+- **The overlap report.** It lists the files another unmerged task changed too. It shows as one card at three stages (with no
+  shared file, one line says so), and only warns: it never blocks, and nothing is asked. See [the overlap report](reference.md#overlap-report).
   - At plan approval it compares the files the plan's steps name, and lists the shared files only. There is no
     branch to merge yet, so it can't say whether they conflict.
   - At the end of the build and at the PR draft it compares the branch's changed files and tries each merge, so it

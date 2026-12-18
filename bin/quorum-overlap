@@ -9,17 +9,18 @@
 #
 #   quorum-overlap branch                  the active task (the one quorum-active-task prints)
 #   quorum-overlap --task SLUG branch      another task, by its slug
+#   quorum-overlap --task SLUG branch --card   the same, as one Markdown card
 #   quorum-overlap conflict main HEAD      would merging these two commits conflict? (prints the paths, if so)
 #
 # A shared file is "in conflict" when the merge conflicts in that path, or when one side removed or renamed it and
 # the other changed it.
 #
 # All the modes:
-#   quorum-overlap [--task SLUG] plan      compare the files the task's plan names with the other tasks' branches
-#   quorum-overlap [--task SLUG] branch    compare the task's branch with the other tasks' branches, and try each merge
-#   quorum-overlap conflict REF REF        try the merge of two commits, in the current directory's repo
-#   quorum-overlap --task SLUG base REF    compare the task's branch with REF, the commit the default branch is at
-#   quorum-overlap --help | -h             print this text
+#   quorum-overlap [--task SLUG] plan [--card]      compare the files the task's plan names with the other tasks' branches
+#   quorum-overlap [--task SLUG] branch [--card]    compare the task's branch with the other tasks' branches, and try each merge
+#   quorum-overlap conflict REF REF                 try the merge of two commits, in the current directory's repo
+#   quorum-overlap --task SLUG base REF             compare the task's branch with REF, the commit the default branch is at
+#   quorum-overlap --help | -h                      print this text
 #
 # --help or -h anywhere before `conflict` or `base`, other than as --task's SLUG, prints this text to stdout with
 # exit 0, whatever the other words are, and needs no git repo. A usage error is one stderr line,
@@ -68,11 +69,29 @@
 #   overlap: <slug> (<branch>) changes files this branch changes: <N> shared, conflict check skipped (git <version> is older than 2.38)
 #   overlap: the files are listed in .tasks/<slug>/overlap.tsv
 #
-# With no shared file stdout is empty. conflict prints the paths the merge conflicts in, one per line, unquoted, and
+# Without --card, with no shared file stdout is empty. conflict prints the paths the merge conflicts in, one per line, unquoted, and
 # nothing else. Everything else goes to stderr, where every line starts `quorum-overlap:`, and each failure or skip
 # is one line. A path with a tab or a newline in its name is never a row and is never printed: such paths get one
 # stderr line, and in conflict mode such a path still counts as a conflict. Another task whose files cannot be
 # listed, or whose merge git cannot try, is skipped with one stderr line that names it.
+#
+# --card, in plan and branch, replaces those stdout lines with one Markdown card, drawn from the overlap.tsv this call
+# wrote. It may stand before or after plan or branch, once (`--card --task x branch`, `branch --card`), and never
+# before conflict or base, where it is a usage error (after them it is a ref, as every word is). Only stdout
+# changes: the comparison, overlap.tsv, stderr and the exit code are the same. An example, for task mine:
+#
+#   **Overlap · mine**
+#   - **other** (`feat/other`): 2 shared, 1 would conflict
+#     - `g.txt` — would conflict
+#     - `f.txt`
+#
+#   Compares other tasks' branches only, not uncommitted work in another session. Full list: `.tasks/mine/overlap.tsv`
+#
+# At most 10 paths are listed per task, the ones in conflict first, then the rest, each in the file's order; past 10,
+# one more item reads `… and <K> more in` the overlap.tsv path. In plan mode an item reads `<N> shared; conflicts
+# are checked when the build ends`; on a git older than 2.38, `<N> shared, conflict not checked (git older than
+# 2.38)`. With no shared file the card is one line: `**Overlap · mine:** no file is shared with another task's
+# branch (only branches are compared, not uncommitted work in another session).` No merge order is given.
 #
 # These results, which would otherwise print nothing or leave only an exit code to read, say what happened on stderr:
 # - plan and branch, when overlap.tsv has the header alone, end stderr with one of: `no other task has a branch, so
@@ -89,7 +108,9 @@
 # plan and branch warn and never block: they exit 0 whatever they find and whatever fails. base is the one mode
 # whose result can stop a stage (the PR draft's, on a conflict). When plan and branch cannot report (no git repo, no
 # task, no readable default branch, no files.tsv, no branch yet, an unwritable folder), they print one stderr line,
-# leave any earlier overlap.tsv as it was, and exit 0. They change no task's state.
+# leave any earlier overlap.tsv as it was, and exit 0. They change no task's state. With --card, nothing prints on
+# stdout then, and none either when the card cannot be built after overlap.tsv was written (one stderr line, the new
+# file stays).
 # Exit codes: plan and branch 0, and 2 only for a usage error or an invalid slug. conflict: 0 the merge is clean
 # (nothing printed); 1 it conflicts (the paths, and stderr ends with the line that counts them); 2 a usage error, a
 # ref that does not name a commit, no readable default branch, or git failed; 3 the conflict check was skipped,
@@ -116,7 +137,7 @@ set -euo pipefail
 # - Bash 3.2 compatible.
 export LC_ALL=C
 
-task="" cmd="" tmp=""
+task="" cmd="" tmp="" card=0
 
 # The script leaves by one of these, each of which sets `answered` first. The EXIT trap turns any other exit of
 # this shell into one stderr line, and exit 0 in plan and branch (the report never stops a stage) or exit 2 in
@@ -326,6 +347,57 @@ print_help() {
   awk 'NR == 1 { next } /^set -euo pipefail$/ { exit } $0 == "#" { print ""; next } { sub(/^# /, ""); print }' "$0"
 }
 
+# draw_card FILE: the card for the overlap.tsv FILE, on stdout, or the one line when FILE has the header alone. It
+# reads the file this call wrote (FILE's mode is $cmd, its task $task). The caller holds the whole output before it
+# prints any, so a failure here prints nothing.
+DOT=$(printf '\302\267') DASH=$(printf '\342\200\224') ELL=$(printf '\342\200\246')
+draw_card() {
+  awk -F '\t' -v mode="$cmd" -v slug="$task" -v dot="$DOT" -v dash="$DASH" -v ell="$ELL" \
+    -v none="no file is shared with another task's branch (only branches are compared, not uncommitted work in another session)." \
+    -v last="Compares other tasks' branches only, not uncommitted work in another session. Full list: " '
+    # span(p): p as one Markdown code span: a fence one backtick longer than the longest run in p, and a space inside
+    # the fence when p starts or ends with a backtick.
+    function span(p,   i, run, max, fence, pad) {
+      run = 0; max = 0
+      for (i = 1; i <= length(p); i++) {
+        if (substr(p, i, 1) == "`") { run++; if (run > max) max = run } else run = 0
+      }
+      fence = ""
+      for (i = 0; i <= max; i++) fence = fence "`"
+      pad = ""
+      if (substr(p, 1, 1) == "`") pad = " "
+      if (substr(p, length(p), 1) == "`") pad = " "
+      return fence pad p pad fence
+    }
+    function flush(   i, listed, total, tail) {
+      if (cur == "") return
+      total = nc + no
+      if (mode == "plan") tail = total " shared; conflicts are checked when the build ends"
+      else if (unchecked) tail = total " shared, conflict not checked (git older than 2.38)"
+      else tail = total " shared, " nc " would conflict"
+      print "- **" cur "** (" span(br) "): " tail
+      listed = 0
+      for (i = 1; i <= nc && listed < 10; i++) { print "  - " span(cp[i]) " " dash " would conflict"; listed++ }
+      for (i = 1; i <= no && listed < 10; i++) { print "  - " span(op[i]); listed++ }
+      if (total > listed) print "  - " ell " and " (total - listed) " more in " span(".tasks/" slug "/overlap.tsv")
+    }
+    NR == 1 { next }
+    !rows { print "**Overlap " dot " " slug "**" }
+    $1 != cur { flush(); cur = $1; br = $2; nc = 0; no = 0; unchecked = 0 }
+    {
+      if ($4 == "conflict") cp[++nc] = $3; else op[++no] = $3
+      if ($4 == "unchecked") unchecked = 1
+      rows = 1
+    }
+    END {
+      if (!rows) { print "**Overlap " dot " " slug ":** " none; exit }
+      flush()
+      print ""
+      print last span(".tasks/" slug "/overlap.tsv")
+    }
+  ' "$1"
+}
+
 # Help first, before any git call, so it works anywhere: --help or -h before `conflict` or `base`, other than as
 # the word after --task, wins over every other word.
 after_task=0
@@ -341,17 +413,25 @@ done
 # The words, left to right; the first rule broken is the one reported. Once `conflict` or `base` is seen, the words
 # after it are refs: none is matched against a subcommand or an option.
 one="give one of plan, branch, conflict or base"
+only="--card goes only with plan or branch"
 while [ $# -gt 0 ]; do
   case "$1" in
     --task)
       case "${2-}" in ''|-*) usage_error "--task needs a SLUG" ;; esac
       task=$2; shift 2 ;;
+    --card)
+      if [ "$card" = 1 ]; then usage_error "--card given twice"; fi
+      card=1; shift ;;
     plan|branch) if [ -n "$cmd" ]; then usage_error "$one"; fi; cmd=$1; shift ;;
     conflict)
       if [ -n "$cmd" ]; then usage_error "$one"; fi
+      if [ "$card" = 1 ]; then usage_error "$only"; fi
       if [ -n "$task" ]; then usage_error "conflict takes no --task"; fi
       cmd=conflict; shift; break ;;
-    base) if [ -n "$cmd" ]; then usage_error "$one"; fi; cmd=base; shift; break ;;
+    base)
+      if [ -n "$cmd" ]; then usage_error "$one"; fi
+      if [ "$card" = 1 ]; then usage_error "$only"; fi
+      cmd=base; shift; break ;;
     *) usage_error "unknown argument: $1" ;;
   esac
 done
@@ -577,6 +657,12 @@ tmp=""
 
 # The lines, from the file as written: one per other task, in the file's order, then the line that names the file.
 # (An `unchecked` row means the merge was asked for, so the git version is known.)
+if [ "$card" = 1 ]; then
+  # Built in full first: a failure here prints nothing on stdout, and the new overlap.tsv stays.
+  drawn=$(draw_card "$DIR/overlap.tsv") \
+    || skip "can't read .tasks/$task/overlap.tsv back to draw the card; the file is written"
+  printf '%s\n' "$drawn"
+else
 awk -F '\t' -v mode="$cmd" -v slug="$task" -v version="$GIT_VERSION" '
   function line() {
     if (cur == "") return
@@ -591,6 +677,7 @@ awk -F '\t' -v mode="$cmd" -v slug="$task" -v version="$GIT_VERSION" '
   { n++; if ($4 == "conflict") m++; if ($4 == "unchecked") unchecked = 1 }
   END { line(); if (printed) print "overlap: the files are listed in .tasks/" slug "/overlap.tsv" }
 ' "$DIR/overlap.tsv"
+fi
 if [ "$bad" -gt 0 ]; then note "skipped $bad path(s) with a tab or newline in the name"; fi
 # With the header alone, the last stderr line says why.
 if [ -z "$out_rows" ]; then

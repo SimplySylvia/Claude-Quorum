@@ -166,7 +166,7 @@ git ls-files --eol | awk '$2 == "w/crlf"' | wc -l   # 0 when every file is LF
 The dashboard (`hooks/dashboard/`) is a hooks module: TypeScript that runs inside Claude Code, with no Node or DOM.
 `task.ts` holds the pure parsing and stage logic, `tree.ts` the file tree's pure model and layout, `map.ts` the
 map's pure parsing, phase and ticket logic, and `run.ts` the pure model of a `/quorum:run` (its marker, next stop,
-state, the band's words, and the texts of its announcements and toasts), `mask.ts` the secret mask everything the
+state, the band's words, and the texts of its announcements and toasts), `cleared.ts` the cleared record's parser and the divider's parts, `mask.ts` the secret mask everything the
 dashboard stores or draws from a tool call, command or agent passes through, `skill.ts` the command skills list and
 the typed command, `badge.ts` the badge's words, colour and Next, with Next's per-source allowlist, `agents.ts` the
 Agents tab's pure model (the report path rule, the lens, a call's masked words, a reviewer's reads and the seconds
@@ -174,7 +174,7 @@ format), `tabs.ts` the four pane ids, their titles, which tabs are due, open una
 a missing one goes before, and `plan-view.ts`
 re-exports the Plan tab's model under its old names and adds `fileHref`, the `file://` link to plan.html, and the
 approval frame drawn above the plan approval question: its rows (`frameRows`, `frameText`) and their cut to the
-terminal's 12 rows at 40 columns, less any rows reserved above it (`frameLines`, `fitFrame`); `register.tsx` hooks
+terminal's 12 rows at 40 columns, less any rows reserved above it (`frameLines`, `fitFrame`), `clear-offer.ts` the /clear offer's parser, the card's texts and its row layout; `register.tsx` hooks
 the events and draws. `plan-md.js` holds the readers of a
 task's files and the Plan tab's model: the plan.md parser
 (`parsePlan`, `parsePlanSteps`), `parseFileList`, `keptFindings`, `findingsInSpan` and `stripControls`,

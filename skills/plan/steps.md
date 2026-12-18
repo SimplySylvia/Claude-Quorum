@@ -190,9 +190,10 @@ Changes section. Every planner revision rewrites `plan.md` and is checked as the
 ## 6. Approval
 
 First run `quorum-files record`, and show the line it printed to stderr with the plan, if it printed one. Then run
-`quorum-overlap plan`, and show the lines it printed to stdout with the plan (the overlap report's stderr lines are
-not shown). The report only warns: the stage goes on whatever it prints, and nothing is asked. With no line printed,
-say nothing about overlap. With `--yes` the lines are still shown, before the approval is recorded.
+`quorum-overlap plan --card`, and show what it printed to stdout with the plan, as printed, with no rewording (the
+overlap report's stderr lines are not shown). The report only warns: the stage goes on whatever it prints, and
+nothing is asked. With nothing printed, say nothing about overlap. With `--yes` what it printed is still shown,
+before the approval is recorded.
 
 **Show.** Show the user the plan's `## At a glance` Decide lines, one line per step
 (`N. <title> — depends on <Depends on>`), `## Checks changes`, and the non-blocking findings, and say the full plan

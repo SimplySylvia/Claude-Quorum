@@ -9,7 +9,8 @@
 # run guard ignores it). This removes the markers of the session that ended, whatever their lines. A session that crashes doesn't run SessionEnd; `quorum-map sessions` and `quorum-run sessions` list what's
 # left, and /quorum:map with no arguments shows its own. It also removes the session's active-task pointer,
 # .tasks/.active-sessions/<session id>, and the one for CLAUDE_CODE_SESSION_ID when that is a valid, different id
-# (after --resume or --continue it may hold the startup id). Anything else, or any failure, exits 0 without a word.
+# (after --resume or --continue it may hold the startup id). On every reason but `clear` and `other` it also removes the
+# session's cleared record, .tasks/.cleared-sessions/<session id>. Anything else, or any failure, exits 0 without a word.
 #
 # Last, after all of that, it records what the session itself spent, in .tasks/.usage/<session id>.tsv: one row in
 # the layout save-usage.sh writes, with `(session)` where an agent row names its agent. These are the orchestrating
@@ -50,6 +51,7 @@ MAIN=$("$BIN/quorum-active-task" --main 2>/dev/null) || exit 0
 if [ -f "$MAIN/.tasks/.map-sessions/$session" ]; then "$BIN/quorum-map" leave "$session" >/dev/null 2>&1 || true; fi
 if [ -f "$MAIN/.tasks/.run-sessions/$session" ]; then "$BIN/quorum-run" leave "$session" >/dev/null 2>&1 || true; fi
 rm -f "$MAIN/.tasks/.active-sessions/$session"
+rm -f "$MAIN/.tasks/.cleared-sessions/$session"
 env_id=${CLAUDE_CODE_SESSION_ID:-}
 if [ -n "$env_id" ] && [ "$env_id" != "$session" ] \
   && printf '%s' "$env_id" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9_-]*$'; then
