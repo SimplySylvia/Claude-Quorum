@@ -1000,7 +1000,7 @@ These are in `bin/`, on the Bash PATH while the plugin is enabled. From a termin
 | `quorum-reviews` | Tidies up unfinished `/quorum:review` runs |
 | [`quorum-run`](#quorum-run-marker) | Marks a `/quorum:run` session, for the run guard, and saves the run's settings |
 | `quorum-secrets` | Finds secrets before they're read or committed |
-| `quorum-session` | Summarizes session logs, for `/quorum:retro`. `requests` counts the API requests a session's context holds since its last compaction |
+| `quorum-session` | Summarizes session logs, for `/quorum:retro`. `requests` counts the API requests a session's context holds since its last compaction. `leftovers` lists the files other sessions left behind, and `leftovers --remove <id>` removes one id's ([details](#leftovers)) |
 | `quorum-simplify` | `/quorum:simplify` runs it; by hand, only `undo` or `finish` after a cut-off pass ([guardrail](guardrails.md#simplify-any-branch)) |
 | `quorum-state` | Reads and updates `state.md`; `sweep` [marks merged tasks](#merged-sweep); `index` [lists every task](#state-index) |
 | [`quorum-ticket`](#quorum-ticket) | Reads and saves a ticket's snapshot |
@@ -1012,19 +1012,20 @@ These are in `bin/`, on the Bash PATH while the plugin is enabled. From a termin
 `.tasks/.run-sessions/<session>` in the main working tree. Line 1 is the start time. Then come the run's flags, each
 only when given and in this order: `until <stage>`, `yes`, `research`, `no-research`, `deep-research <level>`
 (`standard` when `--deep-research` has no level) and `models`. Then come any of `slug <slug>`, `stages <n>`,
-`adopted`, `offered` and `carried`, in the order they were written, and `escalated` once the run stopped on an
-escalation. Besides `enter`, `escalated`, `leave` and `sessions`, it has four subcommands:
+`leftovers-asked`, `adopted`, `offered` and `carried`, in the order they were written, and `escalated` once the run
+stopped on an escalation. Besides `enter`, `escalated`, `leave` and `sessions`, it has five subcommands:
 
 | Subcommand | What it does |
 |---|---|
 | `quorum-run slug <session> <slug>` | Writes or replaces the marker's `slug` line, once the run knows its task |
 | `quorum-run stage <session>` | Adds one to the marker's `stages` line, or writes `stages 1`, before each stage the run follows |
 | `quorum-run saved <session>` | Prints the marker's lines but the start time, one per line |
+| `quorum-run asked <session>` | Adds the line `leftovers-asked` unless the marker has it: the run asked whether to remove other sessions' leftover files, so a no holds for the rest of the run. Exits 1 with no marker, 2 for an invalid id. A carrying `enter` keeps the line; a fresh `enter` drops it |
 | `quorum-run offered <session>` | Adds the line `offered` unless the marker has it, and lowers `stages` by one, not below 0, when a `/clear` offer ends the turn |
 
 Each exits 1 with no output and writes nothing when the session has no marker. A clear keeps the marker, and the
 adoption that moves it to the new id appends `adopted`. An `enter` with no flag on a marker with `adopted` or `offered`
-writes a new start time, keeps the saved lines (but `adopted`, `offered`, `carried` and `escalated`) and appends one
+writes a new start time, keeps the saved lines (but `adopted`, `offered`, `carried` and `escalated`; `leftovers-asked` stays) and appends one
 `carried` line, so the run's settings carry over the clear, or the resume command typed after an offer. `/quorum:run` reads them with `saved`: on a `carried` marker it treats them as given,
 and `yes`, `until` and `stages` count only while the run is on the saved slug (`slug` drops them when the saved slug is missing or differs).
 In every other case `enter` writes the marker afresh with only the flags given.
@@ -1048,7 +1049,24 @@ and as context for the model: `Cleared <N> requests · <slug> carried over at <s
 same adoption when the hook hasn't, for a session with an id and no pointer or marker, then prints the slug as plain
 `quorum-active-task` does. After a move it prints the line on stderr, ending ` · found by <command>`
 (`quorum-active-task --adopt` by default). The stages run it with `--by /quorum:<stage>`, and `quorum-run enter` and
-`quorum-map enter` make the same fallback, found by `/quorum:run` and `/quorum:map`. <a id="cleared-record"></a>**The cleared record.** After each adoption that moved a file (the hook's and the fallback's), the adopting code writes `.tasks/.cleared-sessions/<new id>` in the main working tree, as `.<new id>.tmp` and a rename, so a reader never sees half a file. It is plain `key value` lines, a value being everything after the first space: `line` (the line as shown, late note included), `slug` and `stage` (left out when the line names no task), `requests` (left out when the count is unknown), `moved` (`active`, `run`, `map`), `by` (`first-prompt`, `second-prompt` or the fallback's command) and `at` (seconds since the epoch). A control character in a value becomes a space. If the write fails, the files stay moved and the line still prints. The next adoption removes the old id's record, and a session end on any reason but `clear` and `other` removes the session's own. The dashboard's [cleared divider](dashboard-reference.md#the-cleared-divider) reads it. <a id="project-folder"></a>**The
+`quorum-map enter` make the same fallback, found by `/quorum:run` and `/quorum:map`. <a id="leftovers"></a>**Session files left behind.** A crash, a closed app or a resume leaves a session's pointer, run
+marker and map marker in the main tree's `.tasks/`. `quorum-session leftovers` lists those of every session but the
+calling one (`CLAUDE_CODE_SESSION_ID`), one tab-separated line per file, in id byte order:
+`KIND<TAB>ID<TAB>SLUG<TAB>TIME<TAB>HINTS`. KIND is `pointer`, `run`, `stopped run` (a run marker holding `escalated`)
+or `map`; for one id the pointer comes first, then the run marker, then the map marker. SLUG and TIME are `-` when
+unreadable. HINTS is `hints: session file, transcript` or `hints: none`: a `sessions/*.json` under `CLAUDE_CONFIG_DIR`
+(default `~/.claude`) names the id, or a transcript exists for it. They are hints, not proof that a session is alive
+or gone. Before listing, it adopts the calling session's own pre-clear id's files (stderr, ending `· found by
+quorum-session leftovers`), so they aren't listed as another session's. It exits 0 and prints nothing when there are
+none. `quorum-session leftovers --remove <id>` removes that id's three files and prints `removed .tasks/<folder>/<id>`
+for each. It exits 1 when it found none, 3 when a file is still there after the attempt (a stderr line names it; the others are still removed), and 2 for no id, an invalid id, the calling session's own id or another
+argument, before it adopts or removes anything. It never removes anything else. `/quorum:run` and `/quorum:map` list
+the leftovers and ask before removing any, in batches of at most 4; `--yes` only shows them. Once the run has asked
+(`quorum-run asked`), `quorum-active-task --set`'s warning asks nothing more. That warning ends with `; to remove its
+files: quorum-session leftovers --remove <id>` when the other session's id is valid. At `resume` and `startup`,
+`hooks/session-laws.sh` also adds one line to the session's context for each run or map marker held under its own id,
+naming its time, its slug and `quorum-run leave <id>` or `quorum-map leave <id>`. It looks in `CLAUDE_PROJECT_DIR`,
+else the input's `cwd`, else the current directory, and deletes nothing. <a id="cleared-record"></a>**The cleared record.** After each adoption that moved a file (the hook's and the fallback's), the adopting code writes `.tasks/.cleared-sessions/<new id>` in the main working tree, as `.<new id>.tmp` and a rename, so a reader never sees half a file. It is plain `key value` lines, a value being everything after the first space: `line` (the line as shown, late note included), `slug` and `stage` (left out when the line names no task), `requests` (left out when the count is unknown), `moved` (`active`, `run`, `map`), `by` (`first-prompt`, `second-prompt` or the fallback's command) and `at` (seconds since the epoch). A control character in a value becomes a space. If the write fails, the files stay moved and the line still prints. The next adoption removes the old id's record, and a session end on any reason but `clear` and `other` removes the session's own. The dashboard's [cleared divider](dashboard-reference.md#the-cleared-divider) reads it. <a id="project-folder"></a>**The
 project folder.** `quorum-active-task --root` prints the root, the folder whose `.tasks/` Quorum uses. When
 `CLAUDE_PROJECT_DIR` names a directory, that directory is the root, with one exception. When that directory is in no
 git work tree, the current directory's repository has its top folder inside it (compared as physical paths, so

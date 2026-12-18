@@ -368,5 +368,5 @@ what Quorum leaves to you or to other tools.
     overwrites the other's report, and a session can read and act on the other session's plan, votes or proof.
 
   Quorum adds no lock for this. `quorum-active-task --set` warns when another session's pointer already names the
-  task (the pointer may be left over from a session that crashed), and [`TODO.md`](../TODO.md) records it as a
+  task (the pointer may be left over from a session that crashed) and names `quorum-session leftovers --remove <id>`, which the stage asks before running unless the run already asked about leftovers, and [`TODO.md`](../TODO.md) records it as a
   known limit.

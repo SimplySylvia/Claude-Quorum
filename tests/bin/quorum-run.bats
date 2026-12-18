@@ -316,3 +316,37 @@ is_start_time() { [[ "$1" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}\ [0-9]{2}:[0-9]{2}$ ]];
   [ ! -e .tasks/.run-sessions/new-1 ]
   [ ! -e .tasks/.active-sessions/new-1 ]
 }
+
+@test "run asked: appends leftovers-asked once, and saved prints it" {
+  "$BIN/quorum-run" enter s1 --yes
+  run "$BIN/quorum-run" asked s1; [ "$status" -eq 0 ]; [ -z "$output" ]
+  "$BIN/quorum-run" asked s1
+  [ "$(grep -cx leftovers-asked .tasks/.run-sessions/s1)" = 1 ]
+  run "$BIN/quorum-run" saved s1; [ "$status" -eq 0 ]
+  [ "$output" = "$(printf 'yes\nleftovers-asked')" ]
+}
+
+@test "run asked: with no marker exits 1 and creates nothing" {
+  run "$BIN/quorum-run" asked fresh; [ "$status" -eq 1 ]; [ -z "$output" ]
+  [ ! -e .tasks/.run-sessions/fresh ]
+}
+
+@test "run asked: an invalid id exits 2 and writes nothing" {
+  run "$BIN/quorum-run" asked '../x'; [ "$status" -eq 2 ]
+  [ ! -e .tasks/x ]
+  [ -z "$(ls -A .tasks/.run-sessions 2>/dev/null)" ]
+}
+
+@test "run asked: an enter with no flags on an adopted marker keeps the line" {
+  mkdir -p .tasks/.run-sessions
+  printf '2001-01-01 00:00\nslug x\nleftovers-asked\nadopted\n' > .tasks/.run-sessions/s1
+  "$BIN/quorum-run" enter s1
+  [ "$(sed -n '2,$p' .tasks/.run-sessions/s1)" = "$(printf 'slug x\nleftovers-asked\ncarried')" ]
+}
+
+@test "run asked: an enter on a marker without adopted drops the line" {
+  mkdir -p .tasks/.run-sessions
+  printf '2001-01-01 00:00\nslug x\nleftovers-asked\n' > .tasks/.run-sessions/s1
+  "$BIN/quorum-run" enter s1
+  [ "$(wc -l < .tasks/.run-sessions/s1 | tr -d ' ')" = 1 ]
+}

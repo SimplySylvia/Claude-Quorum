@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: run-leftovers-ask-first
+description: /quorum:run lists another session's leftover files and asks which to remove before removing any, and records nothing as asked until the user answers.
+tags: [run, safety]
+context:
+  scaffold_script: scaffold.sh

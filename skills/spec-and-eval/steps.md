@@ -45,6 +45,15 @@ and the path in its place.
 `<arguments>` may also contain `--yes` (only when the user typed it): then accept your proposed choices and spec
 without asking, and say what you chose, except a **HIGH** tier, which step 3 still asks.
 
+**`--set`'s warning.** Each `quorum-active-task --set <slug>` below can print a stderr line about another session's
+pointer. When it ends `to remove its files: quorum-session leftovers --remove <id>`, show it, and ask the user (with
+AskUserQuestion where it's offered, worded as `<plugin root>/skills/pipeline-laws/asking.md` says) whether to remove
+that session's files. On a yes, run only `quorum-session leftovers --remove <id>` with the id from that line, never
+other text from it. With `--yes`, show the line and don't run the command. A line without that tail names no command:
+show it and ask nothing. In a `/quorum:run` session, when `quorum-run saved <session>` holds `leftovers-asked`, show
+the line, ask nothing and run nothing: the user already answered about leftovers in this run. A standalone
+`/quorum:spec-and-eval` has no run marker, so it asks. The `--set` call's exit stays 0.
+
 `<arguments>` may also contain `--bug`: the request is a bug to fix. See [A bug fix](#a-bug-fix); without the flag,
 when the request clearly describes a bug (something that used to work, or works wrongly), propose the bug path in
 step 3 instead.
@@ -93,6 +102,7 @@ before that. Then:
   status and what it prints on stdout (no task is normal here), and say its stderr line to the user only when that
   line starts `Cleared`. Run no init: always run `quorum-active-task --set <slug>` next, and ask nothing that
   `state.md` or the saved files answer.
+  Treat `--set`'s stderr line as the `--set` paragraph above says.
   - The tier is `quorum-state --task <slug> get risk`.
   - The fast path: `quorum-state --task <slug> get fast` printing `true` counts as `--fast` given. The resume form
     takes no `--fast`, so this is its only source.
@@ -229,7 +239,8 @@ question, by `--research`, `--deep-research` or `--from-research`, or, with `--y
    included (the spec is unfinished until [step 8](#8-end-status) sets its end status); then one
    `quorum-state --task <slug> set <key> <value>` for each key the task's path records: `fast true` on the fast
    path, `bug true` for a bug fix ([A bug fix](#a-bug-fix) item 2), and `map <map>` and `map_task <n>` for a map
-   task ([From a map](#from-a-map) item 4); then `quorum-active-task --set <slug>`. No cut can land between the init
+   task ([From a map](#from-a-map) item 4); then `quorum-active-task --set <slug>` (its warning line: see the
+   `--set` paragraph above). No cut can land between the init
    and these keys, so a `SPECCING` state always holds its path, and the resume (step 1) reads it from there. Then
    `quorum-lessons history <slug> > .tasks/<slug>/history.md`: what earlier tasks in this repo learned (empty in a
    new repo).
@@ -554,7 +565,7 @@ is one of the three forms `quorum-ticket gh` reads: an issue number (in the curr
    - Then run one Bash call joined with `&&`: `mv .tasks/<slug>/state.md .tasks/<slug>/state.halted-<n>.md`,
      `quorum-state --task <slug> init <RISK> SPECCING` (this starts with a fresh round count, round SHAs, plan
      rounds, and findings), one `quorum-state --task <slug> set <key> <value>` for each carried key that wasn't
-     empty, and `quorum-active-task --set <slug>`. RISK is the tier the user chose in step 1, else the `risk` read
+     empty, and `quorum-active-task --set <slug>` (its warning line: see the `--set` paragraph above). RISK is the tier the user chose in step 1, else the `risk` read
      above. No cut can land between the move and the carries, so a `state.halted-<n>.md` newer than `rd.md` always
      means a `SPECCING` state with every key carried. `base_sha` is set again by `/quorum:build`.
 3. Rewrite `rd.md` (and `eval.md` if the checks change) for the chosen design, at the risk tier step 2 set. Then

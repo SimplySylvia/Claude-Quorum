@@ -33,7 +33,8 @@
 #
 # --set with an id prints one stderr line for each other session whose pointer already names S, in byte order of
 # the ids, with the pointer's time, and still exits 0: the pointer may be left over from a session that ended
-# without SessionEnd. There is no lock. --clear never touches another session's pointer. When an id finds no task,
+# without SessionEnd. Each line ends with "; to remove its files: quorum-session leftovers --remove <id>" when that
+# id is a valid session id; --set removes nothing. There is no lock. --clear never touches another session's pointer. When an id finds no task,
 # the error names a task another session has (.tasks/.active's, else the first other pointer's) and the --set
 # command that makes it this session's.
 #
@@ -262,7 +263,7 @@ find_slug() {
 
 # warn_others S: one stderr line for each other session whose pointer names S, in byte order of the session ids.
 warn_others() {
-  local f id slug started
+  local f id slug started tail
   for f in "$POINTERS"/*; do
     [ -f "$f" ] || continue
     id=$(basename "$f")
@@ -274,8 +275,10 @@ warn_others() {
     # The pointer's time, read as quorum-map sessions reads a marker's: date -r FILE, else BSD stat.
     started=$(date -r "$f" '+%Y-%m-%d %H:%M' 2>/dev/null ||
       stat -f '%Sm' -t '%Y-%m-%d %H:%M' "$f" 2>/dev/null || echo -)
+    tail=''
+    valid_session "$id" && tail="; to remove its files: quorum-session leftovers --remove $id"
     echo "quorum-active-task: session $id also has $1 as its active task (pointer from $started);" \
-      "it may be left over from a session that ended without SessionEnd" >&2
+      "it may be left over from a session that ended without SessionEnd$tail" >&2
   done
   return 0
 }
