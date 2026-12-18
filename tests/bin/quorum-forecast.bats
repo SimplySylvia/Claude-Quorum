@@ -578,3 +578,21 @@ EOF
   fc MEDIUM 2
   [[ "$output" == *"; elapsed build time 18m (middle half 8m-28m); "* ]]
 }
+
+@test "req1: run outside any git repository it exits 3 with one stderr line and nothing on stdout" {
+  cd "$BATS_TEST_TMPDIR"
+  mkdir outside && cd outside
+  fc MEDIUM 5
+  [ "$status" -eq 3 ]
+  [ -z "$output" ]
+  [[ "$stderr" == *"main working tree"* ]]
+}
+
+@test "req1: --help says which state.md and plan.md fields count and where the build time comes from" {
+  fc --help
+  [[ "$output" == *"status"*"MERGED"* ]]
+  [[ "$output" == *"risk"* ]]
+  [[ "$output" == *"base_sha"* ]]
+  [[ "$output" == *"under its Steps heading"* ]]
+  [[ "$output" == *"first commit to its last"* ]]
+}
