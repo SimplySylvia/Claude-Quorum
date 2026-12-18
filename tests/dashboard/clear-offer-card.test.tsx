@@ -524,7 +524,16 @@ async function liveKeys(k: Kit, o: { draft?: string; isShown?: boolean; slug?: s
 // What the key hook does with `which`: it answers at once, and the key goes on only when it did not take it.
 function keyOf(k: Kit, which: 'c' | 'k', o: { ctrl?: true; meta?: true; shift?: true } = {}) {
   const e: KeyEvent = { component: 'Prompt', requestId: 'site:prompt', key: which, ...o }
-  return takeKey(which, plug(k), e, x => { k.seen.keysOn.push(x.key); return {} })
+  return takeKey(which, plug(k), e, keyNext(k))
+}
+// The `next` a key hook is given, its bottom: a key that reaches it goes on, and lands in `seen.keysOn`.
+function keyNext(k: Kit): Parameters<typeof takeKey>[3] {
+  const go = async (e: Parameters<typeof takeKey>[2]) => { k.seen.keysOn.push(e.key); return {} }
+  const is = (_pattern: unknown, _e: unknown): _e is never => false
+  return Object.assign(go, {
+    to: (e: Parameters<typeof takeKey>[2], _tier: unknown) => go(e), signal: new AbortController().signal, is, event: 'ui.key' as const,
+    origin: { plugin: 'engine', tier: 'core' as const }, trace: [] as const, budget: { ms: 10_000 as const, remainingMs: 10_000 },
+  })
 }
 // What a key did: the keys that went on, and the texts put in the prompt; both start over.
 async function landed(k: Kit) {
