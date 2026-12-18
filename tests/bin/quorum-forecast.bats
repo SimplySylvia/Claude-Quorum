@@ -47,7 +47,9 @@ stub_bin() {
   cp -R "$BIN" "$BATS_TEST_TMPDIR/stub/bin"; cp -R "$REPO_ROOT/libexec" "$BATS_TEST_TMPDIR/stub/libexec"
   S="$BATS_TEST_TMPDIR/stub/bin"
 }
-NOHIST='; elapsed build time: not enough history; '
+# The time part when no used task has a build time. The line names how many tasks the time and the rounds come from
+# whenever that is fewer than the count at its end.
+NOHIST='; elapsed build time: not enough history (0 tasks with a build time); '
 
 # T0 + MINUTE minutes is the committer time of a fixture commit.
 T0=1700000000
@@ -371,7 +373,7 @@ EOF
   merged MEDIUM 2 2 4 6 - 0
   fc MEDIUM 2
   [ "$status" -eq 0 ]
-  [ "$output" = "Forecast: 4 review rounds (2-6)${NOHIST}from 5 earlier MEDIUM tasks of 1-3 steps" ]
+  [ "$output" = "Forecast: 4 review rounds (2-6, from 3 tasks with a round)${NOHIST}from 5 earlier MEDIUM tasks of 1-3 steps" ]
 }
 
 @test "req6: no task with a round gives review rounds: no data" {
@@ -387,7 +389,7 @@ EOF
   [ "$status" -eq 0 ]
   [ "${#lines[@]}" -eq 1 ]
   [ -z "$stderr" ]
-  [[ "$output" =~ ^Forecast:\ [0-9.]+\ review\ rounds\ \([0-9]+-[0-9]+\)\;\ elapsed\ build\ time:\ not\ enough\ history\;\ from\ [0-9]+\ earlier\ MEDIUM\ tasks\ of\ [0-9]+-?[0-9+]*\ steps$ ]]
+  [[ "$output" =~ ^Forecast:\ [0-9.]+\ review\ rounds\ \([0-9]+-[0-9]+\)\;\ elapsed\ build\ time:\ not\ enough\ history\ \(0\ tasks\ with\ a\ build\ time\)\;\ from\ [0-9]+\ earlier\ MEDIUM\ tasks\ of\ [0-9]+-?[0-9+]*\ steps$ ]]
   [[ "$output" != *token* ]]
 }
 
@@ -440,7 +442,7 @@ EOF
   timed b 0 10; timed c 0 20; timed d 0 30
   fc MEDIUM 2
   [ "$status" -eq 0 ]
-  [ "$output" = "Forecast: 1 review rounds (1-1); elapsed build time 20m (middle half 10m-30m); from 4 earlier MEDIUM tasks of 1-3 steps" ]
+  [ "$output" = "Forecast: 1 review rounds (1-1); elapsed build time 20m (middle half 10m-30m, from 3 tasks with a build time); from 4 earlier MEDIUM tasks of 1-3 steps" ]
 }
 
 @test "req7: a merge of another branch into the task branch doesn't move the start" {
@@ -521,7 +523,7 @@ EOF
   : > "$GIT_LOG"
   fc MEDIUM 2
   [ "$status" -eq 0 ]
-  [ "$output" = "Forecast: 1 review rounds (1-1); elapsed build time 20m (middle half 10m-30m); from 7 earlier MEDIUM tasks of 1-3 steps" ]
+  [ "$output" = "Forecast: 1 review rounds (1-1); elapsed build time 20m (middle half 10m-30m, from 3 tasks with a build time); from 7 earlier MEDIUM tasks of 1-3 steps" ]
   [ "$(logged 'feat/nosha')" -eq 0 ]
   [ "$(logged 'feat/nullsha')" -eq 0 ]
   [ "$(logged 'feat/nobr')" -eq 0 ]
@@ -566,7 +568,15 @@ EOF
   task c MERGED MEDIUM 7 2 "$BASE"
   fc MEDIUM 2
   [ "$status" -eq 0 ]
-  [ "$output" = "Forecast: 3 review rounds (1-7)${NOHIST}from 3 earlier MEDIUM tasks of 1-3 steps" ]
+  [ "$output" = "Forecast: 3 review rounds (1-7); elapsed build time: not enough history (2 tasks with a build time); from 3 earlier MEDIUM tasks of 1-3 steps" ]
+}
+@test "req8: one task with a build time and one with a round are each named in the singular" {
+  BASE=$(git rev-parse HEAD)
+  task a MERGED MEDIUM 2 2 "$BASE"; branch_at feat/a "$BASE" 0 10
+  task b MERGED MEDIUM '' 2; task c MERGED MEDIUM 0 2
+  fc MEDIUM 2
+  [ "$status" -eq 0 ]
+  [ "$output" = "Forecast: 2 review rounds (2-2, from 1 task with a round); elapsed build time: not enough history (1 task with a build time); from 3 earlier MEDIUM tasks of 1-3 steps" ]
 }
 
 @test "req9: the full line is one line in its shape, and holds no token" {
@@ -613,4 +623,8 @@ EOF
   [[ "$output" == *"base_sha"* ]]
   [[ "$output" == *"under its Steps heading"* ]]
   [[ "$output" == *"first commit to its last"* ]]
+  [[ "$output" == *"middle half"*"interquartile range"* ]]
+  [[ "$output" == *"elapsed build time 1h 10m (middle half 50m-1h 30m)"* ]]
+  [[ "$output" == *"from K tasks with a round"* ]]
+  [[ "$output" == *"from K tasks with a build time"* ]]
 }
