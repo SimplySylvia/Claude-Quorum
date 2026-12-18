@@ -70,7 +70,8 @@ ticket, saved as quoted data in `ticket.md`. See [From a ticket](#from-a-ticket)
 short spec, skips the spec reviewers and the mockup, and goes straight to the build, with no plan round. The checks
 stay: `eval.md`, the Stop hook, the review, and the proof. Each step below says what changes on the fast path. It
 applies only to LOW: if the tier you settle in step 3 is MEDIUM or HIGH, say that the fast path is for LOW tasks
-only and that this one takes the full pipeline, and drop `--fast`. `--from-ticket` drops `--fast` the same way,
+only and that this one takes the full pipeline, and drop `--fast`. That is a line in the reply, not a stop: under
+`/quorum:run` the run goes on to the next stage. `--from-ticket` drops `--fast` the same way,
 whatever the tier, and so does a `--redesign` of a task whose `.tasks/<slug>/ticket.md` exists.
 **Without `--fast` there is no fast path:** a LOW
 task gets every step below, including the two spec reviewers, whatever else `<arguments>` holds (`--yes` included).
