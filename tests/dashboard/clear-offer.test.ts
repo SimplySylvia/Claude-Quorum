@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { APP_BAR_CELLS, OFFER_TEXT, appOffer, offerRows, parseClearOffer, type OfferForm, type OfferRow } from '../../hooks/dashboard/clear-offer'
+import { APP_BAR_CELLS, METER_WIDTH, OFFER_TEXT, appOffer, meterSvg, offerRows, parseClearOffer, type OfferForm, type OfferRow } from '../../hooks/dashboard/clear-offer'
 import { CLEAR_OFFER_LINES } from './fixtures/clear-offer'
 
 const offer = (count: string, slug: string, resume2: string, resume3 = resume2) =>
@@ -147,4 +147,12 @@ test("clear offer card: the app's card, after the mockup's card", () => {
   expect(appOffer(v, { isLive: false, isWarned: false }).choices).toEqual([])
   expect(appOffer(v, { isLive: true, isWarned: true }).warn).toBe(OFFER_TEXT.warn)
   expect(appOffer({ ...v, gate: null }, { isLive: true, isWarned: false }).bar.mark).toBe(null)
+})
+
+test("clear offer card: the app's meter fills the count and ticks the gate", () => {
+  const rects = (svg: string) => [...svg.matchAll(/<rect x="(\d+)" y="(\d+)" width="(\d+)"/g)].map(m => [Number(m[1]), Number(m[3])])
+  // Track, fill (24 of 100 requests), and the gate's tick at 2 of 100.
+  expect(rects(meterSvg(24, 2))).toEqual([[0, METER_WIDTH], [0, 48], [4, 2]])
+  // Over 100 the scale grows with the count, so the fill is full; no gate, no tick.
+  expect(rects(meterSvg(150, null))).toEqual([[0, METER_WIDTH], [0, METER_WIDTH]])
 })

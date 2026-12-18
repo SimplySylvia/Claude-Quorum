@@ -40,7 +40,7 @@ import { coverageOf, criteriaRows, fileHref, fileMark, fitFrame, FRAME_LABEL_WID
 import { parsePlanNotes, setPlanNote } from './plan-md.js'
 import { mask } from './mask'
 import { clearedParts, clearedPath, clearedRoom, parseCleared } from './cleared'
-import { SAVED_FILES, appOffer, choiceLabels, gateOf, offerRows, parseClearOffer } from './clear-offer'
+import { BADGE_SVG, SAVED_FILES, appOffer, choiceLabels, gateOf, meterSvg, offerRows, parseClearOffer } from './clear-offer'
 import type { OfferForm, OfferView } from './clear-offer'
 import { COMMAND_SKILLS, normalizeSkill, requestArgs, toolWords, typedCommand } from './skill'
 import { badgeFor, isApproveWait, nextOf } from './badge'
@@ -2051,15 +2051,15 @@ function offerCard($: EngineInterface, e: RenderOf<'AbovePrompt' | 'Placed'>, ca
 // native Button (the recommended one primary). Its Boxes are keyed as the terminal card's rows are
 // (`clear-offer:<id>:<row>`), and its Buttons as theirs, so one press path serves both.
 function appOfferCard($: EngineInterface, e: RenderOf<'AbovePrompt' | 'Placed'>, card: OfferCard) {
-  const { Box, Button, Text } = $.ui.resolve(e)
+  const { Box, Button, Svg, Text } = $.ui.resolve(e)
   const v = appOffer(card, { isLive: card.id === liveOffer, isWarned: warnedOffer === card.id })
   const labels = choiceLabels(card.resume)
   const k = (row: string) => `clear-offer:${card.id}:${row}`
   const press = (key: 'clear' | 'cont') => () => void (key === 'clear' ? pressClear($, card.id) : pressContinue($, card.id))
   return (
-    <Box key={`clear-offer-card:${card.id}`} flexDirection="column" borderStyle="round" borderColor="claude" padding="md" gap="sm">
+    <Box key={`clear-offer-card:${card.id}`} flexDirection="column" borderStyle="round" borderColor="claude" padding="sm" gap="sm">
       <Box key={k('title')} flexDirection="row" gap="sm" alignItems="center">
-        <Box borderStyle="round" borderColor="claude" paddingX="xs"><Text color="claude">⌫</Text></Box>
+        <Svg source={BADGE_SVG} alt="clear" width={26} height={26} />
         <Box flexDirection="column">
           <Text size="caption" dimColor>{v.eyebrow}</Text>
           <Text weight="semibold">{v.title}</Text>
@@ -2067,19 +2067,14 @@ function appOfferCard($: EngineInterface, e: RenderOf<'AbovePrompt' | 'Placed'>,
       </Box>
       <Box key={k('context')} flexDirection="row" gap="sm" alignItems="center">
         <Text size="footnote" dimColor>Context</Text>
-        <Box mono width={v.bar.cells} height={1} backgroundColor="subtle">
-          <Box position="absolute" width={v.bar.filled} height={1} backgroundColor="claude" />
-          {v.bar.mark === null ? null : <Box position="absolute" left={v.bar.mark} width={1} height={1} backgroundColor="warning" />}
-        </Box>
-        <Text>{`${v.count} requests`}</Text>
+        <Svg source={meterSvg(v.count, v.gate)} alt={v.gate === null ? `${v.count} requests` : `${v.count} requests, gate ${v.gate}`} />
+        <Text weight="semibold">{`${v.count} requests`}</Text>
         {v.gate === null ? null : <Text size="footnote" dimColor>{`gate ${v.gate}`}</Text>}
       </Box>
       <Box key={k('saved')} flexDirection="row" gap="sm" alignItems="center">
         <Text size="footnote" dimColor>Saved</Text>
         {v.saved.length === 0 ? <Text mono size="footnote">{v.folder}</Text> : <Text color="success">✓</Text>}
-        {v.saved.map(f => (
-          <Box key={`saved-${f}`} borderStyle="round" borderDimColor paddingX="xs"><Text mono size="footnote">{f}</Text></Box>
-        ))}
+        {v.saved.map(f => <Text key={`saved-${f}`} mono size="footnote">{f}</Text>)}
       </Box>
       {v.choices.length === 0 ? null : (
         <Box flexDirection="row" gap="sm">

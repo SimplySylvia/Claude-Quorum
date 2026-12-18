@@ -222,3 +222,22 @@ export function appOffer(v: OfferView, o: { isLive: boolean; isWarned: boolean }
     warn: o.isWarned ? OFFER_TEXT.warn : null,
   }
 }
+
+// The app card's two drawings, as SVG so they keep the mockup's look on any app theme: the badge (an eraser in a
+// tinted rounded square) and the context meter (a thin rounded track, the requests filled in amber over a scale of
+// max(100, count), and a grey tick, taller than the track, at the gate).
+const ACCENT = '#d97757'
+const ERASER = '<path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/>'
+export const BADGE_SVG =
+  `<svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 26 26"><rect width="26" height="26" rx="8" fill="${ACCENT}" fill-opacity="0.18"/>` +
+  `<g transform="translate(5.5 5.5) scale(0.625)" fill="none" stroke="${ACCENT}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${ERASER}</g></svg>`
+
+export const METER_WIDTH = 200
+export function meterSvg(count: number, gate: number | null): string {
+  const full = Math.max(100, count)
+  const w = METER_WIDTH
+  const fill = Math.max(count > 0 ? 3 : 0, Math.round((Math.min(count, full) / full) * w))
+  const tick = gate === null ? '' : `<rect x="${Math.min(w - 2, Math.round((gate / full) * w))}" y="0" width="2" height="12" rx="1" fill="#9a9a9a"/>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="12" viewBox="0 0 ${w} 12"><rect x="0" y="3" width="${w}" height="6" rx="3" fill="#8a8a8a" fill-opacity="0.35"/>` +
+    `<rect x="0" y="3" width="${fill}" height="6" rx="3" fill="#e0a030"/>${tick}</svg>`
+}
