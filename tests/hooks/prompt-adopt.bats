@@ -541,6 +541,161 @@ EOF
   [ ! -e .tasks/.usage ]
 }
 
+# ---- cleared-record: the adoption writes .tasks/.cleared-sessions/<new id> for the desktop app (reference.md) ----
+
+# rec_key KEY FILE: the value of KEY's line in the cleared record FILE.
+rec_key() { sed -n "s/^$1 //p" "$2"; }
+# rec_keys FILE: the keys of the record, in order, joined by commas.
+rec_keys() { sed 's/ .*//' "$1" | paste -sd, -; }
+# writer_run BODY: a sourced adopt.sh with QA_MAIN, QA_NEW and QA_MOVED set by hand, then BODY.
+writer_run() {
+  run bash -c '. "$1/../libexec/adopt.sh"; QA_MAIN=$2 QA_NEW=new-1 QA_MOVED=active; '"$1"'' _ "$BIN" "$WORK"
+}
+
+@test "prompt-adopt: cleared-record a first-prompt adoption writes the record with every key" {
+  old_files old-1 pointer run map
+  clear_log "$NEWLOG" old-1; old_log old-1; USAGE_FILE=.tasks/.usage/old-1.tsv
+  hook_in new-1 "$NEWLOG"
+  t0=$(date +%s); hook; t1=$(date +%s)
+  [ "$status" -eq 0 ]
+  f=.tasks/.cleared-sessions/new-1
+  [ -f "$f" ]
+  [ "$(rec_keys "$f")" = line,slug,stage,requests,moved,by,at ]
+  [ "$(rec_key line "$f")" = "$LINE" ]
+  [ "$(rec_key slug "$f")" = demo ]
+  [ "$(rec_key stage "$f")" = BUILDING ]
+  [ "$(rec_key requests "$f")" = 2 ]
+  [ "$(rec_key moved "$f")" = 'active run map' ]
+  [ "$(rec_key by "$f")" = first-prompt ]
+  at=$(rec_key at "$f")
+  [ "$at" -ge "$t0" ] && [ "$at" -le "$t1" ]
+  [ ! -e .tasks/.cleared-sessions/.new-1.tmp ]
+}
+
+@test "prompt-adopt: cleared-record a second-prompt adoption writes by second-prompt and the late note" {
+  old_files old-1 pointer run
+  old_log old-1; USAGE_FILE=.tasks/.usage/old-1.tsv
+  hook_in new-1 "$NEWLOG"; hook
+  [ ! -e .tasks/.cleared-sessions ]
+  clear_log "$NEWLOG" old-1
+  hook
+  f=.tasks/.cleared-sessions/new-1
+  [ "$(rec_key line "$f")" = "$LINE · picked up at your second prompt" ]
+  [ "$(rec_key by "$f")" = second-prompt ]
+}
+
+@test "prompt-adopt: cleared-record a map-only adoption with no old transcript leaves out slug, stage and requests" {
+  old_files old-1 map
+  clear_log "$NEWLOG" old-1
+  hook_in new-1 "$NEWLOG"; hook
+  [ "$status" -eq 0 ]
+  f=.tasks/.cleared-sessions/new-1
+  [ "$(rec_keys "$f")" = line,moved,by,at ]
+  [ "$(rec_key moved "$f")" = map ]
+}
+
+@test "prompt-adopt: cleared-record a value with a newline or CR is written on one line" {
+  writer_run 'quorum_adopt_record $'"'"'a\nb\rc'"'"' $'"'"'x\ny'"'"''
+  [ "$status" -eq 0 ]
+  f=.tasks/.cleared-sessions/new-1
+  [ "$(rec_key line "$f")" = 'a b c' ]
+  [ "$(rec_key by "$f")" = 'x y' ]
+  [ "$(rec_keys "$f")" = line,moved,by,at ]
+  [ "$(wc -l < "$f")" -eq 4 ]
+  [ -z "$(tr -d '\n' < "$f" | tr -d '[:print:]')" ]
+}
+
+@test "prompt-adopt: cleared-record a failed mv leaves no .tmp and no record" {
+  mkdir -p "$BATS_TEST_TMPDIR/mvshim"
+  printf '#!/bin/sh\nexit 1\n' > "$BATS_TEST_TMPDIR/mvshim/mv"
+  chmod +x "$BATS_TEST_TMPDIR/mvshim/mv"
+  run env PATH="$BATS_TEST_TMPDIR/mvshim:$PATH" bash -c \
+    '. "$1/../libexec/adopt.sh"; QA_MAIN=$2 QA_NEW=new-1 QA_MOVED=active; quorum_adopt_record x first-prompt; echo "rc=$?"; ls -A "$2/.tasks/.cleared-sessions"' _ "$BIN" "$WORK"
+  [[ "$output" == rc=1 ]]
+  [ ! -e .tasks/.cleared-sessions/.new-1.tmp ]
+  [ ! -e .tasks/.cleared-sessions/new-1 ]
+}
+
+@test "prompt-adopt: cleared-record quorum_adopt's return 1 or 2 leaves the writer nothing to write" {
+  local row
+  for row in 1 2; do
+    rm -rf .tasks/.active-sessions .tasks/.run-sessions .tasks/.cleared-sessions
+    old_files old-0 pointer
+    if [ "$row" = 2 ]; then old_files old-1 pointer run; deny_write .tasks/.run-sessions .tasks/.run-sessions/old-1 || skip "this account writes to a read-only folder"; fi
+    run bash -c '. "$1/../libexec/adopt.sh"
+      quorum_adopt "$1" old-0 new-0; echo "a=$?"
+      quorum_adopt "$1" old-1 new-1; echo "b=$?"
+      quorum_adopt_record x first-prompt; echo "c=$?"' _ "$BIN"
+    [ "$row" != 2 ] || allow_write .tasks/.run-sessions .tasks/.run-sessions/old-1
+    [ "$(printf '%s\n' "$output" | sed -n 1p)" = a=0 ]
+    [ "$(printf '%s\n' "$output" | sed -n 2p)" = "b=$row" ]
+    [ "$(printf '%s\n' "$output" | sed -n 3p)" = c=1 ]
+    [ ! -e .tasks/.cleared-sessions ]
+  done
+}
+
+@test "prompt-adopt: cleared-record nothing moved or a new id that already has a file writes no record and keeps the old one" {
+  local row
+  clear_log "$NEWLOG" old-1; old_log old-1; USAGE_FILE=.tasks/.usage/old-1.tsv
+  for row in nothing taken; do
+    rm -rf .tasks/.active-sessions .tasks/.cleared-sessions "$SCR"
+    mkdir -p .tasks/.cleared-sessions; printf 'line kept\n' > .tasks/.cleared-sessions/old-1
+    if [ "$row" = taken ]; then old_files old-1 pointer; old_files new-1 pointer; fi
+    hook_in new-1 "$NEWLOG"; hook
+    [ "$status" -eq 0 ]
+    [ ! -e .tasks/.cleared-sessions/new-1 ]
+    [ "$(cat .tasks/.cleared-sessions/old-1)" = 'line kept' ]
+  done
+}
+
+@test "prompt-adopt: cleared-record a failed move writes no record and keeps the old one" {
+  old_files old-1 pointer run map
+  mkdir -p .tasks/.cleared-sessions; printf 'line kept\n' > .tasks/.cleared-sessions/old-1
+  clear_log "$NEWLOG" old-1; old_log old-1
+  hook_in new-1 "$NEWLOG"
+  deny_write .tasks/.run-sessions .tasks/.run-sessions/old-1 || skip "this account writes to a read-only folder"
+  hook
+  allow_write .tasks/.run-sessions .tasks/.run-sessions/old-1
+  [ "$status" -eq 0 ]
+  [ ! -e .tasks/.cleared-sessions/new-1 ]
+  [ "$(cat .tasks/.cleared-sessions/old-1)" = 'line kept' ]
+}
+
+@test "prompt-adopt: cleared-record no via-clear record writes none" {
+  old_files old-1 pointer
+  clear_log "$NEWLOG" old-1 3 subprocess
+  hook_in new-1 "$NEWLOG"; hook
+  [ "$status" -eq 0 ]
+  [ ! -e .tasks/.cleared-sessions ]
+  [ -f .tasks/.active-sessions/old-1 ]
+}
+
+@test "prompt-adopt: cleared-record an unwritable folder still moves the files, prints the line, writes the done flag and leaves no .tmp" {
+  old_files old-1 pointer run map
+  clear_log "$NEWLOG" old-1; old_log old-1; USAGE_FILE=.tasks/.usage/old-1.tsv
+  mkdir -p .tasks/.cleared-sessions
+  hook_in new-1 "$NEWLOG"
+  deny_write .tasks/.cleared-sessions || skip "this account writes to a read-only folder"
+  hook
+  allow_write .tasks/.cleared-sessions
+  [ "$status" -eq 0 ]
+  moved_all
+  [ "$(line)" = "$LINE" ]
+  [ -f "$SCR/quorum-adopt-done" ]
+  [ ! -e .tasks/.cleared-sessions/.new-1.tmp ]
+  [ ! -e .tasks/.cleared-sessions/new-1 ]
+}
+
+@test "prompt-adopt: cleared-record a later adoption removes the old id's record" {
+  old_files old-1 pointer
+  mkdir -p .tasks/.cleared-sessions; printf 'line older\n' > .tasks/.cleared-sessions/old-1
+  clear_log "$NEWLOG" old-1; old_log old-1; USAGE_FILE=.tasks/.usage/old-1.tsv
+  hook_in new-1 "$NEWLOG"; hook
+  [ "$status" -eq 0 ]
+  [ ! -e .tasks/.cleared-sessions/old-1 ]
+  [ -f .tasks/.cleared-sessions/new-1 ]
+}
+
 # ---- wiring ----
 
 @test "prompt-adopt: hooks.json runs it at UserPromptSubmit with no matcher and a 10 s timeout" {

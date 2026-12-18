@@ -547,6 +547,19 @@ ADOPT_LINE='Cleared 2 requests · demo carried over at BUILDING · next /quorum:
   [ "$stderr" = "$ADOPT_LINE · found by /quorum:plan" ]
 }
 
+@test "adopt: cleared-record the fallback's record names its command as by" {
+  local by
+  for by in 'quorum-active-task --adopt' 'quorum-run enter'; do
+    rm -rf .tasks
+    adopt_setup
+    if [ "$by" = 'quorum-run enter' ]; then as new-1 --adopt --by "$by"; else as new-1 --adopt; fi
+    [ "$status" -eq 0 ]
+    f=.tasks/.cleared-sessions/new-1
+    [ "$(sed -n 's/^by //p' "$f")" = "$by" ]
+    [ "$(sed -n 's/^line //p' "$f")" = "$ADOPT_LINE · found by $by" ]
+  done
+}
+
 @test "adopt: the line counts the old transcript's requests" {
   adopt_setup
   as new-1 --adopt

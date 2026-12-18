@@ -273,8 +273,8 @@ export function cutChain(chain: string, max: number): string {
 }
 
 // The parts, cut at the end so that together they are at most `max` columns: the last resort for a row.
-function fit(parts: TreePart[], max: number): TreePart[] {
-  const out: TreePart[] = []
+export function fit<P extends TreePart>(parts: P[], max: number): P[] {
+  const out: P[] = []
   let w = 0
   for (const p of parts) {
     const pw = cellWidth(p.text)

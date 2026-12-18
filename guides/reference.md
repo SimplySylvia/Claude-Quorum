@@ -404,7 +404,8 @@ The lenses apply to a review of a diff, not to plan mode or map mode.
 The overlap report lists the files a task shares with the other unmerged tasks, and whether merging them would
 conflict, before a merge shows it.
 
-When Quorum shows it, and what it compares:
+When Quorum shows it, and what it compares. Each of the three stages shows it as one card (`quorum-overlap plan
+--card`, `quorum-overlap branch --card`, `quorum-overlap --task <slug> branch --card`):
 
 - **At plan approval** (`/quorum:plan`, before it shows you the plan): the files the plan's steps name, as
   `quorum-files record` wrote them to `files.tsv`, with each other unmerged task's changed files.
@@ -418,7 +419,8 @@ When Quorum shows it, and what it compares:
 The commands:
 
 - `quorum-overlap plan` and `quorum-overlap branch` print it, for the active task, or for another with
-  `--task <slug>`. The helper is on the Bash PATH of the Claude Code session while the plugin is enabled, not on the
+  `--task <slug>`. With `--card`, which may stand before or after `plan` or `branch` but not before `conflict` or
+  `base`, stdout is one Markdown card in place of the `overlap:` lines. The helper is on the Bash PATH of the Claude Code session while the plugin is enabled, not on the
   PATH of your own terminal: to run it by hand, ask Claude to run it.
 - `quorum-overlap --task <slug> base <ref>` compares the task's branch with `<ref>`, the commit the default branch is
   at. The PR draft runs it for the base check.
@@ -465,6 +467,21 @@ What it prints:
   overlap: the files are listed in .tasks/<slug>/overlap.tsv
   ```
 
+- With `--card`, one card per call, drawn from the `overlap.tsv` that call wrote (at most 10 files per task, the
+  ones in conflict first; no merge order), for example:
+
+  ```text
+  **Overlap · mine**
+  - **other** (`feat/other`): 2 shared, 1 would conflict
+    - `g.txt` — would conflict
+    - `f.txt`
+
+  Compares other tasks' branches only, not uncommitted work in another session. Full list: `.tasks/mine/overlap.tsv`
+  ```
+
+  With no shared file it is one line: `**Overlap · mine:** no file is shared with another task's branch (only branches
+  are compared, not uncommitted work in another session).`
+
 - On a git older than 2.38 the branch line ends `2 shared, conflict check skipped (git <version> is older than
   2.38)`.
 
@@ -479,7 +496,7 @@ What it changes:
 - In `plan` and `branch`, nothing about the stage: the report warns, and never blocks, asks anything or changes a
   task's status. When it cannot run (for example with no `files.tsv`, or no branch yet), or cannot compare one
   other task, it says why in one line on stderr, which the stage does not show. So a stage that says nothing about
-  overlap found no shared file, or could not run the report.
+  overlap could not run the report: with no shared file, `--card` prints its one line.
 - The conflict check tries the merge inside git's object store, so git keeps some unreachable objects there, which
   `git gc` prunes. No branch, index or working tree changes, and the only file written in the working tree or the
   task's folder is `overlap.tsv` (through a temporary file moved into place).
@@ -1031,7 +1048,7 @@ and as context for the model: `Cleared <N> requests · <slug> carried over at <s
 same adoption when the hook hasn't, for a session with an id and no pointer or marker, then prints the slug as plain
 `quorum-active-task` does. After a move it prints the line on stderr, ending ` · found by <command>`
 (`quorum-active-task --adopt` by default). The stages run it with `--by /quorum:<stage>`, and `quorum-run enter` and
-`quorum-map enter` make the same fallback, found by `/quorum:run` and `/quorum:map`. <a id="project-folder"></a>**The
+`quorum-map enter` make the same fallback, found by `/quorum:run` and `/quorum:map`. <a id="cleared-record"></a>**The cleared record.** After each adoption that moved a file (the hook's and the fallback's), the adopting code writes `.tasks/.cleared-sessions/<new id>` in the main working tree, as `.<new id>.tmp` and a rename, so a reader never sees half a file. It is plain `key value` lines, a value being everything after the first space: `line` (the line as shown, late note included), `slug` and `stage` (left out when the line names no task), `requests` (left out when the count is unknown), `moved` (`active`, `run`, `map`), `by` (`first-prompt`, `second-prompt` or the fallback's command) and `at` (seconds since the epoch). A control character in a value becomes a space. If the write fails, the files stay moved and the line still prints. The next adoption removes the old id's record, and a session end on any reason but `clear` and `other` removes the session's own. The dashboard's [cleared divider](dashboard-reference.md#the-cleared-divider) reads it. <a id="project-folder"></a>**The
 project folder.** `quorum-active-task --root` prints the root, the folder whose `.tasks/` Quorum uses. When
 `CLAUDE_PROJECT_DIR` names a directory, that directory is the root, with one exception. When that directory is in no
 git work tree, the current directory's repository has its top folder inside it (compared as physical paths, so
@@ -1231,10 +1248,10 @@ Each ticket criterion is settled and confirmed at the spec stage, so the plan ch
 | `.claude-plugin/marketplace.json` | Marketplace manifest (lists this repo as its only plugin) |
 | `skills/` | The 15 commands' skills, and the model-invocable `pipeline-laws`, `debugging`, and `grilling`. Each stage `run` chains keeps its instructions in `steps.md` |
 | `agents/` | The 15 [agents](#agents) |
-| `hooks/` | `hooks.json`; `session-laws.sh`, `pretool-guards.sh` (the one PreToolUse hook, which runs `block-source-read.sh`, `protect-checks.sh`, `map-guard.sh`, `run-guard.sh` and `secret-guard.sh`), `stop-verify.sh`, `save-report.sh`, `report-scope.sh`, `record-pr.sh`, `save-usage.sh`, `usage-scan.sh`, `session-end.sh`, `prompt-adopt.sh`, `task-context.sh`, `shell-words.sh`, `guard-prelude.sh`, `hook-input.sh`, `verify-key.sh`; and `dashboard/`, the dashboard's hooks module. What the guards do: [Guardrails](guardrails.md) |
+| `hooks/` | `hooks.json`; `session-laws.sh`, `pre-compact.sh` (the PreCompact hook), `pretool-guards.sh` (the one PreToolUse hook, which runs `block-source-read.sh`, `protect-checks.sh`, `map-guard.sh`, `run-guard.sh` and `secret-guard.sh`), `stop-verify.sh`, `save-report.sh`, `report-scope.sh`, `record-pr.sh`, `save-usage.sh`, `usage-scan.sh`, `session-end.sh`, `prompt-adopt.sh`, `task-context.sh`, `shell-words.sh`, `guard-prelude.sh`, `hook-input.sh`, `verify-key.sh`; and `dashboard/`, the dashboard's hooks module. What the guards do: [Guardrails](guardrails.md) |
 | `types/` | The type contract for the values the dashboard keeps in the session |
 | `bin/` | 29 [helpers](#helpers), on the Bash PATH while the plugin is enabled |
-| `libexec/` | Git support for `quorum-git` and the helpers, and `adopt.sh`, the adoption after a clear that `prompt-adopt.sh` and the helpers share |
+| `libexec/` | Git support for `quorum-git` and the helpers, `adopt.sh`, the adoption after a clear that `prompt-adopt.sh` and the helpers share (`session-laws.sh` also uses its status-to-command choice), and `compact-note.sh`, the direct reads of the task, run and map that `pre-compact.sh` and `session-laws.sh` share |
 | `guides/` | The guides the README links to |
 | `tests/` | bats tests for every hook and helper, `claude plugin test` tests for the dashboard, fixture repos per stack, and `e2e/sales-app`, a small runnable app for live end-to-end runs |
 | `evals/` | The `claude plugin eval` suite (listed in [CONTRIBUTING.md](../CONTRIBUTING.md#evals)) |
