@@ -48,7 +48,7 @@ const COMMAND = 'quorum-dashboard'
 const OWN = 'quorum'
 // The /clear offer card's forms, from decision 06's probes. Each is true only where its probe passed.
 // .tasks/clear-offer-card/research/probes.md, "Probe (a): prompt.fill in the Code tab": the app draws the card.
-export const CLEAR_APP_CARD = false
+export const CLEAR_APP_CARD = true
 // .tasks/clear-offer-card/research/probes.md, "Probe (b): keys over an empty terminal prompt": c and k fill it.
 export const CLEAR_KEYS = true
 // .tasks/clear-offer-card/research/probes.md, "Probe (c): Buttons in a placed row": a placed row, else the band.
