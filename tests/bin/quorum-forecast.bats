@@ -49,6 +49,39 @@ stub_bin() {
 }
 NOHIST='; elapsed build time: not enough history; '
 
+# T0 + MINUTE minutes is the committer time of a fixture commit.
+T0=1700000000
+# commit_at PARENT MINUTE [PARENT2]: print a new empty commit on PARENT's tree, committed MINUTE minutes after T0 (a
+# merge when PARENT2 is given). Plumbing, so no checkout runs: Windows runs each git process slowly.
+commit_at() {
+  local args=(-p "$1")
+  if [ -n "${3:-}" ]; then args+=(-p "$3"); fi
+  GIT_COMMITTER_DATE="@$((T0 + $2 * 60)) +0000" git -c user.name=t -c user.email=t@example.com \
+    commit-tree "$1^{tree}" "${args[@]}" -m x
+}
+# branch_at NAME BASE MINUTE...: branch NAME from BASE with one empty commit per MINUTE.
+branch_at() {
+  local name=$1 c=$2 m; shift 2
+  for m in "$@"; do c=$(commit_at "$c" "$m"); done
+  git update-ref "refs/heads/$name" "$c"
+}
+# timed SLUG MINUTE...: a MERGED MEDIUM task of 2 steps and round 1, with a base_sha and a feat/SLUG branch.
+timed() {
+  : "${BASE:=$(git rev-parse HEAD)}"
+  task "$1" MERGED MEDIUM 1 2 "$BASE"
+  local slug=$1; shift
+  branch_at "feat/$slug" "$BASE" "$@"
+}
+# shim: count every git call in $GIT_LOG (git_shim first on PATH and in QUORUM_GIT_CANDIDATES).
+shim() {
+  git_shim "$BATS_TEST_TMPDIR/shim"
+  export GIT_LOG="$BATS_TEST_TMPDIR/git.log"
+  : > "$GIT_LOG"
+  export PATH="$BATS_TEST_TMPDIR/shim:$PATH" QUORUM_GIT_CANDIDATES="$BATS_TEST_TMPDIR/shim/git"
+}
+# logged PATTERN: how many $GIT_LOG lines match PATTERN.
+logged() { grep -c -e "$1" "$GIT_LOG" || true; }
+
 @test "req1: wrong arguments exit 2 with one stderr line naming the argument and nothing on stdout" {
   local c word
   # "ARGUMENTS|WORD the stderr line must name" (an empty WORD: the count is what is wrong)
@@ -349,4 +382,199 @@ EOF
   [ "${#lines[@]}" -eq 1 ]
   [[ "$output" =~ ^Forecast:\ .*\;\ from\ 3\ earlier\ MEDIUM\ tasks\;\ too\ few\ of\ 10\+\ steps$ ]]
   [[ "$output" != *token* ]]
+}
+
+@test "req7: a base_sha that is not a commit name makes no git call and writes no file" {
+  shim
+  BASE=$(git rev-parse HEAD)
+  task a MERGED MEDIUM 1 2 --output=out.txt
+  branch_at feat/a "$BASE" 0 5
+  timed b 0 10; timed c 0 20
+  : > "$GIT_LOG"
+  fc MEDIUM 2
+  [ "$status" -eq 0 ]
+  [ "$(logged for-each-ref)" -eq 1 ]
+  [ "$(logged '--output')" -eq 0 ]
+  [ ! -e "$WORK/out.txt" ]
+  [[ "$output" == *"from 3 earlier MEDIUM tasks"* ]]
+}
+
+@test "req7: one for-each-ref for the run and one git log per task with a base_sha and a branch" {
+  shim
+  timed a 0 10; timed b 0 20; timed c 0 30
+  task d MERGED MEDIUM 1 2
+  : > "$GIT_LOG"
+  fc HIGH 5
+  [ "$status" -eq 1 ]
+  local base_n; base_n=$(grep -c '' "$GIT_LOG")
+  : > "$GIT_LOG"
+  fc MEDIUM 2
+  [ "$status" -eq 0 ]
+  [ "$(grep -c '' "$GIT_LOG")" -eq $((base_n + 4)) ]
+  [ "$(logged for-each-ref)" -eq 1 ]
+  [ "$(logged ' log ')" -eq 3 ]
+}
+
+@test "req7: a well-formed base_sha git doesn't know counts for rounds only and the tasks after it still count" {
+  BASE=$(git rev-parse HEAD)
+  task a-unknown MERGED MEDIUM 1 2 0000000000000000000000000000000000000000
+  branch_at feat/a-unknown "$BASE" 0 5
+  timed b 0 10; timed c 0 20; timed d 0 30
+  fc MEDIUM 2
+  [ "$status" -eq 0 ]
+  [ "$output" = "Forecast: 1 review rounds (1-1); elapsed build time 20m (middle half 10m-30m); from 4 earlier MEDIUM tasks of 1-3 steps" ]
+}
+
+@test "req7: a merge of another branch into the task branch doesn't move the start" {
+  local side c1 c2 mg
+  BASE=$(git rev-parse HEAD)
+  side=$(commit_at "$BASE" 1)
+  c1=$(commit_at "$BASE" 10); c2=$(commit_at "$c1" 20); mg=$(commit_at "$c2" 30 "$side")
+  git update-ref refs/heads/feat/m "$mg"
+  task m MERGED MEDIUM 1 2 "$BASE"
+  timed x 0 10; timed y 0 40
+  fc MEDIUM 2
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"; elapsed build time 20m (middle half 10m-40m); "* ]]
+}
+
+@test "req7: a fix/ branch is found when no feat/ branch exists" {
+  BASE=$(git rev-parse HEAD)
+  timed a 0 10; timed c 0 30
+  task f MERGED MEDIUM 1 2 "$BASE"
+  branch_at fix/f "$BASE" 0 20
+  fc MEDIUM 2
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"; elapsed build time 20m (middle half 10m-30m); "* ]]
+}
+
+@test "req7: a branch checked out in the task's worktree wins over feat/<slug>" {
+  local wt
+  BASE=$(git rev-parse HEAD)
+  branch_at other "$BASE" 0 50
+  git worktree add -q "$BATS_TEST_TMPDIR/wt" other
+  wt=$(git_root "$BATS_TEST_TMPDIR/wt")
+  task w MERGED MEDIUM 1 2 "$BASE" "$wt"
+  branch_at feat/w "$BASE" 0 10
+  timed x 0 20; timed y 0 30
+  fc MEDIUM 2
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"; elapsed build time 30m (middle half 20m-50m); "* ]]
+}
+
+@test "req7: a worktree folder that no longer exists falls back to feat/<slug>" {
+  local wt
+  shim
+  BASE=$(git rev-parse HEAD)
+  wt="$(git_root)/gone"
+  mkdir "$wt"; rmdir "$wt"
+  task d MERGED MEDIUM 1 2 "$BASE" "$wt"
+  branch_at feat/d "$BASE" 0 5
+  merged MEDIUM 2 1 1
+  : > "$GIT_LOG"
+  fc MEDIUM 2
+  [ "$status" -eq 0 ]
+  [ "$(logged 'log .*refs/heads/feat/d')" -eq 1 ]
+}
+
+@test "req7: a detached worktree folder gives no branch" {
+  local wt
+  shim
+  BASE=$(git rev-parse HEAD)
+  git worktree add -q --detach "$BATS_TEST_TMPDIR/wt" "$BASE"
+  wt=$(git_root "$BATS_TEST_TMPDIR/wt")
+  task d MERGED MEDIUM 1 2 "$BASE" "$wt"
+  branch_at feat/d "$BASE" 0 5
+  merged MEDIUM 2 1 1
+  : > "$GIT_LOG"
+  fc MEDIUM 2
+  [ "$status" -eq 0 ]
+  [ "$(logged 'log .*feat/d')" -eq 0 ]
+}
+
+@test "req7: a one-commit task and a task with no base_sha, a null base_sha or no branch count for rounds only" {
+  shim
+  BASE=$(git rev-parse HEAD)
+  task one MERGED MEDIUM 1 2 "$BASE"; branch_at feat/one "$BASE" 5
+  task nosha MERGED MEDIUM 1 2; branch_at feat/nosha "$BASE" 0 5
+  task nullsha MERGED MEDIUM 1 2 null; branch_at feat/nullsha "$BASE" 0 5
+  task nobr MERGED MEDIUM 1 2 "$BASE"
+  timed x 0 10; timed y 0 20; timed z 0 30
+  : > "$GIT_LOG"
+  fc MEDIUM 2
+  [ "$status" -eq 0 ]
+  [ "$output" = "Forecast: 1 review rounds (1-1); elapsed build time 20m (middle half 10m-30m); from 7 earlier MEDIUM tasks of 1-3 steps" ]
+  [ "$(logged 'feat/nosha')" -eq 0 ]
+  [ "$(logged 'feat/nullsha')" -eq 0 ]
+  [ "$(logged 'feat/nobr')" -eq 0 ]
+}
+
+@test "req7: two commits at the same time and a tip older than the first commit count as 0m" {
+  timed s 0 0
+  timed n1 20 10; timed n2 20 10
+  timed c 0 30
+  fc MEDIUM 2
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"; elapsed build time 0m (middle half 0m-15m); "* ]]
+}
+
+@test "req8: times of 10 to 50 minutes give the median and the quartiles of the lower and upper halves" {
+  local m
+  for m in 10 20 30 40 50; do timed "t$m" 0 "$m"; done
+  fc MEDIUM 2
+  [ "$status" -eq 0 ]
+  [ "$output" = "Forecast: 1 review rounds (1-1); elapsed build time 30m (middle half 15m-45m); from 5 earlier MEDIUM tasks of 1-3 steps" ]
+}
+
+@test "req8: six times follow the even-count rule" {
+  local m
+  for m in 10 20 30 40 50 60; do timed "t$m" 0 "$m"; done
+  fc MEDIUM 2
+  [[ "$output" == *"; elapsed build time 35m (middle half 20m-50m); "* ]]
+}
+
+@test "req8: one 3-day pause among five 1-hour tasks leaves the median and the quartiles at 1h" {
+  local m
+  for m in 1 2 3 4 5; do timed "t$m" 0 60; done
+  timed pause 0 4320
+  fc MEDIUM 2
+  [[ "$output" == *"; elapsed build time 1h (middle half 1h-1h); "* ]]
+}
+
+@test "req8: 3 tasks for rounds but 2 for time print the rounds and not enough history for the time" {
+  BASE=$(git rev-parse HEAD)
+  task a MERGED MEDIUM 1 2 "$BASE"; branch_at feat/a "$BASE" 0 10
+  task b MERGED MEDIUM 3 2 "$BASE"; branch_at feat/b "$BASE" 0 20
+  task c MERGED MEDIUM 7 2 "$BASE"
+  fc MEDIUM 2
+  [ "$status" -eq 0 ]
+  [ "$output" = "Forecast: 3 review rounds (1-7)${NOHIST}from 3 earlier MEDIUM tasks of 1-3 steps" ]
+}
+
+@test "req9: the full line is one line in its shape, and holds no token" {
+  timed a 0 10; timed b 0 20; timed c 0 30
+  fc MEDIUM 2
+  [ "$status" -eq 0 ]
+  [ "${#lines[@]}" -eq 1 ]
+  [ -z "$stderr" ]
+  [[ "$output" =~ ^Forecast:\ [0-9.]+\ review\ rounds\ \([0-9]+-[0-9]+\)\;\ elapsed\ build\ time\ [0-9dhm\ ]+\ \(middle\ half\ [0-9dhm\ ]+-[0-9dhm\ ]+\)\;\ from\ 3\ earlier\ MEDIUM\ tasks\ of\ 1-3\ steps$ ]]
+  [[ "$output" != *token* ]]
+}
+
+@test "req9: 45 minutes shows as 45m, 60 as 1h and 130 as 2h 10m" {
+  timed a 0 45; timed b 0 60; timed c 0 130
+  fc MEDIUM 2
+  [[ "$output" == *"; elapsed build time 1h (middle half 45m-2h 10m); "* ]]
+}
+
+@test "req9: 1440 minutes shows as 1d, 1500 as 1d 1h and 4560 as 3d 4h" {
+  timed a 0 1440; timed b 0 1500; timed c 0 4560
+  fc MEDIUM 2
+  [[ "$output" == *"; elapsed build time 1d 1h (middle half 1d-3d 4h); "* ]]
+}
+
+@test "req9: an even-count median of 10m and 25m shows as 18m" {
+  timed a 0 5; timed b 0 10; timed c 0 25; timed d 0 30
+  fc MEDIUM 2
+  [[ "$output" == *"; elapsed build time 18m (middle half 8m-28m); "* ]]
 }

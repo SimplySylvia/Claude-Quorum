@@ -22,6 +22,9 @@
 # It writes no file and changes nothing.
 set -euo pipefail
 # Notes for maintainers, after `set -euo pipefail` so that --help leaves them out:
+# - The git calls: one `git --version` probe (before the history exit, so a run that exits 1 and a full run each log
+#   one), one for-each-ref for the run and one log per task with a base_sha and a branch. The branch of a task is
+#   found in the for-each-ref text with `case`, so no process runs per task.
 # - One awk reads every task's files (a process per task would be slow under Git Bash); the bash code picks the band
 #   with no process, and a second awk takes the median. No `asort`: CI's macOS awk is BSD awk.
 # - An empty bash array is never expanded: bash 3.2 with `set -u` fails on it, and an awk with no file reads stdin.
@@ -34,6 +37,11 @@ bad() { echo "quorum-forecast: $1; usage: quorum-forecast LOW|MEDIUM|HIGH STEPS 
 
 SLUG_PAT='^[A-Za-z0-9][A-Za-z0-9._-]*$' NUM_PAT='^[0-9]+$'
 valid_slug() { [[ $1 =~ $SLUG_PAT ]]; }
+SHA_PAT='^[0-9a-fA-F]{4,64}$'
+# Through quorum-git, so a sandbox that hides the real git behind Apple's launcher doesn't break the branch times.
+git() { quorum_git_via "$HERE/quorum-git" "$@"; }
+# shellcheck source=libexec/git-probe.sh
+. "$HERE/../libexec/git-probe.sh"
 
 case "${1:-}" in -h|--help) usage; exit 0 ;; esac
 [ $# -le 2 ] || bad "unexpected third argument '$3'"
@@ -41,6 +49,8 @@ case "${1:-}" in -h|--help) usage; exit 0 ;; esac
 case $1 in LOW|MEDIUM|HIGH) ;; *) bad "TIER must be LOW, MEDIUM or HIGH, not '$1'" ;; esac
 [[ $2 =~ $NUM_PAT ]] && [ $((10#$2)) -ge 1 ] || bad "STEPS must be a whole number of 1 or more, not '$2'"
 TIER=$1 STEPS=$((10#$2))
+# Once here, before the exit for too little history: quorum-active-task reuses the answer, and so does every git call.
+quorum_git_probe
 
 # band_of N: set BAND (1-4) and LABEL for a step count.
 band_of() {
@@ -125,16 +135,17 @@ ROWS=$(awk -v tier="$TIER" '
 
 band_of "$STEPS"
 WANT=$BAND WANT_LABEL=$LABEL
-TIER_N=0 BAND_N=0 TIER_R='' BAND_R=''
+TIER_N=0 BAND_N=0 TIER_ROWS='' BAND_ROWS=''
 TAB=$(printf '\t') NL='
 '
 if [ -n "$ROWS" ]; then
-  while IFS=$TAB read -r _ round _ _ steps; do
+  while IFS= read -r row; do
     TIER_N=$((TIER_N + 1))
-    TIER_R="${TIER_R}R$TAB$round$NL"
+    TIER_ROWS="${TIER_ROWS}$row$NL"
+    steps=${row##*"$TAB"}
     if [ "$steps" != - ]; then
       band_of "$steps"
-      if [ "$BAND" -eq "$WANT" ]; then BAND_N=$((BAND_N + 1)); BAND_R="${BAND_R}R$TAB$round$NL"; fi
+      if [ "$BAND" -eq "$WANT" ]; then BAND_N=$((BAND_N + 1)); BAND_ROWS="${BAND_ROWS}$row$NL"; fi
     fi
   done <<EOF
 $ROWS
@@ -143,19 +154,71 @@ fi
 
 [ "$TIER_N" -ge 3 ] || history "$TIER_N"
 if [ "$BAND_N" -ge 3 ]; then
-  USED_N=$BAND_N USED_R=$BAND_R TAIL="from $USED_N earlier $TIER tasks of $WANT_LABEL steps"
+  USED_N=$BAND_N USED_ROWS=$BAND_ROWS TAIL="from $USED_N earlier $TIER tasks of $WANT_LABEL steps"
 else
-  USED_N=$TIER_N USED_R=$TIER_R TAIL="from $USED_N earlier $TIER tasks; too few of $WANT_LABEL steps"
+  USED_N=$TIER_N USED_ROWS=$TIER_ROWS TAIL="from $USED_N earlier $TIER tasks; too few of $WANT_LABEL steps"
 fi
 
-# The rounds above 0, sorted by insertion (no asort): the median, and the range.
-printf '%s' "$USED_R" | awk -F '\t' -v tail="$TAIL" '
-  $2 ~ /^[0-9]+$/ && $2 + 0 > 0 {
-    v = $2 + 0; k = ++c
-    while (k > 1 && a[k - 1] > v) { a[k] = a[k - 1]; k-- }
-    a[k] = v
+# Every branch and the folder it is checked out in: `name<TAB>path` (an empty path when it is in no worktree).
+REFS=$(git -C "$MAIN" for-each-ref --format='%(refname:short)%09%(worktreepath)' refs/heads/ 2>/dev/null) || REFS=''
+# branch_of SLUG WORKTREE: set BR to the task's branch, from $REFS alone (the rule of quorum-branch). A worktree
+# folder that exists names its branch, and when none is checked out there, there is no branch. Else feat/SLUG, else
+# fix/SLUG, when listed.
+branch_of() {
+  local b t; BR=''
+  if [ "$2" != - ] && [ -d "$2" ]; then
+    case "$NL$REFS$NL" in *"$TAB$2$NL"*) t=$NL$REFS$NL; t=${t%%"$TAB$2$NL"*}; BR=${t##*"$NL"} ;; esac
+    return 0
+  fi
+  for b in "feat/$1" "fix/$1"; do
+    case "$NL$REFS" in *"$NL$b$TAB"*) BR=$b; return 0 ;; esac
+  done
+}
+# What the second awk reads: `R<TAB>round` for each used task, and for a task with a branch and a base_sha git can
+# read, `T` and then the commit times of base..branch along the first parent, newest first. A base_sha git doesn't
+# know makes git exit 128 with no output: the task then counts for rounds only, and `|| true` lets the rest go on.
+feed() {
+  local slug round base wt steps
+  while IFS=$TAB read -r slug round base wt steps; do
+    printf 'R\t%s\n' "$round"
+    [[ $base =~ $SHA_PAT ]] || continue
+    branch_of "$slug" "$wt"
+    [ -n "$BR" ] || continue
+    printf 'T\n'
+    git -C "$MAIN" log --first-parent --format=%ct "$base..refs/heads/$BR" -- 2>/dev/null || true
+  done <<EOF
+$USED_ROWS
+EOF
+}
+
+# The rounds above 0 and the elapsed times, each sorted by insertion (no asort): the median, the range, the quartiles.
+feed | awk -F '\t' -v tail="$TAIL" '
+  function ins(arr, n, v,   k) {
+    k = n
+    while (k > 1 && arr[k - 1] > v) { arr[k] = arr[k - 1]; k-- }
+    arr[k] = v
   }
+  function mid(arr, lo, hi,   len) {
+    len = hi - lo + 1
+    if (len % 2 == 1) return arr[lo + (len - 1) / 2]
+    return (arr[lo + len / 2 - 1] + arr[lo + len / 2]) / 2
+  }
+  function dur(s,   m, h, d) {
+    m = int((s + 30) / 60)
+    if (m < 60) return m "m"
+    if (m < 1440) { h = int(m / 60); m = m % 60; return m == 0 ? h "h" : h "h " m "m" }
+    d = int(m / 1440); h = int((m % 1440) / 60)
+    return h == 0 ? d "d" : d "d " h "h"
+  }
+  function flush() {
+    if (nb >= 2) { d = tip - last; if (d < 0) d = 0; ins(t, ++nt, d) }
+    nb = 0
+  }
+  $1 == "R" { if ($2 ~ /^[0-9]+$/ && $2 + 0 > 0) ins(a, ++c, $2 + 0); next }
+  $1 == "T" { flush(); next }
+  $1 ~ /^[0-9]+$/ { if (nb == 0) tip = $1 + 0; last = $1 + 0; nb++ }
   END {
+    flush()
     if (c == 0) rd = "review rounds: no data"
     else {
       if (c % 2 == 1) med = sprintf("%d", a[(c + 1) / 2])
@@ -165,5 +228,10 @@ printf '%s' "$USED_R" | awk -F '\t' -v tail="$TAIL" '
       }
       rd = med " review rounds (" a[1] "-" a[c] ")"
     }
-    print "Forecast: " rd "; elapsed build time: not enough history; " tail
+    if (nt < 3) tm = "elapsed build time: not enough history"
+    else {
+      h = int(nt / 2)
+      tm = "elapsed build time " dur(mid(t, 1, nt)) " (middle half " dur(mid(t, 1, h)) "-" dur(mid(t, nt - h + 1, nt)) ")"
+    }
+    print "Forecast: " rd "; " tm "; " tail
   }'
