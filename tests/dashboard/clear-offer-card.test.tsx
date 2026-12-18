@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 import type { On, RenderSurface, UiPlaceResult } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
 
-import { CLEAR_APP_CARD, CLEAR_PLACED_ROW } from '../../hooks/dashboard/register'
+import { CLEAR_APP_CARD, CLEAR_PLACED_ROW, offerKeys, retireOffer, showOffer as showCard, takeKey } from '../../hooks/dashboard/register'
 import { settle, world } from './fixtures/world'
 
 // The /clear offer card on the band or as a placed row, from the turn's answer (step 4). `world` is the engine beneath;
@@ -492,3 +492,142 @@ async function promptFailures($: Engine, k: Kit) {
       expect({ answer, which, filled: k.seen.filled, isWarned: d.text.includes(WARN) }).toEqual({ answer, which, filled: [], isWarned: false })
     }
   }}
+
+// ---- The keys (step 6): c and k over an empty terminal prompt, while the card shows its keys
+//
+// The test engine has no `$.ui.key`, and it runs the module's hooks in a copy of its own, so these tests call the key
+// hooks' body (`takeKey`) and the functions it runs on this file's copy of the module. Its `$` is `plug`: the calls those
+// functions make, as the world answers them. The card is made live by `showOffer` here, and `offerKeys` is set as a
+// terminal draw, a prompt.edit and a prompt.change set it. Those hooks themselves are not reached.
+let plugTicks = 0
+function plug(k: Kit) {
+  const none = () => Promise.reject(new Error('none'))
+  return {
+    config: { list: none }, session: { root: none }, clock: { now: async () => ++plugTicks }, ui: { invalidate: () => undefined },
+    prompt: {
+      read: async () => { const r = await k.seen.readPrompt(); if ('deny' in r) throw new Error(r.deny); return r.value },
+      fill: async (e: { text: string }) => k.seen.fillPrompt(e),
+    },
+  } as never
+}
+type KeyEvent = { component: 'Prompt'; requestId: string; key: string; ctrl?: true; meta?: true; shift?: true }
+// Make the offer live on this file's copy of the module: the draft read at the draw is `draft`, `isShown` is what the
+// last draw showed.
+async function liveKeys(k: Kit, o: { draft?: string; isShown?: boolean; slug?: string } = {}) {
+  retireOffer()
+  k.seen.draft = o.draft ?? ''
+  await showCard(plug(k), answerWith(7, o.slug ?? 'keys'))
+  offerKeys.keysShown = o.isShown ?? true
+  k.seen.keysOn.length = 0
+  k.seen.filled.length = 0
+}
+// What the key hook does with `which`: it answers at once, and the key goes on only when it did not take it.
+function keyOf(k: Kit, which: 'c' | 'k', o: { ctrl?: true; meta?: true; shift?: true } = {}) {
+  const e: KeyEvent = { component: 'Prompt', requestId: 'site:prompt', key: which, ...o }
+  return takeKey(which, plug(k), e, x => { k.seen.keysOn.push(x.key); return {} })
+}
+// What a key did: the keys that went on, and the texts put in the prompt; both start over.
+async function landed(k: Kit) {
+  await later()
+  const out = { on: [...k.seen.keysOn], filled: [...k.seen.filled] }
+  k.seen.keysOn.length = 0
+  k.seen.filled.length = 0
+  return out
+}
+const WENT_ON = (...on: string[]) => ({ on, filled: [] as string[] })
+const NOTHING = { on: [] as string[], filled: [] as string[] }
+
+test('clear offer card: c and k fill only over an empty terminal prompt', async ($, on) => {
+  const k = kit(on)
+  await $.session.start(START)
+  await liveKeys(k)
+  keyOf(k, 'c')
+  expect(await landed(k)).toEqual({ on: [], filled: ['/clear'] })
+  keyOf(k, 'k')
+  expect(await landed(k)).toEqual({ on: [], filled: ['/quorum:run '] })
+
+  // Text in the box (a prompt.edit that left `x`), a modifier, a draw that showed no keys: the key goes on.
+  offerKeys.isPromptEmpty = false
+  keyOf(k, 'c')
+  expect(await landed(k)).toEqual(WENT_ON('c'))
+  // A prompt.change to '' makes c act again.
+  offerKeys.isPromptEmpty = true
+  for (const o of [{ ctrl: true }, { meta: true }, { shift: true }] as const) {
+    keyOf(k, 'c', o)
+    expect({ o, ...(await landed(k)) }).toEqual({ o, ...WENT_ON('c') })
+  }
+  offerKeys.keysShown = false
+  keyOf(k, 'c')
+  expect(await landed(k)).toEqual(WENT_ON('c'))
+  offerKeys.keysShown = true
+  keyOf(k, 'c')
+  expect(await landed(k)).toEqual({ on: [], filled: ['/clear'] })
+
+  // The draw's read failed: the draft is not known to be empty.
+  k.seen.draftFails = true
+  await liveKeys(k)
+  k.seen.draftFails = false
+  keyOf(k, 'c')
+  expect(await landed(k)).toEqual(WENT_ON('c'))
+  // A draft with text at the draw.
+  await liveKeys(k, { draft: 'fix' })
+  keyOf(k, 'k')
+  expect(await landed(k)).toEqual(WENT_ON('k'))
+
+  // k with the draft changed under its read: the draft is kept.
+  await liveKeys(k)
+  k.seen.promptHeld = true
+  keyOf(k, 'k')
+  await later()
+  k.seen.draft = 'fix'
+  k.seen.releasePrompt()
+  expect(await landed(k)).toEqual(NOTHING)
+  // The same with c.
+  k.seen.draft = ''
+  await liveKeys(k)
+  k.seen.promptHeld = true
+  keyOf(k, 'c')
+  await later()
+  k.seen.draft = 'fix'
+  k.seen.releasePrompt()
+  expect(await landed(k)).toEqual(NOTHING)
+
+  // k when the draw's read worked and the later one fails: it fills, as a press does.
+  k.seen.draft = ''
+  await liveKeys(k)
+  k.seen.draftFails = true
+  keyOf(k, 'k')
+  expect(await landed(k)).toEqual({ on: [], filled: ['/quorum:run '] })
+  k.seen.draftFails = false
+})
+
+test('clear offer card: a key outlived by its card fills nothing', async ($, on) => {
+  const k = kit(on)
+  await $.session.start(START)
+  // After a turn start, a session start or end, or a /clear (each retires the card), then the keys go on.
+  await liveKeys(k)
+  retireOffer()
+  keyOf(k, 'c')
+  keyOf(k, 'k')
+  expect(await landed(k)).toEqual(WENT_ON('c', 'k'))
+  // A k whose read is pending when the card retires fills nothing.
+  await liveKeys(k)
+  k.seen.promptHeld = true
+  keyOf(k, 'k')
+  await later()
+  retireOffer()
+  k.seen.releasePrompt()
+  expect(await landed(k)).toEqual(NOTHING)
+})
+
+test('clear offer card: the key hook answers without awaiting', async ($, on) => {
+  const k = kit(on)
+  await $.session.start(START)
+  await liveKeys(k)
+  k.seen.promptHeld = true
+  const race = await Promise.race([Promise.resolve(keyOf(k, 'c')).then(() => 'answered'), settle().then(() => 'held')])
+  expect(race).toBe('answered')
+  expect(k.seen.keysOn).toEqual([])
+  k.seen.releasePrompt()
+  expect(await landed(k)).toEqual({ on: [], filled: ['/clear'] })
+})

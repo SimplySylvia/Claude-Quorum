@@ -17,7 +17,7 @@
 // It also draws a stage's /clear offer as a card, in the band or as a placed row, whose buttons only fill the prompt.
 
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register, RenderComponent, RenderInput, Timer, TurnStepResult } from 'claude-code'
+import type { EngineInterface, Hook, Register, RenderComponent, RenderInput, Timer, TurnStepResult } from 'claude-code'
 
 import type { Blind, ChangedFile, Check, ClearedRecord, FileList, Findings, FindingsView, MapReview, MapTask, MapTaskRun, MapTicket, MapView, Now, OtherTask, PlanNote, PlanView, PullRequest, QuorumAgent, Review, Reviewer, Round, RoundKept, RunMarker, Section, SkillRecord, Snapshot, Stage } from '../../types'
 import {
@@ -128,6 +128,11 @@ const offers = new Map<number, OfferCard>()
 let liveOffer: number | null = null
 // The card whose Clear now was pressed over a draft: it shows the warning until the next press or retirement.
 let warnedOffer: number | null = null
+// The terminal keys c and k (CLEAR_KEYS), which a key hook has 50 ms to answer, so it reads only these: `isPromptEmpty`,
+// whether the prompt box held no text at its last edit, change or the card's own read (false when unknown); `keysShown`,
+// whether the last terminal draw showed the live card's choice rows. One object, exported with the functions below it
+// for the tests: the engine runs the hooks in a module copy of its own, so a test reaches them only by calling these.
+export const offerKeys = { isPromptEmpty: false, keysShown: false }
 let offerEpoch = 0
 // The newest card's id: a card's id is the clock's, or one more than this when the clock has not moved on, so an id
 // is never used twice, not even by a reload's card beside an older row.
@@ -1655,9 +1660,21 @@ async function bandItems($: EngineInterface, e: RenderOf<'AbovePrompt'>) {
 
 type RenderOf<C extends RenderComponent> = RenderInput<C>
 
-function retireOffer() {
+type KeyArgs = Parameters<Hook<'ui.key'>>
+// The key hooks' one body (they must be function literals, one per key): take the key and press the choice after
+// answering, or let the key go on. Never awaits, so the answer is in time; the press's own failures end here.
+export function takeKey(which: 'c' | 'k', $: KeyArgs[0], e: KeyArgs[1], next: KeyArgs[2]) {
+  const id = liveOffer
+  if (id === null || !offerKeys.keysShown || !offerKeys.isPromptEmpty || e.ctrl || e.meta || e.shift) return next(e)
+  void Promise.resolve().then(() => (which === 'c' ? pressClear($, id) : pressContinue($, id, true))).catch(() => undefined)
+  return {}
+}
+
+export function retireOffer() {
   liveOffer = null
   warnedOffer = null
+  offerKeys.isPromptEmpty = false
+  offerKeys.keysShown = false
   offerEpoch++
 }
 
@@ -1670,7 +1687,7 @@ function formOf(surface: string): OfferForm | null {
 // The /clear offer card for `text`, the main turn's answer that ended with the offer: reads the gate setting and the
 // task's files, keeps the card, and makes it the live one unless a turn or a session start or end came meanwhile.
 // Never awaited by the turn's end and never throws: a read that fails draws the card with less on it.
-async function showOffer($: EngineInterface, text: string): Promise<void> {
+export async function showOffer($: EngineInterface, text: string): Promise<void> {
   try {
     const epoch = offerEpoch
     const offer = parseClearOffer(text)
@@ -1683,10 +1700,12 @@ async function showOffer($: EngineInterface, text: string): Promise<void> {
     const id = Math.max(await $.clock.now().catch(() => 0), lastOfferId + 1)
     lastOfferId = id
     const placed = CLEAR_PLACED_ROW ? await $.ui.place({ id: `clear-offer-${id}` }).catch(() => null) : null
+    const draft = await $.prompt.read().catch(() => null)
     offers.set(id, { ...offer, gate, saved: found.filter((n): n is (typeof SAVED_FILES)[number] => n !== null), id, isPlaced: placed?.isPlaced === true })
     for (const old of [...offers.keys()].slice(0, Math.max(0, offers.size - OFFERS_KEPT))) offers.delete(old)
     if (epoch !== offerEpoch) return
     liveOffer = id
+    offerKeys.isPromptEmpty = draft !== null && draft.text.trim() === ''
     redraw($)
   } catch {
     // No card: the answer's own text still shows the offer.
@@ -1729,7 +1748,7 @@ function offerCard($: EngineInterface, e: RenderOf<'AbovePrompt' | 'Placed'>, ca
 
 // Clear now: /clear alone, only over an empty draft, never sent; for the live card only. A draft it cannot read, or any
 // other text, keeps the draft and shows the warning; a fill that fails or is refused shows nothing.
-async function pressClear($: EngineInterface, id: number): Promise<void> {
+export async function pressClear($: EngineInterface, id: number): Promise<void> {
   if (id !== liveOffer) return
   warnedOffer = null
   redraw($)
@@ -1746,11 +1765,21 @@ async function pressClear($: EngineInterface, id: number): Promise<void> {
 }
 
 // Continue as is: the resume command through fillPrompt, the draft kept as its arguments; for the live card only.
-async function pressContinue($: EngineInterface, id: number): Promise<void> {
+// A key (`isKey`) went on the draft read when it was pressed, so it reads again: text that came since is kept and warned of.
+export async function pressContinue($: EngineInterface, id: number, isKey = false): Promise<void> {
   if (id !== liveOffer) return
   const card = offers.get(id)
   warnedOffer = null
   redraw($)
+  if (isKey) {
+    const draft = await $.prompt.read().catch(() => null)
+    if (id !== liveOffer) return
+    if (draft !== null && draft.text.trim() !== '') {
+      warnedOffer = id
+      redraw($)
+      return
+    }
+  }
   if (card) await fillPrompt($, card.resume)
 }
 
@@ -2140,8 +2169,27 @@ export const register: Register = (on, options) => {
   on('ui.render', { component: 'Placed' }, async ($, e, next) => {
     const id = e.props.plugin === OWN ? /^clear-offer-(\d+)$/.exec(e.props.id)?.[1] : undefined
     const card = id === undefined ? undefined : offers.get(Number(id))
+    // The keys show while the live card's row is in the viewport (an absent `onScreen` is the surface not saying).
+    if (card && card.id === liveOffer && e.surface === 'terminal') offerKeys.keysShown = e.props.onScreen !== null
     return (card && offerCard($, e, card, e.viewport?.columns ?? 80)) ?? next(e)
   }).catch(($, e, next) => next(e))
+
+  // c and k over an empty terminal prompt put the card's two choices in the prompt, while the card shows its keys. A key
+  // hook answers within 50 ms and takes the key it answers, so it reads only module state (offerKeys) and
+  // never awaits: the press runs after it answers. One hook per key, as an unmatched key raises no wait.
+  if (CLEAR_KEYS) {
+    on('prompt.edit', async ($, e, next) => {
+      const r = await next(e)
+      offerKeys.isPromptEmpty = !r.text.trim()
+      return r
+    }).catch(($, e, next) => next(e))
+    on('prompt.change', ($, e, next) => {
+      offerKeys.isPromptEmpty = !e.text.trim()
+      return next(e)
+    }).catch(($, e, next) => next(e))
+    on('ui.key', { component: 'Prompt', key: 'c' }, ($, e, next) => takeKey('c', $, e, next)).catch(($, e, next) => next(e))
+    on('ui.key', { component: 'Prompt', key: 'k' }, ($, e, next) => takeKey('k', $, e, next)).catch(($, e, next) => next(e))
+  }
 
   // A session ends (a /clear included, which fires no session.start): no card outlives it.
   on('session.end', ($, e, next) => {
@@ -2159,6 +2207,8 @@ export const register: Register = (on, options) => {
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const row = await bandItems($, e)
     const card = bandCard($, e)
+    // The keys show while the band draws the card's rows; a placed row's own hook sets them for that form.
+    if (e.surface === 'terminal' && !(liveOffer !== null && offers.get(liveOffer)?.isPlaced)) offerKeys.keysShown = card !== null && !e.props.isCollapsed
     if (!card) return row ?? next(e)
     const { Box } = $.ui.resolve(e)
     return <Box flexDirection="column">{row}{card}</Box>

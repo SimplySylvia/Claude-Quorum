@@ -36,6 +36,8 @@ export const settle = async () => {
 // records the text. While `seen.promptHeld` is true, `prompt.read` and `prompt.fill` wait for `seen.releasePrompt()`,
 // which sets `seen.promptHeld` to false first and then frees the held calls, so a call made after it does not wait
 // again (the other holds keep their flag; this one differs on purpose).
+// `seen.readPrompt()` and `seen.fillPrompt({ text })` are the same two calls, for a test that has no plugin `$` to make
+// them with. `seen.keysOn` lists the keys a test's key hook did not take.
 export function world(on: On, files: Record<string, string>, root = '/repo', mtimes: Record<string, number> = {}, links: string[] = [], o: { cwd?: string; clock?: false } = {}) {
   const seen = {
     status: [] as (string | undefined)[], toasts: [] as string[], toastMs: [] as (number | undefined)[], notified: [] as string[], session: 'sess-a',
@@ -43,11 +45,13 @@ export function world(on: On, files: Record<string, string>, root = '/repo', mti
     panes: [] as { id: string; title: string | undefined; focus: true | undefined }[], closes: [] as { id: string; origin: string }[], up: [] as string[], refused: [] as string[],
     paneAnswer: 'placed' as 'placed' | 'unplaced' | 'held', panesHeld: false, panesAtCall: false, closesHeld: false, unplaced: [] as string[], focusCalls: 0, fileReads: [] as string[], readGate: null as Promise<void> | null, readsWaiting: 0,
     fsLog: [] as string[], readFails: {} as Record<string, string>, writeFails: '',
-    draftFails: false, fillAnswer: 'filled' as 'filled' | 'dialog' | 'throw', promptHeld: false,
+    keysOn: [] as string[], draftFails: false, fillAnswer: 'filled' as 'filled' | 'dialog' | 'throw', promptHeld: false,
     release: () => { for (const go of heldOpens.splice(0)) go() },
     releasePanes: () => { for (const go of heldPanes.splice(0)) go() },
     releaseCloses: () => { for (const go of heldCloses.splice(0)) go() },
     releasePrompt: () => { seen.promptHeld = false; for (const go of heldPrompt.splice(0)) go() },
+    readPrompt: () => readPrompt(),
+    fillPrompt: (e: { text: string; origin?: unknown }) => fillPrompt(e),
   }
   const heldOpens: (() => void)[] = []
   const heldPanes: (() => void)[] = []
@@ -179,11 +183,11 @@ export function world(on: On, files: Record<string, string>, root = '/repo', mti
     if (seen.copyFails === 'deny') return { deny: 'test' }
     return { value: { isCopied: true as const } }
   })
-  on('prompt.read', () => {
+  const readPrompt = () => {
     const answer = () => (seen.draftFails ? { deny: 'test' } : { value: { text: seen.draft, cursor: seen.draft.length } })
     return waitPrompt()?.then(answer) ?? answer()
-  })
-  on('prompt.fill', (_, e) => {
+  }
+  const fillPrompt = (e: { text: string; origin?: unknown }) => {
     const answer = () => {
       if (seen.fillAnswer === 'throw') throw new Error('fill: test')
       if (seen.fillAnswer === 'dialog') return { isFilled: false, refusal: 'dialog' as const, origin: e.origin }
@@ -191,6 +195,8 @@ export function world(on: On, files: Record<string, string>, root = '/repo', mti
       return { isFilled: true, origin: e.origin }
     }
     return waitPrompt()?.then(answer) ?? answer()
-  })
+  }
+  on('prompt.read', () => readPrompt())
+  on('prompt.fill', (_, e) => fillPrompt(e))
   return seen
 }
