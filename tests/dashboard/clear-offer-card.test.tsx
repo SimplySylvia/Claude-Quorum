@@ -253,6 +253,8 @@ test('clear offer card: what sets the keys and the empty-prompt flag', () => {
   // A placed row: the live card's, on the terminal, while in the viewport.
   expect(placedKeysShown('terminal', true, { top: 1 })).toBe(true)
   expect(placedKeysShown('terminal', true, null)).toBe(false)
+  // An absent onScreen is the surface not saying, so the keys show.
+  expect(placedKeysShown('terminal', true, undefined)).toBe(true)
   expect(placedKeysShown('terminal', false, { top: 1 })).toBe(null)
   expect(placedKeysShown('desktop', true, { top: 1 })).toBe(null)
   // Whitespace is not a draft.
