@@ -14,9 +14,10 @@
 // show's file tree, from the same render as the Quorum pane, and the Agents pane each recorded Quorum agent's calls.
 // Closing the Quorum tab closes the others; a tab the person closed by hand stays closed until /quorum-dashboard or
 // the band's Dashboard button reopens it.
+// It also draws a stage's /clear offer as a card, in the band or as a placed row, whose buttons only fill the prompt.
 
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register, Timer, TurnStepResult } from 'claude-code'
+import type { EngineInterface, Register, RenderComponent, RenderInput, Timer, TurnStepResult } from 'claude-code'
 
 import type { Blind, ChangedFile, Check, ClearedRecord, FileList, Findings, FindingsView, MapReview, MapTask, MapTaskRun, MapTicket, MapView, Now, OtherTask, PlanNote, PlanView, PullRequest, QuorumAgent, Review, Reviewer, Round, RoundKept, RunMarker, Section, SkillRecord, Snapshot, Stage } from '../../types'
 import {
@@ -35,6 +36,8 @@ import { coverageOf, criteriaRows, fileHref, fileMark, fitFrame, FRAME_LABEL_WID
 import { parsePlanNotes, setPlanNote } from './plan-md.js'
 import { mask } from './mask'
 import { clearedParts, clearedPath, clearedRoom, parseCleared } from './cleared'
+import { SAVED_FILES, gateOf, offerRows, parseClearOffer } from './clear-offer'
+import type { OfferForm, OfferView } from './clear-offer'
 import { COMMAND_SKILLS, normalizeSkill, requestArgs, toolWords, typedCommand } from './skill'
 import { badgeFor, isApproveWait, nextOf } from './badge'
 import type { Badge } from './badge'
@@ -114,6 +117,19 @@ let clearedLoad: number | null = null
 // starts (the root may move into a worktree of the same repo, whose `commondir` leads to the same main tree), so a
 // check then costs one read of the record.
 let clearedAt: { id: string; path: string } | null = null
+// The /clear offers this session showed, the newest 20 by id, and the id of the live one: the card the person can act
+// on. Only the offer of the latest turn that ended with one is live; a turn start, a session start or end retires it
+// (retireOffer), and a read that began before then no longer makes it live (`offerEpoch`). Memory only, never an atom:
+// no other session or reload may draw a card for an offer this process did not see (requirement 9).
+// `isPlaced`: the engine placed this offer's row, so the band draws no card for it.
+type OfferCard = OfferView & { id: number; isPlaced: boolean }
+const OFFERS_KEPT = 20
+const offers = new Map<number, OfferCard>()
+let liveOffer: number | null = null
+let offerEpoch = 0
+// The newest card's id: a card's id is the clock's, or one more than this when the clock has not moved on, so an id
+// is never used twice, not even by a reload's card beside an older row.
+let lastOfferId = 0
 // How long a PR lookup stands before the next refresh asks GitHub again.
 const PR_TTL_MS = 2 * 60 * 1000
 // How long a `quorum-map tasks` attempt stands before the next refresh runs it again.
@@ -1522,6 +1538,190 @@ async function syncPlanPane($: EngineInterface, t: Snapshot | null): Promise<voi
   }
 }
 
+// The band's row, as the AbovePrompt hook draws it: null where the hook leaves the band to the engine (no task, review
+// or map to show, or a survey owns the band).
+async function bandItems($: EngineInterface, e: RenderOf<'AbovePrompt'>) {
+  const t = await read($, task)
+  // A running reviewer that hasn't replied yet counts in its round (nowWith, reviewWith).
+  const running = runningRoles(await read($, agents))
+  const live = liveReview(await read($, reviews))
+  const r = live && reviewWith(live, running)
+  const m = await read($, map)
+  if ((!t && !r && !m?.isSession) || e.props.hasSurvey) return null
+  const { Box, Button, Text } = $.ui.resolve(e)
+  const columns = e.props.bodyColumns ?? 120
+  // The Dashboard button's press (pressDashboard) works from the panes as this draw lists them.
+  const panes = await $.ui.panes().catch(() => [])
+  const pressOpen = () => pressDashboard($, dueTabs(t?.status ?? ''), upOf(panes), panes.map(p => p.id), t?.slug ?? '')
+  // A map session: four items, so the band never crowds. The badge is amber while the map waits on the person; the
+  // phase dots, then the current phase by name.
+  if (m?.isSession) {
+    const phases = mapStepper(m, await read($, mapStates))
+    const current = phases[mapPhase(m)]
+    return (
+      <Box flexDirection="row" gap={2}>
+        <Text backgroundColor={mapWaits(m) ? 'warning' : 'claude'} color="inverseText" bold> MAP </Text>
+        <Text dimColor>{m.slug}</Text>
+        <Text>
+          {phases.map((p, i) => <Text key={`phase-${i}`} color={p[0]?.color}>{p[0]?.text}</Text>)}
+          <Text bold>{current?.[1]?.text ?? ''}</Text>
+        </Text>
+        <Button key="open" label="Dashboard" onPress={pressOpen} />
+      </Box>
+    )
+  }
+  // No task, only a review: its status, what it reviews, and how far it got.
+  if (!t && r) {
+    return (
+      <Box flexDirection="row" gap={2}>
+        <Text backgroundColor="claude" color="inverseText" bold> {r.status} </Text>
+        {columns >= 90 ? <Text dimColor>{r.id} · {r.risk}</Text> : null}
+        <Text bold>{reviewProgress(r)}</Text>
+        <Button key="open" label="Dashboard" onPress={pressOpen} />
+      </Box>
+    )
+  }
+  if (!t) return null
+  const known = prOf(t, await read($, pr))
+  // The badge's words, colour and Next from the status, the markers, the running agent and the skill record; the
+  // raw status is the Task card's.
+  const now = await badgeNow($, t, known)
+  const { stages: rail, label: currentLabel } = now.rail
+  const problems = problemsOf(t)
+  const progress = [reviewerProgress(nowWith(t.now, running)), checkProgress(t.checks, t.proof !== null, t.isProofStale)].filter(Boolean).join(' · ')
+  // The recorded change's file count, once the build has a base (the Task card's footprint line).
+  const fp = t.files ? footprint(t.files, t.rounds, t.head, awaitingOf(t.codeView, t.rereview)) : null
+  // Each item's text as drawn, '' for one not on show at this width.
+  const badge = ` ${columns >= 110 ? now.badge.long : now.badge.short} `
+  // While a command runs with no agent, the words of its last tool call in this turn, after the rail.
+  const trail = now.record === 'live' && now.agentType === null ? now.tool : ''
+  const id = columns >= 90 ? `${t.slug} · ${t.risk}` : ''
+  const progressText = columns >= 110 ? progress : ''
+  const filesText = columns >= 110 && fp ? plural(fp.files, 'file') : ''
+  const problem = (columns >= 110 ? problems.join(' · ') : problems[0]) ?? ''
+  // A review running beside the task, briefly: the pane has the rest.
+  const reviewText = r && columns >= 110 ? `${r.id}: ${reviewProgress(r)}` : ''
+  // During a run: its words in Next's place while it goes or waits, and `run stopped` beside a Next once it stopped.
+  const marker = await read($, run)
+  const view = marker ? runView(marker, t.status, t.risk, runTurn, t.isFast, t.escalatedCause) : null
+  const isStopped = view?.state === 'stopped'
+  const words = view ? runForms(view, columns, problem !== '') : null
+  // Next only at a ready, sign-off, halted or merged moment, with nothing running (nextOf): a stopped run's ready
+  // stage continues it with `/quorum:run` and its `--until`, never `--yes`.
+  const nextCmd = nextOf(now.badge, { view, until: marker?.until ?? '' }, e.props.isWorking || now.agentType !== null || now.record === 'live')
+  const nextLabel = columns >= 110 ? `▶ ${nextCmd}` : '▶ Next'
+  // Outside a run the row gives way as a stopped run's does: the problem is cut, then the slug goes, then the dots
+  // with their label, then the extras.
+  const fit = fitRun(columns, {
+    badge,
+    id,
+    rail: `${rail.map(s => GLYPH[s.state][0]).join('')}${currentLabel ? ` ${currentLabel}` : ''}`,
+    extras: [progressText, filesText, reviewText],
+    problem,
+    buttons: [...(nextCmd ? [nextLabel] : []), 'Dashboard'],
+    trail,
+  }, view ? words?.forms ?? [] : [], view ? isStopped : true)
+  const hasExtras = fit.hasExtras
+  const shownProblem = fit.problem
+
+  return (
+    <Box flexDirection="row" gap={2}>
+      <Text backgroundColor={now.badge.color} color="inverseText" bold>{badge}</Text>
+      {id && fit.hasId ? <Text dimColor>{id}</Text> : null}
+      {fit.hasRail ? (
+        <Text>
+          {rail.map(s => {
+            const [glyph, color] = GLYPH[s.state]
+            return <Text key={s.name} color={color}>{glyph}</Text>
+          })}
+          {currentLabel ? <Text bold> {currentLabel}</Text> : null}
+        </Text>
+      ) : null}
+      {fit.trail ? <Text dimColor wrap="truncate-end">{fit.trail}</Text> : null}
+      {progressText && hasExtras ? <Text dimColor>{progressText}</Text> : null}
+      {filesText && hasExtras ? <Text dimColor>{filesText}</Text> : null}
+      {shownProblem ? <Text color="error">{shownProblem}</Text> : null}
+      {reviewText && hasExtras ? <Text dimColor>{reviewText}</Text> : null}
+      {fit.words && words ? <Box flexShrink={0}><Text color={words.color} bold={words.isBold} wrap="truncate-end">{fit.words}</Text></Box> : null}
+      <Box flexDirection="row" gap={1}>
+        {nextCmd ? <Button key="next" variant="primary" label={nextLabel} onPress={() => void fillPrompt($, nextCmd)} /> : null}
+        <Button key="open" label="Dashboard" onPress={pressOpen} />
+      </Box>
+    </Box>
+  )
+}
+
+type RenderOf<C extends RenderComponent> = RenderInput<C>
+
+function retireOffer() {
+  liveOffer = null
+  offerEpoch++
+}
+
+// The card's form on a surface: the terminal's with keys or with buttons, the app's when probe (a) passed, else none.
+function formOf(surface: string): OfferForm | null {
+  if (surface === 'terminal') return CLEAR_KEYS ? 'keys' : 'buttons'
+  return CLEAR_APP_CARD ? 'app' : null
+}
+
+// The /clear offer card for `text`, the main turn's answer that ended with the offer: reads the gate setting and the
+// task's files, keeps the card, and makes it the live one unless a turn or a session start or end came meanwhile.
+// Never awaited by the turn's end and never throws: a read that fails draws the card with less on it.
+async function showOffer($: EngineInterface, text: string): Promise<void> {
+  try {
+    const epoch = offerEpoch
+    const offer = parseClearOffer(text)
+    if (offer === null) return
+    const gate = gateOf(await $.config.list().catch(() => null))
+    const root = await $.session.root().catch(() => null)
+    // The slug's pattern allows no `/`, so no read leaves .tasks/.
+    const dir = root === null ? null : `${(await gitPaths($, root)).tasksRoot}/.tasks/${offer.slug}`
+    const found = await Promise.all(SAVED_FILES.map(async name => (dir !== null && (await readOr($, `${dir}/${name}`)) !== null ? name : null)))
+    const id = Math.max(await $.clock.now().catch(() => 0), lastOfferId + 1)
+    lastOfferId = id
+    const placed = CLEAR_PLACED_ROW ? await $.ui.place({ id: `clear-offer-${id}` }).catch(() => null) : null
+    offers.set(id, { ...offer, gate, saved: found.filter((n): n is (typeof SAVED_FILES)[number] => n !== null), id, isPlaced: placed?.isPlaced === true })
+    for (const old of [...offers.keys()].slice(0, Math.max(0, offers.size - OFFERS_KEPT))) offers.delete(old)
+    if (epoch !== offerEpoch) return
+    liveOffer = id
+    redraw($)
+  } catch {
+    // No card: the answer's own text still shows the offer.
+  }
+}
+
+// The card's rows as one column of Boxes, each keyed `clear-offer:<id>:<row>`; null on a surface that draws none.
+// Only the live card draws its choices; an older one keeps the lines that say what the offer was.
+function offerCard($: EngineInterface, e: RenderOf<'AbovePrompt' | 'Placed'>, card: OfferCard, columns: number) {
+  const form = formOf(e.surface)
+  if (form === null) return null
+  const { Box, Text } = $.ui.resolve(e)
+  const rows = offerRows(card, form, columns, { isLive: card.id === liveOffer, isWarned: false, isPlaced: card.isPlaced })
+  return (
+    <Box flexDirection="column">
+      {[...rows.head, ...rows.clear, ...rows.cont, ...rows.foot].map(row => (
+        <Box key={`clear-offer:${card.id}:${row.key}`}>
+          <Text>
+            {row.parts.map((p, i) => <Text key={`part-${i}`} color={p.color} dimColor={p.isDim} bold={p.isBold}>{p.text}</Text>)}
+          </Text>
+        </Box>
+      ))}
+    </Box>
+  )
+}
+
+// The live card under the band's row, or null: none while a survey owns the band or when the offer's row is placed
+// in the conversation. A card that fails to draw drops only itself.
+function bandCard($: EngineInterface, e: RenderOf<'AbovePrompt'>) {
+  try {
+    const card = liveOffer === null ? undefined : offers.get(liveOffer)
+    if (!card || card.isPlaced || e.props.hasSurvey) return null
+    return offerCard($, e, card, e.props.bodyColumns ?? 120)
+  } catch {
+    return null
+  }
+}
+
 export const register: Register = (on, options) => {
   const maxRounds = Number(options.max_rounds ?? 3) || 3
   // File type icons in the findings tree: only `nerd`, and only on the terminal (iconsOn).
@@ -1538,6 +1738,7 @@ export const register: Register = (on, options) => {
     noteErrors = {}
     pending = null
     held = null
+    retireOffer()
     turnNo++
     runTurn = { asking: 0, ended: null, isIdle: false }
     reread?.cancel()
@@ -1794,6 +1995,8 @@ export const register: Register = (on, options) => {
     } else {
       // Before the refresh, which awaits: a turn that starts while the task is read resets what this wrote.
       noteTurnEnd($, e.reason, turn)
+      // The /clear offer card, beside the refresh and never awaited: it draws only for this turn's offer.
+      if (e.reason === 'answer') void showOffer($, done.text)
       // The skill record this turn owns, as it stood at its end: only that one is settled.
       const owned = await liveRecord($).then(r => r?.n ?? null, () => null)
       await refresh($, maxRounds, false, e.reason === 'error' || e.reason === 'refusal' ? { died: e.reason } : {})
@@ -1816,6 +2019,7 @@ export const register: Register = (on, options) => {
       turnNo++
       runTurn = { asking: 0, ended: null, isIdle: false, isRunning: true }
       isQuiet = false
+      retireOffer()
       redraw($)
       void checkCleared($)
       try {
@@ -1887,6 +2091,21 @@ export const register: Register = (on, options) => {
     )
   })
 
+  // The /clear offer's row the engine placed (`clear-offer-<id>`): the card of that offer, drawn the whole width of the
+  // terminal as the row can't know a docked pane's. Any other row is left to the hooks that know it.
+  on('ui.render', { component: 'Placed' }, async ($, e, next) => {
+    const id = e.props.plugin === OWN ? /^clear-offer-(\d+)$/.exec(e.props.id)?.[1] : undefined
+    const card = id === undefined ? undefined : offers.get(Number(id))
+    return (card && offerCard($, e, card, e.viewport?.columns ?? 80)) ?? next(e)
+  }).catch(($, e, next) => next(e))
+
+  // A session ends (a /clear included, which fires no session.start): no card outlives it.
+  on('session.end', ($, e, next) => {
+    retireOffer()
+    redraw($)
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
   // The band: one row, most important first. A status badge colored by whose move it is, the task, a dot per stage
   // and the current one by name, the round's progress, then Next (it fills the prompt) and Dashboard. During a
   // /quorum:run the run's words take Next's place; on a row that doesn't fit, the words step down a form, then the
@@ -1894,115 +2113,12 @@ export const register: Register = (on, options) => {
   // not even that can be drawn the words go, and the problem and the progress give way in that order. For a stopped
   // run the problem gives way first, and `run stopped` and Next stay whole.
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    const t = await read($, task)
-    // A running reviewer that hasn't replied yet counts in its round (nowWith, reviewWith).
-    const running = runningRoles(await read($, agents))
-    const live = liveReview(await read($, reviews))
-    const r = live && reviewWith(live, running)
-    const m = await read($, map)
-    if ((!t && !r && !m?.isSession) || e.props.hasSurvey) return next(e)
-    const { Box, Button, Text } = $.ui.resolve(e)
-    const columns = e.props.bodyColumns ?? 120
-    // The Dashboard button's press (pressDashboard) works from the panes as this draw lists them.
-    const panes = await $.ui.panes().catch(() => [])
-    const pressOpen = () => pressDashboard($, dueTabs(t?.status ?? ''), upOf(panes), panes.map(p => p.id), t?.slug ?? '')
-    // A map session: four items, so the band never crowds. The badge is amber while the map waits on the person; the
-    // phase dots, then the current phase by name.
-    if (m?.isSession) {
-      const phases = mapStepper(m, await read($, mapStates))
-      const current = phases[mapPhase(m)]
-      return (
-        <Box flexDirection="row" gap={2}>
-          <Text backgroundColor={mapWaits(m) ? 'warning' : 'claude'} color="inverseText" bold> MAP </Text>
-          <Text dimColor>{m.slug}</Text>
-          <Text>
-            {phases.map((p, i) => <Text key={`phase-${i}`} color={p[0]?.color}>{p[0]?.text}</Text>)}
-            <Text bold>{current?.[1]?.text ?? ''}</Text>
-          </Text>
-          <Button key="open" label="Dashboard" onPress={pressOpen} />
-        </Box>
-      )
-    }
-    // No task, only a review: its status, what it reviews, and how far it got.
-    if (!t && r) {
-      return (
-        <Box flexDirection="row" gap={2}>
-          <Text backgroundColor="claude" color="inverseText" bold> {r.status} </Text>
-          {columns >= 90 ? <Text dimColor>{r.id} · {r.risk}</Text> : null}
-          <Text bold>{reviewProgress(r)}</Text>
-          <Button key="open" label="Dashboard" onPress={pressOpen} />
-        </Box>
-      )
-    }
-    if (!t) return next(e)
-    const known = prOf(t, await read($, pr))
-    // The badge's words, colour and Next from the status, the markers, the running agent and the skill record; the
-    // raw status is the Task card's.
-    const now = await badgeNow($, t, known)
-    const { stages: rail, label: currentLabel } = now.rail
-    const problems = problemsOf(t)
-    const progress = [reviewerProgress(nowWith(t.now, running)), checkProgress(t.checks, t.proof !== null, t.isProofStale)].filter(Boolean).join(' · ')
-    // The recorded change's file count, once the build has a base (the Task card's footprint line).
-    const fp = t.files ? footprint(t.files, t.rounds, t.head, awaitingOf(t.codeView, t.rereview)) : null
-    // Each item's text as drawn, '' for one not on show at this width.
-    const badge = ` ${columns >= 110 ? now.badge.long : now.badge.short} `
-    // While a command runs with no agent, the words of its last tool call in this turn, after the rail.
-    const trail = now.record === 'live' && now.agentType === null ? now.tool : ''
-    const id = columns >= 90 ? `${t.slug} · ${t.risk}` : ''
-    const progressText = columns >= 110 ? progress : ''
-    const filesText = columns >= 110 && fp ? plural(fp.files, 'file') : ''
-    const problem = (columns >= 110 ? problems.join(' · ') : problems[0]) ?? ''
-    // A review running beside the task, briefly: the pane has the rest.
-    const reviewText = r && columns >= 110 ? `${r.id}: ${reviewProgress(r)}` : ''
-    // During a run: its words in Next's place while it goes or waits, and `run stopped` beside a Next once it stopped.
-    const marker = await read($, run)
-    const view = marker ? runView(marker, t.status, t.risk, runTurn, t.isFast, t.escalatedCause) : null
-    const isStopped = view?.state === 'stopped'
-    const words = view ? runForms(view, columns, problem !== '') : null
-    // Next only at a ready, sign-off, halted or merged moment, with nothing running (nextOf): a stopped run's ready
-    // stage continues it with `/quorum:run` and its `--until`, never `--yes`.
-    const nextCmd = nextOf(now.badge, { view, until: marker?.until ?? '' }, e.props.isWorking || now.agentType !== null || now.record === 'live')
-    const nextLabel = columns >= 110 ? `▶ ${nextCmd}` : '▶ Next'
-    // Outside a run the row gives way as a stopped run's does: the problem is cut, then the slug goes, then the dots
-    // with their label, then the extras.
-    const fit = fitRun(columns, {
-      badge,
-      id,
-      rail: `${rail.map(s => GLYPH[s.state][0]).join('')}${currentLabel ? ` ${currentLabel}` : ''}`,
-      extras: [progressText, filesText, reviewText],
-      problem,
-      buttons: [...(nextCmd ? [nextLabel] : []), 'Dashboard'],
-      trail,
-    }, view ? words?.forms ?? [] : [], view ? isStopped : true)
-    const hasExtras = fit.hasExtras
-    const shownProblem = fit.problem
-
-    return (
-      <Box flexDirection="row" gap={2}>
-        <Text backgroundColor={now.badge.color} color="inverseText" bold>{badge}</Text>
-        {id && fit.hasId ? <Text dimColor>{id}</Text> : null}
-        {fit.hasRail ? (
-          <Text>
-            {rail.map(s => {
-              const [glyph, color] = GLYPH[s.state]
-              return <Text key={s.name} color={color}>{glyph}</Text>
-            })}
-            {currentLabel ? <Text bold> {currentLabel}</Text> : null}
-          </Text>
-        ) : null}
-        {fit.trail ? <Text dimColor wrap="truncate-end">{fit.trail}</Text> : null}
-        {progressText && hasExtras ? <Text dimColor>{progressText}</Text> : null}
-        {filesText && hasExtras ? <Text dimColor>{filesText}</Text> : null}
-        {shownProblem ? <Text color="error">{shownProblem}</Text> : null}
-        {reviewText && hasExtras ? <Text dimColor>{reviewText}</Text> : null}
-        {fit.words && words ? <Box flexShrink={0}><Text color={words.color} bold={words.isBold} wrap="truncate-end">{fit.words}</Text></Box> : null}
-        <Box flexDirection="row" gap={1}>
-          {nextCmd ? <Button key="next" variant="primary" label={nextLabel} onPress={() => void fillPrompt($, nextCmd)} /> : null}
-          <Button key="open" label="Dashboard" onPress={pressOpen} />
-        </Box>
-      </Box>
-    )
-  })
+    const row = await bandItems($, e)
+    const card = bandCard($, e)
+    if (!card) return row ?? next(e)
+    const { Box } = $.ui.resolve(e)
+    return <Box flexDirection="column">{row}{card}</Box>
+  }).catch(($, e, next) => next(e))
 
   // The approval frame: above the plan skill's approval question (its source and its first question's header), while
   // the task on show is PLANNING with a plan of steps, a summary of that plan with the Plan tab's note count, cut to

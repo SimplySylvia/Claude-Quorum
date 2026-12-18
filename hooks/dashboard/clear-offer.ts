@@ -1,3 +1,5 @@
+import type { ConfigRow } from 'claude-code'
+
 import { cellWidth, cutEnd, wrap } from './tree'
 
 export type ClearOffer = { count: number; slug: string; resume: string }
@@ -20,6 +22,12 @@ export function parseClearOffer(text: string): ClearOffer | null {
   if (resume !== three[1]) return null
   if (resume !== '/quorum:run' && resume !== '/quorum:review-loop' && resume !== `/quorum:spec-and-eval ${slug}`) return null
   return { count: Number(one[1]), slug, resume }
+}
+
+// The gate the card marks: the `quorum.clear_gate` row's value when it is a whole number above 0, else null.
+export function gateOf(rows: readonly ConfigRow[] | null): number | null {
+  const value = rows?.find(r => r.key === 'quorum.clear_gate')?.value
+  return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : null
 }
 
 // ---- The card's rows
