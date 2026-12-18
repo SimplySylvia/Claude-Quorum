@@ -319,6 +319,21 @@ cut summary doesn't fit, or on another surface the whole one doesn't, the questi
 
 The status alone means the run stops there, and the run's-end message follows.
 
+## The cleared divider
+
+- **When:** after a clear that carried a task, run or map over (the adoption moved a file), in the desktop app only, once
+  per clear. A session with no cleared record, and one whose record is older than the app's process, gets none.
+- **Words:** `Cleared <N> requests · <slug> carried over at <stage> · next <command>`, the line the hook prints, drawn as
+  one row: a rule, a "clear" glyph, the line, a rule. The count and the slug are bold, the command is code in the task's
+  colour, and a late note (` · picked up at your second prompt`, ` · found by <command>`) takes the warning colour. The
+  line is cut to the row's width, never wrapped. A part the row can't find in the line is drawn plain.
+- **Where:** under the first prompt after the clear; for a late pickup, where the task was found. Where the desktop app
+  really puts the row is not checked yet.
+- **The terminal** shows no divider; it has the hook's line.
+- **The hook's line in the app:** whether the app shows the hook's line beside the divider is not checked yet, so both
+  rows may show.
+- **Where it reads from:** the [cleared record](reference.md#cleared-record).
+
 ## The Map card
 
 - **Placement:** on a task whose state.md records `map` and `map_task`. Above the prompt, the order is the Now card,

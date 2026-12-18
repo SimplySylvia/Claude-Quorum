@@ -145,6 +145,8 @@ ended() {
 reason_files() {
   pointers s1
   mkdir -p .tasks/.usage; printf '# quorum-usage 1\nold\n' > .tasks/.usage/s1.tsv
+  mkdir -p .tasks/.cleared-sessions
+  printf 'line x\n' > .tasks/.cleared-sessions/s1; printf 'line y\n' > .tasks/.cleared-sessions/s2
 }
 # reason_input ID REASON: the hook's stdin in $IN, with the usage fixture as the transcript; REASON - leaves it out.
 reason_input() {
@@ -207,6 +209,19 @@ cleaned() {
 @test "session-end: reason clear keeps every file and calls no git and no helper" { kept clear; }
 @test "session-end: reason other keeps every file and calls no git and no helper" { kept other; }
 @test "session-end: reason prompt_input_exit removes the session's files and writes its usage row" { cleaned prompt_input_exit; }
+@test "session-end: cleared-record reason prompt_input_exit removes the session's record and leaves another's" {
+  cleaned prompt_input_exit
+  [ ! -e .tasks/.cleared-sessions/s1 ]
+  [ -f .tasks/.cleared-sessions/s2 ]
+}
+@test "session-end: cleared-record reason clear keeps the record and calls no git" {
+  kept clear
+  [ -f .tasks/.cleared-sessions/s1 ] && [ -f .tasks/.cleared-sessions/s2 ]
+}
+@test "session-end: cleared-record reason other keeps the record and calls no git" {
+  kept other
+  [ -f .tasks/.cleared-sessions/s1 ] && [ -f .tasks/.cleared-sessions/s2 ]
+}
 @test "session-end: reason logout removes the session's files and writes its usage row" { cleaned logout; }
 @test "session-end: reason resume removes the session's files and writes its usage row" { cleaned resume; }
 @test "session-end: reason missing removes the session's files and writes its usage row" { cleaned -; }

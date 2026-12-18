@@ -545,6 +545,17 @@ export type RunMarker = { since: string; until: RunStage | ''; isYes: boolean }
 // the masked words of the last main-session tool call of the current main turn ('' for none).
 export type SkillRecord = { name: string; args: string; at: number; n: number; session: string; state: 'live' | 'paused' | 'ended'; tool: string }
 
+// The record the adoption of a cleared session writes at .tasks/.cleared-sessions/<new session id> (libexec/adopt.sh's
+// quorum_adopt_record), one `key value` per line: `line` is the hook's line, `slug` the carried task's slug, `stage` its
+// status, `requests` the count of the old session's requests (digits), `moved` what moved, `by` who adopted
+// (`first-prompt`, `second-prompt` or a command), and `at` the epoch seconds of the write. A missing or bad `slug`,
+// `stage`, `requests` or `at` is null; a missing `moved` or `by` is ''.
+export type ClearedRecord = { line: string; slug: string | null; stage: string | null; requests: string | null; moved: string; by: string; at: number | null }
+
+// The divider on show: the session it is for, the record it draws, and whether the engine placed its row (the dashboard's
+// `cleared` atom). It stays through a reload of the plugin's code, so the render hooks draw it only for `session`.
+export type ClearedShown = { session: string; record: ClearedRecord; isPlaced: boolean }
+
 declare module 'claude-code' {
   interface PluginState {
     quorum: {
@@ -576,6 +587,8 @@ declare module 'claude-code' {
       plantab: Shaped<PlanTab | null>
       // The set's pane ids the person closed by hand, which an unasked open skips; a session start empties it.
       handclosed: Shaped<string[]>
+      // The cleared divider on show (ClearedShown); null for none.
+      cleared: Shaped<ClearedShown | null>
     }
   }
 }

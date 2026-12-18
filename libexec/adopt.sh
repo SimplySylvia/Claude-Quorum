@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2034  # QA_LINE is set for the scripts that source this file
+# shellcheck disable=SC2034  # QA_LINE, QA_CMD, QA_SLUG, QA_STAGE, QA_N, QA_MOVED, QA_NEW: set for the sourcing scripts
 # Sourced by hooks/prompt-adopt.sh and hooks/session-laws.sh (for quorum_adopt_command only), and for the fallback by
 # quorum-active-task --adopt, quorum-run enter and quorum-map enter: after a clear, move the cleared session's files
 # to the new session id and build the line that says so. Not run on its own. This file only defines functions;
@@ -30,13 +30,22 @@
 #     pointer's line 1, else the moved run marker's `slug` line; <status> is its state.md status, `?` when unreadable.
 #     A moved run marker gives `next /quorum:run` (`the run carried over` with no slug). A moved pointer alone names
 #     the command for its status; with no valid slug it reads `the task carried over · next /quorum:run`. A moved map
-#     marker alone gives `map <map> carried over · next /quorum:map <map>`.
+#     marker alone gives `map <map> carried over · next /quorum:map <map>`. It also sets, for quorum_adopt_record,
+#     QA_NEW (NEW), QA_MOVED (the kinds moved, space separated), QA_SLUG and QA_STAGE (the status, only with a slug)
+#     and QA_N (the request count, only when all digits); each is empty otherwise, and all are reset at its start.
+#     It removes OLD's cleared record (QA_MAIN/.tasks/.cleared-sessions/OLD) once a file has moved, and only then.
+# quorum_adopt_record LINE BY
+#     after quorum_adopt returned 0, writes QA_MAIN/.tasks/.cleared-sessions/QA_NEW: the keys line, slug, stage,
+#     requests, moved, by and at (epoch seconds), one per line. slug and stage are left out with no QA_SLUG, requests
+#     with no QA_N. A control character in a value becomes a space. It writes `.QA_NEW.tmp` beside it and renames it;
+#     on any failure it removes the .tmp and returns 1.
 # quorum_adopt_fallback BIN NEW BY [ROOT MAIN]
 #     the adoption a command makes when the first prompt's hook hasn't (the desktop app writes the transcript only
 #     after that hook runs). ROOT and MAIN are the new session's, else read from
 #     `CLAUDE_CODE_SESSION_ID=NEW BIN/quorum-active-task --all`. When NEW is a valid id with no file in MAIN/.tasks, it
 #     reads the old id from NEW's own transcript (quorum_adopt_log, then quorum_adopt_old_id) and runs quorum_adopt on
-#     that one id. After an adoption it prints `QA_LINE · found by BY` on stderr and returns 0. Every other case returns
+#     that one id. After an adoption it writes the cleared record (quorum_adopt_record, a failure ignored), prints
+#     `QA_LINE · found by BY` on stderr and returns 0. Every other case returns
 #     1 and prints nothing. It writes no usage row: the hook does.
 # quorum_adopt_command STATUS SLUG
 #     sets QA_CMD to the command a task at STATUS takes next: `/quorum:spec-and-eval SLUG` at SPECCING, /quorum:plan at
@@ -44,7 +53,7 @@
 #     else /quorum:run. It prints nothing and starts no subshell. quorum_adopt uses it for a moved pointer.
 # Every helper's stderr goes to /dev/null. Bash 3.2 compatible.
 
-QA_ROOT='' QA_MAIN='' QA_LOG='' QA_LINE='' QA_CMD=''
+QA_ROOT='' QA_MAIN='' QA_LOG='' QA_LINE='' QA_CMD='' QA_SLUG='' QA_STAGE='' QA_N='' QA_MOVED='' QA_NEW=''
 # The patterns sit in variables, as bash 3.2's =~ needs (bin/quorum-active-task does the same).
 QA_ID_PAT='^[A-Za-z0-9][A-Za-z0-9_-]*$'
 QA_SLUG_PAT='^[A-Za-z0-9][A-Za-z0-9._-]*$'
@@ -94,7 +103,7 @@ quorum_adopt_command() {
 
 quorum_adopt() {
   local bin=$1 old=$2 new=$3 out tasks kind moved='' k run slug='' status n head middle='' cmd='' map
-  QA_ROOT='' QA_MAIN='' QA_LOG='' QA_LINE=''
+  QA_ROOT='' QA_MAIN='' QA_LOG='' QA_LINE='' QA_SLUG='' QA_STAGE='' QA_N='' QA_MOVED='' QA_NEW=''
   # Resolved with the old id: above the repo, only the old id's pointer makes the repo the root.
   out=$(CLAUDE_CODE_SESSION_ID="$old" "$bin/quorum-active-task" --all 2>/dev/null) || return 3
   { IFS= read -r _; IFS= read -r QA_ROOT; IFS= read -r _; IFS= read -r QA_MAIN; } <<EOF
@@ -117,6 +126,7 @@ EOF
     fi
   done
   [ -n "$moved" ] || return 1
+  rm -f "$tasks/.cleared-sessions/$old" 2>/dev/null
 
   run="$tasks/.run-sessions/$new"
   case " $moved " in *" run "*)
@@ -168,7 +178,25 @@ EOF
       fi ;;
   esac
   QA_LINE="$head · $middle · next $cmd"
+  QA_NEW=$new QA_MOVED=${moved# }
+  if [ -n "$slug" ]; then QA_SLUG=$slug QA_STAGE=$status; fi
+  case $n in ''|*[!0-9]*) ;; *) QA_N=$n ;; esac
   return 0
+}
+
+# quorum_adopt_record LINE BY: see the header.
+quorum_adopt_record() {
+  local line=${1//[[:cntrl:]]/ } by=${2//[[:cntrl:]]/ } dir tmp at
+  [ -n "$QA_MAIN" ] && [[ $QA_NEW =~ $QA_ID_PAT ]] || return 1
+  dir="$QA_MAIN/.tasks/.cleared-sessions"; tmp="$dir/.$QA_NEW.tmp"
+  at=$(date +%s 2>/dev/null) || return 1
+  if { mkdir -p "$dir" && { printf 'line %s\n' "$line"
+      [ -z "$QA_SLUG" ] || printf 'slug %s\nstage %s\n' "${QA_SLUG//[[:cntrl:]]/ }" "${QA_STAGE//[[:cntrl:]]/ }"
+      [ -z "$QA_N" ] || printf 'requests %s\n' "$QA_N"
+      printf 'moved %s\nby %s\nat %s\n' "${QA_MOVED//[[:cntrl:]]/ }" "$by" "$at"; } > "$tmp" \
+    && mv -f "$tmp" "$dir/$QA_NEW"; } 2>/dev/null; then return 0; fi
+  rm -f "$tmp" 2>/dev/null
+  return 1
 }
 
 quorum_adopt_fallback() {
@@ -188,6 +216,7 @@ EOF
   new_log=$(quorum_adopt_log "$bin" "$root" "$new") || return 1
   old=$(quorum_adopt_old_id "$new_log" "$new") || return 1
   quorum_adopt "$bin" "$old" "$new" || return 1
+  quorum_adopt_record "$QA_LINE · found by $by" "$by" || true
   printf '%s · found by %s\n' "$QA_LINE" "$by" >&2 || true
   return 0
 }
