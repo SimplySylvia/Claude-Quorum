@@ -193,7 +193,12 @@ First run `quorum-files record`, and show the line it printed to stderr with the
 `quorum-overlap plan --card`, and show what it printed to stdout with the plan, as printed, with no rewording (the
 overlap report's stderr lines are not shown). The report only warns: the stage goes on whatever it prints, and
 nothing is asked. With nothing printed, say nothing about overlap. With `--yes` what it printed is still shown,
-before the approval is recorded.
+before the approval is recorded. Then run `quorum-forecast <risk> <steps>`, with the task's `risk`
+(`quorum-state get risk`) and the number of lines `quorum-plan steps` prints, and show the line it printed with the
+plan, as printed. It is a forecast from earlier tasks of the same tier and plan size. On a non-zero exit, show
+nothing about a forecast (exit 1 means there is not enough history), and do the same when `quorum-plan steps`
+printed no step. The forecast only informs: the stage goes on, and the approval question stays the same. With
+`--yes` the line is still shown, before the approval is recorded.
 
 **Show.** Show the user the plan's `## At a glance` Decide lines, one line per step
 (`N. <title> — depends on <Depends on>`), `## Checks changes`, and the non-blocking findings, and say the full plan
