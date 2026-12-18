@@ -127,9 +127,9 @@ and the path in its place.
    - `NOT CHECKED (<reason>)`: go on; the writer is told the merged result was not checked, and why.
 
    The blind test is not run again after a merge, and this step changes no status.
-5. **Run the writer.** First run `quorum-overlap --task <slug> branch`, with the slug this stage works on, and show
-   the lines it printed to stdout (its stderr lines are not shown). The report only warns: the stage goes on
-   whatever it prints, and nothing is asked. With no line printed, say nothing about overlap. Then resolve the
+5. **Run the writer.** First run `quorum-overlap --task <slug> branch --card`, with the slug this stage works on,
+   and show its stdout as printed (its stderr lines are not shown). The report only warns: the stage goes on
+   whatever it prints, and nothing is asked. With nothing printed, say nothing about overlap. Then resolve the
    task's helper model as in
    `<plugin root>/skills/pipeline-laws/models.md` (configured defaults: `reviewer_model` = <reviewer_model>, `standard_model` = <standard_model>, `helper_model` = <helper_model>,
    `model_overrides` = <model_overrides>) (`--models` in

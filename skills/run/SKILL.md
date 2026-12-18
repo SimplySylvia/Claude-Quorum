@@ -370,7 +370,8 @@ unavailable: <its stderr line>`, and the end gate goes on as it is without this 
   gate's content in full (the research options, the spec review, the plan, the summary before human review), and
   for everything else one line per stage: what ran and its result, for example
   `▸ Review round 1: 1 IMPORTANT kept (Unescaped CSV fields) → builder`. A review round's line is followed by its
-  learned-rule rows (the review loop's step 2, sub-step 6).
+  learned-rule rows (the review loop's step 2, sub-step 6). The build's line is followed by the overlap card, or its one
+  no-shared-file line, in full (the build's section 4).
 - **A message typed during a run is a note.** Once the task exists and `quorum-state --task <slug> get status` isn't
   `SPECCING`, a plain message the user types while the run works is a note, except for these:
   - An answer to an open question is not a note: an AskUserQuestion answer, or a plain-text reply that picks one of

@@ -218,9 +218,10 @@ cut to one line (a `/quorum:run` keeps the chat to one line per stage), that lin
 as a sliced build's per-step line: `; not verified: <the item, joined on one line>`, or nothing when the item is
 `nothing`. A sliced build has said it on each step's line, so neither applies to it.
 
-Before the prover, run `quorum-overlap branch` and show the lines it printed to stdout (its stderr lines are not
-shown); where this stage's report is cut to one line, they follow that line. The report only warns: the stage goes
-on whatever it prints, and nothing is asked. With no line printed, say nothing about overlap.
+Before the prover, run `quorum-overlap branch --card` and show its stdout as printed (its stderr lines are not
+shown). The report only warns: the stage goes on whatever it prints, and nothing is asked. With nothing printed,
+say nothing about overlap. Where this stage's report is cut to one line (a `/quorum:run`), show the card, or the one
+line it prints when no file is shared, in full right after that line.
 
 Then start `quorum:prover`:
 
