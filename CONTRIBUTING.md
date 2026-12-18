@@ -171,7 +171,9 @@ dashboard stores or draws from a tool call, command or agent passes through, `sk
 the typed command, `badge.ts` the badge's words, colour and Next, with Next's per-source allowlist, `agents.ts` the
 Agents tab's pure model (the report path rule, the lens, a call's masked words, a reviewer's reads and the seconds
 format), `tabs.ts` the four pane ids, their titles, which tabs are due, open unasked or reopen, and which listed tabs
-a missing one goes before, and `plan-view.ts`
+a missing one goes before, `diff.ts` the Files tab diff's pure parts (the path check `isRepoPath` and `pathsOk`,
+git's argv forms, `cleanDiff`'s hunk reader, the hunk-edge cut `cutDiff`, the 120-character line cut `cutLine`,
+and the failure lines), and `plan-view.ts`
 re-exports the Plan tab's model under its old names and adds `fileHref`, the `file://` link to plan.html, and the
 approval frame drawn above the plan approval question: its rows (`frameRows`, `frameText`) and their cut to the
 terminal's 12 rows at 40 columns, less any rows reserved above it (`frameLines`, `fitFrame`), `clear-offer.ts` the /clear offer's parser, the card's texts and its row layout; `register.tsx` hooks
@@ -197,13 +199,17 @@ file, and `plan-md.d.ts` re-exports them under the same names beside the functio
 dashboard keeps in the session are declared in `types/index.d.ts` too. To try a change live, start
 `claude --plugin-dir .` from this repo; it reloads the module when you save.
 
-Besides reading `.tasks/`, the dashboard runs two commands, and no turn waits on either:
+Besides reading `.tasks/`, the dashboard runs three commands, and no turn waits on any of them:
 
 - `gh`, for the task's PR. A lookup stands for two minutes (`PR_TTL_MS`).
 - For a map, `bin/quorum-map --map <slug> tasks`. It asks git, or GitHub through `gh` when a task records a PR,
   whether each of the map's tasks merged. A map task's ready, blocked, under-way or merged state comes from it. It
   runs again at most every two minutes (`MAP_TTL_MS`), and at once when the status of the task on show changes. A
   run that fails or takes more than 15 seconds keeps the last states, and the next try waits two minutes.
+- git's diff for one file (for an added file git doesn't track yet, `git check-ignore`, then a `--no-index` diff),
+  only for a diff pressed open in the terminal Files tab. One runs at a time, with a 10 s timeout
+  (`DIFF_TIMEOUT_MS` in `diff.ts`). At a turn's end an open diff whose HEAD or file moved runs again only when its
+  last run took at most 1 s (`REFRESH_MAX_MS`).
 
 A file an agent edits is highlighted for 2.5 s (`FLASH_MS` in `register.tsx`).
 

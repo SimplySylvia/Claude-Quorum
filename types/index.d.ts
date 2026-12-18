@@ -57,6 +57,15 @@ export type TreeFinding = {
 // disputes.md dropped, and every finding to draw.
 export type FindingsView = { unit: 'round' | 'run'; round: number; kept: number; dropped: number; findings: TreeFinding[] }
 
+// The Files tab's show filter: which file rows the tree keeps. `all`, every one; `findings`, a file with a finding
+// that isn't dropped; `changed`, one whose list row has line counts; `unplanned`, one no plan step names; `not-yet`,
+// a planned file not changed yet.
+export type ShowFilter = 'all' | 'findings' | 'changed' | 'unplanned' | 'not-yet'
+
+// The Files tab's chosen show filter: the task's slug and the rail's current stage when it was pressed. It holds only
+// while both still match; past them the stage's default applies.
+export type FilesShow = { slug: string; stage: string; filter: ShowFilter }
+
 // One row of .tasks/<slug>/files.tsv (bin/quorum-files record): the git letter, lines added and removed (`bin` for
 // a binary file, null while the file is only planned), the repo-relative path and, for a rename, the old one (''
 // otherwise), the plan steps whose line names it (ascending), and whether it changed since the last round sha
@@ -585,6 +594,10 @@ declare module 'claude-code' {
       // The Plan pane: `openedFor`, the slug of the task it was last opened for ('' for none recorded), and `view`,
       // the plan on show while the task is PLANNING or BUILDING, else null, and `isUp`, whether the pane was last seen placed.
       plantab: Shaped<PlanTab | null>
+      // The Files tab's show filter the person pressed, for the task and stage it was pressed in; null before any.
+      filesshow: Shaped<FilesShow | null>
+      // The Files tab's one open diff, by `<slug>\t<path>`, or '' for none. The diff text is never here.
+      diffopen: Shaped<string>
       // The set's pane ids the person closed by hand, which an unasked open skips; a session start empties it.
       handclosed: Shaped<string[]>
       // The cleared divider on show (ClearedShown); null for none.

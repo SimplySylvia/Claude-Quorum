@@ -13,7 +13,7 @@ import {
 } from '../../hooks/dashboard/task'
 import type { RailFacts } from '../../hooks/dashboard/task'
 import {
-  awaitingFrom, awaitingOf, cellWidth, changeHeader, confidenceRow, cutChain, cutEnd, cutMiddle, disputeDrops, footprint, glue, iconsOn, isBigTree, markText, markWords, repoPath, roundKept, isEditShown, runEnds, splitLoc, stepFindings, stepRows, trackFindings, treeHeader, treeRows, wrap,
+  awaitingFrom, awaitingOf, cellWidth, changeHeader, confidenceRow, cutChain, cutEnd, cutMiddle, disputeDrops, footprint, glue, iconsOn, isBigTree, markText, markWords, repoPath, roundKept, isEditShown, runEnds, showOf, splitLoc, stepFindings, stepRows, trackFindings, treeHeader, treeRows, wrap,
 } from '../../hooks/dashboard/tree'
 import type { TreeChange, TreeRow } from '../../hooks/dashboard/tree'
 import {
@@ -24,7 +24,7 @@ import { fitRun, gateNow, nextStop, parseRunMarker, runCardRows, runForms, runVi
 import type { RunView } from '../../hooks/dashboard/run'
 import * as pv from '../../hooks/dashboard/plan-view'
 import * as badge from '../../hooks/dashboard/badge'
-import type { ChangedFile, FileList, FindingsView, MapStates, MapTaskRun, MapTicket, MapView, PlanTab, QuorumAgent, RailMarks, SkillRecord, TreeFinding } from '../../types'
+import type { ChangedFile, FileList, FindingsView, MapStates, MapTaskRun, MapTicket, MapView, PlanTab, QuorumAgent, RailMarks, ShowFilter, SkillRecord, TreeFinding } from '../../types'
 import { DEMO_DONE } from './fixtures/demo-done'
 import { DEMO_MAP, DEMO_MAP_TASKS, DEMO_MAP_TICKETS } from './fixtures/demo-map'
 import { DEMO_PLAN, DEMO_PLAN_SHOW } from './fixtures/demo-plan'
@@ -3236,8 +3236,8 @@ describe('findings tree helpers', () => {
     const build = treeRows(null, opts({ change: change(files) }))
     expect(build.map(r => r.key)).toEqual(['s:tree:src/', ...['a.ts', 'b.ts', 'c.ts', 'd.ts', 'logo.png', 'two.ts'].map(n => `s:tree:src/${n}`), 's:tree:new.ts'])
     for (const r of build) expect(width(rowText(r))).toBe(46)
-    expect(rowText(row(build, 'src/'))).toMatch(/^ {4}▾ src\/ +6 files {3}$/)
-    expect(row(build, 'src/').label).toBe('src/ folder, 6 files, open')
+    expect(rowText(row(build, 'src/'))).toMatch(/^ {4}▾ src\/ +\(\+104 −4\) {3}$/)
+    expect(row(build, 'src/').label).toBe('src/ folder, 6 files, 104 lines added, 4 removed, open')
     expect(rowText(row(build, 'src/a.ts'))).toMatch(/^✓ M {5}a\.ts + \+86 −3 s1$/)
     expect(rowText(row(build, 'src/b.ts'))).toMatch(/^○ A {5}b\.ts + {3}\+12 s2$/)
     expect(rowText(row(build, 'src/c.ts'))).toMatch(/^○ A {5}c\.ts + {8}s2$/)
@@ -3305,7 +3305,7 @@ describe('findings tree helpers', () => {
     expect(part(row(review, 'src/a.ts'), '↻1')?.color).toBe('warning')
     expect(row(review, 'src/a.ts').label).toBe('src/a.ts, step 1 built, modified, 86 lines added, 3 removed, 1 awaiting re-review, 1 fixed, open')
     expect(row(review, 'src/a.ts').label).not.toContain('fixed, awaiting')
-    expect(row(review, 'src/').label).toBe('src/ folder, 6 files, 1 awaiting re-review, 1 fixed, 1 nit, open')
+    expect(row(review, 'src/').label).toBe('src/ folder, 6 files, 104 lines added, 4 removed, 2 open findings, 1 awaiting re-review, 1 fixed, 1 nit, open')
     const awaiting = row(review, 'src/a.ts:41#0')
     expect(rowText(awaiting)).toBe(`${' '.repeat(10)}↻ :41 Ignored argument`)
     expect(awaiting.parts.find(p => p.text === '↻')?.color).toBe('warning')
@@ -3363,11 +3363,11 @@ describe('findings tree helpers', () => {
     const noStep = at(36)
     expect(text(noStep, 'src/b.ts')).not.toContain('s12')
     expect(text(noStep, 'src/b.ts')).toMatch(/\+1 {6}n1$/)
-    expect(text(noStep, 'src/')).toContain('2 files')
-    // 30: the line counts go, and the folder's file count with them.
+    expect(text(noStep, 'src/')).toContain('(+12346 −6789)')
+    // 30: the line counts go, and the folder's rollup with them.
     const noCounts = at(30)
     expect(text(noCounts, long)).not.toContain('+12345')
-    expect(text(noCounts, 'src/')).not.toContain('files')
+    expect(text(noCounts, 'src/')).not.toContain('(')
     expect(text(noCounts, 'src/b.ts')).toMatch(/b\.ts +n1$/)
     for (const [w, rows] of [[60, wide], [46, no], [36, noStep], [30, noCounts]] as const) {
       for (const r of rows.filter(r => r.kind !== 'finding')) expect(width(rowText(r))).toBe(w)
@@ -3396,7 +3396,7 @@ describe('findings tree helpers', () => {
     expect(voted?.parts[2]?.[0]?.color).toBe('error')
     expect(voted?.parts[3]?.[0]?.dim).toBe(true)
     const clean = footprint(list(files), [{ n: 1, findings: { important: 1, nit: 0, preExisting: 0 }, candidates: 1 }, { n: 2, findings: { important: 0, nit: 0, preExisting: 0 }, candidates: 0 }], head)
-    expect(items(clean)?.at(-1)).toBe('no findings')
+    expect(items(clean)?.at(-1)).toBe('no open findings')
     // A kept IMPORTANT awaiting re-review is counted as that, as the tree and key count it, not as important.
     const rounds1 = [{ n: 1, findings: { important: 2, nit: 1, preExisting: 0 }, candidates: 3 }]
     const awaits = footprint(list(files), rounds1, head, 1)
@@ -3472,7 +3472,7 @@ const ON_TERMINAL = { ...PANE, surface: 'terminal' } as const
 const filesOf = <T extends { props: object }>(at: T) => ({ ...at, requestId: 'quorum-files' as const, props: { ...at.props, title: 'Files' as const } })
 const TREE = 'export-csv:tree:'
 // The tree's rows (folders, files, `other`, and findings): each is a Button, whose text is the row as drawn.
-const treeButtons = async (pane: Drawn) => (await pane.findAll({ type: 'Button' })).filter(b => b.key?.includes(':tree:') && !b.key.endsWith(':copy'))
+const treeButtons = async (pane: Drawn) => (await pane.findAll({ type: 'Button' })).filter(b => b.key?.includes(':tree:') && !b.key.endsWith(':copy') && !b.key.endsWith(':show-all'))
 const treeKeys = async (pane: Drawn) => (await treeButtons(pane)).map(b => b.key ?? '')
 const rowOf = async (pane: Drawn, key: string) => (await pane.find({ type: 'Button', key }))?.text
 const allRows = async (pane: Drawn) => (await treeButtons(pane)).map(b => b.text)
@@ -3686,6 +3686,7 @@ test('a finding dropped on dispute reads as dropped, not fixed', async ($, on) =
   const files = inRounds([survivorsMd(impAt('app/x.py:3')), survivorsMd(nitAt('lib/z.py:5'))], { disputes: drop })
   world(on, files)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await pressShow($, 'all') // Review starts on findings; these checks read the whole tree
   let pane = await $.ui.mount(filesOf(ON_TERMINAL))
   const dropped = await pane.find({ type: 'Button', key: `${TREE}app/x.py:3#0` })
   expect(dropped?.text).toBe('      · :3 dropped on dispute in round 1')
@@ -3751,6 +3752,7 @@ test('a press folds or opens a folder or file, and the choice survives a new rou
   const files = inRounds([survivorsMd(nitAt('src/export/csv.ts:8'), impAt('src/export/json.ts:3'), nitAt('app/x.py:1')), null])
   world(on, files)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await pressShow($, 'all') // Review starts on findings; these checks read the whole tree
   const folder = `${TREE}src/export/`
   let pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await pane.find({ type: 'Button', key: `${folder}csv.ts` })).toBeDefined()
@@ -3843,6 +3845,7 @@ test('every tree row is a labelled button, and the copy button reads copy path',
   const files = inRounds([survivorsMd(impAt('app/x.py:3')), `${survivorsMd(nitAt('src/a.ts:1'), impAt('src/b.ts:2'))}`])
   world(on, files)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await pressShow($, 'all') // Review starts on findings; these checks read the whole tree
   const pane = await $.ui.mount(filesOf(ON_TERMINAL))
   const buttons = (await pane.findAll({ type: 'Button' })).filter(b => b.key?.includes(':tree:'))
   expect(buttons.length).toBeGreaterThan(4)
@@ -4144,6 +4147,1361 @@ async function partOf(pane: Drawn, key: string, text: string): Promise<Part | un
   return inner.find((c): c is Part => typeof c === 'object' && c !== null && (c as Part).children.join('') === text)
 }
 
+// The Review fixture (eval.md): base `b`×40, head `c`×40. export.ts and stream.ts under src/report/, an unplanned
+// util.ts, a binary docs/a.png, an added test, a rename, and a planned src/later.ts not changed yet.
+const REVIEW_TSV = filesTsv([
+  fileRow('M', '86', '3', 'src/report/export.ts', '1'),
+  fileRow('M', '41', '0', 'src/report/stream.ts', '3'),
+  fileRow('M', '4', '0', 'src/util.ts'),
+  fileRow('A', 'bin', 'bin', 'docs/a.png', '2'),
+  fileRow('A', '73', '0', 'tests/new.test.ts', '4'),
+  fileRow('R', '2', '1', 'src/renamed.ts', '2', '-', 'src/old.ts'),
+  fileRow('A', '-', '-', 'src/later.ts', '4'),
+])
+// Round 1 kept two IMPORTANT findings on export.ts. Round 2 keeps :120 (open), so :88 is fixed by it, plus a nit on
+// util.ts and a nit with no location (the `other` group). A fixed finding needs a later round, so round 2 is voted.
+const REVIEW_R1 = survivorsMd(impAt('src/report/export.ts:88', 'Unquoted cells'), impAt('src/report/export.ts:120', 'Empty report'))
+const REVIEW_R2 = survivorsMd(impAt('src/report/export.ts:120', 'Empty report'), nitAt('src/util.ts:3'), '[NIT] Summary wording')
+
+test('a Files tab folder row rolls up its lines and open findings', { timeoutMs: 60_000 }, () => {
+  const view = trackFindings([roundKept(1, REVIEW_R1, '', null), roundKept(2, REVIEW_R2, '', null)], ['/repo'], 'round')
+  const change: TreeChange = { files: parseFileList(REVIEW_TSV)?.files ?? [], hasPlan: true, built: [], allBuilt: true, rereview: [] }
+  const rows = (show: ShowFilter, width = 120) => treeRows(view, { scope: 's', width, icons: false, isHigh: false, folds: {}, change, show })
+  const rowOf = (rs: TreeRow[], path: string) => rs.find(r => r.key === `s:tree:${path}`) as TreeRow
+  const textOf = (r: TreeRow) => r.parts.map(p => p.text).join('')
+  const cells = (text: string) => [...text].reduce((n, c) => n + (TWO_CELLS.test(c) ? 2 : 1), 0)
+  // The rollup drawn on a row, or '' with none.
+  const rollupOf = (r: TreeRow) => /\([^)]*\)/.exec(textOf(r))?.[0] ?? ''
+
+  const part = (r: TreeRow, text: string) => r.parts.find(p => p.text === text)
+
+  const all = rows('all')
+  // export.ts +86 −3 and stream.ts +41; the open IMPORTANT at :120 counts, the fixed one at :88 doesn't.
+  expect(rollupOf(rowOf(all, 'src/report/'))).toBe('(+127 −3 · 1 open)')
+  expect(textOf(rowOf(all, 'src/report/'))).not.toContain('files')
+  // src/ adds util.ts (+4, its nit open), renamed.ts (+2 −1), and later.ts (not changed yet, nothing).
+  expect(rollupOf(rowOf(all, 'src/'))).toBe('(+133 −4 · 2 open)')
+  expect(rollupOf(rowOf(all, 'tests/'))).toBe('(+73)')
+  // A binary file adds nothing: a rollup of all zeros isn't drawn, and the folder keeps its dim `1 file`.
+  expect(rollupOf(rowOf(all, 'docs/'))).toBe('')
+  expect(part(rowOf(all, 'docs/'), '1 file')?.dim).toBe(true)
+  expect(part(rowOf(all, 'src/report/'), '+127')?.color).toBe('success')
+  expect(part(rowOf(all, 'src/report/'), '−3')?.color).toBe('error')
+  expect(part(rowOf(all, 'src/report/'), '(')).toEqual({ text: '(', italic: true })
+  expect(part(rowOf(all, 'src/report/'), ' · 1 open')).toEqual({ text: ' · 1 open', italic: true })
+  expect(rowOf(all, 'src/report/').label).toBe('src/report/ folder, 2 files, 127 lines added, 3 removed, 1 open finding, 1 important, 1 fixed, open')
+  expect(rowOf(all, 'src/').label).toBe('src/ folder, 5 files, 133 lines added, 4 removed, 2 open findings, 1 important, 1 fixed, 1 nit, open')
+  expect(rowOf(all, 'tests/').label).toBe('tests/ folder, 1 file, 73 lines added, open')
+  expect(rowOf(all, 'docs/').label).toBe('docs/ folder, 1 file, open')
+
+  // Only the shown files count: under findings, export.ts and util.ts.
+  const findings = rows('findings')
+  expect(rollupOf(rowOf(findings, 'src/'))).toBe('(+90 −3 · 2 open)')
+  expect(rowOf(findings, 'src/').label).toMatch(/^src\/ folder, 2 files, 90 lines added, 3 removed, 2 open findings,/)
+  // A folder counts the files the filter shows: src/report/ holds export.ts and stream.ts, but only export.ts shows.
+  expect(rowOf(findings, 'src/report/').label).toMatch(/^src\/report\/ folder, 1 file, 86 lines added, 3 removed, 1 open finding,/)
+  expect(rollupOf(rowOf(rows('unplanned'), 'src/'))).toBe('(+4 · 1 open)')
+  expect(rowOf(rows('unplanned'), 'src/').label).toMatch(/^src\/ folder, 1 file, 4 lines added, 1 open finding,/)
+
+  // A dropped finding isn't open: util.ts's IMPORTANT dropped on dispute leaves src/ with export.ts's one.
+  const withDrop = trackFindings([roundKept(1, survivorsMd(impAt('src/report/export.ts:120', 'Empty report'), impAt('src/util.ts:3')), 'DROP [IMPORTANT] src/util.ts:3 — handled', null)], ['/repo'], 'round')
+  const dropRows = treeRows(withDrop, { scope: 's', width: 120, icons: false, isHigh: false, folds: {}, change, show: 'all' })
+  expect(rollupOf(rowOf(dropRows, 'src/'))).toBe('(+133 −4 · 1 open)')
+  expect(rowOf(dropRows, 'src/').label).toMatch(/^src\/ folder, 5 files, 133 lines added, 4 removed, 1 open finding,/)
+
+  // Each part of the rollup's words stands alone: a folder with only removed lines reads `5 removed`.
+  const gone: TreeChange = { files: parseFileList(filesTsv([fileRow('D', '0', '5', 'gone/old.ts')]))?.files ?? [], hasPlan: true, built: [], allBuilt: true, rereview: [] }
+  const goneRow = rowOf(treeRows(null, { scope: 's', width: 120, icons: false, isHigh: false, folds: {}, change: gone, show: 'all' }), 'gone/')
+  expect(rollupOf(goneRow)).toBe('(−5)')
+  expect(goneRow.label).toBe('gone/ folder, 1 file, 5 removed, open')
+
+  // Narrowing the pane drops `· K open` first, then the rollup, and never brings either back. A file row keeps its
+  // line counts whenever a rollup draws.
+  const seen: string[] = []
+  for (let w = 120; w >= 24; w--) {
+    const at = rows('all', w)
+    for (const r of at.filter(r => r.kind !== 'finding')) expect(cells(textOf(r))).toBeLessThanOrEqual(w)
+    const end = rollupOf(rowOf(at, 'src/report/'))
+    const form = end === '(+127 −3 · 1 open)' ? 'full' : end === '(+127 −3)' ? 'lines' : end === '' ? 'none' : `other ${end}`
+    if (seen.at(-1) !== form) seen.push(form)
+    if (form !== 'none') expect(textOf(rowOf(at, 'src/report/export.ts'))).toContain('+86 −3')
+  }
+  expect(seen).toEqual(['full', 'lines', 'none'])
+})
+
+test('treeRows keeps only the files a show filter shows, their folders unfolded', () => {
+  const view = trackFindings([roundKept(1, REVIEW_R1, '', null), roundKept(2, REVIEW_R2, '', null)], ['/repo'], 'round')
+  const change: TreeChange = { files: parseFileList(REVIEW_TSV)?.files ?? [], hasPlan: true, built: [], allBuilt: true, rereview: [] }
+  const base = { scope: 's', width: 80, icons: false, isHigh: false, folds: {}, change }
+  const shown = (rows: TreeRow[], kind: TreeRow['kind']) => rows.filter(r => r.kind === kind).map(r => r.key.slice('s:tree:'.length))
+  const at = (show: ShowFilter, extra: Partial<Parameters<typeof treeRows>[1]> = {}) => treeRows(view, { ...base, ...extra, show })
+  expect(shown(at('all'), 'file')).toEqual(['docs/a.png', 'src/report/export.ts', 'src/report/stream.ts', 'src/later.ts', 'src/renamed.ts', 'src/util.ts', 'tests/new.test.ts'])
+  // A fixed finding counts; a dropped one doesn't. The `other` group stays only under all and findings.
+  expect(shown(at('findings'), 'file')).toEqual(['src/report/export.ts', 'src/util.ts'])
+  expect(shown(at('findings'), 'other')).toEqual([':other'])
+  expect(shown(at('changed'), 'file')).toEqual(['docs/a.png', 'src/report/export.ts', 'src/report/stream.ts', 'src/renamed.ts', 'src/util.ts', 'tests/new.test.ts'])
+  expect(shown(at('changed'), 'other')).toEqual([])
+  expect(shown(at('unplanned'), 'file')).toEqual(['src/util.ts'])
+  expect(shown(at('not-yet'), 'file')).toEqual(['src/later.ts'])
+  // A folder with no shown file has no row.
+  expect(shown(at('unplanned'), 'folder')).toEqual(['src/'])
+  const onlyDropped = trackFindings([roundKept(1, survivorsMd(impAt('src/util.ts:3')), 'DROP [IMPORTANT] src/util.ts:3 — handled', null)], ['/repo'], 'round')
+  expect(shown(treeRows(onlyDropped, { ...base, show: 'findings' }), 'file')).toEqual([])
+  // A filter holds every folder open, whatever its stored fold.
+  expect(shown(at('findings', { folds: { 's:tree:src/': false, 's:tree:src/report/': false } }), 'file')).toEqual(['src/report/export.ts', 'src/util.ts'])
+  // In a 16-file tree a clean folder starts folded under all, and still shows its fixed finding's file under findings.
+  const many = [...Array.from({ length: 15 }, (_, i) => fileRow('M', '1', '0', `clean/f${String(i).padStart(2, '0')}.ts`, '1')), fileRow('M', '1', '0', 'src/fixed/x.ts', '1')]
+  const fixed = trackFindings([roundKept(1, survivorsMd(impAt('src/fixed/x.ts:1')), '', null), roundKept(2, survivorsMd(nitAt('clean/f00.ts:1')), '', null)], ['/repo'], 'round')
+  const big = { ...base, change: { ...change, files: parseFileList(filesTsv(many))?.files ?? [] } }
+  expect(shown(treeRows(fixed, { ...big, show: 'all' }), 'file')).not.toContain('src/fixed/x.ts')
+  expect(shown(treeRows(fixed, { ...big, show: 'findings' }), 'file')).toEqual(['clean/f00.ts', 'src/fixed/x.ts'])
+  // The live row of a file the list doesn't hold shows under all and changed only; a listed file only when kept.
+  const live = { path: 'src/new.ts', isFlash: false }
+  for (const show of ['all', 'changed'] as const) expect(shown(at(show, { edit: live }), 'file')).toContain('src/new.ts')
+  for (const show of ['findings', 'unplanned', 'not-yet'] as const) expect(shown(at(show, { edit: live }), 'file')).not.toContain('src/new.ts')
+  expect(shown(at('not-yet', { edit: { path: 'src/util.ts', isFlash: false } }), 'file')).toEqual(['src/later.ts'])
+  expect(shown(at('unplanned', { edit: { path: 'src/util.ts', isFlash: false } }), 'file')).toEqual(['src/util.ts'])
+})
+
+// ---- The Files tab's show filter line
+
+// The Review fixture as a task: IN_REVIEW (or `status`), round 2 voted, all four plan steps built.
+const reviewRepo = (status = 'IN_REVIEW') => ({ ...inRounds([REVIEW_R1, REVIEW_R2], { status, extra: builtSteps(1, 2, 3, 4) }), [PLAN]: planMd(4), [LIST]: REVIEW_TSV })
+// The filter Buttons a pane draws, in order.
+const showButtons = async (pane: Drawn) => (await pane.findAll({ type: 'Button' })).filter(b => (b.key ?? '').startsWith('files-show:'))
+// The filter drawn current: the Button whose text is in brackets, by its key's filter.
+const currentShow = async (pane: Drawn) => (await showButtons(pane)).filter(b => /^\[.*\]$/.test(b.text)).map(b => (b.key ?? '').slice('files-show:'.length))
+// The file rows a tree draws: tree keys that aren't a folder, a finding or the `other` group, by path.
+const fileRowsOf = async (pane: Drawn) => (await treeKeys(pane)).filter(k => !k.endsWith('/') && !k.includes('#') && !k.endsWith('::other')).map(k => k.slice(TREE.length))
+// Presses the filter Button `filter` on a Files pane mounted for the press.
+async function pressShow($: Engine, filter: ShowFilter, at: ReturnType<typeof filesOf<typeof ON_TERMINAL>> | ReturnType<typeof filesAt> = filesOf(ON_TERMINAL)) {
+  const pane = await $.ui.mount(at)
+  await pane.press({ key: `files-show:${filter}` })
+  await pane.unmount()
+}
+
+test('the Files tab draws a show filter line with hotkeys a f h u n', async ($, on) => {
+  world(on, reviewRepo())
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  const pane = await $.ui.mount(filesOf(ON_TERMINAL))
+  const buttons = await showButtons(pane)
+  expect(buttons.map(b => [b.key, b.props.hotkey, b.props.plain])).toEqual([
+    ['files-show:all', 'a', true], ['files-show:findings', 'f', true], ['files-show:changed', 'h', true], ['files-show:unplanned', 'u', true], ['files-show:not-yet', 'n', true],
+  ])
+  expect(buttons.map(b => String(b.props.label).split(',')[0])).toEqual([
+    'show all: every file', 'show findings: files with a finding that is not dropped', 'show changed: files with changed lines',
+    'show unplanned: files no plan step names', 'show not yet: files not changed yet',
+  ])
+  // One in brackets, the current one, which its label says; the others quiet: italic, in the text colour.
+  expect(buttons.map(b => b.text)).toEqual(['all', '[findings]', 'changed', 'unplanned', 'not yet'])
+  expect(buttons.filter(b => String(b.props.label).includes(', current')).map(b => b.key)).toEqual(['files-show:findings'])
+  expect(buttons.map(b => (b.children[0] as Part | undefined)?.props?.italic)).toEqual([true, undefined, true, true, true])
+  expect(buttons.map(b => (b.children[0] as Part | undefined)?.props?.color)).toEqual([undefined, undefined, undefined, undefined, undefined])
+  // The line starts `show `, under the tree's key.
+  const lines = (await pane.findAll({ type: 'Box' })).filter(b => /^export-csv:show-\d+$/.test(b.key ?? ''))
+  expect(lines[0]?.text.startsWith('show all  [findings]')).toBe(true)
+  // No Button in the Files pane takes c (group by commit is task 5's).
+  expect((await pane.findAll({ type: 'Button' })).filter(b => b.props.hotkey === 'c')).toEqual([])
+  await pane.unmount()
+})
+
+test('each show filter keeps only its files and their folders', { timeoutMs: 60_000 }, async ($, on) => {
+  const files = reviewRepo()
+  world(on, files)
+  gitRuns(on)
+  const sets = stateWrites(on)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  const drawn = async () => look($, async p => ({ files: await fileRowsOf(p), keys: await treeKeys(p) }), filesOf(ON_TERMINAL))
+  const seven = ['docs/a.png', 'src/report/export.ts', 'src/report/stream.ts', 'src/later.ts', 'src/renamed.ts', 'src/util.ts', 'tests/new.test.ts']
+  const expected: [ShowFilter, string[]][] = [
+    ['findings', ['src/report/export.ts', 'src/util.ts']],
+    ['changed', seven.filter(p => p !== 'src/later.ts')],
+    ['unplanned', ['src/util.ts']],
+    ['not-yet', ['src/later.ts']],
+    ['all', seven],
+  ]
+  for (const [filter, paths] of expected) {
+    await pressShow($, filter)
+    const d = await drawn()
+    expect({ filter, files: d.files }).toEqual({ filter, files: paths })
+    // The `other` group: under all and findings only.
+    expect({ filter, other: d.keys.includes(`${TREE}:other`) }).toEqual({ filter, other: filter === 'all' || filter === 'findings' })
+    if (filter === 'unplanned') expect(d.keys.filter(k => k.endsWith('/'))).toEqual([`${TREE}src/`])
+  }
+
+  // A 16-file tree: src/fixed/ holds only a fixed finding and starts folded under all; findings draws its file.
+  const many = [...Array.from({ length: 15 }, (_, i) => fileRow('M', '1', '0', `clean/f${String(i).padStart(2, '0')}.ts`, '1')), fileRow('M', '1', '0', 'src/fixed/x.ts', '1')]
+  await reload($, files, { ...inRounds([survivorsMd(impAt('src/fixed/x.ts:1')), survivorsMd(nitAt('clean/f00.ts:1'))], { extra: builtSteps(1) }), [PLAN]: planMd(1), [LIST]: filesTsv(many) })
+  await pressShow($, 'all')
+  expect((await drawn()).files).not.toContain('src/fixed/x.ts')
+  await pressShow($, 'findings')
+  expect((await drawn()).files).toEqual(['clean/f00.ts', 'src/fixed/x.ts'])
+
+  // A live edit row the list doesn't hold, at IN_REVIEW: under all and changed only.
+  await reload($, files, reviewRepo())
+  await edit($, '/repo/src/new.ts')
+  for (const filter of ['all', 'changed', 'findings', 'unplanned', 'not-yet'] as const) {
+    await pressShow($, filter)
+    expect({ filter, live: (await drawn()).files.includes('src/new.ts') }).toEqual({ filter, live: filter === 'all' || filter === 'changed' })
+  }
+
+  // Under findings every folder is held open, so a press on src/ stores no fold and draws the same rows.
+  await reload($, files, reviewRepo())
+  await pressShow($, 'findings')
+  await drain()
+  const before = await drawn()
+  const folds = sets.length
+  await pressFiles($, `${TREE}src/`)
+  expect(sets.slice(folds).filter(s => s.key === 'sections')).toEqual([])
+  expect(await drawn()).toEqual(before)
+
+  // export.ts's diff stays open under a filter that shows it, and closes under one that hides it: back under all it
+  // reads diff closed, no Code draws, and its row keeps its fold (its finding rows still draw).
+  const exportKey = `${TREE}src/report/export.ts`
+  const codes = () => look($, async p => (await p.findAll({ type: 'Code' })).map(c => c.props.path), filesOf(ON_TERMINAL))
+  await pressShow($, 'all')
+  await pressFiles($, exportKey)
+  expect(await codes()).toEqual(['src/report/export.ts'])
+  await pressShow($, 'findings')
+  await drain()
+  expect(await codes()).toEqual(['src/report/export.ts'])
+  expect((await diffOf($, 'src/report/export.ts')).label).toMatch(/, diff open$/)
+  // all shows export.ts too, so the press from findings back to all keeps its diff open.
+  await pressShow($, 'all')
+  await drain()
+  expect(await codes()).toEqual(['src/report/export.ts'])
+  expect((await diffOf($, 'src/report/export.ts')).label).toMatch(/, diff open$/)
+  await pressShow($, 'not-yet')
+  await drain()
+  await pressShow($, 'all')
+  await drain()
+  expect((await diffOf($, 'src/report/export.ts')).label).toMatch(/, diff closed$/)
+  expect(await codes()).toEqual([])
+  expect((await drawn()).keys.filter(k => k.startsWith(`${exportKey}:`))).toEqual([`${exportKey}:88#0`, `${exportKey}:120#0`])
+})
+
+test('a show filter with no match says so and keeps the filter line', async ($, on) => {
+  // Two planned files, both changed, and a round that kept nothing.
+  const planned = filesTsv([fileRow('M', '5', '1', 'app/report.py', '1'), fileRow('A', '9', '0', 'app/util.py', '2')])
+  world(on, { ...inRounds([NOTHING_KEPT], { extra: builtSteps(1, 2) }), [PLAN]: planMd(2), [LIST]: planned })
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  const check = async (filter: ShowFilter, line: string) => {
+    await pressShow($, filter)
+    const pane = await $.ui.mount(filesOf(ON_TERMINAL))
+    const texts = (await pane.findAll({ type: 'Text' })).map(t => t.text)
+    expect({ filter, line: texts.includes(line), hint: texts.includes('press a to show all') }).toEqual({ filter, line: true, hint: true })
+    // The header and the filter line stay; no file row is drawn.
+    expect(texts).toContain('the verifier kept nothing in round 1')
+    expect((await showButtons(pane)).length).toBe(5)
+    expect(await fileRowsOf(pane)).toEqual([])
+    const current = (await showButtons(pane)).find(b => b.key === `files-show:${filter}`)
+    expect(String(current?.props.label)).toMatch(new RegExp(`, current, ${line.replace(/^N/, 'n')}$`))
+    await pane.unmount()
+  }
+  await check('unplanned', 'No file is unplanned')
+  await check('findings', 'No file has findings')
+  // Pressing all brings the rows back.
+  await pressShow($, 'all')
+  expect(await look($, fileRowsOf, filesOf(ON_TERMINAL))).toEqual(['app/report.py', 'app/util.py'])
+  expect(await look($, async p => (await p.findAll({ type: 'Text' })).some(t => t.text === 'press a to show all'), filesOf(ON_TERMINAL))).toBe(false)
+})
+
+test('the Files tab starts on findings in Review and keeps a chosen filter until the stage changes', { timeoutMs: 60_000 }, async ($, on) => {
+  const files = reviewRepo()
+  world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  const current = () => look($, currentShow, filesOf(ON_TERMINAL))
+  // In Review with a kept finding: findings.
+  expect(await current()).toEqual(['findings'])
+  // In Review with only a dropped finding, and in Build: all.
+  await reload($, files, { ...inRounds([survivorsMd(impAt('src/util.ts:3'))], { disputes: { 1: 'DROP [IMPORTANT] src/util.ts:3 — handled\n' }, extra: builtSteps(1, 2, 3, 4) }), [PLAN]: planMd(4), [LIST]: REVIEW_TSV })
+  expect(await current()).toEqual(['all'])
+  await reload($, files, reviewRepo('BUILDING'))
+  expect(await current()).toEqual(['all'])
+
+  // A press holds through a redraw and a module reload (a session start keeps the atoms) while the stage stays.
+  await reload($, files, reviewRepo())
+  expect(await current()).toEqual(['findings'])
+  await pressShow($, 'changed')
+  expect(await current()).toEqual(['changed'])
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  expect(await current()).toEqual(['changed'])
+
+  // CONVERGED puts the rail on Blind test: that stage's default, all. The Files row is folded there; press it open.
+  await reload($, files, reviewRepo('CONVERGED'))
+  const pane = await $.ui.mount(filesOf(ON_TERMINAL))
+  await pane.press({ key: 'export-csv:files' })
+  expect(await currentShow(pane)).toEqual(['all'])
+  await pane.unmount()
+
+  // The blind test sends it back to IN_REVIEW: the stage changed twice, so Review's default, not the old press.
+  await reload($, files, reviewRepo())
+  expect(await current()).toEqual(['findings'])
+
+  // A press holds for its own task only: a refresh that shows another task in another stage leaves it, so the
+  // task's return in the same stage finds it again.
+  await reload($, files, reviewRepo())
+  await pressShow($, 'changed')
+  await reload($, files, { ...reviewRepo(), '.git/HEAD': 'ref: refs/heads/feat/import-xls\n', '.tasks/import-xls/state.md': slugState('import-xls', 'BUILDING') })
+  await reload($, files, reviewRepo())
+  expect(await current()).toEqual(['changed'])
+  // Another task, or another stage, gets the default.
+  expect(showOf({ slug: 'export-csv', stage: 'Review', filter: 'changed' }, 'export-csv', 'Review', 'findings')).toBe('changed')
+  expect(showOf({ slug: 'other-task', stage: 'Review', filter: 'changed' }, 'export-csv', 'Review', 'findings')).toBe('findings')
+  expect(showOf({ slug: 'export-csv', stage: 'Build', filter: 'changed' }, 'export-csv', 'Review', 'findings')).toBe('findings')
+})
+
+test('the Files tab keeps grouping by folder with no group switch', async ($, on) => {
+  world(on, reviewRepo())
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await pressShow($, 'all')
+  const pane = await $.ui.mount(filesOf(ON_TERMINAL))
+  // The same rows treeRows gives the task's view and change with no filter, in the pane's width (50 less 4).
+  const view = trackFindings([roundKept(1, REVIEW_R1, '', null), roundKept(2, REVIEW_R2, '', null)], ['/repo'], 'round')
+  const change: TreeChange = { files: parseFileList(REVIEW_TSV)?.files ?? [], hasPlan: true, built: [1, 2, 3, 4], allBuilt: true, rereview: [] }
+  const rows = treeRows(view, { scope: 'export-csv', width: 46, icons: false, isHigh: false, folds: {}, change })
+  expect((await treeButtons(pane)).map(b => [b.key, b.text])).toEqual(rows.map(r => [r.key, r.parts.map(p => p.text).join('')]))
+  // No group switch: no line reads `by folder` or `by commit`.
+  expect((await pane.findAll({ type: 'Text' })).filter(t => /\bby (folder|commit)\b/.test(t.text))).toEqual([])
+  await pane.unmount()
+})
+
+// A drawn element's text with each plain hotkey Button's `k: ` added, as the terminal paints it (FoundElement.text
+// leaves the hotkey prefix out).
+type PaintedNode = { type?: string; props?: Record<string, unknown>; children?: unknown[] }
+const paintedOf = (node: unknown): string => {
+  if (typeof node === 'string') return node
+  if (typeof node !== 'object' || node === null) return ''
+  const d = node as PaintedNode
+  const hotkey = d.props?.hotkey
+  return `${typeof hotkey === 'string' ? `${hotkey}: ` : ''}${(d.children ?? []).map(paintedOf).join('')}`
+}
+
+test('the Files tab with filters, rollups and a diff fits 38 and 120 columns', { timeoutMs: 60_000 }, async ($, on) => {
+  const wide = fileRow('M', '7', '0', 'src/报告/导出数据处理模块.ts', '1')
+  world(on, { ...reviewRepo(), [LIST]: filesTsv([...REVIEW_TSV.trim().split('\n').slice(1), wide]) })
+  const git = gitRuns(on)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  // A lone surrogate is half a character.
+  const isWhole = (text: string) => !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(text)
+  for (const columns of [38, 120]) {
+    // The tree's width: the body less the pane's 4 columns, so a line that fits it fits the body.
+    const width = columns - 4
+    for (const filter of ['all', 'findings', 'changed', 'unplanned', 'not-yet'] as const) {
+      await pressShow($, filter, filesAt(columns))
+      const pane = await $.ui.mount(filesAt(columns))
+      const lines = (await pane.findAll({ type: 'Box' })).filter(b => /^export-csv:show-(\d+|empty-\d+|hint-\d+)$/.test(b.key ?? ''))
+      const drawn = [...lines.map(b => (b.children ?? []).map(paintedOf).join('')), ...(await treeButtons(pane)).map(b => b.text)]
+      for (const text of drawn) expect({ columns, filter, text, fits: cols(text) <= width && isWhole(text) }).toEqual({ columns, filter, text, fits: true })
+      const show = lines.filter(b => /show-\d+$/.test(b.key ?? ''))
+      // At 38 the filter line wraps between Buttons: each line holds whole items, every filter once.
+      if (columns === 38) expect(show.length).toBeGreaterThan(1)
+      else expect(show.length).toBe(1)
+      expect((await showButtons(pane)).length).toBe(5)
+      if (filter === 'all' || filter === 'changed' || filter === 'findings') expect(await rowOf(pane, `${TREE}src/report/export.ts`)).toContain('+86 −3')
+      await pane.unmount()
+    }
+  }
+
+  // export.ts's long diff open alone (a status-free Code and Show all): its lines fit, and the Code takes the tree's
+  // width. Then the CJK file's failure with a long stderr line, which closes export.ts, and later.ts unfolded with
+  // `no diff yet`: each diff line fits.
+  git.answer = argv => (argv.at(-1) === 'src/报告/导出数据处理模块.ts' ? { ...exited(128), stderr: `fatal: ${'很长的错误'.repeat(30)}\n` }
+    : exited(0, [hunkAt(1, 6), hunkAt(20, 8), hunkAt(40, 9)].join('')))
+  await pressShow($, 'all', filesAt(38))
+  const diffLines = async (columns: number, keys: string[]) => {
+    const width = columns - 4
+    const pane = await $.ui.mount(filesAt(columns))
+    const lines = (await pane.findAll({ type: 'Box' })).filter(b => /:(no-diff|diff-status|show-all-line|diff-long)$/.test(b.key ?? ''))
+    expect({ columns, keys: lines.map(b => (b.key ?? '').replace(/^.*:/, '')) }).toEqual({ columns, keys })
+    const drawn = [...lines.map(b => (b.children ?? []).map(paintedOf).join('')), ...(await treeButtons(pane)).map(b => b.text)]
+    for (const text of drawn) expect({ columns, text, fits: cols(text) <= width && isWhole(text) }).toEqual({ columns, text, fits: true })
+    expect(await rowOf(pane, `${TREE}src/report/export.ts`)).toContain('+86 −3')
+    return pane
+  }
+  await pressFiles($, `${TREE}src/report/export.ts`, filesAt(38))
+  for (const columns of [38, 120]) {
+    const pane = await diffLines(columns, ['show-all-line'])
+    expect((await pane.find({ type: 'Box', key: `${TREE}src/report/export.ts:diff` }))?.props.width).toBe(columns - 4)
+    await pane.unmount()
+  }
+  for (const path of ['src/报告/导出数据处理模块.ts', 'src/later.ts']) await pressFiles($, `${TREE}${path}`, filesAt(38))
+  // The failure line is cut to the body width with `…` (rd.md requirement 12).
+  for (const columns of [38, 120]) {
+    const pane = await diffLines(columns, ['diff-status', 'no-diff'])
+    const status = (await pane.find({ type: 'Box', key: `${TREE}src/报告/导出数据处理模块.ts:diff-status` }))?.text.trim() ?? ''
+    expect({ columns, status, isCut: /^diff failed: fatal:.*…$/.test(status) }).toEqual({ columns, status, isCut: true })
+    await pane.unmount()
+  }
+})
+
+test('Files tab controls are labelled for the keyboard', { timeoutMs: 60_000 }, async ($, on) => {
+  world(on, reviewRepo())
+  const git = gitRuns(on)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  let pane = await $.ui.mount(filesOf(ON_TERMINAL))
+  const labels = (await showButtons(pane)).map(b => [b.props.hotkey, b.props.label])
+  expect(labels).toEqual([
+    ['a', 'show all: every file'],
+    ['f', 'show findings: files with a finding that is not dropped, current, 2 files shown'],
+    ['h', 'show changed: files with changed lines'],
+    ['u', 'show unplanned: files no plan step names'],
+    ['n', 'show not yet: files not changed yet'],
+  ])
+  // A filter press sets the filter. It also moves the focus to the pressed Button (`$.ui.focus`), which this kit
+  // can't answer: its call rejects with `no implementation for ui.focus` whatever hook the test registers, and the
+  // press still lands.
+  await pane.press({ key: 'files-show:changed' })
+  await pane.unmount()
+  pane = await $.ui.mount(filesOf(ON_TERMINAL))
+  expect((await showButtons(pane)).find(b => b.key === 'files-show:changed')?.props.label).toBe('show changed: files with changed lines, current, 6 files shown')
+  await pane.unmount()
+
+  // A changed file's row says its diff is closed, then open; a file not changed yet says neither.
+  await pressShow($, 'all')
+  const label = async (path: string) => (await diffOf($, path)).label
+  const stream = 'src/report/stream.ts'
+  expect(await label(stream)).toMatch(/, diff closed$/)
+  expect(await label('src/later.ts')).not.toMatch(/diff (open|closed)/)
+  git.answer = () => exited(0, [hunkAt(1, 6), hunkAt(20, 8), hunkAt(40, 9)].join(''))
+  await pressFiles($, `${TREE}${stream}`)
+  expect(await label(stream)).toMatch(/, diff open$/)
+  // Show all names the lines it will draw, and draws them. Its press also moves the focus to the file's row, which
+  // this kit can't answer (as for the filter press above).
+  expect((await diffOf($, stream)).showAll).toBe('Show all, 23 lines of the diff')
+  await pressFiles($, `${TREE}${stream}:show-all`)
+  expect((await diffOf($, stream)).code[0]?.split('\n')).toHaveLength(23)
+  // A run in flight, then a failed one: the label carries the line the row draws.
+  git.answer = () => 'hold'
+  await pressFiles($, `${TREE}src/util.ts`)
+  expect(await label('src/util.ts')).toMatch(/, diff open, loading diff…$/)
+  git.held.shift()?.release(exited(2))
+  await drain()
+  expect(await label('src/util.ts')).toMatch(/, diff open, diff failed: exit 2$/)
+})
+
+test('the filter hotkeys work only while the Files pane draws them', async ($, on) => {
+  world(on, reviewRepo('BUILDING'))
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  const files = await $.ui.mount(filesOf(ON_TERMINAL))
+  expect(await currentShow(files)).toEqual(['all'])
+  // The Button with hotkey f is findings'.
+  const f = (await showButtons(files)).find(b => b.props.hotkey === 'f')
+  await files.press({ key: f?.key ?? '' })
+  expect(await currentShow(files)).toEqual(['findings'])
+  await files.unmount()
+  // The Quorum pane draws none of the five hotkeys.
+  const quorum = await $.ui.mount(ON_TERMINAL)
+  expect((await quorum.findAll({ type: 'Button' })).filter(b => ['a', 'f', 'h', 'u', 'n'].includes(String(b.props.hotkey)))).toEqual([])
+  await quorum.unmount()
+})
+
+// ---- The Files tab's diff on press
+
+// A hunk of `size` lines in all (its `@@` line and `size - 1` context lines), its lines from `a`, each naming `tag`.
+const hunkAt = (a: number, size: number, tag = 'l') =>
+  `@@ -${a},${size - 1} +${a},${size - 1} @@\n${Array.from({ length: size - 1 }, (_, i) => ` ${tag}${a}.${i}\n`).join('')}`
+// What the fake git answers a run: a finished child, an Error (the run rejects), or 'hold' (pending until released).
+type GitAnswer = ReturnType<typeof exited> | Error | 'hold'
+type GitRun = { argv: string[]; cwd: string | undefined; env: Record<string, string> | undefined; timeoutMs: number | undefined }
+// The fake process.run beneath the Files tab's diff: each run whose argv[0] is `git` is recorded (its argv, cwd, env
+// and timeout) and answered by `git.answer(argv)`, by default a 3-line hunk naming the argv's last path; a held run
+// waits in `git.held` until the test calls its `release`. Any other command (gh, quorum-map) rejects as not found, as
+// the other tests' fakes answer it. `git.of(path)`: the runs whose argv names `path`.
+function gitRuns(on: On) {
+  const git = {
+    runs: [] as GitRun[],
+    held: [] as { argv: string[]; release: (r: ReturnType<typeof exited> | Error) => void }[],
+    answer: (argv: string[]): GitAnswer => exited(0, hunkAt(1, 3, argv.at(-1) ?? '')),
+    of: (path: string) => git.runs.filter(r => r.argv.includes(path)),
+  }
+  on('process.run', (_, e) => {
+    if (e.argv[0] !== 'git') throw new Error(`${e.argv[0]}: command not found`)
+    const argv = [...e.argv]
+    git.runs.push({ argv, cwd: e.init?.cwd, env: e.init?.env, timeoutMs: e.init?.timeoutMs })
+    const a = git.answer(argv)
+    if (a === 'hold') {
+      return new Promise<{ value: ReturnType<typeof exited> }>((resolve, reject) => {
+        git.held.push({ argv, release: r => (r instanceof Error ? reject(r) : resolve({ value: r })) })
+      })
+    }
+    if (a instanceof Error) throw a
+    return { value: a }
+  })
+  return git
+}
+// A world for the diff tests: `world()` with a fake clock the test moves (`clock.now`), whose next `clock.fails` reads
+// are refused, a turn's end the engine answers, and the fake git. `mtimes` is `world()`'s, which a test may write to move a file's mtime.
+function diffWorld(on: On, files: Record<string, string>, mtimes: Record<string, number> = {}) {
+  const seen = world(on, files, '/repo', mtimes, [], { clock: false })
+  const clock = { now: 1_000, fails: 0 }
+  on('clock.now', () => {
+    if (clock.fails <= 0) return { value: clock.now }
+    clock.fails--
+    return { deny: 'test' }
+  })
+  on('clock.every', () => ({ deny: 'test' }))
+  on('clock.after', () => ({ value: undefined }))
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  return { seen, clock, git: gitRuns(on) }
+}
+// Lets a diff run the dashboard started go as far as it can: its reads and stats take more turns than one settle.
+const drain = async () => {
+  for (let i = 0; i < 10; i++) await settle()
+}
+type FilesAt = ReturnType<typeof filesOf<typeof ON_TERMINAL>> | ReturnType<typeof filesAt>
+// Mounts the Files pane (the terminal's, unless given), presses `key`, unmounts, and lets what the press started run.
+async function pressFiles($: Engine, key: string, at: FilesAt = filesOf(ON_TERMINAL)) {
+  const pane = await $.ui.mount(at)
+  await pane.press({ key })
+  await pane.unmount()
+  await drain()
+}
+// A file's diff as the terminal Files pane draws it (at 50 body columns, unless given): its row's label, the source of
+// each `Code` drawn for it, the text of each of its diff lines (`no diff yet`, the status line, the too-long note), and
+// its `Show all` Button's label.
+async function diffOf($: Engine, path: string, at: FilesAt = filesOf(ON_TERMINAL)) {
+  const key = `${TREE}${path}`
+  return look($, async p => ({
+    label: String((await p.find({ type: 'Button', key }))?.props.label ?? ''),
+    code: (await p.findAll({ type: 'Code' })).filter(c => c.props.path === path).map(c => String(c.props.source)),
+    lines: (await p.findAll({ type: 'Box' })).filter(b => [`${key}:no-diff`, `${key}:diff-status`, `${key}:diff-long`].includes(b.key ?? '')).map(b => b.text.trim()),
+    showAll: (await p.find({ type: 'Button', key: `${key}:show-all` }))?.props.label,
+  }), at as ReturnType<typeof filesOf<typeof ON_TERMINAL>>)
+}
+// Whether a file's diff status line draws quiet (italic) in the terminal Files pane (at 50 body columns, unless
+// given).
+async function statusDim($: Engine, path: string, at: FilesAt = filesOf(ON_TERMINAL)) {
+  return look($, async p => {
+    const line = await p.find({ type: 'Box', key: `${TREE}${path}:diff-status` })
+    return (line?.children[0] as Part | undefined)?.props?.italic === true
+  }, at as ReturnType<typeof filesOf<typeof ON_TERMINAL>>)
+}
+const DIFF_ARGV = ['git', 'diff', '--no-ext-diff', '--no-textconv', '--no-color']
+const BASE = 'b'.repeat(40)
+// The Review fixture with state.md's `worktree` set to /wt.
+const inWorktree = () => {
+  const files: Record<string, string> = reviewRepo()
+  files['.tasks/export-csv/state.md'] = files['.tasks/export-csv/state.md']!.replace('\n---\n## Round 1', '\nworktree: /wt\n---\n## Round 1')
+  return files
+}
+
+test('a press on a file opens its findings then its diff, and a second press closes it', { timeoutMs: 60_000 }, async ($, on) => {
+  const files = reviewRepo()
+  const { git } = diffWorld(on, files)
+  await $.session.start(START)
+  await pressShow($, 'all')
+  const exportKey = `${TREE}src/report/export.ts`
+  const findingRows = () => look($, async p => (await treeKeys(p)).filter(k => k.startsWith(`${exportKey}:`)), filesOf(ON_TERMINAL))
+  const codes = () => look($, async p => (await p.findAll({ type: 'Code' })).map(c => [c.props.format, c.props.path]), filesOf(ON_TERMINAL))
+  // Before any press, export.ts is unfolded for its open finding, and nothing draws a Code.
+  expect(await findingRows()).toEqual([`${exportKey}:88#0`, `${exportKey}:120#0`])
+  expect(await codes()).toEqual([])
+  // A first press keeps the finding rows and adds one Code, the file's diff; a second removes it and folds the row.
+  await pressFiles($, exportKey)
+  expect(await findingRows()).toEqual([`${exportKey}:88#0`, `${exportKey}:120#0`])
+  expect(await codes()).toEqual([['diff', 'src/report/export.ts']])
+  await pressFiles($, exportKey)
+  expect(await findingRows()).toEqual([])
+  expect(await codes()).toEqual([])
+  // A file with no findings unfolds and opens too.
+  await pressFiles($, `${TREE}src/report/stream.ts`)
+  expect(await codes()).toEqual([['diff', 'src/report/stream.ts']])
+  // A file not changed yet toggles its fold, an unfolded one drawing `no diff yet`, and runs nothing.
+  const runs = git.runs.length
+  await pressFiles($, `${TREE}src/later.ts`)
+  expect((await diffOf($, 'src/later.ts')).lines).toEqual(['no diff yet'])
+  await pressFiles($, `${TREE}src/later.ts`)
+  expect((await diffOf($, 'src/later.ts')).lines).toEqual([])
+  // With the list's base `-`, a changed file's press toggles its fold too.
+  await reload($, files, { ...reviewRepo(), [LIST]: filesTsv(REVIEW_TSV.trim().split('\n').slice(1), { base: '-' }) })
+  await pressFiles($, exportKey)
+  expect(await findingRows()).toEqual([`${exportKey}:88#0`, `${exportKey}:120#0`])
+  expect(await diffOf($, 'src/report/export.ts')).toMatchObject({ code: [], lines: ['no diff yet'] })
+  expect(git.runs.length).toBe(runs)
+})
+
+test("opening a file's diff closes the one that was open", { timeoutMs: 60_000 }, async ($, on) => {
+  const { git } = diffWorld(on, reviewRepo())
+  await $.session.start(START)
+  await pressShow($, 'all')
+  const exportKey = `${TREE}src/report/export.ts`
+  const codes = () => look($, async p => (await p.findAll({ type: 'Code' })).map(c => c.props.path), filesOf(ON_TERMINAL))
+  const findingRows = () => look($, async p => (await treeKeys(p)).filter(k => k.startsWith(`${exportKey}:`)), filesOf(ON_TERMINAL))
+  const label = async (path: string) => (await diffOf($, path)).label
+
+  // export.ts's run is held: a press on stream.ts closes export.ts and starts no run until export.ts's ends, and
+  // export.ts's result then draws nothing.
+  git.answer = argv => (argv.at(-1) === 'src/report/export.ts' ? 'hold' : exited(0, hunkAt(1, 3, argv.at(-1) ?? '')))
+  await pressFiles($, exportKey)
+  await pressFiles($, `${TREE}src/report/stream.ts`)
+  expect(git.runs.map(r => r.argv.at(-1))).toEqual(['src/report/export.ts'])
+  git.held.shift()?.release(exited(0, hunkAt(1, 3, 'export')))
+  await drain()
+  expect(git.runs.map(r => r.argv.at(-1))).toEqual(['src/report/export.ts', 'src/report/stream.ts'])
+  expect(await codes()).toEqual(['src/report/stream.ts'])
+  expect(await label('src/report/export.ts')).toMatch(/, diff closed$/)
+  // A later press on export.ts, HEAD and its mtime unchanged, draws its cached result with no run.
+  await pressFiles($, exportKey)
+  expect(git.of('src/report/export.ts')).toHaveLength(1)
+  expect(await codes()).toEqual(['src/report/export.ts'])
+
+  // With export.ts's diff open, a press on stream.ts leaves one Code, stream.ts's; export.ts reads diff closed and keeps
+  // its fold, its finding rows still drawn.
+  await pressFiles($, `${TREE}src/report/stream.ts`)
+  expect(await codes()).toEqual(['src/report/stream.ts'])
+  expect(await label('src/report/export.ts')).toMatch(/, diff closed$/)
+  expect(await label('src/report/stream.ts')).toMatch(/, diff open$/)
+  expect(await findingRows()).toEqual([`${exportKey}:88#0`, `${exportKey}:120#0`])
+
+  // The swap closes util.ts as a second press would, so Show all is cleared: reopened with HEAD and its mtime
+  // unchanged, it draws its first 20 lines and Show all again, with no new run.
+  git.answer = argv => exited(0, argv.at(-1) === 'src/util.ts' ? hunkAt(1, 31) : hunkAt(1, 3, argv.at(-1) ?? ''))
+  await pressFiles($, `${TREE}src/util.ts`)
+  const first = await diffOf($, 'src/util.ts')
+  expect({ rows: first.code[0]?.split('\n').length, showAll: first.showAll }).toEqual({ rows: 20, showAll: 'Show all, 31 lines of the diff' })
+  await pressFiles($, `${TREE}src/util.ts:show-all`)
+  expect((await diffOf($, 'src/util.ts')).code[0]?.split('\n')).toHaveLength(31)
+  await pressFiles($, `${TREE}src/report/stream.ts`)
+  await pressFiles($, `${TREE}src/util.ts`)
+  const again = await diffOf($, 'src/util.ts')
+  expect({ rows: again.code[0]?.split('\n').length, showAll: again.showAll, runs: git.of('src/util.ts').length })
+    .toEqual({ rows: 20, showAll: 'Show all, 31 lines of the diff', runs: 1 })
+})
+
+test("a file's diff runs git with -- before every path in every form", { timeoutMs: 60_000 }, async ($, on) => {
+  const files = reviewRepo()
+  const { git } = diffWorld(on, files)
+  // tests/new.test.ts is untracked: its tracked diff prints nothing, check-ignore says it isn't ignored, and the
+  // --no-index form exits 1 with its hunk.
+  git.answer = argv => (argv[1] === 'check-ignore' ? exited(1)
+    : argv.includes('--no-index') ? exited(1, hunkAt(1, 2, 'untracked'))
+      : argv.at(-1) === 'tests/new.test.ts' ? exited(0, '')
+        : exited(0, hunkAt(1, 3, argv.at(-1) ?? '')))
+  await $.session.start(START)
+  await pressShow($, 'all')
+  // The session start, the filter press and the draws ran no git.
+  await look($, async p => p.findAll({}), filesOf(ON_TERMINAL))
+  expect(git.runs).toEqual([])
+  await pressFiles($, `${TREE}src/report/export.ts`)
+  await pressFiles($, `${TREE}src/renamed.ts`)
+  await pressFiles($, `${TREE}tests/new.test.ts`)
+  expect(git.runs.map(r => r.argv)).toEqual([
+    [...DIFF_ARGV, BASE, '--', 'src/report/export.ts'],
+    [...DIFF_ARGV, '-M', BASE, '--', 'src/old.ts', 'src/renamed.ts'],
+    [...DIFF_ARGV, BASE, '--', 'tests/new.test.ts'],
+    ['git', 'check-ignore', '-q', '--', 'tests/new.test.ts'],
+    [...DIFF_ARGV, '--no-index', '--', '/dev/null', 'tests/new.test.ts'],
+  ])
+  const env = { GIT_OPTIONAL_LOCKS: '0', GIT_LITERAL_PATHSPECS: '1' }
+  expect(git.runs.map(r => [r.cwd, r.env, r.timeoutMs])).toEqual(git.runs.map(() => ['/repo', env, 10_000]))
+  expect((await diffOf($, 'tests/new.test.ts')).code).toEqual(['@@ -1,1 +1,1 @@\n untracked1.0'])
+  // A worktree in state.md whose .git exists is the code tree; one whose .git is gone falls back to the session root.
+  await reload($, files, { ...inWorktree(), '/wt/.git': 'gitdir: /repo/.git/worktrees/wt\n' })
+  await pressFiles($, `${TREE}src/report/stream.ts`)
+  expect(git.of('src/report/stream.ts').map(r => r.cwd)).toEqual(['/wt'])
+  await reload($, files, inWorktree())
+  await pressFiles($, `${TREE}src/util.ts`)
+  expect(git.of('src/util.ts').map(r => r.cwd)).toEqual(['/repo'])
+})
+
+test('a file path outside the repo runs no git', { timeoutMs: 60_000 }, async ($, on) => {
+  const REFUSED = "diff refused: the path isn't inside the repo"
+  // Each leaves the repo or reaches .git: also by Windows' trailing dot or space, its 8.3 short name, or an NTFS stream.
+  const bad = ['../x.ts', '/etc/passwd', 'C:/x.ts', 'a/../../b.ts', './a.ts', '.git/config', 'src/.GIT/x', 'a\\..\\..\\b.ts',
+    '.git./config', 'GIT~1/config', 'src/.git /x', 'a:b']
+  const rows = [
+    fileRow('M', '1', '0', 'src/ok.ts'),
+    fileRow('R', '2', '1', 'src/renamed.ts', '-', '-', 'src/old.ts'),
+    ...bad.map(p => fileRow('M', '1', '0', p)),
+    fileRow('R', '1', '1', 'src/moved.ts', '-', '-', '..\\x'),
+    // An R row whose old path is `-`.
+    fileRow('R', '1', '1', 'src/kept.ts'),
+    fileRow('A', '3', '0', '.env'),
+    fileRow('A', 'bin', 'bin', 'docs/a.png'),
+  ]
+  const files = { ...inRounds([], { status: 'BUILDING', extra: builtSteps(1) }), [PLAN]: planMd(1), [LIST]: filesTsv(rows) }
+  const { git } = diffWorld(on, files)
+  git.answer = argv => (argv[1] === 'check-ignore' ? exited(0)
+    : argv.at(-1) === 'src/ok.ts' ? 'hold'
+      : argv.at(-1) === '.env' ? exited(0, '')
+        : argv.at(-1) === 'docs/a.png' ? exited(0, 'Binary files a and b differ\n')
+          : exited(0, hunkAt(1, 3)))
+  await $.session.start(START)
+  // Each file is read at 120 columns, so no line is cut.
+  // While ok.ts's run is held, renamed.ts waits in the press slot; its old path turns bad in files.tsv, and the turn's
+  // end reloads the list, before its run would start.
+  await pressFiles($, `${TREE}src/ok.ts`)
+  await pressFiles($, `${TREE}src/renamed.ts`)
+  expect(git.runs.map(r => r.argv.at(-1))).toEqual(['src/ok.ts'])
+  files[LIST] = filesTsv(rows.map(r => r.replace('\tsrc/old.ts\t', '\t..\\..\\x\t')))
+  await endTurn($)
+  await drain()
+  git.held.shift()?.release(exited(0, hunkAt(1, 3)))
+  await drain()
+  expect(git.of('src/renamed.ts')).toEqual([])
+  expect((await diffOf($, 'src/renamed.ts', filesAt(120))).lines).toEqual([REFUSED])
+  // Each path that leaves the repo, or reaches .git, and each bad old path: a press runs nothing and reads refused, and
+  // a second press runs nothing, removes the refusal line and closes the diff.
+  for (const path of [...bad, 'src/moved.ts', 'src/kept.ts']) {
+    await pressFiles($, `${TREE}${path}`)
+    const d = await diffOf($, path, filesAt(120))
+    expect({ path, lines: d.lines, label: d.label.endsWith(`, diff open, ${REFUSED}`) }).toEqual({ path, lines: [REFUSED], label: true })
+    await pressFiles($, `${TREE}${path}`)
+    const again = await diffOf($, path, filesAt(120))
+    expect({ path, lines: again.lines, label: again.label.endsWith(', diff closed') }).toEqual({ path, lines: [], label: true })
+  }
+  expect(git.runs.map(r => r.argv.at(-1))).toEqual(['src/ok.ts'])
+  // An ignored .env: its empty tracked diff, then the check, and no --no-index run.
+  await pressFiles($, `${TREE}.env`)
+  expect(git.of('.env').map(r => r.argv.slice(0, 3))).toEqual([['git', 'diff', '--no-ext-diff'], ['git', 'check-ignore', '-q']])
+  expect((await diffOf($, '.env', filesAt(120))).lines).toEqual(['diff refused: the path is ignored'])
+  // A binary file's path passes: its press runs one diff, which reads as binary.
+  await pressFiles($, `${TREE}docs/a.png`)
+  expect(git.of('docs/a.png').map(r => r.argv.slice(0, 2))).toEqual([['git', 'diff']])
+  expect(await diffOf($, 'docs/a.png', filesAt(120))).toMatchObject({ code: [], lines: ['binary file: no diff'] })
+})
+
+test('git output is cleaned line by line before Code draws it', { timeoutMs: 60_000 }, async ($, on) => {
+  const { git } = diffWorld(on, reviewRepo())
+  const noisy = [
+    'diff --git a/src/report/export.ts b/src/report/export.ts\r', 'index 1234567..89abcde 100644', '--- a/src/report/export.ts', '+++ b/src/report/export.ts',
+    '@@ -1,3 +1,4 @@\r', ' \u001b[31mred\u001b[0m\r', '-old\u007f', '+\tx\u0085', '+\u001b]0;title\u0007osc', ' end', '',
+  ].join('\n')
+  // A body's removed `-- x` and added `++y`, then a second file's header between two hunks.
+  const headed = ['@@ -1,1 +1,1 @@', '--- x', '+++y', 'diff --git a/b b/b', '--- a/b', '+++ b/b', '@@ -5,1 +5,1 @@', '-a', '+b', ''].join('\n')
+  // A hunk that a `@@` line ends after two of its five lines a side; a hunk a `@@` line ends with no line kept, then
+  // one the output's end cuts after its `-` line; and an empty line inside a hunk the output's end cuts.
+  const early = ['@@ -1,5 +1,5 @@', ' c1', ' c2', '@@ -9 +9 @@', '-x', '+y', ''].join('\n')
+  const cutOff = ['@@ -5 +5 @@', '@@ -1 +1 @@', '-a', ''].join('\n')
+  const blank = ['@@ -1,4 +1,4 @@', ' a', '', ' b', ''].join('\n')
+  const out: Record<string, string> = { 'src/report/export.ts': noisy, 'src/report/stream.ts': headed, 'src/util.ts': early, 'src/renamed.ts': cutOff, 'tests/new.test.ts': blank }
+  git.answer = argv => exited(0, out[argv.at(-1) ?? ''] ?? '')
+  await $.session.start(START)
+  await pressShow($, 'all')
+  // Each file is read before the next press, which closes it.
+  await pressFiles($, `${TREE}src/report/export.ts`)
+  const [source = ''] = (await diffOf($, 'src/report/export.ts')).code
+  expect(source.startsWith('@@ -1,3 +1,4 @@\n')).toBe(true)
+  expect([...source].filter(c => c !== '\n' && (c < ' ' || (c >= '\u007f' && c <= '\u009f')))).toEqual([])
+  expect(source.split('\n')).toHaveLength(6)
+  expect(source.split('\n')).toContain(`+${' '.repeat(8)}x`)
+  expect(source).not.toContain('diff --git')
+  await pressFiles($, `${TREE}src/report/stream.ts`)
+  expect((await diffOf($, 'src/report/stream.ts')).code).toEqual(['@@ -1,1 +1,1 @@\n--- x\n+++y\n@@ -5,1 +5,1 @@\n-a\n+b'])
+  // A hunk that ends early keeps its lines, its header written from them.
+  await pressFiles($, `${TREE}src/util.ts`)
+  expect((await diffOf($, 'src/util.ts')).code).toEqual(['@@ -1,2 +1,2 @@\n c1\n c2\n@@ -9 +9 @@\n-x\n+y'])
+  await pressFiles($, `${TREE}src/renamed.ts`)
+  expect((await diffOf($, 'src/renamed.ts')).code).toEqual(['@@ -1,1 +1,0 @@\n-a'])
+  // The empty line draws as ` ` and counts on both sides.
+  await pressFiles($, `${TREE}tests/new.test.ts`)
+  expect((await diffOf($, 'tests/new.test.ts')).code).toEqual(['@@ -1,3 +1,3 @@\n a\n \n b'])
+})
+
+test('a long diff is cut only at hunk edges, with Show all to 400', { timeoutMs: 60_000 }, async ($, on) => {
+  // The Review fixture, plus a file whose diff is one 900-line hunk and one whose hunks are 10 and 396 lines.
+  const files: Record<string, string> = { ...reviewRepo(), [LIST]: filesTsv([...REVIEW_TSV.trim().split('\n').slice(1), fileRow('M', '899', '0', 'src/big.ts'), fileRow('M', '404', '0', 'src/two.ts')]) }
+  const { git } = diffWorld(on, files)
+  // One 30-line hunk: its body mixes context, removed and added lines, with a `\` line among them.
+  const body = Array.from({ length: 29 }, (_, i) => (i === 10 ? '\\ No newline at end of file' : [' c', '-r', '+a'][i % 3]!))
+  const counted = (lines: string[]) => `@@ -1,${lines.filter(l => l[0] === ' ' || l[0] === '-').length} +1,${lines.filter(l => l[0] === ' ' || l[0] === '+').length} @@`
+  const three = [hunkAt(1, 6), hunkAt(20, 8), hunkAt(40, 9)]
+  const fifty = Array.from({ length: 50 }, (_, i) => hunkAt(1 + 20 * i, 12))
+  const out: Record<string, string> = {
+    'src/report/export.ts': three.join(''),
+    'src/report/stream.ts': `${[counted(body), ...body].join('\n')}\n`,
+    'src/util.ts': fifty.join(''),
+    'src/renamed.ts': hunkAt(1, 12),
+    'docs/a.png': 'Binary files a and b differ\n',
+    'src/big.ts': hunkAt(1, 900),
+    'src/two.ts': hunkAt(1, 10) + hunkAt(100, 396),
+  }
+  git.answer = argv => (argv[1] === 'check-ignore' ? exited(1) : exited(0, out[argv.at(-1) ?? ''] ?? ''))
+  await $.session.start(START)
+  await pressShow($, 'all')
+  const lines = (text: string) => text.trimEnd().split('\n')
+  // Each file is pressed, then read before the next press.
+  const open = async (path: string, at: FilesAt = filesOf(ON_TERMINAL)) => {
+    await pressFiles($, `${TREE}${path}`)
+    return diffOf($, path, at)
+  }
+  // Hunks of 6, 8 and 9 lines: the first two, 14 lines, then Show all.
+  const e = await open('src/report/export.ts')
+  expect(e.code).toEqual([lines(three[0]! + three[1]!).join('\n')])
+  expect(e.showAll).toBe('Show all, 23 lines of the diff')
+  // One 30-line hunk: its first 20 lines, its header written out from the kept lines.
+  const kept = body.slice(0, 19)
+  expect((await open('src/report/stream.ts')).code).toEqual([[counted(kept), ...kept].join('\n')])
+  // 50 hunks of 12 lines: Show all draws 33 whole hunks, and says the rest is cut.
+  expect((await open('src/util.ts')).code[0]?.split('\n')).toHaveLength(12)
+  await pressFiles($, `${TREE}src/util.ts:show-all`)
+  // At 120 columns, so the note isn't cut.
+  const u = await diffOf($, 'src/util.ts', filesAt(120))
+  expect(u.code).toEqual([lines(fifty.slice(0, 33).join('')).join('\n')])
+  expect(u.lines).toEqual(['diff too long: 396 of 600 lines shown'])
+  expect(u.showAll).toBeUndefined()
+  // A 12-line diff draws whole, with no Show all.
+  const r = await open('src/renamed.ts')
+  expect(r).toMatchObject({ code: [lines(hunkAt(1, 12)).join('\n')], lines: [] })
+  expect(r.showAll).toBeUndefined()
+  // A binary file, and a diff with no hunk.
+  expect(await open('docs/a.png')).toMatchObject({ code: [], lines: ['binary file: no diff'] })
+  expect(await open('tests/new.test.ts')).toMatchObject({ code: [], lines: ['no changes against base'] })
+
+  // One 900-line hunk: its first 20 lines, then after Show all its first 400, each under a header written out from
+  // the kept lines, the too-long note, and no Show all.
+  const bigBody = lines(hunkAt(1, 900)).slice(1)
+  const firstOf = (n: number) => [`@@ -1,${n - 1} +1,${n - 1} @@`, ...bigBody.slice(0, n - 1)].join('\n')
+  const b = await open('src/big.ts')
+  expect({ code: b.code, showAll: b.showAll }).toEqual({ code: [firstOf(20)], showAll: 'Show all, 400 lines of the diff' })
+  await pressFiles($, `${TREE}src/big.ts:show-all`)
+  const bAll = await diffOf($, 'src/big.ts', filesAt(120))
+  expect(bAll).toMatchObject({ code: [firstOf(400)], lines: ['diff too long: 400 of 900 lines shown'] })
+  expect(bAll.showAll).toBeUndefined()
+  // A close and a reopen clear Show all: 20 lines and the Button again.
+  await pressFiles($, `${TREE}src/big.ts`)
+  const reopened = await open('src/big.ts')
+  expect({ code: reopened.code, showAll: reopened.showAll }).toEqual({ code: [firstOf(20)], showAll: 'Show all, 400 lines of the diff' })
+  // So does a refresh run: Show all, then a HEAD move and a turn's end run big.ts's diff again.
+  await pressFiles($, `${TREE}src/big.ts:show-all`)
+  expect((await diffOf($, 'src/big.ts')).code).toEqual([firstOf(400)])
+  const runs = git.of('src/big.ts').length
+  files['.git/refs/heads/feat/export-csv'] = `${'9'.repeat(40)}\n`
+  await endTurn($)
+  await drain()
+  expect(git.of('src/big.ts').length).toBe(runs + 1)
+  const refreshed = await diffOf($, 'src/big.ts')
+  expect({ code: refreshed.code, showAll: refreshed.showAll }).toEqual({ code: [firstOf(20)], showAll: 'Show all, 400 lines of the diff' })
+
+  // Hunks of 10 and 396 lines: the first view draws the first hunk and Show all, though 400 lines draw no more; after
+  // it, the too-long note.
+  const twoFirst = lines(hunkAt(1, 10)).join('\n')
+  const t = await open('src/two.ts')
+  expect({ code: t.code, showAll: t.showAll }).toEqual({ code: [twoFirst], showAll: 'Show all, 10 lines of the diff' })
+  await pressFiles($, `${TREE}src/two.ts:show-all`)
+  const tAll = await diffOf($, 'src/two.ts', filesAt(120))
+  expect(tAll).toMatchObject({ code: [twoFirst], lines: ['diff too long: 10 of 406 lines shown'] })
+  expect(tAll.showAll).toBeUndefined()
+})
+
+test('each drawn diff line is cut at 120 characters and Code ends rows at the pane edge', { timeoutMs: 60_000 }, async ($, on) => {
+  const paths = ['src/lines.ts', 'src/wide.ts', 'src/astral.ts', 'src/huge.ts']
+  const files: Record<string, string> = {
+    ...inRounds([], { status: 'BUILDING', extra: builtSteps(1) }), [PLAN]: planMd(1),
+    [LIST]: filesTsv(paths.map(p => fileRow('M', '1', '0', p))),
+  }
+  const { git } = diffWorld(on, files)
+  const smile = '\u{1F600}'
+  // One hunk: a 300000-character added line, a line of exactly 120, a context line of 300000 spaces, a CJK line,
+  // `+x` then astral characters (its 119th character a pair's first half), and a line of astral characters.
+  const one = ['@@ -1,1 +1,6 @@', `+${'a'.repeat(300_000)}`, `+${'b'.repeat(119)}`, ` ${' '.repeat(300_000)}`, `+${'漢'.repeat(300)}`, `+x${smile.repeat(1_000)}`, `+${smile.repeat(150_000)}`]
+  // 50 hunks of 12 lines, each body line 600 characters: of letters, and of astral characters.
+  const fifty = (fill: (i: number) => string) => Array.from({ length: 50 }, (_, h) => [`@@ -${1 + 20 * h},11 +${1 + 20 * h},11 @@`, ...Array.from({ length: 11 }, (_, i) => ` ${fill(i)}`)].join('\n')).join('\n')
+  const out: Record<string, string> = {
+    'src/lines.ts': one.join('\n'),
+    'src/wide.ts': fifty(i => String(i % 10).repeat(599)),
+    'src/astral.ts': fifty(() => `${smile.repeat(299)}y`),
+    // A first hunk of 30 lines of 300000 characters each.
+    'src/huge.ts': ['@@ -1,29 +1,29 @@', ...Array.from({ length: 29 }, (_, i) => ` ${String(i % 10).repeat(300_000)}`)].join('\n'),
+  }
+  git.answer = argv => exited(0, `${out[argv.at(-1) ?? ''] ?? ''}\n`)
+  await $.session.start(START)
+  const isWhole = (text: string) => !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(text)
+  const open = async (path: string) => {
+    await pressFiles($, `${TREE}${path}`)
+    return diffOf($, path, filesAt(120))
+  }
+
+  // Each long line keeps its first character and its first 118 more, then `…`; the 120-character line stays whole;
+  // the hunk's counts don't change; an astral line is cut before a pair's first half, never inside the pair.
+  const l = await open('src/lines.ts')
+  expect(l.code[0]?.split('\n')).toEqual([
+    '@@ -1,1 +1,6 @@', `+${'a'.repeat(118)}…`, `+${'b'.repeat(119)}`, ` ${' '.repeat(118)}…`, `+${'漢'.repeat(118)}…`, `+x${smile.repeat(58)}…`, `+${smile.repeat(59)}…`,
+  ])
+  expect(l.code[0]!.split('\n').map(x => x.length <= 120 && isWhole(x))).toEqual(Array(7).fill(true))
+  // Code ends each row at the pane's edge.
+  expect(await look($, async p => (await p.findAll({ type: 'Code' })).map(c => c.props.wrap), filesOf(ON_TERMINAL))).toEqual(['truncate-end'])
+
+  // After Show all, 396 lines of 600 characters (letters or astral) draw within 48399 characters, and the too-long
+  // note is a dim line after the Code, not in its source.
+  for (const path of ['src/wide.ts', 'src/astral.ts']) {
+    await open(path)
+    await pressFiles($, `${TREE}${path}:show-all`)
+    const d = await diffOf($, path, filesAt(120))
+    const source = d.code[0] ?? ''
+    expect({ path, rows: source.split('\n').length, fits: source.length <= 48_399, whole: source.split('\n').every(x => x.length <= 120 && isWhole(x)) })
+      .toEqual({ path, rows: 396, fits: true, whole: true })
+    expect(d.lines).toEqual(['diff too long: 396 of 600 lines shown'])
+    expect(source).not.toContain('diff too long')
+    const after = await look($, async p => {
+      const keys = (await p.findAll({ type: 'Box' })).map(b => b.key ?? '')
+      const note = await p.find({ type: 'Box', key: `${TREE}${path}:diff-long` })
+      return { isAfter: keys.indexOf(`${TREE}${path}:diff-long`) > keys.indexOf(`${TREE}${path}:diff`), dim: (note?.children[0] as Part | undefined)?.props?.italic === true }
+    }, filesOf(ON_TERMINAL))
+    expect({ path, ...after }).toEqual({ path, isAfter: true, dim: true })
+  }
+
+  // A first hunk of 30 lines of 300000 characters: 20 lines, each cut, and Show all.
+  const h = await open('src/huge.ts')
+  expect({ rows: h.code[0]?.split('\n').length, head: h.code[0]?.split('\n')[0], long: Math.max(...(h.code[0] ?? '').split('\n').map(x => x.length)), showAll: h.showAll })
+    .toEqual({ rows: 20, head: '@@ -1,19 +1,19 @@', long: 120, showAll: 'Show all, 30 lines of the diff' })
+})
+
+test("the diff is drawn by one Code element under the file's findings", async ($, on) => {
+  diffWorld(on, reviewRepo())
+  await $.session.start(START)
+  await pressShow($, 'all')
+  const k = `${TREE}src/report/export.ts`
+  // The open IMPORTANT finding's details open, then the file's diff.
+  await pressFiles($, `${k}:120#0`)
+  await pressFiles($, k)
+  const order = await look($, async p => (await p.findAll({})).flatMap(e => (e.type === 'Code' ? [`Code ${String(e.props.path)}`]
+    : (e.type === 'Button' || e.type === 'Box') && (e.key ?? '').startsWith(k) ? [`${e.type} ${(e.key ?? '').slice(k.length)}`] : [])), filesOf(ON_TERMINAL))
+  expect(order).toEqual(['Button ', 'Button :88#0', 'Button :120#0', 'Box :120#0:detail', 'Button :120#0:copy', 'Box :diff', 'Code src/report/export.ts'])
+  // A press on another file: still one Code in the pane, that file's.
+  await pressFiles($, `${TREE}src/report/stream.ts`)
+  expect(await look($, async p => (await p.findAll({ type: 'Code' })).map(c => [c.props.format, c.props.path]), filesOf(ON_TERMINAL)))
+    .toEqual([['diff', 'src/report/stream.ts']])
+})
+
+test('the Files tab scrolls its tree, so rows a long diff pushes down are counted below it', async ($, on) => {
+  diffWorld(on, reviewRepo())
+  await $.session.start(START)
+  await pressShow($, 'all')
+  await pressFiles($, `${TREE}src/report/export.ts`)
+  // The engine's scrolling Box counts the rows below what shows (overflowY: 'scroll'): the pane holds one, and it
+  // holds every tree row, the rows after the open diff included, and the diff, while the keys line stays above it.
+  const keysIn = (node: unknown): string[] => {
+    if (typeof node !== 'object' || node === null) return []
+    const n = node as { type?: string; props?: { key?: string }; children?: unknown[] }
+    return [...(n.type === 'Button' && n.props?.key ? [n.props.key] : []), ...(n.children ?? []).flatMap(keysIn)]
+  }
+  const drawn = await lookFiles($, async p => {
+    const scrolls = (await p.findAll({ type: 'Box' })).filter(b => b.props.overflowY === 'scroll')
+    const inside = scrolls.flatMap(b => b.children.flatMap(keysIn))
+    const rows = await treeKeys(p)
+    return {
+      scrolls: scrolls.length,
+      rowsInside: rows.length > 0 && rows.every(k => inside.includes(k)),
+      hasCode: scrolls.some(b => JSON.stringify(b.children).includes('"Code"')),
+      keysOutside: !scrolls.some(b => JSON.stringify(b.children).includes('"tab-keys"')),
+    }
+  })
+  expect(drawn).toEqual({ scrolls: 1, rowsInside: true, hasCode: true, keysOutside: true })
+})
+
+test('one diff run at a time, the latest press queued', { timeoutMs: 60_000 }, async ($, on) => {
+  const untracked = ['src/new.ts', 'src/new2.ts', 'src/new3.ts', 'src/new4.ts', 'src/new5.ts']
+  const list = [...Array.from({ length: 10 }, (_, i) => fileRow('M', '1', '0', `src/f${i + 1}.ts`)), ...untracked.map(p => fileRow('A', '3', '0', p))]
+  const files: Record<string, string> = { ...inRounds([], { status: 'BUILDING', extra: builtSteps(1) }), [PLAN]: planMd(1), [LIST]: filesTsv(list) }
+  const { seen, git, clock } = diffWorld(on, files)
+  const answers: Record<string, GitAnswer> = { 'src/f1.ts': 'hold', 'src/f3.ts': 'hold' }
+  // The untracked files' check-ignore and --no-index answers, by path: exit 1 and a hunk unless set here.
+  const ignoreAnswers: Record<string, GitAnswer> = { 'src/new2.ts': { ...exited(128), stderr: 'fatal: x\n' }, 'src/new4.ts': new Error('spawn git ENOENT') }
+  const noIndexAnswers: Record<string, GitAnswer> = { 'src/new3.ts': exited(2), 'src/new5.ts': new Error('spawn git ENOENT') }
+  git.answer = argv => {
+    const path = argv.at(-1) ?? ''
+    if (argv[1] === 'check-ignore') return ignoreAnswers[path] ?? exited(1)
+    if (argv.includes('--no-index')) return noIndexAnswers[path] ?? exited(1, hunkAt(1, 2, 'untracked'))
+    if (untracked.includes(path)) return exited(0, '')
+    return answers[path] ?? exited(0, hunkAt(1, 3, path))
+  }
+  const press = (n: number | string) => pressFiles($, `${TREE}${typeof n === 'number' ? `src/f${n}.ts` : n}`)
+  const d = (n: number) => diffOf($, `src/f${n}.ts`)
+  const ran = () => git.runs.map(r => r.argv.at(-1))
+  const runsOf = (n: number) => git.of(`src/f${n}.ts`).length
+  const REF = '.git/refs/heads/feat/export-csv'
+  await $.session.start(START)
+
+  // Three presses while the first runs: one run. Each press closes the diff open before it, so the third, the open
+  // one, reads loading, and the first two read diff closed.
+  await press(1)
+  await press(2)
+  await press(3)
+  expect(ran()).toEqual(['src/f1.ts'])
+  expect((await d(3)).lines).toEqual(['loading diff…'])
+  for (const n of [1, 2]) expect({ n, label: (await d(n)).label.endsWith(', diff closed') }).toEqual({ n, label: true })
+  // When the first run ends, only the third file's starts: the second, closed by the third's press, never runs.
+  git.held.shift()?.release(exited(0, hunkAt(1, 3, 'f1')))
+  await drain()
+  expect(ran()).toEqual(['src/f1.ts', 'src/f3.ts'])
+  git.held.shift()?.release(exited(0, hunkAt(1, 3, 'f3')))
+  await drain()
+  expect((await d(3)).code).toHaveLength(1)
+  // f1's and f3's later runs answer at once.
+  delete answers['src/f1.ts']
+  delete answers['src/f3.ts']
+
+  // A failing exit reads its first stderr line. While f4 is open, the failure isn't cached: it still reads after a
+  // redraw, a turn's end after HEAD moves doesn't run it again, and one press runs it once more, its row still open.
+  answers['src/f4.ts'] = { ...exited(128), stderr: 'fatal: bad revision\n' }
+  await press(4)
+  expect((await d(4)).lines).toEqual(['diff failed: fatal: bad revision'])
+  expect(await statusDim($, 'src/f4.ts')).toBe(false)
+  expect((await d(4)).lines).toEqual(['diff failed: fatal: bad revision'])
+  files[REF] = `${'d'.repeat(40)}\n`
+  await endTurn($)
+  await drain()
+  expect(runsOf(4)).toBe(1)
+  expect((await d(4)).lines).toEqual(['diff failed: fatal: bad revision'])
+  answers['src/f4.ts'] = exited(0, hunkAt(1, 3, 'f4'))
+  await press(4)
+  expect(runsOf(4)).toBe(2)
+  expect(await d(4)).toMatchObject({ code: ['@@ -1,2 +1,2 @@\n f41.0\n f41.1'], lines: [] })
+  expect((await d(4)).label).toMatch(/, diff open$/)
+
+  // An exit code with blank stderr reads the code; a --no-index exit 1 is a diff.
+  answers['src/f5.ts'] = exited(2)
+  await press(5)
+  expect((await d(5)).lines).toEqual(['diff failed: exit 2'])
+  await press('src/new.ts')
+  expect((await diffOf($, 'src/new.ts')).code).toEqual(['@@ -1,1 +1,1 @@\n untracked1.0'])
+  // A check-ignore that fails or doesn't start can't say the file isn't ignored: it reads failed, and no --no-index
+  // runs. A --no-index exit other than 0 or 1, or one that doesn't start, reads failed too.
+  const noIndexRuns = (p: string) => git.of(p).filter(r => r.argv.includes('--no-index'))
+  await press('src/new2.ts')
+  expect({ lines: (await diffOf($, 'src/new2.ts')).lines, noIndex: noIndexRuns('src/new2.ts') }).toEqual({ lines: ['diff failed: fatal: x'], noIndex: [] })
+  await press('src/new4.ts')
+  expect({ lines: (await diffOf($, 'src/new4.ts')).lines, noIndex: noIndexRuns('src/new4.ts') }).toEqual({ lines: ['diff failed: git could not start'], noIndex: [] })
+  await press('src/new3.ts')
+  expect({ lines: (await diffOf($, 'src/new3.ts')).lines, code: (await diffOf($, 'src/new3.ts')).code }).toEqual({ lines: ['diff failed: exit 2'], code: [] })
+  await press('src/new5.ts')
+  expect((await diffOf($, 'src/new5.ts')).lines).toEqual(['diff failed: git could not start'])
+  // A run that rejects after 10 s timed out; one that rejects at once didn't start.
+  answers['src/f6.ts'] = 'hold'
+  await press(6)
+  clock.now += 10_000
+  git.held.shift()?.release(new Error('timed out'))
+  await drain()
+  expect((await d(6)).lines).toEqual(['diff timed out after 10 s'])
+  answers['src/f7.ts'] = new Error('spawn git ENOENT')
+  await press(7)
+  expect((await d(7)).lines).toEqual(['diff failed: git could not start'])
+
+  // f8 runs, held. f9's press closes f8 and waits in the press slot; a second press on f9 closes it, so it leaves the
+  // slot and never runs. f8, closed mid-run, caches its result and draws nothing; a reopen draws it with no run.
+  answers['src/f8.ts'] = 'hold'
+  await press(8)
+  await press(9)
+  await press(9)
+  git.held.shift()?.release(exited(0, hunkAt(1, 3, 'f8')))
+  await drain()
+  expect(git.of('src/f9.ts')).toEqual([])
+  expect(await d(8)).toMatchObject({ code: [], lines: [] })
+  expect((await d(8)).label).toMatch(/, diff closed$/)
+  await press(8)
+  expect(runsOf(8)).toBe(1)
+  expect((await d(8)).code).toHaveLength(1)
+
+  // A reopen while the file's own run is held: f9 runs, held; f8's press closes it mid-run, and f9's press reopens
+  // it. No second run starts, f9 reads loading until its run ends, then draws its diff; f8, closed again, runs nothing.
+  answers['src/f9.ts'] = 'hold'
+  await press(9)
+  await press(8)
+  await press(9)
+  expect((await d(9)).lines).toEqual(['loading diff…'])
+  git.held.shift()?.release(exited(0, hunkAt(1, 3, 'f9')))
+  await drain()
+  expect({ f8: runsOf(8), f9: runsOf(9) }).toEqual({ f8: 1, f9: 1 })
+  expect(await d(9)).toMatchObject({ code: ['@@ -1,2 +1,2 @@\n f91.0\n f91.1'], lines: [] })
+
+  // A reopen during a run that fails: HEAD moves, so f8's cached diff no longer serves. f8 runs, held; f9's press
+  // closes it; f8's press reopens it and closes f9. f8 reads loading, and once its one run fails it reads the failure;
+  // f9 runs nothing.
+  files[REF] = `${'1'.repeat(40)}\n`
+  await press(8)
+  await press(9)
+  await press(8)
+  expect((await d(8)).lines).toEqual(['loading diff…'])
+  git.held.shift()?.release({ ...exited(128), stderr: 'fatal: bad revision\n' })
+  await drain()
+  expect({ f8: runsOf(8), f9: runsOf(9) }).toEqual({ f8: 2, f9: 1 })
+  expect((await d(8)).lines).toEqual(['diff failed: fatal: bad revision'])
+
+  // A reopen during a refresh run draws no old diff. f10 draws its Code; a HEAD move and a turn's end start its
+  // refresh run, held; f9's press closes f10, and f10's press reopens it: it reads loading and draws no Code. When the
+  // run ends, f10 draws the new diff with no other run, and f9 runs nothing.
+  await press(10)
+  expect((await d(10)).code).toHaveLength(1)
+  answers['src/f10.ts'] = 'hold'
+  files[REF] = `${'9'.repeat(40)}\n`
+  await endTurn($)
+  await drain()
+  expect(runsOf(10)).toBe(2)
+  await press(9)
+  await press(10)
+  expect(await d(10)).toMatchObject({ code: [], lines: ['loading diff…'] })
+  git.held.shift()?.release(exited(0, hunkAt(1, 3, 'f10b')))
+  await drain()
+  expect(await d(10)).toMatchObject({ code: ['@@ -1,2 +1,2 @@\n f10b1.0\n f10b1.1'], lines: [] })
+  expect({ f9: runsOf(9), f10: runsOf(10) }).toEqual({ f9: 1, f10: 2 })
+
+  // After a module reload, an open diff with no result since reads `press to load the diff`, and runs only on a press,
+  // its row staying open.
+  await press(1)
+  const before = git.runs.length
+  await $.session.start(START)
+  await drain()
+  expect(await d(1)).toMatchObject({ code: [], lines: ['press to load the diff'] })
+  expect(await statusDim($, 'src/f1.ts')).toBe(true)
+  expect(git.runs).toHaveLength(before)
+  await press(1)
+  expect(git.runs).toHaveLength(before + 1)
+  expect(await d(1)).toMatchObject({ code: ['@@ -1,2 +1,2 @@\n src/f1.ts1.0\n src/f1.ts1.1'], lines: [] })
+  expect((await d(1)).label).toMatch(/, diff open$/)
+
+  // A press on another file closes the file whose refresh reads its stat: the refresh finds f1 closed and never
+  // queues it, and only the pressed file runs.
+  seen.statHeld = '/repo/src/f1.ts'
+  files[REF] = `${'e'.repeat(40)}\n`
+  const queued = git.runs.length
+  await endTurn($)
+  await press(5)
+  expect((await d(1)).label).toMatch(/, diff closed$/)
+  seen.statHeld = ''
+  seen.releaseStat()
+  await drain()
+  expect(git.runs.slice(queued).map(r => r.argv.at(-1))).toEqual(['src/f5.ts'])
+
+  // A reopen whose run ends with no result runs again. With the task's worktree set, f8's run waits in the stat of
+  // `/wt/.git`; f9's press closes f8 and f8's press reopens it. The run's clock read then fails, so it sets nothing:
+  // f8 runs once more and draws its diff, and f9 runs nothing.
+  expect((await d(8)).label).toMatch(/, diff closed$/)
+  delete answers['src/f8.ts']
+  await reload($, files, { ...inRounds([], { status: 'BUILDING', extra: `${builtSteps(1)}worktree: /wt\n` }), [PLAN]: planMd(1), [LIST]: filesTsv(list), '/wt/.git': 'gitdir: /repo/.git/worktrees/wt\n' })
+  seen.statHeld = '/wt/.git'
+  const [f8Runs, f9Runs] = [runsOf(8), runsOf(9)]
+  await press(8)
+  await press(9)
+  await press(8)
+  expect((await d(8)).lines).toEqual(['loading diff…'])
+  clock.fails = 1
+  seen.statHeld = ''
+  seen.releaseStat()
+  await drain()
+  expect({ f8: runsOf(8) - f8Runs, f9: runsOf(9) - f9Runs, fails: clock.fails }).toEqual({ f8: 1, f9: 0, fails: 0 })
+  expect(await d(8)).toMatchObject({ code: ['@@ -1,2 +1,2 @@\n src/f8.ts1.0\n src/f8.ts1.1'], lines: [] })
+})
+
+test('a cached diff redraws without git and refreshes when HEAD or the file moves', { timeoutMs: 60_000 }, async ($, on) => {
+  const paths = ['src/x.ts', 'src/y.ts', 'src/z.ts', 'src/w.ts']
+  const files: Record<string, string> = {
+    ...inRounds([], { status: 'BUILDING', extra: builtSteps(1) }), [PLAN]: planMd(1),
+    [LIST]: filesTsv(paths.map(p => fileRow('M', '1', '0', p))), ...Object.fromEntries(paths.map(p => [p, 'text\n'])),
+  }
+  const mtimes: Record<string, number> = {}
+  const { seen, git, clock } = diffWorld(on, files, mtimes)
+  const held = new Set<string>()
+  git.answer = argv => (held.has(argv.at(-1) ?? '') ? 'hold' : exited(0, hunkAt(1, 3, argv.at(-1) ?? '')))
+  const REF = '.git/refs/heads/feat/export-csv'
+  let heads = 0
+  const moveHead = () => { files[REF] = `${(++heads % 16).toString(16).repeat(40)}\n` }
+  const press = (p: string) => pressFiles($, `${TREE}${p}`)
+  const runsOf = (p: string) => git.of(p).length
+  // Read at 120 columns, so the line isn't cut.
+  const STALE = 'changed since this diff · press to refresh'
+  await $.session.start(START)
+
+  // A close and a reopen with HEAD and the mtime unchanged: no new run.
+  await press('src/x.ts')
+  await press('src/x.ts')
+  await press('src/x.ts')
+  expect(runsOf('src/x.ts')).toBe(1)
+  expect((await diffOf($, 'src/x.ts')).code).toHaveLength(1)
+
+  // A HEAD move, then a turn's end: x runs again once. The hook resolves while that run is held, and x keeps drawing
+  // its cached diff, with no `loading diff…`.
+  moveHead()
+  held.add('src/x.ts')
+  await endTurn($)
+  await drain()
+  expect(runsOf('src/x.ts')).toBe(2)
+  expect(await diffOf($, 'src/x.ts')).toMatchObject({ code: [expect.any(String)], lines: [] })
+  held.delete('src/x.ts')
+  git.held.shift()?.release(exited(0, hunkAt(1, 3, 'x2')))
+  await drain()
+
+  // An mtime move, then an agent's hand-back: x runs again once.
+  mtimes['src/x.ts'] = 2
+  await endTurn($, 'answer', 'agent-1')
+  await drain()
+  expect(runsOf('src/x.ts')).toBe(3)
+
+  // A press on y closes x: a HEAD move runs only the open file again, never a closed one.
+  await press('src/y.ts')
+  moveHead()
+  const two = git.runs.length
+  await endTurn($)
+  await drain()
+  expect(git.runs.slice(two).map(r => r.argv.at(-1))).toEqual(['src/y.ts'])
+
+  // z's run takes 1 500 ms. A close and a reopen (a cache hit) keep that time, so a HEAD move draws the stale line and
+  // runs nothing; the next press runs it once, the row staying unfolded.
+  held.add('src/z.ts')
+  await press('src/z.ts')
+  clock.now += 1_500
+  held.delete('src/z.ts')
+  git.held.shift()?.release(exited(0, hunkAt(1, 3, 'z')))
+  await drain()
+  await press('src/z.ts')
+  await press('src/z.ts')
+  expect(runsOf('src/z.ts')).toBe(1)
+  moveHead()
+  await endTurn($)
+  await drain()
+  expect(await diffOf($, 'src/z.ts', filesAt(120))).toMatchObject({ code: [expect.any(String)], lines: [STALE] })
+  expect(await statusDim($, 'src/z.ts', filesAt(120))).toBe(true)
+  expect(runsOf('src/z.ts')).toBe(1)
+  await press('src/z.ts')
+  expect(runsOf('src/z.ts')).toBe(2)
+  expect(await diffOf($, 'src/z.ts')).toMatchObject({ code: [expect.any(String)], lines: [] })
+  expect((await diffOf($, 'src/z.ts')).label).toMatch(/, diff open$/)
+
+  // Stale cleared: w's 1 500 ms run at HEAD A goes stale at B, and HEAD back at A clears the line with no run.
+  await press('src/z.ts')
+  held.add('src/w.ts')
+  await press('src/w.ts')
+  clock.now += 1_500
+  held.delete('src/w.ts')
+  git.held.shift()?.release(exited(0, hunkAt(1, 3, 'w')))
+  await drain()
+  const atA = files[REF]
+  moveHead()
+  await endTurn($)
+  await drain()
+  expect((await diffOf($, 'src/w.ts', filesAt(120))).lines).toEqual([STALE])
+  files[REF] = atA!
+  await endTurn($)
+  await drain()
+  expect((await diffOf($, 'src/w.ts')).lines).toEqual([])
+  expect(runsOf('src/w.ts')).toBe(1)
+  // A cached diff that matches HEAD again: w is stale at C, and a press runs it there (1 500 ms again), so A's and C's
+  // diffs are both cached. HEAD back at A draws A's diff with no stale line and no run.
+  const codeAtA = (await diffOf($, 'src/w.ts')).code
+  moveHead()
+  await endTurn($)
+  await drain()
+  expect((await diffOf($, 'src/w.ts', filesAt(120))).lines).toEqual([STALE])
+  held.add('src/w.ts')
+  await press('src/w.ts')
+  clock.now += 1_500
+  held.delete('src/w.ts')
+  git.held.shift()?.release(exited(0, hunkAt(1, 3, 'w2')))
+  await drain()
+  expect(runsOf('src/w.ts')).toBe(2)
+  expect((await diffOf($, 'src/w.ts')).code).not.toEqual(codeAtA)
+  files[REF] = atA!
+  await endTurn($)
+  await drain()
+  expect(await diffOf($, 'src/w.ts', filesAt(120))).toMatchObject({ code: codeAtA, lines: [] })
+  expect(runsOf('src/w.ts')).toBe(2)
+  await press('src/w.ts')
+
+  // A file closed, HEAD moved, then pressed reads `loading diff…`, not its old diff, until its one run ends.
+  const wRuns = runsOf('src/w.ts')
+  moveHead()
+  held.add('src/w.ts')
+  await press('src/w.ts')
+  expect(await diffOf($, 'src/w.ts')).toMatchObject({ code: [], lines: ['loading diff…'] })
+  expect(runsOf('src/w.ts')).toBe(wRuns + 1)
+  held.delete('src/w.ts')
+  git.held.shift()?.release(exited(0, hunkAt(1, 3, 'w3')))
+  await drain()
+  expect(await diffOf($, 'src/w.ts')).toMatchObject({ code: ['@@ -1,2 +1,2 @@\n w31.0\n w31.1'], lines: [] })
+  expect(runsOf('src/w.ts')).toBe(wRuns + 1)
+
+  // Overlapping refreshes: x is open with a fast diff. With x's stat held, a HEAD move, then a turn's end and an
+  // agent's hand-back both start a refresh. Once the stat answers, the first queues x's run, held, and the second finds
+  // it in flight. x's refresh fails, which isn't cached, and x has run once since the move.
+  await press('src/x.ts')
+  expect((await diffOf($, 'src/x.ts')).code).toHaveLength(1)
+  seen.statHeld = '/repo/src/x.ts'
+  moveHead()
+  held.add('src/x.ts')
+  const xRuns = runsOf('src/x.ts')
+  await endTurn($)
+  await endTurn($, 'answer', 'agent-1')
+  seen.statHeld = ''
+  seen.releaseStat()
+  await drain()
+  expect(runsOf('src/x.ts')).toBe(xRuns + 1)
+  git.held.shift()?.release({ ...exited(128), stderr: 'fatal: x\n' })
+  await drain()
+  expect(runsOf('src/x.ts')).toBe(xRuns + 1)
+  expect((await diffOf($, 'src/x.ts')).lines).toEqual(['diff failed: fatal: x'])
+})
+
+test('diff text never enters an atom and the cache keeps 20', { timeoutMs: 60_000 }, async ($, on) => {
+  const name = (n: number) => `src/f${String(n).padStart(2, '0')}.ts`
+  const files = { ...inRounds([], { status: 'BUILDING', extra: builtSteps(1) }), [PLAN]: planMd(1), [LIST]: filesTsv(Array.from({ length: 25 }, (_, i) => fileRow('M', '1', '0', name(i + 1)))) }
+  const sets = stateWrites(on)
+  const { git } = diffWorld(on, files)
+  git.answer = argv => exited(0, hunkAt(1, 3, `MARK-${argv.at(-1) ?? ''}`))
+  await $.session.start(START)
+  const runsOf = (n: number) => git.of(name(n)).length
+  // Opens file n, lets its diff load, and closes it: the close's mount draws it, the only draw while it's open.
+  const show = async (n: number) => {
+    await pressFiles($, `${TREE}${name(n)}`)
+    await pressFiles($, `${TREE}${name(n)}`)
+  }
+
+  // Files 1 to 20, each drawn once. File 1 is shown again (from the cache) and file 21 loads: file 2, the least
+  // recently shown, is the one dropped.
+  for (let n = 1; n <= 20; n++) await show(n)
+  await show(1)
+  expect(runsOf(1)).toBe(1)
+  await show(21)
+  await show(1)
+  expect(runsOf(1)).toBe(1)
+  await show(2)
+  expect(runsOf(2)).toBe(2)
+
+  // A reload empties the cache. 25 files load; 6 to 25 reopen with no run, then 1 to 5 run once each.
+  await $.session.start(START)
+  const at = git.runs.length
+  for (let n = 1; n <= 25; n++) await show(n)
+  expect(git.runs.length).toBe(at + 25)
+  for (let n = 6; n <= 25; n++) await show(n)
+  expect(git.runs.length).toBe(at + 25)
+  const first = Array.from({ length: 5 }, (_, i) => runsOf(i + 1))
+  for (let n = 1; n <= 5; n++) await show(n)
+  expect(Array.from({ length: 5 }, (_, i) => runsOf(i + 1))).toEqual(first.map(k => k + 1))
+  expect(git.runs.length).toBe(at + 30)
+  // No atom the dashboard wrote holds the diffs' text.
+  expect(sets.filter(s => JSON.stringify(s.value).includes('MARK-'))).toEqual([])
+  expect(sets.some(s => s.key === 'diffopen')).toBe(true)
+})
+
+test('on Desktop a file press runs no git and draws no diff', async ($, on) => {
+  const { git } = diffWorld(on, reviewRepo())
+  await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
+  const desktop = filesOf({ ...PANE, surface: 'desktop' } as const)
+  const k = `${TREE}src/report/export.ts`
+  const drawn = () => look($, async p => ({
+    filters: (await showButtons(p)).length,
+    rollup: (await rowOf(p, `${TREE}src/report/`)) ?? '',
+    findings: (await treeKeys(p)).filter(key => key.startsWith(`${k}:`)),
+    label: String((await p.find({ type: 'Button', key: k }))?.props.label ?? ''),
+    codes: (await p.findAll({ type: 'Code' })).length,
+    diffLines: (await p.findAll({ type: 'Box' })).filter(b => /:(no-diff|diff-status|diff|diff-long|show-all-line)$/.test(b.key ?? '')).length,
+  }), desktop as unknown as ReturnType<typeof filesOf<typeof ON_TERMINAL>>)
+  const before = await drawn()
+  // The filter line and the rollups draw.
+  expect(before.filters).toBe(5)
+  expect(before.rollup).toContain('(+86 −3')
+  expect(before.findings.length).toBeGreaterThan(0)
+  // A press folds the file as any row's press does: no run, no Code, no diff line, and no diff words in its label.
+  const pane = await $.ui.mount(desktop)
+  await pane.press({ key: k })
+  await pane.unmount()
+  await drain()
+  const after = await drawn()
+  expect(after).toMatchObject({ findings: [], codes: 0, diffLines: 0 })
+  expect([before.label, after.label].filter(l => /diff (open|closed)/.test(l))).toEqual([])
+  expect(git.runs).toEqual([])
+})
+
 test('a quorum-files command refreshes the dashboard', async ($, on) => {
   const files = { ...inRounds([], { status: 'BUILDING', extra: builtSteps(1) }), [PLAN]: planMd(1), [LIST]: filesTsv([fileRow('A', '-', '-', 'src/a.ts', '1')]) }
   world(on, files)
@@ -4176,7 +5534,7 @@ test('a file row reads progress, git letter, name, line counts, step, and marks,
   world(on, files)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   let pane = await $.ui.mount(filesOf(ON_TERMINAL))
-  expect(await rowOf(pane, `${TREE}src/`)).toMatch(/^ {4}▾ src\/ +4 files {3}$/)
+  expect(await rowOf(pane, `${TREE}src/`)).toMatch(/^ {4}▾ src\/ +\(\+99 −4\) {3}$/)
   expect(await rowOf(pane, `${TREE}src/a.ts`)).toMatch(/^✓ M {5}a\.ts +\+86 −3 s1$/)
   expect(await rowOf(pane, `${TREE}src/b.ts`)).toMatch(/^○ A {5}b\.ts +\+12 s2$/)
   expect(await rowOf(pane, `${TREE}src/c.ts`)).toMatch(/^○ A {5}c\.ts +s2$/)
@@ -4197,10 +5555,11 @@ test('a file row reads progress, git letter, name, line counts, step, and marks,
 
   // In review, a finding on a.ts adds its marks after the step, and the folder rolls it up.
   await reload($, files, { ...task({ extra: builtSteps(1, 2) }, [survivorsMd(impAt('src/a.ts:3'))]), [PLAN]: planMd(2) })
+  await pressShow($, 'all') // Review starts on findings; the folder rolls up every file
   pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await rowOf(pane, `${TREE}src/a.ts`)).toMatch(/^✓ M {5}a\.ts +\+86 −3 s1 {6}✗1$/)
   expect(await rowOf(pane, `${TREE}src/a.ts:3#0`)).toMatch(/✗ :3 Unescaped CSV fields$/)
-  expect(await rowOf(pane, `${TREE}src/`)).toMatch(/ 4 files {9}✗1$/)
+  expect(await rowOf(pane, `${TREE}src/`)).toMatch(/ \(\+99 −4 · 1 open\) {9}✗1$/)
   await pane.unmount()
 
   // With no plan the progress column is gone.
@@ -4231,7 +5590,7 @@ test('the line-count, step, and mark columns keep their minimum widths and line 
   // Where a row's line counts, step, and marks end, in columns. Each column is right-aligned, so a column that ends
   // at the same column on every row starts at the same column too.
   const ends = (text: string) => ({
-    count: /^.*(?:[+−]\d+|bin|\d+ files?)/.exec(text)?.[0].length ?? -1,
+    count: /^.*(?:[+−]\d+|bin|\d+ files?|\))/.exec(text)?.[0].length ?? -1,
     step: /^.*\bs\d+/.exec(text)?.[0].length ?? -1,
     marks: /^.*[✗↻✓np]\d+/.exec(text)?.[0].length ?? -1,
   })
@@ -4241,6 +5600,7 @@ test('the line-count, step, and mark columns keep their minimum widths and line 
   const files: Record<string, string> = { ...inRounds([survivorsMd(nitAt('src/b.ts:1'))]), [LIST]: filesTsv([fileRow('M', '1', '0', `src/${long}`), fileRow('M', '1', '0', 'src/b.ts')]) }
   world(on, files)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await pressShow($, 'all') // Review starts on findings; these checks read the whole tree
   let pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await rowOf(pane, `${TREE}src/${long}`)).toMatch(/^M {5}l+…l+\.ts {6}\+1 {11}$/)
   expect(await rowOf(pane, `${TREE}src/b.ts`)).toMatch(/^M {5}b\.ts +\+1 {9}n1$/)
@@ -4257,7 +5617,7 @@ test('the line-count, step, and mark columns keep their minimum widths and line 
   const [folder = '', w = '', top = ''] = await Promise.all([`${TREE}deep/`, `${TREE}deep/w.ts`, `${TREE}top.ts`].map(async k => (await rowOf(pane, k)) ?? ''))
   expect(w).toMatch(/ \+12345 −6789 s12  ✗1  n1$/)
   expect(top).toMatch(/ {11}\+1  s1 {6}n1$/)
-  expect(folder).toMatch(/^ {4}▾ deep\/ +1 file {6}✗1  n1$/)
+  expect(folder).toMatch(/^ {4}▾ deep\/ +\(\+12345 −6789\) {6}✗1  n1$/)
   for (const row of [folder, w, top]) {
     expect(ends(row).count).toBe(ends(w).count)
     expect(ends(row).marks).toBe(46)
@@ -4319,11 +5679,12 @@ test('during review the tree joins the recorded change with the findings of the 
   const files: Record<string, string> = task([kept])
   world(on, files)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await pressShow($, 'all') // Review starts on findings; these checks read the whole tree
   let pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await pane.find({ type: 'Text', text: /^the verifier kept these in round 1$/ })).toBeDefined()
   // The finding on a recorded file sits under its row; the one on a file the list doesn't hold still shows.
   expect(await treeKeys(pane)).toEqual([`${TREE}app/`, `${TREE}app/cli.py`, `${TREE}app/cli.py:3#0`, `${TREE}app/report.py`, `${TREE}app/report.py:42#0`, `${TREE}app/util.py`])
-  expect(await rowOf(pane, `${TREE}app/`)).toMatch(/ 3 files {5}✗1  n1$/)
+  expect(await rowOf(pane, `${TREE}app/`)).toMatch(/ \(\+45 −2 · 2 open\) {5}✗1  n1$/)
   expect(await rowOf(pane, `${TREE}app/report.py`)).toMatch(/^✓ M {5}report\.py +\+40 −2 s1  ✗1 {4}$/)
   expect(await rowOf(pane, `${TREE}app/report.py:42#0`)).toMatch(/✗ :42 Unescaped CSV fields$/)
   expect(await rowOf(pane, `${TREE}app/cli.py`)).toMatch(/^ {8}cli\.py +n1$/)
@@ -4364,7 +5725,9 @@ test('past 15 files clean folders start folded and folders with problems stay op
   // 15 files: every folder starts open, as today.
   const files: Record<string, string> = task(12)
   world(on, files, '/repo', mtimes)
+  gitRuns(on)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await pressShow($, 'all') // Review starts on findings; these checks read the whole tree
   let pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await leads(pane)).toEqual(['▾', '▾', '▾', '▾'])
   expect(await pane.find({ type: 'Box', key: 'export-csv:tree-big' })).toBeUndefined()
@@ -4377,15 +5740,36 @@ test('past 15 files clean folders start folded and folders with problems stay op
   expect((await pane.find({ type: 'Box', key: 'export-csv:tree-big' }))?.text).toBe('clean folders folded (15+ files)')
   expect(await rowOf(pane, `${TREE}fix/`)).toMatch(/↻1/)
   expect(await pane.find({ type: 'Button', key: `${TREE}clean/f00.ts` })).toBeUndefined()
+  await pane.unmount()
+  // A filter holds clean/ open, so f00.ts's diff opens under changed. Back under all, clean/ draws folded with no
+  // stored fold, which hides f00.ts: the press closes its diff, and unfolding clean/ draws it closed with no Code.
+  await pressShow($, 'changed')
+  await pressFiles($, `${TREE}clean/f00.ts`)
+  const codes = () => look($, async p => (await p.findAll({ type: 'Code' })).map(c => c.props.path), filesOf(ON_TERMINAL))
+  expect(await codes()).toEqual(['clean/f00.ts'])
+  await pressShow($, 'all')
+  await drain()
+  pane = await $.ui.mount(filesOf(ON_TERMINAL))
+  expect((await leads(pane))[1]).toBe('▸')
   // A press opens it, and the choice is kept across a refresh.
   await pane.press({ key: `${TREE}clean/` })
   expect(await pane.find({ type: 'Button', key: `${TREE}clean/f00.ts` })).toBeDefined()
+  expect(String((await pane.find({ type: 'Button', key: `${TREE}clean/f00.ts` }))?.props.label)).toMatch(/, diff closed$/)
+  expect(await pane.findAll({ type: 'Code' })).toEqual([])
   await pane.unmount()
   await reload($, files, task(13))
   pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect((await leads(pane))[1]).toBe('▾')
   expect(await pane.find({ type: 'Button', key: `${TREE}clean/f00.ts` })).toBeDefined()
   await pane.unmount()
+  // With clean/'s stored fold open, all draws f00.ts, so the press back to all keeps the diff opened under changed.
+  await pressShow($, 'changed')
+  await pressFiles($, `${TREE}clean/f00.ts`)
+  await pressShow($, 'all')
+  await drain()
+  expect(await codes()).toEqual(['clean/f00.ts'])
+  expect((await diffOf($, 'clean/f00.ts')).label).toMatch(/, diff open$/)
+  await pressFiles($, `${TREE}clean/f00.ts`)
 
   // Recorded in the second round 1 voted, but before its survivors.md: no ↻, and fix/ stays open for its ✗.
   mtimes[SURVIVORS_AT] = RECORDED * 1000 + 500
@@ -4453,6 +5837,7 @@ test('the dashboard reads files.tsv from .tasks only, and a missing or malformed
     return { value: { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await pressShow($, 'all') // Review starts on findings; these checks read the whole tree
   let pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await rowOf(pane, `${TREE}src/b.ts`)).toMatch(/^✓ A {5}b\.ts +\+5 s1 {8}$/)
   expect(await rowOf(pane, `${TREE}src/a.ts`)).toMatch(/^✓ M /)
@@ -4778,6 +6163,7 @@ test('a fixed or dropped security finding keeps its word muted and adds no !', a
   const files = inRounds([survivorsMd(impAt('app/report.py:42'), secAt('app/report.py:44', 'CSV formula injection')), survivorsMd(impAt('app/report.py:42'))])
   world(on, files)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await pressShow($, 'all') // Review starts on findings; these checks read the whole tree
   let pane = await $.ui.mount(filesOf(ON_TERMINAL))
   expect(await rowOf(pane, `${TREE}app/report.py:44#0`)).toMatch(/✓ :44 security round 1 → fixed by round/)
   const fixed = (await partsAt(pane, `${TREE}app/report.py:44#0`)).find(p => p.text === 'security ')
@@ -4880,14 +6266,14 @@ test('the task card shows the footprint line, not reviewed yet before a vote, an
   // One that kept nothing.
   await reload($, files, task([NOTHING_KEPT]))
   pane = await $.ui.mount(ON_TERMINAL)
-  expect(await footprintOf(pane)).toBe('3 files · +99 −4 · no findings')
-  expect((await pane.find({ type: 'Text', text: /^no findings$/ }))?.props.color).toBe('success')
+  expect(await footprintOf(pane)).toBe('3 files · +99 −4 · no open findings')
+  expect((await pane.find({ type: 'Text', text: /^no open findings$/ }))?.props.color).toBe('success')
   await pane.unmount()
 
   // HEAD moved on since the list was recorded.
   await reload($, files, task([NOTHING_KEPT], {}, filesTsv(rows), 'd'.repeat(40)))
   pane = await $.ui.mount(ON_TERMINAL)
-  expect(await footprintOf(pane)).toBe('3 files · +99 −4 · no findings · as of ccccccc')
+  expect(await footprintOf(pane)).toBe('3 files · +99 −4 · no open findings · as of ccccccc')
   await pane.unmount()
 
   // A list with base set whose rows are all planned-only.
@@ -4932,6 +6318,7 @@ test('file rows and the files row are labelled in words and the key names the le
   const files: Record<string, string> = task()
   world(on, files)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await pressShow($, 'all') // Review starts on findings; these checks read the whole tree
   const label = async (pane: Drawn, key: string) => (await pane.find({ type: 'Button', key }))?.props.label as string | undefined
   let pane = await $.ui.mount(filesOf(ON_TERMINAL))
   const a = await label(pane, `${TREE}src/a.ts`) ?? ''
@@ -4959,6 +6346,7 @@ test('every file row and the files row is a button a key press reaches', async (
   const files: Record<string, string> = task()
   world(on, files)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await pressShow($, 'all') // Review starts on findings; these checks read the whole tree
   const reach = async (pane: Drawn & { press: (q: { key: string }) => Promise<unknown> }, key: string) => {
     const before = await pane.find({ type: 'Button', key })
     expect(typeof before?.props.label).toBe('string')
@@ -5235,7 +6623,7 @@ test('from review on the steps fold to one row that a press opens', async ($, on
   expect(fold).toBeGreaterThan(all.findIndex(x => /Verifier vote/.test(x)))
   expect(await hintOf(pane)).toBe('')
   const tree = await lookFiles($, async p => ({ keys: await buttonKeys(p), treeKeys: await treeKeys(p), all: await textsUnderKeys(p) }))
-  expect(tree.keys[0]).toBe(tree.treeKeys[0])
+  expect(tree.keys.find(k => !k.startsWith('files-show:'))).toBe(tree.treeKeys[0])
   expect(tree.all[0]).toBe('the verifier kept these in round 1')
 
   // A press opens the list: the hint, then each step with its built mark.
@@ -5713,6 +7101,7 @@ test('the edited file flashes for 2.5 s then keeps its dot until another file is
   expect(await lookFiles($, dotted)).toEqual([])
   expect(await lookFiles($, words)).toBe(false)
   await reload($, files, { ...inRounds([survivorsMd(nitAt('app/a.ts:1'))], { extra: builtSteps(1) }), [PLAN]: EDIT_PLAN, [LIST]: filesTsv(EDIT_FILES) })
+  await pressShow($, 'all') // Review starts on findings, which leaves out b.ts
   expect(await lookFiles($, async p => rowOf(p, `${TREE}app/b.ts`))).toBeDefined()
   expect(await lookFiles($, dotted)).toEqual([])
   expect(await lookFiles($, words)).toBe(false)
@@ -5797,6 +7186,7 @@ test('in review an edited planned file shows the dot and editing even though its
   const counted = STEPS_FILES.map(r => r.replace('\t-\t-\t', '\t1\t0\t'))
   world(on, { ...inRounds([survivorsMd(nitAt('app/report.py:1'))]), [PLAN]: STEPS_PLAN, [LIST]: filesTsv(counted), '.tasks/export-csv/proof-build.md': PROOF })
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await pressShow($, 'all') // Review starts on findings; these checks read the whole tree
   expect(await lookFiles($, async p => rowOf(p, `${TREE}README.md`))).toMatch(/^✓/)
   await edit($, '/repo/README.md')
   expect(await lookFiles($, dotted)).toEqual(['README.md'])
@@ -6296,11 +7686,11 @@ test('the demo handoff shows the blind run row, the stamped checks and the fixed
 // Every drawn element, in findAll order: each Text with its look, each Button with its key and label, and each keyed
 // Box. Text keys aren't included, because the engine doesn't report them, and neither is a prop the element leaves
 // unset, as the no-map baseline recorded them.
-type DrawnRow = { type: string; text: string; key?: string; label?: unknown; color?: unknown; bold?: unknown; dimColor?: unknown; backgroundColor?: unknown }
+type DrawnRow = { type: string; text: string; key?: string; label?: unknown; color?: unknown; bold?: unknown; italic?: unknown; dimColor?: unknown; backgroundColor?: unknown }
 async function drawnRows(d: Drawn): Promise<DrawnRow[]> {
   const set = (row: DrawnRow) => Object.fromEntries(Object.entries(row).filter(([, v]) => v !== undefined)) as DrawnRow
   return (await d.findAll({})).flatMap((e): DrawnRow[] => {
-    if (e.type === 'Text') return [{ type: e.type, text: e.text, color: e.props.color, bold: e.props.bold, dimColor: e.props.dimColor, backgroundColor: e.props.backgroundColor }]
+    if (e.type === 'Text') return [{ type: e.type, text: e.text, color: e.props.color, bold: e.props.bold, italic: e.props.italic, dimColor: e.props.dimColor, backgroundColor: e.props.backgroundColor }]
     if (e.type === 'Button') return [{ type: e.type, key: e.key, text: e.text, label: e.props.label }]
     if (e.type === 'Box' && e.key !== undefined) return [{ type: e.type, key: e.key, text: e.text }]
     return []
@@ -6357,7 +7747,20 @@ async function filesDrawn($: Engine, columns = 50): Promise<DrawnRow[]> {
   const pane = await $.ui.mount(filesAt(columns))
   const rows = await drawnRows(pane)
   await pane.unmount()
-  return rows.filter((r, i) => !(r.key ?? '').startsWith('tab-keys') && !(i > 0 && r.type === 'Text' && (rows[i - 1]!.key ?? '').startsWith('tab-keys-')))
+  // The show filter line (files-filters-diff) is left out too, from each `:show-N` Box to the next keyed row that isn't
+  // one of its Buttons, and its text taken out of the Boxes that hold it: its own tests check it. So are a file's diff
+  // lines (`no diff yet`, the status line, the `Code` and `Show all`), and a file row label's `, diff closed` or
+  // `, diff open…`, which the terminal Files pane adds: their own tests check them too.
+  const isLine = (r: DrawnRow) => /:show-\d+$|:tree:.*:(no-diff|diff-status|diff|show-all-line|diff-long)$/.test(r.key ?? '')
+  const isLineButton = (r: DrawnRow) => (r.key ?? '').startsWith('files-show:') || (r.key ?? '').endsWith(':show-all')
+  let inLine = false
+  const kept = rows.filter(r => {
+    if (isLine(r)) inLine = true
+    else if (r.type !== 'Text' && !isLineButton(r)) inLine = false
+    return !inLine
+  }).map(r => (r.type === 'Box' ? { ...r, text: rows.filter(isLine).reduce((t, line) => t.replace(line.text, ''), r.text) }
+    : r.type === 'Button' && typeof r.label === 'string' ? { ...r, label: r.label.replace(/, diff (closed|open).*$/, '') } : r))
+  return kept.filter((r, i) => !(r.key ?? '').startsWith('tab-keys') && !(i > 0 && r.type === 'Text' && (kept[i - 1]!.key ?? '').startsWith('tab-keys-')))
 }
 // The change the Review stage's task recorded: three files over the plan's three steps.
 const STAGE_CHANGE = [fileRow('M', '5', '1', 'app/report.py', '1'), fileRow('A', '9', '0', 'app/util.py', '2'), fileRow('M', '2', '0', 'README.md', '2,3')]
@@ -6385,6 +7788,8 @@ test('the Files tab draws the tree the Quorum tab drew', async ($, on) => {
   expect(await filesDrawn($)).toEqual(STAGE_TREES.plan)
   // Review round 2, its vote not in: round 1's tree over the change.
   await at({ ...inRounds([survivorsMd(impAt('app/report.py:42'), nitAt('app/report.py:7')), null], { extra: builtSteps(1, 2, 3) }), [PLAN]: STEPS_PLAN, [LIST]: filesTsv(STAGE_CHANGE) })
+  // Review starts on findings; the recording drew every file.
+  await press(filesAt(), 'files-show:all')
   expect(await filesDrawn($)).toEqual(STAGE_TREES.review)
   // Blind test: the folded Files row.
   await at(atHandoff({ status: 'BLIND-TEST' }))

@@ -24,7 +24,8 @@ export const settle = async () => {
 // `seen.refused` have their open and close answer `{ deny }`. `seen.unplaced` holds the ids `ui.panes` lists with
 // `isPlaced: false`: an unplaced open adds its id, any other open or close that isn't refused removes it, and a test
 // may write it. While `seen.panesHeld` is true each `ui.panes` answer waits for `seen.releasePanes()`; it is built at
-// that release, or when the call is made if `seen.panesAtCall` is true too. While `seen.closesHeld` is true a close
+// that release, or when the call is made if `seen.panesAtCall` is true too. While `seen.statHeld` names a path, each
+// `fs.stat` of it waits for `seen.releaseStat()` before it answers. While `seen.closesHeld` is true a close
 // that isn't refused is recorded at once but takes effect, and answers, only at `seen.releaseCloses()`. `seen.focusCalls` counts `ui.focus` calls; `seen.fileReads` lists the paths
 // `fs.read` was asked for (`seen.reads` also has the exists, stat and list calls). `seen.fsLog` records `read <path>`,
 // `exists <path>` and `write <path>` in call order, for every path, so a test filters it to the path it checks.
@@ -44,10 +45,11 @@ export function world(on: On, files: Record<string, string>, root = '/repo', mti
     notify: 'sent' as 'sent' | 'bell' | 'unsent' | 'reject' | 'throw' | 'held', held: [] as ((answer: UiNotifyResult) => void)[], toastFails: '' as '' | 'throw' | 'deny', copyFails: '' as '' | 'throw' | 'deny', opened: 0, ticks: 0, live: [] as string[], listedAs: {} as Record<string, { type?: string; status?: AgentStatus }>, listed: 0, listFails: false, copied: [] as string[], filled: [] as string[], draft: '', reads: [] as string[], writes: [] as string[],
     panes: [] as { id: string; title: string | undefined; focus: true | undefined }[], closes: [] as { id: string; origin: string }[], up: [] as string[], refused: [] as string[],
     paneAnswer: 'placed' as 'placed' | 'unplaced' | 'held', panesHeld: false, panesAtCall: false, closesHeld: false, unplaced: [] as string[], focusCalls: 0, fileReads: [] as string[], readGate: null as Promise<void> | null, readsWaiting: 0,
-    fsLog: [] as string[], readFails: {} as Record<string, string>, writeFails: '',
+    fsLog: [] as string[], readFails: {} as Record<string, string>, writeFails: '', statHeld: '',
     keysOn: [] as string[], draftFails: false, fillAnswer: 'filled' as 'filled' | 'dialog' | 'throw', promptHeld: false,
     release: () => { for (const go of heldOpens.splice(0)) go() },
     releasePanes: () => { for (const go of heldPanes.splice(0)) go() },
+    releaseStat: () => { for (const go of heldStats.splice(0)) go() },
     releaseCloses: () => { for (const go of heldCloses.splice(0)) go() },
     releasePrompt: () => { seen.promptHeld = false; for (const go of heldPrompt.splice(0)) go() },
     readPrompt: () => readPrompt(),
@@ -55,6 +57,7 @@ export function world(on: On, files: Record<string, string>, root = '/repo', mti
   }
   const heldOpens: (() => void)[] = []
   const heldPanes: (() => void)[] = []
+  const heldStats: (() => void)[] = []
   const heldCloses: (() => void)[] = []
   const heldPrompt: (() => void)[] = []
   const waitPrompt = () => (seen.promptHeld ? new Promise<void>(resolve => { heldPrompt.push(resolve) }) : null)
@@ -90,8 +93,14 @@ export function world(on: On, files: Record<string, string>, root = '/repo', mti
   on('fs.stat', (_, e) => {
     const path = posix(e.path)
     seen.reads.push(path)
-    if (file(path) === undefined) throw new Error(`ENOENT: ${e.path}`)
-    return { value: { kind: 'file' as const, size: 0, mtimeMs: mtime(path), isLink: false } }
+    const answer = () => {
+      if (file(path) === undefined) throw new Error(`ENOENT: ${e.path}`)
+      return { value: { kind: 'file' as const, size: 0, mtimeMs: mtime(path), isLink: false } }
+    }
+    if (seen.statHeld !== '' && path === seen.statHeld) {
+      return new Promise<ReturnType<typeof answer>>(resolve => { heldStats.push(() => resolve(Promise.resolve().then(answer))) })
+    }
+    return answer()
   })
   on('session.root', () => ({ value: root }))
   on('session.cwd', () => ({ value: o.cwd ?? root }))

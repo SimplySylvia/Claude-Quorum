@@ -84,7 +84,7 @@ footprint line sums up the change, such as `12 files · +268 −11 · 1 importan
 |---|---|
 | `1 important`, `1 nit`, `1 pre` | What the latest voted review round kept |
 | `1 awaiting re-review` | An important finding whose file a fix changed |
-| `no findings`, `not reviewed yet` | The vote kept none; no round has voted yet |
+| `no open findings`, `not reviewed yet` | The vote kept none; no round has voted yet |
 | `as of a1b2c3d` | The list was recorded at an older commit |
 
 From `CONVERGED` on, a requirement a current proof leaves unmet shows as `!` on the Review stage once it's finished, as
@@ -318,10 +318,53 @@ A file row reads `✓ M report.py  +86 −3  s3  ✗1`:
 |---|---|
 | Progress | `✓` built and changed, `○` not yet, `●` being edited, `*` changed though no step names it (`unplanned`) |
 | Letter | `M` modified, `A` added, `D` deleted, `R` renamed; dim while only planned |
-| Lines | `+86 −3`, or `bin` for a binary file. A folder shows its file count |
+| Lines | `+86 −3`, or `bin` for a binary file. A folder shows its rollup, `(+12 −3 · 1 open)`: the lines its files add and remove, and its open findings. A folder whose rollup is all zero keeps its `N files`. In a narrow pane it drops `· 1 open`, then the whole rollup |
 | Step | `s3`, the lowest step that names the file |
 
-Past 15 files, clean folders start folded. Set the `file_icons` [option](reference.md) to `nerd` for file icons.
+Under `show all`, past 15 files, clean folders start folded. Any other filter draws every shown file's folders open.
+Set the `file_icons` [option](reference.md) to `nerd` for file icons.
+
+### Filtering the tree
+
+Under the key, a filter line reads `show all  findings  changed  unplanned  not yet`, keyed `a f h u n`, with the
+current filter in brackets. Press a key with the Files tab focused, or Tab to a filter and press Enter:
+
+| Filter | Key | Shows |
+|---|---|---|
+| `all` | `a` | every file |
+| `findings` | `f` | files with a finding that isn't dropped, fixed ones (`✓`) included |
+| `changed` | `h` | files with changed lines |
+| `unplanned` | `u` | files no plan step names |
+| `not yet` | `n` | files not changed yet |
+
+After a key or an Enter, the focus is on that filter's Button, so the next Tab moves on from that filter, and Enter
+presses whatever Tab reached.
+
+In Review, while a finding isn't dropped, the tree starts on `show findings`; otherwise on `show all`. A filter you
+press holds until the stage changes, through a reload. A filter that shows no file says so in place of the rows, such
+as `No file has findings`, with `press a to show all` under it.
+
+### A file's diff
+
+In the terminal, press a changed file to open its diff under its findings, and press it again to close it. The
+second press also folds the file's row, so its finding rows close with the diff. The diff is git's, against the
+task's base, drawn with Claude Code's diff colours. git runs for one file at a time.
+One diff is open at a time: opening another file's diff closes the one that was open, and a filter that hides the
+open file closes its diff.
+A press shows whole hunks up to 20 lines. When anything is cut, a **Show all** button follows, which draws the diff to
+400 lines; when 400 lines still cut it, it ends with `diff too long: 396 of 600 lines shown`.
+Each diff line is cut at 120 characters, ending with `…`, and a row ends at the pane's edge with no wrap, so a very
+long line, such as a minified file's, takes one row.
+After **Show all**, the focus goes back to the file's row.
+The tree scrolls under the tab's keys line, so a long diff doesn't hide the rows after it: a row under the tree
+counts the rows below the view, and the scroll keys, the wheel and Tab reach them.
+
+An open diff can also read one line: `loading diff…` while git runs; `diff failed: …` with git's first error line; `diff timed out after 10 s`, since git stops after 10 seconds; `diff refused: the path isn't inside the repo`; `diff refused: the path is ignored`, for an added file git ignores, such as a `.env`; `binary file: no diff`; `no changes against base`; `no diff yet`, for a file that can't show a diff yet, such as one only planned; `press to load the diff`, after a reload; or `changed since this diff · press to refresh`.
+
+A press on a diff that failed, reads `press to load the diff`, or reads `changed since this diff` runs it again. At a
+turn's end, an open diff whose file or HEAD moved runs again on its own when its last run took at most a second; a
+slower one reads `changed since this diff · press to refresh`. The desktop app, VS Code and mobile get the filters and
+rollups, and no diff: there a press folds or opens the file.
 
 ### The file being edited
 
@@ -343,8 +386,11 @@ The findings the verifier kept sit under their files, and under **other** with n
 | `security` (red), `!` after a count (`✗2!`) | Its body has a `Security: <kind>` line (see [`REVIEW.md`](../REVIEW.md), section 1) |
 | dim, `dropped on dispute in round 1` | The voter dropped it after the builder disputed it |
 
-Folders roll up their findings (`src/  2 files  ✗1  n1`). Press a row to fold or open it, or a finding for its full
-title, the verifier's confidence, and a **copy path** button.
+Folders roll up their findings (`src/  (+12 · 1 open)  ✗1  n1`). A tree with no recorded list yet keeps the file
+count (`src/  2 files  ✗1  n1`), and so does a folder whose rollup is all zero. Press a row to fold or open
+it. Under any filter but `show all`, folders stay open, and a press on a folder changes nothing. Press a finding
+for its full title, the verifier's confidence, and a **copy path** button. In the terminal, a press on a changed
+file opens its diff ([above](#a-files-diff)).
 
 The tree shows only the task's changed files and the files its findings name. For a whole-repo tree that animates
 as Claude reads and writes, try [claude-code-filetree](https://github.com/data-goblin/claude-code-filetree), a
