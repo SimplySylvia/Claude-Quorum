@@ -113,6 +113,8 @@ The offer is three plain lines, with no question:
   flags, `--models`, the task and the stage count.
 - A run typed with new flags starts its settings afresh.
 
+With the dashboard, the offer also shows as a card with **Clear now** and **Continue as is**. See [The /clear offer card](dashboard-reference.md#the-clear-offer-card).
+
 ## Steering a run with a note
 
 You can steer `/quorum:run` while it works, without stopping it: type a message, and the run saves it as a note.
