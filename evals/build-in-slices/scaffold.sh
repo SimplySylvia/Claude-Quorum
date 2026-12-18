@@ -6,6 +6,7 @@ bin="$(cd "$(dirname "$0")/../.." && pwd)/bin"
 "$bin/quorum-state" --task csv-export set plan_approved 2026-11-11
 "$bin/quorum-state" --task csv-export set reviewer_model inherit
 "$bin/quorum-state" --task csv-export set helper_model inherit
+"$bin/quorum-state" --task csv-export set worker_model inherit
 cat > .tasks/csv-export/plan.md <<'MD'
 # Plan: CSV export
 

@@ -45,7 +45,8 @@ other lines named, each at the start of a line, anywhere after it:
   review       first "Summary: <i> IMPORTANT, <n> NIT, <p> PRE-EXISTING" (a final "." may follow), with counts
                equal to the findings, or "Summary: 0 issues found." and no finding. Only a line starting
                "[IMPORTANT]", "[NIT]" or "[PRE-EXISTING]" is a finding; each cites <file>:<line> after its tag, and
-               an [IMPORTANT] one ends its line with " — Pattern Category: <name>"
+               an [IMPORTANT] one ends its line with " — Pattern Category: <name>". A line that counts fewer of
+               each tag than the file holds is corrected in FILE, with a note on stderr; one that counts more fails
                (a plain "-" in place of the "—" passes too):
                  [IMPORTANT] <file>:<line> — Pattern Category: <name>
   review-live  as review, but a finding may cite a URL and a selector in place of <file>:<line>
@@ -213,6 +214,24 @@ check_summary() {
       "$(summary_part "$first")"
   fi
   [ "$said" = "$i IMPORTANT, $n NIT, $p PRE-EXISTING" ] && return 0
+  # A line that undercounts (the file holds at least as many of each tag as it says) only miscounted: every finding it
+  # names is there, so the line is corrected in the file and the check goes on. One that claims more of a tag than
+  # the file holds may have lost a finding to a wrong tag, and fails.
+  local si=0 sn=0 sp=0
+  if [ "$said" != "0 issues found" ]; then
+    read -r si _ sn _ sp _ <<< "${said//,/}"
+  fi
+  if [ "$i" -ge "$si" ] && [ "$n" -ge "$sn" ] && [ "$p" -ge "$sp" ]; then
+    local fixed
+    fixed=$(mktemp "$dir/.quorum-report-check.XXXXXX") || bad "can't make a temporary file in $dir"
+    if ! { printf 'Summary: %s IMPORTANT, %s NIT, %s PRE-EXISTING\n' "$i" "$n" "$p"; sed 1d "$TMP"; } > "$fixed" ||
+      ! mv -f "$fixed" "$FILE"; then
+      rm -f "$fixed"
+      bad "can't correct the Summary: line"
+    fi
+    echo "quorum-report-check: $FILE: corrected the Summary: line from $said to $i IMPORTANT, $n NIT, $p PRE-EXISTING" >&2
+    return 0
+  fi
   bad "the Summary: line says $said but the file holds $i IMPORTANT, $n NIT, $p PRE-EXISTING (only lines starting" \
     "\"[IMPORTANT]\", \"[NIT]\" or \"[PRE-EXISTING]\" count)"
 }

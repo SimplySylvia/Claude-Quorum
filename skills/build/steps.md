@@ -6,8 +6,9 @@
 **Git:** if a `git` command fails with an `xcode-select` or `xcrun` error (a sandbox hiding the real git), run it
 as `quorum-git`, on your PATH, with the same arguments. Quorum's own helpers already do.
 
-Use the slug in `<arguments>`, or `quorum-active-task --adopt --by /quorum:build`. When it prints a line on stderr,
-say that line to the user. Work from the repo root.
+Use the slug in `<arguments>` (or with none, `quorum-active-task --adopt --by /quorum:build`).
+With a slug, run `quorum-active-task --set <slug>` first, so this session's helpers find the task. When either
+prints a line on stderr, say that line to the user. Work from the repo root.
 
 **Picking up a sliced build.** If `base_sha` is set and `quorum-state get built_steps` lists any step, an earlier
 build stopped partway: do step 1's **A left-over blind marker.** check, then skip to step 3 and build from
@@ -31,7 +32,9 @@ runs on the session's model.
 
 **Reports.** Where a step says `Report file: <path>`, the agent writes its full report to that path itself and hands
 back one line, so you don't retype it. Before you start the agent, and before you ask it again, `rm -f <path>
-<path>.from-reply`. Make `Report file: <path>` the last line of its prompt, on a line of its own with nothing before
+<path>.from-reply`, with each path written out in full: Claude Code asks before an `rm` whose path holds a
+wildcard or a variable, and a run with no one to answer stops there. Make `Report file: <path>` the last line of
+its prompt, on a line of its own with nothing before
 it and the path bare (no backticks or quotes, and no `//`); the path is the relative one you would save to yourself,
 under `.tasks/` of the folder you work in (the main working tree, or the task's own worktree). Just before it, on a
 line of its own, put these words as they are: "Write your full report with the Write tool to the file named on the
@@ -76,15 +79,20 @@ running in another session right now, leave the marker and stop instead: two sta
 a placeholder is off). The task's branch gets its own git worktree, so this working tree stays free: you can spec or
 build another task here meanwhile.
 
+First look for an `EnterWorktree` tool (ToolSearch `select:EnterWorktree` when your tools are deferred). If you have
+none (some hosts, such as plugin evals, don't offer it, and their sandbox may not let git write `.git/worktrees`), the
+agents can't follow the task into a worktree: make none. Say why in one line, say the task builds in this working tree
+instead, and go on below, as for exit 3.
+
 1. Run `quorum-branch start <slug> --worktree` (add `--fix` when `quorum-state get bug` is `true`, or `rd.md`
    describes a bug fix). It prints the branch,
    then the worktree's path, and records both `base_sha` and `worktree`. Exit 3 means one of these is in this working
    tree but not committed on the branch the worktree starts from: `CLAUDE.md`, `REVIEW.md`, the check script, an
    `AGENTS.md` that `CLAUDE.md` imports, or a symlinked `CLAUDE.md`'s target (a worktree gets committed files only; a
    file the repo does not have does not block): show what it printed, say the task would build in this working tree
-   instead, and go on below. Exit 4 means no link could be made for the task's folder: show what it printed, say the
-   task would build in this working tree instead, and go on below. Any other non-zero exit is a refusal: show what it
-   printed and stop.
+   instead, and go on below. Exit 4 means no link could be made for the task's folder, or git couldn't make the
+   worktree: show what it printed, say the task would build in this working tree instead, and go on below. Any other non-zero exit is a
+   refusal: show what it printed and stop.
 2. **Set it up.** A new worktree has no installed dependencies. Run the **Setup** command from the Verification Commands
    in `CLAUDE.md`, or `AGENTS.md` when `CLAUDE.md` imports it, in the worktree: `cd <path> && <setup>`. If that
    section has no Setup line, ask the user once what a fresh checkout needs (offer `quorum-detect-stack`'s `setup`,

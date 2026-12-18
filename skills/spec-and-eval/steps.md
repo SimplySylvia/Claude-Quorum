@@ -15,7 +15,9 @@ build starts.
 
 **Reports.** Where a step says `Report file: <path>`, the agent writes its full report to that path itself and hands
 back one line, so you don't retype it. Before you start the agent, and before you ask it again, `rm -f <path>
-<path>.from-reply`. Make `Report file: <path>` the last line of its prompt, on a line of its own with nothing before
+<path>.from-reply`, with each path written out in full: Claude Code asks before an `rm` whose path holds a
+wildcard or a variable, and a run with no one to answer stops there. Make `Report file: <path>` the last line of
+its prompt, on a line of its own with nothing before
 it and the path bare (no backticks or quotes, and no `//`); the path is the relative one you would save to yourself,
 under `.tasks/` of the folder you work in (the main working tree, or the task's own worktree). Just before it, on a
 line of its own, put these words as they are: "Write your full report with the Write tool to the file named on the
@@ -68,7 +70,8 @@ ticket, saved as quoted data in `ticket.md`. See [From a ticket](#from-a-ticket)
 short spec, skips the spec reviewers and the mockup, and goes straight to the build, with no plan round. The checks
 stay: `eval.md`, the Stop hook, the review, and the proof. Each step below says what changes on the fast path. It
 applies only to LOW: if the tier you settle in step 3 is MEDIUM or HIGH, say that the fast path is for LOW tasks
-only and that this one takes the full pipeline, and drop `--fast`. `--from-ticket` drops `--fast` the same way,
+only and that this one takes the full pipeline, and drop `--fast`. That is a line in the reply, not a stop: under
+`/quorum:run` the run goes on to the next stage. `--from-ticket` drops `--fast` the same way,
 whatever the tier, and so does a `--redesign` of a task whose `.tasks/<slug>/ticket.md` exists.
 **Without `--fast` there is no fast path:** a LOW
 task gets every step below, including the two spec reviewers, whatever else `<arguments>` holds (`--yes` included).

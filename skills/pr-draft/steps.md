@@ -6,8 +6,9 @@
 **Git:** if a `git` command fails with an `xcode-select` or `xcrun` error (a sandbox hiding the real git), run it
 as `quorum-git`, on your PATH, with the same arguments. Quorum's own helpers already do.
 
-Use the slug in `<arguments>`, or `quorum-active-task --adopt --by /quorum:pr-draft`. When it prints a line on
-stderr, say that line to the user. If neither gives one, use the newest task under `.tasks/` whose status is `READY`
+Use the slug in `<arguments>` (or with none, `quorum-active-task --adopt --by /quorum:pr-draft`).
+With a slug, run `quorum-active-task --set <slug>` first, so this session's helpers find the task. When either
+prints a line on stderr, say that line to the user. If neither gives one, use the newest task under `.tasks/` whose status is `READY`
 or `AWAITING-HUMAN`, and say which. Work from the repo root.
 
 Don't run git commands that change the working tree, index, or history here, and don't push or create the PR. The
@@ -20,7 +21,9 @@ Claude Code refuses a command it can't show stays inside the worktree.
 
 **Reports.** Where a step says `Report file: <path>`, the agent writes its full report to that path itself and hands
 back one line, so you don't retype it. Before you start the agent, and before you ask it again, `rm -f <path>
-<path>.from-reply`. Make `Report file: <path>` the last line of its prompt, on a line of its own with nothing before
+<path>.from-reply`, with each path written out in full: Claude Code asks before an `rm` whose path holds a
+wildcard or a variable, and a run with no one to answer stops there. Make `Report file: <path>` the last line of
+its prompt, on a line of its own with nothing before
 it and the path bare (no backticks or quotes, and no `//`); the path is the relative one you would save to yourself,
 under `.tasks/` of the folder you work in (the main working tree, or the task's own worktree). Just before it, on a
 line of its own, put these words as they are: "Write your full report with the Write tool to the file named on the

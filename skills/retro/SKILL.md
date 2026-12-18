@@ -79,7 +79,9 @@ numbered list, most severe first, each in three lines: what happened (with its e
 form (the check line, the rule, the pointer, the command), and why a cheaper form won't do.
 
 Then ask which to apply: AskUserQuestion where it's offered, any number, at most 4 options per question (ask again
-for the rest), worded as `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` says.
+for the rest), worded as `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` says. Where it isn't offered, the
+list and the question go out in one message, the list first: don't send the list, then look for the tool, then ask
+in a second message that holds only the question.
 
 ## 5. Apply what's chosen
 

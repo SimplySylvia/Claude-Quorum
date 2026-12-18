@@ -261,7 +261,7 @@ content does.
 
 | Kind | Agents | Passes when |
 |---|---|---|
-| `review` | `code-reviewer`, `pattern-auditor`, `docs-auditor`, `a11y-auditor`, `security-reviewer`, `spec-reviewer`, `verifier-voter` | The first line is `Summary: <i> IMPORTANT, <n> NIT, <p> PRE-EXISTING` with counts equal to the tagged findings, or `Summary: 0 issues found.` with no tagged finding; and `quorum-findings check` passes |
+| `review` | `code-reviewer`, `pattern-auditor`, `docs-auditor`, `a11y-auditor`, `security-reviewer`, `spec-reviewer`, `verifier-voter` | The first line is `Summary: <i> IMPORTANT, <n> NIT, <p> PRE-EXISTING` with counts equal to the tagged findings, or `Summary: 0 issues found.` with no tagged finding; and `quorum-findings check` passes. A line that counts fewer of a tag than the file holds is only a miscount: the check rewrites it with the true counts and says so on stderr. One that counts more of a tag fails, since a finding may have lost its tag |
 | `review-live` | `a11y-auditor` in live mode (the blind test) | As `review`, without `quorum-findings check`: live findings cite a URL and a selector, not `file:line` |
 | `proof` | `prover` | A first `Proof: <slug> at <sha>` line, a `Result:` line, a table row, and a `Working tree unchanged:` line |
 | `merged-base` | `prover` (the merged-base check) | The first line is `Merged-base check: PASS`, `FAIL` or `NOT CHECKED (<reason>)`, and it is the only such line |
