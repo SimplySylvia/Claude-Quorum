@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2034  # QA_LINE, QA_SLUG, QA_STAGE, QA_N, QA_MOVED, QA_NEW: set for the sourcing scripts
-# Sourced by hooks/prompt-adopt.sh, and for the fallback by quorum-active-task --adopt, quorum-run enter and
-# quorum-map enter: after a clear, move the cleared session's files to the new session id and build the line that says
-# so. Not run on its own. This file only defines functions; sourcing it runs nothing.
+# shellcheck disable=SC2034  # QA_LINE, QA_CMD, QA_SLUG, QA_STAGE, QA_N, QA_MOVED, QA_NEW: set for the sourcing scripts
+# Sourced by hooks/prompt-adopt.sh and hooks/session-laws.sh (for quorum_adopt_command only), and for the fallback by
+# quorum-active-task --adopt, quorum-run enter and quorum-map enter: after a clear, move the cleared session's files
+# to the new session id and build the line that says so. Not run on its own. This file only defines functions;
+# sourcing it runs nothing.
 #
 # A session's files are its pointer (.tasks/.active-sessions/<id>), its run marker (.tasks/.run-sessions/<id>) and its
 # map marker (.tasks/.map-sessions/<id>), all in the main working tree. hooks/session-end.sh keeps them on a clear, and
@@ -46,9 +47,13 @@
 #     that one id. After an adoption it writes the cleared record (quorum_adopt_record, a failure ignored), prints
 #     `QA_LINE · found by BY` on stderr and returns 0. Every other case returns
 #     1 and prints nothing. It writes no usage row: the hook does.
+# quorum_adopt_command STATUS SLUG
+#     sets QA_CMD to the command a task at STATUS takes next: `/quorum:spec-and-eval SLUG` at SPECCING, /quorum:plan at
+#     PLANNING or DRAFT-AWAITING-VISUAL-SIGNOFF, /quorum:review-loop at IN_REVIEW, /quorum:blind-test at CONVERGED,
+#     else /quorum:run. It prints nothing and starts no subshell. quorum_adopt uses it for a moved pointer.
 # Every helper's stderr goes to /dev/null. Bash 3.2 compatible.
 
-QA_ROOT='' QA_MAIN='' QA_LOG='' QA_LINE='' QA_SLUG='' QA_STAGE='' QA_N='' QA_MOVED='' QA_NEW=''
+QA_ROOT='' QA_MAIN='' QA_LOG='' QA_LINE='' QA_CMD='' QA_SLUG='' QA_STAGE='' QA_N='' QA_MOVED='' QA_NEW=''
 # The patterns sit in variables, as bash 3.2's =~ needs (bin/quorum-active-task does the same).
 QA_ID_PAT='^[A-Za-z0-9][A-Za-z0-9_-]*$'
 QA_SLUG_PAT='^[A-Za-z0-9][A-Za-z0-9._-]*$'
@@ -83,6 +88,17 @@ _qa_first_line() {
   QA_FIRST=''
   { IFS= read -r QA_FIRST || :; } 2>/dev/null < "$1" || QA_FIRST=''
   QA_FIRST=${QA_FIRST//[[:space:]]/}
+}
+
+# quorum_adopt_command STATUS SLUG: sets QA_CMD to the command a task at STATUS takes next.
+quorum_adopt_command() {
+  case $1 in
+    SPECCING) QA_CMD="/quorum:spec-and-eval $2" ;;
+    PLANNING|DRAFT-AWAITING-VISUAL-SIGNOFF) QA_CMD=/quorum:plan ;;
+    IN_REVIEW) QA_CMD=/quorum:review-loop ;;
+    CONVERGED) QA_CMD=/quorum:blind-test ;;
+    *) QA_CMD=/quorum:run ;;
+  esac
 }
 
 quorum_adopt() {
@@ -152,13 +168,7 @@ EOF
     *" active "*)
       if [ -z "$slug" ]; then middle='the task carried over'; cmd=/quorum:run
       else
-        case $status in
-          SPECCING) cmd="/quorum:spec-and-eval $slug" ;;
-          PLANNING|DRAFT-AWAITING-VISUAL-SIGNOFF) cmd=/quorum:plan ;;
-          IN_REVIEW) cmd=/quorum:review-loop ;;
-          CONVERGED) cmd=/quorum:blind-test ;;
-          *) cmd=/quorum:run ;;
-        esac
+        quorum_adopt_command "$status" "$slug"; cmd=$QA_CMD
       fi ;;
     *)
       _qa_first_line "$tasks/.map-sessions/$new"
