@@ -103,8 +103,13 @@ linux() { PATH="$FAKE:$PATH" "$BASH" assets/src/bats-linux.sh "$@"; }
   chmod +x sourced.sh; rm gone.sh
   run linux --per-file tests/
   [ "$status" -eq 0 ]
-  exec_list=$(tar -xOf "$TAR_FILE" .bats-linux-exec | tr '\0' '\n')
-  plain_list=$(tar -xOf "$TAR_FILE" .bats-linux-plain | tr '\0' '\n')
+  # The lists travel in a folder of the run's own, .bats-linux-modes.<pid>: only once, and gone from the tree after.
+  m=$(grep '^\.bats-linux-modes\.[0-9]*/\.bats-linux-exec$' "$TAR_LIST")
+  [ -n "$m" ]
+  [ "$(grep -c '^\.bats-linux-modes\.' "$TAR_LIST")" -eq 2 ]
+  [ ! -e "${m%/*}" ]
+  exec_list=$(tar -xOf "$TAR_FILE" "$m" | tr '\0' '\n')
+  plain_list=$(tar -xOf "$TAR_FILE" "${m%/*}/.bats-linux-plain" | tr '\0' '\n')
   printf '%s\n' "$exec_list" | grep -qx run.sh
   printf '%s\n' "$plain_list" | grep -qx sourced.sh
   printf '%s\n' "$plain_list" | grep -qx tests/x.bats

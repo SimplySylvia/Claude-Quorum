@@ -169,7 +169,7 @@ case "${1:-}" in
     for num in $(for d in "$ROOT/.tasks/$slug/review"/round-*/; do
         [ -d "$d" ] || continue
         d=${d%/}; d=${d##*round-}
-        case $d in ''|*[!0-9]*) continue ;; esac
+        case $d in (''|*[!0-9]*) continue ;; esac
         printf '%s\n' "$d"
       done | sort -n); do
       [ -z "$round" ] || [ "$((10#$num))" -eq "$((10#$round))" ] || continue

@@ -15,6 +15,14 @@ SHFIX="$REPO_ROOT/tests/fixtures/render-plan-showcase"
 PKFIX="$REPO_ROOT/tests/fixtures/render-plan-plugin-kinds"
 SLUG=report-csv
 
+# heredoc NAME: set NAME to the here-document on stdin, less its last newline, as $(cat <<'TAG' ... ) would. The page's
+# scripts are set this way because bash 3.2 (macOS) misparses a long here-document inside a command substitution.
+heredoc() {
+  local _hd
+  IFS= read -r -d '' _hd || :
+  printf -v "$1" '%s' "${_hd%$'\n'}"
+}
+
 setup() {
   make_repo
   T="$WORK/.tasks/$SLUG"
@@ -1323,7 +1331,7 @@ PY
 
 # dom_py DUMP: run the python on stdin with the dump parsed into `doc`, a tree of El (tag, attrs, kids, parent), every
 # start tag in TAGS, the raw dump in RAW, and the helpers below.
-DOM_PRELUDE=$(cat <<'PY'
+heredoc DOM_PRELUDE <<'PY'
 import sys
 from html.parser import HTMLParser
 VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
@@ -1388,7 +1396,6 @@ MAIN = byid("main")
 def steps():
     return [d for d in MAIN.els("details") if d.attrs.get("class", "").split()[:1] == ["step"]]
 PY
-)
 dom_py() { python3 -c "$DOM_PRELUDE"$'\n'"$(cat)" "$@"; }
 
 @test "the header shows coverage criteria questions and checks changes" {
@@ -1649,7 +1656,7 @@ PY
 }
 
 # hl_spans EL: the spans under EL with an hljs- class token (a python helper, for dom_py cases).
-HL_PY=$(cat <<'PY'
+heredoc HL_PY <<'PY'
 def hl_spans(el):
     return [s for s in el.all("span") if any(c.startswith("hljs-") for c in s.attrs.get("class", "").split())]
 def region(name):
@@ -1657,7 +1664,6 @@ def region(name):
     need(len(found) == 1, "want one pre named %r, found %d" % (name, len(found)))
     return found[0]
 PY
-)
 
 @test "a sketch in a listed language is coloured and any other language stays plain" {
   needs_chrome
@@ -1809,7 +1815,7 @@ PY
 # PATH_PY: the arrow path grammar every chart check reads. PATH_RE is an absolute path of M, then H, V and C
 # segments, each number an integer or a half and a C's points maybe comma-separated; path_segments(d) gives its
 # segments, each the points it runs through (a C keeps its two control points).
-PATH_PY=$(cat <<'PY'
+heredoc PATH_PY <<'PY'
 import re
 N = r"-?\d+(?:\.5)?"
 PATH_RE = r"M {0} {0}(?: H {0}| V {0}| C {0} {0},? {0} {0},? {0} {0})+".format(N)
@@ -1835,7 +1841,6 @@ def path_segments(d):
             i += 2
     return segs
 PY
-)
 
 # CHART_PY: chart(ID) reads svg#ID from the dump: its lanes' text, its node boxes (each g.node's rect.box geometry and
 # its texts, in order) and its arrows (each g.edge's path, points and segments, its tip, and its label and pill: the
@@ -1844,7 +1849,7 @@ PY
 # the viewBox width and the stroke width (2 across lanes, 1.6 otherwise); None with no marker. A path's points are
 # where each segment ends. box(boxes, NAME) finds a box by its name text. clean(), starts_on()/ends_on() and
 # arrow_kind() are the layout checks, which take any page's chart.
-CHART_PY="$PATH_PY"$'\n'$(cat <<'PY'
+heredoc CHART_PY <<'PY'
 def classes(e):
     return e.attrs.get("class", "").split()
 def path_points(d):
@@ -1965,7 +1970,7 @@ def clean(name, boxes, edges):
                 enters = meets(min(xs), max(xs), b["x"], b["x"] + b["w"]) and meets(min(ys), max(ys), b["y"], b["y"] + b["h"])
                 need(not enters, "%s: the arrow %r has a segment %r that crosses %s" % (name, e["label"], seg, b["texts"][0]))
 PY
-)
+CHART_PY="$PATH_PY"$'\n'"$CHART_PY"
 
 @test "the flow chart draws a lane per kind a node per Flow node and an arrow per edge" {
   needs_chrome
@@ -2253,7 +2258,7 @@ PY
 # cells, a left-out row's its one reason cell, with Verified by None; a cell's text leaves out its Step link, which
 # only the narrow cards show (pilltext). totals(t) is each tfoot row's text. pills(td) is a cell's pills as (text,
 # classes).
-MATRIX_PY=$(cat <<'PY'
+heredoc MATRIX_PY <<'PY'
 def classes(e):
     return e.attrs.get("class", "").split()
 def pilltext(td):
@@ -2297,7 +2302,6 @@ def totals(t):
 def pills(td):
     return [(norm(e.text()), classes(e)) for e in td.all("span") if "pill" in classes(e)]
 PY
-)
 
 @test "the criteria matrix shows builds enables and test pills by step" {
   needs_chrome
@@ -2374,7 +2378,7 @@ PY
 # segment's k- classes and --n; tree_rows(p) is the tree in order, a folder as ("dir", its full path, its count text,
 # its button, its ul) and a file as ("file", its full path, its row's kinds, name, strike, badge, from, line counts
 # as shown and step chips).
-PANEL_PY=$(cat <<'PY'
+heredoc PANEL_PY <<'PY'
 import re
 def classes(e):
     return e.attrs.get("class", "").split()
@@ -2439,7 +2443,6 @@ def tree_rows(p):
 def files_of(rows):
     return {r[1]: r[2] for r in rows if r[0] == "file"}
 PY
-)
 
 @test "the file panel counts files and shows a tree with badges kinds and step chips" {
   needs_chrome
@@ -2673,7 +2676,7 @@ PY
 # `M x1 y1 H x1+14 C mx y1, mx y2, x2-14 y2 H x2`, a detour
 # `M x1 y1 H x1+14 C sx+44 y1, sx+44 ch, sx+74 ch H x2-74 C x2-44 ch, x2-44 y2, x2-14 y2 H x2` and a back edge the same
 # with its curves bulging to sx+60 and x2-60 and meeting its channel at sx+14 and x2-14.
-FORM_PY=$(cat <<'PY'
+heredoc FORM_PY <<'PY'
 import math
 def fmt(v):
     return str(int(v)) if v == int(v) else str(v)
@@ -2710,7 +2713,6 @@ def forms(i):
         kinds.append(kind)
     return kinds
 PY
-)
 
 @test "an unblocked chart arrow is a stub and one s curve through the gap middle" {
   needs_chrome
@@ -2749,7 +2751,7 @@ PY
 # no other pill; each is centred on its own arrow, at one of its candidates B(t) (t = .5, .4, .6, .3, .7, .2, .8, to the
 # half) on a single curve, or on the H run of its channel; clean() passes; and each arrow starts on a box right edge
 # and ends, with its tip, on a box left edge.
-PILL_PY=$(cat <<'PY'
+heredoc PILL_PY <<'PY'
 import math
 def half(v):
     return math.floor(2 * v + 0.5) / 2
@@ -2789,7 +2791,6 @@ def pills_clear(i, labels):
     clean(i, boxes, edges)
     return boxes
 PY
-)
 
 @test "no arrow label pill overlaps a box or another pill" {
   needs_chrome
@@ -2913,7 +2914,7 @@ PY
 # fails unless the box is centred in its lane within 0.5 px; gap_after(boxes, X) and gap_before(boxes, X) are the gaps
 # from the column edge X to the next box on its right or left, or to LIMIT (the viewBox edge, or the end of the lane
 # names) where there is none.
-LAYOUT_PY=$(cat <<'PY'
+heredoc LAYOUT_PY <<'PY'
 def columns(boxes, want):
     xs = {}
     for name, c in want.items():
@@ -2935,7 +2936,6 @@ def gap_after(boxes, x, limit):
 def gap_before(boxes, x, limit):
     return x - max([b["x"] + b["w"] for b in boxes if b["x"] + b["w"] < x] + [limit])
 PY
-)
 
 @test "the how it works chart places a part nothing points at just before the first part it feeds" {
   needs_chrome
@@ -3176,7 +3176,7 @@ PY
 # WAVE_ENDS_PY: ends(N) lists the waves chart's arrows, in drawn order, as (source, target) step numbers of steps 1 to N.
 # fill_columns() fails unless every waves box is as wide as its column, its band less 8 each side, as the mockup's wave
 # boxes are (mockup.html:1091), so each arrow's 14 px stub leaves the column.
-WAVE_ENDS_PY=$(cat <<'PY'
+heredoc WAVE_ENDS_PY <<'PY'
 def fill_columns():
     bands = [r for g in byid("waves-chart").els("g") if "band" in classes(g) for r in g.elkids() if r.tag == "rect"]
     for b in chart("waves-chart")[1]:
@@ -3192,7 +3192,6 @@ def ends(n):
         out.append((src[0], dst[0]))
     return out
 PY
-)
 
 @test "the build waves chart leaves out an arrow another of the step's dependencies implies" {
   needs_chrome
@@ -3425,7 +3424,7 @@ PY
 # HOSTILE_PY: the checks every hostile page passes, with and without the CSP: no handler ran, no hostile element or
 # javascript: or data: link was drawn, and an svg only as a chart's root or inside an icon's [data-icon], with no
 # handler or link on it or under it.
-HOSTILE_PY=$(cat <<'PY'
+heredoc HOSTILE_PY <<'PY'
 need("PWNED" not in RAW, "a handler ran: PWNED is in the page")
 bad = [t for t, _ in TAGS if t in ("iframe", "form", "img")]
 need(not bad, "hostile elements in the page: %r" % bad)
@@ -3447,7 +3446,6 @@ for svg in doc.all("svg"):
         bad = [k for k in e.attrs if k.lower().startswith("on") or k.lower() in ("href", "xlink:href")]
         need(not bad, "an svg element with %r" % bad)
 PY
-)
 
 @test "hostile input never runs in the page with or without the CSP" {
   needs_chrome
@@ -4011,7 +4009,7 @@ needs_node() {
 # width (1280 or 320), the panel mode's run (focus or filter, on the visuals fixture), or the aria-label of a region
 # the reflow mode finds scrolling inside itself (optional); tab, scroll, narrow, keys and gap ignore it. The script kills Chrome when it ends, and after 60 s fails with
 # `chrome timed out`; fd 3 is closed so a left-over process can't hold bats.
-CDP_JS=$(cat <<'JS'
+heredoc CDP_JS <<'JS'
 import { spawn } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 const [chrome, profile, url, mode, arg] = process.argv.slice(1)
@@ -4881,8 +4879,9 @@ if (mode === 'tab') {
     let r = await wideState()
     let s = await state()
     if (r.missing.length > 0) fails.push(`390 on Steps to 1280: not drawn: ${r.missing.join(', ')}`)
+    // -1, not 0: a scroll to the heading can land a fraction of a pixel past it (CI measured -0.3125).
     const top = await js(`document.getElementById('steps-title').getBoundingClientRect().top`)
-    if (!(top >= 0 && top <= 84.4)) fails.push(`390 on Steps to 1280: the top of the Steps heading is ${top}, not between 0 and 84`)
+    if (!(top >= -1 && top <= 84.4)) fails.push(`390 on Steps to 1280: the top of the Steps heading is ${top}, not between 0 and 84`)
     if (s.len !== s0.len || s.hash !== s0.hash) fails.push(`390 on Steps to 1280: history.length ${s0.len} to ${s.len}, hash ${s0.hash} to ${s.hash}`)
     // Wide, scrolled so the section nav marks Top risks, then narrow: Review.
     await size(1280, 844)
@@ -4915,7 +4914,7 @@ if (mode === 'tab') {
     await size(1280, 844)
     await sleep(400)
     const rtop = await js(`document.querySelector('#criteria h2').getBoundingClientRect().top`)
-    if (!(rtop >= 0 && rtop <= 84.4)) fails.push(`390 on Review with step 2 open to 1280: the top of the Review heading is ${rtop}, not between 0 and 84`)
+    if (!(rtop >= -1 && rtop <= 84.4)) fails.push(`390 on Review with step 2 open to 1280: the top of the Review heading is ${rtop}, not between 0 and 84`)
     // Narrow on Review, a Step 2 link followed, then the Review tab, then wide: the tab released the followed link, so
     // the section nav marks the section in view, Criteria, and narrowing again shows Review.
     await size(390, 844, true)
@@ -5118,7 +5117,6 @@ if (mode === 'tab') {
 
 end(fails.length > 0 ? 1 : 0, fails.join('\n'))
 JS
-)
 live() { node --input-type=module -e "$CDP_JS" "$CHROME" "$BATS_TEST_TMPDIR/cdp-profile-$1${2:+-$2}" "file://$PAGE" "$@" 3>&-; }
 
 # probe JS: CDP_JS's probe mode on $PAGE, printing as JSON what the function body JS returns. Each call gets a new
@@ -5134,15 +5132,14 @@ noscript_probe() { node --input-type=module -e "$CDP_JS" "$CHROME" "$(mktemp -d 
 
 # PROBE_JS: the helpers a probe body starts with: st(el, prop...) is el's computed values of the props (null for no
 # el), and tx(el) its text with whitespace runs as one space.
-PROBE_JS=$(cat <<'JS'
+heredoc PROBE_JS <<'JS'
 const st = (e, ...props) => (e === null || e === undefined ? null : Object.fromEntries(props.map(p => [p, getComputedStyle(e)[p]])))
 const tx = e => (e === null || e === undefined ? null : e.textContent.replace(/\s+/g, ' ').trim())
 JS
-)
 
 # probe_py JSON: run the python on stdin with the probe's JSON in R, need() as in dom_py, and hexof(), a computed
 # `rgb(r, g, b)` as #rrggbb (`rgba(0, 0, 0, 0)` as transparent).
-PROBE_PRELUDE=$(cat <<'PY'
+heredoc PROBE_PRELUDE <<'PY'
 import json, re, sys
 R = json.load(open(sys.argv[1], encoding="utf-8"))
 def need(cond, msg):
@@ -5155,11 +5152,10 @@ def hexof(c):
     need(m, "not an opaque rgb colour: %r" % c)
     return "#%02x%02x%02x" % tuple(int(x) for x in m.groups())
 PY
-)
 probe_py() { python3 -c "$PROBE_PRELUDE"$'\n'"$(cat)" "$@"; }
 
 # HEADER_JS: the frame's and the header's facts: the body's grid, the eyebrow, the h1, and each Plan summary pill.
-HEADER_JS="$PROBE_JS"$'\n'$(cat <<'JS'
+heredoc HEADER_JS <<'JS'
 const top = document.getElementById('top')
 const h1 = top.querySelector('h1')
 const eb = top.querySelector('p.eyebrow')
@@ -5184,11 +5180,11 @@ return {
   }),
 }
 JS
-)
+HEADER_JS="$PROBE_JS"$'\n'"$HEADER_JS"
 
 # HEADER_CHECK: python for probe_py on HEADER_JS's JSON, given the eyebrow, the pill texts, the risk word's colour
 # (None for no tier class), which pills are warn links and the revision line (None for none), as argv 2 on as JSON.
-HEADER_CHECK=$(cat <<'PY'
+heredoc HEADER_CHECK <<'PY'
 eyebrow, texts, risk, warns, revised = json.loads(sys.argv[2])
 # The frame: body 15px/1.6, at 1440 the 220px, 1fr and 320px grid with 32px gaps, padded 32px 32px 48px (mockup.html:76,
 # :240). h1 30px (:84), h2 18px 600 (:89).
@@ -5245,7 +5241,6 @@ for p in ps[1:]:
         need(hexof(p["b"]["color"]) == "#e6e8eb", "%s: value %r" % (p["text"], p["b"]))
 print("ok")
 PY
-)
 
 @test "the header has the eyebrow round line and icon pills with the risk in its tier colour" {
   needs_chrome
@@ -5370,7 +5365,7 @@ MD
 }
 
 # APPROACH_JS: The plan's h2 and the callout after it.
-APPROACH_JS="$PROBE_JS"$'\n'$(cat <<'JS'
+heredoc APPROACH_JS <<'JS'
 const plan = document.getElementById('plan')
 const h2 = plan.querySelector(':scope > h2')
 const box = plan.querySelector(':scope > div.callout.plain')
@@ -5380,10 +5375,10 @@ return {
   md: plan.querySelectorAll(':scope > div.md').length,
 }
 JS
-)
+APPROACH_JS="$PROBE_JS"$'\n'"$APPROACH_JS"
 
 # APPROACH_CHECK: python for probe_py on APPROACH_JS's JSON, given the approach text as argv 2.
-APPROACH_CHECK=$(cat <<'PY'
+heredoc APPROACH_CHECK <<'PY'
 h2, box = R["h2"], R["box"]
 need(h2 is not None and h2["text"] == "The plan" and h2["icon"] == "map", "The plan heading %r" % h2)
 need(hexof(h2["iconColor"]) == "#a3aab3", "heading icon colour %r" % h2)
@@ -5396,7 +5391,6 @@ need((hexof(box["borderTopColor"]), box["borderTopWidth"]) == ("#687488", "1px")
 need(R["md"] == 0, "a bare div.md is still drawn in #plan")
 print("ok")
 PY
-)
 
 @test "the plan approach sits in a callout under its icon heading" {
   needs_chrome
@@ -5425,7 +5419,7 @@ PY
 
 # SPACING_JS: the space under The plan's h2 to its callout, each section's top margin, and the space from the element
 # before each later section to it, past a page anchor (span.page-top), which draws nothing.
-SPACING_JS="$PROBE_JS"$'\n'$(cat <<'JS'
+heredoc SPACING_JS <<'JS'
 const g = id => document.getElementById(id)
 const before = e => { let p = e.previousElementSibling; while (p !== null && p.classList.contains('page-top')) p = p.previousElementSibling; return p }
 const h2 = document.querySelector('#plan > h2'), call = h2 && h2.nextElementSibling
@@ -5434,11 +5428,11 @@ return { callout: call && call.className, h2ToCallout: call && gap(h2, call),
   margins: Object.fromEntries(['ready', 'plan', 'design', 'waves', 'criteria', 'risks', 'rest', 'history'].map(id => [id, g(id) && getComputedStyle(g(id)).marginTop])),
   above: Object.fromEntries(['criteria', 'risks', 'rest', 'history'].map(id => { const e = g(id), p = e && before(e); return [id, e && p && gap(p, e)] })) }
 JS
-)
+SPACING_JS="$PROBE_JS"$'\n'"$SPACING_JS"
 
 # TICKET_JS: the ticket card's facts, closed and then opened: its edge and grid, the closed row's h2, tags and link,
 # and the opened row's meta line, summary and criteria.
-TICKET_JS="$PROBE_JS"$'\n'$(cat <<'JS'
+heredoc TICKET_JS <<'JS'
 const card = document.querySelector('#main > div.card.ticket-card')
 if (card === null) return { card: null, ticket: document.getElementById('ticket') !== null }
 const d = card.querySelector(':scope > details#ticket')
@@ -5483,11 +5477,11 @@ return {
   }) },
 }
 JS
-)
+TICKET_JS="$PROBE_JS"$'\n'"$TICKET_JS"
 
 # TICKET_CHECK: python for probe_py on TICKET_JS's JSON, given as argv 2 on as JSON the h2's ID and title, the meta
 # line, the summary, and each criterion's row text, links and left-out text (or None).
-TICKET_CHECK=$(cat <<'PY'
+heredoc TICKET_CHECK <<'PY'
 tid, title, meta, summary, rows = json.loads(sys.argv[2])
 # The card: a 4px left edge in #8ab4f8 (mockup.html:180), radius 12px, a flow-root holding the floated link and the details.
 c = R["card"]
@@ -5542,7 +5536,6 @@ for n, (got, (text, links, out)) in enumerate(zip(ac["rows"], rows), 1):
         need(got["out"] is not None and got["out"]["text"] == out and hexof(got["out"]["color"]) == "#a3aab3", "AC%d left out %r" % (n, got["out"]))
 print("ok")
 PY
-)
 
 @test "the ticket card row has a tracker badge a status pill and an open button" {
   needs_chrome
@@ -5596,7 +5589,7 @@ PY
 
 # NAV_JS: the nav card, each group label and its list (links with their icons, or the kinds legend), the steps
 # sub-list, the marked link and an unmarked one, and the order of the nav's children.
-NAV_JS="$PROBE_JS"$'\n'$(cat <<'JS'
+heredoc NAV_JS <<'JS'
 const nav = document.querySelector('nav[aria-label="Plan sections"]')
 const ic = e => (e === null ? null : e.getAttribute('data-icon'))
 const linkOf = a => [a.getAttribute('href'), tx(a), ic(a.querySelector(':scope > [data-icon]')), document.getElementById(a.getAttribute('href').slice(1)) !== null]
@@ -5626,12 +5619,12 @@ return {
   status: (s => s && [s.parentElement.localName, s.closest('nav') !== null])(document.getElementById('fold-status')),
 }
 JS
-)
+NAV_JS="$PROBE_JS"$'\n'"$NAV_JS"
 
 # NAV_CHECK: python for probe_py on NAV_JS JSON, given the groups as JSON in argv 2: each [label, [[href, text,
 # icon], ...]], the kinds legend as [label, [[name, icon, kind colour], ...]], and in argv 3 the steps sub-list as
 # [[href, number, class, colour, title, [[class, icon, name], ...]], ...].
-NAV_CHECK=$(cat <<'PY'
+heredoc NAV_CHECK <<'PY'
 want, sub = json.loads(sys.argv[2]), json.loads(sys.argv[3])
 # A card (mockup.html:241): the card #171a20, radius 12px, padded 14px 8px, 14px text, edged in #687488 for the
 # mockup #2a2f37 (rd.md requirement 17).
@@ -5676,7 +5669,6 @@ need((o["borderLeftWidth"], o["borderLeftStyle"], hexof(o["borderLeftColor"]), h
 need((o["paddingTop"], o["paddingLeft"], o["borderTopLeftRadius"], o["borderTopRightRadius"], o["textDecorationLine"], o["display"]) == ("4px", "10px", "0px", "6px", "none", "block"), "a link %r" % o)
 print("ok")
 PY
-)
 
 @test "the nav is grouped why plan review detail with a kinds of work legend" {
   needs_chrome
@@ -5730,7 +5722,7 @@ PY
 # each mark line's text, baseline and box, each arrow's path, stroke, arrowhead marker fill, source box and label pill
 # (the k-th labelled arrow's is the k-th g.label-pill: its title, its text elements and the boxes its rect overlaps),
 # each lane's band, stripe and name, and the legend.
-FLOW_JS="$PROBE_JS"$'\n'$(cat <<'JS'
+heredoc FLOW_JS <<'JS'
 const svg = document.getElementById('flow-chart')
 if (svg === null) return { svg: null }
 const region = svg.parentElement, card = region.parentElement, subh = card.previousElementSibling
@@ -5777,13 +5769,13 @@ return {
   legend: legend && [...legend.children].map(li => ({ text: tx(li), icon: ic(li) && ic(li).getAttribute('data-icon'), iconColor: ic(li) && getComputedStyle(ic(li)).color })),
 }
 JS
-)
+FLOW_JS="$PROBE_JS"$'\n'"$FLOW_JS"
 
 # FLOW_CHECK: python for probe_py on FLOW_JS's JSON, given the chart's line pitch (CH_LINE) as argv 2: the parts every
 # How it works chart shares (rd.md requirement 5).
 # CH_LINE: the chart's line pitch, CH.line in plan-page.js.
 CH_LINE=$(sed -n 's/^const CH = Object.freeze({.* line: \([0-9][0-9]*\),.*/\1/p' "$TEMPLATES/plan-page.js")
-FLOW_CHECK="$PATH_PY"$'\n'$(cat <<'PY'
+heredoc FLOW_CHECK <<'PY'
 line = float(sys.argv[2])
 KIND = {"k-s1": "#c58af9", "k-s2": "#7aa2f7", "k-s3": "#56b6c2", "k-s6": "#f78c6c", "k-other": "#b0b7c3"}
 need(R.get("svg") is not None, "no svg#flow-chart")
@@ -5835,7 +5827,7 @@ for i, ln in enumerate(R["lanes"]):
     need(hexof(ln["band"]) == ("#1a1e24", "#15181d")[i % 2], "lane %s's band %r" % (ln["name"], ln["band"]))
     need(ln["stripe"] is not None and ln["stripe"]["width"] == "4" and hexof(ln["stripe"]["fill"]) == col and hexof(ln["nameFill"]) == col, "lane %r" % ln)
 PY
-)
+FLOW_CHECK="$PATH_PY"$'\n'"$FLOW_CHECK"
 
 @test "the how it works chart has kind coloured boxes curved arrows lanes and a legend and fits its column" {
   needs_chrome
@@ -5908,26 +5900,24 @@ PY
 }
 
 # CHART_FIT_JS: each chart's drawn width against its viewBox width and its region's, and whether the region scrolls.
-CHART_FIT_JS=$(cat <<'JS'
+heredoc CHART_FIT_JS <<'JS'
 return Object.fromEntries(['flow-chart', 'waves-chart'].map(id => { const s = document.getElementById(id), r = s && s.parentElement
   return [id, s && { width: Number(s.getAttribute('width')), drawn: s.getBoundingClientRect().width, region: r.clientWidth, scrolls: r.scrollWidth > r.clientWidth }] }))
 JS
-)
 
 # CHART_FIT_CHECK: python for probe_py on CHART_FIT_JS's JSON: the chart named in argv 2 fits its column at 1440,
 # scaled to no less than half its width, with nothing to scroll.
-CHART_FIT_CHECK=$(cat <<'PY'
+heredoc CHART_FIT_CHECK <<'PY'
 c = R[sys.argv[2]]
 need(c is not None and 0.5 * c["width"] - 0.5 <= c["drawn"] <= c["region"] + 0.5 and not c["scrolls"], "%s at 1440: %r" % (sys.argv[2], c))
 print("ok")
 PY
-)
 
 # ARROWS_JS: each chart, by id: its boxes (name and geometry), its arrows (path, class, marker-end and computed stroke)
 # with the marker each names (its attributes, its path and that path's fill), and its label pills (title, rect
 # attributes and colours, each text element with its position, colour, size and weight), with the number of b elements
 # anywhere in it.
-ARROWS_JS="$PROBE_JS"$'\n'$(cat <<'JS'
+heredoc ARROWS_JS <<'JS'
 const at = (e, ...names) => Object.fromEntries(names.map(n => [n, e.getAttribute(n)]))
 return Object.fromEntries([...document.querySelectorAll('svg.chart')].map(svg => [svg.id, {
   boxes: [...svg.querySelectorAll('g.node')].map(g => ({ name: tx(g.querySelector(':scope > text.name')),
@@ -5947,7 +5937,7 @@ return Object.fromEntries([...document.querySelectorAll('svg.chart')].map(svg =>
   b: svg.querySelectorAll('b').length,
 }]))
 JS
-)
+ARROWS_JS="$PROBE_JS"$'\n'"$ARROWS_JS"
 
 @test "chart arrows are neutral strokes with marker heads grey within a lane and light across" {
   needs_chrome
@@ -6061,7 +6051,7 @@ PY
 
 # CONTRACT_JS: the Contract card's facts: the p.subh label before it, the card, the endpoint row and its method chip,
 # and each item's label cell (its side class, colour and hidden `: `) and text cell.
-CONTRACT_JS="$PROBE_JS"$'\n'$(cat <<'JS'
+heredoc CONTRACT_JS <<'JS'
 const label = document.getElementById('contract-label')
 const card = document.querySelector('div.contract')
 if (card === null) return { card: null, label: label !== null }
@@ -6084,12 +6074,12 @@ return {
   }),
 }
 JS
-)
+CONTRACT_JS="$PROBE_JS"$'\n'"$CONTRACT_JS"
 
 # CONTRACT_CHECK: python for probe_py on CONTRACT_JS's JSON, given the endpoint's text, its method, the card's slot
 # class (frontend's), the endpoint row's slot class (backend's), and each item as [text, side class, slot class (""
 # for a shared or other side), label text, colour, code spans], as argv 2 on as JSON (rd.md requirements 6 and 8).
-CONTRACT_CHECK=$(cat <<'PY'
+heredoc CONTRACT_CHECK <<'PY'
 endpoint, method, card_slot, ep_slot, items = json.loads(sys.argv[2])
 # The label: a muted uppercase p.subh `Contract` with the link icon, just before the card.
 l = R["label"]
@@ -6123,7 +6113,6 @@ for got, (text, cls, slot, label, colour, code) in zip(its, items):
     need(got["v"]["code"] == code, "item %r's code spans %r" % (text, got["v"]))
 print("ok")
 PY
-)
 
 @test "the contract card is a method chip a path and a two column table with side coloured labels" {
   needs_chrome
@@ -6183,7 +6172,7 @@ PY
 # place whose kinds and colours don't pair one to one in `odd`; the contract card's and endpoint row's classes and the
 # band's colours. A place's kind is the name it shows, or its step's kinds (from the step card's chips), or for a How
 # it works box the kind its Flow line gives that part.
-MOVED_JS="$PROBE_JS"$'\n'$(cat <<'JS'
+heredoc MOVED_JS <<'JS'
 const recs = [], tints = [], odd = []
 const css = (e, p, pseudo) => getComputedStyle(e, pseudo)[p]
 const cols = v => [...(v || '').matchAll(/rgba?\x28[^\x29]*\x29/g)].map(m => m[0]).filter((c, i, a) => i === 0 || a[i - 1] !== c)
@@ -6238,14 +6227,14 @@ for (const k of contract.querySelectorAll('.side-frontend')) add('contract reque
 for (const k of contract.querySelectorAll('.side-backend')) add('contract job label', ['backend'], [css(k, 'color')])
 return { recs, tints, odd, card: contract.getAttribute('class'), ep: ep.getAttribute('class'), band: cols(css(ep, 'backgroundImage')) }
 JS
-)
+MOVED_JS="$PROBE_JS"$'\n'"$MOVED_JS"
 
 # MOVED_CHECK: python for probe_py on MOVED_JS's JSON, for the plan of "a kind moved off its home slot shows one colour
 # everywhere on the page". rd.md requirements 1 to 3: skills and scripts come first and take their home slots, 1 and 3;
 # frontend and backend, whose homes those hold, take 2 and 4, the lowest slots that no kind holds and that are no
 # known kind's home; widgets, a kind the page doesn't know, takes 5. Requirement 8: each kind shows its slot's colour
 # in every place, and the contract card follows frontend's and backend's slots.
-MOVED_CHECK=$(cat <<'PY'
+heredoc MOVED_CHECK <<'PY'
 want = {"skills": "#c58af9", "scripts": "#56b6c2", "frontend": "#7aa2f7", "backend": "#7ee787", "widgets": "#e8b04b"}
 tint = {"skills": "#272434", "scripts": "#1d282f", "frontend": "#202633", "backend": "#202c29", "widgets": "#2a2824"}
 need(R["odd"] == [], "kinds and colours that do not pair: %r" % R["odd"])
@@ -6273,7 +6262,6 @@ need((R["card"], R["ep"]) == ("contract k-s2", "ep k-s4"), "the contract card %r
 need([hexof(c) for c in R["band"]] == ["#212836", "#1f2c27"], "the contract band %r" % R["band"])
 print("ok")
 PY
-)
 
 @test "a kind moved off its home slot shows one colour everywhere on the page" {
   needs_chrome
@@ -6296,7 +6284,7 @@ $(kind_step 4 'Draw the export widget' '`ui/widget.txt`' widgets)"
 
 # FIVE_JS: the file panel's kind chips in order, each with its icon's name and colour, and the colour of each built
 # cell in the matrix's R1 row, in column order.
-FIVE_JS="$PROBE_JS"$'\n'$(cat <<'JS'
+heredoc FIVE_JS <<'JS'
 const chips = [...document.querySelectorAll('#file-panel .chips button span.kind')].map(c => {
   const i = c.querySelector(':scope > [data-icon]')
   return { kind: tx(c), icon: i && i.getAttribute('data-icon'), colour: i && getComputedStyle(i).color }
@@ -6304,7 +6292,7 @@ const chips = [...document.querySelectorAll('#file-panel .chips button span.kind
 const row = document.getElementById('req-1')
 return { chips, tints: row && [...row.querySelectorAll('td.cell.b')].map(td => getComputedStyle(td).backgroundColor) }
 JS
-)
+FIVE_JS="$PROBE_JS"$'\n'"$FIVE_JS"
 
 @test "a plan of today's five kinds renders with today's colours icons and tints" {
   needs_chrome
@@ -6336,13 +6324,13 @@ PY
 }
 
 # PLUGIN_JS: the file panel's kind chips, each with its kind, its class, its icon and its icon's colour.
-PLUGIN_JS="$PROBE_JS"$'\n'$(cat <<'JS'
+heredoc PLUGIN_JS <<'JS'
 return { chips: [...document.querySelectorAll('#file-panel .chips button span.kind')].map(c => {
   const i = c.querySelector(':scope > [data-icon]')
   return { kind: tx(c), cls: c.getAttribute('class'), icon: i && i.getAttribute('data-icon'), colour: i && getComputedStyle(i).color }
 }) }
 JS
-)
+PLUGIN_JS="$PROBE_JS"$'\n'"$PLUGIN_JS"
 
 @test "the plugin kinds demo plan renders each kind in its slot with its icon" {
   needs_chrome
@@ -6368,7 +6356,7 @@ PY
 # WAVES_JS: the Build waves fold's facts: its summary, the gloss, the chart card, each box with its number, title,
 # mark line and paint, each gradient's stops, each band, each arrow (its path, stroke and arrowhead marker fill), the
 # number of label pills, the legend and the waves list.
-WAVES_JS="$PROBE_JS"$'\n'$(cat <<'JS'
+heredoc WAVES_JS <<'JS'
 const fold = document.getElementById('waves')
 const svg = document.getElementById('waves-chart')
 if (fold === null || svg === null) return { svg: null }
@@ -6413,12 +6401,12 @@ return {
   list: list && [...list.children].map(tx),
 }
 JS
-)
+WAVES_JS="$PROBE_JS"$'\n'"$WAVES_JS"
 
 # WAVES_CHECK: python for probe_py on WAVES_JS's JSON: the parts every Build waves chart shares (rd.md requirement 7),
 # given the boxes as [number, title, mark line, kind classes], the bands as [label, parallel], the legend's kinds as
 # [name, icon, colour] and the summary line, as argv 2 on as JSON.
-WAVES_CHECK="$PATH_PY"$'\n'$(cat <<'PY'
+heredoc WAVES_CHECK <<'PY'
 want_boxes, want_bands, want_legend, line = json.loads(sys.argv[2])
 KIND = {"k-s1": "#c58af9", "k-s3": "#56b6c2", "k-s6": "#f78c6c", "k-s5": "#e8b04b", "k-s9": "#9aa4ae", "k-s4": "#7ee787", "k-other": "#b0b7c3"}
 need(R.get("svg") is not None, "no svg#waves-chart in a #waves fold")
@@ -6487,7 +6475,7 @@ need([[l["text"], l["icon"], hexof(l["iconColor"]) if l["icon"] else None] for l
      want_legend + [["dashed band = steps that can build in parallel", None, None]], "legend %r" % lg)
 need(hexof(lg[-1]["color"]) == "#9cc3ff", "the legend's dashed band %r" % lg[-1])
 PY
-)
+WAVES_CHECK="$PATH_PY"$'\n'"$WAVES_CHECK"
 
 @test "the build waves chart has kind coloured boxes curved arrows labelled bands and a legend" {
   needs_chrome
@@ -6546,7 +6534,7 @@ PY
 
 # HEADS_JS: Design's and Build waves' summary heading (its icon, the icon's colour, size and gap, the title and the
 # count), and each of their text lists and labels after the chart, with the computed styles that hide one on screen.
-HEADS_JS=$(cat <<'JS'
+heredoc HEADS_JS <<'JS'
 const of = id => {
   const d = document.getElementById(id)
   if (d === null) return null
@@ -6562,11 +6550,10 @@ const of = id => {
 }
 return { design: of('design'), waves: of('waves') }
 JS
-)
 
 # HEADS_CHECK: python for probe_py on HEADS_JS's JSON, given the fold (design or waves), its count and its icon as
 # argv 2 to 4: the icon first in the h3, muted #a3aab3, 18px and 8px before the title; the count; every list hidden.
-HEADS_CHECK=$(cat <<'PY'
+heredoc HEADS_CHECK <<'PY'
 fold, count, icon = sys.argv[2:5]
 f = R[fold]
 need(f is not None and f["icon"] == icon and f["iconFirst"], "%s heading icon %r" % (fold, f))
@@ -6575,12 +6562,11 @@ need(f["title"] == {"design": "Design", "waves": "Build waves"}[fold] and f["cou
 need(f["lists"] and all(l["hidden"] for l in f["lists"]), "%s lists shown on screen %r" % (fold, f["lists"]))
 print("ok")
 PY
-)
 
 # STEPS_JS: the Steps section's facts: where it sits, its heading, count and buttons, and each step card's stripe,
 # number badge, title, wave line, summary line and chips, read while every card is closed; then what Open all and
 # Close all do to every fold and the status line.
-STEPS_JS="$PROBE_JS"$'\n'$(cat <<'JS'
+heredoc STEPS_JS <<'JS'
 const sec = document.getElementById('steps')
 if (sec === null) return { section: null }
 const ic = e => { const i = e && e.querySelector('[data-icon]'); return i && i.getAttribute('data-icon') }
@@ -6621,11 +6607,11 @@ return {
   cards, before, clicks,
 }
 JS
-)
+STEPS_JS="$PROBE_JS"$'\n'"$STEPS_JS"
 
 # STEPS_CHECK: python for probe_py on STEPS_JS's JSON (rd.md requirement 9), given each card as [n, kind classes, title,
 # wave line, parallel, summary line or null, chips as [text, classes, colour, icon or null]], as argv 2 on as JSON.
-STEPS_CHECK=$(cat <<'PY'
+heredoc STEPS_CHECK <<'PY'
 want = json.loads(sys.argv[2])
 KIND = {"k-s1": "#c58af9", "k-s3": "#56b6c2", "k-s6": "#f78c6c", "k-s5": "#e8b04b", "k-s9": "#9aa4ae", "k-s4": "#7ee787", "k-other": "#b0b7c3"}
 def rgb(h):
@@ -6692,7 +6678,6 @@ for c, (n, kinds, title, wave, par, first, chips) in zip(cards, want):
     need(c["tagsNodes"] == " ".join(["el"] * len(chips)).replace(" ", "| |").split("|"), "%s's chips are not apart: %r" % (name, c["tagsNodes"]))
     need(sm["text"] == " ".join([hd["text"], wave] + ([first] if first is not None else []) + [x[0] for x in chips]), "%s's summary reads %r" % (name, sm["text"]))
 PY
-)
 
 @test "the steps section has its heading count and open all and close all" {
   needs_chrome
@@ -6841,7 +6826,7 @@ PY
 
 # CARD_JS: each step card opened, and its body's facts: each block's class, label, icon and colours, the Meets lines,
 # the code boxes, the label grid, the file rows, the tests by file and the findings.
-CARD_JS="$PROBE_JS"$'\n'$(cat <<'JS'
+heredoc CARD_JS <<'JS'
 const ic = e => { const i = e && e.querySelector('[data-icon]'); return i && i.getAttribute('data-icon') }
 const cards = [...document.querySelectorAll('details.step')].map(d => {
   d.open = true
@@ -6885,13 +6870,13 @@ const cards = [...document.querySelectorAll('details.step')].map(d => {
 })
 return { cards }
 JS
-)
+CARD_JS="$PROBE_JS"$'\n'"$CARD_JS"
 
 # CARD_CHECK: python for probe_py on CARD_JS's JSON (rd.md requirement 10), given each card as [n, blocks as
 # [class, label, icon], Meets lines as [text, href], label grid rows as [name, icon], files as [badge or null, path,
 # counts as [text, words]], tests as [file, [[name line, links, Asserts line]]], findings as [tag classes, tag text,
 # title], commit text or null], as argv 2 on as JSON.
-CARD_CHECK=$(cat <<'PY'
+heredoc CARD_CHECK <<'PY'
 want = json.loads(sys.argv[2])
 BADGE = {"new": "#8fe39a", "edit": "#f2cc8f", "delete": "#ff8a80", "renamed": "#9cc3ff"}
 COUNT = {"ea": "#8fe39a", "ed": "#ff8a80"}
@@ -6965,7 +6950,6 @@ for n, blocks, meets, kv, files, tests, finds, commit in want:
         need(got[0]["pre"]["text"] == commit, "%s, commit %r, want %r" % (name, got[0]["pre"]["text"], commit))
 print("ok")
 PY
-)
 
 @test "an opened step card has why trade offs meets files tests review and commit blocks" {
   needs_chrome
@@ -7078,7 +7062,7 @@ PY
 # MATRIX_JS: the criteria matrix's facts: its section's heading and count, the table frame, each column header (a step
 # header with its link, cut title, kind names, width rule and 3px kind border), each tbody band with its group row and
 # its rows (Req, row header, each cell with its class, tint and pills, Verified by), the totals and the legend.
-MATRIX_JS="$PROBE_JS"$'\n'$(cat <<'JS'
+heredoc MATRIX_JS <<'JS'
 const sec = document.getElementById("criteria")
 const h2 = sec && sec.querySelector(":scope > h2")
 const t = sec && sec.querySelector("table.matrix")
@@ -7109,13 +7093,13 @@ return {
   legend: sec && [...sec.querySelectorAll(":scope > ul.legend > li")].map(li => ({ text: tx(li), pills: [...li.querySelectorAll("span.pill")].map(pill) })),
 }
 JS
-)
+MATRIX_JS="$PROBE_JS"$'\n'"$MATRIX_JS"
 
 # MATRIX_CHECK: python for probe_py on MATRIX_JS's JSON (rd.md requirement 11), given as argv 2 on as JSON the h2, the
 # count, the step headers as [text, kind classes, kind names], the bands as [group row text or null, its kind, rows as
 # [id, Req, row header, cells as "B" builds / "Bt" builds and test / "e" enables / "" blank, Verified by, its links]],
 # and the two totals rows.
-MATRIX_CHECK=$(cat <<'PY'
+heredoc MATRIX_CHECK <<'PY'
 h2, count, heads, bands, totals = json.loads(sys.argv[2])
 KIND = {"k-s1": "#c58af9", "k-s3": "#56b6c2", "k-s6": "#f78c6c", "k-s5": "#e8b04b", "k-s9": "#9aa4ae", "k-s4": "#7ee787", "k-other": "#b0b7c3"}
 TINT = {"k-s1": "#272434", "k-s3": "#1d282f", "k-s6": "#2b2427", "k-s5": "#2a2824", "k-s9": "#23262d", "k-s4": "#202c29", "k-other": "#25282f"}
@@ -7220,7 +7204,6 @@ need([[p["cls"] for p in l["pills"]] for l in lg] == [["pill builds"], ["pill en
 need(hexof(lg[0]["pills"][0]["backgroundColor"]) == "#8ab4f8", "legend builds %r" % lg[0]["pills"][0])
 print("ok")
 PY
-)
 
 @test "the matrix has kind coloured headers and pills a verified by column group rows and totals" {
   needs_chrome
@@ -7337,7 +7320,7 @@ PY
 # name drawn across two lines, each group row and Verified by link's text decoration, each step column's width at the
 # table's narrowest with the pills set aside, its region and how far the table overflows it, and how far the page
 # scrolls sideways.
-MATRIX_FIT_JS=$(cat <<'JS'
+heredoc MATRIX_FIT_JS <<'JS'
 const t = document.querySelector('table.matrix'), reg = t.parentElement
 const ths = [...t.querySelectorAll('thead th')]
 const broken = [...t.querySelectorAll('td.chk a, td.chk span')].flatMap(e => {
@@ -7372,11 +7355,10 @@ function headers() {
   return w
 }
 JS
-)
 
 # MATRIX_FIT_CHECK: python for probe_py on MATRIX_FIT_JS's JSON, given the number of steps as argv 2 and the least
 # Requirement column width in px as argv 3.
-MATRIX_FIT_CHECK=$(cat <<'PY'
+heredoc MATRIX_FIT_CHECK <<'PY'
 n, least = int(sys.argv[2]), float(sys.argv[3])
 need(len(R["steps"]) == n and all(w <= 90 for w in R["steps"]), "step columns %r" % R["steps"])
 need(R["requirementText"] == "Requirement" and R["requirement"] >= least, "the Requirement column is %r px, under %r" % (R["requirement"], least))
@@ -7385,11 +7367,10 @@ need(len(R["headers"]) == n and all(w <= 76 for w in R["headers"]), "step header
 need(R["links"] and all(d == "underline" for d in R["links"]), "matrix links without an underline: %r" % R["links"])
 print("ok")
 PY
-)
 
 # VERIFIED_JS: the Verified by header's text and width, and each piece of a Verified by name between spaces and
 # slashes that the browser draws across more than one line.
-VERIFIED_JS=$(cat <<'JS'
+heredoc VERIFIED_JS <<'JS'
 const th = document.querySelector("table.matrix thead tr:first-child th:last-child")
 const broken = [...document.querySelectorAll("table.matrix td.chk a, table.matrix td.chk span")].flatMap(e => {
   const node = e.firstChild
@@ -7403,7 +7384,6 @@ const broken = [...document.querySelectorAll("table.matrix td.chk a, table.matri
 })
 return { text: th && th.textContent.trim(), width: th && th.getBoundingClientRect().width, names: document.querySelectorAll("table.matrix td.chk a, table.matrix td.chk span").length, broken }
 JS
-)
 
 @test "the Verified by column is at least 14rem and its test names never break inside a word" {
   needs_chrome
@@ -7445,7 +7425,7 @@ JS
 
 # DECIDE_JS: the Ready to approve callout, its heading, and each li: its lead, lock icon, code, links and gloss; and
 # whether the header still draws a Checks changes list.
-DECIDE_JS="$PROBE_JS"$'\n'$(cat <<'JS'
+heredoc DECIDE_JS <<'JS'
 const d = document.getElementById("ready")
 const h2 = d && d.querySelector(":scope > h2")
 const ic = h2 && h2.querySelector(":scope > [data-icon]")
@@ -7464,11 +7444,11 @@ return {
   headerChecks: document.querySelectorAll("#checks-label, #top ul[aria-labelledby]").length,
 }
 JS
-)
+DECIDE_JS="$PROBE_JS"$'\n'"$DECIDE_JS"
 
 # DECIDE_CHECK: python for probe_py on DECIDE_JS's JSON, given as argv 2 on as JSON each row: its text, its code
 # spans and its links (an open question row has no lock).
-DECIDE_CHECK=$(cat <<'PY'
+heredoc DECIDE_CHECK <<'PY'
 rows = json.loads(sys.argv[2])
 d = R["decide"]
 need(d is not None and (d["tag"], d["inMain"], d["h2First"]) == ("section", True, True), "no section#ready in main led by its h2: %r" % d)
@@ -7508,7 +7488,6 @@ for g, (text, code, links) in zip(got, rows):
 need(R["headerChecks"] == 0, "the header still draws a Checks changes list")
 print("ok")
 PY
-)
 
 @test "the decide callout has an amber border and the checks change line" {
   needs_chrome
@@ -7564,18 +7543,18 @@ PY
 
 # READY_JS: main's first child, the places of #ready and #plan among main's children, the callout's tag and heading,
 # the text of each of its list items and paragraphs, its controls, and whether any element keeps the id decide.
-READY_JS="$PROBE_JS"$'\n'$(cat <<'JS'
+heredoc READY_JS <<'JS'
 const main = document.getElementById("main"), r = document.getElementById("ready"), kids = [...main.children]
 return { first: main.firstElementChild && main.firstElementChild.id, ready: kids.indexOf(r), plan: kids.indexOf(document.getElementById("plan")),
   tag: r && r.localName, heading: r && tx(r.querySelector(":scope > h2")),
   rows: r && [...r.querySelectorAll(":scope > ul > li")].map(tx), paras: r && [...r.querySelectorAll(":scope > p")].map(tx),
   controls: r && r.querySelectorAll("button, form, input, select, textarea").length, decide: document.getElementById("decide") !== null }
 JS
-)
+READY_JS="$PROBE_JS"$'\n'"$READY_JS"
 
 # READY_CHECK: python for probe_py on READY_JS's JSON, defining ready(rows, paras): the callout is a section, first in
 # main and before #plan, headed Ready to approve, with these list items and paragraphs and no control.
-READY_CHECK=$(cat <<'PY'
+heredoc READY_CHECK <<'PY'
 GLOSS = "Checks files (CI, test and lint config) are locked during the build unless the approved plan names them."
 def ready(rows, paras):
     need(R["first"] == "ready" and R["tag"] == "section", "main starts with %r, a %r, not section#ready" % (R["first"], R["tag"]))
@@ -7587,7 +7566,6 @@ def ready(rows, paras):
     need(not R["decide"], "an element keeps the id decide")
     print("ok")
 PY
-)
 
 @test "Ready to approve is the first section and lists decide findings and checks" {
   needs_chrome
@@ -7662,7 +7640,7 @@ PY
 }
 
 # RISKS_JS: the Top risks fold, its heading and count, the plain callout and each numbered risk with its links.
-RISKS_JS="$PROBE_JS"$'\n'$(cat <<'JS'
+heredoc RISKS_JS <<'JS'
 const d = document.getElementById("risks")
 const sum = d && d.querySelector(":scope > summary")
 const h2 = sum && sum.querySelector(":scope > h2")
@@ -7678,10 +7656,10 @@ return {
   ol: ol && { ...st(ol, "listStyleType", "paddingLeft"), rows: [...ol.children].map(li => ({ tag: li.localName, text: tx(li), links: [...li.querySelectorAll("a")].map(a => [a.getAttribute("href"), tx(a)]) })) },
 }
 JS
-)
+RISKS_JS="$PROBE_JS"$'\n'"$RISKS_JS"
 
 # RISKS_CHECK: python for probe_py on RISKS_JS's JSON, given as argv 2 on as JSON each risk: its text and links.
-RISKS_CHECK=$(cat <<'PY'
+heredoc RISKS_CHECK <<'PY'
 rows = json.loads(sys.argv[2])
 d = R["risks"]
 need(d is not None and (d["tag"], d["open"], d["inMain"]) == ("details", True, True), "no open details#risks in main: %r" % d)
@@ -7705,7 +7683,6 @@ want = [("li", t, l) for t, l in rows]
 need(got == want, "risks %r, want %r" % (got, want))
 print("ok")
 PY
-)
 
 @test "the top risks are numbered in a callout with step links" {
   needs_chrome
@@ -7727,7 +7704,7 @@ PY
 
 # HISTORY_JS: the rest fold, its heading, count and grid of callouts; the history fold, its heading and count, the
 # timeline and each round: its marker, heading, gloss and blocks with their tags; and the footer.
-HISTORY_JS="$PROBE_JS"$'\n'$(cat <<'JS'
+heredoc HISTORY_JS <<'JS'
 const kids = e => [...e.children].map(k => k.localName + (k.className ? "." + k.className.split(" ").join(".") : ""))
 const fold = id => {
   const d = document.getElementById(id)
@@ -7768,11 +7745,11 @@ return {
   foot: foot && { last: main.lastElementChild === foot, text: tx(foot), ...st(foot, "color", "fontSize", "marginTop", "borderTopWidth", "borderTopStyle", "borderTopColor", "paddingTop") },
 }
 JS
-)
+HISTORY_JS="$PROBE_JS"$'\n'"$HISTORY_JS"
 
 # HISTORY_CHECK: python for probe_py on HISTORY_JS JSON, given as argv 2 on as JSON the expected rest parts, grid
 # columns, history count, rounds and footer.
-HISTORY_CHECK=$(cat <<'PY'
+heredoc HISTORY_CHECK <<'PY'
 want = json.loads(sys.argv[2])
 # Each fold: closed, in main, 32px below the section before it, its h2 18px 600 led by its icon, the count 14px muted
 # (mockup.html:221-224, :1047, :1167, :1180).
@@ -7830,7 +7807,6 @@ need((hexof(f["color"]), f["fontSize"], f["marginTop"], f["borderTopWidth"], f["
      == ("#a3aab3", "13px", "48px", "1px", "solid", "#687488", "16px"), "footer style %r" % f)
 print("ok")
 PY
-)
 
 @test "the rest is a grid of callouts and the history has a block per round" {
   needs_chrome
@@ -7887,7 +7863,7 @@ PY
 
 # FILES_JS: the file panel's facts: its frame, heading and count, stats, kind bar, filter chips (as drawn, then with
 # the first kind pressed, then with All pressed again), folder buttons, file rows and hint.
-FILES_JS="$PROBE_JS"$'\n'$(cat <<'JS'
+heredoc FILES_JS <<'JS'
 const p = document.getElementById("file-panel")
 if (p === null) return { panel: null }
 const vis = e => { const c = e.cloneNode(true); c.querySelectorAll(".sr-only").forEach(x => x.remove()); return tx(c) }
@@ -7939,11 +7915,11 @@ return {
   hint: hint && { text: tx(hint), ...st(hint, "fontSize", "color") },
 }
 JS
-)
+FILES_JS="$PROBE_JS"$'\n'"$FILES_JS"
 
 # FILES_CHECK: python for probe_py on FILES_JS JSON, given as argv 2 on as JSON the expected count, stats, bar
 # segments and chips, and the folders and file rows when given (each row checked for its style either way).
-FILES_CHECK=$(cat <<'PY'
+heredoc FILES_CHECK <<'PY'
 want = json.loads(sys.argv[2])
 KC = {"k-s1": "#c58af9", "k-s3": "#56b6c2", "k-s6": "#f78c6c", "k-s5": "#e8b04b", "k-s9": "#9aa4ae", "k-s4": "#7ee787", "k-other": "#b0b7c3"}
 # The frame: the card #171a20 edged in #687488 for the mockup #2a2f37, radius 12px, padded 16px 14px 12px (mockup.html:292).
@@ -8034,7 +8010,6 @@ h = R["hint"]
 need(h is not None and (h["text"], h["fontSize"], hexof(h["color"])) == ("+N −M are the lines changed so far, from files.tsv; a planned delete shows the lines it will remove, and any other file shows none until it changes.", "12px", "#a3aab3"), "hint %r" % h)
 print("ok")
 PY
-)
 
 @test "the file panel header has coloured stats a kind bar and icon filter chips" {
   needs_chrome
@@ -8084,7 +8059,7 @@ PY
 }
 
 # LIT_JS: a file row's background, edge, radius and weight, plain and then lit.
-LIT_JS=$(cat <<'JS'
+heredoc LIT_JS <<'JS'
 const li = document.querySelector('#file-panel li.file')
 const of = () => Object.fromEntries(['backgroundColor', 'boxShadow', 'borderTopLeftRadius', 'fontWeight'].map(p => [p, getComputedStyle(li)[p]]))
 li.style.transition = 'none'
@@ -8092,18 +8067,16 @@ const off = of()
 li.classList.add('lit')
 return { off, on: of() }
 JS
-)
 
 # STICKY_JS: the nav's and the file panel's tops at the top of the page, their sticky top and max height, and their
 # tops after scrolling 1500px.
-STICKY_JS=$(cat <<'JS'
+heredoc STICKY_JS <<'JS'
 const nav = document.querySelector('body > nav'), aside = document.querySelector('body > aside')
 const atTop = [nav, aside].map(e => Math.round(e.getBoundingClientRect().top))
 scrollTo(0, 1500)
 const of = e => ({ top: getComputedStyle(e).top, maxHeight: getComputedStyle(e).maxHeight, rect: Math.round(e.getBoundingClientRect().top) })
 return { atTop, scrolled: scrollY, nav: of(nav), aside: of(aside) }
 JS
-)
 
 @test "a file row has kind icons the name line counts from files tsv a coloured badge and step chips" {
   needs_chrome
@@ -8286,7 +8259,7 @@ PY
 
 # EMPTY_JS: after `const page = <name>`, follow that tab and return the tab count, what holds focus (its tag, text and
 # whether it is drawn), how many drawn elements read the empty line, and whether the header is drawn.
-EMPTY_JS=$(cat <<'JS'
+heredoc EMPTY_JS <<'JS'
 const tabs = [...document.querySelectorAll('nav[aria-label="Plan pages"] a')]
 tabs.find(a => a.getAttribute('href') === '#page-' + page).click()
 const f = document.activeElement
@@ -8295,7 +8268,6 @@ return { tabs: tabs.length, focus: [f.localName, f.textContent.trim(), drawn(f)]
   lines: [...document.querySelectorAll('body *')].filter(e => drawn(e) && e.children.length === 0 && e.textContent.trim() === 'Nothing on this page for this plan.').length,
   header: drawn(document.getElementById('top')) }
 JS
-)
 
 @test "a page with nothing to show keeps its tab and says so" {
   needs_chrome
@@ -8352,7 +8324,7 @@ PY
 # its step links' tabindex, each group row's box, and each requirement row: its display, its Req and title when
 # drawn, each step cell (its pills, its box, its Step link with the href of its column's header link), and its
 # Verified by cell; then each totals row's step cells, and the zero colour.
-CARDS_JS="$PROBE_JS"$'\n'$(cat <<'JS'
+heredoc CARDS_JS <<'JS'
 document.querySelector('nav[aria-label="Plan pages"] a[href="#page-review"]').click()
 await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
 const box = e => e !== null && e.getClientRects().length > 0
@@ -8383,7 +8355,7 @@ return {
   zero: getComputedStyle(document.documentElement).getPropertyValue('--fg-red-soft').trim(),
 }
 JS
-)
+CARDS_JS="$PROBE_JS"$'\n'"$CARDS_JS"
 
 @test "below 60rem each requirement is a card with a line per step and its tests" {
   needs_chrome
@@ -8447,7 +8419,7 @@ PY
 # CHARTS_JS: on the Plan page, each chart svg's box and aria-hidden, the Parts, Flow and waves lists and the labels
 # (drawn, not clipped, and their sideways overflow), the page's sideways overflow, each lane's colour from the How it
 # works legend, each step's kind colour from the section nav, and each list item's text, border and spans.
-CHARTS_JS="$PROBE_JS"$'\n'$(cat <<'JS'
+heredoc CHARTS_JS <<'JS'
 const tabs = document.querySelector('nav[aria-label="Plan pages"]')
 if (tabs !== null) tabs.querySelector('a[href="#page-plan"]').click()
 await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
@@ -8466,7 +8438,7 @@ return {
   parts: [...parts.children].map(item), flow: [...flow.children].map(item), waves: [...waves.children].map(item),
 }
 JS
-)
+CHARTS_JS="$PROBE_JS"$'\n'"$CHARTS_JS"
 
 @test "below 60rem the charts show their parts flow and waves as lists" {
   needs_chrome
@@ -8533,12 +8505,11 @@ took() { python3 -c 'import sys, time; t = time.time() - float(sys.argv[1]); sys
 
 # COLLAPSED_JS: Collapse all in the wide layout, then step 3 opened: whether its Diff, Sketch and Commit code each show.
 # checkVisibility, since Chrome gives a pre in a closed fold whose summary has no box a client rect all the same.
-COLLAPSED_JS=$(cat <<'JS'
+heredoc COLLAPSED_JS <<'JS'
 document.getElementById("collapse-all").click()
 document.getElementById("step-3").open = true
 return ["Diff", "Sketch", "Commit"].map(p => { const e = document.querySelector("pre[aria-label=\"" + p + ", step 3\"]"); return [p, e !== null && e.checkVisibility()] })
 JS
-)
 
 @test "in the wide layout Collapse all leaves each step code box shown" {
   needs_chrome
@@ -8560,7 +8531,7 @@ PY
 # chip box; the kind chip row: its role, name, tabindex, overflow, widths and each chip top; the page sideways
 # overflow; then, after pressing backend, each file row with its kinds and whether it is drawn, and each folder
 # with whether it is drawn and whether a file under it is.
-TREE_JS="$PROBE_JS"$'\n'$(cat <<'JS'
+heredoc TREE_JS <<'JS'
 document.querySelector('nav[aria-label="Plan pages"] a[href="#page-files"]').click()
 await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
 const p = document.getElementById('file-panel')
@@ -8588,7 +8559,7 @@ return { ...drawn,
   pressed: [...p.querySelectorAll('li.file')].map(li => [tx(li.querySelector('.name')), kinds(li), box(li)]),
   dirs: [...p.querySelectorAll('li.folder')].map(f => [tx(f.querySelector(':scope > button .dir')), box(f), [...f.querySelectorAll('li.file')].some(box)]) }
 JS
-)
+TREE_JS="$PROBE_JS"$'\n'"$TREE_JS"
 
 @test "below 60rem each file is two lines with its step chips at the right" {
   needs_chrome
@@ -8630,7 +8601,7 @@ PY
 # CROWDED_JS: the file row of tests/dashboard/dashboard.test.tsx: its box, its name's box, the width of 12ch and of
 # the whole name on one line in the name's font, its badge, line counts and rename's from line boxes, each step chip's
 # text and box, and the page's sideways overflow. CROWDED_PHONE_JS opens the Files page first.
-CROWDED_JS="$PROBE_JS"$'\n'$(cat <<'JS'
+heredoc CROWDED_JS <<'JS'
 const rc = e => { if (e === null) return null; const r = e.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, w: r.width, h: r.height } }
 const li = [...document.querySelectorAll('#file-panel li.file')].find(e => tx(e.querySelector('.name')) === 'dashboard.test.tsx')
 if (li === undefined) return null
@@ -8641,7 +8612,7 @@ return { row: rc(li), nm: rc(name), ch12: measure('', 'width: 12ch'), line: meas
   chips: [...li.querySelectorAll('a.schip')].map(a => [tx(a), rc(a)]),
   page: document.documentElement.scrollWidth - document.documentElement.clientWidth }
 JS
-)
+CROWDED_JS="$PROBE_JS"$'\n'"$CROWDED_JS"
 CROWDED_PHONE_JS="$PROBE_JS"$'\n'"document.querySelector('nav[aria-label=\"Plan pages\"] a[href=\"#page-files\"]').click()
 await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"$'\n'"${CROWDED_JS#"$PROBE_JS"}"
 
@@ -8650,7 +8621,7 @@ await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"$'
 # shorter; no chip over the name (or, below 60rem, the badge, line counts or from line, each of which must be drawn);
 # every chip inside the row; when wide, a
 # chip not beside the name starts below it; below 60rem, each chip at least 44 x 44 and no sideways page scroll.
-CROWDED_PY=$(cat <<'PY'
+heredoc CROWDED_PY <<'PY'
 w = sys.argv[2]
 need(R is not None, "%s: no dashboard.test.tsx row" % w)
 need([t for t, _ in R["chips"]] == ["S2", "S3", "S4", "S5", "S6", "S7"], "%s: the step chips read %r" % (w, [t for t, _ in R["chips"]]))
@@ -8672,7 +8643,6 @@ for t, c in R["chips"]:
 need(w == "wide" or R["page"] <= 0, "%s: the page scrolls sideways by %r" % (w, R["page"]))
 print("ok")
 PY
-)
 
 @test "a file six steps name keeps a readable name and wraps its step chips" {
   needs_chrome
@@ -8698,7 +8668,7 @@ PY
 
 # PAGES_JS: the start of a phone probe that visits each page: each(fn) follows each tab of the Plan pages nav in turn,
 # opens every fold, and calls fn with the tab text; desc(e) names an element for a message.
-PAGES_JS="$PROBE_JS"$'\n'$(cat <<'JS'
+heredoc PAGES_JS <<'JS'
 const wait = ms => new Promise(r => setTimeout(r, ms))
 const desc = e => `${e.localName}${e.className && typeof e.className === "string" ? "." + e.className.trim().split(/\s+/).join(".") : ""} "${(tx(e) || "").slice(0, 40)}" in ${e.parentElement.closest("[id]")?.id ?? "body"}`
 const each = async fn => {
@@ -8711,12 +8681,12 @@ const each = async fn => {
   }
 }
 JS
-)
+PAGES_JS="$PROBE_JS"$'\n'"$PAGES_JS"
 
 # TARGETS_JS: each drawn a, button and summary under 44 px on each page or the tab bar, as [tab, element, width,
 # height, why], where why is the exception rd.md requirement 10 gives it, or null: inline (an a in a p or li of a
 # Markdown block whose line holds other text), header (a matrix header link) or skip (the skip link off-screen).
-TARGETS_JS="$PAGES_JS"$'\n'$(cat <<'JS'
+heredoc TARGETS_JS <<'JS'
 const rows = []
 await each(page => {
   for (const e of document.querySelectorAll("a, button, summary")) {
@@ -8733,7 +8703,7 @@ await each(page => {
 })
 return rows
 JS
-)
+TARGETS_JS="$PAGES_JS"$'\n'"$TARGETS_JS"
 
 @test "at phone widths every control is at least 44 pixels" {
   needs_chrome
@@ -8775,7 +8745,7 @@ PY
 
 # TYPE_JS: the body font size and line height, and each drawn element on each page that holds text in a font under
 # 12 px, as [tab, element, size].
-TYPE_JS="$PAGES_JS"$'\n'$(cat <<'JS'
+heredoc TYPE_JS <<'JS'
 const b = getComputedStyle(document.body)
 const small = new Map()
 await each(page => {
@@ -8789,7 +8759,7 @@ await each(page => {
 })
 return { size: parseFloat(b.fontSize), lh: parseFloat(b.lineHeight), small: [...small] }
 JS
-)
+TYPE_JS="$PAGES_JS"$'\n'"$TYPE_JS"
 
 @test "below 60rem body text is 16 pixels and no text is under 12" {
   needs_chrome
@@ -8946,7 +8916,7 @@ PY
 
 # NOSCRIPT_JS: a probe body giving the body children in order, the no-script block, its lead line and text, the
 # text box and its widths, the page widths, and the box of the Plan pages nav.
-NOSCRIPT_JS="$PROBE_JS"$'\n'$(cat <<'JS'
+heredoc NOSCRIPT_JS <<'JS'
 const kids = [...document.body.children]
 const ns = kids.filter(e => e.tagName === `NOSCRIPT`)
 const pre = document.querySelector(`noscript pre.noscript-text`)
@@ -8963,7 +8933,7 @@ return {
   tabRects: tabs === null ? 0 : tabs.getClientRects().length,
 }
 JS
-)
+NOSCRIPT_JS="$PROBE_JS"$'\n'"$NOSCRIPT_JS"
 
 @test "with scripts off the page shows plan.md as wrapped text" {
   needs_chrome
@@ -9053,7 +9023,7 @@ PY
 # WIDE_JS: the span from main's left edge to the file panel's right edge, and the computed max-width of each prose
 # block (a Markdown paragraph or list, a callout paragraph or list, a gloss, the ticket summary) beside 90ch measured
 # in its own font.
-WIDE_JS=$(cat <<'JS'
+heredoc WIDE_JS <<'JS'
 const main = document.getElementById("main"), panel = document.getElementById("file-panel")
 const prose = [...document.querySelectorAll(".md p, .md ul, .md ol, .callout p, .callout ul, .callout ol, .gloss, #ticket .summary")]
 // Measured in body with the block's own font, since a block in a closed fold draws no box of its own.
@@ -9069,7 +9039,6 @@ const ch90 = e => {
 return { span: panel.getBoundingClientRect().right - main.getBoundingClientRect().left,
   prose: prose.map(e => ({ what: e.localName + "." + e.className + " in " + (e.closest("[id]") || document.body).id, max: getComputedStyle(e).maxWidth, ch90: ch90(e) })) }
 JS
-)
 
 @test "the page uses the full window and keeps prose under 90ch" {
   needs_chrome
@@ -9161,7 +9130,7 @@ PY
 # TOKENS_JS: with every step card open, the computed colours of the first code box, a keyword, a type or built-in, a
 # function name, the first diff line of each kind (with its box's inner edges and its pre's clip box), and any params,
 # variables and properties.
-TOKENS_JS=$(cat <<'JS'
+heredoc TOKENS_JS <<'JS'
 document.querySelectorAll('details.step').forEach(d => { d.open = true })
 const st = (e, ...p) => (e === null ? null : Object.fromEntries(p.map(k => [k, getComputedStyle(e)[k]])))
 const q = sel => document.querySelector(sel)
@@ -9180,7 +9149,6 @@ return { box: st(q('.codebox'), 'color', 'backgroundColor'), keyword: st(q('.cod
   add: line('.add'), del: line('.del'), hunk: line('.hunk'), ctx: line('.ctx'),
   params: [...document.querySelectorAll('.codebox .hljs-params, .codebox .hljs-variable, .codebox .hljs-property')].map(e => getComputedStyle(e).color) }
 JS
-)
 
 @test "the showcase fixture is a valid plan the page draws in full" {
   use_showcase
