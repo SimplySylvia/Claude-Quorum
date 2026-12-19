@@ -168,9 +168,17 @@ unlocked=$TASK_UNLOCKED
 
 # protected PATH: prints PATH relative to the code if it's protected and not unlocked.
 protected() {
-  local p=${1//\\//} g project=${REPORT_PROJECT:-${TASK_MAIN:-/nonexistent}}
-  # an absolute path may name the working tree through a symlink (macOS /var is /private/var)
+  local p=${1//\\//} g q project=${REPORT_PROJECT:-${TASK_MAIN:-/nonexistent}}
+  # an absolute path may name the working tree through a symlink (macOS /var is /private/var): when no root prefixes
+  # it as written, its physical spelling is stripped too, and the task's main tree with it (git gives that physical).
   p=${p#"$CODE"/}; p=${p#"$(pwd -P)"/}; p=${p#"$(pwd)"/}; p=${p#"${project//\\//}"/}
+  case "$p" in
+    /*|[A-Za-z]:/*)
+      if q=$(report_phys "$p"); then
+        q=${q#"$CODE"/}; q=${q#"$(pwd -P)"/}; [ -z "${TASK_MAIN:-}" ] || q=${q#"${TASK_MAIN//\\//}"/}
+        case "$q" in /*|[A-Za-z]:/*) ;; *) p=$q ;; esac
+      fi ;;
+  esac
   while [ "${p#./}" != "$p" ]; do p=${p#./}; done
   [ -n "$p" ] || return 1
   set -f
