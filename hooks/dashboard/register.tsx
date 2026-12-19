@@ -40,7 +40,7 @@ import { coverageOf, criteriaRows, fileHref, fileMark, fitFrame, FRAME_LABEL_WID
 import { parsePlanNotes, setPlanNote } from './plan-md.js'
 import { mask } from './mask'
 import { clearedParts, clearedPath, clearedRoom, parseCleared } from './cleared'
-import { BADGE_SVG, SAVED_FILES, appOffer, choiceLabels, gateOf, meterSvg, offerRows, parseClearOffer } from './clear-offer'
+import { BADGE_SVG, CARD_ICON, SAVED_FILES, appOffer, choiceLabels, gateOf, iconSvg, meterLegend, meterSvg, offerRows, parseClearOffer } from './clear-offer'
 import type { OfferForm, OfferView } from './clear-offer'
 import { COMMAND_SKILLS, normalizeSkill, requestArgs, toolWords, typedCommand } from './skill'
 import { badgeFor, isApproveWait, nextOf } from './badge'
@@ -2068,10 +2068,17 @@ function appOfferCard($: EngineInterface, e: RenderOf<'AbovePrompt' | 'Placed'>,
       <Box key={k('context')} flexDirection="row" gap="sm" alignItems="center">
         <Text size="footnote" dimColor>Context</Text>
         <Svg source={meterSvg(v.count, v.gate)} alt={v.gate === null ? `${v.count} requests` : `${v.count} requests, gate ${v.gate}`} />
-        <Text weight="semibold">{`${v.count} requests`}</Text>
-        {v.gate === null ? null : <Text size="footnote" dimColor>{`gate ${v.gate}`}</Text>}
+      </Box>
+      <Box key={k('legend')} flexDirection="row" flexWrap="wrap" columnGap="md" rowGap="xs" alignItems="center">
+        {meterLegend(v.count, v.gate).map(l => (
+          <Box key={`legend-${l.key}`} flexDirection="row" gap="xs" alignItems="center">
+            <Svg source={iconSvg(l.icon, l.color)} alt={l.key} width={14} height={14} />
+            <Text size="footnote" dimColor={l.key !== 'count'}>{l.text}</Text>
+          </Box>
+        ))}
       </Box>
       <Box key={k('saved')} flexDirection="row" gap="sm" alignItems="center">
+        <Svg source={CARD_ICON.saved} alt="folder" width={14} height={14} />
         <Text size="footnote" dimColor>Saved</Text>
         {v.saved.length === 0 ? <Text mono size="footnote">{v.folder}</Text> : <Text color="success">✓</Text>}
         {v.saved.map(f => <Text key={`saved-${f}`} mono size="footnote">{f}</Text>)}
@@ -2080,10 +2087,11 @@ function appOfferCard($: EngineInterface, e: RenderOf<'AbovePrompt' | 'Placed'>,
         <Box flexDirection="row" gap="sm">
           {v.choices.map(c => (
             <Box key={k(c.key)} flexDirection="column" flexGrow={1} borderStyle="round" borderColor={c.isRec ? 'claude' : 'subtle'} padding="sm" gap="xs">
-              <Text>
+              <Box flexDirection="row" gap="xs" alignItems="center">
+                <Svg source={c.key === 'clear' ? CARD_ICON.clear : CARD_ICON.cont} alt={c.key === 'clear' ? 'fresh' : 'keep going'} width={14} height={14} />
                 <Text weight="semibold">{c.head}</Text>
-                {c.isRec ? <Text size="caption" color="claude">{'  recommended'}</Text> : null}
-              </Text>
+                {c.isRec ? <Text size="caption" color="claude">recommended</Text> : null}
+              </Box>
               <Text size="footnote" dimColor>{c.how}</Text>
               <Button key={k(c.key === 'clear' ? 'clear' : 'continue')} variant={c.isRec ? 'primary' : 'secondary'} label={c.key === 'clear' ? labels.clear : labels.cont} onPress={press(c.key)}>
                 {c.button} <Text mono>{c.cmd}</Text>

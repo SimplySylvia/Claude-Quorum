@@ -241,3 +241,38 @@ export function meterSvg(count: number, gate: number | null): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="12" viewBox="0 0 ${w} 12"><rect x="0" y="3" width="${w}" height="6" rx="3" fill="#8a8a8a" fill-opacity="0.35"/>` +
     `<rect x="0" y="3" width="${fill}" height="6" rx="3" fill="#e0a030"/>${tick}</svg>`
 }
+
+// Lucide icons (lucide-static 1.88.0, ISC), the same vendored set the plan page uses
+// (skills/plan/templates/vendor/lucide/): each icon's inner elements, drawn in a 24-unit box.
+export const ICONS = {
+  message_square: '<path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/>',
+  target: '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>',
+  scale: '<path d="M12 3v18"/><path d="m19 8 3 8a5 5 0 0 1-6 0zV7"/><path d="M3 7h1a17 17 0 0 0 8-2 17 17 0 0 0 8 2h1"/><path d="m5 8 3 8a5 5 0 0 1-6 0zV7"/><path d="M7 21h10"/>',
+  folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
+  sparkle: '<path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"/>',
+  history: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>',
+} as const
+
+export type IconName = keyof typeof ICONS
+const AMBER = '#e0a030'
+const GREY = '#9a9a9a'
+
+// One icon as its own SVG, stroked in `color`, `size` CSS pixels square.
+export const iconSvg = (name: IconName, color: string, size = 14) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`
+
+// The meter's legend, as the plan page's: each mark of the bar with its icon in the mark's colour and what it means.
+export type LegendItem = { key: string; icon: IconName; color: string; text: string }
+export function meterLegend(count: number, gate: number | null): LegendItem[] {
+  const items: LegendItem[] = [{ key: 'count', icon: 'message_square', color: AMBER, text: `${count} requests in this context` }]
+  if (gate !== null) items.push({ key: 'gate', icon: 'target', color: GREY, text: `gate ${gate}: offers start here` })
+  items.push({ key: 'scale', icon: 'scale', color: GREY, text: `bar runs to ${Math.max(100, count)}` })
+  return items
+}
+
+// The other icons the card draws: the Saved label's, and each choice's, in the colour its words take.
+export const CARD_ICON = {
+  saved: iconSvg('folder', GREY),
+  clear: iconSvg('sparkle', ACCENT),
+  cont: iconSvg('history', GREY),
+} as const

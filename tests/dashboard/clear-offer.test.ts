@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { APP_BAR_CELLS, METER_WIDTH, OFFER_TEXT, appOffer, meterSvg, offerRows, parseClearOffer, type OfferForm, type OfferRow } from '../../hooks/dashboard/clear-offer'
+import { APP_BAR_CELLS, METER_WIDTH, OFFER_TEXT, appOffer, meterLegend, meterSvg, offerRows, parseClearOffer, type OfferForm, type OfferRow } from '../../hooks/dashboard/clear-offer'
 import { CLEAR_OFFER_LINES } from './fixtures/clear-offer'
 
 const offer = (count: string, slug: string, resume2: string, resume3 = resume2) =>
@@ -155,4 +155,15 @@ test("clear offer card: the app's meter fills the count and ticks the gate", () 
   expect(rects(meterSvg(24, 2))).toEqual([[0, METER_WIDTH], [0, 48], [4, 2]])
   // Over 100 the scale grows with the count, so the fill is full; no gate, no tick.
   expect(rects(meterSvg(150, null))).toEqual([[0, METER_WIDTH], [0, METER_WIDTH]])
+})
+
+test("clear offer card: the meter's legend names each mark", () => {
+  expect(meterLegend(20, 2).map(l => [l.key, l.icon, l.text])).toEqual([
+    ['count', 'message_square', '20 requests in this context'],
+    ['gate', 'target', 'gate 2: offers start here'],
+    ['scale', 'scale', 'bar runs to 100'],
+  ])
+  // The count's icon takes the fill's amber, the gate's the tick's grey; no gate, no gate item; the scale grows.
+  expect(meterLegend(20, 2).map(l => l.color)).toEqual(['#e0a030', '#9a9a9a', '#9a9a9a'])
+  expect(meterLegend(140, null).map(l => [l.key, l.text])).toEqual([['count', '140 requests in this context'], ['scale', 'bar runs to 140']])
 })
