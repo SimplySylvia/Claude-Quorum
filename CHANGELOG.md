@@ -4,6 +4,219 @@ All notable changes to this plugin. Versions match `version` in `.claude-plugin/
 installed copy, run `claude plugin marketplace update quorum`, then `claude plugin update quorum@quorum`, and restart
 Claude Code.
 
+## 0.21.0 (2026-12-18)
+
+A run now keeps its task across a `/clear` and offers one at stage boundaries, a stopped run ends with a resume
+card, and the dashboard has four tabs with a stage rail that shows where a task really is. No action needed.
+
+### Added
+
+- **The badge names what Quorum is doing.** Words such as `building 2/4`, `approve the plan` and `ready to
+  build`, with a short form under 110 columns. The raw status is on the Task card.
+- **A secret mask.** Tool words, command arguments and agent text are masked before the dashboard stores or draws
+  them.
+- **The record of the typed command.** The dashboard also reads `prompt.submit`, so it follows a command where
+  Claude Code skips `skill.prompt`.
+- **Your move above a question.** `◆ your move · <ask>` above the dialog, and an amber Now card.
+- **`hooks/prompt-adopt.sh`, which picks the task back up after a clear.** At the first prompt after a `/clear` (the
+  second in the desktop app), it moves the cleared session's task pointer, run marker and map marker to the new
+  session and says what carried over, for example
+  `Cleared 42 requests · my-task carried over at IN_REVIEW · next /quorum:review-loop`. It also writes the cleared
+  session's usage row.
+- **`quorum-active-task --adopt [--by <command>]`.** The same pickup at the first Quorum command, for when the hook
+  hasn't made it. The stages and `/quorum:run` call it, `quorum-run enter` and `quorum-map enter` make it too, and
+  its line ends `· found by <command>`.
+- **The run marker saves the run's settings.** `quorum-run enter` saves the run's flags, and the new
+  `quorum-run slug`, `quorum-run stage` and `quorum-run saved` save and print the task and the stage count. After a
+  clear, `/quorum:run` with no flags goes on with the same task, flags and count.
+- **A `simplified` key in `state.md`.** `/quorum:simplify-diff` records the commit it ran on, and `/quorum:run`
+  skips the pass while the branch tip is unchanged.
+- **The /clear offer as a card.** The dashboard draws the three offer lines as a card in the band, with the context
+  bar, the gate and the saved files. **Clear now** and **Continue as is** fill the prompt with `/clear` or the resume
+  command, and in the terminal the `c` and `k` keys do the same over an empty prompt. Nothing is sent. See
+  [The /clear offer card](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.21.0/guides/dashboard-reference.md#the-clear-offer-card).
+- **A `/clear` offer at three boundaries.** After the research approach is saved, between review rounds, and before
+  the PR draft, a stage may end its turn with three plain lines: the context's request count, the `/clear` then resume
+  command, and the resume command alone. It offers only once the context holds `clear_gate` requests (default 30, `0`
+  turns it off), and never with `--yes`. The run's settings carry over the `/clear` and the resume command typed alone.
+  The shared text is `skills/pipeline-laws/clear-offer.md`.
+- **`quorum-run offered <session>`.** It marks the run marker `offered` and lowers `stages` by one, so the resume
+  command's stage counts again. A flagless `quorum-run enter` treats `offered` like `adopted`, and drops it.
+- **An `end_choice` key in `state.md`.** It takes only `pr`. `/quorum:run` saves it when it offers a `/clear` before
+  the PR draft, and the next end gate clears it and goes to `pr-draft` without asking.
+- **A divider in the desktop app after a clear that keeps the task.** It reads
+  `Cleared <N> requests · <slug> carried over at <stage> · next <command>`. The adoption now writes
+  `.tasks/.cleared-sessions/<id>`, which the divider reads. The terminal keeps the hook's line.
+- **`hooks/pre-compact.sh`, a PreCompact hook that tells the compactor what to keep.** On a typed or automatic
+  compaction it asks the summary to keep the task, its status and next step, where its state lives,
+  the run's settings, the map's claimed tickets, and, word for word, any question awaiting an answer. It never blocks, and it says
+  nothing outside a Quorum session.
+- **A count of the requests in a session's context.** `quorum-session requests [--check] [--gate N] [SESSION_ID |
+  FILE]` prints how many API requests the session's context holds since its last compaction. `--check` exits 0 at or
+  over the gate and 3 under it.
+- **A `clear_gate` setting.** The number of requests a session's context must hold before a stage offers a `/clear`,
+  default 30. 0 turns the offers off.
+- **An Agents tab.** One live row per Quorum agent this session started: its role and lens, the stage and round it
+  works for (`plan r2`, `code r1`), model, time, tokens and
+  calls, the current call with the two before it (a Bash command without its leading `cd <folder> &&`), and once it ended, the first line of its saved report. A running
+  agent with no step for 90 s reads `quiet 95s since Bash` in amber.
+- **An agent's log.** Press a row to unfold its last 20 calls and its latest answer. Every call's argument and every
+  answer are masked before the dashboard keeps them, and the log is never written to a file.
+- **A Files tab.** The task's file tree has a tab of its own.
+- **Each tab names its keys.** A dim line in each tab says Shift+Tab reaches the tab row, Enter shows a tab, and
+  ctrl+x x closes the tab you're in (on Quorum, the whole dashboard).
+- **A show filter in the Files tab.** A line under the key reads `show all  findings  changed  unplanned  not yet`;
+  press `a`, `f`, `h`, `u` or `n` to show every file, files with findings, changed files, unplanned files, or files
+  not changed yet. In Review, with a finding not dropped, the tree starts on `findings`. A pressed filter holds until
+  the stage changes, and a filter that shows no file says so, with `press a to show all`.
+- **Folder rollups.** A folder row sums its files' lines and open findings, such as `(+12 −3 · 1 open)`.
+- **A file's diff on press.** In the terminal, press a changed file to see git's diff under its findings: whole hunks
+  to 20 lines, then **Show all** to 400. One diff is open at a time, and each line is cut at 120 characters. It
+  reads `loading diff…` while git runs, says why when it can't draw (a failure, a 10 s timeout, a path outside the
+  repo or ignored), and runs again at a turn's end when the file or HEAD moved, or reads
+  `changed since this diff · press to refresh`. The tree scrolls under the tab's keys line, and a row under it counts
+  the rows a long diff pushes below the view.
+- **See which learned rule decided a finding.** Each review round and the end gate list the learned rules the
+  reviews cited, with kept or dropped and the finding; `quorum-learned-rule cited <slug>` prints the same rows. At the
+  end gate, "Wrong here" removes the rule or points you to `/quorum:codify-lesson` to rewrite it. It never restores a
+  finding.
+- **The overlap report as one card.** Plan approval, the end of the build and the PR draft now show the overlap
+  report as one card (`quorum-overlap ... --card`): the other task, the shared files and which of them would
+  conflict. With no shared file, one line says so.
+- **The plan page works on a phone.** Below 60rem wide, a bottom tab bar splits it into five pages (Approve, Plan,
+  Steps, Review, Files), and Back returns to the page before. Step cards pin their header and fold their code, files
+  take two lines, the matrix becomes cards, the charts become coloured lists, and targets are at least 44 px.
+- **The plan page opens itself, and is sent over Remote Control.** When a plan is ready for your approval, the plan
+  stage opens the page once in your default browser (set `open_plan_page` to `false` to stop it; it never opens over
+  SSH, in CI or with no display), and sends it over Remote Control as a file you can open on your phone.
+- **`quorum-render-plan --open`** opens the page after it renders it.
+- **A stopped run ends with a resume card.** A run that stops on a task before the task is done ends with a short
+  card: the task's status, why it stopped, the command that resumes it, its branch and worktree, what is owed, and
+  the last proof. A merge, a drafted PR, a stop before the task exists, a `/quorum:run <slug>` that can't continue
+  the task, and a Stop-hook escalation at the run's turn end print no card.
+- **`/quorum:run <slug>` continues a task.** Name the task's slug to pick it up from a new session, in the main
+  working tree or the task's worktree.
+- **Steer a run with a note.** A message you type while `/quorum:run` works is saved to `.tasks/<slug>/notes.md`,
+  and the run replies `Saved for <stage> (<agent>)`. Every agent started after it reads the note, except the blind
+  user. The spec wins over a note. A note that would change a requirement or a check asks `Keep as a note` or
+  `Change the spec`, and `--yes` never answers it. `Change the spec` halts the task for
+  `/quorum:spec-and-eval --redesign <slug>`, which moves the notes aside as `notes.halted-<n>.md`. Only the run's
+  main session may write the file.
+- **`quorum-session leftovers [--remove <id>]`.** It lists the pointers, run markers and map markers that other
+  sessions left behind, with a hint whether a session file or a transcript still names each id, and adopts the
+  calling session's own pre-clear files first. `--remove <id>` removes one id's files. It exits 1 when it found
+  none, and 3 when a file is still there after the attempt, named on stderr; the others are still removed.
+- **`quorum-run asked`.** It records that the leftovers question was asked, so a no holds for the rest of the run,
+  also over a clear.
+- **A SessionStart note for a reopened session's own markers.** On `resume` and `startup`, `hooks/session-laws.sh`
+  names the session's run or map marker and the command that ends it.
+- **A limit on the Stop hook's blocks.** The plugin option `stop_block_limit` sets how many times the Stop hook
+  blocks before the task escalates (default 3, 1 to 10).
+- **A `SPECCING` status while the spec is being written.** `/quorum:spec-and-eval` starts every task at `SPECCING`
+  and sets the stage's end status last, so a spec cut off part way is no longer mistaken for a finished one.
+  `/quorum:plan` refuses a `SPECCING` task, the Stop hook doesn't check it, and the dashboard places it on Spec with
+  no **▶ Next**.
+- **Resume a cut-off spec.** `/quorum:spec-and-eval <slug>` goes on with a `SPECCING` task from its saved answers
+  in `request.md`, asking nothing already saved. `/quorum:run` resumes a `SPECCING` task the same way, and
+  `--until spec` stops at the end of it.
+
+### Changed
+
+- **Next fills only allowed commands.** It shows on ready, sign-off, halted and merged moments. A stopped run's
+  Next no longer adds `--yes`.
+- **A clear keeps the task.** On a clear, `hooks/session-end.sh` no longer removes the session's task pointer, run
+  marker and map marker, and writes no usage row, so the task, the run guard and the map guard go on in the new
+  session. Other session ends clean up as before, and a resume still needs `quorum-active-task --set`.
+- **The session start after a compaction repeats the task.** `hooks/session-laws.sh` adds a
+  `Context compacted · <task> at <status> · next <command>` line after a compaction.
+- **The dashboard opens as four tabs.** `Quorum │ Plan │ Agents │ Files`, in that order, at a session's start and at
+  each `/quorum:*` command. Plan is there only while the task is PLANNING or BUILDING. A tab you close by hand stays
+  closed until `/quorum-dashboard`, the **Dashboard** button, its line in the Quorum tab or a new session reopens it. Closing the Quorum tab
+  closes the others, but Plan stays while the plan question is open.
+- **The file tree moved to the Files tab.** The Quorum tab shows an Agents line and a Files line under the Now card
+  instead. A closed tab's line says `closed, press to reopen`; press its tab name to reopen it.
+- **The builder's report** quotes `quorum-checks`' check lines in its proof, writes `Not verified` on its own line,
+  and breaks the logic on purpose when the only failure it saw before the code existed was a missing name.
+- **Retro** sends its list and its question in one message where AskUserQuestion isn't offered.
+- **A dropped `--fast`** (the tier came out MEDIUM or HIGH) is a line in the reply; the run goes on.
+- **Eval cases** brought up to date: the model groups the scaffolds remember (`spec-remembers-models`,
+  `map-handoff-review`, `build-in-slices`, `spec-asks-once`), no AskUserQuestion graders (eval runs don't offer it),
+  `run-worktree-fallback` expects no worktree, and `spec-asks-once`'s proposal is judged by three focused graders.
+- **A folder row in the Files tab shows its rollup instead of `N files`.** A folder with nothing to roll up keeps
+  `N files`.
+- **Clean folders start folded only under `show all`.** Any other filter draws every shown file's folders open.
+- **A review that kept nothing reads `no open findings`,** not `no findings`, on the Task card, the Files row and the
+  map, since the `findings` filter still lists files whose findings are fixed.
+- **The plan page uses the full window width.** Prose stays at most about 90 characters wide.
+- **Ready to approve.** The Decide callout is now a Ready to approve callout at the top of the page: the open Decide
+  lines, the findings left and the checks files with the steps that unlock them, or `Nothing open`.
+- **The plan page reads without scripts.** With scripts off, it shows plan.md as text.
+- **`/quorum:run` and `/quorum:map` ask about leftovers.** They list another session's files and remove them only
+  on a yes; `--yes` only shows them.
+- **`quorum-active-task --set`'s warning names the removal command**, `quorum-session leftovers --remove <id>`.
+- **The Stop hook retries a timeout once.** A timed-out check run gets one more run with up to twice the time, as
+  far as the hook's own limit in `hooks.json` leaves room. Timeouts count in `stop_timeouts`, apart from failures
+  in `stop_blocks`, and a run killed by a signal counts as a timeout. A pass resets both.
+- **An escalation names its cause.** `state.md` records `escalated_cause` (`failed`, `timeout` or `killed`), the
+  hook's log line names it, and the resume card and the dashboard's toast, Run card, announcement and next step
+  say it. The dashboard's Checks section shows the Stop hook's timeouts beside its blocks.
+- **A redesign moves the old proofs aside.** `/quorum:spec-and-eval --redesign` moves `proof-build.md`,
+  `proof-final.md`, `simplify.md`, `plan.md` and `spec-review/` aside with the same `<n>` as `state.halted-<n>.md`,
+  and starts the new design at `SPECCING`.
+- **The stage rail shows where a task really is.** A stage counts finished only once its last write is there, and
+  the current stage is marked `●` (working), `◎` (next: the stage **▶ Next** starts), `◆` (your move) or `✗`
+  (stuck, or checks failing), with labels such as `Build · simplify next` and `Review · early blind`. The band, the
+  Task card, the Now card and a map's task rows draw the same rail.
+- **A failing proof reads `checks failing`.** The stage reads `<stage> · checks failing`, with no **▶ Next**, and
+  the Now card says to fix the failing checks, then rerun the stage.
+- **A retried build is proved again.** After the builder fixes a failing build proof, `/quorum:build` starts
+  the prover again and checks the new `proof-build.md`.
+- **An empty or blank `pr.md` no longer counts as drafted,** on the dashboard or in `/quorum:run`. A run at `READY`
+  with an empty or blank `pr.md` drafts the PR.
+
+### Fixed
+
+- **`/quorum:run` sends its opening line every time.** Before the first stage, as a message of its own, it says the
+  stages ahead, where it stops to ask, what `--until` stops, that it may offer a `/clear`, and the settings it carried
+  over after a clear. Hands-on runs had skipped it.
+- **The desktop app's `/clear` offer is a card.** It has a header, a context bar with the gate marked and a legend
+  for each mark, the saved files, and the two choices side by side with native buttons, the recommended one primary. Before, the app drew the
+  terminal's text rows. The buttons still only fill the chat input.
+- **No divider note in the terminal.** With no app attached, the dashboard says nothing after a clear: the hook's own
+  line is the terminal's record. Its notes in the app no longer double the `quorum:` prefix.
+- **A running reviewer counts before it replies.** A reviewer that runs only on some tasks, such as the tests
+  reviewer, is in the Now card's list and its `reviewers 0/5` count while it runs, not only once its reply exists.
+- **An agent that goes on after its turn ended reads as running.** After `save-report.sh` blocks an agent's stop,
+  the Agents line, the Agents tab and the voter's row show it running, not done or waiting.
+- **`/quorum-dashboard` reopens missing tabs.** It opens the tabs that are missing, or closes every tab when all are
+  up. The **Dashboard** button opens the missing tabs too, and never closes one.
+- **`/quorum:build`, `/quorum:plan` and `/quorum:pr-draft` with a slug** now make it this session's task first
+  (`quorum-active-task --set <slug>`). Before, a session with an id found no task in its helpers and stopped.
+- **Builds in a sandbox that keeps `.git/worktrees` read-only.** The build checks for `EnterWorktree` before making
+  a worktree and makes none without it, and `quorum-branch start --worktree` exits 4 (build in this working tree)
+  when git can't make the worktree, deleting the branch git made for it. The prover's fail-before-fix checks fall
+  back to a temporary clone there.
+- **`quorum-simplify start` in Claude Code's Linux sandbox**, which binds `/dev/null` over a missing
+  `.claude/settings.json`: a character device now counts as no file, not as a file it can't copy.
+- **`quorum-report-check` corrects a `Summary:` line that undercounts** the findings in the file, with a note on
+  stderr, instead of failing the report. One that counts more of any tag still fails.
+- **Report files are cleared with each path written out**, since Claude Code asks before an `rm` with a wildcard or
+  a variable in its path, and a run with no one to answer stops there.
+- **A file many steps name keeps a readable name in the plan page's Files panel.** Its name keeps at least 12
+  characters of width, and when its step chips don't fit beside it, they move to a line of their own below it and
+  wrap inside the row, in the wide layout and on a phone.
+- **A session opened on a folder above the repo finds its task.** Claude Code sets `CLAUDE_PROJECT_DIR` to the folder
+  a session is opened on. When that folder is in no git repository and holds the repo, and the session has made a
+  task its own in the repo (`.tasks/.active-sessions/<id>`), hooks now find that task, guard its check files, run
+  its checks at Stop, and let agents write their reports. A repo there that the session hasn't made a task its own
+  in stays outside the hooks, so its scripts never run. Such a session may have left a stray `.tasks/` folder in the
+  folder above the repo: it can be deleted. The dashboard still shows no task in such a session; open the session on
+  the repo to see the task there.
+- **A timed-out check run's whole process tree ends.** Each run starts in its own process group, which gets TERM,
+  then KILL, also on Git Bash, which has no `pkill`. A TERM, HUP or INT to the hook ends the run's group too.
+- **`verify_timeout_s` reads as a whole number in range.** A value above 1700 reads as 1700, `0` as 300, and
+  `600.0` as 600. `08` reads as 8, with no shell error.
+
 ## 0.20.0 (2026-12-16)
 
 Builds and review fixes now run only the tests your changes reach, the builder gets a model of its own, and every
