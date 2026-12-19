@@ -5122,7 +5122,13 @@ live() { node --input-type=module -e "$CDP_JS" "$CHROME" "$BATS_TEST_TMPDIR/cdp-
 # probe JS: CDP_JS's probe mode on $PAGE, printing as JSON what the function body JS returns. Each call gets a new
 # profile, so a killed Chrome's DevToolsActivePort is never read again. PROBE_SIZE, when set (such as 2560,1440), is
 # the window size in place of 1440×1100.
-probe() { node --input-type=module -e "$CDP_JS" "$CHROME" "$(mktemp -d "$BATS_TEST_TMPDIR/cdp-probe.XXXXXX")" "file://$PAGE" probe "$1" 3>&-; }
+# A failed probe says why on stderr too, since its stdout is usually sent to a file.
+probe() {
+  local o rc=0
+  o=$(node --input-type=module -e "$CDP_JS" "$CHROME" "$(mktemp -d "$BATS_TEST_TMPDIR/cdp-probe.XXXXXX")" "file://$PAGE" probe "$1" 3>&-) || rc=$?
+  printf '%s\n' "$o"
+  [ "$rc" -eq 0 ] || { printf 'probe failed (exit %s): %s\n' "$rc" "$o" >&2; return "$rc"; }
+}
 
 # phone_probe JS: as probe, in CDP_JS's phone mode: 390x844 (or PHONE_SIZE, such as 320,844), mobile, and JS may await.
 phone_probe() { node --input-type=module -e "$CDP_JS" "$CHROME" "$(mktemp -d "$BATS_TEST_TMPDIR/cdp-probe.XXXXXX")" "file://$PAGE" phone "$1" 3>&-; }
