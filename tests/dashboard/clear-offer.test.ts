@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { OFFER_TEXT, offerRows, parseClearOffer, type OfferForm, type OfferRow } from '../../hooks/dashboard/clear-offer'
+import { APP_BAR_CELLS, METER_WIDTH, OFFER_TEXT, appOffer, meterLegend, meterSvg, offerRows, parseClearOffer, type OfferForm, type OfferRow } from '../../hooks/dashboard/clear-offer'
 import { CLEAR_OFFER_LINES } from './fixtures/clear-offer'
 
 const offer = (count: string, slug: string, resume2: string, resume3 = resume2) =>
@@ -125,4 +125,45 @@ test('clear offer card: rows by site, gate and state', () => {
 
   const warned = offerRows(v, 'app', 80, { ...live, isWarned: true })
   expect(warned.foot.map(textOf).join(' ')).toContain(OFFER_TEXT.warn)
+})
+
+test("clear offer card: the app's card, after the mockup's card", () => {
+  const v = { count: 24, slug: 'max-command', resume: '/quorum:run', gate: 2, saved: ['state.md', 'research.md'] }
+  const a = appOffer(v, { isLive: true, isWarned: false })
+  expect([a.eyebrow, a.title, a.count, a.gate, a.saved]).toEqual(['max-command', OFFER_TEXT.title, 24, 2, ['state.md', 'research.md']])
+  // The bar is the same scale as the terminal's, with the gate's cell marked.
+  expect(a.bar.cells).toBe(APP_BAR_CELLS)
+  expect(a.bar.mark).toBe(0)
+  expect(a.bar.filled).toBe(Math.round((24 / 100) * APP_BAR_CELLS))
+  // Two choices side by side, the fresh context first and recommended, each naming its command.
+  expect(a.choices.map(c => [c.key, c.head, c.isRec, c.button, c.cmd])).toEqual([
+    ['clear', 'Fresh context', true, 'Clear now', '/clear'],
+    ['cont', 'Keep going', false, 'Continue as is', '/quorum:run'],
+  ])
+  expect(a.choices[0]?.how).toContain('/clear, then /quorum:run')
+  expect(a.hint).toBe(OFFER_TEXT.appClick)
+  expect(a.warn).toBe(null)
+  // An old card keeps what the offer was and draws no choices; a warned one says so.
+  expect(appOffer(v, { isLive: false, isWarned: false }).choices).toEqual([])
+  expect(appOffer(v, { isLive: true, isWarned: true }).warn).toBe(OFFER_TEXT.warn)
+  expect(appOffer({ ...v, gate: null }, { isLive: true, isWarned: false }).bar.mark).toBe(null)
+})
+
+test("clear offer card: the app's meter fills the count and ticks the gate", () => {
+  const rects = (svg: string) => [...svg.matchAll(/<rect x="(\d+)" y="(\d+)" width="(\d+)"/g)].map(m => [Number(m[1]), Number(m[3])])
+  // Track, fill (24 of 100 requests), and the gate's tick at 2 of 100.
+  expect(rects(meterSvg(24, 2))).toEqual([[0, METER_WIDTH], [0, 48], [4, 2]])
+  // Over 100 the scale grows with the count, so the fill is full; no gate, no tick.
+  expect(rects(meterSvg(150, null))).toEqual([[0, METER_WIDTH], [0, METER_WIDTH]])
+})
+
+test("clear offer card: the meter's legend names each mark", () => {
+  expect(meterLegend(20, 2).map(l => [l.key, l.icon, l.text])).toEqual([
+    ['count', 'message_square', '20 requests in this context'],
+    ['gate', 'target', 'gate 2: offers start here'],
+    ['scale', 'scale', 'bar runs to 100'],
+  ])
+  // The count's icon takes the fill's amber, the gate's the tick's grey; no gate, no gate item; the scale grows.
+  expect(meterLegend(20, 2).map(l => l.color)).toEqual(['#e0a030', '#9a9a9a', '#9a9a9a'])
+  expect(meterLegend(140, null).map(l => [l.key, l.text])).toEqual([['count', '140 requests in this context'], ['scale', 'bar runs to 140']])
 })

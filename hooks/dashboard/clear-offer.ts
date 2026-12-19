@@ -178,3 +178,101 @@ export function offerRows(
   if (o.isWarned) for (const [i, line] of wrap(OFFER_TEXT.warn, columns, columns).entries()) foot.push(row(`warn-${i}`, part(line, { color: 'warning' })))
   return { head, clear, cont, foot }
 }
+
+// ---- The app's card
+
+// What the app's card shows, after prototypes/05-clear-offer.html's "As a card": a header, the context bar against
+// the gate, the saved files, and the two choices side by side, each with its words and its button. The terminal's
+// forms keep offerRows; the app draws this with its own Boxes and native Buttons (decision 06: the app card's look
+// is this task's own).
+export type AppChoice = { key: 'clear' | 'cont'; head: string; isRec: boolean; how: string; button: string; cmd: string }
+export type AppOffer = {
+  eyebrow: string
+  title: string
+  count: number
+  gate: number | null
+  bar: { cells: number; filled: number; mark: number | null }
+  saved: readonly string[]
+  folder: string
+  choices: AppChoice[]
+  hint: string
+  warn: string | null
+}
+
+export const APP_BAR_CELLS = 24
+
+export function appOffer(v: OfferView, o: { isLive: boolean; isWarned: boolean }): AppOffer {
+  const { filled, mark } = contextBar(v.count, v.gate, APP_BAR_CELLS)
+  const choices: AppChoice[] = o.isLive
+    ? [
+        { key: 'clear', head: 'Fresh context', isRec: true, how: `/clear, then ${v.resume}. The run picks up where it stopped.`, button: 'Clear now', cmd: '/clear' },
+        { key: 'cont', head: 'Keep going', isRec: false, how: `${v.resume} in this session. The next boundary offers again.`, button: 'Continue as is', cmd: v.resume },
+      ]
+    : []
+  return {
+    eyebrow: v.slug,
+    title: OFFER_TEXT.title,
+    count: v.count,
+    gate: v.gate,
+    bar: { cells: APP_BAR_CELLS, filled, mark },
+    saved: v.saved,
+    folder: `.tasks/${v.slug}/`,
+    choices,
+    hint: o.isLive ? hintOf('app', false) : '',
+    warn: o.isWarned ? OFFER_TEXT.warn : null,
+  }
+}
+
+// The app card's two drawings, as SVG so they keep the mockup's look on any app theme: the badge (an eraser in a
+// tinted rounded square) and the context meter (a thin rounded track, the requests filled in amber over a scale of
+// max(100, count), and a grey tick, taller than the track, at the gate).
+const ACCENT = '#d97757'
+const ERASER = '<path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/>'
+export const BADGE_SVG =
+  `<svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 26 26"><rect width="26" height="26" rx="8" fill="${ACCENT}" fill-opacity="0.18"/>` +
+  `<g transform="translate(5.5 5.5) scale(0.625)" fill="none" stroke="${ACCENT}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${ERASER}</g></svg>`
+
+export const METER_WIDTH = 200
+export function meterSvg(count: number, gate: number | null): string {
+  const full = Math.max(100, count)
+  const w = METER_WIDTH
+  const fill = Math.max(count > 0 ? 3 : 0, Math.round((Math.min(count, full) / full) * w))
+  const tick = gate === null ? '' : `<rect x="${Math.min(w - 2, Math.round((gate / full) * w))}" y="0" width="2" height="12" rx="1" fill="#9a9a9a"/>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="12" viewBox="0 0 ${w} 12"><rect x="0" y="3" width="${w}" height="6" rx="3" fill="#8a8a8a" fill-opacity="0.35"/>` +
+    `<rect x="0" y="3" width="${fill}" height="6" rx="3" fill="#e0a030"/>${tick}</svg>`
+}
+
+// Lucide icons (lucide-static 1.88.0, ISC), the same vendored set the plan page uses
+// (skills/plan/templates/vendor/lucide/): each icon's inner elements, drawn in a 24-unit box.
+export const ICONS = {
+  message_square: '<path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/>',
+  target: '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>',
+  scale: '<path d="M12 3v18"/><path d="m19 8 3 8a5 5 0 0 1-6 0zV7"/><path d="M3 7h1a17 17 0 0 0 8-2 17 17 0 0 0 8 2h1"/><path d="m5 8 3 8a5 5 0 0 1-6 0zV7"/><path d="M7 21h10"/>',
+  folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
+  sparkle: '<path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z"/>',
+  history: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>',
+} as const
+
+export type IconName = keyof typeof ICONS
+const AMBER = '#e0a030'
+const GREY = '#9a9a9a'
+
+// One icon as its own SVG, stroked in `color`, `size` CSS pixels square.
+export const iconSvg = (name: IconName, color: string, size = 14) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`
+
+// The meter's legend, as the plan page's: each mark of the bar with its icon in the mark's colour and what it means.
+export type LegendItem = { key: string; icon: IconName; color: string; text: string }
+export function meterLegend(count: number, gate: number | null): LegendItem[] {
+  const items: LegendItem[] = [{ key: 'count', icon: 'message_square', color: AMBER, text: `${count} requests in this context` }]
+  if (gate !== null) items.push({ key: 'gate', icon: 'target', color: GREY, text: `gate ${gate}: offers start here` })
+  items.push({ key: 'scale', icon: 'scale', color: GREY, text: `bar runs to ${Math.max(100, count)}` })
+  return items
+}
+
+// The other icons the card draws: the Saved label's, and each choice's, in the colour its words take.
+export const CARD_ICON = {
+  saved: iconSvg('folder', GREY),
+  clear: iconSvg('sparkle', ACCENT),
+  cont: iconSvg('history', GREY),
+} as const
