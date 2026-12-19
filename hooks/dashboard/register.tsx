@@ -2051,7 +2051,10 @@ function offerCard($: EngineInterface, e: RenderOf<'AbovePrompt' | 'Placed'>, ca
 // native Button (the recommended one primary). Its Boxes are keyed as the terminal card's rows are
 // (`clear-offer:<id>:<row>`), and its Buttons as theirs, so one press path serves both.
 function appOfferCard($: EngineInterface, e: RenderOf<'AbovePrompt' | 'Placed'>, card: OfferCard) {
-  const { Box, Button, Svg, Text } = $.ui.resolve(e)
+  const els = $.ui.resolve(e)
+  const { Box, Button, Text } = els
+  // The app's element table has Svg; a table without it (the terminal's, which never draws this card) draws no icon.
+  const Svg = 'Svg' in els ? els.Svg : () => null
   const v = appOffer(card, { isLive: card.id === liveOffer, isWarned: warnedOffer === card.id })
   const labels = choiceLabels(card.resume)
   const k = (row: string) => `clear-offer:${card.id}:${row}`
