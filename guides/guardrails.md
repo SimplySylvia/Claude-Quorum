@@ -16,23 +16,27 @@
   `protected_paths` option or `.claude/quorum.json`.
 - **A run goes through its stages.** In a `/quorum:run` session, a hook blocks the main session from editing outside
   `.tasks/`, or committing, until the build starts. A fix found while writing the spec goes into the spec, and the
-  builder makes it. Quorum's agents aren't affected. The guard ends with the run or the session.
+  builder makes it. Quorum's agents aren't affected. The guard ends with the run or the session, but a clear keeps
+  the run's marker, and the guard goes on in the new session once it takes the marker over: from the first prompt in
+  the terminal, and from the second prompt or the first Quorum command in the desktop app.
 
   **After an escalation.** A run that stops on an escalation marks its marker (`quorum-run escalated <session id>`).
-  The guard ignores a marked session, so you can fix the checks by hand there, whichever task is active. Running
+  The guard ignores a marked session, so you can fix the cause by hand there, whichever task is active. Running
   `/quorum:run` again starts the guard again.
 
-  One case can't be marked: the Stop hook escalates the task (the checks failed three times in a row) as the run's
-  own turn ends, and the run has no turn left. Then the guard holds as for any run. You can still fix the escalated
-  task by hand while it's active and its build has started. The guard blocks you while no task is active, or while
-  the active task hasn't started its build (the escalated task, if it escalated before the build, or another one).
-  Two things end that:
+  One case can't be marked: the Stop hook escalates the task (the checks failed or timed out `stop_block_limit`
+  times in a row) as the run's own turn ends, and the run has no turn left. Then the guard holds as for any run.
+  You can still fix the escalated task by hand while it's active and its build has started. The guard blocks you
+  while no task is active, or while the active task hasn't started its build (the escalated task, if it escalated
+  before the build, or another one). Two things end that:
 
   - `quorum-run leave <session id>` ends it in every case. It also takes the stopped run off the band and the Run
     card ([During a /quorum:run](dashboard.md#during-a-quorumrun)).
   - `/quorum:run` again ends it only when that run continues the escalated task. It does when that task is active
     and you give no request (or answer that you want to continue it), or when no task is active, you give no
-    request, and you pick it. With another task active, the guard holds for that run as for any other.
+    request, and you pick it. It also does when you name the escalated task by its slug (`/quorum:run <slug>`)
+    and no other task's branch or worktree holds this working tree. With another task active, a run that doesn't
+    name the escalated task by its slug is guarded as any other.
 - **Quorum merges only when you choose it at the run's end gate.** The merge goes into the local default branch,
   after `quorum-branch merge`'s checks (see [the local merge](reference.md#local-merge)), and `--yes` never picks it.
   Quorum never rebases, resolves a conflict, undoes a merge, or pushes. When the default branch has moved since the
@@ -41,7 +45,9 @@
   `/quorum:pr-draft` again. See [the base check at the PR draft](reference.md#base-check).
 - **Ticket text is quoted data.** No agent follows it as instructions, runs its commands, or opens its links.
 - **Maps don't build.** In a `/quorum:map` session, a hook blocks repo edits outside `.tasks/`, Bash commands that
-  write into the repo, commits, pushes, and starting a task's branch. It ends with the session. The map's Notes
+  write into the repo, commits, pushes, and starting a task's branch. It ends with the session, but a clear keeps
+  the map's marker, and the guard goes on in the new session once it takes the marker over: from the first prompt in
+  the terminal, and from the second prompt or the first Quorum command in the desktop app. The map's Notes
   can't lift it, because the agent writes them.
 - **Secrets stay out.** In every session, a hook blocks reading `.env` and other credential files. It blocks a
   commit whose new lines look like a key or token, and a web query or URL that holds one. It names the file, line,
@@ -53,10 +59,12 @@
 ### What a task must prove
 
 - **Proof before done.** The Stop hook blocks finishing a task until the repo's fast checks pass, at the changed
-  scope: only the tests the task's changes reach, when the check script has an affected-tests command. After 3
-  failures in a row it lets you go and marks the task `ESCALATED`. `READY` and `AWAITING-HUMAN` need the prover's
-  `proof-final.md`, run at the current commit, with no failed check. A `--bug` task also needs the reproduction
-  passing, and failing without the fix (`Bug: VERIFIED`).
+  scope: only the tests the task's changes reach, when the check script has an affected-tests command. A check run
+  that times out is retried once with up to twice the time. A timeout, or a run the system ends (status 137 or 143),
+  counts in `stop_timeouts`, apart from failures in `stop_blocks`. When either reaches `stop_block_limit` (default
+  3), the hook lets you go and marks the task `ESCALATED`, naming the cause. `READY` and `AWAITING-HUMAN` need the
+  prover's `proof-final.md`, run at the current commit, with no failed check. A `--bug` task also needs the
+  reproduction passing, and failing without the fix (`Bug: VERIFIED`).
 - **Every requirement gets a verdict:** MET, PARTIAL, MISSING, or CONTRADICTS. MET needs the passing checks and the
   `file:line` that does the work, wired in, not a stub. Anything else goes back to the review loop. The proof also
   lists code no requirement asked for.
@@ -148,13 +156,15 @@
 
 ### When the hooks run
 
-- **Quiet outside a task.** The secret guard, the report hook and the limit on agents' Writes run in every session.
-  The rest act only while a task is building, in review, or escalated, a blind test is running, or the session is in
-  `/quorum:run` or a map.
+- **Quiet outside a task.** The secret guard, the report hook, the limit on agents' Writes and the rule that only the
+  run's main session writes a task's `notes.md` run in every session. The rest act only while a task is building, in
+  review, or escalated, a blind test is running, or the session is in `/quorum:run` or a map.
 - **One refusal at a time.** The guards run one after another in a single hook. When a call breaks two of their
   rules, you see the first guard's refusal; the second answers if the call is tried again.
 - **Agents write only their own reports.** In every session, `protect-checks` lets a Quorum agent Write only its own
-  report, in its own task's report folders.
+  report, in its own task's report folders. No agent writes `.tasks/<slug>/notes.md`, by Edit, Write, NotebookEdit
+  or a plain Bash write (a redirect, `tee`, or a `cp`, `mv`, `install` or `ln` to the file or into its folder), at
+  any status: only the run's main session does ([Known limits](#known-limits)).
 - **The report hook keeps reports.** When any agent stops, and its prompt has a `Report file:` line, the hook keeps
   the report the agent wrote to that file under `.tasks/`. If the agent wrote none, it blocks the stop once to ask
   for it (never the builder's, nor an agent whose run ended with its SubagentHandback call, which a block can't
@@ -170,10 +180,15 @@
 - **The check, map, and secret guards read commands; they don't sandbox them.** They catch the plain forms
   (`cat .env`, `sed -i` on a config, `--no-verify`). They miss a script written to hide what it does, and a test
   script in `package.json` or `pyproject.toml`. `Grep` over a folder can still show lines from a `.env` in it.
+- **The notes guard reads Bash commands too, and misses the same forms.** A redirect glued to the word before it
+  (`echo x>>.tasks/<slug>/notes.md`), a copy of a whole folder that holds a `notes.md` (`cp -r`), and a script that
+  writes the file still get through.
 - **The run guard watches edits, not Bash.** It blocks Edit, Write and commits before the build. A Bash write
   (`sed -i`, a redirect) still gets through, because a run's spec and plan write many `.tasks/` files from Bash.
-- **A crashed map session stays guarded.** A crashed session can't remove its map-session marker, so the guard
-  still blocks edits if it's resumed. `/quorum:map` with no arguments lists leftover sessions and offers to end them.
+- **A crashed or closed session's run or map guard stays.** A crashed session, or one whose app was closed, can't
+  remove its run or map marker, so the guard still blocks edits if it's resumed. A reopened session hears of its own
+  marker at its start. `/quorum:run` and `/quorum:map` list the leftover files and remove them only on a yes
+  ([details](reference.md#leftovers)).
 - **The blind guard is a safeguard, not a sandbox.** The blind user can't read `.tasks/`, `CLAUDE.md`, `AGENTS.md`,
   `.claude/CLAUDE.md` or `REVIEW.md`, in any letter case, or source. Running a script that reads source gets
   through, because running code is how a user runs the app.

@@ -9,7 +9,7 @@
 #                                                    scalar and per list item, in the order the keys are given; an
 #                                                    unknown KEY notes it on stderr and is skipped
 #   quorum-state [--task SLUG] set KEY VALUE         set a scalar (validated: status, risk, fast, counters, pr, models,
-#                                                    merge_check)
+#                                                    merge_check, end_choice, escalated_cause)
 #   quorum-state [--task SLUG] incr KEY              add 1 to a counter and print the new value
 #   quorum-state [--task SLUG] push KEY VALUE        append to a list (round_shas, pending_findings, unlocked, built_steps)
 #   quorum-state [--task SLUG] last KEY              last list item (exit 1 if the list is empty)
@@ -69,7 +69,8 @@
 # HEAD is the one the proof must match. `unlocked` lists the protected
 # check files (hooks/protect-checks.sh) the user approved changing during the task: the plan's Checks changes, or
 # one the user unlocked themselves. `built_steps` lists the plan.md steps built so far, when a large plan is built a
-# step at a time (bin/quorum-plan). `research_decision` says whether the task's research changed a decision in its
+# step at a time (bin/quorum-plan). `simplified` is the commit /quorum:simplify-diff last ran on, the task branch's
+# tip, so /quorum:run can skip the pass when the tip hasn't moved since. `research_decision` says whether the task's research changed a decision in its
 # spec (`changed`) or only backed the request (`confirmed`), to tell whether research pays for itself.
 # `early_blind_sha` and `early_blind` record the early blind test, the one run after the build and before review
 # round 1 (skills/blind-test/steps.md): the commit it ran at, and `clean` (the blind user reported, and nothing went
@@ -79,6 +80,9 @@
 # `merge_check: failed` is set as soon as /quorum:run's local merge is made (quorum-branch merge), and cleared only
 # when the check on the default branch after it passes: so it means that check failed or never reported. It takes
 # no other value, and `clear merge_check` sets it to null.
+# `end_choice: pr` is the end gate's "Draft a PR" answer, saved by /quorum:run when it offers a /clear before the
+# draft. The next end gate clears it and drafts the PR without asking. It takes no other value, and
+# `clear end_choice` sets it to null.
 #
 # Setting status MERGED marks a task whose work is merged into the default branch. It checks, in this order, and
 # refuses with one stderr line naming the first that fails, changing nothing:
@@ -93,8 +97,9 @@
 #   (e) `proof-check --tip` holds: the proof is of the branch tip (its reason is printed as it is).
 # Setting MERGED on a task already MERGED checks nothing and changes nothing. No PR is needed. `init` refuses
 # MERGED: a new task can't start merged. Moving a task out of MERGED is unchecked, as from any status. quorum-branch
-# answers for the repo of the current directory (or CLAUDE_PROJECT_DIR) and reads each task from its main working
-# tree, not from --root: with a --root that isn't that tree, quorum-branch finds no task and (d) refuses.
+# answers for the repo of the current directory (or CLAUDE_PROJECT_DIR, by quorum-active-task's project-folder rule)
+# and reads each task from its main working tree, not from --root: with a --root that isn't that tree, quorum-branch
+# finds no task and (d) refuses.
 # A standalone review (/quorum:review) keeps its state in .tasks/review-<id>/ with `kind: review`, the `range` it
 # reviewed, the `session` running it (a Claude Code session id), and status REVIEWING, FIXING (its builder is fixing
 # the kept findings), REVIEWED, or INTERRUPTED (a run that never finished; see quorum-reviews). No `kind` is a task.
@@ -113,12 +118,13 @@ case $0 in */*) HERE=$(cd "${0%/*}" && pwd) ;; *) HERE=$(pwd) ;; esac  # dirname
 git() { quorum_git_via "$HERE/quorum-git" "$@"; }
 # shellcheck source=libexec/git-probe.sh
 . "$HERE/../libexec/git-probe.sh"
-ORDER="slug kind range session risk fast bug map map_task status worktree round base_sha round_shas stop_blocks signoff"
-ORDER="$ORDER plan_rounds plan_approved pending_findings unlocked built_steps blind_runs early_blind_sha early_blind"
-ORDER="$ORDER escalated_from reviewer_model standard_model worker_model helper_model research_decision pr merge_check"
+ORDER="slug kind range session risk fast bug map map_task status worktree round base_sha round_shas stop_blocks"
+ORDER="$ORDER stop_timeouts signoff plan_rounds plan_approved pending_findings unlocked built_steps simplified"
+ORDER="$ORDER blind_runs early_blind_sha early_blind escalated_from escalated_cause reviewer_model standard_model"
+ORDER="$ORDER worker_model helper_model research_decision pr merge_check end_choice"
 LISTS=" round_shas pending_findings unlocked built_steps "
-COUNTERS=" round stop_blocks plan_rounds blind_runs map_task "
-STATUSES=" DRAFT-AWAITING-VISUAL-SIGNOFF PLANNING BUILDING IN_REVIEW CONVERGED BLIND-TEST READY AWAITING-HUMAN MERGED"
+COUNTERS=" round stop_blocks stop_timeouts plan_rounds blind_runs map_task "
+STATUSES=" SPECCING DRAFT-AWAITING-VISUAL-SIGNOFF PLANNING BUILDING IN_REVIEW CONVERGED BLIND-TEST READY AWAITING-HUMAN MERGED"
 STATUSES="$STATUSES HALTED ESCALATED REVIEWING FIXING REVIEWED INTERRUPTED "
 BUSY_STATUSES=" BUILDING IN_REVIEW BLIND-TEST ESCALATED "
 RISKS=" LOW MEDIUM HIGH "
@@ -412,12 +418,15 @@ validate_scalar() { # key value
         MERGED) require_merged ;;
       esac ;;
     merge_check) [ "$2" = failed ] || die "merge_check must be failed" ;;
+    end_choice) [ "$2" = pr ] || die "end_choice must be pr" ;;
     risk) is_in "$2" "$RISKS" || die "unknown risk tier: $2 (LOW, MEDIUM, HIGH)" ;;
     kind) case "$2" in task|review) ;; *) die "kind must be task or review" ;; esac ;;
     fast|bug) case "$2" in true|false) ;; *) die "$1 must be true or false" ;; esac ;;
     map) printf '%s' "$2" | grep -Eq '^[a-z0-9][a-z0-9.-]*$' || die "map must be a map slug" ;;
     research_decision) case "$2" in changed|confirmed) ;; *) die "research_decision must be changed or confirmed" ;; esac ;;
+    escalated_cause) case "$2" in failed|timeout|killed) ;; *) die "escalated_cause must be failed, timeout or killed" ;; esac ;;
     early_blind) case "$2" in clean|blocked) ;; *) die "early_blind must be clean or blocked" ;; esac ;;
+    simplified) [ -z "$2" ] || printf '%s' "$2" | grep -Eq '^[0-9a-f]{7,64}$' || die "simplified must be a commit SHA" ;;
     worktree) case "$2" in /*|[A-Za-z]:/*) ;; *) die "worktree must be an absolute path" ;; esac ;;
     range) printf '%s' "$2" | grep -Eq '^[^[:space:]]+$' || die "range must be one git range, with no spaces" ;;
     session) printf '%s' "$2" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9_-]*$' || die "session must be a session id: letters, digits, - and _" ;;
@@ -626,11 +635,10 @@ case "$cmd" in
     case "$status" in READY|AWAITING-HUMAN) require_proof "$status" ;; esac
     mkdir -p "$(dirname "$FILE")"
     {
-      printf -- '---\nslug: %s\nrisk: %s\nstatus: %s\nround: 0\nbase_sha: null\nround_shas: []\nstop_blocks: 0\n' "$task" "$risk" "$status"
+      printf -- '---\nslug: %s\nrisk: %s\nstatus: %s\nround: 0\nbase_sha: null\nround_shas: []\nstop_blocks: 0\nstop_timeouts: 0\n' "$task" "$risk" "$status"
       printf -- 'signoff: null\nplan_rounds: 0\nplan_approved: null\npending_findings: []\nblind_runs: 0\n'
-      printf -- 'escalated_from: null\nreviewer_model: null\nstandard_model: null\nworker_model: null\n'
-      printf -- 'helper_model: null\n'
-      printf -- 'pr: null\n---\n# %s\n' "$task"
+      printf -- 'escalated_from: null\nescalated_cause: null\nreviewer_model: null\nstandard_model: null\n'
+      printf -- 'worker_model: null\nhelper_model: null\npr: null\n---\n# %s\n' "$task"
     } > "$FILE" ;;
 
   get)
@@ -674,7 +682,7 @@ EOF
 
   incr)
     key=${1:-}; [ -n "$key" ] || die "incr needs a key"; need_file
-    is_in "$key" "$COUNTERS" || die "$key is not a counter (round, stop_blocks, plan_rounds, blind_runs)"
+    is_in "$key" "$COUNTERS" || die "$key is not a counter (round, stop_blocks, stop_timeouts, plan_rounds, blind_runs)"
     cur=$("$0" --task "$task" --root "$ROOT" get "$key"); cur=${cur:-0}
     printf '%s' "$cur" | grep -Eq '^[0-9]+$' || die "$key is not an integer: $cur"
     new=$((cur + 1))

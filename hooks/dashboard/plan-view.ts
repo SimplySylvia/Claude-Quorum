@@ -116,11 +116,12 @@ export function frameLines(text: string): number {
 const linesOf = (rows: FrameRow[]) => rows.reduce((n, r) => n + frameLines(frameText(r)), 0)
 
 // The rows the surface draws, or null when even the cut rows are over its limit. Elsewhere than the terminal every
-// row is drawn. On the terminal, while the rows take more than 12 lines, one stage at a time: the Approach becomes one
-// row; Scope and Risk share the Scope row; the Notes row goes; then every row is cut to one 40-column line and the
-// Checks rows past the third become one `and <k> more files` row. The title, Checks and Decide rows always stay.
-export function fitFrame(rows: FrameRow[], surface: string): FrameRow[] | null {
-  const limit = FRAME_LIMIT[surface] ?? FRAME_LIMIT_ELSEWHERE
+// row is drawn. On the terminal, while the rows take more than the surface's limit less `reserved` (12 lines on the
+// terminal, 11 under the your-move line), one stage at a time: the Approach becomes one row; Scope and Risk share the
+// Scope row; the Notes row goes; then every row is cut to one 40-column line and the Checks rows past the third become
+// one `and <k> more files` row. The title, Checks and Decide rows always stay.
+export function fitFrame(rows: FrameRow[], surface: string, reserved = 0): FrameRow[] | null {
+  const limit = (FRAME_LIMIT[surface] ?? FRAME_LIMIT_ELSEWHERE) - reserved
   if (surface !== 'terminal') return linesOf(rows) <= limit ? rows : null
   const stages: ((rs: FrameRow[]) => FrameRow[])[] = [
     rs => rs.flatMap(r => (r.kind !== 'approach' ? [r] : r.label === '' ? [] : [{ ...r, text: cutEnd(r.whole ?? r.text, APPROACH_WIDTH) }])),

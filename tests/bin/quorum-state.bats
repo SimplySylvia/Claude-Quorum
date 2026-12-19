@@ -32,6 +32,14 @@ teardown() { cleanup_repo; }
   [ "$output" = "DRAFT-AWAITING-VISUAL-SIGNOFF" ]
 }
 
+@test "init and set status take SPECCING" {
+  "$BIN/quorum-state" --task demo init HIGH SPECCING
+  run "$BIN/quorum-state" get status; [ "$output" = "SPECCING" ]
+  "$BIN/quorum-state" set status PLANNING
+  "$BIN/quorum-state" set status SPECCING
+  run "$BIN/quorum-state" get status; [ "$output" = "SPECCING" ]
+}
+
 @test "a task can start in PLANNING and record its plan rounds and approval" {
   "$BIN/quorum-state" --task demo init MEDIUM PLANNING
   run "$BIN/quorum-state" get status;        [ "$output" = "PLANNING" ]
@@ -424,6 +432,61 @@ out_has() {
   run "$BIN/quorum-state" --task demo set research_decision maybe; [ "$status" -eq 1 ]
 }
 
+@test "stop_timeouts and escalated_cause: init writes them next to stop_blocks and escalated_from" {
+  "$BIN/quorum-state" --task demo init MEDIUM
+  grep -A1 '^stop_blocks: 0$' .tasks/demo/state.md | grep -q '^stop_timeouts: 0$'
+  grep -A1 '^escalated_from: null$' .tasks/demo/state.md | grep -q '^escalated_cause: null$'
+  run "$BIN/quorum-state" get stop_timeouts;   [ "$output" = "0" ]
+  run "$BIN/quorum-state" get escalated_cause; [ "$status" -eq 0 ]; [ -z "$output" ]
+  run "$BIN/quorum-state" incr stop_timeouts;  [ "$output" = "1" ]
+  run "$BIN/quorum-state" get stop_blocks;     [ "$output" = "0" ]
+  run "$BIN/quorum-state" set stop_timeouts two; [ "$status" -eq 1 ]
+}
+
+@test "stop_timeouts and escalated_cause: a state.md written without them reads 0 and empty, and incr works" {
+  cat > .tasks/demo/state.md <<'STATE'
+---
+slug: demo
+risk: MEDIUM
+status: BUILDING
+round: 0
+stop_blocks: 2
+escalated_from: null
+---
+# demo
+STATE
+  run "$BIN/quorum-state" get stop_timeouts;   [ "$status" -eq 0 ]; [ -z "$output" ]
+  run "$BIN/quorum-state" get escalated_cause; [ "$status" -eq 0 ]; [ -z "$output" ]
+  run "$BIN/quorum-state" incr stop_timeouts;  [ "$status" -eq 0 ]; [ "$output" = "1" ]
+  run "$BIN/quorum-state" get stop_timeouts;   [ "$output" = "1" ]
+  run "$BIN/quorum-state" get stop_blocks;     [ "$output" = "2" ]
+  grep -A1 '^stop_blocks: 2$' .tasks/demo/state.md | grep -q '^stop_timeouts: 1$'
+}
+
+@test "stop_timeouts and escalated_cause: escalated_cause takes failed, timeout or killed, and clears to null" {
+  "$BIN/quorum-state" --task demo init MEDIUM
+  for cause in failed timeout killed; do
+    "$BIN/quorum-state" set escalated_cause "$cause"
+    [ "$("$BIN/quorum-state" get escalated_cause)" = "$cause" ]
+  done
+  for bad in failure TIMEOUT '' 'killed x'; do
+    run "$BIN/quorum-state" set escalated_cause "$bad"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"escalated_cause must be failed, timeout or killed"* ]]
+  done
+  [ "$("$BIN/quorum-state" get escalated_cause)" = killed ]
+  "$BIN/quorum-state" clear escalated_cause
+  run "$BIN/quorum-state" get escalated_cause; [ -z "$output" ]
+  grep -q '^escalated_cause: null$' .tasks/demo/state.md
+}
+
+@test "stop_timeouts and escalated_cause: incr's error names stop_timeouts among the counters" {
+  "$BIN/quorum-state" --task demo init LOW
+  run "$BIN/quorum-state" incr status
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"(round, stop_blocks, stop_timeouts, plan_rounds, blind_runs)"* ]]
+}
+
 @test "early_blind and early_blind_sha record the early blind test" {
   "$BIN/quorum-state" --task demo init MEDIUM
   "$BIN/quorum-state" --task demo set early_blind_sha abc1234
@@ -446,6 +509,26 @@ out_has() {
   "$BIN/quorum-state" --task other init MEDIUM
   run "$BIN/quorum-state" --task other get early_blind; [ "$status" -eq 0 ]; [ -z "$output" ]
   ! grep -q '^early_blind' .tasks/other/state.md || false
+}
+
+@test "simplified: set then get prints the SHA" {
+  "$BIN/quorum-state" --task demo init MEDIUM
+  "$BIN/quorum-state" --task demo set simplified 0123abc
+  [ "$("$BIN/quorum-state" --task demo get simplified)" = 0123abc ]
+  sha=0123456789abcdef0123456789abcdef01234567
+  "$BIN/quorum-state" --task demo set simplified "$sha"
+  [ "$("$BIN/quorum-state" --task demo get simplified)" = "$sha" ]
+}
+
+@test "simplified: a value that is not a commit SHA is refused" {
+  "$BIN/quorum-state" --task demo init MEDIUM
+  cp .tasks/demo/state.md "$BATS_TEST_TMPDIR/before.md"
+  for bad in main abc123 ABCDEF0 "0123abc 4567def" g123456; do
+    run "$BIN/quorum-state" --task demo set simplified "$bad"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"simplified must be a commit SHA"* ]]
+    cmp -s .tasks/demo/state.md "$BATS_TEST_TMPDIR/before.md"
+  done
 }
 
 @test "root skips resolving the root, and incr passes it on" {
@@ -575,6 +658,7 @@ holder() {
 
 @test "busy: not busy for other statuses, a task not started, a task in a worktree, a kind review folder and a folder with no state.md" {
   # Started tasks in each status that is not a busy one.
+  holder speccing SPECCING
   holder planning PLANNING
   holder converged CONVERGED
   holder ready READY
@@ -728,6 +812,37 @@ refused() {
   [ "$(grep '^merge_check:' .tasks/demo/state.md)" = "merge_check: null" ]
   run "$BIN/quorum-state" --task demo get merge_check
   [ "$status" -eq 0 ]; [ -z "$output" ]
+}
+
+@test "end_choice: set pr is read back from the frontmatter, after merge_check" {
+  "$BIN/quorum-state" --task demo init MEDIUM
+  "$BIN/quorum-state" --task demo set merge_check failed
+  run "$BIN/quorum-state" --task demo set end_choice pr
+  [ "$status" -eq 0 ]
+  run "$BIN/quorum-state" --task demo get end_choice
+  [ "$output" = pr ]
+  run grep -c '^end_choice: pr$' .tasks/demo/state.md
+  [ "$output" = 1 ]
+  [ "$(grep -A1 '^merge_check:' .tasks/demo/state.md | tail -n 1)" = "end_choice: pr" ]
+}
+
+@test "end_choice: any value but pr is refused with a message, and the key stays unset" {
+  "$BIN/quorum-state" --task demo init MEDIUM
+  run --separate-stderr "$BIN/quorum-state" --task demo set end_choice merge
+  [ "$status" -ne 0 ]
+  [[ "$stderr" == *end_choice* ]]
+  run "$BIN/quorum-state" --task demo get end_choice
+  [ -z "$output" ]
+}
+
+@test "end_choice: clear end_choice sets it to null" {
+  "$BIN/quorum-state" --task demo init MEDIUM
+  "$BIN/quorum-state" --task demo set end_choice pr
+  run "$BIN/quorum-state" --task demo clear end_choice
+  [ "$status" -eq 0 ]
+  [ "$(grep '^end_choice:' .tasks/demo/state.md)" = "end_choice: null" ]
+  run "$BIN/quorum-state" --task demo get end_choice
+  [ -z "$output" ]
 }
 
 @test "merged: proof-check --tip reads a worktree task's branch, and works from the default branch" {

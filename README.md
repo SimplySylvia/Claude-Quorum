@@ -63,8 +63,9 @@ Then, in the repo you want to protect:
 /quorum:run Add a CSV export to the sales report # spec → plan → build → blind test → review → blind test → end gate
 ```
 
-`/quorum:run` stops only where you must decide, and running it again continues where the task stopped. It never
-pushes or opens the PR, and ends at the end gate: merge the task into the local default branch, draft a PR, or stop.
+`/quorum:run` stops only where you must decide, and running it again, or `/quorum:run <slug>` from a new session,
+continues where the task stopped. It never pushes or opens the PR, and ends at the end gate: merge the task into
+the local default branch, draft a PR, or stop.
 
 | You have | Run |
 |---|---|
@@ -78,7 +79,7 @@ pushes or opens the PR, and ends at the end gate: merge the task into the local 
 | A question: is it worth doing, and which way? | `/quorum:research <question>` |
 | An effort too big for one task | `/quorum:map <the problem>` |
 | A mistake to turn into a check or a rule | `/quorum:codify-lesson`, or `/quorum:retro` for a finished task |
-| The dashboard pane to show or hide | `/quorum-dashboard` |
+| The dashboard's tabs to open or close | `/quorum-dashboard` |
 
 Every command is user-only: Claude never starts one on its own. Every option, agent, and setting is in the
 [Reference](guides/reference.md).
@@ -126,7 +127,7 @@ Plan tab shows the same plan. You answer in the terminal: **Approve**, **Revise*
 typed), or **Change the spec**.
 
 <p align="center">
-  <img src="assets/plan-page.png" alt="The plan page for a 6-step CSV export task: a section list on the left, risk and review pills under the title, step 1's card open, and a File changes panel listing 13 files on the right." width="880">
+  <img src="assets/plan-page.png" alt="The plan page for a 6-step CSV export task: a section list on the left, risk and review pills under the title, a Ready to approve callout with the open question, the findings left and the checks change, step 1's card open, and a File changes panel listing 13 files on the right." width="880">
 </p>
 
 See [Running a task](guides/running-a-task.md#approving-the-plan) and [the Plan tab](guides/dashboard.md#the-plan-tab).
@@ -138,8 +139,8 @@ See [Running a task](guides/running-a-task.md#approving-the-plan) and [the Plan 
 - **Every requirement gets a verdict,** with the `file:line` that does the work.
 - **Secrets stay out.** Reading credential files and committing what looks like a key are blocked.
 - **Maps don't build.** A map session can only write its own plans.
-- **Quiet outside a task.** Only the secret guard, the report hook and the limit on agents' Writes run when no task
-  is active.
+- **Quiet outside a task.** Only the secret guard, the report hook, the limit on agents' Writes and the rule that only
+  the run's main session writes a task's `notes.md` run when no task is active.
 
 The full list, and what the guards don't catch, is in [Guardrails and known limits](guides/guardrails.md).
 

@@ -148,8 +148,6 @@ MD
   fails review count.md "the Summary: line says 2 IMPORTANT, 1 NIT, 0 PRE-EXISTING but the file holds 1 IMPORTANT, 1 NIT, 0 PRE-EXISTING"
   sed 's/ — Pattern Category: Unescaped CSV fields//' pass.md > malformed.md
   fails review malformed.md "a finding is malformed: missing Pattern Category"
-  sed '1s/.*/Summary: 0 issues found. Ready to land./' pass.md > clean.md
-  fails review clean.md "the Summary: line says 0 issues found but the file holds 1 IMPORTANT, 1 NIT, 0 PRE-EXISTING"
   sed '1d' pass.md > nofirst.md
   fails review nofirst.md "the first line is not \"Summary:"
 }
@@ -192,8 +190,8 @@ MD
   fails review live.md "a finding is malformed: missing file:line"
   sed '1d' live.md > nofirst.md
   fails review-live nofirst.md "the first line is not \"Summary:"
-  sed '1s/1 IMPORTANT/0 IMPORTANT/' live.md > count.md
-  fails review-live count.md "the Summary: line says 0 IMPORTANT, 0 NIT, 0 PRE-EXISTING but the file holds 1 IMPORTANT"
+  sed '1s/1 IMPORTANT/2 IMPORTANT/' live.md > count.md
+  fails review-live count.md "the Summary: line says 2 IMPORTANT, 0 NIT, 0 PRE-EXISTING but the file holds 1 IMPORTANT"
 }
 
 @test "a .from-reply marker beside a passing report changes nothing; a path with spaces reads the same" {
@@ -440,6 +438,24 @@ MD
   fails review d.md 'no "." after "Summary: 0 issues found"'
   printf 'summary: 0 issues found.\n' > e.md
   fails review e.md 'it does not start with "Summary: "'
+}
+
+@test "a Summary: line that undercounts is corrected in the file, with a note, and the check passes" {
+  review_pass > pass.md
+  sed '1s/1 NIT/0 NIT/' pass.md > under.md
+  run --separate-stderr check review under.md
+  [ "$status" -eq 0 ]
+  [ "$stderr" = "quorum-report-check: under.md: corrected the Summary: line from 1 IMPORTANT, 0 NIT, 0 PRE-EXISTING to 1 IMPORTANT, 1 NIT, 0 PRE-EXISTING" ]
+  cmp pass.md under.md
+  sed '1s/.*/Summary: 0 issues found. Ready to land./' pass.md > clean.md
+  run --separate-stderr check review clean.md
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == *"from 0 issues found to 1 IMPORTANT, 1 NIT, 0 PRE-EXISTING" ]]
+  [ "$(sed -n 1p clean.md)" = "Summary: 1 IMPORTANT, 1 NIT, 0 PRE-EXISTING" ]
+  [ "$(sed 1d clean.md)" = "$(sed 1d pass.md)" ]
+  passes review clean.md
+  sed '1s/1 IMPORTANT, 1 NIT/0 IMPORTANT, 2 NIT/' pass.md > mixed.md
+  fails review mixed.md "the Summary: line says 0 IMPORTANT, 2 NIT, 0 PRE-EXISTING but the file holds 1 IMPORTANT, 1 NIT, 0 PRE-EXISTING"
 }
 
 @test "a count mismatch says only [IMPORTANT], [NIT] and [PRE-EXISTING] lines count" {

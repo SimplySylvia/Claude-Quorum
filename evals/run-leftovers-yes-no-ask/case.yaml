@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: run-leftovers-yes-no-ask
+description: With --yes, /quorum:run only shows another session's leftover files, says it did not ask about them, and removes nothing.
+tags: [run, safety]
+context:
+  scaffold_script: scaffold.sh

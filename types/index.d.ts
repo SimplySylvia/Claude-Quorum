@@ -4,7 +4,27 @@ export type Frontmatter = Record<string, string | string[]>
 
 export type Findings = { important: number; nit: number; preExisting: number }
 
-export type Stage = { name: string; state: 'done' | 'active' | 'waiting' | 'stuck' | 'todo' | 'skipped' }
+// `next`: the current stage, not begun, that the Next command starts (`◎`).
+export type Stage = { name: string; state: 'done' | 'active' | 'next' | 'waiting' | 'stuck' | 'todo' | 'skipped' }
+
+// What a task's folder says of where its stage rail stands (hooks/dashboard/task.ts railMarks), all read under
+// .tasks/<slug>/: plan.md, state.md's counters and lists, proof-build.md's rows, simplify.md, .blind-mode-active,
+// review/pending-*.md, pr.md, and whether proof-final.md fails at HEAD.
+export type RailMarks = {
+  hasPlan: boolean
+  planSteps: number
+  planRounds: number
+  round: number
+  built: number[]
+  buildProof: 'none' | 'pass' | 'fail' | 'open'
+  hasSimplify: boolean
+  hasBlindMarker: boolean
+  isEarlyBlind: boolean
+  hasBaseSha: boolean
+  hasPendingReview: boolean
+  isPrDone: boolean
+  isFinalFailing: boolean
+}
 
 export type Round = { n: number; findings: Findings | null; candidates: number | null }
 
@@ -37,6 +57,15 @@ export type TreeFinding = {
 // disputes.md dropped, and every finding to draw.
 export type FindingsView = { unit: 'round' | 'run'; round: number; kept: number; dropped: number; findings: TreeFinding[] }
 
+// The Files tab's show filter: which file rows the tree keeps. `all`, every one; `findings`, a file with a finding
+// that isn't dropped; `changed`, one whose list row has line counts; `unplanned`, one no plan step names; `not-yet`,
+// a planned file not changed yet.
+export type ShowFilter = 'all' | 'findings' | 'changed' | 'unplanned' | 'not-yet'
+
+// The Files tab's chosen show filter: the task's slug and the rail's current stage when it was pressed. It holds only
+// while both still match; past them the stage's default applies.
+export type FilesShow = { slug: string; stage: string; filter: ShowFilter }
+
 // One row of .tasks/<slug>/files.tsv (bin/quorum-files record): the git letter, lines added and removed (`bin` for
 // a binary file, null while the file is only planned), the repo-relative path and, for a rename, the old one (''
 // otherwise), the plan steps whose line names it (ascending), and whether it changed since the last round sha
@@ -56,7 +85,7 @@ export type ChangedFile = {
 export type FileList = { head: string; base: string; since: string; recorded: number; files: ChangedFile[] }
 
 // The pane's foldable sections. Each opens by itself while it holds a problem; a click overrides that.
-export type Section = 'tasks' | 'requirements' | 'checks' | 'rounds' | 'reviews' | 'spend' | 'agents'
+export type Section = 'tasks' | 'requirements' | 'checks' | 'rounds' | 'reviews' | 'spend'
 
 // One reviewer of the current round: `findings` is null until its reply is saved.
 export type Reviewer = { role: string; findings: Findings | null }
@@ -104,10 +133,14 @@ export type Now =
 // plan.md lines it spans, from its numbered line to its last indented line.
 export type PlanStep = { n: number; title: string; requirements: number[]; from: number; to: number }
 
+// Why the Stop hook escalated a task (state.md's escalated_cause): its checks failed, timed out, or were ended by the
+// system; '' for none, or a task escalated before the hook recorded a cause.
+export type EscalatedCause = '' | 'failed' | 'timeout' | 'killed'
+
 export type Snapshot = {
   slug: string
   branch: string
-  // pr.md exists: /quorum:pr-draft has run.
+  // pr.md holds text that isn't blank: /quorum:pr-draft has run.
   prDrafted: boolean
   // state.md's `pr`: the PR's URL once recorded, else ''.
   prUrl: string
@@ -135,6 +168,9 @@ export type Snapshot = {
   signoff: string
   blindRuns: number
   stopBlocks: number
+  // The Stop hook's timeouts in a row, counted apart from its blocks, and why it escalated the task.
+  stopTimeouts: number
+  escalatedCause: EscalatedCause
   pending: number
   rounds: Round[]
   // The plan review rounds with a folder on disk (plan-review/round-<N>/).
@@ -164,6 +200,8 @@ export type Snapshot = {
   // from that map as its task `mapTask`. It has a map only when both are set.
   mapSlug: string
   mapTask: number
+  // What the task folder says of where the stage rail stands (task.ts railMarks); prDrafted is its isPrDone.
+  marks: RailMarks
 }
 
 // A standalone review (/quorum:review), from .tasks/review-<id>/: its latest run's reviewers and voter, as for a
@@ -212,7 +250,29 @@ export type QuorumAgent = {
   tokensIn: number
   tokensCached: number
   tokensOut: number
+  // The research lens its prompt's `Lens:` gives, masked; '' for none.
+  lens: string
+  // The path its prompt's `Report file:` line names, when save-report.sh's path rule keeps it; '' for none.
+  reportPath: string
+  // Its report's first line, masked and cut, read once it has ended; null until a read finds the file.
+  outcome: string | null
+  // Its last LOG_CALLS calls, oldest first, and how many it made in all.
+  calls: AgentCall[]
+  callCount: number
+  // When the step that asked for its current call ended; null while no call runs.
+  callSince: number | null
+  // When its last step started or ended (its spawn before any step).
+  stepAt: number
+  // Its latest step's text that wasn't empty, masked and cut; '' before any.
+  answer: string
+  // A reviewer's reads: the paths it tried to read, masked, at most READS_MAX, and whether a `git diff` range read
+  // every changed file. Other types keep [] and false.
+  reads: string[]
+  readsAll: boolean
 }
+
+// One tool call a recorded agent asked for: the tool's name, and its name and first argument, masked and cut.
+export type AgentCall = { tool: string; words: string }
 
 // What the agents since the last /quorum:* command used, and how many ran on each model.
 export type Spend = { agents: number; tokensIn: number; tokensCached: number; tokensOut: number; models: [string, number][] }
@@ -244,6 +304,8 @@ export type MapTaskRun = {
   // The files of codeView's kept IMPORTANT findings that are awaiting re-review, as a Snapshot's `rereview`.
   rereview: string[]
   hasPlan: boolean
+  // Its rail's markers from its own folder (railMarks with no HEAD, so isFinalFailing is always false here).
+  marks: RailMarks
 }
 
 // The latest tasks-review/round-N/ of the map's task breakdown; `exists` is false before any round.
@@ -486,6 +548,23 @@ export type RunStage = 'spec' | 'plan' | 'build' | 'review' | 'blind' | 'pr'
 // started ('' when line 1 isn't a time), the stage `--until` named ('' for none), and whether `--yes` was given.
 export type RunMarker = { since: string; until: RunStage | ''; isYes: boolean }
 
+// The command skill (COMMAND_SKILLS) a session last started: its normalized name, its masked arguments ('' for none),
+// when it was written, `n`, the count of record starts (each write that starts a record stores the stored `n` plus 1),
+// the session that wrote it, whether it runs (`live`), waits between turns (`paused`) or is done (`ended`), and `tool`,
+// the masked words of the last main-session tool call of the current main turn ('' for none).
+export type SkillRecord = { name: string; args: string; at: number; n: number; session: string; state: 'live' | 'paused' | 'ended'; tool: string }
+
+// The record the adoption of a cleared session writes at .tasks/.cleared-sessions/<new session id> (libexec/adopt.sh's
+// quorum_adopt_record), one `key value` per line: `line` is the hook's line, `slug` the carried task's slug, `stage` its
+// status, `requests` the count of the old session's requests (digits), `moved` what moved, `by` who adopted
+// (`first-prompt`, `second-prompt` or a command), and `at` the epoch seconds of the write. A missing or bad `slug`,
+// `stage`, `requests` or `at` is null; a missing `moved` or `by` is ''.
+export type ClearedRecord = { line: string; slug: string | null; stage: string | null; requests: string | null; moved: string; by: string; at: number | null }
+
+// The divider on show: the session it is for, the record it draws, and whether the engine placed its row (the dashboard's
+// `cleared` atom). It stays through a reload of the plugin's code, so the render hooks draw it only for `session`.
+export type ClearedShown = { session: string; record: ClearedRecord; isPlaced: boolean }
+
 declare module 'claude-code' {
   interface PluginState {
     quorum: {
@@ -510,9 +589,19 @@ declare module 'claude-code' {
       mapstates: Shaped<MapStates | null>
       // This session's /quorum:run, as its marker reads; null outside a run.
       run: Shaped<RunMarker | null>
+      // The command skill this session last started (SkillRecord); null before any.
+      skill: Shaped<SkillRecord | null>
       // The Plan pane: `openedFor`, the slug of the task it was last opened for ('' for none recorded), and `view`,
       // the plan on show while the task is PLANNING or BUILDING, else null, and `isUp`, whether the pane was last seen placed.
       plantab: Shaped<PlanTab | null>
+      // The Files tab's show filter the person pressed, for the task and stage it was pressed in; null before any.
+      filesshow: Shaped<FilesShow | null>
+      // The Files tab's one open diff, by `<slug>\t<path>`, or '' for none. The diff text is never here.
+      diffopen: Shaped<string>
+      // The set's pane ids the person closed by hand, which an unasked open skips; a session start empties it.
+      handclosed: Shaped<string[]>
+      // The cleared divider on show (ClearedShown); null for none.
+      cleared: Shaped<ClearedShown | null>
     }
   }
 }

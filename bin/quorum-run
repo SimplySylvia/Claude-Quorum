@@ -1,23 +1,45 @@
 #!/usr/bin/env bash
 # Mark a session as running /quorum:run, so hooks/run-guard.sh can hold it to the stages.
 #
-#   quorum-run enter SESSION [--until STAGE] [--yes]
+#   quorum-run enter SESSION [--until STAGE] [--yes] [--research] [--no-research] [--deep-research [LEVEL]] [--models]
 #                               write .tasks/.run-sessions/SESSION in the main working tree
 #   quorum-run escalated SESSION
 #                               add the line `escalated` to SESSION's marker, if it has one: the run stopped on an
 #                               escalated task, and the run guard lets the session work by hand
-#   quorum-run leave SESSION    remove it (hooks/session-end.sh also does when the session ends)
+#   quorum-run asked SESSION    add the line `leftovers-asked` to SESSION's marker, once, if it has one: the leftovers
+#                               question was asked, so a no holds for the rest of the run
+#   quorum-run slug SESSION SLUG
+#                               write or replace the marker's `slug SLUG` line (SLUG matches ^[a-z0-9][a-z0-9.-]*$)
+#   quorum-run stage SESSION    add one to the marker's `stages N` line, or write `stages 1`
+#   quorum-run offered SESSION  add the line `offered` unless the marker has it, and lower `stages N` by one, not below 0:
+#                               a /clear offer ended the turn, and the resume command's stage will count again
+#   quorum-run saved SESSION    print the marker's lines but the start time, one per line
+#   quorum-run leave SESSION    remove it (hooks/session-end.sh also does when the session ends, except on a clear)
 #   quorum-run sessions         SESSION<TAB>STARTED (YYYY-MM-DD HH:MM) for each marked session
 #
-# enter takes the run's own --until STAGE (spec, plan, build, review, blind or pr) and --yes, in either order, so
-# the dashboard can say where the run stops next. The marker's lines:
+# enter first adopts the files of the session a clear ended, when this session has none and its transcript names that
+# one (libexec/adopt.sh's quorum_adopt_fallback, after every argument is checked), and says so on stderr with
+# `· found by /quorum:run`. It takes the run's own flags in any order: --until STAGE (spec, plan, build, review, blind
+# or pr), --yes, --research, --no-research, --deep-research [quick|standard|deep] (standard when no level follows) and
+# --models.
+# The marker's lines:
 #   1  the start time, YYYY-MM-DD HH:MM
-#   then `until STAGE`, when --until was given
-#   then `yes`, when --yes was given
-#   then `escalated`, once `quorum-run escalated` ran: /quorum:run stops on an ESCALATED task without leaving, so
-#   the dashboard still shows the stopped run, and hooks/run-guard.sh ignores a marker with this line. The
-#   dashboard reads no such line, `sessions` prints line 1 alone, and enter writes the marker afresh, without it.
-# A call enter refuses (exit 2) writes nothing.
+#   then, each only when its flag was given and in this order: `until STAGE`, `yes`, `research`, `no-research`,
+#   `deep-research LEVEL`, `models`
+#   then any of `slug SLUG` (quorum-run slug), `stages N` (quorum-run stage), `leftovers-asked` (quorum-run asked),
+#   `adopted`, `offered` (quorum-run offered) and `carried`, in the order they were written. A clear keeps the marker,
+#   and the next session's adoption renames it to the new id and appends `adopted`. enter with no flag on a marker
+#   with `adopted` or `offered` writes a new start time, keeps lines 2 onward but `adopted`, `offered`, `carried` and
+#   `escalated`, and appends one `carried` line: the run's settings carry over the clear, or over the resume command
+#   typed after an offer. Only enter drops `offered`. A carrying enter keeps `leftovers-asked`; a fresh enter drops it.
+#   slug on a `carried` marker whose saved slug is missing or differs also drops `yes`, `until` and `stages`, since
+#   saved settings apply only to the saved task.
+#   `escalated`, once `quorum-run escalated` ran: /quorum:run stops on an ESCALATED task without leaving, so the
+#   dashboard still shows the stopped run, and hooks/run-guard.sh ignores a marker with this line.
+# The dashboard reads line 1, `until` and `yes` only, and `sessions` prints line 1 alone. In every other case enter
+# writes the marker afresh with only the flags given. A call enter refuses (exit 2) writes nothing. slug, stage, saved and
+# offered exit 1 with no output and write nothing when the session has no marker. Each rewrite goes through
+# .tasks/.run-sessions/.SESSION.tmp and a rename.
 #
 # While a session is marked, the run guard keeps its main session from changing the repo outside .tasks/ until the
 # task's build has started: the builder writes the code. It stops once the marker says the run stopped escalated.
@@ -27,12 +49,17 @@ set -euo pipefail
 die() { echo "quorum-run: $*" >&2; exit 2; }
 case $0 in */*) HERE=$(cd "${0%/*}" && pwd) ;; *) HERE=$(pwd) ;; esac  # dirname "$0", without a dirname process
 valid_session() { printf '%s' "$1" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9_-]*$'; }
-DIR="$("$HERE/quorum-active-task" --main)/.tasks/.run-sessions"
+# has_line FILE LINE: FILE holds LINE as a whole line, with any CR ignored.
+# One awk reading the file, not tr | grep -q: under pipefail, grep closing the pipe early could fail the test.
+has_line() { awk -v l="$2" '{ sub(/\r$/, "") } $0 == l { f = 1; exit } END { exit !f }' "$1"; }
+# marker_dir: set DIR to the main working tree's .tasks/.run-sessions. Each command calls it once; enter calls it after
+# its fallback adoption, which can move the pointer that makes a repo below the project folder the root.
+marker_dir() { DIR="$("$HERE/quorum-active-task" --main)/.tasks/.run-sessions"; }
 
 case "${1:-}" in
   enter)
     valid_session "${2:-}" || die "enter needs a session id"
-    session=$2; stage=""; yes=""
+    session=$2; stage=""; yes=""; research=""; no_research=""; deep=""; models=""
     shift 2
     while [ $# -gt 0 ]; do
       case "$1" in
@@ -43,25 +70,111 @@ case "${1:-}" in
             *) die "unknown stage '$2': --until takes spec, plan, build, review, blind or pr" ;;
           esac ;;
         --yes) yes=1; shift ;;
-        *) die "unknown argument '$1': enter takes --until STAGE and --yes" ;;
+        --research) research=1; shift ;;
+        --no-research) no_research=1; shift ;;
+        --deep-research)
+          case "${2:-}" in
+            quick|standard|deep) deep=$2; shift 2 ;;
+            *) deep=standard; shift ;;
+          esac ;;
+        --models) models=1; shift ;;
+        *) die "unknown argument '$1': enter takes --until STAGE, --yes, --research, --no-research, --deep-research [LEVEL] and --models" ;;
       esac
     done
+    # Every argument is valid: adopt a cleared session's files first, so a refused enter adopts nothing, and the
+    # adopted marker's saved lines carry below.
+    # shellcheck source=libexec/adopt.sh
+    . "$HERE/../libexec/adopt.sh"
+    quorum_adopt_fallback "$HERE" "$session" /quorum:run || true
+    marker_dir
     mkdir -p "$DIR"
-    {
-      date '+%Y-%m-%d %H:%M'
-      [ -z "$stage" ] || echo "until $stage"
-      [ -z "$yes" ] || echo "yes"
-    } > "$DIR/$session" ;;
+    marker="$DIR/$session"; tmp="$DIR/.$session.tmp"
+    if [ -z "$stage$yes$research$no_research$deep$models" ] && [ -f "$marker" ] \
+       && { has_line "$marker" adopted || has_line "$marker" offered; }; then
+      {
+        date '+%Y-%m-%d %H:%M'
+        awk 'NR == 1 { next } { sub(/\r$/, "") } $0 == "adopted" || $0 == "offered" || $0 == "carried" || $0 == "escalated" { next } { print }' "$marker"
+        echo carried
+      } > "$tmp"
+    else
+      {
+        date '+%Y-%m-%d %H:%M'
+        [ -z "$stage" ] || echo "until $stage"
+        [ -z "$yes" ] || echo "yes"
+        [ -z "$research" ] || echo "research"
+        [ -z "$no_research" ] || echo "no-research"
+        [ -z "$deep" ] || echo "deep-research $deep"
+        [ -z "$models" ] || echo "models"
+      } > "$tmp"
+    fi
+    mv -f "$tmp" "$marker" ;;
+  slug)
+    valid_session "${2:-}" || die "slug needs a session id"
+    printf '%s' "${3:-}" | grep -Eq '^[a-z0-9][a-z0-9.-]*$' || die "slug needs a slug matching ^[a-z0-9][a-z0-9.-]*\$"
+    marker_dir
+    marker="$DIR/$2"; tmp="$DIR/.$2.tmp"
+    [ -f "$marker" ] || exit 1
+    drop=""
+    if has_line "$marker" carried && [ "$(awk 'NR > 1 { sub(/\r$/, "") } NR > 1 && /^slug / { print substr($0, 6); exit }' "$marker")" != "$3" ]; then
+      drop=1
+    fi
+    awk -v s="$3" -v drop="$drop" '
+      { sub(/\r$/, "") }
+      NR == 1 { print; next }
+      /^slug / { if (!done) print "slug " s; done = 1; next }
+      drop && ($0 == "yes" || /^until / || /^stages /) { next }
+      { print }
+      END { if (!done) print "slug " s }
+    ' "$marker" > "$tmp"
+    mv -f "$tmp" "$marker" ;;
+  stage)
+    valid_session "${2:-}" || die "stage needs a session id"
+    marker_dir
+    marker="$DIR/$2"; tmp="$DIR/.$2.tmp"
+    [ -f "$marker" ] || exit 1
+    awk '
+      { sub(/\r$/, "") }
+      NR > 1 && /^stages / { if (!done) print "stages " ($2 + 1); done = 1; next }
+      { print }
+      END { if (!done) print "stages 1" }
+    ' "$marker" > "$tmp"
+    mv -f "$tmp" "$marker" ;;
+  offered)
+    valid_session "${2:-}" || die "offered needs a session id"
+    marker_dir
+    marker="$DIR/$2"; tmp="$DIR/.$2.tmp"
+    [ -f "$marker" ] || exit 1
+    awk '
+      { sub(/\r$/, "") }
+      NR > 1 && /^stages / { n = $2 - 1; if (n < 0) n = 0; print "stages " n; next }
+      NR > 1 && $0 == "offered" { f = 1 }
+      { print }
+      END { if (!f) print "offered" }
+    ' "$marker" > "$tmp"
+    mv -f "$tmp" "$marker" ;;
+  saved)
+    valid_session "${2:-}" || die "saved needs a session id"
+    marker_dir
+    [ -f "$DIR/$2" ] || exit 1
+    awk 'NR > 1 { sub(/\r$/, ""); print }' "$DIR/$2" ;;
   escalated)
     valid_session "${2:-}" || die "escalated needs a session id"
-    if [ -f "$DIR/$2" ] && ! tr -d '\r' < "$DIR/$2" | grep -qx 'escalated'; then echo escalated >> "$DIR/$2"; fi ;;
+    marker_dir
+    if [ -f "$DIR/$2" ] && ! has_line "$DIR/$2" escalated; then echo escalated >> "$DIR/$2"; fi ;;
+  asked)
+    valid_session "${2:-}" || die "asked needs a session id"
+    marker_dir
+    [ -f "$DIR/$2" ] || exit 1
+    has_line "$DIR/$2" leftovers-asked || echo leftovers-asked >> "$DIR/$2" ;;
   leave)
     valid_session "${2:-}" || die "leave needs a session id"
+    marker_dir
     rm -f "$DIR/$2" ;;
   sessions)
+    marker_dir
     for f in "$DIR"/*; do
       [ -f "$f" ] || continue
       printf '%s\t%s\n' "$(basename "$f")" "$(head -n 1 "$f")"
     done ;;
-  *) die "usage: quorum-run enter SESSION [--until STAGE] [--yes] | escalated SESSION | leave SESSION | sessions" ;;
+  *) die "usage: quorum-run enter SESSION [--until STAGE] [--yes] [--research] [--no-research] [--deep-research [LEVEL]] [--models] | escalated SESSION | asked SESSION | slug SESSION SLUG | stage SESSION | saved SESSION | offered SESSION | leave SESSION | sessions" ;;
 esac

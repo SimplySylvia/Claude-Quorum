@@ -47,7 +47,11 @@
 #   quorum-map --map SLUG next-task                  the first ready task's number (exit 1 if none)
 #   quorum-map enter SESSION SLUG | leave SESSION    start or end a map session; hooks/map-guard.sh keeps a session
 #                                                    in one from changing the repo outside .tasks/, and
-#                                                    hooks/map-session-end.sh ends it when the session ends
+#                                                    hooks/session-end.sh ends it when the session ends, except on
+#                                                    a clear. enter first adopts the files of the session a clear
+#                                                    ended (libexec/adopt.sh's quorum_adopt_fallback, saying
+#                                                    `· found by /quorum:map` on stderr), then finds
+#                                                    the main tree again
 #   quorum-map sessions                              SESSION<TAB>SLUG<TAB>STARTED (YYYY-MM-DD HH:MM) for each map
 #                                                    session; one left by a session that crashed stays until leave
 #
@@ -85,7 +89,15 @@ case "$cmd" in
   enter)
     session=${1:-}; s=${2:-}
     valid_session "$session" || die "enter needs a session id"
-    valid_slug "$s" && [ -f "$TASKS/map-$s/map.md" ] || die "no map: .tasks/map-$s"
+    valid_slug "$s" || die "no map: .tasks/map-$s"
+    # Adopt a cleared session's files only once the arguments are valid, then find the main tree again: the moved
+    # pointer can make a repo below the project folder the root.
+    # shellcheck source=libexec/adopt.sh
+    . "$HERE/../libexec/adopt.sh"
+    quorum_adopt_fallback "$HERE" "$session" /quorum:map || true
+    MAIN=$("$HERE/quorum-active-task" --main)
+    TASKS="$MAIN/.tasks"
+    [ -f "$TASKS/map-$s/map.md" ] || die "no map: .tasks/map-$s"
     mkdir -p "$TASKS/.map-sessions"; printf '%s\n' "$s" > "$TASKS/.map-sessions/$session"
     exit 0 ;;
   leave)

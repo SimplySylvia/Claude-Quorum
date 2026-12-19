@@ -162,7 +162,7 @@ ignore_tasks() {
 # copy_aside PATH NAME: set `state` to present or absent for PATH, and copy a present one to the record's files/NAME.
 copy_aside() {
   state=absent
-  if [ ! -e "$1" ] && [ ! -L "$1" ]; then return 0; fi
+  if ! in_tree "$1"; then return 0; fi
   if [ ! -f "$1" ]; then start_failed "$1 is there but is not a regular file, so no copy of it can be kept"; fi
   cp -p "$1" "$REC/files/$2" || start_failed "cannot copy $1 into the record"
   state=present
@@ -250,6 +250,9 @@ BY_HAND="rm -r .tasks/.simplify-active"
 NL=$'\n'
 
 there() { [ -e "$1" ] || [ -L "$1" ]; }
+# in_tree PATH: there, for a fixed file or the local settings file. A character device counts as not there: Claude
+# Code's Linux Bash sandbox binds /dev/null over each missing protected settings path while a command runs.
+in_tree() { there "$1" && [ ! -c "$1" ]; }
 
 not_whole() {
   "$MISS" "the record at $REC is not whole (a start that was cut off, or a file of it is gone), so nothing was changed. It can be removed by hand: $BY_HAND"
@@ -332,10 +335,10 @@ restore_fixed() {
   for path in "${FIXED[@]}"; do
     n=$((n + 1))
     if [ "${FSTATE[$((n - 1))]}" = present ]; then
-      if there "$path" && same_as_copy "$path" "$REC/files/$n"; then continue; fi
+      if in_tree "$path" && same_as_copy "$path" "$REC/files/$n"; then continue; fi
       mkdir -p "${path%/*}" || cannot "cannot make the folder of $path. The record is kept"
       cp -p "$REC/files/$n" "$path" || cannot "cannot copy $path back from the record. The record is kept"
-    elif there "$path"; then
+    elif in_tree "$path"; then
       rm -f -- "$path" || cannot "cannot remove $path, which was not there at start. The record is kept"
     fi
   done
@@ -535,24 +538,24 @@ guard_cmd() {
   for path in "${FIXED[@]}"; do
     n=$((n + 1))
     if [ "${FSTATE[$((n - 1))]}" = present ]; then
-      if ! there "$path"; then
+      if ! in_tree "$path"; then
         hit "$path" "a fixed file, removed during the pass"
       elif ! same_as_copy "$path" "$REC/files/$n"; then
         hit "$path" "a fixed file, changed during the pass"
       fi
-    elif there "$path"; then
+    elif in_tree "$path"; then
       hit "$path" "a fixed file, created during the pass"
     fi
   done
 
   # The local settings file is Claude Code's to write: a change to it is said, and is never a hit.
   if [ "$LSTATE" = present ]; then
-    if ! there "$LOCAL"; then
+    if ! in_tree "$LOCAL"; then
       local_changed=1
     elif ! same_as_copy "$LOCAL" "$REC/files/local"; then
       local_changed=1
     fi
-  elif there "$LOCAL"; then
+  elif in_tree "$LOCAL"; then
     local_changed=1
   fi
   if [ "$local_changed" = 1 ]; then echo "quorum-simplify: $LOCAL changed during the pass: left as it is" >&2; fi

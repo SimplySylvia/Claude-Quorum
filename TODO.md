@@ -34,6 +34,8 @@ The 0.5.0 screenshots come from `assets/src/dashboard-demo.sh`, which starts no 
 pane's **Spend** section (it counts agents that really ran in the session). Next time the screenshots are retaken,
 take the review one during a real `/quorum:run` on a bootstrapped copy of `tests/e2e/sales-app`, and add Spend to
 its alt text. Open it with `--plugin-dir` and the installed Quorum disabled, so the round cap is the default 3.
+The retake also shows the badge's words in place of the raw status, and Next only at a ready moment
+(`badge-names-activity`).
 
 ## 1. `/quorum:review`: what's left
 

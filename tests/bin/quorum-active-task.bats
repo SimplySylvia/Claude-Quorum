@@ -71,12 +71,12 @@ teardown() { cleanup_repo; }
 # all_modes LABEL [VAR=VALUE ...]: from the current directory, run each mode once with the counting shim on PATH and
 # append "LABEL MODE rc=N" and its output to ACTUAL, with $WORK's physical and logical paths and git's spelling of it
 # (C:/... under Git Bash) all written as $WORK.
-# After each run, check the shim's log: at most one rev-parse call in all per -C directory, except in the dotgit and
-# bare situations, which have no work tree: there a directory may also get one dirs-only call after its one
-# `rev-parse --show-toplevel` call.
+# After each run, check the shim's log: at most one rev-parse call in all per -C directory, except in the dotgit,
+# bare and outside situations, which have a folder with no work tree: there a directory may also get one dirs-only
+# call after its one `rev-parse --show-toplevel` call.
 all_modes() {
   local label=$1 m out rc w g max=1; shift
-  case $label in dotgit|bare) max=2 ;; esac
+  case $label in dotgit|bare|outside) max=2 ;; esac
   w=$(cd "$WORK" && pwd -P); g=$(git_root "$WORK")
   for m in "" --root --code --main --list; do
     : > "$GIT_LOG"
@@ -344,11 +344,30 @@ TODAY_LINE='quorum-active-task: no active task (use a feat/<slug> or fix/<slug> 
     id=sess-b; [ "$i" -eq 1 ] && id=sess-c
     line=${stderr_lines[$i]}
     [[ "$line" == "quorum-active-task: session $id also has a as its active task (pointer from "* ]]
-    [[ "$line" == *"$WARN_TAIL" ]]
+    [[ "$line" == *"$WARN_TAIL;"* ]]
     [[ "$line" =~ \(pointer\ from\ $t\)\; ]]
   done
   [[ "$stderr" != *sess-d* ]]
   [ "$(cat .tasks/.active-sessions/sess-z)" = a ]
+}
+
+@test "set warning: the line ends with the removal command and the pointer stays" {
+  mkdir -p .tasks/a; point sess-b a
+  as sess-z --set a
+  [ "$status" -eq 0 ]
+  [ "${#stderr_lines[@]}" -eq 1 ]
+  [[ "${stderr_lines[0]}" == *"to remove its files: quorum-session leftovers --remove sess-b" ]]
+  [ "$(cat .tasks/.active-sessions/sess-b)" = a ]
+}
+
+@test "set warning: a pointer whose name isn't a session id gets no command" {
+  mkdir -p .tasks/a; point 'a b' a; point 'x;y' a
+  as sess-z --set a
+  [ "$status" -eq 0 ]
+  [ "${#stderr_lines[@]}" -eq 2 ]
+  for i in 0 1; do [[ "${stderr_lines[$i]}" == *"$WARN_TAIL" ]]; done
+  [[ "$stderr" != *quorum-session* ]]
+  [ -f ".tasks/.active-sessions/a b" ]; [ -f ".tasks/.active-sessions/x;y" ]
 }
 
 @test "session: --set again in the same session prints no warning" {
@@ -419,4 +438,232 @@ TODAY_LINE='quorum-active-task: no active task (use a feat/<slug> or fix/<slug> 
   [ "${#lines[@]}" -eq 4 ]
   w=$(git_root)
   [ "${lines[0]}" = b ]; [ "${lines[1]}" = "$w" ]; [ "${lines[2]}" = "$w" ]; [ "${lines[3]}" = "$w" ]
+}
+
+# A session opened on a non-git folder above the repo: Claude Code sets CLAUDE_PROJECT_DIR to that folder ($PARENT,
+# from nest_repo), while the session works in the repo inside it.
+@test "a non-git CLAUDE_PROJECT_DIR above the repo gives way to the repo" {
+  nest_repo; mkdir -p .tasks/demo; point S1 demo
+  export CLAUDE_PROJECT_DIR="$PARENT"; w=$(git_root)
+  for m in --root --main --code; do
+    as S1 "$m"
+    [ "$status" -eq 0 ]; [ "$output" = "$w" ]
+  done
+  as S1
+  [ "$status" -eq 0 ]; [ "$output" = demo ]
+}
+
+@test "a nested repo without this session's pointer keeps the project folder" {
+  nest_repo; mkdir -p .tasks/demo; point S2 demo
+  export CLAUDE_PROJECT_DIR="$PARENT"
+  as S1 --root
+  [ "$status" -eq 0 ]; [ "$output" = "$PARENT" ]
+  # With no id, no pointer can gate: the root stays the project folder, and git never looks at the repo.
+  SHIM="$BATS_TEST_TMPDIR/shim"; git_shim "$SHIM"; export GIT_LOG="$BATS_TEST_TMPDIR/git.log"; : > "$GIT_LOG"
+  run env PATH="$SHIM:$PATH" QUORUM_GIT_CANDIDATES="$SHIM/git" "$BIN/quorum-active-task" --root
+  [ "$status" -eq 0 ]; [ "$output" = "$PARENT" ]
+  w=$(cd "$WORK" && pwd -P)
+  run grep -F -- "-C $w " "$GIT_LOG"
+  [ "$status" -eq 1 ]
+}
+
+@test "a non-git CLAUDE_PROJECT_DIR above the repo gives way to the repo from a linked worktree of the repo" {
+  nest_repo; mkdir -p .tasks/demo; point S1 demo
+  git worktree add -q -b feat/demo "$PARENT/wt"
+  r=$(git_root); cd "$PARENT/wt"; c=$(git_root)
+  export CLAUDE_PROJECT_DIR="$PARENT"
+  as S1 --root; [ "$status" -eq 0 ]; [ "$output" = "$r" ]
+  as S1 --main; [ "$status" -eq 0 ]; [ "$output" = "$r" ]
+  as S1 --code; [ "$status" -eq 0 ]; [ "$output" = "$c" ]
+  as S1;        [ "$status" -eq 0 ]; [ "$output" = demo ]
+}
+
+@test "a repo in a sibling folder <P>x keeps the project folder <P>" {
+  nest_repo parentx; mkdir -p .tasks/demo; point S1 demo
+  p="$BATS_TEST_TMPDIR/parent"
+  mkdir -p "$p/.tasks/elsewhere" "$p/.tasks/.active-sessions"; echo elsewhere > "$p/.tasks/.active-sessions/S1"
+  export CLAUDE_PROJECT_DIR="$p"
+  as S1 --root; [ "$status" -eq 0 ]; [ "$output" = "$p" ]
+  as S1;        [ "$status" -eq 0 ]; [ "$output" = elsewhere ]
+}
+
+@test "the repo's task wins over the project folder's own .tasks" {
+  nest_repo; mkdir -p .tasks/demo; point S1 demo
+  mkdir -p "$PARENT/.tasks/stray" "$PARENT/.tasks/.active-sessions"
+  echo stray > "$PARENT/.tasks/.active"; echo stray > "$PARENT/.tasks/.active-sessions/S1"
+  export CLAUDE_PROJECT_DIR="$PARENT"
+  as S1
+  [ "$status" -eq 0 ]; [ "$output" = demo ]
+}
+
+@test "a backslash CLAUDE_PROJECT_DIR above the repo resolves the repo (Git Bash only)" {
+  on_windows || skip "a backslash path is a Windows spelling"
+  nest_repo; mkdir -p .tasks/demo; point S1 demo
+  export CLAUDE_PROJECT_DIR="$(cygpath -w "$PARENT")"
+  as S1 --root
+  [ "$status" -eq 0 ]; [ "$output" = "$(git_root)" ]
+}
+
+@test "a project folder above the repo costs one rev-parse per directory" {
+  SHIM="$BATS_TEST_TMPDIR/shim"; git_shim "$SHIM"; export GIT_LOG="$BATS_TEST_TMPDIR/git.log"
+  nest_repo; mkdir -p .tasks/demo; point S1 demo
+  o="$BATS_TEST_TMPDIR/outside"; mkdir -p "$o"
+  ACTUAL=
+  cd "$WORK"; all_modes above CLAUDE_PROJECT_DIR="$PARENT" CLAUDE_CODE_SESSION_ID=S1
+  cd "$WORK"; all_modes outside CLAUDE_PROJECT_DIR="$o" CLAUDE_CODE_SESSION_ID=S1
+  cd "$o";    all_modes outside CLAUDE_PROJECT_DIR="$o" CLAUDE_CODE_SESSION_ID=S1
+}
+
+@test "a git dir as CLAUDE_PROJECT_DIR keeps the base commit's root and code" {
+  SHIM="$BATS_TEST_TMPDIR/shim"; git_shim "$SHIM"; export GIT_LOG="$BATS_TEST_TMPDIR/git.log"
+  ACTUAL=
+  cd "$WORK"; all_modes dotgit CLAUDE_PROJECT_DIR="$WORK/.git" CLAUDE_CODE_SESSION_ID=S1
+  printf '%s' "$ACTUAL" > "$BATS_TEST_TMPDIR/actual"
+  # Recorded by running the base commit's quorum-active-task with the same environment.
+  cat > "$BATS_TEST_TMPDIR/expected" <<'EXPECTED'
+dotgit default rc=1
+quorum-active-task: no active task (use a feat/<slug> or fix/<slug> branch, or run /quorum:spec-and-eval)
+dotgit --root rc=0
+$WORK/.git
+dotgit --code rc=0
+$WORK
+dotgit --main rc=0
+$WORK/.git
+dotgit --list rc=0
+
+EXPECTED
+  diff "$BATS_TEST_TMPDIR/expected" "$BATS_TEST_TMPDIR/actual"
+}
+
+# --adopt: the fallback adoption after a clear, for a session whose first prompt's hook didn't adopt. old-1 was
+# cleared with a pointer to demo (BUILDING); new-1's transcript names old-1 (clear_fixture).
+adopt_setup() {
+  "$BIN/quorum-state" --task demo init LOW BUILDING
+  point old-1 demo
+  clear_fixture "$@"
+}
+ADOPT_LINE='Cleared 2 requests · demo carried over at BUILDING · next /quorum:run'
+
+@test "adopt: --adopt moves the files, prints the slug, and ends the line found by quorum-active-task --adopt" {
+  adopt_setup
+  "$BIN/quorum-run" enter old-1 --yes
+  run_before=$(cat .tasks/.run-sessions/old-1)
+  as new-1 --adopt
+  [ "$status" -eq 0 ]
+  [ "$output" = demo ]
+  [ "$stderr" = "$ADOPT_LINE · found by quorum-active-task --adopt" ]
+  [ ! -e .tasks/.active-sessions/old-1 ]
+  [ ! -e .tasks/.run-sessions/old-1 ]
+  [ "$(cat .tasks/.active-sessions/new-1)" = demo ]
+  [ "$(cat .tasks/.run-sessions/new-1)" = "$run_before"$'\n'adopted ]
+}
+
+@test "adopt: --by /quorum:plan ends the line found by /quorum:plan" {
+  adopt_setup
+  as new-1 --adopt --by /quorum:plan
+  [ "$status" -eq 0 ]
+  [ "$output" = demo ]
+  [ "$stderr" = "$ADOPT_LINE · found by /quorum:plan" ]
+}
+
+@test "adopt: cleared-record the fallback's record names its command as by" {
+  local by
+  for by in 'quorum-active-task --adopt' 'quorum-run enter'; do
+    rm -rf .tasks
+    adopt_setup
+    if [ "$by" = 'quorum-run enter' ]; then as new-1 --adopt --by "$by"; else as new-1 --adopt; fi
+    [ "$status" -eq 0 ]
+    f=.tasks/.cleared-sessions/new-1
+    [ "$(sed -n 's/^by //p' "$f")" = "$by" ]
+    [ "$(sed -n 's/^line //p' "$f")" = "$ADOPT_LINE · found by $by" ]
+  done
+}
+
+@test "adopt: the line counts the old transcript's requests" {
+  adopt_setup
+  as new-1 --adopt
+  [ "$status" -eq 0 ]
+  [[ "$stderr" == "Cleared 2 requests · "* ]]
+}
+
+@test "adopt: a session that already has a pointer adopts nothing" {
+  adopt_setup
+  mkdir -p .tasks/mine; point new-1 mine
+  as new-1 --adopt
+  [ "$status" -eq 0 ]
+  [ "$output" = mine ]
+  [ -z "$stderr" ]
+  [ "$(cat .tasks/.active-sessions/old-1)" = demo ]
+}
+
+@test "adopt: no transcript gives plain quorum-active-task's output and exit" {
+  adopt_setup
+  rm "$LOGS/new-1.jsonl"
+  as new-1
+  plain_status=$status plain_output=$output plain_stderr=$stderr
+  [ "$plain_status" -eq 1 ]
+  as new-1 --adopt
+  [ "$status" -eq "$plain_status" ]
+  [ "$output" = "$plain_output" ]
+  [ "$stderr" = "$plain_stderr" ]
+  [ -f .tasks/.active-sessions/old-1 ]
+  [ ! -e .tasks/.active-sessions/new-1 ]
+}
+
+@test "adopt: plain, --main, --root, --code and --all move nothing with the same fixture" {
+  adopt_setup
+  for m in "" --main --root --code --all; do
+    as new-1 $m
+    [ -f .tasks/.active-sessions/old-1 ]
+    [ ! -e .tasks/.active-sessions/new-1 ]
+    [[ "$stderr" != *"found by"* ]]
+  done
+}
+
+# The pointer moves into the repo, which then becomes the root: the slug is read with the root resolved again.
+@test "adopt: with CLAUDE_PROJECT_DIR set to a folder that holds the repo, --adopt prints the adopted slug" {
+  nest_repo
+  adopt_setup "$PARENT"
+  export CLAUDE_PROJECT_DIR="$PARENT"
+  as new-1 --adopt
+  [ "$status" -eq 0 ]
+  [ "$output" = demo ]
+  [ "$stderr" = "$ADOPT_LINE · found by quorum-active-task --adopt" ]
+  [ -f .tasks/.active-sessions/new-1 ]
+  [ ! -e "$PARENT/.tasks" ]
+}
+
+# --adopt finds the session's own transcript with CLAUDE_PROJECT_DIR set, so quorum-session never runs
+# quorum-active-task (which would run --adopt's own resolution again).
+@test "adopt: a copy of quorum-session beside a quorum-active-task stub that fails still finds the transcript" {
+  adopt_setup
+  stub="$BATS_TEST_TMPDIR/stub"; mkdir -p "$stub"
+  cp "$BIN/quorum-session" "$stub/"
+  printf '#!/bin/sh\n: > "%s/called"\nexit 99\n' "$stub" > "$stub/quorum-active-task"
+  chmod +x "$stub/quorum-active-task"
+  run bash -c '. "$1/../libexec/adopt.sh"; quorum_adopt_log "$2" "$3" new-1' _ "$BIN" "$stub" "$(git_root)"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$LOGS/new-1.jsonl" ]
+  [ ! -e "$stub/called" ]
+}
+
+@test "adopt: --by with no command exits 1 and moves nothing" {
+  adopt_setup
+  as new-1 --adopt --by
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == quorum-active-task:* ]]
+  as new-1 --adopt --by ''
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == quorum-active-task:* ]]
+  [ -f .tasks/.active-sessions/old-1 ]
+  [ ! -e .tasks/.active-sessions/new-1 ]
+}
+
+@test "adopt: an unknown argument after --adopt exits 1 and moves nothing" {
+  adopt_setup
+  as new-1 --adopt --set demo
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == quorum-active-task:* ]]
+  [ -f .tasks/.active-sessions/old-1 ]
+  [ ! -e .tasks/.active-sessions/new-1 ]
 }

@@ -26,6 +26,12 @@
 # web pages, so it may write only .tasks/<slug>/research/, .tasks/research-<slug>/ and its task's
 # .tasks/<slug>/research.md, never the rest of the repo.
 #
+# In every session, no agent (a call with an agent_type, Quorum's or any other plugin's) writes a task's
+# .tasks/<slug>/notes.md, the user's notes for the task, by Edit, Write, NotebookEdit or a Bash write: only the run's
+# main session writes it, since every later agent's prompt names it. The check uses string tests alone, before any
+# lookup, at every status and with no task active. A report-writing agent's Write may be refused first by the report
+# gate below.
+#
 # In every session, the 13 agents that write a report (quorum:code-reviewer, pattern-auditor, docs-auditor,
 # verifier-voter, security-reviewer, a11y-auditor, spec-reviewer, prover, blind-user, friction-triager, planner,
 # pr-writer and source-verifier) may Write only their own report, in their own task's (or map's) report folders:
@@ -79,6 +85,60 @@ if [ "$tool" = Write ] && report_rows "$agent"; then
   fi
 fi
 
+# task_notes PATH [BASE]: 0 when PATH, read from BASE (default $PWD), is a task's .tasks/<slug>/notes.md (the file name
+# in either letter case) or may reach it through `..`. A notes.md below a task folder's top level is not one.
+task_notes() {
+  local p=${1//\\//} b=${2:-} rest
+  b=${b//\\//}; case "$b" in '') b=$PWD ;; /*|[A-Za-z]:/*) ;; *) b="$PWD/$b" ;; esac
+  case "$p" in /*|[A-Za-z]:/*) ;; *) p="$b/$p" ;; esac
+  while :; do case "$p" in *//*) p=${p//\/\//\/} ;; */./*) p=${p//\/.\//\/} ;; *) break ;; esac; done
+  case "$p" in */.tasks/*) rest=${p##*/.tasks/} ;; *) return 1 ;; esac
+  case "${rest##*/}" in [Nn][Oo][Tt][Ee][Ss].[Mm][Dd]) ;; *) return 1 ;; esac
+  case "/$rest" in */../*) return 0 ;; esac
+  case "$rest" in */*/*) return 1 ;; ?*/*) return 0 ;; esac
+  return 1
+}
+
+# Only the run's main session (a call with no agent_type) writes a task's notes.md, at every status.
+if [ -n "$agent" ]; then
+  targets='' base=''
+  case "$tool" in
+    Edit|Write|NotebookEdit)
+      targets=$(printf '%s' "$input" | jq -r '.tool_input.file_path // .tool_input.notebook_path // empty' 2>/dev/null) ||
+        targets='' ;;
+    Bash)
+      cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null) || cmd=''
+      targets=$(write_targets "$cmd"); base=$(cd_dir "$cmd") ;;
+  esac
+  # A cp, mv, install or ln of a notes.md into a folder writes <folder>/notes.md: a target that is a folder (ends in /
+  # or is one) is also read as that path, when another target is named notes.md.
+  name=''
+  while IFS= read -r target; do
+    target=${target//\\//}
+    case "${target##*/}" in [Nn][Oo][Tt][Ee][Ss].[Mm][Dd]) name=${target##*/} ;; esac
+  done <<EOF
+$targets
+EOF
+  while IFS= read -r target; do
+    dir=''
+    if [ -n "$name" ] && [ -n "$target" ]; then
+      case "${target//\\//}" in
+        */) dir=$target ;;
+        /*|[A-Za-z]:[/\\]*) [ ! -d "$target" ] || dir=$target ;;
+        *) [ ! -d "${base:-.}/$target" ] || dir=$target ;;
+      esac
+    fi
+    if [ -n "$target" ] && { task_notes "$target" "$base" || { [ -n "$dir" ] && task_notes "${dir%/}/$name" "$base"; }; }; then
+      echo "BLOCKED BY QUORUM: only the run's main session writes .tasks/<slug>/notes.md, the user's notes for a task;" \
+        "$agent can't change $target." >&2
+      echo "Read it when your prompt names it, and say in your report what you would change." >&2
+      exit 2
+    fi
+  done <<EOF
+$targets
+EOF
+fi
+
 guard_context
 if [ "$report" = 1 ]; then
   if ! report_write_allowed "$agent" "$path" "$session"; then
@@ -108,9 +168,17 @@ unlocked=$TASK_UNLOCKED
 
 # protected PATH: prints PATH relative to the code if it's protected and not unlocked.
 protected() {
-  local p=${1//\\//} g project=${CLAUDE_PROJECT_DIR:-/nonexistent}
-  # an absolute path may name the working tree through a symlink (macOS /var is /private/var)
+  local p=${1//\\//} g q project=${REPORT_PROJECT:-${TASK_MAIN:-/nonexistent}}
+  # an absolute path may name the working tree through a symlink (macOS /var is /private/var): when no root prefixes
+  # it as written, its physical spelling is stripped too, and the task's main tree with it (git gives that physical).
   p=${p#"$CODE"/}; p=${p#"$(pwd -P)"/}; p=${p#"$(pwd)"/}; p=${p#"${project//\\//}"/}
+  case "$p" in
+    /*|[A-Za-z]:/*)
+      if q=$(report_phys "$p"); then
+        q=${q#"$CODE"/}; q=${q#"$(pwd -P)"/}; [ -z "${TASK_MAIN:-}" ] || q=${q#"${TASK_MAIN//\\//}"/}
+        case "$q" in /*|[A-Za-z]:/*) ;; *) p=$q ;; esac
+      fi ;;
+  esac
   while [ "${p#./}" != "$p" ]; do p=${p#./}; done
   [ -n "$p" ] || return 1
   set -f
@@ -133,6 +201,10 @@ block() {
   exit 2
 }
 
+# The project folder strips its prefix in protected(). A non-git folder above the repo is dropped (report_project),
+# and the task's main tree strips in its place, so a check file named through the main tree from a worktree still
+# counts.
+report_project
 case "$tool" in
   Edit|Write|NotebookEdit)
     path=${tpath//\\//}

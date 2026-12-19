@@ -62,7 +62,9 @@ docs or can't-happen finding gets no test. Quote each new test's failing run und
 - **Test first.** On the first build, for each `eval.md` row that needs a new test, write the test before the code,
   run it, and read the failure: it must fail for the reason the requirement gives, not a missing name, an import
   error, or a typo. Then write the code and see it pass. A test that passes before the code exists can't catch
-  anything: fix the test. Report both runs, quoting the failure's reason.
+  anything: fix the test. Report both runs, quoting the failure's reason. When the only failure you can get before
+  the code exists is a missing name or an import error (the function is new), that run doesn't count: once the code
+  passes, break the logic on purpose once, as **Risky logic** says, and quote that failure instead.
   Each new test is one the test rule (`skills/pipeline-laws/tests.md`) calls for: it names the change that would make
   it fail, and takes its expected value from the spec or the defect, never from the code. A test the rule rules out
   is not written.
@@ -97,8 +99,9 @@ of review findings, and a standalone review fix.
 - **Risky logic.** Each piece of new risky logic you add leaves at least one test that fails when that logic is
   wrong. Risky logic is one of the five kinds the test rule names (`skills/pipeline-laws/tests.md`, rule 4). This
   holds even when no `eval.md` row and no plan row names a test. Write the test and the code in either order, then
-  show the test can fail: you saw it fail before the code existed, or you break the logic on purpose once, run the
-  test and quote its failure, then put the line back and see it pass. Never commit the break. The quoted failure
+  show the test can fail: you saw it fail before the code existed for the reason the logic gives (a missing name or
+  an import error doesn't count), or you break the logic on purpose once, run the test and quote its failure, then put
+  the line back and see it pass. Never commit the break. The quoted failure
   goes under **Test first** on a first build, and under **Proof** in any other round. Where the repo has no way to
   test the kind of file the logic is in, name the logic under **Not verified** instead of leaving it out.
 - **Moved code keeps its guards.** When you move, extract, inline or rewrite code, every check that ran before that
@@ -119,8 +122,9 @@ this round made), or `Built: 0 commits; Not verified: …` for a round with no c
 contain:
 1. **Changes:** what you changed and why, by file.
 2. **Commits:** `git log --oneline <base_sha>..HEAD` for this round.
-3. **Proof:** the passing output of `quorum-checks --changed` and the `eval.md` checks you ran. In any round but the
-   first build, also the quoted failing run of each new test (risky-logic tests included).
+3. **Proof:** the passing output of `quorum-checks --changed`, quoting its `== verify-completion.sh` and
+   `== <check>: <command>` lines (such as `== test: make test`) and its last line, and the `eval.md` checks you ran.
+   In any round but the first build, also the quoted failing run of each new test (risky-logic tests included).
 4. **Test first** (first build): for each new test, the line of its failing output that gives the reason (before the
    code, or with the behavior broken on purpose for a test-only task or a risky-logic test written after its code),
    and its passing output after.
@@ -131,7 +135,8 @@ contain:
    Evidence: app/report.py:40 passes every row through csv.writer, which quotes commas; `python3 app/report.py
    export tests/data/comma.json` prints "Acme, Inc." in quotes.
    ```
-6. **Not verified:** what you did not check. Name each of these that applies: `eval.md` rows you did not run, and
+6. **Not verified:** on its own line, even though the status line repeats it: what you did not check. Anything the
+   reply says you skipped, cut off or did not see is named here and in the status line. Name each of these that applies: `eval.md` rows you did not run, and
    why; platforms, shells or modes the change runs on that you did not run; risky logic left with no test; callers
    and sibling forms you found and did not open. When there is nothing to name, write `Not verified: nothing`.
    Never leave this item out.

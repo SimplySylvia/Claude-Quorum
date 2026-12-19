@@ -2,8 +2,8 @@
 // the stage rail, count findings the way bin/quorum-findings does, and read the specs, proofs, and reports the skills
 // save in .tasks/<slug>/. No `$` here, so tests can call them directly.
 
-import type { Blind, Check, Findings, Frontmatter, PlanStep, Proof, PullRequest, QuorumAgent, Requirement, Reviewer, Section, Snapshot, Spec, Spend, Stage, Verdict } from '../../types'
-import { clip, parseRequirements, plain, plural, repoPath, section, slashes, tableRows } from './plan-md.js'
+import type { Blind, Check, EscalatedCause, Findings, Frontmatter, PlanStep, Proof, PullRequest, QuorumAgent, RailMarks, Requirement, Reviewer, Section, Snapshot, Spec, Spend, Stage, Verdict } from '../../types'
+import { clip, countPlanSteps, parseRequirements, plain, plural, repoPath, section, slashes, tableRows } from './plan-md.js'
 import { cellWidth, cutEnd } from './tree'
 
 export { countPlanSteps, keptFindings, parseFileList, parsePlanSteps, plural, section } from './plan-md.js'
@@ -12,7 +12,10 @@ export const STAGES = ['Spec', 'Plan', 'Build', 'Review', 'Blind test', 'PR'] as
 
 // Where each status sits on the rail. MERGED sits on the PR stage with every stage done (see stages). HALTED and
 // ESCALATED keep the stage the task was in (see stageOf).
+// DRAFT-AWAITING-VISUAL-SIGNOFF stays on Spec here, so the Now card keeps the spec card during the sign-off; railOf
+// draws it on Plan.
 const STAGE_OF: Record<string, number> = {
+  SPECCING: 0,
   'DRAFT-AWAITING-VISUAL-SIGNOFF': 0,
   PLANNING: 1,
   BUILDING: 2,
@@ -25,7 +28,9 @@ const STAGE_OF: Record<string, number> = {
 }
 
 // The same table as skills/pipeline-laws "Where a task is, and what comes next", with its backticks dropped.
+// SPECCING's has no /quorum: command, so no Next button is drawn while the spec is being written.
 const NEXT: Record<string, string> = {
+  SPECCING: 'The spec is being written; spec-and-eval <slug> resumes it if it stopped',
   'DRAFT-AWAITING-VISUAL-SIGNOFF': 'Review mockup.html, then /quorum:plan',
   PLANNING: '/quorum:plan',
   BUILDING: '/quorum:build, or /quorum:review-loop once code exists',
@@ -36,7 +41,13 @@ const NEXT: Record<string, string> = {
   'AWAITING-HUMAN': 'Review the files in the summary, then /quorum:pr-draft',
   MERGED: 'Done. Optionally /quorum:retro or /quorum:codify-lesson',
   HALTED: 'Pick a redesign from the post-mortem, then /quorum:spec-and-eval --redesign',
-  ESCALATED: 'Fix the failing checks; the next pass restores the status',
+  ESCALATED: 'Find why the checks fail, then fix it; the next pass restores the status',
+}
+
+// The ESCALATED next step for a cause the Stop hook recorded; a failure, or no cause, keeps NEXT's.
+const ESCALATED_NEXT: Partial<Record<EscalatedCause, string>> = {
+  timeout: 'Raise verify_timeout_s (1700 at most); the next pass restores the status',
+  killed: 'The system ended the checks: free memory or raise verify_timeout_s; the next pass restores the status',
 }
 
 export const isStuck = (status: string) => status === 'HALTED' || status === 'ESCALATED'
@@ -45,6 +56,7 @@ export const isStuck = (status: string) => status === 'HALTED' || status === 'ES
 export const GLYPH: Record<Stage['state'], [string, string]> = {
   done: ['✓', 'success'],
   active: ['●', 'claude'],
+  next: ['◎', 'claude'],
   waiting: ['◆', 'warning'],
   stuck: ['✗', 'error'],
   todo: ['○', 'inactive'],
@@ -107,6 +119,27 @@ export const scalar = (fm: Frontmatter, key: string) => {
 
 export const count = (fm: Frontmatter, key: string) => Number(scalar(fm, key)) || 0
 
+// state.md's escalated_cause: one of the three causes the Stop hook records, else '' (none, null, or anything else).
+export const causeOf = (fm: Frontmatter): EscalatedCause => {
+  const v = scalar(fm, 'escalated_cause')
+  return v === 'failed' || v === 'timeout' || v === 'killed' ? v : ''
+}
+
+// The toast for a task the Stop hook escalated outside a run: the cause and its count in a row. No cause (a task
+// escalated before the hook recorded one) names no count, since the limit it reached isn't known.
+export function escalatedToast(cause: EscalatedCause, blocks: number, timeouts: number): string {
+  if (cause === 'failed') return `ESCALATED: the Stop-hook checks failed ${plural(blocks, 'time')} in a row`
+  if (cause === 'timeout') return `ESCALATED: the Stop-hook checks timed out ${plural(timeouts, 'time')} in a row`
+  if (cause === 'killed') return `ESCALATED: the system ended the Stop-hook checks ${plural(timeouts, 'time')} in a row`
+  return 'ESCALATED: the Stop-hook checks failed'
+}
+
+// The Stop hook's counts in a row, as the task view words them: the blocks, the timeouts, or both; '' for neither.
+export function stopHookNote(blocks: number, timeouts: number): string {
+  const parts = [blocks > 0 ? `blocked ${plural(blocks, 'time')}` : '', timeouts > 0 ? `timed out ${plural(timeouts, 'time')}` : ''].filter(Boolean)
+  return parts.length > 0 ? `Stop hook ${parts.join(', ')}` : ''
+}
+
 export const list = (fm: Frontmatter, key: string) => {
   const v = fm[key]
   return Array.isArray(v) ? v : []
@@ -146,8 +179,120 @@ export function stages(status: string, risk: string, current: number, isFast = f
   })
 }
 
-export function nextStep(status: string, risk: string): string {
+// The task folder's texts and file checks the rail reads: plan.md's text ('' when missing), each proof's text
+// (undefined when missing), whether simplify.md, .blind-mode-active and a review/pending-*.md exist, and whether pr.md
+// holds text that isn't blank.
+export type RailFiles = { plan: string; proofBuild?: string; proofFinal?: string; hasSimplify: boolean; hasBlindMarker: boolean; hasPendingReview: boolean; isPrDrafted: boolean }
+
+// The markers railOf places a task by. The build proof is `fail` with any FAIL row, `pass` with a PASS row and no
+// FAIL row, `open` with neither (SKIPPED rows alone), and `none` with no proof-build.md. The final proof fails only
+// when its `Proof: … at <sha>` is HEAD's (so `head` '' never fails it), with a FAIL row or a verdict other than MET.
+export function railMarks(fm: Frontmatter, f: RailFiles, head: string): RailMarks {
+  const results = f.proofBuild ? parseProof(f.proofBuild, 'proof-build.md').rows.map(r => r.result) : null
+  const final = f.proofFinal ? parseProof(f.proofFinal, 'proof-final.md') : null
+  return {
+    hasPlan: f.plan.trim() !== '',
+    planSteps: countPlanSteps(f.plan),
+    planRounds: count(fm, 'plan_rounds'),
+    round: count(fm, 'round'),
+    built: list(fm, 'built_steps').map(Number).filter(n => Number.isInteger(n) && n > 0),
+    buildProof: results === null ? 'none' : results.includes('FAIL') ? 'fail' : results.includes('PASS') ? 'pass' : 'open',
+    hasSimplify: f.hasSimplify,
+    hasBlindMarker: f.hasBlindMarker,
+    isEarlyBlind: scalar(fm, 'early_blind') !== '',
+    hasBaseSha: scalar(fm, 'base_sha') !== '',
+    hasPendingReview: f.hasPendingReview,
+    isPrDone: f.isPrDrafted,
+    isFinalFailing: final !== null && head !== '' && final.rev !== '' && !isStaleProof(final.rev, head)
+      && (final.rows.some(r => r.result === 'FAIL') || final.verdicts.some(v => v.verdict !== 'MET')),
+  }
+}
+
+// Whether the build is finished: proof-build.md passes, and on a sliced plan built_steps holds every step, whatever
+// the proof says.
+export function isBuilt(m: RailMarks, isFast: boolean): boolean {
+  const isSliced = m.planSteps >= SLICE_AT && !isFast
+  return m.buildProof === 'pass' && (!isSliced || Array.from({ length: m.planSteps }, (_, i) => i + 1).every(n => m.built.includes(n)))
+}
+
+// Whether the task has an early blind test before its review loop. A LOW or fast task has none (skills/run: it goes
+// from simplify-diff to review-loop).
+export function hasEarlyBlind(risk: string, isFast: boolean): boolean {
+  return (risk === 'MEDIUM' || risk === 'HIGH') && !isFast
+}
+
+// What railOf places a task by: its status and risk, `stage` from stageFor (used for HALTED, ESCALATED and any status
+// the table below doesn't name), the PR stage's line (prDetail), whether a Quorum agent is running, and its markers.
+export type RailFacts = { status: string; risk: string; stage: number; isFast: boolean; maxRounds: number; prDetail: string; isAgentRunning: boolean; marks: RailMarks }
+
+// The Next line while a proof fails, in place of the status's own.
+export const FAILING_NEXT = 'Fix the failing checks, then rerun the stage'
+
+// The stage rail from the status and the task folder's markers: a stage counts finished only by the write its skill
+// makes last, and the current stage takes one of ● (working), ◎ (next: the stage Next starts), ◆ (your move) or ✗
+// (stuck, or checks failing), with its label. `isFailing`: the ✗ is a failing proof. MERGED and no status draw as
+// stages does, with no label.
+export function railOf(f: RailFacts): { stages: Stage[]; label: string; isFailing: boolean } {
+  const { status, risk, isFast, isAgentRunning: isRunning, marks: m } = f
+  if (status === 'MERGED' || status === '') return { stages: stages(status, risk, f.stage, isFast), label: '', isFailing: false }
+  const at = (name: typeof STAGES[number]) => STAGES.indexOf(name)
+  const isSliced = m.planSteps >= SLICE_AT && !isFast
+  const isBuildDone = isBuilt(m, isFast)
+  const isPlanning = status === 'PLANNING' || status === 'DRAFT-AWAITING-VISUAL-SIGNOFF'
+  const current = status === 'SPECCING' ? at('Spec')
+    : isPlanning ? at('Plan')
+      : status === 'BUILDING' ? (isBuildDone && m.hasSimplify ? at('Review') : at('Build'))
+        : status === 'IN_REVIEW' ? at('Review')
+          : status === 'CONVERGED' ? (risk === 'LOW' ? at('Review') : at('Blind test'))
+            : status === 'BLIND-TEST' ? at('Blind test')
+              : status === 'READY' || status === 'AWAITING-HUMAN' ? at('PR')
+                : f.stage
+  const name = STAGES[current] ?? ''
+  const review = m.round > 0 ? `Review ${m.round}/${f.maxRounds}` : 'Review'
+  // Today's label for a stage the table places by stageFor: Review's round, the PR's line, else the stage's name.
+  const named = name === 'Review' ? review : name === 'PR' ? f.prDetail || 'PR' : name
+  const isBuilding = status === 'BUILDING' && name === 'Build'
+  const isReviewing = status === 'BUILDING' && name === 'Review'
+  const isEarly = hasEarlyBlind(risk, isFast) && (m.hasBlindMarker || m.isEarlyBlind || isRunning)
+  // Requirement 11's table, in its order: the first row that fits wins, the ✗ rows first.
+  const place = (): [Stage['state'], string, boolean] => {
+    if (isStuck(status)) return ['stuck', named, false]
+    if (name === 'Build' && m.buildProof === 'fail') return ['stuck', 'Build · checks failing', true]
+    if ((status === 'CONVERGED' || status === 'BLIND-TEST') && m.isFinalFailing) return ['stuck', `${name} · checks failing`, true]
+    if (status === 'SPECCING') return ['active', 'Spec', false]
+    if (isPlanning) return [!m.hasPlan && m.planRounds === 0 && !isRunning ? 'next' : 'active', 'Plan', false]
+    if (isBuilding && !m.hasBaseSha && !isRunning) return ['next', 'Build', false]
+    if (isBuilding && !isBuildDone) return ['active', isSliced ? `Build ${m.built.length}/${m.planSteps}` : 'Build', false]
+    if (isBuilding) return [isRunning ? 'active' : 'next', 'Build · simplify next', false]
+    if (isReviewing && isEarly) return ['active', 'Review · early blind', false]
+    if (isReviewing) return isRunning ? ['active', 'Review', false] : ['next', 'Review next', false]
+    if (status === 'IN_REVIEW') {
+      return m.round === 0 && m.isEarlyBlind && !m.hasPendingReview && !isRunning ? ['next', 'Review next', false] : ['active', review, false]
+    }
+    if (status === 'CONVERGED' && risk === 'LOW') return ['active', review, false]
+    if (status === 'CONVERGED' && !isRunning) return ['next', 'Blind test', false]
+    if (status === 'CONVERGED' || status === 'BLIND-TEST') return ['active', 'Blind test', false]
+    if (status === 'READY' || status === 'AWAITING-HUMAN') return [m.isPrDone ? 'waiting' : 'next', f.prDetail || 'PR', false]
+    return ['active', named, false]
+  }
+  const [mark, label, isFailing] = place()
+  // A LOW task's Blind test and a fast task's Plan are skipped wherever they sit, except as the current stage.
+  const rail = STAGES.map((stage, i): Stage => {
+    if (i === current) return { name: stage, state: mark }
+    if ((stage === 'Blind test' && risk === 'LOW') || (stage === 'Plan' && isFast)) return { name: stage, state: 'skipped' }
+    return { name: stage, state: i < current ? 'done' : 'todo' }
+  })
+  return { stages: rail, label: name ? label : '', isFailing: name ? isFailing : false }
+}
+
+// The rail's current stage: the first whose mark isn't done, todo or skipped. Undefined when every stage is one of
+// those: MERGED, or a task whose PR GitHub reports merged before the sweep sets MERGED (railFor).
+export const currentStage = (stages: Stage[]): Stage | undefined => stages.find(s => s.state !== 'done' && s.state !== 'todo' && s.state !== 'skipped')
+
+export function nextStep(status: string, risk: string, cause: EscalatedCause = ''): string {
   if (status === 'CONVERGED' && risk === 'LOW') return 'LOW tasks already have their summary'
+  const escalated = status === 'ESCALATED' ? ESCALATED_NEXT[cause] : undefined
+  if (escalated) return escalated
   return NEXT[status] ?? '/quorum:spec-and-eval'
 }
 
@@ -312,6 +457,15 @@ export function roundReviewers(kind: 'plan' | 'review' | 'standalone' | 'breakdo
   const always = ['logic', ...(isWide ? wide : []), ...(kind !== 'review' && risk === 'HIGH' ? ['security'] : [])]
   const roles = [...always, ...['patterns', 'docs', 'tests', 'a11y', 'security'].filter(r => !always.includes(r) && files[`${r}.md`] !== undefined)]
   return roles.map(role => reviewer(role, files[`${role}.md`]))
+}
+
+// The round's reviewers (roundReviewers) with each conditional one a running agent is (`running`, the roles of the
+// recorded agents still running) though it has left no reply yet, so the roster and its count hold every reviewer at
+// work. A joined one comes last, in roundReviewers' order, with no findings.
+export function withRunning(kind: 'plan' | 'review' | 'standalone' | 'breakdown', reviewers: Reviewer[], running: string[]): Reviewer[] {
+  const conditional = kind === 'breakdown' ? ['security'] : ['docs', 'tests', 'a11y', 'security']
+  const joined = conditional.filter(role => running.includes(role) && !reviewers.some(r => r.role === role))
+  return [...reviewers, ...joined.map(role => reviewer(role, undefined))]
 }
 
 export function reviewer(role: string, text: string | undefined): Reviewer {
@@ -538,11 +692,6 @@ export function tokenCount(n: number): string {
   return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`
 }
 
-// The Quorum command in a "next step" text, for the Next button to put in the prompt; null when there's none.
-export function nextCommand(next: string): string | null {
-  return /\/quorum:[a-z][a-z-]*/.exec(next)?.[0] ?? null
-}
-
 // A title ending in a ticket id in parentheses, "Export the rows (SALES-12)", split into the title and the id.
 export function splitTicket(title: string): { title: string; ticket: string } {
   const m = /^(.*\S)\s*\(([A-Z][A-Z0-9]*-\d+)\)\s*$/.exec(title)
@@ -587,13 +736,12 @@ export function openByDefault(t: Snapshot): Record<Section, boolean> {
     checks: (t.proof !== null && t.checks.some(c => c.result === 'FAIL'))
       || t.isProofStale
       || (t.proof === null && t.expectedProof !== '')
-      || (t.stopBlocks > 0 && isHookActive(t.status))
+      || ((t.stopBlocks > 0 || t.stopTimeouts > 0) && isHookActive(t.status))
       || t.pending > 0,
     // A task halted at plan approval has no review round to show.
     rounds: t.status === 'HALTED' && t.round > 0,
     reviews: false,
     spend: false,
-    agents: false,
   }
 }
 

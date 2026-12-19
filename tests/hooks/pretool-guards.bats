@@ -37,7 +37,7 @@ building() {
   pipe '{"tool_name":"Grep","tool_input":{"pattern":"x","path":"id_rsa"}}';    [ "$status" -eq 2 ]
   pipe '{"tool_name":"Bash","tool_input":{"command":"head -1 a.txt .env"}}';  [ "$status" -eq 2 ]
   pipe '{"tool_name":"Bash","tool_input":{"command":"wc -l < .npmrc"}}';      [ "$status" -eq 2 ]
-  pipe '{"tool_name":"WebFetch","tool_input":{"url":"https://x.test/?k=AKIAABCDEFGHIJKLMNOP"}}'
+  pipe '{"tool_name":"WebFetch","tool_input":{"url":"https://x.test/?k=AKIAABCDEFGHIJKLMNOP"}}'  # quorum: allow-secret (fake key)
   [ "$status" -eq 2 ]
   pipe '{"tool_name":"Read","tool_input":{"file_path":"app/report.py"}}';     [ "$status" -eq 0 ]
   pipe '{"tool_name":"WebSearch","tool_input":{"query":"bash pattern substitution"}}'; [ "$status" -eq 0 ]

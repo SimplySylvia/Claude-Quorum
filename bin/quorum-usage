@@ -19,9 +19,9 @@
 # and the gap between the two is the parallelism. Both are read from the transcript's timestamps, so both include
 # whatever the run spent queued.
 #
-# Session rows (.tasks/.usage/<session>.tsv, written by the SessionEnd hook) are the orchestrating session's own
-# turns. A session can span several tasks, so they are never folded into a task's table; --all prints them under
-# it, as their own line.
+# Session rows (.tasks/.usage/<session>.tsv, written by the SessionEnd hook, or for a cleared session by the next
+# session's hooks/prompt-adopt.sh) are the orchestrating session's own turns. A session can span several tasks, so
+# they are never folded into a task's table; --all prints them under it, as their own line.
 #
 # Dates are parsed in awk, from the ISO-8601 UTC the transcripts write, so this works the same whether `date` is
 # GNU's or BSD's, and costs no subprocess per row.

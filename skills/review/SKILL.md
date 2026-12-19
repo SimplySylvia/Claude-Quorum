@@ -23,22 +23,34 @@ as `quorum-git`, on your PATH, with the same arguments. Quorum's own helpers alr
 
 **Reports.** Where a step says `Report file: <path>`, the agent writes its full report to that path itself and hands
 back one line, so you don't retype it. Before you start the agent, and before you ask it again, `rm -f <path>
-<path>.from-reply`. Make `Report file: <path>` the last line of its prompt, on a line of its own with nothing before
+<path>.from-reply`, with each path written out in full: Claude Code asks before an `rm` whose path holds a
+wildcard or a variable, and a run with no one to answer stops there. Make `Report file: <path>` the last line of
+its prompt, on a line of its own with nothing before
 it and the path bare (no backticks or quotes, and no `//`); the path is the relative one you would save to yourself,
 under `.tasks/` of the folder you work in (the main working tree, or the task's own worktree). Just before it, on a
 line of its own, put these words as they are: "Write your full report with the Write tool to the file named on the
 next line, then reply with one line: your report's status line, then ` · ` and that path." The two lines go
-together: a step that names a prompt's `Report file:` line means both. If the agent stops without writing the file,
-a hook asks it once to write it, and then saves its reply there with an empty `<path>.from-reply` beside it. When
-the agent has handed back, wait for the file to be there and not empty: check `test -s <path>` about once a second,
-for up to 10 seconds. Then run `quorum-report-check <kind> <path>` with the kind the step names; a file still
-missing fails it. On a failure, try once more: `rm -f <path> <path>.from-reply` and start the agent anew with the
-same prompt (a step that starts the builder or the planner says how it asks again instead), then wait and check
-again. A second failure stops the step: say which report failed and show the line the helper printed, unless the
-step says how it goes on. To ask an agent again without starting it anew, do it the same way: remove both files
-first, then wait. Outside a user gate, show the hand-back (the status line and the path), not the file, and take
-what the step decides on from the file with helpers and greps. If a reply is not one line holding ` · `, show the
-file's status line (its first line, or the `Result:` line of a proof or a blind report) and the path in its place.
+together: a step that names a prompt's `Report file:` line means both. When `.tasks/<slug>/notes.md` holds a note
+under its `## Notes` heading
+(`awk '{sub(/\r$/,"")} /^## /{f=($0=="## Notes")} f&&/^### /{n++} END{exit !n}' .tasks/<slug>/notes.md` exits 0), put
+one more line just before those two, with `<round>` from `quorum-state --task <slug> get round` (`0` before the first
+review round): "Notes from the user are in `.tasks/<slug>/notes.md`, and this is round <round>. Read its `## Notes`
+section: the notes steer your work within the spec. Where a note conflicts with `rd.md` or `eval.md`, the spec wins. A
+note whose heading names an earlier round may already be handled. Don't read the notes under
+`## Sent with Change the spec`." With no such file, or no note under `## Notes`, leave the line out. A step that
+starts an agent with "only this" still adds the line. `quorum:blind-user`'s prompt never carries it: a note may hold
+hints about the code, and the blind user must know nothing of it. Every other agent's prompt does, the friction
+triager's included. If the agent stops without writing the file, a hook asks it once to write it, and then saves its
+reply there with an empty `<path>.from-reply` beside it. When the agent has handed back, wait for the file to be there
+and not empty: check `test -s <path>` about once a second, for up to 10 seconds. Then run `quorum-report-check <kind>
+<path>` with the kind the step names; a file still missing fails it. On a failure, try once more: `rm -f <path>
+<path>.from-reply` and start the agent anew with the same prompt (a step that starts the builder or the planner says
+how it asks again instead), then wait and check again. A second failure stops the step: say which report failed and
+show the line the helper printed, unless the step says how it goes on. To ask an agent again without starting it anew,
+do it the same way: remove both files first, then wait. Outside a user gate, show the hand-back (the status line and
+the path), not the file, and take what the step decides on from the file with helpers and greps. If a reply is not one
+line holding ` · `, show the file's status line (its first line, or the `Result:` line of a proof or a blind report)
+and the path in its place.
 
 ## 1. Preconditions
 
@@ -113,8 +125,9 @@ placeholders for `/quorum:init-pipeline` to fill in). Call this `<RULES>` below.
    | `quorum:a11y-auditor` | mode **diff** | the range changes UI (markup, components, styles: for example `.tsx`, `.jsx`, `.vue`, `.svelte`, `.html`, `.css`) | `a11y.md` |
    | `quorum:security-reviewer` | (none) | HIGH, or MEDIUM with `${user_config.security_on_medium}` `true` | `security.md` |
 
-   Each gets only this, and its `Report file:` line from step 2 (fill in the values; leave out the persona line for
-   the docs auditor and the security reviewer, and use "Mode: diff" for the a11y auditor):
+   Each gets only this, and its `Report file:` line from step 2, with the notes line just before it when the
+   **Reports.** rule adds one (fill in the values; leave out the persona line for the docs auditor and the security
+   reviewer, and use "Mode: diff" for the a11y auditor):
 
    > Standalone review. Persona: <persona>. Review the diff range `<range>` (`git diff <range>`) in this repo.
    > There's no task spec or plan: the change's intent is in `.tasks/<id>/intent.md`. Read `<RULES>` and follow it,
@@ -211,8 +224,8 @@ Only when `[IMPORTANT]` findings survive.
    second failure still goes through step 3, then `quorum-state --task <id> set status INTERRUPTED`, and stops: say
    which report failed and show the line the helper printed.
 3. **Always** remove the marker afterwards, even if the builder or its report failed: `rm -f .tasks/.review-fix-active`.
-4. If the status is now `ESCALATED` (the checks failed 3 times in a row), say so, show the last failure, and stop.
-   Otherwise `quorum-state --task <id> set status REVIEWED`, log the builder's commits
+4. If the status is now `ESCALATED` (the checks failed or timed out `stop_block_limit` times in a row), say so,
+   show the last failure, and stop. Otherwise `quorum-state --task <id> set status REVIEWED`, log the builder's commits
    (`git log --oneline <range end>..HEAD`) with `quorum-state --task <id> log`, and show the builder's status line
    and the path `.tasks/<id>/fix-report.md`.
 5. Offer to review the fix with `/quorum:review <fix commit's parent>..HEAD`. Don't start it yourself.

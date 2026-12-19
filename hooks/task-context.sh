@@ -13,9 +13,10 @@
 #                    session's pointer (.tasks/.active-sessions/<id>). When CLAUDE_CODE_SESSION_ID already matches
 #                    ^[A-Za-z0-9][A-Za-z0-9_-]*$ it changes nothing (no jq, no git); otherwise it exports the JSON's
 #                    session_id as CLAUDE_CODE_SESSION_ID only when that one matches and its pointer exists under
-#                    `BIN/quorum-active-task --root`, the root whose .tasks/ that helper reads. With no pointer the
-#                    session's Bash had no id either (a Claude Code that doesn't set the variable), so the hook resolves
-#                    .tasks/.active as that Bash does. Call it after quorum_git_probe, so the helper reuses the probe,
+#                    `BIN/quorum-active-task --root` asked with that id, the root whose .tasks/ that helper reads for
+#                    the session (above a repo, the root can depend on the id). With no pointer the session's Bash
+#                    had no id either (a Claude Code that doesn't set the variable), so the hook resolves .tasks/.active
+#                    as that Bash does. Call it after quorum_git_probe, so the helper reuses the probe,
 #                    and before task_context. Always returns 0.
 # task_session_id ID BIN
 #                    task_session with the session id already read from the JSON (hook-input.sh's `session`): no jq.
@@ -66,7 +67,9 @@ task_session_id() {
   if valid_id "${CLAUDE_CODE_SESSION_ID:-}"; then return 0; fi
   valid_id "$1" || return 0
   # The folder holding .tasks/, from quorum-active-task itself, so the pointer is looked for where it reads them.
-  root=$("$2/quorum-active-task" --root 2>/dev/null) || return 0
+  # Asked with the id: in a session opened on a folder above the repo, only this session's pointer makes the repo
+  # the root.
+  root=$(CLAUDE_CODE_SESSION_ID="$1" "$2/quorum-active-task" --root 2>/dev/null) || return 0
   if [ -f "$root/.tasks/.active-sessions/$1" ]; then export CLAUDE_CODE_SESSION_ID="$1"; fi
   return 0
 }

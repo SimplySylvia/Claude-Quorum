@@ -3,7 +3,7 @@ load ../helpers
 
 # assets/src/bats-linux.sh runs in a throwaway repo holding a copy of it, run-bats.sh and the Dockerfile. $FAKE holds
 # a fake docker, which logs each call to $DOCKER_LOG and, for `run`, the names in the tar stream it is sent to
-# $TAR_LIST; `version` prints the engine's OS from $DOCKER_OS, or fails when $DOCKER_DOWN exists, and `image inspect`
+# $TAR_LIST (and the stream itself to $TAR_FILE); `version` prints the engine's OS from $DOCKER_OS, or fails when $DOCKER_DOWN exists, and `image inspect`
 # fails when $NO_IMAGE does. A fake bats logs its
 # arguments to $BATS_LOG, so a native run shows up there, and prints an empty TAP plan. A fake parallel that isn't GNU
 # parallel keeps run-bats.sh from adding --jobs on a machine that has GNU parallel (GitHub's Ubuntu runners do).
@@ -16,6 +16,7 @@ setup() {
   FAKE="$BATS_TEST_TMPDIR/fake"
   mkdir -p "$FAKE"
   DOCKER_LOG="$BATS_TEST_TMPDIR/docker.log" TAR_LIST="$BATS_TEST_TMPDIR/tar.list" BATS_LOG="$BATS_TEST_TMPDIR/bats.log"
+  TAR_FILE="$BATS_TEST_TMPDIR/tree.tar"
   DOCKER_DOWN="$BATS_TEST_TMPDIR/down" NO_IMAGE="$BATS_TEST_TMPDIR/noimage" DOCKER_OS="$BATS_TEST_TMPDIR/os"
   echo linux > "$DOCKER_OS"
   cat > "$FAKE/docker" <<FAKE
@@ -25,7 +26,7 @@ case "\$1" in
   version) [ ! -e "$DOCKER_DOWN" ] && cat "$DOCKER_OS" ;;
   image) [ ! -e "$NO_IMAGE" ] ;;
   build) cat > /dev/null; rm -f "$NO_IMAGE" ;;
-  run) tar -tf - | LC_ALL=C sort > "$TAR_LIST" ;;
+  run) tee "$TAR_FILE" | tar -tf - | LC_ALL=C sort > "$TAR_LIST" ;;
 esac
 FAKE
   printf '#!/bin/sh\nfor a in "$@"; do printf "%%s\\n" "$a"; done > "%s"\necho 1..0\n' "$BATS_LOG" > "$FAKE/bats"
@@ -93,6 +94,27 @@ linux() { PATH="$FAKE:$PATH" "$BASH" assets/src/bats-linux.sh "$@"; }
   grep -qx assets/src/bats-linux.sh "$TAR_LIST"
   ! grep -qx ignored.txt "$TAR_LIST" || false
   ! grep -qx tests/x.bats "$TAR_LIST" || false
+}
+
+@test "the tree it sends carries the modes git records, not the ones on disk, for the files still there" {
+  printf '#!/bin/sh\n' > sourced.sh; printf '#!/bin/sh\n' > run.sh; printf '#!/bin/sh\n' > gone.sh
+  git add sourced.sh run.sh gone.sh
+  git update-index --chmod=-x sourced.sh gone.sh; git update-index --chmod=+x run.sh
+  chmod +x sourced.sh; rm gone.sh
+  run linux --per-file tests/
+  [ "$status" -eq 0 ]
+  # The lists travel in a folder of the run's own, .bats-linux-modes.<pid>: only once, and gone from the tree after.
+  m=$(grep '^\.bats-linux-modes\.[0-9]*/\.bats-linux-exec$' "$TAR_LIST")
+  [ -n "$m" ]
+  [ "$(grep -c '^\.bats-linux-modes\.' "$TAR_LIST")" -eq 2 ]
+  [ ! -e "${m%/*}" ]
+  exec_list=$(tar -xOf "$TAR_FILE" "$m" | tr '\0' '\n')
+  plain_list=$(tar -xOf "$TAR_FILE" "${m%/*}/.bats-linux-plain" | tr '\0' '\n')
+  printf '%s\n' "$exec_list" | grep -qx run.sh
+  printf '%s\n' "$plain_list" | grep -qx sourced.sh
+  printf '%s\n' "$plain_list" | grep -qx tests/x.bats
+  ! printf '%s\n' "$exec_list" "$plain_list" | grep -qx gone.sh || false
+  ! printf '%s\n' "$exec_list" | grep -qx sourced.sh || false
 }
 
 @test "--changed picks the test files here and runs them as --per-file in the container" {

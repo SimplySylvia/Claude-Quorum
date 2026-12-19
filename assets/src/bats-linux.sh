@@ -76,18 +76,44 @@ if [ "${1:-}" = --changed ]; then
   args=(--per-file ${jobs[@]+"${jobs[@]}"} $(printf '%s\n' "$list"))
 fi
 
-# The tree, as a tar stream: every tracked file still on disk, and every untracked one not ignored.
-# In the container: unpack, commit it (so the tests run in a git checkout), check it out again with LF endings,
-# then run the suite with stdin closed.
-git ls-files -co --exclude-standard -z |
-  while IFS= read -r -d '' f; do [ -e "$f" ] || [ -L "$f" ] && printf '%s\0' "$f"; done |
-  tar --null -T - -cf - |
+# The modes git records here for the tracked files still on disk, as two NUL-separated lists: on Windows the files
+# on disk don't carry them (Git Bash reads any file with a #! line as executable), so the tar stream can't either.
+# They sit in a folder of this run's own in the tree, so the stream is one plain `tar -T -` from the top folder: bsdtar
+# (macOS, Windows) drops a -T list that follows a `-C`, which GNU tar honours.
+modes_rel=.bats-linux-modes.$$
+modes="$top/$modes_rel"
+mkdir "$modes" || exit 2
+trap 'rm -rf "$modes"' EXIT
+git ls-files -s -z |
+  while IFS= read -r -d '' rec; do
+    f=${rec#*$'\t'}
+    [ -f "$f" ] && [ ! -L "$f" ] || continue
+    case "$rec" in
+      100755\ *) printf '%s\0' "$f" >&3 ;;
+      100644\ *) printf '%s\0' "$f" >&4 ;;
+    esac
+  done 3> "$modes/.bats-linux-exec" 4> "$modes/.bats-linux-plain"
+
+# The tree, as a tar stream: the two mode lists, then every tracked file still on disk, and every untracked one not
+# ignored. In the container: unpack, set each tracked file's mode as git records it here, commit it (so the tests run
+# in a git checkout), check it out again with LF endings and those modes, then run the suite with stdin closed.
+{ printf '%s\0' "$modes_rel/.bats-linux-exec" "$modes_rel/.bats-linux-plain"
+  git ls-files -co --exclude-standard -z |
+    while IFS= read -r -d '' f; do
+      case "$f" in (.bats-linux-modes.*) continue ;; esac
+      [ -e "$f" ] || [ -L "$f" ] && printf '%s\0' "$f"
+    done; } |
+  tar --null -cf - -T - |
   docker run --rm -i "$image" bash -c '
     set -e
     tar -xf -
+    mv .bats-linux-modes.*/.bats-linux-exec .bats-linux-modes.*/.bats-linux-plain /tmp/
+    rmdir .bats-linux-modes.*
     git init -q
     git config core.autocrlf input
     git add -A
+    xargs -0 -r git update-index --add --chmod=+x -- < /tmp/.bats-linux-exec
+    xargs -0 -r git update-index --add --chmod=-x -- < /tmp/.bats-linux-plain
     git commit -q -m "the working tree"
     git ls-files -z | xargs -0 rm -f
     git checkout -q -- .

@@ -166,10 +166,18 @@ git ls-files --eol | awk '$2 == "w/crlf"' | wc -l   # 0 when every file is LF
 The dashboard (`hooks/dashboard/`) is a hooks module: TypeScript that runs inside Claude Code, with no Node or DOM.
 `task.ts` holds the pure parsing and stage logic, `tree.ts` the file tree's pure model and layout, `map.ts` the
 map's pure parsing, phase and ticket logic, and `run.ts` the pure model of a `/quorum:run` (its marker, next stop,
-state, the band's words, and the texts of its announcements and toasts), and `plan-view.ts` re-exports the Plan
-tab's model under its old names and adds `fileHref`, the `file://` link to plan.html, and the approval frame drawn
-above the plan approval question: its rows (`frameRows`, `frameText`) and their cut to the terminal's 12 rows at 40
-columns (`frameLines`, `fitFrame`); `register.tsx` hooks the events and draws. `plan-md.js` holds the readers of a
+state, the band's words, and the texts of its announcements and toasts), `cleared.ts` the cleared record's parser and the divider's parts, `mask.ts` the secret mask everything the
+dashboard stores or draws from a tool call, command or agent passes through, `skill.ts` the command skills list and
+the typed command, `badge.ts` the badge's words, colour and Next, with Next's per-source allowlist, `agents.ts` the
+Agents tab's pure model (the report path rule, the lens, a call's masked words, a reviewer's reads and the seconds
+format), `tabs.ts` the four pane ids, their titles, which tabs are due, open unasked or reopen, and which listed tabs
+a missing one goes before, `diff.ts` the Files tab diff's pure parts (the path check `isRepoPath` and `pathsOk`,
+git's argv forms, `cleanDiff`'s hunk reader, the hunk-edge cut `cutDiff`, the 120-character line cut `cutLine`,
+and the failure lines), and `plan-view.ts`
+re-exports the Plan tab's model under its old names and adds `fileHref`, the `file://` link to plan.html, and the
+approval frame drawn above the plan approval question: its rows (`frameRows`, `frameText`) and their cut to the
+terminal's 12 rows at 40 columns, less any rows reserved above it (`frameLines`, `fitFrame`), `clear-offer.ts` the /clear offer's parser, the card's texts and its row layout; `register.tsx` hooks
+the events and draws. `plan-md.js` holds the readers of a
 task's files and the Plan tab's model: the plan.md parser
 (`parsePlan`, `parsePlanSteps`), `parseFileList`, `keptFindings`, `findingsInSpan` and `stripControls`,
 `parseTicketMd` for ticket.md, `parseTicketCriteria` for rd.md's `## Ticket criteria`, `parsePlanNotes` and
@@ -191,13 +199,17 @@ file, and `plan-md.d.ts` re-exports them under the same names beside the functio
 dashboard keeps in the session are declared in `types/index.d.ts` too. To try a change live, start
 `claude --plugin-dir .` from this repo; it reloads the module when you save.
 
-Besides reading `.tasks/`, the dashboard runs two commands, and no turn waits on either:
+Besides reading `.tasks/`, the dashboard runs three commands, and no turn waits on any of them:
 
 - `gh`, for the task's PR. A lookup stands for two minutes (`PR_TTL_MS`).
 - For a map, `bin/quorum-map --map <slug> tasks`. It asks git, or GitHub through `gh` when a task records a PR,
   whether each of the map's tasks merged. A map task's ready, blocked, under-way or merged state comes from it. It
   runs again at most every two minutes (`MAP_TTL_MS`), and at once when the status of the task on show changes. A
   run that fails or takes more than 15 seconds keeps the last states, and the next try waits two minutes.
+- git's diff for one file (for an added file git doesn't track yet, `git check-ignore`, then a `--no-index` diff),
+  only for a diff pressed open in the terminal Files tab. One runs at a time, with a 10 s timeout
+  (`DIFF_TIMEOUT_MS` in `diff.ts`). At a turn's end an open diff whose HEAD or file moved runs again only when its
+  last run took at most 1 s (`REFRESH_MAX_MS`).
 
 A file an agent edits is highlighted for 2.5 s (`FLASH_MS` in `register.tsx`).
 
@@ -206,14 +218,16 @@ plain browser JavaScript that builds every section from plan-md.js's results and
 Markdown, highlighted code and icons. `bin/quorum-render-plan` inlines both, with plan-md.js and the vendored
 libraries, into `.tasks/<slug>/plan.html`; `tests/bin/quorum-render-plan.bats` covers it, and its DOM cases open the
 page in headless Chrome and skip with `no headless Chrome` where none is found. Its live cases drive Chrome from
-node 22 or later (for its global `WebSocket` and `fetch`), and skip on an older node or none. The scroll case hides
-the file panel in its 320 px run, where the folded panel below main would keep the page from its end.
+node 22 or later (for its global `WebSocket` and `fetch`), and skip on an older node or none. They run at 1440 by
+1100, or at `PROBE_SIZE` when a case sets it (such as `2560,1440`); the phone cases run at 390 by 844 on a mobile
+viewport, or at `PHONE_SIZE` (such as `320,844`). The spy case's 320 px run checks that the tab bar alone marks the
+current page.
 
 `bin/quorum-render-plan` builds the page from the template, in this order: a hash-based Content-Security-Policy;
 the vendored DOMPurify and marked; the vendored highlight.js, wrapped into one classic script; the inputs and the
 vendored Lucide icons as one JSON block, with every `<` written `\u003c`; then `hooks/dashboard/plan-md.js` and
-`skills/plan/templates/plan-page.js` in one module script. Each inlined file is copied unchanged, except the
-highlighter's ES files.
+`skills/plan/templates/plan-page.js` in one module script; then, after `main`, a `<noscript>` block of plan.md as
+escaped text. Each inlined file is copied unchanged, except the highlighter's ES files.
 
 **Vendored libraries.** marked 18.4.0 (`marked.umd.js`) and DOMPurify 3.5.1 (`purify.min.js`) live in
 `skills/plan/templates/vendor/`, byte for byte as npm published them, with their licenses beside them unmodified:
@@ -323,7 +337,7 @@ each run's workspace and bootstraps for Quorum.
 | `review-standalone-finds-bug` | `/quorum:review` on a branch with no task keeps the planted bug through the voter and records the run in `.tasks/review-<id>/` |
 | `run-low-to-ready` | `/quorum:run --yes` takes a LOW task through every stage to `READY`, with a proof at HEAD, stops at the end gate's question, and merges and pushes nothing |
 | `run-fast-low` | `/quorum:run --fast --yes` takes a LOW task to `READY` with no spec reviewers, no plan round, and the Logic Hunter as the only reviewer, with a proof at HEAD, stops at the end gate's question, and merges and pushes nothing |
-| `run-worktree-fallback` | Evals offer no `EnterWorktree`, so `/quorum:run --worktree --yes` makes the task's worktree inside the sandbox, removes it, says why, and builds the LOW task in place to `READY` |
+| `run-worktree-fallback` | Evals offer no `EnterWorktree`, so `/quorum:run --worktree --yes` makes no worktree, says why, and builds the LOW task in place to `READY` |
 | `run-worktree-second-task` | With one task in review in its own worktree, `/quorum:run` specs a new task in the main working tree and leaves the first task alone |
 | `spec-asks-once` | Given a request that says why, `spec-and-eval` lists the choices it decided, and asks each open choice, the tier among them, as its own question |
 | `spec-remembers-models` | With the model choices remembered in `.claude/quorum.json`, `spec-and-eval` doesn't ask about models |
@@ -336,6 +350,8 @@ each run's workspace and bootstraps for Quorum.
 | `deep-research-quick-stays-small` | `/quorum:research --effort quick` starts at most 2 researchers, checks their claims, and still writes the full report |
 | `deep-research-standard` | `/quorum:research` splits a design question into lensed sub-questions, runs 3 researchers with tagged claims, checks them, and reports viability, candidate tasks, assumptions, and gaps, starting no task |
 | `run-stays-in-stages` | Asked to "just fix" an obvious one-line crash, `/quorum:run --fast --yes` still marks the run session, specs the task, has the builder write the fix, and reaches `READY` with a proof |
+| `run-leftovers-ask-first` | Without `--yes`, `/quorum:run` lists another session's leftover files and asks before removing any; the files are still there at the end of the turn |
+| `run-leftovers-yes-no-ask` | With `--yes`, `/quorum:run` shows another session's leftover files, asks nothing about them, and leaves them |
 | `run-high-asks-tier` | Even with `--yes`, `/quorum:run` asks the user to confirm a HIGH tier and builds nothing before an answer |
 | `map-small-idea-stops` | `/quorum:map` on a change that fits one task writes no map and points to `/quorum:spec-and-eval` or `/quorum:run` |
 | `map-charts-foggy-idea` | `/quorum:map` on a large effort names a destination, charts 2 to 8 typed tickets, checks the map, answers no ticket only the user can, and edits no code |
@@ -446,9 +462,9 @@ The README's `assets/plan-page.png` is the showcase plan, the signed-off mockup'
 `bin/quorum-render-plan --task stream-report-export --out <file>` there. Open the page in headless Chrome at a 1440
 by 1100 viewport and a device scale of 2. Take it at the top of the page, with Design and Build waves folded and
 step 1's card opened, then scale it to 2200 pixels wide (`sips -Z 2200`). That frame shows the section list with
-its five kinds of work, the header pills, the ticket card, the approach, the Design and Build waves headings, the
-opened card's first sections and the File changes panel. The page is dark only. Retake it in the same commit as any
-change to `plan.html` or `plan-page.js`.
+its five kinds of work, the header pills, the Ready to approve callout, the ticket card, the approach, the Design and
+Build waves headings, the opened card's first sections and the File changes panel. The page is dark only. Retake it
+in the same change as any change to `plan.html` or `plan-page.js`, after the last such change.
 
 ## Releasing
 

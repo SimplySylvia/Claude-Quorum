@@ -5,7 +5,7 @@ load ../helpers
 # SKILL.md, so a value a step uses must be given by the stage's SKILL.md and by run's.
 STAGES="spec-and-eval plan build simplify-diff review-loop blind-test pr-draft"
 VALUES="plugin root|session|arguments|max_rounds|nit_cap|security_on_medium|reviewer_model|standard_model"
-VALUES="$VALUES|worker_model|helper_model|model_overrides|worktrees|mechanical_model|final_checks"
+VALUES="$VALUES|worker_model|helper_model|model_overrides|worktrees|mechanical_model|open_plan_page|final_checks|clear_gate"
 
 @test "every stage has a steps.md, and its SKILL.md points to it" {
   for s in $STAGES; do
@@ -269,6 +269,19 @@ SITES
   grep -qF 'rm -f <path> <path>.from-reply <path>.last-stop' "$REPO_ROOT/skills/review-loop/steps.md"
 }
 
+@test "run notes: the run, the shared Reports rule and the guard name the same notes file and Sent heading" {
+  # The run writes the file and moves a note under the Sent heading, the shared rule tells each agent to read the
+  # file but not that section, and the guard keeps agents from writing it: the three must name the same values.
+  run_skill=$(tr '\n' ' ' < "$REPO_ROOT/skills/run/SKILL.md" | tr -s ' ')
+  rule=$(reports_rule skills/review-loop/steps.md)
+  guard=$(cat "$REPO_ROOT/hooks/protect-checks.sh")
+  for want in '.tasks/<slug>/notes.md' '## Sent with Change the spec'; do
+    [[ "$run_skill" == *"$want"* ]] || { echo "skills/run/SKILL.md doesn't name: $want"; return 1; }
+    [[ "$rule" == *"$want"* ]] || { echo "the Reports rule doesn't name: $want"; return 1; }
+  done
+  [[ "$guard" == *'.tasks/<slug>/notes.md'* ]] || { echo "hooks/protect-checks.sh doesn't name: .tasks/<slug>/notes.md"; return 1; }
+}
+
 @test "every agent that edits or runs code names its tools, so it carries none of the user's other tools" {
   # An agent with no tools: line starts with every tool in the user's setup, MCP servers included, and carries their
   # definitions through each call. The blind user and the a11y auditor keep that: they drive the app with whatever
@@ -382,8 +395,9 @@ SITES
 
 @test "the plan stage renders plan.html after each save of plan.md or survivors.md" {
   steps="$REPO_ROOT/skills/plan/steps.md"
-  # One standing rule names the render, so the save points are named in one place.
-  [ "$(grep -c 'quorum-render-plan --task' "$steps")" -eq 1 ]
+  # One standing rule names the render, so the save points are named in one place. The --open run before the first
+  # approval call is not a standing render.
+  [ "$(grep -c 'quorum-render-plan --task <slug>`' "$steps")" -eq 1 ]
   rule=$(awk '/^\*\*plan\.html\.\*\*/ { on = 1 } on && /^$/ { exit } on' "$steps" | tr '\n' ' ' | tr -s ' ')
   for want in 'quorum-render-plan --task' 'Once a new `plan.md` is in place' 'after the wait' 'survivors.md'; do
     [[ "$rule" == *"$want"* ]] || { echo "the plan.html rule doesn't say: $want"; return 1; }
@@ -1160,27 +1174,27 @@ warns_near() { printf '%s\n' "$1" | awk -v n="$2" 'NR >= n && NR <= n + 2 && /wa
   # Plan: in 6. Approval, after the file list is recorded and before the plan is shown.
   text=$(section skills/plan/steps.md '## 6. Approval')
   rec=$(line_of "$text" 'quorum-files record')
-  call=$(line_of "$text" 'quorum-overlap plan')
+  call=$(line_of "$text" 'quorum-overlap plan --card')
   show=$(line_of "$text" 'Show the user')
-  [ -n "$call" ] || { echo "skills/plan/steps.md: 6. Approval doesn't run quorum-overlap plan"; return 1; }
+  [ -n "$call" ] || { echo "skills/plan/steps.md: 6. Approval doesn't run quorum-overlap plan --card"; return 1; }
   [ -n "$rec" ] && [ "$rec" -lt "$call" ] \
-    || { echo "skills/plan/steps.md: quorum-overlap plan isn't after a quorum-files record in 6. Approval"; return 1; }
+    || { echo "skills/plan/steps.md: quorum-overlap plan --card isn't after a quorum-files record in 6. Approval"; return 1; }
   [ -n "$show" ] && [ "$call" -lt "$show" ] \
-    || { echo "skills/plan/steps.md: quorum-overlap plan isn't before 'Show the user'"; return 1; }
+    || { echo "skills/plan/steps.md: quorum-overlap plan --card isn't before 'Show the user'"; return 1; }
   warns_near "$text" "$call" || { echo "skills/plan/steps.md: the overlap call doesn't say it only warns"; return 1; }
   # Build: in 4. Report, before the prover starts.
   text=$(section skills/build/steps.md '## 4. Report')
-  call=$(line_of "$text" 'quorum-overlap branch')
+  call=$(line_of "$text" 'quorum-overlap branch --card')
   prover=$(line_of "$text" 'start `quorum:prover`')
-  [ -n "$call" ] || { echo "skills/build/steps.md: 4. Report doesn't run quorum-overlap branch"; return 1; }
+  [ -n "$call" ] || { echo "skills/build/steps.md: 4. Report doesn't run quorum-overlap branch --card"; return 1; }
   [ -n "$prover" ] && [ "$call" -lt "$prover" ] \
-    || { echo "skills/build/steps.md: quorum-overlap branch isn't before the prover starts"; return 1; }
+    || { echo "skills/build/steps.md: quorum-overlap branch --card isn't before the prover starts"; return 1; }
   warns_near "$text" "$call" || { echo "skills/build/steps.md: the overlap call doesn't say it only warns"; return 1; }
   # PR draft: with the stage's slug, before the PR writer starts.
   text=$(cat "$REPO_ROOT/skills/pr-draft/steps.md")
-  call=$(line_of "$text" 'quorum-overlap --task <slug> branch')
+  call=$(line_of "$text" 'quorum-overlap --task <slug> branch --card')
   writer=$(line_of "$text" 'start `quorum:pr-writer`')
-  [ -n "$call" ] || { echo "skills/pr-draft/steps.md doesn't run quorum-overlap --task <slug> branch"; return 1; }
+  [ -n "$call" ] || { echo "skills/pr-draft/steps.md doesn't run quorum-overlap --task <slug> branch --card"; return 1; }
   [ -n "$writer" ] && [ "$call" -lt "$writer" ] \
     || { echo "skills/pr-draft/steps.md: the overlap call isn't before the PR writer starts"; return 1; }
   warns_near "$text" "$call" || { echo "skills/pr-draft/steps.md: the overlap call doesn't say it only warns"; return 1; }
@@ -1251,6 +1265,47 @@ pr_step() { awk -v a="$1" -v b="$2" 'index($0, b) == 1 { f = 0 } index($0, a) ==
   if grep -n -F 'newest' "$w"; then echo "agents/pr-writer.md still says newest"; return 1; fi
 }
 
+@test "spec-and-eval inits SPECCING, a status quorum-state accepts" {
+  # Step 4.1 and the Redesign each init the task; any word after `init <RISK> ` counts, a placeholder included.
+  f="$REPO_ROOT/skills/spec-and-eval/steps.md"
+  n=$(grep -cE 'init <RISK> [^ `.,;)]+' "$f")
+  [ "$n" -ge 2 ] || { echo "steps.md has $n init <RISK> lines, not 2 or more"; return 1; }
+  words=$(grep -oE 'init <RISK> [^ `.,;)]+' "$f" | sed 's/.* //' | sort -u)
+  [ "$words" = SPECCING ] || { echo "steps.md inits: $words"; return 1; }
+  make_repo
+  "$BIN/quorum-state" --task t init LOW "$words"
+  [ "$("$BIN/quorum-state" --task t get status)" = SPECCING ] || { cleanup_repo; return 1; }
+  cleanup_repo
+}
+
+@test "run's SPECCING row follows spec-and-eval with the --until name run.ts maps it to" {
+  # The --until cell is a value two files share: run's table and RUN_STAGE_OF in the dashboard's run.ts.
+  row=$(grep -F '| `SPECCING` |' "$REPO_ROOT/skills/run/SKILL.md")
+  [ -n "$row" ] || { echo "run/SKILL.md has no SPECCING row"; return 1; }
+  printf '%s\n' "$row" | awk -F'|' '{print $3}' | grep -qF '`spec-and-eval`' \
+    || { echo "the SPECCING row doesn't follow spec-and-eval: $row"; return 1; }
+  until_name=$(printf '%s\n' "$row" | awk -F'|' '{print $5}' | tr -d '` ')
+  mapped=$(sed -n "s/^  SPECCING: '\([a-z]*\)',\$/\1/p" "$REPO_ROOT/hooks/dashboard/run.ts")
+  [ -n "$mapped" ] || { echo "run.ts has no SPECCING line in RUN_STAGE_OF"; return 1; }
+  [ "$until_name" = "$mapped" ] || { echo "run's --until cell is '$until_name', run.ts maps SPECCING to '$mapped'"; return 1; }
+}
+
+@test "resume card: section 4 names each field of the card" {
+  # The card's title and six labels are a value section 4 and the guide's example share. Section 4's tokens go
+  # first, so a copy of only skills and tests (eval row 8) names the section 4 token it lost.
+  run_text=$(section_line skills/run/SKILL.md '## 4. When it stops')
+  guide_text=$(section_line guides/running-a-task.md '## Where it stops')
+  fields=('Resume card ·' '**Status:**' '**Why it stopped:**' '**Resume:**' '**Branch:**' '**Owed:**' '**Proof:**')
+  for want in "${fields[@]}" '/quorum:run <slug>' '/quorum:spec-and-eval --redesign <slug>' \
+      'ESCALATED (from <escalated_from>)' 'proof-build.md' 'proof-final.md' 'quorum-branch branch-of' \
+      '`status`' '`round`' '`risk`' '`worktree`' '`pending_findings`' '`stop_blocks`' '`escalated_from`'; do
+    holds "$run_text" "$want" || { echo "skills/run/SKILL.md section 4 doesn't name: $want"; return 1; }
+  done
+  for want in "${fields[@]}"; do
+    holds "$guide_text" "$want" || { echo "guides/running-a-task.md doesn't name: $want"; return 1; }
+  done
+}
+
 @test "the writing rule keeps its nine numbered rules and points to its lists" {
   w="$REPO_ROOT/skills/pipeline-laws/writing.md"; x="$REPO_ROOT/skills/pipeline-laws/writing-extra.md"
   [ -f "$x" ]
@@ -1270,4 +1325,94 @@ pr_step() { awk -v a="$1" -v b="$2" 'index($0, b) == 1 { f = 0 } index($0, a) ==
   [ "$(cat <(terms "$w") <(terms "$x") | sort -u | wc -l | tr -d ' ')" -eq 14 ]
   # The split only pays if the file every agent reads is the smaller one.
   [ "$(wc -c < "$w")" -lt 6600 ]
+}
+
+@test "steps: clear-keeps-task every stage's task lookup adopts a cleared session's task" {
+  # A stage typed first after a clear finds no task unless its lookup adopts: each anchored line must run
+  # `quorum-active-task --adopt --by /quorum:<stage>` and keep no plain `quorum-active-task`.
+  while IFS='|' read -r file anchor stage; do
+    [ -n "$file" ] || continue
+    lines=$(grep -F -- "$anchor" "$REPO_ROOT/$file") || { echo "$file has no line with: $anchor"; return 1; }
+    while IFS= read -r line; do
+      holds "$line" "quorum-active-task --adopt --by /quorum:$stage" \
+        || { echo "$file: the lookup doesn't adopt: $line"; return 1; }
+      if holds "$line" '`quorum-active-task`'; then echo "$file: a plain lookup is left: $line"; return 1; fi
+    done <<< "$lines"
+  done <<'ROWS'
+skills/blind-test/steps.md|Work on the active task|blind-test
+skills/review-loop/steps.md|Work on the active task|review-loop
+skills/simplify-diff/steps.md|Work on the active task|simplify-diff
+skills/build/steps.md|Use the slug in|build
+skills/plan/steps.md|Use the slug in|plan
+skills/pr-draft/steps.md|Use the slug in|pr-draft
+skills/pipeline-laws/SKILL.md|Find the active task with|pipeline-laws
+skills/run/SKILL.md|prints a slug whose status isn't|run
+skills/spec-and-eval/steps.md|At `SPECCING`, the spec goes on|spec-and-eval
+ROWS
+}
+
+@test "steps: clear-keeps-task the run names the marker's slug, stage and saved commands" {
+  f="$REPO_ROOT/skills/run/SKILL.md"
+  for want in 'quorum-run slug' 'quorum-run stage' 'quorum-run saved'; do
+    grep -qF -- "$want" "$f" || { echo "run/SKILL.md doesn't name: $want"; return 1; }
+  done
+}
+
+@test "steps: clear-keeps-task simplify-diff records its run and the finished-build row reads it" {
+  grep -qF 'set simplified' "$REPO_ROOT/skills/simplify-diff/steps.md" \
+    || { echo "simplify-diff/steps.md doesn't name: set simplified"; return 1; }
+  row=$(grep -F 'the build finished' "$REPO_ROOT/skills/run/SKILL.md")
+  [ -n "$row" ] || { echo "run/SKILL.md has no finished-build row"; return 1; }
+  holds "$row" 'simplified' || { echo "the finished-build row doesn't name simplified: $row"; return 1; }
+}
+
+@test "steps: clear-offer the shared offer file the boundaries name exists" {
+  [ -f "$REPO_ROOT/skills/pipeline-laws/clear-offer.md" ]
+}
+
+@test "steps: clear-offer spec-and-eval step 4 checks the gate and marks the run before its offer" {
+  s=$(section skills/spec-and-eval/steps.md '## 4. Research the approach')
+  for want in 'quorum-session requests --check' '<clear_gate>' 'quorum-run slug' 'quorum-run offered' 'skills/pipeline-laws/clear-offer.md'; do
+    holds "$s" "$want" || { echo "step 4 lacks: $want" >&2; false; }
+  done
+}
+
+@test "steps: clear-offer review-loop checks the gate between rounds, reads --yes from the run marker and marks the run" {
+  s=$(section skills/review-loop/steps.md '## 2. Each round')
+  for want in 'quorum-session requests --check' '<clear_gate>' 'quorum-run saved' 'quorum-run offered' 'quorum-run stage' 'skills/pipeline-laws/clear-offer.md'; do
+    holds "$s" "$want" || { echo "section 2 lacks: $want" >&2; false; }
+  done
+}
+
+@test "steps: clear-offer the end gate checks the gate and marks the run before its offer" {
+  s=$(subsection skills/run/SKILL.md '### The end gate')
+  for want in 'quorum-session requests --check' '<clear_gate>' 'quorum-run offered' 'skills/pipeline-laws/clear-offer.md'; do
+    holds "$s" "$want" || { echo "the end gate lacks: $want" >&2; false; }
+  done
+}
+
+@test "steps: clear-offer the end gate saves end_choice and clears it before it is used" {
+  s=$(subsection skills/run/SKILL.md '### The end gate')
+  for want in 'set end_choice pr' 'clear end_choice'; do
+    holds "$s" "$want" || { echo "the end gate lacks: $want" >&2; false; }
+  done
+}
+
+@test "a learned rule's rows show in each review round and at the end gate" {
+  f="$REPO_ROOT/skills/review-loop/steps.md"
+  sub6=$(awk '/^6\. \*\*Log the round/ { f = 1 } f && /^7\. / { exit } f' "$f")
+  [ -n "$sub6" ] || { echo "review-loop/steps.md has no sub-step 6"; return 1; }
+  for want in 'quorum-learned-rule cited' '--round'; do
+    holds "$sub6" "$want" || { echo "sub-step 6 doesn't name: $want"; return 1; }
+  done
+  disputes=$(awk '/^\*\*Disputes\.\*\*/ { f = 1 } f && /^## / { exit } f' "$f")
+  [ -n "$disputes" ] || { echo "review-loop/steps.md has no **Disputes.** paragraph"; return 1; }
+  for want in 'quorum-learned-rule cited' '--disputes'; do
+    holds "$disputes" "$want" || { echo "the Disputes paragraph doesn't name: $want"; return 1; }
+  done
+  gate=$(subsection skills/run/SKILL.md '### The end gate')
+  [ -n "$gate" ] || { echo "run/SKILL.md has no end gate"; return 1; }
+  for want in 'quorum-learned-rule cited' 'quorum-learned-rule remove' '/quorum:codify-lesson'; do
+    holds "$gate" "$want" || { echo "the end gate doesn't name: $want"; return 1; }
+  done
 }

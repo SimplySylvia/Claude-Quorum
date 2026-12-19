@@ -25,15 +25,18 @@ stops only where you must decide.
 | Mockup sign-off | UI tasks, before planning, always |
 | The requirements drawn from a ticket | With `--from-ticket`, or a `--redesign` of a ticket task, after the spec review. Also when saving the ticket fails |
 | Plan approval, with the plan's Decide questions | After plan review |
+| A note that would change the spec | After the spec, when a message you type during the run would add, drop or contradict a requirement or a check. Also with `--yes`. See [Steering a run with a note](#steering-a-run-with-a-note) |
 | A halt | The review loop or blind test runs out of rounds, the Stop hook escalates, or you choose Change the spec |
 | Your review | MEDIUM and HIGH tasks stop at `AWAITING-HUMAN`, and your review comes before the end gate |
+| A `/clear` offer | After research, between review rounds, and before the PR draft, once the context holds `clear_gate` requests. Never with `--yes`. See [Clearing the context during a run](#clearing-the-context-during-a-run) |
 | The end gate: merge locally, draft a PR, or stop | At the end of a task with no PR. Always asked, also with `--yes` |
 
 With `--yes`, it takes the spec choices it lists, the research sub-questions, and a plan with no `[IMPORTANT]` finding left.
-It still asks about a HIGH tier, a HIGH plan, a ticket's requirements, and a failed ticket save.
+It still asks about a HIGH tier, a HIGH plan, a ticket's requirements, a failed ticket save, and a note's spec-change
+question.
 
-It never pushes or opens a PR. It ends at the end gate, one question: merge the task into the local default branch,
-draft a PR (it ends with the draft and the commands to run), or stop. `--yes` never picks the merge. The merge goes
+It never pushes or opens a PR. It ends at the end gate: merge the task into the local default branch,
+draft a PR (it ends with the draft and the commands to run), or stop. `--yes` never picks the merge. When a review cited a learned rule, the end gate also shows it and asks whether it was wrong here; see [Learning from mistakes](learning-from-mistakes.md). The merge goes
 through `quorum-branch merge`'s checks, then the checks run again on the default branch; see
 [the local merge](reference.md#local-merge).
 
@@ -43,8 +46,40 @@ hold ([the MERGED status](reference.md#merged-status)). The run's and the spec's
 GitHub, a merge by hand) is marked by the next Quorum command.
 
 `--until <stage>` (`spec`, `plan`, `build`, `review`, `blind`, or `pr`) stops it after that stage. `--until build`
-stops after the simplify pass, before the early blind test. Run it again with no request to pick up from the
-task's status, so you can mix it with the single-stage commands.
+stops after the simplify pass, before the early blind test. Run it again with no request, or `/quorum:run <slug>`,
+to pick up from the task's status, so you can mix it with the single-stage commands.
+
+**The resume card.** A run that stops on a task before the task is done ends with a resume card. No card prints:
+
+- after a merge, or when the run drafts a PR or keeps an existing draft;
+- on a task that is already `MERGED`;
+- when the run stops before any task exists (for example, no `REVIEW.md`, or you stop at the first question);
+- when `/quorum:run <slug>` can't continue the task: the slug with `--map` or `--from-ticket`, or another task
+  holding this working tree. The message names the fix, then `/quorum:run <slug>`;
+- when the Stop hook escalates the task at the run's own turn end. The next `/quorum:run` that continues the task
+  prints the card;
+- when the run ends its turn with a `/clear` offer. The offer names the resume command.
+
+Where AskUserQuestion isn't offered (`claude -p`), a gate's question also prints the card first and the numbered
+question last, once the task exists. A MEDIUM task stopped by `--until plan` ends with:
+
+```markdown
+**Resume card · csv-export**
+
+- **Status:** BUILDING · round 0 · MEDIUM
+- **Why it stopped:** --until plan
+- **Resume:** `/quorum:run csv-export`
+- **Branch:** not created yet
+- **Owed:** nothing
+- **Proof:** no proof yet
+```
+
+Branch reads `not created yet` before the build makes the branch. Owed reads `nothing` when nothing is owed. Proof
+reads `no proof yet` before the first proof.
+
+`/quorum:run <slug>` picks the task up from a new session, in the main working tree or the task's worktree. A halted
+task's card gives `/quorum:spec-and-eval --redesign <slug>` instead. An escalated task stays stopped until a passing
+check restores its status.
 
 Between stages it prints one line per stage. Agents' full reports stay in `.tasks/<slug>/`.
 
@@ -54,6 +89,68 @@ without doing so, `hooks/save-report.sh` asks it once, then saves its reply ther
 builder isn't asked: its last report wins; nor is an agent whose run ended with its SubagentHandback call, as a
 background agent's does in the desktop app: its hand-back is saved at once). The stage then checks the file with `quorum-report-check`, asks once
 more when it is missing or fails, and stops on a second failure. See [the report check](reference.md#report-check).
+
+## Clearing the context during a run
+
+A long run fills the session's context. At three boundaries the run may end its turn with an offer to start fresh:
+
+- after research, once the approach is saved;
+- between review rounds, after a round's fixes are built;
+- before the PR draft, when you choose to draft a PR at the end gate.
+
+The offer is three plain lines, with no question:
+
+- `This session's context holds <N> requests. Everything is saved in .tasks/<slug>/.` says how big the context is.
+- `To continue with a fresh context: /clear, then <resume>` is the way to start fresh.
+- `To keep going as is: <resume>` continues in this session.
+
+`<resume>` is a bare `/quorum:run` in a run, and the stage's own command outside one.
+
+- `clear_gate` (default 30) sets how many requests the context must hold. `0` turns the offer off.
+- `--yes` never offers.
+- Every boundary over the gate offers again, so a long task can offer more than once.
+- The run's settings carry over a `/clear` and over the resume command typed alone: `--until`, `--yes`, the research
+  flags, `--models`, the task and the stage count.
+- A run typed with new flags starts its settings afresh.
+
+With the dashboard, the offer also shows as a card with **Clear now** and **Continue as is**. See [The /clear offer card](dashboard-reference.md#the-clear-offer-card).
+
+## Steering a run with a note
+
+You can steer `/quorum:run` while it works, without stopping it: type a message, and the run saves it as a note.
+
+- **What becomes a note:** a plain message you type while `/quorum:run` works, once the task exists and its status
+  isn't `SPECCING`.
+- **What isn't a note:**
+  - An answer to an open question.
+  - A request to stop the run: the run stops.
+  - A question about the run: the run answers it and saves nothing. A message that both asks and steers is answered
+    and saved.
+  - A slash command: it runs as usual. An empty message is ignored.
+  - A message typed before the task exists, or at `SPECCING`: it goes into the spec, as a correction to the proposal
+    or an answer in a grilling round.
+- **Where it's saved:** `.tasks/<slug>/notes.md`, under `## Notes`. Each note has a heading of the time, the task's
+  status and the review round, then your message quoted word for word. A saved note is never edited.
+- **The reply:** one line, `Saved for <stage> (<agent>)`, naming the next agent that will read the note, for example
+  `Saved for review round 2 (the builder's fix pass)`.
+  - An agent already running doesn't see the note: its prompt is fixed.
+  - When no agent that reads notes is left to start, the reply is `Saved for the end gate`.
+  - While the task halts after a `Change the spec` answer (below), the reply is `Saved, but the task is halting for
+    --redesign, which moves notes.md aside: say it again in the redesign.`
+- **Who reads it:** every agent the run starts after the note, but the blind user. The blind user must know nothing
+  of the code, and a note may hold hints about it.
+- **The spec wins:** where a note conflicts with `rd.md` or `eval.md`, the agents follow the spec.
+- **When a note would change the spec:** if the run judges that a note adds, drops or contradicts a requirement or
+  a check, it names it (`req <n>` or `row <#>`) and asks at once, before it starts the next agent:
+  - **Keep as a note**, or no answer: the note stays a steer, the spec wins, and the run goes on.
+  - **Change the spec**: the run moves the note under `## Sent with Change the spec, <date>`, logs a post-mortem
+    with two redesign options, halts the task, and ends with `/quorum:spec-and-eval --redesign <slug>`.
+  - The redesign moves `notes.md` aside as `notes.halted-<n>.md`, so the new design starts with no notes.
+  - While the question is open, a question about the run is answered and the question is asked again. A new note or
+    a request to stop counts as no answer.
+  - `--yes` never answers this question.
+- **Only the run writes it:** the check-file guard blocks any agent's write to `.tasks/<slug>/notes.md`, with the
+  limits in [Guardrails](guardrails.md#known-limits). Only the run's main session writes it.
 
 ## Kinds of task
 
@@ -95,7 +192,10 @@ with a recommended answer.
 **The plan page.** Each time the plan is written, revised or reviewed, Quorum renders it as
 `.tasks/<slug>/plan.html`, and the approval question gives the path. Open it in a browser to read the whole plan. The
 page is read-only, so you still approve in the terminal. The dashboard's Plan tab links to it. A failed render
-prints one line, and the plan stage goes on. The [README](../README.md#you-approve-the-plan) gives a tour.
+prints one line, and the plan stage goes on. When the plan is ready for approval, the page opens itself once in your
+default browser; set the `open_plan_page` option to `false` to turn that off. Over Remote Control, the page arrives
+as a file you can save and open on your phone, where it reads as five pages with a tab bar at the bottom. The
+[README](../README.md#you-approve-the-plan) gives a tour.
 
 **The question.** After plan review, Quorum asks `Approve plan`. Write notes in the dashboard's Plan tab before it
 asks. While it asks, type a note as your answer instead, which counts as Revise.
@@ -204,8 +304,8 @@ what Quorum leaves to you or to other tools.
   holds it, `quorum-branch start` refuses (exit 5). The refusal names the task (or the `/quorum:review --fix`) that
   holds the tree, and changes nothing. The two ways on are `--worktree` and `--switch-anyway`; what each does and
   risks is in [the busy-tree bullet above](#busy-tree).
-- **The overlap report.** It lists the files another unmerged task changed too. It prints at three stages, and only
-  warns: it never blocks, and nothing is asked. See [the overlap report](reference.md#overlap-report).
+- **The overlap report.** It lists the files another unmerged task changed too. It shows as one card at three stages (with no
+  shared file, one line says so), and only warns: it never blocks, and nothing is asked. See [the overlap report](reference.md#overlap-report).
   - At plan approval it compares the files the plan's steps name, and lists the shared files only. There is no
     branch to merge yet, so it can't say whether they conflict.
   - At the end of the build and at the PR draft it compares the branch's changed files and tries each merge, so it
@@ -228,19 +328,25 @@ what Quorum leaves to you or to other tools.
   the active task through `.tasks/.active`: each session that runs `quorum-active-task --set` (through
   `/quorum:spec-and-eval` or `/quorum:run`) gets its own pointer, `.tasks/.active-sessions/<session id>`, and
   resolves the task's branch, then that pointer, never `.tasks/.active`. A session with no task of its own is told
-  which task another session has and the `--set` command that makes it its own. `/clear` and resume start a new
-  session id, so set the task again there. When both sessions take the same task, they still clash on:
-  - **The Stop hook's `stop_blocks` count.** It is one counter in the task's `state.md`, and every failed check
-    run of either session, or of their agents, adds to it. The third failure in a row across both lets the stop
-    through and marks the task `ESCALATED`, though neither session failed three times. A pass in either session
-    resets it to 0 and restores the status from before, which clears an escalation the other session hit. The
-    count is read and then set with no lock, so two failures at the same moment can count as one.
+  which task another session has and the `--set` command that makes it its own. A `/clear` starts a new
+  session id, but a clear keeps the task: `hooks/session-end.sh` leaves the old session's pointer and markers, and
+  `hooks/prompt-adopt.sh` moves them to the new id at the first prompt (the second in the desktop app, which writes
+  the transcript later). Otherwise `/quorum:run` or a stage finds the task at its first command
+  (`quorum-active-task --adopt`). A resume also starts a new session id, and nothing carries over: set the task
+  again there with `quorum-active-task --set <slug>`. When both sessions take the same task, they still clash on:
+  - **The Stop hook's `stop_blocks` and `stop_timeouts` counts.** They are two counters in the task's `state.md`.
+    A failed check run of either session, or of their agents, adds to `stop_blocks`. A timed-out or killed run adds
+    to `stop_timeouts`. When either count reaches `stop_block_limit` (default 3) across both sessions, the stop goes
+    through and the task is marked `ESCALATED`, though neither session reached the limit alone. A pass in either
+    session resets both to 0 and restores the status from before, which clears an escalation the other session hit.
+    Each count is read and then set with no lock, so two failures at the same moment can count as one.
   - **The check-file guard (`hooks/protect-checks.sh`).** It reads the task's status on each call and blocks edits
     to check files only while the task is `BUILDING` or `IN_REVIEW` (`rd.md` and `eval.md` once the build has
     started). So it follows the task, not the session: while either session has the task building or in review,
     the other is blocked too. When either session moves the task out of those statuses (for example the Stop hook
     marks it `ESCALATED`), the guard lifts for both, even for a session still mid-build. A path on the task's
-    `unlocked` list is unlocked for both sessions.
+    `unlocked` list is unlocked for both sessions. It also blocks every agent's write to a task's
+    `.tasks/<slug>/notes.md`, at every status and in every session: only the run's main session writes it.
   - **The blind-test marker (`.tasks/<slug>/.blind-mode-active`).** While it exists, every session whose
     directory resolves to the task is blinded: no Read, Edit or Write of source paths, no Grep or Glob outside
     `.tasks/`, and no reading commands on source in Bash. So the other session can't read or edit the code during
@@ -262,5 +368,5 @@ what Quorum leaves to you or to other tools.
     overwrites the other's report, and a session can read and act on the other session's plan, votes or proof.
 
   Quorum adds no lock for this. `quorum-active-task --set` warns when another session's pointer already names the
-  task (the pointer may be left over from a session that crashed), and [`TODO.md`](../TODO.md) records it as a
+  task (the pointer may be left over from a session that crashed) and names `quorum-session leftovers --remove <id>`, which the stage asks before running unless the run already asked about leftovers, and [`TODO.md`](../TODO.md) records it as a
   known limit.

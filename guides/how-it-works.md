@@ -20,6 +20,19 @@ doesn't help. Quorum has one mechanism for each:
   separate prover runs the spec's checks and shows their output, including that each new test fails without the fix.
 - **Reviews never end.** Builder and reviewer can argue for dozens of rounds over the same nits. Quorum caps the
   loop at 3 rounds and nits at 2, and a voter drops weak findings.
+- **It loses its place when the context is cleared.** A `/clear` starts a new session id, and the task, the run and
+  the map belonged to the old one. So a clear keeps the old session's pointer and markers. At the new session's first
+  prompt, the `prompt-adopt.sh` hook moves them to the new id and says which task carried over, at which stage, and
+  what to type next. In the desktop app the transcript isn't written yet at the first prompt, so the hook tries
+  again at the second. Otherwise the first Quorum command finds the task: `/quorum:run`, `/quorum:map`, or a stage.
+  Nothing is picked up when the session starts: the transcript line that names the old session is written only
+  after that.
+- **It loses its place when the context is compacted.** A compaction, typed or automatic, runs the PreCompact hook
+  (`pre-compact.sh`). It asks the summary to keep the task (found from the branch, then the session's
+  pointer outside a worktree, then the run marker's slug), its status and that status's next step, where its state
+  lives, the run's settings, the map's claimed tickets, and, word for word, any question awaiting an answer. It never blocks, and it
+  says nothing outside a Quorum session. The session start after the compaction repeats the task, stage and next
+  command in a `Context compacted · …` line.
 - **Lessons don't stick.** A bug fixed today comes back next week. Quorum turns it into the cheapest thing that
   stops it, a check before a sentence, and each new plan reads what earlier tasks learned. See
   [Learning from mistakes](learning-from-mistakes.md).
@@ -92,9 +105,9 @@ sees the conversation that produced the code. The [Agents](reference.md#agents) 
   </picture>
 </p>
 
-**How a task ends.** A finished MEDIUM or HIGH task waits for your review. `/quorum:run` then asks one question, the
+**How a task ends.** A finished MEDIUM or HIGH task waits for your review. `/quorum:run` then asks the
 end gate: merge the task into the local default branch, draft a PR, or stop. It is always asked, and `--yes` never
-picks the merge. A merge passes `quorum-branch merge`'s checks and `verify-completion.sh` on the default branch before
+picks the merge. When a review cited a learned rule, the end gate also shows it and asks whether it was wrong here; see [Learning from mistakes](learning-from-mistakes.md). A merge passes `quorum-branch merge`'s checks and `verify-completion.sh` on the default branch before
 the task is `MERGED`; a drafted PR is yours to push and merge, and `quorum-state sweep` marks it `MERGED` once it
 lands. Quorum never pushes. See [the local merge](reference.md#local-merge).
 
@@ -169,10 +182,12 @@ again what you or a map already decided, and holds a question that depends on an
 research, to confirm each assumption before it goes into a spec as fact; on a spec-review finding only you can
 settle; when choosing a redesign for a halted task; and throughout a map.
 
-Building, reviewing and proving never stop to ask, except when the build finds the main working tree busy
-(`quorum-branch start` exits 5): it asks whether to use a worktree, switch anyway, or stop. `--yes` takes the
-recommended answers and lists them, but a HIGH tier, a ticket's requirements, a map's grilling and prototype
-tickets, the busy-tree question and the run's end gate still need you, and `--yes` never picks the merge. The
+Building, reviewing and proving never stop to ask, with two exceptions, and `--yes` never answers either: the build
+finds the main working tree busy (`quorum-branch start` exits 5) and asks whether to use a worktree, switch anyway,
+or stop; and during `/quorum:run`, a [note](running-a-task.md#steering-a-run-with-a-note) that would change the spec
+asks Keep as a note or Change the spec. `--yes` takes the recommended answers and lists them, but a HIGH tier, a ticket's requirements, a map's
+grilling and prototype tickets, the busy-tree question, a note's spec-change question and the run's end gate still
+need you, and `--yes` never picks the merge. The
 `grilling` skill also works on its own: ask Claude to grill you on a plan.
 
 ## Models

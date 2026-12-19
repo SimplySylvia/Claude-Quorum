@@ -39,22 +39,34 @@ set: use its default.
 
 **Reports.** Where a step says `Report file: <path>`, the agent writes its full report to that path itself and hands
 back one line, so you don't retype it. Before you start the agent, and before you ask it again, `rm -f <path>
-<path>.from-reply`. Make `Report file: <path>` the last line of its prompt, on a line of its own with nothing before
+<path>.from-reply`, with each path written out in full: Claude Code asks before an `rm` whose path holds a
+wildcard or a variable, and a run with no one to answer stops there. Make `Report file: <path>` the last line of
+its prompt, on a line of its own with nothing before
 it and the path bare (no backticks or quotes, and no `//`); the path is the relative one you would save to yourself,
 under `.tasks/` of the folder you work in (the main working tree, or the task's own worktree). Just before it, on a
 line of its own, put these words as they are: "Write your full report with the Write tool to the file named on the
 next line, then reply with one line: your report's status line, then ` · ` and that path." The two lines go
-together: a step that names a prompt's `Report file:` line means both. If the agent stops without writing the file,
-a hook asks it once to write it, and then saves its reply there with an empty `<path>.from-reply` beside it. When
-the agent has handed back, wait for the file to be there and not empty: check `test -s <path>` about once a second,
-for up to 10 seconds. Then run `quorum-report-check <kind> <path>` with the kind the step names; a file still
-missing fails it. On a failure, try once more: `rm -f <path> <path>.from-reply` and start the agent anew with the
-same prompt (a step that starts the builder or the planner says how it asks again instead), then wait and check
-again. A second failure stops the step: say which report failed and show the line the helper printed, unless the
-step says how it goes on. To ask an agent again without starting it anew, do it the same way: remove both files
-first, then wait. Outside a user gate, show the hand-back (the status line and the path), not the file, and take
-what the step decides on from the file with helpers and greps. If a reply is not one line holding ` · `, show the
-file's status line (its first line, or the `Result:` line of a proof or a blind report) and the path in its place.
+together: a step that names a prompt's `Report file:` line means both. When `.tasks/<slug>/notes.md` holds a note
+under its `## Notes` heading
+(`awk '{sub(/\r$/,"")} /^## /{f=($0=="## Notes")} f&&/^### /{n++} END{exit !n}' .tasks/<slug>/notes.md` exits 0), put
+one more line just before those two, with `<round>` from `quorum-state --task <slug> get round` (`0` before the first
+review round): "Notes from the user are in `.tasks/<slug>/notes.md`, and this is round <round>. Read its `## Notes`
+section: the notes steer your work within the spec. Where a note conflicts with `rd.md` or `eval.md`, the spec wins. A
+note whose heading names an earlier round may already be handled. Don't read the notes under
+`## Sent with Change the spec`." With no such file, or no note under `## Notes`, leave the line out. A step that
+starts an agent with "only this" still adds the line. `quorum:blind-user`'s prompt never carries it: a note may hold
+hints about the code, and the blind user must know nothing of it. Every other agent's prompt does, the friction
+triager's included. If the agent stops without writing the file, a hook asks it once to write it, and then saves its
+reply there with an empty `<path>.from-reply` beside it. When the agent has handed back, wait for the file to be there
+and not empty: check `test -s <path>` about once a second, for up to 10 seconds. Then run `quorum-report-check <kind>
+<path>` with the kind the step names; a file still missing fails it. On a failure, try once more: `rm -f <path>
+<path>.from-reply` and start the agent anew with the same prompt (a step that starts the builder or the planner says
+how it asks again instead), then wait and check again. A second failure stops the step: say which report failed and
+show the line the helper printed, unless the step says how it goes on. To ask an agent again without starting it anew,
+do it the same way: remove both files first, then wait. Outside a user gate, show the hand-back (the status line and
+the path), not the file, and take what the step decides on from the file with helpers and greps. If a reply is not one
+line holding ` · `, show the file's status line (its first line, or the `Result:` line of a proof or a blind report)
+and the path in its place.
 
 **Agents on the map.** Quorum's agents back up each decision, and none of them makes it:
 
@@ -71,16 +83,22 @@ Work from the main working tree (`quorum-active-task --main`); read `CLAUDE.md` 
 
 - **No arguments:** show `quorum-map list` (slug, open, resolved, frontier), and ask which map to work on, or
   what to chart (AskUserQuestion where it's offered, worded as `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md`
-  says). If `quorum-map sessions` lists a session other than `${CLAUDE_SESSION_ID}`, show it with its map and when
-  it started: a session ending removes its own, so one left over is either still open or crashed, and the guard
-  blocks building in it if it's resumed. Ask whether it's over; `quorum-map leave <session>` only with a yes.
+  says). Then run `quorum-session leftovers` and say its stderr line (it adopted this session's own files after a
+  clear) in one line. Show its lines: other sessions' pointers, run markers and map markers, with their hints. A
+  session that ends with a clear or an app close keeps its files, so a leftover may be open, crashed, closed, or
+  cleared with no prompt since, and its guard blocks building in it if it's resumed. Ask which sessions' files to
+  remove: multi-select, at most 4 ids per question, in the list's order (up to 4 questions per call, further calls as
+  needed), each option a session id with its kinds, slug, time and what removing does, none preselected; a question
+  with one id is single-choice, with two options: remove that session's files, or keep them. Run
+  `quorum-session leftovers --remove <id>` only for each id picked.
 - **A map slug** (`.tasks/map-<slug>/` exists): [Work through the map](#work-through-the-map), on the ticket named
   after it if there is one. With `--revise`, [Revise a decision](#revise-a-decision).
 - **Anything else** is a new idea: [Chart the map](#chart-the-map).
 
 Whenever you start working on a map, run `quorum-map enter ${CLAUDE_SESSION_ID} <slug>`, and before you stop, always
 `quorum-map leave ${CLAUDE_SESSION_ID}`, even after a question or an error. (If the session ends first, a hook
-leaves for it.)
+leaves for it. A clear keeps the marker instead: the next session adopts it at its first prompt, or its first
+`quorum-map enter`.)
 
 ## The map
 
@@ -285,7 +303,8 @@ The map is cleared: every ticket is resolved or out of scope, and nothing is lef
    | `quorum:pattern-auditor` | | always | `patterns.md` |
    | `quorum:security-reviewer` | | a task is HIGH | `security.md` |
 
-   Each gets only this, and its `Report file:` line (leave out the persona for the auditor and the security reviewer):
+   Each gets only this, and its `Report file:` line, with the notes line just before it when the **Reports.** rule
+   adds one (leave out the persona for the auditor and the security reviewer):
 
    > Mode: map. Persona: <persona>. Map `<slug>`. Review the task breakdown `.tasks/map-<slug>/tasks.md` before any
    > task starts. Read `CLAUDE.md`, `REVIEW.md`, and `.tasks/map-<slug>/map.md` first. Apply the shared writing

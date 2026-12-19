@@ -12,6 +12,13 @@
 #   quorum-active-task --all      the slug, root, code and main, one per line in that order, with an empty first
 #                                 line when there's no active task; exit 1 with no output when a path holds a newline
 #   quorum-active-task --list     every task (not standalone reviews): SLUG<TAB>STATUS<TAB>WORKTREE, one per line
+#   quorum-active-task --adopt [--by CMD]
+#                                 as plain quorum-active-task, but first, when the session has an id and no pointer,
+#                                 run marker or map marker, adopt the files of the session its transcript says was
+#                                 cleared (libexec/adopt.sh's quorum_adopt_fallback). After an adoption it prints the
+#                                 line `Cleared … · found by CMD` on stderr (CMD defaults to quorum-active-task
+#                                 --adopt) and resolves the root and slug again with the moved pointer. Every other
+#                                 mode never adopts.
 #
 # The session id is CLAUDE_CODE_SESSION_ID, which Claude Code sets in its Bash and hook subprocesses. An id is known
 # when it matches ^[A-Za-z0-9][A-Za-z0-9_-]*$; empty, unset or any other value means no id, with no error. With an
@@ -26,16 +33,23 @@
 #
 # --set with an id prints one stderr line for each other session whose pointer already names S, in byte order of
 # the ids, with the pointer's time, and still exits 0: the pointer may be left over from a session that ended
-# without SessionEnd. There is no lock. --clear never touches another session's pointer. When an id finds no task,
+# without SessionEnd. Each line ends with "; to remove its files: quorum-session leftovers --remove <id>" when that
+# id is a valid session id; --set removes nothing. There is no lock. --clear never touches another session's pointer. When an id finds no task,
 # the error names a task another session has (.tasks/.active's, else the first other pointer's) and the --set
 # command that makes it this session's.
 #
-# The root is CLAUDE_PROJECT_DIR, else the repository the current directory is in, else the current directory; for
-# a linked git worktree, the main working tree. The code is in the worktree the current directory is in, when it
-# belongs to the same repository; else in the root's. A task's own worktree is its own root: quorum-branch start
-# --worktree moves the task's folder into the worktree's .tasks/ and links it from the main tree's, because Claude
-# Code lets a session it has moved into a worktree write only inside it. Everyone else reaches the task through the
-# main tree's .tasks/<slug> link.
+# The root: when CLAUDE_PROJECT_DIR names a directory, that directory, with one exception. When that directory is in
+# no git work tree, the current directory's repository has its top folder inside it (compared as physical paths, so
+# C:\x, C:/x and /c/x match, and C:/a/bc is not inside C:/a/b), and that repository's main working tree holds this
+# session's pointer, the root is that repository. This is for a session opened on a folder above the repo, where
+# Claude Code sets CLAUDE_PROJECT_DIR to that folder. The pointer is the gate because a repository's author can't
+# predict or commit it, so a repo cloned there only to be read never becomes the root; with no session id there is
+# no exception. With no CLAUDE_PROJECT_DIR, the root is the repository the current directory is in, else the current
+# directory. For a linked git worktree, the root is the main working tree.
+# The code is in the worktree the current directory is in, when it belongs to the same repository; else in the
+# root's. A task's own worktree is its own root: quorum-branch start --worktree moves the task's folder into the
+# worktree's .tasks/ and links it from the main tree's, because Claude Code lets a session it has moved into a
+# worktree write only inside it. Everyone else reaches the task through the main tree's .tasks/<slug> link.
 # Bash 3.2 compatible (macOS default).
 set -euo pipefail
 
@@ -48,43 +62,46 @@ git() { quorum_git_via "$HERE/quorum-git" "$@"; }
 . "$HERE/../libexec/git-probe.sh"
 quorum_git_probe
 
-# rp DIR: what git says about DIR, memoized for this run only (quorum-branch moves .tasks/ between runs). Sets RP_TOP,
-# RP_COMMON and RP_GITDIR, and RP_HAS_TOP / RP_HAS_DIRS to 1 when the work tree / the two git dirs are known. One
-# rev-parse for all three; a second for the two dirs only when there's no work tree; and when the line count is off
-# (a path holding a newline), the three separate calls this script made before. Call it in the main shell, never
+# rp DIR [top]: what git says about DIR, memoized for this run only (quorum-branch moves .tasks/ between runs). Sets
+# RP_TOP, RP_COMMON and RP_GITDIR, RP_HAS_TOP / RP_HAS_DIRS to 1 when the work tree / the two git dirs are known, and
+# RP_KEY to the physical path the entry is keyed by. One rev-parse for all three; a second for the two dirs only when
+# there's no work tree; and when the line count is off (a path holding a newline), the three separate calls this
+# script made before. With `top`, a folder in no work tree gets only the first call, and its entry stays partial
+# until a plain `rp` of it makes the second, so no folder gets the same call twice. Call it in the main shell, never
 # inside $(...), or the memo entry is lost.
 # An entry is found first by DIR as given (this script never changes its directory, so the same string names the same
 # folder all run long), then by the folder's physical path, which costs a subshell.
 MEMO_N=0
 rp_hit() {
   RP_TOP=${MEMO_TOP[$1]}; RP_COMMON=${MEMO_COMMON[$1]}; RP_GITDIR=${MEMO_GITDIR[$1]}
-  RP_HAS_TOP=${MEMO_HAS_TOP[$1]}; RP_HAS_DIRS=${MEMO_HAS_DIRS[$1]}
+  RP_HAS_TOP=${MEMO_HAS_TOP[$1]}; RP_HAS_DIRS=${MEMO_HAS_DIRS[$1]}; RP_PART=${MEMO_PART[$1]}; RP_KEY=${MEMO_KEY[$1]}
 }
-rp() {
-  local key out i want got rest
-  i=0
-  while [ "$i" -lt "$MEMO_N" ]; do
-    if [ "${MEMO_ARG[$i]}" = "$1" ]; then rp_hit "$i"; return 0; fi
-    i=$((i + 1))
-  done
-  if key=$(CDPATH='' cd -- "$1" 2>/dev/null && pwd -P && printf x); then key=${key%x}; key=${key%$'\n'}; else key=$1; fi
-  i=0
-  while [ "$i" -lt "$MEMO_N" ]; do
-    if [ "${MEMO_KEY[$i]}" = "$key" ]; then
-      rp_hit "$i"
-      # The next lookup by this string finds it at once.
-      MEMO_ARG[MEMO_N]=$1; MEMO_KEY[MEMO_N]=$key; MEMO_TOP[MEMO_N]=$RP_TOP; MEMO_COMMON[MEMO_N]=$RP_COMMON
-      MEMO_GITDIR[MEMO_N]=$RP_GITDIR; MEMO_HAS_TOP[MEMO_N]=$RP_HAS_TOP; MEMO_HAS_DIRS[MEMO_N]=$RP_HAS_DIRS
-      MEMO_N=$((MEMO_N + 1))
-      return 0
-    fi
-    i=$((i + 1))
-  done
-  RP_TOP='' RP_COMMON='' RP_GITDIR='' RP_HAS_TOP=0 RP_HAS_DIRS=0
+# rp_entry I MODE: take memo entry I; a plain lookup (MODE empty) of a partial entry first completes it.
+rp_entry() {
+  if [ "${MEMO_PART[$1]}" = 1 ] && [ "$2" != top ]; then
+    rp_git "${MEMO_KEY[$1]}" dirs
+    MEMO_COMMON[$1]=$RP_COMMON; MEMO_GITDIR[$1]=$RP_GITDIR; MEMO_HAS_DIRS[$1]=$RP_HAS_DIRS; MEMO_PART[$1]=0
+  fi
+  rp_hit "$1"
+}
+# rp_add DIR KEY: a new memo entry for DIR holding the RP_ values.
+rp_add() {
+  MEMO_ARG[MEMO_N]=$1; MEMO_KEY[MEMO_N]=$2; MEMO_TOP[MEMO_N]=$RP_TOP; MEMO_COMMON[MEMO_N]=$RP_COMMON
+  MEMO_GITDIR[MEMO_N]=$RP_GITDIR; MEMO_HAS_TOP[MEMO_N]=$RP_HAS_TOP; MEMO_HAS_DIRS[MEMO_N]=$RP_HAS_DIRS
+  MEMO_PART[MEMO_N]=$RP_PART
+  MEMO_N=$((MEMO_N + 1))
+}
+# rp_git KEY MODE: set the RP_ values from git. MODE top: the first call only, and RP_PART=1 when it fails. MODE
+# dirs: the dirs-only call only, for a partial entry. Empty: as many as needed.
+rp_git() {
+  local out want got rest
+  RP_TOP='' RP_COMMON='' RP_GITDIR='' RP_HAS_TOP=0 RP_HAS_DIRS=0 RP_PART=0
   # want: the lines the call that succeeded should print (0 when neither did); got: the lines it printed.
-  if out=$(git -C "$key" rev-parse --show-toplevel --path-format=absolute --git-common-dir --git-dir 2>/dev/null); then
+  if [ "$2" != dirs ] && out=$(git -C "$1" rev-parse --show-toplevel --path-format=absolute --git-common-dir --git-dir 2>/dev/null); then
     want=3
-  elif out=$(git -C "$key" rev-parse --path-format=absolute --git-common-dir --git-dir 2>/dev/null); then
+  elif [ "$2" = top ]; then
+    RP_PART=1; return 0
+  elif out=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir --git-dir 2>/dev/null); then
     want=2
   else
     want=0
@@ -97,10 +114,11 @@ rp() {
     done
   fi
   if [ "$got" -ne "$want" ]; then
-    if out=$(git -C "$key" rev-parse --show-toplevel 2>/dev/null); then RP_TOP=$out; RP_HAS_TOP=1; fi
-    if out=$(git -C "$key" rev-parse --path-format=absolute --git-common-dir 2>/dev/null); then
+    # In dirs mode the first call already failed, so there is no work tree to ask for.
+    if [ "$2" != dirs ] && out=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null); then RP_TOP=$out; RP_HAS_TOP=1; fi
+    if out=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null); then
       RP_COMMON=$out
-      if out=$(git -C "$key" rev-parse --path-format=absolute --git-dir 2>/dev/null); then RP_GITDIR=$out; RP_HAS_DIRS=1; fi
+      if out=$(git -C "$1" rev-parse --path-format=absolute --git-dir 2>/dev/null); then RP_GITDIR=$out; RP_HAS_DIRS=1; fi
     fi
   elif [ "$want" -eq 3 ]; then
     RP_TOP=${out%%$'\n'*}; rest=${out#*$'\n'}; RP_COMMON=${rest%%$'\n'*}; RP_GITDIR=${rest#*$'\n'}
@@ -108,10 +126,28 @@ rp() {
   elif [ "$want" -eq 2 ]; then
     RP_COMMON=${out%%$'\n'*}; RP_GITDIR=${out#*$'\n'}; RP_HAS_DIRS=1
   fi
-  MEMO_ARG[MEMO_N]=$1; MEMO_KEY[MEMO_N]=$key; MEMO_TOP[MEMO_N]=$RP_TOP; MEMO_COMMON[MEMO_N]=$RP_COMMON
-  MEMO_GITDIR[MEMO_N]=$RP_GITDIR
-  MEMO_HAS_TOP[MEMO_N]=$RP_HAS_TOP; MEMO_HAS_DIRS[MEMO_N]=$RP_HAS_DIRS
-  MEMO_N=$((MEMO_N + 1))
+}
+rp() {
+  local key i
+  i=0
+  while [ "$i" -lt "$MEMO_N" ]; do
+    if [ "${MEMO_ARG[$i]}" = "$1" ]; then rp_entry "$i" "${2:-}"; return 0; fi
+    i=$((i + 1))
+  done
+  if key=$(CDPATH='' cd -- "$1" 2>/dev/null && pwd -P && printf x); then key=${key%x}; key=${key%$'\n'}; else key=$1; fi
+  i=0
+  while [ "$i" -lt "$MEMO_N" ]; do
+    if [ "${MEMO_KEY[$i]}" = "$key" ]; then
+      # Complete the entry found, then copy it, so the next lookup by this string finds it at once.
+      rp_entry "$i" "${2:-}"
+      rp_add "$1" "$key"
+      return 0
+    fi
+    i=$((i + 1))
+  done
+  rp_git "$key" "${2:-}"
+  RP_KEY=$key
+  rp_add "$1" "$key"
 }
 
 # These set TOP, COMMON and MAIN_TREE instead of printing, so the lookup stays in the main shell.
@@ -131,7 +167,24 @@ SESSION_PAT='^[A-Za-z0-9][A-Za-z0-9_-]*$'
 valid_slug() { [[ $1 =~ $SLUG_PAT ]]; }
 valid_session() { [[ $1 =~ $SESSION_PAT ]]; }
 
-if [ -n "${CLAUDE_PROJECT_DIR:-}" ] && [ -d "$CLAUDE_PROJECT_DIR" ]; then project=$CLAUDE_PROJECT_DIR
+# The session id, or empty when none is known. An unset variable starts no grep.
+SESSION=${CLAUDE_CODE_SESSION_ID:-}
+if [ -n "$SESSION" ] && ! valid_session "$SESSION"; then SESSION=; fi
+
+if [ -n "${CLAUDE_PROJECT_DIR:-}" ] && [ -d "$CLAUDE_PROJECT_DIR" ]; then
+  project=$CLAUDE_PROJECT_DIR
+  # A project folder in no work tree gives way to the current directory's repository inside it, when that one holds
+  # this session's pointer (the header's exception). With no id no pointer can gate, and no git call is made.
+  if [ -n "$SESSION" ]; then
+    rp "$project" top
+    if [ "$RP_HAS_TOP" != 1 ] && pkey=$RP_KEY && toplevel .; then
+      top=$TOP; rp "$top"
+      case "$RP_KEY" in "${pkey%/}"/*)
+        main_tree "$top"  # pointers live in the main tree's .tasks/, also when $top is a linked worktree
+        if [ -f "$MAIN_TREE/.tasks/.active-sessions/$SESSION" ]; then project=$top; fi ;;
+      esac
+    fi
+  fi
 elif toplevel .; then project=$TOP
 else project=$(pwd)
 fi
@@ -152,9 +205,6 @@ if common_dir "$ROOT"; then
 fi
 if [ "$CODE" != "$ROOT" ] && is_linked "$CODE" && [ -d "$CODE/.tasks" ] && [ ! -L "$CODE/.tasks" ]; then ROOT=$CODE; fi
 TASKS="$ROOT/.tasks"
-# The session id, or empty when none is known. An unset variable starts no grep.
-SESSION=${CLAUDE_CODE_SESSION_ID:-}
-if [ -n "$SESSION" ] && ! valid_session "$SESSION"; then SESSION=; fi
 POINTERS="$TASKS/.active-sessions"
 
 # read_slug FILE: sets RS to line 1 of FILE, without whitespace, when it is a valid slug whose task folder exists;
@@ -213,7 +263,7 @@ find_slug() {
 
 # warn_others S: one stderr line for each other session whose pointer names S, in byte order of the session ids.
 warn_others() {
-  local f id slug started
+  local f id slug started tail
   for f in "$POINTERS"/*; do
     [ -f "$f" ] || continue
     id=$(basename "$f")
@@ -225,8 +275,10 @@ warn_others() {
     # The pointer's time, read as quorum-map sessions reads a marker's: date -r FILE, else BSD stat.
     started=$(date -r "$f" '+%Y-%m-%d %H:%M' 2>/dev/null ||
       stat -f '%Sm' -t '%Y-%m-%d %H:%M' "$f" 2>/dev/null || echo -)
+    tail=''
+    valid_session "$id" && tail="; to remove its files: quorum-session leftovers --remove $id"
     echo "quorum-active-task: session $id also has $1 as its active task (pointer from $started);" \
-      "it may be left over from a session that ended without SessionEnd" >&2
+      "it may be left over from a session that ended without SessionEnd$tail" >&2
   done
   return 0
 }
@@ -287,6 +339,22 @@ case "${1:-}" in
       rm -f "$TASKS/.active"
     fi
     exit 0 ;;
+  --adopt)
+    by='quorum-active-task --adopt'
+    shift
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --by) [ -n "${2:-}" ] || die "--by needs a command"; by=$2; shift 2 ;;
+        *) die "unknown argument: $1" ;;
+      esac
+    done
+    if [ -n "$SESSION" ]; then
+      # Sourced here only, so the other modes never read it.
+      # shellcheck source=libexec/adopt.sh
+      . "$HERE/../libexec/adopt.sh"
+      # The pointer has moved: resolve the root, main tree and slug again with it.
+      if quorum_adopt_fallback "$HERE" "$SESSION" "$by" "$ROOT" "$MAIN"; then exec "$HERE/quorum-active-task"; fi
+    fi ;;
   "") ;;
   *) die "unknown argument: $1" ;;
 esac

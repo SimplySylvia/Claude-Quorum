@@ -9,9 +9,10 @@ as `quorum-git`, on your PATH, with the same arguments. Quorum's own helpers alr
 You are the orchestrator. You don't review or fix code yourself: reviewers review, the voter votes, the builder
 fixes. Your job is to give each of them exactly the right inputs, keep the record, and stop when the rules say.
 
-Work on the active task (`quorum-active-task`) from the repo root. Use `quorum-state`, `quorum-branch`,
-`quorum-findings`, and `quorum-files` (on your PATH) for state, ranges, counting, and the task's file list; never
-hand-edit `state.md` frontmatter.
+Work on the active task (`quorum-active-task --adopt --by /quorum:review-loop`) from the repo root. When it prints
+a line on stderr, say that line to the user. Use `quorum-state`, `quorum-branch`, `quorum-findings`, and
+`quorum-files` (on your PATH) for state, ranges, counting, and the task's file list; never hand-edit `state.md`
+frontmatter.
 
 **Worktree.** If `quorum-state get worktree` prints a path and `quorum-active-task --code` prints another, the
 task's code is in its own git worktree: call `EnterWorktree` with that `path` first, so you and the agents you start
@@ -37,22 +38,34 @@ says. The prover runs on the session's model.
 
 **Reports.** Where a step says `Report file: <path>`, the agent writes its full report to that path itself and hands
 back one line, so you don't retype it. Before you start the agent, and before you ask it again, `rm -f <path>
-<path>.from-reply`. Make `Report file: <path>` the last line of its prompt, on a line of its own with nothing before
+<path>.from-reply`, with each path written out in full: Claude Code asks before an `rm` whose path holds a
+wildcard or a variable, and a run with no one to answer stops there. Make `Report file: <path>` the last line of
+its prompt, on a line of its own with nothing before
 it and the path bare (no backticks or quotes, and no `//`); the path is the relative one you would save to yourself,
 under `.tasks/` of the folder you work in (the main working tree, or the task's own worktree). Just before it, on a
 line of its own, put these words as they are: "Write your full report with the Write tool to the file named on the
 next line, then reply with one line: your report's status line, then ` · ` and that path." The two lines go
-together: a step that names a prompt's `Report file:` line means both. If the agent stops without writing the file,
-a hook asks it once to write it, and then saves its reply there with an empty `<path>.from-reply` beside it. When
-the agent has handed back, wait for the file to be there and not empty: check `test -s <path>` about once a second,
-for up to 10 seconds. Then run `quorum-report-check <kind> <path>` with the kind the step names; a file still
-missing fails it. On a failure, try once more: `rm -f <path> <path>.from-reply` and start the agent anew with the
-same prompt (a step that starts the builder or the planner says how it asks again instead), then wait and check
-again. A second failure stops the step: say which report failed and show the line the helper printed, unless the
-step says how it goes on. To ask an agent again without starting it anew, do it the same way: remove both files
-first, then wait. Outside a user gate, show the hand-back (the status line and the path), not the file, and take
-what the step decides on from the file with helpers and greps. If a reply is not one line holding ` · `, show the
-file's status line (its first line, or the `Result:` line of a proof or a blind report) and the path in its place.
+together: a step that names a prompt's `Report file:` line means both. When `.tasks/<slug>/notes.md` holds a note
+under its `## Notes` heading
+(`awk '{sub(/\r$/,"")} /^## /{f=($0=="## Notes")} f&&/^### /{n++} END{exit !n}' .tasks/<slug>/notes.md` exits 0), put
+one more line just before those two, with `<round>` from `quorum-state --task <slug> get round` (`0` before the first
+review round): "Notes from the user are in `.tasks/<slug>/notes.md`, and this is round <round>. Read its `## Notes`
+section: the notes steer your work within the spec. Where a note conflicts with `rd.md` or `eval.md`, the spec wins. A
+note whose heading names an earlier round may already be handled. Don't read the notes under
+`## Sent with Change the spec`." With no such file, or no note under `## Notes`, leave the line out. A step that
+starts an agent with "only this" still adds the line. `quorum:blind-user`'s prompt never carries it: a note may hold
+hints about the code, and the blind user must know nothing of it. Every other agent's prompt does, the friction
+triager's included. If the agent stops without writing the file, a hook asks it once to write it, and then saves its
+reply there with an empty `<path>.from-reply` beside it. When the agent has handed back, wait for the file to be there
+and not empty: check `test -s <path>` about once a second, for up to 10 seconds. Then run `quorum-report-check <kind>
+<path>` with the kind the step names; a file still missing fails it. On a failure, try once more: `rm -f <path>
+<path>.from-reply` and start the agent anew with the same prompt (a step that starts the builder or the planner says
+how it asks again instead), then wait and check again. A second failure stops the step: say which report failed and
+show the line the helper printed, unless the step says how it goes on. To ask an agent again without starting it anew,
+do it the same way: remove both files first, then wait. Outside a user gate, show the hand-back (the status line and
+the path), not the file, and take what the step decides on from the file with helpers and greps. If a reply is not one
+line holding ` · `, show the file's status line (its first line, or the `Result:` line of a proof or a blind report)
+and the path in its place.
 
 ## 0. Preconditions
 
@@ -106,8 +119,9 @@ Let N = `quorum-state get round` + 1. Stop the loop if N > max_rounds (see step 
    round's findings were all the two always-run hunters'. If `survivors.md` of round N-1 isn't there (an
    interrupted run), fall back to the table's own When rules, as at round 1.
 
-   Each gets only this, and its `Report file:` line from sub-step 4 (fill in the values; leave out the persona line for
-   the docs auditor), never your own notes or the builder's report:
+   Each gets only this, and its `Report file:` line from sub-step 4, with the notes line just before it when the
+   **Reports.** rule adds one (fill in the values; leave out the persona line for the docs auditor), never your own
+   notes or the builder's report:
 
    > Persona: <persona, or "Mode: diff" for the a11y auditor>. Task: `<slug>`. Review the diff range `<RANGE>`
    > (`git diff <RANGE>`) in this repo. Read `REVIEW.md` and `CLAUDE.md`. For the spec and the checks, run
@@ -152,11 +166,33 @@ Let N = `quorum-state get round` + 1. Stop the loop if N > max_rounds (see step 
    `quorum-findings check survivors.md`; if it fails, ask the voter once to fix the format.
 6. **Log the round:** pipe a short block to `quorum-state log`:
    `## Round <N> (<RANGE>)`, the `quorum-findings summary` line, the Pattern Categories, the number of `DROP`
-   lines in `votes.md`, and the number of lines in `out-of-scope.md`.
+   lines in `votes.md`, and the number of lines in `out-of-scope.md`. Before you pipe the block, run
+   `quorum-learned-rule cited <slug> --round <N>`. Each line it prints,
+   `<round><TAB><KEEP|DROP><TAB><rule><TAB><finding>`, becomes one row after the block's `quorum-findings summary`
+   line: `- round <round> · <kept|dropped> <finding> · learned rule: <rule>`. Show the same rows in the chat right
+   under the round's one-line summary (the voter's hand-back line, or in `/quorum:run` the `▸ Review round` line).
+   When it prints nothing, add no row and no heading. A non-zero exit adds one line,
+   `Learned-rule rows unavailable: <its stderr line>`, to the block and the chat, and the round goes on.
 7. **Route:**
    - `quorum-findings count IMPORTANT survivors.md` is 0 → `quorum-state set status CONVERGED`, go to step 6.
    - N = max_rounds → go to step 5 (HALTED).
-   - Otherwise `quorum-branch record`, start the builder (step 4) with `survivors.md`, then start round N+1.
+   - Otherwise `quorum-branch record`, start the builder (step 4) with `survivors.md`, then sub-step 8, then start
+     round N+1.
+8. **Offer a /clear between rounds.** This runs once step 4 is done with this round's builder: its commits are
+   recorded and logged, `review/builder.md` is checked, and any dispute and the second pass are handled. It runs
+   before round N+1's sub-step 1. It never runs after step 1's pending findings, on the `CONVERGED` or `HALTED`
+   routes, or when step 4 stopped the loop.
+   - Run `quorum-run saved <session>`. When it prints a `yes` line, skip this sub-step and run no count.
+   - Otherwise run `quorum-session requests --check --gate <clear_gate> <session>`. On any exit but 0, say nothing
+     about it and start round N+1.
+   - On exit 0, in a `/quorum:run` session, run `quorum-run offered <session>`. Then end the turn with the offer in
+     `<plugin root>/skills/pipeline-laws/clear-offer.md`.
+   - `<resume>` is a bare `/quorum:run` in a run, else a bare `/quorum:review-loop`. The task stays `IN_REVIEW` at
+     round N.
+   - **A Stop-hook block.** When the Stop hook blocks the turn that ended with this offer, say in one line that the
+     offer is withdrawn and the round goes on. In a `/quorum:run` session, run `quorum-run stage <session>` once:
+     `offered` lowered `stages` by one for a resume that now never runs, and this puts the count back. Then start
+     round N+1. Leave the marker's `offered` line.
 
 ## 3. Hand-off rules
 
@@ -223,6 +259,11 @@ your dispute: fix them, or say exactly what stops you. Apply the shared test rul
 `<plugin root>/skills/pipeline-laws/writing.md`."); when it hands back, `quorum-files record` again, then wait for its
 report and check it as above. The ones it dropped are disputes upheld: log how many with the round, and they count
 toward lessons (step 7). The next round's reviewers still check the whole fix, so a wrong drop shows up again.
+
+After the `quorum-report-check review ... disputes.md` check passes, run
+`quorum-learned-rule cited <slug> --round <N> --disputes`. Log its rows with the round's dispute count, and show
+them in the chat in the same row format and with the same nothing and non-zero rules as sub-step 6 of step 2, the
+source of the format.
 
 ## 5. HALTED
 

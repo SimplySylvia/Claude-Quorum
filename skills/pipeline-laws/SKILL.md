@@ -19,13 +19,15 @@ description: Quorum's universal engineering laws and stage map. Use when decidin
 
 ## Where a task is, and what comes next
 
-Find the active task with `quorum-active-task` and its status with `quorum-state get status`. Then suggest the
+Find the active task with `quorum-active-task --adopt --by /quorum:pipeline-laws` and its status with
+`quorum-state get status`. When the first prints a line on stderr, say that line to the user. Then suggest the
 next command. Never start one yourself: every Quorum command is run by the user. `/quorum:run` takes a task
 through these stages in order when the user starts it.
 
 | Status | Next command |
 |---|---|
 | (no task) | `/quorum:spec-and-eval`; or, to review a branch, PR, or range without a task, `/quorum:review`; or, to simplify a branch with no task, `/quorum:simplify`; or, to decide whether there's a task at all and which way, `/quorum:research`; or, for an effort too big for one task, `/quorum:map` |
+| `SPECCING` | The spec is being written; `/quorum:spec-and-eval <slug>` resumes it if it stopped |
 | `DRAFT-AWAITING-VISUAL-SIGNOFF` | The user reviews `mockup.html`, then `/quorum:plan`, which records the sign-off |
 | `PLANNING` | `/quorum:plan`: write and review `plan.md`, then approve it |
 | `BUILDING` | `/quorum:build` if no code exists yet, or a large plan's step-by-step build stopped partway (`quorum-plan sliced` succeeds and `quorum-plan next` prints a step); otherwise `/quorum:simplify-diff`, then `/quorum:review-loop`; for a MEDIUM or HIGH task the early blind test (`/quorum:blind-test`) comes first, between the two |
@@ -36,10 +38,15 @@ through these stages in order when the user starts it.
 | `AWAITING-HUMAN` | You review; end gate: merge into the local default branch, or `/quorum:pr-draft`, PR review+merge |
 | `MERGED` | Done. Optionally `/quorum:retro` or `/quorum:codify-lesson` |
 | `HALTED` | The user picks a redesign from the post-mortem, then `/quorum:spec-and-eval --redesign <slug>` |
-| `ESCALATED` | The Stop-hook checks failed 3 times in a row. Fix the environment or the failing checks; the next pass restores the previous status |
+| `ESCALATED` | The Stop-hook checks failed, or timed out, `stop_block_limit` times in a row (default 3). `escalated_cause` says which. Fix the environment or the failing checks, or raise `verify_timeout_s` for timeouts. The next pass restores the previous status |
 
 At `READY` or `AWAITING-HUMAN`, optionally `/quorum:retro` (every improvement this task points to) or
 `/quorum:codify-lesson` (one lesson).
+
+**A `/clear` offer.** A stage may end its turn with an offer to `/clear`: after the research approach is saved,
+between review rounds, and before the PR draft. It does this only once the context holds `clear_gate` requests (default
+30; `0` turns it off), and never with `--yes`. The offer is not a question, and it changes no status. The resume
+command it names continues the task. Its format is in `clear-offer.md`.
 
 A task can build in its own git worktree (`/quorum:build --worktree`, `/quorum:run --worktree`, or the `worktrees`
 setting): its branch is checked out at `.claude/worktrees/<slug>` (`quorum-state get worktree`), and the stages after
@@ -63,8 +70,9 @@ can be asked now, each with a recommended answer, and nothing the code or an ear
 happens at the spec (the proposal, then follow-ups the answers open), after research (the approach and the
 assumptions to confirm), on spec-review findings only the user can settle, at plan approval (the plan's open
 questions), when choosing a redesign, and throughout a map. Building, reviewing, and proving never stop to ask,
-except that the build asks which way to go when the main working tree is busy (`quorum-branch start` exits 5): a
-worktree, switch anyway, or stop.
+except in two cases: the build asks which way to go when the main working tree is busy (`quorum-branch start` exits
+5): a worktree, switch anyway, or stop; and `/quorum:run` asks whether a note that adds, drops or contradicts a
+requirement or a check stays a note or changes the spec (`skills/run/SKILL.md` section 3).
 
 ## Risk tiers
 

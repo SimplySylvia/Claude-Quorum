@@ -6,7 +6,9 @@
 **Git:** if a `git` command fails with an `xcode-select` or `xcrun` error (a sandbox hiding the real git), run it
 as `quorum-git`, on your PATH, with the same arguments. Quorum's own helpers already do.
 
-Use the slug in `<arguments>`, or `quorum-active-task`. Work from the repo root.
+Use the slug in `<arguments>` (or with none, `quorum-active-task --adopt --by /quorum:build`).
+With a slug, run `quorum-active-task --set <slug>` first, so this session's helpers find the task. When either
+prints a line on stderr, say that line to the user. Work from the repo root.
 
 **Picking up a sliced build.** If `base_sha` is set and `quorum-state get built_steps` lists any step, an earlier
 build stopped partway: do step 1's **A left-over blind marker.** check, then skip to step 3 and build from
@@ -30,22 +32,34 @@ runs on the session's model.
 
 **Reports.** Where a step says `Report file: <path>`, the agent writes its full report to that path itself and hands
 back one line, so you don't retype it. Before you start the agent, and before you ask it again, `rm -f <path>
-<path>.from-reply`. Make `Report file: <path>` the last line of its prompt, on a line of its own with nothing before
+<path>.from-reply`, with each path written out in full: Claude Code asks before an `rm` whose path holds a
+wildcard or a variable, and a run with no one to answer stops there. Make `Report file: <path>` the last line of
+its prompt, on a line of its own with nothing before
 it and the path bare (no backticks or quotes, and no `//`); the path is the relative one you would save to yourself,
 under `.tasks/` of the folder you work in (the main working tree, or the task's own worktree). Just before it, on a
 line of its own, put these words as they are: "Write your full report with the Write tool to the file named on the
 next line, then reply with one line: your report's status line, then ` · ` and that path." The two lines go
-together: a step that names a prompt's `Report file:` line means both. If the agent stops without writing the file,
-a hook asks it once to write it, and then saves its reply there with an empty `<path>.from-reply` beside it. When
-the agent has handed back, wait for the file to be there and not empty: check `test -s <path>` about once a second,
-for up to 10 seconds. Then run `quorum-report-check <kind> <path>` with the kind the step names; a file still
-missing fails it. On a failure, try once more: `rm -f <path> <path>.from-reply` and start the agent anew with the
-same prompt (a step that starts the builder or the planner says how it asks again instead), then wait and check
-again. A second failure stops the step: say which report failed and show the line the helper printed, unless the
-step says how it goes on. To ask an agent again without starting it anew, do it the same way: remove both files
-first, then wait. Outside a user gate, show the hand-back (the status line and the path), not the file, and take
-what the step decides on from the file with helpers and greps. If a reply is not one line holding ` · `, show the
-file's status line (its first line, or the `Result:` line of a proof or a blind report) and the path in its place.
+together: a step that names a prompt's `Report file:` line means both. When `.tasks/<slug>/notes.md` holds a note
+under its `## Notes` heading
+(`awk '{sub(/\r$/,"")} /^## /{f=($0=="## Notes")} f&&/^### /{n++} END{exit !n}' .tasks/<slug>/notes.md` exits 0), put
+one more line just before those two, with `<round>` from `quorum-state --task <slug> get round` (`0` before the first
+review round): "Notes from the user are in `.tasks/<slug>/notes.md`, and this is round <round>. Read its `## Notes`
+section: the notes steer your work within the spec. Where a note conflicts with `rd.md` or `eval.md`, the spec wins. A
+note whose heading names an earlier round may already be handled. Don't read the notes under
+`## Sent with Change the spec`." With no such file, or no note under `## Notes`, leave the line out. A step that
+starts an agent with "only this" still adds the line. `quorum:blind-user`'s prompt never carries it: a note may hold
+hints about the code, and the blind user must know nothing of it. Every other agent's prompt does, the friction
+triager's included. If the agent stops without writing the file, a hook asks it once to write it, and then saves its
+reply there with an empty `<path>.from-reply` beside it. When the agent has handed back, wait for the file to be there
+and not empty: check `test -s <path>` about once a second, for up to 10 seconds. Then run `quorum-report-check <kind>
+<path>` with the kind the step names; a file still missing fails it. On a failure, try once more: `rm -f <path>
+<path>.from-reply` and start the agent anew with the same prompt (a step that starts the builder or the planner says
+how it asks again instead), then wait and check again. A second failure stops the step: say which report failed and
+show the line the helper printed, unless the step says how it goes on. To ask an agent again without starting it anew,
+do it the same way: remove both files first, then wait. Outside a user gate, show the hand-back (the status line and
+the path), not the file, and take what the step decides on from the file with helpers and greps. If a reply is not one
+line holding ` · `, show the file's status line (its first line, or the `Result:` line of a proof or a blind report)
+and the path in its place.
 
 ## 1. Check the status
 
@@ -65,15 +79,20 @@ running in another session right now, leave the marker and stop instead: two sta
 a placeholder is off). The task's branch gets its own git worktree, so this working tree stays free: you can spec or
 build another task here meanwhile.
 
+First look for an `EnterWorktree` tool (ToolSearch `select:EnterWorktree` when your tools are deferred). If you have
+none (some hosts, such as plugin evals, don't offer it, and their sandbox may not let git write `.git/worktrees`), the
+agents can't follow the task into a worktree: make none. Say why in one line, say the task builds in this working tree
+instead, and go on below, as for exit 3.
+
 1. Run `quorum-branch start <slug> --worktree` (add `--fix` when `quorum-state get bug` is `true`, or `rd.md`
    describes a bug fix). It prints the branch,
    then the worktree's path, and records both `base_sha` and `worktree`. Exit 3 means one of these is in this working
    tree but not committed on the branch the worktree starts from: `CLAUDE.md`, `REVIEW.md`, the check script, an
    `AGENTS.md` that `CLAUDE.md` imports, or a symlinked `CLAUDE.md`'s target (a worktree gets committed files only; a
    file the repo does not have does not block): show what it printed, say the task would build in this working tree
-   instead, and go on below. Exit 4 means no link could be made for the task's folder: show what it printed, say the
-   task would build in this working tree instead, and go on below. Any other non-zero exit is a refusal: show what it
-   printed and stop.
+   instead, and go on below. Exit 4 means no link could be made for the task's folder, or git couldn't make the
+   worktree: show what it printed, say the task would build in this working tree instead, and go on below. Any other non-zero exit is a
+   refusal: show what it printed and stop.
 2. **Set it up.** A new worktree has no installed dependencies. Run the **Setup** command from the Verification Commands
    in `CLAUDE.md`, or `AGENTS.md` when `CLAUDE.md` imports it, in the worktree: `cd <path> && <setup>`. If that
    section has no Setup line, ask the user once what a fresh checkout needs (offer `quorum-detect-stack`'s `setup`,
@@ -140,8 +159,9 @@ its last ` · `, or its first line if it has none). Then run
 `quorum-report-check build .tasks/<slug>/build-report.md`. A file that never matches, or one that fails the check,
 is a failed report: ask the same builder again, without starting it anew, to Write its report only, then wait and
 check the same way. A second failure stops the build: say which report failed and show the line the helper printed.
-If `quorum-state get status` prints `ESCALATED` after the builder hands back, the checks kept failing: stop and say
-so (a sliced build says which step, as below), without the wait or the check.
+If `quorum-state get status` prints `ESCALATED` after the builder hands back, the Stop hook escalated the task (its
+checks failed or timed out `stop_block_limit` times in a row): stop and say so (a sliced build says which step, as
+below), without the wait or the check.
 
 Start the `quorum:builder` agent with this prompt (fill in the slug):
 
@@ -193,9 +213,9 @@ step K (N is the number of `quorum-plan steps`):
    `quorum-files record` line, the line gains `; not verified: <the item, joined on one line>` from the status
    line's `Not verified:` part, and nothing when that part is `nothing`.
 
-If a step can't be finished (the checks keep failing and the task escalates), stop and say which step. The next
-`/quorum:build` or `/quorum:run` starts at that step, not at the beginning. When `quorum-plan next` prints
-nothing, every step is built: go on to the proof.
+If a step can't be finished (the Stop hook escalates the task after failed or timed-out checks), stop and say which
+step. The next `/quorum:build` or `/quorum:run` starts at that step, not at the beginning. When `quorum-plan next`
+prints nothing, every step is built: go on to the proof.
 
 ## 4. Report
 
@@ -206,9 +226,10 @@ cut to one line (a `/quorum:run` keeps the chat to one line per stage), that lin
 as a sliced build's per-step line: `; not verified: <the item, joined on one line>`, or nothing when the item is
 `nothing`. A sliced build has said it on each step's line, so neither applies to it.
 
-Before the prover, run `quorum-overlap branch` and show the lines it printed to stdout (its stderr lines are not
-shown); where this stage's report is cut to one line, they follow that line. The report only warns: the stage goes
-on whatever it prints, and nothing is asked. With no line printed, say nothing about overlap.
+Before the prover, run `quorum-overlap branch --card` and show its stdout as printed (its stderr lines are not
+shown). The report only warns: the stage goes on whatever it prints, and nothing is asked. With nothing printed,
+say nothing about overlap. Where this stage's report is cut to one line (a `/quorum:run`), show the card, or the one
+line it prints when no file is shared, in full right after that line.
 
 Then start `quorum:prover`:
 
@@ -223,6 +244,8 @@ Then start `quorum:prover`:
 Report file: `.tasks/<slug>/proof-build.md`; check it with `quorum-report-check proof .tasks/<slug>/proof-build.md`,
 and show its `Result:` line and the path. If any row fails (its `| FAIL |` rows), say which, and offer to start the
 builder again with the failures (AskUserQuestion where it's offered, worded as
-`<plugin root>/skills/pipeline-laws/asking.md` says).
+`<plugin root>/skills/pipeline-laws/asking.md` says). Once that builder is done, start `quorum:prover` again with
+the same prompt and Report file, and check the new `.tasks/<slug>/proof-build.md` as before, so the proof shows the
+retried build.
 
 The next steps are `/quorum:simplify-diff`, then `/quorum:review-loop`; for a MEDIUM or HIGH task the early blind test (`/quorum:blind-test`) comes first, between the two.

@@ -7,8 +7,10 @@
 as `quorum-git`, on your PATH, with the same arguments. Quorum's own helpers already do.
 
 You are the orchestrator. You don't write or review the plan yourself: the planner writes it, reviewers review it,
-the voter votes. Use the slug in `<arguments>`, or `quorum-active-task`. Work from the repo root, and use
-`quorum-state`, `quorum-findings`, and `quorum-files` (on your PATH) for state, counting, and the task's file list.
+the voter votes. Use the slug in `<arguments>` (or with none, `quorum-active-task --adopt --by /quorum:plan`).
+With a slug, run `quorum-active-task --set <slug>` first, so this session's helpers find the task. When either
+prints a line on stderr, say that line to the user. Work from the repo root, and use `quorum-state`, `quorum-findings`, and
+`quorum-files` (on your PATH) for state, counting, and the task's file list.
 
 `<arguments>` may contain `--yes` (only when the user typed it): then approve a plan with no `[IMPORTANT]` findings
 left without asking, and say so. Don't run git commands that change the working tree, index, or history here.
@@ -18,22 +20,34 @@ The plan template is `<plugin root>/skills/plan/templates/plan.md`. Keep each ro
 
 **Reports.** Where a step says `Report file: <path>`, the agent writes its full report to that path itself and hands
 back one line, so you don't retype it. Before you start the agent, and before you ask it again, `rm -f <path>
-<path>.from-reply`. Make `Report file: <path>` the last line of its prompt, on a line of its own with nothing before
+<path>.from-reply`, with each path written out in full: Claude Code asks before an `rm` whose path holds a
+wildcard or a variable, and a run with no one to answer stops there. Make `Report file: <path>` the last line of
+its prompt, on a line of its own with nothing before
 it and the path bare (no backticks or quotes, and no `//`); the path is the relative one you would save to yourself,
 under `.tasks/` of the folder you work in (the main working tree, or the task's own worktree). Just before it, on a
 line of its own, put these words as they are: "Write your full report with the Write tool to the file named on the
 next line, then reply with one line: your report's status line, then ` · ` and that path." The two lines go
-together: a step that names a prompt's `Report file:` line means both. If the agent stops without writing the file,
-a hook asks it once to write it, and then saves its reply there with an empty `<path>.from-reply` beside it. When
-the agent has handed back, wait for the file to be there and not empty: check `test -s <path>` about once a second,
-for up to 10 seconds. Then run `quorum-report-check <kind> <path>` with the kind the step names; a file still
-missing fails it. On a failure, try once more: `rm -f <path> <path>.from-reply` and start the agent anew with the
-same prompt (a step that starts the builder or the planner says how it asks again instead), then wait and check
-again. A second failure stops the step: say which report failed and show the line the helper printed, unless the
-step says how it goes on. To ask an agent again without starting it anew, do it the same way: remove both files
-first, then wait. Outside a user gate, show the hand-back (the status line and the path), not the file, and take
-what the step decides on from the file with helpers and greps. If a reply is not one line holding ` · `, show the
-file's status line (its first line, or the `Result:` line of a proof or a blind report) and the path in its place.
+together: a step that names a prompt's `Report file:` line means both. When `.tasks/<slug>/notes.md` holds a note
+under its `## Notes` heading
+(`awk '{sub(/\r$/,"")} /^## /{f=($0=="## Notes")} f&&/^### /{n++} END{exit !n}' .tasks/<slug>/notes.md` exits 0), put
+one more line just before those two, with `<round>` from `quorum-state --task <slug> get round` (`0` before the first
+review round): "Notes from the user are in `.tasks/<slug>/notes.md`, and this is round <round>. Read its `## Notes`
+section: the notes steer your work within the spec. Where a note conflicts with `rd.md` or `eval.md`, the spec wins. A
+note whose heading names an earlier round may already be handled. Don't read the notes under
+`## Sent with Change the spec`." With no such file, or no note under `## Notes`, leave the line out. A step that
+starts an agent with "only this" still adds the line. `quorum:blind-user`'s prompt never carries it: a note may hold
+hints about the code, and the blind user must know nothing of it. Every other agent's prompt does, the friction
+triager's included. If the agent stops without writing the file, a hook asks it once to write it, and then saves its
+reply there with an empty `<path>.from-reply` beside it. When the agent has handed back, wait for the file to be there
+and not empty: check `test -s <path>` about once a second, for up to 10 seconds. Then run `quorum-report-check <kind>
+<path>` with the kind the step names; a file still missing fails it. On a failure, try once more: `rm -f <path>
+<path>.from-reply` and start the agent anew with the same prompt (a step that starts the builder or the planner says
+how it asks again instead), then wait and check again. A second failure stops the step: say which report failed and
+show the line the helper printed, unless the step says how it goes on. To ask an agent again without starting it anew,
+do it the same way: remove both files first, then wait. Outside a user gate, show the hand-back (the status line and
+the path), not the file, and take what the step decides on from the file with helpers and greps. If a reply is not one
+line holding ` · `, show the file's status line (its first line, or the `Result:` line of a proof or a blind report)
+and the path in its place.
 
 **plan.html.** Once a new `plan.md` is in place (after the wait that checks it: the `test -s` wait and
 `quorum-report-check plan` above for the first write, step 5's copy-and-compare wait and check for each revision and
@@ -43,8 +57,9 @@ page's path. If the render fails, say so in one line and go on: it doesn't stop 
 
 ## 1. Check the status
 
-`quorum-state get status` must be `PLANNING` or `DRAFT-AWAITING-VISUAL-SIGNOFF`. For any other status, say what it
-is and which command comes next (see the `pipeline-laws` skill's stage map), then stop.
+`quorum-state get status` must be `PLANNING` or `DRAFT-AWAITING-VISUAL-SIGNOFF`. At `SPECCING` the spec isn't
+finished: say so, say that `/quorum:spec-and-eval <slug>` resumes it, and stop, writing nothing. For any other
+status, say what it is and which command comes next (see the `pipeline-laws` skill's stage map), then stop.
 
 ## 2. Mockup sign-off (UI tasks)
 
@@ -109,8 +124,8 @@ docs and accessibility auditors with `standard_model`. The planner runs on the s
    | `quorum:a11y-auditor` | plan mode | UI work | `a11y.md` |
    | `quorum:security-reviewer` | plan mode | HIGH, or MEDIUM with `<security_on_medium>` `true` | `security.md` |
 
-   Each gets only this, and its `Report file:` line from sub-step 2 (leave out the persona for the auditors and the
-   security reviewer):
+   Each gets only this, and its `Report file:` line from sub-step 2, with the notes line just before it when the
+   **Reports.** rule adds one (leave out the persona for the auditors and the security reviewer):
 
    > Mode: plan. Persona: <persona>. Task: `<slug>`. Review the implementation plan `.tasks/<slug>/plan.md` before
    > any code is written: does it meet `.tasks/<slug>/rd.md` and `.tasks/<slug>/eval.md`, and is it right for this
@@ -178,15 +193,32 @@ Changes section. Every planner revision rewrites `plan.md` and is checked as the
 ## 6. Approval
 
 First run `quorum-files record`, and show the line it printed to stderr with the plan, if it printed one. Then run
-`quorum-overlap plan`, and show the lines it printed to stdout with the plan (the overlap report's stderr lines are
-not shown). The report only warns: the stage goes on whatever it prints, and nothing is asked. With no line printed,
-say nothing about overlap. With `--yes` the lines are still shown, before the approval is recorded.
+`quorum-overlap plan --card`, and show what it printed to stdout with the plan, as printed, with no rewording (the
+overlap report's stderr lines are not shown). The report only warns: the stage goes on whatever it prints, and
+nothing is asked. With nothing printed, say nothing about overlap. With `--yes` what it printed is still shown,
+before the approval is recorded.
 
 **Show.** Show the user the plan's `## At a glance` Decide lines, one line per step
 (`N. <title> — depends on <Depends on>`), `## Checks changes`, and the non-blocking findings, and say the full plan
 is in `.tasks/<slug>/plan.md` and the page at the path `quorum-render-plan` printed last. A user with no dashboard
 reads the plan from this. If `## Checks changes` names any file, show that list on its own and say that approving
 unlocks those files for the build, which otherwise can't touch the checks.
+
+**Open and send the page.** This runs only when an approval call follows (never on a `--yes` run that makes none),
+and only once in this run of the stage: right before its first approval call. It runs after any **Earlier grilling
+round** and the render of the plan.md that round revised, so the page shows the final Decide lines. A revised plan's
+later approval call in the same run opens and sends nothing.
+
+- When `<open_plan_page>` is `true`, run `quorum-render-plan --task <slug> --open`. It renders the page again, prints
+  its path and opens it in the default browser. The renders the **plan.html** paragraph asks for stay without
+  `--open`.
+- When the session has the `SendUserFile` tool, send the page at the path the last render printed, with
+  `display: "attach"` and a one-line caption that names the task (`Plan page for <slug>`). When the tool's result
+  says the file was not delivered, say so in one line, and never say it was sent. When the session has no
+  `SendUserFile` tool, send nothing and say nothing about it.
+
+When the last render failed, open nothing and send nothing. A failed open or a failed send never stops the stage:
+make the approval call as usual.
 
 **Terms.** Plan notes are `.tasks/<slug>/plan-notes.md`, which the dashboard's Plan tab writes. A note is a
 `## Step <n>: <title>` or `## Whole plan` section of that file with text in it.

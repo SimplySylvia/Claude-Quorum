@@ -20,7 +20,15 @@
 # Every line is parsed with `fromjson?`, so a truncated or corrupt line is skipped instead of ending the scan, and
 # every field is read through `strings` or `numbers`, so a field of an unexpected type reads as empty or zero.
 # jq's own output is read with a trailing CR stripped, which is what jq writes on Windows without --binary.
-# This file only defines a function; sourcing it runs nothing and prints nothing.
+#
+#   usage_session_row MAIN ID TRANSCRIPT
+#
+# Writes a session's own usage to MAIN/.tasks/.usage/ID.tsv: the header line, then one row in the layout
+# save-usage.sh writes, with `(session)` where an agent row names its agent. The file is rewritten, not appended.
+# It writes nothing when TRANSCRIPT is empty or missing, MAIN has no .tasks folder, or the scan counts no turn. The
+# caller checks ID first. hooks/session-end.sh calls it when a session ends.
+#
+# This file only defines two functions; sourcing it runs nothing and prints nothing.
 # Bash 3.2 compatible.
 
 # shellcheck disable=SC2034 # read by the function below, not at source time
@@ -60,4 +68,15 @@ usage_scan() {
   [ -f "$1" ] && [ -r "$1" ] || return 1
   command -v jq >/dev/null 2>&1 || return 1
   jq -rR "$_usage_scan_jq" "$1" 2>/dev/null | awk "$_usage_scan_awk"
+}
+
+usage_session_row() {
+  local main=$1 id=$2 transcript=$3 row
+  if [ -n "$transcript" ] && [ -f "$transcript" ] && [ -d "$main/.tasks" ]; then
+    if row=$(usage_scan "$transcript" 2>/dev/null) && [ -n "$row" ] \
+      && mkdir -p "$main/.tasks/.usage" 2>/dev/null; then
+      { printf '# quorum-usage 1\n'; printf '(session)\t%s\n' "$row"; } \
+        > "$main/.tasks/.usage/$id.tsv" 2>/dev/null || true
+    fi
+  fi
 }
