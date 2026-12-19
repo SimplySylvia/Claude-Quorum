@@ -162,6 +162,17 @@ report_add_root() {
   done
 }
 
+# report_phys PATH: prints PATH as `pwd -P` spells it, through its nearest folder that exists (the rest is appended as
+# written), so a path that names the tree through a symlink (macOS /var is /private/var) meets the roots git gives.
+# Returns 1 when no folder of it exists.
+report_phys() {
+  local d=$1 rest='' x
+  while [ -n "$d" ] && [ ! -d "$d" ]; do rest="/${d##*/}$rest"; d=${d%/*}; done
+  [ -n "$d" ] || return 1
+  x=$(cd -- "$d" 2>/dev/null && pwd -P) || return 1
+  printf '%s\n' "${x%/}$rest"
+}
+
 # report_strip PATH: prints PATH after the longest root in REPORT_ROOTS that prefixes it, when that rest starts
 # `.tasks/`.
 report_strip() {
@@ -206,7 +217,7 @@ report_project() {
 }
 
 report_rel() {
-  local p=${1//\\//} wt
+  local p=${1//\\//} wt q
   case "/$p/" in */../*|*/./*) return 1 ;; esac
   case "$p" in /*|[A-Za-z]:/*) ;; *) p="$(pwd)/$p" ;; esac
   report_drive "$p"; p=$REPORT_D
@@ -217,10 +228,13 @@ report_rel() {
   report_project
   report_add_root "$REPORT_PROJECT"
   report_strip "$p" && return 0
+  if q=$(report_phys "$p"); then report_drive "${q//\\//}"; q=$REPORT_D; else q=$p; fi
+  [ "$q" = "$p" ] || ! report_strip "$q" || return 0
   [ -n "${TASK_SLUG:-}" ] || return 1
   wt=$(task_state "$TASK_SLUG" get worktree 2>/dev/null) || wt=''
   report_add_root "$wt"
-  report_strip "$p"
+  report_strip "$p" && return 0
+  [ "$q" != "$p" ] && report_strip "$q"
 }
 
 report_own_task() {
