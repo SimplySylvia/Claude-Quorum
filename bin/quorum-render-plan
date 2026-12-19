@@ -362,11 +362,13 @@ done
 args+=(--argjson icons "$icons")
 # The same run then prints plan.md with <>&'" escaped (@html), for the noscript block. Line 1 is the data, which
 # holds no raw newline (and ends with a CR under jq.exe, which writes each LF as CRLF: taken off); the rest is the
-# text, without the trailing newlines $(...) drops, and empty for a plan.md of only blank lines. read and one
-# substring split them, each in time linear in the data's length (${both%%$'\n'*} and ${both#*$'\n'} take time
-# quadratic in it under Git Bash).
+# text, without the trailing newlines $(...) drops, and empty for a plan.md of only blank lines. The run writes to a
+# file that head and tail split, in time linear in its length under every shell: bash's own splits are not (the
+# ${both%%$'\n'*} forms are quadratic under Git Bash, and a substring of a long UTF-8 string is under macOS's bash
+# 3.2, where a 150 KB plan.md took 6 s).
+hdir=$(mktemp -d "${TMPDIR:-/tmp}/quorum-render-plan.XXXXXX") || fail "can't make a temporary folder"
 # shellcheck disable=SC2016  # jq's variables, for jq to expand
-both=$(jq -n -r "${args[@]}" '({
+jq -n -r "${args[@]}" '({
     slug: $slug,
     current: $current,
     roots: ([$root, $code, $worktree] | map(select(. != ""))),
@@ -374,15 +376,15 @@ both=$(jq -n -r "${args[@]}" '({
     survivors: [range(1; $current + 1) as $n | { round: $n, text: ($ARGS.named["s\($n)"] // null) }],
     icons: [range(0; $icons) as $i | { name: $ARGS.named["n\($i)"], text: $ARGS.named["i\($i)"] }],
     ticketUrl: (if $ticketUrl == "" then null else $ticketUrl end)
-  } | tojson | split("<") | join("\\u003c")), ($plan | @html)') ||
+  } | tojson | split("<") | join("\\u003c")), ($plan | @html)' > "$hdir/both" ||
   fail "can't read the files of $task"
-IFS= read -r data <<< "$both" || true
-text=${both:${#data}+1}
+data=$(head -n 1 "$hdir/both")
+text=$(tail -n +2 "$hdir/both")
 data=${data%$'\r'}
+rm -f "$hdir/both"
 
-# The five texts, under fixed names in a folder of their own, hashed in one run from inside it: no path reaches the
+# The five texts, under fixed names in the same folder, hashed in one run from inside it: no path reaches the
 # tool, so none needs converting (under Git Bash a native openssl can't open a /c/... path holding a ').
-hdir=$(mktemp -d "${TMPDIR:-/tmp}/quorum-render-plan.XXXXXX") || fail "can't make a temporary folder"
 printf '%s' "$css" > "$hdir/1"
 cat "$PURIFY" > "$hdir/2"
 cat "$MARKED" > "$hdir/3"
