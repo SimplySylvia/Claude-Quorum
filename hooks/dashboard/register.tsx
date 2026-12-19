@@ -2086,7 +2086,7 @@ function appOfferCard($: EngineInterface, e: RenderOf<'AbovePrompt' | 'Placed'>,
       {v.choices.length === 0 ? null : (
         <Box flexDirection="row" gap="sm">
           {v.choices.map(c => (
-            <Box key={k(c.key)} flexDirection="column" flexGrow={1} borderStyle="round" borderColor={c.isRec ? 'claude' : 'subtle'} padding="sm" gap="xs">
+            <Box key={k(c.key)} flexDirection="column" flexGrow={1} borderStyle="round" borderColor={c.isRec ? 'claude' : 'subtle'} padding="sm" paddingBottom="md" gap="sm">
               <Box flexDirection="row" gap="xs" alignItems="center">
                 <Svg source={c.key === 'clear' ? CARD_ICON.clear : CARD_ICON.cont} alt={c.key === 'clear' ? 'fresh' : 'keep going'} width={14} height={14} />
                 <Text weight="semibold">{c.head}</Text>
