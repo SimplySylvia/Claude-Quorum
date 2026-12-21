@@ -84,11 +84,13 @@ A task's final proof runs the second command over `base_sha..HEAD`, and the PR d
 `hooks/save-report.sh` runs on `SubagentStop` for the file the last `Report file:` line of an agent's prompt names,
 under `.tasks/`, which the agent Writes itself. It takes one of three branches: it keeps a file changed after the
 agent started (and after the `<path>.from-reply` marker, and for the builder after the `<path>.last-stop` stamp it
-touches at every stop); else it blocks a `quorum:` agent's stop once (never the builder's) to ask for the file; else
-it saves the reply there and makes an empty `<path>.from-reply` marker after it. `tests/hooks/save-report.bats`
-feeds it inputs and agent transcripts in the shape Claude Code gives, sets file times with `touch -d`, and sets the
-transcript's start with `START`. A step that starts an agent whose report is kept names the file that way, and
-waits up to 10 seconds for it, then checks it with `quorum-report-check`.
+writes at every stop, unless that stamp holds this builder run's own mark, which a stop that kept the file leaves
+there: one hand-back fires two stops, and the second must keep the file the first did); else it blocks a `quorum:`
+agent's stop once (never the builder's) to ask for the file; else it saves the reply there and makes an empty
+`<path>.from-reply` marker after it. `tests/hooks/save-report.bats` feeds it inputs and agent transcripts in the
+shape Claude Code gives, sets file times with `touch -d`, and sets the transcript's start with `START`. A step
+that starts an agent whose report is kept names the file that way, and waits up to 10 seconds for it, then checks
+it with `quorum-report-check`.
 
 **Windows note.** Run the checks under Git Bash, with `shellcheck` and `jq` installed and on its `PATH`, and with
 Bats from npm at the version CI's Windows jobs pin (`npm install -g bats@1.13.0`). One command runs the four worktree
