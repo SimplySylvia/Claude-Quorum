@@ -4,6 +4,20 @@ All notable changes to this plugin. Versions match `version` in `.claude-plugin/
 installed copy, run `claude plugin marketplace update quorum`, then `claude plugin update quorum@quorum`, and restart
 Claude Code.
 
+## 0.21.1 (2026-12-21)
+
+Two fixes for a build: the builder's report reaches its file, and the band's two step counts agree. No action
+needed.
+
+### Fixed
+
+- **A build no longer loses the builder's report.** Where the build stage stopped with `a bare hand-back (status
+  line · path), not a report`, the file now holds the report the builder wrote, and the stage reads it and goes
+  on. See [Where it stops](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.21.1/guides/running-a-task.md#where-it-stops).
+- **The band's two step counts agree on a plan built a step at a time.** The stepper names the step the build is
+  on, the same one the badge names beside it, instead of counting the steps already built. See [The band and the
+  Task card](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.21.1/guides/dashboard-reference.md#the-band-and-the-task-card).
+
 ## 0.21.0 (2026-12-18)
 
 A run now keeps its task across a `/clear` and offers one at stage boundaries, a stopped run ends with a resume
