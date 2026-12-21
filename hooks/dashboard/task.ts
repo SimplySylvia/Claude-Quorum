@@ -212,7 +212,15 @@ export function railMarks(fm: Frontmatter, f: RailFiles, head: string): RailMark
 // the proof says.
 export function isBuilt(m: RailMarks, isFast: boolean): boolean {
   const isSliced = m.planSteps >= SLICE_AT && !isFast
-  return m.buildProof === 'pass' && (!isSliced || Array.from({ length: m.planSteps }, (_, i) => i + 1).every(n => m.built.includes(n)))
+  return m.buildProof === 'pass' && (!isSliced || stepInFlight(m.planSteps, m.built) === null)
+}
+
+// The step a sliced build is on: the first of 1…planSteps that built_steps doesn't hold, or null once it holds them
+// all. The rail's label and the band's badge both name the step from this one rule, so they can't disagree about
+// which step the builder is on; buildingStep is the same rule over the plan's own step numbers.
+export function stepInFlight(planSteps: number, built: number[]): number | null {
+  for (let n = 1; n <= planSteps; n++) if (!built.includes(n)) return n
+  return null
 }
 
 // Whether the task has an early blind test before its review loop. A LOW or fast task has none (skills/run: it goes
@@ -262,7 +270,12 @@ export function railOf(f: RailFacts): { stages: Stage[]; label: string; isFailin
     if (status === 'SPECCING') return ['active', 'Spec', false]
     if (isPlanning) return [!m.hasPlan && m.planRounds === 0 && !isRunning ? 'next' : 'active', 'Plan', false]
     if (isBuilding && !m.hasBaseSha && !isRunning) return ['next', 'Build', false]
-    if (isBuilding && !isBuildDone) return ['active', isSliced ? `Build ${m.built.length}/${m.planSteps}` : 'Build', false]
+    // The step it is on, not the number already built: the band's badge names the same step beside this label.
+    if (isBuilding && !isBuildDone) {
+      // With every step built but no passing proof yet, it stays on the last one rather than losing the count.
+      const step = isSliced ? stepInFlight(m.planSteps, m.built) ?? m.planSteps : null
+      return ['active', step === null ? 'Build' : `Build ${step}/${m.planSteps}`, false]
+    }
     if (isBuilding) return [isRunning ? 'active' : 'next', 'Build · simplify next', false]
     if (isReviewing && isEarly) return ['active', 'Review · early blind', false]
     if (isReviewing) return isRunning ? ['active', 'Review', false] : ['next', 'Review next', false]

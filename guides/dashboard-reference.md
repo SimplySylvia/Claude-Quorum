@@ -59,8 +59,9 @@ for what each part is.
 - **An unmet requirement** shows on the band, the stepper and the Now title only from a proof that isn't stale, since
   a stale proof's failures may already be fixed. The Requirements section shows it either way. With more than one:
   `converged with 2 requirements unmet` and ` · 2 unmet`.
-- **The stepper:** with `--fast` the Plan stage shows as skipped. A plan built a step at a time shows the step, such
-  as `Build 2/5`. After Change the spec, the task shows stopped at Plan.
+- **The stepper:** with `--fast` the Plan stage shows as skipped. A plan built a step at a time shows the step the
+  build is on, the first that `built_steps` doesn't hold, such as `Build 3/5` with steps 1 and 2 built. It is the
+  step the badge names beside it. After Change the spec, the task shows stopped at Plan.
 - **In a worktree,** the dashboard shows the task of the worktree you're in, and Other tasks lists the repo's other
   unfinished tasks.
 - **A file the plan marks `(delete)`** counts as changed, with its lines removed, from the start if it's a text file:
