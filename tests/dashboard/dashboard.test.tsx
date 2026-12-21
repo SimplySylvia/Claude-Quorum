@@ -9,7 +9,7 @@ import {
   roundReviewers, withRunning, slugFromHead, spendOf, stageFor, stageOf, stages, tokenCount,
   keptFindings, countPlanSteps, normalizePath, modelMismatches, choiceLabel, openByDefault, problemsOf, splitTicket, ago, isReviewId, latestRun, liveReview, shortRange,
   plural, voterNext, parseFileList, parsePlanSteps, editPath, unmetNote, checksRow, sessionsNote, blindSummary, stopHookNote,
-  expectedProof, isFinished, isPrStage, whoseMove, GLYPH, railMarks, railOf, STAGES,
+  expectedProof, isFinished, isPrStage, whoseMove, GLYPH, railMarks, railOf, STAGES, stepInFlight,
 } from '../../hooks/dashboard/task'
 import type { RailFacts } from '../../hooks/dashboard/task'
 import {
@@ -481,10 +481,15 @@ test('a stage counts finished only by its marker', () => {
   expect(railText(failing)).toBe('✓✓✗○○○')
   expect(failing.label).toBe('Build · checks failing')
   expect(failing.isFailing).toBe(true)
-  // A sliced plan isn't built until built_steps holds every step, whatever the proof says.
+  // A sliced plan isn't built until built_steps holds every step, whatever the proof says. The label names the step
+  // it is on, the first that isn't built, which is the step the band's badge names beside it.
   const short = building({ buildProof: 'pass', planSteps: 5, built: [1, 2, 3] })
   expect(railText(short)).toBe('✓✓●○○○')
-  expect(short.label).toBe('Build 3/5')
+  expect(short.label).toBe('Build 4/5')
+  // A gap in built_steps: still the first step that isn't built, not the count of those that are.
+  expect(building({ buildProof: 'pass', planSteps: 5, built: [1, 3, 4] }).label).toBe('Build 2/5')
+  // Every step built but no passing proof: it stays on the last step rather than losing the count.
+  expect(building({ buildProof: 'open', planSteps: 5, built: [1, 2, 3, 4, 5] }).label).toBe('Build 5/5')
   const built = building({ buildProof: 'pass', planSteps: 5, built: [1, 2, 3, 4, 5] })
   expect(railText(built)).toBe('✓✓◎○○○')
   expect(built.label).toBe('Build · simplify next')
@@ -606,6 +611,17 @@ const badgeAt = (status: string, o: BadgeAt = {}) => {
   const rail = railAt(status, risk, marks, { isFast, isAgentRunning: agentType !== null, ...o.facts })
   return badge.badgeFor({ slug: 'demo', status, risk, isFast, blindRuns: o.blindRuns ?? 0, marks, rail, agentType, record: o.record ?? null })
 }
+test('the badge and the stage label name the same build step', () => {
+  // The band draws both at once: the badge's chip and the stepper's label, side by side. Both read the step from
+  // stepInFlight, so no state of built_steps can make one say 6/7 while the other says 5/7.
+  for (const built of [[], [1], [1, 2], [1, 3, 4], [1, 2, 3, 4]]) {
+    const marks = { hasBaseSha: true, planSteps: 5, built }
+    const step = stepInFlight(5, built)
+    expect([built, badgeAt('BUILDING', { agentType: 'builder', marks }).short]).toEqual([built, `build ${step}/5`])
+    expect([built, railAt('BUILDING', 'HIGH', marks, { isAgentRunning: true }).label]).toEqual([built, `Build ${step}/5`])
+  }
+})
+
 const marksOf = (fm: string, files: Partial<Parameters<typeof railMarks>[1]> = {}) => railMarks(parseFrontmatter(`---\n${fm}\n---\n`), railFilesOf(files), '')
 const allPass = proofText('abc1234', ['PASS', 'PASS'])
 
@@ -938,13 +954,14 @@ test('a fast-path task says so under the stage rail, with no plan rounds', async
   await pane.unmount()
 })
 
-test('a large plan built a step at a time shows its progress on the Build stage', async ($, on) => {
+test('a large plan built a step at a time shows the step it is on, on the Build stage', async ($, on) => {
   const plan = '# Plan\n\n## Steps\n1. **One** — a\n2. **Two** — b\n   - detail\n3. **Three** — c\n4. **Four** — d\n5. **Five** — e\n\n## Tests\n1. not a step\n'
   const building = state('BUILDING').replace('pending_findings: ["app/report.py:42"]', 'pending_findings: []\nbuilt_steps: ["1", "2"]')
   world(on, { ...repo('BUILDING'), '.tasks/export-csv/state.md': building, '.tasks/export-csv/plan.md': plan })
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await pane.find({ type: 'Text', text: /Build 2\/5/ })).toBeDefined()
+  // Steps 1 and 2 are built, so it is on step 3: the step, not the two behind it.
+  expect(await pane.find({ type: 'Text', text: /Build 3\/5/ })).toBeDefined()
   await pane.unmount()
 })
 
@@ -15036,7 +15053,7 @@ test('each situation draws its mark and label', async ($, on) => {
     // The fast path: a LOW task with no base_sha and no agent running.
     { status: 'BUILDING', edit: s => LOW(NO_BASE(ROUND_0(s))), extra: 'fast: true\n', rail: '✓–◎○–○', label: 'Build' },
     { status: 'BUILDING', rail: '✓✓●○○○', label: 'Build' },
-    { status: 'BUILDING', extra: builtSteps(1), files: { [PLAN]: '# Plan\n\n## Steps\n1. a\n2. b\n3. c\n4. d\n', [`${at}/proof-build.md`]: PASS }, rail: '✓✓●○○○', label: 'Build 1/4' },
+    { status: 'BUILDING', extra: builtSteps(1), files: { [PLAN]: '# Plan\n\n## Steps\n1. a\n2. b\n3. c\n4. d\n', [`${at}/proof-build.md`]: PASS }, rail: '✓✓●○○○', label: 'Build 2/4' },
     { status: 'BUILDING', files: { [`${at}/proof-build.md`]: PASS }, rail: '✓✓◎○○○', label: 'Build · simplify next' },
     { status: 'BUILDING', files: { [`${at}/proof-build.md`]: PASS }, isRunning: true, rail: '✓✓●○○○', label: 'Build · simplify next' },
     { status: 'BUILDING', files: { [`${at}/proof-build.md`]: PASS, ...SIMPLIFY, [`${at}/.blind-mode-active`]: '' }, rail: '✓✓✓●○○', label: 'Review · early blind' },

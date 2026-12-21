@@ -6,7 +6,7 @@
 import type { RailMarks, RunStage, Stage } from '../../types'
 import { RUN_STAGES } from './run'
 import type { RunView } from './run'
-import { SLICE_AT, currentStage, hasEarlyBlind, isBuilt } from './task'
+import { SLICE_AT, currentStage, hasEarlyBlind, isBuilt, stepInFlight } from './task'
 
 // Where a Next command comes from: a `Next:` line in a file (research.md), the halted task's redesign, the
 // dashboard's own command for the stage, or a stopped run's marker.
@@ -96,9 +96,9 @@ function roleWord(f: BadgeFacts, type: string): [string, string] | null {
       return atPlanning ? planReview : rounded('voting', 'vote', m.round)
     case 'builder': {
       if (status === 'IN_REVIEW') return rounded('fixing', 'fix', m.round)
-      // On a sliced plan, the step it builds: the first not in built_steps (buildingStep's rule).
-      const step = m.planSteps >= SLICE_AT && !f.isFast ? Array.from({ length: m.planSteps }, (_, i) => i + 1).find(n => !m.built.includes(n)) : undefined
-      return step === undefined ? ['building', 'build'] : [`building ${step}/${m.planSteps}`, `build ${step}/${m.planSteps}`]
+      // On a sliced plan, the step it builds, by the one rule the rail's label uses too.
+      const step = m.planSteps >= SLICE_AT && !f.isFast ? stepInFlight(m.planSteps, m.built) : null
+      return step === null ? ['building', 'build'] : [`building ${step}/${m.planSteps}`, `build ${step}/${m.planSteps}`]
     }
     case 'prover':
       return ['CONVERGED', 'BLIND-TEST', 'READY', 'AWAITING-HUMAN'].includes(status) ? ['final proof', 'proof'] : ['proving', 'proof']
