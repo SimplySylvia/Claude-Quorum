@@ -463,7 +463,7 @@ old() { [ -e "$1" ] || : > "$1"; touch -d "2020-01-01T$2Z" "$1"; }
   [ ! -s .tasks/x/out.md.last-stop ]
 }
 
-@test "a builder's Write counts at that stop only" {
+@test "a builder's Write counts for that run only" {
   START=2020-01-01T10:00:00.700Z
   mkdir -p .tasks/x; printf 'mine' > .tasks/x/out.md; old .tasks/x/out.md 10:00:05
   transcript $'Build.\nReport file: .tasks/x/out.md' 'r1'
@@ -471,7 +471,9 @@ old() { [ -e "$1" ] || : > "$1"; touch -d "2020-01-01T$2Z" "$1"; }
   [ "$status" -eq 0 ]; [ -z "$output" ]
   [ "$(cat .tasks/x/out.md)" = "mine" ]
   [ -f .tasks/x/out.md.last-stop ]
-  # The next stop, with no new Write: the file is older than the stamp, so that stop's reply is saved.
+  # A later run's stop, with no Write of its own: the file is older than the stamp, which holds another run's
+  # mark, so that stop's reply is saved.
+  START=2020-01-01T10:00:02.700Z
   transcript $'Build.\nReport file: .tasks/x/out.md' 'r2'
   run stop '{"agent_type": "quorum:builder"}'
   [ "$status" -eq 0 ]; [ -z "$output" ]
@@ -484,6 +486,46 @@ old() { [ -e "$1" ] || : > "$1"; touch -d "2020-01-01T$2Z" "$1"; }
   [ "$status" -eq 0 ]; [ -z "$output" ]
   [ "$(cat .tasks/x/out.md)" = "mine2" ]
   [ ! -e .tasks/x/out.md.from-reply ]
+}
+
+# One hand-back fires two SubagentStop events: one as the Write lands, one as the hand-back returns. The agent
+# writes nothing between them, so the second must not save its one-line hand-back over the report it just kept.
+@test "the two stops of one hand-back keep the builder's report" {
+  START=2020-01-01T10:00:00.700Z
+  report=$'Built: 1 commits, last abc1234; Not verified: nothing\n\n1. **Changes:** it did the work.\n'
+  printf '%s' "$report" > "$BATS_TEST_TMPDIR/want"
+  status_line='Built: 1 commits, last abc1234; Not verified: nothing'
+  transcript $'Build.\nReport file: .tasks/x/out.md' "$status_line · .tasks/x/out.md"
+  # The builder's Write, in the same second as its hand-back: never newer than the stamp this stop writes.
+  mkdir -p .tasks/x; printf '%s' "$report" > .tasks/x/out.md; old .tasks/x/out.md 10:00:01
+  run stop '{"agent_type": "quorum:builder"}'
+  [ "$status" -eq 0 ]; [ -z "$output" ]
+  cmp "$BATS_TEST_TMPDIR/want" .tasks/x/out.md
+  [ -f .tasks/x/out.md.last-stop ]
+  # The second stop of the same run keeps the file again, marker and all.
+  run stop '{"agent_type": "quorum:builder", "stop_hook_active": true}'
+  [ "$status" -eq 0 ]; [ -z "$output" ]
+  cmp "$BATS_TEST_TMPDIR/want" .tasks/x/out.md
+  [ ! -e .tasks/x/out.md.from-reply ]
+  [ "$(written)" = ".tasks/x/out.md"$'\n'".tasks/x/out.md.last-stop" ]
+  # A third stop, no Write between them: still the report, and it passes the check the build stage runs.
+  run stop '{"agent_type": "quorum:builder"}'
+  cmp "$BATS_TEST_TMPDIR/want" .tasks/x/out.md
+  run "$BIN/quorum-report-check" build .tasks/x/out.md
+  [ "$status" -eq 0 ]
+}
+
+# The stamp of a stop that saved a reply holds no run's mark, so the file stays replaceable.
+@test "a builder stop that saved a reply leaves the file replaceable" {
+  START=2020-01-01T10:00:00.700Z
+  transcript $'Build.\nReport file: .tasks/x/out.md' 'r1'
+  run stop '{"agent_type": "quorum:builder"}'
+  [ "$status" -eq 0 ]; [ "$(cat .tasks/x/out.md)" = "r1" ]
+  [ ! -s .tasks/x/out.md.last-stop ]
+  transcript $'Build.\nReport file: .tasks/x/out.md' 'r2'
+  run stop '{"agent_type": "quorum:builder", "stop_hook_active": true}'
+  [ "$status" -eq 0 ]; [ -z "$output" ]
+  [ "$(cat .tasks/x/out.md)" = "r2" ]
 }
 
 @test "another plugin's code-reviewer is not asked" {

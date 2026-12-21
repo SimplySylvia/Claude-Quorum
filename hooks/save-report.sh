@@ -18,8 +18,13 @@
 #     such call. Then an empty `<path>.from-reply` marker is made after it, so the saved file isn't fresh at a later
 #     stop. An empty report writes neither file. An agent without the `quorum:` prefix always comes here.
 # The builder is never asked: stop-verify.sh blocks its stops, and this hook can't see that verdict. Every builder
-# stop that gets this far ends by touching `<path>.last-stop`, so a builder Write counts as fresh at that stop only,
-# and the file ends with whichever came last, the builder's own Write or its last stop's reply.
+# stop that gets this far ends by writing `<path>.last-stop`, so a builder Write counts as fresh at that stop only,
+# and the file ends with whichever came last, the builder's own Write or its last stop's reply. One hand-back fires
+# two SubagentStop events, though (one as the Write lands, one as the hand-back returns), and the agent writes
+# nothing between them, so a stamp holding this run's mark (`quorum-kept <start> <transcript>`, written in place of
+# the empty stamp whenever the file was kept) counts as fresh too: a file kept at one stop of a run stays kept at
+# that run's later stops, instead of the second stop saving the one-line hand-back over the report. A stop that
+# saved a reply writes the empty stamp, and a later run's stamp holds another run's mark, so neither is fresh.
 #
 # The path is relative to the task root (`quorum-active-task --root` from the input's `cwd`, for the input's session:
 # the main working tree, or a task's own worktree) and must pass report_path_ok (report-scope.sh): a file under
@@ -101,12 +106,17 @@ newer() {
   [ "$a" -gt "$b" ]
 }
 
+# This builder run's mark for its stamp, and whether the stamp already holds it: a file this run kept at an earlier
+# stop. The start is in it because one agent id can come again in a later session with the same transcript name.
+mark="quorum-kept $start $transcript"
+kept_here() { [ -f "$target.last-stop" ] && [ "$(cat "$target.last-stop")" = "$mark" ]; }
+
 fresh=
 if [ -n "$start" ] && [ -f "$target" ]; then
   m=$(mtime "$target") || m=
   case "$m" in ''|*[!0-9]*) ;; *)
     if [ "$m" -gt "$start" ] && newer "$target" "$target.from-reply" \
-      && { [ "$agent_type" != quorum:builder ] || newer "$target" "$target.last-stop"; }; then
+      && { [ "$agent_type" != quorum:builder ] || newer "$target" "$target.last-stop" || kept_here; }; then
       fresh=1
     fi ;;
   esac
@@ -146,6 +156,9 @@ else
   fi
 fi
 
-# The builder's stamp closes every stop that got this far, whether the file was kept or saved.
-[ "$agent_type" != quorum:builder ] || : > "$target.last-stop"
+# The builder's stamp closes every stop that got this far, whether the file was kept or saved. A kept file's stamp
+# holds this run's mark, so the same run's next stop keeps the file again rather than saving its reply over it.
+if [ "$agent_type" = quorum:builder ]; then
+  if [ -n "$fresh" ]; then printf '%s\n' "$mark" > "$target.last-stop"; else : > "$target.last-stop"; fi
+fi
 exit 0
