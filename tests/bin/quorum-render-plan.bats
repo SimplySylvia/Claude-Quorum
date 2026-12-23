@@ -4037,11 +4037,9 @@ const ws = new WebSocket(page.webSocketDebuggerUrl)
 await new Promise(r => ws.addEventListener('open', r))
 let id = 0
 const pending = new Map()
-const loads = []
 ws.addEventListener('message', ev => {
   const m = JSON.parse(ev.data)
   if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id) }
-  else if (m.method === 'Page.loadEventFired') loads.splice(0).forEach(r => r())
 })
 const send = (method, params = {}) => new Promise((res, rej) => {
   const i = ++id
@@ -4055,12 +4053,23 @@ const js = async expr => {
 }
 // size(w, h, mobile): a mobile viewport applies the page's viewport meta, as a phone does.
 const size = (w, h, mobile = false) => send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile })
+// arrived: wait until the tab is on about:blank (`blank`) or off it, fully loaded. It asks the page, since a load event
+// does not say whose it is: on a slow machine about:blank's can come after the next page was asked for. A read made
+// while the tab changes page can fail, so it is tried again; the 60 s limit above ends a wait that never does.
+const arrived = async blank => {
+  for (;;) {
+    try {
+      const r = await send('Runtime.evaluate', { expression: `(location.href === 'about:blank') === ${blank} && document.readyState === 'complete'`, returnByValue: true })
+      if (r.result?.value === true) return
+    } catch {}
+    await sleep(20)
+  }
+}
 const go = async (hash = '') => {
   await send('Page.navigate', { url: 'about:blank' })
-  await sleep(100)
-  const loaded = new Promise(r => loads.push(r))
+  await arrived(true)
   await send('Page.navigate', { url: url + hash })
-  await loaded
+  await arrived(false)
   await sleep(300)
 }
 const key = async (key, code, vk, text) => {
