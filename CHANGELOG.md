@@ -4,6 +4,23 @@ All notable changes to this plugin. Versions match `version` in `.claude-plugin/
 installed copy, run `claude plugin marketplace update quorum`, then `claude plugin update quorum@quorum`, and restart
 Claude Code.
 
+## 0.21.3 (2026-12-23)
+
+A stopped run's resume card now looks like a card, with a button to pick the run up again, and plan approval forecasts
+how long the build may take. No action needed.
+
+### Added
+
+- **A forecast at plan approval.** You see how many review rounds and how much build time to expect, taken from your
+  earlier merged tasks of the same tier and a similar number of steps. With fewer than 3 earlier tasks of the tier,
+  nothing shows. See [/quorum:plan](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.21.3/guides/reference.md#quorumplan).
+
+### Fixed
+
+- **A stopped run's resume card is drawn as a card.** It no longer shows only as a plain list in the chat: the
+  dashboard draws it above the prompt, with a button that puts the resume command in the prompt. See [The resume
+  card](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.21.3/guides/dashboard-reference.md#the-resume-card).
+
 ## 0.21.2 (2026-12-22)
 
 A fix for the plan page when you open it from the chat: its tabs and section links work. No action needed.
