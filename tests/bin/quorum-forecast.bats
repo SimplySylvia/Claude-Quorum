@@ -670,11 +670,15 @@ EOF
   [[ "$output" == *"; elapsed build time 1h (middle half 45m-2h 10m); "* ]]
 }
 
-@test "req9: 1440 minutes shows as 1d, 1559 as 1d 1h and 4560 as 3d 4h" {
+@test "req9: 1440 minutes shows as 1d, 1500 and 1559 as 1d 1h and 4560 as 3d 4h" {
   # 1559 minutes is 1d 1h 59m: the minutes are dropped, not rounded.
   timed a 0 1440; timed b 0 1559; timed c 0 4560
   fc MEDIUM 2
   [[ "$output" == *"; elapsed build time 1d 1h (middle half 1d-3d 4h); "* ]]
+  rm -rf .tasks
+  timed d 0 1500; timed e 0 1500; timed f 0 1500
+  fc MEDIUM 2
+  [[ "$output" == *"; elapsed build time 1d 1h (middle half 1d 1h-1d 1h); "* ]]
 }
 
 @test "req9: an even-count median of 10m and 25m shows as 18m" {
