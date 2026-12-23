@@ -18,7 +18,7 @@ Every finding must be prefixed with exactly one of these tags:
 ## 3. What Failure Looks Like in This Repository
 <!-- Tailored by /quorum:init-pipeline to this repo: a Claude Code plugin of bash hooks and helpers, Markdown skills and agents, and a TypeScript dashboard module. Edit freely. -->
 - **Hooks and `bin/` (bash):**
-  - Breaking bash 3.2, the macOS system bash CI tests on: `declare -A`, `mapfile`, `${var,,}`, `|&`.
+  - Breaking bash 3.2, the macOS system bash, which CI tests on Linux too: `declare -A`, `mapfile`, `${var,,}`, `|&`.
   - Unquoted paths.
   - Paths matched with forward slashes only. On Windows a hook gets backslash paths.
   - A hook that misreads its stdin JSON (a missing field, no `jq` guard) or exits non-zero by accident, which blocks the user's tool call or Stop.
