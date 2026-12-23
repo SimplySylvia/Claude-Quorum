@@ -5113,6 +5113,46 @@ if (mode === 'tab') {
   const wide = await js(`(() => { document.querySelectorAll('details.step').forEach(d => { d.open = true })
     return [...document.querySelectorAll('details.codefold > summary, .sbody .code-lbl, .step-row')].filter(e => e.getClientRects().length > 0).map(e => e.closest('details.step').id + ' ' + e.localName + '.' + e.className) })()`)
   if (wide.length > 0) fails.push(`1280 draws ${wide.join(', ')}`)
+} else if (mode === 'embedded') {
+  // The page in an iframe's srcdoc, as a chat viewer shows it: its URL is about:srcdoc, its base the viewer's. A tab
+  // (narrow) or a section link (wide), clicked with the mouse, changes the page's own hash with one history entry and
+  // no error, the frame never loads the viewer, and Back returns.
+  const inFrame = body => js(`(() => { const w = document.querySelector('iframe').contentWindow; let d = null; try { d = w.document } catch {} ${body} })()`)
+  // A frame that left the page for the viewer may not be read at all.
+  const state = () => inFrame(`if (d === null) return { url: 'another page', len: 0, main: false, current: '', errs: [], focus: 'nothing' }
+    return { url: w.location.href, len: w.history.length, main: d.getElementById('main') !== null,
+    current: d.querySelector('nav.tabs a[aria-current="page"]')?.textContent.trim() ?? '', errs: w.qErrs ?? ['the frame was reloaded'],
+    focus: d.activeElement.id || d.activeElement.parentElement?.id || d.activeElement.localName }`)
+  for (const [w, narrow, steps] of [
+    [390, true, [['nav.tabs a[href="#page-plan"]', 'page-plan', 'Plan', 'plan'], ['nav.tabs a[href="#page-steps"]', 'page-steps', 'Steps', 'steps-title']]],
+    [1280, false, [['nav[aria-label="Plan sections"] a[href="#risks"]', 'risks', null, null], ['nav[aria-label="Plan sections"] a[href="#rest"]', 'rest', null, null]]]]) {
+    await size(w, 844, narrow)
+    await go()
+    await inFrame(`w.qErrs = []; w.addEventListener('error', e => w.qErrs.push(e.message)); return 0`)
+    let len = (await state()).len
+    const check = (label, s, id, tab, focus) => {
+      if (s.errs.length > 0) fails.push(`${w}: ${label}: ${s.errs.join('; ')}`)
+      if (!s.main || s.url !== `about:srcdoc#${id}`) fails.push(`${w}: ${label}: the frame is at ${s.url}, not about:srcdoc#${id}`)
+      if (tab !== null && s.current !== tab) fails.push(`${w}: ${label}: the current tab is ${s.current || 'none'}, not ${tab}`)
+      if (focus !== null && s.focus !== focus) fails.push(`${w}: ${label}: focus is on ${s.focus}, not ${focus}`)
+    }
+    for (const [sel, id, tab, focus] of steps) {
+      const [x, y] = await inFrame(`const a = d.querySelector(${JSON.stringify(sel)}); a.scrollIntoView({ block: 'nearest' })
+        const r = a.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]`)
+      for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 })
+      await sleep(300)
+      const s = await state()
+      check(`after clicking #${id}`, s, id, tab, focus)
+      if (s.len !== len + 1) fails.push(`${w}: after clicking #${id}: history.length went from ${len} to ${s.len}`)
+      len = s.len
+      if (fails.length > 0) break
+    }
+    // With no entry of the page's own to go back to, Back would leave the viewer.
+    if (fails.length > 0) continue
+    await js('history.back(); 0')
+    await sleep(300)
+    check('after Back', await state(), steps[0][1], steps[0][2], steps[0][3])
+  }
 } else fails.push(`unknown mode ${mode}`)
 
 end(fails.length > 0 ? 1 : 0, fails.join('\n'))
@@ -8235,6 +8275,26 @@ PY
   render
   [ "$status" -eq 0 ]
   run live pages
+  echo "$output"
+  [ "$status" -eq 0 ]
+}
+
+@test "tabs and section links work when a viewer shows the page in an iframe's srcdoc" {
+  needs_chrome
+  needs_node
+  use_showcase
+  render
+  [ "$status" -eq 0 ]
+  python3 - "$PAGE" "$BATS_TEST_TMPDIR/viewer.html" <<'PY'
+import html, sys
+page = open(sys.argv[1], encoding="utf-8").read()
+open(sys.argv[2], "w", encoding="utf-8").write(
+    '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
+    '<style>body { margin: 0 } iframe { display: block; border: 0; width: 100vw; height: 100vh }</style>'
+    '<iframe srcdoc="' + html.escape(page) + '"></iframe>')
+PY
+  PAGE="$BATS_TEST_TMPDIR/viewer.html"
+  run live embedded
   echo "$output"
   [ "$status" -eq 0 ]
 }

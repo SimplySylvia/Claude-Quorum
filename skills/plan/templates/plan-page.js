@@ -1667,12 +1667,22 @@ function topOf(name) {
 // with none when it is the page shown, then focus the target; a missing id shows Approve, and an element on no page
 // (main) keeps the page shown. Each entry records its page, so Back to an entry on no page shows that page again.
 // (window.history, since history is the Plan history section's function.)
+// A viewer that embeds the page's text in a frame gives it an about: URL of its own but the viewer's address as its
+// base, which a bare `#id` resolves against: pushState refuses that URL, and a link loads the viewer in the frame. So
+// the entry's URL is built from the page's own, and there a wide link sets the hash itself.
 function navigate(id, e) {
-  if (WIDE.matches) return goTo(id)
+  const own = location.href.split('#')[0]
+  if (WIDE.matches) {
+    if (document.baseURI.split('#')[0] !== own) {
+      e.preventDefault()
+      location.hash = id
+    }
+    return goTo(id)
+  }
   e.preventDefault()
   const page = pageOfId(id)
   const into = page === undefined ? 'approve' : page ?? shown
-  window.history[into === shown ? 'replaceState' : 'pushState']({ page: into }, '', `#${id}`)
+  window.history[into === shown ? 'replaceState' : 'pushState']({ page: into }, '', `${own}#${id}`)
   if (page === undefined || isPageAnchor(id)) topOf(into)
   else {
     showPage(into)
