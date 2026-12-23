@@ -174,7 +174,7 @@ logged() { grep -c -e "$1" "$GIT_LOG" || true; }
 
 @test "req3: no quorum-state, quorum-plan or quorum-branch process starts" {
   local i
-  for i in 1 2; do merged MEDIUM 2 1; merged MEDIUM 5 3 4; merged HIGH 5 9 -; done
+  for i in 1 2; do merged MEDIUM 2 1 2; merged MEDIUM 5 3 4; merged HIGH 5 9 -; done
   fc MEDIUM 5
   [ "$status" -eq 0 ]
   want=$output
@@ -236,10 +236,12 @@ logged() { grep -c -e "$1" "$GIT_LOG" || true; }
 }
 
 @test "req4: numbered lines outside the Steps section are not counted" {
-  local i
-  for i in 1 2 3; do
-    task "p$i" MERGED MEDIUM 1 5
-    cat > ".tasks/p$i/plan.md" <<'EOF'
+  local h i
+  # The heading after the section: one of level 2, then one of level 1.
+  for h in '## Tests' '# Notes'; do
+    for i in 1 2 3; do
+      task "p$i" MERGED MEDIUM 1 5
+      cat > ".tasks/p$i/plan.md" <<EOF
 # Plan: x
 
 1. a numbered line before the section
@@ -253,14 +255,15 @@ logged() { grep -c -e "$1" "$GIT_LOG" || true; }
 5. **Five** — e
 6. **Six** — f
 
-## Tests
+$h
 7. after the next heading
 8. and another
 EOF
+    done
+    fc MEDIUM 6
+    [ "$status" -eq 0 ]
+    [ "$output" = "Forecast: 1 review rounds (1-1)${NOHIST}from 3 earlier MEDIUM tasks of 4-6 steps" ]
   done
-  fc MEDIUM 6
-  [ "$status" -eq 0 ]
-  [ "$output" = "Forecast: 1 review rounds (1-1)${NOHIST}from 3 earlier MEDIUM tasks of 4-6 steps" ]
 }
 
 @test "req4: indented numbered lines and ### subheads inside the section don't end it or add to it" {
@@ -600,6 +603,23 @@ EOF
   [[ "$output" != *token* ]]
 }
 
+@test "req9: the rounds name their own count when it is smaller than N" {
+  merged MEDIUM 2 0 1 2 3
+  fc MEDIUM 2
+  [ "$output" = "Forecast: 2 review rounds (1-3, from 3 tasks with a round)${NOHIST}from 4 earlier MEDIUM tasks of 1-3 steps" ]
+  rm -rf .tasks; N_=0
+  merged MEDIUM 2 2 - 0
+  fc MEDIUM 2
+  [ "$output" = "Forecast: 2 review rounds (2-2, from 1 task with a round)${NOHIST}from 3 earlier MEDIUM tasks of 1-3 steps" ]
+}
+
+@test "req9: the time names its own count when it is smaller than N" {
+  timed a 0 10; timed b 0 20; timed c 0 30
+  task d MERGED MEDIUM 1 2
+  fc MEDIUM 2
+  [ "$output" = "Forecast: 1 review rounds (1-1); elapsed build time 20m (middle half 10m-30m, from 3 tasks with a build time); from 4 earlier MEDIUM tasks of 1-3 steps" ]
+}
+
 @test "req9: 45 minutes shows as 45m, 60 as 1h and 130 as 2h 10m" {
   timed a 0 45; timed b 0 60; timed c 0 130
   fc MEDIUM 2
@@ -624,18 +644,15 @@ EOF
   fc MEDIUM 5
   [ "$status" -eq 3 ]
   [ -z "$output" ]
+  [ "${#stderr_lines[@]}" -eq 1 ]
   [[ "$stderr" == *"main working tree"* ]]
 }
 
-@test "req1: --help says which state.md and plan.md fields count and where the build time comes from" {
+@test "req1: --help names the state.md keys it reads and shows a sample line with a build time" {
+  local k flat shape
   fc --help
-  [[ "$output" == *"status"*"MERGED"* ]]
-  [[ "$output" == *"risk"* ]]
-  [[ "$output" == *"base_sha"* ]]
-  [[ "$output" == *"under its Steps heading"* ]]
-  [[ "$output" == *"first commit to its last"* ]]
-  [[ "$output" == *"middle half"*"interquartile range"* ]]
-  [[ "$output" == *"elapsed build time 1h 10m (middle half 50m-1h 30m)"* ]]
-  [[ "$output" == *"from K tasks with a round"* ]]
-  [[ "$output" == *"from K tasks with a build time"* ]]
+  for k in status risk round base_sha worktree; do [[ "$output" == *"\`$k\`"* ]]; done
+  flat=$(printf '%s' "$output" | tr '\n' ' ' | tr -s ' ')  # the sample wraps over two help lines
+  shape='Forecast: [0-9.]+ review rounds \([0-9]+-[0-9]+\); elapsed build time [0-9dhm ]+ \(middle half [0-9dhm ]+-[0-9dhm ]+\); from [0-9]+ earlier MEDIUM tasks of 4-6 steps'
+  [[ "$flat" =~ $shape ]]
 }
