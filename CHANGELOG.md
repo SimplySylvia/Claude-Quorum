@@ -4,6 +4,17 @@ All notable changes to this plugin. Versions match `version` in `.claude-plugin/
 installed copy, run `claude plugin marketplace update quorum`, then `claude plugin update quorum@quorum`, and restart
 Claude Code.
 
+## 0.21.2 (2026-12-22)
+
+A fix for the plan page when you open it from the chat: its tabs and section links work. No action needed.
+
+### Fixed
+
+- **The plan page's tabs work when you open it in the chat.** A tap on the bottom tab bar no longer fails with `A
+  history state object with URL … cannot be created`, and in a wide window a section link no longer loads the
+  surrounding site in the page's place. Render an older plan's page again to get the fix. See [The plan
+  page](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.21.2/guides/reference.md#the-plan-page).
+
 ## 0.21.1 (2026-12-21)
 
 Two fixes for a build: the builder's report reaches its file, and the band's two step counts agree. No action
