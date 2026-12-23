@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# The forecast line: how many review rounds a plan is likely to need, from the earlier merged tasks of the same tier.
+# The forecast line: how many review rounds and how much build time a plan is likely to need, from the earlier merged
+# tasks of the same tier and, when there are enough of them, the same band of plan steps.
 #
 # Usage: quorum-forecast LOW|MEDIUM|HIGH STEPS
 # Example: quorum-forecast MEDIUM 5
@@ -12,22 +13,27 @@
 # Run it inside the repository: outside a git repository it exits 3. A line looks like:
 #   Forecast: 3 review rounds (1-7); elapsed build time 1h 10m (middle half 50m-1h 30m); from 5 earlier MEDIUM
 #   tasks of 4-6 steps
-# (one line when printed). The earlier tasks are those whose plan has STEPS in the same band of steps: 1-3, 4-6, 7-9
-# or 10+. When fewer than 3 tasks are in that band, it uses every earlier task of the tier, and the line ends
+# (one line when printed). The earlier tasks are those whose plan's step count is in the same band as STEPS: 1-3, 4-6,
+# 7-9 or 10+. When fewer than 3 tasks are in that band, it uses every earlier task of the tier, and the line ends
 # `from N earlier TIER tasks; too few of <band> steps`.
 #
 # The rounds are the median and the range of the earlier tasks' `round` (a task with no round, or a round of 0, is
-# left out).
+# left out). When no task used has a round above 0, they read `review rounds: no data`.
 # The build time is the median of the earlier tasks' elapsed build times, and the middle half is their
-# interquartile range: the middle half of those times, sorted, falls inside it, so one long pause doesn't stretch it.
-# The elapsed build time of a task is the time from its first commit to its last on its branch (base_sha..feat/<slug>,
-# or fix/<slug>, or the branch checked out in its `worktree`; first parent only), so it needs the task's branch to still
-# exist and a `base_sha` in state.md. A task with no branch, no base_sha or only one commit counts for rounds only.
+# interquartile range: it runs from the median of the shorter half of the sorted times to the median of the longer
+# half (with an odd count, the middle time is in neither half). With few tasks it says little about the spread: with 3
+# times it is their full range, and with 4 or 5 one very long time still stretches its upper end. From 6 times on, the
+# longest one doesn't set either end.
+# The elapsed build time of a task is the time from its first commit to its last on its branch (base_sha..branch, first
+# parent only). The branch is the one checked out in the task's `worktree` folder when that folder exists (none when no
+# branch is checked out there), else feat/<slug>, else fix/<slug>. So the time needs a branch that still exists and a
+# `base_sha` in state.md. A task with no branch, no base_sha, a base_sha git doesn't know, or fewer than two commits
+# after base_sha is left out of the build time only.
 # With fewer than 3 tasks with a build time, the time reads
-# `elapsed build time: not enough history (K tasks with a build time)`.
-# N at the line's end counts every earlier task used. When only K of them have a round, the rounds add
-# `, from K tasks with a round` inside their brackets; when only K of them have a build time, the time adds
-# `, from K tasks with a build time` inside its brackets.
+# `elapsed build time: not enough history (K tasks with a build time)` (`1 task` when K is 1).
+# N at the line's end counts every earlier task used. When only K of them (1 or more) have a round above 0, the rounds
+# add `, from K tasks with a round` inside their brackets (`1 task` when K is 1). When only K of them (3 or more) have a
+# build time, the time adds `, from K tasks with a build time` inside its brackets.
 #
 # With fewer than 3 earlier tasks of the tier, it prints `Forecast: not enough history (N earlier TIER tasks)`.
 #

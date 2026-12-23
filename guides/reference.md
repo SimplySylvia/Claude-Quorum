@@ -78,7 +78,7 @@ any other status it says which command comes next.
 
 ### /quorum:plan
 
-Stage 2: `plan.md`, reviewed and approved. It shows [the overlap report](#overlap-report) and a forecast line from `quorum-forecast` (review rounds and build time, nothing when there is not enough history) before the approval.
+Stage 2: `plan.md`, reviewed and approved. It shows [the overlap report](#overlap-report) and a forecast line from `quorum-forecast` (review rounds and build time, nothing when there are fewer than 3 earlier tasks of the tier) before the approval.
 
     /quorum:plan [<slug>] [--yes] [--models]
 
