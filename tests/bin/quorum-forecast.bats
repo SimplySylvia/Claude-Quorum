@@ -318,6 +318,17 @@ EOF
   done
 }
 
+@test "req5: a STEPS too large for bash arithmetic is in the band 10+" {
+  local s
+  merged MEDIUM 12 1 2 3
+  # 2^64+1, which wraps to 1, and 2^63, which wraps to the smallest negative number.
+  for s in 18446744073709551617 9223372036854775808; do
+    fc MEDIUM "$s"
+    [ "$status" -eq 0 ]
+    [ "$output" = "Forecast: 2 review rounds (1-3)${NOHIST}from 3 earlier MEDIUM tasks of 10+ steps" ]
+  done
+}
+
 @test "req5: 2 tasks in the band and 4 in the tier use the tier and say so" {
   merged MEDIUM 5 1 2
   merged MEDIUM 2 3 4

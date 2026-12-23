@@ -55,15 +55,18 @@ valid_slug() { [[ $1 =~ $SLUG_PAT ]]; }
 SHA_PAT='^[0-9a-fA-F]{4,64}$'
 # Through quorum-git, so a sandbox that hides the real git behind Apple's launcher doesn't break the branch times.
 git() { quorum_git_via "$HERE/quorum-git" "$@"; }
-# shellcheck source=libexec/git-probe.sh
+# shellcheck source=libexec/git-probe.sh disable=SC1091
 . "$HERE/../libexec/git-probe.sh"
 
 case "${1:-}" in -h|--help) usage; exit 0 ;; esac
 [ $# -le 2 ] || bad "unexpected third argument '$3'"
 [ $# -eq 2 ] || bad "give TIER and STEPS, $# argument(s) given"
 case $1 in LOW|MEDIUM|HIGH) ;; *) bad "TIER must be LOW, MEDIUM or HIGH, not '$1'" ;; esac
-[[ $2 =~ $NUM_PAT ]] && [ $((10#$2)) -ge 1 ] || bad "STEPS must be a whole number of 1 or more, not '$2'"
-TIER=$1 STEPS=$((10#$2))
+# No arithmetic on the typed number, which bash wraps at 2^63. Only the band is used, so 10 stands for any
+# count of two or more digits once the leading zeros are off.
+TIER=$1 STEPS=${2#"${2%%[!0]*}"}
+[[ $STEPS =~ $NUM_PAT ]] || bad "STEPS must be a whole number of 1 or more, not '$2'"
+[ "${#STEPS}" -eq 1 ] || STEPS=10
 # Once here, before the exit for too little history: quorum-active-task reuses the answer, and so does every git call.
 quorum_git_probe
 
