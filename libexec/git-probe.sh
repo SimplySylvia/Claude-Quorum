@@ -10,6 +10,18 @@
 # an absolute path to an executable file. Anything else (a stale answer from another PATH, a missing or relative
 # path) means a fresh probe. Bash 3.2 compatible.
 
+# quorum_git_on_path ARG...: the git on PATH, past the helpers' own git() function, with its exit status. `command`
+# alone won't do: in bash 3.2 as GNU ships it (macOS's is patched), a program that fails under `command` ends a
+# `set -e` script even inside `if` or before `||`. So -e is off for the call, and the status comes from `return`,
+# which `if` and `||` do catch.
+quorum_git_on_path() {
+  local rc=0
+  case $- in
+    *e*) set +e; command git "$@"; rc=$?; set -e; return "$rc" ;;
+    *) command git "$@" ;;
+  esac
+}
+
 quorum_git_probe() {
   local key candidate
   key="$PATH"$'\n'"${QUORUM_GIT_CANDIDATES:-/opt/homebrew/bin/git /usr/local/bin/git}"
@@ -20,8 +32,8 @@ quorum_git_probe() {
     esac
   fi
   QUORUM_GIT_USE=git
-  # `command`, because the helpers define a git() function that calls quorum-git, which would recurse.
-  if ! command git --version >/dev/null 2>&1; then
+  # Not `git`: the helpers define a git() function that calls quorum-git, which would recurse.
+  if ! quorum_git_on_path --version >/dev/null 2>&1; then
     for candidate in ${QUORUM_GIT_CANDIDATES:-/opt/homebrew/bin/git /usr/local/bin/git}; do
       if [ -x "$candidate" ] && "$candidate" --version >/dev/null 2>&1; then QUORUM_GIT_USE=$candidate; break; fi
     done
@@ -39,7 +51,7 @@ quorum_git_via() {
   shift
   if [ "${QUORUM_GIT_USE:-}" = git ] &&
     [ "${QUORUM_GIT_PROBE:-}" = "$PATH"$'\n'"${QUORUM_GIT_CANDIDATES:-/opt/homebrew/bin/git /usr/local/bin/git}" ]; then
-    command git "$@"
+    quorum_git_on_path "$@"
   else
     "$helper" "$@"
   fi
