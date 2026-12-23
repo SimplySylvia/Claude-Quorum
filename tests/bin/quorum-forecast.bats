@@ -87,7 +87,7 @@ logged() { grep -c -e "$1" "$GIT_LOG" || true; }
 @test "req1: wrong arguments exit 2 with one stderr line naming the argument and nothing on stdout" {
   local c word
   # "ARGUMENTS|WORD the stderr line must name" (an empty WORD: the count is what is wrong)
-  for c in "|" "LOW|" "MEDIUM|" "medium 5|medium" "MEDIUM 0|'0'" "MEDIUM -1|'-1'" "MEDIUM x|'x'" "MEDIUM 5 x|'x'" \
+  for c in "|" "LOW|" "MEDIUM|" "medium 5|medium" "MEDIUM 0|'0'" "MEDIUM -1|'-1'" "MEDIUM x|'x'" "MEDIUM 5x|'5x'" "MEDIUM 5 x|'x'" \
            "--bogus 5|'--bogus'" "MEDIUM --bogus|'--bogus'" "MEDIUM 1.5|'1.5'"; do
     word=${c#*|}; c=${c%%|*}
     # shellcheck disable=SC2086  # the case is split into words on purpose
@@ -133,6 +133,9 @@ logged() { grep -c -e "$1" "$GIT_LOG" || true; }
   task "my notes" MERGED MEDIUM 9 2
   mkdir -p .tasks/no-state; echo x > .tasks/no-state/plan.md
   : > .tasks/.active
+  # An unreadable file is skipped, not fatal. Windows and root still read it, and its READY status leaves it out.
+  task g-locked READY MEDIUM 9 2
+  chmod 000 .tasks/g-locked/state.md
   fc MEDIUM 2
   [ "$status" -eq 0 ]
   [ "$output" = "Forecast: 2 review rounds (1-3)${NOHIST}from 3 earlier MEDIUM tasks of 1-3 steps" ]
@@ -213,9 +216,13 @@ logged() { grep -c -e "$1" "$GIT_LOG" || true; }
     mkdir -p ".tasks/q$i"
     printf -- '---\nstatus: "MERGED"\nrisk: "MEDIUM"\nround: "3"\nbase_sha: null\nworktree: null\n---\n' > ".tasks/q$i/state.md"
   done
+  # Unquoted values with a trailing comment or trailing blanks, then a backslash escape and a comment after quotes.
+  mkdir -p .tasks/u1 .tasks/q4
+  printf -- '---\nstatus: MERGED  \nrisk: MEDIUM # by hand\nround: 5 # by hand\n---\n' > .tasks/u1/state.md
+  printf -- '---\nstatus: "MERG\\ED"\nrisk: "MEDIUM" # by hand\nround: "1" # by hand\n---\n' > .tasks/q4/state.md
   fc MEDIUM 2
   [ "$status" -eq 0 ]
-  [ "$output" = "Forecast: 3 review rounds (3-3)${NOHIST}from 3 earlier MEDIUM tasks; too few of 1-3 steps" ]
+  [ "$output" = "Forecast: 3 review rounds (1-5)${NOHIST}from 5 earlier MEDIUM tasks; too few of 1-3 steps" ]
 }
 
 @test "req3: CRLF state.md and plan.md files read the same as LF ones" {
@@ -254,6 +261,8 @@ logged() { grep -c -e "$1" "$GIT_LOG" || true; }
 4. **Four** — d
 5. **Five** — e
 6. **Six** — f
+2024 is a year, not a step
+3.14 is a number, not a step
 
 $h
 7. after the next heading
@@ -280,13 +289,17 @@ EOF
 ### A subhead
    3. still indented
 2. **Two** — b
+3.\t**Three** — c
+4.\t**Four** — d
    - Details:
      4. deeper
 EOF
+    # A tab after the dot counts too: the heredoc is literal, so write the tabs in.
+    awk '{ gsub(/\\t/, "\t"); print }' ".tasks/p$i/plan.md" > plan.tmp && mv plan.tmp ".tasks/p$i/plan.md"
   done
-  fc MEDIUM 2
+  fc MEDIUM 4
   [ "$status" -eq 0 ]
-  [ "$output" = "Forecast: 1 review rounds (1-1)${NOHIST}from 3 earlier MEDIUM tasks of 1-3 steps" ]
+  [ "$output" = "Forecast: 1 review rounds (1-1)${NOHIST}from 3 earlier MEDIUM tasks of 4-6 steps" ]
 }
 
 @test "req4: a task with no plan.md counts in the tier fallback and never in a band" {
@@ -346,6 +359,10 @@ EOF
   fc MEDIUM 5
   [ "$status" -eq 1 ]
   [ "$output" = "Forecast: not enough history (2 earlier MEDIUM tasks)" ]
+  # State files, but none of the asked tier.
+  fc LOW 5
+  [ "$status" -eq 1 ]
+  [ "$output" = "Forecast: not enough history (0 earlier LOW tasks)" ]
 }
 
 @test "req5: with no .tasks folder the count is 0 and the exit 1" {
@@ -364,7 +381,8 @@ EOF
 @test "req5: a .tasks/ with only .active and a folder with no state.md gives a count of 0" {
   mkdir -p .tasks/empty-one
   : > .tasks/.active
-  fc MEDIUM 5
+  # With no file to read, stdin is not read in its place.
+  fc MEDIUM 5 <<< $'---\nstatus: MERGED\nrisk: MEDIUM\n---'
   [ "$status" -eq 1 ]
   [ "$output" = "Forecast: not enough history (0 earlier MEDIUM tasks)" ]
 }
@@ -381,13 +399,18 @@ EOF
   merged MEDIUM 2 2 2 4 4
   fc MEDIUM 2
   [ "$output" = "Forecast: 3 review rounds (2-4)${NOHIST}from 4 earlier MEDIUM tasks of 1-3 steps" ]
+  rm -rf .tasks; N_=0
+  # Rounds sort as numbers: 10 is above 3.
+  merged MEDIUM 2 2 10 3
+  fc MEDIUM 2
+  [ "$output" = "Forecast: 3 review rounds (2-10)${NOHIST}from 3 earlier MEDIUM tasks of 1-3 steps" ]
 }
 
 @test "req6: a task with no round and a task with round 0 are left out of the rounds only" {
-  merged MEDIUM 2 2 4 6 - 0
+  merged MEDIUM 2 2 4 6 - 0 2nd
   fc MEDIUM 2
   [ "$status" -eq 0 ]
-  [ "$output" = "Forecast: 4 review rounds (2-6, from 3 tasks with a round)${NOHIST}from 5 earlier MEDIUM tasks of 1-3 steps" ]
+  [ "$output" = "Forecast: 4 review rounds (2-6, from 3 tasks with a round)${NOHIST}from 6 earlier MEDIUM tasks of 1-3 steps" ]
 }
 
 @test "req6: no task with a round gives review rounds: no data" {
@@ -447,6 +470,14 @@ EOF
   [ "$(grep -c '' "$GIT_LOG")" -eq $((base_n + 4)) ]
   [ "$(logged for-each-ref)" -eq 1 ]
   [ "$(logged ' log ')" -eq 3 ]
+  # With a git on PATH that doesn't run, every git call goes to the candidate through quorum-git.
+  local full=$output
+  mkdir "$BATS_TEST_TMPDIR/broken"
+  printf '#!/bin/sh\nexit 1\n' > "$BATS_TEST_TMPDIR/broken/git"
+  chmod +x "$BATS_TEST_TMPDIR/broken/git"
+  PATH="$BATS_TEST_TMPDIR/broken:$PATH" fc MEDIUM 2
+  [ "$status" -eq 0 ]
+  [ "$output" = "$full" ]
 }
 
 @test "req7: a well-formed base_sha git doesn't know counts for rounds only and the tasks after it still count" {
@@ -456,6 +487,7 @@ EOF
   timed b 0 10; timed c 0 20; timed d 0 30
   fc MEDIUM 2
   [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
   [ "$output" = "Forecast: 1 review rounds (1-1); elapsed build time 20m (middle half 10m-30m, from 3 tasks with a build time); from 4 earlier MEDIUM tasks of 1-3 steps" ]
 }
 
@@ -472,14 +504,20 @@ EOF
   [[ "$output" == *"; elapsed build time 20m (middle half 10m-40m); "* ]]
 }
 
-@test "req7: a fix/ branch is found when no feat/ branch exists" {
+@test "req7: feat/<slug> wins over fix/<slug>, and fix/<slug> is found when no feat/ branch exists" {
   BASE=$(git rev-parse HEAD)
-  timed a 0 10; timed c 0 30
-  task f MERGED MEDIUM 1 2 "$BASE"
+  timed a 0 10
+  # b has both branches.
+  timed b 0 40; branch_at fix/b "$BASE" 0 300
+  # A short base_sha.
+  task c MERGED MEDIUM 1 2 "$(git rev-parse --short "$BASE")"; branch_at feat/c "$BASE" 0 30
+  # f has no round, and two branches that only hold the text feat/f.
+  task f MERGED MEDIUM '' 2 "$BASE"
   branch_at fix/f "$BASE" 0 20
+  branch_at feat/f-2 "$BASE" 0 500; branch_at wip/feat/f "$BASE" 0 600
   fc MEDIUM 2
   [ "$status" -eq 0 ]
-  [[ "$output" == *"; elapsed build time 20m (middle half 10m-30m); "* ]]
+  [[ "$output" == *"; elapsed build time 25m (middle half 15m-35m); "* ]]
 }
 
 @test "req7: a branch checked out in the task's worktree wins over feat/<slug>" {
@@ -504,11 +542,16 @@ EOF
   mkdir "$wt"; rmdir "$wt"
   task d MERGED MEDIUM 1 2 "$BASE" "$wt"
   branch_at feat/d "$BASE" 0 5
-  merged MEDIUM 2 1 1
+  # "worktree: null" is no worktree, even where a folder named null exists.
+  mkdir null
+  task n MERGED MEDIUM 1 2 "$BASE" null
+  branch_at feat/n "$BASE" 0 5
+  merged MEDIUM 2 1
   : > "$GIT_LOG"
   fc MEDIUM 2
   [ "$status" -eq 0 ]
   [ "$(logged 'log .*refs/heads/feat/d')" -eq 1 ]
+  [ "$(logged 'log .*refs/heads/feat/n')" -eq 1 ]
 }
 
 @test "req7: a detached worktree folder gives no branch" {
@@ -517,13 +560,14 @@ EOF
   BASE=$(git rev-parse HEAD)
   git worktree add -q --detach "$BATS_TEST_TMPDIR/wt" "$BASE"
   wt=$(git_root "$BATS_TEST_TMPDIR/wt")
+  git worktree add -q "$BATS_TEST_TMPDIR/wt2" -b longer
   task d MERGED MEDIUM 1 2 "$BASE" "$wt"
   branch_at feat/d "$BASE" 0 5
   merged MEDIUM 2 1 1
   : > "$GIT_LOG"
   fc MEDIUM 2
   [ "$status" -eq 0 ]
-  [ "$(logged 'log .*feat/d')" -eq 0 ]
+  [ "$(logged ' log ')" -eq 0 ]
 }
 
 @test "req7: a one-commit task and a task with no base_sha, a null base_sha or no branch count for rounds only" {
@@ -626,8 +670,9 @@ EOF
   [[ "$output" == *"; elapsed build time 1h (middle half 45m-2h 10m); "* ]]
 }
 
-@test "req9: 1440 minutes shows as 1d, 1500 as 1d 1h and 4560 as 3d 4h" {
-  timed a 0 1440; timed b 0 1500; timed c 0 4560
+@test "req9: 1440 minutes shows as 1d, 1559 as 1d 1h and 4560 as 3d 4h" {
+  # 1559 minutes is 1d 1h 59m: the minutes are dropped, not rounded.
+  timed a 0 1440; timed b 0 1559; timed c 0 4560
   fc MEDIUM 2
   [[ "$output" == *"; elapsed build time 1d 1h (middle half 1d-3d 4h); "* ]]
 }
@@ -636,6 +681,11 @@ EOF
   timed a 0 5; timed b 0 10; timed c 0 25; timed d 0 30
   fc MEDIUM 2
   [[ "$output" == *"; elapsed build time 18m (middle half 8m-28m); "* ]]
+  # 16.5 minutes shows as 17m: a half goes up, also from an even minute.
+  rm -rf .tasks
+  timed e 0 5; timed f 0 10; timed g 0 23; timed h 0 30
+  fc MEDIUM 2
+  [[ "$output" == *"; elapsed build time 17m (middle half 8m-27m); "* ]]
 }
 
 @test "req1: run outside any git repository it exits 3 with one stderr line and nothing on stdout" {
