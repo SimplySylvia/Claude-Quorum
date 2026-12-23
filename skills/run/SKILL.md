@@ -563,7 +563,9 @@ task (the end gate answered: merge, PR, or stop), say these, before the card whe
 The card is the run's last message, after these bullets where both apply.
 
 **What the card holds.** Plain Markdown: a bold title line and a list, with no HTML, table or `$.ui.place` row, so
-it reads the same in the app, a terminal and `claude -p`. Its fields, in this order:
+it reads the same in the app, a terminal and `claude -p`. The dashboard also draws it as a card above the prompt,
+read from this text (`hooks/dashboard/resume-card.ts`), so keep the title and the labels exactly. Its fields, in this
+order:
 
 ```markdown
 **Resume card · <slug>**
