@@ -78,7 +78,7 @@ any other status it says which command comes next.
 
 ### /quorum:plan
 
-Stage 2: `plan.md`, reviewed and approved. It shows [the overlap report](#overlap-report) before the approval.
+Stage 2: `plan.md`, reviewed and approved. It shows [the overlap report](#overlap-report) and a forecast line from `quorum-forecast` (review rounds and build time, nothing when there are fewer than 3 earlier tasks of the tier) before the approval.
 
     /quorum:plan [<slug>] [--yes] [--models]
 
@@ -984,6 +984,7 @@ These are in `bin/`, on the Bash PATH while the plugin is enabled. From a termin
 | `quorum-detect-stack` | Detects the stack, its fast checks, and an affected-tests command |
 | [`quorum-files`](#quorum-files) | Records a task's changed files |
 | `quorum-findings` | Parses review findings |
+| `quorum-forecast` | Prints one line forecasting a plan's review rounds and elapsed build time, from earlier merged tasks of the same tier and plan step band (1-3, 4-6, 7-9, 10+), or the whole tier when the band has fewer than 3; `/quorum:plan` shows it at approval |
 | `quorum-git` | Runs git where a sandbox hides it |
 | `quorum-imports-agents` | Does `CLAUDE.md` import `AGENTS.md`? |
 | `quorum-learned-rule` | Manages `REVIEW.md`'s Learned Rules, and shows which rules a task's reviews cited (`cited`) |

@@ -1,0 +1,265 @@
+#!/usr/bin/env bash
+# The forecast line: how many review rounds and how much build time a plan is likely to need, from the earlier merged
+# tasks of the same tier and, when there are enough of them, the same band of plan steps.
+#
+# Usage: quorum-forecast LOW|MEDIUM|HIGH STEPS
+# Example: quorum-forecast MEDIUM 5
+#
+# TIER is the task's risk tier. STEPS is the number of steps in its plan, a whole number of 1 or more.
+#
+# It reads every task's state.md and plan.md under the main working tree's .tasks/, keeps the MERGED tasks of TIER,
+# and prints one line. From state.md it reads the front-matter keys `status` (only MERGED counts), `risk` (the tier),
+# `round`, `base_sha` and `worktree`; from plan.md it counts the numbered lines (`1. ...`) under its Steps heading.
+# Run it inside the repository: outside a git repository it exits 3. A line looks like:
+#   Forecast: 3 review rounds (1-7); elapsed build time 1h 10m (middle half 50m-1h 30m); from 5 earlier MEDIUM
+#   tasks of 4-6 steps
+# (one line when printed). The earlier tasks are those whose plan's step count is in the same band as STEPS: 1-3, 4-6,
+# 7-9 or 10+. When fewer than 3 tasks are in that band, it uses every earlier task of the tier, and the line ends
+# `from N earlier TIER tasks; too few of <band> steps`.
+#
+# The rounds are the median and the range of the earlier tasks' `round` (a task with no round, or a round of 0, is
+# left out). When no task used has a round above 0, they read `review rounds: no data`.
+# The build time is the median of the earlier tasks' elapsed build times, and the middle half is their
+# interquartile range: it runs from the median of the shorter half of the sorted times to the median of the longer
+# half (with an odd count, the middle time is in neither half). With few tasks it says little about the spread: with 3
+# times it is their full range, and with 4 or 5 one very long time still stretches its upper end. From 6 times on, the
+# longest one doesn't set either end.
+# The elapsed build time of a task is the time from its first commit to its last on its branch (base_sha..branch, first
+# parent only). The branch is the one checked out in the task's `worktree` folder when that folder exists (none when no
+# branch is checked out there), else feat/<slug>, else fix/<slug>. So the time needs a branch that still exists and a
+# `base_sha` in state.md. A task with no branch, no base_sha, a base_sha git doesn't know, or fewer than two commits
+# after base_sha is left out of the build time only.
+# With fewer than 3 tasks with a build time, the time reads
+# `elapsed build time: not enough history (K tasks with a build time)` (`1 task` when K is 1).
+# N at the line's end counts every earlier task used. When only K of them (1 or more) have a round above 0, the rounds
+# add `, from K tasks with a round` inside their brackets (`1 task` when K is 1). When only K of them (3 or more) have a
+# build time, the time adds `, from K tasks with a build time` inside its brackets.
+#
+# With fewer than 3 earlier tasks of the tier, it prints `Forecast: not enough history (N earlier TIER tasks)`.
+#
+# Exit codes: 0 the line is printed; 1 not enough history (the one line above); 2 a usage error (one line on
+# stderr); 3 the main working tree can't be found.
+#
+# It writes no file and changes nothing.
+set -euo pipefail
+# Notes for maintainers, after `set -euo pipefail` so that --help leaves them out:
+# - The git calls: one `git --version` probe (before the history exit, so a run that exits 1 and a full run each log
+#   one), one for-each-ref for the run and one log per task with a base_sha and a branch. The branch of a task is
+#   found in the for-each-ref text with `case`, so no process runs per task.
+# - One awk reads every task's files (a process per task would be slow under Git Bash); the bash code picks the band
+#   with no process, and a second awk takes the median. No `asort`: CI's macOS awk is BSD awk.
+# - An empty bash array is never expanded: bash 3.2 with `set -u` fails on it, and an awk with no file reads stdin.
+# - The awk prints `-` for an empty field, since `read` with a tab IFS merges two tabs.
+
+case $0 in */*) HERE=$(cd "${0%/*}" && pwd) ;; *) HERE=$(pwd) ;; esac  # dirname "$0", without a dirname process
+# The help: the header comment up to its first line that doesn't start with #, without its "# " marks.
+usage() { awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0"; }
+bad() { echo "quorum-forecast: $1; usage: quorum-forecast LOW|MEDIUM|HIGH STEPS (run quorum-forecast --help for more)" >&2; exit 2; }
+
+SLUG_PAT='^[A-Za-z0-9][A-Za-z0-9._-]*$' NUM_PAT='^[0-9]+$'
+valid_slug() { [[ $1 =~ $SLUG_PAT ]]; }
+SHA_PAT='^[0-9a-fA-F]{4,64}$'
+# Through quorum-git, so a sandbox that hides the real git behind Apple's launcher doesn't break the branch times.
+git() { quorum_git_via "$HERE/quorum-git" "$@"; }
+# shellcheck source=libexec/git-probe.sh disable=SC1091
+. "$HERE/../libexec/git-probe.sh"
+
+case "${1:-}" in -h|--help) usage; exit 0 ;; esac
+[ $# -le 2 ] || bad "unexpected third argument '$3'"
+[ $# -eq 2 ] || bad "give TIER and STEPS, $# argument(s) given"
+case $1 in LOW|MEDIUM|HIGH) ;; *) bad "TIER must be LOW, MEDIUM or HIGH, not '$1'" ;; esac
+# No arithmetic on the typed number, which bash wraps at 2^63. Only the band is used, so 10 stands for any
+# count of two or more digits once the leading zeros are off.
+TIER=$1 STEPS=${2#"${2%%[!0]*}"}
+[[ $STEPS =~ $NUM_PAT ]] || bad "STEPS must be a whole number of 1 or more, not '$2'"
+[ "${#STEPS}" -eq 1 ] || STEPS=10
+# Once here, before the exit for too little history: quorum-active-task reuses the answer, and so does every git call.
+quorum_git_probe
+
+# band_of N: set BAND (1-4) and LABEL for a step count.
+band_of() {
+  if [ "$1" -ge 10 ]; then BAND=4; else BAND=$(( ($1 - 1) / 3 + 1 )); fi
+  case $BAND in 1) LABEL=1-3 ;; 2) LABEL=4-6 ;; 3) LABEL=7-9 ;; *) LABEL='10+' ;; esac
+}
+history() { echo "Forecast: not enough history ($1 earlier $TIER tasks)"; exit 1; }
+
+MAIN=$("$HERE/quorum-active-task" --main) || MAIN=''
+[ -n "$MAIN" ] && [ -e "$MAIN/.git" ] || { echo "quorum-forecast: cannot find the main working tree (run it inside the repository)" >&2; exit 3; }
+[ -d "$MAIN/.tasks" ] || history 0
+
+# The C order for the glob, so the order never depends on the locale. A link is followed, as quorum-state index does.
+files=()
+LC_ALL=C
+for d in "$MAIN"/.tasks/*; do
+  [ -d "$d" ] || continue
+  valid_slug "${d##*/}" || continue
+  for f in state.md plan.md; do
+    if [ -f "$d/$f" ] && [ -r "$d/$f" ]; then files+=("$d/$f"); fi
+  done
+done
+[ "${#files[@]}" -gt 0 ] || history 0
+
+# slug<TAB>round<TAB>base_sha<TAB>worktree<TAB>steps, for each MERGED task of TIER (- for an empty field).
+# shellcheck disable=SC2016  # awk's $0, for awk to expand, not the shell
+ROWS=$(awk -v tier="$TIER" '
+  function unq(v,   out, i, c) {
+    if (substr(v, 1, 1) == "\"") {
+      out = ""
+      for (i = 2; i <= length(v); i++) {
+        c = substr(v, i, 1)
+        if (c == "\\") { i++; out = out substr(v, i, 1); continue }
+        if (c == "\"") break
+        out = out c
+      }
+      return out
+    }
+    sub(/[ \t]+#.*$/, "", v); sub(/[ \t]+$/, "", v)
+    return v
+  }
+  function field(v) { gsub(/\t/, " ", v); return v == "" ? "-" : v }
+  { sub(/\r$/, "") }
+  FNR == 1 {
+    fm = 0; sec = 0; closed = 0
+    slug = FILENAME; sub(/\/[^\/]*$/, "", slug); sub(/.*\//, "", slug)
+    isplan = (FILENAME ~ /\/plan\.md$/)
+    if (!(slug in seen)) { seen[slug] = ++n; order[n] = slug }
+    if (isplan) hasplan[slug] = 1; else hasstate[slug] = 1
+  }
+  isplan {
+    if (closed) next
+    if ($0 == "## Steps") { sec = 1; next }
+    if (!sec) next
+    if ($0 ~ /^##?[ \t]/) { closed = 1; next }
+    if ($0 ~ /^[0-9]+\.[ \t]/) steps[slug]++
+    next
+  }
+  FNR == 1 { if ($0 == "---") fm = 1; else fm = -1; next }
+  fm == 1 {
+    if ($0 == "---") { fm = 2; next }
+    if (match($0, /^[A-Za-z_][A-Za-z0-9_]*:/)) {
+      key = substr($0, 1, RLENGTH - 1); val = substr($0, RLENGTH + 1); sub(/^[ \t]+/, "", val)
+      if (val ~ /^#/) val = ""
+      quoted = (substr(val, 1, 1) == "\"")
+      val = unq(val)
+      if (!quoted && val == "null") val = ""
+      if (key == "status") st[slug] = val
+      else if (key == "risk") rk[slug] = val
+      else if (key == "round") rd[slug] = val
+      else if (key == "base_sha") bs[slug] = val
+      else if (key == "worktree") wt[slug] = val
+    }
+  }
+  END {
+    for (i = 1; i <= n; i++) {
+      s = order[i]
+      if (!(s in hasstate) || st[s] != "MERGED" || rk[s] != tier) continue
+      printf "%s\t%s\t%s\t%s\t%s\n", s, field(rd[s]), field(bs[s]), field(wt[s]), (steps[s] > 0 ? steps[s] : "-")
+    }
+  }
+' "${files[@]}")
+
+band_of "$STEPS"
+WANT=$BAND WANT_LABEL=$LABEL
+TIER_N=0 BAND_N=0 TIER_ROWS='' BAND_ROWS=''
+TAB=$(printf '\t') NL='
+'
+if [ -n "$ROWS" ]; then
+  while IFS= read -r row; do
+    TIER_N=$((TIER_N + 1))
+    TIER_ROWS="${TIER_ROWS}$row$NL"
+    steps=${row##*"$TAB"}
+    if [ "$steps" != - ]; then
+      band_of "$steps"
+      if [ "$BAND" -eq "$WANT" ]; then BAND_N=$((BAND_N + 1)); BAND_ROWS="${BAND_ROWS}$row$NL"; fi
+    fi
+  done <<EOF
+$ROWS
+EOF
+fi
+
+[ "$TIER_N" -ge 3 ] || history "$TIER_N"
+if [ "$BAND_N" -ge 3 ]; then
+  USED_N=$BAND_N USED_ROWS=$BAND_ROWS TAIL="from $USED_N earlier $TIER tasks of $WANT_LABEL steps"
+else
+  USED_N=$TIER_N USED_ROWS=$TIER_ROWS TAIL="from $USED_N earlier $TIER tasks; too few of $WANT_LABEL steps"
+fi
+
+# Every branch and the folder it is checked out in: `name<TAB>path` (an empty path when it is in no worktree).
+REFS=$(git -C "$MAIN" for-each-ref --format='%(refname:short)%09%(worktreepath)' refs/heads/ 2>/dev/null) || REFS=''
+# branch_of SLUG WORKTREE: set BR to the task's branch, from $REFS alone (the rule of quorum-branch). A worktree
+# folder that exists names its branch, and when none is checked out there, there is no branch. Else feat/SLUG, else
+# fix/SLUG, when listed.
+branch_of() {
+  local b t; BR=''
+  if [ "$2" != - ] && [ -d "$2" ]; then
+    case "$NL$REFS$NL" in *"$TAB$2$NL"*) t=$NL$REFS$NL; t=${t%%"$TAB$2$NL"*}; BR=${t##*"$NL"} ;; esac
+    return 0
+  fi
+  for b in "feat/$1" "fix/$1"; do
+    case "$NL$REFS" in *"$NL$b$TAB"*) BR=$b; return 0 ;; esac
+  done
+}
+# What the second awk reads: `R<TAB>round` for each used task, and for a task with a branch and a base_sha git can
+# read, `T` and then the commit times of base..branch along the first parent, newest first. A base_sha git doesn't
+# know makes git exit 128 with no output: the task then counts for rounds only, and `|| true` lets the rest go on.
+feed() {
+  local slug round base wt steps
+  while IFS=$TAB read -r slug round base wt steps; do
+    printf 'R\t%s\n' "$round"
+    [[ $base =~ $SHA_PAT ]] || continue
+    branch_of "$slug" "$wt"
+    [ -n "$BR" ] || continue
+    printf 'T\n'
+    git -C "$MAIN" log --first-parent --format=%ct "$base..refs/heads/$BR" -- 2>/dev/null || true
+  done <<EOF
+$USED_ROWS
+EOF
+}
+
+# The rounds above 0 and the elapsed times, each sorted by insertion (no asort): the median, the range, the quartiles.
+feed | awk -F '\t' -v tail="$TAIL" -v used="$USED_N" '
+  function ins(arr, n, v,   k) {
+    k = n
+    while (k > 1 && arr[k - 1] > v) { arr[k] = arr[k - 1]; k-- }
+    arr[k] = v
+  }
+  function mid(arr, lo, hi,   len) {
+    len = hi - lo + 1
+    if (len % 2 == 1) return arr[lo + (len - 1) / 2]
+    return (arr[lo + len / 2 - 1] + arr[lo + len / 2]) / 2
+  }
+  function dur(s,   m, h, d) {
+    m = int((s + 30) / 60)
+    if (m < 60) return m "m"
+    if (m < 1440) { h = int(m / 60); m = m % 60; return m == 0 ? h "h" : h "h " m "m" }
+    d = int(m / 1440); h = int((m % 1440) / 60)
+    return h == 0 ? d "d" : d "d " h "h"
+  }
+  function tasks(k) { k += 0; return k == 1 ? "1 task" : k " tasks" }
+  # from(k, what): how many of the used tasks a figure comes from, when that is fewer than all of them.
+  function from(k, what) { return k < used + 0 ? ", from " tasks(k) " with " what : "" }
+  function flush() {
+    if (nb >= 2) { d = tip - last; if (d < 0) d = 0; ins(t, ++nt, d) }
+    nb = 0
+  }
+  $1 == "R" { if ($2 ~ /^[0-9]+$/ && $2 + 0 > 0) ins(a, ++c, $2 + 0); next }
+  $1 == "T" { flush(); next }
+  $1 ~ /^[0-9]+$/ { if (nb == 0) tip = $1 + 0; last = $1 + 0; nb++ }
+  END {
+    flush()
+    if (c == 0) rd = "review rounds: no data"
+    else {
+      if (c % 2 == 1) med = sprintf("%d", a[(c + 1) / 2])
+      else {
+        s = a[c / 2] + a[c / 2 + 1]
+        med = (s % 2 == 0) ? sprintf("%d", s / 2) : sprintf("%.1f", s / 2)
+      }
+      rd = med " review rounds (" a[1] "-" a[c] from(c, "a round") ")"
+    }
+    if (nt < 3) tm = "elapsed build time: not enough history (" tasks(nt) " with a build time)"
+    else {
+      h = int(nt / 2)
+      tm = "elapsed build time " dur(mid(t, 1, nt)) " (middle half " dur(mid(t, 1, h)) "-" dur(mid(t, nt - h + 1, nt)) from(nt, "a build time") ")"
+    }
+    print "Forecast: " rd "; " tm "; " tail
+  }'

@@ -10,6 +10,7 @@
 47	tests/bin/quorum-detect-stack.bats
 157	tests/bin/quorum-files.bats
 60	tests/bin/quorum-findings.bats
+120	tests/bin/quorum-forecast.bats
 17	tests/bin/quorum-git.bats
 6	tests/bin/quorum-imports-agents.bats
 28	tests/bin/quorum-learned-rule.bats
