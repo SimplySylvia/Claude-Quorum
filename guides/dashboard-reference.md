@@ -308,6 +308,19 @@ Where a part is missing, the card falls back:
 - a placed row in the conversation: not used, since the terminal has no keyboard route to a placed row's buttons, so the card always draws in the band;
 - a surface that draws no card: the answer's plain text.
 
+## The resume card
+
+When a main-session answer holds a stopped run's [resume card](running-a-task.md#where-it-stops), the dashboard also
+draws it as a card above the prompt, in the terminal and in the desktop app. It shows only what the run printed: the
+task's slug, then Status, Stopped (why it stopped), Branch, Owed and Proof. A `HALTED` or `ESCALATED` status is red,
+anything owed is amber, and a proof is green at `ALL PASS` and red on a failure.
+
+Its button puts the resume command in the prompt. Text you have typed stays, as the command's arguments. **Nothing is
+sent**: you press Enter. The next turn, a `/clear`, or a session start or end takes the card away; the answer keeps
+the same facts as plain text, which is also what `claude -p` and a resumed session show.
+
+No card is drawn when the text has no status, or when its resume command isn't one for the task it names.
+
 ## Announcements
 
 - **A question** is announced when its dialog opens, once per dialog. A turn that ends with the run waiting (as on a

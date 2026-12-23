@@ -178,7 +178,7 @@ git's argv forms, `cleanDiff`'s hunk reader, the hunk-edge cut `cutDiff`, the 12
 and the failure lines), and `plan-view.ts`
 re-exports the Plan tab's model under its old names and adds `fileHref`, the `file://` link to plan.html, and the
 approval frame drawn above the plan approval question: its rows (`frameRows`, `frameText`) and their cut to the
-terminal's 12 rows at 40 columns, less any rows reserved above it (`frameLines`, `fitFrame`), `clear-offer.ts` the /clear offer's parser, the card's texts and its row layout; `register.tsx` hooks
+terminal's 12 rows at 40 columns, less any rows reserved above it (`frameLines`, `fitFrame`), `clear-offer.ts` the /clear offer's parser, the card's texts and its row layout, `resume-card.ts` the same for a stopped run's resume card; `register.tsx` hooks
 the events and draws. `plan-md.js` holds the readers of a
 task's files and the Plan tab's model: the plan.md parser
 (`parsePlan`, `parsePlanSteps`), `parseFileList`, `keptFindings`, `findingsInSpan` and `stripControls`,

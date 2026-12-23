@@ -74,6 +74,9 @@ question last, once the task exists. A MEDIUM task stopped by `--until plan` end
 - **Proof:** no proof yet
 ```
 
+With the dashboard, it also shows as a card with a button for the resume command. See [The resume
+card](dashboard-reference.md#the-resume-card).
+
 Branch reads `not created yet` before the build makes the branch. Owed reads `nothing` when nothing is owed. Proof
 reads `no proof yet` before the first proof.
 

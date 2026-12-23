@@ -16,7 +16,8 @@
 // show's file tree, from the same render as the Quorum pane, and the Agents pane each recorded Quorum agent's calls.
 // Closing the Quorum tab closes the others; a tab the person closed by hand stays closed until /quorum-dashboard or
 // the band's Dashboard button reopens it.
-// It also draws a stage's /clear offer as a card, in the band or as a placed row, whose buttons only fill the prompt.
+// It also draws a stage's /clear offer as a card, in the band or as a placed row, whose buttons only fill the prompt,
+// and a stopped run's resume card in the band, whose one button fills the prompt with the resume command.
 
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Hook, Register, RenderComponent, RenderInput, Timer, TurnStepResult } from 'claude-code'
@@ -42,6 +43,8 @@ import { mask } from './mask'
 import { clearedParts, clearedPath, clearedRoom, parseCleared } from './cleared'
 import { BADGE_SVG, CARD_ICON, SAVED_FILES, appOffer, choiceLabels, gateOf, iconSvg, meterLegend, meterSvg, offerRows, parseClearOffer } from './clear-offer'
 import type { OfferForm, OfferView } from './clear-offer'
+import { RESUME_BADGE_SVG, RESUME_TEXT, parseResumeCard, resumeFields, resumeLabel, resumeRows, spans } from './resume-card'
+import type { ResumeCard } from './resume-card'
 import { COMMAND_SKILLS, normalizeSkill, requestArgs, toolWords, typedCommand } from './skill'
 import { badgeFor, isApproveWait, nextOf } from './badge'
 import type { Badge } from './badge'
@@ -145,6 +148,9 @@ let warnedOffer: number | null = null
 // for the tests: the engine runs the hooks in a module copy of its own, so a test reaches them only by calling these.
 export const offerKeys = { isPromptEmpty: false, keysShown: false }
 let offerEpoch = 0
+// The resume card the latest turn's answer printed, drawn in the band until a turn or a session starts or ends
+// (retireOffer). Memory only, as the offers are.
+let liveResume: ResumeCard | null = null
 // The newest card's id: a card's id is the clock's, or one more than this when the clock has not moved on, so an id
 // is never used twice, not even by a reload's card beside an older row.
 let lastOfferId = 0
@@ -1971,6 +1977,7 @@ export const isLiveWarned = () => liveOffer !== null && warnedOffer === liveOffe
 
 export function retireOffer() {
   liveOffer = null
+  liveResume = null
   warnedOffer = null
   offerKeys.isPromptEmpty = false
   offerKeys.keysShown = false
@@ -2159,6 +2166,80 @@ function bandCard($: EngineInterface, e: RenderOf<'AbovePrompt'>) {
   } catch {
     return null
   }
+}
+
+// The resume card for `text`, the main turn's answer: with none in it, the band draws no card. Reads nothing else, so the
+// card says only what the run printed.
+export function showResume($: EngineInterface, text: string): void {
+  liveResume = parseResumeCard(text)
+  if (liveResume !== null) redraw($)
+}
+
+// The live resume card under the band's row, or null: none while a survey owns the band. The terminal draws rows, the
+// app a bordered card in the /clear offer card's style; each row's Box is keyed `resume-card:<row>`, and the one Button
+// `resume-card:resume`. A card that fails to draw drops only itself: the answer's Markdown still shows it.
+function bandResume($: EngineInterface, e: RenderOf<'AbovePrompt'>) {
+  try {
+    const card = liveResume
+    if (card === null || e.props.hasSurvey) return null
+    return e.surface === 'terminal' ? resumeTerminal($, e, card, e.props.bodyColumns ?? 120) : resumeApp($, e, card)
+  } catch {
+    return null
+  }
+}
+
+function resumeTerminal($: EngineInterface, e: RenderOf<'AbovePrompt'>, card: ResumeCard, columns: number) {
+  const { Box, Button, Text } = $.ui.resolve(e)
+  const rows = resumeRows(card, columns)
+  const draw = (list: typeof rows.head) => list.map(row => (
+    <Box key={`resume-card:${row.key}`}>
+      <Text>
+        {row.parts.map((p, i) => <Text key={`part-${i}`} color={p.color} dimColor={p.isDim} bold={p.isBold}>{p.text}</Text>)}
+      </Text>
+    </Box>
+  ))
+  return (
+    <Box flexDirection="column">
+      {draw(rows.head)}
+      <Button key="resume-card:resume" plain label={resumeLabel(card.resume)} onPress={() => void fillPrompt($, card.resume)}>
+        <Box flexDirection="column">{draw(rows.resume)}</Box>
+      </Button>
+      {draw(rows.foot)}
+    </Box>
+  )
+}
+
+function resumeApp($: EngineInterface, e: RenderOf<'AbovePrompt'>, card: ResumeCard) {
+  const els = $.ui.resolve(e)
+  const { Box, Button, Text } = els
+  const Svg = 'Svg' in els ? els.Svg : () => null
+  return (
+    <Box key="resume-card" flexDirection="column" borderStyle="round" borderColor="claude" padding="sm" gap="sm">
+      <Box key="resume-card:title" flexDirection="row" gap="sm" alignItems="center">
+        <Svg source={RESUME_BADGE_SVG} alt="resume" width={26} height={26} />
+        <Box flexDirection="column">
+          <Text size="caption" dimColor>{card.slug}</Text>
+          <Text weight="semibold">{RESUME_TEXT.title}</Text>
+        </Box>
+      </Box>
+      {resumeFields(card).map(f => (
+        <Box key={`resume-card:${f.key}`} flexDirection="row" gap="sm">
+          <Box width={64} flexShrink={0}><Text size="footnote" dimColor>{f.label}</Text></Box>
+          <Box flexShrink={1}>
+            <Text size="footnote" color={f.tone ?? undefined}>
+              {spans(f.value).map((s, i) => <Text key={`span-${i}`} mono={s.isCode} size="footnote" color={f.tone ?? undefined}>{s.text}</Text>)}
+            </Text>
+          </Box>
+        </Box>
+      ))}
+      <Box flexDirection="row">
+        <Button key="resume-card:resume" variant="primary" label={resumeLabel(card.resume)} onPress={() => void fillPrompt($, card.resume)}>
+          Resume <Text mono>{card.resume}</Text>
+        </Button>
+      </Box>
+      <Box key="resume-card:hint"><Text size="footnote" dimColor>{RESUME_TEXT.appHint}</Text></Box>
+    </Box>
+  )
 }
 
 export const register: Register = (on, options) => {
@@ -2438,6 +2519,8 @@ export const register: Register = (on, options) => {
       noteTurnEnd($, e.reason, turn)
       // The /clear offer card, beside the refresh and never awaited: it draws only for this turn's offer.
       if (e.reason === 'answer') void showOffer($, done.text)
+      // A stopped run's resume card, from the same text.
+      if (e.reason === 'answer') showResume($, done.text)
       // The skill record this turn owns, as it stood at its end: only that one is settled.
       const owned = await liveRecord($).then(r => r?.n ?? null, () => null)
       await refresh($, maxRounds, false, e.reason === 'error' || e.reason === 'refusal' ? { died: e.reason } : {})
@@ -2581,9 +2664,10 @@ export const register: Register = (on, options) => {
     // The keys show while the band draws the card's rows; a placed row's own hook sets them for that form.
     const shown = bandKeysShown(e.surface, liveOffer !== null && offers.get(liveOffer)?.isPlaced === true, card !== null, e.props.isCollapsed === true)
     if (shown !== null) offerKeys.keysShown = shown
-    if (!card) return row ?? next(e)
+    const resume = card ? null : bandResume($, e)
+    if (!card && !resume) return row ?? next(e)
     const { Box } = $.ui.resolve(e)
-    return <Box flexDirection="column">{row}{card}</Box>
+    return <Box flexDirection="column">{row}{card ?? resume}</Box>
   }).catch(($, e, next) => next(e))
 
   // The approval frame: above the plan skill's approval question (its source and its first question's header), while
