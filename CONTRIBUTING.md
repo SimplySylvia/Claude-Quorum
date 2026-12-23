@@ -22,8 +22,8 @@ its own bash and again under bash 3.2, the oldest bash Quorum supports, and on W
 split into parts that run as jobs side by side (`assets/src/run-bats.sh --per-file --shard K/N tests/`: 3 parts for
 each Linux run, 10 on Windows, where each process start costs far more). The suite runs on macOS, in 3 parts, only
 when a release is due, that is when `plugin.json`'s version has no tag yet, because GitHub's macOS runners often keep
-jobs waiting. The Release workflow waits for that run. If GitHub finds no runner and gives up, re-run the failed jobs. To test a branch on macOS sooner, start the CI workflow on it
-by hand from the Actions tab. `--shard` balances the parts by each file's seconds in `tests/timings.tsv`; when a
+jobs waiting. The Release workflow waits for that run. If GitHub finds no runner and gives up, re-run the failed
+jobs. To test a branch on macOS sooner, start the CI workflow on it by hand from the Actions tab. `--shard` balances the parts by each file's seconds in `tests/timings.tsv`; when a
 file gets much slower or faster, or a new one is added, refresh it from a full run with
 `assets/src/run-bats.sh --per-file -j 4 tests/ | assets/src/run-bats.sh --timings > tests/timings.tsv`. A stale table
 only makes the parts less even. The Windows parts run in the default link mode, where `ln -s` copies a folder and a
