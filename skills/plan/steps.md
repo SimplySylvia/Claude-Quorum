@@ -282,6 +282,16 @@ in a run of their own, which revises `plan.md` as step 5 says and is checked wit
 step, step 6 reviews once more (step 4) and makes the approval call again instead of approving. On Change the spec,
 no planner runs: they are written into the post-mortem as **Change the spec** says.
 
+**A split.** A Decide line that asks to split the task into linked PRs is a yes/no question, and its answer never goes
+to the planner with a yes. Wherever it is asked (the approval call, or a grilling round here or in step 5), a yes ends
+this stage: it counts as `Change the spec`, even beside `Approve`, with the split as the change, so ask nothing more.
+Take the notes and write the state as **Change the spec** says, with one `Split: <n>. <part> (requirements <list>)`
+line per part in the post-mortem, and these two redesign options: the spec cut to the first part, with the later parts
+as linked PRs (recommended), or the spec as it stands, as one PR. Say that each later part starts with
+`/quorum:run <part>` once the part before it has merged. A no goes to the planner like any other answer. With `--yes`
+the answer is no, whatever the line recommends, since a split halts the task: say that the plan suggested one, and
+name its parts.
+
 **Taking the notes.** Where a paragraph below takes the notes under a heading, and plan-notes.md exists, run
 `mkdir -p .tasks/<slug>/plan-review/round-<plan_rounds>`, then
 `mv .tasks/<slug>/plan-notes.md .tasks/<slug>/plan-review/round-<plan_rounds>/notes.pending` (`plan_rounds` from

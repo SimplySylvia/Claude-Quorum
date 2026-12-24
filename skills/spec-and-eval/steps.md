@@ -571,7 +571,12 @@ is one of the three forms `quorum-ticket gh` reads: an issue number (in the curr
      empty, and `quorum-active-task --set <slug>` (its warning line: see the `--set` paragraph above). RISK is the tier the user chose in step 1, else the `risk` read
      above. No cut can land between the move and the carries, so a `state.halted-<n>.md` newer than `rd.md` always
      means a `SPECCING` state with every key carried. `base_sha` is set again by `/quorum:build`.
-3. Rewrite `rd.md` (and `eval.md` if the checks change) for the chosen design, at the risk tier step 2 set. Then
+3. Rewrite `rd.md` (and `eval.md` if the checks change) for the chosen design, at the risk tier step 2 set. When the
+   chosen option is the first part of a split (the post-mortem's `Split:` lines), keep only that part's requirements,
+   renumbered from 1, make each later part a non-goal, and list each later part as an `After:` item under
+   `## Linked PRs`, as the template says. In a ticket task, map each criterion a later part covers to
+   `left out: comes in the next PR, <part>`. When the chosen option is one PR after all, write the section with the
+   single item `none: the user chose one PR`, so the plan doesn't ask again. Then
    review the new spec as in step 6; its `quorum-state log` block goes into the `state.md` step 2's init made.
 4. `quorum-state --task <slug> set status PLANNING`, as the redesign's last write, after step 3's log block.
 5. The next step is `/quorum:plan`: the old `plan.md` (now `plan.halted-<n>.md`) was for the design that halted, so

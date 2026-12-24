@@ -11,8 +11,9 @@ With a slug, run `quorum-active-task --set <slug>` first, so this session's help
 prints a line on stderr, say that line to the user. If neither gives one, use the newest task under `.tasks/` whose status is `READY`
 or `AWAITING-HUMAN`, and say which. Work from the repo root.
 
-Don't run git commands that change the working tree, index, or history here, and don't push or create the PR. The
-fetch in step 2 is the one exception: it changes only `refs/remotes/origin/<def>`.
+Don't run git commands that change the working tree, index, or history here. Three steps are exceptions: the fetch in
+step 2, which changes only `refs/remotes/origin/<def>`, the temporary worktree in step 5, and the push in step 8. Push
+the branch and open the PR only after the user's yes in step 8.
 
 **Worktree.** If `quorum-state --task <slug> get worktree` prints a path and `quorum-active-task --code` prints
 another, the task's branch is checked out in its own git worktree: call `EnterWorktree` with that `path` first, so
@@ -130,7 +131,26 @@ and the path in its place.
    - `NOT CHECKED (<reason>)`: go on; the writer is told the merged result was not checked, and why.
 
    The blind test is not run again after a merge, and this step changes no status.
-5. **Run the writer.** First run `quorum-overlap --task <slug> branch --card`, with the slug this stage works on,
+5. **Linked work and pictures.** Gather what the writer can't find in the diff:
+   - **Linked work.** Read `rd.md`'s `## Linked PRs` section, if it has one. For a task that came from a map
+     (`quorum-state --task <slug> get map` and `get map_task` print it), run `quorum-map --map <map> tasks` too, and take
+     the tasks this one waits on and the ones that wait on it. Resolve each task's slug to its PR with
+     `quorum-state --task <that slug> get pr`. Keep a part with no PR yet by its title. Skip a PR that is unrelated to
+     this change, even when it is open.
+   - **Pictures,** only when `rd.md`'s `UI change:` line says yes, or the diff changes what a user sees. First check that
+     `gh pr create --help` lists `--attach`, and that you have a browser tool or the repo has a script that takes
+     screenshots. Then run the app the way the blind test or the repo's docs start it, with sample data only, never a
+     real user's, and save the changed screen as `.tasks/<slug>/pr-images/after.png`. Take `before.png` of the same
+     screen, at the same size, from a temporary worktree of the task's merge-base:
+     `git worktree add --detach .tasks/.worktrees/before-<slug> <the task's merge-base>`. Remove it afterwards with
+     `git worktree remove --force .tasks/.worktrees/before-<slug>`, also when the picture failed. A new screen has no
+     before. Look at each picture before you use it: it shows the change, and no private data. At most three pairs, the
+     later ones named for what they show.
+
+     A picture is worth a few minutes, not a blocked PR. When one can't be taken, go on without it, and say in one line
+     which one and why. When only `--attach` is missing, take the pictures, tell the writer `none`, and in step 8 give
+     the user the files to drag into the PR.
+6. **Run the writer.** First run `quorum-overlap --task <slug> branch --card`, with the slug this stage works on,
    and show its stdout as printed (its stderr lines are not shown). The report only warns: the stage goes on
    whatever it prints, and nothing is asked. With nothing printed, say nothing about overlap. Then resolve the
    task's helper model as in
@@ -145,6 +165,10 @@ and the path in its place.
    > code. If `state.md` logs `## Blind test skipped`, there is no blind-user report on the final code: say so.
    > Apply the shared writing rule, `<plugin root>/skills/pipeline-laws/writing.md`.
    > <With skipped checks: "These checks were skipped, not passed: <ids and reasons>. List them as not run.">
+   > PR layout: `<plugin root>/skills/pr-draft/templates/pr.md`, when the repo has no PR template of its own.
+   > Linked work: <one item per PR or part, with its place (before, after, or also needed) and its link or title; or
+   > `none`>.
+   > Pictures: <each file as `pr-images/<name>.png`, and what it shows; or `none`>.
    > Base ref: `<the base ref>`, <why, as step 2 said>.
    > Base: <base>.
    > Conflict check: <conflict check>.
@@ -168,7 +192,7 @@ and the path in its place.
    - Exit 2, or any other exit: Base `could not be checked: <stderr line>`; Conflict check
      `could not run: <stderr line>`; Merged result `not checked: the base could not be checked`.
 
-6. **Save and show.** Report file: `.tasks/<slug>/pr.md`. Check it with `quorum-report-check pr .tasks/<slug>/pr.md`.
+7. **Save and show.** Report file: `.tasks/<slug>/pr.md`. Check it with `quorum-report-check pr .tasks/<slug>/pr.md`.
    Make the description alone (everything after the `---` line) from that saved file with a command, not from the
    reply: `sed '1,/^---$/d' .tasks/<slug>/pr.md > .tasks/<slug>/pr-body.md`.
    Check that both are there and not empty (`test -s .tasks/<slug>/pr.md`, then `test -s .tasks/<slug>/pr-body.md`)
@@ -178,15 +202,43 @@ and the path in its place.
    once more as **Reports.** says (remove `pr.md` and `pr.md.from-reply`, start the PR writer anew with the same
    prompt, then check it and run the command again). A second failure stops `/quorum:pr-draft`: say which check
    failed and show the line the helper printed, or that `pr-body.md` is empty. Show the hand-back: the `Title:` line
-   and the path.
-7. **Next steps for the user,** without running them:
+   and the path. Then show the description from `pr-body.md` as it is, since step 8 asks about it.
+8. **Open it, or hand it over.** Quorum opens the PR only when the user says yes to this description. It never merges
+   one.
+
+   **Hand it over** with the commands below, and ask nothing, when any of these holds: the run has `--yes`; commits are
+   listed under "Drop before merging"; there is no `origin`, or it isn't on GitHub; or `gh auth status` fails. Say which
+   one it was. Otherwise ask once (AskUserQuestion where it's offered, worded as
+   `<plugin root>/skills/pipeline-laws/asking.md` says), with the header `Open PR` and these two choices. When the branch
+   already has an open PR, the question and the first choice name its number and say update instead of open.
+   - `Open it (Recommended)`: pushes `<branch>` and opens the PR on GitHub under the user's name.
+   - `Keep the draft`: changes nothing on GitHub, and shows the commands.
+
+   A free-text answer is a change to the description. Start the writer again with step 6's prompt and the answer as one
+   more line, `The user asks for this change: <answer>.`, save and show it as step 7 says, and ask again. No answer (a
+   dismissed dialog, a failed call, or a result with `afkTimeoutMs` or `followUp` set) is never a yes: hand it over.
+
+   **On a yes,** run these one at a time, and stop at the first that fails, showing its error and the commands left:
+   - `git push -u origin <branch>`. Never force it. When the remote refuses it, say why and let the user decide.
+   - `gh pr create --base <def> --head <branch> --title '<title>' --body-file .tasks/<slug>/pr-body.md`, with
+     `--attach .tasks/<slug>/pr-images/<name>.png` for each picture the description names. Write a `'` in the title as
+     `'\''`. For a PR that is already open, use
+     `gh pr edit <number> --title '<title>' --body-file .tasks/<slug>/pr-body.md`, with the same `--attach` flags. When
+     `gh pr create` prints a PR's URL and still fails, the PR exists and a picture didn't upload: don't create it again.
+     Add nothing to the description, an attribution line included.
+
+   Then give the PR's link. Read the description GitHub saved (`gh pr view --json body --jq .body`). When something added
+   a "Generated by" line to it, say so, and that an edit on GitHub removes it.
+
+   **The commands and the rest,** as they apply:
    - If commits are listed under "Drop before merging" (take them from the file:
      `sed -n '/^Drop before merging:/,/^---$/p' .tasks/<slug>/pr.md`), give the exact command to remove them (for
      example `git rebase --onto <sha> <sha>^`, or an interactive rebase they run themselves), and say to rerun the
      fast checks afterwards.
-   - The push and create commands that fit the repo (for example `git push -u origin <branch>` and
-     `gh pr create --title "<title>" --body-file .tasks/<slug>/pr-body.md`). When `gh pr create` runs in this
+   - When it was handed over, the push and create commands from **On a yes**, filled in. When `gh pr create` runs in this
      session, Quorum records the new PR's URL as the task's `pr`. If they open it another way, give
      `quorum-state --task <slug> set pr <url>` to record it.
+   - If `rd.md`'s `## Linked PRs` section has an `After:` part that hasn't started, that `/quorum:run <part>` starts it
+     once this PR has merged.
    - If the task has a worktree, that it stays until the PR merges; the next task Quorum starts offers to remove
      it then.

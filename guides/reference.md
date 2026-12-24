@@ -53,7 +53,7 @@ Takes a task through every stage, or continues the active one or the task you na
 | `--from-ticket` | `<ref>` | Starts from a ticket. Can't be combined with a request or `--map`. See [`quorum-ticket`](#quorum-ticket). |
 | `--yes`, `--models` | | See [Flags every command shares](#flags-every-command-shares). |
 
-Notes: it never pushes or opens a PR. It ends at the end gate: merge into the local default branch
+Notes: it pushes and opens a PR only when you say yes to its description. It ends at the end gate: merge into the local default branch
 ([the local merge](#local-merge)), draft a PR, or stop. Where it stops to ask: [Running a task](running-a-task.md).
 
 ### /quorum:spec-and-eval
@@ -134,12 +134,33 @@ Then `state.md` logs `## Blind test skipped`. A security pass that is due still 
 
 ### /quorum:pr-draft
 
-Stage 8: the PR description from the spec and the proof, saved to `.tasks/<slug>/pr.md`. It never pushes or opens
-the PR. Before the description is written, it re-proves a stale proof, [checks the base](#base-check) (it stops on a
+Stage 8: the PR description from the spec and the proof, saved to `.tasks/<slug>/pr.md`. It shows you the description
+and pushes and opens the PR only when you say yes. Before the description is written, it re-proves a stale proof, [checks the base](#base-check) (it stops on a
 conflict, and when both branches changed the same files it runs the check script on a temporary merge), and shows
 [the overlap report](#overlap-report).
 
     /quorum:pr-draft [<slug>] [--models]
+
+<a id="pr-description"></a>
+**The PR description.** It uses your repo's PR template. With none, it uses Quorum's
+([`templates/pr.md`](../skills/pr-draft/templates/pr.md)), about 250 words that show:
+
+| Part | What it holds |
+|---|---|
+| Links | The ticket or doc it is based on, the PRs before and after it, and PRs it needs in other repos |
+| The callout | A TL;DR, then the one thing you need from the reviewer |
+| What changed and why | The problem, then at most five points. A Mermaid diagram when logic, data flow or structure changed, and before and after screenshots when a screen did |
+| Risk and how to undo it | What breaks if it's wrong, and whether a revert is enough |
+| How it was tested | Folded: what ran, what it showed, and what wasn't run |
+
+Screenshots need a browser tool or the repo's own screenshot script, and a `gh` whose `gh pr create` has `--attach`.
+Without them the PR goes on with no pictures, and Quorum says so. It opens nothing, and gives you the commands, with
+`--yes`, when a commit must be dropped first, or when `gh` isn't signed in.
+
+**Splitting a large task.** When a plan would pass about 1,000 changed lines and has parts that can merge alone, plan
+approval asks whether to split it into linked PRs. A yes sets the plan aside:
+`/quorum:spec-and-eval --redesign <slug>` cuts the spec to the first part, and each later part is a task of its own that
+starts once the part before it has merged. Each PR's description links the others.
 
 ### /quorum:review
 
@@ -233,7 +254,7 @@ every tab when all are up. No flags. See [Dashboard](dashboard.md#the-band-and-t
 | `security-reviewer` | plan · branch diff · map (with a HIGH task); spec, `CLAUDE.md`, `REVIEW.md` | Exploitable vulnerabilities only; every finding blocks | Plan and map modes |
 | `blind-user` | the user goal and the app's entry point | Uses the running app; blocked from reading source | |
 | `friction-triager` | blind report, spec, branch diff | Sorts friction into CAUSED, CAUSED-LOW, RELATED, DATA-GAP, or UNRELATED ([meaning](how-it-works.md#what-a-blind-test-blocks-on)); drafts follow-ups | |
-| `pr-writer` | spec, state log, proof, diff, the repo's PR template | Drafts the PR description, ending with its merge danger (a one-way or two-way door, and the blast radius), and lists commits that must not ship | |
+| `pr-writer` | spec, state log, proof, diff, the repo's PR template | Drafts [the PR description](#pr-description), with its risk and how to undo it, and lists commits that must not ship | |
 
 ### Hand-backs and the report check <a id="report-check"></a>
 
@@ -268,7 +289,7 @@ content does.
 | `blind` | `blind-user` | `Goal:` first, then `Result: REACHED` or `Result: NOT REACHED`, and the `Blockers:`, `Friction:` and `Steps:` lines |
 | `triage` | `friction-triager` | `Triage:` first, and the `CAUSED:`, `RELATED:`, `DATA-GAP:`, `UNRELATED:` and `Follow-up drafts:` lines |
 | `verify` | `source-verifier` | `Checked: <n> claims` first, and the `\| Claim \| Verdict \|` table header |
-| `pr` | `pr-writer` | `Title:` first, a `Drop before merging:` line, and a `---` line with text after it |
+| `pr` | `pr-writer` | `Title:` first, a `Drop before merging:` line, and a `---` line with text after it. The text holds no attribution line and no link to a Claude chat, session or project |
 | `research` | `researcher` (report mode) | `Research: recommends` first, and the `Question:`, `Options:`, `Recommendation:` and `Sources` lines |
 | `facts` | `researcher` (facts mode) | `Facts:` first, and the `Question:` and `What the code does today:` lines |
 | `plan` | `planner` | `Plan: <n> steps` first, with `<n>` equal to the steps under `## Steps` |
@@ -824,7 +845,7 @@ Paths are under `.tasks/<slug>/` unless they say otherwise.
 | `blind-test`, the early blind test (before review round 1) | `blind-user`, `friction-triager` | `blind/early-<n>.md`, `blind/early-triage-<n>.md`; `blind/server-early-<n>.log` when the app is a server |
 | `blind-test`, after review | `security-reviewer`, `blind-user`, `a11y-auditor`, `friction-triager` | `blind/security-<n>.md`, `blind-<n>.md`, `a11y-<n>.md`, `triage-<n>.md`; when the blind user is skipped, only `blind/security-skipped.md`, where a security pass is due |
 | | `prover` | `proof-final.md` |
-| `pr-draft` | `pr-writer` | `pr.md`, `pr-body.md` |
+| `pr-draft` | `pr-writer` | `pr.md`, `pr-body.md`; `pr-images/` when the change is visible |
 | | `prover` (a stale proof, or the default branch changed the task's files) | `proof-final.md` (a re-proof), `proof-merge.md` (the merged-base check); see [the base check](#base-check) |
 | `review --fix` (no task) | `builder` | `.tasks/<id>/fix-report.md` |
 | `research` (no task) | `researcher` per lens, `source-verifier` | `.tasks/research-<slug>/`: `question.md`, `evidence.md`, `research/*.md`, `research.md` |

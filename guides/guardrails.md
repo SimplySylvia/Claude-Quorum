@@ -39,7 +39,8 @@
     name the escalated task by its slug is guarded as any other.
 - **Quorum merges only when you choose it at the run's end gate.** The merge goes into the local default branch,
   after `quorum-branch merge`'s checks (see [the local merge](reference.md#local-merge)), and `--yes` never picks it.
-  Quorum never rebases, resolves a conflict, undoes a merge, or pushes. When the default branch has moved since the
+  Quorum never rebases, resolves a conflict, undoes a merge, or force-pushes. It pushes a task's branch only to open
+  its PR, after you say yes to the description, and never merges a PR. When the default branch has moved since the
   task started, `/quorum:pr-draft` checks the task's branch against it before the description is written, and stops on a
   conflict, naming the conflicting files. You merge the default branch in or rebase onto it, then run
   `/quorum:pr-draft` again. See [the base check at the PR draft](reference.md#base-check).

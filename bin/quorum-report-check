@@ -57,7 +57,9 @@ other lines named, each at the start of a line, anywhere after it:
   triage       first "Triage: <slug>, <n> friction items"; "CAUSED:", "RELATED:", "DATA-GAP:", "UNRELATED:",
                "Follow-up drafts:"
   verify       first "Checked: <n> claims"; a "| Claim | Verdict |" table header
-  pr           first "Title: <title>"; "Drop before merging:", and a "---" line with text after it
+  pr           first "Title: <title>"; "Drop before merging:", and a "---" line with text after it, which holds no
+               attribution line ("Generated with ...", "Co-Authored-By: ...", "Claude-Session: ...") and no link to a
+               Claude chat, session or project
   research     first "Research: recommends <option>"; "Question:", "Options:", "Recommendation:", "Sources"
   facts        first "Facts: <n> facts, <u> unknowns"; "Question:", "What the code does today:"
   plan         first "Plan: <n> steps", <n> equal to the numbered lines under "## Steps"
@@ -274,7 +276,13 @@ case "$KIND" in
     need '^Drop before merging:' 'no "Drop before merging:" line'
     need '^---$' 'no "---" line'
     awk 'seen && /[^[:space:]]/ { ok = 1; exit } /^---$/ { seen = 1 } END { exit !ok }' "$TMP" ||
-      bad 'no text after the "---" line' ;;
+      bad 'no text after the "---" line'
+    # The description is public and the user's own: no credit to a tool, and no link only its owner can open.
+    body=$(sed '1,/^---$/d' "$TMP")
+    line=$(grep -iE -m1 '^[^[:alnum:]`]*(generated (with|by) \[?claude|co-authored-by:|claude-session:)' <<<"$body") &&
+      bad "an attribution line in the description: \"$line\""
+    line=$(grep -oiE -m1 'https?://claude\.ai/(code|chat|project|share)/[^[:space:])>]*' <<<"$body") &&
+      bad "a private Claude link in the description: $line" ;;
   research)
     need_first '^Research: recommends .+' 'Research: recommends <option>'
     need '^Question:' 'no "Question:" line'

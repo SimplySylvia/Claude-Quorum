@@ -27,6 +27,13 @@
 <!-- What this task deliberately does not do, so reviewers don't flag it as missing. -->
 -
 
+<!-- Only when this task's PR builds on others or others build on it (a split task, or a request that names such a
+     PR), a `## Linked PRs` section goes here. One list item per PR, in merge order, each a task's slug, a PR link, or,
+     for a part that hasn't started, its title and what it covers:
+       Before: `export-api`
+       After: Export button in the report page. It adds the button and its docs.
+       Also needs: octo/other-repo#7 -->
+
 ## Rollback plan (one step)
 <!-- The single action that undoes this change, e.g. "Revert the merge commit", "Turn off flag X". -->
 
