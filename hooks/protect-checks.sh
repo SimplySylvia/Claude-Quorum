@@ -219,7 +219,7 @@ case "$tool" in
         set -f; matched=1; glob_match "$rel" "$glob" && matched=0; set +f
         [ "$matched" = 0 ] || continue
         # cat reads what grep -q leaves: under pipefail, printf's broken pipe would turn a match into a miss.
-        if printf '%s' "$text" | { grep -Eq -- "$regex" 2>/dev/null; hit=$?; cat >/dev/null; exit "$hit"; }; then
+        if printf '%s' "$text" | { grep -Eq -- "$regex" 2>/dev/null; hit=$?; cat >/dev/null; [ "$hit" = 0 ]; }; then
           {
             echo "BLOCKED BY QUORUM: this change to $rel matches a rule the repo learned: $msg"
             echo "(pattern rule: $regex, for $glob, in .claude/quorum.json)"
