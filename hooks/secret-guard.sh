@@ -88,7 +88,7 @@ EOF
     esac
     while IFS= read -r stage; do
       flags=$(commit_flags "$stage") || continue
-      all=""; printf '%s\n' "$flags" | grep -Eq '^(--all|-[A-Za-z]*a[A-Za-z]*)$' && all=--all
+      all=""; grep -Eq '^(--all|-[A-Za-z]*a[A-Za-z]*)$' <<<"$flags" && all=--all
       quorum_git_probe
       # shellcheck disable=SC2086  # $all is one flag or nothing
       if found=$("$BIN/quorum-secrets" staged $all 2>/dev/null); then continue; fi

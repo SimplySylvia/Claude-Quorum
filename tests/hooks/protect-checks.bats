@@ -103,6 +103,25 @@ aw() {
   run bash_cmd "git log -n 3";                                    [ "$status" -eq 0 ]
 }
 
+# A match in the first line of a long input: grep -q stops reading there, and the writer's broken pipe must not turn
+# the match into a miss. 70 KB is more than a pipe holds.
+@test "a long command or file can't hide a blocked flag, an unlock, or a learned pattern" {
+  long=$(awk 'BEGIN { w = "word"; while (length(w) < 5000) w = w w; for (i = 0; i < 9; i++) print w }')
+  "$BIN/quorum-learned-rule" pattern add "app/*.py" "','\\.join\\(" "Use write_csv()." >/dev/null
+  printf '%s' "print(','.join(row))"$'\n'"$long" |
+    jq -Rs '{hook_event_name: "PreToolUse", tool_name: "Write", tool_input: {file_path: "app/report.py", content: .}}' > big.json
+  run bash -c '"$1" < big.json' _ "$HOOKS/protect-checks.sh"
+  [ "$status" -eq 2 ]
+  printf '%s' "git commit --no-verify $long" | tr '\n' ' ' |
+    jq -Rs '{hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: {command: .}}' > big.json
+  run bash -c '"$1" < big.json' _ "$HOOKS/protect-checks.sh"
+  [ "$status" -eq 2 ]
+  printf '%s' "quorum-state push unlocked x"$'\n'"$long" |
+    jq -Rs '{hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: {command: .}}' > big.json
+  run bash -c '"$1" < big.json' _ "$HOOKS/protect-checks.sh"
+  [ "$status" -eq 2 ]
+}
+
 @test "the task's own rd.md and eval.md are locked once its build starts, by Edit, Write, or Bash; other files aren't" {
   # A fast-path task is BUILDING while it writes its spec: no base_sha yet, so the spec is still open.
   run edit .tasks/demo/eval.md;               [ "$status" -eq 0 ]

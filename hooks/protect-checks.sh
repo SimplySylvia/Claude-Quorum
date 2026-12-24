@@ -218,7 +218,8 @@ case "$tool" in
         [ -n "$glob" ] && [ -n "$regex" ] || continue
         set -f; matched=1; glob_match "$rel" "$glob" && matched=0; set +f
         [ "$matched" = 0 ] || continue
-        if printf '%s' "$text" | grep -Eq -- "$regex" 2>/dev/null; then
+        # cat reads what grep -q leaves: under pipefail, printf's broken pipe would turn a match into a miss.
+        if printf '%s' "$text" | { grep -Eq -- "$regex" 2>/dev/null; hit=$?; cat >/dev/null; exit "$hit"; }; then
           {
             echo "BLOCKED BY QUORUM: this change to $rel matches a rule the repo learned: $msg"
             echo "(pattern rule: $regex, for $glob, in .claude/quorum.json)"
@@ -234,7 +235,7 @@ case "$tool" in
     joined=$cmd
     case "$cmd" in *\\*) joined=$(printf '%s\n' "$cmd" | join_continued) ;; esac
     if case "$joined" in *quorum-state*unlocked*) true ;; *) false ;; esac &&
-      printf '%s' "$joined" | grep -Eq 'quorum-state([[:space:]]+--task[[:space:]]+[^[:space:]]+)?([[:space:]]+--root[[:space:]]+("[^"]*"|'\''[^'\'']*'\''|(\\.|[^[:space:]])+))?[[:space:]]+(push|set|clear)[[:space:]]+unlocked'; then
+      grep -Eq 'quorum-state([[:space:]]+--task[[:space:]]+[^[:space:]]+)?([[:space:]]+--root[[:space:]]+("[^"]*"|'\''[^'\'']*'\''|(\\.|[^[:space:]])+))?[[:space:]]+(push|set|clear)[[:space:]]+unlocked' <<<"$joined"; then
       block "only the user unlocks a protected check file."
     fi
     while IFS= read -r stage; do
@@ -244,10 +245,10 @@ $(unlock_stages "$cmd")
 EOF
     while IFS= read -r stage; do
       flags=$(commit_flags "$stage") || continue
-      if printf '%s\n' "$flags" | grep -Eq '^(--no-verify|-[A-Za-z]*n[A-Za-z]*)$'; then
+      if grep -Eq '^(--no-verify|-[A-Za-z]*n[A-Za-z]*)$' <<<"$flags"; then
         block "git commit --no-verify skips the repo's commit hooks."
       fi
-      if printf '%s\n' "$flags" | grep -qi 'core\.hooksPath'; then block "git commit with core.hooksPath set skips the repo's commit hooks."; fi
+      if grep -qi 'core\.hooksPath' <<<"$flags"; then block "git commit with core.hooksPath set skips the repo's commit hooks."; fi
     done <<EOF
 $(bare_stages "$cmd")
 EOF
