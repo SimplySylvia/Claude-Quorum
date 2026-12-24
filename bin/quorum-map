@@ -261,8 +261,9 @@ task_states() {
   # A failed index stops here: read as "nothing started", it would offer a started task as ready again.
   started=$(started_tasks) || die "cannot read the tasks' states (quorum-state index failed)"
   # slug_of N / status_of N: the started task for map task N, from the index; slug_of fails when none started.
-  slug_of() { printf '%s\n' "$started" | awk -F '\t' -v n="$1" '$1 == n { print $2; f = 1; exit } END { exit !f }'; }
-  status_of() { printf '%s\n' "$started" | awk -F '\t' -v n="$1" '$1 == n { print $3; exit }'; }
+  # Both read a here-string, not a pipe: under pipefail, awk exiting early could fail the lookup of a started task.
+  slug_of() { awk -F '\t' -v n="$1" '$1 == n { print $2; f = 1; exit } END { exit !f }' <<< "$started"; }
+  status_of() { awk -F '\t' -v n="$1" '$1 == n { print $3; exit }' <<< "$started"; }
   # First pass: which tasks have merged. A stored MERGED needs no check (quorum-branch is-merged says yes to it
   # first thing); every other started task asks is-merged, which can find a merge the sweep hasn't marked yet.
   while IFS="$TAB" read -r n _ _ _ _; do
@@ -329,7 +330,7 @@ check_map() {
       awk '$0 == "## Question" { on = 1; next } /^## / { on = 0 } on && !/^[ \t]*$/ { found = 1 } END { exit !found }' "$f" || echo "ERROR $rel: no question under \"## Question\""
       for b in $(blockers_of "$f"); do
         case "$all" in *" $b "*) ;; *) echo "ERROR $rel: waits on ticket $b, which doesn't exist" ;; esac
-        if downstream "$n" | grep -qx "$b"; then echo "ERROR $rel: waits on ticket $b, which waits on it (a cycle)"; fi
+        if grep -qx "$b" <<< "$(downstream "$n")"; then echo "ERROR $rel: waits on ticket $b, which waits on it (a cycle)"; fi
       done
       if [ "$st" = resolved ]; then
         grep -qx '## Answer' "$f" || echo "ERROR $rel: resolved, with no \"## Answer\""
@@ -403,7 +404,7 @@ case "$cmd" in
     f=$(ticket_file "${1:-}"); n=$(num "$1")
     st=$(field "$f" Status)
     [ "$st" = open ] || die "ticket $n is $st, not open"
-    frontier | grep -qx "$n" || die "ticket $n waits on a ticket that isn't closed: $(field "$f" "Blocked by")"
+    grep -qx "$n" <<< "$(frontier)" || die "ticket $n waits on a ticket that isn't closed: $(field "$f" "Blocked by")"
     set_field "$f" Status claimed ;;
 
   release)
