@@ -108,8 +108,8 @@ sees the conversation that produced the code. The [Agents](reference.md#agents) 
 **How a task ends.** A finished MEDIUM or HIGH task waits for your review. `/quorum:run` then asks the
 end gate: merge the task into the local default branch, draft a PR, or stop. It is always asked, and `--yes` never
 picks the merge. When a review cited a learned rule, the end gate also shows it and asks whether it was wrong here; see [Learning from mistakes](learning-from-mistakes.md). A merge passes `quorum-branch merge`'s checks and `verify-completion.sh` on the default branch before
-the task is `MERGED`; a drafted PR is yours to push and merge, and `quorum-state sweep` marks it `MERGED` once it
-lands. Quorum never pushes. See [the local merge](reference.md#local-merge).
+the task is `MERGED`; a drafted PR is opened only when you say yes to its description, and is yours to merge.
+`quorum-state sweep` marks it `MERGED` once it lands. See [the local merge](reference.md#local-merge).
 
 **The checks run on what changed, until the end.** Rerunning a whole suite after every edit costs time and proves
 little, so each run before the final proof runs only the tests the task's changes reach, when the repo's check

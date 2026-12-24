@@ -61,6 +61,12 @@ your prompt or at `.tasks/<slug>/plan.md` from an earlier round.
   batches (by package or folder), and a last step that removes the old form once nothing uses it. Say so in
   Approach. If the batches are too many for one task, write a `- **Decide:**` line asking whether to split it,
   with your recommended answer.
+- **One PR a reviewer can take in.** When you expect the change to pass about 1,000 changed lines (tests count,
+  generated files and lockfiles don't) and it has parts that can each merge and work alone, write this line, with the
+  parts in the order they merge: `- **Decide:** Split this into linked PRs: 1. <part> (requirements 1, 2), then
+  2. <part> (requirement 3)? (recommended: Yes)`. Plan the whole spec either way: a yes sends the task back to its spec.
+  Don't write the line when `rd.md` has a `## Linked PRs` section, or when only the size speaks for it, such as one
+  rename across many files.
 - **Every step has Why, Depends on, and Commit.** Why is one sentence giving the constraint behind the step;
   Depends on is exactly `none`, `step N`, or `steps N, M`, naming only earlier steps; Commit is the step's commit
   subject. Indent every line of a step, its fences included, under its numbered line.

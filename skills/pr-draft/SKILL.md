@@ -1,6 +1,6 @@
 ---
 name: pr-draft
-description: Draft the pull request for a finished Quorum task. The PR writer turns the spec, state log, proof, and diff into a description in the repo's PR style, and lists commits that must not ship (such as a local setup commit). Saves it to .tasks/<slug>/pr.md; never pushes or opens the PR. Run when a task is READY or AWAITING-HUMAN.
+description: Draft the pull request for a finished Quorum task. The PR writer turns the spec, state log, proof, and diff into a short description in the repo's PR template or Quorum's own, with linked PRs, a diagram or screenshots where they help, and lists commits that must not ship (such as a local setup commit). Saves it to .tasks/<slug>/pr.md, shows it, and pushes and opens the PR only when you say yes to it. Never merges. Run when a task is READY or AWAITING-HUMAN.
 disable-model-invocation: true
 argument-hint: "[slug] [--models]"
 ---

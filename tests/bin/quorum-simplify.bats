@@ -109,7 +109,7 @@ record_sum() { (cd "$REC" && find . -type f -exec cksum {} + | LC_ALL=C sort); }
 
 @test "start: when quorum-state busy cannot tell, it is exit 2" {
   shim="$BATS_TEST_TMPDIR/no-sort"; mkdir -p "$shim"
-  printf '#!/bin/sh\nexit 3\n' > "$shim/sort"; chmod +x "$shim/sort"
+  printf '#!/bin/sh\ncat > /dev/null\nexit 3\n' > "$shim/sort"; chmod +x "$shim/sort"
   run --separate-stderr env PATH="$shim:$PATH" "$BIN/quorum-simplify" start
   refused 2 "cannot tell"
   [[ "$stderr" == *"exited 2"* ]]

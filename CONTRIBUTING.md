@@ -2,6 +2,15 @@
 
 You need `bash`, `git`, `jq`, [`bats-core`](https://github.com/bats-core/bats-core), `shellcheck`, and Claude Code.
 
+## Commits and pull requests
+
+You are the author of everything you send: no `Co-Authored-By` for a tool, no "Generated with" line, and no link to a Claude
+chat, session or project. A pull request follows [the template](.github/pull_request_template.md), in about 250 words that
+show. Claude Code picks both rules up from the `pull-request` skill in
+[`.claude/skills/`](.claude/skills/pull-request/SKILL.md), and `.claude/settings.json` turns its credit lines off. Change
+the skill when you change this section. `skills/pr-draft/templates/pr.md`, the layout Quorum gives a repo with no template,
+is a copy of this repo's own: change both.
+
 ## Tests
 
 Hooks read JSON on stdin, so tests feed fixture hook input and check the exit code:
@@ -328,7 +337,7 @@ each run's workspace and bootstraps for Quorum.
 | `docs-auditor-stale-readme` | `docs-auditor` reports docs that still name a renamed command |
 | `a11y-auditor-diff` | `a11y-auditor` reports WCAG A/AA failures in a new page, by criterion |
 | `friction-triager-sorts` | `friction-triager` sorts blind-test friction into caused, caused-low, data gap, and unrelated |
-| `pr-writer-drops-setup` | `pr-writer` lists the setup commit to drop and doesn't claim a skipped check |
+| `pr-writer-drops-setup` | `pr-writer` lists the setup commit to drop, doesn't claim a skipped check, and keeps the description to the short layout |
 | `reviewer-finds-bug` | `code-reviewer` finds a planted requirement violation, with `file:line` and a Pattern Category |
 | `reviewer-lens-sibling-forms` | The Logic & Edge-Case Hunter reports a caller the change left on a function's old return value, as an `[IMPORTANT]` with a Pattern Category, in a finding on a changed line whose Mechanism names the caller's `path:line` ([the reviewers' lenses](guides/reference.md#the-reviewers-lenses)) |
 | `reviewer-lens-two-readers` | The Logic & Edge-Case Hunter reports a second reader of the `region` field that now disagrees with the changed one, as an `[IMPORTANT]` with a Pattern Category, in a finding on a changed line whose Mechanism names that reader's `path:line` ([the reviewers' lenses](guides/reference.md#the-reviewers-lenses)) |

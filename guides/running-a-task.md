@@ -35,8 +35,9 @@ With `--yes`, it takes the spec choices it lists, the research sub-questions, an
 It still asks about a HIGH tier, a HIGH plan, a ticket's requirements, a failed ticket save, and a note's spec-change
 question.
 
-It never pushes or opens a PR. It ends at the end gate: merge the task into the local default branch,
-draft a PR (it ends with the draft and the commands to run), or stop. `--yes` never picks the merge. When a review cited a learned rule, the end gate also shows it and asks whether it was wrong here; see [Learning from mistakes](learning-from-mistakes.md). The merge goes
+It ends at the end gate: merge the task into the local default branch, draft a PR, or stop. A drafted PR is shown to
+you, and Quorum pushes the branch and opens it only when you say yes. See
+[the PR description](reference.md#pr-description). `--yes` never picks the merge and never opens a PR. When a review cited a learned rule, the end gate also shows it and asks whether it was wrong here; see [Learning from mistakes](learning-from-mistakes.md). The merge goes
 through `quorum-branch merge`'s checks, then the checks run again on the default branch; see
 [the local merge](reference.md#local-merge).
 
@@ -223,7 +224,7 @@ Each stage is also a command of its own, for when you want to stop between them 
 /quorum:blind-test             # MEDIUM/HIGH, the early blind test: a user test with no source access, before review
 /quorum:review-loop            # fresh reviewers check the code against the plan → voter → builder, up to 3 rounds
 /quorum:blind-test             # MEDIUM/HIGH, after review: security pass, then the user test again, unless skipped
-/quorum:pr-draft               # READY / AWAITING-HUMAN: PR description from the spec and proof
+/quorum:pr-draft               # READY / AWAITING-HUMAN: PR description from the spec and proof, opened on your yes
 ```
 
 ## More than one task at a time

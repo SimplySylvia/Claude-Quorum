@@ -64,8 +64,8 @@ Then, in the repo you want to protect:
 ```
 
 `/quorum:run` stops only where you must decide, and running it again, or `/quorum:run <slug>` from a new session,
-continues where the task stopped. It never pushes or opens the PR, and ends at the end gate: merge the task into
-the local default branch, draft a PR, or stop.
+continues where the task stopped. It ends at the end gate: merge the task into the local default
+branch, draft a PR, or stop. It opens the PR only when you say yes to its description, and never merges one.
 
 | You have | Run |
 |---|---|

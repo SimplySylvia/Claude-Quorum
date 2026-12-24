@@ -1243,7 +1243,7 @@ pr_step() { awk -v a="$1" -v b="$2" 'index($0, b) == 1 { f = 0 } index($0, a) ==
   writer=$(line_of "$text" 'start `quorum:pr-writer`')
   [ -n "$writer" ] && [ "$rm" -lt "$base" ] && [ "$base" -lt "$writer" ] \
     || { echo "$f: not in this order: rm -f proof-merge.md, quorum-overlap base, the PR writer starts"; return 1; }
-  holds "$(pr_step '5. ' '6. ')" 'could not run:' || { echo "$f: step 5 doesn't hold: could not run:"; return 1; }
+  holds "$(pr_step '6. ' '7. ')" 'could not run:' || { echo "$f: step 6 doesn't hold: could not run:"; return 1; }
   # The prover: its section, its intro that keeps ## Rules and ## Report file, and its report lead-in.
   p="$REPO_ROOT/agents/prover.md"
   for want in 'Merged-base check' '.tasks/.worktrees/merge-'; do
@@ -1415,4 +1415,39 @@ ROWS
   for want in 'quorum-learned-rule cited' 'quorum-learned-rule remove' '/quorum:codify-lesson'; do
     holds "$gate" "$want" || { echo "the end gate doesn't name: $want"; return 1; }
   done
+}
+
+@test "the PR draft opens a PR only on the user's yes, and never with --yes" {
+  f=skills/pr-draft/steps.md
+  open=$(pr_step '8. **Open it, or hand it over.**' '9. ' | tr '\n' ' ' | tr -s ' ')
+  for want in 'only when the user says yes to this description' 'never merges one' 'the run has `--yes`' \
+      'commits are listed under "Drop before merging"' '`Open it (Recommended)`' '`Keep the draft`' 'is never a yes' \
+      'Never force it'; do
+    holds "$open" "$want" || { echo "$f: step 8 doesn't hold: $want"; return 1; }
+  done
+  # No push or create command stands before the yes.
+  before=${open%%"**On a yes,**"*}
+  [ "$before" != "$open" ] || { echo "$f: step 8 has no **On a yes,** part"; return 1; }
+  if holds "$before" '`git push' || holds "$before" '`gh pr create --base'; then
+    echo "$f: step 8 pushes or creates before the yes"; return 1
+  fi
+}
+
+@test "the PR layout Quorum ships is this repo's own template, and the writer is given it" {
+  cmp "$REPO_ROOT/skills/pr-draft/templates/pr.md" "$REPO_ROOT/.github/pull_request_template.md"
+  grep -qF '> PR layout: `<plugin root>/skills/pr-draft/templates/pr.md`' "$REPO_ROOT/skills/pr-draft/steps.md"
+  for want in 'Linked work' 'Pictures' 'PR layout'; do
+    grep -qF "> $want: " "$REPO_ROOT/skills/pr-draft/steps.md" || { echo "the writer's prompt has no $want line"; return 1; }
+    grep -qF "\`$want\`" "$REPO_ROOT/agents/pr-writer.md" || { echo "agents/pr-writer.md doesn't name \`$want\`"; return 1; }
+  done
+}
+
+@test "a split answered yes goes back to the spec, and --yes never splits" {
+  step6=$(plan_step6)
+  split=$(step6_part '**A split.**' '**Taking the notes.**')
+  for want in 'counts as `Change the spec`' '`Split: <n>. <part> (requirements <list>)`' 'With `--yes` the answer is no'; do
+    holds "$split" "$want" || { echo "skills/plan/steps.md: A split doesn't say: $want"; return 1; }
+  done
+  grep -qF -- '- **Decide:** Split this into linked PRs:' "$REPO_ROOT/agents/planner.md"
+  grep -qF '`Split:` lines' "$REPO_ROOT/skills/spec-and-eval/steps.md"
 }

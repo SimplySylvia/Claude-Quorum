@@ -8,8 +8,8 @@ description: >-
   Starts a new task from a request, or the next ready task of a cleared /quorum:map with --map, or continues the
   active one, or the task you name by its slug, from wherever it stopped. With --fast, a LOW task takes the fast
   path: a short spec, a build, one reviewer, and the proof, with no plan round. Follows the same steps as each stage
-  command, keeps every gate and check, never pushes, opens or merges a PR, and merges into the local default branch
-  only when the user chooses it at the end gate.
+  command, keeps every gate and check, pushes and opens a PR only when the user says yes to its description, never
+  merges a PR, and merges into the local default branch only when the user chooses it at the end gate.
 disable-model-invocation: true
 argument-hint: "[<what to build> | <slug> | --map <map> | --from-ticket <ref>] [--bug] [--deep-research [quick|standard|deep]] [--fast] [--worktree] [--switch-anyway] [--until spec|plan|build|review|blind|pr] [--yes] [--research | --no-research] [--models]"
 ---
@@ -259,14 +259,15 @@ that fits (case 3 or 4, which keep a drafted PR).
    too that the task's commits are still in `<default>`, so once the key is clear `quorum-state sweep` counts the
    task as merged and `quorum-branch merge` exits 13; to merge its work again, revert the revert first.
 3. **A task with a `pr`:** as before, show the learned-rule rows (**Learned-rule rows.**, below), then follow `pr-draft` with the slug unless `.tasks/<slug>/pr.md` holds text that isn't
-   blank (`grep -q '[^[:space:]]' .tasks/<slug>/pr.md`), then stop. No merge is offered: the PR's merge is the user's, and `quorum-state sweep` marks the task `MERGED`.
+   blank (`grep -q '[^[:space:]]' .tasks/<slug>/pr.md`), then stop. No local merge is offered: the PR's merge is the user's, and `quorum-state sweep` marks the task `MERGED`.
 4. **Otherwise, one question** (AskUserQuestion where it's offered, worded as
    `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` says, with the **Learned-rule rows.** questions in the same call), always asked: with `--yes` too, which never picks
    the merge, and nothing in the request answers it. The choices are: merge into the local `<default>`; draft a PR (when
-   `.tasks/<slug>/pr.md` holds text that isn't blank: keep the drafted PR and show its commands); or stop. For MEDIUM and HIGH,
+   `.tasks/<slug>/pr.md` holds text that isn't blank: keep the drafted PR and offer to open it); or stop. For MEDIUM and HIGH,
    the question says that the human review in the summary comes first, so choosing the merge records the user's
    review as done. Draft a PR: when `pr.md` holds text that isn't blank (`grep -q '[^[:space:]]' .tasks/<slug>/pr.md`),
-   keep it. Otherwise, with the run's `--yes` (typed or carried), follow `pr-draft` with the slug at once, then stop.
+   keep it: show its description and follow only step 8 of `pr-draft` (`<plugin root>/skills/pr-draft/steps.md`), then
+   stop. Otherwise, with the run's `--yes` (typed or carried), follow `pr-draft` with the slug at once, then stop.
    Without `--yes`, run `quorum-session requests --check --gate <clear_gate> ${CLAUDE_SESSION_ID}`. On any exit but
    0, follow `pr-draft` at once, save nothing, and stop. On exit 0, run
    `quorum-state --task <slug> set end_choice pr`, then `quorum-active-task --set <slug>`, then
@@ -323,8 +324,9 @@ that fits (case 3 or 4, which keep a drafted PR).
 7. **Coming back.** Section 1 offers each `READY` or `AWAITING-HUMAN` task whose `merge_check` is `failed`, so a
    later `/quorum:run` reaches (1) or (2) for it.
 8. **Where the run ends.** Every case ends the run here (section 4), except (2)'s "ask the end gate again" and (5)'s
-   re-proof, and (4)'s `/clear` offer before the PR draft, which ends the turn but not the run. The row's `--until` name stays `pr`. The run never pushes, and merges into the local
-   default branch only when the user chooses it here (section 3's rule); section 4 says what the end gate did.
+   re-proof, and (4)'s `/clear` offer before the PR draft, which ends the turn but not the run. The row's `--until` name stays `pr`. The run pushes only a PR's branch, after the
+   user's yes in `pr-draft` step 8, and merges into the local default branch only when the user chooses it here
+   (section 3's rule); section 4 says what the end gate did.
 
 **Learned-rule rows.** The end gate shows which learned rules decided a finding in this task's reviews, and asks
 whether one was wrong here. Cases (3) and (4) first run `quorum-learned-rule cited <slug>`; case (4) runs it before
@@ -481,9 +483,9 @@ unavailable: <its stderr line>`, and the end gate goes on as it is without this 
 
     When an agent you started is still running, do 1 and 2 at once and start no other agent. Do 3 to 6 once each
     running agent hands back and its report is checked. A note saved in that wait gets the halting reply (above).
-- **Never** push, open or merge a PR, or change the default branch except by the end gate's merge. The run never
-  pushes, and merges into the local default branch only when the user chooses it at the end gate; it never runs
-  that merge's undo.
+- **Never** merge a PR, or change the default branch except by the end gate's merge. The run pushes a branch and opens
+  its PR only after the user's yes to that PR's description (`pr-draft` step 8), and never with `--yes`. It merges into
+  the local default branch only when the user chooses it at the end gate; it never runs that merge's undo.
 
 ## 4. When it stops
 
@@ -555,7 +557,7 @@ Where no card prints and the task exists, say where it is (status, round, risk) 
 task (the end gate answered: merge, PR, or stop), say these, before the card where one prints:
 
 - after a merge: what was merged (the merge commit on `<default>`), the check's result, and, on a failure, the undo;
-- after a PR draft: the PR commands the `pr-draft` steps gave, for the user to run;
+- after a PR draft: the PR's link when the user had it opened, else the commands the `pr-draft` steps gave;
 - for MEDIUM and HIGH, unless the review is logged as done (below), that the human review in the summary comes
   first;
 - the lessons the stages suggested (the review loop's and the blind test's), once each.

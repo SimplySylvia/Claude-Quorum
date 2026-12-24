@@ -125,7 +125,7 @@ started() {
 
   # The helper cannot answer (its sort fails): start stops with exit 1, after the helper's own line.
   shim="$BATS_TEST_TMPDIR/no-sort"; mkdir -p "$shim"
-  printf '#!/bin/sh\nexit 3\n' > "$shim/sort"; chmod +x "$shim/sort"
+  printf '#!/bin/sh\ncat > /dev/null\nexit 3\n' > "$shim/sort"; chmod +x "$shim/sort"
   run --separate-stderr env PATH="$shim:$PATH" "$BIN/quorum-branch" start demo
   [ "$status" -eq 1 ]
   [ -z "$output" ]
@@ -173,7 +173,7 @@ started() {
   git switch -q main
   # The helper cannot answer (its sort fails): the switch is still made, and the line says so after the helper's own.
   shim="$BATS_TEST_TMPDIR/no-sort"; mkdir -p "$shim"
-  printf '#!/bin/sh\nexit 3\n' > "$shim/sort"; chmod +x "$shim/sort"
+  printf '#!/bin/sh\ncat > /dev/null\nexit 3\n' > "$shim/sort"; chmod +x "$shim/sort"
   run --separate-stderr env PATH="$shim:$PATH" "$BIN/quorum-branch" start five --switch-anyway
   [ "$status" -eq 0 ]
   [ "$output" = "feat/five" ]
