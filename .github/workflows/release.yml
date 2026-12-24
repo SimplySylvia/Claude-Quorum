@@ -2,7 +2,7 @@ name: Release
 
 # A version bump on main ships: claude plugin update reads plugin.json's version from main. Once CI passes on a
 # push to main, this publishes that version's GitHub release, titled "Quorum X.Y.Z", with its CHANGELOG section as the
-# notes and a Full diff link from the previous version, and tags the commit CI tested vX.Y.Z if the tag isn't there
+# notes and a Full diff link from the last tagged version, and tags the commit CI tested vX.Y.Z if the tag isn't there
 # yet. A version that already has a release, the usual push, does nothing.
 on:
   workflow_run:
@@ -28,6 +28,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
+          # The tags too: the Full diff link starts from the last version that has one.
+          fetch-depth: 0
           persist-credentials: false
       - name: Publish
         env:
