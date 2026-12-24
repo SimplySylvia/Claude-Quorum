@@ -590,7 +590,7 @@ One or two sentences on what this release brings. No action needed.
   release: if the guide's image is out of date, update the guide.
 - **Absolute links, pinned to the tag**: `https://github.com/SimplySylvia/Claude-Quorum/blob/vX.Y.Z/guides/…#section`
   for a page, `…/raw/vX.Y.Z/assets/…` for an image. Relative links break on the release page. The workflow adds the
-  Full diff link.
+  Full diff link, from the last version that has a tag.
 
 Wrap lines in the CHANGELOG as usual: `notes` joins them for the release, since GitHub shows every newline as a
 line break. `check` enforces the summary and its length, the group names and order, no empty group, the bold

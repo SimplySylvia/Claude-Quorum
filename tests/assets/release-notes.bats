@@ -177,9 +177,18 @@ with_notes() {
   [ "$status" -eq 0 ]
 }
 
-@test "notes --repo ends with a Full diff link from the previous dated version" {
+@test "notes --repo ends with a Full diff link from the last version that has a tag" {
+  git -C "$R" init -q && git -C "$R" add -A && git -C "$R" -c user.name=t -c user.email=t@t commit -qm old
+  # no version is tagged yet, so there is nothing to compare with
   run "$SCRIPT" notes 1.2.3 "$R/CHANGELOG.md" --repo acme/tool
   [ "$status" -eq 0 ]
+  [ "$(printf '%s\n' "$output" | tail -1)" = "- **A fix.** It works now." ]
+  # 1.2.30 comes first but was never tagged
+  git -C "$R" tag v1.2.2
+  run "$SCRIPT" notes 1.2.3 "$R/CHANGELOG.md" --repo acme/tool
+  [ "$(printf '%s\n' "$output" | tail -1)" = "[Full diff](https://github.com/acme/tool/compare/v1.2.2...v1.2.3)" ]
+  git -C "$R" tag v1.2.30
+  run "$SCRIPT" notes 1.2.3 "$R/CHANGELOG.md" --repo acme/tool
   [ "$(printf '%s\n' "$output" | tail -1)" = "[Full diff](https://github.com/acme/tool/compare/v1.2.30...v1.2.3)" ]
   # the oldest version has no previous one, so no link
   run "$SCRIPT" notes 1.2.2 "$R/CHANGELOG.md" --repo acme/tool

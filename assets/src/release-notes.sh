@@ -8,7 +8,7 @@
 #
 # ROOT is the repository (default: the current folder), CHANGELOG its CHANGELOG.md. A version's notes run from its
 # `## X.Y.Z (YYYY-MM-DD)` heading to the next `## `, printed with hard-wrapped lines joined, as GitHub shows every
-# newline; --repo adds a Full diff link from the previous tag. check holds them to CONTRIBUTING.md's rules, and a link
+# newline; --repo adds a Full diff link from the last version that has a tag. check holds them to CONTRIBUTING.md's rules, and a link
 # pinned to vX.Y.Z must name a file and heading at that tag. Both exit 1 naming each problem on stderr. Bash 3.2 ok.
 set -u
 
@@ -78,12 +78,17 @@ unwrap() {
   '
 }
 
-# prev_of VERSION CHANGELOG: the version of the first dated `## X.Y.Z (` heading below VERSION's, or nothing.
+# prev_of VERSION CHANGELOG: the version of the newest dated `## X.Y.Z (` heading below VERSION's that has a tag in
+# CHANGELOG's repository, or nothing. A version that was never tagged is passed over: a diff from it would lead nowhere.
 prev_of() {
+  local dir p
+  dir=$(dirname "$2")
   awk -v h="## $1 (" '
     substr($0, 1, length(h)) == h { seen = 1; next }
-    seen && /^## [0-9]+\.[0-9]+\.[0-9]+ \(/ { v = $2; print v; exit }
-  ' "$2"
+    seen && /^## [0-9]+\.[0-9]+\.[0-9]+ \(/ { print $2 }
+  ' "$2" | while IFS= read -r p; do
+    if git -C "$dir" rev-parse -q --verify "refs/tags/v$p^{commit}" > /dev/null 2>&1; then printf '%s\n' "$p"; break; fi
+  done
 }
 
 # lint VERSION: read notes on stdin; print one line per broken rule (CONTRIBUTING.md, Writing release notes).
