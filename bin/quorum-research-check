@@ -77,7 +77,7 @@ for file in "$@"; do
             | sed -E 's/^[[:space:]]*[`"]?//; s/[`"]?[[:space:]]*$//')
           while IFS= read -r piece; do
             [ -n "$piece" ] || continue
-            if sed -n "${first},${last}p" "$CODE/$path" | grep -qF -- "$piece"; then continue; fi
+            if grep -qF -- "$piece" <<< "$(sed -n "${first},${last}p" "$CODE/$path")"; then continue; fi
             at=$(grep -nF -- "$piece" "$CODE/$path" | head -n 1 | cut -d: -f1)
             if [ -n "$at" ]; then
               [ "$result" = DROP ] || { result=MOVED; why="the quote is at $path:$at, not :$span"; }

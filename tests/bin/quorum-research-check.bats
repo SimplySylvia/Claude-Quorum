@@ -105,3 +105,11 @@ MD
   [ "$(result 3)" = DROP ]
   [ "$(result 4)" = MOVED ]; [[ "$output" == *"the quote is at app/report.py:6, not :1-2"* ]]
 }
+
+@test "repo claims: a quote on the first line of a long range is found, where a pipe into grep -q would break" {
+  awk 'BEGIN { print "FIRST = 1"; for (i = 2; i <= 20000; i++) print "row_" i " = " i }' > app/rows.py
+  printf '## Claims\n1. [VERIFIED] The rows start at 1.\n   Source: app/rows.py:1-20000\n   Quote: FIRST = 1\n' > .tasks/demo/research/1-repo.md
+  run check .tasks/demo/research/1-repo.md
+  [ "$status" -eq 0 ]
+  [ "$(result 1)" = OK ]
+}

@@ -32,6 +32,8 @@
 # after N ("4b"), or a list holding one of those ("4, 5"), the rule the dashboard uses. Without --task, the slug
 # comes from quorum-active-task. Bash 3.2 compatible.
 set -uo pipefail
+# A list is searched with grep -q <<< "$list", never printf | grep -q: under pipefail, grep closing the pipe at its first
+# match could fail the test, and an entry that is there would be reported as missing.
 
 die() { echo "quorum-validate: $*" >&2; exit 2; }
 case $0 in */*) HERE=$(cd "${0%/*}" && pwd) ;; *) HERE=$(pwd) ;; esac  # dirname "$0", without a dirname process
@@ -366,7 +368,7 @@ EOF
                  tok=${rest%%, *}
                  if printf '%s\n' "$tok" | grep -Eqx '[0-9]+[a-z]?'; then
                    r=${tok%[a-z]}
-                   printf '%s\n' "$nums" | grep -qx "$r" || error "rd.md's ## Ticket criteria maps $ac to requirement $r, which rd.md doesn't have"
+                   grep -qx "$r" <<< "$nums" || error "rd.md's ## Ticket criteria maps $ac to requirement $r, which rd.md doesn't have"
                  else
                    badline=1
                  fi
@@ -379,13 +381,13 @@ EOF
 $(ticket_criteria)
 EOF
         for c in $tcrit; do
-          printf '%s' "$listed" | grep -qx "$c" || error "rd.md's ## Ticket criteria doesn't list ticket criterion $c"
+          grep -qx "$c" <<< "$listed" || error "rd.md's ## Ticket criteria doesn't list ticket criterion $c"
         done
         for c in $(printf '%s' "$listed" | sort | uniq -d); do
           error "rd.md's ## Ticket criteria lists $c more than once"
         done
         for c in $(printf '%s' "$listed" | awk '!seen[$0]++'); do
-          printf '%s\n' "$tcrit" | grep -qx "$c" || error "rd.md's ## Ticket criteria lists $c, which ticket.md doesn't have"
+          grep -qx "$c" <<< "$tcrit" || error "rd.md's ## Ticket criteria lists $c, which ticket.md doesn't have"
         done
         [ -n "$tcrit" ] || [ "$sawnone" = 1 ] || error "rd.md's ## Ticket criteria needs a \"- none: …\" line, since ticket.md lists no acceptance criteria"
       fi
@@ -404,7 +406,7 @@ EOF
       if [ -z "$list" ]; then error "plan.md step $s names no requirements (\"requirements: 1, 2\")"; continue; fi
       for r in $(printf '%s' "$list" | tr ',' ' '); do
         r=${r%[a-z]}
-        printf '%s\n' "$nums" | grep -qx "$r" || error "plan.md step $s names requirement $r, which rd.md doesn't have"
+        grep -qx "$r" <<< "$nums" || error "plan.md step $s names requirement $r, which rd.md doesn't have"
         served="$served $r"
       done
     done <<EOF
@@ -434,7 +436,7 @@ EOF
         if [ ! -f "$ROOT/$f" ]; then error "plan.md's Changes in round $n cite findings, but $f doesn't exist"; continue; fi
         kept=$(sed -n 's/^ID:[[:space:]]*\([A-Z][0-9]*\).*/\1/p' "$ROOT/$f")
         for id in $(printf '%s' "$cites" | awk -v n="$n" '$1 == n { print $2 }' | sort -u); do
-          printf '%s\n' "$kept" | grep -qx "$id" || error "plan.md's Changes in round $n cite $id, which isn't in $f"
+          grep -qx "$id" <<< "$kept" || error "plan.md's Changes in round $n cite $id, which isn't in $f"
         done
       done
       # A delete of a path that isn't a file at HEAD; skipped when there's no code tree to look in.

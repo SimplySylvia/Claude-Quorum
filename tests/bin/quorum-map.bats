@@ -289,3 +289,16 @@ MD
   [ ! -e .tasks/.active-sessions/new-1 ]
   [ ! -e .tasks/.map-sessions/new-1 ]
 }
+
+@test "tasks: a started task is found in a long index, where a pipe into awk would break" {
+  printf '1. Add billing · tier: LOW · blocked by: none · decisions: none\n' > .tasks/map-billing/tasks.md
+  # a copy of bin/ whose quorum-state index lists 20,000 started tasks, the one asked for first
+  mkdir copy; cp -R "$BIN" "$BIN/../libexec" copy/
+  cat > copy/bin/quorum-state <<'SH'
+#!/usr/bin/env bash
+awk 'BEGIN { for (i = 1; i <= 20000; i++) print "task-" i "\t-\tbilling\t" i "\tMERGED" }'
+SH
+  run copy/bin/quorum-map --map billing tasks
+  [ "$status" -eq 0 ]
+  [ "$(printf '%s\n' "$output" | cut -f1-3 | tr '\t' ' ')" = "1 merged task-1" ]
+}

@@ -689,3 +689,12 @@ ticket_rd() {
   ticket_rd "$T" "$(printf '%s\n' '- AC1 → unmapped: later' '- AC2 → left out: later')"
   same
 }
+
+@test "plan: a requirement that is there is found in a long list, where a pipe into grep -q would break" {
+  { echo '## Requirements'; awk 'BEGIN { for (i = 1; i <= 20000; i++) print i ". **R:** r" }'; } > .tasks/demo/rd.md
+  printf '## Steps\n1. Do it. requirements: 1\n' > .tasks/demo/plan.md
+  run qv plan
+  [ "$status" -eq 1 ]   # the other 19,999 have no step
+  [ "$(printf '%s\n' "$output" | grep -c 'names requirement')" -eq 0 ]
+  [ "$(printf '%s\n' "$output" | grep -c 'has no step in plan.md')" -eq 19999 ]
+}
