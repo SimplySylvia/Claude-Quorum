@@ -2,7 +2,7 @@
 // the stage rail, count findings the way bin/quorum-findings does, and read the specs, proofs, and reports the skills
 // save in .tasks/<slug>/. No `$` here, so tests can call them directly.
 
-import type { Blind, Check, EscalatedCause, Findings, Frontmatter, PlanStep, Proof, PullRequest, QuorumAgent, RailMarks, Requirement, Reviewer, Section, Snapshot, Spec, Spend, Stage, Verdict } from '../../types'
+import type { Blind, Check, EscalatedCause, Findings, Frontmatter, PlanStep, Proof, PullRequest, QuorumAgent, RailMarks, Requirement, Reviewer, Section, Snapshot, Spec, Spend, Stage, Verdict } from '../../../types'
 import { clip, countPlanSteps, parseRequirements, plain, plural, repoPath, section, slashes, tableRows } from './plan-md.js'
 import { cellWidth, cutEnd } from './tree'
 

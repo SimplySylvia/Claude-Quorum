@@ -1,8 +1,8 @@
 import { expect, test } from 'claude-code/testing'
 
-import { parseFileList } from '../../hooks/dashboard/plan-md.js'
-import { parseSpec } from '../../hooks/dashboard/task'
-import * as pv from '../../hooks/dashboard/plan-view'
+import { parseFileList } from '../../hooks/dashboard/model/plan-md.js'
+import { parseSpec } from '../../hooks/dashboard/model/task'
+import * as pv from '../../hooks/dashboard/model/plan-view'
 import { FILES_TSV, PLAN_TAB, RD_NONE, RD_TICKET, SURVIVORS_1, SURVIVORS_2, TICKET_MD } from './fixtures/plan-tab'
 
 // The Plan pane's model of the plan-tab fixtures, at plan review round 2, with any input replaced.

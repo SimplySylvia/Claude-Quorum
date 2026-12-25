@@ -1,6 +1,6 @@
-// plan.html's page code. bin/quorum-render-plan inlines it after hooks/dashboard/plan-md.js in one module script
+// plan.html's page code. bin/quorum-render-plan inlines it after hooks/dashboard/model/plan-md.js in one module script
 // element, so plan-md.js's functions are in scope here. It reads the task's files from the plan-data JSON block and
-// builds the Plan view as the dashboard does (hooks/dashboard/register.tsx), a missing file read as '' before any
+// builds the Plan view as the dashboard does (hooks/dashboard/read/snapshot.ts), a missing file read as '' before any
 // reader sees it. Every structure and count comes from plan-md.js. Markup reaches the page by three paths only, each a
 // sanitized fragment: plan and spec Markdown through markdown() with the Markdown config, highlighter output through
 // colour() with HL_CONFIG and its class filter, and the vendored icons through icon() with ICON_CONFIG. Every other

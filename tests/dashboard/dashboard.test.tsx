@@ -10,26 +10,26 @@ import {
   keptFindings, countPlanSteps, normalizePath, modelMismatches, choiceLabel, openByDefault, problemsOf, splitTicket, ago, isReviewId, latestRun, liveReview, shortRange,
   plural, voterNext, parseFileList, parsePlanSteps, editPath, unmetNote, checksRow, sessionsNote, blindSummary, stopHookNote,
   expectedProof, isFinished, isPrStage, whoseMove, GLYPH, railMarks, railOf, STAGES, stepInFlight,
-} from '../../hooks/dashboard/task'
-import type { RailFacts } from '../../hooks/dashboard/task'
+} from '../../hooks/dashboard/model/task'
+import type { RailFacts } from '../../hooks/dashboard/model/task'
 import {
   awaitingFrom, awaitingOf, cellWidth, changeHeader, confidenceRow, cutChain, cutEnd, cutMiddle, disputeDrops, footprint, glue, iconsOn, isBigTree, markText, markWords, repoPath, roundKept, isEditShown, runEnds, showOf, splitLoc, stepFindings, stepRows, trackFindings, treeHeader, treeRows, wrap,
-} from '../../hooks/dashboard/tree'
-import type { TreeChange, TreeRow } from '../../hooks/dashboard/tree'
+} from '../../hooks/dashboard/model/tree'
+import type { TreeChange, TreeRow } from '../../hooks/dashboard/model/tree'
 import {
   MAX_TICKET_DEPTH, isClosed, isFrontier, isHandoffOf, isMapSlug, isSessionId, joinGists, mapPhase, mapStepper, mapWaits, mergedCount, nextStates, nowTicket, openBlockers,
   parseMapMd, parseTaskStates, parseTasksMd, parseTicket, readyTasks, statesOf, taskDots, taskState, ticketOrder, ticketRow, ticketStatus, ticketSummary, wrapWhole,
-} from '../../hooks/dashboard/map'
-import { fitRun, gateNow, nextStop, parseRunMarker, runCardRows, runForms, runView, stopRow, stoppedAt, stoppedText, stripControls } from '../../hooks/dashboard/run'
-import type { RunView } from '../../hooks/dashboard/run'
-import * as pv from '../../hooks/dashboard/plan-view'
-import * as badge from '../../hooks/dashboard/badge'
+} from '../../hooks/dashboard/model/map'
+import { fitRun, gateNow, nextStop, parseRunMarker, runCardRows, runForms, runView, stopRow, stoppedAt, stoppedText, stripControls } from '../../hooks/dashboard/model/run'
+import type { RunView } from '../../hooks/dashboard/model/run'
+import * as pv from '../../hooks/dashboard/model/plan-view'
+import * as badge from '../../hooks/dashboard/model/badge'
 import type { ChangedFile, FileList, FindingsView, MapStates, MapTaskRun, MapTicket, MapView, PlanTab, QuorumAgent, RailMarks, ShowFilter, SkillRecord, TreeFinding } from '../../types'
 import { DEMO_DONE } from './fixtures/demo-done'
 import { DEMO_MAP, DEMO_MAP_TASKS, DEMO_MAP_TICKETS } from './fixtures/demo-map'
 import { DEMO_PLAN, DEMO_PLAN_SHOW } from './fixtures/demo-plan'
 import { NO_MAP_BASELINE } from './fixtures/no-map-baseline'
-import { tabKeysHint } from '../../hooks/dashboard/tabs'
+import { tabKeysHint } from '../../hooks/dashboard/model/tabs'
 import { STAGE_TREES } from './fixtures/stage-trees'
 import { settle, world } from './fixtures/world'
 import { FILES_TSV, PLAN_NOTES, PLAN_TAB, RD_NONE, RD_TICKET, SURVIVORS_1, SURVIVORS_2, TICKET_MD } from './fixtures/plan-tab'
@@ -8015,7 +8015,7 @@ test('a step press lights its files in the Files tab', async ($, on) => {
   expect(await lookFiles($, barred)).toEqual(['app/util.py', 'README.md'])
 })
 
-// ---- Maps (hooks/dashboard/map.ts)
+// ---- Maps (hooks/dashboard/model/map.ts)
 
 const MAP_MD = `# Map: Export the sales rows everywhere
 
@@ -10009,7 +10009,7 @@ test('the gate open now is named for mockup sign-off and plan approval only', ()
   expect(nextStop('PLANNING', 'MEDIUM', '', true)?.long).toBe('PR drafted, then your review')
 })
 
-// ---- A /quorum:run on the band (hooks/dashboard/run.ts)
+// ---- A /quorum:run on the band (hooks/dashboard/model/run.ts)
 
 // This session's run marker, as `quorum-run enter sess-a` writes it with no flags.
 const RUN_MARKER = '.tasks/.run-sessions/sess-a'

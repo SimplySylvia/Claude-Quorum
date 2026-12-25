@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
-import { callOf, headsOf, lensOf, modelWord, readsOf, reportPathOf, secs, whereOf } from '../../hooks/dashboard/agents'
-import { MASKED } from '../../hooks/dashboard/mask'
+import { callOf, headsOf, lensOf, modelWord, readsOf, reportPathOf, secs, whereOf } from '../../hooks/dashboard/model/agents'
+import { MASKED } from '../../hooks/dashboard/model/mask'
 
 // A token shaped like a GitHub one is assembled at run time, so this file holds none for a secret scan.
 const GH = ['ghp_', 'a'.repeat(36)].join('')

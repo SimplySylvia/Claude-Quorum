@@ -1,4 +1,4 @@
-// The dashboard's type contract: the values hooks/dashboard/register.tsx keeps in $.state.
+// The dashboard's type contract: the values hooks/dashboard/state/atoms.ts keeps in $.state.
 
 export type Frontmatter = Record<string, string | string[]>
 
@@ -7,7 +7,7 @@ export type Findings = { important: number; nit: number; preExisting: number }
 // `next`: the current stage, not begun, that the Next command starts (`◎`).
 export type Stage = { name: string; state: 'done' | 'active' | 'next' | 'waiting' | 'stuck' | 'todo' | 'skipped' }
 
-// What a task's folder says of where its stage rail stands (hooks/dashboard/task.ts railMarks), all read under
+// What a task's folder says of where its stage rail stands (hooks/dashboard/model/task.ts railMarks), all read under
 // .tasks/<slug>/: plan.md, state.md's counters and lists, proof-build.md's rows, simplify.md, .blind-mode-active,
 // review/pending-*.md, pr.md, and whether proof-final.md fails at HEAD.
 export type RailMarks = {
@@ -327,7 +327,7 @@ export type MapView = {
   isSession: boolean
 }
 
-// ---- plan-md.js's values (hooks/dashboard/plan-md.d.ts re-exports them)
+// ---- plan-md.js's values (hooks/dashboard/model/plan-md.d.ts re-exports them)
 
 // A path on a step's line, and whether ` (delete)` follows it.
 export type PlanFile = { path: string; deleted: boolean }
@@ -413,7 +413,7 @@ export type TicketCriterion = { id: string; reqs: string[] } | { id: string; lef
 // one), tag, title and `ID:` (only when it has one).
 export type PlanFinding = { path: string; line: number | null; tag: KeptFinding['tag']; title: string; id?: string }
 
-// The Plan pane's view of a PLANNING or BUILDING task (hooks/dashboard/plan-md.js's planViewOf): plan.md parsed, rd.md's
+// The Plan pane's view of a PLANNING or BUILDING task (hooks/dashboard/model/plan-md.js's planViewOf): plan.md parsed, rd.md's
 // requirements (control bytes stripped from their titles), ticket.md (null without one), rd.md's Ticket criteria
 // (null without the section), files.tsv's rows (null without the file), the current round's kept findings, the
 // finding IDs of each plan review round with a survivors.md, and plan.html's absolute path while the file exists (null

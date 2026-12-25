@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 import type { On, RenderSurface } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
 
-import { parseResumeCard, resumeFields, resumeRows, spans } from '../../hooks/dashboard/resume-card'
+import { parseResumeCard, resumeFields, resumeRows, spans } from '../../hooks/dashboard/model/resume-card'
 import { RESUME_CARD_BLOCK } from './fixtures/resume-card'
 import { settle, world } from './fixtures/world'
 

@@ -2,7 +2,9 @@ import { expect, test } from 'claude-code/testing'
 import type { On, RenderSurface, UiPlaceResult } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
 
-import { bandKeysShown, CLEAR_APP_CARD, CLEAR_KEYS, CLEAR_PLACED_ROW, formOf, isEmptyText, isLiveWarned, offerKeys, placedKeysShown, retireOffer, showOffer as showCard, takeKey } from '../../hooks/dashboard/register'
+import { bandKeysShown, formOf, isEmptyText, isLiveWarned, placedKeysShown, retireOffer, showOffer as showCard, takeKey } from '../../hooks/dashboard/act/clear-offer'
+import { CLEAR_APP_CARD, CLEAR_KEYS, CLEAR_PLACED_ROW } from '../../hooks/dashboard/state/constants'
+import { offerKeys } from '../../hooks/dashboard/state/memory'
 import { settle, world } from './fixtures/world'
 
 // The /clear offer card on the band or as a placed row, from the turn's answer (step 4). `world` is the engine beneath;

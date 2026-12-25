@@ -2,8 +2,8 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { On, UiPlaceResult } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
 
-import { clearedParts, clearedPath, clearedRoom, parseCleared } from '../../hooks/dashboard/cleared'
-import { cellWidth, fit } from '../../hooks/dashboard/tree'
+import { clearedParts, clearedPath, clearedRoom, parseCleared } from '../../hooks/dashboard/model/cleared'
+import { cellWidth, fit } from '../../hooks/dashboard/model/tree'
 import { settle, world } from './fixtures/world'
 
 const rec = (...rows: string[]) => rows.join('\n') + '\n'

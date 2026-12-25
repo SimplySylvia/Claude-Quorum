@@ -5,7 +5,7 @@
 // marks the rows around it share. A `/quorum:review` has no recorded change, so its tree holds only the findings'
 // files. No `$` here, so tests can call it directly.
 
-import type { ChangedFile, FileList, FilesShow, Findings, FindingsView, PathFolder, PlanStep, Round, RoundKept, ShowFilter, TreeFinding } from '../../types'
+import type { ChangedFile, FileList, FilesShow, Findings, FindingsView, PathFolder, PlanStep, Round, RoundKept, ShowFilter, TreeFinding } from '../../../types'
 import { andList, byCodePoint, filesUnder, findingsInSpan, keptFindings, mergeChain, placePath, plural, repoPath, sortedByName, splitLoc } from './plan-md.js'
 import { isStaleProof } from './task'
 

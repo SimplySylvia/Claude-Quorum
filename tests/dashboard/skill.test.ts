@@ -1,8 +1,8 @@
 import { expect, test } from 'claude-code/testing'
 
-import { MASKED } from '../../hooks/dashboard/mask'
-import { COMMAND_SKILLS, normalizeSkill, requestArgs, toolWords, typedCommand } from '../../hooks/dashboard/skill'
-import { cellWidth } from '../../hooks/dashboard/tree'
+import { MASKED } from '../../hooks/dashboard/model/mask'
+import { COMMAND_SKILLS, normalizeSkill, requestArgs, toolWords, typedCommand } from '../../hooks/dashboard/model/skill'
+import { cellWidth } from '../../hooks/dashboard/model/tree'
 import { MODEL_INVOCATION_LINES } from './fixtures/skill-frontmatter'
 
 // A token shaped like a GitHub one is assembled at run time, so this file holds none for a secret scan.

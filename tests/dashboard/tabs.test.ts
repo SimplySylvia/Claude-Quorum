@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { AGENTS_PANE, dueTabs, FILES_PANE, PLAN_PANE, QUORUM_PANE, reopenAfter, reopenTabs, TAB_TITLE, tabKeysHint, unaskedTabs } from '../../hooks/dashboard/tabs'
+import { AGENTS_PANE, dueTabs, FILES_PANE, PLAN_PANE, QUORUM_PANE, reopenAfter, reopenTabs, TAB_TITLE, tabKeysHint, unaskedTabs } from '../../hooks/dashboard/model/tabs'
 
 const Q = QUORUM_PANE, P = PLAN_PANE, A = AGENTS_PANE, F = FILES_PANE
 

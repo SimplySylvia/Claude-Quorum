@@ -3,7 +3,7 @@
 // line cleaned of tabs, control characters and format characters and cut to LINE_MAX characters, the cut at hunk
 // edges, and the lines a failed run reads. No `$` here, so tests can call it directly.
 
-import type { ChangedFile } from '../../types'
+import type { ChangedFile } from '../../../types'
 import { stripControls } from './plan-md.js'
 import { cellWidth } from './tree'
 

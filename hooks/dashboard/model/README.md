@@ -1,0 +1,24 @@
+# model
+
+Works things out from text and values: parsing `.tasks/` files, and the words, rows and marks to show. Nothing here
+takes `$`, so every function can be tested by calling it.
+
+| File | What it holds |
+|---|---|
+| `task.ts` | Parsing a task's files, its stages, and the stage rail |
+| `tree.ts` | The file tree: its rows, findings, marks and layout |
+| `map.ts` | A map's parsing, phase and tickets |
+| `run.ts` | A `/quorum:run`: its marker, next stop, state, the band's words, and its announcements and toasts |
+| `cleared.ts` | The cleared record's parser and the divider's parts |
+| `mask.ts` | The secret mask everything stored or drawn from a tool call, command or agent passes through |
+| `skill.ts` | The command skills, and reading a typed command |
+| `words.ts` | The short lines the band and the panes share: progress, rounds, findings, the PR, what is next |
+| `badge.ts` | The badge's words, colour and Next, with Next's allowlist for each source |
+| `agents.ts` | The Agents tab: the report path rule, the lens, a call's masked words, a reviewer's reads, seconds |
+| `tabs.ts` | The four pane ids and titles; which tabs are due, open unasked or reopen, and in what order |
+| `diff.ts` | The Files tab's diff: the path check, git's arguments, the hunk reader, the cuts, the failure lines |
+| `clear-offer.ts` | The `/clear` offer's parser, the card's texts and its rows |
+| `resume-card.ts` | The same for a stopped run's resume card |
+| `plan-view.ts` | The Plan tab's model under its older names, the link to plan.html, and the approval frame's rows |
+| `plan-md.js` | The readers of a task's files and the Plan model, shared with plan.html, so it is plain JavaScript |
+| `plan-md.d.ts` | The types of `plan-md.js` |

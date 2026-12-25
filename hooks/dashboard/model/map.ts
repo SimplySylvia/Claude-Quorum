@@ -3,7 +3,7 @@
 // (Chart, Tickets, Hand off, Tasks). `quorum-map tasks`' result is stored with the map's slug, and every reader goes
 // through statesOf, so another map's result reads as no states. No `$` here, so tests can call it directly.
 
-import type { MapLine, MapStates, MapTask, MapTaskRun, MapTicket, MapView } from '../../types'
+import type { MapLine, MapStates, MapTask, MapTaskRun, MapTicket, MapView } from '../../../types'
 import { GLYPH, plural, railOf, section, stages, whoseMove } from './task'
 import { awaitingOf, cellWidth, cutEnd, footprint, wrap, wrapWords } from './tree'
 import type { TreePart } from './tree'
