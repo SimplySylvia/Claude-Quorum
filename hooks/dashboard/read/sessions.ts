@@ -4,7 +4,7 @@ import type { EngineInterface } from 'claude-code'
 import type { OtherTask, RunMarker } from '../../../types'
 import { isSessionId } from '../model/map'
 import { parseRunMarker } from '../model/run'
-import { isFinished, isReviewId, parseFrontmatter, scalar } from '../model/task'
+import { isReviewId, orderOthers, parseFrontmatter, scalar } from '../model/task'
 import { readOr } from './files'
 
 // This session's run marker, from the main working tree's .tasks/; null for no run. An empty marker is still a run.
@@ -28,12 +28,9 @@ export async function otherSessionSlugs($: EngineInterface, tasksRoot: string, s
   return [...slugs].sort()
 }
 
-// How many other tasks the pane lists.
-const OTHERS_SHOWN = 6
-
-// The repo's other unfinished tasks (not standalone reviews), newest first: what else is in flight, in this working
-// tree or in a worktree of its own. `shownFirst`, the task on show while a map session takes the pane, comes first
-// whatever its status, and counts toward OTHERS_SHOWN.
+// Every other task of the repo that isn't merged (not standalone reviews), in orderOthers' order, in this working tree
+// or in a worktree of its own. `shownFirst`, the task on show while a map session takes the pane, comes first whatever
+// its status.
 export async function othersSnapshot($: EngineInterface, root: string, current: string, shownFirst = ''): Promise<OtherTask[]> {
   const tasks = `${root}/.tasks`
   const taskAt = async (name: string) => {
@@ -49,9 +46,9 @@ export async function othersSnapshot($: EngineInterface, root: string, current: 
     const found = await taskAt(e.name)
     if (!found) continue
     const { fm, task } = found
-    if (scalar(fm, 'kind') === 'review' || !task.status || isFinished(task.status)) continue
+    if (scalar(fm, 'kind') === 'review' || !task.status) continue
     out.push(task)
   }
   const first = shownFirst ? (await taskAt(shownFirst))?.task : undefined
-  return [...(first ? [first] : []), ...out.sort((a, b) => b.changedAt - a.changedAt)].slice(0, OTHERS_SHOWN)
+  return [...(first ? [first] : []), ...orderOthers(out)]
 }

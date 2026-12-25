@@ -167,7 +167,9 @@ BUILDING; the other three are due always.
   it by design once the work is merged.
 - **A check's result** is the word the proof's row starts with, so `FAIL (environment)` still counts as a failed check.
   What follows it is drawn after the check.
-- **Spend** also names the models the task chose. **Other tasks** reads such as `1 unfinished task · 1 in worktrees`.
+- **Spend** also names the models the task chose. **Other tasks** reads such as
+  `1 stopped · 2 waiting for you · 2 more unfinished · 1 in worktrees`, or `2 unfinished tasks` when
+  none needs you. Stopped is `HALTED` or `ESCALATED`; waiting for you is `DRAFT-AWAITING-VISUAL-SIGNOFF`, `READY` or `AWAITING-HUMAN`.
 - **`/quorum:review`:** its card sits under a task's cards, or takes the band and pane when there's no task. A
   finished review's row in **Reviews** opens to its findings tree.
 

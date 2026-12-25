@@ -15,9 +15,9 @@ import { BUTTON_FRAME, runCardRows, runView } from '../model/run'
 import { AGENTS_PANE, FILES_PANE, PLAN_PANE, QUORUM_PANE as PANE, TAB_TITLE, tabKeysHint } from '../model/tabs'
 import {
   ago, blindSummary, buildingStep, checkNote, checksRow, choiceLabel, currentStage, FAILING_NEXT, GLYPH, isFinished,
-  isHookActive, isPrStage, isReportedPass, isReviewRunning, liveReview, modelMismatches, openByDefault, plural,
-  requirementState, ROLE_LABEL, sessionsNote, spendOf, splitTicket, STAGES, stepProgress, stopHookNote, tokenCount,
-  unmetNote, unmetNow, unmetWords, voterNext, whoseMove, withRunning,
+  isHookActive, isPrStage, isReportedPass, isReviewRunning, liveReview, modelMismatches, openByDefault, othersSummary,
+  plural, requirementState, ROLE_LABEL, sessionsNote, spendOf, splitTicket, STAGES, stepProgress, stopHookNote,
+  tokenCount, unmetNote, unmetNow, unmetWords, voterNext, whoseMove, withRunning,
 } from '../model/task'
 import {
   awaitingOf, cellWidth, changeHeader, confidenceRow, cutEnd, footprint, glue, iconsOn, isBigTree, isEditShown,
@@ -438,15 +438,16 @@ export function registerTaskPanes(on: On, maxRounds: number, fileIcons: unknown)
         </Box>
       )
     }
-    // The repo's other unfinished tasks, one row each: where it is, and whether it has a worktree of its own.
+    // The repo's other unfinished tasks, one row each: its status in the color of whose move it is, and
+    // whether it has a worktree of its own.
     const rest = await getOtherTasks($)
-    const inWorktrees = rest.filter(o => o.worktree).length
     const tasksFold = rest.length > 0 && fold('tasks', 'Other tasks',
-      [`${plural(rest.length, 'unfinished task')}${inWorktrees ? ` · ${inWorktrees} in worktrees` : ''}`, 'text'], '',
+      [othersSummary(rest), 'text'], '',
       () => rest.map(o => (
         <Text key={`other-${o.slug}`} wrap="truncate-end">
           <Text>{o.slug}</Text>
-          <Text dimColor>  {[o.status, o.risk, o.worktree ? 'own worktree' : '', ago(clockNow, o.changedAt)].filter(Boolean).join(' · ')}</Text>
+          <Text color={whoseMove(o.status)}>  {o.status}</Text>
+          <Text dimColor> · {[o.risk, o.worktree ? 'own worktree' : '', ago(clockNow, o.changedAt)].filter(Boolean).join(' · ')}</Text>
         </Text>
       )))
 

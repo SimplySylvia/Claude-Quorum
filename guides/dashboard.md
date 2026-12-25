@@ -126,7 +126,7 @@ A section with a problem opens by itself.
 | Checks | `24/24 pass @ eb6c1c1`, plus `· stale` when that commit isn't HEAD. A stale proof never reads as passing. A check's row ends with what the prover noted, such as `reused`; one that couldn't run on this machine reads `couldn't run here (environment)` |
 | Review rounds | The plan's rounds and the code's, side by side |
 | Spend | Tokens and models used; a warning when an agent ran on a model the task didn't choose (never for the builder, whose round-2 fixes run on the session's model by design) |
-| Other tasks | The repo's other unfinished tasks |
+| Other tasks | Every other task of the repo that isn't merged: `2 stopped · 2 waiting for you · 3 more unfinished`. Open it for the stopped ones first, then the ones waiting for you, then the rest, each newest first |
 
 ### Next, toasts and reviews
 

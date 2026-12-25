@@ -1086,18 +1086,25 @@ test('in a task\'s worktree, the pane shows that task, from the main tree\'s .ta
     '/repo/.tasks/import-xls/state.md': other('PLANNING'),
     '/repo/.tasks/ui-copy/state.md': other('BUILDING', 'worktree: /repo/.claude/worktrees/ui-copy\n'),
     '/repo/.tasks/old-fix/state.md': other('READY'),
+    '/repo/.tasks/pr-open/state.md': other('AWAITING-HUMAN'),
+    '/repo/.tasks/halted/state.md': other('HALTED'),
+    '/repo/.tasks/checks-fail/state.md': other('ESCALATED'),
+    '/repo/.tasks/spec-2/state.md': other('SPECCING'),
+    '/repo/.tasks/shipped/state.md': other('MERGED'),
     '/repo/.tasks/review-pr-3/state.md': other('REVIEWING', 'kind: review\n'),
-  }, '/repo/.claude/worktrees/export-csv', { '/repo/.tasks/ui-copy/state.md': 900, '/repo/.tasks/import-xls/state.md': 800 },
+  }, '/repo/.claude/worktrees/export-csv', { '/repo/.tasks/ui-copy/state.md': 900, '/repo/.tasks/import-xls/state.md': 800, '/repo/.tasks/spec-2/state.md': 700, '/repo/.tasks/old-fix/state.md': 600, '/repo/.tasks/pr-open/state.md': 500, '/repo/.tasks/halted/state.md': 400, '/repo/.tasks/checks-fail/state.md': 300, '/repo/.tasks/shipped/state.md': 950 },
   ['/repo/.tasks/export-csv', '/repo/.tasks/ui-copy'])
   await $.session.start({ cwd: '/repo/.claude/worktrees/export-csv', surface: 'terminal', isInteractive: true })
 
   const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
   expect(await pane.find({ type: 'Text', text: /^export-csv · $/ })).toBeDefined()
-  expect(await pane.find({ type: 'Text', text: /^2 unfinished tasks · 1 in worktrees$/ })).toBeDefined()
+  expect(await pane.find({ type: 'Text', text: /^2 stopped · 2 waiting for you · 3 more unfinished · 1 in worktrees$/ })).toBeDefined()
   await pane.press({ key: 'toggle-tasks' })
   expect(await pane.find({ type: 'Text', text: /^ui-copy\s+BUILDING · LOW · own worktree · just now$/ })).toBeDefined()
-  expect(await pane.find({ type: 'Text', text: /^import-xls\s+PLANNING · LOW · just now$/ })).toBeDefined()
-  expect(await pane.find({ type: 'Text', text: /old-fix|review-pr-3/ })).toBeUndefined()
+  // Every task that isn't merged, none cut at six: stopped, then waiting for the person, then working, newest first.
+  const listed = (await pane.findAll({ type: 'Text' })).map(x => x.text).filter(x => /^\S+\s+[A-Z-]+ · LOW/.test(x))
+  expect(listed.map(x => x.split(/\s+/)[0])).toEqual(['halted', 'checks-fail', 'old-fix', 'pr-open', 'ui-copy', 'import-xls', 'spec-2'])
+  expect(await pane.find({ type: 'Text', text: /shipped|review-pr-3/ })).toBeUndefined()
   await pane.unmount()
 })
 
