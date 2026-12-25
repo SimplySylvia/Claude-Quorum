@@ -94,10 +94,11 @@ export type Reviewer = { role: string; findings: Findings | null }
 export type Verdict = { n: string; verdict: 'MET' | 'PARTIAL' | 'MISSING' | 'CONTRADICTS'; evidence: string }
 
 // The prover's latest report (proof-final.md, else proof-build.md); only a final proof has verdicts.
-export type Proof = { file: string; rev: string; result: string; rows: { id: string; check: string; result: string }[]; verdicts: Verdict[] }
+export type Proof = { file: string; rev: string; result: string; rows: { id: string; check: string; result: string; note?: string }[]; verdicts: Verdict[] }
 
-// One eval.md row (or the fast checks) and its result in the latest proof; null when not run yet.
-export type Check = { id: string; label: string; result: 'PASS' | 'FAIL' | 'SKIPPED' | null }
+// One eval.md row (or the fast checks) and its result in the latest proof; null when not run yet. `note`: what the prover
+// wrote after the result, as `environment` in `FAIL (environment)`; left out when it wrote nothing.
+export type Check = { id: string; label: string; result: 'PASS' | 'FAIL' | 'SKIPPED' | null; note?: string }
 
 // The current blind-test run's reports; a count is null when that report wasn't written.
 export type Blind = {
@@ -237,6 +238,10 @@ export type PullRequest = {
   checkedAt: number
 }
 
+// How an agent ended: it answered, an API error or a refusal ended it (`failed`), someone stopped it (`stopped`), or the
+// engine no longer lists it and its end was never seen (`unseen`).
+export type AgentEnd = 'answered' | 'failed' | 'stopped' | 'unseen'
+
 export type QuorumAgent = {
   id: string
   type: string
@@ -246,6 +251,8 @@ export type QuorumAgent = {
   model: string
   startedAt: number
   endedAt: number | null
+  // How it ended (AgentEnd); null while it runs.
+  end: AgentEnd | null
   // Tokens its requests used so far: input (cache reads and writes included), the part the cache served, output.
   tokensIn: number
   tokensCached: number

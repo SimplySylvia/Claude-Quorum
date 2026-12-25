@@ -336,11 +336,16 @@ export function evalRows(evalMd: string): { id: string; label: string }[] {
 }
 
 // The prover's report: "Proof: <slug> at <rev>", "Result: ...", its | # | Check | Result | Evidence | table, and in
-// a final proof its | Req | Verdict | Evidence | table under "## Requirements".
+// a final proof its | Req | Verdict | Evidence | table under "## Requirements". A result may have words after it, as
+// `FAIL (environment)` or `PASS (reused)`: they are the row's `note`.
 export function parseProof(text: string, file: string): Proof {
-  const rows = tableRows(text.split('\n'))
-    .map(cells => ({ id: cells[0] ?? '', check: cells[1] ?? '', result: (cells[2] ?? '').toUpperCase() }))
-    .filter(r => r.id !== '' && /^(PASS|FAIL|SKIPPED)$/.test(r.result))
+  const verdictLines = new Set(section(text, 'Requirements'))
+  const rows = tableRows(text.split('\n').filter(l => !verdictLines.has(l))).flatMap(cells => {
+    const m = /^(PASS|FAIL|SKIPPED)\b[\s:;,—-]*(.*)$/i.exec((cells[2] ?? '').replace(/\*/g, ''))
+    if (!m || !cells[0]) return []
+    const note = plain(m[2]!.replace(/^\(([^()]*)\)$/, '$1'))
+    return [{ id: cells[0], check: cells[1] ?? '', result: m[1]!.toUpperCase(), ...(note ? { note } : {}) }]
+  })
   const verdicts = tableRows(section(text, 'Requirements'))
     .map(cells => ({ n: (cells[0] ?? '').replace(/^R/, ''), verdict: (cells[1] ?? '').replace(/\*/g, '').toUpperCase(), evidence: plain(cells[2] ?? '') }))
     .filter((v): v is Verdict => /^\d+$/.test(v.n) && /^(MET|PARTIAL|MISSING|CONTRADICTS)$/.test(v.verdict))
@@ -357,14 +362,20 @@ export function parseProof(text: string, file: string): Proof {
 // (a fail-before-fix row like "7b") after its own.
 export function joinChecks(rows: { id: string; label: string }[], proof: Proof | null): Check[] {
   const results = new Map((proof?.rows ?? []).map(r => [r.id, r]))
-  const result = (id: string) => (results.get(id)?.result ?? null) as Check['result']
-  const out: Check[] = [{ id: 'fast', label: 'verify-completion.sh', result: result('fast') }]
-  for (const row of rows) out.push({ id: row.id, label: row.label, result: result(row.id) })
+  const check = (id: string, label: string): Check => {
+    const r = results.get(id)
+    return { id, label, result: (r?.result ?? null) as Check['result'], ...(r?.note ? { note: r.note } : {}) }
+  }
+  const out: Check[] = [check('fast', 'verify-completion.sh')]
+  for (const row of rows) out.push(check(row.id, row.label))
   for (const r of proof?.rows ?? []) {
-    if (!out.some(c => c.id === r.id)) out.push({ id: r.id, label: r.check, result: r.result as Check['result'] })
+    if (!out.some(c => c.id === r.id)) out.push(check(r.id, r.check))
   }
   return out
 }
+
+// A check's note as its row reads it: the prover's `environment` says the check couldn't run on this machine.
+export const checkNote = (note: string) => (/^environment\b/i.test(note) ? `couldn't run here (${note})` : note)
 
 export function parseBlind(run: number, files: { blind?: string; a11y?: string; security?: string; triage?: string }): Blind {
   const lines = (text = '') => text.split('\n')

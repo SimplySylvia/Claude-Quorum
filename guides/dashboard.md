@@ -103,7 +103,7 @@ keys.
 
 | Line | Reads |
 |---|---|
-| `Agents tab` | `3 running · 4 done`, or `none has run yet` |
+| `Agents tab` | `3 running · 4 done`, plus `· 1 failed`, `· 1 stopped` or `· 1 end not seen` when there are any, or `none has run yet` |
 | `Files tab` | `12 files · 1 important open`, `12 files · not reviewed yet`, or `no file has changed yet`. It adds `· 1 awaiting re-review` when a fix changed a finding's file. No task on show: no line |
 
 **▸ Blind test** (MEDIUM and HIGH tasks, at `READY` and `AWAITING-HUMAN`) shows the last blind run, such as
@@ -123,7 +123,7 @@ A section with a problem opens by itself.
 | Section | Summary |
 |---|---|
 | Requirements | `3 of 4 met`, and the first unmet one: `R3 Export honors DATA_FILE unmet, and 1 more`. Red when a final proof leaves one unmet |
-| Checks | `24/24 pass @ eb6c1c1`, plus `· stale` when that commit isn't HEAD. A stale proof never reads as passing |
+| Checks | `24/24 pass @ eb6c1c1`, plus `· stale` when that commit isn't HEAD. A stale proof never reads as passing. A check's row ends with what the prover noted, such as `reused`; one that couldn't run on this machine reads `couldn't run here (environment)` |
 | Review rounds | The plan's rounds and the code's, side by side |
 | Spend | Tokens and models used; a warning when an agent ran on a model the task didn't choose (never for the builder, whose round-2 fixes run on the session's model by design) |
 | Other tasks | The repo's other unfinished tasks |
@@ -198,8 +198,8 @@ One row per Quorum agent this session started, the last 30, newest last. With no
 
 | Line | Shows |
 |---|---|
-| Head | `●` running or `✓` done, `▸` with its log folded or `▾` unfolded, the agent's role (a reviewer's from its prompt's `Persona:`), and, after `·`, the lens a prompt's `Lens:` line gives and the stage and round its report belongs to, such as `plan r2`, `code r1`, `spec` or `blind 1`. A head that would still repeat ends `· #2` |
-| Facts | Its model, time, tokens and calls, such as `sonnet · 42s · 18k tok · 7 calls` |
+| Head | `●` running, `✓` done, `✗` failed (an error or a refusal), `!` stopped, or `•` when its end was not seen; `▸` with its log folded or `▾` unfolded, the agent's role (a reviewer's from its prompt's `Persona:`), and, after `·`, the lens a prompt's `Lens:` line gives and the stage and round its report belongs to, such as `plan r2`, `code r1`, `spec` or `blind 1`. A head that would still repeat ends `· #2` |
+| Facts | Its model, time, tokens and calls, such as `sonnet · 42s · 18k tok · 7 calls`. One that didn't finish starts with why: `failed · sonnet · …` |
 | Current call | While it runs, `▸ <tool> <argument>`, wrapped onto more lines when it's wide, with its 2 calls before that, dim, under it. A Bash command's leading `cd <folder> &&` (or `;`) is left out, so the command itself shows. A dim call too wide for one line keeps its start and its end, so a file name shows; the unfolded log shows its first 200 cells, wrapped |
 | Time | `running 4s`, counted from the end of the step that asked for the call |
 | Quiet | `quiet 95s since Bash`, amber, once a running agent has had no step and streamed nothing for 90 s. Its next step or streamed text ends it |

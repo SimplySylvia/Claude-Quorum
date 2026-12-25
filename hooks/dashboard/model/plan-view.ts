@@ -4,7 +4,7 @@
 
 import type { PlanNote, PlanView } from '../../../types'
 import { wrapWhole } from './map'
-import { checksRows, fileCounts, findingCounts, plain, plural, riskRows, slashes, stepList } from './plan-md.js'
+import { checksRows, fileCounts, findingCounts, plain, plural, reviewGap, riskRows, slashes, stepList } from './plan-md.js'
 import { stripControls } from './run'
 import { cellWidth, cutEnd } from './tree'
 
@@ -65,8 +65,10 @@ export function frameRows(v: PlanView, t: { slug: string; risk: string; planRoun
   // One count with the plan page's file panel: the planned paths, and those files.tsv marks A.
   const counts = fileCounts(v)
   const { important, nits } = findingCounts(v)
+  const gap = reviewGap(v, t.planRounds)
+  const review = gap === '' ? `review: ${important} important, ${plural(nits, 'nit')}` : t.planRounds < 1 ? `review: ${gap}` : `review: round ${t.planRounds} ${gap}`
   const fileCount = `${plural(counts.files, 'file')}${v.files === null || counts.files === 0 ? '' : `, ${counts.added} new`}`
-  rows.push(row('scope', '', 'Scope', `${plural(v.plan.steps.length, 'step')} · ${fileCount} · review: ${important} important, ${plural(nits, 'nit')}`))
+  rows.push(row('scope', '', 'Scope', `${plural(v.plan.steps.length, 'step')} · ${fileCount} · ${review}`))
 
   const risk = riskRows(v)[0]
   rows.push(row('risk', '', 'Risk', risk ? clean(`${risk.text}${risk.steps.length > 0 ? ` (${stepList(risk.steps)})` : ''}`) : 'none'))

@@ -939,8 +939,8 @@ The page uses the full window width and shows the whole plan in the order you re
 |---|---|
 | Section list (left) | Links grouped as Why, Plan, Review and Detail; the `Kinds of work`; Expand all and Collapse all |
 | Pills under the title | The risk, the scope, the review's findings, the criteria mapped, and a last pill for the open questions and checks changes that links to Ready to approve |
-| Revision line | While a revision awaits review, a line under the title says so. The Review pill names the round its findings are from and how many the revision answers (`Review round 1: 2 important · 0 nits, 2 answered in round 2`). Each finding it answers reads `answered in round <n>` |
-| Ready to approve | Each open Decide line, the findings left (`Findings left: 1 important, 1 nit`), and each Checks changes file with the step whose approval unlocks it. With none of these, `Nothing open: the plan is ready to approve.` |
+| Revision line | While a revision awaits review, a line under the title says so. The Review pill names the round its findings are from and how many the revision answers (`Review round 1: 2 important · 0 nits, 2 answered in round 2`). Before the first round it reads `Review none yet`, and until a round's findings are voted on, `Review round 2: not voted yet`. Each finding it answers reads `answered in round <n>` |
+| Ready to approve | Each open Decide line, the findings left (`Findings left: 1 important, 1 nit`, or `round 2 is not voted yet`), and each Checks changes file with the step whose approval unlocks it. With none of these, `Nothing open: the plan is ready to approve.` |
 | Ticket card | The ticket's summary and criteria |
 | Design | The How it works chart and the contract card |
 | Build waves | The waves chart |

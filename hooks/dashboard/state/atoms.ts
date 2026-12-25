@@ -12,7 +12,7 @@ import type {
 
 // Change a tag when its value's fields change: it declines what an earlier version stored.
 const task = atom({ plugin: 'quorum', key: 'task' } as const, null, { shape: 'task-23' })
-const agents = atom({ plugin: 'quorum', key: 'agents' } as const, [], { shape: 'agents-4' })
+const agents = atom({ plugin: 'quorum', key: 'agents' } as const, [], { shape: 'agents-5' })
 const pr = atom({ plugin: 'quorum', key: 'pr' } as const, null, { shape: 'pr-1' })
 const reviews = atom({ plugin: 'quorum', key: 'reviews' } as const, [], { shape: 'reviews-3' })
 const otherTasks = atom({ plugin: 'quorum', key: 'others' } as const, [], { shape: 'others-1' })

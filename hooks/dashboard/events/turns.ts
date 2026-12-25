@@ -11,6 +11,7 @@ import { refresh } from '../act/refresh'
 import { setReread } from '../act/reread'
 import { liveRecord, settleRecord, writeRecord } from '../act/skill-record'
 import { openPlanAtQuestion } from '../act/tabs'
+import { endOfTurn } from '../model/agents'
 import { APPROVAL_SOURCE } from '../draw/approval-frame'
 import { updateAgents, updateSkill } from '../state/atoms'
 import type { On } from '../state/constants'
@@ -46,7 +47,7 @@ export function registerTurns(on: On, maxRounds: number) {
     if (e.agentId !== undefined) {
       const id = e.agentId
       const now = await $.clock.now()
-      const all = await updateAgents($, list => list.map(a => (a.id === id && a.endedAt === null ? { ...a, endedAt: now, callSince: null } : a)))
+      const all = await updateAgents($, list => list.map(a => (a.id === id && a.endedAt === null ? { ...a, endedAt: now, end: endOfTurn(e.reason), callSince: null } : a)))
       chunkAt.delete(id)
       doneIds.add(id)
       keepTicking($, all)

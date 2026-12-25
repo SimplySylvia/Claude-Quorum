@@ -5327,17 +5327,17 @@ PY
   [ "$status" -eq 0 ]
   probe "$HEADER_JS" > "$BATS_TEST_TMPDIR/p.json"
   probe_py "$BATS_TEST_TMPDIR/p.json" '["Implementation plan · report-csv · round 1 of 2",
-    ["Risk LOW", "Scope 4 steps · 8 files: 3 new, 2 deleted", "Review 0 important · 0 nits",
+    ["Risk LOW", "Scope 4 steps · 8 files: 3 new, 2 deleted", "Review none yet",
      "2 of 3 criteria mapped, 1 left out", "1 open question · 1 checks change → Decide"], "#8fe39a",
     ["2 of 3 criteria mapped, 1 left out", "1 open question · 1 checks change → Decide"], null]' <<< "$HEADER_CHECK"
-  # plan_rounds 2, with no round-2 survivors: round 2 of 2 and no findings; no ticket, so no coverage pill.
+  # plan_rounds 2, with no round-2 survivors: round 2 of 2, not voted yet; no ticket, so no coverage pill.
   sed -i.bak 's/^plan_rounds: 0$/plan_rounds: 2/' "$T/state.md"
   rm "$T/ticket.md"
   render
   [ "$status" -eq 0 ]
   probe "$HEADER_JS" > "$BATS_TEST_TMPDIR/p.json"
   probe_py "$BATS_TEST_TMPDIR/p.json" '["Implementation plan · report-csv · round 2 of 2",
-    ["Risk LOW", "Scope 4 steps · 8 files: 3 new, 2 deleted", "Review 0 important · 0 nits",
+    ["Risk LOW", "Scope 4 steps · 8 files: 3 new, 2 deleted", "Review round 2: not voted yet",
      "1 open question · 1 checks change → Decide"], "#8fe39a",
     ["1 open question · 1 checks change → Decide"], null]' <<< "$HEADER_CHECK"
   # plan_rounds 3: round 3, with no `of 2`; a tier no class names shows as written, in the text colour.
@@ -5348,7 +5348,7 @@ PY
   [ "$status" -eq 0 ]
   probe "$HEADER_JS" > "$BATS_TEST_TMPDIR/p.json"
   probe_py "$BATS_TEST_TMPDIR/p.json" '["Implementation plan · report-csv · round 3",
-    ["Risk HIGH sr-only", "Scope 4 steps · 8 files: 3 new, 2 deleted", "Review 0 important · 0 nits",
+    ["Risk HIGH sr-only", "Scope 4 steps · 8 files: 3 new, 2 deleted", "Review round 3: not voted yet",
      "1 open question · 1 checks change → Decide"], null,
     ["1 open question · 1 checks change → Decide"], null]' <<< "$HEADER_CHECK"
   # No open question: the Decide pill names only the checks change, never `0 open questions`.
@@ -5358,7 +5358,7 @@ PY
   [ "$status" -eq 0 ]
   probe "$HEADER_JS" > "$BATS_TEST_TMPDIR/p.json"
   probe_py "$BATS_TEST_TMPDIR/p.json" '["Implementation plan · report-csv · round 3",
-    ["Risk HIGH sr-only", "Scope 4 steps · 8 files: 3 new, 2 deleted", "Review 0 important · 0 nits",
+    ["Risk HIGH sr-only", "Scope 4 steps · 8 files: 3 new, 2 deleted", "Review round 3: not voted yet",
      "1 checks change → Decide"], null, ["1 checks change → Decide"], null]' <<< "$HEADER_CHECK"
 }
 
@@ -7679,6 +7679,15 @@ PY
   needs_node
   # No Decide line, no finding and no checks change: only the Nothing open line.
   ready_row '- None' '' '[]' '["Nothing open: the plan is ready to approve."]'
+  # The same plan with its round not voted yet: not ready, and no count.
+  rm "$T/plan-review/round-1/survivors.md"
+  render
+  [ "$status" -eq 0 ]
+  probe "$READY_JS" > "$BATS_TEST_TMPDIR/p.json"
+  probe_py "$BATS_TEST_TMPDIR/p.json" <<PY
+$READY_CHECK
+ready(["Findings left: round 1 is not voted yet"], [])
+PY
   # A nit left and nothing else: its count, and no Nothing open line.
   ready_row '- None' '\n[NIT] .tasks/report-csv/plan.md:50 — Pattern Category: Column order unstated\nConfidence: 60\nID: P5\nMechanism: no step names the column order.\n' \
     '["Findings left: 0 important, 1 nit"]' '[]'
