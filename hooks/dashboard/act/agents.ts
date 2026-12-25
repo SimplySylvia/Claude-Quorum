@@ -2,7 +2,7 @@
 
 import type { EngineInterface, TurnStepResult } from 'claude-code'
 import type { QuorumAgent } from '../../../types'
-import { callOf, LOG_CALLS, READS_MAX, readsOf, REVIEWER_TYPES } from '../model/agents'
+import { callOf, endOfStatus, LOG_CALLS, READS_MAX, readsOf, REVIEWER_TYPES } from '../model/agents'
 import { mask } from '../model/mask'
 import { cutEnd } from '../model/tree'
 import { gitPaths, readOr } from '../read/files'
@@ -32,9 +32,11 @@ export function keepTicking($: EngineInterface, all: QuorumAgent[]) {
 // `status`, not `taskStatus`: its type names the ended ones outright, and `taskStatus` has `paused`, which it
 // doesn't place on either side. Counting too many as live only puts the wait off until the agent's own end.
 export async function settleAgents($: EngineInterface): Promise<QuorumAgent[]> {
-  const live = new Set((await $.agent.list()).filter(a => a.status !== 'completed' && a.status !== 'failed' && a.status !== 'killed').map(a => a.id))
+  const listed = await $.agent.list()
+  const live = new Set(listed.filter(a => a.status !== 'completed' && a.status !== 'failed' && a.status !== 'killed').map(a => a.id))
+  const statuses = new Map(listed.map(a => [a.id, a.status]))
   const now = await $.clock.now()
-  const all = await updateAgents($, list => list.map(a => (a.endedAt === null && !live.has(a.id) ? { ...a, endedAt: now, callSince: null } : a)))
+  const all = await updateAgents($, list => list.map(a => (a.endedAt === null && !live.has(a.id) ? { ...a, endedAt: now, end: endOfStatus(statuses.get(a.id)), callSince: null } : a)))
   keepTicking($, all)
   return all
 }
@@ -55,7 +57,7 @@ export async function isRecorded($: EngineInterface, id: string): Promise<boolea
 export async function endCall($: EngineInterface, id: string) {
   try {
     const now = await $.clock.now()
-    const all = await updateAgents($, list => list.map(a => (a.id === id ? { ...a, callSince: null, stepAt: now, ...(a.endedAt === null ? {} : { endedAt: null, outcome: null }) } : a)))
+    const all = await updateAgents($, list => list.map(a => (a.id === id ? { ...a, callSince: null, stepAt: now, ...(a.endedAt === null ? {} : { endedAt: null, end: null, outcome: null }) } : a)))
     doneIds.delete(id)
     keepTicking($, all)
   } catch {

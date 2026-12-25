@@ -220,10 +220,12 @@ function drawHeader(v) {
   pills.push(pill('layers', 'Scope', h('b', null, `${plural(head.steps, 'step')} · ${plural(head.files, 'file')}: ${head.added} new, ${head.deleted} deleted`)))
   // While a revision awaits review, the Review pill names the round its findings are from, then how many of the ones
   // it counts the revision answers (by the rule `answered` marks each with) and its round, left off when none.
-  const found = h('b', null, `${head.important} important · ${plural(head.nits, 'nit')}`)
+  // A round with no vote yet has no count: the pill says so.
+  const gap = reviewGap(v, data.current)
+  const found = h('b', null, gap !== '' ? gap : `${head.important} important · ${plural(head.nits, 'nit')}`)
   const met = v.findings.filter(f => (f.tag === 'IMPORTANT' || f.tag === 'NIT') && answers(f.id)).length
-  pills.push(revision === null ? pill('eye', 'Review', found)
-    : h('li', null, spaced([icon(PAGE_ICON.get('eye')), `Review round ${data.current}:`, found]), met > 0 ? `, ${met} answered in round ${revision.round}` : null))
+  pills.push(revision === null && (gap === '' || data.current < 1) ? pill('eye', 'Review', found)
+    : h('li', null, spaced([icon(PAGE_ICON.get('eye')), `Review round ${data.current}:`, found]), met > 0 && revision !== null ? `, ${met} answered in round ${revision.round}` : null))
   const c = head.criteria
   if (c !== null) pills.push(link(c.leftOut > 0, '#criteria', 'check', `${c.mapped} of ${c.total}`, `criteria mapped, ${c.leftOut} left out`))
   if (head.questions > 0 || head.checks > 0) {
@@ -1211,12 +1213,14 @@ function readyToApprove(v) {
   const checks = checksRows(v)
   const { important, nits } = findingCounts(v)
   const head = h('h2', null, icon(PAGE_ICON.get('help')), 'Ready to approve')
-  if (qs.length === 0 && important === 0 && nits === 0 && checks.length === 0) {
+  // Before the first round there is no vote to wait for (a --fast plan has none).
+  const isUnvoted = data.current >= 1 && reviewGap(v, data.current) !== ''
+  if (qs.length === 0 && important === 0 && nits === 0 && checks.length === 0 && !isUnvoted) {
     return h('section', { id: 'ready', class: 'callout amber' }, head, h('p', null, 'Nothing open: the plan is ready to approve.'))
   }
   const questions = qs.map((d, i) => mdLine(h('li'), [h('strong', null, 'Open question:'), ' '],
     d.recommended === '' ? d.question : `${d.question} (recommended: ${d.recommended})`, `Decide ${i + 1}`, []))
-  const left = h('li', null, h('strong', null, 'Findings left:'), ` ${important} important, ${plural(nits, 'nit')}`)
+  const left = h('li', null, h('strong', null, 'Findings left:'), isUnvoted ? ` round ${data.current} is not voted yet` : ` ${important} important, ${plural(nits, 'nit')}`)
   const locks = checks.map((r, i) => h('li', null, icon(PAGE_ICON.get('lock')), h('strong', null, 'Checks changes:'),
     ' approving unlocks ', r.coded ? h('code', null, r.path) : r.path, ' for ',
     r.step === null ? 'the build' : h('a', { href: `#step-${r.step}` }, `step ${r.step}`), '.',

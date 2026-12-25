@@ -2,7 +2,7 @@
 // keeps it; the stage and round that path names; the research lens a prompt gives; a tool call's masked words; the
 // files a reviewer's call tried to read; and the time and model words a row shows, with repeated heads told apart. No `$` here, so tests can call it directly.
 
-import type { AgentCall } from '../../../types'
+import type { AgentCall, AgentEnd, QuorumAgent } from '../../../types'
 import { mask } from './mask'
 import { toolWords } from './skill'
 import { cutEnd } from './tree'
@@ -221,6 +221,37 @@ export function readsOf(use: { name: string; input: unknown }): { paths: string[
   else if (use.name === 'Grep' || use.name === 'Glob') reads = { paths: [text('path')], isAll: false }
   else if (use.name === 'Bash') reads = bashReads(text('command'))
   return { paths: reads.paths.filter(Boolean).map(mask), isAll: reads.isAll }
+}
+
+// How an agent ended, from the reason its turn did.
+export function endOfTurn(reason: 'answer' | 'aborted' | 'refusal' | 'error'): AgentEnd {
+  return reason === 'answer' ? 'answered' : reason === 'aborted' ? 'stopped' : 'failed'
+}
+
+// How an agent the dashboard saw no end of ended, from the status the engine lists it with; undefined for one it no
+// longer lists.
+export function endOfStatus(status: string | undefined): AgentEnd {
+  return status === 'completed' ? 'answered' : status === 'failed' ? 'failed' : status === 'killed' ? 'stopped' : 'unseen'
+}
+
+// An agent's mark, its color (undefined, drawn dim) and its word: the tick only for one that answered.
+export function agentState(a: Pick<QuorumAgent, 'end' | 'endedAt'>): { glyph: string; color: string | undefined; word: string } {
+  if (a.endedAt === null) return { glyph: '●', color: 'claude', word: 'running' }
+  switch (a.end) {
+    case 'answered': return { glyph: '✓', color: 'success', word: 'done' }
+    case 'failed': return { glyph: '✗', color: 'error', word: 'failed' }
+    case 'stopped': return { glyph: '!', color: 'warning', word: 'stopped' }
+    default: return { glyph: '•', color: undefined, word: 'end not seen' }
+  }
+}
+
+// The agents by how they stand, as `1 running · 3 done · 1 failed`: running and done always, the rest when there are any.
+export function agentCounts(crew: Pick<QuorumAgent, 'end' | 'endedAt'>[]): string {
+  const words = crew.map(a => agentState(a).word)
+  return ['running', 'done', 'failed', 'stopped', 'end not seen']
+    .map(word => ({ word, n: words.filter(w => w === word).length }))
+    .filter(({ word, n }) => n > 0 || word === 'running' || word === 'done')
+    .map(({ word, n }) => `${n} ${word}`).join(' · ')
 }
 
 // A span in whole seconds, never below zero: the Quorum tab's time format.

@@ -1,8 +1,10 @@
 // The Quorum pane and the Files pane. They share one render, so both draw the task's tree the same way.
 
 import type {
-  Blind, ChangedFile, Findings, FindingsView, MapTask, MapView, Now, Review, Reviewer, Section, ShowFilter, Snapshot,
+  Blind, ChangedFile, Findings, FindingsView, MapTask, MapView, Now, QuorumAgent, Review, Reviewer, Section, ShowFilter,
+  Snapshot,
 } from '../../../types'
+import { agentCounts, agentState, whereOf } from '../model/agents'
 import { nextOf } from '../model/badge'
 import { ALL_LINES, cutDiff, FIRST_LINES } from '../model/diff'
 import {
@@ -12,7 +14,7 @@ import {
 import { BUTTON_FRAME, runCardRows, runView } from '../model/run'
 import { AGENTS_PANE, FILES_PANE, PLAN_PANE, QUORUM_PANE as PANE, TAB_TITLE, tabKeysHint } from '../model/tabs'
 import {
-  ago, blindSummary, buildingStep, checksRow, choiceLabel, currentStage, FAILING_NEXT, GLYPH, isFinished,
+  ago, blindSummary, buildingStep, checkNote, checksRow, choiceLabel, currentStage, FAILING_NEXT, GLYPH, isFinished,
   isHookActive, isPrStage, isReportedPass, isReviewRunning, liveReview, modelMismatches, openByDefault, plural,
   requirementState, ROLE_LABEL, sessionsNote, spendOf, splitTicket, STAGES, stepProgress, stopHookNote, tokenCount,
   unmetNote, unmetNow, unmetWords, voterNext, whoseMove, withRunning,
@@ -44,6 +46,9 @@ import {
 const PLAN_TAB_HINT = 'Plan tab open: Shift+Tab past ✕ and the tabs right of Plan, then Enter (or click it)'
 
 const REQUIREMENT_GLYPH = { pass: ['✓', 'success'], fail: ['✗', 'error'], open: ['○', 'inactive'], none: ['–', 'inactive'] } as const
+
+// A review round as whereOf names it from a report's path, but for its number.
+const ROUND_AT = { plan: 'plan r', review: 'code r', standalone: 'run ', breakdown: 'tasks r' } as const
 
 // From Review on, the plan's steps fold to one row.
 const FOLDED_STEPS = [
@@ -244,7 +249,7 @@ export function registerTaskPanes(on: On, maxRounds: number, fileIcons: unknown)
       )
     }
 
-    // One line per reviewer or report: ● running, ✓ or ✗ done, ○ waiting.
+    // One line per reviewer or report: ● running, ✓ or ✗ done, ○ waiting. An agent's own row is agentLine's.
     const line = (key: string, state: 'running' | 'done' | 'waiting', label: string, detail: string, isBad = false) => (
       <Text key={key} wrap="truncate-end">
         <Text color={state === 'running' ? 'claude' : state === 'waiting' ? 'inactive' : isBad ? 'error' : 'success'}>
@@ -254,6 +259,17 @@ export function registerTaskPanes(on: On, maxRounds: number, fileIcons: unknown)
         {detail ? <Text dimColor>{detail}</Text> : null}
       </Text>
     )
+    // An agent's row by how it stands (agentState): its time while it runs or once it answered, else how it ended too.
+    const agentLine = (key: string, a: QuorumAgent, label: string, detail: string) => {
+      const { glyph, color, word } = agentState(a)
+      return (
+        <Text key={key} wrap="truncate-end">
+          <Text color={color} dimColor={color === undefined}>{glyph} </Text>
+          <Text>{label.padEnd(22)}</Text>
+          <Text dimColor>{word === 'running' || word === 'done' ? detail : `${word} · ${detail}`}</Text>
+        </Text>
+      )
+    }
     const runningAs = (role: string) => crew.findLast(a => a.role === role && a.endedAt === null)
     // Counts in the tree's marks, each coloured as the tree colours it: `✗1 n1 p1`, or `none` when all are zero.
     // `awaiting` of the IMPORTANT ones are awaiting re-review, drawn `↻` after the rest's `✗`.
@@ -279,13 +295,17 @@ export function registerTaskPanes(on: On, maxRounds: number, fileIcons: unknown)
         </Text>
       )
     }
-    const pending = (role: string, label: string) => {
+    // A role with no reply yet: running, waiting, or, when its last agent of this round (`at`, as whereOf names it)
+    // failed or was stopped, that.
+    const pending = (role: string, label: string, at: string) => {
       const agent = runningAs(role)
+      const last = crew.findLast(a => a.role === role)
+      if (!agent && last && (last.end === 'failed' || last.end === 'stopped') && whereOf(last.reportPath) === at) return agentLine(role, last, label, seconds(last, clockNow))
       return agent ? line(role, 'running', label, `running ${seconds(agent, clockNow)}`) : line(role, 'waiting', label, 'waiting')
     }
-    const reviewerLine = (r: Reviewer, awaiting = 0) => {
+    const reviewerLine = (r: Reviewer, at: string, awaiting = 0) => {
       const label = ROLE_LABEL[r.role] ?? r.role
-      return r.findings ? findingsLine(r.role, label, r.findings, awaiting) : pending(r.role, label)
+      return r.findings ? findingsLine(r.role, label, r.findings, awaiting) : pending(r.role, label, at)
     }
     // The voter row, once the round's survivors.md exists: what it kept (after the nit cap), what the round's own
     // disputes.md dropped, and the pipeline's next step, so the verdict sits on this row. `awaiting` of the kept
@@ -293,7 +313,7 @@ export function registerTaskPanes(on: On, maxRounds: number, fileIcons: unknown)
     // when the verdict is an earlier round's (`round 1: `).
     const voterLine = (kind: 'plan' | 'review' | 'standalone' | 'breakdown', survivors: Findings | null, round: number, of: number, status: string, dropped: number, awaiting = 0, prefix = '') => {
       const label = ROLE_LABEL.voter ?? 'voter'
-      if (!survivors) return pending('voter', label)
+      if (!survivors) return pending('voter', label, `${ROUND_AT[kind]}${round}`)
       const [glyph, color] = survivors.important > awaiting ? ['✗', 'error'] : awaiting > 0 ? ['↻', 'warning'] : ['✓', 'success']
       const next = voterNext(kind, survivors.important, round, of, status)
       return (
@@ -454,11 +474,11 @@ export function registerTaskPanes(on: On, maxRounds: number, fileIcons: unknown)
           {rv.run === 0 ? <Text dimColor>Picking the reviewers</Text> : (
             <Box flexDirection="column">
               <Text dimColor>reviewers {roster.filter(r => r.findings !== null).length}/{roster.length} replied</Text>
-              {roster.map(r => reviewerLine(r))}
+              {roster.map(r => reviewerLine(r, `run ${rv.run}`))}
               {voterLine('standalone', rv.survivors, rv.run, 0, rv.status, 0)}
               {rv.status === 'FIXING'
-                ? line('builder', builder?.endedAt === null ? 'running' : builder ? 'done' : 'waiting', 'Builder',
-                  `fixes ✗${important}${builder ? ` · ${seconds(builder, clockNow)}` : ''}`)
+                ? builder ? agentLine('builder', builder, 'Builder', `fixes ✗${important} · ${seconds(builder, clockNow)}`)
+                  : line('builder', 'waiting', 'Builder', `fixes ✗${important}`)
                 : null}
               {findingsTree(rv.id, rv.tree, rv.risk === 'HIGH', treeWidth)}
             </Box>
@@ -602,14 +622,13 @@ export function registerTaskPanes(on: On, maxRounds: number, fileIcons: unknown)
       )
     }
     const summaryLines = (task: Snapshot | null) => {
-      const runs = crew.filter(a => a.endedAt === null).length
       const fp = task ? footprintOf(task) : null
       const changed = !fp || fp.files === 0 ? 'no file has changed yet'
         : fp.important === null ? `${plural(fp.files, 'file')} · not reviewed yet`
           : `${plural(fp.files, 'file')} · ${fp.important} important open${fp.awaiting > 0 ? ` · ${fp.awaiting} awaiting re-review` : ''}`
       return (
         <Box key="summary" flexDirection="column">
-          {summaryLine('summary:agents', AGENTS_PANE, crew.length === 0 ? 'none has run yet' : `${runs} running · ${crew.length - runs} done`)}
+          {summaryLine('summary:agents', AGENTS_PANE, crew.length === 0 ? 'none has run yet' : agentCounts(crew))}
           {task ? summaryLine('summary:files', FILES_PANE, changed) : null}
           {keysLine}
         </Box>
@@ -656,7 +675,7 @@ export function registerTaskPanes(on: On, maxRounds: number, fileIcons: unknown)
           if (!review?.exists) return { title: 'hand off · writing the task breakdown', body: [] }
           return {
             title: 'hand off · reviewing the task breakdown',
-            body: [...withRunning('breakdown', review.reviewers, running).map(r => ({ node: reviewerLine(r) })), { node: voterLine('breakdown', review.survivors, review.round, 0, '', 0) }],
+            body: [...withRunning('breakdown', review.reviewers, running).map(r => ({ node: reviewerLine(r, `tasks r${review.round}`) })), { node: voterLine('breakdown', review.survivors, review.round, 0, '', 0) }],
           }
         }
         const ready = readyTasks(m, ms).map(x => ({ text: `ready: task ${x.n} ${x.request}` }))
@@ -1170,13 +1189,13 @@ export function registerTaskPanes(on: On, maxRounds: number, fileIcons: unknown)
             voter rows. */}
         {(n.kind === 'plan' || n.kind === 'review') && (n.round === 0 || isPlanning) && stepsPart({ isPressable: n.round > 0 && t.files !== null })}
         {n.kind === 'spec' && <Text dimColor>{plural(n.requirements, 'requirement')} in rd.md · {plural(taskChecks, 'check')} in eval.md</Text>}
-        {n.kind === 'spec' && n.reviewers.map(r => reviewerLine(r))}
+        {n.kind === 'spec' && n.reviewers.map(r => reviewerLine(r, 'spec'))}
         {(n.kind === 'plan' || n.kind === 'review') && n.round > 0 && (
           <Box flexDirection="column">
             <Text dimColor>{reviewerProgress(n)} replied</Text>
             {/* During round N's fix, a reviewer whose IMPORTANT finding is now awaiting re-review says so; once
                 round N+1 starts, the rows are its own. */}
-            {n.reviewers.map(r => reviewerLine(r, n.tree?.round === n.round ? n.rereviewBy[r.role] ?? 0 : 0))}
+            {n.reviewers.map(r => reviewerLine(r, `${ROUND_AT[n.kind]}${n.round}`, n.tree?.round === n.round ? n.rereviewBy[r.role] ?? 0 : 0))}
             {/* While round N+1 reviews, the tree shows round N, whose drops aren't this round's. */}
             {roundVoter(n)}
             {isPlanning ? null : stepsPart({ isPressable: t.files !== null, filesKey: n.kind === 'review' && filesRow ? filesKey : undefined })}
@@ -1188,7 +1207,7 @@ export function registerTaskPanes(on: On, maxRounds: number, fileIcons: unknown)
               const agent = crew.findLast(a => a.role === role)
               const label = role === 'builder' ? 'Builder' : 'Prover'
               if (!agent) return line(role, 'waiting', label, role === 'builder' ? 'implements plan.md' : 'runs checks, not final-only')
-              return line(role, agent.endedAt === null ? 'running' : 'done', label, `${agent.endedAt === null ? 'running' : 'took'} ${seconds(agent, clockNow)}`)
+              return agentLine(role, agent, label, `${agent.endedAt === null ? 'running' : 'took'} ${seconds(agent, clockNow)}`)
             })}
             {stepsPart({ isPressable: t.files !== null })}
           </Box>
@@ -1292,6 +1311,7 @@ export function registerTaskPanes(on: On, maxRounds: number, fileIcons: unknown)
                       : <Text color={isReported ? 'subtle' : 'inactive'}>{isReported ? '  ✓   ' : '  ○   '}</Text>}
                 <Text dimColor>{c.id.padEnd(4)}</Text>
                 <Box flexShrink={1}><Text dimColor={c.result === null} wrap="truncate-end">{c.label}</Text></Box>
+                {c.note ? <Text color={c.result === 'FAIL' ? 'warning' : undefined} dimColor={c.result !== 'FAIL'} wrap="truncate-end">{checkNote(c.note)}</Text> : null}
               </Box>
             )),
             stopNote ? <Text key="blocks" color="warning">{stopNote} in a row</Text> : null,

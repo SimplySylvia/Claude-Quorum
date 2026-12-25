@@ -115,6 +115,10 @@ BUILDING; the other three are due always.
   agent ended, the dashboard reads the file's first line under the session's folder, then the project's, then the
   task's worktree, masks it, keeps its first 200 cells and wraps it to the width. Until it finds the file, the row
   reads `no report`, and each refresh reads again, so a report saved after the agent ended shows at the next refresh.
+- **How it ended** comes from the agent's last turn: an answer is done, an error or a refusal is failed, and a turn that
+  was stopped is stopped. When the dashboard missed that turn, it asks Claude Code for the agent's status; an agent no
+  longer listed reads `end not seen`. In a review round, a reviewer that failed or was stopped with no reply says so
+  in place of `waiting`, until another one starts.
 - **The time** of a current call counts from the end of the step that asked for it. The call ends at the agent's next
   step, at the end of its turn, or when the dashboard marks it ended. An ended agent shows no `▸` line and no quiet.
 - **A Bash call's words** leave out each leading `cd <folder>` segment that ends in `&&` or `;`, so the row shows
@@ -161,6 +165,8 @@ BUILDING; the other three are due always.
 - **Checks:** a stale proof's summary is amber (red when a check failed), its PASS badges are muted, and the band
   reads `checks stale` in place of `checks 24/24`. A `MERGED` task's proof is never stale, because HEAD moves past
   it by design once the work is merged.
+- **A check's result** is the word the proof's row starts with, so `FAIL (environment)` still counts as a failed check.
+  What follows it is drawn after the check.
 - **Spend** also names the models the task chose. **Other tasks** reads such as `1 unfinished task · 1 in worktrees`.
 - **`/quorum:review`:** its card sits under a task's cards, or takes the band and pane when there's no task. A
   finished review's row in **Reviews** opens to its findings tree.
@@ -217,7 +223,8 @@ note's submit.
 
 Above the `Approve plan` question, one row each: the title (`Quorum · plan for <slug>`, ticket id, risk tier, plan
 round); the Approach (at most two rows); a `!` row per Checks file; a `?` row per open question with its recommended
-answer; Scope (steps, files, new files, the review's important findings and nits); the top Risk; and `✎` Notes, such
+answer; Scope (steps, files, new files, the review's important findings and nits, or `none yet` or
+`round 2 not voted yet` while nobody has ruled on them); the top Risk; and `✎` Notes, such
 as `2 pending: step 3, whole plan · details in the Plan tab`. Notes typed in the dialog aren't counted.
 
 On a small terminal it's cut to 12 rows of 40 columns, or 11 when the `◆ your move` line sits above it. The title, Checks and Decide rows always stay. When even the

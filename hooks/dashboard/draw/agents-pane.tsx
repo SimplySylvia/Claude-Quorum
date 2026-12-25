@@ -1,7 +1,7 @@
 // The Agents pane.
 
 import type { QuorumAgent } from '../../../types'
-import { modelWord, QUIET_MS, secs } from '../model/agents'
+import { agentState, modelWord, QUIET_MS, secs } from '../model/agents'
 import { wrapWhole } from '../model/map'
 import { AGENTS_PANE, tabKeysHint } from '../model/tabs'
 import { plural, tokenCount } from '../model/task'
@@ -13,7 +13,8 @@ import { agentHeads, seconds } from '../model/words'
 
 export function registerAgentsPane(on: On) {
   // The Agents tab: one row per recorded agent, newest last. A row's head is a plain Button that folds its log, drawn
-  // `▸` folded or `▾` unfolded as every fold row is; under it its model, time, tokens and call count, its current call
+  // `▸` folded or `▾` unfolded as every fold row is, led by its mark (agentState); under it how it ended when it didn't
+  // answer, its model, time, tokens and call count, its current call
   // with the 2 calls before it dim, the time that call has run or, after QUIET_MS with no step and no chunk, how long
   // it has been quiet, and once ended its report's first line. Unfolded, its last LOG_CALLS calls and its latest answer
   // follow. Lines wrap to the body by cells, so nothing in them is cut; only a dim trail call is cut, in the middle,
@@ -63,10 +64,12 @@ export function registerAgentsPane(on: On) {
       const isQuiet = isRunning && now - lastSign >= QUIET_MS
       const lastTool = a.calls.at(-1)?.tool
       const first = a.callCount - a.calls.length + 1
-      const facts = [modelWord(a.model), seconds(a, now), `${tokenCount(a.tokensIn + a.tokensOut)} tok`, calls].filter(Boolean)
+      const state = agentState(a)
+      const isBadEnd = !isRunning && state.word !== 'done'
+      const facts = [isBadEnd ? state.word : '', modelWord(a.model), seconds(a, now), `${tokenCount(a.tokensIn + a.tokensOut)} tok`, calls].filter(Boolean)
       return [
-        <Button key={key} plain hover={{ color: 'claude' }} label={`${head}, ${calls}, ${isRunning ? 'running' : 'done'}, ${isOpen ? 'unfolded' : 'folded'}`} onPress={() => void updateSections($, f => ({ ...f, [key]: !isOpen }))}>
-          <Text color={isRunning ? 'claude' : 'success'}>{isRunning ? '●' : '✓'}</Text>
+        <Button key={key} plain hover={{ color: 'claude' }} label={`${head}, ${calls}, ${state.word}, ${isOpen ? 'unfolded' : 'folded'}`} onPress={() => void updateSections($, f => ({ ...f, [key]: !isOpen }))}>
+          <Text color={state.color} dimColor={state.color === undefined}>{state.glyph}</Text>
           <Text dimColor>{isOpen ? ' ▾' : ' ▸'}</Text>
           <Text>{` ${cutEnd(head, W - 4)}`}</Text>
         </Button>,

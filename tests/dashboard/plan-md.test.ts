@@ -1073,6 +1073,9 @@ test('the plan page model gives the header counts summaries line counts and veri
 
   // The header: the same counts as fileCounts, findingCounts, criteriaCounts and checksRows.
   expect(md.findingCounts(v)).toEqual({ important: 2, nits: 1 })
+  // A round with no survivors.md yet has nothing to count, so its count of none isn't a clean review.
+  expect([md.reviewGap({ rounds: [] }, 0), md.reviewGap({ rounds: [{ n: 1, ids: [] }] }, 1), md.reviewGap({ rounds: [{ n: 1, ids: [] }] }, 2)])
+    .toEqual(['none yet', '', 'not voted yet'])
   expect(md.pageHeader(v, 1)).toEqual({
     eyebrow: 'Implementation plan · report-csv · round 1 of 2',
     risk: 'HIGH',

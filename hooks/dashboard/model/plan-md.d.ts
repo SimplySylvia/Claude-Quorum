@@ -85,6 +85,7 @@ export function flowGraph(flow: ParsedPlan['flow']): FlowGraph
 export function cutAt(text: string, max: number): string
 export function stepSummary(step: Pick<ParsedStep, 'why'>): string
 export function findingCounts(v: PlanView): { important: number; nits: number }
+export function reviewGap(v: Pick<PlanView, 'rounds'>, current: number): '' | 'none yet' | 'not voted yet'
 export function checksRows(v: PlanView): ChecksRow[]
 export function pageHeader(v: PlanView, current: number): PageHeader
 export function testRows(v: PlanView): PageTest[]

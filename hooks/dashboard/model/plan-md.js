@@ -1146,6 +1146,14 @@ export function findingCounts(v) {
   return { important: v.findings.filter(f => f.tag === 'IMPORTANT').length, nits: v.findings.filter(f => f.tag === 'NIT').length }
 }
 
+// Why the current round (`current`, state.md's plan_rounds) has no findings to count: `none yet` before the first
+// round, `not voted yet` until the round's survivors.md exists, so a count of none is never read as a clean review;
+// '' once it's voted.
+export function reviewGap(v, current) {
+  if (current < 1) return 'none yet'
+  return v.rounds.some(r => r.n === current) ? '' : 'not voted yet'
+}
+
 // One row per Checks changes bullet: its first backticked span as written (plain() would drop a `__` in it), else the
 // bullet as plain text without control characters, and the first step whose Files hold that path (null for none).
 export function checksRows(v) {

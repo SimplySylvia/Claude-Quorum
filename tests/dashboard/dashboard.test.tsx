@@ -4,7 +4,7 @@ import type { ElementQuery, Engine, FoundElement, Plugin } from 'claude-code/tes
 
 import {
   countFindings, countRequirements, evalRows, isReportedPass, isStaleProof, packedRef, joinChecks, nextStep, parseBlind, parseFrontmatter, parsePr,
-  parseProof, parseSpec, prDetail, prFromUrl, prNext,
+  checkNote, parseProof, parseSpec, prDetail, prFromUrl, prNext,
   requirementState, roleOf,
   roundReviewers, withRunning, slugFromHead, spendOf, stageFor, stageOf, stages, tokenCount,
   keptFindings, countPlanSteps, normalizePath, modelMismatches, choiceLabel, openByDefault, problemsOf, splitTicket, ago, isReviewId, latestRun, liveReview, shortRange,
@@ -23,6 +23,7 @@ import {
 import { fitRun, gateNow, nextStop, parseRunMarker, runCardRows, runForms, runView, stopRow, stoppedAt, stoppedText, stripControls } from '../../hooks/dashboard/model/run'
 import type { RunView } from '../../hooks/dashboard/model/run'
 import * as pv from '../../hooks/dashboard/model/plan-view'
+import { agentCounts, endOfStatus } from '../../hooks/dashboard/model/agents'
 import * as badge from '../../hooks/dashboard/model/badge'
 import type { ChangedFile, FileList, FindingsView, MapStates, MapTaskRun, MapTicket, MapView, PlanTab, QuorumAgent, RailMarks, ShowFilter, SkillRecord, TreeFinding } from '../../types'
 import { DEMO_DONE } from './fixtures/demo-done'
@@ -283,6 +284,32 @@ describe('task helpers', () => {
     const checks = joinChecks(evalRows(EVAL), proof)
     expect(checks.map(c => `${c.id}:${c.result}`)).toEqual(['fast:PASS', '1:PASS', '2:FAIL', '3:PASS', '2b:PASS'])
     expect(joinChecks(evalRows(EVAL), null).every(c => c.result === null)).toBe(true)
+  })
+
+  test('a proof result with words after it keeps its result, and the words as a note', () => {
+    const proof = parseProof([
+      'Proof: x at 1a2b3c4', 'Result: 1 FAIL', '',
+      '| # | Check | Result | Evidence |', '|---|---|---|---|',
+      '| fast | quorum-checks | PASS | "All checks passed." |',
+      '| 1 | a | FAIL (environment) | "Argument list too long" |',
+      '| 2 | b | PASS (reused) | from the build proof |',
+      '| 3 | c | PASS (greps); bats command not run | x |',
+      '| 4 | d | **SKIPPED** | final only |',
+      '| 5 | e | PASSABLE | x |', '',
+      '## Requirements', '| Req | Verdict | Evidence |', '|---|---|---|', '| 1 | PARTIAL | FAIL in row 1 |', '',
+    ].join('\n'), 'proof-final.md')
+    // The requirements' table gives no rows, whatever its evidence starts with.
+    expect(proof.rows.map(r => [r.id, r.result, r.note])).toEqual([
+      ['fast', 'PASS', undefined], ['1', 'FAIL', 'environment'], ['2', 'PASS', 'reused'],
+      ['3', 'PASS', '(greps); bats command not run'], ['4', 'SKIPPED', undefined],
+    ])
+    expect(joinChecks([{ id: '1', label: 'a' }, { id: '5', label: 'e' }], proof).slice(0, 3)).toEqual([
+      { id: 'fast', label: 'verify-completion.sh', result: 'PASS' },
+      { id: '1', label: 'a', result: 'FAIL', note: 'environment' },
+      { id: '5', label: 'e', result: null },
+    ])
+    expect(checkNote('environment')).toBe('couldn\'t run here (environment)')
+    expect(checkNote('reused')).toBe('reused')
   })
 
   test('reads what the task is from rd.md, and each requirement\'s checks', () => {
@@ -1422,7 +1449,7 @@ test('token counts read in a few characters', () => {
 })
 
 // A QuorumAgent's live fields before its first step: no lens, report path, outcome, calls, answer or reads.
-const NO_LIVE = { lens: '', reportPath: '', outcome: null, calls: [], callCount: 0, callSince: null, stepAt: 0, answer: '', reads: [], readsAll: false }
+const NO_LIVE = { end: 'answered' as const, lens: '', reportPath: '', outcome: null, calls: [], callCount: 0, callSince: null, stepAt: 0, answer: '', reads: [], readsAll: false }
 
 test('spend totals the agents\' tokens and counts them by model, most used first', () => {
   const agent = (id: string, model: string, tokensIn: number, tokensCached: number, tokensOut: number) =>
@@ -1666,6 +1693,83 @@ test('a recorded agent\'s current call runs from its step\'s end until its next 
   seen.live = []
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   expect(since('a2')).toBeNull()
+})
+
+// A failed or stopped agent read `✓` in green, as one that answered.
+test('an agent\'s row says how it ended, and only one that answered gets the tick', async ($, on) => {
+  const writes = stateWrites(on, 'agents')
+  const seen = world(on, repo('IN_REVIEW'))
+  on('agent.spawn', (_, e) => ({ model: 'claude-opus-5-5', agentId: e.tool_use_id }))
+  on('turn.complete', (_, e) => ({ text: 'answer' in e ? e.answer : '' }))
+  const engine = stepEngine(on, $)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  const ends = [['ok', 'answer'], ['err', 'error'], ['no', 'refusal'], ['cut', 'aborted']] as const
+  for (const [id, reason] of ends) {
+    await spawnPrompted($, id, 'quorum:researcher', `Lens: ${id}.`)
+    await endTurn($, reason, id)
+  }
+  const end = (id: string) => lastAgents(writes).find(a => a.id === id)!.end
+  expect(ends.map(([id]) => end(id))).toEqual(['answered', 'failed', 'failed', 'stopped'])
+  const head = async (id: string) => (await agentRow($, id)).find(r => r.type === 'Button')?.text.trim().split(' ')[0]
+  const facts = async (id: string) => (await agentRow($, id)).find(r => r.type === 'Text' && r.text.includes('tok'))?.text.replace(/\s+/g, ' ').trim()
+  expect([await head('ok'), await head('err'), await head('no'), await head('cut')]).toEqual(['✓', '✗', '✗', '!'])
+  expect(await facts('ok')).toMatch(/^opus · /)
+  expect(await facts('err')).toMatch(/^failed · /)
+  expect(await facts('cut')).toMatch(/^stopped · /)
+
+  // One that goes on after its turn ended is running again.
+  await engine.step('err', { answer: 'again' })
+  expect(end('err')).toBeNull()
+  expect(await head('err')).toBe('●')
+  // An end the dashboard missed is read from the engine's own list.
+  seen.live = ['err']
+  seen.listedAs.err = { status: 'failed' }
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  expect(end('err')).toBe('failed')
+  // One the engine no longer lists, with its end never seen, isn't called done.
+  await engine.step('err', { answer: 'again' })
+  seen.live = []
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  expect(end('err')).toBe('unseen')
+  expect(await head('err')).toBe('•')
+})
+
+// A reviewer that failed with no reply read `○ waiting`, as one yet to start.
+test('a round\'s reviewer that failed says so until its next one starts', async ($, on) => {
+  const files: Record<string, string> = repo('IN_REVIEW')
+  world(on, files)
+  on('agent.spawn', (_, e) => ({ model: 'claude-opus-5-5', agentId: e.tool_use_id }))
+  on('turn.complete', (_, e) => ({ text: 'answer' in e ? e.answer : '' }))
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  const prompt = (round: number) => `Persona: Logic & Edge-Case Hunter. Task: export-csv.\nReport file: .tasks/export-csv/review/round-${round}/logic.md`
+  const row = async () => {
+    const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    const found = (await pane.findAll({ type: 'Text', text: /Logic & edge cases/ })).map(x => x.text.replace(/\s+/g, ' '))
+    await pane.unmount()
+    return found[0]
+  }
+  // Round 1's failed one says nothing of round 2.
+  await spawnPrompted($, 'l1', 'quorum:code-reviewer', prompt(1))
+  await endTurn($, 'error', 'l1')
+  expect(await row()).toBe('○ Logic & edge cases waiting')
+  await spawnPrompted($, 'l2', 'quorum:code-reviewer', prompt(2))
+  await endTurn($, 'error', 'l2')
+  expect(await row()).toMatch(/^✗ Logic & edge cases failed · /)
+  await spawnPrompted($, 'l3', 'quorum:code-reviewer', prompt(2))
+  expect(await row()).toMatch(/^● Logic & edge cases running /)
+  await endTurn($, 'aborted', 'l3')
+  expect(await row()).toMatch(/^! Logic & edge cases stopped · /)
+})
+
+test('the Agents line counts a failed agent apart from the done ones', () => {
+  const ended = (end: QuorumAgent['end']) => ({ end, endedAt: 1 })
+  expect(agentCounts([ended('answered')])).toBe('0 running · 1 done')
+  expect(agentCounts([{ end: null, endedAt: null }, ended('answered'), ended('failed'), ended('stopped'), ended('unseen')]))
+    .toBe('1 running · 1 done · 1 failed · 1 stopped · 1 end not seen')
+})
+
+test('an end the engine\'s own list gives is read from its status', () => {
+  expect(['completed', 'failed', 'killed', undefined].map(endOfStatus)).toEqual(['answered', 'failed', 'stopped', 'unseen'])
 })
 
 test('reviewer reads are recorded for coverage', async ($, on) => {
@@ -2983,11 +3087,11 @@ test('a reload marks agents the engine no longer runs as finished', async ($, on
 
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await pane.find({ type: 'Text', text: /^1 running · 1 done$/ })).toBeDefined()
+  expect(await pane.find({ type: 'Text', text: /^1 running · 0 done · 1 end not seen$/ })).toBeDefined()
   await pane.unmount()
-  // The Agents pane draws the two builders, oldest first: `gone` ended, `alive` still running.
+  // The Agents pane draws the two builders, oldest first: `gone` ended, how is unknown, `alive` still running.
   const heads = (await agentsDrawn($)).filter(r => r.type === 'Button' && (r.key ?? '').startsWith('agent:')).map(r => r.text.slice(0, 2))
-  expect(heads).toEqual(['✓ ', '● '])
+  expect(heads).toEqual(['• ', '● '])
 })
 
 describe('findings tree helpers', () => {
@@ -14707,6 +14811,17 @@ test('the approval frame shows the title, approach, checks, decide, scope, risk 
   f = await frameAt($, 'desktop')
   expect(f.rows[0]).toBe('Quorum · plan for export-csv · MEDIUM · round 2')
   expect(f.rows[6]).toBe('  Scope    3 steps · 3 files · review: 1 important, 0 nits')
+
+  // Round 2 with no survivors.md yet, and then no round at all: neither reads as a clean review.
+  delete files['.tasks/export-csv/plan-review/round-2/survivors.md']
+  await rereadTask($)
+  f = await frameAt($, 'desktop')
+  expect(f.rows[6]).toBe('  Scope    3 steps · 3 files · review: round 2 not voted yet')
+  files['.tasks/export-csv/state.md'] = files['.tasks/export-csv/state.md']!.replace('plan_rounds: 2', 'plan_rounds: 0')
+  await rereadTask($)
+  f = await frameAt($, 'desktop')
+  expect(f.rows[6]).toBe('  Scope    3 steps · 3 files · review: none yet')
+  files['.tasks/export-csv/state.md'] = files['.tasks/export-csv/state.md']!.replace('plan_rounds: 0', 'plan_rounds: 2')
 
   // A NIT survivor and notes on step 2 and the whole plan: Scope counts the nit, Notes names both notes in order.
   files['.tasks/export-csv/plan-review/round-2/survivors.md'] = SURVIVORS_2.replace('0 NIT', '1 NIT') + NIT_SURVIVOR

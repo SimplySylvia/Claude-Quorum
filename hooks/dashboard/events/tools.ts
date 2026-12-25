@@ -82,6 +82,7 @@ export function registerTools(on: On, maxRounds: number) {
         model: spawned.model,
         startedAt,
         endedAt: null,
+        end: null,
         tokensIn: 0,
         tokensCached: 0,
         tokensOut: 0,
