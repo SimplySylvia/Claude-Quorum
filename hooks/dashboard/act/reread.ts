@@ -1,7 +1,8 @@
 // The one more read after a turn or an agent ends in a run, which decides whether the run now waits on the person.
 
 import type { EngineInterface, Timer } from 'claude-code'
-import { gateNow, waitingText } from '../model/run'
+import { isApproveWait } from '../model/badge'
+import { waitingText } from '../model/notices'
 import { isStuck } from '../model/task'
 import { getAgents, getRun, getTask } from '../state/atoms'
 import { memory } from '../state/memory'
@@ -63,7 +64,7 @@ export async function setReread($: EngineInterface, turn: number, maxRounds: num
           if (wasDue && isDue() && isInRun && !isWorking) {
             memory.runTurn = { ...memory.runTurn, isIdle: true }
             const mine = runTaskOf(t)
-            if (!memory.isQuiet && !(mine && isStuck(mine.status))) announce($, waitingText(mine?.slug ?? '', t ? gateNow(t.status) : ''))
+            if (!memory.isQuiet && !(mine && isStuck(mine.status))) announce($, waitingText(mine?.slug ?? '', t?.status ?? '', t !== null && isApproveWait(t.status, t.marks)))
           }
           redraw($)
         } catch {

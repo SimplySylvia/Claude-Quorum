@@ -4,6 +4,7 @@
 // No `$` here, so tests can call it directly.
 
 import type { RailMarks, RunStage, Stage } from '../../../types'
+import { MARK, YOUR_MOVE } from './marks'
 import { RUN_STAGES } from './run'
 import type { RunView } from './run'
 import { SLICE_AT, currentStage, hasEarlyBlind, isBuilt, stepInFlight } from './task'
@@ -37,7 +38,9 @@ export type Badge = {
   command: { source: NextSource; text: string } | null
 }
 
-const COLOR: Record<Badge['tone'], Badge['color']> = { running: 'claude', move: 'warning', ready: 'warning', stuck: 'error', merged: 'success' }
+const COLOR: Record<Badge['tone'], Badge['color']> = {
+  running: MARK.working.color, move: MARK.yours.color, ready: MARK.yours.color, stuck: MARK.stopped.color, merged: MARK.done.color,
+}
 
 const make = (tone: Badge['tone'], long: string, short: string, command: Badge['command'] = null): Badge =>
   ({ long, short, tone, color: COLOR[tone], command })
@@ -141,9 +144,9 @@ export function badgeFor(f: BadgeFacts): Badge {
   }
   if (status === 'ESCALATED') return make('stuck', `escalated · ${stage}`, 'escalated')
   if (f.rail.isFailing) return make('stuck', f.rail.label, 'failing')
-  if (status === 'DRAFT-AWAITING-VISUAL-SIGNOFF') return make('move', 'sign off the mockup', 'sign off', dashboard('/quorum:plan'))
+  if (status === 'DRAFT-AWAITING-VISUAL-SIGNOFF') return make('move', YOUR_MOVE.mockup, 'sign off', dashboard('/quorum:plan'))
   // Before the paused record: a plan waiting on approval isn't `Plan · paused`.
-  if (isApproveWait(status, m)) return make('move', 'approve the plan', 'approve')
+  if (isApproveWait(status, m)) return make('move', YOUR_MOVE.plan, 'approve')
   if (f.record === 'paused') return make('move', `${stage} · paused`, 'paused')
   if (current.state === 'next') {
     const ready = readyWord(f, stage)

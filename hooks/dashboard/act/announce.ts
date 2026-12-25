@@ -1,7 +1,9 @@
 // Telling the person that a run waits on them: a notification, else a toast.
 
 import type { EngineInterface } from 'claude-code'
-import { gateNow, stripControls, waitingText } from '../model/run'
+import { isApproveWait } from '../model/badge'
+import { waitingText } from '../model/notices'
+import { stripControls } from '../model/run'
 import type { RunTurn } from '../model/run'
 import { getRun, getTask } from '../state/atoms'
 import { memory } from '../state/memory'
@@ -31,7 +33,7 @@ export function announce($: EngineInterface, text: string): void {
 }
 
 // A question dialog of the main session, in a run and after its quiet start: announce that the run waits on the
-// person, with the gate of the task on show (a run's task that is off show has none). Nothing is announced before
+// person, with the move at the gate of the task on show (a run's task that is off show has none). Nothing is announced before
 // the first read under this session id: after a `/clear`, which fires no `session.start`, the `run` atom may still
 // hold another session's marker. Never awaited by its caller, and never throws.
 export async function announceWaiting($: EngineInterface): Promise<void> {
@@ -43,7 +45,7 @@ export async function announceWaiting($: EngineInterface): Promise<void> {
     // A refresh may have entered the run while those were read.
     if (memory.isQuiet) return
     const mine = runTaskOf(t)
-    announce($, waitingText(mine?.slug ?? '', t ? gateNow(t.status) : ''))
+    announce($, waitingText(mine?.slug ?? '', t?.status ?? '', t !== null && isApproveWait(t.status, t.marks)))
   } catch {
     // The dashboard only watches: the band says the run waits for as long as the dialog is open.
   }

@@ -20,7 +20,7 @@ import {
   MAX_TICKET_DEPTH, isClosed, isFrontier, isHandoffOf, isMapSlug, isSessionId, joinGists, mapPhase, mapStepper, mapWaits, mergedCount, nextStates, nowTicket, openBlockers,
   parseMapMd, parseTaskStates, parseTasksMd, parseTicket, readyTasks, statesOf, taskDots, taskState, ticketOrder, ticketRow, ticketStatus, ticketSummary, wrapWhole,
 } from '../../hooks/dashboard/model/map'
-import { fitRun, gateNow, nextStop, parseRunMarker, runCardRows, runForms, runView, stopRow, stoppedAt, stoppedText, stripControls } from '../../hooks/dashboard/model/run'
+import { fitRun, gateNow, nextStop, parseRunMarker, runCardRows, runForms, runView, stopRow, stoppedAt, stripControls } from '../../hooks/dashboard/model/run'
 import type { RunView } from '../../hooks/dashboard/model/run'
 import * as pv from '../../hooks/dashboard/model/plan-view'
 import { agentCounts, endOfStatus } from '../../hooks/dashboard/model/agents'
@@ -1065,7 +1065,7 @@ test('a status change toasts once, and only for statuses worth it', async ($, on
 
   files['.tasks/export-csv/state.md'] = state('CONVERGED')
   await $.tool.call({ tool: 'Bash', command: 'quorum-state set status CONVERGED' })
-  expect(seen.toasts).toEqual(['export-csv: review converged'])
+  expect(seen.toasts).toEqual(['export-csv: review done'])
 
   // An unrelated command doesn't re-read.
   files['.tasks/export-csv/state.md'] = state('HALTED')
@@ -11293,8 +11293,8 @@ test("the band never overflows during a run: the run's words are cut at the end"
 
 // ---- A run's announcements: the channel, a halt or an escalation, the run's end, and the quiet toasts
 
-const HALTED_TEXT = 'export-csv: run stopped · HALTED · see the post-mortem'
-const ESCALATED_TEXT = 'export-csv: run stopped · ESCALATED · find why the checks fail, then /quorum:run'
+const HALTED_TEXT = 'export-csv stopped: read the post-mortem'
+const ESCALATED_TEXT = 'export-csv stopped: the checks failed'
 const START = { cwd: '/repo', surface: 'terminal', isInteractive: true } as const
 const ON_MAIN = 'ref: refs/heads/main\n'
 const ON_TASK = 'ref: refs/heads/feat/export-csv\n'
@@ -11347,8 +11347,9 @@ test("an announcement is a notification, or a toast when it wasn't sent", async 
   expect(seen.toastMs).toEqual([15000])
 })
 
-const WAITING_PLAN = 'export-csv: waiting for you · plan approval'
-const WAITING_NO_GATE = 'export-csv: the run is waiting for you'
+// At PLANNING with no plan.md: a question, but no plan to approve yet.
+const WAITING_PLAN = 'export-csv: waiting for you'
+const WAITING_NO_GATE = 'export-csv: waiting for you'
 // A Quorum agent as a stage of a run starts one: in the background, so the main session's turn ends while it works.
 const RESEARCHER_BG = { prompt: 'Research the task', description: 'researcher', subagentType: 'quorum:researcher', parentModel: 'claude-opus-5-5', provider: { plugin: 'quorum', tier: 'user' }, background: true, fork: false } as const
 // What one question dialog announces: read while the dialog is still open, and unchanged once it is answered.
@@ -11444,8 +11445,12 @@ test('a question dialog in a run is announced once, with its gate', async ($, on
   }
   // The gate of the task on show, or the words with no gate; each before the dialog is answered.
   expect(await dialog($, seen, clock, held)).toEqual([WAITING_PLAN])
+  files['.tasks/export-csv/plan.md'] = STEPS_PLAN
+  await to('PLANNING')
+  expect(await dialog($, seen, clock, held)).toEqual(['export-csv: approve the plan'])
+  delete files['.tasks/export-csv/plan.md']
   await to('DRAFT-AWAITING-VISUAL-SIGNOFF')
-  expect(await dialog($, seen, clock, held)).toEqual(['export-csv: waiting for you · mockup sign-off'])
+  expect(await dialog($, seen, clock, held)).toEqual(['export-csv: sign off the mockup'])
   await to('BUILDING')
   expect(await dialog($, seen, clock, held)).toEqual([WAITING_NO_GATE])
   expect(seen.toasts).toEqual([])
@@ -11543,7 +11548,7 @@ test('a turn that ends on a question is announced when the run starts to wait', 
   delete files[RUN_MARKER]
   await clock.advance(REREAD_MS)
   await clock.settle()
-  expect(seen.notified).toEqual(['export-csv: run ended · PLANNING'])
+  expect(seen.notified).toEqual(['export-csv: run ended · planning'])
 
   // A Quorum agent still running at the re-read: the run is going, and nothing is announced.
   files[RUN_MARKER] = RUN_SINCE
@@ -11637,7 +11642,7 @@ test('the opening questions of a run are not announced', async ($, on) => {
   expect(await asked()).toEqual([])
   files['.git/HEAD'] = 'ref: refs/heads/feat/quote-cells\n'
   await readAgain($)
-  expect(await asked()).toEqual(['quote-cells: waiting for you · plan approval'])
+  expect(await asked()).toEqual(['quote-cells: waiting for you'])
   files['.git/HEAD'] = ON_TASK
   delete files['.tasks/quote-cells/state.md']
   // A change that the read entering the run finds was made before the run: it doesn't end the quiet start.
@@ -11860,13 +11865,13 @@ test('the marker going after a halt or an escalation is silent', async ($, on) =
   await to('ESCALATED')
   await to('IN_REVIEW')
   await leave()
-  expect(seen.notified).toEqual([ESCALATED_TEXT, 'export-csv: run ended · IN_REVIEW'])
+  expect(seen.notified).toEqual([ESCALATED_TEXT, 'export-csv: run ended · in review'])
   expect(seen.toasts).toEqual([])
 })
 
 test('a turn that dies in a run is announced, an interrupt is not', async ($, on) => {
-  const ERROR = 'export-csv: run stopped · API error · /quorum:run continues it'
-  const REFUSED = 'export-csv: run stopped · refused · /quorum:run continues it'
+  const ERROR = 'export-csv stopped: API error · /quorum:run continues it'
+  const REFUSED = 'export-csv stopped: Claude refused the last turn · /quorum:run continues it'
   const files = inRun('BUILDING')
   const { seen, clock } = runWorld(on, files)
   await $.session.start(START)
@@ -11916,8 +11921,8 @@ test('a turn that dies in a run is announced, an interrupt is not', async ($, on
   // No task on show and none shown before: no prefix.
   await $.session.start(START)
   await startTurn($)
-  expect(await ends('error')).toEqual(['run stopped · API error · /quorum:run continues it'])
-  expect(await ends('refusal')).toEqual(['run stopped · refused · /quorum:run continues it'])
+  expect(await ends('error')).toEqual(['the run stopped: API error · /quorum:run continues it'])
+  expect(await ends('refusal')).toEqual(['the run stopped: Claude refused the last turn · /quorum:run continues it'])
 
   // A task that is HALTED or ESCALATED: its own message was the announcement, and the dead turn adds none.
   files['.git/HEAD'] = ON_TASK
@@ -11946,7 +11951,7 @@ test('a turn that dies in a run is announced, an interrupt is not', async ($, on
 })
 
 test("the run's end is announced with the task's status", async ($, on) => {
-  const ENDED = 'export-csv: run ended · AWAITING-HUMAN'
+  const ENDED = 'export-csv: run ended · ready for your review'
   const files = inRun('AWAITING-HUMAN')
   const { seen, clock } = runWorld(on, files)
   await $.session.start(START)
@@ -12062,7 +12067,7 @@ test("the run's end is announced with the task's status", async ($, on) => {
   seen.session = 'sess-b'
   files[STATE_MD] = calm('HALTED')
   await again()
-  expect(seen.toasts).toEqual(['export-csv: HALTED; see the post-mortem'])
+  expect(seen.toasts).toEqual(['export-csv stopped: read the post-mortem'])
   expect(seen.toastMs).toEqual([undefined])
   expect(seen.notified).toEqual([])
 
@@ -12091,11 +12096,11 @@ test("the run's end is announced with the task's status", async ($, on) => {
   const stops: [text: string, hasPr: boolean, where: string][] = [
     [NO_BASE, false, 'plan approved'],
     [calm('BUILDING').replace('base_sha: abc123', 'base_sha: null'), false, 'plan approved'],
-    [calm('BUILDING'), false, 'BUILDING'],
-    [calm('PLANNING').replace('base_sha: abc123\n', ''), false, 'PLANNING'],
+    [calm('BUILDING'), false, 'building'],
+    [calm('PLANNING').replace('base_sha: abc123\n', ''), false, 'planning'],
     [fast(NO_BASE), false, 'spec written'],
     [fast(calm('BUILDING').replace('base_sha: abc123', 'base_sha: null')), false, 'spec written'],
-    [fast(calm('BUILDING')), false, 'BUILDING'],
+    [fast(calm('BUILDING')), false, 'building'],
     [NO_BASE.replace('risk: MEDIUM\n', 'risk: MEDIUM\nfast: false\n'), false, 'plan approved'],
     [fast(NO_BASE), true, 'PR drafted'],
     [NO_BASE, true, 'PR drafted'],
@@ -12144,7 +12149,7 @@ test("the run's end is announced with the task's status", async ($, on) => {
   await again()
   forget(seen)
   await leave()
-  expect(seen.notified).toEqual(['export-csv: run ended · BUILDING'])
+  expect(seen.notified).toEqual(['export-csv: run ended · building'])
   // A task read on show only during the quiet start, and found off show at the read that finds the marker gone:
   // where it stopped as that one read found it.
   files[STATE_MD] = NO_BASE
@@ -12192,16 +12197,16 @@ test('one moment gets one message', async ($, on) => {
   delete files[RUN_MARKER]
   await endTurn($, 'error')
   await clock.settle()
-  expect(seen.notified).toEqual(['export-csv: run ended · BUILDING'])
+  expect(seen.notified).toEqual(['export-csv: run ended · building'])
   await reread()
-  expect(seen.notified).toEqual(['export-csv: run ended · BUILDING'])
+  expect(seen.notified).toEqual(['export-csv: run ended · building'])
 
   // The same for a refusal.
   await back('BUILDING')
   delete files[RUN_MARKER]
   await endTurn($, 'refusal')
   await reread()
-  expect(seen.notified).toEqual(['export-csv: run ended · BUILDING'])
+  expect(seen.notified).toEqual(['export-csv: run ended · building'])
 
   // A turn that ends on a question as its run ends: no waiting message at the re-read, whether the turn's end or
   // the re-read finds the marker gone.
@@ -12209,14 +12214,14 @@ test('one moment gets one message', async ($, on) => {
   delete files[RUN_MARKER]
   await endTurn($)
   await reread()
-  expect(seen.notified).toEqual(['export-csv: run ended · PLANNING'])
+  expect(seen.notified).toEqual(['export-csv: run ended · planning'])
   await back('PLANNING')
   await endTurn($)
   await clock.settle()
   expect(seen.notified).toEqual([])
   delete files[RUN_MARKER]
   await reread()
-  expect(seen.notified).toEqual(['export-csv: run ended · PLANNING'])
+  expect(seen.notified).toEqual(['export-csv: run ended · planning'])
 
   // One refresh that finds both the status changed to HALTED and the marker gone: the halt only.
   await back('IN_REVIEW')
@@ -12255,22 +12260,22 @@ test('in a run the quiet toasts say what the run does next', async ($, on) => {
   }
   // Each row of the table: the full toast with no `until` and with one past the status, the status alone with
   // the row's `until`, and the full toast under the other rows' `until`.
-  for (const until of ['', 'pr', 'blind']) expect({ until, toasts: await toasts('CONVERGED', until) }).toEqual({ until, toasts: ['export-csv: CONVERGED · blind test next'] })
-  expect(await toasts('CONVERGED', 'review')).toEqual(['export-csv: CONVERGED'])
-  for (const until of ['', 'pr', 'blind']) expect({ until, toasts: await toasts('READY', until) }).toEqual({ until, toasts: ['export-csv: READY · drafting the PR'] })
-  expect(await toasts('READY', 'review')).toEqual(['export-csv: READY'])
-  for (const until of ['', 'pr', 'review']) expect({ until, toasts: await toasts('AWAITING-HUMAN', until) }).toEqual({ until, toasts: ['export-csv: AWAITING-HUMAN · drafting the PR'] })
-  expect(await toasts('AWAITING-HUMAN', 'blind')).toEqual(['export-csv: AWAITING-HUMAN'])
+  for (const until of ['', 'pr', 'blind']) expect({ until, toasts: await toasts('CONVERGED', until) }).toEqual({ until, toasts: ['export-csv: review done · blind test next'] })
+  expect(await toasts('CONVERGED', 'review')).toEqual(['export-csv: review done'])
+  for (const until of ['', 'pr', 'blind']) expect({ until, toasts: await toasts('READY', until) }).toEqual({ until, toasts: ['export-csv: checks done · drafting the PR'] })
+  expect(await toasts('READY', 'review')).toEqual(['export-csv: ready to draft the PR'])
+  for (const until of ['', 'pr', 'review']) expect({ until, toasts: await toasts('AWAITING-HUMAN', until) }).toEqual({ until, toasts: ['export-csv: checks done · drafting the PR'] })
+  expect(await toasts('AWAITING-HUMAN', 'blind')).toEqual(['export-csv: ready for your review'])
   // A LOW task has no blind test: its review goes on to the proof whatever `until` says, and stops at READY.
-  for (const until of ['', 'review']) expect({ until, toasts: await toasts('CONVERGED', until, { risk: 'LOW' }) }).toEqual({ until, toasts: ['export-csv: CONVERGED · final proof next'] })
-  expect(await toasts('READY', 'review', { risk: 'LOW', from: 'CONVERGED' })).toEqual(['export-csv: READY'])
+  for (const until of ['', 'review']) expect({ until, toasts: await toasts('CONVERGED', until, { risk: 'LOW' }) }).toEqual({ until, toasts: ['export-csv: review done · final proof next'] })
+  expect(await toasts('READY', 'review', { risk: 'LOW', from: 'CONVERGED' })).toEqual(['export-csv: ready to draft the PR'])
   // Every one a toast of the default length, and none a notification.
   expect(seen.toastMs.length).toBeGreaterThan(0)
   expect(seen.toastMs.filter(ms => ms !== undefined)).toEqual([])
   expect(seen.notified).toEqual([])
 })
 
-test('outside a run the toasts read as before and nothing is announced', async ($, on) => {
+test('outside a run each status has its toast and nothing is announced', async ($, on) => {
   const held = heldQuestions(on)
   const files: Record<string, string> = repo('IN_REVIEW')
   const { seen, clock } = runWorld(on, files)
@@ -12286,12 +12291,12 @@ test('outside a run the toasts read as before and nothing is announced', async (
     await to(status)
   }
   expect(seen.toasts).toEqual([
-    'export-csv: review converged',
-    'export-csv: HALTED; see the post-mortem',
-    'export-csv: ESCALATED: the Stop-hook checks failed',
-    'export-csv: READY for /quorum:pr-draft',
-    'export-csv: waiting for your review',
-    'export-csv: merged; done',
+    'export-csv: review done',
+    'export-csv stopped: read the post-mortem',
+    'export-csv stopped: the checks failed',
+    'export-csv: ready to draft the PR',
+    'export-csv: ready for your review',
+    'export-csv: merged',
   ])
   expect(seen.toastMs).toEqual([undefined, undefined, undefined, undefined, undefined, undefined])
   // A question, a turn that dies with its re-read, and a status change: no notification.
@@ -12327,10 +12332,10 @@ test('escalated_cause: the escalation toast names the cause', async ($, on) => {
     await to(escalated(counts))
   }
   expect(seen.toasts).toEqual([
-    'export-csv: ESCALATED: the Stop-hook checks timed out 3 times in a row',
-    'export-csv: ESCALATED: the system ended the Stop-hook checks 2 times in a row',
-    'export-csv: ESCALATED: the Stop-hook checks failed 3 times in a row',
-    'export-csv: ESCALATED: the Stop-hook checks failed',
+    'export-csv stopped: the checks timed out 3 times in a row · raise verify_timeout_s',
+    'export-csv stopped: the system ended the checks 2 times in a row · raise verify_timeout_s',
+    'export-csv stopped: the checks failed 3 times in a row',
+    'export-csv stopped: the checks failed',
   ])
   expect(seen.notified).toEqual([])
 })
@@ -12342,7 +12347,6 @@ test('escalated_cause: the Run card row and the next step name the cause', () =>
   expect(stopRow('ESCALATED', 'timeout')).toBe('ESCALATED · checks timed out: raise verify_timeout_s, then /quorum:run')
   expect(stopRow('ESCALATED', 'killed')).toBe('ESCALATED · the system ended the checks: raise verify_timeout_s, then /quorum:run')
   expect(stopRow('HALTED', 'timeout')).toBe('HALTED · see the post-mortem')
-  expect(stoppedText('export-csv', 'ESCALATED', 'killed')).toBe('export-csv: run stopped · ESCALATED · the system ended the checks: raise verify_timeout_s, then /quorum:run')
   // The Run card's last row carries the cause, and only an escalation keeps it.
   const marker = { since: '', until: '', isYes: false } as const
   const turn = { asking: 0, ended: null, isIdle: false }
@@ -13083,7 +13087,7 @@ test('a run whose agents are still working is going, not waiting', async ($, on)
   listed = seen.listed
   await endAgent('m1')
   await later(20 * REREAD_MS)
-  expect(seen.notified).toEqual(['export-csv: run ended · PLANNING'])
+  expect(seen.notified).toEqual(['export-csv: run ended · planning'])
   expect(seen.listed).toBe(listed)
 
   // The task ESCALATED when the last agent ends: the escalation's message alone.

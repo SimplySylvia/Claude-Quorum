@@ -8,7 +8,9 @@ takes `$`, so every function can be tested by calling it.
 | `task.ts` | Parsing a task's files, its stages, and the stage rail |
 | `tree.ts` | The file tree: its rows, findings, marks and layout |
 | `map.ts` | A map's parsing, phase and tickets |
-| `run.ts` | A `/quorum:run`: its marker, next stop, state, the band's words, and its announcements and toasts |
+| `run.ts` | A `/quorum:run`: its marker, next stop, state, and the band's words |
+| `marks.ts` | The four marks (working, your move, stopped, done), their colours, and the words for your move |
+| `notices.ts` | The words of every toast and notification |
 | `cleared.ts` | The cleared record's parser and the divider's parts |
 | `mask.ts` | The secret mask everything stored or drawn from a tool call, command or agent passes through |
 | `skill.ts` | The command skills, and reading a typed command |
