@@ -15,7 +15,7 @@
 // while the task is PLANNING, it writes .tasks/<slug>/plan-notes.md and nothing else. The Files pane draws the task on
 // show's file tree, from the same render as the Quorum pane, and the Agents pane each recorded Quorum agent's calls.
 // Closing the Quorum tab closes the others; a tab the person closed by hand stays closed until /quorum-dashboard or
-// the band's Dashboard button reopens it.
+// the rail's Open Quorum reopens it.
 // It also draws a stage's /clear offer as a card, in the band or as a placed row, whose buttons only fill the prompt,
 // and a stopped run's resume card in the band, whose one button fills the prompt with the resume command.
 //

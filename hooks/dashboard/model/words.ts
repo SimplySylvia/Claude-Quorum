@@ -1,6 +1,6 @@
 // The short lines the band and the panes share: progress, rounds, findings, the PR, what is next.
 
-import type { Check, Findings, Now, PullRequest, QuorumAgent, Review, Round, Snapshot, Stage } from '../../../types'
+import type { Findings, Now, PullRequest, QuorumAgent, Review, Round, Snapshot, Stage } from '../../../types'
 import { headsOf, secs, whereOf } from './agents'
 import {
   currentStage, isPrStage, prDetail, prFromUrl, prNext, railOf, ROLE_LABEL, unmetNow, unmetWords, withRunning,
@@ -68,11 +68,6 @@ export function reviewProgress(r: Review): string {
   const done = r.reviewers.filter(x => x.findings !== null).length
   if (r.run > 0 && done === r.reviewers.length && r.voter.findings === null) return 'voter voting'
   return `reviewers ${done}/${r.reviewers.length}`
-}
-
-// A stale proof's counts may no longer hold, so they aren't shown.
-export function checkProgress(checks: Check[], hasProof: boolean, isStale: boolean): string {
-  return !hasProof ? '' : isStale ? 'checks stale' : `checks ${checks.filter(c => c.result === 'PASS').length}/${checks.length}`
 }
 
 export function nowTitle(now: Now, maxRounds: number): string {

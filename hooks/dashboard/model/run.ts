@@ -1,12 +1,11 @@
 // A /quorum:run's pure model: read the session's marker as bin/quorum-run enter writes it (the start time, then
 // `until STAGE` and `yes` for the run's own flags), say where the run stops next from the task's status and risk
 // and those flags, and name the gate open now from the status alone; then the run's state (going, waiting on the
-// person, or stopped), its words for the band by width, and what gives way on a band's row that doesn't fit them.
+// person, or stopped), and the Run card's rows.
 // The words of its notifications and toasts are in notices.ts.
 // No `$` here, so tests can call it directly.
 
 import type { EscalatedCause, RunMarker, RunStage } from '../../../types'
-import { cellWidth, cutEnd } from './tree'
 
 export { stripControls } from './plan-md.js'
 
@@ -101,25 +100,6 @@ export function runView(marker: RunMarker, status: string, risk: string, turn: R
   return { state: turn.asking > 0 || turn.isIdle ? 'waiting' : 'going', reason: null, ...rest }
 }
 
-// The run's words for a band of `columns`, longest first, with their look; null when there are none to draw (a
-// going run with no next stop). The first form is the width's own: the long one from 110 columns, the middle one
-// from 90, else the short one. A problem comes first, so beside one the words start a size down: the middle form
-// from 110 columns, the short one under. A stopped run reads the same at every width.
-export function runForms(view: RunView, columns: number, hasProblem: boolean): { forms: string[]; color: 'claude' | 'warning' | 'error'; isBold: boolean } | null {
-  if (view.state === 'stopped') return { forms: ['run stopped'], color: view.reason === 'aborted' ? 'warning' : 'error', isBold: false }
-  const size = columns >= 110 ? 0 : columns >= 90 ? 1 : 2
-  const first = hasProblem ? Math.min(2, size + 1) : size
-  if (view.state === 'waiting') {
-    const all = view.gate
-      ? [`autopilot · waiting for you: ${view.gate}`, `waiting: ${view.gate}`, `◆ ${view.gate}`]
-      : ['autopilot · waiting for you', 'waiting for you', '◆ waiting']
-    return { forms: all.slice(first), color: 'warning', isBold: true }
-  }
-  if (!view.stop) return null
-  const stop = columns >= 110 ? view.stop.long : view.stop.short
-  return { forms: [`autopilot · next stop: ${stop}`, `auto · next: ${stop}`, `▸▸ ${stop}`].slice(first), color: 'claude', isBold: false }
-}
-
 // Why a run stopped, in the Run card's words. HALTED and ESCALATED have rows of their own: /quorum:run doesn't
 // continue a halted task, and stops again on an escalated one until its checks pass.
 const WHY = { error: 'API error', refusal: 'refused', aborted: 'interrupted' }
@@ -167,89 +147,3 @@ export function runCardRows(marker: RunMarker, view: RunView): string[] {
 // The columns the terminal draws around a Button's label: `[ Dashboard ]`, a bracket and a space on each side, as
 // seen in a Claude Code 2.1.330 session.
 export const BUTTON_FRAME = 4
-
-// The band's row during a run, each top-level item's text as it would be drawn ('' for one not drawn): the status
-// badge, the slug and risk, the stage dots with the stage's name, the progress, file count and review texts, the
-// problem, and the buttons' labels; and `trail`, the last tool call's words beside the badge, when there are any.
-export type RunRow = { badge: string; id: string; rail: string; extras: string[]; problem: string; buttons: string[]; trail?: string }
-
-// Fit the row and the run's words (`forms`, longest first; [] for none) to `columns`: what is drawn of the words and
-// of the problem, and whether the slug, the stage dots and the extras stay. A text counts as its cells, a button as
-// its label plus BUTTON_FRAME, with 1 between buttons and 2 between items (the buttons are one item). Each step is
-// taken only while the row is still too wide. Going or waiting, the words outrank the slug and the dots: the first
-// form that fits whole, tried beside the whole row, then without the slug, then without the dots too. When none
-// fits even so, the last form is cut at the end, down to its first word and the cut's mark, and a cut form outranks
-// the slug and the dots too: it is tried beside the whole row, then without the slug, then without the dots. When
-// not even that can be drawn there are no words, and the slug and the dots are back, to go only while the row is
-// too wide without any words; then the problem is cut, and last the extras go.
-// Stopped: the words stay whole, the problem is cut first, then the slug goes, the dots, and the extras. The badge
-// and the buttons always stay. A row with a trail gets it back last, fitted to what the rest leaves it, so it never
-// makes anything else go: cut at the end, or '' when not even its first word and the cut's mark fit.
-export function fitRun(columns: number, row: RunRow, forms: string[], isStopped: boolean): { words: string; problem: string; hasId: boolean; hasRail: boolean; hasExtras: boolean; trail?: string } {
-  const buttons = row.buttons.reduce((n, label) => n + cellWidth(label) + BUTTON_FRAME, 0) + Math.max(0, row.buttons.length - 1)
-  const fit: ReturnType<typeof fitRun> = { words: '', problem: row.problem, hasId: true, hasRail: true, hasExtras: true }
-  // The columns left for `words` and `problem` beside every other item on show, each item 2 from the one before.
-  const room = (words: string, problem: string) => {
-    const texts = [row.badge, fit.hasId ? row.id : '', fit.hasRail ? row.rail : '', ...(fit.hasExtras ? row.extras : []), problem, words].filter(Boolean)
-    const items = texts.length + (row.buttons.length > 0 ? 1 : 0)
-    return columns - texts.reduce((n, text) => n + cellWidth(text), 0) - buttons - 2 * Math.max(0, items - 1)
-  }
-  const isWide = () => room(fit.words, fit.problem) < 0
-  // The problem, cut to what the rest of the row leaves it.
-  const cutProblem = () => {
-    if (!isWide() || fit.problem === '') return
-    const left = room(fit.words, '') - 2
-    fit.problem = left < 2 ? '' : cutEnd(fit.problem, left)
-  }
-  if (isStopped) {
-    fit.words = forms[0] ?? ''
-    cutProblem()
-  } else if (forms.length > 0) {
-    const whole = () => forms.find(form => room(form, fit.problem) >= 0) ?? ''
-    fit.words = whole()
-    if (!fit.words && row.id) {
-      fit.hasId = false
-      fit.words = whole()
-    }
-    if (!fit.words && row.rail) {
-      fit.hasRail = false
-      fit.words = whole()
-    }
-    if (!fit.words) {
-      // No form fits whole: the last one cut to what the row leaves it, '' when that is less than its first word
-      // and the cut's mark. The slug and then the dots give way for it, as they do for a whole form.
-      const last = forms[forms.length - 1] ?? ''
-      const cut = () => {
-        const left = room('', fit.problem) - 2
-        return left >= cellWidth(last.split(' ')[0] ?? '') + 1 ? cutEnd(last, left) : ''
-      }
-      fit.hasId = true
-      fit.hasRail = true
-      fit.words = cut()
-      if (!fit.words && row.id) {
-        fit.hasId = false
-        fit.words = cut()
-      }
-      if (!fit.words && row.rail) {
-        fit.hasRail = false
-        fit.words = cut()
-      }
-      // No words can be drawn without them either, so they stay unless the row is too wide (below).
-      if (!fit.words) {
-        fit.hasId = true
-        fit.hasRail = true
-      }
-    }
-  }
-  if (isWide()) fit.hasId = false
-  if (isWide()) fit.hasRail = false
-  if (!isStopped) cutProblem()
-  if (isWide()) fit.hasExtras = false
-  if (row.trail !== undefined) {
-    // The trail is one more item, 2 from the one before it.
-    const left = room(fit.words, fit.problem) - 2
-    const trail = row.trail
-    fit.trail = trail && (cellWidth(trail) <= left || left >= cellWidth(trail.split(' ')[0] ?? '') + 1) ? cutEnd(trail, left) : ''
-  }
-  return fit
-}

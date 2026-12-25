@@ -18,15 +18,16 @@ test('the four marks are the same on the rail, the badge and the status colours'
   for (const s of STATUSES) expect(whoseMove(s)).toBe(MARK[markOf(s)].color)
 })
 
-test('the message at a gate asks for the move the badge names', () => {
+test('the message at a gate asks for the move the rail asks for', () => {
   const marks: RailMarks = {
     hasPlan: true, planSteps: 3, planRounds: 1, round: 0, built: [], buildProof: 'none', hasSimplify: false, hasBlindMarker: false, isEarlyBlind: false,
     hasBaseSha: false, hasPendingReview: false, isPrDone: false, isFinalFailing: false,
   }
-  for (const status of ['PLANNING', 'DRAFT-AWAITING-VISUAL-SIGNOFF']) {
+  for (const [status, asks, onRail] of [['PLANNING', 'approve the plan', 'approve it'], ['DRAFT-AWAITING-VISUAL-SIGNOFF', 'sign off the mockup', 'sign off the mockup']] as const) {
     const rail = railOf({ status, risk: 'MEDIUM', stage: status === 'PLANNING' ? 1 : 0, isFast: false, maxRounds: 3, prDetail: '', isAgentRunning: false, marks })
     const badge = badgeFor({ slug: 'x', status, risk: 'MEDIUM', isFast: false, blindRuns: 0, marks, rail, agentType: null, record: null })
-    expect(waitingText('x', status, isApproveWait(status, marks))).toBe(`x: ${badge.long}`)
+    expect(waitingText('x', status, isApproveWait(status, marks))).toBe(`x: ${asks}`)
+    expect(badge.what).toBe(onRail)
   }
   // A question asked while the plan is still being written isn't the approval.
   expect(waitingText('x', 'PLANNING', isApproveWait('PLANNING', { ...marks, planSteps: 0 }))).toBe('x: waiting for you')

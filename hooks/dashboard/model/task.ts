@@ -225,7 +225,7 @@ export function isBuilt(m: RailMarks, isFast: boolean): boolean {
 }
 
 // The step a sliced build is on: the first of 1…planSteps that built_steps doesn't hold, or null once it holds them
-// all. The rail's label and the band's badge both name the step from this one rule, so they can't disagree about
+// all. The stepper's label and the rail's words both name the step from this one rule, so they can't disagree about
 // which step the builder is on; buildingStep is the same rule over the plan's own step numbers.
 export function stepInFlight(planSteps: number, built: number[]): number | null {
   for (let n = 1; n <= planSteps; n++) if (!built.includes(n)) return n
@@ -279,7 +279,7 @@ export function railOf(f: RailFacts): { stages: Stage[]; label: string; isFailin
     if (status === 'SPECCING') return ['active', 'Spec', false]
     if (isPlanning) return [!m.hasPlan && m.planRounds === 0 && !isRunning ? 'next' : 'active', 'Plan', false]
     if (isBuilding && !m.hasBaseSha && !isRunning) return ['next', 'Build', false]
-    // The step it is on, not the number already built: the band's badge names the same step beside this label.
+    // The step it is on, not the number already built: the rail names the same step.
     if (isBuilding && !isBuildDone) {
       // With every step built but no passing proof yet, it stays on the last one rather than losing the count.
       const step = isSliced ? stepInFlight(m.planSteps, m.built) ?? m.planSteps : null

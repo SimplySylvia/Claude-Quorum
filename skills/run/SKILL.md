@@ -503,7 +503,7 @@ its step 4.1 creates the task (the why-first question, and the tier and choices 
 too. Where AskUserQuestion is offered, a gate's question prints no card: the run goes on in the same turn.
 
 An escalated run is the exception: when the task is `ESCALATED`, stop without `quorum-run leave`. Its marker stays,
-so the dashboard keeps reading `run stopped` for someone who comes back later. Run
+so the dashboard keeps showing it as stopped for someone who comes back later. Run
 `quorum-run escalated ${CLAUDE_SESSION_ID}` in its place: it adds the line `escalated` to the marker, and
 `hooks/run-guard.sh` ignores a marker with that line, so the user can edit and commit by hand to fix the checks,
 whichever task is active. `quorum-run enter` writes the marker afresh, so the next `/quorum:run` in this session is

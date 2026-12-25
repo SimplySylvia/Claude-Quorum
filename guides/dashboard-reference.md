@@ -5,63 +5,62 @@
 The dashboard's states, marks and edge cases, in the order of [the dashboard guide](dashboard.md). Read that first
 for what each part is.
 
-## The band and the Task card
+## The rail and the Task card
 
-- **The badge never shows the raw status; the Task card does.**
-- **▶ Next** fills only the commands in the table below, plus `/quorum:spec-and-eval --redesign <slug>` when
-  halted and `/quorum:run [--until <stage>]` for a stopped run; any other command gives no Next.
+- **The rail never shows the raw status; the Task card does.**
+- **The button** fills only the commands in the table below, plus `/quorum:run [--until <stage>]` for a stopped run. Any
+  other command gives no button, and the rail opens or hides the panels instead.
 
-| Situation | Badge | Under 110 columns | ▶ Next |
+| Situation | The rail | Button | Fills |
 |---|---|---|---|
-| A researcher or source verifier runs | `researching` | `research` | none |
-| The spec is written, or the spec reviewer runs | `speccing`, `spec review` | `spec`, `spec rev` | none |
-| The planner runs | `planning` | `plan` | none |
-| The plan's reviewers or voter run | `plan review · round N` | `plan rN` | none |
-| A builder builds step N of a plan of M steps | `building N/M` | `build N/M` | none |
-| A plan not built a step at a time is built | `building` | `build` | none |
-| simplify-diff runs | `simplifying` | `simplify` | none |
-| The code's reviewers run, or the voter | `reviewing · round N`, `voting · round N` | `review rN`, `vote rN` | none |
-| A builder fixes findings | `fixing · round N` | `fix rN` | none |
-| The prover runs | `proving`, or `final proof` from `CONVERGED` on | `proof` | none |
-| A blind test runs | `blind test N`, or `early blind test` in `BUILDING` | `blind N`, `early blind` | none |
-| The friction triager runs | `triaging` | `triage` | none |
-| The PR is drafted | `drafting PR` | `PR` | none |
-| The plan waits on approval | `approve the plan` | `approve` | none |
-| The mockups wait on you | `sign off the mockup` | `sign off` | `/quorum:plan` |
-| The PR waits on your review | `review the PR` | `your review` | none |
-| A stage stopped before it finished | `<stage> · paused` | `paused` | none |
-| Plan is next | `ready to plan` | `ready` | `/quorum:plan` |
-| Build is next | `ready to build` | `ready` | `/quorum:build` |
-| Every step is built | `ready to simplify` | `ready` | `/quorum:simplify-diff` |
-| Review is next | `ready for review` | `ready` | `/quorum:review-loop` |
-| A blind test is next | `ready for blind test` | `ready` | `/quorum:blind-test` |
-| The PR is next | `ready to draft PR` | `ready` | `/quorum:pr-draft` |
-| `HALTED` | `halted · <stage> round N` (the round on Plan and Review only) | `halted` | `/quorum:spec-and-eval --redesign <slug>` |
-| `ESCALATED` | `escalated · <stage>` | `escalated` | none |
-| A failing proof | `<stage> · checks failing` | `failing` | none |
-| `MERGED`, or a PR GitHub reports merged | `merged` | `merged` | `/quorum:retro` |
-| No status in `state.md` | `no status` | `no status` | none |
+| A researcher or source verifier runs | `● Spec researching` | | |
+| The spec is written, or its reviewer runs | `● Spec writing the spec`, `checking the spec` | | |
+| The plan is written, or its reviewers or voter run | `● Plan writing the plan`, `round N of 2` | | |
+| A builder builds step N of a plan of M steps | `● Build step N of M` | | |
+| A plan not built a step at a time is built | `● Build writing the code` | | |
+| simplify-diff runs | `● Build simplifying it` | | |
+| The code's reviewers, its voter, or a builder fixing | `● Review round N of 3`, then `, voting` or `, fixing` | | |
+| The prover runs | `proving it`, on its stage | | |
+| A blind test runs | `● Try it run N`, or `● Review an early try` in `BUILDING` | | |
+| The friction triager runs | `● Try it sorting what it found` | | |
+| The PR is drafted | `● Hand off writing the PR` | | |
+| The plan waits on approval | `◆ Plan approve it` | **Read the plan** | nothing: it shows the Plan tab |
+| The mockups wait on you | `◆ Plan sign off the mockup` | **Continue** | `/quorum:plan` |
+| The PR waits on your review | `◆ Hand off review the PR` | | |
+| A `/clear` offer is on screen | `◆ Review start fresh?` | | the card has the choices |
+| A stage stopped before it finished | `◆ <stage> paused` | | |
+| Plan is next | `◆ Plan ready to start` | **Start the plan** | `/quorum:plan` |
+| Build is next | `◆ Build ready to start` | **Start the build** | `/quorum:build` |
+| Every step is built | `◆ Build ready to simplify` | **Simplify it** | `/quorum:simplify-diff` |
+| Review is next | `◆ Review ready to start` | **Start review** | `/quorum:review-loop` |
+| A blind test is next | `◆ Try it ready to start` | **Try it** | `/quorum:blind-test` |
+| The PR is next | `◆ Hand off ready to draft` | **Draft the PR** | `/quorum:pr-draft` |
+| The code changed after its last proof, from `CONVERGED` on | `◆ Try it checks out of date` | as the stage's | as the stage's |
+| `HALTED` | `✗ <stage> stopped` | **Redesign it** | `/quorum:spec-and-eval --redesign <slug>` |
+| `ESCALATED` | `✗ <stage> checks failed 3 times`, `checks timed out 2 times`, or `checks were cut off` | | |
+| A failing proof | `✗ <stage> checks failing` | | |
+| `MERGED`, or a PR GitHub reports merged | `✓ Hand off PR #42 merged` | **Look back** | `/quorum:retro` |
 
-- **Colours:** running in the Claude color, your move and ready in amber, stuck in red, merged in green.
-- **Which word:** the running Quorum agent's role picks it. While a Quorum command runs with no agent, the badge is
-  the stage's word, such as `building`.
-- **A `/quorum:review` beside the task:** its agents neither change the task's badge nor hide its Next.
-- **A new session** on a task in mid-stage reads `<stage> · paused`.
-- **▶ Next hides** while a Quorum agent runs, while a Quorum command runs, and while Claude is working.
+- **No button in the table** means **Hide panel** while Quorum is up, and **Open Quorum** while it isn't.
+- **Colours:** working in the Claude color, your move in amber, stopped in red, done in green. The mark says the same.
+- **Which words:** the running Quorum agent's role picks them. While a Quorum command runs with no agent, they are the
+  stage's, such as `writing the code`.
+- **The fact** is the first of these that applies: what's wrong, in red; the run's next stop; the round's reviewers;
+  the plan's steps and files; the checks that pass and the files changed. An unmet requirement comes first in what's wrong.
+- **A narrow rail** cuts the fact, then drops it, then uses the button's short label, then drops the dots, and last cuts
+  what is happening. A docked panel narrows the rail.
+- **A `/quorum:review`** beside a task shows on the panel, and neither changes the task's rail nor hides its button. With
+  no task on show the rail is the review's: `● Review reviewers 1/3`.
+- **A new session** on a task in mid-stage reads `◆ <stage> paused`.
+- **The button never fills a command** while a Quorum agent or command runs, or while Claude is working.
 - **A Quorum question** while a Quorum command runs draws `◆ your move · <ask>` above the dialog: `approve the plan`,
   `sign off the mockup`, or `answer below`. It holds no button, and the dialog keeps the keyboard.
-- **The file count** needs the band's own width to be 110 columns, not the terminal's. A docked pane narrows the
-  band; undock or close it, or widen the terminal, to see the count.
-- **What's wrong:** a narrow band shows only the first problem, so an unmet requirement comes first.
-- **Outside a run,** a band too wide for its row gives way in a stopped run's order: the tool words go first, then the
-  problem is cut, then the slug goes, then the dots with their label, then the extras. The badge and the buttons
-  stay.
-- **An unmet requirement** shows on the band, the stepper and the Now title only from a proof that isn't stale, since
+- **An unmet requirement** shows on the rail, the stepper and the Now title only from a proof that isn't stale, since
   a stale proof's failures may already be fixed. The Requirements section shows it either way. With more than one:
   `converged with 2 requirements unmet` and ` · 2 unmet`.
 - **The stepper:** with `--fast` the Plan stage shows as skipped. A plan built a step at a time shows the step the
   build is on, the first that `built_steps` doesn't hold, such as `Build 3/5` with steps 1 and 2 built. It is the
-  step the badge names beside it. After Change the spec, the task shows stopped at Plan.
+  step the rail names. After Change the spec, the task shows stopped at Plan.
 - **In a worktree,** the dashboard shows the task of the worktree you're in, and Other tasks lists the repo's other
   unfinished tasks.
 - **A file the plan marks `(delete)`** counts as changed, with its lines removed, from the start if it's a text file:
@@ -79,9 +78,9 @@ BUILDING; the other three are due always.
 | A `/quorum:*` command, after you closed Quorum by hand | None | The keyboard stays in the prompt |
 | `/quorum-dashboard` with Quorum up and a due tab missing | The missing tabs open, and their hand closes are forgotten | The first tab it opened, with the keyboard |
 | `/quorum-dashboard` with Quorum not up | Every due tab opens, and every hand close is forgotten | Quorum, with the keyboard |
-| The **Dashboard** button with a due tab missing | As `/quorum-dashboard` | The last tab it opened (Files when it opens the set). The keyboard stays on the button |
+| **Open Quorum** on the rail | Every due tab opens, and every hand close is forgotten | Files, the last tab it opened. The keyboard stays on the button |
 | `/quorum-dashboard` with every due tab up | All close; Plan stays while the plan question is open. It answers `Quorum dashboard closed.` | The keyboard goes back to the prompt |
-| The **Dashboard** button with every due tab up | Unchanged | Unchanged |
+| **Hide panel** on the rail | All close, as when you close Quorum by hand; Plan stays while the plan question is open | The keyboard stays on the button |
 | The task leaves BUILDING, or another task comes on show | Plan closes by [its own rule](#the-plan-tab) | Unchanged |
 
 - **Its answer:** an open names what it opened, such as `Quorum dashboard opened for csv-export: Agents, Files.`
@@ -89,18 +88,17 @@ BUILDING; the other three are due always.
   Closing the Quorum tab by hand also closes Agents and Files, and Plan unless the plan question is open.
 - **The order holds:** a tab that opens while tabs to its right are up closes and reopens them behind it, so the row
   keeps the set's order. Those closes and reopens aren't hand closes.
-- **The Dashboard button with every tab up** asks Claude Code to show Quorum, but Claude Code keeps the shown tab
-  while the keyboard is on the button. Reach Quorum with ctrl+x tab: from Files, twice.
+- **To reach Quorum** after **Open Quorum**, press ctrl+x tab: from Files, twice.
 - **Held tabs:** Claude Code draws a tab that opens by itself only at 144 columns or more, or at 110 once you've
   opened that tab yourself and not closed it by hand since. A held tab shows nothing, not even its title in the tab
-  row: with every tab held, only the band shows. `/quorum-dashboard` and the **Dashboard** button open them as asked,
+  row: with every tab held, only the rail shows. `/quorum-dashboard` and **Open Quorum** open them as asked,
   so they draw at any width. A wider terminal draws them too.
 - **Shift+Tab** in a tab's body goes to the `✕`, then to the other tabs from right to left, leaving out the shown one,
   then back into the body. From Quorum it's `✕`, Files, Agents, Plan; from Files it's `✕`, Agents, Plan, Quorum.
   Enter shows the tab. Enter on the `✕` closes the shown tab.
-- **ctrl+x tab** from the band goes into the shown tab. Each next press shows and goes into the next tab to the
+- **ctrl+x tab** from the rail goes into the shown tab. Each next press shows and goes into the next tab to the
   right, from Files back to Quorum, until all four are visited; the next goes to the prompt. From the prompt it goes
-  to the band first.
+  to the rail first.
 - **ctrl+x x** closes the tab the keyboard is in: on Quorum, the set, as above; on another tab, only that one.
 - **The keys line:** each tab draws, dim and wrapped whole, `In this tab: Shift+Tab to the tab row, then Enter to show
   one · ctrl+x x to close this tab`. Agents and Files draw it first, and Plan last in its Header box (or its no-plan
@@ -155,22 +153,22 @@ BUILDING; the other three are due always.
 - **The early blind test** is the start of Review: the task is still `BUILDING`, and the stage reads
   `Review · early blind`. After it, the title reads `Code review, round 0 of 3` until round 1 starts.
 - **simplify-diff** belongs to Build: once every step is built, the stage reads `Build · simplify next`.
-- **A failing proof** reads `<stage> · checks failing`, marked `✗`, with no **▶ Next**.
+- **A failing proof** reads `<stage> · checks failing`, marked `✗`, with no command on the rail or the Now card.
 
 ## Folding sections and toasts
 
 - **Requirements** is green when all are met, and amber for a failing check, or a requirement still open or with no
   check. Its note sits beside
   the summary, or on its own line when that doesn't fit, and is left out when even `R3 unmet, and 1 more` won't fit.
-- **Checks:** a stale proof's summary is amber (red when a check failed), its PASS badges are muted, and the band
-  reads `checks stale` in place of `checks 24/24`. A `MERGED` task's proof is never stale, because HEAD moves past
+- **Checks:** a stale proof's summary is amber (red when a check failed), its PASS badges are muted, and from
+  `CONVERGED` on the rail reads `checks out of date`. A `MERGED` task's proof is never stale, because HEAD moves past
   it by design once the work is merged.
 - **A check's result** is the word the proof's row starts with, so `FAIL (environment)` still counts as a failed check.
   What follows it is drawn after the check.
 - **Spend** also names the models the task chose. **Other tasks** reads such as
   `1 stopped · 2 waiting for you · 2 more unfinished · 1 in worktrees`, or `2 unfinished tasks` when
   none needs you. Stopped is `HALTED` or `ESCALATED`; waiting for you is `DRAFT-AWAITING-VISUAL-SIGNOFF`, `READY` or `AWAITING-HUMAN`.
-- **`/quorum:review`:** its card sits under a task's cards, or takes the band and pane when there's no task. A
+- **`/quorum:review`:** its card sits under a task's cards, or takes the rail and pane when there's no task. A
   finished review's row in **Reviews** opens to its findings tree.
 
 | Status | Toast outside a run |
@@ -193,8 +191,8 @@ note's submit.
 - **Width:** Claude Code places a pane it wasn't asked for only at 144 columns or more, or at 110 once you've opened
   it yourself and not closed it by hand since. When it doesn't fit, nothing happens: no toast, no retry.
 - **With the set:** a session's start and each `/quorum:*` command open it with the other tabs while the task is
-  PLANNING or BUILDING. `/quorum-dashboard` and the **Dashboard** button open it when it's missing.
-- **Closed by you,** it stays closed through the set's opens until `/quorum-dashboard`, the **Dashboard** button or the
+  PLANNING or BUILDING. `/quorum-dashboard` and the rail's **Open Quorum** open it when it's missing.
+- **Closed by you,** it stays closed through the set's opens until `/quorum-dashboard`, the rail's **Open Quorum** or **Read the plan**, or the
   next plan question opens it. Closing the Quorum tab closes it too, except while the plan question is open. See
   [The tabs](#the-tabs).
 - **The `Plan` button** (beside the **Plan steps** title, the Plan card) adds the tab without showing it. The
@@ -239,36 +237,28 @@ cut summary doesn't fit, or on another surface the whole one doesn't, the questi
 - **An escalated run** stays on show until a new `/quorum:run` ends on anything but an escalation, the session ends
   (a clear keeps the marker, and the new session takes it over at its first prompt or its first Quorum command), or
   you run `quorum-run leave <session id>`. If you fix the cause by hand and the status leaves `ESCALATED` first,
-  the band reads the run as waiting on you until then. What the run guard allows meanwhile is in
+  the rail reads the run as waiting on you until then. What the run guard allows meanwhile is in
   [Guardrails](guardrails.md).
 - **A halted run** ends itself: once its turn is over, nothing of it shows.
 - **With no task on show,** nothing of the run is drawn, but its stops are still announced. The run's words and the
   Run card appear once a task is on show.
 
-### The band during a run
+### The rail during a run
 
-| Next stop | When |
-|---|---|
-| `mockup sign-off` | The task's mockups wait for your sign-off |
-| `plan approval` | Unless `--yes` skips it (never for a HIGH task) |
-| `end of spec`, `end of plan`, `end of build`, `end of review`, `end of blind test` | The stage `--until` names, unless the task is past it |
-| `PR drafted` | A LOW task's last stop |
-| `PR drafted, then your review` | Any other task's last stop; `your review` under 110 columns |
+| Next stop on the rail | On the Run card | When |
+|---|---|---|
+| `sign off the mockup` | `mockup sign-off` | The task's mockups wait for your sign-off |
+| `approve the plan` | `plan approval` | Unless `--yes` skips it (never for a HIGH task) |
+| `end of spec`, `end of plan`, `end of build`, `end of review`, `end of Try it` | the same, `end of blind test` for the last | The stage `--until` names, unless the task is past it |
+| `the PR is drafted` | `PR drafted` | A LOW task's last stop |
+| `your review` | `PR drafted, then your review` | Any other task's last stop |
 
-- At a status with no next stop, a going run draws no words. While waiting, the words name the gate open now.
-- No state is told by colour alone: each has its own words or mark.
-- **With a problem on the band,** the words drop a size: the 90-to-109 form at 110 columns or more, and the under-90
-  form below.
-- **Cut forms:** on a crowded band the shortest form is cut at the end (`▸▸ plan…`). The run's words never wrap to a
-  second row. The badge, **▶ Next** (when it shows; see
-  [the band and the Task card](#the-band-and-the-task-card)) and **Dashboard** always stay. For a stopped run, the
-  problem's words give way first, and `run stopped` is never cut.
-- **A stopped run's Next** adds `--until <stage>` and never `--yes`, so the continued run stops where the first would
-  have.
-- It shows only at a finished stage, where the badge reads ready. It reads `▶ /quorum:run --until review` at 110
-  columns or more, and `▶ Next` under.
-- Stopped at an unfinished stage, the badge reads `<stage> · paused` and there is no Next. There is none on
-  `ESCALATED` or while a failing proof reads `checks failing`.
+- At a status with no next stop, a going run shows no stop.
+- **With a problem,** the problem is the fact in place of the next stop. The mark still says whose move it is.
+- No state is told by colour alone: each has its own mark or words.
+- **A stopped run's button** adds `--until <stage>` and never `--yes`, so the continued run stops where the first would
+  have. It shows only when the stage it stopped at was ready to start the next thing, and never on `ESCALATED` or while a
+  proof fails.
 
 ### The Run card and the Now card
 
@@ -355,7 +345,7 @@ No card is drawn when the text has no status, or when its resume command isn't o
   `the run is waiting for you`, `run ended`.
 - **Notification or toast:** it goes through Claude Code's `preferredNotifChannel`; Quorum has no setting for it. When Claude Code can't send the notification, the text is
   a toast for 15 seconds instead, never both, except with `terminal_bell`, which only rings: there you get the bell and
-  the toast. A notification your system drops raises no toast; the band and Run card still show the stop.
+  the toast. A notification your system drops raises no toast; the rail and Run card still show the stop.
 - **Not announced:** the run's opening questions (until a Quorum agent starts, the task on show changes, or the next
   turn starts; not in a session that starts or resumes mid-run); an interrupt (Esc); a sub-agent's question or dead
   turn; a task already `HALTED` or `ESCALATED` when it comes on show; a session that starts, clears or resumes after
@@ -406,11 +396,12 @@ The status alone means the run stops there, and the run's-end message follows.
 
 ## The map session
 
-- `/quorum:map` records the session in `.tasks/.map-sessions/<session id>`. The map takes the band and pane even with
+- `/quorum:map` records the session in `.tasks/.map-sessions/<session id>`. The map takes the rail and pane even with
   a task on show, and gives them back once the session leaves the map. Another session's map, even a crashed one's,
   doesn't show. A `quorum-map` call refreshes the dashboard at once.
-- **The band** shows the badge, the slug, the phase dots with the current phase by name and count, and **Dashboard**.
-- **The badge** is amber while a claimed grilling or prototype ticket, or the task breakdown, waits on you.
+- **The rail** shows `Map`, the current phase with its count, a dot per phase, the map's name, and the button that opens
+  or hides the panels.
+- **Its mark** is `◆` while a claimed grilling or prototype ticket, or the task breakdown, waits on you.
 
 | Now card, by phase | Reads |
 |---|---|
