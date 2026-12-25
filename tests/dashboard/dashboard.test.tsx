@@ -1711,7 +1711,7 @@ test('an agent\'s row says how it ended, and only one that answered gets the tic
   const end = (id: string) => lastAgents(writes).find(a => a.id === id)!.end
   expect(ends.map(([id]) => end(id))).toEqual(['answered', 'failed', 'failed', 'stopped'])
   const head = async (id: string) => (await agentRow($, id)).find(r => r.type === 'Button')?.text.trim().split(' ')[0]
-  const facts = async (id: string) => (await agentRow($, id)).filter(r => r.type === 'Text').map(r => r.text.trim())[0]
+  const facts = async (id: string) => (await agentRow($, id)).find(r => r.type === 'Text' && (r.key ?? '').startsWith(`agent:${id}:facts`))?.text.replace(/\s+/g, ' ').trim()
   expect([await head('ok'), await head('err'), await head('no'), await head('cut')]).toEqual(['✓', '✗', '✗', '!'])
   expect(await facts('ok')).toMatch(/^opus · /)
   expect(await facts('err')).toMatch(/^failed · /)
@@ -3081,11 +3081,11 @@ test('a reload marks agents the engine no longer runs as finished', async ($, on
 
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await pane.find({ type: 'Text', text: /^1 running · 1 done$/ })).toBeDefined()
+  expect(await pane.find({ type: 'Text', text: /^1 running · 0 done · 1 end not seen$/ })).toBeDefined()
   await pane.unmount()
-  // The Agents pane draws the two builders, oldest first: `gone` ended, `alive` still running.
+  // The Agents pane draws the two builders, oldest first: `gone` ended, how is unknown, `alive` still running.
   const heads = (await agentsDrawn($)).filter(r => r.type === 'Button' && (r.key ?? '').startsWith('agent:')).map(r => r.text.slice(0, 2))
-  expect(heads).toEqual(['✓ ', '● '])
+  expect(heads).toEqual(['• ', '● '])
 })
 
 describe('findings tree helpers', () => {
