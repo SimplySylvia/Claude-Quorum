@@ -1711,7 +1711,7 @@ test('an agent\'s row says how it ended, and only one that answered gets the tic
   const end = (id: string) => lastAgents(writes).find(a => a.id === id)!.end
   expect(ends.map(([id]) => end(id))).toEqual(['answered', 'failed', 'failed', 'stopped'])
   const head = async (id: string) => (await agentRow($, id)).find(r => r.type === 'Button')?.text.trim().split(' ')[0]
-  const facts = async (id: string) => (await agentRow($, id)).find(r => r.type === 'Text' && (r.key ?? '').startsWith(`agent:${id}:facts`))?.text.replace(/\s+/g, ' ').trim()
+  const facts = async (id: string) => (await agentRow($, id)).find(r => r.type === 'Text' && r.text.includes('tok'))?.text.replace(/\s+/g, ' ').trim()
   expect([await head('ok'), await head('err'), await head('no'), await head('cut')]).toEqual(['✓', '✗', '✗', '!'])
   expect(await facts('ok')).toMatch(/^opus · /)
   expect(await facts('err')).toMatch(/^failed · /)
@@ -1721,7 +1721,13 @@ test('an agent\'s row says how it ended, and only one that answered gets the tic
   await engine.step('err', { answer: 'again' })
   expect(end('err')).toBeNull()
   expect(await head('err')).toBe('●')
+  // An end the dashboard missed is read from the engine's own list.
+  seen.live = ['err']
+  seen.listedAs.err = { status: 'failed' }
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  expect(end('err')).toBe('failed')
   // One the engine no longer lists, with its end never seen, isn't called done.
+  await engine.step('err', { answer: 'again' })
   seen.live = []
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   expect(end('err')).toBe('unseen')
