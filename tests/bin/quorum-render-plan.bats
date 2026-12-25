@@ -200,10 +200,10 @@ teardown() {
 # for cases that change one of them. Points RP at its script and sets P to its root.
 plugin_copy() {
   P="$BATS_TEST_TMPDIR/plugin"
-  mkdir -p "$P/skills/plan" "$P/hooks/dashboard"
+  mkdir -p "$P/skills/plan" "$P/hooks/dashboard/model"
   cp -R "$REPO_ROOT/bin" "$REPO_ROOT/libexec" "$P/"
   cp -R "$TEMPLATES" "$P/skills/plan/"
-  cp "$REPO_ROOT/hooks/dashboard/plan-md.js" "$P/hooks/dashboard/"
+  cp "$REPO_ROOT/hooks/dashboard/model/plan-md.js" "$P/hooks/dashboard/model/"
   RP="$P/bin/quorum-render-plan"
 }
 
@@ -807,7 +807,7 @@ SH
   plugin_copy
   # shellcheck disable=SC2086  # HL_FILES is a list of plain paths
   for f in skills/plan/templates/plan.html skills/plan/templates/vendor/purify.min.js \
-    skills/plan/templates/vendor/marked.umd.js $HL_FILES hooks/dashboard/plan-md.js skills/plan/templates/plan-page.js; do
+    skills/plan/templates/vendor/marked.umd.js $HL_FILES hooks/dashboard/model/plan-md.js skills/plan/templates/plan-page.js; do
     mv "$P/$f" "$P/$f.away"
     render
     mv "$P/$f.away" "$P/$f"
@@ -831,7 +831,7 @@ SH
 @test "an inlined file holding a script tag is refused" {
   plugin_copy
   # shellcheck disable=SC2086  # HL_FILES is a list of plain paths
-  for f in hooks/dashboard/plan-md.js skills/plan/templates/plan-page.js skills/plan/templates/vendor/purify.min.js \
+  for f in hooks/dashboard/model/plan-md.js skills/plan/templates/plan-page.js skills/plan/templates/vendor/purify.min.js \
     skills/plan/templates/vendor/marked.umd.js $HL_FILES; do
     cp "$P/$f" "$BATS_TEST_TMPDIR/orig"
     for s in '<script' '</SCRIPT >' '<!--<script>'; do
@@ -953,7 +953,7 @@ PY
   render
   [ "$status" -eq 0 ]
   hl_wrap "$VENDOR" "$BATS_TEST_TMPDIR/hl.js"
-  python3 - "$PAGE" "$VENDOR" "$REPO_ROOT/hooks/dashboard/plan-md.js" "$TEMPLATES/plan-page.js" "$BATS_TEST_TMPDIR/hl.js" <<'PY'
+  python3 - "$PAGE" "$VENDOR" "$REPO_ROOT/hooks/dashboard/model/plan-md.js" "$TEMPLATES/plan-page.js" "$BATS_TEST_TMPDIR/hl.js" <<'PY'
 import os, re, sys
 page = open(sys.argv[1], "rb").read()
 vendor = sys.argv[2]

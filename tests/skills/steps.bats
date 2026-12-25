@@ -1285,7 +1285,7 @@ pr_step() { awk -v a="$1" -v b="$2" 'index($0, b) == 1 { f = 0 } index($0, a) ==
   printf '%s\n' "$row" | awk -F'|' '{print $3}' | grep -qF '`spec-and-eval`' \
     || { echo "the SPECCING row doesn't follow spec-and-eval: $row"; return 1; }
   until_name=$(printf '%s\n' "$row" | awk -F'|' '{print $5}' | tr -d '` ')
-  mapped=$(sed -n "s/^  SPECCING: '\([a-z]*\)',\$/\1/p" "$REPO_ROOT/hooks/dashboard/run.ts")
+  mapped=$(sed -n "s/^  SPECCING: '\([a-z]*\)',\$/\1/p" "$REPO_ROOT/hooks/dashboard/model/run.ts")
   [ -n "$mapped" ] || { echo "run.ts has no SPECCING line in RUN_STAGE_OF"; return 1; }
   [ "$until_name" = "$mapped" ] || { echo "run's --until cell is '$until_name', run.ts maps SPECCING to '$mapped'"; return 1; }
 }

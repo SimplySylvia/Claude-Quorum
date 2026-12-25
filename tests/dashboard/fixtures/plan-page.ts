@@ -1,4 +1,4 @@
-// A plan.md for the plan page's model (hooks/dashboard/plan-md.js's pageHeader, testRows, plannedCommit and the rest),
+// A plan.md for the plan page's model (hooks/dashboard/model/plan-md.js's pageHeader, testRows, plannedCommit and the rest),
 // read with plan-tab.ts's TICKET_MD and RD_TICKET (AC1 → 2, 4b; AC2 left out; AC3 → 3). Step 1 names `app/a;b.py`
 // and a commit with backticks, `$(id)`, `'`, `"` and `\`; step 2 names `it's.md` and a commit with `!`. Steps 1 and 2
 // both list `tests/test_shared.py`; requirement 1 is built by steps 1 and 3, and its test file is only step 1's. Each

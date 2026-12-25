@@ -31,7 +31,7 @@
 # beside it and mv. The page is skills/plan/templates/plan.html with, in place of its marker lines: a hash-based
 # Content-Security-Policy, the vendored DOMPurify and marked, the vendored highlight.js wrapped into one classic
 # script that colours each Sketch, the inputs (the task's files) and the vendored Lucide icons (vendor/lucide/*.svg,
-# each as {name, text}) as one JSON block whose every < is written \u003c, and hooks/dashboard/plan-md.js and
+# each as {name, text}) as one JSON block whose every < is written \u003c, and hooks/dashboard/model/plan-md.js and
 # skills/plan/templates/plan-page.js in one module script; and after main, a noscript block of plan.md as text with
 # <>&'" escaped, which a viewer that runs no scripts shows in place of the drawn page. The inlined files go in unchanged, except the
 # highlighter's ES files, which are wrapped into one classic script after marked: the core's final
@@ -175,7 +175,7 @@ trap cleanup EXIT
 TEMPLATE="$TEMPLATES/plan.html"
 PURIFY="$TEMPLATES/vendor/purify.min.js"
 MARKED="$TEMPLATES/vendor/marked.umd.js"
-PLAN_MD="$PLUGIN/hooks/dashboard/plan-md.js"
+PLAN_MD="$PLUGIN/hooks/dashboard/model/plan-md.js"
 PAGE_JS="$TEMPLATES/plan-page.js"
 # The highlighter: its core, then its languages in the order they are registered.
 HL="$TEMPLATES/vendor/highlight"

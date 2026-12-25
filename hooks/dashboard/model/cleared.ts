@@ -1,7 +1,7 @@
 // The "session cleared" divider's pure model: the path of a session's cleared record (written by libexec/adopt.sh's
 // quorum_adopt_record), its parser, and the parts its line is drawn in. No `$` here, so tests can call it directly.
 
-import type { ClearedRecord } from '../../types'
+import type { ClearedRecord } from '../../../types'
 import { isSessionId } from './map'
 import { stripControls } from './run'
 import type { TreePart } from './tree'

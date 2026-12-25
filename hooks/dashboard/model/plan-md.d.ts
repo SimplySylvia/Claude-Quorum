@@ -5,7 +5,7 @@ import type {
   ChangedFile, ChecksRow, CriteriaRow, FileCounts, FileList, FlowGraph, HistoryRound, HistoryRow, KeptFinding, MatrixRows, MatrixTotal, PageHeader,
   PageTest, PanelKinds, ParsedPlan, ParsedStep, PlanCoverage, PathFolder, PlanFile, PlanFinding, PlanNote, PlanStep, PlanView, Requirement, RiskRow,
   StepMeet, TicketCriterion, TicketMd, VerifiedBy, WaveSummary,
-} from '../../types'
+} from '../../../types'
 
 // The readers' value types are declared in types/index.d.ts, since the plugin's type contract must be self-contained
 // and the Plan pane's atom holds a ParsedPlan; they are re-exported here under the names plan.md readers import.
@@ -13,7 +13,7 @@ export type {
   ChangeLine, ChangesRound, ChecksRow, ContractItem, CoverageRow, Decide, FileCounts, FlowEdge, FlowGraph, FlowGraphNode, FlowNode, HistoryRound,
   MatrixBand, MatrixCell, MatrixRow, MatrixRows, MatrixTotal, PageHeader, PageTest, PanelKinds, ParsedPlan, ParsedStep, PlanFile, PlanNote, Risk,
   StepMeet, TestRow, TicketCriterion, TicketMd, VerifiedBy, WaveSummary,
-} from '../../types'
+} from '../../../types'
 
 export function countPlanSteps(plan: string): number
 export function parsePlanSteps(plan: string): PlanStep[]

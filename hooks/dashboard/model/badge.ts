@@ -3,7 +3,7 @@
 // passes, per source. The band and the Now card both draw from it, so they show the same words and the same Next.
 // No `$` here, so tests can call it directly.
 
-import type { RailMarks, RunStage, Stage } from '../../types'
+import type { RailMarks, RunStage, Stage } from '../../../types'
 import { RUN_STAGES } from './run'
 import type { RunView } from './run'
 import { SLICE_AT, currentStage, hasEarlyBlind, isBuilt, stepInFlight } from './task'

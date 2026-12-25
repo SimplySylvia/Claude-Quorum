@@ -5,7 +5,7 @@
 // and the texts of the run's announcements (waiting on the person, stopped, ended) and of its quiet status toasts.
 // No `$` here, so tests can call it directly.
 
-import type { EscalatedCause, RunMarker, RunStage } from '../../types'
+import type { EscalatedCause, RunMarker, RunStage } from '../../../types'
 import { cellWidth, cutEnd } from './tree'
 
 export { stripControls } from './plan-md.js'

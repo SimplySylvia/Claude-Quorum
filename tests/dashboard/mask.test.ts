@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { GENERIC_SOURCE, KEY_SOURCES, MASKED, mask } from '../../hooks/dashboard/mask'
+import { GENERIC_SOURCE, KEY_SOURCES, MASKED, mask } from '../../hooks/dashboard/model/mask'
 import { SECRETS_PATTERN_LINES } from './fixtures/quorum-secrets'
 
 // A control character: C0, DEL or C1, the set stripControls deletes.

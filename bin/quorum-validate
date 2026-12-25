@@ -136,7 +136,7 @@ warn() { echo "WARN: $*"; }
 
 # The plan-format checks, in one pass over plan.md. Prints "ERROR: …" and "WARN: …" lines, "CITE <round> <id>" for
 # each finding ID a "## Changes in round <n>" line cites, and "DELETE <step> <path>" for each `path` (delete) on a
-# step's line. Comments and fences are read as hooks/dashboard/plan-md.js reads them: a same-line <!-- … --> is
+# step's line. Comments and fences are read as hooks/dashboard/model/plan-md.js reads them: a same-line <!-- … --> is
 # removed from a value, a line inside a multi-line comment is never a field, heading, bullet, risk or Changes line,
 # and a fenced line is code. In ## Steps, a column-0 "N. " line always starts a step (bin/quorum-plan's rule), and
 # every other non-blank line after step 1, comment or fenced, must be indented.

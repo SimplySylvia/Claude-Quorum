@@ -2,7 +2,7 @@
 // model; fileHref, the Plan tab's file:// link to plan.html; and the approval frame's rows and cut, the summary of the
 // plan drawn above the plan skill's approval question.
 
-import type { PlanNote, PlanView } from '../../types'
+import type { PlanNote, PlanView } from '../../../types'
 import { wrapWhole } from './map'
 import { checksRows, fileCounts, findingCounts, plain, plural, riskRows, slashes, stepList } from './plan-md.js'
 import { stripControls } from './run'

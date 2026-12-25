@@ -178,20 +178,11 @@ git ls-files --eol | awk '$2 == "w/crlf"' | wc -l   # 0 when every file is LF
 ```
 
 The dashboard (`hooks/dashboard/`) is a hooks module: TypeScript that runs inside Claude Code, with no Node or DOM.
-`task.ts` holds the pure parsing and stage logic, `tree.ts` the file tree's pure model and layout, `map.ts` the
-map's pure parsing, phase and ticket logic, and `run.ts` the pure model of a `/quorum:run` (its marker, next stop,
-state, the band's words, and the texts of its announcements and toasts), `cleared.ts` the cleared record's parser and the divider's parts, `mask.ts` the secret mask everything the
-dashboard stores or draws from a tool call, command or agent passes through, `skill.ts` the command skills list and
-the typed command, `badge.ts` the badge's words, colour and Next, with Next's per-source allowlist, `agents.ts` the
-Agents tab's pure model (the report path rule, the lens, a call's masked words, a reviewer's reads and the seconds
-format), `tabs.ts` the four pane ids, their titles, which tabs are due, open unasked or reopen, and which listed tabs
-a missing one goes before, `diff.ts` the Files tab diff's pure parts (the path check `isRepoPath` and `pathsOk`,
-git's argv forms, `cleanDiff`'s hunk reader, the hunk-edge cut `cutDiff`, the 120-character line cut `cutLine`,
-and the failure lines), and `plan-view.ts`
-re-exports the Plan tab's model under its old names and adds `fileHref`, the `file://` link to plan.html, and the
-approval frame drawn above the plan approval question: its rows (`frameRows`, `frameText`) and their cut to the
-terminal's 12 rows at 40 columns, less any rows reserved above it (`frameLines`, `fitFrame`), `clear-offer.ts` the /clear offer's parser, the card's texts and its row layout, `resume-card.ts` the same for a stopped run's resume card; `register.tsx` hooks
-the events and draws. `plan-md.js` holds the readers of a
+Its code is in folders by job, and `register.tsx` only adds the hooks. [`hooks/dashboard/README.md`](hooks/dashboard/README.md)
+says what each folder is for and which may import which, and each folder's own README names its files. When you add,
+rename or remove a file there, change its folder's README in the same commit.
+
+`model/plan-md.js` holds the readers of a
 task's files and the Plan tab's model: the plan.md parser
 (`parsePlan`, `parsePlanSteps`), `parseFileList`, `keptFindings`, `findingsInSpan` and `stripControls`,
 `parseTicketMd` for ticket.md, `parseTicketCriteria` for rd.md's `## Ticket criteria`, `parsePlanNotes` and
@@ -222,10 +213,10 @@ Besides reading `.tasks/`, the dashboard runs three commands, and no turn waits 
   run that fails or takes more than 15 seconds keeps the last states, and the next try waits two minutes.
 - git's diff for one file (for an added file git doesn't track yet, `git check-ignore`, then a `--no-index` diff),
   only for a diff pressed open in the terminal Files tab. One runs at a time, with a 10 s timeout
-  (`DIFF_TIMEOUT_MS` in `diff.ts`). At a turn's end an open diff whose HEAD or file moved runs again only when its
+  (`DIFF_TIMEOUT_MS` in `model/diff.ts`). At a turn's end an open diff whose HEAD or file moved runs again only when its
   last run took at most 1 s (`REFRESH_MAX_MS`).
 
-A file an agent edits is highlighted for 2.5 s (`FLASH_MS` in `register.tsx`).
+A file an agent edits is highlighted for 2.5 s (`FLASH_MS` in `act/edits.ts`).
 
 The plan page's template is `skills/plan/templates/plan.html`, and its code `skills/plan/templates/plan-page.js`,
 plain browser JavaScript that builds every section from plan-md.js's results and sanitizes in three places:
@@ -239,7 +230,7 @@ current page.
 
 `bin/quorum-render-plan` builds the page from the template, in this order: a hash-based Content-Security-Policy;
 the vendored DOMPurify and marked; the vendored highlight.js, wrapped into one classic script; the inputs and the
-vendored Lucide icons as one JSON block, with every `<` written `\u003c`; then `hooks/dashboard/plan-md.js` and
+vendored Lucide icons as one JSON block, with every `<` written `\u003c`; then `hooks/dashboard/model/plan-md.js` and
 `skills/plan/templates/plan-page.js` in one module script; then, after `main`, a `<noscript>` block of plan.md as
 escaped text. Each inlined file is copied unchanged, except the highlighter's ES files.
 

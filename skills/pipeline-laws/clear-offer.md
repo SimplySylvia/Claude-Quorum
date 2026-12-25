@@ -12,7 +12,7 @@ To continue with a fresh context: /clear, then <resume>
 To keep going as is: <resume>
 ```
 
-- The dashboard mod (`hooks/dashboard/register.tsx`) parses these three lines to draw its card. Change their words
+- The dashboard mod (`hooks/dashboard/model/clear-offer.ts`) parses these three lines to draw its card. Change their words
   only together with the mod and `tests/dashboard/fixtures/clear-offer.ts`.
 - It is not a question. It uses no AskUserQuestion, so `skills/pipeline-laws/asking.md` doesn't apply. It sends no
   hook `systemMessage`.

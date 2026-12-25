@@ -1,4 +1,4 @@
-// A plan.md that uses every field parsePlan reads (hooks/dashboard/plan-md.js): At a glance, every step field, a
+// A plan.md that uses every field parsePlan reads (hooks/dashboard/model/plan-md.js): At a glance, every step field, a
 // Sketch and a Diff, a `(delete)` file, risks naming steps, two Changes rounds, Flow and Contract. It also holds a
 // same-line comment, a multi-line comment inside step 2 with a field-like line in it, and Unicode text.
 export const PLAN_FULL = [

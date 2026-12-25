@@ -2,7 +2,7 @@
 // keeps it; the stage and round that path names; the research lens a prompt gives; a tool call's masked words; the
 // files a reviewer's call tried to read; and the time and model words a row shows, with repeated heads told apart. No `$` here, so tests can call it directly.
 
-import type { AgentCall } from '../../types'
+import type { AgentCall } from '../../../types'
 import { mask } from './mask'
 import { toolWords } from './skill'
 import { cutEnd } from './tree'

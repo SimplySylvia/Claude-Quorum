@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { APP_BAR_CELLS, METER_WIDTH, OFFER_TEXT, appOffer, meterLegend, meterSvg, offerRows, parseClearOffer, type OfferForm, type OfferRow } from '../../hooks/dashboard/clear-offer'
+import { APP_BAR_CELLS, METER_WIDTH, OFFER_TEXT, appOffer, meterLegend, meterSvg, offerRows, parseClearOffer, type OfferForm, type OfferRow } from '../../hooks/dashboard/model/clear-offer'
 import { CLEAR_OFFER_LINES } from './fixtures/clear-offer'
 
 const offer = (count: string, slug: string, resume2: string, resume3 = resume2) =>

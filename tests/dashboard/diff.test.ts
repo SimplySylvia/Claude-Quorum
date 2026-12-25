@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { cleanDiff, cutDiff, diffArgv, failedText, type Hunk, ignoreArgv, isRepoPath, rejectedText, untrackedArgv } from '../../hooks/dashboard/diff'
+import { cleanDiff, cutDiff, diffArgv, failedText, type Hunk, ignoreArgv, isRepoPath, rejectedText, untrackedArgv } from '../../hooks/dashboard/model/diff'
 
 const B = 'b'.repeat(40)
 const DIFF = ['git', 'diff', '--no-ext-diff', '--no-textconv', '--no-color']
