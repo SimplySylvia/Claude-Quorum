@@ -6587,6 +6587,26 @@ test('during Plan the Now card lists the steps with their files and requirements
   await pane.unmount()
 })
 
+test('a plan finding stays on its step after a revision moves its line', async ($, on) => {
+  // The round read STEPS_PLAN, with the finding on step 2's line 8; the revision puts a step first, so line 8 is step 2
+  // of the new plan and `Quote commas` is step 3.
+  const revised = STEPS_PLAN.replace('1. **Read', '1. **Set up** — `app/setup.py` · requirements: 1\n   - one\n   - two\n\n2. **Read')
+    .replace('2. **Quote', '3. **Quote').replace('3. **Docs', '4. **Docs')
+  world(on, {
+    ...inRounds([survivorsMd(impAt(`${PLAN}:8`, 'Quote rule'))], { dir: 'plan-review' }),
+    '.tasks/export-csv/plan-review/round-1/plan.md': STEPS_PLAN,
+    [PLAN]: revised,
+    [LIST]: filesTsv(STEPS_FILES, { base: '-' }),
+  })
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  const pane = await $.ui.mount(ON_TERMINAL)
+  expect(await stepLabel(pane, 3)).toMatch(/^step 3, Quote commas, .*, 1 important$/)
+  expect(await stepLabel(pane, 2)).not.toMatch(/important/)
+  await pane.unmount()
+  // The Files tab names the line as it is now.
+  expect(await lookFiles($, async p => rowOf(p, `${TREE}.tasks/export-csv/plan.md:12#0`))).toBeDefined()
+})
+
 test('a plan finding is counted on the step whose lines include it', async ($, on) => {
   const at = (line: number) => `.tasks/export-csv/plan.md:${line}`
   world(on, {

@@ -3,7 +3,7 @@
 import type { EngineInterface } from 'claude-code'
 import type { PlanNote, PlanView, Snapshot } from '../../../types'
 import { isMapSlug } from '../model/map'
-import { parsePlanNotes } from '../model/plan-md.js'
+import { followPlan, parsePlanNotes, reviewedPlan } from '../model/plan-md.js'
 import { planViewOf } from '../model/plan-view'
 import {
   causeOf, checksNoteFromLog, count, countPlanSteps, evalRows, expectedProof, isStaleProof, joinChecks, list,
@@ -47,6 +47,10 @@ export async function snapshot(
   const spec = parseSpec(rd)
   const evalMd = (await readOr($, `${dir}/eval.md`)) ?? ''
   const plan = (await readOr($, `${dir}/plan.md`)) ?? ''
+  // plan.md as the last voted plan round read it, for its findings' lines (null when they need no move).
+  const voted = status === 'PLANNING' || status === 'BUILDING' ? histories.plan.findLast(h => h.survivors !== null)?.n ?? 0 : 0
+  const reviewed = voted === 0 ? null
+    : reviewedPlan(plan, await readOr($, `${dir}/plan-review/round-${voted}/plan.md`), await readOr($, `${dir}/plan-prev.md`), voted)
   // proof-final.md is written after the review loop or blind test, so it is the newer one when both exist.
   const proofs = await readFiles($, dir, ['proof-final.md', 'proof-build.md'])
   const proofFile = proofs['proof-final.md'] !== undefined ? 'proof-final.md' : proofs['proof-build.md'] !== undefined ? 'proof-build.md' : ''
@@ -57,7 +61,7 @@ export async function snapshot(
   const codeView = treeOf(histories.code, histories.roots)
   const rereview = await rereviewOf($, dir, files, codeView)
   if (status === 'PLANNING' || status === 'BUILDING') {
-    out.view = planViewOf({ slug, plan, rd, ticket: await readOr($, `${dir}/ticket.md`), files: files?.files ?? null, requirements: spec?.requirements ?? [], rounds: histories.plan, current: planRounds, roots: histories.roots, html: (await $.fs.exists(`${dir}/plan.html`)) ? `${dir}/plan.html` : null })
+    out.view = planViewOf({ slug, plan, rd, ticket: await readOr($, `${dir}/ticket.md`), files: files?.files ?? null, requirements: spec?.requirements ?? [], rounds: histories.plan, current: planRounds, roots: histories.roots, reviewed: voted === planRounds ? reviewed : null, html: (await $.fs.exists(`${dir}/plan.html`)) ? `${dir}/plan.html` : null })
   }
   out.notes = status === 'PLANNING' ? parsePlanNotes((await readOr($, `${dir}/plan-notes.md`)) ?? '') : []
 
@@ -94,7 +98,7 @@ export async function snapshot(
     rounds: histories.code.map(roundOf),
     planReviewRounds: histories.plan.filter(h => h.exists).map(roundOf),
     next: nextStep(status, risk, causeOf(fm)),
-    now: await nowFor($, dir, { stage, risk, round, maxRounds, planRounds, blindRuns, codeView, rereview }, rd, histories),
+    now: await nowFor($, dir, { stage, risk, round, maxRounds, planRounds, blindRuns, codeView, rereview }, rd, histories, tree => followPlan(tree, `.tasks/${slug}/plan.md`, reviewed, plan)),
     spec,
     checks: joinChecks(evalRows(evalMd), proof),
     proof,
