@@ -5,7 +5,8 @@ import {
   coverageOf, criteriaRows, fileHref, fileMark, planHeader, stepFindings as planStepFindings, stepList,
 } from '../model/plan-view'
 import { shownPage } from '../model/page-names'
-import { pageKey, planPages, stepParts } from '../model/plan-pages'
+import { orderDrawing, partsDrawing } from '../model/drawing'
+import { longestPath, pageKey, planPages, stepParts } from '../model/plan-pages'
 import type { PlanPageId } from '../model/plan-pages'
 import { stripControls } from '../model/run'
 import { PLAN_PANE, tabKeysHint } from '../model/tabs'
@@ -260,11 +261,16 @@ export function registerPlanPane(on: On) {
     // The page names, the one shown in bold. A press keeps the page for this task until its plan's part of life changes.
     const nav = drawPageNames($.ui.resolve(e), 'plan', pages, picked?.id ?? '', page => void updatePlanPage($, () => ({ key, page })))
     const id: PlanPageId | null = picked?.id ?? null
+    // The app draws the order of work and the parts; the rows under each say the same in words, which a terminal shows.
+    const kit = $.ui.resolve(e)
+    const drawing = !('Svg' in kit) ? null : id === 'order' ? orderDrawing(v, longestPath(v)) : id === 'parts' ? partsDrawing(v) : null
+    const picture = drawing && 'Svg' in kit ? <Box key="plan:drawing"><kit.Svg source={drawing.source} alt={drawing.alt} width={drawing.width} height={drawing.height} /></Box> : null
     const blocks = drawBlocks($, $.ui.resolve(e), `page:${id ?? ''}`, picked?.blocks ?? [], W + 4, openAt)
     return (
       <Box flexDirection="column" gap={1}>
         {nav}
         {id === 'summary' ? [headerBox, decideBox, ideaBox] : id === 'steps' ? stepsBox : id === 'requirements' ? criteriaBox : null}
+        {picture}
         {blocks}
         {id === 'summary' ? [ticketBox, notesBox] : null}
         <Box key="plan:keys" flexDirection="column">{keysLine}</Box>

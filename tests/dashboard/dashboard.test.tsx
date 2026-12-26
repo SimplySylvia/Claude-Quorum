@@ -5573,10 +5573,10 @@ test('diff text never enters an atom and the cache keeps 20', { timeoutMs: 60_00
   expect(sets.some(s => s.key === 'diffopen')).toBe(true)
 })
 
-test('on Desktop a file press runs no git and draws no diff', async ($, on) => {
+test('in VS Code a file press runs no git and draws no diff', async ($, on) => {
   const { git } = diffWorld(on, reviewRepo())
-  await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
-  const desktop = filesOf({ ...PANE, surface: 'desktop' } as const)
+  await $.session.start({ cwd: '/repo', surface: 'vscode', isInteractive: true })
+  const editor = filesOf({ ...PANE, surface: 'vscode' } as const)
   const k = `${TREE}src/report/export.ts`
   const drawn = () => look($, async p => ({
     filters: (await showButtons(p)).length,
@@ -5585,14 +5585,14 @@ test('on Desktop a file press runs no git and draws no diff', async ($, on) => {
     label: String((await p.find({ type: 'Button', key: k }))?.props.label ?? ''),
     codes: (await p.findAll({ type: 'Code' })).length,
     diffLines: (await p.findAll({ type: 'Box' })).filter(b => /:(no-diff|diff-status|diff|diff-long|show-all-line)$/.test(b.key ?? '')).length,
-  }), desktop as unknown as ReturnType<typeof filesOf<typeof ON_TERMINAL>>)
+  }), editor as unknown as ReturnType<typeof filesOf<typeof ON_TERMINAL>>)
   const before = await drawn()
   // The filter line and the rollups draw.
   expect(before.filters).toBe(5)
   expect(before.rollup).toContain('(+86 −3')
   expect(before.findings.length).toBeGreaterThan(0)
   // A press folds the file as any row's press does: no run, no Code, no diff line, and no diff words in its label.
-  const pane = await $.ui.mount(desktop)
+  const pane = await $.ui.mount(editor)
   await pane.press({ key: k })
   await pane.unmount()
   await drain()
@@ -16187,6 +16187,49 @@ test('the Agents panel opens on what everyone waits for, and every page fits', a
     expect(await pane.find({ type: 'Box', key: 'agent-row:b1' })).toBeDefined()
     await pane.press({ key: 'agentspage-now' })
     await settle()
+    await pane.unmount()
+  }
+})
+
+// Fails if the app goes back to folding the row, or if a file's own page opens without its diff.
+test('the desktop app draws a diff under a file row and on its own page', async ($, on) => {
+  const { git } = diffWorld(on, reviewRepo())
+  await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
+  const app = filesOf({ ...PANE, surface: 'desktop' } as const)
+  const pane = await $.ui.mount(app)
+  const codes = async () => (await pane.findAll({ type: 'Code' })).map(c => [c.props.format, c.props.path])
+  await pane.press({ key: `${TREE}src/report/export.ts` })
+  await drain()
+  expect(await codes()).toEqual([['diff', 'src/report/export.ts']])
+  await pane.press({ key: 'filespage-order' })
+  await settle()
+  const util = (await pane.findAll({ type: 'Button' })).find(b => String(b.props.label).startsWith('util.ts, '))
+  const at = git.runs.length
+  await pane.press({ key: util?.key ?? '' })
+  await drain()
+  await settle()
+  expect(await codes()).toEqual([['diff', 'src/util.ts']])
+  expect(git.runs.length).toBeGreaterThan(at)
+  // A press on the heading closes it.
+  await pane.press({ key: 'file-diff' })
+  await settle()
+  expect(await codes()).toEqual([])
+  await pane.unmount()
+})
+
+// Fails if a terminal is handed an Svg, or if the app shows only words.
+test('the Plan panel draws the order of work in the app and says it in the terminal', async ($, on) => {
+  world(on, planRepo('PLANNING'))
+  await $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true })
+  await settle()
+  for (const surface of ['desktop', 'terminal'] as const) {
+    const pane = await $.ui.mount({ ...ON_TERMINAL, surface, requestId: PLAN_ID, props: { ...PANE.props, title: 'Plan', bodyColumns: 70 } } as unknown as typeof ON_TERMINAL)
+    await pane.press({ key: 'planpage-order' })
+    await settle()
+    const drawings = (await pane.findAll({ type: 'Svg' as 'Box' })).map(d => String((d.props as { alt?: string }).alt))
+    expect(drawings.length).toBe(surface === 'desktop' ? 1 : 0)
+    if (surface === 'desktop') expect(drawings[0]).toContain('The order of work.')
+    expect(await boxText(pane, 'page:order:wave-1')).toContain('Wave 1')
     await pane.unmount()
   }
 })

@@ -6,7 +6,7 @@ import type {
 } from '../../../types'
 import { agentCounts, agentState, whereOf } from '../model/agents'
 import { nextOf } from '../model/badge'
-import { ALL_LINES, cutDiff, FIRST_LINES } from '../model/diff'
+import { drawsDiffs } from '../model/diff'
 import {
   isClosed, isFrontier, isHandoffOf, mapPhase, mapStepper, mapWaits, mergedCount, nowTicket, readyTasks, statesOf,
   taskDots, taskRow, taskState, ticketOrder, ticketRow, ticketSummary, wrapWhole,
@@ -30,7 +30,7 @@ import {
   treeRows, wrap,
 } from '../model/tree'
 import type { StepLine, TreeChange, TreeEdit, TreePart, TreeRow } from '../model/tree'
-import { canDiff, closeDiff, diffStatus, diffView, pressDiff } from '../act/diffs'
+import { canDiff, closeDiff, diffStatus, pressDiff } from '../act/diffs'
 import { EDIT_STATUSES, FLASH_MS } from '../act/edits'
 import { fillPrompt } from '../act/prompt'
 import { redraw } from '../act/redraw'
@@ -44,6 +44,7 @@ import {
 } from '../state/atoms'
 import type { On } from '../state/constants'
 import { drawBlocks } from './blocks'
+import { drawDiff } from './diff'
 import { drawFilesPages } from './files-pages'
 import { memory } from '../state/memory'
 import {
@@ -69,7 +70,7 @@ export function registerTaskPanes(on: On, maxRounds: number, fileIcons: unknown,
   // tab drew it. `pane` 'files' draws only the task on show's tree (stageTree), never a map session's cards; the
   // 'quorum' pane draws the cards, with a line naming the Agents and Files tabs under the Now card.
   for (const [requestId, pane] of [[PANE, 'quorum'], [FILES_PANE, 'files']] as const) on('ui.render', { component: 'Pane', requestId }, async ($, e) => {
-    const { Box, Button, Code, Link, Text } = $.ui.resolve(e)
+    const { Box, Button, Link, Text } = $.ui.resolve(e)
     const t = await getTask($)
     const all = await getReviews($)
     const rv = liveReview(all)
@@ -111,7 +112,7 @@ export function registerTaskPanes(on: On, maxRounds: number, fileIcons: unknown,
     // `selected`: the plan step whose files are highlighted, their folders held open. `edit`: the file being edited.
     // `show` (the Files pane only): the filter in force, what a filter Button's press does, and the list's base ('' for
     // none). With it, a filter line follows the key, the rows are the filter's, and a filter that keeps no row says so
-    // in their place; and in the terminal a press on a changed file opens its diff under its findings (diffBlock).
+    // in their place; and where diffs draw a press on a changed file opens its diff under its findings (diffBlock).
     const findingsTree = (id: string, view: FindingsView | null, isHigh: boolean, width: number, change: TreeChange | null = null, header?: string, selected: number | null = null, edit: TreeEdit | null = null, show: { filter: ShowFilter; onShow: (f: ShowFilter) => void; base: string } | null = null) => {
       const head = treeHeader(view, width, change, edit)
       if (!head) return null
@@ -120,8 +121,8 @@ export function registerTaskPanes(on: On, maxRounds: number, fileIcons: unknown,
       const opts = { scope: id, width, icons: iconsOn(fileIcons, e.surface), isHigh, folds, change, selected, edit }
       const rows = treeRows(view, { ...opts, show: filter })
       const isEmpty = filter !== 'all' && rows.length === 0
-      // A file's diff: in the Files pane on the terminal only. Elsewhere a file press folds or opens it, as any row's.
-      const isDiffs = show !== null && e.surface === 'terminal'
+      // A file's diff: in the Files pane, where it can be drawn. Elsewhere a file press folds or opens it, as any row's.
+      const isDiffs = show !== null && drawsDiffs(e.surface)
       const base = show?.base ?? ''
       // A diff's key: the task and the list row's own path, which runJob finds the row by.
       const keyOf = (row: TreeRow & { file: ChangedFile }) => `${id}\t${row.file.path}`
@@ -147,51 +148,13 @@ export function registerTaskPanes(on: On, maxRounds: number, fileIcons: unknown,
         while (j > 0 && rows[j]!.kind === 'finding') j--
         return rows[j]?.kind === 'file' ? rows[j]! : null
       }
-      // Under a file's findings: `no diff yet` for an unfolded file that can't show a diff; for an open diff, its status
-      // line, then its `Code` cut at hunk edges, with `Show all` or the too-long note. Each line is indented to the
-      // findings' column and cut to the tree's width. Drawing a cached diff marks it the most recently shown.
+      // Under a file's findings: `no diff yet` for an unfolded file that can't show a diff, or its open diff (drawDiff),
+      // indented to the findings' column and cut to the tree's width.
       const diffBlock = (row: TreeRow) => {
         const pad = ' '.repeat(Math.min(row.indent, width))
-        const line = (key: string, text: string, isDim: boolean) => (
-          <Box key={key}><Text {...(isDim ? QUIET : {})}>{pad}{cutEnd(text, width - pad.length)}</Text></Box>
-        )
-        if (!isDiffRow(row)) return row.isOpen ? [line(`${row.key}:no-diff`, 'no diff yet', true)] : []
+        if (!isDiffRow(row)) return row.isOpen ? [<Box key={`${row.key}:no-diff`}><Text {...QUIET}>{pad}{cutEnd('no diff yet', width - pad.length)}</Text></Box>] : []
         const k = keyOf(row)
-        if (opened !== k) return []
-        const view = diffView(k, row.file)
-        const status = diffStatus(k, row.file)
-        const run = memory.diffRun
-        const out = status ? [line(`${row.key}:diff-status`, status, view === 'press' || (view === 'code' && run.stale.has(k)))] : []
-        const outcome = run.outcomes.get(k)
-        const entry = view === 'code' && outcome?.kind === 'diff' ? run.cache.get(outcome.cacheKey) : undefined
-        if (!entry || outcome?.kind !== 'diff') return out
-        run.cache.delete(outcome.cacheKey)
-        run.cache.set(outcome.cacheKey, entry)
-        if (entry.diff.hunks.length === 0) return out
-        const isFull = run.full.has(k)
-        const cut = cutDiff(entry.diff.hunks, isFull ? ALL_LINES : FIRST_LINES)
-        // Lines are the only cut: Show all follows any cut of the first view, and the 400-line view, when it still
-        // cuts, gets the too-long note. Each line is already cut at LINE_MAX characters (cleanDiff).
-        const all = isFull ? cut : cutDiff(entry.diff.hunks, ALL_LINES)
-        const long = isFull && cut.isCut ? `diff too long: ${cut.shown} of ${cut.total} lines shown` : ''
-        const showAll = () => {
-          memory.diffRun.full.add(k)
-          redraw($)
-          void $.ui.focus({ requestId: FILES_PANE, key: row.key }).catch(() => undefined)
-        }
-        return [
-          ...out,
-          <Box key={`${row.key}:diff`} width={width}><Code source={cut.lines.join('\n')} format="diff" path={row.file.path} wrap="truncate-end" /></Box>,
-          ...(!isFull && cut.isCut ? [
-            <Box key={`${row.key}:show-all-line`} flexDirection="row">
-              <Text>{' '.repeat(Math.min(row.indent, Math.max(0, width - 8)))}</Text>
-              <Button key={`${row.key}:show-all`} plain hover={{ color: 'claude' }} label={`Show all, ${all.shown} lines of the diff`} onPress={showAll}>
-                <Text>Show all</Text>
-              </Button>
-            </Box>,
-          ] : []),
-          ...(long ? [line(`${row.key}:diff-long`, long, true)] : []),
-        ]
+        return opened === k ? drawDiff($, $.ui.resolve(e), { k, rowKey: row.key, file: row.file, indent: row.indent, width }) : []
       }
       // Before filter `f` is set: the open diff of this tree closes, its row keeping its fold, when `f` hides its file.
       // The open diff is read at the press, not at the draw.
@@ -1059,7 +1022,7 @@ export function registerTaskPanes(on: On, maxRounds: number, fileIcons: unknown,
       // The tree scrolls under the keys line: an open diff can push rows past the pane, and the engine's scrolling
       // Box counts the rows below what shows.
       // Once the task has a list of files, the pages: the tree is the one that lists them by folder.
-      const pages = tree && t.files && t.files.files.length > 0 ? drawFilesPages($, $.ui.resolve(e), t, await getFilesView($), await getFilesRead($), treeWidth) : null
+      const pages = tree && t.files && t.files.files.length > 0 ? drawFilesPages($, $.ui.resolve(e), t, await getFilesView($), await getFilesRead($), treeWidth, drawsDiffs(e.surface) ? opened : null) : null
       if (pages?.isWhole) return <Box flexDirection="column" gap={1}>{keysLine}{pages.nodes}</Box>
       return (
         <Box flexDirection="column" gap={1}>
