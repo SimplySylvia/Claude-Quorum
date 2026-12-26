@@ -4,6 +4,7 @@
 import type { PlanView, Snapshot, TaskPage } from '../../../types'
 import { capped, filled } from './blocks'
 import type { Block, Row } from './blocks'
+import type { Page } from './page-names'
 import { fileMark, flowGraph, plain, planHistory, plannedFiles, plural, stepKinds, testRows, verifiedBy, waveSummary } from './plan-md.js'
 import { span } from './task-page'
 import { requirementState } from './task'
@@ -218,7 +219,7 @@ function differentBlocks(v: PlanView, t: Snapshot, p: TaskPage | null): (Block |
   ]
 }
 
-export type PlanPage = { id: PlanPageId; title: string; count: string; blocks: Block[] }
+export type PlanPage = Page<PlanPageId>
 
 // The panel's pages in order, with only those that have something to show. Summary, Steps and Requirements always
 // show for a plan that has them, since the pane draws part of each.
@@ -246,11 +247,8 @@ export function planPages(v: PlanView, t: Snapshot | null, page: TaskPage | null
   return all.filter(x => x.blocks.length > 0 || x.id === 'steps' || (x.id === 'requirements' && v.requirements.length > 0))
 }
 
-// The page to show: the one the person pressed while the plan was in the same part of its life, else the first.
+// What a pressed page is kept under: it holds while the plan is in the same part of its life.
 export const pageKey = (v: PlanView, t: Snapshot | null) => `${v.slug}:${t && !isAgreeing(t.status) ? 'build' : 'plan'}`
-export function shownPage(pages: PlanPage[], picked: { key: string; page: string } | null, key: string): PlanPage | undefined {
-  return (picked?.key === key ? pages.find(x => x.id === picked.page) : undefined) ?? pages[0]
-}
 
 // What a step says to do: its bullets that aren't fields, each with its own sub-bullets, in plain text. plan.html
 // leaves these out. A fence, a comment, and the lines of a field are skipped.

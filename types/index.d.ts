@@ -606,6 +606,29 @@ export type TaskPage = {
   drafts: { n: number; kept: string | null }[]
 }
 
+// One code review round, as the Review panel shows it: who sent a report, what was kept (null until the checker is
+// done) with its reviewer's words and who raised it, and what was set aside or lay outside the change, with why.
+export type ReviewReport = {
+  n: number
+  readers: string[]
+  kept: { path: string; line: number | null; title: string; how: string; by: string[] }[] | null
+  aside: { at: string; why: string }[]
+  outOfScope: { at: string; why: string }[]
+}
+
+// What the Review panel shows beyond the Snapshot (hooks/dashboard/read/review-page.ts). `evidence`: the proof's, by row.
+// `human`: what the accessibility review left for a person. `steps`: the newest first-time user's.
+export type ReviewFacts = {
+  slug: string
+  rounds: ReviewReport[]
+  evidence: Record<string, string>
+  steps: { did: string; saw: string }[]
+  human: string[]
+  hasTried: boolean
+  hasA11y: boolean
+  hasSecurity: boolean
+}
+
 // A task as the home page lists it, and a map with its progress.
 export type HomeTask = OtherTask & { title: string }
 export type HomeMap = { slug: string; title: string; merged: number; total: number; next: string }
@@ -640,6 +663,8 @@ declare module 'claude-code' {
       // page the person went to, and when they last sent a prompt, in milliseconds (0 for not yet).
       taskpage: Shaped<TaskPage | null>
       home: Shaped<Home | null>
+      reviewfacts: Shaped<ReviewFacts | null>
+      reviewpage: Shaped<{ key: string; page: string } | null>
       planpage: Shaped<{ key: string; page: string } | null>
       panelpage: Shaped<PanelPage>
       lastprompt: Shaped<number>

@@ -6,6 +6,7 @@ import { showPage } from '../act/pages'
 import { openTabs } from '../act/tabs'
 import { ROW_MARK, rowLines } from '../model/blocks'
 import type { Block, Press, Row } from '../model/blocks'
+import { updateSections } from '../state/atoms'
 import { cellWidth, cutMiddle } from '../model/tree'
 
 type Kit = ReturnType<EngineInterface['ui']['resolve']>
@@ -27,14 +28,20 @@ export function drawBlocks($: EngineInterface, kit: Kit, scope: string, blocks: 
     // A button sits at the end of the row's last line, so the text keeps the row's whole width.
     const { lead, lines, right, subs } = rowLines(row, w)
     const mark = row.mark ? ROW_MARK[row.mark] : null
+    const fold = row.fold
+    const words = (l: string, i: number) => (
+      <Text dimColor={row.isDim === true}>
+        {i === 0 ? <Text color={mark?.color} dimColor={mark === null}>{lead}</Text> : ' '.repeat(cellWidth(lead))}
+        {l}
+      </Text>
+    )
     return (
       <Box key={key} flexDirection="column">
         {lines.map((l, i) => (
           <Box key={`${key}:${i}`} flexDirection="row" justifyContent="space-between">
-            <Text dimColor={row.isDim === true}>
-              {i === 0 ? <Text color={mark?.color} dimColor={mark === null}>{lead}</Text> : ' '.repeat(cellWidth(lead))}
-              {l}
-            </Text>
+            {fold && i === 0
+              ? <Button key={`fold-${fold.key}`} plain hover={{ color: 'claude' }} label={`${row.text}${row.right ? `, ${row.right}` : ''}, ${fold.isOpen ? 'open' : 'folded'}`} onPress={() => void updateSections($, f => ({ ...f, [fold.key]: !fold.isOpen }))}>{words(l, i)}</Button>
+              : words(l, i)}
             {i === 0 && right !== '' ? <Text dimColor>{right}</Text> : null}
           </Box>
         ))}

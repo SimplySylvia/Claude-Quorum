@@ -12,4 +12,6 @@ Draws. Each `register…` function adds the hook that draws one place.
 | `blocks.tsx` | A page's blocks (`model/blocks.ts`), the same way in every panel |
 | `task-panes.tsx` | The Quorum pane and the Files pane, which share one render |
 | `plan-pane.tsx` | The Plan pane |
+| `review-pane.tsx` | The Review pane |
+| `page-names.tsx` | The row of page names along the top of a panel |
 | `agents-pane.tsx` | The Agents pane |
