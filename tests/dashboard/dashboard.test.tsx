@@ -7933,7 +7933,7 @@ test('the Files tab draws the tree the Quorum tab drew', async ($, on) => {
   ])
   // No task on show.
   await at({ '.git/HEAD': 'ref: refs/heads/main\n' })
-  expect((await filesDrawn($)).map(r => r.text)).toEqual(['No active Quorum task'])
+  expect((await filesDrawn($)).map(r => r.text)).toEqual(['No task is open, so there are no files to show.'])
 })
 
 // ---- The Quorum tab: its cards, and the Agents and Files summary lines
@@ -16114,4 +16114,50 @@ test('the Review pane says so when nothing was reviewed or no task is open', asy
   Object.assign(files, planRepo('BUILDING'))
   await rereadTask($)
   expect(await first()).toBe('Nothing has been reviewed yet. This fills in once the build is done.')
+})
+
+// ---- The Files panel's own pages
+
+// Fails if the panel opens on the tree again, if a page draws past its width, or if a mark outlives a change to the file.
+test('the Files panel opens in reading order, and a file marked as read says when it changed', async ($, on) => {
+  const files: Record<string, string> = { ...reviewRepo(), 'src/util.ts': 'one\n' }
+  const times: Record<string, number> = {}
+  world(on, files, '/repo', times, [], { files: 'order' })
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await settle()
+  for (const columns of [38, 90]) {
+    const pane = await $.ui.mount(filesAt(columns))
+    expect((await pane.findAll({ type: 'Button' })).map(b => b.key ?? '').filter(k => k.startsWith('filespage-'))).toEqual(['filespage-order', 'filespage-step', 'filespage-folder'])
+    for (const id of ['step', 'order']) {
+      await pane.press({ key: `filespage-${id}` })
+      await settle()
+      const rows = (await pane.findAll({ type: 'Box' })).filter(b => /^files-.*:\d+:\d+$/.test(b.key ?? ''))
+      expect(rows.length).toBeGreaterThan(5)
+      expect(rows.filter(b => cellWidth(b.text) > columns).map(b => b.text)).toEqual([])
+    }
+    await pane.unmount()
+  }
+  const pane = await $.ui.mount(filesAt(90))
+  const util = async () => (await pane.findAll({ type: 'Button' })).find(b => String(b.props.label).startsWith('util.ts, '))
+  await pane.press({ key: (await util())?.key ?? '' })
+  await settle()
+  expect(await boxText(pane, 'file:head')).toContain('src/util.ts')
+  await pane.press({ key: 'file-read' })
+  await settle()
+  expect(await boxText(pane, 'file:head')).toContain('You read it')
+  await pane.press({ key: 'files-back' })
+  await settle()
+  expect(await boxText(pane, 'files-order:reading')).toContain('1 of 6')
+  // The same text at a later time is no change; another text is.
+  times['src/util.ts'] = 2
+  await endTurn($, 'answer', String(times['src/util.ts']))
+  await settle()
+  expect(await boxText(pane, 'files-order:reading')).toContain('1 of 6')
+  files['src/util.ts'] = 'two\n'
+  times['src/util.ts'] = 3
+  await endTurn($, 'answer', String(times['src/util.ts']))
+  await settle()
+  expect(await boxText(pane, 'files-order:reading')).toContain('0 of 6')
+  expect(String((await util())?.props.label)).toContain('Changed since you read it')
+  await pane.unmount()
 })

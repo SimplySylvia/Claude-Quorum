@@ -8,8 +8,8 @@ Does things. Most of these never throw: the dashboard only watches, so a failure
 | `reread.ts` | The one more read after a turn or an agent ends in a run |
 | `run-task.ts` | The task a run is on, and the queue that keeps two refreshes from deciding at once |
 | `announce.ts` | Tells the person a run waits: a notification, else a toast |
-| `pages.ts` | Which page the Quorum panel shows, and reading the home page |
-| `tabs.ts` | Opens and closes the four tabs as a set |
+| `pages.ts` | Which page the Quorum and Files panels show, and reading the home page |
+| `tabs.ts` | Opens and closes the tabs as a set |
 | `agents.ts` | Records Quorum's agents: start, steps, end, and their reports |
 | `edits.ts` | Marks the file being edited |
 | `skill-record.ts` | Records the command skill last started, and works out the badge |
@@ -19,4 +19,5 @@ Does things. Most of these never throw: the dashboard only watches, so a failure
 | `divider.ts` | Places the divider after a clear that carried a task over |
 | `notes.ts` | Saves a note to `plan-notes.md`, the dashboard's only write |
 | `prompt.ts` | Puts a command in the prompt, for the person to send |
+| `read-marks.ts` | Marks a file as read, and finds the ones that changed since |
 | `redraw.ts` | Asks the engine to draw again |

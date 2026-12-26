@@ -27,6 +27,7 @@ import { checkCleared } from './divider'
 import { clearEdit, EDIT_STATUSES } from './edits'
 import { lookupMapStates, lookupPr } from './lookups'
 import { loadHome } from './pages'
+import { checkRead } from './read-marks'
 import { inOrder, runTaskOf, shownAs } from './run-task'
 import { syncPlanPane } from './tabs'
 
@@ -141,6 +142,7 @@ export async function refresh($: EngineInterface, maxRounds: number, forcePr = f
   if (after) void lookupPr($, after, forcePr).catch(() => undefined)
   // The same for quorum-map, run again at once when the task on show changes status.
   if (shown) void lookupMapStates($, shown.slug, tasksRoot, shown.tasks ?? [], isStatusChange).catch(() => undefined)
+  await checkRead($)
   // An ended agent's report, saved after its end, shows from this read on.
   await readOutcomes($)
   void checkCleared($)

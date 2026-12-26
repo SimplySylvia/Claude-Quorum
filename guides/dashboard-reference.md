@@ -486,7 +486,7 @@ The status alone means the run stops there, and the run's-end message follows.
 - **Review:** a task HALTED after review or blind test, or ESCALATED during review, shows this tree unfolded. One halted
   at plan approval shows the Plan tree.
 - **Pressing a step** again clears it; pressing another switches.
-- **The Files tab** draws the tree at its own width. With no task on show it reads `No active Quorum task`.
+- **The Files tab** draws the tree at its own width. It is the panel's Folders page. With no task on show it reads `No task is open, so there are no files to show.`
 - **No tree** in Spec, or before a list is recorded: the Files tab reads `No file has changed yet` and
   `The tree appears once the build records its first file.` A fast-path task has no Plan steps list.
 - **Progress:** a file several steps name is `✓` only when all are built. A build not sliced into steps counts every

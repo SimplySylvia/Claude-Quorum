@@ -6,8 +6,8 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 import type {
-  ClearedShown, FilesShow, Home, MapStates, MapView, OtherTask, PanelPage, PlanTab, PullRequest, QuorumAgent, Review,
-  ReviewFacts, RunMarker, SkillRecord, Snapshot, TaskPage,
+  ClearedShown, FilesShow, FilesView, Home, MapStates, MapView, OtherTask, PanelPage, PlanTab, PullRequest, QuorumAgent,
+  ReadMarks, Review, ReviewFacts, RunMarker, SkillRecord, Snapshot, TaskPage,
 } from '../../../types'
 
 // Change a tag when its value's fields change: it declines what an earlier version stored.
@@ -38,6 +38,10 @@ const planTab = atom({ plugin: 'quorum', key: 'plantab' } as const, null, { shap
 // The Files tab's show filter the person pressed (FilesShow): it holds for the task and rail stage it was pressed in,
 // so it outlives a reload and lapses at a stage change; null before any press. A session start leaves it.
 const filesShow = atom({ plugin: 'quorum', key: 'filesshow' } as const, null, { shape: 'filesshow-1' })
+// The Files panel's page: how the files are listed, which holds from task to task, and the file whose own page is open.
+const filesView = atom({ plugin: 'quorum', key: 'filesview' } as const, { by: 'order', file: '' }, { shape: 'filesview-1' })
+// The files the person marked as read. A session start leaves it.
+const filesRead = atom({ plugin: 'quorum', key: 'filesread' } as const, {}, { shape: 'filesread-1' })
 // The Files tab's one open diff, by `<slug>\t<path>`, or '' for none: opening another closes it. A diff's text never
 // enters it: that stays in `diffRun`'s module memory. A session start leaves it, so an open diff with no result since
 // then reads `press to load the diff`.
@@ -260,4 +264,20 @@ export function getLastPrompt($: EngineInterface) {
 
 export function updateLastPrompt($: EngineInterface, next: (was: number) => number) {
   return update($, lastPrompt, next)
+}
+
+export function getFilesView($: EngineInterface) {
+  return read($, filesView)
+}
+
+export function updateFilesView($: EngineInterface, next: (was: FilesView) => FilesView) {
+  return update($, filesView, next)
+}
+
+export function getFilesRead($: EngineInterface) {
+  return read($, filesRead)
+}
+
+export function updateFilesRead($: EngineInterface, next: (was: ReadMarks) => ReadMarks) {
+  return update($, filesRead, next)
 }
