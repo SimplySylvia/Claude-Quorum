@@ -84,6 +84,13 @@ export type ChangedFile = {
 // against ('' for `-`), and when it was recorded, in unix seconds.
 export type FileList = { head: string; base: string; since: string; recorded: number; files: ChangedFile[] }
 
+// How the Files panel lists the files, and the file whose own page is open, as `<slug>\t<path>` ('' for the list).
+export type FilesView = { by: 'order' | 'step' | 'folder'; file: string }
+
+// What a file was when the person marked it as read, by `<slug>\t<path>`; `isChanged` once it is no longer that.
+export type ReadMark = { mtime: number; hash: string; isChanged: boolean }
+export type ReadMarks = Record<string, ReadMark>
+
 // The pane's foldable sections. Each opens by itself while it holds a problem; a click overrides that.
 export type Section = 'tasks' | 'requirements' | 'checks' | 'rounds' | 'reviews' | 'spend'
 
@@ -665,6 +672,9 @@ declare module 'claude-code' {
       home: Shaped<Home | null>
       reviewfacts: Shaped<ReviewFacts | null>
       reviewpage: Shaped<{ key: string; page: string } | null>
+      // The Files panel: how it lists the files and the file whose page is open, and the files marked as read.
+      filesview: Shaped<FilesView>
+      filesread: Shaped<ReadMarks>
       planpage: Shaped<{ key: string; page: string } | null>
       panelpage: Shaped<PanelPage>
       lastprompt: Shaped<number>

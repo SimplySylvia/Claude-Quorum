@@ -364,9 +364,26 @@ The pane shows the Map card, with the Destination and the tickets' summary; a No
 `◆ waiting for you · answer ticket 04`; the tickets, each with a status such as `ready` or `your answer`; then the
 tasks and `▸ Decisions`. The [reference](dashboard-reference.md#the-map-session) lists every status.
 
+## The Files tab
+
+The Files tab lists the change three ways. It opens on the first, and keeps the one you pick.
+
+- **Reading order** puts what needs care first.
+  - **Read closely:** open problems, files changed after the review, files no plan step names, and new or changed code.
+  - **Skim:** files a tool made, deleted or moved files, types, and changes of a few lines. Each says why it can be skimmed.
+  - **Tests**, **Docs**, then **Still to come**, which are the plan's files that haven't changed yet.
+- **By step** puts each file under the plan step that names it. **Not in the plan** comes last, and always shows.
+- **Folders** is [the file tree](#the-file-tree), with its filters and diffs.
+
+The bar on the first page is the lines added, split into tests, code and docs. Files a tool made don't count.
+
+Press a file for its own page: what review found in it, the steps and requirements it changed for, and the tests that
+changed in the same step. **Mark as read** ticks it off, and **Next file** goes on in reading order. If a file changes after
+you read it, the list marks it `↻` and says so. The marks last as long as the session.
+
 ## The file tree
 
-The Files tab shows the change as one tree: what each plan step will touch, what the build has changed, and where the
+The Folders page of the Files tab shows the change as one tree: what each plan step will touch, what the build has changed, and where the
 review's findings land. It updates when a stage records `.tasks/<slug>/files.tsv` (see the
 [reference](reference.md#filestsv)), and as [a file is edited](#the-file-being-edited). On the Quorum tab, a
 **Plan steps** list (`○ 2 Export endpoint  ✗1  2 files · req 1, 2`) marks each step `✓` built, `●` being built, or
