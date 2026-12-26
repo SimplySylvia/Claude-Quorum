@@ -219,6 +219,7 @@ A bug fix is **LOW** when all it does is turn a crash into the result the user e
 most three files, tests and docs not counted. That a user can see the difference doesn't make it MEDIUM. Two things do:
 it adds a command, flag, endpoint, page or setting, or `quorum-risky check <every path you expect to change>` exits
 with anything but 0 or 3. Exit 3, no approved list, leaves it LOW here. A crash in what the HIGH row names is still **HIGH**.
+It isn't a small visible change, so don't set `small_visible`.
 
 ## 4. Research the approach
 
