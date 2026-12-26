@@ -62,7 +62,7 @@ Never decide alone, and never ask on a note you don't judge to change the spec. 
      at the end of the file, with the date from `date '+%Y-%m-%d'`. When today's section exists, add the entry
      under it; otherwise start that section at the end of the file.
   2. Write `.tasks/<slug>/tmp/post-mortem.md`: a `## Post-mortem` block that quotes the note, names what it
-     changes, and offers two redesign options in the shape `skills/review-loop/steps.md` section 5 gives, the
+     changes, and offers two redesign options in the shape `skills/review-loop/cases/round-cap.md` gives, the
      spec changed as the note asks or the spec as it stands. Log it
      with `quorum-state --task <slug> log < .tasks/<slug>/tmp/post-mortem.md`, so no command line holds the note.
   3. `quorum-state --task <slug> set status HALTED`.

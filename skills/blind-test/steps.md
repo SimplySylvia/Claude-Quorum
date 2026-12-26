@@ -58,6 +58,14 @@ the path), not the file, and take what the step decides on from the file with he
 line holding ` · `, show the file's status line (its first line, or the `Result:` line of a proof or a blind report)
 and the path in its place.
 
+**Cases with a file of their own.** Each is a file in `<plugin root>/skills/blind-test/cases/`. When its case comes up, read the
+whole file and follow it. Don't read the others.
+
+| When | File |
+|---|---|
+| The second blind run, or a later one, still finds a blocking problem | `still-blocked.md` |
+| A report fails its check twice in a counted run | `run-stopped.md` |
+
 ## 0. Preconditions
 
 A MEDIUM or HIGH task comes here twice: for the **early run**, after the build and before review round 1, and for
@@ -94,12 +102,9 @@ The later run:
   (`run=$(quorum-state incr blind_runs)`).
 
 **A stop in a counted run.** In a later run counted with `incr blind_runs`, a second failure of any report's check
-(the security pass, the blind report, the accessibility pass, the triage, or section 5's proof) stops the run this
-way. First, if section 2 has started, run its sub-steps 5 and 7 (blind mode off, tear down). Then
-`quorum-state set blind_runs <run - 1>` and `quorum-state set status CONVERGED`, as the review loop sets its round
-back, so `/quorum:blind-test` can run again and counts that as this run, not a second one. Then `quorum-state log` a
-block `## Blind run <run> stopped` naming the report and the line the helper printed, and tell the user. A skipped
-run and the early run never stop this way: each says what it does instead.
+(the security pass, the blind report, the accessibility pass, the triage, or section 5's proof) stops the run: follow
+`<plugin root>/skills/blind-test/cases/run-stopped.md`. A skipped run and the early run never stop this way: each says what it does
+instead.
 
 ## Early run (from `BUILDING`)
 
@@ -208,26 +213,8 @@ and never count toward the halt. In place of the blind user's and the triager's 
   `quorum-state push pending_findings "[IMPORTANT] blind test: export data/empty.json — Pattern Category: User-facing failure — printed a traceback; expected a header row"`.
   Then `quorum-state set status IN_REVIEW` and tell the user to run `/quorum:review-loop`, which fixes them
   first, reviews the fix, and returns here.
-- **Some, and `blind_runs` is 2 or more:** **Carry on** (below) when all of these hold: `<stop_at_limit>` is not
-  `true` (a value that reads as a placeholder is `false`); the risk is not HIGH; the blind report's `Result:` is
-  `REACHED`; and every blocking problem is a `CAUSED` item, so there is no `BLOCKER:` line and no `[IMPORTANT]` from
-  the security or accessibility pass. Otherwise the fixes aren't converging. `quorum-state set status HALTED`,
-  `quorum-active-task --clear`, and `quorum-state log` a post-mortem, under the heading `## Post-mortem`, with two
-  redesign options, in the shape `skills/review-loop/steps.md` section 5 gives. Tell the user to run `/quorum:spec-and-eval --redesign <slug>`.
-
-**Carry on.** Another blind test rarely settles friction like this, so the task goes on, and the human review sees
-what was left. No third blind test runs.
-
-1. Sort the `CAUSED` items. One is **wording** when the changed `path:line` it cites is text a person reads (a guide,
-   help text, a message, a label) and changing only those words answers it. Every other one is **saved**. When
-   `quorum-state get last_fix` prints anything, the task has had its last fix: every item is saved.
-2. `quorum-state log` a block that starts with the heading `## Default taken` and this line, as it is written here:
-   `- default: <last-fix or follow-ups> · from: blind · fixing: <n> · saved: <m>`, with `last-fix` when any item is
-   wording. Under it, name each item, with `fixing` or `saved` before it and why. Say in the chat, in one line, that
-   you carried on instead of stopping.
-3. With wording items: push each to `pending_findings` as above, `quorum-state set status IN_REVIEW`, then
-   `quorum-state set last_fix blind`, and say `/quorum:review-loop` is next: it fixes them, checks that fix once, and
-   comes back here for the summary. With none, go to the summary (step 5).
+- **Some, and `blind_runs` is 2 or more:** follow `<plugin root>/skills/blind-test/cases/still-blocked.md`. It carries on once or halts
+  the task.
 
 `quorum-state log` a short block for this run either way: the security and accessibility summary lines, the blind
 test result, the blockers, the triage counts, with `CAUSED-LOW` counted separately, and the line `quorum-files
