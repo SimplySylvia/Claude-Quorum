@@ -2,23 +2,26 @@
 
 import { wrapWhole } from '../model/map'
 import {
-  coverageOf, criteriaRows, fileHref, fileMark, historyRows, planHeader, plannedFiles, riskRows,
-  stepFindings as planStepFindings, stepList, waveRows,
+  coverageOf, criteriaRows, fileHref, fileMark, planHeader, stepFindings as planStepFindings, stepList,
 } from '../model/plan-view'
+import { pageKey, planPages, shownPage, stepParts } from '../model/plan-pages'
+import type { PlanPageId } from '../model/plan-pages'
 import { stripControls } from '../model/run'
 import { PLAN_PANE, tabKeysHint } from '../model/tabs'
 import { plural } from '../model/task'
 import { cutEnd, glue, wrap } from '../model/tree'
 import { saveNote } from '../act/notes'
-import { getPlanTab, getSections, getTask, updateSections } from '../state/atoms'
+import { getPlanPage, getPlanTab, getSections, getTask, getTaskPage, updatePlanPage, updateSections } from '../state/atoms'
 import type { On } from '../state/constants'
 import { memory } from '../state/memory'
+import { drawBlocks } from './blocks'
 
 export function registerPlanPane(on: On) {
-  // The Plan pane: one round box per section, its first row its bold title. Every row is one `planrow:` Box, its
-  // text stripped of control bytes and cut, or wrapped, to the room the box leaves after the row's indent. While the
-  // task on show is PLANNING, a note box ends each open step and the Notes box follows More: a submit saves the note
-  // to plan-notes.md (saveNote), the pane's only write.
+  // The Plan pane: a row of page names over the page picked (model/plan-pages.ts). Most pages are blocks
+  // (draw/blocks.tsx); the Summary, Steps and Requirements pages also hold round boxes, whose first row is a bold
+  // title and whose every row is one `planrow:` Box, its text stripped of control bytes and cut, or wrapped, to the room
+  // the box leaves after the row's indent. While the task on show is PLANNING, a note box ends each open step and the
+  // Notes box ends the Summary: a submit saves the note to plan-notes.md (saveNote), the pane's only write.
   on('ui.render', { component: 'Pane', requestId: PLAN_PANE }, async ($, e) => {
     const { Box, Button, Input, Link, Text } = $.ui.resolve(e)
     const tab = await getPlanTab($)
@@ -61,12 +64,17 @@ export function registerPlanPane(on: On) {
         {j === 0 && l.startsWith(`${label}:`) ? [<Text key="label" dimColor>{`${label}:`}</Text>, <Text key="text">{l.slice(label.length + 1)}</Text>] : <Text>{l}</Text>}
       </Box>
     ))
-    // The keys line (tabKeysHint), dim, last in the first box: the Header, or the no-plan box.
+    // The keys line (tabKeysHint), dim, last on every page, or in the no-plan box.
     const keysLine = planProse('tab-keys', tabKeysHint(PLAN_PANE), 0, { dimColor: true })
     const v = tab?.view ?? null
     if (!v || v.plan.steps.length === 0) {
       return <Box key="plan:empty" borderStyle="round" flexDirection="column" paddingX={1}>{planProse('empty', 'No plan to show yet.', 0)}{keysLine}</Box>
     }
+    const taskPage = await getTaskPage($)
+    const pages = planPages(v, t, taskPage)
+    const key = pageKey(v, t)
+    const picked = shownPage(pages, await getPlanPage($), key)
+    const openAt = { slug: v.slug, listed: (await $.ui.panes().catch(() => [])).map(x => x.id) }
     // Notes are taken only while the plan on show waits for approval.
     const canNote = t?.status === 'PLANNING' && t.slug === v.slug
     const notes = canNote ? (tab?.notes ?? []) : []
@@ -148,11 +156,14 @@ export function registerPlanPane(on: On) {
         : s.sketch
           ? [planLine(`${at}:sketch`, 'Sketch:', 2, { dimColor: true }), ...s.sketch.code.map((l, i) => planLine(`${at}:sketch-${i}`, ` ${code(l)}`, 4))]
           : []
+      const work = taskPage?.slug === v.slug ? (taskPage.work.find(w => w.step === s.n)?.lines ?? []) : []
       return [
+        ...(work.length > 0 ? [planLine(`${at}:work`, 'What gets done', 2, { bold: true }), ...work.flatMap((l, i) => planProse(`${at}:work-${i}`, `${l.depth > 0 ? '– ' : '· '}${l.text}`, 2 + l.depth * 2))] : []),
         ...fields.filter(([, text]) => text !== '').flatMap(([label, text]) => planField(`${at}:${label}`, label, text, 2)),
         ...s.files.map(f => planLine(`${at}:file:${f.path}`, [fileMark(f.path, v.files), f.path].filter(Boolean).join(' '), 2)),
-        s.requirements.length > 0 ? planLine(`${at}:reqs`, `Reqs ${s.requirements.join(', ')}`, 2) : null,
+        ...s.requirements.flatMap(n => planProse(`${at}:req-${n}`, `R${n} ${v.requirements.find(r => Number(r.n) === n)?.title ?? ''}`.trim(), 2)),
         ...block,
+        <Box key={`page:step-${s.n}`} flexDirection="column" marginLeft={2}>{drawBlocks($, $.ui.resolve(e), `page:step-${s.n}`, stepParts(v, s.n), W - 2, openAt)}</Box>,
         ...planStepFindings(v, s).flatMap((f, i) => planProse(`${at}:finding-${i}`, `${f.tag}${f.id ? ` ${f.id}` : ''}: ${f.title}`, 2)),
         canNote
           ? (
@@ -164,15 +175,18 @@ export function registerPlanPane(on: On) {
           : null,
       ]
     }
-    // The plan box: the approach (each of its lines, so a sub-bullet or later paragraph starts a row), the build waves
-    // under the row that says what a wave is, and a fold per step.
-    const waves = waveRows(v)
-    const planBox = (
-      <Box key="plan:plan" borderStyle="round" flexDirection="column" paddingX={1}>
-        {planLine('plan:title', 'The plan', 0, { bold: true })}
-        {v.plan.approach.split('\n').filter(l => l.trim() !== '').flatMap((l, i) => planProse(`plan:approach-${i}`, l, 0))}
-        {waves.length > 0 ? planProse('plan:waves', 'steps in one wave share no files and wait on no step in it', 0, { dimColor: true }) : null}
-        {waves.map((w, i) => planLine(`plan:wave-${i}`, w, 0))}
+    // The approach, each of its lines, so a sub-bullet or later paragraph starts a row.
+    const approach = v.plan.approach.split('\n').filter(l => l.trim() !== '')
+    const ideaBox = approach.length > 0 ? (
+      <Box key="plan:idea" borderStyle="round" flexDirection="column" paddingX={1}>
+        {planLine('idea:title', 'The idea', 0, { bold: true })}
+        {approach.flatMap((l, i) => planProse(`plan:approach-${i}`, l, 0))}
+      </Box>
+    ) : null
+    // A fold per step.
+    const stepsBox = (
+      <Box key="plan:steps" borderStyle="round" flexDirection="column" paddingX={1}>
+        {planLine('steps:title', 'Steps', 0, { bold: true })}
         {v.plan.steps.flatMap(s => {
           const open = isOpen(`step:${s.n}`)
           const marked = savedNote(`step:${s.n}`) !== '' ? { drawn: `${s.n}. ✎ ${s.title}`, labelTail: ', has a note' } : {}
@@ -207,41 +221,9 @@ export function registerPlanPane(on: On) {
     ) : null
     // Decide: each open question with its recommended answer, as prose.
     const decideBox = v.plan.decide.length > 0 ? (
-      <Box key="plan:decide" borderStyle="round" flexDirection="column" paddingX={1}>
-        {planLine('decide:title', 'Decide', 0, { bold: true })}
+      <Box key="plan:decide" borderStyle="round" borderColor="warning" flexDirection="column" paddingX={1}>
+        {planLine('decide:title', '◆ To decide', 0, { bold: true, color: 'warning' })}
         {v.plan.decide.flatMap((d, i) => planProse(`decide:${i}`, d.recommended ? `${d.question} (recommended: ${d.recommended})` : d.question, 0))}
-      </Box>
-    ) : null
-    // Top risks: the first three, each with a dim row naming the steps its trailing `(step N)` names.
-    const risks = riskRows(v)
-    const risksBox = risks.length > 0 ? (
-      <Box key="plan:risks" borderStyle="round" flexDirection="column" paddingX={1}>
-        {planLine('risks:title', 'Top risks', 0, { bold: true })}
-        {risks.flatMap((r, i) => [...planProse(`risks:${i}`, r.text, 0), ...(r.steps.length > 0 ? [planLine(`risks:${i}:steps`, stepList(r.steps), 2, { dimColor: true })] : [])])}
-      </Box>
-    ) : null
-    // More: a fold per section with content, each opening to its rows.
-    const planned = plannedFiles(v)
-    const bullets = (section: string, list: string[]) => () => list.flatMap((t, i) => planProse(`more:${section}-${i}`, `· ${t}`, 2))
-    const history = historyRows(v)
-    const moreFolds: [string, string, boolean, () => ReturnType<typeof planLine>[]][] = [
-      ['files', `Files (${planned.length})`, planned.length > 0, () => planned.map(f => planLine(`more:file:${f.path}`, [fileMark(f.path, v.files), f.path].filter(Boolean).join(' '), 2))],
-      ['docs', 'Docs', v.plan.docs.length > 0, bullets('docs', v.plan.docs)],
-      ['accessibility', 'Accessibility', v.plan.accessibility.length > 0, bullets('accessibility', v.plan.accessibility)],
-      ['security', 'Security', v.plan.security.length > 0, bullets('security', v.plan.security)],
-      ['lessons', 'Lessons', v.plan.lessons.length > 0, bullets('lessons', v.plan.lessons)],
-      ['history', 'History', history.length > 0, () => history.flatMap((h, i) => (h.kind === 'changes'
-        ? [planLine(`more:history-${i}`, h.text, 2, { bold: true })]
-        : planProse(`more:history-${i}`, h.kind === 'bullet' ? `· ${h.text}` : h.text, 2)))],
-    ]
-    const shownFolds = moreFolds.filter(([, , has]) => has)
-    const moreBox = shownFolds.length > 0 ? (
-      <Box key="plan:more" borderStyle="round" flexDirection="column" paddingX={1}>
-        {planLine('more:title', 'More', 0, { bold: true })}
-        {shownFolds.flatMap(([section, title, , rows]) => {
-          const open = isOpen(section)
-          return [planFold(`${v.slug}:plan:${section}`, title, open), ...(open ? rows() : [])]
-        })}
       </Box>
     ) : null
     // Notes: how many notes wait for the planner, and the note on the whole plan.
@@ -257,30 +239,41 @@ export function registerPlanPane(on: On) {
     // plan.html's link while the page exists, with a copy button beside it, as the Ticket box's link has (a Link is no
     // focus stop); the label is the short fixed `plan.html`, so the button is never pushed out of the row.
     const html = v.html
+    const headerBox = (
+      <Box key="plan:header" borderStyle="round" flexDirection="column" paddingX={1}>
+        {planLine('header:title', v.plan.title || v.slug, 0, { bold: true })}
+        {planLine('header:line', head.line, 0)}
+        {items ? wrap(items, W, W).map((l, j) => planLine(`header:items-${j}`, l, 0)) : null}
+        {html !== null
+          ? (
+            <Box key="planrow:header:html" flexDirection="row" gap={1}>
+              {/* The 5 is `copy` and the gap before it. */}
+              <Link href={fileHref(html)} label={cutEnd('plan.html', W - 5)} />
+              <Button key="plan-html-copy" plain dimColor label="copy plan.html path" onPress={press => void $.ui.copy({ text: html, surface: press.surface }).catch(() => undefined)}><Text>copy</Text></Button>
+            </Box>
+          )
+          : null}
+      </Box>
+    )
+    // The page names, the one shown in bold. A press keeps the page for this task until its plan's part of life changes.
+    const nav = (
+      <Box key="plan:nav" flexDirection="row" flexWrap="wrap" columnGap={2}>
+        {pages.map(x => (
+          <Button key={`planpage-${x.id}`} plain hover={{ color: 'claude' }} label={`${x.title}${x.id === picked?.id ? ', shown' : ''}`} onPress={() => void updatePlanPage($, () => ({ key, page: x.id }))}>
+            <Text bold={x.id === picked?.id} color={x.id === picked?.id ? 'claude' : undefined} dimColor={x.id !== picked?.id}>{x.title}{x.count ? ` ${x.count}` : ''}</Text>
+          </Button>
+        ))}
+      </Box>
+    )
+    const id: PlanPageId | null = picked?.id ?? null
+    const blocks = drawBlocks($, $.ui.resolve(e), `page:${id ?? ''}`, picked?.blocks ?? [], W + 4, openAt)
     return (
       <Box flexDirection="column" gap={1}>
-        <Box key="plan:header" borderStyle="round" flexDirection="column" paddingX={1}>
-          {planLine('header:title', v.plan.title || v.slug, 0, { bold: true })}
-          {planLine('header:line', head.line, 0)}
-          {items ? wrap(items, W, W).map((l, j) => planLine(`header:items-${j}`, l, 0)) : null}
-          {html !== null
-            ? (
-              <Box key="planrow:header:html" flexDirection="row" gap={1}>
-                {/* The 5 is `copy` and the gap before it. */}
-                <Link href={fileHref(html)} label={cutEnd('plan.html', W - 5)} />
-                <Button key="plan-html-copy" plain dimColor label="copy plan.html path" onPress={press => void $.ui.copy({ text: html, surface: press.surface }).catch(() => undefined)}><Text>copy</Text></Button>
-              </Box>
-            )
-            : null}
-          {keysLine}
-        </Box>
-        {ticketBox}
-        {planBox}
-        {criteriaBox}
-        {decideBox}
-        {risksBox}
-        {moreBox}
-        {notesBox}
+        {nav}
+        {id === 'summary' ? [headerBox, decideBox, ideaBox] : id === 'steps' ? stepsBox : id === 'requirements' ? criteriaBox : null}
+        {blocks}
+        {id === 'summary' ? [ticketBox, notesBox] : null}
+        <Box key="plan:keys" flexDirection="column">{keysLine}</Box>
       </Box>
     )
   })

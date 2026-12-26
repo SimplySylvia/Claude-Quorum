@@ -56,8 +56,10 @@ const skill = atom({ plugin: 'quorum', key: 'skill' } as const, null, { shape: '
 const cleared = atom({ plugin: 'quorum', key: 'cleared' } as const, null, { shape: 'cleared-1' })
 // The Quorum panel's pages: what the task's own page shows beyond its snapshot, the home page (read when it can show),
 // and the page the person went to, which a session start sets back to the task's.
-const taskPage = atom({ plugin: 'quorum', key: 'taskpage' } as const, null, { shape: 'taskpage-1' })
+const taskPage = atom({ plugin: 'quorum', key: 'taskpage' } as const, null, { shape: 'taskpage-2' })
 const home = atom({ plugin: 'quorum', key: 'home' } as const, null, { shape: 'home-1' })
+// The page of the Plan panel the person pressed, for one task while its plan is agreed or built (pageKey).
+const planPage = atom({ plugin: 'quorum', key: 'planpage' } as const, null, { shape: 'planpage-1' })
 const panelPage = atom({ plugin: 'quorum', key: 'panelpage' } as const, 'task', { shape: 'panelpage-1' })
 // When the person last sent a prompt, for "Since you left".
 const lastPrompt = atom({ plugin: 'quorum', key: 'lastprompt' } as const, 0, { shape: 'lastprompt-1' })
@@ -215,6 +217,14 @@ export function getHome($: EngineInterface) {
 
 export function updateHome($: EngineInterface, next: (was: Home | null) => Home | null) {
   return update($, home, next)
+}
+
+export function getPlanPage($: EngineInterface) {
+  return read($, planPage)
+}
+
+export function updatePlanPage($: EngineInterface, next: (was: { key: string; page: string } | null) => { key: string; page: string } | null) {
+  return update($, planPage, next)
 }
 
 export function getPanelPage($: EngineInterface) {

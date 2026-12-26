@@ -48,7 +48,7 @@ in a wide fullscreen terminal, and sits above the prompt otherwise.
 | Tab | Shows |
 |---|---|
 | Quorum | The Run, Map, Task and Now cards and the folds, with an Agents line and a Files line under the Now card |
-| Plan | The whole plan, only while the task is PLANNING or BUILDING. See [The Plan tab](#the-plan-tab) |
+| Plan | The whole plan, from its first draft to the end of the task. See [The Plan tab](#the-plan-tab) |
 | Agents | What each Quorum agent is doing, live. See [The Agents tab](#the-agents-tab) |
 | Files | The task's file tree. See [The file tree](#the-file-tree) |
 
@@ -191,26 +191,36 @@ while the question waits, type a note as its free-text answer instead, which cou
   answer, to the planner for a revised plan.
 - **Change the spec** halts the task for `/quorum:spec-and-eval --redesign <slug>`.
 
-While a task's plan waits for you, a pane titled **Plan** shows the whole plan beside the dashboard. It writes only
-`.tasks/<slug>/plan-notes.md`, while the task is PLANNING. A revised plan shows as soon as the planner saves it.
+A pane titled **Plan** shows the whole plan beside the dashboard. It writes only `.tasks/<slug>/plan-notes.md`, while
+the task is PLANNING. A revised plan shows as soon as the planner saves it.
 
-- **It opens** with the other tabs while the task is PLANNING or BUILDING, and at each question the plan skill asks,
+- **It opens** with the other tabs from the plan's first draft to the end of the task, and at each question the plan skill asks,
   if the terminal is wide enough.
 - **The `Plan` button** beside the **Plan steps** title adds it as a tab at any width, while the task is PLANNING or
   BUILDING. To show it, press Shift+Tab past the `✕` and the tabs to the right of Plan (Files and Agents when they're
   up), then Enter.
-- **It closes** once the task leaves BUILDING (or PLANNING, for a halt), or another task or none is on show. Closing
-  the Quorum tab closes it too, except while the plan question is open.
+- **It closes** when another task or none is on show, or the task goes back to its spec. Closing the Quorum tab closes
+  it too, except while the plan question is open.
 
-Its boxes are a header (requirements covered, open questions, and a link to `plan.html`), the ticket, the approach
-and build waves with a fold per step, the criteria, Decide, top risks, and More. See the
-[reference](dashboard-reference.md#the-plan-tab). With no plan steps, it reads `No plan to show yet.`
+A row of page names runs along its top, one for each part the plan has something for. Press a name to show it. While
+the plan waits for you the pane opens on **Summary**; once you approve it, on **Progress**.
+
+| Page | What it answers |
+|---|---|
+| Summary | What to decide, the idea, whether you can trust this draft, the ticket, and your note on the whole plan |
+| Order, Steps | What waits for what, and everything about one step: what gets done, its files, its risks and what would prove it |
+| Parts, Requirements, Tests | How the parts talk, how each requirement is checked, and what would make each test fail |
+| Files, Risks, Docs, Promises | Every file by folder, every risk with its steps, what gets documented, accessibility and security |
+| Review | What the reviewers raised on each draft, and what the next draft changed for it |
+| Progress, Different | After you approve: each built step with its commit and time, and where the build left the plan |
+
+See the [reference](dashboard-reference.md#the-plan-tab). With no plan steps, it reads `No plan to show yet.`
 
 ### Notes and the approval summary: details
 
 | Item | Detail |
 |---|---|
-| The boxes | Each open step ends with a box labelled `Note on step <n>`; a **Notes** box after More holds `Note on the whole plan` and the count (`✎ 2 notes pending`) |
+| The boxes | Each open step ends with a box labelled `Note on step <n>`; a **Notes** box at the end of Summary holds `Note on the whole plan` and the count (`✎ 2 notes pending`) |
 | Saving | Press Enter (`save note`). Saving a box empty removes its note. A step with a note shows `✎` |
 | A failed save | A row under the box reads `note on step <n> not saved: …`, and the box keeps your text |
 

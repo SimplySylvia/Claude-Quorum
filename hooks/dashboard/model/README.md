@@ -28,5 +28,6 @@ takes `$`, so every function can be tested by calling it.
 | `resume-card.ts` | A stopped run's card: its parser, the card for a run that ended without one, its texts and its rows |
 | `ready.ts` | The card that offers to go on right after a clear, and where a task is in plain words |
 | `plan-view.ts` | The Plan tab's model under its older names, the link to plan.html, and the approval frame's rows |
+| `plan-pages.ts` | The Plan panel's pages: which ones a plan has something for, and the blocks on each |
 | `plan-md.js` | The readers of a task's files and the Plan model, shared with plan.html, so it is plain JavaScript |
 | `plan-md.d.ts` | The types of `plan-md.js` |
