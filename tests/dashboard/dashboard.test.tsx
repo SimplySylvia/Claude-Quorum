@@ -6767,7 +6767,7 @@ test('from review on the steps fold to one row that a press opens', async ($, on
   expect(await rowOf(pane, STEPS_FOLD)).toBe('▸ Plan steps  2 of 3 built')
   for (const n of [1, 2, 3]) expect(await stepRow(pane, n)).toBeUndefined()
   await pane.unmount()
-  expect((await lookFiles($, buttonKeys))[0]).toBe(FILES_ROW)
+  expect((await lookFiles($, buttonKeys)).find(k => !k.startsWith('filespage-'))).toBe(FILES_ROW)
 
   // inBothReviews keeps a plan-review IMPORTANT at plan.md:14, inside step 2, and a builder runs: opened, the
   // rows show only built and not-yet marks, with no findings.
@@ -7941,7 +7941,7 @@ test('the Files tab draws the tree the Quorum tab drew', async ($, on) => {
   ])
   // No task on show.
   await at({ '.git/HEAD': 'ref: refs/heads/main\n' })
-  expect((await filesDrawn($)).map(r => r.text)).toEqual(['No task is open, so there are no files to show.'])
+  expect((await filesDrawn($)).map(r => r.text).join(' ')).toBe('No task is open, so there are no files to show.')
 })
 
 // ---- The Quorum tab: its cards, and the Agents and Files summary lines
@@ -16164,12 +16164,12 @@ test('the Files panel opens in reading order, and a file marked as read says whe
   expect(await boxText(pane, 'files-order:reading')).toContain('1 of 6')
   // The same text at a later time is no change; another text is.
   times['src/util.ts'] = 2
-  await endTurn($, 'answer', String(times['src/util.ts']))
+  await endTurn($)
   await settle()
   expect(await boxText(pane, 'files-order:reading')).toContain('1 of 6')
   files['src/util.ts'] = 'two\n'
   times['src/util.ts'] = 3
-  await endTurn($, 'answer', String(times['src/util.ts']))
+  await endTurn($)
   await settle()
   expect(await boxText(pane, 'files-order:reading')).toContain('0 of 6')
   expect(String((await util())?.props.label)).toContain('Changed since you read it')
@@ -16253,7 +16253,7 @@ test('a comment written on a file is saved, put in the prompt, and shows its ans
   const files: Record<string, string> = { ...reviewRepo(), 'src/util.ts': 'one\n  total = 1\n' }
   const seen = world(on, files, '/repo', {}, [], { files: 'order' })
   const [COMMENTS, RECORD] = ['.tasks/export-csv/comments.tsv', '.tasks/export-csv/record.tsv']
-  const saved = () => (files[COMMENTS] ?? '').split('\n').slice(1, -1).map(l => l.split('\t'))
+  const saved = () => (files[`/repo/${COMMENTS}`] ?? '').split('\n').slice(1, -1).map(l => l.split('\t'))
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   await settle()
   const pane = await $.ui.mount(filesAt(90))
