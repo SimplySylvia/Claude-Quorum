@@ -1034,7 +1034,7 @@ These are in `bin/`, on the Bash PATH while the plugin is enabled. From a termin
 | `quorum-research-check` | Checks research claims |
 | `quorum-review-brief` | The part of `rd.md` and `eval.md` a diff range's reviewer needs |
 | `quorum-reviews` | Tidies up unfinished `/quorum:review` runs |
-| `quorum-say` | Prints [what a build says](#what-a-build-says) in the chat |
+| `quorum-say` | Prints [what a build says](#what-a-build-says) and [the stop card](running-a-task.md#where-it-stops) in the chat |
 | [`quorum-run`](#quorum-run-marker) | Marks a `/quorum:run` session, for the run guard, and saves the run's settings |
 | `quorum-secrets` | Finds secrets before they're read or committed |
 | `quorum-session` | Summarizes session logs, for `/quorum:retro`. `requests` counts the API requests a session's context holds since its last compaction. `leftovers` lists the files other sessions left behind, and `leftovers --remove <id>` removes one id's ([details](#leftovers)) |

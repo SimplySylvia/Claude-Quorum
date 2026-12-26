@@ -39,6 +39,12 @@ export function stoppedText(slug: string, stop: Stop): string {
   return `${slug ? `${slug} stopped` : 'the run stopped'}: ${stopWords(stop)}`
 }
 
+// The toast, without the slug, for a second failure of the checks in a row, before the Stop hook's limit stops the task.
+// The first is ordinary work, which the rail shows; null for it and for any other count.
+export function failingToast(was: number, now: number): string | null {
+  return was < 2 && now === 2 ? 'the checks failed twice in a row · if they keep failing, Quorum stops and asks you' : null
+}
+
 // A status in words, for where a run ended. One not listed is told as it is.
 const STATUS_WORDS: Record<string, string> = {
   SPECCING: 'writing the spec',

@@ -2,74 +2,65 @@ import { expect, test } from 'claude-code/testing'
 import type { On, RenderSurface } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
 
-import { parseResumeCard, resumeFields, resumeRows, spans } from '../../hooks/dashboard/model/resume-card'
-import { RESUME_CARD_BLOCK } from './fixtures/resume-card'
+import { parseResumeCard, resumeFields, resumeRows, spans, stopFrom } from '../../hooks/dashboard/model/resume-card'
+import { CHECKS_CARD, RETHINK_CARD } from './fixtures/resume-card'
 import { settle, world } from './fixtures/world'
 
-// The card a real run printed on 2026-12-23, with the question the run added under it.
-const REAL = [
-  'If you choose **"Leave it for now"**, everything stays as it is.',
-  '',
-  '**Resume card · plan-forecast**',
-  '',
-  '- **Status:** AWAITING-HUMAN · round 3 · MEDIUM',
-  '- **Why it stopped:** the merge was refused because the main folder counts as busy (`quorum-branch` exit 5)',
-  '- **Resume:** `/quorum:run plan-forecast`',
-  '- **Branch:** `feat/plan-forecast`, `C:/work/repo/.claude/worktrees/plan-forecast`',
-  '- **Owed:** nothing',
-  '- **Proof:** `proof-final.md` · Result: ALL PASS',
-  '',
-  'Should I clear what blocks the merge, then try it again?',
-].join('\n')
-const card = (slug: string, status: string, resume: string) =>
-  `**Resume card · ${slug}**\n\n- **Status:** ${status}\n- **Why it stopped:** the halt\n- **Resume:** \`${resume}\`\n- **Owed:** human review\n- **Proof:** no proof yet`
+const card = (title: string, command: string, slug = 'a-1') => `**${title}**\n\n${slug} · Plan\n\n- **Why:** one\n- **Safe:** two\n- **Continue:** \`${command}\``
 
-test('resume card: reads the card a run printed, with text before and after it', () => {
+test('stop card: reads the card a run printed, with text before and after it', () => {
   const want = {
-    slug: 'plan-forecast', status: 'AWAITING-HUMAN · round 3 · MEDIUM',
-    why: 'the merge was refused because the main folder counts as busy (`quorum-branch` exit 5)',
-    resume: '/quorum:run plan-forecast', branch: '`feat/plan-forecast`, `C:/work/repo/.claude/worktrees/plan-forecast`',
-    owed: 'nothing', proof: '`proof-final.md` · Result: ALL PASS',
+    slug: 'csv-export', where: 'Build, step 3 of 4', title: 'Stopped: the checks failed 3 times', tone: 'error',
+    why: 'Each fix left at least one check failing', safe: '2 of 4 steps, committed on `feat/csv-export`', owed: '', ways: [],
+    label: 'Find the cause', command: 'Find out why the checks of csv-export fail, and fix the cause', after: '/quorum:run csv-export',
   }
-  expect(parseResumeCard(REAL)).toEqual(want)
-  expect(parseResumeCard(REAL.replaceAll('\n', '\r\n'))).toEqual(want)
-  expect(parseResumeCard(REAL.replace('counts as busy', 'counts\n  as busy'))).toEqual(want)
+  const text = `The last check output is above.\n${CHECKS_CARD}\nShould I look for the cause?`
+  expect(parseResumeCard(text)).toEqual(want)
+  expect(parseResumeCard(text.replaceAll('\n', '\r\n'))).toEqual(want)
+  expect(parseResumeCard(text.replace('at least', 'at\n  least'))).toEqual(want)
 })
 
-test("resume card: reads every field of the run skill's block", () => {
-  const c = parseResumeCard(RESUME_CARD_BLOCK.replaceAll('<slug>', 'csv-export'))
-  expect(c?.resume).toBe('/quorum:run csv-export')
-  expect(Object.values(c ?? {}).filter(v => v === '')).toEqual([])
-  expect(c && resumeFields(c).map(f => f.key)).toEqual(['status', 'why', 'branch', 'owed', 'proof'])
+test('stop card: a rethink is amber, and lists the ways on', () => {
+  const c = parseResumeCard(RETHINK_CARD)
+  expect([c?.tone, c?.command]).toEqual(['warning', '/quorum:spec-and-eval --redesign csv-export'])
+  expect(c?.ways).toEqual(['Make every cell safe in one place (low risk, 1 step)', 'Write files instead of printing (a new plan)'])
+  expect(c && resumeFields(c).map(f => [f.key, f.isWarning])).toEqual([['why', false], ['safe', false], ['owed', true]])
 })
 
-test('resume card: takes a redesign command, and no command for another task or of another kind', () => {
-  expect(parseResumeCard(card('a-1', 'HALTED · round 3 · HIGH', '/quorum:spec-and-eval --redesign a-1'))?.resume).toBe('/quorum:spec-and-eval --redesign a-1')
-  expect(parseResumeCard(card('a-1', 'READY · round 1 · LOW', '/quorum:run b-2'))).toBeNull()
-  expect(parseResumeCard(card('a-1', 'READY · round 1 · LOW', '/clear'))).toBeNull()
-  expect(parseResumeCard(card('a-1', '', '/quorum:run a-1'))).toBeNull()
-  expect(parseResumeCard(`An example:\n\`\`\`markdown\n${card('a-1', 'READY · round 1 · LOW', '/quorum:run a-1')}\n\`\`\``)).toBeNull()
-  expect(parseResumeCard('Done.')).toBeNull()
-})
-
-test('resume card: tones follow the status, what is owed and the proof', () => {
-  const tones = (text: string) => {
-    const c = parseResumeCard(text)
-    return c && Object.fromEntries(resumeFields(c).map(f => [f.key, f.tone]))
-  }
-  expect(tones(REAL)).toEqual({ status: null, why: null, branch: null, owed: null, proof: 'success' })
-  expect(tones(card('a-1', 'ESCALATED (from BUILDING) · round 0 · LOW', '/quorum:run a-1'))).toEqual({ status: 'error', why: null, owed: 'warning', proof: null })
+test('stop card: only a card for its own task, with a command it knows, and no example', () => {
+  expect(parseResumeCard(card('You stopped the run', '/quorum:run a-1'))?.tone).toBe(null)
+  expect(parseResumeCard(card('You stopped the run', '/quorum:run b-2'))).toBe(null)
+  expect(parseResumeCard(card('You stopped the run', '/clear'))).toBe(null)
+  expect(parseResumeCard(card('All done', '/quorum:run a-1'))).toBe(null)
+  expect(parseResumeCard(`An example:\n\`\`\`markdown\n${card('You stopped the run', '/quorum:run a-1')}\n\`\`\``)).toBe(null)
+  expect(parseResumeCard('Done.')).toBe(null)
   expect(spans('`a` then **b**')).toEqual([{ text: 'a', isCode: true }, { text: ' then b', isCode: false }])
 })
 
-test('resume card: terminal rows fit, with the whole command', () => {
-  const c = parseResumeCard(REAL)
-  if (!c) throw new Error('no card')
-  for (const columns of [120, 80, 50]) {
-    const { head, resume, foot } = resumeRows(c, columns)
-    const text = (rows: typeof head) => rows.map(r => r.parts.map(p => p.text).join(''))
-    for (const line of [...text(head), ...text(foot)]) expect(line.length <= columns - 1, `${columns}: ${line}`).toBe(true)
-    expect(text(resume)).toEqual(['▶ Resume /quorum:run plan-forecast'])
+const task = {
+  slug: 'a-1', branch: 'feat/a-1', status: 'BUILDING', risk: 'MEDIUM', isFast: false, round: 0, rounds: [], planSteps: 4, builtSteps: 1,
+  builtList: [1], steps: [1, 2, 3, 4].map(n => ({ n })), escalatedCause: 'failed', stopBlocks: 3, stopTimeouts: 1,
+} as unknown as Parameters<typeof stopFrom>[0]
+
+test('stop card: a run that ended without one still says why, and what is safe', () => {
+  const c = stopFrom(task, 'error')
+  expect([c.title, c.where, c.safe, c.command]).toEqual(['Interrupted by an error', 'Build, step 2', '1 of 4 steps, committed on `feat/a-1`', '/quorum:run a-1'])
+  expect(stopFrom(task, 'escalated').title).toBe('Stopped: the checks failed 3 times')
+  expect(stopFrom({ ...task, escalatedCause: 'timeout' }, 'escalated').label).toBe('Raise the limit')
+  expect(stopFrom({ ...task, escalatedCause: 'killed' }, 'escalated').label).toBe('Try again')
+})
+
+test('stop card: terminal rows fit, with the whole command', () => {
+  for (const [text, first] of [[CHECKS_CARD, '✗'], [RETHINK_CARD, '◆']] as const) {
+    const c = parseResumeCard(text)
+    if (!c) throw new Error('no card')
+    for (const columns of [120, 80, 50]) {
+      const { head, resume, foot } = resumeRows(c, columns)
+      const lines = (rows: typeof head) => rows.map(r => r.parts.map(p => p.text).join(''))
+      for (const line of [...lines(head), ...lines(foot)]) expect(`${columns}: ${line.length <= columns - 1}`).toBe(`${columns}: true`)
+      expect(lines(head)[0]?.[0]).toBe(first)
+      expect(lines(resume).join(' ')).toContain(c.command)
+    }
   }
 })
 
@@ -100,41 +91,41 @@ async function drawn($: Engine, surface: RenderSurface) {
   return { keys, buttons: buttons.length, text }
 }
 
-test('resume card: the band draws it on the terminal and the app until the next turn', async ($, on) => {
+test('stop card: the band draws it on the terminal and the app until the next turn', async ($, on) => {
   kit(on)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   await startTurn($)
-  await answer($, REAL)
+  await answer($, CHECKS_CARD)
   const app = await drawn($, 'desktop')
-  expect(app.keys).toEqual(['resume-card', 'resume-card:title', 'resume-card:status', 'resume-card:why', 'resume-card:branch', 'resume-card:owed', 'resume-card:proof', 'resume-card:hint'])
+  expect(app.keys).toEqual(['resume-card', 'resume-card:title', 'resume-card:why', 'resume-card:safe'])
   expect(app.buttons).toBe(1)
-  for (const want of ['plan-forecast', 'Pick up where it stopped', 'AWAITING-HUMAN · round 3 · MEDIUM', 'proof-final.md · Result: ALL PASS']) expect(app.text).toContain(want)
+  for (const want of ['csv-export · Build, step 3 of 4', 'Stopped: the checks failed 3 times', '2 of 4 steps, committed on feat/csv-export']) expect(app.text).toContain(want)
   expect(app.text).not.toMatch(/`|\*\*/)
   const terminal = await drawn($, 'terminal')
   expect(terminal.buttons).toBe(1)
-  expect(terminal.text).toContain('▶ Resume /quorum:run plan-forecast')
+  expect(terminal.text).toContain('▶ Find the cause')
   await startTurn($)
   expect((await drawn($, 'desktop')).keys).toEqual([])
 })
 
-test("resume card: an agent's or an aborted turn draws none", async ($, on) => {
+test("stop card: an agent's or an aborted turn draws none", async ($, on) => {
   kit(on)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   for (const o of [{ agentId: 'sub-1' }, { reason: 'aborted' }] as const) {
     await startTurn($)
-    await answer($, REAL, o)
+    await answer($, CHECKS_CARD, o)
     expect((await drawn($, 'desktop')).keys).toEqual([])
   }
 })
 
-test('resume card: its button puts the command in the prompt and sends nothing', async ($, on) => {
+test('stop card: its button puts the command in the prompt and sends nothing', async ($, on) => {
   const seen = kit(on)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   await startTurn($)
-  await answer($, REAL)
+  await answer($, CHECKS_CARD)
   const ui = await mount($, 'desktop')
   await ui.press({ key: 'resume-card:resume' })
   await later()
   await ui.unmount()
-  expect(seen.filled).toEqual(['/quorum:run plan-forecast '])
+  expect(seen.filled).toEqual(['Find out why the checks of csv-export fail, and fix the cause '])
 })
