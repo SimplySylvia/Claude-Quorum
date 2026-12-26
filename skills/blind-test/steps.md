@@ -203,8 +203,7 @@ and never count toward the halt.
   first, reviews the fix, and returns here.
 - **Some, and `blind_runs` is 2 or more:** the fixes aren't converging. `quorum-state set status HALTED`,
   `quorum-active-task --clear`, and `quorum-state log` a post-mortem, under the heading `## Post-mortem`, with two
-  redesign options, as
-  `/quorum:review-loop` does. Tell the user to run `/quorum:spec-and-eval --redesign <slug>`.
+  redesign options, in the shape `skills/review-loop/steps.md` section 5 gives. Tell the user to run `/quorum:spec-and-eval --redesign <slug>`.
 
 `quorum-state log` a short block for this run either way: the security and accessibility summary lines, the blind
 test result, the blockers, the triage counts, with `CAUSED-LOW` counted separately, and the line `quorum-files

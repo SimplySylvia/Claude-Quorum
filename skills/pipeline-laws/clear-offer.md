@@ -16,5 +16,5 @@ To keep going as is: <resume>
   only together with the mod and `tests/dashboard/fixtures/clear-offer.ts`.
 - It is not a question. It uses no AskUserQuestion, so `skills/pipeline-laws/asking.md` doesn't apply. It sends no
   hook `systemMessage`.
-- It prints no resume card, runs no `quorum-run leave` and no `quorum-active-task --clear`, and changes no status.
+- It prints no stop card, runs no `quorum-run leave` and no `quorum-active-task --clear`, and changes no status.
 - Inside a run, the boundary's step has already run `quorum-run offered`.

@@ -3,7 +3,7 @@
 import type { EngineInterface } from 'claude-code'
 import type { PlanNote, PlanView, RunMarker, Snapshot } from '../../../types'
 import { isSessionId } from '../model/map'
-import { endedText, runToast, statusToast, stoppedText, withSlug } from '../model/notices'
+import { endedText, failingToast, runToast, statusToast, stoppedText, withSlug } from '../model/notices'
 import { currentStage, isStuck, parseFrontmatter, scalar } from '../model/task'
 import { prOf, railFor } from '../model/words'
 import { gitPaths, readOr } from '../read/files'
@@ -18,6 +18,7 @@ import {
 import { memory } from '../state/memory'
 import { readOutcomes } from './agents'
 import { announce } from './announce'
+import { showSilentStop } from './clear-offer'
 import { checkCleared } from './divider'
 import { clearEdit, EDIT_STATUSES } from './edits'
 import { lookupMapStates, lookupPr } from './lookups'
@@ -78,17 +79,26 @@ export async function refresh($: EngineInterface, maxRounds: number, forcePr = f
       if (after.status === 'HALTED' || after.status === 'ESCALATED') {
         const text = stoppedText(after.slug, { reason: after.status, cause: after.escalatedCause, blocks: after.stopBlocks, timeouts: after.stopTimeouts })
         // In a run at this read or the one before: announced, with no status toast.
-        if (marker || wasInRun) announce($, text)
-        else $.ui.toast(text)
+        if (marker || wasInRun) {
+          announce($, text)
+          if (after.status === 'ESCALATED') showSilentStop($, after, 'escalated')
+        } else $.ui.toast(text)
       } else {
         // Claude Code draws toasts under the plugin's name ("quorum"), so the text doesn't repeat it.
         const words = marker ? runToast(after.status, after.risk, marker.until) : statusToast(after.status)
         if (words !== null) $.ui.toast(withSlug(after.slug, words))
       }
     }
+    if (after && was && was.slug === after.slug && !isStatusChange && !isStuck(after.status)) {
+      const words = failingToast(was.stopBlocks, after.stopBlocks)
+      if (words !== null) $.ui.toast(withSlug(after.slug, words))
+    }
     // A turn that died in a run, the quiet start included. A marker found gone at this read gives the run's end
     // alone, and a halt or an escalation its own message alone.
-    if (o.died && marker && !(mine && isStuck(mine.status))) announce($, stoppedText(mine?.slug ?? '', { reason: o.died }))
+    if (o.died && marker && !(mine && isStuck(mine.status))) {
+      announce($, stoppedText(mine?.slug ?? '', { reason: o.died }))
+      showSilentStop($, after, o.died)
+    }
     // The run's end, with where it stopped. A halt or an escalation was announced already: the status says so, and
     // nothing is remembered.
     if (ran && !marker) {
