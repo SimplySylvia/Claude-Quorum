@@ -16233,3 +16233,41 @@ test('the Plan panel draws the order of work in the app and says it in the termi
     await pane.unmount()
   }
 })
+
+// Fails if a comment is lost between the box and the prompt, counts as sent before the person sends it, or hides its answer.
+test('a comment written on a file is saved, put in the prompt, and shows its answer', async ($, on) => {
+  const files: Record<string, string> = { ...reviewRepo(), 'src/util.ts': 'one\n  total = 1\n' }
+  const seen = world(on, files, '/repo', {}, [], { files: 'order' })
+  const [COMMENTS, RECORD] = ['.tasks/export-csv/comments.tsv', '.tasks/export-csv/record.tsv']
+  const saved = () => (files[COMMENTS] ?? '').split('\n').slice(1, -1).map(l => l.split('\t'))
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await settle()
+  const pane = await $.ui.mount(filesAt(90))
+  const util = (await pane.findAll({ type: 'Button' })).find(b => String(b.props.label).startsWith('util.ts, '))
+  await pane.press({ key: util?.key ?? '' })
+  await settle()
+  for (const text of ['2: why one?', 'Is this file needed?']) {
+    await pane.input({ key: 'comment-new', text, kind: 'submit' })
+    await settle()
+  }
+  expect(saved().map(r => [r[0], r[1], ...r.slice(2)])).toEqual([['1', '0', 'src/util.ts', '2', 'total = 1', 'why one?'], ['2', '0', 'src/util.ts', '0', '', 'Is this file needed?']])
+  expect(await boxText(pane, 'file:comment-1')).toContain('You, on line 2')
+  await pane.press({ key: 'comment-remove-2' })
+  await settle()
+  expect(saved().length).toBe(1)
+  await pane.press({ key: 'files-back' })
+  await settle()
+  await pane.press({ key: 'files:comments:Put 1 in the prompt' })
+  await settle()
+  const prompt = seen.filled[seen.filled.length - 1] ?? ''
+  expect(prompt).toContain('1. src/util.ts:2 (total = 1): why one?')
+  expect(saved()[0]?.[1]).toBe('0')
+  await $.prompt.submit({ text: prompt, origin: { kind: 'composer' }, wait: false })
+  await settle()
+  expect(saved()[0]?.[1]).not.toBe('0')
+  files[RECORD] = `${files[RECORD] ?? '# quorum-record 1\n'}1790000000\tanswer\t1\tleft\ta reader needs it\n`
+  await rereadTask($)
+  await settle()
+  expect(await boxText(pane, 'files:sent')).toContain('a reader needs it')
+  await pane.unmount()
+})

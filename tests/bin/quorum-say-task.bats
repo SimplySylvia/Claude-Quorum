@@ -270,3 +270,18 @@ x'
   run say round 0; [ "$status" -eq 2 ]
   run say round 1 plan; [ "$status" -eq 2 ]
 }
+
+@test "an answer to a comment quotes it, says why, and is kept for the Files panel" {
+  printf '# quorum-comments 1\n1\t0\ta.py\t44\tx = 1\tWhy twice?\n2\t0\ta.py\t0\t\tDrop the legend\n' > $D/comments.tsv
+  is "$(say answered 1 done)" '✓ **Comment 1: done** · Why twice?'
+  is "$(say answered 2 left $'a reader\tneeds it')" '◆ **Comment 2: not done** · Drop the legend
+
+- **Why:** a reader needs it'
+  is "$(awk -F '\t' '$2 == "answer" { print $3 "|" $4 "|" $5 }' $D/record.tsv)" '1|done|
+2|left|a reader needs it'
+  # Nothing is recorded for a comment that isn't there, or left without a reason.
+  run say answered 3 done; [ "$status" -eq 1 ]
+  run say answered 2 left; [ "$status" -eq 2 ]
+  run say answered 2 maybe x; [ "$status" -eq 2 ]
+  is "$(grep -c answer $D/record.tsv)" 2
+}

@@ -581,6 +581,10 @@ export type ClearedShown = { session: string; record: ClearedRecord; isPlaced: b
 
 // ---- The Quorum panel's pages
 
+// A comment the person wrote on a changed file, from comments.tsv: its number in the task, when it was sent (0 for not
+// yet), the file and line (0 for the whole file), and that line's text when it was written.
+export type FileComment = { n: number; sent: number; path: string; line: number; quote: string; text: string }
+
 // One row of a task's record.tsv (libexec/task-record.sh): when, in milliseconds, its kind and its fields.
 export type RecordRow = { at: number; kind: string; fields: string[] }
 
@@ -677,6 +681,8 @@ declare module 'claude-code' {
       agentspage: Shaped<string>
       filesview: Shaped<FilesView>
       filesread: Shaped<ReadMarks>
+      // The person's comments on the files of the task on show.
+      comments: Shaped<{ slug: string; list: FileComment[] }>
       planpage: Shaped<{ key: string; page: string } | null>
       panelpage: Shaped<PanelPage>
       lastprompt: Shaped<number>
