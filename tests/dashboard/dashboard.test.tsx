@@ -10364,7 +10364,7 @@ test('a run waits on you from a question until its answer, and after a turn ends
   await $.tool.call({ tool: 'Bash', command: 'bin/quorum-run leave sess-a' })
   await startTurn($)
   expect(await words()).toBe('◆ Plan paused')
-  files[RUN_MARKER] = RUN_SINCE
+  files[RUN_MARKER] = `${RUN_SINCE}step\n`
   await $.tool.call({ tool: 'Bash', command: 'bin/quorum-run enter sess-a' })
   expect(await words()).toBe(GOING)
   asked = ask($)
