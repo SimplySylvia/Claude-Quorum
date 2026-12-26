@@ -596,7 +596,7 @@ export function registerTaskPanes(on: On, maxRounds: number, fileIcons: unknown)
     // how many are done, and, with a task on show, `Files tab` with its change's files and open IMPORTANT findings.
     // The tab names are drawn bold. A tab that isn't up (upOf: a listed pane held undrawn has no tab) starts its
     // summary with `closed, press to reopen`, and its name is a plain button that opens it with focus (openTabs, before
-    // any await) and forgets its hand close, as the Dashboard button does, so the way back is in the pane. A tab that
+    // any await) and forgets its hand close, as the rail's Open Quorum does, so the way back is in the pane. A tab that
     // is up gets no button: the engine refuses the focus of an open pressed in a pane, so a press could not show it.
     // Each summary is cut by cells to the pane's body. Under them, the keys line (tabKeysHint): the Quorum tab draws it
     // there, or under its empty card with no task, and the Files tab draws it first.

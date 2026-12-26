@@ -56,14 +56,14 @@ export async function settleRecord($: EngineInterface, turn: number, owned: numb
 
 // The task badge the band and the Now card draw (badgeFor), with what decided it: the rail, the type of the latest
 // started Quorum agent still running (null while this session's standalone review runs, since its agents leave the
-// task badge alone), and this session's skill record's state and tool words (no state for a standalone review's
+// task badge alone), and this session's skill record's state (no state for a standalone review's
 // record, `quorum:review`).
-export async function badgeNow($: EngineInterface, t: Snapshot, known: PullRequest | null): Promise<{ badge: Badge; rail: ReturnType<typeof railFor>; agentType: string | null; record: 'live' | 'paused' | null; tool: string }> {
+export async function badgeNow($: EngineInterface, t: Snapshot, known: PullRequest | null): Promise<{ badge: Badge; rail: ReturnType<typeof railFor>; agentType: string | null; record: 'live' | 'paused' | null }> {
   const isReviewing = liveReview(await getReviews($)) !== null
   const agentType = isReviewing ? null : (await getAgents($)).findLast(a => a.endedAt === null)?.type ?? null
   const r = await liveRecord($)
   const record = r && r.name !== 'quorum:review' && r.state !== 'ended' ? r.state : null
   const rail = railFor(t, known, agentType !== null)
-  const badge = badgeFor({ slug: t.slug, status: t.status, risk: t.risk, isFast: t.isFast, blindRuns: t.blindRuns, marks: t.marks, rail, agentType, record })
-  return { badge, rail, agentType, record, tool: record === 'live' ? r?.tool ?? '' : '' }
+  const badge = badgeFor({ slug: t.slug, status: t.status, risk: t.risk, isFast: t.isFast, blindRuns: t.blindRuns, marks: t.marks, rail, agentType, record, maxRounds: t.maxRounds })
+  return { badge, rail, agentType, record }
 }

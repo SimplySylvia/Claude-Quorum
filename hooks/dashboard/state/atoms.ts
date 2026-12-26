@@ -44,7 +44,7 @@ const filesShow = atom({ plugin: 'quorum', key: 'filesshow' } as const, null, { 
 const diffOpen = atom({ plugin: 'quorum', key: 'diffopen' } as const, '', { shape: 'diffopen-1' })
 // The set's tabs the person closed by hand, by pane id: a close of the pane that reached its `ui.close` hook (the
 // person's or another plugin's, not the dashboard's own, which `next.origin` names). An unasked open skips them, and
-// opens nothing while Quorum is among them; /quorum-dashboard and the Dashboard button forget the ones they reopen
+// opens nothing while Quorum is among them; /quorum-dashboard and the rail's Open Quorum forget the ones they reopen
 // (every one when Quorum wasn't up), and a session start forgets them all.
 const handClosed = atom({ plugin: 'quorum', key: 'handclosed' } as const, [], { shape: 'handclosed-1' })
 // The command skill this session last started (SkillRecord), written by the prompt.submit and skill.prompt hooks;

@@ -89,25 +89,6 @@ async function card($: Engine, k: Kit, o: { columns?: number; surface?: RenderSu
 const placedCard = async ($: Engine, id: number, columns = 120) => read(await $.ui.mount(placedAt(`clear-offer-${id}`, columns)))
 const isLiveCard = (d: Drawn) => 'clear' in d.rows && 'cont' in d.rows
 
-// The band's buttons and the run's words, as the band's first Box draws them (the row, when no card wraps it).
-type Drawing = { props?: Record<string, unknown>; children?: unknown[] }
-const isDrawing = (c: unknown): c is Drawing => typeof c === 'object' && c !== null
-const drawingText = (c: unknown): string => (typeof c === 'string' ? c : isDrawing(c) ? (c.children ?? []).map(drawingText).join('') : '')
-async function bandRow($: Engine, columns: number) {
-  const band = await $.ui.mount(bandAt(columns))
-  const items = ((await band.findAll({ type: 'Box' }))[0]?.children ?? []).filter(isDrawing)
-  await band.unmount()
-  const buttons: string[] = []
-  const texts: string[] = []
-  for (const item of items) {
-    const labels = (item.children ?? []).filter(isDrawing).map(b => b.props?.label).filter((l): l is string => typeof l === 'string')
-    if (labels.length > 0) buttons.push(...labels)
-    else texts.push(drawingText(item))
-  }
-  const last = texts[texts.length - 1] ?? ''
-  return { buttons, words: /^(autopilot ·|auto ·|▸▸|waiting|◆ |◆…|run stopped)/.test(last) ? last : '' }
-}
-
 const gateRow = (value: unknown) => ({ key: 'quorum.clear_gate', label: 'Clear gate', kind: 'number', value, provider: { kind: 'plugin', name: 'quorum' } })
 const STATE = (status: string) => `---\nslug: export-csv\nrisk: MEDIUM\nstatus: ${status}\nround: 2\nbase_sha: abc123\nstop_blocks: 0\nsignoff: null\npending_findings: []\nblind_runs: 0\n---\n## Round 1\n`
 const TASK = { '.git/HEAD': 'ref: refs/heads/feat/export-csv\n', '.tasks/export-csv/state.md': STATE('PLANNING') }
@@ -150,7 +131,10 @@ test('clear offer card: with no offer the band reads today\'s row', async ($, on
   await endTurn($, { answer: 'Done. Nothing to offer.' })
   await later()
   expect((await card($, k)).rows).toEqual({})
-  expect(await bandRow($, 140)).toEqual({ words: '', buttons: ['▶ /quorum:plan', 'Dashboard'] })
+  const band = await $.ui.mount(bandAt(140))
+  expect(await band.find({ type: 'Text', text: /^◆ Plan ready to start$/ })).toBeDefined()
+  expect((await band.find({ type: 'Button', key: 'next' }))?.props.label).toBe('Start the plan')
+  await band.unmount()
 })
 
 test('clear offer card: the gate from clear_gate, else no gate mark', async ($, on) => {

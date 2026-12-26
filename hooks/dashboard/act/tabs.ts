@@ -141,17 +141,28 @@ export async function closeRest($: EngineInterface): Promise<void> {
   }
 }
 
-// A press of the band's Dashboard button, with the due tabs, the ones up and the ones listed as its draw read them:
-// it reopens the missing tabs (reopenTabs) with focus on the first, before any await, then forgets their hand closes
-// (every one when Quorum wasn't up). With none missing it only brings Quorum forward. Never closes one.
-export async function pressDashboard($: EngineInterface, due: string[], up: string[], listed: string[], slug: string): Promise<void> {
-  const ids = reopenTabs(due, up)
-  if (ids.length === 0) {
-    await open($, true).catch(() => undefined)
-    return
-  }
-  await openTabs($, ids, slug, true, listed)
-  await forgetClosed($, ids, up.includes(PANE))
+// A press of the rail's Hide panel: close Quorum, then the rest of the set, and mark Quorum closed by hand, so nothing
+// opens the panels unasked until the person does. The close is called before any await. Never throws.
+export async function hidePanels($: EngineInterface): Promise<void> {
+  const closing = $.ui.close({ id: PANE }).catch(() => undefined)
+  await updateHandClosed($, marks => (marks.includes(PANE) ? marks : [...marks, PANE])).catch(() => undefined)
+  await closing
+  await closeRest($)
+  redraw($)
+}
+
+// A press of the rail's Read the plan, for task `slug`, with the tabs listed as its draw read them: the Plan tab comes
+// forward with focus, and its hand close is forgotten. Never throws.
+export async function pressPlan($: EngineInterface, slug: string, listed: string[]): Promise<void> {
+  await openTabs($, [PLAN_PANE], slug, true, listed)
+  await forgetClosed($, [PLAN_PANE], true)
+}
+
+// A press of the rail's Open Quorum, which shows only while Quorum isn't up, with the due tabs and the ones listed as
+// its draw read them: it opens every due tab with focus on the first, before any await, then forgets every hand close.
+export async function pressDashboard($: EngineInterface, due: string[], listed: string[], slug: string): Promise<void> {
+  await openTabs($, due, slug, true, listed)
+  await forgetClosed($, due, false)
 }
 
 // Close the Plan pane once the plan is done with: when it is up and no task is on show (`t`), the task on show isn't

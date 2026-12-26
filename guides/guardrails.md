@@ -30,7 +30,7 @@
   while no task is active, or while the active task hasn't started its build (the escalated task, if it escalated
   before the build, or another one). Two things end that:
 
-  - `quorum-run leave <session id>` ends it in every case. It also takes the stopped run off the band and the Run
+  - `quorum-run leave <session id>` ends it in every case. It also takes the stopped run off the rail and the Run
     card ([During a /quorum:run](dashboard.md#during-a-quorumrun)).
   - `/quorum:run` again ends it only when that run continues the escalated task. It does when that task is active
     and you give no request (or answer that you want to continue it), or when no task is active, you give no

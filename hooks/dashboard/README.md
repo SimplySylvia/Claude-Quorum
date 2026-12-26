@@ -1,6 +1,6 @@
 # The dashboard
 
-The band above the prompt, the Quorum, Plan, Agents and Files tabs, and the cards drawn for a `/clear` offer and a
+The rail above the prompt, the Quorum, Plan, Agents and Files tabs, and the cards drawn for a `/clear` offer and a
 stopped run. It is a hooks module: TypeScript that runs inside Claude Code, with no Node or DOM. `hooks/hooks.json`
 loads `register.tsx`, which only adds the hooks of the files below. A file imports from its own folder and from the
 folders above it in this table, never from one below.
@@ -11,7 +11,7 @@ folders above it in this table, never from one below.
 | [`state/`](state/README.md) | What the dashboard remembers, in the session's state or in memory |
 | [`read/`](read/README.md) | Reads `.tasks/` and git's own files into those values |
 | [`act/`](act/README.md) | Does things: refreshes, opens tabs, runs git and `gh`, saves a note, announces |
-| [`draw/`](draw/README.md) | Draws the band, the panes and the cards |
+| [`draw/`](draw/README.md) | Draws the rail, the panes and the cards |
 | [`events/`](events/README.md) | Hears what happens in the session and says what to do about it |
 
 Rules the validator (`claude plugin validate --strict .`) holds this code to:

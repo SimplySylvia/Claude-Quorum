@@ -153,7 +153,7 @@ The full list, and what the guards don't catch, is in [Guardrails and known limi
 | [Research and maps](guides/research-and-maps.md) | `/quorum:research`, and `/quorum:map` for efforts too big for one task |
 | [Reviewing any diff](guides/reviewing-a-diff.md) | `/quorum:review` on a branch, a range, or a pull request |
 | [Learning from mistakes](guides/learning-from-mistakes.md) | `/quorum:codify-lesson` and `/quorum:retro` |
-| [The dashboard](guides/dashboard.md) | The band and the pane that show where a task is |
+| [The dashboard](guides/dashboard.md) | The rail and the panels that show where a task is |
 | [Dashboard reference](guides/dashboard-reference.md) | Every dashboard state, mark and edge case |
 | [Guardrails and known limits](guides/guardrails.md) | Every guard, and its limits |
 | [Reference](guides/reference.md) | Commands, flags, settings, files and formats |

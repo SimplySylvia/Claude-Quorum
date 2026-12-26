@@ -1,6 +1,6 @@
 // The short lines the band and the panes share: progress, rounds, findings, the PR, what is next.
 
-import type { Check, Findings, Now, PullRequest, QuorumAgent, Review, Round, Snapshot, Stage } from '../../../types'
+import type { Findings, Now, PullRequest, QuorumAgent, Review, Round, Snapshot, Stage } from '../../../types'
 import { headsOf, secs, whereOf } from './agents'
 import {
   currentStage, isPrStage, prDetail, prFromUrl, prNext, railOf, ROLE_LABEL, unmetNow, unmetWords, withRunning,
@@ -62,17 +62,19 @@ export function reviewerProgress(now: Now): string {
   return `reviewers ${done}/${now.reviewers.length}`
 }
 
+// The same count for the rail, '' until the round has begun: a reviewer has replied or is at work. Before that the spec or
+// the plan is still being written, and `reviewers 0/4` would read as a round under way.
+export function railProgress(now: Now, running: string[]): string {
+  if (now.kind !== 'plan' && now.kind !== 'review' && now.kind !== 'spec') return ''
+  return now.reviewers.some(r => r.findings !== null || running.includes(r.role)) ? reviewerProgress(now) : ''
+}
+
 // Where a standalone review is: its reviewers, then the voter, then (FIXING) the builder.
 export function reviewProgress(r: Review): string {
   if (r.status === 'FIXING') return 'builder fixing'
   const done = r.reviewers.filter(x => x.findings !== null).length
   if (r.run > 0 && done === r.reviewers.length && r.voter.findings === null) return 'voter voting'
   return `reviewers ${done}/${r.reviewers.length}`
-}
-
-// A stale proof's counts may no longer hold, so they aren't shown.
-export function checkProgress(checks: Check[], hasProof: boolean, isStale: boolean): string {
-  return !hasProof ? '' : isStale ? 'checks stale' : `checks ${checks.filter(c => c.result === 'PASS').length}/${checks.length}`
 }
 
 export function nowTitle(now: Now, maxRounds: number): string {
