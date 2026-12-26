@@ -233,7 +233,7 @@ Finds what the next build should do differently. It writes only after you say ye
 
 ### /quorum-dashboard
 
-Opens the dashboard's missing tabs (Quorum, Plan while the task is PLANNING or BUILDING, Agents and Files), or closes
+Opens the dashboard's missing tabs (Quorum, Plan once the task has a plan, Agents and Files), or closes
 every tab when all are up. No flags. See [Dashboard](dashboard.md#the-rail-and-the-panels).
 
 ## Agents

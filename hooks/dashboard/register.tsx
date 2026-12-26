@@ -10,7 +10,7 @@
 // git, or GitHub through `gh` when a task records a PR, whether a task merged, and, only on a press of a changed file
 // in the terminal Files tab, one at a time, `git diff` for that file in the task's code tree. The skills and bin/
 // scripts stay the source of truth.
-// Beside it, the Plan pane shows a PLANNING or BUILDING task's plan: opened at the plan question and from the Plan
+// Beside it, the Plan pane shows the plan of a task that has one: opened at the plan question and from the Plan
 // card's button, closed once the plan is done with. The dashboard's one write is the Plan pane's: on a note's submit,
 // while the task is PLANNING, it writes .tasks/<slug>/plan-notes.md and nothing else. The Files pane draws the task on
 // show's file tree, from the same render as the Quorum pane, and the Agents pane each recorded Quorum agent's calls.

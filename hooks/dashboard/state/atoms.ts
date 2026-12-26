@@ -30,7 +30,7 @@ const mapStates = atom({ plugin: 'quorum', key: 'mapstates' } as const, null, { 
 // This session's /quorum:run, as its marker reads (`quorum-run enter` writes it, `leave` removes it); null outside a run.
 const run = atom({ plugin: 'quorum', key: 'run' } as const, null, { shape: 'run-1' })
 // The Plan pane's atom: the slug of the task it was last opened for ('' for none recorded, as after a reload), and the plan
-// on show while the task on show is PLANNING or BUILDING, else null, and `isUp`, whether the pane was last seen placed:
+// on show while the task on show has a plan to show, else null, and `isUp`, whether the pane was last seen placed:
 // a placed open or a refresh's placed listing sets it; a refused or unplaced open, any `ui.close` of the pane, or a
 // refresh that doesn't list it placed clears it; and `notes`, the task's plan-notes.md while it is PLANNING, else [].
 // Its own tag, so the task atom's stays.
@@ -56,8 +56,10 @@ const skill = atom({ plugin: 'quorum', key: 'skill' } as const, null, { shape: '
 const cleared = atom({ plugin: 'quorum', key: 'cleared' } as const, null, { shape: 'cleared-1' })
 // The Quorum panel's pages: what the task's own page shows beyond its snapshot, the home page (read when it can show),
 // and the page the person went to, which a session start sets back to the task's.
-const taskPage = atom({ plugin: 'quorum', key: 'taskpage' } as const, null, { shape: 'taskpage-1' })
+const taskPage = atom({ plugin: 'quorum', key: 'taskpage' } as const, null, { shape: 'taskpage-2' })
 const home = atom({ plugin: 'quorum', key: 'home' } as const, null, { shape: 'home-1' })
+// The page of the Plan panel the person pressed, for one task while its plan is agreed or built (pageKey).
+const planPage = atom({ plugin: 'quorum', key: 'planpage' } as const, null, { shape: 'planpage-1' })
 const panelPage = atom({ plugin: 'quorum', key: 'panelpage' } as const, 'task', { shape: 'panelpage-1' })
 // When the person last sent a prompt, for "Since you left".
 const lastPrompt = atom({ plugin: 'quorum', key: 'lastprompt' } as const, 0, { shape: 'lastprompt-1' })
@@ -215,6 +217,14 @@ export function getHome($: EngineInterface) {
 
 export function updateHome($: EngineInterface, next: (was: Home | null) => Home | null) {
   return update($, home, next)
+}
+
+export function getPlanPage($: EngineInterface) {
+  return read($, planPage)
+}
+
+export function updatePlanPage($: EngineInterface, next: (was: { key: string; page: string } | null) => { key: string; page: string } | null) {
+  return update($, planPage, next)
 }
 
 export function getPanelPage($: EngineInterface) {
