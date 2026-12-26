@@ -229,6 +229,8 @@ case "$cmd" in
           echo "quorum-session: could not remove .tasks/.$k-sessions/$rid" >&2; failed=1
         fi
       done
+      # The map tasks that session took and never started are free again.
+      "$HERE/quorum-map" unclaim "$rid" 2>/dev/null || true
       [ "$failed" = 0 ] || exit 3
       [ "$found" = 1 ] || { echo "quorum-session: no files for session $rid" >&2; exit 1; }
       exit 0

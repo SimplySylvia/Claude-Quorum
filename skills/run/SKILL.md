@@ -52,9 +52,10 @@ existing task's slug, which continues that task (section 1, **A task's slug**), 
 `--map <map>`, and `--from-ticket <ref>`.
 
 **`--map <map>`** starts the next ready task of a cleared map (`/quorum:map`) instead of a request: the first task in
-its `tasks.md` whose blockers have merged (`quorum-map --map <map> next-task`). The spec starts from the map's
-decisions, so it doesn't ask again what the map decided. If no task is ready, show `quorum-map --map <map> tasks`
-(what's started, merged, and waiting on what) and stop.
+its `tasks.md` whose blockers have merged and that no other session took. `quorum-map --map <map> take-task <session>`
+prints its number and claims it, so two sessions on one map never start the same task. The spec starts from the map's
+decisions, so it doesn't ask again what the map decided. If it prints nothing, show `quorum-map --map <map> tasks`
+(what's started, taken, merged, and waiting on what) and stop.
 
 **`--from-ticket <ref>`** starts a new task from a ticket (a GitHub issue, or a connected tracker's ticket) instead
 of a request: the spec stage gets the flag and saves the ticket as quoted data in `ticket.md` before writing the spec.
@@ -203,7 +204,7 @@ stages already followed (then end with the stop card, section 4).
 
 | Status | Stage to follow | Arguments | `--until` name |
 |---|---|---|---|
-| no task | `spec-and-eval` | the request, or with `--map`, `--from-map <map> <n>` for the next ready task, or with `--from-ticket <ref>`, that flag; plus `--research`, `--no-research`, `--deep-research`, `--models`, `--yes`, `--fast`, and `--bug` as given | `spec` |
+| no task | `spec-and-eval` | the request, or with `--map`, `--from-map <map> <n>` for the task `take-task` printed, or with `--from-ticket <ref>`, that flag; plus `--research`, `--no-research`, `--deep-research`, `--models`, `--yes`, `--fast`, and `--bug` as given | `spec` |
 | `SPECCING` | `spec-and-eval` (the resume form) | the slug, plus `--yes` as given | `spec` |
 | `DRAFT-AWAITING-VISUAL-SIGNOFF`, `PLANNING` | `plan` | the slug, plus `--yes` as given unless the risk is HIGH | `plan` |
 | `BUILDING`, `base_sha` not set | `build` | the slug, plus `--worktree` and `--switch-anyway` as given | `build` |

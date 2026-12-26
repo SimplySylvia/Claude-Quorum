@@ -250,3 +250,11 @@ cr_jq() {
   [ "$status" -eq 0 ]
   [ "$(snap)" = "$before" ]
 }
+
+@test "the map tasks the session took and never started go back, and only its own" {
+  printf '1. One · tier: LOW · blocked by: none · decisions: none\n2. Two · tier: LOW · blocked by: none · decisions: none\n' > .tasks/map-billing/tasks.md
+  "$BIN/quorum-map" --map billing claim-task 1 s1
+  "$BIN/quorum-map" --map billing claim-task 2 s2
+  run end s1; [ "$status" -eq 0 ]; [ -z "$output" ]
+  [ "$("$BIN/quorum-map" --map billing tasks | cut -f1-2 | tr '\t\n' ' |')" = "1 ready|2 claimed|" ]
+}

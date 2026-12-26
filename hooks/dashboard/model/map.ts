@@ -295,6 +295,8 @@ export function taskState(task: MapTask, m: MapView, s: MapStates | null, isAgen
   if (st === undefined || st === '' || st === 'unknown') return null
   if (st === 'merged') return { word: 'merged', mark: '✓', color: 'success' }
   if (st === 'ready') return { word: 'ready', mark: '○', color: 'inactive' }
+  // A session took it and is writing its spec, so the task has no folder yet.
+  if (st === 'claimed') return { word: 'taken', mark: '●', color: 'inactive' }
   if (st === 'blocked') {
     const waits = task.blockedBy.filter(b => states?.[String(b)] !== 'merged')
     return { word: `after task ${waits.join(', ')}`, mark: '○', color: 'inactive' }

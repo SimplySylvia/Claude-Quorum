@@ -8513,6 +8513,7 @@ test("a map task's state reads as one word and one mark, for the map its states 
   expect(at(9)).toEqual({ word: 'escalated', mark: '✗', color: 'error' })
   expect(at(10)).toBeNull()
   expect(at(11)).toBeNull()
+  expect(taskState(tasks[2] as (typeof tasks)[number], m, statesFor('csv-everywhere', { 3: 'claimed' }), false)).toEqual({ word: 'taken', mark: '●', color: 'inactive' })
   expect(at(1, false, null)).toBeNull()
   expect(taskState(tasks[0] as (typeof tasks)[number], m, { ...s, slug: 'beta' }, false)).toBeNull()
   for (const [status, word] of [['IN_REVIEW', 'in review'], ['BLIND-TEST', 'blind test'], ['PLANNING', 'planning'], ['CONVERGED', 'converged']]) {
