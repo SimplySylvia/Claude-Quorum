@@ -5,7 +5,7 @@ load ../helpers
 # SKILL.md, so a value a step uses must be given by the stage's SKILL.md and by run's.
 STAGES="spec-and-eval plan build simplify-diff review-loop blind-test pr-draft"
 VALUES="plugin root|session|arguments|max_rounds|nit_cap|security_on_medium|reviewer_model|standard_model"
-VALUES="$VALUES|worker_model|helper_model|model_overrides|worktrees|mechanical_model|open_plan_page|final_checks|clear_gate"
+VALUES="$VALUES|worker_model|helper_model|model_overrides|worktrees|mechanical_model|open_plan_page|final_checks|clear_gate|stop_at_limit"
 
 @test "every stage has a steps.md, and its SKILL.md points to it" {
   for s in $STAGES; do

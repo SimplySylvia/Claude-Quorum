@@ -153,7 +153,7 @@
     the step. The early blind run marks itself blocked instead.
   - `quorum-findings scope` drops findings on lines the diff doesn't change, or on a lint-ignore comment the diff
     didn't add or change, before the voter. It keeps `[PRE-EXISTING]` ones and says why for each drop.
-  - At most 3 rounds, then `HALTED` with a post-mortem and two redesign options.
+  - At most 3 rounds, and for a LOW or MEDIUM task [one last fix](how-it-works.md#at-a-limit), then `HALTED` with a post-mortem and two redesign options.
 
 ### When the hooks run
 

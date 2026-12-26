@@ -147,8 +147,29 @@ CAUSED means the change made a fact wrong, missing or misleading, or made a step
 - The early blind test, after the build and before review round 1, never halts a task and isn't counted. The review
   loop fixes what it sends back, and round 1 then reviews the build and that fix together.
 - `blind_runs` in the task's `state.md` counts the blind runs after review (the first is 1). The task halts when a
-  run with `blind_runs` 2 or more still finds a blocking problem.
+  run with `blind_runs` 2 or more still finds a blocking problem, unless all it finds is CAUSED friction on a MEDIUM
+  task: then it [carries on once](#at-a-limit).
 - When a blind run didn't reach its goal, nothing is CAUSED-LOW: such friction is CAUSED.
+
+### At a limit
+
+A task meets a limit at its last review round, and at its second blind test after review. A LOW or MEDIUM task then
+carries on once, and the final summary says what it carried on past.
+
+| Limit | What is left | What Quorum does |
+|---|---|---|
+| Last review round | Important findings | One more fix, checked once by the reviewers who raised them and the Logic & Edge-Case Hunter |
+| Second blind test, goal reached | CAUSED friction that is only wording | One fix, checked once by the docs auditor and the Logic & Edge-Case Hunter. No third blind test |
+| Second blind test, goal reached | Other CAUSED friction | Saved for later, with a follow-up draft, and named first in the summary |
+
+It still halts, with a post-mortem and two redesign options, when that check finds something important, and at once for:
+
+- a HIGH task;
+- a blocker, a goal not reached, or a security or accessibility finding;
+- a review limit reached a second time in one task;
+- any task, with `stop_at_limit` on ([Configuration](reference.md#configuration)).
+
+The final proof runs either way, and your review still comes before a merge.
 
 ## Risk tiers
 

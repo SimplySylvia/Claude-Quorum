@@ -75,6 +75,8 @@ The later run:
   none); and the task is not a UI change (section 2, sub-step 6's test). A test path has a directory named `test`,
   `tests`, `__tests__`, `e2e`, `cypress` or `spec`, or a file whose name holds `.test.` or `.spec.` or ends in
   `.bats`; Markdown is never a test path. Otherwise set the status, count the run, and go on as below.
+  Skip it also when `quorum-state get last_fix` is `blind-done`, whatever the rules above say: the second blind run's
+  items were fixed, and the review loop checked that fix (section 4, **Carry on**).
 - **A skipped run is not counted.** Leave the status `CONVERGED` and `blind_runs` as they are: don't set
   `BLIND-TEST`, and skip sections 2 and 3. `quorum-state log` a block `## Blind test skipped` saying why (the sha
   and the number of paths). Run the security pass where section 1 asks for one, with this in place of section 1's
@@ -200,10 +202,27 @@ and never count toward the halt.
   `quorum-state push pending_findings "[IMPORTANT] blind test: export data/empty.json — Pattern Category: User-facing failure — printed a traceback; expected a header row"`.
   Then `quorum-state set status IN_REVIEW` and tell the user to run `/quorum:review-loop`, which fixes them
   first, reviews the fix, and returns here.
-- **Some, and `blind_runs` is 2 or more:** the fixes aren't converging. `quorum-state set status HALTED`,
+- **Some, and `blind_runs` is 2 or more:** **Carry on** (below) when all of these hold: `<stop_at_limit>` is not
+  `true` (a value that reads as a placeholder is `false`); the risk is not HIGH; the blind report's `Result:` is
+  `REACHED`; and every blocking problem is a `CAUSED` item, so there is no `BLOCKER:` line and no `[IMPORTANT]` from
+  the security or accessibility pass. Otherwise the fixes aren't converging. `quorum-state set status HALTED`,
   `quorum-active-task --clear`, and `quorum-state log` a post-mortem, under the heading `## Post-mortem`, with two
   redesign options, as
   `/quorum:review-loop` does. Tell the user to run `/quorum:spec-and-eval --redesign <slug>`.
+
+**Carry on.** Another blind test rarely settles friction like this, so the task goes on, and the human review sees
+what was left. No third blind test runs.
+
+1. Sort the `CAUSED` items. One is **wording** when the changed `path:line` it cites is text a person reads (a guide,
+   help text, a message, a label) and changing only those words answers it. Every other one is **saved**. When
+   `quorum-state get last_fix` prints anything, the task has had its last fix: every item is saved.
+2. `quorum-state log` a block that starts with the heading `## Default taken` and this line, as it is written here:
+   `- default: <last-fix or follow-ups> · from: blind · fixing: <n> · saved: <m>`, with `last-fix` when any item is
+   wording. Under it, name each item, with `fixing` or `saved` before it and why. Say in the chat, in one line, that
+   you carried on instead of stopping.
+3. With wording items: push each to `pending_findings` as above, `quorum-state set status IN_REVIEW`, then
+   `quorum-state set last_fix blind`, and say `/quorum:review-loop` is next: it fixes them, checks that fix once, and
+   comes back here for the summary. With none, go to the summary (step 5).
 
 `quorum-state log` a short block for this run either way: the security and accessibility summary lines, the blind
 test result, the blockers, the triage counts, with `CAUSED-LOW` counted separately, and the line `quorum-files
@@ -233,12 +252,15 @@ record` printed to stderr, if it printed one.
    <the evidence>`, then `quorum-state set status IN_REVIEW`. The loop fixes it first and reviews the fix, under its
    round cap. If
    anything else fails, say so and stop without changing the status.
-2. **Risk tier**, the review rounds, and the blind-test runs.
+2. **Risk tier**, the review rounds, and the blind-test runs. When `state.md` has a `## Default taken` block, say what
+   Quorum carried on past instead of stopping: what it fixed, and each saved item, so the human review looks there
+   first.
 3. **Rollback plan:** the one step from `rd.md`.
 4. **Changes:** `git diff --stat <base_sha>..HEAD` and `git log --oneline <base_sha>..HEAD`.
 5. **Verdict:** "Waiting for your review." Name the files most worth a human's time and why. For HIGH, say an
    architectural sign-off is required.
-6. To consider separately: the proof's **Unrequested** code, the CAUSED-LOW, RELATED and DATA-GAP items and their
+6. To consider separately: the items a `## Default taken` block saved, each with a follow-up draft you write from its
+   triage line; the proof's **Unrequested** code, the CAUSED-LOW, RELATED and DATA-GAP items and their
    follow-up drafts from every triage file of the task (`blind/triage-<n>.md` and `blind/early-triage-<n>.md`), not
    only the newest, grouped by file, each group headed by its file name, latest run first: the `triage-<n>.md` files
    from the highest `<n>` down, then the `early-triage-<n>.md` files from the highest `<n>` down (numbers compared as
@@ -246,6 +268,9 @@ record` printed to stderr, if it printed one.
    work, and file nothing without a yes; AskUserQuestion where it's offered, worded as
    `<plugin root>/skills/pipeline-laws/asking.md` says), the accessibility pass's "Needs a human" list, and
    non-blocking review findings.
+
+When the run was skipped because `last_fix` is `blind-done`, the blind report is still the newest `blind/blind-<n>.md`,
+and the next paragraph doesn't apply.
 
 After a skipped run the blind report is `blind/early-<n>.md`, `<n>` the newest early run: item 2 says the later blind
 user was skipped and names that report, and item 6 takes the CAUSED-LOW, RELATED and DATA-GAP items and their

@@ -111,7 +111,7 @@ twice.
 
 ### /quorum:review-loop
 
-Stages 4–5: the reviewers, the voter, and the builder, up to `max_rounds` rounds (default 3).
+Stages 4–5: the reviewers, the voter, and the builder, up to `max_rounds` rounds (default 3), then at most [one last fix](how-it-works.md#at-a-limit).
 
     /quorum:review-loop [--models]
 
@@ -772,7 +772,8 @@ Set through Claude Code's plugin options. Defaults are in `.claude-plugin/plugin
 
 | Option | Default | What it does |
 |---|---|---|
-| `max_rounds` | `3` | Hard cap on review-loop rounds |
+| `max_rounds` | `3` | Most review-loop rounds. After the last one, a LOW or MEDIUM task can get [one last fix](how-it-works.md#at-a-limit) |
+| `stop_at_limit` | `false` | Halt a task as soon as the last review round, or the second blind test, still finds a problem, instead of [carrying on once](how-it-works.md#at-a-limit) |
 | `nit_cap` | `2` | Most `[NIT]` findings per review pass |
 | `stop_hook_enabled` | `true` | Turn the Stop-hook check off for a while |
 | `verify_timeout_s` | `300` | Timeout for `verify-completion.sh`, in seconds. A value above 1700 reads as 1700. A run that times out is retried once with up to twice the time |
