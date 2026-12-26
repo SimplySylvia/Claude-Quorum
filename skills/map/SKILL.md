@@ -232,9 +232,9 @@ When research only lays out options, the choice between them is a `grilling` tic
    <n> "<why>"`. If it changes another open ticket's question, edit that ticket; if it undoes a resolved decision,
    ask the user (AskUserQuestion where it's offered, worded as `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md`
    says), then [revise it](#revise-a-decision). Run `quorum-map check` and fix every `ERROR`.
-7. **One ticket per session.** Stop after one (research tickets aren't counted): `quorum-map leave`, then show the
-   decision, what it unblocked, and the new frontier by name. The next step is `/quorum:map <slug>` again, in a
-   fresh session, so each decision gets a clear context.
+7. **One ticket per session.** Stop after one (research tickets aren't counted): `quorum-map leave`, say that
+   the next question goes in a fresh session, so each decision gets a clear context, then end with what
+   `quorum-say decided <slug> <NN>` prints, as it is: the decision, what it opens up, and the next step.
 
 Several sessions can work one map at once: the frontier and the claims keep them off each other's tickets. Two
 grilling tickets at once can still ask you the same thing twice, so one at a time is the safer default.
@@ -334,4 +334,5 @@ The map is cleared: every ticket is resolved or out of scope, and nothing is lef
    there are or what they wait on, review once more (N = 2); never a third time.
 5. `quorum-map leave`, then show the tasks with `quorum-map --map <slug> tasks`. Each starts with
    `/quorum:spec-and-eval --from-map <slug> <n>`, once the tasks it waits on have merged; `/quorum:run --map <slug>`
-   takes the next ready one through the whole pipeline. Start nothing yourself.
+   takes the next ready one through the whole pipeline. End with what `quorum-say mapped <slug>` prints, as it is.
+   Start nothing yourself.

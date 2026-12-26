@@ -81,7 +81,7 @@ export const memory = {
   // The stop card the latest turn's answer printed, drawn in the band until a turn or a session starts or ends
   // (retireOffer). Memory only, as the offers are.
   liveResume: null as ResumeCard | null,
-  // The card that offers to go on, set as a clear ends the session and dropped at the next turn or session (retireOffer).
+  // The card that offers to go on, set as a clear ends the session or by an answer's last word (showNext), and dropped at the next turn or session (retireOffer).
   // It is here and not in an atom because a clear resets the atoms and leaves the module as it is.
   ready: null as Ready | null,
   // The newest card's id: a card's id is the clock's, or one more than this when the clock has not moved on, so an id

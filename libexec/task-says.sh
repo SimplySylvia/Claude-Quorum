@@ -384,7 +384,7 @@ EOF_PR
 }
 
 ts_merged() {
-  local rounds branch
+  local rounds branch map n
   printf '**Merged into %s**\n\nThe checks still pass there. Nothing was pushed.\n\n' "$1"
   # shellcheck disable=SC2016  # the backticks are Markdown
   printf -- '- **Commit:** `%s`\n' "$(printf '%.8s' "$2")"
@@ -395,6 +395,9 @@ ts_merged() {
     # shellcheck disable=SC2016  # the backticks are Markdown
     printf -- '- **Branch:** `%s` is safe to delete\n' "$branch"
   fi
+  map=$(_ts_get map); n=$(_ts_num "$(_ts_get map_task)")
+  # libexec/other-says.sh: what this task's merge lets start in its map.
+  if [ -n "$map" ] && [ "$n" != 0 ]; then os_next_in_map "$map" "$n"; fi
 }
 
 ts_pr() { printf '✓ **Pull request %s is open** · into %s\n' "$1" "$2"; }

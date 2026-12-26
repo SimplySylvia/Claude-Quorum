@@ -772,3 +772,28 @@ test('ready card: none with no task, for a stopped task, or when the session end
   files['.tasks/export-csv/state.md'] = STATE('PLANNING')
   await none('resume', 'resume')
 })
+
+// Fails if a finished review stops putting its next steps above the prompt, or if they stay once the next turn starts.
+test('ready card: a review with no task offers its two steps, until the next turn', async ($, on) => {
+  const k = kit(on, {})
+  await $.session.start(START)
+  await startTurn($)
+  await endTurn($, { answer: '**Pull request 51 has 1 problem**\n\n2 reviewers · 1 dropped\n\n- Charges twice · `pay.py:88`\n- **Fix them:** `/quorum:review 51 --fix`\n- **Post as comments:** `/quorum:review 51 --comment`' })
+  await later()
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const { ui, text } = await readyOf($, surface)
+    for (const words of ['Pull request 51 has 1 problem', '2 reviewers · 1 dropped', 'Comments ask you first.']) expect(text).toContain(words)
+    for (const [key, command] of [['continue', '/quorum:review 51 --fix '], ['also', '/quorum:review 51 --comment ']]) {
+      k.seen.draft = ''
+      k.seen.filled.length = 0
+      await ui.press({ key: `ready-card:${key}` })
+      await later()
+      expect(k.seen.filled).toEqual([command])
+    }
+    await ui.unmount()
+  }
+  await startTurn($)
+  const after = await readyOf($)
+  expect(after.button).toBeUndefined()
+  await after.ui.unmount()
+})
