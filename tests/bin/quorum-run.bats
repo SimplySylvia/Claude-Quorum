@@ -294,7 +294,7 @@ is_start_time() { [[ "$1" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}\ [0-9]{2}:[0-9]{2}$ ]];
   run --separate-stderr env CLAUDE_CODE_SESSION_ID=new-1 "$BIN/quorum-run" enter new-1
   cd "$WORK"
   [ "$status" -eq 0 ]
-  [ "$stderr" = "Cleared 2 requests · x carried over at ? · next /quorum:run · found by /quorum:run" ]
+  [ "$stderr" = "Chat cleared · x found when you ran /quorum:run"$'\n''Next: /quorum:run' ]
   [ ! -e .tasks/.run-sessions/old-1 ]
   line1=$(sed -n 1p .tasks/.run-sessions/new-1)
   is_start_time "$line1"

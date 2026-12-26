@@ -11,9 +11,10 @@
 #      done flag and exits. No git call and no Quorum helper runs before this point.
 #   c. It adopts (quorum_adopt, libexec/adopt.sh): the old id's files move to this id, all or nothing, in the main
 #      working tree resolved with the old id. One hop: only the id this transcript names. After a move it writes the
-#      done flag and prints the line as systemMessage and as additionalContext, ending ` · picked up at your second
-#      prompt` when the tried flag exists, then writes the cleared record (quorum_adopt_record) the
-#      desktop app reads. When nothing was there to move, or this id already has a file, it writes the done flag and prints nothing. Either way it then starts one detached child that writes the old session's
+#      done flag and prints the line as systemMessage, for the person, and as additionalContext the line, the next
+#      command and the card that says where the task left off (quorum_adopt_context), for Claude to show. The line
+#      reads `picked up at your second message` when the tried flag exists. Then it writes the cleared record
+#      (quorum_adopt_record) the desktop app reads. When nothing was there to move, or this id already has a file, it writes the done flag and prints nothing. Either way it then starts one detached child that writes the old session's
 #      usage row (usage_session_row, hooks/usage-scan.sh) from the old transcript, and exits: the scan can take most
 #      of a second on a long transcript, and the line must not wait for it. When a move fails, the files moved so far
 #      go back, and the hook writes no flag and prints nothing, so the next prompt tries again.
@@ -60,11 +61,11 @@ quorum_adopt "$BIN" "$old" "$session" 2>/dev/null; rc=$?
 case $rc in
   0)
     flag quorum-adopt-done
-    line=$QA_LINE by=first-prompt
-    if [ -n "$scratch" ] && [ -e "$scratch/quorum-adopt-tried" ]; then line="$line · picked up at your second prompt"; by=second-prompt; fi
-    jq -cn --arg l "$line" '{systemMessage: $l, hookSpecificOutput: {hookEventName: "UserPromptSubmit", additionalContext: $l}}' \
-      2>/dev/null || true
-    quorum_adopt_record "$line" "$by" || true
+    by=first-prompt
+    if [ -n "$scratch" ] && [ -e "$scratch/quorum-adopt-tried" ]; then by=second-prompt; quorum_adopt_late "$by"; fi
+    jq -cn --arg l "$QA_LINE" --arg c "$(quorum_adopt_context "$BIN" 2>/dev/null)" \
+      '{systemMessage: $l, hookSpecificOutput: {hookEventName: "UserPromptSubmit", additionalContext: $c}}' 2>/dev/null || true
+    quorum_adopt_record "$QA_LINE" "$by" || true
     log=$QA_LOG ;;
   1)
     flag quorum-adopt-done

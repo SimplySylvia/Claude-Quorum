@@ -1,26 +1,28 @@
-// The /clear offer card and the resume card, in the terminal's form and the app's.
+// The /clear offer card, the card that offers to go on after a clear and the resume card, in the terminal's form and the app's.
 
 import type { EngineInterface } from 'claude-code'
 import {
-  appOffer, BADGE_SVG, CARD_ICON, choiceLabels, iconSvg, meterLegend, meterSvg, offerRows,
+  choiceLabels, CHOICES, countWords, gateWords, meterSvg, OFFER_BADGE, OFFER_TEXT, offerHead, offerRows, savedText,
 } from '../model/clear-offer'
+import { READY_BADGE_SVG, READY_TEXT, readyLabel } from '../model/ready'
+import type { Ready } from '../model/ready'
 import { RESUME_BADGE_SVG, RESUME_TEXT, resumeFields, resumeLabel, resumeRows, spans } from '../model/resume-card'
 import type { ResumeCard } from '../model/resume-card'
-import { formOf, pressClear, pressContinue } from '../act/clear-offer'
+import { formOf, offerState, pressClear, pressContinue, pressUndo } from '../act/clear-offer'
 import { fillPrompt } from '../act/prompt'
 import { memory, offers } from '../state/memory'
 import type { OfferCard } from '../state/memory'
 import type { RenderOf } from './band'
 
 // The card as one column: its rows, each a Box keyed `clear-offer:<id>:<row>`, with the two choices' rows each inside a
-// Button keyed `clear-offer:<id>:clear` and `:continue`, the card's only Buttons; null on a surface that draws none.
-// Only the live card draws its choices; an older one keeps the lines that say what the offer was.
+// Button keyed `clear-offer:<id>:clear` and `:continue`, or the one `:undo` once /clear is in the prompt; null on a
+// surface that draws none. Only the live card draws a Button; an older one keeps the two lines that say it was offered.
 export function offerCard($: EngineInterface, e: RenderOf<'AbovePrompt' | 'Placed'>, card: OfferCard, columns: number) {
   const form = formOf(e.surface)
   if (form === null) return null
   if (form === 'app') return appOfferCard($, e, card)
   const { Box, Button, Text } = $.ui.resolve(e)
-  const rows = offerRows(card, form, columns, { isLive: card.id === memory.liveOffer, isWarned: memory.warnedOffer === card.id, isPlaced: card.isPlaced })
+  const rows = offerRows(card, form, columns, { state: offerState(card.id), isPlaced: card.isPlaced })
   const draw = (list: typeof rows.head) => list.map(row => (
     <Box key={`clear-offer:${card.id}:${row.key}`}>
       <Text>
@@ -42,70 +44,87 @@ export function offerCard($: EngineInterface, e: RenderOf<'AbovePrompt' | 'Place
           <Box flexDirection="column">{draw(rows.cont)}</Box>
         </Button>
       ) : null}
+      {rows.undo.length > 0 ? (
+        <Button key={`clear-offer:${card.id}:undo`} plain label={labels.undo} onPress={() => void pressUndo($, card.id)}>
+          <Box flexDirection="column">{draw(rows.undo)}</Box>
+        </Button>
+      ) : null}
       {draw(rows.foot)}
     </Box>
   )
 }
 
-// The app's card (form `app`), after prototypes/05-clear-offer.html "As a card": a bordered card with a header, the
-// context bar and its gate mark, the saved files as chips, and the two choices side by side, each with its words and a
-// native Button (the recommended one primary). Its Boxes are keyed as the terminal card's rows are
-// (`clear-offer:<id>:<row>`), and its Buttons as theirs, so one press path serves both.
+// The app's card (form `app`), after the approved boards: a bordered card with a badge and two lines, the bar with the
+// setting's tick, what is saved, and the two choices side by side, each with its words and a native Button (the fresh
+// start primary). With no size limit set the choices are two buttons in a row. Once /clear is in the prompt it shows the
+// two commands in order and Undo. Its Boxes are keyed as the terminal card's rows are (`clear-offer:<id>:<row>`), and its
+// Buttons as theirs, so one press path serves both.
 function appOfferCard($: EngineInterface, e: RenderOf<'AbovePrompt' | 'Placed'>, card: OfferCard) {
   const els = $.ui.resolve(e)
   const { Box, Button, Text } = els
   // The app's element table has Svg; a table without it (the terminal's, which never draws this card) draws no icon.
   const Svg = 'Svg' in els ? els.Svg : () => null
-  const v = appOffer(card, { isLive: card.id === memory.liveOffer, isWarned: memory.warnedOffer === card.id })
+  const state = offerState(card.id)
+  const { title, sub } = offerHead(card.slug, state)
   const labels = choiceLabels(card.resume)
   const k = (row: string) => `clear-offer:${card.id}:${row}`
-  const press = (key: 'clear' | 'cont') => () => void (key === 'clear' ? pressClear($, card.id) : pressContinue($, card.id))
+  const button = (key: 'clear' | 'cont') => (
+    <Button key={k(key === 'clear' ? 'clear' : 'continue')} variant={key === 'clear' ? 'primary' : 'secondary'} label={labels[key]} onPress={() => void (key === 'clear' ? pressClear($, card.id) : pressContinue($, card.id))}>
+      {CHOICES[key].button}
+    </Button>
+  )
+  const step = (n: number, word: string, cmd: string) => (
+    <Box key={k(`step-${n}`)} flexDirection="row" gap="xs" flexGrow={1}>
+      <Text size="footnote" color={n === 1 ? 'claude' : undefined} dimColor={n !== 1}>{String(n)}</Text>
+      <Text size="footnote" weight={n === 1 ? 'semibold' : undefined}>{word}</Text>
+      <Text size="footnote" mono>{cmd}</Text>
+    </Box>
+  )
+  const isOpen = state === 'live' || state === 'warned'
   return (
-    <Box key={`clear-offer-card:${card.id}`} flexDirection="column" borderStyle="round" borderColor="claude" padding="sm" gap="sm">
+    <Box key={`clear-offer-card:${card.id}`} flexDirection="column" borderStyle="round" borderColor={state === 'warned' ? 'warning' : 'subtle'} padding="sm" gap="sm">
       <Box key={k('title')} flexDirection="row" gap="sm" alignItems="center">
-        <Svg source={BADGE_SVG} alt="clear" width={26} height={26} />
+        <Svg source={OFFER_BADGE[state]} alt="start fresh" width={26} height={26} />
         <Box flexDirection="column">
-          <Text size="caption" dimColor>{v.eyebrow}</Text>
-          <Text weight="semibold">{v.title}</Text>
+          <Text weight="semibold">{title}</Text>
+          <Text size="footnote" dimColor>{sub}</Text>
         </Box>
       </Box>
-      <Box key={k('context')} flexDirection="row" gap="sm" alignItems="center">
-        <Text size="footnote" dimColor>Context</Text>
-        <Svg source={meterSvg(v.count, v.gate)} alt={v.gate === null ? `${v.count} requests` : `${v.count} requests, gate ${v.gate}`} />
-      </Box>
-      <Box key={k('legend')} flexDirection="row" flexWrap="wrap" columnGap="md" rowGap="xs" alignItems="center">
-        {meterLegend(v.count, v.gate).map(l => (
-          <Box key={`legend-${l.key}`} flexDirection="row" gap="xs" alignItems="center">
-            <Svg source={iconSvg(l.icon, l.color)} alt={l.key} width={14} height={14} />
-            <Text size="footnote" dimColor={l.key !== 'count'}>{l.text}</Text>
+      {!isOpen ? null : (
+        <Box key={k('context')} flexDirection="column" gap="xs">
+          <Svg source={meterSvg(card.count, card.gate)} alt={[countWords(card.count), gateWords(card.gate)].filter(Boolean).join(', ')} />
+          <Box flexDirection="row" flexWrap="wrap" columnGap="md">
+            <Text size="footnote" dimColor>{countWords(card.count)}</Text>
+            {card.gate === null ? null : <Text size="footnote" dimColor>{gateWords(card.gate)}</Text>}
           </Box>
-        ))}
-      </Box>
-      <Box key={k('saved')} flexDirection="row" gap="sm" alignItems="center">
-        <Svg source={CARD_ICON.saved} alt="folder" width={14} height={14} />
-        <Text size="footnote" dimColor>Saved</Text>
-        {v.saved.length === 0 ? <Text mono size="footnote">{v.folder}</Text> : <Text color="success">✓</Text>}
-        {v.saved.map(f => <Text key={`saved-${f}`} mono size="footnote">{f}</Text>)}
-      </Box>
-      {v.choices.length === 0 ? null : (
-        <Box flexDirection="row" gap="sm">
-          {v.choices.map(c => (
-            <Box key={k(c.key)} flexDirection="column" flexGrow={1} borderStyle="round" borderColor={c.isRec ? 'claude' : 'subtle'} padding="sm" paddingBottom="md" gap="sm">
-              <Box flexDirection="row" gap="xs" alignItems="center">
-                <Svg source={c.key === 'clear' ? CARD_ICON.clear : CARD_ICON.cont} alt={c.key === 'clear' ? 'fresh' : 'keep going'} width={14} height={14} />
-                <Text weight="semibold">{c.head}</Text>
-                {c.isRec ? <Text size="caption" color="claude">recommended</Text> : null}
-              </Box>
-              <Text size="footnote" dimColor>{c.how}</Text>
-              <Button key={k(c.key === 'clear' ? 'clear' : 'continue')} variant={c.isRec ? 'primary' : 'secondary'} label={c.key === 'clear' ? labels.clear : labels.cont} onPress={press(c.key)}>
-                {c.button} <Text mono>{c.cmd}</Text>
-              </Button>
+        </Box>
+      )}
+      {!isOpen ? null : (
+        <Box key={k('saved')} flexDirection="row" gap="sm" alignItems="center">
+          <Text color="success">✓</Text>
+          <Text size="footnote">{savedText(card)}</Text>
+        </Box>
+      )}
+      {!isOpen ? null : card.gate === null ? (
+        <Box key={k('choices')} flexDirection="row" gap="sm">{button('clear')}{button('cont')}</Box>
+      ) : (
+        <Box flexDirection="row" gap="md">
+          {(['clear', 'cont'] as const).map(key => (
+            <Box key={k(key)} flexDirection="column" flexGrow={1} flexShrink={1} gap="xs">
+              <Text weight="semibold">{CHOICES[key].head}</Text>
+              <Text size="footnote" dimColor>{CHOICES[key].how}</Text>
+              <Box flexDirection="row">{button(key)}</Box>
             </Box>
           ))}
         </Box>
       )}
-      {v.hint === '' ? null : <Box key={k('hint-0')}><Text size="footnote" dimColor>{v.hint}</Text></Box>}
-      {v.warn === null ? null : <Box key={k('warn-0')}><Text color="warning">{v.warn}</Text></Box>}
+      {!isOpen ? null : <Box key={k('hint-0')}><Text size="footnote" dimColor>{OFFER_TEXT.hint}</Text></Box>}
+      {state !== 'filled' ? null : <Box flexDirection="row" gap="md">{step(1, 'Clear', '/clear')}{step(2, 'Continue', card.resume)}</Box>}
+      {state !== 'filled' ? null : (
+        <Box flexDirection="row">
+          <Button key={k('undo')} variant="secondary" label={labels.undo} onPress={() => void pressUndo($, card.id)}>{OFFER_TEXT.undo}</Button>
+        </Box>
+      )}
     </Box>
   )
 }
@@ -120,6 +139,53 @@ export function bandCard($: EngineInterface, e: RenderOf<'AbovePrompt'>) {
   } catch {
     return null
   }
+}
+
+// The card that offers to go on, right after a clear, or null: none while a survey owns the band. Its one Button is
+// keyed `ready-card:continue` and only fills the prompt.
+export function bandReady($: EngineInterface, e: RenderOf<'AbovePrompt'>) {
+  try {
+    const card = memory.ready
+    if (card === null || e.props.hasSurvey) return null
+    return e.surface === 'terminal' ? readyTerminal($, e, card) : readyApp($, e, card)
+  } catch {
+    return null
+  }
+}
+
+function readyTerminal($: EngineInterface, e: RenderOf<'AbovePrompt'>, card: Ready) {
+  const { Box, Button, Text } = $.ui.resolve(e)
+  return (
+    <Box key="ready-card" flexDirection="column">
+      <Text wrap="truncate-end"><Text color="claude">◈</Text><Text bold> {card.title}</Text></Text>
+      <Text dimColor wrap="truncate-end">  {card.sub}</Text>
+      <Button key="ready-card:continue" plain label={readyLabel(card.command)} onPress={() => void fillPrompt($, card.command)}>
+        <Text><Text bold color="claude">▶ {READY_TEXT.button}</Text><Text dimColor>  fills </Text><Text>{card.command}</Text></Text>
+      </Button>
+    </Box>
+  )
+}
+
+function readyApp($: EngineInterface, e: RenderOf<'AbovePrompt'>, card: Ready) {
+  const els = $.ui.resolve(e)
+  const { Box, Button, Text } = els
+  const Svg = 'Svg' in els ? els.Svg : () => null
+  return (
+    <Box key="ready-card" flexDirection="column" borderStyle="round" borderColor="subtle" padding="sm" gap="sm">
+      <Box flexDirection="row" gap="sm" alignItems="center">
+        <Svg source={READY_BADGE_SVG} alt="ready" width={26} height={26} />
+        <Box flexDirection="column">
+          <Text weight="semibold">{card.title}</Text>
+          <Text size="footnote" dimColor>{card.sub}</Text>
+        </Box>
+      </Box>
+      <Box flexDirection="row" gap="sm" alignItems="center">
+        <Button key="ready-card:continue" variant="primary" label={readyLabel(card.command)} onPress={() => void fillPrompt($, card.command)}>{READY_TEXT.button}</Button>
+        <Text size="footnote" dimColor>fills</Text>
+        <Text size="footnote" mono>{card.command}</Text>
+      </Box>
+    </Box>
+  )
 }
 
 // The live resume card under the band's row, or null: none while a survey owns the band. The terminal draws rows, the

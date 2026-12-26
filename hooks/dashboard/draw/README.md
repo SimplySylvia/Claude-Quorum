@@ -5,7 +5,7 @@ Draws. Each `register…` function adds the hook that draws one place.
 | File | What it draws |
 |---|---|
 | `band.tsx` | The rail above the prompt |
-| `cards.tsx` | The `/clear` offer card and the resume card |
+| `cards.tsx` | The `/clear` offer card, the card that offers to go on after a clear, and the resume card |
 | `placed.tsx` | The rows placed in the conversation: the divider after a clear, and a placed offer |
 | `approval-frame.tsx` | The plan's summary and "your move" above one of Claude's questions |
 | `task-panes.tsx` | The Quorum pane and the Files pane, which share one render |

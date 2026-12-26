@@ -22,6 +22,7 @@ takes `$`, so every function can be tested by calling it.
 | `diff.ts` | The Files tab's diff: the path check, git's arguments, the hunk reader, the cuts, the failure lines |
 | `clear-offer.ts` | The `/clear` offer's parser, the card's texts and its rows |
 | `resume-card.ts` | The same for a stopped run's resume card |
+| `ready.ts` | The card that offers to go on right after a clear, and where a task is in plain words |
 | `plan-view.ts` | The Plan tab's model under its older names, the link to plan.html, and the approval frame's rows |
 | `plan-md.js` | The readers of a task's files and the Plan model, shared with plan.html, so it is plain JavaScript |
 | `plan-md.d.ts` | The types of `plan-md.js` |

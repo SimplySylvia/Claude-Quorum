@@ -27,7 +27,7 @@ for what each part is.
 | The plan waits on approval | `◆ Plan approve it` | **Read the plan** | nothing: it shows the Plan tab |
 | The mockups wait on you | `◆ Plan sign off the mockup` | **Continue** | `/quorum:plan` |
 | The PR waits on your review | `◆ Hand off review the PR` | | |
-| A `/clear` offer is on screen | `◆ Review start fresh?` | | the card has the choices |
+| A `/clear` offer is on screen | `◆ Review start fresh?`, then `press Enter` once `/clear` is in the prompt | | the card has the choices |
 | A stage stopped before it finished | `◆ <stage> paused` | | |
 | Plan is next | `◆ Plan ready to start` | **Start the plan** | `/quorum:plan` |
 | Build is next | `◆ Build ready to start` | **Start the build** | `/quorum:build` |
@@ -281,31 +281,44 @@ cut summary doesn't fit, or on another surface the whole one doesn't, the questi
 
 ## The /clear offer card
 
-When a main-session answer ends with the three [/clear offer](running-a-task.md#clearing-the-context-during-a-run) lines, the dashboard draws them as a card. In the terminal the card sits in the band above the prompt; in the desktop app it sits in the same place. The card reads three things: the offer lines (the request count, the task's slug and the resume command), the `clear_gate` setting, and which of `state.md`, `rd.md`, `eval.md`, `plan.md`, `research.md` and `request.md` exist under `.tasks/<slug>/`. The answer's own text still shows the offer.
+When a main-session answer ends with the three [/clear offer](running-a-task.md#clearing-the-context-during-a-run) lines, the dashboard draws them as a card above the prompt, in the terminal and in the desktop app. The card reads the offer lines (the request count, the task's slug and the resume command), the `clear_gate` setting, and which of `state.md`, `rd.md`, `request.md`, `research.md`, `plan.md` and `proof-final.md` exist under `.tasks/<slug>/`. The answer's own text still shows the offer.
 
 The card reads:
 
-- `◈ A good place to clear · <slug>`.
-- `Context  <bar>  <N> requests · gate <G>`: a bar of `█` filled and `░` empty cells, with `┃` at the gate. With no `clear_gate` setting above 0, there is no mark and no `· gate <G>`.
-- `Saved    ✓ <files>`: the files found, or `Saved    .tasks/<slug>/` when none is.
-- Two choices, **Clear now** (`/clear, then <resume>`, `recommended`) and **Continue as is** (`<resume> here · the next boundary offers again`).
+- `A good moment to start fresh`, then `<slug> · nothing is lost`.
+- A bar with `<N> requests in this chat`, and a mark at your `clear_gate` with `offers start at <G>`. The bar runs to 100 requests, or to the count when that is more.
+- `Saved: request, plan, progress`: what the task's files hold, in words. After research it reads `request, research, your choice`, and before the pull request `request, plan, reviews, proof`.
+- Two choices, **Start fresh** (`Clears this chat, then picks the task up where it is. Uses fewer tokens.`) and **Keep going** (`Stays in this chat. You'll be asked again at the next good moment.`). In the app their buttons read **Clear and continue** and **Keep going**.
+- `Either one fills your prompt. You press Enter.`
 
-**Clear now** puts `/clear` in the prompt. **Continue as is** puts the resume command in the prompt. **Clear now** and the `c` and `k` keys fill only an empty prompt: **Clear now** over other text leaves it and shows `Empty the prompt first, then press Clear now again`. The **Continue as is** button puts the resume command before text you have typed, which stays as the command's arguments; a `/clear` that **Clear now** put there gives way to it. **Nothing is sent**: you press Enter.
+| When | What the card says |
+|---|---|
+| **Clear and continue** put `/clear` in the prompt | `Press Enter to clear`, the two commands in order, and **Undo**, which takes `/clear` out again. The rail reads `press Enter`. The choices come back when the prompt holds anything else |
+| The prompt holds other words | `Your prompt isn't empty`, `Send or remove what you typed, then press again`. Your words stay |
+| No `clear_gate` above 0, or none of the files found | no mark on the bar with no `clear_gate`, and `Saved in .tasks/<slug>` |
+| An older offer, where one is still drawn | `A fresh start was offered`, `<slug> · you kept going` |
+
+**Keep going** puts the resume command in the prompt, before text you have typed, which stays as the command's arguments; a `/clear` already there gives way to it. **Nothing is sent**: you press Enter.
 
 How to reach the choices:
 
-- In the terminal, with the prompt empty, press `c` for Clear now or `k` for Continue as is (the card's hint reads `a key puts its command in the empty prompt; Enter runs it`). In a prompt that holds text the keys type as usual.
-- The choices are also buttons you can click. With a prompt that holds text, the keys are off and the buttons are the way to **Continue as is**. No keyboard route to the card's buttons has been tested.
-- In the desktop app, click a button, click the chat input, then press Enter. The card's hint says so.
+- In the terminal, with the prompt empty, press `c` for Start fresh or `k` for Keep going. In a prompt that holds text the keys type as usual.
+- The choices are also buttons you can click. With a prompt that holds text, the keys are off and the buttons are the way to **Keep going**. No keyboard route to the card's buttons has been tested.
+- In the desktop app, click a button, click the chat input, then press Enter.
 
-A card acts only while it is the live one: the offer of the latest turn that ended with one. The next turn, a `/clear`, or a session start or end stops it. The card then keeps its title, bar and saved row, and drops the choices.
+A card acts only while it is the live one: the offer of the latest turn that ended with one. The next turn, a `/clear`, or a session start or end takes it away. It is never drawn as a placed row in the conversation, since the terminal has no keyboard route to a placed row's buttons. On a surface that draws no card, the answer's plain text is the offer.
 
-Where a part is missing, the card falls back:
+## The ready to continue card
 
-- no `clear_gate` setting above 0: no gate mark and no `· gate <G>`;
-- none of the six files found: `.tasks/<slug>/` as the Saved row;
-- a placed row in the conversation: not used, since the terminal has no keyboard route to a placed row's buttons, so the card always draws in the band;
-- a surface that draws no card: the answer's plain text.
+Right after a `/clear`, before you type, the space above the prompt reads `<slug> is ready to continue` and where it is, for
+example `Review, round 2 · nothing is running yet`. **Continue** puts the command that goes on in the prompt: the one
+the offer named, else `/quorum:run` in a run, else the task's own next command. After a map session it names the map and
+fills `/quorum:map <map>`. **Nothing is sent**: you press Enter.
+
+The next turn takes the card away. There is none when no task was on show, when the task is stopped (`ESCALATED`,
+`HALTED`) or merged, or when the session ended in another way than a clear. Claude Code reports the desktop app's clear
+as `other`, so that counts as one. The card lives in memory, so a restart of Claude Code drops it; the task is still
+[picked up at the first message or command](running-a-task.md#picking-a-task-up-again).
 
 ## The resume card
 
@@ -366,10 +379,10 @@ The status alone means the run stops there, and the run's-end message follows.
 
 - **When:** after a clear that carried a task, run or map over (the adoption moved a file), in the desktop app only, once
   per clear. A session with no cleared record, and one whose record is older than the app's process, gets none.
-- **Words:** `Cleared <N> requests · <slug> carried over at <stage> · next <command>`, the line the hook prints, drawn as
-  one row: a rule, a "clear" glyph, the line, a rule. The count and the slug are bold, the command is code in the task's
-  colour, and a late note (` · picked up at your second prompt`, ` · found by <command>`) takes the warning colour. The
-  line is cut to the row's width, never wrapped. A part the row can't find in the line is drawn plain.
+- **Words:** `Chat cleared · <slug> carried over at Review, round 2`, the line the hook prints, drawn as one row: a rule, a
+  "clear" glyph, the line, a rule. A task found late reads `<slug> picked up at your second message` or
+  `<slug> found when you ran /quorum:build`. `Chat cleared` is bold, and a command is code in the task's colour. The line
+  is cut to the row's width, never wrapped.
 - **Where:** under the first prompt after the clear; for a late pickup, where the task was found. Where the desktop app
   really puts the row is not checked yet.
 - **The terminal** shows no divider; it has the hook's line.

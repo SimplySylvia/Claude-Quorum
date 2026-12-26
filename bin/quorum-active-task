@@ -16,7 +16,9 @@
 #                                 as plain quorum-active-task, but first, when the session has an id and no pointer,
 #                                 run marker or map marker, adopt the files of the session its transcript says was
 #                                 cleared (libexec/adopt.sh's quorum_adopt_fallback). After an adoption it prints the
-#                                 line `Cleared … · found by CMD` on stderr (CMD defaults to quorum-active-task
+#                                 line `Chat cleared · … found when you ran CMD`, the
+#                                 next command and the card that says where the task was left off on stderr, as
+#                                 quorum_adopt_context words them (CMD defaults to quorum-active-task
 #                                 --adopt) and resolves the root and slug again with the moved pointer. Every other
 #                                 mode never adopts.
 #

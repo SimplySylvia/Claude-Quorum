@@ -68,6 +68,7 @@ export type RailFacts = {
   isPlanWaiting: boolean     // the plan waits on approval (isApproveWait)
   isAsking: boolean          // a question of the main session is open
   isOffer: boolean           // the clear offer is on show
+  isClearing: boolean        // its /clear is in the prompt, waiting for Enter
   view: RunView | null       // a /quorum:run, null outside one
   command: string | null     // the command that moves the task on (nextOf), null while anything runs
   isPanelUp: boolean
@@ -112,7 +113,7 @@ function reading(f: RailFacts): { mark: Mark; what: string; fact: string; isProb
   if (view?.state === 'stopped' && view.reason) return say(view.reason === 'aborted' ? 'yours' : 'stopped', 'stopped', DIED[view.reason] ?? '')
   if (badge.tone === 'stuck') return say('stopped', badge.what, problem, true)
   if (f.isAsking) return say('yours', gate !== '' ? gate : 'answer below', problem, true)
-  if (f.isOffer) return say('yours', 'start fresh?', 'Everything is saved')
+  if (f.isOffer) return say('yours', f.isClearing ? 'press Enter' : 'start fresh?', 'Everything is saved')
   if (view?.state === 'waiting') return say('yours', gate !== '' ? gate : 'your answer', problem, true)
   // A going run starts the next stage itself, so what reads as ready or paused between two turns isn't the person's.
   const going = view && badge.tone !== 'running' ? 'carrying on' : badge.what

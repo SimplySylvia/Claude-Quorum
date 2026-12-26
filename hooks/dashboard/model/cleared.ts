@@ -40,43 +40,12 @@ export function parseCleared(text: string): ClearedRecord | null {
   }
 }
 
-type Span = { from: number; to: number; style: Omit<ClearedPart, 'text'> }
-
-// The record's line cut into parts whose texts join to exactly the line. The count and the slug are bold, the command
-// after ` · next ` is mono in the task color, and a late note is in the warning color; the rest is plain.
+// The record's line cut into parts whose texts join to exactly the line: what happened (`Chat cleared`) is bold, and a
+// command at the line's end (`found when you ran /quorum:build`) is mono in the task color; the rest is plain.
 export function clearedParts(r: ClearedRecord): ClearedPart[] {
-  const line = r.line
-  const spans: Span[] = []
-  if (r.requests !== null) {
-    const word = `${r.requests} requests`
-    const i = line.indexOf(word)
-    if (i >= 0) spans.push({ from: i, to: i + word.length, style: { bold: true } })
-  }
-  if (r.slug !== null) {
-    const lead = ` · ${r.slug} carried over`
-    const i = line.indexOf(lead)
-    if (i >= 0) spans.push({ from: i + 3, to: i + 3 + r.slug.length, style: { bold: true } })
-  }
-  const nextAt = line.indexOf(' · next ')
-  const cmdFrom = nextAt < 0 ? -1 : nextAt + ' · next '.length
-  const lates = [' · picked up at your second prompt', ' · found by '].map(w => line.indexOf(w, Math.max(cmdFrom, 0))).filter(i => i >= 0)
-  const lateFrom = lates.length > 0 ? Math.min(...lates) : -1
-  if (cmdFrom >= 0) {
-    const to = lateFrom >= 0 ? lateFrom : line.length
-    if (to > cmdFrom) spans.push({ from: cmdFrom, to, style: { mono: true, color: 'claude' } })
-  }
-  if (lateFrom >= 0) spans.push({ from: lateFrom, to: line.length, style: { color: 'warning' } })
-
-  const parts: ClearedPart[] = []
-  let at = 0
-  for (const s of spans.sort((a, b) => a.from - b.from)) {
-    if (s.from < at) continue
-    if (s.from > at) parts.push({ text: line.slice(at, s.from) })
-    parts.push({ text: line.slice(s.from, s.to), ...s.style })
-    at = s.to
-  }
-  if (at < line.length) parts.push({ text: line.slice(at) })
-  return parts
+  const [, what = '', rest = '', command = ''] = /^([^·]*?)( ·.*?)?(\/quorum:\S+)?$/.exec(r.line) ?? ['', '', r.line, '']
+  const parts: ClearedPart[] = [{ text: what, bold: true }, { text: rest }, { text: command, mono: true, color: 'claude' }]
+  return parts.filter(p => p.text !== '')
 }
 
 // The columns the line may use: the row's width less two 3-cell rules, the glyph and three gaps.

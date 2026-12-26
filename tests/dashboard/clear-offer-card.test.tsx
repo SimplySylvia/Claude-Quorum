@@ -5,6 +5,7 @@ import type { Engine } from 'claude-code/testing'
 import { bandKeysShown, formOf, isEmptyText, isLiveWarned, placedKeysShown, retireOffer, showOffer as showCard, takeKey } from '../../hooks/dashboard/act/clear-offer'
 import { CLEAR_APP_CARD, CLEAR_KEYS, CLEAR_PLACED_ROW } from '../../hooks/dashboard/state/constants'
 import { offerKeys } from '../../hooks/dashboard/state/memory'
+import { SAVED_FILES } from '../../hooks/dashboard/model/clear-offer'
 import { settle, world } from './fixtures/world'
 
 // The /clear offer card on the band or as a placed row, from the turn's answer (step 4). `world` is the engine beneath;
@@ -154,27 +155,28 @@ test('clear offer card: the gate from clear_gate, else no gate mark', async ($, 
     await later()
     const d = await card($, k)
     expect({ name, text: d.text }).toMatchObject({ name, text: expect.stringContaining(`${n} requests`) })
-    expect({ name, isGated: /gate|┃/.test(d.text) }).toEqual({ name, isGated: name === 'a row at 30' })
-    if (name === 'a row at 30') expect(d.text).toContain('gate 30')
+    expect({ name, isGated: /offers start at|┃/.test(d.text) }).toEqual({ name, isGated: name === 'a row at 30' })
+    if (name === 'a row at 30') expect(d.text).toContain('offers start at 30')
   }
 })
 
-test('clear offer card: Saved lists the task files that exist', async ($, on) => {
+test('clear offer card: Saved names what the task files hold', async ($, on) => {
   const files = { '.tasks/saved-a/state.md': 'x', '.tasks/saved-a/rd.md': 'x', '.tasks/saved-a/research.md': 'x', '.tasks/saved-b/state.md': 'x' }
   const k = kit(on, files)
+  k.config = [gateRow(30)]
   await $.session.start(START)
   await startTurn($)
   await endTurn($, { answer: answerWith(61, 'saved-a') })
   await later()
   const some = await card($, k)
-  expect(some.rows['saved-0']).toBe('Saved    ✓ state.md, rd.md, research.md')
-  for (const name of ['state.md', 'rd.md', 'eval.md', 'plan.md', 'research.md', 'request.md']) k.seen.readFails[`/repo/.tasks/saved-b/${name}`] = 'denied'
+  expect(some.rows['saved']).toBe('  ✓ Saved: request, research, your choice')
+  for (const name of SAVED_FILES) k.seen.readFails[`/repo/.tasks/saved-b/${name}`] = 'denied'
   await startTurn($)
   await endTurn($, { answer: answerWith(62, 'saved-b') })
   await later()
   const none = await card($, k)
   expect(none.text).toContain('62 requests')
-  expect(none.rows['saved-0']).toBe('Saved    .tasks/saved-b/')
+  expect(none.rows['saved']).toBe('  ✓ Saved in .tasks/saved-b')
 })
 
 test('clear offer card: draws as a placed row, else in the band', async ($, on) => {
@@ -220,7 +222,7 @@ test('clear offer card: the app draws a card only when probe (a) passed', async 
   // The terminal's keys and their hint are never drawn on the app: no key hook runs there.
   const rows = Object.values(app.rows)
   expect(rows.filter(t => /^[ck]  /.test(t))).toEqual([])
-  expect(app.text).not.toContain('a key puts its command')
+  expect(app.text).not.toMatch(/[█░┃]/)
 })
 
 test('clear offer card: the card form follows the surface', () => {
@@ -261,7 +263,7 @@ test("clear offer card: the turn's text is returned unchanged", async ($, on) =>
 test('clear offer card: only the live offer acts', async ($, on) => {
   const k = kit(on)
   await $.session.start(START)
-  // After a turn start, and after a clear: the offer's row keeps its N and slug, its choices and the band's card go.
+  // After a turn start, and after a clear: the offer's row says it was offered, its choices and the band's card go.
   const gone = async (name: string, retire: () => Promise<unknown>, n: number, slug: string) => {
     await startTurn($)
     await endTurn($, { answer: answerWith(n, slug) })
@@ -270,11 +272,10 @@ test('clear offer card: only the live offer acts', async ($, on) => {
     expect({ name, live: isLiveCard(live), text: live.text }).toMatchObject({ name, live: true, text: expect.stringContaining(`${n} requests`) })
     await retire()
     await later()
-    // The placed row of the old offer (whatever form the constants select): its N and slug, no choices.
+    // The placed row of the old offer (whatever form the constants select): its slug, no choices.
     const old = await placedCard($, live.id ?? 0)
     expect({ name, live: isLiveCard(old) }).toEqual({ name, live: false })
-    expect(old.text).toContain(`${n} requests`)
-    expect(old.text).toContain(slug)
+    expect(old.text).toBe(`◈ A fresh start was offered\n  ${slug} · you kept going`)
     if (!CLEAR_PLACED_ROW) expect((await card($, k)).rows).toEqual({})
   }
   await gone('turn start', () => startTurn($), 101, 'live-a')
@@ -301,7 +302,7 @@ test('clear offer card: only the live offer acts', async ($, on) => {
   expect(new Set(ids).size).toBe(25)
   expect((await placedCard($, ids[0] ?? 0)).rows).toEqual({})
   expect((await placedCard($, ids[4] ?? 0)).rows).toEqual({})
-  expect((await placedCard($, ids[5] ?? 0)).text).toContain('205 requests')
+  expect((await placedCard($, ids[5] ?? 0)).text).toContain('live-many')
   await staleChoices($, k)
 })
 
@@ -335,14 +336,14 @@ test('clear offer card: failures draw less, never throw', async ($, on) => {
   await later()
   const noGate = await card($, k)
   expect(noGate.text).toContain('121 requests')
-  expect(noGate.text).not.toMatch(/gate|┃/)
+  expect(noGate.text).not.toMatch(/offers start at|┃/)
   // Every read fails: Saved is the folder.
   k.config = []
-  for (const name of ['state.md', 'rd.md', 'eval.md', 'plan.md', 'research.md', 'request.md']) k.seen.readFails[`/repo/.tasks/fail-b/${name}`] = 'denied'
+  for (const name of SAVED_FILES) k.seen.readFails[`/repo/.tasks/fail-b/${name}`] = 'denied'
   await startTurn($)
   expect((await endTurn($, { answer: answerWith(122, 'fail-b') })).text).toBe(answerWith(122, 'fail-b'))
   await later()
-  expect((await card($, k)).rows['saved-0']).toBe('Saved    .tasks/fail-b/')
+  expect((await card($, k)).rows['saved']).toBe('  ✓ Saved in .tasks/fail-b')
   // A place that throws or is refused: the band draws the card.
   if (CLEAR_PLACED_ROW) {
     for (const [answerOf, n, slug] of [['throw', 123, 'fail-c'], ['unplaced', 124, 'fail-d']] as const) {
@@ -360,7 +361,7 @@ test('clear offer card: failures draw less, never throw', async ($, on) => {
 // ---- The two choices (step 5): each puts its command in the prompt, never sends it
 
 const SPEC = '/quorum:spec-and-eval csv-export'
-const WARN = 'Empty the prompt first, then press Clear now again'
+const WARN = 'Send or remove what you typed, then press again'
 // The offer's answer ending, with its own resume command.
 const answerResume = (n: number, slug: string, resume: string) => `Reviewed the change.\n\n${offer(n, slug, resume)}`
 // A live card on show: the handle to press on, the id its keys name, and the card's drawn text.
@@ -383,7 +384,7 @@ async function keysNow($: Engine, k: Kit) {
   return keys
 }
 // Press a choice of the card now live, then read the card again.
-async function press($: Engine, k: Kit, which: 'clear' | 'continue') {
+async function press($: Engine, k: Kit, which: 'clear' | 'continue' | 'undo') {
   const ui = await mountCard($, k)
   const key = (await choiceKeys(ui)).find(x => x.endsWith(`:${which}`))
   expect(key).toBeDefined()
@@ -403,11 +404,11 @@ test('clear offer card: buttons name their command', async ($, on) => {
   await ui.unmount()
   const drawn = await card($, k)
   expect(keys).toEqual([`clear-offer:${drawn.id}:clear`, `clear-offer:${drawn.id}:continue`])
-  expect(labels).toEqual(['Clear now: puts /clear in the prompt', `Continue as is: puts ${SPEC} in the prompt`])
-  expect(drawn.rows['clear'] ?? '').toContain('recommended')
+  expect(labels).toEqual(['Clear and continue: puts /clear in the prompt', `Keep going: puts ${SPEC} in the prompt`])
+  expect(drawn.rows['clear'] ?? '').toContain('Start fresh')
 })
 
-test('clear offer card: Clear now fills /clear only over an empty prompt', async ($, on) => {
+test('clear offer card: Clear and continue fills /clear only over an empty prompt', async ($, on) => {
   const k = kit(on)
   await $.session.start(START)
   await showOffer($, 141, 'clear-fill')
@@ -416,12 +417,20 @@ test('clear offer card: Clear now fills /clear only over an empty prompt', async
     k.seen.draft = draft
     const d = await press($, k, 'clear')
     expect({ draft, filled: k.seen.filled }).toEqual({ draft, filled: ['/clear'] })
-    expect(d.text).not.toContain(WARN)
+    expect(d.text).toContain('Press Enter to clear')
+    // Undo over a prompt the person has changed since keeps their text and gives the choices back.
+    k.seen.draft = 'my words'
+    expect(isLiveCard(await press($, k, 'undo'))).toBe(true)
+    expect(k.seen.filled).toEqual(['/clear'])
   }
+  // `/clear` already typed is not filled again, and Undo takes it out.
   k.seen.filled.length = 0
   k.seen.draft = '/clear'
-  expect((await press($, k, 'clear')).text).not.toContain(WARN)
+  expect((await press($, k, 'clear')).text).toContain('Press Enter to clear')
   expect(k.seen.filled).toEqual([])
+  expect(isLiveCard(await press($, k, 'undo'))).toBe(true)
+  expect(k.seen.filled).toEqual([''])
+  k.seen.filled.length = 0
   for (const draft of ['fix the CSV', 'ÉCHEC 🚫']) {
     k.seen.draft = draft
     const d = await press($, k, 'clear')
@@ -429,7 +438,7 @@ test('clear offer card: Clear now fills /clear only over an empty prompt', async
     expect(k.seen.draft).toBe(draft)
     expect(d.text).toContain(WARN)
   }
-  // Continue as is takes the warning away.
+  // Keep going takes the warning away.
   expect((await press($, k, 'continue')).text).not.toContain(WARN)
   // So does a turn start: a later offer's card has none.
   await press($, k, 'clear')
@@ -439,7 +448,7 @@ test('clear offer card: Clear now fills /clear only over an empty prompt', async
   expect((await card($, k)).text).not.toContain(WARN)
 })
 
-test('clear offer card: Continue as is fills the resume command and keeps the draft', async ($, on) => {
+test('clear offer card: Keep going fills the resume command and keeps the draft', async ($, on) => {
   const k = kit(on)
   await $.session.start(START)
   await showOffer($, 151, 'cont-fill')
@@ -453,7 +462,7 @@ test('clear offer card: Continue as is fills the resume command and keeps the dr
   k.seen.draft = '/quorum:run '
   await press($, k, 'continue')
   expect(k.seen.filled).toEqual(['/quorum:run'])
-  // The card's own `/clear` fill is not the person's draft: Continue as is replaces it, never takes it as arguments.
+  // The card's own `/clear` fill is not the person's draft: Keep going replaces it, never takes it as arguments.
   k.seen.filled.length = 0
   k.seen.draft = '/clear'
   await press($, k, 'continue')
@@ -479,11 +488,14 @@ async function staleChoices($: Engine, k: Kit) {
   await press($, k, 'clear')
   expect(k.seen.filled).toEqual(['/clear'])
 
-  // A press whose draft read is still pending when the next turn starts fills nothing.
+  // A press whose draft read is still pending when the next turn starts fills nothing. A new offer, since the pressed one
+  // now shows only Undo.
+  await showOffer($, 163, 'stale-c')
   k.seen.filled.length = 0
   k.seen.promptHeld = true
   const ui2 = await mountCard($, k)
   const key = (await choiceKeys(ui2)).find(x => x.endsWith(':clear')) ?? ''
+  expect(key).not.toBe('')
   const pressed = ui2.press({ key })
   await later()
   await startTurn($)
@@ -664,7 +676,7 @@ test('clear offer card: the key hook answers without awaiting', async ($, on) =>
   expect(await landed(k)).toEqual({ on: [], filled: ['/clear'] })
 })
 
-test("clear offer card: the app's card has native buttons, the recommended one primary, and no terminal rows", async ($, on) => {
+test("clear offer card: the app's card has native buttons, the fresh start primary, and no terminal rows", async ($, on) => {
   const k = kit(on)
   await $.session.start(START)
   await startTurn($)
@@ -682,7 +694,81 @@ test("clear offer card: the app's card has native buttons, the recommended one p
   // A bordered card, not the terminal's plain rows: no block-character bar.
   expect(boxes.some(b => (b.key ?? '').startsWith('clear-offer-card:'))).toBe(true)
   const text = boxes.map(b => b.text).join('\n')
-  expect(text).toContain('Fresh context')
+  expect(text).toContain('A good moment to start fresh')
   expect(text).toContain('Keep going')
   expect(text).not.toMatch(/[█░┃]/)
+})
+
+test('clear offer card: once /clear is in the prompt the card says so, until the prompt changes', async ($, on) => {
+  const k = kit(on)
+  k.config = [gateRow(30)]
+  await $.session.start(START)
+  await showOffer($, 181, 'fill-state')
+  for (const surface of ['terminal', 'desktop'] as const) {
+    k.seen.draft = ''
+    await press($, k, 'clear')
+    const ui = await $.ui.mount(bandAt(120, surface))
+    expect({ surface, keys: (await choiceKeys(ui)).map(x => x.replace(/^clear-offer:\d+:/, '')) }).toEqual({ surface, keys: ['undo'] })
+    const text = (await ui.findAll({ type: 'Box' })).map(b => b.text).join('\n')
+    for (const words of ['Press Enter to clear', 'Then Quorum offers to continue', '/clear', '/quorum:run']) expect(text).toContain(words)
+    await ui.unmount()
+    k.seen.draft = '/clear'
+    expect(isLiveCard(await press($, k, 'undo'))).toBe(true)
+  }
+  // A refused fill leaves the choices up: nothing waits for Enter.
+  k.seen.draft = ''
+  k.seen.fillAnswer = 'dialog'
+  expect(isLiveCard(await press($, k, 'clear'))).toBe(true)
+})
+
+// ---- The card right after a clear, before the person types
+
+const readyOf = async ($: Engine, surface: RenderSurface = 'terminal') => {
+  const ui = await $.ui.mount(bandAt(120, surface))
+  const button = (await ui.findAll({ type: 'Button' })).find(b => b.key === 'ready-card:continue')
+  const text = (await ui.findAll({ type: 'Text' })).map(t => t.text).join('\n')
+  return { ui, button, text }
+}
+
+test('ready card: after a clear the band offers to go on, and the next turn takes it away', async ($, on) => {
+  const k = kit(on, { ...TASK, '.tasks/export-csv/state.md': STATE('IN_REVIEW') })
+  await $.session.start(START)
+  await startTurn($)
+  await endTurn($, { answer: answerWith(191, 'export-csv') })
+  await later()
+  await clearSession($)
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const { ui, button, text } = await readyOf($, surface)
+    expect(text).toContain('export-csv is ready to continue')
+    expect(text).toContain('Review, round 2 · nothing is running yet')
+    k.seen.draft = ''
+    k.seen.filled.length = 0
+    expect(button).toBeDefined()
+    await ui.press({ key: 'ready-card:continue' })
+    await later()
+    expect(k.seen.filled).toEqual(['/quorum:run '])
+    await ui.unmount()
+  }
+  await startTurn($)
+  const after = await readyOf($)
+  expect(after.button).toBeUndefined()
+  await after.ui.unmount()
+})
+
+test('ready card: none with no task, for a stopped task, or when the session ends another way', async ($, on) => {
+  const files: Record<string, string> = {}
+  kit(on, files)
+  const none = async (name: string, reason: 'clear' | 'resume') => {
+    await $.session.start(START)
+    await later()
+    await $.session.end({ reason, sessionId: 'sess-a', resume: {} as never })
+    const { ui, button } = await readyOf($)
+    expect({ name, has: button !== undefined }).toEqual({ name, has: false })
+    await ui.unmount()
+  }
+  await none('no task', 'clear')
+  Object.assign(files, TASK, { '.tasks/export-csv/state.md': STATE('HALTED') })
+  await none('halted', 'clear')
+  files['.tasks/export-csv/state.md'] = STATE('PLANNING')
+  await none('resume', 'resume')
 })

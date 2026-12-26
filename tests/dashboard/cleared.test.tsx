@@ -36,32 +36,25 @@ test('clearedPath names only this session\'s record and refuses a bad id', () =>
   expect(clearedPath('/repo', 'sess-1')).toBe('/repo/.tasks/.cleared-sessions/sess-1')
 })
 
-test('clearedParts joins to the line and styles count, slug, command and late note', () => {
-  const base = 'Cleared 2 requests · demo carried over at BUILDING · next /quorum:run'
-  const mk = (line: string, extra: Record<string, string> = {}) => parseCleared(rec(`line ${line}`, ...Object.entries(extra).map(([k, v]) => `${k} ${v}`)))!
-  const rows: Array<{ line: string; extra: Record<string, string>; styled: string[] }> = [
-    { line: base, extra: { slug: 'demo', requests: '2' }, styled: ['2 requests', 'demo', '/quorum:run'] },
-    { line: `${base} · picked up at your second prompt`, extra: { slug: 'demo', requests: '2' }, styled: ['2 requests', 'demo', '/quorum:run', ' · picked up at your second prompt'] },
-    { line: `${base} · found by quorum-run enter`, extra: { slug: 'demo', requests: '2' }, styled: ['2 requests', 'demo', '/quorum:run', ' · found by quorum-run enter'] },
-    { line: 'Cleared the context · map m carried over · next /quorum:map m', extra: {}, styled: ['/quorum:map m'] },
-    { line: 'Cleared the context · demo carried over at BUILDING · next /quorum:run', extra: { requests: '2' }, styled: ['/quorum:run'] },
+test('clearedParts joins to the line, with what happened bold and a command in the task color', () => {
+  const rows: [string, string[], string[]][] = [
+    ['Chat cleared · demo carried over at Review, round 2', ['Chat cleared'], []],
+    ['Chat cleared · demo picked up at your second message', ['Chat cleared'], []],
+    ['Chat cleared · demo found when you ran /quorum:build', ['Chat cleared'], ['/quorum:build']],
+    ['Chat cleared · the big map carried over', ['Chat cleared'], []],
+    // A record an earlier version wrote.
+    ['Cleared 2 requests · demo carried over at BUILDING · next /quorum:run', ['Cleared 2 requests'], ['/quorum:run']],
+    ['a line of one part', ['a line of one part'], []],
   ]
-  for (const row of rows) {
-    const parts = clearedParts(mk(row.line, row.extra))
-    expect(parts.map(p => p.text).join('')).toBe(row.line)
-    expect(parts.filter(p => p.bold || p.mono || p.color).map(p => p.text)).toEqual(row.styled)
+  for (const [line, bold, mono] of rows) {
+    const parts = clearedParts(parseCleared(rec(`line ${line}`))!)
+    expect(parts.map(p => p.text).join('')).toBe(line)
+    expect({ line, bold: parts.filter(p => p.bold).map(p => p.text), mono: parts.filter(p => p.mono && p.color === 'claude').map(p => p.text) }).toEqual({ line, bold, mono })
   }
-  const late = clearedParts(mk(`${base} · found by x`, { slug: 'demo', requests: '2' }))
-  expect(late.map(p => ({ t: p.text, b: p.bold, m: p.mono, c: p.color })).filter(p => p.b || p.m || p.c)).toEqual([
-    { t: '2 requests', b: true, m: undefined, c: undefined },
-    { t: 'demo', b: true, m: undefined, c: undefined },
-    { t: '/quorum:run', b: undefined, m: true, c: 'claude' },
-    { t: ' · found by x', b: undefined, m: undefined, c: 'warning' },
-  ])
 })
 
 test('a long line is cut to the width given, on one line', () => {
-  const line = 'Cleared 12 requests · a-rather-long-slug carried over at BUILDING · next /quorum:run'
+  const line = 'Chat cleared · a-rather-long-slug carried over at Review, round 2'
   const text = fit(clearedParts(parseCleared(rec(`line ${line}`, 'slug a-rather-long-slug', 'requests 12'))!), 30).map(p => p.text).join('')
   expect(cellWidth(text)).toBeLessThanOrEqual(30)
   expect(text).not.toContain('\n')
@@ -107,7 +100,7 @@ function arena(on: On, files: Record<string, string>, o: { clock?: false } = {})
   return st
 }
 type Arena = ReturnType<typeof arena>
-const LINE = 'Cleared 2 requests · demo carried over at BUILDING · next /quorum:run · picked up at your second prompt'
+const LINE = 'Chat cleared · demo found when you ran /quorum:build'
 const recordOf = (at: number | null, line = LINE) => rec(`line ${line}`, 'slug demo', 'stage BUILDING', 'requests 2', 'moved active', 'by second-prompt', ...(at === null ? [] : [`at ${at}`]))
 const dir = '.tasks/.cleared-sessions'
 const start = ($: Engine, st: Arena, id: string) => { st.seen.session = id; return $.session.start({ cwd: '/repo', surface: 'desktop', isInteractive: true }) }
@@ -295,10 +288,8 @@ test('the row draws a rule, the glyph, the styled line and a rule, with theme co
   expect(JSON.stringify(drawn)).not.toMatch(/#[0-9a-fA-F]{3}|rgb/)
   const nodes = await ui.findAll({ type: 'Text' })
   const props = (text: string) => (nodes.find(n => n.text === text) as { props?: Record<string, unknown> } | undefined)?.props
-  expect(props('2 requests')).toMatchObject({ bold: true })
-  expect(props('demo')).toMatchObject({ bold: true })
-  expect(props('/quorum:run')).toMatchObject({ mono: true, color: 'claude' })
-  expect(props(' · picked up at your second prompt')).toMatchObject({ color: 'warning' })
+  expect(props('Chat cleared')).toMatchObject({ bold: true })
+  expect(props('/quorum:build')).toMatchObject({ mono: true, color: 'claude' })
   await ui.unmount()
 })
 
@@ -320,7 +311,7 @@ test('a row stored before a reload draws from the stored value alone', async ($,
 })
 
 test('the row fits the width it is given', async ($, on) => {
-  const long = `Cleared 2 requests · ${'x'.repeat(60)}`
+  const long = `Chat cleared · ${'x'.repeat(60)}`
   const st = arena(on, { [`${dir}/sess-c11`]: recordOf(5, long) })
   await start($, st, 'sess-c11')
   await settle()

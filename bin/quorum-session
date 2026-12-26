@@ -40,8 +40,8 @@
 #                                          a ${CLAUDE_CONFIG_DIR:-~/.claude}/sessions/*.json naming the id, a
 #                                          transcript is a log for it. They are hints, not proof that a session is
 #                                          alive or gone. The calling session ($CLAUDE_CODE_SESSION_ID) is left out
-#                                          of the list, and its own pre-clear id's files are adopted first (one
-#                                          stderr line ending `found by quorum-session leftovers`). Exit 0.
+#                                          of the list, and its own pre-clear id's files are adopted first (a
+#                                          stderr line ending `found by Quorum`, then what Claude is told). Exit 0.
 #                                          With --remove ID, removes that id's pointer, run marker and map marker
 #                                          and prints `removed .tasks/<folder>/ID` for each. Exit 1 when it found
 #                                          none; exit 3 when a file is still there after the attempt (a stderr line

@@ -22,8 +22,8 @@ doesn't help. Quorum has one mechanism for each:
   loop at 3 rounds and nits at 2, and a voter drops weak findings.
 - **It loses its place when the context is cleared.** A `/clear` starts a new session id, and the task, the run and
   the map belonged to the old one. So a clear keeps the old session's pointer and markers. At the new session's first
-  prompt, the `prompt-adopt.sh` hook moves them to the new id and says which task carried over, at which stage, and
-  what to type next. In the desktop app the transcript isn't written yet at the first prompt, so the hook tries
+  prompt, the `prompt-adopt.sh` hook moves them to the new id, says which task carried over and at which stage, and
+  gives Claude a card to show that says where it was left off. In the desktop app the transcript isn't written yet at the first prompt, so the hook tries
   again at the second. Otherwise the first Quorum command finds the task: `/quorum:run`, `/quorum:map`, or a stage.
   Nothing is picked up when the session starts: the transcript line that names the old session is written only
   after that.
@@ -31,8 +31,8 @@ doesn't help. Quorum has one mechanism for each:
   (`pre-compact.sh`). It asks the summary to keep the task (found from the branch, then the session's
   pointer outside a worktree, then the run marker's slug), its status and that status's next step, where its state
   lives, the run's settings, the map's claimed tickets, and, word for word, any question awaiting an answer. It never blocks, and it
-  says nothing outside a Quorum session. The session start after the compaction repeats the task, stage and next
-  command in a `Context compacted · …` line.
+  says nothing outside a Quorum session. The session start after the compaction tells Claude the task, stage and next
+  command again in a `Context compacted · …` line, and shows you `Chat shortened · <task> goes on at <stage>`.
 - **Lessons don't stick.** A bug fixed today comes back next week. Quorum turns it into the cheapest thing that
   stops it, a check before a sentence, and each new plan reads what earlier tasks learned. See
   [Learning from mistakes](learning-from-mistakes.md).

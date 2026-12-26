@@ -4,6 +4,7 @@
 import type { Timer } from 'claude-code'
 import type { OfferView } from '../model/clear-offer'
 import type { CleanDiff } from '../model/diff'
+import type { Ready } from '../model/ready'
 import type { ResumeCard } from '../model/resume-card'
 import type { RunTurn } from '../model/run'
 
@@ -65,12 +66,17 @@ export const memory = {
   clearedAt: null as { id: string; path: string } | null,
   // The id of the offer the person can act on (see `offers` above); null for none.
   liveOffer: null as number | null,
-  // The card whose Clear now was pressed over a draft: it shows the warning until the next press or retirement.
+  // The card whose Clear and continue was pressed over a draft: it shows the warning until the next press or retirement.
   warnedOffer: null as number | null,
+  // The card whose Clear and continue put `/clear` in the prompt, while it is still what Enter would send.
+  filledOffer: null as number | null,
   offerEpoch: 0,
   // The resume card the latest turn's answer printed, drawn in the band until a turn or a session starts or ends
   // (retireOffer). Memory only, as the offers are.
   liveResume: null as ResumeCard | null,
+  // The card that offers to go on, set as a clear ends the session and dropped at the next turn or session (retireOffer).
+  // It is here and not in an atom because a clear resets the atoms and leaves the module as it is.
+  ready: null as Ready | null,
   // The newest card's id: a card's id is the clock's, or one more than this when the clock has not moved on, so an id
   // is never used twice, not even by a reload's card beside an older row.
   lastOfferId: 0,

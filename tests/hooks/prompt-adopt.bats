@@ -59,14 +59,16 @@ hook_in() {
 }
 # hook: run the hook on $IN, stdout and stderr apart.
 hook() { run --separate-stderr bash -c '"$1" < "$2"' _ "$HOOKS/prompt-adopt.sh" "$IN"; }
-# line: the hook's systemMessage, which must equal its additionalContext.
+# line: the hook's systemMessage, then ` > ` and the command its additionalContext names. The context must open with
+# the message and `Next: <command>`, a line each.
 line() {
-  local sys ctx
+  local sys ctx next
   sys=$(printf '%s' "$output" | jqb -r '.systemMessage')
   ctx=$(printf '%s' "$output" | jqb -r '.hookSpecificOutput.additionalContext')
   [ "$(printf '%s' "$output" | jqb -r '.hookSpecificOutput.hookEventName')" = UserPromptSubmit ] || return 1
-  [ "$sys" = "$ctx" ] || return 1
-  printf '%s\n' "$sys"
+  next=$(printf '%s\n' "$ctx" | sed -n '2s/^Next: //p')
+  [ "$(printf '%s\n' "$ctx" | sed -n 1p)" = "$sys" ] && [ -n "$next" ] || return 1
+  printf '%s > %s\n' "$sys" "$next"
 }
 # snap: every path under .tasks, then each session file's text.
 snap() {
@@ -87,7 +89,7 @@ moved_all() {
   [ -f .tasks/.map-sessions/new-1 ]
 }
 
-LINE='Cleared 2 requests · demo carried over at BUILDING · next /quorum:run'
+LINE='Chat cleared · demo carried over at Build'
 
 # ---- adopt: the old id's files move to the new id, all or nothing ----
 
@@ -119,7 +121,7 @@ LINE='Cleared 2 requests · demo carried over at BUILDING · next /quorum:run'
   [ -f .tasks/.active-sessions/new-1 ]
   [ -f .tasks/.run-sessions/new-1 ]
   [ ! -e "$BATS_TEST_TMPDIR/wt/.tasks" ]
-  [ "$(line)" = 'Cleared the context · demo carried over at BUILDING · next /quorum:run' ]
+  [ "$(line)" = "$LINE > /quorum:run" ]
 }
 
 @test "prompt-adopt: adopt a new id that already has a pointer or a run marker moves nothing and writes the done flag" {
@@ -172,7 +174,7 @@ LINE='Cleared 2 requests · demo carried over at BUILDING · next /quorum:run'
   hook
   [ "$status" -eq 0 ]
   moved_all
-  [ "$(line)" = "$LINE" ]
+  [ "$(line)" = "$LINE > /quorum:run" ]
 }
 
 @test "prompt-adopt: adopt a failed map-marker move puts back the pointer and run marker" {
@@ -346,7 +348,7 @@ cr_jq() {
   [ ! -e .tasks/.active-sessions/old-1 ]
   [ -f .tasks/.active-sessions/new-1 ]
   [ -f .tasks/.run-sessions/new-1 ]
-  [ "$(line)" = 'Cleared the context · demo carried over at BUILDING · next /quorum:run' ]
+  [ "$(line)" = "$LINE > /quorum:run" ]
 }
 
 @test "prompt-adopt: skip a non-JSON line before the record is passed over and the record adopts" {
@@ -390,42 +392,70 @@ cr_jq() {
 
 # ---- line: what the hook says after an adoption ----
 
-@test "prompt-adopt: line after a run marker's adoption counts the old transcript and names /quorum:run" {
+@test "prompt-adopt: line after a run marker's adoption names the stage and /quorum:run" {
   old_files old-1 pointer run
   clear_log "$NEWLOG" old-1; old_log old-1; USAGE_FILE=.tasks/.usage/old-1.tsv
   hook_in new-1 "$NEWLOG"; hook
   [ "$status" -eq 0 ]
   [ "${#lines[@]}" -eq 1 ]
-  [ "$(line)" = "$LINE" ]
+  [ "$(line)" = "$LINE > /quorum:run" ]
 }
 
-@test "prompt-adopt: line a pointer-only adoption names the command for its status" {
-  local st next i=0
-  while IFS='|' read -r st next; do
+@test "prompt-adopt: line a pointer-only adoption names the stage and the command for its status" {
+  local st next at i=0
+  while IFS='|' read -r st next at; do
     i=$((i + 1))
     "$BIN/quorum-state" --task "t$i" init LOW "$st"
     mkdir -p .tasks/.active-sessions; printf 't%s\n' "$i" > ".tasks/.active-sessions/old-$i"
     clear_log "$BATS_TEST_TMPDIR/n$i.jsonl" "old-$i"
     hook_in "new-$i" "$BATS_TEST_TMPDIR/n$i.jsonl" "$BATS_TEST_TMPDIR/s$i"; hook
     [ "$status" -eq 0 ]
-    [ "$(line)" = "Cleared the context · t$i carried over at $st · next ${next//<slug>/t$i}" ]
+    [ "$(line)" = "Chat cleared · t$i carried over at $at > ${next//<slug>/t$i}" ]
   done <<'EOF'
-SPECCING|/quorum:spec-and-eval <slug>
-PLANNING|/quorum:plan
-DRAFT-AWAITING-VISUAL-SIGNOFF|/quorum:plan
-IN_REVIEW|/quorum:review-loop
-CONVERGED|/quorum:blind-test
-BUILDING|/quorum:run
+SPECCING|/quorum:spec-and-eval <slug>|Spec
+PLANNING|/quorum:plan|Plan
+DRAFT-AWAITING-VISUAL-SIGNOFF|/quorum:plan|Spec
+IN_REVIEW|/quorum:review-loop|Review, round 1
+CONVERGED|/quorum:blind-test|Hand off
+BUILDING|/quorum:run|Build
 EOF
   [ "$i" -eq 6 ]
 }
 
-@test "prompt-adopt: line with no old transcript to count opens Cleared the context" {
+# card: the hook's additionalContext from its third line on.
+card() { printf '%s' "$output" | jqb -r '.hookSpecificOutput.additionalContext' | sed -n '3,$p'; }
+
+@test "prompt-adopt: card Claude is given the card, with the count, and only the line reaches the person" {
+  old_files old-1 pointer run
+  clear_log "$NEWLOG" old-1; old_log old-1; USAGE_FILE=.tasks/.usage/old-1.tsv
+  hook_in new-1 "$NEWLOG"; hook
+  [ "$(card)" = '
+Start your next reply with this card, word for word, then go on:
+
+**Picked up demo** · 2 requests cleared
+
+Build
+
+- **Done:** Spec and plan
+- **Next:** Start the build
+- **Stops at:** The drafted pull request' ]
+}
+
+@test "prompt-adopt: card a map has none" {
+  old_files old-1 map
+  clear_log "$NEWLOG" old-1
+  hook_in new-1 "$NEWLOG"; hook
+  [ "$status" -eq 0 ]
+  [ -z "$(card)" ]
+}
+
+@test "prompt-adopt: line with no old transcript to count leaves the count out of the card" {
   old_files old-1 pointer run
   clear_log "$NEWLOG" old-1
   hook_in new-1 "$NEWLOG"; hook
   [ "$status" -eq 0 ]
-  [ "$(line)" = 'Cleared the context · demo carried over at BUILDING · next /quorum:run' ]
+  [ "$(line)" = "$LINE > /quorum:run" ]
+  [[ "$(card)" == *$'**Picked up demo**\n'* ]]
 }
 
 @test "prompt-adopt: line a run marker with no slug reads the run carried over" {
@@ -433,7 +463,7 @@ EOF
   clear_log "$NEWLOG" old-1
   hook_in new-1 "$NEWLOG"; hook
   [ "$status" -eq 0 ]
-  [ "$(line)" = 'Cleared the context · the run carried over · next /quorum:run' ]
+  [ "$(line)" = 'Chat cleared · the run carried over > /quorum:run' ]
 }
 
 @test "prompt-adopt: line a map-only adoption names the map" {
@@ -441,7 +471,7 @@ EOF
   clear_log "$NEWLOG" old-1
   hook_in new-1 "$NEWLOG"; hook
   [ "$status" -eq 0 ]
-  [ "$(line)" = 'Cleared the context · map billing carried over · next /quorum:map billing' ]
+  [ "$(line)" = 'Chat cleared · the billing map carried over > /quorum:map billing' ]
 }
 
 @test "prompt-adopt: line a pointer with no valid slug reads the task carried over" {
@@ -450,7 +480,7 @@ EOF
   hook_in new-1 "$NEWLOG"; hook
   [ "$status" -eq 0 ]
   [ -f .tasks/.active-sessions/new-1 ]
-  [ "$(line)" = 'Cleared the context · the task carried over · next /quorum:run' ]
+  [ "$(line)" = 'Chat cleared · the task carried over > /quorum:run' ]
 }
 
 @test "prompt-adopt: line a map marker with no valid map reads the map carried over" {
@@ -459,7 +489,7 @@ EOF
   hook_in new-1 "$NEWLOG"; hook
   [ "$status" -eq 0 ]
   [ -f .tasks/.map-sessions/new-1 ]
-  [ "$(line)" = 'Cleared the context · the map carried over · next /quorum:map' ]
+  [ "$(line)" = 'Chat cleared · the map carried over > /quorum:map' ]
 }
 
 @test "prompt-adopt: line a pointer and a map marker read the task, not the map" {
@@ -468,19 +498,19 @@ EOF
   clear_log "$NEWLOG" old-1
   hook_in new-1 "$NEWLOG"; hook
   [ "$status" -eq 0 ]
-  [ "$(line)" = 'Cleared the context · demo carried over at IN_REVIEW · next /quorum:review-loop' ]
+  [ "$(line)" = 'Chat cleared · demo carried over at Review, round 1 > /quorum:review-loop' ]
 }
 
-@test "prompt-adopt: line a task with no state.md reads at ?" {
+@test "prompt-adopt: line a task with no state.md names no stage" {
   rm .tasks/demo/state.md
   old_files old-1 pointer
   clear_log "$NEWLOG" old-1
   hook_in new-1 "$NEWLOG"; hook
   [ "$status" -eq 0 ]
-  [ "$(line)" = 'Cleared the context · demo carried over at ? · next /quorum:run' ]
+  [ "$(line)" = 'Chat cleared · demo carried over > /quorum:run' ]
 }
 
-@test "prompt-adopt: line after a missing transcript at the first prompt ends picked up at your second prompt" {
+@test "prompt-adopt: line after a missing transcript at the first prompt reads picked up at your second message" {
   old_files old-1 pointer run
   old_log old-1; USAGE_FILE=.tasks/.usage/old-1.tsv
   hook_in new-1 "$NEWLOG"; hook
@@ -489,7 +519,7 @@ EOF
   clear_log "$NEWLOG" old-1
   hook
   [ "$status" -eq 0 ]
-  [ "$(line)" = "$LINE · picked up at your second prompt" ]
+  [ "$(line)" = 'Chat cleared · demo picked up at your second message > /quorum:run' ]
 }
 
 @test "prompt-adopt: line nothing moved prints nothing" {
@@ -525,7 +555,7 @@ EOF
   USAGE_FILE=.tasks/.usage/old-1.tsv
   hook_in new-1 "$NEWLOG"; hook
   [ "$status" -eq 0 ]
-  [ "$(line)" = 'Cleared 2 requests · demo carried over at BUILDING · next /quorum:run' ]
+  [ "$(line)" = "$LINE > /quorum:run" ]
   wait_usage "$USAGE_FILE" 5
   [ "$(sed -n 2p "$USAGE_FILE" | cut -f5)" = 2 ]
 }
@@ -580,7 +610,7 @@ writer_run() {
   clear_log "$NEWLOG" old-1
   hook
   f=.tasks/.cleared-sessions/new-1
-  [ "$(rec_key line "$f")" = "$LINE · picked up at your second prompt" ]
+  [ "$(rec_key line "$f")" = 'Chat cleared · demo picked up at your second message' ]
   [ "$(rec_key by "$f")" = second-prompt ]
 }
 
@@ -680,7 +710,7 @@ writer_run() {
   allow_write .tasks/.cleared-sessions
   [ "$status" -eq 0 ]
   moved_all
-  [ "$(line)" = "$LINE" ]
+  [ "$(line)" = "$LINE > /quorum:run" ]
   [ -f "$SCR/quorum-adopt-done" ]
   [ ! -e .tasks/.cleared-sessions/.new-1.tmp ]
   [ ! -e .tasks/.cleared-sessions/new-1 ]
