@@ -26,6 +26,13 @@
 #                                         for a bug fix (`bug: true`), a "Bug: VERIFIED" line; and each eval.md
 #                                         row whose Passes when starts with "Final proof only." reported PASS in
 #                                         the checks table above proof-final.md's first ## heading
+#   quorum-validate [--task SLUG] approved  rd.md's requirements and eval.md's Task checks rows against the copies in
+#                                         approved/, which quorum-state made when the plan was approved (or, with no
+#                                         plan, when the build started). An added, removed or changed requirement or
+#                                         row is an error, unless the user unlocked that file (`unlocked` in
+#                                         state.md): then it's a warning, as a change elsewhere in the file is. With
+#                                         no problem it prints one line saying so. A task with no copy, one that
+#                                         started before they were kept, gets a warning
 #
 # Prints one line per problem, "ERROR: ..." or "WARN: ...", and exits 1 if there's an ERROR. A requirement is a
 # numbered line under rd.md's "## Requirements"; an eval.md row covers requirement N when its # is N, a letter
@@ -47,7 +54,7 @@ git() { quorum_git_via "$HERE/quorum-git" "$@"; }
 task=""
 if [ "${1:-}" = "--task" ]; then task=${2:-}; [ -n "$task" ] || die "--task needs a slug"; shift 2; fi
 what=${1:-}
-case "$what" in spec|plan|proof) ;; *) die "usage: quorum-validate [--task SLUG] spec|plan|proof" ;; esac
+case "$what" in spec|plan|proof|approved) ;; *) die "usage: quorum-validate [--task SLUG] spec|plan|proof|approved" ;; esac
 # One quorum-active-task --all for the active task and the root (each process start costs tens of milliseconds under
 # Git Bash); when it fails (a path holding a newline), the separate calls, as before.
 if all=$("$HERE/quorum-active-task" --all 2>/dev/null); then
@@ -135,6 +142,42 @@ eval_table() {
 errors=0
 error() { echo "ERROR: $*"; errors=$((errors + 1)); }
 warn() { echo "WARN: $*"; }
+
+# keyed FILE SECTION: the lines of one section as "ID<TAB>the rest": a requirement with the lines under it joined to
+# it, or a table row with its cells.
+keyed() {
+  if [ "$2" = Requirements ]; then
+    section "$1" "$2" | awk '
+      { sub(/[ \t\r]+$/, "") }
+      match($0, /^[0-9]+\.[ \t]+/) { if (id != "") print id "\t" t; id = $0; sub(/\..*/, "", id); t = substr($0, RLENGTH + 1); next }
+      id != "" && /[^ \t]/ { sub(/^[ \t]+/, ""); t = t " " $0 }
+      END { if (id != "") print id "\t" t }'
+  else section "$1" "$2" | tr -d '\r' | table | tail -n +2; fi
+}
+# compare_approved FILE SECTION WORD: report each WORD (requirement or row) of FILE's SECTION that was added, removed
+# or changed since the copy in approved/, and any other change to the file. Clears same when it reports anything.
+compare_approved() {
+  local f=$1 say=error note="" id what found=0 diffs
+  if cmp -s "$DIR/approved/$f" "$DIR/$f"; then return 0; fi
+  # The unlocked list holds paths as the protected-file hook reads them.
+  if grep -Fqx ".tasks/$task/$f" <<<"$unlocked"; then say=warn note=", and the user unlocked the file"; fi
+  diffs=$({ keyed "$DIR/approved/$f" "$2" | sed 's/^/A	/'; keyed "$DIR/$f" "$2" | sed 's/^/B	/'; } | awk -F '\t' '
+    { side = $1; id = $2; rest = $0; sub(/^[^\t]*\t[^\t]*\t?/, "", rest)
+      if (!(id in seen)) { seen[id] = 1; order[++n] = id }
+      v[side, id] = v[side, id] rest "\n"; has[side, id] = 1 }
+    END { for (i = 1; i <= n; i++) { id = order[i]
+      if (!has["A", id]) print id "\tadded"
+      else if (!has["B", id]) print id "\tremoved"
+      else if (v["A", id] != v["B", id]) print id "\tchanged" } }')
+  while IFS=$'\t' read -r id what; do
+    [ -n "$id" ] || continue
+    found=1; same=0
+    "$say" "$f $3 $id was $what since $since$note"
+  done <<EOF
+$diffs
+EOF
+  if [ "$found" = 0 ]; then same=0; warn "$f changed since $since, but none of its ${3}s did"; fi
+}
 
 # The plan-format checks, in one pass over plan.md. Prints "ERROR: …" and "WARN: …" lines, "CITE <round> <id>" for
 # each finding ID a "## Changes in round <n>" line cites, and "DELETE <step> <path>" for each `path` (delete) on a
@@ -495,6 +538,19 @@ EOF
         '') error "proof-final.md has no \"Bug:\" verdict for this bug fix" ;;
         *) error "the bug isn't verified fixed: Bug: $bug" ;;
       esac
+    fi ;;
+
+  approved)
+    date=$("$HERE/quorum-state" --task "$task" --root "$ROOT" get plan_approved 2>/dev/null)
+    since="the build started"; [ -z "$date" ] || since="they were approved on $date"
+    if [ ! -f "$DIR/approved/rd.md" ] || [ ! -f "$DIR/approved/eval.md" ]; then
+      warn "no copy of the approved checks was kept for this task, so a change to them can't be seen"
+    else
+      unlocked=$("$HERE/quorum-state" --task "$task" --root "$ROOT" get unlocked 2>/dev/null)
+      same=1
+      compare_approved rd.md Requirements requirement
+      compare_approved eval.md "Task checks" row
+      [ "$same" = 0 ] || echo "Checks unchanged since $since."
     fi ;;
 esac
 
