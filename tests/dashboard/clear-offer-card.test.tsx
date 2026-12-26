@@ -488,11 +488,14 @@ async function staleChoices($: Engine, k: Kit) {
   await press($, k, 'clear')
   expect(k.seen.filled).toEqual(['/clear'])
 
-  // A press whose draft read is still pending when the next turn starts fills nothing.
+  // A press whose draft read is still pending when the next turn starts fills nothing. A new offer, since the pressed one
+  // now shows only Undo.
+  await showOffer($, 163, 'stale-c')
   k.seen.filled.length = 0
   k.seen.promptHeld = true
   const ui2 = await mountCard($, k)
   const key = (await choiceKeys(ui2)).find(x => x.endsWith(':clear')) ?? ''
+  expect(key).not.toBe('')
   const pressed = ui2.press({ key })
   await later()
   await startTurn($)
