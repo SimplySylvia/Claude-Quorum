@@ -1451,3 +1451,16 @@ ROWS
   grep -qF -- '- **Decide:** Split this into linked PRs:' "$REPO_ROOT/agents/planner.md"
   grep -qF '`Split:` lines' "$REPO_ROOT/skills/spec-and-eval/steps.md"
 }
+
+@test "each agent's effort in its file is the one models.md lists for it" {
+  # A value two files must share: the table in models.md, and the effort Claude Code reads from each agent's file.
+  table=$(grep -E '^\| (`(low|medium|high)`|the session.s) \| `' "$REPO_ROOT/skills/pipeline-laws/models.md")
+  for file in "$REPO_ROOT"/agents/*.md; do
+    name=$(basename "$file" .md)
+    set_to=$(awk '/^---$/ { n++; next } n == 1 && /^effort: / { print $2 }' "$file")
+    listed=$(printf '%s\n' "$table" | grep -F "\`$name\`" | cut -d'|' -f2 | tr -d '` ')
+    [ "$listed" != "thesession's" ] || listed=session
+    [ "$listed" = "${set_to:-session}" ] \
+      || { echo "agents/$name.md has effort '${set_to:-session}', models.md lists '$listed'"; return 1; }
+  done
+}

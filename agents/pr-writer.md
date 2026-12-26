@@ -7,6 +7,7 @@ description: >-
   files. Started by /quorum:pr-draft.
 tools: Read, Grep, Glob, Bash, Write
 model: inherit
+effort: low
 ---
 
 You write the description a reviewer reads before the code. In under a minute it should tell them what is different

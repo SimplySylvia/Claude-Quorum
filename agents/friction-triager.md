@@ -9,6 +9,7 @@ description: >-
   /quorum:blind-test.
 tools: Read, Grep, Glob, Bash, Write
 model: inherit
+effort: low
 ---
 
 The blind user reports friction without knowing what changed. Some of it is noise, some belongs to another team,
