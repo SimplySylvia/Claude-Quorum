@@ -2,7 +2,7 @@
 
 import type { EngineInterface } from 'claude-code'
 import { fillPrompt } from '../act/prompt'
-import { showPage } from '../act/pages'
+import { showFile, showPage } from '../act/pages'
 import { openTabs } from '../act/tabs'
 import { ROW_MARK, rowLines } from '../model/blocks'
 import type { Block, Press, Row } from '../model/blocks'
@@ -18,6 +18,7 @@ export type OpenAt = { slug: string; listed: string[] }
 export function press($: EngineInterface, p: Press, at: OpenAt): void {
   if (p.kind === 'fill') void fillPrompt($, p.command)
   else if (p.kind === 'page') void showPage($, p.page)
+  else if (p.kind === 'file') void showFile($, p.key)
   else void openTabs($, [p.id], at.slug, true, at.listed)
 }
 
@@ -41,7 +42,9 @@ export function drawBlocks($: EngineInterface, kit: Kit, scope: string, blocks: 
           <Box key={`${key}:${i}`} flexDirection="row" justifyContent="space-between">
             {fold && i === 0
               ? <Button key={`fold-${fold.key}`} plain hover={{ color: 'claude' }} label={`${row.text}${row.right ? `, ${row.right}` : ''}, ${fold.isOpen ? 'open' : 'folded'}`} onPress={() => void updateSections($, f => ({ ...f, [fold.key]: !fold.isOpen }))}>{words(l, i)}</Button>
-              : words(l, i)}
+              : row.press && i === 0
+                ? <Button key={`open-${key}`} plain hover={{ color: 'claude' }} label={[row.text, row.right, row.sub].filter(Boolean).join(', ')} onPress={() => press($, row.press!, at)}>{words(l, i)}</Button>
+                : words(l, i)}
             {i === 0 && right !== '' ? <Text dimColor>{right}</Text> : null}
           </Box>
         ))}

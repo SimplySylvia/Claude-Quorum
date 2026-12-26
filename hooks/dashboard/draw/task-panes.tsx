@@ -38,11 +38,13 @@ import { showPage } from '../act/pages'
 import { badgeNow } from '../act/skill-record'
 import { forgetClosed, openTabs, upOf } from '../act/tabs'
 import {
-  getAgents, getClock, getDiffOpen, getFilesShow, getHome, getLastPrompt, getMap, getMapStates, getOtherTasks, getPanelPage, getPlanTab, getPr,
-  getReviews, getRun, getSections, getSessionTasks, getTask, getTaskPage, updateFilesShow, updateSections,
+  getAgents, getClock, getDiffOpen, getFilesRead, getFilesShow, getFilesView, getHome, getLastPrompt, getMap,
+  getMapStates, getOtherTasks, getPanelPage, getPlanTab, getPr, getReviews, getRun, getSections, getSessionTasks,
+  getTask, getTaskPage, updateFilesShow, updateSections,
 } from '../state/atoms'
 import type { On } from '../state/constants'
 import { drawBlocks } from './blocks'
+import { drawFilesPages } from './files-pages'
 import { memory } from '../state/memory'
 import {
   agentHeads, findingsText, nextFor, nowTitle, nowWith, prOf, prState, railFor, reviewerProgress, reviewWith, stageLabel,
@@ -654,7 +656,7 @@ export function registerTaskPanes(on: On, maxRounds: number, fileIcons: unknown,
         <Box flexDirection="column" gap={1}>
           {keysLine}
           <Box flexDirection="column">
-            {wrapWhole('No active Quorum task', treeWidth, treeWidth).map((l, i) => <Text key={`files-empty-${i}`}>{l}</Text>)}
+            {wrapWhole('No task is open, so there are no files to show.', treeWidth, treeWidth).map((l, i) => <Text key={`files-empty-${i}`}>{l}</Text>)}
           </Box>
         </Box>
       )
@@ -1056,9 +1058,13 @@ export function registerTaskPanes(on: On, maxRounds: number, fileIcons: unknown,
       const tree = stageTree()
       // The tree scrolls under the keys line: an open diff can push rows past the pane, and the engine's scrolling
       // Box counts the rows below what shows.
+      // Once the task has a list of files, the pages: the tree is the one that lists them by folder.
+      const pages = tree && t.files && t.files.files.length > 0 ? drawFilesPages($, $.ui.resolve(e), t, await getFilesView($), await getFilesRead($), treeWidth) : null
+      if (pages?.isWhole) return <Box flexDirection="column" gap={1}>{keysLine}{pages.nodes}</Box>
       return (
         <Box flexDirection="column" gap={1}>
           {keysLine}
+          {pages?.nodes}
           <Box flexDirection="column" overflowY="scroll">
             {tree ?? [
               ...wrapWhole('No file has changed yet', treeWidth, treeWidth).map((l, i) => <Text key={`files-none-${i}`}>{l}</Text>),

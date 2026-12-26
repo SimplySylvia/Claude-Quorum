@@ -17,7 +17,7 @@ import { redraw } from './redraw'
 
 // The folder git runs in: the task's worktree (state.md's `worktree`, the task atom's `roots[2]`) while its `.git`
 // exists, else the session's root.
-async function codeTreeOf($: EngineInterface, t: Snapshot): Promise<string> {
+export async function codeTreeOf($: EngineInterface, t: Snapshot): Promise<string> {
   const worktree = t.roots[2] ?? ''
   if (worktree !== '' && (await $.fs.stat(`${worktree}/.git`).then(() => true, () => false))) return worktree
   return $.session.root()
