@@ -2,7 +2,7 @@
 // the stage rail, count findings the way bin/quorum-findings does, and read the specs, proofs, and reports the skills
 // save in .tasks/<slug>/. No `$` here, so tests can call them directly.
 
-import type { Blind, Check, EscalatedCause, Findings, Frontmatter, PlanStep, Proof, PullRequest, QuorumAgent, RailMarks, Requirement, Reviewer, Section, Snapshot, Spec, Spend, Stage, Verdict } from '../../../types'
+import type { Blind, Check, EscalatedCause, Findings, Frontmatter, OtherTask, PlanStep, Proof, PullRequest, QuorumAgent, RailMarks, Requirement, Reviewer, Section, Snapshot, Spec, Spend, Stage, Verdict } from '../../../types'
 import { clip, countPlanSteps, parseRequirements, plain, plural, repoPath, section, slashes, tableRows } from './plan-md.js'
 import { cellWidth, cutEnd } from './tree'
 
@@ -70,6 +70,27 @@ export const whoseMove = (status: string) =>
     : isStuck(status) ? 'error'
       : status === 'READY' || status === 'AWAITING-HUMAN' || status === 'DRAFT-AWAITING-VISUAL-SIGNOFF' ? 'warning'
         : 'claude'
+
+// The repo's other tasks as Other tasks lists them, by whose move each is (whoseMove): the stopped ones, then the ones
+// waiting on the person, then the ones being worked on, each newest first. MERGED ones are left out: they are over.
+export function orderOthers(tasks: OtherTask[]): OtherTask[] {
+  const rank = (t: OtherTask) => ['error', 'warning', 'claude'].indexOf(whoseMove(t.status))
+  return tasks.filter(t => t.status !== 'MERGED').sort((a, b) => rank(a) - rank(b) || b.changedAt - a.changedAt)
+}
+
+// Other tasks' folded row, what needs the person first so a narrow panel keeps it, such as
+// `1 stopped · 2 waiting for you · 2 more unfinished · 1 in worktrees`, or `2 unfinished tasks` when none does.
+export function othersSummary(tasks: OtherTask[]): string {
+  const count = (move: string) => tasks.filter(t => whoseMove(t.status) === move).length
+  const [stopped, waiting, inWorktrees] = [count('error'), count('warning'), tasks.filter(t => t.worktree).length]
+  const rest = tasks.length - stopped - waiting
+  return [
+    stopped > 0 ? `${stopped} stopped` : '',
+    waiting > 0 ? `${waiting} waiting for you` : '',
+    rest === 0 ? '' : rest === tasks.length ? plural(rest, 'unfinished task') : `${rest} more unfinished`,
+    inWorktrees > 0 ? `${inWorktrees} in worktrees` : '',
+  ].filter(Boolean).join(' · ')
+}
 
 const unquote = (v: string) => {
   if (v.startsWith('"')) {
