@@ -53,6 +53,7 @@ Takes a task through every stage, or continues the active one or the task you na
 | Flag | Values | What it does |
 |---|---|---|
 | `--until` | `spec` `plan` `build` `review` `blind` `pr` | Stops after that stage. Run again with no request, or `/quorum:run <slug>`, to continue. `build` stops after the simplify pass, before the early blind test. |
+| `--step` | | Asks every question, instead of [answering the easy ones itself](running-a-task.md#what-it-decides-for-you). `"step": true` in `.claude/quorum.json` does it for the whole repo. |
 | `--fast` | | LOW only: a short spec with no spec reviewers, no plan round, and one reviewer. Dropped for MEDIUM, HIGH, or `--from-ticket`. |
 | `--bug` | | Reproduces the bug first. Done only at `Bug: VERIFIED`. |
 | `--worktree` / `--no-worktree` | | Builds the task in its own git worktree, `.claude/worktrees/<slug>`, or doesn't. Default: on for a task from a map, off for others. |
