@@ -80,18 +80,20 @@
 # before conflict or base, where it is a usage error (after them it is a ref, as every word is). Only stdout
 # changes: the comparison, overlap.tsv, stderr and the exit code are the same. An example, for task mine:
 #
-#   **Overlap · mine**
-#   - **other** (`feat/other`): 2 shared, 1 would conflict
-#     - `g.txt` — would conflict
-#     - `f.txt`
+#   **other changes 2 of the same files**
 #
-#   Compares other tasks' branches only, not uncommitted work in another session. Full list: `.tasks/mine/overlap.tsv`
+#   1 would conflict. Its branch is `feat/other`.
 #
-# At most 10 paths are listed per task, the ones in conflict first, then the rest, each in the file's order; past 10,
-# one more item reads `… and <K> more in` the overlap.tsv path. In plan mode an item reads `<N> shared; conflicts
-# are checked when the build ends`; on a git older than 2.38, `<N> shared, conflict not checked (git older than
-# 2.38)`. With no shared file the card is one line: `**Overlap · mine:** no file is shared with another task's
-# branch (only branches are compared, not uncommitted work in another session).` No merge order is given.
+#   - `g.txt`: would conflict
+#   - `f.txt`: fine
+#
+#   Only committed work on other tasks' branches is compared.
+#
+# Each other task gets its own title and list. At most 10 paths are listed per task, the ones in conflict first, then the
+# rest, each in the file's order; past 10, one more item reads `… and <K> more, in` the overlap.tsv path. In plan mode
+# the line under the title reads `Conflicts are checked when the build ends.`; on a git older than 2.38, `Conflicts
+# weren't checked, because git is older than 2.38.`, and no path is called fine then. With no shared file the card is one
+# line: `✓ **No other task changes these files** · only committed work on other tasks' branches is compared`. No merge order is given.
 #
 # These results, which would otherwise print nothing or leave only an exit code to read, say what happened on stderr:
 # - plan and branch, when overlap.tsv has the header alone, end stderr with one of: `no other task has a branch, so
@@ -350,11 +352,11 @@ print_help() {
 # draw_card FILE: the card for the overlap.tsv FILE, on stdout, or the one line when FILE has the header alone. It
 # reads the file this call wrote (FILE's mode is $cmd, its task $task). The caller holds the whole output before it
 # prints any, so a failure here prints nothing.
-DOT=$(printf '\302\267') DASH=$(printf '\342\200\224') ELL=$(printf '\342\200\246')
+DOT=$(printf '\302\267') ELL=$(printf '\342\200\246') TICK=$(printf '\342\234\223')
 draw_card() {
-  awk -F '\t' -v mode="$cmd" -v slug="$task" -v dot="$DOT" -v dash="$DASH" -v ell="$ELL" \
-    -v none="no file is shared with another task's branch (only branches are compared, not uncommitted work in another session)." \
-    -v last="Compares other tasks' branches only, not uncommitted work in another session. Full list: " '
+  awk -F '\t' -v mode="$cmd" -v slug="$task" -v ell="$ELL" -v apos="'" \
+    -v none="$TICK **No other task changes these files** $DOT only committed work on other tasks' branches is compared" \
+    -v last="Only committed work on other tasks' branches is compared." '
     # span(p): p as one Markdown code span: a fence one backtick longer than the longest run in p, and a space inside
     # the fence when p starts or ends with a backtick.
     function span(p,   i, run, max, fence, pad) {
@@ -369,20 +371,24 @@ draw_card() {
       if (substr(p, length(p), 1) == "`") pad = " "
       return fence pad p pad fence
     }
-    function flush(   i, listed, total, tail) {
+    function flush(   i, listed, total) {
       if (cur == "") return
       total = nc + no
-      if (mode == "plan") tail = total " shared; conflicts are checked when the build ends"
-      else if (unchecked) tail = total " shared, conflict not checked (git older than 2.38)"
-      else tail = total " shared, " nc " would conflict"
-      print "- **" cur "** (" span(br) "): " tail
+      if (blocks++) print ""
+      print "**" cur " changes " total " of the same files**"
+      print ""
+      if (mode == "plan") print "Conflicts are checked when the build ends. Its branch is " span(br) "."
+      else if (unchecked) print "Conflicts weren" apos "t checked, because git is older than 2.38. Its branch is " span(br) "."
+      else print (nc == 0 ? "None" : nc) " would conflict. Its branch is " span(br) "."
+      print ""
       listed = 0
-      for (i = 1; i <= nc && listed < 10; i++) { print "  - " span(cp[i]) " " dash " would conflict"; listed++ }
-      for (i = 1; i <= no && listed < 10; i++) { print "  - " span(op[i]); listed++ }
-      if (total > listed) print "  - " ell " and " (total - listed) " more in " span(".tasks/" slug "/overlap.tsv")
+      for (i = 1; i <= nc && listed < 10; i++) { print "- " span(cp[i]) ": would conflict"; listed++ }
+      for (i = 1; i <= no && listed < 10; i++) {
+        print "- " span(op[i]) (mode == "plan" || unchecked ? "" : ": fine"); listed++
+      }
+      if (total > listed) print "- " ell " and " (total - listed) " more, in " span(".tasks/" slug "/overlap.tsv")
     }
     NR == 1 { next }
-    !rows { print "**Overlap " dot " " slug "**" }
     $1 != cur { flush(); cur = $1; br = $2; nc = 0; no = 0; unchecked = 0 }
     {
       if ($4 == "conflict") cp[++nc] = $3; else op[++no] = $3
@@ -390,10 +396,10 @@ draw_card() {
       rows = 1
     }
     END {
-      if (!rows) { print "**Overlap " dot " " slug ":** " none; exit }
+      if (!rows) { print none; exit }
       flush()
       print ""
-      print last span(".tasks/" slug "/overlap.tsv")
+      print last
     }
   ' "$1"
 }
