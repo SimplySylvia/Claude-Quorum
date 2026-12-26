@@ -6488,7 +6488,10 @@ const stepLabel = async (pane: Drawn, n: number) => ((await pane.find({ key: `${
 const texts = async (pane: Drawn) => (await pane.findAll({ type: 'Text' })).map(x => x.text)
 // A pane's texts but its keys line's, the Text in each `tab-keys-<n>` Box.
 const textsUnderKeys = async (pane: Drawn) => {
-  const keys = new Set((await pane.findAll({ type: 'Box' })).filter(b => (b.key ?? '').startsWith('tab-keys-')).map(b => b.text))
+  const keys = new Set([
+    ...(await pane.findAll({ type: 'Box' })).filter(b => (b.key ?? '').startsWith('tab-keys-')),
+    ...(await pane.findAll({ type: 'Button' })).filter(b => (b.key ?? '').startsWith('filespage-')),
+  ].map(b => b.text))
   return (await texts(pane)).filter(x => !keys.has(x))
 }
 
@@ -6736,7 +6739,7 @@ test('from review on the steps fold to one row that a press opens', async ($, on
   expect(fold).toBeGreaterThan(all.findIndex(x => /Verifier vote/.test(x)))
   expect(await hintOf(pane)).toBe('')
   const tree = await lookFiles($, async p => ({ keys: await buttonKeys(p), treeKeys: await treeKeys(p), all: await textsUnderKeys(p) }))
-  expect(tree.keys.find(k => !k.startsWith('files-show:'))).toBe(tree.treeKeys[0])
+  expect(tree.keys.find(k => !/^files(-show:|page-)/.test(k))).toBe(tree.treeKeys[0])
   expect(tree.all[0]).toBe('the verifier kept these in round 1')
 
   // A press opens the list: the hint, then each step with its built mark.
@@ -7858,7 +7861,12 @@ const filesAt = (columns = 50) => ({ ...PANE, requestId: 'quorum-files', props: 
 // left out ("every tab names the keys to reach a tab and to close one" checks them).
 async function filesDrawn($: Engine, columns = 50): Promise<DrawnRow[]> {
   const pane = await $.ui.mount(filesAt(columns))
-  const rows = await drawnRows(pane)
+  // The row of page names is left out: the Files panel's own test checks it.
+  let inNames = false
+  const rows = (await drawnRows(pane)).filter(r => {
+    if (r.type !== 'Text') inNames = /^files(:nav$|name-|page-)/.test(r.key ?? '')
+    return !inNames
+  })
   await pane.unmount()
   // The show filter line (files-filters-diff) is left out too, from each `:show-N` Box to the next keyed row that isn't
   // one of its Buttons, and its text taken out of the Boxes that hold it: its own tests check it. So are a file's diff
@@ -16128,6 +16136,7 @@ test('the Files panel opens in reading order, and a file marked as read says whe
   const files: Record<string, string> = { ...reviewRepo(), 'src/util.ts': 'one\n' }
   const times: Record<string, number> = {}
   world(on, files, '/repo', times, [], { files: 'order' })
+  on('turn.complete', (_, e) => ({ text: e.answer }))
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   await settle()
   for (const columns of [38, 90]) {
