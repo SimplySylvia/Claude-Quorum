@@ -48,7 +48,8 @@ reply there with an empty `<path>.from-reply` beside it. When the agent has hand
 and not empty: check `test -s <path>` about once a second, for up to 10 seconds. Then run `quorum-report-check <kind>
 <path>` with the kind the step names; a file still missing fails it. On a failure, try once more: `rm -f <path>
 <path>.from-reply` and start the agent anew with the same prompt (a step that starts the builder or the planner says
-how it asks again instead), then wait and check again. A second failure stops the step: say which report failed and
+how it asks again instead), say one line, `↻ **The <agent, in plain words> didn't finish** · started again, try 2 of 2`
+(such as `The tests reviewer`), then wait and check again. A second failure stops the step: say which report failed and
 show the line the helper printed, unless the step says how it goes on. To ask an agent again without starting it anew,
 do it the same way: remove both files first, then wait. Outside a user gate, show the hand-back (the status line and
 the path), not the file, and take what the step decides on from the file with helpers and greps. If a reply is not one
@@ -132,7 +133,8 @@ works. This run never halts the task and prints no summary.
    blind user runs.
 7. `quorum-state log` a block `## Early blind test <n>` with the result, the blockers and the triage counts, with
    `CAUSED-LOW` counted separately, and the line `quorum-files record` printed to stderr, if it printed one.
-8. `quorum-state set status IN_REVIEW`, and say the next step is `/quorum:review-loop`: it fixes what was pushed
+8. `quorum-state set status IN_REVIEW`, show what `quorum-say --task <slug> tried early <n>` prints, as it is, and say
+   the next step is `/quorum:review-loop`: it fixes what was pushed
    first, and its round 1 reviews the build and that fix together.
 
 ## 1. Security pass
@@ -192,10 +194,11 @@ counted run.**, section 0).
 
 ## 4. Route
 
-Collect the blocking problems from the files with grep, and show the hand-backs, not the files: every
+Collect the blocking problems from the files with grep, and show the other hand-backs, not the files: every
 `[IMPORTANT]` from the security pass and the accessibility pass, every `BLOCKER:` line from the blind test, and
 every `CAUSED` item (not `CAUSED-LOW`) from the triage. Other friction doesn't block: `CAUSED-LOW` items never block
-and never count toward the halt.
+and never count toward the halt. In place of the blind user's and the triager's hand-backs, show what
+`quorum-say --task <slug> tried last <run>` prints, as it is.
 
 - **None:** go to the summary (step 5).
 - **Some, and `blind_runs` is 1:** push each one to `pending_findings` as one line, for example
@@ -207,8 +210,7 @@ and never count toward the halt.
   `REACHED`; and every blocking problem is a `CAUSED` item, so there is no `BLOCKER:` line and no `[IMPORTANT]` from
   the security or accessibility pass. Otherwise the fixes aren't converging. `quorum-state set status HALTED`,
   `quorum-active-task --clear`, and `quorum-state log` a post-mortem, under the heading `## Post-mortem`, with two
-  redesign options, as
-  `/quorum:review-loop` does. Tell the user to run `/quorum:spec-and-eval --redesign <slug>`.
+  redesign options, in the shape `skills/review-loop/steps.md` section 5 gives. Tell the user to run `/quorum:spec-and-eval --redesign <slug>`.
 
 **Carry on.** Another blind test rarely settles friction like this, so the task goes on, and the human review sees
 what was left. No third blind test runs.
@@ -234,17 +236,17 @@ record` printed to stderr, if it printed one.
    start `quorum:prover` with:
 
    > Final proof. Task `<slug>`. Base commit `<quorum-state get base_sha>`. Run
-   > `quorum-checks --task <slug> <--full or --changed>` and every row in `.tasks/<slug>/eval.md`, then give each
+   > `quorum-checks --task <slug> --reuse <--full or --changed>` and every row in `.tasks/<slug>/eval.md`, then give each
    > requirement in `.tasks/<slug>/rd.md` a verdict. Read `CLAUDE.md` first. Apply the shared writing rule,
    > `<plugin root>/skills/pipeline-laws/writing.md`.
 
    The checks run at the scope `<final_checks>` sets: `--full`, or `--changed` when it is `ci`, which leaves the
-   whole suite to the repo's CI.
+   whole suite to the repo's CI. `--reuse` counts a pass at that scope on exactly this tree and runs nothing again.
 
    Report file: `.tasks/<slug>/proof-final.md`; check it with `quorum-report-check proof .tasks/<slug>/proof-final.md`,
-   and show its `Result:` line and the path. A second failure stops as section 0 says: a counted run by **A stop in
+   and show what `quorum-say --task <slug> proven` prints, as it is, and the path. A second failure stops as section 0 says: a counted run by **A stop in
    a counted run.**, a skipped run by its own stop. When every check passes and every requirement is MET, this
-   summary is the gate before human review: show `proof-final.md` in full with it. `quorum-state` refuses `READY`
+   summary is the gate before human review. `quorum-state` refuses `READY`
    and `AWAITING-HUMAN` without this file, at HEAD, with no failed check and every requirement MET, so see that it
    is saved before setting the status. If a requirement's verdict is
    PARTIAL, MISSING, or CONTRADICTS, it goes back to the review loop: push each to `pending_findings` as one line,
@@ -271,6 +273,12 @@ record` printed to stderr, if it printed one.
 
 When the run was skipped because `last_fix` is `blind-done`, the blind report is still the newest `blind/blind-<n>.md`,
 and the next paragraph doesn't apply.
+
+**How it's shown.** Items 2 to 5 are one card: run
+`quorum-say --task <slug> review --look '<file:line>: <why>'`, with a `--look` for each file most worth a human's time
+(three at most, each reason in plain words), and show what it prints as it is. Write a `'` in a reason as `'\''`. Don't
+write those items out again, apart from the diff stat's last line and, for HIGH, that an architectural sign-off is
+required. Item 6 follows, a line each.
 
 After a skipped run the blind report is `blind/early-<n>.md`, `<n>` the newest early run: item 2 says the later blind
 user was skipped and names that report, and item 6 takes the CAUSED-LOW, RELATED and DATA-GAP items and their

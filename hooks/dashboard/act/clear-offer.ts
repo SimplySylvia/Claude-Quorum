@@ -1,13 +1,16 @@
-// The /clear offer and the resume card: showing one, retiring it, and what its buttons and keys do. A press only fills
+// The /clear offer and the stop card: showing one, retiring it, and what its buttons and keys do. A press only fills
 // the prompt.
 
 import type { EngineInterface, Hook } from 'claude-code'
+import type { Snapshot } from '../../../types'
 import { gateOf, parseClearOffer, SAVED_FILES } from '../model/clear-offer'
 import type { OfferForm, OfferState } from '../model/clear-offer'
 import { nextOf } from '../model/badge'
+import { parseNextCard } from '../model/next-card'
 import { readyMap, readyTask, whereWords } from '../model/ready'
 import { prOf } from '../model/words'
-import { parseResumeCard } from '../model/resume-card'
+import { parseResumeCard, stopFrom } from '../model/resume-card'
+import type { SilentStop } from '../model/resume-card'
 import { gitPaths, readOr } from '../read/files'
 import { getMap, getPr, getRun, getTask } from '../state/atoms'
 import { CLEAR_APP_CARD, CLEAR_KEYS, CLEAR_PLACED_ROW } from '../state/constants'
@@ -177,9 +180,26 @@ export async function pressContinue($: EngineInterface, id: number, isKey = fals
   if (card) await fillPrompt($, card.resume)
 }
 
-// The resume card for `text`, the main turn's answer: with none in it, the band draws no card. Reads nothing else, so the
-// card says only what the run printed.
+// The stop card for `text`, the main turn's answer: with none in it, a card the task's own stop
+// put up stays (showSilentStop). Reads nothing else, so the card says only what the run printed.
 export function showResume($: EngineInterface, text: string): void {
-  memory.liveResume = parseResumeCard(text)
-  if (memory.liveResume !== null) redraw($)
+  const card = parseResumeCard(text)
+  if (card === null) return
+  memory.liveResume = card
+  redraw($)
+}
+
+// The card for what a map, a research, a review or a setup said last, from the main turn's answer `text`.
+export function showNext($: EngineInterface, text: string): void {
+  const card = parseNextCard(text)
+  if (card === null) return
+  memory.ready = card
+  redraw($)
+}
+
+// The card for a run that ended with no chance to print one. A card the turn's own answer printed stays.
+export function showSilentStop($: EngineInterface, t: Snapshot | null, stop: SilentStop): void {
+  if (t === null || memory.liveResume !== null) return
+  memory.liveResume = stopFrom(t, stop)
+  redraw($)
 }

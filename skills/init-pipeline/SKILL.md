@@ -183,4 +183,4 @@ committed (if it already is, there's nothing to do for it).
 - Repeat the note about an older section left in a symlinked `AGENTS.md`'s target, or in a replaced link's target,
   for the user to delete by hand.
 
-The next step for a new task is `/quorum:spec-and-eval`.
+End with what `quorum-say setup` prints, as it is: what this folder has, what is still missing, and the next step.

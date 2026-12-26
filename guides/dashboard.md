@@ -11,7 +11,7 @@ While a task is active, Quorum shows where it is without you asking:
   <img src="../assets/dashboard-done.png" alt="The same task finished, at AWAITING-HUMAN with PR #42. The Map card's Tasks list is open, with task 1 your move, task 2 after task 1, and task 3 ready. The Now card's border is amber because the task waits on you, with folded rows for the blind test (run 1, reached, 0 blockers, 0 caused), Plan steps and Files, and Next: get PR #42 reviewed and merged. Below it, the folded Requirements (4 of 4 met), Checks (6 of 6 pass), Review rounds and Other tasks rows, with nothing wrong. The rail, as it looked before its redesign, shows PR #42." width="880">
 </p>
 
-<sub>Both were taken before the rail's redesign, so the row above the prompt has changed. Both are the demo task from `assets/src/dashboard-demo.sh` (see [CONTRIBUTING.md](../CONTRIBUTING.md)): mid-review, and
+<sub>Both were taken before the rail's and the Quorum panel's redesign, so the row above the prompt and the cards have changed. Both are the demo task from `assets/src/dashboard-demo.sh` (see [CONTRIBUTING.md](../CONTRIBUTING.md)): mid-review, and
 finished with its PR open.</sub>
 
 This guide says what each part shows. Every state, mark and edge case is in the
@@ -30,7 +30,7 @@ The **rail** is one row above the prompt, always in the same order:
 |---|---|
 | Mark | Whose move it is: `●` Claude is working, `◆` your move, `✗` stopped by something broken, `✓` done |
 | Stage | Spec, Plan, Build, Review, Try it (the blind test) or Hand off (the PR) |
-| What is happening | Such as `step 2 of 4`, `round 2 of 3`, `approve it`, `ready to start` or `checks failing`. The status is on the Task card |
+| What is happening | Such as `step 2 of 4`, `round 2 of 3`, `approve it`, `ready to start` or `checks failing`. |
 | Dots | A dot per stage. The current one is the rail's own mark |
 | One fact | What helps most now: the next stop, what's wrong (in red), how many checks pass, or the plan's size |
 | One button | The next thing to do, such as **Start review** or **Read the plan**. With nothing to do, **Hide panel** or **Open Quorum** |
@@ -38,13 +38,18 @@ The **rail** is one row above the prompt, always in the same order:
 A narrow rail gives up the fact first, then the button's longer label, then the dots. The mark, the stage and the button
 always stay.
 
-The **pane** opens by itself during a task, as four tabs: `Quorum │ Plan │ Agents │ Files`. It docks beside the chat
+**In the conversation,** Quorum's own bookkeeping calls fold into one dim line, such as `› Quorum saved the task · 3
+calls`. Press it to see them. A call a guard refused draws as a **Held back** card that says what was refused. See the
+[reference](dashboard-reference.md#quorums-calls-in-the-conversation).
+
+The **pane** opens by itself during a task, as up to five tabs: `Quorum │ Plan │ Review │ Agents │ Files`. It docks beside the chat
 in a wide fullscreen terminal, and sits above the prompt otherwise.
 
 | Tab | Shows |
 |---|---|
 | Quorum | The Run, Map, Task and Now cards and the folds, with an Agents line and a Files line under the Now card |
-| Plan | The whole plan, only while the task is PLANNING or BUILDING. See [The Plan tab](#the-plan-tab) |
+| Plan | The whole plan, from its first draft to the end of the task. See [The Plan tab](#the-plan-tab) |
+| Review | What is proven and what isn't, from the first review round. See [The Review tab](#the-review-tab) |
 | Agents | What each Quorum agent is doing, live. See [The Agents tab](#the-agents-tab) |
 | Files | The task's file tree. See [The file tree](#the-file-tree) |
 
@@ -59,7 +64,7 @@ in a wide fullscreen terminal, and sits above the prompt otherwise.
   from Quorum, Files, then Agents, then Plan. Press Enter, or click the tab, to show it.
 - **To close one tab,** show it, then press ctrl+x x while the keyboard is in it, or Shift+Tab to its `✕` and press
   Enter. ctrl+x tab moves the keyboard from the rail into the shown tab.
-- **Each tab names these keys** in a dim line: at the top of Agents and Files, at the end of Plan's header box, and
+- **Each tab names these keys** in a dim line: at the top of Agents and Files, at the end of Plan and Review, and
   under the Agents and Files lines on Quorum. It reads `In this tab: Shift+Tab to the tab row, then Enter to show one · ctrl+x x to close this
   tab`, and on Quorum it ends `to close the dashboard`.
 - **Under 144 columns,** Claude Code may hold a tab that opens by itself and not draw it, not even its title. Run
@@ -77,7 +82,8 @@ All the words are in the [reference](dashboard-reference.md#the-rail-and-the-tas
 
 ### The Task card
 
-Title, goal, status (green for `MERGED`), a stage stepper, and the PR once there is one. Once the build starts, a
+Title, risk, stage and goal, then the stages as a bar over each one's mark and word, and the PR once there is one.
+**‹ All tasks** above it opens the [home page](#the-home-page). Once the build starts, a
 footprint line sums up the change, such as `12 files · +268 −11 · 1 important · 1 nit · 1 pre`:
 
 | Footprint text | Means |
@@ -92,10 +98,24 @@ From `CONVERGED` on, a requirement a current proof leaves unmet shows as `!` on 
 
 ### The Now card
 
-What the current stage is doing: each reviewer's progress and findings, the voter's verdict, the next step, and the
+Its title starts with whose move it is, by the rail's marks: `◆ Your move`, or `●` while Quorum works. While it works, a
+line says when it next needs you. The card shows what the current stage is doing: each reviewer's progress and findings, the voter's verdict, the next step, and the
 plan's steps. A reviewer that runs only on some tasks (docs, tests, accessibility, security) joins the round's list
 and its `reviewers 1/5` count as soon as it runs, before it replies. Its border is green once the task is `MERGED`, amber when it's your move, and red when the task is
-stuck. While a question is open in the chat, it's amber, and its title starts `Now · question open`.
+stuck. While a question is open in the chat, it's amber, and its title starts `◆ Your move, answer in the chat`.
+
+Under it come the parts that fit the stage. A part with nothing to say isn't drawn.
+
+| Stage | Shows |
+|---|---|
+| Spec | Your request, how it was read and why it has that risk, what is out of scope, what you decided, how to undo it |
+| Plan | Each draft and what its reviewers found, what the plan asks you, its size |
+| Build | Failing checks with the end of their output, each built step with its commit, what went off the plan, what the builder couldn't check, what comes next |
+| Review | How many findings were raised, kept and set aside, each kept one, why the others were set aside |
+| Try it | What the person trying it did, where they got stuck, and what was made of it |
+| Hand off | What you get, what it was checked with, what was carried on past, how to undo it, what is left for later |
+
+After 30 minutes without a prompt from you, **Since you left** comes first with what happened in between.
 
 Under it, a line names each of the other tabs. A closed tab's line starts `closed, press to reopen`: press the tab's
 name to reopen it. To show a tab that is open, press Shift+Tab to reach the tab row. A dim line under them names the
@@ -140,10 +160,38 @@ A section with a problem opens by itself.
   [Announcements](#announcements).
 - **`/quorum:review`** gets its own card, with its reviewers, its findings tree, and the builder during `--fix`.
   Finished reviews stay in a **Reviews** section; an unfinished one is flagged as interrupted.
-- **A session with no task of its own** shows the "No active Quorum task" card, with a line naming the tasks other
-  sessions hold, such as `Another session is working on <slug>.` Those stay under Other tasks, and
-  `quorum-active-task --set <slug>` makes one this session's. See
-  [One session per task](running-a-task.md#parallel-work).
+- **A session with no task of its own** shows the [home page](#the-home-page), with a line naming the tasks other
+  sessions hold, such as `Another session is working on <slug>.` `quorum-active-task --set <slug>` makes one this
+  session's. See [One session per task](running-a-task.md#parallel-work).
+
+### The home page
+
+Every task and map in the repo, by what needs you. It shows when no task is open, and from **‹ All tasks** on a task.
+Its buttons fill your prompt; you press Enter.
+
+| Part | Holds |
+|---|---|
+| Pull request 51 has 2 problems | What this chat's newest `/quorum:review` found, with **Read them**, **Fix them** and, on a pull request, **Post as comments** |
+| Needs you | Tasks waiting for you or stopped, each with its next step |
+| Going on, Gone quiet | Tasks being worked on, and those unchanged for a day |
+| Bigger plans | Each map: how many of its tasks are merged, and the next one ready to start. Press one for its page |
+| Left for later | What a blind test found in a finished task and left as a follow-up |
+| Research | Each question, and whether it's answered. Press one for its page |
+| Finished | How many tasks merged |
+| Start something | New task, Fix a bug, Research a question, Map something big, Review a change |
+
+**Maps, research and reviews have a page each.** It starts with whose move it is:
+
+- **A map:** the question or task to take next, and what waits on it. Then every task and question, what was learned while
+  building, and what isn't clear yet. **Best next task** is the ready one that most others wait on.
+- **Research:** the answer, then what you still need to confirm, the tasks it suggests, what it compared, and what it
+  doesn't know. Claims read a second time are counted, with the ones thrown out.
+- **A review:** each problem in its reviewer's words, what was left out and why, and that the change was read, not run. Open
+  it from the card above, or from **Read it ›** in the Reviews list.
+
+**This folder ›** opens how the repo is set up: its check commands, the rules reviewers learned from lessons, and the
+settings a run follows. When the checks, `REVIEW.md` or the commands are missing, a card on both pages says so and offers
+`/quorum:init-pipeline`.
 
 ## The Plan tab
 
@@ -155,26 +203,40 @@ while the question waits, type a note as its free-text answer instead, which cou
   answer, to the planner for a revised plan.
 - **Change the spec** halts the task for `/quorum:spec-and-eval --redesign <slug>`.
 
-While a task's plan waits for you, a pane titled **Plan** shows the whole plan beside the dashboard. It writes only
-`.tasks/<slug>/plan-notes.md`, while the task is PLANNING. A revised plan shows as soon as the planner saves it.
+A pane titled **Plan** shows the whole plan beside the dashboard. It writes only `.tasks/<slug>/plan-notes.md`, while
+the task is PLANNING. A revised plan shows as soon as the planner saves it.
 
-- **It opens** with the other tabs while the task is PLANNING or BUILDING, and at each question the plan skill asks,
+- **It opens** with the other tabs from the plan's first draft to the end of the task, and at each question the plan skill asks,
   if the terminal is wide enough.
 - **The `Plan` button** beside the **Plan steps** title adds it as a tab at any width, while the task is PLANNING or
-  BUILDING. To show it, press Shift+Tab past the `✕` and the tabs to the right of Plan (Files and Agents when they're
+  BUILDING. To show it, press Shift+Tab past the `✕` and the tabs to the right of Plan (Files, Agents and Review when they're
   up), then Enter.
-- **It closes** once the task leaves BUILDING (or PLANNING, for a halt), or another task or none is on show. Closing
-  the Quorum tab closes it too, except while the plan question is open.
+- **It closes** when another task or none is on show, or the task goes back to its spec. Closing the Quorum tab closes
+  it too, except while the plan question is open.
 
-Its boxes are a header (requirements covered, open questions, and a link to `plan.html`), the ticket, the approach
-and build waves with a fold per step, the criteria, Decide, top risks, and More. See the
-[reference](dashboard-reference.md#the-plan-tab). With no plan steps, it reads `No plan to show yet.`
+A row of page names runs along its top, one for each part the plan has something for. Press a name to show it. While
+the plan waits for you the pane opens on **Summary**; once you approve it, on **Progress**.
+
+| Page | What it answers |
+|---|---|
+| Summary | What to decide, the idea, whether you can trust this draft, the ticket, and your note on the whole plan |
+| Order, Steps | What waits for what, and everything about one step: what gets done, its files, its risks and what would prove it |
+| Parts, Requirements, Tests | How the parts talk, how each requirement is checked, and what would make each test fail |
+| Files, Risks, Docs, Promises | Every file by folder, every risk with its steps, what gets documented, accessibility and security |
+| Review | What the reviewers raised on each draft, and what the next draft changed for it |
+| Progress, Different | After you approve: each built step with its commit and time, and where the build left the plan |
+
+In the desktop app and VS Code, Order and Parts start with a drawing: the steps or parts as boxes, with an arrow for each
+thing that waits or calls. The longest path, or a part this task adds, is in the accent colour. The terminal shows the same
+in words, which the app keeps under the drawing.
+
+See the [reference](dashboard-reference.md#the-plan-tab). With no plan steps, it reads `No plan to show yet.`
 
 ### Notes and the approval summary: details
 
 | Item | Detail |
 |---|---|
-| The boxes | Each open step ends with a box labelled `Note on step <n>`; a **Notes** box after More holds `Note on the whole plan` and the count (`✎ 2 notes pending`) |
+| The boxes | Each open step ends with a box labelled `Note on step <n>`; a **Notes** box at the end of Summary holds `Note on the whole plan` and the count (`✎ 2 notes pending`) |
 | Saving | Press Enter (`save note`). Saving a box empty removes its note. A step with a note shows `✎` |
 | A failed save | A row under the box reads `note on step <n> not saved: …`, and the box keeps your text |
 
@@ -192,7 +254,37 @@ and build waves with a fold per step, the criteria, Decide, top risks, and More.
 - **The approval summary** above `Approve plan` shows the approach, Checks files, open questions, scope, the top risk
   and your notes. See the [reference](dashboard-reference.md#the-approval-summary).
 
+## The Review tab
+
+A pane titled **Review** answers one question: should you trust this change? It opens with the other tabs once the review
+starts, and stays to the end of the task. Its first line says how many requirements are met. A row of names shows one page
+at a time:
+
+| Page | What it answers |
+|---|---|
+| Proof | **Not proven** first, always, even when it's empty. Then what is yours to judge, the four kinds of proof side by side, and what each look caught |
+| Requirements | Every requirement. Press one to follow it from the step that built it, through its checks, to what is still open |
+| Findings | Every point the reviewers kept, open ones first. Press one for its own words, who found it and what happened to it. Below: what was set aside, each with its reason |
+| First-time user | The goal it was given, each step it took, where it got stuck, and whether this change caused it |
+
+- **Fixed** means the next round read the code and didn't find the problem again.
+- **"60 out of 100 sure"** is how sure the reviewer was that the problem is real. It isn't how bad it is.
+- **There is no single score.** The four kinds of proof stay apart, so a weak one shows.
+
 ## The Agents tab
+
+The Agents tab has four pages, each shown only when it has something to say. It keeps the one you pick.
+
+- **Right now** opens with what everyone is waiting for, such as `4 of 6 reviewers are back. The checker starts when all of
+  them are.` Each reviewer shows its question, what it found or what it is reading, and for how long. An agent that was cut
+  off comes first, with what it left behind and **Carry on**. One that has gone quiet shows its last action.
+- **Each agent** is the list below.
+- **The whole task** lists every time agents were called in, and what came of it. It is built from the saved reports, so a
+  clear or a new command doesn't empty it.
+- **Time and tokens** shows shares, never money. It covers the agents this chat has seen since the last command, and the
+  main chat isn't counted. Step times cover the whole task.
+
+### Each agent
 
 One row per Quorum agent this session started, the last 30, newest last. With none, it reads
 `No Quorum agent has run yet`.
@@ -300,9 +392,36 @@ The pane shows the Map card, with the Destination and the tickets' summary; a No
 `◆ waiting for you · answer ticket 04`; the tickets, each with a status such as `ready` or `your answer`; then the
 tasks and `▸ Decisions`. The [reference](dashboard-reference.md#the-map-session) lists every status.
 
+## The Files tab
+
+The Files tab lists the change three ways. It opens on the first, and keeps the one you pick.
+
+- **Reading order** puts what needs care first.
+  - **Read closely:** open problems, files changed after the review, files no plan step names, and new or changed code.
+  - **Skim:** files a tool made, deleted or moved files, types, and changes of a few lines. Each says why it can be skimmed.
+  - **Tests**, **Docs**, then **Still to come**, which are the plan's files that haven't changed yet.
+- **By step** puts each file under the plan step that names it. **Not in the plan** comes last, and always shows.
+- **Folders** is [the file tree](#the-file-tree), with its filters and diffs.
+
+The bar on the first page is the lines added, split into tests, code and docs. Files a tool made don't count.
+
+Press a file for its own page: its diff, already open, what review found in it, the steps and requirements it changed for, and the tests that
+changed in the same step. **Mark as read** ticks it off, and **Next file** goes on in reading order. If a file changes after
+you read it, the list marks it `↻` and says so. The marks last as long as the session.
+
+**Comments** go in the box on a file's page. Start with a line number and a colon to put one on a line, as in
+`44: why is this counted twice?`. They collect at the top of the Files tab:
+
+1. Press **Put 2 in the prompt**. Your own words in the prompt stay, after the comments.
+2. Read it, change it if you like, and press Enter. Nothing is sent before that.
+3. Claude answers each one. **Sent earlier** shows `✓` for done, and `◆` with the reason for one it left.
+
+They are saved in `.tasks/<slug>/comments.tsv`, so a cleared chat keeps them. A comment keeps the text of its line, so it
+still says what it was about after the numbers move.
+
 ## The file tree
 
-The Files tab shows the change as one tree: what each plan step will touch, what the build has changed, and where the
+The Folders page of the Files tab shows the change as one tree: what each plan step will touch, what the build has changed, and where the
 review's findings land. It updates when a stage records `.tasks/<slug>/files.tsv` (see the
 [reference](reference.md#filestsv)), and as [a file is edited](#the-file-being-edited). On the Quorum tab, a
 **Plan steps** list (`○ 2 Export endpoint  ✗1  2 files · req 1, 2`) marks each step `✓` built, `●` being built, or
@@ -345,7 +464,7 @@ as `No file has findings`, with `press a to show all` under it.
 
 ### A file's diff
 
-In the terminal, press a changed file to open its diff under its findings, and press it again to close it. The
+In the terminal and the desktop app, press a changed file to open its diff under its findings, and press it again to close it. The
 second press also folds the file's row, so its finding rows close with the diff. The diff is git's, against the
 task's base, drawn with Claude Code's diff colours. git runs for one file at a time.
 One diff is open at a time: opening another file's diff closes the one that was open, and a filter that hides the
@@ -362,7 +481,7 @@ An open diff can also read one line: `loading diff…` while git runs; `diff fai
 
 A press on a diff that failed, reads `press to load the diff`, or reads `changed since this diff` runs it again. At a
 turn's end, an open diff whose file or HEAD moved runs again on its own when its last run took at most a second; a
-slower one reads `changed since this diff · press to refresh`. The desktop app, VS Code and mobile get the filters and
+slower one reads `changed since this diff · press to refresh`. VS Code and mobile get the filters and
 rollups, and no diff: there a press folds or opens the file.
 
 ### The file being edited
@@ -388,8 +507,8 @@ The findings the verifier kept sit under their files, and under **other** with n
 Folders roll up their findings (`src/  (+12 · 1 open)  ✗1  n1`). A tree with no recorded list yet keeps the file
 count (`src/  2 files  ✗1  n1`), and so does a folder whose rollup is all zero. Press a row to fold or open
 it. Under any filter but `show all`, folders stay open, and a press on a folder changes nothing. Press a finding
-for its full title, the verifier's confidence, and a **copy path** button. In the terminal, a press on a changed
-file opens its diff ([above](#a-files-diff)).
+for its full title, the verifier's confidence, and a **copy path** button. In the terminal and the desktop app, a press on a
+changed file opens its diff ([above](#a-files-diff)).
 
 The tree shows only the task's changed files and the files its findings name. For a whole-repo tree that animates
 as Claude reads and writes, try [claude-code-filetree](https://github.com/data-goblin/claude-code-filetree), a

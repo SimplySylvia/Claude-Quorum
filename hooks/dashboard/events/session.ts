@@ -1,6 +1,6 @@
 // A session starting and ending, the panes closing, and the /quorum-dashboard command.
 
-import { AGENTS_PANE, dueTabs, FILES_PANE, PLAN_PANE, QUORUM_PANE as PANE, reopenTabs, TAB_TITLE } from '../model/tabs'
+import { AGENTS_PANE, dueTabs, FILES_PANE, PLAN_PANE, QUORUM_PANE as PANE, reopenTabs, REVIEW_PANE, TAB_TITLE } from '../model/tabs'
 import { liveReview } from '../model/task'
 import { settleAgents } from '../act/agents'
 import { readyNow, retireOffer } from '../act/clear-offer'
@@ -8,7 +8,7 @@ import { clearEdit } from '../act/edits'
 import { redraw } from '../act/redraw'
 import { refresh } from '../act/refresh'
 import { closeRest, forgetClosed, openTabs, openUnasked, upOf } from '../act/tabs'
-import { getMap, getMapStates, getReviews, updateHandClosed, updateMapStates, updatePlanTab } from '../state/atoms'
+import { getMap, getMapStates, getReviews, updateHandClosed, updateMapStates, updatePanelPage, updatePlanTab } from '../state/atoms'
 import { OWN } from '../state/constants'
 import type { On } from '../state/constants'
 import { memory, newDiffRun } from '../state/memory'
@@ -22,6 +22,7 @@ export function registerSession(on: On, maxRounds: number) {
     await $.command.register({ name: COMMAND, description: "Open the Quorum dashboard's missing tabs, or close every tab when all are up" })
     await settleAgents($)
     await updateHandClosed($, () => []).catch(() => undefined)
+    await updatePanelPage($, () => 'task' as const).catch(() => undefined)
     memory.selected = null
     memory.noteDrafts = {}
     memory.noteErrors = {}
@@ -46,11 +47,11 @@ export function registerSession(on: On, maxRounds: number) {
     return next(e)
   })
 
-  // A close of the Quorum, Agents or Files pane by hand (the person's or another plugin's; not the dashboard's own,
+  // A close of the Quorum, Review, Agents or Files pane by hand (the person's or another plugin's; not the dashboard's own,
   // which `next.origin` names, and not an unload, which is no one's): mark it closed by hand, pass the close on, and
   // redraw. Quorum's close then closes the rest of the set (closeRest). A failed write is caught, so the close is
   // never refused.
-  for (const id of [PANE, AGENTS_PANE, FILES_PANE]) on('ui.close', { id }, async ($, e, next) => {
+  for (const id of [PANE, REVIEW_PANE, AGENTS_PANE, FILES_PANE]) on('ui.close', { id }, async ($, e, next) => {
     const isHand = e.origin.kind !== 'unload' && next.origin.plugin !== OWN
     if (isHand) await updateHandClosed($, marks => (marks.includes(id) ? marks : [...marks, id])).catch(() => undefined)
     const result = await next(e)
@@ -86,7 +87,7 @@ export function registerSession(on: On, maxRounds: number) {
     const r = liveReview(await getReviews($))
     const panes = await $.ui.panes()
     const up = upOf(panes)
-    const due = dueTabs(t?.status ?? '')
+    const due = dueTabs(t?.status ?? '', t?.round ?? 0)
     if (due.every(id => up.includes(id))) {
       await $.ui.close({ id: PANE })
       await closeRest($)

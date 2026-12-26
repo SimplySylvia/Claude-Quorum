@@ -250,6 +250,7 @@ SITES
     'Before you start the agent, and before you ask it again, `rm -f <path> <path>.from-reply`' \
     'asks it once' '`<path>.from-reply`' 'the last line of its prompt' 'no backticks or quotes' '`test -s <path>`' \
     'about once a second, for up to 10 seconds' 'quorum-report-check <kind> <path>' 'try once more' \
+    'started again, try 2 of 2' \
     'A second failure stops the step' 'If a reply is not one line holding'; do
     [[ "$first" == *"$want"* ]] || { echo "the rule doesn't say: $want"; return 1; }
   done
@@ -1059,12 +1060,15 @@ bullet() {
   [ -n "$not" ] || { echo "agents/builder.md: Your final reply has no numbered **Not verified:** item"; return 1; }
   [ -n "$open" ] && [ "$not" -lt "$open" ] \
     || { echo "agents/builder.md: the Not verified item isn't before Open questions"; return 1; }
-  # The build stage shows the item, and its one-line form carries it.
-  # The sentence itself: the section also says "Not verified" where it names the status line's part.
-  [[ "$(section_line skills/build/steps.md '## 4. Report')" == *'show its **Not verified** item by name'* ]] \
-    || { echo "skills/build/steps.md: 4. Report doesn't say to show the Not verified item by name"; return 1; }
-  section skills/build/steps.md '## 4. Report' | grep -qF '; not verified:' \
-    || { echo "skills/build/steps.md: 4. Report doesn't give the one-line form '; not verified:'"; return 1; }
+  # The build stage says it through the script that reads it, for each step and for the finished build. A stage that
+  # shows the hand-back instead would leave the item out or word it its own way.
+  [[ "$(section_line skills/build/steps.md '## 3. Run the builder')" == *'`quorum-say step K --since <the second you kept>`, and show what it prints as it is'* ]] \
+    || { echo "skills/build/steps.md: 3. Run the builder doesn't show what quorum-say step prints"; return 1; }
+  [[ "$(section_line skills/build/steps.md '## 4. Report')" == *'run `quorum-say built` and show what it prints as it is'* ]] \
+    || { echo "skills/build/steps.md: 4. Report doesn't show what quorum-say built prints"; return 1; }
+  # A step's own changes are found by how their lines start.
+  [[ "$(section_line skills/build/steps.md '## 3. Run the builder')" == *'on a line that starts `- Step K: `'* ]] \
+    || { echo "skills/build/steps.md: the step prompt doesn't say how a deviation's line starts"; return 1; }
 }
 
 @test "the reviewer lenses are in the code reviewer's personas, with Lean a nit and the path:line rule" {
@@ -1175,12 +1179,12 @@ warns_near() { printf '%s\n' "$1" | awk -v n="$2" 'NR >= n && NR <= n + 2 && /wa
   text=$(section skills/plan/steps.md '## 6. Approval')
   rec=$(line_of "$text" 'quorum-files record')
   call=$(line_of "$text" 'quorum-overlap plan --card')
-  show=$(line_of "$text" 'Show the user')
+  show=$(line_of "$text" '**Show.** Run')
   [ -n "$call" ] || { echo "skills/plan/steps.md: 6. Approval doesn't run quorum-overlap plan --card"; return 1; }
   [ -n "$rec" ] && [ "$rec" -lt "$call" ] \
     || { echo "skills/plan/steps.md: quorum-overlap plan --card isn't after a quorum-files record in 6. Approval"; return 1; }
   [ -n "$show" ] && [ "$call" -lt "$show" ] \
-    || { echo "skills/plan/steps.md: quorum-overlap plan --card isn't before 'Show the user'"; return 1; }
+    || { echo "skills/plan/steps.md: quorum-overlap plan --card isn't before the plan is shown"; return 1; }
   warns_near "$text" "$call" || { echo "skills/plan/steps.md: the overlap call doesn't say it only warns"; return 1; }
   # Build: in 4. Report, before the prover starts.
   text=$(section skills/build/steps.md '## 4. Report')
@@ -1234,7 +1238,7 @@ pr_step() { awk -v a="$1" -v b="$2" 'index($0, b) == 1 { f = 0 } index($0, a) ==
     holds "$step4_line" "$want" || { echo "$f: step 4 **Check the base.** doesn't hold: $want"; return 1; }
   done
   # The re-proof shows its Result: line and the path, not the file.
-  holds "$(printf '%s' "$step3" | tr '\n' ' ' | tr -s ' ')" 'show its `Result:` line and the path, not the file'     || { echo "$f: step 3's re-proof doesn't show only its Result: line and the path"; return 1; }
+  holds "$(printf '%s' "$step3" | tr '\n' ' ' | tr -s ' ')" 'show what `quorum-say --task <slug> proven` prints, as it is, not the file'     || { echo "$f: step 3's re-proof doesn't show only its Result: line and the path"; return 1; }
   # Run's re-proof: starting the prover once more for a report that fails its check is not a second re-proof.
   tr '\n' ' ' < "$REPO_ROOT/skills/run/SKILL.md" | tr -s ' '     | grep -qF 'Starting the prover once more because its report failed that check is part of this one re-proof'     || { echo "skills/run/SKILL.md doesn't say a report-check retry is not a second re-proof"; return 1; }
   text=$(cat "$REPO_ROOT/$f")
@@ -1290,20 +1294,52 @@ pr_step() { awk -v a="$1" -v b="$2" 'index($0, b) == 1 { f = 0 } index($0, a) ==
   [ "$until_name" = "$mapped" ] || { echo "run's --until cell is '$until_name', run.ts maps SPECCING to '$mapped'"; return 1; }
 }
 
-@test "resume card: section 4 names each field of the card" {
-  # The card's title and six labels are a value section 4 and the guide's example share. Section 4's tokens go
-  # first, so a copy of only skills and tests (eval row 8) names the section 4 token it lost.
+@test "stop card: section 4 runs the script with every kind it takes" {
   run_text=$(section_line skills/run/SKILL.md '## 4. When it stops')
-  guide_text=$(section_line guides/running-a-task.md '## Where it stops')
-  fields=('Resume card ·' '**Status:**' '**Why it stopped:**' '**Resume:**' '**Branch:**' '**Owed:**' '**Proof:**')
-  for want in "${fields[@]}" '/quorum:run <slug>' '/quorum:spec-and-eval --redesign <slug>' \
-      'ESCALATED (from <escalated_from>)' 'proof-build.md' 'proof-final.md' 'quorum-branch branch-of' \
-      '`status`' '`round`' '`risk`' '`worktree`' '`pending_findings`' '`stop_blocks`' '`escalated_from`'; do
-    holds "$run_text" "$want" || { echo "skills/run/SKILL.md section 4 doesn't name: $want"; return 1; }
+  holds "$run_text" 'quorum-say --task <slug> stop <kind>'
+  # The kinds are the script's: one it doesn't take would exit 2 at the end of a run.
+  kinds=$(sed -n 's/^        \(chosen|.*\)) shift 2 ;;$/\1/p' "$BIN/quorum-say" | tr '|' ' ')
+  [ "$(wc -w <<<"$kinds")" -eq 7 ]
+  for want in $kinds 'until <stage>'; do
+    holds "$run_text" "\`$want\`" || { echo "skills/run/SKILL.md section 4 doesn't name: $want"; return 1; }
   done
-  for want in "${fields[@]}"; do
-    holds "$guide_text" "$want" || { echo "guides/running-a-task.md doesn't name: $want"; return 1; }
-  done
+}
+
+# Each message replaces a summary Claude wrote, so a stage that stops calling it goes back to its own words.
+@test "every stage prints its messages with quorum-say" {
+  while IFS='|' read -r f want; do
+    grep -qF -- "quorum-say --task <slug> $want" <(tr '\n' ' ' < "$REPO_ROOT/skills/$f" | tr -s ' ') || { echo "skills/$f doesn't run quorum-say $want"; return 1; }
+  done <<'WANT'
+spec-and-eval/steps.md|spec`
+plan/steps.md|plan`
+plan/steps.md|approved`
+plan/steps.md|changing <N>`
+review-loop/steps.md|round <N>`
+review-loop/steps.md|fixed <N>`
+review-loop/steps.md|proven`
+review-loop/steps.md|review --look
+blind-test/steps.md|tried early <n>`
+blind-test/steps.md|tried last <run>`
+blind-test/steps.md|proven`
+blind-test/steps.md|review --look
+pr-draft/steps.md|opened <number> <def>`
+run/SKILL.md|carried`
+run/SKILL.md|merged <default> <merge commit>`
+WANT
+}
+
+# The same for what Quorum says with no task running, and each card is the last thing said, or its buttons don't show.
+@test "maps, research, reviews and setup end with quorum-say's card" {
+  while IFS='|' read -r f want; do
+    grep -qF -- "$want" <(tr '\n' ' ' < "$REPO_ROOT/skills/$f/SKILL.md" | tr -s ' ') || { echo "skills/$f doesn't say: $want"; return 1; }
+  done <<'WANT'
+map|then end with what `quorum-say decided <slug> <NN>` prints, as it is
+map|End with what `quorum-say mapped <slug>` prints, as it is
+research|`quorum-say found .tasks/research-<slug> <how many researchers were started so far>` prints, as it is
+research|End the turn with what `quorum-say researched .tasks/research-<slug>` prints, as it is
+review|last: what `quorum-say reviewed <id> <N>` prints, as it is
+init-pipeline|End with what `quorum-say setup` prints, as it is
+WANT
 }
 
 @test "the writing rule keeps its nine numbered rules and points to its lists" {
@@ -1450,4 +1486,17 @@ ROWS
   done
   grep -qF -- '- **Decide:** Split this into linked PRs:' "$REPO_ROOT/agents/planner.md"
   grep -qF '`Split:` lines' "$REPO_ROOT/skills/spec-and-eval/steps.md"
+}
+
+@test "each agent's effort in its file is the one models.md lists for it" {
+  # A value two files must share: the table in models.md, and the effort Claude Code reads from each agent's file.
+  table=$(grep -E '^\| (`(low|medium|high)`|the session.s) \| `' "$REPO_ROOT/skills/pipeline-laws/models.md")
+  for file in "$REPO_ROOT"/agents/*.md; do
+    name=$(basename "$file" .md)
+    set_to=$(awk '/^---$/ { n++; next } n == 1 && /^effort: / { print $2 }' "$file")
+    listed=$(printf '%s\n' "$table" | grep -F "\`$name\`" | cut -d'|' -f2 | tr -d '` ')
+    [ "$listed" != "thesession's" ] || listed=session
+    [ "$listed" = "${set_to:-session}" ] \
+      || { echo "agents/$name.md has effort '${set_to:-session}', models.md lists '$listed'"; return 1; }
+  done
 }

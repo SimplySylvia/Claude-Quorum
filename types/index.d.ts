@@ -84,6 +84,13 @@ export type ChangedFile = {
 // against ('' for `-`), and when it was recorded, in unix seconds.
 export type FileList = { head: string; base: string; since: string; recorded: number; files: ChangedFile[] }
 
+// How the Files panel lists the files, and the file whose own page is open, as `<slug>\t<path>` ('' for the list).
+export type FilesView = { by: 'order' | 'step' | 'folder'; file: string }
+
+// What a file was when the person marked it as read, by `<slug>\t<path>`; `isChanged` once it is no longer that.
+export type ReadMark = { mtime: number; hash: string; isChanged: boolean }
+export type ReadMarks = Record<string, ReadMark>
+
 // The pane's foldable sections. Each opens by itself while it holds a problem; a click overrides that.
 export type Section = 'tasks' | 'requirements' | 'checks' | 'rounds' | 'reviews' | 'spend'
 
@@ -572,6 +579,107 @@ export type ClearedRecord = { line: string; slug: string | null; stage: string |
 // `cleared` atom). It stays through a reload of the plugin's code, so the render hooks draw it only for `session`.
 export type ClearedShown = { session: string; record: ClearedRecord; isPlaced: boolean }
 
+// ---- The Quorum panel's pages
+
+// A comment the person wrote on a changed file, from comments.tsv: its number in the task, when it was sent (0 for not
+// yet), the file and line (0 for the whole file), and that line's text when it was written.
+export type FileComment = { n: number; sent: number; path: string; line: number; quote: string; text: string }
+
+// One row of a task's record.tsv (libexec/task-record.sh): when, in milliseconds, its kind and its fields.
+export type RecordRow = { at: number; kind: string; fields: string[] }
+
+// What a task's own page shows beyond its Snapshot (hooks/dashboard/read/task-page.ts). Every list is empty and every text ''
+// when its file isn't there. `why`: the reason beside the risk tier. `asks`: the plan's Decide lines. `aside`: the
+// findings the last voted round dropped, with why. `tried`: the newest first-time user's report, `early` before review.
+// `later`: the follow-ups the triage drafted. `failed`: the end of a failed check's output.
+// `work`: what each plan step says to do, `depth` 1 for a bullet under another. `drafts`: each plan review round's
+// survivors.md, null until its reviewers' points were ruled on.
+export type TaskPage = {
+  slug: string
+  said: string
+  why: string
+  undo: string
+  asks: string[]
+  unlocks: string[]
+  record: RecordRow[]
+  notChecked: { step: string; text: string }[]
+  looks: { at: string; why: string }[]
+  extra: string[]
+  aside: { at: string; why: string }[]
+  asideCount: number
+  outOfScope: number
+  later: string[]
+  tried: { isEarly: boolean; goal: string; result: string; stuck: string[]; small: string[]; steps: number; caused: number; near: number; before: number } | null
+  simplify: { kept: number; replaced: number } | null
+  carried: { kind: 'fixing' | 'saved'; text: string }[]
+  failed: string[]
+  work: { step: number; lines: { text: string; depth: number }[] }[]
+  drafts: { n: number; kept: string | null }[]
+}
+
+// One code review round, as the Review panel shows it: who sent a report, what was kept (null until the checker is
+// done) with its reviewer's words and who raised it, and what was set aside or lay outside the change, with why.
+export type ReviewReport = {
+  n: number
+  readers: string[]
+  kept: { path: string; line: number | null; title: string; how: string; by: string[] }[] | null
+  aside: { at: string; why: string }[]
+  outOfScope: { at: string; why: string }[]
+}
+
+// What the Review panel shows beyond the Snapshot (hooks/dashboard/read/review-page.ts). `evidence`: the proof's, by row.
+// `human`: what the accessibility review left for a person. `steps`: the newest first-time user's.
+export type ReviewFacts = {
+  slug: string
+  rounds: ReviewReport[]
+  evidence: Record<string, string>
+  steps: { did: string; saw: string }[]
+  human: string[]
+  hasTried: boolean
+  hasA11y: boolean
+  hasSecurity: boolean
+}
+
+// A task as the home page lists it, and a map with its progress.
+export type HomeTask = OtherTask & { title: string }
+export type HomeMap = { slug: string; title: string; merged: number; total: number; next: string }
+
+// The home page (hooks/dashboard/read/home.ts): the repo's unfinished tasks in orderOthers' order, its maps, the follow-ups no
+// task was started for, how many tasks merged, its research, newest first, and how this folder is set up.
+export type Home = {
+  tasks: HomeTask[]
+  maps: HomeMap[]
+  later: { text: string; from: string }[]
+  merged: number
+  reports: HomeReport[]
+  setup: { hasChecks: boolean; hasReview: boolean; hasCommands: boolean; commands: { name: string; command: string }[]; rules: string[] }
+}
+
+// Which page the Quorum panel shows: the task's own when there is one, unless the person went to another.
+// `map:<slug>`, `review:<id>` and `research:<slug>` are the pages of work that isn't a task.
+export type PanelPage = 'task' | 'home' | 'folder' | `map:${string}` | `review:${string}` | `research:${string}`
+
+// What a press of a row or its button does: put a command in the prompt, show another page of the panel, bring another
+// panel forward, open a file's own page in the Files panel, or put the
+// comments not sent yet in the prompt.
+export type Press = { kind: 'fill'; command: string } | { kind: 'page'; page: PanelPage } | { kind: 'panel'; id: string } | { kind: 'file'; key: string } | { kind: 'comments' }
+
+// A row: its mark (`todo` for one that hasn't happened, `again` for one being looked at again) or tag, its text, a dim
+// line under it, a short fact at the right edge, and its button. `fold`: the row opens and closes, kept in the panels'
+// folds under `key`. `press`: pressing the row itself does this. `indent`: the columns it starts in from the left.
+export type RowMark = 'working' | 'yours' | 'stopped' | 'done' | 'todo' | 'again'
+export type Row = { mark?: RowMark; tag?: string; text: string; sub?: string; right?: string; button?: { label: string; press: Press }; isDim?: boolean; fold?: { key: string; isOpen: boolean }; press?: Press; indent?: number }
+
+// `note`: a dim sentence after the rows. `isCard`: a border in the colour of `mark`, for the block that needs the person.
+export type Block = { key: string; title: string; right?: string; rows: Row[]; note?: string; isCard?: boolean; buttons?: { label: string; press: Press; isMain?: boolean }[] }
+
+// The page of a map, a review or a research report, as last read (hooks/dashboard/read/reading-pages.ts): the name it was
+// opened by, its title, what kind it is, and its blocks.
+export type ReadingPage = { page: string; title: string; sub: string; blocks: Block[] }
+
+// A research report as the home page lists it: its question, whether the report is written, and when it last changed.
+export type HomeReport = { slug: string; question: string; isDone: boolean; changedAt: number }
+
 declare module 'claude-code' {
   interface PluginState {
     quorum: {
@@ -584,6 +692,23 @@ declare module 'claude-code' {
       others: Shaped<OtherTask[]>
       // The tasks other sessions' pointers name, in byte order; empty unless this session has an id and no task.
       sessiontasks: Shaped<string[]>
+      // The Quorum panel: the task's own page beyond its snapshot, the home page (null until it is first read), the
+      // page the person went to, and when they last sent a prompt, in milliseconds (0 for not yet).
+      taskpage: Shaped<TaskPage | null>
+      home: Shaped<Home | null>
+      reviewfacts: Shaped<ReviewFacts | null>
+      reviewpage: Shaped<{ key: string; page: string } | null>
+      // The Files panel: how it lists the files and the file whose page is open, and the files marked as read.
+      // The Agents panel's page: 'now', 'log', 'all' or 'time', and '' for its first.
+      agentspage: Shaped<string>
+      filesview: Shaped<FilesView>
+      filesread: Shaped<ReadMarks>
+      // The person's comments on the files of the task on show.
+      comments: Shaped<{ slug: string; list: FileComment[] }>
+      planpage: Shaped<{ key: string; page: string } | null>
+      panelpage: Shaped<PanelPage>
+      readingpage: Shaped<ReadingPage | null>
+      lastprompt: Shaped<number>
       now: number
       // Sections and rows the person opened or closed, by `<slug>:<section>`, `<scope>:tree:<path>`,
       // `<scope>:maptasks` or `<scope>:maptask:<n>` (`<scope>` is the task's slug, the review's id, or

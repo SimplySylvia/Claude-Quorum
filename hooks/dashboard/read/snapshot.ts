@@ -5,6 +5,7 @@ import type { PlanNote, PlanView, Snapshot } from '../../../types'
 import { isMapSlug } from '../model/map'
 import { followPlan, parsePlanNotes, reviewedPlan } from '../model/plan-md.js'
 import { planViewOf } from '../model/plan-view'
+import { isPlanShown } from '../model/tabs'
 import {
   causeOf, checksNoteFromLog, count, countPlanSteps, evalRows, expectedProof, isStaleProof, joinChecks, list,
   nextStep, parseFileList, parseFrontmatter, parsePlanSteps, parseProof, parseSpec, railMarks, scalar, stageFor,
@@ -14,12 +15,16 @@ import { rereviewOf } from './map'
 import { nowFor, roundHistory, roundOf, treeOf } from './rounds'
 import type { Histories } from './rounds'
 
-// `out.view` is set to the Plan pane's view while the task is PLANNING or BUILDING, from the texts read here (only
+// What a snapshot also hands back: the Plan pane's view and notes, and the texts it read, so the task's page reads
+// none of them again.
+export type SnapshotExtras = { view: PlanView | null; notes: PlanNote[]; texts: { state: string; rd: string; plan: string } }
+
+// `out.view` is set to the Plan pane's view while the task has a plan to show (isPlanShown), from the texts read here (only
 // ticket.md is read for it alone), and left as it was otherwise; `out.notes` to plan-notes.md's notes while it is
 // PLANNING, else [].
 export async function snapshot(
   $: EngineInterface, maxRounds: number, previous: Snapshot | null, session: string,
-  out: { view: PlanView | null; notes: PlanNote[] },
+  out: SnapshotExtras,
 ): Promise<Snapshot | null> {
   const sessionRoot = await $.session.root()
   const { slug, branch, head, tasksRoot: root } = await activeSlug($, sessionRoot, session)
@@ -47,8 +52,9 @@ export async function snapshot(
   const spec = parseSpec(rd)
   const evalMd = (await readOr($, `${dir}/eval.md`)) ?? ''
   const plan = (await readOr($, `${dir}/plan.md`)) ?? ''
+  out.texts = { state: text, rd, plan }
   // plan.md as the last voted plan round read it, for its findings' lines (null when they need no move).
-  const voted = status === 'PLANNING' || status === 'BUILDING' ? histories.plan.findLast(h => h.survivors !== null)?.n ?? 0 : 0
+  const voted = isPlanShown(status) ? histories.plan.findLast(h => h.survivors !== null)?.n ?? 0 : 0
   const reviewed = voted === 0 ? null
     : reviewedPlan(plan, await readOr($, `${dir}/plan-review/round-${voted}/plan.md`), await readOr($, `${dir}/plan-prev.md`), voted)
   // proof-final.md is written after the review loop or blind test, so it is the newer one when both exist.
@@ -60,7 +66,7 @@ export async function snapshot(
   const rail = await railFiles($, dir)
   const codeView = treeOf(histories.code, histories.roots)
   const rereview = await rereviewOf($, dir, files, codeView)
-  if (status === 'PLANNING' || status === 'BUILDING') {
+  if (isPlanShown(status)) {
     out.view = planViewOf({ slug, plan, rd, ticket: await readOr($, `${dir}/ticket.md`), files: files?.files ?? null, requirements: spec?.requirements ?? [], rounds: histories.plan, current: planRounds, roots: histories.roots, reviewed: voted === planRounds ? reviewed : null, html: (await $.fs.exists(`${dir}/plan.html`)) ? `${dir}/plan.html` : null })
   }
   out.notes = status === 'PLANNING' ? parsePlanNotes((await readOr($, `${dir}/plan-notes.md`)) ?? '') : []

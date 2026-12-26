@@ -179,11 +179,13 @@ lint() {
 }
 
 # slugs: GitHub's anchor for each heading in the Markdown on stdin, one per line: lower case, punctuation dropped, spaces to
-# hyphens, and -1, -2 on repeats.
+# hyphens, and -1, -2 on repeats. Also each `<a id="NAME">`: a heading that was renamed keeps its old links with one.
 slugs() {
   awk '
     /^[ \t]*```/ { fence = !fence; next }
-    fence || !/^#+ / { next }
+    fence { next }
+    { s = $0; while (match(s, /<a id="[^"]+"/)) { print substr(s, RSTART + 7, RLENGTH - 8); s = substr(s, RSTART + RLENGTH) } }
+    !/^#+ / { next }
     {
       t = $0; sub(/^#+ +/, "", t); sub(/[ \t#]+$/, "", t); t = tolower(t)
       gsub(/[^a-z0-9 _-]/, "", t); gsub(/ /, "-", t)

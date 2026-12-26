@@ -26,9 +26,9 @@ start_build() {
 row() { awk -F '\t' -v p="$1" 'NR > 1 && $4 == p' "$LIST"; }
 want() { local IFS="$T"; printf '%s' "$*"; }
 paths() { tail -n +2 "$LIST" | cut -f 4 | tr '\n' ' '; }
-# Nothing but files.tsv and state.md in the task folder, and no scratch file in .tasks/.
+# Nothing but files.tsv, state.md, plan.md and the record of what happened in the task folder, and no scratch file in .tasks/.
 no_temp() {
-  [ -z "$(ls -A "$WORK/.tasks/demo" | grep -v -x -e files.tsv -e state.md -e plan.md)" ]
+  [ -z "$(ls -A "$WORK/.tasks/demo" | grep -v -x -e files.tsv -e state.md -e plan.md -e record.tsv)" ]
   [ -z "$(ls -A "$WORK/.tasks" | grep -v -x -e demo -e .active)" ]
 }
 
