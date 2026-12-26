@@ -265,7 +265,8 @@ export function railOf(f: RailFacts): { stages: Stage[]; label: string; isFailin
               : status === 'READY' || status === 'AWAITING-HUMAN' ? at('PR')
                 : f.stage
   const name = STAGES[current] ?? ''
-  const review = m.round > 0 ? `Review ${m.round}/${f.maxRounds}` : 'Review'
+  // A last fix past the limit gets a round of its own (skills/review-loop/steps.md), so the limit is never the smaller.
+  const review = m.round > 0 ? `Review ${m.round}/${Math.max(m.round, f.maxRounds)}` : 'Review'
   // Today's label for a stage the table places by stageFor: Review's round, the PR's line, else the stage's name.
   const named = name === 'Review' ? review : name === 'PR' ? f.prDetail || 'PR' : name
   const isBuilding = status === 'BUILDING' && name === 'Build'

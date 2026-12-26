@@ -385,7 +385,8 @@ question, by `--research`, `--deep-research` or `--from-research`, or, with `--y
    finding and the fix you recommend, before you change the spec. Ask with AskUserQuestion where it's offered,
    worded as `<plugin root>/skills/pipeline-laws/asking.md` says. Run the reviewers once more only if you changed a
    requirement's meaning.
-5. Show the user both files, what the reviewers found and what you changed, and ask for corrections before going
+5. Show what `quorum-say --task <slug> spec` prints, as it is, then the user both files, what the reviewers found and
+   what you changed, and ask for corrections before going
    on (AskUserQuestion where it's offered, worded as `<plugin root>/skills/pipeline-laws/asking.md` says).
    `quorum-state log` a short block: the two summary lines and what changed.
    Whenever `.tasks/<slug>/ticket.md` exists or the run has `--from-ticket`, ask this even under `--yes`
@@ -394,7 +395,7 @@ question, by `--research`, `--deep-research` or `--from-research`, or, with `--y
 
 Only on the fast path (`quorum-state --task <slug> get fast` prints `true`, a LOW tier, and no
 `.tasks/<slug>/ticket.md`), do step 1 only:
-no spec reviewers. Show the user both files and ask for corrections (AskUserQuestion where it's offered, worded as
+no spec reviewers. Show what `quorum-say --task <slug> spec` prints, as it is, then the user both files, and ask for corrections (AskUserQuestion where it's offered, worded as
 `<plugin root>/skills/pipeline-laws/asking.md` says; with `--yes`, go on and say so), then `quorum-state log` a
 block:
 `## Spec (fast path)` and the number of requirements.

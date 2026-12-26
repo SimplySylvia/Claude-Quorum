@@ -175,16 +175,14 @@ run starts a new task; for a MEDIUM or HIGH task, or with `--from-ticket`, it's 
   says.
 - **The opening line.** Before you follow the first stage, and before any question it asks, send this line as a
   message of its own. Every run sends it, a continued run and a run after a clear included: it is how the user
-  learns where the run will stop, so never skip it or fold it into a question. Its shape, one line, each part after
-  the first only when it applies:
+  learns where the run will stop, so never skip it or fold it into a question. Run
+  `quorum-say --task <slug> start`, or `quorum-say start --new` when the run has no task yet, and show what it prints as
+  it is. Add each of these only when it applies:
 
-  `▸ Run <slug or "new task">: <the stages ahead> · stops to ask at <where> · --until <stage> stops it after <stage> · may offer a /clear after research, between review rounds and before the PR draft · carried over: <settings>`
-
-  - **The stages ahead** start at the task's status (on the fast path: spec, build, review, end gate). **Where it
-    stops to ask** names the gates ahead: the spec's questions, plan approval, the end gate.
-  - **The `/clear` part** is there unless the run has `--yes` (typed or carried) or `<clear_gate>` is `0`.
-  - **Carried over** is there when the run carries the settings of a run that a clear or a `/clear` offer paused; it
-    names each one, for example `carried over: --until review, --yes, task x, 3 stages`.
+  - `--until <stage>` and `--yes`, as the run has them (typed or carried).
+  - `--offers-clear`, unless the run has `--yes` (typed or carried) or `<clear_gate>` is `0`.
+  - `--carried '<settings>'` when the run carries the settings of a run that a clear or a `/clear` offer paused, each
+    one named, for example `--carried '--until review, --yes, task x, 3 stages'`.
 
 ## 2. The loop
 
@@ -315,9 +313,11 @@ that fits (case 3 or 4, which keep a drafted PR).
      an untracked file can make a broken merge pass;
    - log its result (passed, failed, or didn't finish) under `## Local merge`;
    - **on a pass:** `quorum-state --task <slug> clear merge_check`, then `quorum-state --task <slug> set status
-     MERGED`, and say so, then the removals **Learned-rule rows.** names. If that is refused, show the refusal and leave the status as it is;
+     MERGED`, and show what `quorum-say --task <slug> merged <default> <merge commit>` prints, as it is, then the
+    removals **Learned-rule rows.** names. If that is refused, show the refusal and leave the status as it is;
    - **on a failure, or a check that doesn't finish:** keep `merge_check: failed`, don't set `MERGED`, keep the merge
-     commit, and show the failed checks and the undo, for the user to run. The undo is `git reset --keep HEAD~1` on
+     commit, and show what `quorum-say --task <slug> stop broken --undo '<the undo>' --why '<the checks that failed, by
+    name>'` prints, for the user to run. The undo is `git reset --keep HEAD~1` on
      `<default>` in the main working tree, only while `git rev-parse refs/heads/<default>` is still the logged merge
      commit; otherwise it is `git revert -m 1 <merge commit>`. Quorum never runs the undo. Say that `/quorum:run`
      offers the task again: its section 1 lists it, and (1) or (2) takes it up.
@@ -403,10 +403,12 @@ unavailable: <its stderr line>`, and the end gate goes on as it is without this 
   asks once and then saves its reply with a `.from-reply` marker, and each step checks the file with
   `quorum-report-check`, starting the agent once more when it fails. In the chat, show a
   gate's content in full (the research options, the spec review, the plan, the summary before human review), and
-  for everything else one line per stage: what ran and its result, for example
-  `▸ Review round 1: 1 IMPORTANT kept (Unescaped CSV fields) → builder`. A review round's line is followed by its
-  learned-rule rows (the review loop's step 2, sub-step 6). The build says more than one line: what `quorum-say` prints
-  for each step and for the finished build, and the overlap card, each as printed (the build's sections 3 and 4).
+  for everything else what the stage's steps tell you to print with `quorum-say`, as it is. A script writes those
+  messages from the task's files, so add no summary of your own before or after one, and never reword it. A review
+  round's message is followed by its learned-rule rows (the review loop's step 2, sub-step 6). When `quorum-say` exits
+  non-zero, say in one plain line what ran and its result instead, with no status name in capitals. When a
+  `## Default taken` block has just been logged, run `quorum-say --task <slug> carried` and show what it prints: the task
+  went on past a limit.
 - **A message typed during a run is a note.** Once the task exists and `quorum-state --task <slug> get status` isn't
   `SPECCING`, a plain message the user types while the run works is a note, except for these:
   - An answer to an open question is not a note: an AskUserQuestion answer, or a plain-text reply that picks one of
@@ -548,7 +550,7 @@ stop card. It prints on:
 
 No card prints on these ends:
 
-- the end gate's merge went through in this run (case 6: its check passed, failed or didn't finish);
+- the end gate's merge went through in this run (case 6 prints its own message, whatever its check did);
 - the end gate drafted a PR, or kept an existing draft (case 3, or case 4's "Draft a PR", or the PR draft a saved
   `end_choice` starts);
 - a `/clear` offer (it is not an end of the run);
@@ -582,7 +584,7 @@ and picks the words from the kind. The dashboard draws the same card above the p
 | The 12-stage cap | `cap` |
 | A stage's precondition failed | `missing` |
 | The merge was refused | `merge` |
-| The check after a merge failed or didn't finish, when it is run again at case 1 | `broken` |
+| The check after a merge failed or didn't finish | `broken`, with `--undo '<command>'` |
 | A gate's question stays open in plain text | `question` |
 | The task is `HALTED` or `ESCALATED` | `chosen`: the card reads the status |
 

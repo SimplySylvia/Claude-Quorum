@@ -81,7 +81,7 @@ export function nowTitle(now: Now, maxRounds: number): string {
   switch (now.kind) {
     case 'spec': return 'Spec review'
     case 'plan': return now.round === 0 ? 'Planning: the planner is writing plan.md' : `Plan review, round ${now.round} of ${now.of}`
-    case 'review': return `Code review, round ${now.round} of ${now.of || maxRounds}`
+    case 'review': return `Code review, round ${now.round} of ${Math.max(now.round, now.of || maxRounds)}`
     case 'build': return 'Build'
     case 'blind': return `Blind test, run ${now.blind.run}`
     case 'done': return 'Waiting for you'

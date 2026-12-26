@@ -170,15 +170,16 @@ Let N = `quorum-state get round` + 1. Stop the loop if N > max_rounds (see step 
    lines in `votes.md`, and the number of lines in `out-of-scope.md`. Before you pipe the block, run
    `quorum-learned-rule cited <slug> --round <N>`. Each line it prints,
    `<round><TAB><KEEP|DROP><TAB><rule><TAB><finding>`, becomes one row after the block's `quorum-findings summary`
-   line: `- round <round> · <kept|dropped> <finding> · learned rule: <rule>`. Show the same rows in the chat right
-   under the round's one-line summary (the voter's hand-back line, or in `/quorum:run` the `▸ Review round` line).
+   line: `- round <round> · <kept|dropped> <finding> · learned rule: <rule>`. Show what
+   `quorum-say --task <slug> round <N>` prints in the chat, as it is, in place of the voter's hand-back line, and the
+   same rows right under it.
    When it prints nothing, add no row and no heading. A non-zero exit adds one line,
    `Learned-rule rows unavailable: <its stderr line>`, to the block and the chat, and the round goes on.
 7. **Route:**
    - `quorum-findings count IMPORTANT survivors.md` is 0 → `quorum-state set status CONVERGED`, go to step 6.
    - N = max_rounds → go to step 5 (HALTED).
-   - Otherwise `quorum-branch record`, start the builder (step 4) with `survivors.md`, then sub-step 8, then start
-     round N+1.
+   - Otherwise `quorum-branch record`, start the builder (step 4) with `survivors.md`, show what
+     `quorum-say --task <slug> fixed <N>` prints, as it is, then sub-step 8, then start round N+1.
 8. **Offer a /clear between rounds.** This runs once step 4 is done with this round's builder: its commits are
    recorded and logged, `review/builder.md` is checked, and any dispute and the second pass are handled. It runs
    before round N+1's sub-step 1. It never runs after step 1's pending findings, on the `CONVERGED` or `HALTED`
@@ -307,8 +308,8 @@ Tell the user to pick one and run `/quorum:spec-and-eval --redesign <slug>`. The
    whole suite to the repo's CI.
 
    Report file: `.tasks/<slug>/proof-final.md`; check it with `quorum-report-check proof .tasks/<slug>/proof-final.md`,
-   and show its `Result:` line and the path. When every check passes and every requirement is MET, this summary is
-   the gate before human review: show `proof-final.md` in full with it. `quorum-state` refuses `READY` and
+   and show what `quorum-say --task <slug> proven` prints, as it is, and the path. When every check passes and every requirement is MET, this summary is
+   the gate before human review. `quorum-state` refuses `READY` and
    `AWAITING-HUMAN` without this file, at HEAD, with no failed check and every requirement MET, so see that it is
    saved before setting the status. If a requirement's verdict is PARTIAL, MISSING, or CONTRADICTS, it goes back to
    the review loop: push each to `pending_findings` as one line,
@@ -323,6 +324,12 @@ Tell the user to pick one and run `/quorum:spec-and-eval --redesign <slug>`. The
    the files most worth reading.
 6. The proof's **Unrequested** code, non-blocking findings (`[NIT]`, `[PRE-EXISTING]`), and any "Needs a human"
    items (accessibility, docs outside the repo), to consider separately.
+
+**How it's shown.** Items 2 to 5 are one card: run
+`quorum-say --task <slug> review --look '<file:line>: <why>'`, with a `--look` for each file most worth a human's time
+(three at most, each reason in plain words), and show what it prints as it is. Write a `'` in a reason as `'\''`. Don't
+write those items out again, apart from the diff stat's last line and, for HIGH, that an architectural sign-off is
+required. Item 6 follows, a line each.
 
 After a LOW summary, suggest lessons (step 7), then `/quorum:pr-draft`.
 

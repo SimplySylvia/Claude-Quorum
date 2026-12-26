@@ -27,6 +27,7 @@
 29	tests/bin/quorum-run.bats
 8	tests/bin/quorum-say.bats
 12	tests/bin/quorum-say-stop.bats
+14	tests/bin/quorum-say-task.bats
 9	tests/bin/quorum-secrets.bats
 7	tests/bin/quorum-session.bats
 662	tests/bin/quorum-simplify.bats
