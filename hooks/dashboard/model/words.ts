@@ -62,6 +62,13 @@ export function reviewerProgress(now: Now): string {
   return `reviewers ${done}/${now.reviewers.length}`
 }
 
+// The same count for the rail, '' until the round has begun: a reviewer has replied or is at work. Before that the spec or
+// the plan is still being written, and `reviewers 0/4` would read as a round under way.
+export function railProgress(now: Now, running: string[]): string {
+  if (now.kind !== 'plan' && now.kind !== 'review' && now.kind !== 'spec') return ''
+  return now.reviewers.some(r => r.findings !== null || running.includes(r.role)) ? reviewerProgress(now) : ''
+}
+
 // Where a standalone review is: its reviewers, then the voter, then (FIXING) the builder.
 export function reviewProgress(r: Review): string {
   if (r.status === 'FIXING') return 'builder fixing'

@@ -71,9 +71,9 @@ export type RailFacts = {
   view: RunView | null       // a /quorum:run, null outside one
   command: string | null     // the command that moves the task on (nextOf), null while anything runs
   isPanelUp: boolean
-  problems: string[]         // problemsOf, without its out-of-date proof
+  problems: string[]         // problemsOf
   isProofStale: boolean
-  progress: string           // the round's reviewers, '' for none
+  progress: string           // the round's reviewers (railProgress), '' for none
   checks: { passed: number; total: number } | null   // null with no proof at HEAD
   files: number
   steps: { total: number; built: number }

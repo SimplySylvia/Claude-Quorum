@@ -1319,7 +1319,7 @@ test('sections open by themselves only while they hold a problem', () => {
 test('the band names what is wrong, briefly', () => {
   const checks = [{ id: '1', label: 'a', result: 'FAIL' }, { id: '2', label: 'b', result: 'FAIL' }, { id: '3', label: 'c', result: 'PASS' }]
   const proof = { file: 'proof-build.md', rev: 'abc', result: '', rows: [] }
-  expect(problemsOf({ proof, checks, isProofStale: true, pending: 1 } as never)).toEqual(['✗ 2 checks failing', 'proof older than HEAD', '1 pending'])
+  expect(problemsOf({ proof, checks, isProofStale: true, pending: 1 } as never)).toEqual(['✗ 2 checks failing', '1 pending'])
   expect(problemsOf({ proof: null, checks, isProofStale: false, pending: 0 } as never)).toEqual([])
 })
 
@@ -2966,11 +2966,8 @@ test('a stale proof reads as stale in the summary, the badges and the band, and 
     const fail = (await pane.findAll({ type: 'Text' })).filter(t => t.text === ' FAIL ').map(t => t.props.backgroundColor)
     const warning = (await pane.findAll({ type: 'Text' })).find(t => / ran at .*: these results may be out of date$/.test(t.text))?.text
     await pane.unmount()
-    const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
-    // The dim progress, not the rail's ` Build · checks failing` label (a FAIL row draws it).
-    const progress = (await band.findAll({ type: 'Text' })).find(t => t.props.dimColor === true && /(^| · )checks \S+$/.test(t.text))?.text
-    await band.unmount()
-    return { summary: summary?.text, color: summary?.props.color, text: row?.text ?? '', label: row?.props.label, pass, fail, warning, progress }
+    const rail = await railOn($)
+    return { summary: summary?.text, color: summary?.props.color, text: row?.text ?? '', label: row?.props.label, pass, fail, warning, fact: rail.fact, head: rail.head }
   }
 
   // Every check passes, at a commit before HEAD: stale, amber, muted badges.
@@ -2982,7 +2979,8 @@ test('a stale proof reads as stale in the summary, the badges and the band, and 
   expect(r.warning).toBe('proof-build.md ran at 1a2b3c4, before HEAD (9999999): these results may be out of date')
   expect(r.pass).toHaveLength(24)
   expect(r.pass).not.toContain('success')
-  expect(r.progress?.endsWith('checks stale')).toBe(true)
+  // Old results aren't the rail's fact. While it is still being built, that isn't worth a word there.
+  expect(r.fact).not.toContain('checks pass')
 
   // One fails: red, and its FAIL badge keeps its colour.
   r = await look(checksTask('BUILDING', '1a2b3c4', STALE, { fail: [23] }))
@@ -2991,7 +2989,7 @@ test('a stale proof reads as stale in the summary, the badges and the band, and 
   expect(r.pass).toHaveLength(23)
   expect(r.pass).not.toContain('success')
   expect(r.fail).toEqual(['error'])
-  expect(r.progress?.endsWith('checks stale')).toBe(true)
+  expect(r.fact).toBe('✗ 1 check failing')
 
   // At 50 columns the note gives way, and the row keeps pass and stale within the card.
   r = await look(checksTask('BUILDING', '1a2b3c4', STALE), ON_TERMINAL)
@@ -3000,13 +2998,18 @@ test('a stale proof reads as stale in the summary, the badges and the band, and 
   expect(r.text).toContain('stale')
   expect(r.label).toBe('Checks, 24 of 24 pass at 1a2b3c4, stale, proof older than HEAD, open')
 
-  // The same proof at HEAD: green badges, and the band counts.
+  // The same proof at HEAD: green badges, and the rail counts.
   r = await look(checksTask('BUILDING', '1a2b3c4', AT_HEAD))
   expect(r.summary).toBe('24/24 pass @ 1a2b3c4')
   expect(r.color).toBe('success')
   expect(r.pass).toHaveLength(24)
   expect(r.pass.every(c => c === 'success')).toBe(true)
-  expect(r.progress?.endsWith('checks 24/24')).toBe(true)
+  expect(r.fact).toBe('24 of 24 checks pass')
+
+  // Once the review is done, the rail says the proof went out of date.
+  r = await look(checksTask('CONVERGED', '1a2b3c4', STALE))
+  expect(r.head).toBe('◆ Try it checks out of date')
+  expect(r.fact).toBe('The code changed after the last check')
 })
 
 test('merged: expectedProof is proof-final.md and the proof is never stale', async ($, on) => {
@@ -12574,7 +12577,7 @@ test('a run whose agents are still working is going, not waiting', async ($, on)
   await later(20 * REREAD_MS)
   expect(seen.notified).toEqual([ESCALATED_TEXT])
   expect(seen.toasts).toEqual([])
-  expect((await reads()).band).toBe('run stopped')
+  expect((await railOn($)).head).toBe('✗ Plan checks failed')
 })
 
 // ---- The Plan pane: opened at the plan question and from the Plan card, closed once the plan is done with

@@ -822,14 +822,14 @@ export function checksRow(count: string, rev: string, isStale: boolean, note: st
   return { summary: `${count}${cut}${stale}`, note: '' }
 }
 
-// What's wrong, briefly, for the band: an unmet requirement, failing checks, a stale proof, pending findings.
+// What's wrong, briefly, for the band: an unmet requirement, failing checks, pending findings. The rail says a
+// stale proof in its own words (model/rail.ts).
 export function problemsOf(t: Pick<Snapshot, 'spec' | 'status' | 'proof' | 'checks' | 'isProofStale' | 'pending'>): string[] {
   const failing = t.proof ? t.checks.filter(c => c.result === 'FAIL').length : 0
   const unmet = unmetNow(t)
   return [
     unmet.length > 0 ? unmetWords(unmet).short : '',
     failing ? `✗ ${failing} check${failing === 1 ? '' : 's'} failing` : '',
-    t.isProofStale ? 'proof older than HEAD' : '',
     t.pending > 0 ? `${t.pending} pending` : '',
   ].filter(Boolean)
 }

@@ -18,7 +18,7 @@ import { getAgents, getMap, getMapStates, getPr, getReviews, getRun, getTask } f
 import type { On } from '../state/constants'
 import { memory, offerKeys, offers } from '../state/memory'
 import { bandCard, bandResume } from './cards'
-import { nowWith, prOf, reviewerProgress, reviewProgress, reviewWith, runningRoles } from '../model/words'
+import { nowWith, prOf, railProgress, reviewProgress, reviewWith, runningRoles } from '../model/words'
 
 // The rail's row, as the AbovePrompt hook draws it: null where the hook leaves the row to the engine (no task, review
 // or map to show, or a survey owns the band).
@@ -62,9 +62,9 @@ async function railRow($: EngineInterface, e: RenderOf<'AbovePrompt'>) {
     view,
     command: nextOf(now.badge, { view, until: marker?.until ?? '' }, e.props.isWorking || now.agentType !== null || now.record === 'live'),
     isPanelUp: up.includes(QUORUM_PANE),
-    problems: problemsOf({ ...t, isProofStale: false }),
+    problems: problemsOf(t),
     isProofStale: t.isProofStale,
-    progress: reviewerProgress(nowWith(t.now, running)),
+    progress: railProgress(nowWith(t.now, running), running),
     checks: t.proof !== null && !t.isProofStale ? { passed, total: t.checks.length } : null,
     files: t.files ? footprint(t.files, t.rounds, t.head, awaitingOf(t.codeView, t.rereview))?.files ?? 0 : 0,
     steps: { total: t.marks.planSteps, built: t.marks.built.length },
