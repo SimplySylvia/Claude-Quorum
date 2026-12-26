@@ -175,12 +175,12 @@ BUILDING; the other three are due always.
 
 | Status | Toast outside a run |
 |---|---|
-| `CONVERGED` | `review converged` |
-| `HALTED` | `HALTED; see the post-mortem` |
-| `ESCALATED` | `ESCALATED: the Stop-hook checks failed <n> times in a row`, `ESCALATED: the Stop-hook checks timed out <n> times in a row`, or `ESCALATED: the system ended the Stop-hook checks <n> times in a row`, by the cause; `ESCALATED: the Stop-hook checks failed` when no cause was recorded |
-| `READY` | `READY for /quorum:pr-draft` |
-| `AWAITING-HUMAN` | `waiting for your review` |
-| `MERGED` | `merged; done` |
+| `CONVERGED` | `csv-export: review done` |
+| `HALTED` | `csv-export stopped: read the post-mortem` |
+| `ESCALATED` | `csv-export stopped: the checks failed <n> times in a row`, or by the cause `… the checks timed out <n> times in a row · raise verify_timeout_s` or `… the system ended the checks <n> times in a row · raise verify_timeout_s`. With no cause recorded it reads `… the checks failed` |
+| `READY` | `csv-export: ready to draft the PR` |
+| `AWAITING-HUMAN` | `csv-export: ready for your review` |
+| `MERGED` | `csv-export: merged` |
 
 ## The Plan tab
 
@@ -332,6 +332,8 @@ No card is drawn when the text has no status, or when its resume command isn't o
 
 ## Announcements
 
+- **The words** are the badge's: `approve the plan` and `sign off the mockup` read the same in both. A question asked
+  before the plan is ready reads `waiting for you`.
 - **A question** is announced when its dialog opens, once per dialog. A turn that ends with the run waiting (as on a
   question in plain text) is announced once the run reads as waiting, unless a new turn has started. While a Quorum
   agent works the run is going, so nothing is announced until the last one ends.
@@ -347,7 +349,7 @@ No card is drawn when the text has no status, or when its resume command isn't o
 | `run ended · PR drafted` | The task's `pr.md` holds text that isn't blank, whatever the status |
 | `run ended · plan approved` | A `BUILDING` task whose build hasn't started (no `base_sha`), as after `--until plan` |
 | `run ended · spec written` | The same on the fast path, as after `--fast … --until spec` |
-| `run ended · <status>` | Otherwise |
+| `run ended · <where>` | Otherwise, the status in words: `building`, `in review`, `review done`, `ready for your review` |
 
 - **The slug** is the task on show's, or else the last task the run showed. A run with no task drops it:
   `the run is waiting for you`, `run ended`.

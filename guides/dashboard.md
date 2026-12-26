@@ -261,14 +261,14 @@ a toast when Claude Code can't send one:
 
 | The stop | The message |
 |---|---|
-| A question or your move, at a named gate | `csv-export: waiting for you · plan approval`, or `… · mockup sign-off` |
-| The same with no gate open | `csv-export: the run is waiting for you` |
-| The task halts, or escalates | `csv-export: run stopped · HALTED · see the post-mortem`, or `… · ESCALATED · find why the checks fail, then /quorum:run` (a timeout: `… · ESCALATED · checks timed out: raise verify_timeout_s, then /quorum:run`) |
-| The turn dies on an API error, or is refused | `csv-export: run stopped · API error · /quorum:run continues it`, or `… · refused · …` |
-| The run ends | `csv-export: run ended · AWAITING-HUMAN`, or where it stopped: `PR drafted`, `plan approved`, `spec written` |
+| A question or your move, at a named gate | `csv-export: approve the plan`, or `csv-export: sign off the mockup` |
+| The same with no gate open | `csv-export: waiting for you` |
+| The task halts, or escalates | `csv-export stopped: read the post-mortem`, or `csv-export stopped: the checks failed 3 times in a row` (a timeout: `… the checks timed out 3 times in a row · raise verify_timeout_s`) |
+| The turn dies on an API error, or is refused | `csv-export stopped: API error · /quorum:run continues it`, or `… Claude refused the last turn · …` |
+| The run ends | `csv-export: run ended · ready for your review`, or where it stopped: `PR drafted`, `plan approved`, `spec written` |
 
 Esc, the run's opening questions, and anything outside a run aren't announced. Stages that finish while the run goes
-on are quiet toasts, such as `csv-export: CONVERGED · blind test next`.
+on are quiet toasts, such as `csv-export: review done · blind test next`.
 
 ## Maps
 

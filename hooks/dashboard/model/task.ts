@@ -3,6 +3,7 @@
 // save in .tasks/<slug>/. No `$` here, so tests can call them directly.
 
 import type { Blind, Check, EscalatedCause, Findings, Frontmatter, OtherTask, PlanStep, Proof, PullRequest, QuorumAgent, RailMarks, Requirement, Reviewer, Section, Snapshot, Spec, Spend, Stage, Verdict } from '../../../types'
+import { MARK, markOf } from './marks'
 import { clip, countPlanSteps, parseRequirements, plain, plural, repoPath, section, slashes, tableRows } from './plan-md.js'
 import { cellWidth, cutEnd } from './tree'
 
@@ -50,26 +51,22 @@ const ESCALATED_NEXT: Partial<Record<EscalatedCause, string>> = {
   killed: 'The system ended the checks: free memory or raise verify_timeout_s; the next pass restores the status',
 }
 
-export const isStuck = (status: string) => status === 'HALTED' || status === 'ESCALATED'
+export const isStuck = (status: string) => markOf(status) === 'stopped'
 
 // A stage's mark and its colour, on the stage rail and the map's task dots.
 export const GLYPH: Record<Stage['state'], [string, string]> = {
-  done: ['✓', 'success'],
-  active: ['●', 'claude'],
+  done: [MARK.done.glyph, MARK.done.color],
+  active: [MARK.working.glyph, MARK.working.color],
   next: ['◎', 'claude'],
-  waiting: ['◆', 'warning'],
-  stuck: ['✗', 'error'],
+  waiting: [MARK.yours.glyph, MARK.yours.color],
+  stuck: [MARK.stopped.glyph, MARK.stopped.color],
   todo: ['○', 'inactive'],
   skipped: ['–', 'inactive'],
 }
 
 // The status badge's color: green (success) when the task is MERGED, amber when it waits on the person, red when
 // it's stuck, else the accent.
-export const whoseMove = (status: string) =>
-  status === 'MERGED' ? 'success'
-    : isStuck(status) ? 'error'
-      : status === 'READY' || status === 'AWAITING-HUMAN' || status === 'DRAFT-AWAITING-VISUAL-SIGNOFF' ? 'warning'
-        : 'claude'
+export const whoseMove = (status: string) => MARK[markOf(status)].color
 
 // The repo's other tasks as Other tasks lists them, by whose move each is (whoseMove): the stopped ones, then the ones
 // waiting on the person, then the ones being worked on, each newest first. MERGED ones are left out: they are over.
@@ -144,15 +141,6 @@ export const count = (fm: Frontmatter, key: string) => Number(scalar(fm, key)) |
 export const causeOf = (fm: Frontmatter): EscalatedCause => {
   const v = scalar(fm, 'escalated_cause')
   return v === 'failed' || v === 'timeout' || v === 'killed' ? v : ''
-}
-
-// The toast for a task the Stop hook escalated outside a run: the cause and its count in a row. No cause (a task
-// escalated before the hook recorded one) names no count, since the limit it reached isn't known.
-export function escalatedToast(cause: EscalatedCause, blocks: number, timeouts: number): string {
-  if (cause === 'failed') return `ESCALATED: the Stop-hook checks failed ${plural(blocks, 'time')} in a row`
-  if (cause === 'timeout') return `ESCALATED: the Stop-hook checks timed out ${plural(timeouts, 'time')} in a row`
-  if (cause === 'killed') return `ESCALATED: the system ended the Stop-hook checks ${plural(timeouts, 'time')} in a row`
-  return 'ESCALATED: the Stop-hook checks failed'
 }
 
 // The Stop hook's counts in a row, as the task view words them: the blocks, the timeouts, or both; '' for neither.

@@ -3,8 +3,8 @@
 import type { EngineInterface } from 'claude-code'
 import type { PlanNote, PlanView, RunMarker, Snapshot } from '../../../types'
 import { isSessionId } from '../model/map'
-import { endedText, runToast, stoppedText, withSlug } from '../model/run'
-import { currentStage, escalatedToast, isStuck, parseFrontmatter, scalar } from '../model/task'
+import { endedText, runToast, statusToast, stoppedText, withSlug } from '../model/notices'
+import { currentStage, isStuck, parseFrontmatter, scalar } from '../model/task'
 import { prOf, railFor } from '../model/words'
 import { gitPaths, readOr } from '../read/files'
 import { mapToShow } from '../read/map'
@@ -23,18 +23,6 @@ import { clearEdit, EDIT_STATUSES } from './edits'
 import { lookupMapStates, lookupPr } from './lookups'
 import { inOrder, runTaskOf, shownAs } from './run-task'
 import { syncPlanPane } from './tabs'
-
-// Statuses worth interrupting for: the toasts outside a run. In a run `runToast` words three of them (CONVERGED,
-// READY and AWAITING-HUMAN say what the run does next), and a halt or an escalation is announced. A halt comes from
-// the review loop's round cap, blind test, or Change the spec at plan approval, so its toast names no cause. An
-// escalation's toast names the Stop hook's cause (escalatedToast), so it isn't here.
-const TOASTS: Record<string, string> = {
-  CONVERGED: 'review converged',
-  HALTED: 'HALTED; see the post-mortem',
-  READY: 'READY for /quorum:pr-draft',
-  'AWAITING-HUMAN': 'waiting for your review',
-  MERGED: 'merged; done',
-}
 
 // Re-read the task, the reviews, and the other tasks, and redraw. Announce a run's halt, escalation and end, and
 // toast the other status changes worth interrupting for. The task's and the marker's writes and that decision run
@@ -87,22 +75,20 @@ export async function refresh($: EngineInterface, maxRounds: number, forcePr = f
     memory.wasBased = hasBase
     const mine = runTaskOf(after, hasBase)
     if (after && isStatusChange) {
-      if ((marker || wasInRun) && (after.status === 'HALTED' || after.status === 'ESCALATED')) {
+      if (after.status === 'HALTED' || after.status === 'ESCALATED') {
+        const text = stoppedText(after.slug, { reason: after.status, cause: after.escalatedCause, blocks: after.stopBlocks, timeouts: after.stopTimeouts })
         // In a run at this read or the one before: announced, with no status toast.
-        announce($, stoppedText(after.slug, after.status, after.escalatedCause))
-      } else if (marker) {
-        const words = runToast(after.status, after.risk, marker.until)
-        if (words !== null) $.ui.toast(withSlug(after.slug, words))
-      } else if (after.status === 'ESCALATED') {
-        $.ui.toast(`${after.slug}: ${escalatedToast(after.escalatedCause, after.stopBlocks, after.stopTimeouts)}`)
-      } else if (TOASTS[after.status]) {
+        if (marker || wasInRun) announce($, text)
+        else $.ui.toast(text)
+      } else {
         // Claude Code draws toasts under the plugin's name ("quorum"), so the text doesn't repeat it.
-        $.ui.toast(`${after.slug}: ${TOASTS[after.status]}`)
+        const words = marker ? runToast(after.status, after.risk, marker.until) : statusToast(after.status)
+        if (words !== null) $.ui.toast(withSlug(after.slug, words))
       }
     }
     // A turn that died in a run, the quiet start included. A marker found gone at this read gives the run's end
     // alone, and a halt or an escalation its own message alone.
-    if (o.died && marker && !(mine && isStuck(mine.status))) announce($, stoppedText(mine?.slug ?? '', o.died))
+    if (o.died && marker && !(mine && isStuck(mine.status))) announce($, stoppedText(mine?.slug ?? '', { reason: o.died }))
     // The run's end, with where it stopped. A halt or an escalation was announced already: the status says so, and
     // nothing is remembered.
     if (ran && !marker) {
