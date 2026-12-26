@@ -42,13 +42,14 @@ always stay.
 calls`. Press it to see them. A call a guard refused draws as a **Held back** card that says what was refused. See the
 [reference](dashboard-reference.md#quorums-calls-in-the-conversation).
 
-The **pane** opens by itself during a task, as four tabs: `Quorum │ Plan │ Agents │ Files`. It docks beside the chat
+The **pane** opens by itself during a task, as up to five tabs: `Quorum │ Plan │ Review │ Agents │ Files`. It docks beside the chat
 in a wide fullscreen terminal, and sits above the prompt otherwise.
 
 | Tab | Shows |
 |---|---|
 | Quorum | The Run, Map, Task and Now cards and the folds, with an Agents line and a Files line under the Now card |
 | Plan | The whole plan, from its first draft to the end of the task. See [The Plan tab](#the-plan-tab) |
+| Review | What is proven and what isn't, from the first review round. See [The Review tab](#the-review-tab) |
 | Agents | What each Quorum agent is doing, live. See [The Agents tab](#the-agents-tab) |
 | Files | The task's file tree. See [The file tree](#the-file-tree) |
 
@@ -63,7 +64,7 @@ in a wide fullscreen terminal, and sits above the prompt otherwise.
   from Quorum, Files, then Agents, then Plan. Press Enter, or click the tab, to show it.
 - **To close one tab,** show it, then press ctrl+x x while the keyboard is in it, or Shift+Tab to its `✕` and press
   Enter. ctrl+x tab moves the keyboard from the rail into the shown tab.
-- **Each tab names these keys** in a dim line: at the top of Agents and Files, at the end of Plan's header box, and
+- **Each tab names these keys** in a dim line: at the top of Agents and Files, at the end of Plan and Review, and
   under the Agents and Files lines on Quorum. It reads `In this tab: Shift+Tab to the tab row, then Enter to show one · ctrl+x x to close this
   tab`, and on Quorum it ends `to close the dashboard`.
 - **Under 144 columns,** Claude Code may hold a tab that opens by itself and not draw it, not even its title. Run
@@ -197,7 +198,7 @@ the task is PLANNING. A revised plan shows as soon as the planner saves it.
 - **It opens** with the other tabs from the plan's first draft to the end of the task, and at each question the plan skill asks,
   if the terminal is wide enough.
 - **The `Plan` button** beside the **Plan steps** title adds it as a tab at any width, while the task is PLANNING or
-  BUILDING. To show it, press Shift+Tab past the `✕` and the tabs to the right of Plan (Files and Agents when they're
+  BUILDING. To show it, press Shift+Tab past the `✕` and the tabs to the right of Plan (Files, Agents and Review when they're
   up), then Enter.
 - **It closes** when another task or none is on show, or the task goes back to its spec. Closing the Quorum tab closes
   it too, except while the plan question is open.
@@ -237,6 +238,23 @@ See the [reference](dashboard-reference.md#the-plan-tab). With no plan steps, it
 - **Revise with no notes** asks in chat what to change.
 - **The approval summary** above `Approve plan` shows the approach, Checks files, open questions, scope, the top risk
   and your notes. See the [reference](dashboard-reference.md#the-approval-summary).
+
+## The Review tab
+
+A pane titled **Review** answers one question: should you trust this change? It opens with the other tabs once the review
+starts, and stays to the end of the task. Its first line says how many requirements are met. A row of names shows one page
+at a time:
+
+| Page | What it answers |
+|---|---|
+| Proof | **Not proven** first, always, even when it's empty. Then what is yours to judge, the four kinds of proof side by side, and what each look caught |
+| Requirements | Every requirement. Press one to follow it from the step that built it, through its checks, to what is still open |
+| Findings | Every point the reviewers kept, open ones first. Press one for its own words, who found it and what happened to it. Below: what was set aside, each with its reason |
+| First-time user | The goal it was given, each step it took, where it got stuck, and whether this change caused it |
+
+- **Fixed** means the next round read the code and didn't find the problem again.
+- **"60 out of 100 sure"** is how sure the reviewer was that the problem is real. It isn't how bad it is.
+- **There is no single score.** The four kinds of proof stay apart, so a weak one shows.
 
 ## The Agents tab
 

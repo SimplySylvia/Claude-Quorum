@@ -15552,13 +15552,14 @@ async function jobs($: Engine) {
 const TABS = [
   { id: 'quorum-dashboard', title: 'Quorum' },
   { id: 'quorum-plan', title: 'Plan' },
+  { id: 'quorum-review', title: 'Review' },
   { id: 'quorum-agents', title: 'Agents' },
   { id: 'quorum-files', title: 'Files' },
 ]
 const opensOf = (ids: string[], isFocused: boolean) => TABS.filter(t => ids.includes(t.id)).map((t, i) => ({ ...t, focus: isFocused && i === 0 ? true as const : undefined }))
 const QAF = ['quorum-dashboard', 'quorum-agents', 'quorum-files']
 // The set while the code is reviewed.
-const IN_REVIEW_IDS = SET_IDS
+const IN_REVIEW_IDS = ['quorum-dashboard', 'quorum-plan', 'quorum-review', 'quorum-agents', 'quorum-files']
 
 test('the dashboard opens its tabs in the order Quorum, Plan, Agents, Files', { plugins: [closer] }, async ($, on) => {
   const marks = stateWrites(on, 'handclosed')
@@ -15764,7 +15765,7 @@ test('the command and the rail\'s Open Quorum reopen missing tabs, and Hide pane
   await settle()
   expect(closed).toMatchObject({ text: expect.stringContaining('closed') })
   expect(seen.up).toEqual([])
-  expect(seen.closes.slice(closes).map(c => c.id).sort()).toEqual([...SET_IDS].sort())
+  expect(seen.closes.slice(closes).map(c => c.id).sort()).toEqual([...IN_REVIEW_IDS].sort())
 
   // (b) Every due pane listed but held undrawn: the command opens them, Quorum's open with focus, closes nothing and
   // doesn't say closed; in the same state the button opens Agents and Files too.
@@ -16065,4 +16066,57 @@ test('All tasks opens home from a task, and the title goes back', async ($, on) 
   pane = await $.ui.mount(ON_TERMINAL)
   expect(await pane.find({ type: 'Box', key: 'header' })).toBeDefined()
   await pane.unmount()
+})
+
+// ---- The Review pane
+
+const reviewAt = (columns = 50) => ({ ...PANE, requestId: 'quorum-review', props: { ...PANE.props, title: 'Review', bodyColumns: columns }, surface: 'terminal' }) as const
+const HOSTILE_SURVIVORS = '[IMPORTANT] app/report.py:41 — Pattern Category: Ignored \u001b[31margument\u0007\nConfidence: 60\nMechanism: export calls load() with no path.\n'
+
+test('the Review pane says what is proven and opens a finding to its story, at every width', async ($, on) => {
+  const files = planRepo('IN_REVIEW')
+  files['.tasks/export-csv/state.md'] = state('IN_REVIEW', 'round: 1\n')
+  files['.tasks/export-csv/review/round-1/survivors.md'] = HOSTILE_SURVIVORS
+  files['.tasks/export-csv/review/round-1/logic.md'] = HOSTILE_SURVIVORS
+  world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await settle()
+  for (const columns of [50, 90]) {
+    const pane = await $.ui.mount(reviewAt(columns))
+    const pages = (await pane.findAll({ type: 'Button' })).map(b => b.key ?? '').filter(k => k.startsWith('reviewpage-'))
+    expect(pages).toEqual(['reviewpage-proof', 'reviewpage-requirements', 'reviewpage-findings'])
+    for (const key of pages) {
+      await pane.press({ key })
+      await settle()
+      const rows = (await pane.findAll({ type: 'Box' })).filter(b => /^page:.*:\d+:\d+$/.test(b.key ?? ''))
+      expect(rows.length).toBeGreaterThan(0)
+      expect(rows.filter(b => cellWidth(b.text) > columns).map(b => b.text)).toEqual([])
+      expect((await pane.findAll({ type: 'Text' })).filter(x => /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/.test(x.text))).toEqual([])
+    }
+    await pane.unmount()
+  }
+  const pane = await $.ui.mount(reviewAt(90))
+  const finding = (await pane.findAll({ type: 'Button' })).find(b => b.key?.startsWith('fold-export-csv:review:found:'))
+  expect(String(finding?.props.label)).toMatch(/, important, folded$/)
+  await pane.press({ key: finding?.key ?? '' })
+  await settle()
+  expect(await pane.find({ type: 'Text', text: /export calls load\(\) with no path/ })).toBeDefined()
+  expect(await pane.find({ type: 'Text', text: /Logic found it/ })).toBeDefined()
+  await pane.unmount()
+})
+
+test('the Review pane says so when nothing was reviewed or no task is open', async ($, on) => {
+  const files: Record<string, string> = {}
+  world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  const first = async () => {
+    const pane = await $.ui.mount(reviewAt(90))
+    const text = (await pane.findAll({ type: 'Text' }))[0]?.text
+    await pane.unmount()
+    return text
+  }
+  expect(await first()).toBe('No task is open, so there is nothing to review.')
+  Object.assign(files, planRepo('BUILDING'))
+  await rereadTask($)
+  expect(await first()).toBe('Nothing has been reviewed yet. This fills in once the build is done.')
 })

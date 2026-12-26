@@ -85,7 +85,7 @@ BUILDING; the other three are due always.
 
 - **Its answer:** an open names what it opened, such as `Quorum dashboard opened for csv-export: Agents, Files.`
 - **A hand close** is a close of a tab that the dashboard didn't make: its `✕`, ctrl+x x, or another plugin's close.
-  Closing the Quorum tab by hand also closes Agents and Files, and Plan unless the plan question is open.
+  Closing the Quorum tab by hand also closes Review, Agents and Files, and Plan unless the plan question is open.
 - **The order holds:** a tab that opens while tabs to its right are up closes and reopens them behind it, so the row
   keeps the set's order. Those closes and reopens aren't hand closes.
 - **To reach Quorum** after **Open Quorum**, press ctrl+x tab: from Files, twice.
@@ -97,14 +97,14 @@ BUILDING; the other three are due always.
   then back into the body. From Quorum it's `✕`, Files, Agents, Plan; from Files it's `✕`, Agents, Plan, Quorum.
   Enter shows the tab. Enter on the `✕` closes the shown tab.
 - **ctrl+x tab** from the rail goes into the shown tab. Each next press shows and goes into the next tab to the
-  right, from Files back to Quorum, until all four are visited; the next goes to the prompt. From the prompt it goes
+  right, from Files back to Quorum, until each one is visited; the next goes to the prompt. From the prompt it goes
   to the rail first.
 - **ctrl+x x** closes the tab the keyboard is in: on Quorum, the set, as above; on another tab, only that one.
 - **The keys line:** each tab draws, dim and wrapped whole, `In this tab: Shift+Tab to the tab row, then Enter to show
-  one · ctrl+x x to close this tab`. Agents and Files draw it first, and Plan last in its Header box (or its no-plan
+  one · ctrl+x x to close this tab`. Agents and Files draw it first, and Plan and Review last (or Plan in its no-plan
   box). Quorum draws it under its Agents and Files lines, or under the empty card with no task, ending `ctrl+x x to
   close the dashboard`.
-- **The tab row** fits all four titles in a 38-column body, with no title cut.
+- **The tab row** fits Quorum, Plan, Agents and Files in a 38-column body, with no title cut. With Review up it needs a few more.
 
 ### The Agents tab
 

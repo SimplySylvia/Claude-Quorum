@@ -1,6 +1,7 @@
 // What the dashboard remembers in memory only: lost when the plugin reloads, and never drawn again on its own. An
 // import can't be assigned, so every value that changes is a field of the one `memory` object.
 
+import type { ReviewReport } from '../../../types'
 import type { Timer } from 'claude-code'
 import { CallRuns } from '../model/calls'
 import type { OfferView } from '../model/clear-offer'
@@ -54,6 +55,8 @@ export type RunTask = { slug: string; status: string; where: string }
 
 // Every value that changes, in one object.
 export const memory = {
+  // The finished review rounds' reports by folder, since they don't change any more; dropped when a review starts over.
+  reviewReports: {} as Record<string, ReviewReport>,
   // A typed command submission whose jobs (runJobs) are owed: whichever hook runs them sets `isDone` first, so they
   // run once per submission. Memory only; a session start clears it.
   pending: null as Job | null,

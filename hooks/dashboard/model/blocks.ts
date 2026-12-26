@@ -12,9 +12,10 @@ import { cellWidth, cutEnd } from './tree'
 export type Press = { kind: 'fill'; command: string } | { kind: 'page'; page: 'task' | 'home' | 'folder' } | { kind: 'panel'; id: string }
 
 // A row: its mark (`todo` for one that hasn't happened, `again` for one being looked at again) or tag, its text, a dim
-// line under it, a short fact at the right edge, and its button.
+// line under it, a short fact at the right edge, and its button. `fold`: the row opens and closes, kept in the panels'
+// folds under `key`. `indent`: the columns it starts in from the left.
 export type RowMark = Mark | 'todo' | 'again'
-export type Row = { mark?: RowMark; tag?: string; text: string; sub?: string; right?: string; button?: { label: string; press: Press }; isDim?: boolean }
+export type Row = { mark?: RowMark; tag?: string; text: string; sub?: string; right?: string; button?: { label: string; press: Press }; isDim?: boolean; fold?: { key: string; isOpen: boolean }; indent?: number }
 
 // `note`: a dim sentence after the rows. `isCard`: a border in the colour of `mark`, for the block that needs the person.
 export type Block = { key: string; title: string; right?: string; rows: Row[]; note?: string; isCard?: boolean; buttons?: { label: string; press: Press; isMain?: boolean }[] }
@@ -28,7 +29,7 @@ export const ROW_MARK: Record<RowMark, { glyph: string; color: string }> = {
 // A row's lines at `width` columns: `text` wrapped whole beside its mark or tag, its first line cut short of the fact at
 // the right edge, and `sub` under it. A fact too wide to sit beside the text goes under it, before `sub`.
 export function rowLines(row: Row, width: number): { lead: string; lines: string[]; right: string; subs: string[] } {
-  const lead = row.mark ? `${ROW_MARK[row.mark].glyph} ` : row.tag ? `${row.tag.padEnd(4)} ` : ''
+  const lead = `${' '.repeat(row.indent ?? 0)}${row.fold ? (row.fold.isOpen ? '▾ ' : '▸ ') : ''}${row.mark ? `${ROW_MARK[row.mark].glyph} ` : row.tag ? `${row.tag.padEnd(4)} ` : ''}`
   const room = Math.max(8, width - cellWidth(lead))
   const right = row.right ?? ''
   const isBeside = right !== '' && cellWidth(right) <= Math.max(0, Math.floor(room / 2))
