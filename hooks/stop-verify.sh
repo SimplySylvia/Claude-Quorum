@@ -42,6 +42,8 @@
 #    cause. A broken environment can't trap a session. A task already ESCALATED when the hook started gets no retry,
 #    and every run that doesn't pass lets the stop through, with a warning that says the task is already ESCALATED and
 #    names the stored cause, and no new log line.
+#    Whatever the outcome, the last 50 lines of a run that didn't pass are kept in .tasks/<task>/failed-checks.txt until
+#    one passes, and a `checks` row goes in the task's record.tsv (libexec/task-record.sh).
 # 6. On success (a pass or a skip), reset stop_blocks and stop_timeouts where they aren't 0, clear escalated_cause
 #    when it's set, and restore the status from escalated_from.
 # Bash 3.2 compatible.
@@ -55,6 +57,8 @@ BIN="$HERE/../bin"
 . "$HERE/../libexec/git-probe.sh"
 # shellcheck source=hooks/verify-key.sh
 . "$HERE/verify-key.sh"
+# shellcheck source=libexec/task-record.sh
+. "$HERE/../libexec/task-record.sh"
 
 input=$(cat 2>/dev/null || true)
 event=$(printf '%s' "$input" | jq -r '.hook_event_name // "Stop"' 2>/dev/null || echo Stop)
@@ -135,11 +139,14 @@ trap 'exit 130' INT
 
 KTREE=${VERIFY%/.claude/hooks/verify-completion.sh}
 STAMP="$ROOT/.tasks/$task/verify-pass"
+FAILED="$ROOT/.tasks/$task/failed-checks.txt"  # the end of the last run that didn't pass, until one does
 # verify_key, in hooks/verify-key.sh, reads KTREE, VERIFY, timeout_s, keyf, kgit, kscope and kbase.
 kgit() { GIT_OPTIONAL_LOCKS=0 quorum_git_via "$BIN/quorum-git" -C "$KTREE" "$@"; }
 
 # A pass and a skip share this success path.
 passed() {
+  # Said once, after a run that didn't pass: a pass is the usual case, and a skip runs nothing.
+  if [ -f "$FAILED" ]; then rm -f "$FAILED" 2>/dev/null; task_record "$ROOT/.tasks/$task" checks passed 0; fi
   [ "$(state get stop_blocks)" = "0" ] || state set stop_blocks 0
   case "$(state get stop_timeouts)" in ''|0) ;; *) state set stop_timeouts 0 ;; esac
   [ -z "$(state get escalated_cause)" ] || state clear escalated_cause
@@ -221,6 +228,8 @@ if [ "$kind" = failed ]; then n=$(state incr stop_blocks); other=$(state get sto
 else n=$(state incr stop_timeouts); other=$(state get stop_blocks 2>/dev/null)
 fi
 n=${n:-0}
+{ tail -n 50 "$out" > "$FAILED.tmp" && mv -f "$FAILED.tmp" "$FAILED"; } 2>/dev/null || rm -f "$FAILED.tmp" 2>/dev/null
+task_record "$ROOT/.tasks/$task" checks "$kind" "$n"
 
 escalate=no already=no
 if [ "$status" = ESCALATED ]; then
