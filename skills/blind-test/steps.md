@@ -211,8 +211,12 @@ record` printed to stderr, if it printed one.
 
 ## 5. Stage 8 summary
 
-1. **Verification proof:** first `quorum-files record` (show the line it printed to stderr, if it printed one), then
-   start `quorum:prover` with:
+1. **Verification proof:** first run `quorum-validate --task <slug> approved` and show what it prints. It compares the
+   spec's requirements and checks with the ones approved. On exit 1 they changed without the user unlocking them: stop
+   before the prover, and ask the user to choose. To keep the change, they run
+   `! quorum-state --task <slug> push unlocked .tasks/<slug>/<the file>` themselves; to undo it, they copy the file back
+   from `.tasks/<slug>/approved/`. Never do either for them. Then `quorum-files record` (show the line it printed to
+   stderr, if it printed one), and start `quorum:prover` with:
 
    > Final proof. Task `<slug>`. Base commit `<quorum-state get base_sha>`. Run
    > `quorum-checks --task <slug> --reuse <--full or --changed>` and every row in `.tasks/<slug>/eval.md`, then give each

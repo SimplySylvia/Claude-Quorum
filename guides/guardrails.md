@@ -7,7 +7,9 @@
 ### What blocks you
 
 - **The checks can't be weakened mid-task.** While a task builds or is in review, a hook blocks edits to:
-  - the task's `rd.md` and `eval.md`, once its build has started;
+  - the task's `rd.md` and `eval.md`, once its build has started, and the copies of both kept when you approved them.
+    The final proof compares the two, so a change this guard missed still stops the task
+    ([`quorum-validate`](reference.md#quorum-validate));
   - `verify-completion.sh`, CI workflows, and the usual test, lint, type-check, and format configs.
 
   It also blocks `git commit --no-verify` and commits with `core.hooksPath` set. It holds for the builder and the

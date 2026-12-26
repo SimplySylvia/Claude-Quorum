@@ -1264,7 +1264,7 @@ escape sequence, such as `[31m` after its ESC is dropped, stays visible in the t
 
 ### quorum-validate
 
-    quorum-validate [--task SLUG] spec | plan | proof
+    quorum-validate [--task SLUG] spec | plan | proof | approved
 
 Checks the spec, the plan and the final proof against each other, with no model. The reviewers start only after
 it passes. It prints one `ERROR:` or `WARN:` line per problem, and exits 1 on any `ERROR`.
@@ -1280,6 +1280,10 @@ it passes. It prints one `ERROR:` or `WARN:` line per problem, and exits 1 on an
 | Each Decide line carries a recommended answer | `plan` with `## At a glance` |
 | The steps a risk or `## Changes` line names exist. The finding IDs a Changes round cites are in the previous round's survivors | `plan` with `## At a glance` |
 | A verdict for every requirement, each MET with its evidence; `Bug: VERIFIED` for a bug fix; every `Final proof only.` row reported PASS | `proof` |
+| No requirement and no `eval.md` row was added, removed or changed since you approved the plan (with no plan, since the build started). A file you unlocked gives a warning instead | `approved` |
+
+`quorum-state` keeps the approved `rd.md` and `eval.md` in `.tasks/<slug>/approved/`, and refuses `READY` and
+`AWAITING-HUMAN` while the `approved` check fails. A task that started before the copies were kept gets a warning.
 
 Each ticket criterion is settled and confirmed at the spec stage, so the plan check doesn't look at them.
 
