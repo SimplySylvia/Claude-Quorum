@@ -1,0 +1,120 @@
+#!/usr/bin/env bash
+# Say whether a change touches a path the user listed as risky, so a small visible change can count as LOW.
+#
+#   quorum-risky propose               a starting list for this repo: one line GLOB<TAB>COUNT<TAB>EXAMPLE per glob,
+#                                      COUNT the tracked files it matches and EXAMPLE the first of them (- for none)
+#   quorum-risky approve GLOB...       save the user's list as `risky_paths` in .claude/quorum.json, over any earlier one
+#   quorum-risky list                  print the approved globs, one per line
+#   quorum-risky check PATH...         do any of these paths match the approved list?
+#   quorum-risky check --since COMMIT  the same, for every file that differs from COMMIT in this working tree, a
+#                                      deleted file and a renamed file's old name included. .tasks/ and
+#                                      .claude/quorum.json, which Quorum itself writes, are left out
+#
+# check exits 0 when no path is risky (nothing printed) and 1 when one is: a line PATH<TAB>GLOB for each, with the first
+# glob it matches. list and check exit 3 when no list has been approved. Every other failure exits 2, so a caller that
+# treats only 0 as "not risky" is safe.
+#
+# A glob matches the whole path from the repo's root, `*` matches / too, and case doesn't count: `*auth*` matches
+# src/Auth/login.ts. The file is the main working tree's, as for bin/quorum-config. Only the user approves a list: the
+# skills run approve after they answered. Bash 3.2 compatible.
+set -uo pipefail
+
+die() { echo "quorum-risky: $*" >&2; exit 2; }
+case $0 in */*) HERE=$(cd "${0%/*}" && pwd) ;; *) HERE=$(pwd) ;; esac
+# shellcheck source=libexec/git-probe.sh
+. "$HERE/../libexec/git-probe.sh"
+git() { quorum_git_via "$HERE/quorum-git" "$@"; }
+command -v jq >/dev/null 2>&1 || die "needs jq"
+quorum_git_probe
+
+# Security and permissions, money, stored data, and what builds, deploys or checks the code. Broad on purpose: a file
+# matched by mistake only gets the review it gets today.
+PROPOSED="*auth* *login* *password* *permission* *role* *security* *secret* *crypt* *token* *session*
+*payment* *billing* *checkout* *invoice* *price* *pricing*
+*migration* *schema* *database* *.sql
+.github/* .claude/* *docker* *terraform* *deploy*"
+
+lower() { LC_ALL=C tr '[:upper:]' '[:lower:]'; }
+
+# matches LIST GLOBS: for each path on a line of LIST, print PATH<TAB>GLOB for the first glob it matches.
+matches() {
+  local paths=$1 globs=$2 lows p low g
+  lows=$(printf '%s\n' "$paths" | lower)
+  globs=$(printf '%s\n' "$globs" | lower)
+  set -f
+  while IFS= read -r p && IFS= read -r low <&3; do
+    [ -n "$p" ] || continue
+    low=${low//\\//}; low=${low#./}
+    for g in $globs; do
+      # shellcheck disable=SC2254  # the glob is meant to match as a glob
+      case "$low" in $g) printf '%s\t%s\n' "$p" "$g"; break ;; esac
+    done
+  done <<<"$paths" 3<<<"$lows"
+  set +f
+}
+
+# approved: set GLOBS to the approved list, one per line, or exit 3.
+approved() {
+  local main
+  main=$("$HERE/quorum-active-task" --main) || die "can't find the main working tree"
+  FILE="$main/.claude/quorum.json"
+  GLOBS=""
+  if [ -f "$FILE" ]; then
+    GLOBS=$(jq -r '.risky_paths // [] | if type == "array" then .[] else error("not a list") end' < "$FILE" 2>/dev/null | tr -d '\r') ||
+      die "can't read risky_paths in .claude/quorum.json: it must be a list of globs"
+  fi
+  if [ -z "$GLOBS" ]; then echo "quorum-risky: no list of risky paths has been approved for this repo" >&2; exit 3; fi
+}
+
+cmd=${1:-}; [ $# -eq 0 ] || shift
+case "$cmd" in
+  propose)
+    [ $# -eq 0 ] || die "propose takes no arguments"
+    root=$(git rev-parse --show-toplevel) || die "not in a git repository"
+    files=$(git -C "$root" -c core.quotePath=false ls-files) || die "git can't list the files"
+    set -f
+    for g in $PROPOSED; do
+      hits=$(matches "$files" "$g")
+      if [ -z "$hits" ]; then printf '%s\t0\t-\n' "$g"
+      else first=${hits%%$'\n'*}; printf '%s\t%s\t%s\n' "$g" "$(printf '%s\n' "$hits" | grep -c '')" "${first%$'\t'*}"; fi
+    done ;;
+
+  approve)
+    [ $# -gt 0 ] || die "approve needs at least one glob"
+    for g in "$@"; do
+      case "$g" in ''|*[[:space:]]*) die "a glob can't be empty or hold a space: '$g'" ;; esac
+    done
+    main=$("$HERE/quorum-active-task" --main) || die "can't find the main working tree"
+    FILE="$main/.claude/quorum.json"
+    mkdir -p "$main/.claude" || die "can't make .claude"
+    [ -f "$FILE" ] || printf '{}\n' > "$FILE" || die "can't write .claude/quorum.json"
+    if ! printf '%s\n' "$@" | jq -R . | jq -s . > "$FILE.$$.list" ||
+      ! jq --slurpfile l "$FILE.$$.list" '.risky_paths = $l[0]' < "$FILE" > "$FILE.$$"; then
+      rm -f "$FILE.$$" "$FILE.$$.list"; die "can't update .claude/quorum.json: is it valid JSON?"
+    fi
+    rm -f "$FILE.$$.list"
+    mv "$FILE.$$" "$FILE" || die "can't write .claude/quorum.json" ;;
+
+  list)
+    [ $# -eq 0 ] || die "list takes no arguments"
+    approved; printf '%s\n' "$GLOBS" ;;
+
+  check)
+    [ $# -gt 0 ] || die "check needs paths, or --since COMMIT"
+    approved
+    if [ "$1" = --since ]; then
+      [ $# -eq 2 ] && [ -n "$2" ] || die "check --since takes one commit"
+      root=$(git rev-parse --show-toplevel) || die "not in a git repository"
+      files=$(git -C "$root" -c core.quotePath=false diff --name-only --no-renames "$2" -- . ':(exclude).tasks' ':(exclude).claude/quorum.json') || die "git can't compare with $2"
+      others=$(git -C "$root" -c core.quotePath=false ls-files --others --exclude-standard -- . ':(exclude).tasks' ':(exclude).claude/quorum.json') || die "git can't list the new files"
+      files=$files$'\n'$others
+    else
+      files=$(printf '%s\n' "$@")
+    fi
+    hits=$(matches "$files" "$GLOBS")
+    [ -n "$hits" ] || exit 0
+    printf '%s\n' "$hits"
+    exit 1 ;;
+
+  *) die "usage: quorum-risky propose | approve GLOB... | list | check PATH... | check --since COMMIT" ;;
+esac

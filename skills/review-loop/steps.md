@@ -94,12 +94,21 @@ fix those before reviewing:
 
 ## 2. Each round
 
-Let N = `quorum-state get round` + 1. Stop the loop if N > max_rounds (see step 5).
+Let N = `quorum-state get round` + 1. When `quorum-state get last_fix` is `review` or `blind`, this round is **the
+check round** of step 5: it runs whatever max_rounds says, with the reviewers step 5 names. Otherwise, if
+N > max_rounds, go to step 5.
 
 1. `quorum-state set round N` and `quorum-state set status IN_REVIEW`, then `quorum-files record`. If the record
    prints a line to stderr, add it to the round's log block (sub-step 6).
-2. `RANGE=$(quorum-branch range)`. If `git diff --quiet $RANGE` (nothing new to review) and N > 1, the previous
-   round's findings were not fixed; treat that as a failed round.
+   **Still a small change?** When `quorum-state get small_visible` is `true`, run
+   `quorum-risky check --since <base_sha>`. On exit 0, go on. On any other exit it isn't a small change after all:
+   `quorum-state set risk MEDIUM`, `quorum-state set fast false`, `quorum-state clear small_visible`, then log a block
+   `## Not a small change` with what the check printed, and tell the user in one line which risky path it touched. This
+   round and every later stage then treat the task as MEDIUM, the blind test included. If rounds have already run, this
+   one reviews everything: use `RANGE=<base_sha>..HEAD` and the table's own When rules, as at round 1. With no
+   `plan.md`, use the fast path's prompt for every reviewer.
+2. Unless sub-step 1 set it, `RANGE=$(quorum-branch range)`. If `git diff --quiet $RANGE` (nothing new to review) and
+   N > 1, the previous round's findings were not fixed; treat that as a failed round.
 3. **Start the reviewers in one message, in parallel** (they must not see each other or you). Risk tier from
    `quorum-state get risk`, changed files from `git diff --name-only <RANGE>`:
 
@@ -111,14 +120,28 @@ Let N = `quorum-state get round` + 1. Stop the loop if N > max_rounds (see step 
    | `quorum:code-reviewer` | **Test Adequacy Hunter** | MEDIUM, HIGH: the range changes a test path (paths with `test`, `spec`, `__tests__`, `e2e`, `cypress`), or any path that is not a docs path; LOW: the range changes a test path; never on the fast path. A docs path is a root `.md` file, or anything under the root's `changelog.d/`, `guides/` or `docs/` | `tests.md` |
    | `quorum:a11y-auditor` | mode **diff** | the range changes UI (markup, components, styles: for example `.tsx`, `.jsx`, `.vue`, `.svelte`, `.html`, `.css`) | `a11y.md` |
 
-   **Rounds after the first.** On N > 1 the range holds only the last round's fix. Reviewing it needs the Logic &
-   Edge-Case Hunter, which always runs; the Test Adequacy Hunter, when its own When rule matches the new range; and
-   of the other three, only the ones that raised a finding the last round kept, since they're the ones who can say
-   whether the fix answers it. Run
-   `quorum-findings raised-by .tasks/<slug>/review/round-<N-1>/survivors.md .tasks/<slug>/review/round-<N-1>/architecture.md .tasks/<slug>/review/round-<N-1>/docs.md .tasks/<slug>/review/round-<N-1>/a11y.md`
-   and start each reviewer it names whose own When rule also matches the new range. It names none when the last
-   round's findings were all the two always-run hunters'. If `survivors.md` of round N-1 isn't there (an
-   interrupted run), fall back to the table's own When rules, as at round 1.
+   **Rounds after the first.** On N > 1 the range holds only the last round's fix. How many review it depends on the
+   task:
+
+   - **LOW and MEDIUM: one reviewer first.** Start only the Logic & Edge-Case Hunter, with the **Answers** line below.
+     When its file passes sub-step 4's check, run
+     `quorum-findings scope <RANGE> logic.md 2>/dev/null | quorum-findings count IMPORTANT` in `round-<N>/`. At 0, it
+     was the round's only reviewer: go on. At 1 or more, **the full panel comes back**: before any vote, start in one
+     message every other reviewer whose own When rule in the table matches the range, and say in the chat, in one
+     line, that the panel came back and why. Don't tell them what the first one found.
+   - **HIGH, or a last round that kept a finding with a `Security:` line:** the Logic & Edge-Case Hunter; the Test
+     Adequacy Hunter, when its own When rule matches the new range; and of the other three, only the ones that raised a
+     finding the last round kept, since they're the ones who can say whether the fix answers it. Run
+     `quorum-findings raised-by .tasks/<slug>/review/round-<N-1>/survivors.md .tasks/<slug>/review/round-<N-1>/architecture.md .tasks/<slug>/review/round-<N-1>/docs.md .tasks/<slug>/review/round-<N-1>/a11y.md`
+     and start each reviewer it names whose own When rule also matches the new range. It names none when the last
+     round's findings were all the two always-run hunters'.
+   - **`survivors.md` of round N-1 isn't there** (an interrupted run): the table's own When rules, as at round 1.
+
+   The **Answers** line goes at the end of the first bullet's prompt:
+
+   > You are this round's only reviewer unless you find something important. The range answers the findings in
+   > `.tasks/<slug>/review/round-<N-1>/survivors.md`: check that each `[IMPORTANT]` one is fixed, everywhere its
+   > Pattern Category appears. Report one that isn't as `[IMPORTANT]`, citing the nearest line the range changes.
 
    Each gets only this, and its `Report file:` line from sub-step 4, with the notes line just before it when the
    **Reports.** rule adds one (fill in the values; leave out the persona line for the docs auditor), never your own
@@ -176,8 +199,10 @@ Let N = `quorum-state get round` + 1. Stop the loop if N > max_rounds (see step 
    When it prints nothing, add no row and no heading. A non-zero exit adds one line,
    `Learned-rule rows unavailable: <its stderr line>`, to the block and the chat, and the round goes on.
 7. **Route:**
-   - `quorum-findings count IMPORTANT survivors.md` is 0 → `quorum-state set status CONVERGED`, go to step 6.
-   - N = max_rounds → go to step 5 (HALTED).
+   - `quorum-findings count IMPORTANT survivors.md` is 0 → in the check round, first `quorum-state set last_fix
+     <review-done or blind-done>`, for the value it holds. Then `quorum-state set status CONVERGED`, go to step 6.
+   - This was the check round → step 5's **Halt**.
+   - N >= max_rounds → go to step 5.
    - Otherwise `quorum-branch record`, start the builder (step 4) with `survivors.md`, show what
      `quorum-say --task <slug> fixed <N>` prints, as it is, then sub-step 8, then start round N+1.
 8. **Offer a /clear between rounds.** This runs once step 4 is done with this round's builder: its commits are
@@ -267,9 +292,36 @@ After the `quorum-report-check review ... disputes.md` check passes, run
 them in the chat in the same row format and with the same nothing and non-zero rules as sub-step 6 of step 2, the
 source of the format.
 
-## 5. HALTED
+## 5. At the round cap
 
-When IMPORTANT findings survive round max_rounds, line patching has failed. Set `quorum-state set status HALTED`,
+You come here when IMPORTANT findings survive round max_rounds, or when pending findings were just fixed and no round
+is left to review that fix. A task gets one more fix, checked once, before it halts.
+
+**When the task gets it.** All of these hold; otherwise go to **Halt**:
+
+- `<stop_at_limit>` is not `true` (a value that reads as a placeholder is `false`), and the risk is not HIGH;
+- `quorum-state get last_fix` prints nothing: a task gets this fix once;
+- coming from a round, no IMPORTANT finding in its `survivors.md` has a `Security:` line, and
+  `quorum-findings raised-by <survivors.md> <the round's a11y.md>`, when that file is there, prints nothing.
+
+**The last fix.**
+
+1. Coming from a round, `quorum-branch record`. Then `quorum-state set last_fix review`.
+2. `quorum-state log` a block that starts with the heading `## Default taken` and this line, as it is written here:
+   `- default: last-fix · from: review · fixing: <n> · saved: 0`, with `<n>` the number of IMPORTANT findings, or of
+   pending findings. Under it, name each finding. Say in the chat, in one line, that you carried on instead of stopping.
+3. Coming from a round, start the builder (step 4) with its `survivors.md`. Pending findings are already fixed.
+4. Go to step 2 for the check round.
+
+**The check round.** It reviews only that fix, in place of the reviewer table and its later-round rule: the Logic &
+Edge-Case Hunter, with the **Answers** line when `last_fix` is `review`; and the docs auditor too when it is `blind`. The
+full panel doesn't come back: an important finding here goes to **Halt**.
+
+If the range is empty because the run was cut off before the builder committed, start the builder first: with round
+N-1's `survivors.md` for `review`, or the newest `review/pending-<n>.md` for `blind`. An empty range after that goes
+to **Halt**.
+
+**Halt.** Line patching has failed. Set `quorum-state set status HALTED`,
 then `quorum-active-task --clear`, and `quorum-state log` a post-mortem, a block starting with the heading
 `## Post-mortem` (later tasks' plans read it, through `quorum-lessons history`):
 
@@ -290,7 +342,8 @@ Tell the user to pick one and run `/quorum:spec-and-eval --redesign <slug>`. The
 
 ## 6. CONVERGED
 
-- **MEDIUM or HIGH:** say the review loop converged after N rounds, list the non-blocking findings and any
+- **MEDIUM or HIGH:** say the review loop converged after N rounds, and, when `quorum-state get last_fix` prints
+  anything, that it took the last fix and what that fixed. List the non-blocking findings and any
   "Needs a human" items, suggest lessons (step 7), and say that the next step is `/quorum:blind-test`.
 - **LOW:** print the **Stage 8 summary** below, then `quorum-state set status READY` and
   `quorum-active-task --clear`.
@@ -321,7 +374,8 @@ Tell the user to pick one and run `/quorum:spec-and-eval --redesign <slug>`. The
    <the evidence>`, then `quorum-state set status IN_REVIEW`. The loop fixes it first and reviews the fix, under its
    round cap. If
    anything else fails, say so and don't mark the task READY.
-2. **Risk tier**, the rounds it took, and whether it took the fast path (no plan round, one reviewer).
+2. **Risk tier**, the rounds it took, and whether it took the fast path (no plan round, one reviewer). When `state.md`
+   has a `## Default taken` block, what Quorum carried on past instead of stopping, so the human review looks there first.
 3. **Rollback plan:** the one step from `rd.md`.
 4. **Changes:** `git diff --stat <base_sha>..HEAD` and `git log --oneline <base_sha>..HEAD`.
 5. **Verdict:** LOW: "Ready to merge." MEDIUM/HIGH (from `/quorum:blind-test`): "Waiting for your review", with

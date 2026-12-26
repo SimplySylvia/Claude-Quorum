@@ -503,6 +503,21 @@ STATE
   [[ "$output" == *"(round, stop_blocks, stop_timeouts, plan_rounds, blind_runs)"* ]]
 }
 
+@test "last_fix takes the two limits and their done forms, and nothing else" {
+  "$BIN/quorum-state" --task demo init MEDIUM
+  [ -z "$("$BIN/quorum-state" --task demo get last_fix)" ]
+  for good in review review-done blind blind-done; do
+    "$BIN/quorum-state" --task demo set last_fix "$good"
+    [ "$("$BIN/quorum-state" --task demo get last_fix)" = "$good" ]
+  done
+  for bad in done REVIEW "" true; do
+    run "$BIN/quorum-state" --task demo set last_fix "$bad"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"last_fix must be review, blind, review-done or blind-done"* ]]
+  done
+  [ "$("$BIN/quorum-state" --task demo get last_fix)" = blind-done ]
+}
+
 @test "early_blind and early_blind_sha record the early blind test" {
   "$BIN/quorum-state" --task demo init MEDIUM
   "$BIN/quorum-state" --task demo set early_blind_sha abc1234
@@ -1354,4 +1369,13 @@ round${tab}0" ]
   run --separate-stderr env LC_ALL="$loc" "$BIN/quorum-state" index
   [ "$status" -eq 0 ]
   [ "$(printf '%s\n' "$output" | cut -f1 | tr '\n' ' ')" = "B-up a-low a-z ab " ]
+}
+
+@test "small_visible takes true or false, and clear empties it" {
+  "$BIN/quorum-state" --task demo init LOW BUILDING
+  "$BIN/quorum-state" --task demo set small_visible true
+  [ "$("$BIN/quorum-state" --task demo get small_visible)" = true ]
+  run "$BIN/quorum-state" --task demo set small_visible yes; [ "$status" -ne 0 ]
+  "$BIN/quorum-state" --task demo clear small_visible
+  [ -z "$("$BIN/quorum-state" --task demo get small_visible)" ]
 }

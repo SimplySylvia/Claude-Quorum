@@ -121,7 +121,7 @@ twice.
 
 ### /quorum:review-loop
 
-Stages 4–5: the reviewers, the voter, and the builder, up to `max_rounds` rounds (default 3).
+Stages 4–5: the reviewers, the voter, and the builder, up to `max_rounds` rounds (default 3), then at most [one last fix](how-it-works.md#at-a-limit).
 
     /quorum:review-loop [--models]
 
@@ -434,7 +434,8 @@ as an `[IMPORTANT]` finding.
 The range is the diff range of one review round (the whole branch in round 1, then only the lines added since) or, in a
 standalone `/quorum:review`, the branch, the pull request or the range it was given. The rule is applied to each round's
 range, so a later round whose range changes only docs paths, none of them a test path, does not start the Test Adequacy
-Hunter, and on MEDIUM and HIGH one whose range changes code does. A `.md` file in a subfolder outside `changelog.d/`,
+Hunter, and on HIGH one whose range changes code does. On LOW and MEDIUM it joins a later round only when
+[the full panel comes back](how-it-works.md#later-rounds). A `.md` file in a subfolder outside `changelog.d/`,
 `guides/` and `docs/`, such as `skills/review/SKILL.md`, is not a docs path. A test path is one that contains one of its
 five words anywhere, inside a longer word too: `app/contest.py` is a test path, and so is `guides/testing.md`.
 
@@ -831,7 +832,8 @@ Set through Claude Code's plugin options. Defaults are in `.claude-plugin/plugin
 
 | Option | Default | What it does |
 |---|---|---|
-| `max_rounds` | `3` | Hard cap on review-loop rounds |
+| `max_rounds` | `3` | Most review-loop rounds. After the last one, a LOW or MEDIUM task can get [one last fix](how-it-works.md#at-a-limit) |
+| `stop_at_limit` | `false` | Halt a task as soon as the last review round, or the second blind test, still finds a problem, instead of [carrying on once](how-it-works.md#at-a-limit) |
 | `nit_cap` | `2` | Most `[NIT]` findings per review pass |
 | `stop_hook_enabled` | `true` | Turn the Stop-hook check off for a while |
 | `verify_timeout_s` | `300` | Timeout for `verify-completion.sh`, in seconds. A value above 1700 reads as 1700. A run that times out is retried once with up to twice the time |
@@ -1112,6 +1114,7 @@ These are in `bin/`, on the Bash PATH while the plugin is enabled. From a termin
 | `quorum-research-check` | Checks research claims |
 | `quorum-review-brief` | The part of `rd.md` and `eval.md` a diff range's reviewer needs |
 | `quorum-reviews` | Tidies up unfinished `/quorum:review` runs |
+| `quorum-risky` | The repo's risky paths: proposes a list, saves the one you approve, and says whether a change touches one ([Small visible changes](how-it-works.md#small-visible-changes)) |
 | `quorum-say` | Prints [what a build says](#what-a-build-says), [what a task says](#what-a-task-says) and [the stop card](running-a-task.md#where-it-stops) in the chat |
 | [`quorum-run`](#quorum-run-marker) | Marks a `/quorum:run` session, for the run guard, and saves the run's settings |
 | `quorum-secrets` | Finds secrets before they're read or committed |
@@ -1391,7 +1394,7 @@ Each ticket criterion is settled and confirmed at the spec stage, so the plan ch
 | `agents/` | The 15 [agents](#agents) |
 | `hooks/` | `hooks.json`; `session-laws.sh`, `pre-compact.sh` (the PreCompact hook), `pretool-guards.sh` (the one PreToolUse hook, which runs `block-source-read.sh`, `protect-checks.sh`, `map-guard.sh`, `run-guard.sh` and `secret-guard.sh`), `stop-verify.sh`, `save-report.sh`, `report-scope.sh`, `record-pr.sh`, `record-decision.sh`, `save-usage.sh`, `usage-scan.sh`, `session-end.sh`, `prompt-adopt.sh`, `task-context.sh`, `shell-words.sh`, `guard-prelude.sh`, `hook-input.sh`, `verify-key.sh`; and `dashboard/`, the dashboard's hooks module. What the guards do: [Guardrails](guardrails.md) |
 | `types/` | The type contract for the values the dashboard keeps in the session |
-| `bin/` | 29 [helpers](#helpers), on the Bash PATH while the plugin is enabled |
+| `bin/` | 33 [helpers](#helpers), on the Bash PATH while the plugin is enabled |
 | `libexec/` | Git support for `quorum-git` and the helpers, `step-files.sh`, how a plan step's line lists its files, `adopt.sh`, the adoption after a clear that `prompt-adopt.sh` and the helpers share (`session-laws.sh` also uses its status-to-command choice), `pickup-card.sh`, where a task is in plain words and the card that says where it was left off, and `compact-note.sh`, the direct reads of the task, run and map that `pre-compact.sh` and `session-laws.sh` share |
 | `guides/` | The guides the README links to |
 | `tests/` | bats tests for every hook and helper, `claude plugin test` tests for the dashboard, fixture repos per stack, and `e2e/sales-app`, a small runnable app for live end-to-end runs |

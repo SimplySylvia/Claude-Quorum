@@ -67,7 +67,9 @@
 # `reviewer_model`, `standard_model`, `worker_model` and `helper_model` are the models chosen for the task's agents
 # (skills/pipeline-laws/models.md):
 # `inherit` or a value the Agent tool's `model` parameter accepts. `fast: true` marks a LOW task on the fast path
-# (/quorum:run --fast): no plan round, and one reviewer. `bug: true` marks a bug fix (--bug): its spec starts from a
+# (/quorum:run --fast): no plan round, and one reviewer. `small_visible: true` says why a task a user can see is LOW:
+# it's small, and it touched no path on the user's risky list (bin/quorum-risky) when the spec was written. The review
+# loop checks the real files each round, and clears it when one is risky. `bug: true` marks a bug fix (--bug): its spec starts from a
 # reproduction, it builds on fix/<slug>, and its final proof must say "Bug: VERIFIED". `worktree` is the git worktree the task's code is in, when
 # quorum-branch start --worktree made one, as an absolute path (`/…`, or `C:/…` as git spells it on Windows); its
 # HEAD is the one the proof must match. `unlocked` lists the protected
@@ -78,7 +80,10 @@
 # spec (`changed`) or only backed the request (`confirmed`), to tell whether research pays for itself.
 # `early_blind_sha` and `early_blind` record the early blind test, the one run after the build and before review
 # round 1 (skills/blind-test/steps.md): the commit it ran at, and `clean` (the blind user reported, and nothing went
-# to pending_findings) or `blocked`. `map` and
+# to pending_findings) or `blocked`. `last_fix` is the one fix a task gets at a limit instead of a halt
+# (skills/review-loop/steps.md, "At the round cap"): `review` or `blind`, the limit it met, from the moment the fix
+# is chosen, then `review-done` or `blind-done` once its check found nothing important. Set at all, it says the task
+# has had its last fix. `map` and
 # `map_task` name the map and the task in its tasks.md the task started from (/quorum:spec-and-eval --from-map), so
 # bin/quorum-map can tell which of the map's tasks have started.
 # `merge_check: failed` is set as soon as /quorum:run's local merge is made (quorum-branch merge), and cleared only
@@ -124,9 +129,9 @@ git() { quorum_git_via "$HERE/quorum-git" "$@"; }
 . "$HERE/../libexec/git-probe.sh"
 # shellcheck source=libexec/task-record.sh
 . "$HERE/../libexec/task-record.sh"
-ORDER="slug kind range session risk fast bug map map_task status worktree round base_sha round_shas stop_blocks"
+ORDER="slug kind range session risk small_visible fast bug map map_task status worktree round base_sha round_shas stop_blocks"
 ORDER="$ORDER stop_timeouts signoff plan_rounds plan_approved pending_findings unlocked built_steps simplified"
-ORDER="$ORDER blind_runs early_blind_sha early_blind escalated_from escalated_cause reviewer_model standard_model"
+ORDER="$ORDER blind_runs early_blind_sha early_blind last_fix escalated_from escalated_cause reviewer_model standard_model"
 ORDER="$ORDER worker_model helper_model research_decision pr merge_check end_choice"
 LISTS=" round_shas pending_findings unlocked built_steps "
 COUNTERS=" round stop_blocks stop_timeouts plan_rounds blind_runs map_task "
@@ -443,11 +448,12 @@ validate_scalar() { # key value
     end_choice) [ "$2" = pr ] || die "end_choice must be pr" ;;
     risk) is_in "$2" "$RISKS" || die "unknown risk tier: $2 (LOW, MEDIUM, HIGH)" ;;
     kind) case "$2" in task|review) ;; *) die "kind must be task or review" ;; esac ;;
-    fast|bug) case "$2" in true|false) ;; *) die "$1 must be true or false" ;; esac ;;
+    fast|bug|small_visible) case "$2" in true|false) ;; *) die "$1 must be true or false" ;; esac ;;
     map) printf '%s' "$2" | grep -Eq '^[a-z0-9][a-z0-9.-]*$' || die "map must be a map slug" ;;
     research_decision) case "$2" in changed|confirmed) ;; *) die "research_decision must be changed or confirmed" ;; esac ;;
     escalated_cause) case "$2" in failed|timeout|killed) ;; *) die "escalated_cause must be failed, timeout or killed" ;; esac ;;
     early_blind) case "$2" in clean|blocked) ;; *) die "early_blind must be clean or blocked" ;; esac ;;
+    last_fix) case "$2" in review|blind|review-done|blind-done) ;; *) die "last_fix must be review, blind, review-done or blind-done" ;; esac ;;
     simplified) [ -z "$2" ] || printf '%s' "$2" | grep -Eq '^[0-9a-f]{7,64}$' || die "simplified must be a commit SHA" ;;
     worktree) case "$2" in /*|[A-Za-z]:/*) ;; *) die "worktree must be an absolute path" ;; esac ;;
     range) printf '%s' "$2" | grep -Eq '^[^[:space:]]+$' || die "range must be one git range, with no spaces" ;;
