@@ -150,6 +150,7 @@ The full list, and what the guards don't catch, is in [Guardrails and known limi
 |---|---|
 | [How Quorum works](guides/how-it-works.md) | The stages, why each exists, risk tiers, and two worked examples |
 | [Running a task](guides/running-a-task.md) | `/quorum:run`, its flags, plan approval, and working two tasks at once |
+| [Leaving Quorum to work on its own](guides/running-unattended.md) | Auto mode, the sandbox, deny rules and cloud sessions: what each changes |
 | [Research and maps](guides/research-and-maps.md) | `/quorum:research`, and `/quorum:map` for efforts too big for one task |
 | [Reviewing any diff](guides/reviewing-a-diff.md) | `/quorum:review` on a branch, a range, or a pull request |
 | [Learning from mistakes](guides/learning-from-mistakes.md) | `/quorum:codify-lesson` and `/quorum:retro` |
