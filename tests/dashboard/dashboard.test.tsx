@@ -15558,7 +15558,7 @@ const TABS = [
 const opensOf = (ids: string[], isFocused: boolean) => TABS.filter(t => ids.includes(t.id)).map((t, i) => ({ ...t, focus: isFocused && i === 0 ? true as const : undefined }))
 const QAF = ['quorum-dashboard', 'quorum-agents', 'quorum-files']
 // The set while the code is reviewed.
-const IN_REVIEW_IDS = SET_IDS
+const IN_REVIEW_IDS = ['quorum-dashboard', 'quorum-plan', 'quorum-review', 'quorum-agents', 'quorum-files']
 
 test('the dashboard opens its tabs in the order Quorum, Plan, Agents, Files', { plugins: [closer] }, async ($, on) => {
   const marks = stateWrites(on, 'handclosed')
@@ -15764,7 +15764,7 @@ test('the command and the rail\'s Open Quorum reopen missing tabs, and Hide pane
   await settle()
   expect(closed).toMatchObject({ text: expect.stringContaining('closed') })
   expect(seen.up).toEqual([])
-  expect(seen.closes.slice(closes).map(c => c.id).sort()).toEqual([...SET_IDS].sort())
+  expect(seen.closes.slice(closes).map(c => c.id).sort()).toEqual([...IN_REVIEW_IDS].sort())
 
   // (b) Every due pane listed but held undrawn: the command opens them, Quorum's open with focus, closes nothing and
   // doesn't say closed; in the same state the button opens Agents and Files too.
