@@ -2,17 +2,21 @@
 
 import type { QuorumAgent } from '../../../types'
 import { agentState, modelWord, QUIET_MS, secs } from '../model/agents'
+import { agentPages } from '../model/agents-page'
 import { wrapWhole } from '../model/map'
 import { AGENTS_PANE, tabKeysHint } from '../model/tabs'
 import { plural, tokenCount } from '../model/task'
 import { cutAround, cutEnd, glue, wrap } from '../model/tree'
-import { getAgents, getClock, getSections, updateSections } from '../state/atoms'
+import { getAgents, getAgentsPage, getClock, getReviewFacts, getSections, getTask, getTaskPage, updateAgentsPage, updateSections } from '../state/atoms'
 import type { On } from '../state/constants'
 import { chunkAt } from '../state/memory'
 import { agentHeads, seconds } from '../model/words'
+import { drawBlocks } from './blocks'
+import { drawPageNames } from './page-names'
 
 export function registerAgentsPane(on: On) {
-  // The Agents tab: one row per recorded agent, newest last. A row's head is a plain Button that folds its log, drawn
+  // The Agents tab: its pages (model/agents-page.ts), and the page that lists the agents: one row per recorded agent,
+  // newest last. A row's head is a plain Button that folds its log, drawn
   // `▸` folded or `▾` unfolded as every fold row is, led by its mark (agentState); under it how it ended when it didn't
   // answer, its model, time, tokens and call count, its current call
   // with the 2 calls before it dim, the time that call has run or, after QUIET_MS with no step and no chunk, how long
@@ -20,7 +24,8 @@ export function registerAgentsPane(on: On) {
   // follow. Lines wrap to the body by cells, so nothing in them is cut; only a dim trail call is cut, in the middle,
   // since the unfolded log shows it whole.
   on('ui.render', { component: 'Pane', requestId: AGENTS_PANE }, async ($, e) => {
-    const { Box, Button, Text } = $.ui.resolve(e)
+    const kit = $.ui.resolve(e)
+    const { Box, Button, Text } = kit
     const crew = await getAgents($)
     const folds = await getSections($)
     await getClock($) // redraw on each tick
@@ -33,7 +38,8 @@ export function registerAgentsPane(on: On) {
       ))
     // The keys line (tabKeysHint), first.
     const keysLine = <Box key="tab-keys" flexDirection="column">{wrapWhole(tabKeysHint(AGENTS_PANE), W, W).map((l, i) => <Box key={`tab-keys-${i}`}><Text dimColor>{l}</Text></Box>)}</Box>
-    if (crew.length === 0) {
+    const t = await getTask($)
+    if (crew.length === 0 && !t) {
       return (
         <Box flexDirection="column" gap={1}>
           {keysLine}
@@ -43,6 +49,15 @@ export function registerAgentsPane(on: On) {
           </Box>
         </Box>
       )
+    }
+    const quiet = Object.fromEntries(crew.filter(a => a.endedAt === null).map(a => [a.id, now - Math.max(a.stepAt, chunkAt.get(a.id) ?? 0)] as const).filter(([, ms]) => ms >= QUIET_MS))
+    const pages = agentPages(t, await getTaskPage($), await getReviewFacts($), crew, now, quiet)
+    const stored = await getAgentsPage($)
+    const shown = pages.find(x => x.id === stored) ?? pages[0]
+    const names = drawPageNames(kit, 'agents', pages, shown?.id ?? '', id => void updateAgentsPage($, () => id))
+    if (shown && shown.id !== 'log') {
+      const at = { slug: t?.slug ?? '', listed: (await $.ui.panes().catch(() => [])).map(x => x.id) }
+      return <Box flexDirection="column" gap={1}>{keysLine}{names}{drawBlocks($, kit, `agents-${shown.id}`, shown.blocks, W, at)}</Box>
     }
     // The latest answer under an unfolded log, wrapped and cut after 4 lines.
     const answerLines = (answer: string) => {
@@ -88,6 +103,7 @@ export function registerAgentsPane(on: On) {
     return (
       <Box flexDirection="column" gap={1}>
         {keysLine}
+        {names}
         {crew.map(a => <Box key={`agent-row:${a.id}`} flexDirection="column">{row(a)}</Box>)}
       </Box>
     )

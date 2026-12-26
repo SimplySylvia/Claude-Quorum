@@ -16161,3 +16161,32 @@ test('the Files panel opens in reading order, and a file marked as read says whe
   expect(String((await util())?.props.label)).toContain('Changed since you read it')
   await pane.unmount()
 })
+
+// Fails if the panel opens on the list again, or if a page draws past its width.
+test('the Agents panel opens on what everyone waits for, and every page fits', async ($, on) => {
+  const seen = world(on, repo('IN_REVIEW'), '/repo', {}, [], { agents: 'now' })
+  on('agent.spawn', (_, e) => ({ model: 'claude-opus-5-5', agentId: e.description }))
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await settle()
+  seen.live.push('b1')
+  await $.agent.spawn({ tool_use_id: 'b1', ...BUILDER })
+  await settle()
+  for (const columns of [38, 90]) {
+    const pane = await $.ui.mount(agentsAt(columns))
+    expect(await boxText(pane, 'agents-now:round')).toContain('of 2 reviewers are back')
+    expect(await boxText(pane, 'agents-now:working')).toContain('The builder')
+    for (const id of ['all', 'time', 'now']) {
+      await pane.press({ key: `agentspage-${id}` })
+      await settle()
+      const rows = (await pane.findAll({ type: 'Box' })).filter(b => /^agents-.*:\d+:\d+$/.test(b.key ?? ''))
+      expect(rows.length).toBeGreaterThan(0)
+      expect(rows.filter(b => cellWidth(b.text) > columns).map(b => b.text)).toEqual([])
+    }
+    await pane.press({ key: 'agentspage-log' })
+    await settle()
+    expect(await pane.find({ type: 'Box', key: 'agent-row:b1' })).toBeDefined()
+    await pane.press({ key: 'agentspage-now' })
+    await settle()
+    await pane.unmount()
+  }
+})
