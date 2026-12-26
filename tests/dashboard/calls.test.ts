@@ -54,7 +54,12 @@ test('a guard\'s refusal says what was held back, in plain words', () => {
   expect(heldBack('BLOCKED BY QUORUM: this command writes my tests/a.py, a protected check file.')?.path).toBe('my tests/a.py')
   expect(heldBack('BLOCKED BY QUORUM: Write .tasks/demo/rd.md is a protected check file.')?.title).toBe('Held back: an edit to the agreed requirements')
   expect(heldBack('BLOCKED BY QUORUM: Edit src/app.py changes the code before the build.')?.title).toBe('Held back: a code change before the plan')
-  expect(heldBack('BLOCKED BY QUORUM: .env is a credential file.')?.title).toBe('Held back: .env is a credential file')
+  expect(heldBack('BLOCKED BY QUORUM: .env is a credential file.')).toEqual({ title: 'Held back: reading a file with keys or passwords', sub: 'Claude was told why. It asks you for what it needs from it.', path: '.env', why: 'stays unread.' })
+  expect(heldBack('BLOCKED BY QUORUM: this command reads a b/.env, a credential file.')?.path).toBe('a b/.env')
+  // Red is only for what nearly left the machine. The place is shown, never the secret.
+  const leak = heldBack('PreToolUse:Bash hook error: BLOCKED BY QUORUM: the commit would add what looks like a secret:\nconfig.py:12: a password\nb.py:3: an AWS key\nRemove it (use an environment variable).')
+  expect(leak).toEqual({ title: 'Held back: this commit has a secret in it', sub: 'Nothing was committed. Claude was told to take it out.', path: 'config.py:12', why: 'a password, hidden here, and 1 more', isSecret: true })
+  expect(heldBack('BLOCKED BY QUORUM: this WebSearch would send what looks like a secret (a password) off the machine. Search with generic terms only.')?.isSecret).toBe(true)
   expect(heldBack('Error: old_string not found')).toBe(null)
   expect(heldBack({ stdout: '' })).toBe(null)
 })

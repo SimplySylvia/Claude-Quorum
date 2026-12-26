@@ -6,10 +6,11 @@ import type { Snapshot } from '../../../types'
 import { ICONS } from './clear-offer'
 import { stageWord } from './rail'
 
-export type Ready = { title: string; sub: string; command: string }
+// `label`: the button's words when they aren't `Continue`. `also`: a second thing to do instead (model/next-card.ts).
+export type Ready = { title: string; sub: string; command: string; label?: string; also?: { label: string; command: string; note: string } }
 
 export const READY_TEXT = { idle: 'nothing is running yet', button: 'Continue' }
-export const readyLabel = (command: string) => `${READY_TEXT.button}: puts ${command} in the prompt`
+export const readyLabel = (command: string, words: string = READY_TEXT.button) => `${words}: puts ${command} in the prompt`
 
 // What a stage reads from the task as the clear left it.
 type Where = Pick<Snapshot, 'status' | 'risk' | 'isFast' | 'round' | 'rounds' | 'planSteps' | 'builtList'> & { steps: readonly { n: number }[] }

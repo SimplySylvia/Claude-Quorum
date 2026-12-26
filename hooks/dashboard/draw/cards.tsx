@@ -141,8 +141,8 @@ export function bandCard($: EngineInterface, e: RenderOf<'AbovePrompt'>) {
   }
 }
 
-// The card that offers to go on, right after a clear, or null: none while a survey owns the band. Its one Button is
-// keyed `ready-card:continue` and only fills the prompt.
+// The card that offers to go on, right after a clear or after a map, a research, a review or a setup, or null: none while
+// a survey owns the band. Its Buttons, `ready-card:continue` and `ready-card:also`, only fill the prompt.
 export function bandReady($: EngineInterface, e: RenderOf<'AbovePrompt'>) {
   try {
     const card = memory.ready
@@ -159,9 +159,14 @@ function readyTerminal($: EngineInterface, e: RenderOf<'AbovePrompt'>, card: Rea
     <Box key="ready-card" flexDirection="column">
       <Text wrap="truncate-end"><Text color="claude">◈</Text><Text bold> {card.title}</Text></Text>
       <Text dimColor wrap="truncate-end">  {card.sub}</Text>
-      <Button key="ready-card:continue" plain label={readyLabel(card.command)} onPress={() => void fillPrompt($, card.command)}>
-        <Text><Text bold color="claude">▶ {READY_TEXT.button}</Text><Text dimColor>  fills </Text><Text>{card.command}</Text></Text>
+      <Button key="ready-card:continue" plain label={readyLabel(card.command, card.label)} onPress={() => void fillPrompt($, card.command)}>
+        <Text><Text bold color="claude">▶ {card.label ?? READY_TEXT.button}</Text><Text dimColor>  fills </Text><Text>{card.command}</Text></Text>
       </Button>
+      {!card.also ? null : (
+        <Button key="ready-card:also" plain label={readyLabel(card.also.command, card.also.label)} onPress={() => void fillPrompt($, card.also?.command ?? '')}>
+          <Text><Text bold>▷ {card.also.label}</Text><Text dimColor>  fills </Text><Text>{card.also.command}</Text><Text dimColor>{card.also.note ? `  ${card.also.note}` : ''}</Text></Text>
+        </Button>
+      )}
     </Box>
   )
 }
@@ -180,9 +185,11 @@ function readyApp($: EngineInterface, e: RenderOf<'AbovePrompt'>, card: Ready) {
         </Box>
       </Box>
       <Box flexDirection="row" gap="sm" alignItems="center">
-        <Button key="ready-card:continue" variant="primary" label={readyLabel(card.command)} onPress={() => void fillPrompt($, card.command)}>{READY_TEXT.button}</Button>
-        <Text size="footnote" dimColor>fills</Text>
-        <Text size="footnote" mono>{card.command}</Text>
+        <Button key="ready-card:continue" variant="primary" label={readyLabel(card.command, card.label)} onPress={() => void fillPrompt($, card.command)}>{card.label ?? READY_TEXT.button}</Button>
+        {!card.also ? null : <Button key="ready-card:also" variant="secondary" label={readyLabel(card.also.command, card.also.label)} onPress={() => void fillPrompt($, card.also?.command ?? '')}>{card.also.label}</Button>}
+        {card.also ? null : <Text size="footnote" dimColor>fills</Text>}
+        {card.also ? null : <Text size="footnote" mono>{card.command}</Text>}
+        {!card.also?.note ? null : <Text size="footnote" dimColor>{card.also.note}</Text>}
       </Box>
     </Box>
   )

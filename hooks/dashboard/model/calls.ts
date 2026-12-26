@@ -22,7 +22,7 @@ const ALSO_READS: Record<string, readonly string[]> = {
   'quorum-active-task': ['--all', '--code', '--list', '--main', '--root'],
   'quorum-config': ['get'],
   'quorum-run': ['saved', 'sessions'],
-  'quorum-say': ['built'],
+  'quorum-say': ['built', 'decided', 'mapped', 'found', 'researched', 'reviewed', 'setup'],
   'quorum-state': ['busy', 'fields', 'get', 'index', 'last', 'path', 'proof-check'],
 }
 const QUIET = /^(2?>\/dev\/null|2>&1)$/
@@ -131,7 +131,8 @@ export class CallRuns {
 
 // ---- A call a guard held back
 
-export type HeldBack = { title: string; sub: string; path: string; why: string }
+// `isSecret`: something private nearly left the machine, the one case drawn in red.
+export type HeldBack = { title: string; sub: string; path: string; why: string; isSecret?: true }
 
 const ASK_SUB = 'Claude was told why. It asks you if the task needs the change.'
 const HELD_SUB = 'Claude was told why. You don’t need to do anything.'
@@ -140,6 +141,15 @@ const HELD_SUB = 'Claude was told why. You don’t need to do anything.'
 export function heldBack(text: unknown): HeldBack | null {
   const line = typeof text === 'string' ? /BLOCKED BY QUORUM: ([^\n]+)/.exec(text)?.[1]?.trim() : undefined
   if (!line) return null
+  if (line.startsWith('the commit would add what looks like a secret')) {
+    // `FILE:LINE: KIND`, one a line: the guard prints where it is and what kind, never the secret.
+    const found = [...String(text).matchAll(/^(\S.*?:\d+): (.+)$/gm)]
+    const more = found.length > 1 ? `, and ${found.length - 1} more` : ''
+    return { title: 'Held back: this commit has a secret in it', sub: 'Nothing was committed. Claude was told to take it out.', path: found[0]?.[1] ?? '', why: found[0] ? `${found[0][2]}, hidden here${more}` : '', isSecret: true }
+  }
+  if (/^this \w+ would send what looks like a secret/.test(line)) return { title: 'Held back: a web search with a secret in it', sub: 'Nothing was sent. Claude was told to search without it.', path: '', why: '', isSecret: true }
+  const secretFile = /^(?:this command reads )?(.+?)(?:,| is) a credential file\.?$/.exec(line)?.[1]
+  if (secretFile) return { title: 'Held back: reading a file with keys or passwords', sub: 'Claude was told why. It asks you for what it needs from it.', path: secretFile, why: 'stays unread.' }
   const path = /^(?:this command writes|\w+) (.+?)(?:,| is) a protected check file/.exec(line)?.[1] ?? ''
   if (/(^|\/)(rd|eval)\.md$/.test(path)) return { title: 'Held back: an edit to the agreed requirements', sub: ASK_SUB, path, why: 'is locked once the build starts.' }
   if (path) return { title: 'Held back: an edit to a file the checks use', sub: ASK_SUB, path, why: 'isn’t unlocked in the plan.' }

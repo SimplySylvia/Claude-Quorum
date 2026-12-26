@@ -2,7 +2,7 @@
 
 import { endCall, isRecorded, keepTicking, noteChunk, readOutcomes, recordStep } from '../act/agents'
 import { announceWaiting, noteTurnEnd } from '../act/announce'
-import { retireOffer, showOffer, showResume } from '../act/clear-offer'
+import { retireOffer, showNext, showOffer, showResume } from '../act/clear-offer'
 import { refreshDiffs } from '../act/diffs'
 import { checkCleared } from '../act/divider'
 import { clearEdit } from '../act/edits'
@@ -65,6 +65,8 @@ export function registerTurns(on: On, maxRounds: number) {
       if (e.reason === 'answer') void showOffer($, done.text)
       // A stopped run's stop card, from the same text.
       if (e.reason === 'answer') showResume($, done.text)
+      // What to do next after a map's, a research's, a review's or a setup's last word, from the same text.
+      if (e.reason === 'answer') showNext($, done.text)
       // The skill record this turn owns, as it stood at its end: only that one is settled.
       const owned = await liveRecord($).then(r => r?.n ?? null, () => null)
       await refresh($, maxRounds, false, e.reason === 'error' || e.reason === 'refusal' ? { died: e.reason } : {})

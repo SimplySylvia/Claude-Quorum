@@ -8,9 +8,11 @@ import { redraw } from '../act/redraw'
 import type { On } from '../state/constants'
 import { callRuns } from '../state/memory'
 
-const SHIELD_SVG =
-  '<svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 26 26"><rect width="26" height="26" rx="8" fill="#e0a030" fill-opacity="0.18"/>' +
-  '<path d="M13 6.5l5 1.9v4.1c0 3.3-2.1 5.6-5 7-2.9-1.4-5-3.7-5-7V8.4z" fill="none" stroke="#e0a030" stroke-width="1.6" stroke-linejoin="round"/></svg>'
+const shield = (color: string) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 26 26"><rect width="26" height="26" rx="8" fill="${color}" fill-opacity="0.18"/>` +
+  `<path d="M13 6.5l5 1.9v4.1c0 3.3-2.1 5.6-5 7-2.9-1.4-5-3.7-5-7V8.4z" fill="none" stroke="${color}" stroke-width="1.6" stroke-linejoin="round"/></svg>`
+const SHIELD_SVG = shield('#e0a030')
+const SECRET_SVG = shield('#d9534f')
 
 export function registerToolRows(on: On) {
   // A bookkeeping call's row: the first of its run draws the run's line, which a press opens, and the others draw
@@ -43,8 +45,8 @@ export function registerToolRows(on: On) {
     if (held === null) return next(e)
     const Svg = 'Svg' in els ? els.Svg : null
     return (
-      <Box flexDirection="row" gap={1} borderStyle="round" borderColor="subtle" paddingX={1}>
-        {Svg ? <Box flexShrink={0}><Svg source={SHIELD_SVG} alt="held back" width={26} height={26} /></Box> : <Text color="warning">◆</Text>}
+      <Box flexDirection="row" gap={1} borderStyle="round" borderColor={held.isSecret ? 'error' : 'subtle'} paddingX={1}>
+        {Svg ? <Box flexShrink={0}><Svg source={held.isSecret ? SECRET_SVG : SHIELD_SVG} alt="held back" width={26} height={26} /></Box> : <Text color={held.isSecret ? 'error' : 'warning'}>◆</Text>}
         <Box flexDirection="column" flexShrink={1}>
           <Text bold>{mask(held.title)}</Text>
           <Text dimColor>{held.sub}</Text>
