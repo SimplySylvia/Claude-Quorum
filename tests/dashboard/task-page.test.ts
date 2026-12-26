@@ -4,7 +4,7 @@ import { expect, test } from 'claude-code/testing'
 import type { Home, HomeTask, Snapshot, Stage } from '../../types'
 import { rowLines } from '../../hooks/dashboard/model/blocks'
 import type { Block } from '../../hooks/dashboard/model/blocks'
-import { folderBlocks, homeBlocks, homeTitle, mapProgress, parseCommands, parseRules, settingsOf } from '../../hooks/dashboard/model/home'
+import { folderBlocks, homeBlocks, homeTitle, mapProgress, parseCommands, parseRules, settingsOf, waitingOf } from '../../hooks/dashboard/model/home'
 import { parseCarried, parseRecord, parseRequest, parseTried, sinceBlock, span, stageBlocks, taskPageOf } from '../../hooks/dashboard/model/task-page'
 import type { PageFiles } from '../../hooks/dashboard/model/task-page'
 
@@ -107,6 +107,21 @@ test('home puts what needs the person first, and a day without a change reads as
   expect(keys(bs)).toBe('needs going quiet start')
   expect(bs[0]?.rows.map(r => r.button?.press.kind === 'fill' && r.button.press.command)).toEqual(['/quorum:spec-and-eval --redesign a', '/quorum:run b'])
   expect(bs[2]?.rows[0]?.sub).toBe('it stopped at Plan')
+})
+
+test('a task with a question is listed once, under its question, the oldest first', () => {
+  const asks = (slug: string, status: string, question: string, since: string) => ({ ...other(slug, status, 9 * DAY), waiting: { question, since } })
+  const h = home({ tasks: [asks('new', 'READY', 'Merge it?', '2026-12-26 09:00'), asks('old', 'PLANNING', 'Approve the plan?', '2026-12-25 22:10'), other('c', 'BUILDING', 9 * DAY)] })
+  expect(homeTitle(h)).toBe('Two things need you')
+  const bs = homeBlocks(h, 9 * DAY)
+  expect(keys(bs)).toBe('waiting going start')
+  expect(bs[0]?.rows.map(r => `${r.text}|${r.sub}|${r.right}`)).toEqual(['Approve the plan?|old|2026-12-25', 'Merge it?|new|2026-12-26'])
+  expect(bs[0]?.rows.map(r => r.button?.press.kind === 'fill' && r.button.press.command)).toEqual(['/quorum:run old', '/quorum:run new'])
+})
+
+test('a saved question reads without its kind', () => {
+  expect(waitingOf('end: Merge it: now or later?', '2026-12-26 09:00')).toEqual({ question: 'Merge it: now or later?', since: '2026-12-26 09:00' })
+  expect(waitingOf('', '')).toBeNull()
 })
 
 test('setup is one card naming only what is missing', () => {

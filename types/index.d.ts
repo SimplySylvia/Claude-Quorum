@@ -641,7 +641,9 @@ export type ReviewFacts = {
 }
 
 // A task as the home page lists it, and a map with its progress.
-export type HomeTask = OtherTask & { title: string }
+// `waiting`: the question the task waits for the person to answer (`waiting_on` without its kind), and since when, as
+// `YYYY-MM-DD HH:MM`; absent when it waits for none.
+export type HomeTask = OtherTask & { title: string; waiting?: { question: string; since: string } }
 export type HomeMap = { slug: string; title: string; merged: number; total: number; next: string }
 
 // The home page (hooks/dashboard/read/home.ts): the repo's unfinished tasks in orderOthers' order, its maps, the follow-ups no

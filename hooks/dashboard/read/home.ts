@@ -2,7 +2,7 @@
 
 import type { EngineInterface } from 'claude-code'
 import type { Home, HomeTask } from '../../../types'
-import { mapProgress, parseCommands, parseRules } from '../model/home'
+import { mapProgress, parseCommands, parseRules, waitingOf } from '../model/home'
 import { parseMapMd, parseTasksMd } from '../model/map'
 import { plain } from '../model/plan-md.js'
 import { isReviewId, orderOthers, parseFrontmatter, parseSpec, scalar, count } from '../model/task'
@@ -36,7 +36,8 @@ export async function readHome($: EngineInterface, root: string): Promise<Home> 
     const status = scalar(fm, 'status')
     if (status === '' || scalar(fm, 'kind') === 'review') continue
     const changedAt = (await $.fs.stat(`${at}/${name}/state.md`).catch(() => null))?.mtimeMs ?? 0
-    all.push({ task: { slug: name, status, risk: scalar(fm, 'risk'), worktree: scalar(fm, 'worktree'), changedAt, title: '' }, map: scalar(fm, 'map'), n: count(fm, 'map_task') })
+    const waiting = waitingOf(scalar(fm, 'waiting_on'), scalar(fm, 'waiting_since'))
+    all.push({ task: { slug: name, status, risk: scalar(fm, 'risk'), worktree: scalar(fm, 'worktree'), changedAt, title: '', ...(waiting ? { waiting } : {}) }, map: scalar(fm, 'map'), n: count(fm, 'map_task') })
   }
   const open = orderOthers(all.map(a => a.task)) as HomeTask[]
   for (const t of open) t.title = parseSpec((await readOr($, `${at}/${t.slug}/rd.md`)) ?? '')?.title ?? ''
