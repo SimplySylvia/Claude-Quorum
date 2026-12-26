@@ -139,6 +139,9 @@ plain words. Small tasks and review fixes take fewer steps, and it can open the 
 - **Quorum's scripts no longer stop early under a plain bash 3.2.** This happened on some Linux systems, and not on
   macOS, when a git command failed. See
   [Helpers](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.22.0/guides/reference.md#helpers).
+- **A new task always shows what Quorum already decided.** Before its questions, it lists choices such as the task's
+  short name, so you can correct them. That list could go missing where Claude asks in plain text. See
+  [/quorum:spec-and-eval](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.22.0/guides/reference.md#quorumspec-and-eval).
 
 ## 0.21.3 (2026-12-23)
 

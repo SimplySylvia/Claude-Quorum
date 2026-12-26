@@ -191,8 +191,10 @@ Work out everything else yourself, and state it as a proposal the user can corre
   `helper_model` = <helper_model>, `model_overrides` = <model_overrides>). Only a choice nothing resolved needs a
   question; a repo remembers its last answers.
 
-**Show the proposal, then ask.** Show the proposal as a list in the message, each item in plain words with its
-code name after it. A free-text answer corrects an item. Then ask each open choice as its own question, four
+**Show the proposal, then ask.** Start the message with the proposal as a list headed "Already decided", each item
+in plain words with its code name after it. The slug is always on it, and so is every item above that you don't
+ask about. Show the list also when the questions are plain text: the user can't correct what they can't see. A
+free-text answer corrects an item. Then ask each open choice as its own question, four
 at most in one call, with AskUserQuestion where it's offered (otherwise numbered in the same message), worded
 as `<plugin root>/skills/pipeline-laws/asking.md` says:
 - **The risk tier,** always, first: the tiers as options, yours first with its reason, each saying what it
