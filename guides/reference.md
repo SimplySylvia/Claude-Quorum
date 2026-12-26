@@ -334,17 +334,28 @@ The builder's report has a **Not verified** item: what it did not check. It name
 
 When there is nothing to name, the item reads `Not verified: nothing`. The builder's full report is saved in
 `.tasks/<slug>/build-report.md` (each sliced step's over the last), and its status line, the report's first line,
-holds the item: `Built: <n> commits, last <short sha>; Not verified: <the item>`. `/quorum:build` shows the item in
-one of three places, each of them on screen, in the chat. On the two one-line forms (the line a `/quorum:run` keeps,
-and a sliced build's step line) an item that is `nothing` is left out, so a line with no `not verified` note means
-the builder named nothing unverified. A report with no `Not verified:` part fails
+holds the item: `Built: <n> commits, last <short sha>; Not verified: <the item>`. You see it in the chat as **Not
+checked**, in the words of [what a build says](#what-a-build-says). A report with no `Not verified:` part fails
 [`quorum-report-check build`](#report-check), so the builder is asked once more to Write its report.
 
-| Build | Where the item is shown | When the item is `nothing` |
+### What a build says <a id="what-a-build-says"></a>
+
+`quorum-say` prints each message from the task's files, and Claude shows it as it is: one line when there is nothing to
+read, a card when there is.
+
+| When | With nothing to read | With something to read |
 |---|---|---|
-| One builder (a whole plan, or the fast path) | In the `/quorum:build` reply on screen, by name, with the builder's status line and the path `.tasks/<slug>/build-report.md` | Shown as it is |
-| The same build inside a `/quorum:run`, which keeps one line per stage | On that line, as `; not verified: <the item>` | Left out |
-| A sliced build (one builder per step) | On each step's line, as `; not verified: <the item>` after the commit | Left out |
+| A step is built (a plan built a step at a time) | `✓ **Step 1 of 4: Add the export command** · 3 files · checks pass · 4m`, with `· **not checked:** <what>` when the builder named something | `**Step 2 of 4 went off the plan: <title>**`, with **Changed** and **Not checked** rows |
+| The whole build is finished | `✓ **Build → Review** · 4 of 4 steps, 5 files · 24 of 24 checks pass` | `**Built: 4 of 4 steps**`, or `**Built, but 1 of 24 checks fails**`, with only the rows that apply: **Failing**, **Changed from the plan**, **Not checked**, **Couldn't run** |
+
+- **`checks pass`** on a step is said only when the fast checks passed on exactly this code. Otherwise it reads `checks not
+  confirmed`.
+- **The build's checks** are the rows of `eval.md`, from the prover's `proof-build.md`. With no proof it reads `checks not
+  proven yet`. A row left for the final proof is counted apart.
+- **Changed from the plan** is each line under `plan.md`'s `## Deviations`. The builder starts it with `Step <n>:`.
+- **`.tasks/<slug>/not-checked.tsv`** keeps what each step didn't check, a row per step (`K<TAB>what`), since the next
+  step's report replaces the one before.
+- What can't be read is left out, never guessed.
 
 A first build's report is saved as `.tasks/<slug>/build-report.md`, a fix round's (in `/quorum:review-loop`) as
 `.tasks/<slug>/review/builder.md`, each over the last, and a `/quorum:review --fix` builder's as
@@ -492,19 +503,22 @@ What it prints:
   ones in conflict first; no merge order), for example:
 
   ```text
-  **Overlap · mine**
-  - **other** (`feat/other`): 2 shared, 1 would conflict
-    - `g.txt` — would conflict
-    - `f.txt`
+  **other changes 2 of the same files**
 
-  Compares other tasks' branches only, not uncommitted work in another session. Full list: `.tasks/mine/overlap.tsv`
+  1 would conflict. Its branch is `feat/other`.
+
+  - `g.txt`: would conflict
+  - `f.txt`: fine
+
+  Only committed work on other tasks' branches is compared.
   ```
 
-  With no shared file it is one line: `**Overlap · mine:** no file is shared with another task's branch (only branches
-  are compared, not uncommitted work in another session).`
+  Past 10 files a last row counts the rest and names `overlap.tsv`. At plan approval it says `Conflicts are checked when
+  the build ends.` With no shared file it is one line: `✓ **No other task changes these files** · only committed work on
+  other tasks' branches is compared`.
 
 - On a git older than 2.38 the branch line ends `2 shared, conflict check skipped (git <version> is older than
-  2.38)`.
+  2.38)`, and the card says `Conflicts weren't checked, because git is older than 2.38.`
 
 Where the full list is:
 
@@ -1020,6 +1034,7 @@ These are in `bin/`, on the Bash PATH while the plugin is enabled. From a termin
 | `quorum-research-check` | Checks research claims |
 | `quorum-review-brief` | The part of `rd.md` and `eval.md` a diff range's reviewer needs |
 | `quorum-reviews` | Tidies up unfinished `/quorum:review` runs |
+| `quorum-say` | Prints [what a build says](#what-a-build-says) in the chat |
 | [`quorum-run`](#quorum-run-marker) | Marks a `/quorum:run` session, for the run guard, and saves the run's settings |
 | `quorum-secrets` | Finds secrets before they're read or committed |
 | `quorum-session` | Summarizes session logs, for `/quorum:retro`. `requests` counts the API requests a session's context holds since its last compaction. `leftovers` lists the files other sessions left behind, and `leftovers --remove <id>` removes one id's ([details](#leftovers)) |

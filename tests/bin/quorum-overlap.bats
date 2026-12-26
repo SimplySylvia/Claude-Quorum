@@ -1273,12 +1273,9 @@ usage_is() {
   [ ! -e .tasks/mine/overlap.tsv ]
 }
 
-# The --card tests. The marks are written as bytes so this file stays ASCII.
-DOT=$(printf '\302\267'); DASH=$(printf '\342\200\224'); ELL=$(printf '\342\200\246')
-# card_last SLUG: the card's last line, for the task SLUG.
-card_last() {
-  printf '%s' "Compares other tasks' branches only, not uncommitted work in another session. Full list: \`.tasks/$1/overlap.tsv\`"
-}
+# The --card tests. The marks are written as bytes so this file stays ASCII. The words are the approved board's.
+DOT=$(printf '\302\267'); ELL=$(printf '\342\200\246'); TICK=$(printf '\342\234\223')
+CARD_LAST="Only committed work on other tasks' branches is compared."
 # two_files: this task changes line 1 of f.txt and g.txt; the other changes f.txt line 9 (a clean merge) and g.txt
 # line 1 (a conflict), so the conflict path comes after f.txt in the file and first in the card.
 two_files() {
@@ -1301,8 +1298,8 @@ many_files() {
     if [ "$c" = diff ]; then odd_edit feat/other "$f" other || return 1; else odd_edit feat/other "$f" "$c" || return 1; fi
   done
 }
-# paths_listed: the number of stdout lines that are a nested path item.
-paths_listed() { printf '%s\n' "$output" | grep -c '^  - ' || true; }
+# paths_listed: the number of stdout lines that are a path item.
+paths_listed() { printf '%s\n' "$output" | grep -c '^- ' || true; }
 
 @test "card: same" {
   two_files
@@ -1320,7 +1317,7 @@ paths_listed() { printf '%s\n' "$output" | grep -c '^  - ' || true; }
   [ "$(tail -n +2 .tasks/mine/overlap.tsv)" = "$want_rows" ]
   [ "$stderr" = "$want_err" ]
   # The card's paths, without their code fences and marks, are the file's PATH column.
-  card_paths=$(printf '%s\n' "$output" | grep '^  - ' | sed -e "s/ $DASH would conflict\$//" -e 's/^  - `//' -e 's/`$//' | sort)
+  card_paths=$(printf '%s\n' "$output" | grep '^- ' | sed -e 's/: would conflict$//' -e 's/: fine$//' -e 's/^- `//' -e 's/`$//' | sort)
   [ "$card_paths" = "$(printf '%s\n' "$want_rows" | cut -f3 | sort)" ]
 }
 
@@ -1328,12 +1325,13 @@ paths_listed() { printf '%s\n' "$output" | grep -c '^  - ' || true; }
   two_files
   ov --task mine branch --card
   [ "$status" -eq 0 ]
-  out_is "**Overlap $DOT mine**" \
-    '- **other** (`feat/other`): 2 shared, 1 would conflict' \
-    "  - \`g.txt\` $DASH would conflict" \
-    '  - `f.txt`' \
+  out_is \
+    '**other changes 2 of the same files**' '' \
+    "1 would conflict. Its branch is \`feat/other\`." '' \
+    "- \`g.txt\`: would conflict" \
+    '- `f.txt`: fine' \
     '' \
-    "$(card_last mine)"
+    "$CARD_LAST"
   if printf '%s\n' "$output" | grep -q '^[<|]'; then echo "a line starts with < or |"; return 1; fi
   [ -z "$stderr" ]
 }
@@ -1344,12 +1342,13 @@ paths_listed() { printf '%s\n' "$output" | grep -c '^  - ' || true; }
   branch_edit feat/other main f.txt 9 other
   ov --task mine branch --card
   [ "$status" -eq 0 ]
-  out_is "**Overlap $DOT mine**" \
-    '- **other** (`feat/other`): 1 shared, 0 would conflict' \
-    '  - `f.txt`' \
+  out_is \
+    '**other changes 1 of the same files**' '' \
+    "None would conflict. Its branch is \`feat/other\`." '' \
+    '- `f.txt`: fine' \
     '' \
-    "$(card_last mine)"
-  out_lacks "$DASH"
+    "$CARD_LAST"
+  out_lacks ": would conflict"
 }
 
 @test "card: plan" {
@@ -1358,11 +1357,12 @@ paths_listed() { printf '%s\n' "$output" | grep -c '^  - ' || true; }
   branch_edit feat/other main f.txt 1 other
   ov --task mine plan --card
   [ "$status" -eq 0 ]
-  out_is "**Overlap $DOT mine**" \
-    '- **other** (`feat/other`): 1 shared; conflicts are checked when the build ends' \
-    '  - `f.txt`' \
+  out_is \
+    '**other changes 1 of the same files**' '' \
+    "Conflicts are checked when the build ends. Its branch is \`feat/other\`." '' \
+    '- `f.txt`' \
     '' \
-    "$(card_last mine)"
+    "$CARD_LAST"
   out_lacks "would conflict"
 }
 
@@ -1373,28 +1373,31 @@ paths_listed() { printf '%s\n' "$output" | grep -c '^  - ' || true; }
   branch_edit feat/abe main f.txt 9 abe
   ov --card --task mine branch
   [ "$status" -eq 0 ]
-  out_is "**Overlap $DOT mine**" \
-    '- **abe** (`feat/abe`): 1 shared, 0 would conflict' \
-    '  - `f.txt`' \
-    '- **zed** (`feat/zed`): 1 shared, 0 would conflict' \
-    '  - `f.txt`' \
+  out_is \
+    '**abe changes 1 of the same files**' '' \
+    "None would conflict. Its branch is \`feat/abe\`." '' \
+    '- `f.txt`: fine' '' \
+    '**zed changes 1 of the same files**' '' \
+    "None would conflict. Its branch is \`feat/zed\`." '' \
+    '- `f.txt`: fine' \
     '' \
-    "$(card_last mine)"
+    "$CARD_LAST"
 }
 
 @test "card: more than ten" {
   many_files 12 n11.txt n12.txt
   ov --task mine branch --card
   [ "$status" -eq 0 ]
-  out_is "**Overlap $DOT mine**" \
-    '- **other** (`feat/other`): 12 shared, 2 would conflict' \
-    "  - \`n11.txt\` $DASH would conflict" \
-    "  - \`n12.txt\` $DASH would conflict" \
-    '  - `n01.txt`' '  - `n02.txt`' '  - `n03.txt`' '  - `n04.txt`' '  - `n05.txt`' '  - `n06.txt`' \
-    '  - `n07.txt`' '  - `n08.txt`' \
-    "  - $ELL and 2 more in \`.tasks/mine/overlap.tsv\`" \
+  out_is \
+    '**other changes 12 of the same files**' '' \
+    "2 would conflict. Its branch is \`feat/other\`." '' \
+    "- \`n11.txt\`: would conflict" \
+    "- \`n12.txt\`: would conflict" \
+    '- `n01.txt`: fine' '- `n02.txt`: fine' '- `n03.txt`: fine' '- `n04.txt`: fine' '- `n05.txt`: fine' '- `n06.txt`: fine' \
+    '- `n07.txt`: fine' '- `n08.txt`: fine' \
+    "- $ELL and 2 more, in \`.tasks/mine/overlap.tsv\`" \
     '' \
-    "$(card_last mine)"
+    "$CARD_LAST"
   # 10 paths and the "more" item.
   [ "$(paths_listed)" -eq 11 ]
 }
@@ -1403,10 +1406,10 @@ paths_listed() { printf '%s\n' "$output" | grep -c '^  - ' || true; }
   many_files 12 n01.txt n02.txt n03.txt n04.txt n05.txt n06.txt n07.txt n08.txt n09.txt n10.txt n11.txt n12.txt
   ov --task mine branch --card
   [ "$status" -eq 0 ]
-  out_has '- **other** (`feat/other`): 12 shared, 12 would conflict'
-  out_has "  - \`n10.txt\` $DASH would conflict"
+  out_has '12 would conflict. Its branch is `feat/other`.'
+  out_has "- \`n10.txt\`: would conflict"
   out_lacks 'n11.txt'
-  out_has "  - $ELL and 2 more in \`.tasks/mine/overlap.tsv\`"
+  out_has "- $ELL and 2 more, in \`.tasks/mine/overlap.tsv\`"
   [ "$(paths_listed)" -eq 11 ]
 }
 
@@ -1415,10 +1418,10 @@ paths_listed() { printf '%s\n' "$output" | grep -c '^  - ' || true; }
   ov --task mine branch --card
   [ "$status" -eq 0 ]
   [ "$(paths_listed)" -eq 10 ]
-  out_has '- **other** (`feat/other`): 10 shared, 1 would conflict'
-  out_has "  - \`n10.txt\` $DASH would conflict"
-  out_has '  - `n09.txt`'
-  out_lacks "more in"
+  out_has '1 would conflict. Its branch is `feat/other`.'
+  out_has "- \`n10.txt\`: would conflict"
+  out_has '- `n09.txt`: fine'
+  out_lacks "more, in"
 }
 
 @test "card: odd names" {
@@ -1434,15 +1437,16 @@ paths_listed() { printf '%s\n' "$output" | grep -c '^  - ' || true; }
   ov --task mine branch --card
   [ "$status" -eq 0 ]
   # Byte order: `x, a`b, a`b``c, x`, then the non-ASCII name.
-  out_is "**Overlap $DOT mine**" \
-    '- **other** (``wip`x``): 5 shared, 0 would conflict' \
-    '  - `` `x ``' \
-    '  - ``a`b``' \
-    '  - ```a`b``c```' \
-    '  - `` x` ``' \
-    "  - \`$(printf '\303\251').txt\`" \
+  out_is \
+    '**other changes 5 of the same files**' '' \
+    "None would conflict. Its branch is \`\`wip\`x\`\`." '' \
+    '- `` `x ``: fine' \
+    '- ``a`b``: fine' \
+    '- ```a`b``c```: fine' \
+    '- `` x` ``: fine' \
+    "- \`$(printf '\303\251').txt\`: fine" \
     '' \
-    "$(card_last mine)"
+    "$CARD_LAST"
 }
 
 @test "card: older git" {
@@ -1452,11 +1456,12 @@ paths_listed() { printf '%s\n' "$output" | grep -c '^  - ' || true; }
   shim="$BATS_TEST_TMPDIR/old-git"; old_git "$shim"
   run --separate-stderr env PATH="$shim:$PATH" "$BIN/quorum-overlap" --task a branch --card
   [ "$status" -eq 0 ]
-  out_is "**Overlap $DOT a**" \
-    '- **b** (`feat/b`): 1 shared, conflict not checked (git older than 2.38)' \
-    '  - `f.txt`' \
+  out_is \
+    '**b changes 1 of the same files**' '' \
+    "Conflicts weren't checked, because git is older than 2.38. Its branch is \`feat/b\`." '' \
+    '- `f.txt`' \
     '' \
-    "$(card_last a)"
+    "$CARD_LAST"
   out_lacks "would conflict"
 }
 
@@ -1470,7 +1475,7 @@ paths_listed() { printf '%s\n' "$output" | grep -c '^  - ' || true; }
   [ -n "$want_err" ]
   ov --task mine branch --card
   [ "$status" -eq 0 ]
-  out_is "**Overlap $DOT mine:** no file is shared with another task's branch (only branches are compared, not uncommitted work in another session)."
+  out_is "$TICK **No other task changes these files** $DOT only committed work on other tasks' branches is compared"
   [ "$stderr" = "$want_err" ]
   header_alone mine
 }

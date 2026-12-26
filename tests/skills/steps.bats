@@ -250,6 +250,7 @@ SITES
     'Before you start the agent, and before you ask it again, `rm -f <path> <path>.from-reply`' \
     'asks it once' '`<path>.from-reply`' 'the last line of its prompt' 'no backticks or quotes' '`test -s <path>`' \
     'about once a second, for up to 10 seconds' 'quorum-report-check <kind> <path>' 'try once more' \
+    'started again, try 2 of 2' \
     'A second failure stops the step' 'If a reply is not one line holding'; do
     [[ "$first" == *"$want"* ]] || { echo "the rule doesn't say: $want"; return 1; }
   done
@@ -1059,12 +1060,15 @@ bullet() {
   [ -n "$not" ] || { echo "agents/builder.md: Your final reply has no numbered **Not verified:** item"; return 1; }
   [ -n "$open" ] && [ "$not" -lt "$open" ] \
     || { echo "agents/builder.md: the Not verified item isn't before Open questions"; return 1; }
-  # The build stage shows the item, and its one-line form carries it.
-  # The sentence itself: the section also says "Not verified" where it names the status line's part.
-  [[ "$(section_line skills/build/steps.md '## 4. Report')" == *'show its **Not verified** item by name'* ]] \
-    || { echo "skills/build/steps.md: 4. Report doesn't say to show the Not verified item by name"; return 1; }
-  section skills/build/steps.md '## 4. Report' | grep -qF '; not verified:' \
-    || { echo "skills/build/steps.md: 4. Report doesn't give the one-line form '; not verified:'"; return 1; }
+  # The build stage says it through the script that reads it, for each step and for the finished build. A stage that
+  # shows the hand-back instead would leave the item out or word it its own way.
+  [[ "$(section_line skills/build/steps.md '## 3. Run the builder')" == *'`quorum-say step K --since <the second you kept>`, and show what it prints as it is'* ]] \
+    || { echo "skills/build/steps.md: 3. Run the builder doesn't show what quorum-say step prints"; return 1; }
+  [[ "$(section_line skills/build/steps.md '## 4. Report')" == *'run `quorum-say built` and show what it prints as it is'* ]] \
+    || { echo "skills/build/steps.md: 4. Report doesn't show what quorum-say built prints"; return 1; }
+  # A step's own changes are found by how their lines start.
+  [[ "$(section_line skills/build/steps.md '## 3. Run the builder')" == *'on a line that starts `- Step K: `'* ]] \
+    || { echo "skills/build/steps.md: the step prompt doesn't say how a deviation's line starts"; return 1; }
 }
 
 @test "the reviewer lenses are in the code reviewer's personas, with Lean a nit and the path:line rule" {

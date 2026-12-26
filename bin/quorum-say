@@ -1,0 +1,234 @@
+#!/usr/bin/env bash
+# Print what a build has to tell the person, in plain words, for Claude to show as it is. A script writes each line from
+# the task's files, so the facts are right and the wording never drifts.
+#
+#   quorum-say [--task SLUG] step K [--since SECONDS]   step K is built: one line, or a card when it went off the plan
+#   quorum-say [--task SLUG] built                      the whole build is finished: one line, or a card when something
+#                                                       in it is worth reading
+#   quorum-say -h | --help                              this help
+#
+# A line when there is nothing to read, a card (Markdown) when there is. For example:
+#
+#   ✓ **Step 1 of 4: Add the export command** · 3 files · checks pass · 4m
+#   ✓ **Build → Review** · 4 of 4 steps, 5 files · 24 of 24 checks pass
+#
+# step reads the step's title from plan.md, its commits and what the builder didn't check from build-report.md's status
+# line, the files from those commits, and the lines under plan.md's "## Deviations" that start "Step K:". "checks pass"
+# is said only when quorum-verify-stamp finds a pass of exactly this code. SECONDS is the clock (`date +%s`) when the
+# step's builder started; the time is left out without it. What wasn't checked is kept in .tasks/<slug>/not-checked.tsv,
+# one row per step (`K<TAB>what`), because the next step's report replaces this one.
+#
+# built reads those rows (build-report.md when one builder built the whole plan), every line under "## Deviations", the
+# changed files from files.tsv, and the checks from proof-build.md: a check left for the final proof is counted apart,
+# and one that fails or couldn't run is named.
+#
+# Anything it can't read is left out, never guessed. Exit codes: 0 printed; 1 no task, or the step isn't in the plan (one
+# line on stderr); 2 a usage error. Without --task, the slug comes from quorum-active-task. Bash 3.2 compatible.
+set -euo pipefail
+
+usage() { awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0"; }
+bad() { echo "quorum-say: $1; usage: quorum-say [--task SLUG] step K [--since SECONDS] | built" >&2; exit 2; }
+fail() { echo "quorum-say: $1" >&2; exit 1; }
+case $0 in */*) HERE=$(cd "${0%/*}" && pwd) ;; *) HERE=$(pwd) ;; esac  # dirname "$0", without a dirname process
+git() { quorum_git_via "$HERE/quorum-git" "$@"; }
+# shellcheck source=libexec/git-probe.sh
+. "$HERE/../libexec/git-probe.sh"
+
+task='' cmd='' step='' since=''
+while [ $# -gt 0 ]; do
+  case $1 in
+    -h|--help) usage; exit 0 ;;
+    --task) [ -n "${2:-}" ] || bad "--task needs a slug"; task=$2; shift 2 ;;
+    --since) [ -n "${2:-}" ] || bad "--since needs a time in seconds"; since=$2; shift 2 ;;
+    step) [ -z "$cmd" ] || bad "one of step and built"; [ -n "${2:-}" ] || bad "step needs a number"; cmd=step step=$2; shift 2 ;;
+    built) [ -z "$cmd" ] || bad "one of step and built"; cmd=built; shift ;;
+    *) bad "unknown word: $1" ;;
+  esac
+done
+[ -n "$cmd" ] || bad "one of step and built"
+case $step in *[!0-9]*) bad "step needs a number, not $step" ;; esac
+case $since in *[!0-9]*) bad "--since needs a time in seconds, not $since" ;; esac
+[ "$cmd" = step ] || [ -z "$since" ] || bad "--since goes with step"
+
+active='' ROOT='' CODE=''
+if all=$("$HERE/quorum-active-task" --all 2>/dev/null); then
+  { IFS= read -r active; IFS= read -r ROOT; IFS= read -r CODE; } <<EOF_ALL
+$all
+EOF_ALL
+fi
+[ -n "$task" ] || task=$active
+[ -n "$task" ] || fail "no active task"
+SLUG_PAT='^[A-Za-z0-9][A-Za-z0-9._-]*$'
+[[ $task =~ $SLUG_PAT ]] || bad "invalid slug: $task"
+[ -n "$ROOT" ] || ROOT=$("$HERE/quorum-active-task" --root 2>/dev/null) || fail "can't find the repo root"
+DIR="$ROOT/.tasks/$task"
+[ -f "$DIR/state.md" ] || fail "no state.md for task $task"
+wt=$("$HERE/quorum-state" --task "$task" --root "$ROOT" get worktree 2>/dev/null) || wt=''
+[ -z "$wt" ] || CODE=$wt
+[ -n "$CODE" ] || CODE=$ROOT
+quorum_git_probe
+TAB=$'\t'
+
+# count N ONE MANY: `1 file`, `3 files`.
+count() { if [ "$1" = 1 ]; then printf '1 %s' "$2"; else printf '%s %s' "$1" "$3"; fi; }
+
+# The build report's status line, `Built: <n> commits, last <sha>; Not verified: <items>`: COMMITS, SHA and NOT (empty
+# when it names nothing).
+COMMITS='' SHA='' NOT=''
+read_report() {
+  local line rest
+  [ -f "$DIR/build-report.md" ] || return 0
+  line=$(awk '{ sub(/\r$/, ""); if (NR == 1) sub(/^\357\273\277/, "") } NF { print; exit }' "$DIR/build-report.md")
+  case $line in Built:*) ;; *) return 0 ;; esac
+  rest=${line#Built:}; rest=${rest# }
+  COMMITS=${rest%% *}
+  case $COMMITS in ''|*[!0-9]*|?????*) COMMITS='' ;; esac
+  case $rest in *'last '*) SHA=${rest#*last }; SHA=${SHA%%[!0-9a-f]*} ;; esac
+  case $line in *'Not verified: '*) NOT=${line#*Not verified: } ;; esac
+  case $NOT in nothing|nothing.|'') NOT='' ;; esac
+}
+
+# deviations [K]: the bullets under "## Deviations", one per line with their continuation lines joined; with K, only the
+# ones that start `Step K:`, without that start.
+deviations() {
+  [ -f "$DIR/plan.md" ] || return 0
+  awk -v k="${1:-}" '
+    function flush(  s, n) {
+      if (item == "") return
+      s = item; item = ""
+      if (k != "") {
+        if (!match(s, /^(\*\*)?[Ss]tep [0-9]+(\*\*)?:(\*\*)?[ \t]*/)) return
+        n = substr(s, 1, RLENGTH); gsub(/[^0-9]/, "", n)
+        if (n + 0 != k + 0) return
+        s = substr(s, RLENGTH + 1)
+      }
+      print s
+    }
+    { sub(/\r$/, "") }
+    $0 == "## Deviations" { sec = 1; next }
+    !sec { next }
+    /^##?[ \t]/ { exit }
+    /<!--/ { comment = 1 }
+    comment { if (/-->/) comment = 0; next }
+    /^[-*][ \t]+/ { flush(); sub(/^[-*][ \t]+/, ""); item = $0; next }
+    /^[ \t]+[^ \t]/ && item != "" { sub(/^[ \t]+/, ""); item = item " " $0; next }
+    { flush() }
+    END { flush() }' "$DIR/plan.md" | awk 'tolower($0) !~ /^none\.?$/ && NF'
+}
+
+# rows LABEL: each line of stdin as a card row under LABEL.
+rows() { local l; while IFS= read -r l; do [ -z "$l" ] || printf -- '- **%s:** %s\n' "$1" "$l"; done; }
+
+steps=$("$HERE/quorum-plan" --task "$task" steps 2>/dev/null) || steps=''
+total=$(printf '%s\n' "$steps" | grep -c . || true)
+read_report
+
+if [ "$cmd" = step ]; then
+  text=$("$HERE/quorum-plan" --task "$task" show "$step" 2>/dev/null) || fail "step $step isn't in task $task's plan"
+  title=${text%%$'\n'*}; title=${title%$'\r'}; title=${title#*. }
+  case $title in
+    '**'*'**'*) title=${title#\*\*}; title=${title%%\*\**} ;;
+    *' — '*) title=${title%% — *} ;;
+  esac
+  title=${title%.}
+
+  facts=''
+  if [ "$COMMITS" = 0 ]; then facts=' · nothing changed'
+  elif [ -n "$COMMITS" ] && [ -n "$SHA" ] &&
+    files=$(git -C "$CODE" diff --name-only "$SHA~$COMMITS" "$SHA" -- 2>/dev/null); then
+    n=$(printf '%s\n' "$files" | grep -c . || true)
+    facts=" · $(count "$n" file files)"
+  fi
+  if "$HERE/quorum-verify-stamp" --task "$task" current >/dev/null 2>&1; then facts="$facts · checks pass"
+  else facts="$facts · checks not confirmed"; fi
+  if [ -n "$since" ]; then
+    took=$(( $(date +%s) - 10#$since ))
+    if [ "$took" -ge 3600 ]; then facts="$facts · $((took / 3600))h $((took % 3600 / 60))m"
+    elif [ "$took" -ge 60 ]; then facts="$facts · $((took / 60))m"
+    elif [ "$took" -ge 0 ]; then facts="$facts · ${took}s"; fi
+  fi
+
+  # Keep what this step didn't check: the row of an earlier try at the step goes.
+  keep="$DIR/not-checked.tsv"
+  if [ -n "$NOT" ] || [ -f "$keep" ]; then
+    { { [ ! -f "$keep" ] || awk -F '\t' -v k="$step" '$1 != k' "$keep"; }
+      [ -z "$NOT" ] || printf '%s\t%s\n' "$step" "${NOT//$TAB/ }"
+    } 2>/dev/null > "$keep.tmp" || true
+    mv "$keep.tmp" "$keep" 2>/dev/null || true
+  fi
+
+  off=$(deviations "$step")
+  if [ -z "$off" ]; then
+    printf '✓ **Step %s of %s: %s**%s' "$step" "$total" "$title" "$facts"
+    [ -z "$NOT" ] || printf ' · **not checked:** %s' "$NOT"
+    printf '\n'
+  else
+    printf '**Step %s of %s went off the plan: %s**\n\n%s\n\n' "$step" "$total" "$title" "${facts# · }"
+    printf '%s\n' "$off" | rows Changed
+    [ -z "$NOT" ] || printf '%s\n' "$NOT" | rows 'Not checked'
+  fi
+  exit 0
+fi
+
+# ---- built
+sliced=0 done_steps=''
+if "$HERE/quorum-plan" --task "$task" sliced >/dev/null 2>&1; then sliced=1; fi
+size=''
+if [ "$sliced" = 1 ]; then
+  done_steps=$("$HERE/quorum-state" --task "$task" --root "$ROOT" get built_steps 2>/dev/null | tr -cs '0-9' '\n' | sort -un | tr '\n' ' ' || true)
+  size="$(printf '%s' "$done_steps" | wc -w | tr -d ' ') of $total steps"
+elif [ "$total" -gt 0 ]; then size=$(count "$total" step steps); fi
+files=''
+if [ -f "$DIR/files.tsv" ]; then
+  # A file a step names that isn't changed yet has `-` for its counts, so it isn't one of the build's.
+  n=$(awk -F '\t' '/^#/ { next } $2 != "-" { n++ } END { print n + 0 }' "$DIR/files.tsv")
+  files=$(count "$n" file files)
+fi
+
+# The proof's rows: how many passed, failed, wait for the final proof, and couldn't run; then the names of the last two.
+pass=0 failed=0 later=0 failing='' unrun=''
+if [ -f "$DIR/proof-build.md" ]; then
+  out=$(awk '
+    function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); gsub(/\001/, "|", s); return s }
+    { sub(/\r$/, ""); gsub(/\\\|/, "\001") }
+    !/^\|/ { next }
+    {
+      split($0, c, "|"); r = trim(c[4]); name = trim(c[3])
+      if (r == "PASS") p++
+      else if (r == "FAIL") { f++; fn = fn (fn == "" ? "" : "; ") name }
+      else if (r == "SKIPPED") { if (tolower(c[5]) ~ /final proof only/) l++; else sn = sn (sn == "" ? "" : "; ") name }
+    }
+    END { print p + 0, f + 0, l + 0; print fn; print sn }' "$DIR/proof-build.md")
+  { read -r pass failed later; IFS= read -r failing || true; IFS= read -r unrun || true; } <<EOF_P
+$out
+EOF_P
+fi
+ran=$((pass + failed))
+if [ "$ran" -gt 0 ]; then
+  checks="$pass of $ran checks pass"
+  [ "$later" = 0 ] || checks="$checks, $later left for the final proof"
+else checks='checks not proven yet'; fi
+
+if [ "$sliced" = 1 ]; then
+  not=''
+  # A row of a step that isn't built now is an earlier plan's.
+  [ ! -f "$DIR/not-checked.tsv" ] || not=$(awk -F '\t' -v built=" $done_steps " \
+    'NF > 1 && index(built, " " $1 " ") { print $2 " (step " $1 ")" }' "$DIR/not-checked.tsv")
+else not=$NOT; fi
+off=$(deviations)
+
+did=$size
+[ -z "$files" ] || did="${did:+$did, }$files"
+if [ -z "$off$not$failing$unrun" ]; then
+  printf '✓ **Build → Review**%s · %s\n' "${did:+ · $did}" "$checks"
+  exit 0
+fi
+if [ "$failed" -gt 0 ]; then
+  if [ "$failed" = 1 ]; then printf '**Built, but 1 of %s checks fails**' "$ran"; else printf '**Built, but %s of %s checks fail**' "$failed" "$ran"; fi
+elif [ -n "$size" ]; then printf '**Built: %s**' "$size"
+else printf '**Built**'; fi
+if [ "$failed" -gt 0 ]; then printf '\n\n%s\n\n' "$did"; else printf '\n\n%s · %s\n\n' "${files:-files not counted}" "$checks"; fi
+printf '%s\n' "$failing" | rows Failing
+printf '%s\n' "$off" | rows 'Changed from the plan'
+printf '%s\n' "$not" | rows 'Not checked'
+printf '%s\n' "$unrun" | rows "Couldn't run"
