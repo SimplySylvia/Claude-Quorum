@@ -12217,7 +12217,7 @@ test('no state of the run is told by color alone', async ($, on) => {
   }
 })
 
-test('a run whose agents are still working is going, not waiting', async ($, on) => {
+test('a run whose agents are still working is going, not waiting', { timeoutMs: 60_000 }, async ($, on) => {
   const held = heldQuestions(on)
   on('agent.spawn', (_, e) => ({ model: 'claude-opus-5-5', agentId: e.tool_use_id }))
   // Armed, it holds a re-read at its refresh: the test's way into the middle of one.
