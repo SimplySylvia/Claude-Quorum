@@ -1897,8 +1897,8 @@ test('an Agents row shows role, model, time, tokens, call, trail and count', asy
   const engine = stepEngine(on, $)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
 
-  // With no agent, the tab says none has run.
-  expect((await agentsDrawn($)).map(r => r.text)).toContain('No Quorum agent has run yet')
+  // With no agent there is no log yet, so the tab shows who the review waits for.
+  expect((await agentsDrawn($)).some(r => r.text.startsWith('0 of 2 reviewers are back'))).toBe(true)
 
   // A Logic reviewer spawned at 0 s makes 3 calls in a step ending at 10 s and 2 in one ending at 30 s; drawn at 42 s.
   await spawnPrompted($, 'a1', 'quorum:code-reviewer', 'Persona: Logic & Edge-Case Hunter. Task: export-csv.')
