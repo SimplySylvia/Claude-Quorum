@@ -7,7 +7,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 import type {
   ClearedShown, FileComment, FilesShow, FilesView, Home, MapStates, MapView, OtherTask, PanelPage, PlanTab, PullRequest, QuorumAgent,
-  ReadMarks, Review, ReviewFacts, RunMarker, SkillRecord, Snapshot, TaskPage,
+  ReadingPage, ReadMarks, Review, ReviewFacts, RunMarker, SkillRecord, Snapshot, TaskPage,
 } from '../../../types'
 
 // Change a tag when its value's fields change: it declines what an earlier version stored.
@@ -65,13 +65,15 @@ const cleared = atom({ plugin: 'quorum', key: 'cleared' } as const, null, { shap
 // The Quorum panel's pages: what the task's own page shows beyond its snapshot, the home page (read when it can show),
 // and the page the person went to, which a session start sets back to the task's.
 const taskPage = atom({ plugin: 'quorum', key: 'taskpage' } as const, null, { shape: 'taskpage-2' })
-const home = atom({ plugin: 'quorum', key: 'home' } as const, null, { shape: 'home-1' })
+const home = atom({ plugin: 'quorum', key: 'home' } as const, null, { shape: 'home-2' })
 // The page of the Plan panel the person pressed, for one task while its plan is agreed or built (pageKey).
 const planPage = atom({ plugin: 'quorum', key: 'planpage' } as const, null, { shape: 'planpage-1' })
 // What the Review panel shows beyond the task's snapshot, while its review is on show, and the page the person pressed.
 const reviewFacts = atom({ plugin: 'quorum', key: 'reviewfacts' } as const, null, { shape: 'reviewfacts-1' })
 const reviewPage = atom({ plugin: 'quorum', key: 'reviewpage' } as const, null, { shape: 'reviewpage-1' })
 const panelPage = atom({ plugin: 'quorum', key: 'panelpage' } as const, 'task', { shape: 'panelpage-1' })
+// The map, review or research page on show, as last read; null before any was opened.
+const readingPage = atom({ plugin: 'quorum', key: 'readingpage' } as const, null, { shape: 'readingpage-1' })
 // When the person last sent a prompt, for "Since you left".
 const lastPrompt = atom({ plugin: 'quorum', key: 'lastprompt' } as const, 0, { shape: 'lastprompt-1' })
 // Bumped every second while a Quorum agent runs, so the pane's running times count up.
@@ -300,4 +302,12 @@ export function getComments($: EngineInterface) {
 
 export function updateComments($: EngineInterface, next: (was: { slug: string; list: FileComment[] }) => { slug: string; list: FileComment[] }) {
   return update($, comments, next)
+}
+
+export function getReadingPage($: EngineInterface) {
+  return read($, readingPage)
+}
+
+export function updateReadingPage($: EngineInterface, next: (was: ReadingPage | null) => ReadingPage | null) {
+  return update($, readingPage, next)
 }

@@ -171,12 +171,23 @@ Its buttons fill your prompt; you press Enter.
 
 | Part | Holds |
 |---|---|
+| Pull request 51 has 2 problems | What this chat's newest `/quorum:review` found, with **Read them**, **Fix them** and, on a pull request, **Post as comments** |
 | Needs you | Tasks waiting for you or stopped, each with its next step |
 | Going on, Gone quiet | Tasks being worked on, and those unchanged for a day |
-| Bigger plans | Each map: how many of its tasks are merged, and the next one ready to start |
+| Bigger plans | Each map: how many of its tasks are merged, and the next one ready to start. Press one for its page |
 | Left for later | What a blind test found in a finished task and left as a follow-up |
-| Finished | How many tasks merged, and how many research reports there are |
+| Research | Each question, and whether it's answered. Press one for its page |
+| Finished | How many tasks merged |
 | Start something | New task, Fix a bug, Research a question, Map something big, Review a change |
+
+**Maps, research and reviews have a page each.** It starts with whose move it is:
+
+- **A map:** the question or task to take next, and what waits on it. Then every task and question, what was learned while
+  building, and what isn't clear yet. **Best next task** is the ready one that most others wait on.
+- **Research:** the answer, then what you still need to confirm, the tasks it suggests, what it compared, and what it
+  doesn't know. Claims read a second time are counted, with the ones thrown out.
+- **A review:** each problem in its reviewer's words, what was left out and why, and that the change was read, not run. Open
+  it from the card above, or from **Read it ›** in the Reviews list.
 
 **This folder ›** opens how the repo is set up: its check commands, the rules reviewers learned from lessons, and the
 settings a run follows. When the checks, `REVIEW.md` or the commands are missing, a card on both pages says so and offers

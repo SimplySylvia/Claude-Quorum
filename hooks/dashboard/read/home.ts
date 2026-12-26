@@ -4,6 +4,7 @@ import type { EngineInterface } from 'claude-code'
 import type { Home, HomeTask } from '../../../types'
 import { mapProgress, parseCommands, parseRules } from '../model/home'
 import { parseMapMd, parseTasksMd } from '../model/map'
+import { plain } from '../model/plan-md.js'
 import { isReviewId, orderOthers, parseFrontmatter, parseSpec, scalar, count } from '../model/task'
 import { parseLater } from '../model/task-page'
 import { readOr } from './files'
@@ -16,12 +17,19 @@ export async function readHome($: EngineInterface, root: string): Promise<Home> 
   const dirs = (await $.fs.list(at).catch(() => [])).filter(e => (e.kind === 'dir' || e.isLink) && !e.name.startsWith('.') && !isReviewId(e.name)).map(e => e.name)
   const maps: string[] = []
   const all: { task: HomeTask; map: string; n: number }[] = []
-  let research = 0
+  const reports: Home['reports'] = []
   for (const name of dirs) {
     const state = await readOr($, `${at}/${name}/state.md`)
     if (state === null) {
       if (name.startsWith('map-')) maps.push(name.slice('map-'.length))
-      else if (name.startsWith('research-') && (await $.fs.exists(`${at}/${name}/research.md`))) research++
+      else if (name.startsWith('research-')) {
+        const question = await readOr($, `${at}/${name}/question.md`)
+        const done = (await $.fs.stat(`${at}/${name}/research.md`).catch(() => null))?.mtimeMs ?? null
+        if (question === null && done === null) continue
+        const asked = plain((question ?? '').split(/\r?\n/).filter(l => !/^#/.test(l)).join(' ')).replace(/\s+/g, ' ').trim()
+        const changedAt = done ?? (await $.fs.stat(`${at}/${name}/question.md`).catch(() => null))?.mtimeMs ?? 0
+        reports.push({ slug: name.slice('research-'.length), question: asked || name.slice('research-'.length), isDone: done !== null, changedAt })
+      }
       continue
     }
     const fm = parseFrontmatter(state)
@@ -52,7 +60,7 @@ export async function readHome($: EngineInterface, root: string): Promise<Home> 
   const review = await readOr($, `${root}/REVIEW.md`)
   const commands = [...parseCommands((await readOr($, `${root}/CLAUDE.md`)) ?? ''), ...parseCommands((await readOr($, `${root}/AGENTS.md`)) ?? '')]
   return {
-    tasks: open, maps: plans, later, merged: merged.length, research,
+    tasks: open, maps: plans, later, merged: merged.length, reports: reports.sort((a, b) => b.changedAt - a.changedAt),
     setup: { hasChecks: await $.fs.exists(`${root}/.claude/hooks/verify-completion.sh`), hasReview: review !== null, hasCommands: commands.length > 0, commands, rules: parseRules(review ?? '') },
   }
 }

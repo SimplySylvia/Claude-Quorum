@@ -645,18 +645,40 @@ export type HomeTask = OtherTask & { title: string }
 export type HomeMap = { slug: string; title: string; merged: number; total: number; next: string }
 
 // The home page (hooks/dashboard/read/home.ts): the repo's unfinished tasks in orderOthers' order, its maps, the follow-ups no
-// task was started for, how many tasks merged and reports were written, and how this folder is set up.
+// task was started for, how many tasks merged, its research, newest first, and how this folder is set up.
 export type Home = {
   tasks: HomeTask[]
   maps: HomeMap[]
   later: { text: string; from: string }[]
   merged: number
-  research: number
+  reports: HomeReport[]
   setup: { hasChecks: boolean; hasReview: boolean; hasCommands: boolean; commands: { name: string; command: string }[]; rules: string[] }
 }
 
 // Which page the Quorum panel shows: the task's own when there is one, unless the person went to another.
-export type PanelPage = 'task' | 'home' | 'folder'
+// `map:<slug>`, `review:<id>` and `research:<slug>` are the pages of work that isn't a task.
+export type PanelPage = 'task' | 'home' | 'folder' | `map:${string}` | `review:${string}` | `research:${string}`
+
+// What a press of a row or its button does: put a command in the prompt, show another page of the panel, bring another
+// panel forward, open a file's own page in the Files panel, or put the
+// comments not sent yet in the prompt.
+export type Press = { kind: 'fill'; command: string } | { kind: 'page'; page: PanelPage } | { kind: 'panel'; id: string } | { kind: 'file'; key: string } | { kind: 'comments' }
+
+// A row: its mark (`todo` for one that hasn't happened, `again` for one being looked at again) or tag, its text, a dim
+// line under it, a short fact at the right edge, and its button. `fold`: the row opens and closes, kept in the panels'
+// folds under `key`. `press`: pressing the row itself does this. `indent`: the columns it starts in from the left.
+export type RowMark = 'working' | 'yours' | 'stopped' | 'done' | 'todo' | 'again'
+export type Row = { mark?: RowMark; tag?: string; text: string; sub?: string; right?: string; button?: { label: string; press: Press }; isDim?: boolean; fold?: { key: string; isOpen: boolean }; press?: Press; indent?: number }
+
+// `note`: a dim sentence after the rows. `isCard`: a border in the colour of `mark`, for the block that needs the person.
+export type Block = { key: string; title: string; right?: string; rows: Row[]; note?: string; isCard?: boolean; buttons?: { label: string; press: Press; isMain?: boolean }[] }
+
+// The page of a map, a review or a research report, as last read (hooks/dashboard/read/reading-pages.ts): the name it was
+// opened by, its title, what kind it is, and its blocks.
+export type ReadingPage = { page: string; title: string; sub: string; blocks: Block[] }
+
+// A research report as the home page lists it: its question, whether the report is written, and when it last changed.
+export type HomeReport = { slug: string; question: string; isDone: boolean; changedAt: number }
 
 declare module 'claude-code' {
   interface PluginState {
@@ -685,6 +707,7 @@ declare module 'claude-code' {
       comments: Shaped<{ slug: string; list: FileComment[] }>
       planpage: Shaped<{ key: string; page: string } | null>
       panelpage: Shaped<PanelPage>
+      readingpage: Shaped<ReadingPage | null>
       lastprompt: Shaped<number>
       now: number
       // Sections and rows the person opened or closed, by `<slug>:<section>`, `<scope>:tree:<path>`,

@@ -27,7 +27,7 @@ import { showSilentStop } from './clear-offer'
 import { checkCleared } from './divider'
 import { clearEdit, EDIT_STATUSES } from './edits'
 import { lookupMapStates, lookupPr } from './lookups'
-import { loadHome } from './pages'
+import { loadHome, loadReading } from './pages'
 import { checkRead } from './read-marks'
 import { inOrder, runTaskOf, shownAs } from './run-task'
 import { syncPlanPane } from './tabs'
@@ -129,6 +129,7 @@ export async function refresh($: EngineInterface, maxRounds: number, forcePr = f
   if (!after || (await getPanelPage($)) !== 'task') await loadHome($)
   const found = await reviewsSnapshot($, tasksRoot, session, sessionRoot)
   await updateReviews($, () => found)
+  await loadReading($)
   const shown = await mapToShow($, tasksRoot, session, sessionRoot, after)
   await updateMap($, () => shown)
   // While a map session takes the pane, the task on show is listed first under Other tasks.

@@ -24,8 +24,8 @@ the user typed it).
    isn't gitignored here, say so: research can quote the code.
 3. `quorum-lessons history research-<slug> > .tasks/research-<slug>/history.md`: what earlier tasks learned.
 
-This folder has no `state.md`, so nothing treats it as a task: not `quorum-active-task`, `/quorum:run`, nor the
-dashboard.
+This folder has no `state.md`, so nothing treats it as a task: not `quorum-active-task`, nor `/quorum:run`. The
+dashboard's home page lists it under Research.
 
 ## 2. Evidence from the running app
 

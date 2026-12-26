@@ -21,6 +21,7 @@ takes `$`, so every function can be tested by calling it.
 | `agents.ts` | The Agents tab: the report path rule, the lens, a call's masked words, a reviewer's reads, seconds |
 | `blocks.ts` | The shape of every new page: blocks over rows, their marks, how a row wraps, and what its button does |
 | `task-page.ts` | The task's own page: reading the files its snapshot doesn't, and the blocks each stage shows |
+| `reading-pages.ts` | The pages of a map, a review with no task, and a research report |
 | `home.ts` | The home page and the "This folder" page |
 | `tabs.ts` | The five pane ids and titles; which tabs are due, open unasked or reopen, and in what order |
 | `diff.ts` | The Files tab's diff: the path check, git's arguments, the hunk reader, the cuts, the failure lines |
