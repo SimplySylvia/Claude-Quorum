@@ -2,6 +2,7 @@
 // import can't be assigned, so every value that changes is a field of the one `memory` object.
 
 import type { Timer } from 'claude-code'
+import { CallRuns } from '../model/calls'
 import type { OfferView } from '../model/clear-offer'
 import type { CleanDiff } from '../model/diff'
 import type { Ready } from '../model/ready'
@@ -39,6 +40,9 @@ export const newDiffRun = () => ({
   inFlight: '', pressSlot: '', queue: [] as string[], outcomes: new Map<string, DiffOutcome>(),
   cache: new Map<string, Cached>(), stale: new Set<string>(), full: new Set<string>(), reopened: new Set<string>(),
 })
+// The runs of Quorum's own calls in the main conversation, each drawn as one line. Memory only: after a reload the older
+// calls draw as the engine draws them.
+export const callRuns = new CallRuns()
 // When each recorded agent's latest streamed chunk came, by agent id, and the agents whose turn has ended, so a clock
 // read that resolves late never notes a chunk for an ended agent. Memory only: a reload starts both empty.
 export const chunkAt = new Map<string, number>()

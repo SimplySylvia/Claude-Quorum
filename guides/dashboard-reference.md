@@ -390,6 +390,19 @@ The status alone means the run stops there, and the run's-end message follows.
   rows may show.
 - **Where it reads from:** the [cleared record](reference.md#cleared-record).
 
+## Quorum's calls in the conversation
+
+- **What folds:** a command that only reads or keeps Quorum's own files (`quorum-state`, `quorum-files record`,
+  `quorum-active-task` and the like, and `rm -f`, `mkdir -p` or `test` under `.tasks/`). Joined commands fold when each
+  part is one of these. Anything else stays as it is: a pipe, a variable, a file written with `>`, a git or test
+  command, and `quorum-branch`, `quorum-verify` and `quorum-session leftovers --remove`.
+- **The line:** `› Quorum saved the task · 3 calls`, or `checked` when none of them wrote. Calls count together until Claude
+  says something or does other work.
+- **To see them:** press the line, or open the full transcript (ctrl+o).
+- **A call that failed** shows in full. So does every call from before the plugin was loaded or reloaded.
+- **Held back:** when one of [Quorum's guards](guardrails.md#what-blocks-you) refuses a call, its error text is drawn as a
+  card, such as `Held back: an edit to a file the checks use`, with the file. Claude still reads the guard's own text.
+
 ## The Map card
 
 - **Placement:** on a task whose state.md records `map` and `map_task`. Above the prompt, the order is the Now card,

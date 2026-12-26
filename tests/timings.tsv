@@ -25,6 +25,7 @@
 20	tests/bin/quorum-research-check.bats
 69	tests/bin/quorum-reviews.bats
 29	tests/bin/quorum-run.bats
+8	tests/bin/quorum-say.bats
 9	tests/bin/quorum-secrets.bats
 7	tests/bin/quorum-session.bats
 662	tests/bin/quorum-simplify.bats

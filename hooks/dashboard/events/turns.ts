@@ -15,7 +15,7 @@ import { endOfTurn } from '../model/agents'
 import { APPROVAL_SOURCE } from '../draw/approval-frame'
 import { updateAgents, updateSkill } from '../state/atoms'
 import type { On } from '../state/constants'
-import { chunkAt, doneIds, memory } from '../state/memory'
+import { callRuns, chunkAt, doneIds, memory } from '../state/memory'
 
 export function registerTurns(on: On, maxRounds: number) {
   // Each request a recorded Quorum agent makes: its current call ends as the step starts (one agents write), each
@@ -29,6 +29,8 @@ export function registerTurns(on: On, maxRounds: number) {
     const stream = next(e)
     for await (const chunk of stream) {
       if (ours !== null) noteChunk($, ours)
+      // Something said between two of Quorum's own calls: they don't fold into one line across it.
+      if (e.agentId === undefined && chunk.kind === 'text' && chunk.text.trim() !== '') callRuns.cut()
       yield chunk
     }
     const step = await stream.result
@@ -85,6 +87,7 @@ export function registerTurns(on: On, maxRounds: number) {
   on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined) {
       memory.turnNo++
+      callRuns.cut()
       memory.runTurn = { asking: 0, ended: null, isIdle: false, isRunning: true }
       memory.isQuiet = false
       retireOffer()

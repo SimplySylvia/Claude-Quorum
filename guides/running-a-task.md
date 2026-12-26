@@ -163,12 +163,12 @@ You can steer `/quorum:run` while it works, without stopping it: type a message,
     or an answer in a grilling round.
 - **Where it's saved:** `.tasks/<slug>/notes.md`, under `## Notes`. Each note has a heading of the time, the task's
   status and the review round, then your message quoted word for word. A saved note is never edited.
-- **The reply:** one line, `Saved for <stage> (<agent>)`, naming the next agent that will read the note, for example
-  `Saved for review round 2 (the builder's fix pass)`.
+- **The reply:** one line that says who reads the note, and when, for example `✓ **Noted** · the reviewers' fixes will use
+  it, in round 2`.
   - An agent already running doesn't see the note: its prompt is fixed.
-  - When no agent that reads notes is left to start, the reply is `Saved for the end gate`.
-  - While the task halts after a `Change the spec` answer (below), the reply is `Saved, but the task is halting for
-    --redesign, which moves notes.md aside: say it again in the redesign.`
+  - When no agent that reads notes is left to start, the reply is `✓ **Noted** · it waits for your review`.
+  - While the task halts after a `Change the spec` answer (below), the reply is `◆ **Noted, but it won't carry over** · the
+    task is stopping for a new design. Say it again there.`
 - **Who reads it:** every agent the run starts after the note, but the blind user. The blind user must know nothing
   of the code, and a note may hold hints about it.
 - **The spec wins:** where a note conflicts with `rd.md` or `eval.md`, the agents follow the spec.

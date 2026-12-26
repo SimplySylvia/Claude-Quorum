@@ -405,8 +405,8 @@ unavailable: <its stderr line>`, and the end gate goes on as it is without this 
   gate's content in full (the research options, the spec review, the plan, the summary before human review), and
   for everything else one line per stage: what ran and its result, for example
   `▸ Review round 1: 1 IMPORTANT kept (Unescaped CSV fields) → builder`. A review round's line is followed by its
-  learned-rule rows (the review loop's step 2, sub-step 6). The build's line is followed by the overlap card, or its one
-  no-shared-file line, in full (the build's section 4).
+  learned-rule rows (the review loop's step 2, sub-step 6). The build says more than one line: what `quorum-say` prints
+  for each step and for the finished build, and the overlap card, each as printed (the build's sections 3 and 4).
 - **A message typed during a run is a note.** Once the task exists and `quorum-state --task <slug> get status` isn't
   `SPECCING`, a plain message the user types while the run works is a note, except for these:
   - An answer to an open question is not a note: an AskUserQuestion answer, or a plain-text reply that picks one of
@@ -439,16 +439,18 @@ unavailable: <its stderr line>`, and the end gate goes on as it is without this 
   old_string is the last entry, from its `###` line to the end of the file). Save it with the Write or Edit tool
   only: the message goes in word for word, each line as `> ` (an empty line as `>`), and never in `echo`, a heredoc
   or a redirect. A saved note is never edited or reworded. When the Write or Edit fails, say so in one line and give
-  no `Saved for` reply.
+  no `Noted` reply.
 
-  Then reply with one line, `Saved for <stage> (<agent>)`, naming the next agent the run expects to start with the
-  note in its prompt, read from the loop's row and the stage's steps: for example `Saved for plan (the planner)` or
-  `Saved for review round 2 (the builder's fix pass)`. Never name an agent already running: its prompt is fixed.
+  Then reply with one line, `✓ **Noted** · <who> reads it <when>`, naming the next agent the run expects to start with
+  the note in its prompt, read from the loop's row and the stage's steps: for example `✓ **Noted** · the planner reads
+  it next`, `✓ **Noted** · the builder reads it before step 2` or `✓ **Noted** · the builder reads it with the fixes
+  from round 2`. Never name an agent already running: its prompt is fixed.
   Never name `quorum:blind-user`, which never reads notes: when the blind user is next, name the first agent after it
-  that reads them. When no further agent that reads notes will start, name the end gate: `Saved for the end gate`.
+  that reads them. When no further agent that reads notes will start, say who does: `✓ **Noted** · it waits for
+  your review`.
   Between a `Change the spec` answer and the halt (the bullet below), no agent will start, so a note saved then gets
-  this reply in place of `Saved for`, and is not judged for the spec-change question: `Saved, but the task is
-  halting for --redesign, which moves notes.md aside: say it again in the redesign.`
+  this reply instead, and is not judged for the spec-change question: `◆ **Noted, but it won't carry over** · the task
+  is stopping for a new design. Say it again there.`
 
   Every agent you start after a note carries the notes line, as the shared **Reports.** rule says
   (`skills/review-loop/steps.md`, **Reports.**): the end gate's prover included, `quorum:blind-user` never.
@@ -466,7 +468,7 @@ unavailable: <its stderr line>`, and the end gate goes on as it is without this 
     and what it is decides the question:
     - A question about the run: answer it, save nothing, and ask the spec-change question again. It stays open.
     - A message saved as a note (one that steers, or both asks and steers): it closes the question as no answer, so
-      the first note stays a steer. The new note gets its `Saved for` reply and is judged next.
+      the first note stays a steer. The new note gets its `Noted` reply and is judged next.
     - A request to stop: it closes the question as no answer, and the run stops as section 4 says.
     - An empty message is ignored, and the question stays open.
   - `Change the spec` runs these, in this order:

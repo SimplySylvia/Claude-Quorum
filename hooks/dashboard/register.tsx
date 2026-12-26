@@ -16,6 +16,8 @@
 // show's file tree, from the same render as the Quorum pane, and the Agents pane each recorded Quorum agent's calls.
 // Closing the Quorum tab closes the others; a tab the person closed by hand stays closed until /quorum-dashboard or
 // the rail's Open Quorum reopens it.
+// In the conversation, Quorum's own bookkeeping calls fold into one line, and a call one of its guards refused draws as
+// a card that says what was held back. What Claude reads of either is unchanged.
 // It also draws a stage's /clear offer as a card, in the band or as a placed row, whose buttons only fill the prompt,
 // and a stopped run's resume card in the band, whose one button fills the prompt with the resume command.
 //
@@ -28,6 +30,7 @@ import { registerBand } from './draw/band'
 import { registerPlaced } from './draw/placed'
 import { registerPlanPane } from './draw/plan-pane'
 import { registerTaskPanes } from './draw/task-panes'
+import { registerToolRows } from './draw/tool-rows'
 import { registerCommands } from './events/commands'
 import { registerKeys } from './events/keys'
 import { registerSession, registerSessionEnd } from './events/session'
@@ -45,6 +48,7 @@ export const register: Register = (on, options) => {
   registerTools(on, maxRounds)
   registerTurns(on, maxRounds)
   registerPlaced(on)
+  registerToolRows(on)
   registerKeys(on)
   registerSessionEnd(on)
   registerBand(on)

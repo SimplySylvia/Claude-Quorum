@@ -13,6 +13,7 @@ takes `$`, so every function can be tested by calling it.
 | `marks.ts` | The four marks (working, your move, stopped, done), their colours, and the words for your move |
 | `notices.ts` | The words of every toast and notification |
 | `cleared.ts` | The cleared record's parser and the divider's parts |
+| `calls.ts` | Which commands are Quorum's own bookkeeping, the runs they fold into, and the words for a call held back |
 | `mask.ts` | The secret mask everything stored or drawn from a tool call, command or agent passes through |
 | `skill.ts` | The command skills, and reading a typed command |
 | `words.ts` | The short lines the rail and the panes share: progress, rounds, findings, the PR, what is next |

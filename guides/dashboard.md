@@ -38,6 +38,10 @@ The **rail** is one row above the prompt, always in the same order:
 A narrow rail gives up the fact first, then the button's longer label, then the dots. The mark, the stage and the button
 always stay.
 
+**In the conversation,** Quorum's own bookkeeping calls fold into one dim line, such as `› Quorum saved the task · 3
+calls`. Press it to see them. A call a guard refused draws as a **Held back** card that says what was refused. See the
+[reference](dashboard-reference.md#quorums-calls-in-the-conversation).
+
 The **pane** opens by itself during a task, as four tabs: `Quorum │ Plan │ Agents │ Files`. It docks beside the chat
 in a wide fullscreen terminal, and sits above the prompt otherwise.
 
