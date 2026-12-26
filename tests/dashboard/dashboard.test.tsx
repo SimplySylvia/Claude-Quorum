@@ -16253,7 +16253,7 @@ test('a comment written on a file is saved, put in the prompt, and shows its ans
   const files: Record<string, string> = { ...reviewRepo(), 'src/util.ts': 'one\n  total = 1\n' }
   const seen = world(on, files, '/repo', {}, [], { files: 'order' })
   const [COMMENTS, RECORD] = ['.tasks/export-csv/comments.tsv', '.tasks/export-csv/record.tsv']
-  const saved = () => (files[COMMENTS] ?? '').split('\n').slice(1, -1).map(l => l.split('\t'))
+  const saved = () => (files[`/repo/${COMMENTS}`] ?? '').split('\n').slice(1, -1).map(l => l.split('\t'))
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   await settle()
   const pane = await $.ui.mount(filesAt(90))
