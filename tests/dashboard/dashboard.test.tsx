@@ -15784,10 +15784,14 @@ test('the command and the rail\'s Open Quorum reopen missing tabs, and Hide pane
   expect(seen.closes.slice(closes)).toEqual([])
   seen.unplaced = []
 
-  // (c) At PLANNING with the four up, the person closes Agents, then the command: the tab row keeps the set's order.
+  // (c) Back at PLANNING the set is up, so the command closes it, and the next one opens the four. The person closes
+  // Agents, then the command: the tab row keeps the set's order.
   files['.tasks/export-csv/state.md'] = state('PLANNING')
   files['.tasks/export-csv/plan.md'] = PLAN_TAB
   await rereadTask($)
+  await $.command.run(DASHBOARD_COMMAND)
+  await settle()
+  expect(seen.up).toEqual([])
   await $.command.run(DASHBOARD_COMMAND)
   await settle()
   expect(seen.up).toEqual(SET_IDS)
