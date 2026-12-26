@@ -16252,6 +16252,7 @@ test('the Plan panel draws the order of work in the app and says it in the termi
 test('a comment written on a file is saved, put in the prompt, and shows its answer', async ($, on) => {
   const files: Record<string, string> = { ...reviewRepo(), 'src/util.ts': 'one\n  total = 1\n' }
   const seen = world(on, files, '/repo', {}, [], { files: 'order' })
+  submitWorld(on)
   const [COMMENTS, RECORD] = ['.tasks/export-csv/comments.tsv', '.tasks/export-csv/record.tsv']
   const saved = () => (files[`/repo/${COMMENTS}`] ?? '').split('\n').slice(1, -1).map(l => l.split('\t'))
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
