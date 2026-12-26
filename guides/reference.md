@@ -925,6 +925,23 @@ Before the build starts, the list holds only the planned rows. It's recorded at 
 
 A failed record prints one line and never stops the stage.
 
+### `record.tsv` <a id="record-tsv"></a>
+
+What happened in a task, in order: one row each, `<epoch second><TAB><kind><TAB>…`, appended to `.tasks/<slug>/record.tsv`.
+The panels read it to say when something happened and who decided it. Nothing in the pipeline depends on it, and a row that
+can't be written is left out without a word. A task from before this file has none of its rows.
+
+| Kind | Then | Written when |
+|---|---|---|
+| `status` | the status before (`-` for a new task), the new one | the task's status changes |
+| `decision` | the question's header, the question, your answer | you answer one of Claude's questions in the question box. A question that timed out isn't an answer |
+| `agent` | the agent, its id, its first second, `reported`, `reply` or `nothing`, its effort, its report's path | an agent stops. `reply` means its last message was saved in place of a report. Two rows can share an id: the last one holds |
+| `checks` | `failed`, `timeout`, `killed` or `passed`, how many in a row | the Stop hook's checks don't pass, and once when they pass again |
+| `step` | the step, its last commit, how many files, `pass` or `unconfirmed`, the seconds it took | a step is built, in a plan built a step at a time |
+
+Two files go with it. **`failed-checks.txt`** holds the last 50 lines of the checks' last run that didn't pass, and goes when
+they pass. **`look.txt`** holds the places Claude picked for your review, a `<file:line>: <why>` line each.
+
 <a id="usage-tsv"></a>
 
 ### `usage.tsv`
@@ -1328,7 +1345,7 @@ Each ticket criterion is settled and confirmed at the spec stage, so the plan ch
 | `.claude-plugin/marketplace.json` | Marketplace manifest (lists this repo as its only plugin) |
 | `skills/` | The 15 commands' skills, and the model-invocable `pipeline-laws`, `debugging`, and `grilling`. Each stage `run` chains keeps its instructions in `steps.md` |
 | `agents/` | The 15 [agents](#agents) |
-| `hooks/` | `hooks.json`; `session-laws.sh`, `pre-compact.sh` (the PreCompact hook), `pretool-guards.sh` (the one PreToolUse hook, which runs `block-source-read.sh`, `protect-checks.sh`, `map-guard.sh`, `run-guard.sh` and `secret-guard.sh`), `stop-verify.sh`, `save-report.sh`, `report-scope.sh`, `record-pr.sh`, `save-usage.sh`, `usage-scan.sh`, `session-end.sh`, `prompt-adopt.sh`, `task-context.sh`, `shell-words.sh`, `guard-prelude.sh`, `hook-input.sh`, `verify-key.sh`; and `dashboard/`, the dashboard's hooks module. What the guards do: [Guardrails](guardrails.md) |
+| `hooks/` | `hooks.json`; `session-laws.sh`, `pre-compact.sh` (the PreCompact hook), `pretool-guards.sh` (the one PreToolUse hook, which runs `block-source-read.sh`, `protect-checks.sh`, `map-guard.sh`, `run-guard.sh` and `secret-guard.sh`), `stop-verify.sh`, `save-report.sh`, `report-scope.sh`, `record-pr.sh`, `record-decision.sh`, `save-usage.sh`, `usage-scan.sh`, `session-end.sh`, `prompt-adopt.sh`, `task-context.sh`, `shell-words.sh`, `guard-prelude.sh`, `hook-input.sh`, `verify-key.sh`; and `dashboard/`, the dashboard's hooks module. What the guards do: [Guardrails](guardrails.md) |
 | `types/` | The type contract for the values the dashboard keeps in the session |
 | `bin/` | 29 [helpers](#helpers), on the Bash PATH while the plugin is enabled |
 | `libexec/` | Git support for `quorum-git` and the helpers, `step-files.sh`, how a plan step's line lists its files, `adopt.sh`, the adoption after a clear that `prompt-adopt.sh` and the helpers share (`session-laws.sh` also uses its status-to-command choice), `pickup-card.sh`, where a task is in plain words and the card that says where it was left off, and `compact-note.sh`, the direct reads of the task, run and map that `pre-compact.sh` and `session-laws.sh` share |

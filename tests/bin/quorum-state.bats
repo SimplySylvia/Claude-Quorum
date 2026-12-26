@@ -537,7 +537,7 @@ STATE
   T=$(mktemp -d)
   mkdir -p "$T/bin" "$T/libexec"
   cp "$BIN/quorum-state" "$BIN/quorum-git" "$T/bin/"
-  cp "$REPO_ROOT/libexec/git-probe.sh" "$REPO_ROOT/libexec/git" "$T/libexec/"
+  cp "$REPO_ROOT/libexec/git-probe.sh" "$REPO_ROOT/libexec/task-record.sh" "$REPO_ROOT/libexec/git" "$T/libexec/"
   printf '#!/bin/sh\nexit 1\n' > "$T/bin/quorum-active-task"
   chmod +x "$T/bin/quorum-active-task"
   run "$T/bin/quorum-state" --task demo --root "$WORK" get status
