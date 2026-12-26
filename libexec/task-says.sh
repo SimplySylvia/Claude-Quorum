@@ -121,8 +121,9 @@ ts_spec() {
       print id "\t" substr(q, 1, RLENGTH) }')
   checks=$(printf '%s\n' "$rows" | grep -c . || true)
   printf '**%s, %s**\n\n' "$(_ts_n "$n" requirement requirements)" "$(_ts_n "$checks" check checks)"
-  printf '%s\n' "$reqs" | awk -F '\t' -v rows="$rows" '
-    BEGIN { m = split(rows, r, "\n"); for (i = 1; i <= m; i++) { split(r[i], f, "\t"); if (f[2] != "") k[f[2]]++ } }
+  # The rows go through the environment: macOS's awk refuses a line break in a -v value.
+  printf '%s\n' "$reqs" | TS_ROWS=$rows awk -F '\t' '
+    BEGIN { m = split(ENVIRON["TS_ROWS"], r, "\n"); for (i = 1; i <= m; i++) { split(r[i], f, "\t"); if (f[2] != "") k[f[2]]++ } }
     { c = k[$1] + 0; printf "%s. %s · %s\n", $1, $2, (c == 0 ? "**no check**" : c == 1 ? "1 check" : c " checks") }'
 }
 
