@@ -285,11 +285,18 @@ claimed_by() {
 }
 # claim_task N SESSION: 0 when SESSION holds N's claim afterwards, 3 when another session does (its id in CLAIMER).
 claim_task() {
-  local c="$DIR/claims/$1" old
+  local c="$DIR/claims/$1" lock="$DIR/claims/.old-$1"
   if CLAIMER=$(claimed_by "$1"); then [ "$CLAIMER" = "$2" ] && return 0; return 3; fi
   mkdir -p "$DIR/claims"
-  # One that is too old is moved aside first: of two sessions that find it, only one mv works.
-  if [ -d "$c" ]; then old="$DIR/claims/.old-$1-$$"; mv "$c" "$old" 2>/dev/null && rm -rf "$old"; fi
+  # Only a claim that is too old is removed, under a lock and looked at again there: a session that came a moment later
+  # must not take a claim another one has just made for the old one. A lock a crash left goes after five minutes.
+  if [ -n "$(find "$c" -maxdepth 0 -mmin "+$((CLAIM_HOURS * 60))" 2>/dev/null)" ]; then
+    [ -z "$(find "$lock" -maxdepth 0 -mmin +5 2>/dev/null)" ] || rmdir "$lock" 2>/dev/null || true
+    if mkdir "$lock" 2>/dev/null; then
+      if [ -n "$(find "$c" -maxdepth 0 -mmin "+$((CLAIM_HOURS * 60))" 2>/dev/null)" ]; then rm -rf "$c"; fi
+      rmdir "$lock"
+    fi
+  fi
   if mkdir "$c" 2>/dev/null; then printf '%s\n' "$2" > "$c/session"; return 0; fi
   CLAIMER=$(claimed_by "$1") || CLAIMER='?'
   return 3
