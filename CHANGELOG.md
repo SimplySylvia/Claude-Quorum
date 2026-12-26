@@ -109,6 +109,8 @@ plain words. Small tasks and review fixes take fewer steps, and it can open the 
 - **PR descriptions are shorter.** In a repo with no template, about 250 words show and the test details are folded. A
   draft that credits a tool or links a Claude chat fails its check. See
   [/quorum:pr-draft](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.22.0/guides/reference.md#quorumpr-draft).
+- **A new map shows the question behind each ticket.** After charting, each ticket's title comes with what it asks. See
+  [/quorum:map](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.22.0/guides/reference.md#quorummap).
 
 ### Fixed
 
