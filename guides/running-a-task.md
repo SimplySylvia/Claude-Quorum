@@ -355,7 +355,8 @@ what Quorum leaves to you or to other tools.
   `changelog.d/` out.
 - **Stronger isolation Quorum doesn't build.** Containers (for example a dev container per task) and cloud sessions
   (each its own clone) give each task separate ports, dependencies and processes, which a worktree does not. Quorum
-  neither builds nor manages them.
+  neither builds nor manages them. What changes in one:
+  [Leaving Quorum to work on its own](running-unattended.md#in-the-cloud).
 - **One session per task.** Keep one Claude Code session per task. Two sessions in one working tree no longer share
   the active task through `.tasks/.active`: each session that runs `quorum-active-task --set` (through
   `/quorum:spec-and-eval` or `/quorum:run`) gets its own pointer, `.tasks/.active-sessions/<session id>`, and
