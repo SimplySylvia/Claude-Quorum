@@ -838,12 +838,15 @@ export function registerTaskPanes(on: On, maxRounds: number, fileIcons: unknown,
       return (
         <Box flexDirection="column" gap={1}>
           {reviewCard}
-          <Box key="empty" flexDirection="column">
-            <Text bold>{home ? homeTitle(home) : 'No task open'}</Text>
-            {noteRows.map((l, i) => (
-              <Box key={`empty:sessions-${i}`}><Text>{l}</Text></Box>
-            ))}
-          </Box>
+          {/* With this session's review on top, the review is what it is doing, so nothing says it does nothing. */}
+          {reviewCard ? null : (
+            <Box key="empty" flexDirection="column">
+              <Text bold>{home ? homeTitle(home) : 'No task open'}</Text>
+              {noteRows.map((l, i) => (
+                <Box key={`empty:sessions-${i}`}><Text>{l}</Text></Box>
+              ))}
+            </Box>
+          )}
           {home ? drawBlocks($, $.ui.resolve(e), 'home', homeBlocks(home, clockNow), treeWidth, pageAt) : null}
           {reviewsFold}
           {home ? link('page-folder', 'This folder ›', 'folder') : null}
