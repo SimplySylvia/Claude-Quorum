@@ -13,6 +13,18 @@ answers, so a new task only asks when nothing is remembered or configured:
 
 Every other agent (`researcher`, `planner`, `prover`, `blind-user`) always runs on the session's model.
 
+**Effort.** How hard an agent thinks is fixed in its own file, `agents/<agent>.md`, by its group. Don't pass an
+effort when you start one:
+
+| Effort | Agents |
+|---|---|
+| `high` | `code-reviewer`, `security-reviewer`, `verifier-voter` |
+| `medium` | `pattern-auditor`, `docs-auditor`, `a11y-auditor`, `source-verifier` |
+| `low` | `friction-triager`, `pr-writer` |
+| the session's | `builder`, `spec-reviewer`, `researcher`, `planner`, `prover`, `blind-user` |
+
+`spec-reviewer` has two personas in two groups, so its file names no effort.
+
 Two builder starts leave the worker group:
 
 - **A step the plan marks mechanical**, in a build done a step at a time, runs on `mechanical_model` when that
