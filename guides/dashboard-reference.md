@@ -320,6 +320,8 @@ The next turn takes the card away. There is none when no task was on show, when 
 as `other`, so that counts as one. The card lives in memory, so a restart of Claude Code drops it; the task is still
 [picked up at the first message or command](running-a-task.md#picking-a-task-up-again).
 
+<a id="the-resume-card"></a>
+
 ## The stop card
 
 When a main-session answer holds a stopped run's [stop card](running-a-task.md#where-it-stops), the dashboard also draws it
