@@ -779,3 +779,36 @@ parents() { git log -1 --format=%P "$1" | wc -w | tr -d ' '; }
   grep -E '(^| )merge --no-ff ' "$log" | awk '{ print $NF }' | grep -qx "$want"
   [ "$(cksum < .tasks/a/state.md)" = "$sum" ]
 }
+
+@test "a task with a base_task starts from that task's branch, and can't be merged before it" {
+  "$BIN/quorum-state" --task under init LOW BUILDING
+  "$BIN/quorum-branch" start under >/dev/null
+  commit under
+  tip=$(git rev-parse HEAD)
+  git switch -q main
+  for wt in '' --worktree; do
+    top="top${wt:+-wt}"
+    "$BIN/quorum-state" --task "$top" init LOW BUILDING
+    "$BIN/quorum-state" --task "$top" set base_task under
+    # shellcheck disable=SC2086
+    "$BIN/quorum-branch" start "$top" $wt >/dev/null 2>&1 || skip "no worktree here"
+    [ "$(git rev-parse "feat/$top")" = "$tip" ]
+    [ "$("$BIN/quorum-state" --task "$top" --root "$PWD" get base_sha)" = "$tip" ]
+    git switch -q main
+  done
+  # Built on nothing of its own yet: it isn't merged once the task under it is.
+  sed -i.bak 's/^status: .*/status: READY/' .tasks/top/state.md
+  run --separate-stderr "$BIN/quorum-branch" merge top
+  [ "$status" -eq 14 ]; [[ "$stderr" == *"built on under, which hasn't merged"* ]]
+  git merge -q --no-ff --no-edit feat/under
+  run "$BIN/quorum-branch" is-merged under; [ "$status" -eq 0 ]
+  run "$BIN/quorum-branch" is-merged top;   [ "$status" -eq 1 ]
+  run "$BIN/quorum-branch" merge top;       [ "$status" -ne 14 ]
+}
+
+@test "a base_task with no branch is refused, so its code is never left out unseen" {
+  "$BIN/quorum-state" --task top init LOW BUILDING
+  "$BIN/quorum-state" --task top set base_task gone
+  run --separate-stderr "$BIN/quorum-branch" start top
+  [ "$status" -eq 1 ]; [[ "$stderr" == *"built on gone, which has no branch"* ]]
+}

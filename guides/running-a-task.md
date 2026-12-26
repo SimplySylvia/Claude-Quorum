@@ -53,7 +53,14 @@ shows them again, and the PR description has them, so you can reverse one. The f
 <a id="when-a-task-waits"></a>**When a task waits for you.** The question is saved with the task, so it isn't lost when the
 session ends. A task from a map doesn't hold the run: it goes on with the map's next ready task, and comes back to your
 question when nothing else is ready. Answer any time, in the chat. `/quorum:run` with no request starts with the tasks that
-wait for you, the oldest first, in every session. A task without a map has nothing to go on to, so there it asks at once.
+wait for you, the oldest first, in every session.
+
+Each task from a map is built in its own worktree, so the one that waits keeps its files. `--no-worktree` turns that off. When
+no task is ready because the next ones wait on work you haven't merged yet, a run can build one on top of a finished task. It
+does that when that task only needs your review or merge, and at most three such tasks stand on each other. Review and merge
+the lowest first: Quorum refuses to merge one before the task under it, and opens its PR onto that task's branch.
+
+A task without a map has nothing to go on to, so there it asks at once.
 `--until` and `--step` keep a run on one task.
 
 **Step by step.** `--step` asks every question, for one run. To always work that way in a repo, put `"step": true` in

@@ -49,8 +49,17 @@
 #   quorum-map --map SLUG take-task SESSION          claim the first ready task for SESSION and print its number: a
 #                                                    task SESSION already holds, else the first one nobody took first
 #                                                    (exit 1 if none)
-#   quorum-map --map SLUG claim-task N SESSION       claim task N; again for the session that holds it. Exit 3, naming
-#                                                    the session, when another one holds it, and 1 when it isn't ready
+#   quorum-map --map SLUG take-task SESSION --stack  the same, and when no task is ready, one that can be built on a
+#                                                    finished task: prints N<TAB>SLUG, SLUG the task to build it on
+#   quorum-map --map SLUG base-task N                the task that N can be built on, by its slug, while N is blocked
+#                                                    (exit 1 if none). It is READY or AWAITING-HUMAN, every other
+#                                                    task N waits on has merged or is under it, and with N at most
+#                                                    STACK_MAX unmerged tasks stand on each other
+#   quorum-map --map SLUG claim-task N SESSION [--stack]
+#                                                    claim task N; again for the session that holds it. Exit 3, naming
+#                                                    the session, when another one holds it, and 1 when it isn't ready.
+#                                                    With --stack a task that base-task answers for counts as
+#                                                    ready, and that slug is printed
 #   quorum-map --map SLUG release-task N SESSION     give back SESSION's claim on task N, if it holds it
 #   quorum-map unclaim SESSION                       give back every task claim SESSION holds, in every map
 #   quorum-map enter SESSION SLUG | leave SESSION    start or end a map session; hooks/map-guard.sh keeps a session
@@ -78,6 +87,7 @@ TEMPLATE="$HERE/../skills/map/templates/map.md"
 TYPES=" grilling research prototype task "
 TAB=$(printf '\t')
 CLAIM_HOURS=24
+STACK_MAX=3
 
 valid_slug() { printf '%s' "$1" | grep -Eq '^[a-z0-9][a-z0-9.-]*$'; }
 valid_session() { printf '%s' "$1" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9_-]*$'; }
@@ -335,6 +345,32 @@ task_states() {
   done <<< "$lines"
 }
 
+# stack_base N STATES: the slug of the task that map task N can be built on, from task_states' rows. Fails when there is none.
+stack_base() {
+  local n=$1 states=$2 bl b open="" slug st base chain depth o ok
+  [ "$(awk -F '\t' -v n="$n" '$1 == n { print $2 }' <<< "$states")" = blocked ] || return 1
+  bl=$(awk -F '\t' -v n="$n" '$1 == n { print $4 }' <<< "$states")
+  # The slugs of the tasks N waits on that haven't merged. One that isn't finished settles it.
+  for b in $(printf '%s' "$bl" | tr ',' ' '); do
+    IFS="$TAB" read -r st slug <<< "$(awk -F '\t' -v n="$b" '$1 == n { print $2 "\t" $3 }' <<< "$states")"
+    case "$st" in merged) ;; READY|AWAITING-HUMAN) open="$open $slug" ;; *) return 1 ;; esac
+  done
+  for slug in $open; do
+    # The unmerged tasks under this one, itself included, from its base_task on down.
+    chain=" "; depth=0; b=$slug
+    while [ -n "$b" ] && [ "$depth" -lt "$STACK_MAX" ]; do
+      if [ "$b" != "$slug" ] && "$HERE/quorum-branch" is-merged "$b" >/dev/null 2>&1; then break; fi
+      chain="$chain$b "; depth=$((depth + 1))
+      b=$("$HERE/quorum-state" --task "$b" --root "$MAIN" get base_task 2>/dev/null) || b=""
+    done
+    [ "$depth" -lt "$STACK_MAX" ] || continue
+    ok=1
+    for o in $open; do case "$chain" in *" $o "*) ;; *) ok=0 ;; esac; done
+    if [ "$ok" = 1 ] && "$HERE/quorum-branch" branch-of "$slug" >/dev/null 2>&1; then printf '%s\n' "$slug"; return 0; fi
+  done
+  return 1
+}
+
 # The Destination, Out of scope, and the decisions task $1 cites (all of them without $1).
 print_decisions() {
   want=""
@@ -506,6 +542,7 @@ case "$cmd" in
 
   take-task)
     session=${1:-}; valid_session "$session" || die "take-task needs a session id"
+    case "${2:-}" in ''|--stack) ;; *) die "unknown option: $2" ;; esac
     states=$(task_states)
     # The one this session holds comes first, so a second call gives the same task.
     for n in $(awk -F '\t' '$2 == "claimed" { print $1 }' <<< "$states"); do
@@ -514,19 +551,34 @@ case "$cmd" in
     for n in $(awk -F '\t' '$2 == "ready" { print $1 }' <<< "$states"); do
       if claim_task "$n" "$session"; then printf '%s\n' "$n"; exit 0; fi
     done
+    [ "${2:-}" = --stack ] || exit 1
+    # A claim on a blocked task doesn't show in task_states, so claim_task alone tells whether another session holds it.
+    for n in $(awk -F '\t' '$2 == "blocked" { print $1 }' <<< "$states"); do
+      base=$(stack_base "$n" "$states") || continue
+      if claim_task "$n" "$session"; then printf '%s\t%s\n' "$n" "$base"; exit 0; fi
+    done
     exit 1 ;;
+
+  base-task)
+    printf '%s' "${1:-}" | grep -Eq '^[0-9]{1,4}$' || die "base-task needs a task number"
+    states=$(task_states)
+    stack_base "$1" "$states" || exit 1 ;;
 
   claim-task)
     n=${1:-}; session=${2:-}
     printf '%s' "$n" | grep -Eq '^[0-9]{1,4}$' || die "claim-task needs a task number"
     valid_session "$session" || die "claim-task needs a session id"
-    st=$(task_states | awk -F '\t' -v n="$n" '$1 == n { print $2 }')
+    case "${3:-}" in ''|--stack) ;; *) die "unknown option: $3" ;; esac
+    states=$(task_states); base=""
+    st=$(awk -F '\t' -v n="$n" '$1 == n { print $2 }' <<< "$states")
+    if [ "$st" = blocked ] && [ "${3:-}" = --stack ] && base=$(stack_base "$n" "$states"); then st=ready; fi
     case "$st" in
       ready|claimed) ;;
       '') die "tasks.md has no task $n" ;;
       *) echo "quorum-map: task $n isn't ready: $st" >&2; exit 1 ;;
     esac
-    claim_task "$n" "$session" || { echo "quorum-map: session $CLAIMER already took task $n" >&2; exit 3; } ;;
+    claim_task "$n" "$session" || { echo "quorum-map: session $CLAIMER already took task $n" >&2; exit 3; }
+    [ -z "$base" ] || printf '%s\n' "$base" ;;
 
   release-task)
     n=${1:-}; session=${2:-}

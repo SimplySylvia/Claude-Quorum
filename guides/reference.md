@@ -55,11 +55,11 @@ Takes a task through every stage, or continues the active one or the task you na
 | `--until` | `spec` `plan` `build` `review` `blind` `pr` | Stops after that stage. Run again with no request, or `/quorum:run <slug>`, to continue. `build` stops after the simplify pass, before the early blind test. |
 | `--fast` | | LOW only: a short spec with no spec reviewers, no plan round, and one reviewer. Dropped for MEDIUM, HIGH, or `--from-ticket`. |
 | `--bug` | | Reproduces the bug first. Done only at `Bug: VERIFIED`. |
-| `--worktree` | | Builds the task in its own git worktree, `.claude/worktrees/<slug>`. |
+| `--worktree` / `--no-worktree` | | Builds the task in its own git worktree, `.claude/worktrees/<slug>`, or doesn't. Default: on for a task from a map, off for others. |
 | `--switch-anyway` | | Switches a [busy main working tree](running-a-task.md#busy-tree)'s branch all the same. Only you choose it. |
 | `--research` / `--no-research` | | Turns the researcher on or off. Default: on for MEDIUM and HIGH, off for LOW. |
 | `--deep-research` | `quick` `standard` `deep` | Lensed researchers in parallel, every claim checked against its source. Default `standard`. |
-| `--map` | `<map>` | Starts the next ready task of a cleared map. |
+| `--map` | `<map>` | Starts the next ready task of a cleared map, and goes on with the one after it when that one ends or [waits for you](running-a-task.md#when-a-task-waits). |
 | `--from-ticket` | `<ref>` | Starts from a ticket. Can't be combined with a request or `--map`. See [`quorum-ticket`](#quorum-ticket). |
 | `--yes`, `--models` | | See [Flags every command shares](#flags-every-command-shares). |
 
@@ -81,7 +81,7 @@ any other status it says which command comes next.
 |---|---|---|
 | `--bug`, `--research`, `--no-research`, `--deep-research` | | As in [`run`](#quorumrun). |
 | `--from-research` | `<slug> [<n>]` | Starts from an earlier `/quorum:research` report and its candidate `<n>`, without researching again. |
-| `--from-map` | `<map> <n>` | Starts task `<n>` of a cleared map's `tasks.md`, from the map's decisions. |
+| `--from-map` | `<map> <n>` | Starts task `<n>` of a cleared map's `tasks.md`, from the map's decisions. `--on <slug>`, which a run adds, builds it on a finished task that hasn't merged. |
 | `--from-ticket` | `<ref>` | Starts from a ticket, saved as quoted data in `ticket.md`. |
 | `--redesign` | `<slug>` | Restarts a `HALTED` task from one of its redesign options, at `SPECCING`. The old state is kept as `state.halted-<n>.md`. `proof-build.md`, `proof-final.md`, `simplify.md`, `plan.md`, `notes.md` and `spec-review/` move aside with the same `<n>`, such as `plan.halted-<n>.md`. |
 | `--models` | | See [shared flags](#flags-every-command-shares). |
@@ -703,6 +703,9 @@ Setting `MERGED` on a task already `MERGED` checks nothing and changes nothing. 
 the check on the default branch after it passes. So it means that check failed or never reported: a run cut off
 during the check leaves it set. It takes no other value, and `quorum-state --task <slug> clear merge_check` sets it
 to null.
+
+`base_task` is the slug of the unmerged task this one is built on. `quorum-branch start` makes the branch from that task's
+branch while it is unmerged, and `quorum-branch merge` exits 14 until it has merged.
 
 `end_choice` takes only `pr`; any other value is refused. `/quorum:run` saves it when it offers a `/clear` before the
 PR draft. The next end gate clears it and goes to `pr-draft` without asking. `quorum-state --task <slug> clear
