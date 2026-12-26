@@ -7,12 +7,13 @@ import { settle, world } from './fixtures/world'
 // The engine beneath: `ids` lists each call's id in order, a command holding `fail` ends in an error, and every row the
 // plugin leaves alone draws `engine`.
 function arena(on: On) {
-  world(on, {})
   const ids: string[] = []
   on('tool.call', { tool: 'Bash' }, (_, e, next) => {
     ids.push(e.tool_use_id)
     return e.command.includes('fail') ? { isError: true as const, result: 'boom' } : next(e)
   })
+  // After the hook above, so that one sits above the world's own tool.call hook.
+  world(on, {})
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('ui.render', ($, e) => {
     const { Text } = $.ui.resolve(e)
@@ -22,7 +23,7 @@ function arena(on: On) {
 }
 const bash = ($: Engine, command: string) => $.tool.call({ tool: 'Bash', command })
 const mount = ($: Engine, component: string, props: Record<string, unknown>) =>
-  $.ui.mount({ component, surface: 'terminal', viewport: { columns: 100, rows: 30 }, props } as never)
+  $.ui.mount({ plugin: 'quorum', component, surface: 'terminal', viewport: { columns: 100, rows: 30 }, props } as never)
 const use = (id: string | undefined, more: Record<string, unknown> = {}) =>
   ({ tool_use_id: id, tool: 'Bash', input: {}, isRunning: false, isErrored: false, isInterrupted: false, isExpanded: false, ...more })
 const result = (id: string | undefined, more: Record<string, unknown> = {}) =>
