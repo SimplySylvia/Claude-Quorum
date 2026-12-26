@@ -820,8 +820,8 @@ runs on which choice at each stage: [Which model runs at each stage](how-it-work
 
 **Slow checks.** Mark a slow `eval.md` row `Final proof only.` so only the final proof runs it. The Stop hook skips
 its checks when nothing changed since they last passed. Builds and fixes run only the tests the task's changes reach,
-when `verify-completion.sh` has an affected-tests command; the final proof runs the whole script, or leaves it to CI
-with `final_checks: ci`. All three: [Known limits](guardrails.md#known-limits).
+when `verify-completion.sh` has an affected-tests command; the final proof runs the whole script unless it has
+already passed on exactly the same files, or leaves it to CI with `final_checks: ci`. All three: [Known limits](guardrails.md#known-limits).
 
 ## Files each agent leaves
 
@@ -1000,7 +1000,7 @@ These are in `bin/`, on the Bash PATH while the plugin is enabled. From a termin
 |---|---|
 | `quorum-active-task` | Resolves, sets, or clears the active task: this session's, below |
 | `quorum-branch` | The default branch; starts a task's branch or worktree; [merges it locally](#local-merge) |
-| `quorum-checks` | Runs `verify-completion.sh` at a scope: `--changed` (what the task's changes reach) or `--full` ([Known limits](guardrails.md#known-limits)) |
+| `quorum-checks` | Runs `verify-completion.sh` at a scope: `--changed` (what the task's changes reach) or `--full`. With `--reuse`, a pass on exactly this tree counts and nothing runs ([Known limits](guardrails.md#known-limits)) |
 | `quorum-config` | Reads and writes `.claude/quorum.json` |
 | `quorum-detect-stack` | Detects the stack, its fast checks, and an affected-tests command |
 | [`quorum-files`](#quorum-files) | Records a task's changed files |

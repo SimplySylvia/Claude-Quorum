@@ -114,13 +114,13 @@ the task is `MERGED`; a drafted PR is opened only when you say yes to its descri
 **The checks run on what changed, until the end.** Rerunning a whole suite after every edit costs time and proves
 little, so each run before the final proof runs only the tests the task's changes reach, when the repo's check
 script has an affected-tests command (`/quorum:init-pipeline` offers one for nx, vitest and jest). The final proof
-runs everything once. With the `final_checks` option set to `ci`, it leaves that to the repo's CI instead.
+needs one pass of everything, and counts one already made on exactly the same files. With the `final_checks` option set to `ci`, it leaves that to the repo's CI instead.
 [Known limits](guardrails.md#known-limits) says what each needs.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="../assets/check-scope-dark.svg">
-    <img src="../assets/check-scope-light.svg" alt="Which runs of a task's checks run only what its changes reach, and which run everything. The builder while it works, the Stop hook when the builder or the session finishes (skipped when the tree already passed), the build proof (which reports the builder's pass without running it again) and each review round's fixes run only the tests the changes since the task's base commit reach, when the check script has a changed-scope command, and every other check in full. The final proof runs everything, unless final_checks is ci: then only what changed, and the pull request waits on CI. A local merge runs the whole script on the default branch, whatever the setting." width="880">
+    <img src="../assets/check-scope-light.svg" alt="Which runs of a task's checks run only what its changes reach, and which run everything. The builder while it works, the Stop hook when the builder or the session finishes (skipped when the tree already passed), the build proof (which reports the builder's pass without running it again) and each review round's fixes run only the tests the changes since the task's base commit reach, when the check script has a changed-scope command, and every other check in full. The final proof runs everything, unless everything already passed on exactly the same files, or final_checks is ci: then only what changed, and the pull request waits on CI. A local merge runs the whole script on the default branch, whatever the setting." width="880">
   </picture>
 </p>
 

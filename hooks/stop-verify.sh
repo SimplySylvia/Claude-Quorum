@@ -23,7 +23,7 @@
 # 3. Run verify-completion.sh in its own process group with a timeout (verify_timeout_s, t, default 300), at the
 #    changed scope: QUORUM_CHECK_SCOPE=changed and QUORUM_CHECK_BASE=<the task's base_sha> in its environment, so a
 #    script that reads them runs only the checks the task's changes reach (full scope, with QUORUM_CHECK_BASE empty,
-#    when the task has no base_sha); bin/quorum-checks writes the same stamp after its own pass. A run that
+#    when the task has no base_sha or the script names no QUORUM_CHECK_ variable); bin/quorum-checks writes the same stamp after its own pass. A run that
 #    times out has its whole group ended (TERM, then KILL), children and grandchildren too. Unless the task is
 #    ESCALATED, a timeout is retried once with r = min(2t, H - 60 - E) seconds, where H is the timeout of this
 #    event's stop-verify.sh entry in hooks.json (1800 when unreadable) and E the seconds the hook has run; when

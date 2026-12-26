@@ -78,11 +78,12 @@ and the path in its place.
      final-proof prompt (`<plugin root>/skills/blind-test/steps.md`), with the task's merge-base as its base commit:
 
      > Final proof. Task `<slug>`. Base commit `<the task's merge-base>`. Run
-     > `quorum-checks --task <slug> <--full or --changed>` and every row in `.tasks/<slug>/eval.md`, then give each
+     > `quorum-checks --task <slug> --reuse <--full or --changed>` and every row in `.tasks/<slug>/eval.md`, then give each
      > requirement in `.tasks/<slug>/rd.md` a verdict. Read `CLAUDE.md` first. Apply the shared writing rule,
      > `<plugin root>/skills/pipeline-laws/writing.md`.
 
      The checks run at the scope `<final_checks>` sets, as at Stage 8: `--full`, or `--changed` when it is `ci`.
+     `--reuse` counts a pass at that scope on exactly this tree and runs nothing again.
 
      Report file: `.tasks/<slug>/proof-final.md`; check it with `quorum-report-check proof
      .tasks/<slug>/proof-final.md`, and show its `Result:` line and the path, not the file. Then run `proof-check`
