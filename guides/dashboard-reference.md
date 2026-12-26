@@ -7,7 +7,7 @@ for what each part is.
 
 ## The rail and the Task card
 
-- **The rail never shows the raw status; the Task card does.**
+- **Neither the rail nor the Task card shows the raw status.** Both name the stage in plain words.
 - **The button** fills only the commands in the table below, plus `/quorum:run [--until <stage>]` for a stopped run. Any
   other command gives no button, and the rail opens or hides the panels instead.
 
@@ -59,7 +59,7 @@ for what each part is.
   a stale proof's failures may already be fixed. The Requirements section shows it either way. With more than one:
   `converged with 2 requirements unmet` and ` · 2 unmet`.
 - **The stepper:** with `--fast` the Plan stage shows as skipped. A plan built a step at a time shows the step the
-  build is on, the first that `built_steps` doesn't hold, such as `Build 3/5` with steps 1 and 2 built. It is the
+  build is on, the first that `built_steps` doesn't hold, such as `Build 3/5` with steps 1 and 2 built. The blind test reads `Try it` and the PR `Hand off`, as on the rail. It is the
   step the rail names. After Change the spec, the task shows stopped at Plan.
 - **In a worktree,** the dashboard shows the task of the worktree you're in, and Other tasks lists the repo's other
   unfinished tasks.
@@ -85,7 +85,7 @@ BUILDING; the other three are due always.
 
 - **Its answer:** an open names what it opened, such as `Quorum dashboard opened for csv-export: Agents, Files.`
 - **A hand close** is a close of a tab that the dashboard didn't make: its `✕`, ctrl+x x, or another plugin's close.
-  Closing the Quorum tab by hand also closes Agents and Files, and Plan unless the plan question is open.
+  Closing the Quorum tab by hand also closes Review, Agents and Files, and Plan unless the plan question is open.
 - **The order holds:** a tab that opens while tabs to its right are up closes and reopens them behind it, so the row
   keeps the set's order. Those closes and reopens aren't hand closes.
 - **To reach Quorum** after **Open Quorum**, press ctrl+x tab: from Files, twice.
@@ -97,14 +97,14 @@ BUILDING; the other three are due always.
   then back into the body. From Quorum it's `✕`, Files, Agents, Plan; from Files it's `✕`, Agents, Plan, Quorum.
   Enter shows the tab. Enter on the `✕` closes the shown tab.
 - **ctrl+x tab** from the rail goes into the shown tab. Each next press shows and goes into the next tab to the
-  right, from Files back to Quorum, until all four are visited; the next goes to the prompt. From the prompt it goes
+  right, from Files back to Quorum, until each one is visited; the next goes to the prompt. From the prompt it goes
   to the rail first.
 - **ctrl+x x** closes the tab the keyboard is in: on Quorum, the set, as above; on another tab, only that one.
 - **The keys line:** each tab draws, dim and wrapped whole, `In this tab: Shift+Tab to the tab row, then Enter to show
-  one · ctrl+x x to close this tab`. Agents and Files draw it first, and Plan last in its Header box (or its no-plan
+  one · ctrl+x x to close this tab`. Agents and Files draw it first, and Plan and Review last (or Plan in its no-plan
   box). Quorum draws it under its Agents and Files lines, or under the empty card with no task, ending `ctrl+x x to
   close the dashboard`.
-- **The tab row** fits all four titles in a 38-column body, with no title cut.
+- **The tab row** fits Quorum, Plan, Agents and Files in a 38-column body, with no title cut. With Review up it needs a few more.
 
 ### The Agents tab
 
@@ -168,7 +168,7 @@ BUILDING; the other three are due always.
 - **Spend** also names the models the task chose. **Other tasks** reads such as
   `1 stopped · 2 waiting for you · 2 more unfinished · 1 in worktrees`, or `2 unfinished tasks` when
   none needs you. Stopped is `HALTED` or `ESCALATED`; waiting for you is `DRAFT-AWAITING-VISUAL-SIGNOFF`, `READY` or `AWAITING-HUMAN`.
-- **`/quorum:review`:** its card sits under a task's cards, or takes the rail and pane when there's no task. A
+- **`/quorum:review`:** its card sits under a task's cards, or takes the rail and the top of the home page when there's no task. A
   finished review's row in **Reviews** opens to its findings tree.
 
 | Status | Toast outside a run |
@@ -191,7 +191,7 @@ note's submit.
 - **Width:** Claude Code places a pane it wasn't asked for only at 144 columns or more, or at 110 once you've opened
   it yourself and not closed it by hand since. When it doesn't fit, nothing happens: no toast, no retry.
 - **With the set:** a session's start and each `/quorum:*` command open it with the other tabs while the task is
-  PLANNING or BUILDING. `/quorum-dashboard` and the rail's **Open Quorum** open it when it's missing.
+  past its spec. `/quorum-dashboard` and the rail's **Open Quorum** open it when it's missing.
 - **Closed by you,** it stays closed through the set's opens until `/quorum-dashboard`, the rail's **Open Quorum** or **Read the plan**, or the
   next plan question opens it. Closing the Quorum tab closes it too, except while the plan question is open. See
   [The tabs](#the-tabs).
@@ -202,14 +202,25 @@ note's submit.
   Plan. The hint goes when the tab closes (ctrl+x x, or its `✕`).
 - **`plan.html`:** the link shows once [`quorum-render-plan`](reference.md#quorum-render-plan) writes the page, and goes if a failed render removes it.
 
-| Box | Details |
+A page with nothing to show has no name in the row. The page you press stays until the plan is approved, or until you
+press another. Then the pane starts from Progress.
+
+| Page | Details |
 |---|---|
-| Header | `3 of 4 requirements covered` (a step names it); `2 open questions` (Decide lines that aren't `none`); `checks change` (the plan lists Checks changes); the `plan.html` link (`file://` and its absolute path) and its `copy` button |
-| Ticket | Id, status, priority, title, link with a `copy` button (the whole URL), `snapshot <date>`, summary, and `▸ 3 acceptance criteria`. Text is plain, never Markdown, with control characters removed. Only an `https:` URL is a link; any other shows `no https link` |
-| The plan | The waves sit under `steps in one wave share no files and wait on no step in it`. A step's fold opens to its Why, Depends on, Commit, Reuses, Convention, Trade-off and Kind; its files with their letters (`A`, `M`, `D −<lines>`, `?` for a path not in `files.tsv`); its requirements; its Sketch or Diff (`-` red, `+` green); and this round's findings on its lines |
-| Criteria | `✓ AC1  req 1, 2 · steps 1, 2` opens to its text and the steps behind each requirement. `− AC3  left out: <why>`. Without ticket criteria: `req 1 · step 1 · A CSV route`, or `! req 5 · no step names it · Docs` |
-| Decide, Top risks | Only when the plan has them; at most three risks |
-| More | Files, Docs, Accessibility, Security, Lessons, and History (each `## Changes in round <n>` and the finding IDs each round kept). An empty row isn't shown |
+| Summary: header | `3 of 4 requirements covered` (a step names it); `2 open questions` (Decide lines that aren't `none`); `checks change` (the plan lists Checks changes); the `plan.html` link (`file://` and its absolute path) and its `copy` button |
+| Summary: To decide, The idea | The Decide lines, only when the plan has them, and the Approach |
+| Summary: Can you trust this draft? | Each draft read, or not read to the end; whether every requirement has a step; requirements without a check; how many risks. Files the plan would unlock are listed above it |
+| Summary: Ticket | Id, status, priority, title, link with a `copy` button (the whole URL), `snapshot <date>`, summary, and `▸ 3 acceptance criteria`. Text is plain, never Markdown, with control characters removed. Only an `https:` URL is a link; any other shows `no https link` |
+| Order | The steps by wave, each with what it waits for and what waits for it, and the longest path. Quorum builds one step at a time all the same |
+| Steps | A step's fold opens to what gets done; its Why, Depends on, Commit, Reuses, Convention, Trade-off and Kind; its files with their letters (`A`, `M`, `D −<lines>`, `?` for a path not in `files.tsv`); its requirements by name; its Sketch or Diff (`-` red, `+` green); its risks and tests; and this round's findings on its lines |
+| Parts | The Flow and Contract sections |
+| Requirements | `✓ AC1  req 1, 2 · steps 1, 2` opens to its text and the steps behind each requirement. `− AC3  left out: <why>`. Without ticket criteria: `req 1 · step 1 · A CSV route`, or `! req 5 · no step names it · Docs`. Then the test or check for each, and once there is a proof, whether each is met |
+| Tests | The Tests table by file, with what each asserts and what would make it fail |
+| Files | The planned files by folder, with the steps that touch each. **Open Files** shows what each holds now |
+| Risks, Docs, Promises | Every risk with its steps, and lessons from earlier tasks; the Docs section; Accessibility, Security and Checks changes |
+| Review | Each draft's kept findings, and each `## Changes in round <n>`. A finding is ticked once a later draft's changes name its ID |
+| Progress | Each step with its commit and time from `record.tsv`, or `its checks are not confirmed` |
+| Different | The Deviations section, files changed that the plan doesn't name, planned files not changed once the build is over, and what the builder couldn't check |
 
 - **Copy buttons** are the keyboard's way to a link, since a link isn't a focus stop.
 - **Folds** are remembered per task, through a refresh or reopening the pane.
@@ -320,18 +331,27 @@ The next turn takes the card away. There is none when no task was on show, when 
 as `other`, so that counts as one. The card lives in memory, so a restart of Claude Code drops it; the task is still
 [picked up at the first message or command](running-a-task.md#picking-a-task-up-again).
 
-## The resume card
+<a id="the-resume-card"></a>
 
-When a main-session answer holds a stopped run's [resume card](running-a-task.md#where-it-stops), the dashboard also
-draws it as a card above the prompt, in the terminal and in the desktop app. It shows only what the run printed: the
-task's slug, then Status, Stopped (why it stopped), Branch, Owed and Proof. A `HALTED` or `ESCALATED` status is red,
-anything owed is amber, and a proof is green at `ALL PASS` and red on a failure.
+## The stop card
 
-Its button puts the resume command in the prompt. Text you have typed stays, as the command's arguments. **Nothing is
-sent**: you press Enter. The next turn, a `/clear`, or a session start or end takes the card away; the answer keeps
-the same facts as plain text, which is also what `claude -p` and a resumed session show.
+When a main-session answer holds a stopped run's [stop card](running-a-task.md#where-it-stops), the dashboard also draws it
+above the prompt, in the terminal and in the desktop app: the reason, the task and where it was, then Why, Safe, To do and,
+for a rethink, the ways on.
 
-No card is drawn when the text has no status, or when its resume command isn't one for the task it names.
+| Colour | When |
+|---|---|
+| Red | Something is broken: the checks kept failing, took too long or were cut off, or the main branch fails after a merge |
+| Amber | The choice is yours: a rethink, a refused merge, something missing, or a question |
+| None | You asked it to stop, it paused, or Claude had an error |
+
+**A run that ends without printing one** gets a card from the task's files: `Interrupted by an error` when Claude's service
+fails or refuses the turn, and the red cards when the Stop hook stops the task.
+
+Its one button names what to do next and puts it in the prompt. Text you have typed stays after it. **Nothing is sent**: you
+press Enter. The next turn, a `/clear`, or a session start or end takes the card away; the answer keeps the same facts as
+plain text, which is also what `claude -p` and a resumed session show. No card is drawn when what it would put in the prompt
+isn't one of Quorum's own for that task.
 
 ## Announcements
 
@@ -389,6 +409,19 @@ The status alone means the run stops there, and the run's-end message follows.
 - **The hook's line in the app:** whether the app shows the hook's line beside the divider is not checked yet, so both
   rows may show.
 - **Where it reads from:** the [cleared record](reference.md#cleared-record).
+
+## Quorum's calls in the conversation
+
+- **What folds:** a command that only reads or keeps Quorum's own files (`quorum-state`, `quorum-files record`,
+  `quorum-active-task` and the like, and `rm -f`, `mkdir -p` or `test` under `.tasks/`). Joined commands fold when each
+  part is one of these. Anything else stays as it is: a pipe, a variable, a file written with `>`, a git or test
+  command, and `quorum-branch`, `quorum-verify` and `quorum-session leftovers --remove`.
+- **The line:** `› Quorum saved the task · 3 calls`, or `checked` when none of them wrote. Calls count together until Claude
+  says something or does other work.
+- **To see them:** press the line, or open the full transcript (ctrl+o).
+- **A call that failed** shows in full. So does every call from before the plugin was loaded or reloaded.
+- **Held back:** when one of [Quorum's guards](guardrails.md#what-blocks-you) refuses a call, its error text is drawn as a
+  card, such as `Held back: an edit to a file the checks use`, with the file. Claude still reads the guard's own text.
 
 ## The Map card
 
@@ -453,7 +486,7 @@ The status alone means the run stops there, and the run's-end message follows.
 - **Review:** a task HALTED after review or blind test, or ESCALATED during review, shows this tree unfolded. One halted
   at plan approval shows the Plan tree.
 - **Pressing a step** again clears it; pressing another switches.
-- **The Files tab** draws the tree at its own width. With no task on show it reads `No active Quorum task`.
+- **The Files tab** draws the tree at its own width. It is the panel's Folders page. With no task on show it reads `No task is open, so there are no files to show.`
 - **No tree** in Spec, or before a list is recorded: the Files tab reads `No file has changed yet` and
   `The tree appears once the build records its first file.` A fast-path task has no Plan steps list.
 - **Progress:** a file several steps name is `✓` only when all are built. A build not sliced into steps counts every
@@ -472,7 +505,7 @@ The status alone means the run stops there, and the run's-end message follows.
 - **Folder rollups:** with a recorded list, a folder's Lines column reads `(+N −M · K open)`: the lines its files add
   and remove, and its open findings, a zero part left out. In a narrow pane it drops `· K open`, then the whole rollup.
   A tree with no recorded list keeps `N files`, and so does a folder whose rollup is all zero.
-- **A file's diff** (terminal only): press a file that has line counts, once the list records a base, to open its
+- **A file's diff** (in the terminal and the desktop app): press a file that has line counts, once the list records a base, to open its
   diff under its findings; press again to close it and fold the row, which hides its findings too. One diff is open at
   a time: opening another file's diff closes it, and so does a filter that hides its file. It draws whole hunks to 20 lines; after any cut, **Show all** draws it to 400,
   then puts the focus back on the file's row. Each line is cut at 120 characters with `…`, and the pane's edge ends
@@ -487,7 +520,7 @@ The status alone means the run stops there, and the run's-end message follows.
     (U+200C–U+200F, U+202A–U+202E, U+206A–U+206F, U+FEFF), since those can name `.git` on Windows or HFS+. git
     never runs for it.
   - `diff refused: the path is ignored`: an added file git ignores, such as a `.env`. Under a drawn diff, `changed since this diff · press to refresh` means HEAD or the file moved since the diff, and its last run took more than 1 s, so the turn's end didn't run it again; a press runs it, and a faster one runs again on its own.
-- **Desktop, VS Code and mobile** get the filters and the rollups, and no diff: a press there folds or opens the file.
+- **VS Code and mobile** get the filters and the rollups, and no diff: a press there folds or opens the file.
 - **`file_icons`** needs a [Nerd Font](https://www.nerdfonts.com/) (v3), and shows in the terminal only.
 - **The file being edited** is highlighted for a moment in Claude's accent colour. `● editing` moves to the next file
   edited, and also clears when the task leaves Build and review. In Build, a file whose steps are

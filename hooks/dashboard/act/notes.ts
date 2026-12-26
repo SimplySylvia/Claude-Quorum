@@ -1,4 +1,4 @@
-// Saving a note from the Plan pane: the dashboard's only write.
+// Saving a note from the Plan pane: with comments.ts, all the dashboard writes.
 
 import type { EngineInterface } from 'claude-code'
 import { parsePlanNotes, setPlanNote } from '../model/plan-md.js'
@@ -8,7 +8,7 @@ import { getPlanTab, getTask, updatePlanTab } from '../state/atoms'
 import { memory } from '../state/memory'
 import { redraw } from './redraw'
 
-// Save the Plan pane's note `key` (`step:<n>` or `whole`) of task `slug` as `value`: the dashboard's only write. It
+// Save the Plan pane's note `key` (`step:<n>` or `whole`) of task `slug` as `value`. It
 // reads .tasks/<slug>/plan-notes.md afresh (a read that fails counts as an empty file only when fs.exists then says
 // the file is missing), sets the note with setPlanNote, writes the result when it changed, and keeps the notes it
 // wrote in the planTab atom. Only while the task on show is `slug` at PLANNING. A failure keeps `value` as that box's

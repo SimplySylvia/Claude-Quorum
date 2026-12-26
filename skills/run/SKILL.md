@@ -131,7 +131,7 @@ run starts a new task; for a MEDIUM or HIGH task, or with `--from-ticket`, it's 
   A one-word request that names an existing task continues it, even when the user meant a new request with the same
   word. A word that names no task stays a request for a new task. For a slug:
   - With `--map` or `--from-ticket`, say the slug can't be combined with them, run
-    `quorum-run leave ${CLAUDE_SESSION_ID}`, and stop. This stop prints no resume card.
+    `quorum-run leave ${CLAUDE_SESSION_ID}`, and stop. This stop prints no stop card.
   - Otherwise run `quorum-active-task --set <slug>`, then `quorum-active-task`. A stderr line from `--set` about
     another session's pointer is a warning: its exit is still 0, and the **`--set`'s warning** rule
     in section 3 says what to do with it. Decide on `--set`'s exit and the next output.
@@ -147,7 +147,7 @@ run starts a new task; for a MEDIUM or HIGH task, or with `--from-ticket`, it's 
     `fix/` branch, name that branch (if not named already) and give `git switch <default>` in `<main>` (`<default>`
     as `quorum-branch default --strict` prints it), and say that this takes the main working tree off that task,
     which is still building there. Then say `/quorum:run <slug>` continues, run
-    `quorum-run leave ${CLAUDE_SESSION_ID}`, and stop. This stop prints no resume card. For example:
+    `quorum-run leave ${CLAUDE_SESSION_ID}`, and stop. This stop prints no stop card. For example:
     - in `<main>` on `feat/other`, with the task's worktree set: "`<main>` is on `feat/other`, task other's branch.
       Start a session in `<worktree>`."
     - in task bar's worktree, with no worktree set for the task: "This session is in `<code>`, task bar's worktree.
@@ -175,16 +175,14 @@ run starts a new task; for a MEDIUM or HIGH task, or with `--from-ticket`, it's 
   says.
 - **The opening line.** Before you follow the first stage, and before any question it asks, send this line as a
   message of its own. Every run sends it, a continued run and a run after a clear included: it is how the user
-  learns where the run will stop, so never skip it or fold it into a question. Its shape, one line, each part after
-  the first only when it applies:
+  learns where the run will stop, so never skip it or fold it into a question. Run
+  `quorum-say --task <slug> start`, or `quorum-say start --new` when the run has no task yet, and show what it prints as
+  it is. Add each of these only when it applies:
 
-  `▸ Run <slug or "new task">: <the stages ahead> · stops to ask at <where> · --until <stage> stops it after <stage> · may offer a /clear after research, between review rounds and before the PR draft · carried over: <settings>`
-
-  - **The stages ahead** start at the task's status (on the fast path: spec, build, review, end gate). **Where it
-    stops to ask** names the gates ahead: the spec's questions, plan approval, the end gate.
-  - **The `/clear` part** is there unless the run has `--yes` (typed or carried) or `<clear_gate>` is `0`.
-  - **Carried over** is there when the run carries the settings of a run that a clear or a `/clear` offer paused; it
-    names each one, for example `carried over: --until review, --yes, task x, 3 stages`.
+  - `--until <stage>` and `--yes`, as the run has them (typed or carried).
+  - `--offers-clear`, unless the run has `--yes` (typed or carried) or `<clear_gate>` is `0`.
+  - `--carried '<settings>'` when the run carries the settings of a run that a clear or a `/clear` offer paused, each
+    one named, for example `--carried '--until review, --yes, task x, 3 stages'`.
 
 ## 2. The loop
 
@@ -200,7 +198,7 @@ clear the active task when they finish (`READY`,
 only for the first stage of a run that starts a new task. If a stage needs the task active and it isn't, set it
 again with `quorum-active-task --set <slug>`. Stop at a row that
 says stop, after the stage `--until` names, or after 12 stages in one run, counting a carried `stages <n>` as
-stages already followed (then end with the resume card, section 4).
+stages already followed (then end with the stop card, section 4).
 
 | Status | Stage to follow | Arguments | `--until` name |
 |---|---|---|---|
@@ -315,9 +313,11 @@ that fits (case 3 or 4, which keep a drafted PR).
      an untracked file can make a broken merge pass;
    - log its result (passed, failed, or didn't finish) under `## Local merge`;
    - **on a pass:** `quorum-state --task <slug> clear merge_check`, then `quorum-state --task <slug> set status
-     MERGED`, and say so, then the removals **Learned-rule rows.** names. If that is refused, show the refusal and leave the status as it is;
+     MERGED`, and show what `quorum-say --task <slug> merged <default> <merge commit>` prints, as it is, then the
+    removals **Learned-rule rows.** names. If that is refused, show the refusal and leave the status as it is;
    - **on a failure, or a check that doesn't finish:** keep `merge_check: failed`, don't set `MERGED`, keep the merge
-     commit, and show the failed checks and the undo, for the user to run. The undo is `git reset --keep HEAD~1` on
+     commit, and show what `quorum-say --task <slug> stop broken --undo '<the undo>' --why '<the checks that failed, by
+    name>'` prints, for the user to run. The undo is `git reset --keep HEAD~1` on
      `<default>` in the main working tree, only while `git rev-parse refs/heads/<default>` is still the logged merge
      commit; otherwise it is `git revert -m 1 <merge commit>`. Quorum never runs the undo. Say that `/quorum:run`
      offers the task again: its section 1 lists it, and (1) or (2) takes it up.
@@ -363,7 +363,7 @@ unavailable: <its stderr line>`, and the end gate goes on as it is without this 
 - **Rewrite.** Name `/quorum:codify-lesson` with the rule and the finding it misjudged, for the user to run. Write
   nothing.
 - Neither choice restores a finding, reopens the review, changes the status, or commits `REVIEW.md`. Say these
-  lines with section 4's end-of-task bullets, before the resume card where one prints.
+  lines with section 4's end-of-task bullets, before the stop card where one prints.
 
 ## 3. Rules while running
 
@@ -403,10 +403,12 @@ unavailable: <its stderr line>`, and the end gate goes on as it is without this 
   asks once and then saves its reply with a `.from-reply` marker, and each step checks the file with
   `quorum-report-check`, starting the agent once more when it fails. In the chat, show a
   gate's content in full (the research options, the spec review, the plan, the summary before human review), and
-  for everything else one line per stage: what ran and its result, for example
-  `▸ Review round 1: 1 IMPORTANT kept (Unescaped CSV fields) → builder`. A review round's line is followed by its
-  learned-rule rows (the review loop's step 2, sub-step 6). The build's line is followed by the overlap card, or its one
-  no-shared-file line, in full (the build's section 4).
+  for everything else what the stage's steps tell you to print with `quorum-say`, as it is. A script writes those
+  messages from the task's files, so add no summary of your own before or after one, and never reword it. A review
+  round's message is followed by its learned-rule rows (the review loop's step 2, sub-step 6). When `quorum-say` exits
+  non-zero, say in one plain line what ran and its result instead, with no status name in capitals. When a
+  `## Default taken` block has just been logged, run `quorum-say --task <slug> carried` and show what it prints: the task
+  went on past a limit.
 - **A message typed during a run is a note.** Once the task exists and `quorum-state --task <slug> get status` isn't
   `SPECCING`, a plain message the user types while the run works is a note, except for these:
   - An answer to an open question is not a note: an AskUserQuestion answer, or a plain-text reply that picks one of
@@ -439,22 +441,26 @@ unavailable: <its stderr line>`, and the end gate goes on as it is without this 
   old_string is the last entry, from its `###` line to the end of the file). Save it with the Write or Edit tool
   only: the message goes in word for word, each line as `> ` (an empty line as `>`), and never in `echo`, a heredoc
   or a redirect. A saved note is never edited or reworded. When the Write or Edit fails, say so in one line and give
-  no `Saved for` reply.
+  no `Noted` reply.
 
-  Then reply with one line, `Saved for <stage> (<agent>)`, naming the next agent the run expects to start with the
-  note in its prompt, read from the loop's row and the stage's steps: for example `Saved for plan (the planner)` or
-  `Saved for review round 2 (the builder's fix pass)`. Never name an agent already running: its prompt is fixed.
+  Then reply with one line, `✓ **Noted** · <who> reads it <when>`, naming the next agent the run expects to start with
+  the note in its prompt, read from the loop's row and the stage's steps: for example `✓ **Noted** · the planner reads
+  it next`, `✓ **Noted** · the builder reads it before step 2` or `✓ **Noted** · the builder reads it with the fixes
+  from round 2`. Never name an agent already running: its prompt is fixed.
   Never name `quorum:blind-user`, which never reads notes: when the blind user is next, name the first agent after it
-  that reads them. When no further agent that reads notes will start, name the end gate: `Saved for the end gate`.
+  that reads them. When no further agent that reads notes will start, say who does: `✓ **Noted** · it waits for
+  your review`.
   Between a `Change the spec` answer and the halt (the bullet below), no agent will start, so a note saved then gets
-  this reply in place of `Saved for`, and is not judged for the spec-change question: `Saved, but the task is
-  halting for --redesign, which moves notes.md aside: say it again in the redesign.`
+  this reply instead, and is not judged for the spec-change question: `◆ **Noted, but it won't carry over** · the task
+  is stopping for a new design. Say it again there.`
 
   Every agent you start after a note carries the notes line, as the shared **Reports.** rule says
   (`skills/review-loop/steps.md`, **Reports.**): the end gate's prover included, `quorum:blind-user` never.
 - **A note that would change the spec.** After the reply, judge whether the note adds, drops or contradicts an
-  `rd.md` requirement or an `eval.md` row. Only then, name it (`req <n>`, `row <#>`) and ask at once, before you start
-  the next agent: `Keep as a note` or `Change the spec`. Ask with AskUserQuestion where it's offered, worded as
+  `rd.md` requirement or an `eval.md` row. Only then, say so in one line, such as `◆ **That would change requirement 2** ·
+  you asked for quotes only where they're needed`, naming what the user agreed to in plain words (a row is `check <n>`).
+  Then ask at once, before you start the next agent: `Keep as a note` (the agreed requirement wins) or `Change the spec`
+  (the build stops and is planned again). Ask with AskUserQuestion where it's offered, worded as
   `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` says, and as a numbered plain-text question otherwise.
   Never decide alone, and never ask on a note you don't judge to change the spec. No step writes a note's text into
   `rd.md` or `eval.md`.
@@ -466,7 +472,7 @@ unavailable: <its stderr line>`, and the end gate goes on as it is without this 
     and what it is decides the question:
     - A question about the run: answer it, save nothing, and ask the spec-change question again. It stays open.
     - A message saved as a note (one that steers, or both asks and steers): it closes the question as no answer, so
-      the first note stays a steer. The new note gets its `Saved for` reply and is judged next.
+      the first note stays a steer. The new note gets its `Noted` reply and is judged next.
     - A request to stop: it closes the question as no answer, and the run stops as section 4 says.
     - An empty message is ignored, and the question stays open.
   - `Change the spec` runs these, in this order:
@@ -474,12 +480,13 @@ unavailable: <its stderr line>`, and the end gate goes on as it is without this 
        at the end of the file, with the date from `date '+%Y-%m-%d'`. When today's section exists, add the entry
        under it; otherwise start that section at the end of the file.
     2. Write `.tasks/<slug>/tmp/post-mortem.md`: a `## Post-mortem` block that quotes the note, names what it
-       changes, and offers two redesign options, the spec changed as the note asks or the spec as it stands. Log it
+       changes, and offers two redesign options in the shape `skills/review-loop/steps.md` section 5 gives, the
+       spec changed as the note asks or the spec as it stands. Log it
        with `quorum-state --task <slug> log < .tasks/<slug>/tmp/post-mortem.md`, so no command line holds the note.
     3. `quorum-state --task <slug> set status HALTED`.
     4. `quorum-active-task --clear`.
     5. `quorum-run leave ${CLAUDE_SESSION_ID}`.
-    6. Tell the user to type `/quorum:spec-and-eval --redesign <slug>`, and end with section 4's resume card.
+    6. Tell the user to type `/quorum:spec-and-eval --redesign <slug>`, and end with section 4's stop card.
 
     When an agent you started is still running, do 1 and 2 at once and start no other agent. Do 3 to 6 once each
     running agent hands back and its report is checked. A note saved in that wait gets the halting reply (above).
@@ -496,7 +503,7 @@ status didn't change (a precondition failed), or the user ends the run), run
 `quorum-run leave ${CLAUDE_SESSION_ID}` before you stop.
 
 **A gate left open in plain text.** Where AskUserQuestion isn't offered (for example under `claude -p`), a stage
-gate's or the end gate's question ends the turn. Once `.tasks/<slug>/state.md` exists, that message holds the resume
+gate's or the end gate's question ends the turn. Once `.tasks/<slug>/state.md` exists, that message holds the stop
 card first and the numbered question last. It runs no `quorum-run leave`: the answer continues the same run. A
 question asked before `state.md` exists prints no card: section 1's questions, and the spec stage's questions before
 its step 4.1 creates the task (the why-first question, and the tier and choices call), for a map task or a ticket
@@ -519,9 +526,10 @@ which stops here and marks it. A run that continues another task or starts a new
 marker is written afresh and it is guarded as any run. The marker goes when `/quorum:run` is run again and that run
 ends on anything but an escalation, when the session ends (a clear keeps the marker for the next session to
 adopt), or when the user runs `quorum-run leave` by hand. On an
-escalation, run `quorum-run escalated ${CLAUDE_SESSION_ID}` first, then print the resume card as the last message.
-A Stop-hook escalation at the run's own turn end prints no card: that turn has no chance to print one. The next
-`/quorum:run` that continues the escalated task (section 2's `ESCALATED` row) prints it.
+escalation, run `quorum-run escalated ${CLAUDE_SESSION_ID}` first, then print the stop card as the last message.
+A Stop-hook escalation at the run's own turn end prints no card: that turn has no chance to print one. The dashboard
+draws one from the task, and the next `/quorum:run` that continues the escalated task (section 2's `ESCALATED` row)
+prints it.
 
 **A `/clear` offer.** Three boundaries end their turn with one: after the research approach is saved, between review
 rounds, and before the PR draft (the end gate's case 4). It is not an end of the run. It runs
@@ -530,8 +538,8 @@ and changes no status. The resume command continues the run: a flagless `enter` 
 and marks them `carried`, as after a clear. A Stop-hook block after a between-rounds offer withdraws it, and
 review-loop's sub-step 8 puts the stage count back with `quorum-run stage`. It is not in the end list above.
 
-**The resume card.** When the run ends with a task (a slug) whose status isn't `MERGED`, its last message is the
-resume card. It prints on:
+**The stop card.** When the run ends with a task (a slug) whose status isn't `MERGED`, its last message is the
+stop card. It prints on:
 
 - the end gate's stop (cases 1, 2 and 4), and a re-run of the check at case 1 that fails or doesn't finish;
 - a refused merge (case 5, after a refusal or the one re-proof);
@@ -542,7 +550,7 @@ resume card. It prints on:
 
 No card prints on these ends:
 
-- the end gate's merge went through in this run (case 6: its check passed, failed or didn't finish);
+- the end gate's merge went through in this run (case 6 prints its own message, whatever its check did);
 - the end gate drafted a PR, or kept an existing draft (case 3, or case 4's "Draft a PR", or the PR draft a saved
   `end_choice` starts);
 - a `/clear` offer (it is not an end of the run);
@@ -564,64 +572,25 @@ task (the end gate answered: merge, PR, or stop), say these, before the card whe
 
 The card is the run's last message, after these bullets where both apply.
 
-**What the card holds.** Plain Markdown: a bold title line and a list, with no HTML, table or `$.ui.place` row, so
-it reads the same in the app, a terminal and `claude -p`. The dashboard also draws it as a card above the prompt,
-read from this text (`hooks/dashboard/model/resume-card.ts`), so keep the title and the labels exactly. Its fields, in this
-order:
+**The card is a script's.** Run `quorum-say --task <slug> stop <kind>` and show what it prints as it is, with nothing
+added inside it. It reads the task's files for the stage, what is safe, what is still to do and the command that goes on,
+and picks the words from the kind. The dashboard draws the same card above the prompt with a button, read from this text.
 
-```markdown
-**Resume card · <slug>**
+| Why the run ends | `<kind>` |
+|---|---|
+| `--until <stage>` was reached | `until <stage>` |
+| The user chose to stop at a question or at the end gate | `chosen` |
+| The user ends the run | `user` |
+| The 12-stage cap | `cap` |
+| A stage's precondition failed | `missing` |
+| The merge was refused | `merge` |
+| The check after a merge failed or didn't finish | `broken`, with `--undo '<command>'` |
+| A gate's question stays open in plain text | `question` |
+| The task is `HALTED` or `ESCALATED` | `chosen`: the card reads the status |
 
-- **Status:** <status> · round <round> · <risk>
-- **Why it stopped:** <one line: the choice, `--until <stage>`, the halt, the cap, the precondition and its fix, the user, or the escalation>
-- **Resume:** `/quorum:run <slug>` (`/quorum:spec-and-eval --redesign <slug>` for a `HALTED` task)
-- **Branch:** `<branch>` (or `not created yet`), then `<worktree>` when it is set
-- **Owed:** <each `pending_findings` entry, `row <#>`, `req <n>`, `human review`, or `nothing`>
-- **Proof:** `<proof file>` · <its `Result:` line> (or `no proof yet`)
-```
+Add `--why "<reason>"` when you know the reason better than the task's files do: which check failed and what it expected,
+what the refused merge needs, which precondition is missing and what fixes it, or what kept coming back before a halt.
+One line of plain words, 20 at most, with no status name. Leave it out for `until`, `user`, `cap` and `question`. In a
+Bash call put it in single quotes, with each `'` in it written `'\\''`.
 
-- **Status:** `<status> · round <round> · <risk>`. On an escalation it reads
-  `ESCALATED (from <escalated_from>) · round <round> · <risk>`.
-- **Why it stopped:** one line naming the stop: the gate's or the end gate's choice, `--until <stage>`, the halt,
-  the 12-stage cap, the precondition that failed and what fixes it, the user ended it, or the escalation. On an
-  escalation it reads, from `state.md` only, by `escalated_cause`:
-  - `failed`, or empty (a task escalated before the cause was kept):
-    `the checks failed <stop_blocks> times in a row (escalated from <escalated_from>)`.
-  - `timeout`: `the checks timed out <stop_timeouts> times in a row (escalated from <escalated_from>)`.
-  - `killed`: `the system ended the checks <stop_timeouts> times in a row (escalated from <escalated_from>)`.
-- **Resume:** the exact command in backticks: `/quorum:spec-and-eval --redesign <slug>` for a `HALTED` task, and
-  `/quorum:run <slug>` for every other status the card prints at, `ESCALATED` included.
-- **Branch:** what `quorum-branch branch-of <slug>` prints, in backticks. Then, when `worktree` is set, its path in
-  backticks, as it is.
-- **Owed:** each `pending_findings` entry as `quorum-state` prints it. Each row of the last proof file's checks table
-  (`| # | Check | Result | Evidence |`) whose Result isn't `PASS` (a `SKIPPED` row included), as `row <#>`. Each row of
-  a final proof's requirements table (`| Req | Verdict | Evidence |`) whose Verdict isn't `MET`, as `req <n>`. For a
-  MEDIUM or HIGH task at `READY` or `AWAITING-HUMAN`, `human review`, unless the review is logged as done: the last
-  `review done at <tip>` line in `state.md` names the branch's tip now. Case 4 logs that line only when the user chose
-  the merge, so a refused merge (case 5) leaves the review off. Once the branch gets a commit the user didn't see (a
-  merge refused with exit 8 goes back to review), or when no such line exists, the review is owed again. The end-of-task
-  bullets above use this same test, so the card and the bullets agree.
-- **Proof:** the last proof file's name in backticks, then its `Result:` line.
-
-**Where the values come from.** Read every value when you write the card, never from memory:
-
-- `status`, `round`, `risk`, `worktree`, `pending_findings`, `stop_blocks`, `stop_timeouts`, `escalated_cause` and
-  `escalated_from` with `quorum-state --task <slug> get <key>`;
-- the branch with `quorum-branch branch-of <slug>`;
-- whether the review is logged as done: the last line `grep '^review done at ' .tasks/<slug>/state.md | tail -n 1`
-  prints names the same commit as `git rev-parse <branch>`;
-- the proof from the last proof file: the newer by modification time of `.tasks/<slug>/proof-build.md` and
-  `.tasks/<slug>/proof-final.md`, which is the first line `ls -t` prints for the two that exist:
-
-```bash
-ls -t .tasks/<slug>/proof-build.md .tasks/<slug>/proof-final.md 2>/dev/null | head -n 1
-```
-
-The fallbacks `not created yet`, `no proof yet` and `nothing` win over `unreadable`:
-
-- Branch reads `not created yet` when `quorum-branch branch-of <slug>` exits non-zero (no branch yet).
-- Proof reads `no proof yet` when neither proof file exists, and Owed then lists no proof rows.
-- Owed reads `nothing` when no `pending_findings` entry, proof row or human review is owed.
-- A field reads `unreadable (<the command>)` only when its `quorum-state --task <slug> get` exits non-zero, or
-  prints nothing for a key the card needs: `status`, `round`, `risk`, or `escalated_from` on an `ESCALATED` task
-  (`quorum-state` prints nothing for a `null` key). The card still prints.
+When the script exits non-zero, say in one line where the task is and give `/quorum:run <slug>`.

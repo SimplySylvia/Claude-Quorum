@@ -2,7 +2,7 @@
 
 import { endCall, isRecorded, keepTicking, noteChunk, readOutcomes, recordStep } from '../act/agents'
 import { announceWaiting, noteTurnEnd } from '../act/announce'
-import { retireOffer, showOffer, showResume } from '../act/clear-offer'
+import { retireOffer, showNext, showOffer, showResume } from '../act/clear-offer'
 import { refreshDiffs } from '../act/diffs'
 import { checkCleared } from '../act/divider'
 import { clearEdit } from '../act/edits'
@@ -15,7 +15,7 @@ import { endOfTurn } from '../model/agents'
 import { APPROVAL_SOURCE } from '../draw/approval-frame'
 import { updateAgents, updateSkill } from '../state/atoms'
 import type { On } from '../state/constants'
-import { chunkAt, doneIds, memory } from '../state/memory'
+import { callRuns, chunkAt, doneIds, memory } from '../state/memory'
 
 export function registerTurns(on: On, maxRounds: number) {
   // Each request a recorded Quorum agent makes: its current call ends as the step starts (one agents write), each
@@ -29,6 +29,8 @@ export function registerTurns(on: On, maxRounds: number) {
     const stream = next(e)
     for await (const chunk of stream) {
       if (ours !== null) noteChunk($, ours)
+      // Something said between two of Quorum's own calls: they don't fold into one line across it.
+      if (e.agentId === undefined && chunk.kind === 'text' && chunk.text.trim() !== '') callRuns.cut()
       yield chunk
     }
     const step = await stream.result
@@ -61,8 +63,10 @@ export function registerTurns(on: On, maxRounds: number) {
       noteTurnEnd($, e.reason, turn)
       // The /clear offer card, beside the refresh and never awaited: it draws only for this turn's offer.
       if (e.reason === 'answer') void showOffer($, done.text)
-      // A stopped run's resume card, from the same text.
+      // A stopped run's stop card, from the same text.
       if (e.reason === 'answer') showResume($, done.text)
+      // What to do next after a map's, a research's, a review's or a setup's last word, from the same text.
+      if (e.reason === 'answer') showNext($, done.text)
       // The skill record this turn owns, as it stood at its end: only that one is settled.
       const owned = await liveRecord($).then(r => r?.n ?? null, () => null)
       await refresh($, maxRounds, false, e.reason === 'error' || e.reason === 'refusal' ? { died: e.reason } : {})
@@ -85,6 +89,7 @@ export function registerTurns(on: On, maxRounds: number) {
   on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined) {
       memory.turnNo++
+      callRuns.cut()
       memory.runTurn = { asking: 0, ended: null, isIdle: false, isRunning: true }
       memory.isQuiet = false
       retireOffer()

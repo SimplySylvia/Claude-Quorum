@@ -61,7 +61,8 @@ reply there with an empty `<path>.from-reply` beside it. When the agent has hand
 and not empty: check `test -s <path>` about once a second, for up to 10 seconds. Then run `quorum-report-check <kind>
 <path>` with the kind the step names; a file still missing fails it. On a failure, try once more: `rm -f <path>
 <path>.from-reply` and start the agent anew with the same prompt (a step that starts the builder or the planner says
-how it asks again instead), then wait and check again. A second failure stops the step: say which report failed and
+how it asks again instead), say one line, `↻ **The <agent, in plain words> didn't finish** · started again, try 2 of 2`
+(such as `The tests reviewer`), then wait and check again. A second failure stops the step: say which report failed and
 show the line the helper printed, unless the step says how it goes on. To ask an agent again without starting it anew,
 do it the same way: remove both files first, then wait. Outside a user gate, show the hand-back (the status line and
 the path), not the file, and take what the step decides on from the file with helpers and greps. If a reply is not one
@@ -231,9 +232,9 @@ When research only lays out options, the choice between them is a `grilling` tic
    <n> "<why>"`. If it changes another open ticket's question, edit that ticket; if it undoes a resolved decision,
    ask the user (AskUserQuestion where it's offered, worded as `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md`
    says), then [revise it](#revise-a-decision). Run `quorum-map check` and fix every `ERROR`.
-7. **One ticket per session.** Stop after one (research tickets aren't counted): `quorum-map leave`, then show the
-   decision, what it unblocked, and the new frontier by name. The next step is `/quorum:map <slug>` again, in a
-   fresh session, so each decision gets a clear context.
+7. **One ticket per session.** Stop after one (research tickets aren't counted): `quorum-map leave`, say that
+   the next question goes in a fresh session, so each decision gets a clear context, then end with what
+   `quorum-say decided <slug> <NN>` prints, as it is: the decision, what it opens up, and the next step.
 
 Several sessions can work one map at once: the frontier and the claims keep them off each other's tickets. Two
 grilling tickets at once can still ask you the same thing twice, so one at a time is the safer default.
@@ -333,4 +334,5 @@ The map is cleared: every ticket is resolved or out of scope, and nothing is lef
    there are or what they wait on, review once more (N = 2); never a third time.
 5. `quorum-map leave`, then show the tasks with `quorum-map --map <slug> tasks`. Each starts with
    `/quorum:spec-and-eval --from-map <slug> <n>`, once the tasks it waits on have merged; `/quorum:run --map <slug>`
-   takes the next ready one through the whole pipeline. Start nothing yourself.
+   takes the next ready one through the whole pipeline. End with what `quorum-say mapped <slug>` prints, as it is.
+   Start nothing yourself.

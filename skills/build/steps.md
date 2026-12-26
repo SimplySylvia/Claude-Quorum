@@ -54,7 +54,8 @@ reply there with an empty `<path>.from-reply` beside it. When the agent has hand
 and not empty: check `test -s <path>` about once a second, for up to 10 seconds. Then run `quorum-report-check <kind>
 <path>` with the kind the step names; a file still missing fails it. On a failure, try once more: `rm -f <path>
 <path>.from-reply` and start the agent anew with the same prompt (a step that starts the builder or the planner says
-how it asks again instead), then wait and check again. A second failure stops the step: say which report failed and
+how it asks again instead), say one line, `↻ **The <agent, in plain words> didn't finish** · started again, try 2 of 2`
+(such as `The tests reviewer`), then wait and check again. A second failure stops the step: say which report failed and
 show the line the helper printed, unless the step says how it goes on. To ask an agent again without starting it anew,
 do it the same way: remove both files first, then wait. Outside a user gate, show the hand-back (the status line and
 the path), not the file, and take what the step decides on from the file with helpers and greps. If a reply is not one
@@ -198,7 +199,8 @@ step K (N is the number of `quorum-plan steps`):
    > `.tasks/<slug>/rd.md`, `.tasks/<slug>/eval.md`, and `.tasks/<slug>/plan.md`. Steps <`quorum-state get
    > built_steps`, or "none"> are built and committed; don't redo them, and don't start later steps. Step K:
    > <`quorum-plan show K`>. Leave the repo's checks passing, commit one commit for this step, and note any
-   > deviation under the plan's `## Deviations`. There are no review findings yet. Apply the shared test rule,
+   > deviation under the plan's `## Deviations`, on a line that starts `- Step K: `. There are no review findings
+   > yet. Apply the shared test rule,
    > `<plugin root>/skills/pipeline-laws/tests.md`. Apply the shared writing rule,
    > `<plugin root>/skills/pipeline-laws/writing.md`.
 
@@ -206,12 +208,10 @@ step K (N is the number of `quorum-plan steps`):
 
 2. When it hands back (its SubagentStop hook has made the checks pass), `quorum-state push built_steps K`, then
    `quorum-files record`, at once: the commit and the checks don't depend on the report, so a report that fails
-   later never builds step K again. Then wait for its report and check it as **The builder's report** says, and say
-   one line: `▸ Build step K/N: <what it did>, <commit>`, with `<what it did>` from the report's **Changes** item,
-   `<commit>` from the status line's `last <short sha>` (`no commit` for `Built: 0 commits`), and the line
-   `quorum-files record` printed to stderr appended, if it printed one. After `<commit>` and before any
-   `quorum-files record` line, the line gains `; not verified: <the item, joined on one line>` from the status
-   line's `Not verified:` part, and nothing when that part is `nothing`.
+   later never builds step K again. Then wait for its report and check it as **The builder's report** says, run
+   `quorum-say step K --since <the second you kept>`, and show what it prints as it is, in place of the hand-back:
+   it is one line, or a card when the step went off the plan, and it names what the builder didn't verify. When
+   `quorum-files record` printed a line to stderr, show that line under it.
 
 If a step can't be finished (the Stop hook escalates the task after failed or timed-out checks), stop and say which
 step. The next `/quorum:build` or `/quorum:run` starts at that step, not at the beginning. When `quorum-plan next`
@@ -219,17 +219,12 @@ prints nothing, every step is built: go on to the proof.
 
 ## 4. Report
 
-Show the builder's status line and the path `.tasks/<slug>/build-report.md`, not the file, and for one builder the
-line `quorum-files record` printed to stderr, if it printed one. For one builder (a whole-plan build or a fast-path
-build), show its **Not verified** item by name: the status line's `Not verified:` part. Where this stage's report is
-cut to one line (a `/quorum:run` keeps the chat to one line per stage), that line carries the item in the same form
-as a sliced build's per-step line: `; not verified: <the item, joined on one line>`, or nothing when the item is
-`nothing`. A sliced build has said it on each step's line, so neither applies to it.
+Nothing is said about the build until the prover is done: what it finds goes into the same line. For one builder,
+show the line `quorum-files record` printed to stderr, if it printed one.
 
 Before the prover, run `quorum-overlap branch --card` and show its stdout as printed (its stderr lines are not
 shown). The report only warns: the stage goes on whatever it prints, and nothing is asked. With nothing printed,
-say nothing about overlap. Where this stage's report is cut to one line (a `/quorum:run`), show the card, or the one
-line it prints when no file is shared, in full right after that line.
+say nothing about overlap.
 
 Then start `quorum:prover`:
 
@@ -241,11 +236,13 @@ Then start `quorum:prover`:
 > proof runs those, so report each with Result `SKIPPED` and Evidence `final proof only`. Read `CLAUDE.md` first.
 > Apply the shared writing rule, `<plugin root>/skills/pipeline-laws/writing.md`.
 
-Report file: `.tasks/<slug>/proof-build.md`; check it with `quorum-report-check proof .tasks/<slug>/proof-build.md`,
-and show its `Result:` line and the path. If any row fails (its `| FAIL |` rows), say which, and offer to start the
-builder again with the failures (AskUserQuestion where it's offered, worded as
+Report file: `.tasks/<slug>/proof-build.md`; check it with `quorum-report-check proof .tasks/<slug>/proof-build.md`.
+Then run `quorum-say built` and show what it prints as it is, with nothing added, in a `/quorum:run` too: one line, or
+a card that names what changed from the plan, what the builder didn't verify, and each check that fails or couldn't
+run. It takes the place of the builder's status line and the proof's `Result:` line. If any row fails (its `| FAIL |`
+rows), offer to start the builder again with the failures (AskUserQuestion where it's offered, worded as
 `<plugin root>/skills/pipeline-laws/asking.md` says). Once that builder is done, start `quorum:prover` again with
-the same prompt and Report file, and check the new `.tasks/<slug>/proof-build.md` as before, so the proof shows the
-retried build.
+the same prompt and Report file, check the new `.tasks/<slug>/proof-build.md` as before, and run `quorum-say built`
+again, so the proof and the line show the retried build.
 
 The next steps are `/quorum:simplify-diff`, then `/quorum:review-loop`; for a MEDIUM or HIGH task the early blind test (`/quorum:blind-test`) comes first, between the two.

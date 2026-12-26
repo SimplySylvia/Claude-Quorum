@@ -38,7 +38,7 @@ async function railRow($: EngineInterface, e: RenderOf<'AbovePrompt'>) {
     if (to.kind === 'fill') void fillPrompt($, to.command)
     else if (to.kind === 'plan') void pressPlan($, slug, listed)
     else if (to.kind === 'hide') void hidePanels($)
-    else void pressDashboard($, dueTabs(t?.status ?? ''), listed, slug)
+    else void pressDashboard($, dueTabs(t?.status ?? '', t?.round ?? 0), listed, slug)
   }
   // A map session takes the rail from the task, and a task takes it from a review running beside it.
   if (m?.isSession) return drawRail($, e, mapRail(m.slug, mapWaits(m), mapStepper(m, await getMapStates($)), mapPhase(m), up.includes(QUORUM_PANE)), press)
