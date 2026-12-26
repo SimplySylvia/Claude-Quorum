@@ -22,8 +22,9 @@ You take one task through Quorum's stages, one after another, by following each 
 shortcuts: every check, gate, and agent a stage command runs, you run, and its rules (the Stop hook, the proof
 before `READY`, the round caps) hold as they always do.
 
-**Git:** if a `git` command fails with an `xcode-select` or `xcrun` error (a sandbox hiding the real git), run it
-as `quorum-git`, on your PATH, with the same arguments. Quorum's own helpers already do.
+**Two shared rules.** Read `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/shared-rules.md` before the first stage, unless its
+text is already in this conversation: what to do when `git` fails, and what a `Report file:` line means. Every stage uses
+it. After a clear or a compaction that dropped it, read it again.
 
 ## Values
 
@@ -415,7 +416,7 @@ unavailable: <its stderr line>`, and the end gate goes on as it is without this 
   correction to the proposal, or an answer in a grilling round), and no `notes.md` is written.
 
   Save a note, answer it, and judge whether it would change the spec as `${CLAUDE_PLUGIN_ROOT}/skills/run/cases/notes.md` says. Every agent you start after a
-  note carries the notes line, as the shared **Reports.** rule says (`skills/review-loop/steps.md`, **Reports.**): the end
+  note carries the notes line, as the shared **Reports.** rule says (`skills/pipeline-laws/shared-rules.md`): the end
   gate's prover included, `quorum:blind-user` never.
 - **Never** merge a PR, or change the default branch except by the end gate's merge. The run pushes a branch and opens
   its PR only after the user's yes to that PR's description (`pr-draft` step 8), and never with `--yes`. It merges into

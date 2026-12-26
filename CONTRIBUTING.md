@@ -272,7 +272,8 @@ Edit a stage's behavior in `steps.md`. If a step needs a new setting, add it to 
 
 What most runs never reach lives in a file of its own, `skills/<name>/cases/<case>.md`, so a usual run doesn't read it. The
 main file says when the case comes up and gives the file's full path. A test checks that every case file is named there and
-exists. Rules that always hold stay in the main file.
+exists. Rules that always hold stay in the main file. The two that every stage shares, on `git` failures and on agents'
+report files, are in `skills/pipeline-laws/shared-rules.md`.
 
 ## Hooks and helpers
 
