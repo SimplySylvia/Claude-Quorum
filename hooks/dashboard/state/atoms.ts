@@ -30,7 +30,7 @@ const mapStates = atom({ plugin: 'quorum', key: 'mapstates' } as const, null, { 
 // This session's /quorum:run, as its marker reads (`quorum-run enter` writes it, `leave` removes it); null outside a run.
 const run = atom({ plugin: 'quorum', key: 'run' } as const, null, { shape: 'run-1' })
 // The Plan pane's atom: the slug of the task it was last opened for ('' for none recorded, as after a reload), and the plan
-// on show while the task on show is PLANNING or BUILDING, else null, and `isUp`, whether the pane was last seen placed:
+// on show while the task on show has a plan to show, else null, and `isUp`, whether the pane was last seen placed:
 // a placed open or a refresh's placed listing sets it; a refused or unplaced open, any `ui.close` of the pane, or a
 // refresh that doesn't list it placed clears it; and `notes`, the task's plan-notes.md while it is PLANNING, else [].
 // Its own tag, so the task atom's stays.
