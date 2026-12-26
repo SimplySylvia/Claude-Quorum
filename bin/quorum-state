@@ -118,6 +118,8 @@ case $0 in */*) HERE=$(cd "${0%/*}" && pwd) ;; *) HERE=$(pwd) ;; esac  # dirname
 git() { quorum_git_via "$HERE/quorum-git" "$@"; }
 # shellcheck source=libexec/git-probe.sh
 . "$HERE/../libexec/git-probe.sh"
+# shellcheck source=libexec/task-record.sh
+. "$HERE/../libexec/task-record.sh"
 ORDER="slug kind range session risk fast bug map map_task status worktree round base_sha round_shas stop_blocks"
 ORDER="$ORDER stop_timeouts signoff plan_rounds plan_approved pending_findings unlocked built_steps simplified"
 ORDER="$ORDER blind_runs early_blind_sha early_blind escalated_from escalated_cause reviewer_model standard_model"
@@ -639,7 +641,8 @@ case "$cmd" in
       printf -- 'signoff: null\nplan_rounds: 0\nplan_approved: null\npending_findings: []\nblind_runs: 0\n'
       printf -- 'escalated_from: null\nescalated_cause: null\nreviewer_model: null\nstandard_model: null\n'
       printf -- 'worker_model: null\nhelper_model: null\npr: null\n---\n# %s\n' "$task"
-    } > "$FILE" ;;
+    } > "$FILE"
+    task_record "${FILE%/*}" status - "$status" ;;
 
   get)
     key=${1:-}; [ -n "$key" ] || die "get needs a key"; need_file
@@ -675,10 +678,12 @@ EOF
     # A task already MERGED stays so: nothing is checked or rewritten.
     if [ "$key" = status ] && [ "$val" = MERGED ] && [ "$(scalar_of status)" = MERGED ]; then exit 0; fi
     validate_scalar "$key" "$val"
+    was=''; [ "$key" != status ] || was=$(scalar_of status)
     parse "$FILE" > "$recs"
     awk -F '\t' -v k="$key" '!($1 == "S" && $2 == k)' "$recs" > "$recs.new"
     printf 'S\t%s\t%s\n' "$key" "$val" >> "$recs.new"
-    write_state "$recs.new" ;;
+    write_state "$recs.new"
+    if [ "$key" = status ] && [ "$was" != "$val" ]; then task_record "${FILE%/*}" status "$was" "$val"; fi ;;
 
   incr)
     key=${1:-}; [ -n "$key" ] || die "incr needs a key"; need_file

@@ -26,6 +26,9 @@
 # that run's later stops, instead of the second stop saving the one-line hand-back over the report. A stop that
 # saved a reply writes the empty stamp, and a later run's stamp holds another run's mark, so neither is fresh.
 #
+# Each stop that isn't asked for its report also adds an `agent` row to the task's record.tsv (libexec/task-record.sh):
+# how it ended, and the report's path.
+#
 # The path is relative to the task root (`quorum-active-task --root` from the input's `cwd`, for the input's session:
 # the main working tree, or a task's own worktree) and must pass report_path_ok (report-scope.sh): a file under
 # `.tasks/`, never `rd.md`, `eval.md` or `state.md` in any letter case, and no segment that starts or ends with a
@@ -49,6 +52,8 @@ BIN="$HERE/../bin"
 . "$HERE/report-scope.sh" || exit 0
 # shellcheck source=hooks/task-context.sh
 . "$HERE/task-context.sh" || exit 0
+# shellcheck source=libexec/task-record.sh
+. "$HERE/../libexec/task-record.sh" || exit 0
 
 command -v jq || exit 0
 # One probe: without --binary jq on Windows writes CRLF line ends, but some jqs reject the option.
@@ -122,8 +127,10 @@ if [ -n "$start" ] && [ -f "$target" ]; then
   esac
 fi
 
+ended=nothing
 if [ -n "$fresh" ]; then
   rm -f "$target.from-reply"
+  ended=reported
 else
   case "$agent_type" in
     quorum:builder) ;;
@@ -149,7 +156,7 @@ else
          | select(.type == "tool_use" and .name == "SubagentHandback") | .input.message | strings]
       | if length > 0 then last else ($input.last_assistant_message | strings) end' > "$tmp"
     if [ -s "$tmp" ]; then
-      if mv -f "$tmp" "$target"; then : > "$target.from-reply"; else rm -f "$tmp"; fi
+      if mv -f "$tmp" "$target"; then : > "$target.from-reply"; ended=reply; else rm -f "$tmp"; fi
     else
       rm -f "$tmp"
     fi
@@ -160,5 +167,12 @@ fi
 # holds this run's mark, so the same run's next stop keeps the file again rather than saving its reply over it.
 if [ "$agent_type" = quorum:builder ]; then
   if [ -n "$fresh" ]; then printf '%s\n' "$mark" > "$target.last-stop"; else : > "$target.last-stop"; fi
+fi
+
+# How the agent ended, in the record of the task whose folder the report is in.
+slug=${path#.tasks/}; slug=${slug%%/*}
+if [ "$slug" != "$path" ] && [ -f "$root/.tasks/$slug/state.md" ]; then
+  { IFS= read -r id; IFS= read -r effort; } < <(printf '%s' "$input" | jqb -r '(.agent_id // "-"), (.effort.level? // "-")')
+  task_record "$root/.tasks/$slug" agent "$agent_type" "${id:--}" "${start:--}" "$ended" "${effort:--}" "$path"
 fi
 exit 0
