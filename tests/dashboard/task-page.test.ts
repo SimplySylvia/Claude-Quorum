@@ -98,7 +98,7 @@ test('"Since you left" needs half an hour away, a prompt to count from, and some
 
 const DAY = 86_400_000
 const other = (slug: string, status: string, changedAt: number): HomeTask => ({ slug, status, risk: 'LOW', worktree: '', changedAt, title: '' })
-const home = (o: Partial<Home> = {}): Home => ({ tasks: [], maps: [], later: [], merged: 0, research: 0, setup: { hasChecks: true, hasReview: true, hasCommands: true, commands: [], rules: [] }, ...o })
+const home = (o: Partial<Home> = {}): Home => ({ tasks: [], maps: [], later: [], merged: 0, reports: [], setup: { hasChecks: true, hasReview: true, hasCommands: true, commands: [], rules: [] }, ...o })
 
 test('home puts what needs the person first, and a day without a change reads as gone quiet', () => {
   const h = home({ tasks: [other('a', 'HALTED', 0), other('b', 'AWAITING-HUMAN', 0), other('c', 'BUILDING', 9 * DAY), other('d', 'PLANNING', 8 * DAY)] })

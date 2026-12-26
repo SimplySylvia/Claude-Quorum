@@ -5,7 +5,8 @@ import type { PanelPage } from '../../../types'
 import { drawsDiffs } from '../model/diff'
 import { gitPaths } from '../read/files'
 import { readHome } from '../read/home'
-import { getDiffOpen, getTask, updateFilesView, updateHome, updatePanelPage } from '../state/atoms'
+import { readReadingPage } from '../read/reading-pages'
+import { getDiffOpen, getPanelPage, getReviews, getTask, updateFilesView, updateHome, updatePanelPage, updateReadingPage } from '../state/atoms'
 import { canDiff, pressDiff } from './diffs'
 
 // Read the home page again. Never throws: the page keeps what it last held.
@@ -19,9 +20,26 @@ export async function loadHome($: EngineInterface): Promise<void> {
   }
 }
 
+// Read the map, review or research page on show again. One whose folder is gone goes back to the home page.
+export async function loadReading($: EngineInterface): Promise<void> {
+  const page = await getPanelPage($)
+  if (!page.includes(':')) return
+  try {
+    const root = await $.session.root()
+    const { tasksRoot } = await gitPaths($, root)
+    const got = await readReadingPage($, tasksRoot, root, page, await getReviews($))
+    if (got) await updateReadingPage($, () => got)
+    // The person may have gone on meanwhile.
+    else await updatePanelPage($, now => (now === page ? 'home' : now))
+  } catch {
+    // The dashboard only watches: the next refresh reads it again.
+  }
+}
+
 // A press that goes to another page: the page first, so the press shows at once, then what it holds.
 export async function showPage($: EngineInterface, page: PanelPage): Promise<void> {
   await updatePanelPage($, () => page).catch(() => undefined)
+  if (page.includes(':')) await loadReading($)
   if (page !== 'task') await loadHome($)
 }
 
