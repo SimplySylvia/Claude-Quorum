@@ -43,7 +43,9 @@ is() { [ "$1" = "$2" ] || { printf 'got:\n%s\nwant:\n%s\n' "$1" "$2"; return 1; 
   [ ! -e .tasks/none ]
 }
 
-asked() { jq -n --argjson r "$1" --argjson x "${2:-{\}}" '{hook_event_name: "PostToolUse", tool_name: "AskUserQuestion",
+# The default is a variable: bash 3.2 keeps the backslash of "${2:-{\}}".
+NOTHING='{}'
+asked() { jq -n --argjson r "$1" --argjson x "${2:-$NOTHING}" '{hook_event_name: "PostToolUse", tool_name: "AskUserQuestion",
   tool_input: {questions: [{header: "Approve plan", question: "Approve?"}, {header: "Output", question: "Print or\nwrite?"}]}, tool_response: $r} + $x' | "$HOOKS/record-decision.sh"; }
 
 @test "each question the person answered is kept, with its answer" {
