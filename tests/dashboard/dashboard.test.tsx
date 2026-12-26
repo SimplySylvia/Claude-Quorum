@@ -13895,11 +13895,11 @@ test('the row of page names shows the page pressed and goes back to the first on
   await w.pane.unmount()
   // Every risk, not the first three, each with the steps it names.
   w = await planWalk($, 90, 'dock', 'risks')
-  expect((await names()).shown).toBe('risks')
   expect(w.boxes).toEqual([])
   expect(w.blockRows.filter(r => /^page:risks:risks:\d+:0$/.test(r.key))).toHaveLength(4)
   expect(w.blockRows.some(r => r.text.includes('The docs may drift from the tests') && r.text.endsWith('steps 2, 3'))).toBe(true)
   await w.pane.unmount()
+  expect((await names()).shown).toBe('risks')
   // The reviewers' points and what the next draft changed for them, both rounds'.
   w = await planWalk($, 90, 'dock', 'review')
   for (const id of ['L1', 'T2', 'A3']) expect(w.blockRows.some(r => r.text.endsWith(id))).toBe(true)
@@ -13950,7 +13950,7 @@ test('Plan pane folds keep their state across a refresh and a reopen', async ($,
   expect(sets[sets.length - 1]).toEqual({ 'export-csv:plan:step:2': true })
 })
 
-test('every Plan pane row fits inside the box at 50 and 90 columns docked and inline', async ($, on) => {
+for (const columns of [50, 90]) for (const placement of ['dock', 'inline'] as const) test(`every Plan pane row fits inside the box at ${columns} columns, ${placement}`, async ($, on) => {
   const LONG_TITLE = Array.from({ length: 60 }, (_, i) => `word${i}`).join(' ').slice(0, 300)
   const LONG_PATH = `app/${'deep/'.repeat(28)}report.py`.slice(0, 150)
   const plan = PLAN_TAB.replace('**Add the CSV route** — `app/report.py`', `**${LONG_TITLE}** — \`${LONG_PATH}\``)
@@ -13965,38 +13965,34 @@ test('every Plan pane row fits inside the box at 50 and 90 columns docked and in
   expect(LONG_PATH).toHaveLength(150)
   expect(LONG_URL).toHaveLength(120)
   await openEveryPlanFold($)
-  for (const columns of [50, 90]) {
-    for (const placement of ['dock', 'inline'] as const) {
-      const seenText: string[] = []
-      for (const page of PLAN_PAGES) {
-        const w = await planWalk($, columns, placement, page)
-        seenText.push(...w.rows.map(r => r.text), ...w.blockRows.map(r => r.text))
-        expect((await w.pane.findAll({ type: 'Button' })).filter(b => b.key?.includes(':plan:')).every(b => String(b.props.label).endsWith(', open'))).toBe(true)
-        if (page === 'summary') {
-          expect(w.boxes.map(b => b.first)).toEqual(PLAN_TITLES)
-          // The long URL's row holds its copy button, and its Link's label is cut while its target stays whole.
-          const url = w.rows.find(r => r.key === 'planrow:ticket:url')
-          expect(url?.text).toContain('copy')
-          const links = await w.pane.findAll({ type: 'Link' })
-          expect(links.map(l => l.props.href)).toEqual([LONG_URL])
-          expect(String(links[0]?.props.label).endsWith('…')).toBe(true)
-          expect(String(links[0]?.props.label).length).toBeLessThan(LONG_URL.length)
-          if (columns === 50 && placement === 'dock') {
-            await w.pane.press({ key: 'ticket-copy' })
-            await settle()
-            expect(seen.copied).toEqual([LONG_URL])
-          }
-        }
-        // Each whole row, its indent and gaps counted, fits; and no string is drawn outside a row or a block.
-        const over = [...w.rows.filter(r => r.margin + r.gaps + cellWidth(r.text) > columns - 4), ...w.blockRows.filter(r => r.margin + cellWidth(r.text) > columns)].map(r => `${page} ${r.key} (${r.margin}+${r.gaps}+${cellWidth(r.text)}): ${r.text}`)
-        expect(over).toEqual([])
-        expect(w.leaves.filter(l => !l.inRow)).toEqual([])
-        await w.pane.unmount()
+  const seenText: string[] = []
+  for (const page of PLAN_PAGES) {
+    const w = await planWalk($, columns, placement, page)
+    seenText.push(...w.rows.map(r => r.text), ...w.blockRows.map(r => r.text))
+    expect((await w.pane.findAll({ type: 'Button' })).filter(b => b.key?.includes(':plan:')).every(b => String(b.props.label).endsWith(', open'))).toBe(true)
+    if (page === 'summary') {
+      expect(w.boxes.map(b => b.first)).toEqual(PLAN_TITLES)
+      // The long URL's row holds its copy button, and its Link's label is cut while its target stays whole.
+      const url = w.rows.find(r => r.key === 'planrow:ticket:url')
+      expect(url?.text).toContain('copy')
+      const links = await w.pane.findAll({ type: 'Link' })
+      expect(links.map(l => l.props.href)).toEqual([LONG_URL])
+      expect(String(links[0]?.props.label).endsWith('…')).toBe(true)
+      expect(String(links[0]?.props.label).length).toBeLessThan(LONG_URL.length)
+      if (columns === 50 && placement === 'dock') {
+        await w.pane.press({ key: 'ticket-copy' })
+        await settle()
+        expect(seen.copied).toEqual([LONG_URL])
       }
-      // The long inputs are drawn.
-      for (const long of ['word0', 'sum0', '+xxx', 'app/deep/']) expect({ long, isDrawn: seenText.some(t => t.includes(long)) }).toEqual({ long, isDrawn: true })
     }
+    // Each whole row, its indent and gaps counted, fits; and no string is drawn outside a row or a block.
+    const over = [...w.rows.filter(r => r.margin + r.gaps + cellWidth(r.text) > columns - 4), ...w.blockRows.filter(r => r.margin + cellWidth(r.text) > columns)].map(r => `${page} ${r.key} (${r.margin}+${r.gaps}+${cellWidth(r.text)}): ${r.text}`)
+    expect(over).toEqual([])
+    expect(w.leaves.filter(l => !l.inRow)).toEqual([])
+    await w.pane.unmount()
   }
+  // The long inputs are drawn.
+  for (const long of ['word0', 'sum0', '+xxx', 'app/deep/']) expect({ long, isDrawn: seenText.some(t => t.includes(long)) }).toEqual({ long, isDrawn: true })
 })
 
 test('the Plan pane shows a no-plan box and survives missing and hostile inputs', async ($, on) => {
@@ -14035,7 +14031,9 @@ test('the Plan pane shows a no-plan box and survives missing and hostile inputs'
     }
     return out
   }
-  const ALL_TITLES = [...PLAN_TITLES, 'Steps', 'Criteria']
+  // One of the five requirements has no step.
+  const GAPS = '◆ No step builds these'
+  const ALL_TITLES = [...PLAN_TITLES, 'Steps', 'Criteria', GAPS]
   Object.assign(files, planRepo())
   await rereadTask($)
   await pressPlanFold($, 'export-csv:plan:step:2')
@@ -14046,7 +14044,7 @@ test('the Plan pane shows a no-plan box and survives missing and hostile inputs'
   delete files['.tasks/export-csv/rd.md']
   await rereadTask($)
   t = await titles()
-  expect(t.titles).toEqual(ALL_TITLES.filter(x => x !== 'Criteria'))
+  expect(t.titles).toEqual(ALL_TITLES.filter(x => x !== 'Criteria' && x !== GAPS))
   expect(t.rows.some(r => r.includes('requirements covered'))).toBe(false)
   files['.tasks/export-csv/rd.md'] = RD_TICKET
   delete files['.tasks/export-csv/ticket.md']
@@ -15559,6 +15557,8 @@ const TABS = [
 ]
 const opensOf = (ids: string[], isFocused: boolean) => TABS.filter(t => ids.includes(t.id)).map((t, i) => ({ ...t, focus: isFocused && i === 0 ? true as const : undefined }))
 const QAF = ['quorum-dashboard', 'quorum-agents', 'quorum-files']
+// The set while the code is reviewed.
+const IN_REVIEW_IDS = SET_IDS
 
 test('the dashboard opens its tabs in the order Quorum, Plan, Agents, Files', { plugins: [closer] }, async ($, on) => {
   const marks = stateWrites(on, 'handclosed')
@@ -15674,9 +15674,9 @@ test('unasked opens skip a tab closed by hand', { plugins: [closer] }, async ($,
   await jobs($)
   expect(seen.panes.slice(from)).toEqual(opensOf(SET_IDS, false))
 
-  // A close the dashboard makes itself (a refresh closing Plan past BUILDING) is no hand close: back at PLANNING the
+  // A close the dashboard makes itself (a refresh closing Plan before there is one) is no hand close: back at PLANNING the
   // next command skill opens Plan again.
-  await to('IN_REVIEW')
+  await to('SPECCING')
   expect(seen.up).toEqual(QAF)
   await to('PLANNING')
   from = seen.panes.length
@@ -15722,7 +15722,7 @@ test('the command and the rail\'s Open Quorum reopen missing tabs, and Hide pane
   const seen = world(on, files)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   await settle()
-  expect(seen.up).toEqual(QAF)
+  expect(seen.up).toEqual(IN_REVIEW_IDS)
 
   // Quorum up and Files closed by hand: the command opens only Files, and forgets its mark, so the next command skill
   // opens it again.
@@ -15742,10 +15742,10 @@ test('the command and the rail\'s Open Quorum reopen missing tabs, and Hide pane
   expect(seen.up).toEqual([])
   from = seen.panes.length
   await pressPanelButton($)
-  expect(seen.panes.slice(from)).toEqual(opensOf(QAF, true))
+  expect(seen.panes.slice(from)).toEqual(opensOf(IN_REVIEW_IDS, true))
   from = seen.panes.length
   await jobs($)
-  expect(seen.panes.slice(from)).toEqual(opensOf(QAF, false))
+  expect(seen.panes.slice(from)).toEqual(opensOf(IN_REVIEW_IDS, false))
 
   // Quorum up: the button hides every pane, and none opens unasked until the person opens them.
   expect((await railOn($)).panel).toBe('Hide panel')
@@ -15756,7 +15756,7 @@ test('the command and the rail\'s Open Quorum reopen missing tabs, and Hide pane
   expect(seen.panes.slice(from)).toEqual([])
   expect((await railOn($)).panel).toBe('Open Quorum')
   await pressPanelButton($)
-  expect(seen.up).toEqual(QAF)
+  expect(seen.up).toEqual(IN_REVIEW_IDS)
 
   // Every due tab up: the command closes every pane and says so.
   let closes = seen.closes.length
@@ -15768,19 +15768,19 @@ test('the command and the rail\'s Open Quorum reopen missing tabs, and Hide pane
 
   // (b) Every due pane listed but held undrawn: the command opens them, Quorum's open with focus, closes nothing and
   // doesn't say closed; in the same state the button opens Agents and Files too.
-  seen.up = [...QAF]
-  seen.unplaced = [...QAF]
+  seen.up = [...IN_REVIEW_IDS]
+  seen.unplaced = [...IN_REVIEW_IDS]
   closes = seen.closes.length
   from = seen.panes.length
   const unplaced = await $.command.run(DASHBOARD_COMMAND)
   await settle()
-  expect(seen.panes.slice(from)).toEqual(opensOf(QAF, true))
+  expect(seen.panes.slice(from)).toEqual(opensOf(IN_REVIEW_IDS, true))
   expect(seen.closes.slice(closes)).toEqual([])
   expect(unplaced).not.toMatchObject({ text: expect.stringContaining('closed') })
-  seen.unplaced = [...QAF]
+  seen.unplaced = [...IN_REVIEW_IDS]
   from = seen.panes.length
   await pressPanelButton($)
-  expect(seen.panes.slice(from)).toEqual(opensOf(QAF, true))
+  expect(seen.panes.slice(from)).toEqual(opensOf(IN_REVIEW_IDS, true))
   expect(seen.closes.slice(closes)).toEqual([])
   seen.unplaced = []
 
@@ -15844,7 +15844,7 @@ test("the Quorum tab's Agents and Files lines say a closed tab is closed and reo
   await settle()
   // Files, to its right, closes and reopens behind it, so the tab row keeps the set's order.
   expect(seen.panes.slice(from)[0]).toEqual(opensOf(['quorum-agents'], true)[0])
-  expect(seen.up).toEqual(QAF)
+  expect(seen.up).toEqual(IN_REVIEW_IDS)
   expect(await line('summary:agents')).toBe('Agents tab  none has run yet')
   await closeByHand($, 'quorum-files')
   expect(await line('summary:files')).toMatch(/^Files tab {2}closed, press to reopen · /)
