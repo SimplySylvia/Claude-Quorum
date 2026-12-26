@@ -50,7 +50,7 @@ fi
 
 out=$(mktemp) || die "no temporary file"
 keyf="$out.key"
-trap 'rm -f "$out" "$out.timeout" "$keyf" "$keyf.paths" "$keyf.diff" "$keyf.others"' EXIT
+trap 'if own_process; then rm -f "$out" "$out.timeout" "$keyf" "$keyf.paths" "$keyf.diff" "$keyf.others"; fi' EXIT
 kgit() { GIT_OPTIONAL_LOCKS=0 quorum_git_via "$BIN/quorum-git" -C "$KTREE" "$@"; }
 
 before=""

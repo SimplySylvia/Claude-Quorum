@@ -127,7 +127,7 @@ stop_run() {
   if [ -n "${live:-}" ]; then kill -TERM -- "-$live" 2>/dev/null; kill -KILL -- "-$live" 2>/dev/null; fi
   if [ -n "${watchdog:-}" ]; then kill "$watchdog" 2>/dev/null; fi
 }
-trap 'stop_run; rm -f "$out" "$marker" "$keyf" "$keyf.paths" "$keyf.diff" "$keyf.others"' EXIT
+trap 'if own_process; then stop_run; rm -f "$out" "$marker" "$keyf" "$keyf.paths" "$keyf.diff" "$keyf.others"; fi' EXIT
 # Each signal goes through exit, so the EXIT trap runs on every bash, and the hook exits 128 plus its number.
 trap 'exit 143' TERM
 trap 'exit 129' HUP
