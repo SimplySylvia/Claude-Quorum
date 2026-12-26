@@ -15,12 +15,16 @@ import { rereviewOf } from './map'
 import { nowFor, roundHistory, roundOf, treeOf } from './rounds'
 import type { Histories } from './rounds'
 
+// What a snapshot also hands back: the Plan pane's view and notes, and the texts it read, so the task's page reads
+// none of them again.
+export type SnapshotExtras = { view: PlanView | null; notes: PlanNote[]; texts: { state: string; rd: string; plan: string } }
+
 // `out.view` is set to the Plan pane's view while the task has a plan to show (isPlanShown), from the texts read here (only
 // ticket.md is read for it alone), and left as it was otherwise; `out.notes` to plan-notes.md's notes while it is
 // PLANNING, else [].
 export async function snapshot(
   $: EngineInterface, maxRounds: number, previous: Snapshot | null, session: string,
-  out: { view: PlanView | null; notes: PlanNote[] },
+  out: SnapshotExtras,
 ): Promise<Snapshot | null> {
   const sessionRoot = await $.session.root()
   const { slug, branch, head, tasksRoot: root } = await activeSlug($, sessionRoot, session)
@@ -48,6 +52,7 @@ export async function snapshot(
   const spec = parseSpec(rd)
   const evalMd = (await readOr($, `${dir}/eval.md`)) ?? ''
   const plan = (await readOr($, `${dir}/plan.md`)) ?? ''
+  out.texts = { state: text, rd, plan }
   // plan.md as the last voted plan round read it, for its findings' lines (null when they need no move).
   const voted = isPlanShown(status) ? histories.plan.findLast(h => h.survivors !== null)?.n ?? 0 : 0
   const reviewed = voted === 0 ? null

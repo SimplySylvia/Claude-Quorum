@@ -1,7 +1,7 @@
 // The refresh: read .tasks/ again, write what changed to the atoms, and announce what is worth interrupting for.
 
 import type { EngineInterface } from 'claude-code'
-import type { PlanNote, PlanView, RunMarker, Snapshot } from '../../../types'
+import type { RunMarker, Snapshot } from '../../../types'
 import { isSessionId } from '../model/map'
 import { endedText, failingToast, runToast, statusToast, stoppedText, withSlug } from '../model/notices'
 import { currentStage, isStuck, parseFrontmatter, scalar } from '../model/task'
@@ -11,6 +11,7 @@ import { mapToShow } from '../read/map'
 import { reviewsSnapshot } from '../read/reviews'
 import { otherSessionSlugs, othersSnapshot, readRun } from '../read/sessions'
 import { snapshot } from '../read/snapshot'
+import type { SnapshotExtras } from '../read/snapshot'
 import { readTaskPage } from '../read/task-page'
 import {
   getPanelPage, getPr, getTask, updateFilesShow, updateMap, updateOtherTasks, updatePlanTab, updateReviews, updateRun,
@@ -34,7 +35,7 @@ import { syncPlanPane } from './tabs'
 // `o.died`: the read after a main-session turn that ended on an API error or a refusal, announced here in a run.
 export async function refresh($: EngineInterface, maxRounds: number, forcePr = false, o: { isStart?: true; isEnter?: true; died?: 'error' | 'refusal' } = {}): Promise<Snapshot | null> {
   const before = await getTask($)
-  const planned: { view: PlanView | null; notes: PlanNote[] } = { view: null, notes: [] }
+  const planned: SnapshotExtras = { view: null, notes: [], texts: { state: '', rd: '', plan: '' } }
   const session = await $.session.id().catch(() => '')
   const savesAt = memory.noteSaves
   const after = await snapshot($, maxRounds, before, session, planned)
@@ -117,7 +118,7 @@ export async function refresh($: EngineInterface, maxRounds: number, forcePr = f
     await updateFilesShow($, s => (s && s.slug === after.slug && s.stage !== stage ? null : s))
   }
   // The Quorum panel's own pages: the task's, and the home page while it can show.
-  const page = after ? await readTaskPage($, tasksRoot, after) : null
+  const page = after ? await readTaskPage($, tasksRoot, after, planned.texts) : null
   await updateTaskPage($, () => page)
   if (!after || (await getPanelPage($)) !== 'task') await loadHome($)
   const found = await reviewsSnapshot($, tasksRoot, session, sessionRoot)

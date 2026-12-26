@@ -259,9 +259,11 @@ export function registerPlanPane(on: On) {
     const nav = (
       <Box key="plan:nav" flexDirection="row" flexWrap="wrap" columnGap={2}>
         {pages.map(x => (
-          <Button key={`planpage-${x.id}`} plain hover={{ color: 'claude' }} label={`${x.title}${x.id === picked?.id ? ', shown' : ''}`} onPress={() => void updatePlanPage($, () => ({ key, page: x.id }))}>
-            <Text bold={x.id === picked?.id} color={x.id === picked?.id ? 'claude' : undefined} dimColor={x.id !== picked?.id}>{x.title}{x.count ? ` ${x.count}` : ''}</Text>
-          </Button>
+          <Box key={`planname-${x.id}`}>
+            <Button key={`planpage-${x.id}`} plain hover={{ color: 'claude' }} label={`${x.title}${x.id === picked?.id ? ', shown' : ''}`} onPress={() => void updatePlanPage($, () => ({ key, page: x.id }))}>
+              <Text bold={x.id === picked?.id} color={x.id === picked?.id ? 'claude' : undefined} dimColor={x.id !== picked?.id}>{x.title}{x.count ? ` ${x.count}` : ''}</Text>
+            </Button>
+          </Box>
         ))}
       </Box>
     )

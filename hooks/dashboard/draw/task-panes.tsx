@@ -807,7 +807,9 @@ export function registerTaskPanes(on: On, maxRounds: number, fileIcons: unknown,
     const home = await getHome($)
     const pageAt = { slug: t?.slug ?? '', listed }
     const link = (key: string, text: string, to: 'task' | 'home' | 'folder') => (
-      <Button key={key} plain hover={{ color: 'claude' }} label={text.replace(/^‹ /, 'Back to ')} onPress={() => void showPage($, to)}><Text dimColor>{text}</Text></Button>
+      <Box key={`${key}:row`}>
+        <Button key={key} plain hover={{ color: 'claude' }} label={text.replace(/^‹ /, 'Back to ')} onPress={() => void showPage($, to)}><Text dimColor>{text}</Text></Button>
+      </Box>
     )
     if (home && page === 'folder') {
       return (
