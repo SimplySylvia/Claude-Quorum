@@ -58,7 +58,9 @@ hints about the code, and the blind user must know nothing of it. Every other ag
 triager's included. If the agent stops without writing the file, a hook asks it once to write it, and then saves its
 reply there with an empty `<path>.from-reply` beside it. When the agent has handed back, wait for the file to be there
 and not empty: check `test -s <path>` about once a second, for up to 10 seconds. Then run `quorum-report-check <kind>
-<path>` with the kind the step names; a file still missing fails it. On a failure, try once more: `rm -f <path>
+<path>` with the kind the step names; a file still missing fails it. **An agent cut off by an error of Claude's service**
+(its hand-back holds `Agent terminated early due to an API error`, or partial output marked as incomplete) hasn't failed its
+report: follow `<plugin root>/skills/pipeline-laws/cut-off.md` first. On any other failure, try once more: `rm -f <path>
 <path>.from-reply` and start the agent anew with the same prompt (a step that starts the builder or the planner says
 how it asks again instead), say one line, `↻ **The <agent, in plain words> didn't finish** · started again, try 2 of 2`
 (such as `The tests reviewer`), then wait and check again. A second failure stops the step: say which report failed and

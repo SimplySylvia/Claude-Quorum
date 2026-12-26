@@ -26,6 +26,7 @@ stops only where you must decide.
 | The requirements drawn from a ticket | With `--from-ticket`, or a `--redesign` of a ticket task, after the spec review. Also when saving the ticket fails |
 | Plan approval, with the plan's Decide questions | After plan review |
 | A note that would change the spec | After the spec, when a message you type during the run would add, drop or contradict a requirement or a check. Also with `--yes`. See [Steering a run with a note](#steering-a-run-with-a-note) |
+| Claude's service keeps failing, or a usage limit | An agent that was cut off is tried again three times first, over about eight minutes. A usage limit stops at once, with the time it resets. The task keeps its place, and `/quorum:run` goes on |
 | A halt | The review loop or blind test runs out of rounds and [can't carry on](how-it-works.md#at-a-limit), the Stop hook escalates, or you choose Change the spec |
 | Your review | MEDIUM and HIGH tasks stop at `AWAITING-HUMAN`, and your review comes before the end gate |
 | A `/clear` offer | After research, between review rounds, and before the PR draft, once the context holds `clear_gate` requests. Never with `--yes`. See [Clearing the context during a run](#clearing-the-context-during-a-run) |

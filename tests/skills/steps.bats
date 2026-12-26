@@ -1500,3 +1500,13 @@ ROWS
       || { echo "agents/$name.md has effort '${set_to:-session}', models.md lists '$listed'"; return 1; }
   done
 }
+
+@test "steps: an agent cut off by a service error is tried again apart from the Reports rule, and a usage limit isn't" {
+  f=skills/pipeline-laws/cut-off.md
+  for want in 'Agent terminated early due to an API error' 'up to 3 more times' '**A usage limit**' "Don't try again" 'git status --porcelain'; do
+    grep -qF -- "$want" "$REPO_ROOT/$f" || { echo "$f doesn't say: $want"; return 1; }
+  done
+  for g in build blind-test plan pr-draft research review-loop spec-and-eval; do
+    [[ "$(reports_rule "skills/$g/steps.md")" == *'<plugin root>/skills/pipeline-laws/cut-off.md'* ]] || { echo "$g doesn't name cut-off.md"; return 1; }
+  done
+}
