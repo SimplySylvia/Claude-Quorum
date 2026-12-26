@@ -187,6 +187,49 @@ MD
   [ "$(paths)" = "a.ts " ]
 }
 
+@test "record reads the files of a step line in each form a plan writes it" {
+  cat > .tasks/demo/plan.md <<'MD'
+# Plan: demo
+
+## Steps
+1. **`not-this.ts` changes** — `dash.ts` · requirements: 1
+2. **`not-this.ts` changes.** Files: `files.ts` and `two.ts` (new) · requirements: 2
+3. **`not-this.ts` changes.** `bare.ts` · requirements: 3
+4. Plain `not-this.ts` title — `plain.ts` · requirements: 4
+5. **Read the `skills/**` tree — `not-this.ts`** — `stars.ts` · requirements: 5
+6. **`not-this.ts`: already built.** No file changes · requirements: 6
+MD
+  record
+  [ "$(paths)" = "bare.ts dash.ts files.ts plain.ts stars.ts two.ts " ]
+  [ "$(row dash.ts)" = "$(want A - - dash.ts - 1 -)" ]
+  [ "$(row two.ts)" = "$(want A - - two.ts - 2 -)" ]
+  [ "$(row bare.ts)" = "$(want A - - bare.ts - 3 -)" ]
+}
+
+@test "record gives a changed file no step names the steps that name its folder or a pattern it matches" {
+  start_build
+  mkdir -p evals/new/graders agents/old lib
+  for f in evals/new/case.yaml evals/new/graders/a.md agents/a.md agents/b.md agents/old/c.md lib/x.ts evalsx.ts; do echo x > "$f"; done
+  cat > .tasks/demo/plan.md <<'MD'
+# Plan: demo
+
+## Steps
+1. **The case** — `evals/new/` (`case.yaml`) · requirements: 1
+2. **The agents** — `agents/*.md` (all), `agents/b.md`, `none/*.md` · requirements: 2
+3. **Both** — `evals/**`, `agents/b.md` · requirements: 3
+MD
+  record
+  [ "$(row evals/new/graders/a.md)" = "$(want A 1 0 evals/new/graders/a.md - 1,3 -)" ]
+  [ "$(row agents/a.md)" = "$(want A 1 0 agents/a.md - 2 -)" ]
+  # A step's own name for a file wins, `*` stays in one folder, and a pattern that matched has no row of its own.
+  [ "$(row agents/b.md)" = "$(want A 1 0 agents/b.md - 2,3 -)" ]
+  [ "$(row agents/old/c.md)" = "$(want A 1 0 agents/old/c.md - - -)" ]
+  [ "$(row lib/x.ts)" = "$(want A 1 0 lib/x.ts - - -)" ]
+  [ "$(row evalsx.ts)" = "$(want A 1 0 evalsx.ts - - -)" ]
+  [ -z "$(row 'agents/*.md')" ]
+  [ -n "$(row 'none/*.md')" ]
+}
+
 @test "record gives a planned delete letter D" {
   printf 'a\nb\nc' > old.ts; printf '\0\1' > blob.bin; mkdir legacy; echo x > legacy/x.ts; echo k > kept.ts
   commit old.ts blob.bin legacy/x.ts kept.ts

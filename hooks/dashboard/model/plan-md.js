@@ -191,16 +191,22 @@ const numbers = text => (text.match(/\d+/g) ?? []).map(Number)
 const FIELD = /^([ \t]+)- (Why|Depends on|Reuses|Convention|Trade-off|Commit|Kind|Sketch|Diff):(.*)$/
 const KEYS = { Why: 'why', 'Depends on': 'dependsOn', Reuses: 'reuses', Convention: 'convention', 'Trade-off': 'tradeOff', Commit: 'commit', Kind: 'kind' }
 
-// A step's paths: the backticked words after the step line's first " — " and before " · requirements:", as
-// bin/quorum-files' plan join reads them (no blank, no leading -, no trailing /, a :line dropped, .tasks/ left out),
-// each with `deleted` when " (delete)" follows it. A path named twice is listed once, deleted if either marks it.
-function stepFiles(line) {
-  const i = line.indexOf(' — ')
-  if (i < 0) return []
-  let s = line.slice(i + 3)
+// The part of a step's line that lists its files, by libexec/step-files.sh's step_list: after its bold title, or after
+// the first " — " when the title isn't bold, up to " · requirements:"; '' when there is neither.
+function fileListOf(line) {
+  const bold = /^[0-9]+\.[ \t]+\*\*/.exec(line)?.[0].length ?? 0
+  const end = bold > 0 ? line.indexOf('** ', bold) : -1
+  const dash = line.indexOf(' — ')
+  if (end < 0 && dash < 0) return ''
+  const s = line.slice(end < 0 ? dash + 3 : end + 3)
   const j = s.indexOf(' · requirements:')
-  if (j >= 0) s = s.slice(0, j)
-  const part = s.split('`')
+  return j < 0 ? s : s.slice(0, j)
+}
+
+// A step's paths: the backticked words in that part, as bin/quorum-files' plan join reads them (no blank, no leading -,
+// no trailing /, a :line dropped, .tasks/ left out), each with `deleted` when " (delete)" follows it. A path named twice is listed once, deleted if either marks it.
+function stepFiles(line) {
+  const part = fileListOf(line).split('`')
   const files = []
   for (let m = 1; m < part.length - 1; m += 2) {
     let p = part[m] ?? ''
@@ -733,8 +739,58 @@ export function mergeChain(folder) {
 // then give each part its counts and rows from it, so the header's covered count and the Criteria table's `!` marks
 // come from the same coverage.
 
+// The plan as review round `n` read it, the text its findings' line numbers are for: the round's own copy when the plan
+// stage saved one, else, once plan.md holds a later round's changes, plan-prev.md (`prev`), the plan before its last
+// revision. Null when plan.md is still that text, or when neither copy exists.
+export function reviewedPlan(plan, copy, prev, n) {
+  const text = copy ?? (parsePlan(plan).changes.some(c => c.round > n) ? prev : null)
+  return text === null || text === undefined || text.trim() === '' || text === plan ? null : text
+}
+
+// Where a plan review's findings are in plan.md as it stands: each `findings` item on it (`planPath`) with its line moved
+// from `reviewed`, the text the reviewers read (reviewedPlan; null leaves every line as it is). In a step, the line
+// goes to the same step, found by its title, else by the most lines in common, else by its number: to the line with
+// the same words nearest the same place in it, or to the step's own line when those words are gone. Outside the
+// steps, to the nearest line with the same words, or to its section's `## ` heading. Null when the step or section is
+// gone.
+export function followPlan(findings, planPath, reviewed, plan) {
+  if (reviewed === null || !findings.some(f => f.path === planPath && f.line !== null)) return findings
+  const [was, now] = [reviewed.split('\n'), plan.split('\n')]
+  const [wasSteps, nowSteps] = [parsePlan(reviewed).steps, parsePlan(plan).steps]
+  const words = (lines, s) => new Set(lines.slice(s.from, s.to).map(l => l.trim()).filter(l => l !== ''))
+  const home = new Map()
+  const free = () => nowSteps.filter(s => ![...home.values()].includes(s))
+  for (const s of wasSteps) {
+    const same = free().find(t => t.title === s.title)
+    if (same) home.set(s, same)
+  }
+  for (const s of wasSteps.filter(t => !home.has(t))) {
+    const mine = words(was, s)
+    const scored = free().map(t => ({ t, score: [...words(now, t)].filter(l => mine.has(l)).length })).sort((a, b) => b.score - a.score)
+    const to = scored[0]?.score > 0 ? scored[0].t : free().find(t => t.n === s.n)
+    if (to) home.set(s, to)
+  }
+  const inStep = (steps, n) => steps.find(s => n >= s.from && n <= s.to)
+  const lineFor = line => {
+    const text = (was[line - 1] ?? '').trim()
+    const step = inStep(wasSteps, line)
+    const to = step && home.get(step)
+    if (step && !to) return null
+    if (to && line === step.from) return to.from
+    const at = line - (step ? step.from - to.from : 0)
+    const places = now.flatMap((l, i) => (text !== '' && l.trim() === text && inStep(nowSteps, i + 1) === to ? [i + 1] : []))
+    places.sort((a, b) => Math.abs(a - at) - Math.abs(b - at))
+    if (places.length > 0 || to) return places[0] ?? to.from
+    const heading = was.slice(0, line).findLast(l => /^##?\s/.test(l))
+    const found = heading === undefined ? -1 : now.indexOf(heading)
+    return found < 0 ? null : found + 1
+  }
+  return findings.map(f => (f.path === planPath && f.line !== null ? { ...f, line: lineFor(f.line) } : f))
+}
+
 // The view of one task. `rounds` are the plan review's rounds as roundHistory reads them; `current` is state.md's
 // `plan_rounds`, whose survivors alone give `findings`; `roots` are the roots a finding's path is made relative to;
+// `reviewed` is the text that round read, when plan.md has changed since (reviewedPlan; left out, it hasn't);
 // `html` is plan.html's absolute path while the file exists (left out, as the page itself does, it is null).
 export function planViewOf(input) {
   const current = input.rounds.find(r => r.n === input.current)?.survivors ?? null
@@ -755,7 +811,7 @@ export function planViewOf(input) {
     ticket: parseTicketMd(input.ticket ?? ''),
     criteria: parseTicketCriteria(input.rd),
     files: input.files,
-    findings,
+    findings: followPlan(findings, `.tasks/${input.slug}/plan.md`, input.reviewed ?? null, input.plan),
     rounds,
     html: input.html ?? null,
   }

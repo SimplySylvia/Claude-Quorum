@@ -858,7 +858,7 @@ SH
   [ "$status" -eq 0 ]
   round_trips "$PAGE" "$T"
   data_json "$PAGE" > "$BATS_TEST_TMPDIR/d.json"
-  [ "$(jq -c 'keys' "$BATS_TEST_TMPDIR/d.json")" = '["current","files","icons","plan","rd","roots","slug","survivors","ticket","ticketUrl"]' ]
+  [ "$(jq -c 'keys' "$BATS_TEST_TMPDIR/d.json")" = '["copy","current","files","icons","plan","prev","rd","roots","slug","survivors","ticket","ticketUrl"]' ]
   # The vendored icons, sorted by name, each with its file's text.
   # The glob's order for file and file-text depends on the locale's collation, so the names are compared sorted.
   [ "$(jq -c '[.icons[].name] | sort' "$BATS_TEST_TMPDIR/d.json")" = '["anchor","book","bot","circle-check","circle-question-mark","cloud","code","compass","database","external-link","eye","file","file-text","flask-conical","folder","git-branch","git-commit-horizontal","grid-3x3","history","house","layers","lightbulb","link","list-checks","lock","map","message-square","monitor","package","scale","server","shapes","shield","sparkle","target","ticket","triangle-alert","workflow","zap"]' ]
@@ -3931,6 +3931,26 @@ assert [b[0] for b in got] == ["What the reviewers found", "Still open after rev
 assert got[0][1] and not [f for f in got[0][1] if f[1]], "a round 1 finding is marked answered: %r" % got[0][1]
 assert got[1][1] == [["important R7 Round two finding", False]], "round 2 findings %r" % got[1][1]
 PY
+}
+
+@test "a finding stays on its step when a revision adds a step before it" {
+  needs_chrome
+  # Round 1 read this plan, with L1 on step 2's line 26. The revision puts a step before it, so line 26 is now in
+  # another step. First from plan-prev.md, then from the round's own copy.
+  cp "$T/plan.md" "$BATS_TEST_TMPDIR/read.md"
+  awk '/^2\. \*\*Use the writer/ { print "2. **Add a setting** — `app/settings.py` · requirements: 1"; for (i = 0; i < 12; i++) print "   - Why: line " i } { print }' \
+    "$BATS_TEST_TMPDIR/read.md" | sed 's/^2\. \*\*Use the writer/3. **Use the writer/; s/^3\. \*\*Name/4. **Name/; s/^4\. \*\*Doc/5. **Doc/' > "$T/plan.md"
+  for from in plan-prev.md plan-review/round-1/plan.md; do
+    rm -f "$T/plan-prev.md" "$T/plan-review/round-1/plan.md"
+    cp "$BATS_TEST_TMPDIR/read.md" "$T/$from"
+    render
+    [ "$status" -eq 0 ]
+    dump_dom "$PAGE"
+    dom_py "$DOM" <<'PY'
+need("Writer named but not used" in norm(byid("step-3").text()), "the finding isn't on step 3, Use the writer")
+need("Writer named but not used" not in norm(byid("step-2").text()), "the finding is on step 2, Add a setting")
+PY
+  done
 }
 
 @test "folds start as specified and the nav lists every section and step" {

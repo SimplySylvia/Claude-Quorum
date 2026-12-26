@@ -835,7 +835,7 @@ Paths are under `.tasks/<slug>/` unless they say otherwise.
 | `spec-and-eval` | `researcher` | `research.md`; with `--deep-research`, also `research/<n>-<lens>.md` per researcher and `research/verify.md` |
 | | `spec-reviewer` (both personas) | `spec-review/feasibility.md`, `spec-review/improver.md` |
 | `plan` | `planner` | `plan.md` (while it revises, `plan-prev.md` is the plan as it was) |
-| | plan reviewers and `verifier-voter`, per round | `plan-review/round-<n>/*.md`, `votes.md`, `survivors.md` |
+| | plan reviewers and `verifier-voter`, per round | `plan-review/round-<n>/*.md`, `votes.md`, `survivors.md`, and `plan.md`, the plan as the round read it |
 | `build` | `builder` | `build-report.md` |
 | | `prover` | `proof-build.md` |
 | `review-loop` | reviewers, per round | `review/round-<n>/logic.md`, `architecture.md`, `patterns.md`, `docs.md`, `tests.md`, `a11y.md`, all in `candidates.md` |
@@ -875,7 +875,7 @@ it. Each row holds:
 |---|---|
 | Letter | The file's git letter |
 | Lines | The lines it adds and removes against the merge-base with the default branch |
-| Steps | The plan steps whose line names it. A file a step names but the change doesn't touch yet gets a planned row |
+| Steps | The plan steps whose line names it after the step's title, as in `**Title** — ...` or `**Title.** Files: ...`. A changed file no step names gets the steps that name its folder (`evals/new/`) or a pattern it matches (`agents/*.md`; `**` also matches subfolders). A file a step names but the change doesn't touch yet gets a planned row |
 | Fix | Whether it changed since the last review round |
 
 Before the build starts, the list holds only the planned rows. It's recorded at these points:
@@ -1130,7 +1130,8 @@ it starts. A failed render opens nothing.
 
 **Inputs.** The task's `plan.md`, and when they exist: `rd.md`, `ticket.md`, `files.tsv`, and
 `plan-review/round-<n>/survivors.md` for each round from 1 to state.md's `plan_rounds`. A missing one isn't an
-error.
+error. The last round's findings are drawn on the step they were raised on, even after a revision moved it: the page
+compares `plan.md` with the plan that round read, `plan-review/round-<n>/plan.md`, or `plan-prev.md` when there is none.
 
 **Where to run it.** Inside the task's repo, even with `--out`: the task is found from the working directory (or
 `CLAUDE_PROJECT_DIR`; see [the project folder](#project-folder)). Elsewhere, or with a mistyped slug,
@@ -1291,7 +1292,7 @@ Each ticket criterion is settled and confirmed at the spec stage, so the plan ch
 | `hooks/` | `hooks.json`; `session-laws.sh`, `pre-compact.sh` (the PreCompact hook), `pretool-guards.sh` (the one PreToolUse hook, which runs `block-source-read.sh`, `protect-checks.sh`, `map-guard.sh`, `run-guard.sh` and `secret-guard.sh`), `stop-verify.sh`, `save-report.sh`, `report-scope.sh`, `record-pr.sh`, `save-usage.sh`, `usage-scan.sh`, `session-end.sh`, `prompt-adopt.sh`, `task-context.sh`, `shell-words.sh`, `guard-prelude.sh`, `hook-input.sh`, `verify-key.sh`; and `dashboard/`, the dashboard's hooks module. What the guards do: [Guardrails](guardrails.md) |
 | `types/` | The type contract for the values the dashboard keeps in the session |
 | `bin/` | 29 [helpers](#helpers), on the Bash PATH while the plugin is enabled |
-| `libexec/` | Git support for `quorum-git` and the helpers, `adopt.sh`, the adoption after a clear that `prompt-adopt.sh` and the helpers share (`session-laws.sh` also uses its status-to-command choice), and `compact-note.sh`, the direct reads of the task, run and map that `pre-compact.sh` and `session-laws.sh` share |
+| `libexec/` | Git support for `quorum-git` and the helpers, `step-files.sh`, how a plan step's line lists its files, `adopt.sh`, the adoption after a clear that `prompt-adopt.sh` and the helpers share (`session-laws.sh` also uses its status-to-command choice), and `compact-note.sh`, the direct reads of the task, run and map that `pre-compact.sh` and `session-laws.sh` share |
 | `guides/` | The guides the README links to |
 | `tests/` | bats tests for every hook and helper, `claude plugin test` tests for the dashboard, fixture repos per stack, and `e2e/sales-app`, a small runnable app for live end-to-end runs |
 | `evals/` | The `claude plugin eval` suite (listed in [CONTRIBUTING.md](../CONTRIBUTING.md#evals)) |

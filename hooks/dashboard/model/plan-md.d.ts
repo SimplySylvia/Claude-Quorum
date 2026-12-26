@@ -53,7 +53,9 @@ export function placePath<F>(root: PathFolder<F>, path: string, leaf: (path: str
 export function mergeChain<F>(folder: PathFolder<F>): { node: PathFolder<F>; name: string }
 
 // The Plan model.
-export function planViewOf(input: { slug: string; plan: string; rd: string; ticket: string | null; files: ChangedFile[] | null; requirements: Requirement[]; rounds: { n: number; survivors: string | null }[]; current: number; roots: string[]; html?: string | null }): PlanView
+export function planViewOf(input: { slug: string; plan: string; rd: string; ticket: string | null; files: ChangedFile[] | null; requirements: Requirement[]; rounds: { n: number; survivors: string | null }[]; current: number; roots: string[]; reviewed?: string | null; html?: string | null }): PlanView
+export function reviewedPlan(plan: string, copy: string | null | undefined, prev: string | null | undefined, n: number): string | null
+export function followPlan<T extends { path: string; line: number | null }>(findings: T[], planPath: string, reviewed: string | null, plan: string): T[]
 export function coverageOf(v: PlanView): PlanCoverage[]
 export function planHeader(v: PlanView): { line: string; items: string[] }
 export function waveRows(v: PlanView): string[]

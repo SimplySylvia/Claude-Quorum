@@ -539,6 +539,14 @@ MD
   [ "$output" = "WARN: step 1 deletes missing.ts, which isn't at HEAD" ]
 }
 
+@test "plan reads a delete after a bold title and Files:" {
+  new_plan
+  sed -i.bak 's/^1\. \*\*Add export\*\* — `app\/report.py`/1. **Add export.** Files: `app\/report.py`, `missing.ts` (delete)/' .tasks/demo/plan.md
+  grep -qF '**Add export.** Files:' .tasks/demo/plan.md
+  run qv plan
+  [ "$output" = "WARN: step 1 deletes missing.ts, which isn't at HEAD" ]
+}
+
 @test "plan accepts a plan written in the template format" {
   sed 's/requirements: 1, 2$/requirements: 1, 2, 3/' "$REPO_ROOT/skills/plan/templates/plan.md" > .tasks/demo/plan.md
   grep -q 'requirements: 1, 2, 3$' .tasks/demo/plan.md

@@ -226,6 +226,20 @@ gitc() { git -c user.name=t -c user.email=t@example.com "$@"; }
   [ -z "$(awk '/^2[.] / { print prev; exit } { prev = $0 }' "$BATS_TEST_TMPDIR/out.md")" ]
 }
 
+@test "steps-in-range reads the files after a bold title with no dash, and none in the title" {
+  printf '%s\n' '# Plan: x' '' '## Steps' '1. **Change it.** Files: `app/a.py` (new) · requirements: 1' \
+    '2. **Say why `app/a.py` changed** — `NOTES.md` · requirements: 1' > .tasks/demo/plan.md
+  mkdir -p app
+  echo one > app/a.py
+  gitc add -A && gitc commit -qm one
+  echo two >> app/a.py
+  gitc commit -qam two
+  run qp steps-in-range HEAD~1..HEAD
+  [ "$status" -eq 0 ]
+  [ "${lines[2]}" = '1. **Change it.** Files: `app/a.py` (new) · requirements: 1' ]
+  [ "${#lines[@]}" -eq 3 ]
+}
+
 @test "steps-in-range leaves out the plan's other sections and the steps the range doesn't touch" {
   echo one > README.md
   gitc add -A && gitc commit -qm one

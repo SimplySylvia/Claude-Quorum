@@ -17,7 +17,8 @@
 #   step names that isn't changed yet is M when it's at HEAD, else A; but one marked `(delete)` (`path` (delete))
 #   that is a file at HEAD is D, with ADDED 0 and REMOVED its line count at HEAD (`-` `-` for a binary file).
 # - STEPS lists the plan.md steps whose own line names the file in backticks (`path` or `path:line`), after the
-#   line's first " — " and before " · requirements:". FIX is 1 for a file changed since state.md's last round_shas
+#   step's title and before " · requirements:" (libexec/step-files.sh). A changed file no step names has the steps
+#   that name its folder (`path/`) or a `*` path it matches. FIX is 1 for a file changed since state.md's last round_shas
 #   entry (`since`), and for every untracked file; else 0. With no round_shas, FIX is `-`.
 # - Git runs in state.md's `worktree` when it's set, else quorum-active-task --code; the list is always written to
 #   the task's own folder, through a temporary file moved into place. Nothing under .tasks/ is listed, and a path
@@ -39,6 +40,8 @@ case $0 in */*) HERE=$(cd "${0%/*}" && pwd) ;; *) HERE=$(pwd) ;; esac  # dirname
 git() { quorum_git_via "$HERE/quorum-git" "$@"; }
 # shellcheck source=libexec/git-probe.sh
 . "$HERE/../libexec/git-probe.sh"
+# shellcheck source=libexec/step-files.sh
+. "$HERE/../libexec/step-files.sh"
 TAB=$'\t' NL=$'\n'
 USAGE="usage: quorum-files record [--task SLUG]"
 
@@ -168,21 +171,22 @@ if [ "$base" != - ]; then
 fi
 
 # The plan join: planned holds PATH  STEPS  DELETE, the steps ascending and comma-separated, and DELETE 1 when a
-# step marks the path `(delete)`, else 0.
+# step marks the path `(delete)`, else 0. wide holds PATTERN  STEP for each folder (`path/`) or `*` path a step names.
 : > "$scratch/planned"
+: > "$scratch/wide"
 if [ -f "$DIR/plan.md" ]; then
   steps=$("$HERE/quorum-plan" --task "$task" steps 2>/dev/null) || skip "can't read .tasks/$task/plan.md"
   for n in $steps; do
     text=$("$HERE/quorum-plan" --task "$task" show "$n" 2>/dev/null) || skip "can't read step $n of plan.md"
-    printf '%s\n' "${text%%"$NL"*}" | awk -v n="$n" '{
-      i = index($0, " — "); if (!i) next
-      s = substr($0, i + length(" — ")); j = index(s, " · requirements:"); if (j) s = substr(s, 1, j - 1)
-      k = split(s, part, "`")
+    printf '%s\n' "${text%%"$NL"*}" | awk -v n="$n" -v wide="$scratch/wide" "$STEP_FILES_AWK"'{
+      k = split(step_list($0), part, "`")
       for (m = 2; m < k; m += 2) {
         p = part[m]
-        if (p == "" || p ~ /[ \t]/ || p ~ /^-/ || p ~ /\/$/) continue
+        if (p == "" || p ~ /[ \t]/ || p ~ /^-/) continue
         sub(/:[0-9]+$/, "", p)
         if (p == ".tasks" || p ~ /^\.tasks\//) continue
+        if (p ~ /\/$/ || p ~ /\*/) print p "\t" n >> wide
+        if (p ~ /\/$/) continue
         print p "\t" n "\t" (part[m + 1] ~ /^ \(delete\)/ ? 1 : 0)
       }
     }'
@@ -193,11 +197,27 @@ if [ -f "$DIR/plan.md" ]; then
     END { if (NR) print p "\t" s "\t" d }' > "$scratch/planned"
 fi
 
+# wide_re(p): the regular expression for the paths under the folder p (`path/`), or that the `*` path p matches: `*`
+# stays inside one folder, `**` doesn't.
+# shellcheck disable=SC2016  # awk's text, for awk to read
+WIDE_AWK='
+function wide_re(p) {
+  gsub(/[][+.?^$(){}|\\]/, "\\\\&", p)
+  gsub(/\*\*/, "\001", p); gsub(/\*/, "[^/]*", p); gsub(/\001/, ".*", p)
+  return "^" p (p ~ /\/$/ ? "" : "$")
+}
+'
+
 # A planned file the change doesn't touch yet: M when it exists at HEAD, else A, with no counts. One a step marks
 # `(delete)` that is a file (a blob) at HEAD is D, with ADDED 0 and REMOVED its line count at HEAD, from a numstat
-# against the empty tree (`-` `-` for a binary file). A folder or a missing path keeps the M/A rule.
+# against the empty tree (`-` `-` for a binary file). A folder or a missing path keeps the M/A rule. A `*` path that
+# matches a changed file is no file of its own, so it gets no row.
 empty=$(git -C "$CODE" hash-object -t tree /dev/null 2>/dev/null) || skip "$fail"
-awk -F '\t' 'FILENAME == ARGV[1] { c[$1] = 1; next } !($1 in c) { print $1 "\t" $3 }' "$scratch/change" "$scratch/planned" \
+awk -F '\t' "$WIDE_AWK"'
+  FILENAME == ARGV[1] { c[$1] = 1; next }
+  $1 in c { next }
+  $1 ~ /\*/ { re = wide_re($1); for (p in c) if (p ~ re) next }
+  { print $1 "\t" $3 }' "$scratch/change" "$scratch/planned" \
   > "$scratch/untouched"
 while IFS="$TAB" read -r p del; do
   if [ "$del" = 1 ] && [ "$(git -C "$CODE" cat-file -t "HEAD:$p" 2>/dev/null)" = blob ]; then
@@ -229,13 +249,20 @@ fi
 tmp=$(mktemp "$DIR/.files.tsv.XXXXXX" 2>/dev/null) || skip "can't write to .tasks/$task"
 {
   printf '# quorum-files 1 head=%s base=%s since=%s recorded=%s\n' "$head" "$base" "$since" "$(date +%s)"
-  awk -F '\t' -v since="$since" '
+  awk -F '\t' -v since="$since" "$WIDE_AWK"'
     FILENAME == ARGV[1] { st[$1] = $2; next }
     FILENAME == ARGV[2] { fx[$1] = 1; next }
+    FILENAME == ARGV[3] { re[++w] = wide_re($1); ws[w] = $2; next }
     {
+      # A file no step names itself has the steps that name its folder or a `*` path it matches.
+      s = ""; last = ""
+      if (!($1 in st)) for (i = 1; i <= w; i++) if ($1 ~ re[i] && ws[i] != last) {
+        s = s (s == "" ? "" : ",") ws[i]; last = ws[i]
+      }
+      if (s != "") st[$1] = s
       fix = since == "-" ? "-" : (($6 == "1" || ($1 in fx)) ? "1" : "0")
       print $2 "\t" $3 "\t" $4 "\t" $1 "\t" $5 "\t" (($1 in st) ? st[$1] : "-") "\t" fix
-    }' "$scratch/planned" "$scratch/fixed" "$scratch/change" | sort -t "$TAB" -k4,4
+    }' "$scratch/planned" "$scratch/fixed" "$scratch/wide" "$scratch/change" | sort -t "$TAB" -k4,4
 } > "$tmp" || skip "can't write to .tasks/$task"
 mv -f "$tmp" "$DIR/files.tsv" 2>/dev/null || skip "can't write to .tasks/$task"
 tmp=""

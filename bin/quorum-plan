@@ -26,6 +26,8 @@ case $0 in */*) HERE=$(cd "${0%/*}" && pwd) ;; *) HERE=$(pwd) ;; esac  # dirname
 git() { quorum_git_via "$HERE/quorum-git" "$@"; }
 # shellcheck source=libexec/git-probe.sh
 . "$HERE/../libexec/git-probe.sh"
+# shellcheck source=libexec/step-files.sh
+. "$HERE/../libexec/step-files.sh"
 SLICE_AT=4
 # The help: the header comment up to its first line that doesn't start with #, without its "# " marks.
 usage() { awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0"; }
@@ -96,17 +98,12 @@ case "$cmd" in
       die "git diff $range failed in $CODE"
     changed=$(printf '%s\n' "$names" | awk -F '\t' 'NF > 1 { for (i = 2; i <= NF; i++) if ($i != "") print $i }')
     title=$(awk '/^# / { print; exit }' "$PLAN")
-    # The same reading of a step's own line as quorum-files' plan join: the backticked paths after the first " — "
-    # and before " · requirements:". A step that names no changed file is left out, head stays 0, and the exit is 1.
+    # The same reading of a step's own line as quorum-files' plan join: the backticked paths in its step_list
+    # (libexec/step-files.sh). A step that names no changed file is left out, head stays 0, and the exit is 1.
     # Through the environment, not -v: awk's -v takes no literal newline, and the list is one path a line.
-    steps_section | QUORUM_CHANGED=$changed QUORUM_TITLE=$title awk '
-      function hit(line,   i, j, k, m, p, q, s, part) {
-        i = index(line, " — ")
-        if (!i) return 0
-        s = substr(line, i + length(" — "))
-        j = index(s, " · requirements:")
-        if (j) s = substr(s, 1, j - 1)
-        k = split(s, part, "`")
+    steps_section | QUORUM_CHANGED=$changed QUORUM_TITLE=$title awk "$STEP_FILES_AWK"'
+      function hit(line,   k, m, p, q, part) {
+        k = split(step_list(line), part, "`")
         for (m = 2; m < k; m += 2) {
           p = part[m]
           if (p == "" || p ~ /[ \t]/ || p ~ /^-/ || p ~ /\/$/) continue

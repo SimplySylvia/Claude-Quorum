@@ -439,7 +439,8 @@ The status alone means the run stops there, and the run's-end message follows.
 ## The file tree
 
 - **Plan:** `2 files` counts every file a step names, and shows once the plan records its list. A plan finding counts
-  on the step whose lines hold it, and is listed under `.tasks/<slug>/plan.md`. Steps can't be pressed before the first
+  on the step whose lines hold it, and is listed under `.tasks/<slug>/plan.md`. It stays on that step when a revision
+  moves, renames or renumbers it, and is on no step once the plan drops it. Steps can't be pressed before the first
   plan-review round.
 - **Build:** the header reads such as `5 of 9 planned files changed · 1 unplanned`. `●` is the step being built. A text file the plan marks `(delete)` shows a bright `D`, `−N` and, once its
   step is built, `✓`, even before it's gone. A binary one shows a dim `D` and no count.

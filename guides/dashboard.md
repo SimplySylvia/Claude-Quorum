@@ -319,7 +319,7 @@ A file row reads `✓ M report.py  +86 −3  s3  ✗1`:
 | Progress | `✓` built and changed, `○` not yet, `●` being edited, `*` changed though no step names it (`unplanned`) |
 | Letter | `M` modified, `A` added, `D` deleted, `R` renamed; dim while only planned |
 | Lines | `+86 −3`, or `bin` for a binary file. A folder shows its rollup, `(+12 −3 · 1 open)`: the lines its files add and remove, and its open findings. A folder whose rollup is all zero keeps its `N files`. In a narrow pane it drops `· 1 open`, then the whole rollup |
-| Step | `s3`, the lowest step that names the file |
+| Step | `s3`, the lowest step that names the file, or its folder when no step names the file itself |
 
 Under `show all`, past 15 files, clean folders start folded. Any other filter draws every shown file's folders open.
 Set the `file_icons` [option](reference.md) to `nerd` for file icons.

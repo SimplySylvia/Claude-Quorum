@@ -1,7 +1,7 @@
 // A task's review rounds: the ones on disk, the one running now, and what the Now card says of it.
 
 import type { EngineInterface } from 'claude-code'
-import type { FindingsView, Now, Round, Snapshot } from '../../../types'
+import type { FindingsView, Now, Round, Snapshot, TreeFinding } from '../../../types'
 import { countFindings, countRequirements, parseBlind, reviewer, roundReviewers, STAGES } from '../model/task'
 import { awaitingFrom, roundKept, trackFindings } from '../model/tree'
 import { readFiles } from './files'
@@ -67,8 +67,9 @@ async function roundNow($: EngineInterface, dir: string, kind: 'plan' | 'review'
 // and the task's worktree's).
 export type Histories = { code: RoundFiles[]; plan: RoundFiles[]; roots: string[] }
 
-// What the current stage is doing, read from the files its skill saves.
-export async function nowFor($: EngineInterface, dir: string, t: Pick<Snapshot, 'stage' | 'risk' | 'round' | 'maxRounds' | 'planRounds' | 'blindRuns' | 'codeView' | 'rereview'>, rd: string, h: Histories): Promise<Now> {
+// What the current stage is doing, read from the files its skill saves. `follow` moves a plan round's findings to where
+// they are in plan.md now.
+export async function nowFor($: EngineInterface, dir: string, t: Pick<Snapshot, 'stage' | 'risk' | 'round' | 'maxRounds' | 'planRounds' | 'blindRuns' | 'codeView' | 'rereview'>, rd: string, h: Histories, follow: (findings: TreeFinding[]) => TreeFinding[]): Promise<Now> {
   const codeRound = () => roundNow($, `${dir}/review`, 'review', t.round, t.maxRounds, t.risk, t.codeView, t.rereview, h.roots)
   // Blind run `run`'s reports, as its files stand.
   const readBlind = async (run: number) => {
@@ -84,7 +85,13 @@ export async function nowFor($: EngineInterface, dir: string, t: Pick<Snapshot, 
         reviewers: [reviewer('feasibility', files['feasibility.md']), reviewer('improver', files['improver.md'])],
       }
     }
-    case 'Plan': return roundNow($, `${dir}/plan-review`, 'plan', t.planRounds, 2, t.risk, treeOf(h.plan, h.roots), [], h.roots)
+    case 'Plan': {
+      const tree = treeOf(h.plan, h.roots)
+      // Only the round on show's: an earlier round's fixed finding read another text.
+      const open = tree?.findings.filter(f => f.state === 'open') ?? []
+      const moved = new Map(follow(open).map((f, i) => [open[i], f]))
+      return roundNow($, `${dir}/plan-review`, 'plan', t.planRounds, 2, t.risk, tree && { ...tree, findings: tree.findings.map(f => moved.get(f) ?? f) }, [], h.roots)
+    }
     case 'Build': return { kind: 'build' }
     case 'Review': return codeRound()
     case 'Blind test': {

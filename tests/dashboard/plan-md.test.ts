@@ -1217,3 +1217,50 @@ test('the folder helpers place paths sort by code point and merge single-child c
   expect(md.filesUnder(root.folders.get('a') as PathFolder<Leaf>)).toHaveLength(2)
   expect(md.filesUnder({ path: '', name: '', folders: new Map(), files: new Map() })).toEqual([])
 })
+
+test("a step's files are read after its bold title, with or without a dash", () => {
+  const files = (line: string) => parsePlan(`## Steps\n${line}\n`).steps[0]?.files.map(f => f.path)
+  expect(files('1. **`no.ts` changes** — `a.ts` · requirements: 1')).toEqual(['a.ts'])
+  expect(files('1. **`no.ts` changes.** Files: `a.ts` (new), `b.ts:4` · requirements: 1')).toEqual(['a.ts', 'b.ts'])
+  expect(files('1. **`no.ts` changes.** `a.ts` · requirements: 1')).toEqual(['a.ts'])
+  expect(files('1. **Say why — `no.ts`** — `a.ts` · requirements: 1')).toEqual(['a.ts'])
+  expect(files('1. Plain `no.ts` title — `a.ts` · requirements: 1')).toEqual(['a.ts'])
+  expect(files('1. Plain `no.ts` title')).toEqual([])
+})
+
+// ---- Findings after a revision
+
+const FOLLOWED = '.tasks/x/plan.md'
+const OLD_PLAN = ['# Plan: x', '', '## Steps', '1. **Route** — `a.ts` · requirements: 1', '   - Why: a route.', '   - Commit: Add it',
+  '2. **Writer** — `b.ts` · requirements: 2', '   - Why: quoting.', '   - Commit: Quote it', '3. **Docs** — `c.md` · requirements: 3', '   - Why: people read it.',
+  '', '## Tests', '- `a.test.ts`: one row.', '- `b.test.ts`: commas.', ''].join('\n')
+// The line numbers `plan`'s findings on OLD_PLAN's lines `at` have once followed.
+const followed = (plan: string, ...at: number[]) => md.followPlan(at.map(line => ({ path: FOLLOWED, line })), FOLLOWED, OLD_PLAN, plan).map(f => f.line)
+
+test('a finding follows its line when a revision adds, renames, moves or drops steps', () => {
+  // A step added before it, and lines above the steps: each finding moves with its step, its line's words kept.
+  const added = OLD_PLAN.replace('## Steps\n', '## At a glance\n- Decide: none\n\n## Steps\n0. **Setup** — `s.ts` · requirements: 1\n   - Why: quoting.\n')
+  expect(followed(added, 4, 7, 8, 14)).toEqual([9, 12, 13, 19])
+  // Its own words were rewritten: the step's first line. The renamed step is found by the lines it kept.
+  const reworded = OLD_PLAN.replace('   - Why: quoting.', '   - Why: commas and quotes.').replace('**Writer**', '**The csv writer**').replace('2. **', '5. **')
+  expect(followed(reworded, 8, 9)).toEqual([7, 9])
+  // The steps swapped places: by title, not by number.
+  const [head, one, two, rest] = [OLD_PLAN.split('\n').slice(0, 3), OLD_PLAN.split('\n').slice(3, 6), OLD_PLAN.split('\n').slice(6, 9), OLD_PLAN.split('\n').slice(9)]
+  expect(followed([...head, ...two, ...one, ...rest].join('\n'), 5, 8)).toEqual([8, 5])
+  // A dropped step's finding is on no line. Outside the steps, a reworded line's is on its section's heading.
+  expect(followed([...head, ...one, ...rest].join('\n').replace(': commas.', ': commas and quotes.'), 8, 15)).toEqual([null, 10])
+  // Other files' findings, and ones with no line, stay as they are; so does everything when no earlier text is known.
+  const others = [{ path: 'a.ts', line: 8 }, { path: FOLLOWED, line: null }]
+  expect(md.followPlan(others, FOLLOWED, OLD_PLAN, added)).toEqual(others)
+  expect(md.followPlan([{ path: FOLLOWED, line: 8 }], FOLLOWED, null, added)).toEqual([{ path: FOLLOWED, line: 8 }])
+})
+
+test('the plan a round read is its own copy, or plan-prev.md once a later round has changed the plan', () => {
+  const changed = `${OLD_PLAN}\n## Changes in round 2\n- Step 2: quotes (answers L1)\n`
+  expect(md.reviewedPlan(changed, 'the copy', OLD_PLAN, 1)).toBe('the copy')
+  expect(md.reviewedPlan(changed, null, OLD_PLAN, 1)).toBe(OLD_PLAN)
+  // Round 2 read the plan as it stands: plan-prev.md is older than its findings.
+  expect(md.reviewedPlan(changed, null, OLD_PLAN, 2)).toBe(null)
+  expect(md.reviewedPlan(changed, changed, OLD_PLAN, 2)).toBe(null)
+  expect(md.reviewedPlan(changed, null, null, 1)).toBe(null)
+})

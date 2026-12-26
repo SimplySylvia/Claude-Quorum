@@ -21,6 +21,7 @@ const view = planViewOf({
   rounds: reviewRounds,
   current: data.current,
   roots: data.roots,
+  reviewed: reviewedPlan(data.plan ?? '', data.copy, data.prev, data.current),
 })
 
 // The Markdown sanitizer config, passed on every Markdown call: only these tags and attributes, and links only to

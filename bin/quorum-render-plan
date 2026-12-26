@@ -27,7 +27,8 @@
 # quorum-render-plan: line on stderr.
 
 # How it works. It reads the task's plan.md, and rd.md, ticket.md, files.tsv and plan-review/round-<n>/survivors.md
-# for each round n from 1 to state.md's plan_rounds when they exist, and writes the page through a temporary file
+# for each round n from 1 to state.md's plan_rounds, and the plan the last round read (plan-review/round-<n>/plan.md or
+# plan-prev.md), when they exist, and writes the page through a temporary file
 # beside it and mv. The page is skills/plan/templates/plan.html with, in place of its marker lines: a hash-based
 # Content-Security-Policy, the vendored DOMPurify and marked, the vendored highlight.js wrapped into one classic
 # script that colours each Sketch, the inputs (the task's files) and the vendored Lucide icons (vendor/lucide/*.svg,
@@ -345,6 +346,9 @@ input plan "$DIR/plan.md"
 input rd "$DIR/rd.md"
 input ticket "$DIR/ticket.md"
 input files "$DIR/files.tsv"
+# The plan as the current round read it: the round's own copy, or the one from before the last revision.
+input copy "$DIR/plan-review/round-$current/plan.md"
+input prev "$DIR/plan-prev.md"
 n=1
 while [ "$n" -le "$current" ]; do
   f="$DIR/plan-review/round-$n/survivors.md"
@@ -372,7 +376,7 @@ jq -n -r "${args[@]}" '({
     slug: $slug,
     current: $current,
     roots: ([$root, $code, $worktree] | map(select(. != ""))),
-    plan: $plan, rd: $rd, ticket: $ticket, files: $files,
+    plan: $plan, copy: $copy, prev: $prev, rd: $rd, ticket: $ticket, files: $files,
     survivors: [range(1; $current + 1) as $n | { round: $n, text: ($ARGS.named["s\($n)"] // null) }],
     icons: [range(0; $icons) as $i | { name: $ARGS.named["n\($i)"], text: $ARGS.named["i\($i)"] }],
     ticketUrl: (if $ticketUrl == "" then null else $ticketUrl end)

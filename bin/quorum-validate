@@ -41,6 +41,8 @@ case $0 in */*) HERE=$(cd "${0%/*}" && pwd) ;; *) HERE=$(pwd) ;; esac  # dirname
 git() { quorum_git_via "$HERE/quorum-git" "$@"; }
 # shellcheck source=libexec/git-probe.sh
 . "$HERE/../libexec/git-probe.sh"
+# shellcheck source=libexec/step-files.sh
+. "$HERE/../libexec/step-files.sh"
 
 task=""
 if [ "${1:-}" = "--task" ]; then task=${2:-}; [ -n "$task" ] || die "--task needs a slug"; shift 2; fi
@@ -213,21 +215,17 @@ function flush(    v, s, a, n, k) {
 
   if (insteps && raw ~ /^[0-9]+\.[ \t]/) {
     # A step's line, even inside a fence. Its (delete) paths, by bin/quorum-files' plan-join rule (its awk under
-    # "The plan join"): the backticked words after the first " — " and before " · requirements:", without a blank,
-    # a leading -, or a trailing /, a :line dropped, and nothing under .tasks/.
+    # "The plan join"): the backticked words in its step_list (libexec/step-files.sh), without a blank, a leading -,
+    # or a trailing /, a :line dropped, and nothing under .tasks/.
     endstep()
     step = raw; sub(/\..*/, "", step); step += 0; isstep[step] = 1; order[++nsteps] = step
-    i = index(raw, " — ")
-    if (i) {
-      s = substr(raw, i + length(" — ")); j = index(s, " · requirements:"); if (j) s = substr(s, 1, j - 1)
-      k = split(s, part, "`")
-      for (m = 2; m < k; m += 2) {
-        p = part[m]
-        if (p == "" || p ~ /[ \t]/ || p ~ /^-/ || p ~ /\/$/) continue
-        sub(/:[0-9]+$/, "", p)
-        if (p == ".tasks" || p ~ /^\.tasks\//) continue
-        if (part[m + 1] ~ /^ \(delete\)/ && !((step, p) in deleted)) { deleted[step, p] = 1; print "DELETE " step " " p }
-      }
+    k = split(step_list(raw), part, "`")
+    for (m = 2; m < k; m += 2) {
+      p = part[m]
+      if (p == "" || p ~ /[ \t]/ || p ~ /^-/ || p ~ /\/$/) continue
+      sub(/:[0-9]+$/, "", p)
+      if (p == ".tasks" || p ~ /^\.tasks\//) continue
+      if (part[m + 1] ~ /^ \(delete\)/ && !((step, p) in deleted)) { deleted[step, p] = 1; print "DELETE " step " " p }
     }
     next
   }
@@ -428,7 +426,7 @@ EOF
           "DELETE "*) deletes="$deletes${line#DELETE }"$'\n' ;;
         esac
       done <<EOF
-$(awk "$PLAN_AWK" "$DIR/plan.md")
+$(awk "$STEP_FILES_AWK$PLAN_AWK" "$DIR/plan.md")
 EOF
       # Each round's cited IDs must be findings the round before it kept.
       for n in $(printf '%s' "$cites" | cut -d ' ' -f 1 | sort -un); do

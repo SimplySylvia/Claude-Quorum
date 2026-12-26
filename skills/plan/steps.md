@@ -103,7 +103,9 @@ printed, or say that the plan didn't change. A revision never removes `plan.md`.
 ## 4. Review the plan
 
 First run `quorum-files record`, so the dashboard shows the files the saved plan names. Then let N =
-`quorum-state incr plan_rounds`.
+`quorum-state incr plan_rounds`, and keep the plan this round reads, so its findings stay on their steps after a
+revision: `mkdir -p .tasks/<slug>/plan-review/round-<N>`, then
+`cp .tasks/<slug>/plan.md .tasks/<slug>/plan-review/round-<N>/plan.md`.
 
 **Models.** In round 1, first resolve the task's model choices as in
 `<plugin root>/skills/pipeline-laws/models.md` (configured defaults: `reviewer_model` = <reviewer_model>, `standard_model` = <standard_model>, `helper_model` = <helper_model>,
