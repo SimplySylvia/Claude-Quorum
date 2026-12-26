@@ -1328,6 +1328,20 @@ run/SKILL.md|merged <default> <merge commit>`
 WANT
 }
 
+# The same for what Quorum says with no task running, and each card is the last thing said, or its buttons don't show.
+@test "maps, research, reviews and setup end with quorum-say's card" {
+  while IFS='|' read -r f want; do
+    grep -qF -- "$want" <(tr '\n' ' ' < "$REPO_ROOT/skills/$f/SKILL.md" | tr -s ' ') || { echo "skills/$f doesn't say: $want"; return 1; }
+  done <<'WANT'
+map|then end with what `quorum-say decided <slug> <NN>` prints, as it is
+map|End with what `quorum-say mapped <slug>` prints, as it is
+research|`quorum-say found .tasks/research-<slug> <how many researchers were started so far>` prints, as it is
+research|End the turn with what `quorum-say researched .tasks/research-<slug>` prints, as it is
+review|last: what `quorum-say reviewed <id> <N>` prints, as it is
+init-pipeline|End with what `quorum-say setup` prints, as it is
+WANT
+}
+
 @test "the writing rule keeps its nine numbered rules and points to its lists" {
   w="$REPO_ROOT/skills/pipeline-laws/writing.md"; x="$REPO_ROOT/skills/pipeline-laws/writing-extra.md"
   [ -f "$x" ]

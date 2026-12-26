@@ -179,6 +179,8 @@ placeholders for `/quorum:init-pipeline` to fill in). Call this `<RULES>` below.
 - Where the files are (`.tasks/<id>/run-<N>/`), and the next steps that apply: `--comment` for a PR, `--fix` when
   `[IMPORTANT]` findings survive, and `/quorum:init-pipeline` when the repo has no `REVIEW.md` (the review used
   the generic rules).
+- Without `--comment` or `--fix`, last: what `quorum-say reviewed <id> <N>` prints, as it is. It names each problem and
+  the next step, so nothing comes after it.
 
 ## 8. `--comment`: post on the PR
 

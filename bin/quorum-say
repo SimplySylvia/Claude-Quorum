@@ -22,6 +22,10 @@
 #   quorum-say [--task SLUG] merged BRANCH COMMIT       the merge is in, and the checks pass there
 #   quorum-say [--task SLUG] opened NUMBER BASE         the pull request is open
 #   quorum-say [--task SLUG] answered N done|left [WHY] comment N, written in the Files panel, was answered
+#   quorum-say decided MAP NN | mapped MAP              a map's ticket NN is decided; its tasks are approved
+#   quorum-say found DIR ASKED | researched DIR         a research round is back; the research is finished
+#   quorum-say reviewed ID N                            run N of a review with no task has voted
+#   quorum-say setup                                    what this folder has, and what is missing
 #   quorum-say -h | --help                              this help
 #
 # A line when there is nothing to read, a card (Markdown) when there is. For example:
@@ -47,7 +51,8 @@
 # answered reads comment N from .tasks/<slug>/comments.tsv and keeps the answer in record.tsv, where the Files panel finds
 # it. left needs WHY.
 #
-# The rest are in libexec/task-says.sh, which says what each reads. start with --new names no task, and needs none.
+# The rest are in libexec/task-says.sh, and from decided on in libexec/other-says.sh, which say what each reads. start with
+# --new names no task and needs none; nor do decided, mapped, found, researched, reviewed and setup.
 #
 # Anything it can't read is left out, never guessed. Exit codes: 0 printed; 1 no task, the step isn't in the plan, or the
 # file a message needs isn't there (one line on stderr); 2 a usage error. Without --task, the slug comes from quorum-active-task. Bash 3.2 compatible.
@@ -66,6 +71,8 @@ git() { quorum_git_via "$HERE/quorum-git" "$@"; }
 . "$HERE/../libexec/stop-card.sh"
 # shellcheck source=libexec/task-says.sh
 . "$HERE/../libexec/task-says.sh"
+# shellcheck source=libexec/other-says.sh
+. "$HERE/../libexec/other-says.sh"
 # shellcheck source=libexec/task-record.sh
 . "$HERE/../libexec/task-record.sh"
 
@@ -110,6 +117,10 @@ while [ $# -gt 0 ]; do
       # Why is optional after done. The next word is it, unless that is an option.
       [ $# -eq 0 ] || case $1 in -*) ;; *) why=$1; shift ;; esac
       [ "$b" = "done" ] || [ -n "$why" ] || bad "answered left needs why" ;;
+    decided|found|reviewed) one; cmd=$1 a=${2:-} b=${3:-}; [ -n "$a" ] || bad "$1 needs what it is about"
+      case $b in ''|*[!0-9]*|?????*) bad "$1 needs a number" ;; esac; shift 3 ;;
+    mapped|researched) one; cmd=$1 a=${2:-}; [ -n "$a" ] || bad "$1 needs what it is about"; shift 2 ;;
+    setup) one; cmd=setup; shift ;;
     *) bad "unknown word: $1" ;;
   esac
 done
@@ -120,6 +131,29 @@ case $since in *[!0-9]*) bad "--since needs a time in seconds, not $since" ;; es
 [ "$cmd" = stop ] || [ "$cmd" = answered ] || [ -z "$why" ] || bad "--why goes with stop"
 [ "$cmd" = stop ] || [ -z "$undo" ] || bad "--undo goes with stop"
 if [ "$cmd" = start ] && [ "$new" = 1 ]; then ts_start '' "$until" "$auto" "$carried" "$offers"; exit 0; fi
+
+case $cmd in decided|mapped|found|researched|reviewed|setup)
+  OS_BIN=$HERE TS_BIN=$HERE
+  OS_MAIN=$("$HERE/quorum-active-task" --main 2>/dev/null) || fail "can't find the repo root"
+  # A name is one folder's, and a research folder is under .tasks/, so nothing outside it is read.
+  case $cmd in
+    decided|mapped|reviewed) [[ $a =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || bad "invalid name: $a" ;;
+    found|researched) a=${a%/}; a=${a#"$OS_MAIN"/}
+      case /$a/ in */../*) bad "invalid folder: $a" ;; /.tasks/?*) ;; *) bad "the research folder is under .tasks/, not $a" ;; esac
+      a="$OS_MAIN/$a" ;;
+  esac
+  said=1
+  case $cmd in
+    decided) os_decided "$a" "$((10#$b))" || said=0 ;;
+    mapped) os_mapped "$a" || said=0 ;;
+    found) os_found "$a" "$((10#$b))" || said=0 ;;
+    researched) os_researched "$a" || said=0 ;;
+    reviewed) os_reviewed "$a" "$((10#$b))" || said=0 ;;
+    setup) os_setup ;;
+  esac
+  [ "$said" = 1 ] || fail "nothing to say for $cmd: there is no record of it"
+  exit 0 ;;
+esac
 
 active='' ROOT='' CODE=''
 if all=$("$HERE/quorum-active-task" --all 2>/dev/null); then
@@ -147,7 +181,7 @@ if [ "$cmd" = stop ]; then
   exit 0
 fi
 
-TS_BIN=$HERE TS_DIR=$DIR TS_ROOT=$ROOT TS_SLUG=$task
+OS_BIN=$HERE TS_BIN=$HERE TS_DIR=$DIR TS_ROOT=$ROOT TS_SLUG=$task
 said=1
 case $cmd in
   start) ts_start "$task" "$until" "$auto" "$carried" "$offers" || said=0 ;;

@@ -6,6 +6,7 @@ import type { Snapshot } from '../../../types'
 import { gateOf, parseClearOffer, SAVED_FILES } from '../model/clear-offer'
 import type { OfferForm, OfferState } from '../model/clear-offer'
 import { nextOf } from '../model/badge'
+import { parseNextCard } from '../model/next-card'
 import { readyMap, readyTask, whereWords } from '../model/ready'
 import { prOf } from '../model/words'
 import { parseResumeCard, stopFrom } from '../model/resume-card'
@@ -185,6 +186,14 @@ export function showResume($: EngineInterface, text: string): void {
   const card = parseResumeCard(text)
   if (card === null) return
   memory.liveResume = card
+  redraw($)
+}
+
+// The card for what a map, a research, a review or a setup said last, from the main turn's answer `text`.
+export function showNext($: EngineInterface, text: string): void {
+  const card = parseNextCard(text)
+  if (card === null) return
+  memory.ready = card
   redraw($)
 }
 

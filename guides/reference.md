@@ -379,6 +379,19 @@ there isn't printed.
 
 Claude picks the **Look at** places, three at most. Everything else is the script's.
 
+These come when no task is running. The dashboard draws the last line or two of each as buttons above your prompt; a
+press puts the command there and you press Enter.
+
+| When | It says | From |
+|---|---|---|
+| A map's question is settled | `**Decided: the team's owner is billed**`, with **Question**, **Opens up** and **Next question** | `map.md`, `tickets/` |
+| A map's tasks are approved | `**18 tasks, ready to start**`, how many can run side by side, and **Start the first**: the one most others wait on | `tasks.md` |
+| A map's task merged | On its merge card, **Can start now** for each task that waited on it, and **Start the next task** | `tasks.md`, git |
+| A research round is back | `✓ **3 of 3 questions answered** · checking the claims next` | `research/` |
+| The research is finished | `**Use Northmail**`, how many claims held up when read again, then **Confirm**, **Not known** and **Start its first task** | `research.md`, `research/verify.md` |
+| A review with no task has voted | `**Pull request 51 has 2 problems**`, each with its place, then **Fix them** and, on a pull request, **Post as comments**; or `✓ **Pull request 51 has no important problems**` | `run-<n>/` |
+| A folder is set up | `**Quorum is ready for this folder**`, or `**Quorum is not fully set up here**` with each thing **Missing** | `CLAUDE.md`, `REVIEW.md`, `.claude/hooks/` |
+
 A first build's report is saved as `.tasks/<slug>/build-report.md`, a fix round's (in `/quorum:review-loop`) as
 `.tasks/<slug>/review/builder.md`, each over the last, and a `/quorum:review --fix` builder's as
 `.tasks/<id>/fix-report.md`. The review loop does not show a round's item, so read it there.
