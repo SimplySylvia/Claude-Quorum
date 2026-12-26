@@ -1354,3 +1354,12 @@ round${tab}0" ]
   [ "$status" -eq 0 ]
   [ "$(printf '%s\n' "$output" | cut -f1 | tr '\n' ' ')" = "B-up a-low a-z ab " ]
 }
+
+@test "small_visible takes true or false, and clear empties it" {
+  "$BIN/quorum-state" --task demo init LOW BUILDING
+  "$BIN/quorum-state" --task demo set small_visible true
+  [ "$("$BIN/quorum-state" --task demo get small_visible)" = true ]
+  run "$BIN/quorum-state" --task demo set small_visible yes; [ "$status" -ne 0 ]
+  "$BIN/quorum-state" --task demo clear small_visible
+  [ -z "$("$BIN/quorum-state" --task demo get small_visible)" ]
+}

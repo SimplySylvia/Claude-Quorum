@@ -63,7 +63,9 @@
 # `reviewer_model`, `standard_model`, `worker_model` and `helper_model` are the models chosen for the task's agents
 # (skills/pipeline-laws/models.md):
 # `inherit` or a value the Agent tool's `model` parameter accepts. `fast: true` marks a LOW task on the fast path
-# (/quorum:run --fast): no plan round, and one reviewer. `bug: true` marks a bug fix (--bug): its spec starts from a
+# (/quorum:run --fast): no plan round, and one reviewer. `small_visible: true` says why a task a user can see is LOW:
+# it's small, and it touched no path on the user's risky list (bin/quorum-risky) when the spec was written. The review
+# loop checks the real files each round, and clears it when one is risky. `bug: true` marks a bug fix (--bug): its spec starts from a
 # reproduction, it builds on fix/<slug>, and its final proof must say "Bug: VERIFIED". `worktree` is the git worktree the task's code is in, when
 # quorum-branch start --worktree made one, as an absolute path (`/…`, or `C:/…` as git spells it on Windows); its
 # HEAD is the one the proof must match. `unlocked` lists the protected
@@ -121,7 +123,7 @@ case $0 in */*) HERE=$(cd "${0%/*}" && pwd) ;; *) HERE=$(pwd) ;; esac  # dirname
 git() { quorum_git_via "$HERE/quorum-git" "$@"; }
 # shellcheck source=libexec/git-probe.sh
 . "$HERE/../libexec/git-probe.sh"
-ORDER="slug kind range session risk fast bug map map_task status worktree round base_sha round_shas stop_blocks"
+ORDER="slug kind range session risk small_visible fast bug map map_task status worktree round base_sha round_shas stop_blocks"
 ORDER="$ORDER stop_timeouts signoff plan_rounds plan_approved pending_findings unlocked built_steps simplified"
 ORDER="$ORDER blind_runs early_blind_sha early_blind last_fix escalated_from escalated_cause reviewer_model standard_model"
 ORDER="$ORDER worker_model helper_model research_decision pr merge_check end_choice"
@@ -424,7 +426,7 @@ validate_scalar() { # key value
     end_choice) [ "$2" = pr ] || die "end_choice must be pr" ;;
     risk) is_in "$2" "$RISKS" || die "unknown risk tier: $2 (LOW, MEDIUM, HIGH)" ;;
     kind) case "$2" in task|review) ;; *) die "kind must be task or review" ;; esac ;;
-    fast|bug) case "$2" in true|false) ;; *) die "$1 must be true or false" ;; esac ;;
+    fast|bug|small_visible) case "$2" in true|false) ;; *) die "$1 must be true or false" ;; esac ;;
     map) printf '%s' "$2" | grep -Eq '^[a-z0-9][a-z0-9.-]*$' || die "map must be a map slug" ;;
     research_decision) case "$2" in changed|confirmed) ;; *) die "research_decision must be changed or confirmed" ;; esac ;;
     escalated_cause) case "$2" in failed|timeout|killed) ;; *) die "escalated_cause must be failed, timeout or killed" ;; esac ;;
