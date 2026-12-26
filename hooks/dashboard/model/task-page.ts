@@ -105,7 +105,7 @@ export function parseExtra(proof: string): string[] {
 
 export type PageFiles = {
   request: string | null; rd: string; plan: string; state: string; record: string; notChecked: string; look: string; proofFinal: string
-  votes: string; outOfScope: string; blind: string; isEarly: boolean; triage: string; simplify: string | null; failed: string
+  votes: string; outOfScope: string; work: TaskPage['work']; drafts: TaskPage['drafts']; blind: string; isEarly: boolean; triage: string; simplify: string | null; failed: string
 }
 
 // The page's facts, from the texts its reader found ('' or null for a file that isn't there).
@@ -138,6 +138,8 @@ export function taskPageOf(slug: string, f: PageFiles): TaskPage {
     tried: f.blind === '' ? null : parseTried(f.blind, f.triage, f.isEarly),
     simplify: f.simplify === null ? null : { kept: lines(f.simplify).filter(l => l.startsWith('kept:')).length, replaced: lines(f.simplify).filter(l => l.startsWith('replaced:')).length },
     carried: parseCarried(f.state),
+    work: f.work,
+    drafts: f.drafts,
     failed: lines(f.failed).filter(l => l.trim() !== '').slice(-8),
   }
 }

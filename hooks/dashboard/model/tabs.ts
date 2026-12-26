@@ -17,9 +17,13 @@ export const TAB_TITLE: Record<string, string> = {
   [FILES_PANE]: 'Files',
 }
 
-// The tabs the set opens for a task's status, in set order: Plan only while the task plans or builds.
+// The statuses with a plan to show: from the first draft to the end of the task.
+const PLAN_STATUSES = ['PLANNING', 'BUILDING', 'IN_REVIEW', 'CONVERGED', 'BLIND-TEST', 'READY', 'AWAITING-HUMAN', 'HALTED', 'ESCALATED']
+export const isPlanShown = (status: string) => PLAN_STATUSES.includes(status)
+
+// The tabs the set opens for a task's status, in set order: Plan from the first draft until the task is merged.
 export function dueTabs(status: string): string[] {
-  return TAB_ORDER.filter(id => id !== PLAN_PANE || status === 'PLANNING' || status === 'BUILDING')
+  return TAB_ORDER.filter(id => id !== PLAN_PANE || isPlanShown(status))
 }
 
 // The due tabs an unasked open opens: none once Quorum was closed by hand, else the ones not closed by hand.

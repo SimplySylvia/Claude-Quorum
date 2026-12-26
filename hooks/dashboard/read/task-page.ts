@@ -2,6 +2,7 @@
 
 import type { EngineInterface } from 'claude-code'
 import type { Snapshot, TaskPage } from '../../../types'
+import { stepWork } from '../model/plan-pages'
 import { taskPageOf } from '../model/task-page'
 import { readOr } from './files'
 import type { SnapshotExtras } from './snapshot'
@@ -21,10 +22,13 @@ export async function readTaskPage($: EngineInterface, root: string, t: Snapshot
   const dir = `${root}/.tasks/${t.slug}`
   const text = async (name: string) => (await readOr($, `${dir}/${name}`)) ?? ''
   const voted = t.rounds.findLast(r => r.findings !== null)?.n ?? 0
+  const drafts = await Promise.all(t.planReviewRounds.map(async r => ({ n: r.n, kept: await readOr($, `${dir}/plan-review/round-${r.n}/survivors.md`) })))
   return taskPageOf(t.slug, {
     request: await readOr($, `${dir}/request.md`),
     rd: texts.rd,
     plan: texts.plan,
+    work: stepWork(texts.plan, t.steps),
+    drafts,
     state: texts.state,
     record: await text('record.tsv'),
     notChecked: await text('not-checked.tsv'),

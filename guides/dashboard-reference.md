@@ -191,7 +191,7 @@ note's submit.
 - **Width:** Claude Code places a pane it wasn't asked for only at 144 columns or more, or at 110 once you've opened
   it yourself and not closed it by hand since. When it doesn't fit, nothing happens: no toast, no retry.
 - **With the set:** a session's start and each `/quorum:*` command open it with the other tabs while the task is
-  PLANNING or BUILDING. `/quorum-dashboard` and the rail's **Open Quorum** open it when it's missing.
+  past its spec. `/quorum-dashboard` and the rail's **Open Quorum** open it when it's missing.
 - **Closed by you,** it stays closed through the set's opens until `/quorum-dashboard`, the rail's **Open Quorum** or **Read the plan**, or the
   next plan question opens it. Closing the Quorum tab closes it too, except while the plan question is open. See
   [The tabs](#the-tabs).
@@ -202,14 +202,25 @@ note's submit.
   Plan. The hint goes when the tab closes (ctrl+x x, or its `✕`).
 - **`plan.html`:** the link shows once [`quorum-render-plan`](reference.md#quorum-render-plan) writes the page, and goes if a failed render removes it.
 
-| Box | Details |
+A page with nothing to show has no name in the row. The page you press stays until the plan is approved, or until you
+press another. Then the pane starts from Progress.
+
+| Page | Details |
 |---|---|
-| Header | `3 of 4 requirements covered` (a step names it); `2 open questions` (Decide lines that aren't `none`); `checks change` (the plan lists Checks changes); the `plan.html` link (`file://` and its absolute path) and its `copy` button |
-| Ticket | Id, status, priority, title, link with a `copy` button (the whole URL), `snapshot <date>`, summary, and `▸ 3 acceptance criteria`. Text is plain, never Markdown, with control characters removed. Only an `https:` URL is a link; any other shows `no https link` |
-| The plan | The waves sit under `steps in one wave share no files and wait on no step in it`. A step's fold opens to its Why, Depends on, Commit, Reuses, Convention, Trade-off and Kind; its files with their letters (`A`, `M`, `D −<lines>`, `?` for a path not in `files.tsv`); its requirements; its Sketch or Diff (`-` red, `+` green); and this round's findings on its lines |
-| Criteria | `✓ AC1  req 1, 2 · steps 1, 2` opens to its text and the steps behind each requirement. `− AC3  left out: <why>`. Without ticket criteria: `req 1 · step 1 · A CSV route`, or `! req 5 · no step names it · Docs` |
-| Decide, Top risks | Only when the plan has them; at most three risks |
-| More | Files, Docs, Accessibility, Security, Lessons, and History (each `## Changes in round <n>` and the finding IDs each round kept). An empty row isn't shown |
+| Summary: header | `3 of 4 requirements covered` (a step names it); `2 open questions` (Decide lines that aren't `none`); `checks change` (the plan lists Checks changes); the `plan.html` link (`file://` and its absolute path) and its `copy` button |
+| Summary: To decide, The idea | The Decide lines, only when the plan has them, and the Approach |
+| Summary: Can you trust this draft? | Each draft read, or not read to the end; whether every requirement has a step; requirements without a check; how many risks. Files the plan would unlock are listed above it |
+| Summary: Ticket | Id, status, priority, title, link with a `copy` button (the whole URL), `snapshot <date>`, summary, and `▸ 3 acceptance criteria`. Text is plain, never Markdown, with control characters removed. Only an `https:` URL is a link; any other shows `no https link` |
+| Order | The steps by wave, each with what it waits for and what waits for it, and the longest path. Quorum builds one step at a time all the same |
+| Steps | A step's fold opens to what gets done; its Why, Depends on, Commit, Reuses, Convention, Trade-off and Kind; its files with their letters (`A`, `M`, `D −<lines>`, `?` for a path not in `files.tsv`); its requirements by name; its Sketch or Diff (`-` red, `+` green); its risks and tests; and this round's findings on its lines |
+| Parts | The Flow and Contract sections |
+| Requirements | `✓ AC1  req 1, 2 · steps 1, 2` opens to its text and the steps behind each requirement. `− AC3  left out: <why>`. Without ticket criteria: `req 1 · step 1 · A CSV route`, or `! req 5 · no step names it · Docs`. Then the test or check for each, and once there is a proof, whether each is met |
+| Tests | The Tests table by file, with what each asserts and what would make it fail |
+| Files | The planned files by folder, with the steps that touch each. **Open Files** shows what each holds now |
+| Risks, Docs, Promises | Every risk with its steps, and lessons from earlier tasks; the Docs section; Accessibility, Security and Checks changes |
+| Review | Each draft's kept findings, and each `## Changes in round <n>`. A finding is ticked once a later draft's changes name its ID |
+| Progress | Each step with its commit and time from `record.tsv`, or `its checks are not confirmed` |
+| Different | The Deviations section, files changed that the plan doesn't name, planned files not changed once the build is over, and what the builder couldn't check |
 
 - **Copy buttons** are the keyboard's way to a link, since a link isn't a focus stop.
 - **Folds** are remembered per task, through a refresh or reopening the pane.

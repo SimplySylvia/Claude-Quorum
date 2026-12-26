@@ -9,12 +9,14 @@ test('the four tabs have their pane ids and one-word titles', () => {
   expect([Q, P, A, F].map(id => TAB_TITLE[id])).toEqual(['Quorum', 'Plan', 'Agents', 'Files'])
 })
 
-test('Plan is due only while the task plans or builds', () => {
+test('Plan is due from the first draft to the end of the task', () => {
   const rows = [
     { status: 'PLANNING', due: [Q, P, A, F] },
     { status: 'BUILDING', due: [Q, P, A, F] },
     { status: 'SPECCING', due: [Q, A, F] },
-    { status: 'IN_REVIEW', due: [Q, A, F] },
+    { status: 'IN_REVIEW', due: [Q, P, A, F] },
+    { status: 'AWAITING-HUMAN', due: [Q, P, A, F] },
+    { status: 'HALTED', due: [Q, P, A, F] },
     { status: '', due: [Q, A, F] },
   ]
   for (const row of rows) expect({ status: row.status, due: dueTabs(row.status) }).toEqual(row)

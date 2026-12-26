@@ -6,7 +6,7 @@ import { showPage } from '../act/pages'
 import { openTabs } from '../act/tabs'
 import { ROW_MARK, rowLines } from '../model/blocks'
 import type { Block, Press, Row } from '../model/blocks'
-import { cellWidth } from '../model/tree'
+import { cellWidth, cutMiddle } from '../model/tree'
 
 type Kit = ReturnType<EngineInterface['ui']['resolve']>
 
@@ -53,7 +53,7 @@ export function drawBlocks($: EngineInterface, kit: Kit, scope: string, blocks: 
     const w = b.isCard ? width - 4 : width
     const body = [
       <Box key={`${key}:title`} flexDirection="row" justifyContent="space-between">
-        <Text bold color={b.isCard ? 'warning' : undefined}>{b.isCard ? '◆ ' : ''}{b.title}</Text>
+        <Text bold color={b.isCard ? 'warning' : undefined}>{b.isCard ? '◆ ' : ''}{cutMiddle(b.title, w - (b.isCard ? 2 : 0) - (b.right ? cellWidth(b.right) + 1 : 0))}</Text>
         {b.right ? <Text dimColor>{b.right}</Text> : null}
       </Box>,
       ...b.rows.map((r, i) => rowOf(`${key}:${i}`, r, w)),

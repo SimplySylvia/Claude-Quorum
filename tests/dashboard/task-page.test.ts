@@ -8,7 +8,7 @@ import { folderBlocks, homeBlocks, homeTitle, mapProgress, parseCommands, parseR
 import { parseCarried, parseRecord, parseRequest, parseTried, sinceBlock, span, stageBlocks, taskPageOf } from '../../hooks/dashboard/model/task-page'
 import type { PageFiles } from '../../hooks/dashboard/model/task-page'
 
-const NONE: PageFiles = { request: null, rd: '', plan: '', state: '', record: '', notChecked: '', look: '', proofFinal: '', votes: '', outOfScope: '', blind: '', isEarly: false, triage: '', simplify: null, failed: '' }
+const NONE: PageFiles = { request: null, rd: '', plan: '', state: '', record: '', notChecked: '', look: '', proofFinal: '', votes: '', outOfScope: '', work: [], drafts: [], blind: '', isEarly: false, triage: '', simplify: null, failed: '' }
 const page = (f: Partial<PageFiles>) => taskPageOf('csv', { ...NONE, ...f })
 const task = (o: Partial<Snapshot>) => ({
   slug: 'csv', status: 'BUILDING', risk: 'MEDIUM', isFast: false, planSteps: 0, builtSteps: 0, steps: [], files: null, planReviewRounds: [], rounds: [], codeView: null,

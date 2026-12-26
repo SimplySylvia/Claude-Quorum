@@ -4,6 +4,7 @@
 import { MARK } from './marks'
 import type { Mark } from './marks'
 import { wrapWhole } from './map'
+import { stripControls } from './run'
 import { cellWidth, cutEnd } from './tree'
 
 // What a press of a row's button does: put a command in the prompt, show another page of the panel, or bring another
@@ -41,5 +42,10 @@ export function capped(rows: Row[], max: number, where = ''): Row[] {
   return rows.length <= max ? rows : [...rows.slice(0, max - 1), { mark: 'todo', text: `${rows.length - max + 1} more${where ? `, ${where}` : ''}`, isDim: true }]
 }
 
-// The blocks that have something to say.
-export const filled = (blocks: (Block | null)[]): Block[] => blocks.filter((b): b is Block => b !== null && (b.rows.length > 0 || Boolean(b.note) || (b.buttons?.length ?? 0) > 0))
+// The blocks that have something to say, their words without control bytes: a task's files can hold anything.
+export const filled = (blocks: (Block | null)[]): Block[] => blocks
+  .filter((b): b is Block => b !== null && (b.rows.length > 0 || Boolean(b.note) || (b.buttons?.length ?? 0) > 0))
+  .map(b => ({ ...b, title: stripControls(b.title), rows: b.rows.map(cleanRow) }))
+const cleanRow = (r: Row): Row => ({
+  ...r, text: stripControls(r.text), ...(r.sub === undefined ? {} : { sub: stripControls(r.sub) }), ...(r.right === undefined ? {} : { right: stripControls(r.right) }),
+})

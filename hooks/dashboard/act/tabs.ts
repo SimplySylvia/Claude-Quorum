@@ -3,7 +3,7 @@
 import type { EngineInterface } from 'claude-code'
 import type { Snapshot } from '../../../types'
 import {
-  AGENTS_PANE, dueTabs, FILES_PANE, PLAN_PANE, QUORUM_PANE as PANE, reopenAfter, reopenTabs, TAB_ORDER, TAB_TITLE,
+  AGENTS_PANE, dueTabs, FILES_PANE, isPlanShown, PLAN_PANE, QUORUM_PANE as PANE, reopenAfter, reopenTabs, TAB_ORDER, TAB_TITLE,
   unaskedTabs,
 } from '../model/tabs'
 import { getHandClosed, getPlanTab, getTask, updateHandClosed, updatePlanTab } from '../state/atoms'
@@ -166,7 +166,7 @@ export async function pressDashboard($: EngineInterface, due: string[], listed: 
 }
 
 // Close the Plan pane once the plan is done with: when it is up and no task is on show (`t`), the task on show isn't
-// the one it was opened for (none recorded counts as it), or the task is neither PLANNING nor BUILDING. Not while an
+// the one it was opened for (none recorded counts as it), or the task has no plan to show (isPlanShown). Not while an
 // open is in flight, nor when one started during the awaits: what's judged is read after the last await, and
 // nothing is awaited between that check and the close, so no press lands between them. The recorded slug is
 // cleared only if it is still the one judged, so a press's later write stays; that close also clears the `isUp` mark.
@@ -181,7 +181,7 @@ export async function syncPlanPane($: EngineInterface, t: Snapshot | null): Prom
     if (listed) {
       const judged = (await getPlanTab($))?.openedFor ?? ''
       if (memory.planOpening > 0 || memory.planOpens !== gen) return
-      const isDone = !t || (judged !== '' && judged !== t.slug) || (t.status !== 'PLANNING' && t.status !== 'BUILDING')
+      const isDone = !t || (judged !== '' && judged !== t.slug) || !isPlanShown(t.status)
       if (isDone) {
         memory.planShuts++
         await $.ui.close({ id: PLAN_PANE })

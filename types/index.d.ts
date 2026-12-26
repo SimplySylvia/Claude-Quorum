@@ -581,6 +581,8 @@ export type RecordRow = { at: number; kind: string; fields: string[] }
 // when its file isn't there. `why`: the reason beside the risk tier. `asks`: the plan's Decide lines. `aside`: the
 // findings the last voted round dropped, with why. `tried`: the newest first-time user's report, `early` before review.
 // `later`: the follow-ups the triage drafted. `failed`: the end of a failed check's output.
+// `work`: what each plan step says to do, `depth` 1 for a bullet under another. `drafts`: each plan review round's
+// survivors.md, null until its reviewers' points were ruled on.
 export type TaskPage = {
   slug: string
   said: string
@@ -600,6 +602,8 @@ export type TaskPage = {
   simplify: { kept: number; replaced: number } | null
   carried: { kind: 'fixing' | 'saved'; text: string }[]
   failed: string[]
+  work: { step: number; lines: { text: string; depth: number }[] }[]
+  drafts: { n: number; kept: string | null }[]
 }
 
 // A task as the home page lists it, and a map with its progress.
@@ -636,6 +640,7 @@ declare module 'claude-code' {
       // page the person went to, and when they last sent a prompt, in milliseconds (0 for not yet).
       taskpage: Shaped<TaskPage | null>
       home: Shaped<Home | null>
+      planpage: Shaped<{ key: string; page: string } | null>
       panelpage: Shaped<PanelPage>
       lastprompt: Shaped<number>
       now: number
