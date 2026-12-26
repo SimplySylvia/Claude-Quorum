@@ -2,7 +2,8 @@
 name: run
 description: >-
   Take a Quorum task through the whole pipeline in one command, from spec to the end gate (merge into the local
-  default branch, draft a PR, or stop). It answers the easy questions itself, writes each answer down, and stops only
+  default branch, draft a PR, or stop). When the task waits for you and a map has another one ready, it goes on with that
+  one. It answers the easy questions itself, writes each answer down, and stops only
   where you must decide (a high risk tier or plan, a choice only you can make, the requirements drawn from a ticket,
   mockup sign-off, a change to the approved checks, a halt, the human review, and the end gate). With --step it asks
   every question.
@@ -55,7 +56,8 @@ existing task's slug, which continues that task (section 1, **A task's slug**), 
 **`--map <map>`** starts the next ready task of a cleared map (`/quorum:map`) instead of a request: the first task in
 its `tasks.md` whose blockers have merged and that no other session took. `quorum-map --map <map> take-task <session>`
 prints its number and claims it, so two sessions on one map never start the same task. The spec starts from the map's
-decisions, so it doesn't ask again what the map decided. If it prints nothing, show `quorum-map --map <map> tasks`
+decisions, so it doesn't ask again what the map decided. When that task waits for the user or ends, the run takes the next
+ready one (section 2, **Moving on**). If it prints nothing for the first task, show `quorum-map --map <map> tasks`
 (what's started, taken, merged, and waiting on what) and stop.
 
 **`--from-ticket <ref>`** starts a new task from a ticket (a GitHub issue, or a connected tracker's ticket) instead
@@ -173,10 +175,14 @@ run starts a new task; for a MEDIUM or HIGH task, or with `--from-ticket`, it's 
   `/quorum:run <its slug>` goes on with it. With `--step`, ask whether to continue that task or start the new one
   (AskUserQuestion where it's offered, worded as `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` says). Starting the new one leaves the
   old task's files as they are; it only stops being active (`quorum-active-task --clear`).
+- **What waits for the user.** With no request, run `quorum-say waiting` and show what it prints, as it is: every task that
+  waits, the oldest first. With a request, don't. On exit 1 nothing waits: say nothing.
 - **No request and no active task:** when `quorum-run saved` gave a `slug <slug>` line and
   `<main>/.tasks/<slug>/state.md` exists, that task is the run's, and nothing below is asked: go on as for a
-  request that is a task's slug (above), from `quorum-active-task --set <slug>`. Otherwise, if
-  `quorum-active-task --list` shows unfinished tasks (a status other than `READY`, `AWAITING-HUMAN`, `HALTED`, and
+  request that is a task's slug (above), from `quorum-active-task --set <slug>`. Otherwise, when
+  tasks wait, ask which to take up: the oldest three as options, each with its question, and going on without them. A task
+  the user picks is a request that is its slug (above). Close or change none that they don't pick. When nothing waits, or
+  they go on without them: if `quorum-active-task --list` shows unfinished tasks (a status other than `READY`, `AWAITING-HUMAN`, `HALTED`, and
   `MERGED`), for example ones building in their own worktrees, ask whether to continue one of them
   (`quorum-active-task --set <slug>`) or start a new task. If `quorum-map list` shows a map,
   and `quorum-map --map <map> next-task` finds a ready task in it, offer that too. Otherwise ask what to build, then
@@ -232,6 +238,38 @@ Unless the run has `--step`, every stage's arguments also hold `--keep-going`.
 | `ESCALATED` | stop, without `quorum-run leave`: run `quorum-run escalated ${CLAUDE_SESSION_ID}` in its place (section 4); show the last check output and `escalated_cause`. The user fixes the cause (the environment, the failing checks, or a `verify_timeout_s` too low for this machine), then runs `/quorum:run` again | | |
 
 `--models` asks again only in the first stage of this run that starts reviewers or helpers; drop it after that.
+
+### Moving on
+
+A task that waits for the user doesn't hold the run when another task is free. Do this each time you are about to ask a
+question that **Answer or wait** says waits, once it is saved, and each time a task ends (its end gate is answered, or it is
+`HALTED`).
+
+**Only when** all of these hold; otherwise ask the question now, or end the run (section 4):
+
+- the run has no `--step` and no `--until`, and the task isn't `ESCALATED`: failing checks would stop the next one too;
+- the task came from a map (`quorum-state --task <slug> get map` prints it);
+- the question isn't about a message the user just typed (a note's spec change): they are here, so ask;
+- `quorum-map --map <map> take-task <session>` prints a number: a task that is ready and that no other session took.
+
+**Then:**
+
+1. Say one line: `◆ **<slug> waits for you** · <its question> · going on with task <n>`, or, for a task that ended, what its
+   end tells you to show and then `▸ **Going on with task <n>**`.
+2. Leave its folder. In the task's worktree, call `ExitWorktree` with action `keep`. When the main working tree is on the
+   task's branch and `git status --porcelain --untracked-files=no` prints nothing, run `git switch <default>`. With
+   uncommitted changes, don't move: give the taken task back (`quorum-map --map <map> release-task <n> <session>`) and ask
+   the question now.
+3. Run `quorum-active-task --clear`, and go round the loop with the "no task" row and `--from-map <map> <n>`. The new task
+   counts its own 12 stages. The first task's status doesn't change.
+
+**Coming back.** When no other task is ready, go back to the tasks this run left waiting, the oldest first: set the task
+active (`quorum-active-task --set <slug>`), work where its code is, and follow its row. The stage asks the saved question
+again. A `READY`, `AWAITING-HUMAN` task goes to the end gate. Before the first one, show what `quorum-say waiting` prints.
+
+**An answer meanwhile.** The user may answer a saved question while you work on another task. That message isn't a note for
+this task. Say `✓ **Got it** · I'll go back to <slug> after this stage`, finish the stage you are in, then go back to that
+task and use the answer without asking again.
 
 ### The end gate
 
@@ -427,6 +465,7 @@ unavailable: <its stderr line>`, and the end gate goes on as it is without this 
   went on past a limit.
 - **A message typed during a run is a note.** Once the task exists and `quorum-state --task <slug> get status` isn't
   `SPECCING`, a plain message the user types while the run works is a note, except for these:
+  - An answer to another task's saved question is not a note: section 2, **An answer meanwhile**, says what to do.
   - An answer to an open question is not a note: an AskUserQuestion answer, or a plain-text reply that picks one of
     the question's choices.
   - A request to stop the run is not a note: stop as section 4 says, as "the user ends the run".
@@ -515,7 +554,7 @@ unavailable: <its stderr line>`, and the end gate goes on as it is without this 
 Stopping for a gate's question isn't the end: the run goes on after the answer. When the run is over (the end gate's
 outcome: the task merged with its check passed, merged with its check failed or cut off, its PR drafted, a refused
 merge, or the user chose stop; or it halted, `--until` was reached, the 12-stage cap, a stage's steps stopped and the
-status didn't change (a precondition failed), or the user ends the run), run
+status didn't change (a precondition failed), or the user ends the run), and **Moving on** finds no other task, run
 `quorum-run leave ${CLAUDE_SESSION_ID}` before you stop.
 
 **A gate left open in plain text.** Where AskUserQuestion isn't offered (for example under `claude -p`), a stage
@@ -586,7 +625,8 @@ task (the end gate answered: merge, PR, or stop), say these, before the card whe
   first;
 - the lessons the stages suggested (the review loop's and the blind test's), once each.
 
-The card is the run's last message, after these bullets where both apply.
+The card is the run's last message, after these bullets where both apply. When other tasks wait for the user too, what
+`quorum-say waiting` prints comes just before it.
 
 **The card is a script's.** Run `quorum-say --task <slug> stop <kind>` and show what it prints as it is, with nothing
 added inside it. It reads the task's files for the stage, what is safe, what is still to do and the command that goes on,

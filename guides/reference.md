@@ -401,6 +401,7 @@ press puts the command there and you press Enter.
 | A research round is back | `✓ **3 of 3 questions answered** · checking the claims next` | `research/` |
 | The research is finished | `**Use Northmail**`, how many claims held up when read again, then **Confirm**, **Not known** and **Start its first task** | `research.md`, `research/verify.md` |
 | A review with no task has voted | `**Pull request 51 has 2 problems**`, each with its place, then **Fix them** and, on a pull request, **Post as comments**; or `✓ **Pull request 51 has no important problems**` | `run-<n>/` |
+| Something waits for you, in any task | `**2 tasks wait for you**`, each with its question, since when, and the command | every task's `state.md` |
 | A folder is set up | `**Quorum is ready for this folder**`, or `**Quorum is not fully set up here**` with each thing **Missing** | `CLAUDE.md`, `REVIEW.md`, `.claude/hooks/` |
 
 A first build's report is saved as `.tasks/<slug>/build-report.md`, a fix round's (in `/quorum:review-loop`) as
@@ -711,7 +712,7 @@ end_choice` sets it to null.
 asked. `quorum-state wait <kind> "<question>"` saves both, and `quorum-state resume` clears them once you've answered. So
 does any change of status, since a task that moves on isn't waiting. `quorum-state waiting` lists every task that waits for
 you, the oldest first, with its question. Finished tasks you haven't reviewed, halted tasks and escalated ones are in that
-list too, whether or not they saved a question.
+list too, whether or not they saved a question. `quorum-say waiting` shows it in the chat.
 
 <a id="choices-tsv"></a>**`.tasks/<slug>/choices.tsv`** holds the choices a run took without asking you, a row each:
 `<date><TAB><question><TAB><answer><TAB><why>`. `quorum-state took` writes one, and the same question again replaces its row.

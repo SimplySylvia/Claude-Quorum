@@ -50,6 +50,12 @@ It takes the answer it would have recommended. `quorum-say choices` lists them w
 shows them again, and the PR description has them, so you can reverse one. The full table is in
 [`asking.md`](../skills/pipeline-laws/asking.md), **Answer or wait**.
 
+<a id="when-a-task-waits"></a>**When a task waits for you.** The question is saved with the task, so it isn't lost when the
+session ends. A task from a map doesn't hold the run: it goes on with the map's next ready task, and comes back to your
+question when nothing else is ready. Answer any time, in the chat. `/quorum:run` with no request starts with the tasks that
+wait for you, the oldest first, in every session. A task without a map has nothing to go on to, so there it asks at once.
+`--until` and `--step` keep a run on one task.
+
 **Step by step.** `--step` asks every question, for one run. To always work that way in a repo, put `"step": true` in
 `.claude/quorum.json`.
 

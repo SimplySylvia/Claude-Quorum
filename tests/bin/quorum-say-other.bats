@@ -134,3 +134,15 @@ It found your types, tests
   echo '# Review' > REVIEW.md
   [[ "$(say setup)" == '**Quorum is ready for this folder**'*'- **Start a task:** `/quorum:spec-and-eval`' ]]
 }
+
+@test "waiting lists every task that waits, the oldest first, with its question and how to take it up" {
+  run say waiting; [ "$status" -eq 1 ]
+  "$BIN/quorum-state" --task csv init HIGH PLANNING
+  "$BIN/quorum-state" --task csv wait plan 'Approve the plan?'
+  is "$(say waiting | sed 's/since [0-9-]*/since D/')" '**1 task waits for you**
+
+- **csv:** Approve the plan? · since D · `/quorum:run csv`'
+  "$BIN/quorum-state" --task zip init LOW SPECCING
+  "$BIN/quorum-state" --task zip wait spec 'Which format?'
+  [[ "$(say waiting)" == '**2 tasks wait for you**'* ]]
+}
