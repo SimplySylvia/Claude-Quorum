@@ -4,10 +4,10 @@
 # The dashboard reads the card back to draw it (hooks/dashboard/model/resume-card.ts), so its shape changes only with
 # that file and tests/dashboard/fixtures/resume-card.ts.
 #
-# stop_card BIN DIR ROOT CODE SLUG KIND ARG WHY
+# stop_card BIN DIR ROOT CODE SLUG KIND ARG WHY [UNDO]
 #     prints the card. KIND is why the run stopped: chosen, until, user, cap, missing, merge, broken or question. A task
 #     that is HALTED or ESCALATED is told by its status instead. ARG is the stage for `until`. WHY replaces the reason
-#     the script would give, in one line. Returns 1 when state.md can't be read.
+#     the script would give, in one line. UNDO is the command that undoes a merge. Returns 1 when state.md can't be read.
 #
 # Bash 3.2 compatible, and every awk pass strips a CR first, so CRLF files read as LF ones.
 
@@ -99,7 +99,7 @@ _sc_ways() {
 }
 
 stop_card() {
-  local kind=$6 arg=$7 why=$8 title='' where='' go='Continue' cmd='' after='' reason='' ways='' cause count limit owed was=''
+  local kind=$6 arg=$7 why=$8 undo=${9:-} title='' where='' go='Continue' cmd='' after='' reason='' ways='' cause count limit owed was=''
   SC_BIN=$1 SC_DIR=$2 SC_ROOT=$3 SC_CODE=$4 SC_SLUG=$5
   pc_read "$SC_DIR" || return 1
   cmd="/quorum:run $SC_SLUG"
@@ -170,6 +170,8 @@ stop_card() {
     printf '%s\n' "$ways" | awk '{ print "  " $0 }'
   fi
   # shellcheck disable=SC2016  # the backticks are Markdown
+  [ -z "$undo" ] || printf -- '- **Undo the merge:** `%s`\n' "$undo"
+  # shellcheck disable=SC2016
   printf -- '- **%s:** `%s`' "$go" "$cmd"
   # shellcheck disable=SC2016
   [ -z "$after" ] || printf ', then `%s`' "$after"

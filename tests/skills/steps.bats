@@ -1179,12 +1179,12 @@ warns_near() { printf '%s\n' "$1" | awk -v n="$2" 'NR >= n && NR <= n + 2 && /wa
   text=$(section skills/plan/steps.md '## 6. Approval')
   rec=$(line_of "$text" 'quorum-files record')
   call=$(line_of "$text" 'quorum-overlap plan --card')
-  show=$(line_of "$text" 'Show the user')
+  show=$(line_of "$text" '**Show.** Run')
   [ -n "$call" ] || { echo "skills/plan/steps.md: 6. Approval doesn't run quorum-overlap plan --card"; return 1; }
   [ -n "$rec" ] && [ "$rec" -lt "$call" ] \
     || { echo "skills/plan/steps.md: quorum-overlap plan --card isn't after a quorum-files record in 6. Approval"; return 1; }
   [ -n "$show" ] && [ "$call" -lt "$show" ] \
-    || { echo "skills/plan/steps.md: quorum-overlap plan --card isn't before 'Show the user'"; return 1; }
+    || { echo "skills/plan/steps.md: quorum-overlap plan --card isn't before the plan is shown"; return 1; }
   warns_near "$text" "$call" || { echo "skills/plan/steps.md: the overlap call doesn't say it only warns"; return 1; }
   # Build: in 4. Report, before the prover starts.
   text=$(section skills/build/steps.md '## 4. Report')
@@ -1238,7 +1238,7 @@ pr_step() { awk -v a="$1" -v b="$2" 'index($0, b) == 1 { f = 0 } index($0, a) ==
     holds "$step4_line" "$want" || { echo "$f: step 4 **Check the base.** doesn't hold: $want"; return 1; }
   done
   # The re-proof shows its Result: line and the path, not the file.
-  holds "$(printf '%s' "$step3" | tr '\n' ' ' | tr -s ' ')" 'show its `Result:` line and the path, not the file'     || { echo "$f: step 3's re-proof doesn't show only its Result: line and the path"; return 1; }
+  holds "$(printf '%s' "$step3" | tr '\n' ' ' | tr -s ' ')" 'show what `quorum-say --task <slug> proven` prints, as it is, not the file'     || { echo "$f: step 3's re-proof doesn't show only its Result: line and the path"; return 1; }
   # Run's re-proof: starting the prover once more for a report that fails its check is not a second re-proof.
   tr '\n' ' ' < "$REPO_ROOT/skills/run/SKILL.md" | tr -s ' '     | grep -qF 'Starting the prover once more because its report failed that check is part of this one re-proof'     || { echo "skills/run/SKILL.md doesn't say a report-check retry is not a second re-proof"; return 1; }
   text=$(cat "$REPO_ROOT/$f")
@@ -1303,6 +1303,29 @@ pr_step() { awk -v a="$1" -v b="$2" 'index($0, b) == 1 { f = 0 } index($0, a) ==
   for want in $kinds 'until <stage>'; do
     holds "$run_text" "\`$want\`" || { echo "skills/run/SKILL.md section 4 doesn't name: $want"; return 1; }
   done
+}
+
+# Each message replaces a summary Claude wrote, so a stage that stops calling it goes back to its own words.
+@test "every stage prints its messages with quorum-say" {
+  while IFS='|' read -r f want; do
+    grep -qF -- "quorum-say --task <slug> $want" <(tr '\n' ' ' < "$REPO_ROOT/skills/$f" | tr -s ' ') || { echo "skills/$f doesn't run quorum-say $want"; return 1; }
+  done <<'WANT'
+spec-and-eval/steps.md|spec`
+plan/steps.md|plan`
+plan/steps.md|approved`
+plan/steps.md|changing <N>`
+review-loop/steps.md|round <N>`
+review-loop/steps.md|fixed <N>`
+review-loop/steps.md|proven`
+review-loop/steps.md|review --look
+blind-test/steps.md|tried early <n>`
+blind-test/steps.md|tried last <run>`
+blind-test/steps.md|proven`
+blind-test/steps.md|review --look
+pr-draft/steps.md|opened <number> <def>`
+run/SKILL.md|carried`
+run/SKILL.md|merged <default> <merge commit>`
+WANT
 }
 
 @test "the writing rule keeps its nine numbered rules and points to its lists" {

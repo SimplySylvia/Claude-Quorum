@@ -9,7 +9,7 @@ import { cellWidth, cutEnd, wrap } from './tree'
 // words only together with that script and tests/dashboard/fixtures/resume-card.ts. No `$` here, so tests can call it.
 export type StopTone = 'error' | 'warning' | null
 export type ResumeCard = {
-  slug: string; where: string; title: string; tone: StopTone; why: string; safe: string; owed: string; ways: string[]
+  slug: string; where: string; title: string; tone: StopTone; why: string; safe: string; owed: string; undo: string; ways: string[]
   // The button's words, what it puts in the prompt, and the command that comes after it ('' when it is the last step).
   label: string; command: string; after: string
 }
@@ -35,14 +35,15 @@ const TITLE = /^\*\*([^*]+)\*\*$/
 const SUB = /^([a-z0-9][a-z0-9.-]*)(?: · (.+))?$/
 const FIELD = /^- \*\*([^*]+):\*\*(?: (.*))?$/
 const STEP = /^`([^`]+)`(?:, then `([^`]+)`)?$/
-const LABELS: Record<string, 'why' | 'safe' | 'owed'> = { Why: 'why', Safe: 'safe', 'Still to do': 'owed' }
+type FactKey = 'why' | 'safe' | 'owed' | 'undo'
+const LABELS: Record<string, FactKey> = { Why: 'why', Safe: 'safe', 'Still to do': 'owed', 'Undo the merge': 'undo' }
 
 // The last stop card in `text`, or null. Text may follow it: a run where no question tool is offered prints its numbered
 // question after the card. A card inside a code fence is an example, not a stop.
 export function parseResumeCard(text: string): ResumeCard | null {
   let card: ResumeCard | null = null
   let open: ResumeCard | null = null
-  let last: 'why' | 'safe' | 'owed' | 'ways' | null = null
+  let last: FactKey | 'ways' | null = null
   let isFenced = false
   for (const raw of text.split('\n')) {
     const line = raw.trimEnd()
@@ -55,7 +56,7 @@ export function parseResumeCard(text: string): ResumeCard | null {
     const title = TITLE.exec(line)?.[1] ?? ''
     const tone = TONES.find(([pattern]) => pattern.test(title))
     if (tone) {
-      open = { slug: '', where: '', title, tone: tone[1], why: '', safe: '', owed: '', ways: [], label: '', command: '', after: '' }
+      open = { slug: '', where: '', title, tone: tone[1], why: '', safe: '', owed: '', undo: '', ways: [], label: '', command: '', after: '' }
       last = null
       continue
     }
@@ -95,7 +96,7 @@ export function stopFrom(t: Task, stop: SilentStop): ResumeCard {
   const isSliced = t.planSteps >= 4 && !t.isFast
   const on = t.branch ? `, committed on \`${t.branch}\`` : ''
   const safe = isSliced && t.builtSteps > 0 ? `${t.builtSteps} of ${t.planSteps} steps${on}` : t.branch ? `Everything committed on \`${t.branch}\`` : 'Everything Quorum saved so far'
-  const base = { slug: t.slug, where: stop === 'escalated' ? '' : whereWords(t, false), safe, owed: '', ways: [], after: '' }
+  const base = { slug: t.slug, where: stop === 'escalated' ? '' : whereWords(t, false), safe, owed: '', undo: '', ways: [], after: '' }
   if (stop !== 'escalated') {
     const why = stop === 'error' ? 'Claude’s service didn’t answer' : 'Claude refused the last turn'
     return { ...base, title: 'Interrupted by an error', tone: null, why, label: 'Continue', command: commands.run }
@@ -122,7 +123,7 @@ export const spans = (value: string): Span[] =>
   value.split(/`([^`]*)`/).map((s, i) => ({ text: i % 2 === 1 ? s : s.replaceAll('**', ''), isCode: i % 2 === 1 })).filter(s => s.text !== '')
 const plain = (value: string) => spans(value).map(s => s.text).join('')
 
-export type ResumeField = { key: 'why' | 'safe' | 'owed'; label: string; value: string; isWarning: boolean }
+export type ResumeField = { key: FactKey; label: string; value: string; isWarning: boolean }
 
 // The card's facts in order; one with nothing to say is dropped.
 export function resumeFields(c: ResumeCard): ResumeField[] {
@@ -130,6 +131,7 @@ export function resumeFields(c: ResumeCard): ResumeField[] {
     { key: 'why', label: 'Why', value: c.why, isWarning: false },
     { key: 'safe', label: 'Safe', value: c.safe, isWarning: false },
     { key: 'owed', label: 'To do', value: c.owed, isWarning: true },
+    { key: 'undo', label: 'Undo', value: c.undo, isWarning: false },
   ]
   return all.filter(f => f.value !== '')
 }
