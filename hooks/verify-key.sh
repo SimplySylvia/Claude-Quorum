@@ -83,14 +83,22 @@ check_scope() {
   if [ "$1" = changed ] && [ -n "$2" ]; then kscope=changed; kbase=$2; fi
 }
 
+# own_process: true in the script's own process, false in a subshell it forked. A child just forked still has its
+# parent's traps, so a watchdog that is ended at once can run the caller's EXIT trap; that trap asks this first, or it
+# would delete the run's output before the caller reads it. $$ is the script's pid in a subshell too, and bash 3.2
+# has no BASHPID, so a sh that replaces the command substitution names its parent.
+own_process() { [ "$(exec sh -c 'echo "$PPID"')" = "$$" ]; }
+
 # watchdog_nap LIMIT: a watchdog's wait, run only in its own subshell. Sleeps LIMIT seconds; a TERM (the caller
 # ending the watchdog because its run finished) ends the sleep too and exits the subshell 0, so no sleep is left behind.
-# The one copy of this, for verify_run and the Stop hook's run_checks, keeps nap a single variable.
+# One copy, for verify_run and the Stop hook's run_checks.
 watchdog_nap() {
-  local nap=
-  trap 'kill "$nap" 2>/dev/null; exit 0' TERM
-  sleep "$1" & nap=$!
-  wait "$nap"
+  # $! is the caller's last job until the sleep starts, and the sleep from then on, with no moment in between where a
+  # TERM would leave the sleep running. KILL, because a sleep just forked can lose a TERM.
+  local before=$!
+  trap '[ "$!" = "$before" ] || kill -KILL "$!" 2>/dev/null; exit 0' TERM
+  sleep "$1" &
+  wait "$!"
 }
 
 # verify_run OUT: run VERIFY with QUORUM_CHECK_SCOPE=kscope and QUORUM_CHECK_BASE=kbase in its environment, its
