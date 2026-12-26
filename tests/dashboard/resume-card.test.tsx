@@ -11,7 +11,7 @@ const card = (title: string, command: string, slug = 'a-1') => `**${title}**\n\n
 test('stop card: reads the card a run printed, with text before and after it', () => {
   const want = {
     slug: 'csv-export', where: 'Build, step 3 of 4', title: 'Stopped: the checks failed 3 times', tone: 'error',
-    why: 'Each fix left at least one check failing', safe: '2 of 4 steps, committed on `feat/csv-export`', owed: '', ways: [],
+    why: 'Each fix left at least one check failing', safe: '2 of 4 steps, committed on `feat/csv-export`', owed: '', undo: '', ways: [],
     label: 'Find the cause', command: 'Find out why the checks of csv-export fail, and fix the cause', after: '/quorum:run csv-export',
   }
   const text = `The last check output is above.\n${CHECKS_CARD}\nShould I look for the cause?`
@@ -25,6 +25,13 @@ test('stop card: a rethink is amber, and lists the ways on', () => {
   expect([c?.tone, c?.command]).toEqual(['warning', '/quorum:spec-and-eval --redesign csv-export'])
   expect(c?.ways).toEqual(['Make every cell safe in one place (low risk, 1 step)', 'Write files instead of printing (a new plan)'])
   expect(c && resumeFields(c).map(f => [f.key, f.isWarning])).toEqual([['why', false], ['safe', false], ['owed', true]])
+})
+
+// The undo is a command to read, never one the button puts in the prompt.
+test('stop card: a merge that broke the main branch shows its undo as a fact', () => {
+  const c = parseResumeCard(card('The main branch fails after the merge', '/quorum:run a-1').replace('- **Continue', '- **Undo the merge:** `git revert -m 1 abc`\n- **Check again'))
+  expect([c?.tone, c?.label, c?.command]).toEqual(['error', 'Check again', '/quorum:run a-1'])
+  expect(c && resumeFields(c).map(f => f.value)).toEqual(['one', 'two', '`git revert -m 1 abc`'])
 })
 
 test('stop card: only a card for its own task, with a command it knows, and no example', () => {

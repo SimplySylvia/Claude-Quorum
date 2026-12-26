@@ -357,6 +357,28 @@ read, a card when there is.
   step's report replaces the one before.
 - What can't be read is left out, never guessed.
 
+### What a task says <a id="what-a-task-says"></a>
+
+The same script prints the messages before and after the build. Each comes from the task's files, and one whose file isn't
+there isn't printed.
+
+| When | It says | From |
+|---|---|---|
+| A run starts or goes on | `▸ **Quorum is running csv-export** · it stops for you at: the plan, your review` | the status, the risk and the run's settings |
+| The requirements are written | `**4 requirements, 10 checks**`, with each one's checks; one with none is named | `rd.md`, `eval.md` |
+| The plan is ready | `✓ **Plan reviewed** · 2 rounds, 5 problems found and fixed`, then `**Your move: approve the plan**` with **Idea**, **Decide**, **Unlocks**, **Likely** and the steps | `plan.md`, `plan-review/` |
+| You approve it, or ask for changes | `✓ **You approved the plan** · 1 check file unlocked · building next`, `↻ **The plan is being changed** · 3 requests from you` | `state.md`, your answer |
+| A review round has voted | `**Review round 1 found 2 problems**`, each with its place, and how many were dropped; or `✓ **Review round 2 found nothing important**` | `review/round-<n>/` |
+| The fixes are in | `✓ **Both fixed** · checks pass again · round 2 reads only the new lines` | the same, and the checks' stamp |
+| It went on past a limit | `**Carrying on: one last fix, checked once**`, with **Fixing** and **Saved for your review** | `state.md`'s `## Default taken` |
+| A first-time user tried it | `✓ **It works for someone new**`, or a card with **Tried to**, **Stuck on**, **To fix** and **Small** | `blind/` |
+| Everything is proven | `✓ **All 4 requirements met** · 24 of 24 checks, at 3d2c1b0`, or a card naming each gap | `proof-final.md` |
+| It's your review | `**Your move: look before it ships**`, with **Look at**, **Nobody asked for**, **Not checked by the builder**, **Undo** and **For later** | the proof, `rd.md`, `not-checked.tsv`, `blind/` |
+| It's merged | `**Merged into main**`, with the commit and whether the branch can go. When the checks fail there, the stop card has the undo | git |
+| The pull request is open | `✓ **Pull request 42 is open** · into main` | GitHub |
+
+Claude picks the **Look at** places, three at most. Everything else is the script's.
+
 A first build's report is saved as `.tasks/<slug>/build-report.md`, a fix round's (in `/quorum:review-loop`) as
 `.tasks/<slug>/review/builder.md`, each over the last, and a `/quorum:review --fix` builder's as
 `.tasks/<id>/fix-report.md`. The review loop does not show a round's item, so read it there.
@@ -1034,7 +1056,7 @@ These are in `bin/`, on the Bash PATH while the plugin is enabled. From a termin
 | `quorum-research-check` | Checks research claims |
 | `quorum-review-brief` | The part of `rd.md` and `eval.md` a diff range's reviewer needs |
 | `quorum-reviews` | Tidies up unfinished `/quorum:review` runs |
-| `quorum-say` | Prints [what a build says](#what-a-build-says) and [the stop card](running-a-task.md#where-it-stops) in the chat |
+| `quorum-say` | Prints [what a build says](#what-a-build-says), [what a task says](#what-a-task-says) and [the stop card](running-a-task.md#where-it-stops) in the chat |
 | [`quorum-run`](#quorum-run-marker) | Marks a `/quorum:run` session, for the run guard, and saves the run's settings |
 | `quorum-secrets` | Finds secrets before they're read or committed |
 | `quorum-session` | Summarizes session logs, for `/quorum:retro`. `requests` counts the API requests a session's context holds since its last compaction. `leftovers` lists the files other sessions left behind, and `leftovers --remove <id>` removes one id's ([details](#leftovers)) |

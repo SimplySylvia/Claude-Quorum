@@ -202,15 +202,15 @@ nothing is asked. With nothing printed, say nothing about overlap. With `--yes` 
 before the approval is recorded. Then run `quorum-forecast <risk> <steps>`, with the task's `risk`
 (`quorum-state get risk`) and the number of lines `quorum-plan steps` prints, and show the line it printed with the
 plan, as printed. It is a forecast from earlier tasks of the same tier, and of a like plan size when there are enough
-of them. On a non-zero exit, show nothing about a forecast (exit 1 means there is not enough history), and do the
+of them. When `quorum-say` (**Show.**, below) prints the forecast in its card, that is the showing: don't print it twice.
+On a non-zero exit, show nothing about a forecast (exit 1 means there is not enough history), and do the
 same when `quorum-plan steps` printed no step. The forecast only informs: the stage goes on, and the approval
 question stays the same. With `--yes` the line is still shown, before the approval is recorded.
 
-**Show.** Show the user the plan's `## At a glance` Decide lines, one line per step
-(`N. <title> — depends on <Depends on>`), `## Checks changes`, and the non-blocking findings, and say the full plan
-is in `.tasks/<slug>/plan.md` and the page at the path `quorum-render-plan` printed last. A user with no dashboard
-reads the plan from this. If `## Checks changes` names any file, show that list on its own and say that approving
-unlocks those files for the build, which otherwise can't touch the checks.
+**Show.** Run `quorum-say --task <slug> plan` and show what it prints as it is: how the plan's review went, then a card
+with the idea, the open Decide lines, the check files that approving unlocks, the forecast, and one line per step. A
+user with no dashboard reads the plan from this. Then name the non-blocking findings, a line each, and say the full plan
+is in `.tasks/<slug>/plan.md` and the page at the path `quorum-render-plan` printed last.
 
 **Open and send the page.** This runs only when an approval call follows (never on a `--yes` run that makes none),
 and only once in this run of the stage: right before its first approval call. It runs after any **Earlier grilling
@@ -311,9 +311,11 @@ options `Revise with them` (go to Revise) and `Drop and approve`. `Drop and appr
 `## Dropped at approval, <YYYY-MM-DD>`. When `## Checks changes` names any file, ask `Unlock`: a question naming
 every file it unlocks, with the options `Unlock and approve` and `Revise` (go to Revise); `--yes` never answers it.
 Only then run `quorum-state push unlocked <path>` for each file there,
-`quorum-state set plan_approved <today, YYYY-MM-DD>`, then `quorum-state set status BUILDING`.
+`quorum-state set plan_approved <today, YYYY-MM-DD>`, then `quorum-state set status BUILDING`, and show what
+`quorum-say --task <slug> approved` prints, as it is (add `--yes` when `--yes` approved it).
 
-**Revise.** First take the notes under `## Sent with Revise, <YYYY-MM-DD>`. Pass each one as
+**Revise.** First take the notes under `## Sent with Revise, <YYYY-MM-DD>`, and show what
+`quorum-say --task <slug> changing <N>` prints, with `<N>` the number of notes and free-text answers. Pass each one as
 `[IMPORTANT] user note — <step n: title, or whole plan>` with its text under it, plus any free-text answer. Pass the
 Decide answers too only when Revise comes straight from the approval call: after Approve, then `Revise with them` or
 `Unlock`'s `Revise`, the Approve run of **Decide answers first** has already applied them. With no note and no

@@ -55,3 +55,10 @@ test('no message names a status in capitals', () => {
 test('the checks failing is told once, the second time in a row', () => {
   expect([failingToast(0, 1), failingToast(1, 2), failingToast(2, 2), failingToast(2, 3)].map(t => t !== null)).toEqual([false, true, false, false])
 })
+
+// A task's last fix past the limit is checked in a round of its own, which read `4/3`.
+test('a round past the limit is counted in it', () => {
+  const marks = { round: 4 } as RailMarks
+  const { label } = railOf({ status: 'IN_REVIEW', risk: 'MEDIUM', stage: 3, isFast: false, maxRounds: 3, prDetail: '', isAgentRunning: false, marks })
+  expect(label).toBe('Review 4/4')
+})

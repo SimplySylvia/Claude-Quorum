@@ -132,3 +132,9 @@ MD
     [ "$status" -eq 2 ] || { echo "$bad: $status"; return 1; }
   done
 }
+
+@test "a merge that broke the main branch shows the undo, for the person to run" {
+  out=$("$BIN/quorum-say" stop broken --undo 'git revert -m 1 abc' --why 'test_totals fails')
+  [[ "$out" == '**The main branch fails after the merge**'*'- **Why:** test_totals fails'*'- **Undo the merge:** `git revert -m 1 abc`
+- **Check again:** `/quorum:run csv-export`' ]] || { echo "$out"; return 1; }
+}
