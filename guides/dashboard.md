@@ -398,6 +398,16 @@ Press a file for its own page: its diff, already open, what review found in it, 
 changed in the same step. **Mark as read** ticks it off, and **Next file** goes on in reading order. If a file changes after
 you read it, the list marks it `↻` and says so. The marks last as long as the session.
 
+**Comments** go in the box on a file's page. Start with a line number and a colon to put one on a line, as in
+`44: why is this counted twice?`. They collect at the top of the Files tab:
+
+1. Press **Put 2 in the prompt**. Your own words in the prompt stay, after the comments.
+2. Read it, change it if you like, and press Enter. Nothing is sent before that.
+3. Claude answers each one. **Sent earlier** shows `✓` for done, and `◆` with the reason for one it left.
+
+They are saved in `.tasks/<slug>/comments.tsv`, so a cleared chat keeps them. A comment keeps the text of its line, so it
+still says what it was about after the numbers move.
+
 ## The file tree
 
 The Folders page of the Files tab shows the change as one tree: what each plan step will touch, what the build has changed, and where the

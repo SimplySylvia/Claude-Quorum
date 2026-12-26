@@ -8,8 +8,9 @@ import { stripControls } from './run'
 import { cellWidth, cutEnd } from './tree'
 
 // What a press of a row or its button does: put a command in the prompt, show another page of the panel, bring another
-// panel forward, or open a file's own page in the Files panel.
-export type Press = { kind: 'fill'; command: string } | { kind: 'page'; page: 'task' | 'home' | 'folder' } | { kind: 'panel'; id: string } | { kind: 'file'; key: string }
+// panel forward, open a file's own page in the Files panel, or put the
+// comments not sent yet in the prompt.
+export type Press = { kind: 'fill'; command: string } | { kind: 'page'; page: 'task' | 'home' | 'folder' } | { kind: 'panel'; id: string } | { kind: 'file'; key: string } | { kind: 'comments' }
 
 // A row: its mark (`todo` for one that hasn't happened, `again` for one being looked at again) or tag, its text, a dim
 // line under it, a short fact at the right edge, and its button. `fold`: the row opens and closes, kept in the panels'

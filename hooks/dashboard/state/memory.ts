@@ -103,6 +103,14 @@ export const memory = {
   // The note saves that wrote plan-notes.md, ever: a refresh that read the file before one of them keeps the notes
   // that save left in the planTab atom, not its own older read. Memory only.
   noteSaves: 0,
+  // The comment boxes, by `<slug>\t<path>`: the text typed and not yet saved, the last failed save's message, and the
+  // number of the comment being edited. Then the saves ever made, as `noteSaves`, and the save in flight, which the next
+  // one waits for. Memory only.
+  commentDrafts: {} as Record<string, string>,
+  commentErrors: {} as Record<string, string>,
+  commentEdits: {} as Record<string, number>,
+  commentSaves: 0,
+  commentQueue: Promise.resolve() as Promise<void>,
   // The file being edited (see `Edit` above); `flash` is the timer that redraws once its highlight is over.
   edit: null as Edit | null,
   flash: null as Timer | null,
