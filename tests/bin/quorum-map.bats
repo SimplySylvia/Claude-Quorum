@@ -327,6 +327,15 @@ three_ready() {
   [ "$(cat got.* | sort -n | tr '\n' ' ')" = "1 2 3 4 5 6 " ]
 }
 
+@test "take-task: of sessions that find the same old claim at the same moment, one gets the task" {
+  printf '1. One · tier: LOW · blocked by: none · decisions: none\n' > .tasks/map-billing/tasks.md
+  qm claim-task 1 gone
+  touch -t 202001010000 .tasks/map-billing/claims/1
+  for i in 1 2 3 4 5 6; do { qm take-task "s$i" || true; } > "got.$i" & done
+  wait
+  [ "$(cat got.*)" = 1 ]
+}
+
 @test "claim-task: exit 3 names the session that holds it, and a blocked or missing task is refused" {
   three_ready
   qm claim-task 2 s1
