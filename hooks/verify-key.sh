@@ -77,10 +77,12 @@ verify_key() {
 }
 
 # check_scope SCOPE BASE: set kscope and kbase from a scope asked for (changed or full) and the task's base commit.
-# changed needs a base: without one it is full, since there is nothing to compare against.
+# changed needs a base: without one it is full, since there is nothing to compare against. It also needs a script that
+# names a QUORUM_CHECK_ variable outside a comment line: any other runs everything at both scopes, so it is run, and stamped, as the full run it
+# is, and the final proof can use that pass. The caller has set VERIFY.
 check_scope() {
   kscope=full; kbase=""
-  if [ "$1" = changed ] && [ -n "$2" ]; then kscope=changed; kbase=$2; fi
+  if [ "$1" = changed ] && [ -n "$2" ] && grep -v '^[[:space:]]*#' "$VERIFY" 2>/dev/null | grep QUORUM_CHECK_ >/dev/null; then kscope=changed; kbase=$2; fi
 }
 
 # own_process: true in the script's own process, false in a subshell it forked. A child just forked still has its

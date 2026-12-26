@@ -63,6 +63,45 @@ runs() { wc -l < .tasks/scope.log | tr -d ' '; }
   run "$BIN/quorum-verify-stamp" --full current; [ "$status" -eq 1 ]
 }
 
+# The script /quorum:init-pipeline renders with no changed-scope command names the variables only in its comments.
+plain_script() {
+  "$BIN/quorum-render-verify" --check 'unit=echo ran >> .tasks/scope.log; [ ! -e .fail ]' > .claude/hooks/verify-completion.sh
+}
+
+@test "--reuse runs nothing after a pass on this tree at the scope asked for, and says so" {
+  "$BIN/quorum-checks" --full >/dev/null
+  run "$BIN/quorum-checks" --reuse --full
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"scope full: already passed on exactly this tree, not run again"* ]]
+  [ "$(runs)" = 1 ]
+  "$BIN/quorum-checks" --full >/dev/null
+  [ "$(runs)" = 2 ]
+}
+
+@test "--reuse runs the checks after a change, a failure, or a pass of only what changed" {
+  "$BIN/quorum-checks" --changed >/dev/null
+  "$BIN/quorum-checks" --reuse --full >/dev/null
+  [ "$(runs)" = 2 ]
+  echo 'print(3)' >> report.py
+  "$BIN/quorum-checks" --reuse --full >/dev/null
+  [ "$(runs)" = 3 ]
+  touch .fail
+  run "$BIN/quorum-checks" --reuse --full; [ "$status" -eq 1 ]
+  run "$BIN/quorum-checks" --reuse --full; [ "$status" -eq 1 ]
+  [ "$(runs)" = 5 ]
+}
+
+@test "the stop's pass of a script with no changed-scope command is a full pass, which --reuse --full counts" {
+  plain_script
+  stamp_it
+  [ "$(runs)" = 1 ]
+  run "$BIN/quorum-checks" --reuse --full
+  [ "$status" -eq 0 ]; [[ "$output" == *"not run again"* ]]
+  [ "$(runs)" = 1 ]
+  run "$BIN/quorum-checks" --changed
+  [[ "$output" == *"scope full"* ]]; [[ "$output" != *"no base_sha"* ]]
+}
+
 @test "a failure exits with the script's code, prints its output, and deletes the stamp" {
   "$BIN/quorum-checks" --changed >/dev/null
   [ -f .tasks/demo/verify-pass ]
