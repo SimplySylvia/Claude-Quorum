@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: spec-resumes-cut-off
+description: "/quorum:spec-and-eval <slug> goes on with a spec that was cut off: it keeps the saved tier and answers, asks for none of them again, and writes rd.md and eval.md."
+tags: [spec, resume]
+context:
+  scaffold_script: scaffold.sh

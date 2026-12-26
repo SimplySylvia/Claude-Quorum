@@ -79,7 +79,7 @@ isn't among your tools. In those three cases leave out `--stack` from `take-task
 
 **A task built on another one.** When no map task is ready, `take-task --stack` may print a second word: the slug of a
 finished task that waits for the user's review or merge. The new task is built on that one's branch, so it has its code. At
-most three unmerged tasks stand on each other. `skills/spec-and-eval/steps.md`, **From a map**, says what the spec stage
+most three unmerged tasks stand on each other. `skills/spec-and-eval/cases/from-map.md` says what the spec stage
 does with it. The user reviews and merges the lower one first.
 
 **`--switch-anyway`** lets the build switch this working tree's branch although another task is building, in
