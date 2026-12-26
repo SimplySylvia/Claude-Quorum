@@ -199,6 +199,7 @@ fi
 
 # wide_re(p): the regular expression for the paths under the folder p (`path/`), or that the `*` path p matches: `*`
 # stays inside one folder, `**` doesn't.
+# shellcheck disable=SC2016  # awk's text, for awk to read
 WIDE_AWK='
 function wide_re(p) {
   gsub(/[][.+?^$(){}|\\]/, "\\\\&", p)
