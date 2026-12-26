@@ -30,3 +30,15 @@ it. The rules are numbered, and stages cite them by number ("rule 4", "rule 7"),
    break-and-restore of the change it names, which is never committed. Whoever writes the test quotes the line of
    that run's output that gives the reason it failed. This holds in fix rounds too. A bug fix still needs its test
    that fails before the fix.
+8. **Pick the kind of test by what could break.** Before writing an example test, check these three. Use the first
+   that fits, with the test tools the repo already has; add no library for it without the user's yes.
+   (a) **End to end**, when the requirement is something a user or a caller does across more than one part: run the
+   real command, page or request, and stub only what is outside the repo.
+   (b) **Generated inputs**, when a parser, a conversion or arithmetic must hold for every input: state what is
+   always true (reading back what was written gives the same value, the parts add up to the total) and check it on
+   many generated inputs, from a fixed seed. Print the input that fails.
+   (c) **Old against new**, when code is moved or rewritten and its behavior must not change: run both versions on
+   the same inputs and compare the results. Its expected value is the old version's output, which the spec says to
+   keep, so rule 1(b) holds. Remove the old version once the comparison has passed.
+   When none fits, an example test is right. A test of another kind is a finding only when it would miss a break
+   that the fitting kind catches; the finding names that break.
