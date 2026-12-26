@@ -16,6 +16,7 @@
 #     checks   RESULT COUNT                      hooks/stop-verify.sh: failed, timeout or killed, with how many in a row; or
 #                                                passed, once, after any of them
 #     step     K COMMIT FILES CHECKS SECONDS     quorum-say: step K was built. CHECKS is `pass` or `unconfirmed`
+#     answer   N done|left WHY                   quorum-say: comment N of comments.tsv was answered
 # A reader skips a kind it doesn't know. Bash 3.2 compatible.
 task_record() {
   local file="$1/record.tsv" row f

@@ -1,6 +1,7 @@
 // Draws a page's blocks (model/blocks.ts), the same way in every panel, in the app and in the terminal.
 
 import type { EngineInterface } from 'claude-code'
+import { fillComments } from '../act/comments'
 import { fillPrompt } from '../act/prompt'
 import { showFile, showPage } from '../act/pages'
 import { openTabs } from '../act/tabs'
@@ -17,6 +18,7 @@ export type OpenAt = { slug: string; listed: string[] }
 // What a press of a block's button does. A panel is opened before any await, so the open is the person's.
 export function press($: EngineInterface, p: Press, at: OpenAt, surface = ''): void {
   if (p.kind === 'fill') void fillPrompt($, p.command)
+  else if (p.kind === 'comments') void fillComments($).catch(() => undefined)
   else if (p.kind === 'page') void showPage($, p.page)
   else if (p.kind === 'file') void showFile($, p.key, surface)
   else void openTabs($, [p.id], at.slug, true, at.listed)

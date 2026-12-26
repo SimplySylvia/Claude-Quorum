@@ -16,6 +16,7 @@
 # ts_changing N                     the plan is being changed, with N requests
 # ts_round N                        review round N has voted
 # ts_fixed N                        the builder is back with round N's fixes
+# ts_answered N done|left WHY       comment N of comments.tsv was answered, which it also records
 # ts_carried                        a limit was met and the task goes on past it (state.md's `## Default taken`)
 # ts_tried early|last N             a first-time user tried it: blind/early-N.md or blind/blind-N.md
 # ts_proven                         the final proof
@@ -267,6 +268,18 @@ _ts_carried() {
       if (s != "") row[++n] = kind "\t" s
     }
     END { if (from != "") { print "from\t" from; for (i = 1; i <= n; i++) print row[i] } }' "$TS_DIR/state.md"
+}
+
+# ts_answered N done|left WHY: the comment as it was written, and what came of it. It is recorded for the Files panel.
+ts_answered() {
+  local text why
+  [ -f "$TS_DIR/comments.tsv" ] || return 1
+  text=$(awk -F '\t' -v n="$1" '{ sub(/\r$/, "") } $1 == n && NF >= 6 { print $6; exit }' "$TS_DIR/comments.tsv")
+  [ -n "$text" ] || return 1
+  why=$(printf '%s' "$3" | tr '\r\n\t' '   ')
+  task_record "$TS_DIR" answer "$1" "$2" "$why"
+  if [ "$2" = "done" ]; then printf '✓ **Comment %s: done** · %s%s\n' "$1" "$text" "${why:+ · $why}"
+  else printf '◆ **Comment %s: not done** · %s\n\n- **Why:** %s\n' "$1" "$text" "$why"; fi
 }
 
 ts_carried() {

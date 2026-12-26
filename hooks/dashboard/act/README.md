@@ -17,7 +17,8 @@ Does things. Most of these never throw: the dashboard only watches, so a failure
 | `diffs.ts` | Runs git for a file's diff in the Files tab, in the terminal and the app, one at a time |
 | `clear-offer.ts` | Shows and retires the `/clear` offer, the card that offers to go on after a clear and the stop card, and what their buttons and keys do |
 | `divider.ts` | Places the divider after a clear that carried a task over |
-| `notes.ts` | Saves a note to `plan-notes.md`, the dashboard's only write |
+| `comments.ts` | Saves your comments on files to `comments.tsv`, and puts them in the prompt |
+| `notes.ts` | Saves a note to `plan-notes.md`. Notes and comments are all the dashboard writes |
 | `prompt.ts` | Puts a command in the prompt, for the person to send |
 | `read-marks.ts` | Marks a file as read, and finds the ones that changed since |
 | `redraw.ts` | Asks the engine to draw again |

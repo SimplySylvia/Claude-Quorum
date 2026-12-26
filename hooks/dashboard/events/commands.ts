@@ -1,6 +1,7 @@
 // A Quorum command typed by the person, or its skill started by Claude.
 
 import { COMMAND_SKILLS, normalizeSkill, requestArgs, typedCommand } from '../model/skill'
+import { noteSent } from '../act/comments'
 import { checkCleared } from '../act/divider'
 import { runJobs, writeRecord } from '../act/skill-record'
 import type { On } from '../state/constants'
@@ -22,6 +23,8 @@ export function registerCommands(on: On, maxRounds: number) {
     await updateLastPrompt($, () => now).catch(() => undefined)
     const result = await next(e)
     void checkCleared($)
+    // Comments written in the Files panel, once the prompt that holds them entered.
+    if (result.drop === undefined) void noteSent($, e.text).catch(() => undefined)
     try {
       if (!cmd || !mine) return result
       if (result.drop !== undefined) {

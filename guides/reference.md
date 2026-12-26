@@ -937,10 +937,14 @@ can't be written is left out without a word. A task from before this file has no
 | `decision` | the question's header, the question, your answer | you answer one of Claude's questions in the question box. A question that timed out isn't an answer |
 | `agent` | the agent, its id, its first second, `reported`, `reply` or `nothing`, its effort, its report's path | an agent stops. `reply` means its last message was saved in place of a report. Two rows can share an id: the last one holds |
 | `checks` | `failed`, `timeout`, `killed` or `passed`, how many in a row | the Stop hook's checks don't pass, and once when they pass again |
+| `answer` | the comment's number, `done` or `left`, why | Claude answers a comment you sent from the Files tab, with `quorum-say answered` |
 | `step` | the step, its last commit, how many files, `pass` or `unconfirmed`, the seconds it took | a step is built, in a plan built a step at a time |
 
 Two files go with it. **`failed-checks.txt`** holds the last 50 lines of the checks' last run that didn't pass, and goes when
 they pass. **`look.txt`** holds the places Claude picked for your review, a `<file:line>: <why>` line each.
+
+**`comments.tsv`** holds your comments from the Files tab, below a `# quorum-comments 1` line. Each row is its number, when
+it was sent (in milliseconds, or 0), the file, the line (or 0), that line's text, and the comment.
 
 <a id="usage-tsv"></a>
 

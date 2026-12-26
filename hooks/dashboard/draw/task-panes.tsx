@@ -6,6 +6,7 @@ import type {
 } from '../../../types'
 import { agentCounts, agentState, whereOf } from '../model/agents'
 import { nextOf } from '../model/badge'
+import { answersOf } from '../model/comments'
 import { drawsDiffs } from '../model/diff'
 import {
   isClosed, isFrontier, isHandoffOf, mapPhase, mapStepper, mapWaits, mergedCount, nowTicket, readyTasks, statesOf,
@@ -38,7 +39,7 @@ import { showPage } from '../act/pages'
 import { badgeNow } from '../act/skill-record'
 import { forgetClosed, openTabs, upOf } from '../act/tabs'
 import {
-  getAgents, getClock, getDiffOpen, getFilesRead, getFilesShow, getFilesView, getHome, getLastPrompt, getMap,
+  getAgents, getClock, getComments, getDiffOpen, getFilesRead, getFilesShow, getFilesView, getHome, getLastPrompt, getMap,
   getMapStates, getOtherTasks, getPanelPage, getPlanTab, getPr, getReviews, getRun, getSections, getSessionTasks,
   getTask, getTaskPage, updateFilesShow, updateSections,
 } from '../state/atoms'
@@ -1022,7 +1023,8 @@ export function registerTaskPanes(on: On, maxRounds: number, fileIcons: unknown,
       // The tree scrolls under the keys line: an open diff can push rows past the pane, and the engine's scrolling
       // Box counts the rows below what shows.
       // Once the task has a list of files, the pages: the tree is the one that lists them by folder.
-      const pages = tree && t.files && t.files.files.length > 0 ? drawFilesPages($, $.ui.resolve(e), t, await getFilesView($), await getFilesRead($), treeWidth, drawsDiffs(e.surface) ? opened : null) : null
+      const [said, facts] = [await getComments($), await getTaskPage($)]
+      const pages = tree && t.files && t.files.files.length > 0 ? drawFilesPages($, $.ui.resolve(e), t, await getFilesView($), await getFilesRead($), treeWidth, drawsDiffs(e.surface) ? opened : null, { list: said.slug === t.slug ? said.list : [], answers: answersOf(facts?.slug === t.slug ? facts.record : []) }) : null
       if (pages?.isWhole) return <Box flexDirection="column" gap={1}>{keysLine}{pages.nodes}</Box>
       return (
         <Box flexDirection="column" gap={1}>

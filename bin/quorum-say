@@ -21,6 +21,7 @@
 #                                                       the final proof; the person's review, and where to look
 #   quorum-say [--task SLUG] merged BRANCH COMMIT       the merge is in, and the checks pass there
 #   quorum-say [--task SLUG] opened NUMBER BASE         the pull request is open
+#   quorum-say [--task SLUG] answered N done|left [WHY] comment N, written in the Files panel, was answered
 #   quorum-say -h | --help                              this help
 #
 # A line when there is nothing to read, a card (Markdown) when there is. For example:
@@ -42,6 +43,9 @@
 # cap (12 stages), missing (a stage can't start), merge (the merge was refused), broken (the check after a merge didn't
 # pass) or question (a question is open and there is no question tool). A HALTED or ESCALATED task says so whatever KIND
 # is. TEXT is the reason in plain words, for what the task's files don't say. COMMAND undoes a merge. libexec/stop-card.sh writes the card.
+#
+# answered reads comment N from .tasks/<slug>/comments.tsv and keeps the answer in record.tsv, where the Files panel finds
+# it. left needs WHY.
 #
 # The rest are in libexec/task-says.sh, which says what each reads. start with --new names no task, and needs none.
 #
@@ -99,6 +103,13 @@ while [ $# -gt 0 ]; do
     opened) one; cmd=opened a=${2:-} b=${3:-}
       case $a in ''|*[!0-9]*) bad "opened needs the pull request's number" ;; esac
       [ -n "$b" ] || bad "opened needs the branch it goes into"; shift 3 ;;
+    answered) one; cmd=answered a=${2:-} b=${3:-}
+      case $a in ''|*[!0-9]*|0*|??????*) bad "answered needs the comment's number" ;; esac
+      case $b in done|left) ;; *) bad "answered needs done or left" ;; esac
+      shift 3
+      # Why is optional after done. The next word is it, unless that is an option.
+      [ $# -eq 0 ] || case $1 in -*) ;; *) why=$1; shift ;; esac
+      [ "$b" = "done" ] || [ -n "$why" ] || bad "answered left needs why" ;;
     *) bad "unknown word: $1" ;;
   esac
 done
@@ -106,7 +117,8 @@ done
 case $step in *[!0-9]*) bad "step needs a number, not $step" ;; esac
 case $since in *[!0-9]*) bad "--since needs a time in seconds, not $since" ;; esac
 [ "$cmd" = step ] || [ -z "$since" ] || bad "--since goes with step"
-[ "$cmd" = stop ] || [ -z "$why$undo" ] || bad "--why and --undo go with stop"
+[ "$cmd" = stop ] || [ "$cmd" = answered ] || [ -z "$why" ] || bad "--why goes with stop"
+[ "$cmd" = stop ] || [ -z "$undo" ] || bad "--undo goes with stop"
 if [ "$cmd" = start ] && [ "$new" = 1 ]; then ts_start '' "$until" "$auto" "$carried" "$offers"; exit 0; fi
 
 active='' ROOT='' CODE=''
@@ -154,6 +166,7 @@ case $cmd in
     ts_review "$look" || said=0 ;;
   merged) ts_merged "$a" "$b" || said=0 ;;
   opened) ts_pr "$a" "$b" || said=0 ;;
+  answered) ts_answered "$a" "$b" "$why" || said=0 ;;
   *) said='' ;;
 esac
 case $said in 1) exit 0 ;; 0) fail "nothing to say for $cmd: task $task has no record of it" ;; esac

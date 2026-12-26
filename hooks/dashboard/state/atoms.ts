@@ -6,7 +6,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 import type {
-  ClearedShown, FilesShow, FilesView, Home, MapStates, MapView, OtherTask, PanelPage, PlanTab, PullRequest, QuorumAgent,
+  ClearedShown, FileComment, FilesShow, FilesView, Home, MapStates, MapView, OtherTask, PanelPage, PlanTab, PullRequest, QuorumAgent,
   ReadMarks, Review, ReviewFacts, RunMarker, SkillRecord, Snapshot, TaskPage,
 } from '../../../types'
 
@@ -44,6 +44,8 @@ const agentsPage = atom({ plugin: 'quorum', key: 'agentspage' } as const, '', { 
 const filesView = atom({ plugin: 'quorum', key: 'filesview' } as const, { by: 'order', file: '' }, { shape: 'filesview-1' })
 // The files the person marked as read. A session start leaves it.
 const filesRead = atom({ plugin: 'quorum', key: 'filesread' } as const, {}, { shape: 'filesread-1' })
+// The person's comments on the files of the task on show, as comments.tsv holds them.
+const comments = atom({ plugin: 'quorum', key: 'comments' } as const, { slug: '', list: [] }, { shape: 'comments-1' })
 // The Files tab's one open diff, by `<slug>\t<path>`, or '' for none: opening another closes it. A diff's text never
 // enters it: that stays in `diffRun`'s module memory. A session start leaves it, so an open diff with no result since
 // then reads `press to load the diff`.
@@ -290,4 +292,12 @@ export function getAgentsPage($: EngineInterface) {
 
 export function updateAgentsPage($: EngineInterface, next: (was: string) => string) {
   return update($, agentsPage, next)
+}
+
+export function getComments($: EngineInterface) {
+  return read($, comments)
+}
+
+export function updateComments($: EngineInterface, next: (was: { slug: string; list: FileComment[] }) => { slug: string; list: FileComment[] }) {
+  return update($, comments, next)
 }

@@ -22,6 +22,7 @@ import {
 import { memory } from '../state/memory'
 import { readOutcomes } from './agents'
 import { announce } from './announce'
+import { loadComments } from './comments'
 import { showSilentStop } from './clear-offer'
 import { checkCleared } from './divider'
 import { clearEdit, EDIT_STATUSES } from './edits'
@@ -143,6 +144,7 @@ export async function refresh($: EngineInterface, maxRounds: number, forcePr = f
   // The same for quorum-map, run again at once when the task on show changes status.
   if (shown) void lookupMapStates($, shown.slug, tasksRoot, shown.tasks ?? [], isStatusChange).catch(() => undefined)
   await checkRead($)
+  await loadComments($, after?.slug ?? '')
   // An ended agent's report, saved after its end, shows from this read on.
   await readOutcomes($)
   void checkCleared($)
