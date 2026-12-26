@@ -197,7 +197,8 @@
   (`disableAllHooks`, or the plugin's hooks not loaded), for an agent that writes from Bash, or for a symlink inside
   the agent's own report folder, which is followed. A hook that times out lets the call through; a path outside
   every report folder is blocked before any lookup, so only a report-shaped path can get through that way.
-- **Agents add up.** A MEDIUM or HIGH review round runs 3–5 reviewers, a voter, and a builder, for up to 3 rounds,
+- **Agents add up.** A MEDIUM or HIGH review's first round runs 3–5 reviewers, a voter, and a builder. A MEDIUM task's
+  later rounds [start with one reviewer](how-it-works.md#later-rounds). There are up to 3 rounds,
   after research, spec review, and plan review. Maps add their own ([Research and maps](research-and-maps.md)).
   Counts per tier: [Risk tiers](how-it-works.md#risk-tiers). Choosing models: [Models](how-it-works.md#models) and [Configuration](reference.md#choosing-models).
 - **Accessibility checks are partial.** Automated scans find only part of WCAG 2.2. The a11y auditor lists the rest
