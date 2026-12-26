@@ -1,21 +1,21 @@
 import { expect, test } from 'claude-code/testing'
 
-import { AGENTS_PANE, dueTabs, FILES_PANE, PLAN_PANE, QUORUM_PANE, reopenAfter, reopenTabs, TAB_TITLE, tabKeysHint, unaskedTabs } from '../../hooks/dashboard/model/tabs'
+import { AGENTS_PANE, dueTabs, FILES_PANE, PLAN_PANE, QUORUM_PANE, reopenAfter, reopenTabs, REVIEW_PANE, TAB_TITLE, tabKeysHint, unaskedTabs } from '../../hooks/dashboard/model/tabs'
 
-const Q = QUORUM_PANE, P = PLAN_PANE, A = AGENTS_PANE, F = FILES_PANE
+const Q = QUORUM_PANE, P = PLAN_PANE, R = REVIEW_PANE, A = AGENTS_PANE, F = FILES_PANE
 
 test('the four tabs have their pane ids and one-word titles', () => {
   expect([Q, P, A, F]).toEqual(['quorum-dashboard', 'quorum-plan', 'quorum-agents', 'quorum-files'])
   expect([Q, P, A, F].map(id => TAB_TITLE[id])).toEqual(['Quorum', 'Plan', 'Agents', 'Files'])
 })
 
-test('Plan is due from the first draft to the end of the task', () => {
+test('Plan is due from the first draft, and Review from the first round, to the end of the task', () => {
   const rows = [
     { status: 'PLANNING', due: [Q, P, A, F] },
     { status: 'BUILDING', due: [Q, P, A, F] },
     { status: 'SPECCING', due: [Q, A, F] },
-    { status: 'IN_REVIEW', due: [Q, P, A, F] },
-    { status: 'AWAITING-HUMAN', due: [Q, P, A, F] },
+    { status: 'IN_REVIEW', due: [Q, P, R, A, F] },
+    { status: 'AWAITING-HUMAN', due: [Q, P, R, A, F] },
     { status: 'HALTED', due: [Q, P, A, F] },
     { status: '', due: [Q, A, F] },
   ]

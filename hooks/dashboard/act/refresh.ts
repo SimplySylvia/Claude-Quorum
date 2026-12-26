@@ -5,16 +5,18 @@ import type { RunMarker, Snapshot } from '../../../types'
 import { isSessionId } from '../model/map'
 import { endedText, failingToast, runToast, statusToast, stoppedText, withSlug } from '../model/notices'
 import { currentStage, isStuck, parseFrontmatter, scalar } from '../model/task'
+import { isReviewShown } from '../model/tabs'
 import { prOf, railFor } from '../model/words'
 import { gitPaths, readOr } from '../read/files'
 import { mapToShow } from '../read/map'
+import { readReviewFacts } from '../read/review-page'
 import { reviewsSnapshot } from '../read/reviews'
 import { otherSessionSlugs, othersSnapshot, readRun } from '../read/sessions'
 import { snapshot } from '../read/snapshot'
 import type { SnapshotExtras } from '../read/snapshot'
 import { readTaskPage } from '../read/task-page'
 import {
-  getPanelPage, getPr, getTask, updateFilesShow, updateMap, updateOtherTasks, updatePlanTab, updateReviews, updateRun,
+  getPanelPage, getPr, getTask, updateFilesShow, updateMap, updateOtherTasks, updatePlanTab, updateReviewFacts, updateReviews, updateRun,
   updateSessionTasks, updateTask, updateTaskPage,
 } from '../state/atoms'
 import { memory } from '../state/memory'
@@ -120,6 +122,8 @@ export async function refresh($: EngineInterface, maxRounds: number, forcePr = f
   // The Quorum panel's own pages: the task's, and the home page while it can show.
   const page = after ? await readTaskPage($, tasksRoot, after, planned.texts) : null
   await updateTaskPage($, () => page)
+  const facts = after && isReviewShown(after.status, after.round) ? await readReviewFacts($, tasksRoot, after) : null
+  await updateReviewFacts($, () => facts)
   if (!after || (await getPanelPage($)) !== 'task') await loadHome($)
   const found = await reviewsSnapshot($, tasksRoot, session, sessionRoot)
   await updateReviews($, () => found)

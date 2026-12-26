@@ -7,8 +7,10 @@ import type { Block, Row } from './blocks'
 import { plain, plural, section } from './plan-md.js'
 import { stageWord } from './rail'
 import { currentStage, hasEarlyBlind, SLICE_AT } from './task'
+import { REVIEW_PANE } from './tabs'
 import { awaitingOf } from './tree'
 
+const openReview: Block['buttons'] = [{ label: 'Open Review', press: { kind: 'panel', id: REVIEW_PANE } }]
 const lines = (text: string) => text.split('\n').map(l => l.replace(/\r$/, ''))
 const isNone = (text: string) => text === '' || /^none\b/i.test(text)
 
@@ -275,6 +277,7 @@ function funnel(t: Snapshot, p: TaskPage): Block | null {
   return {
     key: 'funnel', title: `Round ${r.n}, from raised to kept`,
     rows: [row('Raised', r.candidates), ...(p.outOfScope > 0 ? [row('Outside this change', p.outOfScope)] : []), ...(p.asideCount > 0 ? [row('Set aside', p.asideCount)] : []), row('Kept', kept), ...(fixed > 0 ? [row('Fixed since round 1', fixed)] : [])],
+    buttons: openReview,
   }
 }
 
@@ -338,7 +341,7 @@ function handOff(t: Snapshot, p: TaskPage): (Block | null)[] {
     uncheckedBlock(p, 'Not checked by the builder'),
     p.extra.length === 0 ? null : { key: 'extra', title: 'Added without being asked', rows: p.extra.map((text): Row => ({ mark: 'yours', text })) },
     decidedBlock(p, 'What you decided on the way'),
-    took.length === 0 ? null : { key: 'took', title: 'What it took', rows: took },
+    took.length === 0 ? null : { key: 'took', title: 'What it took', rows: took, buttons: t.rounds.length > 0 ? openReview : [] },
     undoBlock(p),
     p.later.length === 0 ? null : { key: 'later', title: 'Left for later', rows: p.later.map((text): Row => ({ mark: 'todo', text, button: { label: 'Make a task', press: { kind: 'fill', command: `/quorum:spec-and-eval ${text}` } } })) },
   ]

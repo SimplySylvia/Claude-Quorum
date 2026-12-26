@@ -4,7 +4,8 @@ import { wrapWhole } from '../model/map'
 import {
   coverageOf, criteriaRows, fileHref, fileMark, planHeader, stepFindings as planStepFindings, stepList,
 } from '../model/plan-view'
-import { pageKey, planPages, shownPage, stepParts } from '../model/plan-pages'
+import { shownPage } from '../model/page-names'
+import { pageKey, planPages, stepParts } from '../model/plan-pages'
 import type { PlanPageId } from '../model/plan-pages'
 import { stripControls } from '../model/run'
 import { PLAN_PANE, tabKeysHint } from '../model/tabs'
@@ -15,6 +16,7 @@ import { getPlanPage, getPlanTab, getSections, getTask, getTaskPage, updatePlanP
 import type { On } from '../state/constants'
 import { memory } from '../state/memory'
 import { drawBlocks } from './blocks'
+import { drawPageNames } from './page-names'
 
 export function registerPlanPane(on: On) {
   // The Plan pane: a row of page names over the page picked (model/plan-pages.ts). Most pages are blocks
@@ -256,17 +258,7 @@ export function registerPlanPane(on: On) {
       </Box>
     )
     // The page names, the one shown in bold. A press keeps the page for this task until its plan's part of life changes.
-    const nav = (
-      <Box key="plan:nav" flexDirection="row" flexWrap="wrap" columnGap={2}>
-        {pages.map(x => (
-          <Box key={`planname-${x.id}`}>
-            <Button key={`planpage-${x.id}`} plain hover={{ color: 'claude' }} label={`${x.title}${x.id === picked?.id ? ', shown' : ''}`} onPress={() => void updatePlanPage($, () => ({ key, page: x.id }))}>
-              <Text bold={x.id === picked?.id} color={x.id === picked?.id ? 'claude' : undefined} dimColor={x.id !== picked?.id}>{x.title}{x.count ? ` ${x.count}` : ''}</Text>
-            </Button>
-          </Box>
-        ))}
-      </Box>
-    )
+    const nav = drawPageNames($.ui.resolve(e), 'plan', pages, picked?.id ?? '', page => void updatePlanPage($, () => ({ key, page })))
     const id: PlanPageId | null = picked?.id ?? null
     const blocks = drawBlocks($, $.ui.resolve(e), `page:${id ?? ''}`, picked?.blocks ?? [], W + 4, openAt)
     return (

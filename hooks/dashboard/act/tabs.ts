@@ -1,9 +1,9 @@
-// Opening and closing the set of tabs: Quorum, Plan, Agents and Files.
+// Opening and closing the set of tabs: Quorum, Plan, Review, Agents and Files.
 
 import type { EngineInterface } from 'claude-code'
 import type { Snapshot } from '../../../types'
 import {
-  AGENTS_PANE, dueTabs, FILES_PANE, isPlanShown, PLAN_PANE, QUORUM_PANE as PANE, reopenAfter, reopenTabs, TAB_ORDER, TAB_TITLE,
+  AGENTS_PANE, dueTabs, FILES_PANE, isPlanShown, PLAN_PANE, QUORUM_PANE as PANE, reopenAfter, reopenTabs, REVIEW_PANE, TAB_ORDER, TAB_TITLE,
   unaskedTabs,
 } from '../model/tabs'
 import { getHandClosed, getPlanTab, getTask, updateHandClosed, updatePlanTab } from '../state/atoms'
@@ -118,7 +118,7 @@ export async function forgetClosed($: EngineInterface, opened: string[], isQuoru
 export async function openUnasked($: EngineInterface): Promise<void> {
   try {
     const t = await getTask($)
-    const ids = unaskedTabs(dueTabs(t?.status ?? ''), await getHandClosed($))
+    const ids = unaskedTabs(dueTabs(t?.status ?? '', t?.round ?? 0), await getHandClosed($))
     if (ids.length === 0) return
     const listed = (await $.ui.panes()).map(p => p.id)
     await openTabs($, ids, t?.slug ?? '', false, listed)
@@ -127,13 +127,14 @@ export async function openUnasked($: EngineInterface): Promise<void> {
   }
 }
 
-// Close Agents and Files, and Plan unless a plan question is open (an approval call while the task on show is
+// Close Agents and Files, Review when it is up, and Plan unless a plan question is open (an approval call while the task on show is
 // PLANNING). The dashboard's own closes: they set no hand-close mark. Never throws.
 export async function closeRest($: EngineInterface): Promise<void> {
   try {
     const t = await getTask($)
     const isAsked = (memory.runTurn.approvals ?? 0) > 0 && t?.status === 'PLANNING'
-    const closes: Promise<unknown>[] = [AGENTS_PANE, FILES_PANE].map(id => $.ui.close({ id }))
+    const hasReview = (await $.ui.panes().catch(() => [])).some(p => p.id === REVIEW_PANE)
+    const closes: Promise<unknown>[] = [...(hasReview ? [REVIEW_PANE] : []), AGENTS_PANE, FILES_PANE].map(id => $.ui.close({ id }))
     if (!isAsked) closes.push(shutPlan($))
     await Promise.allSettled(closes)
   } catch {

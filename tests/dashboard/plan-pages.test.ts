@@ -3,7 +3,8 @@
 import { expect, test } from 'claude-code/testing'
 import type { Snapshot, TaskPage } from '../../types'
 import { parsePlan, parsePlanSteps, parseRequirements } from '../../hooks/dashboard/model/plan-md.js'
-import { longestPath, pageKey, planPages, shownPage, stepParts, stepWork } from '../../hooks/dashboard/model/plan-pages'
+import { shownPage } from '../../hooks/dashboard/model/page-names'
+import { longestPath, pageKey, planPages, stepParts, stepWork } from '../../hooks/dashboard/model/plan-pages'
 import { planViewOf } from '../../hooks/dashboard/model/plan-view'
 import { PLAN_TAB, RD_TICKET, SURVIVORS_1, SURVIVORS_2, TICKET_MD } from './fixtures/plan-tab'
 

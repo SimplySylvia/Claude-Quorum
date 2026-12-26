@@ -22,12 +22,14 @@ takes `$`, so every function can be tested by calling it.
 | `blocks.ts` | The shape of every new page: blocks over rows, their marks, how a row wraps, and what its button does |
 | `task-page.ts` | The task's own page: reading the files its snapshot doesn't, and the blocks each stage shows |
 | `home.ts` | The home page and the "This folder" page |
-| `tabs.ts` | The four pane ids and titles; which tabs are due, open unasked or reopen, and in what order |
+| `tabs.ts` | The five pane ids and titles; which tabs are due, open unasked or reopen, and in what order |
 | `diff.ts` | The Files tab's diff: the path check, git's arguments, the hunk reader, the cuts, the failure lines |
 | `clear-offer.ts` | The `/clear` offer's parser, the card's texts and its rows |
 | `resume-card.ts` | A stopped run's card: its parser, the card for a run that ended without one, its texts and its rows |
 | `ready.ts` | The card that offers to go on right after a clear, and where a task is in plain words |
 | `plan-view.ts` | The Plan tab's model under its older names, the link to plan.html, and the approval frame's rows |
 | `plan-pages.ts` | The Plan panel's pages: which ones a plan has something for, and the blocks on each |
+| `page-names.ts` | A panel's pages, and which one shows |
+| `review-page.ts` | The Review panel's pages, and the readers of a round's reports, the proof's evidence and a first-time user's steps |
 | `plan-md.js` | The readers of a task's files and the Plan model, shared with plan.html, so it is plain JavaScript |
 | `plan-md.d.ts` | The types of `plan-md.js` |

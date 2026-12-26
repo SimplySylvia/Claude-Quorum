@@ -7,7 +7,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 import type {
   ClearedShown, FilesShow, Home, MapStates, MapView, OtherTask, PanelPage, PlanTab, PullRequest, QuorumAgent, Review,
-  RunMarker, SkillRecord, Snapshot, TaskPage,
+  ReviewFacts, RunMarker, SkillRecord, Snapshot, TaskPage,
 } from '../../../types'
 
 // Change a tag when its value's fields change: it declines what an earlier version stored.
@@ -60,6 +60,9 @@ const taskPage = atom({ plugin: 'quorum', key: 'taskpage' } as const, null, { sh
 const home = atom({ plugin: 'quorum', key: 'home' } as const, null, { shape: 'home-1' })
 // The page of the Plan panel the person pressed, for one task while its plan is agreed or built (pageKey).
 const planPage = atom({ plugin: 'quorum', key: 'planpage' } as const, null, { shape: 'planpage-1' })
+// What the Review panel shows beyond the task's snapshot, while its review is on show, and the page the person pressed.
+const reviewFacts = atom({ plugin: 'quorum', key: 'reviewfacts' } as const, null, { shape: 'reviewfacts-1' })
+const reviewPage = atom({ plugin: 'quorum', key: 'reviewpage' } as const, null, { shape: 'reviewpage-1' })
 const panelPage = atom({ plugin: 'quorum', key: 'panelpage' } as const, 'task', { shape: 'panelpage-1' })
 // When the person last sent a prompt, for "Since you left".
 const lastPrompt = atom({ plugin: 'quorum', key: 'lastprompt' } as const, 0, { shape: 'lastprompt-1' })
@@ -217,6 +220,22 @@ export function getHome($: EngineInterface) {
 
 export function updateHome($: EngineInterface, next: (was: Home | null) => Home | null) {
   return update($, home, next)
+}
+
+export function getReviewFacts($: EngineInterface) {
+  return read($, reviewFacts)
+}
+
+export function updateReviewFacts($: EngineInterface, next: (was: ReviewFacts | null) => ReviewFacts | null) {
+  return update($, reviewFacts, next)
+}
+
+export function getReviewPage($: EngineInterface) {
+  return read($, reviewPage)
+}
+
+export function updateReviewPage($: EngineInterface, next: (was: { key: string; page: string } | null) => { key: string; page: string } | null) {
+  return update($, reviewPage, next)
 }
 
 export function getPlanPage($: EngineInterface) {
