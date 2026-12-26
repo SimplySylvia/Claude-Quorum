@@ -8,6 +8,7 @@ Does things. Most of these never throw: the dashboard only watches, so a failure
 | `reread.ts` | The one more read after a turn or an agent ends in a run |
 | `run-task.ts` | The task a run is on, and the queue that keeps two refreshes from deciding at once |
 | `announce.ts` | Tells the person a run waits: a notification, else a toast |
+| `pages.ts` | Which page the Quorum panel shows, and reading the home page |
 | `tabs.ts` | Opens and closes the four tabs as a set |
 | `agents.ts` | Records Quorum's agents: start, steps, end, and their reports |
 | `edits.ts` | Marks the file being edited |

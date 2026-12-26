@@ -7,7 +7,7 @@ for what each part is.
 
 ## The rail and the Task card
 
-- **The rail never shows the raw status; the Task card does.**
+- **Neither the rail nor the Task card shows the raw status.** Both name the stage in plain words.
 - **The button** fills only the commands in the table below, plus `/quorum:run [--until <stage>]` for a stopped run. Any
   other command gives no button, and the rail opens or hides the panels instead.
 
@@ -59,7 +59,7 @@ for what each part is.
   a stale proof's failures may already be fixed. The Requirements section shows it either way. With more than one:
   `converged with 2 requirements unmet` and ` · 2 unmet`.
 - **The stepper:** with `--fast` the Plan stage shows as skipped. A plan built a step at a time shows the step the
-  build is on, the first that `built_steps` doesn't hold, such as `Build 3/5` with steps 1 and 2 built. It is the
+  build is on, the first that `built_steps` doesn't hold, such as `Build 3/5` with steps 1 and 2 built. The blind test reads `Try it` and the PR `Hand off`, as on the rail. It is the
   step the rail names. After Change the spec, the task shows stopped at Plan.
 - **In a worktree,** the dashboard shows the task of the worktree you're in, and Other tasks lists the repo's other
   unfinished tasks.
@@ -168,7 +168,7 @@ BUILDING; the other three are due always.
 - **Spend** also names the models the task chose. **Other tasks** reads such as
   `1 stopped · 2 waiting for you · 2 more unfinished · 1 in worktrees`, or `2 unfinished tasks` when
   none needs you. Stopped is `HALTED` or `ESCALATED`; waiting for you is `DRAFT-AWAITING-VISUAL-SIGNOFF`, `READY` or `AWAITING-HUMAN`.
-- **`/quorum:review`:** its card sits under a task's cards, or takes the rail and pane when there's no task. A
+- **`/quorum:review`:** its card sits under a task's cards, or takes the rail and the top of the home page when there's no task. A
   finished review's row in **Reviews** opens to its findings tree.
 
 | Status | Toast outside a run |

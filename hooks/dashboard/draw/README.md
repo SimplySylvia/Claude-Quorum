@@ -9,6 +9,7 @@ Draws. Each `register…` function adds the hook that draws one place.
 | `placed.tsx` | The rows placed in the conversation: the divider after a clear, and a placed offer |
 | `tool-rows.tsx` | Claude's tool calls: Quorum's own bookkeeping as one line, and the card for a call a guard held back |
 | `approval-frame.tsx` | The plan's summary and "your move" above one of Claude's questions |
+| `blocks.tsx` | A page's blocks (`model/blocks.ts`), the same way in every panel |
 | `task-panes.tsx` | The Quorum pane and the Files pane, which share one render |
 | `plan-pane.tsx` | The Plan pane |
 | `agents-pane.tsx` | The Agents pane |

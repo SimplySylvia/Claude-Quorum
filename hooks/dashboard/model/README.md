@@ -19,6 +19,9 @@ takes `$`, so every function can be tested by calling it.
 | `words.ts` | The short lines the rail and the panes share: progress, rounds, findings, the PR, what is next |
 | `badge.ts` | Whose move a task is, in the rail's words, with its colour and Next, with Next's allowlist for each source |
 | `agents.ts` | The Agents tab: the report path rule, the lens, a call's masked words, a reviewer's reads, seconds |
+| `blocks.ts` | The shape of every new page: blocks over rows, their marks, how a row wraps, and what its button does |
+| `task-page.ts` | The task's own page: reading the files its snapshot doesn't, and the blocks each stage shows |
+| `home.ts` | The home page and the "This folder" page |
 | `tabs.ts` | The four pane ids and titles; which tabs are due, open unasked or reopen, and in what order |
 | `diff.ts` | The Files tab's diff: the path check, git's arguments, the hunk reader, the cuts, the failure lines |
 | `clear-offer.ts` | The `/clear` offer's parser, the card's texts and its rows |
