@@ -8,7 +8,7 @@ import { clearEdit } from '../act/edits'
 import { redraw } from '../act/redraw'
 import { refresh } from '../act/refresh'
 import { closeRest, forgetClosed, openTabs, openUnasked, upOf } from '../act/tabs'
-import { getMap, getMapStates, getReviews, updateHandClosed, updateMapStates, updatePlanTab } from '../state/atoms'
+import { getMap, getMapStates, getReviews, updateHandClosed, updateMapStates, updatePanelPage, updatePlanTab } from '../state/atoms'
 import { OWN } from '../state/constants'
 import type { On } from '../state/constants'
 import { memory, newDiffRun } from '../state/memory'
@@ -22,6 +22,7 @@ export function registerSession(on: On, maxRounds: number) {
     await $.command.register({ name: COMMAND, description: "Open the Quorum dashboard's missing tabs, or close every tab when all are up" })
     await settleAgents($)
     await updateHandClosed($, () => []).catch(() => undefined)
+    await updatePanelPage($, () => 'task' as const).catch(() => undefined)
     memory.selected = null
     memory.noteDrafts = {}
     memory.noteErrors = {}

@@ -11,9 +11,10 @@ import { mapToShow } from '../read/map'
 import { reviewsSnapshot } from '../read/reviews'
 import { otherSessionSlugs, othersSnapshot, readRun } from '../read/sessions'
 import { snapshot } from '../read/snapshot'
+import { readTaskPage } from '../read/task-page'
 import {
-  getPr, getTask, updateFilesShow, updateMap, updateOtherTasks, updatePlanTab, updateReviews, updateRun,
-  updateSessionTasks, updateTask,
+  getPanelPage, getPr, getTask, updateFilesShow, updateMap, updateOtherTasks, updatePlanTab, updateReviews, updateRun,
+  updateSessionTasks, updateTask, updateTaskPage,
 } from '../state/atoms'
 import { memory } from '../state/memory'
 import { readOutcomes } from './agents'
@@ -22,6 +23,7 @@ import { showSilentStop } from './clear-offer'
 import { checkCleared } from './divider'
 import { clearEdit, EDIT_STATUSES } from './edits'
 import { lookupMapStates, lookupPr } from './lookups'
+import { loadHome } from './pages'
 import { inOrder, runTaskOf, shownAs } from './run-task'
 import { syncPlanPane } from './tabs'
 
@@ -114,6 +116,10 @@ export async function refresh($: EngineInterface, maxRounds: number, forcePr = f
     const stage = currentStage(railFor(after, prOf(after, await getPr($)), false).stages)?.name ?? ''
     await updateFilesShow($, s => (s && s.slug === after.slug && s.stage !== stage ? null : s))
   }
+  // The Quorum panel's own pages: the task's, and the home page while it can show.
+  const page = after ? await readTaskPage($, tasksRoot, after) : null
+  await updateTaskPage($, () => page)
+  if (!after || (await getPanelPage($)) !== 'task') await loadHome($)
   const found = await reviewsSnapshot($, tasksRoot, session, sessionRoot)
   await updateReviews($, () => found)
   const shown = await mapToShow($, tasksRoot, session, sessionRoot, after)

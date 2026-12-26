@@ -9,4 +9,6 @@ Reads `.tasks/` and git's own files. Nothing here writes a file or changes what 
 | `rounds.ts` | A task's review rounds, and the round running now |
 | `reviews.ts` | The standalone reviews (`/quorum:review`) |
 | `map.ts` | A map's folder, and which map to show |
+| `task-page.ts` | What the task's own page shows beyond its `Snapshot` |
+| `home.ts` | Every task and map, what was left for later, and how the folder is set up |
 | `sessions.ts` | This session's run marker, and the tasks other sessions and folders hold |

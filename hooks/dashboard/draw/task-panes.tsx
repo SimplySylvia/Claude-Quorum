@@ -11,6 +11,10 @@ import {
   isClosed, isFrontier, isHandoffOf, mapPhase, mapStepper, mapWaits, mergedCount, nowTicket, readyTasks, statesOf,
   taskDots, taskRow, taskState, ticketOrder, ticketRow, ticketSummary, wrapWhole,
 } from '../model/map'
+import { folderBlocks, homeBlocks, homeTitle } from '../model/home'
+import type { Settings } from '../model/home'
+import { MARK, markOf } from '../model/marks'
+import { stageWord } from '../model/rail'
 import { BUTTON_FRAME, runCardRows, runView } from '../model/run'
 import { AGENTS_PANE, FILES_PANE, PLAN_PANE, QUORUM_PANE as PANE, TAB_TITLE, tabKeysHint } from '../model/tabs'
 import {
@@ -19,6 +23,7 @@ import {
   plural, requirementState, ROLE_LABEL, sessionsNote, spendOf, splitTicket, STAGES, stepProgress, stopHookNote,
   tokenCount, unmetNote, unmetNow, unmetWords, voterNext, whoseMove, withRunning,
 } from '../model/task'
+import { nextNeed, riskWord, stageBar, stageBlocks } from '../model/task-page'
 import {
   awaitingOf, cellWidth, changeHeader, confidenceRow, cutEnd, footprint, glue, iconsOn, isBigTree, isEditShown,
   markWords, QUIET, SHOW_EMPTY, SHOW_FILTERS, showDefault, showLines, showOf, stepFindings, stepRows, treeHeader,
@@ -29,16 +34,18 @@ import { canDiff, closeDiff, diffStatus, diffView, pressDiff } from '../act/diff
 import { EDIT_STATUSES, FLASH_MS } from '../act/edits'
 import { fillPrompt } from '../act/prompt'
 import { redraw } from '../act/redraw'
+import { showPage } from '../act/pages'
 import { badgeNow } from '../act/skill-record'
 import { forgetClosed, openTabs, upOf } from '../act/tabs'
 import {
-  getAgents, getClock, getDiffOpen, getFilesShow, getMap, getMapStates, getOtherTasks, getPlanTab, getPr, getReviews,
-  getRun, getSections, getSessionTasks, getTask, updateFilesShow, updateSections,
+  getAgents, getClock, getDiffOpen, getFilesShow, getHome, getLastPrompt, getMap, getMapStates, getOtherTasks, getPanelPage, getPlanTab, getPr,
+  getReviews, getRun, getSections, getSessionTasks, getTask, getTaskPage, updateFilesShow, updateSections,
 } from '../state/atoms'
 import type { On } from '../state/constants'
+import { drawBlocks } from './blocks'
 import { memory } from '../state/memory'
 import {
-  agentHeads, findingsText, nextFor, nowTitle, nowWith, prOf, prState, railFor, reviewerProgress, reviewWith,
+  agentHeads, findingsText, nextFor, nowTitle, nowWith, prOf, prState, railFor, reviewerProgress, reviewWith, stageLabel,
   roundText, roundWords, runningRoles, seconds, stageDetails,
 } from '../model/words'
 
@@ -55,7 +62,7 @@ const FOLDED_STEPS = [
   'IN_REVIEW', 'CONVERGED', 'BLIND-TEST', 'READY', 'AWAITING-HUMAN', 'MERGED', 'HALTED', 'ESCALATED',
 ]
 
-export function registerTaskPanes(on: On, maxRounds: number, fileIcons: unknown) {
+export function registerTaskPanes(on: On, maxRounds: number, fileIcons: unknown, settings: Settings) {
   // The Quorum pane and the Files pane share one render, so the Files tab draws the task's tree exactly as the Quorum
   // tab drew it. `pane` 'files' draws only the task on show's tree (stageTree), never a map session's cards; the
   // 'quorum' pane draws the cards, with a line naming the Agents and Files tabs under the Now card.
@@ -794,24 +801,51 @@ export function registerTaskPanes(on: On, maxRounds: number, fileIcons: unknown)
       )
     }
 
+    // The panel's other pages: what needs the person across the repo, and how the folder is set up. The home page is also
+    // what shows with no task open.
+    const page = await getPanelPage($)
+    const home = await getHome($)
+    const pageAt = { slug: t?.slug ?? '', listed }
+    const link = (key: string, text: string, to: 'task' | 'home' | 'folder') => (
+      <Button key={key} plain hover={{ color: 'claude' }} label={text.replace(/^‹ /, 'Back to ')} onPress={() => void showPage($, to)}><Text dimColor>{text}</Text></Button>
+    )
+    if (home && page === 'folder') {
+      return (
+        <Box flexDirection="column" gap={1}>
+          {link('page-home', '‹ All tasks', 'home')}
+          <Text bold>This folder</Text>
+          {drawBlocks($, $.ui.resolve(e), 'folder', folderBlocks(home, settings), treeWidth, pageAt)}
+        </Box>
+      )
+    }
+    if (home && t && page === 'home') {
+      return (
+        <Box flexDirection="column" gap={1}>
+          {link('page-task', `‹ ${cutEnd(t.spec?.title || t.slug, treeWidth - 2)}`, 'task')}
+          <Text bold>{homeTitle(home)}</Text>
+          {drawBlocks($, $.ui.resolve(e), 'home', homeBlocks(home, clockNow), treeWidth, pageAt)}
+          {link('page-folder', 'This folder ›', 'folder')}
+        </Box>
+      )
+    }
+
     if (!t) {
       // With no task of its own, the tasks other sessions are working on.
       const note = sessionsNote(await getSessionTasks($))
       const noteRows = note ? wrapWhole(note, treeWidth, treeWidth) : []
       return (
         <Box flexDirection="column" gap={1}>
-          {reviewCard || (
-            <Box key="empty" borderStyle="round" borderColor="subtle" flexDirection="column" paddingX={1}>
-              <Text bold>No active Quorum task</Text>
-              {noteRows.map((l, i) => (
-                <Box key={`empty:sessions-${i}`}><Text>{l}</Text></Box>
-              ))}
-              <Text dimColor>/quorum:spec-and-eval or /quorum:run starts one; /quorum:review reviews any diff.</Text>
-            </Box>
-          )}
-          {keysLine}
+          {reviewCard}
+          <Box key="empty" flexDirection="column">
+            <Text bold>{home ? homeTitle(home) : 'No task open'}</Text>
+            {noteRows.map((l, i) => (
+              <Box key={`empty:sessions-${i}`}><Text>{l}</Text></Box>
+            ))}
+          </Box>
+          {home ? drawBlocks($, $.ui.resolve(e), 'home', homeBlocks(home, clockNow), treeWidth, pageAt) : null}
           {reviewsFold}
-          {tasksFold}
+          {home ? link('page-folder', 'This folder ›', 'folder') : null}
+          {keysLine}
         </Box>
       )
     }
@@ -1043,7 +1077,8 @@ export function registerTaskPanes(on: On, maxRounds: number, fileIcons: unknown)
     // The Now card's border says whose move it is: green when the task is MERGED, amber when it waits on the person
     // (a main-session question open included), red when it's stuck.
     const isAsking = memory.runTurn.asking > 0
-    const nowColor = isAsking ? 'warning' : whoseMove(t.status)
+    const nowMark = isAsking ? 'yours' : markOf(t.status)
+    const nowColor = MARK[nowMark].color
     // While a proof fails, the Next line says to fix the checks, with no button.
     const next = isFailing ? FAILING_NEXT : nextFor(t, known)
     // During a run: the Run card's rows, and the color its state has on the band.
@@ -1136,30 +1171,31 @@ export function registerTaskPanes(on: On, maxRounds: number, fileIcons: unknown)
         </Box>
       )
     })()
+    const bar = stageBar(rail)
     const header = (
-      <Box key="header" borderStyle="round" borderColor="subtle" hover={{ borderColor: 'claude' }} flexDirection="column" paddingX={1}>
+      <Box key="header" flexDirection="column">
         <Box flexDirection="row" justifyContent="space-between" gap={1}>
           <Box flexShrink={1}><Text bold wrap="truncate-end">{title}</Text></Box>
           {ticket ? <Text dimColor>{ticket}</Text> : null}
         </Box>
         <Text wrap="truncate-end">
-          <Text dimColor>{t.slug} · </Text>
-          <Text color={whoseMove(t.status)} bold>{t.status || 'no status'}</Text>
-          <Text dimColor> · {t.risk || 'no risk tier'}{spec?.isUi ? ' · UI change' : ''}</Text>
+          <Text color={t.risk === 'HIGH' ? 'warning' : undefined}>{riskWord(t.risk).replace(/^./, c => c.toUpperCase())}</Text>
+          <Text dimColor> · {t.status === 'MERGED' ? 'merged' : stageWord(currentStage(rail)?.name ?? 'PR')}{spec?.isUi ? ' · changes a screen' : ''} · {t.slug}</Text>
         </Text>
         {spec?.goal ? <Text dimColor wrap="truncate-end">{spec.goal}</Text> : null}
-        {/* One Box per stage in a wrapping row, so a long label wraps between stages, never mid-word. */}
-        <Box key="task-card:stepper" flexDirection="row" flexWrap="wrap">
+        {/* One Box per stage in a wrapping row, a bar over its mark and word, so a long label wraps between stages. */}
+        <Box key="task-card:stepper" flexDirection="row" flexWrap="wrap" columnGap={1}>
           {rail.map((s, i) => {
             // From CONVERGED on, a requirement a current proof leaves unmet turns Review's tick into a `!`; a current
             // Review keeps its mark.
             const [glyph, color] = s.name === 'Review' && s.state === 'done' && unmet.length > 0 ? ['!', 'warning'] : GLYPH[s.state]
-            const isCurrent = s.state === 'active' || s.state === 'next' || s.state === 'waiting' || s.state === 'stuck'
-            const label = isCurrent && railLabel ? railLabel : s.name === 'Review' && t.round > 0 ? `${s.name} ${t.round}/${t.maxRounds}` : s.name
+            const isCurrent = bar[i]?.isCurrent === true
+            const label = isCurrent && railLabel ? stageLabel(railLabel, s.name) : s.name === 'Review' && t.round > 0 ? `${s.name} ${t.round}/${t.maxRounds}` : stageWord(s.name)
             return (
-              <Box key={`task-card:stepper:${s.name}`}>
+              <Box key={`task-card:stepper:${s.name}`} flexDirection="column">
+                <Text color={bar[i]?.color}>{'━'.repeat(cellWidth(`${glyph}${label}`))}</Text>
                 <Text color={color} bold={s.state === 'active' || s.state === 'next' || s.state === 'stuck'} dimColor={s.state === 'todo' || s.state === 'skipped'}>
-                  {i > 0 ? <Text dimColor> ─ </Text> : null}{glyph}{label}
+                  {glyph}{label}
                 </Text>
               </Box>
             )
@@ -1180,10 +1216,9 @@ export function registerTaskPanes(on: On, maxRounds: number, fileIcons: unknown)
     const now = (
       <Box key="now" borderStyle="round" borderColor={nowColor} flexDirection="column" paddingX={1}>
         <Text wrap="truncate-end">
-          <Text bold>Now · </Text>
           {/* First, so the end-of-line cut never takes the words the amber border stands for. */}
-          {isAsking ? <Text bold color={nowColor}>question open · </Text> : null}
-          <Text bold color={nowColor}>{nowTitle(n, t.maxRounds)}</Text>
+          <Text bold color={nowColor}>{MARK[nowMark].glyph} {nowMark === 'yours' ? (isAsking ? 'Your move, answer in the chat · ' : 'Your move · ') : ''}</Text>
+          <Text bold color={nowColor}>{nowTitle(n, t.maxRounds, t.status === 'MERGED')}</Text>
           {unmet.length > 0 ? <Text color="warning"> · {unmetWords(unmet).short}</Text> : null}
         </Text>
         {/* Before the first round, and in Plan throughout, the steps sit under the title, above the reviewer and
@@ -1224,6 +1259,7 @@ export function registerTaskPanes(on: On, maxRounds: number, fileIcons: unknown)
         )}
         {n.kind === 'done' && n.blind ? blindRow(n.blind) : null}
         {n.kind === 'done' && stepsPart({ isPressable: t.files !== null, filesKey })}
+        {nowMark === 'working' && !runLines && nextNeed(t.status, t.isFast) !== '' ? <Text key="next-need" dimColor wrap="truncate-end">Next time it needs you: {nextNeed(t.status, t.isFast)}</Text> : null}
         {runLines ? (
           <Box key="now-run" flexDirection="column" marginTop={1}>
             {runLines.flatMap(row => wrap(row, treeWidth, treeWidth)).map((l, i) => (
@@ -1244,6 +1280,9 @@ export function registerTaskPanes(on: On, maxRounds: number, fileIcons: unknown)
     )
     // The Run card: `Run · ` in bold with the run's state and start time, how it was started, dim, and what the state
     // says, in the color the band draws it in (bold while waiting). Each wrapped line is its own Box.
+    // What each stage has to say, under its card.
+    const blocks = stageBlocks(t, await getTaskPage($), rail, await getLastPrompt($), clockNow)
+    const stageParts = <Box key="stage-blocks" flexDirection="column" gap={1}>{drawBlocks($, $.ui.resolve(e), 'stage', blocks, treeWidth, { slug: t.slug, listed })}</Box>
     const runCard = view ? (
       <Box key="run" borderStyle="round" borderColor={view.state === 'going' ? 'subtle' : runColor} flexDirection="column" paddingX={1}>
         {runRows.flatMap((row, n) => wrap(row, treeWidth, treeWidth).map((l, i) => (
@@ -1259,10 +1298,11 @@ export function registerTaskPanes(on: On, maxRounds: number, fileIcons: unknown)
     // Task card; above the prompt, the Now card comes first and the Map card last. Without a Map card the order is
     // the Task card, then the Now card.
     const summary = summaryLines(t)
-    const cards = mapCard ? (e.props.placement === 'inline' ? [now, summary, header, mapCard] : [mapCard, header, now, summary]) : [header, now, summary]
+    const cards = mapCard ? (e.props.placement === 'inline' ? [now, stageParts, summary, header, mapCard] : [mapCard, header, now, stageParts, summary]) : [header, now, stageParts, summary]
 
     return (
       <Box flexDirection="column" gap={1}>
+        {link('page-home', '‹ All tasks', 'home')}
         {runCard ? [runCard, ...cards] : cards}
 
         {reviewCard}
