@@ -99,8 +99,15 @@ N > max_rounds, go to step 5.
 
 1. `quorum-state set round N` and `quorum-state set status IN_REVIEW`, then `quorum-files record`. If the record
    prints a line to stderr, add it to the round's log block (sub-step 6).
-2. `RANGE=$(quorum-branch range)`. If `git diff --quiet $RANGE` (nothing new to review) and N > 1, the previous
-   round's findings were not fixed; treat that as a failed round.
+   **Still a small change?** When `quorum-state get small_visible` is `true`, run
+   `quorum-risky check --since <base_sha>`. On exit 0, go on. On any other exit it isn't a small change after all:
+   `quorum-state set risk MEDIUM`, `quorum-state set fast false`, `quorum-state clear small_visible`, then log a block
+   `## Not a small change` with what the check printed, and tell the user in one line which risky path it touched. This
+   round and every later stage then treat the task as MEDIUM, the blind test included. If rounds have already run, this
+   one reviews everything: use `RANGE=<base_sha>..HEAD` and the table's own When rules, as at round 1. With no
+   `plan.md`, use the fast path's prompt for every reviewer.
+2. Unless sub-step 1 set it, `RANGE=$(quorum-branch range)`. If `git diff --quiet $RANGE` (nothing new to review) and
+   N > 1, the previous round's findings were not fixed; treat that as a failed round.
 3. **Start the reviewers in one message, in parallel** (they must not see each other or you). Risk tier from
    `quorum-state get risk`, changed files from `git diff --name-only <RANGE>`:
 

@@ -223,14 +223,40 @@ until nothing that changes the requirements is open. Most specs need no second r
 
 | Tier | Typical changes | Gets |
 |---|---|---|
-| LOW | Copy or style tweak, docs, an isolated test, new code behind an off-by-default flag | Plan and code review by 1 reviewer, plus 1 per tests, UI, or docs touched; no human line review if green |
+| LOW | Copy or style tweak, docs, an isolated test, new code behind an off-by-default flag, a [small visible change](#a-small-visible-change) | Plan and code review by 1 reviewer, plus 1 per tests, UI, or docs touched; no human line review if green |
 | MEDIUM | A user-facing workflow, an API endpoint, state logic | Research by default; plan review by 4–6 reviewers and code review by 3–5; blind test; focused human review |
 | HIGH | Auth, money, destructive migrations, security boundaries, core state machines, build pipelines | Research by default; plan review by 4–7 reviewers, including security, and code review by 3–5; blocking security pass; blind test; human architectural sign-off |
 
 Anything a user can see or run is at least **MEDIUM**: a new or changed command, flag, endpoint, page, or output
-format, even when it's additive and read-only. **LOW** is only for changes a user can't reach: docs and copy, tests,
-internal refactors covered by existing tests, and code behind an off-by-default flag. Deleting, overwriting, or
+format, even when it's additive and read-only. **LOW** is for changes a user can't reach: docs and copy, tests,
+internal refactors covered by existing tests, and code behind an off-by-default flag; and for a
+[small visible change](#a-small-visible-change). Deleting, overwriting, or
 migrating data is **HIGH**. When in doubt between two tiers, pick the higher one.
+
+### A small visible change
+
+A change a user can see is **LOW** when all of these hold:
+
+- it changes only how something that exists looks or reads: wording, a label, help text, spacing or color, the order of
+  what is shown, or one more read-only line or column;
+- it adds no command, flag, endpoint, page, setting or permission, changes no stored data, and no other program reads
+  the output it changes;
+- you expect it to change at most three files, tests and docs not counted;
+- `quorum-risky check <every path you expect to change>` exits 0. Any other exit means it isn't small.
+
+Exit 3 means the user hasn't approved this repo's risky paths yet. With `--yes`, the change is then MEDIUM. Otherwise,
+and only when the other three hold, settle the list before you show the proposal: run `quorum-risky propose`, show the
+globs that match a file with their example, name the rest in one line, and ask one question (AskUserQuestion where it's
+offered, worded as `<plugin root>/skills/pipeline-laws/asking.md` says): which paths should never count as small? Offer
+"Use this list" and "Not now", and take a free-text answer as changes to the list. On a yes, run
+`quorum-risky approve '<glob>' ...` with every glob of the list they agreed to, each in single quotes, then the check
+above. On "Not now" the change is MEDIUM. Never approve a list the user didn't see, and never shorten one to make a
+change fit.
+
+When the proposal's tier is LOW for this reason, say so in the tier question: "Small change: one reviewer and no blind
+test. It touches no risky path." Once the task's `state.md` exists and the tier is settled as LOW, run
+`quorum-state --task <slug> set small_visible true`. A user who picks LOW against your proposal doesn't make it
+`small_visible`.
 
 ## 4. Research the approach
 

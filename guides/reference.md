@@ -1022,6 +1022,7 @@ These are in `bin/`, on the Bash PATH while the plugin is enabled. From a termin
 | `quorum-research-check` | Checks research claims |
 | `quorum-review-brief` | The part of `rd.md` and `eval.md` a diff range's reviewer needs |
 | `quorum-reviews` | Tidies up unfinished `/quorum:review` runs |
+| `quorum-risky` | The repo's risky paths: proposes a list, saves the one you approve, and says whether a change touches one ([Small visible changes](how-it-works.md#small-visible-changes)) |
 | [`quorum-run`](#quorum-run-marker) | Marks a `/quorum:run` session, for the run guard, and saves the run's settings |
 | `quorum-secrets` | Finds secrets before they're read or committed |
 | `quorum-session` | Summarizes session logs, for `/quorum:retro`. `requests` counts the API requests a session's context holds since its last compaction. `leftovers` lists the files other sessions left behind, and `leftovers --remove <id>` removes one id's ([details](#leftovers)) |
@@ -1295,7 +1296,7 @@ Each ticket criterion is settled and confirmed at the spec stage, so the plan ch
 | `agents/` | The 15 [agents](#agents) |
 | `hooks/` | `hooks.json`; `session-laws.sh`, `pre-compact.sh` (the PreCompact hook), `pretool-guards.sh` (the one PreToolUse hook, which runs `block-source-read.sh`, `protect-checks.sh`, `map-guard.sh`, `run-guard.sh` and `secret-guard.sh`), `stop-verify.sh`, `save-report.sh`, `report-scope.sh`, `record-pr.sh`, `save-usage.sh`, `usage-scan.sh`, `session-end.sh`, `prompt-adopt.sh`, `task-context.sh`, `shell-words.sh`, `guard-prelude.sh`, `hook-input.sh`, `verify-key.sh`; and `dashboard/`, the dashboard's hooks module. What the guards do: [Guardrails](guardrails.md) |
 | `types/` | The type contract for the values the dashboard keeps in the session |
-| `bin/` | 29 [helpers](#helpers), on the Bash PATH while the plugin is enabled |
+| `bin/` | 32 [helpers](#helpers), on the Bash PATH while the plugin is enabled |
 | `libexec/` | Git support for `quorum-git` and the helpers, `step-files.sh`, how a plan step's line lists its files, `adopt.sh`, the adoption after a clear that `prompt-adopt.sh` and the helpers share (`session-laws.sh` also uses its status-to-command choice), `pickup-card.sh`, where a task is in plain words and the card that says where it was left off, and `compact-note.sh`, the direct reads of the task, run and map that `pre-compact.sh` and `session-laws.sh` share |
 | `guides/` | The guides the README links to |
 | `tests/` | bats tests for every hook and helper, `claude plugin test` tests for the dashboard, fixture repos per stack, and `e2e/sales-app`, a small runnable app for live end-to-end runs |

@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: risk-tier-small-visible
+description: spec-and-eval picks LOW for one more read-only line of output that touches no path on the approved risky list.
+tags: [risk-tier]
+context:
+  scaffold_script: scaffold.sh
