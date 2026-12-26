@@ -555,6 +555,7 @@ case "$cmd" in
     done
     [ "${2:-}" = --stack ] || exit 1
     # A claim on a blocked task doesn't show in task_states, so claim_task alone tells whether another session holds it.
+    # shellcheck disable=SC2013  # task numbers, one word each
     for n in $(awk -F '\t' '$2 == "blocked" { print $1 }' <<< "$states"); do
       base=$(stack_base "$n" "$states") || continue
       if claim_task "$n" "$session"; then printf '%s\t%s\n' "$n" "$base"; exit 0; fi
