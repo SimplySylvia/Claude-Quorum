@@ -316,6 +316,7 @@ each run's workspace and bootstraps for Quorum.
 | Case | Checks |
 |---|---|
 | `risk-tier-low`, `-medium`, `-high` | `spec-and-eval` picks the right tier and writes runnable checks; the MEDIUM case also gets a `**Docs:**` requirement for its new command; for HIGH, even with `--yes`, it asks to confirm the tier and writes nothing first |
+| `risk-tier-small-visible`, `-small-risky` | One more read-only line of output is LOW when its file isn't on the approved risky list, and MEDIUM when it is |
 | `researcher-finds-precedent` | `researcher` cites the repo's code, compares options, and cites the Python docs |
 | `spec-reviewer-feasibility` | The Feasibility Critic catches a spec citing a helper and a make target that don't exist |
 | `spec-improver-flags-vague` | The Spec Improver rewrites a vague requirement and asks for a docs decision |

@@ -185,8 +185,8 @@ confirm. The tier decides how many layers the task gets. When in doubt between t
 
 | Tier | For | What it adds |
 |---|---|---|
-| LOW | Changes a user can't reach: docs and copy, tests, internal refactors covered by existing tests, code behind an off-by-default flag | Two spec reviewers. One plan reviewer and one code reviewer, plus one for each of tests, UI or docs it touches. Research only with `--research`, or when you pick it at the spec. No security pass, no blind test, and no human line review if green |
-| MEDIUM | Anything a user can see or run: a new or changed command, flag, endpoint, page or output format | Research. Four to six plan reviewers, and three to five code reviewers. A blind test with live accessibility checks and friction triage. A focused human review. A security pass only with `security_on_medium` |
+| LOW | Changes a user can't reach: docs and copy, tests, internal refactors covered by existing tests, code behind an off-by-default flag. Also a [small visible change](#small-visible-changes) | Two spec reviewers. One plan reviewer and one code reviewer, plus one for each of tests, UI or docs it touches. Research only with `--research`, or when you pick it at the spec. No security pass, no blind test, and no human line review if green |
+| MEDIUM | Anything else a user can see or run: a new or changed command, flag, endpoint, page or output format | Research. Four to six plan reviewers, and three to five code reviewers. A blind test with live accessibility checks and friction triage. A focused human review. A security pass only with `security_on_medium` |
 | HIGH | Data, money or security: auth, money, deleting, overwriting or migrating data, security boundaries, core state machines, build pipelines | Everything MEDIUM gets, plus the security reviewer on the plan, a blocking security pass, and a human architectural sign-off |
 
 `/quorum:run --fast` is for LOW tasks only. It drops the spec reviewers and the plan round, and keeps the checks, a
@@ -198,6 +198,19 @@ code review and the proof.
     <img src="../assets/risk-tiers-light.svg" alt="Risk tiers: what LOW, MEDIUM and HIGH tasks each get, and the fast path for LOW. The table above lists the same facts." width="880">
   </picture>
 </p>
+
+### Small visible changes
+
+A new label or one more line of output doesn't need a blind test and five reviewers. A visible change counts as LOW when
+it only changes how something existing looks or reads, touches at most three files besides tests and docs, and touches
+no **risky path**.
+
+You decide which paths are risky, once per repo. The first time it matters, Quorum shows you a list to start from
+(sign-in, permissions, payments, prices, stored data, deployment) and saves what you approve as `risky_paths` in
+`.claude/quorum.json`. Until you approve one, no visible change counts as small.
+
+The list decides twice: on the files Quorum expects to change, and in every review round on the files that really
+changed. If a risky one turns up, the task becomes MEDIUM and gets everything a MEDIUM task gets from there on.
 
 ## Where Quorum asks you
 
