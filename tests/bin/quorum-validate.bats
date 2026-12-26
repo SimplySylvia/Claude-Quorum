@@ -706,3 +706,62 @@ ticket_rd() {
   [ "$(printf '%s\n' "$output" | grep -c 'names requirement')" -eq 0 ]
   [ "$(printf '%s\n' "$output" | grep -c 'has no step in plan.md')" -eq 19999 ]
 }
+
+# approve: what /quorum:plan and the build's start record.
+approve() {
+  "$BIN/quorum-state" set plan_approved 2026-01-02
+  "$BIN/quorum-state" set status BUILDING
+  "$BIN/quorum-state" set base_sha 0123456789abcdef0123456789abcdef01234567
+}
+swap() { sed "$2" "$1" > "$1.new"; mv "$1.new" "$1"; }
+
+@test "approved: unchanged checks pass and say since when; an older task with no copy only warns" {
+  run qv approved
+  [ "$status" -eq 0 ]; [[ "$output" == "WARN: no copy of the approved checks"* ]]
+  approve
+  run qv approved
+  [ "$status" -eq 0 ]; [ "$output" = "Checks unchanged since they were approved on 2026-01-02." ]
+}
+
+@test "approved: a changed, added or removed row or requirement is an error that names it" {
+  approve
+  swap .tasks/demo/eval.md 's/a header and 12 rows/anything/; /^| 3 /d'
+  printf '\nmore\n' >> .tasks/demo/eval.md
+  swap .tasks/demo/eval.md 's/^| 2 .*/&\
+| 2b | Fields are quoted | `true` | exit 0 |/'
+  swap .tasks/demo/rd.md 's/A name with a comma is quoted/Optional/'
+  run qv approved
+  [ "$status" -eq 1 ]
+  [ "$output" = "ERROR: rd.md requirement 2 was changed since they were approved on 2026-01-02
+ERROR: eval.md row 1 was changed since they were approved on 2026-01-02
+ERROR: eval.md row 3 was removed since they were approved on 2026-01-02
+ERROR: eval.md row 2b was added since they were approved on 2026-01-02" ]
+}
+
+@test "approved: a change the user unlocked, or one outside the requirements and rows, is a warning" {
+  approve
+  "$BIN/quorum-state" push unlocked .tasks/demo/eval.md
+  swap .tasks/demo/eval.md 's/a header and 12 rows/a header and 13 rows/'
+  swap .tasks/demo/rd.md 's/No Excel output/No Excel or PDF output/'
+  run qv approved
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"WARN: rd.md changed since they were approved on 2026-01-02, but none of its requirements did"* ]]
+  [[ "$output" == *"WARN: eval.md row 1 was changed since they were approved on 2026-01-02, and the user unlocked the file"* ]]
+}
+
+@test "approved: approving again before the build copies the new checks; once it has started, nothing does" {
+  "$BIN/quorum-state" set plan_approved 2026-01-02
+  swap .tasks/demo/eval.md 's/12 rows/13 rows/'
+  "$BIN/quorum-state" set plan_approved 2026-01-03
+  run qv approved; [ "$status" -eq 0 ]
+  "$BIN/quorum-state" set base_sha 0123456789abcdef0123456789abcdef01234567
+  swap .tasks/demo/eval.md 's/13 rows/14 rows/'
+  "$BIN/quorum-state" set plan_approved 2026-01-04
+  "$BIN/quorum-state" set base_sha 1123456789abcdef0123456789abcdef01234567
+  run qv approved; [ "$status" -eq 1 ]
+}
+
+@test "approved: with no plan, the checks are the ones the build started with" {
+  "$BIN/quorum-state" set base_sha 0123456789abcdef0123456789abcdef01234567
+  run qv approved; [ "$output" = "Checks unchanged since the build started." ]
+}

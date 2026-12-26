@@ -57,7 +57,11 @@
 #                                                    (the current-branch fallback), with nothing marked. It takes no
 #                                                    arguments, --task or --root, and needs no active task
 #
-# Setting status READY or AWAITING-HUMAN needs a proof: .tasks/<slug>/proof-final.md from the prover, run at the
+# Setting plan_approved copies rd.md and eval.md to .tasks/<slug>/approved/, and so does setting base_sha when there is
+# no copy yet. `init` deletes the copy.
+#
+# Setting status READY or AWAITING-HUMAN needs the checks to be the approved ones (`quorum-validate approved`) and
+# a proof: .tasks/<slug>/proof-final.md from the prover, run at the
 # current HEAD, with no failed check ("Result: ALL PASS" or "<n> SKIPPED"), and, when the task has an rd.md, a MET
 # verdict with evidence for each of its requirements (quorum-validate proof). `pr` is the task's pull request URL.
 # `reviewer_model`, `standard_model`, `worker_model` and `helper_model` are the models chosen for the task's agents
@@ -316,12 +320,28 @@ proof_state() { # label [tip]
     fi
   fi
   if [ -f "$ROOT/.tasks/$task/rd.md" ]; then
+    if ! unmet=$("$HERE/quorum-validate" --task "$task" approved 2>&1); then
+      PROOF_WHY="can't set $1: the task's checks aren't the ones that were approved:
+$unmet"; return 0
+    fi
     if ! unmet=$("$HERE/quorum-validate" --task "$task" proof 2>&1); then
       PROOF_WHY="can't set $1: not every requirement is met:
 $unmet"; return 0
     fi
   fi
   PROOF_RC=0
+}
+
+# save_approved: copy the spec and its checks, rd.md and eval.md, to .tasks/<slug>/approved/, for `quorum-validate
+# approved` to compare the final proof's with. Call it before the state is written, so a copy that fails leaves the
+# approval, or the build's start, unrecorded.
+save_approved() {
+  local d="$ROOT/.tasks/$task" f
+  [ -f "$d/rd.md" ] && [ -f "$d/eval.md" ] || return 0
+  mkdir -p "$d/approved" || die "can't make .tasks/$task/approved"
+  for f in rd.md eval.md; do
+    cp "$d/$f" "$d/approved/$f" || die "can't copy $f to .tasks/$task/approved/"
+  done
 }
 
 require_proof() { # status
@@ -634,6 +654,8 @@ case "$cmd" in
     [ "$status" != MERGED ] || die "a new task can't start MERGED"
     case "$status" in READY|AWAITING-HUMAN) require_proof "$status" ;; esac
     mkdir -p "$(dirname "$FILE")"
+    # A new state has approved nothing yet: a redesign's old copy goes.
+    rm -rf "$ROOT/.tasks/$task/approved"
     {
       printf -- '---\nslug: %s\nrisk: %s\nstatus: %s\nround: 0\nbase_sha: null\nround_shas: []\nstop_blocks: 0\nstop_timeouts: 0\n' "$task" "$risk" "$status"
       printf -- 'signoff: null\nplan_rounds: 0\nplan_approved: null\npending_findings: []\nblind_runs: 0\n'
@@ -675,6 +697,14 @@ EOF
     # A task already MERGED stays so: nothing is checked or rewritten.
     if [ "$key" = status ] && [ "$val" = MERGED ] && [ "$(scalar_of status)" = MERGED ]; then exit 0; fi
     validate_scalar "$key" "$val"
+    # The user approves the spec's checks with the plan. A task with no plan (the fast path) fixes them as its build
+    # starts, and so does one approved before copies were kept. Once the build has started, nothing copies them again.
+    if [ -n "$val" ] && [ "$val" != null ]; then
+      case "$key" in
+        plan_approved) [ -n "$(scalar_of base_sha)" ] || save_approved ;;
+        base_sha) [ -d "$ROOT/.tasks/$task/approved" ] || save_approved ;;
+      esac
+    fi
     parse "$FILE" > "$recs"
     awk -F '\t' -v k="$key" '!($1 == "S" && $2 == k)' "$recs" > "$recs.new"
     printf 'S\t%s\t%s\n' "$key" "$val" >> "$recs.new"

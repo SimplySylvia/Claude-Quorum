@@ -208,6 +208,22 @@ out_has() {
   [ ! -e .tasks/other/state.md ]
 }
 
+@test "READY is refused while a check differs from the approved one, until the user unlocks the file" {
+  "$BIN/quorum-state" --task demo init MEDIUM BUILDING
+  printf '## Requirements\n1. **Export.** It prints rows.\n' > .tasks/demo/rd.md
+  printf '## Task checks\n| # | Command | Passes when |\n|---|---|---|\n| 1 | `run` | 12 rows |\n' > .tasks/demo/eval.md
+  "$BIN/quorum-state" set base_sha "$(git rev-parse HEAD)"
+  proof "ALL PASS"
+  printf '\n## Requirements\n| Req | Verdict | Evidence |\n|---|---|---|\n| 1 | MET | a |\n' >> .tasks/demo/proof-final.md
+  run "$BIN/quorum-state" proof-check; [ "$status" -eq 0 ]
+  sed 's/12 rows/any rows/' .tasks/demo/approved/eval.md > .tasks/demo/eval.md
+  run "$BIN/quorum-state" set status READY
+  [ "$status" -eq 1 ]
+  out_has "the task's checks aren't the ones that were approved"; out_has "ERROR: eval.md row 1 was changed since the build started"
+  "$BIN/quorum-state" push unlocked .tasks/demo/eval.md
+  run "$BIN/quorum-state" set status READY; [ "$status" -eq 0 ]
+}
+
 @test "a proof with a failed check, no Result line, or no commit is refused" {
   "$BIN/quorum-state" --task demo init MEDIUM IN_REVIEW
   proof "1 FAIL"
