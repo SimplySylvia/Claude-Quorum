@@ -134,6 +134,8 @@ aw() {
   run bash_cmd "cat > .tasks/demo/eval.md <<'MD'";                  [ "$status" -eq 2 ]
   run edit .tasks/demo/plan.md;               [ "$status" -eq 0 ]
   run edit .tasks/demo/review/round-1/logic.md Write; [ "$status" -eq 0 ]
+  run edit .tasks/demo/approved/eval.md Write;                      [ "$status" -eq 2 ]
+  run bash_cmd "cp .tasks/demo/eval.md .tasks/demo/approved/eval.md"; [ "$status" -eq 2 ]
   run edit .tasks/other/eval.md;              [ "$status" -eq 0 ]
   "$BIN/quorum-state" --task demo push unlocked .tasks/demo/eval.md
   run edit .tasks/demo/eval.md;               [ "$status" -eq 0 ]

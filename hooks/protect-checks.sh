@@ -12,7 +12,8 @@
 #     learned, enforced instead of remembered.
 #
 # Protected: the task's own spec and checks (.tasks/<slug>/rd.md and eval.md, which the prover holds it to) once its
-# build has started (base_sha is set; a fast-path task is BUILDING while it still writes them),
+# build has started (base_sha is set; a fast-path task is BUILDING while it still writes them), the copies of both kept
+# at approval (.tasks/<slug>/approved/),
 # verify-completion.sh, .claude/settings*.json and quorum.json, CI configs (.github/workflows/,
 # .gitlab-ci.yml, .circleci/, .buildkite/), commit hooks (.husky/, .pre-commit-config.yaml, lefthook.yml), and the
 # usual test, lint, type-check, and format configs at any depth (tsconfig*.json, eslint, prettier, biome, jest,
@@ -153,8 +154,8 @@ status=$TASK_STATUS
 case "$status" in BUILDING|IN_REVIEW) ;; *) exit 0 ;; esac
 CODE=$TASK_CODE; [ -n "$CODE" ] || exit 0
 
-SPEC=""
-[ -z "$TASK_BASE_SHA" ] || SPEC=".tasks/$task/rd.md .tasks/$task/eval.md"
+SPEC=".tasks/$task/approved/*"
+[ -z "$TASK_BASE_SHA" ] || SPEC="$SPEC .tasks/$task/rd.md .tasks/$task/eval.md"
 # The protected globs, glob_match, and protected_extras (the one reader of the protected_paths extras) are in
 # libexec/protected-globs.sh, which bin/quorum-simplify reads too. A file that can't be read is a failure to tell, so
 # the hook exits 0, as its header says.
