@@ -177,6 +177,9 @@
 
 ## Known limits
 
+- **Deny rules catch accidents, not intent.** The rules `/quorum:init-pipeline` offers match a command as Claude
+  usually writes it. `git push --force` is stopped; `git -C ../shop push --force`, `git push origin +main` and the same
+  command inside a script are not. Protect the branch on GitHub too.
 - **Claude Code asks before writing `.claude/hooks/`**, so `init-pipeline` brings one approval prompt.
 - **The check, map, and secret guards read commands; they don't sandbox them.** They catch the plain forms
   (`cat .env`, `sed -i` on a config, `--no-verify`). They miss a script written to hide what it does, and a test

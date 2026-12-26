@@ -1,0 +1,216 @@
+#!/usr/bin/env bash
+# The optional parts of a repo's setup, which /quorum:init-pipeline offers: a CI workflow, a saved way to run the
+# app, and deny rules for commands that can't be undone. Prints them; never writes a file.
+#
+#   quorum-setup status              what the repo has, as JSON (below)
+#   quorum-setup ci [--setup CMD]    a GitHub Actions workflow that runs .claude/hooks/verify-completion.sh, after CMD
+#   quorum-setup deny                .claude/settings.json with the deny rules added, everything else kept
+#   quorum-setup deny --list         the rules alone, one per line
+#
+# status prints:
+#   { "ci":   { "state": "ready" | "other" | "missing", "github": true, "files": [".github/workflows/ci.yml"] },
+#     "run":  { "state": "ready" | "missing", "files": [".claude/skills/run-shop/SKILL.md"] },
+#     "deny": { "state": "ready" | "partial" | "missing" | "unreadable", "missing": ["Bash(git clean -f *)"] } }
+# ci is "ready" when a workflow names verify-completion.sh, and "other" when the repo has CI that doesn't. github says
+# whether a remote is on GitHub.
+#
+# ci picks each language's version from the repo's own version file. Where there is none it uses a default and says so
+# on stderr. A tool that is neither the language's nor installed by CMD (golangci-lint, say) isn't in the workflow.
+#
+# Exit 2 on a usage error, 1 when it can't answer. Bash 3.2 compatible; needs jq.
+set -euo pipefail
+
+case $0 in */*) HERE=$(cd "${0%/*}" && pwd) ;; *) HERE=$(pwd) ;; esac
+usage() { echo "quorum-setup: $*; usage: quorum-setup status | ci [--setup CMD] | deny [--list]" >&2; exit 2; }
+die() { echo "quorum-setup: $*" >&2; exit 1; }
+
+[ $# -ge 1 ] || usage "no command"
+cmd=$1; shift
+ROOT=$("$HERE/quorum-active-task" --root)
+cd "$ROOT"
+SETTINGS=.claude/settings.json
+
+# ---------------------------------------------------------------- Deny rules
+# Only commands that lose work for good. `rm` isn't here: Quorum's own agents remove the scratch folders they make.
+# `--force-with-lease` isn't either: it refuses to overwrite commits you haven't seen.
+deny_rules() {
+  cat <<'RULES'
+Bash(git push --force *)
+Bash(git push -f *)
+Bash(git push * --force)
+Bash(git push * --force *)
+Bash(git push * -f)
+Bash(git push * -f *)
+Bash(git push --mirror *)
+Bash(git push --delete *)
+Bash(git push * --delete *)
+Bash(git reset --hard *)
+Bash(git clean -f *)
+Bash(git clean -fd *)
+Bash(git clean -df *)
+Bash(git clean -fdx *)
+Bash(git clean -xdf *)
+Bash(git stash clear)
+Bash(gh repo delete *)
+RULES
+  local f
+  for f in *.tf infra/*.tf terraform/*.tf; do
+    [ -e "$f" ] || continue
+    echo 'Bash(terraform destroy *)'; break
+  done
+  if [ -d prisma ]; then
+    echo 'Bash(prisma migrate reset *)'
+    echo 'Bash(npx prisma migrate reset *)'
+    echo 'Bash(pnpm prisma migrate reset *)'
+    echo 'Bash(pnpm exec prisma migrate reset *)'
+    echo 'Bash(yarn prisma migrate reset *)'
+  fi
+}
+rules_json() { deny_rules | jq -R . | jq -s .; }
+nocr() { tr -d '\r'; }  # jq on Windows ends its lines with CR LF
+
+# settings: the current settings as JSON, {} when there is no file. Fails when it isn't a JSON object, or when
+# permissions.deny is there but isn't a list.
+settings() {
+  [ -e "$SETTINGS" ] || { echo '{}'; return 0; }
+  jq -e 'if type == "object" and ((.permissions // {}) | type == "object") and ((.permissions.deny // []) | type == "array")
+         then . else error("not settings") end' "$SETTINGS" 2>/dev/null
+}
+
+# ---------------------------------------------------------------- What's there
+list() { if [ $# -eq 0 ]; then echo '[]'; else printf '%s\n' "$@" | jq -R . | jq -s .; fi; }
+
+status() {
+  local f ci=missing github=false run=missing deny=missing gone='[]' current
+  local cifiles runfiles
+  cifiles=(); runfiles=()
+  for f in .github/workflows/*.yml .github/workflows/*.yaml .gitlab-ci.yml .circleci/config.yml azure-pipelines.yml Jenkinsfile; do
+    [ -f "$f" ] || continue
+    cifiles+=("$f")
+    if grep -Fq verify-completion.sh "$f"; then ci=ready; elif [ "$ci" = missing ]; then ci=other; fi
+  done
+  if git remote -v 2>/dev/null | grep -F github.com >/dev/null; then github=true; fi
+  for f in .claude/skills/run-*/SKILL.md; do
+    [ -f "$f" ] || continue
+    runfiles+=("$f"); run=ready
+  done
+  if current=$(settings); then
+    gone=$(printf '%s' "$current" | jq --argjson want "$(rules_json)" '$want - (.permissions.deny // [])' | nocr)
+    if [ "$gone" = '[]' ]; then deny=ready
+    elif [ "$(printf '%s' "$gone" | jq length | nocr)" -lt "$(rules_json | jq length | nocr)" ]; then deny=partial; fi
+  else
+    deny=unreadable
+  fi
+  jq -n --arg ci "$ci" --argjson github "$github" --arg run "$run" --arg deny "$deny" --argjson gone "$gone" \
+    --argjson cifiles "$(list ${cifiles[@]+"${cifiles[@]}"})" --argjson runfiles "$(list ${runfiles[@]+"${runfiles[@]}"})" \
+    '{ci: {state: $ci, github: $github, files: $cifiles}, run: {state: $run, files: $runfiles},
+      deny: {state: $deny, missing: $gone}}'
+}
+
+# ---------------------------------------------------------------- CI
+# first FILE...: the first that exists, or nothing.
+first() { local f; for f in "$@"; do if [ -f "$f" ]; then printf '%s' "$f"; return 0; fi; done; }
+guess() { echo "quorum-setup: no version file for $1, so the workflow uses $2" >&2; }
+
+# step ACTION [KEY VALUE]...
+step() {
+  echo "      - uses: $1"; shift
+  [ $# -eq 0 ] || echo "        with:"
+  while [ $# -ge 2 ]; do echo "          $1: $2"; shift 2; done
+}
+
+node_steps() {
+  local pm=$1 v
+  [ "$pm" != bun ] || { step oven-sh/setup-bun@v2; return 0; }
+  # pnpm goes first: its action reads the version from package.json, and needs one given when that has none.
+  if [ "$pm" = pnpm ]; then
+    if jq -e '(.packageManager // .devEngines.packageManager) != null' package.json >/dev/null 2>&1; then step pnpm/action-setup@v6
+    else guess pnpm "the latest"; step pnpm/action-setup@v6 version latest; fi
+  fi
+  v=$(first .nvmrc .node-version)
+  if [ -z "$v" ] && jq -e '(.volta.node // .engines.node) != null' package.json >/dev/null 2>&1; then v=package.json; fi
+  if [ -n "$v" ]; then step actions/setup-node@v7 node-version-file "$v"
+  else guess Node "the current LTS"; step actions/setup-node@v7 node-version "'lts/*'"; fi
+  # Node no longer ships corepack, and a repo that pins its yarn needs it.
+  if [ "$pm" = yarn ] && { [ -f .yarnrc.yml ] || jq -e '.packageManager != null' package.json >/dev/null 2>&1; }; then
+    echo "      - run: npm install -g corepack && corepack enable"
+  fi
+}
+
+python_steps() {
+  local v
+  # setup-uv publishes no moving major tag, so it's pinned the way its README pins it. uv installs Python itself.
+  [ ! -f uv.lock ] || { step 'astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2'; return 0; }
+  v=$(first .python-version)
+  if [ -z "$v" ] && grep -Eq '^requires-python' pyproject.toml 2>/dev/null; then v=pyproject.toml; fi
+  if [ -n "$v" ]; then step actions/setup-python@v7 python-version-file "$v"
+  else guess Python "the latest 3.x"; step actions/setup-python@v7 python-version "'3.x'"; fi
+  [ ! -f poetry.lock ] || echo "      - run: pipx install poetry"
+}
+
+jvm_steps() {
+  local v; v=$(first .java-version .sdkmanrc)
+  if [ -n "$v" ]; then step actions/setup-java@v6 distribution temurin java-version-file "$v"
+  else guess Java 25; step actions/setup-java@v6 distribution temurin java-version "'25'"; fi
+}
+
+ci() {
+  local setup="" detect base s
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --setup) [ $# -ge 2 ] || usage "--setup needs a command"; setup=$2; shift 2 ;;
+      *) usage "unknown argument: $1" ;;
+    esac
+  done
+  # GitHub fills in ${{ }} before the shell sees it.
+  # shellcheck disable=SC2016
+  case "$setup" in *$'\n'*|*'${{'*) die 'the setup command has a newline or ${{' ;; esac
+  detect=$("$HERE/quorum-detect-stack" .)
+  base=$("$HERE/quorum-branch" default 2>/dev/null) || base=main
+  cat <<YAML
+# Runs this repo's checks on every pull request, and on the default branch. Generated by /quorum:init-pipeline.
+# The checks are the ones Quorum runs while it works, always in full here.
+name: Checks
+
+on:
+  pull_request:
+  push:
+    branches: ['$base']
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+YAML
+  while IFS= read -r s; do
+    case "$s" in
+      node) node_steps "$(printf '%s' "$detect" | jq -r '.package_manager // "npm"' | nocr)" ;;
+      python) python_steps ;;
+      go) step actions/setup-go@v7 go-version-file go.mod ;;
+      jvm) jvm_steps ;;
+      *) ;; # Rust is on GitHub's runners already
+    esac
+  done < <(printf '%s' "$detect" | jq -r '.stacks[]' | nocr)
+  [ -z "$setup" ] || printf '      - name: Set up\n        run: |\n          %s\n' "$setup"
+  printf '      - name: Checks\n        run: bash .claude/hooks/verify-completion.sh\n'
+}
+
+case "$cmd" in
+  status) [ $# -eq 0 ] || usage "unknown argument: $1"; status ;;
+  ci) ci "$@" ;;
+  deny)
+    case "$#:${1:-}" in
+      0:) ;;
+      1:--list) deny_rules; exit 0 ;;
+      *) usage "unknown argument: $1" ;;
+    esac
+    current=$(settings) || die "$SETTINGS isn't settings I can read, so I can't add to it"
+    printf '%s' "$current" | jq --argjson want "$(rules_json)" \
+      '.permissions = ((.permissions // {}) | .deny = ((.deny // []) as $have | $have + ($want - $have)))' | nocr ;;
+  *) usage "unknown command: $cmd" ;;
+esac
