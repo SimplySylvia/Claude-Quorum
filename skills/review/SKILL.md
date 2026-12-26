@@ -45,7 +45,8 @@ reply there with an empty `<path>.from-reply` beside it. When the agent has hand
 and not empty: check `test -s <path>` about once a second, for up to 10 seconds. Then run `quorum-report-check <kind>
 <path>` with the kind the step names; a file still missing fails it. On a failure, try once more: `rm -f <path>
 <path>.from-reply` and start the agent anew with the same prompt (a step that starts the builder or the planner says
-how it asks again instead), then wait and check again. A second failure stops the step: say which report failed and
+how it asks again instead), say one line, `↻ **The <agent, in plain words> didn't finish** · started again, try 2 of 2`
+(such as `The tests reviewer`), then wait and check again. A second failure stops the step: say which report failed and
 show the line the helper printed, unless the step says how it goes on. To ask an agent again without starting it anew,
 do it the same way: remove both files first, then wait. Outside a user gate, show the hand-back (the status line and
 the path), not the file, and take what the step decides on from the file with helpers and greps. If a reply is not one
@@ -178,6 +179,8 @@ placeholders for `/quorum:init-pipeline` to fill in). Call this `<RULES>` below.
 - Where the files are (`.tasks/<id>/run-<N>/`), and the next steps that apply: `--comment` for a PR, `--fix` when
   `[IMPORTANT]` findings survive, and `/quorum:init-pipeline` when the repo has no `REVIEW.md` (the review used
   the generic rules).
+- Without `--comment` or `--fix`, last: what `quorum-say reviewed <id> <N>` prints, as it is. It names each problem and
+  the next step, so nothing comes after it.
 
 ## 8. `--comment`: post on the PR
 

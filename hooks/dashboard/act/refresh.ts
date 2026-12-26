@@ -1,26 +1,34 @@
 // The refresh: read .tasks/ again, write what changed to the atoms, and announce what is worth interrupting for.
 
 import type { EngineInterface } from 'claude-code'
-import type { PlanNote, PlanView, RunMarker, Snapshot } from '../../../types'
+import type { RunMarker, Snapshot } from '../../../types'
 import { isSessionId } from '../model/map'
-import { endedText, runToast, statusToast, stoppedText, withSlug } from '../model/notices'
+import { endedText, failingToast, runToast, statusToast, stoppedText, withSlug } from '../model/notices'
 import { currentStage, isStuck, parseFrontmatter, scalar } from '../model/task'
+import { isReviewShown } from '../model/tabs'
 import { prOf, railFor } from '../model/words'
 import { gitPaths, readOr } from '../read/files'
 import { mapToShow } from '../read/map'
+import { readReviewFacts } from '../read/review-page'
 import { reviewsSnapshot } from '../read/reviews'
 import { otherSessionSlugs, othersSnapshot, readRun } from '../read/sessions'
 import { snapshot } from '../read/snapshot'
+import type { SnapshotExtras } from '../read/snapshot'
+import { readTaskPage } from '../read/task-page'
 import {
-  getPr, getTask, updateFilesShow, updateMap, updateOtherTasks, updatePlanTab, updateReviews, updateRun,
-  updateSessionTasks, updateTask,
+  getPanelPage, getPr, getTask, updateFilesShow, updateMap, updateOtherTasks, updatePlanTab, updateReviewFacts, updateReviews, updateRun,
+  updateSessionTasks, updateTask, updateTaskPage,
 } from '../state/atoms'
 import { memory } from '../state/memory'
 import { readOutcomes } from './agents'
 import { announce } from './announce'
+import { loadComments } from './comments'
+import { showSilentStop } from './clear-offer'
 import { checkCleared } from './divider'
 import { clearEdit, EDIT_STATUSES } from './edits'
 import { lookupMapStates, lookupPr } from './lookups'
+import { loadHome, loadReading } from './pages'
+import { checkRead } from './read-marks'
 import { inOrder, runTaskOf, shownAs } from './run-task'
 import { syncPlanPane } from './tabs'
 
@@ -31,7 +39,7 @@ import { syncPlanPane } from './tabs'
 // `o.died`: the read after a main-session turn that ended on an API error or a refusal, announced here in a run.
 export async function refresh($: EngineInterface, maxRounds: number, forcePr = false, o: { isStart?: true; isEnter?: true; died?: 'error' | 'refusal' } = {}): Promise<Snapshot | null> {
   const before = await getTask($)
-  const planned: { view: PlanView | null; notes: PlanNote[] } = { view: null, notes: [] }
+  const planned: SnapshotExtras = { view: null, notes: [], texts: { state: '', rd: '', plan: '' } }
   const session = await $.session.id().catch(() => '')
   const savesAt = memory.noteSaves
   const after = await snapshot($, maxRounds, before, session, planned)
@@ -78,17 +86,26 @@ export async function refresh($: EngineInterface, maxRounds: number, forcePr = f
       if (after.status === 'HALTED' || after.status === 'ESCALATED') {
         const text = stoppedText(after.slug, { reason: after.status, cause: after.escalatedCause, blocks: after.stopBlocks, timeouts: after.stopTimeouts })
         // In a run at this read or the one before: announced, with no status toast.
-        if (marker || wasInRun) announce($, text)
-        else $.ui.toast(text)
+        if (marker || wasInRun) {
+          announce($, text)
+          if (after.status === 'ESCALATED') showSilentStop($, after, 'escalated')
+        } else $.ui.toast(text)
       } else {
         // Claude Code draws toasts under the plugin's name ("quorum"), so the text doesn't repeat it.
         const words = marker ? runToast(after.status, after.risk, marker.until) : statusToast(after.status)
         if (words !== null) $.ui.toast(withSlug(after.slug, words))
       }
     }
+    if (after && was && was.slug === after.slug && !isStatusChange && !isStuck(after.status)) {
+      const words = failingToast(was.stopBlocks, after.stopBlocks)
+      if (words !== null) $.ui.toast(withSlug(after.slug, words))
+    }
     // A turn that died in a run, the quiet start included. A marker found gone at this read gives the run's end
     // alone, and a halt or an escalation its own message alone.
-    if (o.died && marker && !(mine && isStuck(mine.status))) announce($, stoppedText(mine?.slug ?? '', { reason: o.died }))
+    if (o.died && marker && !(mine && isStuck(mine.status))) {
+      announce($, stoppedText(mine?.slug ?? '', { reason: o.died }))
+      showSilentStop($, after, o.died)
+    }
     // The run's end, with where it stopped. A halt or an escalation was announced already: the status says so, and
     // nothing is remembered.
     if (ran && !marker) {
@@ -104,8 +121,15 @@ export async function refresh($: EngineInterface, maxRounds: number, forcePr = f
     const stage = currentStage(railFor(after, prOf(after, await getPr($)), false).stages)?.name ?? ''
     await updateFilesShow($, s => (s && s.slug === after.slug && s.stage !== stage ? null : s))
   }
+  // The Quorum panel's own pages: the task's, and the home page while it can show.
+  const page = after ? await readTaskPage($, tasksRoot, after, planned.texts) : null
+  await updateTaskPage($, () => page)
+  const facts = after && isReviewShown(after.status, after.round) ? await readReviewFacts($, tasksRoot, after) : null
+  await updateReviewFacts($, () => facts)
+  if (!after || (await getPanelPage($)) !== 'task') await loadHome($)
   const found = await reviewsSnapshot($, tasksRoot, session, sessionRoot)
   await updateReviews($, () => found)
+  await loadReading($)
   const shown = await mapToShow($, tasksRoot, session, sessionRoot, after)
   await updateMap($, () => shown)
   // While a map session takes the pane, the task on show is listed first under Other tasks.
@@ -120,6 +144,8 @@ export async function refresh($: EngineInterface, maxRounds: number, forcePr = f
   if (after) void lookupPr($, after, forcePr).catch(() => undefined)
   // The same for quorum-map, run again at once when the task on show changes status.
   if (shown) void lookupMapStates($, shown.slug, tasksRoot, shown.tasks ?? [], isStatusChange).catch(() => undefined)
+  await checkRead($)
+  await loadComments($, after?.slug ?? '')
   // An ended agent's report, saved after its end, shows from this read on.
   await readOutcomes($)
   void checkCleared($)

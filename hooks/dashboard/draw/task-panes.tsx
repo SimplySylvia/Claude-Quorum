@@ -6,11 +6,16 @@ import type {
 } from '../../../types'
 import { agentCounts, agentState, whereOf } from '../model/agents'
 import { nextOf } from '../model/badge'
-import { ALL_LINES, cutDiff, FIRST_LINES } from '../model/diff'
+import { answersOf } from '../model/comments'
+import { drawsDiffs } from '../model/diff'
 import {
   isClosed, isFrontier, isHandoffOf, mapPhase, mapStepper, mapWaits, mergedCount, nowTicket, readyTasks, statesOf,
   taskDots, taskRow, taskState, ticketOrder, ticketRow, ticketSummary, wrapWhole,
 } from '../model/map'
+import { folderBlocks, homeBlocks, homeTitle } from '../model/home'
+import type { Settings } from '../model/home'
+import { MARK, markOf } from '../model/marks'
+import { stageWord } from '../model/rail'
 import { BUTTON_FRAME, runCardRows, runView } from '../model/run'
 import { AGENTS_PANE, FILES_PANE, PLAN_PANE, QUORUM_PANE as PANE, TAB_TITLE, tabKeysHint } from '../model/tabs'
 import {
@@ -19,26 +24,32 @@ import {
   plural, requirementState, ROLE_LABEL, sessionsNote, spendOf, splitTicket, STAGES, stepProgress, stopHookNote,
   tokenCount, unmetNote, unmetNow, unmetWords, voterNext, whoseMove, withRunning,
 } from '../model/task'
+import { nextNeed, riskWord, stageBar, stageBlocks } from '../model/task-page'
 import {
   awaitingOf, cellWidth, changeHeader, confidenceRow, cutEnd, footprint, glue, iconsOn, isBigTree, isEditShown,
   markWords, QUIET, SHOW_EMPTY, SHOW_FILTERS, showDefault, showLines, showOf, stepFindings, stepRows, treeHeader,
   treeRows, wrap,
 } from '../model/tree'
 import type { StepLine, TreeChange, TreeEdit, TreePart, TreeRow } from '../model/tree'
-import { canDiff, closeDiff, diffStatus, diffView, pressDiff } from '../act/diffs'
+import { canDiff, closeDiff, diffStatus, pressDiff } from '../act/diffs'
 import { EDIT_STATUSES, FLASH_MS } from '../act/edits'
 import { fillPrompt } from '../act/prompt'
 import { redraw } from '../act/redraw'
+import { showPage } from '../act/pages'
 import { badgeNow } from '../act/skill-record'
 import { forgetClosed, openTabs, upOf } from '../act/tabs'
 import {
-  getAgents, getClock, getDiffOpen, getFilesShow, getMap, getMapStates, getOtherTasks, getPlanTab, getPr, getReviews,
-  getRun, getSections, getSessionTasks, getTask, updateFilesShow, updateSections,
+  getAgents, getClock, getComments, getDiffOpen, getFilesRead, getFilesShow, getFilesView, getHome, getLastPrompt, getMap,
+  getMapStates, getOtherTasks, getPanelPage, getPlanTab, getPr, getReadingPage, getReviews, getRun, getSections, getSessionTasks,
+  getTask, getTaskPage, updateFilesShow, updateSections,
 } from '../state/atoms'
 import type { On } from '../state/constants'
+import { drawBlocks } from './blocks'
+import { drawDiff } from './diff'
+import { drawFilesPages } from './files-pages'
 import { memory } from '../state/memory'
 import {
-  agentHeads, findingsText, nextFor, nowTitle, nowWith, prOf, prState, railFor, reviewerProgress, reviewWith,
+  agentHeads, findingsText, nextFor, nowTitle, nowWith, prOf, prState, railFor, reviewerProgress, reviewWith, stageLabel,
   roundText, roundWords, runningRoles, seconds, stageDetails,
 } from '../model/words'
 
@@ -55,12 +66,12 @@ const FOLDED_STEPS = [
   'IN_REVIEW', 'CONVERGED', 'BLIND-TEST', 'READY', 'AWAITING-HUMAN', 'MERGED', 'HALTED', 'ESCALATED',
 ]
 
-export function registerTaskPanes(on: On, maxRounds: number, fileIcons: unknown) {
+export function registerTaskPanes(on: On, maxRounds: number, fileIcons: unknown, settings: Settings) {
   // The Quorum pane and the Files pane share one render, so the Files tab draws the task's tree exactly as the Quorum
   // tab drew it. `pane` 'files' draws only the task on show's tree (stageTree), never a map session's cards; the
   // 'quorum' pane draws the cards, with a line naming the Agents and Files tabs under the Now card.
   for (const [requestId, pane] of [[PANE, 'quorum'], [FILES_PANE, 'files']] as const) on('ui.render', { component: 'Pane', requestId }, async ($, e) => {
-    const { Box, Button, Code, Link, Text } = $.ui.resolve(e)
+    const { Box, Button, Link, Text } = $.ui.resolve(e)
     const t = await getTask($)
     const all = await getReviews($)
     const rv = liveReview(all)
@@ -102,7 +113,7 @@ export function registerTaskPanes(on: On, maxRounds: number, fileIcons: unknown)
     // `selected`: the plan step whose files are highlighted, their folders held open. `edit`: the file being edited.
     // `show` (the Files pane only): the filter in force, what a filter Button's press does, and the list's base ('' for
     // none). With it, a filter line follows the key, the rows are the filter's, and a filter that keeps no row says so
-    // in their place; and in the terminal a press on a changed file opens its diff under its findings (diffBlock).
+    // in their place; and where diffs draw a press on a changed file opens its diff under its findings (diffBlock).
     const findingsTree = (id: string, view: FindingsView | null, isHigh: boolean, width: number, change: TreeChange | null = null, header?: string, selected: number | null = null, edit: TreeEdit | null = null, show: { filter: ShowFilter; onShow: (f: ShowFilter) => void; base: string } | null = null) => {
       const head = treeHeader(view, width, change, edit)
       if (!head) return null
@@ -111,8 +122,8 @@ export function registerTaskPanes(on: On, maxRounds: number, fileIcons: unknown)
       const opts = { scope: id, width, icons: iconsOn(fileIcons, e.surface), isHigh, folds, change, selected, edit }
       const rows = treeRows(view, { ...opts, show: filter })
       const isEmpty = filter !== 'all' && rows.length === 0
-      // A file's diff: in the Files pane on the terminal only. Elsewhere a file press folds or opens it, as any row's.
-      const isDiffs = show !== null && e.surface === 'terminal'
+      // A file's diff: in the Files pane, where it can be drawn. Elsewhere a file press folds or opens it, as any row's.
+      const isDiffs = show !== null && drawsDiffs(e.surface)
       const base = show?.base ?? ''
       // A diff's key: the task and the list row's own path, which runJob finds the row by.
       const keyOf = (row: TreeRow & { file: ChangedFile }) => `${id}\t${row.file.path}`
@@ -138,51 +149,13 @@ export function registerTaskPanes(on: On, maxRounds: number, fileIcons: unknown)
         while (j > 0 && rows[j]!.kind === 'finding') j--
         return rows[j]?.kind === 'file' ? rows[j]! : null
       }
-      // Under a file's findings: `no diff yet` for an unfolded file that can't show a diff; for an open diff, its status
-      // line, then its `Code` cut at hunk edges, with `Show all` or the too-long note. Each line is indented to the
-      // findings' column and cut to the tree's width. Drawing a cached diff marks it the most recently shown.
+      // Under a file's findings: `no diff yet` for an unfolded file that can't show a diff, or its open diff (drawDiff),
+      // indented to the findings' column and cut to the tree's width.
       const diffBlock = (row: TreeRow) => {
         const pad = ' '.repeat(Math.min(row.indent, width))
-        const line = (key: string, text: string, isDim: boolean) => (
-          <Box key={key}><Text {...(isDim ? QUIET : {})}>{pad}{cutEnd(text, width - pad.length)}</Text></Box>
-        )
-        if (!isDiffRow(row)) return row.isOpen ? [line(`${row.key}:no-diff`, 'no diff yet', true)] : []
+        if (!isDiffRow(row)) return row.isOpen ? [<Box key={`${row.key}:no-diff`}><Text {...QUIET}>{pad}{cutEnd('no diff yet', width - pad.length)}</Text></Box>] : []
         const k = keyOf(row)
-        if (opened !== k) return []
-        const view = diffView(k, row.file)
-        const status = diffStatus(k, row.file)
-        const run = memory.diffRun
-        const out = status ? [line(`${row.key}:diff-status`, status, view === 'press' || (view === 'code' && run.stale.has(k)))] : []
-        const outcome = run.outcomes.get(k)
-        const entry = view === 'code' && outcome?.kind === 'diff' ? run.cache.get(outcome.cacheKey) : undefined
-        if (!entry || outcome?.kind !== 'diff') return out
-        run.cache.delete(outcome.cacheKey)
-        run.cache.set(outcome.cacheKey, entry)
-        if (entry.diff.hunks.length === 0) return out
-        const isFull = run.full.has(k)
-        const cut = cutDiff(entry.diff.hunks, isFull ? ALL_LINES : FIRST_LINES)
-        // Lines are the only cut: Show all follows any cut of the first view, and the 400-line view, when it still
-        // cuts, gets the too-long note. Each line is already cut at LINE_MAX characters (cleanDiff).
-        const all = isFull ? cut : cutDiff(entry.diff.hunks, ALL_LINES)
-        const long = isFull && cut.isCut ? `diff too long: ${cut.shown} of ${cut.total} lines shown` : ''
-        const showAll = () => {
-          memory.diffRun.full.add(k)
-          redraw($)
-          void $.ui.focus({ requestId: FILES_PANE, key: row.key }).catch(() => undefined)
-        }
-        return [
-          ...out,
-          <Box key={`${row.key}:diff`} width={width}><Code source={cut.lines.join('\n')} format="diff" path={row.file.path} wrap="truncate-end" /></Box>,
-          ...(!isFull && cut.isCut ? [
-            <Box key={`${row.key}:show-all-line`} flexDirection="row">
-              <Text>{' '.repeat(Math.min(row.indent, Math.max(0, width - 8)))}</Text>
-              <Button key={`${row.key}:show-all`} plain hover={{ color: 'claude' }} label={`Show all, ${all.shown} lines of the diff`} onPress={showAll}>
-                <Text>Show all</Text>
-              </Button>
-            </Box>,
-          ] : []),
-          ...(long ? [line(`${row.key}:diff-long`, long, true)] : []),
-        ]
+        return opened === k ? drawDiff($, $.ui.resolve(e), { k, rowKey: row.key, file: row.file, indent: row.indent, width }) : []
       }
       // Before filter `f` is set: the open diff of this tree closes, its row keeping its fold, when `f` hides its file.
       // The open diff is read at the press, not at the draw.
@@ -432,6 +405,9 @@ export function registerTaskPanes(on: On, maxRounds: number, fileIcons: unknown)
               {r.range ? <Text dimColor wrap="truncate-end">{r.range}</Text> : null}
               {r.status === 'INTERRUPTED' ? <Text color="warning" wrap="truncate-end">Run {r.run} never finished; /quorum:review on the same target starts a new run</Text> : null}
               {isElsewhere(r) ? <Text color="warning" wrap="truncate-end">Another session runs it, or stopped mid-run; its next Quorum command marks it interrupted</Text> : null}
+              <Box key={`past-read-${r.id}:row`}>
+                <Button key={`past-read-${r.id}`} plain hover={{ color: 'claude' }} label={`Read ${r.id}`} onPress={() => void showPage($, `review:${r.id}`)}><Text color="claude">Read it ›</Text></Button>
+              </Box>
               {findingsTree(r.id, r.tree, r.risk === 'HIGH', treeWidth)}
             </Box>
           ) : null}
@@ -647,7 +623,7 @@ export function registerTaskPanes(on: On, maxRounds: number, fileIcons: unknown)
         <Box flexDirection="column" gap={1}>
           {keysLine}
           <Box flexDirection="column">
-            {wrapWhole('No active Quorum task', treeWidth, treeWidth).map((l, i) => <Text key={`files-empty-${i}`}>{l}</Text>)}
+            {wrapWhole('No task is open, so there are no files to show.', treeWidth, treeWidth).map((l, i) => <Text key={`files-empty-${i}`}>{l}</Text>)}
           </Box>
         </Box>
       )
@@ -794,24 +770,69 @@ export function registerTaskPanes(on: On, maxRounds: number, fileIcons: unknown)
       )
     }
 
+    // The panel's other pages: what needs the person across the repo, and how the folder is set up. The home page is also
+    // what shows with no task open.
+    const page = await getPanelPage($)
+    const home = await getHome($)
+    const pageAt = { slug: t?.slug ?? '', listed }
+    const link = (key: string, text: string, to: 'task' | 'home' | 'folder') => (
+      <Box key={`${key}:row`}>
+        <Button key={key} plain hover={{ color: 'claude' }} label={text.replace(/^‹ /, 'Back to ')} onPress={() => void showPage($, to)}><Text dimColor>{text}</Text></Button>
+      </Box>
+    )
+    const reading = page.includes(':') ? await getReadingPage($) : null
+    if (reading && reading.page === page) {
+      return (
+        <Box flexDirection="column" gap={1}>
+          {link('page-home', '‹ All tasks', 'home')}
+          <Box key="reading:head" flexDirection="column">
+            {wrapWhole(reading.title, treeWidth, treeWidth).map((l, i) => <Text key={`reading:title-${i}`} bold>{l}</Text>)}
+            <Text dimColor>{reading.sub}</Text>
+          </Box>
+          {drawBlocks($, $.ui.resolve(e), 'reading', reading.blocks, treeWidth, pageAt)}
+        </Box>
+      )
+    }
+    if (home && page === 'folder') {
+      return (
+        <Box flexDirection="column" gap={1}>
+          {link('page-home', '‹ All tasks', 'home')}
+          <Text bold>This folder</Text>
+          {drawBlocks($, $.ui.resolve(e), 'folder', folderBlocks(home, settings), treeWidth, pageAt)}
+        </Box>
+      )
+    }
+    if (home && t && page === 'home') {
+      return (
+        <Box flexDirection="column" gap={1}>
+          {link('page-task', `‹ ${cutEnd(t.spec?.title || t.slug, treeWidth - 2)}`, 'task')}
+          <Text bold>{homeTitle(home)}</Text>
+          {drawBlocks($, $.ui.resolve(e), 'home', homeBlocks(home, clockNow, all), treeWidth, pageAt)}
+          {link('page-folder', 'This folder ›', 'folder')}
+        </Box>
+      )
+    }
+
     if (!t) {
       // With no task of its own, the tasks other sessions are working on.
       const note = sessionsNote(await getSessionTasks($))
       const noteRows = note ? wrapWhole(note, treeWidth, treeWidth) : []
       return (
         <Box flexDirection="column" gap={1}>
-          {reviewCard || (
-            <Box key="empty" borderStyle="round" borderColor="subtle" flexDirection="column" paddingX={1}>
-              <Text bold>No active Quorum task</Text>
+          {reviewCard}
+          {/* With this session's review on top, the review is what it is doing, so nothing says it does nothing. */}
+          {reviewCard ? null : (
+            <Box key="empty" flexDirection="column">
+              <Text bold>{home ? homeTitle(home) : 'No task open'}</Text>
               {noteRows.map((l, i) => (
                 <Box key={`empty:sessions-${i}`}><Text>{l}</Text></Box>
               ))}
-              <Text dimColor>/quorum:spec-and-eval or /quorum:run starts one; /quorum:review reviews any diff.</Text>
             </Box>
           )}
-          {keysLine}
+          {home ? drawBlocks($, $.ui.resolve(e), 'home', homeBlocks(home, clockNow, all), treeWidth, pageAt) : null}
           {reviewsFold}
-          {tasksFold}
+          {home ? link('page-folder', 'This folder ›', 'folder') : null}
+          {keysLine}
         </Box>
       )
     }
@@ -1017,9 +1038,14 @@ export function registerTaskPanes(on: On, maxRounds: number, fileIcons: unknown)
       const tree = stageTree()
       // The tree scrolls under the keys line: an open diff can push rows past the pane, and the engine's scrolling
       // Box counts the rows below what shows.
+      // Once the task has a list of files, the pages: the tree is the one that lists them by folder.
+      const [said, facts] = [await getComments($), await getTaskPage($)]
+      const pages = tree && t.files && t.files.files.length > 0 ? drawFilesPages($, $.ui.resolve(e), t, await getFilesView($), await getFilesRead($), treeWidth, drawsDiffs(e.surface) ? opened : null, { list: said.slug === t.slug ? said.list : [], answers: answersOf(facts?.slug === t.slug ? facts.record : []) }) : null
+      if (pages?.isWhole) return <Box flexDirection="column" gap={1}>{keysLine}{pages.nodes}</Box>
       return (
         <Box flexDirection="column" gap={1}>
           {keysLine}
+          {pages?.nodes}
           <Box flexDirection="column" overflowY="scroll">
             {tree ?? [
               ...wrapWhole('No file has changed yet', treeWidth, treeWidth).map((l, i) => <Text key={`files-none-${i}`}>{l}</Text>),
@@ -1043,7 +1069,8 @@ export function registerTaskPanes(on: On, maxRounds: number, fileIcons: unknown)
     // The Now card's border says whose move it is: green when the task is MERGED, amber when it waits on the person
     // (a main-session question open included), red when it's stuck.
     const isAsking = memory.runTurn.asking > 0
-    const nowColor = isAsking ? 'warning' : whoseMove(t.status)
+    const nowMark = isAsking ? 'yours' : markOf(t.status)
+    const nowColor = MARK[nowMark].color
     // While a proof fails, the Next line says to fix the checks, with no button.
     const next = isFailing ? FAILING_NEXT : nextFor(t, known)
     // During a run: the Run card's rows, and the color its state has on the band.
@@ -1136,30 +1163,31 @@ export function registerTaskPanes(on: On, maxRounds: number, fileIcons: unknown)
         </Box>
       )
     })()
+    const bar = stageBar(rail)
     const header = (
-      <Box key="header" borderStyle="round" borderColor="subtle" hover={{ borderColor: 'claude' }} flexDirection="column" paddingX={1}>
+      <Box key="header" flexDirection="column">
         <Box flexDirection="row" justifyContent="space-between" gap={1}>
           <Box flexShrink={1}><Text bold wrap="truncate-end">{title}</Text></Box>
           {ticket ? <Text dimColor>{ticket}</Text> : null}
         </Box>
         <Text wrap="truncate-end">
-          <Text dimColor>{t.slug} · </Text>
-          <Text color={whoseMove(t.status)} bold>{t.status || 'no status'}</Text>
-          <Text dimColor> · {t.risk || 'no risk tier'}{spec?.isUi ? ' · UI change' : ''}</Text>
+          <Text color={t.risk === 'HIGH' ? 'warning' : undefined}>{riskWord(t.risk).replace(/^./, c => c.toUpperCase())}</Text>
+          <Text dimColor> · {t.status === 'MERGED' ? 'merged' : stageWord(currentStage(rail)?.name ?? 'PR')}{spec?.isUi ? ' · changes a screen' : ''} · {t.slug}</Text>
         </Text>
         {spec?.goal ? <Text dimColor wrap="truncate-end">{spec.goal}</Text> : null}
-        {/* One Box per stage in a wrapping row, so a long label wraps between stages, never mid-word. */}
-        <Box key="task-card:stepper" flexDirection="row" flexWrap="wrap">
+        {/* One Box per stage in a wrapping row, a bar over its mark and word, so a long label wraps between stages. */}
+        <Box key="task-card:stepper" flexDirection="row" flexWrap="wrap" columnGap={1}>
           {rail.map((s, i) => {
             // From CONVERGED on, a requirement a current proof leaves unmet turns Review's tick into a `!`; a current
             // Review keeps its mark.
             const [glyph, color] = s.name === 'Review' && s.state === 'done' && unmet.length > 0 ? ['!', 'warning'] : GLYPH[s.state]
-            const isCurrent = s.state === 'active' || s.state === 'next' || s.state === 'waiting' || s.state === 'stuck'
-            const label = isCurrent && railLabel ? railLabel : s.name === 'Review' && t.round > 0 ? `${s.name} ${t.round}/${t.maxRounds}` : s.name
+            const isCurrent = bar[i]?.isCurrent === true
+            const label = isCurrent && railLabel ? stageLabel(railLabel, s.name) : s.name === 'Review' && t.round > 0 ? `${s.name} ${t.round}/${t.maxRounds}` : stageWord(s.name)
             return (
-              <Box key={`task-card:stepper:${s.name}`}>
+              <Box key={`task-card:stepper:${s.name}`} flexDirection="column">
+                <Text color={bar[i]?.color}>{'━'.repeat(cellWidth(`${glyph}${label}`))}</Text>
                 <Text color={color} bold={s.state === 'active' || s.state === 'next' || s.state === 'stuck'} dimColor={s.state === 'todo' || s.state === 'skipped'}>
-                  {i > 0 ? <Text dimColor> ─ </Text> : null}{glyph}{label}
+                  {glyph}{label}
                 </Text>
               </Box>
             )
@@ -1180,10 +1208,9 @@ export function registerTaskPanes(on: On, maxRounds: number, fileIcons: unknown)
     const now = (
       <Box key="now" borderStyle="round" borderColor={nowColor} flexDirection="column" paddingX={1}>
         <Text wrap="truncate-end">
-          <Text bold>Now · </Text>
           {/* First, so the end-of-line cut never takes the words the amber border stands for. */}
-          {isAsking ? <Text bold color={nowColor}>question open · </Text> : null}
-          <Text bold color={nowColor}>{nowTitle(n, t.maxRounds)}</Text>
+          <Text bold color={nowColor}>{MARK[nowMark].glyph} {nowMark === 'yours' ? (isAsking ? 'Your move, answer in the chat · ' : 'Your move · ') : ''}</Text>
+          <Text bold color={nowColor}>{nowTitle(n, t.maxRounds, t.status === 'MERGED')}</Text>
           {unmet.length > 0 ? <Text color="warning"> · {unmetWords(unmet).short}</Text> : null}
         </Text>
         {/* Before the first round, and in Plan throughout, the steps sit under the title, above the reviewer and
@@ -1224,6 +1251,7 @@ export function registerTaskPanes(on: On, maxRounds: number, fileIcons: unknown)
         )}
         {n.kind === 'done' && n.blind ? blindRow(n.blind) : null}
         {n.kind === 'done' && stepsPart({ isPressable: t.files !== null, filesKey })}
+        {nowMark === 'working' && !runLines && nextNeed(t.status, t.isFast) !== '' ? <Text key="next-need" dimColor wrap="truncate-end">Next time it needs you: {nextNeed(t.status, t.isFast)}</Text> : null}
         {runLines ? (
           <Box key="now-run" flexDirection="column" marginTop={1}>
             {runLines.flatMap(row => wrap(row, treeWidth, treeWidth)).map((l, i) => (
@@ -1244,6 +1272,9 @@ export function registerTaskPanes(on: On, maxRounds: number, fileIcons: unknown)
     )
     // The Run card: `Run · ` in bold with the run's state and start time, how it was started, dim, and what the state
     // says, in the color the band draws it in (bold while waiting). Each wrapped line is its own Box.
+    // What each stage has to say, under its card.
+    const blocks = stageBlocks(t, await getTaskPage($), rail, await getLastPrompt($), clockNow)
+    const stageParts = <Box key="stage-blocks" flexDirection="column" gap={1}>{drawBlocks($, $.ui.resolve(e), 'stage', blocks, treeWidth, { slug: t.slug, listed })}</Box>
     const runCard = view ? (
       <Box key="run" borderStyle="round" borderColor={view.state === 'going' ? 'subtle' : runColor} flexDirection="column" paddingX={1}>
         {runRows.flatMap((row, n) => wrap(row, treeWidth, treeWidth).map((l, i) => (
@@ -1259,10 +1290,11 @@ export function registerTaskPanes(on: On, maxRounds: number, fileIcons: unknown)
     // Task card; above the prompt, the Now card comes first and the Map card last. Without a Map card the order is
     // the Task card, then the Now card.
     const summary = summaryLines(t)
-    const cards = mapCard ? (e.props.placement === 'inline' ? [now, summary, header, mapCard] : [mapCard, header, now, summary]) : [header, now, summary]
+    const cards = mapCard ? (e.props.placement === 'inline' ? [now, stageParts, summary, header, mapCard] : [mapCard, header, now, stageParts, summary]) : [header, now, stageParts, summary]
 
     return (
       <Box flexDirection="column" gap={1}>
+        {link('page-home', '‹ All tasks', 'home')}
         {runCard ? [runCard, ...cards] : cards}
 
         {reviewCard}

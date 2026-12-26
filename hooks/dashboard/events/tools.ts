@@ -2,21 +2,24 @@
 
 import type { QuorumAgent } from '../../../types'
 import { lensOf, reportPathOf } from '../model/agents'
+import { bookkeeping } from '../model/calls'
 import { mask } from '../model/mask'
 import { toolWords } from '../model/skill'
 import { roleOf } from '../model/task'
 import { slashes } from '../model/tree'
 import { keepTicking } from '../act/agents'
 import { noteEdit } from '../act/edits'
+import { redraw } from '../act/redraw'
 import { refresh } from '../act/refresh'
 import { liveRecord } from '../act/skill-record'
 import { updateAgents, updateSkill } from '../state/atoms'
 import type { On } from '../state/constants'
-import { memory } from '../state/memory'
+import { callRuns, memory } from '../state/memory'
 
 export function registerTools(on: On, maxRounds: number) {
   // A main-session tool call while this session's skill record stands: its masked words (toolWords) are the record's
-  // `tool`. A failed write leaves the last words.
+  // `tool`. A failed write leaves the last words. Quorum's own bookkeeping joins a run that draws as one line, any other
+  // call ends the run, and a bookkeeping call that failed or was refused leaves it, so it shows in full.
   on('tool.call', async ($, e, next) => {
     if (e.agentId === undefined) {
       try {
@@ -29,7 +32,20 @@ export function registerTools(on: On, maxRounds: number) {
         // The dashboard only watches.
       }
     }
-    return next(e)
+    if (e.agentId !== undefined) return next(e)
+    const deed = e.tool === 'Bash' ? bookkeeping((e as { command?: unknown }).command) : null
+    if (deed === null) {
+      callRuns.cut()
+      return next(e)
+    }
+    callRuns.add(e.tool_use_id, deed)
+    redraw($)
+    const ran = await next(e)
+    if (ran.deny !== undefined || ran.isError) {
+      callRuns.drop(e.tool_use_id)
+      redraw($)
+    }
+    return ran
   })
 
   // Every status change goes through bin/quorum-state or quorum-active-task, quorum-files records the change, and

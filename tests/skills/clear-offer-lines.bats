@@ -17,8 +17,8 @@ load ../helpers
   [[ "$last" == "- **The opening line.**"* ]] || { echo "the opening line isn't section 1's last bullet"; return 1; }
   flat=$(printf '%s' "$last" | tr '\n' ' ' | tr -s ' ')
   for want in 'Before you follow the first stage, and before any question it asks' 'a message of its own' \
-    'never skip it' '`▸ Run ' 'may offer a /clear after research, between review rounds and before the PR draft' \
-    'carried over: <settings>' '`<clear_gate>` is `0`'; do
+    'never skip it' '`quorum-say --task <slug> start`' '`quorum-say start --new`' '`--offers-clear`, unless' \
+    "\`--carried '<settings>'\`" '`<clear_gate>` is `0`'; do
     [[ "$flat" == *"$want"* ]] || { echo "the opening line doesn't say: $want"; return 1; }
   done
 }

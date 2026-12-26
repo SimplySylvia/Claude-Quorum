@@ -6,8 +6,8 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 import type {
-  ClearedShown, FilesShow, MapStates, MapView, OtherTask, PlanTab, PullRequest, QuorumAgent, Review, RunMarker,
-  SkillRecord, Snapshot,
+  ClearedShown, FileComment, FilesShow, FilesView, Home, MapStates, MapView, OtherTask, PanelPage, PlanTab, PullRequest, QuorumAgent,
+  ReadingPage, ReadMarks, Review, ReviewFacts, RunMarker, SkillRecord, Snapshot, TaskPage,
 } from '../../../types'
 
 // Change a tag when its value's fields change: it declines what an earlier version stored.
@@ -30,7 +30,7 @@ const mapStates = atom({ plugin: 'quorum', key: 'mapstates' } as const, null, { 
 // This session's /quorum:run, as its marker reads (`quorum-run enter` writes it, `leave` removes it); null outside a run.
 const run = atom({ plugin: 'quorum', key: 'run' } as const, null, { shape: 'run-1' })
 // The Plan pane's atom: the slug of the task it was last opened for ('' for none recorded, as after a reload), and the plan
-// on show while the task on show is PLANNING or BUILDING, else null, and `isUp`, whether the pane was last seen placed:
+// on show while the task on show has a plan to show, else null, and `isUp`, whether the pane was last seen placed:
 // a placed open or a refresh's placed listing sets it; a refused or unplaced open, any `ui.close` of the pane, or a
 // refresh that doesn't list it placed clears it; and `notes`, the task's plan-notes.md while it is PLANNING, else [].
 // Its own tag, so the task atom's stays.
@@ -38,6 +38,14 @@ const planTab = atom({ plugin: 'quorum', key: 'plantab' } as const, null, { shap
 // The Files tab's show filter the person pressed (FilesShow): it holds for the task and rail stage it was pressed in,
 // so it outlives a reload and lapses at a stage change; null before any press. A session start leaves it.
 const filesShow = atom({ plugin: 'quorum', key: 'filesshow' } as const, null, { shape: 'filesshow-1' })
+// The Agents panel's page, which holds from task to task; '' for its first.
+const agentsPage = atom({ plugin: 'quorum', key: 'agentspage' } as const, '', { shape: 'agentspage-1' })
+// The Files panel's page: how the files are listed, which holds from task to task, and the file whose own page is open.
+const filesView = atom({ plugin: 'quorum', key: 'filesview' } as const, { by: 'order', file: '' }, { shape: 'filesview-1' })
+// The files the person marked as read. A session start leaves it.
+const filesRead = atom({ plugin: 'quorum', key: 'filesread' } as const, {}, { shape: 'filesread-1' })
+// The person's comments on the files of the task on show, as comments.tsv holds them.
+const comments = atom({ plugin: 'quorum', key: 'comments' } as const, { slug: '', list: [] }, { shape: 'comments-1' })
 // The Files tab's one open diff, by `<slug>\t<path>`, or '' for none: opening another closes it. A diff's text never
 // enters it: that stays in `diffRun`'s module memory. A session start leaves it, so an open diff with no result since
 // then reads `press to load the diff`.
@@ -54,6 +62,20 @@ const skill = atom({ plugin: 'quorum', key: 'skill' } as const, null, { shape: '
 // the engine placed its row. A session start leaves it, so a reload of the plugin's code still draws it; the render
 // hooks draw it only while `session` is this session's id.
 const cleared = atom({ plugin: 'quorum', key: 'cleared' } as const, null, { shape: 'cleared-1' })
+// The Quorum panel's pages: what the task's own page shows beyond its snapshot, the home page (read when it can show),
+// and the page the person went to, which a session start sets back to the task's.
+const taskPage = atom({ plugin: 'quorum', key: 'taskpage' } as const, null, { shape: 'taskpage-2' })
+const home = atom({ plugin: 'quorum', key: 'home' } as const, null, { shape: 'home-2' })
+// The page of the Plan panel the person pressed, for one task while its plan is agreed or built (pageKey).
+const planPage = atom({ plugin: 'quorum', key: 'planpage' } as const, null, { shape: 'planpage-1' })
+// What the Review panel shows beyond the task's snapshot, while its review is on show, and the page the person pressed.
+const reviewFacts = atom({ plugin: 'quorum', key: 'reviewfacts' } as const, null, { shape: 'reviewfacts-1' })
+const reviewPage = atom({ plugin: 'quorum', key: 'reviewpage' } as const, null, { shape: 'reviewpage-1' })
+const panelPage = atom({ plugin: 'quorum', key: 'panelpage' } as const, 'task', { shape: 'panelpage-1' })
+// The map, review or research page on show, as last read; null before any was opened.
+const readingPage = atom({ plugin: 'quorum', key: 'readingpage' } as const, null, { shape: 'readingpage-1' })
+// When the person last sent a prompt, for "Since you left".
+const lastPrompt = atom({ plugin: 'quorum', key: 'lastprompt' } as const, 0, { shape: 'lastprompt-1' })
 // Bumped every second while a Quorum agent runs, so the pane's running times count up.
 const clock = atom({ plugin: 'quorum', key: 'now' } as const, 0)
 
@@ -192,4 +214,100 @@ export function getClock($: EngineInterface) {
 
 export function updateClock($: EngineInterface, next: (was: number) => number) {
   return update($, clock, next)
+}
+
+export function getTaskPage($: EngineInterface) {
+  return read($, taskPage)
+}
+
+export function updateTaskPage($: EngineInterface, next: (was: TaskPage | null) => TaskPage | null) {
+  return update($, taskPage, next)
+}
+
+export function getHome($: EngineInterface) {
+  return read($, home)
+}
+
+export function updateHome($: EngineInterface, next: (was: Home | null) => Home | null) {
+  return update($, home, next)
+}
+
+export function getReviewFacts($: EngineInterface) {
+  return read($, reviewFacts)
+}
+
+export function updateReviewFacts($: EngineInterface, next: (was: ReviewFacts | null) => ReviewFacts | null) {
+  return update($, reviewFacts, next)
+}
+
+export function getReviewPage($: EngineInterface) {
+  return read($, reviewPage)
+}
+
+export function updateReviewPage($: EngineInterface, next: (was: { key: string; page: string } | null) => { key: string; page: string } | null) {
+  return update($, reviewPage, next)
+}
+
+export function getPlanPage($: EngineInterface) {
+  return read($, planPage)
+}
+
+export function updatePlanPage($: EngineInterface, next: (was: { key: string; page: string } | null) => { key: string; page: string } | null) {
+  return update($, planPage, next)
+}
+
+export function getPanelPage($: EngineInterface) {
+  return read($, panelPage)
+}
+
+export function updatePanelPage($: EngineInterface, next: (was: PanelPage) => PanelPage) {
+  return update($, panelPage, next)
+}
+
+export function getLastPrompt($: EngineInterface) {
+  return read($, lastPrompt)
+}
+
+export function updateLastPrompt($: EngineInterface, next: (was: number) => number) {
+  return update($, lastPrompt, next)
+}
+
+export function getFilesView($: EngineInterface) {
+  return read($, filesView)
+}
+
+export function updateFilesView($: EngineInterface, next: (was: FilesView) => FilesView) {
+  return update($, filesView, next)
+}
+
+export function getFilesRead($: EngineInterface) {
+  return read($, filesRead)
+}
+
+export function updateFilesRead($: EngineInterface, next: (was: ReadMarks) => ReadMarks) {
+  return update($, filesRead, next)
+}
+
+export function getAgentsPage($: EngineInterface) {
+  return read($, agentsPage)
+}
+
+export function updateAgentsPage($: EngineInterface, next: (was: string) => string) {
+  return update($, agentsPage, next)
+}
+
+export function getComments($: EngineInterface) {
+  return read($, comments)
+}
+
+export function updateComments($: EngineInterface, next: (was: { slug: string; list: FileComment[] }) => { slug: string; list: FileComment[] }) {
+  return update($, comments, next)
+}
+
+export function getReadingPage($: EngineInterface) {
+  return read($, readingPage)
+}
+
+export function updateReadingPage($: EngineInterface, next: (was: ReadingPage | null) => ReadingPage | null) {
+  return update($, readingPage, next)
 }

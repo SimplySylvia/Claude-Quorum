@@ -233,7 +233,7 @@ Finds what the next build should do differently. It writes only after you say ye
 
 ### /quorum-dashboard
 
-Opens the dashboard's missing tabs (Quorum, Plan while the task is PLANNING or BUILDING, Agents and Files), or closes
+Opens the dashboard's missing tabs (Quorum, Plan once the task has a plan, Review once its review starts, Agents and Files), or closes
 every tab when all are up. No flags. See [Dashboard](dashboard.md#the-rail-and-the-panels).
 
 ## Agents
@@ -334,17 +334,63 @@ The builder's report has a **Not verified** item: what it did not check. It name
 
 When there is nothing to name, the item reads `Not verified: nothing`. The builder's full report is saved in
 `.tasks/<slug>/build-report.md` (each sliced step's over the last), and its status line, the report's first line,
-holds the item: `Built: <n> commits, last <short sha>; Not verified: <the item>`. `/quorum:build` shows the item in
-one of three places, each of them on screen, in the chat. On the two one-line forms (the line a `/quorum:run` keeps,
-and a sliced build's step line) an item that is `nothing` is left out, so a line with no `not verified` note means
-the builder named nothing unverified. A report with no `Not verified:` part fails
+holds the item: `Built: <n> commits, last <short sha>; Not verified: <the item>`. You see it in the chat as **Not
+checked**, in the words of [what a build says](#what-a-build-says). A report with no `Not verified:` part fails
 [`quorum-report-check build`](#report-check), so the builder is asked once more to Write its report.
 
-| Build | Where the item is shown | When the item is `nothing` |
+### What a build says <a id="what-a-build-says"></a>
+
+`quorum-say` prints each message from the task's files, and Claude shows it as it is: one line when there is nothing to
+read, a card when there is.
+
+| When | With nothing to read | With something to read |
 |---|---|---|
-| One builder (a whole plan, or the fast path) | In the `/quorum:build` reply on screen, by name, with the builder's status line and the path `.tasks/<slug>/build-report.md` | Shown as it is |
-| The same build inside a `/quorum:run`, which keeps one line per stage | On that line, as `; not verified: <the item>` | Left out |
-| A sliced build (one builder per step) | On each step's line, as `; not verified: <the item>` after the commit | Left out |
+| A step is built (a plan built a step at a time) | `✓ **Step 1 of 4: Add the export command** · 3 files · checks pass · 4m`, with `· **not checked:** <what>` when the builder named something | `**Step 2 of 4 went off the plan: <title>**`, with **Changed** and **Not checked** rows |
+| The whole build is finished | `✓ **Build → Review** · 4 of 4 steps, 5 files · 24 of 24 checks pass` | `**Built: 4 of 4 steps**`, or `**Built, but 1 of 24 checks fails**`, with only the rows that apply: **Failing**, **Changed from the plan**, **Not checked**, **Couldn't run** |
+
+- **`checks pass`** on a step is said only when the fast checks passed on exactly this code. Otherwise it reads `checks not
+  confirmed`.
+- **The build's checks** are the rows of `eval.md`, from the prover's `proof-build.md`. With no proof it reads `checks not
+  proven yet`. A row left for the final proof is counted apart.
+- **Changed from the plan** is each line under `plan.md`'s `## Deviations`. The builder starts it with `Step <n>:`.
+- **`.tasks/<slug>/not-checked.tsv`** keeps what each step didn't check, a row per step (`K<TAB>what`), since the next
+  step's report replaces the one before.
+- What can't be read is left out, never guessed.
+
+### What a task says <a id="what-a-task-says"></a>
+
+The same script prints the messages before and after the build. Each comes from the task's files, and one whose file isn't
+there isn't printed.
+
+| When | It says | From |
+|---|---|---|
+| A run starts or goes on | `▸ **Quorum is running csv-export** · it stops for you at: the plan, your review` | the status, the risk and the run's settings |
+| The requirements are written | `**4 requirements, 10 checks**`, with each one's checks; one with none is named | `rd.md`, `eval.md` |
+| The plan is ready | `✓ **Plan reviewed** · 2 rounds, 5 problems found and fixed`, then `**Your move: approve the plan**` with **Idea**, **Decide**, **Unlocks**, **Likely** and the steps | `plan.md`, `plan-review/` |
+| You approve it, or ask for changes | `✓ **You approved the plan** · 1 check file unlocked · building next`, `↻ **The plan is being changed** · 3 requests from you` | `state.md`, your answer |
+| A review round has voted | `**Review round 1 found 2 problems**`, each with its place, and how many were dropped; or `✓ **Review round 2 found nothing important**` | `review/round-<n>/` |
+| The fixes are in | `✓ **Both fixed** · checks pass again · round 2 reads only the new lines` | the same, and the checks' stamp |
+| It went on past a limit | `**Carrying on: one last fix, checked once**`, with **Fixing** and **Saved for your review** | `state.md`'s `## Default taken` |
+| A first-time user tried it | `✓ **It works for someone new**`, or a card with **Tried to**, **Stuck on**, **To fix** and **Small** | `blind/` |
+| Everything is proven | `✓ **All 4 requirements met** · 24 of 24 checks, at 3d2c1b0`, or a card naming each gap | `proof-final.md` |
+| It's your review | `**Your move: look before it ships**`, with **Look at**, **Nobody asked for**, **Not checked by the builder**, **Undo** and **For later** | the proof, `rd.md`, `not-checked.tsv`, `blind/` |
+| It's merged | `**Merged into main**`, with the commit and whether the branch can go. When the checks fail there, the stop card has the undo | git |
+| The pull request is open | `✓ **Pull request 42 is open** · into main` | GitHub |
+
+Claude picks the **Look at** places, three at most. Everything else is the script's.
+
+These come when no task is running. The dashboard draws the last line or two of each as buttons above your prompt; a
+press puts the command there and you press Enter.
+
+| When | It says | From |
+|---|---|---|
+| A map's question is settled | `**Decided: the team's owner is billed**`, with **Question**, **Opens up** and **Next question** | `map.md`, `tickets/` |
+| A map's tasks are approved | `**18 tasks, ready to start**`, how many can run side by side, and **Start the first**: the one most others wait on | `tasks.md` |
+| A map's task merged | On its merge card, **Can start now** for each task that waited on it, and **Start the next task** | `tasks.md`, git |
+| A research round is back | `✓ **3 of 3 questions answered** · checking the claims next` | `research/` |
+| The research is finished | `**Use Northmail**`, how many claims held up when read again, then **Confirm**, **Not known** and **Start its first task** | `research.md`, `research/verify.md` |
+| A review with no task has voted | `**Pull request 51 has 2 problems**`, each with its place, then **Fix them** and, on a pull request, **Post as comments**; or `✓ **Pull request 51 has no important problems**` | `run-<n>/` |
+| A folder is set up | `**Quorum is ready for this folder**`, or `**Quorum is not fully set up here**` with each thing **Missing** | `CLAUDE.md`, `REVIEW.md`, `.claude/hooks/` |
 
 A first build's report is saved as `.tasks/<slug>/build-report.md`, a fix round's (in `/quorum:review-loop`) as
 `.tasks/<slug>/review/builder.md`, each over the last, and a `/quorum:review --fix` builder's as
@@ -493,19 +539,22 @@ What it prints:
   ones in conflict first; no merge order), for example:
 
   ```text
-  **Overlap · mine**
-  - **other** (`feat/other`): 2 shared, 1 would conflict
-    - `g.txt` — would conflict
-    - `f.txt`
+  **other changes 2 of the same files**
 
-  Compares other tasks' branches only, not uncommitted work in another session. Full list: `.tasks/mine/overlap.tsv`
+  1 would conflict. Its branch is `feat/other`.
+
+  - `g.txt`: would conflict
+  - `f.txt`: fine
+
+  Only committed work on other tasks' branches is compared.
   ```
 
-  With no shared file it is one line: `**Overlap · mine:** no file is shared with another task's branch (only branches
-  are compared, not uncommitted work in another session).`
+  Past 10 files a last row counts the rest and names `overlap.tsv`. At plan approval it says `Conflicts are checked when
+  the build ends.` With no shared file it is one line: `✓ **No other task changes these files** · only committed work on
+  other tasks' branches is compared`.
 
 - On a git older than 2.38 the branch line ends `2 shared, conflict check skipped (git <version> is older than
-  2.38)`.
+  2.38)`, and the card says `Conflicts weren't checked, because git is older than 2.38.`
 
 Where the full list is:
 
@@ -820,10 +869,22 @@ Each command that starts reviewers, the builder or helpers takes the first of th
 If a recorded model is retired, Quorum asks again. Why each choice: [Models](how-it-works.md#models). Which agent
 runs on which choice at each stage: [Which model runs at each stage](how-it-works.md#which-model-runs-at-each-stage).
 
+**Effort.** Each agent's effort, how hard it thinks before it answers, follows its group and isn't asked for:
+
+| Effort | Agents |
+|---|---|
+| High | the code reviewer, the security reviewer and the verifier-voter |
+| Medium | the pattern, docs and accessibility auditors and the source verifier |
+| Low | the friction triager and the PR writer |
+| Your session's | every other agent |
+
+An effort in an agent's file wins over your session's, so on a session set to `xhigh` or `max` the reviewers still
+run at high. To set one effort for everything, use Claude Code's `CLAUDE_CODE_EFFORT_LEVEL`, which wins over both.
+
 **Slow checks.** Mark a slow `eval.md` row `Final proof only.` so only the final proof runs it. The Stop hook skips
 its checks when nothing changed since they last passed. Builds and fixes run only the tests the task's changes reach,
-when `verify-completion.sh` has an affected-tests command; the final proof runs the whole script, or leaves it to CI
-with `final_checks: ci`. All three: [Known limits](guardrails.md#known-limits).
+when `verify-completion.sh` has an affected-tests command; the final proof runs the whole script unless it has
+already passed on exactly the same files, or leaves it to CI with `final_checks: ci`. All three: [Known limits](guardrails.md#known-limits).
 
 ## Files each agent leaves
 
@@ -890,6 +951,27 @@ Before the build starts, the list holds only the planned rows. It's recorded at 
 | Blind test | Before the blind user, and before the final proof |
 
 A failed record prints one line and never stops the stage.
+
+### `record.tsv` <a id="record-tsv"></a>
+
+What happened in a task, in order: one row each, `<epoch second><TAB><kind><TAB>…`, appended to `.tasks/<slug>/record.tsv`.
+The panels read it to say when something happened and who decided it. Nothing in the pipeline depends on it, and a row that
+can't be written is left out without a word. A task from before this file has none of its rows.
+
+| Kind | Then | Written when |
+|---|---|---|
+| `status` | the status before (`-` for a new task), the new one | the task's status changes |
+| `decision` | the question's header, the question, your answer | you answer one of Claude's questions in the question box. A question that timed out isn't an answer |
+| `agent` | the agent, its id, its first second, `reported`, `reply` or `nothing`, its effort, its report's path | an agent stops. `reply` means its last message was saved in place of a report. Two rows can share an id: the last one holds |
+| `checks` | `failed`, `timeout`, `killed` or `passed`, how many in a row | the Stop hook's checks don't pass, and once when they pass again |
+| `answer` | the comment's number, `done` or `left`, why | Claude answers a comment you sent from the Files tab, with `quorum-say answered` |
+| `step` | the step, its last commit, how many files, `pass` or `unconfirmed`, the seconds it took | a step is built, in a plan built a step at a time |
+
+Two files go with it. **`failed-checks.txt`** holds the last 50 lines of the checks' last run that didn't pass, and goes when
+they pass. **`look.txt`** holds the places Claude picked for your review, a `<file:line>: <why>` line each.
+
+**`comments.tsv`** holds your comments from the Files tab, below a `# quorum-comments 1` line. Each row is its number, when
+it was sent (in milliseconds, or 0), the file, the line (or 0), that line's text, and the comment.
 
 <a id="usage-tsv"></a>
 
@@ -1002,7 +1084,7 @@ These are in `bin/`, on the Bash PATH while the plugin is enabled. From a termin
 |---|---|
 | `quorum-active-task` | Resolves, sets, or clears the active task: this session's, below |
 | `quorum-branch` | The default branch; starts a task's branch or worktree; [merges it locally](#local-merge) |
-| `quorum-checks` | Runs `verify-completion.sh` at a scope: `--changed` (what the task's changes reach) or `--full` ([Known limits](guardrails.md#known-limits)) |
+| `quorum-checks` | Runs `verify-completion.sh` at a scope: `--changed` (what the task's changes reach) or `--full`. With `--reuse`, a pass on exactly this tree counts and nothing runs ([Known limits](guardrails.md#known-limits)) |
 | `quorum-config` | Reads and writes `.claude/quorum.json` |
 | `quorum-detect-stack` | Detects the stack, its fast checks, and an affected-tests command |
 | [`quorum-files`](#quorum-files) | Records a task's changed files |
@@ -1022,6 +1104,7 @@ These are in `bin/`, on the Bash PATH while the plugin is enabled. From a termin
 | `quorum-research-check` | Checks research claims |
 | `quorum-review-brief` | The part of `rd.md` and `eval.md` a diff range's reviewer needs |
 | `quorum-reviews` | Tidies up unfinished `/quorum:review` runs |
+| `quorum-say` | Prints [what a build says](#what-a-build-says), [what a task says](#what-a-task-says) and [the stop card](running-a-task.md#where-it-stops) in the chat |
 | [`quorum-run`](#quorum-run-marker) | Marks a `/quorum:run` session, for the run guard, and saves the run's settings |
 | `quorum-secrets` | Finds secrets before they're read or committed |
 | `quorum-session` | Summarizes session logs, for `/quorum:retro`. `requests` counts the API requests a session's context holds since its last compaction. `leftovers` lists the files other sessions left behind, and `leftovers --remove <id>` removes one id's ([details](#leftovers)) |
@@ -1293,7 +1376,7 @@ Each ticket criterion is settled and confirmed at the spec stage, so the plan ch
 | `.claude-plugin/marketplace.json` | Marketplace manifest (lists this repo as its only plugin) |
 | `skills/` | The 15 commands' skills, and the model-invocable `pipeline-laws`, `debugging`, and `grilling`. Each stage `run` chains keeps its instructions in `steps.md` |
 | `agents/` | The 15 [agents](#agents) |
-| `hooks/` | `hooks.json`; `session-laws.sh`, `pre-compact.sh` (the PreCompact hook), `pretool-guards.sh` (the one PreToolUse hook, which runs `block-source-read.sh`, `protect-checks.sh`, `map-guard.sh`, `run-guard.sh` and `secret-guard.sh`), `stop-verify.sh`, `save-report.sh`, `report-scope.sh`, `record-pr.sh`, `save-usage.sh`, `usage-scan.sh`, `session-end.sh`, `prompt-adopt.sh`, `task-context.sh`, `shell-words.sh`, `guard-prelude.sh`, `hook-input.sh`, `verify-key.sh`; and `dashboard/`, the dashboard's hooks module. What the guards do: [Guardrails](guardrails.md) |
+| `hooks/` | `hooks.json`; `session-laws.sh`, `pre-compact.sh` (the PreCompact hook), `pretool-guards.sh` (the one PreToolUse hook, which runs `block-source-read.sh`, `protect-checks.sh`, `map-guard.sh`, `run-guard.sh` and `secret-guard.sh`), `stop-verify.sh`, `save-report.sh`, `report-scope.sh`, `record-pr.sh`, `record-decision.sh`, `save-usage.sh`, `usage-scan.sh`, `session-end.sh`, `prompt-adopt.sh`, `task-context.sh`, `shell-words.sh`, `guard-prelude.sh`, `hook-input.sh`, `verify-key.sh`; and `dashboard/`, the dashboard's hooks module. What the guards do: [Guardrails](guardrails.md) |
 | `types/` | The type contract for the values the dashboard keeps in the session |
 | `bin/` | 29 [helpers](#helpers), on the Bash PATH while the plugin is enabled |
 | `libexec/` | Git support for `quorum-git` and the helpers, `step-files.sh`, how a plan step's line lists its files, `adopt.sh`, the adoption after a clear that `prompt-adopt.sh` and the helpers share (`session-laws.sh` also uses its status-to-command choice), `pickup-card.sh`, where a task is in plain words and the card that says where it was left off, and `compact-note.sh`, the direct reads of the task, run and map that `pre-compact.sh` and `session-laws.sh` share |
@@ -1309,7 +1392,7 @@ Every Quorum stage that asks for a test, writes one, or judges one applies the s
 that file differ, the file governs. For the kinds of contract wording in this repo, see
 [`CONTRIBUTING.md`](../CONTRIBUTING.md#tests).
 
-**What the rule asks of a test.** Seven rules, numbered so the stages can cite them:
+**What the rule asks of a test.** Eight rules, numbered so the stages can cite them:
 
 1. Every new test names the change that would make it fail, takes its expected value from the spec or from the
    defect it names (never from the code), asserts on behavior or on contract wording, and covers one behavior. A test
@@ -1324,6 +1407,10 @@ that file differ, the file governs. For the kinds of contract wording in this re
 6. There is no cap, ratio or coverage target.
 7. Every new test shows a failing run: before its code exists, or by one break-and-restore of the change it names,
    which is never committed. Whoever writes the test quotes the line of the failure that gives its reason.
+8. The kind of test fits what could break: end to end through the real flow when a requirement crosses several
+   parts, generated inputs when a parser, a conversion or arithmetic must hold for every input, and the old version
+   against the new one when code is moved or rewritten. Otherwise an example test is right. No test library is added
+   without your yes.
 
 So a change that only rewords a sentence in an agent or skill file gets no new test, unless the sentence is
 contract wording. Three such sentences already have tests in `tests/skills/steps.bats`, which fail if one copy is

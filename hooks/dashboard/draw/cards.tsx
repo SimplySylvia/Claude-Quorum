@@ -1,4 +1,4 @@
-// The /clear offer card, the card that offers to go on after a clear and the resume card, in the terminal's form and the app's.
+// The /clear offer card, the card that offers to go on after a clear and the stop card, in the terminal's form and the app's.
 
 import type { EngineInterface } from 'claude-code'
 import {
@@ -6,7 +6,7 @@ import {
 } from '../model/clear-offer'
 import { READY_BADGE_SVG, READY_TEXT, readyLabel } from '../model/ready'
 import type { Ready } from '../model/ready'
-import { RESUME_BADGE_SVG, RESUME_TEXT, resumeFields, resumeLabel, resumeRows, spans } from '../model/resume-card'
+import { RESUME_TEXT, resumeBadge, resumeFields, resumeLabel, resumeRows, resumeSub, spans } from '../model/resume-card'
 import type { ResumeCard } from '../model/resume-card'
 import { formOf, offerState, pressClear, pressContinue, pressUndo } from '../act/clear-offer'
 import { fillPrompt } from '../act/prompt'
@@ -141,8 +141,8 @@ export function bandCard($: EngineInterface, e: RenderOf<'AbovePrompt'>) {
   }
 }
 
-// The card that offers to go on, right after a clear, or null: none while a survey owns the band. Its one Button is
-// keyed `ready-card:continue` and only fills the prompt.
+// The card that offers to go on, right after a clear or after a map, a research, a review or a setup, or null: none while
+// a survey owns the band. Its Buttons, `ready-card:continue` and `ready-card:also`, only fill the prompt.
 export function bandReady($: EngineInterface, e: RenderOf<'AbovePrompt'>) {
   try {
     const card = memory.ready
@@ -159,9 +159,14 @@ function readyTerminal($: EngineInterface, e: RenderOf<'AbovePrompt'>, card: Rea
     <Box key="ready-card" flexDirection="column">
       <Text wrap="truncate-end"><Text color="claude">◈</Text><Text bold> {card.title}</Text></Text>
       <Text dimColor wrap="truncate-end">  {card.sub}</Text>
-      <Button key="ready-card:continue" plain label={readyLabel(card.command)} onPress={() => void fillPrompt($, card.command)}>
-        <Text><Text bold color="claude">▶ {READY_TEXT.button}</Text><Text dimColor>  fills </Text><Text>{card.command}</Text></Text>
+      <Button key="ready-card:continue" plain label={readyLabel(card.command, card.label)} onPress={() => void fillPrompt($, card.command)}>
+        <Text><Text bold color="claude">▶ {card.label ?? READY_TEXT.button}</Text><Text dimColor>  fills </Text><Text>{card.command}</Text></Text>
       </Button>
+      {!card.also ? null : (
+        <Button key="ready-card:also" plain label={readyLabel(card.also.command, card.also.label)} onPress={() => void fillPrompt($, card.also?.command ?? '')}>
+          <Text><Text bold>▷ {card.also.label}</Text><Text dimColor>  fills </Text><Text>{card.also.command}</Text><Text dimColor>{card.also.note ? `  ${card.also.note}` : ''}</Text></Text>
+        </Button>
+      )}
     </Box>
   )
 }
@@ -180,15 +185,17 @@ function readyApp($: EngineInterface, e: RenderOf<'AbovePrompt'>, card: Ready) {
         </Box>
       </Box>
       <Box flexDirection="row" gap="sm" alignItems="center">
-        <Button key="ready-card:continue" variant="primary" label={readyLabel(card.command)} onPress={() => void fillPrompt($, card.command)}>{READY_TEXT.button}</Button>
-        <Text size="footnote" dimColor>fills</Text>
-        <Text size="footnote" mono>{card.command}</Text>
+        <Button key="ready-card:continue" variant="primary" label={readyLabel(card.command, card.label)} onPress={() => void fillPrompt($, card.command)}>{card.label ?? READY_TEXT.button}</Button>
+        {!card.also ? null : <Button key="ready-card:also" variant="secondary" label={readyLabel(card.also.command, card.also.label)} onPress={() => void fillPrompt($, card.also?.command ?? '')}>{card.also.label}</Button>}
+        {card.also ? null : <Text size="footnote" dimColor>fills</Text>}
+        {card.also ? null : <Text size="footnote" mono>{card.command}</Text>}
+        {!card.also?.note ? null : <Text size="footnote" dimColor>{card.also.note}</Text>}
       </Box>
     </Box>
   )
 }
 
-// The live resume card under the band's row, or null: none while a survey owns the band. The terminal draws rows, the
+// The live stop card under the band's row, or null: none while a survey owns the band. The terminal draws rows, the
 // app a bordered card in the /clear offer card's style; each row's Box is keyed `resume-card:<row>`, and the one Button
 // `resume-card:resume`. A card that fails to draw drops only itself: the answer's Markdown still shows it.
 export function bandResume($: EngineInterface, e: RenderOf<'AbovePrompt'>) {
@@ -214,7 +221,7 @@ function resumeTerminal($: EngineInterface, e: RenderOf<'AbovePrompt'>, card: Re
   return (
     <Box flexDirection="column">
       {draw(rows.head)}
-      <Button key="resume-card:resume" plain label={resumeLabel(card.resume)} onPress={() => void fillPrompt($, card.resume)}>
+      <Button key="resume-card:resume" plain label={resumeLabel(card)} onPress={() => void fillPrompt($, card.command)}>
         <Box flexDirection="column">{draw(rows.resume)}</Box>
       </Button>
       {draw(rows.foot)}
@@ -226,31 +233,34 @@ function resumeApp($: EngineInterface, e: RenderOf<'AbovePrompt'>, card: ResumeC
   const els = $.ui.resolve(e)
   const { Box, Button, Text } = els
   const Svg = 'Svg' in els ? els.Svg : () => null
+  const border = card.tone ?? 'subtle'
+  const words = (value: string) => spans(value).map((s, i) => <Text key={`span-${i}`} mono={s.isCode} size="footnote">{s.text}</Text>)
   return (
-    <Box key="resume-card" flexDirection="column" borderStyle="round" borderColor="claude" padding="sm" gap="sm">
+    <Box key="resume-card" flexDirection="column" borderStyle="round" borderColor={border} padding="sm" gap="sm">
       <Box key="resume-card:title" flexDirection="row" gap="sm" alignItems="center">
-        <Svg source={RESUME_BADGE_SVG} alt="resume" width={26} height={26} />
+        <Svg source={resumeBadge(card.tone)} alt={card.tone === 'error' ? 'stopped, something is broken' : card.tone === 'warning' ? 'your move' : 'paused'} width={26} height={26} />
         <Box flexDirection="column">
-          <Text size="caption" dimColor>{card.slug}</Text>
-          <Text weight="semibold">{RESUME_TEXT.title}</Text>
+          <Text weight="semibold">{card.title}</Text>
+          <Text size="footnote" dimColor>{resumeSub(card)}</Text>
         </Box>
       </Box>
       {resumeFields(card).map(f => (
         <Box key={`resume-card:${f.key}`} flexDirection="row" gap="sm">
-          <Box width={64} flexShrink={0}><Text size="footnote" dimColor>{f.label}</Text></Box>
-          <Box flexShrink={1}>
-            <Text size="footnote" color={f.tone ?? undefined}>
-              {spans(f.value).map((s, i) => <Text key={`span-${i}`} mono={s.isCode} size="footnote" color={f.tone ?? undefined}>{s.text}</Text>)}
-            </Text>
-          </Box>
+          <Box width={44} flexShrink={0}><Text size="footnote" dimColor>{f.label}</Text></Box>
+          <Box flexShrink={1}><Text size="footnote" color={f.isWarning ? 'warning' : undefined}>{words(f.value)}</Text></Box>
         </Box>
       ))}
-      <Box flexDirection="row">
-        <Button key="resume-card:resume" variant="primary" label={resumeLabel(card.resume)} onPress={() => void fillPrompt($, card.resume)}>
-          Resume <Text mono>{card.resume}</Text>
-        </Button>
+      {card.ways.map((way, i) => (
+        <Box key={`resume-card:way-${i}`} flexDirection="row" gap="sm">
+          <Text size="footnote" dimColor>○</Text>
+          <Text size="footnote">{words(way)}</Text>
+        </Box>
+      ))}
+      <Box flexDirection="row" flexWrap="wrap" gap="sm" alignItems="center">
+        <Button key="resume-card:resume" variant={card.tone === 'error' ? 'secondary' : 'primary'} label={resumeLabel(card)} onPress={() => void fillPrompt($, card.command)}>{card.label}</Button>
+        <Text size="footnote" dimColor>{RESUME_TEXT.fills}</Text>
+        {card.after ? <Text size="footnote" dimColor>{RESUME_TEXT.then} <Text mono size="footnote">{card.after}</Text></Text> : null}
       </Box>
-      <Box key="resume-card:hint"><Text size="footnote" dimColor>{RESUME_TEXT.appHint}</Text></Box>
     </Box>
   )
 }

@@ -42,7 +42,8 @@ reply there with an empty `<path>.from-reply` beside it. When the agent has hand
 and not empty: check `test -s <path>` about once a second, for up to 10 seconds. Then run `quorum-report-check <kind>
 <path>` with the kind the step names; a file still missing fails it. On a failure, try once more: `rm -f <path>
 <path>.from-reply` and start the agent anew with the same prompt (a step that starts the builder or the planner says
-how it asks again instead), then wait and check again. A second failure stops the step: say which report failed and
+how it asks again instead), say one line, `↻ **The <agent, in plain words> didn't finish** · started again, try 2 of 2`
+(such as `The tests reviewer`), then wait and check again. A second failure stops the step: say which report failed and
 show the line the helper printed, unless the step says how it goes on. To ask an agent again without starting it anew,
 do it the same way: remove both files first, then wait. Outside a user gate, show the hand-back (the status line and
 the path), not the file, and take what the step decides on from the file with helpers and greps. If a reply is not one
@@ -201,15 +202,15 @@ nothing is asked. With nothing printed, say nothing about overlap. With `--yes` 
 before the approval is recorded. Then run `quorum-forecast <risk> <steps>`, with the task's `risk`
 (`quorum-state get risk`) and the number of lines `quorum-plan steps` prints, and show the line it printed with the
 plan, as printed. It is a forecast from earlier tasks of the same tier, and of a like plan size when there are enough
-of them. On a non-zero exit, show nothing about a forecast (exit 1 means there is not enough history), and do the
+of them. When `quorum-say` (**Show.**, below) prints the forecast in its card, that is the showing: don't print it twice.
+On a non-zero exit, show nothing about a forecast (exit 1 means there is not enough history), and do the
 same when `quorum-plan steps` printed no step. The forecast only informs: the stage goes on, and the approval
 question stays the same. With `--yes` the line is still shown, before the approval is recorded.
 
-**Show.** Show the user the plan's `## At a glance` Decide lines, one line per step
-(`N. <title> — depends on <Depends on>`), `## Checks changes`, and the non-blocking findings, and say the full plan
-is in `.tasks/<slug>/plan.md` and the page at the path `quorum-render-plan` printed last. A user with no dashboard
-reads the plan from this. If `## Checks changes` names any file, show that list on its own and say that approving
-unlocks those files for the build, which otherwise can't touch the checks.
+**Show.** Run `quorum-say --task <slug> plan` and show what it prints as it is: how the plan's review went, then a card
+with the idea, the open Decide lines, the check files that approving unlocks, the forecast, and one line per step. A
+user with no dashboard reads the plan from this. Then name the non-blocking findings, a line each, and say the full plan
+is in `.tasks/<slug>/plan.md` and the page at the path `quorum-render-plan` printed last.
 
 **Open and send the page.** This runs only when an approval call follows (never on a `--yes` run that makes none),
 and only once in this run of the stage: right before its first approval call. It runs after any **Earlier grilling
@@ -288,7 +289,8 @@ no planner runs: they are written into the post-mortem as **Change the spec** sa
 to the planner with a yes. Wherever it is asked (the approval call, or a grilling round here or in step 5), a yes ends
 this stage: it counts as `Change the spec`, even beside `Approve`, with the split as the change, so ask nothing more.
 Take the notes and write the state as **Change the spec** says, with one `Split: <n>. <part> (requirements <list>)`
-line per part in the post-mortem, and these two redesign options: the spec cut to the first part, with the later parts
+line per part in the post-mortem, and these two redesign options, in the shape
+`skills/review-loop/steps.md` section 5 gives: the spec cut to the first part, with the later parts
 as linked PRs (recommended), or the spec as it stands, as one PR. Say that each later part starts with
 `/quorum:run <part>` once the part before it has merged. A no goes to the planner like any other answer. With `--yes`
 the answer is no, whatever the line recommends, since a split halts the task: say that the plan suggested one, and
@@ -309,9 +311,11 @@ options `Revise with them` (go to Revise) and `Drop and approve`. `Drop and appr
 `## Dropped at approval, <YYYY-MM-DD>`. When `## Checks changes` names any file, ask `Unlock`: a question naming
 every file it unlocks, with the options `Unlock and approve` and `Revise` (go to Revise); `--yes` never answers it.
 Only then run `quorum-state push unlocked <path>` for each file there,
-`quorum-state set plan_approved <today, YYYY-MM-DD>`, then `quorum-state set status BUILDING`.
+`quorum-state set plan_approved <today, YYYY-MM-DD>`, then `quorum-state set status BUILDING`, and show what
+`quorum-say --task <slug> approved` prints, as it is (add `--yes` when `--yes` approved it).
 
-**Revise.** First take the notes under `## Sent with Revise, <YYYY-MM-DD>`. Pass each one as
+**Revise.** First take the notes under `## Sent with Revise, <YYYY-MM-DD>`, and show what
+`quorum-say --task <slug> changing <N>` prints, with `<N>` the number of notes and free-text answers. Pass each one as
 `[IMPORTANT] user note — <step n: title, or whole plan>` with its text under it, plus any free-text answer. Pass the
 Decide answers too only when Revise comes straight from the approval call: after Approve, then `Revise with them` or
 `Unlock`'s `Revise`, the Approve run of **Decide answers first** has already applied them. With no note and no
@@ -323,7 +327,7 @@ more (step 4).
 **Change the spec.** First take the notes under `## Sent with Change the spec, <YYYY-MM-DD>`; with no notes, ask in
 chat, in one message, what to change in the spec. Then `quorum-state log` a `## Post-mortem` block: it says that the
 user asked to change the spec at plan approval and what they want changed, gives any Decide answers from the call,
-and offers two redesign options, the spec changed as asked, or the spec as it stands with the plan revised instead.
+and offers two redesign options in the shape `skills/review-loop/steps.md` section 5 gives, the spec changed as asked, or the spec as it stands with the plan revised instead.
 Then run `quorum-state set status HALTED` and `quorum-active-task --clear`, and tell the user to run
 `/quorum:spec-and-eval --redesign <slug>`. No planner runs and no other state is written.
 
