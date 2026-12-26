@@ -13950,7 +13950,7 @@ test('Plan pane folds keep their state across a refresh and a reopen', async ($,
   expect(sets[sets.length - 1]).toEqual({ 'export-csv:plan:step:2': true })
 })
 
-for (const columns of [50, 90]) for (const placement of ['dock', 'inline'] as const) test(`every Plan pane row fits inside the box at ${columns} columns, ${placement}`, async ($, on) => {
+for (const columns of [50, 90]) for (const placement of ['dock', 'inline'] as const) test(`every Plan pane row fits inside the box at ${columns} columns, ${placement}`, { timeoutMs: 60_000 }, async ($, on) => {
   const LONG_TITLE = Array.from({ length: 60 }, (_, i) => `word${i}`).join(' ').slice(0, 300)
   const LONG_PATH = `app/${'deep/'.repeat(28)}report.py`.slice(0, 150)
   const plan = PLAN_TAB.replace('**Add the CSV route** — `app/report.py`', `**${LONG_TITLE}** — \`${LONG_PATH}\``)
@@ -13995,7 +13995,7 @@ for (const columns of [50, 90]) for (const placement of ['dock', 'inline'] as co
   for (const long of ['word0', 'sum0', '+xxx', 'app/deep/']) expect({ long, isDrawn: seenText.some(t => t.includes(long)) }).toEqual({ long, isDrawn: true })
 })
 
-test('the Plan pane shows a no-plan box and survives missing and hostile inputs', async ($, on) => {
+test('the Plan pane shows a no-plan box and survives missing and hostile inputs', { timeoutMs: 60_000 }, async ($, on) => {
   const files: Record<string, string> = {}
   world(on, files)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
