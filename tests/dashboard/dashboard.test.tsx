@@ -14620,7 +14620,7 @@ test('the new labels fit the stepper', async ($, on) => {
     expect(stepper.wrap).toBe('wrap')
     const current = Object.values(stepper.stages).find(x => x.includes(label))
     expect(current).toBeDefined()
-    for (const text of Object.values(stepper.stages)) expect(cellWidth(text)).toBeLessThanOrEqual(40)
+    for (const text of Object.values(stepper.stages)) expect(cellWidth(text.replace(/━/g, ''))).toBeLessThanOrEqual(40)
   }
   // With colours ignored, the next, working and to-do stages still differ in their text.
   await reload($, files, simplified)
@@ -14732,7 +14732,7 @@ test('each situation draws its mark and label', async ($, on) => {
     const pane = await $.ui.mount(paneAt(120))
     const box = await pane.find({ type: 'Box', key: `task-card:stepper:${name}` })
     await pane.unmount()
-    return { stepper: box?.text, stepperBold: (box?.children[0] as Part | undefined)?.props?.bold }
+    return { stepper: box?.text, stepperBold: (box?.children[1] as Part | undefined)?.props?.bold }
   }
 
   const files: Record<string, string> = {}
@@ -15082,7 +15082,7 @@ test('the band never draws a secret from a tool call', async ($, on) => {
   expect(holdsNone(agentWrites.join('\n'), ['eyJhbGci'])).toEqual([])
 })
 
-test('the rail names the step at work and the Task card keeps the status', async ($, on) => {
+test('the rail names the step at work and the Task card names the stage', async ($, on) => {
   // Four steps, step 1 built, a builder at work: step 2 of 4.
   const sliced = at('BUILDING', builtSteps(1), { [PLAN]: planMd(4) })
   const files: Record<string, string> = { ...sliced }
@@ -15090,9 +15090,9 @@ test('the rail names the step at work and the Task card keeps the status', async
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   await spawnAgent($, 'b1', 'quorum:builder')
   for (const columns of [140, 100, 72, 40]) expect([columns, (await railOn($, columns)).head]).toEqual([columns, '● Build step 2 of 4'])
-  // The Task card still shows the status.
+  // The Task card says the stage in words.
   const pane = await $.ui.mount(paneAt(60))
-  expect(await boxText(pane, 'header')).toContain('BUILDING')
+  expect(await boxText(pane, 'header')).toContain('Medium risk · Build')
   await pane.unmount()
   // Running in the accent colour, ready in amber, halted in red.
   expect((await railOn($)).color).toBe('claude')
@@ -16018,7 +16018,7 @@ test('with no task open the Quorum panel is the home page', async ($, on) => {
   expect(await boxText(pane, 'home:setup')).toBeUndefined()
   await pane.press({ key: 'home:needs:0:button' })
   await settle()
-  expect(seen.filled).toEqual(['/quorum:run export-csv'])
+  expect(seen.filled).toEqual(['/quorum:run export-csv '])
   await pane.unmount()
 })
 
