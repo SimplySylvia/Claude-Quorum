@@ -10,8 +10,6 @@ git switch -qc feat/csv-export
 # shellcheck disable=SC2016  # the backticks are literal Markdown
 printf '\nExport: `python3 app/report.py export`.\n' >> CLAUDE.md
 git commit -qam "feat: describe the export command"
-git switch -q main
-git merge -q --no-ff -m "Merge feat/csv-export: export the rows as CSV" feat/csv-export
 sha=$(git rev-parse --short feat/csv-export)
 cat > .tasks/csv-export/proof-final.md <<MD
 Proof: csv-export at $sha
@@ -31,6 +29,8 @@ Unrequested: none
 Working tree unchanged: yes
 MD
 qs set status READY
+git switch -q main
+git merge -q --no-ff -m "Merge feat/csv-export: export the rows as CSV" feat/csv-export
 qs log <<MD
 ## Local merge
 
