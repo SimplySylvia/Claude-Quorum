@@ -15552,6 +15552,7 @@ async function jobs($: Engine) {
 const TABS = [
   { id: 'quorum-dashboard', title: 'Quorum' },
   { id: 'quorum-plan', title: 'Plan' },
+  { id: 'quorum-review', title: 'Review' },
   { id: 'quorum-agents', title: 'Agents' },
   { id: 'quorum-files', title: 'Files' },
 ]
