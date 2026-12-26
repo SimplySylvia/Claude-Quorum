@@ -327,10 +327,19 @@ three_ready() {
   [ "$(cat got.* | sort -n | tr '\n' ' ')" = "1 2 3 4 5 6 " ]
 }
 
+@test "take-task: one session gets a task even where mkdir succeeds on a folder another process just made" {
+  # uutils coreutils' mkdir, Ubuntu 26.04's: it reports success when the folder turns up meanwhile. Here it always does.
+  mkdir fake; printf '#!/bin/sh\n/bin/mkdir -p "$@"\n' > fake/mkdir; chmod +x fake/mkdir
+  for i in 1 2 3 4 5 6; do printf '%s. Task %s · tier: LOW · blocked by: none · decisions: none\n' "$i" "$i"; done > .tasks/map-billing/tasks.md
+  for i in 1 2 3 4 5 6; do PATH="$PWD/fake:$PATH" qm take-task "s$i" > "got.$i" & done
+  wait
+  [ "$(cat got.* | sort -n | tr '\n' ' ')" = "1 2 3 4 5 6 " ]
+}
+
 @test "take-task: of sessions that find the same old claim at the same moment, one gets the task" {
   printf '1. One · tier: LOW · blocked by: none · decisions: none\n' > .tasks/map-billing/tasks.md
   qm claim-task 1 gone
-  touch -t 202001010000 .tasks/map-billing/claims/1
+  touch -t 202001010000 .tasks/map-billing/claims/1/session
   for i in 1 2 3 4 5 6; do { qm take-task "s$i" || true; } > "got.$i" & done
   wait
   [ "$(cat got.*)" = 1 ]
@@ -362,7 +371,7 @@ three_ready() {
 @test "a claim more than a day old no longer counts, and the next session takes it over" {
   three_ready
   qm claim-task 1 s1
-  touch -t 202001010000 .tasks/map-billing/claims/1
+  touch -t 202001010000 .tasks/map-billing/claims/1/session
   [ "$(qm next-task)" = 1 ]
   [ "$(qm take-task s2)" = 1 ]
   [ "$(cat .tasks/map-billing/claims/1/session)" = s2 ]
