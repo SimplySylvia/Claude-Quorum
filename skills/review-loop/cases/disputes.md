@@ -21,7 +21,7 @@ sub-step 4 does, naming the voter. Start the builder once more with the findings
 your dispute: fix them, or say exactly what stops you. Apply the shared test rule,
 `<plugin root>/skills/pipeline-laws/tests.md`. Apply the shared writing rule,
 `<plugin root>/skills/pipeline-laws/writing.md`."); when it hands back, `quorum-files record` again, then wait for its
-report and check it as above. The ones it dropped are disputes upheld: log how many with the round, and they count
+report and check it as section 4 says. The ones it dropped are disputes upheld: log how many with the round, and they count
 toward lessons (step 7). The next round's reviewers still check the whole fix, so a wrong drop shows up again.
 
 After the `quorum-report-check review ... disputes.md` check passes, run

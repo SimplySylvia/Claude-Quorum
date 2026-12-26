@@ -22,6 +22,6 @@ what was left. No third blind test runs.
    `- default: <last-fix or follow-ups> · from: blind · fixing: <n> · saved: <m>`, with `last-fix` when any item is
    wording. Under it, name each item, with `fixing` or `saved` before it and why. Say in the chat, in one line, that
    you carried on instead of stopping.
-3. With wording items: push each to `pending_findings` as above, `quorum-state set status IN_REVIEW`, then
+3. With wording items: push each to `pending_findings` in section 4's line format, `quorum-state set status IN_REVIEW`, then
    `quorum-state set last_fix blind`, and say `/quorum:review-loop` is next: it fixes them, checks that fix once, and
    comes back here for the summary. With none, go to the summary (step 5).

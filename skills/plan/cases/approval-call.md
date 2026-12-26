@@ -3,7 +3,8 @@
 
 # Ask the user to approve the plan
 
-This is part of step 6: the other paragraphs in bold it names are there.
+This is part of step 6: the other paragraphs in bold it names are there. Ask every question here with AskUserQuestion, worded
+as `<plugin root>/skills/pipeline-laws/asking.md` says.
 
 **Open and send the page.** This runs only when an approval call follows (never on a `--yes` run that makes none),
 and only once in this run of the stage: right before its first approval call. It runs after any **Earlier grilling
