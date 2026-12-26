@@ -1,0 +1,41 @@
+// The shape every new panel page is made of: blocks, each a heading over rows. A page's words are worked out here and in
+// the page's own model file, and draw/blocks.tsx draws them, so the panels read alike. No `$` here.
+
+import type { Block, Press, Row, RowMark } from '../../../types'
+import { MARK } from './marks'
+import { wrapWhole } from './map'
+import { stripControls } from './run'
+import { cellWidth, cutEnd } from './tree'
+
+export type { Block, Press, Row, RowMark }
+
+export const ROW_MARK: Record<RowMark, { glyph: string; color: string }> = {
+  ...MARK,
+  todo: { glyph: '○', color: 'inactive' },
+  again: { glyph: '↻', color: 'warning' },
+}
+
+// A row's lines at `width` columns: `text` wrapped whole beside its mark or tag, its first line cut short of the fact at
+// the right edge, and `sub` under it. A fact too wide to sit beside the text goes under it, before `sub`.
+export function rowLines(row: Row, width: number): { lead: string; lines: string[]; right: string; subs: string[] } {
+  const lead = `${' '.repeat(row.indent ?? 0)}${row.fold ? (row.fold.isOpen ? '▾ ' : '▸ ') : ''}${row.mark ? `${ROW_MARK[row.mark].glyph} ` : row.tag ? `${row.tag.padEnd(4)} ` : ''}`
+  const room = Math.max(8, width - cellWidth(lead))
+  const right = row.right ?? ''
+  const isBeside = right !== '' && cellWidth(right) <= Math.max(0, Math.floor(room / 2))
+  const lines = wrapWhole(row.text, isBeside ? room - cellWidth(right) - 1 : room, room)
+  const subs = [...(right !== '' && !isBeside ? [right] : []), ...(row.sub ? [row.sub] : [])].flatMap(s => wrapWhole(s, room, room))
+  return { lead, lines: lines.length > 0 ? lines : [''], right: isBeside ? right : '', subs: subs.map(s => cutEnd(s, room)) }
+}
+
+// `items` as rows, the ones past `max` as one row that says how many are left, and where they are.
+export function capped(rows: Row[], max: number, where = ''): Row[] {
+  return rows.length <= max ? rows : [...rows.slice(0, max - 1), { mark: 'todo', text: `${rows.length - max + 1} more${where ? `, ${where}` : ''}`, isDim: true }]
+}
+
+// The blocks that have something to say, their words without control bytes: a task's files can hold anything.
+export const filled = (blocks: (Block | null)[]): Block[] => blocks
+  .filter((b): b is Block => b !== null && (b.rows.length > 0 || Boolean(b.note) || (b.buttons?.length ?? 0) > 0))
+  .map(b => ({ ...b, title: stripControls(b.title), rows: b.rows.map(cleanRow) }))
+const cleanRow = (r: Row): Row => ({
+  ...r, text: stripControls(r.text), ...(r.sub === undefined ? {} : { sub: stripControls(r.sub) }), ...(r.right === undefined ? {} : { right: stripControls(r.right) }),
+})

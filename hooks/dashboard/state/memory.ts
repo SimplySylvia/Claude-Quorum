@@ -1,7 +1,9 @@
 // What the dashboard remembers in memory only: lost when the plugin reloads, and never drawn again on its own. An
 // import can't be assigned, so every value that changes is a field of the one `memory` object.
 
+import type { ReviewReport } from '../../../types'
 import type { Timer } from 'claude-code'
+import { CallRuns } from '../model/calls'
 import type { OfferView } from '../model/clear-offer'
 import type { CleanDiff } from '../model/diff'
 import type { Ready } from '../model/ready'
@@ -39,6 +41,9 @@ export const newDiffRun = () => ({
   inFlight: '', pressSlot: '', queue: [] as string[], outcomes: new Map<string, DiffOutcome>(),
   cache: new Map<string, Cached>(), stale: new Set<string>(), full: new Set<string>(), reopened: new Set<string>(),
 })
+// The runs of Quorum's own calls in the main conversation, each drawn as one line. Memory only: after a reload the older
+// calls draw as the engine draws them.
+export const callRuns = new CallRuns()
 // When each recorded agent's latest streamed chunk came, by agent id, and the agents whose turn has ended, so a clock
 // read that resolves late never notes a chunk for an ended agent. Memory only: a reload starts both empty.
 export const chunkAt = new Map<string, number>()
@@ -50,6 +55,8 @@ export type RunTask = { slug: string; status: string; where: string }
 
 // Every value that changes, in one object.
 export const memory = {
+  // The finished review rounds' reports by folder, since they don't change any more; dropped when a review starts over.
+  reviewReports: {} as Record<string, ReviewReport>,
   // A typed command submission whose jobs (runJobs) are owed: whichever hook runs them sets `isDone` first, so they
   // run once per submission. Memory only; a session start clears it.
   pending: null as Job | null,
@@ -71,10 +78,10 @@ export const memory = {
   // The card whose Clear and continue put `/clear` in the prompt, while it is still what Enter would send.
   filledOffer: null as number | null,
   offerEpoch: 0,
-  // The resume card the latest turn's answer printed, drawn in the band until a turn or a session starts or ends
+  // The stop card the latest turn's answer printed, drawn in the band until a turn or a session starts or ends
   // (retireOffer). Memory only, as the offers are.
   liveResume: null as ResumeCard | null,
-  // The card that offers to go on, set as a clear ends the session and dropped at the next turn or session (retireOffer).
+  // The card that offers to go on, set as a clear ends the session or by an answer's last word (showNext), and dropped at the next turn or session (retireOffer).
   // It is here and not in an atom because a clear resets the atoms and leaves the module as it is.
   ready: null as Ready | null,
   // The newest card's id: a card's id is the clock's, or one more than this when the clock has not moved on, so an id
@@ -96,6 +103,14 @@ export const memory = {
   // The note saves that wrote plan-notes.md, ever: a refresh that read the file before one of them keeps the notes
   // that save left in the planTab atom, not its own older read. Memory only.
   noteSaves: 0,
+  // The comment boxes, by `<slug>\t<path>`: the text typed and not yet saved, the last failed save's message, and the
+  // number of the comment being edited. Then the saves ever made, as `noteSaves`, and the save in flight, which the next
+  // one waits for. Memory only.
+  commentDrafts: {} as Record<string, string>,
+  commentErrors: {} as Record<string, string>,
+  commentEdits: {} as Record<string, number>,
+  commentSaves: 0,
+  commentQueue: Promise.resolve() as Promise<void>,
   // The file being edited (see `Edit` above); `flash` is the timer that redraws once its highlight is over.
   edit: null as Edit | null,
   flash: null as Timer | null,

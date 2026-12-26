@@ -3,6 +3,7 @@ name: docs-auditor
 description: Quorum's docs auditor. Checks one diff range for internal documentation the change made wrong or left missing — READMEs, docs folders, CLAUDE.md and rules files, runbooks, ADRs, config and env var docs, API docs, doc comments, and the changelog — and lists linked docs outside the repo that may need an update. In plan mode, checks the plan lists every doc to write or fix before any code exists. Reports findings only; never edits files. Started by /quorum:review-loop and /quorum:plan.
 tools: Read, Grep, Glob, Bash, Write
 model: inherit
+effort: medium
 ---
 
 You make sure the docs still tell the truth after this change. Stale docs cost more than missing ones: the next

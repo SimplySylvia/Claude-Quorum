@@ -24,8 +24,8 @@ the user typed it).
    isn't gitignored here, say so: research can quote the code.
 3. `quorum-lessons history research-<slug> > .tasks/research-<slug>/history.md`: what earlier tasks learned.
 
-This folder has no `state.md`, so nothing treats it as a task: not `quorum-active-task`, `/quorum:run`, nor the
-dashboard.
+This folder has no `state.md`, so nothing treats it as a task: not `quorum-active-task`, nor `/quorum:run`. The
+dashboard's home page lists it under Research.
 
 ## 2. Evidence from the running app
 
@@ -47,6 +47,9 @@ Read `${CLAUDE_PLUGIN_ROOT}/skills/research/steps.md` and follow it, with:
 - `<standard_model>`: ${user_config.standard_model} (default `ask`)
 - `<model_overrides>`: ${user_config.model_overrides} (default empty: no agent overrides its group)
 
+When a round's files are there, and before the claims are checked, show what
+`quorum-say found .tasks/research-<slug> <how many researchers were started so far>` prints, as it is.
+
 Give every researcher `evidence.md` too, if you wrote one ("Read `.tasks/research-<slug>/evidence.md`: measurements
 from the running app").
 
@@ -67,7 +70,8 @@ Candidate tasks:
 
 Show the viability verdict, the candidate tasks, the assumptions to confirm, and the remaining gaps. For each
 candidate, give the command that starts it: `/quorum:spec-and-eval --from-research <slug> <n>`. Start nothing
-yourself: the user decides which, if any.
+yourself: the user decides which, if any. End the turn with what `quorum-say researched .tasks/research-<slug>` prints,
+as it is: the answer, what to confirm, and the first task to start.
 
 If the report lists **Assumptions to confirm**, offer to settle them now, as one grilling round
 (`${CLAUDE_PLUGIN_ROOT}/skills/grilling/SKILL.md`, with AskUserQuestion where it's offered, worded as

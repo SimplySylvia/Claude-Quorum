@@ -17,7 +17,7 @@ const BREAKDOWN_FILES = ['architecture.md', 'patterns.md', 'security.md', 'votes
 // tasks-review/round-N/, and every task whose state.md names it with a map_task. Null for an invalid slug, a missing
 // map.md, or a ticket file with no Status: line. `sessionRoot` is one of the roots a run's finding paths are read
 // against, as a task's are.
-async function readMap($: EngineInterface, root: string, slug: string, sessionRoot: string, isSession: boolean): Promise<MapView | null> {
+export async function readMap($: EngineInterface, root: string, slug: string, sessionRoot: string, isSession: boolean): Promise<MapView | null> {
   if (!isMapSlug(slug)) return null
   const dir = `${root}/.tasks/map-${slug}`
   const mapMd = await readOr($, `${dir}/map.md`)
