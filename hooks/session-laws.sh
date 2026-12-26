@@ -3,7 +3,8 @@
 # A plugin can't ship an always-on CLAUDE.md, so this hook stands in for one. Keep the text short: it loads into
 # every session. In a git repo without REVIEW.md, it also suggests /quorum:init-pipeline. Never blocks.
 # On a `source` of `compact` it adds one line naming the session's task, run or map again, from
-# libexec/compact-note.sh and libexec/adopt.sh (their own git call, from the input's cwd first).
+# libexec/compact-note.sh and libexec/adopt.sh (their own git call, from the input's cwd first), and shows the person
+# `Chat shortened · <task> goes on at <stage>` (systemMessage), in the panels' words (libexec/pickup-card.sh).
 # It reads `source`, `session_id` and `cwd` from its input. On `resume` and `startup` only, when the session_id is
 # valid and the main working tree's .tasks/.run-sessions/<id> or .tasks/.map-sessions/<id> exists, it adds one line
 # per marker (the run marker first): a closed app session keeps its markers, so a reopened one hears of its own.
@@ -72,9 +73,10 @@ case $src in
   resume|startup) if [[ $sid =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ ]] && [ -n "$main" ]; then laws="$laws$(own_markers)"; fi ;;
 esac
 
-# compact_line: the line for a session after a compaction, or nothing. Run it inside $( ... ) only: it sets globals.
+# compact_line: two lines for a session after a compaction, the one the person sees and the one for Claude, or nothing.
+# Run it inside $( ... ) only: it sets globals.
 compact_line() {
-  local cmd
+  local cmd seen
   # shellcheck source=libexec/compact-note.sh
   . "$HERE/../libexec/compact-note.sh" || return 1
   # shellcheck source=libexec/adopt.sh
@@ -85,22 +87,26 @@ compact_line() {
   if [ -n "$CN_SLUG" ]; then
     if [ -n "$CN_RUN" ]; then cmd=/quorum:run
     else quorum_adopt_command "$CN_STATUS" "$CN_SLUG"; cmd=$QA_CMD; fi
-    printf 'Context compacted · %s at %s · next %s\n' "$CN_SLUG" "${CN_STATUS:-?}" "$cmd"
+    seen="$CN_SLUG goes on"
+    if pc_read "$CN_MAIN/.tasks/$CN_SLUG"; then pc_stage 0; seen="$seen$PC_WHERE"; fi
+    printf 'Chat shortened · %s\nContext compacted · %s at %s · next %s\n' "$seen" "$CN_SLUG" "${CN_STATUS:-?}" "$cmd"
   elif [ -n "$CN_RUN" ]; then
-    printf 'Context compacted · the run continues · next /quorum:run\n'
+    printf 'Chat shortened · the run goes on\nContext compacted · the run continues · next /quorum:run\n'
   elif [ -n "$CN_MAP" ]; then
-    printf 'Context compacted · map %s · next /quorum:map %s\n' "$CN_MAP" "$CN_MAP"
+    printf 'Chat shortened · the %s map goes on\nContext compacted · map %s · next /quorum:map %s\n' "$CN_MAP" "$CN_MAP" "$CN_MAP"
   else
     return 1
   fi
 }
 
 # After a compaction: one line naming the task, run or map again (libexec/compact-note.sh). Reads only.
+seen=''
 if [ "$src" = compact ]; then
   note=$(compact_line 2>/dev/null) || note=''
-  if [ -n "$note" ]; then laws="$laws
-$note"; fi
+  if [ -n "$note" ]; then seen=${note%%$'\n'*} laws="$laws
+${note#*$'\n'}"; fi
 fi
 
-jq -n --arg ctx "$laws" '{hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: $ctx}}'
+jq -n --arg ctx "$laws" --arg seen "$seen" '(if $seen == "" then {} else {systemMessage: $seen} end)
+  + {hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: $ctx}}'
 exit 0

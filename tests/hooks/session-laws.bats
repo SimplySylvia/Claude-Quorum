@@ -201,6 +201,23 @@ expect_line() {
   expect_line 'Context compacted · demo at IN_REVIEW · next /quorum:review-loop'
 }
 
+# shown: what the hook shows the person for session s1 and SOURCE ($1): its systemMessage, or `none`.
+shown() {
+  cf_input "$BATS_TEST_TMPDIR/in.json" s1 "$WORK" "$1"
+  env -u CLAUDE_CODE_SESSION_ID CLAUDE_PROJECT_DIR="$WORK" "$HOOKS/session-laws.sh" < "$BATS_TEST_TMPDIR/in.json" |
+    jq -r '.systemMessage // "none"' | tr -d '\r'
+}
+
+@test "session-laws: compact shows the person the task and its stage in plain words" {
+  cf_map s1 big
+  [ "$(shown compact)" = 'Chat shortened · the big map goes on' ]
+  cf_task demo IN_REVIEW; cf_pointer s1 demo
+  [ "$(shown compact)" = 'Chat shortened · demo goes on at Review, round 1' ]
+  cf_task demo ESCALATED
+  [ "$(shown compact)" = 'Chat shortened · demo goes on' ]
+  [ "$(shown resume)" = none ]
+}
+
 @test "session-laws: compact PLANNING gives /quorum:plan" {
   cf_task demo PLANNING; cf_pointer s1 demo
   before=$(cf_snap)

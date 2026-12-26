@@ -24,16 +24,25 @@
 #     pointer, then the run marker, then the map marker, with `mv -n`, and checks that the source is gone and the
 #     target is there. When one move fails it moves back every file it moved (returns 2). When all moved, it appends
 #     `adopted` to the run marker unless it has the line, sets QA_LOG to OLD's transcript (quorum_adopt_log) and
-#     QA_LINE to the line, and returns 0:
-#       Cleared <N> requests · <slug> carried over at <status> · next <command>
-#     <N> is `quorum-session requests QA_LOG`, else the line opens `Cleared the context`. <slug> is the moved
-#     pointer's line 1, else the moved run marker's `slug` line; <status> is its state.md status, `?` when unreadable.
-#     A moved run marker gives `next /quorum:run` (`the run carried over` with no slug). A moved pointer alone names
-#     the command for its status; with no valid slug it reads `the task carried over · next /quorum:run`. A moved map
-#     marker alone gives `map <map> carried over · next /quorum:map <map>`. It also sets, for quorum_adopt_record,
-#     QA_NEW (NEW), QA_MOVED (the kinds moved, space separated), QA_SLUG and QA_STAGE (the status, only with a slug)
-#     and QA_N (the request count, only when all digits); each is empty otherwise, and all are reset at its start.
+#     QA_LINE to the line the person reads, and returns 0:
+#       Chat cleared · <slug> carried over at <stage>
+#     <slug> is the moved pointer's line 1, else the moved run marker's `slug` line. <stage> is where the task is in
+#     the panels' words, as `Review, round 2` (libexec/pickup-card.sh), left out with its ` at ` when state.md can't be
+#     read or the task is stopped. With no valid slug the line names `the run`, `the task`, `the <map> map` or `the map` (QA_WHAT). QA_CMD is
+#     the command that goes on: /quorum:run for a moved run marker or a task with no slug, the one for its status for a
+#     moved pointer alone, and `/quorum:map <map>` for a map marker alone. It also sets, for quorum_adopt_record,
+#     QA_NEW (NEW), QA_MOVED (the kinds moved, space separated), QA_SLUG and QA_STAGE (the status, `?` when unreadable,
+#     only with a slug) and QA_N (`quorum-session requests QA_LOG`, only when all digits); each is empty otherwise, and
+#     all are reset at its start.
 #     It removes OLD's cleared record (QA_MAIN/.tasks/.cleared-sessions/OLD) once a file has moved, and only then.
+# quorum_adopt_late BY
+#     after quorum_adopt returned 0, rewrites QA_LINE for a task found late. BY `second-prompt` gives
+#     `Chat cleared · <what> picked up at your second message`; a slash command gives `… found when you ran <BY>`;
+#     anything else gives `… found by Quorum`.
+# quorum_adopt_context BIN
+#     after quorum_adopt returned 0, prints what Claude is told: QA_LINE, `Next: <QA_CMD>`, and, for a task whose
+#     state.md can be read, the card that says where it left off (pc_card) with the words that ask Claude to show it.
+#     The card is written here so that it needs no model, and Claude shows it as text so that it reads on a phone.
 # quorum_adopt_record LINE BY
 #     after quorum_adopt returned 0, writes QA_MAIN/.tasks/.cleared-sessions/QA_NEW: the keys line, slug, stage,
 #     requests, moved, by and at (epoch seconds), one per line. slug and stage are left out with no QA_SLUG, requests
@@ -45,15 +54,18 @@
 #     `CLAUDE_CODE_SESSION_ID=NEW BIN/quorum-active-task --all`. When NEW is a valid id with no file in MAIN/.tasks, it
 #     reads the old id from NEW's own transcript (quorum_adopt_log, then quorum_adopt_old_id) and runs quorum_adopt on
 #     that one id. After an adoption it writes the cleared record (quorum_adopt_record, a failure ignored), prints
-#     `QA_LINE · found by BY` on stderr and returns 0. Every other case returns
-#     1 and prints nothing. It writes no usage row: the hook does.
+#     quorum_adopt_context on stderr, its line saying what found the task, and returns 0. Every other case returns 1
+#     and prints nothing. It writes no usage row: the hook does.
 # quorum_adopt_command STATUS SLUG
 #     sets QA_CMD to the command a task at STATUS takes next: `/quorum:spec-and-eval SLUG` at SPECCING, /quorum:plan at
 #     PLANNING or DRAFT-AWAITING-VISUAL-SIGNOFF, /quorum:review-loop at IN_REVIEW, /quorum:blind-test at CONVERGED,
 #     else /quorum:run. It prints nothing and starts no subshell. quorum_adopt uses it for a moved pointer.
 # Every helper's stderr goes to /dev/null. Bash 3.2 compatible.
 
-QA_ROOT='' QA_MAIN='' QA_LOG='' QA_LINE='' QA_CMD='' QA_SLUG='' QA_STAGE='' QA_N='' QA_MOVED='' QA_NEW=''
+# shellcheck source=libexec/pickup-card.sh
+. "${BASH_SOURCE[0]%/*}/pickup-card.sh" || return 1
+
+QA_ROOT='' QA_MAIN='' QA_LOG='' QA_LINE='' QA_WHAT='' QA_CMD='' QA_SLUG='' QA_STAGE='' QA_N='' QA_MOVED='' QA_NEW=''
 # The patterns sit in variables, as bash 3.2's =~ needs (bin/quorum-active-task does the same).
 QA_ID_PAT='^[A-Za-z0-9][A-Za-z0-9_-]*$'
 QA_SLUG_PAT='^[A-Za-z0-9][A-Za-z0-9._-]*$'
@@ -102,8 +114,8 @@ quorum_adopt_command() {
 }
 
 quorum_adopt() {
-  local bin=$1 old=$2 new=$3 out tasks kind moved='' k run slug='' status n head middle='' cmd='' map
-  QA_ROOT='' QA_MAIN='' QA_LOG='' QA_LINE='' QA_SLUG='' QA_STAGE='' QA_N='' QA_MOVED='' QA_NEW=''
+  local bin=$1 old=$2 new=$3 out tasks kind moved='' k run slug='' status n map offered=0
+  QA_ROOT='' QA_MAIN='' QA_LOG='' QA_LINE='' QA_WHAT='' QA_CMD='' QA_SLUG='' QA_STAGE='' QA_N='' QA_MOVED='' QA_NEW=''
   # Resolved with the old id: above the repo, only the old id's pointer makes the repo the root.
   out=$(CLAUDE_CODE_SESSION_ID="$old" "$bin/quorum-active-task" --all 2>/dev/null) || return 3
   { IFS= read -r _; IFS= read -r QA_ROOT; IFS= read -r _; IFS= read -r QA_MAIN; } <<EOF
@@ -141,7 +153,6 @@ EOF
     n=$(CLAUDE_PROJECT_DIR="$QA_ROOT" "$bin/quorum-session" requests "$QA_LOG" 2>/dev/null) || n=''
     n=${n%$'\r'}
   fi
-  case $n in ''|*[!0-9]*) head='Cleared the context' ;; *) head="Cleared $n requests" ;; esac
 
   case " $moved " in *" active "*)
     _qa_first_line "$tasks/.active-sessions/$new"
@@ -160,28 +171,51 @@ EOF
     case $status in ''|*[!A-Za-z_-]*) status='?' ;; esac
   fi
 
-  if [ -n "$slug" ]; then middle="$slug carried over at $status"; fi
+  QA_WHAT=$slug
   case " $moved " in
     *" run "*)
-      [ -n "$slug" ] || middle='the run carried over'
-      cmd=/quorum:run ;;
+      : "${QA_WHAT:=the run}"
+      QA_CMD=/quorum:run ;;
     *" active "*)
-      if [ -z "$slug" ]; then middle='the task carried over'; cmd=/quorum:run
-      else
-        quorum_adopt_command "$status" "$slug"; cmd=$QA_CMD
+      if [ -z "$slug" ]; then QA_WHAT='the task' QA_CMD=/quorum:run
+      else quorum_adopt_command "$status" "$slug"
       fi ;;
     *)
       _qa_first_line "$tasks/.map-sessions/$new"
       if [[ $QA_FIRST =~ $QA_MAP_PAT ]]; then map=$QA_FIRST
-        middle="map $map carried over"; cmd="/quorum:map $map"
-      else middle='the map carried over'; cmd=/quorum:map
+        QA_WHAT="the $map map" QA_CMD="/quorum:map $map"
+      else QA_WHAT='the map' QA_CMD=/quorum:map
       fi ;;
   esac
-  QA_LINE="$head · $middle · next $cmd"
+  QA_LINE="Chat cleared · $QA_WHAT carried over"
+  if [ -n "$slug" ] && pc_read "$QA_ROOT/.tasks/$slug"; then
+    case " $moved " in *" run "*) if pc_offered "$run"; then offered=1; fi ;; esac
+    pc_stage "$offered"
+    QA_LINE="$QA_LINE$PC_WHERE"
+  fi
   QA_NEW=$new QA_MOVED=${moved# }
   if [ -n "$slug" ]; then QA_SLUG=$slug QA_STAGE=$status; fi
   case $n in ''|*[!0-9]*) ;; *) QA_N=$n ;; esac
   return 0
+}
+
+# quorum_adopt_late BY and quorum_adopt_context BIN: see the header.
+quorum_adopt_late() {
+  case $1 in
+    second-prompt) QA_LINE="Chat cleared · $QA_WHAT picked up at your second message" ;;
+    /*) QA_LINE="Chat cleared · $QA_WHAT found when you ran $1" ;;
+    *) QA_LINE="Chat cleared · $QA_WHAT found by Quorum" ;;
+  esac
+}
+quorum_adopt_context() {
+  local bin=$1 marker='' branch='' card=''
+  if [ -n "$QA_SLUG" ]; then
+    case " $QA_MOVED " in *" run "*) marker="$QA_MAIN/.tasks/.run-sessions/$QA_NEW" ;; esac
+    branch=$(cd "$QA_ROOT" 2>/dev/null && "$bin/quorum-branch" branch-of "$QA_SLUG" 2>/dev/null) || branch=''
+    card=$(pc_card "$QA_ROOT/.tasks/$QA_SLUG" "$QA_SLUG" "$QA_N" "$marker" "${branch%$'\r'}") || card=''
+  fi
+  printf '%s\nNext: %s\n' "$QA_LINE" "$QA_CMD"
+  [ -z "$card" ] || printf '\nStart your next reply with this card, word for word, then go on:\n\n%s\n' "$card"
 }
 
 # quorum_adopt_record LINE BY: see the header.
@@ -216,7 +250,8 @@ EOF
   new_log=$(quorum_adopt_log "$bin" "$root" "$new") || return 1
   old=$(quorum_adopt_old_id "$new_log" "$new") || return 1
   quorum_adopt "$bin" "$old" "$new" || return 1
-  quorum_adopt_record "$QA_LINE · found by $by" "$by" || true
-  printf '%s · found by %s\n' "$QA_LINE" "$by" >&2 || true
+  quorum_adopt_late "$by"
+  quorum_adopt_record "$QA_LINE" "$by" || true
+  quorum_adopt_context "$bin" >&2 || true
   return 0
 }

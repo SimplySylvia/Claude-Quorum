@@ -1065,12 +1065,14 @@ the cleared session's pointer, run marker and map marker, all or none, in this o
 SessionStart: the new transcript's `derived-from` record with `via: clear`, which names the old id, is written only
 after it. The hook reads the transcript's first 10 lines without waiting. In the desktop app the file isn't there yet
 at the first prompt, so the hook tries again at the second. It follows one hop, only the id the new transcript
-names, and moves nothing when the new id already has a file. After a move it prints one line, as a system message
-and as context for the model: `Cleared <N> requests · <slug> carried over at <status> · next <command>`, ending
-` · picked up at your second prompt` when it took two prompts. `quorum-active-task --adopt [--by <command>]` does the
+names, and moves nothing when the new id already has a file. After a move it prints one line as a system message,
+`Chat cleared · <slug> carried over at <stage>`, or `Chat cleared · <slug> picked up at your second message` when it took
+two prompts. The model's context gets the same line, `Next: <command>`, and the card that says where the task was left
+off, with the words that ask Claude to start its reply with it. `libexec/pickup-card.sh` writes the card from
+`state.md`, `plan.md` and the run marker: [Picking a task up again](running-a-task.md#picking-a-task-up-again). `quorum-active-task --adopt [--by <command>]` does the
 same adoption when the hook hasn't, for a session with an id and no pointer or marker, then prints the slug as plain
-`quorum-active-task` does. After a move it prints the line on stderr, ending ` · found by <command>`
-(`quorum-active-task --adopt` by default). The stages run it with `--by /quorum:<stage>`, and `quorum-run enter` and
+`quorum-active-task` does. After a move it prints that context on stderr, its line reading `found when you ran <command>`,
+or `found by Quorum` for a `--by` that isn't a slash command. The stages run it with `--by /quorum:<stage>`, and `quorum-run enter` and
 `quorum-map enter` make the same fallback, found by `/quorum:run` and `/quorum:map`. <a id="leftovers"></a>**Session files left behind.** A crash, a closed app or a resume leaves a session's pointer, run
 marker and map marker in the main tree's `.tasks/`. `quorum-session leftovers` lists those of every session but the
 calling one (`CLAUDE_CODE_SESSION_ID`), one tab-separated line per file, in id byte order:
@@ -1078,8 +1080,8 @@ calling one (`CLAUDE_CODE_SESSION_ID`), one tab-separated line per file, in id b
 or `map`; for one id the pointer comes first, then the run marker, then the map marker. SLUG and TIME are `-` when
 unreadable. HINTS is `hints: session file, transcript` or `hints: none`: a `sessions/*.json` under `CLAUDE_CONFIG_DIR`
 (default `~/.claude`) names the id, or a transcript exists for it. They are hints, not proof that a session is alive
-or gone. Before listing, it adopts the calling session's own pre-clear id's files (stderr, ending `· found by
-quorum-session leftovers`), so they aren't listed as another session's. It exits 0 and prints nothing when there are
+or gone. Before listing, it adopts the calling session's own pre-clear id's files (stderr, its line ending `found by
+Quorum`), so they aren't listed as another session's. It exits 0 and prints nothing when there are
 none. `quorum-session leftovers --remove <id>` removes that id's three files and prints `removed .tasks/<folder>/<id>`
 for each. It exits 1 when it found none, 3 when a file is still there after the attempt (a stderr line names it; the others are still removed), and 2 for no id, an invalid id, the calling session's own id or another
 argument, before it adopts or removes anything. It never removes anything else. `/quorum:run` and `/quorum:map` list
@@ -1088,7 +1090,7 @@ the leftovers and ask before removing any, in batches of at most 4; `--yes` only
 files: quorum-session leftovers --remove <id>` when the other session's id is valid. At `resume` and `startup`,
 `hooks/session-laws.sh` also adds one line to the session's context for each run or map marker held under its own id,
 naming its time, its slug and `quorum-run leave <id>` or `quorum-map leave <id>`. It looks in `CLAUDE_PROJECT_DIR`,
-else the input's `cwd`, else the current directory, and deletes nothing. <a id="cleared-record"></a>**The cleared record.** After each adoption that moved a file (the hook's and the fallback's), the adopting code writes `.tasks/.cleared-sessions/<new id>` in the main working tree, as `.<new id>.tmp` and a rename, so a reader never sees half a file. It is plain `key value` lines, a value being everything after the first space: `line` (the line as shown, late note included), `slug` and `stage` (left out when the line names no task), `requests` (left out when the count is unknown), `moved` (`active`, `run`, `map`), `by` (`first-prompt`, `second-prompt` or the fallback's command) and `at` (seconds since the epoch). A control character in a value becomes a space. If the write fails, the files stay moved and the line still prints. The next adoption removes the old id's record, and a session end on any reason but `clear` and `other` removes the session's own. The dashboard's [cleared divider](dashboard-reference.md#the-cleared-divider) reads it. <a id="project-folder"></a>**The
+else the input's `cwd`, else the current directory, and deletes nothing. <a id="cleared-record"></a>**The cleared record.** After each adoption that moved a file (the hook's and the fallback's), the adopting code writes `.tasks/.cleared-sessions/<new id>` in the main working tree, as `.<new id>.tmp` and a rename, so a reader never sees half a file. It is plain `key value` lines, a value being everything after the first space: `line` (the line as shown), `slug` and `stage` (left out when the line names no task), `requests` (left out when the count is unknown), `moved` (`active`, `run`, `map`), `by` (`first-prompt`, `second-prompt` or the fallback's command) and `at` (seconds since the epoch). A control character in a value becomes a space. If the write fails, the files stay moved and the line still prints. The next adoption removes the old id's record, and a session end on any reason but `clear` and `other` removes the session's own. The dashboard's [cleared divider](dashboard-reference.md#the-cleared-divider) reads it. <a id="project-folder"></a>**The
 project folder.** `quorum-active-task --root` prints the root, the folder whose `.tasks/` Quorum uses. When
 `CLAUDE_PROJECT_DIR` names a directory, that directory is the root, with one exception. When that directory is in no
 git work tree, the current directory's repository has its top folder inside it (compared as physical paths, so
@@ -1292,7 +1294,7 @@ Each ticket criterion is settled and confirmed at the spec stage, so the plan ch
 | `hooks/` | `hooks.json`; `session-laws.sh`, `pre-compact.sh` (the PreCompact hook), `pretool-guards.sh` (the one PreToolUse hook, which runs `block-source-read.sh`, `protect-checks.sh`, `map-guard.sh`, `run-guard.sh` and `secret-guard.sh`), `stop-verify.sh`, `save-report.sh`, `report-scope.sh`, `record-pr.sh`, `save-usage.sh`, `usage-scan.sh`, `session-end.sh`, `prompt-adopt.sh`, `task-context.sh`, `shell-words.sh`, `guard-prelude.sh`, `hook-input.sh`, `verify-key.sh`; and `dashboard/`, the dashboard's hooks module. What the guards do: [Guardrails](guardrails.md) |
 | `types/` | The type contract for the values the dashboard keeps in the session |
 | `bin/` | 29 [helpers](#helpers), on the Bash PATH while the plugin is enabled |
-| `libexec/` | Git support for `quorum-git` and the helpers, `step-files.sh`, how a plan step's line lists its files, `adopt.sh`, the adoption after a clear that `prompt-adopt.sh` and the helpers share (`session-laws.sh` also uses its status-to-command choice), and `compact-note.sh`, the direct reads of the task, run and map that `pre-compact.sh` and `session-laws.sh` share |
+| `libexec/` | Git support for `quorum-git` and the helpers, `step-files.sh`, how a plan step's line lists its files, `adopt.sh`, the adoption after a clear that `prompt-adopt.sh` and the helpers share (`session-laws.sh` also uses its status-to-command choice), `pickup-card.sh`, where a task is in plain words and the card that says where it was left off, and `compact-note.sh`, the direct reads of the task, run and map that `pre-compact.sh` and `session-laws.sh` share |
 | `guides/` | The guides the README links to |
 | `tests/` | bats tests for every hook and helper, `claude plugin test` tests for the dashboard, fixture repos per stack, and `e2e/sales-app`, a small runnable app for live end-to-end runs |
 | `evals/` | The `claude plugin eval` suite (listed in [CONTRIBUTING.md](../CONTRIBUTING.md#evals)) |

@@ -19,7 +19,7 @@
 #
 # enter first adopts the files of the session a clear ended, when this session has none and its transcript names that
 # one (libexec/adopt.sh's quorum_adopt_fallback, after every argument is checked), and says so on stderr with
-# `· found by /quorum:run`. It takes the run's own flags in any order: --until STAGE (spec, plan, build, review, blind
+# `found when you ran /quorum:run`. It takes the run's own flags in any order: --until STAGE (spec, plan, build, review, blind
 # or pr), --yes, --research, --no-research, --deep-research [quick|standard|deep] (standard when no level follows) and
 # --models.
 # The marker's lines:

@@ -17,7 +17,7 @@ import { hidePanels, pressDashboard, pressPlan, upOf } from '../act/tabs'
 import { getAgents, getMap, getMapStates, getPr, getReviews, getRun, getTask } from '../state/atoms'
 import type { On } from '../state/constants'
 import { memory, offerKeys, offers } from '../state/memory'
-import { bandCard, bandResume } from './cards'
+import { bandCard, bandReady, bandResume } from './cards'
 import { nowWith, prOf, railProgress, reviewProgress, reviewWith, runningRoles } from '../model/words'
 
 // The rail's row, as the AbovePrompt hook draws it: null where the hook leaves the row to the engine (no task, review
@@ -59,8 +59,10 @@ async function railRow($: EngineInterface, e: RenderOf<'AbovePrompt'>) {
     isPlanWaiting: isApproveWait(t.status, t.marks),
     isAsking: memory.runTurn.asking > 0,
     isOffer: memory.liveOffer !== null,
+    isClearing: memory.filledOffer !== null,
     view,
-    command: nextOf(now.badge, { view, until: marker?.until ?? '' }, e.props.isWorking || now.agentType !== null || now.record === 'live'),
+    // Right after a clear the rail and the card under it offer the same command.
+    command: memory.ready !== null ? memory.ready.command : nextOf(now.badge, { view, until: marker?.until ?? '' }, e.props.isWorking || now.agentType !== null || now.record === 'live'),
     isPanelUp: up.includes(QUORUM_PANE),
     problems: problemsOf(t),
     isProofStale: t.isProofStale,
@@ -102,7 +104,7 @@ export function registerBand(on: On) {
     // The keys show while the band draws the card's rows; a placed row's own hook sets them for that form.
     const shown = bandKeysShown(e.surface, memory.liveOffer !== null && offers.get(memory.liveOffer)?.isPlaced === true, card !== null, e.props.isCollapsed === true)
     if (shown !== null) offerKeys.keysShown = shown
-    const resume = card ? null : bandResume($, e)
+    const resume = card ? null : bandReady($, e) ?? bandResume($, e)
     if (!card && !resume) return row ?? next(e)
     const { Box } = $.ui.resolve(e)
     return <Box flexDirection="column">{row}{card ?? resume}</Box>

@@ -3,7 +3,7 @@
 import { AGENTS_PANE, dueTabs, FILES_PANE, PLAN_PANE, QUORUM_PANE as PANE, reopenTabs, TAB_TITLE } from '../model/tabs'
 import { liveReview } from '../model/task'
 import { settleAgents } from '../act/agents'
-import { retireOffer } from '../act/clear-offer'
+import { readyNow, retireOffer } from '../act/clear-offer'
 import { clearEdit } from '../act/edits'
 import { redraw } from '../act/redraw'
 import { refresh } from '../act/refresh'
@@ -101,9 +101,17 @@ export function registerSession(on: On, maxRounds: number) {
 }
 
 export function registerSessionEnd(on: On) {
-  // A session ends (a /clear included, which fires no session.start): no card outlives it.
-  on('session.end', ($, e, next) => {
-    retireOffer()
+  // A session ends (a /clear included, which fires no session.start): no card outlives it. After a clear, which the
+  // desktop app reports as `other`, the card that offers to go on takes their place until the person sends something.
+  on('session.end', async ($, e, next) => {
+    const isClear = e.reason === 'clear' || e.reason === 'other'
+    const epoch = memory.offerEpoch
+    const ready = isClear ? await readyNow($) : null
+    // A turn or a session that started meanwhile has retired the cards already.
+    if (epoch === memory.offerEpoch) {
+      retireOffer()
+      memory.ready = ready
+    }
     redraw($)
     return next(e)
   }).catch(($, e, next) => next(e))

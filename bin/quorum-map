@@ -50,7 +50,7 @@
 #                                                    hooks/session-end.sh ends it when the session ends, except on
 #                                                    a clear. enter first adopts the files of the session a clear
 #                                                    ended (libexec/adopt.sh's quorum_adopt_fallback, saying
-#                                                    `· found by /quorum:map` on stderr), then finds
+#                                                    `found when you ran /quorum:map` on stderr), then finds
 #                                                    the main tree again
 #   quorum-map sessions                              SESSION<TAB>SLUG<TAB>STARTED (YYYY-MM-DD HH:MM) for each map
 #                                                    session; one left by a session that crashed stays until leave

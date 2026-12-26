@@ -486,8 +486,7 @@ T=$'\t'
   [ -z "$output" ]
   [ ! -e .tasks/.active-sessions/old-1 ]; [ ! -e .tasks/.run-sessions/old-1 ]
   [ -f .tasks/.active-sessions/new-1 ]; [ -f .tasks/.run-sessions/new-1 ]
-  [ "$(printf '%s\n' "$stderr" | wc -l | tr -d ' ')" -eq 1 ]
-  [[ "$stderr" == *" · found by quorum-session leftovers" ]]
+  [[ "$stderr" == "Chat cleared · "*" found by Quorum"$'\n'* ]]
 }
 
 @test "leftovers: adopt: a via other than clear moves nothing and the old id is listed" {

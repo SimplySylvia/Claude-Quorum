@@ -14,7 +14,7 @@ Does things. Most of these never throw: the dashboard only watches, so a failure
 | `skill-record.ts` | Records the command skill last started, and works out the badge |
 | `lookups.ts` | Asks GitHub for the task's PR, and `bin/quorum-map` for a map's task states |
 | `diffs.ts` | Runs git for a file's diff in the Files tab, one at a time |
-| `clear-offer.ts` | Shows and retires the `/clear` offer and the resume card, and what their buttons and keys do |
+| `clear-offer.ts` | Shows and retires the `/clear` offer, the card that offers to go on after a clear and the resume card, and what their buttons and keys do |
 | `divider.ts` | Places the divider after a clear that carried a task over |
 | `notes.ts` | Saves a note to `plan-notes.md`, the dashboard's only write |
 | `prompt.ts` | Puts a command in the prompt, for the person to send |

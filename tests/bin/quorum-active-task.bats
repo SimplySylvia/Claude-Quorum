@@ -542,28 +542,29 @@ adopt_setup() {
   point old-1 demo
   clear_fixture "$@"
 }
-ADOPT_LINE='Cleared 2 requests · demo carried over at BUILDING · next /quorum:run'
+# first_line: stderr's first line; the rest is what Claude is told (libexec/adopt.sh).
+first_line() { printf '%s\n' "${stderr%%$'\n'*}"; }
 
-@test "adopt: --adopt moves the files, prints the slug, and ends the line found by quorum-active-task --adopt" {
+@test "adopt: --adopt moves the files, prints the slug, and says Quorum found it" {
   adopt_setup
   "$BIN/quorum-run" enter old-1 --yes
   run_before=$(cat .tasks/.run-sessions/old-1)
   as new-1 --adopt
   [ "$status" -eq 0 ]
   [ "$output" = demo ]
-  [ "$stderr" = "$ADOPT_LINE · found by quorum-active-task --adopt" ]
+  [ "$(first_line)" = 'Chat cleared · demo found by Quorum' ]
   [ ! -e .tasks/.active-sessions/old-1 ]
   [ ! -e .tasks/.run-sessions/old-1 ]
   [ "$(cat .tasks/.active-sessions/new-1)" = demo ]
   [ "$(cat .tasks/.run-sessions/new-1)" = "$run_before"$'\n'adopted ]
 }
 
-@test "adopt: --by /quorum:plan ends the line found by /quorum:plan" {
+@test "adopt: --by /quorum:plan says which command found it" {
   adopt_setup
   as new-1 --adopt --by /quorum:plan
   [ "$status" -eq 0 ]
   [ "$output" = demo ]
-  [ "$stderr" = "$ADOPT_LINE · found by /quorum:plan" ]
+  [ "$(first_line)" = 'Chat cleared · demo found when you ran /quorum:plan' ]
 }
 
 @test "adopt: cleared-record the fallback's record names its command as by" {
@@ -575,15 +576,15 @@ ADOPT_LINE='Cleared 2 requests · demo carried over at BUILDING · next /quorum:
     [ "$status" -eq 0 ]
     f=.tasks/.cleared-sessions/new-1
     [ "$(sed -n 's/^by //p' "$f")" = "$by" ]
-    [ "$(sed -n 's/^line //p' "$f")" = "$ADOPT_LINE · found by $by" ]
+    [ "$(sed -n 's/^line //p' "$f")" = 'Chat cleared · demo found by Quorum' ]
   done
 }
 
-@test "adopt: the line counts the old transcript's requests" {
+@test "adopt: the card counts the old transcript's requests" {
   adopt_setup
   as new-1 --adopt
   [ "$status" -eq 0 ]
-  [[ "$stderr" == "Cleared 2 requests · "* ]]
+  [[ "$stderr" == *'**Picked up demo** · 2 requests cleared'* ]]
 }
 
 @test "adopt: a session that already has a pointer adopts nothing" {
@@ -616,7 +617,7 @@ ADOPT_LINE='Cleared 2 requests · demo carried over at BUILDING · next /quorum:
     as new-1 $m
     [ -f .tasks/.active-sessions/old-1 ]
     [ ! -e .tasks/.active-sessions/new-1 ]
-    [[ "$stderr" != *"found by"* ]]
+    [[ "$stderr" != *"found "* ]]
   done
 }
 
@@ -628,7 +629,7 @@ ADOPT_LINE='Cleared 2 requests · demo carried over at BUILDING · next /quorum:
   as new-1 --adopt
   [ "$status" -eq 0 ]
   [ "$output" = demo ]
-  [ "$stderr" = "$ADOPT_LINE · found by quorum-active-task --adopt" ]
+  [ "$(first_line)" = 'Chat cleared · demo found by Quorum' ]
   [ -f .tasks/.active-sessions/new-1 ]
   [ ! -e "$PARENT/.tasks" ]
 }

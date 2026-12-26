@@ -117,7 +117,35 @@ The offer is three plain lines, with no question:
   flags, `--models`, the task and the stage count.
 - A run typed with new flags starts its settings afresh.
 
-With the dashboard, the offer also shows as a card with **Clear now** and **Continue as is**. See [The /clear offer card](dashboard-reference.md#the-clear-offer-card).
+With the dashboard, the offer also shows as a card with **Clear and continue** and **Keep going**. See [The /clear offer card](dashboard-reference.md#the-clear-offer-card).
+
+### Picking a task up again
+
+After a clear, the dashboard offers to go on before you type
+([The ready to continue card](dashboard-reference.md#the-ready-to-continue-card)). Your first message, or the first
+Quorum command, then gives the new chat its task, and one line says so:
+
+- `Chat cleared · csv-export carried over at Review, round 2`
+- `Chat cleared · csv-export picked up at your second message`, in the desktop app when you typed something else first
+- `Chat cleared · csv-export found when you ran /quorum:build`
+
+Claude's reply then starts with a card that says where you left off. A script writes it from the task's files, so the
+facts don't depend on what Claude remembers:
+
+```markdown
+**Picked up csv-export** · 42 requests cleared
+
+Review, round 2 of 3 · on `feat/csv-export`
+
+- **Done:** Spec, plan and 4 of 4 steps
+- **Last:** Both problems from round 1 are fixed
+- **Next:** Reviewers read only the new lines
+- **Stops at:** Your review
+```
+
+A row with nothing to say is left out. **Stops at** shows only in a run, and follows the settings it carries over. When
+Claude shortens a long chat by itself, the line reads `Chat shortened · csv-export goes on at Build, step 3`, with no
+card.
 
 ## Steering a run with a note
 

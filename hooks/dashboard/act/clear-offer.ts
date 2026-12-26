@@ -3,13 +3,18 @@
 
 import type { EngineInterface, Hook } from 'claude-code'
 import { gateOf, parseClearOffer, SAVED_FILES } from '../model/clear-offer'
-import type { OfferForm } from '../model/clear-offer'
+import type { OfferForm, OfferState } from '../model/clear-offer'
+import { nextOf } from '../model/badge'
+import { readyMap, readyTask, whereWords } from '../model/ready'
+import { prOf } from '../model/words'
 import { parseResumeCard } from '../model/resume-card'
 import { gitPaths, readOr } from '../read/files'
+import { getMap, getPr, getRun, getTask } from '../state/atoms'
 import { CLEAR_APP_CARD, CLEAR_KEYS, CLEAR_PLACED_ROW } from '../state/constants'
 import { memory, offerKeys, offers } from '../state/memory'
 import { fillPrompt } from './prompt'
 import { redraw } from './redraw'
+import { badgeNow } from './skill-record'
 
 const OFFERS_KEPT = 20
 
@@ -41,10 +46,26 @@ export function placedKeysShown(surface: string, isLive: boolean, onScreen: unkn
 // Whether the live card shows the warning line.
 export const isLiveWarned = () => memory.liveOffer !== null && memory.warnedOffer === memory.liveOffer
 
+// What the card of offer `id` says now.
+export function offerState(id: number): OfferState {
+  if (id !== memory.liveOffer) return 'old'
+  return memory.filledOffer === id ? 'filled' : memory.warnedOffer === id ? 'warned' : 'live'
+}
+
+// The prompt's text changed: the card says `Press Enter to clear` only while `/clear` is what Enter would send.
+export function notePrompt($: EngineInterface, text: string) {
+  offerKeys.isPromptEmpty = isEmptyText(text)
+  if (memory.filledOffer === null || text.trim() === '/clear') return
+  memory.filledOffer = null
+  redraw($)
+}
+
 export function retireOffer() {
   memory.liveOffer = null
   memory.liveResume = null
+  memory.ready = null
   memory.warnedOffer = null
+  memory.filledOffer = null
   offerKeys.isPromptEmpty = false
   offerKeys.keysShown = false
   memory.offerEpoch++
@@ -84,8 +105,9 @@ export async function showOffer($: EngineInterface, text: string): Promise<void>
   }
 }
 
-// Clear now: /clear alone, only over an empty draft, never sent; for the live card only. A draft it cannot read, or any
-// other text, keeps the draft and shows the warning; a fill that fails or is refused shows nothing.
+// Clear and continue: /clear alone, only over an empty draft, never sent; for the live card only. Once it is in the
+// prompt the card says to press Enter. A draft it cannot read, or any other text, keeps the draft and shows the warning;
+// a fill that fails or is refused shows nothing.
 export async function pressClear($: EngineInterface, id: number): Promise<void> {
   if (id !== memory.liveOffer) return
   memory.warnedOffer = null
@@ -93,21 +115,52 @@ export async function pressClear($: EngineInterface, id: number): Promise<void> 
   const draft = await $.prompt.read().catch(() => null)
   // A turn may have started while the read waited.
   if (id !== memory.liveOffer) return
-  if (draft !== null && draft.text === '/clear') return
-  if (draft !== null && draft.text.trim() === '') {
-    await $.prompt.fill({ text: '/clear', cursor: 6 }).catch(() => undefined)
+  if (draft !== null && (draft.text === '/clear' || draft.text.trim() === '')) {
+    const isFilled = draft.text === '/clear' || (await $.prompt.fill({ text: '/clear', cursor: 6 }).catch(() => null))?.isFilled === true
+    if (isFilled && id === memory.liveOffer) memory.filledOffer = id
+    redraw($)
     return
   }
   memory.warnedOffer = id
   redraw($)
 }
 
-// Continue as is: the resume command through fillPrompt, the draft kept as its arguments; for the live card only.
+// Undo: take the card's own `/clear` out of the prompt and show the choices again. Any other text stays.
+export async function pressUndo($: EngineInterface, id: number): Promise<void> {
+  if (id !== memory.liveOffer) return
+  const draft = await $.prompt.read().catch(() => null)
+  if (id !== memory.liveOffer) return
+  if (draft !== null && draft.text.trim() === '/clear') await $.prompt.fill({ text: '', cursor: 0 }).catch(() => undefined)
+  memory.filledOffer = null
+  redraw($)
+}
+
+// What the chat a clear just ended was on, for the "ready to continue" card: its map, else its task, with the command
+// the offer named, else /quorum:run in a run, else the task's own next one. Read as the session ends, since a clear
+// resets every atom; null when there is nothing to go on with, or a read fails.
+export async function readyNow($: EngineInterface) {
+  try {
+    const map = await getMap($)
+    if (map?.isSession) return readyMap(map.slug)
+    const t = await getTask($)
+    if (t === null) return null
+    const offer = memory.liveOffer === null ? undefined : offers.get(memory.liveOffer)
+    const isOffered = offer?.slug === t.slug
+    const own = async () => nextOf((await badgeNow($, t, prOf(t, await getPr($)))).badge, { view: null, until: '' }, false)
+    const command = isOffered && offer ? offer.resume : (await getRun($)) !== null ? '/quorum:run' : await own()
+    return readyTask(t.slug, whereWords(t, isOffered), command)
+  } catch {
+    return null
+  }
+}
+
+// Keep going: the resume command through fillPrompt, the draft kept as its arguments; for the live card only.
 // A key (`isKey`) went on the draft read when it was pressed, so it reads again: text that came since is kept and warned of.
 export async function pressContinue($: EngineInterface, id: number, isKey = false): Promise<void> {
   if (id !== memory.liveOffer) return
   const card = offers.get(id)
   memory.warnedOffer = null
+  memory.filledOffer = null
   redraw($)
   // The card's own `/clear` fill is not a draft of the person's: it gives way to the resume command, not its arguments.
   const draft = await $.prompt.read().catch(() => null)

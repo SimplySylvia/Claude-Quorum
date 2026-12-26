@@ -27,7 +27,7 @@ function railAt(status: string, o: At = {}): Rail {
   const badge = badgeFor({ slug: 'csv-export', status, risk, isFast: false, blindRuns: 0, marks, rail, agentType, record, maxRounds: 3 })
   const view = o.run ? runView(RUN, status, risk, { ...TURN, ...(o.run === true ? {} : o.run) }) : null
   return taskRail({
-    badge, stages: rail.stages, status, isPlanWaiting: isApproveWait(status, marks), isAsking: false, isOffer: false, view,
+    badge, stages: rail.stages, status, isPlanWaiting: isApproveWait(status, marks), isAsking: false, isOffer: false, isClearing: false, view,
     command: nextOf(badge, { view, until: '' }, agentType !== null || record === 'live'), isPanelUp: true, problems: [], isProofStale: false, progress: '',
     checks: null, files: 0, steps: { total: marks.planSteps, built: marks.built.length }, stop: { cause: '', blocks: 0, timeouts: 0 }, pr: 0, ...o.facts,
   })
@@ -51,6 +51,7 @@ test('the rail reads the same way in every state of the board', () => {
     ['your move', railAt('PLANNING', { marks: PLANNED, facts: { files: 5 } }), '◆ Plan approve it ✓◆○○○○ 4 steps, 5 files [Read the plan]'],
     ['ready for the next stage', railAt('BUILDING', { risk: 'LOW', marks: BUILT, facts: { checks: CHECKS } }), '◆ Review ready to start ✓✓✓◆–○ 24 of 24 checks pass [Start review]'],
     ['a fresh start offered', railAt('IN_REVIEW', { marks: { ...BUILT, round: 2 }, facts: { isOffer: true } }), '◆ Review start fresh? ✓✓✓◆○○ Everything is saved [Hide panel]'],
+    ['its /clear waiting for Enter', railAt('IN_REVIEW', { marks: { ...BUILT, round: 2 }, facts: { isOffer: true, isClearing: true } }), '◆ Review press Enter ✓✓✓◆○○ Everything is saved [Hide panel]'],
     ['stopped', railAt('ESCALATED', { marks: { ...PLANNED, built: [1] }, facts: { stop: { cause: 'failed', blocks: 3, timeouts: 0 } } }), '✗ Build checks failed 3 times ✓✓✗○○○ 1 of 4 steps built [Hide panel]'],
     ['old proof', railAt('CONVERGED', { marks: { ...BUILT, round: 2 }, facts: { isProofStale: true, command: null } }), '◆ Try it checks out of date ✓✓✓✓◆○ The code changed after the last check [Hide panel]'],
     ['done', railAt('MERGED', { facts: { pr: 42, checks: CHECKS } }), '✓ Hand off PR #42 merged ✓✓✓✓✓✓ 24 of 24 checks pass [Look back]'],

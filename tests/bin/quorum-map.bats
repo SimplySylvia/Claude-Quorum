@@ -272,7 +272,7 @@ MD
   clear_fixture "$PARENT"
   run --separate-stderr env CLAUDE_PROJECT_DIR="$PARENT" CLAUDE_CODE_SESSION_ID=new-1 "$BIN/quorum-map" enter new-1 billing
   [ "$status" -eq 0 ]
-  [[ "$stderr" == "Cleared 2 requests · "*" · found by /quorum:map" ]]
+  [[ "$stderr" == "Chat cleared · demo found when you ran /quorum:map"$'\n'* ]]
   [ "$(cat .tasks/.map-sessions/new-1)" = billing ]
   [ ! -e .tasks/.active-sessions/old-1 ]
   [ -f .tasks/.active-sessions/new-1 ]
