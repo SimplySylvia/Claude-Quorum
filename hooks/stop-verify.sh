@@ -33,7 +33,9 @@
 # 4. The last run's kind: a timeout (the watchdog stopped it), killed (status 137, KILL, or 143, TERM: a script's
 #    own exit 137 or 143 reads the same), or failed (any other non-zero status). A failed run counts in
 #    stop_blocks, a timeout or a killed run in stop_timeouts; neither resets the other. Exit 2 with the kind's
-#    reason and the last run's output, so Claude keeps working.
+#    reason and the last run's output on stderr, so Claude keeps working, and one fixed line on stdout. Claude Code
+#    takes a Stop or SubagentStop hook's exit 2 for a missing script, and lets the stop through, when stdout is
+#    blank and stderr holds "No such file" or "can't open", which a failed check's output often does.
 # 5. Loop guard: when stop_blocks or stop_timeouts reaches stop_block_limit (default 3), let the stop through, save
 #    the status in escalated_from, set ESCALATED, record escalated_cause (the kind of the run this stop counted),
 #    log a line naming the cause, the count, stop_block_limit and verify_timeout_s, and warn the user, naming the
@@ -294,4 +296,6 @@ fi
   fi
   tail -n 50 "$out"
 } >&2
+# Never blank: see step 4 in the header.
+echo "Quorum: the checks didn't pass, so this stop is blocked."
 exit 2
