@@ -5,6 +5,7 @@ import { headsOf, secs, whereOf } from './agents'
 import {
   currentStage, isPrStage, prDetail, prFromUrl, prNext, railOf, ROLE_LABEL, unmetNow, unmetWords, withRunning,
 } from './task'
+import { stageWord } from './rail'
 import { markText, markWords } from './tree'
 
 // The task's PR as GitHub last reported it, else as state.md records it.
@@ -77,14 +78,14 @@ export function reviewProgress(r: Review): string {
   return `reviewers ${done}/${r.reviewers.length}`
 }
 
-export function nowTitle(now: Now, maxRounds: number): string {
+export function nowTitle(now: Now, maxRounds: number, isMerged = false): string {
   switch (now.kind) {
     case 'spec': return 'Spec review'
     case 'plan': return now.round === 0 ? 'Planning: the planner is writing plan.md' : `Plan review, round ${now.round} of ${now.of}`
     case 'review': return `Code review, round ${now.round} of ${Math.max(now.round, now.of || maxRounds)}`
     case 'build': return 'Build'
     case 'blind': return `Blind test, run ${now.blind.run}`
-    case 'done': return 'Waiting for you'
+    case 'done': return isMerged ? 'Merged' : 'Look before it ships'
   }
 }
 
@@ -100,6 +101,9 @@ export function railFor(t: Snapshot, known: PullRequest | null, isAgentRunning: 
     isFailing: isCurrent ? false : r.isFailing,
   }
 }
+
+// A current stage's label with the stage's plain word (model/rail.ts stageWord) in place of its name.
+export const stageLabel = (label: string, name: string) => (label === 'pr.md drafted' ? `${stageWord(name)} · drafted` : label.startsWith(name) ? stageWord(name) + label.slice(name.length) : label)
 
 export const nextFor = (t: Snapshot, known: PullRequest | null) => (isPrStage(t.status) ? prNext(known, t.prDrafted, t.next) : t.next)
 

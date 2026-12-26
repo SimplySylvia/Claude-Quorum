@@ -6,8 +6,8 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 import type {
-  ClearedShown, FilesShow, MapStates, MapView, OtherTask, PlanTab, PullRequest, QuorumAgent, Review, RunMarker,
-  SkillRecord, Snapshot,
+  ClearedShown, FilesShow, Home, MapStates, MapView, OtherTask, PanelPage, PlanTab, PullRequest, QuorumAgent, Review,
+  RunMarker, SkillRecord, Snapshot, TaskPage,
 } from '../../../types'
 
 // Change a tag when its value's fields change: it declines what an earlier version stored.
@@ -54,6 +54,13 @@ const skill = atom({ plugin: 'quorum', key: 'skill' } as const, null, { shape: '
 // the engine placed its row. A session start leaves it, so a reload of the plugin's code still draws it; the render
 // hooks draw it only while `session` is this session's id.
 const cleared = atom({ plugin: 'quorum', key: 'cleared' } as const, null, { shape: 'cleared-1' })
+// The Quorum panel's pages: what the task's own page shows beyond its snapshot, the home page (read when it can show),
+// and the page the person went to, which a session start sets back to the task's.
+const taskPage = atom({ plugin: 'quorum', key: 'taskpage' } as const, null, { shape: 'taskpage-1' })
+const home = atom({ plugin: 'quorum', key: 'home' } as const, null, { shape: 'home-1' })
+const panelPage = atom({ plugin: 'quorum', key: 'panelpage' } as const, 'task', { shape: 'panelpage-1' })
+// When the person last sent a prompt, for "Since you left".
+const lastPrompt = atom({ plugin: 'quorum', key: 'lastprompt' } as const, 0, { shape: 'lastprompt-1' })
 // Bumped every second while a Quorum agent runs, so the pane's running times count up.
 const clock = atom({ plugin: 'quorum', key: 'now' } as const, 0)
 
@@ -192,4 +199,36 @@ export function getClock($: EngineInterface) {
 
 export function updateClock($: EngineInterface, next: (was: number) => number) {
   return update($, clock, next)
+}
+
+export function getTaskPage($: EngineInterface) {
+  return read($, taskPage)
+}
+
+export function updateTaskPage($: EngineInterface, next: (was: TaskPage | null) => TaskPage | null) {
+  return update($, taskPage, next)
+}
+
+export function getHome($: EngineInterface) {
+  return read($, home)
+}
+
+export function updateHome($: EngineInterface, next: (was: Home | null) => Home | null) {
+  return update($, home, next)
+}
+
+export function getPanelPage($: EngineInterface) {
+  return read($, panelPage)
+}
+
+export function updatePanelPage($: EngineInterface, next: (was: PanelPage) => PanelPage) {
+  return update($, panelPage, next)
+}
+
+export function getLastPrompt($: EngineInterface) {
+  return read($, lastPrompt)
+}
+
+export function updateLastPrompt($: EngineInterface, next: (was: number) => number) {
+  return update($, lastPrompt, next)
 }

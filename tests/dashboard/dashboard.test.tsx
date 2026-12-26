@@ -31,6 +31,7 @@ import { DEMO_MAP, DEMO_MAP_TASKS, DEMO_MAP_TICKETS } from './fixtures/demo-map'
 import { DEMO_PLAN, DEMO_PLAN_SHOW } from './fixtures/demo-plan'
 import { NO_MAP_BASELINE } from './fixtures/no-map-baseline'
 import { tabKeysHint } from '../../hooks/dashboard/model/tabs'
+import { stageLabel } from '../../hooks/dashboard/model/words'
 import { STAGE_TREES } from './fixtures/stage-trees'
 import { settle, world } from './fixtures/world'
 import { FILES_TSV, PLAN_NOTES, PLAN_TAB, RD_NONE, RD_TICKET, SURVIVORS_1, SURVIVORS_2, TICKET_MD } from './fixtures/plan-tab'
@@ -827,7 +828,7 @@ test('this session\'s review with no task shows in the band and the pane: review
   expect(await pane.find({ type: 'Text', text: /^review-pr-12$/ })).toBeDefined()
   expect(await pane.find({ type: 'Text', text: /^REVIEWING · MEDIUM · 1a2b3c4\.\.5d6e7f8$/ })).toBeDefined()
   expect(await pane.find({ type: 'Text', text: /Picking the reviewers/ })).toBeDefined()
-  expect(await pane.find({ type: 'Text', text: /No active Quorum task/ })).toBeUndefined()
+  expect(await pane.find({ type: 'Text', text: /No task open|needs? you$/ })).toBeUndefined()
   await pane.unmount()
 
   files['.tasks/review-pr-12/run-1/logic.md'] = SURVIVORS
@@ -870,7 +871,7 @@ test('this session\'s review with no task shows in the band and the pane: review
   expect((await band.find({ type: 'Text', text: /engine/ }))?.text).toBe('engine')
   await band.unmount()
   pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await pane.find({ type: 'Text', text: /No active Quorum task/ })).toBeDefined()
+  expect(await pane.find({ type: 'Text', text: /^Nothing needs you$/ })).toBeDefined()
   expect(await pane.find({ type: 'Text', text: /^1 review · newest just now$/ })).toBeDefined()
   expect(await pane.find({ type: 'Text', text: /^review-pr-12 {2}$/ })).toBeDefined()
   expect(await pane.find({ type: 'Text', text: /^✗1 n1$/ })).toBeDefined()
@@ -941,7 +942,7 @@ test('another session\'s running review never takes the band, or opens the pane 
   expect((await band.find({ type: 'Text', text: /engine/ }))?.text).toBe('engine')
   await band.unmount()
   const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await pane.find({ type: 'Text', text: /No active Quorum task/ })).toBeDefined()
+  expect(await pane.find({ type: 'Text', text: /^Nothing needs you$/ })).toBeDefined()
   expect(await pane.find({ type: 'Text', text: /^running elsewhere or interrupted$/ })).toBeDefined()
   await pane.unmount()
 })
@@ -1090,7 +1091,7 @@ test('in a task\'s worktree, the pane shows that task, from the main tree\'s .ta
   await $.session.start({ cwd: '/repo/.claude/worktrees/export-csv', surface: 'terminal', isInteractive: true })
 
   const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await pane.find({ type: 'Text', text: /^export-csv · $/ })).toBeDefined()
+  expect(await pane.find({ type: 'Text', text: / · export-csv$/ })).toBeDefined()
   expect(await pane.find({ type: 'Text', text: /^2 stopped · 2 waiting for you · 3 more unfinished · 1 in worktrees$/ })).toBeDefined()
   await pane.press({ key: 'toggle-tasks' })
   expect(await pane.find({ type: 'Text', text: /^ui-copy\s+BUILDING · LOW · own worktree · just now$/ })).toBeDefined()
@@ -1115,8 +1116,8 @@ test('in a task\'s worktree on Windows, the pane shows that task from a C:/ gitd
   await $.session.start({ cwd: '/repo/.claude/worktrees/export-csv', surface: 'terminal', isInteractive: true })
   if ((globalThis as { process?: { platform?: string } }).process?.platform !== 'win32') return
   const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await pane.find({ type: 'Text', text: /^export-csv · $/ })).toBeDefined()
-  expect(await pane.find({ type: 'Text', text: /^No active Quorum task$/ })).toBeUndefined()
+  expect(await pane.find({ type: 'Text', text: / · export-csv$/ })).toBeDefined()
+  expect(await pane.find({ type: 'Text', text: /No task open|needs? you$/ })).toBeUndefined()
   await pane.unmount()
 })
 
@@ -1130,13 +1131,15 @@ test('a worktree on a branch with no task shows no task, even with .tasks/.activ
   }, '/repo/.claude/worktrees/side')
   await $.session.start({ cwd: '/repo/.claude/worktrees/side', surface: 'terminal', isInteractive: true })
   const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await pane.find({ type: 'Text', text: /^No active Quorum task$/ })).toBeDefined()
-  expect(await pane.find({ type: 'Text', text: /^1 unfinished task$/ })).toBeDefined()
+  expect(await pane.find({ type: 'Text', text: /^Nothing needs you$/ })).toBeDefined()
+  expect(await pane.find({ type: 'Text', text: /^Gone quiet$|^Going on$/ })).toBeDefined()
   await pane.unmount()
 })
 
 // A task named `slug` in `status`, for the session-pointer tests.
 const slugState = (slug: string, status = 'PLANNING') => `---\nslug: ${slug}\nrisk: LOW\nstatus: ${status}\n---\n`
+// The task's card title: whose move it is, by its mark, then what is happening.
+const NOW_TITLE = /^[●◆✗✓] (?!Needs you)\S.*/
 // The empty card's rows naming other sessions' tasks, in order.
 const sessionRows = async (d: Drawn) => {
   const rows: string[] = []
@@ -1158,8 +1161,8 @@ test('session: a session id selects its own pointer over .tasks/.active', async 
   })
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await pane.find({ type: 'Text', text: /^export-csv · $/ })).toBeDefined()
-  expect(await pane.find({ type: 'Text', text: /^import-xls · $/ })).toBeUndefined()
+  expect(await pane.find({ type: 'Text', text: / · export-csv$/ })).toBeDefined()
+  expect(await pane.find({ type: 'Text', text: / · import-xls$/ })).toBeUndefined()
   await pane.unmount()
 })
 
@@ -1175,8 +1178,8 @@ test('session: no id falls back to .tasks/.active', async ($, on) => {
   seen.session = ''
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await pane.find({ type: 'Text', text: /^export-csv · $/ })).toBeDefined()
-  expect(await pane.find({ type: 'Text', text: /No active Quorum task/ })).toBeUndefined()
+  expect(await pane.find({ type: 'Text', text: / · export-csv$/ })).toBeDefined()
+  expect(await pane.find({ type: 'Text', text: /No task open|needs? you$/ })).toBeUndefined()
   await pane.unmount()
 })
 
@@ -1189,10 +1192,10 @@ test('session: another session\'s task is named on the empty card', async ($, on
   })
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await pane.find({ type: 'Text', text: /^No active Quorum task$/ })).toBeDefined()
+  expect(await pane.find({ type: 'Text', text: /^Nothing needs you$/ })).toBeDefined()
   expect(await sessionRows(pane)).toEqual(['Another session is working on export-csv.'])
   // The task stays under Other tasks.
-  expect(await pane.find({ type: 'Text', text: /^1 unfinished task$/ })).toBeDefined()
+  expect(await pane.find({ type: 'Text', text: /^Gone quiet$|^Going on$/ })).toBeDefined()
   await pane.unmount()
 })
 
@@ -1207,7 +1210,7 @@ test('session: two other sessions are named once each, in byte order', async ($,
   })
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await pane.find({ type: 'Text', text: /^No active Quorum task$/ })).toBeDefined()
+  expect(await pane.find({ type: 'Text', text: /^Nothing needs you$/ })).toBeDefined()
   expect((await sessionRows(pane)).join(' ')).toBe('Other sessions are working on a-task, b-task.')
   await pane.unmount()
 })
@@ -1246,7 +1249,7 @@ test('session: a pointer naming a missing task is left out', async ($, on) => {
   delete files['.tasks/.active-sessions/sess-c']
   await $.tool.call({ tool: 'Bash', command: 'ls .tasks/.active-sessions' })
   pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await pane.find({ type: 'Text', text: /^No active Quorum task$/ })).toBeDefined()
+  expect(await pane.find({ type: 'Text', text: /^Nothing needs you$/ })).toBeDefined()
   expect(await pane.find({ type: 'Box', key: 'empty:sessions-0' })).toBeUndefined()
   await pane.unmount()
 })
@@ -2809,9 +2812,9 @@ test('from CONVERGED on a requirement unmet by a current proof shows on the step
     const pane = await $.ui.mount(ON_TERMINAL)
     const texts = await pane.findAll({ type: 'Text' })
     // The stepper's Review stage: its glyph, then its name and round.
-    const review = texts.find(t => /^ ─ \S?Review( \d+\/\d+)?$/.test(t.text))
+    const review = texts.find(t => /^\S?Review( \d+\/\d+)?$/.test(t.text))
     const details = texts.find(t => /^converged with/.test(t.text))?.text
-    const title = texts.find(t => t.text.startsWith('Now · '))?.text ?? ''
+    const title = texts.find(t => NOW_TITLE.test(t.text))?.text ?? ''
     const requirements = (await pane.find({ type: 'Button', key: REQS }))?.text ?? ''
     await pane.unmount()
     // At 160 columns the problem is whole.
@@ -6504,7 +6507,7 @@ test('during Plan the Now card lists the steps with their files and requirements
   expect(await stepRow(pane, 3)).toMatch(/^○ 3 Docs +1 file {11}$/)
   for (const n of [1, 2, 3]) expect(cols((await stepRow(pane, n)) ?? '')).toBe(46)
   let all = await texts(pane)
-  const title = all.findIndex(x => x.startsWith('Now · '))
+  const title = all.findIndex(x => NOW_TITLE.test(x))
   const header = all.indexOf('Plan steps')
   const hint = all.findIndex(x => x.startsWith('press a step to light its files'))
   const replied = all.findIndex(x => / replied$/.test(x))
@@ -6525,7 +6528,7 @@ test('during Plan the Now card lists the steps with their files and requirements
   await reload($, files, planning([], { [LIST]: filesTsv(STEPS_FILES, { base: '-' }) }))
   pane = await $.ui.mount(ON_TERMINAL)
   all = await texts(pane)
-  const now = all.findIndex(x => x.startsWith('Now · '))
+  const now = all.findIndex(x => NOW_TITLE.test(x))
   expect(now).toBeGreaterThan(-1)
   expect(all.slice(now + 1, all.indexOf('Plan steps')).every(x => all[now]?.includes(x))).toBe(true)
   expect(all.indexOf('Plan steps')).toBeGreaterThan(now)
@@ -7502,8 +7505,8 @@ test('at the handoff the Now card shows the last blind run as one row that opens
   // With a PR known the done line goes, and the row sits directly under the Now title.
   v = await lookBlind($, files, atHandoff({ extra: 'pr: https://github.com/o/r/pull/42\n' }))
   expect(v.all.indexOf('Every stage is done.')).toBe(-1)
-  const title = v.all.findIndex(x => x.startsWith('Now · '))
-  expect(v.all.slice(title + 1, v.all.indexOf(v.row ?? ''))).toEqual(['Now · ', 'Waiting for you'])
+  const title = v.all.findIndex(x => NOW_TITLE.test(x))
+  expect(v.all.slice(title + 1, v.all.indexOf(v.row ?? ''))).toEqual(['◆ Your move · ', 'Look before it ships'])
   expect(v.buttons[v.buttons.indexOf(BLIND_FOLD) + 1]).toBe(STEPS_FOLD)
   await v.pane.unmount()
 
@@ -7773,9 +7776,9 @@ test('the demo handoff shows the blind run row, the stamped checks and the fixed
   const row = (await pane.find({ type: 'Button', key: 'csv-export:blind' }))?.text
   expect(row).toBe('▸ Blind test  run 1 · reached · 0 blockers · 0 caused')
   const all = await texts(pane)
-  const title = all.findIndex(x => x.startsWith('Now · '))
+  const title = all.findIndex(x => NOW_TITLE.test(x))
   expect(title).toBeGreaterThan(-1)
-  expect(all.slice(title + 1, all.indexOf(row ?? ''))).toEqual(['Now · ', 'Waiting for you'])
+  expect(all.slice(title + 1, all.indexOf(row ?? ''))).toEqual(['◆ Your move · ', 'Look before it ships'])
   // The final proof ran at HEAD, and says so.
   expect(await pane.find({ type: 'Text', text: `6/6 pass @ ${DEMO_HEAD.slice(0, 7)}` })).toBeDefined()
   await pane.unmount()
@@ -12688,7 +12691,7 @@ test('the Plan pane opens as quorum-plan titled Plan and a rejected open never t
   expect(planCloses(seen)).toBe(2)
   expect(seen.up).toContain(PLAN_ID)
   pane = await $.ui.mount(ON_TERMINAL)
-  expect(await pane.find({ type: 'Text', text: /^ IN_REVIEW $|^Now · / })).toBeDefined()
+  expect(await pane.find({ type: 'Text', text: NOW_TITLE })).toBeDefined()
   await pane.unmount()
   seen.refused = []
 })
@@ -14530,14 +14533,14 @@ test('LOW at CONVERGED stays on Review', async ($, on) => {
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   expect(await railDots($)).toBe('✓✓✓◆–○ ◆ Review paused')
   let stepper = await stepperAt($, 50)
-  expect(stepper.stages.Review).toBe(' ─ ●Review 2/3')
-  expect(stepper.stages['Blind test']).toBe(' ─ –Blind test')
+  expect(stepper.stages.Review).toBe('━━━━━━━━━━━●Review 2/3')
+  expect(stepper.stages['Blind test']).toBe('━━━━━━━–Try it')
   // A final proof at HEAD failing requirement 3's check: the current Review takes ✗ and checks failing, not the `!`
   // a finished Review takes for an unmet requirement.
   await reload($, files, low(reqTask('CONVERGED', { final: proofWith([1, 2, 4], [3]) })))
   expect(await railDots($)).toBe('✓✓✓✗–○ ✗ Review checks failing')
   stepper = await stepperAt($, 50)
-  expect(stepper.stages.Review).toBe(' ─ ✗Review · checks failing')
+  expect(stepper.stages.Review).toBe(`${'━'.repeat(24)}✗Review · checks failing`)
   expect(Object.values(stepper.stages).join('')).not.toContain('!')
 })
 
@@ -14578,14 +14581,14 @@ test('the new labels fit the stepper', async ($, on) => {
   const files = { ...early }
   world(on, files)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
-  for (const [next, label] of [[early, 'Review · early blind'], [blind, 'Blind test · checks failing']] as const) {
+  for (const [next, label] of [[early, 'Review · early blind'], [blind, 'Try it · checks failing']] as const) {
     await reload($, files, next)
     // At the pane's tested width the stepper wraps between stages, and each stage's label is whole on one line.
     const stepper = await stepperAt($, 44)
     expect(stepper.wrap).toBe('wrap')
     const current = Object.values(stepper.stages).find(x => x.includes(label))
     expect(current).toBeDefined()
-    for (const text of Object.values(stepper.stages)) expect(cellWidth(text)).toBeLessThanOrEqual(40)
+    for (const text of Object.values(stepper.stages)) expect(cellWidth(text.replace(/━/g, ''))).toBeLessThanOrEqual(40)
   }
   // With colours ignored, the next, working and to-do stages still differ in their text.
   await reload($, files, simplified)
@@ -14697,7 +14700,7 @@ test('each situation draws its mark and label', async ($, on) => {
     const pane = await $.ui.mount(paneAt(120))
     const box = await pane.find({ type: 'Box', key: `task-card:stepper:${name}` })
     await pane.unmount()
-    return { stepper: box?.text, stepperBold: (box?.children[0] as Part | undefined)?.props?.bold }
+    return { stepper: box?.text, stepperBold: (box?.children[1] as Part | undefined)?.props?.bold }
   }
 
   const files: Record<string, string> = {}
@@ -14721,7 +14724,7 @@ test('each situation draws its mark and label', async ($, on) => {
     // whose move it is: ● while an agent works, ✗ where it stopped, else the person's ◆.
     expect([where, (await railOn($)).dots]).toEqual([where, c.rail.replace(/[●◎◆]/, c.isRunning ? '●' : '◆')])
     const look = await looks(name)
-    expect([where, look.stepper]).toEqual([where, `${i > 0 ? ' ─ ' : ''}${mark}${c.label}`])
+    expect([where, look.stepper]).toEqual([where, `${'━'.repeat(cellWidth(mark + stageLabel(c.label, name)))}${mark}${stageLabel(c.label, name)}`])
     if (mark === '◎') expect([where, look.stepperBold]).toEqual([where, true])
     // The map row's dots for the same situation, as the task on show: the same rail, with the stage's short name.
     const fm = parseFrontmatter(text)
@@ -15047,7 +15050,7 @@ test('the band never draws a secret from a tool call', async ($, on) => {
   expect(holdsNone(agentWrites.join('\n'), ['eyJhbGci'])).toEqual([])
 })
 
-test('the rail names the step at work and the Task card keeps the status', async ($, on) => {
+test('the rail names the step at work and the Task card names the stage', async ($, on) => {
   // Four steps, step 1 built, a builder at work: step 2 of 4.
   const sliced = at('BUILDING', builtSteps(1), { [PLAN]: planMd(4) })
   const files: Record<string, string> = { ...sliced }
@@ -15055,9 +15058,9 @@ test('the rail names the step at work and the Task card keeps the status', async
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   await spawnAgent($, 'b1', 'quorum:builder')
   for (const columns of [140, 100, 72, 40]) expect([columns, (await railOn($, columns)).head]).toEqual([columns, '● Build step 2 of 4'])
-  // The Task card still shows the status.
+  // The Task card says the stage in words.
   const pane = await $.ui.mount(paneAt(60))
-  expect(await boxText(pane, 'header')).toContain('BUILDING')
+  expect(await boxText(pane, 'header')).toContain('Medium risk · Build')
   await pane.unmount()
   // Running in the accent colour, ready in amber, halted in red.
   expect((await railOn($)).color).toBe('claude')
@@ -15417,7 +15420,7 @@ test('a question during a Quorum command draws your move above the dialog', asyn
 async function nowCard($: Engine) {
   const d = await $.ui.mount(ON_TERMINAL)
   const border = (await d.find({ type: 'Box', key: 'now' }))?.props.borderColor
-  const title = (await d.findAll({ type: 'Text' })).find(x => x.text.startsWith('Now · '))?.text ?? ''
+  const title = (await d.findAll({ type: 'Text' })).find(x => NOW_TITLE.test(x.text))?.text ?? ''
   await d.unmount()
   return { border, title }
 }
@@ -15439,7 +15442,7 @@ test('the Now card turns amber while a question is open', async ($, on) => {
     const card = await nowCard($)
     expect(card.border).toBe('warning')
     // The words come first, so the end-of-line cut never takes them.
-    expect(card.title.startsWith('Now · question open · ')).toBe(true)
+    expect(card.title.startsWith('◆ Your move, answer in the chat · ')).toBe(true)
   }
 
   // From the call until it returns.
@@ -15953,4 +15956,77 @@ test('every tab names the keys to reach a tab and to close one', async ($, on) =
   await start()
   await check('Quorum, no task', quorumAt, 'quorum-dashboard')
   await check('Files, no task', filesAt, 'quorum-files')
+})
+
+// ---- The Quorum panel's pages (model/home.ts, model/task-page.ts, draw/blocks.tsx)
+
+// Home with nothing open: what needs the person first, each with a button that fills the prompt, then what is going on,
+// the maps, what is finished, and how to start. Fails if a task lands under the wrong heading, or a button runs itself.
+test('with no task open the Quorum panel is the home page', async ($, on) => {
+  const other = (status: string) => state(status).replace('slug: export-csv', 'slug: x')
+  const seen = world(on, {
+    '.git/HEAD': 'ref: refs/heads/main\n',
+    '.tasks/export-csv/state.md': state('AWAITING-HUMAN'),
+    '.tasks/export-csv/rd.md': RD,
+    '.tasks/import-xls/state.md': other('BUILDING'),
+    '.tasks/shipped/state.md': other('MERGED'),
+    'REVIEW.md': '# Review\n',
+    'CLAUDE.md': '## Verification Commands\n- **Test:** `npm test`\n',
+    '.claude/hooks/verify-completion.sh': '#!/bin/sh\n',
+  })
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await settle()
+  const pane = await $.ui.mount(ON_TERMINAL)
+  expect(await pane.find({ type: 'Text', text: /^One thing needs you$/ })).toBeDefined()
+  const needs = (await boxText(pane, 'home:needs')) ?? ''
+  expect(needs).toContain('Export customers as CSV')
+  expect(needs).not.toContain('import-xls')
+  expect(`${await boxText(pane, 'home:going') ?? ''}${await boxText(pane, 'home:quiet') ?? ''}`).toContain('import-xls')
+  expect(await boxText(pane, 'home:finished')).toContain('1 task merged')
+  expect(await boxText(pane, 'home:setup')).toBeUndefined()
+  await pane.press({ key: 'home:needs:0:button' })
+  await settle()
+  expect(seen.filled).toEqual(['/quorum:run export-csv '])
+  await pane.unmount()
+})
+
+// The folder's page is reached from home, names each missing part of the setup, and goes back.
+test('This folder shows its setup and goes back to home', async ($, on) => {
+  world(on, { '.git/HEAD': 'ref: refs/heads/main\n', 'CLAUDE.md': '## Verification Commands\n- **Test:** `npm test`\n' })
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await settle()
+  let pane = await $.ui.mount(ON_TERMINAL)
+  await pane.press({ key: 'page-folder' })
+  await settle()
+  await pane.unmount()
+  pane = await $.ui.mount(ON_TERMINAL)
+  expect(await pane.find({ type: 'Text', text: /^This folder$/ })).toBeDefined()
+  expect(await boxText(pane, 'folder:setup')).toContain('No checks to run')
+  expect(await boxText(pane, 'folder:commands')).toContain('npm test')
+  await pane.press({ key: 'page-home' })
+  await settle()
+  await pane.unmount()
+  pane = await $.ui.mount(ON_TERMINAL)
+  expect(await pane.find({ type: 'Text', text: /^Nothing needs you$/ })).toBeDefined()
+  await pane.unmount()
+})
+
+// A task's page goes to home and back, so the other tasks are one press away. Fails if the page is left showing.
+test('All tasks opens home from a task, and the title goes back', async ($, on) => {
+  world(on, repo('IN_REVIEW'))
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await settle()
+  let pane = await $.ui.mount(ON_TERMINAL)
+  await pane.press({ key: 'page-home' })
+  await settle()
+  await pane.unmount()
+  pane = await $.ui.mount(ON_TERMINAL)
+  expect(await pane.find({ type: 'Box', key: 'header' })).toBeUndefined()
+  expect(await boxText(pane, 'home:start')).toContain('Start something')
+  await pane.press({ key: 'page-task' })
+  await settle()
+  await pane.unmount()
+  pane = await $.ui.mount(ON_TERMINAL)
+  expect(await pane.find({ type: 'Box', key: 'header' })).toBeDefined()
+  await pane.unmount()
 })

@@ -36,6 +36,7 @@ import { registerKeys } from './events/keys'
 import { registerSession, registerSessionEnd } from './events/session'
 import { registerTools } from './events/tools'
 import { registerTurns } from './events/turns'
+import { settingsOf } from './model/home'
 
 export const register: Register = (on, options) => {
   const maxRounds = Number(options.max_rounds ?? 3) || 3
@@ -55,5 +56,5 @@ export const register: Register = (on, options) => {
   registerApprovalFrame(on)
   registerPlanPane(on)
   registerAgentsPane(on)
-  registerTaskPanes(on, maxRounds, fileIcons)
+  registerTaskPanes(on, maxRounds, fileIcons, settingsOf(options))
 }

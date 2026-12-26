@@ -11,7 +11,7 @@ While a task is active, Quorum shows where it is without you asking:
   <img src="../assets/dashboard-done.png" alt="The same task finished, at AWAITING-HUMAN with PR #42. The Map card's Tasks list is open, with task 1 your move, task 2 after task 1, and task 3 ready. The Now card's border is amber because the task waits on you, with folded rows for the blind test (run 1, reached, 0 blockers, 0 caused), Plan steps and Files, and Next: get PR #42 reviewed and merged. Below it, the folded Requirements (4 of 4 met), Checks (6 of 6 pass), Review rounds and Other tasks rows, with nothing wrong. The rail, as it looked before its redesign, shows PR #42." width="880">
 </p>
 
-<sub>Both were taken before the rail's redesign, so the row above the prompt has changed. Both are the demo task from `assets/src/dashboard-demo.sh` (see [CONTRIBUTING.md](../CONTRIBUTING.md)): mid-review, and
+<sub>Both were taken before the rail's and the Quorum panel's redesign, so the row above the prompt and the cards have changed. Both are the demo task from `assets/src/dashboard-demo.sh` (see [CONTRIBUTING.md](../CONTRIBUTING.md)): mid-review, and
 finished with its PR open.</sub>
 
 This guide says what each part shows. Every state, mark and edge case is in the
@@ -30,7 +30,7 @@ The **rail** is one row above the prompt, always in the same order:
 |---|---|
 | Mark | Whose move it is: `●` Claude is working, `◆` your move, `✗` stopped by something broken, `✓` done |
 | Stage | Spec, Plan, Build, Review, Try it (the blind test) or Hand off (the PR) |
-| What is happening | Such as `step 2 of 4`, `round 2 of 3`, `approve it`, `ready to start` or `checks failing`. The status is on the Task card |
+| What is happening | Such as `step 2 of 4`, `round 2 of 3`, `approve it`, `ready to start` or `checks failing`. |
 | Dots | A dot per stage. The current one is the rail's own mark |
 | One fact | What helps most now: the next stop, what's wrong (in red), how many checks pass, or the plan's size |
 | One button | The next thing to do, such as **Start review** or **Read the plan**. With nothing to do, **Hide panel** or **Open Quorum** |
@@ -81,7 +81,8 @@ All the words are in the [reference](dashboard-reference.md#the-rail-and-the-tas
 
 ### The Task card
 
-Title, goal, status (green for `MERGED`), a stage stepper, and the PR once there is one. Once the build starts, a
+Title, risk, stage and goal, then the stages as a bar over each one's mark and word, and the PR once there is one.
+**‹ All tasks** above it opens the [home page](#the-home-page). Once the build starts, a
 footprint line sums up the change, such as `12 files · +268 −11 · 1 important · 1 nit · 1 pre`:
 
 | Footprint text | Means |
@@ -96,10 +97,24 @@ From `CONVERGED` on, a requirement a current proof leaves unmet shows as `!` on 
 
 ### The Now card
 
-What the current stage is doing: each reviewer's progress and findings, the voter's verdict, the next step, and the
+Its title starts with whose move it is, by the rail's marks: `◆ Your move`, or `●` while Quorum works. While it works, a
+line says when it next needs you. The card shows what the current stage is doing: each reviewer's progress and findings, the voter's verdict, the next step, and the
 plan's steps. A reviewer that runs only on some tasks (docs, tests, accessibility, security) joins the round's list
 and its `reviewers 1/5` count as soon as it runs, before it replies. Its border is green once the task is `MERGED`, amber when it's your move, and red when the task is
-stuck. While a question is open in the chat, it's amber, and its title starts `Now · question open`.
+stuck. While a question is open in the chat, it's amber, and its title starts `◆ Your move, answer in the chat`.
+
+Under it come the parts that fit the stage. A part with nothing to say isn't drawn.
+
+| Stage | Shows |
+|---|---|
+| Spec | Your request, how it was read and why it has that risk, what is out of scope, what you decided, how to undo it |
+| Plan | Each draft and what its reviewers found, what the plan asks you, its size |
+| Build | Failing checks with the end of their output, each built step with its commit, what went off the plan, what the builder couldn't check, what comes next |
+| Review | How many findings were raised, kept and set aside, each kept one, why the others were set aside |
+| Try it | What the person trying it did, where they got stuck, and what was made of it |
+| Hand off | What you get, what it was checked with, what was carried on past, how to undo it, what is left for later |
+
+After 30 minutes without a prompt from you, **Since you left** comes first with what happened in between.
 
 Under it, a line names each of the other tabs. A closed tab's line starts `closed, press to reopen`: press the tab's
 name to reopen it. To show a tab that is open, press Shift+Tab to reach the tab row. A dim line under them names the
@@ -144,10 +159,27 @@ A section with a problem opens by itself.
   [Announcements](#announcements).
 - **`/quorum:review`** gets its own card, with its reviewers, its findings tree, and the builder during `--fix`.
   Finished reviews stay in a **Reviews** section; an unfinished one is flagged as interrupted.
-- **A session with no task of its own** shows the "No active Quorum task" card, with a line naming the tasks other
-  sessions hold, such as `Another session is working on <slug>.` Those stay under Other tasks, and
-  `quorum-active-task --set <slug>` makes one this session's. See
-  [One session per task](running-a-task.md#parallel-work).
+- **A session with no task of its own** shows the [home page](#the-home-page), with a line naming the tasks other
+  sessions hold, such as `Another session is working on <slug>.` `quorum-active-task --set <slug>` makes one this
+  session's. See [One session per task](running-a-task.md#parallel-work).
+
+### The home page
+
+Every task and map in the repo, by what needs you. It shows when no task is open, and from **‹ All tasks** on a task.
+Its buttons fill your prompt; you press Enter.
+
+| Part | Holds |
+|---|---|
+| Needs you | Tasks waiting for you or stopped, each with its next step |
+| Going on, Gone quiet | Tasks being worked on, and those unchanged for a day |
+| Bigger plans | Each map: how many of its tasks are merged, and the next one ready to start |
+| Left for later | What a blind test found in a finished task and left as a follow-up |
+| Finished | How many tasks merged, and how many research reports there are |
+| Start something | New task, Fix a bug, Research a question, Map something big, Review a change |
+
+**This folder ›** opens how the repo is set up: its check commands, the rules reviewers learned from lessons, and the
+settings a run follows. When the checks, `REVIEW.md` or the commands are missing, a card on both pages says so and offers
+`/quorum:init-pipeline`.
 
 ## The Plan tab
 

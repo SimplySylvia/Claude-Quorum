@@ -4,6 +4,7 @@ import { COMMAND_SKILLS, normalizeSkill, requestArgs, typedCommand } from '../mo
 import { checkCleared } from '../act/divider'
 import { runJobs, writeRecord } from '../act/skill-record'
 import type { On } from '../state/constants'
+import { updateLastPrompt } from '../state/atoms'
 import { memory } from '../state/memory'
 
 export function registerCommands(on: On, maxRounds: number) {
@@ -16,6 +17,9 @@ export function registerCommands(on: On, maxRounds: number) {
     if (!e.turnId) memory.held = null
     const mine = cmd ? { name: cmd.name, isDone: false } : null
     if (mine) memory.pending = mine
+    // When the person last wrote, for the Quorum panel's "Since you left".
+    const now = await $.clock.now()
+    await updateLastPrompt($, () => now).catch(() => undefined)
     const result = await next(e)
     void checkCleared($)
     try {

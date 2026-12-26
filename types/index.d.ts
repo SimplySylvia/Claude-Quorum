@@ -572,6 +572,54 @@ export type ClearedRecord = { line: string; slug: string | null; stage: string |
 // `cleared` atom). It stays through a reload of the plugin's code, so the render hooks draw it only for `session`.
 export type ClearedShown = { session: string; record: ClearedRecord; isPlaced: boolean }
 
+// ---- The Quorum panel's pages
+
+// One row of a task's record.tsv (libexec/task-record.sh): when, in milliseconds, its kind and its fields.
+export type RecordRow = { at: number; kind: string; fields: string[] }
+
+// What a task's own page shows beyond its Snapshot (hooks/dashboard/read/task-page.ts). Every list is empty and every text ''
+// when its file isn't there. `why`: the reason beside the risk tier. `asks`: the plan's Decide lines. `aside`: the
+// findings the last voted round dropped, with why. `tried`: the newest first-time user's report, `early` before review.
+// `later`: the follow-ups the triage drafted. `failed`: the end of a failed check's output.
+export type TaskPage = {
+  slug: string
+  said: string
+  why: string
+  undo: string
+  asks: string[]
+  unlocks: string[]
+  record: RecordRow[]
+  notChecked: { step: string; text: string }[]
+  looks: { at: string; why: string }[]
+  extra: string[]
+  aside: { at: string; why: string }[]
+  asideCount: number
+  outOfScope: number
+  later: string[]
+  tried: { isEarly: boolean; goal: string; result: string; stuck: string[]; small: string[]; steps: number; caused: number; near: number; before: number } | null
+  simplify: { kept: number; replaced: number } | null
+  carried: { kind: 'fixing' | 'saved'; text: string }[]
+  failed: string[]
+}
+
+// A task as the home page lists it, and a map with its progress.
+export type HomeTask = OtherTask & { title: string }
+export type HomeMap = { slug: string; title: string; merged: number; total: number; next: string }
+
+// The home page (hooks/dashboard/read/home.ts): the repo's unfinished tasks in orderOthers' order, its maps, the follow-ups no
+// task was started for, how many tasks merged and reports were written, and how this folder is set up.
+export type Home = {
+  tasks: HomeTask[]
+  maps: HomeMap[]
+  later: { text: string; from: string }[]
+  merged: number
+  research: number
+  setup: { hasChecks: boolean; hasReview: boolean; hasCommands: boolean; commands: { name: string; command: string }[]; rules: string[] }
+}
+
+// Which page the Quorum panel shows: the task's own when there is one, unless the person went to another.
+export type PanelPage = 'task' | 'home' | 'folder'
+
 declare module 'claude-code' {
   interface PluginState {
     quorum: {
@@ -584,6 +632,12 @@ declare module 'claude-code' {
       others: Shaped<OtherTask[]>
       // The tasks other sessions' pointers name, in byte order; empty unless this session has an id and no task.
       sessiontasks: Shaped<string[]>
+      // The Quorum panel: the task's own page beyond its snapshot, the home page (null until it is first read), the
+      // page the person went to, and when they last sent a prompt, in milliseconds (0 for not yet).
+      taskpage: Shaped<TaskPage | null>
+      home: Shaped<Home | null>
+      panelpage: Shaped<PanelPage>
+      lastprompt: Shaped<number>
       now: number
       // Sections and rows the person opened or closed, by `<slug>:<section>`, `<scope>:tree:<path>`,
       // `<scope>:maptasks` or `<scope>:maptask:<n>` (`<scope>` is the task's slug, the review's id, or
