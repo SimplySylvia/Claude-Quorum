@@ -30,6 +30,7 @@ takes `$`, so every function can be tested by calling it.
 | `plan-view.ts` | The Plan tab's model under its older names, the link to plan.html, and the approval frame's rows |
 | `plan-pages.ts` | The Plan panel's pages: which ones a plan has something for, and the blocks on each |
 | `agents-page.ts` | The Agents panel's pages: right now, the whole task, and time and tokens |
+| `drawing.ts` | The app's drawings: the plan's order of work, and how its parts talk |
 | `files-page.ts` | The Files panel's reading order, its by-step list and one file's own page |
 | `page-names.ts` | A panel's pages, and which one shows |
 | `review-page.ts` | The Review panel's pages, and the readers of a round's reports, the proof's evidence and a first-time user's steps |

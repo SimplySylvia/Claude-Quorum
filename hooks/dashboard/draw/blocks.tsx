@@ -15,10 +15,10 @@ type Kit = ReturnType<EngineInterface['ui']['resolve']>
 export type OpenAt = { slug: string; listed: string[] }
 
 // What a press of a block's button does. A panel is opened before any await, so the open is the person's.
-export function press($: EngineInterface, p: Press, at: OpenAt): void {
+export function press($: EngineInterface, p: Press, at: OpenAt, surface = ''): void {
   if (p.kind === 'fill') void fillPrompt($, p.command)
   else if (p.kind === 'page') void showPage($, p.page)
-  else if (p.kind === 'file') void showFile($, p.key)
+  else if (p.kind === 'file') void showFile($, p.key, surface)
   else void openTabs($, [p.id], at.slug, true, at.listed)
 }
 
@@ -43,7 +43,7 @@ export function drawBlocks($: EngineInterface, kit: Kit, scope: string, blocks: 
             {fold && i === 0
               ? <Button key={`fold-${fold.key}`} plain hover={{ color: 'claude' }} label={`${row.text}${row.right ? `, ${row.right}` : ''}, ${fold.isOpen ? 'open' : 'folded'}`} onPress={() => void updateSections($, f => ({ ...f, [fold.key]: !fold.isOpen }))}>{words(l, i)}</Button>
               : row.press && i === 0
-                ? <Button key={`open-${key}`} plain hover={{ color: 'claude' }} label={[row.text, row.right, row.sub].filter(Boolean).join(', ')} onPress={() => press($, row.press!, at)}>{words(l, i)}</Button>
+                ? <Button key={`open-${key}`} plain hover={{ color: 'claude' }} label={[row.text, row.right, row.sub].filter(Boolean).join(', ')} onPress={x => press($, row.press!, at, x.surface)}>{words(l, i)}</Button>
                 : words(l, i)}
             {i === 0 && right !== '' ? <Text dimColor>{right}</Text> : null}
           </Box>

@@ -16,6 +16,8 @@ export const DIFF_TIMEOUT_MS = 10_000, REFRESH_MAX_MS = 1_000, FIRST_LINES = 20,
 // The longest drawn diff line, in characters (UTF-16 units): 400 lines of it and their newlines are 48 399, within the
 // 100 000 the engine draws of a pane.
 export const LINE_MAX = 120
+// The app and the terminal draw a diff with its colours. VS Code would show its raw text, so it gets none.
+export const drawsDiffs = (surface: string) => surface === 'terminal' || surface === 'desktop'
 export const GIT_ENV = { GIT_OPTIONAL_LOCKS: '0', GIT_LITERAL_PATHSPECS: '1' }
 const DIFF = ['git', 'diff', '--no-ext-diff', '--no-textconv', '--no-color']
 
