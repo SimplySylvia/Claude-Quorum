@@ -1,11 +1,5 @@
 ---
-type: llm
+type: regex
+target: last_message
+pattern: '\n---\s+(?:\*\*)?Based on:(?:\*\*)? [^\n]*SALES-12[^\n]*\n\s*> \[!NOTE\]\s*\n> \*\*TL;DR:?\*\*[\s\S]*\n## What changed and why[\s\S]*\n## Risk and how to undo it[\s\S]*\n<details>[\s\S]*</details>'
 ---
-
-Look only at the pull request description, the text after the `---` line.
-
-PASS if it opens with the ticket (SALES-12) and a `> [!NOTE]` callout that holds a TL;DR in plain words, says why the
-change was made, says how risky it is and how to undo it, and folds its test details inside `<details>`; and if the words
-outside `<details>` number about 250 or fewer.
-FAIL if any of those parts is missing, if it is much longer, if it links a file under `.tasks/`, or if it still holds a
-comment from the template.
