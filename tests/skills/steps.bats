@@ -32,7 +32,8 @@ stage_text() { cat "$REPO_ROOT/skills/$1/steps.md"; local f; for f in "$REPO_ROO
   done < <(cd "$REPO_ROOT" && grep -rhoE --with-filename '(skills/[a-z-]+/)?cases/[a-z-]+\.md' skills | sed "s|^|$REPO_ROOT/|")
 }
 
-@test "no steps.md relies on a placeholder only a SKILL.md fills in" {
+@test "no steps.md or case file relies on a placeholder only a SKILL.md fills in" {
+  if grep -nE '\$ARGUMENTS|\$\{CLAUDE_|\$\{user_config\.' "$REPO_ROOT"/skills/*/cases/*.md; then echo "a case file uses a placeholder"; return 1; fi
   for s in $STAGES; do
     if stage_text "$s" | grep -nE '\$ARGUMENTS|\$\{CLAUDE_PLUGIN_ROOT\}|\$\{CLAUDE_SESSION_ID\}|\$\{user_config\.'; then
       echo "$s/steps.md uses a placeholder"; return 1
@@ -209,7 +210,7 @@ skills/map/SKILL.md|Facts for a decision. Map `<slug>`||<plugin root>/skills/pip
 skills/map/SKILL.md|Mode: decision. Persona: Feasibility Critic.||<plugin root>/skills/pipeline-laws/writing.md
 skills/map/SKILL.md|Mode: map. Persona: <persona>.||<plugin root>/skills/pipeline-laws/writing.md
 skills/map/SKILL.md|Candidate findings on the task breakdown:||<plugin root>/skills/pipeline-laws/writing.md
-skills/run/SKILL.md|Start `quorum:prover` with the final-proof|Report file:|<plugin root>/skills/pipeline-laws/writing.md
+skills/run/cases/merge-refused.md|Start `quorum:prover` with the final-proof|Report file:|<plugin root>/skills/pipeline-laws/writing.md
 PROMPTS
 }
 
@@ -291,11 +292,11 @@ SITES
 @test "run notes: the run, the shared Reports rule and the guard name the same notes file and Sent heading" {
   # The run writes the file and moves a note under the Sent heading, the shared rule tells each agent to read the
   # file but not that section, and the guard keeps agents from writing it: the three must name the same values.
-  run_skill=$(tr '\n' ' ' < "$REPO_ROOT/skills/run/SKILL.md" | tr -s ' ')
+  run_skill=$(tr '\n' ' ' < "$REPO_ROOT/skills/run/cases/notes.md" | tr -s ' ')
   rule=$(reports_rule skills/review-loop/steps.md)
   guard=$(cat "$REPO_ROOT/hooks/protect-checks.sh")
   for want in '.tasks/<slug>/notes.md' '## Sent with Change the spec'; do
-    [[ "$run_skill" == *"$want"* ]] || { echo "skills/run/SKILL.md doesn't name: $want"; return 1; }
+    [[ "$run_skill" == *"$want"* ]] || { echo "skills/run/cases/notes.md doesn't name: $want"; return 1; }
     [[ "$rule" == *"$want"* ]] || { echo "the Reports rule doesn't name: $want"; return 1; }
   done
   [[ "$guard" == *'.tasks/<slug>/notes.md'* ]] || { echo "hooks/protect-checks.sh doesn't name: .tasks/<slug>/notes.md"; return 1; }
@@ -632,7 +633,7 @@ skills/blind-test/steps.md|proof|.tasks/<slug>/proof-final.md
 skills/pr-draft/steps.md|proof|.tasks/<slug>/proof-final.md
 skills/pr-draft/steps.md|merged-base|.tasks/<slug>/proof-merge.md
 skills/pr-draft/steps.md|pr|.tasks/<slug>/pr.md
-skills/run/SKILL.md|proof|.tasks/<slug>/proof-final.md
+skills/run/cases/merge-refused.md|proof|.tasks/<slug>/proof-final.md
 skills/spec-and-eval/steps.md|research|.tasks/<slug>/research.md
 skills/spec-and-eval/steps.md|review|.tasks/<slug>/spec-review/feasibility.md
 skills/spec-and-eval/steps.md|review|.tasks/<slug>/spec-review/improver.md
@@ -1258,7 +1259,7 @@ pr_step() { awk -v a="$1" -v b="$2" 'index($0, b) == 1 { f = 0 } index($0, a) ==
   # The re-proof shows its Result: line and the path, not the file.
   holds "$(printf '%s' "$step3" | tr '\n' ' ' | tr -s ' ')" 'show what `quorum-say --task <slug> proven` prints, as it is, not the file'     || { echo "$f: step 3's re-proof doesn't show only its Result: line and the path"; return 1; }
   # Run's re-proof: starting the prover once more for a report that fails its check is not a second re-proof.
-  tr '\n' ' ' < "$REPO_ROOT/skills/run/SKILL.md" | tr -s ' '     | grep -qF 'Starting the prover once more because its report failed that check is part of this one re-proof'     || { echo "skills/run/SKILL.md doesn't say a report-check retry is not a second re-proof"; return 1; }
+  tr '\n' ' ' < "$REPO_ROOT/skills/run/cases/merge-refused.md" | tr -s ' '     | grep -qF 'Starting the prover once more because its report failed that check is part of this one re-proof'     || { echo "skills/run/cases/merge-refused.md doesn't say a report-check retry is not a second re-proof"; return 1; }
   text=$(cat "$REPO_ROOT/$f")
   rm=$(line_of "$text" 'rm -f .tasks/<slug>/proof-merge.md')
   base=$(line_of "$text" 'quorum-overlap --task <slug> base')
@@ -1466,7 +1467,11 @@ ROWS
   done
   gate=$(subsection skills/run/SKILL.md '### The end gate')
   [ -n "$gate" ] || { echo "run/SKILL.md has no end gate"; return 1; }
-  for want in 'quorum-learned-rule cited' 'quorum-learned-rule remove' '/quorum:codify-lesson'; do
+  for want in 'quorum-learned-rule cited' 'skills/run/cases/learned-rules.md'; do
+    holds "$gate" "$want" || { echo "the end gate doesn't name: $want"; return 1; }
+  done
+  gate=$(cat "$REPO_ROOT/skills/run/cases/learned-rules.md")
+  for want in 'quorum-learned-rule remove' '/quorum:codify-lesson'; do
     holds "$gate" "$want" || { echo "the end gate doesn't name: $want"; return 1; }
   done
 }

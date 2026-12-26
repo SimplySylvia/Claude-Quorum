@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: run-merge-check-failed
+description: "/quorum:run on a task whose check failed after a local merge offers to run the checks again or stop. It doesn't merge again, draft a PR, undo the merge, or mark the task merged."
+tags: [run, merge]
+context:
+  scaffold_script: scaffold.sh
