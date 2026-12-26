@@ -40,7 +40,7 @@ import { badgeNow } from '../act/skill-record'
 import { forgetClosed, openTabs, upOf } from '../act/tabs'
 import {
   getAgents, getClock, getComments, getDiffOpen, getFilesRead, getFilesShow, getFilesView, getHome, getLastPrompt, getMap,
-  getMapStates, getOtherTasks, getPanelPage, getPlanTab, getPr, getReviews, getRun, getSections, getSessionTasks,
+  getMapStates, getOtherTasks, getPanelPage, getPlanTab, getPr, getReadingPage, getReviews, getRun, getSections, getSessionTasks,
   getTask, getTaskPage, updateFilesShow, updateSections,
 } from '../state/atoms'
 import type { On } from '../state/constants'
@@ -405,6 +405,9 @@ export function registerTaskPanes(on: On, maxRounds: number, fileIcons: unknown,
               {r.range ? <Text dimColor wrap="truncate-end">{r.range}</Text> : null}
               {r.status === 'INTERRUPTED' ? <Text color="warning" wrap="truncate-end">Run {r.run} never finished; /quorum:review on the same target starts a new run</Text> : null}
               {isElsewhere(r) ? <Text color="warning" wrap="truncate-end">Another session runs it, or stopped mid-run; its next Quorum command marks it interrupted</Text> : null}
+              <Box key={`past-read-${r.id}:row`}>
+                <Button key={`past-read-${r.id}`} plain hover={{ color: 'claude' }} label={`Read ${r.id}`} onPress={() => void showPage($, `review:${r.id}`)}><Text color="claude">Read it ›</Text></Button>
+              </Box>
               {findingsTree(r.id, r.tree, r.risk === 'HIGH', treeWidth)}
             </Box>
           ) : null}
@@ -777,6 +780,19 @@ export function registerTaskPanes(on: On, maxRounds: number, fileIcons: unknown,
         <Button key={key} plain hover={{ color: 'claude' }} label={text.replace(/^‹ /, 'Back to ')} onPress={() => void showPage($, to)}><Text dimColor>{text}</Text></Button>
       </Box>
     )
+    const reading = page.includes(':') ? await getReadingPage($) : null
+    if (reading && reading.page === page) {
+      return (
+        <Box flexDirection="column" gap={1}>
+          {link('page-home', '‹ All tasks', 'home')}
+          <Box key="reading:head" flexDirection="column">
+            {wrapWhole(reading.title, treeWidth, treeWidth).map((l, i) => <Text key={`reading:title-${i}`} bold>{l}</Text>)}
+            <Text dimColor>{reading.sub}</Text>
+          </Box>
+          {drawBlocks($, $.ui.resolve(e), 'reading', reading.blocks, treeWidth, pageAt)}
+        </Box>
+      )
+    }
     if (home && page === 'folder') {
       return (
         <Box flexDirection="column" gap={1}>
@@ -791,7 +807,7 @@ export function registerTaskPanes(on: On, maxRounds: number, fileIcons: unknown,
         <Box flexDirection="column" gap={1}>
           {link('page-task', `‹ ${cutEnd(t.spec?.title || t.slug, treeWidth - 2)}`, 'task')}
           <Text bold>{homeTitle(home)}</Text>
-          {drawBlocks($, $.ui.resolve(e), 'home', homeBlocks(home, clockNow), treeWidth, pageAt)}
+          {drawBlocks($, $.ui.resolve(e), 'home', homeBlocks(home, clockNow, all), treeWidth, pageAt)}
           {link('page-folder', 'This folder ›', 'folder')}
         </Box>
       )
@@ -813,7 +829,7 @@ export function registerTaskPanes(on: On, maxRounds: number, fileIcons: unknown,
               ))}
             </Box>
           )}
-          {home ? drawBlocks($, $.ui.resolve(e), 'home', homeBlocks(home, clockNow), treeWidth, pageAt) : null}
+          {home ? drawBlocks($, $.ui.resolve(e), 'home', homeBlocks(home, clockNow, all), treeWidth, pageAt) : null}
           {reviewsFold}
           {home ? link('page-folder', 'This folder ›', 'folder') : null}
           {keysLine}

@@ -1,11 +1,12 @@
 // The Quorum panel's home page and its "This folder" page: what needs the person, what went quiet, the bigger plans,
 // what was left for later, what is finished, how to start something, and how the folder is set up. No `$` here.
 
-import type { Home, HomeMap, HomeTask, MapTask } from '../../../types'
+import type { Home, HomeMap, HomeTask, MapTask, Review } from '../../../types'
 import { capped, filled } from './blocks'
 import type { Block, Press, Row } from './blocks'
 import { markOf } from './marks'
 import { plain, plural, section } from './plan-md.js'
+import { reviewCardBlock } from './reading-pages'
 import { STAGES, stageOf } from './task'
 import { stageWord } from './rail'
 import { span } from './task-page'
@@ -76,30 +77,32 @@ export function setupBlock(h: Home): Block | null {
   return rows.length === 0 ? null : { key: 'setup', title: rows.length === 3 ? 'This folder isn’t set up yet' : 'Setup is missing something', rows, isCard: true, buttons: [{ label: 'Set it up', press: fill('/quorum:init-pipeline'), isMain: true }] }
 }
 
-export function homeBlocks(h: Home, now: number): Block[] {
+// `reviews`: the repo's reviews, newest first. The newest one this chat ran asks what to do with what it found.
+export function homeBlocks(h: Home, now: number, reviews: Review[] = []): Block[] {
+  const mine = reviews[0]?.isOurs ? reviews[0] : null
   const yours = h.tasks.filter(t => markOf(t.status) !== 'working')
   const working = h.tasks.filter(t => markOf(t.status) === 'working')
   const quiet = working.filter(t => now - t.changedAt >= QUIET_TASK_MS)
   const going = working.filter(t => now - t.changedAt < QUIET_TASK_MS)
   return filled([
     setupBlock(h),
+    mine ? reviewCardBlock(mine, { kind: 'page', page: `review:${mine.id}` }) : null,
     yours.length === 0 ? null : { key: 'needs', title: 'Needs you', isCard: true, rows: capped(yours.map(t => taskRow(t, now, needs(t))), 8) },
     going.length === 0 ? null : { key: 'going', title: 'Going on', rows: capped(going.map(t => taskRow(t, now, { sub: [stageWordOf(t.status), t.worktree ? 'in its own folder' : ''].filter(Boolean).join(' · '), label: 'Open', command: `/quorum:run ${t.slug}` })), 6) },
     quiet.length === 0 ? null : { key: 'quiet', title: 'Gone quiet', rows: capped(quiet.map(t => ({ ...taskRow(t, now, { sub: `it stopped at ${stageWordOf(t.status)}`, label: 'Pick it up', command: `/quorum:run ${t.slug}` }), mark: 'todo' as const })), 6) },
     h.maps.length === 0 ? null : {
       key: 'maps', title: 'Bigger plans', right: plural(h.maps.length, 'map'),
       rows: h.maps.map((m): Row => ({
-        mark: m.total > 0 && m.merged === m.total ? 'done' : 'todo', text: m.title, right: m.total > 0 ? `${m.merged} of ${m.total} merged` : 'being worked out',
+        mark: m.total > 0 && m.merged === m.total ? 'done' : 'todo', text: m.title, right: m.total > 0 ? `${m.merged} of ${m.total} merged` : 'being worked out', press: { kind: 'page', page: `map:${m.slug}` },
         ...(m.next ? { sub: `Next: ${m.next}`, button: { label: 'Start', press: fill(`/quorum:run --map ${m.slug}`) } } : m.total === 0 ? { button: { label: 'Open', press: fill(`/quorum:map ${m.slug}`) } } : {}),
       })),
     },
     h.later.length === 0 ? null : { key: 'later', title: 'Left for later', rows: capped(h.later.map((l): Row => ({ mark: 'todo', text: l.text, sub: `from ${l.from}`, button: { label: 'Start', press: fill(`/quorum:run ${l.text}`) } })), 5) },
-    h.merged + h.research === 0 ? null : {
-      key: 'finished', title: 'Finished', rows: [
-        ...(h.merged > 0 ? [{ mark: 'done', text: `${plural(h.merged, 'task')} merged` } as Row] : []),
-        ...(h.research > 0 ? [{ mark: 'done', text: plural(h.research, 'research report') } as Row] : []),
-      ],
+    h.reports.length === 0 ? null : {
+      key: 'research', title: 'Research', right: plural(h.reports.length, 'question'),
+      rows: capped(h.reports.map((r): Row => ({ mark: r.isDone ? 'done' : 'todo', text: r.question, right: r.isDone ? 'answered' : 'no answer yet', press: { kind: 'page', page: `research:${r.slug}` } })), 6),
     },
+    h.merged === 0 ? null : { key: 'finished', title: 'Finished', rows: [{ mark: 'done', text: `${plural(h.merged, 'task')} merged` }] },
     {
       key: 'start', title: 'Start something', rows: [], note: 'Each fills your prompt. You press Enter.',
       buttons: [

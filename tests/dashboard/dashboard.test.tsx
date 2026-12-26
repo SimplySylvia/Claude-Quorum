@@ -16271,3 +16271,43 @@ test('a comment written on a file is saved, put in the prompt, and shows its ans
   expect(await boxText(pane, 'files:sent')).toContain('a reader needs it')
   await pane.unmount()
 })
+
+// Fails if a row on the home page stops opening its page, or if a page outlives the folder it was read from.
+test('the home page opens a map, a research report and a review, each on its own page', async ($, on) => {
+  const id = 'review-pr-51'
+  const files: Record<string, string> = {
+    '.git/HEAD': 'ref: refs/heads/main\n', ...mapFiles(),
+    '.tasks/research-mail/question.md': 'How should we send mail?\n',
+    '.tasks/research-mail/research.md': 'Question: x\n\nRecommendation: Use a queue. It retries.\n\nAssumptions to confirm:\n- About 400 a month\n',
+    '.tasks/research-mail/research/1-repo.md': '1. [VERIFIED] a\n',
+    [`.tasks/${id}/state.md`]: `---\nslug: ${id}\nkind: review\nrange: 1a2b3c4..b2b2b2b\nsession: sess-a\nrisk: LOW\nstatus: REVIEWED\nround: 0\n---\n## Run 1 (1a2b3c4..b2b2b2b, LOW)\n`,
+    [`.tasks/${id}/run-1/survivors.md`]: '[IMPORTANT] src/pay.py:88 — Pattern Category: Charges twice\nConfidence: 90\nMechanism: the answer was lost\n',
+    [`.tasks/${id}/run-1/logic.md`]: '[IMPORTANT] src/pay.py:88 — Pattern Category: Charges twice\nConfidence: 90\nMechanism: the answer was lost\n',
+  }
+  world(on, files)
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await settle()
+  for (const columns of [44, 90]) {
+    const pane = await $.ui.mount({ ...ON_TERMINAL, props: { ...PANE.props, bodyColumns: columns } })
+    const open = async (key: string, block: string) => {
+      await pane.press({ key })
+      await settle()
+      const text = `${await boxText(pane, 'reading:head')} ${await boxText(pane, `reading:${block}`)}`
+      const rows = (await pane.findAll({ type: 'Box' })).filter(b => /^reading:[a-z]+:\d+:\d+$/.test(b.key ?? ''))
+      expect(rows.length).toBeGreaterThan(1)
+      expect(rows.filter(b => cellWidth(b.text) > columns).map(b => b.text)).toEqual([])
+      return text
+    }
+    expect(await open('open-home:maps:0', 'questions')).toContain('Questions')
+    await pane.press({ key: 'page-home' })
+    await settle()
+    expect(await open('open-home:research:0', 'answer')).toContain('Use a queue.')
+    await pane.press({ key: 'page-home' })
+    await settle()
+    expect(await boxText(pane, 'home:raised')).toContain('Pull request 51 has 1 problem')
+    expect(await open('home:raised:Read them', 'why')).toContain('Logic found it')
+    await pane.press({ key: 'page-home' })
+    await settle()
+    await pane.unmount()
+  }
+})
