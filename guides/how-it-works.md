@@ -134,6 +134,13 @@ alarms. The builder fixes each surviving bug class everywhere it appears. The ne
   </picture>
 </p>
 
+### Later rounds
+
+On a LOW or MEDIUM task, one reviewer checks the fix first: is each finding really answered, and did the fix break
+anything? When it finds nothing important, the round ends there. When it does, the other reviewers come back in the same
+round, so one fix answers them all. A HIGH task, and a fix for a security finding, always get every reviewer who
+raised a finding as well.
+
 ### What a blind test blocks on
 
 CAUSED means the change made a fact wrong, missing or misleading, or made a step fail or impossible to find.
