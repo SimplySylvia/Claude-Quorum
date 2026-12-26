@@ -545,9 +545,11 @@ case "$cmd" in
     case "${2:-}" in ''|--stack) ;; *) die "unknown option: $2" ;; esac
     states=$(task_states)
     # The one this session holds comes first, so a second call gives the same task.
+    # shellcheck disable=SC2013  # task numbers, one word each
     for n in $(awk -F '\t' '$2 == "claimed" { print $1 }' <<< "$states"); do
       if [ "$(claimed_by "$n" || true)" = "$session" ]; then printf '%s\n' "$n"; exit 0; fi
     done
+    # shellcheck disable=SC2013  # task numbers, one word each
     for n in $(awk -F '\t' '$2 == "ready" { print $1 }' <<< "$states"); do
       if claim_task "$n" "$session"; then printf '%s\n' "$n"; exit 0; fi
     done
