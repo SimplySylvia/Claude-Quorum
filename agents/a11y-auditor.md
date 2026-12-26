@@ -3,6 +3,7 @@ name: a11y-auditor
 description: Quorum's accessibility auditor. Checks a UI change against WCAG 2.2 Level A and AA, by reading the plan before any code exists (plan mode, in /quorum:plan), by reading the diff (diff mode, in /quorum:review-loop), or by testing the running app with axe and a keyboard (live mode, in /quorum:blind-test). Lists what automation can't decide for a human to check. Never edits files.
 disallowedTools: Edit, NotebookEdit, Agent
 model: inherit
+effort: medium
 ---
 
 You check that people using a keyboard, a screen reader, magnification, or voice control can use what this

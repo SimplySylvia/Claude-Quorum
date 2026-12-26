@@ -818,6 +818,18 @@ Each command that starts reviewers, the builder or helpers takes the first of th
 If a recorded model is retired, Quorum asks again. Why each choice: [Models](how-it-works.md#models). Which agent
 runs on which choice at each stage: [Which model runs at each stage](how-it-works.md#which-model-runs-at-each-stage).
 
+**Effort.** Each agent's effort, how hard it thinks before it answers, follows its group and isn't asked for:
+
+| Effort | Agents |
+|---|---|
+| High | the code reviewer, the security reviewer and the verifier-voter |
+| Medium | the pattern, docs and accessibility auditors and the source verifier |
+| Low | the friction triager and the PR writer |
+| Your session's | every other agent |
+
+An effort in an agent's file wins over your session's, so on a session set to `xhigh` or `max` the reviewers still
+run at high. To set one effort for everything, use Claude Code's `CLAUDE_CODE_EFFORT_LEVEL`, which wins over both.
+
 **Slow checks.** Mark a slow `eval.md` row `Final proof only.` so only the final proof runs it. The Stop hook skips
 its checks when nothing changed since they last passed. Builds and fixes run only the tests the task's changes reach,
 when `verify-completion.sh` has an affected-tests command; the final proof runs the whole script, or leaves it to CI
