@@ -4,6 +4,7 @@ import type { EngineInterface } from 'claude-code'
 import type { Snapshot, TaskPage } from '../../../types'
 import { taskPageOf } from '../model/task-page'
 import { readOr } from './files'
+import type { SnapshotExtras } from './snapshot'
 
 // The newest first-time user's report: the last numbered one of `blind-N.md`, else of `early-N.md`, with its triage.
 async function newestTry($: EngineInterface, dir: string): Promise<{ blind: string; triage: string; isEarly: boolean }> {
@@ -15,15 +16,16 @@ async function newestTry($: EngineInterface, dir: string): Promise<{ blind: stri
   return { blind: (await readOr($, `${dir}/blind/${report}`)) ?? '', triage: (await readOr($, `${dir}/blind/${triage}`)) ?? '', isEarly: n === 0 }
 }
 
-export async function readTaskPage($: EngineInterface, root: string, t: Snapshot): Promise<TaskPage> {
+// `texts`: what the snapshot already read of the folder.
+export async function readTaskPage($: EngineInterface, root: string, t: Snapshot, texts: SnapshotExtras['texts']): Promise<TaskPage> {
   const dir = `${root}/.tasks/${t.slug}`
   const text = async (name: string) => (await readOr($, `${dir}/${name}`)) ?? ''
   const voted = t.rounds.findLast(r => r.findings !== null)?.n ?? 0
   return taskPageOf(t.slug, {
     request: await readOr($, `${dir}/request.md`),
-    rd: await text('rd.md'),
-    plan: await text('plan.md'),
-    state: await text('state.md'),
+    rd: texts.rd,
+    plan: texts.plan,
+    state: texts.state,
     record: await text('record.tsv'),
     notChecked: await text('not-checked.tsv'),
     look: await text('look.txt'),
