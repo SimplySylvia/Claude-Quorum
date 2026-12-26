@@ -35,6 +35,22 @@ st() { "$BIN/quorum-state" --task demo get "$1"; }
   [ "$(st stop_blocks)" = "1" ]
 }
 
+# Claude Code lets a stop through on exit 2 when the hook's stdout is blank and its stderr holds one of these phrases,
+# which it takes for a missing script.
+@test "a failure whose output names a missing file still blocks: stdout is never blank" {
+  local event phrase
+  for event in Stop SubagentStop; do
+    for phrase in "cat: a.json: No such file or directory" "sh: 0: can't open run.sh"; do
+      "$BIN/quorum-state" --task demo set stop_blocks 0
+      printf 'echo "%s"\nexit 1\n' "$phrase" > .claude/hooks/verify-completion.sh
+      run bash -c 'printf "{\"hook_event_name\":\"%s\"}" "$1" | "$2/stop-verify.sh" 2>"$3"' _ "$event" "$HOOKS" "$BATS_TEST_TMPDIR/err"
+      [ "$status" -eq 2 ]
+      [[ "$output" == *[![:space:]]* ]]
+      grep -qF "$phrase" "$BATS_TEST_TMPDIR/err"
+    done
+  done
+}
+
 @test "loop guard: the 3rd failure lets the stop through and sets ESCALATED" {
   touch .fail
   run stop; [ "$status" -eq 2 ]
