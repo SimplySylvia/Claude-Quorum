@@ -541,7 +541,7 @@ Build
     [ "$f" = none ] || old_files old-1 "$f"
     hook_in "new-$f" "$NEWLOG"; hook
     [ "$status" -eq 0 ]
-    wait_usage "$USAGE_FILE" 5
+    wait_usage "$USAGE_FILE" 15
     [ "$(sed -n 1p "$USAGE_FILE")" = '# quorum-usage 1' ]
     [ "$(sed -n 2p "$USAGE_FILE" | cut -f1)" = '(session)' ]
     [ "$(sed -n 2p "$USAGE_FILE" | cut -f5)" = 2 ]
@@ -668,13 +668,15 @@ writer_run() {
   local row
   clear_log "$NEWLOG" old-1; old_log old-1; USAGE_FILE=.tasks/.usage/old-1.tsv
   for row in nothing taken; do
-    rm -rf .tasks/.active-sessions .tasks/.cleared-sessions "$SCR"
+    # Each pass starts its own detached writer: the row of the pass before would end the wait for this one.
+    rm -rf .tasks/.active-sessions .tasks/.cleared-sessions "$SCR" "$USAGE_FILE"
     mkdir -p .tasks/.cleared-sessions; printf 'line kept\n' > .tasks/.cleared-sessions/old-1
     if [ "$row" = taken ]; then old_files old-1 pointer; old_files new-1 pointer; fi
     hook_in new-1 "$NEWLOG"; hook
     [ "$status" -eq 0 ]
     [ ! -e .tasks/.cleared-sessions/new-1 ]
     [ "$(cat .tasks/.cleared-sessions/old-1)" = 'line kept' ]
+    wait_usage "$USAGE_FILE" 15
   done
 }
 
