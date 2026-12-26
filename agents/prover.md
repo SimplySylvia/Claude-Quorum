@@ -27,7 +27,10 @@ place of `## Report`; `## Rules` and `## Report file` still apply.
   `quorum-checks --task <slug> --changed` as `PASS` without running it: the builder's checks (its own run or its
   SubagentStop hook) passed at that scope and stamped a key of this exact tree (HEAD, both diffs, the untracked
   files outside `.tasks/`, the script itself, the scope), so running them again would run the same script over the
-  same bytes. Any other exit means run them. A final proof is never told to check the stamp: it runs the checks.
+  same bytes. Any other exit means run them.
+- **`--reuse` in the command your prompt gives** lets `quorum-checks` make that check itself. When it prints
+  `already passed on exactly this tree, not run again` and exits 0, report `PASS` with that line as Evidence. Never
+  add `--reuse` yourself. It covers only the repo's checks: every `eval.md` row still runs.
 - **Don't change the main working tree.** No `git checkout`, `stash`, `reset`, `commit`, or editing files. Check
   `git status --porcelain` at the start and at the end; they must match.
 - **Fail-before-fix checks run in a temporary worktree.** For a row that puts back old code to show a test

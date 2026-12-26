@@ -208,8 +208,9 @@
     the changed scope (`quorum-checks --changed`): `QUORUM_CHECK_SCOPE=changed` and `QUORUM_CHECK_BASE=<the task's
     base commit>` in the script's environment. A check rendered with a changed-scope command
     (`quorum-render-verify --changed test=…`, which `/quorum:init-pipeline` offers for nx, vitest and jest) runs
-    only the tests those changes reach; every other check runs in full. The final proof runs everything
-    (`quorum-checks --full`), unless `final_checks` is `ci`. A task with no base commit runs in full.
+    only the tests those changes reach; every other check runs in full. The final proof needs a pass of everything
+    (`quorum-checks --full`), unless `final_checks` is `ci`. A task with no base commit runs in full, and so does a
+    check script that names no `QUORUM_CHECK_` variable.
   - **`final_checks: ci`:** the final proof runs the changed scope too, and the PR description says that the whole
     suite is left to CI, as an unchecked item. Choose it only when CI runs the whole suite on every pull request and
     blocks the merge until it passes: Quorum doesn't check that. A local merge (`/quorum:run`) runs the whole script
@@ -222,15 +223,18 @@
     `verify_timeout_s`, the plugin version, and the scope with its base commit. A pass stores it in
     `.tasks/<task>/verify-pass`: a pass of the Stop hook, or of `quorum-checks` (so the builder's stop after its own
     passing run doesn't run the same checks again). A pass of the changed scope never stands for a full one.
-  - **Not in the key:** ignored files and tool versions. A change to either alone doesn't rerun the checks.
+  - **The final proof reuses a pass:** it runs `quorum-checks --reuse`, which runs nothing when the stamp shows a pass
+    at the scope it needs on exactly this tree, and the proof says so. In a repo whose script has no changed-scope
+    command, the last Stop hook's pass is that pass. The `eval.md` rows always run.
+  - **Not in the key:** ignored files and tool versions. A change to either alone doesn't rerun the checks, in the
+    final proof too. To run them again anyway, delete `.tasks/<task>/verify-pass`.
   - **No skip** with a dirty submodule, a nested repo, or an untracked name holding a newline or a leading quote.
   - After a pass, a later stop with the same key exits at once. Any failure deletes the `verify-pass` stamp.
   - The stamp is trusted like `state.md`: an agent that can write `.tasks/` can already change the task's status.
   - **Reading the stamp:** `quorum-verify-stamp current` exits 0 when the stamp matches the tree at the changed
     scope (`--full` asks about the full scope), and `quorum-verify-stamp show` prints the stamped key and the
     tree's. It computes the key the Stop hook does, from the same `hooks/verify-key.sh`, and never runs the checks
-    or writes a stamp. The build proof reads it and reports the checks `PASS` without running them again; a final
-    proof never does, and runs them.
+    or writes a stamp. The build proof reads it and reports the checks `PASS` without running them again.
 - **A worktree gets committed files only.** `CLAUDE.md`, `REVIEW.md` and `.claude/hooks/verify-completion.sh` must
   be committed, and so must `AGENTS.md` when `CLAUDE.md` imports it, or the file a symlinked `CLAUDE.md` points to.
   If they aren't, the build says so and builds in the main working tree.

@@ -4,12 +4,14 @@
 #   quorum-checks [--task SLUG] --changed   only what the task's changes reach: QUORUM_CHECK_SCOPE=changed and
 #                                           QUORUM_CHECK_BASE=<the task's base_sha> in the script's environment
 #   quorum-checks [--task SLUG] --full      everything: QUORUM_CHECK_SCOPE=full and QUORUM_CHECK_BASE empty
+#   quorum-checks ... --reuse               don't run the script when it has already passed at that scope on exactly
+#                                           this tree (bin/quorum-verify-stamp): say so and exit 0
 #
 # The task is the one named, else the active one; the script is the one in its worktree when it has one, as the Stop
 # hook (hooks/stop-verify.sh) chooses it. With no base_sha, or no task, --changed runs at the full scope and says so
 # on stderr. The script decides what a scope means: one generated with `quorum-render-verify --changed` runs its
-# affected-tests command at the changed scope, and a script that doesn't read QUORUM_CHECK_SCOPE runs everything
-# at both.
+# affected-tests command at the changed scope, and one that names no QUORUM_CHECK_ variable runs everything, so it
+# runs at the full scope for both.
 #
 # It prints the script's output and exits with its exit code, or 124 after verify_timeout_s (default 300). For a
 # task, a pass whose tree is the same before and after the run writes .tasks/<task>/verify-pass, the stamp the Stop
@@ -27,14 +29,15 @@ BIN="$HERE"
 # shellcheck source=libexec/verify-target.sh
 . "$HERE/../libexec/verify-target.sh"
 
-SLUG=""; SCOPE=""
+SLUG=""; SCOPE=""; REUSE=no
 while [ $# -gt 0 ]; do
   case "$1" in
     --task) [ $# -ge 2 ] || die "--task needs a slug"; SLUG=$2; shift 2 ;;
     --changed) SCOPE=changed; shift ;;
     --full) SCOPE=full; shift ;;
-    -h|--help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    *) die "unknown argument: $1 (--task SLUG, --changed or --full)" ;;
+    --reuse) REUSE=yes; shift ;;
+    -h|--help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) die "unknown argument: $1 (--task SLUG, --changed, --full or --reuse)" ;;
   esac
 done
 [ -n "$SCOPE" ] || die "needs a scope: --changed or --full"
@@ -43,7 +46,7 @@ quorum_git_probe
 verify_target
 [ -f "$VERIFY" ] || die "no .claude/hooks/verify-completion.sh (run /quorum:init-pipeline)"
 check_scope "$SCOPE" "$BASE"
-if [ "$SCOPE" = changed ] && [ "$kscope" = full ]; then
+if [ "$SCOPE" = changed ] && [ -z "$BASE" ]; then
   if [ -z "$SLUG" ]; then echo "quorum-checks: no task, so the full scope" >&2
   else echo "quorum-checks: task '$SLUG' has no base_sha, so the full scope" >&2; fi
 fi
@@ -55,6 +58,10 @@ kgit() { GIT_OPTIONAL_LOCKS=0 quorum_git_via "$BIN/quorum-git" -C "$KTREE" "$@";
 
 before=""
 [ -z "$SLUG" ] || before=$(verify_key 2>/dev/null) || before=""
+if [ "$REUSE" = yes ] && [ -n "$before" ] && [ -f "$STAMP" ] && [ "$(head -n 1 "$STAMP" 2>/dev/null)" = "$before" ]; then
+  echo "== verify-completion.sh, scope $kscope${kbase:+ (changes since $kbase)}: already passed on exactly this tree, not run again"
+  exit 0
+fi
 echo "== verify-completion.sh, scope $kscope${kbase:+ (changes since $kbase)}"
 verify_run "$out"; rc=$?
 cat "$out"
