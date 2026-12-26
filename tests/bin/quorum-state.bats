@@ -487,6 +487,21 @@ STATE
   [[ "$output" == *"(round, stop_blocks, stop_timeouts, plan_rounds, blind_runs)"* ]]
 }
 
+@test "last_fix takes the two limits and their done forms, and nothing else" {
+  "$BIN/quorum-state" --task demo init MEDIUM
+  [ -z "$("$BIN/quorum-state" --task demo get last_fix)" ]
+  for good in review review-done blind blind-done; do
+    "$BIN/quorum-state" --task demo set last_fix "$good"
+    [ "$("$BIN/quorum-state" --task demo get last_fix)" = "$good" ]
+  done
+  for bad in done REVIEW "" true; do
+    run "$BIN/quorum-state" --task demo set last_fix "$bad"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"last_fix must be review, blind, review-done or blind-done"* ]]
+  done
+  [ "$("$BIN/quorum-state" --task demo get last_fix)" = blind-done ]
+}
+
 @test "early_blind and early_blind_sha record the early blind test" {
   "$BIN/quorum-state" --task demo init MEDIUM
   "$BIN/quorum-state" --task demo set early_blind_sha abc1234

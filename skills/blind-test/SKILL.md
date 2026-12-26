@@ -15,6 +15,7 @@ The steps use these values. A setting that still reads as `${user_config…}` wa
 - `<plugin root>`: `${CLAUDE_PLUGIN_ROOT}`
 - `<arguments>`: `$ARGUMENTS`
 - `<security_on_medium>`: ${user_config.security_on_medium} (default `false`)
+- `<stop_at_limit>`: ${user_config.stop_at_limit} (default `false`)
 - `<reviewer_model>`: ${user_config.reviewer_model} (default `ask`)
 - `<standard_model>`: ${user_config.standard_model} (default `ask`)
 - `<helper_model>`: ${user_config.helper_model} (default `ask`)
