@@ -320,18 +320,27 @@ The next turn takes the card away. There is none when no task was on show, when 
 as `other`, so that counts as one. The card lives in memory, so a restart of Claude Code drops it; the task is still
 [picked up at the first message or command](running-a-task.md#picking-a-task-up-again).
 
-## The resume card
+<a id="the-resume-card"></a>
 
-When a main-session answer holds a stopped run's [resume card](running-a-task.md#where-it-stops), the dashboard also
-draws it as a card above the prompt, in the terminal and in the desktop app. It shows only what the run printed: the
-task's slug, then Status, Stopped (why it stopped), Branch, Owed and Proof. A `HALTED` or `ESCALATED` status is red,
-anything owed is amber, and a proof is green at `ALL PASS` and red on a failure.
+## The stop card
 
-Its button puts the resume command in the prompt. Text you have typed stays, as the command's arguments. **Nothing is
-sent**: you press Enter. The next turn, a `/clear`, or a session start or end takes the card away; the answer keeps
-the same facts as plain text, which is also what `claude -p` and a resumed session show.
+When a main-session answer holds a stopped run's [stop card](running-a-task.md#where-it-stops), the dashboard also draws it
+above the prompt, in the terminal and in the desktop app: the reason, the task and where it was, then Why, Safe, To do and,
+for a rethink, the ways on.
 
-No card is drawn when the text has no status, or when its resume command isn't one for the task it names.
+| Colour | When |
+|---|---|
+| Red | Something is broken: the checks kept failing, took too long or were cut off, or the main branch fails after a merge |
+| Amber | The choice is yours: a rethink, a refused merge, something missing, or a question |
+| None | You asked it to stop, it paused, or Claude had an error |
+
+**A run that ends without printing one** gets a card from the task's files: `Interrupted by an error` when Claude's service
+fails or refuses the turn, and the red cards when the Stop hook stops the task.
+
+Its one button names what to do next and puts it in the prompt. Text you have typed stays after it. **Nothing is sent**: you
+press Enter. The next turn, a `/clear`, or a session start or end takes the card away; the answer keeps the same facts as
+plain text, which is also what `claude -p` and a resumed session show. No card is drawn when what it would put in the prompt
+isn't one of Quorum's own for that task.
 
 ## Announcements
 

@@ -289,7 +289,8 @@ no planner runs: they are written into the post-mortem as **Change the spec** sa
 to the planner with a yes. Wherever it is asked (the approval call, or a grilling round here or in step 5), a yes ends
 this stage: it counts as `Change the spec`, even beside `Approve`, with the split as the change, so ask nothing more.
 Take the notes and write the state as **Change the spec** says, with one `Split: <n>. <part> (requirements <list>)`
-line per part in the post-mortem, and these two redesign options: the spec cut to the first part, with the later parts
+line per part in the post-mortem, and these two redesign options, in the shape
+`skills/review-loop/steps.md` section 5 gives: the spec cut to the first part, with the later parts
 as linked PRs (recommended), or the spec as it stands, as one PR. Say that each later part starts with
 `/quorum:run <part>` once the part before it has merged. A no goes to the planner like any other answer. With `--yes`
 the answer is no, whatever the line recommends, since a split halts the task: say that the plan suggested one, and
@@ -324,7 +325,7 @@ more (step 4).
 **Change the spec.** First take the notes under `## Sent with Change the spec, <YYYY-MM-DD>`; with no notes, ask in
 chat, in one message, what to change in the spec. Then `quorum-state log` a `## Post-mortem` block: it says that the
 user asked to change the spec at plan approval and what they want changed, gives any Decide answers from the call,
-and offers two redesign options, the spec changed as asked, or the spec as it stands with the plan revised instead.
+and offers two redesign options in the shape `skills/review-loop/steps.md` section 5 gives, the spec changed as asked, or the spec as it stands with the plan revised instead.
 Then run `quorum-state set status HALTED` and `quorum-active-task --clear`, and tell the user to run
 `/quorum:spec-and-eval --redesign <slug>`. No planner runs and no other state is written.
 

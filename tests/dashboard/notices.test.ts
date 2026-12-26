@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 
 import { badgeFor, isApproveWait } from '../../hooks/dashboard/model/badge'
 import { MARK, markOf } from '../../hooks/dashboard/model/marks'
-import { endedText, runToast, statusToast, stoppedText, waitingText } from '../../hooks/dashboard/model/notices'
+import { endedText, failingToast, runToast, statusToast, stoppedText, waitingText } from '../../hooks/dashboard/model/notices'
 import { GLYPH, railOf, whoseMove } from '../../hooks/dashboard/model/task'
 import type { RailMarks } from '../../types'
 
@@ -50,4 +50,8 @@ test('no message names a status in capitals', () => {
     .concat(stoppedText('x', { reason: 'HALTED' }), stoppedText('x', { reason: 'ESCALATED' }))
   // A halt or an escalation has its own message, and a run's end isn't told for one (act/refresh.ts).
   for (const text of said.filter(t => t !== null && !/HALTED$|ESCALATED$/.test(t))) expect(text).not.toMatch(/[A-Z]{3}/)
+})
+
+test('the checks failing is told once, the second time in a row', () => {
+  expect([failingToast(0, 1), failingToast(1, 2), failingToast(2, 2), failingToast(2, 3)].map(t => t !== null)).toEqual([false, true, false, false])
 })

@@ -235,6 +235,15 @@ with_notes() {
   has "link to assets/gone.png names no file in this commit"
 }
 
+# A renamed heading keeps its old links with an anchor, which GitHub follows too.
+@test "check takes an a id anchor for a heading" {
+  mkdir -p "$R/guides"
+  printf '<a id="old-name"></a>\n\n## New name\n' > "$R/guides/a.md"
+  with_notes "Sum. No action needed.\n\n### Added\n\n- **A.** See [a](https://github.com/acme/tool/blob/v1.2.3/guides/a.md#old-name).\n"
+  run "$SCRIPT" check "$R"
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+}
+
 @test "check --version holds an older version's pinned links to its own git tag, and --changelog reads a draft" {
   mkdir -p "$R/guides"
   printf '# Old\n\n## Old section\n' > "$R/guides/old.md"

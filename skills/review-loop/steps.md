@@ -275,7 +275,15 @@ then `quorum-active-task --clear`, and `quorum-state log` a post-mortem, a block
 - **What kept failing:** the Pattern Categories that survived, and the rounds they appeared in.
 - **Why patches didn't converge:** your reading of the root cause (for example a design that can't satisfy two
   requirements at once).
-- **Two redesign options**, each with what changes, its risks, and what it costs.
+- **Two redesign options**, each in this shape, so the stop card and the dashboard can list them:
+
+  ```markdown
+  ### Option 1: <the idea in at most 8 plain words>
+  <what changes, in a sentence or two>
+  - **Risk:** <low, medium or high>
+  - **Adds:** <what it costs, such as `1 step` or `a new plan`>
+  - **Keeps:** <what stays, such as `everything built` or `2 of 4 steps`>
+  ```
 
 Tell the user to pick one and run `/quorum:spec-and-eval --redesign <slug>`. Then suggest lessons (step 7).
 

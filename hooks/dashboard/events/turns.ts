@@ -63,7 +63,7 @@ export function registerTurns(on: On, maxRounds: number) {
       noteTurnEnd($, e.reason, turn)
       // The /clear offer card, beside the refresh and never awaited: it draws only for this turn's offer.
       if (e.reason === 'answer') void showOffer($, done.text)
-      // A stopped run's resume card, from the same text.
+      // A stopped run's stop card, from the same text.
       if (e.reason === 'answer') showResume($, done.text)
       // The skill record this turn owns, as it stood at its end: only that one is settled.
       const owned = await liveRecord($).then(r => r?.n ?? null, () => null)

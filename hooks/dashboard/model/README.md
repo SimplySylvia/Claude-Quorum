@@ -22,7 +22,7 @@ takes `$`, so every function can be tested by calling it.
 | `tabs.ts` | The four pane ids and titles; which tabs are due, open unasked or reopen, and in what order |
 | `diff.ts` | The Files tab's diff: the path check, git's arguments, the hunk reader, the cuts, the failure lines |
 | `clear-offer.ts` | The `/clear` offer's parser, the card's texts and its rows |
-| `resume-card.ts` | The same for a stopped run's resume card |
+| `resume-card.ts` | A stopped run's card: its parser, the card for a run that ended without one, its texts and its rows |
 | `ready.ts` | The card that offers to go on right after a clear, and where a task is in plain words |
 | `plan-view.ts` | The Plan tab's model under its older names, the link to plan.html, and the approval frame's rows |
 | `plan-md.js` | The readers of a task's files and the Plan model, shared with plan.html, so it is plain JavaScript |

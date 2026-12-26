@@ -50,36 +50,49 @@ GitHub, a merge by hand) is marked by the next Quorum command.
 stops after the simplify pass, before the early blind test. Run it again with no request, or `/quorum:run <slug>`,
 to pick up from the task's status, so you can mix it with the single-stage commands.
 
-**The resume card.** A run that stops on a task before the task is done ends with a resume card. No card prints:
+**The stop card.** A run that stops on a task before the task is done ends with a stop card: why it stopped, what is safe,
+what is still to do, and what to do next. No card prints:
 
 - after a merge, or when the run drafts a PR or keeps an existing draft;
 - on a task that is already `MERGED`;
 - when the run stops before any task exists (for example, no `REVIEW.md`, or you stop at the first question);
 - when `/quorum:run <slug>` can't continue the task: the slug with `--map` or `--from-ticket`, or another task
   holding this working tree. The message names the fix, then `/quorum:run <slug>`;
-- when the Stop hook escalates the task at the run's own turn end. The next `/quorum:run` that continues the task
-  prints the card;
+- when the Stop hook escalates the task at the run's own turn end. The dashboard draws the card then, and the next
+  `/quorum:run` that continues the task prints it;
 - when the run ends its turn with a `/clear` offer. The offer names the resume command.
 
 Where AskUserQuestion isn't offered (`claude -p`), a gate's question also prints the card first and the numbered
 question last, once the task exists. A MEDIUM task stopped by `--until plan` ends with:
 
 ```markdown
-**Resume card · csv-export**
+**Stopped where you asked**
 
-- **Status:** BUILDING · round 0 · MEDIUM
-- **Why it stopped:** --until plan
-- **Resume:** `/quorum:run csv-export`
-- **Branch:** not created yet
-- **Owed:** nothing
-- **Proof:** no proof yet
+csv-export · after the plan
+
+- **Why:** You set it to stop after this stage
+- **Safe:** The approved plan
+- **Continue:** `/quorum:run csv-export`
 ```
 
-With the dashboard, it also shows as a card with a button for the resume command. See [The resume
-card](dashboard-reference.md#the-resume-card).
+With the dashboard, it also shows as a card with a button for the last row. See [The stop
+card](dashboard-reference.md#the-stop-card).
 
-Branch reads `not created yet` before the build makes the branch. Owed reads `nothing` when nothing is owed. Proof
-reads `no proof yet` before the first proof.
+| It stopped because | The card's title | What to do next |
+|---|---|---|
+| You set or chose a stopping point | Stopped where you asked | Continue |
+| You ended the run | You stopped the run | Continue |
+| It followed 12 stages | Paused after 12 stages | Continue |
+| The same kind of problem survived its fixes, or you asked to change the spec | Stopped for a rethink | See the ways on |
+| The checks kept failing | Stopped: the checks failed 3 times | Find the cause |
+| The checks passed their time limit | Stopped: the checks took too long | Raise the limit |
+| The computer ended the checks | Stopped: the checks were cut off | Try again |
+| A stage can't start yet | Can't start yet | Set up the folder, or Continue |
+| The merge was refused | Not merged | Check again |
+| The main branch's checks failed after a merge | The main branch fails after the merge | Check again |
+
+**Safe** names the commits, and says when a changed file isn't committed. **Still to do** is there only when something is:
+problems to fix, checks that failed or didn't run, requirements not proven, and your review.
 
 `/quorum:run <slug>` picks the task up from a new session, in the main working tree or the task's worktree. A halted
 task's card gives `/quorum:spec-and-eval --redesign <slug>` instead. An escalated task stays stopped until a passing

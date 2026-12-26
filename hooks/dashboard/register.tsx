@@ -19,7 +19,7 @@
 // In the conversation, Quorum's own bookkeeping calls fold into one line, and a call one of its guards refused draws as
 // a card that says what was held back. What Claude reads of either is unchanged.
 // It also draws a stage's /clear offer as a card, in the band or as a placed row, whose buttons only fill the prompt,
-// and a stopped run's resume card in the band, whose one button fills the prompt with the resume command.
+// and a stopped run's stop card in the band, whose one button fills the prompt with what to do next.
 //
 // This file only adds the hooks. README.md beside it says what each folder holds.
 
