@@ -378,7 +378,8 @@ as an `[IMPORTANT]` finding.
 The range is the diff range of one review round (the whole branch in round 1, then only the lines added since) or, in a
 standalone `/quorum:review`, the branch, the pull request or the range it was given. The rule is applied to each round's
 range, so a later round whose range changes only docs paths, none of them a test path, does not start the Test Adequacy
-Hunter, and on MEDIUM and HIGH one whose range changes code does. A `.md` file in a subfolder outside `changelog.d/`,
+Hunter, and on HIGH one whose range changes code does. On LOW and MEDIUM it joins a later round only when
+[the full panel comes back](how-it-works.md#later-rounds). A `.md` file in a subfolder outside `changelog.d/`,
 `guides/` and `docs/`, such as `skills/review/SKILL.md`, is not a docs path. A test path is one that contains one of its
 five words anywhere, inside a longer word too: `app/contest.py` is a test path, and so is `guides/testing.md`.
 

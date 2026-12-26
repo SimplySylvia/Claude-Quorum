@@ -112,14 +112,28 @@ N > max_rounds, go to step 5.
    | `quorum:code-reviewer` | **Test Adequacy Hunter** | MEDIUM, HIGH: the range changes a test path (paths with `test`, `spec`, `__tests__`, `e2e`, `cypress`), or any path that is not a docs path; LOW: the range changes a test path; never on the fast path. A docs path is a root `.md` file, or anything under the root's `changelog.d/`, `guides/` or `docs/` | `tests.md` |
    | `quorum:a11y-auditor` | mode **diff** | the range changes UI (markup, components, styles: for example `.tsx`, `.jsx`, `.vue`, `.svelte`, `.html`, `.css`) | `a11y.md` |
 
-   **Rounds after the first.** On N > 1 the range holds only the last round's fix. Reviewing it needs the Logic &
-   Edge-Case Hunter, which always runs; the Test Adequacy Hunter, when its own When rule matches the new range; and
-   of the other three, only the ones that raised a finding the last round kept, since they're the ones who can say
-   whether the fix answers it. Run
-   `quorum-findings raised-by .tasks/<slug>/review/round-<N-1>/survivors.md .tasks/<slug>/review/round-<N-1>/architecture.md .tasks/<slug>/review/round-<N-1>/docs.md .tasks/<slug>/review/round-<N-1>/a11y.md`
-   and start each reviewer it names whose own When rule also matches the new range. It names none when the last
-   round's findings were all the two always-run hunters'. If `survivors.md` of round N-1 isn't there (an
-   interrupted run), fall back to the table's own When rules, as at round 1.
+   **Rounds after the first.** On N > 1 the range holds only the last round's fix. How many review it depends on the
+   task:
+
+   - **LOW and MEDIUM: one reviewer first.** Start only the Logic & Edge-Case Hunter, with the **Answers** line below.
+     When its file passes sub-step 4's check, run
+     `quorum-findings scope <RANGE> logic.md 2>/dev/null | quorum-findings count IMPORTANT` in `round-<N>/`. At 0, it
+     was the round's only reviewer: go on. At 1 or more, **the full panel comes back**: before any vote, start in one
+     message every other reviewer whose own When rule in the table matches the range, and say in the chat, in one
+     line, that the panel came back and why. Don't tell them what the first one found.
+   - **HIGH, or a last round that kept a finding with a `Security:` line:** the Logic & Edge-Case Hunter; the Test
+     Adequacy Hunter, when its own When rule matches the new range; and of the other three, only the ones that raised a
+     finding the last round kept, since they're the ones who can say whether the fix answers it. Run
+     `quorum-findings raised-by .tasks/<slug>/review/round-<N-1>/survivors.md .tasks/<slug>/review/round-<N-1>/architecture.md .tasks/<slug>/review/round-<N-1>/docs.md .tasks/<slug>/review/round-<N-1>/a11y.md`
+     and start each reviewer it names whose own When rule also matches the new range. It names none when the last
+     round's findings were all the two always-run hunters'.
+   - **`survivors.md` of round N-1 isn't there** (an interrupted run): the table's own When rules, as at round 1.
+
+   The **Answers** line goes at the end of the first bullet's prompt:
+
+   > You are this round's only reviewer unless you find something important. The range answers the findings in
+   > `.tasks/<slug>/review/round-<N-1>/survivors.md`: check that each `[IMPORTANT]` one is fixed, everywhere its
+   > Pattern Category appears. Report one that isn't as `[IMPORTANT]`, citing the nearest line the range changes.
 
    Each gets only this, and its `Report file:` line from sub-step 4, with the notes line just before it when the
    **Reports.** rule adds one (fill in the values; leave out the persona line for the docs auditor), never your own
@@ -291,11 +305,8 @@ is left to review that fix. A task gets one more fix, checked once, before it ha
 4. Go to step 2 for the check round.
 
 **The check round.** It reviews only that fix, in place of the reviewer table and its later-round rule: the Logic &
-Edge-Case Hunter always, and
-
-- when `last_fix` is `review`, each reviewer `quorum-findings raised-by` names from round N-1's `architecture.md`,
-  `docs.md` and `tests.md`, those that are there, against its `survivors.md`. On the fast path, none.
-- when `last_fix` is `blind`, the docs auditor.
+Edge-Case Hunter, with the **Answers** line when `last_fix` is `review`; and the docs auditor too when it is `blind`. The
+full panel doesn't come back: an important finding here goes to **Halt**.
 
 If the range is empty because the run was cut off before the builder committed, start the builder first: with round
 N-1's `survivors.md` for `review`, or the newest `review/pending-<n>.md` for `blind`. An empty range after that goes
