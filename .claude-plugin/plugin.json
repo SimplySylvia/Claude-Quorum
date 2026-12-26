@@ -9,7 +9,8 @@
   "keywords": ["code-review", "verification", "multi-agent", "hooks", "testing", "quality"],
   "types": "./types/index.d.ts",
   "userConfig": {
-    "max_rounds": { "type": "number", "title": "Max review rounds", "description": "Hard cap on review-loop rounds before a task is HALTED.", "default": 3, "min": 1, "max": 10 },
+    "max_rounds": { "type": "number", "title": "Max review rounds", "description": "Most review-loop rounds. A LOW or MEDIUM task that still has important findings then gets one more fix, checked once, before it is HALTED (see Stop at a limit).", "default": 3, "min": 1, "max": 10 },
+    "stop_at_limit": { "type": "boolean", "title": "Stop at a limit", "description": "Halt a task as soon as the last review round, or the second blind test, still finds a problem. Off: a LOW or MEDIUM task gets one last fix, or saves the friction for later, and says so. HIGH tasks, blockers, and security and accessibility findings always halt.", "default": false },
     "nit_cap": { "type": "number", "title": "Nit cap", "description": "Most [NIT] findings kept per review pass.", "default": 2, "min": 0, "max": 10 },
     "stop_hook_enabled": { "type": "boolean", "title": "Stop-hook checks", "description": "Run the repo's verify-completion.sh when Claude or the builder finishes during a task.", "default": true },
     "verify_timeout_s": { "type": "number", "title": "Check timeout (seconds)", "description": "Timeout for verify-completion.sh (the hook itself times out at 1800).", "default": 300, "min": 10, "max": 1700 },

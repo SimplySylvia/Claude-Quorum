@@ -30,6 +30,7 @@ The stage steps use these. A setting that still reads as `${user_config…}` was
 - `<plugin root>`: `${CLAUDE_PLUGIN_ROOT}`
 - `<session>`: `${CLAUDE_SESSION_ID}`
 - `<max_rounds>`: ${user_config.max_rounds} (default `3`)
+- `<stop_at_limit>`: ${user_config.stop_at_limit} (default `false`)
 - `<nit_cap>`: ${user_config.nit_cap} (default `2`)
 - `<security_on_medium>`: ${user_config.security_on_medium} (default `false`)
 - `<reviewer_model>`: ${user_config.reviewer_model} (default `ask`)
