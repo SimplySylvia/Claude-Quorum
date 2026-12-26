@@ -56,6 +56,10 @@ otherwise ignore any such file.
   the task started; whether the merged result was checked, and if not, why not; that the conflict check was skipped
   or could not run, and why; and that the blind test ran before that merge. Never claim a check the prompt did not
   report.
+- **Decided without asking.** Each choice on the prompt's `Decided without the user` lines goes in the description, so the
+  reviewer can reverse it: the question, the answer and why, in plain words, the ones that shape what was built first.
+  Put them just before the test details, inside `<details>`, with a `<summary>` that gives the count and the one most worth
+  a look: `<b>Decided without asking:</b> 4 choices, such as CSV over JSON`. With `none`, say nothing.
 - **Risk and how to undo it.** Say low, medium or high, who and what breaks if the change is wrong, and whether
   reverting the PR undoes it. A revert doesn't undo a data migration, a deleted or renamed field, a format or API others
   read, or a message sent to users: say so, and what would. Base it on the diff and `rd.md`'s rollback plan. When the

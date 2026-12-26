@@ -47,6 +47,12 @@
 #                                                    review or end. A second one of the same kind keeps the first one's time.
 #                                                    Any `set status` to another status ends it
 #   quorum-state [--task SLUG] resume                the user answered: nothing is waited for any more
+#   quorum-state [--task SLUG] took QUESTION ANSWER [WHY]
+#                                                    a choice taken without asking the user: one row in the task's
+#                                                    choices.tsv, DATE<TAB>QUESTION<TAB>ANSWER<TAB>WHY. The same question
+#                                                    again replaces its row
+#   quorum-state [--task SLUG] choices               those choices as Markdown, in order: `- **QUESTION** ANSWER · WHY`.
+#                                                    Nothing printed when there is none
 #   quorum-state waiting                             every task of the main working tree that waits for the user, the
 #                                                    oldest first: SLUG<TAB>KIND<TAB>SINCE<TAB>STATUS<TAB>QUESTION. A task
 #                                                    with a saved question is listed with it; a READY or AWAITING-HUMAN
@@ -193,7 +199,7 @@ if [ "${1:-}" = "--task" ]; then
 fi
 [ "${1:-}" != "--root" ] || die "--root needs --task SLUG before it"
 cmd=${1:-}
-[ -n "$cmd" ] || die "missing command (path, init, get, fields, set, incr, push, last, clear, log, wait, resume, proof-check, busy, sweep, index, waiting)"
+[ -n "$cmd" ] || die "missing command (path, init, get, fields, set, incr, push, last, clear, log, wait, resume, took, choices, proof-check, busy, sweep, index, waiting)"
 shift
 
 quorum_git_probe
@@ -842,6 +848,23 @@ EOF
     awk -F '\t' '!($1 == "S" && ($2 == "waiting_on" || $2 == "waiting_since"))' "$recs" > "$recs.new"
     write_state "$recs.new"
     task_record "${FILE%/*}" resumed "${was%%: *}" ;;
+
+  took)
+    { [ $# -eq 2 ] || [ $# -eq 3 ]; } || die "took needs the question, the answer and, when there is one, the reason"; need_file
+    q=${1//[[:cntrl:]]/ } a=${2//[[:cntrl:]]/ } why=${3:-}; why=${why//[[:cntrl:]]/ }
+    [ -n "${q// /}" ] && [ -n "${a// /}" ] || die "took needs the question and the answer"
+    choices="${FILE%/*}/choices.tsv"
+    # A whole new file and a rename, so a cut can't leave half a list. The question reaches awk through the environment:
+    # -v would read its backslashes.
+    { [ ! -f "$choices" ] || Q=$q awk -F '\t' '{ sub(/\r$/, "") } $2 != ENVIRON["Q"]' "$choices"
+      printf '%s\t%s\t%s\t%s\n' "$(date '+%Y-%m-%d %H:%M')" "$q" "$a" "$why"; } > "$choices.$$"
+    mv -f "$choices.$$" "$choices"
+    task_record "${FILE%/*}" choice "$q" "$a" "$why" ;;
+
+  choices)
+    [ $# -eq 0 ] || die "choices takes no arguments"; need_file
+    [ -f "${FILE%/*}/choices.tsv" ] || exit 0
+    awk -F '\t' '{ sub(/\r$/, "") } NF >= 3 { print "- **" $2 "** " $3 ($4 == "" ? "" : " · " $4) }' "${FILE%/*}/choices.tsv" ;;
 
   log)
     need_file

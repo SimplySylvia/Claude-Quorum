@@ -64,7 +64,8 @@ and the path in its place.
    Use `counter` only once there's a leading option: in the gap round, or when the question already names one.
 4. Show the sub-questions, the effort, and what it costs (researchers and rounds), and ask the user to approve or
    edit them (AskUserQuestion where it's offered, worded as `<plugin root>/skills/pipeline-laws/asking.md` says).
-   This is the one gate. With `--yes`, go on and say so.
+   This is the one gate. With `--yes`, go on and say so. With `--keep-going`, go on and write the choice down
+   (`<plugin root>/skills/pipeline-laws/asking.md`, **Answer or wait**).
 
 ## 2. Effort
 

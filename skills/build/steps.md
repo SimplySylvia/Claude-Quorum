@@ -98,7 +98,8 @@ instead, and go on below, as for exit 3.
    refusal: show what it printed and stop.
 2. **Set it up.** A new worktree has no installed dependencies. Run the **Setup** command from the Verification Commands
    in `CLAUDE.md`, or `AGENTS.md` when `CLAUDE.md` imports it, in the worktree: `cd <path> && <setup>`. If that
-   section has no Setup line, ask the user once what a fresh checkout needs (offer `quorum-detect-stack`'s `setup`,
+   section has no Setup line, then with `--keep-going` run `quorum-detect-stack`'s `setup`, or nothing when it names none,
+   write that down and add no line to the file. Otherwise ask the user once what a fresh checkout needs (offer `quorum-detect-stack`'s `setup`,
    and "nothing"; AskUserQuestion where it's offered, worded as `<plugin root>/skills/pipeline-laws/asking.md`
    says), run it, and offer to add the answer as `- **Setup:** <command>` to the Verification Commands in
    the main working tree, in whichever of the two files holds the section. If it
@@ -132,8 +133,9 @@ anyway" at the question below. Never pass it on your own judgment, and `--yes` d
 
 **Exit 5 means the main working tree is busy:** another task there is building, in review, in a blind test or
 escalated, or a `/quorum:review --fix` is running, so `start` did not switch the branch and recorded nothing. Show
-what it printed, then ask the user with AskUserQuestion which way to go, worded as
-`<plugin root>/skills/pipeline-laws/asking.md` says:
+what it printed. With `--keep-going` in `<arguments>`, take **A worktree** without asking, and write it down
+(`<plugin root>/skills/pipeline-laws/asking.md`, **Answer or wait**). Otherwise, or when no worktree can be made, ask the user
+with AskUserQuestion which way to go, worded as `<plugin root>/skills/pipeline-laws/asking.md` says:
 
 - **A worktree:** build this task in its own worktree. Follow "In its own worktree" above.
 - **Switch anyway:** run `quorum-branch start` again with `--switch-anyway`. The other task's builder and reviewers

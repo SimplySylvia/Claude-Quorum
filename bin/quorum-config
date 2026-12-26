@@ -7,7 +7,7 @@
 #
 # set and unset take reviewer_model, standard_model, worker_model and helper_model (skills/pipeline-laws/models.md):
 # `inherit` or a value the Agent tool's `model` parameter accepts. The file's other keys (protected_paths,
-# blind_block_dirs, ...) are the user's to edit, and stay as they are. get reads any key. Bash 3.2 compatible.
+# blind_block_dirs, step, ...) are the user's to edit, and stay as they are. get reads any key. Bash 3.2 compatible.
 set -euo pipefail
 
 die() { echo "quorum-config: $*" >&2; exit 1; }

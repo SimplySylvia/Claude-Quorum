@@ -350,3 +350,17 @@ is_start_time() { [[ "$1" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}\ [0-9]{2}:[0-9]{2}$ ]];
   "$BIN/quorum-run" enter s1
   [ "$(wc -l < .tasks/.run-sessions/s1 | tr -d ' ')" = 1 ]
 }
+
+@test "enter records --step after until, and .claude/quorum.json's step does the same" {
+  "$BIN/quorum-run" enter s1 --yes --step --until plan
+  [ "$("$BIN/quorum-run" saved s1)" = $'until plan\nstep\nyes' ]
+  "$BIN/quorum-run" enter s2
+  [ -z "$("$BIN/quorum-run" saved s2)" ]
+  mkdir -p .claude; echo '{"step": true}' > .claude/quorum.json
+  "$BIN/quorum-run" enter s2
+  [ "$("$BIN/quorum-run" saved s2)" = step ]
+  # A settings file that can't be read doesn't stop the run.
+  echo '{' > .claude/quorum.json
+  "$BIN/quorum-run" enter s2
+  [ -z "$("$BIN/quorum-run" saved s2)" ]
+}

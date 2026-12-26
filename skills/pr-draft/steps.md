@@ -168,6 +168,7 @@ and the path in its place.
    > before review: its blockers were fixed before round 1, so cite it as an early check, not as a test of the final
    > code. If `state.md` logs `## Blind test skipped`, there is no blind-user report on the final code: say so.
    > Apply the shared writing rule, `<plugin root>/skills/pipeline-laws/writing.md`.
+   > Decided without the user: <what `quorum-state --task <slug> choices` prints, one line each; or `none`>.
    > <With skipped checks: "These checks were skipped, not passed: <ids and reasons>. List them as not run.">
    > PR layout: `<plugin root>/skills/pr-draft/templates/pr.md`, when the repo has no PR template of its own.
    > Linked work: <one item per PR or part, with its place (before, after, or also needed) and its link or title; or

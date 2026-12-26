@@ -1437,3 +1437,20 @@ new plan 2026-03-02 10:00 PLANNING" ]
   run "$BIN/quorum-state" --task old waiting; [ "$status" -eq 1 ]
   run "$BIN/quorum-state" waiting extra;      [ "$status" -eq 1 ]
 }
+
+@test "took keeps each choice once, in order, and choices lists them" {
+  "$BIN/quorum-state" --task demo init MEDIUM PLANNING
+  run "$BIN/quorum-state" --task demo choices
+  [ "$status" -eq 0 ] && [ -z "$output" ]
+  "$BIN/quorum-state" --task demo took 'A\n | "b"?' 'one' 'why	tab'
+  "$BIN/quorum-state" --task demo took 'Second?' 'x'
+  "$BIN/quorum-state" --task demo took 'A\n | "b"?' 'two'
+  run "$BIN/quorum-state" --task demo choices
+  [ "$output" = '- **Second?** x
+- **A\n | "b"?** two' ]
+  run "$BIN/quorum-state" --task demo took 'Only a question'
+  [ "$status" -ne 0 ]
+  run "$BIN/quorum-state" --task demo took ' ' 'x'
+  [ "$status" -ne 0 ]
+  [ "$(awk -F '\t' '$2 == "choice" { print $3 "|" $4 "|" $5 }' .tasks/*/record.tsv | sed -n 1p)" = 'A\n | "b"?|one|why tab' ]
+}

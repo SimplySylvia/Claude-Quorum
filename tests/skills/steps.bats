@@ -1510,3 +1510,17 @@ ROWS
     [[ "$(reports_rule "skills/$g/steps.md")" == *'<plugin root>/skills/pipeline-laws/cut-off.md'* ]] || { echo "$g doesn't name cut-off.md"; return 1; }
   done
 }
+
+@test "steps: a run passes --keep-going, the stages know it, and the waiting kinds are ones quorum-state takes" {
+  asking="$REPO_ROOT/skills/pipeline-laws/asking.md"
+  grep -q '^## Answer or wait$' "$asking"
+  grep -qF -- "every stage's arguments also hold \`--keep-going\`" "$REPO_ROOT/skills/run/SKILL.md"
+  for g in spec-and-eval plan build research; do
+    grep -qF -- '--keep-going' "$REPO_ROOT/skills/$g/steps.md" || { echo "$g doesn't know --keep-going"; return 1; }
+    grep -qF -- '**Answer or wait**' "$REPO_ROOT/skills/$g/steps.md" || { echo "$g doesn't name the table"; return 1; }
+  done
+  kinds=" $(sed -n "s/^WAIT_KINDS=['\"]*\([^'\"]*\).*/\1/p" "$REPO_ROOT/bin/quorum-state") "
+  used=$(awk -F '|' '/^## /{ f = ($0 == "## Answer or wait") } f && NF == 5 { k = $4; gsub(/[` ]/, "", k); if (k != "" && k != "Kind" && k !~ /^-+$/) print k }' "$asking" | sort -u)
+  [ -n "$used" ]
+  for k in $used; do [[ "$kinds" == *" $k "* ]] || { echo "no such kind: $k (kinds:$kinds)"; return 1; }; done
+}

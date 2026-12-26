@@ -18,6 +18,7 @@
 # ts_fixed N                        the builder is back with round N's fixes
 # ts_answered N done|left WHY       comment N of comments.tsv was answered, which it also records
 # ts_carried                        a limit was met and the task goes on past it (state.md's `## Default taken`)
+# ts_choices                        what was decided without asking the person (choices.tsv)
 # ts_tried early|last N             a first-time user tried it: blind/early-N.md or blind/blind-N.md
 # ts_proven                         the final proof
 # ts_review LOOK                    the person's review. LOOK holds `file: why` lines, or ''
@@ -81,7 +82,7 @@ _ts_proof() {
 }
 
 ts_start() {
-  local who=$1 until=$2 auto=$3 carried=$4 offers=$5 status=NEW risk='' stops='' line
+  local who=$1 until=$2 auto=$3 carried=$4 offers=$5 going=${6:-0} status=NEW risk='' stops='' line
   if [ -n "$who" ]; then status=$(_ts_get status); risk=$(_ts_get risk); fi
   # The places ahead where only the person can say yes, as skills/run/SKILL.md lists them. --yes answers the first two,
   # except on a HIGH task.
@@ -89,6 +90,13 @@ ts_start() {
     case $status in
       NEW|SPECCING) stops='the requirements, the plan' ;;
       DRAFT-AWAITING-VISUAL-SIGNOFF|PLANNING) stops='the plan' ;;
+    esac
+  fi
+  # A run that keeps going stops there on a HIGH task's plan, and before it only for what the person alone can decide.
+  if [ "$going" = 1 ]; then
+    case $stops in
+      *requirements*) if [ "$risk" = HIGH ]; then stops='what only you can decide, the plan'; else stops='what only you can decide'; fi ;;
+      'the plan') [ "$risk" = HIGH ] || stops='' ;;
     esac
   fi
   case $until in ''|pr) stops="${stops:+$stops, }your review" ;; esac
@@ -104,6 +112,7 @@ ts_start() {
     blind) line="$line · it ends after a first-time user tries it" ;;
     pr) line="$line · it ends at the hand off" ;;
   esac
+  [ "$going" != 1 ] || line="$line · it answers the rest and lists what it chose"
   [ "$offers" != 1 ] || line="$line · it may suggest clearing the chat between stages"
   [ -z "$carried" ] || line="$line · carried over: $carried"
   printf '%s\n' "$line"
@@ -144,7 +153,7 @@ ts_plan() {
   steps=$("$TS_BIN/quorum-plan" --task "$TS_SLUG" steps 2>/dev/null) || steps=''
   n=$(printf '%s\n' "$steps" | grep -c . || true)
   [ "$n" -gt 0 ] || return 1
-  printf '**Your move: approve the plan**\n\n%s' "$(_ts_n "$n" step steps)"
+  if [ "${1:-0}" = 1 ]; then printf '**The plan**\n\n%s' "$(_ts_n "$n" step steps)"; else printf '**Your move: approve the plan**\n\n%s' "$(_ts_n "$n" step steps)"; fi
   if [ -f "$TS_DIR/files.tsv" ]; then
     files=$(awk -F '\t' '!/^#/ && NF { n++ } END { print n + 0 }' "$TS_DIR/files.tsv")
     [ "$files" = 0 ] || printf ', %s' "$(_ts_n "$files" file files)"
@@ -187,7 +196,8 @@ _ts_unlocks() {
 
 ts_approved() {
   local n
-  if [ "$1" = 1 ]; then printf '✓ **Plan approved** · by --yes, with nothing left to decide'; else printf '✓ **You approved the plan**'; fi
+  if [ "$1" = 1 ]; then printf '✓ **Plan approved** · by --yes, with nothing left to decide'
+  elif [ "${2:-0}" = 1 ]; then printf '✓ **Plan taken** · nothing in it needed you'; else printf '✓ **You approved the plan**'; fi
   n=$(_ts_get unlocked | grep -c . || true)
   [ "$n" = 0 ] || printf ' · %s unlocked' "$(_ts_n "$n" 'check file' 'check files')"
   printf ' · building next\n'
@@ -282,6 +292,13 @@ ts_answered() {
   else printf '◆ **Comment %s: not done** · %s\n\n- **Why:** %s\n' "$1" "$text" "$why"; fi
 }
 
+ts_choices() {
+  local all
+  all=$("$TS_BIN/quorum-state" --task "$TS_SLUG" --root "$TS_ROOT" choices 2>/dev/null) || return 1
+  [ -n "$all" ] || return 1
+  printf '**Decided without asking you: %s**\n\n%s\n\nTo change one, say so in the chat\n' "$(printf '%s\n' "$all" | grep -c .)" "$all"
+}
+
 ts_carried() {
   local all from fixing saved
   all=$(_ts_carried); [ -n "$all" ] || return 1
@@ -371,6 +388,7 @@ EOF_PR
   [ -z "$facts" ] || printf '%s\n\n' "$facts"
   [ -z "$1" ] || printf '%s\n' "$1" | awk 'NF { i = index($0, ": "); if (i) print "- **Look at:** `" substr($0, 1, i - 1) "` " substr($0, i + 2); else print "- **Look at:** " $0 }'
   _ts_carried | awk -F '\t' '$1 == "fixing" { print "- **Fixed past the limit:** " $2 } $1 == "saved" { print "- **Left for you to judge:** " $2 }'
+  [ ! -f "$TS_DIR/choices.tsv" ] || awk -F '\t' '{ sub(/\r$/, "") } NF >= 3 { print "- **Decided without you:** " $2 " → " $3 ($4 == "" ? "" : " · " $4) }' "$TS_DIR/choices.tsv"
   extra=''
   [ ! -f "$f" ] || extra=$(awk '{ sub(/\r$/, "") } sub(/^Unrequested: */, "") { on = 1; print; next } on && /^[ \t]*- / { sub(/^[ \t]*- /, ""); print; next } on { exit }' "$f" | awk 'NF && tolower($0) !~ /^none\.?$/')
   [ -z "$extra" ] || printf '%s\n' "$extra" | awk '{ print "- **Nobody asked for:** " $0 }'

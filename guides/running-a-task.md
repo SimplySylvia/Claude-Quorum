@@ -16,23 +16,44 @@ stops only where you must decide.
 
 ## Where it stops
 
+A run answers the easy questions itself, writes each answer down, and stops for the ones that need you. With `--step` it
+asks them all.
+
 | It stops for | When |
 |---|---|
 | Why the change is wanted | At the spec, only when the request doesn't say |
-| The spec proposal: it lists the choices it decided, such as the slug, and asks each open choice as its own question, up to four at a time. The risk tier is always asked, and where the fast path may apply, the tier question offers LOW with the fast path as its own option | At the spec, together with any open design questions. A later round comes for choices left over, or for questions that your answers open |
-| The deciding, second-opinion, worker and helper models | At the spec, the first time in a repo only. `--models` asks again. Why: [Models](how-it-works.md#models); which agent runs on each: [Which model runs at each stage](how-it-works.md#which-model-runs-at-each-stage); settings: [Choosing models](reference.md#choosing-models) |
-| The research sub-questions | With `--deep-research`, before the researchers start |
+| A HIGH risk tier, and a choice in the spec that only you can make | At the spec, up to four questions at a time, with your options |
+| With `--step`, the spec proposal: it lists the choices it decided, such as the slug, and asks each open choice as its own question. The risk tier is always asked, and where the fast path may apply, the tier question offers LOW with the fast path as its own option | At the spec, together with any open design questions. A later round comes for choices left over, or for questions that your answers open |
+| With `--step`, the deciding, second-opinion, worker and helper models | At the spec, the first time in a repo only. `--models` asks again. Why: [Models](how-it-works.md#models); which agent runs on each: [Which model runs at each stage](how-it-works.md#which-model-runs-at-each-stage); settings: [Choosing models](reference.md#choosing-models) |
+| With `--step`, the research sub-questions, and the approach to take | With `--deep-research`, before the researchers start |
 | Mockup sign-off | UI tasks, before planning, always |
 | The requirements drawn from a ticket | With `--from-ticket`, or a `--redesign` of a ticket task, after the spec review. Also when saving the ticket fails |
-| Plan approval, with the plan's Decide questions | After plan review |
+| Plan approval, with the plan's Decide questions | After plan review, for a HIGH task, a plan with an `[IMPORTANT]` finding left, or one that changes the approved checks. With `--step`, always |
 | A note that would change the spec | After the spec, when a message you type during the run would add, drop or contradict a requirement or a check. Also with `--yes`. See [Steering a run with a note](#steering-a-run-with-a-note) |
 | Claude's service keeps failing, or a usage limit | An agent that was cut off is tried again three times first, over about eight minutes. A usage limit stops at once, with the time it resets. The task keeps its place, and `/quorum:run` goes on |
 | A halt | The review loop or blind test runs out of rounds and [can't carry on](how-it-works.md#at-a-limit), the Stop hook escalates, or you choose Change the spec |
 | Your review | MEDIUM and HIGH tasks stop at `AWAITING-HUMAN`, and your review comes before the end gate |
-| A `/clear` offer | After research, between review rounds, and before the PR draft, once the context holds `clear_gate` requests. Never with `--yes`. See [Clearing the context during a run](#clearing-the-context-during-a-run) |
+| A `/clear` offer | With `--step`, after research and between review rounds. In every run, before the PR draft. Only once the context holds `clear_gate` requests. Never with `--yes`. See [Clearing the context during a run](#clearing-the-context-during-a-run) |
 | The end gate: merge locally, draft a PR, or stop | At the end of a task with no PR. Always asked, also with `--yes` |
 
-With `--yes`, it takes the spec choices it lists, the research sub-questions, and a plan with no `[IMPORTANT]` finding left.
+<a id="what-it-decides-for-you"></a>**What it decides for you.** A question is answered for you when a wrong answer is easy
+to undo:
+
+- a LOW or MEDIUM risk tier, and the spec's open choices, unless only you can make one;
+- what to research, and the approach the research recommends;
+- a LOW or MEDIUM plan with no important problem left, and its Decide questions;
+- the models, the first time in a repo: every agent runs on your session's model;
+- a separate worktree when another task is using the folder;
+- another session's leftover files, which it leaves alone.
+
+It takes the answer it would have recommended. `quorum-say choices` lists them with the reasons after the plan, your review
+shows them again, and the PR description has them, so you can reverse one. The full table is in
+[`asking.md`](../skills/pipeline-laws/asking.md), **Answer or wait**.
+
+**Step by step.** `--step` asks every question, for one run. To always work that way in a repo, put `"step": true` in
+`.claude/quorum.json`.
+
+With `--yes`, it also guesses why you want the change when the request doesn't say. With `--step --yes`, it takes the spec choices it lists, the research sub-questions, and a plan with no `[IMPORTANT]` finding left.
 It still asks about a HIGH tier, a HIGH plan, a ticket's requirements, a failed ticket save, and a note's spec-change
 question.
 

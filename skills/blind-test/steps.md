@@ -237,7 +237,8 @@ record` printed to stderr, if it printed one.
 
 1. **Verification proof:** first run `quorum-validate --task <slug> approved` and show what it prints. It compares the
    spec's requirements and checks with the ones approved. On exit 1 they changed without the user unlocking them: stop
-   before the prover, and ask the user to choose. To keep the change, they run
+   before the prover, and ask the user to choose (in a `/quorum:run` it waits as `checks`:
+   `<plugin root>/skills/pipeline-laws/asking.md`, **Answer or wait**). To keep the change, they run
    `! quorum-state --task <slug> push unlocked .tasks/<slug>/<the file>` themselves; to undo it, they copy the file back
    from `.tasks/<slug>/approved/`. Never do either for them. Then `quorum-files record` (show the line it printed to
    stderr, if it printed one), and start `quorum:prover` with:
@@ -263,7 +264,7 @@ record` printed to stderr, if it printed one.
    anything else fails, say so and stop without changing the status.
 2. **Risk tier**, the review rounds, and the blind-test runs. When `state.md` has a `## Default taken` block, say what
    Quorum carried on past instead of stopping: what it fixed, and each saved item, so the human review looks there
-   first.
+   first. When `quorum-state --task <slug> choices` prints anything, the card lists what was decided without the user.
 3. **Rollback plan:** the one step from `rd.md`.
 4. **Changes:** `git diff --stat <base_sha>..HEAD` and `git log --oneline <base_sha>..HEAD`.
 5. **Verdict:** "Waiting for your review." Name the files most worth a human's time and why. For HIGH, say an

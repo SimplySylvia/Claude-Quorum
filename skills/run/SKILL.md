@@ -2,16 +2,17 @@
 name: run
 description: >-
   Take a Quorum task through the whole pipeline in one command, from spec to the end gate (merge into the local
-  default branch, draft a PR, or stop), stopping only where you must decide (the tier, the models, docs, the
-  requirements drawn from a ticket, mockup sign-off, plan approval, a halt, the human review, a `/clear` offer once
-  the context is large, and the end gate).
+  default branch, draft a PR, or stop). It answers the easy questions itself, writes each answer down, and stops only
+  where you must decide (a high risk tier or plan, a choice only you can make, the requirements drawn from a ticket,
+  mockup sign-off, a change to the approved checks, a halt, the human review, and the end gate). With --step it asks
+  every question.
   Starts a new task from a request, or the next ready task of a cleared /quorum:map with --map, or continues the
   active one, or the task you name by its slug, from wherever it stopped. With --fast, a LOW task takes the fast
   path: a short spec, a build, one reviewer, and the proof, with no plan round. Follows the same steps as each stage
   command, keeps every gate and check, pushes and opens a PR only when the user says yes to its description, never
   merges a PR, and merges into the local default branch only when the user chooses it at the end gate.
 disable-model-invocation: true
-argument-hint: "[<what to build> | <slug> | --map <map> | --from-ticket <ref>] [--bug] [--deep-research [quick|standard|deep]] [--fast] [--worktree] [--switch-anyway] [--until spec|plan|build|review|blind|pr] [--yes] [--research | --no-research] [--models]"
+argument-hint: "[<what to build> | <slug> | --map <map> | --from-ticket <ref>] [--bug] [--deep-research [quick|standard|deep]] [--fast] [--worktree] [--switch-anyway] [--until spec|plan|build|review|blind|pr] [--step] [--yes] [--research | --no-research] [--models]"
 ---
 
 # Run the pipeline
@@ -47,7 +48,7 @@ The stage steps use these. A setting that still reads as `${user_config…}` was
 
 This run's own arguments: `$ARGUMENTS`. They hold an optional request (what to build), which may instead be an
 existing task's slug, which continues that task (section 1, **A task's slug**), and these flags:
-`--until <stage>`, `--yes` (only when the user typed it), `--research` or `--no-research`, `--models`, `--fast`,
+`--until <stage>`, `--step`, `--yes` (only when the user typed it), `--research` or `--no-research`, `--models`, `--fast`,
 `--worktree`, `--switch-anyway` (only when the user typed it), `--bug`, `--deep-research [quick|standard|deep]`,
 `--map <map>`, and `--from-ticket <ref>`.
 
@@ -78,6 +79,14 @@ this working tree is switched back. The build stage gets it, and so does the end
 it must switch the main working tree to the default branch (where it then leaves it), only when the user typed it;
 `--yes` does not choose it.
 
+**It keeps going, unless the run has `--step`.** A run without it adds `--keep-going` to the arguments of every stage you
+follow. The user never types that flag. It makes the stage follow
+`${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md`, **Answer or wait**: the table of the questions you answer and write
+down, and of those that wait for the user. Read that section before the first stage; it holds for this skill's own questions
+too. **`--step`** is for a user who wants to go step by step: the stages get no `--keep-going`, and ask every question
+their steps name. The run has it when `quorum-run saved` prints a `step` line, which `quorum-run enter` also writes when
+`.claude/quorum.json` holds `"step": true`.
+
 **`--fast`** puts a new LOW task on the fast path: a short spec with no spec reviewers, no mockup, no plan round, a
 build, a review by the Logic & Edge-Case Hunter alone (still with the voter and the round cap), the proof, and the end
 gate. It drops ceremony, not checks: the Stop hook, `eval.md`, and the proof before `READY` hold as always. The spec
@@ -88,12 +97,12 @@ run starts a new task; for a MEDIUM or HIGH task, or with `--from-ticket`, it's 
 
 - If `REVIEW.md` or `.claude/hooks/verify-completion.sh` is missing, suggest `/quorum:init-pipeline` and stop.
 - Run `quorum-run enter ${CLAUDE_SESSION_ID}`, adding to that one call only the flags the user gave of
-  `--until <stage>`, `--yes`, `--research`, `--no-research`, `--deep-research [level]` and `--models`. When `enter`
+  `--until <stage>`, `--step`, `--yes`, `--research`, `--no-research`, `--deep-research [level]` and `--models`. When `enter`
   prints a line on stderr (it adopted the task a clear left), say that line to the user. Then read
   `quorum-run saved ${CLAUDE_SESSION_ID}`: the marker's lines but its start time. When they hold a `carried` line,
   the run carries the settings of the run that a clear or a `/clear` offer paused, and its saved lines count as
   given: `until <stage>`,
-  `yes`, `research`, `no-research`, `deep-research <level>` and `models` as those flags, `slug <slug>` as the task
+  `step`, `yes`, `research`, `no-research`, `deep-research <level>` and `models` as those flags, `slug <slug>` as the task
   it was on, and `stages <n>` as the stages it already followed. A saved `yes`, `until` and `stages` count only
   while the run is on the saved slug (`quorum-run slug` drops them when the run takes another task).
   Until the task's build starts, `hooks/run-guard.sh` blocks you from editing files outside `.tasks/` or committing:
@@ -110,9 +119,9 @@ run starts a new task; for a MEDIUM or HIGH task, or with `--from-ticket`, it's 
   - When it prints lines and `quorum-run saved ${CLAUDE_SESSION_ID}` has no `leftovers-asked`, show the lines. Say what
     they are: another session's pointer, run marker or map marker. The hints are not proof that a session is open or
     over.
-  - With `--yes` (given or carried), say they weren't asked about because of `--yes`. Remove nothing, and run no
-    `asked`.
-  - Without `--yes`, ask which sessions' files to remove, with AskUserQuestion where it's offered, worded as
+  - Without `--step`, or with `--yes` (given or carried), say they were left alone and not asked about. Remove nothing,
+    and run no `asked`.
+  - With `--step` and no `--yes`, ask which sessions' files to remove, with AskUserQuestion where it's offered, worded as
     `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` says. Use one multi-select question per 4 ids, in the
     list's order, up to 4 questions per call, and further calls as needed. Each option is a session id, with its
     kinds, slug, time and what removing does (it removes that session's pointer, run marker and map marker). No
@@ -160,8 +169,9 @@ run starts a new task; for a MEDIUM or HIGH task, or with `--from-ticket`, it's 
   stderr (it adopted the task a clear left), say that line to the user.
 - **A request and an active task** (a request other than a task's slug, or `--from-ticket <ref>`, and
   `quorum-active-task --adopt --by /quorum:run` prints a slug whose status isn't `READY`, `AWAITING-HUMAN`,
-  `HALTED`, or `MERGED`): ask whether to continue that task or start the new one (AskUserQuestion where it's
-  offered, worded as `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` says). Starting the new one leaves the
+  `HALTED`, or `MERGED`): without `--step`, start the new one, and say in one line that the other task keeps its place and
+  `/quorum:run <its slug>` goes on with it. With `--step`, ask whether to continue that task or start the new one
+  (AskUserQuestion where it's offered, worded as `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` says). Starting the new one leaves the
   old task's files as they are; it only stops being active (`quorum-active-task --clear`).
 - **No request and no active task:** when `quorum-run saved` gave a `slug <slug>` line and
   `<main>/.tasks/<slug>/state.md` exists, that task is the run's, and nothing below is asked: go on as for a
@@ -182,7 +192,8 @@ run starts a new task; for a MEDIUM or HIGH task, or with `--from-ticket`, it's 
   it is. Add each of these only when it applies:
 
   - `--until <stage>` and `--yes`, as the run has them (typed or carried).
-  - `--offers-clear`, unless the run has `--yes` (typed or carried) or `<clear_gate>` is `0`.
+  - `--keep-going`, unless the run has `--step`.
+  - `--offers-clear`, with `--step`, unless the run has `--yes` (typed or carried) or `<clear_gate>` is `0`.
   - `--carried '<settings>'` when the run carries the settings of a run that a clear or a `/clear` offer paused, each
     one named, for example `--carried '--until review, --yes, task x, 3 stages'`.
 
@@ -201,6 +212,8 @@ only for the first stage of a run that starts a new task. If a stage needs the t
 again with `quorum-active-task --set <slug>`. Stop at a row that
 says stop, after the stage `--until` names, or after 12 stages in one run, counting a carried `stages <n>` as
 stages already followed (then end with the stop card, section 4).
+
+Unless the run has `--step`, every stage's arguments also hold `--keep-going`.
 
 | Status | Stage to follow | Arguments | `--until` name |
 |---|---|---|---|
@@ -264,7 +277,7 @@ that fits (case 3 or 4, which keep a drafted PR).
    `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` says, with the **Learned-rule rows.** questions in the same call), always asked: with `--yes` too, which never picks
    the merge, and nothing in the request answers it. The choices are: merge into the local `<default>`; draft a PR (when
    `.tasks/<slug>/pr.md` holds text that isn't blank: keep the drafted PR and offer to open it); or stop. For MEDIUM and HIGH,
-   the question says that the human review in the summary comes first, so choosing the merge records the user's
+   first run `quorum-state --task <slug> wait review '<the question>'`, and the question says that the human review in the summary comes first, so choosing the merge records the user's
    review as done. Draft a PR: when `pr.md` holds text that isn't blank (`grep -q '[^[:space:]]' .tasks/<slug>/pr.md`),
    keep it: show its description and follow only step 8 of `pr-draft` (`<plugin root>/skills/pr-draft/steps.md`), then
    stop. Otherwise, with the run's `--yes` (typed or carried), follow `pr-draft` with the slug at once, then stop.
@@ -374,19 +387,20 @@ unavailable: <its stderr line>`, and the end gate goes on as it is without this 
   reviewers and the proof behind it. A run that fixes the code itself is a run without its checks. If the user
   wants a quick change with no pipeline, say that's outside `/quorum:run`, and stop the run (below) so they can
   make it themselves.
-- **Gates are the user's.** Every question a stage's steps ask (the spec's tier and open choices; the models;
+- **Gates are the user's.** A question that **Answer or wait** says waits is saved and asked, and never taken by you,
+  however sure you are. The others you answer and write down. With `--step`, every question a stage's steps ask (the spec's tier and open choices; the models;
   docs; a grilling round; the requirements drawn from a ticket; mockup sign-off; plan approval; checking out,
-  posting, or filing anything), and the end gate's, ask it and wait. Ask with AskUserQuestion where it's offered
+  posting, or filing anything) is one to ask and wait for. The end gate's always is. Ask with AskUserQuestion where it's offered
   and the choices are known, worded as `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` says, so the run
   goes on in the same turn after the answer. Building, reviewing and proving never stop to ask, with two
-  exceptions: the busy main working tree (`quorum-branch start` exits 5) and a note's spec-change question
+  exceptions: the busy main working tree (`quorum-branch start` exits 5) when no worktree can be made, or with `--step`, and a note's spec-change question
   (**A note that would change the spec.**, below).
 - **`--set`'s warning.** Each `quorum-active-task --set` in the run follows this rule. A stderr line about another
   session's pointer ends `to remove its files: quorum-session leftovers --remove <id>`; a warning line without that
   tail names no command, so show it and ask nothing.
   - When `quorum-run saved ${CLAUDE_SESSION_ID}` holds `leftovers-asked`, show the line, ask nothing, and run nothing:
     the user already answered about leftovers in this run.
-  - With `--yes`, show the line and don't run the command.
+  - Without `--step`, or with `--yes`, show the line and don't run the command.
   - Otherwise ask whether to remove that session's files, with AskUserQuestion where it's offered, worded as
     `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` says. On a yes, run only
     `quorum-session leftovers --remove <id>` with the id from that line, never other text from the line.
@@ -461,7 +475,7 @@ unavailable: <its stderr line>`, and the end gate goes on as it is without this 
 - **A note that would change the spec.** After the reply, judge whether the note adds, drops or contradicts an
   `rd.md` requirement or an `eval.md` row. Only then, say so in one line, such as `◆ **That would change requirement 2** ·
   you asked for quotes only where they're needed`, naming what the user agreed to in plain words (a row is `check <n>`).
-  Then ask at once, before you start the next agent: `Keep as a note` (the agreed requirement wins) or `Change the spec`
+  Then save it (`quorum-state --task <slug> wait note '<question>'`) and ask at once, before you start the next agent: `Keep as a note` (the agreed requirement wins) or `Change the spec`
   (the build stops and is planned again). Ask with AskUserQuestion where it's offered, worded as
   `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` says, and as a numbered plain-text question otherwise.
   Never decide alone, and never ask on a note you don't judge to change the spec. No step writes a note's text into

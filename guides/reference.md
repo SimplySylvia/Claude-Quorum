@@ -380,10 +380,11 @@ there isn't printed.
 | You approve it, or ask for changes | `✓ **You approved the plan** · 1 check file unlocked · building next`, `↻ **The plan is being changed** · 3 requests from you` | `state.md`, your answer |
 | A review round has voted | `**Review round 1 found 2 problems**`, each with its place, and how many were dropped; or `✓ **Review round 2 found nothing important**` | `review/round-<n>/` |
 | The fixes are in | `✓ **Both fixed** · checks pass again · round 2 reads only the new lines` | the same, and the checks' stamp |
+| It decided things without asking | `**Decided without asking you: 3**`, each with its answer and why | `choices.tsv` |
 | It went on past a limit | `**Carrying on: one last fix, checked once**`, with **Fixing** and **Saved for your review** | `state.md`'s `## Default taken` |
 | A first-time user tried it | `✓ **It works for someone new**`, or a card with **Tried to**, **Stuck on**, **To fix** and **Small** | `blind/` |
 | Everything is proven | `✓ **All 4 requirements met** · 24 of 24 checks, at 3d2c1b0`, or a card naming each gap | `proof-final.md` |
-| It's your review | `**Your move: look before it ships**`, with **Look at**, **Nobody asked for**, **Not checked by the builder**, **Undo** and **For later** | the proof, `rd.md`, `not-checked.tsv`, `blind/` |
+| It's your review | `**Your move: look before it ships**`, with **Look at**, **Decided without you**, **Nobody asked for**, **Not checked by the builder**, **Undo** and **For later** | the proof, `rd.md`, `choices.tsv`, `not-checked.tsv`, `blind/` |
 | It's merged | `**Merged into main**`, with the commit and whether the branch can go. When the checks fail there, the stop card has the undo | git |
 | The pull request is open | `✓ **Pull request 42 is open** · into main` | GitHub |
 
@@ -712,6 +713,11 @@ does any change of status, since a task that moves on isn't waiting. `quorum-sta
 you, the oldest first, with its question. Finished tasks you haven't reviewed, halted tasks and escalated ones are in that
 list too, whether or not they saved a question.
 
+<a id="choices-tsv"></a>**`.tasks/<slug>/choices.tsv`** holds the choices a run took without asking you, a row each:
+`<date><TAB><question><TAB><answer><TAB><why>`. `quorum-state took` writes one, and the same question again replaces its row.
+`quorum-state choices` prints them, `quorum-say choices` shows them in the chat, and the PR description lists them. Which
+questions these are: [What it decides for you](running-a-task.md#what-it-decides-for-you).
+
 `quorum-state --task <slug> proof-check --tip` runs `proof-check`'s checks against the tip of the task's branch
 (`quorum-branch branch-of`) instead of HEAD, so it works from any branch, the default one included: would the proof
 let the task be set `MERGED`? Exit 0 it would, with nothing printed; 4 it is stale: no failed check, but of another
@@ -980,6 +986,7 @@ can't be written is left out without a word. A task from before this file has no
 | `decision` | the question's header, the question, your answer | you answer one of Claude's questions in the question box. A question that timed out isn't an answer |
 | `agent` | the agent, its id, its first second, `reported`, `reply` or `nothing`, its effort, its report's path | an agent stops. `reply` means its last message was saved in place of a report. Two rows can share an id: the last one holds |
 | `checks` | `failed`, `timeout`, `killed` or `passed`, how many in a row | the Stop hook's checks don't pass, and once when they pass again |
+| `choice` | the question, the answer, why | a run answers a question itself, with `quorum-state took` |
 | `answer` | the comment's number, `done` or `left`, why | Claude answers a comment you sent from the Files tab, with `quorum-say answered` |
 | `step` | the step, its last commit, how many files, `pass` or `unconfirmed`, the seconds it took | a step is built, in a plan built a step at a time |
 
@@ -1135,7 +1142,7 @@ These are in `bin/`, on the Bash PATH while the plugin is enabled. From a termin
 
 <a id="quorum-run-marker"></a>**The run marker.** `quorum-run enter <session> [flags]` writes
 `.tasks/.run-sessions/<session>` in the main working tree. Line 1 is the start time. Then come the run's flags, each
-only when given and in this order: `until <stage>`, `yes`, `research`, `no-research`, `deep-research <level>`
+only when given and in this order: `until <stage>`, `step` (also when `.claude/quorum.json` holds `"step": true`), `yes`, `research`, `no-research`, `deep-research <level>`
 (`standard` when `--deep-research` has no level) and `models`. Then come any of `slug <slug>`, `stages <n>`,
 `leftovers-asked`, `adopted`, `offered` and `carried`, in the order they were written, and `escalated` once the run
 stopped on an escalation. Besides `enter`, `escalated`, `leave` and `sessions`, it has five subcommands:
@@ -1188,7 +1195,7 @@ Quorum`), so they aren't listed as another session's. It exits 0 and prints noth
 none. `quorum-session leftovers --remove <id>` removes that id's three files and prints `removed .tasks/<folder>/<id>`
 for each. It exits 1 when it found none, 3 when a file is still there after the attempt (a stderr line names it; the others are still removed), and 2 for no id, an invalid id, the calling session's own id or another
 argument, before it adopts or removes anything. It never removes anything else. `/quorum:run` and `/quorum:map` list
-the leftovers and ask before removing any, in batches of at most 4; `--yes` only shows them. Once the run has asked
+the leftovers. A run leaves them alone; with `--step` it asks before removing any, in batches of at most 4. Once the run has asked
 (`quorum-run asked`), `quorum-active-task --set`'s warning asks nothing more. That warning ends with `; to remove its
 files: quorum-session leftovers --remove <id>` when the other session's id is valid. At `resume` and `startup`,
 `hooks/session-laws.sh` also adds one line to the session's context for each run or map marker held under its own id,

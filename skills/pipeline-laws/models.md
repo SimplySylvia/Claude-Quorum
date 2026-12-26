@@ -57,7 +57,8 @@ Do this once, before the skill starts its first agent from any group, for the ch
    set, not `ask`, and doesn't read as a `${user_config…}` placeholder: use it and record it with
    `quorum-state set <key> <value>`.
 5. **Otherwise ask** (below). With `--yes` and nothing recorded, remembered, or configured, use `inherit` without
-   asking, record it for the task, and say so.
+   asking, record it for the task, and say so. `--keep-going` does the same, and writes the choice down
+   (`${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md`, **Answer or wait**). Neither is remembered for the repo.
 
 ## Ask
 
