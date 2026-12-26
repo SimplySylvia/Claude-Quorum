@@ -215,6 +215,10 @@ the plan waits for you the pane opens on **Summary**; once you approve it, on **
 | Review | What the reviewers raised on each draft, and what the next draft changed for it |
 | Progress, Different | After you approve: each built step with its commit and time, and where the build left the plan |
 
+In the desktop app and VS Code, Order and Parts start with a drawing: the steps or parts as boxes, with an arrow for each
+thing that waits or calls. The longest path, or a part this task adds, is in the accent colour. The terminal shows the same
+in words, which the app keeps under the drawing.
+
 See the [reference](dashboard-reference.md#the-plan-tab). With no plan steps, it reads `No plan to show yet.`
 
 ### Notes and the approval summary: details
@@ -390,7 +394,7 @@ The Files tab lists the change three ways. It opens on the first, and keeps the 
 
 The bar on the first page is the lines added, split into tests, code and docs. Files a tool made don't count.
 
-Press a file for its own page: what review found in it, the steps and requirements it changed for, and the tests that
+Press a file for its own page: its diff, already open, what review found in it, the steps and requirements it changed for, and the tests that
 changed in the same step. **Mark as read** ticks it off, and **Next file** goes on in reading order. If a file changes after
 you read it, the list marks it `↻` and says so. The marks last as long as the session.
 
@@ -439,7 +443,7 @@ as `No file has findings`, with `press a to show all` under it.
 
 ### A file's diff
 
-In the terminal, press a changed file to open its diff under its findings, and press it again to close it. The
+In the terminal and the desktop app, press a changed file to open its diff under its findings, and press it again to close it. The
 second press also folds the file's row, so its finding rows close with the diff. The diff is git's, against the
 task's base, drawn with Claude Code's diff colours. git runs for one file at a time.
 One diff is open at a time: opening another file's diff closes the one that was open, and a filter that hides the
@@ -456,7 +460,7 @@ An open diff can also read one line: `loading diff…` while git runs; `diff fai
 
 A press on a diff that failed, reads `press to load the diff`, or reads `changed since this diff` runs it again. At a
 turn's end, an open diff whose file or HEAD moved runs again on its own when its last run took at most a second; a
-slower one reads `changed since this diff · press to refresh`. The desktop app, VS Code and mobile get the filters and
+slower one reads `changed since this diff · press to refresh`. VS Code and mobile get the filters and
 rollups, and no diff: there a press folds or opens the file.
 
 ### The file being edited
@@ -482,8 +486,8 @@ The findings the verifier kept sit under their files, and under **other** with n
 Folders roll up their findings (`src/  (+12 · 1 open)  ✗1  n1`). A tree with no recorded list yet keeps the file
 count (`src/  2 files  ✗1  n1`), and so does a folder whose rollup is all zero. Press a row to fold or open
 it. Under any filter but `show all`, folders stay open, and a press on a folder changes nothing. Press a finding
-for its full title, the verifier's confidence, and a **copy path** button. In the terminal, a press on a changed
-file opens its diff ([above](#a-files-diff)).
+for its full title, the verifier's confidence, and a **copy path** button. In the terminal and the desktop app, a press on a
+changed file opens its diff ([above](#a-files-diff)).
 
 The tree shows only the task's changed files and the files its findings name. For a whole-repo tree that animates
 as Claude reads and writes, try [claude-code-filetree](https://github.com/data-goblin/claude-code-filetree), a

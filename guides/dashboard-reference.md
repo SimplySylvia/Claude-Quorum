@@ -505,7 +505,7 @@ The status alone means the run stops there, and the run's-end message follows.
 - **Folder rollups:** with a recorded list, a folder's Lines column reads `(+N −M · K open)`: the lines its files add
   and remove, and its open findings, a zero part left out. In a narrow pane it drops `· K open`, then the whole rollup.
   A tree with no recorded list keeps `N files`, and so does a folder whose rollup is all zero.
-- **A file's diff** (terminal only): press a file that has line counts, once the list records a base, to open its
+- **A file's diff** (in the terminal and the desktop app): press a file that has line counts, once the list records a base, to open its
   diff under its findings; press again to close it and fold the row, which hides its findings too. One diff is open at
   a time: opening another file's diff closes it, and so does a filter that hides its file. It draws whole hunks to 20 lines; after any cut, **Show all** draws it to 400,
   then puts the focus back on the file's row. Each line is cut at 120 characters with `…`, and the pane's edge ends
@@ -520,7 +520,7 @@ The status alone means the run stops there, and the run's-end message follows.
     (U+200C–U+200F, U+202A–U+202E, U+206A–U+206F, U+FEFF), since those can name `.git` on Windows or HFS+. git
     never runs for it.
   - `diff refused: the path is ignored`: an added file git ignores, such as a `.env`. Under a drawn diff, `changed since this diff · press to refresh` means HEAD or the file moved since the diff, and its last run took more than 1 s, so the turn's end didn't run it again; a press runs it, and a faster one runs again on its own.
-- **Desktop, VS Code and mobile** get the filters and the rollups, and no diff: a press there folds or opens the file.
+- **VS Code and mobile** get the filters and the rollups, and no diff: a press there folds or opens the file.
 - **`file_icons`** needs a [Nerd Font](https://www.nerdfonts.com/) (v3), and shows in the terminal only.
 - **The file being edited** is highlighted for a moment in Claude's accent colour. `● editing` moves to the next file
   edited, and also clears when the task leaves Build and review. In Build, a file whose steps are

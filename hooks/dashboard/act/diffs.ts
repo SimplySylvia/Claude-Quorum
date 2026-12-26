@@ -1,4 +1,4 @@
-// The terminal Files tab's diffs: one git run at a time, its result kept, and what an open diff says meanwhile.
+// The Files tab's diffs, in the terminal and the app: one git run at a time, its result kept, and what an open diff says meanwhile.
 
 import type { EngineInterface } from 'claude-code'
 import type { ChangedFile, Snapshot } from '../../../types'
@@ -120,7 +120,7 @@ export async function closeDiff($: EngineInterface, k: string): Promise<void> {
   await updateDiffOpen($, cur => (cur === k ? '' : cur))
 }
 
-// A terminal press on file row `rowKey`, whose diff is `k`. A closed diff opens and closes the one that was open (its
+// A press on file row `rowKey`, whose diff is `k`. A closed diff opens and closes the one that was open (its
 // row keeps its fold), its own row unfolds, and its last result is dropped so it reads `loading diff…` until its run
 // ends (a cached diff needs no git); a refused path asks for nothing, and a reopen during the file's own run waits for
 // that run. An open one that reads `press to load the diff`, a failure, or the stale line is asked for again, the row
