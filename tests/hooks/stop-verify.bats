@@ -51,6 +51,23 @@ st() { "$BIN/quorum-state" --task demo get "$1"; }
   done
 }
 
+# A watchdog ended before it has reset the traps it was forked with runs the hook's EXIT trap. Bash gives no way to time
+# that, so here every sleep the watchdog starts runs the trap's command first.
+@test "a watchdog that runs the hook's cleanup doesn't lose the output or end the run" {
+  cat > "$SV/env.sh" <<'EOF'
+trap() { if [ "${2:-}" = EXIT ]; then CLEANUP=$1; fi; builtin trap "$@"; }
+sleep() { eval "${CLEANUP:-}"; exec sleep "$@"; }
+EOF
+  printf 'command sleep 1\necho "1 test failed"\nexit 1\n' > .claude/hooks/verify-completion.sh
+  BASH_ENV="$SV/env.sh" run stop
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"BLOCKED: Project verification checks failed"* ]]
+  [[ "$output" == *"1 test failed"* ]]
+  BASH_ENV="$SV/env.sh" run "$BIN/quorum-checks" --task demo --full
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"1 test failed"* ]]
+}
+
 @test "loop guard: the 3rd failure lets the stop through and sets ESCALATED" {
   touch .fail
   run stop; [ "$status" -eq 2 ]
