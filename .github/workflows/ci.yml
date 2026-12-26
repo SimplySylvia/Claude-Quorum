@@ -26,13 +26,8 @@ jobs:
       - name: shellcheck
         run: shellcheck hooks/*.sh bin/* libexec/* evals/run.sh evals/changed.sh evals/_fixture/make.sh evals/*/scaffold.sh assets/src/*.sh
       - name: release notes
-        # A bump without its CHANGELOG section fails here, before the release workflow would publish it. Notes already
-        # released link to that release's files, so its tag is fetched (checkout leaves tags out): without it, renaming
-        # a heading they link to would fail here.
-        run: |
-          tag="v$(assets/src/release-notes.sh version)"
-          git fetch -q --depth 1 origin "refs/tags/$tag:refs/tags/$tag" || echo "no tag $tag yet"
-          assets/src/release-notes.sh check
+        # A bump without its CHANGELOG section fails here, before the release workflow would publish it.
+        run: assets/src/release-notes.sh check
 
   # GitHub's macOS runners are few, so jobs on them wait in a queue. They run only when a release is due: when the
   # version in plugin.json has no tag yet. The Release workflow publishes only after this whole workflow passes, so
