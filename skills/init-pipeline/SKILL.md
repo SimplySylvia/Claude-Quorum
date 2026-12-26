@@ -1,6 +1,6 @@
 ---
 name: init-pipeline
-description: Bootstrap the current repo for Quorum. Detects the stack and its fast checks, adds a Verification Commands section to CLAUDE.md or AGENTS.md (keeping CLAUDE.md importing AGENTS.md), writes REVIEW.md from the review template, generates .claude/hooks/verify-completion.sh, dry-runs it, and gitignores .tasks/. Run once per repo before /quorum:spec-and-eval.
+description: Bootstrap the current repo for Quorum. Detects the stack and its fast checks, adds a Verification Commands section to CLAUDE.md or AGENTS.md (keeping CLAUDE.md importing AGENTS.md), writes REVIEW.md from the review template, generates .claude/hooks/verify-completion.sh, dry-runs it, and gitignores .tasks/. Then offers what's missing of a CI workflow, deny rules for commands that can't be undone, and a saved way to run the app. Run once per repo before /quorum:spec-and-eval.
 disable-model-invocation: true
 argument-hint: "[--yes]"
 ---
@@ -16,7 +16,7 @@ it only when the user typed it.
 
 Templates live in `${CLAUDE_PLUGIN_ROOT}/skills/init-pipeline/templates/`. The `bin/` helpers
 (`quorum-detect-stack`, `quorum-render-review`, `quorum-render-verify`, `quorum-active-task`,
-`quorum-imports-agents`) are on your PATH.
+`quorum-imports-agents`, `quorum-setup`) are on your PATH.
 
 ## 1. Check what's already here
 
@@ -75,7 +75,7 @@ only reads files.
 - **The import question.** When a regular `CLAUDE.md` doesn't import `AGENTS.md`, say that Claude Code isn't loading
   `AGENTS.md` by default while a `CLAUDE.md` exists, and offer to add `@AGENTS.md` as the first line after any leading
   `# ` title. Ask the import question first, in the same message as the commands, and wait for the reply. Add the
-  import only on a yes. On a no, the section goes in `CLAUDE.md`, and step 8 repeats the warning.
+  import only on a yes. On a no, the section goes in `CLAUDE.md`, and step 9 repeats the warning.
 - **The symlink question**, asked instead when `CLAUDE.md` is a symlink: never write through a symlinked `CLAUDE.md`.
   Say why: the Write tool refuses to, and clones on Windows without `core.symlinks` get a one-line file holding the
   target's path.
@@ -172,12 +172,47 @@ Run `bash .claude/hooks/verify-completion.sh` from the repo root and show the re
 - If a tool is missing (for example `command not found`), say which one and how the repo expects it to be installed
   if its README says. Otherwise ask, worded the same way.
 
-## 8. Wrap up
+## 8. Offer the extras
+
+Quorum works without these three, so nothing here is written without a yes. With `--yes`, write none: name the missing ones in
+the wrap-up. Run `quorum-setup status`, and skip a part whose `state` is `ready`. If nothing is left, go to step 9.
+
+Ask about CI and the deny rules in one go, one question each (AskUserQuestion where it's offered, worded as
+`${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` says). Show what would be written above the questions: the
+workflow's full text, and the rules as a list.
+
+- **CI** (`ci`). `missing`, with `github` true: offer `.github/workflows/quorum-checks.yml`, the output of
+  `quorum-setup ci --setup '<setup command>'` (no `--setup` when it's "none"). It runs the check script from step 6 on
+  every pull request, so CI and Quorum can't drift apart. Show each line the command prints on stderr too: a version
+  it had to guess. Say when a check needs a tool that neither the language nor the setup command installs, or a service
+  such as a database: the workflow doesn't have it, so its first run will fail there until the user adds it.
+  - `other`: the repo has its own CI, so write nothing. Name the files and say that none of them runs
+    `.claude/hooks/verify-completion.sh`, and that `final_checks: ci` is safe only if they run the same checks.
+  - `github` false: say that Quorum only writes GitHub workflows.
+- **Deny rules** (`deny`). `missing` or `partial`: offer to add the rules in `missing` to `.claude/settings.json`. Say
+  that Claude then can't run those commands in this repo, even when asked, and the user can still run them in their own
+  terminal; that they match the command as Claude usually writes it, so they catch an accident and aren't a wall
+  (`git -C <folder> push --force` gets past them); and that everyone who clones the repo gets them. A user who wants
+  only some says which. `unreadable`: say that the file isn't plain JSON settings, and leave it alone.
+  - On a yes, write what `quorum-setup deny` prints, less any rule the user left out, and show `diff -u` first: it
+    keeps every other setting, though it may re-indent the file. Never write through a symlink (`[ -L ]`).
+- **Running the app** (`run`). `missing`, and the repo has a dev command: tell the user that they can type
+  `/run-skill-generator`, Claude Code's own command. It gets the app running from a clean start and saves the steps in
+  `.claude/skills/run-<name>/`, which the blind test then follows. It's worth it when the app needs more than its dev
+  command, such as a database or an env file. Don't run it, and don't write that file or a `verify` skill yourself:
+  with a `verify` skill in the repo, Claude is told to run the app before every commit, and a build commits after
+  every step.
+
+## 9. Wrap up
 
 List the files written, and suggest committing `CLAUDE.md`, `REVIEW.md`, `.claude/hooks/verify-completion.sh`, and
 `.gitignore`, and `AGENTS.md` when it was written or `CLAUDE.md` imports it. When `AGENTS.md` is unchanged, say so,
 and why it's named: a task's worktree gets committed files only and needs the file `CLAUDE.md` imports, so it must be
 committed (if it already is, there's nothing to do for it).
+- Suggest committing the workflow and `.claude/settings.json` too when step 8 wrote them.
+- When the workflow was written, say that it starts working once it's pushed, that GitHub doesn't block a merge on it
+  until the user makes `checks` a required check (the repo's Settings, Rules), and that `final_checks` can be set to
+  `ci` once it has passed there.
 - Repeat the warning that Claude Code isn't loading `AGENTS.md` when the import was declined or `--yes` skipped it, or
   when a replaced symlinked `CLAUDE.md` imports a target other than `AGENTS.md` while `AGENTS.md` exists.
 - Repeat the note about an older section left in a symlinked `AGENTS.md`'s target, or in a replaced link's target,

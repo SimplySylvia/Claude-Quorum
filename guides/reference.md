@@ -27,11 +27,21 @@ importing it), `REVIEW.md`, `.claude/hooks/verify-completion.sh`, and a gitignor
 select tests by what changed since a commit (nx, or a test script that is one `vitest` or `jest` call), it also offers
 a changed-only test command, which builds and fixes run in place of the whole suite.
 
+At the end it offers what the repo is missing, and writes each only on your yes:
+
+- **A CI workflow**, `.github/workflows/quorum-checks.yml`, that runs the same check script on every pull request. It's
+  offered only when the repo is on GitHub and has no CI of its own.
+- **Deny rules** in `.claude/settings.json` for commands that lose work for good, such as a force push,
+  `git reset --hard` and `gh repo delete` (`quorum-setup deny --list` prints them all). Claude then can't run them in
+  this repo; you still can, in your own terminal. What they miss: [Known limits](guardrails.md#known-limits).
+- **A saved way to run the app.** It points you to Claude Code's own `/run-skill-generator`, for an app that needs more
+  than its dev command. The blind test follows what that saves.
+
     /quorum:init-pipeline [--yes]
 
 | Flag | What it does |
 |---|---|
-| `--yes` | Accepts the detected commands, skips empty ones, and writes without asking. A new section goes in `CLAUDE.md`. |
+| `--yes` | Accepts the detected commands, skips empty ones, and writes without asking. A new section goes in `CLAUDE.md`. It names the missing extras and writes none of them. |
 
 ### /quorum:run
 
@@ -1023,6 +1033,7 @@ These are in `bin/`, on the Bash PATH while the plugin is enabled. From a termin
 | [`quorum-run`](#quorum-run-marker) | Marks a `/quorum:run` session, for the run guard, and saves the run's settings |
 | `quorum-secrets` | Finds secrets before they're read or committed |
 | `quorum-session` | Summarizes session logs, for `/quorum:retro`. `requests` counts the API requests a session's context holds since its last compaction. `leftovers` lists the files other sessions left behind, and `leftovers --remove <id>` removes one id's ([details](#leftovers)) |
+| `quorum-setup` | What a repo's setup is missing (`status`); prints a CI workflow (`ci`) and the deny rules (`deny`) |
 | `quorum-simplify` | `/quorum:simplify` runs it; by hand, only `undo` or `finish` after a cut-off pass ([guardrail](guardrails.md#simplify-any-branch)) |
 | `quorum-state` | Reads and updates `state.md`; `sweep` [marks merged tasks](#merged-sweep); `index` [lists every task](#state-index) |
 | [`quorum-ticket`](#quorum-ticket) | Reads and saves a ticket's snapshot |

@@ -153,7 +153,8 @@ counted run.**, section 0). Every finding in it blocks.
 2. Run `quorum-files record`, then turn on blind mode: `touch .tasks/<slug>/.blind-mode-active`. It blinds this
    task's sessions only, so other tasks' work goes on. Whatever happens next, remove it at the end (sub-step 5 below).
 3. If the app is a server, start it in the background with its dev command, logging to `blind/server-<run>.log`,
-   and wait until it answers. Use local, temporary, or synthetic data only; never production or shared databases.
+   and wait until it answers. When the repo has a saved recipe, `.claude/skills/run-*/SKILL.md`, follow its steps to
+   start the app instead (the one for the app this task changes). Use local, temporary, or synthetic data only; never production or shared databases.
    A CLI needs no start.
 4. Start `quorum:blind-user` with only this, and its `Report file:` line (no file names from the source, no hints about the implementation):
 
