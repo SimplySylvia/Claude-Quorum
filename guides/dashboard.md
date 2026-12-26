@@ -258,6 +258,19 @@ at a time:
 
 ## The Agents tab
 
+The Agents tab has four pages, each shown only when it has something to say. It keeps the one you pick.
+
+- **Right now** opens with what everyone is waiting for, such as `4 of 6 reviewers are back. The checker starts when all of
+  them are.` Each reviewer shows its question, what it found or what it is reading, and for how long. An agent that was cut
+  off comes first, with what it left behind and **Carry on**. One that has gone quiet shows its last action.
+- **Each agent** is the list below.
+- **The whole task** lists every time agents were called in, and what came of it. It is built from the saved reports, so a
+  clear or a new command doesn't empty it.
+- **Time and tokens** shows shares, never money. It covers the agents this chat has seen since the last command, and the
+  main chat isn't counted. Step times cover the whole task.
+
+### Each agent
+
 One row per Quorum agent this session started, the last 30, newest last. With none, it reads
 `No Quorum agent has run yet`.
 

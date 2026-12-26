@@ -39,8 +39,9 @@ export const settle = async () => {
 // again (the other holds keep their flag; this one differs on purpose).
 // `seen.readPrompt()` and `seen.fillPrompt({ text })` are the same two calls, for a test that has no plugin `$` to make
 // them with. `seen.keysOn` lists the keys a test's key hook did not take.
-// The Files panel opens on its folder page, the tree most tests read; `files: 'order'` leaves it on its own first page.
-export function world(on: On, files: Record<string, string>, root = '/repo', mtimes: Record<string, number> = {}, links: string[] = [], o: { cwd?: string; clock?: false; files?: 'order' } = {}) {
+// The Files panel opens on its folder page and the Agents panel on its list, which most tests read; `files: 'order'` and
+// `agents: 'now'` leave each on its own first page.
+export function world(on: On, files: Record<string, string>, root = '/repo', mtimes: Record<string, number> = {}, links: string[] = [], o: { cwd?: string; clock?: false; files?: 'order'; agents?: 'now' } = {}) {
   const seen = {
     status: [] as (string | undefined)[], toasts: [] as string[], toastMs: [] as (number | undefined)[], notified: [] as string[], session: 'sess-a',
     notify: 'sent' as 'sent' | 'bell' | 'unsent' | 'reject' | 'throw' | 'held', held: [] as ((answer: UiNotifyResult) => void)[], toastFails: '' as '' | 'throw' | 'deny', copyFails: '' as '' | 'throw' | 'deny', opened: 0, ticks: 0, live: [] as string[], listedAs: {} as Record<string, { type?: string; status?: AgentStatus }>, listed: 0, listFails: false, copied: [] as string[], filled: [] as string[], draft: '', reads: [] as string[], writes: [] as string[],
@@ -208,12 +209,14 @@ export function world(on: On, files: Record<string, string>, root = '/repo', mti
   }
   on('prompt.read', () => readPrompt())
   on('prompt.fill', (_, e) => fillPrompt(e))
-  if (o.files !== 'order') {
+  const opensOn = (key: string, shape: string, value: unknown) => {
     const register = on as unknown as (event: string, matcher: unknown, hook: unknown) => void
-    register('state.get', { plugin: 'quorum', key: 'filesview' }, async (_: unknown, e: unknown, next: (e: unknown) => Promise<{ value: { value: unknown; version: number } }>) => {
+    register('state.get', { plugin: 'quorum', key }, async (_: unknown, e: unknown, next: (e: unknown) => Promise<{ value: { value: unknown; version: number } }>) => {
       const r = await next(e)
-      return r.value.value === undefined ? { value: { value: { shape: 'filesview-1', value: { by: 'folder', file: '' } }, version: r.value.version } } : r
+      return r.value.value === undefined ? { value: { value: { shape, value }, version: r.value.version } } : r
     })
   }
+  if (o.files !== 'order') opensOn('filesview', 'filesview-1', { by: 'folder', file: '' })
+  if (o.agents !== 'now') opensOn('agentspage', 'agentspage-1', 'log')
   return seen
 }

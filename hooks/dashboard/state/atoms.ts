@@ -38,6 +38,8 @@ const planTab = atom({ plugin: 'quorum', key: 'plantab' } as const, null, { shap
 // The Files tab's show filter the person pressed (FilesShow): it holds for the task and rail stage it was pressed in,
 // so it outlives a reload and lapses at a stage change; null before any press. A session start leaves it.
 const filesShow = atom({ plugin: 'quorum', key: 'filesshow' } as const, null, { shape: 'filesshow-1' })
+// The Agents panel's page, which holds from task to task; '' for its first.
+const agentsPage = atom({ plugin: 'quorum', key: 'agentspage' } as const, '', { shape: 'agentspage-1' })
 // The Files panel's page: how the files are listed, which holds from task to task, and the file whose own page is open.
 const filesView = atom({ plugin: 'quorum', key: 'filesview' } as const, { by: 'order', file: '' }, { shape: 'filesview-1' })
 // The files the person marked as read. A session start leaves it.
@@ -280,4 +282,12 @@ export function getFilesRead($: EngineInterface) {
 
 export function updateFilesRead($: EngineInterface, next: (was: ReadMarks) => ReadMarks) {
   return update($, filesRead, next)
+}
+
+export function getAgentsPage($: EngineInterface) {
+  return read($, agentsPage)
+}
+
+export function updateAgentsPage($: EngineInterface, next: (was: string) => string) {
+  return update($, agentsPage, next)
 }

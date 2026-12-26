@@ -673,6 +673,8 @@ declare module 'claude-code' {
       reviewfacts: Shaped<ReviewFacts | null>
       reviewpage: Shaped<{ key: string; page: string } | null>
       // The Files panel: how it lists the files and the file whose page is open, and the files marked as read.
+      // The Agents panel's page: 'now', 'log', 'all' or 'time', and '' for its first.
+      agentspage: Shaped<string>
       filesview: Shaped<FilesView>
       filesread: Shaped<ReadMarks>
       planpage: Shaped<{ key: string; page: string } | null>

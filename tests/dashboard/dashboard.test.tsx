@@ -1897,8 +1897,8 @@ test('an Agents row shows role, model, time, tokens, call, trail and count', asy
   const engine = stepEngine(on, $)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
 
-  // With no agent, the tab says none has run.
-  expect((await agentsDrawn($)).map(r => r.text)).toContain('No Quorum agent has run yet')
+  // With no agent there is no log yet, so the tab shows who the review waits for.
+  expect((await agentsDrawn($)).some(r => r.text.startsWith('0 of 2 reviewers are back'))).toBe(true)
 
   // A Logic reviewer spawned at 0 s makes 3 calls in a step ending at 10 s and 2 in one ending at 30 s; drawn at 42 s.
   await spawnPrompted($, 'a1', 'quorum:code-reviewer', 'Persona: Logic & Edge-Case Hunter. Task: export-csv.')
@@ -16174,4 +16174,33 @@ test('the Files panel opens in reading order, and a file marked as read says whe
   expect(await boxText(pane, 'files-order:reading')).toContain('0 of 6')
   expect(String((await util())?.props.label)).toContain('Changed since you read it')
   await pane.unmount()
+})
+
+// Fails if the panel opens on the list again, or if a page draws past its width.
+test('the Agents panel opens on what everyone waits for, and every page fits', async ($, on) => {
+  const seen = world(on, repo('IN_REVIEW'), '/repo', {}, [], { agents: 'now' })
+  on('agent.spawn', (_, e) => ({ model: 'claude-opus-5-5', agentId: e.description }))
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  await settle()
+  seen.live.push('b1')
+  await $.agent.spawn({ tool_use_id: 'b1', ...BUILDER })
+  await settle()
+  for (const columns of [38, 90]) {
+    const pane = await $.ui.mount(agentsAt(columns))
+    expect(await boxText(pane, 'agents-now:round')).toContain('of 2 reviewers are back')
+    expect(await boxText(pane, 'agents-now:working')).toContain('The builder')
+    for (const id of ['all', 'time', 'now']) {
+      await pane.press({ key: `agentspage-${id}` })
+      await settle()
+      const rows = (await pane.findAll({ type: 'Box' })).filter(b => /^agents-.*:\d+:\d+$/.test(b.key ?? ''))
+      expect(rows.length).toBeGreaterThan(0)
+      expect(rows.filter(b => cellWidth(b.text) > columns).map(b => b.text)).toEqual([])
+    }
+    await pane.press({ key: 'agentspage-log' })
+    await settle()
+    expect(await pane.find({ type: 'Box', key: 'agent-row:b1' })).toBeDefined()
+    await pane.press({ key: 'agentspage-now' })
+    await settle()
+    await pane.unmount()
+  }
 })
