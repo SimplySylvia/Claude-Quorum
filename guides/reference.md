@@ -1307,7 +1307,7 @@ Every Quorum stage that asks for a test, writes one, or judges one applies the s
 that file differ, the file governs. For the kinds of contract wording in this repo, see
 [`CONTRIBUTING.md`](../CONTRIBUTING.md#tests).
 
-**What the rule asks of a test.** Seven rules, numbered so the stages can cite them:
+**What the rule asks of a test.** Eight rules, numbered so the stages can cite them:
 
 1. Every new test names the change that would make it fail, takes its expected value from the spec or from the
    defect it names (never from the code), asserts on behavior or on contract wording, and covers one behavior. A test
@@ -1322,6 +1322,10 @@ that file differ, the file governs. For the kinds of contract wording in this re
 6. There is no cap, ratio or coverage target.
 7. Every new test shows a failing run: before its code exists, or by one break-and-restore of the change it names,
    which is never committed. Whoever writes the test quotes the line of the failure that gives its reason.
+8. The kind of test fits what could break: end to end through the real flow when a requirement crosses several
+   parts, generated inputs when a parser, a conversion or arithmetic must hold for every input, and the old version
+   against the new one when code is moved or rewritten. Otherwise an example test is right. No test library is added
+   without your yes.
 
 So a change that only rewords a sentence in an agent or skill file gets no new test, unless the sentence is
 contract wording. Three such sentences already have tests in `tests/skills/steps.bats`, which fail if one copy is
