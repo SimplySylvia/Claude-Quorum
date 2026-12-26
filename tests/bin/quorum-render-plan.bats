@@ -8963,11 +8963,14 @@ PY
 }
 
 @test "the page stays under 600 KB and renders in under 2 seconds" {
+  local limit=2
+  # Git Bash starts each program far slower, and GitHub's Windows runners share the machine between four tests.
+  case "$(uname -s)" in MINGW*|MSYS*) limit=3 ;; esac
   use_visuals
   t0=$(now)
   render
   [ "$status" -eq 0 ]
-  took "$t0" 2 "the render"
+  took "$t0" "$limit" "the render"
   size=$(wc -c < "$PAGE" | tr -d " ")
   echo "the page is $size bytes"
   [ "$size" -lt 614400 ]
