@@ -270,6 +270,10 @@ written as `<plugin root>`, `<arguments>`, and `<setting>`. `skills/run/SKILL.md
 Edit a stage's behavior in `steps.md`. If a step needs a new setting, add it to the stage's `SKILL.md` and to
 `run`'s, with its default.
 
+What most runs never reach lives in a file of its own, `skills/<name>/cases/<case>.md`, so a usual run doesn't read it. The
+main file says when the case comes up and gives the file's full path. A test checks that every case file is named there and
+exists. Rules that always hold stay in the main file.
+
 ## Hooks and helpers
 
 - `map-guard.sh`, `run-guard.sh` and `secret-guard.sh` read commands with `hooks/shell-words.sh`. Its functions

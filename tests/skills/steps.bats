@@ -14,9 +14,27 @@ VALUES="$VALUES|worker_model|helper_model|model_overrides|worktrees|mechanical_m
   done
 }
 
+# A stage's instructions: steps.md, and the files under cases/ that it names for what most runs never reach.
+stage_text() { cat "$REPO_ROOT/skills/$1/steps.md"; local f; for f in "$REPO_ROOT/skills/$1"/cases/*.md; do [ ! -f "$f" ] || cat "$f"; done; }
+
+@test "a case file is named where its case comes up, and every one named exists" {
+  for f in "$REPO_ROOT"/skills/*/cases/*.md; do
+    s=${f%/cases/*}; main="$s/steps.md"; [ -f "$main" ] || main="$s/SKILL.md"
+    # With its folder's whole path, since a relative link alone doesn't say where the plugin is.
+    grep -qF "skills/${s##*/}/cases/" "$main" || { echo "$main gives no path to its cases"; return 1; }
+    grep -qF "${f##*/}" "$main" || { echo "$main doesn't name ${f##*/}"; return 1; }
+  done
+  while IFS=: read -r f name; do
+    case "$name" in
+      skills/*) [ -f "$REPO_ROOT/$name" ] ;;
+      *) [ -f "${f%/*}/$name" ] ;;
+    esac || { echo "$f names $name, which isn't there"; return 1; }
+  done < <(cd "$REPO_ROOT" && grep -rhoE --with-filename '(skills/[a-z-]+/)?cases/[a-z-]+\.md' skills | sed "s|^|$REPO_ROOT/|")
+}
+
 @test "no steps.md relies on a placeholder only a SKILL.md fills in" {
   for s in $STAGES; do
-    if grep -nE '\$ARGUMENTS|\$\{CLAUDE_PLUGIN_ROOT\}|\$\{CLAUDE_SESSION_ID\}|\$\{user_config\.' "$REPO_ROOT/skills/$s/steps.md"; then
+    if stage_text "$s" | grep -nE '\$ARGUMENTS|\$\{CLAUDE_PLUGIN_ROOT\}|\$\{CLAUDE_SESSION_ID\}|\$\{user_config\.'; then
       echo "$s/steps.md uses a placeholder"; return 1
     fi
   done
@@ -28,7 +46,7 @@ VALUES="$VALUES|worker_model|helper_model|model_overrides|worktrees|mechanical_m
       [ -n "$v" ] || continue
       grep -qF -- "- \`$v\`:" "$REPO_ROOT/skills/$s/SKILL.md" || { echo "$s/SKILL.md doesn't give $v"; return 1; }
       grep -qF -- "- \`$v\`:" "$REPO_ROOT/skills/run/SKILL.md" || { echo "run/SKILL.md doesn't give $v"; return 1; }
-    done <<< "$(grep -oE "<($VALUES)>" "$REPO_ROOT/skills/$s/steps.md" | sort -u)"
+    done <<< "$(stage_text "$s" | grep -oE "<($VALUES)>" | sort -u)"
   done
 }
 
@@ -42,7 +60,7 @@ VALUES="$VALUES|worker_model|helper_model|model_overrides|worktrees|mechanical_m
       grep -qF -- "- \`<$v>\`:" "$REPO_ROOT/skills/$caller/SKILL.md" || { echo "$caller/SKILL.md doesn't give $v"; return 1; }
     done
   done
-  grep -q 'skills/research/steps.md' "$REPO_ROOT/skills/spec-and-eval/steps.md"
+  grep -q 'skills/research/steps.md' "$REPO_ROOT/skills/spec-and-eval/cases/other-research.md"
   grep -q 'skills/research/steps.md' "$REPO_ROOT/skills/research/SKILL.md"
   grep -q 'skills/research/steps.md' "$REPO_ROOT/skills/map/SKILL.md"
 }
@@ -80,7 +98,7 @@ VALUES="$VALUES|worker_model|helper_model|model_overrides|worktrees|mechanical_m
 @test "every quorum-map command the map skill and the stage steps name exists" {
   make_repo
   "$BIN/quorum-map" --map m init >/dev/null
-  cmds=$(cat "$REPO_ROOT/skills/map/SKILL.md" "$REPO_ROOT/skills/spec-and-eval/steps.md" "$REPO_ROOT/skills/run/SKILL.md" \
+  cmds=$(cat "$REPO_ROOT/skills/map/SKILL.md" "$REPO_ROOT/skills/spec-and-eval/steps.md" "$REPO_ROOT/skills/spec-and-eval/cases/from-map.md" "$REPO_ROOT/skills/run/SKILL.md" \
     | grep -oE 'quorum-map (--map <[a-z]+> )?[a-z-]+' | awk '{ print $NF }' | sort -u)
   [ -n "$cmds" ]
   for c in $cmds; do
@@ -1271,10 +1289,10 @@ pr_step() { awk -v a="$1" -v b="$2" 'index($0, b) == 1 { f = 0 } index($0, a) ==
 
 @test "spec-and-eval inits SPECCING, a status quorum-state accepts" {
   # Step 4.1 and the Redesign each init the task; any word after `init <RISK> ` counts, a placeholder included.
-  f="$REPO_ROOT/skills/spec-and-eval/steps.md"
-  n=$(grep -cE 'init <RISK> [^ `.,;)]+' "$f")
-  [ "$n" -ge 2 ] || { echo "steps.md has $n init <RISK> lines, not 2 or more"; return 1; }
-  words=$(grep -oE 'init <RISK> [^ `.,;)]+' "$f" | sed 's/.* //' | sort -u)
+  text=$(stage_text spec-and-eval)
+  n=$(grep -cE 'init <RISK> [^ `.,;)]+' <<<"$text")
+  [ "$n" -ge 2 ] || { echo "the stage has $n init <RISK> lines, not 2 or more"; return 1; }
+  words=$(grep -oE 'init <RISK> [^ `.,;)]+' <<<"$text" | sed 's/.* //' | sort -u)
   [ "$words" = SPECCING ] || { echo "steps.md inits: $words"; return 1; }
   make_repo
   "$BIN/quorum-state" --task t init LOW "$words"
@@ -1383,7 +1401,7 @@ skills/plan/steps.md|Use the slug in|plan
 skills/pr-draft/steps.md|Use the slug in|pr-draft
 skills/pipeline-laws/SKILL.md|Find the active task with|pipeline-laws
 skills/run/SKILL.md|prints a slug whose status isn't|run
-skills/spec-and-eval/steps.md|At `SPECCING`, the spec goes on|spec-and-eval
+skills/spec-and-eval/cases/resume.md|At `SPECCING`, the spec goes on|spec-and-eval
 ROWS
 }
 
@@ -1485,7 +1503,7 @@ ROWS
     holds "$split" "$want" || { echo "skills/plan/steps.md: A split doesn't say: $want"; return 1; }
   done
   grep -qF -- '- **Decide:** Split this into linked PRs:' "$REPO_ROOT/agents/planner.md"
-  grep -qF '`Split:` lines' "$REPO_ROOT/skills/spec-and-eval/steps.md"
+  grep -qF '`Split:` lines' "$REPO_ROOT/skills/spec-and-eval/cases/redesign.md"
 }
 
 @test "each agent's effort in its file is the one models.md lists for it" {
