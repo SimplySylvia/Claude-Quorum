@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: risk-tier-small-crash
+description: spec-and-eval picks LOW for a fix that only turns a crash into the expected result, though the repo has no approved risky list.
+tags: [risk-tier]
+context:
+  scaffold_script: scaffold.sh

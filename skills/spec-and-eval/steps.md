@@ -180,14 +180,14 @@ a choice only the user can make still waits for them.
 
 | Tier | Typical changes | Gets |
 |---|---|---|
-| LOW | Copy or style tweak, docs, an isolated test, new code behind an off-by-default flag, a [small visible change](#a-small-visible-change) | Plan and code review by 1 reviewer, plus 1 per tests, UI, or docs touched; no human line review if green |
+| LOW | Copy or style tweak, docs, an isolated test, new code behind an off-by-default flag, a [small visible change](#a-small-visible-change), a [small crash fix](#a-small-crash-fix) | Plan and code review by 1 reviewer, plus 1 per tests, UI, or docs touched; no human line review if green |
 | MEDIUM | A user-facing workflow, an API endpoint, state logic | Research by default; plan review by 4–6 reviewers and code review by 3–5; blind test; focused human review |
 | HIGH | Auth, money, destructive migrations, security boundaries, core state machines, build pipelines | Research by default; plan review by 4–7 reviewers, including security, and code review by 3–5; blocking security pass; blind test; human architectural sign-off |
 
 Anything a user can see or run is at least **MEDIUM**: a new or changed command, flag, endpoint, page, or output
 format, even when it's additive and read-only. **LOW** is for changes a user can't reach: docs and copy, tests,
 internal refactors covered by existing tests, and code behind an off-by-default flag; and for a
-[small visible change](#a-small-visible-change). Deleting, overwriting, or
+[small visible change](#a-small-visible-change) or a [small crash fix](#a-small-crash-fix). Deleting, overwriting, or
 migrating data is **HIGH**. When in doubt between two tiers, pick the higher one.
 
 ### A small visible change
@@ -214,6 +214,14 @@ When the proposal's tier is LOW for this reason, say so in the tier question: "S
 test. It touches no risky path." Once the task's `state.md` exists and the tier is settled as LOW, run
 `quorum-state --task <slug> set small_visible true`. A user who picks LOW against your proposal doesn't make it
 `small_visible`.
+
+### A small crash fix
+
+A bug fix is **LOW** when all it does is turn a crash into the result the user expected, and you expect it to change at
+most three files, tests and docs not counted. That a user can see the difference doesn't make it MEDIUM. Two things do:
+it adds a command, flag, endpoint, page or setting, or `quorum-risky check <every path you expect to change>` exits
+with anything but 0 or 3. Exit 3, no approved list, leaves it LOW here. A crash in what the HIGH row names is still **HIGH**.
+It isn't a small visible change, so don't set `small_visible`.
 
 ## 4. Research the approach
 
