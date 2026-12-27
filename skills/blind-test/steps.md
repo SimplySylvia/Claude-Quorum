@@ -144,14 +144,14 @@ counted run.**, section 0). Every finding in it blocks.
    run (**A stop in a counted run.**, section 0); the early run goes on as it says.
 5. Turn off blind mode: `rm -f .tasks/<slug>/.blind-mode-active`. Do this even if the blind user failed or errored.
 6. **Accessibility, for UI changes** (`rd.md` says "UI change: yes", or `git diff --name-only <base_sha>..HEAD`
-   changes markup, components, or styles). With the app still running, start `quorum:a11y-auditor`:
+   changes markup, components, or styles). With the app still running, start `quorum:a11y-tester`:
 
-   > Mode: live. Task `<slug>`. Start here: <URL>. Check the screens in this goal: <goal>. Read `CLAUDE.md`,
+   > Task `<slug>`. Start here: <URL>. Check the screens in this goal: <goal>. Read `CLAUDE.md`,
    > `REVIEW.md`, and `.tasks/<slug>/rd.md` first. Apply the shared writing rule,
    > `<plugin root>/skills/pipeline-laws/writing.md`.
 
    Report file: `.tasks/<slug>/blind/a11y-<run>.md`. Check it with
-   `quorum-report-check review-live .tasks/<slug>/blind/a11y-<run>.md`, and on a failure start the auditor once
+   `quorum-report-check review-live .tasks/<slug>/blind/a11y-<run>.md`, and on a failure start the tester once
    more, both before sub-step 7: it needs the app running. A second failure stops the run (**A stop in a counted
    run.**, section 0). A CLI-only change skips this step.
 7. **Tear down, always:** stop the server if you started one, and check `.tasks/<slug>/.blind-mode-active` is gone.

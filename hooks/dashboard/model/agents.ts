@@ -14,7 +14,7 @@ export const LOG_CALLS = 20
 // The reads a reviewer agent keeps.
 export const READS_MAX = 200
 // The agent types whose reads are recorded.
-export const REVIEWER_TYPES: readonly string[] = ['code-reviewer', 'pattern-auditor', 'docs-auditor', 'a11y-auditor', 'security-reviewer']
+export const REVIEWER_TYPES: readonly string[] = ['code-reviewer', 'pattern-auditor', 'docs-auditor', 'a11y-auditor', 'a11y-tester', 'security-reviewer']
 
 // The most cells a call's tool name and a lens take.
 const TOOL_CELLS = 40

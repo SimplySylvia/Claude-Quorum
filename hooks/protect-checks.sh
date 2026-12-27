@@ -33,9 +33,9 @@
 # lookup, at every status and with no task active. A report-writing agent's Write may be refused first by the report
 # gate below.
 #
-# In every session, the 13 agents that write a report (quorum:code-reviewer, pattern-auditor, docs-auditor,
-# verifier-voter, security-reviewer, a11y-auditor, spec-reviewer, prover, blind-user, friction-triager, planner,
-# pr-writer and source-verifier) may Write only their own report, in their own task's (or map's) report folders:
+# In every session, the 14 agents that write a report (quorum:code-reviewer, pattern-auditor, docs-auditor,
+# verifier-voter, security-reviewer, a11y-auditor, a11y-tester, spec-reviewer, prover, blind-user, friction-triager,
+# planner, pr-writer and source-verifier) may Write only their own report, in their own task's (or map's) report folders:
 # the rows in report-scope.sh. A path outside every one of their folders is blocked before any lookup, by string
 # tests alone; for them a failure to tell blocks too. A refusal names the folders they may write in (report_where).
 # An allowed Write still meets the rules above.

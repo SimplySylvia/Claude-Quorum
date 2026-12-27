@@ -88,6 +88,7 @@ function roleWord(f: BadgeFacts, type: string): string | null {
     case 'pr-writer':
       return 'writing the PR'
     case 'a11y-auditor':
+    case 'a11y-tester':
     case 'security-reviewer':
       if (status === 'BLIND-TEST') return blindRun(f.blindRuns)
       if (status === 'BUILDING') return 'an early try'

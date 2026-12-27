@@ -461,7 +461,7 @@ export function roleOf(type: string, prompt: string): string {
   }
   if (type === 'spec-reviewer') return /Improver/i.test(persona) ? 'improver' : 'feasibility'
   const roles: Record<string, string> = {
-    'pattern-auditor': 'patterns', 'docs-auditor': 'docs', 'a11y-auditor': 'a11y', 'security-reviewer': 'security',
+    'pattern-auditor': 'patterns', 'docs-auditor': 'docs', 'a11y-auditor': 'a11y', 'a11y-tester': 'a11y', 'security-reviewer': 'security',
     'verifier-voter': 'voter', 'blind-user': 'blind', 'friction-triager': 'triage',
   }
   return roles[type] ?? type
@@ -639,7 +639,7 @@ export function spendOf(agents: QuorumAgent[]): Spend {
 // mechanical step's build, run on another model than `worker_model` by design, which this check can't tell apart.
 export function modelGroup(type: string): 'deciding' | 'second opinion' | 'helpers' | '' {
   if (['code-reviewer', 'security-reviewer', 'verifier-voter'].includes(type)) return 'deciding'
-  if (['pattern-auditor', 'docs-auditor', 'a11y-auditor', 'source-verifier'].includes(type)) return 'second opinion'
+  if (['pattern-auditor', 'docs-auditor', 'a11y-auditor', 'a11y-tester', 'source-verifier'].includes(type)) return 'second opinion'
   if (['friction-triager', 'pr-writer'].includes(type)) return 'helpers'
   return ''
 }

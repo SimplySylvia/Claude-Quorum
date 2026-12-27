@@ -53,7 +53,8 @@ report_rows() {
     quorum:security-reviewer)
       REPORT_ROWS=('T:review/**' 'T:plan-review/**' 'T:run-*/**' 'M:tasks-review/**' 'T:blind/security-*.md') ;;
     quorum:a11y-auditor)
-      REPORT_ROWS=('T:review/**' 'T:plan-review/**' 'T:run-*/**' 'T:blind/a11y-*.md') ;;
+      REPORT_ROWS=('T:review/**' 'T:plan-review/**' 'T:run-*/**') ;;
+    quorum:a11y-tester) REPORT_ROWS=('T:blind/a11y-*.md') ;;
     quorum:spec-reviewer) REPORT_ROWS=('T:spec-review/*.md' 'M:review/*.md') ;;
     quorum:prover) REPORT_ROWS=('T:proof-*.md') ;;
     quorum:blind-user) REPORT_ROWS=('T:blind/blind-<n>.md' 'T:blind/early-<n>.md') ;;

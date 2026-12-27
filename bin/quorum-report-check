@@ -25,7 +25,7 @@ Exits 0 when FILE is a well-formed report of KIND, 1 with one line on stderr whe
 and 2 for no arguments, a usage error or an unknown kind. KIND is one of:
   review       code-reviewer, pattern-auditor, docs-auditor, a11y-auditor, security-reviewer, spec-reviewer,
                verifier-voter
-  review-live  a11y-auditor in live mode (the blind test)
+  review-live  a11y-tester (the blind test)
   proof        prover
   merged-base  prover (merged-base check)
   blind        blind-user

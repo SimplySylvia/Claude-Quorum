@@ -292,7 +292,7 @@ model, whatever you chose. A `model_overrides` pair beats the group shown for th
 | | `prover` for a LOW task's proof | Session |
 | Blind test (MEDIUM and HIGH) | `security-reviewer` (HIGH, or MEDIUM with `security_on_medium`) | Deciding |
 | | `blind-user` | Session |
-| | `a11y-auditor`, live (UI changes) | Second opinion |
+| | `a11y-tester` (UI changes) | Second opinion |
 | | `friction-triager` | Helper |
 | | `prover` | Session |
 | End gate | `pr-writer` (when you choose a PR) | Helper |

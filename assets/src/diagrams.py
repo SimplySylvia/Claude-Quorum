@@ -226,7 +226,7 @@ def draw_map(theme):
                                                                                 "early run before review:",
                                                                                 "blind user and triage only"])
     s.row(CONTENT, t + 28, [("security-reviewer", "HIGH", False, "D"), ("blind-user", "can't read source", False, "S"),
-                            ("a11y-auditor: live", "UI change", False, "2"),
+                            ("a11y-tester", "UI change", False, "2"),
                             ("friction-triager", "CAUSED-LOW: follow-up", False, "H"), ("prover", "no blockers", False, "S")])
 
     # 7 · Human gate and end gate (6, retro or codify-lesson, is optional and starts no agents).
