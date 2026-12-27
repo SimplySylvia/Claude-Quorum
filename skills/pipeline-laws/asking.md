@@ -54,6 +54,7 @@ other one and writes it down. Without the flag, a stage asks every question its 
 | A `/clear` offer | Don't offer, and go on | |
 | Files that another session left behind | Leave them, and show them | |
 | Another task is using the working tree | Build in a worktree. When no worktree can be made, **wait** | `end` |
+| Worktrees of tasks that have merged | Leave them, and name them | |
 | What a new worktree needs | The Setup command `quorum-detect-stack` prints, or nothing | |
 | The user's review, and the end gate | **Wait** | `review` |
 | Merge, push, open a PR, post, file, spend money or delete | **Wait**, always | `end` |

@@ -82,6 +82,9 @@ running in another session right now, leave the marker and stop instead: two sta
 a placeholder is off). The task's branch gets its own git worktree, so this working tree stays free: you can spec or
 build another task here meanwhile.
 
+A task may already have its worktree and be in it (one built on another task gets it at the spec): `start` below then finds
+it and records `base_sha`, and items 2 and 3 are done.
+
 First look for an `EnterWorktree` tool (ToolSearch `select:EnterWorktree` when your tools are deferred). If you have
 none (some hosts, such as plugin evals, don't offer it, and their sandbox may not let git write `.git/worktrees`), the
 agents can't follow the task into a worktree: make none. Say why in one line, say the task builds in this working tree

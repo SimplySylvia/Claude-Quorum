@@ -13,7 +13,7 @@ description: >-
   command, keeps every gate and check, pushes and opens a PR only when the user says yes to its description, never
   merges a PR, and merges into the local default branch only when the user chooses it at the end gate.
 disable-model-invocation: true
-argument-hint: "[<what to build> | <slug> | --map <map> | --from-ticket <ref>] [--bug] [--deep-research [quick|standard|deep]] [--fast] [--worktree] [--switch-anyway] [--until spec|plan|build|review|blind|pr] [--step] [--yes] [--research | --no-research] [--models]"
+argument-hint: "[<what to build> | <slug> | --map <map> | --from-ticket <ref>] [--bug] [--deep-research [quick|standard|deep]] [--fast] [--worktree | --no-worktree] [--switch-anyway] [--until spec|plan|build|review|blind|pr] [--step] [--yes] [--research | --no-research] [--models]"
 ---
 
 # Run the pipeline
@@ -50,11 +50,11 @@ The stage steps use these. A setting that still reads as `${user_config…}` was
 This run's own arguments: `$ARGUMENTS`. They hold an optional request (what to build), which may instead be an
 existing task's slug, which continues that task (section 1, **A task's slug**), and these flags:
 `--until <stage>`, `--step`, `--yes` (only when the user typed it), `--research` or `--no-research`, `--models`, `--fast`,
-`--worktree`, `--switch-anyway` (only when the user typed it), `--bug`, `--deep-research [quick|standard|deep]`,
+`--worktree` or `--no-worktree`, `--switch-anyway` (only when the user typed it), `--bug`, `--deep-research [quick|standard|deep]`,
 `--map <map>`, and `--from-ticket <ref>`.
 
 **`--map <map>`** starts the next ready task of a cleared map (`/quorum:map`) instead of a request: the first task in
-its `tasks.md` whose blockers have merged and that no other session took. `quorum-map --map <map> take-task <session>`
+its `tasks.md` whose blockers have merged and that no other session took. `quorum-map --map <map> take-task <session> --stack`
 prints its number and claims it, so two sessions on one map never start the same task. The spec starts from the map's
 decisions, so it doesn't ask again what the map decided. When that task waits for the user or ends, the run takes the next
 ready one (section 2, **Moving on**). If it prints nothing for the first task, show `quorum-map --map <map> tasks`
@@ -73,6 +73,14 @@ first check, and the final proof must show it fixed (`Bug: VERIFIED`).
 
 **`--worktree`** builds the task in its own git worktree (as the `worktrees` setting does for every task): the build
 stage gets it, and the stages after it work there. This working tree stays free for another task meanwhile.
+**A task from a map gets its own worktree by default,** so one that waits for the user keeps its files while the run goes
+on with another: count `--worktree` as given for it, unless the run has `--no-worktree` or `--step`, or `EnterWorktree`
+isn't among your tools. In those three cases leave out `--stack` from `take-task` too.
+
+**A task built on another one.** When no map task is ready, `take-task --stack` may print a second word: the slug of a
+finished task that waits for the user's review or merge. The new task is built on that one's branch, so it has its code. At
+most three unmerged tasks stand on each other. `skills/spec-and-eval/steps.md`, **From a map**, says what the spec stage
+does with it. The user reviews and merges the lower one first.
 
 **`--switch-anyway`** lets the build switch this working tree's branch although another task is building, in
 review, in a blind test or escalated here, or a `/quorum:review --fix` is running. Without it the build stops and
@@ -223,7 +231,7 @@ Unless the run has `--step`, every stage's arguments also hold `--keep-going`.
 
 | Status | Stage to follow | Arguments | `--until` name |
 |---|---|---|---|
-| no task | `spec-and-eval` | the request, or with `--map`, `--from-map <map> <n>` for the task `take-task` printed, or with `--from-ticket <ref>`, that flag; plus `--research`, `--no-research`, `--deep-research`, `--models`, `--yes`, `--fast`, and `--bug` as given | `spec` |
+| no task | `spec-and-eval` | the request, or with `--map`, `--from-map <map> <n>` for the task `take-task` printed, and `--on <slug>` when it printed one, or with `--from-ticket <ref>`, that flag; plus `--research`, `--no-research`, `--deep-research`, `--models`, `--yes`, `--fast`, and `--bug` as given | `spec` |
 | `SPECCING` | `spec-and-eval` (the resume form) | the slug, plus `--yes` as given | `spec` |
 | `DRAFT-AWAITING-VISUAL-SIGNOFF`, `PLANNING` | `plan` | the slug, plus `--yes` as given unless the risk is HIGH | `plan` |
 | `BUILDING`, `base_sha` not set | `build` | the slug, plus `--worktree` and `--switch-anyway` as given | `build` |
@@ -250,7 +258,8 @@ question that **Answer or wait** says waits, once it is saved, and each time a t
 - the run has no `--step` and no `--until`, and the task isn't `ESCALATED`: failing checks would stop the next one too;
 - the task came from a map (`quorum-state --task <slug> get map` prints it);
 - the question isn't about a message the user just typed (a note's spec change): they are here, so ask;
-- `quorum-map --map <map> take-task <session>` prints a number: a task that is ready and that no other session took.
+- `quorum-map --map <map> take-task <session> --stack` prints a number (without `--stack` where **`--worktree`** above says
+  so): a task that can start and that no other session took.
 
 **Then:**
 
@@ -260,12 +269,12 @@ question that **Answer or wait** says waits, once it is saved, and each time a t
    task's branch and `git status --porcelain --untracked-files=no` prints nothing, run `git switch <default>`. With
    uncommitted changes, don't move: give the taken task back (`quorum-map --map <map> release-task <n> <session>`) and ask
    the question now.
-3. Run `quorum-active-task --clear`, and go round the loop with the "no task" row and `--from-map <map> <n>`. The new task
+3. Run `quorum-active-task --clear`, and go round the loop with the "no task" row and `--from-map <map> <n>`, with `--on <slug>` when it printed one. The new task
    counts its own 12 stages. The first task's status doesn't change.
 
 **Coming back.** When no other task is ready, go back to the tasks this run left waiting, the oldest first: set the task
 active (`quorum-active-task --set <slug>`), work where its code is, and follow its row. The stage asks the saved question
-again. A `READY`, `AWAITING-HUMAN` task goes to the end gate. Before the first one, show what `quorum-say waiting` prints.
+again. A `READY` or `AWAITING-HUMAN` task goes to the end gate, a lower task before the one built on it. Before the first one, show what `quorum-say waiting` prints.
 
 **An answer meanwhile.** The user may answer a saved question while you work on another task. That message isn't a note for
 this task. Say `✓ **Got it** · I'll go back to <slug> after this stage`, finish the stage you are in, then go back to that
@@ -282,6 +291,12 @@ changes the status except `set status MERGED` after a passing check, and Quorum 
 when `get pr` prints nothing and `pr.md` holds no text that isn't blank (`grep -q '[^[:space:]]'
 .tasks/<slug>/pr.md`), follow `pr-draft` with the slug without asking, then stop. Otherwise take the first case below
 that fits (case 3 or 4, which keep a drafted PR).
+
+**Built on another task.** When `quorum-state --task <slug> get base_task` prints a slug whose work hasn't merged
+(`quorum-branch is-merged <that slug>` exits non-zero), that task goes first. With no `pr` on it, ask nothing about this
+one: say `◆ **<slug> is ready, and waits for <that slug>** · review and merge that one first`, take up that task's end gate
+in its place when it waits too, and otherwise stop. With a `pr` on it, only the PR draft and stop are offered: the new PR
+goes onto that one's branch.
 
 1. **The check after a local merge failed or didn't finish, and the merge is still there** (`merge_check` is
    `failed`, `quorum-branch is-merged <slug>` exits 0, and the undo wasn't run). The task's commits stay in
@@ -355,7 +370,8 @@ that fits (case 3 or 4, which keep a drafted PR).
      tip). 10: no conflict prediction (git older than 2.38); upgrade git, or draft a PR. 11: commit or stash the
      main working tree's tracked changes. 12: the merge failed and was aborted, the tree as it was (a conflict
      `quorum-overlap` leaves out, an untracked file in the way, a hook), or a merge was already in progress; fix
-     what the line names. 13: nothing to merge; `quorum-state sweep` marks the task `MERGED`.
+     what the line names. 13: nothing to merge; `quorum-state sweep` marks the task `MERGED`. 14: it is built on a
+     task that hasn't merged; that one goes first.
 6. **After a merge** (exit 0, which prints `<default><TAB><merge commit>`), in this order:
    - run `quorum-state --task <slug> set merge_check failed`, and log the merge commit under `## Local merge`, so a
      check that is cut off, times out or never reports leaves the task at (1) and out of the sweep's reach;

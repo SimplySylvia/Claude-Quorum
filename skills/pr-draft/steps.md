@@ -71,6 +71,12 @@ and the path in its place.
    fi
    ```
 
+   **A task built on another one.** When `quorum-state --task <slug> get base_task` prints a slug and
+   `quorum-branch is-merged <that slug>` exits non-zero, the base is that task's branch, not the default one: `<def>` below is
+   what `quorum-branch branch-of <that slug>` prints, the base ref is `refs/heads/<def>`, and nothing is fetched. The PR then
+   shows only this task's changes. When that task has no `pr`, stop: say that it goes first, since GitHub needs its branch.
+   Otherwise tell the writer about it in step 6 as linked work that comes before this one.
+
    The base ref is `refs/remotes/origin/<def>` when that fetch succeeded and
    `git rev-parse --verify --quiet refs/remotes/origin/<def>` finds it; otherwise (no `origin`, or the fetch failed
    or would have prompted) it is `refs/heads/<def>`. Say in one line which base ref you use and why. Then compute the task's merge-base once, `git merge-base HEAD <the base ref>`: the re-proof and the writer

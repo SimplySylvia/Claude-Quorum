@@ -69,7 +69,7 @@ when the request clearly describes a bug (something that used to work, or works 
 step 3 instead.
 
 `<arguments>` may also contain `--from-map <map> <n>`: start task `<n>` of a cleared map's `tasks.md`. See
-[From a map](#from-a-map).
+[From a map](#from-a-map). With `--on <slug>`, that task is built on the finished task `<slug>`, which hasn't merged.
 
 `<arguments>` may also contain `--from-ticket <ref>`: start a task from a GitHub issue or a connected tracker's
 ticket, saved as quoted data in `ticket.md`. See [From a ticket](#from-a-ticket).
@@ -158,7 +158,8 @@ on, whatever it returned.
 **Merged worktrees.** `quorum-branch merged` lists tasks whose work merged while their git worktree is still there.
 If it lists any, ask the user which to remove (AskUserQuestion where it's offered, one option per task, any number,
 worded as `<plugin root>/skills/pipeline-laws/asking.md` says). For each yes, run
-`quorum-branch remove <slug>`; exit 3 means it has uncommitted changes: show them and leave it. Any other non-zero
+`quorum-branch remove <slug>`; exit 3 means it has uncommitted changes: show them and leave it. With `--keep-going`, ask
+nothing: name them in one line, with that command, and leave them. Any other non-zero
 exit is a refusal: show what it printed and leave the worktree. Remove nothing without a yes.
 
 ## 2. Understand the request
@@ -499,7 +500,8 @@ With `--bug`, or when the user accepts step 3's proposal to treat the request as
 `--from-map <map> <n>` starts task `<n>` of `.tasks/map-<map>/tasks.md`, the tasks a cleared map (`/quorum:map`)
 handed off. The map already made the decisions this task rests on, so these change:
 
-1. **Before step 2,** take the task: `quorum-map --map <map> claim-task <n> <session>`. It holds the task for this
+1. **Before step 2,** take the task: `quorum-map --map <map> claim-task <n> <session>` (add `--stack` with
+   `--on <slug>`: it prints that slug again). It holds the task for this
    session until step 4.1 creates it, so no other session starts it too. On exit 3 another session took it: say so, and
    stop. On exit 1 it isn't ready. Look at `quorum-map --map <map> tasks`: if it's `blocked`, say which tasks it waits on
    and that they must merge first (a branch made now wouldn't have their code); if a task already started from it, say
@@ -514,6 +516,13 @@ handed off. The map already made the decisions this task rests on, so these chan
    scope, and each decision the task cites. Read it before step 2, and cite it instead of asking again.
 4. **In step 4.1,** save that output to `.tasks/<slug>/decisions.md` before the joined call, and the call also runs
    `quorum-state --task <slug> set map <map>` and `quorum-state --task <slug> set map_task <n>`.
+   **With `--on <base>`,** this working tree doesn't have the code the task builds on. Until step 4.1, read that code in the
+   base task's worktree (`quorum-state --task <base> get worktree`), or with `git show <its branch>:<path>`. The joined
+   call also runs `quorum-state --task <slug> set base_task <base>`. Right after it, make the task's worktree and move there,
+   as `<plugin root>/skills/build/steps.md` section 2, **In its own worktree**, items 1 to 3 say, then run
+   `quorum-state --task <slug> clear base_sha`: nothing is built yet, and the build records it again. The rest of the spec,
+   the plan and the build run in that worktree. When it can't be made, run `quorum-state --task <slug> clear base_task`, save
+   the question `<base> has to merge before this task can start` as `end`, and stop: this task waits for that merge.
 5. **In step 5,** each decision that constrains this task becomes a requirement or a non-goal, in its own words,
    and the map's out-of-scope items that touch this task become non-goals. If the code shows a decision can't be
    met as the map made it, say so and ask; don't plan around it. `/quorum:map <map> --revise` reopens it.
@@ -610,8 +619,8 @@ is one of the three forms `quorum-ticket gh` reads: an issue number (in the curr
    (AskUserQuestion where it's offered, worded as `<plugin root>/skills/pipeline-laws/asking.md` says). Then
    grill on what the chosen design leaves open, as in step 3's follow-up rounds, before rewriting the spec.
 2. Keep the history, and start the new design at `SPECCING`:
-   - First read `risk` and each of the seven carried keys, `reviewer_model`, `standard_model`, `worker_model`,
-     `helper_model`, `map`, `map_task` and `bug`, with `quorum-state --task <slug> get <key>`, and find the first
+   - First read `risk` and each of the eight carried keys, `reviewer_model`, `standard_model`, `worker_model`,
+     `helper_model`, `map`, `map_task`, `base_task` and `bug`, with `quorum-state --task <slug> get <key>`, and find the first
      free `<n>`: the lowest with no `.tasks/<slug>/state.halted-<n>.md`.
    - With that `<n>`, move each of `proof-build.md`, `proof-final.md`, `simplify.md`, `plan.md` and `notes.md` in
      `.tasks/<slug>/` that exists to `<name>.halted-<n>.md` (for example `plan.halted-<n>.md`), and the folder

@@ -82,7 +82,7 @@ hands them off as tasks. The idea comes from Matt Pocock's
 3. **Hand it off.** With nothing left to decide, it writes `tasks.md`: vertical slices, each one pull request, with
    its tier, the tasks it waits on, and the decisions it rests on. It's reviewed (below), then you approve it.
 4. **Build it.** `/quorum:run --map <slug>` takes the next task whose blockers have merged through every stage.
-   When that task ends or waits for you, the run goes on with the next ready one ([how](running-a-task.md#when-a-task-waits)).
+   With none left, it can build one on a finished task that only waits for your review. When that task ends or waits for you, the run goes on with the next ready one ([how](running-a-task.md#when-a-task-waits)).
    `/quorum:spec-and-eval --from-map <slug> <n>` starts one by number. The spec saves the map's decisions to
    `decisions.md` and writes them into the requirements and non-goals, without asking again. The spec reviewers and
    the planner read them too.
