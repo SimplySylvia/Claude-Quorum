@@ -105,6 +105,14 @@ docs and accessibility auditors with `standard_model`. The planner runs on the s
    | `quorum:a11y-auditor` | plan mode | UI work | `a11y.md` |
    | `quorum:security-reviewer` | plan mode | HIGH, or MEDIUM with `<security_on_medium>` `true` | `security.md` |
 
+   **Rounds after the first.** On N > 1 the plan mostly changed to answer round N-1's findings, so start only these,
+   each when its own When rule still holds: the Logic & Edge-Case Hunter, the Test Adequacy Hunter, the security
+   reviewer, and of the other four, the ones that raised a finding round N-1 kept. In `.tasks/<slug>/plan-review/round-<N-1>/`, run
+   `quorum-findings raised-by survivors.md architecture.md patterns.md docs.md a11y.md`: it prints a line for each.
+   Say in the chat, in one line, which reviewers sit this round out. Use the whole table instead when that
+   `survivors.md` isn't there (an interrupted run), or when a line under the plan's `## Changes in round <N>` ends with
+   an `(answers …)` that names `user`: the user's own changes are new to every reviewer.
+
    Each gets only this, and its `Report file:` line from sub-step 2, with the notes line just before it when the
    **Reports.** rule adds one (leave out the persona for the auditors and the security reviewer):
 

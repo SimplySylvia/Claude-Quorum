@@ -141,6 +141,10 @@ anything? When it finds nothing important, the round ends there. When it does, t
 round, so one fix answers them all. A HIGH task, and a fix for a security finding, always get every reviewer who
 raised a finding as well.
 
+A plan's second round is smaller too. The logic, tests and security reviewers read the revised plan again, and the others
+only when they raised a finding the first round kept. When the revision holds a change you asked for, every reviewer reads
+it.
+
 ### What a blind test blocks on
 
 CAUSED means the change made a fact wrong, missing or misleading, or made a step fail or impossible to find.
