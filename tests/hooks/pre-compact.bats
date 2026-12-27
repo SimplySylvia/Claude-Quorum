@@ -471,3 +471,19 @@ one_word() {
   [ -z "$stderr" ]
   [ "${#output}" -lt 10000 ]
 }
+
+# ---- a subagent's own compaction ----
+
+# Fails if a subagent's compaction gets the main session's lines, which would tell the builder to start the next stage.
+@test "pre-compact: a builder keeps what its report needs, and another agent gets nothing" {
+  cf_task demo BUILDING; cf_pointer s1 demo; cf_run s1 'yes'
+  inp s1
+  jq '. + {agent_id: "a1", agent_type: "quorum:builder"}' "$IN" > "$IN.b" && mv "$IN.b" "$IN"
+  hk
+  [ "$status" -eq 0 ]
+  printf '%s\n' "$output" | grep -qF 'failing run' || return 1
+  lacks '/quorum:' || return 1
+  jq '.agent_type = "quorum:planner"' "$IN" > "$IN.b" && mv "$IN.b" "$IN"
+  hk
+  quiet
+}
