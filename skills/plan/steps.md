@@ -81,10 +81,11 @@ printed, or say that the plan didn't change. A revision never removes `plan.md`.
 
 ## 4. Review the plan
 
-First run `quorum-files record`, so the dashboard shows the files the saved plan names. Then let N =
-`quorum-state incr plan_rounds`, and keep the plan this round reads, so its findings stay on their steps after a
-revision: `mkdir -p .tasks/<slug>/plan-review/round-<N>`, then
-`cp .tasks/<slug>/plan.md .tasks/<slug>/plan-review/round-<N>/plan.md`.
+Each round makes three `quorum-round` calls in place of many small ones: `open`, `gather` and `settle`. `quorum-round
+--help` says what every line they print means. First run `quorum-round open plan`. It records the files the saved plan
+names, so the dashboard shows them, adds 1 to `plan_rounds`, and keeps the plan this round reads as
+`.tasks/<slug>/plan-review/round-<N>/plan.md`, so its findings stay on their steps after a revision. It prints the round's
+number N, the risk, and on N > 1 what the last round kept.
 
 **Models.** In round 1, first resolve the task's model choices as in
 `<plugin root>/skills/pipeline-laws/models.md` (configured defaults: `reviewer_model` = <reviewer_model>, `standard_model` = <standard_model>, `helper_model` = <helper_model>,
@@ -92,8 +93,8 @@ revision: `mkdir -p .tasks/<slug>/plan-review/round-<N>`, then
 its group's value: the code reviewers, the security reviewer and the voter with `reviewer_model`, the pattern,
 docs and accessibility auditors with `standard_model`. The planner runs on the session's model.
 
-1. **Start the plan reviewers in one message, in parallel** (they must not see each other or you). Risk tier from
-   `quorum-state get risk`; read `plan.md` to see what it touches:
+1. **Start the plan reviewers in one message, in parallel** (they must not see each other or you). The risk
+   tier is in what `open` printed; read `plan.md` to see what it touches:
 
    | Reviewer | Persona or mode | When | Saved as |
    |---|---|---|---|
@@ -107,11 +108,10 @@ docs and accessibility auditors with `standard_model`. The planner runs on the s
 
    **Rounds after the first.** On N > 1 the plan mostly changed to answer round N-1's findings, so start only these,
    each when its own When rule still holds: the Logic & Edge-Case Hunter, the Test Adequacy Hunter, the security
-   reviewer, and of the other four, the ones that raised a finding round N-1 kept. In `.tasks/<slug>/plan-review/round-<N-1>/`, run
-   `quorum-findings raised-by survivors.md architecture.md patterns.md docs.md a11y.md`: it prints a line for each.
-   Say in the chat, in one line, which reviewers sit this round out. Use the whole table instead when that
-   `survivors.md` isn't there (an interrupted run), or when a line under the plan's `## Changes in round <N>` ends with
-   an `(answers …)` that names `user`: the user's own changes are new to every reviewer.
+   reviewer, and of the other four, the ones that raised a finding round N-1 kept: each `back` line `open` printed names
+   one's file. Say in the chat, in one line, which reviewers sit this round out. Use the whole table instead when `open`
+   printed `no-last-round` (round N-1 was interrupted) or `user-changes` (a line under the plan's `## Changes in round <N>`
+   answers the user: those changes are new to every reviewer).
 
    Each gets only this, and its `Report file:` line from sub-step 2, with the notes line just before it when the
    **Reports.** rule adds one (leave out the persona for the auditors and the security reviewer):
@@ -122,28 +122,27 @@ docs and accessibility auditors with `standard_model`. The planner runs on the s
    > shared test rule, `<plugin root>/skills/pipeline-laws/tests.md`. Apply the shared writing rule,
    > `<plugin root>/skills/pipeline-laws/writing.md`.
 
-2. Report file: `.tasks/<slug>/plan-review/round-<N>/<file>`, one per reviewer, with `<file>` from the table. Check
-   each with `quorum-report-check review .tasks/<slug>/plan-review/round-<N>/<file>`, starting a reviewer whose file
-   fails once more with the same prompt, as **Reports.** says. If it fails again, stop without a plan round:
-   `quorum-state set plan_rounds <N - 1>` (so the next run reviews this round again), and tell the user which
-   reviewer and the line the helper printed. When all have passed, make `candidates.md` in that folder from the
-   saved files with a command, not from the replies:
-   `awk 1 <the saved files, in the table's order> > candidates.md` (`awk 1`, not `cat`: a saved report may end without a
-   newline).
-3. **Vote.** Start `quorum:verifier-voter` with:
+2. Report file: `.tasks/<slug>/plan-review/round-<N>/<file>`, one per reviewer, with `<file>` from the table.
+   When they have all handed back, run `quorum-round gather plan <N> <the files, in the table's order>`. It waits for the
+   files, checks each as `quorum-report-check review .tasks/<slug>/plan-review/round-<N>/<file>` does, and makes
+   `candidates.md` from them. A `failed` line names a file that didn't happen: start that reviewer once more with the same
+   prompt, as **Reports.** says, then `gather` again. If it fails again, stop without a plan round:
+   `quorum-state set plan_rounds <N - 1>` (so the next run reviews this round again), and tell the user which reviewer and
+   why the line says it failed.
+3. **Vote.** When `gather` printed `vote no`, no reviewer found anything: go to sub-step 4. Otherwise start
+   `quorum:verifier-voter` with:
 
    > Task: `<slug>`. Candidate findings on the plan: `.tasks/<slug>/plan-review/round-<N>/candidates.md`. Read
    > `REVIEW.md`, `.tasks/<slug>/rd.md`, and `.tasks/<slug>/plan.md`, check each finding against the plan and the
    > code it names, and vote. Apply the shared test rule, `<plugin root>/skills/pipeline-laws/tests.md`. Apply
    > the shared writing rule, `<plugin root>/skills/pipeline-laws/writing.md`.
 
-   Report file: `.tasks/<slug>/plan-review/round-<N>/votes.md`. Check it with
-   `quorum-report-check review .tasks/<slug>/plan-review/round-<N>/votes.md`; a second failure stops as sub-step 2
-   does, naming the voter. Then `quorum-findings cap <nit_cap> votes.md > survivors.md`
-   (`nit_cap` is `<nit_cap>`, or 2 if that reads as a placeholder). Run `quorum-findings check survivors.md`; if
-   it fails, ask the voter once to fix the format, as **Reports.** says, then check `votes.md` and cap it again.
-4. `quorum-state log` a block: `## Plan round <N>`, the `quorum-findings summary` line, and the Pattern Categories,
-   plus the line `quorum-files record` printed to stderr, if it printed one.
+   Report file: `.tasks/<slug>/plan-review/round-<N>/votes.md`.
+4. **Settle and log the round:** `quorum-round settle plan <N> --cap <nit_cap>` (2 when `<nit_cap>` reads as a
+   placeholder). It checks the votes as `quorum-report-check review .tasks/<slug>/plan-review/round-<N>/votes.md` does,
+   writes `survivors.md`, logs the round, and prints how many `[IMPORTANT]` findings are left. On a `failed` line, start
+   the voter once more, as **Reports.** says, then settle again; a second failure stops as sub-step 2 does, naming the
+   voter.
 
 ## 5. Revise or approve
 

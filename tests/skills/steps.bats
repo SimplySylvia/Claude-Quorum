@@ -556,7 +556,10 @@ step6_part() {
 }
 
 @test "files derived from a report are made from the saved file, and a bare prompt keeps its Report file line" {
-  for f in skills/review-loop/steps.md skills/plan/steps.md skills/review/SKILL.md skills/map/SKILL.md; do
+  for f in skills/review-loop/steps.md skills/plan/steps.md; do
+    grep -qF 'quorum-round gather ' "$REPO_ROOT/$f" || { echo "$f doesn't make candidates.md with quorum-round"; return 1; }
+  done
+  for f in skills/review/SKILL.md skills/map/SKILL.md; do
     grep -E 'candidates\.md' "$REPO_ROOT/$f" | grep -q '`awk 1 ' || { echo "$f doesn't make candidates.md with a command"; return 1; }
   done
   grep -F 'pr-body.md' "$REPO_ROOT/skills/pr-draft/steps.md" | grep -qF "sed '1,/^---\$/d' .tasks/<slug>/pr.md > .tasks/<slug>/pr-body.md"
@@ -1461,7 +1464,7 @@ ROWS
 
 @test "a learned rule's rows show in each review round and at the end gate" {
   f="$REPO_ROOT/skills/review-loop/steps.md"
-  sub6=$(awk '/^6\. \*\*Log the round/ { f = 1 } f && /^7\. / { exit } f' "$f")
+  sub6=$(awk '/^6\. \*\*Settle and log the round/ { f = 1 } f && /^7\. / { exit } f' "$f")
   [ -n "$sub6" ] || { echo "review-loop/steps.md has no sub-step 6"; return 1; }
   for want in 'quorum-learned-rule cited' '--round'; do
     holds "$sub6" "$want" || { echo "sub-step 6 doesn't name: $want"; return 1; }
