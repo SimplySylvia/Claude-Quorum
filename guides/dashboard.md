@@ -172,7 +172,8 @@ Its buttons fill your prompt; you press Enter.
 | Part | Holds |
 |---|---|
 | Pull request 51 has 2 problems | What this chat's newest `/quorum:review` found, with **Read them**, **Fix them** and, on a pull request, **Post as comments** |
-| Needs you | Tasks waiting for you or stopped, each with its next step |
+| Waiting for your answer | Each question a task [waits on](running-a-task.md#when-a-task-waits), the oldest first. **Answer** puts the command that asks it again in your prompt |
+| Needs you | Other tasks ready for you or stopped, each with its next step |
 | Going on, Gone quiet | Tasks being worked on, and those unchanged for a day |
 | Bigger plans | Each map: how many of its tasks are merged, and the next one ready to start. Press one for its page |
 | Left for later | What a blind test found in a finished task and left as a follow-up |

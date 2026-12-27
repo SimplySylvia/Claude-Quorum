@@ -36,6 +36,12 @@ export function mapProgress(slug: string, title: string, tasks: MapTask[], start
   return { slug, title: title || slug, merged: tasks.filter(t => isMerged(t.n)).length, total: tasks.length, next: next?.request ?? '' }
 }
 
+// The question a task waits on, from `waiting_on` (`<kind>: <question>`) and `waiting_since`; null when it waits on none.
+export function waitingOf(on: string, since: string): { question: string; since: string } | null {
+  const question = plain(on.replace(/^[a-z-]+: /, '')).trim()
+  return question === '' ? null : { question, since }
+}
+
 const fill = (command: string): Press => ({ kind: 'fill', command })
 
 // What a task is waiting on, in one line, and the button that takes it on.
@@ -62,7 +68,7 @@ function span2(ms: number): string {
 
 const COUNT = ['Nothing', 'One thing', 'Two things', 'Three things', 'Four things', 'Five things']
 export function homeTitle(h: Home): string {
-  const n = h.tasks.filter(t => markOf(t.status) !== 'working').length
+  const n = h.tasks.filter(t => t.waiting || markOf(t.status) !== 'working').length
   return `${COUNT[n] ?? `${n} things`} ${n <= 1 ? 'needs' : 'need'} you`
 }
 
@@ -80,13 +86,23 @@ export function setupBlock(h: Home): Block | null {
 // `reviews`: the repo's reviews, newest first. The newest one this chat ran asks what to do with what it found.
 export function homeBlocks(h: Home, now: number, reviews: Review[] = []): Block[] {
   const mine = reviews[0]?.isOurs ? reviews[0] : null
-  const yours = h.tasks.filter(t => markOf(t.status) !== 'working')
-  const working = h.tasks.filter(t => markOf(t.status) === 'working')
+  // A task with a question is listed once, under its question, the oldest first as `quorum-state waiting` prints them.
+  const since = (t: HomeTask) => t.waiting?.since ?? ''
+  const asked = h.tasks.filter(t => t.waiting).sort((a, b) => (since(a) < since(b) ? -1 : since(a) > since(b) ? 1 : 0))
+  const rest = h.tasks.filter(t => !t.waiting)
+  const yours = rest.filter(t => markOf(t.status) !== 'working')
+  const working = rest.filter(t => markOf(t.status) === 'working')
   const quiet = working.filter(t => now - t.changedAt >= QUIET_TASK_MS)
   const going = working.filter(t => now - t.changedAt < QUIET_TASK_MS)
   return filled([
     setupBlock(h),
     mine ? reviewCardBlock(mine, { kind: 'page', page: `review:${mine.id}` }) : null,
+    asked.length === 0 ? null : {
+      key: 'waiting', title: 'Waiting for your answer', isCard: true,
+      rows: capped(asked.map((t): Row => ({
+        mark: 'yours', text: t.waiting?.question ?? '', right: since(t).slice(0, 10), sub: t.title || t.slug, button: { label: 'Answer', press: fill(`/quorum:run ${t.slug}`) },
+      })), 8),
+    },
     yours.length === 0 ? null : { key: 'needs', title: 'Needs you', isCard: true, rows: capped(yours.map(t => taskRow(t, now, needs(t))), 8) },
     going.length === 0 ? null : { key: 'going', title: 'Going on', rows: capped(going.map(t => taskRow(t, now, { sub: [stageWordOf(t.status), t.worktree ? 'in its own folder' : ''].filter(Boolean).join(' · '), label: 'Open', command: `/quorum:run ${t.slug}` })), 6) },
     quiet.length === 0 ? null : { key: 'quiet', title: 'Gone quiet', rows: capped(quiet.map(t => ({ ...taskRow(t, now, { sub: `it stopped at ${stageWordOf(t.status)}`, label: 'Pick it up', command: `/quorum:run ${t.slug}` }), mark: 'todo' as const })), 6) },

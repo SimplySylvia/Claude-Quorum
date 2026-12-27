@@ -15,8 +15,11 @@ Code's own, checked against its documentation in December 2026; Quorum neither t
 
 ## What still stops to ask you
 
-None of these settings answers Quorum's own questions. The spec's questions, a plan approval and the end gate wait for you
-in every mode ([Where it stops](running-a-task.md#where-it-stops)). Quorum's hooks run in every mode on your computer too,
+None of these settings changes which questions Quorum asks. A run answers the easy ones itself in every mode and
+[writes each answer down](running-a-task.md#what-it-decides-for-you). A choice of yours, a plan with something to settle
+and the end gate wait for you ([Where it stops](running-a-task.md#where-it-stops)). A task that waits
+[keeps its question](running-a-task.md#when-a-task-waits), the Quorum panel lists it, and a run from a map goes on with the
+next task meanwhile. Quorum's hooks run in every mode on your computer too,
 so the checks still have to pass before a task is done.
 
 ## Auto mode
