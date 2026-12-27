@@ -34,7 +34,7 @@
 #   `escalated`, and appends one `carried` line: the run's settings carry over the clear, or over the resume command
 #   typed after an offer. Only enter drops `offered`. A carrying enter keeps `leftovers-asked`; a fresh enter drops it.
 #   slug on a `carried` marker whose saved slug is missing or differs also drops `yes`, `until` and `stages`, since
-#   saved settings apply only to the saved task.
+#   saved settings apply only to the saved task. On any marker, slug with another slug than the saved one drops `stages`.
 #   `escalated`, once `quorum-run escalated` ran: /quorum:run stops on an ESCALATED task without leaving, so the
 #   dashboard still shows the stopped run, and hooks/run-guard.sh ignores a marker with this line.
 # The dashboard reads line 1, `until` and `yes` only, and `sessions` prints line 1 alone. In every other case enter
@@ -123,11 +123,14 @@ case "${1:-}" in
     if has_line "$marker" carried && [ "$(awk 'NR > 1 { sub(/\r$/, "") } NR > 1 && /^slug / { print substr($0, 6); exit }' "$marker")" != "$3" ]; then
       drop=1
     fi
-    awk -v s="$3" -v drop="$drop" '
+    # The stage count is one task's: a run that goes on with another one counts afresh.
+    other=$(awk -v s="$3" 'NR > 1 { sub(/\r$/, "") } NR > 1 && /^slug / { if (substr($0, 6) != s) print 1; exit }' "$marker")
+    awk -v s="$3" -v drop="$drop" -v other="$other" '
       { sub(/\r$/, "") }
       NR == 1 { print; next }
       /^slug / { if (!done) print "slug " s; done = 1; next }
-      drop && ($0 == "yes" || /^until / || /^stages /) { next }
+      drop && ($0 == "yes" || /^until /) { next }
+      (drop || other) && /^stages / { next }
       { print }
       END { if (!done) print "slug " s }
     ' "$marker" > "$tmp"

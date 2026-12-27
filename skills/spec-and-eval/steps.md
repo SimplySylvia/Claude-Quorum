@@ -126,6 +126,9 @@ before that. Then:
   - **A cut-off redesign:** when a `state.halted-<n>.md` in the task's folder is newer than `rd.md`, go to
     [Redesign](#redesign) step 1's option question, read from the newest `state.halted-<n>.md`. Skip step 1's
     `HALTED` check and step 2, which already ran, and go on through the redesign.
+  - **A saved question:** when `quorum-state --task <slug> get waiting_on` starts with `spec: ` or `ticket: `, a run left this
+    task to wait. Ask it first, with step 3's proposal or step 6's files around it, unless the user already answered it, then
+    `quorum-state --task <slug> resume`. When the answer changes the tier, `quorum-state --task <slug> set risk <TIER>`.
   - Otherwise, go on from the first of these whose saved output is missing or fails its check, and through every
     step after it. An agent started again follows **Reports.**
     1. Research (step 4), skipped when `rd.md` exists. `research.md` counts as saved when it isn't empty and either
@@ -222,6 +225,12 @@ as `<plugin root>/skills/pipeline-laws/asking.md` says:
 
 With `--yes` and a **HIGH** tier, ask only the tier question, and list every other choice you took. With `--yes`
 and any other tier, ask nothing, and list the choices you took.
+
+**A question that waits, before the task exists.** With `--keep-going` and `--from-map`, when a question here waits for the
+user (a HIGH tier, or a choice only they can make), first create the task: step 4.1 with the tier you propose, then
+`request.md` with your proposal and every answer taken. Then save the question, as
+`<plugin root>/skills/pipeline-laws/asking.md`, **Answer or wait**, says. The run can now go on with another task, and the
+resume form (step 1) asks it later. Research and the spec wait for the answer.
 
 **Follow-up rounds.** Step 3's call is the first grilling round. Grill on, one round at a time, as the grilling
 skill says, for the choices left over past four, for new questions that the answers open (a choice that raises

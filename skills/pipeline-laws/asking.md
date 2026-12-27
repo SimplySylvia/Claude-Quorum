@@ -71,7 +71,9 @@ then: `quorum-say --task <slug> choices` shows them all, at the stage's end wher
 the PR description lists them. A choice with no real alternative isn't one: don't write it down.
 
 **Wait.** Once the task's `state.md` exists, first run `quorum-state --task <slug> wait <kind> '<question>'`, with the
-question in one plain sentence, so every session and the dashboard can show it. Then ask, as the rules above say. When the
+question in one plain sentence, so every session and the dashboard can show it. In a `/quorum:run`, then look whether another
+task is free (its `SKILL.md`, **Moving on**): if so, the run goes on with that one, and asks this later. Otherwise ask, as the
+rules above say. When the
 answer is there, run `quorum-state --task <slug> resume` and go on. No answer, or a turn that ends on the question, leaves it
 saved.
 

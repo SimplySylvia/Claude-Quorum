@@ -27,6 +27,7 @@
 #   quorum-say decided MAP NN | mapped MAP              a map's ticket NN is decided; its tasks are approved
 #   quorum-say found DIR ASKED | researched DIR         a research round is back; the research is finished
 #   quorum-say reviewed ID N                            run N of a review with no task has voted
+#   quorum-say waiting                                  every task that waits for the person, the oldest first
 #   quorum-say setup                                    what this folder has, and what is missing
 #   quorum-say -h | --help                              this help
 #
@@ -54,7 +55,7 @@
 # it. left needs WHY.
 #
 # The rest are in libexec/task-says.sh, and from decided on in libexec/other-says.sh, which say what each reads. start with
-# --new names no task and needs none; nor do decided, mapped, found, researched, reviewed and setup.
+# --new names no task and needs none; nor do decided, mapped, found, researched, reviewed, waiting and setup.
 #
 # Anything it can't read is left out, never guessed. Exit codes: 0 printed; 1 no task, the step isn't in the plan, or the
 # file a message needs isn't there (one line on stderr); 2 a usage error. Without --task, the slug comes from quorum-active-task. Bash 3.2 compatible.
@@ -123,7 +124,7 @@ while [ $# -gt 0 ]; do
     decided|found|reviewed) one; cmd=$1 a=${2:-} b=${3:-}; [ -n "$a" ] || bad "$1 needs what it is about"
       case $b in ''|*[!0-9]*|?????*) bad "$1 needs a number" ;; esac; shift 3 ;;
     mapped|researched) one; cmd=$1 a=${2:-}; [ -n "$a" ] || bad "$1 needs what it is about"; shift 2 ;;
-    setup) one; cmd=setup; shift ;;
+    setup|waiting) one; cmd=$1; shift ;;
     *) bad "unknown word: $1" ;;
   esac
 done
@@ -135,7 +136,7 @@ case $since in *[!0-9]*) bad "--since needs a time in seconds, not $since" ;; es
 [ "$cmd" = stop ] || [ -z "$undo" ] || bad "--undo goes with stop"
 if [ "$cmd" = start ] && [ "$new" = 1 ]; then ts_start '' "$until" "$auto" "$carried" "$offers" "$going"; exit 0; fi
 
-case $cmd in decided|mapped|found|researched|reviewed|setup)
+case $cmd in decided|mapped|found|researched|reviewed|setup|waiting)
   OS_BIN=$HERE TS_BIN=$HERE
   OS_MAIN=$("$HERE/quorum-active-task" --main 2>/dev/null) || fail "can't find the repo root"
   # A name is one folder's, and a research folder is under .tasks/, so nothing outside it is read.
@@ -153,6 +154,7 @@ case $cmd in decided|mapped|found|researched|reviewed|setup)
     researched) os_researched "$a" || said=0 ;;
     reviewed) os_reviewed "$a" "$((10#$b))" || said=0 ;;
     setup) os_setup ;;
+    waiting) os_waiting || said=0 ;;
   esac
   [ "$said" = 1 ] || fail "nothing to say for $cmd: there is no record of it"
   exit 0 ;;
