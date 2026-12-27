@@ -478,9 +478,12 @@ With `--bug`, or when the user accepts step 3's proposal to treat the request as
 `--from-map <map> <n>` starts task `<n>` of `.tasks/map-<map>/tasks.md`, the tasks a cleared map (`/quorum:map`)
 handed off. The map already made the decisions this task rests on, so these change:
 
-1. **Before step 2,** check `quorum-map --map <map> tasks`. Task `<n>`'s state must be `ready`. If it's `blocked`,
-   say which tasks it waits on and that they must merge first (a branch made now wouldn't have their code), and
-   stop. If a task already started from it, say which (its slug and status), and stop.
+1. **Before step 2,** take the task: `quorum-map --map <map> claim-task <n> <session>`. It holds the task for this
+   session until step 4.1 creates it, so no other session starts it too. On exit 3 another session took it: say so, and
+   stop. On exit 1 it isn't ready. Look at `quorum-map --map <map> tasks`: if it's `blocked`, say which tasks it waits on
+   and that they must merge first (a branch made now wouldn't have their code); if a task already started from it, say
+   which (its slug and status). Then stop. If you stop before step 4.1 for any reason, give it back with
+   `quorum-map --map <map> release-task <n> <session>`.
 2. **The request** is task `<n>`'s line, and the map's destination says why: don't ask it again. Ask its tier as
    step 3's tier question, with the map's tier as the recommended option (the usual tier rules still apply, and HIGH
    still needs the user's yes): `<plugin root>/skills/pipeline-laws/asking.md` rule 2 names this exception. Propose

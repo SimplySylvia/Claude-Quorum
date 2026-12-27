@@ -34,6 +34,7 @@
 #     QA_NEW (NEW), QA_MOVED (the kinds moved, space separated), QA_SLUG and QA_STAGE (the status, `?` when unreadable,
 #     only with a slug) and QA_N (`quorum-session requests QA_LOG`, only when all digits); each is empty otherwise, and
 #     all are reset at its start.
+#     Once a file has moved, OLD's claims on map tasks (.tasks/map-*/claims/N/session) name NEW too.
 #     It removes OLD's cleared record (QA_MAIN/.tasks/.cleared-sessions/OLD) once a file has moved, and only then.
 # quorum_adopt_late BY
 #     after quorum_adopt returned 0, rewrites QA_LINE for a task found late. BY `second-prompt` gives
@@ -139,6 +140,12 @@ EOF
   done
   [ -n "$moved" ] || return 1
   rm -f "$tasks/.cleared-sessions/$old" 2>/dev/null
+  # A map task the old session took before its spec made the task (bin/quorum-map, take-task) goes along.
+  for k in "$tasks"/map-*/claims/*/session; do
+    [ -f "$k" ] || continue
+    _qa_first_line "$k"
+    if [ "$QA_FIRST" = "$old" ]; then printf '%s\n' "$new" > "$k" 2>/dev/null || true; fi
+  done
 
   run="$tasks/.run-sessions/$new"
   case " $moved " in *" run "*)

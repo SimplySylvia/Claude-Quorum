@@ -43,8 +43,16 @@
 #   quorum-map --map SLUG decisions [N]              the Destination, Out of scope, and the decisions task N cites
 #                                                    (every decision without N): a task's decisions.md
 #   quorum-map --map SLUG tasks                      N<TAB>STATE<TAB>TASK<TAB>BLOCKED_BY<TAB>REQUEST for tasks.md,
-#                                                    STATE being merged, the started task's status, ready, or blocked
+#                                                    STATE being merged, the started task's status, ready, blocked,
+#                                                    or claimed (a session took it and its task doesn't exist yet)
 #   quorum-map --map SLUG next-task                  the first ready task's number (exit 1 if none)
+#   quorum-map --map SLUG take-task SESSION          claim the first ready task for SESSION and print its number: a
+#                                                    task SESSION already holds, else the first one nobody took first
+#                                                    (exit 1 if none)
+#   quorum-map --map SLUG claim-task N SESSION       claim task N; again for the session that holds it. Exit 3, naming
+#                                                    the session, when another one holds it, and 1 when it isn't ready
+#   quorum-map --map SLUG release-task N SESSION     give back SESSION's claim on task N, if it holds it
+#   quorum-map unclaim SESSION                       give back every task claim SESSION holds, in every map
 #   quorum-map enter SESSION SLUG | leave SESSION    start or end a map session; hooks/map-guard.sh keeps a session
 #                                                    in one from changing the repo outside .tasks/, and
 #                                                    hooks/session-end.sh ends it when the session ends, except on
@@ -55,6 +63,11 @@
 #   quorum-map sessions                              SESSION<TAB>SLUG<TAB>STARTED (YYYY-MM-DD HH:MM) for each map
 #                                                    session; one left by a session that crashed stays until leave
 #
+# A task claim is the file .tasks/map-<slug>/claims/N/session, made in one step so that two sessions can't both make it,
+# with the session's id in its `session` file. It counts until the started task's state.md names the map task, and at
+# most CLAIM_HOURS hours: past that the session that made it is gone, and the next one to ask takes it over. The session's
+# end gives its claims back (hooks/session-end.sh), and a clear hands them to the next session (libexec/adopt.sh).
+#
 # A task counts as merged when quorum-branch is-merged says so; until then the tasks waiting on it stay blocked,
 # since a branch made from the default branch wouldn't have its code. Bash 3.2 compatible.
 set -euo pipefail
@@ -64,6 +77,7 @@ case $0 in */*) HERE=$(cd "${0%/*}" && pwd) ;; *) HERE=$(pwd) ;; esac  # dirname
 TEMPLATE="$HERE/../skills/map/templates/map.md"
 TYPES=" grilling research prototype task "
 TAB=$(printf '\t')
+CLAIM_HOURS=24
 
 valid_slug() { printf '%s' "$1" | grep -Eq '^[a-z0-9][a-z0-9.-]*$'; }
 valid_session() { printf '%s' "$1" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9_-]*$'; }
@@ -103,6 +117,13 @@ case "$cmd" in
   leave)
     session=${1:-}; valid_session "$session" || die "leave needs a session id"
     rm -f "$TASKS/.map-sessions/$session"; exit 0 ;;
+  unclaim)
+    session=${1:-}; valid_session "$session" || die "unclaim needs a session id"
+    for f in "$TASKS"/map-*/claims/*/session; do
+      [ -f "$f" ] && [ "$(tr -d '[:space:]' < "$f")" = "$session" ] || continue
+      rm -rf "${f%/session}"
+    done
+    exit 0 ;;
   sessions)
     for f in "$TASKS"/.map-sessions/*; do
       [ -f "$f" ] || continue
@@ -111,7 +132,7 @@ case "$cmd" in
       printf '%s\t%s\t%s\n' "$(basename "$f")" "$(head -n 1 "$f" | tr -d '[:space:]')" "$started"
     done
     exit 0 ;;
-  "") die "usage: quorum-map list | sessions | --map SLUG <command> | enter SESSION SLUG | leave SESSION" ;;
+  "") die "usage: quorum-map list | sessions | --map SLUG <command> | enter SESSION SLUG | leave SESSION | unclaim SESSION" ;;
 esac
 
 [ -n "$map" ] || die "$cmd needs --map SLUG"
@@ -253,6 +274,39 @@ started_tasks() {
   "$HERE/quorum-state" index | awk -F '\t' -v m="$map" '
     $3 == m && $4 != "-" && !seen[$4]++ { st = $5 == "-" ? "" : $5; print $4 "\t" $1 "\t" st }'
 }
+# claimed_by N: the session that holds task N's claim (`?` when its file can't be read). Fails when nobody does, or
+# when the claim is too old to count.
+claimed_by() {
+  local f="$DIR/claims/$1/session" s
+  [ -f "$f" ] || return 1
+  ! older_than "$f" "$((CLAIM_HOURS * 60))" || return 1
+  s=$(tr -d '[:space:]' 2>/dev/null < "$f") || s=''
+  printf '%s\n' "${s:-?}"
+}
+# older_than FILE MINUTES: FILE is there and was last changed longer ago than that.
+older_than() { [ -n "$(find "$1" -maxdepth 0 -mmin "+$2" 2>/dev/null)" ]; }
+# make_first FILE TEXT: write FILE only when it isn't there, so of sessions that try together exactly one succeeds. The
+# shell's noclobber does it in one system call. A plain mkdir can't be the lock: the mkdir of uutils coreutils (Ubuntu
+# 26.04) succeeds when another process has just made the folder.
+make_first() { (set -C; printf '%s\n' "$2" > "$1") 2>/dev/null; }
+# claim_task N SESSION: 0 when SESSION holds N's claim afterwards, 3 when another session does (its id in CLAIMER).
+claim_task() {
+  local f="$DIR/claims/$1/session" lock="$DIR/claims/.old-$1"
+  if CLAIMER=$(claimed_by "$1"); then [ "$CLAIMER" = "$2" ] && return 0; return 3; fi
+  mkdir -p "$DIR/claims/$1" 2>/dev/null || true
+  # Only a claim that is too old is removed, under a lock and looked at again there: a session that came a moment later
+  # must not take a claim another one has just made for the old one. A lock a crash left goes after five minutes.
+  if older_than "$f" "$((CLAIM_HOURS * 60))"; then
+    if older_than "$lock" 5; then rm -f "$lock"; fi
+    if make_first "$lock" "$2"; then
+      if older_than "$f" "$((CLAIM_HOURS * 60))"; then rm -f "$f"; fi
+      rm -f "$lock"
+    fi
+  fi
+  if make_first "$f" "$2"; then return 0; fi
+  CLAIMER=$(claimed_by "$1") || CLAIMER='?'
+  return 3
+}
 # N<TAB>STATE<TAB>TASK<TAB>BLOCKED_BY<TAB>REQUEST
 task_states() {
   local lines started n bl req slug state merged=" " b ok
@@ -281,7 +335,7 @@ task_states() {
       if [ "$bl" != "-" ]; then
         for b in $(printf '%s' "$bl" | tr ',' ' '); do case "$merged" in *" $b "*) ;; *) ok=0 ;; esac; done
       fi
-      if [ "$ok" = 1 ]; then state=ready; else state=blocked; fi
+      if [ "$ok" = 0 ]; then state=blocked; elif claimed_by "$n" >/dev/null; then state=claimed; else state=ready; fi
     fi
     printf '%s\t%s\t%s\t%s\t%s\n' "$n" "$state" "$slug" "$bl" "$req"
   done <<< "$lines"
@@ -455,6 +509,38 @@ case "$cmd" in
     out=$(task_states | awk -F '\t' '$2 == "ready" && !f { print $1; f = 1 }')
     [ -n "$out" ] || exit 1
     printf '%s\n' "$out" ;;
+
+  take-task)
+    session=${1:-}; valid_session "$session" || die "take-task needs a session id"
+    states=$(task_states)
+    # The one this session holds comes first, so a second call gives the same task.
+    # shellcheck disable=SC2013  # task numbers, one word each
+    for n in $(awk -F '\t' '$2 == "claimed" { print $1 }' <<< "$states"); do
+      if [ "$(claimed_by "$n" || true)" = "$session" ]; then printf '%s\n' "$n"; exit 0; fi
+    done
+    # shellcheck disable=SC2013  # task numbers, one word each
+    for n in $(awk -F '\t' '$2 == "ready" { print $1 }' <<< "$states"); do
+      if claim_task "$n" "$session"; then printf '%s\n' "$n"; exit 0; fi
+    done
+    exit 1 ;;
+
+  claim-task)
+    n=${1:-}; session=${2:-}
+    printf '%s' "$n" | grep -Eq '^[0-9]{1,4}$' || die "claim-task needs a task number"
+    valid_session "$session" || die "claim-task needs a session id"
+    st=$(task_states | awk -F '\t' -v n="$n" '$1 == n { print $2 }')
+    case "$st" in
+      ready|claimed) ;;
+      '') die "tasks.md has no task $n" ;;
+      *) echo "quorum-map: task $n isn't ready: $st" >&2; exit 1 ;;
+    esac
+    claim_task "$n" "$session" || { echo "quorum-map: session $CLAIMER already took task $n" >&2; exit 3; } ;;
+
+  release-task)
+    n=${1:-}; session=${2:-}
+    printf '%s' "$n" | grep -Eq '^[0-9]{1,4}$' || die "release-task needs a task number"
+    valid_session "$session" || die "release-task needs a session id"
+    if [ "$(claimed_by "$n" || true)" = "$session" ]; then rm -rf "$DIR/claims/$n"; fi ;;
 
   check)
     errs=$(check_map)
