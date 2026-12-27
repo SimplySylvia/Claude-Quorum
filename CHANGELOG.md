@@ -4,6 +4,147 @@ All notable changes to this plugin. Versions match `version` in `.claude-plugin/
 installed copy, run `claude plugin marketplace update quorum`, then `claude plugin update quorum@quorum`, and restart
 Claude Code.
 
+## 0.22.0 (2026-12-26)
+
+Quorum has a new look in the desktop app and the terminal: one row above the prompt, five panels and chat messages in
+plain words. Small tasks and review fixes take fewer steps, and it can open the pull request for you. No action needed.
+
+### Added
+
+- **A Review panel.** It opens on what isn't proven yet, follows each requirement to its proof, and shows what every
+  reviewer raised and what happened to it. See [The Review
+  tab](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.22.0/guides/dashboard.md#the-review-tab).
+- **A home page in the Quorum panel.** It lists every task by what needs you, with your maps, reviews, research and
+  follow-ups, and buttons to start something. **‹ All tasks** opens it, and **Since you left** says what happened while
+  you were away. See [The home
+  page](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.22.0/guides/dashboard.md#the-home-page).
+- **The Files panel opens in reading order.** It says what to read closely and what to skim, each with why. Every file
+  has its own page with its findings and diff, and a file you mark as read says if it changes afterwards. See [The Files
+  tab](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.22.0/guides/dashboard.md#the-files-tab).
+- **Comments on changed files.** Write one on a file or a line in the Files panel and send them together from the
+  prompt. Each shows its answer: done, or why not. See [The Files
+  tab](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.22.0/guides/dashboard.md#the-files-tab).
+- **Diffs and drawings in the desktop app.** A changed file opens its diff there as it does in the terminal, and the
+  Plan panel draws the order of work. See [A file's
+  diff](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.22.0/guides/dashboard.md#a-files-diff).
+- **A card to continue right after a `/clear`.** It names the task and where it is before you type, and **Continue**
+  fills the command. Claude's first reply then starts with where you left off. See [Picking a task up
+  again](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.22.0/guides/running-a-task.md#picking-a-task-up-again).
+- **Quorum can open the pull request.** `/quorum:pr-draft` shows you the description, then pushes the branch and opens
+  the PR when you say yes. It never force-pushes and never merges. See
+  [/quorum:pr-draft](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.22.0/guides/reference.md#quorumpr-draft).
+- **Large tasks can be split into linked PRs.** When a plan would pass about 1,000 changed lines and has parts that can
+  merge alone, plan approval asks whether to split it. See
+  [/quorum:plan](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.22.0/guides/reference.md#quorumplan).
+- **Before and after pictures in the PR.** For a change to a screen, Quorum takes them with sample data and uploads
+  them. It needs a browser tool and a `gh` with `--attach`. See
+  [/quorum:pr-draft](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.22.0/guides/reference.md#quorumpr-draft).
+- **A changed check can't pass unnoticed.** Quorum keeps a copy of the requirements and checks you approved and compares
+  them before the final proof. If one changed and you didn't unlock the file, the task can't be marked ready. See [What
+  a task must
+  prove](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.22.0/guides/guardrails.md#what-a-task-must-prove).
+- **Setup offers what a repo is missing.** `/quorum:init-pipeline` ends by offering a GitHub workflow that runs the same
+  checks, and deny rules for commands that lose work for good. It writes neither without your yes. See
+  [/quorum:init-pipeline](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.22.0/guides/reference.md#quoruminit-pipeline).
+- **Each task keeps a record of what happened.** `record.tsv` holds each status change, what you answered, how each
+  agent ended and each step's commit. See
+  [`record.tsv`](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.22.0/guides/reference.md#record-tsv).
+- **A guide to leaving Quorum to work on its own.** It covers auto mode, deny rules, the sandbox and cloud sessions, and
+  what Quorum still asks you. See [Leaving Quorum to work on its
+  own](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.22.0/guides/running-unattended.md).
+
+### Changed
+
+- **The row above the prompt always reads in the same order.** It shows whose move it is, the stage, what is happening,
+  a dot for each stage, one fact and one button, such as `● Build step 2 of 4  ✓✓●○○○  Next stop: your review`. See
+  [What the rail
+  says](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.22.0/guides/dashboard.md#what-the-rail-says).
+- **Every stage reports in plain words.** Each finished build step leaves one line, and your review is one card: where
+  to look, what nobody asked for, what wasn't checked, and how to undo it. See [What a task
+  says](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.22.0/guides/reference.md#what-a-task-says).
+- **A stopped run says why, what is safe and what to do next.** Its one button fits the reason, such as **Find the
+  cause** or **Raise the limit**. A run that ends because Claude's service failed gets the card too. See [The stop
+  card](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.22.0/guides/dashboard-reference.md#the-stop-card).
+- **The offer to clear a long chat reads in plain words.** It says what is saved and what each choice does. After a
+  clear, one line says which task carried over and where it is. See [The /clear offer
+  card](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.22.0/guides/dashboard-reference.md#the-clear-offer-card).
+- **Toasts and notifications start with the task's name and say what happened.** For example, `csv-export stopped: the
+  checks failed 3 times in a row`. Statuses such as `CONVERGED` no longer appear in them. See
+  [Announcements](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.22.0/guides/dashboard.md#announcements).
+- **The Plan panel holds everything `plan.html` does.** It shows one page at a time and stays to the end of the task.
+  Once you approve the plan, it opens on **Progress**. See [The Plan
+  tab](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.22.0/guides/dashboard.md#the-plan-tab).
+- **The Quorum panel says where a task is in plain words.** It shows the task's risk, its stage as a bar, whose move it
+  is and when it next needs you, then what fits the stage. See [The Task
+  card](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.22.0/guides/dashboard.md#the-task-card).
+- **The Agents panel opens on what everyone is waiting for.** It shows each reviewer's question and what it found, and
+  an agent that was cut off comes first. See [The Agents
+  tab](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.22.0/guides/dashboard.md#the-agents-tab).
+- **Quorum's own bookkeeping folds into one line in the conversation.** Press it to see the calls. A call that a guard
+  refuses shows as a card that says what was held back. See [Quorum's calls in the
+  conversation](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.22.0/guides/dashboard-reference.md#quorums-calls-in-the-conversation).
+- **Maps, research, reviews and setup end with one card.** It gives the outcome first, then the next step, with a button
+  for it above your prompt. See [Research and
+  maps](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.22.0/guides/research-and-maps.md).
+- **Quorum carries on once at a limit instead of stopping.** A LOW or MEDIUM task gets one more fix after the last
+  review round, checked once. HIGH tasks, blockers, and security and accessibility findings still halt, and
+  `stop_at_limit` keeps the old stop. See [At a
+  limit](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.22.0/guides/how-it-works.md#at-a-limit).
+- **One reviewer checks a review fix.** After the first round of a LOW or MEDIUM task, one reviewer reads only the fix,
+  and the others come back if it finds something important. HIGH tasks and security fixes keep the reviewers they had.
+  See [Later rounds](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.22.0/guides/how-it-works.md#later-rounds).
+- **A small visible change can be LOW.** New wording or a label no longer needs a blind test and a full review panel
+  when it touches at most three files and no risky path. Nothing changes until you approve the repo's list of risky
+  paths. See [Small visible
+  changes](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.22.0/guides/how-it-works.md#small-visible-changes).
+- **The final proof doesn't repeat checks that just passed.** When the repo's whole check script already passed on
+  exactly the same files, the proof counts that pass and says so. See [What a task must
+  prove](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.22.0/guides/guardrails.md#what-a-task-must-prove).
+- **Agents think as hard as their job needs.** The reviewers that decide what ships run at high effort, second opinions
+  at medium, and the agents that sort and summarize at low. `CLAUDE_CODE_EFFORT_LEVEL` still sets one effort for all of
+  them. See [Models](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.22.0/guides/how-it-works.md#models).
+- **Quorum picks a stronger kind of test where one fits.** It can choose a run through the real flow, checks on many
+  generated inputs, or the old version against the new one. It adds no test library without your yes. See [The shared
+  test rule](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.22.0/guides/reference.md#the-shared-test-rule).
+- **PR descriptions are shorter.** In a repo with no template, about 250 words show and the test details are folded. A
+  draft that credits a tool or links a Claude chat fails its check. See
+  [/quorum:pr-draft](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.22.0/guides/reference.md#quorumpr-draft).
+- **A new map shows the question behind each ticket.** After charting, each ticket's title comes with what it asks. See
+  [/quorum:map](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.22.0/guides/reference.md#quorummap).
+
+### Fixed
+
+- **A failing check that mentions a missing file no longer lets Claude finish.** Claude Code ignored the Stop hook's
+  block when the failed check's output held `No such file` or `can't open`. See [What blocks
+  you](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.22.0/guides/guardrails.md#what-blocks-you).
+- **A failed check's output always reaches Claude.** On a busy machine, Claude could be told that the checks failed and
+  not why. See [What blocks
+  you](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.22.0/guides/guardrails.md#what-blocks-you).
+- **A very long command or file can't slip past Quorum's guards.** At about 64 KB or more, the guards for `git commit
+  --no-verify`, protected files, learned patterns and secrets could miss a match. See [What blocks
+  you](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.22.0/guides/guardrails.md#what-blocks-you).
+- **A plan or spec no longer fails its check now and then for a requirement that is there.** The same fault could show a
+  map's started task as ready again or drop a true quote from research. See
+  [quorum-validate](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.22.0/guides/reference.md#quorum-validate).
+- **A failed or stopped agent is no longer marked as done.** Its row says `failed` or `stopped`, a check that couldn't
+  run says so, and a review round nobody has voted on no longer reads `0 important`. See [The Agents
+  tab](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.22.0/guides/dashboard.md#the-agents-tab).
+- **No unmerged task is missing from the list of other tasks.** Tasks waiting for you and halted ones were left out, and
+  the list stopped at six. See [The home
+  page](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.22.0/guides/dashboard.md#the-home-page).
+- **Files and findings stay on the right plan step.** Files no longer show as unplanned when the step names them after
+  `Files:`, or names their folder. A finding follows its step when the plan is revised. See [Findings in the
+  tree](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.22.0/guides/dashboard.md#findings-in-the-tree).
+- **A question asked while the plan is being written no longer reads as plan approval.** `approve the plan` waits until
+  there is a reviewed plan. See
+  [Announcements](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.22.0/guides/dashboard.md#announcements).
+- **Quorum's scripts no longer stop early under a plain bash 3.2.** This happened on some Linux systems, and not on
+  macOS, when a git command failed. See
+  [Helpers](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.22.0/guides/reference.md#helpers).
+- **A new task always shows what Quorum already decided.** Before its questions, it lists choices such as the task's
+  short name, so you can correct them. That list could go missing where Claude asks in plain text. See
+  [/quorum:spec-and-eval](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.22.0/guides/reference.md#quorumspec-and-eval).
+
 ## 0.21.3 (2026-12-23)
 
 A stopped run's resume card now looks like a card, with a button to pick the run up again, and plan approval forecasts

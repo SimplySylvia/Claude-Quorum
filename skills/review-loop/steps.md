@@ -102,11 +102,12 @@ Each round makes three `quorum-round` calls in place of many small ones: `open`,
    **Rounds after the first.** On N > 1 the range holds only the last round's fix. How many review it depends on the
    task:
 
-   - **LOW and MEDIUM: one reviewer first.** Start only the Logic & Edge-Case Hunter, with the **Answers** line below.
-     When it has handed back, run sub-step 4's `gather` with `logic.md` alone and read its `important` line. At 0, it
-     was the round's only reviewer: go on. At 1 or more, **the full panel comes back**: before any vote, start in one
-     message every other reviewer whose own When rule in the table matches the range, and say in the chat, in one
-     line, that the panel came back and why. Don't tell them what the first one found.
+   - **LOW and MEDIUM: two reviewers first.** Start only the Logic & Edge-Case Hunter and, when its own When rule
+     matches the range, the Test Adequacy Hunter, in one message, each with the **Answers** line below. When they have
+     handed back, run sub-step 4's `gather` with `logic.md`, and `tests.md` when that hunter ran, and read its
+     `important` line. At 0, they were the round's only reviewers: go on. At 1 or more, **the full panel comes back**:
+     before any vote, start in one message every other reviewer whose own When rule in the table matches the range, and
+     say in the chat, in one line, that the panel came back and why. Don't tell them what the first ones found.
    - **HIGH, or a last round that kept a finding with a `Security:` line (`open` printed `security`):** the Logic &
      Edge-Case Hunter; the Test Adequacy Hunter, when its own When rule matches the new range; and of the other three, only
      the ones that raised a finding the last round kept, since they're the ones who can say whether the fix answers it: each
@@ -117,7 +118,7 @@ Each round makes three `quorum-round` calls in place of many small ones: `open`,
 
    The **Answers** line goes at the end of the first bullet's prompt:
 
-   > You are this round's only reviewer unless you find something important. The range answers the findings in
+   > At most two reviewers read this round unless one finds something important. The range answers the findings in
    > `.tasks/<slug>/review/round-<N-1>/survivors.md`: check that each `[IMPORTANT]` one is fixed, everywhere its
    > Pattern Category appears. Report one that isn't as `[IMPORTANT]`, citing the nearest line the range changes.
 
