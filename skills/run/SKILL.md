@@ -201,7 +201,7 @@ read the whole file and follow it. Don't read the others.
   message of its own. Every run sends it, a continued run and a run after a clear included: it is how the user
   learns where the run will stop, so never skip it or fold it into a question. Run
   `quorum-say --task <slug> start`, or `quorum-say start --new` when the run has no task yet, and show what it prints as
-  it is. Add each of these only when it applies:
+  it is. It takes these flags and no others of the run's. Add each only when it applies:
 
   - `--until <stage>` and `--yes`, as the run has them (typed or carried).
   - `--keep-going`, unless the run has `--step`.

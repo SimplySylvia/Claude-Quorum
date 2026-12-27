@@ -57,9 +57,8 @@ none (some hosts, such as plugin evals, don't offer it, and their sandbox may no
 agents can't follow the task into a worktree: make none. Say why in one line, say the task builds in this working tree
 instead, and go on below, as for exit 3.
 
-1. Run `quorum-branch start <slug> --worktree` (add `--fix` when `quorum-state get bug` is `true`, or `rd.md`
-   describes a bug fix). It prints the branch,
-   then the worktree's path, and records both `base_sha` and `worktree`. Exit 3 means one of these is in this working
+1. Only when you found an `EnterWorktree` tool, run `quorum-branch start <slug> --worktree` (add `--fix` when
+   `quorum-state get bug` is `true`, or `rd.md` describes a bug fix). It prints the branch, then the worktree's path, and records both `base_sha` and `worktree`. Exit 3 means one of these is in this working
    tree but not committed on the branch the worktree starts from: `CLAUDE.md`, `REVIEW.md`, the check script, an
    `AGENTS.md` that `CLAUDE.md` imports, or a symlinked `CLAUDE.md`'s target (a worktree gets committed files only; a
    file the repo does not have does not block): show what it printed, say the task would build in this working tree
