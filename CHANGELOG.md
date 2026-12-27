@@ -90,8 +90,9 @@ plain words. Small tasks and review fixes take fewer steps, and it can open the 
   review round, checked once. HIGH tasks, blockers, and security and accessibility findings still halt, and
   `stop_at_limit` keeps the old stop. See [At a
   limit](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.22.0/guides/how-it-works.md#at-a-limit).
-- **One reviewer checks a review fix.** After the first round of a LOW or MEDIUM task, one reviewer reads only the fix,
-  and the others come back if it finds something important. HIGH tasks and security fixes keep the reviewers they had.
+- **Two reviewers check a review fix.** After the first round of a LOW or MEDIUM task, the logic and tests reviewers
+  read only the fix, and the others come back if either finds something important. HIGH tasks and security fixes keep the
+  reviewers they had.
   See [Later rounds](https://github.com/SimplySylvia/Claude-Quorum/blob/v0.22.0/guides/how-it-works.md#later-rounds).
 - **A small visible change can be LOW.** New wording or a label no longer needs a blind test and a full review panel
   when it touches at most three files and no risky path. Nothing changes until you approve the repo's list of risky
