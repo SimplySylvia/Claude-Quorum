@@ -1054,7 +1054,7 @@ refused() {
   [ "$("$BIN/quorum-state" --task alpha get status)" = READY ]
   run "$BIN/quorum-state"
   [ "$status" -eq 1 ]
-  out_has "busy, sweep, index)"
+  out_has "busy, sweep, index, waiting)"
 }
 
 @test "sweep: marks the merged READY and AWAITING-HUMAN tasks in slug order and leaves the rest" {
@@ -1302,7 +1302,7 @@ round${tab}0" ]
   output=$stderr; out_has "index takes no --task or --root"
   run "$BIN/quorum-state"
   [ "$status" -eq 1 ]
-  out_has "busy, sweep, index)"
+  out_has "busy, sweep, index, waiting)"
 }
 
 @test "index: one line per task, in slug order, with - for an unset or null key and quoted values read as get reads them" {
@@ -1378,4 +1378,62 @@ round${tab}0" ]
   run "$BIN/quorum-state" --task demo set small_visible yes; [ "$status" -ne 0 ]
   "$BIN/quorum-state" --task demo clear small_visible
   [ -z "$("$BIN/quorum-state" --task demo get small_visible)" ]
+}
+
+# ---- wait, resume and waiting
+
+@test "wait saves the question and its time, resume clears both, and neither can be set by hand" {
+  "$BIN/quorum-state" --task demo init MEDIUM PLANNING
+  "$BIN/quorum-state" --task demo wait plan 'Approve the plan: "two steps"?'
+  [ "$("$BIN/quorum-state" --task demo get waiting_on)" = 'plan: Approve the plan: "two steps"?' ]
+  [[ "$("$BIN/quorum-state" --task demo get waiting_since)" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}\ [0-9]{2}:[0-9]{2}$ ]]
+  grep -q "$(printf 'waiting\tplan\tApprove the plan')" .tasks/demo/record.tsv
+  run "$BIN/quorum-state" --task demo set waiting_on 'plan: x'; [ "$status" -eq 1 ]
+  "$BIN/quorum-state" --task demo resume
+  [ -z "$("$BIN/quorum-state" --task demo get waiting_on)" ]
+  [ -z "$("$BIN/quorum-state" --task demo get waiting_since)" ]
+  "$BIN/quorum-state" --task demo resume
+  [ "$(grep -c "$(printf 'resumed\tplan')" .tasks/demo/record.tsv)" -eq 1 ]
+}
+
+@test "wait: an unknown kind, no question, or a merged task is refused" {
+  "$BIN/quorum-state" --task demo init MEDIUM PLANNING
+  run "$BIN/quorum-state" --task demo wait lunch 'Now?'; [ "$status" -eq 1 ]; [[ "$output" == *"unknown kind of question: lunch"* ]]
+  run "$BIN/quorum-state" --task demo wait plan '';      [ "$status" -eq 1 ]
+  run "$BIN/quorum-state" --task demo wait plan;         [ "$status" -eq 1 ]
+  sed -i.bak 's/^status: .*/status: MERGED/' .tasks/demo/state.md
+  run "$BIN/quorum-state" --task demo wait end 'Merge?'; [ "$status" -eq 1 ]
+}
+
+@test "wait: the same kind again keeps the first time, and a new status ends the wait" {
+  "$BIN/quorum-state" --task demo init MEDIUM PLANNING
+  "$BIN/quorum-state" --task demo wait plan 'Approve it?'
+  sed -i.bak 's/^waiting_since: .*/waiting_since: "2026-01-02 03:04"/' .tasks/demo/state.md
+  "$BIN/quorum-state" --task demo wait plan 'Approve the new one?'
+  [ "$("$BIN/quorum-state" --task demo get waiting_since)" = '2026-01-02 03:04' ]
+  "$BIN/quorum-state" --task demo set status PLANNING
+  [ -n "$("$BIN/quorum-state" --task demo get waiting_on)" ]
+  "$BIN/quorum-state" --task demo set status BUILDING
+  [ -z "$("$BIN/quorum-state" --task demo get waiting_on)" ]
+}
+
+@test "waiting: every task that waits, the oldest first, and nothing else" {
+  run "$BIN/quorum-state" waiting; [ "$status" -eq 0 ]; [ -z "$output" ]
+  st() { mkdir -p ".tasks/$1"; printf -- '---\nslug: %s\n%b---\n' "$1" "$2" > ".tasks/$1/state.md"; }
+  st new 'status: PLANNING\nwaiting_on: "plan: Approve it?"\nwaiting_since: "2026-03-02 10:00"\n'
+  st old 'status: SPECCING\nwaiting_on: "spec: Which: A or B?"\nwaiting_since: "2026-03-01 10:00"\n'
+  st done 'status: AWAITING-HUMAN\n'; touch -t 202602011200 .tasks/done/state.md
+  st stuck 'status: HALTED\n';        touch -t 202602021200 .tasks/stuck/state.md
+  st busy 'status: BUILDING\n'
+  st over 'status: MERGED\nwaiting_on: "end: x"\n'
+  st review-1 'kind: review\nstatus: REVIEWED\nwaiting_on: "end: x"\n'
+  run "$BIN/quorum-state" waiting
+  [ "$status" -eq 0 ]
+  [ "$(printf '%s\n' "$output" | cut -f1-4 | tr '\t' ' ')" = "done review 2026-02-01 12:00 AWAITING-HUMAN
+stuck halt 2026-02-02 12:00 HALTED
+old spec 2026-03-01 10:00 SPECCING
+new plan 2026-03-02 10:00 PLANNING" ]
+  [ "$(printf '%s\n' "$output" | sed -n 3p | cut -f5)" = "Which: A or B?" ]
+  run "$BIN/quorum-state" --task old waiting; [ "$status" -eq 1 ]
+  run "$BIN/quorum-state" waiting extra;      [ "$status" -eq 1 ]
 }

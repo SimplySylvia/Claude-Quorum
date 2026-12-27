@@ -706,6 +706,12 @@ to null.
 PR draft. The next end gate clears it and goes to `pr-draft` without asking. `quorum-state --task <slug> clear
 end_choice` sets it to null.
 
+`waiting_on` is the question a task waits for you to answer, as `<kind>: <question>`, and `waiting_since` when it was
+asked. `quorum-state wait <kind> "<question>"` saves both, and `quorum-state resume` clears them once you've answered. So
+does any change of status, since a task that moves on isn't waiting. `quorum-state waiting` lists every task that waits for
+you, the oldest first, with its question. Finished tasks you haven't reviewed, halted tasks and escalated ones are in that
+list too, whether or not they saved a question.
+
 `quorum-state --task <slug> proof-check --tip` runs `proof-check`'s checks against the tip of the task's branch
 (`quorum-branch branch-of`) instead of HEAD, so it works from any branch, the default one included: would the proof
 let the task be set `MERGED`? Exit 0 it would, with nothing printed; 4 it is stale: no failed check, but of another
