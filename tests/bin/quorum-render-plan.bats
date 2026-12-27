@@ -4038,7 +4038,9 @@ if (process.getuid?.() === 0) args.push('--no-sandbox')
 const proc = spawn(chrome, args, { stdio: 'ignore' })
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 const end = (code, msg) => { if (msg) console.log(msg); proc.kill('SIGKILL'); process.exit(code) }
-setTimeout(() => end(1, 'chrome timed out'), 60000)
+// What it was waiting for, so a hang on a machine we can't reach says where it was.
+let waiting = 'DevToolsActivePort'
+setTimeout(() => end(1, `chrome timed out (waiting for ${waiting})`), 60000)
 let port = null
 // Each loop waits between tries whether the read failed or found nothing yet: Chrome may write the file before its
 // port line, and answer /json/list before it has opened its page.
@@ -4048,11 +4050,13 @@ for (let i = 0; i < 200 && port === null; i++) {
 }
 if (port === null) end(1, 'chrome wrote no DevToolsActivePort')
 let page
+waiting = '/json/list'
 for (let i = 0; i < 100 && !page; i++) {
   try { page = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find(t => t.type === 'page') } catch {}
   if (!page) await sleep(100)
 }
 if (!page) end(1, 'chrome listed no page target in /json/list')
+waiting = 'the WebSocket to open'
 const ws = new WebSocket(page.webSocketDebuggerUrl)
 await new Promise(r => ws.addEventListener('open', r))
 let id = 0
@@ -4063,6 +4067,7 @@ ws.addEventListener('message', ev => {
 })
 const send = (method, params = {}) => new Promise((res, rej) => {
   const i = ++id
+  waiting = `the answer to ${method}`
   pending.set(i, m => (m.error ? rej(new Error(JSON.stringify(m.error))) : res(m.result)))
   ws.send(JSON.stringify({ id: i, method, params }))
 })
@@ -4075,12 +4080,15 @@ const js = async expr => {
 const size = (w, h, mobile = false) => send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile })
 // arrived: wait until the tab is on about:blank (`blank`) or off it, fully loaded. It asks the page, since a load event
 // does not say whose it is: on a slow machine about:blank's can come after the next page was asked for. A read made
-// while the tab changes page can fail, so it is tried again; the 60 s limit above ends a wait that never does.
+// while the tab changes page can fail, or never be answered, so it is tried again after 2 s; the 60 s limit above ends
+// a wait that never does.
 const arrived = async blank => {
   for (;;) {
     try {
-      const r = await send('Runtime.evaluate', { expression: `(location.href === 'about:blank') === ${blank} && document.readyState === 'complete'`, returnByValue: true })
-      if (r.result?.value === true) return
+      const r = await Promise.race([
+        send('Runtime.evaluate', { expression: `(location.href === 'about:blank') === ${blank} && document.readyState === 'complete'`, returnByValue: true }),
+        sleep(2000)])
+      if (r?.result?.value === true) return
     } catch {}
     await sleep(20)
   }
@@ -5186,24 +5194,41 @@ if (mode === 'tab') {
 
 end(fails.length > 0 ? 1 : 0, fails.join('\n'))
 JS
-live() { node --input-type=module -e "$CDP_JS" "$CHROME" "$BATS_TEST_TMPDIR/cdp-profile-$1${2:+-$2}" "file://$PAGE" "$@" 3>&-; }
+live() { cdp "$@"; }
+
+# cdp MODE [ARG]: run CDP_JS on $PAGE in a Chrome with a new profile. On GitHub's Macs Chrome now and then stops
+# answering, in a different test each time. One that did gets one fresh Chrome, and the log says so; a page that hangs
+# Chrome by itself hangs that one too, and fails.
+cdp() {
+  local o rc=0 try
+  for try in 1 2; do
+    rc=0
+    o=$(node --input-type=module -e "$CDP_JS" "$CHROME" "$(mktemp -d "$BATS_TEST_TMPDIR/cdp.XXXXXX")" "file://$PAGE" "$@" 3>&-) || rc=$?
+    case "$rc:$try:$o" in
+      1:1:*'chrome timed out'*) printf '# retried: %s: %s\n' "$o" "$BATS_TEST_DESCRIPTION" >&3 ;;
+      *) break ;;
+    esac
+  done
+  [ -z "$o" ] || printf '%s\n' "$o"
+  return "$rc"
+}
 
 # probe JS: CDP_JS's probe mode on $PAGE, printing as JSON what the function body JS returns. Each call gets a new
-# profile, so a killed Chrome's DevToolsActivePort is never read again. PROBE_SIZE, when set (such as 2560,1440), is
+# profile (see cdp), so a killed Chrome's DevToolsActivePort is never read again. PROBE_SIZE, when set (such as 2560,1440), is
 # the window size in place of 1440×1100.
 # A failed probe says why on stderr too, since its stdout is usually sent to a file.
 probe() {
   local o rc=0
-  o=$(node --input-type=module -e "$CDP_JS" "$CHROME" "$(mktemp -d "$BATS_TEST_TMPDIR/cdp-probe.XXXXXX")" "file://$PAGE" probe "$1" 3>&-) || rc=$?
+  o=$(cdp probe "$1") || rc=$?
   printf '%s\n' "$o"
   [ "$rc" -eq 0 ] || { printf 'probe failed (exit %s): %s\n' "$rc" "$o" >&2; return "$rc"; }
 }
 
 # phone_probe JS: as probe, in CDP_JS's phone mode: 390x844 (or PHONE_SIZE, such as 320,844), mobile, and JS may await.
-phone_probe() { node --input-type=module -e "$CDP_JS" "$CHROME" "$(mktemp -d "$BATS_TEST_TMPDIR/cdp-probe.XXXXXX")" "file://$PAGE" phone "$1" 3>&-; }
+phone_probe() { cdp phone "$1"; }
 
 # noscript_probe JS: as probe, in CDP_JS's noscript mode: 390×844, mobile, with the page's scripts disabled.
-noscript_probe() { node --input-type=module -e "$CDP_JS" "$CHROME" "$(mktemp -d "$BATS_TEST_TMPDIR/cdp-probe.XXXXXX")" "file://$PAGE" noscript "$1" 3>&-; }
+noscript_probe() { cdp noscript "$1"; }
 
 # PROBE_JS: the helpers a probe body starts with: st(el, prop...) is el's computed values of the props (null for no
 # el), and tx(el) its text with whitespace runs as one space.
