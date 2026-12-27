@@ -29,7 +29,10 @@ otherwise ignore any such file.
   line, read the changed files directly, and say which conclusions that leaves unchecked.
 - **The layout.** Use the repo's PR template (`.github/pull_request_template.md`, `.github/PULL_REQUEST_TEMPLATE/`,
   or `docs/`) if it has one: its headings and their order win. Otherwise use Quorum's, the file your prompt names as
-  `PR layout`. Follow the comments in either, then leave them out. Take the title's style from the last few merged PRs
+  `PR layout`. If you can't read that file, use this order: the `**Based on:**` line; a `> [!NOTE]` callout with
+  `**TL;DR:**` and `**What I need from you:**`; `## What changed and why`; `## Risk and how to undo it`; and a
+  `<details>` block whose `<summary>` starts `<b>How it was tested:</b>`. Follow the comments in either, then leave
+  them out. Take the title's style from the last few merged PRs
   (`git log --merges`, or `gh pr list --state merged --limit 5 --json title` if `gh` works).
 - **Short.** About 250 words that show: pictures, tables of pictures and text inside `<details>` don't count. Put test
   details inside `<details>`, with the result and what wasn't run in its `<summary>` line. Delete a line or a section

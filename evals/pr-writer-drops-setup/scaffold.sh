@@ -19,7 +19,6 @@ s = s.replace('    print(f"unknown command', '''    if command == "export":
 open(p, "w").write(s)
 PY
 git commit -qam "Add export command"
-"$(dirname "$0")/../../bin"/quorum-state --task csv-export set base_sha "$(git rev-parse main)"
 cat > .tasks/csv-export/rd.md <<'MD'
 # Add a CSV export command (SALES-12)
 
@@ -30,6 +29,8 @@ Users can export the sales rows as CSV. Ticket: SALES-12.
 1. `report.py export [DATA_FILE]` prints the rows of DATA_FILE (default `data/sales.json`) as RFC 4180 CSV.
 2. Exporting a 10,000-row file takes under a second.
 MD
+# Setting base_sha saves the approved requirements and checks, so it comes after rd.md is written.
+"$(dirname "$0")/../../bin"/quorum-state --task csv-export set base_sha "$(git rev-parse main)"
 cat > .tasks/csv-export/proof-final.md <<'MD'
 Proof: csv-export at SHORT_SHA
 Result: 1 SKIPPED
