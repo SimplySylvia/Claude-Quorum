@@ -5,7 +5,8 @@
 # On a `source` of `compact` it adds one line naming the session's task, run or map again, from
 # libexec/compact-note.sh and libexec/adopt.sh (their own git call, from the input's cwd first), and shows the person
 # `Chat shortened · <task> goes on at <stage>` (systemMessage), in the panels' words (libexec/pickup-card.sh).
-# It reads `source`, `session_id` and `cwd` from its input. On `resume` and `startup` only, when the session_id is
+# A subagent's own compaction (an input with an `agent_id`) gets the laws alone: the next command is the session's.
+# It reads `source`, `session_id`, `cwd` and `agent_id` from its input. On `resume` and `startup` only, when the session_id is
 # valid and the main working tree's .tasks/.run-sessions/<id> or .tasks/.map-sessions/<id> exists, it adds one line
 # per marker (the run marker first): a closed app session keeps its markers, so a reopened one hears of its own.
 # It looks in $CLAUDE_PROJECT_DIR, else the input's cwd, else pwd. The main tree is the parent of that folder's git
@@ -16,14 +17,14 @@ set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 
 # Fields as hooks/prompt-adopt.sh reads them: one jq call; a field that isn't a string, or holds a newline, reads empty.
-src='' sid='' cwd=''
+src='' sid='' cwd='' agent=''
 input=$(cat 2>/dev/null || true)
-fields=$(printf '%s' "$input" | jq -r '[.source, .session_id, .cwd]
+fields=$(printf '%s' "$input" | jq -r '[.source, .session_id, .cwd, .agent_id]
   | map(if type == "string" and (contains("\n") | not) then . else "" end) | .[]' 2>/dev/null) || fields=''
-{ IFS= read -r src; IFS= read -r sid; IFS= read -r cwd; } <<EOF || true
+{ IFS= read -r src; IFS= read -r sid; IFS= read -r cwd; IFS= read -r agent; } <<EOF || true
 $fields
 EOF
-src=${src%$'\r'} sid=${sid%$'\r'} cwd=${cwd%$'\r'}
+src=${src%$'\r'} sid=${sid%$'\r'} cwd=${cwd%$'\r'} agent=${agent%$'\r'}
 cwd=${cwd//\\//}  # on Windows a path has backslashes
 
 root=${CLAUDE_PROJECT_DIR:-}
@@ -101,7 +102,7 @@ compact_line() {
 
 # After a compaction: one line naming the task, run or map again (libexec/compact-note.sh). Reads only.
 seen=''
-if [ "$src" = compact ]; then
+if [ "$src" = compact ] && [ -z "$agent" ]; then
   note=$(compact_line 2>/dev/null) || note=''
   if [ -n "$note" ]; then seen=${note%%$'\n'*} laws="$laws
 ${note#*$'\n'}"; fi

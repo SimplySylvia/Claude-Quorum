@@ -4,6 +4,9 @@
 # one alike (no matcher). The output is a few "Also keep: …" lines: the task, its status and that status's row of the
 # pipeline laws, where its state lives, the run's saved settings, the map and its claimed tickets, and a last line
 # asking to keep any pending question word for word.
+# A subagent's own compaction fires this hook too, with the main session's id. The builder's (its autoCompactWindow, in
+# agents/builder.md) gets lines on what its report needs; any other agent gets none, as the lines above are for the
+# main session.
 # It reads only (libexec/compact-note.sh: one jq, one git, plain shell; no bin/quorum-* helper), prints no JSON, and
 # never blocks. It prints nothing, and exits 0, when the session has no pointer, run marker or map marker, and on any
 # failure: no jq, input that isn't JSON, a bad session id, a failing git call, an unreadable file. Its stdout stays
@@ -17,6 +20,17 @@ case $0 in */*) HERE=$(cd "${0%/*}" && pwd) ;; *) HERE=$(pwd) ;; esac  # dirname
 . "$HERE/../libexec/compact-note.sh" || exit 0
 
 input=$(cat 2>/dev/null || true)
+agent=$(printf '%s' "$input" | jq -r 'select((.agent_id // "") != "") | .agent_type // "-"') || agent=''
+agent=${agent%$'\r'}
+if [ -n "$agent" ]; then
+  if [ "$agent" = quorum:builder ]; then
+    echo "Also keep, word for word: the prompt you were started with, with its task slug, step or findings, and Report file line."
+    echo "Also keep: which steps or findings are done, which commit holds each, and what is changed but not committed."
+    echo "Also keep, word for word: for each new test, the line of its failing run that gives the reason, and its passing run; each eval.md check you ran and its result."
+    echo "Also keep: each deviation from the plan, each finding you dispute with its evidence, and what you have not verified."
+  fi
+  exit 0
+fi
 # The whole output is built in one subshell: a failure part-way prints nothing.
 out=$(
   cn_input "$input" || exit 1

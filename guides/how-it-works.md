@@ -33,6 +33,10 @@ doesn't help. Quorum has one mechanism for each:
   lives, the run's settings, the map's claimed tickets, and, word for word, any question awaiting an answer. It never blocks, and it
   says nothing outside a Quorum session. The session start after the compaction tells Claude the task, stage and next
   command again in a `Context compacted · …` line, and shows you `Chat shortened · <task> goes on at <stage>`.
+- **A long build gets slow and expensive.** Every call carries the whole context, so a builder near 200,000 tokens is
+  summarized by Claude Code and goes on from the summary (`autoCompactWindow` in `agents/builder.md`; Claude Code
+  2.1.296 or later). The PreCompact hook asks that summary to keep its prompt, what is committed, and the test runs its
+  report must quote.
 - **Lessons don't stick.** A bug fixed today comes back next week. Quorum turns it into the cheapest thing that
   stops it, a check before a sentence, and each new plan reads what earlier tasks learned. See
   [Learning from mistakes](learning-from-mistakes.md).

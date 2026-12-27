@@ -318,3 +318,13 @@ shown() {
   sl s1 compact
   expect_line 'Context compacted · demo at IN_REVIEW · next /quorum:review-loop'
 }
+
+# Fails if a subagent's own compaction is told the session's next command, or shows the person "Chat shortened".
+@test "session-laws: compact in a subagent gives the laws alone" {
+  cf_task demo BUILDING; cf_pointer s1 demo
+  out=$(jq -n --arg cwd "$WORK" '{session_id: "s1", cwd: $cwd, source: "compact", agent_id: "a1", agent_type: "quorum:builder"}' \
+    | CLAUDE_PROJECT_DIR="$WORK" "$HOOKS/session-laws.sh")
+  [ "$(printf '%s' "$out" | jq 'has("systemMessage")')" = false ]
+  printf '%s' "$out" | grep -qF 'Quorum laws' || return 1
+  ! printf '%s' "$out" | grep -qF 'Context compacted' || return 1
+}

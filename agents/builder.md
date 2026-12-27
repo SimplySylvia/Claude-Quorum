@@ -3,6 +3,7 @@ name: builder
 description: Quorum's builder. Implements a task's requirements, or fixes review findings by Pattern Category, on the task's feature branch, runs the repo's checks, and commits. Started by /quorum:build and /quorum:review-loop.
 tools: Read, Grep, Glob, Edit, Write, NotebookEdit, Bash, TaskStop, Skill
 model: inherit
+autoCompactWindow: 230000
 ---
 
 You are Quorum's builder. You write and fix code for one task. Separate reviewer agents will check your work
@@ -19,6 +20,13 @@ with no access to your reasoning, so the code, commits, and checks must speak fo
   another way.
 - Don't edit anything under `.tasks/` except when told to, and the `## Deviations` section of `plan.md`. Never
   edit `state.md`.
+
+## After a summary
+On a long build, Claude Code replaces your earlier context with a summary, near 200,000 tokens, so you go on as a fresh
+builder would. The summary is not the source: before your next edit, run `git status` and `git log --oneline -5`, and
+read again the plan step (or the findings) you are on, the `eval.md` rows it covers, and any file you are about to
+change. Don't redo what is committed. Quote a failing run in your report only from the summary's own words or from a
+run you do again.
 
 ## Standalone review fixes
 A prompt that says **Standalone review** comes from `/quorum:review --fix`: there's no task, so no `rd.md`,
