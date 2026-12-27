@@ -1,5 +1,5 @@
 // A /quorum:run's pure model: read the session's marker as bin/quorum-run enter writes it (the start time, then
-// `until STAGE` and `yes` for the run's own flags), say where the run stops next from the task's status and risk
+// `until STAGE`, `step` and `yes` for the run's own flags), say where the run stops next from the task's status and risk
 // and those flags, and name the gate open now from the status alone; then the run's state (going, waiting on the
 // person, or stopped), and the Run card's rows.
 // The words of its notifications and toasts are in notices.ts.
@@ -29,7 +29,8 @@ const RUN_STAGE_OF: Record<string, RunStage> = {
 const END_OF: Partial<Record<RunStage, string>> = { build: 'end of build', review: 'end of review', blind: 'end of blind test' }
 
 // The marker's text: `since` is the HH:MM of a line 1 that reads `YYYY-MM-DD HH:MM`, `until` the stage of the first
-// `until <stage>` line that names one, `isYes` whether a line reads `yes`. Every other line is ignored, so nothing
+// `until <stage>` line that names one, `isYes` whether a line reads `yes`, `isStep` set
+// when one reads `step`: the run asks every question. Every other line is ignored, so nothing
 // of the file is kept but a time, a stage of RUN_STAGES and a flag. `escalated`, which `quorum-run escalated` adds
 // for hooks/run-guard.sh, is such a line: the run reads the same with it.
 export function parseRunMarker(text: string): RunMarker {
@@ -37,18 +38,20 @@ export function parseRunMarker(text: string): RunMarker {
   const since = /^\d{4}-\d{2}-\d{2} (\d{2}:\d{2})$/.exec(lines[0] ?? '')?.[1] ?? ''
   let until: RunStage | '' = ''
   let isYes = false
+  let isStep = false
   for (const l of lines) {
     const stage = RUN_STAGES.find((s) => l === `until ${s}`)
     if (stage && !until) until = stage
     if (l === 'yes') isYes = true
+    if (l === 'step') isStep = true
   }
-  return { since, until, isYes }
+  return { since, until, isYes, ...(isStep ? { isStep } : {}) }
 }
 
 // Where the run stops next, in its long words and the words for a narrow band; null for a status no run goes on
 // from (HALTED, ESCALATED, any other). At SPECCING the spec is still being written: the run stops at its end under
 // `--until spec`, else where it stops once the spec ends, at BUILDING on the fast path (it has no plan), else at
-// PLANNING.
+// PLANNING. `isYes`: a LOW or MEDIUM plan is taken without asking, as --yes and a run that keeps going do.
 export function nextStop(status: string, risk: string, until: RunStage | '', isYes: boolean, isFast = false): { long: string; short: string } | null {
   const at = RUN_STAGE_OF[status]
   if (!at) return null
@@ -93,7 +96,7 @@ export type RunView = {
 // The run's state. Stopped wins over waiting, and a status reason over a turn reason. `isFast` is the task's fast
 // flag, for nextStop; `cause` its escalated_cause, kept only on ESCALATED.
 export function runView(marker: RunMarker, status: string, risk: string, turn: RunTurn, isFast = false, cause: EscalatedCause = ''): RunView {
-  const rest = { stop: nextStop(status, risk, marker.until, marker.isYes, isFast), gate: gateNow(status) }
+  const rest = { stop: nextStop(status, risk, marker.until, marker.isYes || !marker.isStep, isFast), gate: gateNow(status) }
   if (status === 'ESCALATED') return { state: 'stopped', reason: status, cause, ...rest }
   if (status === 'HALTED') return { state: 'stopped', reason: status, ...rest }
   if (turn.ended === 'error' || turn.ended === 'refusal' || turn.ended === 'aborted') return { state: 'stopped', reason: turn.ended, ...rest }
@@ -126,8 +129,8 @@ export function stoppedAt(status: string, isPrDrafted: boolean, hasBase: boolean
   return isFast ? 'spec written' : 'plan approved'
 }
 
-// The run's own flags as the marker recorded them, `--until <stage>` then `--yes`, for the Run card.
-const runFlags = (marker: RunMarker) => [marker.until ? `--until ${marker.until}` : '', marker.isYes ? '--yes' : ''].filter(Boolean)
+// The run's own flags as the marker recorded them, `--until <stage>`, `--step`, then `--yes`, for the Run card.
+const runFlags = (marker: RunMarker) => [marker.until ? `--until ${marker.until}` : '', marker.isStep ? '--step' : '', marker.isYes ? '--yes' : ''].filter(Boolean)
 
 // The Run card's rows: `Run · autopilot` or `Run · stopped` with the start time when the marker has one (`since`
 // it, or `started` at it for a stopped run, where `since` would read as when the run stopped), how the

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Mark a session as running /quorum:run, so hooks/run-guard.sh can hold it to the stages.
 #
-#   quorum-run enter SESSION [--until STAGE] [--yes] [--research] [--no-research] [--deep-research [LEVEL]] [--models]
+#   quorum-run enter SESSION [--until STAGE] [--step] [--yes] [--research] [--no-research] [--deep-research [LEVEL]]
+#                               [--models]
 #                               write .tasks/.run-sessions/SESSION in the main working tree
 #   quorum-run escalated SESSION
 #                               add the line `escalated` to SESSION's marker, if it has one: the run stopped on an
@@ -20,12 +21,12 @@
 # enter first adopts the files of the session a clear ended, when this session has none and its transcript names that
 # one (libexec/adopt.sh's quorum_adopt_fallback, after every argument is checked), and says so on stderr with
 # `found when you ran /quorum:run`. It takes the run's own flags in any order: --until STAGE (spec, plan, build, review, blind
-# or pr), --yes, --research, --no-research, --deep-research [quick|standard|deep] (standard when no level follows) and
+# or pr), --step, --yes, --research, --no-research, --deep-research [quick|standard|deep] (standard when no level follows) and
 # --models.
 # The marker's lines:
 #   1  the start time, YYYY-MM-DD HH:MM
-#   then, each only when its flag was given and in this order: `until STAGE`, `yes`, `research`, `no-research`,
-#   `deep-research LEVEL`, `models`
+#   then, each only when its flag was given and in this order: `until STAGE`, `step`, `yes`, `research`, `no-research`,
+#   `deep-research LEVEL`, `models`. `step` is also written when .claude/quorum.json holds "step": true
 #   then any of `slug SLUG` (quorum-run slug), `stages N` (quorum-run stage), `leftovers-asked` (quorum-run asked),
 #   `adopted`, `offered` (quorum-run offered) and `carried`, in the order they were written. A clear keeps the marker,
 #   and the next session's adoption renames it to the new id and appends `adopted`. enter with no flag on a marker
@@ -33,7 +34,7 @@
 #   `escalated`, and appends one `carried` line: the run's settings carry over the clear, or over the resume command
 #   typed after an offer. Only enter drops `offered`. A carrying enter keeps `leftovers-asked`; a fresh enter drops it.
 #   slug on a `carried` marker whose saved slug is missing or differs also drops `yes`, `until` and `stages`, since
-#   saved settings apply only to the saved task.
+#   saved settings apply only to the saved task. On any marker, slug with another slug than the saved one drops `stages`.
 #   `escalated`, once `quorum-run escalated` ran: /quorum:run stops on an ESCALATED task without leaving, so the
 #   dashboard still shows the stopped run, and hooks/run-guard.sh ignores a marker with this line.
 # The dashboard reads line 1, `until` and `yes` only, and `sessions` prints line 1 alone. In every other case enter
@@ -59,7 +60,7 @@ marker_dir() { DIR="$("$HERE/quorum-active-task" --main)/.tasks/.run-sessions"; 
 case "${1:-}" in
   enter)
     valid_session "${2:-}" || die "enter needs a session id"
-    session=$2; stage=""; yes=""; research=""; no_research=""; deep=""; models=""
+    session=$2; stage=""; step=""; yes=""; research=""; no_research=""; deep=""; models=""
     shift 2
     while [ $# -gt 0 ]; do
       case "$1" in
@@ -69,6 +70,7 @@ case "${1:-}" in
             "") die "--until needs a stage: spec, plan, build, review, blind or pr" ;;
             *) die "unknown stage '$2': --until takes spec, plan, build, review, blind or pr" ;;
           esac ;;
+        --step) step=1; shift ;;
         --yes) yes=1; shift ;;
         --research) research=1; shift ;;
         --no-research) no_research=1; shift ;;
@@ -78,7 +80,7 @@ case "${1:-}" in
             *) deep=standard; shift ;;
           esac ;;
         --models) models=1; shift ;;
-        *) die "unknown argument '$1': enter takes --until STAGE, --yes, --research, --no-research, --deep-research [LEVEL] and --models" ;;
+        *) die "unknown argument '$1': enter takes --until STAGE, --step, --yes, --research, --no-research, --deep-research [LEVEL] and --models" ;;
       esac
     done
     # Every argument is valid: adopt a cleared session's files first, so a refused enter adopts nothing, and the
@@ -89,7 +91,7 @@ case "${1:-}" in
     marker_dir
     mkdir -p "$DIR"
     marker="$DIR/$session"; tmp="$DIR/.$session.tmp"
-    if [ -z "$stage$yes$research$no_research$deep$models" ] && [ -f "$marker" ] \
+    if [ -z "$stage$step$yes$research$no_research$deep$models" ] && [ -f "$marker" ] \
        && { has_line "$marker" adopted || has_line "$marker" offered; }; then
       {
         date '+%Y-%m-%d %H:%M'
@@ -97,9 +99,12 @@ case "${1:-}" in
         echo carried
       } > "$tmp"
     else
+      # A settings file that can't be read must not stop the run: it then keeps going.
+      [ -n "$step" ] || [ "$("$HERE/quorum-config" get step 2>/dev/null || true)" != true ] || step=1
       {
         date '+%Y-%m-%d %H:%M'
         [ -z "$stage" ] || echo "until $stage"
+        [ -z "$step" ] || echo "step"
         [ -z "$yes" ] || echo "yes"
         [ -z "$research" ] || echo "research"
         [ -z "$no_research" ] || echo "no-research"
@@ -118,11 +123,14 @@ case "${1:-}" in
     if has_line "$marker" carried && [ "$(awk 'NR > 1 { sub(/\r$/, "") } NR > 1 && /^slug / { print substr($0, 6); exit }' "$marker")" != "$3" ]; then
       drop=1
     fi
-    awk -v s="$3" -v drop="$drop" '
+    # The stage count is one task's: a run that goes on with another one counts afresh.
+    other=$(awk -v s="$3" 'NR > 1 { sub(/\r$/, "") } NR > 1 && /^slug / { if (substr($0, 6) != s) print 1; exit }' "$marker")
+    awk -v s="$3" -v drop="$drop" -v other="$other" '
       { sub(/\r$/, "") }
       NR == 1 { print; next }
       /^slug / { if (!done) print "slug " s; done = 1; next }
-      drop && ($0 == "yes" || /^until / || /^stages /) { next }
+      drop && ($0 == "yes" || /^until /) { next }
+      (drop || other) && /^stages / { next }
       { print }
       END { if (!done) print "slug " s }
     ' "$marker" > "$tmp"
@@ -176,5 +184,5 @@ case "${1:-}" in
       [ -f "$f" ] || continue
       printf '%s\t%s\n' "$(basename "$f")" "$(head -n 1 "$f")"
     done ;;
-  *) die "usage: quorum-run enter SESSION [--until STAGE] [--yes] [--research] [--no-research] [--deep-research [LEVEL]] [--models] | escalated SESSION | asked SESSION | slug SESSION SLUG | stage SESSION | saved SESSION | offered SESSION | leave SESSION | sessions" ;;
+  *) die "usage: quorum-run enter SESSION [--until STAGE] [--step] [--yes] [--research] [--no-research] [--deep-research [LEVEL]] [--models] | escalated SESSION | asked SESSION | slug SESSION SLUG | stage SESSION | saved SESSION | offered SESSION | leave SESSION | sessions" ;;
 esac

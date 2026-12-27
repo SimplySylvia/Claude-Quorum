@@ -3,9 +3,6 @@
 
 # Draft the PR
 
-**Git:** if a `git` command fails with an `xcode-select` or `xcrun` error (a sandbox hiding the real git), run it
-as `quorum-git`, on your PATH, with the same arguments. Quorum's own helpers already do.
-
 Use the slug in `<arguments>` (or with none, `quorum-active-task --adopt --by /quorum:pr-draft`).
 With a slug, run `quorum-active-task --set <slug>` first, so this session's helpers find the task. When either
 prints a line on stderr, say that line to the user. If neither gives one, use the newest task under `.tasks/` whose status is `READY`
@@ -20,37 +17,9 @@ another, the task's branch is checked out in its own git worktree: call `EnterWo
 the writer reads that branch and the push commands run from it. There, run one simple command per Bash call:
 Claude Code refuses a command it can't show stays inside the worktree.
 
-**Reports.** Where a step says `Report file: <path>`, the agent writes its full report to that path itself and hands
-back one line, so you don't retype it. Before you start the agent, and before you ask it again, `rm -f <path>
-<path>.from-reply`, with each path written out in full: Claude Code asks before an `rm` whose path holds a
-wildcard or a variable, and a run with no one to answer stops there. Make `Report file: <path>` the last line of
-its prompt, on a line of its own with nothing before
-it and the path bare (no backticks or quotes, and no `//`); the path is the relative one you would save to yourself,
-under `.tasks/` of the folder you work in (the main working tree, or the task's own worktree). Just before it, on a
-line of its own, put these words as they are: "Write your full report with the Write tool to the file named on the
-next line, then reply with one line: your report's status line, then ` · ` and that path." The two lines go
-together: a step that names a prompt's `Report file:` line means both. When `.tasks/<slug>/notes.md` holds a note
-under its `## Notes` heading
-(`awk '{sub(/\r$/,"")} /^## /{f=($0=="## Notes")} f&&/^### /{n++} END{exit !n}' .tasks/<slug>/notes.md` exits 0), put
-one more line just before those two, with `<round>` from `quorum-state --task <slug> get round` (`0` before the first
-review round): "Notes from the user are in `.tasks/<slug>/notes.md`, and this is round <round>. Read its `## Notes`
-section: the notes steer your work within the spec. Where a note conflicts with `rd.md` or `eval.md`, the spec wins. A
-note whose heading names an earlier round may already be handled. Don't read the notes under
-`## Sent with Change the spec`." With no such file, or no note under `## Notes`, leave the line out. A step that
-starts an agent with "only this" still adds the line. `quorum:blind-user`'s prompt never carries it: a note may hold
-hints about the code, and the blind user must know nothing of it. Every other agent's prompt does, the friction
-triager's included. If the agent stops without writing the file, a hook asks it once to write it, and then saves its
-reply there with an empty `<path>.from-reply` beside it. When the agent has handed back, wait for the file to be there
-and not empty: check `test -s <path>` about once a second, for up to 10 seconds. Then run `quorum-report-check <kind>
-<path>` with the kind the step names; a file still missing fails it. On a failure, try once more: `rm -f <path>
-<path>.from-reply` and start the agent anew with the same prompt (a step that starts the builder or the planner says
-how it asks again instead), say one line, `↻ **The <agent, in plain words> didn't finish** · started again, try 2 of 2`
-(such as `The tests reviewer`), then wait and check again. A second failure stops the step: say which report failed and
-show the line the helper printed, unless the step says how it goes on. To ask an agent again without starting it anew,
-do it the same way: remove both files first, then wait. Outside a user gate, show the hand-back (the status line and
-the path), not the file, and take what the step decides on from the file with helpers and greps. If a reply is not one
-line holding ` · `, show the file's status line (its first line, or the `Result:` line of a proof or a blind report)
-and the path in its place.
+**Reports.** What a `Report file: <path>` line in a step means (what goes in the agent's prompt, how you wait for the file
+and check it, and what a failure does) is in `<plugin root>/skills/pipeline-laws/shared-rules.md`, with what to do when
+`git` fails. Read that file now, before the first agent starts, unless its text is already in this conversation.
 
 1. **Check the status.** `quorum-state --task <slug> get status` must be `READY` or `AWAITING-HUMAN`. Otherwise
    say which command comes next (`pipeline-laws` has the stage map) and stop.
@@ -68,6 +37,12 @@ and the path in its place.
      GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never GIT_SSH_COMMAND="${ssh_cmd:-ssh} -o BatchMode=yes" git fetch origin <def>
    fi
    ```
+
+   **A task built on another one.** When `quorum-state --task <slug> get base_task` prints a slug and
+   `quorum-branch is-merged <that slug>` exits non-zero, the base is that task's branch, not the default one: `<def>` below is
+   what `quorum-branch branch-of <that slug>` prints, the base ref is `refs/heads/<def>`, and nothing is fetched. The PR then
+   shows only this task's changes. When that task has no `pr`, stop: say that it goes first, since GitHub needs its branch.
+   Otherwise tell the writer about it in step 6 as linked work that comes before this one.
 
    The base ref is `refs/remotes/origin/<def>` when that fetch succeeded and
    `git rev-parse --verify --quiet refs/remotes/origin/<def>` finds it; otherwise (no `origin`, or the fetch failed
@@ -166,6 +141,7 @@ and the path in its place.
    > before review: its blockers were fixed before round 1, so cite it as an early check, not as a test of the final
    > code. If `state.md` logs `## Blind test skipped`, there is no blind-user report on the final code: say so.
    > Apply the shared writing rule, `<plugin root>/skills/pipeline-laws/writing.md`.
+   > Decided without the user: <what `quorum-state --task <slug> choices` prints, one line each; or `none`>.
    > <With skipped checks: "These checks were skipped, not passed: <ids and reasons>. List them as not run.">
    > PR layout: `<plugin root>/skills/pr-draft/templates/pr.md`, when the repo has no PR template of its own.
    > Linked work: <one item per PR or part, with its place (before, after, or also needed) and its link or title; or

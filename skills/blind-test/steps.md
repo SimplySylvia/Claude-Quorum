@@ -3,9 +3,6 @@
 
 # Security pass and blind test
 
-**Git:** if a `git` command fails with an `xcode-select` or `xcrun` error (a sandbox hiding the real git), run it
-as `quorum-git`, on your PATH, with the same arguments. Quorum's own helpers already do.
-
 Work on the active task (`quorum-active-task --adopt --by /quorum:blind-test`) from the repo root. When it prints a
 line on stderr, say that line to the user. You orchestrate: you don't test the app or review the code yourself, and
 you never give the blind user anything from the source.
@@ -24,37 +21,17 @@ Don't run git commands that change the working tree, index, or history here (`st
 asks again). Start the security reviewer with `reviewer_model`, the a11y auditor with `standard_model`, and the
 friction triager with `helper_model`; the blind user and the prover run on the session's model.
 
-**Reports.** Where a step says `Report file: <path>`, the agent writes its full report to that path itself and hands
-back one line, so you don't retype it. Before you start the agent, and before you ask it again, `rm -f <path>
-<path>.from-reply`, with each path written out in full: Claude Code asks before an `rm` whose path holds a
-wildcard or a variable, and a run with no one to answer stops there. Make `Report file: <path>` the last line of
-its prompt, on a line of its own with nothing before
-it and the path bare (no backticks or quotes, and no `//`); the path is the relative one you would save to yourself,
-under `.tasks/` of the folder you work in (the main working tree, or the task's own worktree). Just before it, on a
-line of its own, put these words as they are: "Write your full report with the Write tool to the file named on the
-next line, then reply with one line: your report's status line, then ` · ` and that path." The two lines go
-together: a step that names a prompt's `Report file:` line means both. When `.tasks/<slug>/notes.md` holds a note
-under its `## Notes` heading
-(`awk '{sub(/\r$/,"")} /^## /{f=($0=="## Notes")} f&&/^### /{n++} END{exit !n}' .tasks/<slug>/notes.md` exits 0), put
-one more line just before those two, with `<round>` from `quorum-state --task <slug> get round` (`0` before the first
-review round): "Notes from the user are in `.tasks/<slug>/notes.md`, and this is round <round>. Read its `## Notes`
-section: the notes steer your work within the spec. Where a note conflicts with `rd.md` or `eval.md`, the spec wins. A
-note whose heading names an earlier round may already be handled. Don't read the notes under
-`## Sent with Change the spec`." With no such file, or no note under `## Notes`, leave the line out. A step that
-starts an agent with "only this" still adds the line. `quorum:blind-user`'s prompt never carries it: a note may hold
-hints about the code, and the blind user must know nothing of it. Every other agent's prompt does, the friction
-triager's included. If the agent stops without writing the file, a hook asks it once to write it, and then saves its
-reply there with an empty `<path>.from-reply` beside it. When the agent has handed back, wait for the file to be there
-and not empty: check `test -s <path>` about once a second, for up to 10 seconds. Then run `quorum-report-check <kind>
-<path>` with the kind the step names; a file still missing fails it. On a failure, try once more: `rm -f <path>
-<path>.from-reply` and start the agent anew with the same prompt (a step that starts the builder or the planner says
-how it asks again instead), say one line, `↻ **The <agent, in plain words> didn't finish** · started again, try 2 of 2`
-(such as `The tests reviewer`), then wait and check again. A second failure stops the step: say which report failed and
-show the line the helper printed, unless the step says how it goes on. To ask an agent again without starting it anew,
-do it the same way: remove both files first, then wait. Outside a user gate, show the hand-back (the status line and
-the path), not the file, and take what the step decides on from the file with helpers and greps. If a reply is not one
-line holding ` · `, show the file's status line (its first line, or the `Result:` line of a proof or a blind report)
-and the path in its place.
+**Reports.** What a `Report file: <path>` line in a step means (what goes in the agent's prompt, how you wait for the file
+and check it, and what a failure does) is in `<plugin root>/skills/pipeline-laws/shared-rules.md`, with what to do when
+`git` fails. Read that file now, before the first agent starts, unless its text is already in this conversation.
+
+**Cases with a file of their own.** Each is a file in `<plugin root>/skills/blind-test/cases/`. When its case comes up, read the
+whole file and follow it. Don't read the others.
+
+| When | File |
+|---|---|
+| The second blind run, or a later one, still finds a blocking problem | `still-blocked.md` |
+| A report fails its check twice in a counted run | `run-stopped.md` |
 
 ## 0. Preconditions
 
@@ -92,12 +69,9 @@ The later run:
   (`run=$(quorum-state incr blind_runs)`).
 
 **A stop in a counted run.** In a later run counted with `incr blind_runs`, a second failure of any report's check
-(the security pass, the blind report, the accessibility pass, the triage, or section 5's proof) stops the run this
-way. First, if section 2 has started, run its sub-steps 5 and 7 (blind mode off, tear down). Then
-`quorum-state set blind_runs <run - 1>` and `quorum-state set status CONVERGED`, as the review loop sets its round
-back, so `/quorum:blind-test` can run again and counts that as this run, not a second one. Then `quorum-state log` a
-block `## Blind run <run> stopped` naming the report and the line the helper printed, and tell the user. A skipped
-run and the early run never stop this way: each says what it does instead.
+(the security pass, the blind report, the accessibility pass, the triage, or section 5's proof) stops the run: follow
+`<plugin root>/skills/blind-test/cases/run-stopped.md`. A skipped run and the early run never stop this way: each says what it does
+instead.
 
 ## Early run (from `BUILDING`)
 
@@ -206,26 +180,8 @@ and never count toward the halt. In place of the blind user's and the triager's 
   `quorum-state push pending_findings "[IMPORTANT] blind test: export data/empty.json — Pattern Category: User-facing failure — printed a traceback; expected a header row"`.
   Then `quorum-state set status IN_REVIEW` and tell the user to run `/quorum:review-loop`, which fixes them
   first, reviews the fix, and returns here.
-- **Some, and `blind_runs` is 2 or more:** **Carry on** (below) when all of these hold: `<stop_at_limit>` is not
-  `true` (a value that reads as a placeholder is `false`); the risk is not HIGH; the blind report's `Result:` is
-  `REACHED`; and every blocking problem is a `CAUSED` item, so there is no `BLOCKER:` line and no `[IMPORTANT]` from
-  the security or accessibility pass. Otherwise the fixes aren't converging. `quorum-state set status HALTED`,
-  `quorum-active-task --clear`, and `quorum-state log` a post-mortem, under the heading `## Post-mortem`, with two
-  redesign options, in the shape `skills/review-loop/steps.md` section 5 gives. Tell the user to run `/quorum:spec-and-eval --redesign <slug>`.
-
-**Carry on.** Another blind test rarely settles friction like this, so the task goes on, and the human review sees
-what was left. No third blind test runs.
-
-1. Sort the `CAUSED` items. One is **wording** when the changed `path:line` it cites is text a person reads (a guide,
-   help text, a message, a label) and changing only those words answers it. Every other one is **saved**. When
-   `quorum-state get last_fix` prints anything, the task has had its last fix: every item is saved.
-2. `quorum-state log` a block that starts with the heading `## Default taken` and this line, as it is written here:
-   `- default: <last-fix or follow-ups> · from: blind · fixing: <n> · saved: <m>`, with `last-fix` when any item is
-   wording. Under it, name each item, with `fixing` or `saved` before it and why. Say in the chat, in one line, that
-   you carried on instead of stopping.
-3. With wording items: push each to `pending_findings` as above, `quorum-state set status IN_REVIEW`, then
-   `quorum-state set last_fix blind`, and say `/quorum:review-loop` is next: it fixes them, checks that fix once, and
-   comes back here for the summary. With none, go to the summary (step 5).
+- **Some, and `blind_runs` is 2 or more:** follow `<plugin root>/skills/blind-test/cases/still-blocked.md`. It carries on once or halts
+  the task.
 
 `quorum-state log` a short block for this run either way: the security and accessibility summary lines, the blind
 test result, the blockers, the triage counts, with `CAUSED-LOW` counted separately, and the line `quorum-files
@@ -235,7 +191,8 @@ record` printed to stderr, if it printed one.
 
 1. **Verification proof:** first run `quorum-validate --task <slug> approved` and show what it prints. It compares the
    spec's requirements and checks with the ones approved. On exit 1 they changed without the user unlocking them: stop
-   before the prover, and ask the user to choose. To keep the change, they run
+   before the prover, and ask the user to choose (in a `/quorum:run` it waits as `checks`:
+   `<plugin root>/skills/pipeline-laws/asking.md`, **Answer or wait**). To keep the change, they run
    `! quorum-state --task <slug> push unlocked .tasks/<slug>/<the file>` themselves; to undo it, they copy the file back
    from `.tasks/<slug>/approved/`. Never do either for them. Then `quorum-files record` (show the line it printed to
    stderr, if it printed one), and start `quorum:prover` with:
@@ -261,7 +218,7 @@ record` printed to stderr, if it printed one.
    anything else fails, say so and stop without changing the status.
 2. **Risk tier**, the review rounds, and the blind-test runs. When `state.md` has a `## Default taken` block, say what
    Quorum carried on past instead of stopping: what it fixed, and each saved item, so the human review looks there
-   first.
+   first. When `quorum-state --task <slug> choices` prints anything, the card lists what was decided without the user.
 3. **Rollback plan:** the one step from `rd.md`.
 4. **Changes:** `git diff --stat <base_sha>..HEAD` and `git log --oneline <base_sha>..HEAD`.
 5. **Verdict:** "Waiting for your review." Name the files most worth a human's time and why. For HIGH, say an

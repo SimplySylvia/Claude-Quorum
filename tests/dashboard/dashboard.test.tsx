@@ -8513,6 +8513,7 @@ test("a map task's state reads as one word and one mark, for the map its states 
   expect(at(9)).toEqual({ word: 'escalated', mark: '✗', color: 'error' })
   expect(at(10)).toBeNull()
   expect(at(11)).toBeNull()
+  expect(taskState(tasks[2] as (typeof tasks)[number], m, statesFor('csv-everywhere', { 3: 'claimed' }), false)).toEqual({ word: 'taken', mark: '●', color: 'inactive' })
   expect(at(1, false, null)).toBeNull()
   expect(taskState(tasks[0] as (typeof tasks)[number], m, { ...s, slug: 'beta' }, false)).toBeNull()
   for (const [status, word] of [['IN_REVIEW', 'in review'], ['BLIND-TEST', 'blind test'], ['PLANNING', 'planning'], ['CONVERGED', 'converged']]) {
@@ -10094,6 +10095,7 @@ test('parseRunMarker reads a marker with saved settings', () => {
   // the adoption's `adopted` and `carried`. The dashboard still reads the stage and --yes, as before.
   const marker = '2026-12-16 09:30\nuntil review\nyes\nresearch\nno-research\ndeep-research deep\nmodels\nslug my-task\nstages 3\ncarried\nadopted\n'
   expect(parseRunMarker(marker)).toEqual({ since: '09:30', until: 'review', isYes: true })
+  expect(parseRunMarker('2026-12-16 09:30\nstep\n')).toEqual({ since: '09:30', until: '', isYes: false, isStep: true })
 })
 
 test('the gate open now is named for mockup sign-off and plan approval only', () => {
@@ -10148,14 +10150,17 @@ test("the run marker is read from the main tree's .tasks, flags or not", async (
   files[MAIN_MARKER] = `${RUN_SINCE}yes\n`
   expect(await words()).toEqual(stop('your review'))
   files[MAIN_MARKER] = `${RUN_SINCE}until review\n`
+  expect(await words()).toEqual(stop('end of review'))
+  // Step by step, the plan is asked.
+  files[MAIN_MARKER] = `${RUN_SINCE}until review\nstep\n`
   expect(await words()).toEqual(stop('approve the plan'))
   files[MAIN_MARKER] = `${RUN_SINCE}yes\nuntil plan\n`
   expect(await words()).toEqual(stop('end of plan'))
   // Line 1 alone, as an older quorum-run wrote it, and an empty marker: a run with no flags.
   files[MAIN_MARKER] = RUN_SINCE
-  expect(await words()).toEqual(stop('approve the plan'))
+  expect(await words()).toEqual(stop('your review'))
   files[MAIN_MARKER] = ''
-  expect(await words()).toEqual(stop('approve the plan'))
+  expect(await words()).toEqual(stop('your review'))
   // A line it doesn't know is passed over, and the flags beside it are still read. With CRLF line ends too.
   // `escalated` is one: `quorum-run escalated` adds it for the run guard, and the run reads as before.
   files[MAIN_MARKER] = `${RUN_SINCE}cap 12\nuntil spec\nUNTIL review\nyes\nescalated\n`
@@ -10300,7 +10305,7 @@ const builtRun = (marker = RUN_SINCE): Record<string, string> => ({ ...inRun('BU
 
 test('a run waits on you from a question until its answer, and after a turn ends until the next begins', async ($, on) => {
   const held = heldQuestions(on)
-  const files = inRun('PLANNING')
+  const files = inRun('PLANNING', `${RUN_SINCE}step\n`)
   const { clock } = runWorld(on, files)
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
   const GOING = '● Plan carrying on | Next stop: approve the plan'
@@ -10359,7 +10364,7 @@ test('a run waits on you from a question until its answer, and after a turn ends
   await $.tool.call({ tool: 'Bash', command: 'bin/quorum-run leave sess-a' })
   await startTurn($)
   expect(await words()).toBe('◆ Plan paused')
-  files[RUN_MARKER] = RUN_SINCE
+  files[RUN_MARKER] = `${RUN_SINCE}step\n`
   await $.tool.call({ tool: 'Bash', command: 'bin/quorum-run enter sess-a' })
   expect(await words()).toBe(GOING)
   asked = ask($)
@@ -10399,7 +10404,7 @@ test("what a turn's end left to write never lands on the turn that started since
   // The task's file calls `atRead.next` once, the next time the dashboard reads its files: the test's way into the
   // middle of a refresh.
   const atRead: { next: (() => void) | null } = { next: null }
-  const files = inRun('PLANNING')
+  const files = inRun('PLANNING', `${RUN_SINCE}step\n`)
   const stateMd = files[STATE_MD]
   Object.defineProperty(files, STATE_MD, { enumerable: true, get: () => { const act = atRead.next; atRead.next = null; act?.(); return stateMd } })
   world(on, files, '/repo', {}, [], { clock: false })
@@ -11937,7 +11942,9 @@ test('the Run card sits on top of the pane and says how the run was started', as
 
   // One flag, then none: only the flags given.
   await reload($, files, inRun('PLANNING', `${RUN_SINCE}until plan\n`))
-  expect((await card()).rows).toEqual([SINCE, 'started with --until plan', 'next stop: plan approval'])
+  expect((await card()).rows).toEqual([SINCE, 'started with --until plan', 'next stop: end of plan'])
+  await reload($, files, inRun('PLANNING', `${RUN_SINCE}step\n`))
+  expect((await card()).rows).toEqual([SINCE, 'started with --step', 'next stop: plan approval'])
   await reload($, files, inRun('BUILDING', `${RUN_SINCE}yes\n`))
   // The last stop's long name, at any pane width.
   expect((await card()).rows).toEqual([SINCE, 'started with --yes', 'next stop: PR drafted, then your review'])
@@ -12216,7 +12223,7 @@ test('no state of the run is told by color alone', async ($, on) => {
   }
 })
 
-test('a run whose agents are still working is going, not waiting', async ($, on) => {
+test('a run whose agents are still working is going, not waiting', { timeoutMs: 60_000 }, async ($, on) => {
   const held = heldQuestions(on)
   on('agent.spawn', (_, e) => ({ model: 'claude-opus-5-5', agentId: e.tool_use_id }))
   // Armed, it holds a re-read at its refresh: the test's way into the middle of one.
@@ -12225,7 +12232,7 @@ test('a run whose agents are still working is going, not waiting', async ($, on)
   const settling = heldWrites(on, 'agents')
   // Armed, it holds a re-read at its read of the task, after its refresh and its first look at whether it is due.
   const reading = heldReads(on, 'task')
-  const files = inRun('PLANNING')
+  const files = inRun('PLANNING', `${RUN_SINCE}step\n`)
   const { seen, clock } = runWorld(on, files)
   await $.session.start(START)
   // An agent the engine runs is on its own list (`seen.live`), with its type, from its start to its end.

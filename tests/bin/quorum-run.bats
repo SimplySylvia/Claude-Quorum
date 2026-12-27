@@ -350,3 +350,27 @@ is_start_time() { [[ "$1" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}\ [0-9]{2}:[0-9]{2}$ ]];
   "$BIN/quorum-run" enter s1
   [ "$(wc -l < .tasks/.run-sessions/s1 | tr -d ' ')" = 1 ]
 }
+
+@test "enter records --step after until, and .claude/quorum.json's step does the same" {
+  "$BIN/quorum-run" enter s1 --yes --step --until plan
+  [ "$("$BIN/quorum-run" saved s1)" = $'until plan\nstep\nyes' ]
+  "$BIN/quorum-run" enter s2
+  [ -z "$("$BIN/quorum-run" saved s2)" ]
+  mkdir -p .claude; echo '{"step": true}' > .claude/quorum.json
+  "$BIN/quorum-run" enter s2
+  [ "$("$BIN/quorum-run" saved s2)" = step ]
+  # A settings file that can't be read doesn't stop the run.
+  echo '{' > .claude/quorum.json
+  "$BIN/quorum-run" enter s2
+  [ -z "$("$BIN/quorum-run" saved s2)" ]
+}
+
+@test "slug with another task drops the stage count, and the same one keeps it" {
+  "$BIN/quorum-run" enter s1 --yes
+  "$BIN/quorum-run" slug s1 a
+  "$BIN/quorum-run" stage s1; "$BIN/quorum-run" stage s1
+  "$BIN/quorum-run" slug s1 a
+  [ "$("$BIN/quorum-run" saved s1)" = $'yes\nslug a\nstages 2' ]
+  "$BIN/quorum-run" slug s1 b
+  [ "$("$BIN/quorum-run" saved s1)" = $'yes\nslug b' ]
+}

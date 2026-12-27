@@ -3,9 +3,6 @@
 
 # Review loop
 
-**Git:** if a `git` command fails with an `xcode-select` or `xcrun` error (a sandbox hiding the real git), run it
-as `quorum-git`, on your PATH, with the same arguments. Quorum's own helpers already do.
-
 You are the orchestrator. You don't review or fix code yourself: reviewers review, the voter votes, the builder
 fixes. Your job is to give each of them exactly the right inputs, keep the record, and stop when the rules say.
 
@@ -36,37 +33,17 @@ at the review. If it prints ids, mention them in one line.
 `reviewer_model`, the docs and accessibility auditors with `standard_model`. Start the builder as section 4
 says. The prover runs on the session's model.
 
-**Reports.** Where a step says `Report file: <path>`, the agent writes its full report to that path itself and hands
-back one line, so you don't retype it. Before you start the agent, and before you ask it again, `rm -f <path>
-<path>.from-reply`, with each path written out in full: Claude Code asks before an `rm` whose path holds a
-wildcard or a variable, and a run with no one to answer stops there. Make `Report file: <path>` the last line of
-its prompt, on a line of its own with nothing before
-it and the path bare (no backticks or quotes, and no `//`); the path is the relative one you would save to yourself,
-under `.tasks/` of the folder you work in (the main working tree, or the task's own worktree). Just before it, on a
-line of its own, put these words as they are: "Write your full report with the Write tool to the file named on the
-next line, then reply with one line: your report's status line, then ` · ` and that path." The two lines go
-together: a step that names a prompt's `Report file:` line means both. When `.tasks/<slug>/notes.md` holds a note
-under its `## Notes` heading
-(`awk '{sub(/\r$/,"")} /^## /{f=($0=="## Notes")} f&&/^### /{n++} END{exit !n}' .tasks/<slug>/notes.md` exits 0), put
-one more line just before those two, with `<round>` from `quorum-state --task <slug> get round` (`0` before the first
-review round): "Notes from the user are in `.tasks/<slug>/notes.md`, and this is round <round>. Read its `## Notes`
-section: the notes steer your work within the spec. Where a note conflicts with `rd.md` or `eval.md`, the spec wins. A
-note whose heading names an earlier round may already be handled. Don't read the notes under
-`## Sent with Change the spec`." With no such file, or no note under `## Notes`, leave the line out. A step that
-starts an agent with "only this" still adds the line. `quorum:blind-user`'s prompt never carries it: a note may hold
-hints about the code, and the blind user must know nothing of it. Every other agent's prompt does, the friction
-triager's included. If the agent stops without writing the file, a hook asks it once to write it, and then saves its
-reply there with an empty `<path>.from-reply` beside it. When the agent has handed back, wait for the file to be there
-and not empty: check `test -s <path>` about once a second, for up to 10 seconds. Then run `quorum-report-check <kind>
-<path>` with the kind the step names; a file still missing fails it. On a failure, try once more: `rm -f <path>
-<path>.from-reply` and start the agent anew with the same prompt (a step that starts the builder or the planner says
-how it asks again instead), say one line, `↻ **The <agent, in plain words> didn't finish** · started again, try 2 of 2`
-(such as `The tests reviewer`), then wait and check again. A second failure stops the step: say which report failed and
-show the line the helper printed, unless the step says how it goes on. To ask an agent again without starting it anew,
-do it the same way: remove both files first, then wait. Outside a user gate, show the hand-back (the status line and
-the path), not the file, and take what the step decides on from the file with helpers and greps. If a reply is not one
-line holding ` · `, show the file's status line (its first line, or the `Result:` line of a proof or a blind report)
-and the path in its place.
+**Reports.** What a `Report file: <path>` line in a step means (what goes in the agent's prompt, how you wait for the file
+and check it, and what a failure does) is in `<plugin root>/skills/pipeline-laws/shared-rules.md`, with what to do when
+`git` fails. Read that file now, before the first agent starts, unless its text is already in this conversation.
+
+**Cases with a file of their own.** Each is a file in `<plugin root>/skills/review-loop/cases/`. When its case comes up, read the
+whole file and follow it. Don't read the others.
+
+| When | File |
+|---|---|
+| A round leaves `[IMPORTANT]` findings and no round is left, or `last_fix` is set and its fix isn't checked yet | `round-cap.md` |
+| The builder's report has findings under **Disputed** | `disputes.md` |
 
 ## 0. Preconditions
 
@@ -211,7 +188,8 @@ N > max_rounds, go to step 5.
    recorded and logged, `review/builder.md` is checked, and any dispute and the second pass are handled. It runs
    before round N+1's sub-step 1. It never runs after step 1's pending findings, on the `CONVERGED` or `HALTED`
    routes, or when step 4 stopped the loop.
-   - Run `quorum-run saved <session>`. When it prints a `yes` line, skip this sub-step and run no count.
+   - Run `quorum-run saved <session>`. When it exits 0 and prints no `step` line (a run that keeps going), or prints a `yes`
+     line, skip this sub-step and run no count.
    - Otherwise run `quorum-session requests --check --gate <clear_gate> <session>`. On any exit but 0, say nothing
      about it and start round N+1.
    - On exit 0, in a `/quorum:run` session, run `quorum-run offered <session>`. Then end the turn with the offer in
@@ -270,77 +248,14 @@ commits as reviewed in section 1's step 2, and no reviewer would see them. The n
 round 0 leave `pending_findings` set: nothing was recorded, so round 1 reviews `base_sha..HEAD` with those commits in
 it, and the next run has the builder fix the findings again first.
 
-**Disputes.** If the builder's report lists findings under **Disputed**, make `round-<N>/disputed.md` from the saved
-file, not from the reply: `disputed.md` is the **Disputed** section of `.tasks/<slug>/review/builder.md`. Then start
-`quorum:verifier-voter`, with `reviewer_model`:
-
-> Task: `<slug>`. The builder disputes these kept findings, with evidence: `.tasks/<slug>/review/round-<N>/disputed.md`.
-> Read `REVIEW.md` and `.tasks/<slug>/rd.md`, check each finding and the builder's evidence against the code, and
-> vote KEEP if the finding stands or DROP if the evidence shows it's wrong. Apply the shared test rule,
-> `<plugin root>/skills/pipeline-laws/tests.md`. Apply the shared writing rule,
-> `<plugin root>/skills/pipeline-laws/writing.md`.
-
-Report file: `.tasks/<slug>/review/round-<N>/disputes.md`. Check it with
-`quorum-report-check review .tasks/<slug>/review/round-<N>/disputes.md`; a second failure stops the loop as step 2's
-sub-step 4 does, naming the voter. Start the builder once more with the findings it kept ("The voter kept these after
-your dispute: fix them, or say exactly what stops you. Apply the shared test rule,
-`<plugin root>/skills/pipeline-laws/tests.md`. Apply the shared writing rule,
-`<plugin root>/skills/pipeline-laws/writing.md`."); when it hands back, `quorum-files record` again, then wait for its
-report and check it as above. The ones it dropped are disputes upheld: log how many with the round, and they count
-toward lessons (step 7). The next round's reviewers still check the whole fix, so a wrong drop shows up again.
-
-After the `quorum-report-check review ... disputes.md` check passes, run
-`quorum-learned-rule cited <slug> --round <N> --disputes`. Log its rows with the round's dispute count, and show
-them in the chat in the same row format and with the same nothing and non-zero rules as sub-step 6 of step 2, the
-source of the format.
+**Disputes.** If the builder's report lists findings under **Disputed**, follow
+`<plugin root>/skills/review-loop/cases/disputes.md` before the next round.
 
 ## 5. At the round cap
 
 You come here when IMPORTANT findings survive round max_rounds, or when pending findings were just fixed and no round
-is left to review that fix. A task gets one more fix, checked once, before it halts.
-
-**When the task gets it.** All of these hold; otherwise go to **Halt**:
-
-- `<stop_at_limit>` is not `true` (a value that reads as a placeholder is `false`), and the risk is not HIGH;
-- `quorum-state get last_fix` prints nothing: a task gets this fix once;
-- coming from a round, no IMPORTANT finding in its `survivors.md` has a `Security:` line, and
-  `quorum-findings raised-by <survivors.md> <the round's a11y.md>`, when that file is there, prints nothing.
-
-**The last fix.**
-
-1. Coming from a round, `quorum-branch record`. Then `quorum-state set last_fix review`.
-2. `quorum-state log` a block that starts with the heading `## Default taken` and this line, as it is written here:
-   `- default: last-fix · from: review · fixing: <n> · saved: 0`, with `<n>` the number of IMPORTANT findings, or of
-   pending findings. Under it, name each finding. Say in the chat, in one line, that you carried on instead of stopping.
-3. Coming from a round, start the builder (step 4) with its `survivors.md`. Pending findings are already fixed.
-4. Go to step 2 for the check round.
-
-**The check round.** It reviews only that fix, in place of the reviewer table and its later-round rule: the Logic &
-Edge-Case Hunter, with the **Answers** line when `last_fix` is `review`; and the docs auditor too when it is `blind`. The
-full panel doesn't come back: an important finding here goes to **Halt**.
-
-If the range is empty because the run was cut off before the builder committed, start the builder first: with round
-N-1's `survivors.md` for `review`, or the newest `review/pending-<n>.md` for `blind`. An empty range after that goes
-to **Halt**.
-
-**Halt.** Line patching has failed. Set `quorum-state set status HALTED`,
-then `quorum-active-task --clear`, and `quorum-state log` a post-mortem, a block starting with the heading
-`## Post-mortem` (later tasks' plans read it, through `quorum-lessons history`):
-
-- **What kept failing:** the Pattern Categories that survived, and the rounds they appeared in.
-- **Why patches didn't converge:** your reading of the root cause (for example a design that can't satisfy two
-  requirements at once).
-- **Two redesign options**, each in this shape, so the stop card and the dashboard can list them:
-
-  ```markdown
-  ### Option 1: <the idea in at most 8 plain words>
-  <what changes, in a sentence or two>
-  - **Risk:** <low, medium or high>
-  - **Adds:** <what it costs, such as `1 step` or `a new plan`>
-  - **Keeps:** <what stays, such as `everything built` or `2 of 4 steps`>
-  ```
-
-Tell the user to pick one and run `/quorum:spec-and-eval --redesign <slug>`. Then suggest lessons (step 7).
+is left to review that fix. A task gets one more fix, checked once, before it halts. Follow
+`<plugin root>/skills/review-loop/cases/round-cap.md`: it says when the task gets it, how the check round differs, and how to halt.
 
 ## 6. CONVERGED
 

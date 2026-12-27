@@ -7,7 +7,8 @@
 #                                         exit 3
 #   quorum-branch start SLUG [--fix] [--worktree] [--switch-anyway]
 #                                         switch to feat/SLUG (fix/SLUG with --fix), creating it from the default
-#                                         branch; record base_sha in the task's state.md; print the branch.
+#                                         branch, or, while the task its state.md names as `base_task` hasn't merged,
+#                                         from that task's branch; record base_sha in the task's state.md; print the branch.
 #                                         Exit 5 means the main working tree is busy (`quorum-state busy`), so its
 #                                         branch was not switched and nothing was recorded: stderr names what holds
 #                                         it. --switch-anyway switches anyway, and overrides only that refusal: once
@@ -77,7 +78,9 @@
 #                                         base predicts a conflict (each path named), 10 it can't predict; 11 the main
 #                                         working tree has tracked changes; 5 it must be switched to the default branch
 #                                         and is busy, which --switch-anyway overrides (as start's), and then a busy
-#                                         that can't answer is exit 1 without the flag. On success it prints
+#                                         that can't answer is exit 1 without the flag. 14, right after 7: the task is
+#                                         built on another one (`base_task`) that hasn't merged, whose work would come
+#                                         along unreviewed. On success it prints
 #                                         <default branch><TAB><merge commit> and leaves the main tree on the default
 #                                         branch. That line is all it says: it runs no check on the merge (/quorum:run
 #                                         runs verify-completion.sh on the default branch next). Called by hand, run
@@ -211,6 +214,17 @@ is_merged() {
   base=$("$HERE/quorum-state" --task "$slug" --root "$MAIN" get base_sha)
   [ -n "$branch" ] && [ -n "$base" ] && git rev-parse --verify --quiet "refs/heads/$branch" >/dev/null \
     && [ "$(git rev-parse "$branch")" != "$base" ] && git merge-base --is-ancestor "$branch" "$(default_branch)" 2>/dev/null
+}
+
+# start_point SLUG DEFAULT: the branch a new branch of SLUG starts from: the branch of its unmerged base_task, else DEFAULT.
+# Fails, with a line on stderr, when that task has no branch: starting from DEFAULT would leave its code out.
+start_point() {
+  local base branch
+  base=$("$HERE/quorum-state" --task "$1" --root "$MAIN" get base_task 2>/dev/null) || base=""
+  if [ -z "$base" ] || is_merged "$base"; then printf '%s\n' "$2"; return 0; fi
+  if branch=$(task_branch "$base"); then printf '%s\n' "$branch"; return 0; fi
+  echo "quorum-branch: task $1 is built on $base, which has no branch and hasn't merged" >&2
+  return 1
 }
 
 # The functions below read $slug and the four paths task_paths sets, all in the form `pwd -P` prints: $main_p (the
@@ -388,10 +402,12 @@ case "${1:-}" in
     [ -f "$ROOT/.tasks/$slug/state.md" ] || die "no state file for task $slug (run /quorum:spec-and-eval first)"
     state() { "$HERE/quorum-state" --task "$slug" "$@"; }
     def=$(default_branch)
+    # Everything below that starts the branch, or finds where it started, goes by this one.
+    point=$(start_point "$slug" "$def") || exit 1
     if [ "$wt" = 1 ]; then
       have=0; branch="$prefix/$slug"
       if found=$(task_branch "$slug"); then branch=$found; have=1; fi
-      from=$def; if [ "$have" = 1 ]; then from=$branch; fi
+      from=$point; if [ "$have" = 1 ]; then from=$branch; fi
       path="$MAIN/.claude/worktrees/$slug"
       added=0
       common=$(git rev-parse --path-format=absolute --git-common-dir)
@@ -447,7 +463,7 @@ case "${1:-}" in
         git worktree add -q "$path" "$branch" || die "couldn't check out $branch in a worktree (is it checked out elsewhere?)"
         added=1
       else
-        if ! git worktree add -q -b "$branch" "$path" "$def"; then
+        if ! git worktree add -q -b "$branch" "$path" "$point"; then
           # Git couldn't make it (a sandbox that won't let it write .git/worktrees, say). It may have made the branch
           # first: that branch is new, so it goes, and so does what git left of the worktree.
           git branch -D "$branch" >/dev/null 2>&1 || true
@@ -521,7 +537,7 @@ case "${1:-}" in
         fi
       fi
       if [ -z "$(state get base_sha)" ]; then
-        state set base_sha "$(git -C "$path" merge-base HEAD "$def" 2>/dev/null || git -C "$path" rev-parse HEAD)"
+        state set base_sha "$(git -C "$path" merge-base HEAD "$point" 2>/dev/null || git -C "$path" rev-parse HEAD)"
       fi
       state set worktree "$git_path"
       printf '%s\n%s\n' "$branch" "$git_path"
@@ -559,7 +575,7 @@ case "${1:-}" in
         if git show-ref --verify --quiet "refs/heads/$branch"; then
           git switch -q "$branch"
         else
-          git switch -q -c "$branch" "$def"
+          git switch -q -c "$branch" "$point"
         fi
         # The switch is made. $rc is 1 unless the helper was asked, and then only --switch-anyway comes this far
         # with another value: say what the switch was made over.
@@ -572,7 +588,7 @@ case "${1:-}" in
     base=$(state get base_sha)
     if [ -z "$base" ]; then
       if [ "$branch" = "$def" ]; then die "refusing to work on the default branch $def"; fi
-      base=$(git merge-base HEAD "$def" 2>/dev/null || git rev-parse HEAD)
+      base=$(git merge-base HEAD "$point" 2>/dev/null || git rev-parse HEAD)
       state set base_sha "$base"
     fi
     printf '%s\n' "$branch" ;;
@@ -694,6 +710,10 @@ case "${1:-}" in
     if [ "$mc" = failed ]; then
       refuse 7 "task $slug's check on the default branch failed or never reported (merge_check is failed), so" \
         "nothing was merged; /quorum:run offers the task again"
+    fi
+    under=$(mstate get base_task 2>&1) || die "could not read task $slug's base_task: $(oneline "$under")"
+    if [ -n "$under" ] && ! is_merged "$under"; then
+      refuse 14 "task $slug is built on $under, which hasn't merged: merge that one first; nothing was merged"
     fi
     def=$(known_default) \
       || refuse 3 "no default branch is known (no origin/HEAD, main or master), so nothing was merged"

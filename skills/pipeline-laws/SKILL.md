@@ -72,7 +72,7 @@ assumptions to confirm), on spec-review findings only the user can settle, at pl
 questions), when choosing a redesign, and throughout a map. Building, reviewing, and proving never stop to ask,
 except in two cases: the build asks which way to go when the main working tree is busy (`quorum-branch start` exits
 5): a worktree, switch anyway, or stop; and `/quorum:run` asks whether a note that adds, drops or contradicts a
-requirement or a check stays a note or changes the spec (`skills/run/SKILL.md` section 3).
+requirement or a check stays a note or changes the spec (`skills/run/cases/notes.md`).
 
 ## Risk tiers
 
@@ -107,4 +107,5 @@ points to. An agent reads it only when it needs one of them, so no run pays for 
 ## Asking
 
 `${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/asking.md` is the asking rule. The session running a skill applies it to
-every question it asks the user, with AskUserQuestion or in plain text where the tool isn't offered.
+every question it asks the user, with AskUserQuestion or in plain text where the tool isn't offered. Its **Answer or wait**
+table says which questions a run asks and which it answers itself and writes down.

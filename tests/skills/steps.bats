@@ -14,9 +14,28 @@ VALUES="$VALUES|worker_model|helper_model|model_overrides|worktrees|mechanical_m
   done
 }
 
-@test "no steps.md relies on a placeholder only a SKILL.md fills in" {
+# A stage's instructions: steps.md, and the files under cases/ that it names for what most runs never reach.
+stage_text() { cat "$REPO_ROOT/skills/$1/steps.md"; local f; for f in "$REPO_ROOT/skills/$1"/cases/*.md; do [ ! -f "$f" ] || cat "$f"; done; }
+
+@test "a case file is named where its case comes up, and every one named exists" {
+  for f in "$REPO_ROOT"/skills/*/cases/*.md; do
+    s=${f%/cases/*}; main="$s/steps.md"; [ -f "$main" ] || main="$s/SKILL.md"
+    # With its folder's whole path, since a relative link alone doesn't say where the plugin is.
+    grep -qF "skills/${s##*/}/cases/" "$main" || { echo "$main gives no path to its cases"; return 1; }
+    grep -qF "${f##*/}" "$main" || { echo "$main doesn't name ${f##*/}"; return 1; }
+  done
+  while IFS=: read -r f name; do
+    case "$name" in
+      skills/*) [ -f "$REPO_ROOT/$name" ] ;;
+      *) [ -f "${f%/*}/$name" ] ;;
+    esac || { echo "$f names $name, which isn't there"; return 1; }
+  done < <(cd "$REPO_ROOT" && grep -rhoE --with-filename '(skills/[a-z-]+/)?cases/[a-z-]+\.md' skills | sed "s|^|$REPO_ROOT/|")
+}
+
+@test "no steps.md or case file relies on a placeholder only a SKILL.md fills in" {
+  if grep -nE '\$ARGUMENTS|\$\{CLAUDE_|\$\{user_config\.' "$REPO_ROOT"/skills/*/cases/*.md; then echo "a case file uses a placeholder"; return 1; fi
   for s in $STAGES; do
-    if grep -nE '\$ARGUMENTS|\$\{CLAUDE_PLUGIN_ROOT\}|\$\{CLAUDE_SESSION_ID\}|\$\{user_config\.' "$REPO_ROOT/skills/$s/steps.md"; then
+    if stage_text "$s" | grep -nE '\$ARGUMENTS|\$\{CLAUDE_PLUGIN_ROOT\}|\$\{CLAUDE_SESSION_ID\}|\$\{user_config\.'; then
       echo "$s/steps.md uses a placeholder"; return 1
     fi
   done
@@ -28,7 +47,7 @@ VALUES="$VALUES|worker_model|helper_model|model_overrides|worktrees|mechanical_m
       [ -n "$v" ] || continue
       grep -qF -- "- \`$v\`:" "$REPO_ROOT/skills/$s/SKILL.md" || { echo "$s/SKILL.md doesn't give $v"; return 1; }
       grep -qF -- "- \`$v\`:" "$REPO_ROOT/skills/run/SKILL.md" || { echo "run/SKILL.md doesn't give $v"; return 1; }
-    done <<< "$(grep -oE "<($VALUES)>" "$REPO_ROOT/skills/$s/steps.md" | sort -u)"
+    done <<< "$(stage_text "$s" | grep -oE "<($VALUES)>" | sort -u)"
   done
 }
 
@@ -42,7 +61,7 @@ VALUES="$VALUES|worker_model|helper_model|model_overrides|worktrees|mechanical_m
       grep -qF -- "- \`<$v>\`:" "$REPO_ROOT/skills/$caller/SKILL.md" || { echo "$caller/SKILL.md doesn't give $v"; return 1; }
     done
   done
-  grep -q 'skills/research/steps.md' "$REPO_ROOT/skills/spec-and-eval/steps.md"
+  grep -q 'skills/research/steps.md' "$REPO_ROOT/skills/spec-and-eval/cases/other-research.md"
   grep -q 'skills/research/steps.md' "$REPO_ROOT/skills/research/SKILL.md"
   grep -q 'skills/research/steps.md' "$REPO_ROOT/skills/map/SKILL.md"
 }
@@ -61,7 +80,7 @@ VALUES="$VALUES|worker_model|helper_model|model_overrides|worktrees|mechanical_m
 
 @test "the steps that ask the user point to the grilling skill" {
   [ -f "$REPO_ROOT/skills/grilling/SKILL.md" ]
-  for f in skills/spec-and-eval/steps.md skills/plan/steps.md skills/map/SKILL.md skills/research/SKILL.md; do
+  for f in skills/spec-and-eval/steps.md skills/plan/cases/approval-call.md skills/map/SKILL.md skills/research/SKILL.md; do
     grep -q 'skills/grilling/SKILL.md' "$REPO_ROOT/$f" || { echo "$f doesn't point to the grilling skill"; return 1; }
   done
 }
@@ -80,7 +99,7 @@ VALUES="$VALUES|worker_model|helper_model|model_overrides|worktrees|mechanical_m
 @test "every quorum-map command the map skill and the stage steps name exists" {
   make_repo
   "$BIN/quorum-map" --map m init >/dev/null
-  cmds=$(cat "$REPO_ROOT/skills/map/SKILL.md" "$REPO_ROOT/skills/spec-and-eval/steps.md" "$REPO_ROOT/skills/run/SKILL.md" \
+  cmds=$(cat "$REPO_ROOT/skills/map/SKILL.md" "$REPO_ROOT/skills/spec-and-eval/steps.md" "$REPO_ROOT/skills/spec-and-eval/cases/from-map.md" "$REPO_ROOT/skills/run/SKILL.md" \
     | grep -oE 'quorum-map (--map <[a-z]+> )?[a-z-]+' | awk '{ print $NF }' | sort -u)
   [ -n "$cmds" ]
   for c in $cmds; do
@@ -90,7 +109,7 @@ VALUES="$VALUES|worker_model|helper_model|model_overrides|worktrees|mechanical_m
   cleanup_repo
 }
 
-# The nine files whose steps have an agent write its report to a file, which hooks/save-report.sh fills from the
+# The nine files whose steps, with skills/pipeline-laws/shared-rules.md, have an agent write its report to a file, which hooks/save-report.sh fills from the
 # agent's reply when the agent doesn't.
 REPORT_FILES="skills/spec-and-eval/steps.md skills/plan/steps.md skills/build/steps.md skills/review-loop/steps.md
 skills/blind-test/steps.md skills/pr-draft/steps.md skills/research/steps.md skills/review/SKILL.md skills/map/SKILL.md"
@@ -139,8 +158,8 @@ skills/build/steps.md|Build step K of task `<slug>`'s approved plan||<plugin roo
 skills/review-loop/steps.md|Review the diff range `<RANGE>`||<plugin root>/skills/pipeline-laws/tests.md
 skills/review-loop/steps.md|Candidate findings: `.tasks/<slug>/review/round-<N>/in-scope.md`||<plugin root>/skills/pipeline-laws/tests.md
 skills/review-loop/steps.md|Fix the `[IMPORTANT]` findings in `<findings file>`||<plugin root>/skills/pipeline-laws/tests.md
-skills/review-loop/steps.md|The builder disputes these kept findings||<plugin root>/skills/pipeline-laws/tests.md
-skills/review-loop/steps.md|say exactly what stops you|when it hands back|<plugin root>/skills/pipeline-laws/tests.md
+skills/review-loop/cases/disputes.md|The builder disputes these kept findings||<plugin root>/skills/pipeline-laws/tests.md
+skills/review-loop/cases/disputes.md|say exactly what stops you|when it hands back|<plugin root>/skills/pipeline-laws/tests.md
 skills/review/SKILL.md|Standalone review. Persona: <persona>.||${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/tests.md
 skills/review/SKILL.md|Standalone review. Candidate findings:||${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/tests.md
 skills/review/SKILL.md|Standalone review, `<id>`. Fix the||${CLAUDE_PLUGIN_ROOT}/skills/pipeline-laws/tests.md
@@ -171,8 +190,8 @@ skills/build/steps.md|every row in `.tasks/<slug>/eval.md` except||<plugin root>
 skills/review-loop/steps.md|Review the diff range `<RANGE>`||<plugin root>/skills/pipeline-laws/writing.md
 skills/review-loop/steps.md|Candidate findings: `.tasks/<slug>/review/round-<N>/in-scope.md`||<plugin root>/skills/pipeline-laws/writing.md
 skills/review-loop/steps.md|Fix the `[IMPORTANT]` findings in `<findings file>`||<plugin root>/skills/pipeline-laws/writing.md
-skills/review-loop/steps.md|The builder disputes these kept findings||<plugin root>/skills/pipeline-laws/writing.md
-skills/review-loop/steps.md|say exactly what stops you|when it hands back|<plugin root>/skills/pipeline-laws/writing.md
+skills/review-loop/cases/disputes.md|The builder disputes these kept findings||<plugin root>/skills/pipeline-laws/writing.md
+skills/review-loop/cases/disputes.md|say exactly what stops you|when it hands back|<plugin root>/skills/pipeline-laws/writing.md
 skills/review-loop/steps.md|Final proof. Task `<slug>`. Base commit||<plugin root>/skills/pipeline-laws/writing.md
 skills/blind-test/steps.md|for exploitable vulnerabilities||<plugin root>/skills/pipeline-laws/writing.md
 skills/blind-test/steps.md|Mode: live. Task `<slug>`.||<plugin root>/skills/pipeline-laws/writing.md
@@ -191,7 +210,7 @@ skills/map/SKILL.md|Facts for a decision. Map `<slug>`||<plugin root>/skills/pip
 skills/map/SKILL.md|Mode: decision. Persona: Feasibility Critic.||<plugin root>/skills/pipeline-laws/writing.md
 skills/map/SKILL.md|Mode: map. Persona: <persona>.||<plugin root>/skills/pipeline-laws/writing.md
 skills/map/SKILL.md|Candidate findings on the task breakdown:||<plugin root>/skills/pipeline-laws/writing.md
-skills/run/SKILL.md|Start `quorum:prover` with the final-proof|Report file:|<plugin root>/skills/pipeline-laws/writing.md
+skills/run/cases/merge-refused.md|Start `quorum:prover` with the final-proof|Report file:|<plugin root>/skills/pipeline-laws/writing.md
 PROMPTS
 }
 
@@ -212,7 +231,7 @@ skills/build/steps.md|Report file: `.tasks/<slug>/build-report.md`
 skills/review-loop/steps.md|Report file: `.tasks/<slug>/review/round-<N>/<file>`
 skills/review-loop/steps.md|Report file: `.tasks/<slug>/review/round-<N>/votes.md`
 skills/review-loop/steps.md|Report file: `.tasks/<slug>/review/builder.md`
-skills/review-loop/steps.md|Report file: `.tasks/<slug>/review/round-<N>/disputes.md`
+skills/review-loop/cases/disputes.md|Report file: `.tasks/<slug>/review/round-<N>/disputes.md`
 skills/review-loop/steps.md|Report file: `.tasks/<slug>/proof-final.md`
 skills/blind-test/steps.md|Report file: `.tasks/<slug>/blind/security-<run>.md`
 skills/blind-test/steps.md|Report file: `.tasks/<slug>/blind/blind-<run>.md`
@@ -243,8 +262,8 @@ SITES
   done
 }
 
-@test "the nine files give the same Reports rule: remove the file, name it last, wait up to 10 seconds, then check it" {
-  first=$(reports_rule skills/spec-and-eval/steps.md)
+@test "the shared Reports rule says: remove the file, name it last, wait up to 10 seconds, then check it; the nine files point to it" {
+  first=$(reports_rule skills/pipeline-laws/shared-rules.md)
   [ -n "$first" ]
   for want in 'Where a step says `Report file: <path>`' \
     'Before you start the agent, and before you ask it again, `rm -f <path> <path>.from-reply`' \
@@ -259,8 +278,10 @@ SITES
   for want in 'Just before it, on a line of its own, put these words as they are' "$REPORT_NOTE" 'a step that names a prompt'"'"'s `Report file:` line means both'; do
     [[ "$first" == *"$want"* ]] || { echo "the rule doesn't say: $want"; return 1; }
   done
+  grep -qF '/skills/pipeline-laws/shared-rules.md' "$REPO_ROOT/skills/run/SKILL.md"
   for f in $REPORT_FILES; do
-    [ "$(reports_rule "$f")" = "$first" ] || { echo "$f words the Reports rule differently"; return 1; }
+    [[ "$(reports_rule "$f")" == *'}/skills/pipeline-laws/shared-rules.md'* || "$(reports_rule "$f")" == *'<plugin root>/skills/pipeline-laws/shared-rules.md'* ]] \
+      || { echo "$f doesn't point to the shared rules"; return 1; }
     # The rule comes before the first step that uses it.
     rule=$(grep -n -m1 '^\*\*Reports\.\*\*' "$REPO_ROOT/$f" | cut -d: -f1)
     site=$(grep -n 'Report file: `' "$REPO_ROOT/$f" | grep -v '<path>' | head -1 | cut -d: -f1)
@@ -273,11 +294,11 @@ SITES
 @test "run notes: the run, the shared Reports rule and the guard name the same notes file and Sent heading" {
   # The run writes the file and moves a note under the Sent heading, the shared rule tells each agent to read the
   # file but not that section, and the guard keeps agents from writing it: the three must name the same values.
-  run_skill=$(tr '\n' ' ' < "$REPO_ROOT/skills/run/SKILL.md" | tr -s ' ')
-  rule=$(reports_rule skills/review-loop/steps.md)
+  run_skill=$(tr '\n' ' ' < "$REPO_ROOT/skills/run/cases/notes.md" | tr -s ' ')
+  rule=$(reports_rule skills/pipeline-laws/shared-rules.md)
   guard=$(cat "$REPO_ROOT/hooks/protect-checks.sh")
   for want in '.tasks/<slug>/notes.md' '## Sent with Change the spec'; do
-    [[ "$run_skill" == *"$want"* ]] || { echo "skills/run/SKILL.md doesn't name: $want"; return 1; }
+    [[ "$run_skill" == *"$want"* ]] || { echo "skills/run/cases/notes.md doesn't name: $want"; return 1; }
     [[ "$rule" == *"$want"* ]] || { echo "the Reports rule doesn't name: $want"; return 1; }
   done
   [[ "$guard" == *'.tasks/<slug>/notes.md'* ]] || { echo "hooks/protect-checks.sh doesn't name: .tasks/<slug>/notes.md"; return 1; }
@@ -411,8 +432,12 @@ SITES
 
 # Step 6 of the plan steps joined into one line, as the case above joins the plan.html rule; and the part of it from
 # one bold-led paragraph's lead to the next one's (empty when the lead isn't there).
+# Step 6, with the approval call's own file where the step names it.
 plan_step6() {
-  awk '/^## 6\. Approval/{on=1} on' "$REPO_ROOT/skills/plan/steps.md" | tr '\n' ' ' | tr -s ' '
+  awk -v call="$REPO_ROOT/skills/plan/cases/approval-call.md" '
+    /^## 6\. Approval/ { on = 1 } !on { next }
+    /^\*\*The approval call\.\*\*/ { while ((getline line < call) > 0) print line; skip = 1; next }
+    skip && /^$/ { skip = 0 } !skip' "$REPO_ROOT/skills/plan/steps.md" | tr '\n' ' ' | tr -s ' '
 }
 step6_part() {
   local rest="${step6#*"$1"}"
@@ -544,7 +569,7 @@ step6_part() {
   done
   # Step 7 takes the drop list from the saved file, not from a reply.
   grep -qF "sed -n '/^Drop before merging:/,/^---\$/p' .tasks/<slug>/pr.md" "$REPO_ROOT/skills/pr-draft/steps.md"     || { echo "the PR draft doesn't take the drop list from pr.md"; return 1; }
-  grep -F 'disputed.md' "$REPO_ROOT/skills/review-loop/steps.md" | grep -qF '**Disputed** section of `.tasks/<slug>/review/builder.md`'
+  grep -F 'disputed.md' "$REPO_ROOT/skills/review-loop/cases/disputes.md" | grep -qF '**Disputed** section of `.tasks/<slug>/review/builder.md`'
   for f in skills/review-loop/steps.md skills/blind-test/steps.md; do
     grep -qF 'only this, and its `Report file:` line' "$REPO_ROOT/$f" || { echo "$f: a bare prompt loses its Report file line"; return 1; }
   done
@@ -594,7 +619,7 @@ GONE
 skills/build/steps.md|proof|.tasks/<slug>/proof-build.md
 skills/review-loop/steps.md|review|.tasks/<slug>/review/round-<N>/<file>
 skills/review-loop/steps.md|review|.tasks/<slug>/review/round-<N>/votes.md
-skills/review-loop/steps.md|review|.tasks/<slug>/review/round-<N>/disputes.md
+skills/review-loop/cases/disputes.md|review|.tasks/<slug>/review/round-<N>/disputes.md
 skills/review-loop/steps.md|build|.tasks/<slug>/review/builder.md
 skills/review-loop/steps.md|proof|.tasks/<slug>/proof-final.md
 skills/review/SKILL.md|review|.tasks/<id>/run-<N>/<file>
@@ -614,7 +639,7 @@ skills/blind-test/steps.md|proof|.tasks/<slug>/proof-final.md
 skills/pr-draft/steps.md|proof|.tasks/<slug>/proof-final.md
 skills/pr-draft/steps.md|merged-base|.tasks/<slug>/proof-merge.md
 skills/pr-draft/steps.md|pr|.tasks/<slug>/pr.md
-skills/run/SKILL.md|proof|.tasks/<slug>/proof-final.md
+skills/run/cases/merge-refused.md|proof|.tasks/<slug>/proof-final.md
 skills/spec-and-eval/steps.md|research|.tasks/<slug>/research.md
 skills/spec-and-eval/steps.md|review|.tasks/<slug>/spec-review/feasibility.md
 skills/spec-and-eval/steps.md|review|.tasks/<slug>/spec-review/improver.md
@@ -806,7 +831,7 @@ subsection() {
 }
 
 @test "a later blind run's stop leaves the run uncounted" {
-  flat=$(tr '\n' ' ' < "$REPO_ROOT/skills/blind-test/steps.md" | tr -s ' ')
+  flat=$(tr '\n' ' ' < "$REPO_ROOT/skills/blind-test/cases/run-stopped.md" | tr -s ' ')
   for want in 'quorum-state set blind_runs <run - 1>' 'quorum-state set status CONVERGED' '## Blind run <run> stopped'; do
     [[ "$flat" == *"$want"* ]] || { echo "the blind test's stop doesn't say: $want"; return 1; }
   done
@@ -1240,7 +1265,7 @@ pr_step() { awk -v a="$1" -v b="$2" 'index($0, b) == 1 { f = 0 } index($0, a) ==
   # The re-proof shows its Result: line and the path, not the file.
   holds "$(printf '%s' "$step3" | tr '\n' ' ' | tr -s ' ')" 'show what `quorum-say --task <slug> proven` prints, as it is, not the file'     || { echo "$f: step 3's re-proof doesn't show only its Result: line and the path"; return 1; }
   # Run's re-proof: starting the prover once more for a report that fails its check is not a second re-proof.
-  tr '\n' ' ' < "$REPO_ROOT/skills/run/SKILL.md" | tr -s ' '     | grep -qF 'Starting the prover once more because its report failed that check is part of this one re-proof'     || { echo "skills/run/SKILL.md doesn't say a report-check retry is not a second re-proof"; return 1; }
+  tr '\n' ' ' < "$REPO_ROOT/skills/run/cases/merge-refused.md" | tr -s ' '     | grep -qF 'Starting the prover once more because its report failed that check is part of this one re-proof'     || { echo "skills/run/cases/merge-refused.md doesn't say a report-check retry is not a second re-proof"; return 1; }
   text=$(cat "$REPO_ROOT/$f")
   rm=$(line_of "$text" 'rm -f .tasks/<slug>/proof-merge.md')
   base=$(line_of "$text" 'quorum-overlap --task <slug> base')
@@ -1271,10 +1296,10 @@ pr_step() { awk -v a="$1" -v b="$2" 'index($0, b) == 1 { f = 0 } index($0, a) ==
 
 @test "spec-and-eval inits SPECCING, a status quorum-state accepts" {
   # Step 4.1 and the Redesign each init the task; any word after `init <RISK> ` counts, a placeholder included.
-  f="$REPO_ROOT/skills/spec-and-eval/steps.md"
-  n=$(grep -cE 'init <RISK> [^ `.,;)]+' "$f")
-  [ "$n" -ge 2 ] || { echo "steps.md has $n init <RISK> lines, not 2 or more"; return 1; }
-  words=$(grep -oE 'init <RISK> [^ `.,;)]+' "$f" | sed 's/.* //' | sort -u)
+  text=$(stage_text spec-and-eval)
+  n=$(grep -cE 'init <RISK> [^ `.,;)]+' <<<"$text")
+  [ "$n" -ge 2 ] || { echo "the stage has $n init <RISK> lines, not 2 or more"; return 1; }
+  words=$(grep -oE 'init <RISK> [^ `.,;)]+' <<<"$text" | sed 's/.* //' | sort -u)
   [ "$words" = SPECCING ] || { echo "steps.md inits: $words"; return 1; }
   make_repo
   "$BIN/quorum-state" --task t init LOW "$words"
@@ -1313,7 +1338,7 @@ pr_step() { awk -v a="$1" -v b="$2" 'index($0, b) == 1 { f = 0 } index($0, a) ==
 spec-and-eval/steps.md|spec`
 plan/steps.md|plan`
 plan/steps.md|approved`
-plan/steps.md|changing <N>`
+plan/cases/approval-call.md|changing <N>`
 review-loop/steps.md|round <N>`
 review-loop/steps.md|fixed <N>`
 review-loop/steps.md|proven`
@@ -1383,7 +1408,7 @@ skills/plan/steps.md|Use the slug in|plan
 skills/pr-draft/steps.md|Use the slug in|pr-draft
 skills/pipeline-laws/SKILL.md|Find the active task with|pipeline-laws
 skills/run/SKILL.md|prints a slug whose status isn't|run
-skills/spec-and-eval/steps.md|At `SPECCING`, the spec goes on|spec-and-eval
+skills/spec-and-eval/cases/resume.md|At `SPECCING`, the spec goes on|spec-and-eval
 ROWS
 }
 
@@ -1441,14 +1466,18 @@ ROWS
   for want in 'quorum-learned-rule cited' '--round'; do
     holds "$sub6" "$want" || { echo "sub-step 6 doesn't name: $want"; return 1; }
   done
-  disputes=$(awk '/^\*\*Disputes\.\*\*/ { f = 1 } f && /^## / { exit } f' "$f")
-  [ -n "$disputes" ] || { echo "review-loop/steps.md has no **Disputes.** paragraph"; return 1; }
+  disputes=$(awk '/^\*\*Disputes\.\*\*/ { f = 1 } f && /^## / { exit } f' "$REPO_ROOT/skills/review-loop/cases/disputes.md")
+  [ -n "$disputes" ] || { echo "review-loop/cases/disputes.md has no **Disputes.** paragraph"; return 1; }
   for want in 'quorum-learned-rule cited' '--disputes'; do
     holds "$disputes" "$want" || { echo "the Disputes paragraph doesn't name: $want"; return 1; }
   done
   gate=$(subsection skills/run/SKILL.md '### The end gate')
   [ -n "$gate" ] || { echo "run/SKILL.md has no end gate"; return 1; }
-  for want in 'quorum-learned-rule cited' 'quorum-learned-rule remove' '/quorum:codify-lesson'; do
+  for want in 'quorum-learned-rule cited' 'skills/run/cases/learned-rules.md'; do
+    holds "$gate" "$want" || { echo "the end gate doesn't name: $want"; return 1; }
+  done
+  gate=$(cat "$REPO_ROOT/skills/run/cases/learned-rules.md")
+  for want in 'quorum-learned-rule remove' '/quorum:codify-lesson'; do
     holds "$gate" "$want" || { echo "the end gate doesn't name: $want"; return 1; }
   done
 }
@@ -1485,7 +1514,7 @@ ROWS
     holds "$split" "$want" || { echo "skills/plan/steps.md: A split doesn't say: $want"; return 1; }
   done
   grep -qF -- '- **Decide:** Split this into linked PRs:' "$REPO_ROOT/agents/planner.md"
-  grep -qF '`Split:` lines' "$REPO_ROOT/skills/spec-and-eval/steps.md"
+  grep -qF '`Split:` lines' "$REPO_ROOT/skills/spec-and-eval/cases/redesign.md"
 }
 
 @test "each agent's effort in its file is the one models.md lists for it" {
@@ -1499,4 +1528,26 @@ ROWS
     [ "$listed" = "${set_to:-session}" ] \
       || { echo "agents/$name.md has effort '${set_to:-session}', models.md lists '$listed'"; return 1; }
   done
+}
+
+@test "steps: an agent cut off by a service error is tried again apart from the Reports rule, and a usage limit isn't" {
+  f=skills/pipeline-laws/cut-off.md
+  for want in 'Agent terminated early due to an API error' 'up to 3 more times' '**A usage limit**' "Don't try again" 'git status --porcelain'; do
+    grep -qF -- "$want" "$REPO_ROOT/$f" || { echo "$f doesn't say: $want"; return 1; }
+  done
+  [[ "$(reports_rule skills/pipeline-laws/shared-rules.md)" == *'<plugin root>/skills/pipeline-laws/cut-off.md'* ]]
+}
+
+@test "steps: a run passes --keep-going, the stages know it, and the waiting kinds are ones quorum-state takes" {
+  asking="$REPO_ROOT/skills/pipeline-laws/asking.md"
+  grep -q '^## Answer or wait$' "$asking"
+  grep -qF -- "every stage's arguments also hold \`--keep-going\`" "$REPO_ROOT/skills/run/SKILL.md"
+  for g in spec-and-eval plan build research; do
+    grep -qF -- '--keep-going' "$REPO_ROOT/skills/$g/steps.md" || { echo "$g doesn't know --keep-going"; return 1; }
+    grep -qF -- '**Answer or wait**' "$REPO_ROOT/skills/$g/steps.md" || { echo "$g doesn't name the table"; return 1; }
+  done
+  kinds=" $(sed -n "s/^WAIT_KINDS=['\"]*\([^'\"]*\).*/\1/p" "$REPO_ROOT/bin/quorum-state") "
+  used=$(awk -F '|' '/^## /{ f = ($0 == "## Answer or wait") } f && NF == 5 { k = $4; gsub(/[` ]/, "", k); if (k != "" && k != "Kind" && k !~ /^-+$/) print k }' "$asking" | sort -u)
+  [ -n "$used" ]
+  for k in $used; do [[ "$kinds" == *" $k "* ]] || { echo "no such kind: $k (kinds:$kinds)"; return 1; }; done
 }

@@ -186,7 +186,7 @@ confirm. The tier decides how many layers the task gets. When in doubt between t
 
 | Tier | For | What it adds |
 |---|---|---|
-| LOW | Changes a user can't reach: docs and copy, tests, internal refactors covered by existing tests, code behind an off-by-default flag. Also a [small visible change](#small-visible-changes) | Two spec reviewers. One plan reviewer and one code reviewer, plus one for each of tests, UI or docs it touches. Research only with `--research`, or when you pick it at the spec. No security pass, no blind test, and no human line review if green |
+| LOW | Changes a user can't reach: docs and copy, tests, internal refactors covered by existing tests, code behind an off-by-default flag. Also a [small visible change](#small-visible-changes) or a [small crash fix](#small-crash-fixes) | Two spec reviewers. One plan reviewer and one code reviewer, plus one for each of tests, UI or docs it touches. Research only with `--research`, or when you pick it at the spec. No security pass, no blind test, and no human line review if green |
 | MEDIUM | Anything else a user can see or run: a new or changed command, flag, endpoint, page or output format | Research. Four to six plan reviewers, and three to five code reviewers. A blind test with live accessibility checks and friction triage. A focused human review. A security pass only with `security_on_medium` |
 | HIGH | Data, money or security: auth, money, deleting, overwriting or migrating data, security boundaries, core state machines, build pipelines | Everything MEDIUM gets, plus the security reviewer on the plan, a blocking security pass, and a human architectural sign-off |
 
@@ -212,6 +212,12 @@ You decide which paths are risky, once per repo. The first time it matters, Quor
 
 The list decides twice: on the files Quorum expects to change, and in every review round on the files that really
 changed. If a risky one turns up, the task becomes MEDIUM and gets everything a MEDIUM task gets from there on.
+
+### Small crash fixes
+
+A bug fix that only turns a crash into the result you expected is LOW too, when it touches at most three files besides
+tests and docs. It doesn't need an approved list of risky paths. If you have one and the fix touches a path on it, the
+fix is MEDIUM, and a crash in sign-in, payments or stored data is still HIGH.
 
 ## Where Quorum asks you
 

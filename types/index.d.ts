@@ -560,7 +560,7 @@ export type RunStage = 'spec' | 'plan' | 'build' | 'review' | 'blind' | 'pr'
 
 // This session's run marker (.tasks/.run-sessions/<session>), as `quorum-run enter` wrote it: the `HH:MM` the run
 // started ('' when line 1 isn't a time), the stage `--until` named ('' for none), and whether `--yes` was given.
-export type RunMarker = { since: string; until: RunStage | ''; isYes: boolean }
+export type RunMarker = { since: string; until: RunStage | ''; isYes: boolean; isStep?: true }
 
 // The command skill (COMMAND_SKILLS) a session last started: its normalized name, its masked arguments ('' for none),
 // when it was written, `n`, the count of record starts (each write that starts a record stores the stored `n` plus 1),
@@ -641,7 +641,9 @@ export type ReviewFacts = {
 }
 
 // A task as the home page lists it, and a map with its progress.
-export type HomeTask = OtherTask & { title: string }
+// `waiting`: the question the task waits for the person to answer (`waiting_on` without its kind), and since when, as
+// `YYYY-MM-DD HH:MM`; absent when it waits for none.
+export type HomeTask = OtherTask & { title: string; waiting?: { question: string; since: string } }
 export type HomeMap = { slug: string; title: string; merged: number; total: number; next: string }
 
 // The home page (hooks/dashboard/read/home.ts): the repo's unfinished tasks in orderOthers' order, its maps, the follow-ups no

@@ -16,6 +16,9 @@
 #     checks   RESULT COUNT                      hooks/stop-verify.sh: failed, timeout or killed, with how many in a row; or
 #                                                passed, once, after any of them
 #     step     K COMMIT FILES CHECKS SECONDS     quorum-say: step K was built. CHECKS is `pass` or `unconfirmed`
+#     waiting  KIND QUESTION                     quorum-state wait: the task waits for the person's answer
+#     resumed  KIND                              quorum-state resume: they answered it
+#     choice   QUESTION ANSWER WHY               quorum-state took: a choice was taken without asking them
 #     answer   N done|left WHY                   quorum-say: comment N of comments.tsv was answered
 # A reader skips a kind it doesn't know. Bash 3.2 compatible.
 task_record() {

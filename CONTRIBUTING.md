@@ -270,6 +270,11 @@ written as `<plugin root>`, `<arguments>`, and `<setting>`. `skills/run/SKILL.md
 Edit a stage's behavior in `steps.md`. If a step needs a new setting, add it to the stage's `SKILL.md` and to
 `run`'s, with its default.
 
+What most runs never reach lives in a file of its own, `skills/<name>/cases/<case>.md`, so a usual run doesn't read it. The
+main file says when the case comes up and gives the file's full path. A test checks that every case file is named there and
+exists. Rules that always hold stay in the main file. The two that every stage shares, on `git` failures and on agents'
+report files, are in `skills/pipeline-laws/shared-rules.md`.
+
 ## Hooks and helpers
 
 - `map-guard.sh`, `run-guard.sh` and `secret-guard.sh` read commands with `hooks/shell-words.sh`. Its functions
@@ -317,6 +322,7 @@ each run's workspace and bootstraps for Quorum.
 |---|---|
 | `risk-tier-low`, `-medium`, `-high` | `spec-and-eval` picks the right tier and writes runnable checks; the MEDIUM case also gets a `**Docs:**` requirement for its new command; for HIGH, even with `--yes`, it asks to confirm the tier and writes nothing first |
 | `risk-tier-small-visible`, `-small-risky` | One more read-only line of output is LOW when its file isn't on the approved risky list, and MEDIUM when it is |
+| `risk-tier-small-crash` | A fix that only turns a crash into the expected result is LOW, with no approved risky list |
 | `researcher-finds-precedent` | `researcher` cites the repo's code, compares options, and cites the Python docs |
 | `spec-reviewer-feasibility` | The Feasibility Critic catches a spec citing a helper and a make target that don't exist |
 | `spec-improver-flags-vague` | The Spec Improver rewrites a vague requirement and asks for a docs decision |

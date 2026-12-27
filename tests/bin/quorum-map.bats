@@ -302,3 +302,136 @@ SH
   [ "$status" -eq 0 ]
   [ "$(printf '%s\n' "$output" | cut -f1-3 | tr '\t' ' ')" = "1 merged task-1" ]
 }
+
+# ---- Task claims
+
+three_ready() {
+  printf '1. One · tier: LOW · blocked by: none · decisions: none\n2. Two · tier: LOW · blocked by: none · decisions: none\n3. Three · tier: LOW · blocked by: 1 · decisions: none\n' > .tasks/map-billing/tasks.md
+}
+
+@test "take-task: each session gets its own task, the same one when it asks again, and exit 1 when none is left" {
+  three_ready
+  [ "$(qm take-task s1)" = 1 ]
+  [ "$(qm take-task s2)" = 2 ]
+  [ "$(qm take-task s1)" = 1 ]
+  [ "$(qm tasks | cut -f1-3 | tr '\t\n' ' |')" = "1 claimed -|2 claimed -|3 blocked -|" ]
+  run qm take-task s3;  [ "$status" -eq 1 ]; [ -z "$output" ]
+  run qm next-task;     [ "$status" -eq 1 ]
+  run qm take-task '../x'; [ "$status" -eq 2 ]
+}
+
+@test "take-task: sessions that ask at the same moment never get the same task" {
+  for i in 1 2 3 4 5 6; do printf '%s. Task %s · tier: LOW · blocked by: none · decisions: none\n' "$i" "$i"; done > .tasks/map-billing/tasks.md
+  for i in 1 2 3 4 5 6; do qm take-task "s$i" > "got.$i" & done
+  wait
+  [ "$(cat got.* | sort -n | tr '\n' ' ')" = "1 2 3 4 5 6 " ]
+}
+
+@test "take-task: one session gets a task even where mkdir succeeds on a folder another process just made" {
+  # uutils coreutils' mkdir, Ubuntu 26.04's: it reports success when the folder turns up meanwhile. Here it always does.
+  mkdir fake; printf '#!/bin/sh\n/bin/mkdir -p "$@"\n' > fake/mkdir; chmod +x fake/mkdir
+  for i in 1 2 3 4 5 6; do printf '%s. Task %s · tier: LOW · blocked by: none · decisions: none\n' "$i" "$i"; done > .tasks/map-billing/tasks.md
+  for i in 1 2 3 4 5 6; do PATH="$PWD/fake:$PATH" qm take-task "s$i" > "got.$i" & done
+  wait
+  [ "$(cat got.* | sort -n | tr '\n' ' ')" = "1 2 3 4 5 6 " ]
+}
+
+@test "take-task: of sessions that find the same old claim at the same moment, one gets the task" {
+  printf '1. One · tier: LOW · blocked by: none · decisions: none\n' > .tasks/map-billing/tasks.md
+  qm claim-task 1 gone
+  touch -t 202001010000 .tasks/map-billing/claims/1/session
+  for i in 1 2 3 4 5 6; do { qm take-task "s$i" || true; } > "got.$i" & done
+  wait
+  [ "$(cat got.*)" = 1 ]
+}
+
+@test "claim-task: exit 3 names the session that holds it, and a blocked or missing task is refused" {
+  three_ready
+  qm claim-task 2 s1
+  qm claim-task 2 s1
+  run --separate-stderr qm claim-task 2 s2
+  [ "$status" -eq 3 ]; [[ "$stderr" == *"session s1 already took task 2"* ]]
+  run --separate-stderr qm claim-task 3 s2
+  [ "$status" -eq 1 ]; [[ "$stderr" == *"task 3 isn't ready: blocked"* ]]
+  run qm claim-task 9 s2; [ "$status" -eq 2 ]
+}
+
+@test "release-task gives back only the session's own claim, and unclaim gives back all of them" {
+  three_ready
+  qm claim-task 1 s1; qm claim-task 2 s1
+  qm release-task 1 s2
+  [ "$(qm tasks | head -n 1 | cut -f2)" = claimed ]
+  qm release-task 1 s1
+  [ "$(qm next-task)" = 1 ]
+  qm claim-task 1 s2
+  "$BIN/quorum-map" unclaim s1
+  [ "$(qm tasks | cut -f1-2 | tr '\t\n' ' |')" = "1 claimed|2 ready|3 blocked|" ]
+}
+
+@test "a claim more than a day old no longer counts, and the next session takes it over" {
+  three_ready
+  qm claim-task 1 s1
+  touch -t 202001010000 .tasks/map-billing/claims/1/session
+  [ "$(qm next-task)" = 1 ]
+  [ "$(qm take-task s2)" = 1 ]
+  [ "$(cat .tasks/map-billing/claims/1/session)" = s2 ]
+}
+
+@test "a started task shows its status, not the claim that came before it" {
+  three_ready
+  qm claim-task 1 s1
+  mkdir -p .tasks/one
+  printf -- '---\nmap: billing\nmap_task: 1\nstatus: PLANNING\n---\n' > .tasks/one/state.md
+  [ "$(qm tasks | head -n 1 | cut -f1-3)" = "$(printf '1\tPLANNING\tone')" ]
+}
+
+@test "a clear hands the session's claims to the session that follows it" {
+  three_ready
+  qm claim-task 2 old-1
+  mkdir -p .tasks/.run-sessions; printf '2026-12-01 10:00\n' > .tasks/.run-sessions/old-1
+  clear_fixture
+  CLAUDE_CODE_SESSION_ID=new-1 "$BIN/quorum-map" enter new-1 billing 2>/dev/null
+  [ "$(qm take-task new-1)" = 2 ]
+}
+
+# ---- a task built on a finished one that hasn't merged
+
+# state N SLUG STATUS [BASE]: map task N started as SLUG, with a branch of its own.
+started_as() {
+  mkdir -p ".tasks/$2"
+  printf -- '---\nslug: %s\nmap: billing\nmap_task: %s\n%sstatus: %s\n---\n' "$2" "$1" "${4:+base_task: $4
+}" "$3" > ".tasks/$2/state.md"
+  git branch -f "feat/$2"
+}
+chain_map() {
+  printf '1. One · tier: LOW · blocked by: none · decisions: none\n2. Two · tier: LOW · blocked by: 1 · decisions: none\n3. Three · tier: LOW · blocked by: 1, 2 · decisions: none\n4. Four · tier: LOW · blocked by: 3 · decisions: none\n5. Five · tier: LOW · blocked by: 1, 6 · decisions: none\n6. Six · tier: LOW · blocked by: none · decisions: none\n' > .tasks/map-billing/tasks.md
+}
+
+@test "take-task --stack: a blocked task is built on the finished one it waits on, and only when nothing is ready" {
+  chain_map
+  started_as 1 one BUILDING; started_as 6 six BUILDING
+  run qm take-task s1 --stack; [ "$status" -eq 1 ]; [ -z "$output" ]
+  started_as 1 one AWAITING-HUMAN
+  run qm take-task s1; [ "$status" -eq 1 ]
+  [ "$(qm take-task s1 --stack)" = "$(printf '2\tone')" ]
+  # Another session finds it taken, and nothing else can start: 5 also waits on six, which isn't finished.
+  run qm take-task s2 --stack; [ "$status" -eq 1 ]; [ -z "$output" ]
+  # Both of 5's are finished, but neither is built on the other, so no one branch has the code of both.
+  started_as 6 six READY
+  run qm base-task 5; [ "$status" -eq 1 ]
+  run qm take-task s1 --other; [ "$status" -eq 2 ]
+}
+
+@test "take-task --stack: at most three unmerged tasks stand on each other" {
+  chain_map
+  started_as 1 one READY; started_as 2 two READY one; started_as 6 six BUILDING
+  [ "$(qm base-task 3)" = two ]
+  run --separate-stderr qm claim-task 3 s1; [ "$status" -eq 1 ]
+  [ "$(qm claim-task 3 s1 --stack)" = two ]
+  run qm claim-task 3 s2 --stack; [ "$status" -eq 3 ]
+  started_as 3 three READY two
+  run qm base-task 4; [ "$status" -eq 1 ]
+  # The lowest one merged: there is room for one more.
+  sed -i.bak 's/^status: READY/status: MERGED/' .tasks/one/state.md
+  [ "$(qm base-task 4)" = three ]
+}

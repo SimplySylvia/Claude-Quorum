@@ -29,6 +29,55 @@ to ask. This file decides how each question is worded. The rules are numbered, a
    For example, the plan approval call in `skills/plan/steps.md` keeps its header `Approve plan`, its question and
    its labels. These rules apply to the parts the skill leaves free.
 
+## Answer or wait
+
+A run keeps going: `/quorum:run` passes `--keep-going` to each stage it follows, unless the user asked for `--step`. With that flag, a question is asked only
+when the answer can't be undone, costs money, or is one only the user knows. Quorum takes its own recommended answer to every
+other one and writes it down. Without the flag, a stage asks every question its steps name.
+
+| Question | With `--keep-going` | Kind |
+|---|---|---|
+| Why the user wants the change, when the request they just typed doesn't say | **Ask** right away, before anything else | |
+| The risk tier and the spec's choices, LOW or MEDIUM | Take the recommended answers | |
+| A HIGH risk tier | **Wait** | `spec` |
+| A choice in the spec that the request, the code and the map don't settle and only the user can (what a requirement means, what is in scope, a trade-off between two requirements) | **Wait** | `spec` |
+| The requirements drawn from a ticket, or a ticket that can't be saved | **Wait**: the ticket is someone else's words | `ticket` |
+| Research: the sub-questions, the approach, the assumptions to confirm | Take the recommended answers | |
+| Which paths never count as small, the first time in a repo | Not now: the change is MEDIUM | |
+| Mockup sign-off | **Wait** | `mockup` |
+| Plan approval and its Decide questions, LOW or MEDIUM, with no `[IMPORTANT]` finding left | Take the recommended answers | |
+| Plan approval, HIGH, or with an `[IMPORTANT]` finding left | **Wait** | `plan` |
+| Unlocking or changing the approved checks | **Wait** | `checks` |
+| A finding or a note that would change the spec | **Wait** | `note` |
+| Which models to use, the first time in a repo | `inherit` for each group | |
+| A limit: the review rounds or the blind tests are used up | Carry on once, as the review loop and the blind test say, then **wait** | `limit` |
+| A `/clear` offer | Don't offer, and go on | |
+| Files that another session left behind | Leave them, and show them | |
+| Another task is using the working tree | Build in a worktree. When no worktree can be made, **wait** | `end` |
+| Worktrees of tasks that have merged | Leave them, and name them | |
+| What a new worktree needs | The Setup command `quorum-detect-stack` prints, or nothing | |
+| The user's review, and the end gate | **Wait** | `review` |
+| Merge, push, open a PR, post, file, spend money or delete | **Wait**, always | `end` |
+
+A question with no row: take the recommended answer when a wrong one is easy to undo, and wait otherwise. What `--yes` takes
+without asking is taken here too, unless a row says **Ask** or **Wait**.
+
+**Take an answer.** Write each one down as you take it, one call each, with the question, the answer and the reason in plain
+words and single quotes (a `'` in them as `'\''`):
+
+`quorum-state --task <slug> took '<question>' '<answer>' '<why>'`
+
+A choice taken before the task exists is written down right after its `quorum-state init`. Say nothing about it in the chat
+then: `quorum-say --task <slug> choices` shows them all, at the stage's end where the steps say so, at the user's review, and
+the PR description lists them. A choice with no real alternative isn't one: don't write it down.
+
+**Wait.** Once the task's `state.md` exists, first run `quorum-state --task <slug> wait <kind> '<question>'`, with the
+question in one plain sentence, so every session and the dashboard can show it. In a `/quorum:run`, then look whether another
+task is free (its `SKILL.md`, **Moving on**): if so, the run goes on with that one, and asks this later. Otherwise ask, as the
+rules above say. When the
+answer is there, run `quorum-state --task <slug> resume` and go on. No answer, or a turn that ends on the question, leaves it
+saved.
+
 ## Before and after
 
 **Before.** The spec step asked this, in one question:

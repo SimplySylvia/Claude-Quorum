@@ -82,6 +82,7 @@ hands them off as tasks. The idea comes from Matt Pocock's
 3. **Hand it off.** With nothing left to decide, it writes `tasks.md`: vertical slices, each one pull request, with
    its tier, the tasks it waits on, and the decisions it rests on. It's reviewed (below), then you approve it.
 4. **Build it.** `/quorum:run --map <slug>` takes the next task whose blockers have merged through every stage.
+   With none left, it can build one on a finished task that only waits for your review. When that task ends or waits for you, the run goes on with the next ready one ([how](running-a-task.md#when-a-task-waits)).
    `/quorum:spec-and-eval --from-map <slug> <n>` starts one by number. The spec saves the map's decisions to
    `decisions.md` and writes them into the requirements and non-goals, without asking again. The spec reviewers and
    the planner read them too.
@@ -100,5 +101,7 @@ hands them off as tasks. The idea comes from Matt Pocock's
 
 - Only you can answer a `grilling` or `prototype` ticket: `quorum-map resolve` refuses one the agent answered.
 - A task starts only once the tasks it waits on have **merged**, since its branch starts from the default branch.
-- `quorum-map --map <slug> tasks` shows which tasks have started, merged, or are ready.
+- Two sessions can build one map side by side. Each takes its task before it writes the spec, so they never start the
+  same one. A task goes back when its session ends without starting it, or after a day.
+- `quorum-map --map <slug> tasks` shows which tasks have started, merged, are taken, or are ready.
 - `quorum-map check` finds a broken map: a cycle, a ticket with no question, or a decision missing from the index.

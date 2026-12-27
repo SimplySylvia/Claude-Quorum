@@ -10,6 +10,7 @@
 # os_found DIR ASKED       a research round is back: how many of the ASKED questions have a file in DIR/research/
 # os_researched DIR        the research is finished: the answer, then what the person must confirm
 # os_reviewed ID N         run N of a review with no task has voted
+# os_waiting               every task that waits for the person, the oldest first
 # os_setup                 what Quorum found in this folder, and what is still missing
 #
 # A card ends with what to do next, `- **<words>:** `/quorum:…``, which the dashboard turns into buttons
@@ -55,6 +56,17 @@ _os_best() {
     END { best = -1
       for (k = 1; k <= NR; k++) if (st[n[k]] == "ready") { ready++; split("", seen); count = 0; mark(n[k]); if (count > best) { best = count; pick = n[k] } }
       print ready + 0, pick }'
+}
+
+# os_waiting: a line for each row of `quorum-state waiting`.
+os_waiting() {
+  local all n
+  all=$("$OS_BIN/quorum-state" waiting 2>/dev/null) || return 1
+  [ -n "$all" ] || return 1
+  n=$(printf '%s\n' "$all" | grep -c .)
+  if [ "$n" = 1 ]; then printf '**1 task waits for you**\n\n'; else printf '**%s tasks wait for you**\n\n' "$n"; fi
+  # shellcheck disable=SC2016  # the backticks are Markdown
+  printf '%s\n' "$all" | awk -F '\t' '{ printf "- **%s:** %s · since %s · `/quorum:run %s`\n", $1, $5, substr($3, 1, 10), $1 }'
 }
 
 os_mapped() {

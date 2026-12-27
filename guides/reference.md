@@ -53,13 +53,14 @@ Takes a task through every stage, or continues the active one or the task you na
 | Flag | Values | What it does |
 |---|---|---|
 | `--until` | `spec` `plan` `build` `review` `blind` `pr` | Stops after that stage. Run again with no request, or `/quorum:run <slug>`, to continue. `build` stops after the simplify pass, before the early blind test. |
+| `--step` | | Asks every question, instead of [answering the easy ones itself](running-a-task.md#what-it-decides-for-you). `"step": true` in `.claude/quorum.json` does it for the whole repo. |
 | `--fast` | | LOW only: a short spec with no spec reviewers, no plan round, and one reviewer. Dropped for MEDIUM, HIGH, or `--from-ticket`. |
 | `--bug` | | Reproduces the bug first. Done only at `Bug: VERIFIED`. |
-| `--worktree` | | Builds the task in its own git worktree, `.claude/worktrees/<slug>`. |
+| `--worktree` / `--no-worktree` | | Builds the task in its own git worktree, `.claude/worktrees/<slug>`, or doesn't. Default: on for a task from a map, off for others. |
 | `--switch-anyway` | | Switches a [busy main working tree](running-a-task.md#busy-tree)'s branch all the same. Only you choose it. |
 | `--research` / `--no-research` | | Turns the researcher on or off. Default: on for MEDIUM and HIGH, off for LOW. |
 | `--deep-research` | `quick` `standard` `deep` | Lensed researchers in parallel, every claim checked against its source. Default `standard`. |
-| `--map` | `<map>` | Starts the next ready task of a cleared map. |
+| `--map` | `<map>` | Starts the next ready task of a cleared map, and goes on with the one after it when that one ends or [waits for you](running-a-task.md#when-a-task-waits). |
 | `--from-ticket` | `<ref>` | Starts from a ticket. Can't be combined with a request or `--map`. See [`quorum-ticket`](#quorum-ticket). |
 | `--yes`, `--models` | | See [Flags every command shares](#flags-every-command-shares). |
 
@@ -81,7 +82,7 @@ any other status it says which command comes next.
 |---|---|---|
 | `--bug`, `--research`, `--no-research`, `--deep-research` | | As in [`run`](#quorumrun). |
 | `--from-research` | `<slug> [<n>]` | Starts from an earlier `/quorum:research` report and its candidate `<n>`, without researching again. |
-| `--from-map` | `<map> <n>` | Starts task `<n>` of a cleared map's `tasks.md`, from the map's decisions. |
+| `--from-map` | `<map> <n>` | Starts task `<n>` of a cleared map's `tasks.md`, from the map's decisions. `--on <slug>`, which a run adds, builds it on a finished task that hasn't merged. |
 | `--from-ticket` | `<ref>` | Starts from a ticket, saved as quoted data in `ticket.md`. |
 | `--redesign` | `<slug>` | Restarts a `HALTED` task from one of its redesign options, at `SPECCING`. The old state is kept as `state.halted-<n>.md`. `proof-build.md`, `proof-final.md`, `simplify.md`, `plan.md`, `notes.md` and `spec-review/` move aside with the same `<n>`, such as `plan.halted-<n>.md`. |
 | `--models` | | See [shared flags](#flags-every-command-shares). |
@@ -380,10 +381,11 @@ there isn't printed.
 | You approve it, or ask for changes | `✓ **You approved the plan** · 1 check file unlocked · building next`, `↻ **The plan is being changed** · 3 requests from you` | `state.md`, your answer |
 | A review round has voted | `**Review round 1 found 2 problems**`, each with its place, and how many were dropped; or `✓ **Review round 2 found nothing important**` | `review/round-<n>/` |
 | The fixes are in | `✓ **Both fixed** · checks pass again · round 2 reads only the new lines` | the same, and the checks' stamp |
+| It decided things without asking | `**Decided without asking you: 3**`, each with its answer and why | `choices.tsv` |
 | It went on past a limit | `**Carrying on: one last fix, checked once**`, with **Fixing** and **Saved for your review** | `state.md`'s `## Default taken` |
 | A first-time user tried it | `✓ **It works for someone new**`, or a card with **Tried to**, **Stuck on**, **To fix** and **Small** | `blind/` |
 | Everything is proven | `✓ **All 4 requirements met** · 24 of 24 checks, at 3d2c1b0`, or a card naming each gap | `proof-final.md` |
-| It's your review | `**Your move: look before it ships**`, with **Look at**, **Nobody asked for**, **Not checked by the builder**, **Undo** and **For later** | the proof, `rd.md`, `not-checked.tsv`, `blind/` |
+| It's your review | `**Your move: look before it ships**`, with **Look at**, **Decided without you**, **Nobody asked for**, **Not checked by the builder**, **Undo** and **For later** | the proof, `rd.md`, `choices.tsv`, `not-checked.tsv`, `blind/` |
 | It's merged | `**Merged into main**`, with the commit and whether the branch can go. When the checks fail there, the stop card has the undo | git |
 | The pull request is open | `✓ **Pull request 42 is open** · into main` | GitHub |
 
@@ -400,6 +402,7 @@ press puts the command there and you press Enter.
 | A research round is back | `✓ **3 of 3 questions answered** · checking the claims next` | `research/` |
 | The research is finished | `**Use Northmail**`, how many claims held up when read again, then **Confirm**, **Not known** and **Start its first task** | `research.md`, `research/verify.md` |
 | A review with no task has voted | `**Pull request 51 has 2 problems**`, each with its place, then **Fix them** and, on a pull request, **Post as comments**; or `✓ **Pull request 51 has no important problems**` | `run-<n>/` |
+| Something waits for you, in any task | `**2 tasks wait for you**`, each with its question, since when, and the command | every task's `state.md` |
 | A folder is set up | `**Quorum is ready for this folder**`, or `**Quorum is not fully set up here**` with each thing **Missing** | `CLAUDE.md`, `REVIEW.md`, `.claude/hooks/` |
 
 A first build's report is saved as `.tasks/<slug>/build-report.md`, a fix round's (in `/quorum:review-loop`) as
@@ -702,9 +705,23 @@ the check on the default branch after it passes. So it means that check failed o
 during the check leaves it set. It takes no other value, and `quorum-state --task <slug> clear merge_check` sets it
 to null.
 
+`base_task` is the slug of the unmerged task this one is built on. `quorum-branch start` makes the branch from that task's
+branch while it is unmerged, and `quorum-branch merge` exits 14 until it has merged.
+
 `end_choice` takes only `pr`; any other value is refused. `/quorum:run` saves it when it offers a `/clear` before the
 PR draft. The next end gate clears it and goes to `pr-draft` without asking. `quorum-state --task <slug> clear
 end_choice` sets it to null.
+
+`waiting_on` is the question a task waits for you to answer, as `<kind>: <question>`, and `waiting_since` when it was
+asked. `quorum-state wait <kind> "<question>"` saves both, and `quorum-state resume` clears them once you've answered. So
+does any change of status, since a task that moves on isn't waiting. `quorum-state waiting` lists every task that waits for
+you, the oldest first, with its question. Finished tasks you haven't reviewed, halted tasks and escalated ones are in that
+list too, whether or not they saved a question. `quorum-say waiting` shows it in the chat.
+
+<a id="choices-tsv"></a>**`.tasks/<slug>/choices.tsv`** holds the choices a run took without asking you, a row each:
+`<date><TAB><question><TAB><answer><TAB><why>`. `quorum-state took` writes one, and the same question again replaces its row.
+`quorum-state choices` prints them, `quorum-say choices` shows them in the chat, and the PR description lists them. Which
+questions these are: [What it decides for you](running-a-task.md#what-it-decides-for-you).
 
 `quorum-state --task <slug> proof-check --tip` runs `proof-check`'s checks against the tip of the task's branch
 (`quorum-branch branch-of`) instead of HEAD, so it works from any branch, the default one included: would the proof
@@ -974,6 +991,7 @@ can't be written is left out without a word. A task from before this file has no
 | `decision` | the question's header, the question, your answer | you answer one of Claude's questions in the question box. A question that timed out isn't an answer |
 | `agent` | the agent, its id, its first second, `reported`, `reply` or `nothing`, its effort, its report's path | an agent stops. `reply` means its last message was saved in place of a report. Two rows can share an id: the last one holds |
 | `checks` | `failed`, `timeout`, `killed` or `passed`, how many in a row | the Stop hook's checks don't pass, and once when they pass again |
+| `choice` | the question, the answer, why | a run answers a question itself, with `quorum-state took` |
 | `answer` | the comment's number, `done` or `left`, why | Claude answers a comment you sent from the Files tab, with `quorum-say answered` |
 | `step` | the step, its last commit, how many files, `pass` or `unconfirmed`, the seconds it took | a step is built, in a plan built a step at a time |
 
@@ -1129,7 +1147,7 @@ These are in `bin/`, on the Bash PATH while the plugin is enabled. From a termin
 
 <a id="quorum-run-marker"></a>**The run marker.** `quorum-run enter <session> [flags]` writes
 `.tasks/.run-sessions/<session>` in the main working tree. Line 1 is the start time. Then come the run's flags, each
-only when given and in this order: `until <stage>`, `yes`, `research`, `no-research`, `deep-research <level>`
+only when given and in this order: `until <stage>`, `step` (also when `.claude/quorum.json` holds `"step": true`), `yes`, `research`, `no-research`, `deep-research <level>`
 (`standard` when `--deep-research` has no level) and `models`. Then come any of `slug <slug>`, `stages <n>`,
 `leftovers-asked`, `adopted`, `offered` and `carried`, in the order they were written, and `escalated` once the run
 stopped on an escalation. Besides `enter`, `escalated`, `leave` and `sessions`, it has five subcommands:
@@ -1182,7 +1200,7 @@ Quorum`), so they aren't listed as another session's. It exits 0 and prints noth
 none. `quorum-session leftovers --remove <id>` removes that id's three files and prints `removed .tasks/<folder>/<id>`
 for each. It exits 1 when it found none, 3 when a file is still there after the attempt (a stderr line names it; the others are still removed), and 2 for no id, an invalid id, the calling session's own id or another
 argument, before it adopts or removes anything. It never removes anything else. `/quorum:run` and `/quorum:map` list
-the leftovers and ask before removing any, in batches of at most 4; `--yes` only shows them. Once the run has asked
+the leftovers. A run leaves them alone; with `--step` it asks before removing any, in batches of at most 4. Once the run has asked
 (`quorum-run asked`), `quorum-active-task --set`'s warning asks nothing more. That warning ends with `; to remove its
 files: quorum-session leftovers --remove <id>` when the other session's id is valid. At `resume` and `startup`,
 `hooks/session-laws.sh` also adds one line to the session's context for each run or map marker held under its own id,
@@ -1394,7 +1412,7 @@ Each ticket criterion is settled and confirmed at the spec stage, so the plan ch
 | `agents/` | The 15 [agents](#agents) |
 | `hooks/` | `hooks.json`; `session-laws.sh`, `pre-compact.sh` (the PreCompact hook), `pretool-guards.sh` (the one PreToolUse hook, which runs `block-source-read.sh`, `protect-checks.sh`, `map-guard.sh`, `run-guard.sh` and `secret-guard.sh`), `stop-verify.sh`, `save-report.sh`, `report-scope.sh`, `record-pr.sh`, `record-decision.sh`, `save-usage.sh`, `usage-scan.sh`, `session-end.sh`, `prompt-adopt.sh`, `task-context.sh`, `shell-words.sh`, `guard-prelude.sh`, `hook-input.sh`, `verify-key.sh`; and `dashboard/`, the dashboard's hooks module. What the guards do: [Guardrails](guardrails.md) |
 | `types/` | The type contract for the values the dashboard keeps in the session |
-| `bin/` | 33 [helpers](#helpers), on the Bash PATH while the plugin is enabled |
+| `bin/` | 34 [helpers](#helpers), on the Bash PATH while the plugin is enabled |
 | `libexec/` | Git support for `quorum-git` and the helpers, `step-files.sh`, how a plan step's line lists its files, `adopt.sh`, the adoption after a clear that `prompt-adopt.sh` and the helpers share (`session-laws.sh` also uses its status-to-command choice), `pickup-card.sh`, where a task is in plain words and the card that says where it was left off, and `compact-note.sh`, the direct reads of the task, run and map that `pre-compact.sh` and `session-laws.sh` share |
 | `guides/` | The guides the README links to |
 | `tests/` | bats tests for every hook and helper, `claude plugin test` tests for the dashboard, fixture repos per stack, and `e2e/sales-app`, a small runnable app for live end-to-end runs |

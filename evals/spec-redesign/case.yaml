@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: spec-redesign
+description: "/quorum:spec-and-eval --redesign restarts a halted task: it keeps the old state and plan under .halted-1 names, carries the task's keys into a new state, and offers the post-mortem's two options."
+tags: [spec, redesign]
+context:
+  scaffold_script: scaffold.sh

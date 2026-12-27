@@ -285,3 +285,28 @@ x'
   run say answered 2 maybe x; [ "$status" -eq 2 ]
   is "$(grep -c answer $D/record.tsv)" 2
 }
+
+@test "a run that keeps going names only what the person alone can answer" {
+  is "$(say start --new --keep-going)" '▸ **Quorum is running a new task** · it stops for you at: what only you can decide, your review · it answers the rest and lists what it chose'
+  is "$(say start --keep-going)" '▸ **Quorum is running demo** · it stops for you at: your review · it answers the rest and lists what it chose'
+  "$BIN/quorum-state" set risk HIGH
+  is "$(say start --keep-going)" '▸ **Quorum is running demo** · it stops for you at: the plan, your review · it answers the rest and lists what it chose'
+  "$BIN/quorum-state" set status SPECCING
+  is "$(say start --keep-going)" '▸ **Quorum is running demo** · it stops for you at: what only you can decide, the plan, your review · it answers the rest and lists what it chose'
+  is "$(say approved --keep-going)" '✓ **Plan taken** · nothing in it needed you · building next'
+}
+
+@test "the choices taken without asking are listed, and the review shows them again" {
+  run say choices
+  [ "$status" -eq 1 ]
+  "$BIN/quorum-state" took 'Print it, or write a file?' 'Print it' 'easier to pipe'
+  "$BIN/quorum-state" took 'Research first?' 'No'
+  is "$(say choices)" '**Decided without asking you: 2**
+
+- **Print it, or write a file?** Print it · easier to pipe
+- **Research first?** No
+
+To change one, say so in the chat'
+  [[ "$(say review)" == *'- **Decided without you:** Print it, or write a file? → Print it · easier to pipe
+- **Decided without you:** Research first? → No'* ]]
+}

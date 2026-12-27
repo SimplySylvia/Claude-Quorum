@@ -42,6 +42,24 @@
 #                                                    slug, or with no readable state.md, is left out. Exit 0, with
 #                                                    nothing printed when there is no task. It takes no arguments,
 #                                                    --task or --root, and needs no active task
+#   quorum-state [--task SLUG] wait KIND QUESTION    the task waits for the user: save the question, what kind it is and
+#                                                    since when. KIND is spec, ticket, mockup, plan, checks, note, limit,
+#                                                    review or end. A second one of the same kind keeps the first one's time.
+#                                                    Any `set status` to another status ends it
+#   quorum-state [--task SLUG] resume                the user answered: nothing is waited for any more
+#   quorum-state [--task SLUG] took QUESTION ANSWER [WHY]
+#                                                    a choice taken without asking the user: one row in the task's
+#                                                    choices.tsv, DATE<TAB>QUESTION<TAB>ANSWER<TAB>WHY. The same question
+#                                                    again replaces its row
+#   quorum-state [--task SLUG] choices               those choices as Markdown, in order: `- **QUESTION** ANSWER · WHY`.
+#                                                    Nothing printed when there is none
+#   quorum-state waiting                             every task of the main working tree that waits for the user, the
+#                                                    oldest first: SLUG<TAB>KIND<TAB>SINCE<TAB>STATUS<TAB>QUESTION. A task
+#                                                    with a saved question is listed with it; a READY or AWAITING-HUMAN
+#                                                    one with none as `review`, a HALTED one as `halt` and an ESCALATED
+#                                                    one as `fix`, each since its state.md last changed. Exit 0 with
+#                                                    nothing printed when none waits. It takes no arguments, --task or
+#                                                    --root, and needs no active task
 #   quorum-state sweep                               mark MERGED every task of the main working tree whose work
 #                                                    merged: each .tasks/<slug> whose status is READY or
 #                                                    AWAITING-HUMAN, a task in its own worktree included (reached
@@ -85,13 +103,16 @@
 # is chosen, then `review-done` or `blind-done` once its check found nothing important. Set at all, it says the task
 # has had its last fix. `map` and
 # `map_task` name the map and the task in its tasks.md the task started from (/quorum:spec-and-eval --from-map), so
-# bin/quorum-map can tell which of the map's tasks have started.
+# bin/quorum-map can tell which of the map's tasks have started. `base_task` is the slug of the unmerged task this one is
+# built on (quorum-map take-task --stack): quorum-branch starts its branch from that task's, and won't merge it first.
 # `merge_check: failed` is set as soon as /quorum:run's local merge is made (quorum-branch merge), and cleared only
 # when the check on the default branch after it passes: so it means that check failed or never reported. It takes
 # no other value, and `clear merge_check` sets it to null.
 # `end_choice: pr` is the end gate's "Draft a PR" answer, saved by /quorum:run when it offers a /clear before the
 # draft. The next end gate clears it and drafts the PR without asking. It takes no other value, and
 # `clear end_choice` sets it to null.
+# `waiting_on` is the question a task waits for the user to answer, as `KIND: QUESTION`, and `waiting_since` when it was
+# asked (YYYY-MM-DD HH:MM). Only `wait` and `resume` write them.
 #
 # Setting status MERGED marks a task whose work is merged into the default branch. It checks, in this order, and
 # refuses with one stderr line naming the first that fails, changing nothing:
@@ -129,10 +150,11 @@ git() { quorum_git_via "$HERE/quorum-git" "$@"; }
 . "$HERE/../libexec/git-probe.sh"
 # shellcheck source=libexec/task-record.sh
 . "$HERE/../libexec/task-record.sh"
-ORDER="slug kind range session risk small_visible fast bug map map_task status worktree round base_sha round_shas stop_blocks"
+ORDER="slug kind range session risk small_visible fast bug map map_task base_task status worktree round base_sha round_shas stop_blocks"
 ORDER="$ORDER stop_timeouts signoff plan_rounds plan_approved pending_findings unlocked built_steps simplified"
 ORDER="$ORDER blind_runs early_blind_sha early_blind last_fix escalated_from escalated_cause reviewer_model standard_model"
-ORDER="$ORDER worker_model helper_model research_decision pr merge_check end_choice"
+ORDER="$ORDER worker_model helper_model research_decision pr merge_check end_choice waiting_on waiting_since"
+WAIT_KINDS=" spec ticket mockup plan checks note limit review end "
 LISTS=" round_shas pending_findings unlocked built_steps "
 COUNTERS=" round stop_blocks stop_timeouts plan_rounds blind_runs map_task "
 STATUSES=" SPECCING DRAFT-AWAITING-VISUAL-SIGNOFF PLANNING BUILDING IN_REVIEW CONVERGED BLIND-TEST READY AWAITING-HUMAN MERGED"
@@ -145,7 +167,7 @@ is_in() { case "$2" in *" $1 "*) return 0 ;; *) return 1 ;; esac; }
 valid_slug() { local LC_ALL=C; case $1 in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*) return 1 ;; esac; }
 known_key() { is_in "$1" " $ORDER "; }
 
-# Is the command `busy`, `sweep` or `index`? Settled before anything below can exit 1: the command word is the first
+# Is the command `busy`, `sweep`, `index` or `waiting`? Settled before anything below can exit 1: the command word is the first
 # argument left once each --task or --root is skipped together with the argument after it.
 word=""; skip=0
 for arg in "$@"; do
@@ -162,6 +184,9 @@ fi
 if [ "$word" = index ] && [ "${1:-}" != index ]; then
   die "index takes no --task or --root: it reads every task of the main working tree"
 fi
+if [ "$word" = waiting ] && [ "${1:-}" != waiting ]; then
+  die "waiting takes no --task or --root: it reads every task of the main working tree"
+fi
 
 task=""
 ROOT=""
@@ -175,14 +200,14 @@ if [ "${1:-}" = "--task" ]; then
 fi
 [ "${1:-}" != "--root" ] || die "--root needs --task SLUG before it"
 cmd=${1:-}
-[ -n "$cmd" ] || die "missing command (path, init, get, fields, set, incr, push, last, clear, log, proof-check, busy, sweep, index)"
+[ -n "$cmd" ] || die "missing command (path, init, get, fields, set, incr, push, last, clear, log, wait, resume, took, choices, proof-check, busy, sweep, index, waiting)"
 shift
 
 quorum_git_probe
-# busy, sweep and index look at the main working tree, not at a task: no root and no active task are looked up for
+# busy, sweep, index and waiting look at the main working tree, not at a task: no root and no active task are looked up for
 # them.
 case "$cmd" in
-  busy|sweep|index) ;;
+  busy|sweep|index|waiting) ;;
   *)
     # Without --root and --task, one quorum-active-task --all for both (each process start costs tens of milliseconds
     # under Git Bash); when it fails (a path holding a newline) or names no task, the separate calls, as before.
@@ -450,6 +475,7 @@ validate_scalar() { # key value
     kind) case "$2" in task|review) ;; *) die "kind must be task or review" ;; esac ;;
     fast|bug|small_visible) case "$2" in true|false) ;; *) die "$1 must be true or false" ;; esac ;;
     map) printf '%s' "$2" | grep -Eq '^[a-z0-9][a-z0-9.-]*$' || die "map must be a map slug" ;;
+    base_task) printf '%s' "$2" | grep -Eq '^[a-z0-9][a-z0-9.-]*$' || die "base_task must be a task's slug" ;;
     research_decision) case "$2" in changed|confirmed) ;; *) die "research_decision must be changed or confirmed" ;; esac ;;
     escalated_cause) case "$2" in failed|timeout|killed) ;; *) die "escalated_cause must be failed, timeout or killed" ;; esac ;;
     early_blind) case "$2" in clean|blocked) ;; *) die "early_blind must be clean or blocked" ;; esac ;;
@@ -619,6 +645,44 @@ index_cmd() {
   exit 0
 }
 
+# waiting: the tasks that wait for the user, the oldest first (the header says which, and what it prints). One parse per
+# file, as index does.
+waiting_cmd() {
+  [ $# -eq 0 ] || die "waiting takes no arguments: it reads every task of the main working tree"
+  local main d name file tag k v kind st on since what rows='' tab=$'\t' nl=$'\n'
+  main=$("$HERE/quorum-active-task" --main) || die "waiting: cannot find the main working tree"
+  if [ -z "$main" ] || [ ! -d "$main/.tasks" ]; then exit 0; fi
+  for d in "$main"/.tasks/*; do
+    [ -d "$d" ] || continue
+    name=${d##*/}
+    valid_slug "$name" || continue
+    file=$d/state.md
+    if [ ! -f "$file" ] || [ ! -r "$file" ]; then continue; fi
+    kind='' st='' on='' since=''
+    while IFS=$'\t' read -r tag k v; do
+      [ "$tag" = S ] || continue
+      if [ -z "$v" ] || [ "$v" = null ]; then continue; fi
+      case "$k" in kind) kind=$v ;; status) st=$v ;; waiting_on) on=$v ;; waiting_since) since=$v ;; esac
+    done < <(parse "$file" 2>/dev/null)
+    if [ "$kind" = review ] || [ "$st" = MERGED ]; then continue; fi
+    if [ -z "$on" ]; then
+      case "$st" in
+        READY|AWAITING-HUMAN) on='review: Look over the finished work, then merge it or draft a pull request' ;;
+        HALTED) on='halt: Choose a new approach, since the fixes stopped helping' ;;
+        ESCALATED) on='fix: Fix what keeps the checks from passing' ;;
+        *) continue ;;
+      esac
+    fi
+    # The file's time: date -r FILE (GNU, and newer macOS), else BSD stat, as bin/quorum-map's sessions reads it.
+    [ -n "$since" ] || since=$(date -r "$file" '+%Y-%m-%d %H:%M' 2>/dev/null || stat -f '%Sm' -t '%Y-%m-%d %H:%M' "$file" 2>/dev/null || echo -)
+    what=${on%%: *}
+    rows="$rows$name$tab$what$tab$since$tab${st:--}$tab${on#*: }$nl"
+  done
+  [ -n "$rows" ] || exit 0
+  printf '%s' "$rows" | LC_ALL=C sort -t "$tab" -k3,3 -k1,1
+  exit 0
+}
+
 # sweep_unreadable NAME: note a folder whose status can't be read, with its control characters as `?`, so the one
 # stderr line stays one line. No process is started.
 sweep_unreadable() {
@@ -638,6 +702,7 @@ sweep_bad_exit() {
 if [ "$cmd" = busy ]; then busy_cmd "$@"; fi
 if [ "$cmd" = sweep ]; then sweep_cmd "$@"; fi
 if [ "$cmd" = index ]; then index_cmd "$@"; fi
+if [ "$cmd" = waiting ]; then waiting_cmd "$@"; fi
 if [ "$cmd" = proof-check ]; then proof_check_cmd "$@"; fi
 # Scratch files live in .tasks/, which is always writable (Claude Code's Bash sandbox can block the system temp dir).
 # path, get and fields only read, and make none: that saves three process starts (mkdir, mktemp, rm) on the commonest
@@ -703,6 +768,7 @@ EOF
   set)
     key=${1:-}; [ $# -ge 2 ] || die "set needs a key and a value"; val=$2; need_file
     known_key "$key" || die "unknown key: $key"
+    case "$key" in waiting_on|waiting_since) die "$key is written by wait and resume" ;; esac
     # A task already MERGED stays so: nothing is checked or rewritten.
     if [ "$key" = status ] && [ "$val" = MERGED ] && [ "$(scalar_of status)" = MERGED ]; then exit 0; fi
     validate_scalar "$key" "$val"
@@ -716,7 +782,9 @@ EOF
     fi
     was=''; [ "$key" != status ] || was=$(scalar_of status)
     parse "$FILE" > "$recs"
-    awk -F '\t' -v k="$key" '!($1 == "S" && $2 == k)' "$recs" > "$recs.new"
+    # A task that moves on no longer waits for an answer.
+    gone=''; if [ "$key" = status ] && [ "$was" != "$val" ]; then gone=1; fi
+    awk -F '\t' -v k="$key" -v gone="$gone" '$1 == "S" && ($2 == k || (gone && ($2 == "waiting_on" || $2 == "waiting_since"))) { next } { print }' "$recs" > "$recs.new"
     printf 'S\t%s\t%s\n' "$key" "$val" >> "$recs.new"
     write_state "$recs.new"
     if [ "$key" = status ] && [ "$was" != "$val" ]; then task_record "${FILE%/*}" status "$was" "$val"; fi ;;
@@ -758,6 +826,47 @@ EOF
       awk -F '\t' -v k="$key" '{ if ($1 == "S" && $2 == k) { print "S\t" k "\tnull"; f = 1 } else print } END { if (!f) print "S\t" k "\tnull" }' "$recs" > "$recs.new"
     fi
     write_state "$recs.new" ;;
+
+  wait)
+    kind=${1:-}; [ $# -eq 2 ] || die "wait needs a kind and the question"; question=$2; need_file
+    is_in "$kind" "$WAIT_KINDS" || die "unknown kind of question: $kind (one of:$WAIT_KINDS)"
+    check_value "$question"; [ -n "$question" ] || die "wait needs the question"
+    [ "$(scalar_of status)" != MERGED ] || die "the task is MERGED: it waits for nothing"
+    was=$(scalar_of waiting_on)
+    since=''
+    if [ "${was%%: *}" = "$kind" ]; then since=$(scalar_of waiting_since); fi
+    [ -n "$since" ] || since=$(date '+%Y-%m-%d %H:%M')
+    parse "$FILE" > "$recs"
+    awk -F '\t' '!($1 == "S" && ($2 == "waiting_on" || $2 == "waiting_since"))' "$recs" > "$recs.new"
+    printf 'S\twaiting_on\t%s: %s\nS\twaiting_since\t%s\n' "$kind" "$question" "$since" >> "$recs.new"
+    write_state "$recs.new"
+    if [ "$was" != "$kind: $question" ]; then task_record "${FILE%/*}" waiting "$kind" "$question"; fi ;;
+
+  resume)
+    [ $# -eq 0 ] || die "resume takes no arguments"; need_file
+    was=$(scalar_of waiting_on)
+    [ -n "$was" ] || exit 0
+    parse "$FILE" > "$recs"
+    awk -F '\t' '!($1 == "S" && ($2 == "waiting_on" || $2 == "waiting_since"))' "$recs" > "$recs.new"
+    write_state "$recs.new"
+    task_record "${FILE%/*}" resumed "${was%%: *}" ;;
+
+  took)
+    { [ $# -eq 2 ] || [ $# -eq 3 ]; } || die "took needs the question, the answer and, when there is one, the reason"; need_file
+    q=${1//[[:cntrl:]]/ } a=${2//[[:cntrl:]]/ } why=${3:-}; why=${why//[[:cntrl:]]/ }
+    [ -n "${q// /}" ] && [ -n "${a// /}" ] || die "took needs the question and the answer"
+    choices="${FILE%/*}/choices.tsv"
+    # A whole new file and a rename, so a cut can't leave half a list. The question reaches awk through the environment:
+    # -v would read its backslashes.
+    { [ ! -f "$choices" ] || Q=$q awk -F '\t' '{ sub(/\r$/, "") } $2 != ENVIRON["Q"]' "$choices"
+      printf '%s\t%s\t%s\t%s\n' "$(date '+%Y-%m-%d %H:%M')" "$q" "$a" "$why"; } > "$choices.$$"
+    mv -f "$choices.$$" "$choices"
+    task_record "${FILE%/*}" choice "$q" "$a" "$why" ;;
+
+  choices)
+    [ $# -eq 0 ] || die "choices takes no arguments"; need_file
+    [ -f "${FILE%/*}/choices.tsv" ] || exit 0
+    awk -F '\t' '{ sub(/\r$/, "") } NF >= 3 { print "- **" $2 "** " $3 ($4 == "" ? "" : " · " $4) }' "${FILE%/*}/choices.tsv" ;;
 
   log)
     need_file
