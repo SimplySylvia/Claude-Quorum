@@ -183,8 +183,8 @@ When research only lays out options, the choice between them is a `grilling` tic
    few lines, and 'Research: research/<NN>.md' or 'research-<NN>/research.md'>"`. Each assumption it lists, and each
    choice it leaves to the user, becomes a `grilling` ticket that waits on it.
 7. **Stop.** Charting resolves no `grilling` or `prototype` ticket. Run `quorum-map leave`, then show the map: the
-   destination, the frontier by name, what's waiting and on what, and the fog. The next step is
-   `/quorum:map <slug>`, which takes the first frontier ticket.
+   destination, the frontier by name, what's waiting and on what, each ticket with the question it asks, and the
+   fog. The next step is `/quorum:map <slug>`, which takes the first frontier ticket.
 
 ## Work through the map
 
